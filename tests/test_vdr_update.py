@@ -21,17 +21,18 @@ const I=require(path+'/i18n_ui.js'),U=require(path+'/update.js'),nodeCrypto=requ
 const sha=b=>nodeCrypto.createHash('sha256').update(b).digest('hex');
 const PAGE=Buffer.from('<!doctype html><title>synthetic new version</title>');
 const HTML_URL=new URL('vdr-review.html',U.MANIFEST_URL).href;
+const BUNDLE='開啟VDR核聽工具.html',BUNDLE_PATH='/X:/synthetic-folder/'+encodeURIComponent(BUNDLE);
 const manifest=(extra={})=>JSON.stringify({version:'1.1.0',released:'2026-01-02',html:'vdr-review.html',sha256:sha(PAGE),
  bytes:PAGE.length,notes_url:'https://github.example/releases/tag/v1.1.0',...extra});
 const ok=body=>({ok:true,status:200,text:async()=>String(body),arrayBuffer:async()=>{const b=Buffer.from(body);return b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength);}});
 const missing=status=>({ok:false,status,text:async()=>'',arrayBuffer:async()=>new ArrayBuffer(0)});
 const timers=[];globalThis.setTimeout=(f,ms)=>{timers.push({f,ms});return timers.length;};globalThis.clearTimeout=()=>{};
 const failure=fn=>{try{return {value:fn()};}catch(e){return {key:e.updateKey,params:e.updateParams};}};
-function harness({protocol='file:',version='1.0.0',dirty=false,answer=true,routes={},picker}={}){
+function harness({protocol='file:',pathname,version='1.0.0',dirty=false,answer=true,routes={},picker}={}){
  const nodes={},calls=[],dialogs=[],anchors=[],blobs=[];
  const $=id=>nodes[id]||(nodes[id]={id,dataset:{},hidden:id!=='updateAction',disabled:false,textContent:'',href:'',classes:new Set(),
   classList:{toggle(name,on){if(on)nodes[id].classes.add(name);else nodes[id].classes.delete(name);}}});
- globalThis.location={protocol};
+ globalThis.location={protocol,pathname};
  globalThis.fetch=async(url,options)=>{calls.push({url,options});const route=routes[url];
   if(route===undefined)throw new TypeError('Failed to fetch');return typeof route==='function'?route(options):route;};
  globalThis.confirm=text=>{dialogs.push({text,fetchedBefore:calls.map(c=>c.url)});return answer;};
@@ -141,6 +142,56 @@ console.log(JSON.stringify({verified,saved:h.view(),log,page:PAGE.toString()}));
     assert result["saved"]["key"] == "update.saved" and result["saved"]["params"] == {"name": "VDR-old.html"}
     assert result["saved"]["save"] is False and result["saved"]["error"] is False
 
+
+
+def test_offline_copy_suggests_its_own_file_name_so_saving_replaces_it():
+    # The colleague bundle opens as 開啟VDR核聽工具.html. Suggesting any other name left a new file beside the
+    # old one, and people kept opening the old version.
+    result = scenario("""
+const log={};
+const h=harness({pathname:BUNDLE_PATH,picker:savingPicker(log,BUNDLE),routes:{[U.MANIFEST_URL]:ok(manifest()),[HTML_URL]:ok(PAGE)}});
+await h.press('updateAction');await h.press('updateDownload');const verified=h.view();
+await h.press('updateSave');const saved=h.view();
+const plain=harness({pathname:BUNDLE_PATH,routes:{[U.MANIFEST_URL]:ok(manifest()),[HTML_URL]:ok(PAGE)}});
+await plain.press('updateAction');await plain.press('updateDownload');await plain.press('updateSave');
+const texts={};
+for(const locale of ['zh-TW','en','ja','zh-CN']){I.setLocale(locale);texts[locale]=I.t(verified.key,verified.params);}
+I.setLocale('zh-TW');
+console.log(JSON.stringify({verified,saved,log,anchors:plain.anchors,texts,bundle:BUNDLE,page:PAGE.toString()}));""")
+    bundle = result["bundle"]
+    assert result["verified"]["key"] == "update.verifiedReplace"
+    assert result["verified"]["params"] == {"version": "1.1.0", "name": bundle} and bundle in result["verified"]["text"]
+    assert result["log"]["options"]["suggestedName"] == bundle and result["log"]["bytes"] == result["page"]
+    assert result["saved"]["key"] == "update.saved" and result["saved"]["params"] == {"name": bundle}
+    # Without the picker the browser download carries the same name.
+    assert result["anchors"] == [{"href": "blob:synthetic", "download": bundle}]
+    assert len(set(result["texts"].values())) == 4
+    assert all(bundle in text and "v1.1.0" in text for text in result["texts"].values())
+
+
+def test_own_file_name_is_used_only_when_it_is_a_readable_html_name():
+    result = scenario("""
+const name=(protocol,pathname)=>{globalThis.location={protocol,pathname};return U.ownFileName();};
+const enc=encodeURIComponent;
+console.log(JSON.stringify({
+ bundle:name('file:',BUNDLE_PATH),
+ copy:name('file:','/X:/synthetic-folder/'+enc('vdr-review (1).html')),
+ share:name('file:','/synthetic-share/tools/COPY.HTM'),
+ online:name('https:','/vdr-review/vdr-review.html'),
+ folder:name('file:','/X:/synthetic-folder/'),
+ other:name('file:','/X:/synthetic-folder/notes.txt'),
+ bare:name('file:','/X:/synthetic-folder/.html'),
+ broken:name('file:','/X:/synthetic-folder/%E9%96.html'),
+ control:name('file:','/X:/synthetic-folder/a%01b.html'),
+ slash:name('file:','/X:/synthetic-folder/a%2Fb.html'),
+ colon:name('file:','/X:/synthetic-folder/a%3Ab.html'),
+ spaced:name('file:','/X:/synthetic-folder/%20padded.html'),
+ long:name('file:','/X:/synthetic-folder/'+'a'.repeat(201)+'.html'),
+ missing:name('file:',undefined)}));""")
+    assert result.pop("bundle") == "開啟VDR核聽工具.html"
+    assert result.pop("copy") == "vdr-review (1).html"
+    assert result.pop("share") == "COPY.HTM"
+    assert set(result.values()) == {None}, result
 
 def test_without_a_file_picker_the_verified_page_goes_to_a_blob_download():
     result = scenario("""
@@ -280,7 +331,7 @@ console.log(JSON.stringify({failed:{key:failed.key,params:failed.params,save:fai
 def test_online_page_offers_the_offline_copy_through_the_same_verified_flow():
     result = scenario("""
 const log={};
-const h=harness({protocol:'https:',version:'1.1.0',dirty:true,picker:savingPicker(log),routes:{[U.MANIFEST_URL]:ok(manifest()),[HTML_URL]:ok(PAGE)}});
+const h=harness({protocol:'https:',pathname:'/vdr-review/vdr-review.html',version:'1.1.0',dirty:true,picker:savingPicker(log),routes:{[U.MANIFEST_URL]:ok(manifest()),[HTML_URL]:ok(PAGE)}});
 const label=h.view().action;
 await h.press('updateAction');const verified=h.view();
 await h.press('updateSave');
@@ -291,6 +342,7 @@ console.log(JSON.stringify({label,expected:I.t('update.downloadOffline'),verifie
     assert result["verified"]["fetched"] == ["https://newqqo.github.io/vdr-review/version.json",
                                              "https://newqqo.github.io/vdr-review/vdr-review.html"]
     assert result["saved"] == "update.saved" and result["log"]["bytes"] == result["page"]
+    assert result["log"]["options"]["suggestedName"] == "VDR核聽工具.html"
 
 
 def test_online_page_rejects_a_tampered_download():

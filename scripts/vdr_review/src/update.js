@@ -64,13 +64,23 @@ async function downloadVerified(manifest) {
   if (buffer.byteLength !== manifest.bytes || hex !== manifest.sha256) throw fail('update.hashMismatch');
   return new Uint8Array(buffer);
 }
-async function saveBytes(bytes) {
+// An offline copy is replaced by saving over itself, so the picker suggests the name of the file that is open
+// now (the colleague bundle calls it 開啟VDR核聽工具.html). Suggesting another name left a new file beside the
+// old one, which people kept opening. Null for the online page or a name that cannot be read back.
+function ownFileName() {
+  const where = root.location;
+  if (!where || where.protocol !== 'file:' || typeof where.pathname !== 'string') return null;
+  let name;
+  try { name = decodeURIComponent(where.pathname.slice(where.pathname.lastIndexOf('/') + 1)); } catch (_) { return null; }
+  return /^[^\\/:*?"<>|\u0000-\u001f]{1,200}\.html?$/i.test(name) && name.trim() === name ? name : null;
+}
+async function saveBytes(bytes, name = SAVE_NAME) {
   const blob = new Blob([bytes], { type: 'text/html' });
   // No awaits before the picker: browser activation belongs to the user's click.
   if (typeof root.showSaveFilePicker === 'function') {
     let handle = null;
     try {
-      handle = await root.showSaveFilePicker({ suggestedName: SAVE_NAME, types: [{ description: I.t('update.fileType'), accept: { 'text/html': ['.html'] } }] });
+      handle = await root.showSaveFilePicker({ suggestedName: name, types: [{ description: I.t('update.fileType'), accept: { 'text/html': ['.html'] } }] });
     } catch (e) {
       if (e && e.name === 'AbortError') return { cancelled: true };
       if (!e || (e.name !== 'SecurityError' && e.name !== 'NotAllowedError')) throw e;
@@ -80,7 +90,7 @@ async function saveBytes(bytes) {
       try {
         writer = await handle.createWritable();
         await writer.write(blob); await writer.close();
-        return { saved: true, name: handle.name || SAVE_NAME };
+        return { saved: true, name: handle.name || name };
       } catch (e) {
         if (writer && typeof writer.abort === 'function') { try { await writer.abort(); } catch (_) { /* retain the original write error */ } }
         throw e;
@@ -88,7 +98,7 @@ async function saveBytes(bytes) {
     }
   }
   const a = root.document.createElement('a'), url = URL.createObjectURL(blob);
-  a.href = url; a.download = SAVE_NAME;
+  a.href = url; a.download = name;
   try { a.click(); } finally { setTimeout(() => URL.revokeObjectURL(url), 10000); }
   return { downloaded: true };
 }
@@ -97,6 +107,7 @@ function init({ $, version, isDirty }) {
   const action = $('updateAction'), panel = $('updatePanel'), status = $('updateStatus');
   const notes = $('updateNotes'), download = $('updateDownload'), save = $('updateSave');
   const offline = root.location.protocol === 'file:', label = offline ? 'update.check' : 'update.downloadOffline';
+  const own = offline ? ownFileName() : null, saveAs = own || SAVE_NAME;
   let manifest = null, verified = null, busy = false;
   action.dataset.i18n = label; action.textContent = I.t(label);
   if (!MANIFEST_URL) {
@@ -143,10 +154,11 @@ function init({ $, version, isDirty }) {
     // Verify first, then ask for a click: the picker may truncate the file it opens,
     // and a slow download would outlast the activation of the first click.
     download.hidden = true; save.hidden = false;
-    say('update.verified', { version: manifest.version });
+    if (own) say('update.verifiedReplace', { version: manifest.version, name: own });
+    else say('update.verified', { version: manifest.version });
   }
   async function saveVerified() {
-    const result = await saveBytes(verified).catch(e => { throw fail('update.saveFailed', { reason: String((e && e.message) || e) }); });
+    const result = await saveBytes(verified, saveAs).catch(e => { throw fail('update.saveFailed', { reason: String((e && e.message) || e) }); });
     if (result.cancelled) { say('update.saveCancelled'); return; }
     verified = null; save.hidden = true;
     if (result.saved) say('update.saved', { name: result.name }); else say('update.downloaded');
@@ -156,6 +168,6 @@ function init({ $, version, isDirty }) {
   save.onclick = () => run(saveVerified);
 }
 
-const api = { MANIFEST_URL, SAVE_NAME, parseVersion, compareVersions, parseManifest, readManifest, downloadVerified, saveBytes, init };
+const api = { MANIFEST_URL, SAVE_NAME, ownFileName, parseVersion, compareVersions, parseManifest, readManifest, downloadVerified, saveBytes, init };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.VDRUpdate = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -25,6 +25,8 @@ MIT = ROOT / "LICENSE"
 VERSION_FILE = ROOT / "scripts" / "vdr_review" / "VERSION"
 SEMVER = re.compile(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}")
 DEFAULT_OUT = ROOT / "output" / "VDR核聽工具.html"
+# The HTML name inside the colleague ZIP. An update offers to save over the file that is open, so this name stays.
+BUNDLE_HTML = "開啟VDR核聽工具.html"
 PACKAGE_NAME = "VDR核聽工具_同事版.zip"
 SITE_HTML = "vdr-review.html"
 SITE_FILES = {"index.html", SITE_HTML, PACKAGE_NAME, "version.json"}
@@ -149,7 +151,8 @@ def write_package(package: Path, payload: bytes, built_at: str) -> None:
 敏感案件請在「開始載入」前把「地圖底圖」選成「不載入底圖」，工具會記住選擇。
 選錯資料夾或時段時，按畫面上方「換資料夾／時段」重選；未存入主檔的內容仍在瀏覽器暫存。
 共用電腦用完後，按頁尾「關於本工具」裡的「清除此瀏覽器的所有案件暫存」。
-右上角「檢查更新」可確認有沒有新版；只有按下時才會連線。
+右上角「檢查更新」可確認有沒有新版；只有按下時才會連線。有新版時按「下載新版」→「儲存檔案」，
+存到這個資料夾並取代「開啟VDR核聽工具.html」，之後開同一個檔就是新版。
 本工具不修改原始檔。G.726／AAC 依已實作格式讀取，不代表四款 JRC 機型均已實機驗證。
 遇到不支援格式請保留錯誤資訊交承辦人，不要自行改名或重編碼原始證據。
 缺段不是靜音證據；加強音僅供核聽。正式引用前請獨立校時並核對原廠播放。
@@ -160,7 +163,7 @@ Extract the ZIP, then open the HTML file in Chrome or Edge. No installation or P
 Choose English at the top right, select one original VDR folder, then load it.
 Listen and type; Enter completes a cue, Shift+Enter starts a new line. Save your case to a JSON file before closing.
 Language switching does not translate or replace transcripts. Audio/transcripts are not uploaded; map tiles use the internet.
-"Check for updates" at the top right connects only when you press it.
+"Check for updates" at the top right connects only when you press it. To update, save the new version over this HTML file in the same folder.
 Keep the original VDR and your case JSON separately. This tool is not a certified forensic result; verify time alignment and original playback.
 
 日本語
@@ -168,7 +171,7 @@ ZIP を展開し、HTML ファイルを Chrome または Edge で開いてくだ
 右上で日本語を選び、単一の VDR 元データフォルダーを選択して読み込みます。
 聞きながら入力し、Enter で字幕を確定、Shift+Enter で改行します。閉じる前に案件を JSON ファイルへ保存してください。
 言語切替で字幕や案件内容は変更されません。音声・字幕はアップロードされず、地図の背景のみインターネットを使用します。
-右上の「更新を確認」は、押したときだけ接続します。
+右上の「更新を確認」は、押したときだけ接続します。更新するときは、新しいバージョンを同じフォルダーのこの HTML ファイルに上書き保存してください。
 VDR 原本と案件 JSON は別途保管してください。認証済みの鑑定結果ではありません。時刻と純正プレーヤーでの再生を照合してください。
 
 简体中文
@@ -176,13 +179,13 @@ VDR 原本と案件 JSON は別途保管してください。認証済みの鑑�
 右上角选择简体中文，选择单份 VDR 原始文件夹后加载。
 边听边输入，Enter 完成一句，Shift+Enter 换行；关闭前将案件保存为 JSON 文件。
 切换语言不会改写字幕或案件。录音和字幕不会上传，地图底图需要联网。
-右上角“检查更新”只有按下时才会连线。
+右上角“检查更新”只有按下时才会连线。更新时把新版保存到同一个文件夹并替换这个 HTML 文件。
 原始 VDR 与案件 JSON 请另外保管。本工具不是经认证的鉴定结果；请独立校时并核对原厂播放。
 """
     # Fixed entry times and modes keep the ZIP identical for the same build.
     stamp = tuple(max(1980, v) if i == 0 else v for i, v in enumerate(datetime.strptime(built_at, "%Y-%m-%dT%H:%M:%SZ").timetuple()[:6]))
     with zipfile.ZipFile(package, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        for name, data in (("開啟VDR核聽工具.html", payload), ("使用說明.txt", instructions.encode("utf-8-sig"))):
+        for name, data in ((BUNDLE_HTML, payload), ("使用說明.txt", instructions.encode("utf-8-sig"))):
             entry = zipfile.ZipInfo(name, date_time=stamp)
             entry.compress_type, entry.external_attr = zipfile.ZIP_DEFLATED, 0o644 << 16
             entry.create_system = 3  # Unix on every platform, or Windows builds differ from CI in this byte

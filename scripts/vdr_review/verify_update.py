@@ -11,9 +11,11 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import shutil
 import sys
 import traceback
 
+from build import BUNDLE_HTML
 from verify_longform import BROWSERS, ROOT, diagnostic, emit
 from verify_multitrack import load
 from verify_workbench import create_layout_fixture
@@ -121,7 +123,9 @@ def check_file_page(context, html: Path, source: dict, requests: list, fixture: 
     assert PAGE_URL not in page.evaluate("window.__fetches"), "The page may only be fetched on request"
     result["languages"] = languages(page)
 
-    result["verified"] = press(page, "#updateDownload", "update.verified")
+    # Opened as the colleague bundle's file: the panel names it and the picker suggests it, so saving replaces it.
+    result["verified"] = press(page, "#updateDownload", "update.verifiedReplace")
+    assert BUNDLE_HTML in result["verified"]["text"], result["verified"]
     assert page.evaluate("window.__pickerCalls.length") == 0 and controls(page)["save"]
     page.evaluate("window.__pickerMode='cancel'")
     result["cancelled"] = press(page, "#updateSave", "update.saveCancelled")
@@ -130,17 +134,17 @@ def check_file_page(context, html: Path, source: dict, requests: list, fixture: 
     result["saved"] = press(page, "#updateSave", "update.saved")
     assert page.evaluate("window.__saved") == [sha256(PAGE)]
     calls = page.evaluate("window.__pickerCalls")
-    assert all(call["suggestedName"] == "VDR核聽工具.html" and call["activated"] for call in calls), calls
+    assert all(call["suggestedName"] == BUNDLE_HTML and call["activated"] for call in calls), calls
     assert page.evaluate("window.__executed") is None, "A downloaded page must never run here"
 
     # A real Blob download from a file:// page, for browsers without the picker.
     press(page, "#updateAction", "update.available")
-    press(page, "#updateDownload", "update.verified")
+    press(page, "#updateDownload", "update.verifiedReplace")
     page.evaluate("delete window.showSaveFilePicker")
     with page.expect_download() as download:
         page.locator("#updateSave").click()
     page.wait_for_function("document.querySelector('#updateStatus').dataset.i18n==='update.downloaded'")
-    assert download.value.suggested_filename == "VDR核聽工具.html"
+    assert download.value.suggested_filename == BUNDLE_HTML
     assert sha256(Path(download.value.path()).read_bytes()) == sha256(PAGE)
     result["blob_download"] = status(page)
 
@@ -190,7 +194,7 @@ def check_file_page(context, html: Path, source: dict, requests: list, fixture: 
     assert len(dialogs) == 1 and page.evaluate("window.__fetches.length") == fetched, "Declining must stop the download"
     assert dialogs[0] == page.evaluate("VDRI18n.t('update.dirtyConfirm')")
     page.once("dialog", lambda item: answer(item, True))
-    result["dirty_accepted"] = press(page, "#updateDownload", "update.verified")
+    result["dirty_accepted"] = press(page, "#updateDownload", "update.verifiedReplace")
     assert len(dialogs) == 2
     assert page.evaluate("Array.from(document.querySelectorAll('#edlist .tx')).some(e=>e.value==='合成更新測試')")
     page.close()  # Without run_before_unload, the deliberately unsaved cue raises no prompt.
@@ -214,11 +218,13 @@ def check_online_page(context, html: Path, source: dict, requests: list) -> dict
     assert controls(page) == {"notes": False, "download": False, "save": True}
     result["saved"] = press(page, "#updateSave", "update.saved")
     assert page.evaluate("window.__saved") == [sha256(built)]
+    # The online page has no file of its own to replace, so it keeps the generic name.
+    assert page.evaluate("window.__pickerCalls.map(c=>c.suggestedName)") == ["VDR核聽工具.html"]
     page.close()
     return result
 
 
-def run(browser, html: Path, fixture: Path) -> dict:
+def run(browser, html: Path, bundle: Path, fixture: Path) -> dict:
     context = browser.new_context(accept_downloads=True, viewport={"width": 1440, "height": 1000})
     context.add_init_script(INIT)
     source, requests, page_errors, console_errors = {}, [], [], []
@@ -236,7 +242,7 @@ def run(browser, html: Path, fixture: Path) -> dict:
     context.on("console", lambda message: console_errors.append(message.text) if message.type == "error" else None)
     result = {"ok": False}
     try:
-        result["file_page"] = check_file_page(context, html, source, requests, fixture)
+        result["file_page"] = check_file_page(context, bundle, source, requests, fixture)
         result["online_page"] = check_online_page(context, html, source, requests)
         assert not page_errors, page_errors
         # Refused requests are logged by the browser itself; anything else is a page defect.
@@ -263,6 +269,9 @@ def main() -> int:
     args = parser.parse_args()
     out = args.out or ROOT / "output" / "playwright" / "vdr-update" / args.browser
     out.mkdir(parents=True, exist_ok=True)
+    # Open the page under the colleague bundle's name, as colleagues do.
+    bundle = out / BUNDLE_HTML
+    shutil.copyfile(args.html, bundle)
     result = {"browser": args.browser, "html_sha256": sha256(args.html.read_bytes()),
               "fixture": create_layout_fixture(args.fixture), "real_evidence_opened": False, "network_reached": False}
     emit("update_check_started", browser=args.browser, sha256=result["html_sha256"])
@@ -271,7 +280,7 @@ def main() -> int:
         browser = playwright.chromium.launch(executable_path=BROWSERS[args.browser], headless=True,
                                              args=["--mute-audio"], timeout=30000)
         result["browser_version"] = browser.version
-        result["verification"] = run(browser, args.html, args.fixture)
+        result["verification"] = run(browser, args.html, bundle, args.fixture)
         browser.close()
     result["ok"] = result["verification"]["ok"]
     destination = out / (args.browser + "_update_result.json")
