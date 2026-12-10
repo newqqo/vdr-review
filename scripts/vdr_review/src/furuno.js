@@ -405,9 +405,33 @@ function digitalTimeline(records) {
 }
 // 讀一個區塊裡本工具用得到的內容：NMEA、雷達畫面的頭（圖本身播放時才另外讀）、數位輸入狀態。
 // 雷達或 sporadic 讀不出來只記下錯誤，不影響錄音與航行資料。
+// ---- VDR 自身警報（alarmblock）：每行一筆狀態變化（依實例推定，不是原廠文件）----
+// 前段與 serial 一樣是「…/時/分/秒/毫秒/序號:<…>:…」；「|」後依序是類別、說明、編號,實例、狀態（代碼:文字）、等級。
+// 這一段沒有年月日：時間取前段的時分秒，日期取離區塊時間最近的那一天，且須落在區塊前後 60 秒內，否則略過並計數。
+const ALARM_RE = /^\d{1,4}\/\d{1,2}\/\d{1,2}\/(\d{2})\/(\d{2})\/(\d{2})\/(\d{3})\/\d+:<[^>]*>[^|]*\|(.*)$/;
+function parseAlarmText(text, blockStart) {
+  const alarms = []; let skipped = 0;
+  for (const raw of text.split('\n')) {
+    const line = raw.replace(/\r$/, '');
+    if (!line.trim()) continue;
+    const m = ALARM_RE.exec(line);
+    if (!m || +m[1] > 23 || +m[2] > 59 || +m[3] > 59) { skipped++; continue; }
+    let t = Math.floor(blockStart / 86400000) * 86400000 + ((+m[1] * 60 + +m[2]) * 60 + +m[3]) * 1000 + +m[4];
+    if (t - blockStart > 43200000) t -= 86400000; else if (blockStart - t > 43200000) t += 86400000;
+    if (t < blockStart - 60000 || t > blockStart + BLOCK_MS + 60000) { skipped++; continue; }
+    const [category = '', message = '', ref = '', state = '', priority = ''] = m[5].split('|').map((x) => x.trim());
+    const comma = ref.indexOf(','), colon = state.indexOf(':');
+    alarms.push({ t, category, text: message, id: comma < 0 ? ref : ref.slice(0, comma), instance: comma < 0 ? '' : ref.slice(comma + 1),
+      code: colon < 0 ? '' : state.slice(0, colon), state: colon < 0 ? state : state.slice(colon + 1).trim(), priority });
+  }
+  return { alarms, skipped };
+}
+
 async function readBlockData(bytes, log) {
   const members = await readBlock(bytes, log.path, log.blockId), serial = members.get('serial');
-  const out = { records: serial ? parseSerialText(latin1(serial), log.start, log.path).records : [], radar: [], digital: null, errors: [] };
+  const out = { records: serial ? parseSerialText(latin1(serial), log.start, log.path).records : [], radar: [], digital: null, alarms: [], alarmSkipped: 0, errors: [] };
+  const alarm = members.get('alarmblock');
+  if (alarm && alarm.length) { const a = parseAlarmText(latin1(alarm), log.start); out.alarms = a.alarms; out.alarmSkipped = a.skipped; }
   for (const [name, data] of members) {
     if (!RADAR_RE.test(name)) continue;
     try { out.radar.push({ member: name, ...parseRadar(data, log.path + ':' + name, log.start) }); }
@@ -620,7 +644,7 @@ async function radarImage(frame, digest) {
 function clearCaches() { blockCache.clear(); pcmCache.clear(); }
 
 const api = { isFurunoPath, isBlockPath, indexEntries, decodeRecord, parseSerial, parseSerialText, parseTrack, parseCheckList, parseConfig, audioSection,
-  inventory, readInventory, readBlockData, parseRadar, parseSporadic, packedTime, digitalTimeline, radarImage, jpegSize,
+  inventory, readInventory, readBlockData, parseAlarmText, parseRadar, parseSporadic, packedTime, digitalTimeline, radarImage, jpegSize,
   readBlock, untar, oggInfo, stitch, layoutRun, md5, clearCaches, BLOCK_MS };
 root.VDRFuruno = api;
 if (typeof module !== 'undefined' && module.exports) module.exports = api;

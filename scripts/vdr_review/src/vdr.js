@@ -316,6 +316,107 @@ function coreError(key, params = {}) {
     return { series, zdaOffsets: zda };
   }
 
+  // ---- 操船資料與警報 ----
+  // 依公開的 IEC 61162-1（NMEA 0183）欄位定義解讀，不用原廠設定或程式。每筆保留 VDR 收到時間（t）與來源（port）。
+  // 數值只取狀態有效（A）的；車鐘、操舵模式與各種警報只在狀態變化時列為事件（第一次出現的警報若正在發生也列）。
+  // 回傳 { values: { rudder, order, steer, telegraph, thruster, rot, wind, depth }（各依時間排序）, events }。
+  // 代碼保留原值（例如車鐘 '05'），文字由介面依語言對照。
+  const ACTIVE_FIRST = { alr: (s) => s.cond === 'A', alf: (s) => s.state !== 'N', ala: (s) => /^[HJLKX]$/.test(s.cond),
+    fir: (s) => /^[AX]$/.test(s.cond), wat: (s) => s.cond !== '' && !/^[NV]$/.test(s.cond) };
+  const CONNING_TYPES = new Set(['RSA', 'ROR', 'HTD', 'ETL', 'TRC', 'TRD', 'ROT', 'MWV', 'MWD', 'DPT', 'DBT', 'ALR', 'ALF', 'ALA', 'FIR', 'WAT', 'EVE']);
+  function conningSeries(records) {
+    const values = { rudder: [], order: [], steer: [], telegraph: [], thruster: [], rot: [], wind: [], depth: [] }, events = [];
+    const last = new Map(), alfExtra = new Map(), eveLast = new Map();
+    const num = (v, min, max) => finiteField(v, min, max);
+    const signed = (v, side) => { const n = num(v, 0, 180); return n == null ? null : side === 'L' ? -n : side === 'R' ? n : null; };
+    // 同一個 key 的狀態變了才記；state 相同（含只是重送）不記。第一次出現：first(state) 為真才記，沒有前一個狀態。
+    const change = (key, state, ev, first) => {
+      const sig = JSON.stringify(state), prev = last.get(key);
+      last.set(key, { sig, state });
+      if (prev ? prev.sig === sig : !(first && first(state))) return null;
+      const e = { ...ev, ...state, prev: prev ? prev.state : null };
+      events.push(e); return e;
+    };
+    const sorted = records.filter((r) => Number.isFinite(r.t) && typeof r.s === 'string' && r.s[0] === '$' && r.s[6] === ',' && CONNING_TYPES.has(r.s.slice(3, 6)) && checksumOk(r.s))
+      .sort((a, b) => a.t - b.t);
+    for (const r of sorted) {
+      const f = r.s.replace(/\*[0-9A-Fa-f]{2}$/, '').split(','), tag = f[0].slice(1);
+      if (tag[0] === 'P' || tag.length !== 5) continue;
+      const talker = tag.slice(0, 2), type = tag.slice(2), src = r.port ?? null, base = { t: r.t, port: src, talker };
+      const k = (...parts) => [type, src, talker, ...parts].join('\u0001');
+      if (type === 'RSA' || type === 'ROR') {
+        const a = f[2] === 'A' ? num(f[1], -90, 90) : null, b = f[4] === 'A' ? num(f[3], -90, 90) : null;
+        if (a != null || b != null) values[type === 'RSA' ? 'rudder' : 'order'].push({ ...base, stbd: a, portSide: b, loc: type === 'ROR' ? f[5] || '' : '' });
+      } else if (type === 'HTD') {
+        const mode = /^[MSHTR]$/.test(f[4] || '') ? f[4] : null;
+        if (!mode) continue;
+        values.steer.push({ ...base, mode, rudder: signed(f[2], f[3]), heading: num(f[10], 0, 360), track: num(f[12], 0, 360) });
+        change(k(), { mode }, { ...base, kind: 'steer' });
+      } else if (type === 'ETL') {
+        const order = f[2] === 'O' ? 'O' : f[2] === 'A' ? 'A' : null, lever = /^\d{2}$/.test(f[3] || '') ? f[3] : '', sub = /^\d{2}$/.test(f[4] || '') ? f[4] : '';
+        if (!order || (!lever && !sub)) continue;
+        const engine = /^\d{1,2}$/.test(f[6] || '') ? +f[6] : 0, loc = f[5] || '';
+        values.telegraph.push({ ...base, order, lever, sub, loc, engine });
+        change(k(order, engine, loc), { lever, sub }, { ...base, kind: 'etl', order, engine, loc });
+      } else if (type === 'TRC' || type === 'TRD') {
+        const n = /^\d{1,2}$/.test(f[1] || '') ? +f[1] : null;
+        if (n == null) continue;
+        const rpm = /^[PR]$/.test(f[3] || '') ? num(f[2], -10000, 10000) : null, pitch = /^[PD]$/.test(f[5] || '') ? num(f[4], -1000, 1000) : null, az = num(f[6], 0, 360);
+        if (rpm == null && pitch == null && az == null) continue;
+        values.thruster.push({ ...base, n, kind: type === 'TRC' ? 'order' : 'response', rpm, rpmUnit: rpm == null ? '' : f[3], pitch, pitchUnit: pitch == null ? '' : f[5], az, loc: type === 'TRC' ? f[7] || '' : '' });
+      } else if (type === 'ROT') {
+        const v = f[2] === 'A' ? num(f[1], -10000, 10000) : null;
+        if (v != null) values.rot.push({ ...base, rot: v });
+      } else if (type === 'MWV') {
+        const angle = num(f[1], 0, 360), speed = num(f[3], 0, 500);
+        if (f[5] === 'A' && /^[RT]$/.test(f[2] || '') && angle != null && speed != null && /^[KMNS]$/.test(f[4] || '')) values.wind.push({ ...base, ref: f[2], angle, speed, unit: f[4] });
+      } else if (type === 'MWD') {
+        const angle = f[2] === 'T' ? num(f[1], 0, 360) : null, ms = f[8] === 'M' ? num(f[7], 0, 300) : null, kn = f[6] === 'N' ? num(f[5], 0, 500) : null;
+        if (angle != null && (ms != null || kn != null)) values.wind.push({ ...base, ref: 'N', angle, speed: ms ?? kn, unit: ms != null ? 'M' : 'N' });
+      } else if (type === 'DPT') {
+        const m = num(f[1], 0, 12000);
+        if (m != null) values.depth.push({ ...base, m, offset: num(f[2], -100, 100) });
+      } else if (type === 'DBT') {
+        const m = f[4] === 'M' ? num(f[3], 0, 12000) : null;
+        if (m != null) values.depth.push({ ...base, m, offset: null });
+      } else if (type === 'ALR') {
+        change(k(f[2] || ''), { cond: f[3] || '', ack: f[4] || '' }, { ...base, kind: 'alr', id: f[2] || '', text: f[5] || '' }, ACTIVE_FIRST.alr);
+      } else if (type === 'ALF') {
+        // 一則警報可分兩句：第 1 句有狀態，第 2 句只有補充說明。兩句用同一序號、收到時間相差 1 秒內配對（先後都可）。
+        const id = k(f[8] || '', f[9] || '', f[10] || ''), seq = k('seq', f[3] || ''), pair = alfExtra.get(seq);
+        const near = pair && Math.abs(pair.t - r.t) <= 1000;
+        if (f[2] === '1') {
+          if (!/^[VSAOUN]$/.test(f[7] || '')) continue;
+          if (near && pair.text) alfExtra.set(id, pair.text);
+          const e = change(id, { state: f[7] }, { ...base, kind: 'alf', category: f[5] || '', priority: f[6] || '', id: f[9] || '', instance: f[10] || '', text: f[13] || '', more: alfExtra.get(id) || '' }, ACTIVE_FIRST.alf);
+          alfExtra.set(seq, { t: r.t, id, e });
+        } else if (f[13]) {
+          if (near && pair.id) { alfExtra.set(pair.id, f[13]); if (pair.e && !pair.e.more) pair.e.more = f[13]; }
+          else alfExtra.set(seq, { t: r.t, text: f[13] });
+        }
+      } else if (type === 'ALA') {
+        change(k(f[2] || '', f[3] || '', f[4] || '', f[5] || ''), { cond: f[6] || '', ack: f[7] || '', text: f[8] || '' },
+          { ...base, kind: 'ala', system: f[2] || '', sub: f[3] || '', instance: f[4] || '', alarm: f[5] || '' }, ACTIVE_FIRST.ala);
+      } else if (type === 'FIR' || type === 'WAT') {
+        // 狀態、確認、說明固定是最後三欄；有些設備省略時間欄，中間的位置欄照原樣列出。
+        const n = f.length, middle = f.slice(2, n - 3).filter((x, i) => !(i === 0 && /^\d{6}(?:\.\d*)?$/.test(x)));
+        if (n < 5) continue;
+        const kind = type.toLowerCase();
+        change(k(f[1] || '', ...middle), { cond: f[n - 3] || '', ack: f[n - 2] || '' },
+          { ...base, kind, message: f[1] || '', where: middle.filter(Boolean).join(' '), text: f[n - 1] || '' }, ACTIVE_FIRST[kind]);
+      } else if (type === 'EVE') {
+        // 一般事件：60 秒內同一來源、同一代碼與說明的重複事件併成一列並計次。
+        const key = k(f[2] || '', f[3] || ''), prev = eveLast.get(key);
+        if (prev && r.t - prev.last <= 60000) { prev.count++; prev.last = r.t; continue; }
+        const e = { ...base, kind: 'eve', tag: f[2] || '', text: f[3] || '', count: 1, last: r.t, prev: null };
+        events.push(e); eveLast.set(key, e);
+      }
+    }
+    for (const list of Object.values(values)) list.sort((a, b) => a.t - b.t);
+    events.sort((a, b) => a.t - b.t);
+    return { values, events };
+  }
+
   function stats(arr) {
     if (!arr.length) return null;
     const s = [...arr].sort((a, b) => a - b);
@@ -336,9 +437,11 @@ function coreError(key, params = {}) {
 
   // 回傳 {positions:{mmsi:[[tMs,lat,lon,sog,cog,hdg|null,own]]}, statics:{mmsi:{name,callsign,A,B,C,D,own}}, ownMmsi}
   // 資料流清單：每個來源（JRC 埠號；FURUNO c＝序列埠、d＝網路感測器）實際收到哪些句子、幾筆、時間範圍、
-  // 檢查碼不符幾筆。只統計，不解讀內容。uses＝本工具拿這些句子做什麼（對應 navSeries 與 decodeAis）。
+  // 檢查碼不符幾筆。只統計，不解讀內容。uses＝本工具拿這些句子做什麼（對應 navSeries、conningSeries 與 decodeAis）。
   const USES = { GGA: ['position'], GNS: ['position'], RMC: ['position', 'sog'], VTG: ['sog'], HDT: ['heading'], THS: ['heading'],
-    VBW: ['stw'], VHW: ['stw'], ZDA: ['clock'], VDM: ['ais'], VDO: ['ais'] };
+    VBW: ['stw'], VHW: ['stw'], ZDA: ['clock'], VDM: ['ais'], VDO: ['ais'], RSA: ['steering'], ROR: ['steering'], HTD: ['steering'],
+    ETL: ['telegraph'], TRC: ['thruster'], TRD: ['thruster'], ROT: ['rot'], MWV: ['wind'], MWD: ['wind'], DPT: ['depth'], DBT: ['depth'],
+    ALR: ['alerts'], ALF: ['alerts'], ALA: ['alerts'], FIR: ['alerts'], WAT: ['alerts'], EVE: ['events'] };
   const sentenceType = (s) => { const m = /^[$!]([A-Z0-9]{1,8})(?=[,*]|$)/.exec(s); return m ? m[1] : null; };
   const sentenceUses = (type) => type[0] === 'P' || type.length !== 5 ? [] : USES[type.slice(2)] || [];
   const portOrder = (p) => p == null ? ['~', 0] : typeof p === 'number' ? ['', p] : [String(p).replace(/\d+$/, ''), +(/\d+$/.exec(String(p)) || [0])[0]];
@@ -410,7 +513,7 @@ function coreError(key, params = {}) {
     return { positions: pos, statics: st, ownMmsi };
   }
 
-  const api = { classify, indexEntries, recognizedPath, readAudioRecord, parseAudioRecord, inferRate, parseLog, navSeries, decodeAis, stats, checksumOk, streamSummary, sentenceUses };
+  const api = { classify, indexEntries, recognizedPath, readAudioRecord, parseAudioRecord, inferRate, parseLog, navSeries, conningSeries, decodeAis, stats, checksumOk, streamSummary, sentenceUses };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.VDR = api;
 })(typeof self !== 'undefined' ? self : this);

@@ -436,7 +436,7 @@ $('loadbtn').onclick = async () => {
     const logs = S.cls.logs.filter(inScope);
     // FURUNO：每個 15 秒區塊讀一次，同時取 NMEA（serial）、雷達畫面的頭與數位輸入狀態（sporadic）。
     // 沒有算過雜湊（不在錄音識別碼內）的區塊不讀。
-    const extras = S.cls.furuno ? { radar: [], digital: [], errors: [], unverified: 0, sporadicRead: 0 } : null;
+    const extras = S.cls.furuno ? { radar: [], digital: [], alarms: [], alarmSkipped: 0, errors: [], unverified: 0, sporadicRead: 0 } : null;
     const sources = S.cls.furuno ? S.cls.furunoBlocks.filter(inScope) : logs;
     for (const l of sources) {
       const sha = l.block ? l.block.sha256 : l.sha256;
@@ -449,6 +449,8 @@ $('loadbtn').onclick = async () => {
         for (const x of r.records) recs.push(x);
         for (const f of r.radar) extras.radar.push({ ...f, path: l.path, block: l.block, blockId: l.blockId, blockStart: l.start });
         if (r.digital) { extras.digital.push(...r.digital); extras.sporadicRead++; }
+        for (const a of r.alarms) extras.alarms.push(a);
+        extras.alarmSkipped += r.alarmSkipped;
         for (const e of r.errors) extras.errors.push({ ...e, path: l.path });
         if (l.serial) S.logSources.push({ file: l.path, bytes: buf.byteLength, sha256: hash, member: 'serial', block_id: l.blockId });
       } else {
@@ -457,8 +459,9 @@ $('loadbtn').onclick = async () => {
         S.logSources.push({ file: l.path, bytes: buf.byteLength, sha256: hash });
       }
     }
-    S.extras = extras; S.digitalMarks = [];
+    S.extras = extras; S.digitalMarks = []; S.eventMarks = [];
     const nav = VDR.navSeries(recs), ais = VDR.decodeAis(recs);
+    S.conning = VDR.conningSeries(recs);
     // 資料流清單：實際收到的句子（只統計），FURUNO 另讀第一個區塊的設定列出各輸入。設定讀不出來只在清單註明，不影響核聽；雜湊不符照樣停止。
     S.streams = { nmea: VDR.streamSummary(recs), scope: [W0 - 600000, W1 + 600000], blocks: sources.length, config: null, configError: null };
     if (S.cls.furuno) {
@@ -850,6 +853,8 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     for (const c of editor?.state()[sel.value] || []) { g.fillStyle = CUE_COLORS[c.st] || CUE_COLORS[0]; g.fillRect(X(c.start), 0, Math.max(3, X(c.end) - X(c.start)), 6); }
     g.fillStyle = '#d9480f'; // 數位輸入變化（FURUNO）
     for (const ms of S.digitalMarks || []) g.fillRect(Math.round(X(ms / 1000 - T0 - OFS)) - 1, 6, 2, 6);
+    g.fillStyle = '#7048e8'; // 車鐘、操舵模式、警報與事件
+    for (const ms of S.eventMarks || []) g.fillRect(Math.round(X(ms / 1000 - T0 - OFS)) - 1, 6, 2, 6);
   }
   $('seekmap').onclick = (e) => { au.currentTime = seekAt(e, $('seekmap')); playerControls(); };
   $('seek').addEventListener('mousemove', (e) => { $('seek').title = fmtClock(T0 + OFS + seekAt(e, $('seek'))).slice(0, 8); });
@@ -1011,11 +1016,128 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     $('digitalDetails').hidden = false;
   }
 
+  // ---- 操船資料（舵、車鐘、推進器、轉向率、風、水深）：各儀器送給 VDR 的數值，依 IEC 61162-1 解讀，不是本工具計算 ----
+  // 顯示播放位置當下或之前最近的一筆；超過一段時間沒有新資料就註明幾秒前。
+  for (const id of ['conningList', 'eventList', 'eventCount']) { htmlBindings.delete(id); $(id).textContent = ''; }
+  const CV = S.conning?.values || {}, CODES = {
+    lever: ['00', '01', '02', '03', '04', '05', '11', '12', '13', '14', '15'], sub: ['20', '30', '40'], loc: ['B', 'P', 'S', 'C', 'E', 'W'],
+    mode: ['M', 'S', 'H', 'T', 'R'], unit: ['M', 'N', 'K', 'S'] };
+  const coded = (group, code) => code === '' || code == null ? '' : CODES[group].includes(code) ? tr('conn.' + group + '.' + (/^\d/.test(code) ? 'c' : '') + code) : code;
+  const lastT = (list, ms) => { let lo = 0, hi = list.length - 1, k = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (list[m].t <= ms) { k = m; lo = m + 1; } else hi = m - 1; } return k; };
+  const latest = (list, ms, pred) => { for (let i = lastT(list, ms), n = 0; i >= 0 && n < 2000; i--, n++) if (!pred || pred(list[i])) return list[i]; return null; };
+  const side = (v, unit) => v == null ? '—' : v === 0 ? '0.0' + unit : tr(v < 0 ? 'conn.portSide' : 'conn.stbdSide', { value: Math.abs(v).toFixed(1) + unit });
+  const at = (value, place) => place ? tr('conn.at', { value, place }) : value;
+  const deg3 = (v) => String(Math.round(v) % 360).padStart(3, '0') + '°';
+  const conningRows = [];
+  const conningRow = (key, label, value) => conningRows.push({ key, label, value });
+  if (CV.rudder?.length) conningRow('rudder', () => tr('conn.row.rudder'), (ms) => { const x = latest(CV.rudder, ms);
+    return x && [x, x.stbd != null && x.portSide != null ? tr('conn.twoRudders', { stbd: side(x.stbd, '°'), port: side(x.portSide, '°') }) : side(x.stbd ?? x.portSide, '°')]; });
+  if (CV.order?.length) conningRow('order', () => tr('conn.row.order'), (ms) => { const x = latest(CV.order, ms);
+    return x && [x, at(x.stbd != null && x.portSide != null ? tr('conn.twoRudders', { stbd: side(x.stbd, '°'), port: side(x.portSide, '°') }) : side(x.stbd ?? x.portSide, '°'), coded('loc', x.loc))]; });
+  if (CV.steer?.length) conningRow('steer', () => tr('conn.row.steer'), (ms) => { const x = latest(CV.steer, ms);
+    return x && [x, [coded('mode', x.mode), x.heading != null && /^[SH]$/.test(x.mode) ? tr('conn.setHeading', { value: x.heading.toFixed(1) + '°' }) : '',
+      x.track != null && x.mode === 'T' ? tr('conn.setTrack', { value: x.track.toFixed(1) + '°' }) : ''].filter(Boolean).join(' · '), 120]; });
+  const lever = (x) => x ? at([coded('lever', x.lever), coded('sub', x.sub)].filter(Boolean).join(tr('conn.sep')) || '—', coded('loc', x.loc)) : '—';
+  const engines = [...new Set((CV.telegraph || []).map((x) => x.engine))].sort((a, b) => a - b);
+  for (const n of engines) conningRow('telegraph' + n, () => engines.length > 1 || n ? tr('conn.row.telegraphEngine', { number: n }) : tr('conn.row.telegraph'), (ms) => {
+    const o = latest(CV.telegraph, ms, (x) => x.engine === n && x.order === 'O'), a = latest(CV.telegraph, ms, (x) => x.engine === n && x.order === 'A');
+    if (!o && !a) return null;
+    return [o && a ? (o.t > a.t ? o : a) : o || a, tr('conn.orderAnswer', { order: lever(o), answer: lever(a) }), 120]; });
+  const thrust = (x) => x ? [x.pitch != null ? tr('conn.pitch', { value: x.pitch.toFixed(1) + (x.pitchUnit === 'D' ? '°' : '%') }) : '',
+    x.rpm != null ? tr('conn.rpm', { value: x.rpmUnit === 'P' ? x.rpm.toFixed(0) + '%' : x.rpm.toFixed(0) + ' rpm' }) : '',
+    x.az != null ? tr('conn.azimuth', { value: deg3(x.az) }) : ''].filter(Boolean).join(' ') || '—' : '—';
+  for (const n of [...new Set((CV.thruster || []).map((x) => x.n))].sort((a, b) => a - b)) conningRow('thruster' + n, () => tr('conn.row.thruster', { number: n }), (ms) => {
+    const o = latest(CV.thruster, ms, (x) => x.n === n && x.kind === 'order'), r = latest(CV.thruster, ms, (x) => x.n === n && x.kind === 'response');
+    if (!o && !r) return null;
+    return [o && r ? (o.t > r.t ? o : r) : o || r, tr('conn.orderAnswer', { order: at(thrust(o), o && coded('loc', o.loc)), answer: thrust(r) })]; });
+  if (CV.rot?.length) conningRow('rot', () => tr('conn.row.rot'), (ms) => { const x = latest(CV.rot, ms); return x && [x, side(x.rot, tr('conn.perMinute'))]; });
+  const windRefs = ['R', 'T', 'N'].filter((ref) => (CV.wind || []).some((x) => x.ref === ref));
+  if (windRefs.length) conningRow('wind', () => tr('conn.row.wind'), (ms) => {
+    const xs = windRefs.map((ref) => latest(CV.wind, ms, (x) => x.ref === ref)).filter(Boolean);
+    if (!xs.length) return null;
+    return [xs.reduce((a, b) => (a.t > b.t ? a : b)), xs.map((x) => tr('conn.wind.' + x.ref, { angle: deg3(x.angle), speed: x.speed.toFixed(1) + ' ' + coded('unit', x.unit) })).join(' · ')]; });
+  if (CV.depth?.length) conningRow('depth', () => tr('conn.row.depth'), (ms) => { const x = latest(CV.depth, ms); return x && [x, tr('conn.depthValue', { value: x.m.toFixed(1) })]; });
+  function conningHTML(ms) {
+    return conningRows.map((row) => {
+      const v = row.value(ms);
+      const age = v ? Math.round((ms - v[0].t) / 1000) : null, limit = v && v[2] || 10;
+      return '<div class="k">' + esc(row.label()) + '</div><div>' + (v ? esc(v[1]) + (age > limit ? ' <span class="note">' + esc(tr('conn.age', { seconds: age })) + '</span>' : '') : '—') + '</div>';
+    }).join('');
+  }
+  let conningLast = '';
+  function conningTick(t) {
+    if (!conningRows.length) return;
+    // 跳到事件時間時，播放位置可能落在前一點點；與事件列一樣容許 50 毫秒。
+    const h = conningHTML(t * 1000 + 50);
+    if (h !== conningLast) { conningLast = h; html('conningList', () => conningHTML(tNow() * 1000 + 50)); }
+  }
+  $('conningDetails').hidden = !conningRows.length;
+
+  // ---- 警報與事件：車鐘與操舵模式的變化、各設備的警報（ALR、ALF、ALA、FIR、WAT）、一般事件（EVE）、FURUNO VDR 自身警報 ----
+  // 只列載入時段內的變化；點時間跳過去。
+  const vdrAlarms = [], vdrPrev = new Map();
+  for (const a of [...(S.extras?.alarms || [])].sort((x, y) => x.t - y.t)) {
+    const key = a.id + ',' + a.instance;
+    vdrAlarms.push({ ...a, kind: 'vdr', port: null, talker: '', prev: vdrPrev.get(key) || null });
+    vdrPrev.set(key, { state: a.state });
+  }
+  const eventRows = [...(S.conning?.events || []), ...vdrAlarms].filter((e) => e.t >= W0 && e.t <= W1).sort((a, b) => a.t - b.t);
+  S.eventMarks = eventRows.map((e) => e.t);
+  let eventCur = -2;
+  function eventTick(t) {
+    if (!eventRows.length) return;
+    const i = lastT(eventRows, t * 1000 + 50);
+    if (i === eventCur) return;
+    eventCur = i;
+    $('eventList').querySelectorAll('tr[data-i]').forEach((row) => row.classList.toggle('cur', +row.dataset.i === i));
+  }
+  const pick = (prefix, code, known) => code === '' ? '—' : known.includes(code) ? tr(prefix + code) : code;
+  const pair = (a, b) => [a, b].filter((x) => x && x !== '—').join(tr('conn.sep')) || '—';
+  const sourceOf = (e) => [e.talker, e.port != null ? '(' + e.port + ')' : ''].filter(Boolean).join(' ');
+  const STATE = {
+    alr: (s) => pair(pick('event.alr.', s.cond, ['A', 'V']), pick('event.ack.', s.ack, ['A', 'V'])),
+    alf: (s) => pick('event.alf.', s.state, ['V', 'S', 'A', 'O', 'U', 'N']),
+    ala: (s) => pair(pick('event.ala.', s.cond, ['N', 'H', 'J', 'L', 'K', 'X']), pick('event.ack.', s.ack, ['A', 'V'])),
+    fir: (s) => pair(pick('event.fir.', s.cond, ['A', 'V', 'X']), pick('event.ack.', s.ack, ['A', 'V'])),
+    wat: (s) => pair(s.cond && tr('event.code', { code: s.cond }), s.ack && tr('event.code', { code: s.ack })),
+    steer: (s) => coded('mode', s.mode) || '—',
+    etl: (s) => [coded('lever', s.lever), coded('sub', s.sub)].filter(Boolean).join(tr('conn.sep')) || '—',
+    vdr: (s) => s.state || '—' };
+  function eventCells(e) {
+    const join = (...xs) => xs.filter(Boolean).join(' ');
+    if (e.kind === 'eve') return [tr('event.kind.eve') + ' ' + sourceOf(e), join(e.tag, e.text), e.count > 1 ? tr('event.repeated', { count: e.count, until: fmtClock(e.last / 1000).slice(0, 8) }) : ''];
+    let item, content;
+    if (e.kind === 'etl') { item = tr('conn.row.telegraph'); content = [tr(e.order === 'O' ? 'event.order' : 'event.answer'), coded('loc', e.loc), e.engine ? tr('conn.engine', { number: e.engine }) : ''].filter(Boolean).join(tr('conn.sep')); }
+    else if (e.kind === 'steer') { item = tr('conn.row.steer'); content = sourceOf(e); }
+    else if (e.kind === 'vdr') { item = tr('event.kind.vdr'); content = join(e.text, e.priority && '[' + e.priority + ']'); }
+    else if (e.kind === 'alf') { item = tr('event.kind.alert') + ' ' + sourceOf(e); content = join(e.text, '[' + pair(pick('event.priority.', e.priority, ['E', 'A', 'W', 'C']), e.category && tr('event.category', { category: e.category })) + ']', e.more && '— ' + e.more); }
+    else if (e.kind === 'ala') { item = tr('event.kind.alert') + ' ' + sourceOf(e); content = join(e.system + e.sub, e.instance, e.alarm, e.text); }
+    else if (e.kind === 'fir' || e.kind === 'wat') { item = tr('event.kind.' + e.kind) + ' ' + sourceOf(e); content = join(e.where, e.text); }
+    else { item = tr('event.kind.alert') + ' ' + sourceOf(e); content = join(e.id, e.text); }
+    const to = STATE[e.kind] ? STATE[e.kind](e) : '—';
+    return [item, content || '—', (e.prev ? STATE[e.kind](e.prev) : '—') + ' → ', to];
+  }
+  if (eventRows.length || S.extras?.alarmSkipped) {
+    const kinds = new Set(eventRows.map((e) => e.kind));
+    html('eventCount', () => esc(tr('event.count', { count: eventRows.length })));
+    html('eventList', () => {
+      eventCur = -2;
+      return (S.extras?.alarmSkipped ? '<p class="warn">' + esc(tr('event.alarmSkipped', { count: S.extras.alarmSkipped })) + '</p>' : '')
+        + (eventRows.length ? '<table class="streams digital events"><thead><tr><th>' + [tr('digital.col.time'), tr('event.col.item'), tr('event.col.content'), tr('event.col.change')].map(esc).join('</th><th>') + '</th></tr></thead><tbody>'
+          + eventRows.slice(0, 3000).map((e, i) => { const c = eventCells(e);
+            return '<tr data-i="' + i + '"><td><button type="button" class="etime" data-t="' + e.t + '">' + esc(fmtClock(e.t / 1000).slice(0, 8)) + '</button></td><td>' + esc(c[0]) + '</td><td>' + esc(c[1])
+              + '</td><td>' + (c.length > 3 ? esc(c[2]) + '<b>' + esc(c[3]) + '</b>' : esc(c[2])) + '</td></tr>'; }).join('') + '</tbody></table>' : '')
+        + '<p class="note">' + esc(tr('event.note')) + (kinds.has('vdr') ? ' ' + esc(tr('event.noteVdr')) : '') + '</p>';
+    });
+    $('eventList').onclick = (e) => { const b = e.target.closest('[data-t]'); if (b) au.currentTime = Math.max(0, Math.min(DUR, +b.dataset.t / 1000 - T0 - OFS)); };
+  }
+  $('eventDetails').hidden = !(eventRows.length || S.extras?.alarmSkipped);
+
   function tick() {
     const t = tNow(), s = drawMap(t);
     navigationLabels(t, s);
     draw(t);
-    radarTick(t); digitalTick(t);
+    radarTick(t); digitalTick(t); conningTick(t); eventTick(t);
   }
   au.addEventListener('timeupdate', tick); au.addEventListener('seeked', tick); setInterval(() => { if (!au.paused) tick(); }, 250);
   $('ghost').onchange = () => { lastGhostKey = ''; tick(); };
@@ -1251,7 +1373,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     sessionTitle(); candidateLabels(); mapLabels(true); tileSt(); offsetLabels();
     for (const option of [...sel.options, ...$('exportChannel').options]) option.textContent = chLabel(option.value, CHS[option.value]?.rate);
     playerControls(); renderSetSummary(); renderDataStatus();
-    const now = tNow(); navigationLabels(now, hAt(now)); digitalTick(now);
+    const now = tNow(); navigationLabels(now, hAt(now)); digitalTick(now); conningTick(now); eventTick(now);
     for (const u of radarUnits) u.img.title = tr('radar.enlarge');
     const mapStatus = $('mapstatus');
     if (mapStatus && $('map').dataset.navState === 'missing') mapStatus.textContent = tr(own.length ? 'map.missingNow' : 'map.noTrack');

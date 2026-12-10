@@ -188,6 +188,38 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         assert abs(page.evaluate("(__vdrReview.W0 + __vdrReview.player.currentTime * 1000)") - (t0 + 64000)) < 2, "jump to the change"
         result["digital_rows"] = len(rows)
         page.locator("#navigationPane").screenshot(path=str(out / "synthetic-radar-digital.png"))
+        # Conning data follows playback: 20 s in, manual steering and half ahead answered; 50 s in, autopilot and full ahead.
+        seek(page, t0 + 20000)
+        page.wait_for_function("document.querySelector('#conningList').innerText.includes('手動')", timeout=30000)
+        rows_at_20 = dict(zip(page.locator("#conningList > div.k").all_inner_texts(), page.locator("#conningList > div:not(.k)").all_inner_texts()))
+        assert page.locator("#conningDetails").is_visible(), "conning panel hidden"
+        assert rows_at_20 == {"舵角": "右 5.0°", "舵令": "右 4.0°（駕駛台）", "操舵模式": "手動",
+                              "車鐘（主機 1）": "指令 海上全速前進（機旁）／回應 半速前進・海上航行（F/A）（駕駛台）",
+                              "轉向率": "左 12.0°/分", "風": "相對風 045°・12.0 m/s · 真風 來自 120°・8.0 m/s", "水深": "換能器下 23.4 m"}, rows_at_20
+        seek(page, t0 + 50000)
+        page.wait_for_function("document.querySelector('#conningList').innerText.includes('自動（定向）')", timeout=30000)
+        text_at_50 = page.locator("#conningList").inner_text()
+        assert "自動（定向） · 設定航向 45.0°" in text_at_50 and "回應 全速前進・海上航行（F/A）" in text_at_50, text_at_50
+        result["conning_rows"] = len(rows_at_20)
+        # Alerts and events: changes only, in time order, with the VDR's own alert log.
+        page.locator("#eventDetails").evaluate("n => { n.open = true; }")
+        assert page.locator("#eventCount").inner_text() == "（11 筆）", page.locator("#eventCount").inner_text()
+        events = page.locator("#eventList tbody tr").all_inner_texts()
+        expect = [("事件 RA (d9)", "RA0001 SYNTHETIC OPERATION", "6 次"), ("警報 VD (d9)", "011 SYNTHETIC SENSOR LOST", "— → 發生・未確認"),
+                  ("警報 RA (d9)", "SYNTHETIC TARGET LOST [警告・類別 A]", "— → 發生・未確認"), ("VDR 自身警報", "SYNTHETIC VDR INPUT [Indication]", "— → active (Indication)"),
+                  ("車鐘", "回應・駕駛台・主機 1", "半速前進・海上航行（F/A） → 全速前進・海上航行（F/A）"), ("操舵模式", "(d5)", "手動 → 自動（定向）"),
+                  ("警報 VD (d9)", "SYNTHETIC SENSOR LOST", "發生・未確認 → 發生・已確認"), ("警報 VD (d9)", "SYNTHETIC SENSOR LOST", "發生・已確認 → 正常・已確認"),
+                  ("警報 RA (d9)", "SYNTHETIC TARGET LOST", "發生・未確認 → 發生・已確認"), ("VDR 自身警報", "SYNTHETIC VDR INPUT", "active (Indication) → normal"),
+                  ("警報 RA (d9)", "SYNTHETIC CAUTION [注意・類別 B] — Check the synthetic sensor", "— → 發生・未確認")]
+        assert len(events) == len(expect), events
+        for row, parts in zip(events, expect):
+            assert all(x in row for x in parts), (row, parts)
+        page.locator("#eventList tbody tr[data-i='4'] button").click()
+        page.wait_for_function("document.querySelector('#eventList tr.cur')?.dataset.i === '4'", timeout=30000)
+        assert abs(page.evaluate("(__vdrReview.W0 + __vdrReview.player.currentTime * 1000)") - (t0 + 44600)) < 2, "jump to the telegraph change"
+        result["event_rows"] = len(events)
+        page.locator("#conningDetails").screenshot(path=str(out / "synthetic-conning.png"))
+        page.locator("#eventDetails").screenshot(path=str(out / "synthetic-events.png"))
         page.locator("#streamDetails").evaluate("n => { n.open = true; }")
         streams = page.locator("#streamList").inner_text()
         for text in ("序列埠 1", "Synthetic GPS｜SYNTHETIC SYN-SER1", "GPRMC 90", "船位、對地航速／航向", "網路感測器 5", "AGRSA 90",
@@ -197,7 +229,7 @@ def synthetic(browser, html: Path, out: Path) -> dict:
             assert text in streams, text
         assert FX.HIDDEN not in page.content(), "vessel identity shown"
         result["stream_rows"] = page.locator("#streamList table.streams tbody tr").count()
-        assert result["stream_rows"] == 5, result["stream_rows"]   # c1, c2, d5, d9 with data; c3 configured, silent
+        assert result["stream_rows"] == 6, result["stream_rows"]   # c1, c2, d5, d7, d9 with data; c3 configured, silent
         page.locator("#streamDetails").screenshot(path=str(out / "synthetic-stream-list.png"))
         page.locator("#uiLanguage").select_option("en")
         english = page.locator("#streamList").inner_text()
@@ -205,6 +237,11 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         assert page.locator("#radarCap_radar0_0").inner_text().startswith("Radar 1") and "received by the VDR" in page.locator("#radarState_radar0_0").inner_text()
         assert "3 digital inputs have records" in page.locator("#digitalList").inner_text()
         assert page.locator("#digitalList tr.cur").count() == 1, "highlight kept after a language switch"
+        conning_en = page.locator("#conningList").inner_text()
+        # Still at the telegraph change clicked above (44.6 s): the answer-back already reads full ahead, steering still manual.
+        assert "Rudder angle" in conning_en and "Manual" in conning_en and "answer Full ahead, Full away (F/A) (bridge)" in conning_en, conning_en
+        assert "Alerts and events" in page.locator("#eventDetails summary").inner_text() and "Manual → Autopilot (heading)" in page.locator("#eventList").inner_text()
+        assert page.locator("#eventList tr.cur").count() == 1, "event highlight kept after a language switch"
         page.locator("#uiLanguage").select_option("zh-TW")
         enable_virtual_project_file(page)
         project = save_project(page)
@@ -288,6 +325,13 @@ def real(browser, html: Path, source: Path) -> dict:
                              "unreadable_warning": page.locator("#digitalList p.warn").count(),
                              "labelled_from_configuration": page.locator("#digitalList tbody td:nth-child(3)").evaluate_all(
                                  "cells => cells.filter(c => !/狀態 \\d/.test(c.innerText)).length")}
+        page.locator("#eventDetails").evaluate("n => { n.open = true; }")
+        result["conning"] = {"rows": page.locator("#conningList > div.k").count(),
+                             "rows_with_value_at_middle": page.locator("#conningList > div:not(.k)").evaluate_all("cells => cells.filter(c => c.innerText.trim() !== '—').length")}
+        kinds = page.locator("#eventList tbody td:nth-child(2)").evaluate_all(
+            "cells => cells.map(c => c.innerText.split(' ')[0])")
+        result["events"] = {"rows": len(kinds), "by_item": {k: kinds.count(k) for k in sorted(set(kinds))},
+                            "alarm_lines_skipped_warning": page.locator("#eventList p.warn").count()}
         page.wait_for_timeout(500)
         result["navigation_has_values"] = [not page.locator(s).text_content().endswith("—") for s in ("#vsog", "#vhdg")]
         assert result["summary_furuno"] and result["summary_check_list_match"]

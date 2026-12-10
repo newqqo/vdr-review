@@ -201,7 +201,42 @@ def serial(block_ms: int, *, n: int = 1) -> bytes:
         line(t + 37, "c", 2, nmea("$HEHDT,45.0,T"))
         line(t + 61, "d", 5, nmea("$AGRSA,5.0,A,,V"))
     line(block_ms + 14500, "d", 9, nmea("$RCETL,,O,05,,E,1"))
+    # Conning data and alerts (IEC 61162-1 layouts). Steering goes manual -> autopilot in the fourth block; the
+    # telegraph answer-back moves from half to full ahead in the third; one ALR is raised, acknowledged and cleared;
+    # two ALF alerts (the second in two sentences); one EVE repeats every block; VLW on LAN sensor 7 is not decoded.
+    i = (block_ms - T0 * 1000) // (BLOCK_S * 1000)
+    hms = datetime.fromtimestamp((block_ms + 2000) / 1000, timezone.utc).strftime("%H%M%S")
+    line(block_ms + 500, "d", 5, nmea("$AGROR,4.0,A,,V,B"))
+    line(block_ms + 600, "d", 5, nmea(f"$AGHTD,V,4.0,R,{'S' if i >= 3 else 'M'},N,35.0,10.0,,,45.0,,,T,A,A,,45.0"))
+    line(block_ms + 14600, "d", 9, nmea(f"$RCETL,,A,{'04' if i >= 2 else '03'},30,B,1"))
+    line(block_ms + 2000, "d", 9, nmea("$TIROT,-12.0,A"))
+    line(block_ms + 2010, "d", 9, nmea("$WIMWV,045.0,R,12.0,M,A"))
+    line(block_ms + 2020, "d", 9, nmea("$WIMWD,120.0,T,,,15.6,N,8.0,M"))
+    line(block_ms + 2030, "d", 9, nmea("$SDDPT,23.4,0.5"))
+    line(block_ms + 2040, "d", 9, nmea(f"$RAEVE,{hms}.00,RA0001,SYNTHETIC OPERATION"))
+    line(block_ms + 2050, "d", 7, nmea("$VDVLW,100.0,N,5.0,N"))
+    alr = {1: "A,V", 3: "A,A", 4: "V,A"}.get(i)
+    if alr:
+        line(block_ms + 3000, "d", 9, nmea(f"$VDALR,{hms}.00,011,{alr},SYNTHETIC SENSOR LOST"))
+    if i in (2, 4):
+        line(block_ms + 3100, "d", 9, nmea(f"$RAALF,1,1,0,{hms}.00,A,W,{'V' if i == 2 else 'A'},,3001,1,1,0,SYNTHETIC TARGET LOST"))
+    if i == 5:
+        line(block_ms + 3200, "d", 9, nmea(f"$RAALF,2,1,1,{hms}.00,B,C,V,,3002,1,1,0,SYNTHETIC CAUTION"))
+        line(block_ms + 3201, "d", 9, nmea("$RAALF,2,2,1,,,,,,3002,1,1,0,Check the synthetic sensor"))
     return ("\n".join(lines) + "\n").encode("latin1")
+
+
+def alarmblock(block_ms: int) -> bytes:
+    """The VDR's own alert log: one state change per line. An input is lost in the third block and back in the fifth."""
+    from datetime import datetime, timezone
+    i = (block_ms - T0 * 1000) // (BLOCK_S * 1000)
+    state = {2: "I:active (Indication)", 4: "N:normal"}.get(i)
+    if not state:
+        return b""
+    t = block_ms + 5000
+    d = datetime.fromtimestamp(t / 1000, timezone.utc)
+    return (f"026/10/01/{d:%H/%M/%S}/{t % 1000:03d}/{900 + i}:<1f4,1000d9,67>:10:0x8000:0x0:0x0"
+            f"|Alert|SYNTHETIC VDR INPUT|900001,1|{state}|Indication|\n").encode("latin1")
 
 
 def jpeg(ffmpeg: str, color: str, size: str = "96x60") -> bytes:
@@ -320,7 +355,7 @@ def make_extract(root: Path, *, blocks: int = 6, ffmpeg: str | None = None, audi
         for member in sorted(chunks, reverse=True):
             content[member] = chunks[member][i]["ogg"]
         content["serial"] = serial(t, n=1 + i * (3 * BLOCK_S + 1))
-        content["alarmblock"] = b""
+        content["alarmblock"] = alarmblock(t)
         # Radar 1 every block (on standby in the third); radar 2 has no input in the first block.
         frame = t + 4000 + 1000 * (i % 3) + 250
         content["radar0_0"] = radar(frame, frame + 1000, images["radar0_0"], active="standby" if i == 2 else "yes")

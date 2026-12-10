@@ -94,7 +94,7 @@ kbd{border:1px solid #cdd8d5;border-bottom-width:2px;border-radius:3px;padding:0
 #tcpanel{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13.5px;background:#fff8e6;border:1px solid #f0d9a0;border-radius:6px;padding:6px 10px;margin:4px 0}#tcpanel[hidden]{display:none}
 #radarGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px}.radar-unit{margin:0;min-width:0}.radar-unit figcaption{font-size:13px}.radar-unit img{display:block;width:100%;aspect-ratio:16/10;object-fit:contain;background:#0e1a1d;border-radius:4px;cursor:zoom-in}.radar-unit img[hidden]{display:none}.radar-state{min-height:1.4em}
 #radarDialog{max-width:96vw;max-height:96vh;padding:8px;border:1px solid var(--grid);border-radius:8px}#radarDialog::backdrop{background:#000a}#radarBig{display:block;max-width:calc(96vw - 24px);max-height:calc(96vh - 80px);object-fit:contain;margin:0 auto}
-#digitalList{font-size:13px;overflow-x:auto}table.digital tr.cur{background:#e3f2ef}table.digital .etime{white-space:nowrap}
+#conningList{display:grid;grid-template-columns:max-content 1fr;gap:2px 14px;font-size:13.5px;margin:2px 0 4px}#conningList .k{color:var(--mut)}#eventList{font-size:13px;overflow-x:auto}table.events td:nth-child(2){white-space:nowrap}#digitalList{font-size:13px;overflow-x:auto}table.digital tr.cur{background:#e3f2ef}table.digital .etime{white-space:nowrap}
 #datast{font-size:13.5px;margin:4px 0}#streamList{font-size:13px;margin:4px 0;overflow-x:auto}#streamList h3{font-size:13.5px;margin:10px 0 2px}#streamList p,#streamList ul{margin:2px 0}table.streams{border-collapse:collapse}table.streams th,table.streams td{text-align:left;vertical-align:top;padding:2px 8px;border-bottom:1px solid #e3e3e3}table.streams td:nth-child(3){max-width:520px}#datast .chip{margin:0 2px}.warn{color:#b35c00}
 details#about{margin-top:18px}details#about pre{max-height:240px;overflow:auto;background:#f3f6f5;padding:8px;font-size:11.5px;white-space:pre-wrap}
 .bigbtn{display:inline-block;background:var(--acc);color:#fff;border:0;border-radius:8px;padding:8px 18px;font-size:inherit;font-weight:700;cursor:pointer;margin:6px 10px 4px 0}.bigbtn:hover{background:var(--acc);filter:brightness(1.08)}
@@ -169,6 +169,8 @@ body:not(.editing) .adv{display:none!important}body.editing .simple-only{display
  </div>
 </details>
 <details id="radarDetails" class="secondary" open hidden><summary data-i18n="ui.radarTitle">雷達畫面</summary><div id="radarGrid"></div><div class="note" data-i18n="ui.radarNote">每 15 秒存一張雷達顯示器的整個畫面，顯示播放位置當下或之前最近的一張；點圖放大。畫面上的數值是雷達當時的顯示，不是本工具計算。畫面時間取自雷達畫面本身；FURUNO Live Player 標的是 VDR 收到時間，最多約晚 2 秒。</div></details>
+<details id="conningDetails" class="secondary" open hidden><summary data-i18n="ui.conningTitle">操船資料</summary><div id="conningList"></div><div class="note" data-i18n="ui.conningNote">各儀器送給 VDR 的數值，依 IEC 61162-1（NMEA 0183）公開欄位定義解讀，不是本工具計算。顯示播放位置當下或之前最近的一筆；超過 10 秒沒有新資料會註明（車鐘、操舵模式為 2 分鐘）。</div></details>
+<details id="eventDetails" class="secondary" hidden><summary><span data-i18n="ui.eventTitle">警報與事件</span> <span id="eventCount"></span></summary><div id="eventList"></div></details>
 <details id="digitalDetails" class="secondary" hidden><summary><span data-i18n="ui.digitalTitle">數位輸入變化</span> <span id="digitalCount"></span></summary><div id="digitalList"></div></details>
 <details id="navigationDetails" class="secondary"><summary data-i18n="ui.navigationSettings">航行資料／設定</summary>
 <div class="vals"><span id="vsog"></span><span id="vstw"></span><span id="vhdg"></span><span id="dist"></span></div>

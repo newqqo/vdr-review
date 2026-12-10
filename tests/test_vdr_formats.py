@@ -290,3 +290,75 @@ def test_index_reports_progress_while_reading_aac_records():
 })().catch(e=>{console.error(e);process.exitCode=1});
 """)
     assert result == [[1, 3], [2, 3], [3, 3]]
+
+
+def test_conning_values_follow_iec_61162_1_fields_and_keep_only_valid_readings():
+    r = run_node("""
+const nm=s=>{let c=0;for(const ch of s.slice(1))c^=ch.charCodeAt(0);return s+'*'+c.toString(16).toUpperCase().padStart(2,'0');};
+const recs=[
+ [9000,'$AGRSA,-3.5,A,,V'], [1000,'$AGRSA,2.0,A,2.5,A'], [2000,'$AGRSA,9.0,V,,V'], [3000,'$AGROR,-10.0,A,,V,P'],
+ [4000,'$AGHTD,V,4.0,L,S,N,35.0,10.0,,,77.5,,,T,A,A,,77.0'], [4100,'$AGHTD,V,,,Q,,,,,,,,,,,,,'],
+ [5000,'$RCETL,,A,13,20,C,2'], [5100,'$RCETL,,X,13,20,C,2'], [5200,'$RCTRC,1,,V,5.5,D,,B,C'], [5300,'$RCTRD,1,80,P,,V,270'],
+ [6000,'$TIROT,25.0,A'], [6100,'$TIROT,30.0,V'], [6200,'$WIMWV,045,R,12.5,M,A'], [6300,'$WIMWV,050,T,9,N,V'],
+ [6400,'$WIMWD,120,T,,,15.6,N,8.0,M'], [6500,'$SDDPT,23.4,0.5'], [6600,'$SDDBT,,f,21.0,M,,F'], [6700,'$PFEC,GPatt,1,2,3']]
+ .map(([t,s])=>({t,port:'d9',s:nm(s)}));
+recs.push({t:7000,port:'d9',s:'$TIROT,40.0,A*00'});
+const c=V.conningSeries(recs).values;
+console.log(JSON.stringify(c));
+""")
+    pick = lambda xs, *keys: [{k: x[k] for k in keys} for x in xs]
+    # Starboard (or single) rudder first; status V readings are dropped; output is in time order.
+    assert pick(r["rudder"], "t", "stbd", "portSide") == [{"t": 1000, "stbd": 2, "portSide": 2.5}, {"t": 9000, "stbd": -3.5, "portSide": None}]
+    assert pick(r["order"], "stbd", "loc") == [{"stbd": -10, "loc": "P"}]
+    # HTD: steering mode, commanded rudder (L = port, negative) and heading to steer; an unknown mode is dropped.
+    assert pick(r["steer"], "mode", "rudder", "heading") == [{"mode": "S", "rudder": -4, "heading": 77.5}]
+    assert pick(r["telegraph"], "order", "lever", "sub", "loc", "engine") == [{"order": "A", "lever": "13", "sub": "20", "loc": "C", "engine": 2}]
+    assert pick(r["thruster"], "kind", "n", "pitch", "pitchUnit", "rpm", "rpmUnit", "az", "loc") == [
+        {"kind": "order", "n": 1, "pitch": 5.5, "pitchUnit": "D", "rpm": None, "rpmUnit": "", "az": None, "loc": "B"},
+        {"kind": "response", "n": 1, "pitch": None, "pitchUnit": "", "rpm": 80, "rpmUnit": "P", "az": 270, "loc": ""}]
+    # Invalid status and a bad checksum are ignored; proprietary sentences are not read.
+    assert pick(r["rot"], "t", "rot") == [{"t": 6000, "rot": 25}]
+    assert pick(r["wind"], "ref", "angle", "speed", "unit") == [{"ref": "R", "angle": 45, "speed": 12.5, "unit": "M"}, {"ref": "N", "angle": 120, "speed": 8, "unit": "M"}]
+    assert pick(r["depth"], "m", "offset") == [{"m": 23.4, "offset": 0.5}, {"m": 21, "offset": None}]
+
+
+def test_conning_events_list_changes_and_alerts_already_active_when_first_seen():
+    r = run_node("""
+const at=(t,s,port='d9')=>({t,port,s});
+const recs=[
+ at(0,'$RCETL,,A,03,30,B,0'), at(10,'$RCETL,,A,03,30,B,0'), at(20,'$RCETL,,A,03,30,C,0'), at(30,'$RCETL,,A,04,30,B,0'), at(40,'$RCETL,,O,04,30,B,0'),
+ at(50,'$AGHTD,V,,,M,,,,,,,,,T,,,,1.0'), at(60,'$AGHTD,V,,,M,,,,,,,,,T,,,,1.0'), at(70,'$AGHTD,V,,,S,N,,,,,10.0,,,T,A,A,,1.0'),
+ at(100,'$BNALR,,000,V,V,quiet'), at(110,'$VDALR,010000.00,011,A,V,LOST INPUT'), at(120,'$VDALR,010001.00,011,A,V,LOST INPUT'),
+ at(130,'$VDALR,010002.00,011,A,A,LOST INPUT'), at(140,'$VDALR,010003.00,011,V,A,LOST INPUT'), at(150,'$VDALR,010003.00,011,V,A,LOST INPUT','d10'),
+ at(200,'$RAALF,1,1,0,010000.00,A,W,N,,3001,1,1,0,TARGET LOST'), at(210,'$RAALF,1,1,0,010001.00,A,W,V,,3001,1,2,0,TARGET LOST'),
+ at(220,'$RAALF,2,1,1,010002.00,B,C,A,,3002,2,1,0,SENSOR CAUTION'), at(220,'$RAALF,2,2,1,,,,,,3002,2,1,0,Check the sensor'),
+ at(300,'$ERALA,,,,,,,,COMMUNICATION OK'), at(310,'$ERALA,,,,,,,,COMMUNICATION OK'), at(320,'$ERALA,010000,SG,PU,01,010,H,V,PUMP'),
+ at(400,'$ERFIR,S,FD,99,,999,,V,A,'), at(410,'$ERFIR,E,010000,FD,01,,005,A,V,SMOKE'), at(420,'$ERWAT,S,BI,,07,,,V,'), at(430,'$ERWAT,S,BI,,07,,H,V,'),
+ at(500,'$RAEVE,010000.00,RA0011,OPERATION'), at(40000,'$RAEVE,010040.00,RA0011,OPERATION'), at(101000,'$RAEVE,010141.00,RA0011,OPERATION'),
+ at(101500,'$RAEVE,010141.00,RA0012,OPERATION'), at(97000,'$PFEC,GPxfr,1'), at(98000,'$VDALR,010003.00,011,A,V,LOST INPUT*00')];
+const ev=V.conningSeries(recs.reverse()).events.map(e=>{const o={t:e.t,kind:e.kind};
+ for(const k of ['order','loc','lever','mode','cond','ack','state','text','more','count','where','prev','port','talker'])if(e[k]!==undefined)o[k]=e[k];return o;});
+console.log(JSON.stringify(ev));
+""")
+    by = lambda kind: [e for e in r if e["kind"] == kind]
+    # Telegraph: one change per order/answer stream and location; repeats and first readings are not events.
+    assert [(e["t"], e["loc"], e["prev"]["lever"], e["lever"]) for e in by("etl")] == [(30, "B", "03", "04")]
+    assert [(e["t"], e["prev"]["mode"], e["mode"]) for e in by("steer")] == [(70, "M", "S")]
+    # ALR: a quiet alert is not listed when first seen; an active one is; then each change, per source.
+    assert [(e["t"], e["port"], e["prev"], e["cond"] + e["ack"]) for e in by("alr")] == [
+        (110, "d9", None, "AV"), (130, "d9", {"cond": "A", "ack": "V"}, "AA"), (140, "d9", {"cond": "A", "ack": "A"}, "VA")]
+    # ALF: normal when first seen is not listed; the second sentence's text is attached to its alert.
+    assert [(e["t"], e["prev"], e["state"], e["text"], e["more"]) for e in by("alf")] == [
+        (210, {"state": "N"}, "V", "TARGET LOST", ""), (220, None, "A", "SENSOR CAUTION", "Check the sensor")]
+    assert [(e["t"], e["cond"], e["text"]) for e in by("ala")] == [(320, "H", "PUMP")]
+    # FIR/WAT: condition, acknowledgement and text are the last three fields, with or without the time field.
+    assert [(e["t"], e["cond"], e["ack"], e["where"], e["text"]) for e in by("fir")] == [(410, "A", "V", "FD 01 005", "SMOKE")]
+    assert [(e["t"], e["prev"], e["cond"]) for e in by("wat")] == [(430, {"cond": "", "ack": "V"}, "H")]
+    # EVE: repeats within 60 s of the previous one merge into one row with a count; a gap or another code starts a row.
+    assert [(e["t"], e["count"]) for e in by("eve")] == [(500, 2), (101000, 1), (101500, 1)]
+    assert r == sorted(r, key=lambda e: e["t"]) and all(e["talker"] for e in r)
+
+
+def test_stream_uses_name_the_conning_and_alert_sentences():
+    r = run_node("console.log(JSON.stringify(['AGRSA','RCETL','RCTRD','TIROT','WIMWD','SDDPT','RAALF','ERFIR','RAEVE','VDVLW','PFEC'].map(t=>V.sentenceUses(t))));")
+    assert r == [["steering"], ["telegraph"], ["thruster"], ["rot"], ["wind"], ["depth"], ["alerts"], ["alerts"], ["events"], [], []]
