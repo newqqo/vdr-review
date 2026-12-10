@@ -156,8 +156,9 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         units = radar_ready(page, 2)
         assert [u["member"] for u in units] == ["radar0_0", "radar1_1"] and [u["width"] for u in units] == [96, 80], units
         assert units[0]["caption"].startswith("雷達 1") and "SYNTHETIC X-BAND · SYN-RADAR.1" in units[0]["caption"], units[0]
-        assert "播放位置前 16 秒" in units[0]["state"] and "待機" not in units[0]["state"], units[0]
-        assert "沒有影像輸入（No Input）" in units[1]["state"] and "播放位置前 5 秒" in units[1]["state"], units[1]
+        # The radar's own image time and, as FURUNO Live Player labels it, the time the VDR received the image.
+        assert re.search(r"畫面時間 \d\d:\d\d:24（VDR 收到 \d\d:\d\d:25，播放位置前 16 秒）", units[0]["state"]) and "待機" not in units[0]["state"], units[0]
+        assert re.search(r"VDR 收到時間 \d\d:\d\d:35（播放位置前 5 秒）", units[1]["state"]) and "沒有影像輸入（No Input）" in units[1]["state"], units[1]
         # 37 s in: radar 1's frame from the third block (36.25 s) was taken on standby; radar 2 has a real frame.
         seek(page, t0 + 37000)
         page.wait_for_function("document.querySelector('#radarState_radar0_0').innerText.includes('待機')", timeout=30000)
@@ -201,7 +202,7 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         page.locator("#uiLanguage").select_option("en")
         english = page.locator("#streamList").inner_text()
         assert "LAN sensor 5" in english and "Listed only, not decoded" in english and "Digital inputs (3 active" in english, english[:300]
-        assert page.locator("#radarCap_radar0_0").inner_text().startswith("Radar 1") and "Image time" in page.locator("#radarState_radar0_0").inner_text()
+        assert page.locator("#radarCap_radar0_0").inner_text().startswith("Radar 1") and "received by the VDR" in page.locator("#radarState_radar0_0").inner_text()
         assert "3 digital inputs have records" in page.locator("#digitalList").inner_text()
         assert page.locator("#digitalList tr.cur").count() == 1, "highlight kept after a language switch"
         page.locator("#uiLanguage").select_option("zh-TW")
@@ -281,6 +282,7 @@ def real(browser, html: Path, source: Path) -> dict:
         page.locator("#digitalDetails").evaluate("n => { n.open = true; }")
         result["radar"] = {"units": len(units), "widths_at_middle": sorted({u["width"] for u in units}),
                            "standby_or_no_input_at_middle": sum(("待機" in u["state"]) or ("No Input" in u["state"]) for u in units),
+                           "receive_time_shown": sum("VDR 收到" in u["state"] for u in units),
                            "read_errors_shown": page.locator("#radarGrid .err").count() + page.locator("#streamList p.warn").count()}
         result["digital"] = {"rows": page.locator("#digitalList tbody tr").count(),
                              "unreadable_warning": page.locator("#digitalList p.warn").count(),

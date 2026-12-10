@@ -911,7 +911,11 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     const age = Math.max(0, Math.round((ms - f.time) / 1000)), warn = [];
     if (f.placeholder) warn.push(tr('radar.noInput')); else if (f.active === 'standby') warn.push(tr('radar.standby'));
     if (age > 30) warn.push(tr('radar.stale'));
-    return esc(tr('radar.frameTime', { time: fmtClock(f.time / 1000).slice(0, 8), seconds: age }))
+    // 畫面時間取自雷達畫面本身的 Time；FURUNO Live Player 標的是 VDR 收到時間（較晚 0–2 秒），兩個都列出才對得上。
+    // No Input 畫面沒有自己的時間，只有收到時間。
+    const clock = (ms) => fmtClock(ms / 1000).slice(0, 8);
+    return esc(f.placeholder ? tr('radar.receivedTime', { time: clock(f.recv), seconds: age })
+      : tr('radar.frameTime', { time: clock(f.time), received: clock(f.recv), seconds: age }))
       + (warn.length ? ' · <span class="warn">' + esc(warn.join(' · ')) + '</span>' : '')
       + (u.error ? ' · <span class="err">' + esc(tr('radar.error', { message: errorText(u.error) })) + '</span>' : '');
   }

@@ -69,7 +69,7 @@ const rows={
  'ui.recordingStatus':['錄音資料狀態','Recording status','録音データの状態','录音数据状态'],
  'ui.streamList':['資料流清單','Data streams','データストリーム一覧','数据流清单'],
  'ui.radarTitle':['雷達畫面','Radar screen','レーダー画面','雷达画面'],
- 'ui.radarNote':['每 15 秒存一張雷達顯示器的整個畫面，顯示播放位置當下或之前最近的一張；點圖放大。畫面上的數值是雷達當時的顯示，不是本工具計算。','The recorder keeps one full radar display image every 15 seconds; the latest image at or before the playback position is shown. Click to enlarge. Values on the image are what the radar displayed, not calculated by this tool.','15 秒ごとにレーダー表示器の画面全体が 1 枚保存されています。再生位置の時点またはその直前の画面を表示します。クリックで拡大。画面上の数値はレーダーが当時表示していたもので、本ツールの計算ではありません。','每 15 秒存一张雷达显示器的完整画面，显示播放位置当时或之前最近的一张；点图放大。画面上的数值是雷达当时的显示，不是本工具计算。'],
+ 'ui.radarNote':['每 15 秒存一張雷達顯示器的整個畫面，顯示播放位置當下或之前最近的一張；點圖放大。畫面上的數值是雷達當時的顯示，不是本工具計算。畫面時間取自雷達畫面本身；FURUNO Live Player 標的是 VDR 收到時間，最多約晚 2 秒。','The recorder keeps one full radar display image every 15 seconds; the latest image at or before the playback position is shown. Click to enlarge. Values on the image are what the radar displayed, not calculated by this tool. The image time comes from the radar image itself; FURUNO Live Player labels images with the VDR receive time, up to about 2 s later.','15 秒ごとにレーダー表示器の画面全体が 1 枚保存されています。再生位置の時点またはその直前の画面を表示します。クリックで拡大。画面上の数値はレーダーが当時表示していたもので、本ツールの計算ではありません。画面時刻はレーダー画面自体の時刻です。FURUNO Live Player は VDR の受信時刻を表示し、最大で約 2 秒遅くなります。','每 15 秒存一张雷达显示器的完整画面，显示播放位置当时或之前最近的一张；点图放大。画面上的数值是雷达当时的显示，不是本工具计算。画面时间取自雷达画面本身；FURUNO Live Player 标的是 VDR 收到时间，最多约晚 2 秒。'],
  'ui.digitalTitle':['數位輸入變化','Digital input changes','デジタル入力の変化','数字输入变化'],
  'ui.close':['關閉','Close','閉じる','关闭'],
  'ui.vesselTracks':['船舶航跡','Vessel tracks','船舶航跡','船舶航迹'],
