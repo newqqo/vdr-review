@@ -19,6 +19,8 @@ function coreError(key, params = {}) {
   const FOLDER_RE = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})$/;
   // visual/YYYYMMDDhhmm/D1_mmss00_X.dat：JCY-1900 每 15 秒一張的螢幕畫面（X、S＝雷達波段，E＝ECDIS）。
   const SCREEN_RE = /^([A-Z]\d)_(\d{2})(\d{2})(\d{2})_([A-Z])\.dat$/i;
+  // Visual/YYYYMMDDhh00/R_mmsscc.dat：JCY-1800／1850 每 15 秒一張的雷達畫面（只觀察過 R＝雷達一台）。
+  const OLD_SCREEN_RE = /^(R)_(\d{2})(\d{2})(\d{2})\.dat$/i;
   const CHANNEL_RE = /^(?:A[1-6]|C[12])$/;
   const AAC_RATES = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350];
 
@@ -73,8 +75,11 @@ function coreError(key, params = {}) {
         // 螢幕畫面不影響錄音；時間不合理的檔只列在其他檔案。
         roots.add(recordingRoot(parts));
         screens.push({ start: pathUtc(fm, m), unit: m[1].toUpperCase(), band: m[5].toUpperCase(), name, folder, path: e.path, file: e.file, size: e.size ?? e.file?.size });
+      } else if (fm && kind === 'visual' && (m = OLD_SCREEN_RE.exec(name)) && pathUtc(fm, m) != null) {
+        roots.add(recordingRoot(parts));
+        screens.push({ start: pathUtc(fm, m), unit: 'R1', band: '', legacy: true, name, folder, path: e.path, file: e.file, size: e.size ?? e.file?.size });
       } else if (configPath(e.path)) {
-        // 設定檔不在日期資料夾內：Internal_Storage/init/vdrinfo.dat。只用來標示聲道與感測器名稱，不影響錄音。
+        // 設定檔不在日期資料夾內：Internal_Storage/init/vdrinfo.dat（1900）、Init/SysInfo.dat（1800／1850）。只用來標示聲道與感測器名稱，不影響錄音。
         configs.push({ root: storageRoot(parts.slice(0, -2)), path: e.path, file: e.file, size: e.size ?? e.file?.size });
       } else {
         if (kind === 'log' && /\.log$/i.test(name)) unsupportedLogs.push(e.path);
@@ -101,12 +106,13 @@ function coreError(key, params = {}) {
   // 螢幕畫面也要開檔，但不算進錄音識別碼與索引快取的鍵（加入前的案件仍對得上）。
   function screenPath(path) {
     const parts = String(path).split(/[\\/]/);
-    return (parts[parts.length - 3] || '').toLowerCase() === 'visual' && FOLDER_RE.test(parts[parts.length - 2] || '') && SCREEN_RE.test(parts[parts.length - 1]);
+    const name = parts[parts.length - 1] || '';
+    return (parts[parts.length - 3] || '').toLowerCase() === 'visual' && FOLDER_RE.test(parts[parts.length - 2] || '') && (SCREEN_RE.test(name) || OLD_SCREEN_RE.test(name));
   }
-  // Internal_Storage/init/vdrinfo.dat：JCY-1900 的設定（聲道位置、感測器名稱）。同樣要開檔但不算進錄音識別碼。
+  // Internal_Storage/init/vdrinfo.dat（JCY-1900）、Init/SysInfo.dat（JCY-1800／1850）：設定（聲道位置、感測器名稱）。同樣要開檔但不算進錄音識別碼。
   function configPath(path) {
     const parts = String(path).split(/[\\/]/);
-    return (parts[parts.length - 2] || '').toLowerCase() === 'init' && /^vdrinfo\.dat$/i.test(parts[parts.length - 1] || '');
+    return (parts[parts.length - 2] || '').toLowerCase() === 'init' && /^(?:vdrinfo|sysinfo)\.dat$/i.test(parts[parts.length - 1] || '');
   }
   function listedPath(path) { return recognizedPath(path) || screenPath(path) || configPath(path); }
   // 沿用先前完整讀過、且大小與修改時間都沒變的 AAC 記錄（呼叫端負責比對）。格式不完整就重新讀檔；
@@ -140,7 +146,7 @@ function coreError(key, params = {}) {
         roots.add(recordingRoot(parts)); modern.push({ e, parts, am });
       } else {
         legacy.push(e);
-        if (fm && ((kind === 'audio' && AUDIO_RE.test(name)) || (kind === 'log' && LOG_RE.test(name)) || (kind === 'visual' && SCREEN_RE.test(name)))) roots.add(recordingRoot(parts));
+        if (fm && ((kind === 'audio' && AUDIO_RE.test(name)) || (kind === 'log' && LOG_RE.test(name)) || (kind === 'visual' && (SCREEN_RE.test(name) || OLD_SCREEN_RE.test(name))))) roots.add(recordingRoot(parts));
       }
     }
     oneRoot(roots);
@@ -337,11 +343,25 @@ function coreError(key, params = {}) {
     delete out.declared;
     return out;
   }
+  // JCY-1800／1850 的雷達畫面（依已觀察的實例）：32 bytes 檔頭同 G.726 分鐘檔（"VoyageDtRec ~"，第 13–17 byte 為月、日、時、分、秒，
+  // 第 26–29 byte 為 big-endian 長度＝檔長−32，第 30–31 byte 為 CRLF），之後是一張完整的 PNG，檔尾 CRLF。
+  // 檔裡沒有畫面時間、來源或說明，只有這個時間；它必須與資料夾＋檔名的時間（start）同一秒，否則不用。
+  function parseOldScreen(bytes, path, start) {
+    const bad = (position) => { throw coreError('vdr.screenFormat', { path, position }); };
+    const n = bytes instanceof Uint8Array ? bytes.length : 0, d = new Date(start);
+    if (n < 32 + 33 + 12 + 2 || ascii(bytes, 0, 13) !== 'VoyageDtRec ~' || be32(bytes, 26) !== n - 32 || bytes[30] !== 13 || bytes[31] !== 10
+        || bytes[n - 2] !== 13 || bytes[n - 1] !== 10 || !Number.isFinite(start)) bad(0);
+    if (![d.getUTCMonth() + 1, d.getUTCDate(), d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds()].every((v, i) => bytes[13 + i] === v)) bad(13);
+    const end = n - 2, iend = [0, 0, 0, 0, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82];
+    if (be32(bytes, 32) !== 0x89504E47 || be32(bytes, 36) !== 0x0D0A1A0A || ascii(bytes, 44, 48) !== 'IHDR' || !iend.every((v, i) => bytes[end - 12 + i] === v)) bad(32);
+    return { start, unit: 'R1', recv: start, time: null, source: '', location: '', image: { offset: 32, length: end - 32 },
+      width: be32(bytes, 48), height: be32(bytes, 52), charts: [] };
+  }
   // 播放到才讀圖：重新讀檔、核對 SHA-256 與載入時讀到的同一張圖，再取出 PNG。
   async function screenImage(frame, digest) {
     const buffer = await frame.file.arrayBuffer();
     if ((await digest(buffer)) !== frame.sha256) throw coreError('stream.hashMismatch', { path: frame.path });
-    const bytes = new Uint8Array(buffer), r = parseScreen(bytes, frame.path, frame.unit);
+    const bytes = new Uint8Array(buffer), r = frame.legacy ? parseOldScreen(bytes, frame.path, frame.start) : parseScreen(bytes, frame.path, frame.unit);
     if (r.recv !== frame.recv || r.image.length !== frame.image.length) throw coreError('stream.indexMismatch');
     return new Blob([bytes.subarray(r.image.offset, r.image.offset + r.image.length)], { type: 'image/png' });
   }
@@ -353,6 +373,7 @@ function coreError(key, params = {}) {
   // 船名、IMO 等識別資料所在的系統設定不讀。框架不符就整個不用，不猜測。
   function parseJrcConfig(bytes, path) {
     const bad = (position) => { throw coreError('vdr.configFormat', { path, position }); };
+    if (bytes instanceof Uint8Array && /^JCY-18[05]0 /.test(ascii(bytes, 0, 9))) return parseSysInfo(bytes, path, bad);
     const suffix = (o) => bytes[o] === 0 && bytes[o + 1] === 0 && bytes[o + 2] === 13 && bytes[o + 3] === 10;
     const cstr = (a, b) => { const z = bytes.subarray(a, b).indexOf(0); return ascii(bytes, a, z < 0 ? b : a + z); };
     if (!(bytes instanceof Uint8Array) || bytes.length < 48 || ascii(bytes, 0, 12) !== 'VoyageDtRec ' || stampUtc(ascii(bytes, 12, 28)) == null
@@ -400,7 +421,43 @@ function coreError(key, params = {}) {
       const enabled = sensorOn.get(x.SensorId.toUpperCase());
       sensors.push({ id: parseInt(x.SensorId, 16), enabled: typeof enabled === 'boolean' ? enabled : null, equipment: str(x.Equipment), model: str(x.Model), comment: str(x.Comment) });
     }
-    return { inputs, sensors: sensors.sort((a, b) => a.id - b.id) };
+    return { model: 'JCY-1900', inputs, sensors: sensors.sort((a, b) => a.id - b.id) };
+  }
+
+  // Init/SysInfo.dat（JCY-1800／1850，依已觀察的實例與 JRC 安裝指南的接線圖）：固定長度 199936 bytes，開頭是機型字串。只讀：
+  // - 麥克風 MIC 1–9：0x980 起每 2 bytes 一個型別（實例中 '0' 的位置都空白、'2' 都在室外翼台，推定為未裝、NVT-161、防水型 NVT-162），
+  //   0x992 起每 32 bytes 一個位置文字。接線圖把 MIC 1–3、4–6、7–9 分成三組；錄音只有 A1–A3 三個麥克風聲道，推定依序對應。
+  // - NMEA 輸入 ch1–ch32：0xFBF 起每 0x1C0 bytes 一筆，第 1 byte '1'＝啟用，+0x121 設備名稱（32）、+0x141 型號（24）、
+  //   +0x41 起 12 格、每格 8 bytes 的設定接收句子（"??GGA"）。Log 的埠號＝這裡的筆次（從 0 起算），實例中兩個啟用的輸入句子完全對上。
+  // 其他區段（含船名等識別資料）不讀。欄位必須是可列印字元後接 0，型別碼與旗標必須是已知值，否則整份不用。
+  function parseSysInfo(bytes, path, bad) {
+    if (bytes.length !== 199936) bad(0);
+    const field = (a, size) => {
+      const z = bytes.subarray(a, a + size).indexOf(0), cut = z < 0 ? size : z;
+      for (let i = 0; i < size; i++) { const c = bytes[a + i]; if (i < cut ? c < 0x20 || c > 0x7e : c !== 0) bad(a + i); }
+      return ascii(bytes, a, a + cut).trim();
+    };
+    const model = field(0, 16);
+    if (!/^JCY-18[05]0\b/.test(model)) bad(0);
+    const inputs = {};
+    for (let i = 0; i < 9; i++) {
+      const type = bytes[0x980 + 2 * i];
+      if (type < 0x30 || type > 0x32 || bytes[0x981 + 2 * i] !== 0) bad(0x980 + 2 * i);
+      inputs['M' + (i + 1)] = { enabled: type !== 0x30, location: field(0x992 + 32 * i, 32), comment: '' };
+    }
+    const sensors = [];
+    for (let k = 0; k < 32; k++) {
+      const a = 0xFBF + 0x1C0 * k, flag = bytes[a + 1];
+      if (flag !== 0x30 && flag !== 0x31) bad(a + 1);
+      const name = field(a + 0x121, 32), model = field(a + 0x141, 24), sentences = [];
+      for (let j = 0; j < 12; j++) {
+        const x = field(a + 0x41 + 8 * j, 8);
+        if (x && !/^(?:\?\?|[A-Z]{2})[A-Z]{3}$/.test(x)) bad(a + 0x41 + 8 * j);
+        if (x) sentences.push(x.slice(2));
+      }
+      if (name || model) sensors.push({ id: k, enabled: flag === 0x31, equipment: name, model, comment: '', sentences });
+    }
+    return { model: model.slice(0, 8), inputs, sensors };
   }
 
   function checksumOk(s) {
@@ -697,7 +754,7 @@ function coreError(key, params = {}) {
     return { positions: pos, statics: st, ownMmsi };
   }
 
-  const api = { classify, indexEntries, recognizedPath, screenPath, configPath, listedPath, parseScreen, screenImage, parseJrcConfig, readAudioRecord, parseAudioRecord, inferRate, parseLog, navSeries, conningSeries, decodeAis, stats, checksumOk, streamSummary, sourceIndex, sentenceUses };
+  const api = { classify, indexEntries, recognizedPath, screenPath, configPath, listedPath, parseScreen, parseOldScreen, screenImage, parseJrcConfig, readAudioRecord, parseAudioRecord, inferRate, parseLog, navSeries, conningSeries, decodeAis, stats, checksumOk, streamSummary, sourceIndex, sentenceUses };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.VDR = api;
 })(typeof self !== 'undefined' ? self : this);

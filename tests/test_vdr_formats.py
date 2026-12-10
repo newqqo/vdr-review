@@ -513,6 +513,94 @@ console.log(JSON.stringify({r,text:JSON.stringify(r),listed:paths.map(V.listedPa
     assert [result[k] for k in ("count", "kind", "json", "cut")] == [bad] * 4
 
 
+
+OLD_SCREEN = """
+// Layout observed on JCY-1800 Visual/YYYYMMDDhh00/R_mmsscc.dat files (synthetic content): the 32-byte header of the G.726 minute
+// files ("VoyageDtRec ~", month, day, hour, minute, second at bytes 13-17, big-endian length at 26 = file length - 32, CRLF at 30),
+// then one whole PNG and a CRLF.
+const IEND=Buffer.from([0,0,0,0,0x49,0x45,0x4e,0x44,0xae,0x42,0x60,0x82]);
+function oldScreen({when=[10,23,9,0,15],image=Buffer.concat([png(),IEND]),declared=null}={}) {
+  const b=Buffer.alloc(32+image.length+2);b.write('VoyageDtRec ~',0,'latin1');b.set(when,13);b.set([0xb1,0,0x30,0],18);
+  b.writeUInt32BE(declared??image.length+2,26);b.set([13,10],30);image.copy(b,32);b.set([13,10],b.length-2);return new Uint8Array(b);
+}
+"""
+
+
+def test_jcy_1800_radar_screens_are_whole_pngs_placed_by_the_time_the_vdr_stored_them():
+    result = run_node(SCREEN + OLD_SCREEN + """
+const crypto=require('crypto'),digest=async buf=>crypto.createHash('sha256').update(Buffer.from(buf)).digest('hex');
+(async()=>{
+  const paths=['Ship/Visual/202610230900/R_001500.dat','Ship/Visual/202610230900/R_604800.dat','Ship/Visual/202610230900/X_001500.dat','Ship/Visual/notadate/R_001500.dat'];
+  const cls=V.classify(paths.map(path=>({path,file:null,size:1}))),s=cls.screens[0],b=oldScreen(),r=V.parseOldScreen(b,'x',s.start);
+  const file={arrayBuffer:async()=>b.buffer.slice(b.byteOffset,b.byteOffset+b.length)};
+  const frame={...r,legacy:true,path:'x',file,sha256:await digest(await file.arrayBuffer())};
+  const blob=await V.screenImage(frame,digest),img=new Uint8Array(await blob.arrayBuffer());
+  const k=(o)=>key(()=>V.parseOldScreen(oldScreen(o),'x',s.start));
+  console.log(JSON.stringify({screens:cls.screens.map(x=>[x.unit,x.band,x.legacy,x.start,x.name]),skipped:cls.skipped,listed:paths.map(V.listedPath),recognized:paths.map(V.recognizedPath),
+    r:{start:r.start,recv:r.recv,time:r.time,source:r.source,charts:r.charts,image:r.image,width:r.width,height:r.height},
+    png:{type:blob.type,length:img.length,head:Array.from(img.subarray(0,4))},
+    otherSecond:k({when:[10,23,9,0,16]}),otherDay:k({when:[10,24,9,0,15]}),declared:k({declared:5}),notPng:k({image:Buffer.from('JFIF'.repeat(12))}),
+    noEnd:k({image:Buffer.concat([png(),Buffer.alloc(12)])}),truncated:key(()=>V.parseOldScreen(b.subarray(0,b.length-1),'x',s.start)),
+    changed:await V.screenImage({...frame,sha256:'0'.repeat(64)},digest).then(()=>null,e=>e.i18nKey)}));
+})();""")
+    t0 = 1792746000000   # 2026-10-23 09:00 UTC
+    assert result["screens"] == [["R1", "", True, t0 + 15000, "R_001500.dat"]]
+    assert result["skipped"] == ["Ship/Visual/202610230900/R_604800.dat", "Ship/Visual/202610230900/X_001500.dat", "Ship/Visual/notadate/R_001500.dat"]
+    # Opened but never part of the recording identity.
+    assert result["listed"] == [True, True, False, False] and result["recognized"] == [False] * 4
+    # No image time, source or charts in the file: the frame is placed by the stored time only.
+    assert result["r"] == {"start": t0 + 15000, "recv": t0 + 15000, "time": None, "source": "", "charts": [],
+                           "image": {"offset": 32, "length": 45}, "width": 4, "height": 3}
+    assert result["png"] == {"type": "image/png", "length": 45, "head": [0x89, 0x50, 0x4E, 0x47]}
+    # A header time that differs from the folder and file name, a wrong length, or anything but one whole PNG is refused.
+    bad = "core.vdr.screenFormat"
+    assert [result[k] for k in ("otherSecond", "otherDay", "declared", "notPng", "noEnd", "truncated")] == [bad] * 6
+    assert result["changed"] == "core.stream.hashMismatch"
+
+
+SYSINFO = """
+// Layout observed on JCY-1800 Init/SysInfo.dat (synthetic content): 199936 bytes starting with the model name; microphone types
+// ('0' none, '1' NVT-161, '2' NVT-162) every 2 bytes from 0x980 and positions every 32 bytes from 0x992; NMEA inputs every 0x1C0
+// bytes from 0xFBF with the enabled flag at +1, 12 sentence slots of 8 bytes at +0x41, the equipment name at +0x121 and the model at +0x141.
+function sysInfo({model='JCY-1800 MCB-02',length=199936,
+  mics=[['1','BRIDGE CENTRE'],['1','CHART TABLE'],['0',''],['2','PORT WING'],['0',''],['0',''],['0',''],['0',''],['0','']],
+  inputs={0:['1','GPS','GP-1',['??GGA','??VTG']],1:['1','AIS','AIS-1',['??VDM']],3:['0','Echo sounder','ES-1',['??DPT']]}}={}) {
+  const b=Buffer.alloc(length,0xff);b.fill(0,0,16);b.write(model,0,'latin1');
+  b.write('SYNTHETIC SHIP',0x100,'latin1');   // stands for the identity fields, which are never read
+  mics.forEach(([type,place],i)=>{b.write(type,0x980+2*i,'latin1');b[0x981+2*i]=0;b.fill(0,0x992+32*i,0x992+32*(i+1));b.write(place,0x992+32*i,'latin1');});
+  for(let k=0;k<32;k++){const a=0xfbf+0x1c0*k,[flag='0',name='',eq='',sentences=[]]=inputs[k]||[];
+    b.fill(0,a,a+0x1c0);b.write(flag,a+1,'latin1');sentences.forEach((x,j)=>b.write(x,a+0x41+8*j,'latin1'));
+    b.write(name,a+0x121,'latin1');b.write(eq,a+0x141,'latin1');}
+  return new Uint8Array(b);
+}
+"""
+
+
+def test_jcy_1800_settings_give_microphone_positions_and_nmea_input_names_only():
+    result = run_node(SCREEN + SYSINFO + """
+const r=V.parseJrcConfig(sysInfo(),'x');
+const paths=['Ship/Init/SysInfo.dat','Ship/Init/Status.dat','Ship/Log/202610230900/L0000000.log'];
+const cls=V.classify(paths.map(path=>({path,file:null,size:1})));
+const k=(o,patch)=>key(()=>{const b=sysInfo(o);if(patch)patch(b);V.parseJrcConfig(b,'x');});
+console.log(JSON.stringify({r,text:JSON.stringify(r),config:cls.config&&cls.config.path,skipped:cls.skipped,listed:paths.map(V.listedPath),
+  recognized:V.recognizedPath(paths[0]),m1850:V.parseJrcConfig(sysInfo({model:'JCY-1850 MCB-02'}),'x').model,
+  length:k({length:199935}),micType:k({},b=>{b[0x980]=0x37;}),place:k({},b=>{b[0x992+5]=7;}),padding:k({},b=>{b[0x992+31]=0x41;}),
+  flag:k({},b=>{b[0xfbf+1]=0x32;}),sentence:k({inputs:{0:['1','GPS','GP-1',['GGA']]}}),otherModel:k({model:'JCY-1900 MCB-02'})}));""")
+    r = result["r"]
+    off = {"enabled": False, "location": "", "comment": ""}
+    assert r["model"] == "JCY-1800" and result["m1850"] == "JCY-1850"
+    assert r["inputs"] == {"M1": {"enabled": True, "location": "BRIDGE CENTRE", "comment": ""}, "M2": {"enabled": True, "location": "CHART TABLE", "comment": ""},
+                           "M3": off, "M4": {"enabled": True, "location": "PORT WING", "comment": ""}, **{f"M{n}": off for n in range(5, 10)}}
+    # The input number is the port number in the logs; inputs without a name or model are left out.
+    assert r["sensors"] == [{"id": 0, "enabled": True, "equipment": "GPS", "model": "GP-1", "comment": "", "sentences": ["GGA", "VTG"]},
+                            {"id": 1, "enabled": True, "equipment": "AIS", "model": "AIS-1", "comment": "", "sentences": ["VDM"]},
+                            {"id": 3, "enabled": False, "equipment": "Echo sounder", "model": "ES-1", "comment": "", "sentences": ["DPT"]}]
+    assert "SYNTHETIC" not in result["text"]
+    assert result["config"] == "Ship/Init/SysInfo.dat" and result["skipped"] == ["Ship/Init/Status.dat"]
+    assert result["listed"] == [True, False, True] and result["recognized"] is False
+    bad = "core.vdr.configFormat"
+    assert [result[k] for k in ("length", "micType", "place", "padding", "flag", "sentence", "otherModel")] == [bad] * 7
+
 def test_engine_speed_propulsion_demand_doors_alert_lists_and_text_follow_iec_61162_1_fields():
     r = run_node("""
 const at=(t,s,port=10)=>({t,port,s});

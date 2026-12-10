@@ -72,6 +72,23 @@ def jrc_settings(files: dict[str, dict]) -> bytes:
     return b"VoyageDtRec 2026102309000000" + bytes([8, 0, 0, len(files)]) + struct.pack(">I", len(records)) + b"\0" * 6 + b"\r\n" + records + b"\0\0\r\n"
 
 
+def jcy1800_settings() -> bytes:
+    """A JCY-1800 Init/SysInfo.dat with synthetic content in the observed layout; only the parts the tool reads are filled."""
+    b = bytearray(b"\xff" * 199936)
+    b[:16] = b"JCY-1800 MCB-02".ljust(16, b"\0")
+    for i, (kind, place) in enumerate([(b"1", b"Synthetic console"), (b"1", b"Synthetic table")] + [(b"0", b"")] * 7):
+        b[0x980 + 2 * i:0x982 + 2 * i] = kind + b"\0"
+        b[0x992 + 32 * i:0x9B2 + 32 * i] = place.ljust(32, b"\0")
+    for k in range(32):
+        a = 0xFBF + 0x1C0 * k
+        b[a:a + 0x1C0] = bytes(0x1C0)
+        b[a + 1] = ord("1" if k == 0 else "0")
+    b[0xFBF + 0x41:0xFBF + 0x49] = b"??GGA".ljust(8, b"\0")
+    b[0xFBF + 0x121:0xFBF + 0x141] = b"Synthetic GPS".ljust(32, b"\0")
+    b[0xFBF + 0x141:0xFBF + 0x159] = b"GP-1".ljust(24, b"\0")
+    return bytes(b)
+
+
 def fixtures(out: Path) -> tuple[Path, Path]:
     old = out / "SYNTHETIC_G726" / "Audio" / "202610230900"
     old.mkdir(parents=True, exist_ok=True)
@@ -82,6 +99,18 @@ def fixtures(out: Path) -> tuple[Path, Path]:
         header[26:30] = (len(payload) + 2).to_bytes(4, "big")
         header[30:32] = b"\r\n"
         (old / f"{ch}000000.dat").write_bytes(header + payload + b"\r\n")
+    # JCY-1800 layout around the same minute files: a radar image stored at 09:00:15, and settings with MIC 1-2 placed, MIC 3 not fitted.
+    visual = old.parents[1] / "Visual" / "202610230900"
+    visual.mkdir(parents=True, exist_ok=True)
+    image = png(64, 48, (40, 90, 20))
+    head = bytearray(32)
+    head[:13] = b"VoyageDtRec ~"
+    head[13:18] = bytes([10, 23, 9, 0, 15])
+    head[26:30] = (len(image) + 2).to_bytes(4, "big")
+    head[30:32] = b"\r\n"
+    (visual / "R_001500.dat").write_bytes(bytes(head) + image + b"\r\n")
+    (old.parents[1] / "Init").mkdir(exist_ok=True)
+    (old.parents[1] / "Init" / "SysInfo.dat").write_bytes(jcy1800_settings())
     modern = out / "SYNTHETIC_AAC" / "Internal_Storage" / "audio" / "202610230900"
     modern.mkdir(parents=True, exist_ok=True)
     ffmpeg = shutil.which("ffmpeg")
@@ -406,6 +435,16 @@ def run(html: Path, executable: str, out: Path) -> dict:
         assert page.locator("#navigationPane").is_visible()
         assert "2026-10-23" in page.locator("#sessioninfo").inner_text()
         page.wait_for_function("document.getElementById('au').duration > 59")
+        # JCY-1800 settings group MIC 1-3 into A1; the radar image is placed by the time the VDR stored it.
+        label = page.locator("#ch option").first.inner_text()
+        assert "A1（MIC 1–3" in label and "MIC 1 Synthetic console；MIC 2 Synthetic table；MIC 3 未啟用" in label, label
+        assert page.locator("#radarGrid figure").count() == 1 and page.locator("#radarGrid figcaption").first.inner_text().strip() == "雷達 1"
+        assert "JCY-1800／1850 的畫面檔沒有畫面時間" in page.locator("#radarNote").inner_text()
+        was = page.evaluate("document.getElementById('au').currentTime")
+        page.evaluate("document.getElementById('au').currentTime = 20")
+        page.wait_for_function("document.querySelector('#radarGrid img:not([hidden])')?.naturalWidth === 64", timeout=30000)
+        page.evaluate(f"document.getElementById('au').currentTime = {was}")
+        result["jcy1800_screens_and_settings"] = True
         # Add a sentence the way people do: type it in the composer and press Enter.
         page.locator("#edcompose").fill("SYNTHETIC 〔不明〕")
         page.locator("#edcompose").press("Enter")

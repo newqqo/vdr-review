@@ -47,21 +47,28 @@ function parseDT(s) { return ReviewState.parseDateTime(s, TZ); }
 const sourceLabel = (p) => p == null ? tr('streams.noSource') : typeof p === 'number' ? tr('streams.port', { number: p })
   : /^c\d+$/.test(p) ? tr('streams.serial', { number: p.slice(1) }) : /^d\d+$/.test(p) ? tr('streams.lan', { number: p.slice(1) }) : tr('streams.other', { source: p });
 // 螢幕畫面的名稱：FURUNO 依成員編號（radar0_… → 雷達 1）；JRC 依畫面自帶的來源（Xband.1 → 雷達 1（X 波段），ECDIS.2 → ECDIS 2）。
+// JCY-1800／1850 的雷達畫面檔沒有來源或波段，只稱「雷達 1」。
 function screenLabel(f) {
   if (f.vendor !== 'jrc') return tr('radar.unit', { number: +(/^radar(\d+)_/.exec(f.member) || [, 0])[1] + 1 });
   const number = (/\.(\d+)$/.exec(f.source || '') || [, f.member.slice(1)])[1];
+  if (!f.band) return tr('radar.unit', { number });
   return f.band === 'E' ? tr('screen.ecdis', { number }) : tr('screen.radar', { number, band: f.band });
 }
 // 先取到 0.1 秒再拆時分秒，避免 59.96 秒顯示成「:60.0」。
 function fmtClock(utcSec) { let d = Math.round((utcSec + TZ) * 10); d = ((d % 864000) + 864000) % 864000; const h = Math.floor(d / 36000), m = Math.floor(d % 36000 / 600), x = d % 600 / 10; return pad(h) + ':' + pad(m) + ':' + x.toFixed(1).padStart(4, '0'); }
 const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-// 聲道名稱依 JRC 手冊：A1＝MIC 1–2、A2＝MIC 3–4…；C1＝VHF 1–2。JCY-1900 有設定檔時附上各輸入設定的位置，未啟用的註明。
+// 聲道名稱依 JRC 手冊：A1＝MIC 1–2、A2＝MIC 3–4…；C1＝VHF 1–2。讀到 JCY-1800／1850 的 Init/SysInfo.dat 時，依安裝指南接線圖的
+// 麥克風分組改為 A1＝MIC 1–3、A2＝MIC 4–6、A3＝MIC 7–9。有設定檔時附上各輸入設定的位置，未啟用的註明。
 // FURUNO 依錄音裡的設定：M1＝MIC 1、V1＝VHF 1，另附設定的麥克風位置。
+const chInputs = (ch) => {
+  const n = +ch.slice(1), size = ch[0] === 'A' && /^JCY-18[05]0$/.test(S.jrcConfig?.model || '') ? 3 : 2;
+  return Array.from({ length: size }, (_, i) => size * (n - 1) + i + 1);
+};
 const chLabel = (ch, rate) => {
   const info = S.cls?.channelInfo?.[ch], rateText = rate ? tr('channel.rate', { rate: rate / 1000 }) : '';
   if (info) return tr('channel.single', { channel: ch, kind: info.kind, number: info.number, position: info.position ? tr('channel.position', { position: info.position }) : '', rate: rateText });
-  const n = +ch.slice(1), kind = ch[0] === 'C' ? 'VHF' : 'MIC', label = tr('channel.label', { channel: ch, kind, first: 2 * n - 1, last: 2 * n, rate: rateText });
-  const inputs = S.jrcConfig?.inputs, mine = inputs ? [2 * n - 1, 2 * n].map((k) => [k, inputs[(kind === 'VHF' ? 'V' : 'M') + k]]).filter(([, x]) => x) : [];
+  const nums = chInputs(ch), kind = ch[0] === 'C' ? 'VHF' : 'MIC', label = tr('channel.label', { channel: ch, kind, first: nums[0], last: nums[nums.length - 1], rate: rateText });
+  const inputs = S.jrcConfig?.inputs, mine = inputs ? nums.map((k) => [k, inputs[(kind === 'VHF' ? 'V' : 'M') + k]]).filter(([, x]) => x) : [];
   if (!mine.length) return label;
   return label + tr('channel.positions', { list: mine.map(([k, x]) => tr('channel.input', { kind, number: k,
     place: x.enabled === false ? tr('channel.off') : [x.location, x.comment].filter(Boolean).join(' ') || '—' })).join(tr('channel.listSep')) });
@@ -476,7 +483,7 @@ $('loadbtn').onclick = async () => {
         S.logSources.push({ file: l.path, bytes: buf.byteLength, sha256: hash });
       }
     }
-    // JRC JCY-1900 螢幕畫面（雷達、ECDIS）：每 15 秒一個檔。載入時段前後 10 分鐘的檔各讀一次，記下時間、來源、海圖與圖的位置並算 SHA-256；
+    // JRC 螢幕畫面（JCY-1900 雷達、ECDIS；JCY-1800／1850 雷達）：每 15 秒一個檔。載入時段前後 10 分鐘的檔各讀一次，記下時間、來源、海圖與圖的位置並算 SHA-256；
     // 圖本身播放到才再讀並核對。讀不出來的檔只記下，不影響錄音。
     S.screens = null;
     if (!S.cls.furuno && S.cls.screens?.length) {
@@ -485,8 +492,9 @@ $('loadbtn').onclick = async () => {
         const f = list[k];
         if (k % 25 === 0) { text('loadmsg', 'readScreens', { done: k, total: list.length }); bar.style.width = (k / list.length * 100).toFixed(1) + '%'; }
         try {
-          const buf = await f.file.arrayBuffer(), hash = await sha256(buf), r = VDR.parseScreen(new Uint8Array(buf), f.path, f.unit);
-          screens.frames.push({ ...r, vendor: 'jrc', member: f.unit, band: f.band, time: r.time ?? r.recv, noTime: r.time == null, path: f.path, file: f.file, sha256: hash });
+          const buf = await f.file.arrayBuffer(), hash = await sha256(buf), bytes = new Uint8Array(buf);
+          const r = f.legacy ? VDR.parseOldScreen(bytes, f.path, f.start) : VDR.parseScreen(bytes, f.path, f.unit);
+          screens.frames.push({ ...r, vendor: 'jrc', member: f.unit, band: f.band, legacy: !!f.legacy, time: r.time ?? r.recv, noTime: r.time == null, path: f.path, file: f.file, sha256: hash });
         } catch (e) { if (e.i18nKey === 'core.stream.hashMismatch') throw e; screens.errors.push({ kind: 'radar', error: e, path: f.path }); }
       }
       S.screens = screens;
@@ -501,7 +509,7 @@ $('loadbtn').onclick = async () => {
       try { S.streams.config = await VDRFuruno.readInventory(S.cls.furuno.config_block, sha256); }
       catch (e) { if (e.i18nKey === 'core.stream.hashMismatch') throw e; S.streams.configError = e; }
     } else if (S.cls.config) {
-      // JCY-1900 的 init/vdrinfo.dat：匯出當時的設定，只用來標示聲道位置與感測器名稱；讀不出來就不標示，不影響核聽。
+      // JCY-1900 的 init/vdrinfo.dat、JCY-1800／1850 的 Init/SysInfo.dat：匯出當時的設定，只用來標示聲道位置與感測器名稱；讀不出來就不標示，不影響核聽。
       try {
         const c = S.cls.config, buf = await c.file.arrayBuffer(), r = VDR.parseJrcConfig(new Uint8Array(buf), c.path);
         S.jrcConfig = { ...r, path: c.path, bytes: buf.byteLength, sha256: await sha256(buf) };
@@ -1008,8 +1016,8 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     const by = new Map();
     for (const f of radarFrames) (by.get(f.member) || by.set(f.member, []).get(f.member)).push(f);
     const grid = $('radarGrid'), jrc = radarFrames[0].vendor === 'jrc';
-    // 有的 JRC 機型畫面沒附畫面時間，只能用 VDR 收到時間；說明依實際情況換。
-    const noteKey = radarFrames.every((f) => f.noTime) ? 'screen.noteReceived' : 'screen.note';
+    // 有的 JRC 機型畫面沒附畫面時間，只能用 VDR 收到時間；JCY-1800／1850 只有存檔時間。說明依實際情況換。
+    const noteKey = radarFrames.every((f) => f.legacy) ? 'screen.noteFile' : radarFrames.every((f) => f.noTime) ? 'screen.noteReceived' : 'screen.note';
     html('radarNote', () => esc(jrc ? tr(noteKey) : VDRI18n.t('ui.radarNote')));
     for (const member of [...by.keys()].sort()) {
       const frames = by.get(member).sort((a, b) => a.time - b.time || a.recv - b.recv);
@@ -1397,9 +1405,11 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
           audio_alignment: S.cls.furuno.alignment[S.cls.channelInfo[ch]?.member] || null,
           alignment_rule: 'Within a run of consecutive 15-second blocks, Ogg Vorbis chunks are laid end to end by their sample counts (one continuous encoder per input pair, cut at Ogg page boundaries), then the run is shifted so that no chunk starts later than its block time from Track.txt (shift_s). Inter-microphone cross-correlation on an observed export agreed with this rule to about 16 ms; it is still an inference, not a manufacturer specification.',
           navigation_timing: 'NMEA sentences use the UTC receive time written on each line of the block\'s serial member.' } } : {}),
-      ...(!S.cls.furuno && S.jrcConfig ? { jrc_settings: { file: S.jrcConfig.path, bytes: S.jrcConfig.bytes, sha256: S.jrcConfig.sha256,
-        inputs: Object.fromEntries(Object.entries(S.jrcConfig.inputs).filter(([k]) => { const n = +ch.slice(1), m = +k.slice(1); return (k[0] === 'V') === (ch[0] === 'C') && (m === 2 * n - 1 || m === 2 * n); })),
-        note: 'Input positions as set in init/vdrinfo.dat when the data was exported; the channel-to-input pairing (A1 = MIC 1-2, C1 = VHF 1-2) follows the JRC manual. Settings describe the installation, not what was recorded.' } } : {}),
+      ...(!S.cls.furuno && S.jrcConfig ? { jrc_settings: { file: S.jrcConfig.path, model: S.jrcConfig.model, bytes: S.jrcConfig.bytes, sha256: S.jrcConfig.sha256,
+        inputs: Object.fromEntries(Object.entries(S.jrcConfig.inputs).filter(([k]) => (k[0] === 'V') === (ch[0] === 'C') && chInputs(ch).includes(+k.slice(1)))),
+        note: S.jrcConfig.model === 'JCY-1900'
+          ? 'Input positions as set in init/vdrinfo.dat when the data was exported; the channel-to-input pairing (A1 = MIC 1-2, C1 = VHF 1-2) follows the JRC manual. Settings describe the installation, not what was recorded.'
+          : 'Microphone positions as set in Init/SysInfo.dat when the data was exported (an input with no microphone type set is marked not enabled); the channel-to-input grouping (A1 = MIC 1-3, A2 = MIC 4-6, A3 = MIC 7-9) follows the three microphone groups in the JRC JCY-1800 installation connection diagram. Settings describe the installation, not what was recorded.' } } : {}),
       window_utc: [new Date(W0).toISOString(), new Date(W1).toISOString()], local_tz_hours: TZ / 3600,
       navigation_window_utc: [new Date(W0).toISOString(), new Date(W1).toISOString()], navigation_scope: 'Navigation sources only cover the loaded review window plus a ten-minute guard; they do not establish navigation coverage for an entire-source audio export.',
       timing: 'G.726 uses filename UTC; AAC uses container header UTC; FURUNO uses Track.txt block times with the alignment rule above. Independent clock verification required. Missing intervals are zero-filled, not evidence of silence. An AAC record whose stamp falls 1-4 whole frames (within 10 ms) inside the previous record repeats those frames; it is placed right after the previous record and its repeated lead samples (lead_duplicate_samples in sources) are taken from the previous record, whose copy decoded with full history. Other overlaps: later records overwrite overlapping samples.',

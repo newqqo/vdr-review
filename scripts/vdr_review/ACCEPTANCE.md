@@ -8,9 +8,9 @@ Do not put completed real-case records, filenames or transcript excerpts in Git.
 
 | Model | Current format evidence | MIC + VHF | Minute boundary / midnight | Independent clock / vendor playback | 8 GB end-to-end |
 | --- | --- | --- | --- | --- | --- |
-| JCY-1800 | Observed the same G.726 layout and offset-timed log as JCY-1850 on one export; one minute per channel decoded identically to FFmpeg; not a full model pass | Pending | Pending | Pending | Pending |
+| JCY-1800 | Observed the same G.726 layout and offset-timed log as JCY-1850 on one export; one minute per channel decoded identically to FFmpeg; `Visual/` radar PNG files (no image time, placed by stored time) and the microphone and NMEA-input tables of `Init/SysInfo.dat` read on the same export; A1–A3 = MIC 1–3/4–6/7–9 follows the microphone groups in the JRC installation connection diagram; not a full model pass | Pending | Pending | Pending | Pending |
 | JCY-1850 | Observed G.726 layout and decoder comparisons; not a full model pass | Pending | Pending | Pending | Pending |
-| JCY-1900 | Observed `Internal_Storage` AAC-LC audio (each record repeats the previous record's last 128 ms of frames) and time-stamped `L_` log layout on one export; not a full model pass | Pending | Pending | Pending | Pending |
+| JCY-1900 | Observed `Internal_Storage` AAC-LC audio (each record repeats the previous record's last 128 ms of frames) and time-stamped `L_` log layout on one export; `visual/` screens and `init/vdrinfo.dat` settings read on two exports; not a full model pass | Pending | Pending | Pending | Pending |
 | JCY-1950 | AAC-LC route exists; firmware/export layout must be checked | Pending | Pending | Pending | Pending |
 
 Record locally for each run: tool source/build SHA, browser/OS version, physical
