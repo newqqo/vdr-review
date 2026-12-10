@@ -65,14 +65,20 @@ const chInputs = (ch) => {
   const n = +ch.slice(1), size = S.cls?.audio?.[ch]?.[0]?.codec === 'g726' ? 3 : 2;
   return Array.from({ length: size }, (_, i) => size * (n - 1) + i + 1);
 };
-const chLabel = (ch, rate) => {
+// 選單與波形只放短名稱（例：A1（MIC 1–3，14 kHz））；JRC 設定檔裡各輸入的位置或型號另由 chPlaces 給，放在提示與資料清單。
+const chLabel = (ch, rate, full = false) => {
   const info = S.cls?.channelInfo?.[ch], rateText = rate ? tr('channel.rate', { rate: rate / 1000 }) : '';
   if (info) return tr('channel.single', { channel: ch, kind: info.kind, number: info.number, position: info.position ? tr('channel.position', { position: info.position }) : '', rate: rateText });
   const nums = chInputs(ch), kind = ch[0] === 'C' ? 'VHF' : 'MIC', label = tr('channel.label', { channel: ch, kind, first: nums[0], last: nums[nums.length - 1], rate: rateText });
-  const inputs = S.jrcConfig?.inputs, mine = inputs ? nums.map((k) => [k, inputs[(kind === 'VHF' ? 'V' : 'M') + k]]).filter(([, x]) => x) : [];
-  if (!mine.length) return label;
-  return label + tr('channel.positions', { list: mine.map(([k, x]) => tr('channel.input', { kind, number: k,
-    place: x.enabled === false ? tr('channel.off') : [x.location, x.comment, x.model].filter(Boolean).join(' ') || '—' })).join(tr('channel.listSep')) });
+  const places = full ? chPlaces(ch) : '';
+  return places ? label + tr('channel.positions', { list: places }) : label;
+};
+const chPlaces = (ch) => {
+  if (S.cls?.channelInfo?.[ch]) return '';
+  const nums = chInputs(ch), kind = ch[0] === 'C' ? 'VHF' : 'MIC', inputs = S.jrcConfig?.inputs;
+  const mine = inputs ? nums.map((k) => [k, inputs[(kind === 'VHF' ? 'V' : 'M') + k]]).filter(([, x]) => x) : [];
+  return mine.map(([k, x]) => tr('channel.input', { kind, number: k,
+    place: x.enabled === false ? tr('channel.off') : [x.location, x.comment, x.model].filter(Boolean).join(' ') || '—' })).join(tr('channel.listSep'));
 };
 const fmtDur = s => tr(s >= 60 ? 'duration' : 'seconds', { minutes: Math.floor(s / 60), seconds: (s % 60).toFixed(s < 1 ? 3 : 1) });
 const errHTML = (m) => '<span class="err">' + esc(m) + '</span>';
@@ -152,7 +158,7 @@ async function selectEntries(files, { selection = ++S.selection, folderId = null
       const r = (arr[0].codec === 'aac' || arr[0].codec === 'vorbis') && arr[0].rate ? { rate: arr[0].rate, codec: arr[0].codec } : VDR.readAudioRecord(new Uint8Array(await arr[0].file.arrayBuffer()), c);
       if (selection !== S.selection) return;
       arr.rate = r.rate;
-      lines.push(() => esc(tr('audioRow', { channel: chLabel(c, r.rate), count: arr.length, codec: r.codec.toUpperCase() })));
+      lines.push(() => esc(tr('audioRow', { channel: chLabel(c, r.rate, true), count: arr.length, codec: r.codec.toUpperCase() })));
     } catch (err) {
       bad++;
       probs.push(() => c + ': ' + errorText(err));
@@ -858,7 +864,10 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
 
   // ---- 音訊 ----
   const sel = $('ch'); sel.innerHTML = ''; $('exportChannel').innerHTML = '';
-  for (const k of Object.keys(CHS)) { const o = document.createElement('option'); o.value = k; o.textContent = chLabel(k, CHS[k].rate); sel.appendChild(o); $('exportChannel').appendChild(o.cloneNode(true)); }
+  const optionText = (o) => { o.textContent = chLabel(o.value, CHS[o.value]?.rate); o.title = chLabel(o.value, CHS[o.value]?.rate, true); };
+  const selTitle = () => { sel.title = sel.selectedOptions[0]?.title || ''; };
+  for (const k of Object.keys(CHS)) { const o = document.createElement('option'); o.value = k; optionText(o); sel.appendChild(o); $('exportChannel').appendChild(o.cloneNode(true)); }
+  selTitle();
   const au = VDRStream.createPlayer({ element: $('au'), store, channel: sel.value, status: (value, meta) => {
     if (meta?.key && meta.paramKeys) html('playstatus', () => esc(VDRI18n.errorText({ i18nKey: meta.key, i18nParams: meta.params, i18nParamKeys: meta.paramKeys })));
     else if (meta?.key) text('playstatus', meta.key, meta.params, true); else rawText('playstatus', value);
@@ -881,7 +890,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   }
   window.addEventListener('pagehide', () => { waveformRequest?.controller.abort(); });
   function setCh() { $('exportChannel').value = sel.value; au.setChannel(sel.value).catch(e => { html('playstatus', () => esc(tr('switchFailed', { message: errorText(e) }))); }); }
-  sel.addEventListener('change', setCh);
+  sel.addEventListener('change', setCh); sel.addEventListener('change', selTitle);
   const elapsed = s => { s = Math.max(0, s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), sec = Math.floor(s % 60); return (h ? pad(h) + ':' : '') + pad(m) + ':' + pad(sec); };
   function playerControls() { rawText('playbtn', (au.paused ? '▶ ' : '⏸ ') + VDRI18n.t(au.paused ? 'action.play' : 'action.pause')); $('seek').value = au.currentTime; $('playelapsed').textContent = elapsed(au.currentTime) + ' / ' + elapsed(DUR); }
   $('seek').max = DUR;
@@ -1013,8 +1022,8 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
       if (radarOpen === u) showRadarBig();
     }
   }
-  for (const id of [...htmlBindings.keys()]) if (id.startsWith('radarCap_') || id.startsWith('radarState_')) htmlBindings.delete(id);
-  $('radarGrid').textContent = ''; $('radarDetails').hidden = $('digitalDetails').hidden = true;
+  for (const id of [...htmlBindings.keys()]) if (id.startsWith('radarCap_') || id.startsWith('radarState_') || id === 'radarTabs') htmlBindings.delete(id);
+  $('radarGrid').textContent = ''; $('radarTabs').textContent = ''; $('radarTabs').hidden = true; $('radarDetails').hidden = $('digitalDetails').hidden = true;
   const radarFrames = S.extras?.radar.length ? S.extras.radar : S.screens?.frames || [];
   if (radarFrames.length) {
     const by = new Map();
@@ -1041,10 +1050,22 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     radarDialog.onclick = (e) => { if (e.target === radarDialog) radarDialog.close(); };
     $('radarClose').onclick = () => radarDialog.close();
     $('radarDetails').hidden = false;
+    // 幾個畫面時可只看一個：地圖旁並排（寬螢幕）預設看第一個，上下排時預設全部。
+    if (radarUnits.length > 1) {
+      let pick = matchMedia('(min-width:1500px)').matches ? 0 : 'all';
+      const keys = [...radarUnits.keys(), 'all'];
+      const choose = (k) => { pick = k; radarUnits.forEach((u, j) => { grid.children[j].hidden = k !== 'all' && k !== j; }); html('radarTabs', tabs); };
+      const tabs = () => keys.map((k) => '<button type="button" data-k="' + k + '" aria-pressed="' + (k === pick) + '">' + esc(k === 'all' ? tr('radar.all') : screenLabel(radarUnits[k].frames.find((f) => !f.placeholder) || radarUnits[k].frames[0])) + '</button>').join('');
+      $('radarTabs').onclick = (e) => { const b = e.target.closest('[data-k]'); if (b) choose(b.dataset.k === 'all' ? 'all' : +b.dataset.k); };
+      $('radarTabs').hidden = false; choose(pick);
+    }
   }
+  // 有雷達畫面且展開時，地圖與雷達左右並排（窗寬 1500 以上；較窄時上下排）。
+  const sideBySide = () => { $('mapRow').classList.toggle('side', !$('radarDetails').hidden && $('radarDetails').open); map.invalidateSize(); };
+  $('radarDetails').ontoggle = sideBySide; sideBySide();
 
   // ---- 數位輸入變化（FURUNO sporadic）：載入時段內每次開關變化，狀態文字取自錄音內的設定 ----
-  let digitalRows = [], digitalCur = -2, digitalNowBody = null, digitalNowLast = '';
+  let digitalRows = [], digitalCur = -2, digitalNowBody = null, digitalNowLast = '', digitalText = null;
   function digitalTick(t) {
     if (digitalNowBody) { const h = digitalNowBody(t * 1000 + 50); if (h !== digitalNowLast) { digitalNowLast = h; const b = $('digitalNow'); if (b) b.innerHTML = h; } }
     const i = lastAtOrBefore(digitalRows, t * 1000 + 50);   // 跳到變化時間時，播放位置可能落在前一點點
@@ -1061,6 +1082,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     const changed = new Set(digitalRows.map((r) => r.id)).size, errors = ex.errors.filter((e) => e.kind === 'sporadic');
     const stateText = (id, state) => state == null ? '—' : (state ? names.get(id)?.on : names.get(id)?.off) || tr('digital.state', { state });
     const inputText = (id) => { const d = names.get(id); return d ? [d.category, d.name].filter(Boolean).join('｜') : tr('digital.input', { id }); };
+    digitalText = { inputText, stateText };
     // 播放位置當下各輸入的狀態（像原廠播放程式的 Digital 頁）。sporadic 每筆都帶最後變化時間，所以「此狀態開始於」可能早於錄音；
     // 不在讀入範圍內的時間只顯示日期時間，不能點。
     const sinceCell = (ms) => ms >= W0 - 600000 && ms <= W1 + 600000 ? '<button type="button" class="etime" data-t="' + ms + '">' + esc(fmtClock(ms / 1000).slice(0, 8)) + '</button>' : esc(fmtDT(ms).slice(0, 19));
@@ -1152,11 +1174,17 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     if (!xs.length) return null;
     return [xs.reduce((a, b) => (a.t > b.t ? a : b)), xs.map((x) => tr('conn.wind.' + x.ref, { angle: deg3(x.angle), speed: x.speed.toFixed(1) + ' ' + coded('unit', x.unit) })).join(' · ')]; });
   if (CV.depth?.length) conningRow('depth', () => tr('conn.row.depth'), (ms) => { const x = latest(CV.depth, ms); return x && [x, tr('conn.depthValue', { value: x.m.toFixed(1) })]; });
+  // 最近一筆的數值與「幾秒前」（超過該列的期限才註明）；沒有資料回 null。
+  const conningValue = (row, ms) => {
+    const v = row.value(ms);
+    if (!v) return null;
+    const age = Math.round((ms - v[0].t) / 1000);
+    return { text: v[1], age: age > (v[2] || 10) ? tr('conn.age', { seconds: age }) : '' };
+  };
   function conningHTML(ms) {
     return conningRows.map((row) => {
-      const v = row.value(ms);
-      const age = v ? Math.round((ms - v[0].t) / 1000) : null, limit = v && v[2] || 10;
-      return '<div class="k">' + esc(row.label()) + '</div><div>' + (v ? esc(v[1]) + (age > limit ? ' <span class="note">' + esc(tr('conn.age', { seconds: age })) + '</span>' : '') : '—') + '</div>';
+      const v = conningValue(row, ms);
+      return '<div class="k">' + esc(row.label()) + '</div><div>' + (v ? esc(v.text) + (v.age ? ' <span class="note">' + esc(v.age) + '</span>' : '') : '—') + '</div>';
     }).join('');
   }
   let conningLast = '';
@@ -1225,14 +1253,6 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   }
   const eventRows = [...(S.conning?.events || []), ...vdrAlarms].filter((e) => e.t >= W0 && e.t <= W1).sort((a, b) => a.t - b.t);
   S.eventMarks = eventRows.map((e) => e.t);
-  let eventCur = -2;
-  function eventTick(t) {
-    if (!eventRows.length) return;
-    const i = lastT(eventRows, t * 1000 + 50);
-    if (i === eventCur) return;
-    eventCur = i;
-    $('eventList').querySelectorAll('tr[data-i]').forEach((row) => row.classList.toggle('cur', +row.dataset.i === i));
-  }
   const pick = (prefix, code, known) => code === '' ? '—' : known.includes(code) ? tr(prefix + code) : code;
   const pair = (a, b) => [a, b].filter((x) => x && x !== '—').join(tr('conn.sep')) || '—';
   const sourceOf = (e) => [e.talker, e.port != null ? '(' + e.port + ')' : ''].filter(Boolean).join(' ');
@@ -1262,27 +1282,124 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     const to = STATE[e.kind] ? STATE[e.kind](e) : '—';
     return [item, content || '—', (e.prev ? STATE[e.kind](e.prev) : '—') + ' → ', to];
   }
-  if (eventRows.length || S.extras?.alarmSkipped) {
-    const kinds = new Set(eventRows.map((e) => e.kind));
-    html('eventCount', () => esc(tr('event.count', { count: eventRows.length })));
-    html('eventList', () => {
-      eventCur = -2;
-      return (S.extras?.alarmSkipped ? '<p class="warn">' + esc(tr('event.alarmSkipped', { count: S.extras.alarmSkipped })) + '</p>' : '')
-        + (eventRows.length ? '<table class="streams digital events"><thead><tr><th>' + [tr('digital.col.time'), tr('event.col.item'), tr('event.col.content'), tr('event.col.change')].map(esc).join('</th><th>') + '</th></tr></thead><tbody>'
-          + eventRows.slice(0, 3000).map((e, i) => { const c = eventCells(e);
-            return '<tr data-i="' + i + '"><td><button type="button" class="etime" data-t="' + e.t + '">' + esc(fmtClock(e.t / 1000).slice(0, 8)) + '</button></td><td>' + esc(c[0]) + '</td><td>' + esc(c[1])
-              + '</td><td>' + (c.length > 3 ? esc(c[2]) + '<b>' + esc(c[3]) + '</b>' : esc(c[2])) + '</td></tr>'; }).join('') + '</tbody></table>' : '')
-        + '<p class="note">' + esc(tr('event.note')) + (kinds.has('vdr') ? ' ' + esc(tr('event.noteVdr')) : '') + '</p>';
-    });
-    $('eventList').onclick = (e) => { const b = e.target.closest('[data-t]'); if (b) au.currentTime = Math.max(0, Math.min(DUR, +b.dataset.t / 1000 - T0 - OFS)); };
+  // ---- 事件序列：上面的警報與事件，加上聽寫句子、數位輸入變化與事件筆記，依時間排成一張表 ----
+  // 點時間跳過去；可依類別篩選，照目前篩選匯出 CSV。聽寫句子的時間＝檔名推定時間＋錄音時間校正。
+  const SEQ_GROUPS = ['cue', 'conn', 'alert', 'door', 'text', 'digital', 'note'], SEQ_LIMIT = 3000;
+  const seqGroup = (kind) => kind === 'etl' || kind === 'steer' ? 'conn' : kind === 'dor' ? 'door' : kind === 'eve' || kind === 'txt' ? 'text' : 'alert';
+  const CUE_STATUS = ['unreviewed', 'reviewed', 'partial', 'unclear'];
+  const seqOff = new Set((() => { try { return JSON.parse(localStorage.getItem('vdrreview:seqOff') || '[]'); } catch (e) { return []; } })().filter((g) => SEQ_GROUPS.includes(g)));
+  let seqRows = [], seqShown = [], seqCur = -2, seqTimer = 0, seqUser = 0, seqAuto = 0;
+  function buildSeq() {
+    const rows = eventRows.map((e) => ({ t: e.t, group: seqGroup(e.kind), cells: () => eventCells(e) }));
+    if (digitalText) for (const r of digitalRows) rows.push({ t: r.time, group: 'digital', cells: () => [digitalText.inputText(r.id), '', digitalText.stateText(r.id, r.from) + ' → ', digitalText.stateText(r.id, r.to)] });
+    const cues = editor?.state() || {};
+    for (const ch of Object.keys(cues).sort()) for (const c of cues[ch] || []) {
+      if (!c.text && !c.spk) continue;
+      rows.push({ t: Math.round((T0 + OFS + c.start) * 1000), group: 'cue', cells: () => [[ch, c.spk].filter(Boolean).join(' '), c.text || '', '', VDRI18n.t('review.' + (CUE_STATUS[c.st] || CUE_STATUS[0]))] });
+    }
+    for (const [t, label] of markers) rows.push({ t: Math.round(t * 1000), group: 'note', cells: () => [tr('seq.noteItem'), label.replace(/^\S+\s*/, ''), ''] });
+    return rows.filter((r) => Number.isFinite(r.t)).sort((a, b) => a.t - b.t);
   }
-  $('eventDetails').hidden = !(eventRows.length || S.extras?.alarmSkipped);
+  const seqCells = (r) => { const c = r.cells(); return c.length > 3 ? c : [c[0], [c[1], c[2]].filter(Boolean).join(' '), '', '']; };
+  function seqHTML() {
+    seqShown = seqRows.filter((r) => !seqOff.has(r.group)); seqCur = -2;
+    const counts = new Map(); for (const r of seqRows) counts.set(r.group, (counts.get(r.group) || 0) + 1);
+    const chips = SEQ_GROUPS.filter((g) => counts.get(g)).map((g) => '<label class="chip seqchip"><input type="checkbox" data-g="' + g + '"' + (seqOff.has(g) ? '' : ' checked') + '> '
+      + esc(tr('seq.group.' + g)) + ' <span class="note">' + counts.get(g) + '</span></label>').join('');
+    const body = seqShown.slice(0, SEQ_LIMIT).map((r, i) => { const c = seqCells(r);
+      return '<tr data-i="' + i + '" class="g-' + r.group + '"><td><button type="button" class="etime" data-t="' + r.t + '">' + esc(fmtClock(r.t / 1000).slice(0, 8)) + '</button></td><td>' + esc(tr('seq.group.' + r.group))
+        + '</td><td>' + esc(c[0]) + '</td><td>' + esc(c[1]) + '</td><td>' + (c[2] ? esc(c[2]) : '') + (c[3] ? '<b>' + esc(c[3]) + '</b>' : '') + '</td></tr>'; }).join('');
+    return (S.extras?.alarmSkipped ? '<p class="warn">' + esc(tr('event.alarmSkipped', { count: S.extras.alarmSkipped })) + '</p>' : '')
+      + '<div class="bar seqbar">' + chips + '<button type="button" id="seqCsv" class="chip ghost"' + (seqShown.length ? '' : ' disabled') + '>' + esc(tr('seq.csv')) + '</button></div>'
+      + (seqShown.length ? '<div class="seqwrap"><table class="streams digital events"><thead><tr><th>' + [tr('digital.col.time'), tr('seq.col.group'), tr('event.col.item'), tr('event.col.content'), tr('seq.col.change')].map(esc).join('</th><th>')
+          + '</th></tr></thead><tbody>' + body + '</tbody></table></div>' + (seqShown.length > SEQ_LIMIT ? '<p class="note">' + esc(tr('seq.truncated', { shown: SEQ_LIMIT, count: seqShown.length })) + '</p>' : '')
+        : '<p class="note">' + esc(tr('seq.empty')) + '</p>')
+      + '<p class="note">' + esc(tr('seq.note')) + ' ' + esc(tr('event.note')) + (eventRows.some((e) => e.kind === 'vdr') ? ' ' + esc(tr('event.noteVdr')) : '') + '</p>';
+  }
+  function renderSeq() {
+    seqRows = buildSeq();
+    html('eventCount', () => esc(tr('event.count', { count: seqRows.length })));
+    html('eventList', seqHTML); eventTick(tNow());
+  }
+  function queueSeq() { clearTimeout(seqTimer); seqTimer = setTimeout(renderSeq, 300); }
+  // 播放時目前那一列標色，並在表內捲到看得到的位置；使用者剛自己捲過表就先不動。
+  function eventTick(t) {
+    if (!seqShown.length || !$('eventDetails').open) return;
+    const i = lastT(seqShown, t * 1000 + 50);
+    if (i === seqCur) return;
+    seqCur = i;
+    const list = $('eventList'), row = list.querySelector('tr[data-i="' + i + '"]'), wrap = list.querySelector('.seqwrap');
+    list.querySelectorAll('tr.cur').forEach((x) => x.classList.remove('cur'));
+    if (!row) return;
+    row.classList.add('cur');
+    if (wrap && Date.now() - seqUser > 4000 && (row.offsetTop < wrap.scrollTop + 30 || row.offsetTop + row.offsetHeight > wrap.scrollTop + wrap.clientHeight)) {
+      seqAuto = Date.now(); wrap.scrollTop = Math.max(0, row.offsetTop - wrap.clientHeight / 3);
+    }
+  }
+  function exportSeq() {
+    const q = (v) => { let x = String(v ?? ''); if (/^[\s]*[=+@-]/.test(x)) x = "'" + x; return '"' + x.replace(/"/g, '""') + '"'; };
+    const lines = [[tr('seq.col.dateTime', { zone: (TZ >= 0 ? '+' : '') + TZ / 3600 }), tr('seq.col.group'), tr('event.col.item'), tr('event.col.content'), tr('seq.col.from'), tr('seq.col.to')]];
+    for (const r of seqShown) { const c = seqCells(r); lines.push([fmtDT(r.t), tr('seq.group.' + r.group), c[0], c[1], c[2].replace(/\s*→\s*$/, ''), c[3]]); }
+    download(NAME + tr('seq.csvSuffix'), new Blob(['\uFEFF' + lines.map((r) => r.map(q).join(',')).join('\r\n')], { type: 'text/csv' }));
+  }
+  $('eventList').onclick = (e) => {
+    if (e.target.closest('#seqCsv')) { exportSeq(); return; }
+    const b = e.target.closest('[data-t]'); if (b) au.currentTime = Math.max(0, Math.min(DUR, +b.dataset.t / 1000 - T0 - OFS));
+  };
+  $('eventList').onchange = (e) => {
+    const g = e.target.dataset?.g; if (!g) return;
+    if (e.target.checked) seqOff.delete(g); else seqOff.add(g);
+    try { localStorage.setItem('vdrreview:seqOff', JSON.stringify([...seqOff])); } catch (err) { /* ignore */ }
+    html('eventList', seqHTML); eventTick(tNow());
+  };
+  $('eventList').addEventListener('scroll', (e) => { if (e.target.classList?.contains('seqwrap') && Date.now() - seqAuto > 300) seqUser = Date.now(); }, true);
+  $('eventDetails').ontoggle = () => { seqCur = -2; eventTick(tNow()); };
+  $('eventDetails').hidden = false;
+  renderSeq();
+
+  // ---- 當下船況（播放列下方）：船位、艏向、COG／SOG、STW、舵角、操舵模式、車鐘、轉速、作動中警報 ----
+  // 都是各儀器送給 VDR 的資料，不是本工具計算；前後 5 秒內沒有資料就顯示 —，舵角、車鐘等太久沒更新就註明幾秒前。
+  // 作動中警報：依各設備最後一次送出的 ALR／ALF／ALA／FIR 狀態推算。
+  const ACTIVE = { alr: (e) => e.cond === 'A', alf: (e) => /^[VSAO]$/.test(e.state || ''), ala: (e) => !!e.cond && e.cond !== 'N', fir: (e) => e.cond === 'A' };
+  const alertSteps = [];
+  {
+    const on = new Set();
+    for (const e of [...(S.conning?.events || [])].filter((x) => ACTIVE[x.kind]).sort((a, b) => a.t - b.t)) {
+      const key = [e.kind, e.port, e.talker, e.id, e.instance, e.system, e.sub, e.alarm, e.message, e.where].join('\u0001'), active = ACTIVE[e.kind](e);
+      if (active === on.has(key)) continue;
+      if (active) on.add(key); else on.delete(key);
+      alertSteps.push({ t: e.t, n: on.size });
+    }
+  }
+  const hasStw = nav.series.some((o) => o.stw != null), shipConning = conningRows.filter((row) => /^(rudder|steer|telegraph|rpm)/.test(row.key));
+  const dm = (v, pos, neg, width) => { let a = Math.abs(v), d = Math.floor(a), m = Math.round((a - d) * 60000) / 1000; if (m >= 60) { d++; m = 0; }
+    return String(d).padStart(width, '0') + '°' + m.toFixed(3).padStart(6, '0') + '′' + (v < 0 ? neg : pos); };
+  function shipItems(t) {
+    const ms = t * 1000 + 50, p = DSP.interp(own, t * 1000, 10000), v = (k, unit) => { const r = near(t, k); return r ? r[0].toFixed(1) + unit : '—'; };
+    const items = [['pos', tr('now.position'), p ? dm(p[0], 'N', 'S', 2) + ' ' + dm(p[1], 'E', 'W', 3) : '—'], ['hdg', 'HDG', v('hdg', '°')], ['cog', 'COG', v('cog', '°')], ['sog', 'SOG', v('sog', ' kn')]];
+    if (hasStw) items.push(['stw', 'STW', v('stw', ' kn')]);
+    for (const row of shipConning) { const x = conningValue(row, ms); items.push([row.key, row.label(), x ? [x.text, x.age].filter(Boolean).join(' ') : '—']); }
+    if (alertSteps.length) { const i = lastT(alertSteps, ms); items.push(['alerts', tr('now.alerts'), String(i >= 0 ? alertSteps[i].n : 0)]); }
+    return items;
+  }
+  let shipLast = '';
+  function shipTick(t) {
+    const h = shipItems(t).map(([key, label, value]) => key === 'alerts'
+      ? '<button type="button" class="sn alerts' + (value !== '0' ? ' on' : '') + '" title="' + esc(tr('now.alertsHint')) + '"><span class="k">' + esc(label) + '</span> <b>' + esc(value) + '</b></button>'
+      : '<span class="sn" data-k="' + esc(key) + '"><span class="k">' + esc(label) + '</span> <b>' + esc(value) + '</b></span>').join('');
+    if (h !== shipLast) { shipLast = h; $('shipNow').innerHTML = h; }
+  }
+  $('shipNow').onclick = (e) => {
+    if (!e.target.closest('.alerts')) return;
+    const d = $('eventDetails'); d.open = true; seqOff.delete('alert'); renderSeq(); d.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  };
+
 
   function tick() {
     const t = tNow(), s = drawMap(t);
     navigationLabels(t, s);
     draw(t);
-    radarTick(t); digitalTick(t); conningTick(t); eventTick(t); rawTick(t);
+    radarTick(t); digitalTick(t); conningTick(t); eventTick(t); rawTick(t); shipTick(t);
   }
   au.addEventListener('timeupdate', tick); au.addEventListener('seeked', tick); setInterval(() => { if (!au.paused) tick(); }, 250);
   $('ghost').onchange = () => { lastGhostKey = ''; tick(); };
@@ -1296,7 +1413,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     if (position < 0 || position >= DUR) { text('playstatus', 'gotoOutside'); return; }
     au.currentTime = position;
   };
-  $('events').oninput = () => { parseEvents(); saveExtra(); draw(tNow()); };
+  $('events').oninput = () => { parseEvents(); saveExtra(); draw(tNow()); queueSeq(); };
   $('mark').onclick = () => { const ta = $('events'); ta.value += (ta.value && !ta.value.endsWith('\n') ? '\n' : '') + fmtClock(tNow()).slice(0, 8) + ' ' + sel.value + ' '; ta.oninput(); ta.focus(); };
 
   // ---- 錄音時間校正 ----
@@ -1306,7 +1423,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     for (const id of ['exportStart', 'exportEnd']) { const time = parseDT($(id).value); if (time != null) $(id).value = fmtDT(time + (OFS - previousOffset) * 1000); }
     offsetLabels(); drawSeekmap();
     $('tcofs').value = OFS || ''; $('tcbasis').value = OFS_BASIS;
-    if (!quiet) { saveExtra(); tick(); renderDataStatus(); if (editor) editor.render(); }
+    if (!quiet) { saveExtra(); tick(); renderDataStatus(); if (editor) editor.render(); queueSeq(); }
   }
   function offsetLabels() {
     const b = $('tcbtn');
@@ -1349,7 +1466,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
       const other = new Map();
       for (const path of S.cls.skipped || []) { const parts = String(path).split(/[\\/]/), k = parts.length >= 3 && /^\d{8,14}$/.test(parts[parts.length - 2]) ? parts[parts.length - 3] : (parts[parts.length - 2] || '.'); other.set(k, (other.get(k) || 0) + 1); }
       return '<p class="note">' + esc(tr('streams.scope', { range: range(st.scope[0], st.scope[1]), files: st.blocks })) + '</p>'
-        + '<h3>' + esc(tr('streams.audio', { count: Object.keys(CHS).length })) + '</h3><p>' + Object.keys(CHS).map(k => esc(chLabel(k, CHS[k].rate))).join('、') + '</p>'
+        + '<h3>' + esc(tr('streams.audio', { count: Object.keys(CHS).length })) + '</h3><p>' + Object.keys(CHS).map(k => esc(chLabel(k, CHS[k].rate, true))).join('、') + '</p>'
         + '<h3>' + esc(tr('streams.nmea')) + '</h3>' + (rows.length ? '<table class="streams"><thead><tr><th>' + [tr('streams.col.source'), tr('streams.col.config'), tr('streams.col.sentences'), tr('streams.col.time'), tr('streams.col.use')].map(esc).join('</th><th>') + '</th></tr></thead><tbody>' + rows.join('') + '</tbody></table>' : '<p class="note">' + esc(tr('streams.noNmea')) + '</p>')
         + (!fu && st.configError ? '<p class="warn">' + esc(tr('streams.configError', { message: errorText(st.configError) })) + '</p>' : !fu && S.jrcConfig ? '<p class="note">' + esc(tr('streams.jrcConfig', { path: S.jrcConfig.path })) + '</p>' : '')
         + (fu ? (st.configError ? '<p class="warn">' + esc(tr('streams.configError', { message: errorText(st.configError) })) + '</p>' : conf ? (
@@ -1471,6 +1588,8 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     } finally { outStore?.destroy(); exportBusy = false; buttons.forEach(b => { b.disabled = false; }); }
   }
   async function bundleEntries(ch) { return audioEntries(ch, W0, W1); }
+  // 聽寫 CSV 每句附上句子開始時的船況（同播放列下方那一列）：欄名與各句的值。
+  const shipState = { headers: () => shipItems(T0).map((x) => tr('now.csvHeader', { label: x[1] })), at: (start) => shipItems(T0 + start + OFS).map((x) => x[2]) };
   let downloadBusy = false;
   async function downloadAudio(ch, start, end, enhanced = false) {
     if (downloadBusy) throw uiError('downloadBusy');
@@ -1518,15 +1637,16 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   };
   activeEditor = editor = Editor.init({ au, sel, channels: Object.keys(CHS), T0, LT: TZ, ENV, ENVR: DSP.ENV_RATE, VHF, KEY, NAME,
     recordingId: S.identity, bundleEntries, exportClip, wav: (ch) => CHS[ch], extra, defaultExtra, exportWav, exports: () => exportHistory, forgetLocal: () => { VDRLocal.forgetRecording(S.identity).then(renderRecent).catch(() => {}); }, ofs: () => OFS, legacy, dur: DUR, gaps: (ch) => (CHS[ch] ? CHS[ch].qa.gaps : []), pending: ch => CHS[ch]?.qa.pending_records || 0, envKnown: ch => CHS[ch]?.envKnown, coverage: coverageInfo,
-    requestWaveforms, channelLabels: ch => chLabel(ch, CHS[ch]?.rate), onChange: () => drawSeekmap() });
+    requestWaveforms, channelLabels: ch => chLabel(ch), shipState, channelDetails: ch => [chPlaces(ch), CHS[ch]?.rate ? tr('channel.rateOnly', { rate: CHS[ch].rate / 1000 }) : ''].filter(Boolean).join(tr('channel.listSep')), onChange: () => { drawSeekmap(); queueSeq(); } });
   S.refresh = ch => { updateCoverage(); renderDataStatus(); refreshActivity(ch); if (editor?.refreshMedia) editor.refreshMedia(); drawSeekmap(); };
   await au.ready;
-  renderDataStatus(); tick(); drawSeekmap(); queuePanelFit();
+  renderDataStatus(); tick(); drawSeekmap(); queuePanelFit(); queueSeq();
   const refreshMainLanguage = () => {
     sessionTitle(); candidateLabels(); mapLabels(true); tileSt(); offsetLabels();
-    for (const option of [...sel.options, ...$('exportChannel').options]) option.textContent = chLabel(option.value, CHS[option.value]?.rate);
+    for (const option of [...sel.options, ...$('exportChannel').options]) optionText(option);
+    selTitle();
     playerControls(); renderSetSummary(); renderDataStatus();
-    const now = tNow(); navigationLabels(now, hAt(now)); digitalTick(now); conningTick(now); eventTick(now); rawTick(now);
+    const now = tNow(); navigationLabels(now, hAt(now)); digitalTick(now); conningTick(now); seqCur = -2; eventTick(now); rawTick(now); shipLast = ''; shipTick(now);
     for (const u of radarUnits) u.img.title = tr('radar.enlarge');
     const mapStatus = $('mapstatus');
     if (mapStatus && $('map').dataset.navState === 'missing') mapStatus.textContent = tr(own.length ? 'map.missingNow' : 'map.noTrack');

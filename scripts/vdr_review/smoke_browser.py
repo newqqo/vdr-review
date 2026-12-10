@@ -150,8 +150,10 @@ def fixtures(out: Path) -> tuple[Path, Path]:
     # Log: engine speed and propulsion demand from port 10, an open door from port 19, an AIS text message from port 1.
     log = modern.parents[1] / "log" / "202610230900"
     log.mkdir(parents=True, exist_ok=True)
-    (log / "L_000000.log").write_bytes(jrc_log([("2026102309000010", 10, "$RCRPM,E,0,109.9,,A"), ("2026102309000020", 10, "$RCPRC,,V,110.3,R,,V,,0"),
-                                              ("2026102309000030", 19, "$VRDOR,E,A,WT,,000,021,O,,021_Hold_hatch"), ("2026102309000040", 1, "$AITXT,01,01,21,AIS:external DGNSS in use")]))
+    # Also a heading from port 2 and one active alert (ALR) from port 3, for the ship-state strip.
+    (log / "L_000000.log").write_bytes(jrc_log([("2026102309000000", 2, "$HEHDT,123.4,T"), ("2026102309000010", 10, "$RCRPM,E,0,109.9,,A"), ("2026102309000020", 10, "$RCPRC,,V,110.3,R,,V,,0"),
+                                              ("2026102309000030", 19, "$VRDOR,E,A,WT,,000,021,O,,021_Hold_hatch"), ("2026102309000040", 1, "$AITXT,01,01,21,AIS:external DGNSS in use"),
+                                              ("2026102309000050", 3, "$IIALR,090000,001,A,V,SYNTHETIC alarm"), ("2026102309000100", 2, "$HEHDT,123.4,T")]))
     return old.parents[1], modern.parents[2]
 
 
@@ -442,11 +444,18 @@ def run(html: Path, executable: str, out: Path) -> dict:
         assert "2026-10-23" in page.locator("#sessioninfo").inner_text()
         page.wait_for_function("document.getElementById('au').duration > 59")
         # G.726 channels group three inputs each (A1 = MIC 1-3, C1 = VHF 1-3); the radar image is placed by the time the VDR stored it.
+        # The channel list and waveform rows keep the names short; where each input sits is in the tooltip and the waveform's second line.
         label, vhf = (page.locator("#ch option").nth(k).inner_text() for k in (0, 1))
+        assert label == "A1（MIC 1–3，14 kHz）" and vhf == "C1（VHF 1–3，8 kHz）", (label, vhf)
+        label, vhf = (page.locator("#ch option").nth(k).get_attribute("title") for k in (0, 1))
         assert "A1（MIC 1–3" in label and "MIC 1 Synthetic console；MIC 2 Synthetic table；MIC 3 未啟用" in label, label
         assert "C1（VHF 1–3" in vhf and "VHF 1 VHF-1；VHF 2 未啟用；VHF 3 未啟用" in vhf, vhf
+        wave = page.locator(".wave-label").first
+        assert wave.locator(".wave-place").inner_text().startswith("MIC 1 Synthetic console") and "A1（MIC 1–3）" in wave.inner_text(), wave.inner_text()
+        # Without navigation data the ship-state strip still shows its fields, with no values.
+        assert "船位 —" in page.locator("#shipNow").inner_text() and "HDG —" in page.locator("#shipNow").inner_text(), page.locator("#shipNow").inner_text()
         assert page.locator("#radarGrid figure").count() == 1 and page.locator("#radarGrid figcaption").first.inner_text().strip() == "雷達"
-        assert "JCY-1800／1850 的畫面檔沒有畫面時間" in page.locator("#radarNote").inner_text()
+        assert "JCY-1800／1850 的畫面檔沒有畫面時間" in page.locator("#radarNote").text_content()
         was = page.evaluate("document.getElementById('au').currentTime")
         page.evaluate("document.getElementById('au').currentTime = 20")
         page.wait_for_function("document.querySelector('#radarGrid img:not([hidden])')?.naturalWidth === 64", timeout=30000)
@@ -491,6 +500,9 @@ def run(html: Path, executable: str, out: Path) -> dict:
             assert hashlib.sha256(wav).hexdigest() == manifest["output_wav_sha256"]
             assert len(manifest["sources"]) == 1 and len(manifest["sources"][0]["sha256"]) == 64
             assert manifest["recording_id"] == main["recording_id"]
+            # The transcript table gives the ship state at each sentence's start (here no navigation data, so "—").
+            table = zf.read(next(n for n in zf.namelist() if n.endswith(".csv"))).decode("utf-8-sig").splitlines()
+            assert '"HDG（句子開始時）"' in table[0] and '"船位（句子開始時）"' in table[0] and table[1].endswith('"—","—","—","—"'), table[:2]
         for enhanced in [False, True]:
             action = "clipE" if enhanced else "clip"
             with page.expect_download() as download:
@@ -555,16 +567,26 @@ def run(html: Path, executable: str, out: Path) -> dict:
         page.wait_for_function("document.querySelectorAll('#radarGrid img:not([hidden])').length === 2", timeout=30000)
         states = page.locator("#radarGrid .radar-state").all_inner_texts()
         assert "使用中海圖：SY000001（第 43 版、更新 7）" in states[1] and "16 秒" not in states[1], states
-        assert "JRC VDR 收完一張圖約在畫面時間後 16–17 秒" in page.locator("#radarNote").inner_text()
-        assert "JRC 原廠播放程式依收到時間顯示" in page.locator("#radarNote").inner_text()
+        assert "JRC VDR 收完一張圖約在畫面時間後 16–17 秒" in page.locator("#radarNote").text_content()
+        assert "JRC 原廠播放程式依收到時間顯示" in page.locator("#radarNote").text_content()
         # JCY-1900 settings name the inputs and sensors; RPM and PRC are conning rows, the door and AIS text are events.
-        assert "MIC 1 Centre console；MIC 2 未啟用" in page.locator("#ch option").first.inner_text(), page.locator("#ch option").first.inner_text()
+        assert "MIC 1 Centre console；MIC 2 未啟用" in page.locator("#ch option").first.get_attribute("title"), page.locator("#ch option").first.get_attribute("title")
         page.wait_for_function("document.getElementById('conningList').innerText.includes('109.9 rpm')", timeout=30000)
         conning = page.locator("#conningList").inner_text()
         assert "主機轉速" in conning and "推進指令" in conning and "轉速 110.3 rpm" in conning, conning
-        page.locator("#eventDetails").evaluate("n => { n.open = true; }")
+        # The strip under the player: heading, engine speed and the one active alert at the playback position.
+        page.wait_for_function("document.getElementById('shipNow').innerText.includes('123.4°')", timeout=30000)
+        ship = page.locator("#shipNow").inner_text()
+        assert "HDG 123.4°" in ship and "主機轉速 109.9 rpm" in ship and "作動中警報 1" in ship, ship
+        # One event sequence, open under the waveform: alerts, doors, AIS text, by time; types can be filtered.
+        assert page.locator("#eventDetails").evaluate("n => n.open")
         events = page.locator("#eventList").inner_text()
-        assert "021_Hold_hatch" in events and "AIS:external DGNSS in use" in events and "文字訊息" in events, events
+        assert "021_Hold_hatch" in events and "AIS:external DGNSS in use" in events and "文字訊息" in events and "SYNTHETIC alarm" in events, events
+        page.locator("#eventList input[data-g='door']").uncheck()
+        assert "021_Hold_hatch" not in page.locator("#eventList").inner_text()
+        page.locator("#eventList input[data-g='door']").check()
+        page.locator("#shipNow .alerts").click()
+        assert page.locator("#eventDetails").evaluate("n => n.open")
         page.locator("#streamDetails").evaluate("n => { n.open = true; }")
         streams = page.locator("#streamList").inner_text()
         assert "Engine Control｜EC-1" in streams and "設定名稱與聲道位置取自 VDR 設定檔" in streams and "推進指令" in streams, streams
@@ -573,6 +595,13 @@ def run(html: Path, executable: str, out: Path) -> dict:
         result["jrc_screens"] = 2
         page.locator("#edcompose").fill("SYNTHETIC AAC")
         page.locator("#edcompose").press("Enter")
+        # The typed sentence joins the event sequence; the CSV export follows the current filter.
+        page.wait_for_function("document.getElementById('eventList').innerText.includes('SYNTHETIC AAC')", timeout=10000)
+        with page.expect_download() as download:
+            page.locator("#seqCsv").click()
+        sequence = download.value.path().read_bytes().decode("utf-8-sig").splitlines()
+        assert sequence[0].startswith('"日期時間（UTC+8）","類別"') and any('"聽寫"' in r and "SYNTHETIC AAC" in r for r in sequence), sequence
+        result["event_sequence_rows"] = len(sequence) - 1
         page.evaluate("window.showSaveFilePicker=undefined")
         with page.expect_download() as download:
             page.locator("#saveP").click()

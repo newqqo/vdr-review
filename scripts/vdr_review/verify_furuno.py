@@ -233,9 +233,11 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         text_at_50 = page.locator("#conningList").inner_text()
         assert "自動（定向） · 設定航向 45.0°" in text_at_50 and "回應 全速前進・海上航行（F/A）" in text_at_50, text_at_50
         result["conning_rows"] = len(rows_at_20)
-        # Alerts and events: changes only, in time order, with the VDR's own alert log.
+        # Event sequence: alert and event changes in time order, with the VDR's own alert log, plus the 4 digital input changes.
         page.locator("#eventDetails").evaluate("n => { n.open = true; }")
-        assert page.locator("#eventCount").inner_text() == "（12 筆）", page.locator("#eventCount").inner_text()
+        assert page.locator("#eventCount").inner_text() == "（16 筆）", page.locator("#eventCount").inner_text()
+        assert sum("數位輸入" in row for row in page.locator("#eventList tbody tr").all_inner_texts()) == 4
+        page.locator("#eventList input[data-g='digital']").uncheck()
         events = page.locator("#eventList tbody tr").all_inner_texts()
         expect = [("事件 RA (d9)", "RA0001 SYNTHETIC OPERATION", "6 次"), ("警報 VD (d9)", "011 SYNTHETIC SENSOR LOST", "— → 發生・未確認"),
                   ("警報 RA (d9)", "SYNTHETIC TARGET LOST [警告・類別 A]", "— → 發生・未確認"), ("VDR 自身警報", "SYNTHETIC VDR INPUT [Indication]", "— → active (Indication)"),
@@ -251,6 +253,7 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         page.wait_for_function("document.querySelector('#eventList tr.cur')?.dataset.i === '4'", timeout=30000)
         assert abs(page.evaluate("(__vdrReview.W0 + __vdrReview.player.currentTime * 1000)") - (t0 + 44600)) < 2, "jump to the telegraph change"
         result["event_rows"] = len(events)
+        page.locator("#eventList input[data-g='digital']").check()
         page.locator("#conningDetails").screenshot(path=str(out / "synthetic-conning.png"))
         page.locator("#eventDetails").screenshot(path=str(out / "synthetic-events.png"))
         page.locator("#streamDetails").evaluate("n => { n.open = true; }")
@@ -275,7 +278,7 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         assert "Raw sentences" in page.locator("#rawDetails summary").inner_text() and "Sentence (as received)" in page.locator("#rawList").inner_text()
         assert "State at the playback position" in page.locator("#digitalList").inner_text()
         assert "Rudder angle" in conning_en and "Manual" in conning_en and "answer Full ahead, Full away (F/A) (bridge)" in conning_en, conning_en
-        assert "Alerts and events" in page.locator("#eventDetails summary").inner_text() and "Manual → Autopilot (heading)" in page.locator("#eventList").inner_text()
+        assert "Event sequence" in page.locator("#eventDetails summary").inner_text() and "Manual → Autopilot (heading)" in page.locator("#eventList").inner_text()
         assert page.locator("#eventList tr.cur").count() == 1, "event highlight kept after a language switch"
         page.locator("#uiLanguage").select_option("zh-TW")
         enable_virtual_project_file(page)

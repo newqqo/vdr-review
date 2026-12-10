@@ -433,11 +433,16 @@ const firstWave=$('edwave'),waveRows=$('edwaveRows'),waveScale=$('edwaveScale'),
 let wvRange=null,wvDrag=null,wvMoved=false,waveLastTime=null,waveRequestKey=null,waveRequestId=0,waveRequestBusy=false,waveRequestError='';
 if(!['30','60','120','300'].includes(waveScale.value))waveScale.value='60';
 waveRows.innerHTML='';
+// 波形左欄：第一行聲道短名，第二行各輸入的位置與取樣率（太長就截斷，完整內容在滑鼠提示）。
+function setWaveLabel(label,ch){
+ const pick=(f)=>typeof f==='function'?f(ch):(f||{})[ch],name=pick(ctx.channelLabels)||ch,place=pick(ctx.channelDetails)||'';
+ label.textContent=name;if(place){const s=document.createElement('span');s.className='wave-place';s.textContent=place;label.appendChild(s);}
+ label.title=(place?name+'\n'+place+'\n':'')+tr('switchChannelHelp',{channel:ch});
+}
 const waveTracks=CH.map((ch,index)=>{
  const row=document.createElement('div');row.className='wave-track';row.dataset.channel=ch;
  const label=document.createElement('button');label.type='button';label.className='wave-label';label.dataset.channel=ch;
- const configured=typeof ctx.channelLabels==='function'?ctx.channelLabels(ch):(ctx.channelLabels||{})[ch];
- label.textContent=configured||ch;label.title=tr('switchChannelHelp',{channel:ch});
+ setWaveLabel(label,ch);
  const canvas=index===0?firstWave:document.createElement('canvas');if(index)canvas.id='edwave_'+ch;
  canvas.className='wave-canvas';canvas.dataset.channel=ch;canvas.title=tr('waveHelp',{channel:ch});
  if(canvas.setAttribute)canvas.setAttribute('aria-label',tr('waveAria',{channel:ch}));
@@ -628,11 +633,11 @@ function dlBlob(name,blob){const a=document.createElement('a');a.href=URL.create
 const dl=(name,text,type)=>dlBlob(name,new Blob(['﻿'+text],{type}));
 function srtText(){return ReviewState.clipCues(cues(),ctx.dur||Infinity).map((c,i)=>(i+1)+'\n'+srtT(c.start)+' --> '+srtT(c.end)+'\n'+(c.spk?c.spk+'：':'')+(c.text||'')+(c.timing_review?'〔'+ui('review.timingPending')+'〕':'')+(c.st===2?'〔'+ui('review.partial')+'〕':c.st===3?'〔'+ui('review.unclear')+'〕':'')+'\n').join('\n');}
 function csvText(){const q=v=>{let s=String(v??'');if(/^[\s]*[=+@-]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';},o=OFS(),ov=(ch,c)=>GAPS(ch).some(([s,e])=>e>c.start&&s<c.end);
- const headers=tr('csvHeaders').split('|');headers.splice(5,0,o?tr('correctedHeader',{offset:(o>0?'+':'')+o.toFixed(1)}):tr('uncorrectedHeader'));const rows=[headers];
+ const headers=tr('csvHeaders').split('|');headers.splice(5,0,o?tr('correctedHeader',{offset:(o>0?'+':'')+o.toFixed(1)}):tr('uncorrectedHeader'));const ship=ctx.shipState,rows=[ship?headers.concat(ship.headers()):headers];
  for(const ch of Object.keys(state).sort())(state[ch]||[]).forEach((c,i)=>{
   const outside=c.start<0||c.end>(ctx.dur||Infinity)||!CH.includes(ch),absent=c.end<=0||c.start>=(ctx.dur||Infinity)||!CH.includes(ch),pending=PENDING(ch),qa=absent?tr('qaNotLoaded'):
    (pending?tr(ov(ch,c)?'qaIndexGap':'qaIndexClear')+tr('qaPending'):tr(ov(ch,c)?'qaGap':'qaClear'))+(outside?tr('qaOutside'):'');
-  rows.push([ch,i+1,fmtT2(c.start),fmtT2(c.end),fmtDate(c.start),o?fmtDate(c.start,o):'',c.spk,c.text,STATUS(c.st),c.ovl?tr('yes'):'',qa+(c.timing_review?tr(c.timing_review.reason==='srt_zero_duration'?'qaTimingSrt':'qaTiming'):''),c.orig]);
+  rows.push([ch,i+1,fmtT2(c.start),fmtT2(c.end),fmtDate(c.start),o?fmtDate(c.start,o):'',c.spk,c.text,STATUS(c.st),c.ovl?tr('yes'):'',qa+(c.timing_review?tr(c.timing_review.reason==='srt_zero_duration'?'qaTimingSrt':'qaTiming'):''),c.orig].concat(ship?ship.at(c.start):[]));
  });
  return rows.map(r=>r.map(q).join(',')).join('\r\n');}
 const projectName=()=>ctx.NAME+tr('projectSuffix');
@@ -919,8 +924,7 @@ function refreshLanguage(){
    suggestion.title=tr('suggestionTitle',{score:g.score,margin:g.margin,caution:g.confident?'':tr('suggestionCaution')});}
  }
  for(const track of waveTracks){
-  const configured=typeof ctx.channelLabels==='function'?ctx.channelLabels(track.ch):(ctx.channelLabels||{})[track.ch];
-  track.label.textContent=configured||track.ch;track.label.title=tr('switchChannelHelp',{channel:track.ch});
+  setWaveLabel(track.label,track.ch);
   track.canvas.title=tr('waveHelp',{channel:track.ch});track.canvas.setAttribute('aria-label',tr('waveAria',{channel:track.ch}));
  }
  projectZeroLabel.title=tr('legacyZeroHelp');

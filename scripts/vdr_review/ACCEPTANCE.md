@@ -25,6 +25,8 @@ Unknown stays unknown. A model name alone cannot select or validate a decoder.
 - [ ] Listen across adjacent minute boundaries; record gaps/overlaps separately.
 - [ ] Check cross-midnight ordering and complete dates, not only time-of-day.
 - [ ] Compare the same identifiable event across channels and the vendor player.
+- [ ] At the same moments, compare the ship-state strip (heading, speeds, rudder, telegraph,
+      active alerts) and the event-sequence times with the vendor player.
 - [ ] Verify the independent clock basis; document offset and uncertainty.
 - [ ] Test the actual export layout; mark unsupported layouts as unsupported.
 

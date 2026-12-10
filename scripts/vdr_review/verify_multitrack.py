@@ -217,7 +217,7 @@ def activity_snapshot(page) -> dict:
 
 
 def validate_activity(value: dict, channel: str, *, expect_activity: bool) -> None:
-    assert value["visible"] and "聲音活動段" in value["text"]
+    assert value["visible"] and "活動段" in value["text"]
     assert value["channel"] == channel and value["strip"]["channel"] == channel
     assert all(isinstance(value[k], (int, float)) and math.isfinite(value[k])
                for k in ("start", "end", "total", "shown", "pending", "unknown"))
@@ -231,7 +231,7 @@ def validate_activity(value: dict, channel: str, *, expect_activity: bool) -> No
         assert chip["end"] > chip["start"]
         assert abs(chip["target"] - max(chip["start"], value["start"])) < .001
     if value["total"] > value["shown"]:
-        assert re.search("另有|尚有|其餘|還有|超過|僅列|只列", value["text"])
+        assert re.search(r"另有|另 \d|尚有|其餘|還有|超過|僅列|只列", value["text"]), value["text"]
     if value["pending"] or value["unknown"]:
         assert re.search("未分析|已分析|按需|尚未", value["text"]), value["text"]
     if expect_activity:
