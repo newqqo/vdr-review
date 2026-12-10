@@ -6,7 +6,8 @@ HTML and checks: the folder summary, channel names, sample-exact decoding agains
 Vorbis stream (every block after the first borrows its predecessor's last packet), the blank lead of a
 block whose predecessor is absent, navigation from the NMEA, the radar images and their states at chosen
 playback positions (enlarged view, Esc closes it without toggling playback), the digital-input changes with the
-recorded state labels and jumping to one, a project save and a whole-channel export.
+recorded state labels and jumping to one, every input's state at the playback position, the conning data, alerts
+and events, the raw sentences per source (filter, context, jump), a project save and a whole-channel export.
 
 --real-zip reads an explicitly authorized local extract ZIP in memory: files are handed to the page from
 Python memory (never unpacked to disk, never exported or saved) and only counts and pass/fail are printed.
@@ -174,18 +175,25 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         result["radar"] = [{"member": u["member"], "width": u["width"]} for u in units]
         page.locator("#digitalDetails").evaluate("n => { n.open = true; }")
         digital = page.locator("#digitalList").inner_text()
-        rows = page.locator("#digitalList tbody tr").all_inner_texts()
+        rows = page.locator("#digitalList table.changes tbody tr").all_inner_texts()
         assert page.locator("#digitalCount").inner_text() == "（4 次）", page.locator("#digitalCount").inner_text()
         assert "錄音中有紀錄的數位輸入 3 個；載入時段內 2 個有變化，共 4 次" in digital, digital[:200]
         assert len(rows) == 4 and all("Safety: FIRE｜Synthetic fire zone 1" in r for r in rows[:3]), rows
         assert "Closed → Opened" in rows[0] and "Opened → Closed" in rows[1] and "Closed → Opened" in rows[2], rows
         assert "Safety: WATER-INGRESS｜Synthetic bilge" in rows[3] and "Normal → Alarm" in rows[3], rows
-        assert "Synthetic fire zone 2" not in digital and "接點開關" in digital
+        assert "Synthetic fire zone 2" not in "\n".join(rows) and "接點開關" in digital
         page.locator("#digitalList tbody tr[data-i='3'] button").click()
         page.wait_for_function("document.querySelector('#digitalList tr.cur')?.dataset.i === '3'", timeout=30000)
         page.wait_for_timeout(800)
         assert page.locator("#digitalList tr.cur").get_attribute("data-i") == "3", "highlight moved off the clicked change"
         assert abs(page.evaluate("(__vdrReview.W0 + __vdrReview.player.currentTime * 1000)") - (t0 + 64000)) < 2, "jump to the change"
+        # Every input's state at the playback position, including the one that never changed (its last change was a day
+        # before the recording, so it shows a date and no jump button).
+        page.wait_for_function("document.querySelector('#digitalNow').innerText.includes('Alarm')", timeout=30000)
+        now_rows, now_buttons = page.locator("#digitalNow tr").all_inner_texts(), page.locator("#digitalNow tr").evaluate_all("rows => rows.map(r => r.querySelectorAll('button').length)")
+        assert len(now_rows) == 3 and "Synthetic fire zone 1" in now_rows[0] and "\tOpened\t" in now_rows[0], now_rows
+        assert "Synthetic fire zone 2" in now_rows[1] and "\tClosed\t" in now_rows[1] and now_buttons == [1, 0, 1], (now_rows, now_buttons)
+        assert "Synthetic bilge" in now_rows[2] and "\tAlarm\t" in now_rows[2], now_rows
         result["digital_rows"] = len(rows)
         page.locator("#navigationPane").screenshot(path=str(out / "synthetic-radar-digital.png"))
         # Conning data follows playback: 20 s in, manual steering and half ahead answered; 50 s in, autopilot and full ahead.
@@ -193,6 +201,28 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         seek(page, t0 + 20000)
         page.wait_for_function("document.querySelector('#conningList').innerText.includes('手動')", timeout=30000)
         rows_at_20 = dict(zip(page.locator("#conningList > div.k").all_inner_texts(), page.locator("#conningList > div:not(.k)").all_inner_texts()))
+        # Raw sentences: the latest one per source as received; a filter narrows each source to matching sentences.
+        page.locator("#rawDetails").evaluate("n => { n.open = true; }")
+        page.wait_for_function("document.querySelectorAll('#rawBody > tr[data-k]').length === 5", timeout=30000)
+        assert page.locator("#rawCount").inner_text() == "（5 個來源）", page.locator("#rawCount").inner_text()
+        assert page.locator("#rawBody > tr[data-k]").first.inner_text().startswith("▸ 序列埠 1")
+        page.locator("#rawFilter").fill("etl")
+        page.wait_for_function("document.querySelectorAll('#rawBody > tr[data-k]').length === 2", timeout=30000)
+        etl = page.locator("#rawBody > tr[data-k]").all_inner_texts()
+        assert "$RCETL,,A,00,20,B,0*" in etl[0] and "$RCETL,,A,03,30,B,1*" in etl[1], etl
+        page.locator("#rawBody > tr[data-k='string:d9'] .rawtoggle").click()
+        # d9 sends the order (O) and the answer-back (A) in every block: 12 ETL sentences, the current one is the second.
+        lines = page.locator("#rawBody tr.rawctx li").all_inner_texts()
+        assert len(lines) == 7 and page.locator("#rawBody tr.rawctx li.cur").inner_text() == lines[1] and "$RCETL,,A,04," in lines[5], lines
+        page.locator("#rawBody tr.rawctx li").nth(5).locator("button").click()
+        page.wait_for_function("document.querySelector('#rawBody tr.rawctx li.cur') === document.querySelectorAll('#rawBody tr.rawctx li')[5]", timeout=30000)
+        assert abs(page.evaluate("(__vdrReview.W0 + __vdrReview.player.currentTime * 1000)") - (t0 + 44600)) < 2, "jump to a raw sentence"
+        page.locator("#rawFilter").fill("zzz")
+        page.wait_for_function("document.querySelector('#rawBody').innerText.includes('沒有含「zzz」的句子')", timeout=30000)
+        page.locator("#rawFilter").fill("")
+        page.wait_for_function("document.querySelectorAll('#rawBody > tr[data-k]').length === 5", timeout=30000)
+        page.locator("#rawDetails").screenshot(path=str(out / "synthetic-raw.png"))
+        result["raw_sources"] = 5
         assert page.locator("#conningDetails").is_visible(), "conning panel hidden"
         assert rows_at_20 == {"舵角": "右 5.0°", "舵令": "右 4.0°（駕駛台）", "操舵模式": "手動",
                               "車鐘（d5）": "指令 —／回應 停車・備車（S/B）（駕駛台）",
@@ -242,6 +272,8 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         assert page.locator("#digitalList tr.cur").count() == 1, "highlight kept after a language switch"
         conning_en = page.locator("#conningList").inner_text()
         # Still at the telegraph change clicked above (44.6 s): the answer-back already reads full ahead, steering still manual.
+        assert "Raw sentences" in page.locator("#rawDetails summary").inner_text() and "Sentence (as received)" in page.locator("#rawList").inner_text()
+        assert "State at the playback position" in page.locator("#digitalList").inner_text()
         assert "Rudder angle" in conning_en and "Manual" in conning_en and "answer Full ahead, Full away (F/A) (bridge)" in conning_en, conning_en
         assert "Alerts and events" in page.locator("#eventDetails summary").inner_text() and "Manual → Autopilot (heading)" in page.locator("#eventList").inner_text()
         assert page.locator("#eventList tr.cur").count() == 1, "event highlight kept after a language switch"
@@ -324,10 +356,14 @@ def real(browser, html: Path, source: Path) -> dict:
                            "standby_or_no_input_at_middle": sum(("待機" in u["state"]) or ("No Input" in u["state"]) for u in units),
                            "receive_time_shown": sum("VDR 收到" in u["state"] for u in units),
                            "read_errors_shown": page.locator("#radarGrid .err").count() + page.locator("#streamList p.warn").count()}
-        result["digital"] = {"rows": page.locator("#digitalList tbody tr").count(),
+        result["digital"] = {"rows": page.locator("#digitalList table.changes tbody tr").count(), "inputs_with_state": page.locator("#digitalNow tr").count(),
                              "unreadable_warning": page.locator("#digitalList p.warn").count(),
-                             "labelled_from_configuration": page.locator("#digitalList tbody td:nth-child(3)").evaluate_all(
+                             "labelled_from_configuration": page.locator("#digitalList table.changes tbody td:nth-child(3)").evaluate_all(
                                  "cells => cells.filter(c => !/狀態 \\d/.test(c.innerText)).length")}
+        page.locator("#rawDetails").evaluate("n => { n.open = true; }")
+        page.wait_for_timeout(500)
+        result["raw"] = {"sources": page.locator("#rawBody > tr[data-k]").count(),
+                         "with_sentence_at_middle": page.locator("#rawBody td.raw").evaluate_all("cells => cells.filter(c => c.innerText !== '—').length")}
         page.locator("#eventDetails").evaluate("n => { n.open = true; }")
         result["conning"] = {"rows": page.locator("#conningList > div.k").count(),
                              "rows_with_value_at_middle": page.locator("#conningList > div:not(.k)").evaluate_all("cells => cells.filter(c => c.innerText.trim() !== '—').length")}

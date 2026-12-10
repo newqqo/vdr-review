@@ -335,6 +335,19 @@ def test_stream_summary_counts_checksums_unrecognized_lines_and_jrc_port_numbers
     assert r[2]["uses"] == ["heading"]
 
 
+def test_source_index_keeps_every_line_as_received_grouped_by_source_in_time_order():
+    r = node("""console.log(JSON.stringify(V.sourceIndex([
+  {t:5,port:258,s:'$GPGGA,1*00'},{t:1,port:258,s:'$GPZDA,x'},{t:3,port:7,s:'not nmea'},{t:3,port:7,s:'second at 3'},
+  {t:2,port:'7',s:'$GPRMC'},{t:9,port:null,s:'$HETHS,1,A'},{t:NaN,port:7,s:'no time'},{t:4,port:'d9',s:'$RCETL'},{t:4,port:'c10',s:'a'},{t:4,port:'c2',s:'b'}])));""")
+    # Number 7 and text "7" are different sources; a line without a usable time is left out; equal times keep their order.
+    # Same order as the stream list: by prefix, then number (so text "7" sits beside number 7), untagged last.
+    assert [g["port"] for g in r] == [7, "7", 258, "c2", "c10", "d9", None], r
+    by = {json.dumps(g["port"]): g for g in r}
+    assert by["7"] == {"port": 7, "t": [3, 3], "s": ["not nmea", "second at 3"]}
+    assert by["258"] == {"port": 258, "t": [1, 5], "s": ["$GPZDA,x", "$GPGGA,1*00"]} and by['"7"']["s"] == ["$GPRMC"]
+    assert by["null"]["s"] == ["$HETHS,1,A"]
+
+
 READ_ALL = """
 const r=await V.indexEntries(entries(DIR),null,{hash}),out=[];
 for(const b of r.furunoBlocks){b.block.sha256=await hash(await b.block.file.arrayBuffer());out.push({b,...await F.readBlockData(await bytes({file:b.block.file}),b)});}

@@ -445,6 +445,19 @@ function coreError(key, params = {}) {
   const sentenceType = (s) => { const m = /^[$!]([A-Z0-9]{1,8})(?=[,*]|$)/.exec(s); return m ? m[1] : null; };
   const sentenceUses = (type) => type[0] === 'P' || type.length !== 5 ? [] : USES[type.slice(2)] || [];
   const portOrder = (p) => p == null ? ['~', 0] : typeof p === 'number' ? ['', p] : [String(p).replace(/\d+$/, ''), +(/\d+$/.exec(String(p)) || [0])[0]];
+  // 原始句子：依來源分組、依收到時間排序（同時間保留原順序），播放時查「當下或之前最近的一句」。只留時間與原文，不解讀。
+  function sourceIndex(records) {
+    const by = new Map();
+    for (const r of records) {
+      if (!Number.isFinite(r.t) || typeof r.s !== 'string') continue;
+      const key = r.port == null ? '' : typeof r.port + ':' + r.port;
+      let g = by.get(key);
+      if (!g) by.set(key, g = { port: r.port ?? null, rows: [] });
+      g.rows.push(r);
+    }
+    return [...by.values()].map((g) => { g.rows.sort((a, b) => a.t - b.t); return { port: g.port, t: g.rows.map((r) => r.t), s: g.rows.map((r) => r.s) }; })
+      .sort((a, b) => { const x = portOrder(a.port), y = portOrder(b.port); return x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : x[1] - y[1]; });
+  }
   function streamSummary(records) {
     const by = new Map();
     for (const r of records) {
@@ -513,7 +526,7 @@ function coreError(key, params = {}) {
     return { positions: pos, statics: st, ownMmsi };
   }
 
-  const api = { classify, indexEntries, recognizedPath, readAudioRecord, parseAudioRecord, inferRate, parseLog, navSeries, conningSeries, decodeAis, stats, checksumOk, streamSummary, sentenceUses };
+  const api = { classify, indexEntries, recognizedPath, readAudioRecord, parseAudioRecord, inferRate, parseLog, navSeries, conningSeries, decodeAis, stats, checksumOk, streamSummary, sourceIndex, sentenceUses };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.VDR = api;
 })(typeof self !== 'undefined' ? self : this);

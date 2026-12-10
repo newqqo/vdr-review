@@ -43,7 +43,11 @@ VDRUpdate.init({ $, version: BUILD_INFO.version, isDirty: () => !!activeEditor?.
 
 function fmtDT(ms) { const d = new Date(ms + TZ * 1000); return d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate()) + ' ' + pad(d.getUTCHours()) + ':' + pad(d.getUTCMinutes()) + ':' + pad(d.getUTCSeconds()) + (d.getUTCMilliseconds() ? '.' + String(d.getUTCMilliseconds()).padStart(3, '0') : ''); }
 function parseDT(s) { return ReviewState.parseDateTime(s, TZ); }
-function fmtClock(utcSec) { let s = utcSec + TZ; s = ((s % 86400) + 86400) % 86400; const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return pad(h) + ':' + pad(m) + ':' + x.toFixed(1).padStart(4, '0'); }
+// 資料來源名稱：JRC 埠號；FURUNO c＝序列埠、d＝網路感測器。
+const sourceLabel = (p) => p == null ? tr('streams.noSource') : typeof p === 'number' ? tr('streams.port', { number: p })
+  : /^c\d+$/.test(p) ? tr('streams.serial', { number: p.slice(1) }) : /^d\d+$/.test(p) ? tr('streams.lan', { number: p.slice(1) }) : tr('streams.other', { source: p });
+// 先取到 0.1 秒再拆時分秒，避免 59.96 秒顯示成「:60.0」。
+function fmtClock(utcSec) { let d = Math.round((utcSec + TZ) * 10); d = ((d % 864000) + 864000) % 864000; const h = Math.floor(d / 36000), m = Math.floor(d % 36000 / 600), x = d % 600 / 10; return pad(h) + ':' + pad(m) + ':' + x.toFixed(1).padStart(4, '0'); }
 const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 // 聲道名稱依 JRC 手冊：A1＝MIC 1–2、A2＝MIC 3–4…；C1＝VHF 1–2。FURUNO 依錄音裡的設定：M1＝MIC 1、V1＝VHF 1，另附設定的麥克風位置。
 const chLabel = (ch, rate) => {
@@ -461,7 +465,7 @@ $('loadbtn').onclick = async () => {
     }
     S.extras = extras; S.digitalMarks = []; S.eventMarks = [];
     const nav = VDR.navSeries(recs), ais = VDR.decodeAis(recs);
-    S.conning = VDR.conningSeries(recs);
+    S.conning = VDR.conningSeries(recs); S.raw = VDR.sourceIndex(recs);
     // 資料流清單：實際收到的句子（只統計），FURUNO 另讀第一個區塊的設定列出各輸入。設定讀不出來只在清單註明，不影響核聽；雜湊不符照樣停止。
     S.streams = { nmea: VDR.streamSummary(recs), scope: [W0 - 600000, W1 + 600000], blocks: sources.length, config: null, configError: null };
     if (S.cls.furuno) {
@@ -986,8 +990,9 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   }
 
   // ---- 數位輸入變化（FURUNO sporadic）：載入時段內每次開關變化，狀態文字取自錄音內的設定 ----
-  let digitalRows = [], digitalCur = -2;
+  let digitalRows = [], digitalCur = -2, digitalNowBody = null, digitalNowLast = '';
   function digitalTick(t) {
+    if (digitalNowBody) { const h = digitalNowBody(t * 1000 + 50); if (h !== digitalNowLast) { digitalNowLast = h; const b = $('digitalNow'); if (b) b.innerHTML = h; } }
     const i = lastAtOrBefore(digitalRows, t * 1000 + 50);   // 跳到變化時間時，播放位置可能落在前一點點
     if (i === digitalCur) return;
     digitalCur = i;
@@ -1002,12 +1007,20 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     const changed = new Set(digitalRows.map((r) => r.id)).size, errors = ex.errors.filter((e) => e.kind === 'sporadic');
     const stateText = (id, state) => state == null ? '—' : (state ? names.get(id)?.on : names.get(id)?.off) || tr('digital.state', { state });
     const inputText = (id) => { const d = names.get(id); return d ? [d.category, d.name].filter(Boolean).join('｜') : tr('digital.input', { id }); };
+    // 播放位置當下各輸入的狀態（像原廠播放程式的 Digital 頁）。sporadic 每筆都帶最後變化時間，所以「此狀態開始於」可能早於錄音；
+    // 不在讀入範圍內的時間只顯示日期時間，不能點。
+    const sinceCell = (ms) => ms >= W0 - 600000 && ms <= W1 + 600000 ? '<button type="button" class="etime" data-t="' + ms + '">' + esc(fmtClock(ms / 1000).slice(0, 8)) + '</button>' : esc(fmtDT(ms).slice(0, 19));
+    digitalNowBody = (ms) => [...timeline].map(([id, seq]) => { const r = seq[lastAtOrBefore(seq, ms)];
+      return '<tr data-id="' + id + '"><td>' + esc(inputText(id)) + '</td><td>' + (r ? '<b>' + esc(stateText(id, r.state)) + '</b>' : '—') + '</td><td>' + (r ? sinceCell(r.time) : '') + '</td></tr>'; }).join('');
     html('digitalCount', () => esc(tr('digital.count', { count: digitalRows.length })));
     html('digitalList', () => {
       digitalCur = -2;
-      return '<p class="note">' + esc(tr(timeline.size ? 'digital.summary' : 'digital.noRecords', { inputs: timeline.size, changed, changes: digitalRows.length })) + '</p>'
+      digitalNowLast = '';
+      return (timeline.size ? '<h3>' + esc(tr('digital.now')) + '</h3><table class="streams digital now"><thead><tr><th>' + [tr('digital.col.input'), tr('digital.col.state'), tr('digital.col.since')].map(esc).join('</th><th>')
+          + '</th></tr></thead><tbody id="digitalNow">' + (digitalNowLast = digitalNowBody(tNow() * 1000 + 50)) + '</tbody></table><h3>' + esc(tr('digital.changes')) + '</h3>' : '')
+        + '<p class="note">' + esc(tr(timeline.size ? 'digital.summary' : 'digital.noRecords', { inputs: timeline.size, changed, changes: digitalRows.length })) + '</p>'
         + (errors.length ? '<p class="warn">' + esc(tr('digital.unreadable', { count: errors.length, message: errorText(errors[0].error) })) + '</p>' : '')
-        + (digitalRows.length ? '<table class="streams digital"><thead><tr><th>' + [tr('digital.col.time'), tr('digital.col.input'), tr('digital.col.change')].map(esc).join('</th><th>') + '</th></tr></thead><tbody>'
+        + (digitalRows.length ? '<table class="streams digital changes"><thead><tr><th>' + [tr('digital.col.time'), tr('digital.col.input'), tr('digital.col.change')].map(esc).join('</th><th>') + '</th></tr></thead><tbody>'
           + digitalRows.slice(0, 2000).map((r, i) => '<tr data-i="' + i + '"><td><button type="button" class="etime" data-t="' + r.time + '">' + esc(fmtClock(r.time / 1000).slice(0, 8)) + '</button></td><td>' + esc(inputText(r.id))
             + '</td><td>' + esc(stateText(r.id, r.from)) + ' → <b>' + esc(stateText(r.id, r.to)) + '</b></td></tr>').join('') + '</tbody></table>' : '')
         + '<p class="note">' + esc(tr('digital.note')) + '</p>';
@@ -1080,6 +1093,53 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   }
   $('conningDetails').hidden = !conningRows.length;
 
+  // ---- 原始句子：每個來源顯示播放位置當下或之前最近的一句，照 VDR 收到的原文，不解讀；點 ▸ 展開前 10 句與後 5 句 ----
+  // 篩選不分大小寫、比對整句原文；有篩選時每個來源只看符合的句子。面板收起時不更新。
+  const rawAll = S.raw || [], rawOpen = new Set(), rawConf = new Map((S.streams?.config?.nmea || []).map((c) => [c.key, c]));
+  let rawView = rawAll, rawLast = '', rawTimer = 0;
+  const rawKey = (p) => p == null ? '' : typeof p + ':' + p;
+  const atOrBefore = (ts, ms) => { let lo = 0, hi = ts.length - 1, k = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (ts[m] <= ms) { k = m; lo = m + 1; } else hi = m - 1; } return k; };
+  const clockMs = (ms) => fmtClock(Math.floor(ms / 1000)).slice(0, 8) + '.' + String(Math.floor(((ms % 1000) + 1000) % 1000)).padStart(3, '0');
+  const rawLine = (g, j) => '<button type="button" class="etime" data-t="' + g.t[j] + '">' + esc(clockMs(g.t[j])) + '</button>';
+  function rawBody(ms) {
+    if (!rawView.length) return '<tr><td colspan="3" class="note">' + esc(tr('raw.noMatch', { filter: $('rawFilter').value.trim() })) + '</td></tr>';
+    return rawView.map((g) => {
+      const k = rawKey(g.port), i = atOrBefore(g.t, ms), open = rawOpen.has(k), c = rawConf.get(String(g.port)), age = i >= 0 ? Math.round((ms - g.t[i]) / 1000) : 0;
+      let h = '<tr data-k="' + esc(k) + '"><td><button type="button" class="rawtoggle" aria-expanded="' + open + '" title="' + esc(tr(open ? 'raw.collapse' : 'raw.expand')) + '">' + (open ? '▾' : '▸') + '</button> ' + esc(sourceLabel(g.port))
+        + (c ? '<div class="note">' + esc([c.name, c.equipment].filter(Boolean).join('｜')) + '</div>' : '') + '</td><td>'
+        + (i >= 0 ? rawLine(g, i) + (age > 10 ? '<div class="note">' + esc(tr('conn.age', { seconds: age })) + '</div>' : '') : '—') + '</td><td class="raw">' + (i >= 0 ? esc(g.s[i]) : '—') + '</td></tr>';
+      if (open) {
+        const items = [];
+        for (let j = Math.max(0, i - 10); j < Math.min(g.t.length, i + 6); j++) items.push('<li' + (j === i ? ' class="cur"' : '') + '>' + rawLine(g, j) + ' <span class="raw">' + esc(g.s[j]) + '</span></li>');
+        h += '<tr class="rawctx"><td></td><td colspan="2"><ul>' + items.join('') + '</ul></td></tr>';
+      }
+      return h;
+    }).join('');
+  }
+  function rawTick(t) {
+    if (!rawAll.length || !$('rawDetails').open) return;
+    const h = rawBody(t * 1000 + 50);
+    if (h !== rawLast) { rawLast = h; const b = $('rawBody'); if (b) b.innerHTML = h; }
+  }
+  $('rawFilter').value = '';
+  if (rawAll.length) {
+    html('rawCount', () => esc(tr('raw.count', { count: rawAll.length })));
+    html('rawList', () => { rawLast = rawBody(tNow() * 1000 + 50);
+      return '<table class="streams rawtable"><thead><tr><th>' + [tr('raw.col.source'), tr('digital.col.time'), tr('raw.col.sentence')].map(esc).join('</th><th>') + '</th></tr></thead><tbody id="rawBody">' + rawLast + '</tbody></table>'
+        + '<p class="note">' + esc(tr('raw.note')) + '</p>'; });
+    $('rawList').onclick = (e) => {
+      const toggle = e.target.closest('.rawtoggle');
+      if (toggle) { const k = toggle.closest('tr').dataset.k; if (!rawOpen.delete(k)) rawOpen.add(k); rawLast = ''; rawTick(tNow()); return; }
+      const b = e.target.closest('[data-t]'); if (b) au.currentTime = Math.max(0, Math.min(DUR, +b.dataset.t / 1000 - T0 - OFS));
+    };
+    $('rawFilter').oninput = () => { clearTimeout(rawTimer); rawTimer = setTimeout(() => {
+      const q = $('rawFilter').value.trim().toUpperCase();
+      rawView = !q ? rawAll : rawAll.map((g) => { const t = [], x = []; g.s.forEach((v, j) => { if (v.toUpperCase().includes(q)) { t.push(g.t[j]); x.push(v); } }); return { port: g.port, t, s: x }; }).filter((g) => g.t.length);
+      rawLast = ''; rawTick(tNow()); }, 200); };
+    $('rawDetails').ontoggle = () => { rawLast = ''; rawTick(tNow()); };
+  }
+  $('rawDetails').hidden = !rawAll.length;
+
   // ---- 警報與事件：車鐘與操舵模式的變化、各設備的警報（ALR、ALF、ALA、FIR、WAT）、一般事件（EVE）、FURUNO VDR 自身警報 ----
   // 只列載入時段內的變化；點時間跳過去。
   const vdrAlarms = [], vdrPrev = new Map();
@@ -1144,7 +1204,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     const t = tNow(), s = drawMap(t);
     navigationLabels(t, s);
     draw(t);
-    radarTick(t); digitalTick(t); conningTick(t); eventTick(t);
+    radarTick(t); digitalTick(t); conningTick(t); eventTick(t); rawTick(t);
   }
   au.addEventListener('timeupdate', tick); au.addEventListener('seeked', tick); setInterval(() => { if (!au.paused) tick(); }, 250);
   $('ghost').onchange = () => { lastGhostKey = ''; tick(); };
@@ -1192,17 +1252,15 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     if (!st || !$('streamList')) return;
     html('streamList', () => {
       const range = (a, b) => { const x = fmtDT(a).slice(0, 19), y = fmtDT(b).slice(0, 19); return x.slice(0, 10) === y.slice(0, 10) ? x + '–' + y.slice(11) : x + '–' + y; };
-      const sourceName = (p) => p == null ? tr('streams.noSource') : typeof p === 'number' ? tr('streams.port', { number: p })
-        : /^c\d+$/.test(p) ? tr('streams.serial', { number: p.slice(1) }) : /^d\d+$/.test(p) ? tr('streams.lan', { number: p.slice(1) }) : tr('streams.other', { source: p });
       const configured = new Map((conf?.nmea || []).map(c => [c.key, c])), seen = new Set(st.nmea.map(o => String(o.port)));
       const rows = st.nmea.map(o => {
         const c = configured.get(String(o.port)), types = o.types.slice(0, 10).map(([t, n]) => esc(t) + ' ' + n).join(' · ') + (o.types.length > 10 ? ' …' : '');
         const uses = o.uses.length ? o.uses.map(u => tr('streams.use.' + u)).join('、') : tr('streams.use.none');
-        return '<tr><td>' + esc(sourceName(o.port)) + '</td><td>' + (c ? esc([c.name, c.equipment].filter(Boolean).join('｜')) : fu && conf ? '<span class="warn">' + esc(tr('streams.notConfigured')) + '</span>' : '') + '</td>'
+        return '<tr><td>' + esc(sourceLabel(o.port)) + '</td><td>' + (c ? esc([c.name, c.equipment].filter(Boolean).join('｜')) : fu && conf ? '<span class="warn">' + esc(tr('streams.notConfigured')) + '</span>' : '') + '</td>'
           + '<td>' + types + (o.unrecognized ? ' · <span class="note">' + esc(tr('streams.unrecognized', { count: o.unrecognized })) + '</span>' : '') + (o.bad_checksum ? ' · <span class="warn">' + esc(tr('streams.badChecksum', { count: o.bad_checksum })) + '</span>' : '') + '</td>'
           + '<td>' + esc(range(o.first, o.last)) + '</td><td' + (o.uses.length ? ' class="ok"' : ' class="note"') + '>' + esc(uses) + '</td></tr>';
       });
-      for (const c of conf?.nmea || []) if (!seen.has(c.key)) rows.push('<tr><td>' + esc(sourceName(c.key)) + '</td><td>' + esc([c.name, c.equipment].filter(Boolean).join('｜')) + '</td><td colspan="3" class="note">' + esc(tr('streams.noData')) + '</td></tr>');
+      for (const c of conf?.nmea || []) if (!seen.has(c.key)) rows.push('<tr><td>' + esc(sourceLabel(c.key)) + '</td><td>' + esc([c.name, c.equipment].filter(Boolean).join('｜')) + '</td><td colspan="3" class="note">' + esc(tr('streams.noData')) + '</td></tr>');
       const count = (items) => { const by = new Map(); for (const i of items) by.set(i.category || '—', (by.get(i.category || '—') || 0) + 1); return [...by].map(([k, n]) => esc(k) + ' ' + n).join('、'); };
       const list = (items, line) => items.length ? '<details><summary class="note">' + esc(tr('streams.showItems', { count: items.length })) + '</summary><ul>' + items.slice(0, 500).map(i => '<li>' + line(i) + '</li>').join('') + '</ul></details>' : '';
       const members = fu ? Object.entries(fu.members || {}).sort((a, b) => a[0].localeCompare(b[0])) : [];
@@ -1380,7 +1438,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     sessionTitle(); candidateLabels(); mapLabels(true); tileSt(); offsetLabels();
     for (const option of [...sel.options, ...$('exportChannel').options]) option.textContent = chLabel(option.value, CHS[option.value]?.rate);
     playerControls(); renderSetSummary(); renderDataStatus();
-    const now = tNow(); navigationLabels(now, hAt(now)); digitalTick(now); conningTick(now); eventTick(now);
+    const now = tNow(); navigationLabels(now, hAt(now)); digitalTick(now); conningTick(now); eventTick(now); rawTick(now);
     for (const u of radarUnits) u.img.title = tr('radar.enlarge');
     const mapStatus = $('mapstatus');
     if (mapStatus && $('map').dataset.navState === 'missing') mapStatus.textContent = tr(own.length ? 'map.missingNow' : 'map.noTrack');

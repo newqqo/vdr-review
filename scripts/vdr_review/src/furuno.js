@@ -403,8 +403,6 @@ function digitalTimeline(records) {
   }
   return out;
 }
-// 讀一個區塊裡本工具用得到的內容：NMEA、雷達畫面的頭（圖本身播放時才另外讀）、數位輸入狀態。
-// 雷達或 sporadic 讀不出來只記下錯誤，不影響錄音與航行資料。
 // ---- VDR 自身警報（alarmblock）：每行一筆狀態變化（依實例推定，不是原廠文件）----
 // 前段與 serial 一樣是「…/時/分/秒/毫秒/序號:<…>:…」；「|」後依序是類別、說明、編號,實例、狀態（代碼:文字）、等級。
 // 這一段沒有年月日：時間取前段的時分秒，日期取離區塊時間最近的那一天，且須落在區塊前後 60 秒內，否則略過並計數。
@@ -427,6 +425,8 @@ function parseAlarmText(text, blockStart) {
   return { alarms, skipped };
 }
 
+// 讀一個區塊裡本工具用得到的內容：NMEA、雷達畫面的頭（圖本身播放時才另外讀）、數位輸入狀態、VDR 自身警報。
+// 雷達或 sporadic 讀不出來只記下錯誤，不影響錄音與航行資料。
 async function readBlockData(bytes, log) {
   const members = await readBlock(bytes, log.path, log.blockId), serial = members.get('serial');
   const out = { records: serial ? parseSerialText(latin1(serial), log.start, log.path).records : [], radar: [], digital: null, alarms: [], alarmSkipped: 0, errors: [] };
