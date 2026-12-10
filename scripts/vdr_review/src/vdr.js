@@ -424,12 +424,16 @@ function coreError(key, params = {}) {
     return { model: 'JCY-1900', inputs, sensors: sensors.sort((a, b) => a.id - b.id) };
   }
 
-  // Init/SysInfo.dat（JCY-1800／1850，依已觀察的實例與 JRC 安裝指南的接線圖）：固定長度 199936 bytes，開頭是機型字串。只讀：
-  // - 麥克風 MIC 1–9：0x980 起每 2 bytes 一個型別（實例中 '0' 的位置都空白、'2' 都在室外翼台，推定為未裝、NVT-161、防水型 NVT-162），
-  //   0x992 起每 32 bytes 一個位置文字。接線圖把 MIC 1–3、4–6、7–9 分成三組；錄音只有 A1–A3 三個麥克風聲道，推定依序對應。
-  // - NMEA 輸入 ch1–ch32：0xFBF 起每 0x1C0 bytes 一筆，第 1 byte '1'＝啟用，+0x121 設備名稱（32）、+0x141 型號（24）、
+  // Init/SysInfo.dat（JCY-1800／1850；依已觀察的實例，欄位對照 JRC 維護軟體手冊 7ZPNA4014 第 4.3–4.8 節的設定畫面）：
+  // 固定長度 199936 bytes，開頭是 MCB 的機型字串（手冊 9.4：SysInfo.dat 收著各單元的設定）。只讀：
+  // - 麥克風 MIC 1–9：0x980 起每 2 bytes 一個型別（實例中 '0' 的位置都空白、'2' 都在室外翼台，推定為未裝、室內型、防水型），
+  //   0x992 起每 32 bytes 一個位置文字（手冊的 Place）。
+  // - VHF 1–3：0xB20 起每 2 bytes 一個旗標（'1' 接上），0xB26 起每 0x40 bytes 一筆（型號 24、廠商 24、序號 16；只讀型號）。
+  // - NMEA 輸入 CH01–CH32：0xFBF 起每 0x1C0 bytes 一筆，第 1 byte '1'＝啟用，+0x121 設備名稱（32）、+0x141 型號（24）、
   //   +0x41 起 12 格、每格 8 bytes 的設定接收句子（"??GGA"）。Log 的埠號＝這裡的筆次（從 0 起算），實例中兩個啟用的輸入句子完全對上。
-  // 其他區段（含船名等識別資料）不讀。欄位必須是可列印字元後接 0，型別碼與旗標必須是已知值，否則整份不用。
+  // - NSK（CH33 船艏向、CH34 航速；同步／步進與脈衝訊號由 VDR 轉成 NMEA）：接在 32 筆之後，每筆 0x80 bytes，
+  //   第 1 byte '1'＝啟用，+3 設備名稱（32）、+0x23 型號（24）。Log 埠號不在這裡，見 vrPort。
+  // 其他區段（含船名等識別資料、序號）不讀。欄位必須是可列印字元後接 0，型別碼與旗標必須是已知值，否則整份不用。
   function parseSysInfo(bytes, path, bad) {
     if (bytes.length !== 199936) bad(0);
     const field = (a, size) => {
@@ -445,6 +449,11 @@ function coreError(key, params = {}) {
       if (type < 0x30 || type > 0x32 || bytes[0x981 + 2 * i] !== 0) bad(0x980 + 2 * i);
       inputs['M' + (i + 1)] = { enabled: type !== 0x30, location: field(0x992 + 32 * i, 32), comment: '' };
     }
+    for (let i = 0; i < 3; i++) {
+      const flag = bytes[0xB20 + 2 * i];
+      if ((flag !== 0x30 && flag !== 0x31) || bytes[0xB21 + 2 * i] !== 0) bad(0xB20 + 2 * i);
+      inputs['V' + (i + 1)] = { enabled: flag === 0x31, location: '', comment: '', model: field(0xB26 + 0x40 * i, 24) };
+    }
     const sensors = [];
     for (let k = 0; k < 32; k++) {
       const a = 0xFBF + 0x1C0 * k, flag = bytes[a + 1];
@@ -457,7 +466,25 @@ function coreError(key, params = {}) {
       }
       if (name || model) sensors.push({ id: k, enabled: flag === 0x31, equipment: name, model, comment: '', sentences });
     }
-    return { model: model.slice(0, 8), inputs, sensors };
+    const nsk = [['heading', 'HDT'], ['speed', 'VBW']].map(([kind, sentence], j) => {
+      const a = 0xFBF + 0x1C0 * 32 + 0x80 * j, flag = bytes[a + 1];
+      if (flag !== 0x30 && flag !== 0x31) bad(a + 1);
+      return { channel: 33 + j, kind, sentence, enabled: flag === 0x31, equipment: field(a + 3, 32), model: field(a + 0x23, 24) };
+    });
+    return { model: model.slice(0, 8), inputs, sensors, nsk };
+  }
+
+  // JCY-1800／1850 的 NSK 轉出的句子以 VDR 自己的發話者 VR 送出（實例：$VRHDT、$VRVBW，Log 埠 770、771）。手冊沒有給埠號，
+  // 所以只在「CH01–32 以外、所有句子都是 $VR＋這個句型」的埠恰好一個時才對上，否則回傳 null、不標名稱。
+  function vrPort(records, type) {
+    const ports = new Map();
+    for (const r of records) {
+      if (typeof r.port !== 'number' || r.port < 32 || typeof r.s !== 'string') continue;
+      const o = ports.get(r.port) || ports.set(r.port, { ok: 0, other: 0 }).get(r.port);
+      if (r.s.startsWith('$VR' + type + ',')) o.ok++; else o.other++;
+    }
+    const hits = [...ports].filter(([, o]) => o.ok && !o.other).map(([p]) => p);
+    return hits.length === 1 ? hits[0] : null;
   }
 
   function checksumOk(s) {
@@ -754,7 +781,7 @@ function coreError(key, params = {}) {
     return { positions: pos, statics: st, ownMmsi };
   }
 
-  const api = { classify, indexEntries, recognizedPath, screenPath, configPath, listedPath, parseScreen, parseOldScreen, screenImage, parseJrcConfig, readAudioRecord, parseAudioRecord, inferRate, parseLog, navSeries, conningSeries, decodeAis, stats, checksumOk, streamSummary, sourceIndex, sentenceUses };
+  const api = { classify, indexEntries, recognizedPath, screenPath, configPath, listedPath, parseScreen, parseOldScreen, screenImage, parseJrcConfig, vrPort, readAudioRecord, parseAudioRecord, inferRate, parseLog, navSeries, conningSeries, decodeAis, stats, checksumOk, streamSummary, sourceIndex, sentenceUses };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.VDR = api;
 })(typeof self !== 'undefined' ? self : this);

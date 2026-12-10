@@ -47,21 +47,22 @@ function parseDT(s) { return ReviewState.parseDateTime(s, TZ); }
 const sourceLabel = (p) => p == null ? tr('streams.noSource') : typeof p === 'number' ? tr('streams.port', { number: p })
   : /^c\d+$/.test(p) ? tr('streams.serial', { number: p.slice(1) }) : /^d\d+$/.test(p) ? tr('streams.lan', { number: p.slice(1) }) : tr('streams.other', { source: p });
 // 螢幕畫面的名稱：FURUNO 依成員編號（radar0_… → 雷達 1）；JRC 依畫面自帶的來源（Xband.1 → 雷達 1（X 波段），ECDIS.2 → ECDIS 2）。
-// JCY-1800／1850 的雷達畫面檔沒有來源或波段，只稱「雷達 1」。
+// JCY-1800／1850 只錄一台雷達的畫面（接兩台時依設定或主雷達是否發射切換），檔內不標示是哪一台，所以只稱「雷達」。
 function screenLabel(f) {
   if (f.vendor !== 'jrc') return tr('radar.unit', { number: +(/^radar(\d+)_/.exec(f.member) || [, 0])[1] + 1 });
+  if (f.legacy) return tr('screen.radarLegacy');
   const number = (/\.(\d+)$/.exec(f.source || '') || [, f.member.slice(1)])[1];
-  if (!f.band) return tr('radar.unit', { number });
   return f.band === 'E' ? tr('screen.ecdis', { number }) : tr('screen.radar', { number, band: f.band });
 }
 // 先取到 0.1 秒再拆時分秒，避免 59.96 秒顯示成「:60.0」。
 function fmtClock(utcSec) { let d = Math.round((utcSec + TZ) * 10); d = ((d % 864000) + 864000) % 864000; const h = Math.floor(d / 36000), m = Math.floor(d % 36000 / 600), x = d % 600 / 10; return pad(h) + ':' + pad(m) + ':' + x.toFixed(1).padStart(4, '0'); }
 const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-// 聲道名稱依 JRC 手冊：A1＝MIC 1–2、A2＝MIC 3–4…；C1＝VHF 1–2。讀到 JCY-1800／1850 的 Init/SysInfo.dat 時，依安裝指南接線圖的
-// 麥克風分組改為 A1＝MIC 1–3、A2＝MIC 4–6、A3＝MIC 7–9。有設定檔時附上各輸入設定的位置，未啟用的註明。
+// 聲道名稱：JCY-1800／1850（G.726 分鐘檔）依安裝指南 7ZPJD0387C 第 12.5 節，一個麥克風聲道混 3 支麥克風、VHF 聲道收 3 台
+// （A1＝MIC 1–3、A2＝MIC 4–6、A3＝MIC 7–9、C1＝VHF 1–3；每分鐘 315 kB／180 kB 正是 G.726 分鐘檔的大小）。
+// JCY-1900（AAC）依 JRC 手冊推定 A1＝MIC 1–2、A2＝MIC 3–4…、C1＝VHF 1–2。有設定檔時附上各輸入設定的位置或型號，未啟用的註明。
 // FURUNO 依錄音裡的設定：M1＝MIC 1、V1＝VHF 1，另附設定的麥克風位置。
 const chInputs = (ch) => {
-  const n = +ch.slice(1), size = ch[0] === 'A' && /^JCY-18[05]0$/.test(S.jrcConfig?.model || '') ? 3 : 2;
+  const n = +ch.slice(1), size = S.cls?.audio?.[ch]?.[0]?.codec === 'g726' ? 3 : 2;
   return Array.from({ length: size }, (_, i) => size * (n - 1) + i + 1);
 };
 const chLabel = (ch, rate) => {
@@ -71,7 +72,7 @@ const chLabel = (ch, rate) => {
   const inputs = S.jrcConfig?.inputs, mine = inputs ? nums.map((k) => [k, inputs[(kind === 'VHF' ? 'V' : 'M') + k]]).filter(([, x]) => x) : [];
   if (!mine.length) return label;
   return label + tr('channel.positions', { list: mine.map(([k, x]) => tr('channel.input', { kind, number: k,
-    place: x.enabled === false ? tr('channel.off') : [x.location, x.comment].filter(Boolean).join(' ') || '—' })).join(tr('channel.listSep')) });
+    place: x.enabled === false ? tr('channel.off') : [x.location, x.comment, x.model].filter(Boolean).join(' ') || '—' })).join(tr('channel.listSep')) });
 };
 const fmtDur = s => tr(s >= 60 ? 'duration' : 'seconds', { minutes: Math.floor(s / 60), seconds: (s % 60).toFixed(s < 1 ? 3 : 1) });
 const errHTML = (m) => '<span class="err">' + esc(m) + '</span>';
@@ -513,7 +514,10 @@ $('loadbtn').onclick = async () => {
       try {
         const c = S.cls.config, buf = await c.file.arrayBuffer(), r = VDR.parseJrcConfig(new Uint8Array(buf), c.path);
         S.jrcConfig = { ...r, path: c.path, bytes: buf.byteLength, sha256: await sha256(buf) };
-        S.streams.config = { nmea: r.sensors.map((x) => ({ key: String(x.id), port: x.id, name: x.equipment, off: x.enabled === false, equipment: x.model })) };
+        // JCY-1800／1850 的 NSK（船艏向、航速）沒有埠號，只在找得到唯一一個 VDR 自己送出該句型的埠時才標名稱。
+        const nsk = (r.nsk || []).filter((x) => x.equipment || x.model).map((x) => ({ ...x, port: VDR.vrPort(recs, x.sentence) })).filter((x) => x.port != null);
+        S.streams.config = { nmea: [...r.sensors.map((x) => ({ key: String(x.id), port: x.id, name: x.equipment, off: x.enabled === false, equipment: x.model })),
+          ...nsk.map((x) => ({ key: String(x.port), port: x.port, name: x.equipment, off: x.enabled === false, equipment: [x.model, tr('streams.nsk', { channel: x.channel })].filter(Boolean).join(' ') }))] };
       } catch (e) { S.streams.configError = e; }
     }
     text('loadmsg', 'timeline');
@@ -1409,7 +1413,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
         inputs: Object.fromEntries(Object.entries(S.jrcConfig.inputs).filter(([k]) => (k[0] === 'V') === (ch[0] === 'C') && chInputs(ch).includes(+k.slice(1)))),
         note: S.jrcConfig.model === 'JCY-1900'
           ? 'Input positions as set in init/vdrinfo.dat when the data was exported; the channel-to-input pairing (A1 = MIC 1-2, C1 = VHF 1-2) follows the JRC manual. Settings describe the installation, not what was recorded.'
-          : 'Microphone positions as set in Init/SysInfo.dat when the data was exported (an input with no microphone type set is marked not enabled); the channel-to-input grouping (A1 = MIC 1-3, A2 = MIC 4-6, A3 = MIC 7-9) follows the three microphone groups in the JRC JCY-1800 installation connection diagram. Settings describe the installation, not what was recorded.' } } : {}),
+          : 'Microphone positions and VHF models as set in Init/SysInfo.dat when the data was exported (an input with no microphone type or VHF connection set is marked not enabled); the grouping A1 = MIC 1-3, A2 = MIC 4-6, A3 = MIC 7-9, C1 = VHF 1-3 follows the JRC JCY-1800/1850 Installation Guide (7ZPJD0387C, 12.5). Settings describe the installation, not what was recorded.' } } : {}),
       window_utc: [new Date(W0).toISOString(), new Date(W1).toISOString()], local_tz_hours: TZ / 3600,
       navigation_window_utc: [new Date(W0).toISOString(), new Date(W1).toISOString()], navigation_scope: 'Navigation sources only cover the loaded review window plus a ten-minute guard; they do not establish navigation coverage for an entire-source audio export.',
       timing: 'G.726 uses filename UTC; AAC uses container header UTC; FURUNO uses Track.txt block times with the alignment rule above. Independent clock verification required. Missing intervals are zero-filled, not evidence of silence. An AAC record whose stamp falls 1-4 whole frames (within 10 ms) inside the previous record repeats those frames; it is placed right after the previous record and its repeated lead samples (lead_duplicate_samples in sources) are taken from the previous record, whose copy decoded with full history. Other overlaps: later records overwrite overlapping samples.',

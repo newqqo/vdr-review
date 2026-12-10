@@ -560,10 +560,13 @@ const crypto=require('crypto'),digest=async buf=>crypto.createHash('sha256').upd
 
 SYSINFO = """
 // Layout observed on JCY-1800 Init/SysInfo.dat (synthetic content): 199936 bytes starting with the model name; microphone types
-// ('0' none, '1' NVT-161, '2' NVT-162) every 2 bytes from 0x980 and positions every 32 bytes from 0x992; NMEA inputs every 0x1C0
-// bytes from 0xFBF with the enabled flag at +1, 12 sentence slots of 8 bytes at +0x41, the equipment name at +0x121 and the model at +0x141.
+// ('0' none, '1' indoor, '2' waterproof) every 2 bytes from 0x980 and positions every 32 bytes from 0x992; VHF 1-3 flags every 2 bytes
+// from 0xB20 and 0x40-byte entries from 0xB26 (model first); NMEA inputs CH01-CH32 every 0x1C0 bytes from 0xFBF with the enabled flag
+// at +1, 12 sentence slots of 8 bytes at +0x41, the equipment name at +0x121 and the model at +0x141; then the NSK heading (CH33) and
+// speed (CH34) entries of 0x80 bytes with the flag at +1, the name at +3 and the model at +0x23.
 function sysInfo({model='JCY-1800 MCB-02',length=199936,
   mics=[['1','BRIDGE CENTRE'],['1','CHART TABLE'],['0',''],['2','PORT WING'],['0',''],['0',''],['0',''],['0',''],['0','']],
+  vhf=[['1','VHF-1'],['1','VHF-2'],['0','']],nsk=[['1','Gyro','GY-1'],['0','','']],
   inputs={0:['1','GPS','GP-1',['??GGA','??VTG']],1:['1','AIS','AIS-1',['??VDM']],3:['0','Echo sounder','ES-1',['??DPT']]}}={}) {
   const b=Buffer.alloc(length,0xff);b.fill(0,0,16);b.write(model,0,'latin1');
   b.write('SYNTHETIC SHIP',0x100,'latin1');   // stands for the identity fields, which are never read
@@ -571,6 +574,8 @@ function sysInfo({model='JCY-1800 MCB-02',length=199936,
   for(let k=0;k<32;k++){const a=0xfbf+0x1c0*k,[flag='0',name='',eq='',sentences=[]]=inputs[k]||[];
     b.fill(0,a,a+0x1c0);b.write(flag,a+1,'latin1');sentences.forEach((x,j)=>b.write(x,a+0x41+8*j,'latin1'));
     b.write(name,a+0x121,'latin1');b.write(eq,a+0x141,'latin1');}
+  vhf.forEach(([flag,m],i)=>{b.write(flag,0xb20+2*i,'latin1');b[0xb21+2*i]=0;b.fill(0,0xb26+0x40*i,0xb26+0x40*(i+1));b.write(m,0xb26+0x40*i,'latin1');});
+  nsk.forEach(([flag,name,m],j)=>{const a=0xfbf+0x1c0*32+0x80*j;b.fill(0,a,a+0x80);b.write(flag,a+1,'latin1');b.write(name,a+3,'latin1');b.write(m,a+0x23,'latin1');});
   return new Uint8Array(b);
 }
 """
@@ -585,12 +590,17 @@ const k=(o,patch)=>key(()=>{const b=sysInfo(o);if(patch)patch(b);V.parseJrcConfi
 console.log(JSON.stringify({r,text:JSON.stringify(r),config:cls.config&&cls.config.path,skipped:cls.skipped,listed:paths.map(V.listedPath),
   recognized:V.recognizedPath(paths[0]),m1850:V.parseJrcConfig(sysInfo({model:'JCY-1850 MCB-02'}),'x').model,
   length:k({length:199935}),micType:k({},b=>{b[0x980]=0x37;}),place:k({},b=>{b[0x992+5]=7;}),padding:k({},b=>{b[0x992+31]=0x41;}),
-  flag:k({},b=>{b[0xfbf+1]=0x32;}),sentence:k({inputs:{0:['1','GPS','GP-1',['GGA']]}}),otherModel:k({model:'JCY-1900 MCB-02'})}));""")
+  flag:k({},b=>{b[0xfbf+1]=0x32;}),sentence:k({inputs:{0:['1','GPS','GP-1',['GGA']]}}),otherModel:k({model:'JCY-1900 MCB-02'}),
+  vhfFlag:k({},b=>{b[0xb20]=0x32;}),nskFlag:k({},b=>{b[0xfbf+0x1c0*32+1]=0xff;})}));""")
     r = result["r"]
     off = {"enabled": False, "location": "", "comment": ""}
     assert r["model"] == "JCY-1800" and result["m1850"] == "JCY-1850"
     assert r["inputs"] == {"M1": {"enabled": True, "location": "BRIDGE CENTRE", "comment": ""}, "M2": {"enabled": True, "location": "CHART TABLE", "comment": ""},
-                           "M3": off, "M4": {"enabled": True, "location": "PORT WING", "comment": ""}, **{f"M{n}": off for n in range(5, 10)}}
+                           "M3": off, "M4": {"enabled": True, "location": "PORT WING", "comment": ""}, **{f"M{n}": off for n in range(5, 10)},
+                           "V1": {**off, "enabled": True, "model": "VHF-1"}, "V2": {**off, "enabled": True, "model": "VHF-2"}, "V3": {**off, "model": ""}}
+    # Gyro and speed log signals converted by the VDR (NSK, CH33 and CH34) have no port number in the settings.
+    assert r["nsk"] == [{"channel": 33, "kind": "heading", "sentence": "HDT", "enabled": True, "equipment": "Gyro", "model": "GY-1"},
+                        {"channel": 34, "kind": "speed", "sentence": "VBW", "enabled": False, "equipment": "", "model": ""}]
     # The input number is the port number in the logs; inputs without a name or model are left out.
     assert r["sensors"] == [{"id": 0, "enabled": True, "equipment": "GPS", "model": "GP-1", "comment": "", "sentences": ["GGA", "VTG"]},
                             {"id": 1, "enabled": True, "equipment": "AIS", "model": "AIS-1", "comment": "", "sentences": ["VDM"]},
@@ -599,7 +609,16 @@ console.log(JSON.stringify({r,text:JSON.stringify(r),config:cls.config&&cls.conf
     assert result["config"] == "Ship/Init/SysInfo.dat" and result["skipped"] == ["Ship/Init/Status.dat"]
     assert result["listed"] == [True, False, True] and result["recognized"] is False
     bad = "core.vdr.configFormat"
-    assert [result[k] for k in ("length", "micType", "place", "padding", "flag", "sentence", "otherModel")] == [bad] * 7
+    assert [result[k] for k in ("length", "micType", "place", "padding", "flag", "sentence", "otherModel", "vhfFlag", "nskFlag")] == [bad] * 9
+
+
+def test_vdr_converted_heading_and_speed_are_matched_to_a_port_only_when_one_port_carries_them_alone():
+    result = run_node("""
+const recs=[{port:770,s:'$VRHDT,105.8,T*00'},{port:770,s:'$VRHDT,105.9,T*00'},{port:0,s:'$VRHDT,1.0,T*00'},
+  {port:771,s:'$VRVBW,8.8,,A,,,V*00'},{port:800,s:'$VRVBW,8.7,,A,,,V*00'},{port:801,s:'$VRHDT,2.0,T*00'},{port:801,s:'$GPHDT,2.0,T*00'}];
+console.log(JSON.stringify({heading:V.vrPort(recs,'HDT'),speed:V.vrPort(recs,'VBW'),other:V.vrPort(recs,'GGA')}));""")
+    # Port 0 is an NMEA input (CH01) and port 801 also carries another talker, so only 770 counts; two VBW ports leave it unnamed.
+    assert result == {"heading": 770, "speed": None, "other": None}
 
 def test_engine_speed_propulsion_demand_doors_alert_lists_and_text_follow_iec_61162_1_fields():
     r = run_node("""

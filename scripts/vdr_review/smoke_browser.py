@@ -86,6 +86,12 @@ def jcy1800_settings() -> bytes:
     b[0xFBF + 0x41:0xFBF + 0x49] = b"??GGA".ljust(8, b"\0")
     b[0xFBF + 0x121:0xFBF + 0x141] = b"Synthetic GPS".ljust(32, b"\0")
     b[0xFBF + 0x141:0xFBF + 0x159] = b"GP-1".ljust(24, b"\0")
+    for i, (flag, model) in enumerate([(b"1", b"VHF-1"), (b"0", b""), (b"0", b"")]):   # VHF 1 connected, 2 and 3 not
+        b[0xB20 + 2 * i:0xB22 + 2 * i] = flag + b"\0"
+        b[0xB26 + 0x40 * i:0xB66 + 0x40 * i] = model.ljust(0x40, b"\0")
+    for j in range(2):   # NSK heading and speed entries, not used
+        a = 0xFBF + 0x1C0 * 32 + 0x80 * j
+        b[a:a + 0x80] = b"\0" + b"0" + bytes(0x7E)
     return bytes(b)
 
 
@@ -435,10 +441,11 @@ def run(html: Path, executable: str, out: Path) -> dict:
         assert page.locator("#navigationPane").is_visible()
         assert "2026-10-23" in page.locator("#sessioninfo").inner_text()
         page.wait_for_function("document.getElementById('au').duration > 59")
-        # JCY-1800 settings group MIC 1-3 into A1; the radar image is placed by the time the VDR stored it.
-        label = page.locator("#ch option").first.inner_text()
+        # G.726 channels group three inputs each (A1 = MIC 1-3, C1 = VHF 1-3); the radar image is placed by the time the VDR stored it.
+        label, vhf = (page.locator("#ch option").nth(k).inner_text() for k in (0, 1))
         assert "A1（MIC 1–3" in label and "MIC 1 Synthetic console；MIC 2 Synthetic table；MIC 3 未啟用" in label, label
-        assert page.locator("#radarGrid figure").count() == 1 and page.locator("#radarGrid figcaption").first.inner_text().strip() == "雷達 1"
+        assert "C1（VHF 1–3" in vhf and "VHF 1 VHF-1；VHF 2 未啟用；VHF 3 未啟用" in vhf, vhf
+        assert page.locator("#radarGrid figure").count() == 1 and page.locator("#radarGrid figcaption").first.inner_text().strip() == "雷達"
         assert "JCY-1800／1850 的畫面檔沒有畫面時間" in page.locator("#radarNote").inner_text()
         was = page.evaluate("document.getElementById('au').currentTime")
         page.evaluate("document.getElementById('au').currentTime = 20")
