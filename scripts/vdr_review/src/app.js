@@ -1038,11 +1038,18 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     return x && [x, [coded('mode', x.mode), x.heading != null && /^[SH]$/.test(x.mode) ? tr('conn.setHeading', { value: x.heading.toFixed(1) + '°' }) : '',
       x.track != null && x.mode === 'T' ? tr('conn.setTrack', { value: x.track.toFixed(1) + '°' }) : ''].filter(Boolean).join(' · '), 120]; });
   const lever = (x) => x ? at([coded('lever', x.lever), coded('sub', x.sub)].filter(Boolean).join(tr('conn.sep')) || '—', coded('loc', x.loc)) : '—';
-  const engines = [...new Set((CV.telegraph || []).map((x) => x.engine))].sort((a, b) => a - b);
-  for (const n of engines) conningRow('telegraph' + n, () => engines.length > 1 || n ? tr('conn.row.telegraphEngine', { number: n }) : tr('conn.row.telegraph'), (ms) => {
-    const o = latest(CV.telegraph, ms, (x) => x.engine === n && x.order === 'O'), a = latest(CV.telegraph, ms, (x) => x.engine === n && x.order === 'A');
-    if (!o && !a) return null;
-    return [o && a ? (o.t > a.t ? o : a) : o || a, tr('conn.orderAnswer', { order: lever(o), answer: lever(a) }), 120]; });
+  // 車鐘：每個來源、每部主機各一列。雙軸船常是兩個來源各自報「主機 0」，不能合在一起。
+  const telegraphs = [...new Map((CV.telegraph || []).map((x) => [x.port + '|' + x.engine, { port: x.port, engine: x.engine }])).values()]
+    .sort((a, b) => String(a.port).localeCompare(String(b.port), 'en', { numeric: true }) || a.engine - b.engine);
+  const manyPorts = new Set(telegraphs.map((x) => x.port)).size > 1;
+  for (const k of telegraphs) {
+    const mine = (x) => x.port === k.port && x.engine === k.engine;
+    const which = () => [manyPorts ? k.port : '', k.engine || telegraphs.length > 1 && !manyPorts ? tr('conn.engine', { number: k.engine }) : ''].filter(Boolean).join(tr('conn.sep'));
+    conningRow('telegraph' + k.port + '|' + k.engine, () => which() ? tr('conn.row.telegraphOf', { which: which() }) : tr('conn.row.telegraph'), (ms) => {
+      const o = latest(CV.telegraph, ms, (x) => mine(x) && x.order === 'O'), a = latest(CV.telegraph, ms, (x) => mine(x) && x.order === 'A');
+      if (!o && !a) return null;
+      return [o && a ? (o.t > a.t ? o : a) : o || a, tr('conn.orderAnswer', { order: lever(o), answer: lever(a) }), 120]; });
+  }
   const thrust = (x) => x ? [x.pitch != null ? tr('conn.pitch', { value: x.pitch.toFixed(1) + (x.pitchUnit === 'D' ? '°' : '%') }) : '',
     x.rpm != null ? tr('conn.rpm', { value: x.rpmUnit === 'P' ? x.rpm.toFixed(0) + '%' : x.rpm.toFixed(0) + ' rpm' }) : '',
     x.az != null ? tr('conn.azimuth', { value: deg3(x.az) }) : ''].filter(Boolean).join(' ') || '—' : '—';
@@ -1107,7 +1114,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     const join = (...xs) => xs.filter(Boolean).join(' ');
     if (e.kind === 'eve') return [tr('event.kind.eve') + ' ' + sourceOf(e), join(e.tag, e.text), e.count > 1 ? tr('event.repeated', { count: e.count, until: fmtClock(e.last / 1000).slice(0, 8) }) : ''];
     let item, content;
-    if (e.kind === 'etl') { item = tr('conn.row.telegraph'); content = [tr(e.order === 'O' ? 'event.order' : 'event.answer'), coded('loc', e.loc), e.engine ? tr('conn.engine', { number: e.engine }) : ''].filter(Boolean).join(tr('conn.sep')); }
+    if (e.kind === 'etl') { item = tr('conn.row.telegraph') + ' ' + sourceOf(e); content = [tr(e.order === 'O' ? 'event.order' : 'event.answer'), coded('loc', e.loc), e.engine ? tr('conn.engine', { number: e.engine }) : ''].filter(Boolean).join(tr('conn.sep')); }
     else if (e.kind === 'steer') { item = tr('conn.row.steer'); content = sourceOf(e); }
     else if (e.kind === 'vdr') { item = tr('event.kind.vdr'); content = join(e.text, e.priority && '[' + e.priority + ']'); }
     else if (e.kind === 'alf') { item = tr('event.kind.alert') + ' ' + sourceOf(e); content = join(e.text, '[' + pair(pick('event.priority.', e.priority, ['E', 'A', 'W', 'C']), e.category && tr('event.category', { category: e.category })) + ']', e.more && '— ' + e.more); }

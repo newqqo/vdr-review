@@ -202,13 +202,16 @@ def serial(block_ms: int, *, n: int = 1) -> bytes:
         line(t + 61, "d", 5, nmea("$AGRSA,5.0,A,,V"))
     line(block_ms + 14500, "d", 9, nmea("$RCETL,,O,05,,E,1"))
     # Conning data and alerts (IEC 61162-1 layouts). Steering goes manual -> autopilot in the fourth block; the
-    # telegraph answer-back moves from half to full ahead in the third; one ALR is raised, acknowledged and cleared;
+    # telegraph answer-back moves from half to full ahead in the third (and a second telegraph, below, goes astern in
+    # the fifth); one ALR is raised, acknowledged and cleared;
     # two ALF alerts (the second in two sentences); one EVE repeats every block; VLW on LAN sensor 7 is not decoded.
     i = (block_ms - T0 * 1000) // (BLOCK_S * 1000)
     hms = datetime.fromtimestamp((block_ms + 2000) / 1000, timezone.utc).strftime("%H%M%S")
     line(block_ms + 500, "d", 5, nmea("$AGROR,4.0,A,,V,B"))
     line(block_ms + 600, "d", 5, nmea(f"$AGHTD,V,4.0,R,{'S' if i >= 3 else 'M'},N,35.0,10.0,,,45.0,,,T,A,A,,45.0"))
     line(block_ms + 14600, "d", 9, nmea(f"$RCETL,,A,{'04' if i >= 2 else '03'},30,B,1"))
+    # A second telegraph on another source that also reports engine 0, as on twin-screw ships: slow astern from the fifth block.
+    line(block_ms + 14700, "d", 5, nmea(f"$RCETL,,A,{'12' if i >= 4 else '00'},20,B,0"))
     line(block_ms + 2000, "d", 9, nmea("$TIROT,-12.0,A"))
     line(block_ms + 2010, "d", 9, nmea("$WIMWV,045.0,R,12.0,M,A"))
     line(block_ms + 2020, "d", 9, nmea("$WIMWD,120.0,T,,,15.6,N,8.0,M"))

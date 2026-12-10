@@ -97,7 +97,7 @@ const rows=[
  ['conn.row.order','舵令','Rudder order','舵指令','舵令'],
  ['conn.row.steer','操舵模式','Steering mode','操舵モード','操舵模式'],
  ['conn.row.telegraph','車鐘','Engine telegraph','テレグラフ','车钟'],
- ['conn.row.telegraphEngine','車鐘（主機 {number}）','Engine telegraph (engine {number})','テレグラフ（{number} 号機）','车钟（主机 {number}）'],
+ ['conn.row.telegraphOf','車鐘（{which}）','Engine telegraph ({which})','テレグラフ（{which}）','车钟（{which}）'],
  ['conn.row.thruster','推進器 {number}','Thruster {number}','スラスター {number}','推进器 {number}'],
  ['conn.row.rot','轉向率','Rate of turn','回頭率','转向率'],
  ['conn.row.wind','風','Wind','風','风'],

@@ -189,12 +189,14 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         result["digital_rows"] = len(rows)
         page.locator("#navigationPane").screenshot(path=str(out / "synthetic-radar-digital.png"))
         # Conning data follows playback: 20 s in, manual steering and half ahead answered; 50 s in, autopilot and full ahead.
+        # The two telegraphs (two sources, as on twin-screw ships) get a row each.
         seek(page, t0 + 20000)
         page.wait_for_function("document.querySelector('#conningList').innerText.includes('手動')", timeout=30000)
         rows_at_20 = dict(zip(page.locator("#conningList > div.k").all_inner_texts(), page.locator("#conningList > div:not(.k)").all_inner_texts()))
         assert page.locator("#conningDetails").is_visible(), "conning panel hidden"
         assert rows_at_20 == {"舵角": "右 5.0°", "舵令": "右 4.0°（駕駛台）", "操舵模式": "手動",
-                              "車鐘（主機 1）": "指令 海上全速前進（機旁）／回應 半速前進・海上航行（F/A）（駕駛台）",
+                              "車鐘（d5）": "指令 —／回應 停車・備車（S/B）（駕駛台）",
+                              "車鐘（d9・主機 1）": "指令 海上全速前進（機旁）／回應 半速前進・海上航行（F/A）（駕駛台）",
                               "轉向率": "左 12.0°/分", "風": "相對風 045°・12.0 m/s · 真風 來自 120°・8.0 m/s", "水深": "換能器下 23.4 m"}, rows_at_20
         seek(page, t0 + 50000)
         page.wait_for_function("document.querySelector('#conningList').innerText.includes('自動（定向）')", timeout=30000)
@@ -203,13 +205,14 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         result["conning_rows"] = len(rows_at_20)
         # Alerts and events: changes only, in time order, with the VDR's own alert log.
         page.locator("#eventDetails").evaluate("n => { n.open = true; }")
-        assert page.locator("#eventCount").inner_text() == "（11 筆）", page.locator("#eventCount").inner_text()
+        assert page.locator("#eventCount").inner_text() == "（12 筆）", page.locator("#eventCount").inner_text()
         events = page.locator("#eventList tbody tr").all_inner_texts()
         expect = [("事件 RA (d9)", "RA0001 SYNTHETIC OPERATION", "6 次"), ("警報 VD (d9)", "011 SYNTHETIC SENSOR LOST", "— → 發生・未確認"),
                   ("警報 RA (d9)", "SYNTHETIC TARGET LOST [警告・類別 A]", "— → 發生・未確認"), ("VDR 自身警報", "SYNTHETIC VDR INPUT [Indication]", "— → active (Indication)"),
-                  ("車鐘", "回應・駕駛台・主機 1", "半速前進・海上航行（F/A） → 全速前進・海上航行（F/A）"), ("操舵模式", "(d5)", "手動 → 自動（定向）"),
+                  ("車鐘 RC (d9)", "回應・駕駛台・主機 1", "半速前進・海上航行（F/A） → 全速前進・海上航行（F/A）"), ("操舵模式", "(d5)", "手動 → 自動（定向）"),
                   ("警報 VD (d9)", "SYNTHETIC SENSOR LOST", "發生・未確認 → 發生・已確認"), ("警報 VD (d9)", "SYNTHETIC SENSOR LOST", "發生・已確認 → 正常・已確認"),
                   ("警報 RA (d9)", "SYNTHETIC TARGET LOST", "發生・未確認 → 發生・已確認"), ("VDR 自身警報", "SYNTHETIC VDR INPUT", "active (Indication) → normal"),
+                  ("車鐘 RC (d5)", "回應・駕駛台", "停車・備車（S/B） → 慢速後退・備車（S/B）"),
                   ("警報 RA (d9)", "SYNTHETIC CAUTION [注意・類別 B] — Check the synthetic sensor", "— → 發生・未確認")]
         assert len(events) == len(expect), events
         for row, parts in zip(events, expect):

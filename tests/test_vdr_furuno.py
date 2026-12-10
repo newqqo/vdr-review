@@ -136,7 +136,7 @@ def test_serial_lines_keep_their_own_utc_receive_time(made):
     other:F.parseSerialText('not a serial line\\n',l.start,'x').skipped};
 });""", DIR=made["folder"])
     t1 = made["block_times_ms"][1]
-    assert r["count"] == 56 and r["start"] == t1   # 45 per-second lines, 10 conning lines, 1 ALR
+    assert r["count"] == 57 and r["start"] == t1   # 45 per-second lines, 11 conning lines, 1 ALR
     # The source is the line tag's letter and number: c = serial channel, d = LAN sensor.
     assert r["first"]["t"] == t1 + 120 and r["first"]["port"] == "c1" and r["first"]["s"].startswith("$GPRMC,")
     assert r["ports"] == ["c1", "c2", "d5", "d9", "d7"]
@@ -291,7 +291,7 @@ def test_stream_list_combines_the_configured_inputs_with_what_actually_arrived(m
     assert list(by) == ["c1", "c2", "d5", "d7", "d9"] and all(o["bad"] == 0 for o in by.values())
     assert by["c1"]["types"] == [["GPRMC", 90]] and by["c1"]["uses"] == ["position", "sog"]
     assert by["c2"]["types"] == [["HEHDT", 90]] and by["c2"]["uses"] == ["heading"]
-    assert by["d5"]["types"] == [["AGRSA", 90], ["AGHTD", 6], ["AGROR", 6]] and by["d5"]["uses"] == ["steering"]
+    assert by["d5"]["types"] == [["AGRSA", 90], ["AGHTD", 6], ["AGROR", 6], ["RCETL", 6]] and by["d5"]["uses"] == ["steering", "telegraph"]
     assert by["d9"]["types"][:2] == [["RCETL", 12], ["RAEVE", 6]] and by["d9"]["uses"] == ["telegraph", "rot", "wind", "depth", "events", "alerts"]
     assert by["d7"]["types"] == [["VDVLW", 6]] and by["d7"]["uses"] == []
     assert by["c1"]["first"] == made["block_times_ms"][0] + 120
@@ -321,9 +321,9 @@ def test_block_data_carries_the_alarm_log_and_conning_sentences(made):
     t = made["block_times_ms"]
     assert [(a["t"], a["code"], a["state"], a["block"]) for a in r["alarms"]] == [
         (t[2] + 5000, "I", "active (Indication)", made["block_ids"][2]), (t[4] + 5000, "N", "normal", made["block_ids"][4])]
-    assert r["values"] == {"rudder": 90, "order": 6, "steer": 6, "telegraph": 12, "thruster": 0, "rot": 6, "wind": 12, "depth": 6}
+    assert r["values"] == {"rudder": 90, "order": 6, "steer": 6, "telegraph": 18, "thruster": 0, "rot": 6, "wind": 12, "depth": 6}
     assert r["events"] == [["eve", t[0] + 2040], ["alr", t[1] + 3000], ["alf", t[2] + 3100], ["etl", t[2] + 14600], ["steer", t[3] + 600],
-                           ["alr", t[3] + 3000], ["alr", t[4] + 3000], ["alf", t[4] + 3100], ["alf", t[5] + 3200]]
+                           ["alr", t[3] + 3000], ["alr", t[4] + 3000], ["alf", t[4] + 3100], ["etl", t[4] + 14700], ["alf", t[5] + 3200]]
 
 def test_stream_summary_counts_checksums_unrecognized_lines_and_jrc_port_numbers():
     r = node("""console.log(JSON.stringify(V.streamSummary([
@@ -358,7 +358,7 @@ def test_radar_frames_and_digital_states_are_read_from_every_block(made):
 });""", DIR=made["folder"])
     t = made["block_times_ms"]
     assert r["blocks"] == [[b, s, True] for b, s in zip(made["block_ids"], t)]
-    assert r["errors"] == [] and r["records"] == [55, 56, 56, 56, 57, 57]   # alerts in blocks 2-6 (see furuno_fixture.serial)
+    assert r["errors"] == [] and r["records"] == [56, 57, 57, 57, 58, 58]   # alerts in blocks 2-6 (see furuno_fixture.serial)
     first, third = r["frames"][0], r["frames"][2]
     assert first[0] == {"member": "radar0_0", "at": 4250, "recv": 5000, "placeholder": False, "active": "yes", "size": [96, 60],
                         "source": "SYN-RADAR.1", "location": "SYNTHETIC X-BAND", "length": len(made["images"]["radar0_0"])}
@@ -411,7 +411,7 @@ def test_damaged_radar_or_input_records_are_reported_and_the_rest_still_reads(ex
     errors:o.errors.map(e=>[e.kind,e.error.i18nKey])}));
 });""", DIR=str(extract))
     by = {o["id"]: o for o in r}
-    assert by[5001]["records"] == 56 and by[5001]["radar"] == [] and by[5001]["digital"] is None
+    assert by[5001]["records"] == 57 and by[5001]["radar"] == [] and by[5001]["digital"] is None
     assert sorted(by[5001]["errors"]) == [["radar", "core.furuno.radar"], ["radar", "core.furuno.radarTime"], ["sporadic", "core.furuno.sporadic"]]
     assert by[5003]["errors"] == [["sporadic", "core.furuno.sporadic"]] and by[5003]["radar"] == ["radar0_0", "radar1_1"]
     assert all(by[b]["errors"] == [] for b in (5000, 5002, 5004, 5005))
