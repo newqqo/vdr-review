@@ -62,7 +62,10 @@ def test_colleague_package_only_contains_local_html_and_instructions(tmp_path):
         assert zf.testzip() is None
         assert set(zf.namelist()) == {"開啟VDR核聽工具.html", "使用說明.txt"}
         assert zf.read("開啟VDR核聽工具.html") == html.read_bytes()
-        assert "不需 Python" in zf.read("使用說明.txt").decode("utf-8-sig")
+        guide = zf.read("使用說明.txt").decode("utf-8-sig")
+        assert "不需 Python" in guide
+        # Updating means saving over this same file; a copy under another name stays the old version.
+        assert "取代「開啟VDR核聽工具.html」" in guide and guide.count("save the new version over this HTML file") == 1
     text = html.read_text(encoding="utf-8")
     assert "VDRProject" in text and "VDRMedia" in text
     assert "evtdate" in text and "exBundle" in text
@@ -277,9 +280,11 @@ def test_source_pickers_are_real_keyboard_buttons():
     app = (ROOT / "scripts/vdr_review/src/app.js").read_text(encoding="utf-8")
     # A label around a hidden file input cannot be reached with Tab, so each picker is a button.
     assert not re.search(r"<label[^>]*>(?:(?!</label>).)*type=\"file\"", html, re.S)
-    for button, picker in (("fdirBtn", "fdir"), ("fcsvBtn", "fcsv")):
+    for button in ("fdirBtn", "fcsvBtn"):
         assert f'<button type="button" id="{button}"' in html
-        assert f"$('{button}').onclick = () => $('{picker}').click();" in app
+    assert "$('fcsvBtn').onclick = () => $('fcsv').click();" in app
+    # Chrome and Edge get the folder picker that can be remembered; other browsers keep the folder input.
+    assert "$('fdirBtn').onclick = () => { if (VDRLocal.canRemember()) pickFolder(); else $('fdir').click(); };" in app
 
 
 APP_STUBS = """
@@ -324,19 +329,29 @@ def test_clearing_case_copies_keeps_preferences_and_stops_the_open_case():
                "vdrreview4:" + "b" * 64 + ":2026-01-02": "{}", "vdrreview:SYNTHETIC:2026-01-01T00:00:00.000Z": "{}",
                "vdrreview:SYNTHETIC:2026-01-01T00:00:00.000Z:extra": "{}", "vdrreview:locale": "en",
                "vdrreview:compact": "1", "vdrreview:basemap": "blank", "unrelated": "x"}
-    code = "let stopped=0;let activeEditor=OPEN?{stopCache(){stopped++;}}:null;" + snippet + """
-$('clearCaches').onclick();
-console.log(JSON.stringify({left:[...storage.keys()].sort(),prompts,shown,stopped}));
-"""
-    closed = run_app_snippet(code.replace("OPEN", "false"), initial)
+    # Remembered folders and recording indexes live in IndexedDB and are cleared with the case copies.
+    code = ("let stopped=0,rendered=0,local=LOCAL;let activeEditor=OPEN?{stopCache(){stopped++;}}:null;"
+            "const renderRecent=()=>{rendered++;};"
+            "const VDRLocal={counts:async()=>({...local}),clearAll:async()=>{const before={...local};local={folders:0,indexes:0};return before;}};"
+            + snippet + """
+(async()=>{await $('clearCaches').onclick();
+console.log(JSON.stringify({left:[...storage.keys()].sort(),prompts,shown,stopped,local,rendered}));})();
+""")
+    none = json.dumps({"folders": 0, "indexes": 0})
+    remembered = json.dumps({"folders": 2, "indexes": 3})
+    closed = run_app_snippet(code.replace("OPEN", "false").replace("LOCAL", remembered), initial)
     assert closed["left"] == ["unrelated", "vdrreview:basemap", "vdrreview:compact", "vdrreview:locale"]
-    assert closed["prompts"] == ['clearAllConfirm{"count":3}'] and closed["shown"] == 'clearAllDone{"count":3}'
-    opened = run_app_snippet(code.replace("OPEN", "true"), initial)
-    assert opened["stopped"] == 1 and opened["shown"] == 'clearAllDoneOpen{"count":3}'
-    declined = run_app_snippet(code.replace("OPEN", "false"), initial, answer=False)
-    assert len(declined["left"]) == len(initial) and declined["shown"] == ""
-    empty = run_app_snippet(code.replace("OPEN", "false"), {"vdrreview:locale": "en"})
+    assert closed["prompts"] == ['clearAllConfirm{"count":3,"folders":2}'] and closed["shown"] == 'clearAllDone{"count":3,"folders":2}'
+    assert closed["local"] == {"folders": 0, "indexes": 0} and closed["rendered"] == 1
+    opened = run_app_snippet(code.replace("OPEN", "true").replace("LOCAL", none), initial)
+    assert opened["stopped"] == 1 and opened["shown"] == 'clearAllDoneOpen{"count":3,"folders":0}'
+    declined = run_app_snippet(code.replace("OPEN", "false").replace("LOCAL", remembered), initial, answer=False)
+    assert len(declined["left"]) == len(initial) and declined["shown"] == "" and declined["local"] == {"folders": 2, "indexes": 3}
+    empty = run_app_snippet(code.replace("OPEN", "false").replace("LOCAL", none), {"vdrreview:locale": "en"})
     assert empty["prompts"] == [] and empty["shown"] == "clearAllNone{}"
+    # Only an index (a folder chosen the usual way) still counts as something to clear.
+    only_index = run_app_snippet(code.replace("OPEN", "false").replace("LOCAL", json.dumps({"folders": 0, "indexes": 1})), {"vdrreview:locale": "en"})
+    assert only_index["prompts"] == ['clearAllConfirm{"count":0,"folders":0}'] and only_index["local"] == {"folders": 0, "indexes": 0}
 
 
 @pytest.mark.skipif(not NODE, reason="node is not installed")

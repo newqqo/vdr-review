@@ -48,14 +48,15 @@ function createStore({ audio, W0, W1, decodeG726, onUpdate = () => {}, maxCacheB
       .slice().sort((a, b) => a.start - b.start || a.path.localeCompare(b.path));
     if (!files.length) continue;
     const { rate, codec } = files[0];
-    if (!Number.isInteger(rate) || rate <= 0 || !['aac', 'g726'].includes(codec)
+    if (!Number.isInteger(rate) || rate <= 0 || !['aac', 'g726', 'vorbis'].includes(codec)
         || files.some(f => f.rate !== rate || f.codec !== codec)) throw coreError('stream.mixedFormat', { channel: ch });
     if (files.some(f => !Number.isFinite(f.duration) || f.duration <= 0 || f.duration > MAX_RANGE_SECONDS))
       throw coreError('stream.longRecord', { channel: ch });
     const sources = files.map(f => ({ file: f.path, bytes: f.size ?? f.file.size,
       start_utc: new Date(f.start).toISOString(), codec, sample_rate: rate,
       samples: Math.round(f.duration * rate), duration_s: f.duration, sha256: f.sha256,
-      verified: false, decoded: false }));
+      verified: false, decoded: false,
+      ...(codec === 'vorbis' ? { furuno: { block_id: f.block.id, member: f.member, input: f.side === 0 ? 'left' : 'right' } } : {}) }));
     records[ch] = files.map((f, i) => ({ f, source: sources[i], key: ch + ':' + i,
       offset: Math.round((f.start - W0) / 1000 * rate), samples: Math.round(f.duration * rate),
       status: 'pending', receipt: null, rank: i + 1, lead: 0 }));
@@ -81,7 +82,8 @@ function createStore({ audio, W0, W1, decodeG726, onUpdate = () => {}, maxCacheB
   function assertAlive() { if (!alive) throw coreError('stream.closed'); }
   function notify(ch) { if (alive) onUpdate(ch, channels[ch]); }
   // Repeated lead samples come from the previous record, unless that record could not be used.
-  function leadOf(ch, r) { return r.lead && records[ch][r.rank - 2]?.status !== 'bad' ? r.lead : 0; }
+  // A FURUNO block decoded without its predecessor lacks its first samples: r.gap, a real gap, not silence.
+  function leadOf(ch, r) { if (r.gap) return r.gap; return r.lead && records[ch][r.rank - 2]?.status !== 'bad' ? r.lead : 0; }
   function refreshQA(ch) {
     const c = channels[ch], list = records[ch];
     const iv = list.filter(r => r.status !== 'bad').map(r => [(r.offset + leadOf(ch, r)) / c.rate, (r.offset + r.samples) / c.rate]);
@@ -92,7 +94,8 @@ function createStore({ audio, W0, W1, decodeG726, onUpdate = () => {}, maxCacheB
     Object.assign(c.qa, qa, {
       indexedOnly: list.some(r => r.status === 'pending'),
       pending_records: list.filter(r => r.status === 'pending').length,
-      repeated_lead_records: list.filter(r => leadOf(ch, r)).length
+      repeated_lead_records: list.filter(r => r.lead && leadOf(ch, r)).length,
+      ...(c.codec === 'vorbis' ? { undecodable_lead_records: list.filter(r => r.gap).length } : {})
     });
   }
   function updateEnvelope(ch, r, decoded) {
@@ -123,6 +126,7 @@ function createStore({ audio, W0, W1, decodeG726, onUpdate = () => {}, maxCacheB
       const pcm = cache.get(r.key); cache.delete(r.key); cache.set(r.key, pcm); cacheHits++;
       return pcm;
     }
+    if (channels[ch].codec === 'vorbis') return decodeVorbis(ch, r);
     const c = channels[ch], buffer = await r.f.file.arrayBuffer(); assertAlive();
     const hash = await digest(buffer); assertAlive();
     if (!r.f.sha256 || hash.toLowerCase() !== r.f.sha256.toLowerCase()) {
@@ -163,6 +167,34 @@ function createStore({ audio, W0, W1, decodeG726, onUpdate = () => {}, maxCacheB
       c.decoder.push(r.receipt); c.decoder.sort((a, b) => a.offset - b.offset || a.file.localeCompare(b.file));
     }
     updateEnvelope(ch, r, pcm.subarray(0, actual)); refreshQA(ch); notify(ch);
+    keep(r.key, pcm); return pcm;
+  }
+  // FURUNO: one block holds both inputs of a pair; furuno.js re-hashes every block it reads (and the previous
+  // block it borrows the last packet from) and returns PCM aligned to the record's own sample count.
+  async function decodeVorbis(ch, r) {
+    const c = channels[ch];
+    let out;
+    activeDecoders++; peakActiveDecoders = Math.max(peakActiveDecoders, activeDecoders);
+    try { out = await root.VDRFuruno.decodeRecord(r.f, { digest }); }
+    catch (e) {
+      if (e.i18nKey === 'core.stream.hashMismatch') throw e;
+      assertAlive();
+      r.status = 'bad'; r.source.verified = true;
+      c.qa.bad.push({ file: r.f.path, start_utc: r.source.start_utc, reason: e.message });
+      refreshQA(ch); notify(ch); return null;
+    } finally { activeDecoders--; }
+    assertAlive();
+    const pcm = out.pcm;
+    if (pcm.length !== r.samples) throw coreError('stream.decodedLength', { path: r.f.path });
+    r.gap = out.missing; r.status = 'decoded'; decodedRecords++;
+    r.source.verified = true; r.source.decoded = true; r.source.decoded_samples = pcm.length - out.missing;
+    Object.assign(r.source.furuno, { previous_block_packet: out.stitched, undecodable_lead_samples: out.missing });
+    if (!r.receipt) {
+      r.receipt = { file: r.f.path, member: r.f.member, side: r.f.side, samples: pcm.length - out.missing, declared_samples: r.samples,
+        offset: r.offset, leading_gap_samples: out.missing, decoder_samples: out.decoderSamples, previous_block_packet: out.stitched };
+      c.decoder.push(r.receipt); c.decoder.sort((a, b) => a.offset - b.offset || a.file.localeCompare(b.file));
+    }
+    updateEnvelope(ch, r, pcm); refreshQA(ch); notify(ch);
     keep(r.key, pcm); return pcm;
   }
   function checkSignal(signal) {

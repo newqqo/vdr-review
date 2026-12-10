@@ -6,6 +6,7 @@ developer's installed Playwright and ffmpeg; never installs either or opens case
 from __future__ import annotations
 
 import argparse
+import base64
 from datetime import datetime
 import hashlib
 import json
@@ -100,7 +101,9 @@ def check_privacy_controls(browser, html: Path, folder: Path, out: Path) -> dict
     assert page.locator("#edlist .tx").first.input_value() == "SYNTHETIC kept in the browser copy"
     page.locator("#about > summary").click()
     page.locator("#clearCaches").click()
-    assert page.locator("#cachemsg").inner_text().startswith("已清除 1 份案件暫存；目前開啟的案件")
+    # Clearing also reaches IndexedDB, so the message arrives a moment later.
+    page.wait_for_function("document.getElementById('cachemsg').textContent.length>0")
+    assert page.locator("#cachemsg").inner_text().startswith("已清除 1 份案件暫存和 0 個記住的資料夾；目前開啟的案件")
     page.locator("#changeSource").click()
     page.locator("#loadpane").wait_for(state="visible")
     load_folder(page, folder)
@@ -110,6 +113,185 @@ def check_privacy_controls(browser, html: Path, folder: Path, out: Path) -> dict
     context.close()
     return {"no_basemap_requests": 0, "chart_layers_offline": True, "basemap_remembered": True,
             "change_source_restores_cache": True, "cleared_cache_not_restored": True}
+
+
+
+# A headless browser cannot grant a real folder permission, so the picker returns synthetic folder handles
+# built from the fixture's files, and remembered records go to a session-backed store with the same interface
+# as IndexedDB. Reads are counted per file to show what an unchanged folder no longer reads.
+FAKE_FOLDER = """
+(() => {
+const FILES = __FILES__, ROOT_NAME = __ROOT__;
+window.__reads = []; window.__picks = 0; window.__permissionAsked = 0;
+const flags = () => JSON.parse(sessionStorage.getItem('fakeFlags') || '{}');
+const bytes = b64 => Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+function fileHandle(path, name) {
+  return { kind: 'file', name, getFile: async () => {
+    const f = new File([bytes(FILES[path])], name, { lastModified: 1700000000000 + (flags().bump === path ? 1000 : 0) }), read = f.arrayBuffer.bind(f);
+    f.arrayBuffer = () => { window.__reads.push(path); return read(); };
+    return f; } };
+}
+function dirHandle(prefix, name) {
+  const handle = { kind: 'directory', name, id: prefix,
+    isSameEntry: async other => other && other.id === prefix,
+    queryPermission: async () => flags().granted ? 'granted' : 'prompt',
+    requestPermission: async () => { window.__permissionAsked++; return flags().answer || 'granted'; },
+    entries: async function* () {
+      if (flags().missing) throw new DOMException('gone', 'NotFoundError');
+      const seen = new Set();
+      for (const path of Object.keys(FILES)) {
+        if (!path.startsWith(prefix + '/')) continue;
+        const rest = path.slice(prefix.length + 1).split('/');
+        if (seen.has(rest[0])) continue; seen.add(rest[0]);
+        yield [rest[0], rest.length === 1 ? fileHandle(path, rest[0]) : dirHandle(prefix + '/' + rest[0], rest[0])];
+      }
+    } };
+  return handle;
+}
+const ROOT = dirHandle(ROOT_NAME, ROOT_NAME);
+window.showDirectoryPicker = async () => { window.__picks++; if (flags().cancel) throw new DOMException('cancelled', 'AbortError'); return ROOT; };
+const load = () => JSON.parse(sessionStorage.getItem('fakeLocal') || '{"folders":{},"indexes":{}}');
+const keep = data => sessionStorage.setItem('fakeLocal', JSON.stringify(data));
+const KEY = { folders: 'id', indexes: 'key' };
+const live = (store, value) => value && store === 'folders' && value.handle ? { ...value, handle: ROOT } : value;
+window.VDR_LOCAL_TEST_BACKEND = {
+  all: async store => Object.values(load()[store]).map(v => live(store, v)),
+  get: async (store, key) => live(store, load()[store][key]),
+  put: async (store, value) => { const data = load(); data[store][value[KEY[store]]] = store === 'folders' ? { ...value, handle: value.handle ? 'fake' : null } : value; keep(data); },
+  delete: async (store, key) => { const data = load(); delete data[store][key]; keep(data); },
+  clear: async store => { const data = load(); data[store] = {}; keep(data); },
+};
+})();
+"""
+
+
+def check_folder_memory(browser, html: Path, folder: Path) -> dict:
+    """Pick a folder, load it, reopen the page and continue: no re-pick, no re-read, same window and transcript."""
+    files = {folder.name + "/" + path.relative_to(folder).as_posix(): base64.b64encode(path.read_bytes()).decode("ascii")
+             for path in sorted(folder.rglob("*")) if path.is_file()}
+    script = FAKE_FOLDER.replace("__FILES__", json.dumps(files)).replace("__ROOT__", json.dumps(folder.name))
+    context = browser.new_context(viewport={"width": 1440, "height": 1080})
+    context.add_init_script(script)
+    network, errors = [], []
+    context.route("http://**/*", lambda route: (network.append(route.request.url), route.abort()))
+    context.route("https://**/*", lambda route: (network.append(route.request.url), route.abort()))
+    page = context.new_page()
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.on("dialog", lambda dialog: dialog.accept())
+    flags = lambda **values: page.evaluate("v => sessionStorage.setItem('fakeFlags', JSON.stringify(v))", values)
+    settled = "(()=>{const s=document.getElementById('dirsum');return !s.hidden&&!s.hasAttribute('aria-busy');})()"
+    stored = lambda: page.evaluate("JSON.parse(sessionStorage.getItem('fakeLocal')||'{\"folders\":{},\"indexes\":{}}')")
+    page.goto(html.as_uri())
+    page.locator("#basemap").select_option("blank")
+    assert page.locator("#recentFolders").is_hidden(), "nothing is remembered yet"
+    result = {}
+
+    # First visit: the picker, a full read, and a window the user chose.
+    page.locator("#fdirBtn").click()
+    page.wait_for_function(settled)
+    summary = page.locator("#dirsum").inner_text()
+    assert "已讀取" not in summary and "沿用" not in summary, summary
+    result["first_read_files"] = len(page.evaluate("window.__reads"))
+    assert result["first_read_files"] == 2, page.evaluate("window.__reads")
+    assert page.locator("#recentFolders").inner_text().count("繼續：" + folder.name) == 1
+    page.locator("#tz").fill("9")
+    page.locator("#tz").dispatch_event("change")
+    page.locator("#cname").evaluate("n => { n.closest('details').open = true; }")
+    page.locator("#cname").fill("SYNTHETIC")
+    window = [page.locator("#wstart").input_value(), page.locator("#wend").input_value()]
+    page.locator("#loadbtn").click()
+    page.locator("#mainpane").wait_for(state="visible", timeout=60000)
+    page.locator("#edcompose").fill("SYNTHETIC remembered folder")
+    page.locator("#edcompose").press("Enter")
+    page.wait_for_timeout(800)
+    saved = stored()
+    folders, indexes = list(saved["folders"].values()), list(saved["indexes"].values())
+    assert len(folders) == 1 and folders[0]["inputs"]["tz"] == "9" and folders[0]["inputs"]["cname"] == "SYNTHETIC", folders
+    assert len(indexes) == 1 and len(indexes[0]["files"]) == 2 and folders[0]["identity"] == indexes[0]["identity"], indexes
+
+    # Closing and reopening the page: one click continues, the browser is asked once, nothing is read again.
+    page.reload()
+    page.locator("#recentFolders").wait_for(state="visible")
+    assert "繼續：" + folder.name in page.locator("#recentFolders").inner_text()
+    page.locator("[data-recent='0']").click()
+    page.wait_for_function(settled)
+    summary = page.locator("#dirsum").inner_text()
+    assert "沿用" in summary and "2 個錄音與 Log 檔" in summary and "已帶入上次的時段與時區" in summary, summary
+    assert page.evaluate("window.__reads") == [] and page.evaluate("window.__picks") == 0
+    assert page.evaluate("window.__permissionAsked") == 1
+    assert page.locator("#tz").input_value() == "9" and page.locator("#cname").input_value() == "SYNTHETIC"
+    assert [page.locator("#wstart").input_value(), page.locator("#wend").input_value()] == window
+    result["reopen_read_files"] = 0
+
+    # "Read everything again" ignores the kept index but keeps the window on screen.
+    page.locator("#indexFresh").click()
+    page.wait_for_function(settled)
+    assert "沿用" not in page.locator("#dirsum").inner_text() and len(page.evaluate("window.__reads")) == 2
+    assert page.locator("#tz").input_value() == "9"
+    page.locator("#loadbtn").click()
+    page.locator("#mainpane").wait_for(state="visible", timeout=60000)
+    page.wait_for_function("document.querySelectorAll('#edlist .tx').length===1")
+    assert page.locator("#edlist .tx").first.input_value() == "SYNTHETIC remembered folder", "same recording, same browser copy"
+    result["transcript_restored"] = True
+
+    # A changed recording file is read again; the permission already granted is not asked again.
+    flags(granted=True, bump=next(path for path in files if path.endswith("A1_synthetic.dat")))
+    page.reload()
+    page.locator("[data-recent='0']").click()
+    page.wait_for_function(settled)
+    assert "沿用" not in page.locator("#dirsum").inner_text() and len(page.evaluate("window.__reads")) == 2
+    assert page.evaluate("window.__permissionAsked") == 0
+
+    # Refused permission, a missing folder, a cancelled picker: clear messages and nothing loaded.
+    flags(answer="denied")
+    page.reload()
+    page.locator("[data-recent='0']").click()
+    page.wait_for_function("document.getElementById('dirsum').textContent.includes('沒有取得')")
+    assert page.locator("#loadbtn").is_disabled()
+    flags(granted=True, missing=True)
+    page.reload()
+    page.locator("[data-recent='0']").click()
+    page.wait_for_function("document.getElementById('dirsum').textContent.includes('打不開')")
+    assert page.locator("#loadbtn").is_disabled()
+    flags(cancel=True)
+    page.locator("#fdirBtn").click()
+    page.wait_for_timeout(300)
+    assert page.locator("#loadbtn").is_disabled()
+    result["refused_missing_cancelled"] = True
+
+    # Forget one folder; clearing all case copies also drops folders and indexes.
+    flags()
+    page.locator("[data-forget='0']").click()
+    page.locator("#recentFolders").wait_for(state="hidden")
+    assert stored()["folders"] == {}
+    page.locator("#fdirBtn").click()
+    page.wait_for_function(settled)
+    assert page.locator("#recentFolders").is_visible()
+    page.locator("#about > summary").click()
+    page.locator("#clearCaches").click()
+    page.wait_for_function("document.getElementById('cachemsg').textContent.includes('1 個記住的資料夾')")
+    page.locator("#recentFolders").wait_for(state="hidden")
+    assert stored() == {"folders": {}, "indexes": {}}
+    result["forget_and_clear"] = True
+    assert not network and not errors, (network, errors)
+    context.close()
+
+    # The real IndexedDB store works on a file:// page and survives a reload.
+    context = browser.new_context()
+    page = context.new_page()
+    page.goto(html.as_uri())
+    page.evaluate("""async () => { const b = VDRLocal.idbBackend();
+      await b.put('folders', { id: 'f1', name: 'SYNTHETIC', handle: null, usedAt: 1 });
+      await b.put('indexes', { key: 'k1', format: 1, files: { p: { sha256: 'c'.repeat(64) } }, usedAt: 1 }); }""")
+    page.reload()
+    kept = page.evaluate("""async () => { const b = VDRLocal.idbBackend();
+      const before = [(await b.all('folders')).length, (await b.get('indexes', 'k1')).files.p.sha256.length];
+      await b.delete('folders', 'f1'); await b.clear('indexes');
+      return before.concat([(await b.all('folders')).length, (await b.all('indexes')).length]); }""")
+    assert kept == [1, 64, 0, 0], kept
+    context.close()
+    result["indexeddb_on_file_page"] = True
+    return result
 
 
 def run(html: Path, executable: str, out: Path) -> dict:
@@ -264,6 +446,7 @@ def run(html: Path, executable: str, out: Path) -> dict:
         assert all(url.startswith("https://wmts.nlsc.gov.tw/wmts/") for url in network), network
         assert not errors, errors
         result["privacy_controls"] = check_privacy_controls(browser, html, old, out)
+        result["folder_memory"] = check_folder_memory(browser, html, modern)
         print('Basemap, chart layer, change-source and cache controls passed', flush=True)
         browser.close()
     return result

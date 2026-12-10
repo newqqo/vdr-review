@@ -1,0 +1,330 @@
+"""Opt-in local Chrome/Edge check of FURUNO Live Player extracts (Furuno Format).
+
+Developer-only; excluded from the colleague package. By default it builds a synthetic extract
+(furuno_fixture.py) under output/playwright/vdr-furuno, opens it through the folder picker of the built
+HTML and checks: the folder summary, channel names, sample-exact decoding against the whole continuous
+Vorbis stream (every block after the first borrows its predecessor's last packet), the blank lead of a
+block whose predecessor is absent, navigation from the NMEA, the radar images and their states at chosen
+playback positions (enlarged view, Esc closes it without toggling playback), the digital-input changes with the
+recorded state labels and jumping to one, a project save and a whole-channel export.
+
+--real-zip reads an explicitly authorized local extract ZIP in memory: files are handed to the page from
+Python memory (never unpacked to disk, never exported or saved) and only counts and pass/fail are printed.
+Browser audio is muted; outgoing requests other than map tiles fail the check.
+"""
+from __future__ import annotations
+
+import argparse
+import base64
+import json
+from pathlib import Path, PurePosixPath
+import re
+import sys
+import zipfile
+from urllib.parse import quote, unquote
+
+import furuno_fixture as FX
+from verify_longform import (BROWSERS, ROOT, assert_bounded, assert_map_only_network, diagnostic,
+                             enable_virtual_project_file, open_page, reveal_control, save_project)
+
+MEMORY_HOST = "https://furuno-extract.invalid/"
+READ_JS = """async ({ch, start, end}) => {
+  const d = window.__vdrReview, r = await d.store.readRange(ch, start, end);
+  let nonzero = 0; for (const v of r.pcm) if (v) nonzero++;
+  return {samples: r.pcm.length, nonzero, gaps: r.qa.gaps, sources: r.sources.map(s => s.furuno),
+          stats: d.store.stats()};
+}"""
+COMPARE_JS = """async ({cont, plan}) => {
+  const d = window.__vdrReview, b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+  const q = v => { v = Math.max(-1, Math.min(1, v)); return Math.round(v * (v < 0 ? 32768 : 32767)); };
+  const out = {};
+  for (const [member, s] of Object.entries(cont)) {
+    const whole = await new OfflineAudioContext(2, 1, 16000).decodeAudioData(b64(s).buffer);
+    for (const p of plan.filter(p => p.member === member)) {
+      const x = whole.getChannelData(p.side), r = await d.store.readRange(p.ch, 0, d.store.duration);
+      const first = Math.round((p.start0 - d.W0) / 1000 * p.rate), lead = r.sources[0].furuno.undecodable_lead_samples;
+      let maxdiff = 0, compared = 0, blank = 0;
+      for (let j = 0; j < r.pcm.length; j++) {
+        const k = j - first;                       // sample within the extract's first block
+        if (k < 0 || k >= p.total) continue;
+        if (k < lead) { if (r.pcm[j] === 0) blank++; continue; }
+        maxdiff = Math.max(maxdiff, Math.abs(q(x[p.base0 + k]) - r.pcm[j])); compared++;
+      }
+      out[p.ch] = {maxdiff, compared, lead, blank, first, gaps: r.qa.gaps, sources: r.sources.map(s => s.furuno)};
+    }
+  }
+  return out;
+}"""
+
+
+def emit(event: str, **values) -> None:
+    print(json.dumps({"event": event, **values}, ensure_ascii=False), flush=True)
+
+
+def wait_until(page, predicate, stage: str, timeout: float = 300) -> None:
+    """Like verify_longform.wait_until, but never prints page text (a real source may show case details)."""
+    import time
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if predicate():
+            return
+        page.wait_for_timeout(100)
+    raise TimeoutError(stage)
+
+
+SEEK_JS = """ms => { const d = window.__vdrReview; d.player.currentTime = (ms - d.W0) / 1000; }"""
+RADAR_JS = """() => [...document.querySelectorAll('#radarGrid figure')].map(f => {
+  const img = f.querySelector('img');
+  return {member: f.dataset.member, shown: !img.hidden && img.complete, width: img.naturalWidth,
+          caption: f.querySelector('figcaption').innerText, state: f.querySelector('.radar-state').innerText};
+})"""
+
+
+def seek(page, ms: int) -> None:
+    page.evaluate(SEEK_JS, ms)
+    page.wait_for_function("!__vdrReview.player.seeking", timeout=30000)
+    page.wait_for_timeout(300)
+
+
+def radar_ready(page, count: int) -> list[dict]:
+    page.wait_for_function("n => { const i = [...document.querySelectorAll('#radarGrid img')];"
+                           " return i.length === n && i.every(x => !x.hidden && x.complete && x.naturalWidth > 0); }",
+                           arg=count, timeout=60000)
+    return page.evaluate(RADAR_JS)
+
+
+def finish_load(page) -> str:
+    wait_until(page, lambda: page.locator("#dirsum").is_visible()
+               and page.locator("#dirsum").get_attribute("aria-busy") is None, "source index", timeout=900)
+    summary = page.locator("#dirsum").inner_text()
+    assert not page.locator("#loadbtn").is_disabled(), "load button disabled"
+    if page.locator("#allRecording").count():
+        page.locator("#allRecording").click()
+    page.locator("#loadbtn").click()
+    wait_until(page, lambda: page.locator("#mainpane").is_visible()
+               or "載入失敗" in page.locator("#loadmsg").inner_text(), "load", timeout=900)
+    assert page.locator("#mainpane").is_visible(), "load failed"
+    page.wait_for_function("window.__vdrReview && !__vdrReview.player.seeking && __vdrReview.player.readyState>0", timeout=120000)
+    return summary
+
+
+def synthetic(browser, html: Path, out: Path) -> dict:
+    root = out / "fixture"
+    made = FX.make_extract(root)
+    plan, cont = [], {}
+    for cid, inputs, active, _, _ in FX.CHANNELS:
+        if not active:
+            continue
+        member, chunks = f"audio{cid - 1}", made["chunks"][f"audio{cid - 1}"]
+        start0 = FX.expected_layout([c["samples"] for c in chunks], made["block_times_ms"])[0]
+        cont[member] = base64.b64encode(Path(made["continuous"][member]).read_bytes()).decode()
+        for side, name in enumerate(inputs.split("/")):
+            ch = ("V" if name.startswith("VHF") else "M") + name[3:]
+            plan.append({"ch": ch, "member": member, "side": side, "start0": start0, "rate": FX.RATE,
+                         "base0": chunks[0]["base"], "total": sum(c["samples"] for c in chunks)})
+    context, page, evidence = open_page(browser, html, True)
+    result = {"fixture_blocks": len(made["blocks"]), "ok": False}
+    try:
+        page.locator("#fdir").set_input_files(made["folder"])
+        summary = finish_load(page)
+        assert "FURUNO Live Player" in summary and "6 個 15 秒區塊" in summary, summary
+        assert "抽取時的檢查檔相符：6 個區塊" in summary, summary
+        labels = page.locator("#ch option").all_inner_texts()
+        result["channels"] = labels
+        assert len(labels) == 4
+        assert any("MIC 1" in t and "Synthetic position 3" in t for t in labels), labels
+        assert any("VHF 2" in t and "Synthetic position 2" in t for t in labels), labels
+        compared = page.evaluate(COMPARE_JS, {"cont": cont, "plan": plan})
+        for p in plan:
+            c = compared[p["ch"]]
+            # Same decoder, same samples: the stitched blocks equal the whole stream exactly.
+            assert c["maxdiff"] == 0 and c["compared"] == p["total"] - c["lead"], (p["ch"], c["maxdiff"], c["compared"])
+            # The first block has no predecessor here: its undecodable lead stays blank and is a gap, not silence.
+            assert 0 < c["lead"] <= 1024 and c["blank"] == c["lead"], c
+            assert any(abs(b - (c["first"] + c["lead"]) / FX.RATE) < 1e-6 for _, b in c["gaps"]), c["gaps"]
+            assert [s["previous_block_packet"] for s in c["sources"]] == [False] + [True] * 5
+            assert [s["undecodable_lead_samples"] for s in c["sources"]][1:] == [0] * 5
+            assert [s["block_id"] for s in c["sources"]] == made["block_ids"]
+        result["pcm"] = {ch: {k: v for k, v in c.items() if k in ("maxdiff", "compared", "lead")} for ch, c in compared.items()}
+        page.wait_for_timeout(500)
+        result["navigation"] = [page.locator(s).text_content() for s in ("#vsog", "#vhdg")]
+        assert "8.0" in result["navigation"][0] and "45.0" in result["navigation"][1], result["navigation"]
+        t0 = made["block_times_ms"][0]
+        assert page.locator("#radarDetails").is_visible() and page.locator("#digitalDetails").is_visible()
+        # 20 s in: radar 1 shows its first frame (4.25 s), radar 2 its "No Input" frame (block end, 15 s).
+        seek(page, t0 + 20000)
+        units = radar_ready(page, 2)
+        assert [u["member"] for u in units] == ["radar0_0", "radar1_1"] and [u["width"] for u in units] == [96, 80], units
+        assert units[0]["caption"].startswith("雷達 1") and "SYNTHETIC X-BAND · SYN-RADAR.1" in units[0]["caption"], units[0]
+        assert "播放位置前 16 秒" in units[0]["state"] and "待機" not in units[0]["state"], units[0]
+        assert "沒有影像輸入（No Input）" in units[1]["state"] and "播放位置前 5 秒" in units[1]["state"], units[1]
+        # 37 s in: radar 1's frame from the third block (36.25 s) was taken on standby; radar 2 has a real frame.
+        seek(page, t0 + 37000)
+        page.wait_for_function("document.querySelector('#radarState_radar0_0').innerText.includes('待機')", timeout=30000)
+        units = radar_ready(page, 2)
+        assert [u["width"] for u in units] == [96, 96] and "播放位置前 1 秒" in units[0]["state"] and "No Input" not in units[1]["state"], units
+        paused = page.evaluate("__vdrReview.player.paused")
+        page.locator("#radarGrid figure[data-member=radar0_0] img").click()
+        page.wait_for_function("document.querySelector('#radarDialog').open && document.querySelector('#radarBig').naturalWidth === 96", timeout=30000)
+        assert page.locator("#radarBigCap").inner_text().startswith("雷達 1")
+        page.keyboard.press("Escape")
+        page.wait_for_function("!document.querySelector('#radarDialog').open", timeout=10000)
+        assert page.evaluate("__vdrReview.player.paused") == paused, "Esc in the enlarged view toggled playback"
+        result["radar"] = [{"member": u["member"], "width": u["width"]} for u in units]
+        page.locator("#digitalDetails").evaluate("n => { n.open = true; }")
+        digital = page.locator("#digitalList").inner_text()
+        rows = page.locator("#digitalList tbody tr").all_inner_texts()
+        assert page.locator("#digitalCount").inner_text() == "（4 次）", page.locator("#digitalCount").inner_text()
+        assert "錄音中有紀錄的數位輸入 3 個；載入時段內 2 個有變化，共 4 次" in digital, digital[:200]
+        assert len(rows) == 4 and all("Safety: FIRE｜Synthetic fire zone 1" in r for r in rows[:3]), rows
+        assert "Closed → Opened" in rows[0] and "Opened → Closed" in rows[1] and "Closed → Opened" in rows[2], rows
+        assert "Safety: WATER-INGRESS｜Synthetic bilge" in rows[3] and "Normal → Alarm" in rows[3], rows
+        assert "Synthetic fire zone 2" not in digital and "接點開關" in digital
+        page.locator("#digitalList tbody tr[data-i='3'] button").click()
+        page.wait_for_function("document.querySelector('#digitalList tr.cur')?.dataset.i === '3'", timeout=30000)
+        page.wait_for_timeout(800)
+        assert page.locator("#digitalList tr.cur").get_attribute("data-i") == "3", "highlight moved off the clicked change"
+        assert abs(page.evaluate("(__vdrReview.W0 + __vdrReview.player.currentTime * 1000)") - (t0 + 64000)) < 2, "jump to the change"
+        result["digital_rows"] = len(rows)
+        page.locator("#navigationPane").screenshot(path=str(out / "synthetic-radar-digital.png"))
+        page.locator("#streamDetails").evaluate("n => { n.open = true; }")
+        streams = page.locator("#streamList").inner_text()
+        for text in ("序列埠 1", "Synthetic GPS｜SYNTHETIC SYN-SER1", "GPRMC 90", "船位、對地航速／航向", "網路感測器 5", "AGRSA 90",
+                     "僅列出，尚未解讀", "網路感測器 9", "設定中找不到這個來源", "序列埠 3", "已設定，但載入範圍內沒有收到資料",
+                     "數位輸入（設定啟用 3 個）", "Safety: FIRE 2", "雷達／影像輸入（設定啟用 2 個）", "Radar1", "Radar2",
+                     "radar0_0：6 個區塊", "radar1_1：6 個區塊", "已讀取：錄音", "已讀取：雷達畫面", "已讀取：數位輸入狀態", "尚未解讀"):
+            assert text in streams, text
+        assert FX.HIDDEN not in page.content(), "vessel identity shown"
+        result["stream_rows"] = page.locator("#streamList table.streams tbody tr").count()
+        assert result["stream_rows"] == 5, result["stream_rows"]   # c1, c2, d5, d9 with data; c3 configured, silent
+        page.locator("#streamDetails").screenshot(path=str(out / "synthetic-stream-list.png"))
+        page.locator("#uiLanguage").select_option("en")
+        english = page.locator("#streamList").inner_text()
+        assert "LAN sensor 5" in english and "Listed only, not decoded" in english and "Digital inputs (3 active" in english, english[:300]
+        assert page.locator("#radarCap_radar0_0").inner_text().startswith("Radar 1") and "Image time" in page.locator("#radarState_radar0_0").inner_text()
+        assert "3 digital inputs have records" in page.locator("#digitalList").inner_text()
+        assert page.locator("#digitalList tr.cur").count() == 1, "highlight kept after a language switch"
+        page.locator("#uiLanguage").select_option("zh-TW")
+        enable_virtual_project_file(page)
+        project = save_project(page)
+        assert re.fullmatch(r"[0-9a-f]{64}", project["recording_id"]), project.get("recording_id")
+        result["project_saved"] = True
+        reveal_control(page, "#exportWhole")
+        with page.expect_download(timeout=120000) as download:
+            page.locator("#exportChannel").select_option("M1")
+            page.locator("#exportWhole").click()
+        saved = out / "synthetic-furuno-M1.zip"
+        download.value.save_as(saved)
+        with zipfile.ZipFile(saved) as archive:
+            receipts = [json.loads(archive.read(n)) for n in archive.namelist() if n.lower().endswith(".json")]
+        manifest = next(r for r in receipts if r.get("codec") == "vorbis")
+        assert manifest["channel"] == "M1" and manifest["channel_config"]["input"] == "MIC1"
+        assert manifest["furuno"]["check_list_md5"] == {"blocks": 6, "verified_now": 6, "reused_from_index": 0}
+        assert len(manifest["decoder_records"]) == 6 and manifest["decoder_records"][1]["previous_block_packet"] is True
+        result["export"] = {"entries": len(receipts) + 1, "decoder_records": len(manifest["decoder_records"])}
+        assert_bounded(diagnostic(page)["stats"])
+        assert not evidence["page_errors"], evidence["page_errors"]
+        assert not evidence["console_errors"], evidence["console_errors"]
+        assert_map_only_network(evidence)
+        result["ok"] = True
+    finally:
+        result["page_errors"] = evidence["page_errors"]
+        context.close()
+    return result
+
+
+def real(browser, html: Path, source: Path) -> dict:
+    """Counts only. The ZIP is read in memory and its files handed to the page through an intercepted fake host."""
+    archive = zipfile.ZipFile(source)
+    files = {PurePosixPath(n).name: n for n in archive.namelist() if not n.endswith("/")}
+    context, page, evidence = open_page(browser, html, False)
+    page.route(MEMORY_HOST + "**", lambda route: route.fulfill(
+        status=200, body=archive.read(files[unquote(route.request.url[len(MEMORY_HOST):])]),
+        headers={"content-type": "application/octet-stream", "access-control-allow-origin": "*"}))
+    result = {"files": len(files), "ok": False}
+    try:
+        page.evaluate("""async ({host, names}) => {
+          const dt = new DataTransfer();
+          for (const n of names) dt.items.add(new File([await (await fetch(host + encodeURIComponent(n))).blob()], n));
+          const input = document.querySelector('#fdir'); input.files = dt.files; input.dispatchEvent(new Event('change'));
+        }""", {"host": MEMORY_HOST, "names": sorted(files)})
+        summary = finish_load(page)
+        result["summary_furuno"] = "FURUNO Live Player" in summary
+        result["summary_check_list_match"] = "抽取時的檢查檔相符" in summary
+        d = diagnostic(page)
+        result["channels"] = len(d["channels"])
+        result["records_per_channel"] = sorted({c["records"] for c in d["channels"]})
+        reads = {}
+        for c in d["channels"]:
+            for at in (0, d["duration"] / 2):
+                r = page.evaluate(READ_JS, {"ch": c["name"], "start": at, "end": min(at + 120, d["duration"])})
+                key = c["name"] + ("@start" if at == 0 else "@middle")
+                reads[key] = {"samples": r["samples"], "nonzero_fraction": round(r["nonzero"] / r["samples"], 3),
+                              "gaps": len(r["gaps"]), "records": len(r["sources"]),
+                              "stitched": sum(1 for s in r["sources"] if s["previous_block_packet"]),
+                              "lead_samples": [s["undecodable_lead_samples"] for s in r["sources"] if s["undecodable_lead_samples"]]}
+                assert_bounded(r["stats"])
+        result["reads"] = reads
+        page.locator("#streamDetails").evaluate("n => { n.open = true; }")
+        result["stream_list"] = {"nmea_rows": page.locator("#streamList table.streams tbody tr").count(),
+                                 "not_configured_rows": page.locator("#streamList td .warn").count(),
+                                 "listed_only_rows": page.locator("#streamList td.note").count(),
+                                 "sections": page.locator("#streamList h3").count()}
+        assert result["stream_list"]["nmea_rows"] > 0 and result["stream_list"]["sections"] >= 5
+        # Radar and digital inputs: counts and decoded image sizes only (the images may show case details).
+        d = diagnostic(page)
+        seek(page, page.evaluate("__vdrReview.W0") + d["duration"] * 500)
+        page.wait_for_timeout(500)
+        units = page.evaluate(RADAR_JS)
+        if units:
+            units = radar_ready(page, len(units))
+        page.locator("#digitalDetails").evaluate("n => { n.open = true; }")
+        result["radar"] = {"units": len(units), "widths_at_middle": sorted({u["width"] for u in units}),
+                           "standby_or_no_input_at_middle": sum(("待機" in u["state"]) or ("No Input" in u["state"]) for u in units),
+                           "read_errors_shown": page.locator("#radarGrid .err").count() + page.locator("#streamList p.warn").count()}
+        result["digital"] = {"rows": page.locator("#digitalList tbody tr").count(),
+                             "unreadable_warning": page.locator("#digitalList p.warn").count(),
+                             "labelled_from_configuration": page.locator("#digitalList tbody td:nth-child(3)").evaluate_all(
+                                 "cells => cells.filter(c => !/狀態 \\d/.test(c.innerText)).length")}
+        page.wait_for_timeout(500)
+        result["navigation_has_values"] = [not page.locator(s).text_content().endswith("—") for s in ("#vsog", "#vhdg")]
+        assert result["summary_furuno"] and result["summary_check_list_match"]
+        assert all(v["records"] and v["stitched"] >= v["records"] - 1 for v in reads.values()), reads
+        assert not evidence["page_errors"], len(evidence["page_errors"])
+        assert not evidence["console_errors"], len(evidence["console_errors"])
+        evidence["network_details"] = [x for x in evidence["network_details"] if not x["url"].startswith(MEMORY_HOST)]
+        evidence["network_requests"] = [x for x in evidence["network_requests"] if not x.startswith(MEMORY_HOST)]
+        assert_map_only_network(evidence)
+        assert not evidence["downloads"]
+        result["ok"] = True
+    finally:
+        context.close()
+    return result
+
+
+def main() -> int:
+    sys.stdout.reconfigure(encoding="utf-8")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--browser", choices=BROWSERS, default="chrome")
+    parser.add_argument("--html", type=Path, default=ROOT / "output" / "VDR核聽工具.html")
+    parser.add_argument("--out", type=Path, default=ROOT / "output" / "playwright" / "vdr-furuno")
+    parser.add_argument("--real-zip", type=Path, help="Explicitly authorized local extract ZIP; read in memory, counts only")
+    args = parser.parse_args()
+    args.out.mkdir(parents=True, exist_ok=True)
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path=BROWSERS[args.browser], headless=True,
+                                             args=["--mute-audio"], timeout=30000)
+        try:
+            if args.real_zip:
+                result = {"real": real(browser, args.html, args.real_zip)}
+            else:
+                result = {"synthetic": synthetic(browser, args.html, args.out)}
+        finally:
+            browser.close()
+    emit("done", **result)
+    return 0 if all(v.get("ok") for v in result.values()) else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

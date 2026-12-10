@@ -1,0 +1,183 @@
+"""Remembered folders and kept recording indexes, with synthetic records and an in-memory store only."""
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+SRC = (ROOT / "scripts" / "vdr_review" / "src").as_posix()
+NODE = shutil.which("node")
+pytestmark = pytest.mark.skipif(not NODE, reason="node is not installed")
+
+HELPERS = """
+const V=require(SRC+'/vdr.js'),nodeCrypto=require('node:crypto');
+const sha=b=>nodeCrypto.createHash('sha256').update(Buffer.from(b)).digest('hex');
+const hash=async b=>sha(new Uint8Array(b));
+function adts(rate){return Uint8Array.from([0xff,0xf1,(1<<6)|((rate===8000?11:8)<<2),0x40,1,0x1f,0xfc,0]);}
+function aac({channel='A1',stamp='2026102309123456'}={}){
+  const payload=adts(channel[0]==='A'?16000:8000),b=new Uint8Array(80+payload.length),view=new DataView(b.buffer);
+  b.set(Buffer.from('VoyageDtRec '+stamp));b.set([0xff,0xff,channel[0]==='A'?1:2,0],44);
+  view.setUint32(48,payload.length,false);b.set(Buffer.from(stamp),52);
+  b.set(Buffer.from(channel),68);b.set(payload,72);b.set([0,0,13,10,0,0,13,10],b.length-8);return b;
+}
+let reads=0;
+function entry(path,bytes,modified=1700000000000){return {path,size:bytes.length,modified,file:{size:bytes.length,lastModified:modified,
+  arrayBuffer:async()=>{reads++;return bytes.slice().buffer;}}};}
+const run=f=>f().catch(e=>{console.error(e);process.exitCode=1;});
+""".replace("SRC", json.dumps(SRC))
+
+
+def node(code):
+    out = subprocess.run([NODE, "-e", HELPERS + code], check=True, capture_output=True, text=True, encoding="utf-8")
+    return json.loads(out.stdout)
+
+
+def test_recognized_paths_are_exactly_the_files_the_indexer_reads():
+    result = node("""
+const paths=['Ship/Internal_Storage/audio/202610230900/A1_record.dat','Ship/Audio/202610230900/A1123456.dat',
+ 'Ship/Log/202610230900/L0120000.log','Ship/Internal_Storage/log/202610230900/L_120000.log',
+ 'Ship/Internal_Storage/visual/202610230900/radar.dat','Ship/Internal_Storage/audio/notadate/A1_record.dat',
+ 'Ship/Internal_Storage/audio/202610230900/readme.txt','Ship/Log/202610230900/notes.log','Ship/readme.txt','A1_record.dat'];
+console.log(JSON.stringify(paths.map(V.recognizedPath)));""")
+    assert result == [True, True, True, True, False, False, False, False, False, False]
+
+
+def test_indexing_hashes_aac_while_reading_and_reuses_only_well_formed_known_records():
+    result = node("""
+run(async()=>{
+  const a1=aac(),c1=aac({channel:'C1'}),p1='Ship/Internal_Storage/audio/202610230900/A1_record.dat',p2='Ship/Internal_Storage/audio/202610230900/C1_record.dat';
+  const first=await V.indexEntries([entry(p1,a1),entry(p2,c1)],null,{hash});
+  const firstReads=reads;reads=0;
+  const r=first.audio.A1[0],known=new Map([[p1,{channel:'A1',start:r.start,rate:r.rate,duration:r.duration,frames:r.frames,recordedTimestamp:r.recordedTimestamp,sha256:r.sha256}]]);
+  // A1 is reused without reading; C1 has no known record and is read.
+  const second=await V.indexEntries([{path:p1,size:a1.length,file:null},entry(p2,c1)],null,{hash,known});
+  const secondReads=reads;reads=0;
+  const bad=[{...known.get(p1),channel:'A2'},{...known.get(p1),sha256:'X'.repeat(64)},{...known.get(p1),frames:0},{...known.get(p1),rate:8000},{...known.get(p1),duration:1}];
+  const rereads=[];
+  for(const k of bad){reads=0;await V.indexEntries([entry(p1,a1)],null,{hash,known:new Map([[p1,k]])});rereads.push(reads);}
+  const missing=await V.indexEntries([{path:p1,size:a1.length,file:null}],null,{known:new Map([[p1,bad[0]]])}).then(()=>null,e=>e.i18nKey);
+  const plain=await V.indexEntries([entry(p1,a1)]);
+  console.log(JSON.stringify({firstReads,firstHash:r.sha256===sha(a1),c1Hash:first.audio.C1[0].sha256===sha(c1),firstReused:first.reused,
+    secondReads,secondReused:second.reused,same:JSON.stringify([second.audio.A1[0].start,second.audio.A1[0].duration,second.audio.A1[0].frames,second.audio.A1[0].sha256])===JSON.stringify([r.start,r.duration,r.frames,r.sha256]),
+    rereads,missing,plainHash:'sha256' in plain.audio.A1[0]}));
+});""")
+    assert result["firstReads"] == 2 and result["firstHash"] and result["c1Hash"] and result["firstReused"] == 0
+    assert result["secondReads"] == 1 and result["secondReused"] == 1 and result["same"]
+    assert result["rereads"] == [1, 1, 1, 1, 1], "a malformed known record must be read again"
+    assert result["missing"] == "core.vdr.aacRead"
+    assert result["plainHash"] is False
+
+
+LOCAL = """
+const L=require(SRC+'/local.js');
+const stores={folders:new Map(),indexes:new Map()},keyOf={folders:'id',indexes:'key'};
+globalThis.VDR_LOCAL_TEST_BACKEND={all:async s=>[...stores[s].values()],get:async(s,k)=>stores[s].get(k),
+ put:async(s,v)=>{stores[s].set(v[keyOf[s]],v);},delete:async(s,k)=>{stores[s].delete(k);},clear:async s=>{stores[s].clear();}};
+const handle=(name,files={},id=name)=>({kind:'directory',name,id,isSameEntry:async o=>o.id===id,
+ entries:async function*(){for(const [n,v] of Object.entries(files)){
+   if(v&&typeof v==='object'&&!(v instanceof Uint8Array))yield [n,handle(n,v,id+'/'+n)];
+   else yield [n,{kind:'file',name:n,getFile:async()=>{opened.push(n);return {size:v.length,lastModified:1700000000000,arrayBuffer:async()=>v.slice().buffer};}}];}}});
+const opened=[];
+""".replace("SRC", json.dumps(SRC))
+
+
+def test_folder_key_changes_with_any_recognized_file_and_ignores_the_rest():
+    result = node(LOCAL + """
+run(async()=>{
+  const e=(path,size=10,modified=1)=>({path,size,modified});
+  const base=[e('S/Internal_Storage/audio/202610230900/A1_r.dat'),e('S/Internal_Storage/log/202610230900/L_120000.log'),e('S/Internal_Storage/visual/x.png')];
+  const key=a=>L.folderKey(a,'1.5.0',hash,V.recognizedPath);
+  const k=await key(base);
+  const keys={reordered:await key([...base].reverse()),photo:await key([...base.slice(0,2),e('S/Internal_Storage/visual/x.png',99,9)]),
+   size:await key([e('S/Internal_Storage/audio/202610230900/A1_r.dat',11),...base.slice(1)]),
+   time:await key([e('S/Internal_Storage/audio/202610230900/A1_r.dat',10,2),...base.slice(1)]),
+   moved:await key([e('T/Internal_Storage/audio/202610230900/A1_r.dat'),...base.slice(1)]),
+   version:await L.folderKey(base,'1.5.1',hash,V.recognizedPath)};
+  const noTime=await key([{path:base[0].path,size:10},...base.slice(1)]);
+  const nothing=await key([e('S/readme.txt')]);
+  console.log(JSON.stringify({hex:/^[0-9a-f]{64}$/.test(k),reordered:keys.reordered===k,photo:keys.photo===k,
+    changed:[keys.size,keys.time,keys.moved,keys.version].every(x=>x&&x!==k),noTime,nothing}));
+});""")
+    assert result == {"hex": True, "reordered": True, "photo": True, "changed": True, "noTime": None, "nothing": None}
+
+
+def test_walking_a_remembered_folder_opens_only_recordings_and_logs():
+    result = node(LOCAL + """
+run(async()=>{
+  const bytes=aac();
+  const root=handle('Internal_Storage',{audio:{'202610230900':{'A1_r.dat':bytes,'notes.txt':new Uint8Array(3)}},
+    log:{'202610230900':{'L_120000.log':new Uint8Array(5)}},visual:{'202610230900':{'frame.dat':new Uint8Array(7)}}});
+  const counts=[],entries=await L.walkFolder(root,V.recognizedPath,n=>counts.push(n));
+  const cls=await V.indexEntries(entries,null,{hash});
+  console.log(JSON.stringify({paths:entries.map(e=>e.path).sort(),opened:opened.sort(),
+    sized:entries.filter(e=>e.file).map(e=>[e.path.split('/').pop(),e.size,e.modified]),
+    channels:Object.keys(cls.audio),logs:cls.logs.length,counted:counts.length>0&&counts[counts.length-1]===entries.length}));
+});""")
+    assert result["paths"] == ["Internal_Storage/audio/202610230900/A1_r.dat", "Internal_Storage/audio/202610230900/notes.txt",
+                               "Internal_Storage/log/202610230900/L_120000.log", "Internal_Storage/visual/202610230900/frame.dat"]
+    assert result["opened"] == ["A1_r.dat", "L_120000.log"]
+    assert sorted(result["sized"]) == [["A1_r.dat", 88, 1700000000000], ["L_120000.log", 5, 1700000000000]]
+    assert result["channels"] == ["A1"] and result["logs"] == 1 and result["counted"]
+
+
+def test_remembered_folders_are_deduplicated_capped_and_forgotten_with_their_index():
+    result = node(LOCAL + """
+run(async()=>{
+  const a=handle('Case A'),again=handle('Case A copy',{}, 'Case A');
+  const first=await L.rememberFolder(a,1),second=await L.rememberFolder(again,2);
+  for(let i=0;i<L.MAX_FOLDERS+2;i++)await L.rememberFolder(handle('Other '+i),10+i);
+  const names=(await L.listFolders()).map(f=>f.name);
+  const kept=(await L.listFolders())[0];
+  await L.updateFolder(kept.id,{identity:'ID1',inputs:{tz:'8'},handle:null,id:'forged'});
+  const updated=(await L.listFolders()).find(f=>f.id===kept.id);
+  const files={'x/audio/202610230900/A1_r.dat':{sha256:'a'.repeat(64)}};
+  await L.saveIndex('K1',{identity:'ID1',files},100);await L.saveIndex('K2',{identity:'ID2',files},101);
+  await L.forgetFolder(kept.id);
+  const afterForget={folders:(await L.listFolders()).map(f=>f.id).includes(kept.id),k1:!!(await L.getIndex('K1',200)),k2:!!(await L.getIndex('K2',200))};
+  await L.updateFolder((await L.listFolders())[0].id,{identity:'ID2'});
+  await L.forgetRecording('ID2');
+  const afterRecording={k2:!!(await L.getIndex('K2',300)),folders:(await L.counts()).folders};
+  const cleared=await L.clearAll();
+  console.log(JSON.stringify({sameId:first.id===second.id,renamed:second.name,count:names.length,newest:names[0],
+    updated:{identity:updated.identity,handleKept:updated.handle&&updated.handle.name,id:updated.id===kept.id},
+    afterForget,afterRecording,cleared,after:await L.counts()}));
+});""")
+    assert result["sameId"] is True and result["renamed"] == "Case A copy"
+    assert result["count"] == 5 and result["newest"] == "Other 6"
+    assert result["updated"] == {"identity": "ID1", "handleKept": "Other 6", "id": True}
+    assert result["afterForget"] == {"folders": False, "k1": False, "k2": True}
+    assert result["afterRecording"] == {"k2": False, "folders": 3}
+    assert result["cleared"] == {"folders": 3, "indexes": 0} and result["after"] == {"folders": 0, "indexes": 0}
+
+
+def test_kept_indexes_keep_their_first_read_time_reject_bad_digests_and_are_capped():
+    result = node(LOCAL + """
+run(async()=>{
+  const good={'x/audio/202610230900/A1_r.dat':{sha256:'b'.repeat(64)}};
+  await L.saveIndex('K',{identity:'I',files:good},100);await L.saveIndex('K',{identity:'I',files:good},500);
+  const kept=await L.getIndex('K',600);
+  const refused=[await L.saveIndex('B',{identity:'I',files:{'p':{sha256:'nope'}}},1),await L.saveIndex('E',{identity:'I',files:{}},1),await L.saveIndex(null,{identity:'I',files:good},1)];
+  stores.indexes.set('T',{key:'T',format:1,files:{'p':{sha256:'X'}},usedAt:1});
+  stores.indexes.set('F',{key:'F',format:99,files:good,usedAt:1});
+  const tampered=[await L.getIndex('T',2),await L.getIndex('F',2),await L.getIndex('missing',2)];
+  stores.indexes.delete('T');stores.indexes.delete('F');
+  for(let i=0;i<L.MAX_INDEXES+3;i++)await L.saveIndex('N'+i,{identity:'I'+i,files:good},1000+i);
+  const left=[...stores.indexes.keys()];
+  console.log(JSON.stringify({computedAt:kept.computedAt,usedAt:kept.usedAt,refused,tampered,count:left.length,oldestGone:!left.includes('K')&&!left.includes('N0')}));
+});""")
+    assert result["computedAt"] == 100 and result["usedAt"] == 600
+    assert result["refused"] == [False, False, False]
+    assert result["tampered"] == [None, None, None]
+    assert result["count"] == 10 and result["oldestGone"] is True
+
+
+def test_local_memory_never_touches_the_network_and_is_built_before_the_app():
+    source = (ROOT / "scripts/vdr_review/src/local.js").read_text(encoding="utf-8")
+    for forbidden in ("fetch(", "XMLHttpRequest", "sendBeacon", "WebSocket", "EventSource", "localStorage"):
+        assert forbidden not in source, forbidden
+    import sys
+    sys.path.insert(0, str(ROOT / "scripts" / "vdr_review"))
+    import build
+    assert build.MAIN_MODULES.index("vdr.js") < build.MAIN_MODULES.index("local.js") < build.MAIN_MODULES.index("app.js")

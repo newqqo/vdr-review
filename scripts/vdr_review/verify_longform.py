@@ -222,6 +222,8 @@ def load_recording(page, source: Path, review_hours: int | None = None) -> dict:
     start_text = page.locator("#wstart").input_value()
     if review_hours:
         start = datetime.strptime(start_text, "%Y-%m-%d %H:%M:%S")
+        # The start and end fields sit in the collapsed "custom window" section.
+        page.locator("#wend").evaluate("n => { n.closest('details').open = true; }")
         page.locator("#wend").fill((start + timedelta(hours=review_hours)).strftime("%Y-%m-%d %H:%M:%S"))
     window = [page.locator("#wstart").input_value(), page.locator("#wend").input_value()]
     page.locator("#loadbtn").click()

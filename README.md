@@ -2,7 +2,8 @@
 
 在瀏覽器內執行的單一 HTML 工具：離線讀取船舶航行資料紀錄器（VDR）的錄音、航跡與 AIS，邊聽邊校對逐字稿。
 
-- 讀取 JRC VDR 原始資料夾（已實作 G.726 與 AAC-LC 格式），多聲道同步播放，以聲音活動波形定位、跳聽。
+- 讀取 JRC VDR 原始資料夾（已實作 G.726 與 AAC-LC 格式）與 FURUNO VR-7000／7000S 以 Live Player 抽取的資料夾（Furuno Format：Ogg Vorbis 錄音與 NMEA，並比對抽取時的 MD5 檢查檔），多聲道同步播放，以聲音活動波形定位、跳聽。
+- FURUNO 抽取資料另可隨播放顯示每 15 秒一張的雷達畫面，並列出數位輸入（如防火門、跳板）的開關變化時間，點時間即跳到該處。
 - 讀取 VDR 航跡紀錄與 GateHouse AIS CSV／ZIP，在地圖上與錄音同步顯示。
 - 逐句輸入逐字稿，標記講者與已核狀態，可分割、合併、復原。
 - 匯出 WAV 片段與時間對照 JSON 給任何支援 SRT 的轉錄工具，再匯回 SRT。
@@ -18,10 +19,16 @@
 
 基本流程：
 
-1. 選擇單一 VDR 原始資料夾（含 `Audio`／`Log` 或 `Internal_Storage`）。瀏覽器顯示的「上傳」只是授權讀取，檔案不會離開電腦。
+1. 選擇單一 VDR 原始資料夾（含 `Audio`／`Log` 或 `Internal_Storage`；FURUNO 則選 Live Player 抽取出、含 `block.*` 與 `Track.txt` 的資料夾）。瀏覽器顯示的「上傳」只是授權讀取，檔案不會離開電腦。
 2. 按「開始載入」，播放錄音並在右側輸入。Enter 完成一句，Shift+Enter 換行。選錯資料夾或時段時，按上方「換資料夾／時段」重選。
 3. 按「儲存案件」存成 JSON 主檔，之後持續更新同一檔案。瀏覽器暫存只供故障復原，不是正式存檔。
 4. 換電腦或瀏覽器續做時，載入同一份 VDR 資料夾後按「開啟進度」選主檔。畫面還沒有句子時，按「開啟案件」完整載入，包括事件筆記與校時；已有內容時主要按鈕是「合併」，只加入句子。
+
+### 下次接著做
+
+Chrome 和 Edge 會記住選過的資料夾。關掉網頁後再開，開始畫面會列出「繼續：資料夾名稱」，按一下，在瀏覽器詢問時選「允許」，就會用上次的時段與時區重新開啟，不用再選資料夾，也不會出現上傳確認。最多記住 5 個資料夾，不需要的按「忘記」。
+
+第一次完整讀取資料夾時，工具會把每個錄音與 Log 檔的路徑、大小、修改時間、AAC 檔頭資訊和 SHA-256 記在瀏覽器裡。下次開同一個資料夾，只要所有錄音與 Log 檔的這三項都沒變、工具版本也相同，就沿用這份索引，不必把整份錄音重讀一遍（實測 650 MB 的 AAC 錄音，傳統硬碟冷開要讀 1 分多鐘）。任何一個檔不同就整份重讀。畫面會註明沿用了哪一天的索引，可按「重新完整讀取」不用它。播放與匯出時仍會逐檔重算 SHA-256 比對，對不上就停止；匯出的來源清單會記錄雜湊是否沿用自瀏覽器索引。用一般方式選資料夾（例如 Firefox）不會記住資料夾，但一樣會沿用索引。
 
 選用資料在開始畫面第 3 步選擇：GateHouse AIS 的 CSV／ZIP，以及海圖圖層（航道、等深線、助導航設施、沉船等 SHP 版 ZIP，座標須為 WGS84 經緯度）。載入後也可在「航行資料／設定」加入海圖。海圖只在本機讀取，僅供參考，不是航行用海圖；圖資日期可能和事故日期不同。
 
@@ -29,7 +36,7 @@
 
 - 錄音、逐字稿、AIS 與案件 JSON 只在本機瀏覽器處理，不會上傳。
 - 地圖底圖預設向國土測繪中心 WMTS 下載圖磚。圖磚網址對應地理位置，對方可得知你瀏覽的地區與連線 IP。敏感案件請在開始載入前把「地圖底圖」選成「不載入底圖」，工具會記住選擇；載入後也可在地圖圖層切換。
-- 瀏覽器會暫存每份錄音的逐字稿與設定，供故障復原。共用電腦用完後，按頁尾「關於本工具」裡的「清除此瀏覽器的所有案件暫存」；只清本案可用「匯出／其他 → ⋯ 其他」。清除不影響已存的案件主檔。
+- 瀏覽器會暫存每份錄音的逐字稿與設定，供故障復原；也會記住開過的資料夾和錄音索引（檔名、錄音時間與 SHA-256，不含錄音內容）。共用電腦用完後，按頁尾「關於本工具」裡的「清除此瀏覽器的所有案件暫存」，記住的資料夾和索引會一併清除；只清本案可用「匯出／其他 → ⋯ 其他」。清除不影響已存的案件主檔。
 - 開啟工具時不會檢查更新。只有按下「檢查更新」或「下載離線版」才會連到 `newqqo.github.io`，不會送出任何案件資料。
 - 原始 VDR 檔唯讀，工具不會修改。
 
@@ -84,7 +91,7 @@ python scripts/vdr_review/check_public.py
 
 ## English
 
-A single-file, in-browser workbench for reviewing Voyage Data Recorder (VDR) audio alongside the vessel track, AIS and transcripts. It runs entirely in Chrome or Edge; recordings, transcripts and case files are never uploaded. It connects only for basemap tiles from Taiwan's National Land Surveying and Mapping Center, which the "No basemap" layer switches off, and when you press "Check for updates" or "Download offline version". Downloads are SHA-256 verified and saved only where you choose. The interface is available in Traditional Chinese, English, Japanese and Simplified Chinese.
+A single-file, in-browser workbench for reviewing Voyage Data Recorder (VDR) audio alongside the vessel track, AIS and transcripts. It runs entirely in Chrome or Edge; recordings, transcripts and case files are never uploaded. It connects only for basemap tiles from Taiwan's National Land Surveying and Mapping Center, which the "No basemap" layer switches off, and when you press "Check for updates" or "Download offline version". Downloads are SHA-256 verified and saved only where you choose. Chrome and Edge remember the folders you open, and an unchanged folder reuses the index kept in the browser instead of reading every recording again; playback and export still re-hash each file they use. The interface is available in Traditional Chinese, English, Japanese and Simplified Chinese.
 
 Open <https://newqqo.github.io/vdr-review/> or download the single HTML file from [Releases](https://github.com/newqqo/vdr-review/releases/latest). Build and test with Python 3.13, Node.js and FFmpeg as shown above.
 

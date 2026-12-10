@@ -45,33 +45,76 @@ function fmtDT(ms) { const d = new Date(ms + TZ * 1000); return d.getUTCFullYear
 function parseDT(s) { return ReviewState.parseDateTime(s, TZ); }
 function fmtClock(utcSec) { let s = utcSec + TZ; s = ((s % 86400) + 86400) % 86400; const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return pad(h) + ':' + pad(m) + ':' + x.toFixed(1).padStart(4, '0'); }
 const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-// 聲道名稱依 JRC 手冊：A1＝MIC 1–2、A2＝MIC 3–4…；C1＝VHF 1–2
-const chLabel = (ch, rate) => { const n = +ch.slice(1); return tr('channel.label', { channel: ch, kind: ch[0] === 'C' ? 'VHF' : 'MIC', first: 2 * n - 1, last: 2 * n, rate: rate ? tr('channel.rate', { rate: rate / 1000 }) : '' }); };
+// 聲道名稱依 JRC 手冊：A1＝MIC 1–2、A2＝MIC 3–4…；C1＝VHF 1–2。FURUNO 依錄音裡的設定：M1＝MIC 1、V1＝VHF 1，另附設定的麥克風位置。
+const chLabel = (ch, rate) => {
+  const info = S.cls?.channelInfo?.[ch], rateText = rate ? tr('channel.rate', { rate: rate / 1000 }) : '';
+  if (info) return tr('channel.single', { channel: ch, kind: info.kind, number: info.number, position: info.position ? tr('channel.position', { position: info.position }) : '', rate: rateText });
+  const n = +ch.slice(1); return tr('channel.label', { channel: ch, kind: ch[0] === 'C' ? 'VHF' : 'MIC', first: 2 * n - 1, last: 2 * n, rate: rateText });
+};
 const fmtDur = s => tr(s >= 60 ? 'duration' : 'seconds', { minutes: Math.floor(s / 60), seconds: (s % 60).toFixed(s < 1 ? 3 : 1) });
 const errHTML = (m) => '<span class="err">' + esc(m) + '</span>';
 
 // ---------- 1. 選資料夾 ----------
 // Real buttons open the hidden pickers, so Tab, Enter and Space reach the first step.
-$('fdirBtn').onclick = () => $('fdir').click();
+// Chrome and Edge can remember a chosen folder (a read permission kept in this browser), so the next visit
+// reopens it with one click. Other browsers use the folder input, which cannot be remembered.
+$('fdirBtn').onclick = () => { if (VDRLocal.canRemember()) pickFolder(); else $('fdir').click(); };
 $('fcsvBtn').onclick = () => $('fcsv').click();
 $('fchartBtn').onclick = () => $('fchart').click();
 $('fchartAddBtn').onclick = () => $('fchartAdd').click();
-$('fdir').onchange = async (e) => {
-  const files = [...e.target.files];
-  const selection = ++S.selection;
+$('fdir').onchange = (e) => selectEntries([...e.target.files].map((f) => ({ path: f.webkitRelativePath || f.name, file: f, size: f.size, modified: f.lastModified })));
+// Inputs of step 2, kept with a remembered folder so continuing restores the same window.
+const WINDOW_INPUTS = ['tz', 'evtdate', 'evt', 'span', 'wstart', 'wend', 'cname'];
+const windowInputs = () => Object.fromEntries(WINDOW_INPUTS.map((id) => [id, $(id).value]));
+function restoreZone(saved) {
+  const zone = +saved.tz;
+  if (typeof saved.tz === 'string' && saved.tz.trim() && Number.isFinite(zone) && zone >= -12 && zone <= 14) { $('tz').value = saved.tz; TZ = Math.round(zone * 3600); }
+}
+function restoreWindow(saved) {
+  restoreZone(saved);
+  for (const id of WINDOW_INPUTS.slice(1)) if (typeof saved[id] === 'string' && saved[id].length <= 200) $(id).value = saved[id];
+  setWindowFromEvent();
+}
+// The index of every recording and log file, kept so an unchanged folder is not read in full again.
+function indexFiles(cls) {
+  const files = {};
+  for (const [channel, arr] of Object.entries(cls.audio)) for (const f of arr) {
+    files[f.path] = f.furunoBlock ? { sha256: f.sha256, furuno: f.furunoBlock }
+      : f.codec === 'aac' ? { sha256: f.sha256, aac: { channel, start: f.start, rate: f.rate, duration: f.duration, frames: f.frames, recordedTimestamp: f.recordedTimestamp } } : { sha256: f.sha256 };
+  }
+  for (const l of cls.logs) files[l.path] = l.furunoBlock ? { sha256: l.sha256, furuno: l.furunoBlock } : { sha256: l.sha256 };
+  return files;
+}
+async function selectEntries(files, { selection = ++S.selection, folderId = null, restore = null, fresh = false } = {}) {
   S.cls = null; S.cover = null; S.identity = null; S.canLoad = false; $('loadbtn').disabled = true;
+  S.entries = files; S.folderId = folderId; S.indexKey = null; S.indexReuse = null;
   const box = $('dirsum'); box.hidden = false;
-  if (!files.length) { text('dirsum', 'noFiles'); return; }
+  if (!files.length) { box.removeAttribute('aria-busy'); text('dirsum', 'noFiles'); return; }
   box.setAttribute('aria-busy', 'true'); // until the summary below is final
+  if (restore) restoreZone(restore);
   text('dirsum', 'indexingFiles', { count: files.length });
+  // Reused only when every recording and log file has the same path, size and modified time and the tool
+  // version is the same. Remembering is a convenience: if browser storage fails, the folder is read in full.
+  let cached = null;
+  try { S.indexKey = await VDRLocal.folderKey(files, BUILD_INFO.version, sha256, VDR.recognizedPath); if (S.indexKey && !fresh && VDRLocal.available()) cached = await VDRLocal.getIndex(S.indexKey, Date.now()); }
+  catch (e) { cached = null; }
+  if (selection !== S.selection) return;
+  const known = cached ? new Map(Object.entries(cached.files).filter(([, v]) => v.aac || v.furuno).map(([path, v]) => [path, v.furuno ? v : { ...v.aac, sha256: v.sha256 }])) : null;
   const dirbar = $('dirbar'), showProgress = (done, total) => {
     if (selection !== S.selection || (done % 10 && done !== total)) return;
     $('dirprog').hidden = false; dirbar.style.width = (done / total * 100).toFixed(1) + '%';
     text('dirsum', 'indexingProgress', { done, total, percent: Math.floor(done / total * 100) });
   };
-  try { const cls = await VDR.indexEntries(files.map((f) => ({ path: f.webkitRelativePath || f.name, file: f, size: f.size })), showProgress); if (selection !== S.selection) return; S.cls = cls; }
+  try { const cls = await VDR.indexEntries(files, showProgress, { hash: sha256, known }); if (selection !== S.selection) return; S.cls = cls; }
   catch (err) { if (selection === S.selection) { $('dirprog').hidden = true; box.removeAttribute('aria-busy'); html('dirsum', () => esc(errorText(err))); } return; }
   $('dirprog').hidden = true;
+  if (cached) {
+    for (const f of [...Object.values(S.cls.audio).flat(), ...S.cls.logs]) {
+      const hash = cached.files[f.path]?.sha256;
+      if (!f.sha256 && /^[0-9a-f]{64}$/.test(hash || '')) f.sha256 = hash;
+    }
+    S.indexReuse = { files: Object.keys(cached.files).length, computedAt: cached.computedAt };
+  }
   const ch = Object.keys(S.cls.audio).sort();
   if (!ch.length) { box.removeAttribute('aria-busy'); html('dirsum', () => errHTML(tr('audioNotFound'))); $('loadbtn').disabled = true; return; }
   const lines = [], probs = [];
@@ -80,7 +123,8 @@ $('fdir').onchange = async (e) => {
     const arr = S.cls.audio[c];
     first = Math.min(first, arr[0].start); for (const f of arr) last = Math.max(last, f.start + f.duration * 1000);
     try {
-      const r = VDR.readAudioRecord(new Uint8Array(await arr[0].file.arrayBuffer()), c);
+      // AAC and FURUNO records were already validated while indexing (or in the kept index); only G.726 needs this read.
+      const r = (arr[0].codec === 'aac' || arr[0].codec === 'vorbis') && arr[0].rate ? { rate: arr[0].rate, codec: arr[0].codec } : VDR.readAudioRecord(new Uint8Array(await arr[0].file.arrayBuffer()), c);
       if (selection !== S.selection) return;
       arr.rate = r.rate;
       lines.push(() => esc(tr('audioRow', { channel: chLabel(c, r.rate), count: arr.length, codec: r.codec.toUpperCase() })));
@@ -92,16 +136,86 @@ $('fdir').onchange = async (e) => {
   }
   S.cover = [first, last];
   const ok = bad < ch.length;
-  const logsCount = S.cls.logs.length, unsupportedCount = S.cls.unsupportedLogs.length;
+  const logsCount = S.cls.logs.length, unsupportedCount = S.cls.unsupportedLogs.length, fu = S.cls.furuno;
+  // FURUNO: which source this is, and whether its own extraction check files matched.
+  const furunoLines = () => !fu ? '' : '<br><span class="ok">' + esc(tr('furunoFound', { blocks: fu.blocks })) + '</span>'
+    + (fu.check_list ? '<br><span class="ok">' + esc(tr(fu.check_list.reused_from_index ? 'furunoCheckReused' : 'furunoCheck', { blocks: fu.check_list.verified_now, reused: fu.check_list.reused_from_index })) + '</span>' : '<br><span class="warn">' + esc(tr('furunoNoCheck')) + '</span>')
+    + (fu.check_file && Object.values(fu.check_file).includes('missing') ? '<br><span class="warn">' + esc(tr('furunoCheckPartial', { files: Object.keys(fu.check_file).filter(k => fu.check_file[k] === 'missing').join(', ') })) + '</span>' : '')
+    + (fu.missing_blocks ? '<br><span class="warn">' + esc(tr('furunoMissing', { count: fu.missing_blocks })) + '</span>' : '');
+  const timing = () => fu ? tr('recordTimingFuruno', { zone: (TZ >= 0 ? '+' : '') + TZ / 3600, shift: Math.max(...Object.values(fu.alignment).flat().map(r => -r.shift_s), 0).toFixed(2) }) : tr('recordTiming', { zone: (TZ >= 0 ? '+' : '') + TZ / 3600 });
   html('dirsum', () => (ok ? '<span class="ok">' + esc(tr('audioFound', { count: ch.length - bad, start: fmtDT(first), end: fmtDT(last) })) + '</span>' : errHTML(tr('audioUnreadable')))
+    + furunoLines()
     + '<br>' + (logsCount ? '<span class="ok">' + esc(tr('logsFound')) + '</span>' : '<span class="warn">' + esc(tr(unsupportedCount ? 'logsUnsupported' : 'logsAbsent', { count: unsupportedCount })) + '</span>')
     + (probs.length ? '<br><span class="warn">⚠ ' + esc(probs.map(read => read()).join('; ')) + '</span>' : '')
-    + '<details><summary class="note">' + esc(tr('details')) + '</summary>' + lines.map(line => line()).join('<br>') + '<br>' + esc(tr('recordTiming', { zone: (TZ >= 0 ? '+' : '') + TZ / 3600 })) + '</details>');
+    + (S.indexReuse ? '<br><span class="note">' + esc(tr('indexReused', { count: S.indexReuse.files, date: fmtDT(S.indexReuse.computedAt) })) + '</span> <button type="button" id="indexFresh" class="ghost">' + esc(tr('indexFresh')) + '</button>' : '')
+    + (restore ? '<br><span class="note">' + esc(tr('windowRestored')) + '</span>' : '')
+    + '<details><summary class="note">' + esc(tr('details')) + '</summary>' + lines.map(line => line()).join('<br>') + '<br>' + esc(timing()) + '</details>');
   $('evtdate').value = fmtDT(first).slice(0, 10) === fmtDT(last - 1).slice(0, 10) ? fmtDT(first).slice(0, 10) : '';
   $('wstart').value = fmtDT(first); $('wend').value = fmtDT(last);
   setWindowFromEvent();
+  if (restore) restoreWindow(restore);
   S.canLoad = ok; $('loadbtn').disabled = !ok || S.csvReading; box.removeAttribute('aria-busy');
-};
+  if (folderId) VDRLocal.updateFolder(folderId, { cover: S.cover }).then(renderRecent).catch(() => {});
+}
+// Read the same files again without the kept index, keeping the window the user has now.
+$('dirsum').addEventListener('click', (e) => {
+  if (e.target.id === 'indexFresh' && S.entries) selectEntries(S.entries, { folderId: S.folderId, restore: windowInputs(), fresh: true });
+  else if (e.target.id === 'pickClassic') $('fdir').click();
+});
+async function pickFolder() {
+  let handle;
+  try { handle = await window.showDirectoryPicker({ id: 'vdr-source', mode: 'read' }); }
+  catch (e) {
+    if (e && e.name === 'AbortError') return;
+    // Some folders or policies refuse this picker; the folder input still works, it just is not remembered.
+    $('dirsum').hidden = false; S.pickError = e;
+    html('dirsum', () => errHTML(tr('pickFailed', { message: errorText(S.pickError) })) + ' <button type="button" id="pickClassic" class="btn2">' + esc(tr('pickClassic')) + '</button>');
+    return;
+  }
+  let folder = null;
+  try { folder = await VDRLocal.rememberFolder(handle, Date.now()); } catch (e) { /* not remembered; the folder still opens */ }
+  renderRecent();
+  await openHandle(handle, { folderId: folder?.id || null });
+}
+async function openHandle(handle, options) {
+  const selection = ++S.selection, box = $('dirsum');
+  S.cls = null; S.cover = null; S.identity = null; S.canLoad = false; $('loadbtn').disabled = true;
+  box.hidden = false; box.setAttribute('aria-busy', 'true'); text('dirsum', 'listingFolder', { count: 0 });
+  let entries;
+  try { entries = await VDRLocal.walkFolder(handle, VDR.recognizedPath, (count) => { if (selection === S.selection) text('dirsum', 'listingFolder', { count }); }); }
+  catch (e) {
+    if (selection === S.selection) {
+      box.removeAttribute('aria-busy'); S.walkError = { name: handle.name, e };
+      html('dirsum', () => errHTML(tr('recentMissing', { name: S.walkError.name })) + '<details><summary class="note">' + esc(tr('details')) + '</summary>' + esc(errorText(S.walkError.e)) + '</details>');
+    }
+    return;
+  }
+  if (selection !== S.selection) return;
+  await selectEntries(entries, { ...options, selection });
+}
+// Folders opened before, newest first. Continuing asks the browser for read permission again when needed.
+async function renderRecent() {
+  let list = [];
+  if (VDRLocal.canRemember()) { try { list = await VDRLocal.listFolders(); } catch (e) { list = []; } }
+  S.recent = list; $('recentFolders').hidden = !list.length;
+  const detail = (f) => f.cover ? tr('recentRange', { start: fmtDT(f.cover[0]), end: fmtDT(f.cover[1]) }) : tr('recentUsed', { date: fmtDT(f.usedAt) });
+  html('recentFolders', () => '<span class="note">' + esc(tr('recentTitle')) + '</span>' + S.recent.map((f, i) =>
+    '<div class="recentrow"><button type="button" class="btn2" data-recent="' + i + '">' + esc(tr('recentOpen', { name: f.name })) + '</button> <span class="note">' + esc(detail(f)) + '</span> <button type="button" class="ghost" data-forget="' + i + '">' + esc(tr('recentForget')) + '</button></div>').join(''));
+}
+$('recentFolders').addEventListener('click', async (e) => {
+  const open = e.target.closest('[data-recent]'), forget = e.target.closest('[data-forget]');
+  const folder = open ? S.recent?.[+open.dataset.recent] : forget ? S.recent?.[+forget.dataset.forget] : null;
+  if (!folder) return;
+  if (forget) { try { await VDRLocal.forgetFolder(folder.id); } catch (err) { /* already gone */ } renderRecent(); return; }
+  // Ask right away, inside the click: the browser shows its own permission question.
+  let state = 'denied';
+  try { state = await folder.handle.queryPermission({ mode: 'read' }); if (state !== 'granted') state = await folder.handle.requestPermission({ mode: 'read' }); }
+  catch (err) { state = 'denied'; }
+  if (state !== 'granted') { $('dirsum').hidden = false; S.deniedName = folder.name; html('dirsum', () => errHTML(tr('recentDenied', { name: S.deniedName }))); return; }
+  VDRLocal.updateFolder(folder.id, { usedAt: Date.now() }).catch(() => {});
+  await openHandle(folder.handle, { folderId: folder.id, restore: folder.inputs || null });
+});
+renderRecent();
 
 // 海圖圖層：使用者自選的 SHP 版 ZIP，只在本機解析；僅供參考，不是航行用海圖。
 const CHART_KINDS = ['lights', 'wrecks', 'depth', 'channels', 'other'];
@@ -147,15 +261,18 @@ $('basemap').onchange = () => rememberBasemap($('basemap').value);
 
 // 只清案件暫存（逐字稿、設定、講者建議）；語言、版面、底圖等偏好保留。
 const CASE_CACHE = /^vdrreview4:|^vdrreview:.+:\d{4}-\d{2}-\d{2}T/;
-$('clearCaches').onclick = () => {
+$('clearCaches').onclick = async () => {
   const keys = [];
   try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && CASE_CACHE.test(k)) keys.push(k); } } catch (e) { /* storage unavailable */ }
-  if (!keys.length) { text('cachemsg', 'clearAllNone'); return; }
-  const count = keys.filter((k) => !/(_sugg|:extra)$/.test(k)).length || keys.length;
-  if (!confirm(tr('clearAllConfirm', { count }))) return;
+  let local = { folders: 0, indexes: 0 };
+  try { local = await VDRLocal.counts(); } catch (e) { /* storage unavailable */ }
+  const count = keys.length ? keys.filter((k) => !/(_sugg|:extra)$/.test(k)).length || keys.length : 0, folders = local.folders;
+  if (!keys.length && !local.folders && !local.indexes) { text('cachemsg', 'clearAllNone'); return; }
+  if (!confirm(tr('clearAllConfirm', { count, folders }))) return;
   for (const k of keys) { try { localStorage.removeItem(k); } catch (e) { /* ignore */ } }
-  activeEditor?.stopCache();
-  text('cachemsg', activeEditor ? 'clearAllDoneOpen' : 'clearAllDone', { count });
+  try { await VDRLocal.clearAll(); } catch (e) { /* storage unavailable */ }
+  activeEditor?.stopCache(); renderRecent();
+  text('cachemsg', activeEditor ? 'clearAllDoneOpen' : 'clearAllDone', { count, folders });
 };
 
 // 精簡顯示：每句一行，一次看到更多句；只存在這台電腦的瀏覽器。
@@ -275,14 +392,18 @@ async function sha256(buf) {
 async function recordingIdentity(cls, onProgress) {
   // Root folder names may change between computers. Every recognized audio/log file
   // is content-hashed, including records outside the loaded review window.
-  const files = Object.values(cls.audio).flat().concat(cls.logs).sort((a, b) => a.path.localeCompare(b.path));
+  // A FURUNO block file carries several channels and the NMEA, so it appears once, by its block time.
+  const seen = new Set(), files = Object.values(cls.audio).flat().concat(cls.logs).sort((a, b) => a.path.localeCompare(b.path))
+    .filter(f => !f.block || (!seen.has(f.path) && seen.add(f.path)));
   const path = p => { const parts = p.replace(/\\/g, '/').split('/'), i = parts.length - 3; return parts.slice(i > 0 && parts[i - 1].toLowerCase() === 'internal_storage' ? i - 1 : i).join('/'); };
   const inventory = [];
   for (let i = 0; i < files.length; i++) {
-    const f = files[i]; f.sha256 = await sha256(await f.file.arrayBuffer());
-    inventory.push([path(f.path), f.size ?? f.file.size, f.start, f.codec || 'log', f.sha256]);
+    const f = files[i]; if (!f.sha256) f.sha256 = f.block?.sha256 || await sha256(await f.file.arrayBuffer());
+    if (f.block) { f.block.sha256 ||= f.sha256; inventory.push([f.rel, f.size ?? f.file.size, f.furunoBlock.time, 'furuno-block', f.sha256]); }
+    else inventory.push([path(f.path), f.size ?? f.file.size, f.start, f.codec || 'log', f.sha256]);
     onProgress(i + 1, files.length);
   }
+  for (const f of Object.values(cls.audio).flat().concat(cls.logs)) if (f.block && !f.sha256) f.sha256 = f.block.sha256;
   inventory.sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
   return sha256(new TextEncoder().encode(JSON.stringify({ version: 2, inventory })));
 }
@@ -306,11 +427,44 @@ $('loadbtn').onclick = async () => {
   try {
     text('loadmsg', 'hashStart');
     if (!S.identity) S.identity = await recordingIdentity(S.cls, (n, total) => { text('loadmsg', 'hashProgress', { done: n, total }); bar.style.width = (n / total * 25).toFixed(0) + '%'; });
+    // Keep the index and the window for next time. Failure to remember never stops the review.
+    if (S.indexKey) VDRLocal.saveIndex(S.indexKey, { identity: S.identity, files: indexFiles(S.cls) }, Date.now()).catch(() => {});
+    if (S.folderId) VDRLocal.updateFolder(S.folderId, { identity: S.identity, inputs: windowInputs(), cover: S.cover }).catch(() => {});
     text('loadmsg', 'readNavigation');
     const recs = []; S.logSources = [];
-    const logs = S.cls.logs.filter((l) => l.start < W1 + 600000 && l.start + 60000 > W0 - 600000);
-    for (const l of logs) { const buf = await l.file.arrayBuffer(); const r = VDR.parseLog(new Uint8Array(buf), l.start, { format: l.format, path: l.path }); for (const x of r) recs.push(x); const hash = await sha256(buf); if (hash !== l.sha256) throw uiError('sourceChanged', { path: l.path }); S.logSources.push({ file: l.path, bytes: buf.byteLength, sha256: hash }); }
+    const inScope = (l) => l.start < W1 + 600000 && l.start + 60000 > W0 - 600000;
+    const logs = S.cls.logs.filter(inScope);
+    // FURUNO：每個 15 秒區塊讀一次，同時取 NMEA（serial）、雷達畫面的頭與數位輸入狀態（sporadic）。
+    // 沒有算過雜湊（不在錄音識別碼內）的區塊不讀。
+    const extras = S.cls.furuno ? { radar: [], digital: [], errors: [], unverified: 0, sporadicRead: 0 } : null;
+    const sources = S.cls.furuno ? S.cls.furunoBlocks.filter(inScope) : logs;
+    for (const l of sources) {
+      const sha = l.block ? l.block.sha256 : l.sha256;
+      if (!sha) { extras.unverified++; continue; }
+      const buf = await (l.block ? l.block.file : l.file).arrayBuffer(), hash = await sha256(buf);
+      if (hash !== sha) throw uiError('sourceChanged', { path: l.path });
+      if (extras) {
+        // FURUNO：NMEA is the "serial" member inside the 15-second block, one UTC receive time per line.
+        const r = await VDRFuruno.readBlockData(new Uint8Array(buf), l);
+        for (const x of r.records) recs.push(x);
+        for (const f of r.radar) extras.radar.push({ ...f, path: l.path, block: l.block, blockId: l.blockId, blockStart: l.start });
+        if (r.digital) { extras.digital.push(...r.digital); extras.sporadicRead++; }
+        for (const e of r.errors) extras.errors.push({ ...e, path: l.path });
+        if (l.serial) S.logSources.push({ file: l.path, bytes: buf.byteLength, sha256: hash, member: 'serial', block_id: l.blockId });
+      } else {
+        const r = VDR.parseLog(new Uint8Array(buf), l.start, { format: l.format, path: l.path });
+        for (const x of r) recs.push(x);
+        S.logSources.push({ file: l.path, bytes: buf.byteLength, sha256: hash });
+      }
+    }
+    S.extras = extras; S.digitalMarks = [];
     const nav = VDR.navSeries(recs), ais = VDR.decodeAis(recs);
+    // 資料流清單：實際收到的句子（只統計），FURUNO 另讀第一個區塊的設定列出各輸入。設定讀不出來只在清單註明，不影響核聽；雜湊不符照樣停止。
+    S.streams = { nmea: VDR.streamSummary(recs), scope: [W0 - 600000, W1 + 600000], blocks: sources.length, config: null, configError: null };
+    if (S.cls.furuno) {
+      try { S.streams.config = await VDRFuruno.readInventory(S.cls.furuno.config_block, sha256); }
+      catch (e) { if (e.i18nKey === 'core.stream.hashMismatch') throw e; S.streams.configError = e; }
+    }
     text('loadmsg', 'timeline');
     const store = VDRStream.createStore({ audio: S.cls.audio, W0, W1, decodeG726: decodeChannel, onUpdate: ch => { if (S.refresh) S.refresh(ch); } });
     if (!Object.keys(store.channels).length) throw uiError('noReadableAudio');
@@ -694,6 +848,8 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
       g.beginPath(); g.moveTo(x, 7); g.lineTo(x, 11); g.stroke(); if (x + 2 + g.measureText(label).width <= w) g.fillText(label, x + 2, h);
     }
     for (const c of editor?.state()[sel.value] || []) { g.fillStyle = CUE_COLORS[c.st] || CUE_COLORS[0]; g.fillRect(X(c.start), 0, Math.max(3, X(c.end) - X(c.start)), 6); }
+    g.fillStyle = '#d9480f'; // 數位輸入變化（FURUNO）
+    for (const ms of S.digitalMarks || []) g.fillRect(Math.round(X(ms / 1000 - T0 - OFS)) - 1, 6, 2, 6);
   }
   $('seekmap').onclick = (e) => { au.currentTime = seekAt(e, $('seekmap')); playerControls(); };
   $('seek').addEventListener('mousemove', (e) => { $('seek').title = fmtClock(T0 + OFS + seekAt(e, $('seek'))).slice(0, 8); });
@@ -745,10 +901,117 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     $('vsog').textContent = f('sog', 'SOG'); $('vstw').textContent = f('stw', 'STW'); $('vhdg').textContent = f('hdg', 'HDG');
     rawText('dist', tr('hullDistance', { distance: s && s[4] != null ? (s[4] <= 0.05 ? tr('hullOverlap') : tr('hullApprox', { distance: s[4].toFixed(0) })) : '—' }));
   }
+  // ---- 雷達畫面（FURUNO）：顯示播放位置當下或之前最近的一張；圖播放到才讀，最近用過的留著 ----
+  // 與航行資料一樣用校正後時間選圖；畫面上的數值是雷達當時的顯示，不是本工具計算。
+  const radarUnits = [], radarUrls = new Map(), radarDialog = $('radarDialog');
+  let radarOpen = null;
+  const lastAtOrBefore = (list, ms) => { let lo = 0, hi = list.length - 1, k = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (list[m].time <= ms) { k = m; lo = m + 1; } else hi = m - 1; } return k; };
+  function radarStateHTML(u, f, ms) {
+    if (!f) return esc(tr('radar.none'));
+    const age = Math.max(0, Math.round((ms - f.time) / 1000)), warn = [];
+    if (f.placeholder) warn.push(tr('radar.noInput')); else if (f.active === 'standby') warn.push(tr('radar.standby'));
+    if (age > 30) warn.push(tr('radar.stale'));
+    return esc(tr('radar.frameTime', { time: fmtClock(f.time / 1000).slice(0, 8), seconds: age }))
+      + (warn.length ? ' · <span class="warn">' + esc(warn.join(' · ')) + '</span>' : '')
+      + (u.error ? ' · <span class="err">' + esc(tr('radar.error', { message: errorText(u.error) })) + '</span>' : '');
+  }
+  function radarUrl(f) {
+    const key = f.path + '|' + f.member;
+    let p = radarUrls.get(key);
+    if (p) radarUrls.delete(key);
+    else { p = VDRFuruno.radarImage(f, sha256).then((blob) => URL.createObjectURL(blob)); p.catch(() => radarUrls.delete(key)); }
+    radarUrls.set(key, p);
+    while (radarUrls.size > 12) { const [k, old] = radarUrls.entries().next().value; radarUrls.delete(k); old.then((url) => URL.revokeObjectURL(url), () => {}); }
+    return p;
+  }
+  function showRadarBig() {
+    const u = radarOpen;
+    if (!u) return;
+    if (u.img.src) $('radarBig').src = u.img.src;
+    html('radarBigCap', () => '<b>' + esc(tr('radar.unit', { number: u.number })) + '</b> ' + radarStateHTML(u, u.shown, tNow() * 1000));
+  }
+  function showRadar(u, f) {
+    u.shown = f; u.error = null;
+    const token = ++u.token;
+    if (!f) { u.img.hidden = true; u.img.removeAttribute('src'); return; }
+    radarUrl(f).then((url) => { if (token !== u.token) return; u.img.src = url; u.img.hidden = false; if (radarOpen === u) showRadarBig(); },
+      (e) => { if (token !== u.token) return; u.error = e; u.key = ''; radarTick(tNow()); });
+    const next = u.frames[u.frames.indexOf(f) + 1];
+    if (next && !au.paused) radarUrl(next).catch(() => {});
+  }
+  function radarTick(t) {
+    const ms = t * 1000;
+    for (const u of radarUnits) {
+      const i = lastAtOrBefore(u.frames, ms), f = i >= 0 ? u.frames[i] : null;
+      if (f !== u.shown) showRadar(u, f);
+      const key = (f ? f.time + '|' + Math.round((ms - f.time) / 1000) : '-') + '|' + (u.error ? 1 : 0);
+      if (key === u.key) continue;
+      u.key = key; html(u.stateId, () => radarStateHTML(u, u.shown, tNow() * 1000));
+      if (radarOpen === u) showRadarBig();
+    }
+  }
+  for (const id of [...htmlBindings.keys()]) if (id.startsWith('radarCap_') || id.startsWith('radarState_')) htmlBindings.delete(id);
+  $('radarGrid').textContent = ''; $('radarDetails').hidden = $('digitalDetails').hidden = true;
+  if (S.extras?.radar.length) {
+    const by = new Map();
+    for (const f of S.extras.radar) (by.get(f.member) || by.set(f.member, []).get(f.member)).push(f);
+    const grid = $('radarGrid');
+    for (const member of [...by.keys()].sort()) {
+      const frames = by.get(member).sort((a, b) => a.time - b.time), number = +/^radar(\d+)_/.exec(member)[1] + 1;
+      const fig = document.createElement('figure'), cap = document.createElement('figcaption'), img = document.createElement('img'), state = document.createElement('div');
+      fig.className = 'radar-unit'; fig.dataset.member = member; cap.id = 'radarCap_' + member; state.id = 'radarState_' + member; state.className = 'note radar-state';
+      img.alt = ''; img.hidden = true; img.title = tr('radar.enlarge');
+      fig.append(cap, img, state); grid.append(fig);
+      const unit = { member, number, frames, img, stateId: state.id, shown: undefined, key: '', token: 0, error: null };
+      const real = frames.find((f) => !f.placeholder) || frames[0];
+      html(cap.id, () => '<b>' + esc(tr('radar.unit', { number })) + '</b> <span class="note">' + esc([real.location, real.source].filter(Boolean).join(' · ')) + '</span>');
+      img.onclick = () => { radarOpen = unit; showRadarBig(); radarDialog.showModal(); };
+      radarUnits.push(unit);
+    }
+    radarDialog.onclose = () => { radarOpen = null; };
+    // Esc 在主畫面是暫停／繼續；對話框開著時只關閉對話框。
+    radarDialog.onkeydown = (e) => { if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); radarDialog.close(); } };
+    radarDialog.onclick = (e) => { if (e.target === radarDialog) radarDialog.close(); };
+    $('radarClose').onclick = () => radarDialog.close();
+    $('radarDetails').hidden = false;
+  }
+
+  // ---- 數位輸入變化（FURUNO sporadic）：載入時段內每次開關變化，狀態文字取自錄音內的設定 ----
+  let digitalRows = [], digitalCur = -2;
+  function digitalTick(t) {
+    const i = lastAtOrBefore(digitalRows, t * 1000 + 50);   // 跳到變化時間時，播放位置可能落在前一點點
+    if (i === digitalCur) return;
+    digitalCur = i;
+    $('digitalList').querySelectorAll('tr[data-i]').forEach((row) => row.classList.toggle('cur', +row.dataset.i === i));
+  }
+  if (S.extras) {
+    const ex = S.extras, timeline = VDRFuruno.digitalTimeline(ex.digital), conf = S.streams?.config;
+    const names = new Map((conf?.digital || []).map((d) => [d.id, d]));
+    for (const [id, seq] of timeline) seq.forEach((r, k) => { if (r.time >= W0 && r.time <= W1) digitalRows.push({ id, time: r.time, from: k ? seq[k - 1].state : null, to: r.state }); });
+    digitalRows.sort((a, b) => a.time - b.time || a.id - b.id);
+    S.digitalMarks = digitalRows.map((r) => r.time);
+    const changed = new Set(digitalRows.map((r) => r.id)).size, errors = ex.errors.filter((e) => e.kind === 'sporadic');
+    const stateText = (id, state) => state == null ? '—' : (state ? names.get(id)?.on : names.get(id)?.off) || tr('digital.state', { state });
+    const inputText = (id) => { const d = names.get(id); return d ? [d.category, d.name].filter(Boolean).join('｜') : tr('digital.input', { id }); };
+    html('digitalCount', () => esc(tr('digital.count', { count: digitalRows.length })));
+    html('digitalList', () => {
+      digitalCur = -2;
+      return '<p class="note">' + esc(tr(timeline.size ? 'digital.summary' : 'digital.noRecords', { inputs: timeline.size, changed, changes: digitalRows.length })) + '</p>'
+        + (errors.length ? '<p class="warn">' + esc(tr('digital.unreadable', { count: errors.length, message: errorText(errors[0].error) })) + '</p>' : '')
+        + (digitalRows.length ? '<table class="streams digital"><thead><tr><th>' + [tr('digital.col.time'), tr('digital.col.input'), tr('digital.col.change')].map(esc).join('</th><th>') + '</th></tr></thead><tbody>'
+          + digitalRows.slice(0, 2000).map((r, i) => '<tr data-i="' + i + '"><td><button type="button" class="etime" data-t="' + r.time + '">' + esc(fmtClock(r.time / 1000).slice(0, 8)) + '</button></td><td>' + esc(inputText(r.id))
+            + '</td><td>' + esc(stateText(r.id, r.from)) + ' → <b>' + esc(stateText(r.id, r.to)) + '</b></td></tr>').join('') + '</tbody></table>' : '')
+        + '<p class="note">' + esc(tr('digital.note')) + '</p>';
+    });
+    $('digitalList').onclick = (e) => { const b = e.target.closest('[data-t]'); if (b) au.currentTime = Math.max(0, Math.min(DUR, +b.dataset.t / 1000 - T0 - OFS)); };
+    $('digitalDetails').hidden = false;
+  }
+
   function tick() {
     const t = tNow(), s = drawMap(t);
     navigationLabels(t, s);
     draw(t);
+    radarTick(t); digitalTick(t);
   }
   au.addEventListener('timeupdate', tick); au.addEventListener('seeked', tick); setInterval(() => { if (!au.paused) tick(); }, 250);
   $('ghost').onchange = () => { lastGhostKey = ''; tick(); };
@@ -790,6 +1053,47 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   $('tcclr').onclick = () => { setOffset(0, ''); $('tcpanel').hidden = true; };
 
   // ---- 本聲道資料狀況（缺漏／重疊／異常檔）----
+  // ---- 資料流清單：每個資料來源收到什麼、本工具用了哪些；沒解讀的也列出來，不讓人以為不存在 ----
+  function renderStreams() {
+    const st = S.streams, fu = S.cls.furuno, conf = st?.config;
+    if (!st || !$('streamList')) return;
+    html('streamList', () => {
+      const range = (a, b) => { const x = fmtDT(a).slice(0, 19), y = fmtDT(b).slice(0, 19); return x.slice(0, 10) === y.slice(0, 10) ? x + '–' + y.slice(11) : x + '–' + y; };
+      const sourceName = (p) => p == null ? tr('streams.noSource') : typeof p === 'number' ? tr('streams.port', { number: p })
+        : /^c\d+$/.test(p) ? tr('streams.serial', { number: p.slice(1) }) : /^d\d+$/.test(p) ? tr('streams.lan', { number: p.slice(1) }) : tr('streams.other', { source: p });
+      const configured = new Map((conf?.nmea || []).map(c => [c.key, c])), seen = new Set(st.nmea.map(o => String(o.port)));
+      const rows = st.nmea.map(o => {
+        const c = configured.get(String(o.port)), types = o.types.slice(0, 10).map(([t, n]) => esc(t) + ' ' + n).join(' · ') + (o.types.length > 10 ? ' …' : '');
+        const uses = o.uses.length ? o.uses.map(u => tr('streams.use.' + u)).join('、') : tr('streams.use.none');
+        return '<tr><td>' + esc(sourceName(o.port)) + '</td><td>' + (c ? esc([c.name, c.equipment].filter(Boolean).join('｜')) : fu && conf ? '<span class="warn">' + esc(tr('streams.notConfigured')) + '</span>' : '') + '</td>'
+          + '<td>' + types + (o.unrecognized ? ' · <span class="note">' + esc(tr('streams.unrecognized', { count: o.unrecognized })) + '</span>' : '') + (o.bad_checksum ? ' · <span class="warn">' + esc(tr('streams.badChecksum', { count: o.bad_checksum })) + '</span>' : '') + '</td>'
+          + '<td>' + esc(range(o.first, o.last)) + '</td><td' + (o.uses.length ? ' class="ok"' : ' class="note"') + '>' + esc(uses) + '</td></tr>';
+      });
+      for (const c of conf?.nmea || []) if (!seen.has(c.key)) rows.push('<tr><td>' + esc(sourceName(c.key)) + '</td><td>' + esc([c.name, c.equipment].filter(Boolean).join('｜')) + '</td><td colspan="3" class="note">' + esc(tr('streams.noData')) + '</td></tr>');
+      const count = (items) => { const by = new Map(); for (const i of items) by.set(i.category || '—', (by.get(i.category || '—') || 0) + 1); return [...by].map(([k, n]) => esc(k) + ' ' + n).join('、'); };
+      const list = (items, line) => items.length ? '<details><summary class="note">' + esc(tr('streams.showItems', { count: items.length })) + '</summary><ul>' + items.slice(0, 500).map(i => '<li>' + line(i) + '</li>').join('') + '</ul></details>' : '';
+      const members = fu ? Object.entries(fu.members || {}).sort((a, b) => a[0].localeCompare(b[0])) : [];
+      const ex = S.extras, radarErrors = ex ? ex.errors.filter(e => e.kind === 'radar') : [];
+      const usedMember = (n) => /^audio\d+$/.test(n) ? (Object.values(S.cls.channelInfo || {}).some(c => c.member === n) ? 'audio' : 'inactive') : n === 'serial' ? 'serial' : n === 'configure' ? 'configure'
+        : /^radar\d+_\d+$/.test(n) && ex?.radar.some(f => f.member === n) ? 'radar' : n === 'sporadic' && ex?.sporadicRead ? 'sporadic' : null;
+      const other = new Map();
+      for (const path of S.cls.skipped || []) { const parts = String(path).split(/[\\/]/), k = parts.length >= 3 && /^\d{8,14}$/.test(parts[parts.length - 2]) ? parts[parts.length - 3] : (parts[parts.length - 2] || '.'); other.set(k, (other.get(k) || 0) + 1); }
+      return '<p class="note">' + esc(tr('streams.scope', { range: range(st.scope[0], st.scope[1]), files: st.blocks })) + '</p>'
+        + '<h3>' + esc(tr('streams.audio', { count: Object.keys(CHS).length })) + '</h3><p>' + Object.keys(CHS).map(k => esc(chLabel(k, CHS[k].rate))).join('、') + '</p>'
+        + '<h3>' + esc(tr('streams.nmea')) + '</h3>' + (rows.length ? '<table class="streams"><thead><tr><th>' + [tr('streams.col.source'), tr('streams.col.config'), tr('streams.col.sentences'), tr('streams.col.time'), tr('streams.col.use')].map(esc).join('</th><th>') + '</th></tr></thead><tbody>' + rows.join('') + '</tbody></table>' : '<p class="note">' + esc(tr('streams.noNmea')) + '</p>')
+        + (fu ? (st.configError ? '<p class="warn">' + esc(tr('streams.configError', { message: errorText(st.configError) })) + '</p>' : conf ? (
+          '<h3>' + esc(tr('streams.digital', { count: conf.digital.length })) + '</h3><p>' + (conf.digital.length ? count(conf.digital) + ' <span class="note">' + esc(tr('streams.digitalNote')) + '</span>' : '') + '</p>'
+          + list(conf.digital, i => esc([i.id, i.name, i.category, i.input].filter(Boolean).join('｜')))
+          + '<h3>' + esc(tr('streams.analog', { count: conf.analog.length })) + '</h3>' + list(conf.analog, i => esc([i.id, i.name, i.category, i.unit].filter(Boolean).join('｜')))
+          + '<h3>' + esc(tr('streams.image', { count: conf.image.length })) + '</h3><p>' + (conf.image.length ? esc(conf.image.map(i => i.name).join('、')) + ' <span class="note">' + esc(tr('streams.imageNote')) + '</span>' : '') + '</p>'
+          ) : '')
+          + '<h3>' + esc(tr('streams.members')) + '</h3><ul>' + members.map(([n, k]) => { const u = usedMember(n); return '<li>' + esc(n) + '：' + esc(tr('streams.memberBlocks', { count: k })) + ' <span class="' + (u && u !== 'inactive' ? 'ok' : 'note') + '">' + esc(tr('streams.member.' + (u || 'notRead'))) + '</span></li>'; }).join('') + '</ul>'
+          + (radarErrors.length ? '<p class="warn">' + esc(tr('streams.radarErrors', { count: radarErrors.length, message: errorText(radarErrors[0].error) })) + '</p>' : '')
+          + (ex?.unverified ? '<p class="warn">' + esc(tr('streams.unverified', { count: ex.unverified })) + '</p>' : '')
+          + '<p class="note">' + esc(tr('streams.hiddenConfig')) + '</p>' : '')
+        + (other.size ? '<h3>' + esc(tr('streams.otherFiles')) + '</h3><p>' + [...other].sort((a, b) => b[1] - a[1]).slice(0, 20).map(([k, n]) => esc(tr('streams.otherFolder', { folder: k, count: n }))).join('、') + '</p>' : '');
+    });
+  }
   function renderDataStatus() {
     const c = CHS[sel.value], q = c.qa, box = $('datast');
     const alert = $('dataalert');
@@ -821,10 +1125,19 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   function manifest(ch) {
     const c = CHS[ch];
     return { tool: 'VDR核聽工具', tool_build: BUILD_INFO, recording_id: S.identity, recording_id_method: 'v2: SHA256 of sorted relative inventory including content SHA256 of every recognized audio/log record; unrelated evidence files excluded',
-      channel: ch, sample_rate: c.rate, codec: c.codec, decoder: c.codec === 'aac' ? 'Browser WebAudio AAC, mono; no time stretch; per-record decoded sample counts below' : 'G.726 3-bit big-endian; decoder reset per 60-second record', decoder_records: c.decoder,
+      recording_id_hashes: S.indexReuse ? { reused_from_browser_index: true, first_computed_utc: new Date(S.indexReuse.computedAt).toISOString(), note: 'Per-file SHA-256 values were computed when this folder was first read in full and reused because every recording and log file kept the same path, size and modified time. Every record decoded for review or export is hashed again and must match.' } : { reused_from_browser_index: false },
+      channel: ch, sample_rate: c.rate, codec: c.codec,
+      decoder: c.codec === 'aac' ? 'Browser WebAudio AAC, mono; no time stretch; per-record decoded sample counts below'
+        : c.codec === 'vorbis' ? 'Browser WebAudio Ogg Vorbis, stereo member split into its two inputs; each 15-second block is decoded with the previous block\'s last Vorbis packet prepended so its first samples are recovered; no time stretch; per-record decoded sample counts below'
+        : 'G.726 3-bit big-endian; decoder reset per 60-second record', decoder_records: c.decoder,
+      ...(S.cls.furuno ? { source_format: 'FURUNO Live Player extract (Furuno Format) as observed in VR-7000/7000S exports; not certified for every model or firmware', channel_config: S.cls.channelInfo[ch] || null,
+        furuno: { blocks: S.cls.furuno.blocks, missing_blocks: S.cls.furuno.missing_blocks, check_file_md5: S.cls.furuno.check_file, check_list_md5: S.cls.furuno.check_list,
+          audio_alignment: S.cls.furuno.alignment[S.cls.channelInfo[ch]?.member] || null,
+          alignment_rule: 'Within a run of consecutive 15-second blocks, Ogg Vorbis chunks are laid end to end by their sample counts (one continuous encoder per input pair, cut at Ogg page boundaries), then the run is shifted so that no chunk starts later than its block time from Track.txt (shift_s). Inter-microphone cross-correlation on an observed export agreed with this rule to about 16 ms; it is still an inference, not a manufacturer specification.',
+          navigation_timing: 'NMEA sentences use the UTC receive time written on each line of the block\'s serial member.' } } : {}),
       window_utc: [new Date(W0).toISOString(), new Date(W1).toISOString()], local_tz_hours: TZ / 3600,
       navigation_window_utc: [new Date(W0).toISOString(), new Date(W1).toISOString()], navigation_scope: 'Navigation sources only cover the loaded review window plus a ten-minute guard; they do not establish navigation coverage for an entire-source audio export.',
-      timing: 'G.726 uses filename UTC; AAC uses container header UTC. Independent clock verification required. Missing intervals are zero-filled, not evidence of silence. An AAC record whose stamp falls 1-4 whole frames (within 10 ms) inside the previous record repeats those frames; it is placed right after the previous record and its repeated lead samples (lead_duplicate_samples in sources) are taken from the previous record, whose copy decoded with full history. Other overlaps: later records overwrite overlapping samples.',
+      timing: 'G.726 uses filename UTC; AAC uses container header UTC; FURUNO uses Track.txt block times with the alignment rule above. Independent clock verification required. Missing intervals are zero-filled, not evidence of silence. An AAC record whose stamp falls 1-4 whole frames (within 10 ms) inside the previous record repeats those frames; it is placed right after the previous record and its repeated lead samples (lead_duplicate_samples in sources) are taken from the previous record, whose copy decoded with full history. Other overlaps: later records overwrite overlapping samples.',
       time_correction: { offset_s: OFS, basis: OFS_BASIS, note: 'corrected display time = source timestamp + offset_s; audio samples unchanged' },
       gaps_s: c.qa.gaps, overlaps_s: c.qa.overlaps, rejected_files: c.qa.bad, omitted_channels: S.skippedChannels,
       sources: c.sources, navigation_sources: S.logSources, external_ais_sources: S.csvSources,
@@ -915,7 +1228,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   }
   refreshActivity();
   parseEvents(); otherChanged(); recalc();
-  renderDataStatus();
+  renderDataStatus(); renderStreams();
   const coverageInfo = {};
   const updateCoverage = () => { for (const [k, c] of Object.entries(CHS)) coverageInfo[k] = { gaps_s: c.qa.gaps, overlaps_s: c.qa.overlaps, rejected_files: c.qa.bad.length, pending_records: c.qa.pending_records, indexed_only: c.qa.indexedOnly }; };
   updateCoverage();
@@ -925,7 +1238,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     editor?.leave(); location.reload();
   };
   activeEditor = editor = Editor.init({ au, sel, channels: Object.keys(CHS), T0, LT: TZ, ENV, ENVR: DSP.ENV_RATE, VHF, KEY, NAME,
-    recordingId: S.identity, bundleEntries, exportClip, wav: (ch) => CHS[ch], extra, defaultExtra, exportWav, exports: () => exportHistory, ofs: () => OFS, legacy, dur: DUR, gaps: (ch) => (CHS[ch] ? CHS[ch].qa.gaps : []), pending: ch => CHS[ch]?.qa.pending_records || 0, envKnown: ch => CHS[ch]?.envKnown, coverage: coverageInfo,
+    recordingId: S.identity, bundleEntries, exportClip, wav: (ch) => CHS[ch], extra, defaultExtra, exportWav, exports: () => exportHistory, forgetLocal: () => { VDRLocal.forgetRecording(S.identity).then(renderRecent).catch(() => {}); }, ofs: () => OFS, legacy, dur: DUR, gaps: (ch) => (CHS[ch] ? CHS[ch].qa.gaps : []), pending: ch => CHS[ch]?.qa.pending_records || 0, envKnown: ch => CHS[ch]?.envKnown, coverage: coverageInfo,
     requestWaveforms, channelLabels: ch => chLabel(ch, CHS[ch]?.rate), onChange: () => drawSeekmap() });
   S.refresh = ch => { updateCoverage(); renderDataStatus(); refreshActivity(ch); if (editor?.refreshMedia) editor.refreshMedia(); drawSeekmap(); };
   await au.ready;
@@ -934,7 +1247,8 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     sessionTitle(); candidateLabels(); mapLabels(true); tileSt(); offsetLabels();
     for (const option of [...sel.options, ...$('exportChannel').options]) option.textContent = chLabel(option.value, CHS[option.value]?.rate);
     playerControls(); renderSetSummary(); renderDataStatus();
-    const now = tNow(); navigationLabels(now, hAt(now));
+    const now = tNow(); navigationLabels(now, hAt(now)); digitalTick(now);
+    for (const u of radarUnits) u.img.title = tr('radar.enlarge');
     const mapStatus = $('mapstatus');
     if (mapStatus && $('map').dataset.navState === 'missing') mapStatus.textContent = tr(own.length ? 'map.missingNow' : 'map.noTrack');
   };

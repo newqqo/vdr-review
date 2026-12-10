@@ -33,7 +33,7 @@ SITE_FILES = {"index.html", SITE_HTML, PACKAGE_NAME, "version.json"}
 RELEASE_URL = "https://github.com/{repository}/releases/tag/v{version}"
 GITHUB_REMOTE = re.compile(r"(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)([A-Za-z0-9-]+)/([A-Za-z0-9._-]+?)(?:\.git)?/?")
 REPOSITORY = re.compile(r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+")
-MAIN_MODULES = ("i18n.js", "i18n_core.js", "i18n_ui.js", "i18n_editor.js", "i18n_app.js", "vdr.js", "gatehouse.js", "charts.js", "dsp.js", "review_state.js", "project.js", "media.js", "stream.js", "editor.js", "update.js", "app.js")
+MAIN_MODULES = ("i18n.js", "i18n_core.js", "i18n_ui.js", "i18n_editor.js", "i18n_app.js", "furuno.js", "vdr.js", "gatehouse.js", "charts.js", "dsp.js", "review_state.js", "project.js", "media.js", "stream.js", "editor.js", "update.js", "local.js", "app.js")
 WORKER_MODULES = ("i18n.js", "i18n_core.js", "g726.js", "dsp.js", "worker.js")
 
 
@@ -132,7 +132,10 @@ def write_package(package: Path, payload: bytes, built_at: str) -> None:
 1. 先將 ZIP 完整解壓縮，不要在壓縮檔內直接執行。
 2. 用 Chrome 或 Edge 開啟「開啟VDR核聽工具.html」。不需安裝、不需 Python。
    右上角可切換繁體中文／English／日本語／简体中文，會記住選擇；不會改寫字幕或案件內容。
-3. 選單一 VDR 原始資料夾。瀏覽器的「上傳」只是讀取授權，檔案不會傳到網路。
+3. 選單一 VDR 原始資料夾。瀏覽器的「上傳」或「允許查看檔案」只是讀取授權，檔案不會傳到網路。
+   FURUNO VR-7000／7000S：選 Live Player 以 Furuno Format 抽取出的那一層資料夾（含 block 檔與 Track.txt）。
+   下次開啟時，開始畫面會列出「繼續：資料夾名稱」，按一下並允許，就用上次的時段重新開啟，
+   而且資料夾沒變動時不必把錄音整份重讀。共用電腦用完請清除暫存（見下方）。
    選用：開始畫面第 3 步可加 GateHouse AIS 與海圖圖層（航道、等深線、助導航設施、沉船等「SHP 版」ZIP）；
    海圖只在本機讀取，僅供參考，不是航行用海圖，圖資日期可能和事故日期不同。
 4. 按「開始載入」；地圖與底圖自動顯示。播放錄音，在右側打字，按 Enter 完成一句。
@@ -150,10 +153,10 @@ def write_package(package: Path, payload: bytes, built_at: str) -> None:
 底圖預設向國土測繪中心下載案件所在區域的圖磚；錄音和逐字稿不會上傳。
 敏感案件請在「開始載入」前把「地圖底圖」選成「不載入底圖」，工具會記住選擇。
 選錯資料夾或時段時，按畫面上方「換資料夾／時段」重選；未存入主檔的內容仍在瀏覽器暫存。
-共用電腦用完後，按頁尾「關於本工具」裡的「清除此瀏覽器的所有案件暫存」。
+共用電腦用完後，按頁尾「關於本工具」裡的「清除此瀏覽器的所有案件暫存」，記住的資料夾和錄音索引也會一併清除。
 右上角「檢查更新」可確認有沒有新版；只有按下時才會連線。有新版時按「下載新版」→「儲存檔案」，
 存到這個資料夾並取代「開啟VDR核聽工具.html」，之後開同一個檔就是新版。
-本工具不修改原始檔。G.726／AAC 依已實作格式讀取，不代表四款 JRC 機型均已實機驗證。
+本工具不修改原始檔。JRC G.726／AAC 與 FURUNO 抽取資料依已實作格式讀取，不代表各廠牌各機型均已實機驗證。
 遇到不支援格式請保留錯誤資訊交承辦人，不要自行改名或重編碼原始證據。
 缺段不是靜音證據；加強音僅供核聽。正式引用前請獨立校時並核對原廠播放。
 聽不清楚寫〔不明〕，不要補字。授權全文與版本在工具頁尾。

@@ -4,6 +4,8 @@
   'use strict';
   const I18N = typeof module !== 'undefined' && module.exports ? require('./i18n_core.js') : root.VDRI18n;
   const ui = (key, params) => I18N.t('core.' + key, params);
+  // FURUNO Live Player 抽取資料夾另由 furuno.js 讀取；這裡只負責分流。
+  const furuno = () => root.VDRFuruno || (typeof module !== 'undefined' && module.exports ? require('./furuno.js') : null);
 function coreError(key, params = {}) {
   const error = new Error(ui(key, params));
   error.i18nKey = 'core.' + key; error.i18nParams = { ...params };
@@ -73,9 +75,35 @@ function coreError(key, params = {}) {
     return sortIndex({ audio, logs, unsupportedLogs, skipped });
   }
 
+  // 只有錄音（G.726、AAC）與航行 Log 會被讀取；其他檔只列出路徑。走訪資料夾時據此決定哪些檔要開啟。
+  function jrcPath(path) {
+    const parts = String(path).split(/[\\/]/), name = parts[parts.length - 1];
+    const kind = (parts[parts.length - 3] || '').toLowerCase();
+    if (!FOLDER_RE.test(parts[parts.length - 2] || '')) return false;
+    return (kind === 'audio' && (AAC_RE.test(name) || AUDIO_RE.test(name))) || (kind === 'log' && LOG_RE.test(name));
+  }
+  function recognizedPath(path) { return jrcPath(path) || !!furuno()?.isFurunoPath(path); }
+  // 沿用先前完整讀過、且大小與修改時間都沒變的 AAC 記錄（呼叫端負責比對）。格式不完整就重新讀檔；
+  // 播放時每個記錄仍會重算 SHA-256 並和這裡的值比對。
+  function knownAac(known, e, channel) {
+    const k = known && typeof known.get === 'function' ? known.get(e.path) : null;
+    const ok = k && k.channel === channel && Number.isSafeInteger(k.start) && k.rate === (channel[0] === 'A' ? 16000 : 8000)
+      && Number.isSafeInteger(k.frames) && k.frames > 0 && k.duration === k.frames * 1024 / k.rate
+      && /^\d{16}$/.test(k.recordedTimestamp || '') && /^[0-9a-f]{64}$/.test(k.sha256 || '');
+    return ok ? k : null;
+  }
+
   // 讀取 AAC 的容器時間，不以資料夾分鐘猜測。逐檔驗證，不把音訊 payload 留在索引中。
   // onProgress(done, total)：每讀完一個 AAC 記錄回報一次；從光碟讀數千個檔要好幾分鐘，畫面需要進度。
-  async function indexEntries(entries, onProgress) {
+  // options.hash(buffer)：讀檔時順便算 SHA-256，之後算錄音識別碼不必再讀一次。
+  // options.known：Map(path → 先前的記錄與 SHA-256)，命中的檔不再讀取；result.reused 為沿用的數量。
+  async function indexEntries(entries, onProgress, options = {}) {
+    const fur = furuno();
+    if (fur && entries.some(e => fur.isBlockPath(e.path))) {
+      // 一次只讀一份錄音：FURUNO 區塊和 JRC 錄音／Log 同時出現就停止。
+      if (entries.some(e => jrcPath(e.path))) throw coreError('vdr.multipleRoots');
+      return fur.indexEntries(entries, onProgress, options);
+    }
     const legacy = [], modern = [], roots = new Set();
     for (const e of entries) {
       const parts = e.path.split(/[\\/]/), name = parts[parts.length - 1];
@@ -99,15 +127,24 @@ function coreError(key, params = {}) {
         Object.assign(f, { codec: 'g726', rate, duration: 60 });
       }
     }
+    let reused = 0;
     for (const [k, { e, parts, am }] of modern.entries()) {
-      if (!e.file?.arrayBuffer) throw coreError('vdr.aacRead', { path: e.path });
-      const rec = readAudioRecord(new Uint8Array(await e.file.arrayBuffer()), am[1].toUpperCase());
-      if (rec.codec !== 'aac') throw coreError('vdr.aacName', { path: e.path });
+      const channel = am[1].toUpperCase();
+      let rec = knownAac(options.known, e, channel), hash = rec ? rec.sha256 : null;
+      if (rec) reused++;
+      else {
+        if (!e.file?.arrayBuffer) throw coreError('vdr.aacRead', { path: e.path });
+        const buffer = await e.file.arrayBuffer();
+        rec = readAudioRecord(new Uint8Array(buffer), channel);
+        if (rec.codec !== 'aac') throw coreError('vdr.aacName', { path: e.path });
+        if (options.hash) hash = await options.hash(buffer);
+      }
       (result.audio[rec.channel] ||= []).push({ start: rec.start, name: parts[parts.length - 1], folder: parts[parts.length - 2],
-        path: e.path, file: e.file, size: e.size ?? e.file.size, codec: rec.codec, rate: rec.rate,
-        duration: rec.duration, frames: rec.frames, recordedTimestamp: rec.recordedTimestamp });
+        path: e.path, file: e.file, size: e.size ?? e.file?.size, codec: 'aac', rate: rec.rate,
+        duration: rec.duration, frames: rec.frames, recordedTimestamp: rec.recordedTimestamp, ...(hash ? { sha256: hash } : {}) });
       onProgress?.(k + 1, modern.length);
     }
+    result.reused = reused;
     return sortIndex(result);
   }
 
@@ -298,6 +335,31 @@ function coreError(key, params = {}) {
   const T = (b, a, n) => { let o = ''; for (let k = 0; k + 6 <= n && a + k + 6 <= b.length; k += 6) o += TXT[U(b, a + k, 6)]; return o.replace(/@/g, '').trim(); };
 
   // 回傳 {positions:{mmsi:[[tMs,lat,lon,sog,cog,hdg|null,own]]}, statics:{mmsi:{name,callsign,A,B,C,D,own}}, ownMmsi}
+  // 資料流清單：每個來源（JRC 埠號；FURUNO c＝序列埠、d＝網路感測器）實際收到哪些句子、幾筆、時間範圍、
+  // 檢查碼不符幾筆。只統計，不解讀內容。uses＝本工具拿這些句子做什麼（對應 navSeries 與 decodeAis）。
+  const USES = { GGA: ['position'], GNS: ['position'], RMC: ['position', 'sog'], VTG: ['sog'], HDT: ['heading'], THS: ['heading'],
+    VBW: ['stw'], VHW: ['stw'], ZDA: ['clock'], VDM: ['ais'], VDO: ['ais'] };
+  const sentenceType = (s) => { const m = /^[$!]([A-Z0-9]{1,8})(?=[,*]|$)/.exec(s); return m ? m[1] : null; };
+  const sentenceUses = (type) => type[0] === 'P' || type.length !== 5 ? [] : USES[type.slice(2)] || [];
+  const portOrder = (p) => p == null ? ['~', 0] : typeof p === 'number' ? ['', p] : [String(p).replace(/\d+$/, ''), +(/\d+$/.exec(String(p)) || [0])[0]];
+  function streamSummary(records) {
+    const by = new Map();
+    for (const r of records) {
+      if (!Number.isFinite(r.t) || typeof r.s !== 'string') continue;
+      const key = r.port == null ? '' : typeof r.port + ':' + r.port;
+      let o = by.get(key);
+      if (!o) by.set(key, o = { port: r.port ?? null, count: 0, first: r.t, last: r.t, types: new Map(), bad_checksum: 0, unrecognized: 0 });
+      o.count++; if (r.t < o.first) o.first = r.t; if (r.t > o.last) o.last = r.t;
+      const type = sentenceType(r.s);
+      if (!type) { o.unrecognized++; continue; }
+      o.types.set(type, (o.types.get(type) || 0) + 1);
+      if (r.s.includes('*') && !checksumOk(r.s)) o.bad_checksum++;
+    }
+    return [...by.values()].map(o => ({ ...o, types: [...o.types].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)),
+      uses: [...new Set([...o.types.keys()].flatMap(sentenceUses))] }))
+      .sort((a, b) => { const x = portOrder(a.port), y = portOrder(b.port); return x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : x[1] - y[1]; });
+  }
+
   function decodeAis(records) {
     const pos = {}, st = {}, parts = new Map();
     const ownCount = {};
@@ -348,7 +410,7 @@ function coreError(key, params = {}) {
     return { positions: pos, statics: st, ownMmsi };
   }
 
-  const api = { classify, indexEntries, readAudioRecord, parseAudioRecord, inferRate, parseLog, navSeries, decodeAis, stats, checksumOk };
+  const api = { classify, indexEntries, recognizedPath, readAudioRecord, parseAudioRecord, inferRate, parseLog, navSeries, decodeAis, stats, checksumOk, streamSummary, sentenceUses };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.VDR = api;
 })(typeof self !== 'undefined' ? self : this);

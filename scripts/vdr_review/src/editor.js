@@ -108,7 +108,7 @@ function validateTranscriptionReceipt(data,recordingId,channels){
  if(!object(data)||data.kind!=='vdr-transcription-export'||data.version!==1)throw editorError('receiptUnsupported');
  if(!hash.test(recordingId||'')||!hash.test(data.recording_id||'')||data.recording_id.toLowerCase()!==recordingId.toLowerCase())
   throw editorError('receiptForeign');
- if(typeof data.channel!=='string'||! /^[AC][1-9][0-9]?$/.test(data.channel)||!Array.isArray(channels)||!channels.includes(data.channel))
+ if(typeof data.channel!=='string'||! /^[ACMV][1-9][0-9]?$/.test(data.channel)||!Array.isArray(channels)||!channels.includes(data.channel))
   throw editorError('receiptChannelMissing');
  const start=receiptUtc(data.source_start_utc,'sourceStart'),end=receiptUtc(data.source_end_utc,'sourceEnd');
  if(end<=start)throw editorError('receiptRangeInvalid');
@@ -881,7 +881,7 @@ $('imSug').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)
  SUG=d;if(!cacheOff)try{localStorage.setItem(SKEY,JSON.stringify(d))}catch(_){}flash(()=>tr('suggestionsImported',{count:n,method:d.method||''}));render()};
 // Removes this recording's browser copies and stops writing new ones until the page is reloaded.
 function stopCache(){cacheOff=true;for(const k of [KEY,SKEY,...(ctx.legacy||[]).flatMap(L=>[L.key,L.key+':extra'])]){try{localStorage.removeItem(k)}catch(_){}}status();}
-$('edclearcache').onclick=()=>{finishCompose();if(!confirm(tr('clearCacheConfirm',{unsaved:files.dirty()?tr('clearCacheUnsaved'):''})))return;stopCache();flash(()=>tr('cacheCleared'));};
+$('edclearcache').onclick=()=>{finishCompose();if(!confirm(tr('clearCacheConfirm',{unsaved:files.dirty()?tr('clearCacheUnsaved'):''})))return;stopCache();if(typeof ctx.forgetLocal==='function')ctx.forgetLocal();flash(()=>tr('cacheCleared'));};
 $('edreset').onclick=()=>{finishCompose();if(!cues().length){flash(()=>tr('channelEmpty'));return}if(confirm(tr('clearConfirm',{channel:sel.value}))){snap();state[sel.value]=[];active=null;render();save()}};
 $('exWav').onclick=async()=>{const button=$('exWav');button.disabled=true;flash(()=>tr('audioBusy'));
  try{await ctx.exportWav(sel.value);flash(()=>tr('audioDone'));}

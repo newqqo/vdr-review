@@ -92,7 +92,10 @@ details.files summary{cursor:pointer;color:var(--mut);font-size:13px}details.fil
 kbd{border:1px solid #cdd8d5;border-bottom-width:2px;border-radius:3px;padding:0 4px;font-size:11px;background:#fff}
 .tc{border:1px solid #e8a317;background:#fff8e6;color:#8a5a00;border-radius:999px;padding:0 10px;font-size:13px;cursor:pointer}.tc.ok{border-color:#2f9e44;background:#ebf8ee;color:#22753a}
 #tcpanel{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13.5px;background:#fff8e6;border:1px solid #f0d9a0;border-radius:6px;padding:6px 10px;margin:4px 0}#tcpanel[hidden]{display:none}
-#datast{font-size:13.5px;margin:4px 0}#datast .chip{margin:0 2px}.warn{color:#b35c00}
+#radarGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px}.radar-unit{margin:0;min-width:0}.radar-unit figcaption{font-size:13px}.radar-unit img{display:block;width:100%;aspect-ratio:16/10;object-fit:contain;background:#0e1a1d;border-radius:4px;cursor:zoom-in}.radar-unit img[hidden]{display:none}.radar-state{min-height:1.4em}
+#radarDialog{max-width:96vw;max-height:96vh;padding:8px;border:1px solid var(--grid);border-radius:8px}#radarDialog::backdrop{background:#000a}#radarBig{display:block;max-width:calc(96vw - 24px);max-height:calc(96vh - 80px);object-fit:contain;margin:0 auto}
+#digitalList{font-size:13px;overflow-x:auto}table.digital tr.cur{background:#e3f2ef}table.digital .etime{white-space:nowrap}
+#datast{font-size:13.5px;margin:4px 0}#streamList{font-size:13px;margin:4px 0;overflow-x:auto}#streamList h3{font-size:13.5px;margin:10px 0 2px}#streamList p,#streamList ul{margin:2px 0}table.streams{border-collapse:collapse}table.streams th,table.streams td{text-align:left;vertical-align:top;padding:2px 8px;border-bottom:1px solid #e3e3e3}table.streams td:nth-child(3){max-width:520px}#datast .chip{margin:0 2px}.warn{color:#b35c00}
 details#about{margin-top:18px}details#about pre{max-height:240px;overflow:auto;background:#f3f6f5;padding:8px;font-size:11.5px;white-space:pre-wrap}
 .bigbtn{display:inline-block;background:var(--acc);color:#fff;border:0;border-radius:8px;padding:8px 18px;font-size:inherit;font-weight:700;cursor:pointer;margin:6px 10px 4px 0}.bigbtn:hover{background:var(--acc);filter:brightness(1.08)}
 .chartpick{margin-top:8px}.btn2{display:inline-block;border:1px solid var(--acc);color:var(--acc);border-radius:8px;padding:5px 14px;font-size:inherit;cursor:pointer;margin:6px 10px 4px 0;background:#fff}.bigbtn:disabled,.btn2:disabled{opacity:.6;cursor:default;filter:none}
@@ -104,7 +107,7 @@ details.menu>summary::-webkit-details-marker{display:none}
 details.menu>div{position:absolute;z-index:1000;right:0;top:28px;background:#fff;border:1px solid var(--grid);border-radius:8px;box-shadow:0 6px 18px rgba(0,0,0,.12);padding:6px;display:flex;flex-direction:column;gap:4px;min-width:230px}
 details.menu>div button{text-align:left;font-size:13.5px;border:0;background:#fff;padding:5px 8px;border-radius:5px;cursor:pointer}details.menu>div button:hover{background:#eef3f2}
 body:not(.editing) .adv{display:none!important}body.editing .simple-only{display:none!important}
-.legend{font-size:12.5px;color:var(--mut)}.sw{display:inline-block;width:14px;height:10px;margin:0 4px 0 10px;vertical-align:middle}
+.recent{margin-top:8px}.recentrow{margin:4px 0}.legend{font-size:12.5px;color:var(--mut)}.sw{display:inline-block;width:14px;height:10px;margin:0 4px 0 10px;vertical-align:middle}
 </style></head><body><main>
 <header class="app-header"><h1 data-i18n="app.title">VDR 核聽工具</h1><div class="app-tools"><button id="updateAction" class="pbtn" data-i18n="update.check">檢查更新</button><label>🌐 <select id="uiLanguage" aria-label="介面語言" data-i18n-aria-label="ui.language"><option value="zh-TW">繁體中文</option><option value="en">English</option><option value="ja">日本語</option><option value="zh-CN">简体中文</option></select></label></div></header>
 <div id="updatePanel" class="bar note" hidden><span id="updateStatus" role="status"></span><a id="updateNotes" target="_blank" rel="noopener noreferrer" data-i18n="update.notes" hidden>查看更新內容</a><button id="updateDownload" class="pbtn" data-i18n="update.download" hidden>下載新版</button><button id="updateSave" class="pbtn" data-i18n="update.save" hidden>儲存檔案</button></div>
@@ -113,7 +116,8 @@ body:not(.editing) .adv{display:none!important}body.editing .simple-only{display
 <section id="loadpane" class="card">
  <h2 data-i18n="ui.start">開始</h2>
  <div class="step"><div class="num">1</div><div><b data-i18n="ui.openRecording">開啟錄音</b><br>
-  <button type="button" id="fdirBtn" class="bigbtn" title="選擇含 Audio／Log 或 Internal_Storage 的單一 VDR 資料夾；只讀取本機原檔" data-i18n-title="ui.folderHint" data-i18n="ui.chooseFolder">📁 選擇 VDR 資料夾</button><input type="file" id="fdir" webkitdirectory multiple hidden> <span class="note" data-i18n="ui.folderSpeedHint">光碟或隨身碟讀取很慢，請先把整個 VDR 資料夾複製到電腦硬碟再選。</span>
+  <button type="button" id="fdirBtn" class="bigbtn" title="選擇含 Audio／Log 或 Internal_Storage 的單一 VDR 資料夾，或 FURUNO Live Player 抽取出的資料夾（含 block 檔與 Track.txt）；只讀取本機原檔" data-i18n-title="ui.folderHint" data-i18n="ui.chooseFolder">📁 選擇 VDR 資料夾</button><input type="file" id="fdir" webkitdirectory multiple hidden> <span class="note" data-i18n="ui.folderSpeedHint">光碟或隨身碟讀取很慢，請先把整個 VDR 資料夾複製到電腦硬碟再選。</span>
+  <div id="recentFolders" class="recent" hidden></div>
   <div class="progress" id="dirprog" hidden><div id="dirbar"></div></div><div id="dirsum" class="sum" hidden></div></div></div>
  <div class="step"><div class="num">2</div><div><b data-i18n="ui.timeWindow">選擇時段</b>
   <div class="set"><label><span data-i18n="ui.date">日期</span> <input id="evtdate" type="date"></label><label><span data-i18n="ui.eventTimeOptional">事故時間（選填）</span> <input id="evt" size="8" placeholder="例：18:43" data-i18n-placeholder="ui.eventTimeExample"></label>
@@ -154,6 +158,7 @@ body:not(.editing) .adv{display:none!important}body.editing .simple-only{display
 <audio id="au" preload="auto" hidden></audio>
 <button id="dataalert" class="pbtn warn" hidden></button>
 <details id="dataDetails" class="secondary"><summary data-i18n="ui.recordingStatus">錄音資料狀態</summary><div id="datast"></div></details>
+<details id="streamDetails" class="secondary"><summary data-i18n="ui.streamList">資料流清單</summary><div id="streamList"></div></details>
 <div class="wrap workbench"><div class="left" id="navigationPane" data-always-visible="true" aria-label="船舶航跡" data-i18n-aria-label="ui.vesselTracks">
 <div id="map"></div><div id="mapstatus" role="status"></div><div class="note" id="tilest" hidden></div>
 <details id="waveDetails" open><summary data-i18n="wave.title">聲道波形</summary>
@@ -163,6 +168,8 @@ body:not(.editing) .adv{display:none!important}body.editing .simple-only{display
   <div id="edwaveRows"><canvas id="edwave" class="wave-canvas"></canvas></div>
  </div>
 </details>
+<details id="radarDetails" class="secondary" open hidden><summary data-i18n="ui.radarTitle">雷達畫面</summary><div id="radarGrid"></div><div class="note" data-i18n="ui.radarNote">每 15 秒存一張雷達顯示器的整個畫面，顯示播放位置當下或之前最近的一張；點圖放大。畫面上的數值是雷達當時的顯示，不是本工具計算。</div></details>
+<details id="digitalDetails" class="secondary" hidden><summary><span data-i18n="ui.digitalTitle">數位輸入變化</span> <span id="digitalCount"></span></summary><div id="digitalList"></div></details>
 <details id="navigationDetails" class="secondary"><summary data-i18n="ui.navigationSettings">航行資料／設定</summary>
 <div class="vals"><span id="vsog"></span><span id="vstw"></span><span id="vhdg"></span><span id="dist"></span></div>
 <div class="bar"><button type="button" id="fchartAddBtn" data-i18n="ui.addCharts">加入海圖圖層（SHP ZIP）</button><input type="file" id="fchartAdd" accept=".zip" multiple hidden> <span id="chartaddsum" class="note" role="status"></span></div>
@@ -236,15 +243,16 @@ body:not(.editing) .adv{display:none!important}body.editing .simple-only{display
  <div class="set"><label><span data-i18n="ui.channel">聲道</span> <select id="exportChannel"></select></label><label><span data-i18n="ui.begin">開始</span> <input id="exportStart" size="19" aria-label="匯出開始日期時間" data-i18n-aria-label="ui.exportStartAria"></label><label><span data-i18n="ui.end">結束</span> <input id="exportEnd" size="19" aria-label="匯出結束日期時間" data-i18n-aria-label="ui.exportEndAria"></label><button id="exportRange" class="pbtn" data-i18n="srt.exportSegment">匯出片段</button><button id="exportWhole" class="pbtn" data-i18n="srt.exportWhole">匯出整份錄音</button></div>
  <div class="bar"><button id="imSrtBtn" class="pbtn" data-i18n="srt.import">匯入 SRT</button><input type="file" id="imSrt" accept=".srt" hidden><span id="exportstatus" class="note" role="status"></span></div>
 </details>
+<dialog id="radarDialog" aria-label="雷達畫面" data-i18n-aria-label="ui.radarTitle"><img id="radarBig" alt=""><div class="bar"><span id="radarBigCap" class="note"></span><button id="radarClose" type="button" data-i18n="ui.close">關閉</button></div></dialog>
 </section>
 <details id="about"><summary class="note" data-i18n="ui.about">關於本工具／授權</summary><div class="note">
  <p><span data-i18n="ui.version">版本：</span><span id="buildinfo"></span> · <span data-i18n="ui.sourceIncluded">原始碼包含在本 HTML 內，可直接檢視或修改。</span></p>
  <p><button id="clearCaches" type="button" data-i18n="ui.clearCaches">清除此瀏覽器的所有案件暫存</button> <span id="cachemsg" role="status"></span><br><span data-i18n="ui.clearCachesNote">共用電腦用完後可按此清除。不影響已存的案件主檔，也不清除語言等偏好。</span></p>
  <p data-i18n="ui.aboutScope">本機輔助核聽工具，不是原廠播放器或鑑定結果。錄音、逐字稿不會自動上傳；底圖會連網。正式引用前，請以原廠播放或獨立時鐘核對。</p>
- <p data-i18n="ui.aboutFormats">支援已實作的 JRC G.726／AAC 格式，不代表 1800／1850／1900／1950 全機型已經實機驗證。聲音活動僅供定位，不代表音量、講者或確定發話；灰底未分析，斜線缺段。</p>
+ <p data-i18n="ui.aboutFormats">支援已實作的 JRC G.726／AAC 格式，以及 FURUNO VR-7000／7000S 以 Live Player 抽取的資料（Furuno Format），不代表 JRC 1800／1850／1900／1950 或 FURUNO 各機型、各韌體都已經實機驗證。聲音活動僅供定位，不代表音量、講者或確定發話；灰底未分析，斜線缺段。</p>
  <p data-i18n="ui.aboutTyping">開始輸入時記錄起點；Enter 完成一句，Shift+Enter 換行。點字幕跳播；已在文字框時可直接改字。選句後可拖波形起迄線，進階工具不限制快捷鍵。</p>
  <p data-i18n="ui.aboutSrt">匯出 ZIP 包含 WAV 和轉錄時間對照 JSON，可交給任何支援 SRT 的轉錄工具。匯入 SRT 時選同次對照檔。瀏覽器暫存不是正式存檔，請儲存案件主檔。</p>
- <p data-i18n="ui.aboutChannels">聲道名稱依 JRC 手冊推定（A1＝MIC 1–2、A2＝MIC 3–4；C1＝VHF 1–2），不代表已確認實際麥克風位置。</p>
+ <p data-i18n="ui.aboutChannels">聲道名稱依 JRC 手冊推定（A1＝MIC 1–2、A2＝MIC 3–4；C1＝VHF 1–2），不代表已確認實際麥克風位置。FURUNO 依錄音內的設定命名（M＝MIC、V＝VHF），位置為設定中填寫的文字。</p>
  <p data-i18n="ui.appLicense">本工具原創程式碼依 MIT 授權提供。</p><pre>/*LICENSE_MIT*/</pre>
  <p data-i18n="ui.aboutDecoder">G.726 解碼器移植自 FFmpeg libavcodec/g726.c（Copyright (c) 2004 Roman Shaposhnik；FFmpeg 7.1），改寫為 JavaScript 並依 VDR 分鐘檔逐檔重設，依 GNU LGPL 2.1 或更新版本授權。</p>
  <pre>/*LICENSE_LGPL*/</pre>

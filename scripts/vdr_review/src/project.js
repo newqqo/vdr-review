@@ -16,7 +16,7 @@ function coreError(key, params = {}) {
   if (paramKeys) error.i18nParamKeys = paramKeys;
   return error;
 }
-const HASH = /^[0-9a-f]{64}$/i, CHANNEL = /^[AC][1-9][0-9]?$/;
+const HASH = /^[0-9a-f]{64}$/i, CHANNEL = /^[ACMV][1-9][0-9]?$/;
 const FORBIDDEN = new Set(['__proto__', 'constructor', 'prototype']);
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 function fail(key, params) { throw coreError(key, params); }

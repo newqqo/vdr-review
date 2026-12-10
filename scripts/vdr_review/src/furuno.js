@@ -1,0 +1,627 @@
+// FURUNO VR-7000／7000S：Live Player「Furuno Format」抽取資料夾。依已觀察的實例實作；格式不符即停止，不猜測，
+// 也不代表各機型、各韌體版本都已實機驗證。
+// 結構：block.<軌>.<編號>[.gz]＝每 15 秒一個 gzip 壓縮的 tar，內含 audio<n>（Ogg Vorbis，立體聲＝兩個輸入）、
+// serial（每行自帶 UTC 時間的 NMEA）、configure（設定 XML）等，tar 內每個檔名都接 .<編號>。
+// Track.txt：<編號>,<軌>,<區塊起點 Unix 秒>。VdrCheckList.dat：每區塊 48 bytes 檔名＋16 bytes 該區塊檔的 MD5。
+// VdrCheckFile.dat：Track.txt、TrackInfo.txt、VdrCheckList.dat、viewerConfig.dat 四個 MD5。
+// 每對輸入是一個不中斷的 Vorbis 編碼器，每 15 秒在 Ogg 頁邊界切檔並重放三個標頭封包：單獨解碼一檔會少開頭 512 個樣本，
+// 所以解碼時先接上前一檔的最後一個封包。時間上依樣本數連續排列，再整段平移到每個切點都不晚於其區塊時間
+// （實例中各麥克風以此排列後的互相關延遲與預測相差約 16 ms，未平移則差到數百 ms）。
+(function (root) {
+'use strict';
+const I18N = typeof module !== 'undefined' && module.exports ? require('./i18n_core.js') : root.VDRI18n;
+const ui = (key, params) => I18N.t('core.' + key, params);
+function coreError(key, params = {}) {
+  const error = new Error(ui(key, params));
+  error.i18nKey = 'core.' + key; error.i18nParams = { ...params };
+  return error;
+}
+
+const BLOCK_RE = /^block\.(\d{1,6})\.(\d{1,15})(\.gz)?$/i;
+const META = ['track.txt', 'trackinfo.txt', 'vdrchecklist.dat', 'vdrcheckfile.dat', 'viewerconfig.dat'];
+const CHECKED = ['track.txt', 'trackinfo.txt', 'vdrchecklist.dat', 'viewerconfig.dat'];
+const BLOCK_MS = 15000;
+const MAX_SPREAD_S = 1.5;          // 一段連續音訊的切點相對區塊時間的總擺動；實例最多約 0.6 秒
+const MAX_MISSING = 1024;          // 解碼少於 Ogg 宣告的樣本數上限（單獨解碼時為 512）
+const MAX_CHUNK_S = 20;
+const LINE_RE = /^([^|]*)\|(\d{2})\/(\d{2})\/(\d{4}) (\d{2}):(\d{2}):(\d{2})\.(\d{3}) (.*)$/;
+
+const nameOf = (path) => { const p = String(path).split(/[\\/]/); return p[p.length - 1]; };
+const folderOf = (path) => String(path).split(/[\\/]/).slice(0, -1).join('/');
+function isFurunoPath(path) { const n = nameOf(path); return BLOCK_RE.test(n) || META.includes(n.toLowerCase()); }
+const isBlockPath = (path) => BLOCK_RE.test(nameOf(path));
+const hex = (bytes) => Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+const latin1 = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode(...bytes.subarray(i, i + 8192)); return s; };
+
+function strictUtc(year, month, day, hour, minute, second, ms) {
+  if (![year, month, day, hour, minute, second, ms].every(Number.isInteger) || year < 1000 || month < 1 || month > 12
+      || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 59 || ms > 999) return null;
+  const t = Date.UTC(year, month - 1, day, hour, minute, second, ms), d = new Date(t);
+  return d.getUTCFullYear() === year && d.getUTCMonth() === month - 1 && d.getUTCDate() === day ? t : null;
+}
+
+// ---- MD5（RFC 1321）：只用來比對 FURUNO 自己的檢查檔；證據識別仍用 SHA-256 ----
+const MD5_K = Int32Array.from({ length: 64 }, (_, i) => Math.floor(Math.abs(Math.sin(i + 1)) * 4294967296));
+const MD5_R = [7, 12, 17, 22, 5, 9, 14, 20, 4, 11, 16, 23, 6, 10, 15, 21];
+function md5(bytes) {
+  const n = bytes.length, total = (Math.floor((n + 8) / 64) + 1) * 64, buf = new Uint8Array(total);
+  buf.set(bytes); buf[n] = 0x80;
+  const dv = new DataView(buf.buffer), bits = n * 8;
+  dv.setUint32(total - 8, bits >>> 0, true); dv.setUint32(total - 4, Math.floor(bits / 4294967296), true);
+  let a0 = 0x67452301, b0 = 0xefcdab89 | 0, c0 = 0x98badcfe | 0, d0 = 0x10325476;
+  const M = new Int32Array(16);
+  for (let off = 0; off < total; off += 64) {
+    for (let i = 0; i < 16; i++) M[i] = dv.getInt32(off + i * 4, true);
+    let A = a0, B = b0, C = c0, D = d0;
+    for (let i = 0; i < 64; i++) {
+      let F, g;
+      if (i < 16) { F = (B & C) | (~B & D); g = i; }
+      else if (i < 32) { F = (D & B) | (~D & C); g = (5 * i + 1) & 15; }
+      else if (i < 48) { F = B ^ C ^ D; g = (3 * i + 5) & 15; }
+      else { F = C ^ (B | ~D); g = (7 * i) & 15; }
+      const r = MD5_R[(i >> 4) * 4 + (i & 3)], x = (A + F + MD5_K[i] + M[g]) | 0;
+      A = D; D = C; C = B; B = (B + ((x << r) | (x >>> (32 - r)))) | 0;
+    }
+    a0 = (a0 + A) | 0; b0 = (b0 + B) | 0; c0 = (c0 + C) | 0; d0 = (d0 + D) | 0;
+  }
+  const out = new Uint8Array(16), ov = new DataView(out.buffer);
+  ov.setInt32(0, a0, true); ov.setInt32(4, b0, true); ov.setInt32(8, c0, true); ov.setInt32(12, d0, true);
+  return hex(out);
+}
+
+// ---- gzip＋tar ----
+async function gunzip(bytes, path) {
+  try {
+    const stream = new root.Blob([bytes]).stream().pipeThrough(new root.DecompressionStream('gzip'));
+    return new Uint8Array(await new root.Response(stream).arrayBuffer());
+  } catch (e) { throw coreError('furuno.gzip', { path }); }
+}
+function untar(bytes, path) {
+  const members = new Map(), field = (h, a, n) => latin1(h.subarray(a, a + n)).replace(/\0.*$/s, '');
+  for (let o = 0; ; ) {
+    if (o === bytes.length) break;
+    if (o + 512 > bytes.length) throw coreError('furuno.tar', { path });
+    const h = bytes.subarray(o, o + 512);
+    if (h.every(b => b === 0)) break;
+    let sum = 0; for (let i = 0; i < 512; i++) sum += i >= 148 && i < 156 ? 32 : h[i];
+    const declared = parseInt(field(h, 148, 8).trim(), 8), size = parseInt(field(h, 124, 12).trim() || '0', 8), type = h[156];
+    if (declared !== sum || !Number.isSafeInteger(size) || size < 0 || o + 512 + size > bytes.length) throw coreError('furuno.tar', { path });
+    const prefix = field(h, 257, 6) === 'ustar' ? field(h, 345, 155) : '', name = (prefix ? prefix + '/' : '') + field(h, 0, 100);
+    if (type === 0 || type === 0x30) members.set(name, bytes.subarray(o + 512, o + 512 + size));
+    o += 512 + Math.ceil(size / 512) * 512;
+  }
+  return members;
+}
+// tar 內每個檔名都是「名稱.區塊編號」；編號不符就不是這個區塊的內容。
+async function readBlock(bytes, path, id) {
+  const members = new Map();
+  for (const [name, data] of untar(await gunzip(bytes, path), path)) {
+    const m = /^([a-z0-9_]+)\.(\d{1,15})$/i.exec(name);
+    if (!m) continue; // 不認得的內容不讀
+    if (+m[2] !== id || members.has(m[1])) throw coreError('furuno.member', { path, name });
+    members.set(m[1], data);
+  }
+  return members;
+}
+
+// ---- Ogg ----
+const CRC = (() => { const t = new Uint32Array(256); for (let i = 0; i < 256; i++) { let r = i << 24; for (let k = 0; k < 8; k++) r = r & 0x80000000 ? (r << 1) ^ 0x04c11db7 : r << 1; t[i] = r >>> 0; } return t; })();
+function oggCrc(bytes) { let c = 0; for (let i = 0; i < bytes.length; i++) c = ((c << 8) ^ CRC[((c >>> 24) ^ bytes[i]) & 255]) >>> 0; return c; }
+function oggPages(bytes, path) {
+  const pages = [], dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  for (let o = 0; o < bytes.length;) {
+    const bad = () => { throw coreError('furuno.ogg', { path, position: o }); };
+    if (o + 27 > bytes.length || bytes[o] !== 0x4f || bytes[o + 1] !== 0x67 || bytes[o + 2] !== 0x67 || bytes[o + 3] !== 0x53 || bytes[o + 4] !== 0) bad();
+    const nseg = bytes[o + 26], lace = bytes.subarray(o + 27, o + 27 + nseg);
+    if (o + 27 + nseg > bytes.length) bad();
+    let size = 0; for (const l of lace) size += l;
+    const end = o + 27 + nseg + size;
+    if (end > bytes.length) bad();
+    const page = bytes.slice(o, end); page[22] = page[23] = page[24] = page[25] = 0;
+    if (oggCrc(page) !== dv.getUint32(o + 22, true)) bad();
+    const lo = dv.getUint32(o + 6, true), hi = dv.getInt32(o + 10, true);
+    pages.push({ o, end, htype: bytes[o + 5], gran: hi * 4294967296 + lo, serial: dv.getUint32(o + 14, true),
+      seq: dv.getUint32(o + 18, true), lace, body: bytes.subarray(o + 27 + nseg, end) });
+    o = end;
+  }
+  return pages;
+}
+function packetsOf(pages) {
+  const out = []; let parts = [];
+  pages.forEach((p, k) => {
+    let off = 0;
+    for (const l of p.lace) {
+      parts.push(p.body.subarray(off, off + l)); off += l;
+      if (l < 255) {
+        const n = parts.reduce((s, x) => s + x.length, 0), pkt = new Uint8Array(n);
+        let w = 0; for (const x of parts) { pkt.set(x, w); w += x.length; }
+        out.push({ data: pkt, page: k }); parts = [];
+      }
+    }
+  });
+  return out;
+}
+// 只讀標頭與頁框：聲道數、取樣率、標頭頁數、最後的 granule（本檔宣告的樣本數）。
+function oggInfo(bytes, path) {
+  const pages = oggPages(bytes, path), packets = packetsOf(pages), id = packets[0]?.data;
+  const bad = () => { throw coreError('furuno.vorbis', { path }); };
+  if (!pages.length || !(pages[0].htype & 2) || pages.some(p => p.serial !== pages[0].serial) || packets.length < 4 || !id
+      || id.length !== 30 || id[0] !== 1 || latin1(id.subarray(1, 7)) !== 'vorbis' || !(id[29] & 1)) bad();
+  const dv = new DataView(id.buffer, id.byteOffset, id.byteLength);
+  if (dv.getUint32(7, true) !== 0 || packets[1].data[0] !== 3 || packets[2].data[0] !== 5) bad();
+  const headerPages = packets[2].page + 1, last = pages[pages.length - 1];
+  if (headerPages >= pages.length || pages.slice(0, headerPages).some(p => p.gran !== 0) || (pages[headerPages].htype & 1)) bad();
+  const channels = id[11], rate = dv.getUint32(12, true), granule = last.gran;
+  const lastLace = last.lace[last.lace.length - 1];
+  if (!Number.isSafeInteger(granule) || granule <= 0 || granule > MAX_CHUNK_S * rate) bad();
+  return { channels, rate, granule, headerPages, pages, packets, header: bytes.subarray(0, pages[headerPages].o), complete: lastLace !== undefined && lastLace < 255 };
+}
+function page({ htype, gran, serial, seq, lace, body }) {
+  const out = new Uint8Array(27 + lace.length + body.length), dv = new DataView(out.buffer);
+  out.set([0x4f, 0x67, 0x67, 0x53, 0, htype]);
+  dv.setUint32(6, gran >>> 0, true); dv.setInt32(10, Math.floor(gran / 4294967296), true);
+  dv.setUint32(14, serial, true); dv.setUint32(18, seq, true); out[26] = lace.length;
+  out.set(lace, 27); out.set(body, 27 + lace.length); dv.setUint32(22, oggCrc(out), true);
+  return out;
+}
+// 本檔的標頭＋前一檔最後一個封包（granule 0，解碼器丟棄它的輸出）＋本檔的音訊頁：解碼後的長度就是本檔宣告的樣本數。
+function stitch(cur, prevPacket) {
+  const parts = [cur.header], serial = cur.pages[0].serial;
+  let seq = cur.pages[cur.headerPages - 1].seq + 1;
+  const lace = []; for (let n = prevPacket.length; ; n -= 255) { lace.push(Math.min(n, 255)); if (n < 255) break; }
+  if (lace.length > 255) return null;
+  parts.push(page({ htype: 0, gran: 0, serial, seq: seq++, lace: Uint8Array.from(lace), body: prevPacket }));
+  for (const p of cur.pages.slice(cur.headerPages)) parts.push(page({ htype: p.htype, gran: p.gran, serial, seq: seq++, lace: p.lace, body: p.body }));
+  const out = new Uint8Array(parts.reduce((s, x) => s + x.length, 0));
+  let w = 0; for (const x of parts) { out.set(x, w); w += x.length; }
+  return out;
+}
+const sameBytes = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+const sameHeaders = (a, b) => [0, 1, 2].every(i => sameBytes(a.packets[i].data, b.packets[i].data));
+const utf8 = (s) => new TextEncoder().encode(s);
+
+// ---- 設定（configure 的 Audio 類別）----
+const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+const unxml = (s) => s.replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (_, e) => e[0] === '#' ? String.fromCodePoint(e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : +e.slice(1)) : ENT[e.toLowerCase()]);
+function categorySection(text, id) {
+  const a = text.indexOf('<category id="' + id + '">');
+  if (a < 0) return null;
+  const b = text.indexOf('</category>', a);
+  return b < 0 ? null : text.slice(a, b);
+}
+const audioSection = (text) => categorySection(text, 'Audio');
+const attrsOf = (s) => Object.fromEntries([...s.matchAll(/(\w+)="([^"]*)"/g)].map(a => [a[1], unxml(a[2])]));
+function channelsOf(section) {
+  const out = [];
+  for (const m of (section || '').matchAll(/<channel\s+([^>]*)>([\s\S]*?)<\/channel>/g)) {
+    const params = {};
+    for (const p of m[2].matchAll(/<parameter\s+([^>]*?)\/?>/g)) { const a = attrsOf(p[1]); if (a.name != null) params[a.name] = a.value ?? ''; }
+    out.push({ attrs: attrsOf(m[1]), params });
+  }
+  return out;
+}
+// 回傳每個輸入一筆：{id:'M1'|'V1', kind, number, input, position, category, member:'audio<n>', side:0|1, rate, cid}
+function parseConfig(section, path) {
+  const bad = (key = 'furuno.config', params = {}) => { throw coreError(key, { path, ...params }); };
+  if (!section) bad();
+  const out = [], used = new Set();
+  for (const { attrs, params } of channelsOf(section)) {
+    const cid = +attrs.id;
+    if (!Number.isInteger(cid) || cid < 1 || cid > 16) bad();
+    if (attrs.validity !== 'true' || params.Active !== 'true') continue;
+    if (!/^oggvorbis$/i.test(params.Codec || '')) bad('furuno.codec', { channel: cid, codec: params.Codec || '' });
+    const rate = /^(\d{4,6})\s*Hz$/i.exec(params['Sampling Frequency'] || '');
+    if (!rate) bad();
+    const delay = (params['Delay Offset(ms)'] ?? '0').trim();
+    if (delay !== '' && delay !== '0') bad('furuno.delay', { channel: cid, delay });
+    const inputs = (params['Input Type'] || '').split('/').map(s => s.trim()), positions = [params['MIC 1/3/5/7 Position'], params['MIC 2/4/6/8 Position']];
+    if (inputs.length !== 2) bad();
+    inputs.forEach((input, side) => {
+      const n = /^(MIC|VHF)\s*0*(\d{1,2})$/i.exec(input);
+      if (!n || +n[2] < 1) bad('furuno.channelName', { input });
+      const kind = n[1].toUpperCase(), id = (kind === 'VHF' ? 'V' : 'M') + +n[2];
+      if (used.has(id)) bad('furuno.channelName', { input });
+      used.add(id);
+      out.push({ id, kind, number: +n[2], input, position: (positions[side] || '').trim(), category: (params['Equipment Category'] || '').trim(),
+        member: 'audio' + (cid - 1), side, rate: +rate[1], cid });
+    });
+  }
+  if (!out.length) bad('furuno.noAudio');
+  return out.sort((a, b) => a.id.localeCompare(b.id));
+}
+
+// 資料流清單用：設定中其他「有效且啟用」的輸入。船舶識別、系統、網路等類別不讀也不顯示。
+// serial 每行標籤「<c…>」對應 Serial（序列埠）類別、「<d…>」對應 Sensor（網路感測器）類別：
+// 依實例中兩類啟用的編號與實際出現的標籤編號完全一致推定，不是原廠文件。
+const clean = (v) => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 200);
+function inventory(text) {
+  const active = (cat) => channelsOf(categorySection(text, cat))
+    .filter(c => c.attrs.validity === 'true' && c.params.Active === 'true' && /^\d{1,4}$/.test(c.attrs.id || ''))
+    .map(c => ({ id: +c.attrs.id, p: c.params }));
+  const equipment = (p) => [clean(p.Brand), clean(p['Type No.(Equipment Name)'])].filter(Boolean).join(' ');
+  const nmea = (cat, tag, kind) => active(cat).map(({ id, p }) => ({ key: tag + id, kind, number: id,
+    name: clean(p['Data Name']), equipment: equipment(p), category: clean(p['Equipment Category']) }));
+  return {
+    nmea: [...nmea('Serial', 'c', 'serial'), ...nmea('Sensor', 'd', 'lan')],
+    digital: active('Digital').map(({ id, p }) => ({ id, name: clean(p['Data Name']), category: clean(p['Equipment Category']), input: clean(p['Interface (JB or SA1-8)']),
+      on: clean(p['Active Status(1)']), off: clean(p['Active Status(0)']) })),
+    analog: active('Analog').map(({ id, p }) => ({ id, name: clean(p['Data Name']), category: clean(p['Equipment Category']), unit: clean(p['Engineering Value Unit']) })),
+    image: active('ImageRecordSetting').map(({ id, p }) => ({ id, name: clean(p.No) || String(id) })),
+  };
+}
+// 讀第一個區塊的設定全文（約 1 MB，不放進索引快取）；與其他讀取一樣先比對 SHA-256。
+async function readInventory(ref, digest) {
+  const buffer = await ref.file.arrayBuffer(), hash = await digest(buffer);
+  if (!ref.sha256 || hash.toLowerCase() !== ref.sha256.toLowerCase()) throw coreError('stream.hashMismatch', { path: ref.path });
+  const conf = (await readBlock(new Uint8Array(buffer), ref.path, ref.id)).get('configure');
+  if (!conf) throw coreError('furuno.config', { path: ref.path });
+  return inventory(new TextDecoder('utf-8').decode(conf));
+}
+
+// ---- 中繼檔 ----
+function parseTrack(text, path) {
+  const rows = new Map();
+  text.split(/\r?\n/).forEach((line, i) => {
+    if (!line.trim()) return;
+    const m = /^\s*(\d{1,15}),(\d{1,6}),(\d{9,11})\s*$/.exec(line);
+    if (!m || rows.has(+m[1])) throw coreError('furuno.trackLine', { path, line: i + 1 });
+    rows.set(+m[1], { track: +m[2], time: +m[3] * 1000 });
+  });
+  if (!rows.size) throw coreError('furuno.trackLine', { path, line: 1 });
+  return rows;
+}
+function parseCheckList(bytes, path) {
+  if (!bytes.length || bytes.length % 64) throw coreError('furuno.checkListFormat', { path });
+  const out = new Map();
+  for (let o = 0; o < bytes.length; o += 64) {
+    const name = latin1(bytes.subarray(o, o + 48)).replace(/\0+$/, '');
+    if (!BLOCK_RE.test(name) || out.has(name.toLowerCase())) throw coreError('furuno.checkListFormat', { path });
+    out.set(name.toLowerCase(), hex(bytes.subarray(o + 48, o + 64)));
+  }
+  return out;
+}
+
+// ---- 每行 serial：「前綴:<c9,1000XX,1>:…|DD/MM/YYYY hh:mm:ss.mmm NMEA」；來源記為標籤字母＋編號（c1＝序列 1、d11＝網路 11）----
+function parseSerialText(text, blockStart, path) {
+  const out = []; let skipped = 0;
+  text.split('\n').forEach((raw, i) => {
+    const line = raw.replace(/\r$/, '');
+    if (!line) return;
+    const m = LINE_RE.exec(line);
+    if (!m) { skipped++; return; }
+    const t = strictUtc(+m[4], +m[3], +m[2], +m[5], +m[6], +m[7], +m[8]);
+    // 每行時間必須落在本區塊附近；離很遠代表日／月順序或時間欄理解錯了，停止而不是猜。
+    if (t == null || t < blockStart - 60000 || t > blockStart + BLOCK_MS + 60000) throw coreError('furuno.serialTime', { path, line: i + 1 });
+    const tag = /<([a-z])\d+,([0-9a-f]{1,8}),\d+>/i.exec(m[1]), n = tag ? parseInt(tag[2], 16) - 0x100000 : -1;
+    out.push({ t, port: tag && n >= 0 ? tag[1].toLowerCase() + n : null, s: m[9] });
+  });
+  return { records: out, skipped };
+}
+async function parseSerial(bytes, log) {
+  const members = await readBlock(bytes, log.path, log.blockId), serial = members.get('serial');
+  return serial ? parseSerialText(latin1(serial), log.start, log.path).records : [];
+}
+
+// ---- 雷達畫面：radar<台>_<n>，每區塊每台一張（依實例推定，不是原廠文件）----
+// u32 Unix 秒（VDR 收到的時間）、u32、u32 頭長 H（從 offset 8 算起）、u32 圖長；offset 20 起是一個位元組長度＋MIME，
+// 接著「VDRI/1.0」文字頭（Time、Time-ms、Source、Location、Active），以 \0 結束；圖從 8＋H 開始。
+// 實例內容都是 JPEG：有畫面時是雷達顯示器的整個畫面；沒有輸入時是 FURUNO「No Input」圖，此時 MIME 寫 image/bmp、沒有 Time、
+// 圖長寫未壓縮大小。只接受內容本身是完整 JPEG 的。畫面上的數值是雷達當時的顯示，不是本工具計算。
+const RADAR_RE = /^radar(\d{1,2})_(\d{1,2})$/;
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+function jpegSize(b) {
+  let end = b.length; while (end > 2 && b[end - 1] === 0) end--;
+  if (b.length < 4 || b[0] !== 0xff || b[1] !== 0xd8 || b[end - 2] !== 0xff || b[end - 1] !== 0xd9) return null;
+  for (let i = 2; i + 9 < end;) {
+    if (b[i] !== 0xff) return null;
+    const m = b[i + 1];
+    if (m === 0xff) { i++; continue; }
+    if (m === 0x01 || (m >= 0xd0 && m <= 0xd7)) { i += 2; continue; }
+    if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) {
+      const height = b[i + 5] << 8 | b[i + 6], width = b[i + 7] << 8 | b[i + 8];
+      return width && height ? { width, height } : null;
+    }
+    i += 2 + (b[i + 2] << 8 | b[i + 3]);
+  }
+  return null;
+}
+function parseRadar(bytes, path, blockStart) {
+  const bad = () => { throw coreError('furuno.radar', { path }); };
+  if (bytes.length < 24) bad();
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const recv = dv.getUint32(0, true) * 1000, start = 8 + dv.getUint32(8, true), declared = dv.getUint32(12, true), mlen = bytes[20];
+  if (21 + mlen >= start || start >= bytes.length) bad();
+  const mime = latin1(bytes.subarray(21, 21 + mlen)).toLowerCase();
+  const lines = latin1(bytes.subarray(21 + mlen, start)).replace(/\0[\s\S]*$/, '').split('\r\n');
+  if (lines[0] !== 'VDRI/1.0') bad();
+  const f = {};
+  for (const l of lines.slice(1)) { const i = l.indexOf(':'); if (i > 0) f[l.slice(0, i).trim().toLowerCase()] = l.slice(i + 1).trim(); }
+  const jpeg = bytes.subarray(start), size = jpegSize(jpeg);
+  if (!size) bad();
+  let time = null;
+  if (f.time != null) {
+    const m = /^(?:[a-z]{3},\s*)?(\d{1,2}) ([a-z]{3}) (\d{4}) (\d{2}):(\d{2}):(\d{2})$/i.exec(f.time), ms = f['time-ms'] ?? '0';
+    time = m && /^\d{1,3}$/.test(ms) ? strictUtc(+m[3], MONTHS.indexOf(m[2].toLowerCase()) + 1, +m[1], +m[4], +m[5], +m[6], +ms) : null;
+    if (time == null || mime !== 'image/jpeg' || declared !== jpeg.length) bad();
+  }
+  const at = time ?? recv;
+  // 畫面時間必須在本區塊附近；離很遠代表時間欄理解錯了，這張不用。
+  if (!(at >= blockStart - 60000 && at <= blockStart + BLOCK_MS + 60000)) throw coreError('furuno.radarTime', { path });
+  return { time: at, recv, placeholder: time == null, active: clean(f.active).toLowerCase(), source: clean(f.source), location: clean(f.location),
+    width: size.width, height: size.height, start, length: jpeg.length };
+}
+
+// ---- sporadic：每個區塊存一份「各輸入目前狀態＋最後變化時間」（依實例推定）----
+// offset 4＝項目數 N；8／16＝區塊起訖（打包時間）；64＝16 個 u16 的各類別項目數（總和＝N）；96 起 N×8 項目表
+// （u16 類型、u16 欄位、u32 位址＝0x100000＋通道），接著 N×u32 位移表。每筆紀錄：u32 下一筆位移（低 24 位，0＝沒有；
+// 同一區塊內的多次變化接成鏈）、u16 項目序號、u16 旗標（0x8000＝有效）、u32 打包時間、u32（意義未明）、u32 狀態；
+// 類型 500–503（VDR 本身的警報等）沒有狀態欄，16 bytes。紀錄時間是最後變化的時間，可能早於錄音開始。
+// 打包時間（UTC）：秒 6 位、分 6、時 5、日減 1 共 5、月減 1 共 4、年減 1990 共 6；實例 480 個區塊的區塊結束時間都等於檔案時間。
+// 這裡只取數位輸入：類型 111，位址低位＝設定中 Digital 的通道編號，狀態 0／1。
+const DIGITAL_TYPE = 111, VALID = 0x8000;
+function packedTime(v) {
+  return strictUtc(1990 + (v >>> 26), (v >>> 22 & 15) + 1, (v >>> 17 & 31) + 1, v >>> 12 & 31, v >>> 6 & 63, v & 63, 0);
+}
+function parseSporadic(bytes, path, blockStart) {
+  const bad = () => { throw coreError('furuno.sporadic', { path }); };
+  if (bytes.length < 96) bad();
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), n = dv.getUint32(4, true);
+  const table = 96, offsets = table + 8 * n, data = offsets + 4 * n;
+  if (n < 1 || n > 65535 || data > bytes.length) bad();
+  let sum = 0; for (let i = 0; i < 16; i++) sum += dv.getUint16(64 + 2 * i, true);
+  const start = packedTime(dv.getUint32(8, true)), end = packedTime(dv.getUint32(16, true));
+  if (sum !== n || start == null || end == null || end - start !== BLOCK_MS || Math.abs(start - blockStart) > 60000) bad();
+  const digital = [];
+  for (let i = 0; i < n; i++) {
+    const type = dv.getUint16(table + 8 * i, true), addr = dv.getUint32(table + 8 * i + 4, true), size = type >= 500 && type <= 503 ? 16 : 20;
+    let o = dv.getUint32(offsets + 4 * i, true);
+    for (let hop = 0; ; hop++) {
+      if (hop > 256 || o < data || o + size > bytes.length || dv.getUint16(o + 4, true) !== i) bad();
+      if (type === DIGITAL_TYPE && dv.getUint16(o + 6, true) === VALID && addr > 0x100000 && addr < 0x110000) {
+        const time = packedTime(dv.getUint32(o + 8, true)), state = dv.getUint32(o + 16, true);
+        if (time == null || state > 1) bad();
+        digital.push({ id: addr - 0x100000, state, time });
+      }
+      const next = dv.getUint32(o, true) & 0xffffff;
+      if (!next) break;
+      if (next <= o) bad();
+      o = next;
+    }
+  }
+  return { start, end, digital };
+}
+// 把各區塊的數位輸入紀錄合成每個輸入的狀態序列：同時間同狀態只留一筆；連續同狀態只留最早那筆。
+function digitalTimeline(records) {
+  const by = new Map();
+  for (const r of records) (by.get(r.id) || by.set(r.id, []).get(r.id)).push(r);
+  const out = new Map();
+  for (const [id, list] of [...by].sort((a, b) => a[0] - b[0])) {
+    list.sort((a, b) => a.time - b.time || a.state - b.state);
+    const seq = [];
+    for (const r of list) if (!seq.length || seq[seq.length - 1].state !== r.state) seq.push({ time: r.time, state: r.state });
+    out.set(id, seq);
+  }
+  return out;
+}
+// 讀一個區塊裡本工具用得到的內容：NMEA、雷達畫面的頭（圖本身播放時才另外讀）、數位輸入狀態。
+// 雷達或 sporadic 讀不出來只記下錯誤，不影響錄音與航行資料。
+async function readBlockData(bytes, log) {
+  const members = await readBlock(bytes, log.path, log.blockId), serial = members.get('serial');
+  const out = { records: serial ? parseSerialText(latin1(serial), log.start, log.path).records : [], radar: [], digital: null, errors: [] };
+  for (const [name, data] of members) {
+    if (!RADAR_RE.test(name)) continue;
+    try { out.radar.push({ member: name, ...parseRadar(data, log.path + ':' + name, log.start) }); }
+    catch (e) { out.errors.push({ kind: 'radar', error: e }); }
+  }
+  const sporadic = members.get('sporadic');
+  if (sporadic) {
+    try { out.digital = parseSporadic(sporadic, log.path + ':sporadic', log.start).digital; }
+    catch (e) { out.errors.push({ kind: 'sporadic', error: e }); }
+  }
+  return out;
+}
+
+// ---- 索引 ----
+// 沿用先前完整讀過、大小與修改時間都沒變的區塊（呼叫端負責比對）。設定全文只存在第一個區塊，其餘只存指紋。
+function validKnown(k, row, id) {
+  const f = k && k.furuno;
+  return !!f && /^[0-9a-f]{64}$/.test(k.sha256 || '') && f.id === id && f.track === row.track && f.time === row.time
+    && /^[0-9a-f]{32}$/.test(f.audioMd5 || '') && (f.audio == null || (typeof f.audio === 'string' && md5(utf8(f.audio)) === f.audioMd5))
+    && f.granules && typeof f.granules === 'object' && typeof f.serial === 'boolean'
+    && Array.isArray(f.members) && f.members.length <= 64 && f.members.every(n => typeof n === 'string' && /^[a-z0-9_]{1,40}$/i.test(n))
+    && Object.values(f.granules).every(g => g === null || (Number.isSafeInteger(g) && g > 0));
+}
+// 一段連續區塊（同軌、編號連續、時間相差 15 秒、該檔都在）裡，依樣本數連續排列，再平移到所有切點都不晚於其區塊時間。
+function layoutRun(run, rate, member) {
+  let cum = 0; const bounds = [];
+  for (const b of run) { bounds.push(cum - (b.time - run[0].time) * rate / 1000); cum += b.granules[member]; }
+  bounds.push(cum - (run[run.length - 1].time + BLOCK_MS - run[0].time) * rate / 1000);
+  const hi = Math.max(...bounds), lo = Math.min(...bounds);
+  if (hi - lo > MAX_SPREAD_S * rate) throw coreError('furuno.audioDrift', { member, path: run[0].path, seconds: ((hi - lo) / rate).toFixed(2) });
+  let pos = -hi; const starts = [];
+  for (const b of run) { starts.push(run[0].time + pos * 1000 / rate); pos += b.granules[member]; }
+  return { starts, shift_s: -hi / rate, spread_s: (hi - lo) / rate };
+}
+async function indexEntries(entries, onProgress, options = {}) {
+  const blocks = [], folders = new Set(), meta = {}, skipped = [];
+  for (const e of entries) {
+    const m = BLOCK_RE.exec(nameOf(e.path));
+    if (m) { folders.add(folderOf(e.path)); blocks.push({ e, track: +m[1], id: +m[2], name: nameOf(e.path), path: e.path }); }
+  }
+  if (folders.size > 1) throw coreError('vdr.multipleRoots');
+  const folder = [...folders][0];
+  for (const e of entries) {
+    if (BLOCK_RE.test(nameOf(e.path))) continue;
+    const n = nameOf(e.path).toLowerCase();
+    if (META.includes(n) && folderOf(e.path) === folder) meta[n] = e; else skipped.push(e.path);
+  }
+  const bytesOf = async (e) => { if (!e.file?.arrayBuffer) throw coreError('furuno.read', { path: e.path }); return new Uint8Array(await e.file.arrayBuffer()); };
+  if (!meta['track.txt']) throw coreError('furuno.track', { path: folder || '.' });
+  const metaBytes = {};
+  for (const n of Object.keys(meta)) metaBytes[n] = await bytesOf(meta[n]);
+  const rows = parseTrack(latin1(metaBytes['track.txt']), meta['track.txt'].path);
+  // 抽取時的檢查檔：有就逐一比對，不符即停止；沒有就照讀並在摘要註明無法比對。
+  const check = { file: null, list: null };
+  if (metaBytes['vdrcheckfile.dat']) {
+    const cf = metaBytes['vdrcheckfile.dat'];
+    if (cf.length !== 64) throw coreError('furuno.checkFile', { name: nameOf(meta['vdrcheckfile.dat'].path) });
+    check.file = {};
+    CHECKED.forEach((n, i) => {
+      if (!metaBytes[n]) { check.file[n] = 'missing'; return; }
+      if (md5(metaBytes[n]) !== hex(cf.subarray(i * 16, i * 16 + 16))) throw coreError('furuno.checkFile', { name: nameOf(meta[n].path) });
+      check.file[n] = 'match';
+    });
+  }
+  const list = metaBytes['vdrchecklist.dat'] ? parseCheckList(metaBytes['vdrchecklist.dat'], meta['vdrchecklist.dat'].path) : null;
+  blocks.sort((a, b) => a.track - b.track || a.id - b.id);
+  let config = null, sectionMd5 = null, reused = 0, verified = 0;
+  const infos = [];
+  for (let k = 0; k < blocks.length; k++) {
+    const b = blocks[k], row = rows.get(b.id);
+    if (!row || row.track !== b.track) throw coreError('furuno.notInTrack', { path: b.path });
+    const known = options.known?.get?.(b.path);
+    let info, sha256 = null;
+    if (validKnown(known, row, b.id) && (config ? known.furuno.audioMd5 === sectionMd5 : typeof known.furuno.audio === 'string')) {
+      info = known.furuno; sha256 = known.sha256; reused++;
+      if (!config) { config = parseConfig(info.audio, b.path); sectionMd5 = info.audioMd5; }
+    } else {
+      const bytes = await bytesOf(b.e);
+      if (list) {
+        const want = list.get(b.name.toLowerCase()) || list.get(b.name.toLowerCase().replace(/\.gz$/, ''));
+        if (!want) throw coreError('furuno.checkListMissing', { path: b.path });
+        if (md5(bytes) !== want) throw coreError('furuno.checkList', { path: b.path });
+        verified++;
+      }
+      if (options.hash) sha256 = await options.hash(bytes.buffer.byteLength === bytes.length ? bytes.buffer : bytes.slice().buffer);
+      const members = await readBlock(bytes, b.path, b.id), conf = members.get('configure');
+      const audio = conf ? audioSection(new TextDecoder('utf-8').decode(conf)) : null;
+      if (!audio) throw coreError('furuno.config', { path: b.path });
+      const audioMd5 = md5(utf8(audio)), first = !config;
+      if (first) { config = parseConfig(audio, b.path); sectionMd5 = audioMd5; }
+      else if (audioMd5 !== sectionMd5) throw coreError('furuno.configChanged', { path: b.path });
+      const granules = {};
+      for (const member of new Set(config.map(c => c.member))) {
+        const data = members.get(member);
+        if (!data) { granules[member] = null; continue; }
+        const o = oggInfo(data, b.path + ':' + member), rate = config.find(c => c.member === member).rate;
+        if (o.channels !== 2 || o.rate !== rate) throw coreError('furuno.vorbisFormat', { path: b.path + ':' + member });
+        granules[member] = o.granule;
+      }
+      info = { id: b.id, track: b.track, time: row.time, granules, serial: members.has('serial'), members: [...members.keys()].sort(), audioMd5, ...(first ? { audio } : {}) };
+    }
+    const size = b.e.size ?? b.e.file?.size;
+    b.ref = { path: b.path, file: b.e.file, size, sha256, id: b.id };
+    infos.push(Object.assign(b, { time: row.time, granules: info.granules, serial: info.serial, info }));
+    onProgress?.(k + 1, blocks.length);
+  }
+  if (!infos.length) throw coreError('furuno.noBlocks');
+  const audio = {}, alignment = {};
+  for (const member of new Set(config.map(c => c.member))) {
+    const sides = config.filter(c => c.member === member), rate = sides[0].rate;
+    alignment[member] = [];
+    let run = [];
+    const flush = () => {
+      if (!run.length) return;
+      const lay = layoutRun(run, rate, member);
+      alignment[member].push({ first_block: run[0].id, last_block: run[run.length - 1].id, blocks: run.length, shift_s: lay.shift_s, cut_spread_s: lay.spread_s });
+      run.forEach((b, k) => {
+        for (const c of sides) {
+          (audio[c.id] ||= []).push({ start: lay.starts[k], duration: b.granules[member] / rate, samples: b.granules[member], rate, codec: 'vorbis',
+            name: b.name, folder: nameOf(folder), path: b.path, rel: b.name, file: b.e.file, size: b.ref.size, ...(b.ref.sha256 ? { sha256: b.ref.sha256 } : {}),
+            member, side: c.side, block: b.ref, prevBlock: k ? run[k - 1].ref : null, furunoBlock: b.info });
+        }
+      });
+      run = [];
+    };
+    for (const b of infos) {
+      const prev = run[run.length - 1];
+      if (b.granules[member] == null) { flush(); continue; }
+      if (prev && !(b.track === prev.track && b.id === prev.id + 1 && b.time === prev.time + BLOCK_MS)) flush();
+      run.push(b);
+    }
+    flush();
+  }
+  const logs = infos.filter(b => b.serial).map(b => ({ start: b.time, duration: 15, name: b.name, folder: nameOf(folder), path: b.path, rel: b.name,
+    file: b.e.file, size: b.ref.size, ...(b.ref.sha256 ? { sha256: b.ref.sha256 } : {}), format: 'furuno', blockId: b.id, block: b.ref, furunoBlock: b.info }));
+  const present = new Set(infos.map(b => b.id));
+  const memberBlocks = {};
+  for (const b of infos) for (const n of b.info.members) memberBlocks[n] = (memberBlocks[n] || 0) + 1;
+  const channelInfo = Object.fromEntries(config.map(c => [c.id, { kind: c.kind, number: c.number, input: c.input, position: c.position, member: c.member, side: c.side }]));
+  for (const arr of Object.values(audio)) arr.sort((a, b) => a.start - b.start);
+  // 每個區塊（不論有沒有 NMEA）：載入時讀雷達畫面與數位輸入用。
+  const furunoBlocks = infos.map(b => ({ start: b.time, path: b.path, blockId: b.id, serial: b.serial, block: b.ref }));
+  return { audio, logs, unsupportedLogs: [], skipped, reused, channelInfo, furunoBlocks,
+    furuno: { blocks: infos.length, tracks: [...new Set(infos.map(b => b.track))], missing_blocks: [...rows.keys()].filter(id => !present.has(id)).length,
+      check_file: check.file, check_list: list ? { blocks: list.size, verified_now: verified, reused_from_index: reused } : null,
+      channels: config.map(({ id, input, position, member, side, rate }) => ({ id, input, position, member, side, rate })), alignment,
+      members: memberBlocks, config_block: infos[0].ref } };
+}
+
+// ---- 解碼（瀏覽器）----
+// 最近用過的區塊與解碼結果留在記憶體：同一區塊的兩個輸入（左／右）和下一區塊的接續都會再用到。
+const blockCache = new Map(), pcmCache = new Map();
+function remember(map, key, value, max) { map.delete(key); map.set(key, value); while (map.size > max) map.delete(map.keys().next().value); }
+async function blockMembers(ref, digest) {
+  const hit = blockCache.get(ref.path);
+  if (hit && hit.sha256 === ref.sha256) { remember(blockCache, ref.path, hit, 4); return hit.members; }
+  const buffer = await ref.file.arrayBuffer(), hash = await digest(buffer);
+  if (!ref.sha256 || hash.toLowerCase() !== ref.sha256.toLowerCase()) throw coreError('stream.hashMismatch', { path: ref.path });
+  // 設定全文約 1 MB，不放進快取；只留錄音與雷達畫面。
+  const all = await readBlock(new Uint8Array(buffer), ref.path, ref.id), members = new Map([...all].filter(([n]) => /^audio\d+$/.test(n) || RADAR_RE.test(n)));
+  remember(blockCache, ref.path, { sha256: ref.sha256, members }, 6);
+  return members;
+}
+async function decodeRecord(f, { digest }) {
+  const block = f.block.sha256 ? f.block : { ...f.block, sha256: f.sha256 };
+  const key = [block.path, block.sha256, f.member, f.prevBlock?.path || ''].join('|');
+  let hit = pcmCache.get(key);
+  if (!hit) {
+    const data = (await blockMembers(block, digest)).get(f.member);
+    if (!data) throw coreError('furuno.vorbis', { path: f.path + ':' + f.member });
+    const cur = oggInfo(data, f.path + ':' + f.member);
+    if (cur.granule !== f.samples || cur.rate !== f.rate || cur.channels !== 2) throw coreError('stream.indexMismatch');
+    let stream = data, stitched = false;
+    if (f.prevBlock) {
+      try {
+        const prevData = (await blockMembers(f.prevBlock, digest)).get(f.member), prev = prevData && oggInfo(prevData, f.prevBlock.path + ':' + f.member);
+        if (prev && prev.complete && sameHeaders(prev, cur)) {
+          const s = stitch(cur, prev.packets[prev.packets.length - 1].data);
+          if (s) { stream = s; stitched = true; }
+        }
+      } catch (e) { if (e.i18nKey === 'core.stream.hashMismatch') throw e; }
+    }
+    const Ctx = root.OfflineAudioContext || root.webkitOfflineAudioContext;
+    if (!Ctx) throw coreError('media.aacUnavailable');
+    let audio;
+    try { audio = await new Ctx(1, 1, f.rate).decodeAudioData(stream.slice().buffer); }
+    catch (e) { throw coreError('furuno.decode', { path: f.path + ':' + f.member }); }
+    const missing = f.samples - audio.length;
+    if (audio.numberOfChannels !== 2 || audio.sampleRate !== f.rate || missing < 0 || missing > MAX_MISSING)
+      throw coreError('furuno.decodedLength', { path: f.path + ':' + f.member });
+    // 少掉的樣本在開頭（解碼器丟棄第一個封包的輸出），所以對齊到本檔結尾；開頭留空並列為缺段，不補靜音冒充錄音。
+    const sides = [0, 1].map(s => {
+      const x = audio.getChannelData(s), pcm = new Int16Array(f.samples);
+      for (let i = 0; i < x.length; i++) { const v = Math.max(-1, Math.min(1, x[i])); pcm[missing + i] = Math.round(v * (v < 0 ? 32768 : 32767)); }
+      return pcm;
+    });
+    hit = { sides, missing, decoderSamples: audio.length, stitched };
+    remember(pcmCache, key, hit, 8);
+  }
+  return { pcm: hit.sides[f.side].slice(), missing: hit.missing, decoderSamples: hit.decoderSamples, stitched: hit.stitched };
+}
+// 播放到哪就讀哪一張：重讀該區塊（先比對 SHA-256），確認和載入時讀到的是同一張再交出 JPEG。
+async function radarImage(frame, digest) {
+  const where = frame.path + ':' + frame.member, data = (await blockMembers(frame.block, digest)).get(frame.member);
+  if (!data) throw coreError('furuno.radar', { path: where });
+  const r = parseRadar(data, where, frame.blockStart);
+  if (r.time !== frame.time || r.length !== frame.length) throw coreError('stream.indexMismatch');
+  return new root.Blob([data.subarray(r.start)], { type: 'image/jpeg' });
+}
+function clearCaches() { blockCache.clear(); pcmCache.clear(); }
+
+const api = { isFurunoPath, isBlockPath, indexEntries, decodeRecord, parseSerial, parseSerialText, parseTrack, parseCheckList, parseConfig, audioSection,
+  inventory, readInventory, readBlockData, parseRadar, parseSporadic, packedTime, digitalTimeline, radarImage, jpegSize,
+  readBlock, untar, oggInfo, stitch, layoutRun, md5, clearCaches, BLOCK_MS };
+root.VDRFuruno = api;
+if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})(typeof window !== 'undefined' ? window : globalThis);
