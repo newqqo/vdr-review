@@ -46,17 +46,30 @@ function parseDT(s) { return ReviewState.parseDateTime(s, TZ); }
 // 資料來源名稱：JRC 埠號；FURUNO c＝序列埠、d＝網路感測器。
 const sourceLabel = (p) => p == null ? tr('streams.noSource') : typeof p === 'number' ? tr('streams.port', { number: p })
   : /^c\d+$/.test(p) ? tr('streams.serial', { number: p.slice(1) }) : /^d\d+$/.test(p) ? tr('streams.lan', { number: p.slice(1) }) : tr('streams.other', { source: p });
+// 螢幕畫面的名稱：FURUNO 依成員編號（radar0_… → 雷達 1）；JRC 依畫面自帶的來源（Xband.1 → 雷達 1（X 波段），ECDIS.2 → ECDIS 2）。
+function screenLabel(f) {
+  if (f.vendor !== 'jrc') return tr('radar.unit', { number: +(/^radar(\d+)_/.exec(f.member) || [, 0])[1] + 1 });
+  const number = (/\.(\d+)$/.exec(f.source || '') || [, f.member.slice(1)])[1];
+  return f.band === 'E' ? tr('screen.ecdis', { number }) : tr('screen.radar', { number, band: f.band });
+}
 // 先取到 0.1 秒再拆時分秒，避免 59.96 秒顯示成「:60.0」。
 function fmtClock(utcSec) { let d = Math.round((utcSec + TZ) * 10); d = ((d % 864000) + 864000) % 864000; const h = Math.floor(d / 36000), m = Math.floor(d % 36000 / 600), x = d % 600 / 10; return pad(h) + ':' + pad(m) + ':' + x.toFixed(1).padStart(4, '0'); }
 const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-// 聲道名稱依 JRC 手冊：A1＝MIC 1–2、A2＝MIC 3–4…；C1＝VHF 1–2。FURUNO 依錄音裡的設定：M1＝MIC 1、V1＝VHF 1，另附設定的麥克風位置。
+// 聲道名稱依 JRC 手冊：A1＝MIC 1–2、A2＝MIC 3–4…；C1＝VHF 1–2。JCY-1900 有設定檔時附上各輸入設定的位置，未啟用的註明。
+// FURUNO 依錄音裡的設定：M1＝MIC 1、V1＝VHF 1，另附設定的麥克風位置。
 const chLabel = (ch, rate) => {
   const info = S.cls?.channelInfo?.[ch], rateText = rate ? tr('channel.rate', { rate: rate / 1000 }) : '';
   if (info) return tr('channel.single', { channel: ch, kind: info.kind, number: info.number, position: info.position ? tr('channel.position', { position: info.position }) : '', rate: rateText });
-  const n = +ch.slice(1); return tr('channel.label', { channel: ch, kind: ch[0] === 'C' ? 'VHF' : 'MIC', first: 2 * n - 1, last: 2 * n, rate: rateText });
+  const n = +ch.slice(1), kind = ch[0] === 'C' ? 'VHF' : 'MIC', label = tr('channel.label', { channel: ch, kind, first: 2 * n - 1, last: 2 * n, rate: rateText });
+  const inputs = S.jrcConfig?.inputs, mine = inputs ? [2 * n - 1, 2 * n].map((k) => [k, inputs[(kind === 'VHF' ? 'V' : 'M') + k]]).filter(([, x]) => x) : [];
+  if (!mine.length) return label;
+  return label + tr('channel.positions', { list: mine.map(([k, x]) => tr('channel.input', { kind, number: k,
+    place: x.enabled === false ? tr('channel.off') : [x.location, x.comment].filter(Boolean).join(' ') || '—' })).join(tr('channel.listSep')) });
 };
 const fmtDur = s => tr(s >= 60 ? 'duration' : 'seconds', { minutes: Math.floor(s / 60), seconds: (s % 60).toFixed(s < 1 ? 3 : 1) });
 const errHTML = (m) => '<span class="err">' + esc(m) + '</span>';
+// 設定裡的來源名稱｜設備；JCY-1900 設定為未啟用的另外註明（依目前語言）。
+const confText = (c) => [[c.name, c.off ? tr('channel.off') : ''].filter(Boolean).join(' '), c.equipment].filter(Boolean).join('｜');
 
 // ---------- 1. 選資料夾 ----------
 // Real buttons open the hidden pickers, so Tab, Enter and Space reach the first step.
@@ -90,7 +103,7 @@ function indexFiles(cls) {
   return files;
 }
 async function selectEntries(files, { selection = ++S.selection, folderId = null, restore = null, fresh = false } = {}) {
-  S.cls = null; S.cover = null; S.identity = null; S.canLoad = false; $('loadbtn').disabled = true;
+  S.cls = null; S.cover = null; S.identity = null; S.canLoad = false; S.jrcConfig = null; $('loadbtn').disabled = true;
   S.entries = files; S.folderId = folderId; S.indexKey = null; S.indexReuse = null;
   const box = $('dirsum'); box.hidden = false;
   if (!files.length) { box.removeAttribute('aria-busy'); text('dirsum', 'noFiles'); return; }
@@ -183,10 +196,10 @@ async function pickFolder() {
 }
 async function openHandle(handle, options) {
   const selection = ++S.selection, box = $('dirsum');
-  S.cls = null; S.cover = null; S.identity = null; S.canLoad = false; $('loadbtn').disabled = true;
+  S.cls = null; S.cover = null; S.identity = null; S.canLoad = false; S.jrcConfig = null; $('loadbtn').disabled = true;
   box.hidden = false; box.setAttribute('aria-busy', 'true'); text('dirsum', 'listingFolder', { count: 0 });
   let entries;
-  try { entries = await VDRLocal.walkFolder(handle, VDR.recognizedPath, (count) => { if (selection === S.selection) text('dirsum', 'listingFolder', { count }); }); }
+  try { entries = await VDRLocal.walkFolder(handle, VDR.listedPath, (count) => { if (selection === S.selection) text('dirsum', 'listingFolder', { count }); }); }
   catch (e) {
     if (selection === S.selection) {
       box.removeAttribute('aria-busy'); S.walkError = { name: handle.name, e };
@@ -463,14 +476,37 @@ $('loadbtn').onclick = async () => {
         S.logSources.push({ file: l.path, bytes: buf.byteLength, sha256: hash });
       }
     }
+    // JRC JCY-1900 螢幕畫面（雷達、ECDIS）：每 15 秒一個檔。載入時段前後 10 分鐘的檔各讀一次，記下時間、來源、海圖與圖的位置並算 SHA-256；
+    // 圖本身播放到才再讀並核對。讀不出來的檔只記下，不影響錄音。
+    S.screens = null;
+    if (!S.cls.furuno && S.cls.screens?.length) {
+      const list = S.cls.screens.filter(inScope), screens = { frames: [], errors: [], files: list.length };
+      for (let k = 0; k < list.length; k++) {
+        const f = list[k];
+        if (k % 25 === 0) { text('loadmsg', 'readScreens', { done: k, total: list.length }); bar.style.width = (k / list.length * 100).toFixed(1) + '%'; }
+        try {
+          const buf = await f.file.arrayBuffer(), hash = await sha256(buf), r = VDR.parseScreen(new Uint8Array(buf), f.path, f.unit);
+          screens.frames.push({ ...r, vendor: 'jrc', member: f.unit, band: f.band, time: r.time ?? r.recv, noTime: r.time == null, path: f.path, file: f.file, sha256: hash });
+        } catch (e) { if (e.i18nKey === 'core.stream.hashMismatch') throw e; screens.errors.push({ kind: 'radar', error: e, path: f.path }); }
+      }
+      S.screens = screens;
+    }
     S.extras = extras; S.digitalMarks = []; S.eventMarks = [];
     const nav = VDR.navSeries(recs), ais = VDR.decodeAis(recs);
     S.conning = VDR.conningSeries(recs); S.raw = VDR.sourceIndex(recs);
     // 資料流清單：實際收到的句子（只統計），FURUNO 另讀第一個區塊的設定列出各輸入。設定讀不出來只在清單註明，不影響核聽；雜湊不符照樣停止。
     S.streams = { nmea: VDR.streamSummary(recs), scope: [W0 - 600000, W1 + 600000], blocks: sources.length, config: null, configError: null };
+    S.jrcConfig = null;
     if (S.cls.furuno) {
       try { S.streams.config = await VDRFuruno.readInventory(S.cls.furuno.config_block, sha256); }
       catch (e) { if (e.i18nKey === 'core.stream.hashMismatch') throw e; S.streams.configError = e; }
+    } else if (S.cls.config) {
+      // JCY-1900 的 init/vdrinfo.dat：匯出當時的設定，只用來標示聲道位置與感測器名稱；讀不出來就不標示，不影響核聽。
+      try {
+        const c = S.cls.config, buf = await c.file.arrayBuffer(), r = VDR.parseJrcConfig(new Uint8Array(buf), c.path);
+        S.jrcConfig = { ...r, path: c.path, bytes: buf.byteLength, sha256: await sha256(buf) };
+        S.streams.config = { nmea: r.sensors.map((x) => ({ key: String(x.id), port: x.id, name: x.equipment, off: x.enabled === false, equipment: x.model })) };
+      } catch (e) { S.streams.configError = e; }
     }
     text('loadmsg', 'timeline');
     const store = VDRStream.createStore({ audio: S.cls.audio, W0, W1, decodeG726: decodeChannel, onUpdate: ch => { if (S.refresh) S.refresh(ch); } });
@@ -923,8 +959,10 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     // 畫面時間取自雷達畫面本身的 Time；FURUNO Live Player 標的是 VDR 收到時間（較晚 0–2 秒），兩個都列出才對得上。
     // No Input 畫面沒有自己的時間，只有收到時間。
     const clock = (ms) => fmtClock(ms / 1000).slice(0, 8);
-    return esc(f.placeholder ? tr('radar.receivedTime', { time: clock(f.recv), seconds: age })
+    return esc(f.placeholder || f.noTime ? tr('radar.receivedTime', { time: clock(f.recv), seconds: age })
       : tr('radar.frameTime', { time: clock(f.time), received: clock(f.recv), seconds: age }))
+      // ECDIS 畫面附帶的使用中海圖（錄音內記錄，不是本工具判斷）。
+      + (f.charts?.length ? '<br>' + esc(tr('screen.charts', { list: f.charts.map((c) => tr('screen.chart', { id: c.id, edition: c.edition || '—', update: c.update || '—' })).join('、') })) : '')
       + (warn.length ? ' · <span class="warn">' + esc(warn.join(' · ')) + '</span>' : '')
       + (u.error ? ' · <span class="err">' + esc(tr('radar.error', { message: errorText(u.error) })) + '</span>' : '');
   }
@@ -932,7 +970,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     const key = f.path + '|' + f.member;
     let p = radarUrls.get(key);
     if (p) radarUrls.delete(key);
-    else { p = VDRFuruno.radarImage(f, sha256).then((blob) => URL.createObjectURL(blob)); p.catch(() => radarUrls.delete(key)); }
+    else { p = (f.vendor === 'jrc' ? VDR.screenImage(f, sha256) : VDRFuruno.radarImage(f, sha256)).then((blob) => URL.createObjectURL(blob)); p.catch(() => radarUrls.delete(key)); }
     radarUrls.set(key, p);
     while (radarUrls.size > 12) { const [k, old] = radarUrls.entries().next().value; radarUrls.delete(k); old.then((url) => URL.revokeObjectURL(url), () => {}); }
     return p;
@@ -941,7 +979,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     const u = radarOpen;
     if (!u) return;
     if (u.img.src) $('radarBig').src = u.img.src;
-    html('radarBigCap', () => '<b>' + esc(tr('radar.unit', { number: u.number })) + '</b> ' + radarStateHTML(u, u.shown, tNow() * 1000));
+    html('radarBigCap', () => '<b>' + esc(screenLabel(u.frames[0])) + '</b> ' + radarStateHTML(u, u.shown, tNow() * 1000));
   }
   function showRadar(u, f) {
     u.shown = f; u.error = null;
@@ -965,19 +1003,23 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   }
   for (const id of [...htmlBindings.keys()]) if (id.startsWith('radarCap_') || id.startsWith('radarState_')) htmlBindings.delete(id);
   $('radarGrid').textContent = ''; $('radarDetails').hidden = $('digitalDetails').hidden = true;
-  if (S.extras?.radar.length) {
+  const radarFrames = S.extras?.radar.length ? S.extras.radar : S.screens?.frames || [];
+  if (radarFrames.length) {
     const by = new Map();
-    for (const f of S.extras.radar) (by.get(f.member) || by.set(f.member, []).get(f.member)).push(f);
-    const grid = $('radarGrid');
+    for (const f of radarFrames) (by.get(f.member) || by.set(f.member, []).get(f.member)).push(f);
+    const grid = $('radarGrid'), jrc = radarFrames[0].vendor === 'jrc';
+    // 有的 JRC 機型畫面沒附畫面時間，只能用 VDR 收到時間；說明依實際情況換。
+    const noteKey = radarFrames.every((f) => f.noTime) ? 'screen.noteReceived' : 'screen.note';
+    html('radarNote', () => esc(jrc ? tr(noteKey) : VDRI18n.t('ui.radarNote')));
     for (const member of [...by.keys()].sort()) {
-      const frames = by.get(member).sort((a, b) => a.time - b.time), number = +/^radar(\d+)_/.exec(member)[1] + 1;
+      const frames = by.get(member).sort((a, b) => a.time - b.time || a.recv - b.recv);
       const fig = document.createElement('figure'), cap = document.createElement('figcaption'), img = document.createElement('img'), state = document.createElement('div');
       fig.className = 'radar-unit'; fig.dataset.member = member; cap.id = 'radarCap_' + member; state.id = 'radarState_' + member; state.className = 'note radar-state';
       img.alt = ''; img.hidden = true; img.title = tr('radar.enlarge');
       fig.append(cap, img, state); grid.append(fig);
-      const unit = { member, number, frames, img, stateId: state.id, shown: undefined, key: '', token: 0, error: null };
+      const unit = { member, frames, img, stateId: state.id, shown: undefined, key: '', token: 0, error: null };
       const real = frames.find((f) => !f.placeholder) || frames[0];
-      html(cap.id, () => '<b>' + esc(tr('radar.unit', { number })) + '</b> <span class="note">' + esc([real.location, real.source].filter(Boolean).join(' · ')) + '</span>');
+      html(cap.id, () => '<b>' + esc(screenLabel(real)) + '</b> <span class="note">' + esc([real.location, real.source].filter(Boolean).join(' · ')) + '</span>');
       img.onclick = () => { radarOpen = unit; showRadarBig(); radarDialog.showModal(); };
       radarUnits.push(unit);
     }
@@ -1070,6 +1112,27 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     const o = latest(CV.thruster, ms, (x) => x.n === n && x.kind === 'order'), r = latest(CV.thruster, ms, (x) => x.n === n && x.kind === 'response');
     if (!o && !r) return null;
     return [o && r ? (o.t > r.t ? o : r) : o || r, tr('conn.orderAnswer', { order: at(thrust(o), o && coded('loc', o.loc)), answer: thrust(r) })]; });
+  // 轉速（RPM）與推進遙控指令（PRC）：每個來源、每部主機或軸各一列；只有一列且編號 0 時不另註編號。
+  const groups = (list, id) => [...new Map((list || []).map((x) => [id(x), x])).values()]
+    .sort((a, b) => String(a.port).localeCompare(String(b.port), 'en', { numeric: true }) || id(a).localeCompare(id(b), 'en', { numeric: true }));
+  const rpmKeys = groups(CV.rpm, (x) => x.port + '|' + x.source + '|' + x.n), rpmPorts = new Set(rpmKeys.map((x) => x.port)).size > 1;
+  for (const k of rpmKeys) {
+    const mine = (x) => x.port === k.port && x.source === k.source && x.n === k.n, label = () => tr('conn.row.rpm' + k.source);
+    const which = () => [rpmPorts ? k.port : '', k.n || rpmKeys.filter((y) => y.port === k.port && y.source === k.source).length > 1 ? tr(k.source === 'S' ? 'conn.shaft' : 'conn.engine', { number: k.n }) : ''].filter(Boolean).join(tr('conn.sep'));
+    conningRow('rpm' + k.port + '|' + k.source + '|' + k.n, () => which() ? tr('conn.of', { label: label(), which: which() }) : label(), (ms) => {
+      const x = latest(CV.rpm, ms, mine);
+      return x && [x, [x.rpm != null ? x.rpm.toFixed(1) + ' rpm' : '', x.pitch != null ? tr('conn.pitch', { value: x.pitch.toFixed(1) + '%' }) : ''].filter(Boolean).join(' ')]; });
+  }
+  const prcKeys = groups(CV.prc, (x) => x.port + '|' + x.n), prcPorts = new Set(prcKeys.map((x) => x.port)).size > 1;
+  for (const k of prcKeys) {
+    const mine = (x) => x.port === k.port && x.n === k.n;
+    const which = () => [prcPorts ? k.port : '', k.n || prcKeys.filter((y) => y.port === k.port).length > 1 ? tr('conn.engine', { number: k.n }) : ''].filter(Boolean).join(tr('conn.sep'));
+    conningRow('prc' + k.port + '|' + k.n, () => which() ? tr('conn.of', { label: tr('conn.row.prc'), which: which() }) : tr('conn.row.prc'), (ms) => {
+      const x = latest(CV.prc, ms, mine);
+      return x && [x, at([x.lever != null ? tr('conn.lever', { value: x.lever.toFixed(0) + '%' }) : '',
+        x.rpm != null ? tr('conn.rpm', { value: x.rpmUnit === 'P' ? x.rpm.toFixed(0) + '%' : x.rpm.toFixed(1) + ' rpm' }) : '',
+        x.pitch != null ? tr('conn.pitch', { value: x.pitch.toFixed(1) + (x.pitchUnit === 'D' ? '°' : '%') }) : ''].filter(Boolean).join(' ') || '—', coded('loc', x.loc))]; });
+  }
   if (CV.rot?.length) conningRow('rot', () => tr('conn.row.rot'), (ms) => { const x = latest(CV.rot, ms); return x && [x, side(x.rot, tr('conn.perMinute'))]; });
   const windRefs = ['R', 'T', 'N'].filter((ref) => (CV.wind || []).some((x) => x.ref === ref));
   if (windRefs.length) conningRow('wind', () => tr('conn.row.wind'), (ms) => {
@@ -1106,7 +1169,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     return rawView.map((g) => {
       const k = rawKey(g.port), i = atOrBefore(g.t, ms), open = rawOpen.has(k), c = rawConf.get(String(g.port)), age = i >= 0 ? Math.round((ms - g.t[i]) / 1000) : 0;
       let h = '<tr data-k="' + esc(k) + '"><td><button type="button" class="rawtoggle" aria-expanded="' + open + '" title="' + esc(tr(open ? 'raw.collapse' : 'raw.expand')) + '">' + (open ? '▾' : '▸') + '</button> ' + esc(sourceLabel(g.port))
-        + (c ? '<div class="note">' + esc([c.name, c.equipment].filter(Boolean).join('｜')) + '</div>' : '') + '</td><td>'
+        + (c ? '<div class="note">' + esc(confText(c)) + '</div>' : '') + '</td><td>'
         + (i >= 0 ? rawLine(g, i) + (age > 10 ? '<div class="note">' + esc(tr('conn.age', { seconds: age })) + '</div>' : '') : '—') + '</td><td class="raw">' + (i >= 0 ? esc(g.s[i]) : '—') + '</td></tr>';
       if (open) {
         const items = [];
@@ -1167,19 +1230,22 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     ala: (s) => pair(pick('event.ala.', s.cond, ['N', 'H', 'J', 'L', 'K', 'X']), pick('event.ack.', s.ack, ['A', 'V'])),
     fir: (s) => pair(pick('event.fir.', s.cond, ['A', 'V', 'X']), pick('event.ack.', s.ack, ['A', 'V'])),
     wat: (s) => pair(s.cond && tr('event.code', { code: s.cond }), s.ack && tr('event.code', { code: s.ack })),
+    dor: (s) => pair(pick('event.dor.', s.cond, ['O', 'C', 'S', 'F', 'X']), s.ack === '' ? '' : pick('event.dorSwitch.', s.ack, ['O', 'C'])),
+    alc: (s) => s.list.length ? s.list.join(tr('conn.sep')) : tr('event.alcNone'),
     steer: (s) => coded('mode', s.mode) || '—',
     etl: (s) => [coded('lever', s.lever), coded('sub', s.sub)].filter(Boolean).join(tr('conn.sep')) || '—',
     vdr: (s) => s.state || '—' };
   function eventCells(e) {
     const join = (...xs) => xs.filter(Boolean).join(' ');
-    if (e.kind === 'eve') return [tr('event.kind.eve') + ' ' + sourceOf(e), join(e.tag, e.text), e.count > 1 ? tr('event.repeated', { count: e.count, until: fmtClock(e.last / 1000).slice(0, 8) }) : ''];
+    if (e.kind === 'eve' || e.kind === 'txt') return [tr('event.kind.' + e.kind) + ' ' + sourceOf(e), join(e.tag, e.text), e.count > 1 ? tr('event.repeated', { count: e.count, until: fmtClock(e.last / 1000).slice(0, 8) }) : ''];
     let item, content;
     if (e.kind === 'etl') { item = tr('conn.row.telegraph') + ' ' + sourceOf(e); content = [tr(e.order === 'O' ? 'event.order' : 'event.answer'), coded('loc', e.loc), e.engine ? tr('conn.engine', { number: e.engine }) : ''].filter(Boolean).join(tr('conn.sep')); }
     else if (e.kind === 'steer') { item = tr('conn.row.steer'); content = sourceOf(e); }
     else if (e.kind === 'vdr') { item = tr('event.kind.vdr'); content = join(e.text, e.priority && '[' + e.priority + ']'); }
     else if (e.kind === 'alf') { item = tr('event.kind.alert') + ' ' + sourceOf(e); content = join(e.text, '[' + pair(pick('event.priority.', e.priority, ['E', 'A', 'W', 'C']), e.category && tr('event.category', { category: e.category })) + ']', e.more && '— ' + e.more); }
     else if (e.kind === 'ala') { item = tr('event.kind.alert') + ' ' + sourceOf(e); content = join(e.system + e.sub, e.instance, e.alarm, e.text); }
-    else if (e.kind === 'fir' || e.kind === 'wat') { item = tr('event.kind.' + e.kind) + ' ' + sourceOf(e); content = join(e.where, e.text); }
+    else if (e.kind === 'alc') { item = tr('event.kind.alc') + ' ' + sourceOf(e); content = tr('event.alcFormat'); }
+    else if (e.kind === 'fir' || e.kind === 'wat' || e.kind === 'dor') { item = tr('event.kind.' + e.kind) + ' ' + sourceOf(e); content = join(e.where, e.text); }
     else { item = tr('event.kind.alert') + ' ' + sourceOf(e); content = join(e.id, e.text); }
     const to = STATE[e.kind] ? STATE[e.kind](e) : '—';
     return [item, content || '—', (e.prev ? STATE[e.kind](e.prev) : '—') + ' → ', to];
@@ -1256,15 +1322,16 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
       const rows = st.nmea.map(o => {
         const c = configured.get(String(o.port)), types = o.types.slice(0, 10).map(([t, n]) => esc(t) + ' ' + n).join(' · ') + (o.types.length > 10 ? ' …' : '');
         const uses = o.uses.length ? o.uses.map(u => tr('streams.use.' + u)).join('、') : tr('streams.use.none');
-        return '<tr><td>' + esc(sourceLabel(o.port)) + '</td><td>' + (c ? esc([c.name, c.equipment].filter(Boolean).join('｜')) : fu && conf ? '<span class="warn">' + esc(tr('streams.notConfigured')) + '</span>' : '') + '</td>'
+        return '<tr><td>' + esc(sourceLabel(o.port)) + '</td><td>' + (c ? esc(confText(c)) : fu && conf ? '<span class="warn">' + esc(tr('streams.notConfigured')) + '</span>' : '') + '</td>'
           + '<td>' + types + (o.unrecognized ? ' · <span class="note">' + esc(tr('streams.unrecognized', { count: o.unrecognized })) + '</span>' : '') + (o.bad_checksum ? ' · <span class="warn">' + esc(tr('streams.badChecksum', { count: o.bad_checksum })) + '</span>' : '') + '</td>'
           + '<td>' + esc(range(o.first, o.last)) + '</td><td' + (o.uses.length ? ' class="ok"' : ' class="note"') + '>' + esc(uses) + '</td></tr>';
       });
-      for (const c of conf?.nmea || []) if (!seen.has(c.key)) rows.push('<tr><td>' + esc(sourceLabel(c.key)) + '</td><td>' + esc([c.name, c.equipment].filter(Boolean).join('｜')) + '</td><td colspan="3" class="note">' + esc(tr('streams.noData')) + '</td></tr>');
+      for (const c of conf?.nmea || []) if (!seen.has(c.key)) rows.push('<tr><td>' + esc(sourceLabel(c.port ?? c.key)) + '</td><td>' + esc(confText(c)) + '</td><td colspan="3" class="note">' + esc(tr('streams.noData')) + '</td></tr>');
       const count = (items) => { const by = new Map(); for (const i of items) by.set(i.category || '—', (by.get(i.category || '—') || 0) + 1); return [...by].map(([k, n]) => esc(k) + ' ' + n).join('、'); };
       const list = (items, line) => items.length ? '<details><summary class="note">' + esc(tr('streams.showItems', { count: items.length })) + '</summary><ul>' + items.slice(0, 500).map(i => '<li>' + line(i) + '</li>').join('') + '</ul></details>' : '';
       const members = fu ? Object.entries(fu.members || {}).sort((a, b) => a[0].localeCompare(b[0])) : [];
-      const ex = S.extras, radarErrors = ex ? ex.errors.filter(e => e.kind === 'radar') : [];
+      const ex = S.extras, radarErrors = ex ? ex.errors.filter(e => e.kind === 'radar') : [], sc = S.screens;
+      const screenUnits = sc ? [...sc.frames.reduce((m, f) => m.set(f.member, [...(m.get(f.member) || []), f]), new Map())].sort((a, b) => a[0].localeCompare(b[0])) : [];
       const usedMember = (n) => /^audio\d+$/.test(n) ? (Object.values(S.cls.channelInfo || {}).some(c => c.member === n) ? 'audio' : 'inactive') : n === 'serial' ? 'serial' : n === 'configure' ? 'configure'
         : /^radar\d+_\d+$/.test(n) && ex?.radar.some(f => f.member === n) ? 'radar' : n === 'sporadic' && ex?.sporadicRead ? 'sporadic' : null;
       const other = new Map();
@@ -1272,6 +1339,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
       return '<p class="note">' + esc(tr('streams.scope', { range: range(st.scope[0], st.scope[1]), files: st.blocks })) + '</p>'
         + '<h3>' + esc(tr('streams.audio', { count: Object.keys(CHS).length })) + '</h3><p>' + Object.keys(CHS).map(k => esc(chLabel(k, CHS[k].rate))).join('、') + '</p>'
         + '<h3>' + esc(tr('streams.nmea')) + '</h3>' + (rows.length ? '<table class="streams"><thead><tr><th>' + [tr('streams.col.source'), tr('streams.col.config'), tr('streams.col.sentences'), tr('streams.col.time'), tr('streams.col.use')].map(esc).join('</th><th>') + '</th></tr></thead><tbody>' + rows.join('') + '</tbody></table>' : '<p class="note">' + esc(tr('streams.noNmea')) + '</p>')
+        + (!fu && st.configError ? '<p class="warn">' + esc(tr('streams.configError', { message: errorText(st.configError) })) + '</p>' : !fu && S.jrcConfig ? '<p class="note">' + esc(tr('streams.jrcConfig', { path: S.jrcConfig.path })) + '</p>' : '')
         + (fu ? (st.configError ? '<p class="warn">' + esc(tr('streams.configError', { message: errorText(st.configError) })) + '</p>' : conf ? (
           '<h3>' + esc(tr('streams.digital', { count: conf.digital.length })) + '</h3><p>' + (conf.digital.length ? count(conf.digital) + ' <span class="note">' + esc(tr('streams.digitalNote')) + '</span>' : '') + '</p>'
           + list(conf.digital, i => esc([i.id, i.name, i.category, i.input].filter(Boolean).join('｜')))
@@ -1282,6 +1350,9 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
           + (radarErrors.length ? '<p class="warn">' + esc(tr('streams.radarErrors', { count: radarErrors.length, message: errorText(radarErrors[0].error) })) + '</p>' : '')
           + (ex?.unverified ? '<p class="warn">' + esc(tr('streams.unverified', { count: ex.unverified })) + '</p>' : '')
           + '<p class="note">' + esc(tr('streams.hiddenConfig')) + '</p>' : '')
+        + (sc ? '<h3>' + esc(tr('streams.screens', { count: screenUnits.length })) + '</h3><p>' + screenUnits.map(([member, frames]) => esc(tr('streams.screenUnit',
+            { label: screenLabel(frames[0]), source: [member, frames[0].source].filter(Boolean).join('・'), count: frames.length }))).join('、') + '</p>'
+          + (sc.errors.length ? '<p class="warn">' + esc(tr('streams.radarErrors', { count: sc.errors.length, message: errorText(sc.errors[0].error) })) + '</p>' : '') : '')
         + (other.size ? '<h3>' + esc(tr('streams.otherFiles')) + '</h3><p>' + [...other].sort((a, b) => b[1] - a[1]).slice(0, 20).map(([k, n]) => esc(tr('streams.otherFolder', { folder: k, count: n }))).join('、') + '</p>' : '');
     });
   }
@@ -1326,6 +1397,9 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
           audio_alignment: S.cls.furuno.alignment[S.cls.channelInfo[ch]?.member] || null,
           alignment_rule: 'Within a run of consecutive 15-second blocks, Ogg Vorbis chunks are laid end to end by their sample counts (one continuous encoder per input pair, cut at Ogg page boundaries), then the run is shifted so that no chunk starts later than its block time from Track.txt (shift_s). Inter-microphone cross-correlation on an observed export agreed with this rule to about 16 ms; it is still an inference, not a manufacturer specification.',
           navigation_timing: 'NMEA sentences use the UTC receive time written on each line of the block\'s serial member.' } } : {}),
+      ...(!S.cls.furuno && S.jrcConfig ? { jrc_settings: { file: S.jrcConfig.path, bytes: S.jrcConfig.bytes, sha256: S.jrcConfig.sha256,
+        inputs: Object.fromEntries(Object.entries(S.jrcConfig.inputs).filter(([k]) => { const n = +ch.slice(1), m = +k.slice(1); return (k[0] === 'V') === (ch[0] === 'C') && (m === 2 * n - 1 || m === 2 * n); })),
+        note: 'Input positions as set in init/vdrinfo.dat when the data was exported; the channel-to-input pairing (A1 = MIC 1-2, C1 = VHF 1-2) follows the JRC manual. Settings describe the installation, not what was recorded.' } } : {}),
       window_utc: [new Date(W0).toISOString(), new Date(W1).toISOString()], local_tz_hours: TZ / 3600,
       navigation_window_utc: [new Date(W0).toISOString(), new Date(W1).toISOString()], navigation_scope: 'Navigation sources only cover the loaded review window plus a ten-minute guard; they do not establish navigation coverage for an entire-source audio export.',
       timing: 'G.726 uses filename UTC; AAC uses container header UTC; FURUNO uses Track.txt block times with the alignment rule above. Independent clock verification required. Missing intervals are zero-filled, not evidence of silence. An AAC record whose stamp falls 1-4 whole frames (within 10 ms) inside the previous record repeats those frames; it is placed right after the previous record and its repeated lead samples (lead_duplicate_samples in sources) are taken from the previous record, whose copy decoded with full history. Other overlaps: later records overwrite overlapping samples.',

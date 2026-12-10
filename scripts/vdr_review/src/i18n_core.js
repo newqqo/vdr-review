@@ -90,6 +90,8 @@ const rows=[
  ['vdr.multipleRoots','選到多份 VDR 資料，請只選一艘船、同一份錄音的 Audio／Log 所在資料夾，避免混用。','Multiple VDR sources selected. Choose the Audio/Log folder for one vessel and one recording only.','複数の VDR データが選択されています。同じ船舶・同じ録音の Audio／Log フォルダーだけを選択してください。','选到多份 VDR 数据，请只选一艘船、同一份录音的 Audio／Log 所在文件夹，避免混用。'],
  ['vdr.audioTime','無效的錄音日期、時間或聲道：{path}','Invalid recording date, time or channel: {path}','録音の日付・時刻・チャンネルが無効です：{path}','无效的录音日期、时间或声道：{path}'],
  ['vdr.logFormat','Log 檔格式不符，已停止讀取：{path}（第 {position} byte）','Log file format does not match; reading stopped: {path} (byte {position})','ログファイルの形式が一致しません。読み込みを中止しました：{path}（{position} バイト目）','Log 文件格式不符，已停止读取：{path}（第 {position} 字节）'],
+ ['vdr.screenFormat','螢幕畫面檔的格式和已觀察的不同，這張不顯示：{path}（第 {position} byte）','A screen image file differs from the observed format and is not shown: {path} (byte {position})','画面ファイルの形式が確認済みのものと異なるため表示しません：{path}（{position} バイト目）','屏幕画面文件的格式和已观察的不同，这张不显示：{path}（第 {position} byte）'],
+ ['vdr.configFormat','VDR 設定檔的格式和已觀察的不同，不用它標示聲道與感測器：{path}（第 {position} byte）','The VDR settings file differs from the observed format and is not used to name channels and sensors: {path} (byte {position})','VDR 設定ファイルの形式が確認済みのものと異なるため、チャンネルとセンサーの名前付けには使いません：{path}（{position} バイト目）','VDR 设定文件的格式和已观察的不同，不用它标示声道与传感器：{path}（第 {position} byte）'],
  ['vdr.logTime','無效的航行資料日期或時間：{path}','Invalid navigation-data date or time: {path}','航海データの日付または時刻が無効です：{path}','无效的航行数据日期或时间：{path}'],
  ['vdr.folderDate','無效的錄音資料夾日期：{path}','Invalid recording-folder date: {path}','録音フォルダーの日付が無効です：{path}','无效的录音文件夹日期：{path}'],
  ['vdr.minuteFile','不是本聲道完整 60 秒的 G.726 分鐘檔：{path}','Not a complete 60-second G.726 file for this channel: {path}','このチャンネルの完全な60秒の G.726 ファイルではありません：{path}','不是本声道完整 60 秒的 G.726 分钟文件：{path}'],

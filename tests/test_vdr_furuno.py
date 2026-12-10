@@ -321,7 +321,7 @@ def test_block_data_carries_the_alarm_log_and_conning_sentences(made):
     t = made["block_times_ms"]
     assert [(a["t"], a["code"], a["state"], a["block"]) for a in r["alarms"]] == [
         (t[2] + 5000, "I", "active (Indication)", made["block_ids"][2]), (t[4] + 5000, "N", "normal", made["block_ids"][4])]
-    assert r["values"] == {"rudder": 90, "order": 6, "steer": 6, "telegraph": 18, "thruster": 0, "rot": 6, "wind": 12, "depth": 6}
+    assert r["values"] == {"rudder": 90, "order": 6, "steer": 6, "telegraph": 18, "thruster": 0, "rpm": 0, "prc": 0, "rot": 6, "wind": 12, "depth": 6}
     assert r["events"] == [["eve", t[0] + 2040], ["alr", t[1] + 3000], ["alf", t[2] + 3100], ["etl", t[2] + 14600], ["steer", t[3] + 600],
                            ["alr", t[3] + 3000], ["alr", t[4] + 3000], ["alf", t[4] + 3100], ["etl", t[4] + 14700], ["alf", t[5] + 3200]]
 

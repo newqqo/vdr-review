@@ -17,6 +17,8 @@ function coreError(key, params = {}) {
   // L0mmsscc.log：每筆以分鐘內位移計時；L_mmsscc.log（Internal_Storage）：每筆自帶 UTC 時間。
   const LOG_RE = /^L(\d|_)(\d{2})(\d{2})(\d{2})\.log$/i;
   const FOLDER_RE = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})$/;
+  // visual/YYYYMMDDhhmm/D1_mmss00_X.dat：JCY-1900 每 15 秒一張的螢幕畫面（X、S＝雷達波段，E＝ECDIS）。
+  const SCREEN_RE = /^([A-Z]\d)_(\d{2})(\d{2})(\d{2})_([A-Z])\.dat$/i;
   const CHANNEL_RE = /^(?:A[1-6]|C[12])$/;
   const AAC_RATES = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350];
 
@@ -33,11 +35,12 @@ function coreError(key, params = {}) {
   function ascii(bytes, start, end) { return String.fromCharCode(...bytes.subarray(start, end)); }
   function be32(bytes, o) { return ((bytes[o] << 24) | (bytes[o + 1] << 16) | (bytes[o + 2] << 8) | bytes[o + 3]) >>> 0; }
   function headerHex(bytes, size) { return Array.from(bytes.subarray(0, size), (b) => b.toString(16).padStart(2, '0')).join(''); }
-  function recordingRoot(parts) {
-    const base = parts.slice(0, -3);
-    if (base[base.length - 1]?.toLowerCase() === 'internal_storage') base.pop();
+  // 錄音的根：audio／log／visual（或 init）所在的資料夾；若那層是 Internal_Storage 就再往上一層。
+  function storageRoot(base) {
+    if (base[base.length - 1]?.toLowerCase() === 'internal_storage') base = base.slice(0, -1);
     return base.join('/');
   }
+  function recordingRoot(parts) { return storageRoot(parts.slice(0, -3)); }
   function oneRoot(roots) {
     if (roots.size > 1) throw coreError('vdr.multipleRoots');
   }
@@ -49,7 +52,7 @@ function coreError(key, params = {}) {
 
   // 依路徑分類檔案；entries：[{path:'.../Audio/202601011000/A1000000.dat', file}]
   function classify(entries) {
-    const audio = {}, logs = [], unsupportedLogs = [], skipped = [], roots = new Set();
+    const audio = {}, logs = [], screens = [], unsupportedLogs = [], skipped = [], roots = new Set(), configs = [];
     for (const e of entries) {
       const parts = e.path.split(/[\\/]/);
       const name = parts[parts.length - 1], folder = parts[parts.length - 2] || '';
@@ -66,13 +69,25 @@ function coreError(key, params = {}) {
         const start = pathUtc(fm, m);
         if (folderUtc(fm) == null || start == null) throw coreError('vdr.logTime', { path: e.path });
         logs.push({ start, name, folder, path: e.path, file: e.file, size: e.size ?? e.file?.size, format: m[1] === '_' ? 'stamped' : 'offset' });
+      } else if (fm && kind === 'visual' && (m = SCREEN_RE.exec(name)) && pathUtc(fm, m) != null) {
+        // 螢幕畫面不影響錄音；時間不合理的檔只列在其他檔案。
+        roots.add(recordingRoot(parts));
+        screens.push({ start: pathUtc(fm, m), unit: m[1].toUpperCase(), band: m[5].toUpperCase(), name, folder, path: e.path, file: e.file, size: e.size ?? e.file?.size });
+      } else if (configPath(e.path)) {
+        // 設定檔不在日期資料夾內：Internal_Storage/init/vdrinfo.dat。只用來標示聲道與感測器名稱，不影響錄音。
+        configs.push({ root: storageRoot(parts.slice(0, -2)), path: e.path, file: e.file, size: e.size ?? e.file?.size });
       } else {
         if (kind === 'log' && /\.log$/i.test(name)) unsupportedLogs.push(e.path);
         skipped.push(e.path);
       }
     }
     oneRoot(roots);
-    return sortIndex({ audio, logs, unsupportedLogs, skipped });
+    screens.sort((a, b) => a.start - b.start || a.unit.localeCompare(b.unit));
+    // 同一份錄音的設定檔才用；有好幾個或對不上錄音就都只列在其他檔案。
+    const mine = configs.filter((c) => roots.size ? roots.has(c.root) : configs.length === 1);
+    const config = mine.length === 1 ? { path: mine[0].path, file: mine[0].file, size: mine[0].size } : null;
+    for (const c of configs) if (!config || c.path !== config.path) skipped.push(c.path);
+    return sortIndex({ audio, logs, screens, config, unsupportedLogs, skipped });
   }
 
   // 只有錄音（G.726、AAC）與航行 Log 會被讀取；其他檔只列出路徑。走訪資料夾時據此決定哪些檔要開啟。
@@ -83,6 +98,17 @@ function coreError(key, params = {}) {
     return (kind === 'audio' && (AAC_RE.test(name) || AUDIO_RE.test(name))) || (kind === 'log' && LOG_RE.test(name));
   }
   function recognizedPath(path) { return jrcPath(path) || !!furuno()?.isFurunoPath(path); }
+  // 螢幕畫面也要開檔，但不算進錄音識別碼與索引快取的鍵（加入前的案件仍對得上）。
+  function screenPath(path) {
+    const parts = String(path).split(/[\\/]/);
+    return (parts[parts.length - 3] || '').toLowerCase() === 'visual' && FOLDER_RE.test(parts[parts.length - 2] || '') && SCREEN_RE.test(parts[parts.length - 1]);
+  }
+  // Internal_Storage/init/vdrinfo.dat：JCY-1900 的設定（聲道位置、感測器名稱）。同樣要開檔但不算進錄音識別碼。
+  function configPath(path) {
+    const parts = String(path).split(/[\\/]/);
+    return (parts[parts.length - 2] || '').toLowerCase() === 'init' && /^vdrinfo\.dat$/i.test(parts[parts.length - 1] || '');
+  }
+  function listedPath(path) { return recognizedPath(path) || screenPath(path) || configPath(path); }
   // 沿用先前完整讀過、且大小與修改時間都沒變的 AAC 記錄（呼叫端負責比對）。格式不完整就重新讀檔；
   // 播放時每個記錄仍會重算 SHA-256 並和這裡的值比對。
   function knownAac(known, e, channel) {
@@ -114,7 +140,7 @@ function coreError(key, params = {}) {
         roots.add(recordingRoot(parts)); modern.push({ e, parts, am });
       } else {
         legacy.push(e);
-        if (fm && ((kind === 'audio' && AUDIO_RE.test(name)) || (kind === 'log' && LOG_RE.test(name)))) roots.add(recordingRoot(parts));
+        if (fm && ((kind === 'audio' && AUDIO_RE.test(name)) || (kind === 'log' && LOG_RE.test(name)) || (kind === 'visual' && SCREEN_RE.test(name)))) roots.add(recordingRoot(parts));
       }
     }
     oneRoot(roots);
@@ -261,6 +287,122 @@ function coreError(key, params = {}) {
     return out;
   }
 
+  // 螢幕畫面檔（依已觀察的 Internal_Storage/visual 檔案）：容器與 Log 相同（44 bytes 檔頭，第 28–29 byte 為 02 00，
+  // 第 30–31 byte 為紀錄數），每筆為 FF FF＋類型（01／02／03）00＋4 bytes 長度＋16 位數 UTC 收到時間（百分之一秒）＋
+  // 2 字元來源（D1…，有的機型是雷達 R1／R2、ECDIS E1）＋2 bytes＋內容＋00 00 CR LF。類型 1 是 PNG 圖；類型 2 是說明（image/png、VDRI/1.0、Time、Time-ms、
+  // Source、Location，Time 是畫面本身的時間）；類型 3 是附帶資訊（identifier、ECDIS 的 chart.chartN 與版次、更新）。
+  // 有的機型類型 2、3 是空的（長度 0，時間欄是 "0" 或全為 0 byte），這時沒有畫面時間、來源與海圖，只有 VDR 收到時間。
+  // 框架不符就停止讀這個檔，不猜測；圖本身播放到才讀。
+  const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+  function stampUtc(stamp) {
+    return /^\d{16}$/.test(stamp) ? strictUtc(+stamp.slice(0, 4), +stamp.slice(4, 6), +stamp.slice(6, 8), +stamp.slice(8, 10),
+      +stamp.slice(10, 12), +stamp.slice(12, 14), +stamp.slice(14, 16) * 10) : null;
+  }
+  function parseScreen(bytes, path, expectUnit) {
+    const bad = (position) => { throw coreError('vdr.screenFormat', { path, position }); };
+    const suffix = (o) => bytes[o] === 0 && bytes[o + 1] === 0 && bytes[o + 2] === 13 && bytes[o + 3] === 10;
+    if (!(bytes instanceof Uint8Array) || bytes.length < 48 || ascii(bytes, 0, 12) !== 'VoyageDtRec ' || stampUtc(ascii(bytes, 12, 28)) == null
+        || bytes[28] !== 2 || bytes[29] !== 0 || be32(bytes, 32) !== bytes.length - 48 || bytes[42] !== 13 || bytes[43] !== 10
+        || !suffix(bytes.length - 4)) bad(0);
+    const out = { start: stampUtc(ascii(bytes, 12, 28)), unit: null, recv: null, time: null, source: '', location: '', image: null, width: null, height: null, charts: [] };
+    const count = (bytes[30] << 8) | bytes[31], end = bytes.length - 4, seen = [];
+    for (let i = 44; i < end;) {
+      if (i + 32 > end || bytes[i] !== 0xFF || bytes[i + 1] !== 0xFF || bytes[i + 3] !== 0) bad(i);
+      const type = bytes[i + 2], length = be32(bytes, i + 4), body = i + 28, next = body + length + 4, t = stampUtc(ascii(bytes, i + 8, i + 24)), unit = ascii(bytes, i + 24, i + 26);
+      const empty = (type === 2 || type === 3) && length === 0 && /^0?\0*$/.test(ascii(bytes, i + 8, i + 24));
+      if (next > end || (t == null && !empty) || !/^[A-Z]\d$/.test(unit) || (out.unit && unit !== out.unit) || (expectUnit && unit !== expectUnit) || !suffix(body + length) || seen.includes(type)) bad(i);
+      out.unit = unit; seen.push(type);
+      if (type === 1) {
+        // PNG：簽章＋IHDR 才算圖，寬高取自 IHDR。
+        if (length < 33 || be32(bytes, body) !== 0x89504E47 || be32(bytes, body + 4) !== 0x0D0A1A0A || ascii(bytes, body + 12, body + 16) !== 'IHDR') bad(body);
+        out.recv = t; out.image = { offset: body, length }; out.width = be32(bytes, body + 16); out.height = be32(bytes, body + 20);
+      } else if (empty) {
+        // 空的說明或附帶資訊：沒有內容可讀。
+      } else if (type === 2) {
+        const text = ascii(bytes, body, body + length);
+        const time = /\r?\nTime: *[A-Za-z]{3}, *(\d{1,2}) ([A-Za-z]{3}) (\d{4}) (\d{2}):(\d{2}):(\d{2})\r?\n/.exec(text), ms = /\nTime-ms: *(\d{1,3})\r?\n/.exec(text);
+        if (!/image\/png\0VDRI\/1\.0\r\n/.test(text)) bad(body);
+        const month = time ? MONTHS.indexOf(time[2].toUpperCase()) + 1 : 0;
+        out.time = time && month ? strictUtc(+time[3], month, +time[1], +time[4], +time[5], +time[6], ms ? +ms[1] : 0) : null;
+        out.source = (/\nSource: *([^\r\n]*)/.exec(text) || [, ''])[1].trim(); out.location = (/\nLocation: *([^\r\n]*)/.exec(text) || [, ''])[1].trim();
+        out.declared = be32(bytes, body + 4);
+      } else if (type === 3) {
+        const kv = new Map(ascii(bytes, body, body + length).split(/\r?\n/).map((x) => /^([\w.]+)=(.*)$/.exec(x)).filter(Boolean).map((m) => [m[1], m[2].trim()]));
+        for (const [k, v] of kv) { const m = /^chart\.chart(\d+)$/.exec(k); if (m && v) out.charts.push({ id: v, edition: kv.get(k + '.edition') || '', update: kv.get(k + '.update') || '' }); }
+      } else bad(i);
+      i = next;
+    }
+    // 說明裡記的圖長度要和圖一致，否則可能不是同一張。
+    if (!out.image || seen.length !== count || (out.declared != null && out.declared !== out.image.length)) bad(44);
+    delete out.declared;
+    return out;
+  }
+  // 播放到才讀圖：重新讀檔、核對 SHA-256 與載入時讀到的同一張圖，再取出 PNG。
+  async function screenImage(frame, digest) {
+    const buffer = await frame.file.arrayBuffer();
+    if ((await digest(buffer)) !== frame.sha256) throw coreError('stream.hashMismatch', { path: frame.path });
+    const bytes = new Uint8Array(buffer), r = parseScreen(bytes, frame.path, frame.unit);
+    if (r.recv !== frame.recv || r.image.length !== frame.image.length) throw coreError('stream.indexMismatch');
+    return new Blob([bytes.subarray(r.image.offset, r.image.offset + r.image.length)], { type: 'image/png' });
+  }
+
+  // init/vdrinfo.dat（依已觀察的 JCY-1900 匯出）：容器同畫面檔（44 bytes 檔頭，第 28–29 byte 為 08 00、第 30–31 byte 為紀錄數），每筆紀錄是一個設定檔：
+  // FF FF 01 00＋4 bytes 長度＋16 位數 UTC 時間＋4 bytes 編號＋內容（32 bytes 檔名、64 bytes 路徑，都以 0 補齊，之後是檔案本身）。
+  // 只讀聲道設定（vdr_audio_static／vdr_audio_setup：M1–M12、V1–V4 的位置、說明與是否啟用）與感測器設定
+  // （vdr_sensor_setup：感測器編號＝Log 的來源編號，設備名稱與型號）。段落依欄位組合辨認，不依段落編號；
+  // 船名、IMO 等識別資料所在的系統設定不讀。框架不符就整個不用，不猜測。
+  function parseJrcConfig(bytes, path) {
+    const bad = (position) => { throw coreError('vdr.configFormat', { path, position }); };
+    const suffix = (o) => bytes[o] === 0 && bytes[o + 1] === 0 && bytes[o + 2] === 13 && bytes[o + 3] === 10;
+    const cstr = (a, b) => { const z = bytes.subarray(a, b).indexOf(0); return ascii(bytes, a, z < 0 ? b : a + z); };
+    if (!(bytes instanceof Uint8Array) || bytes.length < 48 || ascii(bytes, 0, 12) !== 'VoyageDtRec ' || stampUtc(ascii(bytes, 12, 28)) == null
+        || bytes[28] !== 8 || bytes[29] !== 0 || be32(bytes, 32) !== bytes.length - 48 || bytes[42] !== 13 || bytes[43] !== 10 || !suffix(bytes.length - 4)) bad(0);
+    const count = (bytes[30] << 8) | bytes[31], end = bytes.length - 4, files = new Map();
+    let n = 0;
+    for (let i = 44; i < end; n++) {
+      if (i + 28 > end || bytes[i] !== 0xFF || bytes[i + 1] !== 0xFF || bytes[i + 2] !== 1 || bytes[i + 3] !== 0) bad(i);
+      const length = be32(bytes, i + 4), body = i + 28, next = body + length + 4;
+      if (length < 96 || next > end || stampUtc(ascii(bytes, i + 8, i + 24)) == null || !suffix(body + length)) bad(i);
+      const name = cstr(body, body + 32);
+      if (!/^[\w.-]+$/.test(name)) bad(body);
+      files.set(name, bytes.subarray(body + 96, body + length));
+      i = next;
+    }
+    if (n !== count) bad(44);
+    const json = (name) => {
+      const b = files.get(name);
+      if (!b) return null;
+      try { return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(b)); } catch { return bad(0); }
+    };
+    // 段落：值是一組物件、每個物件的欄位剛好是指定的那幾個。
+    const section = (doc, keys) => {
+      for (const v of Object.values(doc && typeof doc === 'object' ? doc : {})) {
+        const items = v && typeof v === 'object' ? Object.values(v) : [];
+        if (items.length && items.every((x) => x && typeof x === 'object' && Object.keys(x).sort().join(',') === keys)) return items;
+      }
+      return [];
+    };
+    const str = (v) => (typeof v === 'string' ? v.trim() : '');
+    const audio = json('vdr_audio_setup.conf'), names = section(json('vdr_audio_static.conf'), 'ArbChNo,AudioChId');
+    const on = new Map(section(audio, 'ArbChNo,Enabled').map((x) => [String(x.ArbChNo), x.Enabled]));
+    const place = new Map(section(audio, 'ArbChNo,Comment,Location,Manufacturer,MicType,Model,SerialNo').map((x) => [String(x.ArbChNo), x]));
+    const inputs = {};
+    for (const x of names) {
+      if (!/^[MV]\d{1,2}$/.test(x.AudioChId || '')) continue;
+      const p = place.get(String(x.ArbChNo)), enabled = on.get(String(x.ArbChNo));
+      inputs[x.AudioChId] = { enabled: typeof enabled === 'boolean' ? enabled : null, location: str(p?.Location), comment: str(p?.Comment) };
+    }
+    const sensor = json('vdr_sensor_setup.conf');
+    const sensorOn = new Map(section(sensor, 'Enabled,SensorId').map((x) => [String(x.SensorId).toUpperCase(), x.Enabled]));
+    const sensors = [];
+    for (const x of section(sensor, 'Comment,Equipment,Manufacturer,Model,SensorId,SerialNo,Version')) {
+      if (!/^[0-9A-F]{8}$/i.test(x.SensorId || '') || !(str(x.Equipment) || str(x.Model))) continue;
+      const enabled = sensorOn.get(x.SensorId.toUpperCase());
+      sensors.push({ id: parseInt(x.SensorId, 16), enabled: typeof enabled === 'boolean' ? enabled : null, equipment: str(x.Equipment), model: str(x.Model), comment: str(x.Comment) });
+    }
+    return { inputs, sensors: sensors.sort((a, b) => a.id - b.id) };
+  }
+
   function checksumOk(s) {
     const star = s.lastIndexOf('*');
     if (star < 0) return true;
@@ -319,14 +461,21 @@ function coreError(key, params = {}) {
   // ---- 操船資料與警報 ----
   // 依公開的 IEC 61162-1（NMEA 0183）欄位定義解讀，不用原廠設定或程式。每筆保留 VDR 收到時間（t）與來源（port）。
   // 數值只取狀態有效（A）的；車鐘、操舵模式與各種警報只在狀態變化時列為事件（第一次出現的警報若正在發生也列）。
-  // 回傳 { values: { rudder, order, steer, telegraph, thruster, rot, wind, depth }（各依時間排序）, events }。
+  // 回傳 { values: { rudder, order, steer, telegraph, thruster, rpm, prc, rot, wind, depth }（各依時間排序）, events }。
   // 代碼保留原值（例如車鐘 '05'），文字由介面依語言對照。
   const ACTIVE_FIRST = { alr: (s) => s.cond === 'A', alf: (s) => s.state !== 'N', ala: (s) => /^[HJLKX]$/.test(s.cond),
-    fir: (s) => /^[AX]$/.test(s.cond), wat: (s) => s.cond !== '' && !/^[NV]$/.test(s.cond) };
-  const CONNING_TYPES = new Set(['RSA', 'ROR', 'HTD', 'ETL', 'TRC', 'TRD', 'ROT', 'MWV', 'MWD', 'DPT', 'DBT', 'ALR', 'ALF', 'ALA', 'FIR', 'WAT', 'EVE']);
+    fir: (s) => /^[AX]$/.test(s.cond), wat: (s) => s.cond !== '' && !/^[NV]$/.test(s.cond), dor: (s) => /^[OX]$/.test(s.cond), alc: (s) => s.list.length > 0 };
+  const CONNING_TYPES = new Set(['RSA', 'ROR', 'HTD', 'ETL', 'TRC', 'TRD', 'RPM', 'PRC', 'ROT', 'MWV', 'MWD', 'DPT', 'DBT', 'ALR', 'ALF', 'ALA', 'ALC', 'FIR', 'WAT', 'DOR', 'EVE', 'TXT']);
   function conningSeries(records) {
-    const values = { rudder: [], order: [], steer: [], telegraph: [], thruster: [], rot: [], wind: [], depth: [] }, events = [];
-    const last = new Map(), alfExtra = new Map(), eveLast = new Map();
+    const values = { rudder: [], order: [], steer: [], telegraph: [], thruster: [], rpm: [], prc: [], rot: [], wind: [], depth: [] }, events = [];
+    const last = new Map(), alfExtra = new Map(), eveLast = new Map(), alcParts = new Map();
+    // 一般事件與文字訊息：60 秒內同一來源、同一代碼與內容的重複併成一列並計次。
+    const repeated = (key, e) => {
+      const prev = eveLast.get(key);
+      if (prev && e.t - prev.last <= 60000) { prev.count++; prev.last = e.t; return; }
+      const row = { ...e, count: 1, last: e.t, prev: null };
+      events.push(row); eveLast.set(key, row);
+    };
     const num = (v, min, max) => finiteField(v, min, max);
     const signed = (v, side) => { const n = num(v, 0, 180); return n == null ? null : side === 'L' ? -n : side === 'R' ? n : null; };
     // 同一個 key 的狀態變了才記；state 相同（含只是重送）不記。第一次出現：first(state) 為真才記，沒有前一個狀態。
@@ -364,6 +513,17 @@ function coreError(key, params = {}) {
         const rpm = /^[PR]$/.test(f[3] || '') ? num(f[2], -10000, 10000) : null, pitch = /^[PD]$/.test(f[5] || '') ? num(f[4], -1000, 1000) : null, az = num(f[6], 0, 360);
         if (rpm == null && pitch == null && az == null) continue;
         values.thruster.push({ ...base, n, kind: type === 'TRC' ? 'order' : 'response', rpm, rpmUnit: rpm == null ? '' : f[3], pitch, pitchUnit: pitch == null ? '' : f[5], az, loc: type === 'TRC' ? f[7] || '' : '' });
+      } else if (type === 'RPM') {
+        // 轉速：來源 S＝軸、E＝主機；編號 0＝單機或中心線，奇數右舷、偶數左舷。轉速負值是反轉；螺距是最大值的百分比，負值是倒車。
+        const source = /^[SE]$/.test(f[1] || '') ? f[1] : null, n = /^\d{1,2}$/.test(f[2] || '') ? +f[2] : null;
+        const rpm = f[5] === 'A' ? num(f[3], -100000, 100000) : null, pitch = f[5] === 'A' ? num(f[4], -100, 100) : null;
+        if (source && n != null && (rpm != null || pitch != null)) values.rpm.push({ ...base, source, n, rpm, pitch });
+      } else if (type === 'PRC') {
+        // 推進遙控指令：車鐘桿位置（-100～100 %，狀態 A 才用）、轉速指令（P＝%、R＝rpm）、螺距指令（P＝%、D＝度）、操作位置、主機或軸編號。
+        const lever = f[2] === 'A' ? num(f[1], -100, 100) : null;
+        const rpm = /^[PR]$/.test(f[4] || '') ? num(f[3], -100000, 100000) : null, pitch = /^[PD]$/.test(f[6] || '') ? num(f[5], -1000, 1000) : null;
+        const n = /^\d{1,2}$/.test(f[8] || '') ? +f[8] : 0;
+        if (lever != null || rpm != null || pitch != null) values.prc.push({ ...base, n, lever, rpm, rpmUnit: rpm == null ? '' : f[4], pitch, pitchUnit: pitch == null ? '' : f[6], loc: f[7] || '' });
       } else if (type === 'ROT') {
         const v = f[2] === 'A' ? num(f[1], -10000, 10000) : null;
         if (v != null) values.rot.push({ ...base, rot: v });
@@ -397,19 +557,29 @@ function coreError(key, params = {}) {
       } else if (type === 'ALA') {
         change(k(f[2] || '', f[3] || '', f[4] || '', f[5] || ''), { cond: f[6] || '', ack: f[7] || '', text: f[8] || '' },
           { ...base, kind: 'ala', system: f[2] || '', sub: f[3] || '', instance: f[4] || '', alarm: f[5] || '' }, ACTIVE_FIRST.ala);
-      } else if (type === 'FIR' || type === 'WAT') {
-        // 狀態、確認、說明固定是最後三欄；有些設備省略時間欄，中間的位置欄照原樣列出。
+      } else if (type === 'FIR' || type === 'WAT' || type === 'DOR') {
+        // 狀態、確認（門是水密門開關模式）、說明固定是最後三欄；有些設備省略時間欄，中間的位置欄照原樣列出。
         const n = f.length, middle = f.slice(2, n - 3).filter((x, i) => !(i === 0 && /^\d{6}(?:\.\d*)?$/.test(x)));
         if (n < 5) continue;
         const kind = type.toLowerCase();
         change(k(f[1] || '', ...middle), { cond: f[n - 3] || '', ack: f[n - 2] || '' },
           { ...base, kind, message: f[1] || '', where: middle.filter(Boolean).join(' '), text: f[n - 1] || '' }, ACTIVE_FIRST[kind]);
       } else if (type === 'EVE') {
-        // 一般事件：60 秒內同一來源、同一代碼與說明的重複事件併成一列並計次。
-        const key = k(f[2] || '', f[3] || ''), prev = eveLast.get(key);
-        if (prev && r.t - prev.last <= 60000) { prev.count++; prev.last = r.t; continue; }
-        const e = { ...base, kind: 'eve', tag: f[2] || '', text: f[3] || '', count: 1, last: r.t, prev: null };
-        events.push(e); eveLast.set(key, e);
+        repeated(k(f[2] || '', f[3] || ''), { ...base, kind: 'eve', tag: f[2] || '', text: f[3] || '' });
+      } else if (type === 'TXT') {
+        // 文字訊息（例如 AIS 的運作狀態）：每句單獨列，不併多句。
+        repeated(k(f[3] || '', f[4] || ''), { ...base, kind: 'txt', tag: f[3] || '', text: f[4] || '' });
+      } else if (type === 'ALC') {
+        // 目前警報清單（定期送）：每筆是製造商代碼、警報代碼、序號、版次，可分數句。收齊才比對，清單內容變了才列。
+        const total = +f[1], no = +f[2], count = +f[4], key = k(), items = [];
+        if (!(Number.isInteger(total) && Number.isInteger(no) && no >= 1 && no <= total && Number.isInteger(count) && f.length === 5 + 4 * count)) { alcParts.delete(key); continue; }
+        for (let i = 5; i < f.length; i += 4) items.push((f[i] ? f[i] + ' ' : '') + f[i + 1] + '/' + f[i + 2] + (f[i + 3] ? ' #' + f[i + 3] : ''));
+        const part = no === 1 ? { seq: f[3] || '', items: [] } : alcParts.get(key);
+        if (!part || part.seq !== (f[3] || '') || part.next !== undefined && part.next !== no) { alcParts.delete(key); continue; }
+        part.items.push(...items); part.next = no + 1;
+        if (no < total) { alcParts.set(key, part); continue; }
+        alcParts.delete(key);
+        change(key, { list: [...new Set(part.items)].sort() }, { ...base, kind: 'alc' }, ACTIVE_FIRST.alc);
       }
     }
     for (const list of Object.values(values)) list.sort((a, b) => a.t - b.t);
@@ -441,7 +611,8 @@ function coreError(key, params = {}) {
   const USES = { GGA: ['position'], GNS: ['position'], RMC: ['position', 'sog'], VTG: ['sog'], HDT: ['heading'], THS: ['heading'],
     VBW: ['stw'], VHW: ['stw'], ZDA: ['clock'], VDM: ['ais'], VDO: ['ais'], RSA: ['steering'], ROR: ['steering'], HTD: ['steering'],
     ETL: ['telegraph'], TRC: ['thruster'], TRD: ['thruster'], ROT: ['rot'], MWV: ['wind'], MWD: ['wind'], DPT: ['depth'], DBT: ['depth'],
-    ALR: ['alerts'], ALF: ['alerts'], ALA: ['alerts'], FIR: ['alerts'], WAT: ['alerts'], EVE: ['events'] };
+    ALR: ['alerts'], ALF: ['alerts'], ALA: ['alerts'], ALC: ['alerts'], FIR: ['alerts'], WAT: ['alerts'], DOR: ['doors'], EVE: ['events'], TXT: ['events'],
+    RPM: ['rpm'], PRC: ['propulsion'] };
   const sentenceType = (s) => { const m = /^[$!]([A-Z0-9]{1,8})(?=[,*]|$)/.exec(s); return m ? m[1] : null; };
   const sentenceUses = (type) => type[0] === 'P' || type.length !== 5 ? [] : USES[type.slice(2)] || [];
   const portOrder = (p) => p == null ? ['~', 0] : typeof p === 'number' ? ['', p] : [String(p).replace(/\d+$/, ''), +(/\d+$/.exec(String(p)) || [0])[0]];
@@ -526,7 +697,7 @@ function coreError(key, params = {}) {
     return { positions: pos, statics: st, ownMmsi };
   }
 
-  const api = { classify, indexEntries, recognizedPath, readAudioRecord, parseAudioRecord, inferRate, parseLog, navSeries, conningSeries, decodeAis, stats, checksumOk, streamSummary, sourceIndex, sentenceUses };
+  const api = { classify, indexEntries, recognizedPath, screenPath, configPath, listedPath, parseScreen, screenImage, parseJrcConfig, readAudioRecord, parseAudioRecord, inferRate, parseLog, navSeries, conningSeries, decodeAis, stats, checksumOk, streamSummary, sourceIndex, sentenceUses };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.VDR = api;
 })(typeof self !== 'undefined' ? self : this);

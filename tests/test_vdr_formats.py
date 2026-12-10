@@ -362,3 +362,189 @@ console.log(JSON.stringify(ev));
 def test_stream_uses_name_the_conning_and_alert_sentences():
     r = run_node("console.log(JSON.stringify(['AGRSA','RCETL','RCTRD','TIROT','WIMWD','SDDPT','RAALF','ERFIR','RAEVE','VDVLW','PFEC'].map(t=>V.sentenceUses(t))));")
     assert r == [["steering"], ["telegraph"], ["thruster"], ["rot"], ["wind"], ["depth"], ["alerts"], ["alerts"], ["events"], [], []]
+
+
+SCREEN = """
+// Layout observed on JCY-1900 Internal_Storage/visual files (synthetic content): the log container with 02 00 and a
+// record count, then a PNG record (01), a description record (02: image/png, VDRI/1.0, Time, Time-ms, Source,
+// Location) and an attached-information record (03), each FF FF, type, 00, length, 16-digit UTC time, unit, 2 bytes.
+function png(width=4,height=3) {
+  const b=Buffer.alloc(33);Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]).copy(b);b.writeUInt32BE(13,8);b.write('IHDR',12,'latin1');
+  b.writeUInt32BE(width,16);b.writeUInt32BE(height,20);return b;
+}
+// empty: the type 2 and 3 records carry nothing (length 0, time field "0" then NULs, or all NULs), as observed on R1/R2/E1 units.
+function screenFile({slot='2026102309000000',recv='2026102309001650',unit='D1',image=png(),time='Fri,23 Oct 2026 09:00:00',ms='005',
+  source='Xband.1',location='No.1',charts=[],declared=null,count=3,skip=[],empty=false,emptyStamps=['0'+'\\0'.repeat(15),'\\0'.repeat(16)]}={}) {
+  const text=s=>Buffer.from(s,'latin1'),parts=[];
+  const record=(type,body,stamp=recv,sub=[0,0])=>{const head=Buffer.alloc(28);head.set([0xff,0xff,type,0]);head.writeUInt32BE(body.length,4);
+    head.write(stamp,8,'latin1');head.write(unit,24,'latin1');head.set(sub,26);parts.push(head,body,Buffer.from([0,0,13,10]));};
+  const vdri=text('VDRI/1.0\\r\\n'+(time?'Time: '+time+'\\r\\nTime-ms:'+ms+'\\r\\n':'')+'Source: '+source+'\\r\\nLocation: '+location+'\\r\\n');
+  const mime=text('image/png\\0'),desc=Buffer.alloc(13);desc.writeUInt32BE(13+mime.length+vdri.length,0);desc.writeUInt32BE(declared??image.length,4);
+  desc.set([0,0,1,1,mime.length],8);
+  if(!skip.includes(1))record(1,image,recv,[+unit[1],0]);
+  if(empty){record(2,Buffer.alloc(0),emptyStamps[0]);record(3,Buffer.alloc(0),emptyStamps[1]);}
+  if(!empty&&!skip.includes(2))record(2,Buffer.concat([desc,mime,vdri]));
+  if(!empty&&!skip.includes(3))record(3,text('identifier=VDRI\\r\\nidentifier.version=1.0\\r\\n'+charts.map((c,i)=>'chart.chart'+(i+1)+'='+c[0]+'\\r\\nchart.chart'+(i+1)+'.edition='+c[1]+'\\r\\nchart.chart'+(i+1)+'.update='+c[2]+'\\r\\n').join('')),'2026102308595000');
+  const records=Buffer.concat(parts),b=Buffer.alloc(48+records.length);
+  b.write('VoyageDtRec '+slot,0,'latin1');b.set([2,0,0,count],28);b.writeUInt32BE(records.length,32);b.set([13,10],42);records.copy(b,44);b.set([0,0,13,10],b.length-4);
+  return new Uint8Array(b);
+}
+function key(fn) { try { fn(); return null; } catch(e) { return e.i18nKey || e.message; } }
+"""
+
+
+def test_screen_files_are_listed_and_indexed_but_do_not_change_the_recording_identity_inputs():
+    result = run_node(SCREEN + """
+const paths=['Ship/Internal_Storage/visual/202610230900/D1_001500_X.dat','Ship/Internal_Storage/visual/202610230900/D4_000000_E.dat',
+  'Ship/Internal_Storage/visual/202610230900/C_000000.dat','Ship/Internal_Storage/visual/notadate/D1_000000_X.dat','Ship/Internal_Storage/visual/202610230900/D1_006000_X.dat'];
+const cls=V.classify(paths.map(path=>({path,file:null,size:1})));
+console.log(JSON.stringify({listed:paths.map(V.listedPath),recognized:paths.map(V.recognizedPath),
+  screens:cls.screens.map(s=>[s.unit,s.band,s.start,s.name]),skipped:cls.skipped}));""")
+    assert result["listed"] == [True, True, False, False, True] and result["recognized"] == [False] * 5
+    # Second 60 is not a time, so that file is only listed as another file.
+    t0 = 1792746000000   # 2026-10-23 09:00 UTC
+    assert result["screens"] == [["D4", "E", t0, "D4_000000_E.dat"], ["D1", "X", t0 + 15000, "D1_001500_X.dat"]]
+    assert result["skipped"] == [p for p in ["Ship/Internal_Storage/visual/202610230900/C_000000.dat", "Ship/Internal_Storage/visual/notadate/D1_000000_X.dat",
+                                             "Ship/Internal_Storage/visual/202610230900/D1_006000_X.dat"]]
+
+
+def test_screen_file_gives_image_range_times_source_and_charts():
+    result = run_node(SCREEN + """
+const b=screenFile({unit:'D4',source:'ECDIS.2',location:'No.4',charts:[['SY000001','43','7'],['SY000002','2','0']]}),r=V.parseScreen(b,'x','D4');
+const noTime=V.parseScreen(screenFile({time:'Fri,23 Foo 2026 09:00:00'}),'x');
+console.log(JSON.stringify({...r,png:Array.from(b.subarray(r.image.offset,r.image.offset+8)),noTime:noTime.time}));""")
+    t0 = 1792746000000
+    assert result["unit"] == "D4" and result["start"] == t0 and result["recv"] == t0 + 16500 and result["time"] == t0 + 5
+    assert result["source"] == "ECDIS.2" and result["location"] == "No.4" and [result["width"], result["height"]] == [4, 3]
+    assert result["image"] == {"offset": 72, "length": 33} and result["png"] == [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
+    assert result["charts"] == [{"id": "SY000001", "edition": "43", "update": "7"}, {"id": "SY000002", "edition": "2", "update": "0"}]
+    assert result["noTime"] is None   # an unreadable image time is left empty, not guessed
+
+
+def test_screen_files_that_differ_from_the_observed_layout_are_refused():
+    result = run_node(SCREEN + """
+const k=(o,unit)=>key(()=>V.parseScreen(screenFile(o),'x',unit));
+const cut=screenFile();const notPng=screenFile({image:Buffer.from('JFIF'.repeat(10))});
+console.log(JSON.stringify({ok:k({}),otherUnit:k({},'D2'),declared:k({declared:99}),noImage:k({skip:[1],count:2}),count:k({count:4}),
+  truncated:key(()=>V.parseScreen(cut.subarray(0,cut.length-1),'x')),notPng:key(()=>V.parseScreen(notPng,'x')),
+  log:key(()=>{const b=screenFile();b[28]=1;V.parseScreen(b,'x');})}));""")
+    bad = "core.vdr.screenFormat"
+    assert result == {"ok": None, "otherUnit": bad, "declared": bad, "noImage": bad, "count": bad, "truncated": bad, "notPng": bad, "log": bad}
+
+
+def test_screen_image_is_read_again_and_checked_against_the_hash_taken_at_load():
+    result = run_node(SCREEN + """
+const crypto=require('crypto'),digest=async buf=>crypto.createHash('sha256').update(Buffer.from(buf)).digest('hex');
+(async()=>{
+  const b=screenFile(),r=V.parseScreen(b,'x','D1'),file={arrayBuffer:async()=>b.buffer.slice(b.byteOffset,b.byteOffset+b.length)};
+  const frame={...r,path:'x',file,sha256:await digest(file.arrayBuffer ? await file.arrayBuffer() : null)};
+  const blob=await V.screenImage(frame,digest),bytes=new Uint8Array(await blob.arrayBuffer());
+  let changed=null;try{await V.screenImage({...frame,sha256:'0'.repeat(64)},digest);}catch(e){changed=e.i18nKey;}
+  console.log(JSON.stringify({type:blob.type,length:bytes.length,head:Array.from(bytes.subarray(0,4)),changed}));
+})();""")
+    assert result == {"type": "image/png", "length": 33, "head": [0x89, 0x50, 0x4E, 0x47], "changed": "core.stream.hashMismatch"}
+
+
+def test_screen_units_named_r_and_e_without_description_are_placed_by_receive_time_only():
+    result = run_node(SCREEN + """
+const paths=['Ship/Internal_Storage/visual/202610230900/R1_000000_S.dat','Ship/Internal_Storage/visual/202610230900/E1_001500_E.dat'];
+const cls=V.classify(paths.map(path=>({path,file:null,size:1})));
+const r=V.parseScreen(screenFile({unit:'R2',empty:true}),'x','R2'),z=V.parseScreen(screenFile({unit:'E1',empty:true,emptyStamps:['\\0'.repeat(16),'\\0'.repeat(16)]}),'x');
+console.log(JSON.stringify({screens:cls.screens.map(s=>[s.unit,s.band]),listed:paths.map(V.listedPath),unit:r.unit,recv:r.recv,time:r.time,source:r.source,charts:r.charts,zeros:z.unit,
+  realStamp:key(()=>V.parseScreen(screenFile({empty:true,emptyStamps:['2026102309001650','\\0'.repeat(16)]}),'x')),
+  lowercase:key(()=>V.parseScreen(screenFile({unit:'r1',empty:true}),'x'))}));""")
+    t0 = 1792746000000
+    assert result["screens"] == [["R1", "S"], ["E1", "E"]] and result["listed"] == [True, True]
+    # No image time, source or charts: the frame can only be placed by the VDR receive time.
+    assert result["unit"] == "R2" and result["recv"] == t0 + 16500 and result["time"] is None and result["source"] == "" and result["charts"] == []
+    assert result["zeros"] == "E1"
+    # An empty description that still carries a real time, or a unit name outside the observed pattern, is refused.
+    assert result["realStamp"] == "core.vdr.screenFormat" and result["lowercase"] == "core.vdr.screenFormat"
+
+
+JRC_CONFIG = """
+// Layout observed on JCY-1900 Internal_Storage/init/vdrinfo.dat (synthetic content): the log container with 08 00 and a record
+// count, then one FF FF 01 00 record per packed settings file: name[32] and path[64] NUL-padded, then the file itself.
+function jrcConfig(files,{count=null,kind=8}={}) {
+  const parts=[];
+  for(const [name,text] of files){const content=Buffer.from(text,'utf8'),body=Buffer.alloc(96+content.length);
+    body.write(name,0,'latin1');body.write('/conf/'+name,32,'latin1');content.copy(body,96);
+    const head=Buffer.alloc(28);head.set([0xff,0xff,1,0]);head.writeUInt32BE(body.length,4);head.write('2026102309000000',8,'latin1');head.set([1,2,0,0],24);
+    parts.push(head,body,Buffer.from([0,0,13,10]));}
+  const records=Buffer.concat(parts),b=Buffer.alloc(48+records.length);
+  b.write('VoyageDtRec 2026102309000000',0,'latin1');b.set([kind,0,0,count??files.length],28);b.writeUInt32BE(records.length,32);b.set([13,10],42);
+  records.copy(b,44);b.set([0,0,13,10],b.length-4);return new Uint8Array(b);
+}
+const mic=(n,location,comment='')=>({ArbChNo:n,Comment:comment,Location:location,Manufacturer:'',MicType:'',Model:'',SerialNo:''});
+const sensor=(id,equipment,model)=>({Comment:'',Equipment:equipment,Manufacturer:'',Model:model,SensorId:id,SerialNo:'',Version:''});
+const FILES=[
+  ['vdr_audio_static.conf',JSON.stringify({'00000502':{1:{ArbChNo:1,AudioChId:'M1'},2:{ArbChNo:2,AudioChId:'M2'},13:{ArbChNo:13,AudioChId:'V1'}},'00000503':{1:{ArbTrackNo:1,AudioTrackId:'A1'}}})],
+  ['vdr_audio_setup.conf',JSON.stringify({'00000504':{1:{ArbChNo:1,Enabled:true},2:{ArbChNo:2,Enabled:false},13:{ArbChNo:13,Enabled:true}},'00000505':{1:mic(1,'Centre console'),13:mic(13,'Bridge','Ch 16')}})],
+  ['vdr_sensor_setup.conf',JSON.stringify({'00000202':{a:{Enabled:true,SensorId:'00000005'},b:{Enabled:false,SensorId:'00000101'}},
+    '00000204':{a:sensor('00000005','Gyro Compass','GC-1'),b:sensor('00000101','Spare',''),c:sensor('00000006','','')}})],
+  ['vdr_system_setup.conf',JSON.stringify({'00000101':{a:{VesselName:'SYNTHETIC SHIP'}}})]];
+"""
+
+
+def test_jrc_settings_file_gives_input_positions_and_sensor_names_only():
+    result = run_node(SCREEN + JRC_CONFIG + """
+const r=V.parseJrcConfig(jrcConfig(FILES),'x');
+const paths=['Ship/Internal_Storage/init/vdrinfo.dat','Ship/Internal_Storage/log/202610230900/L_000000.log','Other/Internal_Storage/init/vdrinfo.dat'];
+const one=V.classify(paths.slice(0,2).map(path=>({path,file:null,size:1}))),two=V.classify(paths.map(path=>({path,file:null,size:1})));
+console.log(JSON.stringify({r,text:JSON.stringify(r),listed:paths.map(V.listedPath),recognized:V.recognizedPath(paths[0]),
+  config:one.config&&one.config.path,skipped:one.skipped,otherRoot:two.config&&two.config.path,otherSkipped:two.skipped,
+  count:key(()=>V.parseJrcConfig(jrcConfig(FILES,{count:5}),'x')),kind:key(()=>V.parseJrcConfig(jrcConfig(FILES,{kind:2}),'x')),
+  json:key(()=>V.parseJrcConfig(jrcConfig([['vdr_audio_setup.conf','{not json']]),'x')),
+  cut:key(()=>{const b=jrcConfig(FILES);V.parseJrcConfig(b.subarray(0,b.length-1),'x');})}));""")
+    r = result["r"]
+    assert r["inputs"] == {"M1": {"enabled": True, "location": "Centre console", "comment": ""},
+                           "M2": {"enabled": False, "location": "", "comment": ""},
+                           "V1": {"enabled": True, "location": "Bridge", "comment": "Ch 16"}}
+    # The sensor id is the port number in the stamped logs; entries without a name are left out.
+    assert r["sensors"] == [{"id": 5, "enabled": True, "equipment": "Gyro Compass", "model": "GC-1", "comment": ""},
+                            {"id": 257, "enabled": False, "equipment": "Spare", "model": "", "comment": ""}]
+    # The system settings (where vessel identity is kept) are never read.
+    assert "SYNTHETIC" not in result["text"]
+    # Opened but not part of the recording identity; only the settings file of the same recording is used.
+    assert result["listed"] == [True, True, True] and result["recognized"] is False
+    assert result["config"] == "Ship/Internal_Storage/init/vdrinfo.dat" and result["skipped"] == []
+    assert result["otherRoot"] == "Ship/Internal_Storage/init/vdrinfo.dat" and result["otherSkipped"] == ["Other/Internal_Storage/init/vdrinfo.dat"]
+    bad = "core.vdr.configFormat"
+    assert [result[k] for k in ("count", "kind", "json", "cut")] == [bad] * 4
+
+
+def test_engine_speed_propulsion_demand_doors_alert_lists_and_text_follow_iec_61162_1_fields():
+    r = run_node("""
+const at=(t,s,port=10)=>({t,port,s});
+const recs=[
+ at(0,'$RCRPM,E,0,109.9,,A'), at(10,'$RCRPM,S,2,-45.0,-20.0,A'), at(20,'$RCRPM,E,0,111.0,,V'), at(30,'$RCRPM,X,0,1.0,,A'),
+ at(40,'$RCPRC,,V,110.3,R,,V,,0'), at(50,'$RCPRC,-35.5,A,,V,60.0,D,C,1'), at(60,'$RCPRC,,V,,V,,V,B,0'),
+ at(100,'$VRDOR,E,A,WT,,000,021,O,,021_Hold_hatch',19), at(110,'$VRDOR,E,A,WT,,000,022,C,,022_Passage',19),
+ at(120,'$VRDOR,E,A,WT,,000,021,O,,021_Hold_hatch',19), at(130,'$VRDOR,E,A,WT,,000,021,C,O,021_Hold_hatch',19),
+ at(200,'$VRALC,01,01,93,2,,3016,11,2,,3003,14,6',65535), at(210,'$VRALC,01,01,94,2,,3003,14,6,,3016,11,2',65535),
+ at(220,'$VRALC,02,01,95,1,,3003,14,6',65535), at(221,'$VRALC,02,02,95,1,,3016,4,2',65535),
+ at(230,'$VRALC,02,02,96,1,,3999,1,1',65535), at(240,'$VRALC,01,01,97,0',65535), at(250,'$VRALC,01,01,98,3,,3003,14,6',65535),
+ at(300,'$AITXT,01,01,21,AIS:external DGNSS in use',1), at(30000,'$AITXT,01,01,21,AIS:external DGNSS in use',1), at(100000,'$AITXT,01,01,21,AIS:external DGNSS in use',1)];
+const c=V.conningSeries(recs);
+const ev=c.events.map(e=>{const o={t:e.t,kind:e.kind};for(const k of ['cond','ack','where','text','list','prev','count','tag'])if(e[k]!==undefined)o[k]=e[k];return o;});
+console.log(JSON.stringify({rpm:c.values.rpm,prc:c.values.prc,ev,uses:['RCRPM','RCPRC','VRDOR','VRALC','AITXT'].map(t=>V.sentenceUses(t))}));
+""")
+    pick = lambda xs, *keys: [{k: x[k] for k in keys} for x in xs]
+    # RPM: engine or shaft, its number, signed speed and pitch; status V and unknown sources are dropped.
+    assert pick(r["rpm"], "t", "source", "n", "rpm", "pitch") == [
+        {"t": 0, "source": "E", "n": 0, "rpm": 109.9, "pitch": None}, {"t": 10, "source": "S", "n": 2, "rpm": -45, "pitch": -20}]
+    # PRC: lever only when its status is A; rpm and pitch demands only with a valid mode; a sentence with nothing valid is dropped.
+    assert pick(r["prc"], "t", "n", "lever", "rpm", "rpmUnit", "pitch", "pitchUnit", "loc") == [
+        {"t": 40, "n": 0, "lever": None, "rpm": 110.3, "rpmUnit": "R", "pitch": None, "pitchUnit": "", "loc": ""},
+        {"t": 50, "n": 1, "lever": -35.5, "rpm": None, "rpmUnit": "", "pitch": 60, "pitchUnit": "D", "loc": "C"}]
+    by = lambda kind: [e for e in r["ev"] if e["kind"] == kind]
+    # DOR: an open door is listed when first seen, a closed one is not; then each change of status or switch setting.
+    assert [(e["t"], e["prev"], e["cond"], e["ack"], e["text"]) for e in by("dor")] == [
+        (100, None, "O", "", "021_Hold_hatch"), (130, {"cond": "O", "ack": ""}, "C", "O", "021_Hold_hatch")]
+    # ALC: the list is compared in sorted order once all its sentences are in; a broken sequence or count is ignored.
+    assert [(e["t"], e["prev"] and e["prev"]["list"], e["list"]) for e in by("alc")] == [
+        (200, None, ["3003/14 #6", "3016/11 #2"]), (221, ["3003/14 #6", "3016/11 #2"], ["3003/14 #6", "3016/4 #2"]),
+        (240, ["3003/14 #6", "3016/4 #2"], [])]
+    # TXT: repeats within 60 s of the previous one merge into one row with a count.
+    assert [(e["t"], e["tag"], e["text"], e["count"]) for e in by("txt")] == [(300, "21", "AIS:external DGNSS in use", 2), (100000, "21", "AIS:external DGNSS in use", 1)]
+    assert r["uses"] == [["rpm"], ["propulsion"], ["doors"], ["alerts"], ["events"]]

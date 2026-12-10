@@ -168,7 +168,7 @@ body:not(.editing) .adv{display:none!important}body.editing .simple-only{display
   <div id="edwaveRows"><canvas id="edwave" class="wave-canvas"></canvas></div>
  </div>
 </details>
-<details id="radarDetails" class="secondary" open hidden><summary data-i18n="ui.radarTitle">雷達畫面</summary><div id="radarGrid"></div><div class="note" data-i18n="ui.radarNote">每 15 秒存一張雷達顯示器的整個畫面，顯示播放位置當下或之前最近的一張；點圖放大。畫面上的數值是雷達當時的顯示，不是本工具計算。畫面時間取自雷達畫面本身；FURUNO Live Player 標的是 VDR 收到時間，最多約晚 2 秒。</div></details>
+<details id="radarDetails" class="secondary" open hidden><summary data-i18n="ui.radarTitle">雷達／ECDIS 畫面</summary><div id="radarGrid"></div><div id="radarNote" class="note" data-i18n="ui.radarNote">每 15 秒存一張雷達顯示器的整個畫面，顯示播放位置當下或之前最近的一張；點圖放大。畫面上的數值是雷達當時的顯示，不是本工具計算。畫面時間取自雷達畫面本身；FURUNO Live Player 標的是 VDR 收到時間，最多約晚 2 秒。</div></details>
 <details id="conningDetails" class="secondary" open hidden><summary data-i18n="ui.conningTitle">操船資料</summary><div id="conningList"></div><div class="note" data-i18n="ui.conningNote">各儀器送給 VDR 的數值，依 IEC 61162-1（NMEA 0183）公開欄位定義解讀，不是本工具計算。顯示播放位置當下或之前最近的一筆；超過 10 秒沒有新資料會註明（車鐘、操舵模式為 2 分鐘）。</div></details>
 <details id="eventDetails" class="secondary" hidden><summary><span data-i18n="ui.eventTitle">警報與事件</span> <span id="eventCount"></span></summary><div id="eventList"></div></details>
 <details id="digitalDetails" class="secondary" hidden><summary><span data-i18n="ui.digitalTitle">數位輸入</span> <span id="digitalCount"></span></summary><div id="digitalList"></div></details>
@@ -246,7 +246,7 @@ body:not(.editing) .adv{display:none!important}body.editing .simple-only{display
  <div class="set"><label><span data-i18n="ui.channel">聲道</span> <select id="exportChannel"></select></label><label><span data-i18n="ui.begin">開始</span> <input id="exportStart" size="19" aria-label="匯出開始日期時間" data-i18n-aria-label="ui.exportStartAria"></label><label><span data-i18n="ui.end">結束</span> <input id="exportEnd" size="19" aria-label="匯出結束日期時間" data-i18n-aria-label="ui.exportEndAria"></label><button id="exportRange" class="pbtn" data-i18n="srt.exportSegment">匯出片段</button><button id="exportWhole" class="pbtn" data-i18n="srt.exportWhole">匯出整份錄音</button></div>
  <div class="bar"><button id="imSrtBtn" class="pbtn" data-i18n="srt.import">匯入 SRT</button><input type="file" id="imSrt" accept=".srt" hidden><span id="exportstatus" class="note" role="status"></span></div>
 </details>
-<dialog id="radarDialog" aria-label="雷達畫面" data-i18n-aria-label="ui.radarTitle"><img id="radarBig" alt=""><div class="bar"><span id="radarBigCap" class="note"></span><button id="radarClose" type="button" data-i18n="ui.close">關閉</button></div></dialog>
+<dialog id="radarDialog" aria-label="雷達／ECDIS 畫面" data-i18n-aria-label="ui.radarTitle"><img id="radarBig" alt=""><div class="bar"><span id="radarBigCap" class="note"></span><button id="radarClose" type="button" data-i18n="ui.close">關閉</button></div></dialog>
 </section>
 <details id="about"><summary class="note" data-i18n="ui.about">關於本工具／授權</summary><div class="note">
  <p><span data-i18n="ui.version">版本：</span><span id="buildinfo"></span> · <span data-i18n="ui.sourceIncluded">原始碼包含在本 HTML 內，可直接檢視或修改。</span></p>

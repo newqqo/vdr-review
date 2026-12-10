@@ -11,8 +11,10 @@ from datetime import datetime
 import hashlib
 import json
 import shutil
+import struct
 import subprocess
 import zipfile
+import zlib
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
@@ -20,6 +22,54 @@ from playwright.sync_api import sync_playwright
 from synthetic_charts import chart_zip, sample_layers
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def png(width: int, height: int, rgb: tuple[int, int, int]) -> bytes:
+    """A small solid-colour PNG, so the browser really decodes the synthetic screen images."""
+    chunk = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    rows = b"".join(b"\0" + bytes(rgb) * width for _ in range(height))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+
+def jrc_screen(unit: str, slot: str, recv: str, image: bytes, time: str, source: str, location: str,
+               charts: tuple[tuple[str, str, str], ...] = ()) -> bytes:
+    """A JCY-1900 Internal_Storage/visual file with synthetic content, in the observed record layout."""
+    records = []
+    def record(kind: int, body: bytes, stamp: str, sub: bytes = b"\0\0") -> None:
+        records.append(b"\xff\xff" + bytes([kind, 0]) + struct.pack(">I", len(body)) + stamp.encode() + unit.encode() + sub + body + b"\0\0\r\n")
+    vdri = f"VDRI/1.0\r\nTime: {time}\r\nTime-ms:000\r\nSource: {source}\r\nLocation: {location}\r\n".encode()
+    mime = b"image/png\0"
+    record(1, image, recv, bytes([int(unit[1]), 0]))
+    record(2, struct.pack(">II", 13 + len(mime) + len(vdri), len(image)) + bytes([0, 0, 1, 1, len(mime)]) + mime + vdri, recv)
+    record(3, b"identifier=VDRI\r\nidentifier.version=1.0\r\n" + b"".join(
+        f"chart.chart{i}={c[0]}\r\nchart.chart{i}.edition={c[1]}\r\nchart.chart{i}.update={c[2]}\r\n".encode() for i, c in enumerate(charts, 1)), recv)
+    body = b"".join(records)
+    return (b"VoyageDtRec " + slot.encode() + b"\x02\x00\x00\x03" + struct.pack(">I", len(body)) + b"\0" * 6 + b"\r\n"
+            + body + b"\0\0\r\n")
+
+
+def nmea(body: str) -> str:
+    checksum = 0
+    for ch in body[1:]:
+        checksum ^= ord(ch)
+    return f"{body}*{checksum:02X}"
+
+
+def jrc_log(lines: list[tuple[str, int, str]]) -> bytes:
+    """A stamped L_ log (observed layout): records of FF FF 01 00, length, 16-digit UTC time, port, 6 unused bytes, sentence."""
+    records = b"".join(b"\xff\xff\x01\x00" + struct.pack(">I", len(body)) + stamp.encode() + struct.pack(">H", port) + b"\0" * 6 + body + b"\0\0\r\n"
+                       for stamp, port, body in ((stamp, port, (nmea(text) + "\r\n").encode("latin1")) for stamp, port, text in lines))
+    return b"VoyageDtRec 2026102309000000" + b"\x01\x00\x00\x00" + struct.pack(">I", len(records)) + b"\0" * 6 + b"\r\n" + records + b"\0\0\r\n"
+
+
+def jrc_settings(files: dict[str, dict]) -> bytes:
+    """A JCY-1900 init/vdrinfo.dat with synthetic settings: one FF FF 01 00 record per packed file (name[32], path[64], content)."""
+    records = b""
+    for name, content in files.items():
+        body = name.encode().ljust(32, b"\0") + ("/conf/" + name).encode().ljust(64, b"\0") + json.dumps(content).encode()
+        records += b"\xff\xff\x01\x00" + struct.pack(">I", len(body)) + b"2026102309000000" + b"\x01\x02\0\0" + body + b"\0\0\r\n"
+    return b"VoyageDtRec 2026102309000000" + bytes([8, 0, 0, len(files)]) + struct.pack(">I", len(records)) + b"\0" * 6 + b"\r\n" + records + b"\0\0\r\n"
 
 
 def fixtures(out: Path) -> tuple[Path, Path]:
@@ -47,6 +97,26 @@ def fixtures(out: Path) -> tuple[Path, Path]:
                (b"\x01" if ch[0] == "A" else b"\x02") + b"\0" + len(payload).to_bytes(4, "big") +
                stamp + ch.encode() + b"\0\0" + payload + b"\0\0\r\n\0\0\r\n")
         (modern / f"{ch}_synthetic.dat").write_bytes(raw)
+    # Screens: an X-band radar image taken at 09:00:00 and an ECDIS image taken at 09:00:01, each received 16.5 s later.
+    visual = modern.parents[1] / "visual" / "202610230900"
+    visual.mkdir(parents=True, exist_ok=True)
+    (visual / "D1_000000_X.dat").write_bytes(jrc_screen("D1", "2026102309000000", "2026102309001650", png(64, 48, (20, 40, 90)),
+                                                        "Fri,23 Oct 2026 09:00:00", "Xband.1", "No.1"))
+    (visual / "D4_000000_E.dat").write_bytes(jrc_screen("D4", "2026102309000000", "2026102309001750", png(64, 48, (230, 220, 160)),
+                                                        "Fri,23 Oct 2026 09:00:01", "ECDIS.2", "No.4", (("SY000001", "43", "7"),)))
+    # Settings: MIC 1 placed at the centre console, MIC 2 not enabled; port 10 is the engine control system.
+    init = modern.parents[1] / "init"
+    init.mkdir(parents=True, exist_ok=True)
+    mic = lambda n, location: {"ArbChNo": n, "Comment": "", "Location": location, "Manufacturer": "", "MicType": "", "Model": "", "SerialNo": ""}
+    (init / "vdrinfo.dat").write_bytes(jrc_settings({
+        "vdr_audio_static.conf": {"00000502": {"1": {"ArbChNo": 1, "AudioChId": "M1"}, "2": {"ArbChNo": 2, "AudioChId": "M2"}}},
+        "vdr_audio_setup.conf": {"00000504": {"1": {"ArbChNo": 1, "Enabled": True}, "2": {"ArbChNo": 2, "Enabled": False}}, "00000505": {"1": mic(1, "Centre console")}},
+        "vdr_sensor_setup.conf": {"00000204": {"a": {"Comment": "", "Equipment": "Engine Control", "Manufacturer": "", "Model": "EC-1", "SensorId": "0000000A", "SerialNo": "", "Version": ""}}}}))
+    # Log: engine speed and propulsion demand from port 10, an open door from port 19, an AIS text message from port 1.
+    log = modern.parents[1] / "log" / "202610230900"
+    log.mkdir(parents=True, exist_ok=True)
+    (log / "L_000000.log").write_bytes(jrc_log([("2026102309000010", 10, "$RCRPM,E,0,109.9,,A"), ("2026102309000020", 10, "$RCPRC,,V,110.3,R,,V,,0"),
+                                              ("2026102309000030", 19, "$VRDOR,E,A,WT,,000,021,O,,021_Hold_hatch"), ("2026102309000040", 1, "$AITXT,01,01,21,AIS:external DGNSS in use")]))
     return old.parents[1], modern.parents[2]
 
 
@@ -207,7 +277,8 @@ def check_folder_memory(browser, html: Path, folder: Path) -> dict:
     saved = stored()
     folders, indexes = list(saved["folders"].values()), list(saved["indexes"].values())
     assert len(folders) == 1 and folders[0]["inputs"]["tz"] == "9" and folders[0]["inputs"]["cname"] == "SYNTHETIC", folders
-    assert len(indexes) == 1 and len(indexes[0]["files"]) == 2 and folders[0]["identity"] == indexes[0]["identity"], indexes
+    # Two AAC records and the log; screens and the settings file stay out of the index and the identity.
+    assert len(indexes) == 1 and len(indexes[0]["files"]) == 3 and folders[0]["identity"] == indexes[0]["identity"], indexes
 
     # Closing and reopening the page: one click continues, the browser is asked once, nothing is read again.
     page.reload()
@@ -216,7 +287,7 @@ def check_folder_memory(browser, html: Path, folder: Path) -> dict:
     page.locator("[data-recent='0']").click()
     page.wait_for_function(settled)
     summary = page.locator("#dirsum").inner_text()
-    assert "沿用" in summary and "2 個錄音與 Log 檔" in summary and "已帶入上次的時段與時區" in summary, summary
+    assert "沿用" in summary and "3 個錄音與 Log 檔" in summary and "已帶入上次的時段與時區" in summary, summary
     assert page.evaluate("window.__reads") == [] and page.evaluate("window.__picks") == 0
     assert page.evaluate("window.__permissionAsked") == 1
     assert page.locator("#tz").input_value() == "9" and page.locator("#cname").input_value() == "SYNTHETIC"
@@ -428,6 +499,32 @@ def run(html: Path, executable: str, out: Path) -> dict:
         # browser decoder leaves out as a short gap, which is honest, so it is not checked for the codec.
         assert "AAC" in page.locator("#dirsum").text_content()
         assert page.locator("#ch option").count() == 2
+        # JRC screens follow playback: at the start only the radar image exists; 1.5 s in, the ECDIS one too.
+        assert page.locator("#radarDetails").is_visible() and page.locator("#radarGrid figure").count() == 2
+        assert page.locator("#radarGrid figcaption").all_inner_texts() == ["雷達 1（X 波段） No.1 · Xband.1", "ECDIS 2 No.4 · ECDIS.2"], page.locator("#radarGrid figcaption").all_inner_texts()
+        page.wait_for_function("document.querySelector('#radarGrid img:not([hidden])')?.naturalWidth === 64", timeout=30000)
+        states = page.locator("#radarGrid .radar-state").all_inner_texts()
+        assert "VDR 收到" in states[0] and states[1] == "這個時間之前沒有畫面", states
+        page.evaluate("document.getElementById('au').currentTime = 1.5")
+        page.wait_for_function("document.querySelectorAll('#radarGrid img:not([hidden])').length === 2", timeout=30000)
+        states = page.locator("#radarGrid .radar-state").all_inner_texts()
+        assert "使用中海圖：SY000001（第 43 版、更新 7）" in states[1] and "16 秒" not in states[1], states
+        assert "JRC VDR 收完一張圖約在畫面時間後 16–17 秒" in page.locator("#radarNote").inner_text()
+        assert "JRC 原廠播放程式依收到時間顯示" in page.locator("#radarNote").inner_text()
+        # JCY-1900 settings name the inputs and sensors; RPM and PRC are conning rows, the door and AIS text are events.
+        assert "MIC 1 Centre console；MIC 2 未啟用" in page.locator("#ch option").first.inner_text(), page.locator("#ch option").first.inner_text()
+        page.wait_for_function("document.getElementById('conningList').innerText.includes('109.9 rpm')", timeout=30000)
+        conning = page.locator("#conningList").inner_text()
+        assert "主機轉速" in conning and "推進指令" in conning and "轉速 110.3 rpm" in conning, conning
+        page.locator("#eventDetails").evaluate("n => { n.open = true; }")
+        events = page.locator("#eventList").inner_text()
+        assert "021_Hold_hatch" in events and "AIS:external DGNSS in use" in events and "文字訊息" in events, events
+        page.locator("#streamDetails").evaluate("n => { n.open = true; }")
+        streams = page.locator("#streamList").inner_text()
+        assert "Engine Control｜EC-1" in streams and "設定名稱與聲道位置取自 VDR 設定檔" in streams and "推進指令" in streams, streams
+        assert "雷達／ECDIS 畫面（2 個來源）" in streams and "雷達 1（X 波段）（D1・Xband.1）1 張" in streams and "ECDIS 2（D4・ECDIS.2）1 張" in streams, streams
+        page.locator("#radarDetails").screenshot(path=str(out / "03_jrc_screens.png"))
+        result["jrc_screens"] = 2
         page.locator("#edcompose").fill("SYNTHETIC AAC")
         page.locator("#edcompose").press("Enter")
         page.evaluate("window.showSaveFilePicker=undefined")
