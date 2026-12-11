@@ -960,7 +960,8 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     ctx.fillStyle = '#6b4fa0'; for (let v = hmin; v <= hmax; v += (hmax - hmin > 120 ? 40 : 20)) ctx.fillText(v + '°', Rp + 6, Yh(v) + 7);
     if (cur != null) { ctx.strokeStyle = '#000'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(X(cur), TOP); ctx.lineTo(X(cur), B); ctx.stroke(); }
   }
-  function near(t, k) { const s = Math.round(t); for (const d of [0, -1, 1, -2, 2, -3, 3, -4, 4, -5, 5]) { const o = navBy.get(s + d); if (o && o[k] != null) return [o[k], d]; } return null; }
+  // 播放位置當下的航行數值：之前（含）最後收到的一筆，不取之後才收到的（見 VDR.navAt）。+50 毫秒容許跳到事件時間時的浮點誤差，與操船資料相同。
+  function near(t, k) { return VDR.navAt(nav, k, t * 1000 + 50); }
   function navigationLabels(t, s) {
     $('clock').textContent = fmtClock(t);
     const f = (k, n) => { const r = near(t, k); return n + ' ' + (r ? r[0].toFixed(1) + (r[1] ? tr('navOffset', { seconds: (r[1] > 0 ? '+' : '') + r[1] }) : '') : '—'); };
@@ -1360,17 +1361,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   // ---- 當下船況（播放列下方）：船位、艏向、COG／SOG、STW、舵角、操舵模式、車鐘、轉速、作動中警報 ----
   // 都是各儀器送給 VDR 的資料，不是本工具計算；前後 5 秒內沒有資料就顯示 —，舵角、車鐘等太久沒更新就註明幾秒前。
   // 作動中警報：依各設備最後一次送出的 ALR／ALF／ALA／FIR 狀態推算。
-  const ACTIVE = { alr: (e) => e.cond === 'A', alf: (e) => /^[VSAO]$/.test(e.state || ''), ala: (e) => !!e.cond && e.cond !== 'N', fir: (e) => e.cond === 'A' };
-  const alertSteps = [];
-  {
-    const on = new Set();
-    for (const e of [...(S.conning?.events || [])].filter((x) => ACTIVE[x.kind]).sort((a, b) => a.t - b.t)) {
-      const key = [e.kind, e.port, e.talker, e.id, e.instance, e.system, e.sub, e.alarm, e.message, e.where].join('\u0001'), active = ACTIVE[e.kind](e);
-      if (active === on.has(key)) continue;
-      if (active) on.add(key); else on.delete(key);
-      alertSteps.push({ t: e.t, n: on.size });
-    }
-  }
+  const alertSteps = S.conning?.alerts || [];
   const hasStw = nav.series.some((o) => o.stw != null), shipConning = conningRows.filter((row) => /^(rudder|steer|telegraph|rpm)/.test(row.key));
   const dm = (v, pos, neg, width) => { let a = Math.abs(v), d = Math.floor(a), m = Math.round((a - d) * 60000) / 1000; if (m >= 60) { d++; m = 0; }
     return String(d).padStart(width, '0') + '°' + m.toFixed(3).padStart(6, '0') + '′' + (v < 0 ? neg : pos); };
@@ -1379,13 +1370,16 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     const items = [['pos', tr('now.position'), p ? dm(p[0], 'N', 'S', 2) + ' ' + dm(p[1], 'E', 'W', 3) : '—'], ['hdg', 'HDG', v('hdg', '°')], ['cog', 'COG', v('cog', '°')], ['sog', 'SOG', v('sog', ' kn')]];
     if (hasStw) items.push(['stw', 'STW', v('stw', ' kn')]);
     for (const row of shipConning) { const x = conningValue(row, ms); items.push([row.key, row.label(), x ? [x.text, x.age].filter(Boolean).join(' ') : '—']); }
-    if (alertSteps.length) { const i = lastT(alertSteps, ms); items.push(['alerts', tr('now.alerts'), String(i >= 0 ? alertSteps[i].n : 0)]); }
+    if (alertSteps.length) {
+      const i = lastT(alertSteps, ms), a = i >= 0 ? alertSteps[i] : { n: 0, stale: 0 };
+      items.push(['alerts', tr('now.alerts'), String(a.n) + (a.stale ? tr('now.alertsStale', { count: a.stale, minutes: VDR.ALERT_STALE_MS / 60000 }) : '')]);
+    }
     return items;
   }
   let shipLast = '';
   function shipTick(t) {
     const h = shipItems(t).map(([key, label, value]) => key === 'alerts'
-      ? '<button type="button" class="sn alerts' + (value !== '0' ? ' on' : '') + '" title="' + esc(tr('now.alertsHint')) + '"><span class="k">' + esc(label) + '</span> <b>' + esc(value) + '</b></button>'
+      ? '<button type="button" class="sn alerts' + (!value.startsWith('0') ? ' on' : '') + '" title="' + esc(tr('now.alertsHint', { minutes: VDR.ALERT_STALE_MS / 60000 })) + '"><span class="k">' + esc(label) + '</span> <b>' + esc(value) + '</b></button>'
       : '<span class="sn" data-k="' + esc(key) + '"><span class="k">' + esc(label) + '</span> <b>' + esc(value) + '</b></span>').join('');
     if (h !== shipLast) { shipLast = h; $('shipNow').innerHTML = h; }
   }

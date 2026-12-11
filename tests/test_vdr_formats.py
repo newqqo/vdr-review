@@ -183,12 +183,37 @@ const good=V.navSeries([
  {t:0,s:'$GPGGA,091234,2230.0,N,12015.0,E,1,08,1,0,M,0,M,,'},
  {t:0,s:'$VRTHS,60,A'}, {t:0,s:'$GPVTG,40,T,,M,5,N,,K,A'},
  {t:0,s:'$VRVBW,-2,0,A,0,0,V'}, {t:Infinity,s:'$VRHDT,80,T'}]);
-console.log(JSON.stringify({bad,good}));
+const pts=(n)=>Object.fromEntries(Object.entries(n.points).map(([k,p])=>[k,[Array.from(p.t),Array.from(p.v)]]));
+console.log(JSON.stringify({bad:{series:bad.series,zdaOffsets:bad.zdaOffsets,points:pts(bad)},good:{series:good.series,zdaOffsets:good.zdaOffsets,points:pts(good)}}));
 """)
-    assert result["bad"] == {"series": [], "zdaOffsets": []}
+    empty = {"hdg": [[], []], "cog": [[], []], "sog": [[], []], "stw": [[], []]}
+    assert result["bad"] == {"series": [], "zdaOffsets": [], "points": empty}
     assert result["good"] == {"series": [{"utc": 0, "lat": 22.5, "lon": 120.25,
                                             "hdg": 60, "cog": 40, "sog": 5, "stw": -2}],
-                               "zdaOffsets": []}
+                               "zdaOffsets": [],
+                               "points": {"hdg": [[0], [60]], "cog": [[0], [40]], "sog": [[0], [5]], "stw": [[0], [-2]]}}
+
+
+def test_value_at_play_position_is_the_last_one_received_never_a_later_one():
+    # A turning ship: heading sentences 10 times a second, out of order on input. The per-second series keeps the last one
+    # in each second (for charts); the play-position value must be the last one received at or before that moment.
+    result = run_node("""
+const recs=[];
+for(let i=0;i<40;i++)recs.push({t:1000000+i*100,s:'$HEHDT,'+(80-i*0.1).toFixed(1)+',T'});
+recs.push({t:1010000,s:'$GPVTG,40,T,,M,5,N,,K,A'});
+recs.reverse();
+const n=V.navSeries(recs), at=(k,ms)=>V.navAt(n,k,ms);
+console.log(JSON.stringify({second:n.series.find(o=>o.utc===1001).hdg,
+  exact:at('hdg',1001250), before:at('hdg',999999), old:at('hdg',1005999), older:at('hdg',1009999),
+  sog:at('sog',1012000), early:at('sog',1007000), none:at('cog',1003000), missing:at('stw',1001000)}));
+""")
+    assert result["second"] == 79            # last in record order (input was reversed)
+    assert result["exact"] == [78.8, 0]       # the sample at 1001.2 s, not a later one
+    assert result["before"] == [80, 1]        # nothing yet: earliest within 6 s, marked as later
+    assert result["old"] == [76.1, -2]        # 2.1 s old: whole seconds
+    assert result["older"] is None            # more than 6 s without a sentence
+    assert result["sog"] == [5, -2] and result["early"] == [5, 3]
+    assert result["none"] is None and result["missing"] is None
 
 
 def test_ais_unavailable_speed_course_heading_stay_null_not_normal_values():
@@ -619,6 +644,24 @@ const recs=[{port:770,s:'$VRHDT,105.8,T*00'},{port:770,s:'$VRHDT,105.9,T*00'},{p
 console.log(JSON.stringify({heading:V.vrPort(recs,'HDT'),speed:V.vrPort(recs,'VBW'),other:V.vrPort(recs,'GGA')}));""")
     # Port 0 is an NMEA input (CH01) and port 801 also carries another talker, so only 770 counts; two VBW ports leave it unnamed.
     assert result == {"heading": 770, "speed": None, "other": None}
+
+def test_active_alert_count_follows_every_report_and_marks_alerts_not_repeated_for_ten_minutes():
+    r = run_node("""
+const at=(t,s,port)=>({t,port,s});
+const recs=[at(5000,'$IIALA,000000,SG,PU,01,001,N,,Power fail',3),
+ at(50000,'$FRFIR,E,000000,FD,00,000,011,A,V,Smoke',19), at(60000,'$FRFIR,E,000000,FD,00,000,011,V,V,Smoke',19),
+ at(100000,'$BNALR,,001,A,V,Setmode',12), at(110000,'$BNALR,,000,V,V,C1=OFF',12), at(1500000,'$BNALR,,000,V,V,C1=OFF',12),
+ at(200000,'$VRALF,1,1,0,,B,W,V,,3016,4,2,0,Lost ECDIS',65535), at(900000,'$VRALF,1,1,1,,B,W,N,,3016,4,2,0,Lost ECDIS',65535)];
+for(const t of [0,300000,600000,900000,1200000])recs.push(at(t,'$VRALA,000000,PC,PC,13,999,H,,ECC',19));
+const c=V.conningSeries(recs);
+console.log(JSON.stringify({alerts:c.alerts.map(a=>[a.t,a.n,a.stale]),minutes:V.ALERT_STALE_MS/60000}));
+""")
+    assert r["minutes"] == 10
+    # The ALA repeated every 5 min stays active and fresh until 10 min after its last report; the BNWAS alert sent once
+    # is marked from 10 min after it; the ALF was not repeated for 11 min before it went normal; normal ones never count.
+    assert r["alerts"] == [[0, 1, 0], [50000, 2, 0], [60000, 1, 0], [100000, 2, 0], [200000, 3, 0],
+                           [700000, 3, 1], [800000, 3, 2], [900000, 2, 1], [1800000, 2, 2]]
+
 
 def test_engine_speed_propulsion_demand_doors_alert_lists_and_text_follow_iec_61162_1_fields():
     r = run_node("""

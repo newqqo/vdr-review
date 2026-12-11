@@ -513,16 +513,18 @@ function coreError(key, params = {}) {
   }
   const navMode = (mode) => !mode || /^[ADEFMPRS]+$/.test(mode);
 
-  // 逐秒航行資料：{utc（秒）, lat, lon, sog, cog, hdg, stw}；同秒多筆取最後一筆
+  // 逐秒航行資料：{utc（秒）, lat, lon, sog, cog, hdg, stw}；同秒多筆取最後一筆（畫圖與航跡用）。
+  // points：艏向、對地航向、對地與對水速度的每一筆原值與收到時間（依時間排序），給「播放位置當下」的數字用（見 navAt）。
   function navSeries(records) {
     const by = new Map();
     const zda = [];
+    const raw = { hdg: [[], []], cog: [[], []], sog: [[], []], stw: [[], []] };
     const get = (t) => { const k = Math.floor(t / 1000); let o = by.get(k); if (!o) { o = { utc: k }; by.set(k, o); } return o; };
     for (const r of records) {
       if (!Number.isFinite(r.t) || typeof r.s !== 'string' || r.s[0] !== '$' || !checksumOk(r.s)) continue;
       const f = r.s.split('*')[0].split(','), type = f[0].slice(3);
       const o = () => get(r.t);
-      const assign = (key, value, min, max, exclusive = false) => { const n = finiteField(value, min, max, exclusive); if (n != null) o()[key] = n; };
+      const assign = (key, value, min, max, exclusive = false) => { const n = finiteField(value, min, max, exclusive); if (n != null) { o()[key] = n; raw[key][0].push(r.t); raw[key][1].push(n); } };
       if (type === 'GGA' && /^[1-8]$/.test(f[6] || '')) { const a = nmeaLatLon(f[2], f[3], 'S'), b = nmeaLatLon(f[4], f[5], 'W'); if (a != null && b != null) Object.assign(o(), { lat: a, lon: b }); }
       else if (type === 'GNS' && f[6] && navMode(f[6])) { const a = nmeaLatLon(f[2], f[3], 'S'), b = nmeaLatLon(f[4], f[5], 'W'); if (a != null && b != null) Object.assign(o(), { lat: a, lon: b }); }
       else if (type === 'RMC' && f[2] === 'A' && navMode(f[12])) { const a = nmeaLatLon(f[3], f[4], 'S'), b = nmeaLatLon(f[5], f[6], 'W'); if (a != null && b != null) Object.assign(o(), { lat: a, lon: b }); assign('sog', f[7], 0, 200); assign('cog', f[8], 0, 360, true); }
@@ -538,8 +540,26 @@ function coreError(key, params = {}) {
         if (z != null) zda.push((r.t - z) / 1000);
       }
     }
-    const series = [...by.values()].sort((a, b) => a.utc - b.utc);
-    return { series, zdaOffsets: zda };
+    const series = [...by.values()].sort((a, b) => a.utc - b.utc), points = {};
+    for (const [key, [ts, vs]] of Object.entries(raw)) {
+      const order = ts.map((_, i) => i);
+      if (ts.some((x, i) => i && x < ts[i - 1])) order.sort((a, b) => ts[a] - ts[b] || a - b);
+      points[key] = { t: Float64Array.from(order, (i) => ts[i]), v: Float64Array.from(order, (i) => vs[i]) };
+    }
+    return { series, zdaOffsets: zda, points };
+  }
+
+  // 播放位置 ms 當下的值：在這之前（含）最後收到的一筆；前面 6 秒內都沒有，才用之後 6 秒內最早的一筆。
+  // 回傳 [值, 相差秒數]（負＝較舊，正＝較晚；舊不到 1.5 秒算 0，取整數秒），或 null。
+  function navAt(nav, key, ms, windowMs = 6000) {
+    const p = nav && nav.points && nav.points[key];
+    if (!p || !p.t.length || !Number.isFinite(ms)) return null;
+    let lo = 0, hi = p.t.length;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (p.t[m] <= ms) lo = m + 1; else hi = m; }
+    const sec = (d) => d < 1500 ? 0 : Math.floor(d / 1000);
+    if (lo > 0 && ms - p.t[lo - 1] <= windowMs) return [p.v[lo - 1], -sec(ms - p.t[lo - 1])];
+    if (lo < p.t.length && p.t[lo] - ms <= windowMs) return [p.v[lo], sec(p.t[lo] - ms) || 1];
+    return null;
   }
 
   // ---- 操船資料與警報 ----
@@ -547,6 +567,10 @@ function coreError(key, params = {}) {
   // 數值只取狀態有效（A）的；車鐘、操舵模式與各種警報只在狀態變化時列為事件（第一次出現的警報若正在發生也列）。
   // 回傳 { values: { rudder, order, steer, telegraph, thruster, rpm, prc, rot, wind, depth }（各依時間排序）, events }。
   // 代碼保留原值（例如車鐘 '05'），文字由介面依語言對照。
+  // alerts：作動中警報數隨時間的變化 [{t, n, stale}]，依每一句 ALR、ALF、ALA、FIR（含重送）推算；
+  // stale＝其中超過 ALERT_STALE_MS 沒再收到同一則警報的數目（設備可能已不再送出，不一定仍在發生）。
+  const ALERT_STALE_MS = 600000;
+  const ALERT_ON = { alr: (s) => s.cond === 'A', alf: (s) => /^[VSAO]$/.test(s.state), ala: (s) => /^[HJLKX]$/.test(s.cond), fir: (s) => s.cond === 'A' };
   const ACTIVE_FIRST = { alr: (s) => s.cond === 'A', alf: (s) => s.state !== 'N', ala: (s) => /^[HJLKX]$/.test(s.cond),
     fir: (s) => /^[AX]$/.test(s.cond), wat: (s) => s.cond !== '' && !/^[NV]$/.test(s.cond), dor: (s) => /^[OX]$/.test(s.cond), alc: (s) => s.list.length > 0 };
   const CONNING_TYPES = new Set(['RSA', 'ROR', 'HTD', 'ETL', 'TRC', 'TRD', 'RPM', 'PRC', 'ROT', 'MWV', 'MWD', 'DPT', 'DBT', 'ALR', 'ALF', 'ALA', 'ALC', 'FIR', 'WAT', 'DOR', 'EVE', 'TXT']);
@@ -563,7 +587,15 @@ function coreError(key, params = {}) {
     const num = (v, min, max) => finiteField(v, min, max);
     const signed = (v, side) => { const n = num(v, 0, 180); return n == null ? null : side === 'L' ? -n : side === 'R' ? n : null; };
     // 同一個 key 的狀態變了才記；state 相同（含只是重送）不記。第一次出現：first(state) 為真才記，沒有前一個狀態。
+    const alertSeen = new Map(), alertDelta = [];
+    const report = (key, kind, state, t) => {
+      const seen = alertSeen.get(key), on = ALERT_ON[kind](state);
+      if (seen != null && t - seen > ALERT_STALE_MS) alertDelta.push([seen + ALERT_STALE_MS, 0, 1], [t, 0, -1]);
+      if (on) { if (seen == null) alertDelta.push([t, 1, 0]); alertSeen.set(key, t); }
+      else if (seen != null) { alertDelta.push([t, -1, 0]); alertSeen.delete(key); }
+    };
     const change = (key, state, ev, first) => {
+      if (ALERT_ON[ev.kind]) report(key, ev.kind, state, ev.t);
       const sig = JSON.stringify(state), prev = last.get(key);
       last.set(key, { sig, state });
       if (prev ? prev.sig === sig : !(first && first(state))) return null;
@@ -668,7 +700,16 @@ function coreError(key, params = {}) {
     }
     for (const list of Object.values(values)) list.sort((a, b) => a.t - b.t);
     events.sort((a, b) => a.t - b.t);
-    return { values, events };
+    for (const seen of alertSeen.values()) alertDelta.push([seen + ALERT_STALE_MS, 0, 1]);
+    alertDelta.sort((a, b) => a[0] - b[0]);
+    const alerts = [];
+    let n = 0, stale = 0;
+    for (const [t, dn, ds] of alertDelta) {
+      n += dn; stale += ds;
+      if (alerts.length && alerts[alerts.length - 1].t === t) Object.assign(alerts[alerts.length - 1], { n, stale });
+      else alerts.push({ t, n, stale });
+    }
+    return { values, events, alerts };
   }
 
   function stats(arr) {
@@ -781,7 +822,7 @@ function coreError(key, params = {}) {
     return { positions: pos, statics: st, ownMmsi };
   }
 
-  const api = { classify, indexEntries, recognizedPath, screenPath, configPath, listedPath, parseScreen, parseOldScreen, screenImage, parseJrcConfig, vrPort, readAudioRecord, parseAudioRecord, inferRate, parseLog, navSeries, conningSeries, decodeAis, stats, checksumOk, streamSummary, sourceIndex, sentenceUses };
+  const api = { classify, indexEntries, recognizedPath, screenPath, configPath, listedPath, parseScreen, parseOldScreen, screenImage, parseJrcConfig, vrPort, readAudioRecord, parseAudioRecord, inferRate, parseLog, navSeries, navAt, ALERT_STALE_MS, conningSeries, decodeAis, stats, checksumOk, streamSummary, sourceIndex, sentenceUses };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.VDR = api;
 })(typeof self !== 'undefined' ? self : this);
