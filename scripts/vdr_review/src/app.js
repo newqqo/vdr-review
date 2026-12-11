@@ -512,7 +512,8 @@ $('loadbtn').onclick = async () => {
     const nav = VDR.navSeries(recs), ais = VDR.decodeAis(recs);
     S.conning = VDR.conningSeries(recs); S.raw = VDR.sourceIndex(recs);
     // 資料流清單：實際收到的句子（只統計），FURUNO 另讀第一個區塊的設定列出各輸入。設定讀不出來只在清單註明，不影響核聽；雜湊不符照樣停止。
-    S.streams = { nmea: VDR.streamSummary(recs), scope: [W0 - 600000, W1 + 600000], blocks: sources.length, config: null, configError: null };
+    S.streams = { nmea: VDR.streamSummary(recs), scope: [W0 - 600000, W1 + 600000], blocks: sources.length, config: null, configError: null,
+      versions: S.cls.furuno ? [] : VDR.jrcVersionSentences(recs) };
     S.jrcConfig = null;
     if (S.cls.furuno) {
       try { S.streams.config = await VDRFuruno.readInventory(S.cls.furuno.config_block, sha256); }
@@ -540,6 +541,18 @@ $('loadbtn').onclick = async () => {
         } catch (e) { errors.push({ path: f.path, error: e }); }
       }
       S.jrcEvents = { ...VDR.jrcEventLog(parsed, W0, W1), files, errors };
+    }
+    // JCY-1900 的 test/<時間>/OP_<時間>.dat：在 VDR 操作面板做資料檢查並儲存時留下的判定（每檔幾百 bytes）。讀不出來的檔只在資料流清單註明。
+    S.jrcChecks = null;
+    if (!S.cls.furuno && S.cls.checks?.length) {
+      const items = [], errors = [];
+      for (const f of S.cls.checks) {
+        try {
+          const buf = await f.file.arrayBuffer();
+          items.push({ ...VDR.parseJrcCheck(new Uint8Array(buf), f.path), file: f.path, bytes: buf.byteLength, sha256: await sha256(buf) });
+        } catch (e) { errors.push({ path: f.path, error: e }); }
+      }
+      S.jrcChecks = { items: items.sort((a, b) => a.t - b.t), errors };
     }
     text('loadmsg', 'timeline');
     const store = VDRStream.createStore({ audio: S.cls.audio, W0, W1, decodeG726: decodeChannel, onUpdate: ch => { if (S.refresh) S.refresh(ch); } });
@@ -1287,6 +1300,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
       : m.subject === 'input' ? tr('jrclog.alert.input', { number: m.number, name: named(inputConf(m.number) ? confText(inputConf(m.number)) : '') })
       : tr('jrclog.alert.' + m.subject))
     : m.kind === 'info' ? tr('jrclog.info.other')
+    : m.kind === 'power' ? tr('jrclog.power')
     : tr('jrclog.unknown');
   const jrcState = (st) => st ? tr('jrclog.state.' + st) : '—';
   const openShown = (o) => {
@@ -1295,10 +1309,65 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     if (o.kind === 'screen') return S.screens ? !!screenFrame(o.unit) : o.since >= clockSet;
     return o.kind === 'alert' && o.subject !== 'other' && o.since >= clockSet;
   };
-  const jrcRows = !jrcLog ? [] : [
+  // 開機那串紀錄（vdr.js 標 boot）多半是狀態重整：只留有變化、且屬於載入開始時也會列出的輸入、畫面與麥克風的；其餘收合，筆數記在啟動那列。
+  const OPEN_STATES = new Set(['raised', 'stopped', 'fail']);
+  const bootHidden = (r) => r.boot != null && (r.kind === 'unknown' || r.state === r.prev || (!OPEN_STATES.has(r.state) && !OPEN_STATES.has(r.prev)) || !openShown({ ...r, since: r.t }));
+  const bootCount = new Map();
+  for (const r of jrcLog?.rows || []) if (bootHidden(r)) bootCount.set(r.boot, (bootCount.get(r.boot) || 0) + 1);
+  const powerOn = (r) => {
+    const off = r.prev === 'off' && r.prevSince >= clockSet && r.t >= r.prevSince ? (r.t - r.prevSince) / 60000 : null;
+    return [jrcState('on'), off == null ? (r.prev === 'on' ? tr('jrclog.noStop') : '') : off < 120 ? tr('jrclog.offForMin', { minutes: Math.round(off) }) : tr('jrclog.offForHours', { hours: (off / 60).toFixed(1) }),
+      bootCount.get(r.t) ? tr('jrclog.bootHidden', { count: bootCount.get(r.t) }) : ''].filter(Boolean).join('');
+  };
+  // ---- JCY-1900 資料檢查（test/…/OP_….dat）：總表 1＝全部良好、3＝有未判定項目（手冊 4.6 的黃色；實例只在有項目沒判定時出現），其他照原數字；各項 1＝良好。
+  const CHECK_RESULT = { 0: 'none', 1: 'good', 3: 'partial' };
+  const checkResult = (v) => CHECK_RESULT[v] ? tr('jrccheck.result.' + CHECK_RESULT[v]) : tr('jrccheck.code', { code: v });
+  const MEDIUM = { 0x101: 'fixed', 0x201: 'float', 0x301: 'long' };
+  const mediumName = (id) => tr('jrccheck.medium.' + (MEDIUM[id] || 'other'), { id: id.toString(16).padStart(4, '0') });
+  const vhfName = (n) => {
+    const ch = Object.keys(S.cls.audio).find((c) => c[0] === 'C' && chInputs(c).includes(n)) || '', x = jrcConf?.inputs?.['V' + n];
+    return tr('jrccheck.item.vhf', { number: n, name: named([ch, x && x.enabled !== false ? [x.location, x.comment].filter(Boolean).join(' ') : ''].filter(Boolean).join('・')) });
+  };
+  const checkItem = (i) => tr('jrccheck.itemLine', { result: i.result === 1 ? tr('jrccheck.good') : tr('jrccheck.code', { code: i.result }),
+    name: i.kind === 'sensor' ? tr('jrccheck.item.sensor', { port: i.id, name: named(inputConf(i.id) ? confText(inputConf(i.id)) : '') })
+      : i.kind === 'image' ? tr('jrccheck.item.image', { unit: i.id, name: named(screenFrame(i.id) ? screenLabel(screenFrame(i.id)) : '') })
+      : i.kind === 'mic' ? micName(+i.id.slice(1)) : i.kind === 'vhf' ? vhfName(+i.id.slice(1))
+      : i.kind === 'micTest' ? tr('jrccheck.item.micTest', { mic: micName(+i.id.slice(1)) })
+      : tr('jrccheck.medium', { name: mediumName(i.id), recorded: i.recorded, required: i.required }) });
+  const checkSummary = (c) => {
+    const part = (key, kinds) => {
+      const s = c.summary?.[key], items = c.items.filter((i) => kinds.includes(i.kind));
+      return items.length || s?.result ? tr('jrccheck.part.' + key, { result: s ? checkResult(s.result) : '—', good: items.filter((i) => i.result === 1).length, count: items.length }) : '';
+    };
+    const media = c.items.filter((i) => i.kind === 'medium');
+    return [part('sensor', ['sensor']), part('image', ['image']), part('audio', ['mic', 'vhf']), part('micTest', ['micTest']),
+      media.length ? tr('jrccheck.part.medium', { result: c.summary ? checkResult(c.summary.medium.result) : '—',
+        list: media.map((i) => tr('jrccheck.medium', { name: mediumName(i.id), recorded: i.recorded, required: i.required })).join(tr('conn.sep')) }) : ''].filter(Boolean).join(tr('jrccheck.sep'));
+  };
+  const jrcRows = !jrcLog && !S.jrcChecks ? [] : [
+    ...(S.jrcChecks?.items || []).filter((c) => c.t >= W0 && c.t <= W1).map((c) => ({ t: c.t, cells: () => [tr('jrccheck.saved'), '', '', checkSummary(c)] })),
+    ...(!jrcLog ? [] : [
     ...jrcLog.open.filter(openShown).map((o) => ({ t: W0, cells: () => [jrcSubject(o), jrcCode(o), '— → ',
       tr(o.since >= clockSet ? 'jrclog.since' : 'jrclog.sinceUnset', { state: jrcState(o.state), since: fmtDT(o.since) })] })),
-    ...jrcLog.rows.map((r) => ({ t: r.t, cells: () => [jrcSubject(r), jrcCode(r), (r.key ? jrcState(r.prev) : '—') + ' → ', r.key ? jrcState(r.state) : '—'] }))];
+    ...jrcLog.rows.filter((r) => !bootHidden(r)).map((r) => ({ t: r.t, cells: () => [jrcSubject(r), jrcCode(r), (r.key ? jrcState(r.prev) : '—') + ' → ',
+      r.kind === 'power' && r.state === 'on' ? powerOn(r) : r.key ? jrcState(r.state) : '—'] }))])];
+  // ---- VDR 機型與軟體版本：JCY-1900 設定檔的各單元軟體日期、JRC 設備自己送出的 $PJRCL 版本句（序號不取）、FURUNO 第一個區塊的版本檔。
+  const versionLines = () => {
+    const conf = S.streams?.config, out = [];
+    if (S.cls.furuno) { if (conf?.versions?.length) out.push(tr('streams.furunoVersions', { list: conf.versions.map((v) => v.name + ' ' + v.value).join(tr('conn.sep')) })); return out; }
+    if (S.jrcConfig) out.push(S.jrcConfig.software?.length ? tr('streams.jrcSoftware', { model: S.jrcConfig.model, list: S.jrcConfig.software.map((s) => s.unit + ' ' + new Date(s.date).toISOString().slice(0, 10)).join(tr('conn.sep')) })
+      : tr('streams.vdrModel', { model: S.jrcConfig.model }));
+    for (const v of S.streams?.versions || []) out.push(tr('streams.versionSentence', { source: sourceLabel(v.port), name: named(v.port != null && inputConf(v.port) ? confText(inputConf(v.port)) : ''), model: v.model, versions: v.versions.join('／') }));
+    return out;
+  };
+  const versionInfo = () => {
+    const conf = S.streams?.config;
+    if (S.cls.furuno) return conf?.versions?.length ? { furuno: conf.versions, note: 'Parameters of the vdr_version and vlc*_version members of the first block, as recorded.' } : null;
+    if (!S.jrcConfig?.software?.length && !S.streams?.versions?.length) return null;
+    return { model: S.jrcConfig?.model ?? null, software_dates: (S.jrcConfig?.software || []).map((s) => ({ unit: s.unit, date: new Date(s.date).toISOString().slice(0, 10) })),
+      version_sentences: S.streams?.versions || [],
+      note: 'software_dates: SoftDate.<unit> entries of vdr_system_dynamic.conf in init/vdrinfo.dat (settings at export; nothing else in that file is read). version_sentences: model and the two version fields of $PJRCL,VR,1 sentences sent by JRC equipment on that port; the last field (a serial number) is never read out.' };
+  };
   const pick = (prefix, code, known) => code === '' ? '—' : known.includes(code) ? tr(prefix + code) : code;
   const pair = (a, b) => [a, b].filter((x) => x && x !== '—').join(tr('conn.sep')) || '—';
   const sourceOf = (e) => [e.talker, e.port != null ? '(' + e.port + ')' : ''].filter(Boolean).join(' ');
@@ -1512,6 +1581,12 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
         + '<h3>' + esc(tr('streams.audio', { count: Object.keys(CHS).length })) + '</h3><p>' + Object.keys(CHS).map(k => esc(chLabel(k, CHS[k].rate, true))).join('、') + '</p>'
         + '<h3>' + esc(tr('streams.nmea')) + '</h3>' + (rows.length ? '<table class="streams"><thead><tr><th>' + [tr('streams.col.source'), tr('streams.col.config'), tr('streams.col.sentences'), tr('streams.col.time'), tr('streams.col.use')].map(esc).join('</th><th>') + '</th></tr></thead><tbody>' + rows.join('') + '</tbody></table>' + datumWarn : '<p class="note">' + esc(tr('streams.noNmea')) + '</p>')
         + (!fu && st.configError ? '<p class="warn">' + esc(tr('streams.configError', { message: errorText(st.configError) })) + '</p>' : !fu && S.jrcConfig ? '<p class="note">' + esc(tr('streams.jrcConfig', { path: S.jrcConfig.path })) + '</p>' : '')
+        + (versionLines().length ? '<h3>' + esc(tr('streams.versions')) + '</h3><ul>' + versionLines().map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '')
+        + (!fu && S.jrcChecks ? '<h3>' + esc(tr('streams.jrcChecks', { count: S.jrcChecks.items.length })) + '</h3>'
+          + (S.jrcChecks.items.length ? '<ul>' + [...S.jrcChecks.items].reverse().map((c) => '<li>' + esc(tr('jrccheck.line', { time: fmtDT(c.t).slice(0, 19), summary: checkSummary(c) || '—' }))
+            + (c.items.length ? '<details><summary class="note">' + esc(tr('streams.showItems', { count: c.items.length })) + '</summary><p>' + esc(c.items.map(checkItem).join(tr('jrccheck.sep'))) + '</p></details>' : '') + '</li>').join('') + '</ul>'
+            + '<p class="note">' + esc(tr('streams.jrcChecksNote')) + '</p>' : '')
+          + S.jrcChecks.errors.map((e) => '<p class="warn">' + esc(tr('streams.jrcChecksError', { message: errorText(e.error) })) + '</p>').join('') : '')
         + (!fu && S.jrcEvents ? (S.jrcEvents.files.length ? '<p class="note">' + esc(tr('streams.jrcEvents', { files: S.jrcEvents.files.length, records: S.jrcEvents.records, rows: S.jrcEvents.rows.length })) + '</p>' : '')
           + S.jrcEvents.errors.map((e) => '<p class="warn">' + esc(tr('streams.jrcEventsError', { message: errorText(e.error) })) + '</p>').join('') : '')
         + (fu ? (st.configError ? '<p class="warn">' + esc(tr('streams.configError', { message: errorText(st.configError) })) + '</p>' : conf ? (
@@ -1578,7 +1653,12 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
           ? 'Input positions as set in init/vdrinfo.dat when the data was exported; the channel-to-input pairing (A1 mixes MIC CH1 and CH2 ... A6 MIC CH11 and CH12, C1 VHF CH1 and CH2, C2 VHF CH3 and CH4) follows the JRC CYC-826 playback software manual (8.4). Settings describe the installation, not what was recorded.'
           : 'Microphone positions and VHF models as set in Init/SysInfo.dat when the data was exported (an input with no microphone type or VHF connection set is marked not enabled); the grouping A1 = MIC 1-3, A2 = MIC 4-6, A3 = MIC 7-9, C1 = VHF 1-3 follows the JRC JCY-1800/1850 Installation Guide (7ZPJD0387C, 12.5). Settings describe the installation, not what was recorded.' } } : {}),
       ...(!S.cls.furuno && S.jrcEvents?.files.length ? { jrc_event_log: { files: S.jrcEvents.files, records_in_window: S.jrcEvents.rows.length,
-        note: 'event/event###.evt as observed in a JCY-1900 export. The file layout and its numbering are undocumented; meanings shown in the event sequence were matched by time with the VDR\'s own alert sentences (ALF/ALC), screen gaps and the microphone self-test schedule, then to the alert and information lists of the JCY-1900 Instruction Manual (7ZPNA4384K, 6.3.2 and 6.3.3) by meaning; the numbers in the file are not the codes shown on the operation panel. Unmatched records are listed by code only.' } } : {}),
+        note: 'event/event###.evt as observed in a JCY-1900 export. The file layout and its numbering are undocumented; meanings shown in the event sequence were matched by time with the VDR\'s own alert sentences (ALF/ALC), screen gaps and the microphone self-test schedule, then to the alert and information lists of the JCY-1900 Instruction Manual (7ZPNA4384K, 6.3.2 and 6.3.3) by meaning; the numbers in the file are not the codes shown on the operation panel. Unmatched records are listed by code only. VDR shutdown and start (category 2 codes 02 and 01) are inferred: after each shutdown record the next record is the start-up burst, with no records in between however long the gap, and the gap of about two minutes matches the manual\'s boot time; start-up records that change nothing or concern unconfigured inputs, unrecorded screens or undecoded codes are not listed in the sequence.' } } : {}),
+      ...(!S.cls.furuno && S.jrcChecks?.items.length ? { jrc_data_checks: { files: S.jrcChecks.items.map((c) => ({ file: c.file, bytes: c.bytes, sha256: c.sha256, saved_utc: new Date(c.t).toISOString(),
+          summary: c.summary && Object.fromEntries(Object.entries(c.summary).map(([k, v]) => [k, { code: v.result, last_utc: v.t ? new Date(v.t).toISOString() : null }])),
+          items: c.items.map((i) => ({ kind: i.kind, id: i.id, result_code: i.result, ...(i.kind === 'medium' ? { recorded_h: i.recorded, required_h: i.required } : {}) })), other_records: c.other })),
+        note: 'test/<time>/OP_<time>.dat as observed in a JCY-1900 export: judgments saved from the DATA CHECK screen of the operation panel (Instruction Manual 7ZPNA4384K, 4.6); they are the crew\'s judgments at that time, not checks made by this tool. The layout is undocumented. Item result 1 = Good (the only value observed); summary code 1 = all Good, 3 = some items not judged (observed only when items were left unjudged; the manual\'s yellow). Kind micTest (record type 6) is inferred to be the microphone self-diagnosis run from the check screen. Media are named from their required hours (48, 48 and 720 h: fixed, float-free and long-term recording media in IEC 61996-1).' } } : {}),
+      ...(versionInfo() ? { vdr_software: versionInfo() } : {}),
       window_utc: [new Date(W0).toISOString(), new Date(W1).toISOString()], local_tz_hours: TZ / 3600,
       navigation_window_utc: [new Date(W0).toISOString(), new Date(W1).toISOString()], navigation_scope: 'Navigation sources only cover the loaded review window plus a ten-minute guard; they do not establish navigation coverage for an entire-source audio export.',
       timing: 'G.726 uses filename UTC; AAC uses container header UTC; FURUNO uses Track.txt block times with the alignment rule above. Independent clock verification required. Missing intervals are zero-filled, not evidence of silence. An AAC record whose stamp falls 1-4 whole frames (within 10 ms) inside the previous record repeats those frames; it is placed right after the previous record and its repeated lead samples (lead_duplicate_samples in sources) are taken from the previous record, whose copy decoded with full history. Other overlaps: later records overwrite overlapping samples.',

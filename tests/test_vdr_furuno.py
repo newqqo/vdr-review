@@ -284,6 +284,8 @@ def test_stream_list_combines_the_configured_inputs_with_what_actually_arrived(m
     # The recorded labels for state 1 and 0 come with each digital input.
     assert [(d["on"], d["off"]) for d in inv["digital"]] == [("Closed", "Opened"), ("Closed", "Opened"), ("Alarm", "Normal")]
     assert inv["image"] == [{"id": 1, "name": "Radar1"}, {"id": 2, "name": "Radar2"}]
+    # Software versions from the version member of the same block; values that do not look like a version are left out.
+    assert inv["versions"] == [{"name": "Synthetic program", "value": "0000000-00.01"}]
     # Vessel identity is in the configuration but never read into the list; a changed block still stops reading.
     assert r["hidden"] is False and r["changed"] == "core.stream.hashMismatch"
     assert r["members"] == {n: 6 for n in ("alarmblock", "audio0", "audio1", "configure", "radar0_0", "radar1_1", "serial", "sporadic", "vdr_version")}

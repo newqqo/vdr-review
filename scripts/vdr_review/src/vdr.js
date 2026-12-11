@@ -54,7 +54,7 @@ function coreError(key, params = {}) {
 
   // 依路徑分類檔案；entries：[{path:'.../Audio/202601011000/A1000000.dat', file}]
   function classify(entries) {
-    const audio = {}, logs = [], screens = [], unsupportedLogs = [], skipped = [], roots = new Set(), configs = [], events = [];
+    const audio = {}, logs = [], screens = [], unsupportedLogs = [], skipped = [], roots = new Set(), configs = [], events = [], checks = [];
     for (const e of entries) {
       const parts = e.path.split(/[\\/]/);
       const name = parts[parts.length - 1], folder = parts[parts.length - 2] || '';
@@ -81,6 +81,9 @@ function coreError(key, params = {}) {
       } else if (eventPath(e.path)) {
         // Internal_Storage/event/event###.evt：VDR 自己的事件紀錄，不影響錄音；同一份錄音的才讀。
         events.push({ root: storageRoot(parts.slice(0, -2)), path: e.path, file: e.file, size: e.size ?? e.file?.size });
+      } else if (checkPath(e.path)) {
+        // Internal_Storage/test/<時間>/OP_<時間>.dat：在 OPU 做資料檢查時存下的判定結果，不影響錄音；同一份錄音的才讀。
+        checks.push({ root: storageRoot(parts.slice(0, -3)), path: e.path, file: e.file, size: e.size ?? e.file?.size });
       } else if (configPath(e.path)) {
         // 設定檔不在日期資料夾內：Internal_Storage/init/vdrinfo.dat（1900）、Init/SysInfo.dat（1800／1850）。只用來標示聲道與感測器名稱，不影響錄音。
         configs.push({ root: storageRoot(parts.slice(0, -2)), path: e.path, file: e.file, size: e.size ?? e.file?.size });
@@ -97,7 +100,10 @@ function coreError(key, params = {}) {
     for (const c of configs) if (!config || c.path !== config.path) skipped.push(c.path);
     const eventFiles = events.filter((x) => roots.size ? roots.has(x.root) : new Set(events.map((y) => y.root)).size === 1);
     for (const x of events) if (!eventFiles.includes(x)) skipped.push(x.path);
-    return sortIndex({ audio, logs, screens, config, events: eventFiles.map(({ path, file, size }) => ({ path, file, size })), unsupportedLogs, skipped });
+    const checkFiles = checks.filter((x) => roots.size ? roots.has(x.root) : new Set(checks.map((y) => y.root)).size === 1);
+    for (const x of checks) if (!checkFiles.includes(x)) skipped.push(x.path);
+    return sortIndex({ audio, logs, screens, config, events: eventFiles.map(({ path, file, size }) => ({ path, file, size })),
+      checks: checkFiles.map(({ path, file, size }) => ({ path, file, size })), unsupportedLogs, skipped });
   }
 
   // 只有錄音（G.726、AAC）與航行 Log 會被讀取；其他檔只列出路徑。走訪資料夾時據此決定哪些檔要開啟。
@@ -124,7 +130,12 @@ function coreError(key, params = {}) {
     const parts = String(path).split(/[\\/]/);
     return (parts[parts.length - 2] || '').toLowerCase() === 'event' && /^event\d{3}\.evt$/i.test(parts[parts.length - 1] || '');
   }
-  function listedPath(path) { return recognizedPath(path) || screenPath(path) || configPath(path) || eventPath(path); }
+  // Internal_Storage/test/<16 位數時間>/OP_<同一時間>.dat（JCY-1900）：資料檢查的判定結果。同樣要開檔但不算進錄音識別碼；同資料夾其他檔只列路徑。
+  function checkPath(path) {
+    const parts = String(path).split(/[\\/]/), folder = parts[parts.length - 2] || '', m = /^OP_(\d{16})\.dat$/i.exec(parts[parts.length - 1] || '');
+    return (parts[parts.length - 3] || '').toLowerCase() === 'test' && /^\d{16}$/.test(folder) && !!m && m[1] === folder;
+  }
+  function listedPath(path) { return recognizedPath(path) || screenPath(path) || configPath(path) || eventPath(path) || checkPath(path); }
   // 沿用先前完整讀過、且大小與修改時間都沒變的 AAC 記錄（呼叫端負責比對）。格式不完整就重新讀檔；
   // 播放時每個記錄仍會重算 SHA-256 並和這裡的值比對。
   function knownAac(known, e, channel) {
@@ -403,7 +414,10 @@ function coreError(key, params = {}) {
   // 5051／5052／5053＝S 波段雷達／X 波段雷達／ECDIS 中斷（手冊 Lost S-BAND／X-BAND／ECDIS；S、X 也分別與 D2、D1 畫面中斷同時）。
   // 代碼 04／44＝手冊的「資訊」（不是警報，不發警報句）發出／解除：參數 502N＝第 N 個畫面收不到（手冊 Lost image No；最後一張畫面後約 70 秒記下）。
   // 類別 5 代碼 01 參數 0003NNNN／0004NNNN＝麥克風 CH NN 自檢通過／失敗（手冊 4.6.4：每 12 小時一次；失敗後每小時重測是觀察到的）。
-  // 其他（類別 1 的代碼 02／05、類別 2–7）手冊沒有，照原代碼列出，不解讀。
+  // 類別 2 代碼 02＝停止、代碼 01（參數 0）＝啟動（推定）：手冊沒有。實例 43 次停止紀錄之後，下一筆一定是開機時的一串紀錄（大量解除等），
+  // 中間即使隔了數十小時也沒有任何紀錄（連每 12 小時的自檢都沒有，所以是關機）；停止到開機那串約 2 分鐘，與手冊 3.1、3.2 的開關機時間相符。
+  // 啟動紀錄在開機那串中、解除之後約 3.5 秒。沒有停止紀錄就啟動的（實例 13 次）推定是斷電之類的非正常停止。
+  // 其他（類別 1 的代碼 02／05、類別 2 的其他代碼、類別 3–7）手冊沒有，照原代碼列出，不解讀。
   function jrcEventMeaning(r) {
     const base = r.code & 0x3f, cleared = (r.code & 0x40) !== 0, hi = r.param >>> 8, lo = r.param & 0xff;
     if (r.cat === 1 && base === 3) {
@@ -419,13 +433,17 @@ function coreError(key, params = {}) {
       if (r.param >= 0x5021 && r.param <= 0x5026) return { kind: 'screen', key: 's' + r.param, unit: 'D' + (r.param - 0x5020), state: cleared ? 'resumed' : 'stopped' };
       return { kind: 'info', key: 'i' + r.param, subject: 'other', state: cleared ? 'cleared' : 'raised' };
     }
+    if (r.cat === 2 && r.code === 2) return { kind: 'power', key: 'p', state: 'off' };
+    if (r.cat === 2 && r.code === 1 && r.param === 0) return { kind: 'power', key: 'p', state: 'on' };
     const test = r.param >>> 16, mic = r.param & 0xffff;
     if (r.cat === 5 && r.code === 1 && (test === 3 || test === 4) && mic) return { kind: 'micTest', key: 'm' + mic, number: mic, state: test === 3 ? 'pass' : 'fail' };
     return { kind: 'unknown', key: null, state: null };
   }
   const EVENT_OPEN = new Set(['raised', 'stopped', 'fail']);
   // files：各檔 parseJrcEvents 的結果。依各檔第一筆有設定時鐘的紀錄排先後，逐筆依寫入順序追蹤狀態（開機時的解除也算進去）。
-  // 回傳時段內的紀錄（附意義與前一個狀態）與載入開始時仍在發生的警報、畫面中斷、自檢失敗（附開始時間）。
+  // 回傳時段內的紀錄（附意義、前一個狀態與其開始時間）與載入開始時仍在發生的警報、畫面中斷、自檢失敗（附開始時間）。
+  // 啟動紀錄前後相鄰不超過 BOOT_GAP_MS 的一串紀錄是開機時的狀態重整，標 boot（實例每次 46–110 筆、前後幾秒內），值為該啟動紀錄的時間。
+  const BOOT_GAP_MS = 15000;
   function jrcEventLog(files, W0, W1) {
     const clock = Date.UTC(2001, 0, 1), firstReal = (f) => f.records.find((r) => r.t >= clock)?.t ?? Infinity;
     const ordered = [...files].sort((a, b) => firstReal(a) - firstReal(b));
@@ -436,10 +454,55 @@ function coreError(key, params = {}) {
       total++;
       if (open == null && r.t >= W0) open = snapshot();
       const m = jrcEventMeaning(r), prev = m.key ? state.get(m.key) || null : null;
-      if (r.t >= W0 && r.t <= W1) rows.push({ ...r, ...m, prev: prev ? prev.state : null });
+      if (r.t >= W0 && r.t <= W1) rows.push({ ...r, ...m, prev: prev ? prev.state : null, prevSince: prev ? prev.since : null });
       if (m.key && (open == null || r.t <= W1)) state.set(m.key, prev && prev.state === m.state ? prev : { ...r, ...m, since: r.t });
     }
-    return { rows: rows.sort((a, b) => a.t - b.t), open: open ?? snapshot(), records: total };
+    rows.sort((a, b) => a.t - b.t);
+    rows.forEach((r, i) => {
+      if (r.kind !== 'power' || r.state !== 'on') return;
+      for (let j = i - 1; j >= 0 && rows[j + 1].t - rows[j].t <= BOOT_GAP_MS && rows[j].kind !== 'power'; j--) rows[j].boot = r.t;
+      for (let j = i + 1; j < rows.length && rows[j].t - rows[j - 1].t <= BOOT_GAP_MS && rows[j].kind !== 'power'; j++) rows[j].boot = r.t;
+    });
+    return { rows, open: open ?? snapshot(), records: total };
+  }
+
+  // test/<時間>/OP_<時間>.dat（依已觀察的 JCY-1900 匯出 8 個檔；欄位對照使用說明書 7ZPNA4384K 4.6「DATA CHECK」）：
+  // 容器同 vdrinfo.dat（44 bytes 檔頭，第 28 byte 為 06、第 30–31 byte 為紀錄數、第 32–35 byte 為檔長減 48，最後 00 00 0D 0A），
+  // 每筆 FF FF＋類型＋00＋4 bytes 長度＋16 位數 UTC 時間＋4 bytes 項目＋內容（長度）＋00 00 0D 0A。檔頭時間＝按下儲存的時間。
+  // 類型 2＝感測器（項目＝埠號，與 Log 的來源編號相同）、3＝畫面（D1–D4）、4＝麥克風（M1…）、5＝VHF（V1…）、
+  // 6＝麥克風的自我診斷（只出現在麥克風，且都在該麥克風判定之前；推定是手冊 4.6.4 的 [Test]），內容第 1 個 4 bytes（小端序）是判定，
+  // 實例都是 1（良好）。類型 7＝記錄媒體（項目 0101／0201／0301），內容＝判定、已記錄時數、要求時數（都以 0.1 小時計，大端序）；
+  // 要求時數 48／48／720 小時與 IEC 61996-1 的固定式、自浮式、長期記錄媒體相符，所以依此推定是哪一種。
+  // 類型 1＝總表：各類別的判定與最後判定時間，位置依實例（感測器 0／8、畫面 24／32、音訊 48／56、自我診斷 72／80、媒體 160／144）；
+  // 值 1＝全部良好、3 只出現在有項目沒判定時（手冊：黃色＝有未判定項目），其他值照原數字列出。其他類型只計數。
+  function parseJrcCheck(bytes, path) {
+    const bad = (position) => { throw coreError('vdr.checkFormat', { path, position }); };
+    const suffix = (o) => bytes[o] === 0 && bytes[o + 1] === 0 && bytes[o + 2] === 13 && bytes[o + 3] === 10;
+    if (!(bytes instanceof Uint8Array) || bytes.length < 48 || ascii(bytes, 0, 12) !== 'VoyageDtRec ' || stampUtc(ascii(bytes, 12, 28)) == null
+        || bytes[28] !== 6 || bytes[29] !== 0 || be32(bytes, 32) !== bytes.length - 48 || bytes[42] !== 13 || bytes[43] !== 10 || !suffix(bytes.length - 4)) bad(0);
+    const le32 = (o) => (bytes[o] | (bytes[o + 1] << 8) | (bytes[o + 2] << 16) | (bytes[o + 3] << 24)) >>> 0;
+    const stamp = (o) => /^\d{16}$/.test(ascii(bytes, o, o + 16)) ? stampUtc(ascii(bytes, o, o + 16)) : null;
+    const count = (bytes[30] << 8) | bytes[31], end = bytes.length - 4, items = [];
+    const KIND = { 2: 'sensor', 3: 'image', 4: 'mic', 5: 'vhf', 6: 'micTest' };
+    let summary = null, other = 0, n = 0;
+    for (let i = 44; i < end; n++) {
+      if (i + 28 > end || bytes[i] !== 0xFF || bytes[i + 1] !== 0xFF || bytes[i + 3] !== 0) bad(i);
+      const type = bytes[i + 2], length = be32(bytes, i + 4), body = i + 28, next = body + length + 4, t = stamp(i + 8);
+      if (next > end || t == null || !suffix(body + length)) bad(i);
+      if (type === 1 && length === 168 && !summary) {
+        const part = (result, time) => ({ result: le32(body + result), t: stamp(body + time) });
+        summary = { sensor: part(0, 8), image: part(24, 32), audio: part(48, 56), micTest: part(72, 80), medium: part(160, 144) };
+      } else if (KIND[type] && length === 8) {
+        const id = KIND[type] === 'sensor' ? (bytes[i + 24] << 8) | bytes[i + 25] : ascii(bytes, i + 24, i + 26);
+        if (KIND[type] === 'sensor' ? bytes[i + 26] || bytes[i + 27] : !/^[A-Z]\d$/.test(id) || bytes[i + 26] || bytes[i + 27]) bad(i + 24);
+        items.push({ kind: KIND[type], id, t, result: le32(body) });
+      } else if (type === 7 && length === 16) {
+        items.push({ kind: 'medium', id: (bytes[i + 24] << 8) | bytes[i + 25], t, result: le32(body), recorded: be32(bytes, body + 4) / 10, required: be32(bytes, body + 8) / 10 });
+      } else other++;
+      i = next;
+    }
+    if (n !== count) bad(30);
+    return { t: stampUtc(ascii(bytes, 12, 28)), summary, items, other };
   }
 
   // init/vdrinfo.dat（依已觀察的 JCY-1900 匯出）：容器同畫面檔（44 bytes 檔頭，第 28–29 byte 為 08 00、第 30–31 byte 為紀錄數），每筆紀錄是一個設定檔：
@@ -497,7 +560,15 @@ function coreError(key, params = {}) {
       const enabled = sensorOn.get(x.SensorId.toUpperCase());
       sensors.push({ id: parseInt(x.SensorId, 16), enabled: typeof enabled === 'boolean' ? enabled : null, equipment: str(x.Equipment), model: str(x.Model), comment: str(x.Comment) });
     }
-    return { model: 'JCY-1900', inputs, sensors: sensors.sort((a, b) => a.id - b.id) };
+    // vdr_system_dynamic.conf：只取各單元的軟體日期（鍵 SoftDate.<單元>、值為 16 位數時間；手冊以日期辨識程式版本）。同檔的帳號資料不讀。
+    const software = [];
+    for (const v of Object.values(json('vdr_system_dynamic.conf') || {})) {
+      for (const x of Object.values(v && typeof v === 'object' ? v : {})) {
+        const m = x && typeof x === 'object' && typeof x.Key === 'string' ? /^SoftDate\.([A-Z]{2,5}\d?)$/.exec(x.Key) : null;
+        if (m && typeof x.Value === 'string' && /^\d{16}$/.test(x.Value) && stampUtc(x.Value) != null) software.push({ unit: m[1], date: stampUtc(x.Value) });
+      }
+    }
+    return { model: 'JCY-1900', inputs, sensors: sensors.sort((a, b) => a.id - b.id), software };
   }
 
   // Init/SysInfo.dat（JCY-1800／1850；依已觀察的實例，欄位對照 JRC 維護軟體手冊 7ZPNA4014 第 4.3–4.8 節的設定畫面）：
@@ -830,6 +901,18 @@ function coreError(key, params = {}) {
     return [...by.values()].map((g) => { g.rows.sort((a, b) => a.t - b.t); return { port: g.port, t: g.rows.map((r) => r.t), s: g.rows.map((r) => r.s) }; })
       .sort((a, b) => { const x = portOrder(a.port), y = portOrder(b.port); return x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : x[1] - y[1]; });
   }
+  // JRC 設備自己送出的 $PJRCL,VR,1 句（實例中一個埠上的設備約每 5 分鐘一句）：機型與兩個程式版本。最後一欄是序號，不取、不顯示。
+  function jrcVersionSentences(records) {
+    const out = new Map();
+    for (const r of records) {
+      if (typeof r.s !== 'string' || !r.s.startsWith('$PJRCL,VR,1,')) continue;
+      const f = r.s.replace(/\*[0-9A-Fa-f]{2}$/, '').split(',');
+      if (f.length !== 9 || !/^[A-Z]{2,4}-\d{2,4}[A-Z]?$/.test(f[3]) || !/^\d{1,3}\.\d{1,3}$/.test(f[5]) || !/^\d{1,3}\.\d{1,3}$/.test(f[6])) continue;
+      const key = [r.port, f[3], f[5], f[6]].join('|');
+      if (!out.has(key)) out.set(key, { port: r.port ?? null, model: f[3], versions: [f[5], f[6]] });
+    }
+    return [...out.values()];
+  }
   function streamSummary(records) {
     const by = new Map();
     for (const r of records) {
@@ -906,7 +989,7 @@ function coreError(key, params = {}) {
     return { positions: pos, statics: st, ownMmsi };
   }
 
-  const api = { classify, indexEntries, recognizedPath, screenPath, configPath, listedPath, parseScreen, parseOldScreen, screenImage, parseJrcConfig, eventPath, parseJrcEvents, jrcEventMeaning, jrcEventLog, vrPort, readAudioRecord, parseAudioRecord, inferRate, parseLog, navSeries, navAt, ALERT_STALE_MS, conningSeries, decodeAis, stats, checksumOk, streamSummary, sourceIndex, sentenceUses };
+  const api = { classify, indexEntries, recognizedPath, screenPath, configPath, listedPath, parseScreen, parseOldScreen, screenImage, parseJrcConfig, eventPath, parseJrcEvents, jrcEventMeaning, jrcEventLog, checkPath, parseJrcCheck, jrcVersionSentences, vrPort, readAudioRecord, parseAudioRecord, inferRate, parseLog, navSeries, navAt, ALERT_STALE_MS, conningSeries, decodeAis, stats, checksumOk, streamSummary, sourceIndex, sentenceUses };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.VDR = api;
 })(typeof self !== 'undefined' ? self : this);

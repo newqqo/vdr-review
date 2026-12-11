@@ -143,6 +143,13 @@ def cut(stream: bytes, ticks: list[int]) -> list[dict]:
     return chunks
 
 
+# Layout of the vdr_version member as observed (synthetic values): one Softversion category, parameters name = item, value = version.
+# The second parameter is not version-like and must be left out.
+VERSION_XML = ('<?xml version="1.0" encoding="UTF-8"?><config><category id="Softversion"><data><channel id="1" validity="true">'
+               '<parameter id="1" name="Synthetic program" value="0000000-00.01"/><parameter id="2" name="Synthetic note" value="not a version"/>'
+               '</channel></data></category></config>\n').encode()
+
+
 def configure(channels=CHANNELS, *, codec: str = "oggvorbis", delay: str = "0", note: str = "") -> bytes:
     rows = []
     for cid, inputs, active, _, _ in channels:
@@ -354,7 +361,7 @@ def make_extract(root: Path, *, blocks: int = 6, ffmpeg: str | None = None, audi
     times = [(T0 + i * BLOCK_S) * 1000 for i in range(blocks)]
     names, files = [], {}
     for i, (bid, t) in enumerate(zip(ids, times)):
-        content = {"vdr_version": b"synthetic\n", "configure": (configs or {}).get(i, config or configure())}
+        content = {"vdr_version": VERSION_XML, "configure": (configs or {}).get(i, config or configure())}
         for member in sorted(chunks, reverse=True):
             content[member] = chunks[member][i]["ogg"]
         content["serial"] = serial(t, n=1 + i * (3 * BLOCK_S + 1))

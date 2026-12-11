@@ -596,7 +596,7 @@ console.log(JSON.stringify({records:log.records,
   open:log.open.map(o=>[...brief(o),new Date(o.since).toISOString()]),
   rows:log.rows.map(r=>[new Date(r.t).toISOString().slice(11,19),...brief(r),r.prev]),
   meanings:[m(1,3,0x5051),m(1,0x43,0x5052),m(1,3,0x5290),m(1,4,0x5810),m(1,2,0x2001),m(5,1,0x50001),m(5,1,0x30000),m(1,0x44,0x5026),
-    m(1,3,0x2118),m(1,3,0x21a0),m(1,3,0x200d),m(1,0x44,0x0551)]}));""")
+    m(1,3,0x2118),m(1,3,0x21a0),m(1,3,0x200d),m(1,0x44,0x0551),m(2,2,0x20001),m(2,1,0),m(2,1,5)]}));""")
     assert result["records"] == 14
     # Writing order across files, not file names: the VDR's own clears at start-up count, a later pass ends a failure.
     assert result["open"] == [
@@ -618,7 +618,105 @@ console.log(JSON.stringify({records:log.records,
     assert result["meanings"] == [["alert", "sband", 0, "raised"], ["alert", "xband", 0, "cleared"], ["alert", "other", 0, "raised"],
                                   ["info", "other", 0, "raised"], ["unknown", "", 0, None], ["unknown", "", 0, None], ["unknown", "", 0, None],
                                   ["screen", "D6", 0, "resumed"], ["alert", "input", 24, "raised"], ["alert", "other", 0, "raised"],
-                                  ["alert", "other", 0, "raised"], ["info", "other", 0, "cleared"]]
+                                  ["alert", "other", 0, "raised"], ["info", "other", 0, "cleared"],
+                                  ["power", "", 0, "off"], ["power", "", 0, "on"], ["unknown", "", 0, None]]
+
+
+def test_jrc_restarts_mark_the_start_up_burst_and_carry_the_time_the_vdr_was_off():
+    result = run_node(JRC_EVENTS + """
+// Input 5 lost, then a shutdown; two minutes later the start-up burst (clears, an undecoded record, the start, a screen marked lost),
+// a later record 20 s after the burst, and finally a start with no shutdown record before it.
+const recs=[['2026102309000000',1,3,0x2105],['2026102309100000',2,2,0x20001],
+  ['2026102309120000',1,0x43,0x2105],['2026102309120010',1,0x43,0x2106],['2026102309120020',7,1,1],['2026102309120350',2,1,0],
+  ['2026102309120400',1,4,0x5021],['2026102309122400',1,3,0x2105],['2026102309400000',2,1,0]];
+const log=V.jrcEventLog([V.parseJrcEvents(jrcEvents(recs),'x')],Date.UTC(2026,9,23,9),Date.UTC(2026,9,23,10));
+console.log(JSON.stringify(log.rows.map(r=>[new Date(r.t).toISOString().slice(11,21),r.kind,r.state,r.prev,
+  r.prevSince==null?null:new Date(r.prevSince).toISOString().slice(11,19),r.boot==null?null:new Date(r.boot).toISOString().slice(11,21)])));""")
+    start = "09:12:03.5"
+    assert result == [
+        ["09:00:00.0", "alert", "raised", None, None, None],
+        ["09:10:00.0", "power", "off", None, None, None],
+        # The burst around the start record (records no more than 15 s apart) points at it; the start carries the shutdown time.
+        ["09:12:00.0", "alert", "cleared", "raised", "09:00:00", start],
+        ["09:12:00.1", "alert", "cleared", None, None, start],
+        ["09:12:00.2", "unknown", None, None, None, start],
+        [start, "power", "on", "off", "09:10:00", None],
+        ["09:12:04.0", "screen", "stopped", None, None, start],
+        ["09:12:24.0", "alert", "raised", "cleared", "09:12:00", None],
+        # A start straight after a start: no shutdown record in between.
+        ["09:40:00.0", "power", "on", "on", "09:12:03", None]]
+
+
+JRC_CHECK = """
+// Layout observed on JCY-1900 Internal_Storage/test/<time>/OP_<time>.dat (synthetic content): the settings container with 06 00 and a
+// record count, then FF FF <type> 00, length, 16-digit UTC time, a 4-byte item, the payload and 00 00 0D 0A.
+function jrcCheck(records,{kind=6,count=null,stamp='2026102309300000'}={}) {
+  const parts=[];
+  for(const [type,id,payload,t] of records){const head=Buffer.alloc(28);head.set([0xff,0xff,type,0]);head.writeUInt32BE(payload.length,4);
+    head.write(t||stamp,8,'latin1');Buffer.from(id).copy(head,24);parts.push(head,Buffer.from(payload),Buffer.from([0,0,13,10]));}
+  const body=Buffer.concat(parts),b=Buffer.alloc(48+body.length);
+  b.write('VoyageDtRec '+stamp,0,'latin1');b[28]=kind;b.writeUInt16BE(count??records.length,30);b.writeUInt32BE(body.length,32);b.set([13,10],42);
+  body.copy(b,44);b.set([0,0,13,10],b.length-4);return new Uint8Array(b);
+}
+const item=(v)=>[v,0,0,0,0,0,0,0];
+const summary=()=>{const p=Buffer.alloc(168);p.writeUInt32LE(3,0);p.write('2026102309290000',8,'latin1');p.writeUInt32LE(1,24);p.write('2026102309291000',32,'latin1');
+  p.write('2026102309295000',144,'latin1');p.writeUInt32LE(1,160);return p;};
+const medium=()=>{const p=Buffer.alloc(16);p.writeUInt32LE(1,0);p.writeUInt32BE(1000,4);p.writeUInt32BE(480,8);p.writeUInt32BE(0xffffffff,12);return p;};
+const CHECK=[[1,[0,0,0,0],summary()],[2,[0,5,0,0],item(1),'2026102309280000'],[3,'D1\\0\\0',item(1)],[4,'M1\\0\\0',item(1)],[5,'V1\\0\\0',item(2)],
+  [6,'M1\\0\\0',item(1)],[7,[1,1,0,0],medium()],[9,[0,0,0,0],[1,2,3,4]]];
+"""
+
+
+def test_jrc_data_check_files_give_the_saved_judgments_and_stay_out_of_the_recording_identity():
+    result = run_node(SCREEN + JRC_CHECK + """
+const r=V.parseJrcCheck(jrcCheck(CHECK),'x');
+const dir='Ship/Internal_Storage/test/2026102309300000/';
+const paths=[dir+'OP_2026102309300000.dat',dir+'OP_2026102309300000.end',dir+'LOG_0005_2026102309300000.dat',dir+'OP_2026102309300001.dat',
+  'Ship/Internal_Storage/log/202610230900/L_000000.log','Other/Internal_Storage/test/2026102309300000/OP_2026102309300000.dat'];
+const one=V.classify(paths.slice(0,5).map(path=>({path,file:null,size:1}))),two=V.classify(paths.map(path=>({path,file:null,size:1})));
+const broken=(patch)=>key(()=>{const b=jrcCheck(CHECK);patch(b);V.parseJrcCheck(b,'x');});
+console.log(JSON.stringify({r,listed:paths.map(V.listedPath),recognized:V.recognizedPath(paths[0]),checks:one.checks.map(c=>c.path),skipped:one.skipped,
+  otherSkipped:two.skipped.filter(p=>p.startsWith('Other')),
+  kind:key(()=>V.parseJrcCheck(jrcCheck(CHECK,{kind:8}),'x')),count:key(()=>V.parseJrcCheck(jrcCheck(CHECK,{count:3}),'x')),
+  cut:key(()=>{const b=jrcCheck(CHECK);V.parseJrcCheck(b.subarray(0,b.length-1),'x');}),
+  marker:broken(b=>{b[44]=0;}),port:broken(b=>{b[44+28+168+4+24+3]=1;}),unit:broken(b=>{b[44+2*(28+4)+168+8+24]=0x64;})}));""")
+    t = lambda s: 1792746000000 + s * 1000
+    assert result["r"]["t"] == t(1800) and result["r"]["other"] == 1
+    # The summary keeps each category's code and last judgment time; categories never judged have code 0 and no time.
+    assert result["r"]["summary"] == {"sensor": {"result": 3, "t": t(1740)}, "image": {"result": 1, "t": t(1750)},
+                                      "audio": {"result": 0, "t": None}, "micTest": {"result": 0, "t": None}, "medium": {"result": 1, "t": t(1790)}}
+    assert result["r"]["items"] == [
+        {"kind": "sensor", "id": 5, "t": t(1680), "result": 1}, {"kind": "image", "id": "D1", "t": t(1800), "result": 1},
+        {"kind": "mic", "id": "M1", "t": t(1800), "result": 1}, {"kind": "vhf", "id": "V1", "t": t(1800), "result": 2},
+        {"kind": "micTest", "id": "M1", "t": t(1800), "result": 1},
+        # Media hours are kept in tenths: 100 h recorded against 48 h required.
+        {"kind": "medium", "id": 0x101, "t": t(1800), "result": 1, "recorded": 100, "required": 48}]
+    # Opened but not part of the recording identity; only OP_<time>.dat in its own time folder of the same recording is read.
+    assert result["listed"] == [True, False, False, False, True, True] and result["recognized"] is False
+    assert result["checks"] == [paths_0 := "Ship/Internal_Storage/test/2026102309300000/OP_2026102309300000.dat"]
+    assert sorted(result["skipped"]) == sorted(["Ship/Internal_Storage/test/2026102309300000/OP_2026102309300000.end",
+                                                "Ship/Internal_Storage/test/2026102309300000/LOG_0005_2026102309300000.dat",
+                                                "Ship/Internal_Storage/test/2026102309300000/OP_2026102309300001.dat"])
+    assert result["otherSkipped"] == ["Other/Internal_Storage/test/2026102309300000/OP_2026102309300000.dat"] and paths_0
+    bad = "core.vdr.checkFormat"
+    assert [result[k] for k in ("kind", "count", "cut", "marker", "port", "unit")] == [bad] * 6
+
+
+def test_jrc_software_dates_and_version_sentences_never_carry_accounts_or_serial_numbers():
+    result = run_node(SCREEN + JRC_CONFIG + """
+const dynamic={'00000102':{'SoftDate.MCB':{Key:'SoftDate.MCB',Value:'2020010203040500'},'SoftDate.DAU1':{Key:'SoftDate.DAU1',Value:''},
+  'Model.FixedCapBeacon':{Key:'Model.FixedCapBeacon',Value:'SYNTHETIC-BEACON'}},
+  '00000103':{a:{AuthorityId:1,ConnectionIf:0,LoginAllowed:true,Password:'SYNTHETIC-PW',UserId:'u1',UserName:'SYNTHETIC USER'}}};
+const r=V.parseJrcConfig(jrcConfig([...FILES,['vdr_system_dynamic.conf',JSON.stringify(dynamic)]]),'x');
+const recs=[{t:1,port:19,s:'$PJRCL,VR,1,SYN-01,0,01.00,00.01,A,X0000000000*00'},{t:2,port:19,s:'$PJRCL,VR,1,SYN-01,0,01.00,00.01,A,X0000000000*00'},
+  {t:3,port:19,s:'$PJRCL,VR,9,A,A,A,A*00'},{t:4,port:3,s:'$PJRCL,VR,1,SYNTHETIC,0,1,2,A,X0000000000*00'}];
+const v=V.jrcVersionSentences(recs);
+console.log(JSON.stringify({software:r.software,text:JSON.stringify(r),v,vtext:JSON.stringify(v)}));""")
+    # Only SoftDate.<unit> entries with a 16-digit time; empty dates, other keys and the accounts in the same file are not read.
+    assert result["software"] == [{"unit": "MCB", "date": 1577934245000}]
+    assert "SYNTHETIC" not in result["text"] and "u1" not in result["text"]
+    # Model and the two version fields only; the serial number in the last field is never kept.
+    assert result["v"] == [{"port": 19, "model": "SYN-01", "versions": ["01.00", "00.01"]}] and "X000" not in result["vtext"]
 
 
 OLD_SCREEN = """

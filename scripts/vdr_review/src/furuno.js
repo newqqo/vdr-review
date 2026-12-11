@@ -249,13 +249,23 @@ function inventory(text) {
     image: active('ImageRecordSetting').map(({ id, p }) => ({ id, name: clean(p.No) || String(id) })),
   };
 }
-// 讀第一個區塊的設定全文（約 1 MB，不放進索引快取）；與其他讀取一樣先比對 SHA-256。
+// 區塊裡的 vdr_version、vlc1_version、vlc2_version（實例：類別 Softversion／VLC1Version…，參數 name＝項目、value＝版本號）。
+// 只收看起來是版本號的值（英數字與 . - _ ，最多 40 字）。
+function versions(members) {
+  const out = [];
+  for (const name of [...members.keys()].filter(n => /^(?:vdr|vlc\d)_version$/.test(n)).sort()) {
+    for (const c of channelsOf(new TextDecoder('utf-8').decode(members.get(name))))
+      for (const [k, v] of Object.entries(c.params)) if (clean(k) && /^[\w.-]{1,40}$/.test(clean(v))) out.push({ name: clean(k), value: clean(v) });
+  }
+  return out;
+}
+// 讀第一個區塊的設定全文（約 1 MB，不放進索引快取）與版本檔；與其他讀取一樣先比對 SHA-256。
 async function readInventory(ref, digest) {
   const buffer = await ref.file.arrayBuffer(), hash = await digest(buffer);
   if (!ref.sha256 || hash.toLowerCase() !== ref.sha256.toLowerCase()) throw coreError('stream.hashMismatch', { path: ref.path });
-  const conf = (await readBlock(new Uint8Array(buffer), ref.path, ref.id)).get('configure');
+  const members = await readBlock(new Uint8Array(buffer), ref.path, ref.id), conf = members.get('configure');
   if (!conf) throw coreError('furuno.config', { path: ref.path });
-  return inventory(new TextDecoder('utf-8').decode(conf));
+  return { ...inventory(new TextDecoder('utf-8').decode(conf)), versions: versions(members) };
 }
 
 // ---- 中繼檔 ----
