@@ -158,11 +158,13 @@ global.VDR={readAudioRecord:()=>({payload:new Uint8Array(10),codec:'aac',rate:80
 global.VDRMedia={decodeAAC:async()=>({pcm:new Int16Array(32000).fill(4).buffer,
  decoded:[{samples:30976,declared_samples:32000,decoder_samples:30976}]})};
 const st=store([f],4),r=await st.readRange('C1',0,4);
-console.log(JSON.stringify({edge:[r.pcm[30975],r.pcm[30976],r.pcm[31999]],
+console.log(JSON.stringify({edge:[r.pcm[29951],r.pcm[29952],r.pcm[31999]],
  gaps:st.channels.C1.qa.gaps,receipt:st.channels.C1.decoder[0],range:r.qa}));
 """)
+    # The first decoded frame is codec delay: the record starts one frame before its stamp and that frame is
+    # not played, so the decoder's last real sample lands 1024 samples earlier.
     assert result["edge"] == [4, 0, 0]
-    assert result["gaps"] == [[30976 / 8000, 4]]
+    assert result["gaps"] == [[29952 / 8000, 4]]
     assert result["range"]["gaps"] == result["gaps"]
     assert result["receipt"]["samples"] == 30976
     assert result["receipt"]["declared_samples"] == 32000
@@ -354,32 +356,66 @@ console.log(JSON.stringify({error,hashBad:st.channels.C1.qa.bad,first,second,qa:
     assert result["stats"]["decodedRecords"] == 0
 
 
-def test_aac_record_that_repeats_the_previous_frame_uses_the_fully_decoded_copy():
-    # Observed on a real export: each AAC minute record repeats the last whole frame(s) of the previous
-    # record so it can decode on its own. Its first frame decodes without history and is distorted
-    # (marked -1 here); the previous record holds a correct copy of the same audio.
-    result = run_node("""
+AAC_RECORDS = """
 const rate=8000,F=470,step=(F-1)*1024;
-function aacRecord(i){
+function aacRecord(i,{bad=false}={}){
  const startMs=epoch+Math.round(i*step/rate*100)*10,d=new Date(startMs),p=(n)=>String(n).padStart(2,'0');
  const stamp=d.getUTCFullYear()+p(d.getUTCMonth()+1)+p(d.getUTCDate())+p(d.getUTCHours())+p(d.getUTCMinutes())+p(d.getUTCSeconds())+p(Math.floor(d.getUTCMilliseconds()/10));
  const frame=[0xff,0xf1,108,64,1,0x1f,0xfc,0],b=new Uint8Array(80+F*8),view=new DataView(b.buffer);
  b.set(Buffer.from('VoyageDtRec '+stamp));b.set([0xff,0xff,2,0],44);view.setUint32(48,F*8,false);
  b.set(Buffer.from(stamp),52);b.set(Buffer.from('C1'),68);for(let k=0;k<F;k++)b.set(frame,72+k*8);b.set([0,0,13,10,0,0,13,10],b.length-8);
+ if(bad)b[b.length-1]=0;
  return {start:startMs,path:'root/Internal_Storage/audio/202601052000/C1_'+i+'.dat',duration:F*1024/rate,rate,codec:'aac',frames:F,
   size:b.length,sha256:crypto.createHash('sha256').update(b).digest('hex'),file:{size:b.length,arrayBuffer:async()=>b.slice().buffer}};
 }
+// Decoded sample j of record i holds (i*step+j); the first frame decodes without history (-1).
 global.VDRMedia={decodeAAC:async(parts,r,total)=>{const i=+parts[0].name.split('C1_')[1].split('.')[0],pcm=new Int16Array(total);
  for(let j=0;j<total;j++)pcm[j]=j<1024?-1:(i*step+j)%30000;return {pcm:pcm.buffer,decoded:[{samples:total,decoder_samples:total}]};}};
-const files=[aacRecord(0),aacRecord(1)],W1=epoch+(step+F*1024)/rate*1000;
+const W1=epoch+(step+(F-1)*1024)/rate*1000;
+"""
+
+
+def test_aac_record_that_repeats_the_previous_frame_uses_the_fully_decoded_copy():
+    # Observed on a real export: each AAC minute record repeats the last whole frame(s) of the previous
+    # record so it can decode on its own. Its first frame decodes without history and is distorted
+    # (marked -1 here); the previous record holds a correct copy of the same audio.
+    result = run_node(AAC_RECORDS + """
+const files=[aacRecord(0),aacRecord(1)];
 const st=S.createStore({audio:{C1:files},W0:epoch,W1});
 const v=(await st.readRange('C1',0,120)).pcm;let cold=0,jumps=0;
-for(let j=1025;j<v.length;j++){if(v[j]===-1)cold++;else if(v[j-1]!==-1&&v[j]!==(v[j-1]+1)%30000)jumps++;}
+for(let j=0;j<v.length;j++){if(v[j]===-1)cold++;else if(j&&v[j-1]!==-1&&v[j]!==(v[j-1]+1)%30000)jumps++;}
 const c=st.channels.C1;
 console.log(JSON.stringify({cold,jumps,overlaps:c.qa.overlaps,gaps:c.qa.gaps,repeated:c.qa.repeated_lead_records,
- lead:c.sources.map(x=>x.lead_duplicate_samples||0),envKnown:Array.from(c.envKnown.subarray(1100,1300)).every(Boolean)}));
+ lead:c.sources.map(x=>x.lead_duplicate_samples||0),envKnown:Array.from(c.envKnown.subarray(0,300)).every(Boolean)}));
 """)
     assert result["cold"] == 0 and result["jumps"] == 0, result
     assert result["overlaps"] == [] and result["gaps"] == [] and result["repeated"] == 1
     # The waveform has no hole where the repeated frame was dropped.
     assert result["lead"] == [0, 1024] and result["envKnown"]
+
+
+def test_aac_stamp_marks_the_audio_after_the_decoders_one_frame_delay():
+    # JRC's own converter writes each AAC record from its second decoded frame on: an AAC decoder returns one
+    # frame of codec delay first. The record's stamp is therefore decoded sample 1024, for every record.
+    result = run_node(AAC_RECORDS + """
+const st=S.createStore({audio:{C1:[aacRecord(0),aacRecord(1)]},W0:epoch,W1});
+const v=(await st.readRange('C1',0,120)).pcm;
+console.log(JSON.stringify({first:v[0],second:v[480256],gaps:st.channels.C1.qa.gaps,delay:st.channels.C1.sources.map(x=>x.decoder_delay_samples)}));
+""")
+    # Record 0 at its stamp (window start) plays its decoded sample 1024; record 1's stamp is 60.032 s later.
+    assert result["first"] == 1024
+    assert result["second"] == (469 * 1024 + 1024) % 30000
+    assert result["gaps"] == [] and result["delay"] == [1024, 1024]
+
+
+def test_aac_record_after_an_unusable_record_still_skips_its_own_delay_frame():
+    result = run_node(AAC_RECORDS + """
+const st=S.createStore({audio:{C1:[aacRecord(0,{bad:true}),aacRecord(1)]},W0:epoch,W1});
+const v=(await st.readRange('C1',0,120)).pcm,c=st.channels.C1;
+let cold=0;for(const x of v)if(x===-1)cold++;
+console.log(JSON.stringify({cold,atStamp:v[480256],before:v[480255],gaps:c.qa.gaps,bad:c.qa.bad.length,repeated:c.qa.repeated_lead_records}));
+""")
+    # Without the previous record the repeated part is not available; the distorted first frame is still never played.
+    assert result["cold"] == 0 and result["bad"] == 1 and result["repeated"] == 0
+    assert result["atStamp"] == (469 * 1024 + 1024) % 30000 and result["before"] == 0
+    assert result["gaps"] == [[0, 480256 / 8000]]

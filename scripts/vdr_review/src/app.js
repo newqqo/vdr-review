@@ -152,7 +152,8 @@ async function selectEntries(files, { selection = ++S.selection, folderId = null
   let first = Infinity, last = -Infinity, bad = 0;
   for (const c of ch) {
     const arr = S.cls.audio[c];
-    first = Math.min(first, arr[0].start); for (const f of arr) last = Math.max(last, f.start + f.duration * 1000);
+    // An AAC record's first decoded frame is codec delay (see stream.js), so its audio ends one frame before start + duration.
+    first = Math.min(first, arr[0].start); for (const f of arr) last = Math.max(last, f.start + (f.duration - (f.codec === 'aac' ? 1024 / f.rate : 0)) * 1000);
     try {
       // AAC and FURUNO records were already validated while indexing (or in the kept index); only G.726 needs this read.
       const r = (arr[0].codec === 'aac' || arr[0].codec === 'vorbis') && arr[0].rate ? { rate: arr[0].rate, codec: arr[0].codec } : VDR.readAudioRecord(new Uint8Array(await arr[0].file.arrayBuffer()), c);
@@ -525,6 +526,19 @@ $('loadbtn').onclick = async () => {
         S.streams.config = { nmea: [...r.sensors.map((x) => ({ key: String(x.id), port: x.id, name: x.equipment, off: x.enabled === false, equipment: x.model })),
           ...nsk.map((x) => ({ key: String(x.port), port: x.port, name: x.equipment, off: x.enabled === false, equipment: [x.model, tr('streams.nsk', { channel: x.channel })].filter(Boolean).join(' ') }))] };
       } catch (e) { S.streams.configError = e; }
+    }
+    // JCY-1900 的 event/event###.evt：VDR 自己的事件紀錄。每檔最多 1 萬筆（約 400 kB），全部讀完才知道載入開始時哪些狀況仍在發生；
+    // 讀不出來的檔只在資料流清單註明，不影響核聽。
+    S.jrcEvents = null;
+    if (!S.cls.furuno && S.cls.events?.length) {
+      const parsed = [], files = [], errors = [];
+      for (const f of S.cls.events) {
+        try {
+          const buf = await f.file.arrayBuffer(), r = VDR.parseJrcEvents(new Uint8Array(buf), f.path);
+          parsed.push(r); files.push({ file: f.path, bytes: buf.byteLength, sha256: await sha256(buf), records: r.records.length });
+        } catch (e) { errors.push({ path: f.path, error: e }); }
+      }
+      S.jrcEvents = { ...VDR.jrcEventLog(parsed, W0, W1), files, errors };
     }
     text('loadmsg', 'timeline');
     const store = VDRStream.createStore({ audio: S.cls.audio, W0, W1, decodeG726: decodeChannel, onUpdate: ch => { if (S.refresh) S.refresh(ch); } });
@@ -1254,6 +1268,35 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   }
   const eventRows = [...(S.conning?.events || []), ...vdrAlarms].filter((e) => e.t >= W0 && e.t <= W1).sort((a, b) => a.t - b.t);
   S.eventMarks = eventRows.map((e) => e.t);
+  // ---- JCY-1900 VDR 事件紀錄（event.evt）：代碼沒有公開，意義依同一份錄音比對推定（見 vdr.js jrcEventMeaning），對不上的只列代碼。
+  // 載入開始時仍在發生的列在開始時間；VDR 開機時會把沒接的輸入與畫面也記成中斷，所以只列設定中啟用的輸入、有錄到的畫面與麥克風。
+  const jrcLog = S.jrcEvents, jrcConf = S.jrcConfig, clockSet = Date.UTC(2001, 0, 1);
+  const hex = (v, n) => v.toString(16).toUpperCase().padStart(n, '0');
+  const jrcCode = (r) => tr('jrclog.code', { code: r.cat + '-' + hex(r.code, 2) + '-' + hex(r.param, r.param > 0xffff ? 8 : 4) });
+  const named = (name) => name ? tr('jrclog.name', { name }) : '';
+  const micName = (n) => {
+    const ch = Object.keys(S.cls.audio).find((c) => c[0] === 'A' && chInputs(c).includes(n)) || '', x = jrcConf?.inputs?.['M' + n];
+    return 'MIC ' + n + named([ch, x && x.enabled !== false ? [x.location, x.comment].filter(Boolean).join(' ') : ''].filter(Boolean).join('・'));
+  };
+  const inputConf = (n) => (S.streams?.config?.nmea || []).find((c) => c.port === n) || null;
+  const screenFrame = (unit) => (S.screens?.frames || []).find((f) => f.member === unit) || null;
+  const jrcSubject = (m) => m.kind === 'micTest' ? tr('jrclog.micTest', { mic: micName(m.number) })
+    : m.kind === 'screen' ? tr('jrclog.screen', { unit: m.unit, name: named(screenFrame(m.unit) ? screenLabel(screenFrame(m.unit)) : '') })
+    : m.kind === 'alert' ? (m.subject === 'mic' ? tr('jrclog.alert.mic', { mic: micName(m.number) })
+      : m.subject === 'input' ? tr('jrclog.alert.input', { number: m.number, name: named(inputConf(m.number) ? confText(inputConf(m.number)) : '') })
+      : tr('jrclog.alert.' + m.subject))
+    : tr('jrclog.unknown');
+  const jrcState = (st) => st ? tr('jrclog.state.' + st) : '—';
+  const openShown = (o) => {
+    if (o.kind === 'micTest' || (o.kind === 'alert' && o.subject === 'mic')) return jrcConf?.inputs ? !!jrcConf.inputs['M' + o.number] && jrcConf.inputs['M' + o.number].enabled !== false : o.since >= clockSet;
+    if (o.kind === 'alert' && o.subject === 'input') return jrcConf ? !!inputConf(o.number) && !inputConf(o.number).off : o.since >= clockSet;
+    if (o.kind === 'screen') return S.screens ? !!screenFrame(o.unit) : o.since >= clockSet;
+    return o.kind === 'alert' && o.subject !== 'other' && o.since >= clockSet;
+  };
+  const jrcRows = !jrcLog ? [] : [
+    ...jrcLog.open.filter(openShown).map((o) => ({ t: W0, cells: () => [jrcSubject(o), jrcCode(o), '— → ',
+      tr(o.since >= clockSet ? 'jrclog.since' : 'jrclog.sinceUnset', { state: jrcState(o.state), since: fmtDT(o.since) })] })),
+    ...jrcLog.rows.map((r) => ({ t: r.t, cells: () => [jrcSubject(r), jrcCode(r), (r.key ? jrcState(r.prev) : '—') + ' → ', r.key ? jrcState(r.state) : '—'] }))];
   const pick = (prefix, code, known) => code === '' ? '—' : known.includes(code) ? tr(prefix + code) : code;
   const pair = (a, b) => [a, b].filter((x) => x && x !== '—').join(tr('conn.sep')) || '—';
   const sourceOf = (e) => [e.talker, e.port != null ? '(' + e.port + ')' : ''].filter(Boolean).join(' ');
@@ -1285,13 +1328,14 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   }
   // ---- 事件序列：上面的警報與事件，加上聽寫句子、數位輸入變化與事件筆記，依時間排成一張表 ----
   // 點時間跳過去；可依類別篩選，照目前篩選匯出 CSV。聽寫句子的時間＝檔名推定時間＋錄音時間校正。
-  const SEQ_GROUPS = ['cue', 'conn', 'alert', 'door', 'text', 'digital', 'note'], SEQ_LIMIT = 3000;
+  const SEQ_GROUPS = ['cue', 'conn', 'alert', 'vdrlog', 'door', 'text', 'digital', 'note'], SEQ_LIMIT = 3000;
   const seqGroup = (kind) => kind === 'etl' || kind === 'steer' ? 'conn' : kind === 'dor' ? 'door' : kind === 'eve' || kind === 'txt' ? 'text' : 'alert';
   const CUE_STATUS = ['unreviewed', 'reviewed', 'partial', 'unclear'];
   const seqOff = new Set((() => { try { return JSON.parse(localStorage.getItem('vdrreview:seqOff') || '[]'); } catch (e) { return []; } })().filter((g) => SEQ_GROUPS.includes(g)));
   let seqRows = [], seqShown = [], seqCur = -2, seqTimer = 0, seqUser = 0, seqAuto = 0;
   function buildSeq() {
     const rows = eventRows.map((e) => ({ t: e.t, group: seqGroup(e.kind), cells: () => eventCells(e) }));
+    for (const r of jrcRows) rows.push({ t: r.t, group: 'vdrlog', cells: r.cells });
     if (digitalText) for (const r of digitalRows) rows.push({ t: r.time, group: 'digital', cells: () => [digitalText.inputText(r.id), '', digitalText.stateText(r.id, r.from) + ' → ', digitalText.stateText(r.id, r.to)] });
     const cues = editor?.state() || {};
     for (const ch of Object.keys(cues).sort()) for (const c of cues[ch] || []) {
@@ -1315,7 +1359,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
       + (seqShown.length ? '<div class="seqwrap"><table class="streams digital events"><thead><tr><th>' + [tr('digital.col.time'), tr('seq.col.group'), tr('event.col.item'), tr('event.col.content'), tr('seq.col.change')].map(esc).join('</th><th>')
           + '</th></tr></thead><tbody>' + body + '</tbody></table></div>' + (seqShown.length > SEQ_LIMIT ? '<p class="note">' + esc(tr('seq.truncated', { shown: SEQ_LIMIT, count: seqShown.length })) + '</p>' : '')
         : '<p class="note">' + esc(tr('seq.empty')) + '</p>')
-      + '<p class="note">' + esc(tr('seq.note')) + ' ' + esc(tr('event.note')) + (eventRows.some((e) => e.kind === 'vdr') ? ' ' + esc(tr('event.noteVdr')) : '') + '</p>';
+      + '<p class="note">' + esc(tr('seq.note')) + ' ' + esc(tr('event.note')) + (eventRows.some((e) => e.kind === 'vdr') ? ' ' + esc(tr('event.noteVdr')) : '') + (jrcRows.length ? ' ' + esc(tr('event.noteJrcLog')) : '') + '</p>';
   }
   function renderSeq() {
     seqRows = buildSeq();
@@ -1444,12 +1488,15 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
       const configured = new Map((conf?.nmea || []).map(c => [c.key, c])), seen = new Set(st.nmea.map(o => String(o.port)));
       const rows = st.nmea.map(o => {
         const c = configured.get(String(o.port)), types = o.types.slice(0, 10).map(([t, n]) => esc(t) + ' ' + n).join(' · ') + (o.types.length > 10 ? ' …' : '');
-        const uses = o.uses.length ? o.uses.map(u => tr('streams.use.' + u)).join('、') : tr('streams.use.none');
+        const uses = o.uses.length ? o.uses.map(u => tr(u === 'datum' && o.datum?.wgs84 ? 'streams.use.datumWgs84' : 'streams.use.' + u)).join('、') : tr('streams.use.none');
         return '<tr><td>' + esc(sourceLabel(o.port)) + '</td><td>' + (c ? esc(confText(c)) : fu && conf ? '<span class="warn">' + esc(tr('streams.notConfigured')) + '</span>' : '') + '</td>'
           + '<td>' + types + (o.unrecognized ? ' · <span class="note">' + esc(tr('streams.unrecognized', { count: o.unrecognized })) + '</span>' : '') + (o.bad_checksum ? ' · <span class="warn">' + esc(tr('streams.badChecksum', { count: o.bad_checksum })) + '</span>' : '') + '</td>'
           + '<td>' + esc(range(o.first, o.last)) + '</td><td' + (o.uses.length ? ' class="ok"' : ' class="note"') + '>' + esc(uses) + '</td></tr>';
       });
       for (const c of conf?.nmea || []) if (!seen.has(c.key)) rows.push('<tr><td>' + esc(sourceLabel(c.port ?? c.key)) + '</td><td>' + esc(confText(c)) + '</td><td colspan="3" class="note">' + esc(tr('streams.noData')) + '</td></tr>');
+      // 船位大地基準不是 WGS84 或有偏移量時，地圖上的船位可能偏移，列出來提醒。
+      const datumWarn = st.nmea.filter(o => o.datum && !o.datum.wgs84).map(o => '<p class="warn">' + esc(tr('streams.datumWarn', { source: sourceLabel(o.port),
+        datum: [...new Set([...o.datum.local, ...o.datum.reference])].filter(Boolean).join('／') || '?', offset: o.datum.offset ? tr('streams.datumOffset') : '' })) + '</p>').join('');
       const count = (items) => { const by = new Map(); for (const i of items) by.set(i.category || '—', (by.get(i.category || '—') || 0) + 1); return [...by].map(([k, n]) => esc(k) + ' ' + n).join('、'); };
       const list = (items, line) => items.length ? '<details><summary class="note">' + esc(tr('streams.showItems', { count: items.length })) + '</summary><ul>' + items.slice(0, 500).map(i => '<li>' + line(i) + '</li>').join('') + '</ul></details>' : '';
       const members = fu ? Object.entries(fu.members || {}).sort((a, b) => a[0].localeCompare(b[0])) : [];
@@ -1458,11 +1505,13 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
       const usedMember = (n) => /^audio\d+$/.test(n) ? (Object.values(S.cls.channelInfo || {}).some(c => c.member === n) ? 'audio' : 'inactive') : n === 'serial' ? 'serial' : n === 'configure' ? 'configure'
         : /^radar\d+_\d+$/.test(n) && ex?.radar.some(f => f.member === n) ? 'radar' : n === 'sporadic' && ex?.sporadicRead ? 'sporadic' : null;
       const other = new Map();
-      for (const path of S.cls.skipped || []) { const parts = String(path).split(/[\\/]/), k = parts.length >= 3 && /^\d{8,14}$/.test(parts[parts.length - 2]) ? parts[parts.length - 3] : (parts[parts.length - 2] || '.'); other.set(k, (other.get(k) || 0) + 1); }
+      for (const path of S.cls.skipped || []) { const parts = String(path).split(/[\\/]/), k = parts.length >= 3 && /^\d{8,16}$/.test(parts[parts.length - 2]) ? parts[parts.length - 3] : (parts[parts.length - 2] || '.'); other.set(k, (other.get(k) || 0) + 1); }
       return '<p class="note">' + esc(tr('streams.scope', { range: range(st.scope[0], st.scope[1]), files: st.blocks })) + '</p>'
         + '<h3>' + esc(tr('streams.audio', { count: Object.keys(CHS).length })) + '</h3><p>' + Object.keys(CHS).map(k => esc(chLabel(k, CHS[k].rate, true))).join('、') + '</p>'
-        + '<h3>' + esc(tr('streams.nmea')) + '</h3>' + (rows.length ? '<table class="streams"><thead><tr><th>' + [tr('streams.col.source'), tr('streams.col.config'), tr('streams.col.sentences'), tr('streams.col.time'), tr('streams.col.use')].map(esc).join('</th><th>') + '</th></tr></thead><tbody>' + rows.join('') + '</tbody></table>' : '<p class="note">' + esc(tr('streams.noNmea')) + '</p>')
+        + '<h3>' + esc(tr('streams.nmea')) + '</h3>' + (rows.length ? '<table class="streams"><thead><tr><th>' + [tr('streams.col.source'), tr('streams.col.config'), tr('streams.col.sentences'), tr('streams.col.time'), tr('streams.col.use')].map(esc).join('</th><th>') + '</th></tr></thead><tbody>' + rows.join('') + '</tbody></table>' + datumWarn : '<p class="note">' + esc(tr('streams.noNmea')) + '</p>')
         + (!fu && st.configError ? '<p class="warn">' + esc(tr('streams.configError', { message: errorText(st.configError) })) + '</p>' : !fu && S.jrcConfig ? '<p class="note">' + esc(tr('streams.jrcConfig', { path: S.jrcConfig.path })) + '</p>' : '')
+        + (!fu && S.jrcEvents ? (S.jrcEvents.files.length ? '<p class="note">' + esc(tr('streams.jrcEvents', { files: S.jrcEvents.files.length, records: S.jrcEvents.records, rows: S.jrcEvents.rows.length })) + '</p>' : '')
+          + S.jrcEvents.errors.map((e) => '<p class="warn">' + esc(tr('streams.jrcEventsError', { message: errorText(e.error) })) + '</p>').join('') : '')
         + (fu ? (st.configError ? '<p class="warn">' + esc(tr('streams.configError', { message: errorText(st.configError) })) + '</p>' : conf ? (
           '<h3>' + esc(tr('streams.digital', { count: conf.digital.length })) + '</h3><p>' + (conf.digital.length ? count(conf.digital) + ' <span class="note">' + esc(tr('streams.digitalNote')) + '</span>' : '') + '</p>'
           + list(conf.digital, i => esc([i.id, i.name, i.category, i.input].filter(Boolean).join('｜')))
@@ -1476,7 +1525,8 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
         + (sc ? '<h3>' + esc(tr('streams.screens', { count: screenUnits.length })) + '</h3><p>' + screenUnits.map(([member, frames]) => esc(tr('streams.screenUnit',
             { label: screenLabel(frames[0]), source: [member, frames[0].source].filter(Boolean).join('・'), count: frames.length }))).join('、') + '</p>'
           + (sc.errors.length ? '<p class="warn">' + esc(tr('streams.radarErrors', { count: sc.errors.length, message: errorText(sc.errors[0].error) })) + '</p>' : '') : '')
-        + (other.size ? '<h3>' + esc(tr('streams.otherFiles')) + '</h3><p>' + [...other].sort((a, b) => b[1] - a[1]).slice(0, 20).map(([k, n]) => esc(tr('streams.otherFolder', { folder: k, count: n }))).join('、') + '</p>' : '');
+        + (other.size ? '<h3>' + esc(tr('streams.otherFiles')) + '</h3><p>' + [...other].sort((a, b) => b[1] - a[1]).slice(0, 20).map(([k, n]) => esc(tr('streams.otherFolder', { folder: k, count: n }))).join('、') + '</p>'
+          + (!fu && (other.has('event') || other.has('test')) ? '<p class="note">' + esc(tr('streams.otherJrc')) + '</p>' : '') : '');
     });
   }
   function renderDataStatus() {
@@ -1525,6 +1575,8 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
         note: S.jrcConfig.model === 'JCY-1900'
           ? 'Input positions as set in init/vdrinfo.dat when the data was exported; the channel-to-input pairing (A1 = MIC 1-2, C1 = VHF 1-2) follows the JRC manual. Settings describe the installation, not what was recorded.'
           : 'Microphone positions and VHF models as set in Init/SysInfo.dat when the data was exported (an input with no microphone type or VHF connection set is marked not enabled); the grouping A1 = MIC 1-3, A2 = MIC 4-6, A3 = MIC 7-9, C1 = VHF 1-3 follows the JRC JCY-1800/1850 Installation Guide (7ZPJD0387C, 12.5). Settings describe the installation, not what was recorded.' } } : {}),
+      ...(!S.cls.furuno && S.jrcEvents?.files.length ? { jrc_event_log: { files: S.jrcEvents.files, records_in_window: S.jrcEvents.rows.length,
+        note: 'event/event###.evt as observed in a JCY-1900 export. The codes are undocumented; meanings shown in the event sequence were inferred by matching times with the VDR\'s own alert sentences (ALF/ALC), screen gaps and the microphone self-test schedule. Unmatched records are listed by code only.' } } : {}),
       window_utc: [new Date(W0).toISOString(), new Date(W1).toISOString()], local_tz_hours: TZ / 3600,
       navigation_window_utc: [new Date(W0).toISOString(), new Date(W1).toISOString()], navigation_scope: 'Navigation sources only cover the loaded review window plus a ten-minute guard; they do not establish navigation coverage for an entire-source audio export.',
       timing: 'G.726 uses filename UTC; AAC uses container header UTC; FURUNO uses Track.txt block times with the alignment rule above. Independent clock verification required. Missing intervals are zero-filled, not evidence of silence. An AAC record whose stamp falls 1-4 whole frames (within 10 ms) inside the previous record repeats those frames; it is placed right after the previous record and its repeated lead samples (lead_duplicate_samples in sources) are taken from the previous record, whose copy decoded with full history. Other overlaps: later records overwrite overlapping samples.',

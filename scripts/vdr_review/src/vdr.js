@@ -54,7 +54,7 @@ function coreError(key, params = {}) {
 
   // 依路徑分類檔案；entries：[{path:'.../Audio/202601011000/A1000000.dat', file}]
   function classify(entries) {
-    const audio = {}, logs = [], screens = [], unsupportedLogs = [], skipped = [], roots = new Set(), configs = [];
+    const audio = {}, logs = [], screens = [], unsupportedLogs = [], skipped = [], roots = new Set(), configs = [], events = [];
     for (const e of entries) {
       const parts = e.path.split(/[\\/]/);
       const name = parts[parts.length - 1], folder = parts[parts.length - 2] || '';
@@ -78,6 +78,9 @@ function coreError(key, params = {}) {
       } else if (fm && kind === 'visual' && (m = OLD_SCREEN_RE.exec(name)) && pathUtc(fm, m) != null) {
         roots.add(recordingRoot(parts));
         screens.push({ start: pathUtc(fm, m), unit: 'R1', band: '', legacy: true, name, folder, path: e.path, file: e.file, size: e.size ?? e.file?.size });
+      } else if (eventPath(e.path)) {
+        // Internal_Storage/event/event###.evt：VDR 自己的事件紀錄，不影響錄音；同一份錄音的才讀。
+        events.push({ root: storageRoot(parts.slice(0, -2)), path: e.path, file: e.file, size: e.size ?? e.file?.size });
       } else if (configPath(e.path)) {
         // 設定檔不在日期資料夾內：Internal_Storage/init/vdrinfo.dat（1900）、Init/SysInfo.dat（1800／1850）。只用來標示聲道與感測器名稱，不影響錄音。
         configs.push({ root: storageRoot(parts.slice(0, -2)), path: e.path, file: e.file, size: e.size ?? e.file?.size });
@@ -92,7 +95,9 @@ function coreError(key, params = {}) {
     const mine = configs.filter((c) => roots.size ? roots.has(c.root) : configs.length === 1);
     const config = mine.length === 1 ? { path: mine[0].path, file: mine[0].file, size: mine[0].size } : null;
     for (const c of configs) if (!config || c.path !== config.path) skipped.push(c.path);
-    return sortIndex({ audio, logs, screens, config, unsupportedLogs, skipped });
+    const eventFiles = events.filter((x) => roots.size ? roots.has(x.root) : new Set(events.map((y) => y.root)).size === 1);
+    for (const x of events) if (!eventFiles.includes(x)) skipped.push(x.path);
+    return sortIndex({ audio, logs, screens, config, events: eventFiles.map(({ path, file, size }) => ({ path, file, size })), unsupportedLogs, skipped });
   }
 
   // 只有錄音（G.726、AAC）與航行 Log 會被讀取；其他檔只列出路徑。走訪資料夾時據此決定哪些檔要開啟。
@@ -114,7 +119,12 @@ function coreError(key, params = {}) {
     const parts = String(path).split(/[\\/]/);
     return (parts[parts.length - 2] || '').toLowerCase() === 'init' && /^(?:vdrinfo|sysinfo)\.dat$/i.test(parts[parts.length - 1] || '');
   }
-  function listedPath(path) { return recognizedPath(path) || screenPath(path) || configPath(path); }
+  // Internal_Storage/event/event###.evt（JCY-1900）：VDR 自己的事件紀錄。同樣要開檔但不算進錄音識別碼。
+  function eventPath(path) {
+    const parts = String(path).split(/[\\/]/);
+    return (parts[parts.length - 2] || '').toLowerCase() === 'event' && /^event\d{3}\.evt$/i.test(parts[parts.length - 1] || '');
+  }
+  function listedPath(path) { return recognizedPath(path) || screenPath(path) || configPath(path) || eventPath(path); }
   // 沿用先前完整讀過、且大小與修改時間都沒變的 AAC 記錄（呼叫端負責比對）。格式不完整就重新讀檔；
   // 播放時每個記錄仍會重算 SHA-256 並和這裡的值比對。
   function knownAac(known, e, channel) {
@@ -364,6 +374,64 @@ function coreError(key, params = {}) {
     const bytes = new Uint8Array(buffer), r = frame.legacy ? parseOldScreen(bytes, frame.path, frame.start) : parseScreen(bytes, frame.path, frame.unit);
     if (r.recv !== frame.recv || r.image.length !== frame.image.length) throw coreError('stream.indexMismatch');
     return new Blob([bytes.subarray(r.image.offset, r.image.offset + r.image.length)], { type: 'image/png' });
+  }
+
+  // event/event###.evt（依已觀察的 JCY-1900 匯出）：44 bytes 檔頭（"VoyageDtRec "＋16 位數時間＝第一筆的時間、第 28 byte 為 09、第 42–43 byte 為 CRLF），
+  // 之後每筆 40 bytes：FF FF 01 00、00 00 00 08、16 位數 UTC 時間、4 個 0、類別（2 bytes）、代碼（2 bytes）、參數（4 bytes）、00 00 0D 0A；
+  // 寫滿的檔最後多 00 00 0D 0A。檔案輪流寫，紀錄依寫入順序排列；VDR 開機時鐘還沒設定的紀錄是 2000 年。框架不符就整個不用，不猜測。
+  function parseJrcEvents(bytes, path) {
+    const bad = (position) => { throw coreError('vdr.eventFormat', { path, position }); };
+    const tail = (o) => bytes[o] === 0 && bytes[o + 1] === 0 && bytes[o + 2] === 13 && bytes[o + 3] === 10;
+    if (!(bytes instanceof Uint8Array) || bytes.length < 44 || ascii(bytes, 0, 12) !== 'VoyageDtRec ' || stampUtc(ascii(bytes, 12, 28)) == null
+        || bytes[28] !== 9 || bytes[42] !== 13 || bytes[43] !== 10) bad(0);
+    const rest = (bytes.length - 44) % 40, n = (bytes.length - 44 - rest) / 40;
+    if (rest && (rest !== 4 || !tail(bytes.length - 4))) bad(bytes.length - rest);
+    const records = [];
+    for (let i = 0; i < n; i++) {
+      const o = 44 + i * 40, t = stampUtc(ascii(bytes, o + 8, o + 24));
+      if (bytes[o] !== 0xff || bytes[o + 1] !== 0xff || bytes[o + 2] !== 1 || bytes[o + 3] !== 0 || be32(bytes, o + 4) !== 8
+          || t == null || be32(bytes, o + 24) !== 0 || !tail(o + 36)) bad(o);
+      records.push({ t, cat: (bytes[o + 28] << 8) | bytes[o + 29], code: (bytes[o + 30] << 8) | bytes[o + 31], param: be32(bytes, o + 32) });
+    }
+    if (n && ascii(bytes, 12, 28) !== ascii(bytes, 52, 68)) bad(12);
+    return { records };
+  }
+  // 事件紀錄的代碼沒有公開；以下意義是用同一份錄音比對推定的（VDR 自己的警報句 ALF 與 ALC、螢幕畫面的中斷、麥克風每 12 小時的自檢）：
+  // 類別 1 代碼 03／43＝VDR 警報發出／解除（時間與 ALF 相同到 0.03 秒）：參數 20NN＝麥克風 NN、21NN＝感測器輸入 NN（＝Log 的來源編號、ALC 的 3003 第 NN 號）、
+  // 5053＝ECDIS 中斷、5051／5052＝推定為雷達中斷（常與 D2／D1 畫面中斷同時）；代碼 04／44 參數 502N＝畫面 DN 收不到／恢復（不發警報句，最後一張畫面後約 70 秒記下）；
+  // 類別 5 代碼 01 參數 0003NNNN／0004NNNN＝麥克風 NN 自檢通過／失敗。其他照原代碼列出，不解讀。
+  function jrcEventMeaning(r) {
+    const base = r.code & 0x3f, cleared = (r.code & 0x40) !== 0, hi = r.param >>> 8, lo = r.param & 0xff;
+    if (r.cat === 1 && base === 3) {
+      const alert = { kind: 'alert', key: 'a' + r.param, state: cleared ? 'cleared' : 'raised' };
+      if (hi === 0x20 && lo) return { ...alert, subject: 'mic', number: lo };
+      if (hi === 0x21 && lo) return { ...alert, subject: 'input', number: lo };
+      if (r.param === 0x5053) return { ...alert, subject: 'ecdis' };
+      if (r.param === 0x5051 || r.param === 0x5052) return { ...alert, subject: 'radar' };
+      return { ...alert, subject: 'other' };
+    }
+    if (r.cat === 1 && base === 4 && r.param >= 0x5021 && r.param <= 0x5026) return { kind: 'screen', key: 's' + r.param, unit: 'D' + (r.param - 0x5020), state: cleared ? 'resumed' : 'stopped' };
+    const test = r.param >>> 16, mic = r.param & 0xffff;
+    if (r.cat === 5 && r.code === 1 && (test === 3 || test === 4) && mic) return { kind: 'micTest', key: 'm' + mic, number: mic, state: test === 3 ? 'pass' : 'fail' };
+    return { kind: 'unknown', key: null, state: null };
+  }
+  const EVENT_OPEN = new Set(['raised', 'stopped', 'fail']);
+  // files：各檔 parseJrcEvents 的結果。依各檔第一筆有設定時鐘的紀錄排先後，逐筆依寫入順序追蹤狀態（開機時的解除也算進去）。
+  // 回傳時段內的紀錄（附意義與前一個狀態）與載入開始時仍在發生的警報、畫面中斷、自檢失敗（附開始時間）。
+  function jrcEventLog(files, W0, W1) {
+    const clock = Date.UTC(2001, 0, 1), firstReal = (f) => f.records.find((r) => r.t >= clock)?.t ?? Infinity;
+    const ordered = [...files].sort((a, b) => firstReal(a) - firstReal(b));
+    const state = new Map(), rows = [];
+    let open = null, total = 0;
+    const snapshot = () => [...state.values()].filter((x) => EVENT_OPEN.has(x.state)).sort((a, b) => a.since - b.since);
+    for (const f of ordered) for (const r of f.records) {
+      total++;
+      if (open == null && r.t >= W0) open = snapshot();
+      const m = jrcEventMeaning(r), prev = m.key ? state.get(m.key) || null : null;
+      if (r.t >= W0 && r.t <= W1) rows.push({ ...r, ...m, prev: prev ? prev.state : null });
+      if (m.key && (open == null || r.t <= W1)) state.set(m.key, prev && prev.state === m.state ? prev : { ...r, ...m, since: r.t });
+    }
+    return { rows: rows.sort((a, b) => a.t - b.t), open: open ?? snapshot(), records: total };
   }
 
   // init/vdrinfo.dat（依已觀察的 JCY-1900 匯出）：容器同畫面檔（44 bytes 檔頭，第 28–29 byte 為 08 00、第 30–31 byte 為紀錄數），每筆紀錄是一個設定檔：
@@ -737,7 +805,7 @@ function coreError(key, params = {}) {
     VBW: ['stw'], VHW: ['stw'], ZDA: ['clock'], VDM: ['ais'], VDO: ['ais'], RSA: ['steering'], ROR: ['steering'], HTD: ['steering'],
     ETL: ['telegraph'], TRC: ['thruster'], TRD: ['thruster'], ROT: ['rot'], MWV: ['wind'], MWD: ['wind'], DPT: ['depth'], DBT: ['depth'],
     ALR: ['alerts'], ALF: ['alerts'], ALA: ['alerts'], ALC: ['alerts'], FIR: ['alerts'], WAT: ['alerts'], DOR: ['doors'], EVE: ['events'], TXT: ['events'],
-    RPM: ['rpm'], PRC: ['propulsion'] };
+    RPM: ['rpm'], PRC: ['propulsion'], DTM: ['datum'] };
   const sentenceType = (s) => { const m = /^[$!]([A-Z0-9]{1,8})(?=[,*]|$)/.exec(s); return m ? m[1] : null; };
   const sentenceUses = (type) => type[0] === 'P' || type.length !== 5 ? [] : USES[type.slice(2)] || [];
   const portOrder = (p) => p == null ? ['~', 0] : typeof p === 'number' ? ['', p] : [String(p).replace(/\d+$/, ''), +(/\d+$/.exec(String(p)) || [0])[0]];
@@ -766,9 +834,17 @@ function coreError(key, params = {}) {
       if (!type) { o.unrecognized++; continue; }
       o.types.set(type, (o.types.get(type) || 0) + 1);
       if (r.s.includes('*') && !checksumOk(r.s)) o.bad_checksum++;
+      if (type.length === 5 && type.endsWith('DTM')) {
+        // DTM：本地大地基準、緯經度（分）與高度偏移、參考基準。地圖以 WGS84（W84）、無偏移繪製。
+        const f = r.s.replace(/\*[0-9A-Fa-f]{2}$/, '').split(','), d = o.datum ||= { local: new Set(), reference: new Set(), offset: false };
+        d.local.add(f[1] || ''); d.reference.add(f[8] || '');
+        if ([f[3], f[5], f[7]].some(x => Math.abs(parseFloat(x)) > 0)) d.offset = true;
+      }
     }
     return [...by.values()].map(o => ({ ...o, types: [...o.types].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)),
-      uses: [...new Set([...o.types.keys()].flatMap(sentenceUses))] }))
+      uses: [...new Set([...o.types.keys()].flatMap(sentenceUses))],
+      datum: o.datum ? { local: [...o.datum.local], reference: [...o.datum.reference], offset: o.datum.offset,
+        wgs84: [...o.datum.local].every(x => x === 'W84') && [...o.datum.reference].every(x => x === 'W84' || x === '') && !o.datum.offset } : null }))
       .sort((a, b) => { const x = portOrder(a.port), y = portOrder(b.port); return x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : x[1] - y[1]; });
   }
 
@@ -822,7 +898,7 @@ function coreError(key, params = {}) {
     return { positions: pos, statics: st, ownMmsi };
   }
 
-  const api = { classify, indexEntries, recognizedPath, screenPath, configPath, listedPath, parseScreen, parseOldScreen, screenImage, parseJrcConfig, vrPort, readAudioRecord, parseAudioRecord, inferRate, parseLog, navSeries, navAt, ALERT_STALE_MS, conningSeries, decodeAis, stats, checksumOk, streamSummary, sourceIndex, sentenceUses };
+  const api = { classify, indexEntries, recognizedPath, screenPath, configPath, listedPath, parseScreen, parseOldScreen, screenImage, parseJrcConfig, eventPath, parseJrcEvents, jrcEventMeaning, jrcEventLog, vrPort, readAudioRecord, parseAudioRecord, inferRate, parseLog, navSeries, navAt, ALERT_STALE_MS, conningSeries, decodeAis, stats, checksumOk, streamSummary, sourceIndex, sentenceUses };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.VDR = api;
 })(typeof self !== 'undefined' ? self : this);

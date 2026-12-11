@@ -52,14 +52,18 @@ function createStore({ audio, W0, W1, decodeG726, onUpdate = () => {}, maxCacheB
         || files.some(f => f.rate !== rate || f.codec !== codec)) throw coreError('stream.mixedFormat', { channel: ch });
     if (files.some(f => !Number.isFinite(f.duration) || f.duration <= 0 || f.duration > MAX_RANGE_SECONDS))
       throw coreError('stream.longRecord', { channel: ch });
+    // An AAC decoder returns one frame of codec delay before the audio it decodes: decoded sample AAC_FRAME is the
+    // audio at the record's stamp, and the first frame has no history. JRC's own converter drops that frame too, so
+    // the record is placed one frame early and its first frame is never played on its own.
+    const prime = codec === 'aac' ? AAC_FRAME : 0;
     const sources = files.map(f => ({ file: f.path, bytes: f.size ?? f.file.size,
       start_utc: new Date(f.start).toISOString(), codec, sample_rate: rate,
       samples: Math.round(f.duration * rate), duration_s: f.duration, sha256: f.sha256,
-      verified: false, decoded: false,
+      verified: false, decoded: false, ...(prime ? { decoder_delay_samples: prime } : {}),
       ...(codec === 'vorbis' ? { furuno: { block_id: f.block.id, member: f.member, input: f.side === 0 ? 'left' : 'right' } } : {}) }));
     records[ch] = files.map((f, i) => ({ f, source: sources[i], key: ch + ':' + i,
-      offset: Math.round((f.start - W0) / 1000 * rate), samples: Math.round(f.duration * rate),
-      status: 'pending', receipt: null, rank: i + 1, lead: 0 }));
+      offset: Math.round((f.start - W0) / 1000 * rate) - prime, samples: Math.round(f.duration * rate),
+      status: 'pending', receipt: null, rank: i + 1, lead: 0, prime }));
     // An AAC record can repeat the previous record's last whole frames so it decodes on its own; the
     // first repeated frame then decodes without history and is distorted. When the stamps (10 ms
     // resolution) put a record that many frames inside the previous one, place it right after the
@@ -81,20 +85,24 @@ function createStore({ audio, W0, W1, decodeG726, onUpdate = () => {}, maxCacheB
   if (!Object.keys(channels).length) throw coreError('stream.noAudio');
   function assertAlive() { if (!alive) throw coreError('stream.closed'); }
   function notify(ch) { if (alive) onUpdate(ch, channels[ch]); }
-  // Repeated lead samples come from the previous record, unless that record could not be used.
-  // A FURUNO block decoded without its predecessor lacks its first samples: r.gap, a real gap, not silence.
-  function leadOf(ch, r) { if (r.gap) return r.gap; return r.lead && records[ch][r.rank - 2]?.status !== 'bad' ? r.lead : 0; }
+  // Repeated lead samples come from the previous record, unless that record could not be used; then only the
+  // AAC delay frame is skipped. A FURUNO block decoded without its predecessor lacks its first samples: r.gap,
+  // a real gap, not silence.
+  function leadUsed(ch, r) { return r.lead > 0 && records[ch][r.rank - 2]?.status !== 'bad'; }
+  function leadOf(ch, r) { if (r.gap) return r.gap; return leadUsed(ch, r) ? r.lead : r.prime; }
   function refreshQA(ch) {
     const c = channels[ch], list = records[ch];
     const iv = list.filter(r => r.status !== 'bad').map(r => [(r.offset + leadOf(ch, r)) / c.rate, (r.offset + r.samples) / c.rate]);
     const qa = coverage(iv, duration), last = list[list.length - 1], tail = qa.gaps[qa.gaps.length - 1];
-    // A record placed after its repeated frames can end up to one stamp step (10 ms) before the window
-    // end, which was computed from its rounded stamp. That is rounding, not missing audio.
-    if (last.lead && tail && duration - tail[1] < 1e-9 && tail[1] - tail[0] <= STAMP_STEP_S) qa.gaps.pop();
+    // The last AAC record can end up to one frame plus one stamp step (10 ms) before the window end: the window
+    // end comes from a rounded stamp, or from a channel with shorter frames (A 64 ms, C 128 ms). That is where
+    // the recording ends, not missing audio.
+    if (c.codec === 'aac' && last.status !== 'bad' && tail && duration - tail[1] < 1e-9
+        && tail[1] - tail[0] <= AAC_FRAME / c.rate + STAMP_STEP_S) qa.gaps.pop();
     Object.assign(c.qa, qa, {
       indexedOnly: list.some(r => r.status === 'pending'),
       pending_records: list.filter(r => r.status === 'pending').length,
-      repeated_lead_records: list.filter(r => r.lead && leadOf(ch, r)).length,
+      repeated_lead_records: list.filter(r => leadUsed(ch, r)).length,
       ...(c.codec === 'vorbis' ? { undecodable_lead_records: list.filter(r => r.gap).length } : {})
     });
   }

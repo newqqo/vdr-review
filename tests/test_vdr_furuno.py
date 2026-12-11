@@ -330,10 +330,22 @@ def test_stream_summary_counts_checksums_unrecognized_lines_and_jrc_port_numbers
   {t:5,port:258,s:'$GPGGA,1*00'},{t:1,port:258,s:'$GPZDA,x'},{t:3,port:7,s:'not nmea'},{t:2,port:7,s:'!AIVDO,1,1,,A,x,0'},
   {t:4,port:7,s:'$PFEC,GPatt'},{t:9,port:null,s:'$HETHS,1,A'},{t:NaN,port:7,s:'$GPRMC'}])));""")
     assert [o["port"] for o in r] == [7, 258, None]
-    assert r[0] == {"port": 7, "count": 3, "first": 2, "last": 4, "types": [["AIVDO", 1], ["PFEC", 1]], "bad_checksum": 0, "unrecognized": 1, "uses": ["ais"]}
+    assert r[0] == {"port": 7, "count": 3, "first": 2, "last": 4, "types": [["AIVDO", 1], ["PFEC", 1]], "bad_checksum": 0, "unrecognized": 1, "uses": ["ais"], "datum": None}
     assert r[1]["bad_checksum"] == 1 and r[1]["uses"] == ["position", "clock"] and r[1]["types"] == [["GPGGA", 1], ["GPZDA", 1]]
     assert r[2]["uses"] == ["heading"]
 
+
+
+def test_stream_summary_checks_each_sources_geodetic_datum_against_wgs84():
+    # The map is drawn in WGS84; a GPS set to another datum, or reporting an offset, must not pass silently.
+    r = node("""console.log(JSON.stringify(V.streamSummary([
+  {t:1,port:3,s:'$GPDTM,W84,,0.0,N,0.0,E,+0.0,W84*6F'},{t:2,port:3,s:'$GPDTM,W84,,0.0,N,0.0,E,0.0,W84'},
+  {t:1,port:4,s:'$GPDTM,999,,0.0832,S,0.1200,E,0.0,W84'},
+  {t:1,port:5,s:'$GPDTM,W84,,0.0,N,0.0,E,0.0,'},{t:1,port:6,s:'$GPGGA,1'}])));""")
+    by = {o["port"]: o for o in r}
+    assert by[3]["uses"] == ["datum"] and by[3]["datum"] == {"local": ["W84"], "reference": ["W84"], "offset": False, "wgs84": True}
+    assert by[4]["datum"] == {"local": ["999"], "reference": ["W84"], "offset": True, "wgs84": False}
+    assert by[5]["datum"]["wgs84"] is True and by[6]["datum"] is None
 
 def test_source_index_keeps_every_line_as_received_grouped_by_source_in_time_order():
     r = node("""console.log(JSON.stringify(V.sourceIndex([

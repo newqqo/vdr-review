@@ -72,6 +72,14 @@ def jrc_settings(files: dict[str, dict]) -> bytes:
     return b"VoyageDtRec 2026102309000000" + bytes([8, 0, 0, len(files)]) + struct.pack(">I", len(records)) + b"\0" * 6 + b"\r\n" + records + b"\0\0\r\n"
 
 
+def jrc_events(records: list[tuple[str, int, int, int]]) -> bytes:
+    """A JCY-1900 event/event###.evt in the observed layout: header with the first record's time, then 40-byte records
+    (FF FF 01 00, 00 00 00 08, 16-digit UTC time, 4 zero bytes, category, code, parameter, 00 00 0D 0A)."""
+    body = b"".join(b"\xff\xff\x01\x00" + struct.pack(">I", 8) + stamp.encode() + b"\0" * 4 + struct.pack(">HHI", cat, code, param) + b"\0\0\r\n"
+                    for stamp, cat, code, param in records)
+    return (b"VoyageDtRec " + records[0][0].encode() + b"\x09").ljust(42, b"\0") + b"\r\n" + body
+
+
 def jcy1800_settings() -> bytes:
     """A JCY-1800 Init/SysInfo.dat with synthetic content in the observed layout; only the parts the tool reads are filled."""
     b = bytearray(b"\xff" * 199936)
@@ -147,6 +155,13 @@ def fixtures(out: Path) -> tuple[Path, Path]:
         "vdr_audio_static.conf": {"00000502": {"1": {"ArbChNo": 1, "AudioChId": "M1"}, "2": {"ArbChNo": 2, "AudioChId": "M2"}}},
         "vdr_audio_setup.conf": {"00000504": {"1": {"ArbChNo": 1, "Enabled": True}, "2": {"ArbChNo": 2, "Enabled": False}}, "00000505": {"1": mic(1, "Centre console")}},
         "vdr_sensor_setup.conf": {"00000204": {"a": {"Comment": "", "Equipment": "Engine Control", "Manufacturer": "", "Model": "EC-1", "SensorId": "0000000A", "SerialNo": "", "Version": ""}}}}))
+    # VDR event log: MIC 1 failed its self-test before the window (an alert since then), an input that is not configured was
+    # marked lost when the VDR started (not listed), and screen D4 stops inside the window. npf.log stays unread.
+    event = modern.parents[1] / "event"
+    event.mkdir(parents=True, exist_ok=True)
+    (event / "event000.evt").write_bytes(jrc_events([("2000010100000100", 1, 0x03, 0x2102), ("2026102300021273", 5, 0x01, 0x00040001),
+                                                     ("2026102300021277", 1, 0x03, 0x2001), ("2026102309000100", 1, 0x04, 0x5024)]))
+    (event / "npf.log").write_bytes(b"synthetic system log\n")
     # Log: engine speed and propulsion demand from port 10, an open door from port 19, an AIS text message from port 1.
     log = modern.parents[1] / "log" / "202610230900"
     log.mkdir(parents=True, exist_ok=True)
@@ -582,6 +597,10 @@ def run(html: Path, executable: str, out: Path) -> dict:
         assert page.locator("#eventDetails").evaluate("n => n.open")
         events = page.locator("#eventList").inner_text()
         assert "021_Hold_hatch" in events and "AIS:external DGNSS in use" in events and "文字訊息" in events and "SYNTHETIC alarm" in events, events
+        # The VDR event log: what was already failing when the window starts, and the screen that stops; codes stay visible.
+        assert "MIC 1（A1・Centre console） 自檢" in events and "失敗（載入開始時已是如此，自 2026-10-23 08:02:12.730 起）" in events, events
+        assert "MIC 1（A1・Centre console） 中斷警報" in events and "畫面 D4（ECDIS 2） 收圖" in events and "〔代碼 1-04-5024〕" in events, events
+        assert "感測器輸入 2" not in events, events
         page.locator("#eventList input[data-g='door']").uncheck()
         assert "021_Hold_hatch" not in page.locator("#eventList").inner_text()
         page.locator("#eventList input[data-g='door']").check()
@@ -590,6 +609,7 @@ def run(html: Path, executable: str, out: Path) -> dict:
         page.locator("#streamDetails").evaluate("n => { n.open = true; }")
         streams = page.locator("#streamList").inner_text()
         assert "Engine Control｜EC-1" in streams and "設定名稱與聲道位置取自 VDR 設定檔" in streams and "推進指令" in streams, streams
+        assert "VDR 事件紀錄：event 資料夾 1 個檔、共 4 筆，載入時段內 1 筆" in streams and "event 1 個" in streams, streams
         assert "雷達／ECDIS 畫面（2 個來源）" in streams and "雷達 1（X 波段）（D1・Xband.1）1 張" in streams and "ECDIS 2（D4・ECDIS.2）1 張" in streams, streams
         page.locator("#radarDetails").screenshot(path=str(out / "03_jrc_screens.png"))
         result["jrc_screens"] = 2

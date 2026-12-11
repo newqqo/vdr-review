@@ -539,6 +539,84 @@ console.log(JSON.stringify({r,text:JSON.stringify(r),listed:paths.map(V.listedPa
 
 
 
+JRC_EVENTS = """
+// Layout observed on JCY-1900 Internal_Storage/event/event###.evt (synthetic content): "VoyageDtRec " and the first record's time,
+// 09 at byte 28 and CRLF at 42; then 40-byte records FF FF 01 00, 00 00 00 08, 16-digit UTC time, 4 zero bytes, category, code,
+// parameter, 00 00 0D 0A. A full file ends with one more 00 00 0D 0A.
+function jrcEvents(records,{full=false,kind=9,head=null}={}) {
+  const b=Buffer.alloc(44+records.length*40+(full?4:0));
+  b.write('VoyageDtRec '+(head||records[0]?.[0]||'2026102309000000'),0,'latin1');b[28]=kind;b.set([13,10],42);
+  records.forEach(([stamp,cat,code,param],i)=>{const o=44+i*40;b.set([0xff,0xff,1,0,0,0,0,8],o);b.write(stamp,o+8,'latin1');
+    b.writeUInt16BE(cat,o+28);b.writeUInt16BE(code,o+30);b.writeUInt32BE(param,o+32);b.set([0,0,13,10],o+36);});
+  if(full)b.set([0,0,13,10],b.length-4);return new Uint8Array(b);
+}
+"""
+
+
+def test_jrc_event_log_is_read_only_in_the_observed_layout_and_kept_out_of_the_recording_identity():
+    result = run_node(SCREEN + JRC_EVENTS + """
+const recs=[['2026102309000000',1,3,0x2007],['2026102309000150',5,1,0x40007]];
+const r=V.parseJrcEvents(jrcEvents(recs,{full:true}),'x');
+const paths=['Ship/Internal_Storage/event/event000.evt','Ship/Internal_Storage/event/npf.log','Ship/Internal_Storage/log/202610230900/L_000000.log','Other/Internal_Storage/event/event001.evt'];
+const one=V.classify(paths.slice(0,3).map(path=>({path,file:null,size:1}))),two=V.classify(paths.map(path=>({path,file:null,size:1})));
+const broken=(patch)=>key(()=>{const b=jrcEvents(recs);patch(b);V.parseJrcEvents(b,'x');});
+console.log(JSON.stringify({r,open:V.parseJrcEvents(jrcEvents(recs),'x').records.length,listed:paths.map(V.listedPath),recognized:V.recognizedPath(paths[0]),
+  events:one.events.map(e=>e.path),skipped:one.skipped,otherEvents:two.events.map(e=>e.path),otherSkipped:two.skipped,
+  kind:key(()=>V.parseJrcEvents(jrcEvents(recs,{kind:8}),'x')),head:key(()=>V.parseJrcEvents(jrcEvents(recs,{head:'2026102309000001'}),'x')),
+  cut:key(()=>{const b=jrcEvents(recs,{full:true});V.parseJrcEvents(b.subarray(0,b.length-1),'x');}),
+  marker:broken(b=>{b[44]=0;}),size:broken(b=>{b[51]=9;}),time:broken(b=>{b.set(Buffer.from('2026023009000000'),52);}),
+  tail:broken(b=>{b[44+39]=0;})}));""")
+    assert result["r"] == {"records": [{"t": 1792746000000, "cat": 1, "code": 3, "param": 0x2007},
+                                       {"t": 1792746001500, "cat": 5, "code": 1, "param": 0x40007}]}
+    # A file still being written has no closing 00 00 0D 0A.
+    assert result["open"] == 2
+    # Opened but not part of the recording identity; only the event log of the same recording is used, npf.log is not read.
+    assert result["listed"] == [True, False, True, True] and result["recognized"] is False
+    assert result["events"] == ["Ship/Internal_Storage/event/event000.evt"] and result["skipped"] == ["Ship/Internal_Storage/event/npf.log"]
+    assert result["otherEvents"] == ["Ship/Internal_Storage/event/event000.evt"]
+    assert sorted(result["otherSkipped"]) == ["Other/Internal_Storage/event/event001.evt", "Ship/Internal_Storage/event/npf.log"]
+    bad = "core.vdr.eventFormat"
+    assert [result[k] for k in ("kind", "head", "cut", "marker", "size", "time", "tail")] == [bad] * 7
+
+
+def test_jrc_event_log_meanings_follow_writing_order_and_report_what_was_already_failing_at_the_start():
+    result = run_node(JRC_EVENTS + """
+// Older file: the VDR starts with its clock unset (an unconfigured input is marked lost), then MIC 3 passes and later fails its self-test.
+const older=jrcEvents([['2000010100000100',1,0x43,0x2003],['2000010100000200',1,3,0x2102],['2026102200000000',5,1,0x30003],
+  ['2026102212000000',5,1,0x40003],['2026102212000001',1,3,0x2003]],{full:true});
+// Newer file: input 14 lost before the window; inside it a retest, screen D4 stops and resumes, an unknown record, MIC 3 passes, ECDIS lost.
+const newer=jrcEvents([['2026102301000000',1,3,0x210e],['2026102309100000',5,1,0x40003],['2026102309200000',1,4,0x5024],
+  ['2026102309250000',1,0x44,0x5024],['2026102309300000',6,1,0x10000],['2026102309400000',5,1,0x30003],['2026102309400001',1,0x43,0x2003],
+  ['2026102309500000',1,3,0x5053],['2026102311000000',1,0x43,0x210e]]);
+const files=[V.parseJrcEvents(newer,'n'),V.parseJrcEvents(older,'o')];
+const W0=Date.UTC(2026,9,23,9),W1=Date.UTC(2026,9,23,10),log=V.jrcEventLog(files,W0,W1);
+const brief=(x)=>[x.kind,x.subject||x.unit||'',x.number||0,x.state];
+const m=(cat,code,param)=>brief(V.jrcEventMeaning({cat,code,param}));
+console.log(JSON.stringify({records:log.records,
+  open:log.open.map(o=>[...brief(o),new Date(o.since).toISOString()]),
+  rows:log.rows.map(r=>[new Date(r.t).toISOString().slice(11,19),...brief(r),r.prev]),
+  meanings:[m(1,3,0x5051),m(1,0x43,0x5052),m(1,3,0x5290),m(1,4,0x5810),m(1,2,0x2001),m(5,1,0x50001),m(5,1,0x30000),m(1,0x44,0x5026)]}));""")
+    assert result["records"] == 14
+    # Writing order across files, not file names: the VDR's own clears at start-up count, a later pass ends a failure.
+    assert result["open"] == [
+        ["alert", "input", 2, "raised", "2000-01-01T00:00:02.000Z"],
+        ["micTest", "", 3, "fail", "2026-10-22T12:00:00.000Z"],
+        ["alert", "mic", 3, "raised", "2026-10-22T12:00:00.010Z"],
+        ["alert", "input", 14, "raised", "2026-10-23T01:00:00.000Z"]]
+    assert result["rows"] == [
+        ["09:10:00", "micTest", "", 3, "fail", "fail"],
+        ["09:20:00", "screen", "D4", 0, "stopped", None],
+        ["09:25:00", "screen", "D4", 0, "resumed", "stopped"],
+        ["09:30:00", "unknown", "", 0, None, None],
+        ["09:40:00", "micTest", "", 3, "pass", "fail"],
+        ["09:40:00", "alert", "mic", 3, "cleared", "raised"],
+        ["09:50:00", "alert", "ecdis", 0, "raised", None]]
+    # Codes that were not matched to anything stay uninterpreted.
+    assert result["meanings"] == [["alert", "radar", 0, "raised"], ["alert", "radar", 0, "cleared"], ["alert", "other", 0, "raised"],
+                                  ["unknown", "", 0, None], ["unknown", "", 0, None], ["unknown", "", 0, None], ["unknown", "", 0, None],
+                                  ["screen", "D6", 0, "resumed"]]
+
+
 OLD_SCREEN = """
 // Layout observed on JCY-1800 Visual/YYYYMMDDhh00/R_mmsscc.dat files (synthetic content): the 32-byte header of the G.726 minute
 // files ("VoyageDtRec ~", month, day, hour, minute, second at bytes 13-17, big-endian length at 26 = file length - 32, CRLF at 30),
