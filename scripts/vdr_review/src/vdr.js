@@ -396,21 +396,29 @@ function coreError(key, params = {}) {
     if (n && ascii(bytes, 12, 28) !== ascii(bytes, 52, 68)) bad(12);
     return { records };
   }
-  // 事件紀錄的代碼沒有公開；以下意義是用同一份錄音比對推定的（VDR 自己的警報句 ALF 與 ALC、螢幕畫面的中斷、麥克風每 12 小時的自檢）：
-  // 類別 1 代碼 03／43＝VDR 警報發出／解除（時間與 ALF 相同到 0.03 秒）：參數 20NN＝麥克風 NN、21NN＝感測器輸入 NN（＝Log 的來源編號、ALC 的 3003 第 NN 號）、
-  // 5053＝ECDIS 中斷、5051／5052＝推定為雷達中斷（常與 D2／D1 畫面中斷同時）；代碼 04／44 參數 502N＝畫面 DN 收不到／恢復（不發警報句，最後一張畫面後約 70 秒記下）；
-  // 類別 5 代碼 01 參數 0003NNNN／0004NNNN＝麥克風 NN 自檢通過／失敗。其他照原代碼列出，不解讀。
+  // 事件紀錄檔的格式與編號沒有公開。以下意義先用同一份錄音比對（VDR 自己的警報句 ALF 與 ALC、螢幕畫面的中斷、麥克風自檢），
+  // 再對照 JCY-1900 使用說明書（7ZPNA4384K）6.3.2 的警報清單與 6.3.3 的資訊清單；檔內編號不是操作面板上的代碼，依意義對應：
+  // 類別 1 代碼 03／43＝警報發出／解除（時間與 ALF 相同到 0.03 秒）：參數 20NN＝麥克風 CH NN（1–12；手冊 Lost MIC CH，自檢失敗）、
+  // 21NN＝序列埠 CH NN（1–24；手冊 Lost serial CH；NN＝設定的感測器編號＝Log 的來源編號＝ALC 的 3003 第 NN 號）、
+  // 5051／5052／5053＝S 波段雷達／X 波段雷達／ECDIS 中斷（手冊 Lost S-BAND／X-BAND／ECDIS；S、X 也分別與 D2、D1 畫面中斷同時）。
+  // 代碼 04／44＝手冊的「資訊」（不是警報，不發警報句）發出／解除：參數 502N＝第 N 個畫面收不到（手冊 Lost image No；最後一張畫面後約 70 秒記下）。
+  // 類別 5 代碼 01 參數 0003NNNN／0004NNNN＝麥克風 CH NN 自檢通過／失敗（手冊 4.6.4：每 12 小時一次；失敗後每小時重測是觀察到的）。
+  // 其他（類別 1 的代碼 02／05、類別 2–7）手冊沒有，照原代碼列出，不解讀。
   function jrcEventMeaning(r) {
     const base = r.code & 0x3f, cleared = (r.code & 0x40) !== 0, hi = r.param >>> 8, lo = r.param & 0xff;
     if (r.cat === 1 && base === 3) {
       const alert = { kind: 'alert', key: 'a' + r.param, state: cleared ? 'cleared' : 'raised' };
-      if (hi === 0x20 && lo) return { ...alert, subject: 'mic', number: lo };
-      if (hi === 0x21 && lo) return { ...alert, subject: 'input', number: lo };
+      if (hi === 0x20 && lo >= 1 && lo <= 12) return { ...alert, subject: 'mic', number: lo };
+      if (hi === 0x21 && lo >= 1 && lo <= 24) return { ...alert, subject: 'input', number: lo };
+      if (r.param === 0x5051) return { ...alert, subject: 'sband' };
+      if (r.param === 0x5052) return { ...alert, subject: 'xband' };
       if (r.param === 0x5053) return { ...alert, subject: 'ecdis' };
-      if (r.param === 0x5051 || r.param === 0x5052) return { ...alert, subject: 'radar' };
       return { ...alert, subject: 'other' };
     }
-    if (r.cat === 1 && base === 4 && r.param >= 0x5021 && r.param <= 0x5026) return { kind: 'screen', key: 's' + r.param, unit: 'D' + (r.param - 0x5020), state: cleared ? 'resumed' : 'stopped' };
+    if (r.cat === 1 && base === 4) {
+      if (r.param >= 0x5021 && r.param <= 0x5026) return { kind: 'screen', key: 's' + r.param, unit: 'D' + (r.param - 0x5020), state: cleared ? 'resumed' : 'stopped' };
+      return { kind: 'info', key: 'i' + r.param, subject: 'other', state: cleared ? 'cleared' : 'raised' };
+    }
     const test = r.param >>> 16, mic = r.param & 0xffff;
     if (r.cat === 5 && r.code === 1 && (test === 3 || test === 4) && mic) return { kind: 'micTest', key: 'm' + mic, number: mic, state: test === 3 ? 'pass' : 'fail' };
     return { kind: 'unknown', key: null, state: null };

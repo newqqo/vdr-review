@@ -595,7 +595,8 @@ const m=(cat,code,param)=>brief(V.jrcEventMeaning({cat,code,param}));
 console.log(JSON.stringify({records:log.records,
   open:log.open.map(o=>[...brief(o),new Date(o.since).toISOString()]),
   rows:log.rows.map(r=>[new Date(r.t).toISOString().slice(11,19),...brief(r),r.prev]),
-  meanings:[m(1,3,0x5051),m(1,0x43,0x5052),m(1,3,0x5290),m(1,4,0x5810),m(1,2,0x2001),m(5,1,0x50001),m(5,1,0x30000),m(1,0x44,0x5026)]}));""")
+  meanings:[m(1,3,0x5051),m(1,0x43,0x5052),m(1,3,0x5290),m(1,4,0x5810),m(1,2,0x2001),m(5,1,0x50001),m(5,1,0x30000),m(1,0x44,0x5026),
+    m(1,3,0x2118),m(1,3,0x21a0),m(1,3,0x200d),m(1,0x44,0x0551)]}));""")
     assert result["records"] == 14
     # Writing order across files, not file names: the VDR's own clears at start-up count, a later pass ends a failure.
     assert result["open"] == [
@@ -611,10 +612,13 @@ console.log(JSON.stringify({records:log.records,
         ["09:40:00", "micTest", "", 3, "pass", "fail"],
         ["09:40:00", "alert", "mic", 3, "cleared", "raised"],
         ["09:50:00", "alert", "ecdis", 0, "raised", None]]
+    # Matched to the manual's alert list: 5051/5052 are the S- and X-band radars. Code 04 is the manual's information level, so an
+    # unmatched one is still information; microphones run 1-12 and serial channels 1-24, anything beyond stays an unnamed alert.
     # Codes that were not matched to anything stay uninterpreted.
-    assert result["meanings"] == [["alert", "radar", 0, "raised"], ["alert", "radar", 0, "cleared"], ["alert", "other", 0, "raised"],
-                                  ["unknown", "", 0, None], ["unknown", "", 0, None], ["unknown", "", 0, None], ["unknown", "", 0, None],
-                                  ["screen", "D6", 0, "resumed"]]
+    assert result["meanings"] == [["alert", "sband", 0, "raised"], ["alert", "xband", 0, "cleared"], ["alert", "other", 0, "raised"],
+                                  ["info", "other", 0, "raised"], ["unknown", "", 0, None], ["unknown", "", 0, None], ["unknown", "", 0, None],
+                                  ["screen", "D6", 0, "resumed"], ["alert", "input", 24, "raised"], ["alert", "other", 0, "raised"],
+                                  ["alert", "other", 0, "raised"], ["info", "other", 0, "cleared"]]
 
 
 OLD_SCREEN = """

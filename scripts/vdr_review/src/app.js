@@ -59,7 +59,8 @@ function fmtClock(utcSec) { let d = Math.round((utcSec + TZ) * 10); d = ((d % 86
 const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 // 聲道名稱：JCY-1800／1850（G.726 分鐘檔）依安裝指南 7ZPJD0387C 第 12.5 節，一個麥克風聲道混 3 支麥克風、VHF 聲道收 3 台
 // （A1＝MIC 1–3、A2＝MIC 4–6、A3＝MIC 7–9、C1＝VHF 1–3；每分鐘 315 kB／180 kB 正是 G.726 分鐘檔的大小）。
-// JCY-1900（AAC）依 JRC 手冊推定 A1＝MIC 1–2、A2＝MIC 3–4…、C1＝VHF 1–2。有設定檔時附上各輸入設定的位置或型號，未啟用的註明。
+// JCY-1900（AAC）依 JRC 播放軟體 CYC-826 使用說明書 8.4 節的轉檔說明：A1＝MIC CH1、CH2 混音…A6＝MIC CH11、CH12，C1＝VHF CH1、CH2，C2＝VHF CH3、CH4。
+// 有設定檔時附上各輸入設定的位置或型號，未啟用的註明。
 // FURUNO 依錄音裡的設定：M1＝MIC 1、V1＝VHF 1，另附設定的麥克風位置。
 const chInputs = (ch) => {
   const n = +ch.slice(1), size = S.cls?.audio?.[ch]?.[0]?.codec === 'g726' ? 3 : 2;
@@ -1285,6 +1286,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     : m.kind === 'alert' ? (m.subject === 'mic' ? tr('jrclog.alert.mic', { mic: micName(m.number) })
       : m.subject === 'input' ? tr('jrclog.alert.input', { number: m.number, name: named(inputConf(m.number) ? confText(inputConf(m.number)) : '') })
       : tr('jrclog.alert.' + m.subject))
+    : m.kind === 'info' ? tr('jrclog.info.other')
     : tr('jrclog.unknown');
   const jrcState = (st) => st ? tr('jrclog.state.' + st) : '—';
   const openShown = (o) => {
@@ -1573,10 +1575,10 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
       ...(!S.cls.furuno && S.jrcConfig ? { jrc_settings: { file: S.jrcConfig.path, model: S.jrcConfig.model, bytes: S.jrcConfig.bytes, sha256: S.jrcConfig.sha256,
         inputs: Object.fromEntries(Object.entries(S.jrcConfig.inputs).filter(([k]) => (k[0] === 'V') === (ch[0] === 'C') && chInputs(ch).includes(+k.slice(1)))),
         note: S.jrcConfig.model === 'JCY-1900'
-          ? 'Input positions as set in init/vdrinfo.dat when the data was exported; the channel-to-input pairing (A1 = MIC 1-2, C1 = VHF 1-2) follows the JRC manual. Settings describe the installation, not what was recorded.'
+          ? 'Input positions as set in init/vdrinfo.dat when the data was exported; the channel-to-input pairing (A1 mixes MIC CH1 and CH2 ... A6 MIC CH11 and CH12, C1 VHF CH1 and CH2, C2 VHF CH3 and CH4) follows the JRC CYC-826 playback software manual (8.4). Settings describe the installation, not what was recorded.'
           : 'Microphone positions and VHF models as set in Init/SysInfo.dat when the data was exported (an input with no microphone type or VHF connection set is marked not enabled); the grouping A1 = MIC 1-3, A2 = MIC 4-6, A3 = MIC 7-9, C1 = VHF 1-3 follows the JRC JCY-1800/1850 Installation Guide (7ZPJD0387C, 12.5). Settings describe the installation, not what was recorded.' } } : {}),
       ...(!S.cls.furuno && S.jrcEvents?.files.length ? { jrc_event_log: { files: S.jrcEvents.files, records_in_window: S.jrcEvents.rows.length,
-        note: 'event/event###.evt as observed in a JCY-1900 export. The codes are undocumented; meanings shown in the event sequence were inferred by matching times with the VDR\'s own alert sentences (ALF/ALC), screen gaps and the microphone self-test schedule. Unmatched records are listed by code only.' } } : {}),
+        note: 'event/event###.evt as observed in a JCY-1900 export. The file layout and its numbering are undocumented; meanings shown in the event sequence were matched by time with the VDR\'s own alert sentences (ALF/ALC), screen gaps and the microphone self-test schedule, then to the alert and information lists of the JCY-1900 Instruction Manual (7ZPNA4384K, 6.3.2 and 6.3.3) by meaning; the numbers in the file are not the codes shown on the operation panel. Unmatched records are listed by code only.' } } : {}),
       window_utc: [new Date(W0).toISOString(), new Date(W1).toISOString()], local_tz_hours: TZ / 3600,
       navigation_window_utc: [new Date(W0).toISOString(), new Date(W1).toISOString()], navigation_scope: 'Navigation sources only cover the loaded review window plus a ten-minute guard; they do not establish navigation coverage for an entire-source audio export.',
       timing: 'G.726 uses filename UTC; AAC uses container header UTC; FURUNO uses Track.txt block times with the alignment rule above. Independent clock verification required. Missing intervals are zero-filled, not evidence of silence. An AAC record whose stamp falls 1-4 whole frames (within 10 ms) inside the previous record repeats those frames; it is placed right after the previous record and its repeated lead samples (lead_duplicate_samples in sources) are taken from the previous record, whose copy decoded with full history. Other overlaps: later records overwrite overlapping samples.',

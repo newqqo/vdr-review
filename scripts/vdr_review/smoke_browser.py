@@ -599,8 +599,8 @@ def run(html: Path, executable: str, out: Path) -> dict:
         assert "021_Hold_hatch" in events and "AIS:external DGNSS in use" in events and "文字訊息" in events and "SYNTHETIC alarm" in events, events
         # The VDR event log: what was already failing when the window starts, and the screen that stops; codes stay visible.
         assert "MIC 1（A1・Centre console） 自檢" in events and "失敗（載入開始時已是如此，自 2026-10-23 08:02:12.730 起）" in events, events
-        assert "MIC 1（A1・Centre console） 中斷警報" in events and "畫面 D4（ECDIS 2） 收圖" in events and "〔代碼 1-04-5024〕" in events, events
-        assert "感測器輸入 2" not in events, events
+        assert "MIC 1（A1・Centre console） 中斷警報（自檢未通過）" in events and "畫面 D4（ECDIS 2） 收圖" in events and "〔代碼 1-04-5024〕" in events, events
+        assert "序列埠輸入 CH 2" not in events, events
         page.locator("#eventList input[data-g='door']").uncheck()
         assert "021_Hold_hatch" not in page.locator("#eventList").inner_text()
         page.locator("#eventList input[data-g='door']").check()
