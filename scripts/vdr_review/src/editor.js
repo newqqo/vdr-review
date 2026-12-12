@@ -342,10 +342,13 @@ function rowHTML(c,i){const showOrig=c.orig&&c.orig!==c.text;
  return '<div class="ehd"><button class="etime" data-a="play" title="'+esc(ui('action.playCue'))+'（Ctrl+Enter）">▶ '+fmtT(c.start)+'</button><span class="elt">'+fmtLT(c.start)+'</span>'+
  '<span class="espk" style="--c:'+color(c.spk)+'"'+(c.spk?'':' data-i18n="review.unassignedSpeaker"')+'>'+esc(c.spk||ui('review.unassignedSpeaker'))+'</span><span class="est '+STCLS[c.st]+'" data-i18n="'+['review.unreviewed','review.reviewed','review.partial','review.unclear'][c.st]+'" data-i18n-title="'+['review.unreviewed','review.reviewed','review.partial','review.unclear'][c.st]+'" title="'+esc(STATUS(c.st))+'">'+esc(STATUS(c.st))+'</span><span class="cue-playstate" hidden></span>'+(c.timing_review?'<span class="eflag" data-i18n="review.timingPending" data-i18n-title="editor.'+timingHelpKey(c)+'" title="'+esc(tr(timingHelpKey(c)))+'">'+esc(ui('review.timingPending'))+'</span>':'')+(c.ovl?'<span class="eflag" data-i18n="editor.overlap">'+esc(tr('overlap'))+'</span>':'')+(c.repetition_review?'<span class="eflag" data-i18n="editor.readbackReview">'+esc(tr('readbackReview'))+'</span>':'')+(c.repOf?'<span class="eflag" data-i18n="editor.repeat">'+esc(tr('repeat'))+'</span>':'')+(()=>{const g=sugOf(c);if(!g||(c.spk&&!c.ovl)||g.spk===c.spk)return'';return '<button class="esug'+(g.confident?' hi':'')+'" data-a="acc" title="'+esc(tr('suggestionTitle',{score:g.score,margin:g.margin,caution:g.confident?'':tr('suggestionCaution')}))+'">'+esc(tr('suggestion',{speaker:g.spk,score:(+g.score).toFixed(2)}))+'</button>'})()+'<span class="eno">#'+(i+1)+'</span></div>'+
  '<textarea class="tx" rows="1" data-i18n-placeholder="workbench.inputPlaceholder" placeholder="'+esc(ui('workbench.inputPlaceholder'))+'" data-i18n-title="workbench.inputTitle" title="'+esc(ui('workbench.inputTitle'))+'"></textarea>'+(showOrig?'<div class="eorig"><span data-i18n="editor.original">'+esc(tr('original'))+'</span>'+esc(c.orig)+'</div>':'')}
+const inReviewWindow=c=>c.end>0&&c.start<(ctx.dur||Infinity);
+const needsReview=c=>c.st!==1||!!c.timing_review||!!c.repetition_review;
+const matchesQuery=(c,q)=>!q||((c.text||'')+(c.orig||'')+(c.spk||'')).includes(q);
 function render(){const f=$('edflt').value,q=$('edq').value.trim();const keepTop=list.scrollTop;list.innerHTML='';
  const arr=cues();let shown=0;
- const DUR=ctx.dur||Infinity;let outside=0;
- arr.forEach((c,i)=>{if(c.end<=0||c.start>=DUR){outside++;return}if(f!=='all'&&String(c.st)!==f)return;if(q&&!((c.text||'')+(c.orig||'')+(c.spk||'')).includes(q))return;shown++;
+ let outside=0;
+ arr.forEach((c,i)=>{if(!inReviewWindow(c)){outside++;return}if(f!=='all'&&String(c.st)!==f)return;if(!matchesQuery(c,q))return;shown++;
   const d=document.createElement('div');d.className='er'+(c.ovl?' ovl':'')+(c.id===active?' act':'');d.dataset.id=c.id;d.style.setProperty('--c',color(c.spk));d.innerHTML=rowHTML(c,i);
   const ta=d.querySelector('.tx');ta.value=c.text||'';list.appendChild(d);autosize(ta)});
  if(!shown){const key=arr.length>outside?'noFilteredRecords':'noRecords';list.innerHTML='<div class="empty" data-i18n="editor.'+key+'">'+esc(tr(key))+'</div>';}
@@ -355,7 +358,12 @@ function render(){const f=$('edflt').value,q=$('edq').value.trim();const keepTop
 function updRow(c){const r=list.querySelector('.er[data-id="'+c.id+'"]');if(!r)return;const i=cues().indexOf(c);const ta=r.querySelector('.tx'),v=ta.value,focused=document.activeElement===ta,ss=ta.selectionStart;
  r.className='er'+(c.ovl?' ovl':'')+(c.id===active?' act':'');r.style.setProperty('--c',color(c.spk));r.innerHTML=rowHTML(c,i);const t2=r.querySelector('.tx');t2.value=v;autosize(t2);if(focused){t2.focus();t2.setSelectionRange(ss,ss)}playbackRows(true);updProg()}
 function autosize(ta){ta.style.height='auto';ta.style.height=(ta.scrollHeight+2)+'px'}
-function updProg(){const a=cues(),done=a.filter(c=>c.st===1).length,unk=a.filter(c=>c.st>=2).length;$('edprog').textContent=ui('review.progress',{channel:sel.value,done,total:a.length})+(unk?tr('unknownCount',{count:unk}):'');$('edbar').style.width=(a.length?done/a.length*100:0)+'%'}
+function updProg(){
+ let total=0,done=0,unk=0;
+ for(const c of cues())if(inReviewWindow(c)){total++;if(!needsReview(c))done++;if(c.st>=2)unk++;}
+ $('edprog').textContent=ui('review.progress',{channel:sel.value,done,total})+(unk?tr('unknownCount',{count:unk}):'');
+ $('edbar').style.width=(total?done/total*100:0)+'%';
+}
 function select(id,scroll){if(typingCue&&typingCue.id!==id)flushTyping();if(composeEntry&&id!==composeEntry.id)finishCompose();composerSelected=false;active=id;wvPage=null;setTimeout(drawWave,0);for(const r of list.children)if(r.dataset)r.classList.toggle('act',+r.dataset.id===id);updTool();drawStrip();
  if(scroll){const r=list.querySelector('.er[data-id="'+id+'"]');if(r)scrollCueRow(r,true)}}
 function timingLabel(){const c=find(active);$('tlabel').textContent=c?('#'+(cues().indexOf(c)+1)+'　'+fmtLT(c.start)+'～'+fmtLT(c.end)+'　'+tr('seconds',{seconds:(c.end-c.start).toFixed(1)})):'';}
@@ -500,7 +508,7 @@ function mergeEntries(arr,first){
 }
 function setReview(c,status){
  if(c.timing_review&&status!==0){flash(()=>tr('adjustTiming'));return;}
- if(c.st===status)return;
+ if(c.st===status&&!(status===1&&c.repetition_review))return;
  snapCue(c);
  if(c.repetition_review&&status===1){
   c.repetition_origin=c.repetition_review;
@@ -580,6 +588,38 @@ $('edcomposeAdd').onclick=()=>{if(!composeIME)finishCompose();compose.focus();};
 for(const id of ['ts','te'])$(id).addEventListener('change',e=>{const c=find(active);if(!c)return;const v=parseT(e.target.value);if(v==null||!Number.isFinite(v)||(id==='ts'?v>=c.end:v<=c.start)){flash(()=>tr('invalidRange'));updTool();return}
  snap();if(id==='ts')c.start=v;else c.end=v;sortCues();save();render()});
 function nextRow(d){const vis=[...list.querySelectorAll('.er')];if(!vis.length)return;let i=vis.findIndex(r=>+r.dataset.id===active);i=Math.max(0,Math.min(vis.length-1,(i<0?0:i+d)));const id=+vis[i].dataset.id;select(id,true);const c=find(id);au.currentTime=Math.max(0,c.start-0.15)}
+// Navigate a sorted view without reordering the case or committing an IME draft.
+// An explicit selection takes priority over the playhead, including simultaneous cues.
+const nextReview=$('nextReview');
+nextReview.onpointerdown=e=>{if(composeIME||writingIME)e.preventDefault();};
+nextReview.onclick=e=>{
+ if(composeIME||writingIME||e?.isComposing)return;
+ finishCompose();flushTyping();
+ const ordered=cues().filter(inReviewWindow).sort((a,b)=>a.start-b.start||a.end-b.end);
+ const selected=ordered.findIndex(c=>c.id===active),time=au.currentTime||0;
+ let first=null,target=null,index=0,count=0;
+ for(let i=0;i<ordered.length;i++){
+  const cue=ordered[i];if(!needsReview(cue))continue;
+  count++;if(!first)first=cue;
+  if(!target&&(selected>=0?i>selected:cue.end>time)){target=cue;index=count;}
+ }
+ if(!first){const key=ordered.length?'reviewComplete':'reviewEmpty';flash(()=>tr(key));return;}
+ const wrapped=!target;
+ if(wrapped){target=first;index=1;}
+ playUntil=null;boundedCueId=null;cuePointer=null;au.pause();
+ const filter=$('edflt'),query=$('edq');
+ const resetStatus=filter.value!=='all'&&filter.value!==String(target.st);
+ const resetQuery=!matchesQuery(target,query.value.trim());
+ if(resetStatus)filter.value='all';
+ if(resetQuery)query.value='';
+ const selector='.er[data-id="'+target.id+'"] .tx';
+ if(resetStatus||resetQuery||!list.querySelector(selector))render();
+ select(target.id,true);
+ au.currentTime=Math.max(0,target.start);
+ list.querySelector(selector)?.focus({preventScroll:true});
+ flash(()=>tr('reviewPosition',{index,count})+(wrapped?tr('reviewWrapped'):'')+
+  (resetStatus||resetQuery?tr('reviewFilterRelaxed'):''));
+};
 // ---- 時間軸（播放位置前後30秒） ----
 const cv=$('edstrip'),cx=cv.getContext('2d');let stripHits=[];
 function hatch(g,x0,x1,H){if(x1<=x0)return;g.save();g.beginPath();g.rect(x0,0,x1-x0,H);g.clip();g.fillStyle='rgba(120,120,120,.12)';g.fillRect(x0,0,x1-x0,H);g.strokeStyle='rgba(120,120,120,.45)';g.lineWidth=2;for(let x=x0-H;x<x1;x+=12){g.beginPath();g.moveTo(x,H);g.lineTo(x+H,0);g.stroke()}g.restore()}
@@ -825,6 +865,26 @@ function csvText(){const q=v=>{let s=String(v??'');if(/^[\s]*[=+@-]/.test(s))s="
  });
  return rows.map(r=>r.map(q).join(',')).join('\r\n');}
 const projectName=()=>ctx.NAME+tr('projectSuffix');
+const report=typeof module!=='undefined'&&module.exports?require('./report.js'):root.VDRReport;
+const reviewSheet=data=>report.summarize(data,{channels:CH,selected:sel.value,name:ctx.NAME,
+ duration:ctx.dur,unresolved:ctx.unresolvedNotes?.()||[]});
+const dialog=$('handoffDialog');
+function previewHandoff(){
+ const sheet=reviewSheet(projectPayload());
+ $('handoffPreview').innerHTML=report.overview(sheet,true);
+}
+$('reviewHandoff').onclick=()=>{
+ if(composeIME||writingIME)return;
+ au.pause();finishCompose();flushTyping();previewHandoff();dialog.showModal();dialog.scrollTop=0;
+};
+dialog.onkeydown=e=>{e.stopPropagation();};
+dialog.onclose=()=>{$('handoffPreview').textContent='';};
+$('closeHandoff').onclick=()=>dialog.close();
+$('packNow').onclick=()=>{if(!$('exBundle').disabled){dialog.close();$('exBundle').click();}};
+$('exReport').onclick=()=>{
+ const sheet=reviewSheet(projectPayload());
+ dl(ctx.NAME+'_'+sheet.text('sheet'),report.printable(sheet),'text/html;charset=utf-8');
+};
 $('exSrt').onclick=()=>{finishCompose();flushTyping();dl(ctx.NAME+'_'+sel.value+tr('srtSuffix'),srtText(),'text/plain');};
 $('exCsv').onclick=()=>{finishCompose();flushTyping();dl(ctx.NAME+tr('csvSuffix'),csvText(),'text/csv');};
 $('saveP').onclick=async()=>{finishCompose();save();
@@ -839,14 +899,21 @@ $('saveP').onclick=async()=>{finishCompose();save();
  status();};
 $('exBundle').onclick=async()=>{finishCompose();save();const button=$('exBundle');button.disabled=true;flash(()=>tr('bundleBusy'));
  try{const d=VDRProject.serializeProject(projectPayload()),ch=sel.value,csv=csvText(),srt=srtText();
-  const readme=tr('bundleNotes');
+  // Use the serialized project as a frozen snapshot. Later edits, locale
+  // changes and clock corrections must not leak into a long-running export.
+  const sheet=reviewSheet(JSON.parse(d));
+  const readme=tr('bundleNotes')+'\r\n'+sheet.text('handoff')+'\r\n';
   const name=ctx.NAME+tr('bundleSuffix'),filesToSend=[
    {name:projectName(),data:d},
    {name:tr('bundleCsv'),data:'\uFEFF'+csv},
    {name:ch+tr('srtSuffix'),data:'\uFEFF'+srt},
    {name:tr('bundleReadme'),data:'\uFEFF'+readme}];
-  await ctx.bundleEntries(ch,async(entries,check)=>{
-   const blob=await VDRProject.zipEntries([...filesToSend,...entries]);
+  const events=ctx.investigationEventsCsv();
+  await ctx.bundleEntries(ch,async(entries,check,receipt)=>{
+   filesToSend.push({name:sheet.text('sheet'),data:report.printable(sheet,receipt)},
+    {name:sheet.text('events'),data:'\uFEFF'+events});
+   const checked=await VDRProject.withChecksums([...filesToSend,...entries],check);
+   const blob=await VDRProject.zipEntries(checked);
    await check();(ctx.downloadArchive || dlBlob)(name,blob);
   });flash(()=>tr('bundleDone'));
  }catch(e){flash(()=>e.uiKey==='exportCancelled'?errorText(e):tr('bundleFailed',{message:errorText(e)}));}finally{button.disabled=false;}};
@@ -1182,7 +1249,7 @@ function refreshLanguage(){
  timingLabel();updProg();renderComposer();playIcons();drawStrip();drawWave();status();
  if(Date.now()<flashUntil&&flashContent)$('edsave').textContent=flashContent();
 }
-const disposeI18n=VDRI18n.onChange(refreshLanguage);
+const disposeI18n=VDRI18n.onChange(()=>{refreshLanguage();if(dialog.open)previewHandoff();});
  return {state:()=>state,render,changed:save,dirty:files.dirty,disposeI18n,stopCache,caching:()=>!cacheOff&&cacheOK,leave(){finishCompose();flushTyping();leaving=true;},refreshMedia(){drawStrip();drawWave();renderVhf();}};
 }
 const api={init,createFileSession,checkSuggestions,invalidateReviewedChanges,parseSrt,readSrtFile,validateTranscriptionReceipt,srtAlignment,countSrtOverlaps,waveWindow,waveTimeAt,activityWindow};

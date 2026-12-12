@@ -1,11 +1,13 @@
 """Synthetic standalone-browser persistence and ZIP contracts; never reads case data."""
 import base64
+import hashlib
 import io
 import json
 from pathlib import Path
 import shutil
 import subprocess
 import zipfile
+import zlib
 
 import pytest
 
@@ -140,6 +142,105 @@ let duplicate='';try{await P.zipEntries([{name:'A.txt',data:''},{name:'a.txt',da
 console.log(JSON.stringify({errors,duplicate}));})().catch(e=>{console.error(e);process.exit(1)});
 """)
     assert all(result["errors"]) and result["duplicate"]
+
+
+def test_handoff_checksums_match_every_archived_byte_without_rereading_wav():
+    result = run_js(r"""
+(async()=>{
+ const builder=P.createWavBuilder();
+ builder.append(new Uint8Array([1,2,3,4]));
+ const {blob}=builder.finish();
+ blob.stream=blob.arrayBuffer=()=>{throw Error('re-reading a prepared WAV')};
+ const raw=new Uint8Array([3,4,5,6]), bytes=new Uint8Array([7,8,9]);
+ const source=Object.freeze([
+   Object.freeze({name:'工作 資料/檔案.json',data:'\ufeff{"title":"測試"}\r\n'}),
+   {name:'audio/A1.wav',data:blob,sha256:'b'.repeat(64)},
+   {name:'subset.bin',data:raw.subarray(1,3)},
+   {name:'buffer.bin',data:bytes.buffer},
+   {name:'empty.txt',data:new Blob([])},
+   {name:'other.wav',data:new Blob(['other']),hash:'a'.repeat(64),crc32:13}
+ ]);
+ const pending=P.withChecksums(source);
+ raw.fill(0);bytes.fill(0);source[4].name='later.txt';
+ const entries=await pending,zip=await P.zipEntries(entries);
+ console.log(JSON.stringify({sourceLength:source.length,sourceText:entries[0].data===source[0].data,
+   manifest:entries.at(-1).data,zip:Buffer.from(await zip.arrayBuffer()).toString('base64')}));
+})().catch(e=>{console.error(e);process.exit(1)});
+""")
+    assert result["sourceLength"] == 6 and result["sourceText"]
+    with zipfile.ZipFile(io.BytesIO(base64.b64decode(result["zip"]))) as archive:
+        assert archive.testzip() is None
+        names = archive.namelist()
+        assert names == ["工作 資料/檔案.json", "audio/A1.wav", "subset.bin", "buffer.bin",
+                         "empty.txt", "other.wav", "SHA256SUMS.txt"]
+        assert archive.read(names[0]) == '\ufeff{"title":"測試"}\r\n'.encode()
+        assert archive.read("subset.bin") == bytes([4, 5])
+        assert archive.read("buffer.bin") == bytes([7, 8, 9])
+        expected = "".join(f"{hashlib.sha256(archive.read(n)).hexdigest()}  {n}\n" for n in names[:-1])
+        assert archive.read(names[-1]) == expected.encode("utf-8") == result["manifest"].encode("utf-8")
+
+
+def test_handoff_checksums_preflight_paths_and_abort_on_errors():
+    result = run_js(r"""
+(async()=>{
+ const bad=[null,new Array(65535),[{}],[{name:'missing'}],...[['../test'],['x\nx'],['/a'],['a','A'],
+   ['e\u0301','É'],['a','A/data'],['A/data','a'],['sha256sums.TXT'],['SHA256SUMS.txt/item'],
+   ['bad\ud800']].map(names=>names.map(name=>({name,data:'x'})))];
+ const errors=[];
+ for(const list of bad)try{await P.withChecksums(list);errors.push('')}catch(e){errors.push(e.i18nKey)}
+ const input=new Blob(['x']);
+ input.arrayBuffer=async()=>{throw Error('synthetic read failure')};
+ const reasons=[];
+ for(const action of [()=>P.withChecksums([{name:'one',data:input}]),
+   ()=>P.withChecksums([{name:'one',data:''}],async()=>{throw Error('cancelled')})]){
+   try{await action();reasons.push('')}catch(e){reasons.push(e.message)}
+ }
+ console.log(JSON.stringify({errors,reasons}));
+})().catch(e=>{console.error(e);process.exit(1)});
+""")
+    assert all(result["errors"])
+    assert result["reasons"] == ["synthetic read failure", "cancelled"]
+
+
+def test_large_handoff_text_uses_one_utf8_snapshot_and_exact_hash():
+    result = run_js(r"""
+(async()=>{
+ const text='\ufeff'+'測試\n'.repeat(2500000);
+ const entries=await P.withChecksums([{name:'bulk.csv',data:text}]);
+ const zip=await P.zipEntries(entries);
+ const header=new DataView(await zip.slice(0,30).arrayBuffer());
+ console.log(JSON.stringify({hash:entries.at(-1).data,crc:header.getUint32(14,true),size:header.getUint32(18,true)}));
+})().catch(e=>{console.error(e);process.exit(1)});
+""")
+    expected = b"\xef\xbb\xbf" + "測試\n".encode() * 2500000
+    assert result["hash"] == hashlib.sha256(expected).hexdigest() + "  bulk.csv\n"
+    assert result["crc"] == zlib.crc32(expected) and result["size"] == len(expected)
+
+
+def test_large_handoff_blob_read_once_and_truncated_reads_fail_closed():
+    result = run_js(r"""
+(async()=>{
+ const large=new Blob([new Uint8Array(16*1024*1024+1)]), read=large.stream.bind(large);
+ let calls=0;
+ large.stream=()=>{calls++;return read()};
+ large.arrayBuffer=()=>{throw Error('whole allocation')};
+ const entries=await P.withChecksums([{name:'large.bin',data:large,sha256:'c'.repeat(64)}]);
+ const zip=await P.zipEntries(entries);
+ const header=new DataView(await zip.slice(0,30).arrayBuffer());
+ const small=new Blob(['a']);
+ small.arrayBuffer=async()=>new ArrayBuffer(0);
+ const errors=[];
+ large.stream=()=>new Blob(['short']).stream();
+ for(const data of [small, large]) {
+   try{await P.withChecksums([{name:'bad.bin',data}]);errors.push('')}catch(e){errors.push(e.i18nKey)}
+ }
+ console.log(JSON.stringify({errors,calls,hash:entries.at(-1).data,crc:header.getUint32(14,true)}));
+})().catch(e=>{console.error(e);process.exit(1)});
+""")
+    expected = bytes(16 * 1024 * 1024 + 1)
+    assert result["calls"] == 1 and result["errors"] == ["core.project.fileData"] * 2
+    assert result["hash"] == hashlib.sha256(expected).hexdigest() + "  large.bin\n"
+    assert result["crc"] == zlib.crc32(expected)
 
 
 def test_sha256_requires_real_binary_input_and_digest():

@@ -1,0 +1,103 @@
+"""Printable review output is local, time-explicit and immutable across edits."""
+import json
+from pathlib import Path
+import subprocess
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+SRC = ROOT / "scripts" / "vdr_review" / "src"
+
+
+def run_js(body):
+    result = subprocess.run(
+        ["node", "-"], cwd=SRC,
+        input="const I=require('./i18n_ui.js'),R=require('./report.js');\n" + body,
+        encoding="utf-8", capture_output=True, check=True, timeout=30)
+    return json.loads(result.stdout)
+
+
+@pytest.mark.parametrize("locale,word,unknown", [
+    ("zh-TW", "航行資料核聽表", "講者未註記"),
+    ("zh-CN", "航行数据核听表", "说话人未标注"),
+    ("en", "Voyage audio review", "Speaker unassigned"),
+    ("ja", "航海音声確認表", "話者未指定"),
+])
+def test_sheet_keeps_two_clocks_scope_review_flags_and_safe_text(locale, word, unknown):
+    result = run_js("I.setLocale(" + json.dumps(locale) + ");" + r"""
+const project = { t0_utc:'2026-10-23T18:14:59.750Z',tz_hours:5.75,
+  extra:{time_offset_s:2.3,time_offset_basis:'<b>external clock</b>'},
+  recording_id:'a'.repeat(64), saved_at:'2026-10-24T01:30:00.000Z',
+  state:{
+    A1:[{id:1,start:3,end:4,st:1,text:'later',spk:'A & B'},
+        {id:2,start:-1,end:1,st:2,text:'<script>test</script>\nline two',ovl:true},
+        {id:3,start:10,end:12,st:0,text:'excluded-end'},
+        {id:4,start:-2,end:0,st:0,text:'excluded-start'}],
+    C1:[{id:5,start:1,end:2,st:1,timing_review:{},text:'check-time'},
+        {id:6,start:5,end:12,st:1,repetition_review:{},text:'check-source'}],
+    D1:[{id:7,start:1,end:2,st:0,text:'excluded-channel'}]},
+  coverage:{A1:{gaps_s:[[3.5,4]],pending_records:0,rejected_files:0},
+            C1:{gaps_s:[],pending_records:3,rejected_files:1}}};
+const before = JSON.stringify(project);
+const s = R.summarize(project,{name:'</title><img src=x>',selected:'A1',duration:10,channels:['A1','C1'],unresolved:[7]});
+const preview = R.overview(s,true);
+const words = ['gap','outside','offset','repetition','timing','overlap'].map(k=>s.text(k));
+I.setLocale(I.getLocale()==='en'?'zh-TW':'en');
+const html=R.printable(s,{channel:'A1',zero_filled_samples:350,output_wav_sha256:'b'.repeat(64)});
+console.log(JSON.stringify({html,preview,words,pending:s.pending,timing:s.timing,total:s.rows.length,
+ excluded:s.excluded,unchanged:before===JSON.stringify(project)}));
+""")
+    assert result["unchanged"]
+    assert [result[k] for k in ("total", "pending", "timing", "excluded")] == [4, 3, 1, 3]
+    html = result["html"]
+    assert word in html and unknown in html
+    assert all(w in html for w in result["words"])
+    assert "2026-10-23 18:14:59.750" in html and "2026-10-24 00:00:02.050" in html
+    assert "UTC+05:45" in html and "2.3 s" in html
+    assert "default-src 'none'" in html and "@page" in html
+    assert "<img" not in html and "<script" not in html
+    assert "&lt;script&gt;test&lt;/script&gt;\nline two" in html and "A &amp; B" in html
+    assert "b" * 64 in html and "350" in html
+    assert "&lt;b&gt;external clock&lt;/b&gt;" in result["preview"]
+    assert html.index("check-time") < html.index("later") < html.index("check-source")
+    assert all(v not in html for v in ("excluded-start", "excluded-end", "excluded-channel", "report."))
+
+
+def test_empty_review_is_not_reported_as_completed_and_missing_counters_stay_unknown():
+    result = run_js(r"""
+I.setLocale('en');
+const s=R.summarize({state:{},extra:{},tz_hours:-3.5,t0_utc:'2026-01-01T00:00:00Z'},
+                    {duration:1,channels:['M1'],selected:'M1',name:'EMPTY'});
+console.log(JSON.stringify([R.overview(s,true),R.printable(s)]));
+""")
+    assert "<td>—</td>" in result[0] and "Only M1" in result[0]
+    assert "No cues in this window." in result[1] and "UTC−03:30" in result[1]
+    assert "No correction applied" in result[1] and 'class="cues"' not in result[1]
+
+
+def test_bundle_snapshots_report_time_language_and_events_before_audio_decoding():
+    from test_vdr_editor import in_editor
+    result = in_editor(r"""
+(async()=>{
+  editor.state().A1.push({...cue,text:'before-packing'});editor.changed();
+  let resume,entries;
+  ctx.investigationEventsCsv=()=>editor.state().A1[0].text;
+  ctx.bundleEntries=async(ch,deliver)=>{
+   await new Promise(r=>resume=r);
+   await deliver([{name:'audio.wav',data:new Uint8Array([7,8])}],()=>{},
+      {channel:ch,zero_filled_samples:1,output_wav_sha256:'c'.repeat(64)});
+  };
+  VDRProject.zipEntries=async e=>{entries=e;return new Blob(['done'])};
+  const result=$('exBundle').onclick();
+  editor.state().A1[0].text='after-packing';
+  extra.time_offset_s=30;VDRI18n.setLocale('en');resume();await result;
+  console.log(JSON.stringify({sheet:entries[4],events:entries[5],names:entries.map(x=>x.name)}));
+})();
+""")
+    assert result["sheet"]["name"] == "核聽表.html"
+    assert result["events"]["name"] == "完整事件序列.csv"
+    assert result["events"]["data"] == "\ufeffbefore-packing"
+    html = result["sheet"]["data"]
+    assert "before-packing" in html and "after-packing" not in html and "未套用校時" in html
+    assert "航行資料核聽表" in html and "已核" in html and "c" * 64 in html
+    assert result["names"][-1] == "SHA256SUMS.txt"

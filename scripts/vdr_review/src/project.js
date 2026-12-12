@@ -339,14 +339,35 @@ function mergeProjects(current, incoming) {
   return { project: createProject(project), stats: { added: added.length, duplicates: duplicates.length, conflicts: conflicts.length },
     conflicts, duplicates, idMap, timeShiftSeconds };
 }
+const STREAM_THRESHOLD = 16 * 1024 * 1024;
+async function readBlobChunks(blob, onBlock, check) {
+  const reader = blob.stream().getReader();
+  let pending = 0, total = 0;
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      onBlock(value);
+      pending += value.byteLength;
+      if (pending >= 1024 * 1024) {
+        pending = 0;
+        if (check) await check();
+        else await new Promise(resolve => setTimeout(resolve, 0));
+      }
+    }
+  } catch (error) {
+    try { await reader.cancel(); } catch (_) { /* preserve the original error */ }
+    throw error;
+  } finally { reader.releaseLock(); }
+  if (total !== blob.size) fail('project.fileData');
+}
 async function sha256(data) {
   if (!root.crypto || !root.crypto.subtle || typeof root.crypto.subtle.digest !== 'function') fail('project.shaUnavailable');
   // Large WAVs are hashed incrementally: never materialise a 4-hour Blob as one ArrayBuffer.
-  if (typeof Blob !== 'undefined' && data instanceof Blob && data.size > 16 * 1024 * 1024) {
-    const hash = new Sha256(), reader = data.stream().getReader();
-    let chunks = 0;
-    try { for (;;) { const r = await reader.read(); if (r.done) break; hash.update(r.value); if (++chunks % 8 === 0) await new Promise(resolve => setTimeout(resolve, 0)); } }
-    finally { reader.releaseLock(); }
+  if (typeof Blob !== 'undefined' && data instanceof Blob && data.size > STREAM_THRESHOLD) {
+    const hash = new Sha256();
+    await readBlobChunks(data, block => hash.update(block));
     return hash.hex();
   }
   const bytes = await bytesOf(data);
@@ -465,7 +486,11 @@ async function bytesOf(data) {
   if (typeof data === 'string') return new TextEncoder().encode(data);
   if (data instanceof Uint8Array) return data;
   if (data instanceof ArrayBuffer) return new Uint8Array(data);
-  if (typeof Blob !== 'undefined' && data instanceof Blob) return new Uint8Array(await data.arrayBuffer());
+  if (typeof Blob !== 'undefined' && data instanceof Blob) {
+    const bytes = new Uint8Array(await data.arrayBuffer());
+    if (bytes.byteLength !== data.size) fail('project.fileData');
+    return bytes;
+  }
   fail('project.fileData');
 }
 const CRC_TABLE = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let i = 0; i < 8; i++) c = (c & 1) ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
@@ -520,39 +545,88 @@ function createWavBuilder() {
       finished = true;
       const blob = new Blob(parts, { type: 'audio/wav' });
       parts.length = 0;
-      wavChecksums.set(blob, (crc ^ 0xffffffff) >>> 0);
-      return { blob, hash: sha.hex() };
+      const hash = sha.hex();
+      wavChecksums.set(blob, { crc: (crc ^ 0xffffffff) >>> 0, hash });
+      return { blob, hash };
     }
   };
 }
 async function blobCrc32(blob) {
-  if (wavChecksums.has(blob)) return wavChecksums.get(blob);
-  let c=0xffffffff, chunks=0;const reader=blob.stream().getReader();
-  try { for(;;){const r=await reader.read();if(r.done)break;c=extendCrc32(c,r.value);if(++chunks%8===0)await new Promise(resolve=>setTimeout(resolve,0));} }
-  finally {reader.releaseLock();}
-  return (c^0xffffffff)>>>0;
+  if (wavChecksums.has(blob)) return wavChecksums.get(blob).crc;
+  let crc = 0xffffffff;
+  await readBlobChunks(blob, block => { crc = extendCrc32(crc, block); });
+  return (crc ^ 0xffffffff) >>> 0;
 }
 function archiveName(name) {
   string(name, label('label.archiveName'), 10000);
-  if (!name || name.includes('\\') || /^[A-Za-z]:/.test(name) || name.startsWith('/') || /[\u0000-\u001f\u007f]/.test(name)) fail('project.archivePath');
+  if (!name || name.includes('\\') || /^[A-Za-z]:/.test(name) || name.startsWith('/') || /[\u0000-\u001f\u007f\ud800-\udfff]/u.test(name)) fail('project.archivePath');
   const segments = name.split('/');
   if (segments.some(s => !s || s === '.' || s === '..' || /[<>:"|?*]/.test(s) || /[. ]$/.test(s) || /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i.test(s))) fail('project.archivePath');
   const bytes = new TextEncoder().encode(name);
   if (bytes.length > 65535) fail('project.archiveName');
   return bytes;
 }
+const SUMS_NAME = 'SHA256SUMS.txt';
+// A file and a directory cannot share a path when the ZIP is extracted.
+function archiveMembers(entries, reserveSums = false) {
+  if (!Array.isArray(entries) || entries.length + Number(reserveSums) > 65535) fail('project.archiveList');
+  const files = new Set(), folders = new Set();
+  if (reserveSums) files.add(SUMS_NAME.toLowerCase());
+  return Array.from(entries, entry => {
+    record(entry, label('label.archiveEntry'));
+    const { name, data } = entry, encoded = archiveName(name), key = name.normalize('NFC').toLowerCase();
+    if (files.has(key) || folders.has(key)) fail('project.archiveDuplicate', { name });
+    for (let i = key.indexOf('/'); i >= 0; i = key.indexOf('/', i + 1)) {
+      const folder = key.slice(0, i);
+      if (files.has(folder)) fail('project.archiveDuplicate', { name });
+      folders.add(folder);
+    }
+    files.add(key);
+    return { entry, name, encoded, data };
+  });
+}
+// Large strings remain available to the caller as text. Pack the very same
+// UTF-8 snapshot that was hashed, without another conversion or CRC pass.
+const packedMembers = new WeakMap();
+async function withChecksums(entries, check) {
+  // Snapshot names and writable buffers before yielding to the browser.
+  const result = archiveMembers(entries, true).map(({ name, data }) => {
+    if (data instanceof Uint8Array) data = new Uint8Array(data);
+    else if (data instanceof ArrayBuffer) data = data.slice(0);
+    else if (typeof data !== 'string' && !(data instanceof Blob)) fail('project.fileData');
+    if (data instanceof Blob && data.size >= 0xffffffff) fail('project.archiveCapacityHint');
+    return Object.freeze({ name, data });
+  });
+  const lines = [];
+  for (const entry of result) {
+    if (check) await check();
+    const { name, data } = entry;
+    let hash = wavChecksums.get(data)?.hash;
+    const largeText = typeof data === 'string' && data.length >= 4 * 1024 * 1024;
+    if (!hash && (largeText || (data instanceof Blob && data.size > STREAM_THRESHOLD))) {
+      const blob = largeText ? new Blob([data]) : data, digest = new Sha256();
+      let crc = 0xffffffff;
+      await readBlobChunks(blob, block => {
+        digest.update(block);
+        crc = extendCrc32(crc, block);
+      }, check);
+      hash = digest.hex();
+      packedMembers.set(entry, { blob, crc: (crc ^ 0xffffffff) >>> 0 });
+    } else if (!hash) hash = await sha256(data);
+    lines.push(hash + '  ' + name + '\n');
+  }
+  result.push({ name: SUMS_NAME, data: lines.join('') });
+  return result;
+}
 async function zipEntries(entries) {
-  if (!Array.isArray(entries) || entries.length > 65535) fail('project.archiveList');
-  const locals = [], central = [], names = new Set(); let offset = 0, centralSize = 0;
-  for (const e of entries) {
-    record(e, label('label.archiveEntry'));
-    const name = archiveName(e.name), key = e.name.normalize('NFC').toLowerCase();
-    if (names.has(key)) fail('project.archiveDuplicate', { name: e.name });
-    names.add(key);
-    const isBlob = typeof Blob !== 'undefined' && e.data instanceof Blob;
-    const bytes = isBlob ? e.data : await bytesOf(e.data), size = isBlob ? bytes.size : bytes.byteLength;
+  const locals = [], central = []; let offset = 0, centralSize = 0;
+  for (const { entry, encoded: name, data } of archiveMembers(entries)) {
+    const cached = packedMembers.get(entry);
+    const isBlob = typeof Blob !== 'undefined' && data instanceof Blob;
+    const bytes = cached?.blob ?? (isBlob ? data : await bytesOf(data));
+    const size = isBlob || cached ? bytes.size : bytes.byteLength;
     if (size >= 0xffffffff || offset + 30 + name.length + size >= 0xffffffff) fail('project.archiveCapacityHint');
-    const crc = isBlob ? await blobCrc32(bytes) : crc32(bytes);
+    const crc = cached?.crc ?? (isBlob ? await blobCrc32(bytes) : crc32(bytes));
     const local = new Uint8Array(30 + name.length), l = new DataView(local.buffer);
     l.setUint32(0, 0x04034b50, true); l.setUint16(4, 20, true); l.setUint16(6, 0x0800, true);
     l.setUint16(12, 33, true); // deterministic 1980-01-01, 00:00; provenance carries real times.
@@ -565,11 +639,11 @@ async function zipEntries(entries) {
   }
   if (offset + centralSize + 22 >= 0xffffffff) fail('project.archiveCapacity');
   const end = new Uint8Array(22), v = new DataView(end.buffer);
-  v.setUint32(0, 0x06054b50, true); v.setUint16(8, entries.length, true); v.setUint16(10, entries.length, true);
+  v.setUint32(0, 0x06054b50, true); v.setUint16(8, central.length, true); v.setUint16(10, central.length, true);
   v.setUint32(12, centralSize, true); v.setUint32(16, offset, true);
   return new Blob([...locals, ...central, end], { type: 'application/zip' });
 }
 const api = { validateImport, createProject, migrateLegacyV2, mergeProjects, saveProject, serializeProject, checkRepetitions,
-  MAX_PROJECT_BYTES, sha256, zipEntries, crc32, Sha256, createWavBuilder };
+  MAX_PROJECT_BYTES, sha256, withChecksums, zipEntries, crc32, Sha256, createWavBuilder };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.VDRProject = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

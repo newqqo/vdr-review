@@ -118,6 +118,48 @@ details.menu>div{position:absolute;z-index:1000;right:0;top:28px;background:#fff
 details.menu>div button{text-align:left;font-size:13.5px;border:0;background:#fff;padding:5px 8px;border-radius:5px;cursor:pointer}details.menu>div button:hover{background:#eef3f2}
 body:not(.editing) .adv{display:none!important}body.editing .simple-only{display:none!important}
 .recent{margin-top:8px}.recentrow{margin:4px 0}.legend{font-size:12.5px;color:var(--mut)}.sw{display:inline-block;width:14px;height:10px;margin:0 4px 0 10px;vertical-align:middle}
+.review-route{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;margin-top:6px}
+.review-route button,#handoffDialog button{cursor:pointer;font-weight:600;font-size:13px;border:1px solid #91aeab;border-radius:5px;padding:5px 10px;color:#115f60;background:#fff}
+.review-route button:hover,#handoffDialog button:hover{background:#edf7f5}
+.review-route button:focus-visible,#handoffDialog button:focus-visible{outline:3px solid #dc852f;outline-offset:2px}
+.review-route .lane{flex:1;min-width:12px;border-bottom:1px solid #cededb}
+#nextReview::after{content:" ↓";font-weight:bold}
+#reviewHandoff{background:#e3f1ef;border-color:#bbd6d1}
+#handoffDialog{border:1px solid #b5cbc8;border-radius:10px;padding:0;color:var(--fg);width:min(780px,94vw);max-height:90dvh;box-shadow:0 20px 70px #112b3040}
+#handoffDialog::backdrop{background:rgba(14,39,43,.48)}
+#handoffDialog .sheet-head,#handoffDialog .sheet-foot{position:sticky;display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:12px 18px;background:#fff;z-index:1}
+#handoffDialog .sheet-head{top:0;border-bottom:1px solid var(--grid)}#handoffDialog h2{font-size:18px;margin:0 auto 0 0}
+#handoffDialog .sheet-foot{bottom:0;border-top:1px solid var(--grid);justify-content:flex-end}
+#handoffDialog #packNow{color:#fff;background:#176766;border-color:#176766}
+#handoffDialog #packNow:hover{background:#105454}
+#handoffPreview{padding:16px 18px 8px;overflow-wrap:anywhere}
+.audit-metrics{display:grid;grid-template-columns:repeat(3,1fr);border:1px solid #c6d9d5;border-radius:6px;overflow:hidden;background:#f6faf9}
+.audit-metrics>div{padding:10px 14px;font-size:13px;color:#435b5d}
+.audit-metrics>div+div{border-left:1px solid #d7e4e1}
+.audit-metrics strong{display:block;font:600 25px/1.3 Consolas,monospace;color:#135255}
+.audit-metrics .pending strong{color:#965315}
+.audit-scroll{overflow:auto;margin:12px 0}.audit-table{font-size:13px;border-collapse:collapse;width:100%;text-align:right;font-variant-numeric:tabular-nums}
+.audit-table th,.audit-table td{padding:6px 8px;border-bottom:1px solid var(--grid);text-align:right;vertical-align:top}
+.audit-table th:first-child,.audit-table td:first-child{text-align:left}
+.audit-table thead{background:#eef4f3;color:#315557}.audit-table .picked{background:#f4faf8;box-shadow:inset 3px 0 #287474}
+.audit-warn{padding:8px 12px;background:#fff6e8;border-left:3px solid #c97826;color:#764510;font-size:13px}
+.audit-info{font-size:13px;color:#40595b;margin:10px 0}.audit-clock{font:13px/1.6 Consolas,monospace}
+@media(max-width:560px){.audit-metrics>div{padding:8px;font-size:12px}.audit-metrics strong{font-size:21px}#handoffPreview{padding:10px}#handoffDialog .sheet-foot{padding:9px}#handoffDialog .sheet-foot button{flex:auto}}
+.clock-pair{display:inline-grid;text-align:center;gap:2px;line-height:1}.clock-pair small{font:11px/1.1 Consolas,monospace;color:#3b6163}
+.clock-pair .clock{font-variant-numeric:tabular-nums}.utc-pair{display:flex;gap:4px 22px;flex-wrap:wrap;font-size:13px;margin:5px 0}
+.utc-pair time{color:#165d61;font:600 13px/1.35 Consolas,monospace}
+#handoffDialog .audit-table th{overflow-wrap:normal;word-break:keep-all}
+#handoffDialog .audit-info time{display:inline-block;font-variant-numeric:tabular-nums}
+#handoffDialog .audit-info b{display:inline-block;min-width:8em}
+@media(max-width:560px){
+ #handoffDialog .audit-table th,#handoffDialog .audit-table td{font-size:12px;padding:6px 4px}
+ #handoffDialog .audit-info b{min-width:0}
+ #handoffDialog .audit-info time{display:block}
+ #handoffDialog .audit-dash{display:none}
+ #handoffDialog .audit-info .audit-range{margin:7px 0}
+ #handoffDialog .audit-interval{display:block;padding-left:10px;border-left:2px solid #b5d1d0}
+ .clock-pair small{font-size:10px}
+}
 </style></head><body><main>
 <header class="app-header"><h1 data-i18n="app.title">VDR 核聽工具</h1><div class="app-tools"><button id="updateAction" class="pbtn" data-i18n="update.check">檢查更新</button><label>🌐 <select id="uiLanguage" aria-label="介面語言" data-i18n-aria-label="ui.language"><option value="zh-TW">繁體中文</option><option value="en">English</option><option value="ja">日本語</option><option value="zh-CN">简体中文</option></select></label></div></header>
 <div id="updatePanel" class="bar note" hidden><span id="updateStatus" role="status"></span><a id="updateNotes" target="_blank" rel="noopener noreferrer" data-i18n="update.notes" hidden>查看更新內容</a><button id="updateDownload" class="pbtn" data-i18n="update.download" hidden>下載新版</button><button id="updateSave" class="pbtn" data-i18n="update.save" hidden>儲存檔案</button></div>
@@ -155,7 +197,7 @@ body:not(.editing) .adv{display:none!important}body.editing .simple-only{display
 <div class="bar">
  <button id="playbtn" class="go" data-i18n="ui.play">▶ 播放</button>
  <label><span data-i18n="ui.channel">聲道</span> <select id="ch"></select></label>
- <span class="clock" id="clock" title="校正後時間；未校正時等於依檔名推定的時間" data-i18n-title="ui.correctedClock">--:--:--</span><button id="tcbtn" class="tc" title="錄音時間校正" data-i18n="ui.uncalibrated" data-i18n-title="ui.calibration">未校正</button>
+ <span class="clock-pair"><span class="clock" id="clock" title="校正後時間；未校正時等於依檔名推定的時間" data-i18n-title="ui.correctedClock">--:--:--</span><small id="clockDate"></small></span><button id="tcbtn" class="tc" aria-controls="tcpanel" aria-expanded="false" title="錄音時間校正" data-i18n="ui.uncalibrated" data-i18n-title="ui.calibration">未校正</button>
  <span class="step-buttons"><button data-j="-10" title="倒退10秒" data-i18n-title="ui.back10">−10</button><button data-j="-3" title="倒退3秒" data-i18n-title="ui.back3">−3</button><button data-j="3" title="前進3秒" data-i18n-title="ui.forward3">＋3</button><button data-j="10" title="前進10秒" data-i18n-title="ui.forward10">＋10</button></span>
  <span id="playelapsed" class="note">00:00 / 00:00</span><span id="playstatus" class="note" role="status"></span>
  <label class="jump-time"><input id="go" placeholder="日期時間" data-i18n-placeholder="ui.dateTime" size="18" aria-label="跳至日期時間" data-i18n-aria-label="ui.jumpDateTime"><button id="gobtn" data-i18n="ui.jump">跳轉</button></label>
@@ -164,6 +206,7 @@ body:not(.editing) .adv{display:none!important}body.editing .simple-only{display
 </div>
 <div id="tcpanel" hidden><b data-i18n="ui.calibration">錄音時間校正</b> <span data-i18n="ui.clockEquation">錄音時間＝檔名推定時間 ＋</span> <input id="tcofs" type="number" step="0.1" style="width:72px"> <span data-i18n="ui.seconds">秒</span>
  <label><span data-i18n="ui.basis">依據</span> <input id="tcbasis" size="30" placeholder="例：VTS錄音 18:27:14 呼叫，兩邊對時" data-i18n-placeholder="ui.basisExample"></label><button id="tcok" data-i18n="ui.apply">套用</button><button id="tcclr" data-i18n="ui.clear">清除</button>
+ <div class="utc-pair"><span><span data-i18n="ui.utcSource">錄音 UTC</span>　<time id="sourceUtc"></time></span><span><span data-i18n="ui.utcApplied">套用校時後 UTC</span>　<time id="correctedUtc"></time></span></div>
  </div>
 <audio id="au" preload="auto" hidden></audio>
 <div class="bar" id="exportJob"><span id="exportstatus" class="note" role="status"></span><button type="button" id="exportCancel" class="chip ghost" data-i18n="ui.exportCancel" hidden>取消匯出</button></div>
@@ -210,6 +253,7 @@ body:not(.editing) .adv{display:none!important}body.editing .simple-only{display
  <div class="edhead">
   <div class="edtitle"><h2 data-i18n="review.title">聽寫記錄</h2><span id="edprog"></span><label class="note edcompact" title="每句一行，一次看到更多句" data-i18n-title="ui.compactHint"><input type="checkbox" id="edcompact"> <span data-i18n="ui.compactList">精簡顯示</span></label><div class="ed-actions"><button id="saveP" class="pbtn" title="儲存到案件主檔" data-i18n="action.save" data-i18n-title="ui.saveHint">儲存案件</button><button id="loadP" class="pbtn" title="開啟同一份錄音的案件進度" data-i18n="action.load" data-i18n-title="ui.loadHint">開啟進度</button><input type="file" id="imJson" accept=".json" hidden></div><span class="note" id="edsave" role="status"></span></div>
   <div class="prog"><div id="edbar"></div></div>
+  <div class="review-route"><button type="button" id="nextReview" data-i18n="ui.nextReview" data-i18n-title="ui.nextReviewHelp" title="暫停並定位本聲道下一句待核內容">下一句待核</button><span class="lane" aria-hidden="true"></span><button type="button" id="reviewHandoff" data-i18n="ui.reviewHandoff">交接檢查</button></div>
   <details id="reviewOptions" class="secondary"><summary data-i18n="ui.reviewOptions">講者／篩選／進階工具</summary>
   <div class="erow">
    <input id="edq" placeholder="搜尋內容／講者／原文" data-i18n-placeholder="workbench.searchPlaceholder">
@@ -254,6 +298,11 @@ body:not(.editing) .adv{display:none!important}body.editing .simple-only{display
  </div>
  <details id="keyboardHelp" class="keys"><summary data-i18n="ui.shortcuts">快捷鍵</summary><span data-i18n="ui.shortcutHelp">Esc：暫停／繼續 · Ctrl+Enter：播本句 · Alt+↑↓：上下句 · Alt+1–9：講者 · Alt+Enter：已核並下一句 · Alt+X：分割 · Alt+W：依波形拆句 · Alt+M：抽出新句 · Alt+R：覆誦 · Alt+C：疊話 · Alt+S：摘錄 · Alt+Delete：刪句 · Alt+Z：復原</span></details>
 </aside>
+<dialog id="handoffDialog" aria-labelledby="handoffTitle">
+ <div class="sheet-head"><h2 id="handoffTitle" data-i18n="ui.reviewHandoff">交接檢查</h2><button id="closeHandoff" type="button" autofocus data-i18n="ui.close">關閉</button></div>
+ <div id="handoffPreview"></div>
+ <div class="sheet-foot"><button type="button" id="exReport" data-i18n="ui.exReport">下載可列印核聽表</button><button type="button" id="packNow" data-i18n="action.exportResults">匯出調查成果</button></div>
+</dialog>
 </div>
 <details class="card" id="transcriptionFlow"><summary data-i18n="srt.title">匯出音檔／匯入 SRT</summary>
  <div class="set"><label><span data-i18n="ui.channel">聲道</span> <select id="exportChannel"></select></label><label><span data-i18n="ui.begin">開始</span> <input id="exportStart" size="19" aria-label="匯出開始日期時間" data-i18n-aria-label="ui.exportStartAria"></label><label><span data-i18n="ui.end">結束</span> <input id="exportEnd" size="19" aria-label="匯出結束日期時間" data-i18n-aria-label="ui.exportEndAria"></label><button id="exportRange" class="pbtn" data-i18n="srt.exportSegment">匯出片段</button><button id="exportWhole" class="pbtn" data-i18n="srt.exportWhole">匯出整份錄音</button></div>

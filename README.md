@@ -25,6 +25,29 @@
 3. 按「儲存案件」存成 JSON 主檔，之後持續更新同一檔案。瀏覽器暫存只供故障復原，不是正式存檔。
 4. 換電腦或瀏覽器續做時，載入同一份 VDR 資料夾後按「開啟進度」選主檔。畫面還沒有句子時，按「開啟案件」完整載入，包括事件筆記與校時；已有內容時主要按鈕是「合併」，只加入句子。
 
+### 1.8.0 核聽與交接
+
+1. 選好聲道，按「下一句待核」。播放會暫停，游標移到本時段下一句未完成、聽不清、時間待校或覆誦來源待核的內容。到末尾會從頭找，跳轉不會改變已核狀態。換聲道後可繼續查漏。
+2. 對照播放列的日期與時區、錄音原始 UTC 和校正後 UTC。校時前先記錄依據。事件 CSV 保留原有六欄，另列事件 UTC、錄音 UTC、來源類別、來源、校正秒數及依據。只有逐字稿和 `@` 筆記跟著錄音校時。儀器事件與外部觀測保留自己的時刻，錄音校時欄留空。
+3. 按「交接檢查」查看各聲道待核句、缺段、尚未解碼及讀取失敗的數量，先處理無法定位的筆記行號。需要紙本時按「下載可列印核聽表」，離線開啟 HTML，按 Ctrl+P 選 A4 橫向。需要交付音訊與案件時，確認聲道再按「匯出調查成果」。
+
+| 輸出 | 包含的範圍 |
+| --- | --- |
+| 畫面的事件 CSV | 所有符合目前類別篩選的事件，包含其他分頁。 |
+| 成果包的完整事件序列 CSV | 不套用畫面篩選。含案件逐字稿、已載入的儀器事件與時段內可定位的筆記。時段外的句子也可能出現，無法定位的筆記原文留在主檔。 |
+| 可列印核聽表 | 已載入各聲道中與時段相交的句子，依時間排列。跨界句保留完整文字和起訖。單獨下載反映檢查時的狀態，成果包內的表另列實際 WAV 的 SHA-256 與補零樣本數。 |
+| 成果包的 WAV、SRT | 僅限所選聲道。對照時間 JSON 和來源清單一起核查，補零不能當作現場靜音。 |
+
+**畫面篩選無法遮蔽交付資料。** 成果包另有案件主檔、全部聲道核聽表 CSV 和說明，交付前請確認錄音、逐字稿、筆記、座標與來源資訊的接收權限。原始 VDR 請另行唯讀保管。
+
+解壓後用 `SHA256SUMS.txt` 逐一核對其餘九檔。每行是 SHA-256、兩個空格及檔名，清單本身不列入。可在解壓目錄執行 `sha256sum -c SHA256SUMS.txt`，Windows 也可用 PowerShell 的 `Get-FileHash -Algorithm SHA256 -LiteralPath '檔名'` 比對。另存可信的清單副本。雜湊一致只表示檔案內容相符，無法證明製作者身分或校時正確。
+
+#### 設計參考
+
+- 時刻與來源分列，參考 [IMO MSC.333(90) 第 5.1.2、5.5.1 節](https://wwwcdn.imo.org/localresources/en/KnowledgeCentre/IndexofIMOResolutions/MSCResolutions/MSC.333%2890%29.pdf) 的事件關聯與 UTC 原則，以及[運安會水路調查報告第 1.8 節](https://www.ttsb.gov.tw/1243/22344/45889/post) 交代時間基準的方式。
+- 聲道切換與核聽標記參考 [FURUNO Live Player V5 手冊第 3 章及第 6.4 節](https://www.furunousa.com/-/media/sites/furuno/document_library/documents/manuals/public_manuals/vr7000_vr7000s_live_player_v5_operators_manual.pdf) 和 [NTSB 的 VDR 逐字稿圖例](https://data.ntsb.gov/Docket/Document/docBLOB?FileExtension=.PDF&FileName=Voyage+Data+Recorder+Audio+Transcript+-+Specialist%27s+Factual+Report-Master.PDF&ID=40480680#page=5)，保留聽不清與疊話等不確定性。
+- 交付前後比對檔案，參考[英國數位影像與多媒體處理程序](https://www.gov.uk/government/publications/digital-investigations-digital-imaging-and-multimedia-procedure/digital-imaging-and-multimedia-procedure-v30)。以上資料用於設計核聽流程，本工具未經型式認可或鑑定程序認證。
+
 ### 時間與畫面核對
 
 - 「跳至」依校正後的時間判斷日期。核聽時段跨日請輸入完整日期和時間。時段外的數位輸入、原始電文及逐字稿事件會顯示完整時間，無法跳聽。雷達收合或單選時，工具只解碼可見的畫面，重新展開時會跟上目前播放位置。

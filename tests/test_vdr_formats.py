@@ -1,4 +1,6 @@
 """Synthetic format guards only; these tests do not certify JRC model support."""
+import csv
+import io
 import json
 import shutil
 import subprocess
@@ -947,6 +949,70 @@ def app_section(start, stop):
     app = (Path(SRC) / "app.js").read_text(encoding="utf-8")
     begin = app.index(start)
     return app[begin:app.index(stop, begin)]
+
+
+def test_sequence_csv_distinguishes_audio_time_across_midnight_and_ignores_filters_for_handoff():
+    script = "const SRC=" + json.dumps(SRC) + ";\n" + r"""
+const VDRI18n=require(SRC+'/i18n_app.js'), ReviewState=require(SRC+'/review_state.js');
+const tr=(k,p)=>VDRI18n.t('appui.'+k,p), pad=n=>String(n).padStart(2,'0');
+const TZ=0, W0=Date.parse('2026-01-02T00:00:01.657Z'), OFS=-2.3, OFS_BASIS='  =SYNTHETIC()';
+const start=W0-2300, reviewStart=()=>start,reviewEnd=()=>start+60000;
+const noteInput={value:['@2026-01-02T00:00:02.157Z A1 mark','2026-01-01T23:59:59.908Z fixed',
+                         '23:59:59.979 +SYNTHETIC()','25:61:00 invalid'].join('\n')};
+const $=()=>noteInput,text=()=>{}, localStorage={getItem:()=>null};
+noteInput.classList={toggle(){}};
+const eventRows=[{t:start+633,kind:'steer',port:'d5',talker:'HE'},
+                 {t:start+664,kind:'vdr',id:'01',instance:'02'}];
+const eventCells=e=>[e.kind,'synthetic','left → ','right'],digitalText=()=>['synthetic','','closed → ','open'];
+const digitalRows=[{time:start+710,id:5}];
+const jrcRows=[{t:start,origin:'jrcPrior',source:'@event.evt',cells:()=>['prior','','','old']}];
+const cues=[{start:.558,spk:'-SYNTHETIC',text:' =SUM(1,2)\n"synthetic"',st:3}];
+const editor={state:()=>({A1:cues})};
+"""
+    script += app_section("function fmtDT(", "function parseDT(")
+    script += app_section("let markers =", "let plot =")
+    script += app_section("const sourceOf =", "const STATE =")
+    script += app_section("const SEQ_GROUPS =", "function seqHTML(")
+    script += app_section("function sequenceCsv(", "function exportSeq(")
+    script += """
+parseEvents();
+seqOff.add('cue');seqOff.add('note');seqOffset=500;seqRows=buildSeq();filterSeq();
+const visible=sequenceCsv(seqShown);
+// Add one cue after the previous render. The handoff must not depend on an old DOM snapshot.
+cues.push({start:1.5,spk:'test',text:'SYNTHETIC NEW',st:1});
+const all={};
+for(const locale of ['zh-TW','en','ja','zh-CN']){
+ VDRI18n.setLocale(locale);all[locale]=investigationEventsCsv();
+}
+console.log(JSON.stringify({all,visible,seqOffset,hidden:[...seqOff],n:seqShown.length}));
+"""
+    # Keep the multi-locale fixture off the Windows command line.
+    result = json.loads(subprocess.run([NODE, "-"], input=script, capture_output=True, check=True,
+                                       encoding="utf-8", timeout=30).stdout)
+    assert result["n"] == 4 and result["hidden"] == ["cue", "note"] and result["seqOffset"] == 500
+    assert len(list(csv.reader(io.StringIO(result["visible"])))) == 5
+    for locale, time_source in (("zh-TW", "時間來源"), ("en", "Time source"),
+                                ("ja", "時刻の出所"), ("zh-CN", "时间来源")):
+        data = result["all"][locale]
+        assert not data.startswith("\ufeff") and "appui." not in data
+        header, *rows = csv.reader(io.StringIO(data))
+        assert len(header) == 12 and header[8] == time_source
+        assert len(rows) == 9 and all(len(r) == 12 for r in rows)
+        assert [r[6] for r in rows] == sorted(r[6] for r in rows)
+        assert rows[-1][3] == "SYNTHETIC NEW"
+    header, prior, mark, fixed, cue, manual, nmea, alarm, digital, last = csv.reader(io.StringIO(result["all"]["en"]))
+    assert header[:2] == ["Date/time (UTC+0)", "Type"]
+    assert prior[8:10] == ["JRC state already active at window start", "'@event.evt"]
+    assert mark[6:11] == ["2026-01-01T23:59:59.857Z", "2026-01-02T00:00:02.157Z",
+                          "Note anchored to audio", "Note line 1", "-2.3"]
+    assert fixed[6] == "2026-01-01T23:59:59.908Z" and fixed[8] == "Note at a fixed time"
+    assert cue[6:11] == ["2026-01-01T23:59:59.915Z", "2026-01-02T00:00:02.215Z", "Audio cue start", "A1", "-2.3"]
+    assert cue[3] == "' =SUM(1,2)\n\"synthetic\"" and cue[11] == "'  =SYNTHETIC()"
+    assert manual[3] == "'+SYNTHETIC()"
+    assert nmea[4:6] == ["left", "right"] and nmea[9] == "HEHTD (d5)"
+    assert alarm[9] == "FURUNO 01 02" and digital[9] == "Digital 5"
+    for item in (prior, fixed, manual, nmea, alarm, digital):
+        assert item[7] == item[10] == item[11] == ""
 
 
 def test_sentence_ship_state_and_csv_use_exact_receipt_cutoff_with_sources():

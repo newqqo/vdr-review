@@ -179,6 +179,8 @@ def test_english_handover_has_localized_notes_and_headers_but_exact_original_dat
 })();
 """)
     assert result["names"][:4] == ["SYNTHETIC_review_case.vdr.json", "all_channels_review.csv", "A1_current_range.srt", "handover_notes.txt"]
+    assert result["names"][4:6] == ["review_sheet.html", "all_events.csv"]
+    assert result["names"][-1] == "SHA256SUMS.txt"
     assert "Maritime audio-review handover" in result["readme"] and "Original VDR evidence is not included" in result["readme"]
     assert '"Channel","No.","Playback start"' in result["csv"] and '"\'=原文 / 面舵 / 左满舵"' in result["csv"]
     assert result["text"] == "=原文 / 面舵 / 左满舵" and result["orig"] == "原音文言"

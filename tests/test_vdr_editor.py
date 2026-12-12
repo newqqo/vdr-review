@@ -168,6 +168,7 @@ const au={currentTime:0,paused:true,addEventListener(){},play(){},pause(){}},sel
 let extra={events:'',other:'',fixed:false,time_offset_s:0,time_offset_basis:'',own_dims:[null,null,null,null],other_dims:[null,null,null,null]};
 const ctx={au,sel,T0:1767225600,LT:28800,ENV:{},ENVR:4,VHF:{},KEY:'bound-key',NAME:'SYNTHETIC',channels:['A1'],
  recordingId:'a'.repeat(64),dur:60,extra:{get:()=>extra,set:x=>{extra=x}},defaultExtra:extra,
+ investigationEventsCsv:()=>'"Time","Event"\r\n"00:01","Synthetic entry"',
  bundleEntries:async(ch,deliver)=>deliver([{name:'A1_原音.wav',data:new Uint8Array([1,2])},{name:'A1_來源清單.json',data:'{}'}],()=>{}),
  exportClip:async()=>{},exportWav:async()=>{}};
 const editor=Editor.init(ctx);
@@ -245,7 +246,7 @@ def test_editor_bundle_collects_one_archive_without_clearing_unsaved_changes():
 """)
     assert result["names"] == [
         "SYNTHETIC_核聽案件.vdr.json", "全部聲道核聽表.csv", "A1_本時段字幕.srt",
-        "交接說明.txt", "A1_原音.wav", "A1_來源清單.json",
+        "交接說明.txt", "核聽表.html", "完整事件序列.csv", "A1_原音.wav", "A1_來源清單.json", "SHA256SUMS.txt",
     ]
     assert result["downloads"] == ["SYNTHETIC_核聽交接成果.zip"]
     assert result["dirty"] and result["warned"]

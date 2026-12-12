@@ -33,7 +33,7 @@ SITE_FILES = {"index.html", SITE_HTML, PACKAGE_NAME, "version.json"}
 RELEASE_URL = "https://github.com/{repository}/releases/tag/v{version}"
 GITHUB_REMOTE = re.compile(r"(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)([A-Za-z0-9-]+)/([A-Za-z0-9._-]+?)(?:\.git)?/?")
 REPOSITORY = re.compile(r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+")
-MAIN_MODULES = ("i18n.js", "i18n_core.js", "i18n_ui.js", "i18n_editor.js", "i18n_app.js", "furuno.js", "vdr.js", "gatehouse.js", "charts.js", "dsp.js", "review_state.js", "project.js", "media.js", "stream.js", "editor.js", "update.js", "local.js", "app.js")
+MAIN_MODULES = ("i18n.js", "i18n_core.js", "i18n_ui.js", "i18n_editor.js", "i18n_app.js", "furuno.js", "vdr.js", "gatehouse.js", "charts.js", "dsp.js", "review_state.js", "project.js", "media.js", "stream.js", "report.js", "editor.js", "update.js", "local.js", "app.js")
 WORKER_MODULES = ("i18n.js", "i18n_core.js", "g726.js", "dsp.js", "worker.js")
 
 
@@ -150,6 +150,10 @@ def write_package(package: Path, payload: bytes, built_at: str) -> None:
    交付按「匯出調查成果」；原始 VDR 不會打進成果包。
    下載送出前可按「取消匯出」。若大型 ZIP 下載中斷，請在五分鐘內按「重新下載剛才的 ZIP」。
    校時後若核聽時段跨日，跳至指定時間時請填完整日期與時間。
+   「下一句待核」會暫停並跳到本聲道待核的句子。先核對原始 UTC、校時依據及時區。
+   「交接檢查」可查缺段與未定位筆記，下載核聽表後用 Ctrl+P 列印（A4 橫向）。
+   成果包內 WAV、SRT 只含所選聲道，但案件主檔和事件表不受畫面篩選限制。
+   交付前請確認敏感內容，解壓後用 SHA256SUMS.txt 核對其餘九檔，清單請另存。
 7. 換電腦或瀏覽器續做：載入同一份 VDR 後按「開啟進度」選主檔；畫面還沒有句子時，
    按「開啟案件」完整載入，包括事件筆記與校時。
    已有內容時主要按鈕是「合併，保留目前內容」，只加入句子，前段不會被取代。
@@ -179,6 +183,10 @@ Reopen the saved case before handoff. Use the same version and keep the JSON wit
 For JRC screen comparisons select VDR receive time. Check gaps before interpreting quiet passages.
 Cancel an export before the download starts. If a large ZIP download stops, use the retry link within five minutes.
 Include the date when jumping to a time in a corrected window spanning midnight.
+Next pending cue pauses playback on the current channel. Check source UTC, the correction basis and the time zone.
+Use Handover check to review gaps and unresolved notes. Print the downloaded transcript with Ctrl+P (A4 landscape).
+Only the selected channel has WAV and SRT files. Display filters do not limit the case file or bundled event table.
+Check sensitive content before sharing. Verify the nine extracted files against SHA256SUMS.txt and keep a separate copy of the list.
 "Check for updates" at the top right connects only when you press it. To update, save the new version over this HTML file in the same folder.
 Keep the original VDR and your case JSON separately. This tool is not a certified forensic result; verify time alignment and original playback.
 
@@ -191,6 +199,10 @@ ZIP を展開し、HTML ファイルを Chrome または Edge で開いてくだ
 JRC の画像と比較する場合は VDR 受信時刻を選び、無音区間は欠損の有無を確認してください。
 ダウンロード開始前は書き出しをキャンセルできます。大きな ZIP のダウンロードが中断した場合は、5 分以内に再ダウンロードしてください。
 時刻補正後の区間が日付をまたぐ場合は、移動先の時刻と日付を入力してください。
+「次の未確認箇所」で選択中のチャンネルの該当位置に移動し、一時停止します。元の UTC、補正根拠、時間帯を確認してください。
+「引き継ぎ確認」で欠損と時刻未確定のメモを確認できます。記録をダウンロードし、Ctrl+P で印刷します（A4 横）。
+WAV と SRT は選択中のチャンネルのみです。画面の絞り込みは案件ファイルと同梱のイベント一覧には適用されません。
+共有前に機密情報を確認してください。展開した残りの 9 ファイルを SHA256SUMS.txt と照合し、一覧を別途保管してください。
 右上の「更新を確認」は、押したときだけ接続します。更新するときは、新しいバージョンを同じフォルダーのこの HTML ファイルに上書き保存してください。
 VDR 原本と案件 JSON は別途保管してください。認証済みの鑑定結果ではありません。時刻と純正プレーヤーでの再生を照合してください。
 
@@ -203,6 +215,10 @@ VDR 原本と案件 JSON は別途保管してください。認証済みの鑑�
 与 JRC 比对画面时请选择 VDR 收到时间。判读静音前请先检查音频缺段。
 下载开始前可以取消导出。大型 ZIP 下载中断时，请在五分钟内点击重新下载链接。
 校时后的核听时段跨日时，跳转请填写完整日期和时间。
+“下一句待核”会暂停并跳到当前声道待核的句子。先核对原始 UTC、校时依据和时区。
+“交接检查”可查看缺段和未定位的笔记，下载核听表后用 Ctrl+P 打印（A4 横向）。
+成果包里的 WAV、SRT 仅含所选声道，但案件主文件和事件表不受画面筛选限制。
+交付前请确认敏感内容，解压后用 SHA256SUMS.txt 核对其余九个文件，并单独保存清单。
 右上角“检查更新”只有按下时才会连线。更新时把新版保存到同一个文件夹并替换这个 HTML 文件。
 原始 VDR 与案件 JSON 请另外保管。本工具不是经认证的鉴定结果；请独立校时并核对原厂播放。
 """

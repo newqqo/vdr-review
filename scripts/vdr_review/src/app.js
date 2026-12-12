@@ -554,7 +554,9 @@ $('loadbtn').onclick = async () => {
       for (const f of S.cls.events) {
         try {
           const buf = await f.file.arrayBuffer(), r = VDR.parseJrcEvents(new Uint8Array(buf), f.path);
-          parsed.push(r); files.push({ file: f.path, bytes: buf.byteLength, sha256: await sha256(buf), records: r.records.length });
+          const digest = await sha256(buf);
+          for (const event of r.records) event.file = f.path;
+          parsed.push(r); files.push({ file: f.path, bytes: buf.byteLength, sha256: digest, records: r.records.length });
         } catch (e) { errors.push({ path: f.path, error: e }); }
       }
       S.jrcEvents = { parsed, files, errors };
@@ -1018,7 +1020,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   function parseEvents() {
     const notes = noteWindow();
     markers = notes.rows.filter(r => r.t >= reviewStart() && r.t <= reviewEnd())
-      .map(r => [r.t / 1000, fmtDT(r.t).slice(11) + ' ' + r.label, r.label]);
+      .map(r => [r.t / 1000, fmtDT(r.t).slice(11) + ' ' + r.label, r.label, r]);
     text('evst', notes.unresolved.length ? 'notes.unresolved' : 'notes.hint', { lines: notes.unresolved.join(', ') });
     $('evst').classList.toggle('warn', !!notes.unresolved.length);
   }
@@ -1067,6 +1069,10 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   function near(t, k) { return VDR.navAt(nav, k, queryMs(t)); }
   function navigationLabels(t, s) {
     $('clock').textContent = fmtClock(t);
+    // Keep the date in step with the large clock's displayed tenth of a second.
+    const day = fmtDT(Math.round(t * 10) * 100).slice(0, 10) + ' ' + VDRReport.zoneName(TZ / 3600);
+    if ($('clockDate').textContent !== day) $('clockDate').textContent = day;
+    if (!$('tcpanel').hidden) updateUtc(t);
     const f = (k, n) => { const r = near(t, k); return n + ' ' + (r ? r[0].toFixed(1) + (r[1] ? tr('navOffset', { seconds: (r[1] > 0 ? '+' : '') + r[1] }) : '') : '—'); };
     $('vsog').textContent = f('sog', 'SOG'); $('vstw').textContent = f('stw', 'STW'); $('vhdg').textContent = f('hdg', 'HDG');
     rawText('dist', tr('hullDistance', { distance: s && s[4] != null ? (s[4] <= 0.05 ? tr('hullOverlap') : tr('hullApprox', { distance: s[4].toFixed(0) })) : '—' }));
@@ -1566,17 +1572,18 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     eventRows = VDR.eventsInWindow(rawEvents, start, end);
     S.eventMarks = eventRows.map(e => e.t);
     jrcRows = (S.jrcChecks?.items || []).filter(c => c.t >= start && c.t <= end)
-      .map(c => ({ t: c.t, cells: () => [tr('jrccheck.saved'), '', '', checkSummary(c)] }));
+      .map(c => ({ t: c.t, origin: 'jrcCheck', source: c.file, cells: () => [tr('jrccheck.saved'), '', '', checkSummary(c)] }));
     if (!jrcLog) return;
     Object.assign(jrcLog, VDR.jrcEventLog(jrcLog.parsed, start, end));
     bootCount.clear();
     for (const o of jrcLog.open.filter(openShown)) {
-      jrcRows.push({ t: start, cells: () => [jrcSubject(o), jrcCode(o), '— → ',
+      // This row describes state at the window boundary, not a new alarm.
+      jrcRows.push({ t: start, origin: 'jrcPrior', source: o.file, cells: () => [jrcSubject(o), jrcCode(o), '— → ',
         tr(o.since >= clockSet ? 'jrclog.since' : 'jrclog.sinceUnset', { state: jrcState(o.state), since: fmtDT(o.since) })] });
     }
     for (const r of jrcLog.rows) {
       if (bootHidden(r)) { bootCount.set(r.boot, (bootCount.get(r.boot) || 0) + 1); continue; }
-      jrcRows.push({ t: r.t, cells: () => [jrcSubject(r), jrcCode(r), (r.key ? jrcState(r.prev) : '—') + ' → ',
+      jrcRows.push({ t: r.t, origin: 'jrcLog', source: r.file, cells: () => [jrcSubject(r), jrcCode(r), (r.key ? jrcState(r.prev) : '—') + ' → ',
         r.kind === 'power' && r.state === 'on' ? powerOn(r) : r.key ? jrcState(r.state) : '—'] });
     }
   }
@@ -1614,7 +1621,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     vdr: (s) => s.state || '—' };
   function eventCells(e) {
     const join = (...xs) => xs.filter(Boolean).join(' ');
-    if (e.kind === 'eve' || e.kind === 'txt') return [tr('event.kind.' + e.kind) + ' ' + sourceOf(e), join(e.tag, e.text), e.count > 1 ? tr('event.repeated', { count: e.count, until: fmtClock(e.last / 1000).slice(0, 8) }) : ''];
+    if (e.kind === 'eve' || e.kind === 'txt') return [tr('event.kind.' + e.kind) + ' ' + sourceOf(e), join(e.tag, e.text), e.count > 1 ? tr('event.repeated', { count: e.count, until: fmtDT(e.last) }) : ''];
     let item, content;
     if (e.kind === 'etl') { item = tr('conn.row.telegraph') + ' ' + sourceOf(e); content = [tr(e.order === 'O' ? 'event.order' : 'event.answer'), coded('loc', e.loc), e.engine ? tr('conn.engine', { number: e.engine }) : ''].filter(Boolean).join(tr('conn.sep')); }
     else if (e.kind === 'steer') { item = tr('conn.row.steer'); content = sourceOf(e); }
@@ -1628,7 +1635,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     return [item, content || '—', (e.prev ? STATE[e.kind](e.prev) : '—') + ' → ', to];
   }
   // ---- 事件序列：上面的警報與事件，加上聽寫句子、數位輸入變化與事件筆記，依時間排成一張表 ----
-  // 點時間跳過去；可依類別篩選，照目前篩選匯出 CSV。聽寫句子的時間＝檔名推定時間＋錄音時間校正。
+  // 只有聽寫句子和錨定錄音的筆記套用校正。儀器、外部觀測及原廠紀錄保持原時間。
   const SEQ_GROUPS = ['cue', 'conn', 'alert', 'vdrlog', 'door', 'text', 'digital', 'note'];
   let seqOffset = 0;
   const seqGroup = (kind) => kind === 'etl' || kind === 'steer' ? 'conn' : kind === 'dor' ? 'door' : kind === 'eve' || kind === 'txt' ? 'text' : 'alert';
@@ -1636,15 +1643,23 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   const seqOff = new Set((() => { try { return JSON.parse(localStorage.getItem('vdrreview:seqOff') || '[]'); } catch (e) { return []; } })().filter((g) => SEQ_GROUPS.includes(g)));
   let seqRows = [], seqShown = [], seqCur = -2, seqTimer = 0, seqUser = 0, seqAuto = 0;
   function buildSeq() {
-    const rows = eventRows.map((e) => ({ t: e.t, group: seqGroup(e.kind), cells: () => eventCells(e) }));
-    for (const r of jrcRows) rows.push({ t: r.t, group: 'vdrlog', cells: r.cells });
-    if (digitalText) for (const r of digitalRows) rows.push({ t: r.time, group: 'digital', cells: () => digitalText(r) });
+    const rows = eventRows.map(e => {
+      const alarm = e.kind === 'vdr';
+      const source = alarm ? ['FURUNO', e.id, e.instance].filter(Boolean).join(' ')
+        : sourceOf({ talker: (e.talker || '') + (e.kind === 'steer' ? 'HTD' : e.kind.toUpperCase()), port: e.port });
+      return { t: e.t, group: seqGroup(e.kind), origin: alarm ? 'furunoAlarm' : 'nmea', source, cells: () => eventCells(e) };
+    });
+    for (const r of jrcRows) rows.push({ ...r, group: 'vdrlog' });
+    if (digitalText) for (const r of digitalRows) rows.push({ t: r.time, group: 'digital', origin: 'digital',
+      source: 'Digital ' + r.id, cells: () => digitalText(r) });
     const cues = editor?.state() || {};
     for (const ch of Object.keys(cues).sort()) for (const c of cues[ch] || []) {
       if (!c.text && !c.spk) continue;
-      rows.push({ t: Math.round((T0 + OFS + c.start) * 1000), group: 'cue', cells: () => [[ch, c.spk].filter(Boolean).join(' '), c.text || '', '', VDRI18n.t('review.' + (CUE_STATUS[c.st] || CUE_STATUS[0]))] });
+      rows.push({ t: Math.round(W0 + (OFS + c.start) * 1000), recordingMs: Math.round(W0 + c.start * 1000),
+        group: 'cue', origin: 'cue', source: ch, cells: () => [[ch, c.spk].filter(Boolean).join(' '), c.text || '', '', VDRI18n.t('review.' + (CUE_STATUS[c.st] || CUE_STATUS[0]))] });
     }
-    for (const [t, , label] of markers) rows.push({ t: Math.round(t * 1000), group: 'note', cells: () => [tr('seq.noteItem'), label, ''] });
+    for (const [, , label, note] of markers) rows.push({ t: Math.round(note.t), recordingMs: note.recordingMs,
+      group: 'note', origin: note.recordingMs == null ? 'fixedNote' : 'audioNote', line: note.line, cells: () => [tr('seq.noteItem'), label, ''] });
     return rows.filter((r) => Number.isFinite(r.t)).sort((a, b) => a.t - b.t);
   }
   const seqCells = (r) => { const c = r.cells(); return c.length > 3 ? c : [c[0], [c[1], c[2]].filter(Boolean).join(' '), '', '']; };
@@ -1658,7 +1673,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
       + esc(tr('seq.group.' + g)) + ' <span class="note">' + counts.get(g) + '</span></label>').join('');
     seqOffset = pageStart(seqOffset, seqShown.length);
     const body = seqShown.slice(seqOffset, seqOffset + PAGE_ROWS).map((r, pos) => { const c = seqCells(r), i = pos + seqOffset;
-      return '<tr data-i="' + i + '" class="g-' + r.group + '"><td>' + timeLink(r.t, fmtClock(r.t / 1000).slice(0, 8)) + '</td><td>' + esc(tr('seq.group.' + r.group))
+      return '<tr data-i="' + i + '" class="g-' + r.group + '"><td title="' + esc(tr('seq.origin.' + r.origin) + ' · ' + new Date(r.t).toISOString()) + '">' + timeLink(r.t, clockMs(r.t)) + '</td><td>' + esc(tr('seq.group.' + r.group))
         + '</td><td>' + esc(c[0]) + '</td><td>' + esc(c[1]) + '</td><td>' + (c[2] ? esc(c[2]) : '') + (c[3] ? '<b>' + esc(c[3]) + '</b>' : '') + '</td></tr>'; }).join('');
     return (S.extras?.alarmSkipped ? '<p class="warn">' + esc(tr('event.alarmSkipped', { count: S.extras.alarmSkipped })) + '</p>' : '')
       + '<div class="bar seqbar">' + chips + '<button type="button" id="seqCsv" class="chip ghost"' + (seqShown.length ? '' : ' disabled') + '>' + esc(tr('seq.csv')) + '</button></div>'
@@ -1696,11 +1711,33 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
       seqAuto = Date.now(); wrap.scrollTop = Math.max(0, row.offsetTop - wrap.clientHeight / 3);
     }
   }
+  function sequenceCsv(rows) {
+    // Only numeric offsets are emitted as signed numbers. All text, including
+    // the correction basis and source names, must be safe to open in Excel.
+    const q = v => {
+      let x = String(v ?? '');
+      if (!Number.isFinite(v) && /^\s*[=+@-]/.test(x)) x = "'" + x;
+      return '"' + x.replace(/"/g, '""') + '"';
+    };
+    const line = values => values.map(q).join(',');
+    const lines = [line([tr('seq.col.dateTime', { zone: (TZ >= 0 ? '+' : '') + TZ / 3600 }), tr('seq.col.group'),
+      tr('event.col.item'), tr('event.col.content'), tr('seq.col.from'), tr('seq.col.to'), tr('seq.col.utc'),
+      tr('seq.col.recordingUtc'), tr('seq.col.origin'), tr('seq.col.source'), tr('seq.col.offset'), tr('seq.col.basis')])];
+    for (const r of rows) {
+      const c = seqCells(r), anchored = Number.isFinite(r.recordingMs);
+      lines.push(line([fmtDT(r.t), tr('seq.group.' + r.group), c[0], c[1], c[2].replace(/\s*→\s*$/, ''), c[3],
+        new Date(r.t).toISOString(), anchored ? new Date(r.recordingMs).toISOString() : '', tr('seq.origin.' + r.origin),
+        r.line ? tr('seq.noteLine', { line: r.line }) : r.source, anchored ? OFS : '', anchored ? OFS_BASIS : '']));
+    }
+    return lines.join('\r\n');
+  }
+  function investigationEventsCsv() {
+    // Capture edits immediately, even during the UI debounce. Do not mutate
+    // filters, pagination or playback position when creating a handoff.
+    return sequenceCsv(buildSeq());
+  }
   function exportSeq() {
-    const q = (v) => { let x = String(v ?? ''); if (/^[\s]*[=+@-]/.test(x)) x = "'" + x; return '"' + x.replace(/"/g, '""') + '"'; };
-    const lines = [[tr('seq.col.dateTime', { zone: (TZ >= 0 ? '+' : '') + TZ / 3600 }), tr('seq.col.group'), tr('event.col.item'), tr('event.col.content'), tr('seq.col.from'), tr('seq.col.to')]];
-    for (const r of seqShown) { const c = seqCells(r); lines.push([fmtDT(r.t), tr('seq.group.' + r.group), c[0], c[1], c[2].replace(/\s*→\s*$/, ''), c[3]]); }
-    download(NAME + tr('seq.csvSuffix'), new Blob(['\uFEFF' + lines.map((r) => r.map(q).join(',')).join('\r\n')], { type: 'text/csv' }));
+    download(NAME + tr('seq.csvSuffix'), new Blob(['\uFEFF' + sequenceCsv(seqShown)], { type: 'text/csv' }));
   }
   $('eventList').onclick = (e) => {
     if (e.target.closest('#seqCsv')) { clearTimeout(seqTimer); renderSeq(); exportSeq(); return; }
@@ -1817,14 +1854,23 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     b.classList.toggle('ok', !!OFS);
     b.title = OFS ? tr('offsetBasis', { basis: OFS_BASIS || tr('notProvided'), sign: OFS > 0 ? '−' : '+', seconds: Math.abs(OFS).toFixed(1) }) : tr('offsetUncorrected');
   }
-  $('tcbtn').onclick = () => { $('tcpanel').hidden = !$('tcpanel').hidden; };
+  function updateUtc(t) {
+    $('sourceUtc').textContent = new Date(Math.round((t - OFS) * 1000)).toISOString();
+    $('correctedUtc').textContent = new Date(Math.round(t * 1000)).toISOString();
+  }
+  function showCorrection(open) {
+    $('tcpanel').hidden = !open;
+    $('tcbtn').setAttribute('aria-expanded', String(open));
+    if (open) updateUtc(tNow());
+  }
+  $('tcbtn').onclick = () => showCorrection($('tcpanel').hidden);
   $('tcok').onclick = () => {
     const v = +$('tcofs').value;
     if (!Number.isFinite(v) || Math.abs(v) > 3600) { alert(tr('offsetInvalid')); return; }
     if (v && !$('tcbasis').value.trim()) { alert(tr('offsetBasisRequired')); return; }
-    setOffset(v, $('tcbasis').value.trim()); $('tcpanel').hidden = true;
+    setOffset(v, $('tcbasis').value.trim()); showCorrection(false);
   };
-  $('tcclr').onclick = () => { setOffset(0, ''); $('tcpanel').hidden = true; };
+  $('tcclr').onclick = () => { setOffset(0, ''); showCorrection(false); };
 
   // ---- 本聲道資料狀況（缺漏／重疊／異常檔）----
   // ---- 資料流清單：每個資料來源收到什麼、本工具用了哪些；沒解讀的也列出來，不讓人以為不存在 ----
@@ -2002,7 +2048,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     const check = () => { if (cancelled) throw uiError('exportCancelled'); };
     cancel.hidden = false;
     cancel.onclick = () => { cancelled = true; cancel.disabled = true; text('exportstatus', 'exportCancelling'); };
-    const buttons = [$('exportRange'), $('exportWhole'), $('exWav'), $('exBundle')];
+    const buttons = [$('exportRange'), $('exportWhole'), $('exWav'), $('exBundle'), $('packNow')];
     buttons.forEach(b => { b.disabled = true; });
     let outStore;
     try {
@@ -2058,7 +2104,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
       await deliver(entries, async () => {
         await new Promise(resolve => setTimeout(resolve, 0));
         check();
-      });
+      }, receipt);
       // Importing another case during packaging must not append to its history.
       if (history === exportHistory) { exportHistory = [...history, alignment].slice(-100); saveExtra(); }
       text('exportstatus', 'exportReady');
@@ -2129,6 +2175,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     editor?.leave(); location.reload();
   };
   activeEditor = editor = Editor.init({ au, sel, channels: Object.keys(CHS), T0, LT: TZ, ENV, ENVR: DSP.ENV_RATE, VHF, KEY, NAME,
+    investigationEventsCsv, unresolvedNotes: () => noteWindow().unresolved,
     recordingId: S.identity, bundleEntries, downloadArchive, exportClip, wav: (ch) => CHS[ch], extra, defaultExtra, exportWav, exports: () => exportHistory, forgetLocal: async () => { await VDRLocal.forgetRecording(S.identity); await renderRecent(); }, ofs: () => OFS, legacy, dur: DUR, gaps: (ch) => (CHS[ch] ? CHS[ch].qa.gaps : []), pending: ch => CHS[ch]?.qa.pending_records || 0, envKnown: ch => CHS[ch]?.envKnown, coverage: coverageInfo,
     requestWaveforms, channelLabels: ch => chLabel(ch), shipState, channelDetails: ch => [chPlaces(ch), CHS[ch]?.rate ? tr('channel.rateOnly', { rate: CHS[ch].rate / 1000 }) : ''].filter(Boolean).join(tr('channel.listSep')), onChange: () => { drawSeekmap(); queueSeq(); } });
   S.refresh = ch => { updateCoverage(); renderDataStatus(); refreshActivity(ch); if (editor?.refreshMedia) editor.refreshMedia(); drawSeekmap(); };

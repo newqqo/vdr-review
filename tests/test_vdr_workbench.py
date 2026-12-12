@@ -441,6 +441,113 @@ def test_selecting_text_or_pointer_drag_does_not_start_subtitle_playback(selecte
     assert result == {"time": 50, "paused": True, "playCalls": 0, "same": True, "pauses": []}
 
 
+def test_next_review_cycles_in_time_order_ignoring_other_channels_and_only_skips_finished_cues():
+    result = in_row_workbench(r"""
+(async()=>{
+ const data=doc();data.state.A1=[
+  {...cue,id:1,start:600,end:601,st:0},{...cue,id:2,start:-2,end:0,st:0},
+  {...cue,id:3,start:5,end:8,st:1},{...cue,id:4,start:8,end:10,st:2},
+  {...cue,id:5,start:12,end:13,st:3},{...cue,id:6,start:-3,end:1,st:0},
+  {...cue,id:7,start:12,end:13,st:0,repetition_review:{reason:'missing',previous_id:41}},
+  {...cue,id:8,start:9,end:9.1,st:0,timing_review:{reason:'srt_zero_duration',original_start:9,
+      original_end:9,placeholder_seconds:0.1,origin_t0_utc:data.t0_utc}}];
+ data.state.C1=[{...cue,id:9,start:11,end:12,st:0}];data.uid=10;
+ await load(data);await settle();outerScrollCalls.length=0;au.currentTime=8.5;await au.play();
+ const before=JSON.stringify(editor.state()),dirty=editor.dirty(),seen=[];
+ for(let i=0;i<6;i++){
+  $('nextReview').onclick();const active=cueIndicators().find(c=>c.active);
+  seen.push([active.id,au.currentTime,document.activeElement===subtitleText(active.id),$('edsave').textContent]);
+ }
+ console.log(JSON.stringify({seen,paused:au.paused,playCalls,channel:sel.value,alerts,
+  unchanged:before===JSON.stringify(editor.state())&&dirty===editor.dirty(),outerScrollCalls,focusOptions}));
+})();
+""", r"""
+const focusOptions=[];Element.prototype.focus=function(options){document.activeElement=this;focusOptions.push(options);};
+""")
+    assert [row[:3] for row in result["seen"]] == [
+        [4, 8, True], [8, 9, True], [5, 12, True], [7, 12, True], [6, 0, True], [4, 8, True]]
+    assert "5" in result["seen"][0][3] and "回到" in result["seen"][4][3]
+    assert result["paused"] and result["playCalls"] == 1 and result["channel"] == "A1"
+    assert result["unchanged"] and not result["alerts"] and not result["outerScrollCalls"]
+    assert result["focusOptions"][-1]["preventScroll"]
+
+
+def test_next_review_preserves_matching_filters_and_releases_only_blocking_filters():
+    result = in_row_workbench(r"""
+(async()=>{
+ const data=doc();data.uid=4;data.state.A1=[
+  {...cue,id:1,text:'match',st:0},{...cue,id:2,start:4,end:6,text:'match',st:3},
+  {...cue,id:3,start:10,end:13,text:'different',st:3}];
+ await load(data);$('edflt').value='0';$('edq').value='match';$('edq').oninput();
+ const first=subtitleText(1),seen=[];
+ for(let i=0;i<3;i++){
+  $('nextReview').onclick();const active=cueIndicators().find(c=>c.active);
+  seen.push([active.id,$('edflt').value,$('edq').value,first===subtitleText(1),$('edsave').textContent]);
+ }
+ console.log(JSON.stringify({seen,playCalls,alerts}));
+})();
+""")
+    assert [row[:4] for row in result["seen"]] == [
+        [1, "0", "match", True], [2, "all", "match", False], [3, "all", "", False]]
+    assert all("篩選" in row[4] for row in result["seen"][1:])
+    assert not result["playCalls"] and not result["alerts"]
+
+
+def test_next_review_does_not_disturb_ime_or_move_playback_when_nothing_is_pending():
+    result = in_row_workbench(r"""
+(async()=>{
+ await settle();au.currentTime=14;await au.play();$('nextReview').onclick();const empty=$('edsave').textContent;
+ await rowFixture();$('nextReview').onclick();const done=$('edsave').textContent;
+ const before=[au.currentTime,au.paused,pauses.length];composer.events.compositionstart();type('句');
+ $('nextReview').onclick();const draft=composer.value;composer.events.compositionend();key();
+ const tx=subtitleText(1);rowEvent('compositionstart',tx);$('nextReview').onclick();
+ const during=[au.currentTime,au.paused,pauses.length];rowEvent('compositionend',tx);
+ $('nextReview').onclick();const messages=['en','ja','zh-CN','zh-TW'].map(locale=>{
+  VDRI18n.setLocale(locale);return $('edsave').textContent;
+ });
+ console.log(JSON.stringify({empty,done,draft,before,during,messages,playCalls,paused:au.paused,
+  active:cueIndicators().find(c=>c.active)?.id,alerts}));
+})();
+""")
+    assert result["empty"] and result["done"] != result["empty"] and "已核" in result["done"]
+    assert result["draft"] == "句" and result["before"] == result["during"]
+    assert result["before"][:2] == [14, False] and result["playCalls"] == 1
+    assert result["paused"] and result["active"] == 4 and not result["alerts"]
+    assert len(set(result["messages"])) == 4 and all("1" in m for m in result["messages"])
+
+
+def test_next_review_flags_an_unresolved_readback_even_if_imported_as_reviewed():
+    result = in_row_workbench(r"""
+(async()=>{
+ const data=doc();data.state.A1[0].repetition_review={previous_id:82,reason:'missing'};
+ await load(data);$('nextReview').onclick();
+ const selected=cueIndicators().find(c=>c.active)?.id,before=$('edbar').style.width;
+ const pending=editor.state().A1[0].repetition_review;
+ $('edtool').events.click({target:{closest:()=>({dataset:{st:'1'}})}});
+ $('nextReview').onclick();const c=editor.state().A1[0];
+ console.log(JSON.stringify({selected,before,pending,after:$('edbar').style.width,origin:c.repetition_origin,
+  cleared:!c.repetition_review,done:$('edsave').textContent,alerts}));
+})();
+""")
+    assert result["selected"] == 1 and result["before"] == "0%" and result["after"] == "100%"
+    assert result["origin"] == result["pending"] == {"previous_id": 82, "reason": "missing"}
+    assert result["cleared"] and "已核" in result["done"] and not result["alerts"]
+
+
+def test_next_review_cancels_an_active_bounded_loop_before_seeking_forward():
+    result = in_row_workbench(r"""
+(async()=>{
+ const data=doc();data.uid=3;data.state.A1=[
+  {...cue,id:1,start:4,end:7,st:0},{...cue,id:2,start:24,end:26,st:0}];await load(data);
+ $('edloop').checked=true;clickSubtitle(1,{kind:'[data-a=play]'});await settle();
+ $('nextReview').onclick();await settle();audioEvent('timeupdate');
+ console.log(JSON.stringify({time:au.currentTime,paused:au.paused,playCalls,
+  selected:cueIndicators().find(c=>c.active)?.id,loop:$('edloop').checked}));
+})();
+""")
+    assert result == {"time": 24, "paused": True, "playCalls": 1, "selected": 2, "loop": True}
+
+
 def test_tab_style_focusin_selects_a_subtitle_without_playing():
     result = in_row_workbench(r"""
 (async()=>{

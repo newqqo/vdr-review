@@ -38,7 +38,9 @@ function eventNotes(text, start, end, tz, correctionMs) {
    stamp += Math.ceil((start - correction - stamp) / day) * day;
    if (stamp + correction > end || stamp + correction + day <= end) return reject();
   }
-  rows.push({ t: stamp + correction, label });
+  // An @ mark follows the recording. A manually observed timestamp is fixed,
+  // even if it happens to coincide with a mark or names the same channel.
+  rows.push({ t: stamp + correction, label, line: index + 1, recordingMs: anchor ? stamp : null });
   if (date && zone) return line;
   return (anchor || '') + noteStamp(stamp, offset) + (label ? ' ' + label : '');
  });

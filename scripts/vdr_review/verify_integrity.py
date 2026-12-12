@@ -2,13 +2,41 @@
 from __future__ import annotations
 
 import argparse
+import csv
+import hashlib
+import io
+import json
 from pathlib import Path
 import shutil
 import tempfile
+import zipfile
 
 from verify_furuno import finish_load
 from verify_longform import BROWSERS, enable_virtual_project_file, reveal_control, save_project
 from verify_workbench import create_workbench_fixture, upload_project
+
+
+def inspect_handoff(path: Path, recording_id: str) -> None:
+    """Verify bytes independently from the browser's SHA and ZIP implementation."""
+    with zipfile.ZipFile(path) as package:
+        assert package.testzip() is None
+        names = package.namelist()
+        assert names[-1] == "SHA256SUMS.txt" and len(names) == len(set(names)) == 10
+        sums = package.read(names[-1]).decode("utf-8").splitlines()
+        assert sums == [hashlib.sha256(package.read(n)).hexdigest() + "  " + n for n in names[:-1]]
+        sheet = package.read("核聽表.html").decode("utf-8-sig")
+        assert recording_id in sheet and "<script" not in sheet.lower()
+        assert "default-src 'none'" in sheet and 'class="cues"' in sheet
+        receipt = json.loads(package.read(next(n for n in names if n.endswith("_轉錄時間對照.json"))))
+        assert receipt["audio_sha256"] in sheet
+        assert hashlib.sha256(package.read(receipt["audio_file"])).hexdigest() == receipt["audio_sha256"]
+        events = list(csv.reader(io.StringIO(package.read("完整事件序列.csv").decode("utf-8-sig"))))
+        assert all(len(row) == 12 for row in events)
+        # Hidden in the UI when the archive was made. The last page must still be included.
+        notes = [r for r in events if r[3].startswith("Synthetic note ")]
+        assert len(notes) == 505 and notes[-1][3] == "Synthetic note 504"
+        assert all(row[6].endswith("Z") and not row[7] and not row[10] for row in notes)
+        assert any(row[7].endswith("Z") and row[9] == "A1" for row in events)
 
 
 def exercise(browser, html: Path, source: Path) -> None:
@@ -60,6 +88,16 @@ def exercise(browser, html: Path, source: Path) -> None:
         page.locator("#projectImportReplace").click()
         page.locator("#projectImportPanel").wait_for(state="hidden")
         assert save_project(page)["state"]["A1"] == cues
+        # Navigation does not confer a review decision. The date and zone
+        # remain visible even with the clock correction panel closed.
+        page.locator("#nextReview").click()
+        page.wait_for_function("!__vdrReview.player.seeking")
+        assert page.evaluate("__vdrReview.player.paused")
+        assert "UTC+08:00" in page.locator("#clockDate").inner_text()
+        page.locator("#tcbtn").click()
+        assert page.locator("#sourceUtc").inner_text().endswith("Z")
+        assert page.locator("#correctedUtc").inner_text() == page.locator("#sourceUtc").inner_text()
+        page.locator("#tcbtn").click()
         # A long event list must keep its last row reachable without rendering
         # every row on every keystroke. Dates come from the synthetic recording.
         page.locator("#events").evaluate("""e => {
@@ -132,6 +170,24 @@ def exercise(browser, html: Path, source: Path) -> None:
         history = save_project(page, 4)["extra"]["transcription_exports"]
         assert len(history) == 1 and history[0]["channel"] == "A1"
         assert len(downloads) == 1 and not requests and not errors, (downloads, requests, errors)
+        page.locator('#eventList input[data-g="note"]').uncheck()
+        page.locator("#reviewHandoff").click()
+        assert page.locator("#handoffDialog").is_visible()
+        assert page.locator("#handoffPreview .audit-table tbody tr").count() == 2
+        assert page.locator("#handoffPreview .audit-metrics strong").first.inner_text() == "1"
+        with page.expect_download() as report:
+            page.locator("#exReport").click()
+        assert report.value.failure() is None
+        standalone = report.value.path().read_text(encoding="utf-8-sig")
+        assert saved["recording_id"] in standalone and "<script" not in standalone.lower()
+        assert "default-src 'none'" in standalone and "@page" in standalone
+        with page.expect_download() as bundle:
+            page.locator("#packNow").click()
+        assert not page.locator("#handoffDialog").is_visible()
+        assert not page.locator('#eventList input[data-g="note"]').is_checked()
+        assert bundle.value.failure() is None
+        inspect_handoff(bundle.value.path(), saved["recording_id"])
+        assert len(downloads) == 3 and not requests and not errors, (downloads, requests, errors)
     finally:
         context.close()
 
@@ -151,7 +207,7 @@ def main() -> None:
             exercise(browser, args.html.resolve(), fixture / "navigation")
         finally:
             browser.close()
-    print("Offline handoff, event filters, cancellation, packaging and failed-source checks passed")
+    print("Offline case, cancellation, failure, retry, full timeline and handoff checksums passed")
 
 
 if __name__ == "__main__":

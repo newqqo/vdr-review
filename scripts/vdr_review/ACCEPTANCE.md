@@ -4,6 +4,14 @@ This is a blank acceptance checklist, **not a completed acceptance report**.
 已實作格式、合成測試及機型／實機通過是三件不同的事。不得用這張空表宣稱驗收。
 Do not put completed real-case records, filenames or transcript excerpts in Git.
 
+## Transcript review and handoff (1.8.0)
+
+- [ ] On a single channel, include a reviewed cue, an unclear cue, a timing flag, a readback flag and an out-of-window cue. Use Next pending cue with a conflicting filter. Check pause, focus, wrap and in-window totals. Confirm that neither cue text nor decisions change. Repeat with a second channel and during IME composition.
+- [ ] Cross midnight with a nonzero correction. Compare the displayed date, zone and both UTC values with a separate calculation. Check all 12 CSV columns. Captions and recording-anchored notes move with correction. Instrument events and fixed observations keep their timestamps and blank recording fields.
+- [ ] Hide notes and paginate over 500 events. Only the screen export should respect the filter. Compare the bundled event table with all categories, including the last row. Find unresolved note lines in the case JSON. Verify the warning for excluded cues and confirm that a crossing cue retains full text.
+- [ ] Open Handover check in each language. Compare per-channel gaps, pending decode counts, rejected files, pending reviews and the selected audio channel. Print the standalone sheet offline at A4 landscape. Inspect long text, overlapping speech, speaker labels, repeated page headings and escaped markup.
+- [ ] Verify the ZIP contains exactly ten unique files. Hash the nine payloads independently against a separately retained SHA256SUMS.txt. Compare WAV hash and zero-filled samples in the enclosed sheet with the manifest. Mutate a copy of one payload and confirm a mismatch. Check that cancellation or a failed download can be recovered without changing the source.
+
 ## Model and format matrix
 
 | Model | Current format evidence | MIC + VHF | Minute boundary / midnight | Independent clock / vendor playback | 8 GB end-to-end |

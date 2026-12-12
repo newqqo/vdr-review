@@ -3,6 +3,12 @@
 'use strict';
 const I=typeof module!=='undefined'&&module.exports?require('./i18n.js'):root.VDRI18n;
 const rows={
+ 'ui.utcSource':['錄音 UTC','Recording UTC','録音 UTC','录音 UTC'],
+ 'ui.utcApplied':['套用校時後 UTC','UTC with applied offset','補正適用後 UTC','应用校时后 UTC'],
+ 'ui.nextReview':['下一句待核','Next pending cue','次の未確認箇所','下一句待核'],
+ 'ui.nextReviewHelp':['暫停並定位本聲道下一句待核內容','Pause and locate the next pending cue on this channel','一時停止してこのチャンネルの次の未確認箇所に移動','暂停并定位本声道下一句待核内容'],
+ 'ui.reviewHandoff':['交接檢查','Handover check','引き継ぎ確認','交接检查'],
+ 'ui.exReport':['下載可列印核聽表','Download printable transcript','印刷用の記録をダウンロード','下载可打印核听表'],
  'ui.exportCancel':['取消匯出','Cancel export','書き出しをキャンセル','取消导出'],
  'ui.archiveRetry':['重新下載剛才的 ZIP','Download the last ZIP again','直前の ZIP を再ダウンロード','重新下载刚才的 ZIP'],
  'ui.archiveExpiry':['連結保留五分鐘，開始下一次音檔匯出時清除。','Link available for five minutes or until the next audio export.','リンクは 5 分間、または次の音声書き出しまで有効です。','链接保留五分钟，开始下一次音频导出时清除。'],
