@@ -3,6 +3,7 @@
 'use strict';
 const api=typeof module!=='undefined'&&module.exports?require('./i18n.js'):root.VDRI18n;
 const rows={
+ saveInterrupted:['已切換主檔，先前的儲存已取消。如需取回舊內容，請按「{recover}」。','The master file changed. The earlier save was canceled. To retrieve the previous content, choose “{recover}”.','主ファイルの切り替えにより、前の保存を中止しました。前の内容を復元するには「{recover}」を選択してください。','已切换主文件，先前的保存已取消。如需取回旧内容，请点击“{recover}”。'],
  readbackReview:['覆誦來源待核','Check readback source','復唱元を要確認','复诵来源待核'],
  repairedReadbacks:[' · 已保留 {count} 句來源失效的覆誦。請核對標記的句子，開啟後另存新檔。',' · Kept {count} readbacks with invalid links. Review the marked entries and save a new copy after opening.',' · 参照先が無効な復唱 {count} 件を保持しました。印のある文を確認し、開いた後に別名で保存してください。',' · 已保留 {count} 句来源失效的复诵。请核对标记的句子，打开后另存新文件。'],
  cacheDeleteFailed:['無法確認已清除{items}，請檢查瀏覽器的網站資料。','Could not confirm removal of {items}. Check browser site data.','{items} の消去を確認できません。ブラウザーのサイトデータを確認してください。','无法确认已清除{items}，请检查浏览器的网站数据。'],

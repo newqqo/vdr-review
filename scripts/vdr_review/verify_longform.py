@@ -157,6 +157,8 @@ def inspect_clip(path: Path, expected_seconds: float) -> dict:
             for chunk in iter(lambda: source.read(1024 * 1024), b""):
                 digest.update(chunk)
         assert receipt["audio_sha256"] == digest.hexdigest()
+        assert source_manifest and source_manifest["output_wav_sha256"] == receipt["audio_sha256"]
+        assert source_manifest["window_utc"] == [receipt["source_start_utc"], receipt["source_end_utc"]]
         with archive.open(waves[0]) as source, wave.open(source, "rb") as decoded:
             duration = decoded.getnframes() / decoded.getframerate()
             assert decoded.getnchannels() == 1 and decoded.getsampwidth() == 2
@@ -434,6 +436,7 @@ def run_one(browser, html: Path, source: Path, out: Path, *, synthetic: bool,
                 assert retry.get_attribute("href") is None and not retry.is_visible()
                 result["whole_export"] = inspect_clip(whole, 14400)
                 assert_bounded(result["whole_export"]["export_cache_stats"])
+                assert result["whole_export"]["export_cache_stats"]["maxCacheBytes"] <= 4 * 1024 * 1024
         assert not evidence["page_errors"], evidence["page_errors"]
         assert not evidence["console_errors"], evidence["console_errors"]
         assert_map_only_network(evidence)

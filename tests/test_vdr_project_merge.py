@@ -393,3 +393,42 @@ console.log(JSON.stringify({invalid,circular,refs,repaired,restored:restored.sta
     assert all(result["refs"]) and result["invalid"] and result["circular"]
     assert result["repaired"] == 1 and [c["text"] for c in result["restored"]] == ["first", "second"]
     assert result["restored"][1]["repetition_review"] == {"previous_id": 1, "reason": "cycle"}
+
+
+def test_adjacent_cues_do_not_conflict_due_to_clock_rebasing_noise():
+    result = run_js("""
+const current=project([cue(1, 0, 1.2, 'first')]);
+const earlier=project([], {t0_utc:'2026-10-21T23:59:00.000Z'});
+const rebased=P.mergeProjects(earlier,current).project;
+const returned=P.mergeProjects(project([]),rebased).project;
+const next=project([cue(1,1.2,2,'next')]);
+const touching=P.mergeProjects(returned,next);
+next.state.A1[0].start-=0.000001;
+const overlapping=P.mergeProjects(returned,next);
+console.log(JSON.stringify([touching.stats.conflicts,overlapping.stats.conflicts]));
+""")
+    assert result == [0, 1]
+
+
+def test_merge_interns_repeated_sources_but_preserves_distinct_receipts():
+    result = run_js("""
+const metadata='x'.repeat(8192);
+function compact(source) {
+ return project(Array.from({length:256},(_,i)=>cue(i+1,i,i+1,'test',{srt_source_ref:0})),
+                {srt_sources:[source]});
+}
+const a=compact({file:'one.srt',metadata}), b=compact({metadata,file:'one.srt'});
+const stringify=JSON.stringify;
+let repeats=0;
+JSON.stringify=function(value,...args){
+ if(value===metadata)repeats++;
+ return stringify.call(this,value,...args);
+};
+const same=P.mergeProjects(a,b);
+b.srt_sources[0].file='two.srt';
+const different=P.mergeProjects(a,b);
+console.log(stringify({repeats,same:same.stats,different:different.stats}));
+""")
+    assert result["same"] == {"added": 0, "duplicates": 256, "conflicts": 0}
+    assert result["different"] == {"added": 256, "duplicates": 0, "conflicts": 256}
+    assert result["repeats"] <= 4

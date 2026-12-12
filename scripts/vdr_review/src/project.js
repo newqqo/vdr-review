@@ -206,21 +206,36 @@ function migrateLegacyV2(data, recordingId, utcDate, options) {
     note: '舊版主檔未記錄日期與錄音指紋；UTC日期與來源由使用者人工確認' };
   return createProject(out);
 }
+const cueTick = seconds => Math.round(seconds * 1000000);
 // Stable JSON equality includes every cue field except its local identifier.
 // repOf is included after remapping, so a different repetition source is not
 // silently mistaken for the same investigation note.
-function cueSignature(cue) {
+function signatureForMerge() {
+  // Both inputs share one dictionary. Equal descriptors from different files
+  // have the same key even if their field order or local table index differs.
+  const byValue = new Map(), byObject = new WeakMap();
   const stable = value => {
     if (Array.isArray(value)) return '[' + value.map(stable).join(',') + ']';
     if (value && typeof value === 'object') return '{' + Object.keys(value).sort()
       .map(k => JSON.stringify(k) + ':' + stable(value[k])).join(',') + '}';
     return JSON.stringify(value);
   };
-  const fields = {};
-  // Suppress floating-point noise from re-basing a case; keep sub-millisecond edits and original timestamps.
-  for (const k of Object.keys(cue)) if (k !== 'id')
-    fields[k] = k === 'start' || k === 'end' ? Math.round(cue[k] * 1000000) : cue[k];
-  return stable(fields);
+  return cue => {
+    const fields = {};
+    for (const [k, value] of Object.entries(cue)) {
+      if (k === 'id') continue;
+      if (k === 'srt_source' && value && typeof value === 'object') {
+        if (!byObject.has(value)) {
+          const key = stable(value);
+          if (!byValue.has(key)) byValue.set(key, byValue.size);
+          byObject.set(value, byValue.get(key));
+        }
+        // validateImport has expanded all top-level refs before this comparison.
+        fields.srt_source_ref = byObject.get(value);
+      } else fields[k] = k === 'start' || k === 'end' ? cueTick(value) : value;
+    }
+    return stable(fields);
+  };
 }
 function mergeProjects(current, incoming) {
   if (!current || current.version !== 4 || !incoming || incoming.version !== 4)
@@ -231,6 +246,7 @@ function mergeProjects(current, incoming) {
   const state = Object.fromEntries(Object.entries(base.state).map(([ch, cues]) => [ch, cues.slice()]));
   const project = { ...base, state }, idMap = {}, duplicates = [], conflicts = [], added = [];
   const signatures = new Map(), nodes = new Map(), dependants = new Map(), ready = [];
+  const cueSignature = signatureForMerge();
   let nextId = base.uid, existingCount = 0;
   for (const [ch, cues] of Object.entries(base.state)) for (const cue of cues) {
     existingCount++;
@@ -293,7 +309,8 @@ function mergeProjects(current, incoming) {
     while (stack.length) {
       const node = stack.pop(); if (!node || node.maxEnd <= cue.start) continue;
       const existing = node.cue;
-      if (existing.start < cue.end && existing.end > cue.start) {
+      // Use the same precision as duplicate detection at a shared boundary.
+      if (cueTick(existing.start) < cueTick(cue.end) && cueTick(existing.end) > cueTick(cue.start)) {
         if (conflicts.length >= 10000) fail('project.tooManyConflicts');
         conflicts.push({ channel: ch, currentId: existing.id, incomingId: cue.id,
           sourceIncomingId: entry.sourceIncomingId, start: Math.max(existing.start, cue.start),
@@ -414,13 +431,23 @@ async function saveProject(options) {
       handle = await root.showSaveFilePicker({ suggestedName: name, types: [{ description: ui('project.fileType'), accept: { 'application/json': ['.json'] } }] });
     } catch (e) { if (e && e.name === 'AbortError') return { saved: false, cancelled: true }; throw e; }
   }
+  // A case can be replaced while the user chooses a file or a slow disk
+  // stages the write. Only close() commits the staged contents to the file.
+  const superseded = () => options.isCurrent && !options.isCurrent();
+  const interrupted = { saved: false, superseded: true, interrupted: true };
+  if (superseded()) return interrupted;
   const blob = new Blob([text], { type: 'application/json;charset=utf-8' });
   if (handle) {
     if (typeof handle.createWritable !== 'function') fail('project.notWritable');
     let writer;
     try {
       writer = await handle.createWritable();
-      await writer.write(blob); await writer.close();
+      if (!superseded()) await writer.write(blob);
+      if (superseded()) {
+        if (typeof writer.abort === 'function') await writer.abort();
+        return interrupted;
+      }
+      await writer.close();
       return { saved: true, handle, mode: 'file' };
     } catch (e) {
       if (writer && typeof writer.abort === 'function') { try { await writer.abort(); } catch (_) { /* retain the original write error */ } }
@@ -442,7 +469,11 @@ async function bytesOf(data) {
   fail('project.fileData');
 }
 const CRC_TABLE = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let i = 0; i < 8; i++) c = (c & 1) ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
-function crc32(bytes) { let c = 0xffffffff; for (const b of bytes) c = CRC_TABLE[(c ^ b) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; }
+function extendCrc32(c, bytes) {
+  for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 255] ^ (c >>> 8);
+  return c;
+}
+function crc32(bytes) { return (extendCrc32(0xffffffff, bytes) ^ 0xffffffff) >>> 0; }
 const SHA_K = new Uint32Array([0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2]);
 const ror = (x,n) => (x >>> n) | (x << (32-n));
 class Sha256 {
@@ -451,9 +482,9 @@ class Sha256 {
     const w=this.w, h=this.h;
     for(let i=0;i<16;i++){const p=o+i*4;w[i]=(bytes[p]<<24)|(bytes[p+1]<<16)|(bytes[p+2]<<8)|bytes[p+3];}
     for(let i=16;i<64;i++){const a=w[i-15],b=w[i-2];w[i]=(w[i-16]+(ror(a,7)^ror(a,18)^(a>>>3))+w[i-7]+(ror(b,17)^ror(b,19)^(b>>>10)))>>>0;}
-    let [a,b,c,d,e,f,g,k]=h;
+    let a=h[0],b=h[1],c=h[2],d=h[3],e=h[4],f=h[5],g=h[6],k=h[7];
     for(let i=0;i<64;i++){const t1=(k+(ror(e,6)^ror(e,11)^ror(e,25))+((e&f)^(~e&g))+SHA_K[i]+w[i])>>>0,t2=((ror(a,2)^ror(a,13)^ror(a,22))+((a&b)^(a&c)^(b&c)))>>>0;k=g;g=f;f=e;e=(d+t1)>>>0;d=c;c=b;b=a;a=(t1+t2)>>>0;}
-    const v=[a,b,c,d,e,f,g,k];for(let i=0;i<8;i++)h[i]=(h[i]+v[i])>>>0;
+    h[0]+=a;h[1]+=b;h[2]+=c;h[3]+=d;h[4]+=e;h[5]+=f;h[6]+=g;h[7]+=k;
   }
   update(bytes) {
     this.length+=bytes.length;let o=0;
@@ -469,9 +500,35 @@ class Sha256 {
     return Array.from(this.h,x=>x.toString(16).padStart(8,'0')).join('');
   }
 }
+// Only immutable Blobs built here can reuse a checksum. Never accept a digest
+// from entry metadata, a filename, a caller-supplied File or a project import.
+const wavChecksums = new WeakMap();
+function createWavBuilder() {
+  const sha = new Sha256(), parts = [];
+  let crc = 0xffffffff, finished = false;
+  return {
+    append(view) {
+      if (finished || !ArrayBuffer.isView(view)) fail('project.fileData');
+      const bytes = new Uint8Array(view.buffer, view.byteOffset, view.byteLength);
+      // Snapshot the exact range before the decoder can reuse its PCM buffer.
+      parts.push(new Blob([bytes]));
+      sha.update(bytes);
+      crc = extendCrc32(crc, bytes);
+    },
+    finish() {
+      if (finished) fail('project.fileData');
+      finished = true;
+      const blob = new Blob(parts, { type: 'audio/wav' });
+      parts.length = 0;
+      wavChecksums.set(blob, (crc ^ 0xffffffff) >>> 0);
+      return { blob, hash: sha.hex() };
+    }
+  };
+}
 async function blobCrc32(blob) {
+  if (wavChecksums.has(blob)) return wavChecksums.get(blob);
   let c=0xffffffff, chunks=0;const reader=blob.stream().getReader();
-  try { for(;;){const r=await reader.read();if(r.done)break;for(const b of r.value)c=CRC_TABLE[(c^b)&255]^(c>>>8);if(++chunks%8===0)await new Promise(resolve=>setTimeout(resolve,0));} }
+  try { for(;;){const r=await reader.read();if(r.done)break;c=extendCrc32(c,r.value);if(++chunks%8===0)await new Promise(resolve=>setTimeout(resolve,0));} }
   finally {reader.releaseLock();}
   return (c^0xffffffff)>>>0;
 }
@@ -493,8 +550,9 @@ async function zipEntries(entries) {
     if (names.has(key)) fail('project.archiveDuplicate', { name: e.name });
     names.add(key);
     const isBlob = typeof Blob !== 'undefined' && e.data instanceof Blob;
-    const bytes = isBlob ? e.data : await bytesOf(e.data), size = isBlob ? bytes.size : bytes.byteLength, crc = isBlob ? await blobCrc32(bytes) : crc32(bytes);
+    const bytes = isBlob ? e.data : await bytesOf(e.data), size = isBlob ? bytes.size : bytes.byteLength;
     if (size >= 0xffffffff || offset + 30 + name.length + size >= 0xffffffff) fail('project.archiveCapacityHint');
+    const crc = isBlob ? await blobCrc32(bytes) : crc32(bytes);
     const local = new Uint8Array(30 + name.length), l = new DataView(local.buffer);
     l.setUint32(0, 0x04034b50, true); l.setUint16(4, 20, true); l.setUint16(6, 0x0800, true);
     l.setUint16(12, 33, true); // deterministic 1980-01-01, 00:00; provenance carries real times.
@@ -512,6 +570,6 @@ async function zipEntries(entries) {
   return new Blob([...locals, ...central, end], { type: 'application/zip' });
 }
 const api = { validateImport, createProject, migrateLegacyV2, mergeProjects, saveProject, serializeProject, checkRepetitions,
-  MAX_PROJECT_BYTES, sha256, zipEntries, crc32, Sha256 };
+  MAX_PROJECT_BYTES, sha256, zipEntries, crc32, Sha256, createWavBuilder };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.VDRProject = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

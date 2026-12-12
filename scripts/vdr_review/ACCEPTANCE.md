@@ -43,6 +43,11 @@ python scripts/vdr_review/verify_longform.py --fractional-offset --whole-export
 - [ ] After a successful export, simulate a changed or unreadable FURUNO block, including the previous block used for stitching. Require export failure even with a warm cache. Compare actual coverage, padding, decoder receipts, and verified blocks. Test both checklist variants with missing, duplicate and corrupted entries.
 - [ ] Exercise same-second digital changes, a mid-recording label change, unreadable serial lines, AIS source selection, and an antimeridian crossing. Check that changing the source updates the candidate list.
 - [ ] For a ZIP of at least 64 MiB, confirm that a local retry link is available after packaging. Verify the saved WAV bytes and SHA-256, then close the link and confirm that its Blob URL is removed. If the browser canceled the first automatic download, record that the retry was used.
+- [ ] Hold ZIP assembly open, cancel and simulate a packaging error. Check that each stops the download, releases the controls and leaves export history unchanged. Verify a fresh export succeeds afterward.
+- [ ] Check the 4-hour WAV against both JSON manifests and the ZIP CRC. The export decoder cache must stay within 4 MiB. Record total browser memory separately.
+- [ ] Switch cases while a staged write is pending. Verify that the old write aborts before close. If close has already begun, inspect the resulting file. When two import previews resolve out of order, the latest choice must win.
+- [ ] Cross midnight with clock correction. Check date-required jumps, off-window timestamps, event filters and the last page. Verify that a collapsed radar decodes no new images and an expanded one shows the current time.
+- [ ] Interleave over 2,000 reports from one engine with a quiet second engine. Verify that its last report remains visible with its own age. Check the order and answer timestamps independently in the CSV.
 - [ ] Confirm the packaged HTML is byte-identical to the tested build. Archive the SHA-256, version and source commit outside the public repository. Record synthetic results separately from model acceptance.
 
 ## Minimum real-source checks

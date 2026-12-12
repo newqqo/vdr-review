@@ -93,7 +93,7 @@ kbd{border:1px solid #cdd8d5;border-bottom-width:2px;border-radius:3px;padding:0
 .tc{border:1px solid #e8a317;background:#fff8e6;color:#8a5a00;border-radius:999px;padding:0 10px;font-size:13px;cursor:pointer}.tc.ok{border-color:#2f9e44;background:#ebf8ee;color:#22753a}
 #tcpanel{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13.5px;background:#fff8e6;border:1px solid #f0d9a0;border-radius:6px;padding:6px 10px;margin:4px 0}#tcpanel[hidden]{display:none}
 #radarGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px}.radar-unit{margin:0;min-width:0}.radar-unit figcaption{font-size:13px}.radar-unit img{display:block;width:100%;aspect-ratio:16/10;object-fit:contain;background:#0e1a1d;border-radius:4px;cursor:zoom-in}.radar-unit img[hidden]{display:none}.radar-state{min-height:1.4em}
-#archiveNotice[hidden],#radarBig[hidden]{display:none}
+#archiveNotice[hidden],#radarBig[hidden],#exportCancel[hidden],#exportJob:has(#exportstatus:empty):has(#exportCancel[hidden]){display:none}
 #radarClockLabel{margin:4px 0 8px}#radarClockLabel:not([hidden]){display:block}
 .step-buttons,.page-steps{display:inline-flex;align-items:center;gap:5px}.page-steps{margin:5px 0;flex-wrap:wrap}
 @media(max-width:600px){
@@ -166,6 +166,7 @@ body:not(.editing) .adv{display:none!important}body.editing .simple-only{display
  <label><span data-i18n="ui.basis">依據</span> <input id="tcbasis" size="30" placeholder="例：VTS錄音 18:27:14 呼叫，兩邊對時" data-i18n-placeholder="ui.basisExample"></label><button id="tcok" data-i18n="ui.apply">套用</button><button id="tcclr" data-i18n="ui.clear">清除</button>
  </div>
 <audio id="au" preload="auto" hidden></audio>
+<div class="bar" id="exportJob"><span id="exportstatus" class="note" role="status"></span><button type="button" id="exportCancel" class="chip ghost" data-i18n="ui.exportCancel" hidden>取消匯出</button></div>
 <div id="archiveNotice" class="bar" hidden><a id="archiveRetry" class="chip" data-i18n="ui.archiveRetry">重新下載剛才的 ZIP</a><span class="note" data-i18n="ui.archiveExpiry">連結保留五分鐘，開始下一次音檔匯出時清除。</span><button type="button" id="archiveClose" class="chip ghost" data-i18n="ui.close">關閉</button></div>
 <button id="dataalert" class="pbtn warn" hidden></button>
 <details id="dataDetails" class="secondary"><summary data-i18n="ui.recordingStatus">錄音資料狀態</summary><div id="datast"></div></details>
@@ -256,7 +257,7 @@ body:not(.editing) .adv{display:none!important}body.editing .simple-only{display
 </div>
 <details class="card" id="transcriptionFlow"><summary data-i18n="srt.title">匯出音檔／匯入 SRT</summary>
  <div class="set"><label><span data-i18n="ui.channel">聲道</span> <select id="exportChannel"></select></label><label><span data-i18n="ui.begin">開始</span> <input id="exportStart" size="19" aria-label="匯出開始日期時間" data-i18n-aria-label="ui.exportStartAria"></label><label><span data-i18n="ui.end">結束</span> <input id="exportEnd" size="19" aria-label="匯出結束日期時間" data-i18n-aria-label="ui.exportEndAria"></label><button id="exportRange" class="pbtn" data-i18n="srt.exportSegment">匯出片段</button><button id="exportWhole" class="pbtn" data-i18n="srt.exportWhole">匯出整份錄音</button></div>
- <div class="bar"><button id="imSrtBtn" class="pbtn" data-i18n="srt.import">匯入 SRT</button><input type="file" id="imSrt" accept=".srt" hidden><span id="exportstatus" class="note" role="status"></span></div>
+ <div class="bar"><button id="imSrtBtn" class="pbtn" data-i18n="srt.import">匯入 SRT</button><input type="file" id="imSrt" accept=".srt" hidden></div>
 </details>
 <dialog id="radarDialog" aria-label="雷達／ECDIS 畫面" data-i18n-aria-label="ui.radarTitle"><img id="radarBig" alt=""><div class="bar"><span id="radarBigCap" class="note"></span><button id="radarClose" type="button" data-i18n="ui.close">關閉</button></div></dialog>
 </section>

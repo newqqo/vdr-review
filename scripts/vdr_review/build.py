@@ -148,6 +148,8 @@ def write_package(package: Path, payload: bytes, built_at: str) -> None:
    瀏覽器暫存只是復原用，關閉前務必確認主檔已存妥。
 6. 音檔／SRT 工具可匯出片段交給任意支援 SRT 的轉錄工具，再匯回 SRT 與同包的時間對照 JSON。
    交付按「匯出調查成果」；原始 VDR 不會打進成果包。
+   下載送出前可按「取消匯出」。若大型 ZIP 下載中斷，請在五分鐘內按「重新下載剛才的 ZIP」。
+   校時後若核聽時段跨日，跳至指定時間時請填完整日期與時間。
 7. 換電腦或瀏覽器續做：載入同一份 VDR 後按「開啟進度」選主檔；畫面還沒有句子時，
    按「開啟案件」完整載入，包括事件筆記與校時。
    已有內容時主要按鈕是「合併，保留目前內容」，只加入句子，前段不會被取代。
@@ -175,6 +177,8 @@ Listen and type; Enter completes a cue, Shift+Enter starts a new line. Save your
 Language switching does not translate or replace transcripts. Audio/transcripts are not uploaded; map tiles use the internet.
 Reopen the saved case before handoff. Use the same version and keep the JSON within 64 MiB.
 For JRC screen comparisons select VDR receive time. Check gaps before interpreting quiet passages.
+Cancel an export before the download starts. If a large ZIP download stops, use the retry link within five minutes.
+Include the date when jumping to a time in a corrected window spanning midnight.
 "Check for updates" at the top right connects only when you press it. To update, save the new version over this HTML file in the same folder.
 Keep the original VDR and your case JSON separately. This tool is not a certified forensic result; verify time alignment and original playback.
 
@@ -185,6 +189,8 @@ ZIP を展開し、HTML ファイルを Chrome または Edge で開いてくだ
 言語切替で字幕や案件内容は変更されません。音声・字幕はアップロードされず、地図の背景のみインターネットを使用します。
 引継ぎ前に同じバージョンで保存した案件を開き直してください。JSON の上限は 64 MiB です。
 JRC の画像と比較する場合は VDR 受信時刻を選び、無音区間は欠損の有無を確認してください。
+ダウンロード開始前は書き出しをキャンセルできます。大きな ZIP のダウンロードが中断した場合は、5 分以内に再ダウンロードしてください。
+時刻補正後の区間が日付をまたぐ場合は、移動先の時刻と日付を入力してください。
 右上の「更新を確認」は、押したときだけ接続します。更新するときは、新しいバージョンを同じフォルダーのこの HTML ファイルに上書き保存してください。
 VDR 原本と案件 JSON は別途保管してください。認証済みの鑑定結果ではありません。時刻と純正プレーヤーでの再生を照合してください。
 
@@ -195,6 +201,8 @@ VDR 原本と案件 JSON は別途保管してください。認証済みの鑑�
 切换语言不会改写字幕或案件。录音和字幕不会上传，地图底图需要联网。
 交接前请用相同版本重新打开已保存的案件。JSON 上限为 64 MiB。
 与 JRC 比对画面时请选择 VDR 收到时间。判读静音前请先检查音频缺段。
+下载开始前可以取消导出。大型 ZIP 下载中断时，请在五分钟内点击重新下载链接。
+校时后的核听时段跨日时，跳转请填写完整日期和时间。
 右上角“检查更新”只有按下时才会连线。更新时把新版保存到同一个文件夹并替换这个 HTML 文件。
 原始 VDR 与案件 JSON 请另外保管。本工具不是经认证的鉴定结果；请独立校时并核对原厂播放。
 """

@@ -490,8 +490,8 @@ const rows=[
  ['exportWavLimit','單一 WAV 超過格式容量，請以日期或工作時段分次匯出','WAV size limit exceeded; export by date or work period','WAVの容量上限を超えます。日付や作業時間帯で分割してください','单个 WAV 超过格式容量，请按日期或工作时段分批导出'],
  ['exportSampleMismatch','匯出取樣數與指定起訖不符，已停止匯出','Export stopped: sample count does not match the requested interval','指定区間とサンプル数が一致しないため書出を中止しました','导出采样数与指定起止时间不符，已停止导出'],
  ['exportProgress','匯出 {channel}：{percent}%（逐段處理，不展開其他聲道）','Exporting {channel}: {percent}% (chunked; other channels are not expanded)','{channel}を書出中：{percent}%（区間処理。他チャンネルは展開しません）','导出 {channel}：{percent}%（逐段处理，不展开其他声道）'],
- ['exportHash','核對輸出 SHA-256…','Verifying output SHA-256…','出力SHA-256を確認中…','正在核对输出 SHA-256…'],
- ['downloadBusy','音檔仍在封裝中，請等下載完成','Audio is still being packaged; wait for the download','音声を梱包中です。ダウンロードをお待ちください','音频仍在打包，请等待下载完成'],
+ ['exportCancelled','已取消匯出，未送出下載。','Export cancelled. No download was started.','書き出しをキャンセルしました。ダウンロードは開始していません。','已取消导出，未发起下载。'],
+ ['exportCancelling','正在取消匯出…','Cancelling export…','書き出しをキャンセルしています…','正在取消导出…'],
  ['exportPacking','封裝 WAV 與轉錄時間對照…','Packaging WAV and transcription alignment…','WAVと文字起こし時刻対照を梱包中…','正在打包 WAV 与转录时间对照…'],
  ['exportReady','已送出 ZIP 下載。WAV 可交給任何支援 SRT 的轉錄工具；保留時間對照 JSON，匯入 SRT 時使用。請確認下載完成。','ZIP download started. Use the WAV with any SRT transcription tool; keep the alignment JSON for SRT import. Confirm the download finishes.','ZIPのダウンロードを開始しました。WAVはSRT対応ツールで使用できます。SRT取込用に時刻対照JSONを保管し、完了を確認してください。','已发起 ZIP 下载。WAV 可交给任何支持 SRT 的转录工具；请保留时间对照 JSON 供导入 SRT 使用，并确认下载完成。'],
  ['exportFailed','匯出失敗：{message}','Export failed: {message}','書出失敗：{message}','导出失败：{message}']

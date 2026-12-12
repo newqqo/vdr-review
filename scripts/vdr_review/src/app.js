@@ -977,7 +977,8 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   function drawSeekmap() {
     const node = $('seekmap'), w = node.clientWidth, h = node.clientHeight, dpr = window.devicePixelRatio || 1;
     if (!w || !h) return;
-    node.width = Math.round(w * dpr); node.height = Math.round(h * dpr);
+    if (node.width !== Math.round(w * dpr)) node.width = Math.round(w * dpr);
+    if (node.height !== Math.round(h * dpr)) node.height = Math.round(h * dpr);
     const g = node.getContext('2d'), X = (t) => SEEK_INSET + Math.max(0, Math.min(1, t / DUR)) * (w - 2 * SEEK_INSET);
     g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
     g.fillStyle = '#e9edec';
@@ -988,7 +989,10 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
       const label = fmtClock(T0 + OFS + t).slice(0, 5);
       g.beginPath(); g.moveTo(x, 7); g.lineTo(x, 11); g.stroke(); if (x + 2 + g.measureText(label).width <= w) g.fillText(label, x + 2, h);
     }
-    for (const c of editor?.state()[sel.value] || []) { g.fillStyle = CUE_COLORS[c.st] || CUE_COLORS[0]; g.fillRect(X(c.start), 0, Math.max(3, X(c.end) - X(c.start)), 6); }
+    for (const c of editor?.state()[sel.value] || []) {
+      if (c.end < 0 || c.start >= DUR) continue;
+      g.fillStyle = CUE_COLORS[c.st] || CUE_COLORS[0]; g.fillRect(X(c.start), 0, Math.max(3, X(c.end) - X(c.start)), 6);
+    }
     g.fillStyle = '#d9480f'; // 數位輸入變化（FURUNO）
     for (const ms of S.digitalMarks || []) g.fillRect(Math.round(X(ms / 1000 - T0 - OFS)) - 1, 6, 2, 6);
     g.fillStyle = '#7048e8'; // 車鐘、操舵模式、警報與事件
@@ -1151,6 +1155,12 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   function radarTick(t) {
     const ms = Math.floor(t * 1000 + 0.0005), field = radarClock.value;
     for (const u of radarUnits) {
+      // A hidden thumbnail should neither prefetch the next record nor retain
+      // an in-flight decode that can overwrite the frame after a later seek.
+      if (radarOpen !== u && (!$('radarDetails').open || u.img.parentElement.hidden)) {
+        if (u.shown !== undefined) { clearRadar(u); u.shown = undefined; u.error = null; }
+        continue;
+      }
       const i = lastAtOrBefore(u.frames, ms, field), f = u.frames[i] || null;
       if (f !== u.shown) showRadar(u, f, i);
       const key = f ? field + '|' + i + '|' + Math.round((ms - f[field]) / 1000) : '-';
@@ -1191,7 +1201,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
       img.onclick = () => { radarOpen = unit; showRadarBig(); radarDialog.showModal(); };
       radarUnits.push(unit);
     }
-    radarDialog.onclose = () => { clearImage($('radarBig')); radarOpen = null; };
+    radarDialog.onclose = () => { clearImage($('radarBig')); radarOpen = null; radarTick(tNow()); };
     $('radarClockLabel').hidden = radarFrames.every(f => f.noTime || f.placeholder);
     // Esc 在主畫面是暫停／繼續；對話框開著時只關閉對話框。
     radarDialog.onkeydown = (e) => { if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); radarDialog.close(); } };
@@ -1204,13 +1214,13 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
       const keys = [...radarUnits.keys(), 'all'];
       const choose = (k) => { pick = k; radarUnits.forEach((u, j) => { grid.children[j].hidden = k !== 'all' && k !== j; }); html('radarTabs', tabs); };
       const tabs = () => keys.map((k) => '<button type="button" data-k="' + k + '" aria-pressed="' + (k === pick) + '">' + esc(k === 'all' ? tr('radar.all') : screenLabel(radarUnits[k].frames.find((f) => !f.placeholder) || radarUnits[k].frames[0])) + '</button>').join('');
-      $('radarTabs').onclick = (e) => { const b = e.target.closest('[data-k]'); if (b) choose(b.dataset.k === 'all' ? 'all' : +b.dataset.k); };
+      $('radarTabs').onclick = (e) => { const b = e.target.closest('[data-k]'); if (b) { choose(b.dataset.k === 'all' ? 'all' : +b.dataset.k); radarTick(tNow()); } };
       $('radarTabs').hidden = false; choose(pick);
     }
   }
   // 有雷達畫面且展開時，地圖與雷達左右並排（窗寬 1500 以上；較窄時上下排）。
   const sideBySide = () => { $('mapRow').classList.toggle('side', !$('radarDetails').hidden && $('radarDetails').open); map.invalidateSize(); };
-  $('radarDetails').ontoggle = sideBySide; sideBySide();
+  $('radarDetails').ontoggle = () => { sideBySide(); radarTick(tNow()); }; sideBySide();
 
   // ---- 數位輸入變化（FURUNO sporadic）：載入時段內每次開關變化，狀態文字取自錄音內的設定 ----
   const PAGE_ROWS = 500;
@@ -1289,6 +1299,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
         + '<p class="note">' + esc(tr('digital.note')) + '</p>';
     }
     S.refreshDigitalWindow = (start, end) => {
+      digitalNowLast = ''; // A clock change can invalidate a jump even if the state is unchanged.
       digitalRows = allRows.filter(r => r.time >= start && r.time < end);
       S.digitalMarks = digitalRows.map(r => r.time);
       changed = new Set(digitalRows.map(r => r.id)).size;
@@ -1317,7 +1328,22 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     mode: ['M', 'S', 'H', 'T', 'R'], unit: ['M', 'N', 'K', 'S'] };
   const coded = (group, code) => code === '' || code == null ? '' : CODES[group].includes(code) ? tr('conn.' + group + '.' + (/^\d/.test(code) ? 'c' : '') + code) : code;
   const lastT = (list, ms) => { let lo = 0, hi = list.length - 1, k = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (list[m].t <= ms) { k = m; lo = m + 1; } else hi = m - 1; } return k; };
-  const latest = (list, ms, pred) => { for (let i = lastT(list, ms), n = 0; i >= 0 && n < 2000; i--, n++) if (!pred || pred(list[i])) return list[i]; return null; };
+  // Each series is already ordered by receive time. Index it once so a quiet
+  // instrument cannot disappear behind thousands of reports from a busy one.
+  function byInstrument(list, key) {
+    const groups = new Map();
+    for (const report of list || []) {
+      const id = key(report);
+      if (!groups.has(id)) groups.set(id, []);
+      groups.get(id).push(report);
+    }
+    return groups;
+  }
+  const latest = (list, ms) => list?.[lastT(list, ms)] ?? null;
+  const agedValue = (value, report, ms, limit = 10) => {
+    const seconds = report && Math.round((ms - report.t) / 1000);
+    return seconds > limit ? value + ' ' + tr('conn.age', { seconds }) : value;
+  };
   const side = (v, unit) => v == null ? '—' : v === 0 ? '0.0' + unit : tr(v < 0 ? 'conn.portSide' : 'conn.stbdSide', { value: Math.abs(v).toFixed(1) + unit });
   const at = (value, place) => place ? tr('conn.at', { value, place }) : value;
   const deg3 = (v) => String(Math.round(v) % 360).padStart(3, '0') + '°';
@@ -1332,58 +1358,73 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
       x.track != null && x.mode === 'T' ? tr('conn.setTrack', { value: x.track.toFixed(1) + '°' }) : ''].filter(Boolean).join(' · '), 120]; });
   const lever = (x) => x ? at([coded('lever', x.lever), coded('sub', x.sub)].filter(Boolean).join(tr('conn.sep')) || '—', coded('loc', x.loc)) : '—';
   // 車鐘：每個來源、每部主機各一列。雙軸船常是兩個來源各自報「主機 0」，不能合在一起。
-  const telegraphs = [...new Map((CV.telegraph || []).map((x) => [x.port + '|' + x.engine, { port: x.port, engine: x.engine }])).values()]
+  const telegraphKey = x => x.port + '|' + x.engine;
+  const telegrams = byInstrument(CV.telegraph, telegraphKey);
+  const telegraphs = [...telegrams.values()].map(rows => rows[0])
     .sort((a, b) => String(a.port).localeCompare(String(b.port), 'en', { numeric: true }) || a.engine - b.engine);
   const manyPorts = new Set(telegraphs.map((x) => x.port)).size > 1;
   for (const k of telegraphs) {
-    const mine = (x) => x.port === k.port && x.engine === k.engine;
+    const signals = byInstrument(telegrams.get(telegraphKey(k)), x => x.order);
     const which = () => [manyPorts ? k.port : '', k.engine || telegraphs.length > 1 && !manyPorts ? tr('conn.engine', { number: k.engine }) : ''].filter(Boolean).join(tr('conn.sep'));
     conningRow('telegraph' + k.port + '|' + k.engine, () => which() ? tr('conn.row.telegraphOf', { which: which() }) : tr('conn.row.telegraph'), (ms) => {
-      const o = latest(CV.telegraph, ms, (x) => mine(x) && x.order === 'O'), a = latest(CV.telegraph, ms, (x) => mine(x) && x.order === 'A');
+      const o = latest(signals.get('O'), ms), a = latest(signals.get('A'), ms);
       if (!o && !a) return null;
-      return [o && a ? (o.t > a.t ? o : a) : o || a, tr('conn.orderAnswer', { order: lever(o), answer: lever(a) }), 120]; });
+      return [o && a ? (o.t > a.t ? o : a) : o || a, tr('conn.orderAnswer', {
+        order: agedValue(lever(o), o, ms, 120), answer: agedValue(lever(a), a, ms, 120)
+      }), Infinity, { order: o, answer: a }]; });
   }
   const thrust = (x) => x ? [x.pitch != null ? tr('conn.pitch', { value: x.pitch.toFixed(1) + (x.pitchUnit === 'D' ? '°' : '%') }) : '',
     x.rpm != null ? tr('conn.rpm', { value: x.rpmUnit === 'P' ? x.rpm.toFixed(0) + '%' : x.rpm.toFixed(0) + ' rpm' }) : '',
     x.az != null ? tr('conn.azimuth', { value: deg3(x.az) }) : ''].filter(Boolean).join(' ') || '—' : '—';
-  for (const n of [...new Set((CV.thruster || []).map((x) => x.n))].sort((a, b) => a - b)) conningRow('thruster' + n, () => tr('conn.row.thruster', { number: n }), (ms) => {
-    const o = latest(CV.thruster, ms, (x) => x.n === n && x.kind === 'order'), r = latest(CV.thruster, ms, (x) => x.n === n && x.kind === 'response');
-    if (!o && !r) return null;
-    return [o && r ? (o.t > r.t ? o : r) : o || r, tr('conn.orderAnswer', { order: at(thrust(o), o && coded('loc', o.loc)), answer: thrust(r) })]; });
+  const thrusters = byInstrument(CV.thruster, x => x.n);
+  for (const n of [...thrusters.keys()].sort((a, b) => a - b)) {
+    const signals = byInstrument(thrusters.get(n), x => x.kind);
+    conningRow('thruster' + n, () => tr('conn.row.thruster', { number: n }), (ms) => {
+      const o = latest(signals.get('order'), ms), r = latest(signals.get('response'), ms);
+      if (!o && !r) return null;
+      return [o && r ? (o.t > r.t ? o : r) : o || r, tr('conn.orderAnswer', {
+        order: agedValue(at(thrust(o), o && coded('loc', o.loc)), o, ms), answer: agedValue(thrust(r), r, ms)
+      }), Infinity]; });
+  }
   // 轉速（RPM）與推進遙控指令（PRC）：每個來源、每部主機或軸各一列；只有一列且編號 0 時不另註編號。
-  const groups = (list, id) => [...new Map((list || []).map((x) => [id(x), x])).values()]
+  const groups = (index, id) => [...index.values()].map(rows => rows[0])
     .sort((a, b) => String(a.port).localeCompare(String(b.port), 'en', { numeric: true }) || id(a).localeCompare(id(b), 'en', { numeric: true }));
-  const rpmKeys = groups(CV.rpm, (x) => x.port + '|' + x.source + '|' + x.n), rpmPorts = new Set(rpmKeys.map((x) => x.port)).size > 1;
+  const rpmId = x => x.port + '|' + x.source + '|' + x.n, rpmIndex = byInstrument(CV.rpm, rpmId);
+  const rpmKeys = groups(rpmIndex, rpmId), rpmPorts = new Set(rpmKeys.map((x) => x.port)).size > 1;
   for (const k of rpmKeys) {
-    const mine = (x) => x.port === k.port && x.source === k.source && x.n === k.n, label = () => tr('conn.row.rpm' + k.source);
-    const which = () => [rpmPorts ? k.port : '', k.n || rpmKeys.filter((y) => y.port === k.port && y.source === k.source).length > 1 ? tr(k.source === 'S' ? 'conn.shaft' : 'conn.engine', { number: k.n }) : ''].filter(Boolean).join(tr('conn.sep'));
+    const reports = rpmIndex.get(rpmId(k)), label = () => tr('conn.row.rpm' + k.source);
+    const numbered = k.n || rpmKeys.some(y => y !== k && y.port === k.port && y.source === k.source);
+    const which = () => [rpmPorts ? k.port : '', numbered ? tr(k.source === 'S' ? 'conn.shaft' : 'conn.engine', { number: k.n }) : ''].filter(Boolean).join(tr('conn.sep'));
     conningRow('rpm' + k.port + '|' + k.source + '|' + k.n, () => which() ? tr('conn.of', { label: label(), which: which() }) : label(), (ms) => {
-      const x = latest(CV.rpm, ms, mine);
+      const x = latest(reports, ms);
       return x && [x, [x.rpm != null ? x.rpm.toFixed(1) + ' rpm' : '', x.pitch != null ? tr('conn.pitch', { value: x.pitch.toFixed(1) + '%' }) : ''].filter(Boolean).join(' ')]; });
   }
-  const prcKeys = groups(CV.prc, (x) => x.port + '|' + x.n), prcPorts = new Set(prcKeys.map((x) => x.port)).size > 1;
+  const prcId = x => x.port + '|' + x.n, prcIndex = byInstrument(CV.prc, prcId);
+  const prcKeys = groups(prcIndex, prcId), prcPorts = new Set(prcKeys.map((x) => x.port)).size > 1;
   for (const k of prcKeys) {
-    const mine = (x) => x.port === k.port && x.n === k.n;
-    const which = () => [prcPorts ? k.port : '', k.n || prcKeys.filter((y) => y.port === k.port).length > 1 ? tr('conn.engine', { number: k.n }) : ''].filter(Boolean).join(tr('conn.sep'));
+    const reports = prcIndex.get(prcId(k)), numbered = k.n || prcKeys.some(y => y !== k && y.port === k.port);
+    const which = () => [prcPorts ? k.port : '', numbered ? tr('conn.engine', { number: k.n }) : ''].filter(Boolean).join(tr('conn.sep'));
     conningRow('prc' + k.port + '|' + k.n, () => which() ? tr('conn.of', { label: tr('conn.row.prc'), which: which() }) : tr('conn.row.prc'), (ms) => {
-      const x = latest(CV.prc, ms, mine);
+      const x = latest(reports, ms);
       return x && [x, at([x.lever != null ? tr('conn.lever', { value: x.lever.toFixed(0) + '%' }) : '',
         x.rpm != null ? tr('conn.rpm', { value: x.rpmUnit === 'P' ? x.rpm.toFixed(0) + '%' : x.rpm.toFixed(1) + ' rpm' }) : '',
         x.pitch != null ? tr('conn.pitch', { value: x.pitch.toFixed(1) + (x.pitchUnit === 'D' ? '°' : '%') }) : ''].filter(Boolean).join(' ') || '—', coded('loc', x.loc))]; });
   }
   if (CV.rot?.length) conningRow('rot', () => tr('conn.row.rot'), (ms) => { const x = latest(CV.rot, ms); return x && [x, side(x.rot, tr('conn.perMinute'))]; });
-  const windRefs = ['R', 'T', 'N'].filter((ref) => (CV.wind || []).some((x) => x.ref === ref));
+  const windIndex = byInstrument(CV.wind, x => x.ref);
+  const windRefs = ['R', 'T', 'N'].filter(ref => windIndex.has(ref));
   if (windRefs.length) conningRow('wind', () => tr('conn.row.wind'), (ms) => {
-    const xs = windRefs.map((ref) => latest(CV.wind, ms, (x) => x.ref === ref)).filter(Boolean);
+    const xs = windRefs.map(ref => latest(windIndex.get(ref), ms)).filter(Boolean);
     if (!xs.length) return null;
-    return [xs.reduce((a, b) => (a.t > b.t ? a : b)), xs.map((x) => tr('conn.wind.' + x.ref, { angle: deg3(x.angle), speed: x.speed.toFixed(1) + ' ' + coded('unit', x.unit) })).join(' · ')]; });
+    return [xs.reduce((a, b) => (a.t > b.t ? a : b)), xs.map((x) => agedValue(tr('conn.wind.' + x.ref,
+      { angle: deg3(x.angle), speed: x.speed.toFixed(1) + ' ' + coded('unit', x.unit) }), x, ms)).join(' · '), Infinity]; });
   if (CV.depth?.length) conningRow('depth', () => tr('conn.row.depth'), (ms) => { const x = latest(CV.depth, ms); return x && [x, tr('conn.depthValue', { value: x.m.toFixed(1) })]; });
   // 最近一筆的數值與「幾秒前」（超過該列的期限才註明）；沒有資料回 null。
   const conningValue = (row, ms) => {
     const v = row.value(ms);
     if (!v) return null;
     const age = Math.round((ms - v[0].t) / 1000);
-    return { report: v[0], text: v[1], age: age > (v[2] || 10) ? tr('conn.age', { seconds: age }) : '' };
+    return { report: v[3] || v[0], text: v[1], age: age > (v[2] || 10) ? tr('conn.age', { seconds: age }) : '' };
   };
   function conningHTML(ms) {
     return conningRows.map((row) => {
@@ -1406,7 +1447,10 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   const rawKey = (p) => p == null ? '' : typeof p + ':' + p;
   const atOrBefore = (ts, ms) => { let lo = 0, hi = ts.length - 1, k = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (ts[m] <= ms) { k = m; lo = m + 1; } else hi = m - 1; } return k; };
   const clockMs = (ms) => fmtClock(Math.floor(ms / 1000)).slice(0, 8) + '.' + String(Math.floor(((ms % 1000) + 1000) % 1000)).padStart(3, '0');
-  const rawLine = (g, j) => '<button type="button" class="etime" data-t="' + g.t[j] + '">' + esc(clockMs(g.t[j])) + '</button>';
+  const timeLink = (ms, label) => ms >= reviewStart() && ms < reviewEnd()
+    ? '<button type="button" class="etime" data-t="' + ms + '">' + esc(label) + '</button>'
+    : esc(fmtDT(ms));
+  const rawLine = (g, j) => timeLink(g.t[j], clockMs(g.t[j]));
   function rawBody(ms) {
     if (!rawView.length) return '<tr><td colspan="3" class="note">' + esc(tr('raw.noMatch', { filter: $('rawFilter').value.trim() })) + '</td></tr>';
     return rawView.map((g) => {
@@ -1604,14 +1648,17 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     return rows.filter((r) => Number.isFinite(r.t)).sort((a, b) => a.t - b.t);
   }
   const seqCells = (r) => { const c = r.cells(); return c.length > 3 ? c : [c[0], [c[1], c[2]].filter(Boolean).join(' '), '', '']; };
+  const counts = new Map();
+  function filterSeq() {
+    seqShown = seqOff.size ? seqRows.filter(r => !seqOff.has(r.group)) : seqRows;
+  }
   function seqHTML() {
-    seqShown = seqRows.filter((r) => !seqOff.has(r.group)); seqCur = -2;
-    const counts = new Map(); for (const r of seqRows) counts.set(r.group, (counts.get(r.group) || 0) + 1);
+    seqCur = -2;
     const chips = SEQ_GROUPS.filter((g) => counts.get(g)).map((g) => '<label class="chip seqchip"><input type="checkbox" data-g="' + g + '"' + (seqOff.has(g) ? '' : ' checked') + '> '
       + esc(tr('seq.group.' + g)) + ' <span class="note">' + counts.get(g) + '</span></label>').join('');
     seqOffset = pageStart(seqOffset, seqShown.length);
     const body = seqShown.slice(seqOffset, seqOffset + PAGE_ROWS).map((r, pos) => { const c = seqCells(r), i = pos + seqOffset;
-      return '<tr data-i="' + i + '" class="g-' + r.group + '"><td><button type="button" class="etime" data-t="' + r.t + '">' + esc(fmtClock(r.t / 1000).slice(0, 8)) + '</button></td><td>' + esc(tr('seq.group.' + r.group))
+      return '<tr data-i="' + i + '" class="g-' + r.group + '"><td>' + timeLink(r.t, fmtClock(r.t / 1000).slice(0, 8)) + '</td><td>' + esc(tr('seq.group.' + r.group))
         + '</td><td>' + esc(c[0]) + '</td><td>' + esc(c[1]) + '</td><td>' + (c[2] ? esc(c[2]) : '') + (c[3] ? '<b>' + esc(c[3]) + '</b>' : '') + '</td></tr>'; }).join('');
     return (S.extras?.alarmSkipped ? '<p class="warn">' + esc(tr('event.alarmSkipped', { count: S.extras.alarmSkipped })) + '</p>' : '')
       + '<div class="bar seqbar">' + chips + '<button type="button" id="seqCsv" class="chip ghost"' + (seqShown.length ? '' : ' disabled') + '>' + esc(tr('seq.csv')) + '</button></div>'
@@ -1622,7 +1669,11 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
       + '<p class="note">' + esc(tr('seq.note')) + ' ' + esc(tr('event.note')) + (eventRows.some((e) => e.kind === 'vdr') ? ' ' + esc(tr('event.noteVdr')) : '') + (jrcRows.length ? ' ' + esc(tr('event.noteJrcLog')) : '') + '</p>';
   }
   function renderSeq() {
+    clearTimeout(seqTimer);
     seqRows = buildSeq();
+    counts.clear();
+    for (const r of seqRows) counts.set(r.group, (counts.get(r.group) || 0) + 1);
+    filterSeq();
     html('eventCount', () => esc(tr('event.count', { count: seqRows.length })));
     html('eventList', seqHTML); eventTick(tNow());
   }
@@ -1664,6 +1715,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     const g = e.target.dataset?.g; if (!g) return;
     seqOffset = 0; seqUser = Date.now();
     if (e.target.checked) seqOff.delete(g); else seqOff.add(g);
+    filterSeq();
     try { localStorage.setItem('vdrreview:seqOff', JSON.stringify([...seqOff])); } catch (err) { /* ignore */ }
     html('eventList', seqHTML); eventTick(tNow());
   };
@@ -1700,6 +1752,9 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   }
   function reportInfo(report, t) {
     if (!report) return '';
+    if ('answer' in report && !('t' in report)) return tr('conn.orderAnswer', {
+      order: reportInfo(report.order, t) || '—', answer: reportInfo(report.answer, t) || '—'
+    });
     const source = [report.port != null ? sourceLabel(report.port) : '', report.tag || report.talker].filter(Boolean).join(' ');
     return [source, new Date(report.t).toISOString(), ((queryMs(t) - report.t) / 1000).toFixed(3) + ' s'].filter(Boolean).join(' · ');
   }
@@ -1731,10 +1786,10 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   document.querySelectorAll('[data-j]').forEach((b) => { b.onclick = () => { au.currentTime = Math.max(0, au.currentTime + Number(b.dataset.j)); }; });
   $('gobtn').onclick = () => {
     const value = $('go').value.trim(); let t = parseDT(value);
-    if (t == null && fmtDT(W0).slice(0, 10) === fmtDT(W1 - 1).slice(0, 10)) t = parseDT(fmtDT(W0).slice(0, 10) + ' ' + value);
+    const day = fmtDT(reviewStart()).slice(0, 10);
+    if (t == null && day === fmtDT(reviewEnd() - 1).slice(0, 10)) t = parseDT(day + ' ' + value);
     if (t == null) { text('playstatus', 'gotoDate'); return; }
-    const position = (t - W0) / 1000 - OFS;
-    if (position < 0 || position >= DUR) { text('playstatus', 'gotoOutside'); return; }
+    if (t < reviewStart() || t >= reviewEnd()) { text('playstatus', 'gotoOutside'); return; }
     seekReport(t);
   };
   $('events').oninput = () => { parseEvents(); saveExtra(); draw(tNow()); queueSeq(); };
@@ -1937,26 +1992,37 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
       ais_filter: 'invalid/unavailable values removed; GateHouse obvious outliers filtered; model distances are estimates, not survey measurements' };
   }
   let exportBusy = false;
-  async function audioEntries(ch, startUTC, endUTC, enhanced = false) {
+  async function audioEntries(ch, startUTC, endUTC, enhanced, deliver) {
     if (exportBusy) throw uiError('exportBusy');
     if (!S.cls.audio[ch] || !Number.isFinite(startUTC) || !Number.isFinite(endUTC) || endUTC <= startUTC || startUTC < S.cover[0] - 1000 || endUTC > S.cover[1] + 1000) throw uiError('exportInvalidRange');
     if (enhanced && endUTC - startUTC > 120000) throw uiError('exportEnhancedLimit');
     clearArchive(); exportBusy = true; au.pause();
+    const history = exportHistory, cancel = $('exportCancel');
+    let cancelled = false;
+    const check = () => { if (cancelled) throw uiError('exportCancelled'); };
+    cancel.hidden = false;
+    cancel.onclick = () => { cancelled = true; cancel.disabled = true; text('exportstatus', 'exportCancelling'); };
     const buttons = [$('exportRange'), $('exportWhole'), $('exWav'), $('exBundle')];
     buttons.forEach(b => { b.disabled = true; });
     let outStore;
     try {
       // A long export may outlive a change to the displayed clock or the AIS selection.
       const offset = OFS, basis = OFS_BASIS, snapshot = manifest(ch, startUTC, endUTC);
-      outStore = VDRStream.createStore({ audio: { [ch]: S.cls.audio[ch] }, W0: startUTC, W1: endUTC, decodeG726: decodeChannel });
+      outStore = VDRStream.createStore({ audio: { [ch]: S.cls.audio[ch] }, W0: startUTC, W1: endUTC,
+        decodeG726: decodeChannel, collectEnvelopes: false, maxCacheBytes: 4 * 1024 * 1024 });
       const c = outStore.channels[ch];
       if (!c) throw uiError('exportNoAudio');
-      const rate = c.rate, total = Math.round((endUTC - startUTC) / 1000 * rate), parts = [DSP.wavHeader(total, rate)];
+      const rate = c.rate, total = Math.round((endUTC - startUTC) / 1000 * rate);
       let processing = { kind: 'decoded_original', gain: 1 };
       const processingChunks = [];
       if (total * 2 + 44 >= 0xffffffff) throw uiError('exportWavLimit');
+      const wav = VDRProject.createWavBuilder();
+      wav.append(DSP.wavHeader(total, rate));
+      text('exportstatus', 'exportProgress', { channel: ch, percent: 0 });
       for (let i = 0; i < total; i += rate * 60) {
+        check();
         const stop = Math.min(total, i + rate * 60), r = await outStore.readRange(ch, i / rate, stop / rate);
+        check();
         if (c.qa.bad.length) throw uiError('exportReadError', { file: c.qa.bad[0].file, reason: c.qa.bad[0].reason });
         let pcm = r.pcm;
         if (enhanced) {
@@ -1964,17 +2030,16 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
           pcm = clip.pcm; processingChunks.push({ start: i, end: stop, processing: clip.processing });
         }
         if (pcm.length !== stop - i) throw uiError('exportSampleMismatch');
-        parts.push(new Blob([pcm]));
+        wav.append(pcm);
         text('exportstatus', 'exportProgress', { channel: ch, percent: Math.round(stop / total * 100) });
         await new Promise(resolve => setTimeout(resolve, 0));
       }
+      check();
       const actual = outStore.exportCoverage(ch);
       if (!actual.covered_samples) throw uiError('exportNoAudio');
       if (actual.covered_samples + actual.zero_filled_samples !== total) throw uiError('exportSampleMismatch');
       if (enhanced) processing = VDRMedia.enhancedProcessing(rate, startUTC, total, processingChunks);
-      const blob = new Blob(parts, { type: 'audio/wav' });
-      text('exportstatus', 'exportHash');
-      const hash = await sha256(blob), suffix = enhanced ? '_加強音_僅供核聽' : '';
+      const { blob, hash } = wav.finish(), suffix = enhanced ? '_加強音_僅供核聽' : '';
       const base = NAME + '_' + ch + '_' + fmtDT(startUTC).replace(/[-: ]/g, '') + '-' + fmtDT(endUTC).replace(/[-: ]/g, '') + suffix;
       const alignment = { kind: 'vdr-transcription-export', version: 1, recording_id: S.identity, channel: ch,
         source_start_utc: new Date(startUTC).toISOString(), source_end_utc: new Date(endUTC).toISOString(),
@@ -1986,11 +2051,24 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
         sources: c.sources, decoder_records: c.decoder, gaps_s: actual.gaps, overlaps_s: actual.overlaps, rejected_files: c.qa.bad,
         covered_samples: actual.covered_samples, zero_filled_samples: actual.zero_filled_samples, verified_blocks: actual.verified_blocks,
         processing, output_wav_sha256: hash, decoded_samples: total, indexed_only: c.qa.indexedOnly, pending_records: c.qa.pending_records, cache_verification: outStore.stats() };
-      exportHistory.push(alignment); exportHistory = exportHistory.slice(-100); saveExtra();
-      return [{ name: base + '.wav', data: blob }, { name: base + '_轉錄時間對照.json', data: JSON.stringify(alignment, null, 2) }, { name: base + '_來源清單.json', data: JSON.stringify(receipt, null, 2) }];
-    } finally { outStore?.destroy(); exportBusy = false; buttons.forEach(b => { b.disabled = false; }); }
+      const entries = [{ name: base + '.wav', data: blob }, { name: base + '_轉錄時間對照.json', data: JSON.stringify(alignment, null, 2) }, { name: base + '_來源清單.json', data: JSON.stringify(receipt, null, 2) }];
+      text('exportstatus', 'exportPacking');
+      // Give the browser a chance to dispatch a pending cancel click before
+      // a synchronous ZIP assembly hands the file to the download manager.
+      await deliver(entries, async () => {
+        await new Promise(resolve => setTimeout(resolve, 0));
+        check();
+      });
+      // Importing another case during packaging must not append to its history.
+      if (history === exportHistory) { exportHistory = [...history, alignment].slice(-100); saveExtra(); }
+      text('exportstatus', 'exportReady');
+    } finally {
+      outStore?.destroy(); exportBusy = false;
+      cancel.hidden = true; cancel.disabled = false; cancel.onclick = null;
+      buttons.forEach(b => { b.disabled = false; });
+    }
   }
-  async function bundleEntries(ch) { return audioEntries(ch, W0, W1); }
+  async function bundleEntries(ch, deliver) { return downloadAudio(ch, W0, W1, false, deliver); }
   // 聽寫 CSV 每句附上句子開始時的船況（同播放列下方那一列）：欄名與各句的值。
   const shipState = {
     headers: () => {
@@ -2003,17 +2081,19 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
       return [...items.map(x => x[2]), ...items.filter(x => x[0] !== 'alerts').map(x => reportInfo(x[3], t) || '—')];
     }
   };
-  let downloadBusy = false;
-  async function downloadAudio(ch, start, end, enhanced = false) {
-    if (downloadBusy) throw uiError('downloadBusy');
-    downloadBusy = true;
+  async function downloadAudio(ch, start, end, enhanced = false, deliver) {
+    if (exportBusy) throw uiError('exportBusy');
     try {
-      const entries = await audioEntries(ch, start, end, enhanced);
-      text('exportstatus', 'exportPacking');
-      downloadArchive(NAME + '_' + ch + '_音檔與時間對照.zip', await VDRProject.zipEntries(entries));
-      text('exportstatus', 'exportReady');
-    } catch (e) { html('exportstatus', () => esc(tr('exportFailed', { message: errorText(e) }))); throw e; }
-    finally { downloadBusy = false; }
+      await audioEntries(ch, start, end, enhanced, deliver || (async (entries, check) => {
+        const zip = await VDRProject.zipEntries(entries);
+        await check();
+        downloadArchive(NAME + '_' + ch + '_音檔與時間對照.zip', zip);
+      }));
+    } catch (e) {
+      if (e.uiKey === 'exportCancelled') text('exportstatus', 'exportCancelled');
+      else html('exportstatus', () => esc(tr('exportFailed', { message: errorText(e) })));
+      throw e;
+    }
   }
   async function exportWav(ch) { return downloadAudio(ch, W0, W1); }
   $('exportRange').onclick = () => {

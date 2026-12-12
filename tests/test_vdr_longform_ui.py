@@ -181,12 +181,30 @@ def test_clip_verification_checks_pcm_length_and_output_digest(tmp_path):
         audio.setframerate(8000)
         audio.writeframes(bytes(16000))
     wav = output.getvalue()
-    receipt = {"kind": "vdr-transcription-export", "audio_sha256": hashlib.sha256(wav).hexdigest()}
+    start = START.isoformat()
+    end = (START + timedelta(seconds=1)).isoformat()
+    receipt = {"kind": "vdr-transcription-export", "audio_sha256": hashlib.sha256(wav).hexdigest(),
+               "source_start_utc": start, "source_end_utc": end}
+    manifest = {"output_wav_sha256": receipt["audio_sha256"], "window_utc": [start, end]}
     archive = tmp_path / "synthetic.zip"
-    with zipfile.ZipFile(archive, "w") as target:
-        target.writestr("synthetic.wav", wav)
-        target.writestr("synthetic_轉錄時間對照.json", json.dumps(receipt))
+
+    def write_clip(source, data=wav):
+        with zipfile.ZipFile(archive, "w") as target:
+            target.writestr("synthetic.wav", data)
+            target.writestr("synthetic_轉錄時間對照.json", json.dumps(receipt))
+            if source is not None:
+                target.writestr("synthetic_來源清單.json", json.dumps(source))
+
+    write_clip(manifest)
     checked = inspect_clip(archive, 1)
     assert checked["duration"] == 1 and checked["rate"] == 8000
     with pytest.raises(AssertionError):
         inspect_clip(archive, 2)
+    for invalid in (None, {**manifest, "window_utc": [end, start]},
+                    {**manifest, "output_wav_sha256": "0" * 64}):
+        write_clip(invalid)
+        with pytest.raises(AssertionError):
+            inspect_clip(archive, 1)
+    write_clip(manifest, wav[:-1] + b"\x01")
+    with pytest.raises(AssertionError):
+        inspect_clip(archive, 1)

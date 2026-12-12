@@ -159,6 +159,115 @@ def test_primary_map_composer_and_save_are_visible_without_modes_or_consent():
     assert "@media (max-width:1000px)" in source and "grid-template-columns:1fr" in source
 
 
+def test_newer_file_selection_wins_while_first_handle_is_still_reading():
+    result = in_workbench(r"""
+(async()=>{
+ const selected=text=>({name:text+'.json',text:async()=>{
+  const data=doc();data.state.A1[0].text=text;return JSON.stringify(data);
+ }});
+ let release;
+ window.showOpenFilePicker=async()=>[{getFile:()=>new Promise(resolve=>release=resolve)}];
+ const first=$('loadP').onclick();await settle();
+ window.showOpenFilePicker=async()=>[{getFile:async()=>selected('newer')}];
+ await $('loadP').onclick();release(selected('older'));await first;
+ const name=$('projectImportFilename').textContent;
+ $('projectImportReplace').onclick();
+ console.log(JSON.stringify({name,text:editor.state().A1[0].text,alerts}));
+})();
+""")
+    assert result == {"name": "newer.json", "text": "newer", "alerts": []}
+
+
+def test_replacing_project_during_pending_write_aborts_before_old_handle_commit():
+    result = in_workbench(r"""
+(async()=>{
+ let release,aborts=0,closes=0;
+ global.showSaveFilePicker=async()=>({name:'old.json',createWritable:async()=>({
+  write:()=>new Promise(resolve=>release=resolve),abort:async()=>aborts++,close:async()=>closes++})});
+ type('original');key();const pending=$('saveP').onclick();await settle();await settle();
+ await load(doc());release();await pending;
+ console.log(JSON.stringify({text:editor.state().A1[0].text,aborts,closes,dirty:editor.dirty(),alerts}));
+})();
+""")
+    assert result == {"text": "loaded", "aborts": 1, "closes": 0, "dirty": False, "alerts": []}
+
+
+def test_shared_receipt_never_expanded_in_editor_dirty_checks():
+    result = in_workbench(r"""
+(async()=>{
+ const data=doc();data.srt_sources=[{metadata:'x'.repeat(8192)}];
+ data.state.C1=Array.from({length:256},(_,i)=>({...cue,id:i+2,start:i,end:i+1,srt_source_ref:0}));
+ data.uid=258;
+ const stringify=JSON.stringify;
+ let maximum=0;
+ JSON.stringify=function(...args){
+  const text=stringify.apply(this,args);maximum=Math.max(maximum,text?.length||0);return text;
+ };
+ await load(data);const clean=!editor.dirty();
+ editor.state().C1[255].text='updated';editor.changed();
+ const cache=JSON.parse(storage.get('bound-key'));
+ console.log(stringify({clean,dirty:editor.dirty(),text:cache.state.C1[255].text,
+  sources:cache.srt_sources.length,maximum,alerts}));
+})();
+""")
+    assert result["clean"] and result["dirty"] and result["text"] == "updated"
+    assert result["sources"] == 1 and result["maximum"] < 100_000 and not result["alerts"]
+
+
+def test_elapsed_editor_inputs_round_rollover_and_reject_invalid_ranges():
+    result = in_workbench(r"""
+(async()=>{
+ const data=doc();data.state.A1[0]={...cue,start:59.999,end:180};await load(data);selectCue(1);
+ const edit=value=>{$('ts').value=value;$('ts').events.change({target:$('ts')});};
+ const initial=$('ts').value;
+ const attempts=['1:02:03:04','1::03','00:60.00','1e2','0x20','3155760001','-3155760001'];
+ const starts=attempts.map(value=>{edit(value);return editor.state().A1[0].start;});
+ edit('-00:01,25');const negative=[editor.state().A1[0].start,$('ts').value];
+ edit('00:01:02.125');
+ console.log(JSON.stringify({initial,starts,negative,valid:editor.state().A1[0].start,alerts}));
+})();
+""")
+    assert result["initial"] == "01:00.00" and result["starts"] == [59.999] * 7
+    assert result["negative"] == [-1.25, "-00:01.25"]
+    assert result["valid"] == 62.125 and not result["alerts"]
+
+
+def test_reviewed_textarea_survives_automatic_save_and_selection_stays_intact():
+    result = in_row_workbench(r"""
+(async()=>{
+ const data=doc();data.state.A1[0].orig='loaded';await load(data);
+ const target=subtitleText(1);document.activeElement=target;rowEvent('focusin',target);
+ const timers=[];global.setTimeout=(fn,delay)=>{if(delay===250)timers.push(fn);return timers.length;};
+ target.value='updated';target.selectionStart=2;target.selectionEnd=5;
+ rowEvent('input',target);timers.pop()();
+ const stored=JSON.parse(storage.get('bound-key')).state.A1[0];
+ console.log(JSON.stringify({same:target===subtitleText(1),selection:[target.selectionStart,target.selectionEnd],
+  text:stored.text,status:stored.st,alerts}));
+})();
+""", r"""
+const htmlProperty=Object.getOwnPropertyDescriptor(Element.prototype,'innerHTML');
+Object.defineProperty(Element.prototype,'innerHTML',{get:htmlProperty.get,set(value){
+ if(this.tx)this.tx.parentNode=null;delete this.tx;htmlProperty.set.call(this,value);
+}});
+""")
+    assert result == {"same": True, "selection": [2, 5], "text": "updated", "status": 0, "alerts": []}
+
+
+def test_unchanged_case_skips_repeated_cache_writes_but_retries_after_failure():
+    result = in_workbench(r"""
+(async()=>{
+ let writes=0;
+ localStorage.setItem=(key,value)=>{if(++writes===2)throw Error('quota');storage.set(key,value);};
+ await load(doc());editor.changed();const initial=writes;
+ editor.state().A1[0].text='updated';editor.changed();const failed=!editor.caching();
+ editor.changed();editor.changed();
+ const cached=JSON.parse(storage.get('bound-key')).state.A1[0].text;
+ console.log(JSON.stringify({initial,writes,failed,ok:editor.caching(),cached,alerts}));
+})();
+""")
+    assert result == {"initial": 1, "writes": 3, "failed": True, "ok": True, "cached": "updated", "alerts": []}
+
+
 def test_open_waveform_block_lives_under_map_not_above_subtitle_list():
     source = Path(SRC, "app.html").read_text(encoding="utf-8")
     markup = WorkbenchMarkup()

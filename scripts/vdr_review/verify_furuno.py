@@ -109,6 +109,63 @@ def finish_load(page) -> str:
     return summary
 
 
+def verify_radar_visibility(page, t0: int) -> dict:
+    """Paused seeks should decode only visible thumbnails, including on reopening."""
+    grid = page.locator("#radarGrid img")
+    grid.evaluate_all("""images => images.forEach(img => {
+      const decode = img.decode.bind(img);
+      img.dataset.calls = '0';
+      img.decode = () => { img.dataset.calls = String(+img.dataset.calls + 1); return decode(); };
+    })""")
+    page.locator("#radarTabs [data-k='0']").click()
+    seek(page, t0 + 20000)
+    page.wait_for_function("document.querySelector('#radarState_radar0_0').innerText.includes('24.250')")
+    single = grid.evaluate_all("images => images.map(img => +img.dataset.calls)")
+    page.locator("#radarDetails > summary").click()
+    seek(page, t0 + 54000)
+    collapsed = grid.evaluate_all("images => images.map(img => +img.dataset.calls)")
+    grid.evaluate_all("images => images.forEach(img => { delete img.decode; delete img.dataset.calls; })")
+    page.locator("#radarDetails > summary").click()
+    page.wait_for_function("document.querySelector('#radarState_radar0_0').innerText.includes('09.250')")
+    page.locator("#radarTabs [data-k='all']").click()
+    page.wait_for_function("document.querySelector('#radarState_radar1_1').innerText.includes('23:59:12')")
+    assert [u["width"] for u in radar_ready(page, 2)] == [96, 96]
+    return {"single_decodes": single, "collapsed_decodes": [a - b for a, b in zip(collapsed, single)]}
+
+
+def verify_corrected_window(page, t0: int) -> dict:
+    """The same source window can span midnight or move entirely to the next day."""
+    def correct(seconds):
+        page.locator("#tcbtn").click()
+        page.locator("#tcofs").fill(str(seconds))
+        page.locator("#tcbasis").fill("synthetic clock")
+        page.locator("#tcok").click()
+
+    def jump(value):
+        page.locator("#go").fill(value)
+        page.locator("#gobtn").click()
+        page.wait_for_function("!__vdrReview.player.seeking")
+        return round(page.evaluate("__vdrReview.W0 + __vdrReview.player.currentTime * 1000") - t0)
+
+    seek(page, t0 + 65000)
+    assert page.locator("#digitalNow button").count() == 2
+    assert page.locator("#rawBody button.etime").count() > 0
+    correct(70)
+    # The two changes are now outside the window, even though no new state arrived.
+    assert page.locator("#digitalCount").inner_text() == "（0 次）"
+    buttons = page.locator("#digitalNow button").count()
+    rejected = jump("23:59:50")  # Corrected window spans two dates; a date is required.
+    correct(120)
+    accepted = jump("00:00:32")  # The whole window now belongs to the next day.
+    # Historical sentences remain visible with a date, but cannot jump to an unrelated recording edge.
+    raw_buttons = page.locator("#rawBody button.etime").count()
+    dated = bool(re.search(r"\d{4}-\d\d-\d\d 23:59:", page.locator("#rawBody").inner_text()))
+    page.locator("#tcbtn").click()
+    page.locator("#tcclr").click()
+    return {"outside_buttons": buttons, "raw_outside_buttons": raw_buttons, "dated_raw": dated,
+            "cross_day_position_ms": rejected, "next_day_position_ms": accepted}
+
+
 def synthetic(browser, html: Path, out: Path) -> dict:
     root = out / "fixture"
     made = FX.make_extract(root)
@@ -126,6 +183,8 @@ def synthetic(browser, html: Path, out: Path) -> dict:
     context, page, evidence = open_page(browser, html, True)
     result = {"fixture_blocks": len(made["blocks"]), "ok": False}
     try:
+        # Place the synthetic first block at 23:58:20 without changing its UTC timestamps.
+        page.locator("#tz").evaluate("n => { n.value = '9.75'; n.dispatchEvent(new Event('change')); }")
         page.locator("#fdir").set_input_files(made["folder"])
         summary = finish_load(page)
         assert "FURUNO Live Player" in summary and "6 個 15 秒區塊" in summary, summary
@@ -159,6 +218,7 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         result["navigation"] = [page.locator(s).text_content() for s in ("#vsog", "#vhdg")]
         assert "8.0" in result["navigation"][0] and "45.0" in result["navigation"][1], result["navigation"]
         assert page.locator("#radarDetails").is_visible() and page.locator("#digitalDetails").is_visible()
+        page.locator("#radarTabs [data-k='all']").click()
         # 20 s in: radar 1 shows its first frame (4.25 s), radar 2 its "No Input" frame (block end, 15 s).
         seek(page, t0 + 20000)
         units = radar_ready(page, 2)
@@ -305,6 +365,13 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         assert "Event sequence" in page.locator("#eventDetails summary").inner_text() and "Manual → Autopilot (heading)" in page.locator("#eventList").inner_text()
         assert page.locator("#eventList tr.cur").count() == 1, "event highlight kept after a language switch"
         page.locator("#uiLanguage").select_option("zh-TW")
+        visibility = result["radar_visibility"] = verify_radar_visibility(page, t0)
+        window = result["corrected_window"] = verify_corrected_window(page, t0)
+        assert visibility == {"single_decodes": [1, 0], "collapsed_decodes": [0, 0]}, (visibility, window)
+        assert window["outside_buttons"] == 0, window
+        assert window["raw_outside_buttons"] == 0 and window["dated_raw"], window
+        assert abs(window["cross_day_position_ms"] - 65000) < 2, window
+        assert abs(window["next_day_position_ms"] - 12000) < 2, window
         enable_virtual_project_file(page)
         project = save_project(page)
         assert re.fullmatch(r"[0-9a-f]{64}", project["recording_id"]), project.get("recording_id")

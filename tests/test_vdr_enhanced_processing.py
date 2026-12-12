@@ -15,7 +15,7 @@ pytestmark = pytest.mark.skipif(not NODE, reason="node is not installed")
 def run_export(duration, rate=8000, enhanced=True, silent=False):
     app = (SRC / "app.js").read_text(encoding="utf-8")
     start = app.index("  let exportBusy = false;")
-    end = app.index("  async function bundleEntries(ch)", start)
+    end = app.index("  async function bundleEntries(", start)
     script = r"""
 const crypto=require('node:crypto');
 const DSP=require(SRC+'/dsp.js'), VDRMedia=require(SRC+'/media.js');
@@ -25,7 +25,7 @@ const total=Math.round(rate*duration), source=Int16Array.from({length:total},(_,
  100*Math.sin(2*Math.PI*50*i/rate)));
 const sha=b=>crypto.createHash('sha256').update(Buffer.from(b)).digest('hex');
 const originalHash=sha(Buffer.from(source.buffer));
-const sha256=async b=>sha(Buffer.from(await b.arrayBuffer()));
+const VDRProject=require(SRC+'/project.js');
 const buttons={}, $=id=>buttons[id]||(buttons[id]={disabled:false});
 let pauses=0,destroyed=0,read=[];
 const clearArchive=()=>{},au={pause(){pauses++}},text=()=>{},decodeChannel=()=>{throw Error('Unexpected decoder')};
@@ -65,7 +65,8 @@ function replay(processing){
 }
 (async()=>{
  try{
-  const entries=await audioEntries('A1',sourceStart,sourceStart+duration*1000,ENHANCED);
+  let entries;
+  await audioEntries('A1',sourceStart,sourceStart+duration*1000,ENHANCED,async(items,check)=>{await check();entries=items;});
   const actual=Buffer.from(await entries[0].data.arrayBuffer());
   const alignment=JSON.parse(entries[1].data),receipt=JSON.parse(entries[2].data);
   const oldParts=[Buffer.from(DSP.wavHeader(total,rate))];

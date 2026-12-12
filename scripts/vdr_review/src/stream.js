@@ -33,7 +33,8 @@ async function digest(buffer) {
   return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('');
 }
 
-function createStore({ audio, W0, W1, decodeG726, onUpdate = () => {}, maxCacheBytes = DEFAULT_CACHE_BYTES }) {
+function createStore({ audio, W0, W1, decodeG726, onUpdate = () => {}, maxCacheBytes = DEFAULT_CACHE_BYTES,
+  collectEnvelopes = true }) {
   const duration = (W1 - W0) / 1000;
   if (!Number.isFinite(duration) || duration <= 0) throw coreError('stream.time');
   if (!Number.isSafeInteger(maxCacheBytes) || maxCacheBytes < 0) throw coreError('stream.cache');
@@ -45,7 +46,7 @@ function createStore({ audio, W0, W1, decodeG726, onUpdate = () => {}, maxCacheB
   let decodedRecords = 0, cacheHits = 0, maxReadSeconds = 0, activeDecoders = 0, peakActiveDecoders = 0;
   let envelopeRequests = 0, envelopeDecodedRecords = 0, envelopeReusedRecords = 0;
   let envelopeCancelledRequests = 0, activeEnvelopeRequests = 0;
-  const envRate = root.DSP.ENV_RATE;
+  const envRate = root.DSP.ENV_RATE, envLength = collectEnvelopes ? Math.ceil(duration * envRate) : 0;
   for (const ch of Object.keys(audio).sort()) {
     const files = audio[ch].slice().sort((a, b) => a.start - b.start || a.path.localeCompare(b.path));
     if (!files.length) continue;
@@ -90,8 +91,8 @@ function createStore({ audio, W0, W1, decodeG726, onUpdate = () => {}, maxCacheB
     if (!list.length) continue;
     records[ch] = list;
     const sources = list.map(r => r.source);
-    channels[ch] = { rate, codec, env: new Uint8Array(Math.ceil(duration * envRate)),
-      envKnown: new Uint8Array(Math.ceil(duration * envRate)), sources, decoder: [],
+    channels[ch] = { rate, codec, env: new Uint8Array(envLength),
+      envKnown: new Uint8Array(envLength), sources, decoder: [],
       qa: { gaps: [], overlaps: [], bad: [], indexedOnly: true, pending_records: list.length } };
     envOwners[ch] = new Uint32Array(channels[ch].env.length);
     refreshQA(ch);
@@ -122,7 +123,13 @@ function createStore({ audio, W0, W1, decodeG726, onUpdate = () => {}, maxCacheB
     });
   }
   function updateEnvelope(ch, r, decoded) {
-    const c = channels[ch], lead = leadOf(ch, r), pcm = decoded.subarray(lead), env = root.DSP.envelope(pcm, c.rate);
+    // Export stores only need the PCM. A playback store keeps waveform bins
+    // after PCM eviction, but must recalculate if a lead or boundary changed.
+    if (!collectEnvelopes) return;
+    const c = channels[ch], lead = leadOf(ch, r);
+    if (r.envLead === lead && r.envSamples === decoded.length) return;
+    const env = root.DSP.envelope(decoded.subarray(lead), c.rate);
+    r.envLead = lead; r.envSamples = decoded.length;
     // Seeks can decode records out of order. Index rank preserves the same
     // last-record-wins overlap rule even after an earlier record is re-decoded.
     const start = Math.round((r.offset + lead) / c.rate * envRate);
@@ -250,7 +257,7 @@ function createStore({ audio, W0, W1, decodeG726, onUpdate = () => {}, maxCacheB
     const a = Math.round(start * c.rate), b = Math.round(end * c.rate);
     if (b <= a) throw coreError('media.emptyClip');
     maxReadSeconds = Math.max(maxReadSeconds, (b - a) / c.rate);
-    const pcm = new Int16Array(b - a), intervals = [], receipts = [], sources = [];
+    const pcm = new Int16Array(b - a), intervals = [], receipts = [], sources = [], copies = [];
     for (const r of records[ch]) {
       if (r.offset + leadOf(ch, r) >= b || r.offset + r.samples <= a) continue;
       checkSignal(signal);
@@ -259,6 +266,13 @@ function createStore({ audio, W0, W1, decodeG726, onUpdate = () => {}, maxCacheB
       const from = Math.max(a, r.offset + leadOf(ch, r)), to = Math.min(b, r.offset + r.samples);
       if (to <= from) continue;
       pcm.set(decoded.subarray(from - r.offset, to - r.offset), from - a);
+      copies.push([r, from, to]);
+      intervals.push([(from - a) / c.rate, (to - a) / c.rate]);
+      receipts.push(r.receipt); sources.push(r.source);
+    }
+    // A cancelled or failed read never returns its PCM. Commit the coverage
+    // only after every source in this range has been processed successfully.
+    for (const [r, from, to] of copies) {
       // Track actual copies, excluding padding and undecodable lead samples.
       // Merge repeat reads of a source, but keep overlaps between sources.
       const used = r.copied;
@@ -269,8 +283,6 @@ function createStore({ audio, W0, W1, decodeG726, onUpdate = () => {}, maxCacheB
         used.splice(i, 1);
       }
       used.push([lo, hi]);
-      intervals.push([(from - a) / c.rate, (to - a) / c.rate]);
-      receipts.push(r.receipt); sources.push(r.source);
     }
     return { pcm, rate: c.rate, start: a / c.rate, end: b / c.rate,
       qa: { ...coverage(intervals, pcm.length / c.rate), bad: c.qa.bad.slice() }, decoder: receipts, sources };
@@ -298,7 +310,7 @@ function createStore({ audio, W0, W1, decodeG726, onUpdate = () => {}, maxCacheB
     assertAlive();
     const names = requestedChannels == null ? Object.keys(channels)
       : typeof requestedChannels === 'string' ? [requestedChannels] : requestedChannels;
-    if (!Array.isArray(names) || names.some(ch => typeof ch !== 'string' || !channels[ch]))
+    if (!collectEnvelopes || !Array.isArray(names) || names.some(ch => typeof ch !== 'string' || !channels[ch]))
       throw coreError('stream.waveChannel');
     if (!Number.isFinite(startSec) || !Number.isFinite(endSec) || endSec <= startSec)
       throw coreError('stream.waveTime');
@@ -379,7 +391,9 @@ function createPlayer({ element, store, channel, status = () => {}, onUpdate = (
     onUpdate(api);
   }
   function globalTime() {
-    return loading || !current ? anchor : clamp(current.start + (element.currentTime || 0));
+    if (loading || !current) return anchor;
+    if (current.end === store.duration && (element.ended || element.currentTime >= current.pcmDuration)) return store.duration;
+    return clamp(current.start + (element.currentTime || 0));
   }
   function revoke(part) { if (part?.url) root.URL.revokeObjectURL(part.url); }
   function clearNext() {
@@ -398,7 +412,11 @@ function createPlayer({ element, store, channel, status = () => {}, onUpdate = (
     const result = await store.readRange(ch, start, Math.min(store.duration, start + chunkSeconds), { signal });
     if (dead || signal?.aborted) return null;
     const blob = new root.Blob([root.DSP.wavHeader(result.pcm.length, result.rate), result.pcm], { type: 'audio/wav' });
-    return { channel: ch, start: result.start, end: result.end, url: root.URL.createObjectURL(blob) };
+    // A shared timeline can end between two samples of the active channel.
+    // Do not preload an empty sub-sample tail after its final playable sample.
+    const end = Math.round(result.end * result.rate) === Math.round(store.duration * result.rate)
+      ? store.duration : result.end;
+    return { channel: ch, start: result.start, end, pcmDuration: result.pcm.length / result.rate, url: root.URL.createObjectURL(blob) };
   }
   function preload() {
     if (dead || loading || !current || current.end >= store.duration || preloadPromise || next) return;
@@ -441,8 +459,15 @@ function createPlayer({ element, store, channel, status = () => {}, onUpdate = (
     const signal = loadController.signal;
     anchor = target; loading = true; error = null; nativeSeekReason = reason;
     element.pause(); emit('seeking', reason); emit('timeupdate'); status(ui('stream.preparing'), { key: 'core.stream.preparing', params: {} });
-    const start = target >= store.duration ? Math.max(0, store.duration - chunkSeconds)
-      : Math.floor(target / chunkSeconds) * chunkSeconds;
+    const rate = store.channels[ch].rate;
+    const start = Math.round(target * rate) >= Math.round(store.duration * rate) ? Math.max(0, store.duration - chunkSeconds)
+      : reason === 'buffer' ? target : Math.floor(target / chunkSeconds) * chunkSeconds;
+    // With slow storage, the previous chunk may end before its preload
+    // finishes. Join that read instead of aborting and starting it over.
+    if (preloadPromise && current?.channel === ch && target >= current.end && target < current.end + chunkSeconds) {
+      await preloadPromise;
+      if (dead || token !== generation) return;
+    }
     // A previous chunk can end on a sample-rounded boundary; reuse a preloaded
     // chunk by its actual start instead of re-rounding the native timeline.
     let part = null;

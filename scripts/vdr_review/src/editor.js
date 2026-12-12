@@ -38,7 +38,7 @@ function createFileSession(writer){
   async save(name,data){
    if(busy)return {saved:false,busy:true};
    busy=true;const at=revision,started=generation;
-   try{const result=await writer({name,data,handle});
+   try{const result=await writer({name,data,handle,isCurrent:()=>started===generation});
     if(started!==generation)return {...result,superseded:true};
     if(result.saved){handle=result.handle;if(revision===at)savedRevision=at;}
     return result;
@@ -192,29 +192,57 @@ const STATUS=index=>ui(['review.unreviewed','review.reviewed','review.partial','
 const DEFAULT_SPK=['roleCaptain','rolePilot','roleChiefOfficer','roleSecondOfficer','roleThirdOfficer','roleHelmsman','roleBosun','roleEngine','roleVts','roleSignalStation','roleTug','roleOtherVessel','roleUnknown'].map(key=>tr(key));
 const PALETTE=['#1f77b4','#d62728','#2ca02c','#9467bd','#ff7f0e','#8c564b','#e377c2','#17becf','#bcbd22','#7f7f7f','#393b79','#637939','#843c39','#7b4173'];
 const $=id=>document.getElementById(id), list=$('edlist');
-const fmtT=s=>{if(s==null||isNaN(s))return'';const m=Math.floor(s/60),x=s-m*60;return String(m).padStart(2,'0')+':'+x.toFixed(1).padStart(4,'0')};
+// Round the whole duration before splitting it. Never display 00:60 or put
+// the minus sign on just the minutes of a cue before this review window.
+function elapsed(s,digits){
+ if(!Number.isFinite(s))return '';
+ const scale=10**digits,ticks=Math.round(Math.abs(s)*scale),minute=60*scale;
+ return (s<0&&ticks?'-':'')+String(Math.floor(ticks/minute)).padStart(2,'0')+':'+
+  ((ticks%minute)/scale).toFixed(digits).padStart(3+digits,'0');
+}
+const fmtT=s=>elapsed(s,1);
 const fmtFile=s=>{s=T0+s+LT;s=((s%86400)+86400)%86400;const h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=Math.floor(s%60);return String(h).padStart(2,'0')+':'+String(m).padStart(2,'0')+':'+String(x).padStart(2,'0')};
 const fmtDate=(s,offset=0)=>new Date((T0+s+LT+offset)*1000).toISOString().replace('T',' ').slice(0,23)+' UTC'+(LT>=0?'+':'')+(LT/3600);
-const fmtT2=s=>{const m=Math.floor(s/60),x=s-m*60;return String(m).padStart(2,'0')+':'+x.toFixed(2).padStart(5,'0')};
+const fmtT2=s=>elapsed(s,2);
 const OFS=()=>(ctx.ofs?ctx.ofs():0),GAPS=ch=>(ctx.gaps?ctx.gaps(ch):[]);
 const PENDING=ch=>(ctx.pending?ctx.pending(ch):0),KNOWN=ch=>(ctx.envKnown?ctx.envKnown(ch):null);
 function rangeKnown(ch,start,end){const known=KNOWN(ch),R=ENVD.rate;if(!known)return !PENDING(ch);
  for(let k=Math.max(0,Math.floor(start*R));k<Math.min(known.length,Math.ceil(end*R));k++)if(!known[k])return false;return true;}
 const fmtLT=s=>{s=T0+s+OFS()+LT;s=((s%86400)+86400)%86400;const h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=Math.floor(s%60);return String(h).padStart(2,'0')+':'+String(m).padStart(2,'0')+':'+String(x).padStart(2,'0')};
-const parseT=v=>{v=String(v).trim().replace(',','.');const p=v.split(':').map(Number);if(!v||p.some(isNaN))return null;return p.length===3?p[0]*3600+p[1]*60+p[2]:p.length===2?p[0]*60+p[1]:p[0]};
+function parseT(value){
+ const input=String(value).trim().replace(',','.');
+ if(!/^[+-]?(?:\d+:){0,2}(?:\d+(?:\.\d*)?|\.\d+)$/.test(input))return null;
+ const fields=input.replace(/^[+-]/,'').split(':').map(Number);
+ if(fields.slice(1).some(n=>n>=60))return null;
+ const seconds=fields.reduce((total,n)=>total*60+n,0);
+ return seconds>3155760000?null:input.startsWith('-')?-seconds:seconds;
+}
 const srtT=s=>{const ms=Math.max(0,Math.round(s*1000)),h=Math.floor(ms/3600000),m=Math.floor(ms%3600000/60000),x=Math.floor(ms%60000/1000),r=ms%1000;return [h,m,x].map(n=>String(n).padStart(2,'0')).join(':')+','+String(r).padStart(3,'0')};
 const esc=s=>String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
 let uid=1,state={},spks=DEFAULT_SPK.slice(),spkColor={};
 let wvPage=null,flashUntil=0,applying=false,previousProject=null,cacheOK=true,cacheOff=false,leaving=false,migrationInfo=null,importHistory=[];
 const files=createFileSession(args=>VDRProject.saveProject(args));
-let lastState={},lastContent='',fileMessage=()=>ui('review.unsaved'),flashContent=null;
+let lastState={},lastContent='',cacheWritten=false,fileMessage=()=>ui('review.unsaved'),flashContent=null;
 // Bind only editor-owned UI leaves. Updating a locale must never replace a cue
 // textarea, commit a composer draft, or touch its selection/IME target.
 const localizedText=new Map();
 function ownText(node,get){const read=typeof get==='function'?get:()=>get;localizedText.set(node,read);node.textContent=read();return node;}
 function staticText(node,key){return ownText(node,()=>tr(key));}
 function textSpan(parent,key){const n=document.createElement('span');parent.appendChild(n);return staticText(n,key);}
-const content=()=>JSON.stringify({state,spks,uid,spkColor,extra:ctx.extra.get(),import_history:importHistory});
+// Dirty/preview comparisons also need compact sources. Serializing the expanded
+// state directly can multiply one receipt by hundreds of thousands of cues.
+function content(){
+ const sources=new Map(),channels={};
+ for(const [ch,arr] of Object.entries(state)){
+  channels[ch]=arr.map(c=>{
+   const source=c.srt_source;
+   if(!source||typeof source!=='object')return c;
+   if(!sources.has(source))sources.set(source,sources.size);
+   return {...c,srt_source:undefined,srt_source_ref:sources.get(source)};
+  });
+ }
+ return JSON.stringify({state:channels,sources:[...sources.keys()],spks,uid,spkColor,extra:ctx.extra.get(),import_history:importHistory});
+}
 function status(){
  $('edsave').title=tr(cacheOff?'cacheOffHelp':cacheOK?'cacheHelp':'cacheFailureHelp');
  if(Date.now()<flashUntil)return;
@@ -234,8 +262,8 @@ function projectPayload(){return {version:4,tool:'VDR核聽工具',
 function project(){return VDRProject.createProject(projectPayload());}
 let pendingWrite=null,typingCue=null,writingIME=false,unsynced=false;
 function flushTyping(){
- typingCue=null;
  if(unsynced)save();
+ typingCue=null;
 }
 function queueTyping(){
  files.changed();
@@ -249,10 +277,13 @@ function save({restoring=false}={}){if(applying)return;
  unsynced=false;
  if(pendingWrite!==null){clearTimeout(pendingWrite);pendingWrite=null;}
  const reset=restoring?[]:invalidateReviewedChanges(lastState,state),now=content();
- if(now!==lastContent){files.changed();lastContent=now;}
- lastState=reviewSnapshot();
- if(!cacheOff)try{localStorage.setItem(KEY,VDRProject.serializeProject(projectPayload()));cacheOK=true;}catch(e){cacheOK=false;}
- for(const c of reset)updRow(c);if(reset.length){updTool();drawStrip();}
+ if(now!==lastContent){files.changed();lastContent=now;lastState=reviewSnapshot();cacheWritten=false;}
+ // Blur, explicit save and export may follow the same timer. A failed write
+ // remains eligible for retry even when the transcript has not changed.
+ if(!cacheOff&&!cacheWritten)try{localStorage.setItem(KEY,VDRProject.serializeProject(projectPayload()));cacheWritten=cacheOK=true;}catch(e){cacheOK=false;}
+ // The input handler already updated the badge. Replacing innerHTML here
+ // would destroy the active textarea, selection and its native undo stack.
+ for(const c of reset)if(c!==typingCue)updRow(c);if(reset.length){updTool();drawStrip();}
  status();ctx.onChange?.();
 }
 const shifted=ReviewState.shiftState;
@@ -361,6 +392,15 @@ list.addEventListener('input',e=>{
  if(!c||e.target.value===c.text)return;
  if(typingCue!==c){snapCue(c);typingCue=c;}
  c.text=e.target.value;
+ if(c.orig&&row.querySelector){
+  let original=row.querySelector('.eorig');
+  if(!original&&c.orig!==c.text){
+   original=document.createElement('div');original.className='eorig';
+   const label=document.createElement('span');label.dataset.i18n='editor.original';label.textContent=tr('original');
+   original.appendChild(label);original.appendChild(document.createTextNode(c.orig));row.appendChild(original);
+  }
+  if(original)original.hidden=c.orig===c.text;
+ }
  // Leave the active textarea (including an IME composition) in place.
  if(c.st===1){
   c.st=0;
@@ -477,7 +517,7 @@ async function clipWav(c,enh){flash(()=>tr('clipBusy'));
   if(end<=start)throw editorError('clipOutside');
   await ctx.exportClip(sel.value,start,end,enh);
   flash(()=>tr(enh?'clipEnhanced':'clipOriginal'));
- }catch(err){flash(()=>tr('clipFailed',{message:errorText(err)}));}}
+ }catch(err){flash(()=>err.uiKey==='exportCancelled'?errorText(err):tr('clipFailed',{message:errorText(err)}));}}
 function act(a){finishCompose();flushTyping();const c=find(active);if(!c&&a!=='add'){flash(()=>ui('action.chooseCue'));return}if(a==='clip'||a==='clipE'){clipWav(c,a==='clipE');return}const arr=cues(),i=arr.indexOf(c),now=au.currentTime;
  if((c?.timing_review&&['split','dup','merge','mergeP','auto','rep','trim','extract','wsplit'].includes(a))||
     (a==='merge'&&arr[i+1]?.timing_review)||(a==='mergeP'&&arr[i-1]?.timing_review)){
@@ -789,7 +829,8 @@ $('exSrt').onclick=()=>{finishCompose();flushTyping();dl(ctx.NAME+'_'+sel.value+
 $('exCsv').onclick=()=>{finishCompose();flushTyping();dl(ctx.NAME+tr('csvSuffix'),csvText(),'text/csv');};
 $('saveP').onclick=async()=>{finishCompose();save();
  try{const result=await files.save(projectName(),projectPayload());
-  if(result.superseded)flash(()=>tr('saveSuperseded'));
+  if(result.interrupted)flash(()=>tr('saveInterrupted',{recover:tr('recover')}));
+  else if(result.superseded)flash(()=>tr('saveSuperseded'));
   else if(result.saved){const name=result.handle.name||projectName();fileMessage=()=>tr('savedFile',{name});flash(()=>files.dirty()?tr('savedEarlier'):tr('savedSameFile',{message:fileMessage()}));}
   else if(result.cancelled)flash(()=>tr('saveCancelled'));
   else if(result.downloaded)flash(()=>tr('saveDownload'));
@@ -797,15 +838,18 @@ $('saveP').onclick=async()=>{finishCompose();save();
  }catch(e){flash(()=>tr('saveFailed',{message:errorText(e)}));}
  status();};
 $('exBundle').onclick=async()=>{finishCompose();save();const button=$('exBundle');button.disabled=true;flash(()=>tr('bundleBusy'));
- try{const d=VDRProject.serializeProject(projectPayload()),ch=sel.value,csv=csvText(),srt=srtText(),entries=await ctx.bundleEntries(ch);
+ try{const d=VDRProject.serializeProject(projectPayload()),ch=sel.value,csv=csvText(),srt=srtText();
   const readme=tr('bundleNotes');
-  const blob=await VDRProject.zipEntries([
+  const name=ctx.NAME+tr('bundleSuffix'),filesToSend=[
    {name:projectName(),data:d},
    {name:tr('bundleCsv'),data:'\uFEFF'+csv},
    {name:ch+tr('srtSuffix'),data:'\uFEFF'+srt},
-   {name:tr('bundleReadme'),data:'\uFEFF'+readme},...entries]);
-  (ctx.downloadArchive || dlBlob)(ctx.NAME+tr('bundleSuffix'),blob);flash(()=>tr('bundleDone'));
- }catch(e){flash(()=>tr('bundleFailed',{message:errorText(e)}));}finally{button.disabled=false;}};
+   {name:tr('bundleReadme'),data:'\uFEFF'+readme}];
+  await ctx.bundleEntries(ch,async(entries,check)=>{
+   const blob=await VDRProject.zipEntries([...filesToSend,...entries]);
+   await check();(ctx.downloadArchive || dlBlob)(name,blob);
+  });flash(()=>tr('bundleDone'));
+ }catch(e){flash(()=>e.uiKey==='exportCancelled'?errorText(e):tr('bundleFailed',{message:errorText(e)}));}finally{button.disabled=false;}};
 // Validate every field and the source binding before touching the current case.
 function prepareImport(d,allowLegacy=false){const valid=VDRProject.validateImport(d,ctx.recordingId,{allowLegacy});
  const shift=Date.parse(valid.t0_utc)/1000-T0;
@@ -823,7 +867,7 @@ function replaceProject(d,handle=null,keepPrevious=true,source=d){
  if(keepPrevious){previousProject=before;recover.hidden=false;}
  for(const ch of CH)if(!state[ch])state[ch]=[];
  active=null;UNDO.length=0;SUG={};files.replace(handle);fileMessage=()=>tr('loadedFile');
- renderSpk();render();lastState=reviewSnapshot();lastContent=content();save();
+ renderSpk();render();lastState=reviewSnapshot();lastContent=content();cacheWritten=false;save();
 }
 recover.onclick=()=>{if(!previousProject)return;
  if(!confirm(tr('recoverConfirm')))return;
@@ -924,8 +968,9 @@ projectReplace.onclick=()=>{
  }
  catch(e){ownText(projectSummary,()=>tr('loadFailed',{message:errorText(e)}));}
 };
-async function importFile(f,handle=null){
- closeProjectImport();const generation=projectImportGeneration;
+async function importFile(f,handle=null,generation=null){
+ if(generation===null){closeProjectImport();generation=projectImportGeneration;}
+ if(generation!==projectImportGeneration)return;
  try{if(f.size>VDRProject.MAX_PROJECT_BYTES)throw editorError('projectTooLarge');
   const text=await f.text();if(generation!==projectImportGeneration)return;
   if(new Blob([text]).size>VDRProject.MAX_PROJECT_BYTES)throw editorError('projectTooLarge');
@@ -939,13 +984,16 @@ async function importFile(f,handle=null){
    projectDate.value=new Date(T0*1000).toISOString().slice(0,10);legacyTimePreview();}
   else showProjectPreview();
   projectPanel.hidden=false;projectPanel.scrollIntoView({block:'nearest'});
- }catch(e){alert(tr('masterNotLoaded',{message:errorText(e)}));}
+ }catch(e){if(generation===projectImportGeneration)alert(tr('masterNotLoaded',{message:errorText(e)}));}
 }
 $('loadP').onclick=async()=>{
  finishCompose();
  if(typeof window.showOpenFilePicker!=='function'){$('imJson').click();return;}
- try{const [handle]=await window.showOpenFilePicker({multiple:false,types:[{description:tr('masterDescription'),accept:{'application/json':['.json']}}]});await importFile(await handle.getFile(),handle);}
- catch(e){if(e.name!=='AbortError')alert(tr('masterOpenFailed',{message:errorText(e)}));}
+ // Claim the request before awaiting either the picker or a slow file system.
+ closeProjectImport();const generation=projectImportGeneration;
+ try{const [handle]=await window.showOpenFilePicker({multiple:false,types:[{description:tr('masterDescription'),accept:{'application/json':['.json']}}]});
+  if(generation===projectImportGeneration)await importFile(await handle.getFile(),handle,generation);}
+ catch(e){if(generation===projectImportGeneration&&e.name!=='AbortError')alert(tr('masterOpenFailed',{message:errorText(e)}));}
 };
 $('imSrtBtn').onclick=()=>$('imSrt').click();$('imSugBtn').onclick=()=>$('imSug').click();
 for(const m of document.querySelectorAll('details.menu'))m.addEventListener('click',e=>{if(e.target.closest('button'))m.open=false});
@@ -1089,7 +1137,7 @@ $('edreset').onclick=()=>{
 };
 $('exWav').onclick=async()=>{finishCompose();flushTyping();const button=$('exWav');button.disabled=true;flash(()=>tr('audioBusy'));
  try{await ctx.exportWav(sel.value);flash(()=>tr('audioDone'));}
- catch(error){flash(()=>tr('audioFailed',{message:errorText(error)}));}finally{button.disabled=false;}};
+ catch(error){flash(()=>error.uiKey==='exportCancelled'?errorText(error):tr('audioFailed',{message:errorText(error)}));}finally{button.disabled=false;}};
 renderSpk();render();lastState=reviewSnapshot();lastContent=content();status();if(resumed)flash(resumed);
 window.addEventListener('beforeunload',e=>{finishCompose();flushTyping();if(!leaving&&files.dirty()){e.preventDefault();e.returnValue=tr('unloadUnsaved');}});
 window.addEventListener('pagehide',flushTyping);

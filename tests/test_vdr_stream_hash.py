@@ -51,3 +51,34 @@ console.log(JSON.stringify({{text,raw,start}}));
                          encoding='utf-8', check=True)
     result = json.loads(run.stdout)
     assert result['text'] == '2026-01-05 21:00:53.320'
+
+
+def test_wav_builder_hashes_exact_views_once_and_reuses_only_its_immutable_blob():
+    import hashlib
+    import zlib
+
+    code = "const P=require(" + json.dumps(PROJECT) + ");" + r"""
+(async()=>{
+ const b=P.createWavBuilder(), pcm=new Int16Array([20,1,2,-3,1000,50]);
+ b.append(new Uint8Array([12,34,56]));b.append(pcm.subarray(1,5));pcm.fill(0);
+ const {hash,blob}=b.finish();
+ let refused=0;
+ for(const action of [()=>b.append(pcm),()=>b.finish()])try{action()}catch{refused++}
+ blob.stream=()=>{throw Error('unnecessary second pass')};
+ const custom=new Blob(['different']);let reads=0;
+ const read=custom.stream.bind(custom);custom.stream=()=>{reads++;return read()};
+ async function pack(data){
+  const zip=await P.zipEntries([{name:'sample.wav',data,crc:1,crc32:1}]);
+  const v=new DataView(await zip.arrayBuffer());
+  return [v.getUint32(14,true),v.getUint32(40+data.size+16,true)];
+ }
+ console.log(JSON.stringify({hash,refused,original:await pack(blob),again:await pack(blob),
+                            other:await pack(custom),reads}));
+})().catch(e=>{console.error(e);process.exit(1)});
+"""
+    result = json.loads(subprocess.check_output([NODE, '-e', code], encoding='utf-8'))
+    original = bytes([12, 34, 56, 1, 0, 2, 0, 253, 255, 232, 3])
+    assert result['hash'] == hashlib.sha256(original).hexdigest()
+    assert result['original'] == result['again'] == [zlib.crc32(original)] * 2
+    assert result['other'] == [zlib.crc32(b'different')] * 2
+    assert result['reads'] == 1 and result['refused'] == 2

@@ -965,7 +965,7 @@ const nav=VDR.navSeries(records),ownReports=nav.fixes,S={conning:VDR.conningSeri
     script += app_section("function queryMs(", "function navigationLabels(")
     script += app_section("const CV = S.conning", "function conningHTML(")
     script += app_section("const alertSteps =", "let shipLast =")
-    script += app_section("const shipState = {", "let downloadBusy")
+    script += app_section("const shipState = {", "async function downloadAudio(")
     script += """
 console.log(JSON.stringify([shipState.headers(), ...[0,.029,.03,.039,.04,.899,.9,3.999,4].map(t=>shipState.at(t))]));
 """
@@ -976,6 +976,38 @@ console.log(JSON.stringify([shipState.headers(), ...[0,.029,.03,.039,.04,.899,.9
     assert alert[5] == "1" and nofix[0] == "—" and fix[0].startswith("22°30.000")
     assert slow[2:4] == ["—", "—"] and speed[2:4] == ["40.0°", "5.0 kn"]
     assert "input11 HEHDT" in before[7] and "00:00:00.000Z" in before[7] and "0.029 s" in before[7]
+
+
+def test_conning_preserves_quiet_inputs_and_independent_order_answer_times():
+    script = """
+const tr=(k,p)=>k==='conn.orderAnswer'?p.order+' / '+p.answer:k==='conn.age'?p.seconds+'s':p?.value??k;
+const sourceLabel=p=>'input'+p, queryMs=t=>t*1000;
+const base={t:0,port:1,engine:0,n:1,source:'S',order:'O',lever:'01',kind:'order',rpm:19,rpmUnit:'R'};
+const busy=Array.from({length:2200},(_,i)=>({...base,t:1+i,port:2,n:2,rpm:44}));
+const S={conning:{values:{
+ telegraph:[base,...busy,{...base,t:150000,order:'A',lever:'02'}],
+ rpm:[base,...busy,{...base,t:150001,rpm:88}],thruster:[base,...busy],
+ prc:[{...base,lever:55},...busy],wind:[{t:0,ref:'T',angle:11,speed:8,unit:'N'},
+ ...busy.map(x=>({...x,ref:'R',angle:2,speed:2,unit:'M'}))]
+}}};
+"""
+    script += app_section("const CV = S.conning", "function conningHTML(")
+    script += app_section("function reportInfo(", "let shipLast =")
+    script += """
+const atTime=(key,ms)=>conningValue(conningRows.find(row=>row.key===key),ms);
+const when=150000, pair=atTime('telegraph1|0',when);
+console.log(JSON.stringify({prior:atTime('telegraph1|0',when-1).text,current:pair.text,
+ sources:reportInfo(pair.report,150),rpm:atTime('rpm1|S|1',when).text,later:atTime('rpm1|S|1',when+1).text,
+ early:atTime('rpm1|S|1',-1),thruster:atTime('thruster1',when).text,prc:atTime('prc1|1',when).text,
+ wind:atTime('wind',when).text}));
+"""
+    result = run_node(script)
+    assert result["prior"].endswith(" / —") and result["current"].endswith(" / conn.lever.c02")
+    assert "150s" in result["current"] and "input1" in result["sources"]
+    assert "00:00:00.000Z" in result["sources"] and "00:02:30.000Z" in result["sources"]
+    assert result["early"] is None and result["rpm"] == "19.0 rpm" and result["later"] == "88.0 rpm"
+    assert "19 rpm" in result["thruster"] and "55%" in result["prc"]
+    assert "conn.wind.T" in result["wind"] and "conn.wind.R" in result["wind"]
 
 
 def test_ais_candidates_respect_selected_source_and_recompute_after_clock_shift():

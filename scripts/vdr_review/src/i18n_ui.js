@@ -3,6 +3,7 @@
 'use strict';
 const I=typeof module!=='undefined'&&module.exports?require('./i18n.js'):root.VDRI18n;
 const rows={
+ 'ui.exportCancel':['取消匯出','Cancel export','書き出しをキャンセル','取消导出'],
  'ui.archiveRetry':['重新下載剛才的 ZIP','Download the last ZIP again','直前の ZIP を再ダウンロード','重新下载刚才的 ZIP'],
  'ui.archiveExpiry':['連結保留五分鐘，開始下一次音檔匯出時清除。','Link available for five minutes or until the next audio export.','リンクは 5 分間、または次の音声書き出しまで有効です。','链接保留五分钟，开始下一次音频导出时清除。'],
  'ui.radar.clock':['選圖依據','Select frames by','画像の選択基準','选图依据'],

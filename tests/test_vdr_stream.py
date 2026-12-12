@@ -498,3 +498,88 @@ console.log(JSON.stringify([updates,c.qa.pending_records,c.qa.indexedOnly,
  c.decoder.map(d=>d.offset),c.sources.map(d=>d.placement_adjustment_samples)]));
 """)
     assert result == [2, 0, False, [-1024, 479232], [0, 16]]
+
+
+def test_export_skips_all_waveform_allocations_and_filtering_without_changing_pcm_or_coverage():
+    result = run_node("""
+let scans=0;
+const envelope=DSP.envelope;
+global.DSP={...DSP,envelope:(...args)=>{scans++;return envelope(...args)}};
+const audio={A1:[0,1,2,3].map(n=>record(n,n*60,n+3,'A1'))};
+async function read(options) {
+ const st=store([],240,{audio,...options}),hash=crypto.createHash('sha256');
+ const before=scans;
+ for(let i=0;i<240;i+=60)hash.update((await st.readRange('A1',i,i+60)).pcm);
+ const c=st.channels.A1;
+ return {digest:hash.digest('hex'),qa:st.exportCoverage('A1'),sources:c.sources,decoder:c.decoder,
+  scans:scans-before,bins:c.env.byteLength+c.envKnown.byteLength,peak:st.stats().peakCacheBytes};
+}
+console.log(JSON.stringify([await read({}),await read({collectEnvelopes:false,maxCacheBytes:4*1024*1024})]));
+""")
+    normal, export = result
+    assert normal.pop("scans") == 4 and export.pop("scans") == 0
+    assert normal.pop("bins") == 2 * 240 * 20 and export.pop("bins") == 0
+    assert normal.pop("peak") == 6_720_000 and export.pop("peak") == 3_360_000
+    assert normal == export
+    assert all(s["verified"] and s["decoded"] for s in export["sources"])
+
+
+def test_evicted_pcm_reuses_waveform_but_rechecks_source_on_each_reread():
+    result = run_node("""
+let scans=0,reads=0;
+const envelope=DSP.envelope;
+global.DSP={...DSP,envelope:(...args)=>{scans++;return envelope(...args)}};
+const f=record(0),read=f.file.arrayBuffer;
+f.file.arrayBuffer=async()=>{reads++;const bytes=await read();if(reads===3)new Uint8Array(bytes)[50]^=1;return bytes};
+const st=store([f],60,{maxCacheBytes:0});
+for(const t of [0,30])await st.readRange('C1',t,t+1);
+const error=await failure(()=>st.readRange('C1',45,46));
+console.log(JSON.stringify({scans,reads,error,decoded:st.stats().decodedRecords}));
+""")
+    assert result["reads"] == 3 and result["decoded"] == 2
+    assert result["scans"] == 1 and "SHA-256" in result["error"]
+
+
+def test_failed_or_aborted_read_never_commits_partial_pcm_coverage():
+    result = run_node("""
+const cases=[];
+for(const abort of [false,true]){
+ const controller=new AbortController(),f=record(1),read=f.file.arrayBuffer;
+ if(abort)f.file.arrayBuffer=async()=>{controller.abort();return read()};
+ else f.sha256='0'.repeat(64);
+ const st=store([record(0),f],120,{collectEnvelopes:false});
+ await st.readRange('C1',0,3);
+ const error=await st.readRange('C1',3,120,{signal:controller.signal}).catch(e=>e.i18nKey);
+ const receipt=st.exportCoverage('C1');
+ cases.push([error,receipt.covered_samples,receipt.gaps]);
+}
+console.log(JSON.stringify(cases));
+""")
+    assert result == [["core.stream.hashMismatch", 24000, [[3, 120]]],
+                      ["core.stream.cancelled", 24000, [[3, 120]]]]
+
+
+def test_player_joins_slow_preload_on_chunk_boundary_instead_of_restarting_it():
+    result = run_node("""
+const st=store([record(0),record(1)],120),actual=st.readRange;
+let release;
+const gate=new Promise(r=>{release=r}),calls=[];
+st.readRange=async(ch,start,...args)=>{calls.push(start);if(start===60)await gate;return actual(ch,start,...args)};
+const native=new FakeAudio(),p=S.createPlayer({element:native,store:st,channel:'C1'});
+await p.ready;await p.play();
+native.currentTime=60;native.fire('ended');
+const seeking=p.seeking;release();await p.prepare();
+console.log(JSON.stringify({calls,seeking,time:p.currentTime,playing:!p.paused,error:p.error}));p.destroy();
+""")
+    assert result == {"calls": [0, 60], "seeking": True, "time": 60, "playing": True, "error": None}
+
+
+def test_player_does_not_request_empty_tail_shorter_than_half_a_sample():
+    result = run_node("""
+const st=store([record(0)],60.00002),actual=st.readRange,calls=[];
+st.readRange=async(ch,start,...args)=>{calls.push(start);return actual(ch,start,...args)};
+const native=new FakeAudio(),p=S.createPlayer({element:native,store:st,channel:'C1'});
+await p.ready;await p.play();await tick();native.currentTime=60;native.fire('ended');await tick();
+console.log(JSON.stringify({calls,ended:p.ended,paused:p.paused,final:p.currentTime===p.duration,error:p.error}));p.destroy();
+""")
+    assert result == {"calls": [0], "ended": True, "paused": True, "final": True, "error": None}
