@@ -218,6 +218,26 @@ console.log(JSON.stringify({second:n.series.find(o=>o.utc===1001).hdg,
     assert result["none"] is None and result["missing"] is None
 
 
+
+def test_hull_heading_uses_the_nearest_report_on_either_side_but_the_panel_never_looks_ahead():
+    # Heading every 8 s, 300 ms past the second. The hull model interpolates between reports anyway, so a report
+    # up to 3 s either way may serve it; the ship-state panel keeps the past-only rule.
+    result = run_node("""
+const recs=[];for(let k=0;k<20;k++)recs.push({t:1000000+k*8000+300,s:'$HEHDT,'+(90+k)+'.0,T'});
+const n=V.navSeries(recs),near=ms=>V.navNearestAt(n,'hdg',ms,3000)?.value??null;
+const covered=[];for(let s=1000;s<=1150;s++)if(near(s*1000)!=null)covered.push(s);
+let gaps=0;for(let i=1;i<covered.length;i++)if(covered[i]-covered[i-1]>5)gaps++;
+console.log(JSON.stringify({before:near(1003000),after:near(1006000),tie:V.navNearestAt({points:{hdg:{t:[0,2000],v:[1,2]}}},'hdg',1000,3000).value,
+ far:near(1004400),panel:V.navSampleAt(n,'hdg',1007800,2000),gaps,first:covered[0],missing:V.navNearestAt(n,'cog',1000000,3000)}));
+""")
+    assert result["before"] == 90 and result["after"] == 91   # 2.7 s after 1000.3 s; 2.3 s before 1008.3 s
+    assert result["tie"] == 1                                 # equal distance: the earlier report
+    assert result["far"] is None                              # 3.9 s from the nearest report
+    assert result["panel"] is None                            # the panel still never uses the report 0.5 s ahead
+    assert result["gaps"] == 0 and result["first"] == 1000
+    assert result["missing"] is None
+
+
 def test_ais_unavailable_speed_course_heading_stay_null_not_normal_values():
     result = run_node("""
 let b='0'.repeat(168);

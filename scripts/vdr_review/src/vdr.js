@@ -719,6 +719,19 @@ function coreError(key, params = {}) {
     const r = p.reports?.[lo - 1];
     return { t: p.t[lo - 1], value: p.v[lo - 1], port: r?.port, tag: r?.s.slice(1, 6) };
   }
+  // Nearest report on either side, for models that already interpolate between reports (the map hull and
+  // hull distance). The ship-state panel must keep using navSampleAt, which never looks ahead.
+  function navNearestAt(nav, key, ms, windowMs) {
+    const p = nav && nav.points && nav.points[key];
+    if (!p || !p.t.length || !Number.isFinite(ms)) return null;
+    let lo = 0, hi = p.t.length;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (p.t[m] <= ms) lo = m + 1; else hi = m; }
+    const before = lo ? ms - p.t[lo - 1] : Infinity, after = lo < p.t.length ? p.t[lo] - ms : Infinity;
+    const i = before <= after ? lo - 1 : lo;
+    if (Math.min(before, after) > windowMs) return null;
+    const r = p.reports?.[i];
+    return { t: p.t[i], value: p.v[i], port: r?.port, tag: r?.s.slice(1, 6) };
+  }
   function navAt(nav, key, ms, windowMs = 6000) {
     const sample = navSampleAt(nav, key, ms, windowMs);
     if (!sample) return null;
@@ -1020,7 +1033,7 @@ function coreError(key, params = {}) {
     return { positions: pos, statics: st, ownMmsi, ownFixes: ownFixes.filter(r => r.mmsi === ownMmsi).sort((a, b) => a.t - b.t) };
   }
 
-  const api = { classify, indexEntries, recognizedPath, screenPath, configPath, listedPath, parseScreen, parseOldScreen, screenImage, parseJrcConfig, eventPath, parseJrcEvents, jrcEventMeaning, jrcEventLog, checkPath, parseJrcCheck, jrcVersionSentences, vrPort, readAudioRecord, parseAudioRecord, inferRate, parseLog, navSeries, navAt, navSampleAt, ALERT_STALE_MS, conningSeries, eventsInWindow, decodeAis, stats, checksumOk, streamSummary, sourceIndex, sentenceUses };
+  const api = { classify, indexEntries, recognizedPath, screenPath, configPath, listedPath, parseScreen, parseOldScreen, screenImage, parseJrcConfig, eventPath, parseJrcEvents, jrcEventMeaning, jrcEventLog, checkPath, parseJrcCheck, jrcVersionSentences, vrPort, readAudioRecord, parseAudioRecord, inferRate, parseLog, navSeries, navAt, navSampleAt, navNearestAt, ALERT_STALE_MS, conningSeries, eventsInWindow, decodeAis, stats, checksumOk, streamSummary, sourceIndex, sentenceUses };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.VDR = api;
 })(typeof self !== 'undefined' ? self : this);

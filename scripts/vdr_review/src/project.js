@@ -106,7 +106,9 @@ function validateImport(data, recordingId, options) {
   if (!HASH.test(recordingId || '')) fail('project.unverifiedImport');
   const expected = recordingId.toLowerCase(), legacy = data.version === 3;
   if (legacy && !(options && options.allowLegacy === true)) fail('project.legacyConfirmation');
-  if (data.version !== 4 && !legacy) fail('project.version');
+  // Version 5 marks a shared srt_sources table. Releases before 1.8.1 read only version 4 and would
+  // keep the table indexes without the table, so they must refuse these files.
+  if (data.version !== 4 && data.version !== 5 && !legacy) fail('project.version');
   if (!legacy && (!HASH.test(data.recording_id || '') || data.recording_id.toLowerCase() !== expected)) fail('project.sourceMismatch');
   if (legacy && own(data, 'recording_id') && (!HASH.test(data.recording_id || '') || data.recording_id.toLowerCase() !== expected)) fail('project.legacySourceMismatch');
   const t0 = isoTime(data.t0_utc);
@@ -238,7 +240,7 @@ function signatureForMerge() {
   };
 }
 function mergeProjects(current, incoming) {
-  if (!current || current.version !== 4 || !incoming || incoming.version !== 4)
+  if (!current || current.version !== 4 || !incoming || (incoming.version !== 4 && incoming.version !== 5))
     fail('project.mergeVersion');
   const base = createProject(current), other = validateImport(incoming, base.recording_id);
   const timeShiftSeconds = (Date.parse(other.t0_utc) - Date.parse(base.t0_utc)) / 1000;
@@ -434,7 +436,7 @@ function serializeProject(payload) {
     cue.srt_source_ref = entry.index;
     delete cue.srt_source;
   }
-  if (table.length) data.srt_sources = table;
+  if (table.length) { data.srt_sources = table; data.version = 5; }
   const text = JSON.stringify(data);
   if (new Blob([text]).size > MAX_PROJECT_BYTES) {
     const error = coreError('project.listTooLong');

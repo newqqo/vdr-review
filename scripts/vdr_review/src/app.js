@@ -394,6 +394,18 @@ function aisTrack(sources, mmsi, mode) {
   const vdr = sources.vdr[mmsi] || null, gatehouse = sources.gatehouse[mmsi] || null;
   return mode === 'vdr' ? vdr : mode === 'gatehouse' ? gatehouse : vdr || gatehouse;
 }
+// The other vessel's position is interpolated only between reports at most this far apart.
+const OTHER_MAX_GAP_MS = 60000;
+// A source has the vessel when it reports inside the review window, or just before and just after a short
+// window. The nearest report on each side is kept when it can bracket a time inside the window, so the hull
+// distance does not stop short of the window edges.
+function windowTrack(arr, start, end) {
+  const bound = (t, after) => { let lo = 0, hi = arr.length; while (lo < hi) { const m = (lo + hi) >> 1; if (after ? arr[m][0] <= t : arr[m][0] < t) lo = m + 1; else hi = m; } return lo; };
+  const first = bound(start, false), last = bound(end, true);
+  if (last === first && !(first > 0 && last < arr.length && arr[last][0] - arr[first - 1][0] <= OTHER_MAX_GAP_MS)) return null;
+  const before = first > 0 && start - arr[first - 1][0] < OTHER_MAX_GAP_MS, after = last < arr.length && arr[last][0] - end < OTHER_MAX_GAP_MS;
+  return arr.slice(before ? first - 1 : first, after ? last + 1 : last);
+}
 // Times without a zone use the zone field, so keep the text and parse it again when the zone changes.
 function parseAis(zone) {
   if (!S.csvTexts || (S.csv && S.csvZone === zone)) return;
@@ -641,7 +653,9 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   // 本船位置：VDR 所錄本船 AIS（VDO，天線位置）；沒有就用 GPS（GGA/RMC）
   const ownReports = ais.ownFixes.length < 10 && nav.fixes.length ? nav.fixes : ais.ownFixes;
   const own = ownReports.map(r => [r.t, r.lat, r.lon]);
-  const ownHdgAt = (sec) => VDR.navSampleAt(nav, 'hdg', sec * 1000, 2000)?.value ?? null;
+  // The hull model interpolates positions on both sides of a second, so its heading may come from the nearest
+  // report up to 3 s either way (1.6.0 used ±2 whole seconds). The ship-state panel still uses past reports only.
+  const ownHdgAt = (sec) => VDR.navNearestAt(nav, 'hdg', sec * 1000, 3000)?.value ?? null;
   const reviewStart = () => W0 + OFS * 1000, reviewEnd = () => W1 + OFS * 1000;
 
   // 候選對方船：VDR 收到的 AIS 與 CSV 航跡分開保存，依「AIS 來源」選用（見 aisTrack）
@@ -659,9 +673,9 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     for (const [source, tracks] of [['vdr', ais.positions], ['gatehouse', S.csv?.tracks || {}]]) {
       const visible = aisSources[source] = Object.create(null);
       for (const [m, arr] of Object.entries(tracks)) {
-        if (m === ownM || !arr.length || arr[0][0] > end || arr.at(-1)[0] < start) continue;
-        const points = arr.filter(within);
-        if (points.length) visible[m] = points;
+        if (m === ownM || !arr.length) continue;
+        const points = windowTrack(arr, start, end);
+        if (points) visible[m] = points;
       }
     }
     cands.length = 0;
@@ -744,7 +758,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   function otherAt(tMs) {
     if (!otherTrack) return null;
     if ($('fixed').checked) return otherFixed && otherFixed.hdg != null ? [otherFixed.lat, otherFixed.lon, otherFixed.hdg] : null;
-    const p = DSP.interp(otherTrack, tMs, 60000);
+    const p = DSP.interp(otherTrack, tMs, OTHER_MAX_GAP_MS);
     if (!p) return null;
     const near = p[2];
     const h = near[5] != null ? near[5] : near[4];

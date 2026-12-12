@@ -37,7 +37,7 @@ const input=fixture(),before=JSON.stringify(input),out=P.validateImport(input,ha
 out.state.A1[0].text='changed';out.extra.own_dims[1]=99;
 console.log(JSON.stringify({unchanged:JSON.stringify(input)===before,version:out.version,
 badBinding:errorOf(()=>P.validateImport(input,'b'.repeat(64))),badCurrent:errorOf(()=>P.validateImport(input,null)),
-badFuture:errorOf(()=>P.validateImport({...input,version:5},hash)),badDate:errorOf(()=>P.validateImport({...input,t0_utc:'2026-02-30T10:43:00Z'},hash)),
+badFuture:errorOf(()=>P.validateImport({...input,version:6},hash)),badDate:errorOf(()=>P.validateImport({...input,t0_utc:'2026-02-30T10:43:00Z'},hash)),
 noZone:errorOf(()=>P.validateImport({...input,t0_utc:'2026-10-22T10:43:00'},hash))}));
 """)
     assert result["unchanged"] and result["version"] == 4

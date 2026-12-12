@@ -217,6 +217,33 @@ console.log(JSON.stringify(Object.fromEntries(['1','2','3','4'].map(m=>[m,['vdr-
     assert "ais_source: $('aisSource').value" in main
 
 
+
+@pytest.mark.skipif(not NODE, reason="node is not installed")
+def test_other_vessel_track_keeps_the_report_on_each_side_of_the_window_for_interpolation():
+    # Clipping to the window left the first and last seconds without a hull distance.
+    source = (ROOT / "scripts/vdr_review/src/app.js").read_text(encoding="utf-8")
+    start = source.index("const OTHER_MAX_GAP_MS")
+    end = source.index(chr(10) + "}" + chr(10), source.index("function windowTrack(")) + 3
+    dsp = (ROOT / "scripts/vdr_review/src/dsp.js").as_posix()
+    code = "const DSP=require(" + json.dumps(dsp) + ");\n" + source[start:end] + """
+const W0=100000,W1=W0+600000,track=[];for(let t=W0-65000;t<=W1+65000;t+=10000)track.push([t,22+t/1e9,120,0,0,0]);
+const kept=windowTrack(track,W0,W1),edge=t=>!!DSP.interp(kept,t,OTHER_MAX_GAP_MS);
+const sparse=[[W0-120000,22,120],[W0+5000,22,120],[W1+200000,22,120]];
+console.log(JSON.stringify({first:kept[0][0]-W0,last:kept.at(-1)[0]-W1,start:edge(W0),end:edge(W1),
+ sparse:windowTrack(sparse,W0,W1).map(r=>r[0]-W0),before:windowTrack([[W0-1000,0,0]],W0,W1),
+ apart:windowTrack([[W0-30000,0,0],[W1+30000,0,0]],W0,W1),
+ short:windowTrack([[W0-10000,0,0],[W0+30000,0,0]],W0,W0+20000)?.length}));
+"""
+    proc = subprocess.run([NODE, "-e", code], check=True, capture_output=True, text=True, encoding="utf-8")
+    result = json.loads(proc.stdout)
+    assert result["first"] == -5000 and result["last"] == 5000   # one report on each side, no more
+    assert result["start"] and result["end"]
+    assert result["sparse"] == [5000]                            # reports over 60 s away cannot bracket the window
+    # A lone report outside the window is not data for that source; a close pair around a short window is.
+    assert result["before"] is None and result["apart"] is None and result["short"] == 2
+    assert "VDR.navNearestAt(nav, 'hdg'" in source and "navSampleAt(nav, 'hdg', sec * 1000, 2000)" not in source
+
+
 @pytest.mark.skipif(not NODE, reason="node is not installed")
 def test_load_window_summary_names_the_full_recording_and_gates_the_event_span():
     source = (ROOT / "scripts/vdr_review/src/app.js").read_text(encoding="utf-8")

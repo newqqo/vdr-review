@@ -356,3 +356,28 @@ const doc=reason=>({version:4,recording_id:'a'.repeat(64),t0_utc:'2026-01-01T00:
 const out={};for(const r of ['legacy_zero_duration','srt_zero_duration','made_up']){try{P.createProject(doc(r));out[r]='ok';}catch(e){out[r]=e.i18nKey;}}
 console.log(JSON.stringify(out));""")
     assert result == {"legacy_zero_duration": "ok", "srt_zero_duration": "ok", "made_up": "core.project.timingFlag"}
+
+
+def test_restoring_old_browser_progress_repairs_readbacks_to_deleted_cues_so_saving_works():
+    # Deletes before v4 never cleaned up readbacks. Every other load path repairs them; this one must too.
+    old = r"""
+storage.set('vdrreview:SYNTHETIC:old',JSON.stringify({state:{A1:[
+ {id:1,start:0,end:2,text:'kept',spk:'A',st:1,orig:'',origNo:null,ovl:false},
+ {id:2,start:3,end:4,text:'readback',spk:'A',st:1,orig:'',origNo:null,ovl:false,repOf:99}]},uid:3}));
+ctx.legacy=[{key:'vdrreview:SYNTHETIC:old',t0:1767225600}];
+"""
+    code = "const SRC=" + json.dumps(SRC) + ";\n" + HARNESS.replace(
+        "const editor=Editor.init(ctx);", old + "const editor=Editor.init(ctx);") + r"""
+(async()=>{
+ $('legacyApply').onclick();
+ const readback=editor.state().A1.find(c=>c.text==='readback');
+ let writes=0;const handle={name:'case.json',createWritable:async()=>({write:async b=>{JSON.parse(await b.text());writes++;},close:async()=>{}})};
+ global.showSaveFilePicker=async()=>handle;
+ await $('saveP').onclick();
+ console.log(JSON.stringify({alerts,writes,dirty:editor.dirty(),repOf:'repOf' in readback,st:readback.st,review:readback.repetition_review}));
+})();
+"""
+    result = run_node(code)
+    assert result["alerts"] == [] and result["writes"] == 1 and not result["dirty"]
+    assert not result["repOf"] and result["st"] == 0
+    assert result["review"] == {"previous_id": 99, "reason": "missing"}

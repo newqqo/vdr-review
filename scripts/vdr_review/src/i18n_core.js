@@ -67,7 +67,7 @@ const rows=[
  ['project.daySeconds','舊版UTC日內秒必須介於0至86400秒之間','Legacy UTC seconds within day must be at least 0 and less than 86400','旧版の UTC 日内秒は0以上86400未満にしてください','旧版UTC日内秒必须大于等于0且小于86400秒'],
  ['project.unverifiedMigration','尚未驗證目前錄音來源，不能轉換舊版進度','Verify the current recording source before converting legacy progress','現在の録音ソースを検証してから旧版の進捗を変換してください','尚未验证当前录音来源，不能转换旧版进度'],
  ['project.zeroConfirmation','舊版進度含零長度句子；須明確確認保留為時間待校記錄','Legacy progress contains zero-duration cues; explicitly confirm keeping them with timing pending review','旧版の進捗に長さ0の字幕があります。時刻要確認の記録として残すことを明示的に確認してください','旧版进度含零长度句子；须明确确认保留为时间待校记录'],
- ['project.mergeVersion','合併僅接受已綁定錄音來源的第4版主檔','Merging requires version 4 projects bound to a recording source','統合には録音ソースに紐付いたバージョン4のプロジェクトが必要です','合并仅接受已绑定录音来源的第4版主文件'],
+ ['project.mergeVersion','合併僅接受已綁定錄音來源的第4或第5版主檔','Merging requires version 4 or 5 projects bound to a recording source','統合には録音ソースに紐付いたバージョン4または5のプロジェクトが必要です','合并仅接受已绑定录音来源的第4或第5版主文件'],
  ['project.missingRepetition','匯入主檔有找不到來源的覆誦引用','The imported project has a repetition reference with no source','インポートしたプロジェクトに参照元のない復唱があります','导入主文件有找不到来源的复诵引用'],
  ['project.mergedTime','合併後句子起訖時間無效','Merged cue start or end time is invalid','統合後の字幕の開始・終了時刻が無効です','合并后句子起止时间无效'],
  ['project.tooManyCues','合併後句子數量過多','Too many cues after merging','統合後の字幕数が多すぎます','合并后句子数量过多'],

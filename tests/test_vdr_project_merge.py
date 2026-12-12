@@ -150,7 +150,7 @@ console.log(JSON.stringify(P.mergeProjects(a,b)));
 def test_source_version_invalid_content_and_dangling_or_cyclic_references_reject_without_mutation():
     result = run_js("""
 const a=project([cue(1,0,2,'keep')]),before=JSON.stringify(a),errors=[];
-for(const mutate of [b=>b.recording_id='b'.repeat(64),b=>b.version=3,b=>b.version=5,
+for(const mutate of [b=>b.recording_id='b'.repeat(64),b=>b.version=3,b=>b.version=6,
  b=>b.state.A1[0].st=5,b=>b.state.A1[0].end=0,b=>b.state.A1[0].repOf=99,
  b=>b.state.A1[0].repOf=1,b=>{b.state.A1=[cue(1,0,2,'a',{repOf:2}),cue(2,3,4,'b',{repOf:1})];b.uid=3}]){
  const b=project([cue(1,0,2)]);mutate(b);const previous=JSON.stringify(b);
@@ -432,3 +432,28 @@ console.log(stringify({repeats,same:same.stats,different:different.stats}));
     assert result["same"] == {"added": 0, "duplicates": 256, "conflicts": 0}
     assert result["different"] == {"added": 256, "duplicates": 0, "conflicts": 256}
     assert result["repeats"] <= 4
+
+
+def test_shared_receipt_table_is_written_as_version_5_so_older_releases_refuse_it():
+    # Releases before 1.8.1 accept only version 4 and would keep srt_source_ref indexes without the table.
+    result = run_js("""
+const source={file:'captions.srt',srt_sha256:'b'.repeat(64)};
+const shared=JSON.parse(P.serializeProject(project([cue(1,0,1,'a',{srt_source:source}),cue(2,1,2,'b',{srt_source:source})])));
+const single=JSON.parse(P.serializeProject(project([cue(1,0,1,'a',{srt_source:source})])));
+const plain=JSON.parse(P.serializeProject(project([cue(1,0,1,'a')])));
+const restored=P.validateImport(shared,hash);
+const early=project([cue(1,0,1,'a',{srt_source_ref:0}),cue(2,1,2,'b',{srt_source_ref:0})],{srt_sources:[source]});
+const fromEarly=P.validateImport(early,hash);
+const merged=P.mergeProjects(project([]),shared);
+const future=errorOf(()=>P.validateImport({...shared,version:6},hash));
+console.log(JSON.stringify({versions:[shared.version,single.version,plain.version],table:shared.srt_sources.length,
+ restored:[restored.version,restored.state.A1.map(c=>c.srt_source.file)],
+ early:fromEarly.state.A1.map(c=>c.srt_source.file),merged:merged.stats,
+ mergedSources:merged.project.state.A1.map(c=>c.srt_source.file),future:!!future}));
+""")
+    assert result["versions"] == [5, 4, 4] and result["table"] == 1
+    assert result["restored"] == [4, ["captions.srt", "captions.srt"]]
+    # Version 4 files with a table, as written by 1.8.0, still open.
+    assert result["early"] == ["captions.srt", "captions.srt"]
+    assert result["merged"] == {"added": 2, "duplicates": 0, "conflicts": 0}
+    assert result["mergedSources"] == ["captions.srt", "captions.srt"] and result["future"]

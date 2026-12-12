@@ -1025,9 +1025,9 @@ projectMerge.onclick=()=>{
 projectReplace.onclick=()=>{
  if(!pendingProject?.data)return;
  if(!blankSession()&&!confirm(tr('replaceConfirm',{unsaved:files.dirty()?tr('replaceUnsaved'):''})))return;
- // A converted v2/v3 file must not become the save target; saving asks for a new v4 master.
+ // A converted v2/v3 file must not become the save target; saving asks for a new master file.
  try{
-  const pending=pendingProject,saveAs=pending.raw.version!==4||pending.repaired>0;
+  const pending=pendingProject,saveAs=(pending.raw.version!==4&&pending.raw.version!==5)||pending.repaired>0;
   replaceProject(prepareImport(pending.data),saveAs?null:pending.handle,true,pending.data);
   if(saveAs)files.changed();
   closeProjectImport();status();
@@ -1223,7 +1223,9 @@ if(oldProgress.length){
   try{const x=JSON.parse(localStorage.getItem(L.key+':extra')||'null');
    const next=prepareImport({...d,version:3,t0_utc:new Date(L.t0*1000).toISOString(),tz_hours:LT/3600,
     spks:d.spks||DEFAULT_SPK.slice(),spkColor:d.spkColor||{},extra:x||ctx.defaultExtra},true);
-   replaceProject(next,null,true);files.changed();status();flash(()=>tr('legacyCacheLoaded'));
+   // Old deletes left readbacks pointing at removed cues. Repair them as every other load path does, or no save can succeed.
+   const repaired=VDRProject.checkRepetitions(next.state,true);
+   replaceProject(next,null,true);files.changed();status();flash(()=>tr('legacyCacheLoaded')+(repaired?tr('repairedReadbacks',{count:repaired}):''));
   }catch(e){alert(tr('legacyCacheInvalid',{message:errorText(e)}));}
  };
 }
