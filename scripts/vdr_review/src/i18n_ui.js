@@ -3,6 +3,11 @@
 'use strict';
 const I=typeof module!=='undefined'&&module.exports?require('./i18n.js'):root.VDRI18n;
 const rows={
+ 'ui.archiveRetry':['重新下載剛才的 ZIP','Download the last ZIP again','直前の ZIP を再ダウンロード','重新下载刚才的 ZIP'],
+ 'ui.archiveExpiry':['連結保留五分鐘，開始下一次音檔匯出時清除。','Link available for five minutes or until the next audio export.','リンクは 5 分間、または次の音声書き出しまで有効です。','链接保留五分钟，开始下一次音频导出时清除。'],
+ 'ui.radar.clock':['選圖依據','Select frames by','画像の選択基準','选图依据'],
+ 'ui.radar.byImage':['畫面時間','Image time','画面時刻','画面时间'],
+ 'ui.radar.byReceipt':['VDR 收到時間','VDR receive time','VDR 受信時刻','VDR 收到时间'],
  'ui.language':['介面語言','Interface language','表示言語','界面语言'],
  'ui.start':['開始','Start','開始','开始'],
  'ui.openRecording':['開啟錄音','Open recording','録音を開く','打开录音'],

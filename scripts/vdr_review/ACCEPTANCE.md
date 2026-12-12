@@ -12,11 +12,38 @@ Do not put completed real-case records, filenames or transcript excerpts in Git.
 | JCY-1850 | Observed G.726 layout and decoder comparisons; not a full model pass | Pending | Pending | Pending | Pending |
 | JCY-1900 | Observed `Internal_Storage` AAC-LC audio (each record repeats the previous record's last 128 ms of frames) and time-stamped `L_` log layout on one export; `visual/` screens and `init/vdrinfo.dat` settings read on two exports; on one export the ship-state strip (position, heading, water speed, rudder, telegraph, engine speed, wind, depth), the AIS target list (heading, SOG, COG equal; bearing within 0.2°, range within 0.5 % because the vendor uses Mercator sailing) and the alert and telegraph-change times matched JCY-1900 VDR Playback 1.00.0008 at five moments, its values lagging the raw sentences by about 1 s; the log reader matched the vendor converter's text export line for line (5,625 sentences in 4 minutes); 4 minutes of audio matched the vendor converter's WAVs with no offset after treating the AAC decoder's first frame as codec delay (VHF identical, microphones identical below 4 kHz, noise-filled bands above differ by design); `event/event###.evt` read on one export, its undocumented codes matched by time to the VDR's own alert sentences (to 0.03 s), screen gaps and the 12-hourly microphone self-test, then by meaning to the alert and information lists of the JCY-1900 Instruction Manual (7ZPNA4384K, 6.3.2-6.3.3); shutdown and start records inferred from 43 shutdowns each followed only by the next start-up burst (about 2 min later, matching the manual's boot time); the 8 `test/` data-check files (OP) decoded against the manual's DATA CHECK screen (4.6), all items Good, media hours read; the A/C channel pairing follows the CYC-826 playback software manual (8.4); not a full model pass | Pending | Pending | Pending | Pending |
 | JCY-1950 | AAC-LC route exists; JRC's operation guide (7ZPNA4478B) covers it as the S-VDR version of JCY-1900, but no export has been observed, so its layout must still be checked | Pending | Pending | Pending | Pending |
+| FURUNO VR-7000 / 7000S | The reader handles block extracts with Track data. The 64-byte check structure and the companion utility's 48-byte structure have separate validation rules. Independently confirm the extraction method, firmware, member coverage and playback clock before accepting another source. | Pending | Pending | Pending | Pending |
 
 Record locally for each run: tool source/build SHA, browser/OS version, physical
 RAM, export method, model/firmware when known, record/container format, channel
 sample rates, source identity, actual coverage, vendor-player version and result.
 Unknown stays unknown. A model name alone cannot select or validate a decoder.
+
+## Synthetic regression checks
+
+Use a separate, empty temporary directory for each test run. Build the standalone HTML first. The portable test suite needs Python, Node and FFmpeg. The browser scripts additionally need Playwright and a local Chrome installation. CI runs the offline handoff test on the built file. It uses a virtual project handle, so native picker permissions require a separate manual check.
+
+```sh
+python -m pip install playwright==1.61.0
+python scripts/vdr_review/verify_integrity.py --html output/VDR核聽工具.html
+python scripts/vdr_review/verify_furuno.py
+python scripts/vdr_review/smoke_browser.py
+python scripts/vdr_review/verify_i18n.py
+python scripts/vdr_review/verify_multitrack.py
+python scripts/vdr_review/verify_workbench.py
+python scripts/vdr_review/verify_update.py
+python scripts/vdr_review/verify_longform.py --fractional-offset --whole-export
+```
+
+- [ ] Delete the source of a readback, save, and reopen in a new browser context. Check the review flag, text, speaker and source references. Test both an old inline SRT descriptor and the shared descriptor table. A failed save must leave the previous file intact and the current case marked dirty.
+- [ ] Import a project after a time-zone change. Verify that a source-anchored note beyond hour 12 follows clock correction, while a fully dated external observation stays fixed. Check unresolved time-only notes spanning more than one day.
+- [ ] Inspect the ship strip and CSV immediately before and after each synthetic sensor sample. Confirm source times cannot exceed the query time. Repeat after changing the correction. Compare event group counts and the final page with the filtered CSV.
+- [ ] Switch between image and receive time. Seek before the first image and trigger a decode error while enlarged. Neither view may retain an obsolete frame. Verify the exported image times, selection rule and source hashes.
+- [ ] Compare AAC cuts against the same samples from a complete unenhanced decode. Check positive and negative stamp rounding, duplicate frames, and the end of the shorter channel. Require exact equality at sample-aligned boundaries. Reject an entirely uncovered cut.
+- [ ] After a successful export, simulate a changed or unreadable FURUNO block, including the previous block used for stitching. Require export failure even with a warm cache. Compare actual coverage, padding, decoder receipts, and verified blocks. Test both checklist variants with missing, duplicate and corrupted entries.
+- [ ] Exercise same-second digital changes, a mid-recording label change, unreadable serial lines, AIS source selection, and an antimeridian crossing. Check that changing the source updates the candidate list.
+- [ ] For a ZIP of at least 64 MiB, confirm that a local retry link is available after packaging. Verify the saved WAV bytes and SHA-256, then close the link and confirm that its Blob URL is removed. If the browser canceled the first automatic download, record that the retry was used.
+- [ ] Confirm the packaged HTML is byte-identical to the tested build. Archive the SHA-256, version and source commit outside the public repository. Record synthetic results separately from model acceptance.
 
 ## Minimum real-source checks
 

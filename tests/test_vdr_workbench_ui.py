@@ -46,9 +46,11 @@ def test_layout_requires_two_desktop_panes_and_stacked_narrow_without_overflow()
                "composer": rect(700, 340, 700, 100), "map": rect(20, 300, 640, 400)}
     validate_layout(desktop, narrow=False)
     narrow = {"viewport": 390, "document_width": 390,
-              "navigation": rect(10, 300, 370, 350), "editor": rect(10, 670, 370, 650),
-              "composer": rect(20, 710, 350, 100), "map": rect(10, 300, 370, 300)}
+              "navigation": rect(10, 970, 370, 350), "editor": rect(10, 300, 370, 650),
+              "composer": rect(20, 340, 350, 100), "map": rect(10, 970, 370, 300), "step_rows": [42] * 4}
     validate_layout(narrow, narrow=True)
+    with pytest.raises(AssertionError):
+        validate_layout({**narrow, "step_rows": [42, 42, 42, 77]}, narrow=True)
     with pytest.raises(AssertionError):
         validate_layout({**narrow, "document_width": 800}, narrow=True)
     with pytest.raises(AssertionError):

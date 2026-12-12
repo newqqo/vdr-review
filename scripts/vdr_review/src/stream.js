@@ -38,14 +38,16 @@ function createStore({ audio, W0, W1, decodeG726, onUpdate = () => {}, maxCacheB
   if (!Number.isFinite(duration) || duration <= 0) throw coreError('stream.time');
   if (!Number.isSafeInteger(maxCacheBytes) || maxCacheBytes < 0) throw coreError('stream.cache');
   const channels = {}, records = {}, envOwners = {}, cache = new Map();
+  // A new export opens a new store. The shared FURUNO PCM cache never proves
+  // that a source file (or its predecessor) was read during this operation.
+  const verifiedBlocks = new Map();
   let alive = true, queue = Promise.resolve(), cacheBytes = 0, peakCacheBytes = 0;
   let decodedRecords = 0, cacheHits = 0, maxReadSeconds = 0, activeDecoders = 0, peakActiveDecoders = 0;
   let envelopeRequests = 0, envelopeDecodedRecords = 0, envelopeReusedRecords = 0;
   let envelopeCancelledRequests = 0, activeEnvelopeRequests = 0;
   const envRate = root.DSP.ENV_RATE;
   for (const ch of Object.keys(audio).sort()) {
-    const files = audio[ch].filter(f => f.start < W1 && f.start + f.duration * 1000 > W0)
-      .slice().sort((a, b) => a.start - b.start || a.path.localeCompare(b.path));
+    const files = audio[ch].slice().sort((a, b) => a.start - b.start || a.path.localeCompare(b.path));
     if (!files.length) continue;
     const { rate, codec } = files[0];
     if (!Number.isInteger(rate) || rate <= 0 || !['aac', 'g726', 'vorbis'].includes(codec)
@@ -56,29 +58,41 @@ function createStore({ audio, W0, W1, decodeG726, onUpdate = () => {}, maxCacheB
     // audio at the record's stamp, and the first frame has no history. JRC's own converter drops that frame too, so
     // the record is placed one frame early and its first frame is never played on its own.
     const prime = codec === 'aac' ? AAC_FRAME : 0;
-    const sources = files.map(f => ({ file: f.path, bytes: f.size ?? f.file.size,
-      start_utc: new Date(f.start).toISOString(), codec, sample_rate: rate,
-      samples: Math.round(f.duration * rate), duration_s: f.duration, sha256: f.sha256,
-      verified: false, decoded: false, ...(prime ? { decoder_delay_samples: prime } : {}),
-      ...(codec === 'vorbis' ? { furuno: { block_id: f.block.id, member: f.member, input: f.side === 0 ? 'left' : 'right' } } : {}) }));
-    records[ch] = files.map((f, i) => ({ f, source: sources[i], key: ch + ':' + i,
-      offset: Math.round((f.start - W0) / 1000 * rate) - prime, samples: Math.round(f.duration * rate),
-      status: 'pending', receipt: null, rank: i + 1, lead: 0, prime }));
-    // An AAC record can repeat the previous record's last whole frames so it decodes on its own; the
-    // first repeated frame then decodes without history and is distorted. When the stamps (10 ms
-    // resolution) put a record that many frames inside the previous one, place it right after the
-    // previous record's own samples and play the repeated audio from the previous record.
-    if (codec === 'aac') for (let i = 1; i < records[ch].length; i++) {
-      const prev = records[ch][i - 1], r = records[ch][i], overlap = prev.offset + prev.samples - r.offset;
-      const frames = Math.round(overlap / AAC_FRAME);
-      if (frames >= 1 && frames <= 4 && Math.abs(overlap - frames * AAC_FRAME) <= Math.ceil(rate * STAMP_STEP_S)) {
-        r.offset = prev.offset + prev.samples - frames * AAC_FRAME; r.lead = frames * AAC_FRAME;
-        sources[i].lead_duplicate_samples = r.lead;
+    // Resolve repeated AAC frames on the complete recording before selecting the
+    // window. Otherwise the first timestamp of every clip resets the rounding
+    // accumulated at earlier joins. Only intersecting records need decoding.
+    const origin = files[0].start, windowStart = Math.round((W0 - origin) * rate / 1000);
+    const windowSamples = Math.round(duration * rate), list = [];
+    let previousEnd = null;
+    for (const f of files) {
+      const samples = Math.round(f.duration * rate);
+      const stamped = Math.round((f.start - origin) * rate / 1000) - prime;
+      let offset = stamped, lead = 0;
+      if (codec === 'aac' && previousEnd != null) {
+        const overlap = previousEnd - offset, frames = Math.round(overlap / AAC_FRAME);
+        if (frames >= 1 && frames <= 4 && Math.abs(overlap - frames * AAC_FRAME) <= Math.ceil(rate * STAMP_STEP_S)) {
+          lead = frames * AAC_FRAME;
+          offset = previousEnd - lead;
+        }
       }
+      previousEnd = offset + samples;
+      const adjustment = offset - stamped;
+      offset -= windowStart;
+      if (offset + Math.max(prime, lead) >= windowSamples || offset + samples <= 0) continue;
+      const source = { file: f.path, bytes: f.size ?? f.file.size, start_utc: new Date(f.start).toISOString(),
+        codec, sample_rate: rate, samples, duration_s: f.duration, sha256: f.sha256,
+        verified: false, decoded: false, ...(prime ? { decoder_delay_samples: prime, placement_adjustment_samples: adjustment } : {}),
+        ...(lead ? { lead_duplicate_samples: lead } : {}),
+        ...(codec === 'vorbis' ? { furuno: { block_id: f.block.id, member: f.member, input: f.side === 0 ? 'left' : 'right' } } : {}) };
+      list.push({ f, source, key: ch + ':' + list.length, offset, samples, status: 'pending',
+        receipt: null, rank: list.length + 1, lead, prime, copied: [] });
     }
+    if (!list.length) continue;
+    records[ch] = list;
+    const sources = list.map(r => r.source);
     channels[ch] = { rate, codec, env: new Uint8Array(Math.ceil(duration * envRate)),
       envKnown: new Uint8Array(Math.ceil(duration * envRate)), sources, decoder: [],
-      qa: { gaps: [], overlaps: [], bad: [], indexedOnly: true, pending_records: files.length } };
+      qa: { gaps: [], overlaps: [], bad: [], indexedOnly: true, pending_records: list.length } };
     envOwners[ch] = new Uint32Array(channels[ch].env.length);
     refreshQA(ch);
   }
@@ -93,12 +107,13 @@ function createStore({ audio, W0, W1, decodeG726, onUpdate = () => {}, maxCacheB
   function refreshQA(ch) {
     const c = channels[ch], list = records[ch];
     const iv = list.filter(r => r.status !== 'bad').map(r => [(r.offset + leadOf(ch, r)) / c.rate, (r.offset + r.samples) / c.rate]);
-    const qa = coverage(iv, duration), last = list[list.length - 1], tail = qa.gaps[qa.gaps.length - 1];
-    // The last AAC record can end up to one frame plus one stamp step (10 ms) before the window end: the window
-    // end comes from a rounded stamp, or from a channel with shorter frames (A 64 ms, C 128 ms). That is where
-    // the recording ends, not missing audio.
-    if (c.codec === 'aac' && last.status !== 'bad' && tail && duration - tail[1] < 1e-9
-        && tail[1] - tail[0] <= AAC_FRAME / c.rate + STAMP_STEP_S) qa.gaps.pop();
+    const qa = coverage(iv, duration);
+    // Keep even sub-frame boundary padding in the receipt. UI warnings can
+    // distinguish this from a dropout in the middle of a recording.
+    const first = qa.gaps[0], tail = qa.gaps[qa.gaps.length - 1];
+    qa.start_gap_s = first?.[0] === 0 ? first[1] : 0;
+    qa.end_gap_s = tail?.[1] === duration ? duration - tail[0] : 0;
+    qa.internal_gaps = qa.gaps.filter(([a, b]) => a > 0 && b < duration);
     Object.assign(c.qa, qa, {
       indexedOnly: list.some(r => r.status === 'pending'),
       pending_records: list.filter(r => r.status === 'pending').length,
@@ -126,6 +141,31 @@ function createStore({ audio, W0, W1, decodeG726, onUpdate = () => {}, maxCacheB
     }
     cache.set(key, pcm); cacheBytes += pcm.byteLength;
     peakCacheBytes = Math.max(peakCacheBytes, cacheBytes);
+  }
+  // Straight-through export visits every record in order. Rebuild the full
+  // coverage only if decoding changed a boundary. Re-decoding after eviction
+  // does not count the same record twice.
+  function decodedRecord(ch, r, pcm, boundaryChanged) {
+    const c = channels[ch], first = r.status === 'pending';
+    r.status = 'decoded'; decodedRecords++;
+    r.source.verified = true;
+    r.source.decoded = true;
+    r.source.decoded_samples = r.samples - (r.gap || 0);
+    if (first) {
+      const prev = c.decoder[c.decoder.length - 1], current = r.receipt;
+      c.decoder.push(current);
+      if (prev && (prev.offset > current.offset || prev.offset === current.offset && prev.file.localeCompare(current.file) > 0))
+        c.decoder.sort((a, b) => a.offset - b.offset || a.file.localeCompare(b.file));
+    }
+    updateEnvelope(ch, r, pcm.subarray(0, r.samples));
+    if (boundaryChanged) refreshQA(ch);
+    else if (first) {
+      c.qa.pending_records--;
+      c.qa.indexedOnly = c.qa.pending_records > 0;
+    }
+    if (first || boundaryChanged) notify(ch);
+    keep(r.key, pcm);
+    return pcm;
   }
   async function decode(ch, r) {
     assertAlive();
@@ -167,15 +207,11 @@ function createStore({ audio, W0, W1, decodeG726, onUpdate = () => {}, maxCacheB
     // AAC's browser decoder can return one fewer delay frame. decodeAAC pads its
     // allocation, so retain the actual decoded sample count for coverage/copying.
     const actual = declared ? Math.min(pcm.length, declared.samples) : pcm.length;
-    r.samples = actual; r.status = 'decoded'; decodedRecords++;
-    r.source.verified = true; r.source.decoded = true; r.source.decoded_samples = actual;
-    if (!r.receipt) {
-      r.receipt = { file: r.f.path, samples: actual, declared_samples: rec.samples,
-        offset: r.offset, decoder_samples: declared?.decoder_samples ?? actual };
-      c.decoder.push(r.receipt); c.decoder.sort((a, b) => a.offset - b.offset || a.file.localeCompare(b.file));
-    }
-    updateEnvelope(ch, r, pcm.subarray(0, actual)); refreshQA(ch); notify(ch);
-    keep(r.key, pcm); return pcm;
+    const changed = actual !== r.samples;
+    r.samples = actual;
+    r.receipt ||= { file: r.f.path, samples: actual, declared_samples: rec.samples,
+      offset: r.offset, decoder_samples: declared?.decoder_samples ?? actual };
+    return decodedRecord(ch, r, pcm, changed);
   }
   // FURUNO: one block holds both inputs of a pair; furuno.js re-hashes every block it reads (and the previous
   // block it borrows the last packet from) and returns PCM aligned to the record's own sample count.
@@ -183,27 +219,23 @@ function createStore({ audio, W0, W1, decodeG726, onUpdate = () => {}, maxCacheB
     const c = channels[ch];
     let out;
     activeDecoders++; peakActiveDecoders = Math.max(peakActiveDecoders, activeDecoders);
-    try { out = await root.VDRFuruno.decodeRecord(r.f, { digest }); }
+    try { out = await root.VDRFuruno.decodeRecord(r.f, { digest, verifiedBlocks }); }
     catch (e) {
-      if (e.i18nKey === 'core.stream.hashMismatch') throw e;
+      if (e.i18nKey === 'core.stream.hashMismatch' || e.i18nKey === 'core.furuno.read') throw e;
       assertAlive();
-      r.status = 'bad'; r.source.verified = true;
+      r.status = 'bad'; r.source.verified = verifiedBlocks.get(r.f.path)?.sha256 === r.f.sha256;
       c.qa.bad.push({ file: r.f.path, start_utc: r.source.start_utc, reason: e.message });
       refreshQA(ch); notify(ch); return null;
     } finally { activeDecoders--; }
     assertAlive();
     const pcm = out.pcm;
     if (pcm.length !== r.samples) throw coreError('stream.decodedLength', { path: r.f.path });
-    r.gap = out.missing; r.status = 'decoded'; decodedRecords++;
-    r.source.verified = true; r.source.decoded = true; r.source.decoded_samples = pcm.length - out.missing;
+    const changed = (r.gap || 0) !== out.missing;
+    r.gap = out.missing;
     Object.assign(r.source.furuno, { previous_block_packet: out.stitched, undecodable_lead_samples: out.missing });
-    if (!r.receipt) {
-      r.receipt = { file: r.f.path, member: r.f.member, side: r.f.side, samples: pcm.length - out.missing, declared_samples: r.samples,
-        offset: r.offset, leading_gap_samples: out.missing, decoder_samples: out.decoderSamples, previous_block_packet: out.stitched };
-      c.decoder.push(r.receipt); c.decoder.sort((a, b) => a.offset - b.offset || a.file.localeCompare(b.file));
-    }
-    updateEnvelope(ch, r, pcm); refreshQA(ch); notify(ch);
-    keep(r.key, pcm); return pcm;
+    r.receipt ||= { file: r.f.path, member: r.f.member, side: r.f.side, samples: pcm.length - out.missing, declared_samples: r.samples,
+      offset: r.offset, leading_gap_samples: out.missing, decoder_samples: out.decoderSamples, previous_block_packet: out.stitched };
+    return decodedRecord(ch, r, pcm, changed);
   }
   function checkSignal(signal) {
     if (signal?.aborted) { const error = coreError('stream.cancelled'); error.name = 'AbortError'; throw error; }
@@ -227,11 +259,31 @@ function createStore({ audio, W0, W1, decodeG726, onUpdate = () => {}, maxCacheB
       const from = Math.max(a, r.offset + leadOf(ch, r)), to = Math.min(b, r.offset + r.samples);
       if (to <= from) continue;
       pcm.set(decoded.subarray(from - r.offset, to - r.offset), from - a);
+      // Track actual copies, excluding padding and undecodable lead samples.
+      // Merge repeat reads of a source, but keep overlaps between sources.
+      const used = r.copied;
+      let lo = from, hi = to;
+      for (let i = used.length - 1; i >= 0; i--) {
+        if (used[i][1] < lo || used[i][0] > hi) continue;
+        lo = Math.min(lo, used[i][0]); hi = Math.max(hi, used[i][1]);
+        used.splice(i, 1);
+      }
+      used.push([lo, hi]);
       intervals.push([(from - a) / c.rate, (to - a) / c.rate]);
       receipts.push(r.receipt); sources.push(r.source);
     }
     return { pcm, rate: c.rate, start: a / c.rate, end: b / c.rate,
       qa: { ...coverage(intervals, pcm.length / c.rate), bad: c.qa.bad.slice() }, decoder: receipts, sources };
+  }
+  function exportCoverage(ch) {
+    const c = channels[ch];
+    if (!c) throw coreError('stream.channel', { channel: ch });
+    const total = Math.round(duration * c.rate);
+    const { gaps, overlaps } = coverage(records[ch].flatMap(r => r.copied), total);
+    const zero = gaps.reduce((n, [a, b]) => n + b - a, 0);
+    const seconds = ([a, b]) => [a / c.rate, b / c.rate];
+    return { gaps: gaps.map(seconds), overlaps: overlaps.map(seconds),
+      covered_samples: total - zero, zero_filled_samples: zero, verified_blocks: [...verifiedBlocks.values()] };
   }
   function enqueue(task) {
     const result = queue.then(task);
@@ -263,8 +315,8 @@ function createStore({ audio, W0, W1, decodeG726, onUpdate = () => {}, maxCacheB
       // proceeding to later minutes. Original duration includes known AAC tails.
       const visible = [];
       for (const ch of selected) for (const r of records[ch]) {
-        const from = (r.f.start - W0) / 1000;
-        if (from < end && from + r.f.duration > start) visible.push({ ch, r });
+        const rate = channels[ch].rate;
+        if (r.offset + leadOf(ch, r) < end * rate && r.offset + r.samples > start * rate) visible.push({ ch, r });
       }
       visible.sort((a, b) => a.r.f.start - b.r.f.start || a.ch.localeCompare(b.ch) || a.r.rank - b.r.rank);
       summary.records = visible.length;
@@ -300,12 +352,12 @@ function createStore({ audio, W0, W1, decodeG726, onUpdate = () => {}, maxCacheB
       throw e; // In particular, SHA-256 mismatches must remain fatal.
     } finally { activeEnvelopeRequests--; }
   }
-  return { channels, duration, W0, W1, maxRangeSeconds: MAX_RANGE_SECONDS, readRange, ensureEnvelopes,
+  return { channels, duration, W0, W1, maxRangeSeconds: MAX_RANGE_SECONDS, readRange, ensureEnvelopes, exportCoverage,
     stats: () => ({ cacheBytes, peakCacheBytes, maxCacheBytes, decodedRecords, cacheHits,
       cacheRecords: cache.size, maxReadSeconds, activeDecoders, peakActiveDecoders,
       envelopeRequests, envelopeDecodedRecords, envelopeReusedRecords,
       envelopeCancelledRequests, activeEnvelopeRequests }),
-    destroy() { alive = false; cache.clear(); cacheBytes = 0; }
+    destroy() { alive = false; cache.clear(); verifiedBlocks.clear(); cacheBytes = 0; }
   };
 }
 

@@ -419,7 +419,19 @@ def run_one(browser, html: Path, source: Path, out: Path, *, synthetic: bool,
                     page.locator("#exportChannel").select_option("A1")
                     page.locator("#exportWhole").click()
                 whole = out / "synthetic-whole-4h.zip"
+                retry = page.locator("#archiveRetry")
+                assert retry.is_visible() and retry.get_attribute("href").startswith("blob:")
+                failure = download.value.failure()
+                if failure:
+                    # One user click on the same prepared archive, without decoding again.
+                    assert failure == "canceled", failure
+                    with page.expect_download(timeout=60000) as repeated:
+                        retry.click()
+                    download = repeated
+                    result["retried_download"] = True
                 download.value.save_as(whole)
+                page.locator("#archiveClose").click()
+                assert retry.get_attribute("href") is None and not retry.is_visible()
                 result["whole_export"] = inspect_clip(whole, 14400)
                 assert_bounded(result["whole_export"]["export_cache_stats"])
         assert not evidence["page_errors"], evidence["page_errors"]

@@ -333,3 +333,63 @@ console.log(JSON.stringify({incoming,first,again}));
     assert result["again"]["project"] == result["first"]["project"]
     history = result["first"]["project"]["import_history"][0]
     assert history["migration"]["zero_duration_cues"] == {"count": 1, "ids": [1]}
+
+
+def test_shifted_decimal_cue_matches_after_clock_roundtrip_but_real_edits_remain():
+    result = run_js("""
+const base=project([cue(1,1.2,3.4)]);
+const early=project([],{t0_utc:'2026-10-21T23:59:00.000Z'});
+const shifted=P.mergeProjects(early,base).project;
+const duplicate=P.mergeProjects(base,shifted);
+shifted.state.A1[0].start+=0.0001;
+const edited=P.mergeProjects(base,shifted);
+console.log(JSON.stringify([duplicate.stats,edited.stats]));
+""")
+    assert result == [{"added": 0, "duplicates": 1, "conflicts": 0},
+                      {"added": 1, "duplicates": 0, "conflicts": 1}]
+
+
+def test_duplicate_srt_sources_are_compact_but_load_as_original_cues():
+    result = run_js("""
+const source={file:'captions.srt',method:'export_receipt',srt_sha256:'b'.repeat(64),metadata:'x'.repeat(500)};
+const entries=Array.from({length:36000},(_,i)=>cue(i+1,i,i+0.5,'test',{srt_source:source,srt_range:[i,i+0.5]}));
+const data=project(entries), original=Buffer.byteLength(JSON.stringify(data));
+const text=P.serializeProject(data), compact=JSON.parse(text);
+const restored=P.validateImport(compact,hash);
+const sample=restored.state.A1[35000];
+console.log(JSON.stringify({original,compact:Buffer.byteLength(text),table:compact.srt_sources.length,
+  count:restored.state.A1.length,same:JSON.stringify(source)===JSON.stringify(sample.srt_source),
+  preserved:!!data.state.A1[0].srt_source,range:sample.srt_range,ref:'srt_source_ref' in sample}));
+""")
+    assert result["original"] > 20 * 1024 * 1024 and result["compact"] < 10 * 1024 * 1024
+    assert result["table"] == 1 and result["count"] == 36000
+    assert result["same"] and result["preserved"] and not result["ref"]
+    assert result["range"] == [35000, 35000.5]
+
+
+def test_large_multibyte_payload_rejected_before_file_open_or_overwrite():
+    result = run_js("""
+(async()=>{
+ const text='字'.repeat(1000000), data=project(Array.from({length:23},(_,i)=>cue(i+1,i,i+1,text)));
+ let writes=0, error;
+ const handle={createWritable:async()=>{writes++;return {write:async()=>{},close:async()=>{}}}};
+ try{await P.saveProject({data,handle});}catch(e){error=e.i18nKey;}
+ console.log(JSON.stringify({error,writes,limit:P.MAX_PROJECT_BYTES}));
+})();
+""")
+    assert result == {"error": "editor.projectTooLarge", "writes": 0, "limit": 64 * 1024 * 1024}
+
+
+def test_source_references_and_repetitions_must_be_valid_before_serialization():
+    result = run_js("""
+const refs=[-1, 1, null, true, '0', 0.125].map(ref=>errorOf(()=>P.serializeProject(
+ project([cue(1,0,1,'test',{srt_source_ref:ref})],{srt_sources:[{file:'synthetic'}]}))));
+const invalid=errorOf(()=>P.serializeProject(project([cue(1,0,1,'test',{repOf:99})])));
+const cycle=project([cue(1,0,1,'first',{repOf:2}),cue(2,1,2,'second',{repOf:1})]);
+const circular=errorOf(()=>P.serializeProject(cycle));
+const repaired=P.checkRepetitions(cycle.state,true),restored=P.validateImport(JSON.parse(P.serializeProject(cycle)),hash);
+console.log(JSON.stringify({invalid,circular,refs,repaired,restored:restored.state.A1}));
+""")
+    assert all(result["refs"]) and result["invalid"] and result["circular"]
+    assert result["repaired"] == 1 and [c["text"] for c in result["restored"]] == ["first", "second"]
+    assert result["restored"][1]["repetition_review"] == {"previous_id": 1, "reason": "cycle"}

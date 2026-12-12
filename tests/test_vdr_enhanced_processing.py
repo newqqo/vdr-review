@@ -28,7 +28,7 @@ const originalHash=sha(Buffer.from(source.buffer));
 const sha256=async b=>sha(Buffer.from(await b.arrayBuffer()));
 const buttons={}, $=id=>buttons[id]||(buttons[id]={disabled:false});
 let pauses=0,destroyed=0,read=[];
-const au={pause(){pauses++}},text=()=>{},decodeChannel=()=>{throw Error('Unexpected decoder')};
+const clearArchive=()=>{},au={pause(){pauses++}},text=()=>{},decodeChannel=()=>{throw Error('Unexpected decoder')};
 const uiError=key=>new Error(key),NAME='SYNTHETIC',BUILD_INFO='synthetic-test',TZ=0,OFS=0,OFS_BASIS='';
 const S={identity:'a'.repeat(64),cls:{audio:{A1:[]}},cover:[sourceStart,sourceStart+duration*1000]};
 let exportHistory=[];const saveExtra=()=>{},fmtDT=t=>new Date(t).toISOString();
@@ -36,6 +36,7 @@ const manifest=()=>({recording_id:S.identity});
 const VDRStream={createStore(){return {
  channels:{A1:{rate,sources:[],decoder:[],qa:{gaps:[],overlaps:[],bad:[],indexedOnly:false,pending_records:0}}},
  async readRange(ch,a,b){read.push([a,b]);return {pcm:source.slice(Math.round(a*rate),Math.round(b*rate))}},
+ exportCoverage(){return {gaps:[],overlaps:[],covered_samples:total,zero_filled_samples:0,verified_blocks:[]}},
  stats(){return {cacheBytes:0}},destroy(){destroyed++}
 }}};
 APP_EXPORT

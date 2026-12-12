@@ -17,6 +17,7 @@ function coreError(key, params = {}) {
   return error;
 }
 const HASH = /^[0-9a-f]{64}$/i, CHANNEL = /^[ACMV][1-9][0-9]?$/;
+const MAX_PROJECT_BYTES = 64 * 1024 * 1024;
 const FORBIDDEN = new Set(['__proto__', 'constructor', 'prototype']);
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 function fail(key, params) { throw coreError(key, params); }
@@ -48,7 +49,7 @@ function isoTime(value) {
   return new Date(t).toISOString();
 }
 // Copy only JSON-safe values; avoid invoking getters/toJSON or retaining caller-owned objects.
-function jsonCopy(value, depth) {
+function jsonCopy(value, depth, { skipState = false, sourceCopies } = {}) {
   if (depth > 20) fail('project.tooDeep');
   if (value === null || typeof value === 'boolean') return value;
   if (typeof value === 'string') return string(value, label('label.projectField'), 2000000);
@@ -62,7 +63,14 @@ function jsonCopy(value, depth) {
   for (const key of Object.keys(value)) {
     const descriptor = Object.getOwnPropertyDescriptor(value, key);
     if (!descriptor || !own(descriptor, 'value')) fail('project.dynamicField');
-    if (descriptor.value !== undefined) out[key] = jsonCopy(descriptor.value, depth + 1);
+    if (skipState && key === 'state') continue;
+    const item = descriptor.value;
+    if (key === 'srt_source' && sourceCopies && item && typeof item === 'object') {
+      // A single SRT import shares its receipt across all cues. Validate and
+      // copy once per project, never sharing mutable data with the caller.
+      if (!sourceCopies.has(item)) sourceCopies.set(item, jsonCopy(item, depth + 1));
+      out[key] = sourceCopies.get(item);
+    } else if (item !== undefined) out[key] = jsonCopy(item, depth + 1);
   }
   return out;
 }
@@ -71,6 +79,7 @@ function validateExtra(value) {
   const x = record(value, label('label.extra'));
   for (const k of ['events', 'other', 'time_offset_basis']) if (own(x, k)) string(x[k], label('label.extraField', { field: k }), k === 'events' ? 1000000 : 10000);
   if (own(x, 'fixed') && typeof x.fixed !== 'boolean') fail('project.fixedBoolean');
+  if (own(x, 'radar_clock') && !['time', 'recv'].includes(x.radar_clock)) fail('validation.format', { label: label('label.extraField', { field: 'radar_clock' }) });
   if (own(x, 'time_offset_s')) {
     finite(x.time_offset_s, label('label.timeOffset'));
     if (Math.abs(x.time_offset_s) > 3600 || (x.time_offset_s && !String(x.time_offset_basis || '').trim())) fail('project.offsetLimit');
@@ -102,6 +111,7 @@ function validateImport(data, recordingId, options) {
   if (legacy && own(data, 'recording_id') && (!HASH.test(data.recording_id || '') || data.recording_id.toLowerCase() !== expected)) fail('project.legacySourceMismatch');
   const t0 = isoTime(data.t0_utc);
   const source = record(data.state, label('label.channels')), state = {}, ids = new Set();
+  const sourceCopies = new WeakMap();
   let maxId = 0, count = 0;
   for (const ch of Object.keys(source)) {
     if (!CHANNEL.test(ch)) fail('project.channel', { channel: ch });
@@ -122,7 +132,7 @@ function validateImport(data, recordingId, options) {
       if (own(c, 'ovl') && c.ovl !== undefined && typeof c.ovl !== 'boolean') fail('project.overlapFlag');
       if (own(c, 'repOf') && c.repOf !== undefined) positiveId(c.repOf, label('label.repetitionId'));
       if (own(c, 'timing_review')) validateTimingReview(c.timing_review, c);
-      return jsonCopy(c, 0);
+      return jsonCopy(c, 0, { sourceCopies });
     });
   }
   if (own(data, 'uid')) positiveId(data.uid, label('label.nextCueId'));
@@ -139,7 +149,20 @@ function validateImport(data, recordingId, options) {
     if (!Array.isArray(data.import_history) || data.import_history.length > 1000) fail('project.history');
     for (const entry of data.import_history) record(entry, label('label.importHistory'));
   }
-  const out = jsonCopy(data, 0);
+  const out = jsonCopy(data, 0, { skipState: true });
+  // Expanded cues keep the same API as early v4 files. Validate the table once before sharing its immutable entries.
+  const sources = out.srt_sources;
+  if (sources !== undefined && !Array.isArray(sources)) fail('validation.format', { label: label('label.projectField') });
+  for (const item of sources || []) record(item, label('label.projectField'));
+  for (const cues of Object.values(state)) for (const cue of cues) {
+    if (!own(cue, 'srt_source_ref')) continue;
+    const ref = cue.srt_source_ref;
+    if (own(cue, 'srt_source') || !Number.isSafeInteger(ref) || ref < 0 || !sources?.[ref])
+      fail('validation.format', { label: label('label.projectField') });
+    cue.srt_source = sources[ref];
+    delete cue.srt_source_ref;
+  }
+  delete out.srt_sources;
   out.version = 4; out.recording_id = expected; out.t0_utc = t0; out.state = state;
   out.uid = Math.max(data.uid || 1, maxId + 1);
   if (legacy) out.migration = { from_version: 3, source_binding: 'explicit_user_confirmation', note: '舊版主檔未記錄錄音指紋；來源由使用者人工確認' };
@@ -194,7 +217,9 @@ function cueSignature(cue) {
     return JSON.stringify(value);
   };
   const fields = {};
-  for (const k of Object.keys(cue)) if (k !== 'id') fields[k] = cue[k];
+  // Suppress floating-point noise from re-basing a case; keep sub-millisecond edits and original timestamps.
+  for (const k of Object.keys(cue)) if (k !== 'id')
+    fields[k] = k === 'start' || k === 'end' ? Math.round(cue[k] * 1000000) : cue[k];
   return stable(fields);
 }
 function mergeProjects(current, incoming) {
@@ -202,7 +227,9 @@ function mergeProjects(current, incoming) {
     fail('project.mergeVersion');
   const base = createProject(current), other = validateImport(incoming, base.recording_id);
   const timeShiftSeconds = (Date.parse(other.t0_utc) - Date.parse(base.t0_utc)) / 1000;
-  const project = jsonCopy(base, 0), idMap = {}, duplicates = [], conflicts = [], added = [];
+  // The validated base is independent of current. Only channel arrays change during the merge.
+  const state = Object.fromEntries(Object.entries(base.state).map(([ch, cues]) => [ch, cues.slice()]));
+  const project = { ...base, state }, idMap = {}, duplicates = [], conflicts = [], added = [];
   const signatures = new Map(), nodes = new Map(), dependants = new Map(), ready = [];
   let nextId = base.uid, existingCount = 0;
   for (const [ch, cues] of Object.entries(base.state)) for (const cue of cues) {
@@ -314,8 +341,72 @@ function safeDownloadName(value) {
   const name = typeof value === 'string' && value ? value : 'VDR案件主檔.vdr.json';
   return name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').replace(/[. ]+$/, '') || 'VDR案件主檔.vdr.json';
 }
+// Each readback has at most one parent. Walk chains iteratively to handle long projects.
+// The editor can recover older files without discarding the text or the ID of a missing parent.
+function checkRepetitions(state, repair = false) {
+  const byId = new Map(), done = new Set();
+  let count = 0;
+  for (const cues of Object.values(state)) for (const cue of cues) byId.set(cue.id, cue);
+  for (const first of byId.values()) {
+    if (!first.repOf || done.has(first.id)) continue;
+    let cue = first;
+    const path = new Set();
+    while (cue.repOf && !done.has(cue.id)) {
+      path.add(cue.id);
+      const parent = byId.get(cue.repOf);
+      if (!parent || path.has(parent.id)) {
+        if (!repair) fail(parent ? 'project.repetitionCycle' : 'project.missingRepetition');
+        cue.repetition_review = { previous_id: cue.repOf, reason: parent ? 'cycle' : 'missing' };
+        delete cue.repOf;
+        cue.st = 0;
+        count++;
+        break;
+      }
+      cue = parent;
+    }
+    for (const id of path) done.add(id);
+  }
+  return count;
+}
+function serializeProject(payload) {
+  const data = createProject(payload);
+  checkRepetitions(data.state);
+  // Keep single-use descriptors inline. A repeated receipt can otherwise occupy most of a long case.
+  const table = [], seen = new Map(), byIdentity = new WeakMap();
+  for (const cues of Object.values(data.state)) for (const cue of cues) {
+    const source = cue.srt_source;
+    if (!source || typeof source !== 'object' || Array.isArray(source)) continue;
+    let entry = byIdentity.get(source);
+    if (!entry) {
+      const key = JSON.stringify(source);
+      entry = seen.get(key);
+      if (!entry) {
+        entry = { first: cue };
+        seen.set(key, entry);
+        byIdentity.set(source, entry);
+        continue;
+      }
+      byIdentity.set(source, entry);
+    }
+    if (entry.index === undefined) {
+      entry.index = table.push(source) - 1;
+      entry.first.srt_source_ref = entry.index;
+      delete entry.first.srt_source;
+    }
+    cue.srt_source_ref = entry.index;
+    delete cue.srt_source;
+  }
+  if (table.length) data.srt_sources = table;
+  const text = JSON.stringify(data);
+  if (new Blob([text]).size > MAX_PROJECT_BYTES) {
+    const error = coreError('project.listTooLong');
+    error.i18nKey = 'editor.projectTooLarge';
+    throw error;
+  }
+  return text;
+}
 async function saveProject(options) {
-  const data = createProject(options.data), name = safeDownloadName(options.name);
+  const text = serializeProject(options.data), name = safeDownloadName(options.name);
   // No awaits before the picker: browser activation belongs to the user's click.
   let handle = options.handle || null;
   if (!handle && typeof root.showSaveFilePicker === 'function') {
@@ -323,7 +414,7 @@ async function saveProject(options) {
       handle = await root.showSaveFilePicker({ suggestedName: name, types: [{ description: ui('project.fileType'), accept: { 'application/json': ['.json'] } }] });
     } catch (e) { if (e && e.name === 'AbortError') return { saved: false, cancelled: true }; throw e; }
   }
-  const blob = new Blob([JSON.stringify(data, null, 1)], { type: 'application/json;charset=utf-8' });
+  const blob = new Blob([text], { type: 'application/json;charset=utf-8' });
   if (handle) {
     if (typeof handle.createWritable !== 'function') fail('project.notWritable');
     let writer;
@@ -420,6 +511,7 @@ async function zipEntries(entries) {
   v.setUint32(12, centralSize, true); v.setUint32(16, offset, true);
   return new Blob([...locals, ...central, end], { type: 'application/zip' });
 }
-const api = { validateImport, createProject, migrateLegacyV2, mergeProjects, saveProject, sha256, zipEntries, crc32, Sha256 };
+const api = { validateImport, createProject, migrateLegacyV2, mergeProjects, saveProject, serializeProject, checkRepetitions,
+  MAX_PROJECT_BYTES, sha256, zipEntries, crc32, Sha256 };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.VDRProject = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

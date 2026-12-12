@@ -70,6 +70,11 @@ jobs:
       - name: Build the site
         run: python scripts/vdr_review/build.py --site _site
 
+      - name: Verify offline case handoff and failed-source export in Chrome
+        run: |
+          python -m pip install playwright==1.61.0
+          python scripts/vdr_review/verify_integrity.py --html _site/vdr-review.html
+
       - name: Refuse to change files an existing release already published
         env:
           GH_TOKEN: ${{ github.token }}

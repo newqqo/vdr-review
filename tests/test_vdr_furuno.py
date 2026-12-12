@@ -229,11 +229,68 @@ def test_format_surprises_stop_reading(extract, case, error):
 
 def test_a_missing_block_splits_the_run_and_is_reported(extract):
     (extract / "block.1.5003").unlink()
+    assert index_error(extract) == "core.furuno.checkMissing"
+    # Only an unchecked extract can be reviewed despite missing blocks.
+    (extract / "VdrCheckList.dat").unlink()
+    (extract / "VdrCheckFile.dat").unlink()
     r = node("""run(async()=>{const r=await V.indexEntries(entries(DIR),null,{hash});
   return {missing:r.furuno.missing_blocks,runs:r.furuno.alignment.audio0.map(x=>[x.first_block,x.blocks]),
     prev:r.audio.V1.map(f=>f.prevBlock&&f.prevBlock.id),blocks:r.audio.V1.map(f=>f.block.id),logs:r.logs.length};});""", DIR=str(extract))
     assert r["missing"] == 1 and r["runs"] == [[5000, 3], [5004, 2]] and r["logs"] == 5
     assert r["blocks"] == [5000, 5001, 5002, 5004, 5005] and r["prev"] == [None, 5000, 5001, None, 5004]
+
+
+def short_checks(folder, extra=("Track.txt", "TrackInfo.txt", "viewerConfig.dat")):
+    names = sorted(p.name for p in folder.glob("block.*")) + list(extra)
+    (folder / "VdrCheckList.dat").write_bytes(b"".join(
+        name.encode().ljust(48, b"\0") + hashlib.md5((folder / name).read_bytes()).digest() for name in names))
+    (folder / "VdrCheckFile.dat").write_bytes(b"".join(
+        hashlib.md5((folder / name).read_bytes()).digest() for name in FX.CHECKED[:3]))
+
+
+def test_both_check_formats_verify_every_entry_including_metadata(extract):
+    code = """run(async()=>{const c=(await V.indexEntries(entries(DIR),null,{hash})).furuno;
+    return [c.check_format,c.check_list_metadata,c.check_list,c.check_list_sha256]});"""
+    expected = {"blocks": 6, "verified_now": 6, "reused_from_index": 0}
+    assert node(code, DIR=str(extract))[:3] == ["64-byte", [], expected]
+    short_checks(extract)
+    assert node(code, DIR=str(extract)) == [
+        "48-byte", ["track.txt", "trackinfo.txt", "viewerconfig.dat"], expected,
+        hashlib.sha256((extract / "VdrCheckList.dat").read_bytes()).hexdigest()]
+    (extract / "viewerConfig.dat").write_bytes(b"a different file")
+    assert index_error(extract) == "core.furuno.checkList"
+    short_checks(extract, extra=("Track.txt", "TrackInfo.txt"))
+    assert index_error(extract) == "core.furuno.checkListFormat"
+    (extract / "VdrCheckFile.dat").write_bytes(bytes(49))
+    assert index_error(extract) == "core.furuno.checkFormat"
+
+
+def test_missing_required_blocks_or_metadata_cannot_pass_verification(extract):
+    (extract / "block.1.5002").unlink()
+    refresh_checks(extract)
+    assert index_error(extract) == "core.furuno.checkMissing"
+    short_checks(extract)
+    assert index_error(extract) == "core.furuno.checkMissing"
+    (extract / "VdrCheckList.dat").unlink()
+    assert index_error(extract) == "core.furuno.checkMissing"
+
+
+def test_previous_index_is_bound_to_the_checklist_contents(extract):
+    result = node("""run(async()=>{
+      const r=await V.indexEntries(entries(DIR),null,{hash}),known=new Map();
+      for(const f of r.logs) known.set(f.path,{sha256:f.sha256,furuno:f.furunoBlock});
+      const old=structuredClone(known);
+      for(const record of old.values()) delete record.furuno.checkListSha256;
+      const rechecked=await V.indexEntries(entries(DIR),null,{hash,known:old});
+      const files=entries(DIR), metadata=async n=>Buffer.from(await bytes(files.find(e=>e.path.endsWith(n))));
+      const list=await metadata('VdrCheckList.dat'),cf=await metadata('VdrCheckFile.dat');
+      list[48]^=1;
+      nodeCrypto.createHash('md5').update(list).digest().copy(cf,32);
+      for(const [name,data] of [['VdrCheckList.dat',list],['VdrCheckFile.dat',cf]])
+        files.find(e=>e.path.endsWith(name)).file.arrayBuffer=async()=>Uint8Array.from(data).buffer;
+      return [rechecked.reused,await fail(V.indexEntries(files,null,{hash,known}))];
+    });""", DIR=str(extract))
+    assert result == [0, "core.furuno.checkList"]
 
 
 def test_audio_that_drifts_from_the_block_times_is_refused(tmp_path):
@@ -395,6 +452,63 @@ def test_radar_frames_and_digital_states_are_read_from_every_block(made):
     # Each block repeats the state carried in with its last-change time; changes inside a block are chained.
     # Inputs 4 (inactive) and 5 (not configured) are not valid records and are left out.
     assert r["timeline"] == [[cid, [list(x) for x in hist]] for cid, hist in sorted(FX.DIGITAL_HISTORY.items())]
+
+
+def test_same_second_changes_follow_chain_then_ignore_carried_snapshots(extract):
+    t = FX.MS0
+    history = {**FX.DIGITAL_HISTORY, 1: [(t - 10000, 0), (t + 19000, 1), (t + 19000, 0)]}
+    for i in range(6):
+        def update(m, i=i):
+            m[f"sporadic.{5000+i}"] = FX.sporadic(t + i * 15000, history)
+            if i >= 2:
+                m[f"configure.{5000+i}"] = FX.configure().replace(b"Closed", b"New position")
+            if not i:
+                m["serial.5000"] += b"<d9,100005,1>|bad\nunknown\n"
+        rewrite_block(extract, f"block.1.{5000+i}", update)
+    result = node("""run(async()=>{""" + READ_ALL + """
+      const t=r.furunoBlocks[0].start;
+      const known=new Map(r.logs.map(f=>[f.path,{sha256:f.sha256,furuno:f.furunoBlock}]));
+      const cached=await V.indexEntries(entries(DIR),null,{hash,known});
+      return {history:F.digitalTimeline(out.flatMap(o=>o.digital)).get(1),
+        ambiguous:F.digitalTimeline([{id:1,state:1,time:1},{id:1,state:0,time:1}]).get(1).every(x=>x.uncertain),
+        labels:[r,cached].map(cls=>[29999,30000].map(dt=>F.digitalConfigAt(cls.furuno,t+dt)[0].on)),
+        skipped:out[0].serialSkipped,ports:out[0].serialSkippedBySource};
+    });""", DIR=str(extract))
+    assert result["history"] == [{"time": ms, "state": value} for ms, value in history[1]]
+    assert result["ambiguous"] is True
+    assert result["labels"] == [["Closed", "New position"]] * 2
+    assert result["skipped"] == 2 and result["ports"] == {"d5": 1, "unknown": 1}
+
+
+def test_fresh_store_verifies_both_blocks_even_when_pcm_is_cached(made):
+    result = node("""run(async()=>{
+      global.DSP=require(SOURCE+'/dsp.js');
+      const S=require(SOURCE+'/stream.js'), r=await V.indexEntries(entries(DIR),null,{hash});
+      const f=r.audio.M1[2];
+      let decodes=0;
+      global.OfflineAudioContext=class{async decodeAudioData(){decodes++;
+        return {numberOfChannels:2,sampleRate:f.rate,length:f.samples,getChannelData:()=>new Float32Array(f.samples)};}};
+      const open=()=>S.createStore({audio:r.audio,W0:f.start+200,W1:f.start+1200});
+      const first=open();await first.readRange('M1',0,1);
+      const again=open();await again.readRange('M1',0,1);
+      const changed=async (block,missing)=>{
+        const original=block.file.arrayBuffer;
+        block.file.arrayBuffer=async()=>{
+          if(missing)throw Error('synthetic missing');
+          const raw=new Uint8Array(await original());raw[10]^=1;return raw.buffer;
+        };
+        const store=open();
+        try{return [await fail(store.readRange('M1',0,1)),store.channels.M1.sources[0].verified,
+          store.exportCoverage('M1').covered_samples];}
+        finally{block.file.arrayBuffer=original;}
+      };
+      const failures=[];
+      for(const block of [f.block,f.prevBlock]){
+        failures.push(await changed(block,false),await changed(block,true));
+      }
+      return [decodes,again.exportCoverage('M1').verified_blocks.map(b=>b.block_id).sort(),failures];
+    });""", SOURCE=SRC, DIR=made["folder"])
+    assert result == [1, [5001, 5002], [["core.stream.hashMismatch", False, 0], ["core.furuno.read", False, 0]] * 2]
 
 
 def test_a_radar_image_is_read_again_only_from_the_same_unchanged_block(made):

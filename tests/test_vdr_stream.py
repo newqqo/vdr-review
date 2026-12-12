@@ -419,3 +419,82 @@ console.log(JSON.stringify({cold,atStamp:v[480256],before:v[480255],gaps:c.qa.ga
     assert result["cold"] == 0 and result["bad"] == 1 and result["repeated"] == 0
     assert result["atStamp"] == (469 * 1024 + 1024) % 30000 and result["before"] == 0
     assert result["gaps"] == [[0, 480256 / 8000]]
+
+
+def test_aac_subwindows_keep_the_same_sample_offsets_as_the_complete_run():
+    # The second stamp is 60.030 s whereas the preceding samples end at 60.032 s.
+    # Slice both inside a record and across joins, including a later, accumulated join.
+    result = run_node(AAC_RECORDS + """
+const audio={C1:Array.from({length:10},(_,i)=>aacRecord(i))};
+const full=S.createStore({audio,W0:epoch,W1:epoch+600000});
+const windows=[];
+for(const a of [59995,60030,61000,119990,120050,420227,541000]){
+ const clip=S.createStore({audio,W0:epoch+a,W1:epoch+a+1000});
+ const ref=await full.readRange('C1',a/1000,a/1000+1),part=await clip.readRange('C1',0,1);
+ windows.push([part.pcm.length,part.pcm.every((x,i)=>x===ref.pcm[i]),clip.exportCoverage('C1').covered_samples]);
+}
+console.log(JSON.stringify(windows));
+""")
+    assert result == [[8000, True, 8000]] * 7
+
+
+def test_aac_tails_and_fully_uncovered_ranges_cannot_pass_as_recorded_silence():
+    result = run_node(AAC_RECORDS + """
+const audio={C1:[aacRecord(0),aacRecord(1)]};
+const st=S.createStore({audio,W0:epoch,W1:W1+66});
+await st.readRange('C1',60,st.duration);
+await st.readRange('C1',0,60);
+await st.readRange('C1',10,65);  // replaying a range must not create an overlap
+const receipt=st.exportCoverage('C1');
+let outside;
+try{S.createStore({audio,W0:W1+16,W1:W1+66});}catch(e){outside=e.i18nKey;}
+console.log(JSON.stringify({receipt,outside,edge:st.channels.C1.qa.end_gap_s,mid:st.channels.C1.qa.internal_gaps}));
+""")
+    assert result["receipt"] == {"gaps": [[120.064, 120.13]], "overlaps": [],
+                                 "covered_samples": 960512, "zero_filled_samples": 528, "verified_blocks": []}
+    assert result["edge"] == pytest.approx(0.066) and result["mid"] == []
+    assert result["outside"] == "core.stream.noAudio"
+
+
+def test_export_counts_real_overlap_only_once_and_distinguishes_unread_ranges():
+    result = run_node("""
+const st=store([record(0,0,17),record(1,30,22)],100);
+await st.readRange('C1',5,65);
+const partial=st.exportCoverage('C1');
+await st.readRange('C1',0,100);
+await st.readRange('C1',0,100);
+console.log(JSON.stringify([partial,st.exportCoverage('C1')]));
+""")
+    assert result == [
+        {"gaps": [[0, 5], [65, 100]], "overlaps": [[30, 60]],
+         "covered_samples": 480000, "zero_filled_samples": 320000, "verified_blocks": []},
+        {"gaps": [[90, 100]], "overlaps": [[30, 60]],
+         "covered_samples": 720000, "zero_filled_samples": 80000, "verified_blocks": []},
+    ]
+
+
+def test_dual_repeat_aac_edge_uses_one_source_and_no_pending_ghost_record():
+    # The second record repeats two frames. A range ending inside the second
+    # repeat still uses only the preceding record, whose copy has full history.
+    result = run_node(AAC_RECORDS.replace("step=(F-1)", "step=(F-2)") + """
+const audio={C1:[aacRecord(0),aacRecord(1)]};
+const st=S.createStore({audio,W0:epoch+59945,W1:epoch+59985});
+const {pcm}=await st.readRange('C1',0,st.duration);
+const c=st.channels.C1;
+console.log(JSON.stringify([c.sources.length,c.qa.pending_records,c.decoder.length,
+  pcm.length,pcm[0],st.exportCoverage('C1').covered_samples]));
+""")
+    assert result == [1, 0, 1, 320, (59945 * 8 + 1024) % 30000, 320]
+
+
+def test_reread_after_eviction_keeps_pending_and_receipts_stable():
+    result = run_node(AAC_RECORDS + """
+let updates=0;
+const st=S.createStore({audio:{C1:[aacRecord(0),aacRecord(1)]},W0:epoch,W1,
+ maxCacheBytes:0,onUpdate:()=>{updates++}});
+for (const a of [61,0,61,0]) await st.readRange('C1',a,a+1);
+const c=st.channels.C1;
+console.log(JSON.stringify([updates,c.qa.pending_records,c.qa.indexedOnly,
+ c.decoder.map(d=>d.offset),c.sources.map(d=>d.placement_adjustment_samples)]));
+""")
+    assert result == [2, 0, False, [-1024, 479232], [0, 16]]

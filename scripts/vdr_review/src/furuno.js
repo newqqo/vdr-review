@@ -3,7 +3,7 @@
 // 結構：block.<軌>.<編號>[.gz]＝每 15 秒一個 gzip 壓縮的 tar，內含 audio<n>（Ogg Vorbis，立體聲＝兩個輸入）、
 // serial（每行自帶 UTC 時間的 NMEA）、configure（設定 XML）等，tar 內每個檔名都接 .<編號>。
 // Track.txt：<編號>,<軌>,<區塊起點 Unix 秒>。VdrCheckList.dat：每區塊 48 bytes 檔名＋16 bytes 該區塊檔的 MD5。
-// VdrCheckFile.dat：Track.txt、TrackInfo.txt、VdrCheckList.dat、viewerConfig.dat 四個 MD5。
+// VdrCheckFile.dat：Track.txt、TrackInfo.txt、VdrCheckList.dat 的 MD5；64-byte 版另含 viewerConfig.dat。
 // 每對輸入是一個不中斷的 Vorbis 編碼器，每 15 秒在 Ogg 頁邊界切檔並重放三個標頭封包：單獨解碼一檔會少開頭 512 個樣本，
 // 所以解碼時先接上前一檔的最後一個封包。時間上依樣本數連續排列，再整段平移到每個切點都不晚於其區塊時間
 // （實例中各麥克風以此排列後的互相關延遲與預測相差約 16 ms，未平移則差到數百 ms）。
@@ -20,6 +20,7 @@ function coreError(key, params = {}) {
 const BLOCK_RE = /^block\.(\d{1,6})\.(\d{1,15})(\.gz)?$/i;
 const META = ['track.txt', 'trackinfo.txt', 'vdrchecklist.dat', 'vdrcheckfile.dat', 'viewerconfig.dat'];
 const CHECKED = ['track.txt', 'trackinfo.txt', 'vdrchecklist.dat', 'viewerconfig.dat'];
+const LIST_META = ['track.txt', 'trackinfo.txt', 'viewerconfig.dat'];
 const BLOCK_MS = 15000;
 const MAX_SPREAD_S = 1.5;          // 一段連續音訊的切點相對區塊時間的總擺動；實例最多約 0.6 秒
 const MAX_MISSING = 1024;          // 解碼少於 Ogg 宣告的樣本數上限（單獨解碼時為 512）
@@ -87,7 +88,10 @@ function untar(bytes, path) {
     const declared = parseInt(field(h, 148, 8).trim(), 8), size = parseInt(field(h, 124, 12).trim() || '0', 8), type = h[156];
     if (declared !== sum || !Number.isSafeInteger(size) || size < 0 || o + 512 + size > bytes.length) throw coreError('furuno.tar', { path });
     const prefix = field(h, 257, 6) === 'ustar' ? field(h, 345, 155) : '', name = (prefix ? prefix + '/' : '') + field(h, 0, 100);
-    if (type === 0 || type === 0x30) members.set(name, bytes.subarray(o + 512, o + 512 + size));
+    if (type === 0 || type === 0x30) {
+      if (members.has(name)) throw coreError('furuno.member', { path, name });
+      members.set(name, bytes.subarray(o + 512, o + 512 + size));
+    }
     o += 512 + Math.ceil(size / 512) * 512;
   }
   return members;
@@ -285,27 +289,77 @@ function parseCheckList(bytes, path) {
   const out = new Map();
   for (let o = 0; o < bytes.length; o += 64) {
     const name = latin1(bytes.subarray(o, o + 48)).replace(/\0+$/, '');
-    if (!BLOCK_RE.test(name) || out.has(name.toLowerCase())) throw coreError('furuno.checkListFormat', { path });
+    if ((!BLOCK_RE.test(name) && !LIST_META.includes(name.toLowerCase())) || out.has(name.toLowerCase()))
+      throw coreError('furuno.checkListFormat', { path });
     out.set(name.toLowerCase(), hex(bytes.subarray(o + 48, o + 64)));
   }
   return out;
 }
 
+// The 48-byte variant also lists three metadata files alongside the blocks.
+// Never infer verification of a missing entry from a match on the outer file.
+async function extractionChecks(metaBytes, blocks, rows, hash) {
+  const cf = metaBytes['vdrcheckfile.dat'], bytes = metaBytes['vdrchecklist.dat'];
+  const result = { file: null, format: null, list: null, listHash: null, metadata: [] };
+  if (cf) {
+    if (cf.length !== 48 && cf.length !== 64) throw coreError('furuno.checkFormat', { bytes: cf.length });
+    result.format = cf.length + '-byte';
+    result.file = {};
+    for (const [i, name] of CHECKED.slice(0, cf.length / 16).entries()) {
+      if (!metaBytes[name]) throw coreError('furuno.checkMissing', { name });
+      if (md5(metaBytes[name]) !== hex(cf.subarray(i * 16, i * 16 + 16))) throw coreError('furuno.checkFile', { name });
+      result.file[name] = 'match';
+    }
+  }
+  if (!bytes) return result;
+  if (!cf) result.format = 'list-only';
+  const list = parseCheckList(bytes, 'VdrCheckList.dat');
+  const includesMetadata = cf ? cf.length === 48 : LIST_META.some(name => list.has(name));
+  for (const name of LIST_META) {
+    if (list.has(name) !== includesMetadata) throw coreError('furuno.checkListFormat', { path: name });
+    if (!includesMetadata) continue;
+    if (!metaBytes[name]) throw coreError('furuno.checkMissing', { name });
+    if (md5(metaBytes[name]) !== list.get(name)) throw coreError('furuno.checkList', { path: name });
+    result.metadata.push(name);
+    list.delete(name);
+  }
+  const matched = new Set();
+  for (const b of blocks) {
+    const file = b.name.toLowerCase(), key = list.has(file) ? file : file.replace(/\.gz$/, '');
+    if (!list.has(key) || matched.has(key)) throw coreError('furuno.checkListMissing', { path: b.path });
+    matched.add(key);
+    b.expectedMd5 = list.get(key);
+  }
+  for (const name of list.keys()) if (!matched.has(name)) throw coreError('furuno.checkMissing', { name });
+  const present = new Set(blocks.map(b => b.id));
+  for (const [id, row] of rows) if (!present.has(id)) throw coreError('furuno.checkMissing', { name: 'block.' + row.track + '.' + id });
+  result.list = list;
+  if (hash) result.listHash = await hash(bytes.buffer);
+  return result;
+}
+
 // ---- 每行 serial：「前綴:<c9,1000XX,1>:…|DD/MM/YYYY hh:mm:ss.mmm NMEA」；來源記為標籤字母＋編號（c1＝序列 1、d11＝網路 11）----
+function serialPort(prefix) {
+  const tag = /<([a-z])\d+,([0-9a-f]{1,8}),\d+>/i.exec(prefix), n = tag ? parseInt(tag[2], 16) - 0x100000 : -1;
+  return tag && n >= 0 ? tag[1].toLowerCase() + n : null;
+}
 function parseSerialText(text, blockStart, path) {
-  const out = []; let skipped = 0;
+  const out = [], skippedBySource = {}; let skipped = 0;
   text.split('\n').forEach((raw, i) => {
     const line = raw.replace(/\r$/, '');
     if (!line) return;
     const m = LINE_RE.exec(line);
-    if (!m) { skipped++; return; }
+    if (!m) {
+      const port = serialPort(line.split('|', 1)[0]) || 'unknown';
+      skippedBySource[port] = (skippedBySource[port] || 0) + 1;
+      skipped++; return;
+    }
     const t = strictUtc(+m[4], +m[3], +m[2], +m[5], +m[6], +m[7], +m[8]);
     // 每行時間必須落在本區塊附近；離很遠代表日／月順序或時間欄理解錯了，停止而不是猜。
     if (t == null || t < blockStart - 60000 || t > blockStart + BLOCK_MS + 60000) throw coreError('furuno.serialTime', { path, line: i + 1 });
-    const tag = /<([a-z])\d+,([0-9a-f]{1,8}),\d+>/i.exec(m[1]), n = tag ? parseInt(tag[2], 16) - 0x100000 : -1;
-    out.push({ t, port: tag && n >= 0 ? tag[1].toLowerCase() + n : null, s: m[9] });
+    out.push({ t, port: serialPort(m[1]), s: m[9] });
   });
-  return { records: out, skipped };
+  return { records: out, skipped, skippedBySource };
 }
 async function parseSerial(bytes, log) {
   const members = await readBlock(bytes, log.path, log.blockId), serial = members.get('serial');
@@ -390,7 +444,7 @@ function parseSporadic(bytes, path, blockStart) {
       if (type === DIGITAL_TYPE && dv.getUint16(o + 6, true) === VALID && addr > 0x100000 && addr < 0x110000) {
         const time = packedTime(dv.getUint32(o + 8, true)), state = dv.getUint32(o + 16, true);
         if (time == null || state > 1) bad();
-        digital.push({ id: addr - 0x100000, state, time });
+        digital.push({ id: addr - 0x100000, state, time, blockStart: start, order: hop, snapshot: time < start });
       }
       const next = dv.getUint32(o, true) & 0xffffff;
       if (!next) break;
@@ -400,15 +454,27 @@ function parseSporadic(bytes, path, blockStart) {
   }
   return { start, end, digital };
 }
-// 把各區塊的數位輸入紀錄合成每個輸入的狀態序列：同時間同狀態只留一筆；連續同狀態只留最早那筆。
+// Same-second transitions follow block and linked-record order. Subsequent
+// snapshots repeat the last change and must not reorder that chain by state.
 function digitalTimeline(records) {
   const by = new Map();
   for (const r of records) (by.get(r.id) || by.set(r.id, []).get(r.id)).push(r);
   const out = new Map();
   for (const [id, list] of [...by].sort((a, b) => a[0] - b[0])) {
-    list.sort((a, b) => a.time - b.time || a.state - b.state);
+    list.sort((a, b) => a.time - b.time || a.blockStart - b.blockStart || a.order - b.order);
     const seq = [];
-    for (const r of list) if (!seq.length || seq[seq.length - 1].state !== r.state) seq.push({ time: r.time, state: r.state });
+    let prev;
+    for (const r of list) {
+      if (prev && prev.state === r.state) continue;
+      const item = { time: r.time, state: r.state };
+      if (prev && prev.time === r.time && (prev.blockStart == null || r.blockStart == null ||
+          prev.blockStart === r.blockStart && !(prev.order < r.order) || r.snapshot)) {
+        seq[seq.length - 1].uncertain = true;
+        item.uncertain = true;
+      }
+      seq.push(item);
+      prev = r;
+    }
     out.set(id, seq);
   }
   return out;
@@ -439,7 +505,9 @@ function parseAlarmText(text, blockStart) {
 // 雷達或 sporadic 讀不出來只記下錯誤，不影響錄音與航行資料。
 async function readBlockData(bytes, log) {
   const members = await readBlock(bytes, log.path, log.blockId), serial = members.get('serial');
-  const out = { records: serial ? parseSerialText(latin1(serial), log.start, log.path).records : [], radar: [], digital: null, alarms: [], alarmSkipped: 0, errors: [] };
+  const parsed = serial && parseSerialText(latin1(serial), log.start, log.path);
+  const out = { records: parsed?.records || [], serialSkipped: parsed?.skipped || 0, serialSkippedBySource: parsed?.skippedBySource || {},
+    radar: [], digital: null, alarms: [], alarmSkipped: 0, errors: [] };
   const alarm = members.get('alarmblock');
   if (alarm && alarm.length) { const a = parseAlarmText(latin1(alarm), log.start); out.alarms = a.alarms; out.alarmSkipped = a.skipped; }
   for (const [name, data] of members) {
@@ -457,13 +525,25 @@ async function readBlockData(bytes, log) {
 
 // ---- 索引 ----
 // 沿用先前完整讀過、大小與修改時間都沒變的區塊（呼叫端負責比對）。設定全文只存在第一個區塊，其餘只存指紋。
-function validKnown(k, row, id) {
+function validKnown(k, row, id, listHash) {
   const f = k && k.furuno;
   return !!f && /^[0-9a-f]{64}$/.test(k.sha256 || '') && f.id === id && f.track === row.track && f.time === row.time
+    && f.checkListSha256 === listHash && Array.isArray(f.digital)
+    && f.digital.every(d => d && Number.isInteger(d.id) && ['name', 'category', 'on', 'off'].every(key => typeof d[key] === 'string'))
     && /^[0-9a-f]{32}$/.test(f.audioMd5 || '') && (f.audio == null || (typeof f.audio === 'string' && md5(utf8(f.audio)) === f.audioMd5))
     && f.granules && typeof f.granules === 'object' && typeof f.serial === 'boolean'
     && Array.isArray(f.members) && f.members.length <= 64 && f.members.every(n => typeof n === 'string' && /^[a-z0-9_]{1,40}$/i.test(n))
     && Object.values(f.granules).every(g => g === null || (Number.isSafeInteger(g) && g > 0));
+}
+function digitalConfigAt(furuno, ms) {
+  const versions = furuno?.digital_configs || [];
+  let lo = 0, hi = versions.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (versions[mid].start <= ms) lo = mid + 1;
+    else hi = mid;
+  }
+  return versions[Math.max(0, lo - 1)]?.digital || [];
 }
 // 一段連續區塊（同軌、編號連續、時間相差 15 秒、該檔都在）裡，依樣本數連續排列，再平移到所有切點都不晚於其區塊時間。
 function layoutRun(run, rate, member) {
@@ -487,49 +567,48 @@ async function indexEntries(entries, onProgress, options = {}) {
   for (const e of entries) {
     if (BLOCK_RE.test(nameOf(e.path))) continue;
     const n = nameOf(e.path).toLowerCase();
-    if (META.includes(n) && folderOf(e.path) === folder) meta[n] = e; else skipped.push(e.path);
+    if (META.includes(n) && folderOf(e.path) === folder) {
+      if (meta[n]) throw coreError('furuno.checkListFormat', { path: e.path });
+      meta[n] = e;
+    } else skipped.push(e.path);
   }
   const bytesOf = async (e) => { if (!e.file?.arrayBuffer) throw coreError('furuno.read', { path: e.path }); return new Uint8Array(await e.file.arrayBuffer()); };
   if (!meta['track.txt']) throw coreError('furuno.track', { path: folder || '.' });
   const metaBytes = {};
   for (const n of Object.keys(meta)) metaBytes[n] = await bytesOf(meta[n]);
   const rows = parseTrack(latin1(metaBytes['track.txt']), meta['track.txt'].path);
-  // 抽取時的檢查檔：有就逐一比對，不符即停止；沒有就照讀並在摘要註明無法比對。
-  const check = { file: null, list: null };
-  if (metaBytes['vdrcheckfile.dat']) {
-    const cf = metaBytes['vdrcheckfile.dat'];
-    if (cf.length !== 64) throw coreError('furuno.checkFile', { name: nameOf(meta['vdrcheckfile.dat'].path) });
-    check.file = {};
-    CHECKED.forEach((n, i) => {
-      if (!metaBytes[n]) { check.file[n] = 'missing'; return; }
-      if (md5(metaBytes[n]) !== hex(cf.subarray(i * 16, i * 16 + 16))) throw coreError('furuno.checkFile', { name: nameOf(meta[n].path) });
-      check.file[n] = 'match';
-    });
+  const blockIds = new Set();
+  for (const b of blocks) {
+    if (rows.get(b.id)?.track !== b.track || blockIds.has(b.id)) throw coreError('furuno.notInTrack', { path: b.path });
+    blockIds.add(b.id);
   }
-  const list = metaBytes['vdrchecklist.dat'] ? parseCheckList(metaBytes['vdrchecklist.dat'], meta['vdrchecklist.dat'].path) : null;
+  const check = await extractionChecks(metaBytes, blocks, rows, options.hash), list = check.list;
   blocks.sort((a, b) => a.track - b.track || a.id - b.id);
   let config = null, sectionMd5 = null, reused = 0, verified = 0;
-  const infos = [];
+  const infos = [], digitalBySection = new Map();
   for (let k = 0; k < blocks.length; k++) {
     const b = blocks[k], row = rows.get(b.id);
-    if (!row || row.track !== b.track) throw coreError('furuno.notInTrack', { path: b.path });
     const known = options.known?.get?.(b.path);
     let info, sha256 = null;
-    if (validKnown(known, row, b.id) && (config ? known.furuno.audioMd5 === sectionMd5 : typeof known.furuno.audio === 'string')) {
+    if ((!list || check.listHash) && validKnown(known, row, b.id, check.listHash)
+        && (config ? known.furuno.audioMd5 === sectionMd5 : typeof known.furuno.audio === 'string')) {
       info = known.furuno; sha256 = known.sha256; reused++;
       if (!config) { config = parseConfig(info.audio, b.path); sectionMd5 = info.audioMd5; }
     } else {
       const bytes = await bytesOf(b.e);
       if (list) {
-        const want = list.get(b.name.toLowerCase()) || list.get(b.name.toLowerCase().replace(/\.gz$/, ''));
-        if (!want) throw coreError('furuno.checkListMissing', { path: b.path });
-        if (md5(bytes) !== want) throw coreError('furuno.checkList', { path: b.path });
+        if (md5(bytes) !== b.expectedMd5) throw coreError('furuno.checkList', { path: b.path });
         verified++;
       }
       if (options.hash) sha256 = await options.hash(bytes.buffer.byteLength === bytes.length ? bytes.buffer : bytes.slice().buffer);
       const members = await readBlock(bytes, b.path, b.id), conf = members.get('configure');
-      const audio = conf ? audioSection(new TextDecoder('utf-8').decode(conf)) : null;
+      const text = conf ? new TextDecoder('utf-8').decode(conf) : '', audio = audioSection(text);
       if (!audio) throw coreError('furuno.config', { path: b.path });
+      const digitalSection = categorySection(text, 'Digital') || '';
+      // Copy the key out of the full XML string and keep only public channel
+      // labels; the complete configuration contains unrelated vessel details.
+      const digitalKey = md5(utf8(digitalSection));
+      if (!digitalBySection.has(digitalKey)) digitalBySection.set(digitalKey, inventory(text).digital);
       const audioMd5 = md5(utf8(audio)), first = !config;
       if (first) { config = parseConfig(audio, b.path); sectionMd5 = audioMd5; }
       else if (audioMd5 !== sectionMd5) throw coreError('furuno.configChanged', { path: b.path });
@@ -541,7 +620,8 @@ async function indexEntries(entries, onProgress, options = {}) {
         if (o.channels !== 2 || o.rate !== rate) throw coreError('furuno.vorbisFormat', { path: b.path + ':' + member });
         granules[member] = o.granule;
       }
-      info = { id: b.id, track: b.track, time: row.time, granules, serial: members.has('serial'), members: [...members.keys()].sort(), audioMd5, ...(first ? { audio } : {}) };
+      info = { id: b.id, track: b.track, time: row.time, granules, serial: members.has('serial'), members: [...members.keys()].sort(),
+        checkListSha256: check.listHash, digital: digitalBySection.get(digitalKey), audioMd5, ...(first ? { audio } : {}) };
     }
     const size = b.e.size ?? b.e.file?.size;
     b.ref = { path: b.path, file: b.e.file, size, sha256, id: b.id };
@@ -577,7 +657,14 @@ async function indexEntries(entries, onProgress, options = {}) {
   }
   const logs = infos.filter(b => b.serial).map(b => ({ start: b.time, duration: 15, name: b.name, folder: nameOf(folder), path: b.path, rel: b.name,
     file: b.e.file, size: b.ref.size, ...(b.ref.sha256 ? { sha256: b.ref.sha256 } : {}), format: 'furuno', blockId: b.id, block: b.ref, furunoBlock: b.info }));
-  const present = new Set(infos.map(b => b.id));
+  const digitalConfigs = [];
+  let lastDigital = null;
+  for (const b of [...infos].sort((a, b) => a.time - b.time)) {
+    const digital = b.info.digital;
+    if (digital === lastDigital || JSON.stringify(digital) === JSON.stringify(lastDigital)) continue;
+    digitalConfigs.push({ start: b.time, digital });
+    lastDigital = digital;
+  }
   const memberBlocks = {};
   for (const b of infos) for (const n of b.info.members) memberBlocks[n] = (memberBlocks[n] || 0) + 1;
   const channelInfo = Object.fromEntries(config.map(c => [c.id, { kind: c.kind, number: c.number, input: c.input, position: c.position, member: c.member, side: c.side }]));
@@ -585,7 +672,8 @@ async function indexEntries(entries, onProgress, options = {}) {
   // 每個區塊（不論有沒有 NMEA）：載入時讀雷達畫面與數位輸入用。
   const furunoBlocks = infos.map(b => ({ start: b.time, path: b.path, blockId: b.id, serial: b.serial, block: b.ref }));
   return { audio, logs, unsupportedLogs: [], skipped, reused, channelInfo, furunoBlocks,
-    furuno: { blocks: infos.length, tracks: [...new Set(infos.map(b => b.track))], missing_blocks: [...rows.keys()].filter(id => !present.has(id)).length,
+    furuno: { blocks: infos.length, tracks: [...new Set(infos.map(b => b.track))], missing_blocks: rows.size - blockIds.size,
+      check_format: check.format, check_list_sha256: check.listHash, check_list_metadata: check.metadata, digital_configs: digitalConfigs,
       check_file: check.file, check_list: list ? { blocks: list.size, verified_now: verified, reused_from_index: reused } : null,
       channels: config.map(({ id, input, position, member, side, rate }) => ({ id, input, position, member, side, rate })), alignment,
       members: memberBlocks, config_block: infos[0].ref } };
@@ -595,34 +683,42 @@ async function indexEntries(entries, onProgress, options = {}) {
 // 最近用過的區塊與解碼結果留在記憶體：同一區塊的兩個輸入（左／右）和下一區塊的接續都會再用到。
 const blockCache = new Map(), pcmCache = new Map();
 function remember(map, key, value, max) { map.delete(key); map.set(key, value); while (map.size > max) map.delete(map.keys().next().value); }
-async function blockMembers(ref, digest) {
+async function blockMembers(ref, digest, verifiedBlocks) {
   const hit = blockCache.get(ref.path);
-  if (hit && hit.sha256 === ref.sha256) { remember(blockCache, ref.path, hit, 4); return hit.members; }
-  const buffer = await ref.file.arrayBuffer(), hash = await digest(buffer);
-  if (!ref.sha256 || hash.toLowerCase() !== ref.sha256.toLowerCase()) throw coreError('stream.hashMismatch', { path: ref.path });
+  const cached = hit && hit.sha256 === ref.sha256;
+  let buffer;
+  if (!cached || !ref.sha256 || verifiedBlocks?.get(ref.path)?.sha256 !== ref.sha256) {
+    let hash;
+    try { buffer = await ref.file.arrayBuffer(); hash = await digest(buffer); }
+    catch (e) { throw coreError('furuno.read', { path: ref.path }); }
+    if (!ref.sha256 || hash.toLowerCase() !== ref.sha256.toLowerCase()) throw coreError('stream.hashMismatch', { path: ref.path });
+    verifiedBlocks?.set(ref.path, { file: ref.path, block_id: ref.id, bytes: buffer.byteLength, sha256: ref.sha256 });
+  }
+  if (cached) { remember(blockCache, ref.path, hit, 6); return hit.members; }
   // 設定全文約 1 MB，不放進快取；只留錄音與雷達畫面。
-  const all = await readBlock(new Uint8Array(buffer), ref.path, ref.id), members = new Map([...all].filter(([n]) => /^audio\d+$/.test(n) || RADAR_RE.test(n)));
+  const all = await readBlock(new Uint8Array(buffer), ref.path, ref.id), members = new Map();
+  // Copy the retained views so they do not hold the entire unpacked tar in memory.
+  for (const [name, data] of all) if (/^audio\d+$/.test(name) || RADAR_RE.test(name)) members.set(name, data.slice());
   remember(blockCache, ref.path, { sha256: ref.sha256, members }, 6);
   return members;
 }
-async function decodeRecord(f, { digest }) {
+async function decodeRecord(f, { digest, verifiedBlocks }) {
   const block = f.block.sha256 ? f.block : { ...f.block, sha256: f.sha256 };
-  const key = [block.path, block.sha256, f.member, f.prevBlock?.path || ''].join('|');
+  const data = (await blockMembers(block, digest, verifiedBlocks)).get(f.member);
+  if (!data) throw coreError('furuno.vorbis', { path: f.path + ':' + f.member });
+  const prevData = f.prevBlock && (await blockMembers(f.prevBlock, digest, verifiedBlocks)).get(f.member);
+  const key = [block.path, block.sha256, f.member, f.prevBlock?.path || '', f.prevBlock?.sha256 || '', f.rate, f.samples].join('|');
   let hit = pcmCache.get(key);
   if (!hit) {
-    const data = (await blockMembers(block, digest)).get(f.member);
-    if (!data) throw coreError('furuno.vorbis', { path: f.path + ':' + f.member });
     const cur = oggInfo(data, f.path + ':' + f.member);
     if (cur.granule !== f.samples || cur.rate !== f.rate || cur.channels !== 2) throw coreError('stream.indexMismatch');
     let stream = data, stitched = false;
-    if (f.prevBlock) {
-      try {
-        const prevData = (await blockMembers(f.prevBlock, digest)).get(f.member), prev = prevData && oggInfo(prevData, f.prevBlock.path + ':' + f.member);
-        if (prev && prev.complete && sameHeaders(prev, cur)) {
-          const s = stitch(cur, prev.packets[prev.packets.length - 1].data);
-          if (s) { stream = s; stitched = true; }
-        }
-      } catch (e) { if (e.i18nKey === 'core.stream.hashMismatch') throw e; }
+    if (prevData) {
+      const prev = oggInfo(prevData, f.prevBlock.path + ':' + f.member);
+      if (prev.complete && sameHeaders(prev, cur)) {
+        const s = stitch(cur, prev.packets[prev.packets.length - 1].data);
+        if (s) { stream = s; stitched = true; }
+      }
     }
     const Ctx = root.OfflineAudioContext || root.webkitOfflineAudioContext;
     if (!Ctx) throw coreError('media.aacUnavailable');
@@ -654,7 +750,7 @@ async function radarImage(frame, digest) {
 function clearCaches() { blockCache.clear(); pcmCache.clear(); }
 
 const api = { isFurunoPath, isBlockPath, indexEntries, decodeRecord, parseSerial, parseSerialText, parseTrack, parseCheckList, parseConfig, audioSection,
-  inventory, readInventory, readBlockData, parseAlarmText, parseRadar, parseSporadic, packedTime, digitalTimeline, radarImage, jpegSize,
+  inventory, readInventory, readBlockData, parseAlarmText, parseRadar, parseSporadic, packedTime, digitalTimeline, digitalConfigAt, radarImage, jpegSize,
   readBlock, untar, oggInfo, stitch, layoutRun, md5, clearCaches, BLOCK_MS };
 root.VDRFuruno = api;
 if (typeof module !== 'undefined' && module.exports) module.exports = api;

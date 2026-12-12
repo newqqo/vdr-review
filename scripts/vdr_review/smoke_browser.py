@@ -605,8 +605,12 @@ def run(html: Path, executable: str, out: Path) -> dict:
         page.wait_for_function("document.querySelectorAll('#radarGrid img:not([hidden])').length === 2", timeout=30000)
         states = page.locator("#radarGrid .radar-state").all_inner_texts()
         assert "使用中海圖：SY000001（第 43 版、更新 7）" in states[1] and "16 秒" not in states[1], states
-        assert "JRC VDR 收完一張圖約在畫面時間後 16–17 秒" in page.locator("#radarNote").text_content()
-        assert "JRC 原廠播放程式依收到時間顯示" in page.locator("#radarNote").text_content()
+        assert "與 JRC 播放程式核對" in page.locator("#radarNote").text_content()
+        page.locator("#radarClock").select_option("recv")
+        assert page.locator("#radarGrid img:not([hidden])").count() == 0
+        assert page.locator("#radarGrid img[src]").count() == 0
+        page.locator("#radarClock").select_option("time")
+        page.wait_for_function("document.querySelectorAll('#radarGrid img:not([hidden])').length === 2")
         # JCY-1900 settings name the inputs and sensors; RPM and PRC are conning rows, the door and AIS text are events.
         assert "MIC 1 Centre console；MIC 2 未啟用" in page.locator("#ch option").first.get_attribute("title"), page.locator("#ch option").first.get_attribute("title")
         page.wait_for_function("document.getElementById('conningList').innerText.includes('109.9 rpm')", timeout=30000)

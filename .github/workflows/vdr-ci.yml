@@ -47,3 +47,8 @@ jobs:
 
       - name: Test
         run: python scripts/vdr_review/run_tests.py --root . --basetemp "${{ runner.temp }}/vdr-pytest"
+
+      - name: Verify offline case handoff and failed-source export in Chrome
+        run: |
+          python -m pip install playwright==1.61.0
+          python scripts/vdr_review/verify_integrity.py --html output/VDR-review.html

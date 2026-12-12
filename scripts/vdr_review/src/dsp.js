@@ -101,18 +101,39 @@
     return m;
   }
 
+  // Keep tiny longitude differences untouched while taking the short path across ±180°.
+  function wrapLon(lon) {
+    if (lon >= -180 && lon <= 180) return lon;
+    return ((lon + 180) % 360 + 360) % 360 - 180;
+  }
+  function trackLines(points) {
+    const lines = [];
+    let line;
+    for (const point of points) {
+      const prev = line?.at(-1);
+      if (!prev || Math.abs(point[1] - prev[1]) > 180) {
+        line = [];
+        lines.push(line);
+      }
+      line.push(point);
+    }
+    return lines;
+  }
+
   // 依時間內插 [t,lat,lon,...] 序列；前後兩點相隔超過 maxGap 毫秒則不內插
   function interp(arr, t, maxGap) {
     if (!arr || !arr.length || t < arr[0][0] || t > arr[arr.length - 1][0]) return null;
     let lo = 0, hi = arr.length - 1;
     while (hi - lo > 1) { const m = (lo + hi) >> 1; if (arr[m][0] <= t) lo = m; else hi = m; }
     const a = arr[lo], b = arr[hi];
+    if (a[0] === t) return [a[1], a[2], a];
+    if (b[0] === t) return [b[1], b[2], b];
     if (b[0] - a[0] > maxGap) return null;
     const w = b[0] === a[0] ? 0 : (t - a[0]) / (b[0] - a[0]);
-    return [a[1] + w * (b[1] - a[1]), a[2] + w * (b[2] - a[2]), w < 0.5 ? a : b];
+    return [a[1] + w * (b[1] - a[1]), wrapLon(a[2] + w * wrapLon(b[2] - a[2])), w < 0.5 ? a : b];
   }
 
-  const api = { ENV_RATE, wavHeader, envelope, segments, hullXY, polyDist, interp };
+  const api = { ENV_RATE, wavHeader, envelope, segments, hullXY, polyDist, interp, wrapLon, trackLines };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.DSP = api;
 })(typeof self !== 'undefined' ? self : this);

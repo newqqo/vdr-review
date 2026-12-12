@@ -151,11 +151,15 @@ def write_package(package: Path, payload: bytes, built_at: str) -> None:
 7. 換電腦或瀏覽器續做：載入同一份 VDR 後按「開啟進度」選主檔；畫面還沒有句子時，
    按「開啟案件」完整載入，包括事件筆記與校時。
    已有內容時主要按鈕是「合併，保留目前內容」，只加入句子，前段不會被取代。
-   舊版 JSON 需先核對 UTC 日期與同一份錄音；重疊內容兩份保留。
+   舊版 JSON 需先核對 UTC 日期與同一份錄音，重疊內容兩份保留。
+   交接時建議雙方使用同版工具。主檔上限 64 MiB，若出現「覆誦來源待核」請確認原句並另存。
+8. 雷達與 ECDIS 可切換「畫面時間」和「VDR 收到時間」。與 JRC 播放程式核對時選收到時間。
+   「記下此刻」記錄含時區的錄音位置。手填外部事件請附日期與時區，跨日後仍能精確定位。
+   匯出前查看聲道首尾及段中缺口。補零不能證明現場沒有聲音。
 
 底圖預設向國土測繪中心下載案件所在區域的圖磚；錄音和逐字稿不會上傳。
 敏感案件請在「開始載入」前把「地圖底圖」選成「不載入底圖」，工具會記住選擇。
-選錯資料夾或時段時，按畫面上方「換資料夾／時段」重選；未存入主檔的內容仍在瀏覽器暫存。
+請先儲存案件再按「換資料夾／時段」重選。暫存可能因容量不足或權限受限而失敗。
 共用電腦用完後，按頁尾「關於本工具」裡的「清除此瀏覽器的所有案件暫存」，記住的資料夾和錄音索引也會一併清除。
 右上角「檢查更新」可確認有沒有新版；只有按下時才會連線。有新版時按「下載新版」→「儲存檔案」，
 存到這個資料夾並取代「開啟VDR核聽工具.html」，之後開同一個檔就是新版。
@@ -169,6 +173,8 @@ Extract the ZIP, then open the HTML file in Chrome or Edge. No installation or P
 Choose English at the top right, select one original VDR folder, then load it.
 Listen and type; Enter completes a cue, Shift+Enter starts a new line. Save your case to a JSON file before closing.
 Language switching does not translate or replace transcripts. Audio/transcripts are not uploaded; map tiles use the internet.
+Reopen the saved case before handoff. Use the same version and keep the JSON within 64 MiB.
+For JRC screen comparisons select VDR receive time. Check gaps before interpreting quiet passages.
 "Check for updates" at the top right connects only when you press it. To update, save the new version over this HTML file in the same folder.
 Keep the original VDR and your case JSON separately. This tool is not a certified forensic result; verify time alignment and original playback.
 
@@ -177,6 +183,8 @@ ZIP を展開し、HTML ファイルを Chrome または Edge で開いてくだ
 右上で日本語を選び、単一の VDR 元データフォルダーを選択して読み込みます。
 聞きながら入力し、Enter で字幕を確定、Shift+Enter で改行します。閉じる前に案件を JSON ファイルへ保存してください。
 言語切替で字幕や案件内容は変更されません。音声・字幕はアップロードされず、地図の背景のみインターネットを使用します。
+引継ぎ前に同じバージョンで保存した案件を開き直してください。JSON の上限は 64 MiB です。
+JRC の画像と比較する場合は VDR 受信時刻を選び、無音区間は欠損の有無を確認してください。
 右上の「更新を確認」は、押したときだけ接続します。更新するときは、新しいバージョンを同じフォルダーのこの HTML ファイルに上書き保存してください。
 VDR 原本と案件 JSON は別途保管してください。認証済みの鑑定結果ではありません。時刻と純正プレーヤーでの再生を照合してください。
 
@@ -185,6 +193,8 @@ VDR 原本と案件 JSON は別途保管してください。認証済みの鑑�
 右上角选择简体中文，选择单份 VDR 原始文件夹后加载。
 边听边输入，Enter 完成一句，Shift+Enter 换行；关闭前将案件保存为 JSON 文件。
 切换语言不会改写字幕或案件。录音和字幕不会上传，地图底图需要联网。
+交接前请用相同版本重新打开已保存的案件。JSON 上限为 64 MiB。
+与 JRC 比对画面时请选择 VDR 收到时间。判读静音前请先检查音频缺段。
 右上角“检查更新”只有按下时才会连线。更新时把新版保存到同一个文件夹并替换这个 HTML 文件。
 原始 VDR 与案件 JSON 请另外保管。本工具不是经认证的鉴定结果；请独立校时并核对原厂播放。
 """
@@ -198,6 +208,19 @@ VDR 原本と案件 JSON は別途保管してください。認証済みの鑑�
             zf.writestr(entry, data)
 
 
+def verify_delivery(html: Path, package: Path, info: dict, payload: bytes) -> None:
+    """Reject stale or mixed artifacts before handing them to a colleague or a release job."""
+    actual = html.read_bytes()
+    header = re.search(rb"const BUILD_INFO=(\{[^\n]+?\});\n", actual)
+    if (actual != payload or not header or json.loads(header[1]) != info
+            or info["version"] != read_version()):
+        raise ValueError("HTML build identity does not match VERSION and the current build")
+    with zipfile.ZipFile(package) as archive:
+        if (sorted(archive.namelist()) != sorted([BUNDLE_HTML, "使用說明.txt"])
+                or archive.testzip() is not None or archive.read(BUNDLE_HTML) != actual):
+            raise ValueError("ZIP does not contain the matching HTML and instructions")
+
+
 def write_site(site: Path, payload: bytes, info: dict, repo: str) -> dict:
     """Write the Pages directory. A deployment publishes all of it, so refuse strays."""
     if site.exists():
@@ -208,6 +231,9 @@ def write_site(site: Path, payload: bytes, info: dict, repo: str) -> dict:
     (site / "index.html").write_bytes(payload)
     (site / SITE_HTML).write_bytes(payload)
     write_package(site / PACKAGE_NAME, payload, info["built_at"])
+    verify_delivery(site / SITE_HTML, site / PACKAGE_NAME, info, payload)
+    if (site / "index.html").read_bytes() != payload:
+        raise ValueError("Pages entry and offline HTML differ")
     manifest = {"version": info["version"], "released": info["built_at"][:10], "html": SITE_HTML,
                 "sha256": hashlib.sha256(payload).hexdigest(), "bytes": len(payload),
                 "notes_url": RELEASE_URL.format(repository=repo, version=info["version"])}
@@ -245,6 +271,7 @@ def main(argv: list[str] | None = None) -> int:
     out.write_bytes(payload)
     package = args.package or out.with_name(PACKAGE_NAME)
     write_package(package, payload, info["built_at"])
+    verify_delivery(out, package, info, payload)
     print(json.dumps({"output": str(out), "bytes": len(payload), "sha256": hashlib.sha256(payload).hexdigest(), "package": str(package), "package_bytes": package.stat().st_size}, ensure_ascii=False))
     return 0
 

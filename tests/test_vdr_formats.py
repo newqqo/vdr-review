@@ -209,10 +209,10 @@ console.log(JSON.stringify({second:n.series.find(o=>o.utc===1001).hdg,
 """)
     assert result["second"] == 79            # last in record order (input was reversed)
     assert result["exact"] == [78.8, 0]       # the sample at 1001.2 s, not a later one
-    assert result["before"] == [80, 1]        # nothing yet: earliest within 6 s, marked as later
+    assert result["before"] is None           # no look-ahead even one millisecond before a report
     assert result["old"] == [76.1, -2]        # 2.1 s old: whole seconds
     assert result["older"] is None            # more than 6 s without a sentence
-    assert result["sog"] == [5, -2] and result["early"] == [5, 3]
+    assert result["sog"] == [5, -2] and result["early"] is None
     assert result["none"] is None and result["missing"] is None
 
 
@@ -878,3 +878,123 @@ console.log(JSON.stringify({rpm:c.values.rpm,prc:c.values.prc,ev,uses:['RCRPM','
     # TXT: repeats within 60 s of the previous one merge into one row with a count.
     assert [(e["t"], e["tag"], e["text"], e["count"]) for e in by("txt")] == [(300, "21", "AIS:external DGNSS in use", 2), (100000, "21", "AIS:external DGNSS in use", 1)]
     assert r["uses"] == [["rpm"], ["propulsion"], ["doors"], ["alerts"], ["events"]]
+
+
+def test_aac_only_root_excludes_foreign_config_event_and_check_without_reading_them():
+    got = run_node("""
+(async()=>{
+  const audio=entry('A/Internal_Storage/audio/202610230900/A1_record.dat',aac());
+  const sidecars=['init/vdrinfo.dat','event/event000.evt','test/2026102309300000/OP_2026102309300000.dat'];
+  const extras=root=>sidecars.map(p=>entry(root+'/Internal_Storage/'+p,Uint8Array.of(0)));
+  const outside=extras('B'), inside=extras('A');
+  const one=await V.indexEntries([audio,...outside]);
+  const both=await V.indexEntries([...outside,audio,...inside]);
+  console.log(JSON.stringify([one.config,one.events.length,one.checks.length,one.outsideRoot.sort(),
+    both.config.path,both.events[0].path,both.checks[0].path,both.skipped.sort()]));
+})();
+""")
+    paths = ['init/vdrinfo.dat', 'event/event000.evt', 'test/2026102309300000/OP_2026102309300000.dat']
+    foreign = sorted('B/Internal_Storage/' + p for p in paths)
+    assert got == [None, 0, 0, foreign, *('A/Internal_Storage/' + p for p in paths), foreign]
+
+
+def test_window_filter_precedes_event_grouping_and_reapplies_clock_correction():
+    got = run_node("""
+const e=V.conningSeries([
+  {t:-1000,s:'$RAEVE,123456,001,TEST'}, {t:100,s:'$RAEVE,123457,001,TEST'},
+  {t:1000,s:'$RATXT,01,01,001,TEST'}, {t:12000,s:'$RATXT,01,01,001,TEST'},
+  {t:40,s:'$VDALR,000000,004,A,V,TEST'}, {t:2500,s:'$VDALR,000002,004,V,V,TEST'}
+]);
+const by=offset=>V.eventsInWindow(e.rawEvents,offset,offset+2048).map(r=>[r.kind,r.t,r.count]);
+console.log(JSON.stringify([by(0),by(1000),by(0),e.events.filter(r=>r.count).map(r=>r.count)]));
+""")
+    assert got[0] == got[2] == [["alr", 40, None], ["eve", 100, 1], ["txt", 1000, 1]]
+    assert got[1] == [["txt", 1000, 1], ["alr", 2500, None]]
+    assert got[3] == [2, 2]
+
+
+def test_time_only_notes_are_stamped_once_and_marked_notes_follow_audio_across_time_zones():
+    got = run_node("""
+const R=require('""" + SRC + """/review_state.js');
+const start=Date.UTC(2026,0,1,15,30), end=start+14*3600000;
+const first=R.eventNotes('12:30:10.125 SYNTHETIC',start,end,8*3600,0);
+const again=R.eventNotes(first.text,start,end,0,0);
+const stamped=R.noteStamp(start+46810125,8*3600);
+const corrected=R.eventNotes('@'+stamped+' SYNTHETIC',start+2300,end+2300,0,2300);
+const ambiguous=R.eventNotes('23:59:00 SYNTHETIC',start,start+26*3600000,8*3600,0);
+console.log(JSON.stringify({first,again,diff:again.rows[0].t-start,corrected:corrected.rows[0].t-start,ambiguous}));
+""")
+    assert got["first"] == got["again"]
+    assert got["first"]["text"] == "2026-01-02T12:30:10.125+08:00 SYNTHETIC"
+    assert got["diff"] == 46810125
+    assert got["corrected"] == 46812425
+    assert got["ambiguous"]["rows"] == [] and got["ambiguous"]["unresolved"] == [1]
+
+
+def test_shortest_longitude_interpolation_and_split_across_date_line():
+    got = run_node("""
+const D=require('""" + SRC + """/dsp.js');
+const p=[[0,2,179.99995],[1000,3,-179.99995]];
+console.log(JSON.stringify([D.interp(p,500,1500),D.trackLines(p.map(x=>x.slice(1))),
+ D.interp(p,1000,100),D.interp(p,500,100)]));
+""")
+    assert abs(got[0][1]) == pytest.approx(180) and got[0][0] == 2.5
+    assert got[1] == [[[2, 179.99995]], [[3, -179.99995]]]
+    assert got[2][:2] == [3, -179.99995] and got[3] is None
+
+
+def app_section(start, stop):
+    app = (Path(SRC) / "app.js").read_text(encoding="utf-8")
+    begin = app.index(start)
+    return app[begin:app.index(stop, begin)]
+
+
+def test_sentence_ship_state_and_csv_use_exact_receipt_cutoff_with_sources():
+    script = """
+const VDR=V, T0=0, OFS=0;
+const tr=(k,p)=>p?.value??p?.label??k, sourceLabel=p=>'input'+p;
+const records=[
+ {t:0,port:11,s:'$HEHDT,120,T'}, {t:0,port:12,s:'$IIRSA,1,A,,V'},
+ {t:30,port:11,s:'$HEHDT,130,T'}, {t:30,port:12,s:'$IIRSA,9,A,,V'},
+ {t:40,port:13,s:'$VDALR,000000,004,A,V,TEST'},
+ {t:900,port:14,s:'$GPGGA,091234,2230.0,N,12015.0,E,1,08,1,0,M,0,M,,'},
+ {t:4000,port:14,s:'$GPVTG,40,T,,M,5,N,,K,A'}
+];
+const nav=VDR.navSeries(records),ownReports=nav.fixes,S={conning:VDR.conningSeries(records)};
+"""
+    script += app_section("function queryMs(", "function navigationLabels(")
+    script += app_section("const CV = S.conning", "function conningHTML(")
+    script += app_section("const alertSteps =", "let shipLast =")
+    script += app_section("const shipState = {", "let downloadBusy")
+    script += """
+console.log(JSON.stringify([shipState.headers(), ...[0,.029,.03,.039,.04,.899,.9,3.999,4].map(t=>shipState.at(t))]));
+"""
+    headers, zero, before, after, alert_before, alert, nofix, fix, slow, speed = run_node(script)
+    assert len(headers) == len(zero)
+    assert zero[:6] == before[:6] == ["—", "120.0°", "—", "—", "1.0°", "0"]
+    assert after[:6] == alert_before[:6] == ["—", "130.0°", "—", "—", "9.0°", "0"]
+    assert alert[5] == "1" and nofix[0] == "—" and fix[0].startswith("22°30.000")
+    assert slow[2:4] == ["—", "—"] and speed[2:4] == ["40.0°", "5.0 kn"]
+    assert "input11 HEHDT" in before[7] and "00:00:00.000Z" in before[7] and "0.029 s" in before[7]
+
+
+def test_ais_candidates_respect_selected_source_and_recompute_after_clock_shift():
+    script = """
+const DSP=require('""" + SRC + """/dsp.js'), ownM=null, MLON=111320, MLAT=111132;
+const own=[[1000,0,179.9998]], aisSources={}, osel={value:''}, cands=[];
+const ais={positions:{A:[[12000,0,20]],B:[[1100,0,20]]}};
+const S={csv:{tracks:{A:[[1000,0,-179.99927]],B:[[1100,0,-179.99927]]}}};
+let mode='vdr-first', clock=0;
+const $=id=>({value:mode}), esc=x=>x, candidateLabels=()=>{}, reviewStart=()=>clock,reviewEnd=()=>clock+4000;
+"""
+    script += app_section("function aisTrack(", "// Times without a zone")
+    script += app_section("function refreshCandidates(", "function candidateLabels()")
+    script += """
+function choose(value){mode=value;refreshCandidates();return cands.map(([k,d])=>[k,Math.round(d)]);}
+const auto=choose('vdr-first'), vdr=choose('vdr'), csv=choose('gatehouse');
+clock=2000;
+console.log(JSON.stringify([auto,vdr,csv,choose('gatehouse')]));
+"""
+    auto, vdr, csv, shifted = run_node(script)
+    assert auto == [["A", 104]] and vdr == []
+    assert csv == [["A", 104], ["B", 104]] and shifted == []

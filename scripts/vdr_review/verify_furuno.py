@@ -148,9 +148,16 @@ def synthetic(browser, html: Path, out: Path) -> dict:
             assert [s["block_id"] for s in c["sources"]] == made["block_ids"]
         result["pcm"] = {ch: {k: v for k, v in c.items() if k in ("maxdiff", "compared", "lead")} for ch, c in compared.items()}
         page.wait_for_timeout(500)
+        t0 = made["block_times_ms"][0]
+        # Before the first sensor message the strip must not borrow a later value.
+        seek(page, t0 + 50)
+        before = [page.locator(s).text_content() for s in ("#vsog", "#vhdg")]
+        assert all("—" in value for value in before), (before, page.evaluate("__vdrReview.W0"), t0, evidence["page_errors"])
+        seek(page, t0 + 130)
+        assert "8.0" in page.locator("#vsog").text_content() and "—" in page.locator("#vhdg").text_content()
+        seek(page, t0 + 6000)
         result["navigation"] = [page.locator(s).text_content() for s in ("#vsog", "#vhdg")]
         assert "8.0" in result["navigation"][0] and "45.0" in result["navigation"][1], result["navigation"]
-        t0 = made["block_times_ms"][0]
         assert page.locator("#radarDetails").is_visible() and page.locator("#digitalDetails").is_visible()
         # 20 s in: radar 1 shows its first frame (4.25 s), radar 2 its "No Input" frame (block end, 15 s).
         seek(page, t0 + 20000)
@@ -158,8 +165,8 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         assert [u["member"] for u in units] == ["radar0_0", "radar1_1"] and [u["width"] for u in units] == [96, 80], units
         assert units[0]["caption"].startswith("雷達 1") and "SYNTHETIC X-BAND · SYN-RADAR.1" in units[0]["caption"], units[0]
         # The radar's own image time and, as FURUNO Live Player labels it, the time the VDR received the image.
-        assert re.search(r"畫面時間 \d\d:\d\d:24（VDR 收到 \d\d:\d\d:25，播放位置前 16 秒）", units[0]["state"]) and "待機" not in units[0]["state"], units[0]
-        assert re.search(r"VDR 收到時間 \d\d:\d\d:35（播放位置前 5 秒）", units[1]["state"]) and "沒有影像輸入（No Input）" in units[1]["state"], units[1]
+        assert re.search(r"畫面時間 \d{4}-\d\d-\d\d \d\d:\d\d:24\.250（VDR 收到 \d{4}-\d\d-\d\d \d\d:\d\d:25，播放位置前 16 秒）", units[0]["state"]) and "750 ms" in units[0]["state"] and "待機" not in units[0]["state"], units[0]
+        assert re.search(r"VDR 收到時間 \d{4}-\d\d-\d\d \d\d:\d\d:35（播放位置前 5 秒）", units[1]["state"]) and "沒有影像輸入（No Input）" in units[1]["state"], units[1]
         # 37 s in: radar 1's frame from the third block (36.25 s) was taken on standby; radar 2 has a real frame.
         seek(page, t0 + 37000)
         page.wait_for_function("document.querySelector('#radarState_radar0_0').innerText.includes('待機')", timeout=30000)
@@ -169,9 +176,26 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         page.locator("#radarGrid figure[data-member=radar0_0] img").click()
         page.wait_for_function("document.querySelector('#radarDialog').open && document.querySelector('#radarBig').naturalWidth === 96", timeout=30000)
         assert page.locator("#radarBigCap").inner_text().startswith("雷達 1")
+        # A decode failure must not leave the last frame visible with a new caption.
+        page.locator("#radarGrid figure[data-member=radar0_0] img").dispatch_event("error")
+        assert page.locator("#radarBig").get_attribute("src") is None
+        assert page.locator("#radarBigCap .err").count() == 1
+        seek(page, t0 + 20000)
+        page.wait_for_function("document.querySelector('#radarBig').naturalWidth === 96")
+        # A seek before the first image must clear both the modal and the thumbnail.
+        seek(page, t0 + 1000)
+        assert page.locator("#radarBig").is_hidden() and page.locator("#radarBig").get_attribute("src") is None
+        assert page.locator("#radarGrid figure[data-member=radar0_0] img").is_hidden()
         page.keyboard.press("Escape")
         page.wait_for_function("!document.querySelector('#radarDialog').open", timeout=10000)
         assert page.evaluate("__vdrReview.player.paused") == paused, "Esc in the enlarged view toggled playback"
+        # Its image time is 36.25 s. The receive timestamp has one-second precision and reads 37 s.
+        page.locator("#radarClock").select_option("recv")
+        seek(page, t0 + 36500)
+        assert "待機" not in radar_ready(page, 2)[0]["state"]
+        page.locator("#radarClock").select_option("time")
+        assert "待機" in radar_ready(page, 2)[0]["state"]
+        seek(page, t0 + 37000)
         result["radar"] = [{"member": u["member"], "width": u["width"]} for u in units]
         page.locator("#digitalDetails").evaluate("n => { n.open = true; }")
         digital = page.locator("#digitalList").inner_text()
@@ -284,6 +308,7 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         enable_virtual_project_file(page)
         project = save_project(page)
         assert re.fullmatch(r"[0-9a-f]{64}", project["recording_id"]), project.get("recording_id")
+        assert project["extra"]["radar_clock"] == "time"
         result["project_saved"] = True
         reveal_control(page, "#exportWhole")
         with page.expect_download(timeout=120000) as download:
@@ -297,7 +322,25 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         assert manifest["channel"] == "M1" and manifest["channel_config"]["input"] == "MIC1"
         assert manifest["furuno"]["check_list_md5"] == {"blocks": 6, "verified_now": 6, "reused_from_index": 0}
         assert len(manifest["decoder_records"]) == 6 and manifest["decoder_records"][1]["previous_block_packet"] is True
+        assert manifest["covered_samples"] + manifest["zero_filled_samples"] == manifest["decoded_samples"]
+        assert manifest["zero_filled_samples"] >= 512 and len(manifest["verified_blocks"]) == 6
+        assert manifest["furuno"]["check_format"] == "64-byte"
+        screens = manifest["screen_selection"]
+        assert screens["clock"] == "image_utc" and screens["units"][0]["frames"][0]["delay_ms"] == 750
         result["export"] = {"entries": len(receipts) + 1, "decoder_records": len(manifest["decoder_records"])}
+        # Even with a hot PCM cache a fresh export needs the current source.
+        page.evaluate("""() => {
+          const read = File.prototype.arrayBuffer;
+          File.prototype.arrayBuffer = function() {
+            if (this.name === 'block.1.5002') return Promise.reject(new Error('synthetic missing block'));
+            return read.call(this);
+          };
+        }""")
+        downloads = len(evidence["downloads"])
+        page.locator("#exportWhole").click()
+        page.wait_for_function("document.querySelector('#exportstatus').textContent.includes('block.1.5002')")
+        assert len(evidence["downloads"]) == downloads
+        result["failed_export_refused"] = True
         assert_bounded(diagnostic(page)["stats"])
         assert not evidence["page_errors"], evidence["page_errors"]
         assert not evidence["console_errors"], evidence["console_errors"]

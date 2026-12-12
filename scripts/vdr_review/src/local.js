@@ -53,7 +53,14 @@ async function folderKey(entries, version, sha256, isRecognized) {
     if (!isRecognized(e.path)) continue;
     const size = e.size ?? e.file?.size, modified = e.modified ?? e.file?.lastModified;
     if (!Number.isFinite(size) || !Number.isFinite(modified)) return null;
-    rows.push([e.path, size, modified]);
+    const row = [e.path, size, modified];
+    // A replacement checklist may have the same length and filesystem time.
+    // Include its bytes in the key so an earlier verification cannot apply.
+    if (/(?:^|[\\/])VdrCheckList\.dat$/i.test(e.path)) {
+      if (!e.file?.arrayBuffer) return null;
+      row.push(await sha256(await e.file.arrayBuffer()));
+    }
+    rows.push(row);
   }
   if (!rows.length) return null;
   rows.sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
@@ -102,14 +109,17 @@ async function forgetFolder(id) {
   const record = await backend().get('folders', id);
   await backend().delete('folders', id);
   if (record && record.identity) await forgetIndexes(record.identity);
+  if (await backend().get('folders', id)) throw new Error('folder-not-cleared');
 }
 async function forgetIndexes(identity) {
   for (const record of await backend().all('indexes')) if (record.identity === identity) await backend().delete('indexes', record.key);
+  if ((await backend().all('indexes')).some(record => record.identity === identity)) throw new Error('indexes-not-cleared');
 }
 async function forgetRecording(identity) {
   if (!identity) return;
   for (const folder of await backend().all('folders')) if (folder.identity === identity) await backend().delete('folders', folder.id);
   await forgetIndexes(identity);
+  if ((await backend().all('folders')).some(folder => folder.identity === identity)) throw new Error('folders-not-cleared');
 }
 async function counts() {
   if (!available()) return { folders: 0, indexes: 0 };
@@ -117,7 +127,11 @@ async function counts() {
 }
 async function clearAll() {
   const before = await counts();
-  if (available()) { await backend().clear('folders'); await backend().clear('indexes'); }
+  if (available()) {
+    await backend().clear('folders'); await backend().clear('indexes');
+    const after = await counts();
+    if (after.folders || after.indexes) throw new Error('storage-not-cleared');
+  }
   return before;
 }
 
@@ -142,7 +156,19 @@ async function walkFolder(handle, isRecognized, onCount) {
   return entries;
 }
 
-const api = { FORMAT, MAX_FOLDERS, MAX_INDEXES, idbBackend, available, canRemember, folderKey, getIndex, saveIndex,
-  listFolders, rememberFolder, updateFolder, forgetFolder, forgetRecording, counts, clearAll, walkFolder };
+// A save and a subsequent clear each span several IndexedDB transactions.
+// Finish queued writes (including the last-use touch) before confirming a clear.
+let pending = Promise.resolve();
+function ordered(work) {
+  return (...args) => {
+    const task = pending.then(() => work(...args));
+    pending = task.catch(() => {});
+    return task;
+  };
+}
+const api = { FORMAT, MAX_FOLDERS, MAX_INDEXES, idbBackend, available, canRemember, folderKey, walkFolder,
+  getIndex: ordered(getIndex), saveIndex: ordered(saveIndex), listFolders: ordered(listFolders),
+  rememberFolder: ordered(rememberFolder), updateFolder: ordered(updateFolder), forgetFolder: ordered(forgetFolder),
+  forgetRecording: ordered(forgetRecording), counts: ordered(counts), clearAll: ordered(clearAll) };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.VDRLocal = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

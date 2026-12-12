@@ -173,11 +173,14 @@ async function selectEntries(files, { selection = ++S.selection, folderId = null
   // FURUNO: which source this is, and whether its own extraction check files matched.
   const furunoLines = () => !fu ? '' : '<br><span class="ok">' + esc(tr('furunoFound', { blocks: fu.blocks })) + '</span>'
     + (fu.check_list ? '<br><span class="ok">' + esc(tr(fu.check_list.reused_from_index ? 'furunoCheckReused' : 'furunoCheck', { blocks: fu.check_list.verified_now, reused: fu.check_list.reused_from_index })) + '</span>' : '<br><span class="warn">' + esc(tr('furunoNoCheck')) + '</span>')
-    + (fu.check_file && Object.values(fu.check_file).includes('missing') ? '<br><span class="warn">' + esc(tr('furunoCheckPartial', { files: Object.keys(fu.check_file).filter(k => fu.check_file[k] === 'missing').join(', ') })) + '</span>' : '')
+    + (fu.check_format ? '<br><span class="note">' + esc(tr('checkStructure', {
+      type: fu.check_format === 'list-only' ? tr('checkListOnly') : fu.check_format,
+      count: fu.check_list_metadata.length })) + '</span>' : '')
     + (fu.missing_blocks ? '<br><span class="warn">' + esc(tr('furunoMissing', { count: fu.missing_blocks })) + '</span>' : '');
   const timing = () => fu ? tr('recordTimingFuruno', { zone: (TZ >= 0 ? '+' : '') + TZ / 3600, shift: Math.max(...Object.values(fu.alignment).flat().map(r => -r.shift_s), 0).toFixed(2) }) : tr('recordTiming', { zone: (TZ >= 0 ? '+' : '') + TZ / 3600 });
   html('dirsum', () => (ok ? '<span class="ok">' + esc(tr('audioFound', { count: ch.length - bad, start: fmtDT(first), end: fmtDT(last) })) + '</span>' : errHTML(tr('audioUnreadable')))
     + furunoLines()
+    + (S.cls.outsideRoot?.length ? '<br><span class="warn">' + esc(tr('outsideRoot', { count: S.cls.outsideRoot.length })) + '</span>' : '')
     + '<br>' + (logsCount ? '<span class="ok">' + esc(tr('logsFound')) + '</span>' : '<span class="warn">' + esc(tr(unsupportedCount ? 'logsUnsupported' : 'logsAbsent', { count: unsupportedCount })) + '</span>')
     + (probs.length ? '<br><span class="warn">⚠ ' + esc(probs.map(read => read()).join('; ')) + '</span>' : '')
     + (S.indexReuse ? '<br><span class="note">' + esc(tr('indexReused', { count: S.indexReuse.files, date: fmtDT(S.indexReuse.computedAt) })) + '</span> <button type="button" id="indexFresh" class="ghost">' + esc(tr('indexFresh')) + '</button>' : '')
@@ -296,15 +299,25 @@ $('basemap').onchange = () => rememberBasemap($('basemap').value);
 const CASE_CACHE = /^vdrreview4:|^vdrreview:.+:\d{4}-\d{2}-\d{2}T/;
 $('clearCaches').onclick = async () => {
   const keys = [];
-  try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && CASE_CACHE.test(k)) keys.push(k); } } catch (e) { /* storage unavailable */ }
-  let local = { folders: 0, indexes: 0 };
-  try { local = await VDRLocal.counts(); } catch (e) { /* storage unavailable */ }
+  let local = { folders: 0, indexes: 0 }, failed = false;
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key && CASE_CACHE.test(key)) keys.push(key);
+    }
+  } catch { failed = true; }
+  try { local = await VDRLocal.counts(); } catch { failed = true; }
   const count = keys.length ? keys.filter((k) => !/(_sugg|:extra)$/.test(k)).length || keys.length : 0, folders = local.folders;
-  if (!keys.length && !local.folders && !local.indexes) { text('cachemsg', 'clearAllNone'); return; }
+  if (!keys.length && !local.folders && !local.indexes) { text('cachemsg', failed ? 'clearFailed' : 'clearAllNone'); return; }
   if (!confirm(tr('clearAllConfirm', { count, folders }))) return;
-  for (const k of keys) { try { localStorage.removeItem(k); } catch (e) { /* ignore */ } }
-  try { await VDRLocal.clearAll(); } catch (e) { /* storage unavailable */ }
-  activeEditor?.stopCache(); renderRecent();
+  if (activeEditor?.stopCache() === false) failed = true;
+  for (const k of keys) {
+    try { localStorage.removeItem(k); if (localStorage.getItem(k) != null) failed = true; }
+    catch { failed = true; }
+  }
+  try { await VDRLocal.clearAll(); } catch { failed = true; }
+  await renderRecent();
+  if (failed) { text('cachemsg', 'clearFailed'); return; }
   text('cachemsg', activeEditor ? 'clearAllDoneOpen' : 'clearAllDone', { count, folders });
 };
 
@@ -465,11 +478,13 @@ $('loadbtn').onclick = async () => {
     if (S.folderId) VDRLocal.updateFolder(S.folderId, { identity: S.identity, inputs: windowInputs(), cover: S.cover }).catch(() => {});
     text('loadmsg', 'readNavigation');
     const recs = []; S.logSources = [];
-    const inScope = (l) => l.start < W1 + 600000 && l.start + 60000 > W0 - 600000;
+    // Include the entire allowed clock adjustment, plus 10 min of alert history.
+    const guard = 70 * 60000;
+    const inScope = (l) => l.start < W1 + guard && l.start + 60000 > W0 - guard;
     const logs = S.cls.logs.filter(inScope);
     // FURUNO：每個 15 秒區塊讀一次，同時取 NMEA（serial）、雷達畫面的頭與數位輸入狀態（sporadic）。
     // 沒有算過雜湊（不在錄音識別碼內）的區塊不讀。
-    const extras = S.cls.furuno ? { radar: [], digital: [], alarms: [], alarmSkipped: 0, errors: [], unverified: 0, sporadicRead: 0 } : null;
+    const extras = S.cls.furuno ? { radar: [], digital: [], alarms: [], alarmSkipped: 0, serialSkipped: 0, errors: [], unverified: 0, sporadicRead: 0 } : null;
     const sources = S.cls.furuno ? S.cls.furunoBlocks.filter(inScope) : logs;
     for (const l of sources) {
       const sha = l.block ? l.block.sha256 : l.sha256;
@@ -484,15 +499,17 @@ $('loadbtn').onclick = async () => {
         if (r.digital) { extras.digital.push(...r.digital); extras.sporadicRead++; }
         for (const a of r.alarms) extras.alarms.push(a);
         extras.alarmSkipped += r.alarmSkipped;
+        extras.serialSkipped += r.serialSkipped || 0;
         for (const e of r.errors) extras.errors.push({ ...e, path: l.path });
-        if (l.serial) S.logSources.push({ file: l.path, bytes: buf.byteLength, sha256: hash, member: 'serial', block_id: l.blockId });
+        if (l.serial) S.logSources.push({ file: l.path, bytes: buf.byteLength, sha256: hash, member: 'serial', block_id: l.blockId,
+          skipped_lines: r.serialSkipped, skipped_by_source: r.serialSkippedBySource });
       } else {
         const r = VDR.parseLog(new Uint8Array(buf), l.start, { format: l.format, path: l.path });
         for (const x of r) recs.push(x);
         S.logSources.push({ file: l.path, bytes: buf.byteLength, sha256: hash });
       }
     }
-    // JRC 螢幕畫面（JCY-1900 雷達、ECDIS；JCY-1800／1850 雷達）：每 15 秒一個檔。載入時段前後 10 分鐘的檔各讀一次，記下時間、來源、海圖與圖的位置並算 SHA-256；
+    // JRC 螢幕畫面（JCY-1900 雷達、ECDIS；JCY-1800／1850 雷達）：每 15 秒一個檔。校時範圍內各讀一次，記下時間、來源、海圖與圖的位置並算 SHA-256；
     // 圖本身播放到才再讀並核對。讀不出來的檔只記下，不影響錄音。
     S.screens = null;
     if (!S.cls.furuno && S.cls.screens?.length) {
@@ -512,7 +529,7 @@ $('loadbtn').onclick = async () => {
     const nav = VDR.navSeries(recs), ais = VDR.decodeAis(recs);
     S.conning = VDR.conningSeries(recs); S.raw = VDR.sourceIndex(recs);
     // 資料流清單：實際收到的句子（只統計），FURUNO 另讀第一個區塊的設定列出各輸入。設定讀不出來只在清單註明，不影響核聽；雜湊不符照樣停止。
-    S.streams = { nmea: VDR.streamSummary(recs), scope: [W0 - 600000, W1 + 600000], blocks: sources.length, config: null, configError: null,
+    S.streams = { nmea: VDR.streamSummary(recs), scope: [W0 - guard, W1 + guard], blocks: sources.length, config: null, configError: null,
       versions: S.cls.furuno ? [] : VDR.jrcVersionSentences(recs) };
     S.jrcConfig = null;
     if (S.cls.furuno) {
@@ -540,7 +557,7 @@ $('loadbtn').onclick = async () => {
           parsed.push(r); files.push({ file: f.path, bytes: buf.byteLength, sha256: await sha256(buf), records: r.records.length });
         } catch (e) { errors.push({ path: f.path, error: e }); }
       }
-      S.jrcEvents = { ...VDR.jrcEventLog(parsed, W0, W1), files, errors };
+      S.jrcEvents = { parsed, files, errors };
     }
     // JCY-1900 的 test/<時間>/OP_<時間>.dat：在 VDR 操作面板做資料檢查並儲存時留下的判定（每檔幾百 bytes）。讀不出來的檔只在資料流清單註明。
     S.jrcChecks = null;
@@ -587,7 +604,6 @@ function coverage(cover, dur) {
 async function startMain({ W0, W1, nav, ais, CHS, store }) {
   $('loadpane').hidden = true; $('mainpane').hidden = false;
   const T0 = W0 / 1000, DUR = (W1 - W0) / 1000;
-  const navBy = new Map(nav.series.map((o) => [o.utc, o]));
   const ownM = ais.ownMmsi;
   const ownSt = ownM ? ais.statics[ownM] : null;
   const NAME = ($('cname').value.trim() || (ownSt && ownSt.name) || 'VDR').replace(/[\\/:*?"<>|]/g, '_');
@@ -609,74 +625,96 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   } catch (e) { /* ignore */ }
   let OFS = 0, OFS_BASIS = ''; // 錄音時間校正（秒）：實際時間＝檔名推定時間＋OFS
   const tNow = () => T0 + (au.currentTime || 0) + OFS;
+  // Chromium truncates a WAV seek to integer microseconds. Bias only event-driven
+  // seeks by half a microsecond, never the lookup of sensor values or the export.
+  function seekReport(ms) {
+    const position = (ms - W0) / 1000 - OFS;
+    au.currentTime = Math.max(0, Math.min(DUR, position + 0.0000005));
+  }
   const em = $('editmode');
   em.checked = false;
   document.body.classList.toggle('editing', em.checked);
   em.onchange = () => { document.body.classList.toggle('editing', em.checked); try { localStorage.setItem('vdrreview:editmode', em.checked ? '1' : '0'); } catch (e) { /* ignore */ } };
 
   // 本船位置：VDR 所錄本船 AIS（VDO，天線位置）；沒有就用 GPS（GGA/RMC）
-  let own = (ownM && ais.positions[ownM] || []).map((r) => [r[0], r[1], r[2]]);
-  if (own.length < 10) {
-    const gps = nav.series.filter((o) => o.lat != null && o.lon != null).map((o) => [o.utc * 1000, o.lat, o.lon]);
-    if (gps.length) own = gps;
-  }
-  const ownHdgAt = (sec) => { for (const d of [0, -1, 1, -2, 2]) { const o = navBy.get(sec + d); if (o && o.hdg != null) return o.hdg; } return null; };
+  const ownReports = ais.ownFixes.length < 10 && nav.fixes.length ? nav.fixes : ais.ownFixes;
+  const own = ownReports.map(r => [r.t, r.lat, r.lon]);
+  const ownHdgAt = (sec) => VDR.navSampleAt(nav, 'hdg', sec * 1000, 2000)?.value ?? null;
+  const reviewStart = () => W0 + OFS * 1000, reviewEnd = () => W1 + OFS * 1000;
 
   // 候選對方船：VDR 收到的 AIS 與 CSV 航跡分開保存，依「AIS 來源」選用（見 aisTrack）
   const aisSources = { vdr: Object.create(null), gatehouse: Object.create(null) }, names = Object.create(null);
-  for (const [m, arr] of Object.entries(ais.positions)) if (m !== ownM) aisSources.vdr[m] = arr.map((r) => [r[0], r[1], r[2], r[3], r[4], r[5]]);
   for (const [m, st] of Object.entries(ais.statics)) if (st.name) names[m] = st.name;
-  if (S.csv) for (const [m, arr] of Object.entries(S.csv.tracks)) {
-    if (m === ownM) continue;
-    const inWin = arr.filter((r) => r[0] >= W0 - 600000 && r[0] <= W1 + 600000);
-    if (inWin.length) aisSources.gatehouse[m] = inWin;
-    if (S.csv.names[m] && !names[m]) names[m] = S.csv.names[m];
-  }
-  const tracks = Object.create(null);
-  for (const m of new Set([...Object.keys(aisSources.vdr), ...Object.keys(aisSources.gatehouse)])) tracks[m] = aisTrack(aisSources, m, 'vdr-first');
+  for (const [m, name] of Object.entries(S.csv?.names || {})) if (!names[m]) names[m] = name;
   const sourceTag = (m) => tr(aisSources.vdr[m] && aisSources.gatehouse[m] ? 'aisBoth' : aisSources.vdr[m] ? 'aisVdr' : 'aisGatehouse');
   const usedSource = () => !otherTrack ? null : otherTrack === aisSources.vdr[osel.value] ? 'vdr' : 'gatehouse';
   const MLAT = 111132;
   const ownMid = own.length ? own[Math.floor(own.length / 2)] : [0, 22.6, 120.3];
   const MLON = 111320 * Math.cos(ownMid[1] * Math.PI / 180);
-  const ownSample = own.filter((r) => r[0] >= W0 && r[0] <= W1).sort((a, b) => a[0] - b[0]).filter((_, i) => i % 5 === 0);
-  const lowerBound = t => { let a = 0, b = ownSample.length; while (a < b) { const m = (a + b) >>> 1; if (ownSample[m][0] < t) a = m + 1; else b = m; } return a; };
-  const cands = [];
-  for (const [m, arr] of Object.entries(tracks)) {
-    let best = Infinity;
-    for (const p of arr) {
-      if (p[0] < W0 || p[0] > W1) continue;
-      for (let i = lowerBound(p[0] - 30000); i < ownSample.length && ownSample[i][0] < p[0] + 30000; i++) { const q = ownSample[i]; if (Math.abs(q[0] - p[0]) < 30000) best = Math.min(best, Math.hypot((p[1] - q[1]) * MLAT, (p[2] - q[2]) * MLON)); }
+  const osel = $('other'), cands = [];
+  function refreshCandidates(selected = osel.value) {
+    const start = reviewStart(), end = reviewEnd(), within = r => r[0] >= start && r[0] <= end;
+    for (const [source, tracks] of [['vdr', ais.positions], ['gatehouse', S.csv?.tracks || {}]]) {
+      const visible = aisSources[source] = Object.create(null);
+      for (const [m, arr] of Object.entries(tracks)) {
+        if (m === ownM || !arr.length || arr[0][0] > end || arr.at(-1)[0] < start) continue;
+        const points = arr.filter(within);
+        if (points.length) visible[m] = points;
+      }
     }
-    if (best < 3000) cands.push([m, best]);
+    cands.length = 0;
+    const ownSample = own.filter(within);
+    for (const m of new Set([...Object.keys(aisSources.vdr), ...Object.keys(aisSources.gatehouse)])) {
+      const track = aisTrack(aisSources, m, $('aisSource').value);
+      if (!track) continue;
+      let best = Infinity, first = 0;
+      for (const p of track) {
+        while (first < ownSample.length && ownSample[first][0] <= p[0] - 30000) first++;
+        for (let i = first; i < ownSample.length && ownSample[i][0] < p[0] + 30000; i++) {
+          const q = ownSample[i];
+          best = Math.min(best, Math.hypot((p[1] - q[1]) * MLAT, DSP.wrapLon(p[2] - q[2]) * MLON));
+        }
+      }
+      if (best < 3000) cands.push([m, best]);
+    }
+    cands.sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0]));
+    cands.length = Math.min(cands.length, 25);
+    osel.innerHTML = '<option value=""></option>' + cands.map(([m]) => '<option value="' + esc(m) + '"></option>').join('');
+    osel.value = cands.some(([m]) => m === selected) ? selected : '';
+    candidateLabels();
   }
-  cands.sort((a, b) => a[1] - b[1]);
-  const osel = $('other');
-  osel.innerHTML = '<option value=""></option>' + cands.slice(0, 25).map(([m]) => '<option value="' + esc(m) + '"></option>').join('');
   function candidateLabels() {
     osel.options[0].textContent = tr('otherNone');
     cands.slice(0, 25).forEach(([m, d], i) => { osel.options[i + 1].textContent = tr('candidate', { name: names[m] || tr('unknownVessel'), mmsi: m, distance: Math.round(d) }) + ' · ' + sourceTag(m); });
   }
-  candidateLabels();
+  refreshCandidates();
   const setDims = (p, st) => { for (const k of ['A', 'B', 'C', 'D']) $(p + k).value = st && st[k] ? st[k] : ''; };
   setDims('o', ownSt);
 
   // 事件標記與設定（存瀏覽器；也隨編輯檔匯出）
+  const radarClock = $('radarClock');
   const extra = {
-    get: () => ({ events: $('events').value, other: osel.value, ais_source: $('aisSource').value, fixed: $('fixed').checked, time_offset_s: OFS, time_offset_basis: OFS_BASIS,
+    get: () => ({ radar_clock: radarClock.value, events: noteWindow().text, note_duration_ms: W1 - W0, other: osel.value, ais_source: $('aisSource').value, fixed: $('fixed').checked, time_offset_s: OFS, time_offset_basis: OFS_BASIS,
                   own_dims: ['A', 'B', 'C', 'D'].map((k) => +$('o' + k).value || null), other_dims: ['A', 'B', 'C', 'D'].map((k) => +$('t' + k).value || null), transcription_exports: exportHistory }),
-    set: (input) => {
+    set: (input, origin = {}) => {
       const x = { ...defaultExtra, ...input };
+      setRadarClock(x.radar_clock);
       exportHistory = Array.isArray(x.transcription_exports) ? x.transcription_exports.slice(-100) : [];
-      if (x.events != null) $('events').value = x.events;
       $('aisSource').value = AIS_MODES.includes(x.ais_source) ? x.ais_source : 'vdr-first';
-      osel.value = [...osel.options].some((o) => o.value === x.other) ? x.other : '';
+      if (x.time_offset_s != null) setOffset(+x.time_offset_s || 0, x.time_offset_basis || '', true);
+      // Resolve legacy clock-only notes in the saved offset and window, before changing time zone.
+      if (x.events != null) {
+        const zone = Number.isFinite(origin.tz_hours) ? Math.round(origin.tz_hours * 3600) : TZ;
+        const start = Date.parse(origin.t0_utc), from = Number.isFinite(start) ? start : W0;
+        const duration = Number.isFinite(x.note_duration_ms) && x.note_duration_ms > 0 ? x.note_duration_ms : W1 - W0;
+        $('events').value = ReviewState.eventNotes(x.events, from + OFS * 1000, from + duration + OFS * 1000, zone, OFS * 1000).text;
+      }
+      refreshCandidates(x.other);
       otherChanged();
       if (x.fixed != null) $('fixed').checked = x.fixed;
       if (x.own_dims) ['A', 'B', 'C', 'D'].forEach((k, i) => { $('o' + k).value = x.own_dims[i] ?? ''; });
       if (x.other_dims) ['A', 'B', 'C', 'D'].forEach((k, i) => { $('t' + k).value = x.other_dims[i] ?? ''; });
-      if (x.time_offset_s != null) setOffset(+x.time_offset_s || 0, x.time_offset_basis || '', true);
-      parseEvents(); saveExtra(false); recalc(); renderDataStatus();
+      parseEvents(); recalc(); renderDataStatus(); renderSeq();
     },
   };
   function saveExtra(changed = true) { if (changed && editor) editor.changed(); }
@@ -685,19 +723,20 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
 
   // ---- 船體模擬（逐秒）----
   let H = [], otherFixed = null, otherTrack = null, otherSt = null;
-  function otherChanged() {
+  function otherChanged(keepSettings = false) {
     const m = osel.value;
     otherTrack = m ? aisTrack(aisSources, m, $('aisSource').value) : null;
     otherSt = m ? ais.statics[m] : null;
-    setDims('t', otherSt);
+    if (!keepSettings) setDims('t', otherSt);
     if (otherTrack && otherTrack.length) {
       const med = (a) => { const s = a.filter((v) => v != null).sort((x, y) => x - y); return s.length ? s[Math.floor(s.length / 2)] : null; };
-      const lat = med(otherTrack.map((r) => r[1])), lon = med(otherTrack.map((r) => r[2]));
-      const sd = Math.sqrt(otherTrack.reduce((a, r) => a + ((r[1] - lat) * MLAT) ** 2 + ((r[2] - lon) * MLON) ** 2, 0) / otherTrack.length);
+      const origin = otherTrack[0][2], lat = med(otherTrack.map((r) => r[1]));
+      const lon = DSP.wrapLon(origin + med(otherTrack.map(r => DSP.wrapLon(r[2] - origin))));
+      const sd = Math.sqrt(otherTrack.reduce((a, r) => a + ((r[1] - lat) * MLAT) ** 2 + (DSP.wrapLon(r[2] - lon) * MLON) ** 2, 0) / otherTrack.length);
       const sog = med(otherTrack.map((r) => r[3]));
       otherFixed = { lat, lon, hdg: med(otherTrack.map((r) => r[5])) ?? med(otherTrack.map((r) => r[4])), sd, n: otherTrack.length };
-      $('fixed').checked = sd < 20 && (sog == null || sog < 0.5);
-    } else otherFixed = null;
+      if (!keepSettings) $('fixed').checked = sd < 20 && (sog == null || sog < 0.5);
+    } else { otherFixed = null; $('fixed').checked = false; }
   }
   function dims(p) { const v = ['A', 'B', 'C', 'D'].map((k) => +$(p + k).value); return v.every((x) => x > 0 || x === 0) && v[0] + v[1] > 0 && v[2] + v[3] > 0 ? { A: v[0], B: v[1], C: v[2], D: v[3] } : null; }
   function otherAt(tMs) {
@@ -712,14 +751,14 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   function recalc() {
     const od = dims('o'), td = dims('t');
     H = [];
-    for (let s = Math.floor(T0); s <= T0 + DUR; s++) {
+    for (let s = Math.floor(T0 + OFS); s <= T0 + OFS + DUR; s++) {
       const p = DSP.interp(own, s * 1000, 10000), h = ownHdgAt(s);
       if (!p || h == null) continue;
       const o = otherAt(s * 1000);
       let d = null;
       if (o && od && td) {
-        const P = DSP.hullXY((p[1] - ownMid[2]) * MLON, (p[0] - ownMid[1]) * MLAT, h, od);
-        const Q = DSP.hullXY((o[1] - ownMid[2]) * MLON, (o[0] - ownMid[1]) * MLAT, o[2], td);
+        const P = DSP.hullXY(0, 0, h, od);
+        const Q = DSP.hullXY(DSP.wrapLon(o[1] - p[1]) * MLON, (o[0] - p[0]) * MLAT, o[2], td);
         d = DSP.polyDist(P, Q);
       }
       H.push([s, p[0], p[1], h, d, o]);
@@ -763,7 +802,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     let ci = 0;
     for (const [day, pts] of Object.entries(byDay).sort()) {
       const cur = day === winDay, col = cur ? '#ffe066' : colors[ci++ % colors.length], g = L.layerGroup();
-      L.polyline(pts.map((p) => [p[1], p[2]]), { color: col, weight: cur ? 3 : 2, opacity: 0.9 }).addTo(g);
+      L.polyline(DSP.trackLines(pts.map((p) => [p[1], p[2]])), { color: col, weight: cur ? 3 : 2, opacity: 0.9 }).addTo(g);
       for (const p of pts) L.circleMarker([p[1], p[2]], { radius: 2, color: col, weight: 1 }).bindTooltip(() => esc(tr('map.positionTooltip', { time: day + ' ' + fmtDT(p[0]).slice(11), speed: p[3] ?? '—', heading: p[5] ?? '—' })).replace(/\n/g, '<br>')).addTo(g);
       const key = cur ? 'map.currentDay' : 'map.otherDay';
       over[tr(key, { day })] = g; overlayLabels.push({ layer: g, key, day }); g.addTo(map);
@@ -831,7 +870,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   mapResize?.observe($('map'));
   window.addEventListener('pagehide', () => mapResize?.disconnect());
   const toLL = (xy) => [ownMid[1] + xy[1] / MLAT, ownMid[2] + xy[0] / MLON];
-  const hullLL = (lat, lon, hdg, st) => DSP.hullXY((lon - ownMid[2]) * MLON, (lat - ownMid[1]) * MLAT, hdg, st).map(toLL);
+  const hullLL = (lat, lon, hdg, st) => DSP.hullXY(DSP.wrapLon(lon - ownMid[2]) * MLON, (lat - ownMid[1]) * MLAT, hdg, st).map(toLL);
   const ownPoly = L.polygon([], { color: '#00a3a3', weight: 3, fillOpacity: 0.45 }).addTo(map);
   const othPoly = L.polygon([], { color: '#e07b00', weight: 2, fillOpacity: 0.35 }).addTo(map);
   // Both sources of the selected vessel stay visible (VDR solid, GateHouse dashed); the one in use is drawn bolder.
@@ -842,7 +881,12 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     icon: L.divIcon({ className: 'ownship-pin', iconSize: [24, 24], iconAnchor: [12, 12],
       html: '<span style="display:block;text-align:center;line-height:24px;font-size:24px;color:#00a3a3;text-shadow:0 0 3px #fff,0 0 3px #fff">●</span>' }) });
   const ghosts = L.layerGroup().addTo(map), trail = L.polyline([], { color: '#00e0e0', weight: 2, dashArray: '4 4' }).addTo(map);
-  if (own.length) L.polyline(own.filter((r) => r[0] >= W0 && r[0] <= W1).map((r) => [r[1], r[2]]), { color: '#00a3a3', weight: 1, opacity: 0.5 }).addTo(map);
+  const ownLine = L.polyline([], { color: '#00a3a3', weight: 1, opacity: 0.5 }).addTo(map);
+  function refreshOwnLine() {
+    const points = own.filter(r => r[0] >= reviewStart() && r[0] <= reviewEnd());
+    ownLine.setLatLngs(DSP.trackLines(points.map(r => [r[1], r[2]])));
+  }
+  refreshOwnLine();
   function drawOtherStatic() {
     othPoly.setLatLngs([]); othPoly.unbindTooltip(); othTracks.clearLayers();
     if (!osel.value) return;
@@ -850,7 +894,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     for (const [source, key, dashArray] of [['vdr', 'aisVdr', null], ['gatehouse', 'aisGatehouse', '6 6']]) {
       const arr = aisSources[source][osel.value], inUse = arr === otherTrack;
       if (!arr) continue;
-      L.polyline(arr.filter((r) => r[0] >= W0 && r[0] <= W1).map((r) => [r[1], r[2]]), { color: '#e07b00', weight: inUse ? 3 : 2, opacity: inUse ? 0.95 : 0.6, dashArray })
+      L.polyline(DSP.trackLines(arr.map((r) => [r[1], r[2]])), { color: '#e07b00', weight: inUse ? 3 : 2, opacity: inUse ? 0.95 : 0.6, dashArray })
         .bindTooltip(() => esc(tr(key))).addTo(othTracks);
     }
   }
@@ -861,13 +905,18 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     const a = H[lo], b = H[hi]; if (b[0] - a[0] > 5) return null;
     const w = b[0] === a[0] ? 0 : (t - a[0]) / (b[0] - a[0]);
     let dh = b[3] - a[3]; if (dh > 180) dh -= 360; if (dh < -180) dh += 360;
-    return [t, a[1] + w * (b[1] - a[1]), a[2] + w * (b[2] - a[2]), a[3] + w * dh, a[4] != null && b[4] != null ? a[4] + w * (b[4] - a[4]) : null, w < 0.5 ? a[5] : b[5]];
+    return [t, a[1] + w * (b[1] - a[1]), DSP.wrapLon(a[2] + w * DSP.wrapLon(b[2] - a[2])), a[3] + w * dh, a[4] != null && b[4] != null ? a[4] + w * (b[4] - a[4]) : null, w < 0.5 ? a[5] : b[5]];
   }
   let lastGhostKey = '';
   function drawMap(t) {
     const s = hAt(t), p = DSP.interp(own, t * 1000, 10000), od = dims('o'), td = dims('t'), box = $('map'), status = $('mapstatus');
     box.dataset.navState = p ? 'position' : 'missing';
-    if (status) { status.hidden = !!p; status.textContent = p ? '' : tr(own.length ? 'map.missingNow' : 'map.noTrack'); }
+    if (status) {
+      const estimated = p && p[2][0] !== queryMs(t);
+      status.hidden = !!p && !estimated;
+      status.textContent = !p ? tr(own.length ? 'map.missingNow' : 'map.noTrack') : estimated ? tr('map.estimated') : '';
+      box.dataset.interpolated = String(!!estimated);
+    }
     if (!p) {
       if (map.hasLayer(ownMarker)) map.removeLayer(ownMarker);
       delete box.dataset.shipLat; delete box.dataset.shipLon;
@@ -875,7 +924,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
       return s;
     }
     ownMarker.setLatLng([p[0], p[1]]); if (!map.hasLayer(ownMarker)) ownMarker.addTo(map);
-    const h = s ? s[3] : ownHdgAt(Math.round(t)), symbol = ownMarker.getElement()?.firstElementChild;
+    const h = s ? s[3] : ownHdgAt(t), symbol = ownMarker.getElement()?.firstElementChild;
     if (symbol) { symbol.textContent = h == null ? '●' : '▲'; symbol.style.transform = h == null ? '' : 'rotate(' + h + 'deg)'; }
     box.dataset.shipLat = String(p[0]); box.dataset.shipLon = String(p[1]);
     ownPoly.setLatLngs(s && od ? hullLL(s[1], s[2], s[3], od) : []);
@@ -884,7 +933,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     if (key !== lastGhostKey) {
       lastGhostKey = key; ghosts.clearLayers(); const tr = [];
       for (const r of H) { if (r[0] > t) break; if (r[0] >= t - 900) tr.push([r[1], r[2]]); if (od && gi && r[0] >= t - 600 && r[0] % gi === 0) L.polygon(hullLL(r[1], r[2], r[3], od), { color: '#7fd6d6', weight: 1, fill: false, opacity: 0.8 }).addTo(ghosts); }
-      trail.setLatLngs(tr);
+      trail.setLatLngs(DSP.trackLines(tr));
     }
     if ($('follow').checked) map.panTo([p[0], p[1]], { animate: false });
     return s;
@@ -956,40 +1005,62 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   playerControls();
 
   // ---- 曲線 ----
-  const cv = $('cv'), ctx = cv.getContext('2d'), xmin = T0, xmax = T0 + DUR, Lp = 70, Rp = 2330, TOP = 20, B = 540;
-  const inWin = nav.series.filter((o) => o.utc >= xmin && o.utc <= xmax);
-  // reduce, not Math.max(...list): a two-day recording has more samples than a call can take as arguments.
-  const smax = Math.max(10, Math.ceil(inWin.reduce((m, o) => Math.max(m, o.sog || 0, o.stw || 0), 0) / 2) * 2);
-  const hs = inWin.map((o) => o.hdg).filter((v) => v != null);
-  let hmin = hs.length ? Math.floor(hs.reduce((m, v) => Math.min(m, v)) / 20) * 20 : 0, hmax = hs.length ? Math.ceil(hs.reduce((m, v) => Math.max(m, v)) / 20) * 20 : 360;
-  if (hmax - hmin < 40) hmax = hmin + 40;
-  const X = (t) => Lp + (t - xmin) / (xmax - xmin) * (Rp - Lp), Ys = (v) => B - (v / smax) * (B - TOP), Yh = (v) => B - (v - hmin) / (hmax - hmin) * (B - TOP), Yd = (d) => Ys(Math.min(d, 500) / 500 * smax);
+  const cv = $('cv'), ctx = cv.getContext('2d'), Lp = 70, Rp = 2330, TOP = 20, B = 540;
+  const X = t => Lp + (t - T0 - OFS) / DUR * (Rp - Lp);
   let markers = [];
-  function parseEvents() {
-    markers = [];
-    const day = Math.floor((T0 + TZ) / 86400) * 86400;
-    for (const line of $('events').value.split(/\r?\n/)) {
-      const m = /^\s*(\d{1,2}):(\d{2})(?::(\d{2}(?:\.\d+)?))?\s*(.*)$/.exec(line);
-      if (!m) continue;
-      let t = day + +m[1] * 3600 + +m[2] * 60 + +(m[3] || 0) - TZ;
-      while (t - T0 > 43200) t -= 86400; while (T0 - t > 43200) t += 86400;
-      markers.push([t, (m[1].padStart(2, '0') + ':' + m[2] + (m[3] ? ':' + m[3] : '')) + ' ' + m[4].trim()]);
-    }
+  function noteWindow() {
+    return ReviewState.eventNotes($('events').value, reviewStart(), reviewEnd(), TZ, OFS * 1000);
   }
-  function draw(cur) {
+  function parseEvents() {
+    const notes = noteWindow();
+    markers = notes.rows.filter(r => r.t >= reviewStart() && r.t <= reviewEnd())
+      .map(r => [r.t / 1000, fmtDT(r.t).slice(11) + ' ' + r.label, r.label]);
+    text('evst', notes.unresolved.length ? 'notes.unresolved' : 'notes.hint', { lines: notes.unresolved.join(', ') });
+    $('evst').classList.toggle('warn', !!notes.unresolved.length);
+  }
+  let plot = null, plotTrack = null, plotMarkers = null, cursorX = null;
+  function paintPlot(ctx) {
+    const xmin = T0 + OFS, xmax = xmin + DUR;
+    const inWin = nav.series.filter(o => o.utc >= xmin && o.utc <= xmax);
+    const smax = Math.max(10, Math.ceil(inWin.reduce((m, o) => Math.max(m, o.sog || 0, o.stw || 0), 0) / 2) * 2);
+    const hs = inWin.map(o => o.hdg).filter(v => v != null);
+    const hmin = hs.length ? Math.floor(hs.reduce((m, v) => Math.min(m, v)) / 20) * 20 : 0;
+    const hmax = Math.max(hmin + 40, hs.length ? Math.ceil(hs.reduce((m, v) => Math.max(m, v)) / 20) * 20 : 360);
+    const Ys = v => B - (v / smax) * (B - TOP), Yh = v => B - (v - hmin) / (hmax - hmin) * (B - TOP), Yd = d => Ys(Math.min(d, 500) / 500 * smax);
     ctx.clearRect(0, 0, cv.width, cv.height); ctx.font = '20px sans-serif'; ctx.lineWidth = 1; ctx.strokeStyle = '#d9e0de'; ctx.fillStyle = '#5b6b6f';
     for (let v = 0; v <= smax; v += 2) { ctx.beginPath(); ctx.moveTo(Lp, Ys(v)); ctx.lineTo(Rp, Ys(v)); ctx.stroke(); ctx.fillText(v + 'kn', 6, Ys(v) + 7); }
-    const step = DUR > 3600 ? 600 : DUR > 1800 ? 300 : 120;
+    const step = [60, 120, 300, 600, 900, 1800, 3600, 7200, 14400, 21600, 43200].find(v => DUR / v < 30) || 86400;
     for (let t = Math.ceil((xmin + TZ) / step) * step - TZ; t <= xmax; t += step) { ctx.beginPath(); ctx.moveTo(X(t), TOP); ctx.lineTo(X(t), B); ctx.stroke(); ctx.fillText(fmtClock(t).slice(0, 5), X(t) - 26, B + 28); }
     for (const [t, lab] of markers) { if (t < xmin || t > xmax) continue; ctx.strokeStyle = '#b03a2e'; ctx.setLineDash([6, 6]); ctx.beginPath(); ctx.moveTo(X(t), TOP); ctx.lineTo(X(t), B); ctx.stroke(); ctx.setLineDash([]); ctx.save(); ctx.translate(X(t) + 4, TOP + 6); ctx.rotate(Math.PI / 2); ctx.fillStyle = '#b03a2e'; ctx.fillText(lab.slice(0, 28), 0, 0); ctx.restore(); }
     const line = (get, col, yf, w) => { ctx.strokeStyle = col; ctx.lineWidth = w || 3; ctx.beginPath(); let st = false, prev = null; for (const r of inWin) { const v = get(r); if (v == null) continue; const x = X(r.utc), y = yf(v); if (!st || r.utc - prev > 10) { ctx.moveTo(x, y); st = true; } else ctx.lineTo(x, y); prev = r.utc; } ctx.stroke(); };
     line((o) => o.sog, '#277a7b', Ys); line((o) => o.stw, '#9a6b3e', Ys); line((o) => o.hdg, '#6b4fa0', Yh);
     ctx.strokeStyle = '#d0021b'; ctx.lineWidth = 2.5; ctx.beginPath(); let st = false; for (const r of H) { if (r[4] == null) { st = false; continue; } const x = X(r[0]), y = Yd(r[4]); if (!st) { ctx.moveTo(x, y); st = true; } else ctx.lineTo(x, y); } ctx.stroke();
     ctx.fillStyle = '#6b4fa0'; for (let v = hmin; v <= hmax; v += (hmax - hmin > 120 ? 40 : 20)) ctx.fillText(v + '°', Rp + 6, Yh(v) + 7);
-    if (cur != null) { ctx.strokeStyle = '#000'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(X(cur), TOP); ctx.lineTo(X(cur), B); ctx.stroke(); }
   }
-  // 播放位置當下的航行數值：之前（含）最後收到的一筆，不取之後才收到的（見 VDR.navAt）。+50 毫秒容許跳到事件時間時的浮點誤差，與操船資料相同。
-  function near(t, k) { return VDR.navAt(nav, k, t * 1000 + 50); }
+  function draw(cur) {
+    if (!cv.getClientRects().length || document.hidden) return;
+    if (!plot || plotTrack !== H || plotMarkers !== markers) {
+      if (!plot) { plot = document.createElement('canvas'); plot.width = cv.width; plot.height = cv.height; }
+      paintPlot(plot.getContext('2d'));
+      plotTrack = H; plotMarkers = markers;
+      ctx.clearRect(0, 0, cv.width, cv.height); ctx.drawImage(plot, 0, 0);
+      cursorX = null;
+    }
+    const x = cur == null ? null : Math.round(X(cur));
+    if (cursorX === x) return;
+    if (cursorX != null) {
+      const left = cursorX - 2;
+      ctx.clearRect(left, 0, 5, cv.height);
+      ctx.drawImage(plot, left, 0, 5, cv.height, left, 0, 5, cv.height);
+    }
+    cursorX = x;
+    if (x != null) { ctx.strokeStyle = '#000'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x, TOP); ctx.lineTo(x, B); ctx.stroke(); }
+  }
+  cv.closest('details')?.addEventListener('toggle', () => draw(tNow()));
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) draw(tNow()); });
+  // Round only floating-point noise at the microsecond scale. Do not include future reports.
+  function queryMs(t) { return Math.round(t * 1e6) / 1000; }
+  function near(t, k) { return VDR.navAt(nav, k, queryMs(t)); }
   function navigationLabels(t, s) {
     $('clock').textContent = fmtClock(t);
     const f = (k, n) => { const r = near(t, k); return n + ' ' + (r ? r[0].toFixed(1) + (r[1] ? tr('navOffset', { seconds: (r[1] > 0 ? '+' : '') + r[1] }) : '') : '—'); };
@@ -998,59 +1069,106 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   }
   // ---- 雷達畫面（FURUNO）：顯示播放位置當下或之前最近的一張；圖播放到才讀，最近用過的留著 ----
   // 與航行資料一樣用校正後時間選圖；畫面上的數值是雷達當時的顯示，不是本工具計算。
-  const radarUnits = [], radarUrls = new Map(), radarDialog = $('radarDialog');
+  const radarUnits = [], radarBlobs = new Map(), radarDialog = $('radarDialog');
   let radarOpen = null;
-  const lastAtOrBefore = (list, ms) => { let lo = 0, hi = list.length - 1, k = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (list[m].time <= ms) { k = m; lo = m + 1; } else hi = m - 1; } return k; };
+  const lastAtOrBefore = (list, ms, field = 'time') => { let lo = 0, hi = list.length - 1, k = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (list[m][field] <= ms) { k = m; lo = m + 1; } else hi = m - 1; } return k; };
   function radarStateHTML(u, f, ms) {
     if (!f) return esc(tr('radar.none'));
-    const age = Math.max(0, Math.round((ms - f.time) / 1000)), warn = [];
+    if (u.error) return '<span class="err">' + esc(tr('radar.error', { message: errorText(u.error) })) + '</span>';
+    if (u.img.hidden) return esc(tr('radar.loading'));
+    const age = Math.max(0, Math.round((ms - f[radarClock.value]) / 1000)), warn = [];
     if (f.placeholder) warn.push(tr('radar.noInput')); else if (f.active === 'standby') warn.push(tr('radar.standby'));
     if (age > 30) warn.push(tr('radar.stale'));
     // 畫面時間取自雷達畫面本身的 Time；FURUNO Live Player 標的是 VDR 收到時間（較晚 0–2 秒），兩個都列出才對得上。
     // No Input 畫面沒有自己的時間，只有收到時間。
-    const clock = (ms) => fmtClock(ms / 1000).slice(0, 8);
+    const clock = (ms) => fmtDT(ms);
     return esc(f.placeholder || f.noTime ? tr('radar.receivedTime', { time: clock(f.recv), seconds: age })
       : tr('radar.frameTime', { time: clock(f.time), received: clock(f.recv), seconds: age }))
       // ECDIS 畫面附帶的使用中海圖（錄音內記錄，不是本工具判斷）。
       + (f.charts?.length ? '<br>' + esc(tr('screen.charts', { list: f.charts.map((c) => tr('screen.chart', { id: c.id, edition: c.edition || '—', update: c.update || '—' })).join('、') })) : '')
       + (warn.length ? ' · <span class="warn">' + esc(warn.join(' · ')) + '</span>' : '')
-      + (u.error ? ' · <span class="err">' + esc(tr('radar.error', { message: errorText(u.error) })) + '</span>' : '');
+      + (!f.placeholder && !f.noTime ? ' · ' + esc(tr('radar.delay', { ms: Math.round(f.recv - f.time) })) : '');
   }
-  function radarUrl(f) {
+  // Cache blobs rather than display URLs. An evicted URL must never invalidate a visible frame.
+  function radarBlob(f) {
     const key = f.path + '|' + f.member;
-    let p = radarUrls.get(key);
-    if (p) radarUrls.delete(key);
-    else { p = (f.vendor === 'jrc' ? VDR.screenImage(f, sha256) : VDRFuruno.radarImage(f, sha256)).then((blob) => URL.createObjectURL(blob)); p.catch(() => radarUrls.delete(key)); }
-    radarUrls.set(key, p);
-    while (radarUrls.size > 12) { const [k, old] = radarUrls.entries().next().value; radarUrls.delete(k); old.then((url) => URL.revokeObjectURL(url), () => {}); }
+    let p = radarBlobs.get(key);
+    if (p) radarBlobs.delete(key);
+    else {
+      p = f.vendor === 'jrc' ? VDR.screenImage(f, sha256) : VDRFuruno.radarImage(f, sha256);
+      p.catch(() => { if (radarBlobs.get(key) === p) radarBlobs.delete(key); });
+    }
+    radarBlobs.set(key, p);
+    if (radarBlobs.size > 12) radarBlobs.delete(radarBlobs.keys().next().value);
     return p;
   }
+  function clearImage(img) {
+    img.hidden = true;
+    img.onerror = null;
+    img.removeAttribute('src');
+  }
   function showRadarBig() {
-    const u = radarOpen;
+    const u = radarOpen, big = $('radarBig');
     if (!u) return;
-    if (u.img.src) $('radarBig').src = u.img.src;
+    if (u.img.hidden || !u.url) clearImage(big);
+    else if (big.src !== u.url) {
+      const token = u.token;
+      big.onerror = () => { if (u === radarOpen && token === u.token) radarFailed(u, uiError('radar.decode')); };
+      big.src = u.url; big.hidden = false;
+    }
     html('radarBigCap', () => '<b>' + esc(screenLabel(u.frames[0])) + '</b> ' + radarStateHTML(u, u.shown, tNow() * 1000));
   }
-  function showRadar(u, f) {
-    u.shown = f; u.error = null;
-    const token = ++u.token;
-    if (!f) { u.img.hidden = true; u.img.removeAttribute('src'); return; }
-    radarUrl(f).then((url) => { if (token !== u.token) return; u.img.src = url; u.img.hidden = false; if (radarOpen === u) showRadarBig(); },
-      (e) => { if (token !== u.token) return; u.error = e; u.key = ''; radarTick(tNow()); });
-    const next = u.frames[u.frames.indexOf(f) + 1];
-    if (next && !au.paused) radarUrl(next).catch(() => {});
+  function clearRadar(u) {
+    ++u.token; u.key = '';
+    clearImage(u.img);
+    if (radarOpen === u) clearImage($('radarBig'));
+    if (u.url) URL.revokeObjectURL(u.url);
+    u.url = null;
+  }
+  function radarFailed(u, error) {
+    clearRadar(u);
+    u.error = error;
+    radarTick(tNow());
+  }
+  async function showRadar(u, f, index) {
+    clearRadar(u); u.shown = f; u.error = null;
+    if (!f) return;
+    const token = u.token;
+    try {
+      const pending = radarBlob(f), next = u.frames[index + 1];
+      if (next && !au.paused) radarBlob(next).catch(() => {});
+      const blob = await pending;
+      if (token !== u.token) return;
+      u.url = URL.createObjectURL(blob);
+      u.img.onerror = () => { if (token === u.token) radarFailed(u, uiError('radar.decode')); };
+      u.img.src = u.url;
+      await u.img.decode();
+      if (token !== u.token) return;
+      u.img.hidden = false; u.key = '';
+      radarTick(tNow());
+    } catch (e) { if (token === u.token) radarFailed(u, e); }
   }
   function radarTick(t) {
-    const ms = t * 1000;
+    const ms = Math.floor(t * 1000 + 0.0005), field = radarClock.value;
     for (const u of radarUnits) {
-      const i = lastAtOrBefore(u.frames, ms), f = i >= 0 ? u.frames[i] : null;
-      if (f !== u.shown) showRadar(u, f);
-      const key = (f ? f.time + '|' + Math.round((ms - f.time) / 1000) : '-') + '|' + (u.error ? 1 : 0);
+      const i = lastAtOrBefore(u.frames, ms, field), f = u.frames[i] || null;
+      if (f !== u.shown) showRadar(u, f, i);
+      const key = f ? field + '|' + i + '|' + Math.round((ms - f[field]) / 1000) : '-';
       if (key === u.key) continue;
       u.key = key; html(u.stateId, () => radarStateHTML(u, u.shown, tNow() * 1000));
       if (radarOpen === u) showRadarBig();
     }
   }
+  function setRadarClock(value) {
+    const field = value === 'recv' ? 'recv' : 'time';
+    radarClock.value = field;
+    for (const u of radarUnits) {
+      u.frames.sort((a, b) => a[field] - b[field] || a.recv - b.recv || a.time - b.time);
+      u.key = '';
+    }
+    radarTick(tNow());
+  }
+  radarClock.onchange = () => { setRadarClock(radarClock.value); saveExtra(); };
   for (const id of [...htmlBindings.keys()]) if (id.startsWith('radarCap_') || id.startsWith('radarState_') || id === 'radarTabs') htmlBindings.delete(id);
   $('radarGrid').textContent = ''; $('radarTabs').textContent = ''; $('radarTabs').hidden = true; $('radarDetails').hidden = $('digitalDetails').hidden = true;
   const radarFrames = S.extras?.radar.length ? S.extras.radar : S.screens?.frames || [];
@@ -1073,7 +1191,8 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
       img.onclick = () => { radarOpen = unit; showRadarBig(); radarDialog.showModal(); };
       radarUnits.push(unit);
     }
-    radarDialog.onclose = () => { radarOpen = null; };
+    radarDialog.onclose = () => { clearImage($('radarBig')); radarOpen = null; };
+    $('radarClockLabel').hidden = radarFrames.every(f => f.noTime || f.placeholder);
     // Esc 在主畫面是暫停／繼續；對話框開著時只關閉對話框。
     radarDialog.onkeydown = (e) => { if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); radarDialog.close(); } };
     radarDialog.onclick = (e) => { if (e.target === radarDialog) radarDialog.close(); };
@@ -1094,43 +1213,99 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   $('radarDetails').ontoggle = sideBySide; sideBySide();
 
   // ---- 數位輸入變化（FURUNO sporadic）：載入時段內每次開關變化，狀態文字取自錄音內的設定 ----
+  const PAGE_ROWS = 500;
+  function pageControls(offset, count) {
+    if (count <= PAGE_ROWS) return '';
+    const step = (delta, label, disabled) => '<button type="button" class="chip ghost" data-step="' + delta + '"' +
+      (disabled ? ' disabled' : '') + '>' + esc(tr(label)) + '</button>';
+    return '<div class="page-steps">' + step(-1, 'page.prev', offset === 0)
+      + esc(tr('page.range', { first: offset + 1, last: Math.min(offset + PAGE_ROWS, count), count }))
+      + step(1, 'page.next', offset + PAGE_ROWS >= count) + '</div>';
+  }
+  const pageStart = (index, count) => PAGE_ROWS * Math.floor(Math.max(0, Math.min(index, count - 1)) / PAGE_ROWS);
   let digitalRows = [], digitalCur = -2, digitalNowBody = null, digitalNowLast = '', digitalText = null;
   function digitalTick(t) {
-    if (digitalNowBody) { const h = digitalNowBody(t * 1000 + 50); if (h !== digitalNowLast) { digitalNowLast = h; const b = $('digitalNow'); if (b) b.innerHTML = h; } }
-    const i = lastAtOrBefore(digitalRows, t * 1000 + 50);   // 跳到變化時間時，播放位置可能落在前一點點
+    if (!digitalNowBody) return;
+    const ms = Math.floor(t * 1000 + 0.0005), i = lastAtOrBefore(digitalRows, ms);
+    const h = digitalNowBody(ms);
+    if (h !== digitalNowLast) { digitalNowLast = h; const b = $('digitalNow'); if (b) b.innerHTML = h; }
     if (i === digitalCur) return;
     digitalCur = i;
-    $('digitalList').querySelectorAll('tr[data-i]').forEach((row) => row.classList.toggle('cur', +row.dataset.i === i));
+    const list = $('digitalList');
+    list.querySelector('tr.cur')?.classList.remove('cur');
+    list.querySelector('tr[data-i="' + i + '"]')?.classList.add('cur');
   }
   if (S.extras) {
-    const ex = S.extras, timeline = VDRFuruno.digitalTimeline(ex.digital), conf = S.streams?.config;
-    const names = new Map((conf?.digital || []).map((d) => [d.id, d]));
-    for (const [id, seq] of timeline) seq.forEach((r, k) => { if (r.time >= W0 && r.time <= W1) digitalRows.push({ id, time: r.time, from: k ? seq[k - 1].state : null, to: r.state }); });
-    digitalRows.sort((a, b) => a.time - b.time || a.id - b.id);
-    S.digitalMarks = digitalRows.map((r) => r.time);
-    const changed = new Set(digitalRows.map((r) => r.id)).size, errors = ex.errors.filter((e) => e.kind === 'sporadic');
-    const stateText = (id, state) => state == null ? '—' : (state ? names.get(id)?.on : names.get(id)?.off) || tr('digital.state', { state });
-    const inputText = (id) => { const d = names.get(id); return d ? [d.category, d.name].filter(Boolean).join('｜') : tr('digital.input', { id }); };
-    digitalText = { inputText, stateText };
-    // 播放位置當下各輸入的狀態（像原廠播放程式的 Digital 頁）。sporadic 每筆都帶最後變化時間，所以「此狀態開始於」可能早於錄音；
-    // 不在讀入範圍內的時間只顯示日期時間，不能點。
-    const sinceCell = (ms) => ms >= W0 - 600000 && ms <= W1 + 600000 ? '<button type="button" class="etime" data-t="' + ms + '">' + esc(fmtClock(ms / 1000).slice(0, 8)) + '</button>' : esc(fmtDT(ms).slice(0, 19));
-    digitalNowBody = (ms) => [...timeline].map(([id, seq]) => { const r = seq[lastAtOrBefore(seq, ms)];
-      return '<tr data-id="' + id + '"><td>' + esc(inputText(id)) + '</td><td>' + (r ? '<b>' + esc(stateText(id, r.state)) + '</b>' : '—') + '</td><td>' + (r ? sinceCell(r.time) : '') + '</td></tr>'; }).join('');
-    html('digitalCount', () => esc(tr('digital.count', { count: digitalRows.length })));
-    html('digitalList', () => {
+    const ex = S.extras, timeline = VDRFuruno.digitalTimeline(ex.digital), fu = S.cls.furuno;
+    const allRows = [], errors = ex.errors.filter(e => e.kind === 'sporadic');
+    const configs = new Map(), emptyInputs = [];
+    function namesAt(ms) {
+      const config = fu.digital_configs.length ? VDRFuruno.digitalConfigAt(fu, ms) : emptyInputs;
+      if (!configs.has(config)) configs.set(config, new Map(config.map(d => [d.id, d])));
+      return configs.get(config);
+    }
+    for (const [id, seq] of timeline) seq.forEach((r, k) => allRows.push({
+      id, time: r.time, from: k ? seq[k - 1].state : null, to: r.state, uncertain: !!r.uncertain
+    }));
+    allRows.sort((a, b) => a.time - b.time || a.id - b.id);
+    const stateText = (id, state, ms, uncertain) => {
+      if (state == null) return '—';
+      const d = namesAt(ms).get(id);
+      return ((state ? d?.on : d?.off) || tr('digital.state', { state })) + (uncertain ? ' (' + tr('digital.uncertain') + ')' : '');
+    };
+    const inputText = (id, ms) => {
+      const d = namesAt(ms).get(id);
+      return d ? [d.category, d.name].filter(Boolean).join('｜') : tr('digital.input', { id });
+    };
+    digitalText = r => [inputText(r.id, r.time), '', stateText(r.id, r.from, r.time) + ' → ', stateText(r.id, r.to, r.time, r.uncertain)];
+    const sinceCell = ms => ms >= W0 + OFS * 1000 && ms < W1 + OFS * 1000
+      ? '<button type="button" class="etime" data-t="' + ms + '">' + esc(fmtClock(ms / 1000).slice(0, 8)) + '</button>' : esc(fmtDT(ms).slice(0, 19));
+    let lastIndex = -2, lastNames = null, lastLanguage = '', offset = 0, changed = 0;
+    digitalNowBody = ms => {
+      const index = lastAtOrBefore(allRows, ms), names = namesAt(ms), language = VDRI18n.getLocale();
+      if (index === lastIndex && names === lastNames && language === lastLanguage && digitalNowLast) return digitalNowLast;
+      lastIndex = index; lastNames = names; lastLanguage = language;
+      return [...timeline].map(([id, seq]) => {
+        const r = seq[lastAtOrBefore(seq, ms)];
+        return '<tr data-id="' + id + '"><td>' + esc(inputText(id, ms)) + '</td><td>' + (r ? '<b>' + esc(stateText(id, r.state, ms, r.uncertain)) + '</b>' : '—') + '</td><td>' + (r ? sinceCell(r.time) : '') + '</td></tr>';
+      }).join('');
+    };
+    function digitalHTML() {
       digitalCur = -2;
-      digitalNowLast = '';
-      return (timeline.size ? '<h3>' + esc(tr('digital.now')) + '</h3><table class="streams digital now"><thead><tr><th>' + [tr('digital.col.input'), tr('digital.col.state'), tr('digital.col.since')].map(esc).join('</th><th>')
-          + '</th></tr></thead><tbody id="digitalNow">' + (digitalNowLast = digitalNowBody(tNow() * 1000 + 50)) + '</tbody></table><h3>' + esc(tr('digital.changes')) + '</h3>' : '')
+      digitalNowLast = digitalNowBody(Math.floor(tNow() * 1000 + 0.0005));
+      const changes = fu.digital_configs.length - 1;
+      return (changes > 0 ? '<p class="warn">' + esc(tr('digital.configChanges', { count: changes })) + '</p>' : '')
+        + (timeline.size ? '<h3>' + esc(tr('digital.now')) + '</h3><table class="streams digital now"><thead><tr><th>' + [tr('digital.col.input'), tr('digital.col.state'), tr('digital.col.since')].map(esc).join('</th><th>')
+          + '</th></tr></thead><tbody id="digitalNow">' + digitalNowLast + '</tbody></table><h3>' + esc(tr('digital.changes')) + '</h3>' : '')
         + '<p class="note">' + esc(tr(timeline.size ? 'digital.summary' : 'digital.noRecords', { inputs: timeline.size, changed, changes: digitalRows.length })) + '</p>'
         + (errors.length ? '<p class="warn">' + esc(tr('digital.unreadable', { count: errors.length, message: errorText(errors[0].error) })) + '</p>' : '')
+        + pageControls(offset, digitalRows.length)
         + (digitalRows.length ? '<table class="streams digital changes"><thead><tr><th>' + [tr('digital.col.time'), tr('digital.col.input'), tr('digital.col.change')].map(esc).join('</th><th>') + '</th></tr></thead><tbody>'
-          + digitalRows.slice(0, 2000).map((r, i) => '<tr data-i="' + i + '"><td><button type="button" class="etime" data-t="' + r.time + '">' + esc(fmtClock(r.time / 1000).slice(0, 8)) + '</button></td><td>' + esc(inputText(r.id))
-            + '</td><td>' + esc(stateText(r.id, r.from)) + ' → <b>' + esc(stateText(r.id, r.to)) + '</b></td></tr>').join('') + '</tbody></table>' : '')
+          + digitalRows.slice(offset, offset + PAGE_ROWS).map((r, i) => {
+            const [label, , from, to] = digitalText(r);
+            return '<tr data-i="' + (i + offset) + '"><td>' + sinceCell(r.time) + '</td><td>' + esc(label)
+              + '</td><td>' + esc(from) + '<b>' + esc(to) + '</b></td></tr>';
+          }).join('') + '</tbody></table>' : '')
         + '<p class="note">' + esc(tr('digital.note')) + '</p>';
-    });
-    $('digitalList').onclick = (e) => { const b = e.target.closest('[data-t]'); if (b) au.currentTime = Math.max(0, Math.min(DUR, +b.dataset.t / 1000 - T0 - OFS)); };
+    }
+    S.refreshDigitalWindow = (start, end) => {
+      digitalRows = allRows.filter(r => r.time >= start && r.time < end);
+      S.digitalMarks = digitalRows.map(r => r.time);
+      changed = new Set(digitalRows.map(r => r.id)).size;
+      offset = 0;
+      html('digitalCount', () => esc(tr('digital.count', { count: digitalRows.length })));
+      html('digitalList', digitalHTML);
+    };
+    S.refreshDigitalWindow(W0, W1);
+    $('digitalList').onclick = e => {
+      const step = e.target.closest('[data-step]');
+      if (step) {
+        offset = pageStart(offset + +step.dataset.step * PAGE_ROWS, digitalRows.length);
+        html('digitalList', digitalHTML); digitalTick(tNow()); return;
+      }
+      const b = e.target.closest('[data-t]');
+      if (b) seekReport(+b.dataset.t);
+    };
     $('digitalDetails').hidden = false;
   }
 
@@ -1208,7 +1383,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     const v = row.value(ms);
     if (!v) return null;
     const age = Math.round((ms - v[0].t) / 1000);
-    return { text: v[1], age: age > (v[2] || 10) ? tr('conn.age', { seconds: age }) : '' };
+    return { report: v[0], text: v[1], age: age > (v[2] || 10) ? tr('conn.age', { seconds: age }) : '' };
   };
   function conningHTML(ms) {
     return conningRows.map((row) => {
@@ -1219,9 +1394,8 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   let conningLast = '';
   function conningTick(t) {
     if (!conningRows.length) return;
-    // 跳到事件時間時，播放位置可能落在前一點點；與事件列一樣容許 50 毫秒。
-    const h = conningHTML(t * 1000 + 50);
-    if (h !== conningLast) { conningLast = h; html('conningList', () => conningHTML(tNow() * 1000 + 50)); }
+    const h = conningHTML(queryMs(t));
+    if (h !== conningLast) { conningLast = h; html('conningList', () => conningHTML(queryMs(tNow()))); }
   }
   $('conningDetails').hidden = !conningRows.length;
 
@@ -1250,19 +1424,19 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   }
   function rawTick(t) {
     if (!rawAll.length || !$('rawDetails').open) return;
-    const h = rawBody(t * 1000 + 50);
+    const h = rawBody(queryMs(t));
     if (h !== rawLast) { rawLast = h; const b = $('rawBody'); if (b) b.innerHTML = h; }
   }
   $('rawFilter').value = '';
   if (rawAll.length) {
     html('rawCount', () => esc(tr('raw.count', { count: rawAll.length })));
-    html('rawList', () => { rawLast = rawBody(tNow() * 1000 + 50);
+    html('rawList', () => { rawLast = rawBody(queryMs(tNow()));
       return '<table class="streams rawtable"><thead><tr><th>' + [tr('raw.col.source'), tr('digital.col.time'), tr('raw.col.sentence')].map(esc).join('</th><th>') + '</th></tr></thead><tbody id="rawBody">' + rawLast + '</tbody></table>'
         + '<p class="note">' + esc(tr('raw.note')) + '</p>'; });
     $('rawList').onclick = (e) => {
       const toggle = e.target.closest('.rawtoggle');
       if (toggle) { const k = toggle.closest('tr').dataset.k; if (!rawOpen.delete(k)) rawOpen.add(k); rawLast = ''; rawTick(tNow()); return; }
-      const b = e.target.closest('[data-t]'); if (b) au.currentTime = Math.max(0, Math.min(DUR, +b.dataset.t / 1000 - T0 - OFS));
+      const b = e.target.closest('[data-t]'); if (b) seekReport(+b.dataset.t);
     };
     $('rawFilter').oninput = () => { clearTimeout(rawTimer); rawTimer = setTimeout(() => {
       const q = $('rawFilter').value.trim().toUpperCase();
@@ -1280,8 +1454,8 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     vdrAlarms.push({ ...a, kind: 'vdr', port: null, talker: '', prev: vdrPrev.get(key) || null });
     vdrPrev.set(key, { state: a.state });
   }
-  const eventRows = [...(S.conning?.events || []), ...vdrAlarms].filter((e) => e.t >= W0 && e.t <= W1).sort((a, b) => a.t - b.t);
-  S.eventMarks = eventRows.map((e) => e.t);
+  const rawEvents = [...(S.conning?.rawEvents || []), ...vdrAlarms].sort((a, b) => a.t - b.t);
+  let eventRows = [], jrcRows = [];
   // ---- JCY-1900 VDR 事件紀錄（event.evt）：代碼沒有公開，意義依同一份錄音比對推定（見 vdr.js jrcEventMeaning），對不上的只列代碼。
   // 載入開始時仍在發生的列在開始時間；VDR 開機時會把沒接的輸入與畫面也記成中斷，所以只列設定中啟用的輸入、有錄到的畫面與麥克風。
   const jrcLog = S.jrcEvents, jrcConf = S.jrcConfig, clockSet = Date.UTC(2001, 0, 1);
@@ -1313,7 +1487,6 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   const OPEN_STATES = new Set(['raised', 'stopped', 'fail']);
   const bootHidden = (r) => r.boot != null && (r.kind === 'unknown' || r.state === r.prev || (!OPEN_STATES.has(r.state) && !OPEN_STATES.has(r.prev)) || !openShown({ ...r, since: r.t }));
   const bootCount = new Map();
-  for (const r of jrcLog?.rows || []) if (bootHidden(r)) bootCount.set(r.boot, (bootCount.get(r.boot) || 0) + 1);
   const powerOn = (r) => {
     const off = r.prev === 'off' && r.prevSince >= clockSet && r.t >= r.prevSince ? (r.t - r.prevSince) / 60000 : null;
     return [jrcState('on'), off == null ? (r.prev === 'on' ? tr('jrclog.noStop') : '') : off < 120 ? tr('jrclog.offForMin', { minutes: Math.round(off) }) : tr('jrclog.offForHours', { hours: (off / 60).toFixed(1) }),
@@ -1344,13 +1517,26 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
       media.length ? tr('jrccheck.part.medium', { result: c.summary ? checkResult(c.summary.medium.result) : '—',
         list: media.map((i) => tr('jrccheck.medium', { name: mediumName(i.id), recorded: i.recorded, required: i.required })).join(tr('conn.sep')) }) : ''].filter(Boolean).join(tr('jrccheck.sep'));
   };
-  const jrcRows = !jrcLog && !S.jrcChecks ? [] : [
-    ...(S.jrcChecks?.items || []).filter((c) => c.t >= W0 && c.t <= W1).map((c) => ({ t: c.t, cells: () => [tr('jrccheck.saved'), '', '', checkSummary(c)] })),
-    ...(!jrcLog ? [] : [
-    ...jrcLog.open.filter(openShown).map((o) => ({ t: W0, cells: () => [jrcSubject(o), jrcCode(o), '— → ',
-      tr(o.since >= clockSet ? 'jrclog.since' : 'jrclog.sinceUnset', { state: jrcState(o.state), since: fmtDT(o.since) })] })),
-    ...jrcLog.rows.filter((r) => !bootHidden(r)).map((r) => ({ t: r.t, cells: () => [jrcSubject(r), jrcCode(r), (r.key ? jrcState(r.prev) : '—') + ' → ',
-      r.kind === 'power' && r.state === 'on' ? powerOn(r) : r.key ? jrcState(r.state) : '—'] }))])];
+  function refreshEventWindow() {
+    const start = reviewStart(), end = reviewEnd();
+    eventRows = VDR.eventsInWindow(rawEvents, start, end);
+    S.eventMarks = eventRows.map(e => e.t);
+    jrcRows = (S.jrcChecks?.items || []).filter(c => c.t >= start && c.t <= end)
+      .map(c => ({ t: c.t, cells: () => [tr('jrccheck.saved'), '', '', checkSummary(c)] }));
+    if (!jrcLog) return;
+    Object.assign(jrcLog, VDR.jrcEventLog(jrcLog.parsed, start, end));
+    bootCount.clear();
+    for (const o of jrcLog.open.filter(openShown)) {
+      jrcRows.push({ t: start, cells: () => [jrcSubject(o), jrcCode(o), '— → ',
+        tr(o.since >= clockSet ? 'jrclog.since' : 'jrclog.sinceUnset', { state: jrcState(o.state), since: fmtDT(o.since) })] });
+    }
+    for (const r of jrcLog.rows) {
+      if (bootHidden(r)) { bootCount.set(r.boot, (bootCount.get(r.boot) || 0) + 1); continue; }
+      jrcRows.push({ t: r.t, cells: () => [jrcSubject(r), jrcCode(r), (r.key ? jrcState(r.prev) : '—') + ' → ',
+        r.kind === 'power' && r.state === 'on' ? powerOn(r) : r.key ? jrcState(r.state) : '—'] });
+    }
+  }
+  refreshEventWindow();
   // ---- VDR 機型與軟體版本：JCY-1900 設定檔的各單元軟體日期、JRC 設備自己送出的 $PJRCL 版本句（序號不取）、FURUNO 第一個區塊的版本檔。
   const versionLines = () => {
     const conf = S.streams?.config, out = [];
@@ -1399,7 +1585,8 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   }
   // ---- 事件序列：上面的警報與事件，加上聽寫句子、數位輸入變化與事件筆記，依時間排成一張表 ----
   // 點時間跳過去；可依類別篩選，照目前篩選匯出 CSV。聽寫句子的時間＝檔名推定時間＋錄音時間校正。
-  const SEQ_GROUPS = ['cue', 'conn', 'alert', 'vdrlog', 'door', 'text', 'digital', 'note'], SEQ_LIMIT = 3000;
+  const SEQ_GROUPS = ['cue', 'conn', 'alert', 'vdrlog', 'door', 'text', 'digital', 'note'];
+  let seqOffset = 0;
   const seqGroup = (kind) => kind === 'etl' || kind === 'steer' ? 'conn' : kind === 'dor' ? 'door' : kind === 'eve' || kind === 'txt' ? 'text' : 'alert';
   const CUE_STATUS = ['unreviewed', 'reviewed', 'partial', 'unclear'];
   const seqOff = new Set((() => { try { return JSON.parse(localStorage.getItem('vdrreview:seqOff') || '[]'); } catch (e) { return []; } })().filter((g) => SEQ_GROUPS.includes(g)));
@@ -1407,13 +1594,13 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   function buildSeq() {
     const rows = eventRows.map((e) => ({ t: e.t, group: seqGroup(e.kind), cells: () => eventCells(e) }));
     for (const r of jrcRows) rows.push({ t: r.t, group: 'vdrlog', cells: r.cells });
-    if (digitalText) for (const r of digitalRows) rows.push({ t: r.time, group: 'digital', cells: () => [digitalText.inputText(r.id), '', digitalText.stateText(r.id, r.from) + ' → ', digitalText.stateText(r.id, r.to)] });
+    if (digitalText) for (const r of digitalRows) rows.push({ t: r.time, group: 'digital', cells: () => digitalText(r) });
     const cues = editor?.state() || {};
     for (const ch of Object.keys(cues).sort()) for (const c of cues[ch] || []) {
       if (!c.text && !c.spk) continue;
       rows.push({ t: Math.round((T0 + OFS + c.start) * 1000), group: 'cue', cells: () => [[ch, c.spk].filter(Boolean).join(' '), c.text || '', '', VDRI18n.t('review.' + (CUE_STATUS[c.st] || CUE_STATUS[0]))] });
     }
-    for (const [t, label] of markers) rows.push({ t: Math.round(t * 1000), group: 'note', cells: () => [tr('seq.noteItem'), label.replace(/^\S+\s*/, ''), ''] });
+    for (const [t, , label] of markers) rows.push({ t: Math.round(t * 1000), group: 'note', cells: () => [tr('seq.noteItem'), label, ''] });
     return rows.filter((r) => Number.isFinite(r.t)).sort((a, b) => a.t - b.t);
   }
   const seqCells = (r) => { const c = r.cells(); return c.length > 3 ? c : [c[0], [c[1], c[2]].filter(Boolean).join(' '), '', '']; };
@@ -1422,13 +1609,15 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     const counts = new Map(); for (const r of seqRows) counts.set(r.group, (counts.get(r.group) || 0) + 1);
     const chips = SEQ_GROUPS.filter((g) => counts.get(g)).map((g) => '<label class="chip seqchip"><input type="checkbox" data-g="' + g + '"' + (seqOff.has(g) ? '' : ' checked') + '> '
       + esc(tr('seq.group.' + g)) + ' <span class="note">' + counts.get(g) + '</span></label>').join('');
-    const body = seqShown.slice(0, SEQ_LIMIT).map((r, i) => { const c = seqCells(r);
+    seqOffset = pageStart(seqOffset, seqShown.length);
+    const body = seqShown.slice(seqOffset, seqOffset + PAGE_ROWS).map((r, pos) => { const c = seqCells(r), i = pos + seqOffset;
       return '<tr data-i="' + i + '" class="g-' + r.group + '"><td><button type="button" class="etime" data-t="' + r.t + '">' + esc(fmtClock(r.t / 1000).slice(0, 8)) + '</button></td><td>' + esc(tr('seq.group.' + r.group))
         + '</td><td>' + esc(c[0]) + '</td><td>' + esc(c[1]) + '</td><td>' + (c[2] ? esc(c[2]) : '') + (c[3] ? '<b>' + esc(c[3]) + '</b>' : '') + '</td></tr>'; }).join('');
     return (S.extras?.alarmSkipped ? '<p class="warn">' + esc(tr('event.alarmSkipped', { count: S.extras.alarmSkipped })) + '</p>' : '')
       + '<div class="bar seqbar">' + chips + '<button type="button" id="seqCsv" class="chip ghost"' + (seqShown.length ? '' : ' disabled') + '>' + esc(tr('seq.csv')) + '</button></div>'
+      + pageControls(seqOffset, seqShown.length)
       + (seqShown.length ? '<div class="seqwrap"><table class="streams digital events"><thead><tr><th>' + [tr('digital.col.time'), tr('seq.col.group'), tr('event.col.item'), tr('event.col.content'), tr('seq.col.change')].map(esc).join('</th><th>')
-          + '</th></tr></thead><tbody>' + body + '</tbody></table></div>' + (seqShown.length > SEQ_LIMIT ? '<p class="note">' + esc(tr('seq.truncated', { shown: SEQ_LIMIT, count: seqShown.length })) + '</p>' : '')
+          + '</th></tr></thead><tbody>' + body + '</tbody></table></div>'
         : '<p class="note">' + esc(tr('seq.empty')) + '</p>')
       + '<p class="note">' + esc(tr('seq.note')) + ' ' + esc(tr('event.note')) + (eventRows.some((e) => e.kind === 'vdr') ? ' ' + esc(tr('event.noteVdr')) : '') + (jrcRows.length ? ' ' + esc(tr('event.noteJrcLog')) : '') + '</p>';
   }
@@ -1441,8 +1630,12 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   // 播放時目前那一列標色，並在表內捲到看得到的位置；使用者剛自己捲過表就先不動。
   function eventTick(t) {
     if (!seqShown.length || !$('eventDetails').open) return;
-    const i = lastT(seqShown, t * 1000 + 50);
-    if (i === seqCur) return;
+    const i = lastT(seqShown, queryMs(t));
+    if (i === seqCur && (i < 0 || (i >= seqOffset && i < seqOffset + PAGE_ROWS))) return;
+    if (!au.paused && i >= 0 && (i < seqOffset || i >= seqOffset + PAGE_ROWS) && Date.now() - seqUser > 4000) {
+      seqOffset = pageStart(i, seqShown.length);
+      html('eventList', seqHTML);
+    }
     seqCur = i;
     const list = $('eventList'), row = list.querySelector('tr[data-i="' + i + '"]'), wrap = list.querySelector('.seqwrap');
     list.querySelectorAll('tr.cur').forEach((x) => x.classList.remove('cur'));
@@ -1459,11 +1652,17 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     download(NAME + tr('seq.csvSuffix'), new Blob(['\uFEFF' + lines.map((r) => r.map(q).join(',')).join('\r\n')], { type: 'text/csv' }));
   }
   $('eventList').onclick = (e) => {
-    if (e.target.closest('#seqCsv')) { exportSeq(); return; }
-    const b = e.target.closest('[data-t]'); if (b) au.currentTime = Math.max(0, Math.min(DUR, +b.dataset.t / 1000 - T0 - OFS));
+    if (e.target.closest('#seqCsv')) { clearTimeout(seqTimer); renderSeq(); exportSeq(); return; }
+    const step = e.target.closest('[data-step]');
+    if (step) {
+      seqOffset = pageStart(seqOffset + +step.dataset.step * PAGE_ROWS, seqShown.length);
+      seqUser = Date.now(); html('eventList', seqHTML); eventTick(tNow()); return;
+    }
+    const b = e.target.closest('[data-t]'); if (b) seekReport(+b.dataset.t);
   };
   $('eventList').onchange = (e) => {
     const g = e.target.dataset?.g; if (!g) return;
+    seqOffset = 0; seqUser = Date.now();
     if (e.target.checked) seqOff.delete(g); else seqOff.add(g);
     try { localStorage.setItem('vdrreview:seqOff', JSON.stringify([...seqOff])); } catch (err) { /* ignore */ }
     html('eventList', seqHTML); eventTick(tNow());
@@ -1474,28 +1673,41 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   renderSeq();
 
   // ---- 當下船況（播放列下方）：船位、艏向、COG／SOG、STW、舵角、操舵模式、車鐘、轉速、作動中警報 ----
-  // 都是各儀器送給 VDR 的資料，不是本工具計算；前後 5 秒內沒有資料就顯示 —，舵角、車鐘等太久沒更新就註明幾秒前。
+  // 僅使用當時已收到的儀器記錄，地圖內插不帶入船況或核聽表。
   // 作動中警報：依各設備最後一次送出的 ALR／ALF／ALA／FIR 狀態推算。
   const alertSteps = S.conning?.alerts || [];
   const hasStw = nav.series.some((o) => o.stw != null), shipConning = conningRows.filter((row) => /^(rudder|steer|telegraph|rpm)/.test(row.key));
   const dm = (v, pos, neg, width) => { let a = Math.abs(v), d = Math.floor(a), m = Math.round((a - d) * 60000) / 1000; if (m >= 60) { d++; m = 0; }
     return String(d).padStart(width, '0') + '°' + m.toFixed(3).padStart(6, '0') + '′' + (v < 0 ? neg : pos); };
   function shipItems(t) {
-    const ms = t * 1000 + 50, p = DSP.interp(own, t * 1000, 10000), v = (k, unit) => { const r = near(t, k); return r ? r[0].toFixed(1) + unit : '—'; };
-    const items = [['pos', tr('now.position'), p ? dm(p[0], 'N', 'S', 2) + ' ' + dm(p[1], 'E', 'W', 3) : '—'], ['hdg', 'HDG', v('hdg', '°')], ['cog', 'COG', v('cog', '°')], ['sog', 'SOG', v('sog', ' kn')]];
-    if (hasStw) items.push(['stw', 'STW', v('stw', ' kn')]);
-    for (const row of shipConning) { const x = conningValue(row, ms); items.push([row.key, row.label(), x ? [x.text, x.age].filter(Boolean).join(' ') : '—']); }
+    const ms = queryMs(t);
+    const point = ownReports[lastT(ownReports, ms)];
+    const p = point && ms - point.t <= 10000 ? point : null;
+    const items = [['pos', tr('now.position'), p ? dm(p.lat, 'N', 'S', 2) + ' ' + dm(p.lon, 'E', 'W', 3) : '—', p]];
+    for (const k of ['hdg', 'cog', 'sog', ...(hasStw ? ['stw'] : [])]) {
+      const r = VDR.navSampleAt(nav, k, ms);
+      items.push([k, k.toUpperCase(), r ? r.value.toFixed(1) + (k === 'hdg' || k === 'cog' ? '°' : ' kn') : '—', r]);
+    }
+    for (const row of shipConning) {
+      const x = conningValue(row, ms);
+      items.push([row.key, row.label(), x ? [x.text, x.age].filter(Boolean).join(' ') : '—', x?.report]);
+    }
     if (alertSteps.length) {
       const i = lastT(alertSteps, ms), a = i >= 0 ? alertSteps[i] : { n: 0, stale: 0 };
       items.push(['alerts', tr('now.alerts'), String(a.n) + (a.stale ? tr('now.alertsStale', { count: a.stale, minutes: VDR.ALERT_STALE_MS / 60000 }) : '')]);
     }
     return items;
   }
+  function reportInfo(report, t) {
+    if (!report) return '';
+    const source = [report.port != null ? sourceLabel(report.port) : '', report.tag || report.talker].filter(Boolean).join(' ');
+    return [source, new Date(report.t).toISOString(), ((queryMs(t) - report.t) / 1000).toFixed(3) + ' s'].filter(Boolean).join(' · ');
+  }
   let shipLast = '';
   function shipTick(t) {
-    const h = shipItems(t).map(([key, label, value]) => key === 'alerts'
+    const h = shipItems(t).map(([key, label, value, report]) => key === 'alerts'
       ? '<button type="button" class="sn alerts' + (!value.startsWith('0') ? ' on' : '') + '" title="' + esc(tr('now.alertsHint', { minutes: VDR.ALERT_STALE_MS / 60000 })) + '"><span class="k">' + esc(label) + '</span> <b>' + esc(value) + '</b></button>'
-      : '<span class="sn" data-k="' + esc(key) + '"><span class="k">' + esc(label) + '</span> <b>' + esc(value) + '</b></span>').join('');
+      : '<span class="sn" data-k="' + esc(key) + '" title="' + esc(reportInfo(report, t)) + '"><span class="k">' + esc(label) + '</span> <b>' + esc(value) + '</b></span>').join('');
     if (h !== shipLast) { shipLast = h; $('shipNow').innerHTML = h; }
   }
   $('shipNow').onclick = (e) => {
@@ -1510,29 +1722,39 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     draw(t);
     radarTick(t); digitalTick(t); conningTick(t); eventTick(t); rawTick(t); shipTick(t);
   }
-  au.addEventListener('timeupdate', tick); au.addEventListener('seeked', tick); setInterval(() => { if (!au.paused) tick(); }, 250);
+  let lastUpdate = 0;
+  const updatePlayback = () => { lastUpdate = performance.now(); tick(); };
+  au.addEventListener('timeupdate', updatePlayback); au.addEventListener('seeked', updatePlayback);
+  setInterval(() => { if (!au.paused && performance.now() - lastUpdate >= 240) updatePlayback(); }, 250);
   $('ghost').onchange = () => { lastGhostKey = ''; tick(); };
-  cv.addEventListener('click', (e) => { const b = cv.getBoundingClientRect(); const x = (e.clientX - b.left) / b.width * cv.width; const t = xmin + (x - Lp) / (Rp - Lp) * (xmax - xmin); au.currentTime = Math.max(0, Math.min(DUR, t - T0 - OFS)); tick(); });
+  cv.addEventListener('click', (e) => { const b = cv.getBoundingClientRect(); const x = (e.clientX - b.left) / b.width * cv.width; au.currentTime = Math.max(0, Math.min(DUR, (x - Lp) / (Rp - Lp) * DUR)); tick(); });
   document.querySelectorAll('[data-j]').forEach((b) => { b.onclick = () => { au.currentTime = Math.max(0, au.currentTime + Number(b.dataset.j)); }; });
   $('gobtn').onclick = () => {
     const value = $('go').value.trim(); let t = parseDT(value);
     if (t == null && fmtDT(W0).slice(0, 10) === fmtDT(W1 - 1).slice(0, 10)) t = parseDT(fmtDT(W0).slice(0, 10) + ' ' + value);
     if (t == null) { text('playstatus', 'gotoDate'); return; }
-    const position = t / 1000 - T0 - OFS;
+    const position = (t - W0) / 1000 - OFS;
     if (position < 0 || position >= DUR) { text('playstatus', 'gotoOutside'); return; }
-    au.currentTime = position;
+    seekReport(t);
   };
   $('events').oninput = () => { parseEvents(); saveExtra(); draw(tNow()); queueSeq(); };
-  $('mark').onclick = () => { const ta = $('events'); ta.value += (ta.value && !ta.value.endsWith('\n') ? '\n' : '') + fmtClock(tNow()).slice(0, 8) + ' ' + sel.value + ' '; ta.oninput(); ta.focus(); };
+  $('mark').onclick = () => { const ta = $('events'); ta.value += (ta.value && !ta.value.endsWith('\n') ? '\n' : '') + '@' + ReviewState.noteStamp(Math.round(W0 + au.currentTime * 1000), TZ) + ' ' + sel.value + ' '; ta.oninput(); ta.focus(); };
 
   // ---- 錄音時間校正 ----
   function setOffset(v, basis, quiet) {
     const previousOffset = OFS;
+    if (!quiet) $('events').value = noteWindow().text;
     OFS = Number.isFinite(v) ? v : 0; OFS_BASIS = OFS ? basis : '';
     for (const id of ['exportStart', 'exportEnd']) { const time = parseDT($(id).value); if (time != null) $(id).value = fmtDT(time + (OFS - previousOffset) * 1000); }
-    offsetLabels(); drawSeekmap();
+    refreshEventWindow();
+    S.refreshDigitalWindow?.(reviewStart(), reviewEnd());
+    refreshOwnLine();
+    offsetLabels(); drawSeekmap(); renderStreams();
     $('tcofs').value = OFS || ''; $('tcbasis').value = OFS_BASIS;
-    if (!quiet) { saveExtra(); tick(); renderDataStatus(); if (editor) editor.render(); queueSeq(); }
+    if (!quiet) {
+      refreshCandidates(); otherChanged(true); parseEvents(); recalc();
+      saveExtra(); renderDataStatus(); if (editor) editor.render(); renderSeq();
+    }
   }
   function offsetLabels() {
     const b = $('tcbtn');
@@ -1596,6 +1818,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
           + '<h3>' + esc(tr('streams.image', { count: conf.image.length })) + '</h3><p>' + (conf.image.length ? esc(conf.image.map(i => i.name).join('、')) + ' <span class="note">' + esc(tr('streams.imageNote')) + '</span>' : '') + '</p>'
           ) : '')
           + '<h3>' + esc(tr('streams.members')) + '</h3><ul>' + members.map(([n, k]) => { const u = usedMember(n); return '<li>' + esc(n) + '：' + esc(tr('streams.memberBlocks', { count: k })) + ' <span class="' + (u && u !== 'inactive' ? 'ok' : 'note') + '">' + esc(tr('streams.member.' + (u || 'notRead'))) + '</span></li>'; }).join('') + '</ul>'
+          + (ex.serialSkipped ? '<p class="warn">' + esc(tr('streams.serialSkipped', { count: ex.serialSkipped })) + '</p>' : '')
           + (radarErrors.length ? '<p class="warn">' + esc(tr('streams.radarErrors', { count: radarErrors.length, message: errorText(radarErrors[0].error) })) + '</p>' : '')
           + (ex?.unverified ? '<p class="warn">' + esc(tr('streams.unverified', { count: ex.unverified })) + '</p>' : '')
           + '<p class="note">' + esc(tr('streams.hiddenConfig')) + '</p>' : '')
@@ -1607,10 +1830,11 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     });
   }
   function renderDataStatus() {
-    const c = CHS[sel.value], q = c.qa, box = $('datast');
+    const c = CHS[sel.value], q = c.qa, box = $('datast'), internal = q.internal_gaps || q.gaps;
+    const edges = q.start_gap_s || q.end_gap_s ? tr('edgeGaps', { start: Math.round((q.start_gap_s || 0) * 1000), end: Math.round((q.end_gap_s || 0) * 1000) }) : '';
     const alert = $('dataalert');
     if (alert) {
-      const problems = [q.gaps.length ? tr('gaps', { count: q.gaps.length }) : '', q.overlaps.length ? tr('overlaps', { count: q.overlaps.length }) : '',
+      const problems = [edges, internal.length ? tr('gaps', { count: internal.length }) : '', q.overlaps.length ? tr('overlaps', { count: q.overlaps.length }) : '',
         q.bad.length ? tr('badFiles', { count: q.bad.length }) : '', S.skippedChannels.length ? tr('omittedCount', { count: S.skippedChannels.length }) : ''].filter(Boolean);
       alert.hidden = !problems.length; alert.textContent = problems.join(' · ');
       alert.onclick = () => { if ($('dataDetails')) $('dataDetails').open = true; };
@@ -1620,30 +1844,72 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
       + (q.repeated_lead_records ? '<br><span class="note">' + esc(tr('repeatedLead', { count: q.repeated_lead_records })) + '</span>' : '') + (S.skippedChannels.length ? '<br><span class="warn">' + esc(tr('omittedChannels', { channels: S.skippedChannels.join(', ') })) + '</span>' : '');
     if (!q.gaps.length && !q.overlaps.length && !q.bad.length) { box.innerHTML = '<span class="ok">' + esc(tr('noGaps', { count: c.sources.length, codec: c.codec.toUpperCase() })) + '</span>' + omitted; return; }
     box.innerHTML = '<span class="warn">' + esc(tr('dataChannel')) + '</span> ' +
-      (q.gaps.length ? esc(tr('gapDetails', { count: q.gaps.length })) + chips(q.gaps) : '') +
+      (edges ? '<span class="note">' + esc(edges) + '</span> ' : '') +
+      (internal.length ? esc(tr('gapDetails', { count: internal.length })) + chips(internal) : '') +
       (q.overlaps.length ? ' ' + esc(tr('overlapDetails', { count: q.overlaps.length })) + chips(q.overlaps) : '') +
       (q.bad.length ? ' <span title="' + esc(q.bad.map(b => b.file + ': ' + b.reason).join('\n')) + '">' + esc(tr('rejectedDetails', { count: q.bad.length })) + '</span>' : '') + omitted;
   }
   $('datast').addEventListener('click', (e) => { const b = e.target.closest('[data-t]'); if (b) au.currentTime = Math.max(0, +b.dataset.t - 1); });
   sel.addEventListener('change', renderDataStatus); sel.addEventListener('change', () => drawSeekmap());
   osel.onchange = () => { otherChanged(); saveExtra(); recalc(); };
-  $('aisSource').onchange = () => { otherChanged(); saveExtra(); recalc(); };
+  $('aisSource').onchange = () => { refreshCandidates(); otherChanged(); saveExtra(); recalc(); };
   $('fixed').onchange = () => { saveExtra(); recalc(); };
   $('recalc').onclick = () => { saveExtra(); recalc(); };
   for (const p of ['o', 't']) for (const k of ['A', 'B', 'C', 'D']) $(p + k).onchange = () => saveExtra();
 
   // ---- 匯出整段聲道 WAV ＋ 來源清單 ----
   const download = (name, blob) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000); };
-  function manifest(ch) {
+  // A browser can cancel a long-running automatic download after user activation expires.
+  // Keep a single local Blob link for a direct click, with a bounded lifetime and explicit dismissal.
+  const retry = $('archiveRetry'), notice = $('archiveNotice');
+  let archiveTimer;
+  function clearArchive() {
+    clearTimeout(archiveTimer);
+    if (retry.hasAttribute('href')) URL.revokeObjectURL(retry.href);
+    retry.removeAttribute('href'); retry.removeAttribute('download'); notice.hidden = true;
+  }
+  function downloadArchive(name, blob) {
+    if (blob.size < 64 * 1024 * 1024) return download(name, blob);
+    clearArchive();
+    retry.href = URL.createObjectURL(blob); retry.download = name; notice.hidden = false;
+    archiveTimer = setTimeout(clearArchive, 300000);
+    retry.click();
+  }
+  $('archiveClose').onclick = clearArchive;
+  window.addEventListener('pagehide', clearArchive);
+  function screenSelection(start, end) {
+    const field = radarClock.value;
+    return {
+      clock: field === 'recv' ? 'received_utc' : 'image_utc',
+      fallback: 'received_utc when image timestamp unavailable',
+      order: 'last indexed frame at or before corrected playback time',
+      units: radarUnits.map(u => {
+        // Include the frame carried across the start boundary, even if captured earlier.
+        const first = Math.max(0, lastAtOrBefore(u.frames, start, field));
+        const frames = [];
+        for (let i = first; i < u.frames.length && u.frames[i][field] < end; i++) {
+          const f = u.frames[i], timed = !f.placeholder && !f.noTime;
+          frames.push({ file: f.path, source_sha256: f.sha256 || f.block?.sha256,
+            image_utc: timed ? new Date(f.time).toISOString() : null, received_utc: new Date(f.recv).toISOString(),
+            delay_ms: timed ? f.recv - f.time : null, no_input: !!f.placeholder });
+        }
+        return { member: u.member, frame_count: frames.length, frames };
+      })
+    };
+  }
+  function manifest(ch, startUTC, endUTC) {
     const c = CHS[ch];
     return { tool: 'VDR核聽工具', tool_build: BUILD_INFO, recording_id: S.identity, recording_id_method: 'v2: SHA256 of sorted relative inventory including content SHA256 of every recognized audio/log record; unrelated evidence files excluded',
       recording_id_hashes: S.indexReuse ? { reused_from_browser_index: true, first_computed_utc: new Date(S.indexReuse.computedAt).toISOString(), note: 'Per-file SHA-256 values were computed when this folder was first read in full and reused because every recording and log file kept the same path, size and modified time. Every record decoded for review or export is hashed again and must match.' } : { reused_from_browser_index: false },
+      ...(radarUnits.length ? { screen_selection: screenSelection(startUTC + OFS * 1000, endUTC + OFS * 1000) } : {}),
       channel: ch, sample_rate: c.rate, codec: c.codec,
       decoder: c.codec === 'aac' ? 'Browser WebAudio AAC, mono; no time stretch; per-record decoded sample counts below'
         : c.codec === 'vorbis' ? 'Browser WebAudio Ogg Vorbis, stereo member split into its two inputs; each 15-second block is decoded with the previous block\'s last Vorbis packet prepended so its first samples are recovered; no time stretch; per-record decoded sample counts below'
         : 'G.726 3-bit big-endian; decoder reset per 60-second record', decoder_records: c.decoder,
       ...(S.cls.furuno ? { source_format: 'FURUNO Live Player extract (Furuno Format) as observed in VR-7000/7000S exports; not certified for every model or firmware', channel_config: S.cls.channelInfo[ch] || null,
         furuno: { blocks: S.cls.furuno.blocks, missing_blocks: S.cls.furuno.missing_blocks, check_file_md5: S.cls.furuno.check_file, check_list_md5: S.cls.furuno.check_list,
+          check_format: S.cls.furuno.check_format, check_list_sha256: S.cls.furuno.check_list_sha256, check_list_metadata: S.cls.furuno.check_list_metadata,
+          digital_configs: S.cls.furuno.digital_configs, serial_skipped: S.extras?.serialSkipped,
           audio_alignment: S.cls.furuno.alignment[S.cls.channelInfo[ch]?.member] || null,
           alignment_rule: 'Within a run of consecutive 15-second blocks, Ogg Vorbis chunks are laid end to end by their sample counts (one continuous encoder per input pair, cut at Ogg page boundaries), then the run is shifted so that no chunk starts later than its block time from Track.txt (shift_s). Inter-microphone cross-correlation on an observed export agreed with this rule to about 16 ms; it is still an inference, not a manufacturer specification.',
           navigation_timing: 'NMEA sentences use the UTC receive time written on each line of the block\'s serial member.' } } : {}),
@@ -1660,7 +1926,9 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
         note: 'test/<time>/OP_<time>.dat as observed in a JCY-1900 export: judgments saved from the DATA CHECK screen of the operation panel (Instruction Manual 7ZPNA4384K, 4.6); they are the crew\'s judgments at that time, not checks made by this tool. The layout is undocumented. Item result 1 = Good (the only value observed); summary code 1 = all Good, 3 = some items not judged (observed only when items were left unjudged; the manual\'s yellow). Kind micTest (record type 6) is inferred to be the microphone self-diagnosis run from the check screen. Media are named from their required hours (48, 48 and 720 h: fixed, float-free and long-term recording media in IEC 61996-1).' } } : {}),
       ...(versionInfo() ? { vdr_software: versionInfo() } : {}),
       window_utc: [new Date(W0).toISOString(), new Date(W1).toISOString()], local_tz_hours: TZ / 3600,
-      navigation_window_utc: [new Date(W0).toISOString(), new Date(W1).toISOString()], navigation_scope: 'Navigation sources only cover the loaded review window plus a ten-minute guard; they do not establish navigation coverage for an entire-source audio export.',
+      navigation_window_utc: [new Date(reviewStart()).toISOString(), new Date(reviewEnd()).toISOString()],
+      navigation_read_scope_utc: S.streams.scope.map(t => new Date(t).toISOString()),
+      navigation_scope: 'Navigation sources cover the loaded review window with a 70-minute guard for clock correction and alert history. This does not establish coverage for an entire-source audio export.',
       timing: 'G.726 uses filename UTC; AAC uses container header UTC; FURUNO uses Track.txt block times with the alignment rule above. Independent clock verification required. Missing intervals are zero-filled, not evidence of silence. An AAC record whose stamp falls 1-4 whole frames (within 10 ms) inside the previous record repeats those frames; it is placed right after the previous record and its repeated lead samples (lead_duplicate_samples in sources) are taken from the previous record, whose copy decoded with full history. Other overlaps: later records overwrite overlapping samples.',
       time_correction: { offset_s: OFS, basis: OFS_BASIS, note: 'corrected display time = source timestamp + offset_s; audio samples unchanged' },
       gaps_s: c.qa.gaps, overlaps_s: c.qa.overlaps, rejected_files: c.qa.bad, omitted_channels: S.skippedChannels,
@@ -1673,12 +1941,14 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     if (exportBusy) throw uiError('exportBusy');
     if (!S.cls.audio[ch] || !Number.isFinite(startUTC) || !Number.isFinite(endUTC) || endUTC <= startUTC || startUTC < S.cover[0] - 1000 || endUTC > S.cover[1] + 1000) throw uiError('exportInvalidRange');
     if (enhanced && endUTC - startUTC > 120000) throw uiError('exportEnhancedLimit');
-    exportBusy = true; au.pause();
+    clearArchive(); exportBusy = true; au.pause();
     const buttons = [$('exportRange'), $('exportWhole'), $('exWav'), $('exBundle')];
     buttons.forEach(b => { b.disabled = true; });
     let outStore;
     try {
-      outStore = VDRStream.createStore({ audio: S.cls.audio, W0: startUTC, W1: endUTC, decodeG726: decodeChannel });
+      // A long export may outlive a change to the displayed clock or the AIS selection.
+      const offset = OFS, basis = OFS_BASIS, snapshot = manifest(ch, startUTC, endUTC);
+      outStore = VDRStream.createStore({ audio: { [ch]: S.cls.audio[ch] }, W0: startUTC, W1: endUTC, decodeG726: decodeChannel });
       const c = outStore.channels[ch];
       if (!c) throw uiError('exportNoAudio');
       const rate = c.rate, total = Math.round((endUTC - startUTC) / 1000 * rate), parts = [DSP.wavHeader(total, rate)];
@@ -1687,6 +1957,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
       if (total * 2 + 44 >= 0xffffffff) throw uiError('exportWavLimit');
       for (let i = 0; i < total; i += rate * 60) {
         const stop = Math.min(total, i + rate * 60), r = await outStore.readRange(ch, i / rate, stop / rate);
+        if (c.qa.bad.length) throw uiError('exportReadError', { file: c.qa.bad[0].file, reason: c.qa.bad[0].reason });
         let pcm = r.pcm;
         if (enhanced) {
           const clip = VDRMedia.clipPCM(pcm, rate, 0, pcm.length / rate, true);
@@ -1697,6 +1968,9 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
         text('exportstatus', 'exportProgress', { channel: ch, percent: Math.round(stop / total * 100) });
         await new Promise(resolve => setTimeout(resolve, 0));
       }
+      const actual = outStore.exportCoverage(ch);
+      if (!actual.covered_samples) throw uiError('exportNoAudio');
+      if (actual.covered_samples + actual.zero_filled_samples !== total) throw uiError('exportSampleMismatch');
       if (enhanced) processing = VDRMedia.enhancedProcessing(rate, startUTC, total, processingChunks);
       const blob = new Blob(parts, { type: 'audio/wav' });
       text('exportstatus', 'exportHash');
@@ -1704,12 +1978,13 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
       const base = NAME + '_' + ch + '_' + fmtDT(startUTC).replace(/[-: ]/g, '') + '-' + fmtDT(endUTC).replace(/[-: ]/g, '') + suffix;
       const alignment = { kind: 'vdr-transcription-export', version: 1, recording_id: S.identity, channel: ch,
         source_start_utc: new Date(startUTC).toISOString(), source_end_utc: new Date(endUTC).toISOString(),
-        corrected_start_utc: new Date(startUTC + OFS * 1000).toISOString(), display_tz_hours: TZ / 3600,
-        time_correction: { offset_s: OFS, basis: OFS_BASIS }, audio_file: base + '.wav', audio_sha256: hash,
+        corrected_start_utc: new Date(startUTC + offset * 1000).toISOString(), display_tz_hours: TZ / 3600,
+        time_correction: { offset_s: offset, basis }, audio_file: base + '.wav', audio_sha256: hash,
         subtitle_zero: 'SRT 0 秒 = source_start_utc 的解碼音檔起點；SRT 不是 UTC 時鐘', processing,
         note: 'SRT 機器轉錄須逐句核聽；本工具不自動上傳。缺段零填補不是靜音證據。' };
-      const receipt = { ...manifest(ch), window_utc: [alignment.source_start_utc, alignment.source_end_utc],
-        sources: c.sources, decoder_records: c.decoder, gaps_s: c.qa.gaps, overlaps_s: c.qa.overlaps, rejected_files: c.qa.bad,
+      const receipt = { ...snapshot, window_utc: [alignment.source_start_utc, alignment.source_end_utc],
+        sources: c.sources, decoder_records: c.decoder, gaps_s: actual.gaps, overlaps_s: actual.overlaps, rejected_files: c.qa.bad,
+        covered_samples: actual.covered_samples, zero_filled_samples: actual.zero_filled_samples, verified_blocks: actual.verified_blocks,
         processing, output_wav_sha256: hash, decoded_samples: total, indexed_only: c.qa.indexedOnly, pending_records: c.qa.pending_records, cache_verification: outStore.stats() };
       exportHistory.push(alignment); exportHistory = exportHistory.slice(-100); saveExtra();
       return [{ name: base + '.wav', data: blob }, { name: base + '_轉錄時間對照.json', data: JSON.stringify(alignment, null, 2) }, { name: base + '_來源清單.json', data: JSON.stringify(receipt, null, 2) }];
@@ -1717,7 +1992,17 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   }
   async function bundleEntries(ch) { return audioEntries(ch, W0, W1); }
   // 聽寫 CSV 每句附上句子開始時的船況（同播放列下方那一列）：欄名與各句的值。
-  const shipState = { headers: () => shipItems(T0).map((x) => tr('now.csvHeader', { label: x[1] })), at: (start) => shipItems(T0 + start + OFS).map((x) => x[2]) };
+  const shipState = {
+    headers: () => {
+      const items = shipItems(T0);
+      return [...items.map(x => tr('now.csvHeader', { label: x[1] })),
+        ...items.filter(x => x[0] !== 'alerts').map(x => tr('now.csvSource', { label: x[1] }))];
+    },
+    at: start => {
+      const t = T0 + start + OFS, items = shipItems(t);
+      return [...items.map(x => x[2]), ...items.filter(x => x[0] !== 'alerts').map(x => reportInfo(x[3], t) || '—')];
+    }
+  };
   let downloadBusy = false;
   async function downloadAudio(ch, start, end, enhanced = false) {
     if (downloadBusy) throw uiError('downloadBusy');
@@ -1725,7 +2010,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     try {
       const entries = await audioEntries(ch, start, end, enhanced);
       text('exportstatus', 'exportPacking');
-      download(NAME + '_' + ch + '_音檔與時間對照.zip', await VDRProject.zipEntries(entries));
+      downloadArchive(NAME + '_' + ch + '_音檔與時間對照.zip', await VDRProject.zipEntries(entries));
       text('exportstatus', 'exportReady');
     } catch (e) { html('exportstatus', () => esc(tr('exportFailed', { message: errorText(e) }))); throw e; }
     finally { downloadBusy = false; }
@@ -1764,7 +2049,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     editor?.leave(); location.reload();
   };
   activeEditor = editor = Editor.init({ au, sel, channels: Object.keys(CHS), T0, LT: TZ, ENV, ENVR: DSP.ENV_RATE, VHF, KEY, NAME,
-    recordingId: S.identity, bundleEntries, exportClip, wav: (ch) => CHS[ch], extra, defaultExtra, exportWav, exports: () => exportHistory, forgetLocal: () => { VDRLocal.forgetRecording(S.identity).then(renderRecent).catch(() => {}); }, ofs: () => OFS, legacy, dur: DUR, gaps: (ch) => (CHS[ch] ? CHS[ch].qa.gaps : []), pending: ch => CHS[ch]?.qa.pending_records || 0, envKnown: ch => CHS[ch]?.envKnown, coverage: coverageInfo,
+    recordingId: S.identity, bundleEntries, downloadArchive, exportClip, wav: (ch) => CHS[ch], extra, defaultExtra, exportWav, exports: () => exportHistory, forgetLocal: async () => { await VDRLocal.forgetRecording(S.identity); await renderRecent(); }, ofs: () => OFS, legacy, dur: DUR, gaps: (ch) => (CHS[ch] ? CHS[ch].qa.gaps : []), pending: ch => CHS[ch]?.qa.pending_records || 0, envKnown: ch => CHS[ch]?.envKnown, coverage: coverageInfo,
     requestWaveforms, channelLabels: ch => chLabel(ch), shipState, channelDetails: ch => [chPlaces(ch), CHS[ch]?.rate ? tr('channel.rateOnly', { rate: CHS[ch].rate / 1000 }) : ''].filter(Boolean).join(tr('channel.listSep')), onChange: () => { drawSeekmap(); queueSeq(); } });
   S.refresh = ch => { updateCoverage(); renderDataStatus(); refreshActivity(ch); if (editor?.refreshMedia) editor.refreshMedia(); drawSeekmap(); };
   await au.ready;
@@ -1777,6 +2062,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     const now = tNow(); navigationLabels(now, hAt(now)); digitalTick(now); conningTick(now); seqCur = -2; eventTick(now); rawTick(now); shipLast = ''; shipTick(now);
     for (const u of radarUnits) u.img.title = tr('radar.enlarge');
     const mapStatus = $('mapstatus');
+    if (mapStatus && $('map').dataset.interpolated === 'true') mapStatus.textContent = tr('map.estimated');
     if (mapStatus && $('map').dataset.navState === 'missing') mapStatus.textContent = tr(own.length ? 'map.missingNow' : 'map.noTrack');
   };
   if (activeLanguageRefresh) languageRefresh.delete(activeLanguageRefresh);

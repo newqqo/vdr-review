@@ -29,6 +29,21 @@ def run_node(code):
     return json.loads(out.stdout)
 
 
+def test_delivery_rejects_a_stale_version_and_a_mixed_package(tmp_path):
+    info = BUILD.build_info()
+    good = BUILD.build(info).encode()
+    stale_info = dict(info, version="99.0.0" if VERSION != "99.0.0" else "99.0.1")
+    stale = BUILD.build(stale_info).encode()
+    path, package = tmp_path / "tool.html", tmp_path / "delivery.zip"
+    BUILD.write_package(package, stale, info["built_at"])
+    path.write_bytes(stale)
+    with pytest.raises(ValueError, match="VERSION"):
+        BUILD.verify_delivery(path, package, stale_info, stale)
+    path.write_bytes(good)
+    with pytest.raises(ValueError, match="ZIP"):
+        BUILD.verify_delivery(path, package, info, good)
+
+
 def test_version_file_is_plain_semver():
     assert BUILD.SEMVER.fullmatch(VERSION)
     assert BUILD.read_version() == VERSION

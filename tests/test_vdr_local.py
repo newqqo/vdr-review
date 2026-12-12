@@ -181,3 +181,34 @@ def test_local_memory_never_touches_the_network_and_is_built_before_the_app():
     sys.path.insert(0, str(ROOT / "scripts" / "vdr_review"))
     import build
     assert build.MAIN_MODULES.index("vdr.js") < build.MAIN_MODULES.index("local.js") < build.MAIN_MODULES.index("app.js")
+
+
+def test_furuno_checklist_content_changes_the_index_key_even_for_unchanged_metadata():
+    result = node(LOCAL + """
+run(async()=>{
+  const make=data=>L.folderKey([entry('synthetic/block.1.3',new Uint8Array(10)),
+    entry('synthetic/VdrCheckList.dat',Uint8Array.from(data))],'SYNTHETIC',hash,V.recognizedPath);
+  const a=await make([1,2]), b=await make([1,3]), c=await make([1,2]);
+  console.log(JSON.stringify([a!==b, a===c, reads]));
+});""")
+    assert result == [True, True, 3]
+
+
+def test_clear_waits_for_pending_storage_writes_and_verifies_deletion():
+    result = node(LOCAL + """
+run(async()=>{
+  const api=globalThis.VDR_LOCAL_TEST_BACKEND, put=api.put;
+  api.put=async (...args)=>{await new Promise(r=>setTimeout(r,10));await put(...args);};
+  const data={identity:'one',files:{a:{sha256:'f'.repeat(64)}}};
+  await Promise.all([L.saveIndex('key',data,1),L.clearAll()]);
+  const cleared=await L.counts();
+  await L.saveIndex('key',data,1);
+  await Promise.all([L.getIndex('key',2),L.forgetRecording('one')]);
+  const forgotten=await L.counts();
+  await L.saveIndex('key',data,1);
+  api.delete=async()=>{};api.clear=async()=>{};
+  const failure=task=>task.then(()=>false,()=>true);
+  const denied=await failure(L.forgetRecording('one')), partial=await failure(L.clearAll());
+  console.log(JSON.stringify([cleared,forgotten,denied,partial]));
+});""")
+    assert result == [{"folders": 0, "indexes": 0}, {"folders": 0, "indexes": 0}, True, True]

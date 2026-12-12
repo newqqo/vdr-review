@@ -322,6 +322,24 @@ console.log(JSON.stringify({first,stored:storage.get('vdrreview:basemap')}));
 
 
 @pytest.mark.skipif(not NODE, reason="node is not installed")
+@pytest.mark.parametrize("failure", ["blockedStore", "refusedKey", "indexError", "editorError"])
+def test_failed_cache_removal_never_reports_success(failure):
+    source = (ROOT / "scripts/vdr_review/src/app.js").read_text(encoding="utf-8")
+    snippet = source[source.index("// 只清案件暫存"):source.index("// 精簡顯示：每句一行")]
+    code = """
+const mode="FAILURE", renderRecent=async()=>{};
+const activeEditor={stopCache:()=>mode!=="editorError"};
+const VDRLocal={counts:async()=>({folders:1,indexes:1}),
+  clearAll:async()=>{if(mode==="indexError") throw Error("denied")}};
+if(mode==="refusedKey") localStorage.removeItem=()=>{};
+if(mode==="blockedStore") localStorage.key=()=>{throw Error("denied")};
+""".replace("FAILURE", failure) + snippet + """
+(async()=>{await $('clearCaches').onclick(); console.log(JSON.stringify(shown));})();
+"""
+    assert run_app_snippet(code, {"vdrreview4:synthetic:2000-01-01": "{}"}) == "clearFailed{}"
+
+
+@pytest.mark.skipif(not NODE, reason="node is not installed")
 def test_clearing_case_copies_keeps_preferences_and_stops_the_open_case():
     source = (ROOT / "scripts/vdr_review/src/app.js").read_text(encoding="utf-8")
     snippet = source[source.index("// 只清案件暫存"):source.index("// 精簡顯示：每句一行")]

@@ -220,16 +220,38 @@ function status(){
  if(Date.now()<flashUntil)return;
  $('edsave').textContent=(files.dirty()?tr('unsavedDot'):fileMessage())+(cacheOff?tr('cacheOff'):cacheOK?'':tr('cacheFailed'));
 }
-function project(){return VDRProject.createProject({version:4,tool:'VDR核聽工具',
+// Retain only fields consulted by invalidateReviewedChanges. Imported evidence
+// and long, repeated SRT receipts need no extra deep copy on every autosave.
+function reviewSnapshot(){
+ return Object.fromEntries(Object.entries(state).map(([ch,arr])=>[ch,
+  arr.map(({id,st,start,end,text,spk,ovl,repOf})=>({id,st,start,end,text,spk,ovl,repOf}))]));
+}
+function projectPayload(){return {version:4,tool:'VDR核聽工具',
  tool_build:typeof BUILD_INFO!=='undefined'?BUILD_INFO:null,recording_id:ctx.recordingId,
  t0_utc:new Date(T0*1000).toISOString(),tz_hours:LT/3600,coverage:ctx.coverage||null,
  saved_at:new Date().toISOString(),note:'播放時間＝本次時段開始後秒數；VDR檔名時間未經獨立校時',
- state,spks,uid,spkColor,extra:ctx.extra.get(),migration:migrationInfo,import_history:importHistory});}
-function save(){if(applying)return;
- const reset=invalidateReviewedChanges(lastState,state),now=content();
+ state,spks,uid,spkColor,extra:ctx.extra.get(),migration:migrationInfo,import_history:importHistory};}
+function project(){return VDRProject.createProject(projectPayload());}
+let pendingWrite=null,typingCue=null,writingIME=false,unsynced=false;
+function flushTyping(){
+ typingCue=null;
+ if(unsynced)save();
+}
+function queueTyping(){
+ files.changed();
+ status();
+ unsynced=true;
+ if(pendingWrite!==null)clearTimeout(pendingWrite);
+ // Keep candidates in the native control. Do not serialize half-composed text on a timer.
+ pendingWrite=composeIME||writingIME?null:setTimeout(save,250);
+}
+function save({restoring=false}={}){if(applying)return;
+ unsynced=false;
+ if(pendingWrite!==null){clearTimeout(pendingWrite);pendingWrite=null;}
+ const reset=restoring?[]:invalidateReviewedChanges(lastState,state),now=content();
  if(now!==lastContent){files.changed();lastContent=now;}
- lastState=JSON.parse(JSON.stringify(state));
- if(!cacheOff)try{localStorage.setItem(KEY,JSON.stringify(project()));cacheOK=true;}catch(e){cacheOK=false;}
+ lastState=reviewSnapshot();
+ if(!cacheOff)try{localStorage.setItem(KEY,VDRProject.serializeProject(projectPayload()));cacheOK=true;}catch(e){cacheOK=false;}
  for(const c of reset)updRow(c);if(reset.length){updTool();drawStrip();}
  status();ctx.onChange?.();
 }
@@ -239,8 +261,9 @@ for(const L of(ctx.legacy||[])){try{const d=JSON.parse(localStorage.getItem(L.ke
 try{const cached=JSON.parse(localStorage.getItem(KEY)||'null');
  if(cached){const d=VDRProject.validateImport(cached,ctx.recordingId),t0=Date.parse(d.t0_utc)/1000;
   state=shifted(d.state,t0-T0);spks=d.spks||spks;uid=d.uid;spkColor=d.spkColor||{};migrationInfo=d.migration||null;importHistory=d.import_history||[];
-  if(d.extra)ctx.extra.set(d.extra);files.changed();
-  const n=Object.values(state).reduce((a,v)=>a+v.length,0);resumed=()=>tr('recoveredCache',{count:n});}
+  const repaired=VDRProject.checkRepetitions(state,true);
+  if(d.extra)ctx.extra.set(d.extra,{tz_hours:d.tz_hours,t0_utc:d.t0_utc});files.changed();
+  const n=Object.values(state).reduce((a,v)=>a+v.length,0);resumed=()=>tr('recoveredCache',{count:n})+(repaired?tr('repairedReadbacks',{count:repaired}):'');}
 }catch(e){resumed=()=>tr('rejectedCache');}
 for(const ch of CH)if(!state[ch])state[ch]=[];
 const color=s=>{if(!s)return'#b8c2c0';if(['__proto__','constructor','prototype'].includes(s))return'#7f7f7f';if(!/^#[0-9a-f]{3,8}$/i.test(spkColor[s]||'')){spkColor[s]=PALETTE[Object.keys(spkColor).length%PALETTE.length]}return spkColor[s]};
@@ -257,7 +280,7 @@ function renderSpk(){$('spkbar').innerHTML=spks.map((s,i)=>'<button class="chip"
  $('spkadd').onkeydown=e=>{if(e.key==='Enter'){const v=e.target.value.trim();if(v&&!spks.includes(v)){spks.push(v);color(v);save();renderSpk()}}}}
 $('spkbar').addEventListener('click',e=>{const b=e.target.closest('.chip');if(!b)return;setSpk(b.dataset.spk)});
 $('spkbar').addEventListener('contextmenu',e=>{const b=e.target.closest('.chip[data-spk]');if(!b||!b.dataset.spk)return;e.preventDefault();if(confirm(tr('removeSpeaker',{speaker:b.dataset.spk}))){spks=spks.filter(s=>s!==b.dataset.spk);save();renderSpk()}});
-function setSpk(s){const c=find(active);if(!c){flash(()=>ui('action.chooseCue'));return}c.spk=s;save();updRow(c);drawStrip();updTool()}
+function setSpk(s){const c=find(active);if(!c){flash(()=>ui('action.chooseCue'));return}if(c.spk===s)return;snapCue(c);c.spk=s;save();updRow(c);drawStrip();updTool()}
 // ---- 清單 ----
 // Keep navigation inside the transcript scroller; following speech must not
 // scroll the outer page and take the moving vessel off screen.
@@ -286,7 +309,7 @@ function playbackRows(force=false){
 }
 function rowHTML(c,i){const showOrig=c.orig&&c.orig!==c.text;
  return '<div class="ehd"><button class="etime" data-a="play" title="'+esc(ui('action.playCue'))+'（Ctrl+Enter）">▶ '+fmtT(c.start)+'</button><span class="elt">'+fmtLT(c.start)+'</span>'+
- '<span class="espk" style="--c:'+color(c.spk)+'"'+(c.spk?'':' data-i18n="review.unassignedSpeaker"')+'>'+esc(c.spk||ui('review.unassignedSpeaker'))+'</span><span class="est '+STCLS[c.st]+'" data-i18n="'+['review.unreviewed','review.reviewed','review.partial','review.unclear'][c.st]+'" data-i18n-title="'+['review.unreviewed','review.reviewed','review.partial','review.unclear'][c.st]+'" title="'+esc(STATUS(c.st))+'">'+esc(STATUS(c.st))+'</span><span class="cue-playstate" hidden></span>'+(c.timing_review?'<span class="eflag" data-i18n="review.timingPending" data-i18n-title="editor.'+timingHelpKey(c)+'" title="'+esc(tr(timingHelpKey(c)))+'">'+esc(ui('review.timingPending'))+'</span>':'')+(c.ovl?'<span class="eflag" data-i18n="editor.overlap">'+esc(tr('overlap'))+'</span>':'')+(c.repOf?'<span class="eflag" data-i18n="editor.repeat">'+esc(tr('repeat'))+'</span>':'')+(()=>{const g=sugOf(c);if(!g||(c.spk&&!c.ovl)||g.spk===c.spk)return'';return '<button class="esug'+(g.confident?' hi':'')+'" data-a="acc" title="'+esc(tr('suggestionTitle',{score:g.score,margin:g.margin,caution:g.confident?'':tr('suggestionCaution')}))+'">'+esc(tr('suggestion',{speaker:g.spk,score:(+g.score).toFixed(2)}))+'</button>'})()+'<span class="eno">#'+(i+1)+'</span></div>'+
+ '<span class="espk" style="--c:'+color(c.spk)+'"'+(c.spk?'':' data-i18n="review.unassignedSpeaker"')+'>'+esc(c.spk||ui('review.unassignedSpeaker'))+'</span><span class="est '+STCLS[c.st]+'" data-i18n="'+['review.unreviewed','review.reviewed','review.partial','review.unclear'][c.st]+'" data-i18n-title="'+['review.unreviewed','review.reviewed','review.partial','review.unclear'][c.st]+'" title="'+esc(STATUS(c.st))+'">'+esc(STATUS(c.st))+'</span><span class="cue-playstate" hidden></span>'+(c.timing_review?'<span class="eflag" data-i18n="review.timingPending" data-i18n-title="editor.'+timingHelpKey(c)+'" title="'+esc(tr(timingHelpKey(c)))+'">'+esc(ui('review.timingPending'))+'</span>':'')+(c.ovl?'<span class="eflag" data-i18n="editor.overlap">'+esc(tr('overlap'))+'</span>':'')+(c.repetition_review?'<span class="eflag" data-i18n="editor.readbackReview">'+esc(tr('readbackReview'))+'</span>':'')+(c.repOf?'<span class="eflag" data-i18n="editor.repeat">'+esc(tr('repeat'))+'</span>':'')+(()=>{const g=sugOf(c);if(!g||(c.spk&&!c.ovl)||g.spk===c.spk)return'';return '<button class="esug'+(g.confident?' hi':'')+'" data-a="acc" title="'+esc(tr('suggestionTitle',{score:g.score,margin:g.margin,caution:g.confident?'':tr('suggestionCaution')}))+'">'+esc(tr('suggestion',{speaker:g.spk,score:(+g.score).toFixed(2)}))+'</button>'})()+'<span class="eno">#'+(i+1)+'</span></div>'+
  '<textarea class="tx" rows="1" data-i18n-placeholder="workbench.inputPlaceholder" placeholder="'+esc(ui('workbench.inputPlaceholder'))+'" data-i18n-title="workbench.inputTitle" title="'+esc(ui('workbench.inputTitle'))+'"></textarea>'+(showOrig?'<div class="eorig"><span data-i18n="editor.original">'+esc(tr('original'))+'</span>'+esc(c.orig)+'</div>':'')}
 function render(){const f=$('edflt').value,q=$('edq').value.trim();const keepTop=list.scrollTop;list.innerHTML='';
  const arr=cues();let shown=0;
@@ -302,7 +325,7 @@ function updRow(c){const r=list.querySelector('.er[data-id="'+c.id+'"]');if(!r)r
  r.className='er'+(c.ovl?' ovl':'')+(c.id===active?' act':'');r.style.setProperty('--c',color(c.spk));r.innerHTML=rowHTML(c,i);const t2=r.querySelector('.tx');t2.value=v;autosize(t2);if(focused){t2.focus();t2.setSelectionRange(ss,ss)}playbackRows(true);updProg()}
 function autosize(ta){ta.style.height='auto';ta.style.height=(ta.scrollHeight+2)+'px'}
 function updProg(){const a=cues(),done=a.filter(c=>c.st===1).length,unk=a.filter(c=>c.st>=2).length;$('edprog').textContent=ui('review.progress',{channel:sel.value,done,total:a.length})+(unk?tr('unknownCount',{count:unk}):'');$('edbar').style.width=(a.length?done/a.length*100:0)+'%'}
-function select(id,scroll){if(composeEntry&&id!==composeEntry.id)finishCompose();composerSelected=false;active=id;wvPage=null;setTimeout(drawWave,0);for(const r of list.children)if(r.dataset)r.classList.toggle('act',+r.dataset.id===id);updTool();drawStrip();
+function select(id,scroll){if(typingCue&&typingCue.id!==id)flushTyping();if(composeEntry&&id!==composeEntry.id)finishCompose();composerSelected=false;active=id;wvPage=null;setTimeout(drawWave,0);for(const r of list.children)if(r.dataset)r.classList.toggle('act',+r.dataset.id===id);updTool();drawStrip();
  if(scroll){const r=list.querySelector('.er[data-id="'+id+'"]');if(r)scrollCueRow(r,true)}}
 function timingLabel(){const c=find(active);$('tlabel').textContent=c?('#'+(cues().indexOf(c)+1)+'　'+fmtLT(c.start)+'～'+fmtLT(c.end)+'　'+tr('seconds',{seconds:(c.end-c.start).toFixed(1)})):'';}
 function updTool(){const c=find(active);$('edtool').classList.toggle('off',!c||composerSelected);
@@ -331,11 +354,120 @@ list.addEventListener('click',e=>{const pointer=cuePointer;cuePointer=null;const
   (text&&text.selectionStart!==text.selectionEnd))return;
  playFromCue(c);
 });
-function acceptSug(c){const g=sugOf(c);if(!g){flash(()=>tr('noSuggestion'));return}c.spk=g.spk;save();updRow(c);drawStrip()}
-list.addEventListener('input',e=>{if(!e.target.classList.contains('tx'))return;const c=find(+e.target.closest('.er').dataset.id);c.text=e.target.value;autosize(e.target);save()});
+function acceptSug(c){const g=sugOf(c);if(!g){flash(()=>tr('noSuggestion'));return}snapCue(c);c.spk=g.spk;save();updRow(c);drawStrip()}
+list.addEventListener('input',e=>{
+ if(!e.target.classList.contains('tx'))return;
+ const row=e.target.closest('.er'),c=find(+row.dataset.id);
+ if(!c||e.target.value===c.text)return;
+ if(typingCue!==c){snapCue(c);typingCue=c;}
+ c.text=e.target.value;
+ // Leave the active textarea (including an IME composition) in place.
+ if(c.st===1){
+  c.st=0;
+  const badge=row.querySelector?.('.est');
+  if(badge){
+   badge.className='est s0';
+   badge.dataset.i18n=badge.dataset.i18nTitle='review.unreviewed';
+   badge.title=badge.textContent=STATUS(0);
+  }
+  updProg();updTool();
+ }
+ autosize(e.target);
+ queueTyping();
+});
+list.addEventListener('compositionstart',()=>{flushTyping();writingIME=true;});
+list.addEventListener('compositionend',()=>{writingIME=false;if(unsynced)queueTyping();});
+list.addEventListener('focusout',()=>{if(!writingIME)flushTyping();});
 // ---- 工具列 ----
-const UNDO=[];function snap(){UNDO.push({ch:sel.value,data:JSON.stringify(cues()),active});if(UNDO.length>40)UNDO.shift()}
-function undo(){finishCompose();const u=UNDO.pop();if(!u){flash(()=>tr('nothingUndo'));return}if(u.ch!==sel.value){sel.value=u.ch;sel.dispatchEvent(new Event('change'))}state[u.ch]=JSON.parse(u.data);active=u.active;composerSelected=false;save();render();if(active)select(active,true);flash(()=>tr('undone'))}
+const UNDO=[];
+function rememberEdit(edit){
+ typingCue=null;
+ UNDO.push({ch:sel.value,active,...edit});
+ if(UNDO.length>40)UNDO.shift();
+}
+function snapCue(c){if(typingCue)flushTyping();rememberEdit({cue:{...c}});}
+// A cue edit replaces the metadata it changes. Immutable receipt objects can
+// therefore be shared between structural undo steps instead of serialized.
+const snapshotCues=arr=>arr.map(c=>({...c}));
+function snap(){rememberEdit({data:snapshotCues(cues())});}
+function undo(){
+ finishCompose();flushTyping();
+ const u=UNDO.pop();
+ if(!u){flash(()=>tr('nothingUndo'));return;}
+ if(u.ch!==sel.value){sel.value=u.ch;sel.dispatchEvent(new Event('change'));}
+ if(u.cue){
+  const index=cues().findIndex(c=>c.id===u.cue.id);
+  if(index>=0)cues()[index]=u.cue;
+ }else if(u.added){
+  state[u.ch]=cues().filter(c=>c.id!==u.added);
+ }else state[u.ch]=u.data;
+ for(const [ch,previous] of u.related||[])state[ch]=previous;
+ active=u.active;composerSelected=false;
+ save({restoring:true});render();
+ if(active)select(active,true);
+ flash(()=>tr('undone'));
+}
+// Cross-channel links are allowed in project files. Save just the affected channels for structural undo.
+function updateReadbacks(removed,replacement){
+ const step=UNDO.at(-1);
+ const ancestors=new Set();
+ if(replacement){
+  const parents=new Map();
+  for(const arr of Object.values(state))for(const c of arr)if(c.repOf)parents.set(c.id,c.repOf);
+  let id=replacement.id;
+  while(id&&!ancestors.has(id)){ancestors.add(id);id=parents.get(id);}
+ }
+ for(const [ch,arr] of Object.entries(state)){
+  const linked=arr.filter(c=>removed.has(c.repOf));
+  if(!linked.length)continue;
+  if(ch!==sel.value)(step.related??=[]).push([ch,snapshotCues(arr)]);
+  for(const c of linked){
+   if(replacement&&!ancestors.has(c.id))c.repOf=replacement.id;
+   else{
+    if(!replacement)c.repetition_review={previous_id:c.repOf,reason:'deleted'};
+    delete c.repOf;
+   }
+   c.st=0;
+  }
+ }
+}
+function sourceFields(c){
+ const fields={};
+ for(const key of ['srt_source','srt_range','srt_parts','timing_origin','repetition_review','repetition_origin']){
+  if(Object.hasOwn(c,key))fields[key]=c[key];
+ }
+ return fields;
+}
+function sourceParts(c){
+ if(Array.isArray(c.srt_parts))return c.srt_parts;
+ if(!c.srt_source)return [];
+ return [{srt_source:c.srt_source,orig:c.orig,origNo:c.origNo,srt_range:c.srt_range,
+  source_start_utc:new Date((T0+c.start)*1000).toISOString(),
+  source_end_utc:new Date((T0+c.end)*1000).toISOString()}];
+}
+function mergeEntries(arr,first){
+ const keep=arr[first],removed=arr[first+1];
+ const parts=sourceParts(keep).concat(sourceParts(removed));
+ if(parts.length)keep.srt_parts=parts;
+ if(!keep.srt_source&&removed.srt_source)keep.srt_source=removed.srt_source;
+ keep.text=((keep.text||'')+' '+(removed.text||'')).trim();
+ keep.end=Math.max(keep.end,removed.end);
+ if(removed.orig&&removed.orig!==keep.orig)keep.orig=(keep.orig?keep.orig+' ｜ ':'')+removed.orig;
+ arr.splice(first+1,1);
+ updateReadbacks(new Set([removed.id]),keep);
+ active=keep.id;
+ render();select(active,true);
+}
+function setReview(c,status){
+ if(c.timing_review&&status!==0){flash(()=>tr('adjustTiming'));return;}
+ if(c.st===status)return;
+ snapCue(c);
+ if(c.repetition_review&&status===1){
+  c.repetition_origin=c.repetition_review;
+  delete c.repetition_review;
+ }
+ c.st=status;save();updRow(c);updTool();drawStrip();
+}
 const BRK=/[\s。．.，,、？?！!；;：:]/;
 function snapPos(txt,pos){if(pos<=0||pos>=txt.length)return pos;if(BRK.test(txt[pos-1])||BRK.test(txt[pos]))return pos;for(let d=1;d<=8;d++){if(pos+d<=txt.length&&BRK.test(txt[pos+d-1]))return pos+d;if(pos-d>0&&BRK.test(txt[pos-d-1]))return pos-d}return pos}
 function splitTime(c){const now=au.currentTime;if(now>c.start+0.05&&now<c.end-0.05)return now;return null}
@@ -346,29 +478,31 @@ async function clipWav(c,enh){flash(()=>tr('clipBusy'));
   await ctx.exportClip(sel.value,start,end,enh);
   flash(()=>tr(enh?'clipEnhanced':'clipOriginal'));
  }catch(err){flash(()=>tr('clipFailed',{message:errorText(err)}));}}
-function act(a){finishCompose();const c=find(active);if(!c&&a!=='add'){flash(()=>ui('action.chooseCue'));return}if(a==='clip'||a==='clipE'){clipWav(c,a==='clipE');return}const arr=cues(),i=arr.indexOf(c),now=au.currentTime;
+function act(a){finishCompose();flushTyping();const c=find(active);if(!c&&a!=='add'){flash(()=>ui('action.chooseCue'));return}if(a==='clip'||a==='clipE'){clipWav(c,a==='clipE');return}const arr=cues(),i=arr.indexOf(c),now=au.currentTime;
  if((c?.timing_review&&['split','dup','merge','mergeP','auto','rep','trim','extract','wsplit'].includes(a))||
     (a==='merge'&&arr[i+1]?.timing_review)||(a==='mergeP'&&arr[i-1]?.timing_review)){
   flash(()=>tr('timingFirst'));return;}
  if(a==='wsplit'&&!rangeKnown(sel.value,c.start-0.6,c.end+0.8)){flash(()=>tr('waveSplitPending'));return;}
+ if((a==='merge'&&i>=arr.length-1)||(a==='mergeP'&&i<=0))return;
+ if(a==='del'&&!confirm(ui('action.confirmDeleteCue')))return;
  if(['setS','setE','split','dup','merge','mergeP','del','add','auto','rep','trim','extract','wsplit'].includes(a))snap();
  if(a==='play')playCue(c);
  if(a==='setS'){c.start=now;if(c.end<c.start+0.1)c.end=c.start+1;sortCues();render()}
  if(a==='setE'){c.end=Math.max(now,c.start+0.1);render()}
  setTimeout(drawWave,0);
- if(a==='split'){const ta=list.querySelector('.er[data-id="'+c.id+'"] .tx');const txt=c.text||'';let pos=ta?ta.selectionStart:null;if(pos==null)pos=Math.floor(txt.length/2);pos=snapPos(txt,pos);if(pos<=0||pos>=txt.length){UNDO.pop();flash(()=>tr('splitCaret'));return}const t=splitTime(c);if(t==null){UNDO.pop();au.pause();au.currentTime=c.start+(c.end-c.start)*(pos/txt.length);drawWave();flash(()=>tr('splitSuggested'));return}const n={id:uid++,start:t,end:c.end,spk:c.spk,text:txt.slice(pos).trim(),orig:c.orig,origNo:c.origNo,st:0,ovl:c.ovl};c.text=txt.slice(0,pos).trim();c.end=t;arr.splice(i+1,0,n);render();select(n.id,true)}
- if(a==='auto'){const txt=c.text||'';const parts=txt.match(/[^。．？?！!]+[。．？?！!]*|[^。．？?！!]+$/g)||[];const ps=parts.map(x=>x.trim()).filter(Boolean);if(ps.length<2){UNDO.pop();flash(()=>tr('noPunctuation'));return}const tot=ps.reduce((a,x)=>a+x.length,0);let t=c.start;const news=ps.map((x,k)=>{const e=k===ps.length-1?c.end:t+(c.end-c.start)*x.length/tot;const o={id:k?uid++:c.id,start:t,end:e,spk:k?'':c.spk,text:x,orig:c.orig,origNo:c.origNo,st:0,ovl:c.ovl};t=e;return o});arr.splice(i,1,...news);render();select(c.id,true);flash(()=>tr('splitPunctuation',{count:ps.length}))}
+ if(a==='split'){const ta=list.querySelector('.er[data-id="'+c.id+'"] .tx');const txt=c.text||'';let pos=ta?ta.selectionStart:null;if(pos==null)pos=Math.floor(txt.length/2);pos=snapPos(txt,pos);if(pos<=0||pos>=txt.length){UNDO.pop();flash(()=>tr('splitCaret'));return}const t=splitTime(c);if(t==null){UNDO.pop();au.pause();au.currentTime=c.start+(c.end-c.start)*(pos/txt.length);drawWave();flash(()=>tr('splitSuggested'));return}const n={id:uid++,start:t,end:c.end,spk:c.spk,text:txt.slice(pos).trim(),...sourceFields(c),orig:c.orig,origNo:c.origNo,st:0,ovl:c.ovl};c.text=txt.slice(0,pos).trim();c.end=t;arr.splice(i+1,0,n);render();select(n.id,true)}
+ if(a==='auto'){const txt=c.text||'';const parts=txt.match(/[^。．？?！!]+[。．？?！!]*|[^。．？?！!]+$/g)||[];const ps=parts.map(x=>x.trim()).filter(Boolean);if(ps.length<2){UNDO.pop();flash(()=>tr('noPunctuation'));return}const tot=ps.reduce((a,x)=>a+x.length,0);let t=c.start;const news=ps.map((x,k)=>{const e=k===ps.length-1?c.end:t+(c.end-c.start)*x.length/tot;const o={id:k?uid++:c.id,...(!k&&c.repOf?{repOf:c.repOf}:{}),start:t,end:e,spk:k?'':c.spk,text:x,...sourceFields(c),orig:c.orig,origNo:c.origNo,st:0,ovl:c.ovl};t=e;return o});arr.splice(i,1,...news);render();select(c.id,true);flash(()=>tr('splitPunctuation',{count:ps.length}))}
  if(a==='rep'){const dur=Math.max(0.8,c.end-c.start);let t0;if(now>c.start+0.1&&now<c.end){t0=now;c.end=now}else if(now>=c.end&&now<=c.end+4){t0=now}else{t0=c.end}const n={id:uid++,start:t0,end:t0+dur,spk:'',text:c.text||'',orig:'',origNo:null,st:0,ovl:false,repOf:c.id};arr.splice(i+1,0,n);render();select(n.id,true);flash(()=>tr('readbackAdded'))}
  if(a==='trim'){if(!rangeKnown(sel.value,c.start,c.end)){UNDO.pop();flash(()=>tr('trimPending'));return}const env=ENV[sel.value],R=ENVD.rate;let f=-1,l=-1;for(let k=Math.floor(c.start*R);k<=Math.ceil(c.end*R);k++){if(env&&env[k]>64){if(f<0)f=k;l=k}}if(f<0){UNDO.pop();flash(()=>tr('trimNoActivity'));return}c.start=Math.max(c.start,f/R-0.15);c.end=Math.min(c.end,l/R+0.3);sortCues();render();select(c.id);flash(()=>tr('trimDone'))}
- if(a==='extract'){const ta=list.querySelector('.er[data-id="'+c.id+'"] .tx');const txt=c.text||'';let s0=ta?ta.selectionStart:0,s1=ta?ta.selectionEnd:0;if(s0===s1){s1=s0;s0=0}const piece=txt.slice(s0,s1).trim();if(!piece){UNDO.pop();flash(()=>tr('extractSelect'));return}let t0=now,t1;const nxt=arr.filter(o=>o!==c&&o.start>t0).map(o=>o.start);const lim=Math.min(...nxt.concat([t0+2.5]),c.start>t0?c.start:Infinity);t1=Math.max(t0+0.4,Math.min(t0+1.5,lim));c.text=(txt.slice(0,s0)+txt.slice(s1)).replace(/^[\s。，、]+/,'').trim();if(c.start<t1&&now<c.start+0.05&&s0===0)c.start=Math.min(c.end-0.1,Math.max(c.start,t1));const n={id:uid++,start:t0,end:t1,spk:'',text:piece,orig:c.orig,origNo:c.origNo,st:0,ovl:false};arr.push(n);sortCues();render();select(n.id,true);flash(()=>tr('extractDone'))}
- if(a==='wsplit'){const env=ENV[sel.value],R=ENVD.rate;if(!env){UNDO.pop();return}const nb=arr.filter(o=>o!==c),prevEnd=nb.reduce((m,o)=>o.end<=c.start+0.05?Math.max(m,o.end):m,c.start-0.6),nextStart=nb.reduce((m,o)=>o.start>=c.end-0.05?Math.min(m,o.start):m,c.end+0.8);const k0=Math.max(0,Math.floor(prevEnd*R)),k1=Math.min(env.length-1,Math.ceil(nextStart*R)),TH=64,GAP=Math.round(0.15*R),MINL=Math.round(0.2*R);const segs=[];let st=-1,last=-1;for(let k=k0;k<=k1;k++){if(env[k]>TH){if(st<0)st=k;last=k}else if(st>=0&&k-last>GAP){if(last-st+1>=MINL)segs.push([st,last]);st=-1}}if(st>=0&&last-st+1>=MINL)segs.push([st,last]);if(segs.length<2){UNDO.pop();flash(()=>tr('waveNotSplit',{count:segs.length}));return}const parts=((c.text||'').match(/[^。．？?！!]+[。．？?！!]*/g)||[]).map(x=>x.trim()).filter(Boolean);const news=segs.map(([a0,b0],k)=>({id:k?uid++:c.id,start:Math.max(0,a0/R-0.1),end:(b0+1)/R+0.15,spk:k?'':c.spk,text:'',orig:c.orig,origNo:c.origNo,st:0,ovl:false}));parts.forEach((x,k)=>{const o=news[Math.min(k,news.length-1)];o.text=(o.text?o.text+' ':'')+x});const i0=arr.indexOf(c);arr.splice(i0,1,...news);sortCues();render();select(c.id,true);flash(()=>tr('waveSplitDone',{count:segs.length,parts:parts.length,warning:parts.length!==segs.length?tr('splitMismatch'):''}))}
- if(a==='mergeP'){if(i<=0){UNDO.pop();return}const p=arr[i-1];p.text=((p.text||'')+' '+(c.text||'')).trim();p.end=Math.max(p.end,c.end);if(c.orig&&c.orig!==p.orig)p.orig=(p.orig?p.orig+' ｜ ':'')+c.orig;arr.splice(i,1);active=p.id;render();select(p.id,true)}
- if(a==='dup'){c.ovl=true;const n={id:uid++,start:c.start,end:c.end,spk:'',text:'',orig:c.orig,origNo:c.origNo,st:0,ovl:true};arr.splice(i+1,0,n);render();select(n.id,true);const t=list.querySelector('.er[data-id="'+n.id+'"] .tx');if(t)t.focus()}
- if(a==='merge'){if(i>=arr.length-1)return;const n=arr[i+1];c.text=((c.text||'')+' '+(n.text||'')).trim();c.end=Math.max(c.end,n.end);if(n.orig&&n.orig!==c.orig)c.orig=(c.orig?c.orig+' ｜ ':'')+n.orig;arr.splice(i+1,1);render()}
- if(a==='del'){if(!confirm(ui('action.confirmDeleteCue')))return;arr.splice(i,1);active=null;render()}
+ if(a==='extract'){const ta=list.querySelector('.er[data-id="'+c.id+'"] .tx');const txt=c.text||'';let s0=ta?ta.selectionStart:0,s1=ta?ta.selectionEnd:0;if(s0===s1){s1=s0;s0=0}const piece=txt.slice(s0,s1).trim();if(!piece){UNDO.pop();flash(()=>tr('extractSelect'));return}let t0=now,t1;const nxt=arr.filter(o=>o!==c&&o.start>t0).map(o=>o.start);const lim=Math.min(...nxt.concat([t0+2.5]),c.start>t0?c.start:Infinity);t1=Math.max(t0+0.4,Math.min(t0+1.5,lim));c.text=(txt.slice(0,s0)+txt.slice(s1)).replace(/^[\s。，、]+/,'').trim();if(c.start<t1&&now<c.start+0.05&&s0===0)c.start=Math.min(c.end-0.1,Math.max(c.start,t1));const n={id:uid++,start:t0,end:t1,spk:'',text:piece,...sourceFields(c),orig:c.orig,origNo:c.origNo,st:0,ovl:false};arr.push(n);sortCues();render();select(n.id,true);flash(()=>tr('extractDone'))}
+ if(a==='wsplit'){const env=ENV[sel.value],R=ENVD.rate;if(!env){UNDO.pop();return}const nb=arr.filter(o=>o!==c),prevEnd=nb.reduce((m,o)=>o.end<=c.start+0.05?Math.max(m,o.end):m,c.start-0.6),nextStart=nb.reduce((m,o)=>o.start>=c.end-0.05?Math.min(m,o.start):m,c.end+0.8);const k0=Math.max(0,Math.floor(prevEnd*R)),k1=Math.min(env.length-1,Math.ceil(nextStart*R)),TH=64,GAP=Math.round(0.15*R),MINL=Math.round(0.2*R);const segs=[];let st=-1,last=-1;for(let k=k0;k<=k1;k++){if(env[k]>TH){if(st<0)st=k;last=k}else if(st>=0&&k-last>GAP){if(last-st+1>=MINL)segs.push([st,last]);st=-1}}if(st>=0&&last-st+1>=MINL)segs.push([st,last]);if(segs.length<2){UNDO.pop();flash(()=>tr('waveNotSplit',{count:segs.length}));return}const parts=((c.text||'').match(/[^。．？?！!]+[。．？?！!]*/g)||[]).map(x=>x.trim()).filter(Boolean);const news=segs.map(([a0,b0],k)=>({id:k?uid++:c.id,...(!k&&c.repOf?{repOf:c.repOf}:{}),start:Math.max(0,a0/R-0.1),end:(b0+1)/R+0.15,spk:k?'':c.spk,text:'',...sourceFields(c),orig:c.orig,origNo:c.origNo,st:0,ovl:false}));parts.forEach((x,k)=>{const o=news[Math.min(k,news.length-1)];o.text=(o.text?o.text+' ':'')+x});const i0=arr.indexOf(c);arr.splice(i0,1,...news);sortCues();render();select(c.id,true);flash(()=>tr('waveSplitDone',{count:segs.length,parts:parts.length,warning:parts.length!==segs.length?tr('splitMismatch'):''}))}
+ if(a==='mergeP')mergeEntries(arr,i-1);
+ if(a==='dup'){c.ovl=true;const n={id:uid++,start:c.start,end:c.end,spk:'',text:'',...sourceFields(c),orig:c.orig,origNo:c.origNo,st:0,ovl:true};arr.splice(i+1,0,n);render();select(n.id,true);const t=list.querySelector('.er[data-id="'+n.id+'"] .tx');if(t)t.focus()}
+ if(a==='merge')mergeEntries(arr,i);
+ if(a==='del'){arr.splice(i,1);updateReadbacks(new Set([c.id]));active=null;render()}
  if(a==='add'){const t=au.currentTime||0;const n={id:uid++,start:t,end:t+2,spk:'',text:'',orig:'',origNo:null,st:0,ovl:false};arr.push(n);sortCues();render();select(n.id,true);const ta=list.querySelector('.er[data-id="'+n.id+'"] .tx');if(ta)ta.focus()}
  save()}
-$('edtool').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.st!=null){const c=find(active);if(!c)return;if(c.timing_review&&+b.dataset.st!==0){flash(()=>tr('adjustTiming'));return;}c.st=+b.dataset.st;save();updRow(c);updTool();drawStrip();return}act(b.dataset.a)});
+$('edtool').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.st!=null){const c=find(active);if(c)setReview(c,+b.dataset.st);return}act(b.dataset.a)});
 $('edadd').onclick=()=>act('add');$('edundo').onclick=undo;$('edpp').onclick=togglePlay;
 // Direct entry is already a real, channel-bound cue while typing. There is no
 // separate unsaved draft that could be omitted by save/export or a channel jump.
@@ -388,14 +522,16 @@ function finishCompose(refresh=true){const c=composeCue();if(!composeEntry)retur
 function inputCompose(){let c=composeCue();
  if(!c){if(!compose.value.trim()){renderComposer();return;}
   const dur=ctx.dur||Infinity,t=Math.max(0,Math.min(Math.max(0,dur-0.1),au.currentTime||0));
-  snap();c={id:uid++,start:t,end:Math.min(dur,t+2),spk:'',text:compose.value,orig:'',origNo:null,st:0,ovl:false};
+  rememberEdit({added:uid});c={id:uid++,start:t,end:Math.min(dur,t+2),spk:'',text:compose.value,orig:'',origNo:null,st:0,ovl:false};
   const ch=sel.value;(state[ch]||(state[ch]=[])).push(c);sortCues();composeEntry={ch,id:c.id,last:au.currentTime||0};active=c.id;composerSelected=true;playUntil=null;
-  save();render();
- }else{composeEntry.last=Math.max(c.start,au.currentTime||0);c.text=compose.value;c.end=composeEnd(c);save();
+  if(!composeIME&&uid===2&&Object.values(state).every(arr=>arr.length<2))save();
+  else queueTyping();
+  render();
+ }else{composeEntry.last=Math.max(c.start,au.currentTime||0);c.text=compose.value;c.end=composeEnd(c);queueTyping();
   // Keep native pointer/IME targets alive when composition ends on blur.
   const text=list.querySelector('.er[data-id="'+c.id+'"] .tx');if(text&&text.value!==c.text){text.value=c.text;autosize(text);}renderComposer();}}
 compose.addEventListener('input',inputCompose);
-compose.addEventListener('compositionstart',()=>{composeIME=true;composeBlurred=false;renderComposer();});
+compose.addEventListener('compositionstart',()=>{flushTyping();composeIME=true;composeBlurred=false;renderComposer();});
 compose.addEventListener('compositionend',()=>{composeIME=false;inputCompose();if(composeBlurred)finishCompose(!cuePointer?.cueId);});
 compose.addEventListener('blur',()=>{if(composeIME){composeBlurred=true;return;}finishCompose(!cuePointer?.cueId);});
 compose.addEventListener('keydown',e=>{if(composeIME||e.isComposing||e.keyCode===229)return;
@@ -497,10 +633,18 @@ function drawWaveTrack(track,a,b){
  const gaps=GAPS(ch).filter(([s,e])=>e>a&&s<b);row.dataset.gaps=String(gaps.length);
  for(const [s,e] of gaps){const x0=Math.max(0,X(s)),x1=Math.min(W,X(e));g.fillStyle='#eef0ef';g.fillRect(x0,0,x1-x0,H);hatch(g,x0,x1,H);
   if(x1-x0>55){g.fillStyle='#69716e';g.font='18px sans-serif';g.fillText(ui('wave.missing'),x0+4,H-8);}}
- const step=b-a>150?60:b-a>60?20:b-a>15?10:b-a>7?2:1;
  g.font='18px ui-monospace,Consolas,monospace';
+ const labelWidth=g.measureText('00:00:00')?.width||90;
+ const minSeconds=(b-a)*(labelWidth+14)/W;
+ const step=[1,2,5,10,15,20,30,60,120,300,600].find(s=>s>=minSeconds)||Math.ceil(minSeconds);
+ let right=0;
  for(let s=Math.ceil((T0+a+LT+OFS())/step)*step-T0-LT-OFS();s<=b;s+=step){
-  const x=X(s);g.fillStyle='#dde5e1';g.fillRect(x,0,1,H);g.fillStyle='#73827a';g.fillText(fmtLT(s),Math.max(2,Math.min(W-145,x+3)),18);}
+  const x=X(s),left=Math.min(W-labelWidth-4,x+3);
+  g.fillStyle='#dde5e1';g.fillRect(x,0,1,H);
+  if(left<right+2)continue;
+  g.fillStyle='#73827a';g.fillText(fmtLT(s),left,18);
+  right=left+labelWidth+10;
+ }
  if(c&&c.end>a&&c.start<b){g.fillStyle='rgba(39,122,123,.12)';g.fillRect(Math.max(0,X(c.start)),20,Math.min(W,X(c.end))-Math.max(0,X(c.start)),Math.max(0,H-20));}
  const k0=Math.max(0,Math.floor(a*R)),k1=Math.max(k0,Math.ceil(b*R));let unknown=0,analyzed=0;
  g.fillStyle=isActive?'#287e77':'#6b8e89';
@@ -586,7 +730,7 @@ function flash(m){flashContent=typeof m==='function'?m:()=>m;flashUntil=Date.now
 $('edflt').onchange=render;$('edq').oninput=render;
 $('edrate').onchange=e=>{au.playbackRate=+e.target.value};
 au.addEventListener('loadedmetadata',()=>{au.playbackRate=+$('edrate').value});
-sel.addEventListener('change',()=>{finishCompose();active=null;composerSelected=false;playUntil=null;render()});
+sel.addEventListener('change',()=>{finishCompose();flushTyping();active=null;composerSelected=false;playUntil=null;render()});
 au.addEventListener('timeupdate',()=>{const t=au.currentTime;
  const entry=composeEntry;
  // The virtual player emits timeupdate before seeked for an in-chunk seek.
@@ -602,7 +746,7 @@ au.addEventListener('seeking',finishComposeOnSeek);
 au.addEventListener('seeked',e=>{finishComposeOnSeek(e);playbackRows();drawStrip();drawWave();renderComposer()});window.addEventListener('resize',()=>{drawStrip();drawWave();});
 document.addEventListener('keydown',e=>{
  cuePointer=null;
- if(e.isComposing||e.keyCode===229||composeIME)return;
+ if(e.isComposing||e.keyCode===229||composeIME||writingIME)return;
  if(e.target&&typeof e.target.closest==='function'&&e.target.closest('#srtImportPanel, #projectImportPanel'))return;
  if(e.key==='Escape'){e.preventDefault();togglePlay();return}
  if(e.ctrlKey&&e.code==='Space'){e.preventDefault();togglePlay();return}
@@ -616,7 +760,7 @@ document.addEventListener('keydown',e=>{
  if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();au.currentTime=Math.max(0,au.currentTime+(e.key==='ArrowLeft'?-2:2))}
  else if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();nextRow(e.key==='ArrowUp'?-1:1)}
  else if(/^[1-9]$/.test(digit)){e.preventDefault();const s=spks[+digit-1];if(s!=null)setSpk(s)}
- else if(e.key==='Enter'){e.preventDefault();const c=find(active);if(c){if(c.timing_review){flash(()=>tr('adjustTiming'));return;}c.st=1;save();updRow(c);nextRow(1)}}
+ else if(e.key==='Enter'){e.preventDefault();const c=find(active);if(c){setReview(c,1);if(!c.timing_review)nextRow(1)}}
  else if(shortcut==='x'){e.preventDefault();act('split')}
  else if(shortcut==='c'){e.preventDefault();act('dup')}
  else if(shortcut==='a'){e.preventDefault();const c=find(active);if(c)acceptSug(c)}
@@ -641,10 +785,10 @@ function csvText(){const q=v=>{let s=String(v??'');if(/^[\s]*[=+@-]/.test(s))s="
  });
  return rows.map(r=>r.map(q).join(',')).join('\r\n');}
 const projectName=()=>ctx.NAME+tr('projectSuffix');
-$('exSrt').onclick=()=>{finishCompose();dl(ctx.NAME+'_'+sel.value+tr('srtSuffix'),srtText(),'text/plain');};
-$('exCsv').onclick=()=>{finishCompose();dl(ctx.NAME+tr('csvSuffix'),csvText(),'text/csv');};
+$('exSrt').onclick=()=>{finishCompose();flushTyping();dl(ctx.NAME+'_'+sel.value+tr('srtSuffix'),srtText(),'text/plain');};
+$('exCsv').onclick=()=>{finishCompose();flushTyping();dl(ctx.NAME+tr('csvSuffix'),csvText(),'text/csv');};
 $('saveP').onclick=async()=>{finishCompose();save();
- try{const result=await files.save(projectName(),project());
+ try{const result=await files.save(projectName(),projectPayload());
   if(result.superseded)flash(()=>tr('saveSuperseded'));
   else if(result.saved){const name=result.handle.name||projectName();fileMessage=()=>tr('savedFile',{name});flash(()=>files.dirty()?tr('savedEarlier'):tr('savedSameFile',{message:fileMessage()}));}
   else if(result.cancelled)flash(()=>tr('saveCancelled'));
@@ -653,14 +797,14 @@ $('saveP').onclick=async()=>{finishCompose();save();
  }catch(e){flash(()=>tr('saveFailed',{message:errorText(e)}));}
  status();};
 $('exBundle').onclick=async()=>{finishCompose();save();const button=$('exBundle');button.disabled=true;flash(()=>tr('bundleBusy'));
- try{const d=project(),ch=sel.value,csv=csvText(),srt=srtText(),entries=await ctx.bundleEntries(ch);
+ try{const d=VDRProject.serializeProject(projectPayload()),ch=sel.value,csv=csvText(),srt=srtText(),entries=await ctx.bundleEntries(ch);
   const readme=tr('bundleNotes');
   const blob=await VDRProject.zipEntries([
-   {name:projectName(),data:JSON.stringify(d,null,1)},
+   {name:projectName(),data:d},
    {name:tr('bundleCsv'),data:'\uFEFF'+csv},
    {name:ch+tr('srtSuffix'),data:'\uFEFF'+srt},
    {name:tr('bundleReadme'),data:'\uFEFF'+readme},...entries]);
-  dlBlob(ctx.NAME+tr('bundleSuffix'),blob);flash(()=>tr('bundleDone'));
+  (ctx.downloadArchive || dlBlob)(ctx.NAME+tr('bundleSuffix'),blob);flash(()=>tr('bundleDone'));
  }catch(e){flash(()=>tr('bundleFailed',{message:errorText(e)}));}finally{button.disabled=false;}};
 // Validate every field and the source binding before touching the current case.
 function prepareImport(d,allowLegacy=false){const valid=VDRProject.validateImport(d,ctx.recordingId,{allowLegacy});
@@ -669,17 +813,17 @@ function prepareImport(d,allowLegacy=false){const valid=VDRProject.validateImpor
   t0_utc:new Date(T0*1000).toISOString()};}
 const recover=document.createElement('button');staticText(recover,'recover');recover.hidden=true;recover.className='ghost';
 $('loadP').insertAdjacentElement('afterend',recover);
-function replaceProject(d,handle=null,keepPrevious=true){
- finishCompose();composerSelected=false;
+function replaceProject(d,handle=null,keepPrevious=true,source=d){
+ finishCompose();flushTyping();composerSelected=false;
  const before=project();applying=true;
- try{state=d.state;spks=d.spks;uid=d.uid;spkColor=d.spkColor;migrationInfo=d.migration||null;importHistory=d.import_history||[];ctx.extra.set(d.extra||ctx.defaultExtra);}
+ try{state=d.state;spks=d.spks;uid=d.uid;spkColor=d.spkColor;migrationInfo=d.migration||null;importHistory=d.import_history||[];ctx.extra.set(d.extra||ctx.defaultExtra,{tz_hours:source.tz_hours,t0_utc:source.t0_utc});}
  catch(e){state=before.state;spks=before.spks;uid=before.uid;spkColor=before.spkColor;migrationInfo=before.migration||null;importHistory=before.import_history||[];
   try{ctx.extra.set(before.extra);}catch(_){}throw e;
  }finally{applying=false;}
  if(keepPrevious){previousProject=before;recover.hidden=false;}
  for(const ch of CH)if(!state[ch])state[ch]=[];
  active=null;UNDO.length=0;SUG={};files.replace(handle);fileMessage=()=>tr('loadedFile');
- renderSpk();render();lastState=JSON.parse(JSON.stringify(state));lastContent=content();save();
+ renderSpk();render();lastState=reviewSnapshot();lastContent=content();save();
 }
 recover.onclick=()=>{if(!previousProject)return;
  if(!confirm(tr('recoverConfirm')))return;
@@ -716,7 +860,7 @@ const projectReplace=projectNode('button','projectImportReplace','replace',proje
 let pendingProject=null,projectImportGeneration=0;
 // A blank session has nothing to protect, so opening a saved case brings back all of it: merging adds
 // entries only and leaves event notes, the time offset and other settings at their current values.
-function blankSession(){return CH.every(ch=>!(state[ch]||[]).length)&&JSON.stringify(ctx.extra.get())===JSON.stringify(ctx.defaultExtra);}
+function blankSession(){return Object.values(state).every(arr=>!arr.length)&&JSON.stringify(ctx.extra.get())===JSON.stringify(ctx.defaultExtra);}
 function projectButtons(blank){
  const [first,other]=blank?[projectReplace,projectMerge]:[projectMerge,projectReplace];
  projectActions.prepend(first);projectOther.appendChild(other);first.className='pbtn';other.className='';
@@ -726,8 +870,18 @@ function closeProjectImport(){projectImportGeneration++;pendingProject=null;proj
 projectCancel.onclick=closeProjectImport;
 function showProjectPreview(){
  const pending=pendingProject;if(!pending||!pending.data)return;
- const merged=VDRProject.mergeProjects(project(),pending.data);pending.preview=merged;pending.current=content();projectButtons(blankSession());
- const s=merged.stats;ownText(projectSummary,()=>tr('importStats',{added:s.added,duplicates:s.duplicates,conflicts:s.conflicts?tr('importConflicts',{count:s.conflicts}):''}));
+ pending.repaired=(pending.repaired||0)+VDRProject.checkRepetitions(pending.data.state,true);
+ const warning=()=>pending.repaired?tr('repairedReadbacks',{count:pending.repaired}):'';
+ pending.current=content();projectButtons(blankSession());projectReplace.disabled=false;
+ let merged;
+ try{merged=VDRProject.mergeProjects(project(),pending.data);}
+ catch(e){
+  // Merge limits (for example conflict count) do not invalidate a separately validated master.
+  projectMerge.disabled=true;projectConflicts.hidden=true;
+  ownText(projectSummary,()=>tr('mergeFailed',{message:errorText(e)})+warning());
+  return;
+ }
+ const s=merged.stats;ownText(projectSummary,()=>tr('importStats',{added:s.added,duplicates:s.duplicates,conflicts:s.conflicts?tr('importConflicts',{count:s.conflicts}):''})+warning());
  projectMerge.disabled=false;projectReplace.disabled=false;projectConflicts.hidden=!s.conflicts;projectConflicts.open=false;for(const node of projectConflictList.children)localizedText.delete(node);projectConflictList.replaceChildren();
  for(const conflict of merged.conflicts.slice(0,100)){
   const arr=merged.project.state[conflict.channel]||[],current=arr.find(c=>c.id===conflict.currentId),incoming=arr.find(c=>c.id===conflict.incomingId);
@@ -746,14 +900,14 @@ projectCheck.onchange=()=>{if(!projectCheck.checked&&pendingProject){pendingProj
 projectZero.onchange=()=>{if(pendingProject){pendingProject.data=null;pendingProject.preview=null;projectMerge.disabled=true;projectReplace.disabled=true;staticText(projectSummary,'recheckPreview');projectConflicts.hidden=true;}};
 projectPrepare.onclick=()=>{
  if(!pendingProject||!projectCheck.checked){staticText(projectSummary,'checkFirst');return;}
- try{pendingProject.data=VDRProject.migrateLegacyV2(pendingProject.raw,ctx.recordingId,projectDate.value,{allowZeroDuration:projectZero.checked});showProjectPreview();}
+ try{pendingProject.repaired=0;pendingProject.data=VDRProject.migrateLegacyV2(pendingProject.raw,ctx.recordingId,projectDate.value,{allowZeroDuration:projectZero.checked});showProjectPreview();}
  catch(e){pendingProject.data=null;projectMerge.disabled=true;projectReplace.disabled=true;ownText(projectSummary,()=>errorText(e));}
 };
 projectMerge.onclick=()=>{
  if(!pendingProject?.data)return;
  try{finishCompose();if(pendingProject.current!==content()){showProjectPreview();const previousSummary=localizedText.get(projectSummary);ownText(projectSummary,()=>previousSummary()+tr('previewChanged'));return;}
   const merged=VDRProject.mergeProjects(project(),pendingProject.data);
-  if(merged.stats.added){const currentHandle=files.handle();replaceProject(merged.project,currentHandle,true);files.changed();status();}
+  if(merged.stats.added){VDRProject.serializeProject(merged.project);const currentHandle=files.handle();replaceProject(merged.project,currentHandle,true);files.changed();status();}
   closeProjectImport();flash(()=>merged.stats.added?tr('mergeDone',{count:merged.stats.added,overlaps:merged.stats.conflicts?tr('mergeBoth'):''}):tr('mergeNoNew'));
  }catch(e){ownText(projectSummary,()=>tr('mergeFailed',{message:errorText(e)}));}
 };
@@ -761,14 +915,20 @@ projectReplace.onclick=()=>{
  if(!pendingProject?.data)return;
  if(!blankSession()&&!confirm(tr('replaceConfirm',{unsaved:files.dirty()?tr('replaceUnsaved'):''})))return;
  // A converted v2/v3 file must not become the save target; saving asks for a new v4 master.
- try{const pending=pendingProject,legacy=pending.raw.version!==4;replaceProject(prepareImport(pending.data),legacy?null:pending.handle,true);if(legacy)files.changed();closeProjectImport();status();flash(()=>tr('progressLoaded'));}
+ try{
+  const pending=pendingProject,saveAs=pending.raw.version!==4||pending.repaired>0;
+  replaceProject(prepareImport(pending.data),saveAs?null:pending.handle,true,pending.data);
+  if(saveAs)files.changed();
+  closeProjectImport();status();
+  flash(()=>tr('progressLoaded')+(pending.repaired?tr('repairedReadbacks',{count:pending.repaired}):''));
+ }
  catch(e){ownText(projectSummary,()=>tr('loadFailed',{message:errorText(e)}));}
 };
 async function importFile(f,handle=null){
  closeProjectImport();const generation=projectImportGeneration;
- try{if(f.size>20*1024*1024)throw editorError('projectTooLarge');
+ try{if(f.size>VDRProject.MAX_PROJECT_BYTES)throw editorError('projectTooLarge');
   const text=await f.text();if(generation!==projectImportGeneration)return;
-  if(text.length>20*1024*1024)throw editorError('projectTooLarge');
+  if(new Blob([text]).size>VDRProject.MAX_PROJECT_BYTES)throw editorError('projectTooLarge');
   const raw=JSON.parse(text.replace(/^\uFEFF/,''));let allowLegacy=false;
   if(raw.version===3){if(!confirm(tr('legacyV3Confirm')))return;allowLegacy=true;}
   const d=raw.version===2?null:VDRProject.validateImport(raw,ctx.recordingId,{allowLegacy});
@@ -867,15 +1027,17 @@ srtApply.onclick=()=>{
    imported_at_utc:new Date().toISOString(),method:a.receipt?'export_receipt':'manual_local_time',zero_source_utc:a.zero_utc,
    display_tz_hours:LT/3600,import_time_correction:{offset_s:OFS(),basis:(ctx.extra.get()||{}).time_offset_basis||''}};
   if(a.receipt){origin.audio_file=a.receipt.audio_file;origin.audio_sha256=a.receipt.audio_sha256;}
-  const additions=got.map((c,i)=>{const start=c.s+a.shift,cue={id:uid+i,start,end:c.e+a.shift,spk:'',text:c.text,orig:c.text,origNo:c.no,st:0,ovl:false,srt_source:origin};
+  const additions=got.map((c,i)=>{const start=c.s+a.shift,cue={id:uid+i,start,end:c.e+a.shift,spk:'',text:c.text,orig:c.text,origNo:c.no,st:0,ovl:false,srt_source:origin,srt_range:[c.s,c.e]};
    // Same rule as legacy zero-length entries: a 0.1 s placeholder that must be adjusted before review.
    if(c.e===c.s){cue.end=start+0.1;cue.timing_review={reason:'srt_zero_duration',original_start:start,original_end:start,placeholder_seconds:0.1,origin_t0_utc:new Date(T0*1000).toISOString()};}
    return cue;});
   const zero=additions.filter(c=>c.timing_review).length;
   // Source/format/alignment checks and confirmation have all completed before
   // changing a channel, recording an undo point or allocating permanent IDs.
-  UNDO.push({ch,data:JSON.stringify(arr),active:ch===sel.value?active:null});if(UNDO.length>40)UNDO.shift();
-  state[ch]=arr.concat(additions).sort((x,y)=>x.start-y.start||x.end-y.end);uid+=got.length;
+  const combined=arr.concat(additions).sort((x,y)=>x.start-y.start||x.end-y.end);
+  VDRProject.serializeProject({...projectPayload(),state:{...state,[ch]:combined},uid:uid+got.length});
+  rememberEdit({ch,data:snapshotCues(arr),active:ch===sel.value?active:null});
+  state[ch]=combined;uid+=got.length;
   if(sel.value!==ch){sel.value=ch;sel.dispatchEvent(new Event('change'));}active=null;
   save();render();pendingSrt=null;srtPanel.hidden=true;flash(()=>zero?tr('srtDoneZero',{count:got.length,channel:ch,zero}):tr('srtDone',{count:got.length,channel:ch}));
  }catch(error){ownText(srtError,()=>tr('srtPending',{message:errorText(error)}));srtApply.disabled=true;}};
@@ -885,14 +1047,53 @@ $('imSug').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)
  catch(err){alert(err?.i18nKey?errorText(err):tr('suggestionsInvalid',{detail:errorText(err)}));return}
  SUG=d;if(!cacheOff)try{localStorage.setItem(SKEY,JSON.stringify(d))}catch(_){}flash(()=>tr('suggestionsImported',{count:n,method:d.method||''}));render()};
 // Removes this recording's browser copies and stops writing new ones until the page is reloaded.
-function stopCache(){cacheOff=true;for(const k of [KEY,SKEY,...(ctx.legacy||[]).flatMap(L=>[L.key,L.key+':extra'])]){try{localStorage.removeItem(k)}catch(_){}}status();}
-$('edclearcache').onclick=()=>{finishCompose();if(!confirm(tr('clearCacheConfirm',{unsaved:files.dirty()?tr('clearCacheUnsaved'):''})))return;stopCache();if(typeof ctx.forgetLocal==='function')ctx.forgetLocal();flash(()=>tr('cacheCleared'));};
-$('edreset').onclick=()=>{finishCompose();if(!cues().length){flash(()=>tr('channelEmpty'));return}if(confirm(tr('clearConfirm',{channel:sel.value}))){snap();state[sel.value]=[];active=null;render();save()}};
-$('exWav').onclick=async()=>{const button=$('exWav');button.disabled=true;flash(()=>tr('audioBusy'));
+function caseKeys(){
+ const keys=new Set([KEY,SKEY,...(ctx.legacy||[]).flatMap(L=>[L.key,L.key+':extra'])]);
+ const prefix='vdrreview4:'+ctx.recordingId+':';
+ for(let i=0;i<localStorage.length;i++){
+  const key=localStorage.key(i);
+  if(key?.startsWith(prefix))keys.add(key);
+ }
+ return keys;
+}
+function stopCache(){
+ cacheOff=true;
+ let success=true;
+ try{
+  for(const key of caseKeys()){
+   try{
+    localStorage.removeItem(key);
+    if(localStorage.getItem(key)!==null)success=false;
+   }catch(_){success=false;}
+  }
+ }catch(_){success=false;}
+ status();
+ return success;
+}
+$('edclearcache').onclick=async()=>{
+ finishCompose();flushTyping();
+ if(!confirm(tr('clearCacheConfirm',{unsaved:files.dirty()?tr('clearCacheUnsaved'):''})))return;
+ const cleared=stopCache();
+ let local=true;
+ try{if(ctx.forgetLocal)await ctx.forgetLocal();}catch(_){local=false;}
+ if(cleared&&local)flash(()=>tr('cacheCleared'));
+ else flash(()=>tr('cacheDeleteFailed',{items:[!cleared&&tr('cacheTranscript'),!local&&tr('cacheFolder')].filter(Boolean).join(' / ')}));
+};
+$('edreset').onclick=()=>{
+ finishCompose();
+ if(!cues().length){flash(()=>tr('channelEmpty'));return;}
+ if(!confirm(tr('clearConfirm',{channel:sel.value})))return;
+ snap();
+ const removed=new Set(cues().map(c=>c.id));
+ state[sel.value]=[];updateReadbacks(removed);active=null;render();save();
+};
+$('exWav').onclick=async()=>{finishCompose();flushTyping();const button=$('exWav');button.disabled=true;flash(()=>tr('audioBusy'));
  try{await ctx.exportWav(sel.value);flash(()=>tr('audioDone'));}
  catch(error){flash(()=>tr('audioFailed',{message:errorText(error)}));}finally{button.disabled=false;}};
-renderSpk();render();lastState=JSON.parse(JSON.stringify(state));lastContent=content();status();if(resumed)flash(resumed);
-window.addEventListener('beforeunload',e=>{finishCompose();if(!leaving&&files.dirty()){e.preventDefault();e.returnValue=tr('unloadUnsaved');}});
+renderSpk();render();lastState=reviewSnapshot();lastContent=content();status();if(resumed)flash(resumed);
+window.addEventListener('beforeunload',e=>{finishCompose();flushTyping();if(!leaving&&files.dirty()){e.preventDefault();e.returnValue=tr('unloadUnsaved');}});
+window.addEventListener('pagehide',flushTyping);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)flushTyping();});
 const oldBox=$('legacyProgress');oldBox.hidden=oldProgress.length===0;
 if(oldProgress.length){
  const picker=$('legacyChoice');picker.innerHTML='';
@@ -934,7 +1135,7 @@ function refreshLanguage(){
  if(Date.now()<flashUntil&&flashContent)$('edsave').textContent=flashContent();
 }
 const disposeI18n=VDRI18n.onChange(refreshLanguage);
-return {state:()=>state,render,changed:save,dirty:files.dirty,disposeI18n,stopCache,caching:()=>!cacheOff,leave(){finishCompose();leaving=true;},refreshMedia(){drawStrip();drawWave();renderVhf();}};
+ return {state:()=>state,render,changed:save,dirty:files.dirty,disposeI18n,stopCache,caching:()=>!cacheOff&&cacheOK,leave(){finishCompose();flushTyping();leaving=true;},refreshMedia(){drawStrip();drawWave();renderVhf();}};
 }
 const api={init,createFileSession,checkSuggestions,invalidateReviewedChanges,parseSrt,readSrtFile,validateTranscriptionReceipt,srtAlignment,countSrtOverlaps,waveWindow,waveTimeAt,activityWindow};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.Editor=api;

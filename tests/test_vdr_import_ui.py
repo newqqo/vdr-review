@@ -499,3 +499,176 @@ def test_clearing_this_case_copy_removes_it_and_stops_caching():
     assert not result["cached"] and not result["sugg"] and not result["caching"]
     assert result["warned"] and result["leftQuietly"]
     assert "本次不暫存到瀏覽器" in result["title"]
+
+
+def test_removed_readback_sources_round_trip_and_structural_undo_restores_all_channels():
+    result = ui(r"""
+(async()=>{
+ const d=front();
+ d.state.C1=[{...cue,id:2,repOf:1},{...cue,id:3,repOf:2}]; d.uid=4;
+ await load(d);selectId(1);
+ $('edtool').events.click({target:{closest:()=>({dataset:{a:'del'}})}});
+ const stored=JSON.parse(storage.get('bound-key'));
+ const copy=VDRProject.validateImport(stored,ctx.recordingId);
+ const valid=VDRProject.checkRepetitions(copy.state);
+ $('edundo').onclick();
+ const undone=JSON.parse(JSON.stringify(editor.state()));
+ await load(stored);
+ console.log(JSON.stringify({copy:copy.state,valid,undone,reopened:editor.state(),alerts}));
+})();
+""")
+    assert not result["alerts"] and result["valid"] == 0
+    assert result["copy"] == result["reopened"]
+    assert result["copy"]["A1"] == []
+    child, grandchild = result["copy"]["C1"]
+    assert child["st"] == 0 and "repOf" not in child
+    assert child["repetition_review"] == {"previous_id": 1, "reason": "deleted"}
+    assert grandchild["repOf"] == 2
+    assert result["undone"]["A1"][0]["id"] == 1
+    assert result["undone"]["C1"][0]["repOf"] == 1
+    assert result["undone"]["C1"][0]["st"] == 1
+
+
+def test_older_broken_readbacks_recover_text_with_warning_and_save_to_new_file():
+    result = ui(r"""
+(async()=>{
+ const d=front();d.state.A1[0].repOf=88;
+ let picks=0,writes=0,stored;
+ window.showOpenFilePicker=async()=>[{getFile:async()=>({name:'old.json',text:async()=>JSON.stringify(d)}),
+  createWritable:async()=>({write:async()=>writes++,close:async()=>{}})}];
+ global.showSaveFilePicker=async()=>{picks++;return {name:'repaired.json',createWritable:async()=>
+  ({write:async b=>{stored=JSON.parse(await b.text());},close:async()=>{}})};};
+ await $('loadP').onclick(); const preview=$('projectImportSummary').textContent;
+ $('projectImportReplace').onclick(); const dirty=editor.dirty();
+ await $('saveP').onclick(); await load(stored);
+ console.log(JSON.stringify({preview,dirty,picks,writes,cue:editor.state().A1[0],alerts}));
+})();
+""")
+    assert not result["alerts"] and result["dirty"] and "覆誦" in result["preview"]
+    assert result["picks"] == 1 and result["writes"] == 0
+    assert result["cue"]["text"] == "前段已核" and result["cue"]["st"] == 0
+    assert result["cue"]["repetition_review"] == {"previous_id": 88, "reason": "missing"}
+
+
+@pytest.mark.parametrize("action,selected", [("merge", 1), ("mergeP", 2)])
+def test_merge_keeps_source_parts_and_relinks_descendants_in_both_directions(action, selected):
+    result = ui(r"""
+(async()=>{
+ const d=front();d.state.A1=[1,2,3].map(id=>({...cue,id,start:2*id,end:2*id+2,
+  ...(id>1?{repOf:id-1}:{}),srt_source:{file:'s'+id},srt_range:[id,id+1]}));
+ d.uid=4;await load(d);selectId(SELECTED);
+ $('edtool').events.click({target:{closest:()=>({dataset:{a:ACTION}})}});
+ const stored=VDRProject.validateImport(JSON.parse(storage.get('bound-key')),ctx.recordingId);
+ console.log(JSON.stringify({stored:stored.state.A1,valid:VDRProject.checkRepetitions(stored.state),alerts}));
+})();
+""".replace("SELECTED", str(selected)).replace("ACTION", json.dumps(action)))
+    assert not result["alerts"] and result["valid"] == 0
+    merged, child = result["stored"]
+    assert child["repOf"] == merged["id"] == 1 and child["st"] == 0
+    assert [part["srt_source"]["file"] for part in merged["srt_parts"]] == ["s1", "s2"]
+    assert [part["srt_range"] for part in merged["srt_parts"]] == [[1, 2], [2, 3]]
+
+
+def test_punctuation_split_keeps_srt_provenance_after_serialize_and_open():
+    result = ui(r"""
+(async()=>{
+ const d=front();Object.assign(d.state.A1[0],{text:'Alpha! Bravo!',orig:'Alpha! Bravo!',origNo:3,
+  srt_source:{srt_sha256:'b'.repeat(64),method:'manual_local_time'},srt_range:[0,2]});
+ await load(d);selectId(1);
+ $('edtool').events.click({target:{closest:()=>({dataset:{a:'auto'}})}});
+ const stored=JSON.parse(storage.get('bound-key'));await load(stored);
+ console.log(JSON.stringify({cues:editor.state().A1,alerts}));
+})();
+""")
+    assert not result["alerts"] and [c["text"] for c in result["cues"]] == ["Alpha!", "Bravo!"]
+    for cue in result["cues"]:
+        assert cue["srt_source"] == {"srt_sha256": "b" * 64, "method": "manual_local_time"}
+        assert cue["srt_range"] == [0, 2] and cue["origNo"] == 3
+
+
+def test_undo_timing_fix_restores_pending_flag_and_blocks_review():
+    result = ui(r"""
+(async()=>{
+ await importZero();const original=JSON.parse(JSON.stringify(editor.state().A1[0]));
+ selectId(original.id);au.currentTime=22;
+ $('edtool').events.click({target:{closest:()=>({dataset:{a:'setE'}})}});
+ const resolved=JSON.parse(JSON.stringify(editor.state().A1[0]));
+ $('edundo').onclick();
+ $('edtool').events.click({target:{closest:()=>({dataset:{st:'1'}})}});
+ console.log(JSON.stringify({original,resolved,restored:editor.state().A1[0],
+  cached:JSON.parse(storage.get('bound-key')).state.A1[0],alerts}));
+})();
+""")
+    assert not result["alerts"] and result["resolved"]["end"] == 22
+    assert "timing_origin" in result["resolved"] and "timing_review" not in result["resolved"]
+    assert result["original"] == result["restored"] == result["cached"]
+    assert result["restored"]["st"] == 0 and "timing_review" in result["restored"]
+
+
+def test_typing_is_debounced_and_undo_keeps_each_independent_edit():
+    result = ui(r"""
+(async()=>{
+ await load(front());au.currentTime=3;$('edadd').onclick();selectId(1);
+ const row={dataset:{id:'1'}}, t={style:{},classList:{contains:()=>true},closest:()=>row};
+ let writes=0;
+ localStorage.setItem=(k,v)=>{writes++;storage.set(k,v);};
+ for(const value of ['中','中文','中文輸入']){t.value=value;$('edlist').events.input({target:t});}
+ const before={writes,dirty:editor.dirty(),text:editor.state().A1[0].text,st:editor.state().A1[0].st};
+ listeners.pagehide();
+ const after={writes,cached:JSON.parse(storage.get('bound-key')).state.A1};
+ $('edundo').onclick();const undo1=JSON.parse(JSON.stringify(editor.state().A1));
+ $('edundo').onclick();const undo2=editor.state().A1;
+ console.log(JSON.stringify({before,after,undo1,undo2,alerts}));
+})();
+""")
+    assert not result["alerts"]
+    assert result["before"] == {"writes": 0, "dirty": True, "text": "中文輸入", "st": 0}
+    assert result["after"]["writes"] == 1 and result["after"]["cached"][0]["text"] == "中文輸入"
+    assert len(result["undo1"]) == 2 and len(result["undo2"]) == 1
+    assert result["undo1"][0] == result["undo2"][0]
+    assert result["undo1"][0]["text"] == "前段已核" and result["undo1"][0]["st"] == 1
+
+
+def test_case_clear_checks_all_dates_and_waits_for_index_verification():
+    result = ui(r"""
+(async()=>{
+ await load(front());
+ const prefix='vdrreview4:'+ctx.recordingId+':';
+ const keep='vdrreview4:'+'f'.repeat(64)+':2026-02-01';
+ for(const k of [prefix+'2026-01-01',prefix+'2026-01-02_sugg',keep])storage.set(k,'copy');
+ Object.defineProperty(localStorage,'length',{get:()=>storage.size});
+ localStorage.key=i=>[...storage.keys()][i];
+ let reject;
+ ctx.forgetLocal=()=>new Promise((_,no)=>{reject=no;});
+ const clearing=$('edclearcache').onclick();
+ const status=$('edsave').textContent;
+ reject(Error('storage error'));await clearing;
+ console.log(JSON.stringify({remaining:[...storage.keys()],keep,status,final:$('edsave').textContent}));
+})();
+""")
+    assert result["remaining"] == [result["keep"]]
+    assert "無法確認" not in result["status"] and "無法確認" in result["final"]
+    assert "資料夾與索引" in result["final"]
+
+
+def test_composition_defers_persistence_but_keeps_edit_and_updates_on_commit():
+    result = ui(r"""
+(async()=>{
+ await load(front());au.currentTime=3;const timers=[];
+ global.setTimeout=(callback,delay)=>{if(delay===250)timers.push(callback);return timers.length;};
+ const composer=$('edcompose'), before=storage.get('bound-key');
+ composer.events.compositionstart();
+ composer.value='組字中';composer.events.input({target:composer,isComposing:true});
+ const during={timers:timers.length,same:before===storage.get('bound-key'),dirty:editor.dirty()};
+ composer.value='組字完成';composer.events.compositionend();timers.pop()();
+ const words=JSON.parse(storage.get('bound-key')).state.A1[1].text;
+ composer.events.blur();selectId(1);
+ const list=$('edlist'), t={style:{},classList:{contains:()=>true},closest:()=>({dataset:{id:'1'}})};
+ list.events.compositionstart();t.value='甲';list.events.input({target:t,isComposing:true});
+ const count=timers.length;
+ list.events.compositionend();timers.pop()();
+ console.log(JSON.stringify({during,words,count,edit:JSON.parse(storage.get('bound-key')).state.A1[0].text}));
+})();
+""")
+    assert result == {"during": {"timers": 0, "same": True, "dirty": True},
+                      "words": "組字完成", "count": 0, "edit": "甲"}

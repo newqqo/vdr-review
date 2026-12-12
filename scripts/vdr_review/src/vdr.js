@@ -53,8 +53,8 @@ function coreError(key, params = {}) {
   }
 
   // 依路徑分類檔案；entries：[{path:'.../Audio/202601011000/A1000000.dat', file}]
-  function classify(entries) {
-    const audio = {}, logs = [], screens = [], unsupportedLogs = [], skipped = [], roots = new Set(), configs = [], events = [], checks = [];
+  function classify(entries, recordingRoots = []) {
+    const audio = {}, logs = [], screens = [], unsupportedLogs = [], skipped = [], roots = new Set(recordingRoots), configs = [], events = [], checks = [];
     for (const e of entries) {
       const parts = e.path.split(/[\\/]/);
       const name = parts[parts.length - 1], folder = parts[parts.length - 2] || '';
@@ -102,7 +102,8 @@ function coreError(key, params = {}) {
     for (const x of events) if (!eventFiles.includes(x)) skipped.push(x.path);
     const checkFiles = checks.filter((x) => roots.size ? roots.has(x.root) : new Set(checks.map((y) => y.root)).size === 1);
     for (const x of checks) if (!checkFiles.includes(x)) skipped.push(x.path);
-    return sortIndex({ audio, logs, screens, config, events: eventFiles.map(({ path, file, size }) => ({ path, file, size })),
+    const outsideRoot = [...configs, ...events, ...checks].filter(x => roots.size && !roots.has(x.root)).map(x => x.path);
+    return sortIndex({ audio, logs, screens, config, outsideRoot, events: eventFiles.map(({ path, file, size }) => ({ path, file, size })),
       checks: checkFiles.map(({ path, file, size }) => ({ path, file, size })), unsupportedLogs, skipped });
   }
 
@@ -171,7 +172,8 @@ function coreError(key, params = {}) {
       }
     }
     oneRoot(roots);
-    const result = classify(legacy);
+    // AAC records were split out above. Their root still constrains every auxiliary file.
+    const result = classify(legacy, roots);
     for (const arr of Object.values(result.audio)) {
       for (const f of arr) {
         const rate = f.path.split(/[\\/]/).pop()[0].toUpperCase() === 'A' ? 14000 : 8000;
@@ -664,17 +666,28 @@ function coreError(key, params = {}) {
   // points：艏向、對地航向、對地與對水速度的每一筆原值與收到時間（依時間排序），給「播放位置當下」的數字用（見 navAt）。
   function navSeries(records) {
     const by = new Map();
-    const zda = [];
-    const raw = { hdg: [[], []], cog: [[], []], sog: [[], []], stw: [[], []] };
+    const zda = [], fixes = [];
+    const raw = { hdg: [[], [], []], cog: [[], [], []], sog: [[], [], []], stw: [[], [], []] };
     const get = (t) => { const k = Math.floor(t / 1000); let o = by.get(k); if (!o) { o = { utc: k }; by.set(k, o); } return o; };
     for (const r of records) {
       if (!Number.isFinite(r.t) || typeof r.s !== 'string' || r.s[0] !== '$' || !checksumOk(r.s)) continue;
       const f = r.s.split('*')[0].split(','), type = f[0].slice(3);
       const o = () => get(r.t);
-      const assign = (key, value, min, max, exclusive = false) => { const n = finiteField(value, min, max, exclusive); if (n != null) { o()[key] = n; raw[key][0].push(r.t); raw[key][1].push(n); } };
-      if (type === 'GGA' && /^[1-8]$/.test(f[6] || '')) { const a = nmeaLatLon(f[2], f[3], 'S'), b = nmeaLatLon(f[4], f[5], 'W'); if (a != null && b != null) Object.assign(o(), { lat: a, lon: b }); }
-      else if (type === 'GNS' && f[6] && navMode(f[6])) { const a = nmeaLatLon(f[2], f[3], 'S'), b = nmeaLatLon(f[4], f[5], 'W'); if (a != null && b != null) Object.assign(o(), { lat: a, lon: b }); }
-      else if (type === 'RMC' && f[2] === 'A' && navMode(f[12])) { const a = nmeaLatLon(f[3], f[4], 'S'), b = nmeaLatLon(f[5], f[6], 'W'); if (a != null && b != null) Object.assign(o(), { lat: a, lon: b }); assign('sog', f[7], 0, 200); assign('cog', f[8], 0, 360, true); }
+      const assign = (key, value, min, max, exclusive = false) => {
+        const n = finiteField(value, min, max, exclusive);
+        if (n == null) return;
+        o()[key] = n;
+        raw[key][0].push(r.t); raw[key][1].push(n); raw[key][2].push(r);
+      };
+      const fix = (i) => {
+        const lat = nmeaLatLon(f[i], f[i + 1], 'S'), lon = nmeaLatLon(f[i + 2], f[i + 3], 'W');
+        if (lat == null || lon == null) return;
+        Object.assign(o(), { lat, lon });
+        fixes.push({ t: r.t, lat, lon, port: r.port, tag: f[0].slice(1) });
+      };
+      if (type === 'GGA' && /^[1-8]$/.test(f[6] || '')) fix(2);
+      else if (type === 'GNS' && f[6] && navMode(f[6])) fix(2);
+      else if (type === 'RMC' && f[2] === 'A' && navMode(f[12])) { fix(3); assign('sog', f[7], 0, 200); assign('cog', f[8], 0, 360, true); }
       else if (type === 'VTG' && navMode(f[9])) { if (f[2] === 'T') assign('cog', f[1], 0, 360, true); if (f[6] === 'N') assign('sog', f[5], 0, 200); }
       else if (type === 'HDT' && f[2] === 'T') assign('hdg', f[1], 0, 360, true);
       else if (type === 'THS' && f[2] === 'A') assign('hdg', f[1], 0, 360, true);
@@ -688,25 +701,29 @@ function coreError(key, params = {}) {
       }
     }
     const series = [...by.values()].sort((a, b) => a.utc - b.utc), points = {};
-    for (const [key, [ts, vs]] of Object.entries(raw)) {
+    for (const [key, [ts, vs, reports]] of Object.entries(raw)) {
       const order = ts.map((_, i) => i);
       if (ts.some((x, i) => i && x < ts[i - 1])) order.sort((a, b) => ts[a] - ts[b] || a - b);
-      points[key] = { t: Float64Array.from(order, (i) => ts[i]), v: Float64Array.from(order, (i) => vs[i]) };
+      points[key] = { t: Float64Array.from(order, (i) => ts[i]), v: Float64Array.from(order, (i) => vs[i]), reports: order.map(i => reports[i]) };
     }
-    return { series, zdaOffsets: zda, points };
+    return { series, zdaOffsets: zda, points, fixes: fixes.sort((a, b) => a.t - b.t) };
   }
 
-  // 播放位置 ms 當下的值：在這之前（含）最後收到的一筆；前面 6 秒內都沒有，才用之後 6 秒內最早的一筆。
-  // 回傳 [值, 相差秒數]（負＝較舊，正＝較晚；舊不到 1.5 秒算 0，取整數秒），或 null。
-  function navAt(nav, key, ms, windowMs = 6000) {
+  // Evidence queries only use reports already received at the requested instant.
+  function navSampleAt(nav, key, ms, windowMs = 6000) {
     const p = nav && nav.points && nav.points[key];
     if (!p || !p.t.length || !Number.isFinite(ms)) return null;
     let lo = 0, hi = p.t.length;
     while (lo < hi) { const m = (lo + hi) >> 1; if (p.t[m] <= ms) lo = m + 1; else hi = m; }
-    const sec = (d) => d < 1500 ? 0 : Math.floor(d / 1000);
-    if (lo > 0 && ms - p.t[lo - 1] <= windowMs) return [p.v[lo - 1], -sec(ms - p.t[lo - 1])];
-    if (lo < p.t.length && p.t[lo] - ms <= windowMs) return [p.v[lo], sec(p.t[lo] - ms) || 1];
-    return null;
+    if (!lo || ms - p.t[lo - 1] > windowMs) return null;
+    const r = p.reports?.[lo - 1];
+    return { t: p.t[lo - 1], value: p.v[lo - 1], port: r?.port, tag: r?.s.slice(1, 6) };
+  }
+  function navAt(nav, key, ms, windowMs = 6000) {
+    const sample = navSampleAt(nav, key, ms, windowMs);
+    if (!sample) return null;
+    const age = ms - sample.t;
+    return [sample.value, age < 1500 ? 0 : -Math.floor(age / 1000)];
   }
 
   // ---- 操船資料與警報 ----
@@ -721,16 +738,25 @@ function coreError(key, params = {}) {
   const ACTIVE_FIRST = { alr: (s) => s.cond === 'A', alf: (s) => s.state !== 'N', ala: (s) => /^[HJLKX]$/.test(s.cond),
     fir: (s) => /^[AX]$/.test(s.cond), wat: (s) => s.cond !== '' && !/^[NV]$/.test(s.cond), dor: (s) => /^[OX]$/.test(s.cond), alc: (s) => s.list.length > 0 };
   const CONNING_TYPES = new Set(['RSA', 'ROR', 'HTD', 'ETL', 'TRC', 'TRD', 'RPM', 'PRC', 'ROT', 'MWV', 'MWD', 'DPT', 'DBT', 'ALR', 'ALF', 'ALA', 'ALC', 'FIR', 'WAT', 'DOR', 'EVE', 'TXT']);
+  // Keep raw repetitions so moving the audio clock can change which reports
+  // belong to the visible window without losing first/last timestamps.
+  function eventsInWindow(events, startMs, endMs) {
+    const rows = [], repeated = new Map();
+    for (const e of events) {
+      if (e.t < startMs || e.t > endMs) continue;
+      if (e.kind !== 'eve' && e.kind !== 'txt') { rows.push(e); continue; }
+      const key = JSON.stringify([e.kind, e.port, e.talker, e.tag, e.text]);
+      const prev = repeated.get(key);
+      if (prev && e.t - prev.last <= 60000) { prev.count++; prev.last = e.t; continue; }
+      const row = { ...e, count: 1, last: e.t };
+      repeated.set(key, row);
+      rows.push(row);
+    }
+    return rows;
+  }
   function conningSeries(records) {
     const values = { rudder: [], order: [], steer: [], telegraph: [], thruster: [], rpm: [], prc: [], rot: [], wind: [], depth: [] }, events = [];
-    const last = new Map(), alfExtra = new Map(), eveLast = new Map(), alcParts = new Map();
-    // 一般事件與文字訊息：60 秒內同一來源、同一代碼與內容的重複併成一列並計次。
-    const repeated = (key, e) => {
-      const prev = eveLast.get(key);
-      if (prev && e.t - prev.last <= 60000) { prev.count++; prev.last = e.t; return; }
-      const row = { ...e, count: 1, last: e.t, prev: null };
-      events.push(row); eveLast.set(key, row);
-    };
+    const last = new Map(), alfExtra = new Map(), alcParts = new Map();
     const num = (v, min, max) => finiteField(v, min, max);
     const signed = (v, side) => { const n = num(v, 0, 180); return n == null ? null : side === 'L' ? -n : side === 'R' ? n : null; };
     // 同一個 key 的狀態變了才記；state 相同（含只是重送）不記。第一次出現：first(state) 為真才記，沒有前一個狀態。
@@ -828,10 +854,10 @@ function coreError(key, params = {}) {
         change(k(f[1] || '', ...middle), { cond: f[n - 3] || '', ack: f[n - 2] || '' },
           { ...base, kind, message: f[1] || '', where: middle.filter(Boolean).join(' '), text: f[n - 1] || '' }, ACTIVE_FIRST[kind]);
       } else if (type === 'EVE') {
-        repeated(k(f[2] || '', f[3] || ''), { ...base, kind: 'eve', tag: f[2] || '', text: f[3] || '' });
+        events.push({ ...base, kind: 'eve', tag: f[2] || '', text: f[3] || '', prev: null });
       } else if (type === 'TXT') {
         // 文字訊息（例如 AIS 的運作狀態）：每句單獨列，不併多句。
-        repeated(k(f[3] || '', f[4] || ''), { ...base, kind: 'txt', tag: f[3] || '', text: f[4] || '' });
+        events.push({ ...base, kind: 'txt', tag: f[3] || '', text: f[4] || '', prev: null });
       } else if (type === 'ALC') {
         // 目前警報清單（定期送）：每筆是製造商代碼、警報代碼、序號、版次，可分數句。收齊才比對，清單內容變了才列。
         const total = +f[1], no = +f[2], count = +f[4], key = k(), items = [];
@@ -856,7 +882,7 @@ function coreError(key, params = {}) {
       if (alerts.length && alerts[alerts.length - 1].t === t) Object.assign(alerts[alerts.length - 1], { n, stale });
       else alerts.push({ t, n, stale });
     }
-    return { values, events, alerts };
+    return { values, events: eventsInWindow(events, -Infinity, Infinity), rawEvents: events, alerts };
   }
 
   function stats(arr) {
@@ -940,7 +966,7 @@ function coreError(key, params = {}) {
   }
 
   function decodeAis(records) {
-    const pos = {}, st = {}, parts = new Map();
+    const pos = {}, st = {}, parts = new Map(), ownFixes = [];
     const ownCount = {};
     for (const r of records) {
       if (!Number.isFinite(r.t) || typeof r.s !== 'string' || !/^!..VD[MO],/.test(r.s) || !checksumOk(r.s)) continue;
@@ -968,6 +994,7 @@ function coreError(key, params = {}) {
       const mt = U(b, 0, 6), mmsi = String(U(b, 8, 30));
       if (+mmsi < 1 || +mmsi > 999999999) continue;
       if (own) ownCount[mmsi] = (ownCount[mmsi] || 0) + 1;
+      const previousCount = pos[mmsi]?.length || 0;
       if ((mt >= 1 && mt <= 3) && b.length >= 168) {
         const lon = I(b, 61, 28) / 600000, lat = I(b, 89, 27) / 600000, hd = U(b, 128, 9);
         const speed = U(b, 50, 10), course = U(b, 116, 12);
@@ -983,13 +1010,17 @@ function coreError(key, params = {}) {
         if (U(b, 38, 2) === 0) d.name = T(b, 40, 120);
         else if (U(b, 38, 2) === 1 && b.length >= 168) Object.assign(d, { A: U(b, 132, 9), B: U(b, 141, 9), C: U(b, 150, 6), D: U(b, 156, 6) });
       }
+      if (own && pos[mmsi]?.length > previousCount) {
+        const point = pos[mmsi][previousCount];
+        ownFixes.push({ mmsi, t: r.t, lat: point[1], lon: point[2], port: r.port, tag: r.s.slice(1, 6) });
+      }
     }
     for (const k of Object.keys(pos)) pos[k].sort((a, c) => a[0] - c[0]);
     const ownMmsi = Object.entries(ownCount).sort((a, c) => c[1] - a[1])[0]?.[0] || null;
-    return { positions: pos, statics: st, ownMmsi };
+    return { positions: pos, statics: st, ownMmsi, ownFixes: ownFixes.filter(r => r.mmsi === ownMmsi).sort((a, b) => a.t - b.t) };
   }
 
-  const api = { classify, indexEntries, recognizedPath, screenPath, configPath, listedPath, parseScreen, parseOldScreen, screenImage, parseJrcConfig, eventPath, parseJrcEvents, jrcEventMeaning, jrcEventLog, checkPath, parseJrcCheck, jrcVersionSentences, vrPort, readAudioRecord, parseAudioRecord, inferRate, parseLog, navSeries, navAt, ALERT_STALE_MS, conningSeries, decodeAis, stats, checksumOk, streamSummary, sourceIndex, sentenceUses };
+  const api = { classify, indexEntries, recognizedPath, screenPath, configPath, listedPath, parseScreen, parseOldScreen, screenImage, parseJrcConfig, eventPath, parseJrcEvents, jrcEventMeaning, jrcEventLog, checkPath, parseJrcCheck, jrcVersionSentences, vrPort, readAudioRecord, parseAudioRecord, inferRate, parseLog, navSeries, navAt, navSampleAt, ALERT_STALE_MS, conningSeries, eventsInWindow, decodeAis, stats, checksumOk, streamSummary, sourceIndex, sentenceUses };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.VDR = api;
 })(typeof self !== 'undefined' ? self : this);

@@ -599,7 +599,9 @@ def validate_layout(value: dict, *, narrow: bool) -> None:
         assert rect["width"] > 100 and rect["height"] > 10
         assert rect["x"] >= -1 and rect["x"] + rect["width"] <= width + 2, value
     if narrow:
-        assert right["y"] >= left["y"] + left["height"] - 2, value
+        upper, lower = (right, left) if width <= 600 else (left, right)
+        assert lower["y"] >= upper["y"] + upper["height"] - 2, value
+        assert len(set(value.get("step_rows", []))) <= 1, value
     else:
         assert left["x"] + left["width"] <= right["x"] + 2, value
         assert abs(left["y"] - right["y"]) <= 30, value
@@ -610,6 +612,7 @@ def layout(page) -> dict:
       const box=id=>{const r=document.querySelector(id).getBoundingClientRect();
         return {x:r.x,y:r.y,width:r.width,height:r.height}};
       return {viewport:innerWidth,document_width:document.documentElement.scrollWidth,
+        step_rows:[...document.querySelectorAll('[data-j]')].map(b=>Math.round(b.getBoundingClientRect().top)),
         navigation:box('#navigationPane'),editor:box('#edpanel'),
         composer:box('#edcomposer'),map:box('#map')};
     }""")

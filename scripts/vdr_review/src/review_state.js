@@ -9,6 +9,41 @@ function parseDateTime(s,tz){
  if(v.getUTCFullYear()!==y||v.getUTCMonth()!==mo-1||v.getUTCDate()!==d||h>23||mi>59||se>59)return null;
  return t-tz*1000;
 }
+// A stamped note is unambiguous across midnight and across workstations.
+// @ anchors a mark to recorded audio. Hand-entered instrument times stay absolute.
+function noteStamp(ms, tz) {
+ const local = new Date(ms + tz * 1000).toISOString().slice(0, -1);
+ const part = n => String(n).padStart(2, '0'), z = Math.abs(tz);
+ const offset = part(Math.floor(z / 3600)) + ':' + part(Math.floor(z / 60) % 60) + (z % 60 ? ':' + part(z % 60) : '');
+ return local + (tz < 0 ? '-' : '+') + offset;
+}
+function eventNotes(text, start, end, tz, correctionMs) {
+ const rows = [], unresolved = [], day = 86400000;
+ const lines = text.split(/\r?\n/).map((line, index) => {
+  const m = /^\s*(@)?(?:(\d{4}-\d{2}-\d{2})[T ])?(\d{1,2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?)(Z|[+-]\d{2}:\d{2}(?::\d{2})?)?(?:\s+(.*))?$/.exec(line);
+  const reject = () => { unresolved.push(index + 1); return line; };
+  if (!m) return /^\s*(?:@|\d{1,2}:|\d{4}-\d{2}-\d{2})/.test(line) ? reject() : line;
+  const [, anchor, date, clock, zone, label = ''] = m;
+  let offset = tz;
+  if (zone === 'Z') offset = 0;
+  else if (zone) {
+   const [h, min, sec = 0] = zone.slice(1).split(':').map(Number);
+   if (h > 14 || min > 59 || sec > 59 || h === 14 && (min || sec)) return reject();
+   offset = (zone[0] === '-' ? -1 : 1) * (h * 3600 + min * 60 + sec);
+  }
+  let stamp = parseDateTime((date || '1970-01-01') + ' ' + clock, offset);
+  if (stamp == null) return reject();
+  const correction = anchor ? correctionMs : 0;
+  if (!date) {
+   stamp += Math.ceil((start - correction - stamp) / day) * day;
+   if (stamp + correction > end || stamp + correction + day <= end) return reject();
+  }
+  rows.push({ t: stamp + correction, label });
+  if (date && zone) return line;
+  return (anchor || '') + noteStamp(stamp, offset) + (label ? ' ' + label : '');
+ });
+ return { rows, unresolved, text: lines.join('\n') };
+}
 function clipCues(cues,dur){
  return cues.filter(c=>Number.isFinite(c.start)&&Number.isFinite(c.end)&&c.end>0&&c.start<dur&&c.end>c.start)
   .map(c=>Object.assign({},c,{start:Math.max(0,c.start),end:Math.min(dur,c.end)}))
@@ -23,6 +58,6 @@ function shiftState(state,shift){
  const out={};for(const [ch,arr] of Object.entries(state||{}))out[ch]=arr.map(c=>({...c,start:c.start+shift,end:c.end+shift}));
  return out;
 }
-const api={parseDateTime,clipCues,validProgress,autoLegacy,shiftState};
+const api={parseDateTime,noteStamp,eventNotes,clipCues,validProgress,autoLegacy,shiftState};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.ReviewState=api;
 })(typeof self!=='undefined'?self:this);
