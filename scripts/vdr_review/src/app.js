@@ -85,7 +85,10 @@ const chPlaces = (ch) => {
 };
 const fmtDur = s => tr(s >= 60 ? 'duration' : 'seconds', { minutes: Math.floor(s / 60), seconds: (s % 60).toFixed(s < 1 ? 3 : 1) });
 // 有正負號的秒差（VDR 時間 − 句內 UTC）；一分鐘以上用分秒。
-const fmtOffset = s => (s < 0 ? '−' : s > 0 ? '+' : '') + (Math.abs(s) >= 60 ? fmtDur(Math.abs(s)) : tr('seconds', { seconds: Math.abs(s).toFixed(2) }));
+const fmtOffset = s => { const a = Math.abs(s), sign = s < 0 ? '−' : s > 0 ? '+' : '';
+  return sign + (a >= 86400 ? tr('days', { days: Math.floor(a / 86400) }) + ' ' + fmtDur(a % 86400) : a >= 60 ? fmtDur(a) : tr('seconds', { seconds: a.toFixed(2) })); };
+// 句內日期是 GPS 週數翻轉（早 1024 週的整數倍）時，顯示與判斷都用扣除後的差。
+const clockRest = (u, s) => u.rollover_weeks ? +(s - u.rollover_weeks * 604800).toFixed(3) : s;
 const CLOCK_WARN_S = 2;
 const errHTML = (m) => '<span class="err">' + esc(m) + '</span>';
 // 設定裡的來源名稱｜設備；JCY-1900 設定為未啟用的另外註明（依目前語言）。
@@ -178,7 +181,7 @@ async function selectEntries(files, { selection = ++S.selection, folderId = null
     first = Math.min(first, arr[0].start); for (const f of arr) last = Math.max(last, f.start + (f.duration - (f.codec === 'aac' ? 1024 / f.rate : 0)) * 1000);
     try {
       // AAC and FURUNO records were already validated while indexing (or in the kept index); only G.726 needs this read.
-      const r = ['aac', 'vorbis', 'pcm', 'ogg', 'mp2'].includes(arr[0].codec) && arr[0].rate ? { rate: arr[0].rate, codec: arr[0].codec } : VDR.readAudioRecord(new Uint8Array(await arr[0].file.arrayBuffer()), c);
+      const r = ['aac', 'vorbis', 'pcm', 'ogg', 'mp2', 'speex'].includes(arr[0].codec) && arr[0].rate ? { rate: arr[0].rate, codec: arr[0].codec } : VDR.readAudioRecord(new Uint8Array(await arr[0].file.arrayBuffer()), c);
       if (selection !== S.selection) return;
       arr.rate = r.rate;
       lines.push(() => esc(tr('audioRow', { channel: chLabel(c, r.rate, true), count: arr.length, codec: r.codec.toUpperCase() })));
@@ -218,7 +221,10 @@ async function selectEntries(files, { selection = ++S.selection, folderId = null
     + (hl.files.screens ? '<br><span class="note">' + esc(tr('hldbScreens', { count: hl.files.screens })) + '</span>' : '');
   // DM100-style export: periods and files; screens are not read.
   const dm = S.cls.dm100;
-  const dm100Lines = () => !dm ? '' : '<br><span class="ok">' + esc(tr('dm100Found', { periods: dm.periods, audio: dm.files.audio, nmea: dm.files.nmea })) + '</span>'
+  const dm100Lines = () => !dm ? '' : '<br><span class="ok">' + esc(tr('dm100Found', { periods: dm.periods, audio: dm.files.audio, nmea: dm.files.nmea,
+      codec: dm.codecs.map((c) => c === 'mp2' ? 'MPEG Layer II' : 'Speex').join('／') || '—' })) + '</span>'
+    + (Object.keys(dm.empty_audio).length ? '<br><span class="warn">' + esc(tr('dm100Empty', { count: Object.values(dm.empty_audio).reduce((a, b) => a + b, 0),
+      list: Object.entries(dm.empty_audio).sort((a, b) => a[0].localeCompare(b[0])).map(([k, n]) => k + ' ' + n).join(tr('conn.sep')) })) + '</span>' : '')
     + (dm.files.screens ? '<br><span class="ok">' + esc(tr('dm100Screens', { count: dm.files.screens, units: [...new Set(S.cls.screens.map((f) => f.unit))].sort().join('、') })) + '</span>' : '');
   const timing = () => dm ? tr('recordTimingDm100', { zone: (TZ >= 0 ? '+' : '') + TZ / 3600, runs: Math.max(...Object.values(dm.alignment).map(r => r.length)),
     off: Math.max(0, ...Object.values(dm.alignment).flat().map(r => r.max_off_s)).toFixed(2) }) : hl ? tr('recordTimingHldb', { zone: (TZ >= 0 ? '+' : '') + TZ / 3600, runs: Math.max(...Object.values(hl.alignment).map(r => r.length)),
@@ -1527,7 +1533,12 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     if (!xs.length) return null;
     return [xs.reduce((a, b) => (a.t > b.t ? a : b)), xs.map((x) => agedValue(tr('conn.wind.' + x.ref,
       { angle: deg3(x.angle), speed: x.speed.toFixed(1) + ' ' + coded('unit', x.unit) }), x, ms)).join(' · '), Infinity]; });
-  if (CV.depth?.length) conningRow('depth', () => tr('conn.row.depth'), (ms) => { const x = latest(CV.depth, ms); return x && [x, tr('conn.depthValue', { value: x.m.toFixed(1) })]; });
+  // 水深依基準分開：換能器下（DPT、DBT）、龍骨下（DBK）、水面下（DBS），有幾種列幾種，各自註明多久前。
+  const depthIndex = new Map(['T', 'K', 'S'].map(ref => [ref, (CV.depth || []).filter(x => x.ref === ref)]).filter(([, l]) => l.length));
+  if (depthIndex.size) conningRow('depth', () => tr('conn.row.depth'), (ms) => {
+    const xs = [...depthIndex.values()].map(l => latest(l, ms)).filter(Boolean);
+    if (!xs.length) return null;
+    return [xs.reduce((a, b) => (a.t > b.t ? a : b)), xs.map((x) => agedValue(tr('conn.depth.' + x.ref, { value: x.m.toFixed(1) }), x, ms)).join(' · '), Infinity]; });
   // 最近一筆的數值與「幾秒前」（超過該列的期限才註明）；沒有資料回 null。
   const conningValue = (row, ms) => {
     const v = row.value(ms);
@@ -1982,10 +1993,12 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   // 差超過 CLOCK_WARN_S 秒時，同來源另有一種句子沒差那麼多＝兩種句子互相矛盾（實例：同一 GP 來源 GGA 與 ZDA 恰差 30 秒）；
   // 都差那麼多＝先確認 VDR 時鐘。差值中途跳動的另外列出時間。
   function clockWarnings(o) {
-    const off = o.utc.filter((u) => Math.abs(u.median_s) > CLOCK_WARN_S), fine = o.utc.find((u) => Math.abs(u.median_s) <= CLOCK_WARN_S), source = sourceLabel(o.port);
+    const rest = (u) => clockRest(u, u.median_s), source = sourceLabel(o.port);
+    const off = o.utc.filter((u) => Math.abs(rest(u)) > CLOCK_WARN_S), fine = o.utc.find((u) => Math.abs(rest(u)) <= CLOCK_WARN_S);
     const p = (key, v) => '<p class="warn">' + esc(tr(key, { source, ...v })) + '</p>';
-    return (fine ? off.map((u) => p('streams.clockSplit', { type: u.type, offset: fmtOffset(u.median_s), other: fine.type, otherOffset: fmtOffset(fine.median_s) })).join('')
-      : off.length ? p('streams.clockWarn', { type: off[0].type, offset: fmtOffset(off[0].median_s) }) : '')
+    return o.utc.filter((u) => u.rollover_weeks).map((u) => p('streams.clockRollover', { type: u.type, weeks: u.rollover_weeks, offset: fmtOffset(rest(u)) })).join('')
+      + (fine ? off.map((u) => p('streams.clockSplit', { type: u.type, offset: fmtOffset(rest(u)), other: fine.type, otherOffset: fmtOffset(rest(fine)) })).join('')
+      : off.length ? p('streams.clockWarn', { type: off[0].type, offset: fmtOffset(rest(off[0])) }) : '')
       + o.utc.filter((u) => u.steps.length).map((u) => p('streams.clockStep', { type: u.type, count: u.steps.length,
         list: u.steps.slice(0, 5).map((x) => fmtDT(x.t).slice(0, 19) + ' ' + fmtOffset(x.delta_s)).join(tr('conn.sep')) + (u.steps.length > 5 ? ' …' : '') })).join('');
   }
@@ -1994,9 +2007,11 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     if (!st || !$('streamList')) return;
     // 錄音時間校正面板：列出 GPS 句子的參考值（RMC、ZDA 優先，再看句數），不自動套用。
     const order = ['RMC', 'ZDA', 'GNS', 'GGA', 'GLL'];
-    const ref = st.nmea.flatMap((o) => o.utc.map((u) => ({ port: o.port, ...u }))).sort((a, b) => order.indexOf(a.type) - order.indexOf(b.type) || b.n - a.n)[0];
+    const ref = st.nmea.flatMap((o) => o.utc.map((u) => ({ port: o.port, ...u })))
+      .sort((a, b) => !!a.rollover_weeks - !!b.rollover_weeks || order.indexOf(a.type) - order.indexOf(b.type) || b.n - a.n)[0];
     $('tcgps').hidden = !ref;
-    $('tcgps').textContent = ref ? tr('streams.gpsRef', { source: sourceLabel(ref.port), type: ref.type, offset: fmtOffset(ref.median_s), count: ref.n })
+    $('tcgps').textContent = ref ? tr('streams.gpsRef', { source: sourceLabel(ref.port), type: ref.type, offset: fmtOffset(clockRest(ref, ref.median_s)), count: ref.n })
+      + (ref.rollover_weeks ? tr('streams.gpsRefRollover', { weeks: ref.rollover_weeks }) : '')
       + (st.nmea.some((o) => o.utc.some((u) => u.steps.length)) ? tr('streams.gpsRefSteps') : '') : '';
     html('streamList', () => {
       const range = (a, b) => { const x = fmtDT(a).slice(0, 19), y = fmtDT(b).slice(0, 19); return x.slice(0, 10) === y.slice(0, 10) ? x + '–' + y.slice(11) : x + '–' + y; };
@@ -2006,8 +2021,8 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
         const uses = o.uses.length ? o.uses.map(u => tr(u === 'datum' && o.datum?.wgs84 ? 'streams.use.datumWgs84' : 'streams.use.' + u)).join('、') : tr('streams.use.none');
         return '<tr><td>' + esc(sourceLabel(o.port)) + '</td><td>' + (c ? esc(confText(c)) : fu && conf ? '<span class="warn">' + esc(tr('streams.notConfigured')) + '</span>' : '') + '</td>'
           + '<td>' + types + (o.unrecognized ? ' · <span class="note">' + esc(tr('streams.unrecognized', { count: o.unrecognized })) + '</span>' : '') + (o.bad_checksum ? ' · <span class="warn">' + esc(tr('streams.badChecksum', { count: o.bad_checksum })) + '</span>' : '') + '</td>'
-          + '<td>' + esc(range(o.first, o.last)) + o.utc.slice(0, 3).map((u) => '<br><small class="note">' + esc(tr('streams.clock', { type: u.type, offset: fmtOffset(u.median_s),
-            low: fmtOffset(u.p05_s), high: fmtOffset(u.p95_s), count: u.n }) + (u.steps.length ? ' · ' + tr('streams.clockStepCount', { count: u.steps.length }) : '')) + '</small>').join('') + '</td><td' + (o.uses.length ? ' class="ok"' : ' class="note"') + '>' + esc(uses) + '</td></tr>';
+          + '<td>' + esc(range(o.first, o.last)) + o.utc.slice(0, 3).map((u) => '<br><small class="note">' + esc(tr('streams.clock', { type: u.type, offset: fmtOffset(clockRest(u, u.median_s)),
+            low: fmtOffset(clockRest(u, u.p05_s)), high: fmtOffset(clockRest(u, u.p95_s)), count: u.n }) + (u.rollover_weeks ? tr('streams.clockRolloverShort', { weeks: u.rollover_weeks }) : '') + (u.resolution_s ? tr('streams.clockWholeSecond') : '') + (u.steps.length ? ' · ' + tr('streams.clockStepCount', { count: u.steps.length }) : '')) + '</small>').join('') + '</td><td' + (o.uses.length ? ' class="ok"' : ' class="note"') + '>' + esc(uses) + '</td></tr>';
       });
       for (const c of conf?.nmea || []) if (!seen.has(c.key)) rows.push('<tr><td>' + esc(sourceLabel(c.port ?? c.key)) + '</td><td>' + esc(confText(c)) + '</td><td colspan="3" class="note">' + esc(tr('streams.noData')) + '</td></tr>');
       // 船位大地基準不是 WGS84 或有偏移量時，地圖上的船位可能偏移，列出來提醒。
@@ -2029,7 +2044,9 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
         + (!fu && st.configError ? '<p class="warn">' + esc(tr('streams.configError', { message: errorText(st.configError) })) + '</p>' : !fu && S.jrcConfig ? '<p class="note">' + esc(tr('streams.jrcConfig', { path: S.jrcConfig.path })) + '</p>' : '')
         + (S.cls.hldb?.config?.lines.length ? '<p class="note">' + esc(tr('streams.hldbLines', { list: S.cls.hldb.config.lines.map((l) => 'Line' + l.line + ' ' + l.name).join(tr('conn.sep')) })) + '</p>' : '')
         + (S.cls.dm100?.config?.audio.length ? '<p class="note">' + esc(tr('streams.dm100Audio', { channels: Object.keys(CHS).length,
-          list: S.cls.dm100.config.audio.map((a) => [a.type || '?', a.input].join(' ') + (a.position ? ' ' + a.position : '') + (a.enabled ? '' : ' ' + tr('channel.off'))).join(tr('conn.sep')) })) + '</p>' : '')
+          list: S.cls.dm100.config.audio.map((a) => (a.type ? a.type + ' ' + a.input : tr('streams.dm100Input', { input: a.input })) + (a.position ? ' ' + a.position : '')
+            + (a.channel != null ? tr('streams.dm100Channel', { channel: a.channel }) : '') + (a.enabled === false ? ' ' + tr('channel.off') : '')).join(tr('conn.sep')) }))
+          + (S.cls.dm100.config.audio.some((a) => a.channel != null) ? esc(tr('streams.dm100ChannelNote')) : '') + '</p>' : '')
         + (versionLines().length ? '<h3>' + esc(tr('streams.versions')) + '</h3><ul>' + versionLines().map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '')
         + (!fu && S.jrcChecks ? '<h3>' + esc(tr('streams.jrcChecks', { count: S.jrcChecks.items.length })) + '</h3>'
           + (S.jrcChecks.items.length ? '<ul>' + [...S.jrcChecks.items].reverse().map((c) => '<li>' + esc(tr('jrccheck.line', { time: fmtDT(c.t).slice(0, 19), summary: checkSummary(c) || '—' }))
@@ -2049,7 +2066,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
           + (ex.serialSkipped ? '<p class="warn">' + esc(tr('streams.serialSkipped', { count: ex.serialSkipped })) + '</p>' : '')
           + (radarErrors.length ? '<p class="warn">' + esc(tr('streams.radarErrors', { count: radarErrors.length, message: errorText(radarErrors[0].error) })) + '</p>' : '')
           + (ex?.unverified ? '<p class="warn">' + esc(tr('streams.unverified', { count: ex.unverified })) + '</p>' : '')
-          + '<p class="note">' + esc(tr('streams.hiddenConfig')) + '</p>' : '')
+          + '<p class="note">' + esc(tr('streams.hiddenConfig')) + '</p>' + (fu.layout === 'split' ? '<p class="note">' + esc(tr('streams.splitPorts')) + '</p>' : '') : '')
         + (sc ? '<h3>' + esc(tr('streams.screens', { count: screenUnits.length })) + '</h3><p>' + screenUnits.map(([member, frames]) => esc(tr('streams.screenUnit',
             { label: screenLabel(frames[0]), source: [member, frames[0].source].filter(Boolean).join('・'), count: frames.length }))).join('、') + '</p>'
           + (sc.reused ? '<p class="note">' + esc(tr('streams.screensReused', { count: sc.reused, total: sc.files })) + '</p>' : '')
@@ -2139,6 +2156,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
         : c.codec === 'pcm' ? '16-bit little-endian PCM read as stored (one mono channel per file); no decoding, no time stretch'
         : c.codec === 'ogg' ? 'Browser WebAudio Ogg Vorbis, one whole mono stream per file decoded at its own sample rate; decoded length must equal the stream\'s final granule position; no time stretch'
         : c.codec === 'mp2' ? 'Built-in MPEG-2 Layer II decoder (ISO/IEC 13818-3 low sampling frequencies, mono): 1152 samples per frame, decoded length must equal frames x 1152; a file that continues the previous file of the same run is decoded after that file\'s last frame (checked by SHA-256) so the synthesis filter carries across the join; output rounded to 16-bit; matched FFmpeg\'s mp2float decoder to about 2e-6 of full scale on observed files; no time stretch'
+        : c.codec === 'speex' ? 'Built-in Speex decoder ported from the libspeex 1.2.1 floating-point decoder (narrowband and wideband, perceptual enhancer on as in libspeex; BSD licence in the About section): raw frames, one byte-aligned packet each; decoded length must equal frames x 320 (wideband) or x 160; a file that continues the previous file of the same run is decoded after that file (checked by SHA-256): the decoder state that never decays is replayed over its earlier frames and its last frames are decoded in full, then discarded; output rounded and clipped to 16-bit as speex_decode_int; differs from FFmpeg\'s decoder where FFmpeg departs from libspeex (for wideband mainly the low-band high-pass filter); no time stretch'
         : 'G.726 3-bit big-endian; decoder reset per 60-second record', decoder_records: c.decoder,
       ...(S.cls.furuno ? { source_format: S.cls.furuno.layout === 'split' ? 'FURUNO per-stream export (one file per content item and 15-second block; 16-bit PCM audio) as observed in real exports of an older FURUNO VDR; not certified for every model or firmware'
           : 'FURUNO Live Player extract (Furuno Format) as observed in VR-7000/7000S exports; not certified for every model or firmware', channel_config: S.cls.channelInfo[ch] || null,
@@ -2146,7 +2164,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
           check_format: S.cls.furuno.check_format, check_list_sha256: S.cls.furuno.check_list_sha256, check_list_metadata: S.cls.furuno.check_list_metadata,
           digital_configs: S.cls.furuno.digital_configs, serial_skipped: S.extras?.serialSkipped,
           audio_alignment: S.cls.furuno.alignment[S.cls.channelInfo[ch]?.member] || null,
-          ...(S.cls.furuno.layout === 'split' ? { layout: 'split', not_in_track: S.cls.furuno.not_in_track } : {}),
+          ...(S.cls.furuno.layout === 'split' ? { layout: 'split', not_in_track: S.cls.furuno.not_in_track, serial_port_rule: S.cls.furuno.serial_port_rule } : {}),
           alignment_rule: S.cls.furuno.layout === 'split' ? 'Within a run of consecutive 15-second blocks, the PCM files are laid end to end by their sample counts, then the run is shifted so that no file starts later than its block time from Track.txt (shift_s). This is an inference, not a manufacturer specification.' : 'Within a run of consecutive 15-second blocks, Ogg Vorbis chunks are laid end to end by their sample counts (one continuous encoder per input pair, cut at Ogg page boundaries), then the run is shifted so that no chunk starts later than its block time from Track.txt (shift_s). Inter-microphone cross-correlation on an observed export agreed with this rule to about 16 ms; it is still an inference, not a manufacturer specification.',
           navigation_timing: 'NMEA sentences use the UTC receive time written on each line of the block\'s serial member.' } } : {}),
       ...(S.cls.hldb ? { source_format: 'HLD-B export (hour folders of 5-minute Ogg Vorbis, NMEA text, screen and settings files with a digest.txt MD5 list) as observed in real exports; not certified for every model or version',
@@ -2158,15 +2176,16 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
           alignment_rule: 'File names give the VDR system time to the second (the NMEA lines use the same clock). Within a run, the files of a channel are laid end to end by their sample counts; the run is shifted so that each file start is as close as possible to the middle of its named second (max_off_s, at most 1 s). A new run starts where that would exceed 1 s, for example after the VDR corrected its clock. This is an inference, not a manufacturer rule.',
           channel_mapping: 'The four files per 5 minutes are the four mixer outputs (Audio 1-4 in the manufacturer\'s playback guide). Which microphones or VHF lines feed each output is not recorded in the files; configured_audio_lines lists the inputs named in the settings file only.',
           navigation_timing: 'Each NMEA line carries minutes and seconds; the hour and date come from the file name.' } } : {}),
-      ...(S.cls.dm100 ? { source_format: 'Per-file export named yymmdd,hhmmss,kind,sequence in date/hour/kind folders (A# MPEG-2 Layer II audio, DD NMEA, R# screens, CF settings) as in an observed Danelec DM100 export layout; not certified for every model or version',
+      ...(S.cls.dm100 ? { source_format: 'Per-file export named yymmdd,hhmmss,kind,sequence in date/hour/kind folders (A# MPEG-2 Layer II or raw Speex audio, DD NMEA, R# screens, CF settings) as in two observed export layouts, one of them a Danelec DM100; not certified for every model or version',
         channel_config: S.cls.channelInfo[ch] || null,
         dm100: { periods: S.cls.dm100.periods, files: S.cls.dm100.files, audio_alignment: S.cls.dm100.alignment[ch] || null, trailing_bytes_per_file: S.cls.dm100.trailing_bytes,
+          codecs: S.cls.dm100.codecs, speex_modes: S.cls.dm100.speex_modes, empty_audio_files_not_used: S.cls.dm100.empty_audio,
           configured_audio_inputs: S.cls.dm100.config ? S.cls.dm100.config.audio : null,
           configured_serials: S.cls.dm100.config ? S.cls.dm100.config.serials.map((x) => ({ port: x.number, name: x.name, equipment: x.equipment })) : null,
           settings_file: S.cls.dm100.config ? S.cls.dm100.config.path : null,
-          alignment_rule: 'File names give the VDR system time to the second. Within a run, the files of a channel are laid end to end by their sample counts (the recorder writes one continuous MPEG stream cut into 5-minute files); the run is shifted so that each file start is as close as possible to the middle of its named second (max_off_s, at most 1 s). A new run starts where that would exceed 1 s. This is an inference, not a manufacturer rule.',
-          channel_mapping: 'Which microphones or VHF inputs are recorded on each channel (A1, A2 ...) is not recorded in the files; configured_audio_inputs lists the inputs in the settings file only.',
-          navigation_timing: 'Each NMEA line takes the time of the "Time :" line above it (VDR system time, about every 0.1 s); CH numbers are the serial ports (com) of the settings file. In an observed export this clock ran about 1 s behind the UTC in RMC sentences.' } } : {}),
+          alignment_rule: 'File names give the VDR system time to the second. Within a run, the files of a channel are laid end to end by their sample counts (the recorder writes one continuous audio stream cut into 5-minute files); the run is shifted so that each file start is as close as possible to the middle of its named second (max_off_s, at most 1 s). A new run starts where that would exceed 1 s. This is an inference, not a manufacturer rule.',
+          channel_mapping: 'Which microphones or VHF inputs are recorded on each channel (A1, A2 ...) is not stated in the files; configured_audio_inputs lists the inputs in the settings file, with the settings file\'s own channel number where it has one (its relation to the A# folders is not documented).',
+          navigation_timing: 'Each NMEA line takes the time of the time line above it (VDR system time): "Time :" to the millisecond about every 0.1 s, or "TIME: ... UTC" to the second only. CH or COM numbers are the serial ports (com) of the settings file. In an observed export this clock ran about 1 s behind the UTC in RMC sentences.' } } : {}),
       ...(!S.cls.furuno && S.jrcConfig ? { jrc_settings: { file: S.jrcConfig.path, model: S.jrcConfig.model, bytes: S.jrcConfig.bytes, sha256: S.jrcConfig.sha256,
         inputs: Object.fromEntries(Object.entries(S.jrcConfig.inputs).filter(([k]) => (k[0] === 'V') === (ch[0] === 'C') && chInputs(ch).includes(+k.slice(1)))),
         note: S.jrcConfig.model === 'JCY-1900'
@@ -2186,7 +2205,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
       timing: 'G.726 uses filename UTC; AAC uses container header UTC; FURUNO uses Track.txt block times with the alignment rule above. Independent clock verification required. Missing intervals are zero-filled, not evidence of silence. An AAC record whose stamp falls 1-4 whole frames (within 10 ms) inside the previous record repeats those frames; it is placed right after the previous record and its repeated lead samples (lead_duplicate_samples in sources) are taken from the previous record, whose copy decoded with full history. Other overlaps: later records overwrite overlapping samples.',
       time_correction: { offset_s: OFS, basis: OFS_BASIS, note: 'corrected display time = source timestamp + offset_s; audio samples unchanged' },
       clock_check: { sources: S.streams.nmea.filter((o) => o.utc.length).map((o) => ({ source: o.port, sentences: o.utc })),
-        rule: 'VDR time minus the UTC carried in the sentence, in seconds: RMC and ZDA with their date, GGA/GNS/GLL time of day on the nearest day; valid fixes with good checksums only, within the navigation read scope. A sentence carries its fix time, so the value also includes the sensor output and transmission delay. Reference for checking the VDR clock; never applied automatically.' },
+        rule: 'VDR time minus the UTC carried in the sentence, in seconds: RMC and ZDA with their date, GGA/GNS/GLL time of day on the nearest day; valid fixes with good checksums only, within the navigation read scope. A sentence carries its fix time, so the value also includes the sensor output and transmission delay. When VDR time is in whole seconds (resolution_s 1), a change must exceed 1.9 s to be listed as a step. A median within one day of a whole multiple of 1024 weeks is a GPS week-number rollover of the sentence date: rollover_weeks gives the weeks and rest_s the difference after removing them. Reference for checking the VDR clock; never applied automatically.' },
       gaps_s: c.qa.gaps, overlaps_s: c.qa.overlaps, rejected_files: c.qa.bad, omitted_channels: S.skippedChannels,
       sources: c.sources, navigation_sources: S.logSources, external_ais_sources: S.csvSources,
       ais_source: { mode: $('aisSource').value, other_mmsi: osel.value || null, used: usedSource(), note: 'VDR-received AIS and GateHouse tracks are kept separate and never merged; vdr-first uses GateHouse only for vessels the VDR did not receive' },
@@ -2212,7 +2231,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
       outStore = VDRStream.createStore({ audio: { [ch]: S.cls.audio[ch] }, W0: startUTC, W1: endUTC,
         // HLD-B decodes a whole 5-minute file at a time (about 13 MB at 22.05 kHz); keep one so each file is decoded once.
         decodeG726: decodeChannel, collectEnvelopes: false,
-        maxCacheBytes: Math.max(4 * 1024 * 1024, ...S.cls.audio[ch].filter((f) => f.codec === 'ogg' || f.codec === 'mp2').map((f) => 2 * f.samples)) });
+        maxCacheBytes: Math.max(4 * 1024 * 1024, ...S.cls.audio[ch].filter((f) => f.codec === 'ogg' || f.codec === 'mp2' || f.codec === 'speex').map((f) => 2 * f.samples)) });
       const c = outStore.channels[ch];
       if (!c) throw uiError('exportNoAudio');
       const rate = c.rate, total = Math.round((endUTC - startUTC) / 1000 * rate);

@@ -1,4 +1,5 @@
-"""DM100-style per-file exports (src/dm100.js) and the MPEG-2 Layer II decoder (src/mp2.js) on generated data."""
+"""DM100-style per-file exports (src/dm100.js), the MPEG-2 Layer II decoder (src/mp2.js) and the Speex decoder
+(src/speex.js) on generated data."""
 from __future__ import annotations
 
 import json
@@ -21,7 +22,7 @@ pytestmark = pytest.mark.skipif(not NODE or not FFMPEG, reason="node and ffmpeg 
 HELPERS = """
 const fs=require('fs'),path=require('path'),nodeCrypto=require('node:crypto');
 global.DSP=require(SRC+'/dsp.js');
-const M=require(SRC+'/mp2.js'),V=require(SRC+'/vdr.js'),D=require(SRC+'/dm100.js'),S=require(SRC+'/stream.js');
+const M=require(SRC+'/mp2.js'),SP=require(SRC+'/speex.js'),V=require(SRC+'/vdr.js'),D=require(SRC+'/dm100.js'),S=require(SRC+'/stream.js');
 const hash=async b=>nodeCrypto.createHash('sha256').update(Buffer.from(b)).digest('hex');
 let reads=0;
 function walk(dir,pre){return fs.readdirSync(dir).sort().flatMap(n=>{const p=path.join(dir,n),st=fs.statSync(p);
@@ -151,7 +152,7 @@ def test_export_is_indexed_with_alignment_continuity_and_settings(made):
     # The settings file in force when recording started: the later of the two, both older than the recording.
     assert c["path"].endswith("/Sys/Cfg/CF/261022,095920,CF,2.xml") and c["files"] == 2
     assert c["serials"] == [{"port": f"c{n}", "number": n, "name": name, "equipment": f"{m} {model}"} for n, name, m, model in DX.SERIALS]
-    assert c["audio"] == [{"input": m, "type": t, "position": p, "enabled": e} for m, t, p, e in DX.AUDIO]
+    assert c["audio"] == [{"input": m, "type": t, "position": p, "enabled": e, "channel": None} for m, t, p, e in DX.AUDIO]
     text = json.dumps(r, ensure_ascii=False)
     assert DX.VESSEL not in text and DX.ENGINEER not in text and "SYNTHETIC COMPANY" not in text and "0000000" not in text
     assert sorted(Path(p).name.split(",")[2] for p in r["skipped"]) == ["CF", "LOG", "OP"]
@@ -240,7 +241,7 @@ def test_other_makers_roots_and_codecs_are_refused(export, tmp_path):
     (hl / "20261023095920_1.ogg").write_bytes(b"OggS")
     assert index_error(export) == "core.vdr.multipleRoots"
     shutil.rmtree(hl)
-    # A recording that is not MPEG (another real export of this layout holds Speex).
+    # A recording that is neither MPEG nor whole Speex frames in one mode.
     spx = next(vdr.rglob("*,A2,6.spx"))
     original = spx.read_bytes()
     spx.write_bytes(b"\x1e\x87\x05" + bytes(500))
@@ -297,3 +298,68 @@ def test_store_decodes_each_file_after_the_previous_files_last_frame(made, tmp_p
         names = sorted((p for p, v in made["files"].items() if v["channel"] == int(ch[1]) and v["index"] < 3), key=lambda p: made["files"][p]["index"])
         assert c["prev"] == [None] + [Path(p).name for p in names[:2]] + [Path(names[2]).name], (ch, c["prev"])
     assert r["changedPrevious"] == "core.stream.hashMismatch"
+
+
+# ---- Speex variant (Danelec DM100) ----
+
+@pytest.fixture(scope="module")
+def made_speex(tmp_path_factory):
+    return DX.make_speex_export(tmp_path_factory.mktemp("dm100spx"))
+
+
+def test_speex_export_is_indexed_with_its_empty_channel_settings_and_data_lines(made_speex):
+    r = index(made_speex["folder"])
+    d = r["dm100"]
+    assert d["periods"] == 5 and d["files"] == {"audio": 20, "nmea": 5, "screens": 0, "settings": 2}
+    assert d["codecs"] == ["speex"] and len(d["speex_modes"]) == 1 and d["speex_modes"][0].endswith(" 52 bytes"), d["speex_modes"]
+    # A4 is 0 bytes in every period: not a channel, counted instead. MPEG trailing bytes do not apply.
+    assert d["empty_audio"] == {"A4": 5} and sorted(r["audio"]) == ["A1", "A2", "A3"] and d["trailing_bytes"] == []
+    for ch in ("A1", "A2", "A3"):
+        files = r["audio"][ch]
+        want = [made_speex["files"][p] for p in sorted((p for p, v in made_speex["files"].items() if v["channel"] == int(ch[1])), key=lambda p: made_speex["files"][p]["index"])]
+        assert [f["samples"] for f in files] == [w["samples"] for w in want] and all(f["codec"] == "speex" and f["rate"] == 16000 for f in files)
+        assert [f["prev"] is not None for f in files] == [False, True, True, True, False]
+        assert [a["files"] for a in d["alignment"][ch]] == [4, 1]
+    # Settings: serial ports under CheckList/DAU, audio inputs with the file's own channel numbers and no enable state;
+    # the empty settings file is not chosen; the AIS section (vessel identity) and the serial number are never read.
+    c = d["config"]
+    assert c["path"].endswith("261021,095920,CF,7000000.xml") and c["files"] == 2
+    assert [(x["port"], x["name"], x["equipment"]) for x in c["serials"]] == [("c3", "Synthetic GPS", "Synthetic Co GPS-1"), ("c5", "Synthetic gyro", "Synthetic Co GY-2")]
+    assert [(x["input"], x["type"], x["position"], x["enabled"], x["channel"]) for x in c["audio"]] == [
+        (1, "", "Bridge port", None, 1), (2, "", "Bridge stbd", None, 1), (5, "", "Wing", None, None), (9, "", "VHF", None, 4)]
+    text = json.dumps(r, ensure_ascii=False)
+    assert DX.VESSEL not in text and DX.SERIAL_NO not in text
+    assert [l["format"] for l in r["logs"]] == ["dm100"] * 5
+
+
+def test_speex_export_data_lines_take_the_whole_second_time_line_above_them(made_speex):
+    path = sorted(Path(made_speex["vdr"]).rglob("*,DD,*.dat"))[0]
+    r = node("""const x=D.parseLog(bytes(P),0,'p');console.log(JSON.stringify({n:x.length,skipped:x.skipped,blocks:x.blocks,
+      ports:[...new Set(x.map(y=>y.port))],first:x.slice(0,3).map(y=>[y.t,y.port,y.s.slice(0,6)])}));""", P=str(path))
+    t0 = int(DX.T0.timestamp() * 1000)
+    assert r["n"] == 80 and r["skipped"] == 1 and r["blocks"] == 40 and r["ports"] == ["c3", "c5"]
+    assert r["first"] == [[t0, "c3", "$GPRMC"], [t0, "c3", "$GPZDA"], [t0, "c5", "$HEHDT"]]
+
+
+def test_speex_recordings_that_are_not_whole_frames_in_one_mode_are_refused(made_speex, tmp_path):
+    folder = tmp_path / "copy"
+    shutil.copytree(made_speex["folder"], folder)
+    spx = next((folder / "VDR").rglob("*,A2,*.spx"))
+    original = spx.read_bytes()
+    for bad in (original[:-7],                                    # cut inside the last frame
+                original[:520] + bytes(52) + original[572:],     # one frame of another mode
+                bytes(range(256)) * 200):                         # not Speex frames at all
+        spx.write_bytes(bad)
+        assert index_error(folder) == "core.dm100.codec"
+    spx.write_bytes(original)
+    assert index(folder)["dm100"]["periods"] == 5
+
+
+def test_speex_kept_index_is_reused(made_speex):
+    r = node("""run(async()=>{
+      const first=await V.indexEntries(listed(DIR),null,{hash});
+      const known=new Map(first.dm100Files.map(f=>[f.path,{sha256:f.sha256,dm100:f.info}]));
+      reads=0; const again=await V.indexEntries(listed(DIR),null,{hash,known});
+      return {reused:again.reused,reads,same:JSON.stringify(again.dm100)===JSON.stringify(first.dm100)};});""", DIR=made_speex["folder"])
+    # 15 recordings, 5 empty recordings and 5 NMEA files are kept; only the chosen settings file is read again.
+    assert r == {"reused": 25, "reads": 1, "same": True}

@@ -1,14 +1,17 @@
 // 檔名為「年月日(6),時分秒(6),種類,序號.副檔名」的分檔匯出（與 Danelec DM100 實例的檔名、資料夾與設定檔格式相同）。
 // 依已觀察的實例實作；格式不符就停止，不猜測，也不代表各機型、各版本都已實機驗證。
 // 結構：…/年月日(8)/時(2)/<種類>/<檔>，每 5 分鐘一組：
-//   A1…A5 .spx：各聲道錄音。實例為 MPEG-2 Layer II（16 kHz 單聲道、32 kbit/s），每檔是連續的完整音框，最後多 4 byte；
-//     另一份實例的 .spx 不是 MPEG（推定為 Speex），尚不支援。
-//   DD .dat：NMEA。每約 100 毫秒一段：「Recv Data!」加二進位資料一行、「Time : 年-月-日 時:分:秒.毫秒」一行，
-//     之後「CH<輸入>:句子」。Time 是 VDR 系統時間（實例中比 RMC 的 UTC 慢約 1 秒）。CH 號碼 ＝ 設定檔 Serial 的 com。
+//   A1…A5 .spx：各聲道錄音。一份實例為 MPEG-2 Layer II（16 kHz 單聲道、32 kbit/s），每檔是連續的完整音框，最後多 4 byte；
+//     另一份（Danelec DM100）是沒有 Ogg 外殼的 Speex 寬頻音框（每框 52 bytes＝窄頻子模式 5＋寬頻子模式 2，20 毫秒），
+//     整檔同一模式、剛好整數框；某聲道的檔全是 0 byte（不使用，列出）。
+//   DD .dat：NMEA。一份實例每約 100 毫秒一段：「Recv Data!」加二進位資料一行、「Time : 年-月-日 時:分:秒.毫秒」一行，
+//     之後「CH<輸入>:句子」；另一份（Data 資料夾）是空行、「TIME:年-月-日 時:分:秒 UTC」（只到秒，一秒數段），之後「COM<輸入>:句子」。
+//     時間是 VDR 系統時間（實例中比 RMC 的 UTC 慢約 1 秒）。CH／COM 號碼 ＝ 設定檔 Serial 的 com。
 //   R1、R2 … .zip：畫面截圖。一個 gzip 成員（實例沒有檔名等欄位、時間欄為 0），解開是 BMP（實例 1680×1050、16 位元）；
 //     其後多 8 bytes：4 bytes 意義不明、4 bytes 是擷取時間不足一秒的毫秒（0–999；檔名的秒加上它，實例相鄰兩張相隔 14.6 秒上下幾毫秒）。
-//   CF .xml：設定，只讀標準串口（Standard 的 Serial com、name、manufacturer、model）
-//     與錄音輸入（Audio 的 Value mic、configtype、position、enable）；其他元素與屬性（含 IMO、船名、公司、人員等）不讀。
+//   CF .xml：設定，只讀串口（Standard 或 DAU 裡的 Serial：com、name、manufacturer、model）
+//     與錄音輸入（Audio 的 Value：mic、configtype、position、enable、channel）；其他元素與屬性（含 AIS 區段的 IMO、船名，
+//     公司、人員、序號等）不讀。
 //     OP .xml（狀態報告）、.log 只列出。
 // 錄音時間：檔名只到秒（VDR 系統時間）。實例中同一聲道依樣本數首尾相接，2 小時內和檔名相差在 0.2 秒內，
 // 所以和 HLD-B 一樣分段首尾相接，再平移到各檔開頭和檔名那一秒的中間最接近。
@@ -22,6 +25,7 @@ function coreError(key, params = {}) {
   return error;
 }
 const mp2 = () => root.VDRMp2 || (typeof module !== 'undefined' && module.exports ? require('./mp2.js') : null);
+const speex = () => root.VDRSpeex || (typeof module !== 'undefined' && module.exports ? require('./speex.js') : null);
 const hldb = () => root.VDRHldb || (typeof module !== 'undefined' && module.exports ? require('./hldb.js') : null);
 
 const NAME_RE = /^(\d{2})(\d{2})(\d{2}),(\d{2})(\d{2})(\d{2}),([A-Z]{1,3})(\d{0,2}),(\d{1,9})\.(spx|dat|zip|xml|log)$/i;
@@ -80,20 +84,20 @@ async function screenImage(frame, digest) {
 }
 function isDm100Path(path) { return !!stampOf(path); }
 
-// NMEA：每段「Time : 年-月-日 時:分:秒.毫秒」之後的「CH<輸入>:句子」。不在任何一段裡的行不讀；
-// 以 CH 開頭但看不懂的行略過並計數（「Recv Data!」那一行含二進位資料，不讀）。
-const TIME_RE = /Time : (\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})\.(\d{3})\r?\n/g;
+// NMEA：每段「Time : 年-月-日 時:分:秒.毫秒」或「TIME:年-月-日 時:分:秒 UTC」之後的「CH<輸入>:句子」或「COM<輸入>:句子」。
+// 不在任何一段裡的行不讀；以 CH／COM 開頭但看不懂的行略過並計數（「Recv Data!」那一行含二進位資料，不讀）。
+const TIME_RE = /(?:Time : |TIME:)(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})(?:\.(\d{3}))?(?: UTC)?\r?\n/g;
 function parseLog(bytes, start, path = '') {
   const text = latin1(bytes), out = [], heads = [];
   let skipped = 0, m;
   TIME_RE.lastIndex = 0;
-  while ((m = TIME_RE.exec(text))) heads.push({ t: strictUtc(+m[1], +m[2], +m[3], +m[4], +m[5], +m[6], +m[7]), from: TIME_RE.lastIndex, at: m.index });
+  while ((m = TIME_RE.exec(text))) heads.push({ t: strictUtc(+m[1], +m[2], +m[3], +m[4], +m[5], +m[6], +(m[7] || 0)), from: TIME_RE.lastIndex, at: m.index });
   heads.forEach((h, i) => {
     const seg = text.slice(h.from, i + 1 < heads.length ? heads[i + 1].at : text.length);
     for (const line of seg.split(/\r?\n/)) {
-      if (!line.startsWith('CH')) continue;
+      if (!line.startsWith('CH') && !line.startsWith('COM')) continue;
       // 8 位元字元（例：度數符號）照收；含控制字元的（實例：某輸入的自有句子帶二進位資料）略過。
-      const x = /^CH(\d{1,3}):([$!][^\x00-\x1f\x7f]{5,})$/.exec(line);
+      const x = /^(?:CH|COM)(\d{1,3}):([$!][^\x00-\x1f\x7f]{5,})$/.exec(line);
       if (!x || h.t == null) { skipped++; continue; }
       out.push({ t: h.t, port: 'c' + +x[1], s: x[2] });
     }
@@ -116,13 +120,15 @@ function decodeText(bytes) {
 function parseConfig(bytes) {
   const text = decodeText(bytes), serials = [], audio = [];
   const section = (name) => { const m = new RegExp('<' + name + '\\b[^>]*>([\\s\\S]*?)</' + name + '>').exec(text); return m ? m[1] : ''; };
-  for (const m of section('Standard').matchAll(/<Serial\b([^>]*)>/g)) {
+  for (const m of (section('Standard') + section('DAU')).matchAll(/<Serial\b([^>]*)>/g)) {
     const a = attrsOf(m[1]), com = /^\d{1,3}$/.test(a.com || '') ? +a.com : null;
     if (com != null) serials.push({ port: 'c' + com, number: com, name: clean(a.name), equipment: [clean(a.manufacturer), clean(a.model)].filter(Boolean).join(' ') });
   }
   for (const m of section('Audio').matchAll(/<Value\b([^>]*)>/g)) {
     const a = attrsOf(m[1]);
-    if (/^\d{1,2}$/.test(a.mic || '')) audio.push({ input: +a.mic, type: clean(a.configtype), position: clean(a.position), enabled: a.enable === '1' });
+    // enable、configtype、channel 不是每份都有：沒寫的不猜（enabled 為 null）。channel 照檔內數字列出，和 A 資料夾的對應沒有記載。
+    if (/^\d{1,2}$/.test(a.mic || '')) audio.push({ input: +a.mic, type: clean(a.configtype), position: clean(a.position),
+      enabled: a.enable == null ? null : a.enable === '1', channel: /^\d{1,2}$/.test(a.channel || '') ? +a.channel : null });
   }
   return { serials: serials.sort((a, b) => a.number - b.number), audio: audio.sort((a, b) => a.input - b.input) };
 }
@@ -142,9 +148,23 @@ function mapLimit(items, limit, fn, onDone) {
 function validKnown(v, type) {
   const d = v?.dm100;
   if (!d || d.type !== type || !/^[0-9a-f]{64}$/.test(v.sha256 || '')) return false;
-  return type !== 'audio' || (Number.isInteger(d.rate) && Number.isSafeInteger(d.samples) && d.samples > 0 && Number.isSafeInteger(d.last_frame) && d.last_frame >= 0
-    && Number.isInteger(d.frame_size) && d.frame_size > 0 && Number.isInteger(d.trailing) && d.trailing >= 0);
+  if (type !== 'audio' || d.empty === true) return true;
+  if (!Number.isInteger(d.rate) || !Number.isSafeInteger(d.samples) || d.samples <= 0) return false;
+  if (d.codec === 'speex') return Number.isSafeInteger(d.frames) && d.frames > 0 && Number.isInteger(d.frame_bytes) && d.frame_bytes > 0 && typeof d.mode === 'string';
+  return d.codec === 'mp2' && Number.isSafeInteger(d.last_frame) && d.last_frame >= 0
+    && Number.isInteger(d.frame_size) && d.frame_size > 0 && Number.isInteger(d.trailing) && d.trailing >= 0;
 }
+// Speex：只收實例那種「整檔同一模式、剛好整數框、沒有頻內訊號或多餘位元」的檔；其他一律當作不認得，
+// 以免把別種資料當成 Speex 解出雜音（任意位元在固定模式下都是合法的 Speex 音框，所以要靠整檔一致來排除）。
+function speexInfo(bytes, path) {
+  let s = null;
+  try { s = speex().scan(bytes, path); } catch (e) { s = null; }
+  const modes = s ? Object.keys(s.submodes || {}) : [];
+  if (!s || !s.frames || modes.length !== 1 || s.trailingBits || bytes.length % s.frames) throw coreError('dm100.codec', { path });
+  return { codec: 'speex', rate: s.rate, samples: s.samples, frames: s.frames, frame_bytes: bytes.length / s.frames, mode: modes[0] };
+}
+const AUDIO_FIELDS = { mp2: ['codec', 'rate', 'samples', 'frames', 'last_frame', 'frame_size', 'trailing'], speex: ['codec', 'rate', 'samples', 'frames', 'frame_bytes', 'mode'] };
+const audioFields = (x) => x.empty ? { empty: true } : Object.fromEntries(AUDIO_FIELDS[x.codec].map((k) => [k, x[k]]));
 async function indexEntries(entries, onProgress, options = {}) {
   const roots = new Set(), records = [], screens = [], configs = [], skipped = [];
   for (const e of entries) {
@@ -163,26 +183,28 @@ async function indexEntries(entries, onProgress, options = {}) {
     if (validKnown(k, r.type)) { reused++; return { sha256: k.sha256, ...k.dm100, reused: true }; }
     if (!r.e.file?.arrayBuffer) throw coreError('dm100.read', { path: r.e.path });
     const buffer = await r.e.file.arrayBuffer(), bytes = new Uint8Array(buffer), info = { type: r.type };
-    if (r.type === 'audio') {
-      if (!M.header(bytes, 0)) throw coreError('dm100.codec', { path: r.e.path });
+    if (r.type === 'audio' && !bytes.length) info.empty = true;
+    else if (r.type === 'audio' && M.header(bytes, 0)) {
       const s = M.scan(bytes, r.e.path);
-      Object.assign(info, { rate: s.rate, samples: s.samples, frames: s.frames, last_frame: s.offsets[s.offsets.length - 1],
+      Object.assign(info, { codec: 'mp2', rate: s.rate, samples: s.samples, frames: s.frames, last_frame: s.offsets[s.offsets.length - 1],
         frame_size: bytes.length - s.trailing - s.offsets[s.offsets.length - 1], trailing: s.trailing });
-    }
+    } else if (r.type === 'audio') Object.assign(info, speexInfo(bytes, r.e.path));
     return { sha256: options.hash ? await options.hash(buffer) : null, ...info, reused: false };
   }, onProgress);
-  const audio = {}, channelInfo = {}, alignment = {}, logs = [], dm100Files = [];
+  const audio = {}, channelInfo = {}, alignment = {}, logs = [], dm100Files = [], emptyAudio = {};
   records.forEach((r, i) => {
-    const x = read[i], info = { type: x.type, ...(x.type === 'audio' ? { rate: x.rate, samples: x.samples, frames: x.frames, last_frame: x.last_frame, frame_size: x.frame_size, trailing: x.trailing } : {}) };
+    const x = read[i], info = { type: x.type, ...(x.type === 'audio' ? audioFields(x) : {}) };
     dm100Files.push({ path: r.e.path, sha256: x.sha256, info });
     const base = { name: r.name, path: r.e.path, file: r.e.file, size: r.e.size ?? r.e.file?.size, ...(x.sha256 ? { sha256: x.sha256 } : {}) };
     if (r.type === 'nmea') { logs.push({ ...base, start: r.t, format: 'dm100' }); return; }
-    (audio[r.kind] ||= []).push({ ...base, nameT: r.t, start: r.t, codec: 'mp2', rate: x.rate, samples: x.samples, duration: x.samples / x.rate,
-      lastFrame: x.last_frame, frameSize: x.frame_size, trailing: x.trailing });
+    // 0 byte 的錄音檔（實例：某聲道整段都是）不使用，按聲道計數列出。
+    if (x.empty) { emptyAudio[r.kind] = (emptyAudio[r.kind] || 0) + 1; return; }
+    (audio[r.kind] ||= []).push({ ...base, nameT: r.t, start: r.t, codec: x.codec, rate: x.rate, samples: x.samples, duration: x.samples / x.rate,
+      ...(x.codec === 'mp2' ? { lastFrame: x.last_frame, frameSize: x.frame_size, trailing: x.trailing } : { frames: x.frames, frameBytes: x.frame_bytes, mode: x.mode }) });
   });
   for (const ch of Object.keys(audio).sort()) {
     const arr = audio[ch].sort((a, b) => a.nameT - b.nameT || a.path.localeCompare(b.path));
-    if (arr.some(f => f.rate !== arr[0].rate)) throw coreError('dm100.mixedRate', { channel: ch });
+    if (arr.some(f => f.rate !== arr[0].rate || f.codec !== arr[0].codec)) throw coreError('dm100.mixedRate', { channel: ch });
     alignment[ch] = hldb().layoutChannel(arr, arr[0].rate);
     // 同一段裡相鄰的檔：解碼時先以前一檔最後一個音框接續濾波器（錄音機本身是一條連續的串流）。
     let k = 0;
@@ -193,7 +215,9 @@ async function indexEntries(entries, onProgress, options = {}) {
   // 設定：用錄音開始時有效的那一份（時間不晚於第一個時段的最後一份；都較晚就用最早的）。只用來標示名稱，讀不出來就不標示。
   let config = null;
   configs.sort((a, b) => a.t - b.t || a.seq - b.seq);
-  const firstPeriod = Math.min(...records.map(r => r.t)), chosen = configs.filter(x => x.t <= firstPeriod).pop() || configs[0];
+  // 0 byte 的設定檔（實例有 2 個）不選。
+  const usable = configs.filter((x) => (x.e.size ?? x.e.file?.size) > 0);
+  const firstPeriod = Math.min(...records.map(r => r.t)), chosen = usable.filter(x => x.t <= firstPeriod).pop() || usable[0];
   if (chosen?.e.file?.arrayBuffer) {
     try { config = { path: chosen.e.path, files: configs.length, ...parseConfig(new Uint8Array(await chosen.e.file.arrayBuffer())) }; }
     catch (e) { config = null; }
@@ -203,7 +227,9 @@ async function indexEntries(entries, onProgress, options = {}) {
   screens.sort((a, b) => a.start - b.start || a.path.localeCompare(b.path));
   return { audio, logs, screens, unsupportedLogs: [], skipped, reused, channelInfo, dm100Files,
     dm100: { periods, files: { audio: records.length - logs.length, nmea: logs.length, screens: screens.length, settings: configs.length },
-      alignment, config, trailing_bytes: [...new Set(Object.values(audio).flat().map(f => f.trailing))].sort((a, b) => a - b) } };
+      alignment, config, empty_audio: emptyAudio, codecs: [...new Set(Object.values(audio).flat().map(f => f.codec))].sort(),
+      speex_modes: [...new Set(Object.values(audio).flat().filter(f => f.codec === 'speex').map(f => f.mode + ' ' + f.frameBytes + ' bytes'))].sort(),
+      trailing_bytes: [...new Set(Object.values(audio).flat().filter(f => f.codec === 'mp2').map(f => f.trailing))].sort((a, b) => a - b) } };
 }
 
 const api = { isDm100Path, isRecordPath, stampOf, parseLog, parseConfig, parseScreen, screenImage, indexEntries };

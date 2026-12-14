@@ -366,7 +366,8 @@ const recs=[
  [4000,'$AGHTD,V,4.0,L,S,N,35.0,10.0,,,77.5,,,T,A,A,,77.0'], [4100,'$AGHTD,V,,,Q,,,,,,,,,,,,,'],
  [5000,'$RCETL,,A,13,20,C,2'], [5100,'$RCETL,,X,13,20,C,2'], [5200,'$RCTRC,1,,V,5.5,D,,B,C'], [5300,'$RCTRD,1,80,P,,V,270'],
  [6000,'$TIROT,25.0,A'], [6100,'$TIROT,30.0,V'], [6200,'$WIMWV,045,R,12.5,M,A'], [6300,'$WIMWV,050,T,9,N,V'],
- [6400,'$WIMWD,120,T,,,15.6,N,8.0,M'], [6500,'$SDDPT,23.4,0.5'], [6600,'$SDDBT,,f,21.0,M,,F'], [6700,'$PFEC,GPatt,1,2,3']]
+ [6400,'$WIMWD,120,T,,,15.6,N,8.0,M'], [6500,'$SDDPT,23.4,0.5'], [6600,'$SDDBT,,f,21.0,M,,F'], [6610,'$SDDBK,,f,14.2,M,,F'], [6620,'$SDDBS,,f,28.6,M,,F'],
+ [6630,'$SDDBK,,f,,M,,F'], [6700,'$PFEC,GPatt,1,2,3']]
  .map(([t,s])=>({t,port:'d9',s:nm(s)}));
 recs.push({t:7000,port:'d9',s:'$TIROT,40.0,A*00'});
 const c=V.conningSeries(recs).values;
@@ -385,7 +386,9 @@ console.log(JSON.stringify(c));
     # Invalid status and a bad checksum are ignored; proprietary sentences are not read.
     assert pick(r["rot"], "t", "rot") == [{"t": 6000, "rot": 25}]
     assert pick(r["wind"], "ref", "angle", "speed", "unit") == [{"ref": "R", "angle": 45, "speed": 12.5, "unit": "M"}, {"ref": "N", "angle": 120, "speed": 8, "unit": "M"}]
-    assert pick(r["depth"], "m", "offset") == [{"m": 23.4, "offset": 0.5}, {"m": 21, "offset": None}]
+    # Each depth keeps its reference: below the transducer (DPT, DBT), keel (DBK) or surface (DBS); a blank value is dropped.
+    assert pick(r["depth"], "m", "offset", "ref") == [{"m": 23.4, "offset": 0.5, "ref": "T"}, {"m": 21, "offset": None, "ref": "T"},
+                                                      {"m": 14.2, "offset": None, "ref": "K"}, {"m": 28.6, "offset": None, "ref": "S"}]
 
 
 def test_conning_events_list_changes_and_alerts_already_active_when_first_seen():
@@ -426,8 +429,8 @@ console.log(JSON.stringify(ev));
 
 
 def test_stream_uses_name_the_conning_and_alert_sentences():
-    r = run_node("console.log(JSON.stringify(['AGRSA','RCETL','RCTRD','TIROT','WIMWD','SDDPT','RAALF','ERFIR','RAEVE','VDVLW','PFEC'].map(t=>V.sentenceUses(t))));")
-    assert r == [["steering"], ["telegraph"], ["thruster"], ["rot"], ["wind"], ["depth"], ["alerts"], ["alerts"], ["events"], [], []]
+    r = run_node("console.log(JSON.stringify(['AGRSA','RCETL','RCTRD','TIROT','WIMWD','SDDPT','SDDBK','SDDBS','RAALF','ERFIR','RAEVE','VDVLW','PFEC'].map(t=>V.sentenceUses(t))));")
+    assert r == [["steering"], ["telegraph"], ["thruster"], ["rot"], ["wind"], ["depth"], ["depth"], ["depth"], ["alerts"], ["alerts"], ["events"], [], []]
 
 
 SCREEN = """

@@ -137,7 +137,7 @@ def test_serial_lines_keep_their_own_utc_receive_time(made):
     other:F.parseSerialText('not a serial line\\n',l.start,'x').skipped};
 });""", DIR=made["folder"])
     t1 = made["block_times_ms"][1]
-    assert r["count"] == 57 and r["start"] == t1   # 45 per-second lines, 11 conning lines, 1 ALR
+    assert r["count"] == 58 and r["start"] == t1   # 45 per-second lines, 12 conning lines, 1 ALR
     # The source is the line tag's letter and number: c = serial channel, d = LAN sensor.
     assert r["first"]["t"] == t1 + 120 and r["first"]["port"] == "c1" and r["first"]["s"].startswith("$GPRMC,")
     assert r["ports"] == ["c1", "c2", "d5", "d9", "d7"]
@@ -381,7 +381,7 @@ def test_block_data_carries_the_alarm_log_and_conning_sentences(made):
     t = made["block_times_ms"]
     assert [(a["t"], a["code"], a["state"], a["block"]) for a in r["alarms"]] == [
         (t[2] + 5000, "I", "active (Indication)", made["block_ids"][2]), (t[4] + 5000, "N", "normal", made["block_ids"][4])]
-    assert r["values"] == {"rudder": 90, "order": 6, "steer": 6, "telegraph": 18, "thruster": 0, "rpm": 0, "prc": 0, "rot": 6, "wind": 12, "depth": 6}
+    assert r["values"] == {"rudder": 90, "order": 6, "steer": 6, "telegraph": 18, "thruster": 0, "rpm": 0, "prc": 0, "rot": 6, "wind": 12, "depth": 12}
     assert r["events"] == [["eve", t[0] + 2040], ["alr", t[1] + 3000], ["alf", t[2] + 3100], ["etl", t[2] + 14600], ["steer", t[3] + 600],
                            ["alr", t[3] + 3000], ["alr", t[4] + 3000], ["alf", t[4] + 3100], ["etl", t[4] + 14700], ["alf", t[5] + 3200]]
 
@@ -425,8 +425,45 @@ console.log(JSON.stringify(V.streamSummary(recs).map(o=>({port:o.port,uses:o.use
     assert gga["type"] == "GGA" and gga["n"] == 240 and gga["steps"] == rmc["steps"]
     assert gga["median_s"] - rmc["median_s"] == pytest.approx(30, abs=0.01)
     assert by[4]["utc"] == [{"type": "ZDA", "n": 240, "median_s": 0.3, "p05_s": 0.3, "p95_s": 0.3, "steps": []}]
-    assert by[5]["utc"] == [{"type": "GLL", "n": 1, "median_s": 0, "p05_s": 0, "p95_s": 0, "steps": []}]
+    assert by[5]["utc"] == [{"type": "GLL", "n": 1, "median_s": 0, "p05_s": 0, "p95_s": 0, "steps": [], "resolution_s": 1}]
     assert by[3]["uses"] == ["position", "sog", "clock"] and by[5]["uses"] == ["clock"]
+
+
+def test_clock_check_reports_a_gps_week_rollover_of_the_sentence_date():
+    # An older receiver whose 10-bit week counter has wrapped dates its sentences 1024 weeks early; the time of day is
+    # right. The median is kept as measured; the weeks and the difference left after removing them are added.
+    r = node("""
+const ck=b=>{let x=0;for(const c of b)x^=c.charCodeAt(0);return x.toString(16).toUpperCase().padStart(2,'0')};
+const S=b=>'$'+b+'*'+ck(b), p=n=>String(n).padStart(2,'0'), W=1024*7*86400000;
+const T0=Date.UTC(2026,9,23,12,0,0), recs=[];
+for(let i=0;i<60;i++){
+  const t=T0+i*1000, u=t+800, d=new Date(u-W), e=new Date(u-W-3*86400000);
+  const hms=p(d.getUTCHours())+p(d.getUTCMinutes())+p(d.getUTCSeconds())+'.'+p(Math.floor(d.getUTCMilliseconds()/10));
+  recs.push({t,port:69,s:S('GPZDA,'+hms+','+p(d.getUTCDate())+','+p(d.getUTCMonth()+1)+','+d.getUTCFullYear()+',00,00')});
+  recs.push({t,port:70,s:S('GPZDA,'+hms+','+p(e.getUTCDate())+','+p(e.getUTCMonth()+1)+','+e.getUTCFullYear()+',00,00')});   // 1024 weeks and 3 days: not a rollover
+}
+console.log(JSON.stringify(V.streamSummary(recs).map(o=>({port:o.port,utc:o.utc}))));""")
+    by = {o["port"]: o["utc"][0] for o in r}
+    weeks = 1024 * 7 * 86400
+    assert by[69] == {"type": "ZDA", "n": 60, "median_s": pytest.approx(weeks - 0.8), "p05_s": pytest.approx(weeks - 0.8),
+                      "p95_s": pytest.approx(weeks - 0.8), "steps": [], "resolution_s": 1, "rollover_weeks": 1024, "rest_s": -0.8}
+    assert "rollover_weeks" not in by[70] and by[70]["median_s"] == pytest.approx(weeks + 3 * 86400 - 0.8)
+
+
+def test_clock_check_with_whole_second_times_ignores_flips_within_one_second():
+    # VDR time in whole seconds: a clock drifting across the half second flips between two offsets 1 s apart (here the
+    # sentence times carry .06 s, as one real GLL source does); that is not a step. A 3 s change is.
+    r = node("""
+const ck=b=>{let x=0;for(const c of b)x^=c.charCodeAt(0);return x.toString(16).toUpperCase().padStart(2,'0')};
+const S=b=>'$'+b+'*'+ck(b), p=n=>String(n).padStart(2,'0');
+const T0=Date.UTC(2026,9,23,12,0,0), recs=[];
+const rmc=(u)=>{const d=new Date(u);return S('GPRMC,'+p(d.getUTCHours())+p(d.getUTCMinutes())+p(d.getUTCSeconds())+'.06,A,2500.000,N,12130.000,E,8.0,45.0,'+p(d.getUTCDate())+p(d.getUTCMonth()+1)+'26,,,A')};
+for(let i=0;i<400;i++){ const t=T0+i*1000, off=i<150?8000:i<250?(i%3?9000:8000):9000; recs.push({t,port:1,s:rmc(t-off)}); }
+for(let i=0;i<200;i++){ const t=T0+i*1000, off=i<100?8000:11000; recs.push({t,port:2,s:rmc(t-off)}); }
+console.log(JSON.stringify(V.streamSummary(recs).map(o=>({port:o.port,utc:o.utc[0]}))));""")
+    by = {o["port"]: o["utc"] for o in r}
+    assert by[1]["resolution_s"] == 1 and by[1]["steps"] == [] and by[1]["p05_s"] == 7.94 and by[1]["p95_s"] == 8.94
+    assert by[2]["resolution_s"] == 1 and [x["delta_s"] for x in by[2]["steps"]] == [3]
 
 
 def test_stream_summary_checks_each_sources_geodetic_datum_against_wgs84():
@@ -479,7 +516,7 @@ def test_radar_frames_and_digital_states_are_read_from_every_block(made):
 });""", DIR=made["folder"])
     t = made["block_times_ms"]
     assert r["blocks"] == [[b, s, True] for b, s in zip(made["block_ids"], t)]
-    assert r["errors"] == [] and r["records"] == [56, 57, 57, 57, 58, 58]   # alerts in blocks 2-6 (see furuno_fixture.serial)
+    assert r["errors"] == [] and r["records"] == [57, 58, 58, 58, 59, 59]   # alerts in blocks 2-6 (see furuno_fixture.serial)
     first, third = r["frames"][0], r["frames"][2]
     assert first[0] == {"member": "radar0_0", "at": 4250, "recv": 5000, "placeholder": False, "active": "yes", "size": [96, 60],
                         "source": "SYN-RADAR.1", "location": "SYNTHETIC X-BAND", "length": len(made["images"]["radar0_0"])}
@@ -589,7 +626,7 @@ def test_damaged_radar_or_input_records_are_reported_and_the_rest_still_reads(ex
     errors:o.errors.map(e=>[e.kind,e.error.i18nKey])}));
 });""", DIR=str(extract))
     by = {o["id"]: o for o in r}
-    assert by[5001]["records"] == 57 and by[5001]["radar"] == [] and by[5001]["digital"] is None
+    assert by[5001]["records"] == 58 and by[5001]["radar"] == [] and by[5001]["digital"] is None
     assert sorted(by[5001]["errors"]) == [["radar", "core.furuno.radar"], ["radar", "core.furuno.radarTime"], ["sporadic", "core.furuno.sporadic"]]
     assert by[5003]["errors"] == [["sporadic", "core.furuno.sporadic"]] and by[5003]["radar"] == ["radar0_0", "radar1_1"]
     assert all(by[b]["errors"] == [] for b in (5000, 5002, 5004, 5005))

@@ -188,16 +188,18 @@ def nmea(sentence: str) -> str:
     return f"{sentence}*{c:02X}"
 
 
-def serial(block_ms: int, *, n: int = 1) -> bytes:
+def serial(block_ms: int, *, n: int = 1, split: bool = False) -> bytes:
     """Per second: RMC on serial 1, HDT on serial 2, rudder RSA on LAN sensor 5; once per block an ETL on
-    LAN sensor 9, which the configuration does not list. Each line carries its own UTC receive time."""
+    LAN sensor 9, which the configuration does not list. Each line carries its own UTC receive time. With split, the
+    serial tags are numbered as in the per-stream exports: main-board channel n is tag 0x40 + n."""
     from datetime import datetime, timezone
     lines = []
 
     def line(t, tag, port, text):
         nonlocal n
         d = datetime.fromtimestamp(t / 1000, timezone.utc)
-        prefix = f"001/10/01/{d:%H/%M/%S}/{t % 1000:03d}/{n:06d}:<{tag}9,{0x100000 + port:x},1>:10:0:0:0"
+        raw = port + 0x40 if split and tag == "c" else port
+        prefix = f"001/10/01/{d:%H/%M/%S}/{t % 1000:03d}/{n:06d}:<{tag}9,{0x100000 + raw:x},1>:10:0:0:0"
         lines.append(f"{prefix}|{d:%d/%m/%Y %H:%M:%S}.{t % 1000:03d} {text}")
         n += 1
 
@@ -224,6 +226,7 @@ def serial(block_ms: int, *, n: int = 1) -> bytes:
     line(block_ms + 2010, "d", 9, nmea("$WIMWV,045.0,R,12.0,M,A"))
     line(block_ms + 2020, "d", 9, nmea("$WIMWD,120.0,T,,,15.6,N,8.0,M"))
     line(block_ms + 2030, "d", 9, nmea("$SDDPT,23.4,0.5"))
+    line(block_ms + 2035, "d", 9, nmea("$SDDBK,,f,15.2,M,,F"))
     line(block_ms + 2040, "d", 9, nmea(f"$RAEVE,{hms}.00,RA0001,SYNTHETIC OPERATION"))
     line(block_ms + 2050, "d", 7, nmea("$VDVLW,100.0,N,5.0,N"))
     alr = {1: "A,V", 3: "A,A", 4: "V,A"}.get(i)
@@ -500,7 +503,7 @@ def make_split_extract(root: Path, *, blocks: int = 5, extra_block: bool = True,
                 if i < blocks:
                     audio.setdefault(member, []).append(name(member))
         files[name("configure")] = config
-        files[name("serial")] = serial(t, n=1 + i * (3 * BLOCK_S + 1))
+        files[name("serial")] = serial(t, n=1 + i * (3 * BLOCK_S + 1), split=True)
         files[name("alarmblock")] = split_alarmblock(t)
         files[name("sporadic")] = sporadic(t)
         files[name("radar0")] = split_radar(t + 12_000, images["radar0"])

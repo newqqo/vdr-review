@@ -282,3 +282,13 @@ def test_pcm_plays_exactly_the_stored_samples_and_a_changed_file_is_refused(expo
     assert r["src"] == {"codec": "pcm", "verified": True, "decoded": True, "furuno": {"block_id": first, "member": "audio2"}}
     assert r["receipt"]["member"] == "audio2" and r["receipt"]["samples"] == made["samples"][0]
     assert r["err"] == "core.stream.hashMismatch"
+
+
+def test_serial_tags_of_per_stream_exports_are_converted_to_settings_channels():
+    # Tag 0x41-0x48 is main-board channel 1-8 and tag 0x01-0x08 interface-board channel 9-16; other tags and LAN sensors
+    # are kept. The packed VR-7000 extract uses the settings numbers directly.
+    line = lambda tag, port: f"001/10/01/00/00/00/000/000001:<{tag}9,{0x100000 + port:x},1>:10:0:0:0|01/10/2026 00:00:00.000 $GPZDA,000000.00,01,10,2026,,"
+    text = "\n".join(line(t, p) for t, p in (("c", 0x41), ("c", 0x48), ("c", 0x03), ("c", 0x08), ("c", 0x09), ("c", 0x49), ("d", 0x41))) + "\n"
+    r = node(f"""const t0=Date.UTC(2026,9,1);
+console.log(JSON.stringify([true,false].map(s=>F.parseSerialText({json.dumps(text)},t0,'p',s).records.map(x=>x.port))));""")
+    assert r == [["c1", "c8", "c11", "c16", "c9", "c73", "d65"], ["c65", "c72", "c3", "c8", "c9", "c73", "d65"]]

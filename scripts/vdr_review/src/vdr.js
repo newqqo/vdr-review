@@ -802,7 +802,7 @@ function coreError(key, params = {}) {
   const ALERT_ON = { alr: (s) => s.cond === 'A', alf: (s) => /^[VSAO]$/.test(s.state), ala: (s) => /^[HJLKX]$/.test(s.cond), fir: (s) => s.cond === 'A' };
   const ACTIVE_FIRST = { alr: (s) => s.cond === 'A', alf: (s) => s.state !== 'N', ala: (s) => /^[HJLKX]$/.test(s.cond),
     fir: (s) => /^[AX]$/.test(s.cond), wat: (s) => s.cond !== '' && !/^[NV]$/.test(s.cond), dor: (s) => /^[OX]$/.test(s.cond), alc: (s) => s.list.length > 0 };
-  const CONNING_TYPES = new Set(['RSA', 'ROR', 'HTD', 'ETL', 'TRC', 'TRD', 'RPM', 'PRC', 'ROT', 'MWV', 'MWD', 'DPT', 'DBT', 'ALR', 'ALF', 'ALA', 'ALC', 'FIR', 'WAT', 'DOR', 'EVE', 'TXT']);
+  const CONNING_TYPES = new Set(['RSA', 'ROR', 'HTD', 'ETL', 'TRC', 'TRD', 'RPM', 'PRC', 'ROT', 'MWV', 'MWD', 'DPT', 'DBT', 'DBS', 'DBK', 'ALR', 'ALF', 'ALA', 'ALC', 'FIR', 'WAT', 'DOR', 'EVE', 'TXT']);
   // Keep raw repetitions so moving the audio clock can change which reports
   // belong to the visible window without losing first/last timestamps.
   function eventsInWindow(events, startMs, endMs) {
@@ -889,10 +889,11 @@ function coreError(key, params = {}) {
         if (angle != null && (ms != null || kn != null)) values.wind.push({ ...base, ref: 'N', angle, speed: ms ?? kn, unit: ms != null ? 'M' : 'N' });
       } else if (type === 'DPT') {
         const m = num(f[1], 0, 12000);
-        if (m != null) values.depth.push({ ...base, m, offset: num(f[2], -100, 100) });
-      } else if (type === 'DBT') {
+        if (m != null) values.depth.push({ ...base, m, offset: num(f[2], -100, 100), ref: 'T' });
+      } else if (type === 'DBT' || type === 'DBS' || type === 'DBK') {
+        // 水深的基準：DBT 換能器下、DBK 龍骨下、DBS 水面下；各自一筆，不互相換算。
         const m = f[4] === 'M' ? num(f[3], 0, 12000) : null;
-        if (m != null) values.depth.push({ ...base, m, offset: null });
+        if (m != null) values.depth.push({ ...base, m, offset: null, ref: type === 'DBT' ? 'T' : type[2] });
       } else if (type === 'ALR') {
         change(k(f[2] || ''), { cond: f[3] || '', ack: f[4] || '' }, { ...base, kind: 'alr', id: f[2] || '', text: f[5] || '' }, ACTIVE_FIRST.alr);
       } else if (type === 'ALF') {
@@ -973,7 +974,7 @@ function coreError(key, params = {}) {
   // 檢查碼不符幾筆。只統計，不解讀內容。uses＝本工具拿這些句子做什麼（對應 navSeries、conningSeries 與 decodeAis）。
   const USES = { GGA: ['position', 'clock'], GNS: ['position', 'clock'], RMC: ['position', 'sog', 'clock'], GLL: ['clock'], VTG: ['sog'], HDT: ['heading'], THS: ['heading'],
     VBW: ['stw'], VHW: ['stw'], ZDA: ['clock'], VDM: ['ais'], VDO: ['ais'], RSA: ['steering'], ROR: ['steering'], HTD: ['steering'],
-    ETL: ['telegraph'], TRC: ['thruster'], TRD: ['thruster'], ROT: ['rot'], MWV: ['wind'], MWD: ['wind'], DPT: ['depth'], DBT: ['depth'],
+    ETL: ['telegraph'], TRC: ['thruster'], TRD: ['thruster'], ROT: ['rot'], MWV: ['wind'], MWD: ['wind'], DPT: ['depth'], DBT: ['depth'], DBS: ['depth'], DBK: ['depth'],
     ALR: ['alerts'], ALF: ['alerts'], ALA: ['alerts'], ALC: ['alerts'], FIR: ['alerts'], WAT: ['alerts'], DOR: ['doors'], EVE: ['events'], TXT: ['events'],
     RPM: ['rpm'], PRC: ['propulsion'], DTM: ['datum'] };
   const sentenceType = (s) => { const m = /^[$!]([A-Z0-9]{1,8})(?=[,*]|$)/.exec(s); return m ? m[1] : null; };
@@ -1031,18 +1032,26 @@ function coreError(key, params = {}) {
   // 跳動：前 30 句與後 30 句的中位數相差超過 CLOCK_STEP_S 秒，且跳動那一句已是新的差值，記一次（最多 20 次）。
   // 實例：JRC 匯出中 VDR 時間與 GPS 句子的差中途跳了約 2 秒，約一小時後又跳回；
   // 另一份匯出的 ZDA 有幾秒偏了 1 秒又回來，窗口太短（5 句）會誤報，所以取 30 句。
-  const CLOCK_STEP_S = 0.9, TIME_ORDER = { RMC: 0, ZDA: 1, GNS: 2, GGA: 3, GLL: 4 };
+  // VDR 時間只到整秒時（resolution_s 1），差值以 1 秒為單位，時鐘慢慢漂移跨過半秒時會在相鄰兩值間來回翻；
+  // 所以門檻再加 1 秒，1 秒以內的變化不列為跳動（實例：Danelec 匯出的差在約 7 小時內從 +8 秒漂到 +9 秒）。
+  // GPS 週數翻轉：舊型接收機的週數計數器（10 位元）歸零後，句內日期早 1024 週（約 19.6 年），時分秒仍正確。
+  // 中位數離 1024 週的整數倍不到一天就記下週數（rollover_weeks）與扣除後的差（rest_s）；實例：FURUNO 匯出一個序列埠的
+  // ZDA 早了恰好 1024 週，扣除後與同來源 GGA 只差 0.2 秒。
+  const CLOCK_STEP_S = 0.9, TIME_ORDER = { RMC: 0, ZDA: 1, GNS: 2, GGA: 3, GLL: 4 }, ROLLOVER_S = 1024 * 7 * 86400;
   function timeCheck(list) {
     list.sort((a, b) => a[0] - b[0]);
     const v = Float64Array.from(list, (x) => x[1]).sort(), q = (p) => +(v[Math.min(v.length - 1, Math.floor(p * v.length))] / 1000).toFixed(3);
     const med = (i, j) => Float64Array.from(list.slice(i, j), (x) => x[1]).sort()[(j - i) >> 1], steps = [];
+    const whole = list.every((x) => x[0] % 1000 === 0), limit = (CLOCK_STEP_S + (whole ? 1 : 0)) * 1000;
     for (let i = 30; i + 30 <= list.length && steps.length < 20; i++) {
       const before = med(i - 30, i), after = med(i, i + 30);
-      if (Math.abs(after - before) > CLOCK_STEP_S * 1000 && Math.abs(list[i][1] - before) > CLOCK_STEP_S * 1000) {
+      if (Math.abs(after - before) > limit && Math.abs(list[i][1] - before) > limit) {
         steps.push({ t: list[i][0], delta_s: +((after - before) / 1000).toFixed(2) }); i += 29;
       }
     }
-    return { n: v.length, median_s: q(0.5), p05_s: q(0.05), p95_s: q(0.95), steps };
+    const out = { n: v.length, median_s: q(0.5), p05_s: q(0.05), p95_s: q(0.95), steps, ...(whole ? { resolution_s: 1 } : {}) }, k = Math.round(out.median_s / ROLLOVER_S);
+    if (k >= 1 && Math.abs(out.median_s - k * ROLLOVER_S) <= 86400) Object.assign(out, { rollover_weeks: 1024 * k, rest_s: +(out.median_s - k * ROLLOVER_S).toFixed(3) });
+    return out;
   }
   function streamSummary(records) {
     const by = new Map();

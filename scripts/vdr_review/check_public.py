@@ -32,6 +32,8 @@ ALLOWED = (
     "scripts/vdr_review/vendor/ffmpeg-g726/LGPL-2.1.txt",
     "scripts/vdr_review/vendor/ffmpeg-g726/NOTICE.md",
     "scripts/vdr_review/vendor/leaflet/LICENSE",
+    "scripts/vdr_review/vendor/speex/COPYING",
+    "scripts/vdr_review/vendor/speex/NOTICE.md",
     "scripts/vdr_review/vendor/leaflet/leaflet.css",
     "scripts/vdr_review/vendor/leaflet/leaflet.js",
     "tests/test_vdr_*.py",

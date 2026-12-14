@@ -348,21 +348,29 @@ function serialPort(prefix) {
   const tag = /<([a-z])\d+,([0-9a-f]{1,8}),\d+>/i.exec(prefix), n = tag ? parseInt(tag[2], 16) - 0x100000 : -1;
   return tag && n >= 0 ? tag[1].toLowerCase() + n : null;
 }
-function parseSerialText(text, blockStart, path) {
-  const out = [], skippedBySource = {}; let skipped = 0;
+// 分檔匯出（較舊機型）的序列標籤編號不是設定編號：0x41–0x48 是主機板（Board Name VR-…）channel 1–8，0x01–0x08 是介面板
+// （IF-…）channel 9–16。依 5 份實例推定：換算後有資料的標籤全都落在設定中啟用的 channel，兩份設定裡沒啟用的 channel（2、4）
+// 也剛好沒有對應標籤（66、68）的資料；不換算時 65–72 全都對不上。其他編號照原樣。VR-7000 抽取資料的標籤就是設定編號，不換算。
+const SPLIT_PORT_RULE = 'Per-stream exports: serial tag 0x41-0x48 is main-board channel 1-8 and tag 0x01-0x08 is interface-board channel 9-16 of the settings; other tags are kept. Inferred from five real exports (every tag with data maps to an active channel, and inactive channels have no data); not a manufacturer specification.';
+function splitPort(port) {
+  const m = /^c(\d+)$/.exec(port || ''), n = m ? +m[1] : 0;
+  return n >= 65 && n <= 72 ? 'c' + (n - 64) : n >= 1 && n <= 8 ? 'c' + (n + 8) : port;
+}
+function parseSerialText(text, blockStart, path, split = false) {
+  const out = [], skippedBySource = {}, portOf = (prefix) => { const p = serialPort(prefix); return split ? splitPort(p) : p; }; let skipped = 0;
   text.split('\n').forEach((raw, i) => {
     const line = raw.replace(/\r$/, '');
     if (!line) return;
     const m = LINE_RE.exec(line);
     if (!m) {
-      const port = serialPort(line.split('|', 1)[0]) || 'unknown';
+      const port = portOf(line.split('|', 1)[0]) || 'unknown';
       skippedBySource[port] = (skippedBySource[port] || 0) + 1;
       skipped++; return;
     }
     const t = strictUtc(+m[4], +m[3], +m[2], +m[5], +m[6], +m[7], +m[8]);
     // 每行時間必須落在本區塊附近；離很遠代表日／月順序或時間欄理解錯了，停止而不是猜。
     if (t == null || t < blockStart - 60000 || t > blockStart + BLOCK_MS + 60000) throw coreError('furuno.serialTime', { path, line: i + 1 });
-    out.push({ t, port: serialPort(m[1]), s: m[9] });
+    out.push({ t, port: portOf(m[1]), s: m[9] });
   });
   return { records: out, skipped, skippedBySource };
 }
@@ -977,7 +985,7 @@ async function indexSplit(entries, onProgress, options) {
   const channelInfo = Object.fromEntries(config.map(c => [c.id, { kind: c.kind, number: c.number, inputs: c.inputs, input: c.input, position: c.position, member: c.member, side: null, mixed: c.mixed }]));
   const furunoFiles = used.map(f => ({ path: f.path, sha256: f.sha256, info: f.info }));
   return { audio, logs, unsupportedLogs: [], skipped, reused, channelInfo, furunoBlocks, furunoFiles,
-    furuno: { layout: 'split', blocks: infos.length, tracks: [...new Set(infos.map(b => b.track))], missing_blocks: [...rows.keys()].filter(id => !blocks.has(id)).length,
+    furuno: { layout: 'split', serial_port_rule: SPLIT_PORT_RULE, blocks: infos.length, tracks: [...new Set(infos.map(b => b.track))], missing_blocks: [...rows.keys()].filter(id => !blocks.has(id)).length,
       not_in_track: notInTrack.size, check_format: check.format, check_list_sha256: check.listHash, check_list_metadata: metadata, digital_configs: digitalConfigs,
       check_file: check.file,
       check_list: check.list ? { files: listed.length, verified_now: verified, reused_from_index: reused, files_covered_in_part: partial.length,
@@ -998,7 +1006,7 @@ async function readSplitBlock(block, digest) {
     const bytes = new Uint8Array(buffer);
     out.sources.push({ file: r.path, bytes: bytes.length, sha256: hash, member: r.member, block_id: block.blockId });
     if (r.member === 'serial') {
-      const p = parseSerialText(latin1(bytes), block.start, r.path);
+      const p = parseSerialText(latin1(bytes), block.start, r.path, true);
       out.records = p.records; out.serialSkipped = p.skipped; out.serialSkippedBySource = p.skippedBySource;
     } else if (r.member === 'alarmblock') {
       if (bytes.length) { const a = parseAlarmText(latin1(bytes), block.start, true); out.alarms = a.alarms; out.alarmSkipped = a.skipped; }
@@ -1095,7 +1103,7 @@ async function radarImage(frame, digest) {
 }
 function clearCaches() { blockCache.clear(); pcmCache.clear(); }
 
-const api = { isFurunoPath, isBlockPath, indexEntries, decodeRecord, parseSerial, parseSerialText, parseTrack, parseCheckList, parseConfig, audioSection,
+const api = { isFurunoPath, isBlockPath, indexEntries, decodeRecord, parseSerial, parseSerialText, splitPort, parseTrack, parseCheckList, parseConfig, audioSection,
   inventory, readInventory, readBlockData, parseAlarmText, parseRadar, parseSporadic, packedTime, digitalTimeline, digitalConfigAt, radarImage, jpegSize,
   readBlock, untar, oggInfo, oggPages, packetsOf, stitch, layoutRun, md5, clearCaches, BLOCK_MS,
   readSplitBlock, parseSplitRadar, parseSplitConfig, parseSplitCheckList, textModeView, checkMd5, pngSize };

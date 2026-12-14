@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / "scripts" / "vdr_review" / "src"
 VENDOR = ROOT / "scripts" / "vdr_review" / "vendor" / "leaflet"
 LGPL = ROOT / "scripts" / "vdr_review" / "vendor" / "ffmpeg-g726" / "LGPL-2.1.txt"
+SPEEX_LICENSE = ROOT / "scripts" / "vdr_review" / "vendor" / "speex" / "COPYING"
 MIT = ROOT / "LICENSE"
 VERSION_FILE = ROOT / "scripts" / "vdr_review" / "VERSION"
 SEMVER = re.compile(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}")
@@ -33,7 +34,7 @@ SITE_FILES = {"index.html", SITE_HTML, PACKAGE_NAME, "version.json"}
 RELEASE_URL = "https://github.com/{repository}/releases/tag/v{version}"
 GITHUB_REMOTE = re.compile(r"(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)([A-Za-z0-9-]+)/([A-Za-z0-9._-]+?)(?:\.git)?/?")
 REPOSITORY = re.compile(r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+")
-MAIN_MODULES = ("i18n.js", "i18n_core.js", "i18n_ui.js", "i18n_editor.js", "i18n_app.js", "furuno.js", "hldb.js", "mp2.js", "dm100.js", "vdr.js", "gatehouse.js", "charts.js", "dsp.js", "review_state.js", "project.js", "media.js", "stream.js", "report.js", "editor.js", "update.js", "local.js", "app.js")
+MAIN_MODULES = ("i18n.js", "i18n_core.js", "i18n_ui.js", "i18n_editor.js", "i18n_app.js", "furuno.js", "hldb.js", "mp2.js", "speex.js", "dm100.js", "vdr.js", "gatehouse.js", "charts.js", "dsp.js", "review_state.js", "project.js", "media.js", "stream.js", "report.js", "editor.js", "update.js", "local.js", "app.js")
 WORKER_MODULES = ("i18n.js", "i18n_core.js", "g726.js", "dsp.js", "worker.js")
 
 
@@ -118,6 +119,7 @@ def build(info: dict | None = None, repo: str | None = None) -> str:
                           ("/*LEAFLET_JS*/", leaflet_js), ("/*APP_JS*/", app_js),
                           ("/*LICENSE_MIT*/", htmllib.escape(read(MIT))),
                           ("/*LICENSE_LGPL*/", htmllib.escape(read(LGPL))),
+                          ("/*LICENSE_SPEEX*/", htmllib.escape(read(SPEEX_LICENSE))),
                           ("/*LICENSE_LEAFLET*/", htmllib.escape(read(VENDOR / "LICENSE")))):
         if html.count(marker) != 1:
             raise ValueError(f"template marker {marker} must appear once")

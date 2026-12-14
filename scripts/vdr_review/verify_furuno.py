@@ -312,7 +312,7 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         assert rows_at_20 == {"舵角": "右 5.0°", "舵令": "右 4.0°（駕駛台）", "操舵模式": "手動",
                               "車鐘（d5）": "指令 —／回應 停車・備車（S/B）（駕駛台）",
                               "車鐘（d9・主機 1）": "指令 海上全速前進（機旁）／回應 半速前進・海上航行（F/A）（駕駛台）",
-                              "轉向率": "左 12.0°/分", "風": "相對風 045°・12.0 m/s · 真風 來自 120°・8.0 m/s", "水深": "換能器下 23.4 m"}, rows_at_20
+                              "轉向率": "左 12.0°/分", "風": "相對風 045°・12.0 m/s · 真風 來自 120°・8.0 m/s", "水深": "換能器下 23.4 m · 龍骨下 15.2 m"}, rows_at_20
         seek(page, t0 + 50000)
         page.wait_for_function("document.querySelector('#conningList').innerText.includes('自動（定向）')", timeout=30000)
         text_at_50 = page.locator("#conningList").inner_text()
@@ -480,6 +480,10 @@ def synthetic_split(browser, html: Path, out: Path) -> dict:
         assert "Alarm｜Serial 03CH No Connection — 003" in events and "Occurrence → Occurrence (ACK done)" in events, events[:600]
         assert "MIC｜MIC M1 Threshold 10 — Value 300" in events, events[:600]
         result["alarm_rows"] = events.count("Serial 03CH No Connection")
+        # The fixture writes main-board serial 1 and 2 as tags 65 and 66, as the real per-stream exports do.
+        page.locator("#streamDetails").evaluate("n => { n.open = true; }")
+        streams = page.locator("#streamList").inner_text()
+        assert "序列埠 1" in streams and "Synthetic GPS" in streams and "序列埠 65" not in streams and "標籤 65–72 是主機板 channel 1–8" in streams, streams[:800]
         reveal_control(page, "#exportWhole")
         with page.expect_download(timeout=120000) as download:
             page.locator("#exportChannel").select_option("M1")
@@ -492,6 +496,7 @@ def synthetic_split(browser, html: Path, out: Path) -> dict:
         assert manifest["channel"] == "M1" and manifest["channel_config"]["input"] == "M1/M2" and manifest["channel_config"]["mixed"] is True
         assert "per-stream" in manifest["source_format"] and manifest["furuno"]["layout"] == "split"
         assert manifest["furuno"]["check_list_md5"]["files"] == 45 and manifest["furuno"]["check_list_md5"]["files_covered_in_part"] == 20
+        assert "0x41-0x48 is main-board channel 1-8" in manifest["furuno"]["serial_port_rule"]
         assert len(manifest["decoder_records"]) == 5 and manifest["zero_filled_samples"] >= 0
         result["export"] = {"entries": len(receipts) + 1, "decoder_records": len(manifest["decoder_records"])}
         assert_bounded(diagnostic(page)["stats"])
