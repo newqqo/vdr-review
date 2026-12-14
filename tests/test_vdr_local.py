@@ -212,3 +212,20 @@ run(async()=>{
   console.log(JSON.stringify([cleared,forgotten,denied,partial]));
 });""")
     assert result == [{"folders": 0, "indexes": 0}, {"folders": 0, "indexes": 0}, True, True]
+
+
+def test_screen_details_are_kept_beside_the_index_and_survive_a_save_without_them():
+    result = node(LOCAL + """
+run(async()=>{
+  const files={'x/audio/202610230900/A1_r.dat':{sha256:'b'.repeat(64)}};
+  const screens={'x/visual/202610230900/D1_000000_X.dat':{size:10,modified:1,sha256:'c'.repeat(64),frame:{recv:1}}};
+  await L.saveIndex('K',{identity:'I',files,screens},100);
+  // The save made right after hashing, before screens are read, must not drop what an earlier load kept.
+  await L.saveIndex('K',{identity:'I',files},200);
+  const kept=await L.getIndex('K',300);
+  await L.saveIndex('K',{identity:'I',files,screens:{}},400);
+  const replaced=await L.getIndex('K',500);
+  console.log(JSON.stringify({kept:Object.keys(kept.screens||{}),files:Object.keys(kept.files).length,replaced:replaced.screens}));
+});""")
+    assert result["kept"] == ["x/visual/202610230900/D1_000000_X.dat"] and result["files"] == 1
+    assert result["replaced"] == {}

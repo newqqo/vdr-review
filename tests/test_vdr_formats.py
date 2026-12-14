@@ -238,6 +238,25 @@ console.log(JSON.stringify({before:near(1003000),after:near(1006000),tie:V.navNe
     assert result["missing"] is None
 
 
+
+def test_parallel_reads_keep_input_order_stay_bounded_and_stop_starting_after_an_error():
+    result = run_node("""
+(async()=>{
+ let active=0,peak=0;const started=[];
+ const wait=ms=>new Promise(r=>setTimeout(r,ms)),progress=[];
+ const out=await V.mapLimit([5,1,4,2,3,0,6,7,8,9],3,async(x,i)=>{started.push(i);active++;peak=Math.max(peak,active);await wait(x*3);active--;return x*10;},(d,t)=>progress.push(d+'/'+t));
+ const seen=[];let error='';
+ try{await V.mapLimit([0,1,2,3,4,5,6,7,8,9],2,async x=>{seen.push(x);await wait(2);if(x===1)throw new Error('bad '+x);return x;});}catch(e){error=e.message;}
+ await wait(30);
+ console.log(JSON.stringify({out,peak,progress:progress.at(-1),count:progress.length,error,seen:seen.length,limit:V.READ_CONCURRENCY,empty:await V.mapLimit([],4,async()=>1)}));
+})();
+""")
+    assert result["out"] == [50, 10, 40, 20, 30, 0, 60, 70, 80, 90]
+    assert result["peak"] == 3 and result["progress"] == "10/10" and result["count"] == 10
+    assert result["error"] == "bad 1" and result["seen"] <= 4     # no new item starts after the failure
+    assert result["limit"] == 8 and result["empty"] == []
+
+
 def test_ais_unavailable_speed_course_heading_stay_null_not_normal_values():
     result = run_node("""
 let b='0'.repeat(168);

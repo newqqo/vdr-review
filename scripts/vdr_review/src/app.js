@@ -117,9 +117,18 @@ function indexFiles(cls) {
   for (const l of cls.logs) files[l.path] = l.furunoBlock ? { sha256: l.sha256, furuno: l.furunoBlock } : { sha256: l.sha256 };
   return files;
 }
+// Screen details kept in the folder index. A tampered or older entry is read again instead.
+const MAX_INDEXED_SCREENS = 50000;
+function validScreenEntry(v) {
+  const r = v && v.frame;
+  return !!r && typeof r === 'object' && /^[0-9a-f]{64}$/.test(v.sha256 || '') && Number.isFinite(v.size) && Number.isFinite(v.modified)
+    && Number.isFinite(r.recv) && (r.time === null || Number.isFinite(r.time)) && r.image && Number.isInteger(r.image.offset)
+    && Number.isInteger(r.image.length) && r.image.offset >= 0 && r.image.length > 0 && r.image.offset + r.image.length <= v.size
+    && typeof r.unit === 'string' && Array.isArray(r.charts) && typeof r.source === 'string' && typeof r.location === 'string';
+}
 async function selectEntries(files, { selection = ++S.selection, folderId = null, restore = null, fresh = false } = {}) {
   S.cls = null; S.cover = null; S.identity = null; S.canLoad = false; S.jrcConfig = null; $('loadbtn').disabled = true;
-  S.entries = files; S.folderId = folderId; S.indexKey = null; S.indexReuse = null;
+  S.entries = files; S.folderId = folderId; S.indexKey = null; S.indexReuse = null; S.indexScreens = null;
   const box = $('dirsum'); box.hidden = false;
   if (!files.length) { box.removeAttribute('aria-busy'); text('dirsum', 'noFiles'); return; }
   box.setAttribute('aria-busy', 'true'); // until the summary below is final
@@ -146,6 +155,7 @@ async function selectEntries(files, { selection = ++S.selection, folderId = null
       if (!f.sha256 && /^[0-9a-f]{64}$/.test(hash || '')) f.sha256 = hash;
     }
     S.indexReuse = { files: Object.keys(cached.files).length, computedAt: cached.computedAt };
+    S.indexScreens = cached.screens && typeof cached.screens === 'object' ? cached.screens : null;
   }
   const ch = Object.keys(S.cls.audio).sort();
   if (!ch.length) { box.removeAttribute('aria-busy'); html('dirsum', () => errHTML(tr('audioNotFound'))); $('loadbtn').disabled = true; return; }
@@ -455,11 +465,12 @@ async function recordingIdentity(cls, onProgress) {
     .filter(f => !f.block || (!seen.has(f.path) && seen.add(f.path)));
   const path = p => { const parts = p.replace(/\\/g, '/').split('/'), i = parts.length - 3; return parts.slice(i > 0 && parts[i - 1].toLowerCase() === 'internal_storage' ? i - 1 : i).join('/'); };
   const inventory = [];
+  const hashes = await VDR.mapLimit(files, VDR.READ_CONCURRENCY,
+    async f => f.sha256 || f.block?.sha256 || sha256(await f.file.arrayBuffer()), onProgress);
   for (let i = 0; i < files.length; i++) {
-    const f = files[i]; if (!f.sha256) f.sha256 = f.block?.sha256 || await sha256(await f.file.arrayBuffer());
+    const f = files[i]; if (!f.sha256) f.sha256 = hashes[i];
     if (f.block) { f.block.sha256 ||= f.sha256; inventory.push([f.rel, f.size ?? f.file.size, f.furunoBlock.time, 'furuno-block', f.sha256]); }
     else inventory.push([path(f.path), f.size ?? f.file.size, f.start, f.codec || 'log', f.sha256]);
-    onProgress(i + 1, files.length);
   }
   for (const f of Object.values(cls.audio).flat().concat(cls.logs)) if (f.block && !f.sha256) f.sha256 = f.block.sha256;
   inventory.sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
@@ -525,17 +536,36 @@ $('loadbtn').onclick = async () => {
     // 圖本身播放到才再讀並核對。讀不出來的檔只記下，不影響錄音。
     S.screens = null;
     if (!S.cls.furuno && S.cls.screens?.length) {
-      const list = S.cls.screens.filter(inScope), screens = { frames: [], errors: [], files: list.length };
-      for (let k = 0; k < list.length; k++) {
-        const f = list[k];
-        if (k % 25 === 0) { text('loadmsg', 'readScreens', { done: k, total: list.length }); bar.style.width = (k / list.length * 100).toFixed(1) + '%'; }
+      const list = S.cls.screens.filter(inScope), screens = { frames: [], errors: [], files: list.length, reused: 0 };
+      // An unchanged screen file (same path, size and modified time, same tool version through the index key) reuses
+      // what was read last time. Showing a frame still reads the file again and checks this SHA-256.
+      const kept = S.indexScreens, read = {};
+      text('loadmsg', 'readScreens', { done: 0, total: list.length });
+      const results = await VDR.mapLimit(list, VDR.READ_CONCURRENCY, async f => {
+        const size = f.size ?? f.file?.size, modified = f.file?.lastModified, hit = kept && Object.hasOwn(kept, f.path) ? kept[f.path] : null;
+        if (validScreenEntry(hit) && hit.size === size && hit.modified === modified) { screens.reused++; return { r: hit.frame, hash: hit.sha256, size, modified }; }
         try {
           const buf = await f.file.arrayBuffer(), hash = await sha256(buf), bytes = new Uint8Array(buf);
           const r = f.legacy ? VDR.parseOldScreen(bytes, f.path, f.start) : VDR.parseScreen(bytes, f.path, f.unit);
-          screens.frames.push({ ...r, vendor: 'jrc', member: f.unit, band: f.band, legacy: !!f.legacy, time: r.time ?? r.recv, noTime: r.time == null, path: f.path, file: f.file, sha256: hash });
-        } catch (e) { if (e.i18nKey === 'core.stream.hashMismatch') throw e; screens.errors.push({ kind: 'radar', error: e, path: f.path }); }
+          return { r, hash, size, modified };
+        } catch (e) { if (e.i18nKey === 'core.stream.hashMismatch') throw e; return { error: e }; }
+      }, (done, total) => {
+        if (done % 25 && done !== total) return;
+        text('loadmsg', 'readScreens', { done, total }); bar.style.width = (done / total * 100).toFixed(1) + '%';
+      });
+      for (let k = 0; k < list.length; k++) {
+        const f = list[k], x = results[k];
+        if (x.error) { screens.errors.push({ kind: 'radar', error: x.error, path: f.path }); continue; }
+        screens.frames.push({ ...x.r, vendor: 'jrc', member: f.unit, band: f.band, legacy: !!f.legacy, time: x.r.time ?? x.r.recv, noTime: x.r.time == null, path: f.path, file: f.file, sha256: x.hash });
+        if (Number.isFinite(x.size) && Number.isFinite(x.modified)) read[f.path] = { size: x.size, modified: x.modified, sha256: x.hash, frame: x.r };
       }
       S.screens = screens;
+      if (S.indexKey) {
+        // Other windows of the same folder keep their entries, up to a bound on browser storage.
+        const merged = { ...(kept || {}), ...read };
+        S.indexScreens = Object.keys(merged).length <= MAX_INDEXED_SCREENS ? merged : read;
+        VDRLocal.saveIndex(S.indexKey, { identity: S.identity, files: indexFiles(S.cls), screens: S.indexScreens }, Date.now()).catch(() => {});
+      }
     }
     S.extras = extras; S.digitalMarks = []; S.eventMarks = [];
     const nav = VDR.navSeries(recs), ais = VDR.decodeAis(recs);
@@ -650,8 +680,10 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   document.body.classList.toggle('editing', em.checked);
   em.onchange = () => { document.body.classList.toggle('editing', em.checked); try { localStorage.setItem('vdrreview:editmode', em.checked ? '1' : '0'); } catch (e) { /* ignore */ } };
 
-  // 本船位置：VDR 所錄本船 AIS（VDO，天線位置）；沒有就用 GPS（GGA/RMC）
-  const ownReports = ais.ownFixes.length < 10 && nav.fixes.length ? nav.fixes : ais.ownFixes;
+  // 本船位置：VDR 所錄本船 AIS（VDO，天線位置）；核聽時段前後 10 分鐘內不到 10 筆就用 GPS（GGA/RMC）。
+  // The navigation read range is about an hour wider than the window; VDO from that hour alone must not decide.
+  const nearWindow = r => r.t >= W0 - 600000 && r.t <= W1 + 600000;
+  const ownReports = ais.ownFixes.filter(nearWindow).length < 10 && nav.fixes.some(nearWindow) ? nav.fixes : ais.ownFixes;
   const own = ownReports.map(r => [r.t, r.lat, r.lon]);
   // The hull model interpolates positions on both sides of a second, so its heading may come from the nearest
   // report up to 3 s either way (1.6.0 used ±2 whole seconds). The ship-state panel still uses past reports only.
@@ -1320,7 +1352,8 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     }
     S.refreshDigitalWindow = (start, end) => {
       digitalNowLast = ''; // A clock change can invalidate a jump even if the state is unchanged.
-      digitalRows = allRows.filter(r => r.time >= start && r.time < end);
+      // The window end is included, as for the event sequence and the JRC event log.
+      digitalRows = allRows.filter(r => r.time >= start && r.time <= end);
       S.digitalMarks = digitalRows.map(r => r.time);
       changed = new Set(digitalRows.map(r => r.id)).size;
       offset = 0;
@@ -1939,6 +1972,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
           + '<p class="note">' + esc(tr('streams.hiddenConfig')) + '</p>' : '')
         + (sc ? '<h3>' + esc(tr('streams.screens', { count: screenUnits.length })) + '</h3><p>' + screenUnits.map(([member, frames]) => esc(tr('streams.screenUnit',
             { label: screenLabel(frames[0]), source: [member, frames[0].source].filter(Boolean).join('・'), count: frames.length }))).join('、') + '</p>'
+          + (sc.reused ? '<p class="note">' + esc(tr('streams.screensReused', { count: sc.reused, total: sc.files })) + '</p>' : '')
           + (sc.errors.length ? '<p class="warn">' + esc(tr('streams.radarErrors', { count: sc.errors.length, message: errorText(sc.errors[0].error) })) + '</p>' : '') : '')
         + (other.size ? '<h3>' + esc(tr('streams.otherFiles')) + '</h3><p>' + [...other].sort((a, b) => b[1] - a[1]).slice(0, 20).map(([k, n]) => esc(tr('streams.otherFolder', { folder: k, count: n }))).join('、') + '</p>'
           + (!fu && (other.has('event') || other.has('test')) ? '<p class="note">' + esc(tr('streams.otherJrc')) + '</p>' : '') : '');
@@ -1997,6 +2031,8 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     return {
       clock: field === 'recv' ? 'received_utc' : 'image_utc',
       fallback: 'received_utc when image timestamp unavailable',
+      // Frame details of unchanged files may come from the browser's folder index; image bytes are read and hash-checked when shown.
+      frames_from_kept_index: S.screens?.reused || 0,
       order: 'last indexed frame at or before corrected playback time',
       units: radarUnits.map(u => {
         // Include the frame carried across the start boundary, even if captured earlier.

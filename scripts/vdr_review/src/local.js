@@ -75,10 +75,12 @@ async function getIndex(key, now) {
   await backend().put('indexes', touched);
   return touched;
 }
-async function saveIndex(key, { identity, files }, now) {
+async function saveIndex(key, { identity, files, screens }, now) {
   if (!key || !files || !Object.keys(files).length || !Object.values(files).every(f => f && HEX64.test(f.sha256 || ''))) return false;
   const previous = await backend().get('indexes', key);
-  await backend().put('indexes', { key, format: FORMAT, identity: identity || null, files,
+  // Screen details are optional; each entry is checked against its own size and modified time when reused.
+  const kept = screens && typeof screens === 'object' ? screens : previous && previous.screens || null;
+  await backend().put('indexes', { key, format: FORMAT, identity: identity || null, files, ...(kept ? { screens: kept } : {}),
     computedAt: previous && previous.computedAt || now, usedAt: now });
   const extra = (await backend().all('indexes')).sort(byUse).slice(MAX_INDEXES);
   for (const record of extra) await backend().delete('indexes', record.key);

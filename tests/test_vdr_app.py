@@ -19,7 +19,7 @@ def test_recording_identity_covers_middle_audio_and_all_logs_but_not_root_name()
     source = (ROOT / "scripts/vdr_review/src/app.js").read_text(encoding="utf-8")
     start = source.index("async function recordingIdentity(")
     end = source.index("\n$('loadbtn').onclick", start)
-    code = """
+    code = "const VDR=require(" + json.dumps((ROOT / "scripts/vdr_review/src/vdr.js").as_posix()) + ");" + """
 const crypto=require('node:crypto');
 const sha256=async data=>crypto.createHash('sha256').update(Buffer.from(data)).digest('hex');
 function file(path,text,start=0,codec='g726'){
@@ -421,3 +421,28 @@ console.log(JSON.stringify({clean:run(false,true,true),kept:run(true,true,true),
     # Loading can be cancelled: nothing is set up until it finishes, so the cancel button stays enabled.
     assert "$('loadcancel').onclick = () => location.reload();" in source
     assert ".filter((n) => n.id !== 'loadcancel')" in source
+
+
+@pytest.mark.skipif(not NODE, reason="node is not installed")
+def test_kept_screen_entries_are_checked_before_reuse_and_own_position_is_chosen_near_the_window():
+    source = (ROOT / "scripts/vdr_review/src/app.js").read_text(encoding="utf-8")
+    start = source.index("const MAX_INDEXED_SCREENS")
+    end = source.index(chr(10) + "}" + chr(10), source.index("function validScreenEntry(")) + 3
+    own_start = source.index("  const nearWindow = r =>")
+    own_end = source.index(chr(10), source.index("  const ownReports =", own_start)) + 1
+    code = source[start:end] + """
+const good={size:100,modified:1,sha256:'a'.repeat(64),frame:{recv:5,time:null,unit:'D1',source:'',location:'',charts:[],image:{offset:44,length:50}}};
+const bad=[null,{...good,sha256:'x'},{...good,modified:NaN},{...good,frame:{...good.frame,image:{offset:44,length:80}}},
+ {...good,frame:{...good.frame,recv:'5'}},{...good,frame:{...good.frame,charts:null}},{...good,frame:null}];
+function choose(vdo,gps){const W0=3600000,W1=W0+600000,ais={ownFixes:vdo},nav={fixes:gps};
+""" + source[own_start:own_end] + """
+ return ownReports===nav.fixes?'gps':'ais';}
+const at=(from,n,step=1000)=>Array.from({length:n},(_,i)=>({t:from+i*step}));
+console.log(JSON.stringify({good:validScreenEntry(good),bad:bad.map(validScreenEntry),
+ hourBefore:choose(at(0,30,10000),at(3000000,2000)),near:choose(at(3300000,30,10000),at(3000000,2000)),noGps:choose(at(0,30),[])}));
+"""
+    result = json.loads(subprocess.run([NODE, "-e", code], check=True, capture_output=True, text=True, encoding="utf-8").stdout)
+    assert result["good"] is True and result["bad"] == [False] * 7
+    # VDO only an hour before the window must not replace GPS that covers it.
+    assert result["hourBefore"] == "gps" and result["near"] == "ais" and result["noGps"] == "ais"
+    assert "digitalRows = allRows.filter(r => r.time >= start && r.time <= end);" in source

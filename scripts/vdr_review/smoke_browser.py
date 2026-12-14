@@ -10,6 +10,7 @@ import base64
 from datetime import datetime
 import hashlib
 import json
+import re
 import shutil
 import struct
 import subprocess
@@ -354,6 +355,9 @@ def check_folder_memory(browser, html: Path, folder: Path) -> dict:
     assert len(folders) == 1 and folders[0]["inputs"]["tz"] == "9" and folders[0]["inputs"]["cname"] == "SYNTHETIC", folders
     # Two AAC records and the log; screens and the settings file stay out of the index and the identity.
     assert len(indexes) == 1 and len(indexes[0]["files"]) == 3 and folders[0]["identity"] == indexes[0]["identity"], indexes
+    # Screen details are kept beside the index, each with its own size and modified time; they never enter the key.
+    screens = indexes[0].get("screens") or {}
+    assert screens and all("/visual/" in path and value["sha256"] and value["size"] > 0 for path, value in screens.items()), screens
 
     # Closing and reopening the page: one click continues, the browser is asked once, nothing is read again.
     page.reload()
@@ -404,6 +408,21 @@ def check_folder_memory(browser, html: Path, folder: Path) -> dict:
     page.wait_for_timeout(300)
     assert page.locator("#loadbtn").is_disabled()
     result["refused_missing_cancelled"] = True
+
+    # Loading the unchanged folder again takes the screen details from the index instead of reading every file.
+    flags(granted=True)
+    page.reload()
+    page.locator("[data-recent='0']").click()
+    page.wait_for_function(settled)
+    page.locator("#loadbtn").click()
+    page.locator("#mainpane").wait_for(state="visible", timeout=60000)
+    page.evaluate("() => { document.getElementById('streamDetails').open = true; }")
+    page.wait_for_function("document.getElementById('streamList').innerText.includes('沿用上次讀取的索引')")
+    reused = re.search(r"其中 (\d+)／(\d+) 張畫面沿用", page.locator("#streamList").inner_text())
+    assert reused and reused[1] == reused[2] == str(len(screens)), reused
+    result["screens_from_index"] = int(reused[1])
+    page.reload()
+    page.locator("#recentFolders").wait_for(state="visible")
 
     # Forget one folder; clearing all case copies also drops folders and indexes.
     flags()

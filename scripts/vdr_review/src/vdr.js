@@ -151,6 +151,22 @@ function coreError(key, params = {}) {
   // onProgress(done, total)：每讀完一個 AAC 記錄回報一次；從光碟讀數千個檔要好幾分鐘，畫面需要進度。
   // options.hash(buffer)：讀檔時順便算 SHA-256，之後算錄音識別碼不必再讀一次。
   // options.known：Map(path → 先前的記錄與 SHA-256)，命中的檔不再讀取；result.reused 為沿用的數量。
+  // Reading files one by one waits on the browser for every file; a few reads at once are about three times
+  // faster on a VDR export. Results keep the input order. After the first error no further item starts.
+  const READ_CONCURRENCY = 8;
+  async function mapLimit(items, limit, fn, onDone) {
+    const out = new Array(items.length);
+    let next = 0, done = 0, failed = false;
+    const worker = async () => {
+      while (!failed && next < items.length) {
+        const i = next++;
+        try { out[i] = await fn(items[i], i); } catch (error) { failed = true; throw error; }
+        onDone?.(++done, items.length);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, worker));
+    return out;
+  }
   async function indexEntries(entries, onProgress, options = {}) {
     const fur = furuno();
     if (fur && entries.some(e => fur.isBlockPath(e.path))) {
@@ -183,7 +199,7 @@ function coreError(key, params = {}) {
       }
     }
     let reused = 0;
-    for (const [k, { e, parts, am }] of modern.entries()) {
+    const records = await mapLimit(modern, READ_CONCURRENCY, async ({ e, am }) => {
       const channel = am[1].toUpperCase();
       let rec = knownAac(options.known, e, channel), hash = rec ? rec.sha256 : null;
       if (rec) reused++;
@@ -194,10 +210,13 @@ function coreError(key, params = {}) {
         if (rec.codec !== 'aac') throw coreError('vdr.aacName', { path: e.path });
         if (options.hash) hash = await options.hash(buffer);
       }
+      return { rec, hash };
+    }, onProgress);
+    for (const [k, { e, parts }] of modern.entries()) {
+      const { rec, hash } = records[k];
       (result.audio[rec.channel] ||= []).push({ start: rec.start, name: parts[parts.length - 1], folder: parts[parts.length - 2],
         path: e.path, file: e.file, size: e.size ?? e.file?.size, codec: 'aac', rate: rec.rate,
         duration: rec.duration, frames: rec.frames, recordedTimestamp: rec.recordedTimestamp, ...(hash ? { sha256: hash } : {}) });
-      onProgress?.(k + 1, modern.length);
     }
     result.reused = reused;
     return sortIndex(result);
@@ -1033,7 +1052,7 @@ function coreError(key, params = {}) {
     return { positions: pos, statics: st, ownMmsi, ownFixes: ownFixes.filter(r => r.mmsi === ownMmsi).sort((a, b) => a.t - b.t) };
   }
 
-  const api = { classify, indexEntries, recognizedPath, screenPath, configPath, listedPath, parseScreen, parseOldScreen, screenImage, parseJrcConfig, eventPath, parseJrcEvents, jrcEventMeaning, jrcEventLog, checkPath, parseJrcCheck, jrcVersionSentences, vrPort, readAudioRecord, parseAudioRecord, inferRate, parseLog, navSeries, navAt, navSampleAt, navNearestAt, ALERT_STALE_MS, conningSeries, eventsInWindow, decodeAis, stats, checksumOk, streamSummary, sourceIndex, sentenceUses };
+  const api = { READ_CONCURRENCY, mapLimit, classify, indexEntries, recognizedPath, screenPath, configPath, listedPath, parseScreen, parseOldScreen, screenImage, parseJrcConfig, eventPath, parseJrcEvents, jrcEventMeaning, jrcEventLog, checkPath, parseJrcCheck, jrcVersionSentences, vrPort, readAudioRecord, parseAudioRecord, inferRate, parseLog, navSeries, navAt, navSampleAt, navNearestAt, ALERT_STALE_MS, conningSeries, eventsInWindow, decodeAis, stats, checksumOk, streamSummary, sourceIndex, sentenceUses };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.VDR = api;
 })(typeof self !== 'undefined' ? self : this);
