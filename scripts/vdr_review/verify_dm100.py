@@ -109,8 +109,13 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         page.locator("#streamDetails").evaluate("n => { n.open = true; }")
         streams = page.locator("#streamList").inner_text()
         for text in ("畫面 R1（R1）5 張", "畫面 R2（R2）4 張", "Synthetic GPS", "Synthetic Co GPS-1", "Synthetic gyro", "Synthetic AIS", "GPRMC", "HEHDT",
-                     "設定檔裡的錄音輸入：MIC 1 驾驶台", "VHF 10 2 未啟用", "共 3 個聲道"):
+                     "設定檔裡的錄音輸入：MIC 1 驾驶台", "VHF 10 2 未啟用", "共 3 個聲道",
+                     # Sentence UTC is the next whole second, the VDR time 50 ms after the second: VDR − UTC = −0.95 s.
+                     "VDR 時間 − RMC 句內 UTC：−0.95秒", "VDR 時間 − GGA 句內 UTC：−0.95秒"):
             assert text in streams, (text, streams[:800])
+        assert "相差" not in streams and "跳動" not in streams, "clock warning on a steady clock"
+        gps = page.locator("#tcgps").text_content()
+        assert gps.startswith("GPS 參考：") and "RMC 句內 UTC 中位數 −0.95秒" in gps and "不自動套用" in gps, gps
         content = page.content()
         assert DX.VESSEL not in content and DX.ENGINEER not in content and "SYNTHETIC COMPANY" not in content, "identity shown"
         result["stream_rows"] = page.locator("#streamList table.streams tbody tr").count()
@@ -133,6 +138,9 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         assert [r["files"] for r in manifest["dm100"]["audio_alignment"]] == [4, 1]
         assert [x["name"] for x in manifest["dm100"]["configured_serials"]] == ["Synthetic GPS", "Synthetic gyro", "Synthetic AIS"]
         assert manifest["dm100"]["settings_file"].endswith("261022,095920,CF,2.xml")
+        clock = manifest["clock_check"]
+        assert [(x["type"], x["median_s"], x["steps"]) for x in clock["sources"][0]["sentences"]] == [("RMC", -0.95, []), ("GGA", -0.95, [])], clock
+        assert "never applied automatically" in clock["rule"]
         units = manifest["screen_selection"]["units"]
         assert len(units) == 2 and sum(len(u["frames"]) for u in units) == 9, units
         recs = manifest["decoder_records"]

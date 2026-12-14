@@ -971,7 +971,7 @@ function coreError(key, params = {}) {
   // 回傳 {positions:{mmsi:[[tMs,lat,lon,sog,cog,hdg|null,own]]}, statics:{mmsi:{name,callsign,A,B,C,D,own}}, ownMmsi}
   // 資料流清單：每個來源（JRC 埠號；FURUNO c＝序列埠、d＝網路感測器）實際收到哪些句子、幾筆、時間範圍、
   // 檢查碼不符幾筆。只統計，不解讀內容。uses＝本工具拿這些句子做什麼（對應 navSeries、conningSeries 與 decodeAis）。
-  const USES = { GGA: ['position'], GNS: ['position'], RMC: ['position', 'sog'], VTG: ['sog'], HDT: ['heading'], THS: ['heading'],
+  const USES = { GGA: ['position', 'clock'], GNS: ['position', 'clock'], RMC: ['position', 'sog', 'clock'], GLL: ['clock'], VTG: ['sog'], HDT: ['heading'], THS: ['heading'],
     VBW: ['stw'], VHW: ['stw'], ZDA: ['clock'], VDM: ['ais'], VDO: ['ais'], RSA: ['steering'], ROR: ['steering'], HTD: ['steering'],
     ETL: ['telegraph'], TRC: ['thruster'], TRD: ['thruster'], ROT: ['rot'], MWV: ['wind'], MWD: ['wind'], DPT: ['depth'], DBT: ['depth'],
     ALR: ['alerts'], ALF: ['alerts'], ALA: ['alerts'], ALC: ['alerts'], FIR: ['alerts'], WAT: ['alerts'], DOR: ['doors'], EVE: ['events'], TXT: ['events'],
@@ -1004,6 +1004,46 @@ function coreError(key, params = {}) {
     }
     return [...out.values()];
   }
+  // 句內的 UTC（衛星定位的時間）。RMC、ZDA 有日期；GGA、GNS、GLL 只有時分秒，日期取最接近 VDR 時間的那一天。
+  // RMC、GLL 要有效（A），GGA、GNS 要有定位。看不懂或檢查碼不符的不算。
+  const TIME_TYPES = new Set(['RMC', 'ZDA', 'GGA', 'GNS', 'GLL']);
+  function sentenceUtc(s, t) {
+    const type = s.slice(3, 6);
+    if (!TIME_TYPES.has(type) || !checksumOk(s)) return null;
+    const f = s.replace(/\*[0-9A-Fa-f]{2}$/, '').split(',');
+    const at = type === 'GLL' ? 5 : 1, tm = /^(\d{2})(\d{2})(\d{2})(?:\.(\d{1,3})\d*)?$/.exec(f[at] || '');
+    if (!tm) return null;
+    const ms = +((tm[4] || '').padEnd(3, '0')), hms = [+tm[1], +tm[2], +tm[3], ms];
+    if (type === 'RMC') {
+      if (f[2] !== 'A' || !/^\d{6}$/.test(f[9] || '')) return null;
+      const yy = +f[9].slice(4, 6);
+      return strictUtc(yy < 80 ? 2000 + yy : 1900 + yy, +f[9].slice(2, 4), +f[9].slice(0, 2), ...hms);
+    }
+    if (type === 'ZDA') return /^\d{4}$/.test(f[4] || '') && /^\d{1,2}$/.test(f[2] || '') && /^\d{1,2}$/.test(f[3] || '') ? strictUtc(+f[4], +f[3], +f[2], ...hms) : null;
+    if (type === 'GLL' && f[6] !== 'A') return null;
+    if (type === 'GGA' && !/^[1-8]$/.test(f[6] || '')) return null;
+    if (type === 'GNS' && !/[ADFPR]/.test(f[6] || '')) return null;
+    const day = new Date(t), x = strictUtc(day.getUTCFullYear(), day.getUTCMonth() + 1, day.getUTCDate(), ...hms);
+    if (x == null) return null;
+    return [x - 86400000, x, x + 86400000].reduce((a, b) => Math.abs(b - t) < Math.abs(a - t) ? b : a);
+  }
+  // VDR 時間減句內 UTC（秒）：句內是定位當時的時間，所以含設備與傳輸的延遲；只作核對 VDR 時鐘的參考，不自動校時。
+  // 跳動：前 30 句與後 30 句的中位數相差超過 CLOCK_STEP_S 秒，且跳動那一句已是新的差值，記一次（最多 20 次）。
+  // 實例：JRC 匯出中 VDR 時間與 GPS 句子的差中途跳了約 2 秒，約一小時後又跳回；
+  // 另一份匯出的 ZDA 有幾秒偏了 1 秒又回來，窗口太短（5 句）會誤報，所以取 30 句。
+  const CLOCK_STEP_S = 0.9, TIME_ORDER = { RMC: 0, ZDA: 1, GNS: 2, GGA: 3, GLL: 4 };
+  function timeCheck(list) {
+    list.sort((a, b) => a[0] - b[0]);
+    const v = Float64Array.from(list, (x) => x[1]).sort(), q = (p) => +(v[Math.min(v.length - 1, Math.floor(p * v.length))] / 1000).toFixed(3);
+    const med = (i, j) => Float64Array.from(list.slice(i, j), (x) => x[1]).sort()[(j - i) >> 1], steps = [];
+    for (let i = 30; i + 30 <= list.length && steps.length < 20; i++) {
+      const before = med(i - 30, i), after = med(i, i + 30);
+      if (Math.abs(after - before) > CLOCK_STEP_S * 1000 && Math.abs(list[i][1] - before) > CLOCK_STEP_S * 1000) {
+        steps.push({ t: list[i][0], delta_s: +((after - before) / 1000).toFixed(2) }); i += 29;
+      }
+    }
+    return { n: v.length, median_s: q(0.5), p05_s: q(0.05), p95_s: q(0.95), steps };
+  }
   function streamSummary(records) {
     const by = new Map();
     for (const r of records) {
@@ -1016,6 +1056,10 @@ function coreError(key, params = {}) {
       if (!type) { o.unrecognized++; continue; }
       o.types.set(type, (o.types.get(type) || 0) + 1);
       if (r.s.includes('*') && !checksumOk(r.s)) o.bad_checksum++;
+      if (type.length === 5 && TIME_TYPES.has(type.slice(2))) {
+        const u = sentenceUtc(r.s, r.t);
+        if (u != null) ((o.utc ||= new Map()).get(type.slice(2)) || o.utc.set(type.slice(2), []).get(type.slice(2))).push([r.t, r.t - u]);
+      }
       if (type.length === 5 && type.endsWith('DTM') && checksumOk(r.s)) {
         // DTM：本地大地基準、緯經度（分）與高度偏移、參考基準。地圖以 WGS84（W84）、無偏移繪製。
         // 檢查碼不符或基準代碼不像代碼（實例：序列線路雜訊混進句子）的不算。
@@ -1027,6 +1071,7 @@ function coreError(key, params = {}) {
       }
     }
     return [...by.values()].map(o => ({ ...o, types: [...o.types].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)),
+      utc: o.utc ? [...o.utc].sort((a, b) => TIME_ORDER[a[0]] - TIME_ORDER[b[0]]).map(([type, list]) => ({ type, ...timeCheck(list) })) : [],
       uses: [...new Set([...o.types.keys()].flatMap(sentenceUses))],
       datum: o.datum ? { local: [...o.datum.local], reference: [...o.datum.reference], offset: o.datum.offset,
         wgs84: [...o.datum.local].every(x => x === 'W84') && [...o.datum.reference].every(x => x === 'W84' || x === '') && !o.datum.offset } : null }))

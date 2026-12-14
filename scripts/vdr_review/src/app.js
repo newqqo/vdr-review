@@ -84,6 +84,9 @@ const chPlaces = (ch) => {
     place: x.enabled === false ? tr('channel.off') : [x.location, x.comment, x.model].filter(Boolean).join(' ') || '—' })).join(tr('channel.listSep'));
 };
 const fmtDur = s => tr(s >= 60 ? 'duration' : 'seconds', { minutes: Math.floor(s / 60), seconds: (s % 60).toFixed(s < 1 ? 3 : 1) });
+// 有正負號的秒差（VDR 時間 − 句內 UTC）；一分鐘以上用分秒。
+const fmtOffset = s => (s < 0 ? '−' : s > 0 ? '+' : '') + (Math.abs(s) >= 60 ? fmtDur(Math.abs(s)) : tr('seconds', { seconds: Math.abs(s).toFixed(2) }));
+const CLOCK_WARN_S = 2;
 const errHTML = (m) => '<span class="err">' + esc(m) + '</span>';
 // 設定裡的來源名稱｜設備；JCY-1900 設定為未啟用的另外註明（依目前語言）。
 const confText = (c) => [[c.name, c.off ? tr('channel.off') : ''].filter(Boolean).join(' '), c.equipment].filter(Boolean).join('｜');
@@ -1975,9 +1978,26 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
 
   // ---- 本聲道資料狀況（缺漏／重疊／異常檔）----
   // ---- 資料流清單：每個資料來源收到什麼、本工具用了哪些；沒解讀的也列出來，不讓人以為不存在 ----
+  // 時鐘核對的提醒。句內時間是定位時刻，通常一秒內送到 VDR：
+  // 差超過 CLOCK_WARN_S 秒時，同來源另有一種句子沒差那麼多＝兩種句子互相矛盾（實例：同一 GP 來源 GGA 與 ZDA 恰差 30 秒）；
+  // 都差那麼多＝先確認 VDR 時鐘。差值中途跳動的另外列出時間。
+  function clockWarnings(o) {
+    const off = o.utc.filter((u) => Math.abs(u.median_s) > CLOCK_WARN_S), fine = o.utc.find((u) => Math.abs(u.median_s) <= CLOCK_WARN_S), source = sourceLabel(o.port);
+    const p = (key, v) => '<p class="warn">' + esc(tr(key, { source, ...v })) + '</p>';
+    return (fine ? off.map((u) => p('streams.clockSplit', { type: u.type, offset: fmtOffset(u.median_s), other: fine.type, otherOffset: fmtOffset(fine.median_s) })).join('')
+      : off.length ? p('streams.clockWarn', { type: off[0].type, offset: fmtOffset(off[0].median_s) }) : '')
+      + o.utc.filter((u) => u.steps.length).map((u) => p('streams.clockStep', { type: u.type, count: u.steps.length,
+        list: u.steps.slice(0, 5).map((x) => fmtDT(x.t).slice(0, 19) + ' ' + fmtOffset(x.delta_s)).join(tr('conn.sep')) + (u.steps.length > 5 ? ' …' : '') })).join('');
+  }
   function renderStreams() {
     const st = S.streams, fu = S.cls.furuno, conf = st?.config;
     if (!st || !$('streamList')) return;
+    // 錄音時間校正面板：列出 GPS 句子的參考值（RMC、ZDA 優先，再看句數），不自動套用。
+    const order = ['RMC', 'ZDA', 'GNS', 'GGA', 'GLL'];
+    const ref = st.nmea.flatMap((o) => o.utc.map((u) => ({ port: o.port, ...u }))).sort((a, b) => order.indexOf(a.type) - order.indexOf(b.type) || b.n - a.n)[0];
+    $('tcgps').hidden = !ref;
+    $('tcgps').textContent = ref ? tr('streams.gpsRef', { source: sourceLabel(ref.port), type: ref.type, offset: fmtOffset(ref.median_s), count: ref.n })
+      + (st.nmea.some((o) => o.utc.some((u) => u.steps.length)) ? tr('streams.gpsRefSteps') : '') : '';
     html('streamList', () => {
       const range = (a, b) => { const x = fmtDT(a).slice(0, 19), y = fmtDT(b).slice(0, 19); return x.slice(0, 10) === y.slice(0, 10) ? x + '–' + y.slice(11) : x + '–' + y; };
       const configured = new Map((conf?.nmea || []).map(c => [c.key, c])), seen = new Set(st.nmea.map(o => String(o.port)));
@@ -1986,12 +2006,14 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
         const uses = o.uses.length ? o.uses.map(u => tr(u === 'datum' && o.datum?.wgs84 ? 'streams.use.datumWgs84' : 'streams.use.' + u)).join('、') : tr('streams.use.none');
         return '<tr><td>' + esc(sourceLabel(o.port)) + '</td><td>' + (c ? esc(confText(c)) : fu && conf ? '<span class="warn">' + esc(tr('streams.notConfigured')) + '</span>' : '') + '</td>'
           + '<td>' + types + (o.unrecognized ? ' · <span class="note">' + esc(tr('streams.unrecognized', { count: o.unrecognized })) + '</span>' : '') + (o.bad_checksum ? ' · <span class="warn">' + esc(tr('streams.badChecksum', { count: o.bad_checksum })) + '</span>' : '') + '</td>'
-          + '<td>' + esc(range(o.first, o.last)) + '</td><td' + (o.uses.length ? ' class="ok"' : ' class="note"') + '>' + esc(uses) + '</td></tr>';
+          + '<td>' + esc(range(o.first, o.last)) + o.utc.slice(0, 3).map((u) => '<br><small class="note">' + esc(tr('streams.clock', { type: u.type, offset: fmtOffset(u.median_s),
+            low: fmtOffset(u.p05_s), high: fmtOffset(u.p95_s), count: u.n }) + (u.steps.length ? ' · ' + tr('streams.clockStepCount', { count: u.steps.length }) : '')) + '</small>').join('') + '</td><td' + (o.uses.length ? ' class="ok"' : ' class="note"') + '>' + esc(uses) + '</td></tr>';
       });
       for (const c of conf?.nmea || []) if (!seen.has(c.key)) rows.push('<tr><td>' + esc(sourceLabel(c.port ?? c.key)) + '</td><td>' + esc(confText(c)) + '</td><td colspan="3" class="note">' + esc(tr('streams.noData')) + '</td></tr>');
       // 船位大地基準不是 WGS84 或有偏移量時，地圖上的船位可能偏移，列出來提醒。
       const datumWarn = st.nmea.filter(o => o.datum && !o.datum.wgs84).map(o => '<p class="warn">' + esc(tr('streams.datumWarn', { source: sourceLabel(o.port),
-        datum: [...new Set([...o.datum.local, ...o.datum.reference])].filter(Boolean).join('／') || '?', offset: o.datum.offset ? tr('streams.datumOffset') : '' })) + '</p>').join('');
+        datum: [...new Set([...o.datum.local, ...o.datum.reference])].filter(Boolean).join('／') || '?', offset: o.datum.offset ? tr('streams.datumOffset') : '' })) + '</p>').join('')
+        + st.nmea.map(clockWarnings).join('');
       const count = (items) => { const by = new Map(); for (const i of items) by.set(i.category || '—', (by.get(i.category || '—') || 0) + 1); return [...by].map(([k, n]) => esc(k) + ' ' + n).join('、'); };
       const list = (items, line) => items.length ? '<details><summary class="note">' + esc(tr('streams.showItems', { count: items.length })) + '</summary><ul>' + items.slice(0, 500).map(i => '<li>' + line(i) + '</li>').join('') + '</ul></details>' : '';
       const members = fu ? Object.entries(fu.members || {}).sort((a, b) => a[0].localeCompare(b[0])) : [];
@@ -2163,6 +2185,8 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
       navigation_scope: 'Navigation sources cover the loaded review window with a 70-minute guard for clock correction and alert history. This does not establish coverage for an entire-source audio export.',
       timing: 'G.726 uses filename UTC; AAC uses container header UTC; FURUNO uses Track.txt block times with the alignment rule above. Independent clock verification required. Missing intervals are zero-filled, not evidence of silence. An AAC record whose stamp falls 1-4 whole frames (within 10 ms) inside the previous record repeats those frames; it is placed right after the previous record and its repeated lead samples (lead_duplicate_samples in sources) are taken from the previous record, whose copy decoded with full history. Other overlaps: later records overwrite overlapping samples.',
       time_correction: { offset_s: OFS, basis: OFS_BASIS, note: 'corrected display time = source timestamp + offset_s; audio samples unchanged' },
+      clock_check: { sources: S.streams.nmea.filter((o) => o.utc.length).map((o) => ({ source: o.port, sentences: o.utc })),
+        rule: 'VDR time minus the UTC carried in the sentence, in seconds: RMC and ZDA with their date, GGA/GNS/GLL time of day on the nearest day; valid fixes with good checksums only, within the navigation read scope. A sentence carries its fix time, so the value also includes the sensor output and transmission delay. Reference for checking the VDR clock; never applied automatically.' },
       gaps_s: c.qa.gaps, overlaps_s: c.qa.overlaps, rejected_files: c.qa.bad, omitted_channels: S.skippedChannels,
       sources: c.sources, navigation_sources: S.logSources, external_ais_sources: S.csvSources,
       ais_source: { mode: $('aisSource').value, other_mmsi: osel.value || null, used: usedSource(), note: 'VDR-received AIS and GateHouse tracks are kept separate and never merged; vdr-first uses GateHouse only for vessels the VDR did not receive' },

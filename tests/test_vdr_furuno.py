@@ -3,6 +3,7 @@ import gzip
 import hashlib
 import io
 import json
+from datetime import datetime, timezone
 import shutil
 import struct
 import subprocess
@@ -348,7 +349,7 @@ def test_stream_list_combines_the_configured_inputs_with_what_actually_arrived(m
     assert r["members"] == {n: 6 for n in ("alarmblock", "audio0", "audio1", "configure", "radar0_0", "radar1_1", "serial", "sporadic", "vdr_version")}
     by = {o["port"]: o for o in r["summary"]}
     assert list(by) == ["c1", "c2", "d5", "d7", "d9"] and all(o["bad"] == 0 for o in by.values())
-    assert by["c1"]["types"] == [["GPRMC", 90]] and by["c1"]["uses"] == ["position", "sog"]
+    assert by["c1"]["types"] == [["GPRMC", 90]] and by["c1"]["uses"] == ["position", "sog", "clock"]
     assert by["c2"]["types"] == [["HEHDT", 90]] and by["c2"]["uses"] == ["heading"]
     assert by["d5"]["types"] == [["AGRSA", 90], ["AGHTD", 6], ["AGROR", 6], ["RCETL", 6]] and by["d5"]["uses"] == ["steering", "telegraph"]
     assert by["d9"]["types"][:2] == [["RCETL", 12], ["RAEVE", 6]] and by["d9"]["uses"] == ["telegraph", "rot", "wind", "depth", "events", "alerts"]
@@ -389,10 +390,43 @@ def test_stream_summary_counts_checksums_unrecognized_lines_and_jrc_port_numbers
   {t:5,port:258,s:'$GPGGA,1*00'},{t:1,port:258,s:'$GPZDA,x'},{t:3,port:7,s:'not nmea'},{t:2,port:7,s:'!AIVDO,1,1,,A,x,0'},
   {t:4,port:7,s:'$PFEC,GPatt'},{t:9,port:null,s:'$HETHS,1,A'},{t:NaN,port:7,s:'$GPRMC'}])));""")
     assert [o["port"] for o in r] == [7, 258, None]
-    assert r[0] == {"port": 7, "count": 3, "first": 2, "last": 4, "types": [["AIVDO", 1], ["PFEC", 1]], "bad_checksum": 0, "unrecognized": 1, "uses": ["ais"], "datum": None}
+    assert r[0] == {"port": 7, "count": 3, "first": 2, "last": 4, "types": [["AIVDO", 1], ["PFEC", 1]], "bad_checksum": 0, "unrecognized": 1, "uses": ["ais"], "datum": None, "utc": []}
     assert r[1]["bad_checksum"] == 1 and r[1]["uses"] == ["position", "clock"] and r[1]["types"] == [["GPGGA", 1], ["GPZDA", 1]]
     assert r[2]["uses"] == ["heading"]
 
+
+
+def test_stream_summary_compares_vdr_time_with_the_utc_in_gps_sentences_and_finds_jumps():
+    # VDR time minus the UTC written in the sentence, per source and type. Only valid fixes with good checksums count;
+    # GGA has no date, so the nearest day is taken (here across midnight). Jumps are changes that last 30 sentences.
+    r = node("""
+const ck=b=>{let x=0;for(const c of b)x^=c.charCodeAt(0);return x.toString(16).toUpperCase().padStart(2,'0')};
+const S=b=>'$'+b+'*'+ck(b), p=n=>String(n).padStart(2,'0');
+const T0=Date.UTC(2026,9,23,23,58,0), recs=[];
+const hms=(ms)=>{const d=new Date(ms);return p(d.getUTCHours())+p(d.getUTCMinutes())+p(d.getUTCSeconds())+'.'+p(Math.floor(d.getUTCMilliseconds()/10))};
+const dmy=(ms)=>{const d=new Date(ms);return p(d.getUTCDate())+p(d.getUTCMonth()+1)+p(d.getUTCFullYear()%100)};
+for(let i=0;i<240;i++){
+  const t=T0+i*1000+500, jump=i>=120?2000:0;          // VDR clock 0.9 s behind; from sentence 120 on, 2 s further behind
+  const u=t+900+jump;
+  recs.push({t,port:3,s:S('GPRMC,'+hms(u)+',A,2500.000,N,12130.000,E,8.0,45.0,'+dmy(u)+',,,A')});
+  recs.push({t,port:3,s:S('GPGGA,'+hms(u-30000)+',2500.000,N,12130.000,E,1,08,1.0,10.0,M,,M,,')});   // GGA 30 s behind ZDA-like times
+  recs.push({t,port:4,s:S('GPZDA,'+hms(t-300)+','+dmy(t-300).slice(0,2)+','+dmy(t-300).slice(2,4)+',20'+dmy(t-300).slice(4)+',,')});
+}
+recs.push({t:T0,port:3,s:S('GPRMC,235900.00,V,2500.000,N,12130.000,E,0,0,231026,,,N')});   // not valid
+recs.push({t:T0,port:3,s:'$GPRMC,235900.00,A,2500.000,N,12130.000,E,0,0,231026,,,A*00'});   // bad checksum
+recs.push({t:T0,port:3,s:S('GPGGA,235900.00,2500.000,N,12130.000,E,0,08,1.0,10.0,M,,M,,')});  // no fix
+recs.push({t:T0,port:5,s:S('GPGLL,2500.000,N,12130.000,E,235800.00,A,A')});
+console.log(JSON.stringify(V.streamSummary(recs).map(o=>({port:o.port,uses:o.uses,utc:o.utc}))));""")
+    by = {o["port"]: o for o in r}
+    rmc, gga = by[3]["utc"]
+    assert rmc["type"] == "RMC" and rmc["n"] == 240 and rmc["p05_s"] == -2.9 and rmc["p95_s"] == -0.9
+    t0 = int(datetime(2026, 10, 23, 23, 58, tzinfo=timezone.utc).timestamp() * 1000)
+    assert rmc["median_s"] == -0.9 and rmc["steps"] == [{"t": t0 + 120_500, "delta_s": -2}]
+    assert gga["type"] == "GGA" and gga["n"] == 240 and gga["steps"] == rmc["steps"]
+    assert gga["median_s"] - rmc["median_s"] == pytest.approx(30, abs=0.01)
+    assert by[4]["utc"] == [{"type": "ZDA", "n": 240, "median_s": 0.3, "p05_s": 0.3, "p95_s": 0.3, "steps": []}]
+    assert by[5]["utc"] == [{"type": "GLL", "n": 1, "median_s": 0, "p05_s": 0, "p95_s": 0, "steps": []}]
+    assert by[3]["uses"] == ["position", "sog", "clock"] and by[5]["uses"] == ["clock"]
 
 
 def test_stream_summary_checks_each_sources_geodetic_datum_against_wgs84():

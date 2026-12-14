@@ -12,6 +12,12 @@ Do not put completed real-case records, filenames or transcript excerpts in Git.
 - [ ] Open Handover check in each language. Compare per-channel gaps, pending decode counts, rejected files, pending reviews and the selected audio channel. Print the standalone sheet offline at A4 landscape. Inspect long text, overlapping speech, speaker labels, repeated page headings and escaped markup.
 - [ ] Verify the ZIP contains exactly ten unique files. Hash the nine payloads independently against a separately retained SHA256SUMS.txt. Compare WAV hash and zero-filled samples in the enclosed sheet with the manifest. Mutate a copy of one payload and confirm a mismatch. Check that cancellation or a failed download can be recovered without changing the source.
 
+## VDR clock check against GPS sentences (1.10.0)
+
+- [ ] On an export with an independent time reference (for example a VTS recording of the same call), compare the stream list's VDR time − sentence UTC median with the offset found from that reference. Record how far apart they are; the sentence value includes sensor output and transmission delay.
+- [ ] On an export where the VDR clock is known to have been reset, check that the jump list names that time and size, and that no jump is listed on a steady clock. Check that a contradiction between two sentence types of one source is named as such, not as a VDR clock error.
+- [ ] Confirm that the reference line in Recording time calibration never changes the offset by itself, and that the manifest's `clock_check` matches the stream list.
+
 ## Model and format matrix
 
 | Model | Current format evidence | MIC + VHF | Minute boundary / midnight | Independent clock / vendor playback | 8 GB end-to-end |

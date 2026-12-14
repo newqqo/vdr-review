@@ -91,7 +91,7 @@ details.files summary{cursor:pointer;color:var(--mut);font-size:13px}details.fil
 .keys{font-size:12px;color:var(--mut);padding:5px 12px;border-top:1px solid var(--grid);background:#fbfcfb}
 kbd{border:1px solid #cdd8d5;border-bottom-width:2px;border-radius:3px;padding:0 4px;font-size:11px;background:#fff}
 .tc{border:1px solid #e8a317;background:#fff8e6;color:#8a5a00;border-radius:999px;padding:0 10px;font-size:13px;cursor:pointer}.tc.ok{border-color:#2f9e44;background:#ebf8ee;color:#22753a}
-#tcpanel{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13.5px;background:#fff8e6;border:1px solid #f0d9a0;border-radius:6px;padding:6px 10px;margin:4px 0}#tcpanel[hidden]{display:none}
+#tcpanel{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13.5px;background:#fff8e6;border:1px solid #f0d9a0;border-radius:6px;padding:6px 10px;margin:4px 0}#tcpanel[hidden]{display:none}#tcgps{flex-basis:100%}
 #radarGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px}.radar-unit{margin:0;min-width:0}.radar-unit figcaption{font-size:13px}.radar-unit img{display:block;width:100%;aspect-ratio:16/10;object-fit:contain;background:#0e1a1d;border-radius:4px;cursor:zoom-in}.radar-unit img[hidden]{display:none}.radar-state{min-height:1.4em}
 #archiveNotice[hidden],#radarBig[hidden],#exportCancel[hidden],#exportJob:has(#exportstatus:empty):has(#exportCancel[hidden]){display:none}
 #radarClockLabel{margin:4px 0 8px}#radarClockLabel:not([hidden]){display:block}
@@ -206,6 +206,7 @@ body:not(.editing) .adv{display:none!important}body.editing .simple-only{display
 </div>
 <div id="tcpanel" hidden><b data-i18n="ui.calibration">錄音時間校正</b> <span data-i18n="ui.clockEquation">錄音時間＝檔名推定時間 ＋</span> <input id="tcofs" type="number" step="0.1" style="width:72px"> <span data-i18n="ui.seconds">秒</span>
  <label><span data-i18n="ui.basis">依據</span> <input id="tcbasis" size="30" placeholder="例：VTS錄音 18:27:14 呼叫，兩邊對時" data-i18n-placeholder="ui.basisExample"></label><button id="tcok" data-i18n="ui.apply">套用</button><button id="tcclr" data-i18n="ui.clear">清除</button>
+ <div id="tcgps" class="note" hidden></div>
  <div class="utc-pair"><span><span data-i18n="ui.utcSource">錄音 UTC</span>　<time id="sourceUtc"></time></span><span><span data-i18n="ui.utcApplied">套用校時後 UTC</span>　<time id="correctedUtc"></time></span></div>
  </div>
 <audio id="au" preload="auto" hidden></audio>
