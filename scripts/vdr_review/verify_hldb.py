@@ -65,7 +65,7 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         summary = finish_load(page)
         for text in ("HLD-B 匯出資料：2 個小時資料夾、20 個錄音檔、5 個 NMEA 檔", "24 個檔和 VDR 自己的 MD5 清單（digest.txt）相同",
                      "1 個檔和 digest.txt 記的 MD5 不同", "20261023100020_3.ogg", "1 個錄音檔是空的（0 byte），不使用",
-                     "畫面檔（.hlv）20 個是 HLD-B 自有格式"):
+                     "畫面檔（.hlv）20 個是 H.264 影像，但用的是已從標準移除的 High 4:4:4 舊版規格（profile 144）"):
             assert text in summary, (text, summary)
         labels = page.locator("#ch option").all_inner_texts()
         result["channels"] = labels

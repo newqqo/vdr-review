@@ -1,0 +1,174 @@
+"""Opt-in local Chrome/Edge check of Danelec download files (.vee).
+
+Developer-only; excluded from the colleague package. Builds a synthetic download file (vee_fixture.py) under
+output/playwright/vdr-vee, opens its folder through the folder picker of the built HTML and checks: the folder
+summary (periods, channels, screens, the damaged audio record), channel names, decoding against FFmpeg (each channel's
+continuous MPEG Layer III stream decoded by FFmpeg's float decoder and compared, to one 16-bit step, with the channel at
+the positions the layout gives each period; the period after the damaged one starts cold and only its first 8 frames
+may differ), navigation from the NMEA records, the clock check (sentences 0.4 s ahead of the VDR time, then a 1 s VDR
+clock correction listed as a step), the screens shown at the playback position, a whole-channel export receipt, and
+that choosing the folder again reuses the kept index. Browser audio is muted; outgoing requests other than map tiles
+fail the check.
+"""
+from __future__ import annotations
+
+import argparse
+import array
+import base64
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import zipfile
+
+import vee_fixture as VX
+from verify_furuno import emit, finish_load, radar_ready, seek, wait_until
+from verify_longform import BROWSERS, ROOT, assert_bounded, assert_map_only_network, diagnostic, open_page, reveal_control
+
+COMPARE_JS = """async ({plan}) => {
+  const d = window.__vdrReview, out = {};
+  for (const [ch, p] of Object.entries(plan)) {
+    const ref = new Int16Array(Uint8Array.from(atob(p.ref), c => c.charCodeAt(0)).buffer);
+    const parts = [];
+    for (let s = 0; s < d.store.duration; s += 100) {
+      const r = await d.store.readRange(ch, s, Math.min(d.store.duration, s + 100));
+      parts.push({ pcm: r.pcm, sources: r.sources });
+    }
+    const total = parts.reduce((n, x) => n + x.pcm.length, 0), pcm = new Int16Array(total);
+    let o = 0; for (const x of parts) { pcm.set(x.pcm, o); o += x.pcm.length; }
+    const windowStart = Math.round((d.W0 - p.origin) * p.rate / 1000), files = [];
+    for (const f of p.files) {
+      const first = Math.round((f.start - p.origin) * p.rate / 1000) - windowStart;
+      let maxdiff = 0, compared = 0;
+      for (let k = f.early; k < f.samples; k++) {
+        const j = first + k; if (j < 0 || j >= pcm.length) continue;
+        maxdiff = Math.max(maxdiff, Math.abs(ref[f.at + k] - pcm[j])); compared++;
+      }
+      files.push({ maxdiff, compared });
+    }
+    const sources = parts.flatMap(x => x.sources).filter((s, i, a) => a.findIndex(y => y.file === s.file) === i);
+    out[ch] = { files, codecs: [...new Set(sources.map(s => s.codec))], records: sources.length,
+      primed: sources.filter(s => s.vee?.previous_period_frames).length, overlaps: d.store.channels[ch].qa.overlaps.length };
+  }
+  return out;
+}"""
+
+
+def reference(stream: bytes) -> str:
+    """FFmpeg's float decode of a whole stream, rounded to 16 bits like the tool, as base64."""
+    raw = subprocess.run([shutil.which("ffmpeg"), "-hide_banner", "-loglevel", "error", "-c:a", "mp3float", "-f", "mp3", "-i", "pipe:0",
+                          "-f", "f32le", "-"], input=stream, check=True, capture_output=True).stdout
+    floats = array.array("f", raw)
+    ints = array.array("h", (max(-32768, min(32767, round(v * 32768))) for v in floats))
+    return base64.b64encode(ints.tobytes()).decode()
+
+
+def synthetic(browser, html: Path, out: Path) -> dict:
+    made = VX.make_export(out)
+    periods = made["periods"]
+    plan = {f"A{ch}": {"rate": VX.RATE, "origin": periods[0]["audio_start"], "ref": reference(made["streams"][ch]), "files": [
+        {"start": p["audio_start"], "samples": p["frames"] * VX.FRAME_SAMPLES, "at": p["first_frame"] * VX.FRAME_SAMPLES,
+         "early": 0 if k == 0 or not periods[k - 1]["broken"] else 8 * VX.FRAME_SAMPLES}
+        for k, p in enumerate(periods)]} for ch in VX.TONES}
+    context, page, evidence = open_page(browser, html, True)
+    result = {"ok": False}
+    try:
+        page.locator("#fdir").set_input_files(made["folder"])
+        summary = finish_load(page)
+        for text in ("Danelec 下載檔（.vee）：10 個 15 秒時段、3 個聲道（MPEG Layer III）、NMEA、畫面 20 張（S1・S2）",
+                     "1 個區段有損壞的資料，只讀到損壞處之前"):
+            assert text in summary, (text, summary)
+        labels = page.locator("#ch option").all_inner_texts()
+        result["channels"] = labels
+        assert len(labels) == 3 and all(f"A{n}" in t and "16 kHz" in t for n, t in zip(range(1, 4), labels)), labels
+        compared = page.evaluate(COMPARE_JS, {"plan": plan})
+        for ch, c in compared.items():
+            assert c["codecs"] == ["mp3"] and c["records"] == 10 and c["primed"] == 8, (ch, c)
+            for f, want in zip(c["files"], plan[ch]["files"]):
+                assert f["maxdiff"] <= 1 and f["compared"] == want["samples"] - want["early"], (ch, f, want)
+        result["decoded"] = {ch: max(f["maxdiff"] for f in c["files"]) for ch, c in compared.items()}
+        t0 = int(VX.T0.timestamp() * 1000)
+        seek(page, t0 + 20000)
+        result["navigation"] = [page.locator(s).text_content() for s in ("#vsog", "#vhdg")]
+        assert "8.0" in result["navigation"][0] and "45.0" in result["navigation"][1], result["navigation"]
+        page.locator("#radarDetails").evaluate("n => { n.open = true; }")
+        seek(page, t0 + 20000)
+        units = radar_ready(page, 2)
+        result["screens"] = [{"member": u["member"], "width": u["width"]} for u in units]
+        assert [u["member"] for u in units] == ["S1", "S2"] and all(u["width"] == VX.SCREEN_W for u in units), units
+        assert "VDR 收到時間" in units[0]["state"], units
+        note = page.locator("#radarNote").text_content()
+        assert "時段開始時間加畫面記錄的 0.1 秒" in note, note[:300]
+        page.locator("#streamDetails").evaluate("n => { n.open = true; }")
+        streams = page.locator("#streamList").inner_text()
+        result["clock"] = [line for line in streams.splitlines() if "UTC" in line][:6]
+        for text in ("GPRMC", "HEHDT", "VDR 時間 − ZDA 句內 UTC：−0.40秒"):
+            assert text in streams, (text, streams[:1200])
+        assert "跳動" in streams, "the 1 s VDR clock correction is not listed"
+        gps = page.locator("#tcgps").text_content()
+        assert gps.startswith("GPS 參考：") and "不自動套用" in gps, gps
+        page.locator("#uiLanguage").select_option("en")
+        english = page.locator("#dirsum").inner_text()
+        assert "Danelec download file (.vee): 10 15-second periods, 3 channels (MPEG Layer III), NMEA, 20 screens (S1, S2)" in english, english[:600]
+        page.locator("#uiLanguage").select_option("zh-TW")
+        reveal_control(page, "#exportWhole")
+        with page.expect_download(timeout=120000) as download:
+            page.locator("#exportChannel").select_option("A2")
+            page.locator("#exportWhole").click()
+        saved = out / "synthetic-vee-A2.zip"
+        download.value.save_as(saved)
+        with zipfile.ZipFile(saved) as archive:
+            receipts = [json.loads(archive.read(n)) for n in archive.namelist() if n.lower().endswith(".json")]
+        manifest = next(r for r in receipts if r.get("codec") == "mp3")
+        assert manifest["channel"] == "A2" and manifest["channel_config"] == {"kind": "Audio", "number": 2}
+        assert "Danelec VDR download file" in manifest["source_format"] and "Layer III" in manifest["decoder"]
+        v = manifest["vee"]
+        assert v["periods"] == 10 and v["periods_used"] == 10 and v["sections_read_up_to_damage"] == {"audio": 1, "nmea": 0}
+        assert [r["periods"] for r in v["audio_alignment"]] == [6, 3, 1] and v["screen_units"] == ["S1", "S2"]
+        recs = manifest["decoder_records"]
+        assert [r["decoder_samples"] for r in recs] == [p["frames"] * VX.FRAME_SAMPLES for p in periods], recs
+        assert [bool(r["previous_period_frames"]) for r in recs] == [False] + [True] * 8 + [False], recs
+        clock = manifest["clock_check"]
+        assert any(x["type"] == "ZDA" and x["median_s"] == -0.4 for s in clock["sources"] for x in s["sentences"]), clock
+        result["export"] = {"entries": len(receipts) + 1, "decoder_records": len(recs)}
+        assert_bounded(diagnostic(page)["stats"])
+        # Choosing the same folder again reads only the period index kept in the browser.
+        page.locator("#fdir").set_input_files(made["folder"])
+        wait_until(page, lambda: page.locator("#dirsum").get_attribute("aria-busy") is None
+                   and "Danelec 下載檔" in page.locator("#dirsum").inner_text(), "index again", timeout=120)
+        again = page.locator("#dirsum").inner_text()
+        assert "1 個錄音與 Log 檔的路徑、大小和修改時間都沒變" in again, again
+        result["kept_index_reused"] = True
+        assert not evidence["page_errors"], evidence["page_errors"]
+        assert not evidence["console_errors"], evidence["console_errors"]
+        assert_map_only_network(evidence)
+        result["ok"] = True
+    finally:
+        result["page_errors"] = evidence["page_errors"]
+        context.close()
+    return result
+
+
+def main() -> int:
+    sys.stdout.reconfigure(encoding="utf-8")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--browser", choices=BROWSERS, default="chrome")
+    parser.add_argument("--html", type=Path, default=ROOT / "output" / "VDR核聽工具.html")
+    parser.add_argument("--out", type=Path, default=ROOT / "output" / "playwright" / "vdr-vee")
+    args = parser.parse_args()
+    args.out.mkdir(parents=True, exist_ok=True)
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path=BROWSERS[args.browser], headless=True,
+                                             args=["--mute-audio"], timeout=30000)
+        try:
+            result = {"synthetic": synthetic(browser, args.html, args.out)}
+        finally:
+            browser.close()
+    emit("done", **result)
+    return 0 if all(v.get("ok") for v in result.values()) else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

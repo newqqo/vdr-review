@@ -158,17 +158,22 @@ run(async()=>{
   const good={'x/audio/202610230900/A1_r.dat':{sha256:'b'.repeat(64)}};
   await L.saveIndex('K',{identity:'I',files:good},100);await L.saveIndex('K',{identity:'I',files:good},500);
   const kept=await L.getIndex('K',600);
-  const refused=[await L.saveIndex('B',{identity:'I',files:{'p':{sha256:'nope'}}},1),await L.saveIndex('E',{identity:'I',files:{}},1),await L.saveIndex(null,{identity:'I',files:good},1)];
+  const refused=[await L.saveIndex('B',{identity:'I',files:{'p':{sha256:'nope'}}},1),await L.saveIndex('E',{identity:'I',files:{}},1),await L.saveIndex(null,{identity:'I',files:good},1),
+    await L.saveIndex('V',{identity:'I',files:{'d.vee':{sha256:'nope',vee:{}}}},1),await L.saveIndex('V',{identity:'I',files:{'d.vee':{vee:null}}},1)];
+  // A .vee download file keeps the hashes of its periods inside its own entry instead of one SHA-256.
+  const vee=await L.saveIndex('V',{identity:'I',files:{'d.vee':{vee:{periods:[]}},...good}},1), veeKept=!!(await L.getIndex('V',2));
+  stores.indexes.delete('V');
   stores.indexes.set('T',{key:'T',format:1,files:{'p':{sha256:'X'}},usedAt:1});
   stores.indexes.set('F',{key:'F',format:99,files:good,usedAt:1});
   const tampered=[await L.getIndex('T',2),await L.getIndex('F',2),await L.getIndex('missing',2)];
   stores.indexes.delete('T');stores.indexes.delete('F');
   for(let i=0;i<L.MAX_INDEXES+3;i++)await L.saveIndex('N'+i,{identity:'I'+i,files:good},1000+i);
   const left=[...stores.indexes.keys()];
-  console.log(JSON.stringify({computedAt:kept.computedAt,usedAt:kept.usedAt,refused,tampered,count:left.length,oldestGone:!left.includes('K')&&!left.includes('N0')}));
+  console.log(JSON.stringify({computedAt:kept.computedAt,usedAt:kept.usedAt,refused,tampered,vee,veeKept,count:left.length,oldestGone:!left.includes('K')&&!left.includes('N0')}));
 });""")
     assert result["computedAt"] == 100 and result["usedAt"] == 600
-    assert result["refused"] == [False, False, False]
+    assert result["refused"] == [False] * 5
+    assert result["vee"] is True and result["veeKept"] is True
     assert result["tampered"] == [None, None, None]
     assert result["count"] == 10 and result["oldestGone"] is True
 

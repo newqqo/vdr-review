@@ -30,3 +30,9 @@ local/
 *.doc
 *.docx
 *.odt
+
+# G.722.1 decoder ported from the ITU-T reference code (Polycom copyright): local builds only until its terms are settled
+scripts/vdr_review/src/g7221.js
+scripts/vdr_review/vendor/g7221/
+tests/test_vdr_g7221.py
+tests/g7221_encoder.js

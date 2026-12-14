@@ -66,17 +66,20 @@ async function folderKey(entries, version, sha256, isRecognized) {
   rows.sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
   return sha256(new TextEncoder().encode(JSON.stringify({ format: FORMAT, version: String(version), rows })));
 }
+// Every kept file entry holds its SHA-256, except a Danelec .vee download file, which is far too large to hash whole and
+// keeps the SHA-256 of each 15-second period's sections in its own entry instead.
+const keptEntry = (f) => !!f && (HEX64.test(f.sha256 || '') || (!('sha256' in f) && !!f.vee && typeof f.vee === 'object'));
 async function getIndex(key, now) {
   if (!key) return null;
   const record = await backend().get('indexes', key);
   if (!record || record.format !== FORMAT || !record.files || typeof record.files !== 'object') return null;
-  if (!Object.values(record.files).every(f => f && HEX64.test(f.sha256 || ''))) return null;
+  if (!Object.values(record.files).every(keptEntry)) return null;
   const touched = { ...record, usedAt: now };
   await backend().put('indexes', touched);
   return touched;
 }
 async function saveIndex(key, { identity, files, screens }, now) {
-  if (!key || !files || !Object.keys(files).length || !Object.values(files).every(f => f && HEX64.test(f.sha256 || ''))) return false;
+  if (!key || !files || !Object.keys(files).length || !Object.values(files).every(keptEntry)) return false;
   const previous = await backend().get('indexes', key);
   // Screen details are optional; each entry is checked against its own size and modified time when reused.
   const kept = screens && typeof screens === 'object' ? screens : previous && previous.screens || null;

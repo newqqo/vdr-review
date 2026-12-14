@@ -49,7 +49,7 @@ const sourceLabel = (p) => p == null ? tr('streams.noSource') : typeof p === 'nu
 // 螢幕畫面的名稱：FURUNO 依成員編號（radar0_… → 雷達 1）；JRC 依畫面自帶的來源（Xband.1 → 雷達 1（X 波段），ECDIS.2 → ECDIS 2）。
 // JCY-1800／1850 只錄一台雷達的畫面（接兩台時依設定或主雷達是否發射切換），檔內不標示是哪一台，所以只稱「雷達」。
 function screenLabel(f) {
-  if (f.vendor === 'dm100') return tr('screen.dm100Unit', { unit: f.member });
+  if (f.vendor === 'dm100' || f.vendor === 'vee') return tr('screen.dm100Unit', { unit: f.member });
   if (f.vendor !== 'jrc') return tr('radar.unit', { number: +(/^radar(\d+)/.exec(f.member) || [, 0])[1] + 1 });
   if (f.legacy) return tr('screen.radarLegacy');
   const number = (/\.(\d+)$/.exec(f.source || '') || [, f.member.slice(1)])[1];
@@ -116,6 +116,8 @@ function restoreWindow(saved) {
   setWindowFromEvent();
 }
 // The index of every recording and log file, kept so an unchanged folder is not read in full again.
+// Codec names as shown: the stored codec ids are lower-case words without dots.
+const codecName = (c) => ({ g7221: 'G.722.1', g726: 'G.726' })[c] || String(c).toUpperCase();
 function indexFiles(cls) {
   const files = {};
   for (const [channel, arr] of Object.entries(cls.audio)) for (const f of arr) {
@@ -129,6 +131,9 @@ function indexFiles(cls) {
   for (const f of cls.hldbFiles || []) if (f.sha256) files[f.path] = { sha256: f.sha256, hldb: f.info };
   // DM100-style export: every recording keeps its sample rate, sample count and where its last MPEG frame is.
   for (const f of cls.dm100Files || []) if (f.sha256) files[f.path] = { sha256: f.sha256, dm100: f.info };
+  // Danelec .vee: one entry for the whole file, holding where each 15-second period's sections are and their SHA-256.
+  for (const f of cls.veeFiles || []) files[f.path] = { vee: f.info };
+  for (const f of cls.ituFiles || []) if (f.sha256) files[f.path] = { sha256: f.sha256, itu: f.info };
   return files;
 }
 // Screen details kept in the folder index. A tampered or older entry is read again instead.
@@ -154,7 +159,7 @@ async function selectEntries(files, { selection = ++S.selection, folderId = null
   try { S.indexKey = await VDRLocal.folderKey(files, BUILD_INFO.version, sha256, VDR.recognizedPath); if (S.indexKey && !fresh && VDRLocal.available()) cached = await VDRLocal.getIndex(S.indexKey, Date.now()); }
   catch (e) { cached = null; }
   if (selection !== S.selection) return;
-  const known = cached ? new Map(Object.entries(cached.files).filter(([, v]) => v.aac || v.furuno || v.hldb || v.dm100).map(([path, v]) => [path, v.furuno || v.hldb || v.dm100 ? v : { ...v.aac, sha256: v.sha256 }])) : null;
+  const known = cached ? new Map(Object.entries(cached.files).filter(([, v]) => v.aac || v.furuno || v.hldb || v.dm100 || v.vee || v.itu).map(([path, v]) => [path, v.furuno || v.hldb || v.dm100 || v.vee || v.itu ? v : { ...v.aac, sha256: v.sha256 }])) : null;
   const dirbar = $('dirbar'), showProgress = (done, total) => {
     if (selection !== S.selection || (done % 10 && done !== total)) return;
     $('dirprog').hidden = false; dirbar.style.width = (done / total * 100).toFixed(1) + '%';
@@ -181,10 +186,10 @@ async function selectEntries(files, { selection = ++S.selection, folderId = null
     first = Math.min(first, arr[0].start); for (const f of arr) last = Math.max(last, f.start + (f.duration - (f.codec === 'aac' ? 1024 / f.rate : 0)) * 1000);
     try {
       // AAC and FURUNO records were already validated while indexing (or in the kept index); only G.726 needs this read.
-      const r = ['aac', 'vorbis', 'pcm', 'ogg', 'mp2', 'speex'].includes(arr[0].codec) && arr[0].rate ? { rate: arr[0].rate, codec: arr[0].codec } : VDR.readAudioRecord(new Uint8Array(await arr[0].file.arrayBuffer()), c);
+      const r = ['aac', 'vorbis', 'pcm', 'ogg', 'mp2', 'speex', 'mp3', 'g7221'].includes(arr[0].codec) && arr[0].rate ? { rate: arr[0].rate, codec: arr[0].codec } : VDR.readAudioRecord(new Uint8Array(await arr[0].file.arrayBuffer()), c);
       if (selection !== S.selection) return;
       arr.rate = r.rate;
-      lines.push(() => esc(tr('audioRow', { channel: chLabel(c, r.rate, true), count: arr.length, codec: r.codec.toUpperCase() })));
+      lines.push(() => esc(tr('audioRow', { channel: chLabel(c, r.rate, true), count: arr.length, codec: codecName(r.codec) })));
     } catch (err) {
       bad++;
       probs.push(() => c + ': ' + errorText(err));
@@ -226,11 +231,29 @@ async function selectEntries(files, { selection = ++S.selection, folderId = null
     + (Object.keys(dm.empty_audio).length ? '<br><span class="warn">' + esc(tr('dm100Empty', { count: Object.values(dm.empty_audio).reduce((a, b) => a + b, 0),
       list: Object.entries(dm.empty_audio).sort((a, b) => a[0].localeCompare(b[0])).map(([k, n]) => k + ' ' + n).join(tr('conn.sep')) })) + '</span>' : '')
     + (dm.files.screens ? '<br><span class="ok">' + esc(tr('dm100Screens', { count: dm.files.screens, units: [...new Set(S.cls.screens.map((f) => f.unit))].sort().join('、') })) + '</span>' : '');
-  const timing = () => dm ? tr('recordTimingDm100', { zone: (TZ >= 0 ? '+' : '') + TZ / 3600, runs: Math.max(...Object.values(dm.alignment).map(r => r.length)),
+  // Danelec .vee: periods, channels, screens; damaged periods or sections are counted.
+  const vx = S.cls.vee;
+  const veeLines = () => !vx ? '' : '<br><span class="ok">' + esc(tr('veeFound', { periods: vx.periods_used, channels: vx.channels.length, screens: vx.screens,
+      units: vx.screen_units.join(tr('conn.sep')) || '—' })) + '</span>'
+    + (vx.bad_periods ? '<br><span class="warn">' + esc(tr('veeBadPeriods', { count: vx.bad_periods })) + '</span>' : '')
+    + (vx.bad_sections + vx.broken_audio_sections + vx.broken_nmea_sections ? '<br><span class="warn">' + esc(tr('veeBroken', { count: vx.bad_sections + vx.broken_audio_sections + vx.broken_nmea_sections })) + '</span>' : '')
+;
+  // Minute folders with G.722.1 audio: folders, files; files that are not audio, short files and PCM copies are counted.
+  const ix = S.cls.itu, perCh = (o) => Object.entries(o).filter(([, n]) => n).map(([k, n]) => tr('ituPerChannel', { channel: k, count: n })).join(tr('conn.sep'));
+  const sum = (o) => Object.values(o).reduce((a, b) => a + b, 0);
+  const ituLines = () => !ix ? '' : '<br><span class="ok">' + esc(tr('ituFound', { minutes: ix.minutes, audio: ix.files.audio, nmea: ix.files.nmea })) + '</span>'
+    + (ix.decoder ? '' : '<br><span class="warn">' + esc(tr('ituNoDecoder')) + '</span>')
+    + (sum(ix.not_audio_files) ? '<br><span class="warn">' + esc(tr('ituNotAudio', { count: sum(ix.not_audio_files), list: perCh(ix.not_audio_files) })) + '</span>' : '')
+    + (sum(ix.partly_not_audio_files) ? '<br><span class="warn">' + esc(tr('ituPartly', { count: sum(ix.partly_not_audio_files), blocks: ix.erased_blocks })) + '</span>' : '')
+    + (sum(ix.short_files) ? '<br><span class="note">' + esc(tr('ituShort', { count: sum(ix.short_files), list: perCh(ix.short_files) })) + '</span>' : '')
+    + (ix.files.pcm_copies ? '<br><span class="note">' + esc(tr('ituPcm', { count: ix.files.pcm_copies })) + '</span>' : '');
+  const timing = () => ix ? tr('recordTimingItu', { zone: (TZ >= 0 ? '+' : '') + TZ / 3600, runs: Math.max(...Object.values(ix.alignment).map(r => r.length)),
+    off: Math.max(0, ...Object.values(ix.alignment).flat().map(r => r.max_off_s)).toFixed(2) }) : vx ? tr('recordTimingVee', { zone: (TZ >= 0 ? '+' : '') + TZ / 3600, runs: Math.max(...Object.values(vx.alignment).map(r => r.length)),
+    off: Math.max(0, ...Object.values(vx.alignment).flat().map(r => r.max_off_s)).toFixed(2) }) : dm ? tr('recordTimingDm100', { zone: (TZ >= 0 ? '+' : '') + TZ / 3600, runs: Math.max(...Object.values(dm.alignment).map(r => r.length)),
     off: Math.max(0, ...Object.values(dm.alignment).flat().map(r => r.max_off_s)).toFixed(2) }) : hl ? tr('recordTimingHldb', { zone: (TZ >= 0 ? '+' : '') + TZ / 3600, runs: Math.max(...Object.values(hl.alignment).map(r => r.length)),
     off: Math.max(0, ...Object.values(hl.alignment).flat().map(r => r.max_off_s)).toFixed(2) }) : fu ? tr('recordTimingFuruno', { zone: (TZ >= 0 ? '+' : '') + TZ / 3600, shift: Math.max(...Object.values(fu.alignment).flat().map(r => -r.shift_s), 0).toFixed(2) }) : tr('recordTiming', { zone: (TZ >= 0 ? '+' : '') + TZ / 3600 });
   html('dirsum', () => (ok ? '<span class="ok">' + esc(tr('audioFound', { count: ch.length - bad, start: fmtDT(first), end: fmtDT(last) })) + '</span>' : errHTML(tr('audioUnreadable')))
-    + furunoLines() + hldbLines() + dm100Lines()
+    + furunoLines() + hldbLines() + dm100Lines() + veeLines() + ituLines()
     + (S.cls.outsideRoot?.length ? '<br><span class="warn">' + esc(tr('outsideRoot', { count: S.cls.outsideRoot.length })) + '</span>' : '')
     + '<br>' + (logsCount ? '<span class="ok">' + esc(tr('logsFound')) + '</span>' : '<span class="warn">' + esc(tr(unsupportedCount ? 'logsUnsupported' : 'logsAbsent', { count: unsupportedCount })) + '</span>')
     + (probs.length ? '<br><span class="warn">⚠ ' + esc(probs.map(read => read()).join('; ')) + '</span>' : '')
@@ -579,6 +602,17 @@ $('loadbtn').onclick = async () => {
         addFuruno(r, l);
         if (l.serial) S.logSources.push({ file: l.path, bytes: buf.byteLength, sha256: hash, member: 'serial', block_id: l.blockId,
           skipped_lines: r.serialSkipped, skipped_by_source: r.serialSkippedBySource });
+      } else if (l.format === 'vee') {
+        // Danelec .vee: a sentence can continue from the previous period, so that period's NMEA section is read too (and checked).
+        let prev = null;
+        if (l.prev?.sha256) {
+          const pb = await l.prev.file.arrayBuffer();
+          if (await sha256(pb) !== l.prev.sha256) throw uiError('sourceChanged', { path: l.prev.path });
+          prev = new Uint8Array(pb);
+        }
+        const r = VDRVee.parseLog(new Uint8Array(buf), l.start, l.path, prev);
+        for (const x of r) recs.push(x);
+        S.logSources.push({ file: l.path, bytes: buf.byteLength, sha256: hash, skipped_lines: r.skipped, continued_from: prev ? l.prev.path : null });
       } else {
         const r = VDR.parseLog(new Uint8Array(buf), l.start, { format: l.format, path: l.path });
         for (const x of r) recs.push(x);
@@ -599,7 +633,7 @@ $('loadbtn').onclick = async () => {
         if (validScreenEntry(hit) && hit.size === size && hit.modified === modified) { screens.reused++; return { r: hit.frame, hash: hit.sha256, size, modified }; }
         try {
           const buf = await f.file.arrayBuffer(), hash = await sha256(buf), bytes = new Uint8Array(buf);
-          const r = f.dm100 ? VDRDm100.parseScreen(bytes, f.path) : f.legacy ? VDR.parseOldScreen(bytes, f.path, f.start) : VDR.parseScreen(bytes, f.path, f.unit);
+          const r = f.vee ? VDRVee.parseScreen(bytes, f.path, f.start) : f.dm100 ? VDRDm100.parseScreen(bytes, f.path) : f.legacy ? VDR.parseOldScreen(bytes, f.path, f.start) : VDR.parseScreen(bytes, f.path, f.unit);
           return { r, hash, size, modified };
         } catch (e) { if (e.i18nKey === 'core.stream.hashMismatch') throw e; return { error: e }; }
       }, (done, total) => {
@@ -609,7 +643,7 @@ $('loadbtn').onclick = async () => {
       for (let k = 0; k < list.length; k++) {
         const f = list[k], x = results[k];
         if (x.error) { screens.errors.push({ kind: 'radar', error: x.error, path: f.path }); continue; }
-        screens.frames.push({ ...x.r, vendor: f.dm100 ? 'dm100' : 'jrc', member: f.unit, band: f.band, legacy: !!f.legacy, time: x.r.time ?? x.r.recv, noTime: x.r.time == null, path: f.path, file: f.file, sha256: x.hash });
+        screens.frames.push({ ...x.r, vendor: f.vee ? 'vee' : f.dm100 ? 'dm100' : 'jrc', member: f.unit, band: f.band, legacy: !!f.legacy, time: x.r.time ?? x.r.recv, noTime: x.r.time == null, path: f.path, file: f.file, sha256: x.hash });
         if (Number.isFinite(x.size) && Number.isFinite(x.modified)) read[f.path] = { size: x.size, modified: x.modified, sha256: x.hash, frame: x.r };
       }
       S.screens = screens;
@@ -638,6 +672,10 @@ $('loadbtn').onclick = async () => {
       // DM100 式：設定檔 Standard 的串口名稱與設備（CH## ＝ com）。只用來標示名稱。
       const c = S.cls.dm100.config;
       if (c) S.streams.config = { nmea: c.serials.map((x) => ({ key: x.port, port: x.port, name: x.name, equipment: x.equipment })) };
+    } else if (S.cls.itu) {
+      // 每分鐘資料夾的匯出：sys.ini [comX] 的 comid（mNN.txt 的 NN）與設定的句型。只用來標示名稱。
+      const c = S.cls.itu.config;
+      if (c) S.streams.config = { nmea: c.serials.map((x) => ({ key: x.port, port: x.port, name: x.name, off: x.off, equipment: x.sentences.join(',') })) };
     } else if (S.cls.config) {
       // JCY-1900 的 init/vdrinfo.dat、JCY-1800／1850 的 Init/SysInfo.dat：匯出當時的設定，只用來標示聲道位置與感測器名稱；讀不出來就不標示，不影響核聽。
       try {
@@ -1212,7 +1250,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     let p = radarBlobs.get(key);
     if (p) radarBlobs.delete(key);
     else {
-      p = f.vendor === 'jrc' ? VDR.screenImage(f, sha256) : f.vendor === 'dm100' ? VDRDm100.screenImage(f, sha256) : VDRFuruno.radarImage(f, sha256);
+      p = f.vendor === 'jrc' ? VDR.screenImage(f, sha256) : f.vendor === 'dm100' ? VDRDm100.screenImage(f, sha256) : f.vendor === 'vee' ? VDRVee.screenImage(f, sha256) : VDRFuruno.radarImage(f, sha256);
       p.catch(() => { if (radarBlobs.get(key) === p) radarBlobs.delete(key); });
     }
     radarBlobs.set(key, p);
@@ -1302,7 +1340,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     // 有的 JRC 機型畫面沒附畫面時間，只能用 VDR 收到時間；JCY-1800／1850 只有存檔時間。說明依實際情況換。
     const noteKey = radarFrames.every((f) => f.legacy) ? 'screen.noteFile' : radarFrames.every((f) => f.noTime) ? 'screen.noteReceived' : 'screen.note';
     // FURUNO 分檔匯出的雷達檔只有 VDR 收到時間，說明與 JRC 無畫面時間的機型相同。
-    html('radarNote', () => esc(radarFrames[0].vendor === 'dm100' ? tr('screen.noteDm100') : jrc || noteKey === 'screen.noteReceived' ? tr(noteKey) : VDRI18n.t('ui.radarNote')));
+    html('radarNote', () => esc(radarFrames[0].vendor === 'dm100' ? tr('screen.noteDm100') : radarFrames[0].vendor === 'vee' ? tr('screen.noteVee') : jrc || noteKey === 'screen.noteReceived' ? tr(noteKey) : VDRI18n.t('ui.radarNote')));
     for (const member of [...by.keys()].sort()) {
       const frames = by.get(member).sort((a, b) => a.time - b.time || a.recv - b.recv);
       const fig = document.createElement('figure'), cap = document.createElement('figcaption'), img = document.createElement('img'), state = document.createElement('div');
@@ -2043,6 +2081,8 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
         + '<h3>' + esc(tr('streams.nmea')) + '</h3>' + (rows.length ? '<table class="streams"><thead><tr><th>' + [tr('streams.col.source'), tr('streams.col.config'), tr('streams.col.sentences'), tr('streams.col.time'), tr('streams.col.use')].map(esc).join('</th><th>') + '</th></tr></thead><tbody>' + rows.join('') + '</tbody></table>' + datumWarn : '<p class="note">' + esc(tr('streams.noNmea')) + '</p>')
         + (!fu && st.configError ? '<p class="warn">' + esc(tr('streams.configError', { message: errorText(st.configError) })) + '</p>' : !fu && S.jrcConfig ? '<p class="note">' + esc(tr('streams.jrcConfig', { path: S.jrcConfig.path })) + '</p>' : '')
         + (S.cls.hldb?.config?.lines.length ? '<p class="note">' + esc(tr('streams.hldbLines', { list: S.cls.hldb.config.lines.map((l) => 'Line' + l.line + ' ' + l.name).join(tr('conn.sep')) })) + '</p>' : '')
+        + (S.cls.itu?.config?.audio.length ? '<p class="note">' + esc(tr('streams.ituAudio', { list: Object.keys(CHS).map((ch) => ch + ' ← '
+          + (S.cls.itu.config.audio.filter((a) => a.channel === +ch.slice(1)).map((a) => 'MIC ' + a.input + (a.position ? ' ' + a.position : '') + (a.enabled ? '' : ' ' + tr('streams.ituOff'))).join(tr('conn.sep')) || '—')).join('；') })) + '</p>' : '')
         + (S.cls.dm100?.config?.audio.length ? '<p class="note">' + esc(tr('streams.dm100Audio', { channels: Object.keys(CHS).length,
           list: S.cls.dm100.config.audio.map((a) => (a.type ? a.type + ' ' + a.input : tr('streams.dm100Input', { input: a.input })) + (a.position ? ' ' + a.position : '')
             + (a.channel != null ? tr('streams.dm100Channel', { channel: a.channel }) : '') + (a.enabled === false ? ' ' + tr('channel.off') : '')).join(tr('conn.sep')) }))
@@ -2088,7 +2128,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     const chips = arr => arr.slice(0, 6).map(([a, b]) => '<button class="chip ghost" data-t="' + a + '">' + fmtClock(T0 + a + OFS).slice(0, 8) + '–' + fmtClock(T0 + b + OFS).slice(0, 8) + ' (' + esc(fmtDur(b - a)) + ')</button>').join('') + (arr.length > 6 ? esc(tr('moreSegments', { count: arr.length })) : '');
     const omitted = (q.pending_records ? '<br><span class="note">' + esc(tr('pendingRecords', { count: q.pending_records })) + '</span>' : '')
       + (q.repeated_lead_records ? '<br><span class="note">' + esc(tr('repeatedLead', { count: q.repeated_lead_records })) + '</span>' : '') + (S.skippedChannels.length ? '<br><span class="warn">' + esc(tr('omittedChannels', { channels: S.skippedChannels.join(', ') })) + '</span>' : '');
-    if (!q.gaps.length && !q.overlaps.length && !q.bad.length) { box.innerHTML = '<span class="ok">' + esc(tr('noGaps', { count: c.sources.length, codec: c.codec.toUpperCase() })) + '</span>' + omitted; return; }
+    if (!q.gaps.length && !q.overlaps.length && !q.bad.length) { box.innerHTML = '<span class="ok">' + esc(tr('noGaps', { count: c.sources.length, codec: codecName(c.codec) })) + '</span>' + omitted; return; }
     box.innerHTML = '<span class="warn">' + esc(tr('dataChannel')) + '</span> ' +
       (edges ? '<span class="note">' + esc(edges) + '</span> ' : '') +
       (internal.length ? esc(tr('gapDetails', { count: internal.length })) + chips(internal) : '') +
@@ -2157,6 +2197,8 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
         : c.codec === 'ogg' ? 'Browser WebAudio Ogg Vorbis, one whole mono stream per file decoded at its own sample rate; decoded length must equal the stream\'s final granule position; no time stretch'
         : c.codec === 'mp2' ? 'Built-in MPEG-2 Layer II decoder (ISO/IEC 13818-3 low sampling frequencies, mono): 1152 samples per frame, decoded length must equal frames x 1152; a file that continues the previous file of the same run is decoded after that file\'s last frame (checked by SHA-256) so the synthesis filter carries across the join; output rounded to 16-bit; matched FFmpeg\'s mp2float decoder to about 2e-6 of full scale on observed files; no time stretch'
         : c.codec === 'speex' ? 'Built-in Speex decoder ported from the libspeex 1.2.1 floating-point decoder (narrowband and wideband, perceptual enhancer on as in libspeex; BSD licence in the About section): raw frames, one byte-aligned packet each; decoded length must equal frames x 320 (wideband) or x 160; a file that continues the previous file of the same run is decoded after that file (checked by SHA-256): the decoder state that never decays is replayed over its earlier frames and its last frames are decoded in full, then discarded; output rounded and clipped to 16-bit as speex_decode_int; differs from FFmpeg\'s decoder where FFmpeg departs from libspeex (for wideband mainly the low-band high-pass filter); no time stretch'
+        : c.codec === 'mp3' ? 'Built-in MPEG audio Layer III decoder (ported from minimp3, CC0; MPEG-2 low sampling frequencies, mono): 576 samples per frame, decoded length must equal frames x 576; each 15-second period is decoded after the same channel\'s last frames of the previous period (checked by SHA-256) when that period directly precedes it and was read whole, so the bit reservoir and the transform overlap carry across; per-record decoded sample counts below'
+        : c.codec === 'g7221' ? 'G.722.1 decoder ported from the ITU-T reference implementation (Recommendation G.722.1, 32 kbit/s, 16-bit words low byte first; bit-exact with the ITU test vectors): each file is decoded on its own from a fresh decoder state, output kept to 14 bits (lowest 2 bits cleared) as by the ITU reference decode program; a frame that fails the reference decoder\'s bit-stream checks is decoded from its bits rather than replaced by the previous frame; with these choices the output equalled every one of the manufacturer\'s own PCM copies (.wav) in the observed export sample for sample; blocks whose 6-byte header is not 00 7D 00 00 00 50 are decoded as lost frames; per-record decoded sample counts below'
         : 'G.726 3-bit big-endian; decoder reset per 60-second record', decoder_records: c.decoder,
       ...(S.cls.furuno ? { source_format: S.cls.furuno.layout === 'split' ? 'FURUNO per-stream export (one file per content item and 15-second block; 16-bit PCM audio) as observed in real exports of an older FURUNO VDR; not certified for every model or firmware'
           : 'FURUNO Live Player extract (Furuno Format) as observed in VR-7000/7000S exports; not certified for every model or firmware', channel_config: S.cls.channelInfo[ch] || null,
@@ -2186,6 +2228,24 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
           alignment_rule: 'File names give the VDR system time to the second. Within a run, the files of a channel are laid end to end by their sample counts (the recorder writes one continuous audio stream cut into 5-minute files); the run is shifted so that each file start is as close as possible to the middle of its named second (max_off_s, at most 1 s). A new run starts where that would exceed 1 s. This is an inference, not a manufacturer rule.',
           channel_mapping: 'Which microphones or VHF inputs are recorded on each channel (A1, A2 ...) is not stated in the files; configured_audio_inputs lists the inputs in the settings file, with the settings file\'s own channel number where it has one (its relation to the A# folders is not documented).',
           navigation_timing: 'Each NMEA line takes the time of the time line above it (VDR system time): "Time :" to the millisecond about every 0.1 s, or "TIME: ... UTC" to the second only. CH or COM numbers are the serial ports (com) of the settings file. In an observed export this clock ran about 1 s behind the UTC in RMC sentences.' } } : {}),
+      ...(S.cls.itu ? { source_format: 'Export of one folder per minute (yyyy-mm-dd-hh-mm) holding one G.722.1 file per channel (N.itu, RIFF WAVE format tag 0x7221), NMEA text per serial port (mNN.txt) and a settings file (sys.ini), as observed in one export of unknown make; not certified for any model or version',
+        channel_config: S.cls.channelInfo[ch] || null,
+        itu: { minutes: S.cls.itu.minutes, files: S.cls.itu.files, audio_alignment: S.cls.itu.alignment[ch] || null, files_not_audio: S.cls.itu.not_audio_files,
+          files_partly_not_audio: S.cls.itu.partly_not_audio_files, short_files: S.cls.itu.short_files, frame_check: S.cls.itu.frame_check,
+          configured_microphones: S.cls.itu.config ? S.cls.itu.config.audio.filter((a) => a.channel === +ch.slice(1)) : null,
+          configured_serials: S.cls.itu.config ? S.cls.itu.config.serials.map((x) => ({ port: x.number, name: x.name, sentences: x.sentences, in_use: !x.off })) : null,
+          settings_file: S.cls.itu.config ? S.cls.itu.config.path : null,
+          alignment_rule: 'Folder names give the VDR system time of the minute (taken as UTC). Within a run, the files of a channel are laid end to end by their sample counts and the run is shifted to the middle of the deviations from the folder times (max_off_s); a new run starts where that would exceed ' + VDRItu.MAX_SPREAD_S + ' s, for example after a file one second short (the missing second is taken to be at its end). This is an inference, not a manufacturer specification.',
+          channel_mapping: 'N.itu is channel N (A' + ch.slice(1) + '). The microphones listed are those whose ch setting in sys.ini is this channel number; only the [comX] and [micX] sections of the settings file are read.',
+          navigation_timing: 'Each NMEA line carries the VDR system time to the second; mNN.txt holds the serial port whose comid is NN. Lines that are not "time sentence" (including binary data in the files) are skipped and counted. In the observed export this clock ran 5 s behind the UTC in RMC sentences.' } } : {}),
+      ...(S.cls.vee ? { source_format: 'Danelec VDR download file (.vee, the single file read by VDR Explorer) as observed in two real downloads: 15-second periods with a VDR time header, PNG screens, NMEA records and interleaved MPEG-2 Layer III audio; the layout was inferred from the data, not from a manufacturer specification',
+        channel_config: S.cls.channelInfo[ch] || null,
+        vee: { file: S.cls.vee.file, bytes: S.cls.vee.bytes, periods: S.cls.vee.periods, periods_used: S.cls.vee.periods_used, bad_periods_not_used: S.cls.vee.bad_periods,
+          damaged_sections: S.cls.vee.bad_sections, sections_read_up_to_damage: { audio: S.cls.vee.broken_audio_sections, nmea: S.cls.vee.broken_nmea_sections },
+          audio_format: S.cls.vee.audio_format, screens: S.cls.vee.screens, screen_units: S.cls.vee.screen_units, audio_alignment: S.cls.vee.alignment[ch] || null,
+          alignment_rule: 'Each period header holds the VDR system time of the period start (Unix seconds and microseconds); each audio record holds its tenth of a second within the period. Within a run, the periods of a channel are laid end to end by their sample counts (the recorder writes one continuous stream per channel) and the run is shifted to the middle of the deviations from the period times (max_off_s); a new run starts where the spread would exceed ' + VDRVee.MAX_SPREAD_S + ' s (observed: the audio clock ran 110-160 ppm off the VDR clock) or after a damaged record. This is an inference, not a manufacturer specification.',
+          channel_mapping: 'Channels are numbered by the channel number stored with each audio record (A1 = 0). Which microphone or VHF input each channel carries is not stated in the file.',
+          navigation_timing: 'Each NMEA record carries the input number and its tenth of a second within the period; a sentence takes the time of the record holding its end. A sentence that began in the previous period is joined from that period\'s NMEA section. In both observed files this clock ran about 0.4 s behind the UTC in ZDA sentences (records are stamped to 0.1 s).' } } : {}),
       ...(!S.cls.furuno && S.jrcConfig ? { jrc_settings: { file: S.jrcConfig.path, model: S.jrcConfig.model, bytes: S.jrcConfig.bytes, sha256: S.jrcConfig.sha256,
         inputs: Object.fromEntries(Object.entries(S.jrcConfig.inputs).filter(([k]) => (k[0] === 'V') === (ch[0] === 'C') && chInputs(ch).includes(+k.slice(1)))),
         note: S.jrcConfig.model === 'JCY-1900'

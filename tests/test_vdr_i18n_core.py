@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "scripts/vdr_review/src"
 NODE = shutil.which("node")
 LOCALES = ["zh-TW", "en", "ja", "zh-CN"]
-CORE_MODULES = ["vdr", "review_state", "project", "media", "stream", "gatehouse", "worker", "dsp"]
+CORE_MODULES = ["vdr", "review_state", "project", "media", "stream", "gatehouse", "worker", "dsp", "mp3", "vee", "itu"]
 pytestmark = pytest.mark.skipif(not NODE, reason="node is not installed")
 
 

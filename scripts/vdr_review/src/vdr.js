@@ -10,6 +10,8 @@
   const hldb = () => root.VDRHldb || (typeof module !== 'undefined' && module.exports ? require('./hldb.js') : null);
   // 「年月日,時分秒,種類,序號」分檔匯出（Danelec DM100 式）另由 dm100.js 讀取。
   const dm100 = () => root.VDRDm100 || (typeof module !== 'undefined' && module.exports ? require('./dm100.js') : null);
+  const vee = () => root.VDRVee || (typeof module !== 'undefined' && module.exports ? require('./vee.js') : null);
+  const itu = () => root.VDRItu || (typeof module !== 'undefined' && module.exports ? require('./itu.js') : null);
 function coreError(key, params = {}) {
   const error = new Error(ui(key, params));
   error.i18nKey = 'core.' + key; error.i18nParams = { ...params };
@@ -118,7 +120,7 @@ function coreError(key, params = {}) {
     if (!FOLDER_RE.test(parts[parts.length - 2] || '')) return false;
     return (kind === 'audio' && (AAC_RE.test(name) || AUDIO_RE.test(name))) || (kind === 'log' && LOG_RE.test(name));
   }
-  function recognizedPath(path) { return jrcPath(path) || !!furuno()?.isFurunoPath(path) || !!hldb()?.isRecordPath(path) || !!dm100()?.isRecordPath(path); }
+  function recognizedPath(path) { return jrcPath(path) || !!furuno()?.isFurunoPath(path) || !!hldb()?.isRecordPath(path) || !!dm100()?.isRecordPath(path) || !!vee()?.isVeePath(path) || !!itu()?.isRecordPath(path); }
   // 螢幕畫面也要開檔，但不算進錄音識別碼與索引快取的鍵（加入前的案件仍對得上）。
   function screenPath(path) {
     const parts = String(path).split(/[\\/]/);
@@ -140,7 +142,7 @@ function coreError(key, params = {}) {
     const parts = String(path).split(/[\\/]/), folder = parts[parts.length - 2] || '', m = /^OP_(\d{16})\.dat$/i.exec(parts[parts.length - 1] || '');
     return (parts[parts.length - 3] || '').toLowerCase() === 'test' && /^\d{16}$/.test(folder) && !!m && m[1] === folder;
   }
-  function listedPath(path) { return recognizedPath(path) || screenPath(path) || configPath(path) || eventPath(path) || checkPath(path) || !!hldb()?.isHldbPath(path) || !!dm100()?.isDm100Path(path); }
+  function listedPath(path) { return recognizedPath(path) || screenPath(path) || configPath(path) || eventPath(path) || checkPath(path) || !!hldb()?.isHldbPath(path) || !!dm100()?.isDm100Path(path) || !!itu()?.isItuPath(path); }
   // 沿用先前完整讀過、且大小與修改時間都沒變的 AAC 記錄（呼叫端負責比對）。格式不完整就重新讀檔；
   // 播放時每個記錄仍會重算 SHA-256 並和這裡的值比對。
   function knownAac(known, e, channel) {
@@ -172,6 +174,18 @@ function coreError(key, params = {}) {
     return out;
   }
   async function indexEntries(entries, onProgress, options = {}) {
+    // Danelec 下載檔（.vee）：單一檔就是整份錄音；和其他格式的錄音同時出現就停止。
+    const vx = vee();
+    if (vx && entries.some(e => vx.isVeePath(e.path))) {
+      if (entries.some(e => jrcPath(e.path) || furuno()?.isFurunoPath(e.path) || hldb()?.isRecordPath(e.path) || dm100()?.isRecordPath(e.path))) throw coreError('vdr.multipleRoots');
+      return vx.indexEntries(entries, onProgress, options);
+    }
+    // 每分鐘一個資料夾、G.722.1 錄音（.itu）的匯出：和其他格式的錄音同時出現就停止。
+    const ix = itu();
+    if (ix && entries.some(e => ix.isRecordPath(e.path))) {
+      if (entries.some(e => jrcPath(e.path) || furuno()?.isFurunoPath(e.path) || hldb()?.isRecordPath(e.path) || dm100()?.isRecordPath(e.path))) throw coreError('vdr.multipleRoots');
+      return ix.indexEntries(entries, onProgress, options);
+    }
     const fur = furuno();
     if (fur && entries.some(e => fur.isBlockPath(e.path))) {
       // 一次只讀一份錄音：FURUNO 區塊和 JRC、HLD-B 錄音／Log 同時出現就停止。
@@ -310,6 +324,7 @@ function coreError(key, params = {}) {
     if (format === 'stamped') return parseStampedLog(bytes, path);
     if (format === 'hldb') return hldb().parseLog(bytes, startMs, path);
     if (format === 'dm100') return dm100().parseLog(bytes, startMs, path);
+    if (format === 'itu') return itu().parseLog(bytes, startMs, path);
     const out = [];
     for (let i = 0; i + 7 < bytes.length; i++) {
       if (bytes[i] !== 0xFF || bytes[i + 1] !== 0xFF) continue;

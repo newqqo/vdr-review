@@ -34,7 +34,10 @@ SITE_FILES = {"index.html", SITE_HTML, PACKAGE_NAME, "version.json"}
 RELEASE_URL = "https://github.com/{repository}/releases/tag/v{version}"
 GITHUB_REMOTE = re.compile(r"(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)([A-Za-z0-9-]+)/([A-Za-z0-9._-]+?)(?:\.git)?/?")
 REPOSITORY = re.compile(r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+")
-MAIN_MODULES = ("i18n.js", "i18n_core.js", "i18n_ui.js", "i18n_editor.js", "i18n_app.js", "furuno.js", "hldb.js", "mp2.js", "speex.js", "dm100.js", "vdr.js", "gatehouse.js", "charts.js", "dsp.js", "review_state.js", "project.js", "media.js", "stream.js", "report.js", "editor.js", "update.js", "local.js", "app.js")
+MAIN_MODULES = ("i18n.js", "i18n_core.js", "i18n_ui.js", "i18n_editor.js", "i18n_app.js", "furuno.js", "hldb.js", "mp2.js", "speex.js", "dm100.js", "mp3.js", "vee.js", "itu.js", "vdr.js", "gatehouse.js", "charts.js", "dsp.js", "review_state.js", "project.js", "media.js", "stream.js", "report.js", "editor.js", "update.js", "local.js", "app.js")
+# Modules that are built in only when present locally and not excluded (VDR_PUBLIC_BUILD=1). They are not in the
+# repository: the G.722.1 decoder is ported from the ITU-T reference code, whose terms for redistribution are not settled.
+OPTIONAL_MODULES = {"g7221.js": ROOT / "scripts" / "vdr_review" / "vendor" / "g7221" / "NOTICE.md"}
 WORKER_MODULES = ("i18n.js", "i18n_core.js", "g726.js", "dsp.js", "worker.js")
 
 
@@ -55,6 +58,17 @@ def read_version() -> str:
     return version
 
 
+def optional_modules() -> list[str]:
+    if os.environ.get("VDR_PUBLIC_BUILD") == "1":
+        return []
+    return [name for name, notice in OPTIONAL_MODULES.items() if (SRC / name).is_file() and notice.is_file()]
+
+
+def main_modules() -> list[str]:
+    names = list(MAIN_MODULES)
+    return names[:-1] + optional_modules() + names[-1:]
+
+
 def build_info() -> dict:
     # built_at is the commit time (or SOURCE_DATE_EPOCH), not the clock: building the same
     # commit again must give byte-identical files, so a release can be checked and rebuilt.
@@ -73,9 +87,12 @@ def build_info() -> dict:
         when = datetime.fromtimestamp(int(epoch), timezone.utc)
     except (TypeError, ValueError, OverflowError, OSError):
         when = datetime.now(timezone.utc)
-    source_digest = hashlib.sha256("\n".join(read(SRC / n) for n in (*MAIN_MODULES, *WORKER_MODULES, "app.html")).encode("utf-8")).hexdigest()[:12]
-    return {"version": read_version(), "commit": rev, "source_digest": source_digest,
+    source_digest = hashlib.sha256("\n".join(read(SRC / n) for n in (*main_modules(), *WORKER_MODULES, "app.html")).encode("utf-8")).hexdigest()[:12]
+    info = {"version": read_version(), "commit": rev, "source_digest": source_digest,
             "built_at": when.strftime("%Y-%m-%dT%H:%M:%SZ")}
+    if optional_modules():
+        info["local_modules"] = [n.removesuffix(".js") for n in optional_modules()]
+    return info
 
 
 def repository() -> str | None:
@@ -111,7 +128,7 @@ def build(info: dict | None = None, repo: str | None = None) -> str:
     manifest_url = pages_site(repo) + "version.json" if repo else ""
     app_js = ("const BUILD_INFO=" + json.dumps(info or build_info()) + ";\nconst UPDATE_MANIFEST=" + json.dumps(manifest_url)
               + ";\nconst WORKER_SRC=" + worker_literal + ";\n"
-              + "\n".join(script_safe(read(SRC / name)) for name in MAIN_MODULES))
+              + "\n".join(script_safe(read(SRC / name)) for name in main_modules()))
     leaflet_js = ("/* Leaflet 1.9.4, BSD-2-Clause; full licence text is in the page's about section */\n"
                   + script_safe(read(VENDOR / "leaflet.js")))
     html = read(SRC / "app.html")
@@ -120,6 +137,8 @@ def build(info: dict | None = None, repo: str | None = None) -> str:
                           ("/*LICENSE_MIT*/", htmllib.escape(read(MIT))),
                           ("/*LICENSE_LGPL*/", htmllib.escape(read(LGPL))),
                           ("/*LICENSE_SPEEX*/", htmllib.escape(read(SPEEX_LICENSE))),
+                          ("/*LICENSE_LOCAL*/", "".join(f'<p data-i18n="ui.g7221License">G.722.1</p><pre>{htmllib.escape(read(OPTIONAL_MODULES[n]))}</pre>'
+                                                        for n in optional_modules())),
                           ("/*LICENSE_LEAFLET*/", htmllib.escape(read(VENDOR / "LICENSE")))):
         if html.count(marker) != 1:
             raise ValueError(f"template marker {marker} must appear once")
@@ -136,6 +155,8 @@ def write_package(package: Path, payload: bytes, built_at: str) -> None:
    右上角可切換繁體中文／English／日本語／简体中文，會記住選擇；不會改寫字幕或案件內容。
 3. 選單一 VDR 原始資料夾。瀏覽器的「上傳」或「允許查看檔案」只是讀取授權，檔案不會傳到網路。
    FURUNO VR-7000／7000S：選 Live Player 以 Furuno Format 抽取出的那一層資料夾（含 block 檔與 Track.txt）。
+   Danelec 下載檔：選放 .vee 檔的資料夾（一個資料夾只放一個 .vee）。每分鐘一個資料夾的匯出：選含各分鐘資料夾與 sys.ini 的那一層。
+   HLD-B 與其他分檔匯出：選整份匯出的最上層。
    下次開啟時，開始畫面會列出「繼續：資料夾名稱」，按一下並允許，就用上次的時段重新開啟，
    而且資料夾沒變動時不必把錄音整份重讀。共用電腦用完請清除暫存（見下方）。
    選用：開始畫面第 3 步可加 GateHouse AIS 與海圖圖層（航道、等深線、助導航設施、沉船等「SHP 版」ZIP）；
@@ -171,7 +192,7 @@ def write_package(package: Path, payload: bytes, built_at: str) -> None:
 共用電腦用完後，按頁尾「關於本工具」裡的「清除此瀏覽器的所有案件暫存」，記住的資料夾和錄音索引也會一併清除。
 右上角「檢查更新」可確認有沒有新版；只有按下時才會連線。有新版時按「下載新版」→「儲存檔案」，
 存到這個資料夾並取代「開啟VDR核聽工具.html」，之後開同一個檔就是新版。
-本工具不修改原始檔。JRC G.726／AAC 與 FURUNO 抽取資料依已實作格式讀取，不代表各廠牌各機型均已實機驗證。
+本工具不修改原始檔。各格式依實際匯出推定的格式讀取，不代表各廠牌各機型均已實機驗證。
 遇到不支援格式請保留錯誤資訊交承辦人，不要自行改名或重編碼原始證據。
 缺段不是靜音證據；加強音僅供核聽。正式引用前請獨立校時並核對原廠播放。
 聽不清楚寫〔不明〕，不要補字。授權全文與版本在工具頁尾。

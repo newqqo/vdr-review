@@ -168,7 +168,7 @@ body:not(.editing) .adv{display:none!important}body.editing .simple-only{display
 <section id="loadpane" class="card">
  <h2 data-i18n="ui.start">開始</h2>
  <div class="step"><div class="num">1</div><div><b data-i18n="ui.openRecording">開啟錄音</b><br>
-  <button type="button" id="fdirBtn" class="bigbtn" title="選擇含 Audio／Log 或 Internal_Storage 的單一 VDR 資料夾，或 FURUNO Live Player 抽取出的資料夾（含 block 檔與 Track.txt）；只讀取本機原檔" data-i18n-title="ui.folderHint" data-i18n="ui.chooseFolder">📁 選擇 VDR 資料夾</button><input type="file" id="fdir" webkitdirectory multiple hidden> <span class="note" data-i18n="ui.folderSpeedHint">光碟或隨身碟讀取很慢，請先把整個 VDR 資料夾複製到電腦硬碟再選。</span>
+  <button type="button" id="fdirBtn" class="bigbtn" title="選擇一份 VDR 匯出的最上層資料夾（JRC 含 Audio／Log 或 Internal_Storage；FURUNO Live Player 抽取出的資料夾；HLD-B、分檔匯出、Danelec .vee 下載檔或每分鐘資料夾的匯出）；只讀取本機原檔" data-i18n-title="ui.folderHint" data-i18n="ui.chooseFolder">📁 選擇 VDR 資料夾</button><input type="file" id="fdir" webkitdirectory multiple hidden> <span class="note" data-i18n="ui.folderSpeedHint">光碟或隨身碟讀取很慢，請先把整個 VDR 資料夾複製到電腦硬碟再選。</span>
   <div id="recentFolders" class="recent" hidden></div>
   <div class="progress" id="dirprog" hidden><div id="dirbar"></div></div><div id="dirsum" class="sum" hidden></div></div></div>
  <div class="step"><div class="num">2</div><div><b data-i18n="ui.timeWindow">選擇時段</b>
@@ -315,7 +315,7 @@ body:not(.editing) .adv{display:none!important}body.editing .simple-only{display
  <p><span data-i18n="ui.version">版本：</span><span id="buildinfo"></span> · <span data-i18n="ui.sourceIncluded">原始碼包含在本 HTML 內，可直接檢視或修改。</span></p>
  <p><button id="clearCaches" type="button" data-i18n="ui.clearCaches">清除此瀏覽器的所有案件暫存</button> <span id="cachemsg" role="status"></span><br><span data-i18n="ui.clearCachesNote">共用電腦用完後可按此清除。不影響已存的案件主檔，也不清除語言等偏好。</span></p>
  <p data-i18n="ui.aboutScope">本機輔助核聽工具，不是原廠播放器或鑑定結果。錄音、逐字稿不會自動上傳；底圖會連網。正式引用前，請以原廠播放或獨立時鐘核對。</p>
- <p data-i18n="ui.aboutFormats">支援已實作的 JRC G.726／AAC 格式，以及 FURUNO VR-7000／7000S 以 Live Player 抽取的資料（Furuno Format），不代表 JRC 1800／1850／1900／1950 或 FURUNO 各機型、各韌體都已經實機驗證。聲音活動僅供定位，不代表音量、講者或確定發話；灰底未分析，斜線缺段。</p>
+ <p data-i18n="ui.aboutFormats">支援已實作的格式：JRC G.726／AAC、FURUNO VR-7000／7000S 以 Live Player 抽取的資料（Furuno Format）與較舊機型的分檔匯出、HLD-B 匯出、「年月日,時分秒,種類,序號」分檔匯出（MPEG Layer II 或 Speex）、Danelec .vee 下載檔（MPEG Layer III），以及每分鐘一個資料夾的 G.722.1 匯出（解碼器只在本機建置內含）。多數格式依實際匯出推定，不代表各廠牌各機型、各韌體都已經實機驗證。聲音活動僅供定位，不代表音量、講者或確定發話；灰底未分析，斜線缺段。</p>
  <p data-i18n="ui.aboutTyping">開始輸入時記錄起點；Enter 完成一句，Shift+Enter 換行。點字幕跳播；已在文字框時可直接改字。選句後可拖波形起迄線，進階工具不限制快捷鍵。</p>
  <p data-i18n="ui.aboutSrt">匯出 ZIP 包含 WAV 和轉錄時間對照 JSON，可交給任何支援 SRT 的轉錄工具。匯入 SRT 時選同次對照檔。瀏覽器暫存不是正式存檔，請儲存案件主檔。</p>
  <p data-i18n="ui.aboutChannels">聲道名稱依 JRC 手冊推定（A1＝MIC 1–2、A2＝MIC 3–4；C1＝VHF 1–2），不代表已確認實際麥克風位置。FURUNO 依錄音內的設定命名（M＝MIC、V＝VHF），位置為設定中填寫的文字。</p>
@@ -323,6 +323,8 @@ body:not(.editing) .adv{display:none!important}body.editing .simple-only{display
  <p data-i18n="ui.aboutDecoder">G.726 解碼器移植自 FFmpeg libavcodec/g726.c（Copyright (c) 2004 Roman Shaposhnik；FFmpeg 7.1），改寫為 JavaScript 並依 VDR 分鐘檔逐檔重設，依 GNU LGPL 2.1 或更新版本授權。</p>
  <pre>/*LICENSE_LGPL*/</pre>
  <p data-i18n="ui.speexLicense">Speex 解碼器移植自 libspeex 1.2.1 的浮點解碼器（Xiph.Org Foundation 等；含碼本表），改寫為 JavaScript，依下列 BSD 授權。</p><pre>/*LICENSE_SPEEX*/</pre>
+/*LICENSE_LOCAL*/
+ <p data-i18n="ui.mp3License">MPEG Layer III 解碼器移植自 minimp3（lieff；CC0 1.0，公眾領域），改寫為 JavaScript。</p>
  <p data-i18n="ui.mapLicense">地圖：Leaflet 1.9.4</p><pre>/*LICENSE_LEAFLET*/</pre>
 </div></details>
 </main>

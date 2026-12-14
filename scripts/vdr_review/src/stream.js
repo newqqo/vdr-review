@@ -54,9 +54,9 @@ function createStore({ audio, W0, W1, decodeG726, onUpdate = () => {}, maxCacheB
     const files = audio[ch].slice().sort((a, b) => a.start - b.start || a.path.localeCompare(b.path));
     if (!files.length) continue;
     const { rate, codec } = files[0];
-    if (!Number.isInteger(rate) || rate <= 0 || !['aac', 'g726', 'vorbis', 'pcm', 'ogg', 'mp2', 'speex'].includes(codec)
+    if (!Number.isInteger(rate) || rate <= 0 || !['aac', 'g726', 'vorbis', 'pcm', 'ogg', 'mp2', 'speex', 'mp3', 'g7221'].includes(codec)
         || files.some(f => f.rate !== rate || f.codec !== codec)) throw coreError('stream.mixedFormat', { channel: ch });
-    if (files.some(f => !Number.isFinite(f.duration) || f.duration <= 0 || f.duration > (codec === 'ogg' || codec === 'mp2' || codec === 'speex' ? MAX_OGG_RECORD_SECONDS : MAX_RANGE_SECONDS)))
+    if (files.some(f => !Number.isFinite(f.duration) || f.duration <= 0 || f.duration > (codec === 'ogg' || codec === 'mp2' || codec === 'speex' || codec === 'mp3' || codec === 'g7221' ? MAX_OGG_RECORD_SECONDS : MAX_RANGE_SECONDS)))
       throw coreError('stream.longRecord', { channel: ch });
     // An AAC decoder returns one frame of codec delay before the audio it decodes: decoded sample AAC_FRAME is the
     // audio at the record's stamp, and the first frame has no history. JRC's own converter drops that frame too, so
@@ -91,7 +91,9 @@ function createStore({ audio, W0, W1, decodeG726, onUpdate = () => {}, maxCacheB
           : codec === 'pcm' ? { furuno: { block_id: f.blockId, member: f.member } }
           : codec === 'ogg' ? { hldb: { md5: f.md5, name_time_utc: new Date(f.nameT).toISOString() } }
           : codec === 'mp2' ? { mp2: { name_time_utc: new Date(f.nameT).toISOString(), trailing_bytes: f.trailing, previous_file_frame: null } }
-          : codec === 'speex' ? { speex: { name_time_utc: new Date(f.nameT).toISOString(), mode: f.mode, frame_bytes: f.frameBytes, previous_file_frames: null } } : {}) };
+          : codec === 'speex' ? { speex: { name_time_utc: new Date(f.nameT).toISOString(), mode: f.mode, frame_bytes: f.frameBytes, previous_file_frames: null } }
+          : codec === 'mp3' ? { vee: { ...f.vee, channel: f.channelId, stamp_utc: new Date(f.stamp).toISOString(), previous_period_frames: null } }
+          : codec === 'g7221' ? { g7221: { folder_time_utc: new Date(f.nameT).toISOString(), blocks: f.frames, blocks_not_g7221: f.erasedBlocks, frames_failing_checks: null } } : {}) };
       list.push({ f, source, key: ch + ':' + list.length, offset, samples, status: 'pending',
         receipt: null, rank: list.length + 1, lead, prime, copied: [] });
     }
@@ -240,6 +242,64 @@ function createStore({ audio, W0, W1, decodeG726, onUpdate = () => {}, maxCacheB
       else r.source.mp2.previous_file_frame = p ? p.path : null;
       r.receipt ||= { file: r.f.path, samples: r.samples, declared_samples: r.samples, offset: r.offset, decoder_samples: out.pcm.length,
         frames: out.frames, ...(spx ? { previous_file_frames: primedBy } : { previous_file_frame: p ? p.path : null }) };
+      return decodedRecord(ch, r, out.pcm, false);
+    }
+    // Danelec .vee: the slice is one period's audio section holding every channel; this channel's frames are taken out
+    // and decoded after the last frames of the previous period (checked against its SHA-256): the bit reservoir and the
+    // IMDCT overlap continue across periods, as the recorder wrote one continuous stream per channel.
+    if (c.codec === 'mp3') {
+      const p = r.f.prev, V = root.VDRVee, M = root.VDRMp3;
+      let prime = null, out;
+      activeDecoders++; peakActiveDecoders = Math.max(peakActiveDecoders, activeDecoders);
+      try {
+        if (p) {
+          const pb = await p.file.arrayBuffer(); assertAlive();
+          const ph = await digest(pb); assertAlive();
+          if (!p.sha256 || ph.toLowerCase() !== p.sha256.toLowerCase()) throw coreError('stream.hashMismatch', { path: p.path });
+          const pf = V.channelFrames(new Uint8Array(pb), p.channelId, p.path), n = Math.min(M.PRIME_FRAMES, pf.frames);
+          prime = pf.bytes.subarray((pf.frames - n) * pf.frameSize);
+        }
+        const cf = V.channelFrames(new Uint8Array(buffer), r.f.channelId, r.f.path);
+        if (cf.frames !== r.f.frames) throw coreError('stream.indexMismatch');
+        out = M.decode(cf.bytes, r.f.path, prime);
+      } catch (e) {
+        assertAlive();
+        if (e.i18nKey === 'core.stream.hashMismatch') throw e;
+        r.status = 'bad'; r.source.verified = true;
+        c.qa.bad.push({ file: r.f.path, start_utc: r.source.start_utc, reason: e.message });
+        refreshQA(ch); notify(ch); return null;
+      } finally { activeDecoders--; }
+      if (out.pcm.length !== r.samples) {
+        r.status = 'bad'; r.source.verified = true;
+        c.qa.bad.push({ file: r.f.path, start_utc: r.source.start_utc, reason: coreError('stream.indexMismatch').message });
+        refreshQA(ch); notify(ch); return null;
+      }
+      const primedBy = p ? { file: p.path, frames: prime.length / r.f.frameSize } : null;
+      r.source.vee.previous_period_frames = primedBy;
+      r.receipt ||= { file: r.f.path, samples: r.samples, declared_samples: r.samples, offset: r.offset, decoder_samples: out.pcm.length,
+        frames: out.frames, channel: r.f.channelId, previous_period_frames: primedBy };
+      return decodedRecord(ch, r, out.pcm, false);
+    }
+    // G.722.1 (.itu, one file per minute): each file is decoded on its own from a fresh decoder state, as the manufacturer's
+    // player does; blocks that are not G.722.1 frames are decoded as lost frames (silence) and counted.
+    if (c.codec === 'g7221') {
+      let out;
+      activeDecoders++; peakActiveDecoders = Math.max(peakActiveDecoders, activeDecoders);
+      try { out = root.VDRItu.decode(new Uint8Array(buffer), r.f.path); }
+      catch (e) {
+        assertAlive();
+        r.status = 'bad'; r.source.verified = true;
+        c.qa.bad.push({ file: r.f.path, start_utc: r.source.start_utc, reason: e.message });
+        refreshQA(ch); notify(ch); return null;
+      } finally { activeDecoders--; }
+      if (out.pcm.length !== r.samples) {
+        r.status = 'bad'; r.source.verified = true;
+        c.qa.bad.push({ file: r.f.path, start_utc: r.source.start_utc, reason: coreError('stream.indexMismatch').message });
+        refreshQA(ch); notify(ch); return null;
+      }
+      r.source.g7221.frames_failing_checks = out.errors;
+      r.receipt ||= { file: r.f.path, samples: r.samples, declared_samples: r.samples, offset: r.offset, decoder_samples: out.pcm.length,
+        frames: out.frames, blocks_not_g7221: out.erased, frames_failing_checks: out.errors };
       return decodedRecord(ch, r, out.pcm, false);
     }
     // HLD-B: each file is a whole Ogg Vorbis stream; its last granule (the indexed sample count) is its length.
