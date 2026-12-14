@@ -1,0 +1,172 @@
+"""Opt-in local Chrome/Edge check of DM100-style per-file exports.
+
+Developer-only; excluded from the colleague package. Builds a synthetic export (dm100_fixture.py) under
+output/playwright/vdr-dm100, opens it through the folder picker of the built HTML and checks: the folder summary
+(periods, files, screens not shown), channel names, decoding against FFmpeg (each channel's continuous MPEG stream
+decoded by FFmpeg's float decoder and compared, to one 16-bit step, with the channel at the positions the layout
+gives each file; the file after the clock correction starts a new run and only its first 512 samples may differ),
+navigation from the NMEA blocks, the stream list named from the settings file (and that the vessel identity and
+engineer in it are never shown), a whole-channel export receipt, and that choosing the folder again reuses the
+kept index. Browser audio is muted; outgoing requests other than map tiles fail the check.
+"""
+from __future__ import annotations
+
+import argparse
+import array
+import base64
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import zipfile
+
+import dm100_fixture as DX
+import hldb_fixture as HX
+from verify_furuno import emit, finish_load, seek, wait_until
+from verify_longform import BROWSERS, ROOT, assert_bounded, assert_map_only_network, diagnostic, open_page, reveal_control
+
+COMPARE_JS = """async ({plan}) => {
+  const d = window.__vdrReview, out = {};
+  for (const [ch, p] of Object.entries(plan)) {
+    const ref = new Int16Array(Uint8Array.from(atob(p.ref), c => c.charCodeAt(0)).buffer);
+    const parts = [];
+    for (let s = 0; s < d.store.duration; s += 100) {
+      const r = await d.store.readRange(ch, s, Math.min(d.store.duration, s + 100));
+      parts.push({ pcm: r.pcm, sources: r.sources });
+    }
+    const total = parts.reduce((n, x) => n + x.pcm.length, 0), pcm = new Int16Array(total);
+    let o = 0; for (const x of parts) { pcm.set(x.pcm, o); o += x.pcm.length; }
+    const windowStart = Math.round((d.W0 - p.origin) * p.rate / 1000), files = [];
+    for (const f of p.files) {
+      const first = Math.round((f.start - p.origin) * p.rate / 1000) - windowStart;
+      let maxdiff = 0, compared = 0, early = 0;
+      for (let k = 0; k < f.samples; k++) {
+        const j = first + k; if (j < 0 || j >= pcm.length) continue;
+        const diff = Math.abs(ref[f.at + k] - pcm[j]);
+        if (k < 512 && f.newRun) { early = Math.max(early, diff); continue; }
+        maxdiff = Math.max(maxdiff, diff); compared++;
+      }
+      files.push({ name: f.name, maxdiff, compared, early });
+    }
+    const sources = parts.flatMap(x => x.sources).filter((s, i, a) => a.findIndex(y => y.file === s.file) === i);
+    out[ch] = { files, codecs: [...new Set(sources.map(s => s.codec))], records: sources.length, gaps: d.store.channels[ch].qa.gaps.length,
+      primed: sources.filter(s => s.mp2?.previous_file_frame).length };
+  }
+  return out;
+}"""
+
+
+def reference(stream: bytes) -> str:
+    """FFmpeg's float decode of a whole stream, rounded to 16 bits like the tool, as base64."""
+    raw = subprocess.run([shutil.which("ffmpeg"), "-hide_banner", "-loglevel", "error", "-c:a", "mp2float", "-f", "mp3", "-i", "pipe:0",
+                          "-f", "f32le", "-"], input=stream, check=True, capture_output=True).stdout
+    floats = array.array("f", raw)
+    ints = array.array("h", (round(max(-1.0, min(1.0, v)) * (32768 if v < 0 else 32767)) for v in floats))
+    return base64.b64encode(ints.tobytes()).decode()
+
+
+def synthetic(browser, html: Path, out: Path) -> dict:
+    made = DX.make_export(out)
+    plan, rate = {}, DX.RATE
+    for ch in DX.TONES:
+        used = sorted(((p, v) for p, v in made["files"].items() if v["channel"] == ch), key=lambda x: x[1]["index"])
+        lay = HX.expected_layout([v["name_ms"] for _, v in used], [v["samples"] for _, v in used], rate=rate)
+        plan[f"A{ch}"] = {"rate": rate, "origin": lay[0]["start"], "ref": reference(made["streams"][ch]), "files": [
+            {"name": Path(p).name, "start": w["start"], "samples": v["samples"], "at": v["first_frame"] * DX.FRAME_SAMPLES, "newRun": v["index"] == 4}
+            for (p, v), w in zip(used, lay)]}
+    context, page, evidence = open_page(browser, html, True)
+    result = {"ok": False}
+    try:
+        page.locator("#fdir").set_input_files(made["folder"])
+        summary = finish_load(page)
+        for text in ("分檔匯出（檔名「年月日,時分秒,種類,序號」，與 Danelec DM100 匯出相同）：5 個 5 分鐘時段、15 個錄音檔（MPEG Layer II）、5 個 NMEA 檔",
+                     "畫面檔（R1、R2 … .zip）10 個是自有格式，目前不顯示"):
+            assert text in summary, (text, summary)
+        labels = page.locator("#ch option").all_inner_texts()
+        result["channels"] = labels
+        assert len(labels) == 3 and all(f"A{n}" in t and f"Audio {n}" in t and "16 kHz" in t for n, t in zip(range(1, 4), labels)), labels
+        compared = page.evaluate(COMPARE_JS, {"plan": plan})
+        for ch, c in compared.items():
+            assert c["codecs"] == ["mp2"] and c["records"] == 5 and c["primed"] == 3, (ch, c)
+            for f, want in zip(c["files"], plan[ch]["files"]):
+                assert f["maxdiff"] <= 1 and f["compared"] == want["samples"] - (512 if want["newRun"] else 0), (ch, f)
+            assert c["gaps"] >= 1, (ch, c)     # the clock correction leaves a gap between runs
+        result["decoded"] = {ch: [f["maxdiff"] for f in c["files"]] for ch, c in compared.items()}
+        t0 = int(DX.T0.timestamp() * 1000)
+        seek(page, t0 + 6000)
+        result["navigation"] = [page.locator(s).text_content() for s in ("#vsog", "#vhdg")]
+        assert "8.0" in result["navigation"][0] and "45.0" in result["navigation"][1], result["navigation"]
+        page.locator("#streamDetails").evaluate("n => { n.open = true; }")
+        streams = page.locator("#streamList").inner_text()
+        for text in ("Synthetic GPS", "Synthetic Co GPS-1", "Synthetic gyro", "Synthetic AIS", "GPRMC", "HEHDT",
+                     "設定檔裡的錄音輸入：MIC 1 驾驶台", "VHF 10 2 未啟用", "共 3 個聲道"):
+            assert text in streams, (text, streams[:800])
+        content = page.content()
+        assert DX.VESSEL not in content and DX.ENGINEER not in content and "SYNTHETIC COMPANY" not in content, "identity shown"
+        result["stream_rows"] = page.locator("#streamList table.streams tbody tr").count()
+        assert result["stream_rows"] == 4, result["stream_rows"]
+        page.locator("#uiLanguage").select_option("en")
+        english = page.locator("#dirsum").inner_text()
+        assert "Per-file export (files named" in english and "5 five-minute periods, 15 audio files (MPEG Layer II)" in english, english[:600]
+        page.locator("#uiLanguage").select_option("zh-TW")
+        reveal_control(page, "#exportWhole")
+        with page.expect_download(timeout=120000) as download:
+            page.locator("#exportChannel").select_option("A2")
+            page.locator("#exportWhole").click()
+        saved = out / "synthetic-dm100-A2.zip"
+        download.value.save_as(saved)
+        with zipfile.ZipFile(saved) as archive:
+            receipts = [json.loads(archive.read(n)) for n in archive.namelist() if n.lower().endswith(".json")]
+        manifest = next(r for r in receipts if r.get("codec") == "mp2")
+        assert manifest["channel"] == "A2" and manifest["channel_config"] == {"kind": "Audio", "number": 2}
+        assert "Danelec DM100" in manifest["source_format"] and "MPEG-2 Layer II" in manifest["decoder"]
+        assert [r["files"] for r in manifest["dm100"]["audio_alignment"]] == [4, 1]
+        assert [x["name"] for x in manifest["dm100"]["configured_serials"]] == ["Synthetic GPS", "Synthetic gyro", "Synthetic AIS"]
+        assert manifest["dm100"]["settings_file"].endswith("261022,095920,CF,2.xml")
+        recs = manifest["decoder_records"]
+        assert [r["decoder_samples"] for r in recs] == [f * DX.FRAME_SAMPLES for f in DX.FRAMES[2]], recs
+        assert [bool(r["previous_file_frame"]) for r in recs] == [False, True, True, True, False], recs
+        text = json.dumps(receipts, ensure_ascii=False)
+        assert DX.VESSEL not in text and DX.ENGINEER not in text
+        result["export"] = {"entries": len(receipts) + 1, "decoder_records": len(recs)}
+        assert_bounded(diagnostic(page)["stats"])
+        # Choosing the same folder again reads no recording or NMEA file, only the settings file.
+        page.locator("#fdir").set_input_files(made["folder"])
+        wait_until(page, lambda: page.locator("#dirsum").get_attribute("aria-busy") is None
+                   and "分檔匯出" in page.locator("#dirsum").inner_text(), "index again", timeout=120)
+        again = page.locator("#dirsum").inner_text()
+        assert "20 個錄音與 Log 檔的路徑、大小和修改時間都沒變" in again, again
+        result["kept_index_reused"] = 20
+        assert not evidence["page_errors"], evidence["page_errors"]
+        assert not evidence["console_errors"], evidence["console_errors"]
+        assert_map_only_network(evidence)
+        result["ok"] = True
+    finally:
+        result["page_errors"] = evidence["page_errors"]
+        context.close()
+    return result
+
+
+def main() -> int:
+    sys.stdout.reconfigure(encoding="utf-8")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--browser", choices=BROWSERS, default="chrome")
+    parser.add_argument("--html", type=Path, default=ROOT / "output" / "VDR核聽工具.html")
+    parser.add_argument("--out", type=Path, default=ROOT / "output" / "playwright" / "vdr-dm100")
+    args = parser.parse_args()
+    args.out.mkdir(parents=True, exist_ok=True)
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path=BROWSERS[args.browser], headless=True,
+                                             args=["--mute-audio"], timeout=30000)
+        try:
+            result = {"synthetic": synthetic(browser, args.html, args.out)}
+        finally:
+            browser.close()
+    emit("done", **result)
+    return 0 if all(v.get("ok") for v in result.values()) else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

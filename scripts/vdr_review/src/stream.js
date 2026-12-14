@@ -54,9 +54,9 @@ function createStore({ audio, W0, W1, decodeG726, onUpdate = () => {}, maxCacheB
     const files = audio[ch].slice().sort((a, b) => a.start - b.start || a.path.localeCompare(b.path));
     if (!files.length) continue;
     const { rate, codec } = files[0];
-    if (!Number.isInteger(rate) || rate <= 0 || !['aac', 'g726', 'vorbis', 'pcm', 'ogg'].includes(codec)
+    if (!Number.isInteger(rate) || rate <= 0 || !['aac', 'g726', 'vorbis', 'pcm', 'ogg', 'mp2'].includes(codec)
         || files.some(f => f.rate !== rate || f.codec !== codec)) throw coreError('stream.mixedFormat', { channel: ch });
-    if (files.some(f => !Number.isFinite(f.duration) || f.duration <= 0 || f.duration > (codec === 'ogg' ? MAX_OGG_RECORD_SECONDS : MAX_RANGE_SECONDS)))
+    if (files.some(f => !Number.isFinite(f.duration) || f.duration <= 0 || f.duration > (codec === 'ogg' || codec === 'mp2' ? MAX_OGG_RECORD_SECONDS : MAX_RANGE_SECONDS)))
       throw coreError('stream.longRecord', { channel: ch });
     // An AAC decoder returns one frame of codec delay before the audio it decodes: decoded sample AAC_FRAME is the
     // audio at the record's stamp, and the first frame has no history. JRC's own converter drops that frame too, so
@@ -89,7 +89,8 @@ function createStore({ audio, W0, W1, decodeG726, onUpdate = () => {}, maxCacheB
         ...(lead ? { lead_duplicate_samples: lead } : {}),
         ...(codec === 'vorbis' ? { furuno: { block_id: f.block.id, member: f.member, input: f.side === 0 ? 'left' : 'right' } }
           : codec === 'pcm' ? { furuno: { block_id: f.blockId, member: f.member } }
-          : codec === 'ogg' ? { hldb: { md5: f.md5, name_time_utc: new Date(f.nameT).toISOString() } } : {}) };
+          : codec === 'ogg' ? { hldb: { md5: f.md5, name_time_utc: new Date(f.nameT).toISOString() } }
+          : codec === 'mp2' ? { mp2: { name_time_utc: new Date(f.nameT).toISOString(), trailing_bytes: f.trailing, previous_file_frame: null } } : {}) };
       list.push({ f, source, key: ch + ':' + list.length, offset, samples, status: 'pending',
         receipt: null, rank: list.length + 1, lead, prime, copied: [] });
     }
@@ -203,6 +204,36 @@ function createStore({ audio, W0, W1, decodeG726, onUpdate = () => {}, maxCacheB
       for (let i = 0; i < r.samples; i++) pcm[i] = dv.getInt16(2 * i, true);
       r.receipt ||= { file: r.f.path, member: r.f.member, samples: r.samples, declared_samples: r.samples, offset: r.offset, decoder_samples: r.samples };
       return decodedRecord(ch, r, pcm, false);
+    }
+    // MPEG Layer II (DM100-style exports): a file continues the recorder's stream, so the previous file's last frame
+    // (checked against that file's SHA-256) is decoded first to carry the synthesis filterbank across the join.
+    if (c.codec === 'mp2') {
+      let prime = null;
+      const p = r.f.prev;
+      if (p) {
+        const pb = await p.file.arrayBuffer(); assertAlive();
+        const ph = await digest(pb); assertAlive();
+        if (!p.sha256 || ph.toLowerCase() !== p.sha256.toLowerCase()) throw coreError('stream.hashMismatch', { path: p.path });
+        prime = new Uint8Array(pb, p.lastFrame, p.frameSize);
+      }
+      let out;
+      activeDecoders++; peakActiveDecoders = Math.max(peakActiveDecoders, activeDecoders);
+      try { out = root.VDRMp2.decode(new Uint8Array(buffer), r.f.path, prime); }
+      catch (e) {
+        assertAlive();
+        r.status = 'bad'; r.source.verified = true;
+        c.qa.bad.push({ file: r.f.path, start_utc: r.source.start_utc, reason: e.message });
+        refreshQA(ch); notify(ch); return null;
+      } finally { activeDecoders--; }
+      if (out.pcm.length !== r.samples) {
+        r.status = 'bad'; r.source.verified = true;
+        c.qa.bad.push({ file: r.f.path, start_utc: r.source.start_utc, reason: coreError('stream.indexMismatch').message });
+        refreshQA(ch); notify(ch); return null;
+      }
+      r.source.mp2.previous_file_frame = p ? p.path : null;
+      r.receipt ||= { file: r.f.path, samples: r.samples, declared_samples: r.samples, offset: r.offset, decoder_samples: out.pcm.length,
+        frames: out.frames, previous_file_frame: p ? p.path : null };
+      return decodedRecord(ch, r, out.pcm, false);
     }
     // HLD-B: each file is a whole Ogg Vorbis stream; its last granule (the indexed sample count) is its length.
     if (c.codec === 'ogg') {

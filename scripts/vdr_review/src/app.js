@@ -120,6 +120,8 @@ function indexFiles(cls) {
   for (const f of cls.furunoFiles || []) if (f.sha256) files[f.path] = { sha256: f.sha256, furuno: f.info };
   // HLD-B: every recording and NMEA file keeps its MD5 (checked against digest.txt) and, for audio, its rate and sample count.
   for (const f of cls.hldbFiles || []) if (f.sha256) files[f.path] = { sha256: f.sha256, hldb: f.info };
+  // DM100-style export: every recording keeps its sample rate, sample count and where its last MPEG frame is.
+  for (const f of cls.dm100Files || []) if (f.sha256) files[f.path] = { sha256: f.sha256, dm100: f.info };
   return files;
 }
 // Screen details kept in the folder index. A tampered or older entry is read again instead.
@@ -145,7 +147,7 @@ async function selectEntries(files, { selection = ++S.selection, folderId = null
   try { S.indexKey = await VDRLocal.folderKey(files, BUILD_INFO.version, sha256, VDR.recognizedPath); if (S.indexKey && !fresh && VDRLocal.available()) cached = await VDRLocal.getIndex(S.indexKey, Date.now()); }
   catch (e) { cached = null; }
   if (selection !== S.selection) return;
-  const known = cached ? new Map(Object.entries(cached.files).filter(([, v]) => v.aac || v.furuno || v.hldb).map(([path, v]) => [path, v.furuno || v.hldb ? v : { ...v.aac, sha256: v.sha256 }])) : null;
+  const known = cached ? new Map(Object.entries(cached.files).filter(([, v]) => v.aac || v.furuno || v.hldb || v.dm100).map(([path, v]) => [path, v.furuno || v.hldb || v.dm100 ? v : { ...v.aac, sha256: v.sha256 }])) : null;
   const dirbar = $('dirbar'), showProgress = (done, total) => {
     if (selection !== S.selection || (done % 10 && done !== total)) return;
     $('dirprog').hidden = false; dirbar.style.width = (done / total * 100).toFixed(1) + '%';
@@ -172,7 +174,7 @@ async function selectEntries(files, { selection = ++S.selection, folderId = null
     first = Math.min(first, arr[0].start); for (const f of arr) last = Math.max(last, f.start + (f.duration - (f.codec === 'aac' ? 1024 / f.rate : 0)) * 1000);
     try {
       // AAC and FURUNO records were already validated while indexing (or in the kept index); only G.726 needs this read.
-      const r = ['aac', 'vorbis', 'pcm', 'ogg'].includes(arr[0].codec) && arr[0].rate ? { rate: arr[0].rate, codec: arr[0].codec } : VDR.readAudioRecord(new Uint8Array(await arr[0].file.arrayBuffer()), c);
+      const r = ['aac', 'vorbis', 'pcm', 'ogg', 'mp2'].includes(arr[0].codec) && arr[0].rate ? { rate: arr[0].rate, codec: arr[0].codec } : VDR.readAudioRecord(new Uint8Array(await arr[0].file.arrayBuffer()), c);
       if (selection !== S.selection) return;
       arr.rate = r.rate;
       lines.push(() => esc(tr('audioRow', { channel: chLabel(c, r.rate, true), count: arr.length, codec: r.codec.toUpperCase() })));
@@ -210,10 +212,15 @@ async function selectEntries(files, { selection = ++S.selection, folderId = null
     + (hd.listed_absent ? '<br><span class="warn">' + esc(tr('hldbListedAbsent', { count: hd.listed_absent })) + '</span>' : '')
     + (hl.empty_audio.length ? '<br><span class="warn">' + esc(tr('hldbEmpty', { count: hl.empty_audio.length })) + '</span>' : '')
     + (hl.files.screens ? '<br><span class="note">' + esc(tr('hldbScreens', { count: hl.files.screens })) + '</span>' : '');
-  const timing = () => hl ? tr('recordTimingHldb', { zone: (TZ >= 0 ? '+' : '') + TZ / 3600, runs: Math.max(...Object.values(hl.alignment).map(r => r.length)),
+  // DM100-style export: periods and files; screens are not read.
+  const dm = S.cls.dm100;
+  const dm100Lines = () => !dm ? '' : '<br><span class="ok">' + esc(tr('dm100Found', { periods: dm.periods, audio: dm.files.audio, nmea: dm.files.nmea })) + '</span>'
+    + (dm.files.screens ? '<br><span class="note">' + esc(tr('dm100Screens', { count: dm.files.screens })) + '</span>' : '');
+  const timing = () => dm ? tr('recordTimingDm100', { zone: (TZ >= 0 ? '+' : '') + TZ / 3600, runs: Math.max(...Object.values(dm.alignment).map(r => r.length)),
+    off: Math.max(0, ...Object.values(dm.alignment).flat().map(r => r.max_off_s)).toFixed(2) }) : hl ? tr('recordTimingHldb', { zone: (TZ >= 0 ? '+' : '') + TZ / 3600, runs: Math.max(...Object.values(hl.alignment).map(r => r.length)),
     off: Math.max(0, ...Object.values(hl.alignment).flat().map(r => r.max_off_s)).toFixed(2) }) : fu ? tr('recordTimingFuruno', { zone: (TZ >= 0 ? '+' : '') + TZ / 3600, shift: Math.max(...Object.values(fu.alignment).flat().map(r => -r.shift_s), 0).toFixed(2) }) : tr('recordTiming', { zone: (TZ >= 0 ? '+' : '') + TZ / 3600 });
   html('dirsum', () => (ok ? '<span class="ok">' + esc(tr('audioFound', { count: ch.length - bad, start: fmtDT(first), end: fmtDT(last) })) + '</span>' : errHTML(tr('audioUnreadable')))
-    + furunoLines() + hldbLines()
+    + furunoLines() + hldbLines() + dm100Lines()
     + (S.cls.outsideRoot?.length ? '<br><span class="warn">' + esc(tr('outsideRoot', { count: S.cls.outsideRoot.length })) + '</span>' : '')
     + '<br>' + (logsCount ? '<span class="ok">' + esc(tr('logsFound')) + '</span>' : '<span class="warn">' + esc(tr(unsupportedCount ? 'logsUnsupported' : 'logsAbsent', { count: unsupportedCount })) + '</span>')
     + (probs.length ? '<br><span class="warn">⚠ ' + esc(probs.map(read => read()).join('; ')) + '</span>' : '')
@@ -565,7 +572,7 @@ $('loadbtn').onclick = async () => {
       } else {
         const r = VDR.parseLog(new Uint8Array(buf), l.start, { format: l.format, path: l.path });
         for (const x of r) recs.push(x);
-        S.logSources.push({ file: l.path, bytes: buf.byteLength, sha256: hash, ...(l.format === 'hldb' ? { md5: l.md5, skipped_lines: r.skipped } : {}) });
+        S.logSources.push({ file: l.path, bytes: buf.byteLength, sha256: hash, ...(l.format === 'hldb' ? { md5: l.md5, skipped_lines: r.skipped } : l.format === 'dm100' ? { skipped_lines: r.skipped } : {}) });
       }
     }
     // JRC 螢幕畫面（JCY-1900 雷達、ECDIS；JCY-1800／1850 雷達）：每 15 秒一個檔。校時範圍內各讀一次，記下時間、來源、海圖與圖的位置並算 SHA-256；
@@ -617,6 +624,10 @@ $('loadbtn').onclick = async () => {
       // HLD-B：設定檔 [Serials] 的串口名稱（S1… ＝ Log 的序列埠 1…）。只用來標示名稱。
       const c = S.cls.hldb.config;
       if (c) S.streams.config = { nmea: c.serials.map((x) => ({ key: x.port, port: x.port, name: x.name, equipment: x.sentences.join(',') })) };
+    } else if (S.cls.dm100) {
+      // DM100 式：設定檔 Standard 的串口名稱與設備（CH## ＝ com）。只用來標示名稱。
+      const c = S.cls.dm100.config;
+      if (c) S.streams.config = { nmea: c.serials.map((x) => ({ key: x.port, port: x.port, name: x.name, equipment: x.equipment })) };
     } else if (S.cls.config) {
       // JCY-1900 的 init/vdrinfo.dat、JCY-1800／1850 的 Init/SysInfo.dat：匯出當時的設定，只用來標示聲道位置與感測器名稱；讀不出來就不標示，不影響核聽。
       try {
@@ -1994,6 +2005,8 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
         + '<h3>' + esc(tr('streams.nmea')) + '</h3>' + (rows.length ? '<table class="streams"><thead><tr><th>' + [tr('streams.col.source'), tr('streams.col.config'), tr('streams.col.sentences'), tr('streams.col.time'), tr('streams.col.use')].map(esc).join('</th><th>') + '</th></tr></thead><tbody>' + rows.join('') + '</tbody></table>' + datumWarn : '<p class="note">' + esc(tr('streams.noNmea')) + '</p>')
         + (!fu && st.configError ? '<p class="warn">' + esc(tr('streams.configError', { message: errorText(st.configError) })) + '</p>' : !fu && S.jrcConfig ? '<p class="note">' + esc(tr('streams.jrcConfig', { path: S.jrcConfig.path })) + '</p>' : '')
         + (S.cls.hldb?.config?.lines.length ? '<p class="note">' + esc(tr('streams.hldbLines', { list: S.cls.hldb.config.lines.map((l) => 'Line' + l.line + ' ' + l.name).join(tr('conn.sep')) })) + '</p>' : '')
+        + (S.cls.dm100?.config?.audio.length ? '<p class="note">' + esc(tr('streams.dm100Audio', { channels: Object.keys(CHS).length,
+          list: S.cls.dm100.config.audio.map((a) => [a.type || '?', a.input].join(' ') + (a.position ? ' ' + a.position : '') + (a.enabled ? '' : ' ' + tr('channel.off'))).join(tr('conn.sep')) })) + '</p>' : '')
         + (versionLines().length ? '<h3>' + esc(tr('streams.versions')) + '</h3><ul>' + versionLines().map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '')
         + (!fu && S.jrcChecks ? '<h3>' + esc(tr('streams.jrcChecks', { count: S.jrcChecks.items.length })) + '</h3>'
           + (S.jrcChecks.items.length ? '<ul>' + [...S.jrcChecks.items].reverse().map((c) => '<li>' + esc(tr('jrccheck.line', { time: fmtDT(c.t).slice(0, 19), summary: checkSummary(c) || '—' }))
@@ -2102,6 +2115,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
         : c.codec === 'vorbis' ? 'Browser WebAudio Ogg Vorbis, stereo member split into its two inputs; each 15-second block is decoded with the previous block\'s last Vorbis packet prepended so its first samples are recovered; no time stretch; per-record decoded sample counts below'
         : c.codec === 'pcm' ? '16-bit little-endian PCM read as stored (one mono channel per file); no decoding, no time stretch'
         : c.codec === 'ogg' ? 'Browser WebAudio Ogg Vorbis, one whole mono stream per file decoded at its own sample rate; decoded length must equal the stream\'s final granule position; no time stretch'
+        : c.codec === 'mp2' ? 'Built-in MPEG-2 Layer II decoder (ISO/IEC 13818-3 low sampling frequencies, mono): 1152 samples per frame, decoded length must equal frames x 1152; a file that continues the previous file of the same run is decoded after that file\'s last frame (checked by SHA-256) so the synthesis filter carries across the join; output rounded to 16-bit; matched FFmpeg\'s mp2float decoder to about 2e-6 of full scale on observed files; no time stretch'
         : 'G.726 3-bit big-endian; decoder reset per 60-second record', decoder_records: c.decoder,
       ...(S.cls.furuno ? { source_format: S.cls.furuno.layout === 'split' ? 'FURUNO per-stream export (one file per content item and 15-second block; 16-bit PCM audio) as observed in real exports of an older FURUNO VDR; not certified for every model or firmware'
           : 'FURUNO Live Player extract (Furuno Format) as observed in VR-7000/7000S exports; not certified for every model or firmware', channel_config: S.cls.channelInfo[ch] || null,
@@ -2121,6 +2135,15 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
           alignment_rule: 'File names give the VDR system time to the second (the NMEA lines use the same clock). Within a run, the files of a channel are laid end to end by their sample counts; the run is shifted so that each file start is as close as possible to the middle of its named second (max_off_s, at most 1 s). A new run starts where that would exceed 1 s, for example after the VDR corrected its clock. This is an inference, not a manufacturer rule.',
           channel_mapping: 'The four files per 5 minutes are the four mixer outputs (Audio 1-4 in the manufacturer\'s playback guide). Which microphones or VHF lines feed each output is not recorded in the files; configured_audio_lines lists the inputs named in the settings file only.',
           navigation_timing: 'Each NMEA line carries minutes and seconds; the hour and date come from the file name.' } } : {}),
+      ...(S.cls.dm100 ? { source_format: 'Per-file export named yymmdd,hhmmss,kind,sequence in date/hour/kind folders (A# MPEG-2 Layer II audio, DD NMEA, R# screens, CF settings) as in an observed Danelec DM100 export layout; not certified for every model or version',
+        channel_config: S.cls.channelInfo[ch] || null,
+        dm100: { periods: S.cls.dm100.periods, files: S.cls.dm100.files, audio_alignment: S.cls.dm100.alignment[ch] || null, trailing_bytes_per_file: S.cls.dm100.trailing_bytes,
+          configured_audio_inputs: S.cls.dm100.config ? S.cls.dm100.config.audio : null,
+          configured_serials: S.cls.dm100.config ? S.cls.dm100.config.serials.map((x) => ({ port: x.number, name: x.name, equipment: x.equipment })) : null,
+          settings_file: S.cls.dm100.config ? S.cls.dm100.config.path : null,
+          alignment_rule: 'File names give the VDR system time to the second. Within a run, the files of a channel are laid end to end by their sample counts (the recorder writes one continuous MPEG stream cut into 5-minute files); the run is shifted so that each file start is as close as possible to the middle of its named second (max_off_s, at most 1 s). A new run starts where that would exceed 1 s. This is an inference, not a manufacturer rule.',
+          channel_mapping: 'Which microphones or VHF inputs are recorded on each channel (A1, A2 ...) is not recorded in the files; configured_audio_inputs lists the inputs in the settings file only.',
+          navigation_timing: 'Each NMEA line takes the time of the "Time :" line above it (VDR system time, about every 0.1 s); CH numbers are the serial ports (com) of the settings file. In an observed export this clock ran about 1 s behind the UTC in RMC sentences.' } } : {}),
       ...(!S.cls.furuno && S.jrcConfig ? { jrc_settings: { file: S.jrcConfig.path, model: S.jrcConfig.model, bytes: S.jrcConfig.bytes, sha256: S.jrcConfig.sha256,
         inputs: Object.fromEntries(Object.entries(S.jrcConfig.inputs).filter(([k]) => (k[0] === 'V') === (ch[0] === 'C') && chInputs(ch).includes(+k.slice(1)))),
         note: S.jrcConfig.model === 'JCY-1900'
@@ -2164,7 +2187,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
       outStore = VDRStream.createStore({ audio: { [ch]: S.cls.audio[ch] }, W0: startUTC, W1: endUTC,
         // HLD-B decodes a whole 5-minute file at a time (about 13 MB at 22.05 kHz); keep one so each file is decoded once.
         decodeG726: decodeChannel, collectEnvelopes: false,
-        maxCacheBytes: Math.max(4 * 1024 * 1024, ...S.cls.audio[ch].filter((f) => f.codec === 'ogg').map((f) => 2 * f.samples)) });
+        maxCacheBytes: Math.max(4 * 1024 * 1024, ...S.cls.audio[ch].filter((f) => f.codec === 'ogg' || f.codec === 'mp2').map((f) => 2 * f.samples)) });
       const c = outStore.channels[ch];
       if (!c) throw uiError('exportNoAudio');
       const rate = c.rate, total = Math.round((endUTC - startUTC) / 1000 * rate);

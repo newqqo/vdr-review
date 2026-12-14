@@ -8,6 +8,8 @@
   const furuno = () => root.VDRFuruno || (typeof module !== 'undefined' && module.exports ? require('./furuno.js') : null);
   // HLD-B（Highlander）匯出資料夾另由 hldb.js 讀取。
   const hldb = () => root.VDRHldb || (typeof module !== 'undefined' && module.exports ? require('./hldb.js') : null);
+  // 「年月日,時分秒,種類,序號」分檔匯出（Danelec DM100 式）另由 dm100.js 讀取。
+  const dm100 = () => root.VDRDm100 || (typeof module !== 'undefined' && module.exports ? require('./dm100.js') : null);
 function coreError(key, params = {}) {
   const error = new Error(ui(key, params));
   error.i18nKey = 'core.' + key; error.i18nParams = { ...params };
@@ -116,7 +118,7 @@ function coreError(key, params = {}) {
     if (!FOLDER_RE.test(parts[parts.length - 2] || '')) return false;
     return (kind === 'audio' && (AAC_RE.test(name) || AUDIO_RE.test(name))) || (kind === 'log' && LOG_RE.test(name));
   }
-  function recognizedPath(path) { return jrcPath(path) || !!furuno()?.isFurunoPath(path) || !!hldb()?.isRecordPath(path); }
+  function recognizedPath(path) { return jrcPath(path) || !!furuno()?.isFurunoPath(path) || !!hldb()?.isRecordPath(path) || !!dm100()?.isRecordPath(path); }
   // 螢幕畫面也要開檔，但不算進錄音識別碼與索引快取的鍵（加入前的案件仍對得上）。
   function screenPath(path) {
     const parts = String(path).split(/[\\/]/);
@@ -138,7 +140,7 @@ function coreError(key, params = {}) {
     const parts = String(path).split(/[\\/]/), folder = parts[parts.length - 2] || '', m = /^OP_(\d{16})\.dat$/i.exec(parts[parts.length - 1] || '');
     return (parts[parts.length - 3] || '').toLowerCase() === 'test' && /^\d{16}$/.test(folder) && !!m && m[1] === folder;
   }
-  function listedPath(path) { return recognizedPath(path) || screenPath(path) || configPath(path) || eventPath(path) || checkPath(path) || !!hldb()?.isHldbPath(path); }
+  function listedPath(path) { return recognizedPath(path) || screenPath(path) || configPath(path) || eventPath(path) || checkPath(path) || !!hldb()?.isHldbPath(path) || !!dm100()?.isDm100Path(path); }
   // 沿用先前完整讀過、且大小與修改時間都沒變的 AAC 記錄（呼叫端負責比對）。格式不完整就重新讀檔；
   // 播放時每個記錄仍會重算 SHA-256 並和這裡的值比對。
   function knownAac(known, e, channel) {
@@ -173,13 +175,18 @@ function coreError(key, params = {}) {
     const fur = furuno();
     if (fur && entries.some(e => fur.isBlockPath(e.path))) {
       // 一次只讀一份錄音：FURUNO 區塊和 JRC、HLD-B 錄音／Log 同時出現就停止。
-      if (entries.some(e => jrcPath(e.path) || hldb()?.isRecordPath(e.path))) throw coreError('vdr.multipleRoots');
+      if (entries.some(e => jrcPath(e.path) || hldb()?.isRecordPath(e.path) || dm100()?.isRecordPath(e.path))) throw coreError('vdr.multipleRoots');
       return fur.indexEntries(entries, onProgress, options);
     }
     const hl = hldb();
     if (hl && entries.some(e => hl.isRecordPath(e.path))) {
-      if (entries.some(e => jrcPath(e.path) || fur?.isFurunoPath(e.path))) throw coreError('vdr.multipleRoots');
+      if (entries.some(e => jrcPath(e.path) || fur?.isFurunoPath(e.path) || dm100()?.isRecordPath(e.path))) throw coreError('vdr.multipleRoots');
       return hl.indexEntries(entries, onProgress, options);
+    }
+    const dm = dm100();
+    if (dm && entries.some(e => dm.isRecordPath(e.path))) {
+      if (entries.some(e => jrcPath(e.path) || fur?.isFurunoPath(e.path))) throw coreError('vdr.multipleRoots');
+      return dm.indexEntries(entries, onProgress, options);
     }
     const legacy = [], modern = [], roots = new Set();
     for (const e of entries) {
@@ -302,6 +309,7 @@ function coreError(key, params = {}) {
   function parseLog(bytes, startMs, { format = 'offset', path = '' } = {}) {
     if (format === 'stamped') return parseStampedLog(bytes, path);
     if (format === 'hldb') return hldb().parseLog(bytes, startMs, path);
+    if (format === 'dm100') return dm100().parseLog(bytes, startMs, path);
     const out = [];
     for (let i = 0; i + 7 < bytes.length; i++) {
       if (bytes[i] !== 0xFF || bytes[i + 1] !== 0xFF) continue;
