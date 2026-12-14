@@ -49,7 +49,7 @@ const sourceLabel = (p) => p == null ? tr('streams.noSource') : typeof p === 'nu
 // 螢幕畫面的名稱：FURUNO 依成員編號（radar0_… → 雷達 1）；JRC 依畫面自帶的來源（Xband.1 → 雷達 1（X 波段），ECDIS.2 → ECDIS 2）。
 // JCY-1800／1850 只錄一台雷達的畫面（接兩台時依設定或主雷達是否發射切換），檔內不標示是哪一台，所以只稱「雷達」。
 function screenLabel(f) {
-  if (f.vendor !== 'jrc') return tr('radar.unit', { number: +(/^radar(\d+)_/.exec(f.member) || [, 0])[1] + 1 });
+  if (f.vendor !== 'jrc') return tr('radar.unit', { number: +(/^radar(\d+)/.exec(f.member) || [, 0])[1] + 1 });
   if (f.legacy) return tr('screen.radarLegacy');
   const number = (/\.(\d+)$/.exec(f.source || '') || [, f.member.slice(1)])[1];
   return f.band === 'E' ? tr('screen.ecdis', { number }) : tr('screen.radar', { number, band: f.band });
@@ -69,7 +69,8 @@ const chInputs = (ch) => {
 // 選單與波形只放短名稱（例：A1（MIC 1–3，14 kHz））；JRC 設定檔裡各輸入的位置或型號另由 chPlaces 給，放在提示與資料清單。
 const chLabel = (ch, rate, full = false) => {
   const info = S.cls?.channelInfo?.[ch], rateText = rate ? tr('channel.rate', { rate: rate / 1000 }) : '';
-  if (info) return tr('channel.single', { channel: ch, kind: info.kind, number: info.number, position: info.position ? tr('channel.position', { position: info.position }) : '', rate: rateText });
+  if (info) return tr(info.mixed ? 'channel.mixed' : 'channel.single', { channel: ch, kind: info.kind, number: info.number, first: info.inputs?.[0], last: info.inputs?.[info.inputs.length - 1],
+    position: info.position ? tr('channel.position', { position: info.position }) : '', rate: rateText });
   const nums = chInputs(ch), kind = ch[0] === 'C' ? 'VHF' : 'MIC', label = tr('channel.label', { channel: ch, kind, first: nums[0], last: nums[nums.length - 1], rate: rateText });
   const places = full ? chPlaces(ch) : '';
   return places ? label + tr('channel.positions', { list: places }) : label;
@@ -115,6 +116,8 @@ function indexFiles(cls) {
       : f.codec === 'aac' ? { sha256: f.sha256, aac: { channel, start: f.start, rate: f.rate, duration: f.duration, frames: f.frames, recordedTimestamp: f.recordedTimestamp } } : { sha256: f.sha256 };
   }
   for (const l of cls.logs) files[l.path] = l.furunoBlock ? { sha256: l.sha256, furuno: l.furunoBlock } : { sha256: l.sha256 };
+  // FURUNO per-stream export: every content file (also configure, radar, sporadic, alarmblock) keeps its check result and hash.
+  for (const f of cls.furunoFiles || []) if (f.sha256) files[f.path] = { sha256: f.sha256, furuno: f.info };
   return files;
 }
 // Screen details kept in the folder index. A tampered or older entry is read again instead.
@@ -167,7 +170,7 @@ async function selectEntries(files, { selection = ++S.selection, folderId = null
     first = Math.min(first, arr[0].start); for (const f of arr) last = Math.max(last, f.start + (f.duration - (f.codec === 'aac' ? 1024 / f.rate : 0)) * 1000);
     try {
       // AAC and FURUNO records were already validated while indexing (or in the kept index); only G.726 needs this read.
-      const r = (arr[0].codec === 'aac' || arr[0].codec === 'vorbis') && arr[0].rate ? { rate: arr[0].rate, codec: arr[0].codec } : VDR.readAudioRecord(new Uint8Array(await arr[0].file.arrayBuffer()), c);
+      const r = ['aac', 'vorbis', 'pcm'].includes(arr[0].codec) && arr[0].rate ? { rate: arr[0].rate, codec: arr[0].codec } : VDR.readAudioRecord(new Uint8Array(await arr[0].file.arrayBuffer()), c);
       if (selection !== S.selection) return;
       arr.rate = r.rate;
       lines.push(() => esc(tr('audioRow', { channel: chLabel(c, r.rate, true), count: arr.length, codec: r.codec.toUpperCase() })));
@@ -181,9 +184,16 @@ async function selectEntries(files, { selection = ++S.selection, folderId = null
   const ok = bad < ch.length;
   const logsCount = S.cls.logs.length, unsupportedCount = S.cls.unsupportedLogs.length, fu = S.cls.furuno;
   // FURUNO: which source this is, and whether its own extraction check files matched.
-  const furunoLines = () => !fu ? '' : '<br><span class="ok">' + esc(tr('furunoFound', { blocks: fu.blocks })) + '</span>'
-    + (fu.check_list ? '<br><span class="ok">' + esc(tr(fu.check_list.reused_from_index ? 'furunoCheckReused' : 'furunoCheck', { blocks: fu.check_list.verified_now, reused: fu.check_list.reused_from_index })) + '</span>' : '<br><span class="warn">' + esc(tr('furunoNoCheck')) + '</span>')
-    + (fu.check_format ? '<br><span class="note">' + esc(tr('checkStructure', {
+  const split = fu?.layout === 'split', cl = fu?.check_list;
+  const furunoLines = () => !fu ? '' : '<br><span class="ok">' + esc(tr(split ? 'furunoSplitFound' : 'furunoFound', { blocks: fu.blocks })) + '</span>'
+    + (cl ? '<br><span class="ok">' + esc(split ? tr(cl.reused_from_index ? 'furunoSplitCheckReused' : 'furunoSplitCheck', { files: cl.files, now: cl.verified_now, reused: cl.reused_from_index })
+      : tr(cl.reused_from_index ? 'furunoCheckReused' : 'furunoCheck', { blocks: cl.verified_now, reused: cl.reused_from_index })) + '</span>' : '<br><span class="warn">' + esc(tr('furunoNoCheck')) + '</span>')
+    // FURUNO's own MD5 of a per-stream file covers it only up to the first 0x1A byte; say how much it really covers.
+    + (split && cl?.files_covered_in_part ? '<br><span class="note">' + esc(tr('furunoTextMode', { count: cl.files_covered_in_part, percent: (cl.bytes_covered / cl.bytes * 100).toFixed(1) })) + '</span>' : '')
+    + (split && cl?.listed_absent ? '<br><span class="warn">' + esc(tr('furunoListedAbsent', { count: cl.listed_absent,
+      list: Object.entries(cl.listed_absent_by_member).sort((a, b) => a[0].localeCompare(b[0])).map(([k, n]) => k + ' ' + n).join(tr('conn.sep')) })) + '</span>' : '')
+    + (split && fu.not_in_track ? '<br><span class="warn">' + esc(tr('furunoNotInTrack', { count: fu.not_in_track })) + '</span>' : '')
+    + (fu.check_format && !split ? '<br><span class="note">' + esc(tr('checkStructure', {
       type: fu.check_format === 'list-only' ? tr('checkListOnly') : fu.check_format,
       count: fu.check_list_metadata.length })) + '</span>' : '')
     + (fu.missing_blocks ? '<br><span class="warn">' + esc(tr('furunoMissing', { count: fu.missing_blocks })) + '</span>' : '');
@@ -509,7 +519,25 @@ $('loadbtn').onclick = async () => {
     // 沒有算過雜湊（不在錄音識別碼內）的區塊不讀。
     const extras = S.cls.furuno ? { radar: [], digital: [], alarms: [], alarmSkipped: 0, serialSkipped: 0, errors: [], unverified: 0, sporadicRead: 0 } : null;
     const sources = S.cls.furuno ? S.cls.furunoBlocks.filter(inScope) : logs;
+    const addFuruno = (r, l) => {
+      for (const x of r.records) recs.push(x);
+      for (const f of r.radar) extras.radar.push({ ...f, path: f.path || l.path, block: l.block, blockId: l.blockId, blockStart: l.start });
+      if (r.digital) { extras.digital.push(...r.digital); extras.sporadicRead++; }
+      for (const a of r.alarms) extras.alarms.push(a);
+      extras.alarmSkipped += r.alarmSkipped;
+      extras.serialSkipped += r.serialSkipped || 0;
+      for (const e of r.errors) extras.errors.push({ ...e, path: l.path });
+    };
     for (const l of sources) {
+      // FURUNO per-stream export: the block's serial, sporadic, alarmblock and radar files are each checked against their SHA-256.
+      if (l.split) {
+        if (l.members.some(m => !m.sha256)) { extras.unverified++; continue; }
+        const r = await VDRFuruno.readSplitBlock(l, sha256);
+        addFuruno(r, l);
+        const s = r.sources.find(x => x.member === 'serial');
+        if (s) S.logSources.push({ ...s, skipped_lines: r.serialSkipped, skipped_by_source: r.serialSkippedBySource });
+        continue;
+      }
       const sha = l.block ? l.block.sha256 : l.sha256;
       if (!sha) { extras.unverified++; continue; }
       const buf = await (l.block ? l.block.file : l.file).arrayBuffer(), hash = await sha256(buf);
@@ -517,13 +545,7 @@ $('loadbtn').onclick = async () => {
       if (extras) {
         // FURUNO：NMEA is the "serial" member inside the 15-second block, one UTC receive time per line.
         const r = await VDRFuruno.readBlockData(new Uint8Array(buf), l);
-        for (const x of r.records) recs.push(x);
-        for (const f of r.radar) extras.radar.push({ ...f, path: l.path, block: l.block, blockId: l.blockId, blockStart: l.start });
-        if (r.digital) { extras.digital.push(...r.digital); extras.sporadicRead++; }
-        for (const a of r.alarms) extras.alarms.push(a);
-        extras.alarmSkipped += r.alarmSkipped;
-        extras.serialSkipped += r.serialSkipped || 0;
-        for (const e of r.errors) extras.errors.push({ ...e, path: l.path });
+        addFuruno(r, l);
         if (l.serial) S.logSources.push({ file: l.path, bytes: buf.byteLength, sha256: hash, member: 'serial', block_id: l.blockId,
           skipped_lines: r.serialSkipped, skipped_by_source: r.serialSkippedBySource });
       } else {
@@ -1240,7 +1262,8 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     const grid = $('radarGrid'), jrc = radarFrames[0].vendor === 'jrc';
     // 有的 JRC 機型畫面沒附畫面時間，只能用 VDR 收到時間；JCY-1800／1850 只有存檔時間。說明依實際情況換。
     const noteKey = radarFrames.every((f) => f.legacy) ? 'screen.noteFile' : radarFrames.every((f) => f.noTime) ? 'screen.noteReceived' : 'screen.note';
-    html('radarNote', () => esc(jrc ? tr(noteKey) : VDRI18n.t('ui.radarNote')));
+    // FURUNO 分檔匯出的雷達檔只有 VDR 收到時間，說明與 JRC 無畫面時間的機型相同。
+    html('radarNote', () => esc(jrc || noteKey === 'screen.noteReceived' ? tr(noteKey) : VDRI18n.t('ui.radarNote')));
     for (const member of [...by.keys()].sort()) {
       const frames = by.get(member).sort((a, b) => a.time - b.time || a.recv - b.recv);
       const fig = document.createElement('figure'), cap = document.createElement('figcaption'), img = document.createElement('img'), state = document.createElement('div');
@@ -1672,7 +1695,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     let item, content;
     if (e.kind === 'etl') { item = tr('conn.row.telegraph') + ' ' + sourceOf(e); content = [tr(e.order === 'O' ? 'event.order' : 'event.answer'), coded('loc', e.loc), e.engine ? tr('conn.engine', { number: e.engine }) : ''].filter(Boolean).join(tr('conn.sep')); }
     else if (e.kind === 'steer') { item = tr('conn.row.steer'); content = sourceOf(e); }
-    else if (e.kind === 'vdr') { item = tr('event.kind.vdr'); content = join(e.text, e.priority && '[' + e.priority + ']'); }
+    else if (e.kind === 'vdr') { item = tr('event.kind.vdr'); content = join(e.split ? e.category + '｜' + e.text : e.text, e.priority && '[' + e.priority + ']'); }
     else if (e.kind === 'alf') { item = tr('event.kind.alert') + ' ' + sourceOf(e); content = join(e.text, '[' + pair(pick('event.priority.', e.priority, ['E', 'A', 'W', 'C']), e.category && tr('event.category', { category: e.category })) + ']', e.more && '— ' + e.more); }
     else if (e.kind === 'ala') { item = tr('event.kind.alert') + ' ' + sourceOf(e); content = join(e.system + e.sub, e.instance, e.alarm, e.text); }
     else if (e.kind === 'alc') { item = tr('event.kind.alc') + ' ' + sourceOf(e); content = tr('event.alcFormat'); }
@@ -1944,7 +1967,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
       const ex = S.extras, radarErrors = ex ? ex.errors.filter(e => e.kind === 'radar') : [], sc = S.screens;
       const screenUnits = sc ? [...sc.frames.reduce((m, f) => m.set(f.member, [...(m.get(f.member) || []), f]), new Map())].sort((a, b) => a[0].localeCompare(b[0])) : [];
       const usedMember = (n) => /^audio\d+$/.test(n) ? (Object.values(S.cls.channelInfo || {}).some(c => c.member === n) ? 'audio' : 'inactive') : n === 'serial' ? 'serial' : n === 'configure' ? 'configure'
-        : /^radar\d+_\d+$/.test(n) && ex?.radar.some(f => f.member === n) ? 'radar' : n === 'sporadic' && ex?.sporadicRead ? 'sporadic' : null;
+        : /^radar\d+(?:_\d+)?$/.test(n) && ex?.radar.some(f => f.member === n) ? 'radar' : n === 'sporadic' && ex?.sporadicRead ? 'sporadic' : null;
       const other = new Map();
       for (const path of S.cls.skipped || []) { const parts = String(path).split(/[\\/]/), k = parts.length >= 3 && /^\d{8,16}$/.test(parts[parts.length - 2]) ? parts[parts.length - 3] : (parts[parts.length - 2] || '.'); other.set(k, (other.get(k) || 0) + 1); }
       return '<p class="note">' + esc(tr('streams.scope', { range: range(st.scope[0], st.scope[1]), files: st.blocks })) + '</p>'
@@ -2056,13 +2079,16 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
       channel: ch, sample_rate: c.rate, codec: c.codec,
       decoder: c.codec === 'aac' ? 'Browser WebAudio AAC, mono; no time stretch; per-record decoded sample counts below'
         : c.codec === 'vorbis' ? 'Browser WebAudio Ogg Vorbis, stereo member split into its two inputs; each 15-second block is decoded with the previous block\'s last Vorbis packet prepended so its first samples are recovered; no time stretch; per-record decoded sample counts below'
+        : c.codec === 'pcm' ? '16-bit little-endian PCM read as stored (one mono channel per file); no decoding, no time stretch'
         : 'G.726 3-bit big-endian; decoder reset per 60-second record', decoder_records: c.decoder,
-      ...(S.cls.furuno ? { source_format: 'FURUNO Live Player extract (Furuno Format) as observed in VR-7000/7000S exports; not certified for every model or firmware', channel_config: S.cls.channelInfo[ch] || null,
+      ...(S.cls.furuno ? { source_format: S.cls.furuno.layout === 'split' ? 'FURUNO per-stream export (one file per content item and 15-second block; 16-bit PCM audio) as observed in real exports of an older FURUNO VDR; not certified for every model or firmware'
+          : 'FURUNO Live Player extract (Furuno Format) as observed in VR-7000/7000S exports; not certified for every model or firmware', channel_config: S.cls.channelInfo[ch] || null,
         furuno: { blocks: S.cls.furuno.blocks, missing_blocks: S.cls.furuno.missing_blocks, check_file_md5: S.cls.furuno.check_file, check_list_md5: S.cls.furuno.check_list,
           check_format: S.cls.furuno.check_format, check_list_sha256: S.cls.furuno.check_list_sha256, check_list_metadata: S.cls.furuno.check_list_metadata,
           digital_configs: S.cls.furuno.digital_configs, serial_skipped: S.extras?.serialSkipped,
           audio_alignment: S.cls.furuno.alignment[S.cls.channelInfo[ch]?.member] || null,
-          alignment_rule: 'Within a run of consecutive 15-second blocks, Ogg Vorbis chunks are laid end to end by their sample counts (one continuous encoder per input pair, cut at Ogg page boundaries), then the run is shifted so that no chunk starts later than its block time from Track.txt (shift_s). Inter-microphone cross-correlation on an observed export agreed with this rule to about 16 ms; it is still an inference, not a manufacturer specification.',
+          ...(S.cls.furuno.layout === 'split' ? { layout: 'split', not_in_track: S.cls.furuno.not_in_track } : {}),
+          alignment_rule: S.cls.furuno.layout === 'split' ? 'Within a run of consecutive 15-second blocks, the PCM files are laid end to end by their sample counts, then the run is shifted so that no file starts later than its block time from Track.txt (shift_s). This is an inference, not a manufacturer specification.' : 'Within a run of consecutive 15-second blocks, Ogg Vorbis chunks are laid end to end by their sample counts (one continuous encoder per input pair, cut at Ogg page boundaries), then the run is shifted so that no chunk starts later than its block time from Track.txt (shift_s). Inter-microphone cross-correlation on an observed export agreed with this rule to about 16 ms; it is still an inference, not a manufacturer specification.',
           navigation_timing: 'NMEA sentences use the UTC receive time written on each line of the block\'s serial member.' } } : {}),
       ...(!S.cls.furuno && S.jrcConfig ? { jrc_settings: { file: S.jrcConfig.path, model: S.jrcConfig.model, bytes: S.jrcConfig.bytes, sha256: S.jrcConfig.sha256,
         inputs: Object.fromEntries(Object.entries(S.jrcConfig.inputs).filter(([k]) => (k[0] === 'V') === (ch[0] === 'C') && chInputs(ch).includes(+k.slice(1)))),

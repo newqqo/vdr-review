@@ -7,7 +7,8 @@ Vorbis stream (every block after the first borrows its predecessor's last packet
 block whose predecessor is absent, navigation from the NMEA, the radar images and their states at chosen
 playback positions (enlarged view, Esc closes it without toggling playback), the digital-input changes with the
 recorded state labels and jumping to one, every input's state at the playback position, the conning data, alerts
-and events, the raw sentences per source (filter, context, jump), a project save and a whole-channel export.
+and events, the raw sentences per source (filter, context, jump), a project save and a whole-channel export. Then a synthetic per-stream export of an older FURUNO VDR (16-bit PCM files, PNG
+radar): summary, mixed-microphone channel name, sample-exact PCM, radar receive times, alarms and the export receipt.
 
 --real-zip reads an explicitly authorized local extract ZIP in memory: files are handed to the page from
 Python memory (never unpacked to disk, never exported or saved) and only counts and pass/fail are printed.
@@ -419,6 +420,98 @@ def synthetic(browser, html: Path, out: Path) -> dict:
     return result
 
 
+SPLIT_COMPARE_JS = """async ({files, plan}) => {
+  const d = window.__vdrReview, b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0)), out = {};
+  for (const p of plan) {
+    const parts = files[p.member].map(b64), total = parts.reduce((n, b) => n + b.length / 2, 0), want = new Int16Array(total);
+    let o = 0;
+    for (const b of parts) { const v = new DataView(b.buffer); for (let i = 0; i < b.length / 2; i++) want[o++] = v.getInt16(2 * i, true); }
+    const r = await d.store.readRange(p.ch, 0, d.store.duration), first = Math.round((p.start0 - d.W0) / 1000 * p.rate);
+    let maxdiff = 0, compared = 0;
+    for (let k = 0; k < total; k++) { const j = first + k; if (j < 0 || j >= r.pcm.length) continue; maxdiff = Math.max(maxdiff, Math.abs(want[k] - r.pcm[j])); compared++; }
+    out[p.ch] = {maxdiff, compared, total, first, sources: r.sources.map(s => s.furuno), codecs: [...new Set(r.sources.map(s => s.codec))]};
+  }
+  return out;
+}"""
+
+
+def synthetic_split(browser, html: Path, out: Path) -> dict:
+    """A per-stream export of an older FURUNO VDR: PCM read sample-exactly, PNG radar, alarms, export receipt."""
+    made = FX.make_split_extract(out / "fixture_split")
+    folder, rate = Path(made["folder"]), FX.SPLIT_RATE
+    start0 = FX.expected_layout(made["samples"], made["block_times_ms"], rate)[0]
+    files = {m: [base64.b64encode((folder / n).read_bytes()).decode() for n in names] for m, names in made["audio"].items()}
+    plan = [{"ch": ch, "member": m, "start0": start0, "rate": rate} for ch, m in (("V1", "audio0"), ("V2", "audio1"), ("M1", "audio2"))]
+    context, page, evidence = open_page(browser, html, True)
+    result = {"fixture_blocks": len(made["block_ids"]), "ok": False}
+    try:
+        page.locator("#fdir").set_input_files(made["folder"])
+        summary = finish_load(page)
+        assert "FURUNO 分檔匯出" in summary and "5 個區塊" in summary, summary
+        assert "45 個檔的 MD5 與 VdrCheckList.dat 一致" in summary, summary
+        assert "其中 20 個檔只核對到第一個 0x1A 之前" in summary, summary
+        assert "1 個區塊有檔案但 Track.txt 沒有列出" in summary, summary
+        labels = page.locator("#ch option").all_inner_texts()
+        result["channels"] = labels
+        assert len(labels) == 3 and any("MIC 1＋2 混音" in t and "Synthetic position 5" in t for t in labels), labels
+        compared = page.evaluate(SPLIT_COMPARE_JS, {"files": files, "plan": plan})
+        for p in plan:
+            c = compared[p["ch"]]
+            assert c["maxdiff"] == 0 and c["compared"] == c["total"] == sum(made["samples"]), (p["ch"], c)
+            assert c["codecs"] == ["pcm"] and [x["block_id"] for x in c["sources"]] == made["block_ids"], c
+        result["pcm"] = {ch: {k: c[k] for k in ("maxdiff", "compared")} for ch, c in compared.items()}
+        t0 = made["block_times_ms"][0]
+        seek(page, t0 + 6000)
+        result["navigation"] = [page.locator(s).text_content() for s in ("#vsog", "#vhdg")]
+        assert "8.0" in result["navigation"][0] and "45.0" in result["navigation"][1], result["navigation"]
+        page.locator("#radarTabs [data-k='all']").click()
+        seek(page, t0 + 30000)
+        units = radar_ready(page, 2)
+        assert [u["member"] for u in units] == ["radar0", "radar1"] and [u["width"] for u in units] == [48, 40], units
+        assert units[0]["caption"].startswith("雷達 1") and units[1]["caption"].startswith("雷達 2"), units
+        # Only the time the VDR received each image. 30 s in: radar 1's latest is the second block's (received 27 s in),
+        # radar 2's is also the second block's (24 s in); the third block's images arrive at 42 s and 39 s.
+        assert all("VDR 收到時間" in u["state"] and "畫面時間" not in u["state"] for u in units), units
+        assert "播放位置前 3 秒" in units[0]["state"] and "播放位置前 6 秒" in units[1]["state"], units
+        assert "沒有附帶畫面時間" in page.locator("#radarNote").text_content()
+        result["radar"] = [{"member": u["member"], "width": u["width"]} for u in units]
+        page.locator("#eventDetails").evaluate("n => { n.open = true; }")
+        events = page.locator("#eventList").inner_text()
+        assert "Alarm｜Serial 03CH No Connection — 003" in events and "Occurrence → Occurrence (ACK done)" in events, events[:600]
+        assert "MIC｜MIC M1 Threshold 10 — Value 300" in events, events[:600]
+        result["alarm_rows"] = events.count("Serial 03CH No Connection")
+        reveal_control(page, "#exportWhole")
+        with page.expect_download(timeout=120000) as download:
+            page.locator("#exportChannel").select_option("M1")
+            page.locator("#exportWhole").click()
+        saved = out / "synthetic-furuno-split-M1.zip"
+        download.value.save_as(saved)
+        with zipfile.ZipFile(saved) as archive:
+            receipts = [json.loads(archive.read(n)) for n in archive.namelist() if n.lower().endswith(".json")]
+        manifest = next(r for r in receipts if r.get("codec") == "pcm")
+        assert manifest["channel"] == "M1" and manifest["channel_config"]["input"] == "M1/M2" and manifest["channel_config"]["mixed"] is True
+        assert "per-stream" in manifest["source_format"] and manifest["furuno"]["layout"] == "split"
+        assert manifest["furuno"]["check_list_md5"]["files"] == 45 and manifest["furuno"]["check_list_md5"]["files_covered_in_part"] == 20
+        assert len(manifest["decoder_records"]) == 5 and manifest["zero_filled_samples"] >= 0
+        result["export"] = {"entries": len(receipts) + 1, "decoder_records": len(manifest["decoder_records"])}
+        assert_bounded(diagnostic(page)["stats"])
+        # The index kept at load: choosing the same folder again compares no file content, only the metadata files.
+        page.locator("#fdir").set_input_files(made["folder"])
+        wait_until(page, lambda: page.locator("#dirsum").get_attribute("aria-busy") is None
+                   and "FURUNO" in page.locator("#dirsum").inner_text(), "index again", timeout=120)
+        again = page.locator("#dirsum").inner_text()
+        assert "45 個檔（本次比對 0 個，另 45 個沿用" in again, again
+        result["kept_index_reused"] = 45
+        assert not evidence["page_errors"], evidence["page_errors"]
+        assert not evidence["console_errors"], evidence["console_errors"]
+        assert_map_only_network(evidence)
+        result["ok"] = True
+    finally:
+        result["page_errors"] = evidence["page_errors"]
+        context.close()
+    return result
+
+
 def real(browser, html: Path, source: Path) -> dict:
     """Counts only. The ZIP is read in memory and its files handed to the page through an intercepted fake host."""
     archive = zipfile.ZipFile(source)
@@ -517,7 +610,8 @@ def main() -> int:
             if args.real_zip:
                 result = {"real": real(browser, args.html, args.real_zip)}
             else:
-                result = {"synthetic": synthetic(browser, args.html, args.out)}
+                result = {"synthetic": synthetic(browser, args.html, args.out),
+                          "synthetic_split": synthetic_split(browser, args.html, args.out)}
         finally:
             browser.close()
     emit("done", **result)

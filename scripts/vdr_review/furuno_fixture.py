@@ -1,4 +1,5 @@
-"""Synthetic FURUNO VR-7000 Live Player "Furuno Format" extracts for tests and browser checks.
+"""Synthetic FURUNO VR-7000 Live Player "Furuno Format" extracts, and per-stream exports of an older FURUNO VDR
+(make_split_extract, at the end), for tests and browser checks.
 
 Every value here is generated: tones, positions, equipment names, block numbers and times. The layout follows
 what src/furuno.js reads: per input pair one continuous Ogg Vorbis stream, cut at the Ogg page boundary at or
@@ -387,12 +388,129 @@ def make_extract(root: Path, *, blocks: int = 6, ffmpeg: str | None = None, audi
                            for c in cs] for m, cs in chunks.items()}}
 
 
-def expected_layout(samples: list[int], times_ms: list[int]) -> list[float]:
+def expected_layout(samples: list[int], times_ms: list[int], rate: int = RATE) -> list[float]:
     """The reader's rule, written independently: lay chunks end to end, then shift so no cut is after its tick."""
     cum = [0]
     for s in samples:
         cum.append(cum[-1] + s)
-    bounds = [cum[k] - (times_ms[k] - times_ms[0]) * RATE / 1000 for k in range(len(samples))]
-    bounds.append(cum[-1] - (times_ms[-1] + BLOCK_S * 1000 - times_ms[0]) * RATE / 1000)
+    bounds = [cum[k] - (times_ms[k] - times_ms[0]) * rate / 1000 for k in range(len(samples))]
+    bounds.append(cum[-1] - (times_ms[-1] + BLOCK_S * 1000 - times_ms[0]) * rate / 1000)
     shift = -max(bounds)
-    return [times_ms[0] + (cum[k] + shift) * 1000 / RATE for k in range(len(samples))]
+    return [times_ms[0] + (cum[k] + shift) * 1000 / rate for k in range(len(samples))]
+
+
+# ---- Per-stream export (an older FURUNO VDR) ----
+# Each 15-second block is one file per content item, "<member>.<track>.<9-digit block number>": audio<n> is raw 16-bit
+# little-endian mono PCM (configure Codec "1", "16bit"); radar<n> is a u32 receive time, 4 fixed bytes and a PNG; serial,
+# sporadic and alarmblock are as in the packed extract. VdrCheckList.dat lists every file and VdrCheckFile.dat the three
+# metadata files, each MD5 computed over the file as read in Windows text mode (stops at 0x1A, CRLF read as LF).
+SPLIT_RATE = 8000
+SPLIT_CHANNELS = (                     # (configure id, Input Type, active, tone Hz, amplitude)
+    (1, "V1", True, 523, 0.30),
+    (2, "V2", True, 659, 0.08),        # quiet: its samples never contain a 0x1A byte, so the list MD5 covers the whole file
+    (3, "M1/M2", True, 440, 0.30),
+    (4, "M3/M4", False, 0, 0.0),
+)
+SPLIT_JITTER = (-112, 64, -40, 96, -8, 24, -72)   # samples per block beyond 15 s; the recorder's blocks are not exact
+RADAR_TAG = bytes([0x00, 0x04, 0x50, 0x85])     # the four bytes after the receive time, the same in every real file
+
+
+def text_mode(data: bytes) -> bytes:
+    """What a Windows program reading in text mode sees: everything before the first 0x1A, CRLF read as LF."""
+    end = data.find(b"\x1a")
+    return (data if end < 0 else data[:end]).replace(b"\r\n", b"\n")
+
+
+def split_configure(channels=SPLIT_CHANNELS, *, codec: str = "1", bits: str = "16bit", rate: int = SPLIT_RATE) -> bytes:
+    rows = []
+    for cid, inputs, active, _, _ in channels:
+        mic = inputs.startswith("M")
+        params = [("Active", "true" if active else "false"), ("Brand", "SYNTHETIC"), ("Type No.(Equipment Name)", f"SYN-{cid}"),
+                  ("Data Name", f"Synthetic audio {cid}"), ("Input Type", inputs), ("Sampling Data Bit", bits),
+                  ("Sampling Frequency", f"{rate}Hz"), ("Codec", codec),
+                  ("MIC M1/M3/M5 Position", f"Synthetic position {2 * cid - 1}" if mic else ""),
+                  ("MIC M2/M4/M6 Position", f"Synthetic position {2 * cid}" if mic else ""),
+                  ("Equipment Category", f"Synthetic {inputs}"), ("Note", "")]
+        rows.append(f'      <channel id="{cid}" validity="true">\n' + "".join(
+            f'        <parameter id="{i + 1}" name="{n}" value="{v}"/>\n' for i, (n, v) in enumerate(params)) + "      </channel>\n")
+    packed_xml = configure().decode()
+    start, end = packed_xml.index('  <category id="Audio">'), packed_xml.index('  <category id="Serial">')
+    audio = f'  <category id="Audio">\n    <data>\n{"".join(rows)}    </data>\n  </category>\n'
+    return (packed_xml[:start] + audio + packed_xml[end:]).replace("\n", "\r\n").encode()
+
+
+def png(width: int, height: int, rgb: tuple[int, int, int]) -> bytes:
+    import zlib
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+    raw = b"".join(b"\0" + bytes(rgb) * width for _ in range(height))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
+
+
+def split_alarmblock(block_ms: int) -> bytes:
+    """The per-stream export's alert log, fields category|item|value|result: a serial input is lost in the third block
+    and acknowledged in the fourth; a microphone test passes in the second. Other blocks have an empty file."""
+    i = (block_ms - T0 * 1000) // (BLOCK_S * 1000)
+    rows = {1: ["MIC|MIC M1 Threshold 10|Value 300|Result OK|"], 2: ["Alarm|Serial 03CH No Connection|003|Occurrence|"],
+            3: ["Alarm ACK|Alarm Ack|003|RAP|", "Alarm|Serial 03CH No Connection|003|Occurrence (ACK done)|"]}.get(i, [])
+    lines = []
+    for k, row in enumerate(rows):
+        t = block_ms + 5000 + 100 * k
+        d = datetime.fromtimestamp(t / 1000, timezone.utc)
+        lines.append(f"026/10/01/{d:%H/%M/%S}/{t % 1000:03d}/{900 + i}:<1f4,1000d9,67>:10:0x8000:0x0:0x0|{row}\r\n")
+    return "".join(lines).encode("latin1")
+
+
+def split_radar(recv_ms: int, image: bytes) -> bytes:
+    return struct.pack("<I", recv_ms // 1000) + RADAR_TAG + image
+
+
+def pcm_tone(start: int, count: int, hz: int, amp: float, rate: int = SPLIT_RATE) -> bytes:
+    """Samples start..start+count of one continuous tone; the low 6 bits are zero, as in the real recordings."""
+    import math
+    out = bytearray(2 * count)
+    for i in range(count):
+        t = (start + i) / rate
+        v = int(amp * 32767 * math.sin(2 * math.pi * hz * t) * (0.6 + 0.4 * math.sin(2 * math.pi * 0.37 * t))) & ~63
+        struct.pack_into("<h", out, 2 * i, v)
+    return bytes(out)
+
+
+def make_split_extract(root: Path, *, blocks: int = 5, extra_block: bool = True, config: bytes | None = None,
+                       folder: str = "SYNTHETIC_FURUNO_split") -> dict:
+    """Write a synthetic per-stream export to root/folder. With extra_block, one more block has files and is in
+    VdrCheckList.dat but not in Track.txt, as in the real exports."""
+    out = Path(root) / folder
+    out.mkdir(parents=True, exist_ok=True)
+    n = blocks + (1 if extra_block else 0)
+    ids = [FIRST_ID + i for i in range(n)]
+    times = [(T0 + i * BLOCK_S) * 1000 for i in range(n)]
+    samples = [SPLIT_RATE * BLOCK_S + SPLIT_JITTER[i % len(SPLIT_JITTER)] for i in range(n)]
+    config = config or split_configure()
+    files, audio = {}, {}
+    images = {"radar0": png(48, 32, (0x1d, 0x35, 0x57)), "radar1": png(40, 30, (0x2a, 0x9d, 0x8f))}
+    for i, (bid, t) in enumerate(zip(ids, times)):
+        name = lambda member: f"{member}.{TRACK}.{bid:09d}"
+        for cid, _, active, hz, amp in SPLIT_CHANNELS:
+            if active:
+                member = f"audio{cid - 1}"
+                files[name(member)] = pcm_tone(sum(samples[:i]), samples[i], hz, amp)
+                if i < blocks:
+                    audio.setdefault(member, []).append(name(member))
+        files[name("configure")] = config
+        files[name("serial")] = serial(t, n=1 + i * (3 * BLOCK_S + 1))
+        files[name("alarmblock")] = split_alarmblock(t)
+        files[name("sporadic")] = sporadic(t)
+        files[name("radar0")] = split_radar(t + 12_000, images["radar0"])
+        files[name("radar1")] = split_radar(t + 9_000, images["radar1"])
+    listed = sorted(files)
+    files["Track.txt"] = "".join(f"{bid:09d},{TRACK},{t // 1000}\r\n" for bid, t in zip(ids[:blocks], times[:blocks])).encode()
+    files["TrackInfo.txt"] = f"{TRACK},{times[0] // 1000},{times[blocks - 1] // 1000 + BLOCK_S}\r\n".encode()
+    files["VdrCheckList.dat"] = b"".join(x.encode().ljust(48, b"\0") + hashlib.md5(text_mode(files[x])).digest() for x in listed)
+    files["VdrCheckFile.dat"] = b"".join(hashlib.md5(text_mode(files[x])).digest() for x in CHECKED[:3])
+    for name, data in files.items():
+        (out / name).write_bytes(data)
+    return {"folder": str(out), "block_ids": ids[:blocks], "block_times_ms": times[:blocks], "samples": samples[:blocks],
+            "extra_block": ids[blocks] if extra_block else None, "audio": audio, "images": images, "files": sorted(files)}

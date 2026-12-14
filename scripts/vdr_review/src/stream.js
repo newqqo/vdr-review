@@ -51,7 +51,7 @@ function createStore({ audio, W0, W1, decodeG726, onUpdate = () => {}, maxCacheB
     const files = audio[ch].slice().sort((a, b) => a.start - b.start || a.path.localeCompare(b.path));
     if (!files.length) continue;
     const { rate, codec } = files[0];
-    if (!Number.isInteger(rate) || rate <= 0 || !['aac', 'g726', 'vorbis'].includes(codec)
+    if (!Number.isInteger(rate) || rate <= 0 || !['aac', 'g726', 'vorbis', 'pcm'].includes(codec)
         || files.some(f => f.rate !== rate || f.codec !== codec)) throw coreError('stream.mixedFormat', { channel: ch });
     if (files.some(f => !Number.isFinite(f.duration) || f.duration <= 0 || f.duration > MAX_RANGE_SECONDS))
       throw coreError('stream.longRecord', { channel: ch });
@@ -84,7 +84,8 @@ function createStore({ audio, W0, W1, decodeG726, onUpdate = () => {}, maxCacheB
         codec, sample_rate: rate, samples, duration_s: f.duration, sha256: f.sha256,
         verified: false, decoded: false, ...(prime ? { decoder_delay_samples: prime, placement_adjustment_samples: adjustment } : {}),
         ...(lead ? { lead_duplicate_samples: lead } : {}),
-        ...(codec === 'vorbis' ? { furuno: { block_id: f.block.id, member: f.member, input: f.side === 0 ? 'left' : 'right' } } : {}) };
+        ...(codec === 'vorbis' ? { furuno: { block_id: f.block.id, member: f.member, input: f.side === 0 ? 'left' : 'right' } }
+          : codec === 'pcm' ? { furuno: { block_id: f.blockId, member: f.member } } : {}) };
       list.push({ f, source, key: ch + ':' + list.length, offset, samples, status: 'pending',
         receipt: null, rank: list.length + 1, lead, prime, copied: [] });
     }
@@ -186,6 +187,18 @@ function createStore({ audio, W0, W1, decodeG726, onUpdate = () => {}, maxCacheB
     const hash = await digest(buffer); assertAlive();
     if (!r.f.sha256 || hash.toLowerCase() !== r.f.sha256.toLowerCase()) {
       throw coreError('stream.hashMismatch', { path: r.f.path });
+    }
+    // FURUNO per-stream export: the file is the audio itself, 16-bit little-endian mono PCM, indexed by its size.
+    if (c.codec === 'pcm') {
+      if (buffer.byteLength !== r.samples * 2) {
+        r.status = 'bad'; r.source.verified = true;
+        c.qa.bad.push({ file: r.f.path, start_utc: r.source.start_utc, reason: coreError('stream.indexMismatch').message });
+        refreshQA(ch); notify(ch); return null;
+      }
+      const dv = new DataView(buffer), pcm = new Int16Array(r.samples);
+      for (let i = 0; i < r.samples; i++) pcm[i] = dv.getInt16(2 * i, true);
+      r.receipt ||= { file: r.f.path, member: r.f.member, samples: r.samples, declared_samples: r.samples, offset: r.offset, decoder_samples: r.samples };
+      return decodedRecord(ch, r, pcm, false);
     }
     let rec;
     try {
