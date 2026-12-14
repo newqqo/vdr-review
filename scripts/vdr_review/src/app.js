@@ -118,6 +118,8 @@ function indexFiles(cls) {
   for (const l of cls.logs) files[l.path] = l.furunoBlock ? { sha256: l.sha256, furuno: l.furunoBlock } : { sha256: l.sha256 };
   // FURUNO per-stream export: every content file (also configure, radar, sporadic, alarmblock) keeps its check result and hash.
   for (const f of cls.furunoFiles || []) if (f.sha256) files[f.path] = { sha256: f.sha256, furuno: f.info };
+  // HLD-B: every recording and NMEA file keeps its MD5 (checked against digest.txt) and, for audio, its rate and sample count.
+  for (const f of cls.hldbFiles || []) if (f.sha256) files[f.path] = { sha256: f.sha256, hldb: f.info };
   return files;
 }
 // Screen details kept in the folder index. A tampered or older entry is read again instead.
@@ -143,7 +145,7 @@ async function selectEntries(files, { selection = ++S.selection, folderId = null
   try { S.indexKey = await VDRLocal.folderKey(files, BUILD_INFO.version, sha256, VDR.recognizedPath); if (S.indexKey && !fresh && VDRLocal.available()) cached = await VDRLocal.getIndex(S.indexKey, Date.now()); }
   catch (e) { cached = null; }
   if (selection !== S.selection) return;
-  const known = cached ? new Map(Object.entries(cached.files).filter(([, v]) => v.aac || v.furuno).map(([path, v]) => [path, v.furuno ? v : { ...v.aac, sha256: v.sha256 }])) : null;
+  const known = cached ? new Map(Object.entries(cached.files).filter(([, v]) => v.aac || v.furuno || v.hldb).map(([path, v]) => [path, v.furuno || v.hldb ? v : { ...v.aac, sha256: v.sha256 }])) : null;
   const dirbar = $('dirbar'), showProgress = (done, total) => {
     if (selection !== S.selection || (done % 10 && done !== total)) return;
     $('dirprog').hidden = false; dirbar.style.width = (done / total * 100).toFixed(1) + '%';
@@ -170,7 +172,7 @@ async function selectEntries(files, { selection = ++S.selection, folderId = null
     first = Math.min(first, arr[0].start); for (const f of arr) last = Math.max(last, f.start + (f.duration - (f.codec === 'aac' ? 1024 / f.rate : 0)) * 1000);
     try {
       // AAC and FURUNO records were already validated while indexing (or in the kept index); only G.726 needs this read.
-      const r = ['aac', 'vorbis', 'pcm'].includes(arr[0].codec) && arr[0].rate ? { rate: arr[0].rate, codec: arr[0].codec } : VDR.readAudioRecord(new Uint8Array(await arr[0].file.arrayBuffer()), c);
+      const r = ['aac', 'vorbis', 'pcm', 'ogg'].includes(arr[0].codec) && arr[0].rate ? { rate: arr[0].rate, codec: arr[0].codec } : VDR.readAudioRecord(new Uint8Array(await arr[0].file.arrayBuffer()), c);
       if (selection !== S.selection) return;
       arr.rate = r.rate;
       lines.push(() => esc(tr('audioRow', { channel: chLabel(c, r.rate, true), count: arr.length, codec: r.codec.toUpperCase() })));
@@ -180,7 +182,8 @@ async function selectEntries(files, { selection = ++S.selection, folderId = null
       lines.push(() => esc(c) + ': ' + esc(errorText(err)));
     }
   }
-  S.cover = [first, last];
+  // Times are entered and shown to the millisecond; round outward so the whole recording stays inside (HLD-B starts fall between milliseconds).
+  S.cover = [Math.floor(first), Math.ceil(last)];
   const ok = bad < ch.length;
   const logsCount = S.cls.logs.length, unsupportedCount = S.cls.unsupportedLogs.length, fu = S.cls.furuno;
   // FURUNO: which source this is, and whether its own extraction check files matched.
@@ -197,9 +200,20 @@ async function selectEntries(files, { selection = ++S.selection, folderId = null
       type: fu.check_format === 'list-only' ? tr('checkListOnly') : fu.check_format,
       count: fu.check_list_metadata.length })) + '</span>' : '')
     + (fu.missing_blocks ? '<br><span class="warn">' + esc(tr('furunoMissing', { count: fu.missing_blocks })) + '</span>' : '');
-  const timing = () => fu ? tr('recordTimingFuruno', { zone: (TZ >= 0 ? '+' : '') + TZ / 3600, shift: Math.max(...Object.values(fu.alignment).flat().map(r => -r.shift_s), 0).toFixed(2) }) : tr('recordTiming', { zone: (TZ >= 0 ? '+' : '') + TZ / 3600 });
+  // HLD-B: how many hour folders and files, and whether they matched the VDR's own MD5 list (digest.txt).
+  const hl = S.cls.hldb, hd = hl?.digest;
+  const hldbLines = () => !hl ? '' : '<br><span class="ok">' + esc(tr('hldbFound', { folders: hl.folders, audio: hl.files.audio, nmea: hl.files.nmea })) + '</span>'
+    + (hd.files ? '<br><span class="ok">' + esc(tr(hd.reused_from_index ? 'hldbDigestReused' : 'hldbDigest', { files: hd.files, now: hd.verified_now, reused: hd.reused_from_index })) + '</span>' : '')
+    + (hd.unchecked_files ? '<br><span class="warn">' + esc(tr('hldbNoDigest', { count: hd.unchecked_files })) + '</span>' : '')
+    + (hd.mismatched.length ? '<br><span class="warn">' + esc(tr('hldbMismatch', { count: hd.mismatched.length, list: hd.mismatched.slice(0, 3).join(tr('conn.sep')) })) + '</span>' : '')
+    + (hd.unlisted.length ? '<br><span class="warn">' + esc(tr('hldbUnlisted', { count: hd.unlisted.length, list: hd.unlisted.slice(0, 3).join(tr('conn.sep')) })) + '</span>' : '')
+    + (hd.listed_absent ? '<br><span class="warn">' + esc(tr('hldbListedAbsent', { count: hd.listed_absent })) + '</span>' : '')
+    + (hl.empty_audio.length ? '<br><span class="warn">' + esc(tr('hldbEmpty', { count: hl.empty_audio.length })) + '</span>' : '')
+    + (hl.files.screens ? '<br><span class="note">' + esc(tr('hldbScreens', { count: hl.files.screens })) + '</span>' : '');
+  const timing = () => hl ? tr('recordTimingHldb', { zone: (TZ >= 0 ? '+' : '') + TZ / 3600, runs: Math.max(...Object.values(hl.alignment).map(r => r.length)),
+    off: Math.max(0, ...Object.values(hl.alignment).flat().map(r => r.max_off_s)).toFixed(2) }) : fu ? tr('recordTimingFuruno', { zone: (TZ >= 0 ? '+' : '') + TZ / 3600, shift: Math.max(...Object.values(fu.alignment).flat().map(r => -r.shift_s), 0).toFixed(2) }) : tr('recordTiming', { zone: (TZ >= 0 ? '+' : '') + TZ / 3600 });
   html('dirsum', () => (ok ? '<span class="ok">' + esc(tr('audioFound', { count: ch.length - bad, start: fmtDT(first), end: fmtDT(last) })) + '</span>' : errHTML(tr('audioUnreadable')))
-    + furunoLines()
+    + furunoLines() + hldbLines()
     + (S.cls.outsideRoot?.length ? '<br><span class="warn">' + esc(tr('outsideRoot', { count: S.cls.outsideRoot.length })) + '</span>' : '')
     + '<br>' + (logsCount ? '<span class="ok">' + esc(tr('logsFound')) + '</span>' : '<span class="warn">' + esc(tr(unsupportedCount ? 'logsUnsupported' : 'logsAbsent', { count: unsupportedCount })) + '</span>')
     + (probs.length ? '<br><span class="warn">⚠ ' + esc(probs.map(read => read()).join('; ')) + '</span>' : '')
@@ -551,7 +565,7 @@ $('loadbtn').onclick = async () => {
       } else {
         const r = VDR.parseLog(new Uint8Array(buf), l.start, { format: l.format, path: l.path });
         for (const x of r) recs.push(x);
-        S.logSources.push({ file: l.path, bytes: buf.byteLength, sha256: hash });
+        S.logSources.push({ file: l.path, bytes: buf.byteLength, sha256: hash, ...(l.format === 'hldb' ? { md5: l.md5, skipped_lines: r.skipped } : {}) });
       }
     }
     // JRC 螢幕畫面（JCY-1900 雷達、ECDIS；JCY-1800／1850 雷達）：每 15 秒一個檔。校時範圍內各讀一次，記下時間、來源、海圖與圖的位置並算 SHA-256；
@@ -599,6 +613,10 @@ $('loadbtn').onclick = async () => {
     if (S.cls.furuno) {
       try { S.streams.config = await VDRFuruno.readInventory(S.cls.furuno.config_block, sha256); }
       catch (e) { if (e.i18nKey === 'core.stream.hashMismatch') throw e; S.streams.configError = e; }
+    } else if (S.cls.hldb) {
+      // HLD-B：設定檔 [Serials] 的串口名稱（S1… ＝ Log 的序列埠 1…）。只用來標示名稱。
+      const c = S.cls.hldb.config;
+      if (c) S.streams.config = { nmea: c.serials.map((x) => ({ key: x.port, port: x.port, name: x.name, equipment: x.sentences.join(',') })) };
     } else if (S.cls.config) {
       // JCY-1900 的 init/vdrinfo.dat、JCY-1800／1850 的 Init/SysInfo.dat：匯出當時的設定，只用來標示聲道位置與感測器名稱；讀不出來就不標示，不影響核聽。
       try {
@@ -1614,6 +1632,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   };
   // ---- JCY-1900 資料檢查（test/…/OP_….dat）：總表 1＝全部良好、3＝有未判定項目（手冊 4.6 的黃色；實例只在有項目沒判定時出現），其他照原數字；各項 1＝良好。
   const CHECK_RESULT = { 0: 'none', 1: 'good', 3: 'partial' };
+  const isOldEvent = (e) => e.error?.i18nKey === 'core.vdr.eventOld';
   const checkResult = (v) => CHECK_RESULT[v] ? tr('jrccheck.result.' + CHECK_RESULT[v]) : tr('jrccheck.code', { code: v });
   const MEDIUM = { 0x101: 'fixed', 0x201: 'float', 0x301: 'long' };
   const mediumName = (id) => tr('jrccheck.medium.' + (MEDIUM[id] || 'other'), { id: id.toString(16).padStart(4, '0') });
@@ -1974,6 +1993,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
         + '<h3>' + esc(tr('streams.audio', { count: Object.keys(CHS).length })) + '</h3><p>' + Object.keys(CHS).map(k => esc(chLabel(k, CHS[k].rate, true))).join('、') + '</p>'
         + '<h3>' + esc(tr('streams.nmea')) + '</h3>' + (rows.length ? '<table class="streams"><thead><tr><th>' + [tr('streams.col.source'), tr('streams.col.config'), tr('streams.col.sentences'), tr('streams.col.time'), tr('streams.col.use')].map(esc).join('</th><th>') + '</th></tr></thead><tbody>' + rows.join('') + '</tbody></table>' + datumWarn : '<p class="note">' + esc(tr('streams.noNmea')) + '</p>')
         + (!fu && st.configError ? '<p class="warn">' + esc(tr('streams.configError', { message: errorText(st.configError) })) + '</p>' : !fu && S.jrcConfig ? '<p class="note">' + esc(tr('streams.jrcConfig', { path: S.jrcConfig.path })) + '</p>' : '')
+        + (S.cls.hldb?.config?.lines.length ? '<p class="note">' + esc(tr('streams.hldbLines', { list: S.cls.hldb.config.lines.map((l) => 'Line' + l.line + ' ' + l.name).join(tr('conn.sep')) })) + '</p>' : '')
         + (versionLines().length ? '<h3>' + esc(tr('streams.versions')) + '</h3><ul>' + versionLines().map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '')
         + (!fu && S.jrcChecks ? '<h3>' + esc(tr('streams.jrcChecks', { count: S.jrcChecks.items.length })) + '</h3>'
           + (S.jrcChecks.items.length ? '<ul>' + [...S.jrcChecks.items].reverse().map((c) => '<li>' + esc(tr('jrccheck.line', { time: fmtDT(c.t).slice(0, 19), summary: checkSummary(c) || '—' }))
@@ -1981,7 +2001,8 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
             + '<p class="note">' + esc(tr('streams.jrcChecksNote')) + '</p>' : '')
           + S.jrcChecks.errors.map((e) => '<p class="warn">' + esc(tr('streams.jrcChecksError', { message: errorText(e.error) })) + '</p>').join('') : '')
         + (!fu && S.jrcEvents ? (S.jrcEvents.files.length ? '<p class="note">' + esc(tr('streams.jrcEvents', { files: S.jrcEvents.files.length, records: S.jrcEvents.records, rows: S.jrcEvents.rows.length })) + '</p>' : '')
-          + S.jrcEvents.errors.map((e) => '<p class="warn">' + esc(tr('streams.jrcEventsError', { message: errorText(e.error) })) + '</p>').join('') : '')
+          + (S.jrcEvents.errors.some(isOldEvent) ? '<p class="note">' + esc(tr('streams.jrcEventsOld', { files: S.jrcEvents.errors.filter(isOldEvent).length })) + '</p>' : '')
+          + S.jrcEvents.errors.filter((e) => !isOldEvent(e)).map((e) => '<p class="warn">' + esc(tr('streams.jrcEventsError', { message: errorText(e.error) })) + '</p>').join('') : '')
         + (fu ? (st.configError ? '<p class="warn">' + esc(tr('streams.configError', { message: errorText(st.configError) })) + '</p>' : conf ? (
           '<h3>' + esc(tr('streams.digital', { count: conf.digital.length })) + '</h3><p>' + (conf.digital.length ? count(conf.digital) + ' <span class="note">' + esc(tr('streams.digitalNote')) + '</span>' : '') + '</p>'
           + list(conf.digital, i => esc([i.id, i.name, i.category, i.input].filter(Boolean).join('｜')))
@@ -2080,6 +2101,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
       decoder: c.codec === 'aac' ? 'Browser WebAudio AAC, mono; no time stretch; per-record decoded sample counts below'
         : c.codec === 'vorbis' ? 'Browser WebAudio Ogg Vorbis, stereo member split into its two inputs; each 15-second block is decoded with the previous block\'s last Vorbis packet prepended so its first samples are recovered; no time stretch; per-record decoded sample counts below'
         : c.codec === 'pcm' ? '16-bit little-endian PCM read as stored (one mono channel per file); no decoding, no time stretch'
+        : c.codec === 'ogg' ? 'Browser WebAudio Ogg Vorbis, one whole mono stream per file decoded at its own sample rate; decoded length must equal the stream\'s final granule position; no time stretch'
         : 'G.726 3-bit big-endian; decoder reset per 60-second record', decoder_records: c.decoder,
       ...(S.cls.furuno ? { source_format: S.cls.furuno.layout === 'split' ? 'FURUNO per-stream export (one file per content item and 15-second block; 16-bit PCM audio) as observed in real exports of an older FURUNO VDR; not certified for every model or firmware'
           : 'FURUNO Live Player extract (Furuno Format) as observed in VR-7000/7000S exports; not certified for every model or firmware', channel_config: S.cls.channelInfo[ch] || null,
@@ -2090,6 +2112,15 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
           ...(S.cls.furuno.layout === 'split' ? { layout: 'split', not_in_track: S.cls.furuno.not_in_track } : {}),
           alignment_rule: S.cls.furuno.layout === 'split' ? 'Within a run of consecutive 15-second blocks, the PCM files are laid end to end by their sample counts, then the run is shifted so that no file starts later than its block time from Track.txt (shift_s). This is an inference, not a manufacturer specification.' : 'Within a run of consecutive 15-second blocks, Ogg Vorbis chunks are laid end to end by their sample counts (one continuous encoder per input pair, cut at Ogg page boundaries), then the run is shifted so that no chunk starts later than its block time from Track.txt (shift_s). Inter-microphone cross-correlation on an observed export agreed with this rule to about 16 ms; it is still an inference, not a manufacturer specification.',
           navigation_timing: 'NMEA sentences use the UTC receive time written on each line of the block\'s serial member.' } } : {}),
+      ...(S.cls.hldb ? { source_format: 'HLD-B export (hour folders of 5-minute Ogg Vorbis, NMEA text, screen and settings files with a digest.txt MD5 list) as observed in real exports; not certified for every model or version',
+        channel_config: S.cls.channelInfo[ch] || null,
+        hldb: { folders: S.cls.hldb.folders, files: S.cls.hldb.files, digest_md5: S.cls.hldb.digest,
+          empty_audio_files: S.cls.hldb.empty_audio, audio_alignment: S.cls.hldb.alignment[ch] || null,
+          configured_audio_lines: S.cls.hldb.config ? S.cls.hldb.config.lines : null,
+          configured_serials: S.cls.hldb.config ? S.cls.hldb.config.serials.map((x) => ({ port: x.number, name: x.name, sentences: x.sentences })) : null,
+          alignment_rule: 'File names give the VDR system time to the second (the NMEA lines use the same clock). Within a run, the files of a channel are laid end to end by their sample counts; the run is shifted so that each file start is as close as possible to the middle of its named second (max_off_s, at most 1 s). A new run starts where that would exceed 1 s, for example after the VDR corrected its clock. This is an inference, not a manufacturer rule.',
+          channel_mapping: 'The four files per 5 minutes are the four mixer outputs (Audio 1-4 in the manufacturer\'s playback guide). Which microphones or VHF lines feed each output is not recorded in the files; configured_audio_lines lists the inputs named in the settings file only.',
+          navigation_timing: 'Each NMEA line carries minutes and seconds; the hour and date come from the file name.' } } : {}),
       ...(!S.cls.furuno && S.jrcConfig ? { jrc_settings: { file: S.jrcConfig.path, model: S.jrcConfig.model, bytes: S.jrcConfig.bytes, sha256: S.jrcConfig.sha256,
         inputs: Object.fromEntries(Object.entries(S.jrcConfig.inputs).filter(([k]) => (k[0] === 'V') === (ch[0] === 'C') && chInputs(ch).includes(+k.slice(1)))),
         note: S.jrcConfig.model === 'JCY-1900'
@@ -2131,7 +2162,9 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
       // A long export may outlive a change to the displayed clock or the AIS selection.
       const offset = OFS, basis = OFS_BASIS, snapshot = manifest(ch, startUTC, endUTC);
       outStore = VDRStream.createStore({ audio: { [ch]: S.cls.audio[ch] }, W0: startUTC, W1: endUTC,
-        decodeG726: decodeChannel, collectEnvelopes: false, maxCacheBytes: 4 * 1024 * 1024 });
+        // HLD-B decodes a whole 5-minute file at a time (about 13 MB at 22.05 kHz); keep one so each file is decoded once.
+        decodeG726: decodeChannel, collectEnvelopes: false,
+        maxCacheBytes: Math.max(4 * 1024 * 1024, ...S.cls.audio[ch].filter((f) => f.codec === 'ogg').map((f) => 2 * f.samples)) });
       const c = outStore.channels[ch];
       if (!c) throw uiError('exportNoAudio');
       const rate = c.rate, total = Math.round((endUTC - startUTC) / 1000 * rate);

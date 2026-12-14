@@ -400,8 +400,11 @@ def test_stream_summary_checks_each_sources_geodetic_datum_against_wgs84():
     r = node("""console.log(JSON.stringify(V.streamSummary([
   {t:1,port:3,s:'$GPDTM,W84,,0.0,N,0.0,E,+0.0,W84*6F'},{t:2,port:3,s:'$GPDTM,W84,,0.0,N,0.0,E,0.0,W84'},
   {t:1,port:4,s:'$GPDTM,999,,0.0832,S,0.1200,E,0.0,W84'},
-  {t:1,port:5,s:'$GPDTM,W84,,0.0,N,0.0,E,0.0,'},{t:1,port:6,s:'$GPGGA,1'}])));""")
+  {t:1,port:5,s:'$GPDTM,W84,,0.0,N,0.0,E,0.0,'},{t:1,port:6,s:'$GPGGA,1'},
+  {t:1,port:7,s:'$GPDTM,W84,,0.0,N,0.0,E,0.0,W84'},{t:2,port:7,s:'$GPDTM,W8\u00c6,,0.0,N,0.0,E,0.0,W84'},{t:3,port:7,s:'$GPDTM,999,,0.0,N,0.0,E,0.0,W84*00'}])));""")
     by = {o["port"]: o for o in r}
+    # Line noise: a DTM with a wrong checksum or a datum field that is not a code does not count.
+    assert by[7]["datum"] == {"local": ["W84"], "reference": ["W84"], "offset": False, "wgs84": True} and by[7]["bad_checksum"] == 1
     assert by[3]["uses"] == ["datum"] and by[3]["datum"] == {"local": ["W84"], "reference": ["W84"], "offset": False, "wgs84": True}
     assert by[4]["datum"] == {"local": ["999"], "reference": ["W84"], "offset": True, "wgs84": False}
     assert by[5]["datum"]["wgs84"] is True and by[6]["datum"] is None

@@ -33,7 +33,7 @@ SITE_FILES = {"index.html", SITE_HTML, PACKAGE_NAME, "version.json"}
 RELEASE_URL = "https://github.com/{repository}/releases/tag/v{version}"
 GITHUB_REMOTE = re.compile(r"(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)([A-Za-z0-9-]+)/([A-Za-z0-9._-]+?)(?:\.git)?/?")
 REPOSITORY = re.compile(r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+")
-MAIN_MODULES = ("i18n.js", "i18n_core.js", "i18n_ui.js", "i18n_editor.js", "i18n_app.js", "furuno.js", "vdr.js", "gatehouse.js", "charts.js", "dsp.js", "review_state.js", "project.js", "media.js", "stream.js", "report.js", "editor.js", "update.js", "local.js", "app.js")
+MAIN_MODULES = ("i18n.js", "i18n_core.js", "i18n_ui.js", "i18n_editor.js", "i18n_app.js", "furuno.js", "hldb.js", "vdr.js", "gatehouse.js", "charts.js", "dsp.js", "review_state.js", "project.js", "media.js", "stream.js", "report.js", "editor.js", "update.js", "local.js", "app.js")
 WORKER_MODULES = ("i18n.js", "i18n_core.js", "g726.js", "dsp.js", "worker.js")
 
 

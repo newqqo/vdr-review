@@ -10,6 +10,9 @@ function coreError(key, params = {}) {
   return error;
 }
 const MAX_RANGE_SECONDS = 120;
+// HLD-B stores 5-minute Ogg files; one decoded record of that length is allowed (reads still stay within MAX_RANGE_SECONDS,
+// and the cache keeps its bound: a 5-minute 22.05 kHz record is about 13 MB, so the played and the compared channel still fit).
+const MAX_OGG_RECORD_SECONDS = 900;
 const DEFAULT_CACHE_BYTES = 32 * 1024 * 1024;
 const AAC_FRAME = 1024, STAMP_STEP_S = 0.01;
 
@@ -51,9 +54,9 @@ function createStore({ audio, W0, W1, decodeG726, onUpdate = () => {}, maxCacheB
     const files = audio[ch].slice().sort((a, b) => a.start - b.start || a.path.localeCompare(b.path));
     if (!files.length) continue;
     const { rate, codec } = files[0];
-    if (!Number.isInteger(rate) || rate <= 0 || !['aac', 'g726', 'vorbis', 'pcm'].includes(codec)
+    if (!Number.isInteger(rate) || rate <= 0 || !['aac', 'g726', 'vorbis', 'pcm', 'ogg'].includes(codec)
         || files.some(f => f.rate !== rate || f.codec !== codec)) throw coreError('stream.mixedFormat', { channel: ch });
-    if (files.some(f => !Number.isFinite(f.duration) || f.duration <= 0 || f.duration > MAX_RANGE_SECONDS))
+    if (files.some(f => !Number.isFinite(f.duration) || f.duration <= 0 || f.duration > (codec === 'ogg' ? MAX_OGG_RECORD_SECONDS : MAX_RANGE_SECONDS)))
       throw coreError('stream.longRecord', { channel: ch });
     // An AAC decoder returns one frame of codec delay before the audio it decodes: decoded sample AAC_FRAME is the
     // audio at the record's stamp, and the first frame has no history. JRC's own converter drops that frame too, so
@@ -85,7 +88,8 @@ function createStore({ audio, W0, W1, decodeG726, onUpdate = () => {}, maxCacheB
         verified: false, decoded: false, ...(prime ? { decoder_delay_samples: prime, placement_adjustment_samples: adjustment } : {}),
         ...(lead ? { lead_duplicate_samples: lead } : {}),
         ...(codec === 'vorbis' ? { furuno: { block_id: f.block.id, member: f.member, input: f.side === 0 ? 'left' : 'right' } }
-          : codec === 'pcm' ? { furuno: { block_id: f.blockId, member: f.member } } : {}) };
+          : codec === 'pcm' ? { furuno: { block_id: f.blockId, member: f.member } }
+          : codec === 'ogg' ? { hldb: { md5: f.md5, name_time_utc: new Date(f.nameT).toISOString() } } : {}) };
       list.push({ f, source, key: ch + ':' + list.length, offset, samples, status: 'pending',
         receipt: null, rank: list.length + 1, lead, prime, copied: [] });
     }
@@ -198,6 +202,26 @@ function createStore({ audio, W0, W1, decodeG726, onUpdate = () => {}, maxCacheB
       const dv = new DataView(buffer), pcm = new Int16Array(r.samples);
       for (let i = 0; i < r.samples; i++) pcm[i] = dv.getInt16(2 * i, true);
       r.receipt ||= { file: r.f.path, member: r.f.member, samples: r.samples, declared_samples: r.samples, offset: r.offset, decoder_samples: r.samples };
+      return decodedRecord(ch, r, pcm, false);
+    }
+    // HLD-B: each file is a whole Ogg Vorbis stream; its last granule (the indexed sample count) is its length.
+    if (c.codec === 'ogg') {
+      let pcm;
+      activeDecoders++; peakActiveDecoders = Math.max(peakActiveDecoders, activeDecoders);
+      try { pcm = await root.VDRHldb.decodeOgg(buffer, c.rate, r.f.path); }
+      catch (e) {
+        assertAlive();
+        r.status = 'bad'; r.source.verified = true;
+        c.qa.bad.push({ file: r.f.path, start_utc: r.source.start_utc, reason: e.message });
+        refreshQA(ch); notify(ch); return null;
+      } finally { activeDecoders--; }
+      assertAlive();
+      if (pcm.length !== r.samples) {
+        r.status = 'bad'; r.source.verified = true;
+        c.qa.bad.push({ file: r.f.path, start_utc: r.source.start_utc, reason: coreError('stream.indexMismatch').message });
+        refreshQA(ch); notify(ch); return null;
+      }
+      r.receipt ||= { file: r.f.path, samples: r.samples, declared_samples: r.samples, offset: r.offset, decoder_samples: pcm.length };
       return decodedRecord(ch, r, pcm, false);
     }
     let rec;

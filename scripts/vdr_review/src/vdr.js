@@ -6,6 +6,8 @@
   const ui = (key, params) => I18N.t('core.' + key, params);
   // FURUNO Live Player 抽取資料夾另由 furuno.js 讀取；這裡只負責分流。
   const furuno = () => root.VDRFuruno || (typeof module !== 'undefined' && module.exports ? require('./furuno.js') : null);
+  // HLD-B（Highlander）匯出資料夾另由 hldb.js 讀取。
+  const hldb = () => root.VDRHldb || (typeof module !== 'undefined' && module.exports ? require('./hldb.js') : null);
 function coreError(key, params = {}) {
   const error = new Error(ui(key, params));
   error.i18nKey = 'core.' + key; error.i18nParams = { ...params };
@@ -114,7 +116,7 @@ function coreError(key, params = {}) {
     if (!FOLDER_RE.test(parts[parts.length - 2] || '')) return false;
     return (kind === 'audio' && (AAC_RE.test(name) || AUDIO_RE.test(name))) || (kind === 'log' && LOG_RE.test(name));
   }
-  function recognizedPath(path) { return jrcPath(path) || !!furuno()?.isFurunoPath(path); }
+  function recognizedPath(path) { return jrcPath(path) || !!furuno()?.isFurunoPath(path) || !!hldb()?.isRecordPath(path); }
   // 螢幕畫面也要開檔，但不算進錄音識別碼與索引快取的鍵（加入前的案件仍對得上）。
   function screenPath(path) {
     const parts = String(path).split(/[\\/]/);
@@ -136,7 +138,7 @@ function coreError(key, params = {}) {
     const parts = String(path).split(/[\\/]/), folder = parts[parts.length - 2] || '', m = /^OP_(\d{16})\.dat$/i.exec(parts[parts.length - 1] || '');
     return (parts[parts.length - 3] || '').toLowerCase() === 'test' && /^\d{16}$/.test(folder) && !!m && m[1] === folder;
   }
-  function listedPath(path) { return recognizedPath(path) || screenPath(path) || configPath(path) || eventPath(path) || checkPath(path); }
+  function listedPath(path) { return recognizedPath(path) || screenPath(path) || configPath(path) || eventPath(path) || checkPath(path) || !!hldb()?.isHldbPath(path); }
   // 沿用先前完整讀過、且大小與修改時間都沒變的 AAC 記錄（呼叫端負責比對）。格式不完整就重新讀檔；
   // 播放時每個記錄仍會重算 SHA-256 並和這裡的值比對。
   function knownAac(known, e, channel) {
@@ -170,9 +172,14 @@ function coreError(key, params = {}) {
   async function indexEntries(entries, onProgress, options = {}) {
     const fur = furuno();
     if (fur && entries.some(e => fur.isBlockPath(e.path))) {
-      // 一次只讀一份錄音：FURUNO 區塊和 JRC 錄音／Log 同時出現就停止。
-      if (entries.some(e => jrcPath(e.path))) throw coreError('vdr.multipleRoots');
+      // 一次只讀一份錄音：FURUNO 區塊和 JRC、HLD-B 錄音／Log 同時出現就停止。
+      if (entries.some(e => jrcPath(e.path) || hldb()?.isRecordPath(e.path))) throw coreError('vdr.multipleRoots');
       return fur.indexEntries(entries, onProgress, options);
+    }
+    const hl = hldb();
+    if (hl && entries.some(e => hl.isRecordPath(e.path))) {
+      if (entries.some(e => jrcPath(e.path) || fur?.isFurunoPath(e.path))) throw coreError('vdr.multipleRoots');
+      return hl.indexEntries(entries, onProgress, options);
     }
     const legacy = [], modern = [], roots = new Set();
     for (const e of entries) {
@@ -294,6 +301,7 @@ function coreError(key, params = {}) {
   // Log（stamped）：見 parseStampedLog；兩者都回傳 [{t（毫秒）, port, s}]
   function parseLog(bytes, startMs, { format = 'offset', path = '' } = {}) {
     if (format === 'stamped') return parseStampedLog(bytes, path);
+    if (format === 'hldb') return hldb().parseLog(bytes, startMs, path);
     const out = [];
     for (let i = 0; i + 7 < bytes.length; i++) {
       if (bytes[i] !== 0xFF || bytes[i + 1] !== 0xFF) continue;
@@ -385,15 +393,16 @@ function coreError(key, params = {}) {
     delete out.declared;
     return out;
   }
-  // JCY-1800／1850 的雷達畫面（依已觀察的實例）：32 bytes 檔頭同 G.726 分鐘檔（"VoyageDtRec ~"，第 13–17 byte 為月、日、時、分、秒，
+  // JCY-1800／1850 的雷達畫面（依已觀察的實例）：32 bytes 檔頭同 G.726 分鐘檔（"VoyageDtRec "，第 12 byte 為西元年−1900，第 13–17 byte 為月、日、時、分、秒，
   // 第 26–29 byte 為 big-endian 長度＝檔長−32，第 30–31 byte 為 CRLF），之後是一張完整的 PNG，檔尾 CRLF。
   // 檔裡沒有畫面時間、來源或說明，只有這個時間；它必須與資料夾＋檔名的時間（start）同一秒，否則不用。
   function parseOldScreen(bytes, path, start) {
     const bad = (position) => { throw coreError('vdr.screenFormat', { path, position }); };
     const n = bytes instanceof Uint8Array ? bytes.length : 0, d = new Date(start);
-    if (n < 32 + 33 + 12 + 2 || ascii(bytes, 0, 13) !== 'VoyageDtRec ~' || be32(bytes, 26) !== n - 32 || bytes[30] !== 13 || bytes[31] !== 10
+    if (n < 32 + 33 + 12 + 2 || ascii(bytes, 0, 12) !== 'VoyageDtRec ' || be32(bytes, 26) !== n - 32 || bytes[30] !== 13 || bytes[31] !== 10
         || bytes[n - 2] !== 13 || bytes[n - 1] !== 10 || !Number.isFinite(start)) bad(0);
-    if (![d.getUTCMonth() + 1, d.getUTCDate(), d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds()].every((v, i) => bytes[13 + i] === v)) bad(13);
+    if (![d.getUTCFullYear() - 1900, d.getUTCMonth() + 1, d.getUTCDate(), d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds()]
+      .every((v, i) => bytes[12 + i] === v)) bad(12);
     const end = n - 2, iend = [0, 0, 0, 0, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82];
     if (be32(bytes, 32) !== 0x89504E47 || be32(bytes, 36) !== 0x0D0A1A0A || ascii(bytes, 44, 48) !== 'IHDR' || !iend.every((v, i) => bytes[end - 12 + i] === v)) bad(32);
     return { start, unit: 'R1', recv: start, time: null, source: '', location: '', image: { offset: 32, length: end - 32 },
@@ -411,9 +420,23 @@ function coreError(key, params = {}) {
   // event/event###.evt（依已觀察的 JCY-1900 匯出）：44 bytes 檔頭（"VoyageDtRec "＋16 位數時間＝第一筆的時間、第 28 byte 為 09、第 42–43 byte 為 CRLF），
   // 之後每筆 40 bytes：FF FF 01 00、00 00 00 08、16 位數 UTC 時間、4 個 0、類別（2 bytes）、代碼（2 bytes）、參數（4 bytes）、00 00 0D 0A；
   // 寫滿的檔最後多 00 00 0D 0A。檔案輪流寫，紀錄依寫入順序排列；VDR 開機時鐘還沒設定的紀錄是 2000 年。框架不符就整個不用，不猜測。
+  // JCY-1800／1850 的 Event/event###.evt（依已觀察的 3 份匯出、23 個檔）：沒有檔頭，每筆 16 bytes：西元年−1900、月、日、時、分、秒（各 1 byte）、
+  // 毫秒（2 bytes 小端序）、之後 8 bytes 是代碼與參數。實例有七十多種代碼，手冊（維護軟體 7ZPNA4014）只列分類、沒有代碼表，所以只認出這個格式、不解讀。
+  function oldEventLayout(bytes) {
+    if (!(bytes instanceof Uint8Array) || !bytes.length || bytes.length % 16 || ascii(bytes, 0, 11) === 'VoyageDtRec') return false;
+    let records = 0;
+    for (let o = 0; o < bytes.length; o += 16) {
+      if (bytes.subarray(o, o + 16).every((x) => x === 0)) continue;
+      const t = strictUtc(1900 + bytes[o], bytes[o + 1], bytes[o + 2], bytes[o + 3], bytes[o + 4], bytes[o + 5], bytes[o + 6] | (bytes[o + 7] << 8));
+      if (t == null) return false;
+      records++;
+    }
+    return records > 0;
+  }
   function parseJrcEvents(bytes, path) {
     const bad = (position) => { throw coreError('vdr.eventFormat', { path, position }); };
     const tail = (o) => bytes[o] === 0 && bytes[o + 1] === 0 && bytes[o + 2] === 13 && bytes[o + 3] === 10;
+    if (oldEventLayout(bytes)) throw coreError('vdr.eventOld', { path });
     if (!(bytes instanceof Uint8Array) || bytes.length < 44 || ascii(bytes, 0, 12) !== 'VoyageDtRec ' || stampUtc(ascii(bytes, 12, 28)) == null
         || bytes[28] !== 9 || bytes[42] !== 13 || bytes[43] !== 10) bad(0);
     const rest = (bytes.length - 44) % 40, n = (bytes.length - 44 - rest) / 40;
@@ -597,8 +620,10 @@ function coreError(key, params = {}) {
   // - 麥克風 MIC 1–9：0x980 起每 2 bytes 一個型別（實例中 '0' 的位置都空白、'2' 都在室外翼台，推定為未裝、室內型、防水型），
   //   0x992 起每 32 bytes 一個位置文字（手冊的 Place）。
   // - VHF 1–3：0xB20 起每 2 bytes 一個旗標（'1' 接上），0xB26 起每 0x40 bytes 一筆（型號 24、廠商 24、序號 16；只讀型號）。
-  // - NMEA 輸入 CH01–CH32：0xFBF 起每 0x1C0 bytes 一筆，第 1 byte '1'＝啟用，+0x121 設備名稱（32）、+0x141 型號（24）、
-  //   +0x41 起 12 格、每格 8 bytes 的設定接收句子（"??GGA"）。Log 的埠號＝這裡的筆次（從 0 起算），實例中兩個啟用的輸入句子完全對上。
+  // - NMEA 輸入 CH01–CH32：0xFBF 起每 0x1C0 bytes 一筆，第 1 byte '0'＝停用、'1'＝啟用；+0x121 設備名稱（32）、+0x141 型號（24）、
+  //   實例中也有 '3'（GPS 那一筆；Log 該埠有資料、句子與設定完全對上），所以也算啟用，'3' 本身的意義不推定。
+  //   +0x41 起 12 格、每格 8 bytes 的設定接收句子（"??GGA"；實例也有 "?????"，推定為不限句型）。Log 的埠號＝這裡的筆次（從 0 起算），
+  //   實例中啟用且有資料的輸入，句子都完全對上。
   // - NSK（CH33 船艏向、CH34 航速；同步／步進與脈衝訊號由 VDR 轉成 NMEA）：接在 32 筆之後，每筆 0x80 bytes，
   //   第 1 byte '1'＝啟用，+3 設備名稱（32）、+0x23 型號（24）。Log 埠號不在這裡，見 vrPort。
   // 其他區段（含船名等識別資料、序號）不讀。欄位必須是可列印字元後接 0，型別碼與旗標必須是已知值，否則整份不用。
@@ -625,14 +650,14 @@ function coreError(key, params = {}) {
     const sensors = [];
     for (let k = 0; k < 32; k++) {
       const a = 0xFBF + 0x1C0 * k, flag = bytes[a + 1];
-      if (flag !== 0x30 && flag !== 0x31) bad(a + 1);
+      if (flag !== 0x30 && flag !== 0x31 && flag !== 0x33) bad(a + 1);
       const name = field(a + 0x121, 32), model = field(a + 0x141, 24), sentences = [];
       for (let j = 0; j < 12; j++) {
         const x = field(a + 0x41 + 8 * j, 8);
-        if (x && !/^(?:\?\?|[A-Z]{2})[A-Z]{3}$/.test(x)) bad(a + 0x41 + 8 * j);
+        if (x && !/^(?:\?\?|[A-Z]{2})(?:[A-Z]{3}|\?\?\?)$/.test(x)) bad(a + 0x41 + 8 * j);
         if (x) sentences.push(x.slice(2));
       }
-      if (name || model) sensors.push({ id: k, enabled: flag === 0x31, equipment: name, model, comment: '', sentences });
+      if (name || model) sensors.push({ id: k, enabled: flag !== 0x30, equipment: name, model, comment: '', sentences });
     }
     const nsk = [['heading', 'HDT'], ['speed', 'VBW']].map(([kind, sentence], j) => {
       const a = 0xFBF + 0x1C0 * 32 + 0x80 * j, flag = bytes[a + 1];
@@ -983,9 +1008,12 @@ function coreError(key, params = {}) {
       if (!type) { o.unrecognized++; continue; }
       o.types.set(type, (o.types.get(type) || 0) + 1);
       if (r.s.includes('*') && !checksumOk(r.s)) o.bad_checksum++;
-      if (type.length === 5 && type.endsWith('DTM')) {
+      if (type.length === 5 && type.endsWith('DTM') && checksumOk(r.s)) {
         // DTM：本地大地基準、緯經度（分）與高度偏移、參考基準。地圖以 WGS84（W84）、無偏移繪製。
-        const f = r.s.replace(/\*[0-9A-Fa-f]{2}$/, '').split(','), d = o.datum ||= { local: new Set(), reference: new Set(), offset: false };
+        // 檢查碼不符或基準代碼不像代碼（實例：序列線路雜訊混進句子）的不算。
+        const f = r.s.replace(/\*[0-9A-Fa-f]{2}$/, '').split(',');
+        if (f.length < 9 || !/^[A-Z0-9]{0,5}$/.test(f[1]) || !/^[A-Z0-9]{0,5}$/.test(f[8])) continue;
+        const d = o.datum ||= { local: new Set(), reference: new Set(), offset: false };
         d.local.add(f[1] || ''); d.reference.add(f[8] || '');
         if ([f[3], f[5], f[7]].some(x => Math.abs(parseFloat(x)) > 0)) d.offset = true;
       }

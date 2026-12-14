@@ -620,6 +620,24 @@ console.log(JSON.stringify({r,open:V.parseJrcEvents(jrcEvents(recs),'x').records
     assert [result[k] for k in ("kind", "head", "cut", "marker", "size", "time", "tail")] == [bad] * 7
 
 
+def test_jcy_1800_event_log_is_recognised_but_not_interpreted():
+    # Layout observed on JCY-1800 Event/event###.evt (synthetic content): no header; 16-byte records of year - 1900, month, day, hour,
+    # minute, second, milliseconds (little-endian) and 8 bytes of code and parameter; unused space is zero.
+    result = run_node(SCREEN + """
+const rec=(when,ms,code)=>Buffer.from([...when,ms&255,ms>>8,...code]);
+const old=(...rs)=>new Uint8Array(Buffer.concat([...rs,Buffer.alloc(32)]));
+const ok=old(rec([126,10,23,9,0,0],20,[0,0x12,0,3,0,0,0,1]),rec([126,10,23,9,0,15],999,[1,1,0,2,0,1,0,4]));
+console.log(JSON.stringify({
+  old:key(()=>V.parseJrcEvents(ok,'x')),
+  badMonth:key(()=>V.parseJrcEvents(old(rec([126,13,23,9,0,0],0,[0,0,0,0,0,0,0,0])),'x')),
+  badMs:key(()=>V.parseJrcEvents(old(rec([126,10,23,9,0,0],1000,[0,0,0,0,0,0,0,0])),'x')),
+  notMultiple:key(()=>V.parseJrcEvents(ok.subarray(0,ok.length-1),'x')),
+  allZero:key(()=>V.parseJrcEvents(new Uint8Array(64),'x'))}));""")
+    # Recognised as the older layout (shown as one note, not one warning per file); anything else is the ordinary format refusal.
+    assert result == {"old": "core.vdr.eventOld", "badMonth": "core.vdr.eventFormat", "badMs": "core.vdr.eventFormat",
+                      "notMultiple": "core.vdr.eventFormat", "allZero": "core.vdr.eventFormat"}
+
+
 def test_jrc_event_log_meanings_follow_writing_order_and_report_what_was_already_failing_at_the_start():
     result = run_node(JRC_EVENTS + """
 // Older file: the VDR starts with its clock unset (an unconfigured input is marked lost), then MIC 3 passes and later fails its self-test.
@@ -762,11 +780,11 @@ console.log(JSON.stringify({software:r.software,text:JSON.stringify(r),v,vtext:J
 
 OLD_SCREEN = """
 // Layout observed on JCY-1800 Visual/YYYYMMDDhh00/R_mmsscc.dat files (synthetic content): the 32-byte header of the G.726 minute
-// files ("VoyageDtRec ~", month, day, hour, minute, second at bytes 13-17, big-endian length at 26 = file length - 32, CRLF at 30),
-// then one whole PNG and a CRLF.
+// files ("VoyageDtRec ", then year - 1900, month, day, hour, minute, second at bytes 12-17, big-endian length at 26 = file length - 32,
+// CRLF at 30), then one whole PNG and a CRLF.
 const IEND=Buffer.from([0,0,0,0,0x49,0x45,0x4e,0x44,0xae,0x42,0x60,0x82]);
-function oldScreen({when=[10,23,9,0,15],image=Buffer.concat([png(),IEND]),declared=null}={}) {
-  const b=Buffer.alloc(32+image.length+2);b.write('VoyageDtRec ~',0,'latin1');b.set(when,13);b.set([0xb1,0,0x30,0],18);
+function oldScreen({when=[126,10,23,9,0,15],image=Buffer.concat([png(),IEND]),declared=null}={}) {
+  const b=Buffer.alloc(32+image.length+2);b.write('VoyageDtRec ',0,'latin1');b.set(when,12);b.set([0xb1,0,0x30,0],18);
   b.writeUInt32BE(declared??image.length+2,26);b.set([13,10],30);image.copy(b,32);b.set([13,10],b.length-2);return new Uint8Array(b);
 }
 """
@@ -785,7 +803,8 @@ const crypto=require('crypto'),digest=async buf=>crypto.createHash('sha256').upd
   console.log(JSON.stringify({screens:cls.screens.map(x=>[x.unit,x.band,x.legacy,x.start,x.name]),skipped:cls.skipped,listed:paths.map(V.listedPath),recognized:paths.map(V.recognizedPath),
     r:{start:r.start,recv:r.recv,time:r.time,source:r.source,charts:r.charts,image:r.image,width:r.width,height:r.height},
     png:{type:blob.type,length:img.length,head:Array.from(img.subarray(0,4))},
-    otherSecond:k({when:[10,23,9,0,16]}),otherDay:k({when:[10,24,9,0,15]}),declared:k({declared:5}),notPng:k({image:Buffer.from('JFIF'.repeat(12))}),
+    otherSecond:k({when:[126,10,23,9,0,16]}),otherDay:k({when:[126,10,24,9,0,15]}),otherYear:k({when:[125,10,23,9,0,15]}),
+    declared:k({declared:5}),notPng:k({image:Buffer.from('JFIF'.repeat(12))}),
     noEnd:k({image:Buffer.concat([png(),Buffer.alloc(12)])}),truncated:key(()=>V.parseOldScreen(b.subarray(0,b.length-1),'x',s.start)),
     changed:await V.screenImage({...frame,sha256:'0'.repeat(64)},digest).then(()=>null,e=>e.i18nKey)}));
 })();""")
@@ -798,9 +817,9 @@ const crypto=require('crypto'),digest=async buf=>crypto.createHash('sha256').upd
     assert result["r"] == {"start": t0 + 15000, "recv": t0 + 15000, "time": None, "source": "", "charts": [],
                            "image": {"offset": 32, "length": 45}, "width": 4, "height": 3}
     assert result["png"] == {"type": "image/png", "length": 45, "head": [0x89, 0x50, 0x4E, 0x47]}
-    # A header time that differs from the folder and file name, a wrong length, or anything but one whole PNG is refused.
+    # A header time (year included) that differs from the folder and file name, a wrong length, or anything but one whole PNG is refused.
     bad = "core.vdr.screenFormat"
-    assert [result[k] for k in ("otherSecond", "otherDay", "declared", "notPng", "noEnd", "truncated")] == [bad] * 6
+    assert [result[k] for k in ("otherSecond", "otherDay", "otherYear", "declared", "notPng", "noEnd", "truncated")] == [bad] * 7
     assert result["changed"] == "core.stream.hashMismatch"
 
 
@@ -808,12 +827,13 @@ SYSINFO = """
 // Layout observed on JCY-1800 Init/SysInfo.dat (synthetic content): 199936 bytes starting with the model name; microphone types
 // ('0' none, '1' indoor, '2' waterproof) every 2 bytes from 0x980 and positions every 32 bytes from 0x992; VHF 1-3 flags every 2 bytes
 // from 0xB20 and 0x40-byte entries from 0xB26 (model first); NMEA inputs CH01-CH32 every 0x1C0 bytes from 0xFBF with the enabled flag
-// at +1, 12 sentence slots of 8 bytes at +0x41, the equipment name at +0x121 and the model at +0x141; then the NSK heading (CH33) and
+// at +1 ('0' off, '1' on; one real GPS input carried '3' with live data, so anything but '0' counts as on), 12 sentence slots of 8 bytes
+// at +0x41, the equipment name at +0x121 and the model at +0x141; then the NSK heading (CH33) and
 // speed (CH34) entries of 0x80 bytes with the flag at +1, the name at +3 and the model at +0x23.
 function sysInfo({model='JCY-1800 MCB-02',length=199936,
   mics=[['1','BRIDGE CENTRE'],['1','CHART TABLE'],['0',''],['2','PORT WING'],['0',''],['0',''],['0',''],['0',''],['0','']],
   vhf=[['1','VHF-1'],['1','VHF-2'],['0','']],nsk=[['1','Gyro','GY-1'],['0','','']],
-  inputs={0:['1','GPS','GP-1',['??GGA','??VTG']],1:['1','AIS','AIS-1',['??VDM']],3:['0','Echo sounder','ES-1',['??DPT']]}}={}) {
+  inputs={0:['3','GPS','GP-1',['??GGA','??VTG']],1:['1','AIS','AIS-1',['??VDM']],3:['0','Echo sounder','ES-1',['??DPT']],15:['1','Spare','',['?????']]}}={}) {
   const b=Buffer.alloc(length,0xff);b.fill(0,0,16);b.write(model,0,'latin1');
   b.write('SYNTHETIC SHIP',0x100,'latin1');   // stands for the identity fields, which are never read
   mics.forEach(([type,place],i)=>{b.write(type,0x980+2*i,'latin1');b[0x981+2*i]=0;b.fill(0,0x992+32*i,0x992+32*(i+1));b.write(place,0x992+32*i,'latin1');});
@@ -850,7 +870,9 @@ console.log(JSON.stringify({r,text:JSON.stringify(r),config:cls.config&&cls.conf
     # The input number is the port number in the logs; inputs without a name or model are left out.
     assert r["sensors"] == [{"id": 0, "enabled": True, "equipment": "GPS", "model": "GP-1", "comment": "", "sentences": ["GGA", "VTG"]},
                             {"id": 1, "enabled": True, "equipment": "AIS", "model": "AIS-1", "comment": "", "sentences": ["VDM"]},
-                            {"id": 3, "enabled": False, "equipment": "Echo sounder", "model": "ES-1", "comment": "", "sentences": ["DPT"]}]
+                            {"id": 3, "enabled": False, "equipment": "Echo sounder", "model": "ES-1", "comment": "", "sentences": ["DPT"]},
+                            # Observed "?????" slot: any sentence.
+                            {"id": 15, "enabled": True, "equipment": "Spare", "model": "", "comment": "", "sentences": ["???"]}]
     assert "SYNTHETIC" not in result["text"]
     assert result["config"] == "Ship/Init/SysInfo.dat" and result["skipped"] == ["Ship/Init/Status.dat"]
     assert result["listed"] == [True, False, True] and result["recognized"] is False

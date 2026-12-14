@@ -128,8 +128,8 @@ def fixtures(out: Path) -> tuple[Path, Path]:
     visual.mkdir(parents=True, exist_ok=True)
     image = png(64, 48, (40, 90, 20))
     head = bytearray(32)
-    head[:13] = b"VoyageDtRec ~"
-    head[13:18] = bytes([10, 23, 9, 0, 15])
+    head[:12] = b"VoyageDtRec "
+    head[12:18] = bytes([2026 - 1900, 10, 23, 9, 0, 15])
     head[26:30] = (len(image) + 2).to_bytes(4, "big")
     head[30:32] = b"\r\n"
     (visual / "R_001500.dat").write_bytes(bytes(head) + image + b"\r\n")
