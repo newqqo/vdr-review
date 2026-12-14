@@ -2,10 +2,11 @@
 
 Developer-only; excluded from the colleague package. Builds a synthetic export (dm100_fixture.py) under
 output/playwright/vdr-dm100, opens it through the folder picker of the built HTML and checks: the folder summary
-(periods, files, screens not shown), channel names, decoding against FFmpeg (each channel's continuous MPEG stream
+(periods, files, screen captures), channel names, decoding against FFmpeg (each channel's continuous MPEG stream
 decoded by FFmpeg's float decoder and compared, to one 16-bit step, with the channel at the positions the layout
 gives each file; the file after the clock correction starts a new run and only its first 512 samples may differ),
-navigation from the NMEA blocks, the stream list named from the settings file (and that the vessel identity and
+navigation from the NMEA blocks, the screen captures shown at the playback position (BMP decoded by the browser,
+one file with a bad millisecond field listed), the stream list named from the settings file (and that the vessel identity and
 engineer in it are never shown), a whole-channel export receipt, and that choosing the folder again reuses the
 kept index. Browser audio is muted; outgoing requests other than map tiles fail the check.
 """
@@ -23,7 +24,7 @@ import zipfile
 
 import dm100_fixture as DX
 import hldb_fixture as HX
-from verify_furuno import emit, finish_load, seek, wait_until
+from verify_furuno import RADAR_JS, emit, finish_load, radar_ready, seek, wait_until
 from verify_longform import BROWSERS, ROOT, assert_bounded, assert_map_only_network, diagnostic, open_page, reveal_control
 
 COMPARE_JS = """async ({plan}) => {
@@ -81,7 +82,7 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         page.locator("#fdir").set_input_files(made["folder"])
         summary = finish_load(page)
         for text in ("分檔匯出（檔名「年月日,時分秒,種類,序號」，與 Danelec DM100 匯出相同）：5 個 5 分鐘時段、15 個錄音檔（MPEG Layer II）、5 個 NMEA 檔",
-                     "畫面檔（R1、R2 … .zip）10 個是自有格式，目前不顯示"):
+                     "畫面截圖 10 張（R1、R2）"):
             assert text in summary, (text, summary)
         labels = page.locator("#ch option").all_inner_texts()
         result["channels"] = labels
@@ -97,9 +98,17 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         seek(page, t0 + 6000)
         result["navigation"] = [page.locator(s).text_content() for s in ("#vsog", "#vhdg")]
         assert "8.0" in result["navigation"][0] and "45.0" in result["navigation"][1], result["navigation"]
+        page.locator("#radarDetails").evaluate("n => { n.open = true; }")
+        seek(page, t0 + 6000)
+        units = radar_ready(page, 2)
+        result["screens"] = [{"member": u["member"], "width": u["width"], "caption": u["caption"]} for u in units]
+        assert [u["member"] for u in units] == ["R1", "R2"] and all(u["width"] == DX.SCREEN_W for u in units), units
+        assert units[0]["caption"].startswith("畫面 R1") and "VDR 收到時間" in units[0]["state"], units
+        note = page.locator("#radarNote").text_content()
+        assert "畫面時間是 VDR 系統時間" in note, note[:300]
         page.locator("#streamDetails").evaluate("n => { n.open = true; }")
         streams = page.locator("#streamList").inner_text()
-        for text in ("Synthetic GPS", "Synthetic Co GPS-1", "Synthetic gyro", "Synthetic AIS", "GPRMC", "HEHDT",
+        for text in ("畫面 R1（R1）5 張", "畫面 R2（R2）4 張", "Synthetic GPS", "Synthetic Co GPS-1", "Synthetic gyro", "Synthetic AIS", "GPRMC", "HEHDT",
                      "設定檔裡的錄音輸入：MIC 1 驾驶台", "VHF 10 2 未啟用", "共 3 個聲道"):
             assert text in streams, (text, streams[:800])
         content = page.content()
@@ -124,6 +133,8 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         assert [r["files"] for r in manifest["dm100"]["audio_alignment"]] == [4, 1]
         assert [x["name"] for x in manifest["dm100"]["configured_serials"]] == ["Synthetic GPS", "Synthetic gyro", "Synthetic AIS"]
         assert manifest["dm100"]["settings_file"].endswith("261022,095920,CF,2.xml")
+        units = manifest["screen_selection"]["units"]
+        assert len(units) == 2 and sum(len(u["frames"]) for u in units) == 9, units
         recs = manifest["decoder_records"]
         assert [r["decoder_samples"] for r in recs] == [f * DX.FRAME_SAMPLES for f in DX.FRAMES[2]], recs
         assert [bool(r["previous_file_frame"]) for r in recs] == [False, True, True, True, False], recs

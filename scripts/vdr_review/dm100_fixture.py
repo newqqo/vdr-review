@@ -5,16 +5,20 @@ attributes name a synthetic vessel and engineer only). The layout follows what s
 <root>/<YYYYMMDD>/<hh>/<kind>/<yymmdd,hhmmss,kind,sequence.ext>, one group of files per recording period:
 A1..A3 .spx (mono MPEG-2 Layer II, 16 kHz, 32 kbit/s, whole frames and 4 trailing bytes), DD .dat (NMEA in blocks:
 "Recv Data!" with binary bytes, "Time : yyyy-mm-dd hh:mm:ss.mmm", then "CH<port>:sentence" lines) and R1/R2 .zip
-(screens; dummies here). Settings (CF .xml, declared gb2312), a status report (OP .xml) and a .log sit elsewhere.
+(screen captures: one gzip member holding a 16-bit BMP, then 4 unknown bytes and the capture's milliseconds as a
+little-endian 32-bit number). Settings (CF .xml, declared gb2312), a status report (OP .xml) and a .log sit elsewhere.
 
 Real exports use 5-minute files. These are 20-second files, so the whole recording fits in one 120-second read,
 with the same features: each channel is one continuous MPEG stream cut at frame boundaries into files slightly
 longer than the name step (278 frames = 20.016 s per 20 s), one channel cuts two files at other frames, the clock
-is corrected by 5 s later on (a new run), and the recording crosses an hour folder.
+is corrected by 5 s later on (a new run), the recording crosses an hour folder, and one screen file ends with a
+millisecond value over 999 (not shown, listed as an error).
 """
 from __future__ import annotations
 
+import gzip
 import shutil
+import struct
 import subprocess
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -35,6 +39,29 @@ SERIALS = ((3, "Synthetic GPS", "Synthetic Co", "GPS-1"), (5, "Synthetic gyro", 
 # Audio inputs: (mic, configtype, position, enabled). The first position is written in GB2312 like the real file.
 AUDIO = ((1, "MIC", "驾驶台", True), (2, "MIC", "Port wing", True), (9, "VHF", "1", True), (10, "VHF", "2", False))
 VESSEL, ENGINEER = "SYNTHETIC TEST VESSEL", "SYNTHETIC ENGINEER"
+SCREEN_W, SCREEN_H = 160, 100
+SCREEN_COLOURS = {"R1": (31, 4, 4), "R2": (4, 8, 31)}
+BAD_SCREEN = ("R2", 3)     # (unit, period index): its millisecond field is 1500
+
+
+def screen_ms(unit: str, k: int) -> int:
+    return 1500 if (unit, k) == BAD_SCREEN else (50 + 137 * k + (300 if unit == "R2" else 0)) % 1000
+
+
+def bmp(unit: str, k: int) -> bytes:
+    """A 16-bit (5-5-5) bottom-up BMP: the unit's colour with a white bar whose height marks the period."""
+    r, g, b = SCREEN_COLOURS[unit]
+    body = bytearray()
+    for y in range(SCREEN_H):
+        for x in range(SCREEN_W):
+            body += struct.pack("<H", 0x7FFF if x < 20 and y < 10 * (k + 1) else (r << 10) | (g << 5) | b)
+    head = struct.pack("<2sIHHI", b"BM", 54 + len(body), 0, 0, 54)
+    info = struct.pack("<IiiHHIIiiII", 40, SCREEN_W, SCREEN_H, 1, 16, 0, len(body), 2835, 2835, 0, 0)
+    return head + info + bytes(body)
+
+
+def screen(unit: str, k: int) -> bytes:
+    return gzip.compress(bmp(unit, k), mtime=0) + struct.pack("<II", 0x5A5A0000 + k, screen_ms(unit, k))
 
 
 def checksum(body: str) -> str:
@@ -128,7 +155,7 @@ def make_export(out: Path, ffmpeg: str | None = None) -> dict:
         (hour / "DD" / name(t, "DD", seq, "dat")).write_bytes(nmea(t, 20))
         for r in ("R1", "R2"):
             (hour / r).mkdir(parents=True, exist_ok=True)
-            (hour / r / name(t, r, seq, "zip")).write_bytes(b"\x1f\x8b\x08" + bytes(29))
+            (hour / r / name(t, r, seq, "zip")).write_bytes(screen(r, k))
     cfg = vdr / "Sys" / "Cfg"
     for kind in ("CF", "OP"):
         (cfg / kind).mkdir(parents=True, exist_ok=True)

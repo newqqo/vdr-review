@@ -5,7 +5,9 @@
 //     另一份實例的 .spx 不是 MPEG（推定為 Speex），尚不支援。
 //   DD .dat：NMEA。每約 100 毫秒一段：「Recv Data!」加二進位資料一行、「Time : 年-月-日 時:分:秒.毫秒」一行，
 //     之後「CH<輸入>:句子」。Time 是 VDR 系統時間（實例中比 RMC 的 UTC 慢約 1 秒）。CH 號碼 ＝ 設定檔 Serial 的 com。
-//   R1、R2 .zip：畫面（自有格式），尚不讀。CF .xml：設定，只讀標準串口（Standard 的 Serial com、name、manufacturer、model）
+//   R1、R2 … .zip：畫面截圖。一個 gzip 成員（實例沒有檔名等欄位、時間欄為 0），解開是 BMP（實例 1680×1050、16 位元）；
+//     其後多 8 bytes：4 bytes 意義不明、4 bytes 是擷取時間不足一秒的毫秒（0–999；檔名的秒加上它，實例相鄰兩張相隔 14.6 秒上下幾毫秒）。
+//   CF .xml：設定，只讀標準串口（Standard 的 Serial com、name、manufacturer、model）
 //     與錄音輸入（Audio 的 Value mic、configtype、position、enable）；其他元素與屬性（含 IMO、船名、公司、人員等）不讀。
 //     OP .xml（狀態報告）、.log 只列出。
 // 錄音時間：檔名只到秒（VDR 系統時間）。實例中同一聲道依樣本數首尾相接，2 小時內和檔名相差在 0.2 秒內，
@@ -50,6 +52,32 @@ function stampOf(path) {
   return { type, kind, t, seq: +m[9], name, root: null };
 }
 function isRecordPath(path) { const s = stampOf(path); return !!s && (s.type === 'audio' || s.type === 'nmea'); }
+
+// 畫面檔：檢查 gzip 檔頭與檔尾，時間＝檔名的秒＋檔尾的毫秒（VDR 系統時間）。圖本身顯示時才解開（screenImage）。
+const MAX_SCREEN_BYTES = 64 * 1024 * 1024;
+function parseScreen(bytes, path) {
+  const s = stampOf(path), n = bytes?.length || 0;
+  const bad = (position) => { throw coreError('vdr.screenFormat', { path, position }); };
+  if (!s || s.type !== 'screen') bad(0);
+  if (n < 10 + 2 + 16 || bytes[0] !== 0x1f || bytes[1] !== 0x8b || bytes[2] !== 8) bad(0);
+  if (bytes[3] !== 0) bad(3);
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, n), size = dv.getUint32(n - 12, true), ms = dv.getUint32(n - 4, true);
+  if (size < 54 || size > MAX_SCREEN_BYTES) bad(n - 12);
+  if (ms > 999) bad(n - 4);
+  return { recv: s.t + ms, time: null, image: { offset: 0, length: n - 8 }, bmp_bytes: size, unit: s.kind, charts: [], source: '', location: '' };
+}
+async function screenImage(frame, digest) {
+  const buffer = await frame.file.arrayBuffer();
+  if ((await digest(buffer)) !== frame.sha256) throw coreError('stream.hashMismatch', { path: frame.path });
+  const bytes = new Uint8Array(buffer), r = parseScreen(bytes, frame.path);
+  if (r.recv !== frame.recv || r.image.length !== frame.image.length) throw coreError('stream.indexMismatch');
+  let bmp;
+  // 瀏覽器的 gzip 解壓會核對檔尾的 CRC-32 與長度。
+  try { bmp = new Uint8Array(await new Response(new Blob([bytes.subarray(0, r.image.length)]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()); }
+  catch (e) { throw coreError('vdr.screenFormat', { path: frame.path, position: 10 }); }
+  if (bmp.length !== r.bmp_bytes || bmp[0] !== 0x42 || bmp[1] !== 0x4d) throw coreError('vdr.screenFormat', { path: frame.path, position: 10 });
+  return new Blob([bmp], { type: 'image/bmp' });
+}
 function isDm100Path(path) { return !!stampOf(path); }
 
 // NMEA：每段「Time : 年-月-日 時:分:秒.毫秒」之後的「CH<輸入>:句子」。不在任何一段裡的行不讀；
@@ -123,7 +151,7 @@ async function indexEntries(entries, onProgress, options = {}) {
     const s = stampOf(e.path);
     if (s?.root != null) roots.add(s.root);
     if (s && (s.type === 'audio' || s.type === 'nmea')) records.push({ e, ...s });
-    else if (s?.type === 'screen') { screens.push(e.path); skipped.push(e.path); }
+    else if (s?.type === 'screen') screens.push({ path: e.path, file: e.file, size: e.size ?? e.file?.size, unit: s.kind, start: s.t, dm100: true });
     else if (s?.type === 'config') configs.push({ e, ...s });
     else skipped.push(e.path);
   }
@@ -172,12 +200,13 @@ async function indexEntries(entries, onProgress, options = {}) {
   }
   for (const x of configs) if (!config || x.e.path !== config.path) skipped.push(x.e.path);
   const periods = new Set(records.map(r => r.t)).size;
-  return { audio, logs, screens: [], unsupportedLogs: [], skipped, reused, channelInfo, dm100Files,
+  screens.sort((a, b) => a.start - b.start || a.path.localeCompare(b.path));
+  return { audio, logs, screens, unsupportedLogs: [], skipped, reused, channelInfo, dm100Files,
     dm100: { periods, files: { audio: records.length - logs.length, nmea: logs.length, screens: screens.length, settings: configs.length },
       alignment, config, trailing_bytes: [...new Set(Object.values(audio).flat().map(f => f.trailing))].sort((a, b) => a - b) } };
 }
 
-const api = { isDm100Path, isRecordPath, stampOf, parseLog, parseConfig, indexEntries };
+const api = { isDm100Path, isRecordPath, stampOf, parseLog, parseConfig, parseScreen, screenImage, indexEntries };
 root.VDRDm100 = api;
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

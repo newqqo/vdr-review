@@ -49,6 +49,7 @@ const sourceLabel = (p) => p == null ? tr('streams.noSource') : typeof p === 'nu
 // 螢幕畫面的名稱：FURUNO 依成員編號（radar0_… → 雷達 1）；JRC 依畫面自帶的來源（Xband.1 → 雷達 1（X 波段），ECDIS.2 → ECDIS 2）。
 // JCY-1800／1850 只錄一台雷達的畫面（接兩台時依設定或主雷達是否發射切換），檔內不標示是哪一台，所以只稱「雷達」。
 function screenLabel(f) {
+  if (f.vendor === 'dm100') return tr('screen.dm100Unit', { unit: f.member });
   if (f.vendor !== 'jrc') return tr('radar.unit', { number: +(/^radar(\d+)/.exec(f.member) || [, 0])[1] + 1 });
   if (f.legacy) return tr('screen.radarLegacy');
   const number = (/\.(\d+)$/.exec(f.source || '') || [, f.member.slice(1)])[1];
@@ -215,7 +216,7 @@ async function selectEntries(files, { selection = ++S.selection, folderId = null
   // DM100-style export: periods and files; screens are not read.
   const dm = S.cls.dm100;
   const dm100Lines = () => !dm ? '' : '<br><span class="ok">' + esc(tr('dm100Found', { periods: dm.periods, audio: dm.files.audio, nmea: dm.files.nmea })) + '</span>'
-    + (dm.files.screens ? '<br><span class="note">' + esc(tr('dm100Screens', { count: dm.files.screens })) + '</span>' : '');
+    + (dm.files.screens ? '<br><span class="ok">' + esc(tr('dm100Screens', { count: dm.files.screens, units: [...new Set(S.cls.screens.map((f) => f.unit))].sort().join('、') })) + '</span>' : '');
   const timing = () => dm ? tr('recordTimingDm100', { zone: (TZ >= 0 ? '+' : '') + TZ / 3600, runs: Math.max(...Object.values(dm.alignment).map(r => r.length)),
     off: Math.max(0, ...Object.values(dm.alignment).flat().map(r => r.max_off_s)).toFixed(2) }) : hl ? tr('recordTimingHldb', { zone: (TZ >= 0 ? '+' : '') + TZ / 3600, runs: Math.max(...Object.values(hl.alignment).map(r => r.length)),
     off: Math.max(0, ...Object.values(hl.alignment).flat().map(r => r.max_off_s)).toFixed(2) }) : fu ? tr('recordTimingFuruno', { zone: (TZ >= 0 ? '+' : '') + TZ / 3600, shift: Math.max(...Object.values(fu.alignment).flat().map(r => -r.shift_s), 0).toFixed(2) }) : tr('recordTiming', { zone: (TZ >= 0 ? '+' : '') + TZ / 3600 });
@@ -589,7 +590,7 @@ $('loadbtn').onclick = async () => {
         if (validScreenEntry(hit) && hit.size === size && hit.modified === modified) { screens.reused++; return { r: hit.frame, hash: hit.sha256, size, modified }; }
         try {
           const buf = await f.file.arrayBuffer(), hash = await sha256(buf), bytes = new Uint8Array(buf);
-          const r = f.legacy ? VDR.parseOldScreen(bytes, f.path, f.start) : VDR.parseScreen(bytes, f.path, f.unit);
+          const r = f.dm100 ? VDRDm100.parseScreen(bytes, f.path) : f.legacy ? VDR.parseOldScreen(bytes, f.path, f.start) : VDR.parseScreen(bytes, f.path, f.unit);
           return { r, hash, size, modified };
         } catch (e) { if (e.i18nKey === 'core.stream.hashMismatch') throw e; return { error: e }; }
       }, (done, total) => {
@@ -599,7 +600,7 @@ $('loadbtn').onclick = async () => {
       for (let k = 0; k < list.length; k++) {
         const f = list[k], x = results[k];
         if (x.error) { screens.errors.push({ kind: 'radar', error: x.error, path: f.path }); continue; }
-        screens.frames.push({ ...x.r, vendor: 'jrc', member: f.unit, band: f.band, legacy: !!f.legacy, time: x.r.time ?? x.r.recv, noTime: x.r.time == null, path: f.path, file: f.file, sha256: x.hash });
+        screens.frames.push({ ...x.r, vendor: f.dm100 ? 'dm100' : 'jrc', member: f.unit, band: f.band, legacy: !!f.legacy, time: x.r.time ?? x.r.recv, noTime: x.r.time == null, path: f.path, file: f.file, sha256: x.hash });
         if (Number.isFinite(x.size) && Number.isFinite(x.modified)) read[f.path] = { size: x.size, modified: x.modified, sha256: x.hash, frame: x.r };
       }
       S.screens = screens;
@@ -1202,7 +1203,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     let p = radarBlobs.get(key);
     if (p) radarBlobs.delete(key);
     else {
-      p = f.vendor === 'jrc' ? VDR.screenImage(f, sha256) : VDRFuruno.radarImage(f, sha256);
+      p = f.vendor === 'jrc' ? VDR.screenImage(f, sha256) : f.vendor === 'dm100' ? VDRDm100.screenImage(f, sha256) : VDRFuruno.radarImage(f, sha256);
       p.catch(() => { if (radarBlobs.get(key) === p) radarBlobs.delete(key); });
     }
     radarBlobs.set(key, p);
@@ -1292,7 +1293,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     // 有的 JRC 機型畫面沒附畫面時間，只能用 VDR 收到時間；JCY-1800／1850 只有存檔時間。說明依實際情況換。
     const noteKey = radarFrames.every((f) => f.legacy) ? 'screen.noteFile' : radarFrames.every((f) => f.noTime) ? 'screen.noteReceived' : 'screen.note';
     // FURUNO 分檔匯出的雷達檔只有 VDR 收到時間，說明與 JRC 無畫面時間的機型相同。
-    html('radarNote', () => esc(jrc || noteKey === 'screen.noteReceived' ? tr(noteKey) : VDRI18n.t('ui.radarNote')));
+    html('radarNote', () => esc(radarFrames[0].vendor === 'dm100' ? tr('screen.noteDm100') : jrc || noteKey === 'screen.noteReceived' ? tr(noteKey) : VDRI18n.t('ui.radarNote')));
     for (const member of [...by.keys()].sort()) {
       const frames = by.get(member).sort((a, b) => a.time - b.time || a.recv - b.recv);
       const fig = document.createElement('figure'), cap = document.createElement('figcaption'), img = document.createElement('img'), state = document.createElement('div');

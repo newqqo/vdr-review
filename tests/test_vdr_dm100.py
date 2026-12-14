@@ -120,7 +120,7 @@ def export(made, tmp_path):
 
 def index(folder):
     return node("""run(async()=>{const r=await V.indexEntries(listed(DIR),null,{hash});
-  return {dm100:r.dm100,skipped:r.skipped,channelInfo:r.channelInfo,files:r.dm100Files.length,
+  return {dm100:r.dm100,skipped:r.skipped,channelInfo:r.channelInfo,files:r.dm100Files.length,screens:r.screens.map(s=>[s.unit,s.start]),
     audio:Object.fromEntries(Object.entries(r.audio).map(([k,v])=>[k,v.map(f=>({name:f.name,start:f.start,codec:f.codec,rate:f.rate,samples:f.samples,
       prev:f.prev?f.prev.name:null,lastFrame:f.lastFrame,frameSize:f.frameSize,trailing:f.trailing,sha:!!f.sha256}))])),
     logs:r.logs.map(l=>({name:l.name,start:l.start,format:l.format}))};});""", DIR=str(folder))
@@ -154,7 +154,8 @@ def test_export_is_indexed_with_alignment_continuity_and_settings(made):
     assert c["audio"] == [{"input": m, "type": t, "position": p, "enabled": e} for m, t, p, e in DX.AUDIO]
     text = json.dumps(r, ensure_ascii=False)
     assert DX.VESSEL not in text and DX.ENGINEER not in text and "SYNTHETIC COMPANY" not in text and "0000000" not in text
-    assert sorted(Path(p).name.split(",")[2] for p in r["skipped"]) == ["CF"] + ["LOG", "OP"] + ["R1"] * 5 + ["R2"] * 5
+    assert sorted(Path(p).name.split(",")[2] for p in r["skipped"]) == ["CF", "LOG", "OP"]
+    assert r["screens"] == [[u, name_ms] for name_ms in sorted({v["name_ms"] for v in made["files"].values()}) for u in ("R1", "R2")]
     assert [l["format"] for l in r["logs"]] == ["dm100"] * 5
 
 
@@ -170,6 +171,42 @@ def test_nmea_blocks_take_the_time_line_above_them(made):
         assert x["first"]["t"] == named + 50 and x["first"]["port"] == "c3" and x["first"]["s"].startswith("$GPRMC,")
         assert x["ports"] == ["c3", "c5", "c6", "c7"] and x["xdr"] == ["$ECXDR,C,21.5,°C,AIR*00"]
         assert x["last"] == named + 50 + 19000
+
+
+def test_screen_captures_are_timed_to_the_millisecond_and_decoded_on_demand(made, tmp_path):
+    shots = sorted(Path(made["vdr"]).rglob("*,R?,*.zip"))
+    bad = tmp_path / "bad"
+    bad.mkdir()
+    flipped = bytearray(shots[0].read_bytes())
+    flipped[40] ^= 0xFF
+    (bad / "deflate.zip").write_bytes(bytes(flipped))
+    r = node("""run(async()=>{
+      const out=[];
+      const frameOf=async(b,path)=>({...D.parseScreen(b,path),path,file:{arrayBuffer:async()=>b.buffer.slice(b.byteOffset,b.byteOffset+b.length)},sha256:await hash(b)});
+      for (const [p,path] of P) {
+        const b=bytes(p);
+        let frame; try { frame=await frameOf(b,path); } catch(e) { out.push({error:e.i18nKey}); continue; }
+        const blob=await D.screenImage(frame,hash), img=new Uint8Array(await blob.arrayBuffer());
+        const changed=await fail(D.screenImage({...frame,sha256:'0'.repeat(64)},hash));
+        out.push({recv:frame.recv,time:frame.time,unit:frame.unit,length:frame.image.length,size:b.length,type:blob.type,
+          bm:String.fromCharCode(img[0],img[1]),width:img[18]|img[19]<<8,bpp:img[28],bytes:img.length,changed});
+      }
+      // The same file with one byte of its compressed image changed: the trailer still parses, the gzip check fails.
+      const broken=bytes(BAD), first=await frameOf(broken,P[0][1]);
+      return {out,corrupt:await fail(D.screenImage(first,hash))};});""", P=[[str(p), "Case/VDR/" + p.relative_to(made["vdr"]).as_posix()] for p in shots],
+             BAD=str(bad / "deflate.zip"))
+    assert r["corrupt"] == "core.vdr.screenFormat"
+    r = r["out"]
+    for p, x in zip(shots, r):
+        unit = p.name.split(",")[2]
+        k = sorted({v["name_ms"] for v in made["files"].values()}).index(int(DX.datetime.strptime(p.name[:13], "%y%m%d,%H%M%S").replace(tzinfo=DX.timezone.utc).timestamp() * 1000))
+        if (unit, k) == DX.BAD_SCREEN:
+            assert x == {"error": "core.vdr.screenFormat"}
+            continue
+        named = int(DX.T0.timestamp() * 1000) + DX.NAME_OFFSETS_S[k] * 1000
+        assert x["recv"] == named + DX.screen_ms(unit, k) and x["time"] is None and x["unit"] == unit and x["length"] == x["size"] - 8
+        assert x["type"] == "image/bmp" and x["bm"] == "BM" and x["width"] == DX.SCREEN_W and x["bpp"] == 16 and x["bytes"] == len(DX.bmp(unit, k))
+        assert x["changed"] == "core.stream.hashMismatch"
 
 
 def test_paths_need_the_date_hour_and_kind_folders():
