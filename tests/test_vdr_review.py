@@ -1,4 +1,5 @@
 import json
+import random
 import shutil
 import subprocess
 import sys
@@ -26,7 +27,7 @@ def test_build_inlines_every_module_once():
     assert "/*APP_JS*/" not in html and "/*LEAFLET_JS*/" not in html and "/*LEAFLET_CSS*/" not in html
     assert html.count("const WORKER_SRC=") == 1
     assert "G726" in html and "Editor" in html and "AISCSV" in html
-    assert "/*LICENSE_LGPL*/" not in html and "GNU LESSER GENERAL PUBLIC LICENSE" in html
+    assert "LICENSE_LGPL" not in html and "GNU LESSER GENERAL PUBLIC LICENSE" not in html
     assert "/*LICENSE_MIT*/" not in html and "Copyright (c) 2026 newqqo" in html
     assert "Vladimir Agafonkin" in html and html.count("const BUILD_INFO=") == 1
 
@@ -72,21 +73,35 @@ console.log(JSON.stringify({{error,a:c.audio.A1.length,l:c.logs.length,skipped:c
 
 @needs_node
 @pytest.mark.skipif(not FFMPEG, reason="ffmpeg is not installed")
-def test_g726_decoder_matches_ffmpeg(tmp_path):
-    coded = tmp_path / "syn.g726"
-    subprocess.run([FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=8000:duration=2",
-                    "-f", "lavfi", "-i", "anoisesrc=r=8000:d=2:a=0.3", "-filter_complex", "amix=inputs=2",
-                    "-c:a", "g726", "-code_size", "3", "-f", "g726", str(coded)], check=True)
-    ref = subprocess.run([FFMPEG, "-v", "error", "-f", "g726", "-code_size", "3", "-ar", "8000", "-i", str(coded),
-                          "-f", "s16le", "-"], capture_output=True, check=True).stdout
-    (tmp_path / "ref.raw").write_bytes(ref)
-    result = run_node(f"""
+@pytest.mark.parametrize("code_size", [2, 3, 4, 5])
+def test_g726_decoder_matches_ffmpeg(tmp_path, code_size):
+    """The clean-room decoder equals FFmpeg's G.726 decoding sample for sample: an encoded signal, a signal loud
+    enough to reach the 16-bit wrap, and random codewords."""
+    inputs = {"mix": ["-f", "lavfi", "-i", "sine=frequency=440:sample_rate=8000:duration=2", "-f", "lavfi", "-i",
+                      "anoisesrc=r=8000:d=2:a=0.3", "-filter_complex", "amix=inputs=2"],
+              "loud": ["-f", "lavfi", "-i", "aevalsrc=0.98*sin(2*PI*(200+900*t)*t):s=8000:d=2,volume=6"]}
+    files = []
+    for name, args in inputs.items():
+        coded = tmp_path / f"{name}.g726"
+        subprocess.run([FFMPEG, "-v", "error", "-y", *args, "-c:a", "g726", "-code_size", str(code_size), "-f", "g726",
+                        str(coded)], check=True)
+        files.append(coded)
+    noise = tmp_path / "random.g726"
+    noise.write_bytes(random.Random(code_size).randbytes(3000))
+    files.append(noise)
+    for coded in files:
+        ref = subprocess.run([FFMPEG, "-v", "error", "-f", "g726", "-code_size", str(code_size), "-ar", "8000", "-i",
+                              str(coded), "-f", "s16le", "-"], capture_output=True, check=True).stdout
+        (tmp_path / "ref.raw").write_bytes(ref)
+        result = run_node(f"""
 const fs=require('fs');const {{decode}}=require('{SRC}/g726.js');
-const js=decode(new Uint8Array(fs.readFileSync('{coded.as_posix()}')),3);
+const js=decode(new Uint8Array(fs.readFileSync('{coded.as_posix()}')),{code_size});
 const r=fs.readFileSync('{(tmp_path / "ref.raw").as_posix()}');const ref=new Int16Array(r.buffer,r.byteOffset,r.length/2);
-let diff=0;for(let i=0;i<Math.min(js.length,ref.length);i++)if(js[i]!==ref[i])diff++;
-console.log(JSON.stringify({{n:js.length,ref:ref.length,diff}}));""")
-    assert result == {"n": 16000, "ref": 16000, "diff": 0}
+let diff=0,peak=0;for(let i=0;i<Math.min(js.length,ref.length);i++){{if(js[i]!==ref[i])diff++;peak=Math.max(peak,Math.abs(ref[i]))}}
+console.log(JSON.stringify({{n:js.length,ref:ref.length,diff,peak}}));""")
+        assert result["n"] == result["ref"] > 0 and result["diff"] == 0, (coded.name, result)
+        if coded.stem == "loud":
+            assert result["peak"] >= 32000
 
 
 @needs_node

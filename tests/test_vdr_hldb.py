@@ -20,7 +20,7 @@ pytestmark = pytest.mark.skipif(not NODE or not FFMPEG, reason="node and ffmpeg 
 
 HELPERS = """
 const fs=require('fs'),path=require('path'),nodeCrypto=require('node:crypto');
-const V=require(SRC+'/vdr.js'),H=require(SRC+'/hldb.js');
+const V=require(SRC+'/vdr.js'),H=require(SRC+'/hldb.js'),HW=require(SRC+'/hlv_worker.js'),H264=require(SRC+'/h264.js');
 const hash=async b=>nodeCrypto.createHash('sha256').update(Buffer.from(b)).digest('hex');
 let reads=0;
 function walk(dir,pre){return fs.readdirSync(dir).sort().flatMap(n=>{const p=path.join(dir,n),st=fs.statSync(p);
@@ -52,7 +52,7 @@ def export(made, tmp_path):
 
 def index(folder, extra=""):
     return node("""run(async()=>{const r=await V.indexEntries(walk(DIR,'Case/'),null,{hash});""" + extra + """
-  return {hldb:r.hldb,skipped:r.skipped,channelInfo:r.channelInfo,
+  return {hldb:r.hldb,skipped:r.skipped,channelInfo:r.channelInfo,screens:r.screens.map(({file,...x})=>x),
     audio:Object.fromEntries(Object.entries(r.audio).map(([k,v])=>[k,v.map(f=>({name:f.name,start:f.start,codec:f.codec,rate:f.rate,samples:f.samples,md5:f.md5,sha:!!f.sha256}))])),
     logs:r.logs.map(l=>({name:l.name,start:l.start,format:l.format})),files:r.hldbFiles.length};});""", DIR=str(folder))
 
@@ -99,10 +99,16 @@ def test_export_is_indexed_with_md5_check_alignment_and_settings(made):
     assert [(x["port"], x["name"], x["sentences"]) for x in c["serials"]] == [
         ("c1", "Synthetic GPS", ["RMC", "GGA"]), ("c2", "Synthetic gyro", ["HDT"]), ("c3", "Synthetic AIS", ["*"])]
     assert "SYNTHETIC TEST VESSEL" not in json.dumps(r) and "000000000" not in json.dumps(r)
-    # Screens, the extra settings copies, digest.txt files and the macOS sidecar files are listed, not used.
-    assert sum(p.endswith(".hlv") for p in r["skipped"]) == 20 and sum(p.endswith(".ini") for p in r["skipped"]) == 4
+    # The extra settings copies, digest.txt files and the macOS sidecar files are listed, not used.
+    assert not any(p.endswith(".hlv") for p in r["skipped"]) and sum(p.endswith(".ini") for p in r["skipped"]) == 4
     assert sum("/._" in p for p in r["skipped"]) == 2
     assert [l["format"] for l in r["logs"]] == ["hldb"] * 5 and r["files"] == 24
+    # Screens: one entry per .hlv file, by file-name time, with its screen number and the MD5 that digest.txt gives.
+    # Their pictures and times are read when a review loads them.
+    sc = r["screens"]
+    assert len(sc) == 20 and [x["start"] for x in sc] == sorted(x["start"] for x in sc)
+    assert all(x["hldb"] and x["unit"] in {"1", "2", "3", "4"} and len(x["md5"]) == 32 for x in sc)
+    assert {x["path"].split("/", 2)[2] for x in sc} == set(made["screens"])
 
 
 def test_nmea_lines_take_the_hour_from_the_file_name_and_roll_into_the_next_hour(made):
@@ -162,14 +168,19 @@ def test_unlisted_files_folders_without_digest_and_bad_digest_lines(export):
     # A recording not named in digest.txt is left out; a file named there but absent is counted.
     rewrite_digest(export, lambda folder, rows: [r for r in rows if not r.endswith("20261023095920_4.ogg")] + [
         f"{'0' * 32}  20261023095920_9.hlv"] if folder.name == "2026102309" else rows)
+    rewrite_digest(export, lambda folder, rows: [r for r in rows if not r.endswith("20261023100020_2.hlv")])
     r = index(export)
     d = r["hldb"]["digest"]
-    assert d["unlisted"] == ["Case/VDR/2026102309/20261023095920_4.ogg"] and d["listed_absent"] == 1
+    assert d["unlisted"] == ["Case/VDR/2026102309/20261023095920_4.ogg", "Case/VDR/2026102310/20261023100020_2.hlv"] and d["listed_absent"] == 1
+    assert len(r["screens"]) == 19 and not any(x["path"].endswith("20261023100020_2.hlv") for x in r["screens"])
     assert [g["name"] for g in r["audio"]["A4"]][0] == "20261023095940_4.ogg"
     # A folder without digest.txt: its files are used and counted as not checked.
     (vdr / "2026102309" / "digest.txt").unlink()
-    d = index(export)["hldb"]["digest"]
+    r = index(export)
+    d = r["hldb"]["digest"]
     assert d["folders_with_digest"] == 1 and d["unchecked_files"] == 10 and d["files"] == 14
+    # Screens of that folder have no MD5 to check.
+    assert sum(x["md5"] is None for x in r["screens"]) == 8
     # A line that is not "<md5>  <name>" makes the whole list unreadable.
     (vdr / "2026102310" / "digest.txt").write_text("d41d8cd98f00b204e9800998ecf8427e  a.ogg\nnot a digest line\n", encoding="ascii")
     assert index_error(export) == "core.hldb.digest"
@@ -213,3 +224,96 @@ def test_kept_index_is_reused_without_reading_file_content(made):
     assert r["reused"] == 24 and r["digest"]["reused_from_index"] == 24 and r["digest"]["verified_now"] == 0 and r["same"]
     assert r["reads"] == 2 + 5 + 1 + 1 and r["digest"]["mismatched"] == ["Case/VDR/2026102310/20261023100020_3.ogg"]
     assert r["kinds"] == ["dat", "ogg"]
+
+
+def hlv_files(made):
+    return sorted(Path(made["vdr"]) / p for p in made["screens"])
+
+
+def digest_md5(path: Path) -> str:
+    rows = dict(r.split("  ", 1)[::-1] for r in (path.parent / "digest.txt").read_text(encoding="ascii").splitlines() if r)
+    return rows[path.name]
+
+
+def test_screen_files_give_each_picture_its_time_and_check_digest_md5(made):
+    """Each .hlv picture gets the time stored with it: the header for the first picture, then the 16 characters after
+    the previous picture. A file whose MD5 differs from digest.txt is refused."""
+    files = hlv_files(made)
+    r = node("""run(async()=>F.map(([p,md5])=>{const b=new Uint8Array(fs.readFileSync(p));
+  try{return H.parseScreen(b,p,md5).map(x=>[x.picture,x.pictures,x.time,x.recv]);}catch(e){return e.i18nKey;}}));""",
+             F=[[str(p), digest_md5(p)] for p in files])
+    for path, got in zip(files, r):
+        truth = made["screens"][f"{path.parent.name}/{path.name}"]
+        if truth["damaged"]:
+            assert got == "core.hldb.hlvMd5"
+            continue
+        assert got == [[k, 10, t, t] for k, t in enumerate(truth["times"])], path.name
+    assert sum(isinstance(g, str) for g in r) == 1
+
+
+def test_screen_file_layout_must_match_the_observed_one(made, tmp_path):
+    """Any difference from the observed layout refuses the whole file and names the offset."""
+    good = hlv_files(made)[0].read_bytes()
+    import struct
+    pos, recs = 32, []
+    while pos < len(good):
+        size = struct.unpack("<I", good[pos:pos + 4])[0]
+        recs.append(pos)
+        pos += 8 + size + (20 if good[pos + 20] & 31 in (1, 5) and pos + 8 + size < len(good) else 0)
+    sps, pps, idr, p1 = recs[:4]
+    def patch(at, value):
+        b = bytearray(good)
+        b[at:at + len(value)] = value
+        return bytes(b)
+    cases = {
+        "magic": (patch(0, b"HLDX"), 0),
+        "version": (patch(4, b"\x02"), 0),
+        "first time": (patch(12, b"2026-10-23 09:59"), 12),
+        "marker": (patch(idr + 16, b"\x78\x56\x34\x13"), idr),
+        "length past the end": (patch(p1, struct.pack("<I", len(good))), p1),
+        # An IDR where the SPS was: it is taken as the first picture, and the next record lacks the time that follows a picture.
+        "picture before the parameter sets": (patch(sps + 20, b"\x65"), pps),
+        "first picture not IDR": (patch(idr + 20, b"\x41"), idr),
+        "second slice of a picture": (patch(p1 + 21, bytes([good[p1 + 21] & 0x7f])), p1),
+        "SEI between pictures": (patch(p1 + 20, b"\x06"), p1),
+        "time of the next picture": (patch(idr + 8 + struct.unpack("<I", good[idr:idr + 4])[0], b"x"), idr + 8 + struct.unpack("<I", good[idr:idr + 4])[0]),
+        "cut inside a record": (good[:-5], recs[-1]),
+        "time but no picture after it": (good[:recs[-1]], recs[-1] - 20),
+    }
+    (tmp_path / "cases.json").write_text(json.dumps({k: v.hex() for k, (v, at) in cases.items()}), encoding="utf-8")
+    r = node("""run(async()=>Object.fromEntries(Object.entries(JSON.parse(fs.readFileSync(C,'utf8'))).map(([k,hex])=>{
+  try{H.parseHlv(Uint8Array.from(Buffer.from(hex,'hex')),'x.hlv');return [k,null];}catch(e){return [k,[e.i18nKey,e.i18nParams.position]];}})));""",
+             C=str(tmp_path / "cases.json"))
+    assert r == {k: ["core.hldb.hlv", at] for k, (v, at) in cases.items()}
+
+
+def test_screen_pictures_decode_in_order_and_again_from_the_start_after_a_jump_back(made):
+    """screenImage checks the file's SHA-256 and asks the decoder for one picture. The worker keeps the decoder between
+    pictures of a file, starts again from the IDR for an earlier picture, and returns a top-down 24-bit BMP."""
+    ref = json.loads((ROOT / "tests" / "fixtures" / "h264_jm92_md5.json").read_text(encoding="utf-8"))["streams"]["h264_basic.h264"]
+    path = next(p for p in hlv_files(made) if not made["screens"][f"{p.parent.name}/{p.name}"]["damaged"])
+    r = node("""run(async()=>{const b=fs.readFileSync(P),sha=await hash(b),ab=b.buffer.slice(b.byteOffset,b.byteOffset+b.length);
+  const frames=H.parseScreen(new Uint8Array(ab),P,null),file={arrayBuffer:async()=>ab.slice(0)},jobs=[],planes=[];
+  const md5=a=>nodeCrypto.createHash('md5').update(a).digest('hex');
+  const decode=async job=>{const p=HW.decodePicture(job,H264);jobs.push([job.picture,HW.sessions.get(job.key).out]);
+    planes.push([md5(p.y),md5(p.cb),md5(p.cr)]);return HW.yuvToBmp(p).buffer;};
+  const out=[];
+  for(const k of [0,1,2,7,3,9]){const blob=await H.screenImage({...frames[k],path:P,file,sha256:sha},hash,decode);
+    const v=new DataView(await blob.arrayBuffer());out.push([blob.type,blob.size,v.getInt32(18,true),v.getInt32(22,true),v.getUint16(28,true)]);}
+  const wrong=await fail(H.screenImage({...frames[0],path:P,file,sha256:'0'.repeat(64)},hash,decode));
+  return {out,jobs,planes,wrong};});""", P=str(path))
+    assert r["planes"] == [ref["pictures"][k] for k in (0, 1, 2, 7, 3, 9)]
+    # Pictures 1, 2 and 7 continue from where the decoder stopped; picture 3 starts again (4 pictures decoded).
+    assert [o for _, o in r["jobs"]] == [1, 2, 3, 8, 4, 10]
+    assert r["out"] == [["image/bmp", 54 + 128 * 3 * 96, 128, -96, 24]] * 6
+    assert r["wrong"] == "core.stream.hashMismatch"
+
+
+def test_bmp_colours_use_full_range_bt601():
+    r = node("""run(async()=>{const px=[[0,128,128],[255,128,128],[128,128,128],[150,44,21],[76,85,255],[29,255,107]];
+  const b=HW.yuvToBmp({width:px.length,height:1,y:px.map(p=>p[0]),cb:px.map(p=>p[1]),cr:px.map(p=>p[2])});
+  return px.map((_,i)=>Array.from(b.subarray(54+3*i,57+3*i)).reverse());});""")
+    # Black, white and grey exactly; the nearest BT.601 full-range codes of green, red and blue within one step.
+    assert r[:3] == [[0, 0, 0], [255, 255, 255], [128, 128, 128]]
+    for got, want in zip(r[3:], ([0, 255, 0], [255, 0, 0], [0, 0, 255])):
+        assert all(abs(a - b) <= 1 for a, b in zip(got, want)), (got, want)

@@ -20,7 +20,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / "scripts" / "vdr_review" / "src"
 VENDOR = ROOT / "scripts" / "vdr_review" / "vendor" / "leaflet"
-LGPL = ROOT / "scripts" / "vdr_review" / "vendor" / "ffmpeg-g726" / "LGPL-2.1.txt"
 SPEEX_LICENSE = ROOT / "scripts" / "vdr_review" / "vendor" / "speex" / "COPYING"
 MIT = ROOT / "LICENSE"
 VERSION_FILE = ROOT / "scripts" / "vdr_review" / "VERSION"
@@ -36,6 +35,8 @@ GITHUB_REMOTE = re.compile(r"(?:https://github\.com/|git@github\.com:|ssh://git@
 REPOSITORY = re.compile(r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+")
 MAIN_MODULES = ("i18n.js", "i18n_core.js", "i18n_ui.js", "i18n_editor.js", "i18n_app.js", "furuno.js", "hldb.js", "mp2.js", "speex.js", "dm100.js", "mp3.js", "vee.js", "g7221.js", "itu.js", "vdr.js", "gatehouse.js", "charts.js", "dsp.js", "review_state.js", "project.js", "media.js", "stream.js", "report.js", "editor.js", "update.js", "local.js", "app.js")
 WORKER_MODULES = ("i18n.js", "i18n_core.js", "g726.js", "dsp.js", "worker.js")
+# HLD-B screens: the H.264 decoder runs only in its own worker.
+HLV_WORKER_MODULES = ("h264.js", "hlv_worker.js")
 
 
 def read(path: Path) -> str:
@@ -77,7 +78,7 @@ def build_info() -> dict:
         when = datetime.fromtimestamp(int(epoch), timezone.utc)
     except (TypeError, ValueError, OverflowError, OSError):
         when = datetime.now(timezone.utc)
-    source_digest = hashlib.sha256("\n".join(read(SRC / n) for n in (*main_modules(), *WORKER_MODULES, "app.html")).encode("utf-8")).hexdigest()[:12]
+    source_digest = hashlib.sha256("\n".join(read(SRC / n) for n in (*main_modules(), *WORKER_MODULES, *HLV_WORKER_MODULES, "app.html")).encode("utf-8")).hexdigest()[:12]
     info = {"version": read_version(), "commit": rev, "source_digest": source_digest,
             "built_at": when.strftime("%Y-%m-%dT%H:%M:%SZ")}
     return info
@@ -110,12 +111,13 @@ def pages_site(repo: str) -> str:
 
 
 def build(info: dict | None = None, repo: str | None = None) -> str:
-    worker = "\n".join(read(SRC / name) for name in WORKER_MODULES)
-    worker_literal = json.dumps(worker, ensure_ascii=False).replace("</", "<\\/")
+    def literal(names):
+        return json.dumps("\n".join(read(SRC / name) for name in names), ensure_ascii=False).replace("</", "<\\/")
+    worker_literal, hlv_worker_literal = literal(WORKER_MODULES), literal(HLV_WORKER_MODULES)
     # An empty update source disables the update button rather than pointing at someone else's site.
     manifest_url = pages_site(repo) + "version.json" if repo else ""
     app_js = ("const BUILD_INFO=" + json.dumps(info or build_info()) + ";\nconst UPDATE_MANIFEST=" + json.dumps(manifest_url)
-              + ";\nconst WORKER_SRC=" + worker_literal + ";\n"
+              + ";\nconst WORKER_SRC=" + worker_literal + ";\nconst HLV_WORKER_SRC=" + hlv_worker_literal + ";\n"
               + "\n".join(script_safe(read(SRC / name)) for name in main_modules()))
     leaflet_js = ("/* Leaflet 1.9.4, BSD-2-Clause; full licence text is in the page's about section */\n"
                   + script_safe(read(VENDOR / "leaflet.js")))
@@ -123,7 +125,6 @@ def build(info: dict | None = None, repo: str | None = None) -> str:
     for marker, value in (("/*LEAFLET_CSS*/", read(VENDOR / "leaflet.css")),
                           ("/*LEAFLET_JS*/", leaflet_js), ("/*APP_JS*/", app_js),
                           ("/*LICENSE_MIT*/", htmllib.escape(read(MIT))),
-                          ("/*LICENSE_LGPL*/", htmllib.escape(read(LGPL))),
                           ("/*LICENSE_SPEEX*/", htmllib.escape(read(SPEEX_LICENSE))),
                           ("/*LICENSE_LEAFLET*/", htmllib.escape(read(VENDOR / "LICENSE")))):
         if html.count(marker) != 1:

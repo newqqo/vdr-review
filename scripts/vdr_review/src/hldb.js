@@ -3,7 +3,8 @@
 // 結構：每小時一個資料夾（年月日時），裡面每 5 分鐘一組檔，檔名＝產生時間（年月日時分秒，UTC，到秒）：
 //   …_n.ogg：聲道 n（1–4；手冊稱 Audio 1–4，是 4 個混音器的輸出），每檔是完整獨立的 Ogg Vorbis（實例為單聲道 22.05 kHz）。
 //   ….dat：NMEA 文字，每行「分:秒.百分秒;S<串口>;句子」，時與日取自檔名（實例中與 ZDA 的 UTC 相差 0.5 秒內）。
-//   …_n.hlv：畫面，H.264（profile_idc 144，已自標準移除的舊 High 4:4:4；實例 1280×1024、每檔 20 張），瀏覽器與 FFmpeg 都無法解碼，不讀。….ini：設定；只讀 [Audio] 的 Line 名稱與 [Serials] 的串口名稱，
+//   …_n.hlv：畫面 n，H.264（profile_idc 144，已自標準移除的舊 High 4:4:4；實例 1280×1024、每檔 15–20 張），瀏覽器與 FFmpeg 都無法解碼，
+//   由 h264.js 在背景解碼（hlv_worker.js）；結構見 parseHlv。….ini：設定；只讀 [Audio] 的 Line 名稱與 [Serials] 的串口名稱，
 //   其他區段（含船名、IMO、MMSI 等識別資料）不讀。digest.txt：同資料夾各檔的 MD5（md5sum 格式）。
 // 錄音時間：檔名只到秒，且是 VDR 系統時鐘（NMEA 每行的時間也是；系統時鐘會依 GPS 校正，音效卡的取樣時鐘不跟著校正）。
 // 實例中相鄰兩檔的檔名差和前一檔長度相差 ±1.1 秒內，時鐘校正時可達數秒。所以同一聲道相鄰的檔依樣本數首尾相接
@@ -30,6 +31,7 @@ const MAX_FILE_S = 900;       // 實例每檔約 300 秒
 const READ_CONCURRENCY = 8;
 
 const partsOf = (path) => String(path).split(/[\\/]/);
+const u32le = (b, i) => (b[i] | b[i + 1] << 8 | b[i + 2] << 16 | b[i + 3] << 24) >>> 0;
 const latin1 = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode(...bytes.subarray(i, i + 8192)); return s; };
 function strictUtc(y, mo, d, h, mi, s) {
   if (y < 1990 || y > 2100 || mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59 || s > 59) return null;
@@ -118,6 +120,55 @@ function parseLog(bytes, start, path = '') {
   out.path = path;
   return out;
 }
+// .hlv 畫面檔，依已觀察的實例（3 份匯出、812 個檔全部相同的結構）：
+//   檔頭 32 bytes：'HLDV'、u32 197121，位置 12 起 16 字元「年月日時分秒.十分之一秒」＝第一張畫面的時間（VDR 系統時鐘，UTC）。
+//   之後一筆一筆：u32 長度 L、FF FF FF FF、u32、u32、78 56 34 12，接著 L−12 bytes 是一個 H.264 NAL 單元（已含防止起始碼的 0x03）。
+//   每張畫面（NAL 類型 1、5）後面接 20 bytes：下一張畫面的時間（格式同上）和一個 u32；最後一張畫面之後就是檔尾。
+//   每張畫面只有一個切片（first_mb_in_slice＝0），第一張是 IDR，之前只有 SPS、PPS。和這些不同就整檔不用（列出），不猜測。
+const HLV_HEAD = 32, HLV_MARK = [0x78, 0x56, 0x34, 0x12], HLV_TIME_RE = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})\.(\d)$/;
+function hlvTime(bytes, at) {
+  const m = at + 16 <= bytes.length ? HLV_TIME_RE.exec(latin1(bytes.subarray(at, at + 16))) : null;
+  const t = m ? strictUtc(+m[1], +m[2], +m[3], +m[4], +m[5], +m[6]) : null;
+  return t == null ? null : t + +m[7] * 100;
+}
+function parseHlv(bytes, path) {
+  const bad = (position) => { throw coreError('hldb.hlv', { path, position }); };
+  if (bytes.length < HLV_HEAD + 21 || latin1(bytes.subarray(0, 4)) !== 'HLDV' || u32le(bytes, 4) !== 197121) bad(0);
+  let next = hlvTime(bytes, 12), p = HLV_HEAD;
+  if (next == null) bad(12);
+  const nals = [], pictures = [];
+  while (p < bytes.length) {
+    const L = p + 21 <= bytes.length ? u32le(bytes, p) : 0, end = p + 8 + L;
+    if (L < 14 || end > bytes.length || [4, 5, 6, 7].some(i => bytes[p + i] !== 0xff) || HLV_MARK.some((v, i) => bytes[p + 16 + i] !== v)
+        || bytes[p + 20] & 0x80) bad(p);
+    const type = bytes[p + 20] & 31, picture = type === 1 || type === 5;
+    if (picture ? next == null || (!pictures.length && type !== 5) || !(bytes[p + 21] & 0x80) : pictures.length || (type !== 7 && type !== 8)) bad(p);
+    if (picture) { pictures.push({ time: next, nal: nals.length }); next = null; }
+    nals.push({ offset: p + 20, length: L - 12, type });
+    p = end;
+    if (picture && p < bytes.length) {
+      if ((next = hlvTime(bytes, p)) == null || p + 20 >= bytes.length) bad(p);
+      p += 20;
+    }
+  }
+  if (!pictures.length) bad(p);
+  return { nals, pictures };
+}
+// 畫面檔在載入時讀一次：有 digest.txt 記的 MD5 就核對，列出每張畫面的時間。圖本身播放到才解碼（screenImage）。
+function parseScreen(bytes, path, md5) {
+  if (md5 && furuno().md5(bytes) !== md5) throw coreError('hldb.hlvMd5', { path });
+  const r = parseHlv(bytes, path);
+  return r.pictures.map((x, i) => ({ recv: x.time, time: x.time, picture: i, pictures: r.pictures.length, charts: [], source: '', location: '' }));
+}
+// 顯示一張畫面：再讀一次檔並核對 SHA-256，交給背景解碼（decode：app 提供，回傳 BMP）。同一檔往後的畫面由背景接著解。
+async function screenImage(frame, digest, decode) {
+  const buffer = await frame.file.arrayBuffer();
+  if ((await digest(buffer)) !== frame.sha256) throw coreError('stream.hashMismatch', { path: frame.path });
+  const r = parseHlv(new Uint8Array(buffer), frame.path);
+  if (r.pictures.length !== frame.pictures) throw coreError('stream.indexMismatch');
+  const bmp = await decode({ key: frame.path, sha256: frame.sha256, buffer, nals: r.nals.map(n => [n.offset, n.length]), picture: frame.picture });
+  return new Blob([bmp], { type: 'image/bmp' });
+}
 // 同一聲道依檔名排序後分段：段內各檔依樣本數首尾相接。切點和檔名的差（bound）在段內的最大最小差（spread）不超過 2 秒；
 // 平移到各切點和自己檔名那一秒中間的差最小，最多 1 秒。
 const MAX_SPREAD_S = 2;
@@ -161,7 +212,7 @@ async function indexEntries(entries, onProgress, options = {}) {
     const s = stampOf(e.path);
     if (s) roots.add(s.root);
     if (s && (s.kind === 'ogg' || s.kind === 'dat')) records.push({ e, ...s });
-    else if (s && s.kind === 'hlv') { hlv.push(e.path); skipped.push(e.path); }
+    else if (s && s.kind === 'hlv') hlv.push({ e, ...s });
     else if (s && s.kind === 'ini') inis.push({ e, ...s });
     else if (isDigestPath(e.path)) { const p = partsOf(e.path); digests.set(p.slice(0, -1).join('/'), e); }
     else skipped.push(e.path);
@@ -204,6 +255,13 @@ async function indexEntries(entries, onProgress, options = {}) {
     return true;
   });
   records.forEach((r, i) => { if (usable[i] && read[i].invalid) throw read[i].invalid; });
+  // 畫面檔：同資料夾有 digest.txt 卻沒列的不用；其他的在載入時（只讀校時範圍內的）核對 MD5、讀出各張時間。
+  const screens = [];
+  for (const h of hlv.sort((a, b) => a.t - b.t || a.e.path.localeCompare(b.e.path))) {
+    const list = lists.get(folderKey(h)), md5 = list ? list.map.get(h.name.toLowerCase()) : null;
+    if (list && !md5) { check.unlisted.push(h.e.path); continue; }
+    screens.push({ path: h.e.path, file: h.e.file, size: h.e.size ?? h.e.file?.size, start: h.t, unit: String(h.channel), hldb: true, md5 });
+  }
   const present = new Set(entries.map(e => partsOf(e.path).join('/').toLowerCase()));
   for (const [key, list] of lists) for (const name of list.map.keys()) if (!present.has((key + '/' + name).toLowerCase())) check.listed_absent++;
   // 錄音：聲道 1–4 → A1–A4。同一聲道取樣率必須一致。
@@ -233,7 +291,7 @@ async function indexEntries(entries, onProgress, options = {}) {
     config = { path: inis[0].e.path, files: inis.length, distinct: new Set(texts).size, ...parseIni(new Uint8Array(await inis[0].e.file.arrayBuffer())) };
   }
   for (const x of inis) if (!config || x.e.path !== config.path) skipped.push(x.e.path);
-  return { audio, logs, screens: [], unsupportedLogs: [], skipped, reused, channelInfo, hldbFiles,
+  return { audio, logs, screens, unsupportedLogs: [], skipped, reused, channelInfo, hldbFiles,
     hldb: { folders: check.folders, files: { audio: records.length - logs.length, nmea: logs.length, screens: hlv.length, settings: inis.length },
       digest: check, alignment, config, empty_audio: empty } };
 }
@@ -250,7 +308,7 @@ async function decodeOgg(buffer, rate, path) {
   return pcm;
 }
 
-const api = { isHldbPath, isRecordPath, stampOf, parseDigest, parseIni, oggStream, parseLog, layoutChannel, indexEntries, decodeOgg };
+const api = { isHldbPath, isRecordPath, stampOf, parseDigest, parseIni, oggStream, parseLog, parseHlv, parseScreen, screenImage, layoutChannel, indexEntries, decodeOgg, HLV_SPAN_MS: MAX_FILE_S * 1000 };
 root.VDRHldb = api;
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

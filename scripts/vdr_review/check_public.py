@@ -29,14 +29,13 @@ ALLOWED = (
     "scripts/vdr_review/*.py", "scripts/vdr_review/*.md", "scripts/vdr_review/requirements-test.txt",
     "scripts/vdr_review/VERSION",
     "scripts/vdr_review/src/*.html", "scripts/vdr_review/src/*.js",
-    "scripts/vdr_review/vendor/ffmpeg-g726/LGPL-2.1.txt",
-    "scripts/vdr_review/vendor/ffmpeg-g726/NOTICE.md",
     "scripts/vdr_review/vendor/leaflet/LICENSE",
     "scripts/vdr_review/vendor/speex/COPYING",
     "scripts/vdr_review/vendor/speex/NOTICE.md",
     "scripts/vdr_review/vendor/leaflet/leaflet.css",
     "scripts/vdr_review/vendor/leaflet/leaflet.js",
     "tests/test_vdr_*.py", "tests/g7221_encoder.js",
+    "tests/fixtures/h264_*.h264.b64", "tests/fixtures/h264_jm92_md5.json",
 )
 RULES = (
     ("local path", re.compile(r"(?i)\b[a-z]:[\\/]+(?:users|documents and settings)[\\/]|(?<![\w.])/(?:Users|home)/[^/\s'\"]+/")),

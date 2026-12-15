@@ -4,7 +4,9 @@ Every value here is generated: tones, positions, equipment names, file times and
 [General] section names a synthetic vessel only). The layout follows what src/hldb.js reads: one folder per hour
 (YYYYMMDDhh), in it one group of files per recording period named by its start time (YYYYMMDDhhmmss):
 <stamp>_1..4.ogg (one mono Ogg Vorbis stream per mixer output), <stamp>.dat (NMEA lines "mm:ss.ss;S<port>;sentence"),
-<stamp>_n.hlv (screens; a dummy here), <stamp>.ini (settings) and per folder a digest.txt (md5sum of every file).
+<stamp>_n.hlv (screens: H.264 pictures in the HLDV container), <stamp>.ini (settings) and per folder a digest.txt
+(md5sum of every file). The screens wrap the synthetic test stream tests/fixtures/h264_basic.h264.b64 (10 pictures of
+128x96, one slice each, every 2 seconds from one second after the file name); one screen file's digest.txt entry is wrong.
 
 Real exports use 5-minute files at 22.05 kHz. These are 20-second files at 11.025 kHz, so the whole recording
 fits in one 120-second read, with the same features: the sound card runs slightly fast (each file is 30 samples
@@ -13,8 +15,10 @@ recording crosses an hour folder, and one NMEA file holds a line from the next h
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import shutil
+import struct
 import subprocess
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -28,6 +32,9 @@ TONES = {1: 440, 2: 523, 3: 659, 4: 784}
 EMPTY = (2, 1)          # (channel, file index): a 0-byte file whose digest.txt entry is the empty-file MD5
 DAMAGED = (3, 3)        # this file's digest.txt entry is a different MD5 (as if it changed after recording)
 SOG, HDG = 8.0, 45.0
+HLV_DAMAGED = (4, 2)   # this screen file's digest.txt entry is a different MD5
+H264 = Path(__file__).resolve().parents[2] / "tests" / "fixtures"
+HLV_STEP_MS = 2000
 SERIALS = ((1, "Synthetic GPS", "RMC,GGA"), (2, "Synthetic gyro", "HDT"), (3, "Synthetic AIS", "*"))
 LINES = ("Synthetic bridge mic 1", "Synthetic bridge mic 2", "Synthetic wing mic", "Synthetic VHF 1")
 EMPTY_MD5 = hashlib.md5(b"").hexdigest()
@@ -75,6 +82,37 @@ def nmea(start: datetime, seconds: int) -> bytes:
     return ("\r\n".join(lines) + "\r\n").encode("ascii")
 
 
+def annexb_nals(data: bytes) -> list[bytes]:
+    """NAL units of an Annex B stream (start codes removed, trailing zero bytes dropped)."""
+    starts, i = [], 0
+    while (i := data.find(b"\x00\x00\x01", i)) >= 0:
+        starts.append(i + 3)
+        i += 3
+    return [data[a:(b - 3 if b is not None else len(data))].rstrip(b"\x00") for a, b in zip(starts, starts[1:] + [None])]
+
+
+def hlv_stamp(ms: int) -> bytes:
+    t = datetime.fromtimestamp(ms // 1000, timezone.utc)
+    return (t.strftime("%Y%m%d%H%M%S") + "." + str(ms % 1000 // 100)).encode("ascii")
+
+
+def hlv(stream: bytes, first_ms: int) -> tuple[bytes, list[int]]:
+    """An .hlv file as observed: 32-byte header ('HLDV', 197121, the first picture's time at 12), then per NAL unit
+    a record (length, FF FF FF FF, counter, picture counter, 78 56 34 12, NAL), and after each picture except the
+    last the next picture's time and a u32."""
+    out = bytearray(b"HLDV" + struct.pack("<II", 197121, 0) + hlv_stamp(first_ms) + bytes(4))
+    nals, times, pictures = annexb_nals(stream), [], 0
+    count = sum(1 for n in nals if n[0] & 31 in (1, 5))
+    for k, nal in enumerate(nals):
+        out += struct.pack("<I", len(nal) + 12) + b"\xff" * 4 + struct.pack("<II", k * 65536, pictures * 1000) + b"\x78\x56\x34\x12" + nal
+        if nal[0] & 31 in (1, 5):
+            times.append(first_ms + pictures * HLV_STEP_MS)
+            pictures += 1
+            if pictures < count:
+                out += hlv_stamp(first_ms + pictures * HLV_STEP_MS) + struct.pack("<I", 0)
+    return bytes(out), times
+
+
 def settings() -> bytes:
     text = ["[General]", "VesselName=SYNTHETIC TEST VESSEL", "IMOVesselID=0000000", "MMSI=000000000", "",
             "[Audio]", "Device1=Synthetic mixer A", "Device2=Synthetic mixer B"]
@@ -92,6 +130,8 @@ def make_export(out: Path, ffmpeg: str | None = None) -> dict:
         shutil.rmtree(root)
     vdr = root / "VDR"
     files: dict[str, dict] = {}
+    screens: dict[str, dict] = {}
+    stream = base64.b64decode((H264 / "h264_basic.h264.b64").read_bytes())
     folders: dict[Path, list[str]] = {}
     for k, off in enumerate(NAME_OFFSETS_S):
         t = T0 + timedelta(seconds=off)
@@ -106,9 +146,11 @@ def make_export(out: Path, ffmpeg: str | None = None) -> dict:
             names.append(name)
             files[f"{folder.name}/{name}"] = {"channel": ch, "index": k, "name_ms": int(t.timestamp() * 1000),
                                               "samples": 0 if not data else FILE_SAMPLES}
-            hlv = f"{s}_{ch}.hlv"
-            (folder / hlv).write_bytes(b"HLDV" + bytes(60))
-            names.append(hlv)
+            screen = f"{s}_{ch}.hlv"
+            data, times = hlv(stream, int(t.timestamp() * 1000) + 1000)
+            (folder / screen).write_bytes(data)
+            names.append(screen)
+            screens[f"{folder.name}/{screen}"] = {"channel": ch, "index": k, "times": times, "damaged": (ch, k) == HLV_DAMAGED}
         dat = f"{s}.dat"
         (folder / dat).write_bytes(nmea(t, 20))
         names.append(dat)
@@ -120,13 +162,13 @@ def make_export(out: Path, ffmpeg: str | None = None) -> dict:
         for name in sorted(names):
             md5 = hashlib.md5((folder / name).read_bytes()).hexdigest()
             ch_k = next(((v["channel"], v["index"]) for p, v in files.items() if p == f"{folder.name}/{name}"), None)
-            if ch_k == DAMAGED:
+            if ch_k == DAMAGED or screens.get(f"{folder.name}/{name}", {}).get("damaged"):
                 md5 = hashlib.md5(b"recorded content").hexdigest()
             rows.append(f"{md5}  {name}")
         (folder / "digest.txt").write_bytes(("\n".join(rows) + "\n").encode("ascii"))
         # A macOS sidecar file, as found in one real export: ignored.
         (folder / ("._" + sorted(names)[0])).write_bytes(b"\0\5\26\7" + bytes(28))
-    return {"folder": str(root), "vdr": str(vdr), "files": files, "rate": RATE, "file_samples": FILE_SAMPLES,
+    return {"folder": str(root), "vdr": str(vdr), "files": files, "screens": screens, "rate": RATE, "file_samples": FILE_SAMPLES,
             "empty": EMPTY, "damaged": DAMAGED, "empty_md5": EMPTY_MD5}
 
 

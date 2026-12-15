@@ -30,6 +30,11 @@ local/
 *.doc
 *.docx
 *.odt
+# Screen recordings and decoded pictures (H.264, YUV); the synthetic test streams are tracked as base64 text
+*.hlv
+*.264
+*.h264
+*.yuv
 
 # Port of the ITU-T G.722.1 reference code (Polycom copyright): a local test oracle only, never published
 scripts/vdr_review/vendor/g7221/

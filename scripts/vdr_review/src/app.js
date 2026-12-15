@@ -49,7 +49,7 @@ const sourceLabel = (p) => p == null ? tr('streams.noSource') : typeof p === 'nu
 // 螢幕畫面的名稱：FURUNO 依成員編號（radar0_… → 雷達 1）；JRC 依畫面自帶的來源（Xband.1 → 雷達 1（X 波段），ECDIS.2 → ECDIS 2）。
 // JCY-1800／1850 只錄一台雷達的畫面（接兩台時依設定或主雷達是否發射切換），檔內不標示是哪一台，所以只稱「雷達」。
 function screenLabel(f) {
-  if (f.vendor === 'dm100' || f.vendor === 'vee') return tr('screen.dm100Unit', { unit: f.member });
+  if (f.vendor === 'dm100' || f.vendor === 'vee' || f.vendor === 'hldb') return tr('screen.dm100Unit', { unit: f.member });
   if (f.vendor !== 'jrc') return tr('radar.unit', { number: +(/^radar(\d+)/.exec(f.member) || [, 0])[1] + 1 });
   if (f.legacy) return tr('screen.radarLegacy');
   const number = (/\.(\d+)$/.exec(f.source || '') || [, f.member.slice(1)])[1];
@@ -519,6 +519,31 @@ function decodeChannel(ch, job, onProg) {
 async function sha256(buf) {
   return VDRProject.sha256(buf);
 }
+// HLD-B screens (H.264) are decoded in one background worker that keeps each file's decoder state between pictures.
+const HLV_WORKER_URL = URL.createObjectURL(new Blob([HLV_WORKER_SRC], { type: 'text/javascript' }));
+let hlvWorker = null, hlvJobId = 0;
+const hlvJobs = new Map();
+function hlvDecode(job) {
+  return new Promise((resolve, reject) => {
+    if (!hlvWorker) {
+      hlvWorker = new Worker(HLV_WORKER_URL);
+      hlvWorker.onmessage = (e) => {
+        const j = hlvJobs.get(e.data.id);
+        if (!j) return;
+        hlvJobs.delete(e.data.id);
+        if (e.data.error) j.reject(uiError('radar.decodeDetail', { detail: e.data.error })); else j.resolve(e.data.bmp);
+      };
+      hlvWorker.onerror = (e) => {
+        e.preventDefault?.();
+        for (const j of hlvJobs.values()) j.reject(uiError('radar.decodeDetail', { detail: e.message || 'worker' }));
+        hlvJobs.clear(); hlvWorker.terminate(); hlvWorker = null;
+      };
+    }
+    const id = ++hlvJobId;
+    hlvJobs.set(id, { resolve, reject });
+    hlvWorker.postMessage({ ...job, id }, [job.buffer]);
+  });
+}
 
 async function recordingIdentity(cls, onProgress) {
   // Root folder names may change between computers. Every recognized audio/log file
@@ -622,7 +647,8 @@ $('loadbtn').onclick = async () => {
     // 圖本身播放到才再讀並核對。讀不出來的檔只記下，不影響錄音。
     S.screens = null;
     if (!S.cls.furuno && S.cls.screens?.length) {
-      const list = S.cls.screens.filter(inScope), screens = { frames: [], errors: [], files: list.length, reused: 0 };
+      // An HLD-B screen file holds about 5 minutes of pictures, so it is read when any part of that span is in scope.
+      const list = S.cls.screens.filter(f => f.hldb ? f.start < W1 + guard && f.start + VDRHldb.HLV_SPAN_MS > W0 - guard : inScope(f)), screens = { frames: [], errors: [], files: list.length, reused: 0 };
       // An unchanged screen file (same path, size and modified time, same tool version through the index key) reuses
       // what was read last time. Showing a frame still reads the file again and checks this SHA-256.
       const kept = S.indexScreens, read = {};
@@ -632,7 +658,7 @@ $('loadbtn').onclick = async () => {
         if (validScreenEntry(hit) && hit.size === size && hit.modified === modified) { screens.reused++; return { r: hit.frame, hash: hit.sha256, size, modified }; }
         try {
           const buf = await f.file.arrayBuffer(), hash = await sha256(buf), bytes = new Uint8Array(buf);
-          const r = f.vee ? VDRVee.parseScreen(bytes, f.path, f.start) : f.dm100 ? VDRDm100.parseScreen(bytes, f.path) : f.legacy ? VDR.parseOldScreen(bytes, f.path, f.start) : VDR.parseScreen(bytes, f.path, f.unit);
+          const r = f.hldb ? VDRHldb.parseScreen(bytes, f.path, f.md5) : f.vee ? VDRVee.parseScreen(bytes, f.path, f.start) : f.dm100 ? VDRDm100.parseScreen(bytes, f.path) : f.legacy ? VDR.parseOldScreen(bytes, f.path, f.start) : VDR.parseScreen(bytes, f.path, f.unit);
           return { r, hash, size, modified };
         } catch (e) { if (e.i18nKey === 'core.stream.hashMismatch') throw e; return { error: e }; }
       }, (done, total) => {
@@ -642,8 +668,11 @@ $('loadbtn').onclick = async () => {
       for (let k = 0; k < list.length; k++) {
         const f = list[k], x = results[k];
         if (x.error) { screens.errors.push({ kind: 'radar', error: x.error, path: f.path }); continue; }
-        screens.frames.push({ ...x.r, vendor: f.vee ? 'vee' : f.dm100 ? 'dm100' : 'jrc', member: f.unit, band: f.band, legacy: !!f.legacy, time: x.r.time ?? x.r.recv, noTime: x.r.time == null, path: f.path, file: f.file, sha256: x.hash });
-        if (Number.isFinite(x.size) && Number.isFinite(x.modified)) read[f.path] = { size: x.size, modified: x.modified, sha256: x.hash, frame: x.r };
+        // An HLD-B file gives one frame per picture; those are not kept in the folder index.
+        for (const r of Array.isArray(x.r) ? x.r : [x.r]) {
+          screens.frames.push({ ...r, vendor: f.hldb ? 'hldb' : f.vee ? 'vee' : f.dm100 ? 'dm100' : 'jrc', member: f.unit, band: f.band, legacy: !!f.legacy, time: r.time ?? r.recv, noTime: r.time == null, path: f.path, file: f.file, sha256: x.hash });
+        }
+        if (!Array.isArray(x.r) && Number.isFinite(x.size) && Number.isFinite(x.modified)) read[f.path] = { size: x.size, modified: x.modified, sha256: x.hash, frame: x.r };
       }
       S.screens = screens;
       if (S.indexKey) {
@@ -1245,11 +1274,11 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   }
   // Cache blobs rather than display URLs. An evicted URL must never invalidate a visible frame.
   function radarBlob(f) {
-    const key = f.path + '|' + f.member;
+    const key = f.path + '|' + f.member + '|' + (f.picture ?? '');
     let p = radarBlobs.get(key);
     if (p) radarBlobs.delete(key);
     else {
-      p = f.vendor === 'jrc' ? VDR.screenImage(f, sha256) : f.vendor === 'dm100' ? VDRDm100.screenImage(f, sha256) : f.vendor === 'vee' ? VDRVee.screenImage(f, sha256) : VDRFuruno.radarImage(f, sha256);
+      p = f.vendor === 'hldb' ? VDRHldb.screenImage(f, sha256, hlvDecode) : f.vendor === 'jrc' ? VDR.screenImage(f, sha256) : f.vendor === 'dm100' ? VDRDm100.screenImage(f, sha256) : f.vendor === 'vee' ? VDRVee.screenImage(f, sha256) : VDRFuruno.radarImage(f, sha256);
       p.catch(() => { if (radarBlobs.get(key) === p) radarBlobs.delete(key); });
     }
     radarBlobs.set(key, p);
@@ -1339,7 +1368,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     // 有的 JRC 機型畫面沒附畫面時間，只能用 VDR 收到時間；JCY-1800／1850 只有存檔時間。說明依實際情況換。
     const noteKey = radarFrames.every((f) => f.legacy) ? 'screen.noteFile' : radarFrames.every((f) => f.noTime) ? 'screen.noteReceived' : 'screen.note';
     // FURUNO 分檔匯出的雷達檔只有 VDR 收到時間，說明與 JRC 無畫面時間的機型相同。
-    html('radarNote', () => esc(radarFrames[0].vendor === 'dm100' ? tr('screen.noteDm100') : radarFrames[0].vendor === 'vee' ? tr('screen.noteVee') : jrc || noteKey === 'screen.noteReceived' ? tr(noteKey) : VDRI18n.t('ui.radarNote')));
+    html('radarNote', () => esc(radarFrames[0].vendor === 'hldb' ? tr('screen.noteHldb') : radarFrames[0].vendor === 'dm100' ? tr('screen.noteDm100') : radarFrames[0].vendor === 'vee' ? tr('screen.noteVee') : jrc || noteKey === 'screen.noteReceived' ? tr(noteKey) : VDRI18n.t('ui.radarNote')));
     for (const member of [...by.keys()].sort()) {
       const frames = by.get(member).sort((a, b) => a.time - b.time || a.recv - b.recv);
       const fig = document.createElement('figure'), cap = document.createElement('figcaption'), img = document.createElement('img'), state = document.createElement('div');
@@ -2169,6 +2198,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
       fallback: 'received_utc when image timestamp unavailable',
       // Frame details of unchanged files may come from the browser's folder index; image bytes are read and hash-checked when shown.
       frames_from_kept_index: S.screens?.reused || 0,
+      ...(radarUnits.some(u => u.frames[0]?.vendor === 'hldb') ? { image_decoder: 'HLD-B .hlv: built-in H.264 decoder (profile_idc 144, the 2004 FRExt High 4:4:4 text; CABAC I and P pictures) written from the text of the standard, output equal to the JM 9.2 reference decoder; each picture is decoded in order from the file\'s IDR and shown as full-range BT.601 RGB' } : {}),
       order: 'last indexed frame at or before corrected playback time',
       units: radarUnits.map(u => {
         // Include the frame carried across the start boundary, even if captured earlier.
@@ -2176,7 +2206,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
         const frames = [];
         for (let i = first; i < u.frames.length && u.frames[i][field] < end; i++) {
           const f = u.frames[i], timed = !f.placeholder && !f.noTime;
-          frames.push({ file: f.path, source_sha256: f.sha256 || f.block?.sha256,
+          frames.push({ file: f.path, ...(f.picture != null ? { picture_index: f.picture } : {}), source_sha256: f.sha256 || f.block?.sha256,
             image_utc: timed ? new Date(f.time).toISOString() : null, received_utc: new Date(f.recv).toISOString(),
             delay_ms: timed ? f.recv - f.time : null, no_input: !!f.placeholder });
         }
@@ -2198,7 +2228,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
         : c.codec === 'speex' ? 'Built-in Speex decoder ported from the libspeex 1.2.1 floating-point decoder (narrowband and wideband, perceptual enhancer on as in libspeex; BSD licence in the About section): raw frames, one byte-aligned packet each; decoded length must equal frames x 320 (wideband) or x 160; a file that continues the previous file of the same run is decoded after that file (checked by SHA-256): the decoder state that never decays is replayed over its earlier frames and its last frames are decoded in full, then discarded; output rounded and clipped to 16-bit as speex_decode_int; differs from FFmpeg\'s decoder where FFmpeg departs from libspeex (for wideband mainly the low-band high-pass filter); no time stretch'
         : c.codec === 'mp3' ? 'Built-in MPEG audio Layer III decoder (ported from minimp3, CC0; MPEG-2 low sampling frequencies, mono): 576 samples per frame, decoded length must equal frames x 576; each 15-second period is decoded after the same channel\'s last frames of the previous period (checked by SHA-256) when that period directly precedes it and was read whole, so the bit reservoir and the transform overlap carry across; per-record decoded sample counts below'
         : c.codec === 'g7221' ? 'G.722.1 decoder written from the text of ITU-T Recommendation G.722.1 (05/2005) and its table values, its integer arithmetic inferred from the reference decoder\'s output (32 kbit/s, 16-bit words low byte first; equal to the ITU test vectors): each file is decoded on its own from a fresh decoder state, output kept to 14 bits (lowest 2 bits cleared) as by the ITU reference decode program; a frame that fails the bit-stream checks is decoded from its bits rather than replaced by the previous frame; with these choices the output equalled every one of the manufacturer\'s own PCM copies (.wav) in the observed export sample for sample; blocks whose 6-byte header is not 00 7D 00 00 00 50 are decoded as lost frames (the previous frame\'s coefficients once, then zero coefficients); per-record decoded sample counts below'
-        : 'G.726 3-bit big-endian; decoder reset per 60-second record', decoder_records: c.decoder,
+        : 'G.726 3-bit big-endian; decoder reset per 60-second record; written from the text of CCITT Recommendation G.726, output equal to FFmpeg\'s G.726 decoder sample for sample', decoder_records: c.decoder,
       ...(S.cls.furuno ? { source_format: S.cls.furuno.layout === 'split' ? 'FURUNO per-stream export (one file per content item and 15-second block; 16-bit PCM audio) as observed in real exports of an older FURUNO VDR; not certified for every model or firmware'
           : 'FURUNO Live Player extract (Furuno Format) as observed in VR-7000/7000S exports; not certified for every model or firmware', channel_config: S.cls.channelInfo[ch] || null,
         furuno: { blocks: S.cls.furuno.blocks, missing_blocks: S.cls.furuno.missing_blocks, check_file_md5: S.cls.furuno.check_file, check_list_md5: S.cls.furuno.check_list,

@@ -1,0 +1,119 @@
+{
+ "note": "Per-picture [md5(Y), md5(Cb), md5(Cr)] from the JM 9.2 reference decoder. The streams were encoded by the JM 9.2 encoder (profile_idc 144, 4:4:4, CABAC) from a program-generated pattern of moving shapes.",
+ "streams": {
+  "h264_basic.h264": {
+   "width": 128,
+   "height": 96,
+   "settings": "IDR every 5 pictures, one slice per picture, 1 reference frame, 4x4 transform, QP 26/27",
+   "pictures": [
+    [
+     "5200abb4b848daf3df2ddd4ad6a192fd",
+     "043f22abfc2ea7f6173249f10387a531",
+     "b25fd71a692bb002b4ac9f5c63d3bcf1"
+    ],
+    [
+     "5a1fa77bb04f945b370ba5657e402a9f",
+     "b09a322b196b31d2499127f8b1175a10",
+     "721252e9897dfa4152da3b68463ab587"
+    ],
+    [
+     "76044db998f21eddfaa83069139447d9",
+     "5d505502506867e7bbaf26848ed11238",
+     "9e31a17a47f21d5d59f8a21f21af4d3e"
+    ],
+    [
+     "6a791458388a05fd63451fe767e38c08",
+     "ce7251afc7921c519a38d8313560d333",
+     "4decee6146d7e2fca09a97bfade18c0d"
+    ],
+    [
+     "b133011d3c57c077650e1608b45c7cc9",
+     "7e4fb021f7e64bca0ed64daf9be74e9f",
+     "0ae916528fcdfbaece67475860b8482d"
+    ],
+    [
+     "090648c0d506a63fe124964ac2ed0cac",
+     "44dc047eb9a7db47dcb3ceefc0467e58",
+     "a7bae2a16184c114f1c5f919c8d4f4c7"
+    ],
+    [
+     "e60219f372af965c4fd01b5bff2e3bb8",
+     "4310dad98881765afe8f10d43b74bbbc",
+     "39b3973cd78090b6df50131bc2dbd751"
+    ],
+    [
+     "a084da3d54df5196690322b4a844ca23",
+     "5c80fbddafe48558bd50a29435b86a8c",
+     "fa80fbfd9c53789435f1e0d77a6df52a"
+    ],
+    [
+     "3ad1c70f293b81b8970629d060a3e2de",
+     "b3b735d27941e46ed0bcd78b130c1992",
+     "06de7f9ab4e6e0c11d3fb5b6914f8350"
+    ],
+    [
+     "2c4112b6162d00f0456123eaebe4fb82",
+     "7b603ecabc9c39fc8f43fa2e868787a5",
+     "7707d744b50e46d4055447c96853612b"
+    ]
+   ]
+  },
+  "h264_tools.h264": {
+   "width": 128,
+   "height": 96,
+   "settings": "4 slices of 12 macroblocks per picture, 2 reference frames, deblocking offsets +2/-1 in the slice headers, QP 22/24 (4x4 transform, chroma QP offset 0)",
+   "pictures": [
+    [
+     "156665fb195f546c1f603586fd1252ba",
+     "12335c56235393aa5a92ef1feab0b5d4",
+     "48633b51d4924577a9f0860cba61f26c"
+    ],
+    [
+     "37a23b089ce3f0c12a7dc72dd727a6cc",
+     "9ea588e9d7d837391c4a4711f2e182b2",
+     "057e3e0c4fabab0b254a5c2eca2822f4"
+    ],
+    [
+     "41ff0e18deada8ba8f4299154e188654",
+     "e4380441b068a6d6506663342c628cf9",
+     "cbcd58401952c45caa293ca0a9970a3a"
+    ],
+    [
+     "113e6088a72b094ec0b0d33f9914250f",
+     "969f11b984e656ae5aef09c8d60ff296",
+     "074585c24fa769d22a48b482fbd03793"
+    ],
+    [
+     "1a5cf2dfa917eb7fbad1d0f3705b3f05",
+     "e5e22467705a0dae7756b64ac64da2ec",
+     "200c3c877d80817c0f58a7fdfe1674a5"
+    ],
+    [
+     "b08eb18344077a31d6d27c8c21b5e418",
+     "5bb789fe2badaab37350889a2ea2df1d",
+     "8146c5c2a32686cea7c12d143b613f11"
+    ],
+    [
+     "f1ecc94f0f3b75775fba1b6068828964",
+     "ef157c8d1ce1e0ca024bd9eec2b8d926",
+     "2325d326fce075d0e5667f3951bdc950"
+    ],
+    [
+     "456d9ffc1a04970bd6e25ddb059d0ca1",
+     "ee913612f30bd1e78bb1f36a163fced2",
+     "8de055ed4ff39294273c056691877b8e"
+    ],
+    [
+     "67cbf665deb061c5f50f95d0b4077f47",
+     "06a8b033a7ec36804a63f7615089b77e",
+     "4204037642b4d8a0b7565bb7274c0fa3"
+    ],
+    [
+     "1a49068360238a79bc4026fcdc84a049",
+     "983157ffc52d8f0a4ba09220ff21cc17",
+     "34934463711e07e38e0f15c7ce90437e"
+    ]
+   ]
+  }
+ }
+}

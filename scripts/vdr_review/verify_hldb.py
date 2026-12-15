@@ -18,7 +18,7 @@ import sys
 import zipfile
 
 import hldb_fixture as HX
-from verify_furuno import emit, finish_load, seek, wait_until
+from verify_furuno import emit, finish_load, radar_ready, seek, wait_until
 from verify_longform import BROWSERS, ROOT, assert_bounded, assert_map_only_network, diagnostic, open_page, reveal_control
 
 COMPARE_JS = """async ({plan}) => {
@@ -65,7 +65,7 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         summary = finish_load(page)
         for text in ("HLD-B 匯出資料：2 個小時資料夾、20 個錄音檔、5 個 NMEA 檔", "24 個檔和 VDR 自己的 MD5 清單（digest.txt）相同",
                      "1 個檔和 digest.txt 記的 MD5 不同", "20261023100020_3.ogg", "1 個錄音檔是空的（0 byte），不使用",
-                     "畫面檔（.hlv）20 個是 H.264 影像，但用的是已從標準移除的 High 4:4:4 舊版規格（profile 144）"):
+                     "畫面檔（.hlv）20 個：H.264 的 High 4:4:4 舊版規格（profile 144，已從標準移除）"):
             assert text in summary, (text, summary)
         labels = page.locator("#ch option").all_inner_texts()
         result["channels"] = labels
@@ -81,8 +81,27 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         seek(page, t0 + 6000)
         result["navigation"] = [page.locator(s).text_content() for s in ("#vsog", "#vhdg")]
         assert "8.0" in result["navigation"][0] and "45.0" in result["navigation"][1], result["navigation"]
+        # Screens: the H.264 pictures are decoded in a background worker and shown by the time stored with each picture.
+        page.locator("#radarDetails").evaluate("n => { n.open = true; }")
+        seek(page, t0 + 6000)
+        units = radar_ready(page, 4)
+        result["screens"] = [{"member": u["member"], "width": u["width"]} for u in units]
+        assert [u["member"] for u in units] == ["1", "2", "3", "4"] and all(u["width"] == 128 for u in units), units
+        assert units[0]["caption"].startswith("畫面 1"), units
+        note = page.locator("#radarNote").text_content()
+        assert "檔內每張畫面記的時間" in note and "H.264" in note, note[:300]
+        # Later in the same files, a later file, then back to an earlier picture (decoded again from the file's IDR).
+        for ms in (t0 + 18500, t0 + 30000, t0 + 3000):
+            seek(page, ms)
+            radar_ready(page, 4)
+        page.locator("#radarGrid figure[data-member='2'] img").click()
+        page.wait_for_function("document.querySelector('#radarDialog').open && document.querySelector('#radarBig').naturalWidth === 128", timeout=30000)
+        assert page.locator("#radarBigCap").inner_text().startswith("畫面 2")
+        page.keyboard.press("Escape")
         page.locator("#streamDetails").evaluate("n => { n.open = true; }")
         streams = page.locator("#streamList").inner_text()
+        # The screen file whose MD5 differs from digest.txt is listed as unreadable.
+        assert "有 1 張畫面讀不出來，不顯示：畫面檔（.hlv）的 MD5 和 digest.txt 記的不同" in streams, streams[:800]
         for text in ("Synthetic GPS", "Synthetic gyro", "Synthetic AIS", "GPRMC", "HEHDT",
                      "設定檔裡的錄音輸入：Line1 Synthetic bridge mic 1", "Line4 Synthetic VHF 1"):
             assert text in streams, (text, streams[:800])
@@ -111,6 +130,9 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         assert len(manifest["decoder_records"]) == 5, manifest["decoder_records"]
         assert all(r["decoder_samples"] == HX.FILE_SAMPLES for r in manifest["decoder_records"]), manifest["decoder_records"]
         assert "SYNTHETIC TEST VESSEL" not in json.dumps(receipts)
+        sel = manifest["screen_selection"]
+        assert "JM 9.2" in sel["image_decoder"] and [u["member"] for u in sel["units"]] == ["1", "2", "3", "4"], sel.get("image_decoder")
+        assert all("picture_index" in f for u in sel["units"] for f in u["frames"]) and sel["units"][0]["frame_count"] >= 40, sel["units"][0]["frame_count"]
         result["export"] = {"entries": len(receipts) + 1, "decoder_records": len(manifest["decoder_records"])}
         assert_bounded(diagnostic(page)["stats"])
         # Choosing the same folder again compares no recording, only digest.txt and the settings files.
