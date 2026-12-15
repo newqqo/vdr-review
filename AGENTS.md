@@ -30,6 +30,6 @@ py -3.13 -m venv .venv
 - 工具開啟時不得發出網路請求（底圖圖磚除外，且可選無底圖）；任何更新檢查只能由使用者按按鈕觸發。
 - 原始 VDR 檔唯讀；濾波放大只是聽辨輔助，不是證據結論。
 - 介面字串四語系（zh-TW、en、ja、zh-CN）同步，`verify_i18n.py` 須通過。
-- 原創程式碼 MIT；`vendor/ffmpeg-g726`（LGPL-2.1-or-later）與 `vendor/leaflet`（BSD-2-Clause）聲明完整保留。
+- 原創程式碼 MIT；`vendor/speex`（BSD）與 `vendor/leaflet`（BSD-2-Clause）聲明完整保留。G.726、G.722.1 與 H.264 解碼器是依標準文字獨立撰寫的（MIT），不可再引入既有實作或參考軟體的程式碼。
 - 推 main 只跑 CI；只有 `vX.Y.Z` 標籤才發版（Pages 與 Release）。標籤須與 `VERSION` 一致，否則發版失敗。
 - `github-pages` 環境預設只允許預設分支部署，標籤發版前要在環境設定加標籤規則；這是 repo 設定，改之前先問使用者。
