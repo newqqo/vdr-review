@@ -30,6 +30,7 @@ py -3.13 -m venv .venv
 - 工具開啟時不得發出網路請求（底圖圖磚除外，且可選無底圖）；任何更新檢查只能由使用者按按鈕觸發。
 - 原始 VDR 檔唯讀；濾波放大只是聽辨輔助，不是證據結論。
 - 介面字串四語系（zh-TW、en、ja、zh-CN）同步，`verify_i18n.py` 須通過。
-- 原創程式碼 MIT；`vendor/speex`（BSD）與 `vendor/leaflet`（BSD-2-Clause）聲明完整保留。G.726、G.722.1 與 H.264 解碼器是依標準文字獨立撰寫的（MIT），不可再引入既有實作或參考軟體的程式碼。
+- 原創程式碼 MIT；`vendor/speex`（BSD）與 `vendor/leaflet`（BSD-2-Clause）聲明完整保留；`src/mp3.js` 移植自 minimp3（CC0 1.0，公眾領域），保留來源註明。G.726、G.722.1 與 H.264 解碼器是依標準文字獨立撰寫的（MIT），不可再引入既有實作或參考軟體的程式碼。
+- 解碼核心的 WebAssembly 由 `scripts/vdr_review/wasm/*.kernel.js` 經自寫的 `emit.js` 產生，不用外部編譯器或下載的工具鏈；改了核心要執行 `node scripts/vdr_review/wasm/build.js`，`tests/test_vdr_wasm.py` 會確認內嵌版本與原始碼一致。改動解碼器時，輸出須與改動前逐位元組相同（含錯誤與狀態），先用合成資料比對，再在本機真實檔上比對（只印統計）。
 - 推 main 只跑 CI；只有 `vX.Y.Z` 標籤才發版（Pages 與 Release）。標籤須與 `VERSION` 一致，否則發版失敗。
 - `github-pages` 環境預設只允許預設分支部署，標籤發版前要在環境設定加標籤規則；這是 repo 設定，改之前先問使用者。
