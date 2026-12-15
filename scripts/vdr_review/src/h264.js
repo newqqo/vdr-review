@@ -630,8 +630,8 @@ class References {
     list.length = Math.min(list.length, h.active);
     return list;
   }
-  mark(h, planes) {
-    if (!h.reference) return;
+  mark(h, planes, hidden) {
+    if (!h.reference) return hidden ? planes : null;
     const frames = this.frames, s = h.s;
     let retired;
     if (h.marking) {
@@ -665,7 +665,7 @@ class References {
     // A worker may transfer the output at once. Keep a private reference
     // copy when the full planes will be published, reusing the buffers
     // of the picture just evicted by the sliding window.
-    if (s.width === s.outWidth && s.height === s.outHeight) {
+    if (!hidden && s.width === s.outWidth && s.height === s.outHeight) {
       if (retired) {
         for (let k = 0; k < 3; k++) retired[k].set(planes[k]);
         planes = retired;
@@ -675,6 +675,9 @@ class References {
     }
     frames.push({ num: h.reset ? 0 : h.frameNum, long: h.long, width: s.width,
       height: s.height, planes, slot: -1, picNum: 0 });
+    // A skipped output never escapes the worker. Keep its planes as the
+    // reference and offer the evicted storage for the next picture.
+    return hidden ? retired : null;
   }
 }
 
@@ -691,8 +694,11 @@ class Cabac {
   constructor(b, h) {
     this.data = b.data;
     this.end = b.end;
-    this.ctx = new Uint8Array(460);
-    this.positions = new Uint8Array(64);
+    // No slice survives a synchronous Frame.slice call. The next
+    // slice reinitializes every context even after a decoding error.
+    this.ctx = contexts;
+    this.reloadAt = 0;
+    this.base = 0;
     const pairs = initPairs[h.init];
     for (let i = 0; i < 460; i++) {
       const v = Math.max(1, Math.min(126, ((pairs[i * 2] * h.qp) >> 4) + pairs[i * 2 + 1]));
@@ -788,53 +794,27 @@ class Cabac {
   // Ordinary levels are scaled here. Separate DC blocks use raw levels
   // until after their 4x4 transformation.
   coefficients(cat, dest, qp) {
-    const big = cat === 5;
-    const ac = +(cat === 1 || cat === 4);
-    const dc = cat === 0 || cat === 3;
-    const scan = big ? scan8 : scan4;
-    const stop = big ? 63 : ac ? 14 : 15;
-    const positions = this.positions;
-    const sig = sigBase[cat], last = lastBase[cat], level = levelBase[cat];
-    let count = 0, i = 0;
-    for (; i < stop; i++) {
-      const inc = big ? sig8[i] : cat === 3 ? Math.min(i >> 2, 2) : i;
-      if (this.bin(sig + inc)) {
-        if (this.bin(last + (big ? last8[i] : inc))) break;
-        positions[count++] = scan[i + ac];
-      }
+    const start = this.pos >>> 3;
+    if (start >= this.reloadAt) {
+      // One block has <=126 significance bins and <=64 levels with
+      // 14 regular bins, a bounded suffix and a sign each. Even at
+      // seven bits per bin this needs less than 2048 bytes. Slide a
+      // fixed window on large NAL units. Padding is never counted.
+      const end = Math.min(this.data.length, start + staged.length - 2048);
+      staged.set(this.data.subarray(start, end));
+      staged.fill(0, end-start, end-start+2048);
+      this.reloadAt = end === this.data.length ? Infinity : end - 2048;
+      this.base = start * 8;
     }
-    positions[count] = scan[i + ac];
-    if (big) dest.fill(0);
-    else if (dc || i || ac) {
-      // When the only ordinary coefficient is DC, addConstant reads no AC.
-      for (let j = 0; j < 16; j++) dest[j] = 0;
-    }
-    const scale = big ? scale8 : scale4;
-    const base = big ? qp * 64 : qp * 16;
-    let first = 1, greater = 0;
-    const cap = cat === 3 ? 3 : 4;
-    for (let j = count; j >= 0; j--) {
-      let v = 1;
-      if (this.bin(level + first)) {
-        const ctx = level + 5 + greater;
-        v = 2;
-        while (v < 15 && this.bin(ctx)) v++;
-        if (v === 15) v += this.suffix(0);
-        if (greater < cap) greater++;
-        first = 0;
-      } else if (first && first < 4) {
-        first++;
-      }
-      if (this.bypass()) v = -v;
-      const at = positions[j];
-      if (!dc) {
-        v *= scale[base + at];
-        if (big) v = (v + 2) >> 2;
-      }
-      if (v < -32768 || v > 32767) corrupt('coefficient level');
-      dest[at] = v;
-    }
-    return i + ac; // last nonzero scan index including DC
+    const last = wasm.coefficients(cat, qp, levelBase[cat], this.pos - this.base,
+      this.range, this.offset, Math.min(this.end - this.base, staged.length * 8));
+    if (last < 0) corrupt(last === -1 ? 'short CABAC slice' :
+      last === -2 ? 'CABAC escape length' : 'coefficient level');
+    this.pos = registers[0] + this.base;
+    this.range = registers[1];
+    this.offset = registers[2];
+    if (dest !== coefficients) dest.set(cat === 5 ? coefficients : smallCoefficients);
+    return last;
   }
 }
 
@@ -950,24 +930,36 @@ function add8(dst, at, w, d) {
 }
 
 // Intra prediction (8.3).
-function fillSquare(dst, at, w, n, v) {
-  for (let y = 0; y < n; y++, at += w)
-    for (let x = 0; x < n; x++) dst[at + x] = v;
+// All square predictions start at multiples of four and use a stride
+// divisible by sixteen. A repeated byte is independent of endianness.
+function fillSquare(words, at, w, n, v) {
+  const x = Math.imul(v, 0x01010101);
+  let p = at >> 2, step = w >> 2;
+  if (n === 4) {
+    words[p] = words[p + step] = words[p + 2*step] = words[p + 3*step] = x;
+  } else if (n === 8) {
+    for (let y = 0; y < 8; y++, p += step) words[p] = words[p+1] = x;
+  } else {
+    for (let y = 0; y < 16; y++, p += step)
+      words[p] = words[p+1] = words[p+2] = words[p+3] = x;
+  }
 }
 
 // Indices below use the luma numbering of the prediction modes. The 4:4:4
 // plane predictor has xCF = yCF = 4 and reduces to the luma formula.
-function predict16(dst, at, w, mode, left, top, corner, chroma) {
+function predict16(dst, words, at, w, mode, left, top, corner, chroma) {
   if (mode === 0) {
     if (!top) corrupt('vertical prediction');
-    const row = at - w;
-    for (let y = 0; y < 16; y++, at += w)
-      for (let x = 0; x < 16; x++) dst[at + x] = dst[row + x];
+    const row = (at - w) >> 2;
+    const a = words[row], b = words[row+1], c = words[row+2], d = words[row+3];
+    for (let y = 0, p = at >> 2; y < 16; y++, p += w >> 2) {
+      words[p] = a; words[p+1] = b; words[p+2] = c; words[p+3] = d;
+    }
   } else if (mode === 1) {
     if (!left) corrupt('horizontal prediction');
     for (let y = 0; y < 16; y++, at += w) {
-      const v = dst[at - 1];
-      for (let x = 0; x < 16; x++) dst[at + x] = v;
+      const v = Math.imul(dst[at - 1], 0x01010101), p = at >> 2;
+      words[p] = words[p+1] = words[p+2] = words[p+3] = v;
     }
   } else if (mode === 3) {
     if (!top || !left || !corner) corrupt('plane prediction');
@@ -978,27 +970,40 @@ function predict16(dst, at, w, mode, left, top, corner, chroma) {
     }
     const b = (5 * h + 32) >> 6, c = (5 * v + 32) >> 6;
     let a = 16 * (dst[at - w + 15] + dst[at + 15 * w - 1]) + 16 - 7 * (b + c);
+    if (!(b | c)) return fillSquare(words, at, w, 16, sample(a >> 5));
     for (let y = 0; y < 16; y++, at += w, a += c)
       for (let x = 0; x < 16; x++) dst[at + x] = sample((a + b * x) >> 5);
   } else if (!top && !left) {
-    fillSquare(dst, at, w, 16, 128);
+    fillSquare(words, at, w, 16, 128);
   } else if (!chroma) {
     let sum = 0;
     if (top) for (let i = 0; i < 16; i++) sum += dst[at - w + i];
     if (left) for (let i = 0; i < 16; i++) sum += dst[at + i * w - 1];
-    fillSquare(dst, at, w, 16, left && top ? (sum + 16) >> 5 : (sum + 8) >> 4);
+    fillSquare(words, at, w, 16, left && top ? (sum + 16) >> 5 : (sum + 8) >> 4);
   } else {
     // Intra_Chroma_DC (8-86..95): reference the outer edges of the
     // whole macroblock separately for each 4x4 prediction.
-    for (let y = 0; y < 16; y += 4) {
+    // The top edge is the same for all four groups of rows.
+    const i = at - w;
+    const t0 = top ? dst[i] + dst[i+1] + dst[i+2] + dst[i+3] : 0;
+    const t1 = top ? dst[i+4] + dst[i+5] + dst[i+6] + dst[i+7] : 0;
+    const t2 = top ? dst[i+8] + dst[i+9] + dst[i+10] + dst[i+11] : 0;
+    const t3 = top ? dst[i+12] + dst[i+13] + dst[i+14] + dst[i+15] : 0;
+    const step = w >> 2;
+    for (let y = 0, p = at >> 2; y < 16; y += 4) {
       const j = at + y * w - 1;
-      const l = left ? dst[j] + dst[j + w] + dst[j + 2*w] + dst[j + 3*w] : 0;
-      for (let x = 0; x < 16; x += 4) {
-        const i = at - w + x;
-        const t = top ? dst[i] + dst[i+1] + dst[i+2] + dst[i+3] : 0;
-        const dc = !left || (top && !y && x) ? (t + 2) >> 2 :
-                   !top || (left && !x && y) ? (l + 2) >> 2 : (l + t + 4) >> 3;
-        fillSquare(dst, j + 1 + x, w, 4, dc);
+      const l = left ? dst[j] + dst[j+w] + dst[j+2*w] + dst[j+3*w] : 0;
+      const dc = !left ? (t0 + 2) >> 2 : !top || y ? (l + 2) >> 2 : (l + t0 + 4) >> 3;
+      const a = Math.imul(dc, 0x01010101);
+      let b = a, c = a, d = a;
+      if (top) {
+        const add = left && y ? l + 4 : 2, shift = left && y ? 3 : 2;
+        b = Math.imul((t1 + add) >> shift, 0x01010101);
+        c = Math.imul((t2 + add) >> shift, 0x01010101);
+        d = Math.imul((t3 + add) >> shift, 0x01010101);
+      }
+      for (let r = 0; r < 4; r++, p += step) {
+        words[p] = a; words[p+1] = b; words[p+2] = c; words[p+3] = d;
       }
     }
   }
@@ -1050,7 +1055,7 @@ function predictSmall(f, at, k, block, n, mode) {
     if (left) for (let i = 1; i <= n; i++) sum += e[o - i];
     if (top) for (let i = 1; i <= n; i++) sum += e[o + i];
     const count = (left + top) * n;
-    fillSquare(dst, at, w, n, count ? ((sum + count / 2) / count) | 0 : 128);
+    fillSquare(f.words[0], at, w, n, count ? ((sum + count / 2) / count) | 0 : 128);
     return;
   }
   if (mode === 3) e[o + 2*n + 1] = e[o + 2*n];
@@ -1090,8 +1095,12 @@ const raster = new Uint8Array(16);
 for (let i = 0; i < 16; i++)
   raster[i] = (i & 1) + ((i & 2) << 1) + ((i & 4) >> 1) + (i & 8);
 
+// Cache at most one released metadata buffer, never any public output.
+// A decoder holding a partial multislice picture owns its buffer until
+// that picture completes. Separate decoders can therefore interleave.
+let spareGrid = null;
 class Frame {
-  constructor(h, poc, list) {
+  constructor(h, poc, list, spare, hidden) {
     const s = h.s, count = s.cols * s.rows, size = s.width * s.height;
     this.header = h;
     this.poc = poc;
@@ -1103,34 +1112,60 @@ class Frame {
     // One contiguous copy handles all zero-vector predictions from this
     // reference. The new picture always owns its plane buffers.
     const seed = this.seed = list && list[0] && !h.weights ? list[0].planes : null;
-    this.planes = seed ?
-      [new Uint8Array(seed[0]), new Uint8Array(seed[1]), new Uint8Array(seed[2])] :
-      [new Uint8Array(size), new Uint8Array(size), new Uint8Array(size)];
-    this.kind = new Uint8Array(count);
-    this.big = new Uint8Array(count);
-    this.cbp = new Uint8Array(count);
-    this.chromaMode = new Uint8Array(count);
-    this.contextFlags = new Uint16Array(count);
-    this.qy = new Uint8Array(count);
-    this.qb = new Uint8Array(count);
-    this.qr = new Uint8Array(count);
+    // Large hidden pictures can use their own prediction planes as
+    // filter memory. Keep padding and commands within one extra page
+    // per retained picture. Small pictures use the shared stripe.
+    const pages = Math.ceil((3 * size + 160 * s.cols + 208) / 65536);
+    const inPlace = hidden && size >= 262144 && s.refs <= 4 && pages * 65536 - 3 * size <= 65536;
+    if (spare && spare.filterInPlace && spare.commands.length < 40 * s.cols) spare = null;
+    if (inPlace && !(spare && spare.filterInPlace && spare[0].length === size)) {
+      const direct = allocateKernel(pages), buf = direct.memory.buffer;
+      this.planes = [0,1,2].map(k => new Uint8Array(buf,k * size,size));
+      this.planes.filterInPlace = direct;
+      this.planes.commands = new Int32Array(buf,3 * size + 208);
+      new Uint8Array(buf,3 * size,208).set(limits);
+      if (seed) for (let k=0;k<3;k++) this.planes[k].set(seed[k]);
+    } else if (spare && spare[0].length === size) {
+      this.planes = spare;
+      for (let k = 0; k < 3; k++) {
+        if (seed) spare[k].set(seed[k]);
+        else spare[k].fill(0);
+      }
+    } else {
+      this.planes = seed ?
+        [new Uint8Array(seed[0]), new Uint8Array(seed[1]), new Uint8Array(seed[2])] :
+        [new Uint8Array(size), new Uint8Array(size), new Uint8Array(size)];
+    }
+    this.words = this.planes.map(p => new Uint32Array(p.buffer,p.byteOffset,p.length >> 2));
+    const blocks = count * 16;
+    const grid = this.grid = spareGrid && spareGrid.length === 201 * count
+      ? spareGrid.fill(0) : new Uint8Array(201 * count);
+    spareGrid = null;
+    const buf = grid.buffer;
+    this.vx = new Int16Array(buf, 0, blocks);
+    this.vy = new Int16Array(buf, 2*blocks, blocks);
+    this.dx = new Int16Array(buf, 4*blocks, blocks);
+    this.dy = new Int16Array(buf, 6*blocks, blocks);
+    this.modes = new Uint8Array(buf, 8*blocks, blocks).fill(2);
+    this.coded = new Uint8Array(buf, 9*blocks, blocks);
+    this.ref = new Int8Array(buf, 10*blocks, blocks).fill(-1);
+    this.ref32 = new Int32Array(buf, 10*blocks, blocks >> 2);
+    this.slot = new Int8Array(buf, 11*blocks, blocks);
+    this.slot32 = new Int32Array(buf, 11*blocks, blocks >> 2);
+    this.contextFlags = new Uint16Array(buf, 12*blocks, count);
+    this.kind = new Uint8Array(buf, 194*count, count);
+    this.big = new Uint8Array(buf, 195*count, count);
+    this.cbp = new Uint8Array(buf, 196*count, count);
+    this.chromaMode = new Uint8Array(buf, 197*count, count);
+    this.qy = new Uint8Array(buf, 198*count, count);
+    this.qb = new Uint8Array(buf, 199*count, count);
+    this.qr = new Uint8Array(buf, 200*count, count);
     this.slices = [];
     this.uniform = false;
     this.mixed = false;
-    // Block arrays hold a 4x4 grid per macroblock. Mode 2 is the default
-    // predictor from any macroblock without intra NxN prediction.
-    const blocks = count * 16;
-    this.modes = new Uint8Array(blocks).fill(2);
-    this.coded = new Uint8Array(blocks);
-    this.ref = new Int8Array(blocks).fill(-1);
-    this.slot = new Int8Array(blocks);
-    this.vx = new Int16Array(blocks);
-    this.vy = new Int16Array(blocks);
-    this.dx = new Int16Array(blocks);
-    this.dy = new Int16Array(blocks);
 
     // Reused scratch space for syntax, transforms and prediction.
-    this.coeff = new Int32Array(64);
+    this.coeff = coefficients;
     this.dc = [new Int32Array(16), new Int32Array(16), new Int32Array(16)];
     this.edge = new Uint8Array(35);
     this.filtered = new Uint8Array(35);
@@ -1138,7 +1173,6 @@ class Frame {
     this.partRef = new Uint8Array(4);
     this.pad = new Uint8Array(21 * 21);
     this.half = new Int32Array(21 * 16);
-    this.strength = new Uint8Array(4);
     this.a = this.b = this.c = this.d = -1;
     this.left = this.top = this.corner = this.right = false;
     this.h = h;
@@ -1233,11 +1267,11 @@ class Frame {
 
     if (kind >= NXN) {
       if (kind === I16)
-        predict16(this.planes[0], this.at, this.width, pred16, this.left, this.top, this.corner, false);
+        predict16(this.planes[0], this.words[0], this.at, this.width, pred16, this.left, this.top, this.corner, false);
       const cm = this.chromaMode[m];
       const mode = cm === 0 ? 2 : cm === 2 ? 0 : cm;
       for (let k = 1; k <= 2; k++)
-        predict16(this.planes[k], this.at, this.width, mode, this.left, this.top, this.corner, true);
+        predict16(this.planes[k], this.words[k], this.at, this.width, mode, this.left, this.top, this.corner, true);
     }
     this.residual(kind, pattern, big);
   }
@@ -1297,17 +1331,18 @@ class Frame {
     const d = this.dc[plane];
     if (!c.bin((plane ? 97 : 85) + l + 2*t)) {
       d.fill(0);
-      return;
+      return false;
     }
     this.contextFlags[m] |= 1 << bit;
     c.coefficients(plane ? 3 : 0, d, qp);
     transformDC(d, qp);
+    return true;
   }
 
   residual(kind, pattern, big) {
     const m = this.mb, c = this.cabac, intra = +(kind >= NXN);
     const mask = pattern & 15;
-    if (kind === I16) this.separateDC(0, this.qp, intra);
+    const hasDC = kind === I16 && this.separateDC(0, this.qp, intra);
     if (big) {
       for (let k = 0; k < 4; k++) {
         const r = raster[k * 4], j = m * 16 + r;
@@ -1320,17 +1355,17 @@ class Frame {
           else addConstant(this.planes[0], at, this.width, 8, this.coeff[0]);
         }
       }
-    } else if (intra || mask) {
+    } else if (kind === NXN || hasDC || mask) {
       this.blocks4(0, this.qp, mask, kind, intra);
     }
     // 7.3.5.3: both ChromaDCLevel lists precede either AC list. Each plane
     // has four 8x8 regions, regardless of the luma transform size.
     if (pattern >= 16) {
-      this.separateDC(1, this.qb[m], intra);
-      this.separateDC(2, this.qr[m], intra);
+      const cb = this.separateDC(1, this.qb[m], intra);
+      const cr = this.separateDC(2, this.qr[m], intra);
       const ac = pattern >= 32 ? 15 : 0;
-      this.blocks4(1, this.qb[m], ac, kind, intra);
-      this.blocks4(2, this.qr[m], ac, kind, intra);
+      if (cb || ac) this.blocks4(1, this.qb[m], ac, kind, intra);
+      if (cr || ac) this.blocks4(2, this.qr[m], ac, kind, intra);
     }
   }
 
@@ -1424,7 +1459,23 @@ function interPrediction(f) {
 }
 
 function skipPrediction(f) {
-  if (!f.list[0] || !f.list[0].planes) corrupt('missing skip reference');
+  const pic = f.list[0];
+  if (!pic || !pic.planes) corrupt('missing skip reference');
+  if (pic.planes === f.seed && !f.h.weights) {
+    const a = 16 * f.a + 3, b = 16 * f.b + 12;
+    // A missing or stationary neighbour forces zero motion. This
+    // prediction is already present from the initial contiguous copy.
+    if (a < 0 || b < 0 || (!f.ref[a] && !f.vx[a] && !f.vy[a]) ||
+        (!f.ref[b] && !f.vx[b] && !f.vy[b])) {
+      const p = f.mb * 4, r = f.ref32;
+      r[p] = r[p+1] = r[p+2] = r[p+3] = 0;
+      if (pic.slot) {
+        const s = f.slot32;
+        s[p] = s[p+1] = s[p+2] = s[p+3] = Math.imul(pic.slot, 0x01010101);
+      }
+      return;
+    }
+  }
   motion(f, 0, 0, 4, 4, 0, true);
 }
 
@@ -1479,8 +1530,12 @@ function motion(f, x, y, w, h, ref, skip) {
   const ready = !(mx | my) && picture.planes === f.seed && !f.h.weights;
   if (skip && ready) {
     // Other motion and difference arrays start at zero.
-    indices.fill(0, j, j + 16);
-    if (picture.slot) f.slot.fill(picture.slot, j, j + 16);
+    const p = j >> 2, r = f.ref32;
+    r[p] = r[p+1] = r[p+2] = r[p+3] = 0;
+    if (picture.slot) {
+      const s = f.slot32;
+      s[p] = s[p+1] = s[p+2] = s[p+3] = Math.imul(picture.slot, 0x01010101);
+    }
     return;
   }
   for (let r = 0; r < h; r++) {
@@ -1556,12 +1611,30 @@ function chromaFraction(dst, out, w, src, base, step, nx, ny, fx, fy) {
   }
 }
 
+const little = new Uint8Array(Uint32Array.of(1).buffer)[0] === 1;
 function compensate(f, planes, ref, x0, y0, nx, ny, mx, my) {
   const w = f.width, h = f.height;
   const fx = mx & 3, fy = my & 3;
   const sx = x0 + (mx >> 2), sy = y0 + (my >> 2);
   const out = y0 * w + x0;
   const weights = f.h.weights;
+  if (!(fx | fy) && !weights && sx >= 0 && sy >= 0 && sx + nx <= w && sy + ny <= h) {
+    // A destination partition always starts on a word boundary. An
+    // integral motion vector can point to any byte in the reference.
+    const views = planes.views || (planes.views = planes.map(p => new DataView(p.buffer, p.byteOffset, p.byteLength)));
+    for (let k = 0; k < 3; k++) {
+      const dst = f.words[k], src = views[k];
+      for (let y = 0, p = out >> 2, q = sy * w + sx; y < ny; y++, p += w >> 2, q += w) {
+        dst[p] = src.getUint32(q, little);
+        if (nx >= 8) dst[p + 1] = src.getUint32(q + 4, little);
+        if (nx === 16) {
+          dst[p + 2] = src.getUint32(q + 8, little);
+          dst[p + 3] = src.getUint32(q + 12, little);
+        }
+      }
+    }
+    return;
+  }
   for (let k = 0; k < 3; k++) {
     const dst = f.planes[k];
     let src = planes[k], step = w, base = sy * w + sx;
@@ -1599,80 +1672,60 @@ function compensate(f, planes, ref, x0, y0, nx, ny, mx, my) {
   }
 }
 
-// Deblocking (8.7). Across an edge, q[0] is at i, p[0] at i - d.
-// All reads for one line use the samples as they were before that line.
-function limit(x, max) { return x < -max ? -max : x > max ? max : x; }
-
-function filterEdge(dst, at, d, along, strengths, qp, h, chroma) {
-  const ia = clip(qp + h.offA, 51);
-  const a = alpha[ia], b = beta[clip(qp + h.offB, 51)];
-  if (!a || !b) return;
-  // Only p0 and q0 can change on chroma edges, including in 4:4:4.
-  // Keep these lines together to avoid loading p2, q2 and checking ap/aq.
-  if (chroma) {
-    for (let part = 0; part < 4; part++, at += 4 * along) {
-      const bs = strengths[part];
-      if (!bs) continue;
-      const tc = bs < 4 ? tc0[(bs - 1) * 52 + ia] + 1 : 0;
-      let i = at;
-      for (let n = 0; n < 4; n++, i += along) {
-        const p0 = dst[i - d], q0 = dst[i];
-        if (Math.abs(p0 - q0) >= a) continue;
-        const p1 = dst[i - 2*d], q1 = dst[i + d];
-        if (p0 === q0 && p1 === q1 && (bs !== 4 || p0 === p1)) continue;
-        if (Math.abs(p1 - p0) >= b || Math.abs(q1 - q0) >= b) continue;
-        if (bs === 4) {
-          dst[i - d] = (2*p1 + p0 + q1 + 2) >> 2;
-          dst[i] = (2*q1 + q0 + p1 + 2) >> 2;
-        } else {
-          const delta = limit((4 * (q0 - p0) + p1 - q1 + 4) >> 3, tc);
-          dst[i - d] = sample(p0 + delta);
-          dst[i] = sample(q0 - delta);
-        }
-      }
-    }
-    return;
+// Deblocking (8.7). Build commands in exactly the original edge order.
+// A horizontal boundary may touch the preceding four rows. Copy those
+// back with this stripe before advancing. No second full picture buffer.
+// The SPS dimension check limits a row to 543 macroblocks. Thus the
+// stripe fits in 173760 bytes and eight commands per MB in 86880 bytes.
+function kernel() {
+  // Rebuild with node work/build.js. No fetch, dynamic JS, or shared memory.
+  const encoded = /* wasm:base64 */ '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';
+  const code = typeof Uint8Array.fromBase64 === 'function' ? Uint8Array.fromBase64(encoded)
+    : typeof Buffer !== 'undefined' ? Buffer.from(encoded, 'base64')
+    : Uint8Array.from(atob(encoded), c => c.charCodeAt(0));
+  return new WebAssembly.Module(code);
+}
+const moduleCode = kernel();
+function allocateKernel(pages) {
+  const memory = new WebAssembly.Memory({initial:pages, maximum:pages});
+  return new WebAssembly.Instance(moduleCode, {env:{memory}}).exports;
+}
+const wasm = allocateKernel(5), arena = wasm.memory.buffer;
+const stripe = new Uint8Array(arena, 0, 174080);
+const limits = new Uint8Array(arena, 284000, 52 * 4);
+// Share the stripe area during entropy decoding. No deblocking runs
+// until the final slice of this picture has returned.
+const staged = new Uint8Array(arena, 0, 262144), contexts = new Uint8Array(arena, 262144, 460);
+const registers = new Int32Array(arena, 262608, 3), coefficients = new Int32Array(arena, 262688, 64);
+const smallCoefficients = coefficients.subarray(0, 16);
+const steps = new Int32Array(arena, 263168, 128 * 4), scans = new Int32Array(arena, 265216, 6 * 64);
+for (let s = 0; s < 128; s++) for (let k = 0; k < 4; k++) {
+  steps[s*4+k] = rangeTabLPS[((s & 126) << 1) + k] | (afterLPS[s] << 8) | (afterMPS[s] << 16);
+}
+for (let cat = 0; cat < 6; cat++) {
+  const big = cat === 5, ac = +(cat === 1 || cat === 4), scan = big ? scan8 : scan4;
+  for (let j = 0; j < scan.length - ac; j++) {
+    const inc = big ? sig8[j] : cat === 3 ? Math.min(j >> 2, 2) : j;
+    scans[cat*64+j] = (sigBase[cat] + inc) | ((lastBase[cat] + (big ? last8[j] : inc)) << 10)
+      | (scan[j + ac] << 20);
   }
-
-  for (let part = 0; part < 4; part++, at += 4 * along) {
-    const bs = strengths[part];
-    if (!bs) continue;
-    const tc = bs < 4 ? tc0[(bs - 1) * 52 + ia] : 0;
-    let i = at;
-    for (let n = 0; n < 4; n++, i += along) {
-      const p0 = dst[i - d], q0 = dst[i], diff = Math.abs(p0 - q0);
-      if (diff >= a) continue;
-      const p1 = dst[i - 2*d], q1 = dst[i + d];
-      if (Math.abs(p1 - p0) >= b || Math.abs(q1 - q0) >= b) continue;
-      const p2 = dst[i - 3*d], q2 = dst[i + 2*d];
-      const ap = Math.abs(p2 - p0) < b;
-      const aq = Math.abs(q2 - q0) < b;
-      if (bs === 4) {
-        const close = diff < (a >> 2) + 2;
-        if (ap && close) {
-          dst[i - d] = (p2 + 2*p1 + 2*p0 + 2*q0 + q1 + 4) >> 3;
-          dst[i - 2*d] = (p2 + p1 + p0 + q0 + 2) >> 2;
-          dst[i - 3*d] = (2*dst[i - 4*d] + 3*p2 + p1 + p0 + q0 + 4) >> 3;
-        } else {
-          dst[i - d] = (2*p1 + p0 + q1 + 2) >> 2;
-        }
-        if (aq && close) {
-          dst[i] = (p1 + 2*p0 + 2*q0 + 2*q1 + q2 + 4) >> 3;
-          dst[i + d] = (p0 + q0 + q1 + q2 + 2) >> 2;
-          dst[i + 2*d] = (2*dst[i + 3*d] + 3*q2 + q1 + q0 + p0 + 4) >> 3;
-        } else {
-          dst[i] = (2*q1 + q0 + p1 + 2) >> 2;
-        }
-      } else {
-        const delta = limit((4 * (q0 - p0) + p1 - q1 + 4) >> 3, tc + ap + aq);
-        dst[i - d] = sample(p0 + delta);
-        dst[i] = sample(q0 - delta);
-        const mean = (p0 + q0 + 1) >> 1;
-        if (ap) dst[i - 2*d] = p1 + limit((p2 + mean - 2*p1) >> 1, tc);
-        if (aq) dst[i + d] = q1 + limit((q2 + mean - 2*q1) >> 1, tc);
-      }
-    }
+}
+new Int32Array(arena, 266752, scale4.length).set(scale4);
+new Int32Array(arena, 270080, scale8.length).set(scale8);
+for (let j = 0; j < 52; j++) {
+  for (let k = 1; k <= 3; k++) limits[4*j+k] = tc0[52*(k-1)+j];
+}
+const commands = new Int32Array(arena, 174592), paramCache = [];
+function thresholds(h) {
+  const key = (h.offA + 12) * 13 + ((h.offB + 12) >> 1);
+  if (paramCache[key]) return paramCache[key];
+  const tab = new Int32Array(52);
+  for (let qp = 0; qp <= 51; qp++) {
+    const ia = clip(qp + h.offA, 51);
+    const a = alpha[ia], b = beta[clip(qp + h.offB, 51)];
+    if (a && b) tab[qp] = a | (b << 8) | (ia << 18);
   }
+  return paramCache[key] = tab;
 }
 
 function sameSkip(f, m, p) {
@@ -1683,53 +1736,75 @@ function sameSkip(f, m, p) {
 }
 
 function deblock(f) {
-  const w = f.width, cols = f.cols, strengths = f.strength;
-  for (let s = 0; s < f.slices.length; s++) {
-    const h = f.slices[s];
-    if (h.disable === 1) continue;
-    const end = s + 1 < f.slices.length ? f.slices[s+1].first : f.count;
-    for (let m = h.first; m < end; m++) {
-      const mx = m % cols;
-      if (f.kind[m] === SKIP && (!mx || sameSkip(f, m, m - 1)) &&
-          (m < cols || sameSkip(f, m, m - cols))) continue;
-      const at = mx * 16 + ((m / cols) | 0) * 16 * w;
+  const w = f.width, cols = f.cols;
+  let slice = 0, h = f.slices[0], tab = thresholds(h);
+  const direct = f.planes.filterInPlace, size = w * f.height;
+  const decoder = direct || wasm, cmd = direct ? f.planes.commands : commands;
+  const luma = decoder.run8, chroma = decoder.run4;
+  for (let first = 0; first < f.count; first += cols) {
+    let ptr = 0;
+    for (let mx = 0; mx < cols; mx++) {
+      const m = first + mx;
+      if (slice + 1 < f.slices.length && m === f.slices[slice+1].first) {
+        h = f.slices[++slice];
+        tab = thresholds(h);
+      }
+      if (h.disable === 1) continue;
+      const skip = f.kind[m] === SKIP;
+      if (skip && (!mx || sameSkip(f, m, m-1)) && (m < cols || sameSkip(f, m, m-cols))) continue;
+      const at = mx * 16 + 4 * w;
       for (let dir = 0; dir < 2; dir++) {
-        const d = dir ? w : 1, along = dir ? 1 : w;
+        const d = dir ? w : 1;
         const acrossBlocks = dir ? 4 : 1, alongBlocks = dir ? 1 : 4;
         const other = dir ? m - cols : mx ? m - 1 : -1;
         const external = other >= 0 && (h.disable !== 2 || other >= h.first);
-        for (let edge = external ? 0 : 1; edge < 4; edge++) {
+        for (let edge = external ? 0 : 1; edge < (skip ? 1 : 4); edge++) {
           const p = edge ? m : other;
+          let strengths = 0;
           if (f.kind[m] >= NXN || f.kind[p] >= NXN) {
-            strengths[0] = strengths[1] = strengths[2] = strengths[3] = edge ? 3 : 4;
+            strengths = edge ? 0x03030303 : 0x04040404;
           } else {
-            if (edge && f.kind[m] === SKIP) continue;
-            let any = 0;
             let j = m * 16 + edge * acrossBlocks;
             let i = p * 16 + ((edge + 3) & 3) * acrossBlocks;
             for (let part = 0; part < 4; part++, i += alongBlocks, j += alongBlocks) {
               const bs = (f.coded[i] | f.coded[j]) ? 2 :
                 +(f.slot[i] !== f.slot[j] || Math.abs(f.vx[i] - f.vx[j]) >= 4 ||
                   Math.abs(f.vy[i] - f.vy[j]) >= 4);
-              any |= bs;
-              strengths[part] = bs;
+              strengths |= bs << (8 * part);
             }
-            if (!any) continue;
+            if (!strengths) continue;
           }
-          const base = at + edge * 4 * d;
-          if (!(edge & 1) || !f.big[m])
-            filterEdge(f.planes[0], base, d, along, strengths, (f.qy[p] + f.qy[m] + 1) >> 1, h, false);
-          filterEdge(f.planes[1], base, d, along, strengths, (f.qb[p] + f.qb[m] + 1) >> 1, h, true);
-          filterEdge(f.planes[2], base, d, along, strengths, (f.qr[p] + f.qr[m] + 1) >> 1, h, true);
+          const y = (edge & 1) && f.big[m] ? 0 : tab[(f.qy[p] + f.qy[m] + 1) >> 1];
+          const cb = tab[(f.qb[p] + f.qb[m] + 1) >> 1];
+          const cr = tab[(f.qr[p] + f.qr[m] + 1) >> 1];
+          if (!(y | cb | cr)) continue;
+          cmd[ptr++] = (at + edge * 4 * d) | (dir ? 0 : 0x80000000);
+          cmd[ptr++] = strengths;
+          cmd[ptr++] = y; cmd[ptr++] = cb; cmd[ptr++] = cr;
         }
       }
+    }
+    if (!ptr) continue;
+    const start = first * 256 - 4 * w, from = Math.max(0, start);
+    const end = cmd.byteOffset + 4 * ptr;
+    if (direct) {
+      luma(w, cmd.byteOffset, end, 8, start, 3*size);
+      chroma(w, cmd.byteOffset, end, 12, size + start, 3*size);
+      chroma(w, cmd.byteOffset, end, 16, 2*size + start, 3*size);
+      continue;
+    }
+    for (let k = 0; k < 3; k++) {
+      const plane = f.planes[k];
+      stripe.set(plane.subarray(from, start + 20*w), from - start);
+      (k ? chroma : luma)(w, cmd.byteOffset, end, 8 + k*4, 0, limits.byteOffset);
+      plane.set(stripe.subarray(from - start, 20*w), from);
     }
   }
 }
 
 // Output and public interface.
 function outputPlane(src, s) {
-  if (s.width === s.outWidth && s.height === s.outHeight) return src;
+  if (s.width === s.outWidth && s.height === s.outHeight) return src.byteLength === src.buffer.byteLength ? src : src.slice();
   const dst = new Uint8Array(s.outWidth * s.outHeight);
   for (let y = 0, j = 0; y < s.outHeight; y++) {
     const row = (s.top + y) * s.width + s.left;
@@ -1738,12 +1813,16 @@ function outputPlane(src, s) {
   return dst;
 }
 
-function createDecoder() {
+// MIT. Only the worker may opt into advancing over pictures that have
+// no consumer. The ordinary decoder always publishes independent planes.
+function createDecoder() { return buildDecoder(false); }
+function createWorkerDecoder() { return buildDecoder(true); }
+function buildDecoder(worker) {
   const sequences = [], parameters = [];
   let refs = new References();
-  let frame = null;
+  let frame = null, spare = null;
 
-  function processNal(nal) {
+  function processNal(nal, hidden) {
     if (!nal || !nal.length) corrupt('empty NAL unit');
     const header = nal[0], type = header & 31;
     if (type !== 1 && type !== 5 && type !== 7 && type !== 8) return [];
@@ -1767,7 +1846,8 @@ function createDecoder() {
       if (h.first) unsupported('ASO (first slice out of order)');
       const poc = refs.begin(h);
       list = refs.list(h);
-      frame = new Frame(h, poc, list);
+      frame = new Frame(h, poc, list, spare, hidden);
+      spare = null;
     } else {
       const start = frame.header;
       if (start.frameNum !== h.frameNum || start.p !== h.p || start.s !== h.s ||
@@ -1785,8 +1865,11 @@ function createDecoder() {
     const done = frame, first = done.header, s = first.s;
     frame = null;
     deblock(done);
+    if (done.grid.length <= 1048576) spareGrid = done.grid;
     const planes = done.planes;
-    refs.mark(first, planes);
+    spare = refs.mark(first, planes, hidden || !!planes.filterInPlace);
+    if (!hidden) spare = null;
+    if (hidden) return [null];
     return [{ width: s.outWidth, height: s.outHeight,
       y: outputPlane(planes[0], s), cb: outputPlane(planes[1], s), cr: outputPlane(planes[2], s),
       idr: first.idr, sliceType: first.isI ? 'I' : 'P', frameNum: first.frameNum, poc: done.poc }];
@@ -1795,13 +1878,13 @@ function createDecoder() {
   // A failed slice can leave partial CABAC, prediction and marking state.
   // Keep the parameter sets so decoding can restart at a complete IDR.
   function discardPictureState() {
-    frame = null;
+    frame = spare = null;
     refs = new References();
   }
 
-  function decodeNal(nal) {
+  function decodeNal(nal, hidden = false) {
     try {
-      return processNal(nal);
+      return processNal(nal, worker && hidden);
     } catch (err) {
       discardPictureState();
       throw err;
@@ -1819,5 +1902,5 @@ function createDecoder() {
   return { decodeNal, flush };
 }
 
-return { splitAnnexB, createDecoder };
+return { splitAnnexB, createDecoder, createWorkerDecoder };
 });

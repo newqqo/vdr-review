@@ -12,6 +12,46 @@
     return new Uint8Array(h.buffer);
   }
 
+  // MIT. Two parallel pairs of biquads, staggered two samples apart.
+  function kernel() {
+    // Rebuild with node work/build.js. No fetch, dynamic JS, or shared memory.
+    const encoded = /* wasm:base64 */ 'AGFzbQEAAAABBwFgA39/fwADAgEABQQBAQEBBxMCBm1lbW9yeQIABmZpbHRlcgAACpYKAZMKIwF7AXsBewF7AXsBewF7AXsBewF7AXsBewF7AXsBewF7AXsBewF7AXsBewF7AXsBewF7AXsBewF7AXsBewF/AX8BfwF8AXxBgMAAISFBwAIhI0EA/QAEACEDQQD9AAQQIQRBAP0ABCAhBUEA/QAEMCEGQQD9AARAIQdBAP0ABFAhCEEA/QAEYCEJQQD9AARwIQpBAP0KA4ABIRNBAP0KA4gBIRRBAP0KA5ABIRVBAP0KA5gBIRZBAP0KA6ABIRdBAP0KA6gBIRhBAP0KA7ABIRlBAP0KA7gBIRpBAP0KA8ABIRtBAP0KA8gBIRwDQEQAAAAAAAAAACElIAEgAmohIkEAIQIgISgCAEUEQCADIQsgBCEMIAUhDSAGIQ4gByEPIAghECAJIREgCiESICEuAQC3RAAAAAAAAAA/ov0UIAn9DQABAgMEBQYHEBESExQVFhf9Xv1fIR0gCSAK/Q0ICQoLDA0ODxAREhMUFRYX/V79XyEeIBMgHf3yASAVIAP98gH98AEgEyAF/fIB/fABIBcgB/3yAf3xASAZIAn98gH98QEgG/3zASEfIAMhBSAdIQMgByEJIB8hByAUIB798gEgFiAE/fIB/fABIBQgBv3yAf3wASAYIAj98gH98QEgGiAK/fIB/fEBIBz98wEhICAEIQYgHiEEIAghCiAgIQggIP0hAba7ISQgJSAkICSioCElICFBAmohISAiQX9qISIgIS4BALdEAAAAAAAAAD+i/RQgCf0NAAECAwQFBgcQERITFBUWF/1e/V8hHSAJIAr9DQgJCgsMDQ4PEBESExQVFhf9Xv1fIR4gEyAd/fIBIBUgA/3yAf3wASATIAX98gH98AEgFyAH/fIB/fEBIBkgCf3yAf3xASAb/fMBIR8gAyEFIB0hAyAHIQkgHyEHIBQgHv3yASAWIAT98gH98AEgFCAG/fIB/fABIBggCP3yAf3xASAaIAr98gH98QEgHP3zASEgIAQhBiAeIQQgCCEKICAhCCAg/SEBtrshJCAlICQgJKKgISUgIUECaiEhICJBf2ohIiAlRAAAAAAAAAAAYSADIAv9USAEIAz9Uf1QIAUgDf1R/VAgBiAO/VH9UCAHIA/9Uf1QIAggEP1R/VAgCSAR/VH9UCAKIBL9Uf1Q/VNFcQRAAkADQCAiQQhIDQEgIf0ABAD9Uw0BICFBEGohISAiQXhqISJBAQ0ACwsCQANAICJBAkgNASAhKAIADQEgIUEEaiEhICJBfmohIkEBDQALCwsLICIEQANAICEuAQC3RAAAAAAAAAA/ov0UIAn9DQABAgMEBQYHEBESExQVFhf9Xv1fIR0gCSAK/Q0ICQoLDA0ODxAREhMUFRYX/V79XyEeIBMgHf3yASAVIAP98gH98AEgEyAF/fIB/fABIBcgB/3yAf3xASAZIAn98gH98QEgG/3zASEfIAMhBSAdIQMgByEJIB8hByAUIB798gEgFiAE/fIB/fABIBQgBv3yAf3wASAYIAj98gH98QEgGiAK/fIB/fEBIBz98wEhICAEIQYgHiEEIAghCiAgIQggIP0hAba7ISQgJSAkICSioCElICFBAmohISAiQX9qISIgIg0ACwsgIyAlOQMAICNBCGohIyAAQX9qIQAgAA0AC0EAIAP9CwQAQQAgBP0LBBBBACAF/QsEIEEAIAb9CwQwQQAgB/0LBEBBACAI/QsEUEEAIAn9CwRgQQAgCv0LBHAL';
+    const code = typeof Uint8Array.fromBase64 === 'function' ? Uint8Array.fromBase64(encoded)
+      : typeof Buffer !== 'undefined' ? Buffer.from(encoded, 'base64')
+      : Uint8Array.from(atob(encoded), c => c.charCodeAt(0));
+    return new WebAssembly.Instance(new WebAssembly.Module(code)).exports;
+  }
+  const wasm = kernel(), arena = wasm.memory.buffer;
+
+  const state = new Float64Array(arena, 0, 16), taps = new Float64Array(arena, 128, 10);
+  const energy = new Float64Array(arena, 320, 960), input = new Int16Array(arena, 8192);
+  function setup(rate, f0, k) {
+    const w0 = 2 * Math.PI * f0 / rate, cs = Math.cos(w0), al = Math.sin(w0) / (2 * Math.SQRT1_2);
+    taps[k] = k ? (1 - cs) / 2 : (1 + cs) / 2;
+    taps[k + 2] = k ? 1 - cs : -(1 + cs);
+    taps[k + 4] = -2 * cs;
+    taps[k + 6] = 1 - al;
+    taps[k + 8] = 1 + al;
+  }
+  function powers(pcm, rate, hop, n) {
+    state.fill(0);
+    setup(rate, 300, 0);
+    setup(rate, Math.min(3400, rate / 2 - 300), 1);
+    const db = new Float32Array(n);
+    const capacity = Math.min(energy.length, Math.floor((input.length - 6) / hop));
+    for (let k = 0; k < n; k += capacity) {
+      // The first six steps have zero output. Read six samples
+      // ahead, then drain the last six outputs with zero input.
+      const count = Math.min(n - k, capacity), warm = k ? 0 : 6;
+      const end = (k + count) * hop;
+      input.set(pcm.subarray(k * hop + 6 - warm, Math.min(n * hop, end + 6)));
+      if (end === n * hop) input.fill(0, count * hop + warm - 6, count * hop + warm);
+      wasm.filter(count, hop, warm);
+      for (let j = 0; j < count; j++) db[k + j] = 10 * Math.log10(energy[j] / hop + 1e-10);
+    }
+    return db;
+  }
+
   function biquad(x, rate, type, f0) { // RBJ cookbook，Q=0.7071，就地濾波
     const w0 = 2 * Math.PI * f0 / rate, cs = Math.cos(w0), al = Math.sin(w0) / (2 * Math.SQRT1_2);
     let b0, b1, b2;
@@ -25,8 +65,7 @@
   }
 
   // 300–3400 Hz 能量相對於20秒滾動第15百分位底噪的分貝數，映射為0–255（(dB−底噪−2)/22）
-  function envelope(pcm, rate) {
-    const hop = Math.round(rate / ENV_RATE), n = Math.floor(pcm.length / hop);
+  function scalarPowers(pcm, rate, hop, n) {
     const x = new Float32Array(pcm.length);
     for (let i = 0; i < pcm.length; i++) x[i] = pcm[i] / 32768;
     biquad(x, rate, 'hp', 300); biquad(x, rate, 'hp', 300);
@@ -38,11 +77,51 @@
       for (let i = k * hop, j = i + hop; i < j; i++) e += x[i] * x[i];
       db[k] = 10 * Math.log10(e / hop + 1e-10);
     }
-    const W = 10 * ENV_RATE, step = ENV_RATE, floorAt = [];
-    for (let k = 0; k < n + step; k += step) {
-      const s = db.slice(Math.max(0, k - W), Math.min(n, k + W)).sort();
-      floorAt.push(s.length ? s[Math.floor(s.length * 0.15)] : -100);
+    return db;
+  }
+  // Only one rank of each 20-second window is observable. Partition a
+  // small reusable copy around a pivot and continue on the side holding
+  // that rank. Keep typed-array sort for exceptional floats or bad pivots.
+  function percentile(a, count, rank, ordered) {
+    let lo = 0, hi = count - 1;
+    for (let pass = 0; ordered && pass < 16; pass++) {
+      if (lo >= hi) return a[rank];
+      const pivot = a[(lo + hi) >> 1];
+      let l = lo, h = hi;
+      do {
+        while (a[l] < pivot) l++;
+        while (a[h] > pivot) h--;
+        if (l <= h) {
+          const t = a[l]; a[l++] = a[h]; a[h--] = t;
+        }
+      } while (l <= h);
+      if (rank <= h) hi = h;
+      else if (rank >= l) lo = l;
+      else return a[rank];
     }
+    return a.subarray(0, count).sort()[rank];
+  }
+  function noiseFloor(db, W, step) {
+    const n = db.length, floorAt = [], a = new Float32Array(Math.min(n, 2*W));
+    // Numeric < and > agree with Float32Array.sort except for NaNs and
+    // signed zeros. Detect these once, outside the overlapping windows.
+    let ordered = true;
+    for (let k = 0; k < n; k++) if (Number.isNaN(db[k]) || Object.is(db[k], -0)) {
+      ordered = false; break;
+    }
+    for (let k = 0; k < n + step; k += step) {
+      const first = Math.max(0, k - W), last = Math.min(n, k + W);
+      const len = last - first;
+      a.set(db.subarray(first, last));
+      floorAt.push(len ? percentile(a, len, Math.floor(len * 0.15), ordered) : -100);
+    }
+    return floorAt;
+  }
+  function envelope(pcm, rate) {
+    const hop = Math.round(rate / ENV_RATE), n = Math.floor(pcm.length / hop);
+    const db = pcm instanceof Int16Array && hop >= 6 && hop <= input.length - 6
+      ? powers(pcm, rate, hop, n) : scalarPowers(pcm, rate, hop, n);
+    const W = 10 * ENV_RATE, step = ENV_RATE, floorAt = noiseFloor(db, W, step);
     const out = new Uint8Array(n);
     for (let k = 0; k < n; k++) {
       const a = Math.floor(k / step), f = k / step - a;

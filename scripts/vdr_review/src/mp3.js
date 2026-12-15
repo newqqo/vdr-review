@@ -234,6 +234,9 @@ const WIN = [
 ];
 
 const POW43 = Float64Array.from({ length: 16 + 8191 }, (_, i) => Math.pow(i, 4 / 3));
+// The exponent fits this table even if every bit of an 8-bit scale
+// factor is set. Generate it from exactly the same Math.pow expression.
+const EXP2 = Float64Array.from({length:1276}, (_,j)=>Math.pow(2,(j - 1234) / 4));
 const BITRATE = { 1: [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320], 2: [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160] };
 // by the 2-bit version field
 const RATE = [[11025, 12000, 8000], null, [22050, 24000, 16000], [44100, 48000, 32000]];
@@ -280,26 +283,43 @@ function scan(bytes, path) {
 // Scratch shared by all decodes (decoding is synchronous).
 const SIDE = { buf: null, pos: 0, limit: 0 }, MAIN = { buf: new Uint8Array(MAX_RESERVOIR + 2304 + 16), pos: 0, limit: 0 };
 // GRBUF is two granules long like minimp3's grbuf[2][576]: the 8 kHz mixed-block table runs past the first.
-const GRBUF = new Float64Array(2 * 576), TMP = new Float64Array(2 * 576), PCM = new Float64Array(576), LINS = new Float64Array(33 * 32);
+// MIT additions. One private page for the transform inputs, overlap,
+// 33 synthesis rows, output scratch, and the same binary64 constants.
+function kernel() {
+  // Rebuild with node work/build.js. No fetch, dynamic JS, or shared memory.
+  const encoded = /* wasm:base64 */ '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/fIB/fABISkgJyAp/Qw7eYTf9XXJPzt5hN/1dck//fIB/fEBIScgKiAo/fEBISIgKiAo/fABISogKiAp/fAB/QwVBRPiPlDgPxUFE+I+UOA//fIBIQMgJiAl/fAB/Qx0hCWBelHhP3SEJYF6UeE//fIBIQQgIiAn/fEB/QwH8iaeNz7jPwfyJp43PuM//fIBIQUgIiAn/fAB/QxdUefdmszsP11R592azOw//fIBIQcgJiAl/fEB/QwGAhGgruf0PwYCEaCu5/Q//fIBIQggKiAp/fEB/QxP4ITf2YAEQE/ghN/ZgARA/fIBIQkgCiEiIAshIyAMISQgDSElIA4hJiAPIScgECEoIBEhKSAiICn98QEhKiAiICn98AEhIiAjICj98QEhKSAjICj98AEhIyAkICf98QEhKCAkICf98AEhJCAlICb98QEhJyAlICb98AEhJSAiICX98QEhJiAiICX98AEhIiAjICT98QEhJSAjICT98AEhIyAiICP98AEhCiAiICP98QH9DCbEfWCeoOY/JsR9YJ6g5j/98gEhDiAnICj98AEhJyAoICn98AH9DCbEfWCeoOY/JsR9YJ6g5j/98gEhKCApICr98AEhKSAlICb98AH9DCbEfWCeoOY/JsR9YJ6g5j/98gEhJSAnICn9DDt5hN/1dck/O3mE3/V1yT/98gH98QEhJyApICf9DHpOSqbifdg/ek5KpuJ92D/98gH98AEhKSAnICn9DDt5hN/1dck/O3mE3/V1yT/98gH98QEhJyAqICj98QEhIiAqICj98AEhKiAqICn98AH9DBUFE+I+UOA/FQUT4j5Q4D/98gEhCyAmICX98AH9DHSEJYF6UeE/dIQlgXpR4T/98gEhDCAiICf98QH9DAfyJp43PuM/B/Imnjc+4z/98gEhDSAiICf98AH9DF1R592azOw/XVHn3ZrM7D/98gEhDyAmICX98QH9DAYCEaCu5/Q/BgIRoK7n9D/98gEhECAqICn98QH9DE/ghN/ZgARAT+CE39mABED98gEhESASISIgEyEjIBQhJCAVISUgFiEmIBchJyAYISggGSEpICIgKf3xASEqICIgKf3wASEiICMgKP3xASEpICMgKP3wASEjICQgJ/3xASEoICQgJ/3wASEkICUgJv3xASEnICUgJv3wASElICIgJf3xASEmICIgJf3wASEiICMgJP3xASElICMgJP3wASEjICIgI/3wASESICIgI/3xAf0MJsR9YJ6g5j8mxH1gnqDmP/3yASEWICcgKP3wASEnICggKf3wAf0MJsR9YJ6g5j8mxH1gnqDmP/3yASEoICkgKv3wASEpICUgJv3wAf0MJsR9YJ6g5j8mxH1gnqDmP/3yASElICcgKf0MO3mE3/V1yT87eYTf9XXJP/3yAf3xASEnICkgJ/0Mek5KpuJ92D96Tkqm4n3YP/3yAf3wASEpICcgKf0MO3mE3/V1yT87eYTf9XXJP/3yAf3xASEnICogKP3xASEiICogKP3wASEqICogKf3wAf0MFQUT4j5Q4D8VBRPiPlDgP/3yASETICYgJf3wAf0MdIQlgXpR4T90hCWBelHhP/3yASEUICIgJ/3xAf0MB/Imnjc+4z8H8iaeNz7jP/3yASEVICIgJ/3wAf0MXVHn3ZrM7D9dUefdmszsP/3yASEXICYgJf3xAf0MBgIRoK7n9D8GAhGgruf0P/3yASEYICogKf3xAf0MT+CE39mABEBP4ITf2YAEQP3yASEZIBohIiAbISMgHCEkIB0hJSAeISYgHyEnICAhKCAhISkgIiAp/fEBISogIiAp/fABISIgIyAo/fEBISkgIyAo/fABISMgJCAn/fEBISggJCAn/fABISQgJSAm/fEBIScgJSAm/fABISUgIiAl/fEBISYgIiAl/fABISIgIyAk/fEBISUgIyAk/fABISMgIiAj/fABIRogIiAj/fEB/QwmxH1gnqDmPybEfWCeoOY//fIBIR4gJyAo/fABIScgKCAp/fAB/QwmxH1gnqDmPybEfWCeoOY//fIBISggKSAq/fABISkgJSAm/fAB/QwmxH1gnqDmPybEfWCeoOY//fIBISUgJyAp/Qw7eYTf9XXJPzt5hN/1dck//fIB/fEBIScgKSAn/Qx6Tkqm4n3YP3pOSqbifdg//fIB/fABISkgJyAp/Qw7eYTf9XXJPzt5hN/1dck//fIB/fEBIScgKiAo/fEBISIgKiAo/fABISogKiAp/fAB/QwVBRPiPlDgPxUFE+I+UOA//fIBIRsgJiAl/fAB/Qx0hCWBelHhP3SEJYF6UeE//fIBIRwgIiAn/fEB/QwH8iaeNz7jPwfyJp43PuM//fIBIR0gIiAn/fAB/QxdUefdmszsP11R592azOw//fIBIR8gJiAl/fEB/QwGAhGgruf0PwYCEaCu5/Q//fIBISAgKiAp/fEB/QxP4ITf2YAEQE/ghN/ZgARA/fIBISEgAiErIAEgK/1bA/gDACABICv9WwP4BQEgEiAa/fABIBv98AEhKyABICv9WwMIACABICv9WwOABAEgCiAL/fABISsgASAr/VsDGAAgASAr/VsDkAQBIBMgGv3wASAb/fABISsgASAr/VsDKAAgASAr/VsDoAQBIAMhKyABICv9WwM4ACABICv9WwOwBAEgEyAb/fABIBz98AEhKyABICv9WwNIACABICv9WwPABAEgCyAM/fABISsgASAr/VsDWAAgASAr/VsD0AQBIBQgG/3wASAc/fABISsgASAr/VsDaAAgASAr/VsD4AQBIAQhKyABICv9WwN4ACABICv9WwPwBAEgFCAc/fABIB398AEhKyABICv9WwOIAQAgASAr/VsDgAUBIAwgDf3wASErIAEgK/1bA5gBACABICv9WwOQBQEgFSAc/fABIB398AEhKyABICv9WwOoAQAgASAr/VsDoAUBIAUhKyABICv9WwO4AQAgASAr/VsDsAUBIBUgHf3wASAe/fABISsgASAr/VsDyAEAIAEgK/1bA8AFASANIA798AEhKyABICv9WwPYAQAgASAr/VsD0AUBIBYgHf3wASAe/fABISsgASAr/VsD6AEAIAEgK/1bA+AFASAGISsgASAr/VsD8AMAIAEgK/1bA/AFASABIBYgHv3wASAf/fAB/QsE4AMgASAOIA/98AH9CwTQAyABIBcgHv3wASAf/fAB/QsEwAMgASAH/QsEsAMgASAXIB/98AEgIP3wAf0LBKADIAEgDyAQ/fAB/QsEkAMgASAYIB/98AEgIP3wAf0LBIADIAEgCP0LBPACIAEgGCAg/fABICH98AH9CwTgAiABIBAgEf3wAf0LBNACIAEgGSAg/fABICH98AH9CwTAAiABIAn9CwSwAiABIBkgIf3wAf0LBKACIAEgEf0LBJACIAEgIf0LBIACIABBEGohACABQYAEaiEBIABBkAFIDQALC4UMCwF/AX8BfwF/AX8BewF7AXsBewF7AXtBgOwAIQBBgK4BIQMDQCADIAArA/AdIAArA/ABoUQAAAAAAAA9QKIgACsD8AMgACsD8BugRAAAAAAAoGpAoqAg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';
+  const code = typeof Uint8Array.fromBase64 === 'function' ? Uint8Array.fromBase64(encoded)
+    : typeof Buffer !== 'undefined' ? Buffer.from(encoded, 'base64')
+    : Uint8Array.from(atob(encoded), c => c.charCodeAt(0));
+  return new WebAssembly.Instance(new WebAssembly.Module(code)).exports;
+}
+const wasm = kernel(), arena = wasm.memory.buffer;
+const GRBUF = new Float64Array(arena, 0, 2 * 576), TMP = new Float64Array(2 * 576);
+const overlap = new Float64Array(arena, 9216, 576), qmf = new Float64Array(arena, 13824, 15 * 32);
+const pcmI = new Int16Array(arena, 22272, 576), pcmF = new Float64Array(arena, 22272, 576);
+new Float64Array(arena, 26880, WIN.length).set(WIN);
+new Float64Array(arena, 28800, 16).set(AA.flat());
+new Float64Array(arena, 28928, 18).set(TWID9);
+new Float64Array(arena, 29072, 36).set(MDCT_WINDOW.flat());
+new Float64Array(arena, 29360, 24).set(SEC);
 const SCF = new Float64Array(40), ISCF = new Uint8Array(40), IST_POS = new Uint8Array(39), SCF_SIZE = new Uint8Array(4);
-const CO = new Float64Array(9), SI = new Float64Array(9), CO3 = new Float64Array(3), SI3 = new Float64Array(3);
+const CO3 = new Float64Array(3), SI3 = new Float64Array(3);
 const S3 = new Float64Array(3), R3 = new Float64Array(3), R0 = new Float64Array(3);
-const T18 = new Float64Array(18), T32 = new Float64Array(32);
+const T18 = new Float64Array(18);
 const granuleInfo = () => ({ part23: 0, bigValues: 0, globalGain: 0, sfc: 0, sfb: SCF_LONG[0], nLong: 22, nShort: 0, blockType: 0,
   mixed: 0, table: [0, 0, 0], region: [0, 0, 0], subblockGain: [0, 0, 0], preflag: 0, scalefacScale: 0, count1Table: 0, scfsi: 0 });
 const GR = [granuleInfo(), granuleInfo()];
 function makeState() {
-  return { reserv: new Uint8Array(MAX_RESERVOIR), reservLen: 0, overlap: new Float64Array(18 * 32), qmf: new Float64Array(15 * 32), missing: 0 };
+  overlap.fill(0); qmf.fill(0);
+  return { end: 0, reservLen: 0, overlap, missing: 0 };
 }
 
-// minimp3 get_bits: n bits (up to 24) at bs.pos, 0 once past bs.limit.
+// All side information and scale fields read here are at most 15 bits.
 function getBits(bs, n) {
-  const s = bs.pos & 7, buf = bs.buf;
-  let p = bs.pos >> 3;
+  const p = bs.pos, buf = bs.buf, o = p >> 3;
   if ((bs.pos += n) > bs.limit) return 0;
-  let next = buf[p++] & (255 >> s), cache = 0, shl = n + s;
-  while ((shl -= 8) > 0) { cache |= next << shl; next = buf[p++]; }
-  return cache | (next >> -shl);
+  const word = (buf[o] << 16) | ((buf[o + 1] & 255) << 8) | (buf[o + 2] & 255);
+  return (word >>> (24 - (p & 7) - n)) & ((1 << n) - 1);
 }
 
 // L3_read_side_info for one channel: main_data_begin, or -1 for impossible side information.
@@ -383,60 +403,111 @@ function scalefactors(bs, g, mpeg1) {
   } else if (g.preflag) for (let i = 0; i < 10; i++) ISCF[11 + i] += PREAMP[i];
   // 2^((global_gain - 210) / 4 - scale factor) with minimp3's output scaling (BITS_DEQUANTIZER_OUT = -1)
   const gainExp = g.globalGain - 214;
-  for (let i = 0; i < g.nLong + g.nShort; i++) SCF[i] = Math.pow(2, (gainExp - (ISCF[i] << shift)) / 4);
+  for (let i = 0; i < g.nLong + g.nShort; i++) SCF[i] = EXP2[1234 + gainExp - (ISCF[i] << shift)];
 }
 
-// L3_huffman: the big values with their tables and linbits, then count1 quadruples, up to bit limit.
+// Combine short prefix codes and their signs. Include the peek at the
+// following sign for a zero, which the float decoder can write as -0.
+const SMALL = Float64Array.from({length:32}, (_,j)=>j < 16 ? POW43[j] : -POW43[j-16]);
+const PREFIX_BITS = 10;
+function makePrefix(cb, escape) {
+  const out = new Int16Array(1 << PREFIX_BITS).fill(-1);
+  for (let j = 0; j < out.length; j++) {
+    let cache = j << (32 - PREFIX_BITS), used = 0, width = 5;
+    let leaf = TABS[cb + (cache >>> 27)];
+    while (leaf < 0 && used < PREFIX_BITS) {
+      cache <<= width; used += width; width = leaf & 7;
+      leaf = TABS[cb + (cache >>> (32 - width)) - (leaf >> 3)];
+    }
+    if (leaf < 0) continue;
+    used += leaf >> 8;
+    const x = leaf & 15, y = (leaf >> 4) & 15;
+    if (used + (x ? 2 : 1) > PREFIX_BITS || (escape && (x === 15 || y === 15))) continue;
+    cache <<= leaf >> 8;
+    const a = x | ((cache >>> 27) & 16);
+    if (x) { cache <<= 1; used++; }
+    const b = y | ((cache >>> 27) & 16);
+    out[j] = (b << 10) | (a << 5) | (used + (y ? 1 : 0));
+  }
+  return out;
+}
+const prefixes = [];
+for (let tab = 0; tab < TABINDEX.length; tab++) {
+  const same = TABINDEX.indexOf(TABINDEX[tab]);
+  prefixes.push(same < tab ? prefixes[same] : makePrefix(TABINDEX[tab], !!LINBITS[tab]));
+}
+// The main-data buffer is followed by 16 zero bytes at every refill.
+// The high bits at pos are exactly the previous left-aligned 32-bit
+// cache after its byte-wise refill. Refill at the original boundaries,
+// including between an escape extension and its sign.
+const words = new DataView(MAIN.buf.buffer);
+// A count1 code and all four possible sign bits fit in ten bits.
+// Pack the code length separately, since the limit check occurs before
+// the first sign. The four signed digits occupy two bits each.
+const quads = [TAB32,TAB33].map(table => Int16Array.from({length:1024}, (_,j) => {
+  let bits = j << 22;
+  let leaf = table[bits >>> 28];
+  if (!(leaf & 8)) leaf = table[(leaf >> 3) + ((bits << 4) >>> (32 - (leaf & 3)))];
+  const code = leaf & 7;
+  let item = code << 4, used = code;
+  bits <<= code;
+  for (let k = 0; k < 4; k++) if (leaf & (128 >> k)) {
+    item |= (bits < 0 ? 3 : 1) << (8 + 2*k);
+    bits <<= 1; used++;
+  }
+  return item | used;
+}));
 function huffman(dst, bs, g, limit) {
-  const buf = bs.buf, end = bs.limit >> 3, sfb = g.sfb;
+  const sfb = g.sfb;
   let one = 0, ireg = 0, bigValCnt = g.bigValues, si = 0, sc = 0, d = 0, np;
-  let ptr = bs.pos >> 3, cache = 0, sh = (bs.pos & 7) - 8;
-  for (let k = 0; k < 4; k++) cache = (cache << 8) | (ptr + k < end ? buf[ptr + k] : 0);
-  cache <<= bs.pos & 7; ptr += 4;
-  // bit position: ptr * 8 - 24 + sh; refill: while (sh >= 0 && ptr < end) { cache |= buf[ptr++] << sh; sh -= 8; }
-  while (bigValCnt > 0 && ptr * 8 - 24 + sh <= limit) {
-    const tab = g.table[Math.min(ireg, 2)], cb = TABINDEX[tab], linbits = LINBITS[tab];
-    let sfbCnt = g.region[Math.min(ireg, 2)];
-    ireg++;
+  let pos = bs.pos;
+  while (bigValCnt > 0 && pos <= limit) {
+    const tab = g.table[Math.min(ireg,2)], cb = TABINDEX[tab], linbits = LINBITS[tab], fast = prefixes[tab];
+    let sfbCnt = g.region[Math.min(ireg++,2)];
     do {
       np = sfb[si++] >> 1;
       let pairs = Math.min(bigValCnt, np);
       one = SCF[sc++];
       do {
+        if (pos > limit) break;
+        let cache = words.getUint32(pos >> 3) << (pos & 7);
+        const item = fast[cache >>> (32 - PREFIX_BITS)];
+        if (item >= 0) {
+          pos += item & 31;
+          dst[d++] = SMALL[(item >> 5) & 31] * one;
+          dst[d++] = SMALL[item >> 10] * one;
+          continue;
+        }
         let w = 5, leaf = TABS[cb + (cache >>> 27)];
-        if (ptr * 8 - 24 + sh > limit) break;
         while (leaf < 0) {
-          cache <<= w; sh += w;
+          cache <<= w; pos += w;
           w = leaf & 7;
           leaf = TABS[cb + (cache >>> (32 - w)) - (leaf >> 3)];
         }
-        cache <<= leaf >> 8; sh += leaf >> 8;
+        cache <<= leaf >> 8; pos += leaf >> 8;
         for (let j = 0; j < 2; j++, d++, leaf >>= 4) {
           let lsb = leaf & 15;
           if (lsb === 15 && linbits) {
-            lsb += cache >>> (32 - linbits); cache <<= linbits; sh += linbits;
-            while (sh >= 0 && ptr < end) { cache |= buf[ptr++] << sh; sh -= 8; }
+            lsb += cache >>> (32 - linbits); pos += linbits;
+            cache = words.getUint32(pos >> 3) << (pos & 7);
             dst[d] = cache < 0 ? -one * POW43[lsb] : one * POW43[lsb];
-          } else dst[d] = cache < 0 ? -POW43[lsb] * one : POW43[lsb] * one;
-          if (lsb) { cache <<= 1; sh++; }
+          } else dst[d] = SMALL[lsb | ((cache >>> 27) & 16)] * one;
+          if (lsb) { cache <<= 1; pos++; }
         }
-        while (sh >= 0 && ptr < end) { cache |= buf[ptr++] << sh; sh -= 8; }
       } while (--pairs);
     } while ((bigValCnt -= np) > 0 && --sfbCnt >= 0);
   }
-  const c1 = g.count1Table ? TAB33 : TAB32;
-  for (np = 1 - bigValCnt; ; d += 4) {
-    let leaf = c1[cache >>> 28];
-    if (!(leaf & 8)) leaf = c1[(leaf >> 3) + ((cache << 4) >>> (32 - (leaf & 3)))];
-    cache <<= leaf & 7; sh += leaf & 7;
-    if (ptr * 8 - 24 + sh > limit) break;
+  const c1 = quads[g.count1Table];
+  for (np = 1 - bigValCnt; pos <= limit; d += 4) {
+    const item = c1[(words.getUint32(pos >> 3) << (pos & 7)) >>> 22];
+    if (pos + ((item >> 4) & 7) > limit) break;
+    pos += item & 15;
     if (!--np) { np = sfb[si++] >> 1; if (!np) break; one = SCF[sc++]; }
-    if (leaf & 128) { dst[d] = cache < 0 ? -one : one; cache <<= 1; sh++; }
-    if (leaf & 64) { dst[d + 1] = cache < 0 ? -one : one; cache <<= 1; sh++; }
+    dst[d] = ((item << 22) >> 30) * one;
+    dst[d + 1] = ((item << 20) >> 30) * one;
     if (!--np) { np = sfb[si++] >> 1; if (!np) break; one = SCF[sc++]; }
-    if (leaf & 32) { dst[d + 2] = cache < 0 ? -one : one; cache <<= 1; sh++; }
-    if (leaf & 16) { dst[d + 3] = cache < 0 ? -one : one; cache <<= 1; sh++; }
-    while (sh >= 0 && ptr < end) { cache |= buf[ptr++] << sh; sh -= 8; }
+    dst[d + 2] = ((item << 18) >> 30) * one;
+    dst[d + 3] = (item >> 14) * one;
   }
   bs.pos = limit;
 }
@@ -449,64 +520,11 @@ function reorder(g, at, sfb, si) {
   }
   for (let i = 0; i < n; i++) g[at + i] = TMP[i];
 }
-function antialias(g, nbands) {
-  for (let at = 0; nbands > 0; nbands--, at += 18) {
-    for (let i = 0; i < 8; i++) {
-      const u = g[at + 18 + i], d = g[at + 17 - i];
-      g[at + 18 + i] = u * AA[0][i] - d * AA[1][i];
-      g[at + 17 - i] = u * AA[1][i] + d * AA[0][i];
-    }
-  }
-}
-function dct3x9(y) {
-  let s0 = y[0], s2 = y[2], s4 = y[4], s6 = y[6], s8 = y[8], t0 = s0 + s6 * 0.5, t2, t4;
-  s0 -= s6;
-  t4 = (s4 + s2) * 0.93969262;
-  t2 = (s8 + s2) * 0.76604444;
-  s6 = (s4 - s8) * 0.17364818;
-  s4 += s8 - s2;
-  s2 = s0 - s4 * 0.5;
-  y[4] = s4 + s0;
-  s8 = t0 - t2 + s6;
-  s0 = t0 - t4 + t2;
-  s4 = t0 + t4 - s6;
-  let s1 = y[1], s3 = y[3], s5 = y[5], s7 = y[7];
-  s3 *= 0.86602540;
-  t0 = (s5 + s1) * 0.98480775;
-  t4 = (s5 - s7) * 0.34202014;
-  t2 = (s1 + s7) * 0.64278761;
-  s1 = (s1 - s5 - s7) * 0.86602540;
-  s5 = t0 - s3 - t2;
-  s7 = t4 - s3 - t0;
-  s3 = t4 + s3 - t2;
-  y[0] = s4 - s7; y[1] = s2 + s1; y[2] = s0 - s3; y[3] = s8 + s5;
-  y[5] = s8 - s5; y[6] = s0 + s3; y[7] = s2 - s1; y[8] = s4 + s7;
-}
 // The IMDCTs keep, per subband, the windowed second half of the last block (18 samples to add to the next granule),
 // as the ISO decoder and FFmpeg do. minimp3 keeps it unwindowed and windows it with the next block's first-half window,
 // which is the same for the block sequences the standard allows but not for the two long subbands of a mixed block
 // next to a start, short or stop block. Windows are in minimp3's folded form: w[i] and w[9 + i] pair samples i and
 // 17 - i; MDCT_WINDOW[1] is the stop block's first half and, mirrored, the start block's second half.
-function imdct36(g, at, ov, oat, w1, w2, nbands) {
-  for (let j = 0; j < nbands; j++, at += 18, oat += 18) {
-    CO[0] = -g[at]; SI[0] = g[at + 17];
-    for (let i = 0; i < 4; i++) {
-      SI[8 - 2 * i] = g[at + 4 * i + 1] - g[at + 4 * i + 2];
-      CO[1 + 2 * i] = g[at + 4 * i + 1] + g[at + 4 * i + 2];
-      SI[7 - 2 * i] = g[at + 4 * i + 4] - g[at + 4 * i + 3];
-      CO[2 + 2 * i] = -(g[at + 4 * i + 3] + g[at + 4 * i + 4]);
-    }
-    dct3x9(CO); dct3x9(SI);
-    SI[1] = -SI[1]; SI[3] = -SI[3]; SI[5] = -SI[5]; SI[7] = -SI[7];
-    for (let i = 0; i < 9; i++) {
-      const sum = CO[i] * TWID9[9 + i] + SI[i] * TWID9[i], next = CO[i] * TWID9[i] - SI[i] * TWID9[9 + i];
-      g[at + i] = ov[oat + i] - sum * w1[9 + i];
-      g[at + 17 - i] = ov[oat + 17 - i] + sum * w1[i];
-      ov[oat + i] = next * w2[i];
-      ov[oat + 17 - i] = next * w2[9 + i];
-    }
-  }
-}
 function idct3(x0, x1, x2, dst) {
   const m1 = x1 * 0.86602540, a1 = x0 - x2 * 0.5;
   dst[1] = x0 + x2; dst[0] = a1 + m1; dst[2] = a1 - m1;
@@ -548,118 +566,13 @@ function imdctShort(g, at, ov, oat, nbands) {
 // Long subbands of a mixed block use the normal window on both halves; a start block ends, a stop block begins, with
 // the short-window transition.
 function imdctGranule(g, ov, blockType, nLongBands) {
-  const [normal, transition] = MDCT_WINDOW;
-  if (nLongBands) imdct36(g, 0, ov, 0, normal, normal, nLongBands);
+  const normal = 29072, transition = normal + 18 * 8;
+  // Mixed-block long counts are 2 or 4. Each SIMD pair receives the
+  // same windows. Keep the three short windows on their scalar path.
+  if (nLongBands) wasm.imdct36(0, nLongBands, normal, normal);
   if (blockType === 2) imdctShort(g, 18 * nLongBands, ov, 18 * nLongBands, 32 - nLongBands);
-  else imdct36(g, 18 * nLongBands, ov, 18 * nLongBands, blockType === 3 ? transition : normal, blockType === 1 ? transition : normal, 32 - nLongBands);
-}
-function changeSign(g) {
-  for (let b = 0, at = 18; b < 32; b += 2, at += 36) for (let i = 1; i < 18; i += 2) g[at + i] = -g[at + i];
-}
-// mp3d_DCT_II on each of the n time slots (column k of the 32 x 18 subband matrix).
-function dct2(g, n) {
-  const t = T32;
-  for (let k = 0; k < n; k++) {
-    for (let i = 0; i < 8; i++) {
-      const x0 = g[k + i * 18], x1 = g[k + (15 - i) * 18], x2 = g[k + (16 + i) * 18], x3 = g[k + (31 - i) * 18];
-      const t0 = x0 + x3, t1 = x1 + x2, t2 = (x1 - x2) * SEC[3 * i], t3 = (x0 - x3) * SEC[3 * i + 1];
-      t[i] = t0 + t1; t[8 + i] = (t0 - t1) * SEC[3 * i + 2]; t[16 + i] = t3 + t2; t[24 + i] = (t3 - t2) * SEC[3 * i + 2];
-    }
-    for (let b = 0; b < 32; b += 8) {
-      let x0 = t[b], x1 = t[b + 1], x2 = t[b + 2], x3 = t[b + 3], x4 = t[b + 4], x5 = t[b + 5], x6 = t[b + 6], x7 = t[b + 7], xt;
-      xt = x0 - x7; x0 += x7;
-      x7 = x1 - x6; x1 += x6;
-      x6 = x2 - x5; x2 += x5;
-      x5 = x3 - x4; x3 += x4;
-      x4 = x0 - x3; x0 += x3;
-      x3 = x1 - x2; x1 += x2;
-      t[b] = x0 + x1;
-      t[b + 4] = (x0 - x1) * 0.70710677;
-      x5 = x5 + x6;
-      x6 = (x6 + x7) * 0.70710677;
-      x7 = x7 + xt;
-      x3 = (x3 + x4) * 0.70710677;
-      x5 -= x7 * 0.198912367;                  // rotate by PI/8
-      x7 += x5 * 0.382683432;
-      x5 -= x7 * 0.198912367;
-      x0 = xt - x6; xt += x6;
-      t[b + 1] = (xt + x7) * 0.50979561;
-      t[b + 2] = (x4 + x3) * 0.54119611;
-      t[b + 3] = (x0 - x5) * 0.60134488;
-      t[b + 5] = (x0 + x5) * 0.89997619;
-      t[b + 6] = (x4 - x3) * 1.30656302;
-      t[b + 7] = (xt - x7) * 2.56291556;
-    }
-    let y = k;
-    for (let i = 0; i < 7; i++, y += 4 * 18) {
-      g[y] = t[i];
-      g[y + 18] = t[16 + i] + t[24 + i] + t[25 + i];
-      g[y + 36] = t[8 + i] + t[9 + i];
-      g[y + 54] = t[17 + i] + t[24 + i] + t[25 + i];
-    }
-    g[y] = t[7]; g[y + 18] = t[23] + t[31]; g[y + 36] = t[15]; g[y + 54] = t[31];
-  }
-}
-// The synthesis works on minimp3's lins layout with 2 lanes instead of 4: minimp3 offset 4p + lane (lane 0 or 2)
-// is 2p + lane / 2 here, so its row of 64 is 32.
-function synthPair(dst, at, z, p) {
-  let a = (z[p + 14 * 32] - z[p]) * 29;
-  a += (z[p + 1 * 32] + z[p + 13 * 32]) * 213;
-  a += (z[p + 12 * 32] - z[p + 2 * 32]) * 459;
-  a += (z[p + 3 * 32] + z[p + 11 * 32]) * 2037;
-  a += (z[p + 10 * 32] - z[p + 4 * 32]) * 5153;
-  a += (z[p + 5 * 32] + z[p + 9 * 32]) * 6574;
-  a += (z[p + 8 * 32] - z[p + 6 * 32]) * 37489;
-  a += z[p + 7 * 32] * 75038;
-  dst[at] = a;
-  p++;
-  a = z[p + 14 * 32] * 104;
-  a += z[p + 12 * 32] * 1567;
-  a += z[p + 10 * 32] * 9727;
-  a += z[p + 8 * 32] * 64019;
-  a += z[p + 6 * 32] * -9975;
-  a += z[p + 4 * 32] * -45;
-  a += z[p + 2 * 32] * 146;
-  a += z[p] * -5;
-  dst[at + 16] = a;
-}
-function synth(x, xat, dst, at, z, lat) {
-  const zl = lat + 15 * 32;
-  z[zl + 30] = x[xat + 18 * 16]; z[zl + 31] = x[xat];
-  z[zl + 62] = x[xat + 1 + 18 * 16]; z[zl + 63] = x[xat + 1];
-  synthPair(dst, at, z, lat + 30);
-  synthPair(dst, at + 32, z, lat + 30 + 32);
-  let w = 0;
-  for (let i = 14; i >= 0; i--) {
-    z[zl + 2 * i] = x[xat + 18 * (31 - i)];
-    z[zl + 2 * i + 1] = x[xat + 1 + 18 * (31 - i)];
-    z[zl + 2 * (i + 16)] = x[xat + 1 + 18 * (1 + i)];
-    z[zl + 2 * (i - 16) + 1] = x[xat + 18 * (1 + i)];
-    let a0 = 0, a1 = 0, b0 = 0, b1 = 0;
-    for (let k = 0; k < 8; k++) {
-      const w0 = WIN[w++], w1 = WIN[w++], vz = zl + 2 * i - k * 32, vy = zl + 2 * i - (15 - k) * 32;
-      const z0 = z[vz], z1 = z[vz + 1], y0 = z[vy], y1 = z[vy + 1];
-      b0 += z0 * w1 + y0 * w0; b1 += z1 * w1 + y1 * w0;
-      if (k & 1) { a0 += y0 * w1 - z0 * w0; a1 += y1 * w1 - z1 * w0; }
-      else { a0 += z0 * w0 - y0 * w1; a1 += z1 * w0 - y1 * w1; }
-    }
-    dst[at + 15 - i] = a0; dst[at + 17 + i] = b0; dst[at + 47 - i] = a1; dst[at + 49 + i] = b1;
-  }
-}
-// mp3d_synth_granule: 576 samples (in 16-bit units) into PCM, keeping 15 slots of history in state.qmf.
-function synthGranule(state, g) {
-  dct2(g, 18);
-  LINS.set(state.qmf, 0); LINS.fill(0, 15 * 32, 15 * 32 + 18 * 32);
-  for (let i = 0; i < 18; i += 2) synth(g, i, PCM, 32 * i, LINS, 32 * i);
-  state.qmf.set(LINS.subarray(18 * 32, 18 * 32 + 15 * 32));
-}
-// Nearest 16-bit value, ties to even, clipped: FFmpeg's lrintf(x * 32768) with av_clip_int16.
-function s16(v) {
-  if (v >= 32767) return 32767;
-  if (v <= -32768) return -32768;
-  let r = Math.round(v);
-  if (r - v === 0.5 && (r & 1)) r--;
-  return r;
+  else wasm.imdct36(144 * nLongBands, 32 - nLongBands,
+    blockType === 3 ? transition : normal, blockType === 1 ? transition : normal);
 }
 
 // One frame into out at sample offset at (out null: decode only, to carry the state on).
@@ -672,7 +585,7 @@ function decodeFrame(bytes, o, state, out, at, toInt) {
   let have = 0, pos = -1;
   if (mdb >= 0) {
     have = Math.min(state.reservLen, mdb);
-    main.set(state.reserv.subarray(state.reservLen - have, state.reservLen), 0);
+    if (have) main.copyWithin(0, state.end - have, state.end);
     pos = (have - mdb) * 8;                 // negative: the granule data starts before the bytes we have
   } else for (let gr = 0; gr < ngr; gr++) Object.assign(GR[gr], { blockType: 0, mixed: 0, nLong: 22, nShort: 0, sfb: SCF_LONG[sr] });
   main.set(bytes.subarray(start, start + frameBytes), have);
@@ -695,21 +608,18 @@ function decodeFrame(bytes, o, state, out, at, toInt) {
     const nLongBands = g.mixed ? 2 << (mySr === 2 ? 1 : 0) : 0;
     let aaBands = 31;
     if (g.nShort) { aaBands = nLongBands - 1; reorder(GRBUF, nLongBands * 18, g.sfb, g.nLong); }
-    antialias(GRBUF, aaBands);
+    if (aaBands > 0) wasm.alias(aaBands);
     imdctGranule(GRBUF, state.overlap, g.blockType, nLongBands);
-    changeSign(GRBUF);
-    synthGranule(state, GRBUF);
-    if (out) {
-      if (toInt) for (let i = 0; i < 576; i++) out[at + i] = s16(PCM[i]);
-      else for (let i = 0; i < 576; i++) out[at + i] = PCM[i] / 32768;
-    }
+    wasm.synth(+toInt);
+    if (out) out.set(toInt ? pcmI : pcmF, at);
     at += 576;
   }
   // L3_save_reservoir: what follows the last granule's data, at most 511 bytes.
-  let p = pos > 0 ? (pos + 7) >> 3 : 0, remains = total - p;
-  if (remains > MAX_RESERVOIR) { p += remains - MAX_RESERVOIR; remains = MAX_RESERVOIR; }
-  if (remains > 0) state.reserv.set(main.subarray(p, p + remains));
-  state.reservLen = Math.max(0, remains);
+  const p = pos > 0 ? (pos + 7) >> 3 : 0, remains = total - p;
+  // Leave the tail in MAIN. Only the prefix requested by the next
+  // frame needs moving, before its own payload is appended.
+  state.end = total;
+  state.reservLen = Math.max(0, Math.min(MAX_RESERVOIR, remains));
   return at;
 }
 function run(bytes, path, prime, toInt) {
@@ -723,6 +633,7 @@ function run(bytes, path, prime, toInt) {
   const out = toInt ? new Int16Array(info.samples) : new Float64Array(info.samples);
   let at = 0;
   for (const o of info.offsets) at = decodeFrame(bytes, o, state, out, at, toInt);
+  SIDE.buf = null;
   return { info, out, primed, missing: state.missing };
 }
 // A run of frames into 16-bit PCM. prime: the frames just before them in the same stream (or null), decoded first and

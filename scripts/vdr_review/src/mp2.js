@@ -50,9 +50,22 @@ const WINDOW = [
   29, 26, 24, 21, 19, 17, 16, 14, 13, 11, 10, 9, 8, 7, 7, 6,
   5, 5, 4, 4, 3, 3, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1
 ];
-const D = Float64Array.from(WINDOW, (k) => k / 65536);
-const N = new Float64Array(64 * 32);
-for (let i = 0; i < 64; i++) for (let k = 0; k < 32; k++) N[i * 32 + k] = Math.cos((16 + i) * (2 * k + 1) * Math.PI / 64);
+// MIT modifications. The kernel uses one fixed page shared by synchronous calls.
+function kernel() {
+  // Rebuild with node work/build.js. No fetch, dynamic JS, or shared memory.
+  const encoded = /* wasm:base64 */ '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';
+  const code = typeof Uint8Array.fromBase64 === 'function' ? Uint8Array.fromBase64(encoded)
+    : typeof Buffer !== 'undefined' ? Buffer.from(encoded, 'base64')
+    : Uint8Array.from(atob(encoded), c => c.charCodeAt(0));
+  return new WebAssembly.Instance(new WebAssembly.Module(code)).exports;
+}
+const wasm = kernel(), arena = wasm.memory.buffer;
+const D = new Float64Array(arena, 16384, 512), N = new Float64Array(arena, 0, 64 * 32);
+for (let j = 0; j < 512; j++) D[j] = WINDOW[j] / 65536;
+for (let i = 0; i < 64; i++) for (let k = 0; k < 32; k++) N[64 * k + i] = Math.cos((16 + i) * (2 * k + 1) * Math.PI / 64);
+const history = new Float64Array(arena, 20480 + 36 * 512, 15 * 64);
+const S = new Float64Array(arena, 46592, 36 * 30), addresses = new Uint32Array(arena, 55232, 30);
+const blockI = new Int16Array(arena, 55360, 1152), blockF = new Float64Array(arena, 55360, 1152);
 const SCALE = Float64Array.from({ length: 64 }, (_, i) => 2 ** (1 - i / 3));
 const LSF_BITRATES = [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160];
 const LSF_RATES = [22050, 24000, 16000];
@@ -60,7 +73,27 @@ const SBLIMIT = 30;
 const NBAL = Array.from({ length: SBLIMIT }, (_, sb) => sb < 4 ? 4 : sb < 11 ? 3 : 2);
 const LEVELS = { 4: [3, 5, 7, 9, 15, 31, 63, 127, 255, 511, 1023, 2047, 4095, 8191, 16383], 3: [3, 5, 9, 15, 31, 63, 127], 2: [3, 5, 9] };
 const GROUPED = { 3: 5, 5: 7, 9: 10 };
-const bitsOf = (n) => GROUPED[n] || Math.round(Math.log2(n + 1));
+// Expand the three grouped codebooks once. Keep every bit pattern,
+// including unused codes for which the last digit exceeds n - 1.
+const tables = {};
+for (const n of LEVELS[4]) {
+  const group = GROUPED[n], width = group || (32 - Math.clz32(n));
+  const entries = 1 << width;
+  let data = null;
+  if (group) {
+    data = new Float64Array(3 * entries);
+    for (let j = 0; j < entries; j++) {
+      const a = j % n, rem = (j - a) / n, b = rem % n, c = (rem - b) / n;
+      data[3*j] = (2*a - (n-1)) / n;
+      data[3*j+1] = (2*b - (n-1)) / n;
+      data[3*j+2] = (2*c - (n-1)) / n;
+    }
+  } else if (width <= 8) {
+    data = Float64Array.from({length:entries}, (_,j) => (2*j - (n-1)) / n);
+  }
+  tables[n] = {n, width, group, data};
+}
+const allocation = NBAL.map(size => LEVELS[size].map(n => tables[n]));
 const SAMPLES_PER_FRAME = 1152;
 
 // Frame header at offset o, or null when there is no MPEG-2 LSF Layer II frame there.
@@ -88,69 +121,77 @@ function scan(bytes, path) {
   if (!offsets.length || trailing >= 32) throw coreError('mp2.format', { path });
   return { rate: first.rate, bitrate: first.bitrate, frames: offsets.length, samples: offsets.length * SAMPLES_PER_FRAME, offsets, trailing };
 }
-function makeState() { return { v: new Float64Array(1024), pos: 0 }; }
-// One frame into out (Float32Array or Int16Array view) at out offset, continuing the filterbank state.
-function decodeFrame(bytes, o, state, out, at, toInt) {
+// Retain just allocated bands in increasing order. Skipping unallocated
+// bands removes only +/-0 terms from sums that start at +0.
+const bands = new Array(30), scfsi = new Uint8Array(30);
+const scales = new Float64Array(90);
+function decodeFrame(bytes, o, out, at, toInt) {
   const h = header(bytes, o);
   let bit = (o + 4 + (h.crc ? 2 : 0)) * 8;
-  const read = (n) => { let v = 0; for (let i = 0; i < n; i++, bit++) v = (v << 1) | ((bytes[bit >> 3] >> (7 - (bit & 7))) & 1); return v; };
-  const levels = new Int32Array(SBLIMIT), scf = new Uint8Array(SBLIMIT * 3), scfsi = new Uint8Array(SBLIMIT);
-  for (let sb = 0; sb < SBLIMIT; sb++) { const b = read(NBAL[sb]); levels[sb] = b ? LEVELS[NBAL[sb]][b - 1] : 0; }
-  for (let sb = 0; sb < SBLIMIT; sb++) if (levels[sb]) scfsi[sb] = read(2);
+  function read(n) {
+    // Up to 14 bits. Like the bit loop, read through the nominal frame
+    // boundary on corrupt allocations, zero-extending past the input.
+    const p = bit;
+    bit += n;
+    const w = (bytes[p >> 3] << 16) | ((bytes[(p + 8) >> 3] & 255) << 8) | (bytes[(p + 16) >> 3] & 255);
+    return (w >>> (24 - (p & 7) - n)) & ((1 << n) - 1);
+  }
+  let count = 0;
   for (let sb = 0; sb < SBLIMIT; sb++) {
-    if (!levels[sb]) continue;
-    const s = scfsi[sb], a = read(6);
-    if (s === 0) { scf[sb * 3] = a; scf[sb * 3 + 1] = read(6); scf[sb * 3 + 2] = read(6); }
-    else if (s === 1) { scf[sb * 3] = scf[sb * 3 + 1] = a; scf[sb * 3 + 2] = read(6); }
-    else if (s === 2) { scf[sb * 3] = scf[sb * 3 + 1] = scf[sb * 3 + 2] = a; }
-    else { scf[sb * 3] = a; scf[sb * 3 + 1] = scf[sb * 3 + 2] = read(6); }
+    const size = NBAL[sb], b = read(size);
+    if (!b) continue;
+    addresses[count] = sb * 512;
+    bands[count++] = allocation[sb][b - 1];
   }
-  const S = new Float64Array(3 * 32), v = state.v;
+  for (let j = 0; j < count; j++) scfsi[j] = read(2);
+  for (let j = 0; j < count; j++) {
+    const s = scfsi[j], a = SCALE[read(6)];
+    const b = s === 0 || s === 3 ? SCALE[read(6)] : a;
+    scales[j * 3] = a;
+    scales[j * 3 + 1] = b;
+    scales[j * 3 + 2] = s < 2 ? SCALE[read(6)] : b;
+  }
   for (let gr = 0; gr < 12; gr++) {
-    S.fill(0);
-    for (let sb = 0; sb < SBLIMIT; sb++) {
-      const n = levels[sb];
-      if (!n) continue;
-      const f = SCALE[scf[sb * 3 + (gr >> 2)]], g = GROUPED[n];
-      let c0, c1, c2;
-      if (g) { let c = read(g); c0 = c % n; c = (c - c0) / n; c1 = c % n; c2 = (c - c1) / n; }
-      else { const b = bitsOf(n); c0 = read(b); c1 = read(b); c2 = read(b); }
-      S[sb] = (2 * c0 - (n - 1)) / n * f; S[32 + sb] = (2 * c1 - (n - 1)) / n * f; S[64 + sb] = (2 * c2 - (n - 1)) / n * f;
-    }
-    for (let k = 0; k < 3; k++) {
-      // Shift V by 64 (ring buffer), matrix the 32 subband samples into the newest 64, then window 16 taps per output.
-      state.pos = (state.pos + 1024 - 64) & 1023;
-      const p = state.pos;
-      for (let i = 0; i < 64; i++) {
-        let x = 0; const row = i * 32;
-        for (let sb = 0; sb < SBLIMIT; sb++) x += N[row + sb] * S[k * 32 + sb];
-        v[(p + i) & 1023] = x;
-      }
-      for (let j = 0; j < 32; j++) {
-        let y = 0;
-        for (let i = 0; i < 8; i++) {
-          y += v[(p + i * 128 + j) & 1023] * D[i * 64 + j] + v[(p + i * 128 + 96 + j) & 1023] * D[i * 64 + 32 + j];
-        }
-        if (toInt) { const c = Math.max(-1, Math.min(1, y)); out[at++] = Math.round(c * (c < 0 ? 32768 : 32767)); }
-        else out[at++] = y;
+    let p = gr * 90;
+    for (let j = 0; j < count; j++) {
+      const band = bands[j], b = band.width, table = band.data, f = scales[j * 3 + (gr >> 2)];
+      if (band.group) {
+        const k = 3 * read(b);
+        S[p++] = table[k] * f;
+        S[p++] = table[k+1] * f;
+        S[p++] = table[k+2] * f;
+      } else if (table) {
+        S[p++] = table[read(b)] * f;
+        S[p++] = table[read(b)] * f;
+        S[p++] = table[read(b)] * f;
+      } else {
+        const n = band.n;
+        S[p++] = (2 * read(b) - (n - 1)) / n * f;
+        S[p++] = (2 * read(b) - (n - 1)) / n * f;
+        S[p++] = (2 * read(b) - (n - 1)) / n * f;
       }
     }
   }
-  return at;
+  wasm.matrix(addresses.byteOffset + count * 4);
+  wasm.window(+toInt);
+  if (out) out.set(toInt ? blockI : blockF, at);
+  return at + SAMPLES_PER_FRAME;
 }
 // A whole file into 16-bit PCM. prime: the bytes of the previous file's last frame (or null), decoded first and
 // discarded so the filterbank carries on across the join as the recorder's own stream did.
 function decode(bytes, path, prime = null) {
-  const info = scan(bytes, path), state = makeState(), pcm = new Int16Array(info.samples);
-  if (prime && header(prime, 0)?.mono && header(prime, 0).rate === info.rate) decodeFrame(prime, 0, state, new Float64Array(SAMPLES_PER_FRAME), 0, false);
+  const info = scan(bytes, path), pcm = new Int16Array(info.samples);
+  history.fill(0);
+  if (prime && header(prime, 0)?.mono && header(prime, 0).rate === info.rate) decodeFrame(prime, 0, null, 0, false);
   let at = 0;
-  for (const o of info.offsets) at = decodeFrame(bytes, o, state, pcm, at, true);
+  for (const o of info.offsets) at = decodeFrame(bytes, o, pcm, at, true);
   return { pcm, rate: info.rate, frames: info.frames, trailing: info.trailing, primed: !!prime };
 }
 function decodeFloat(bytes, path) {
-  const info = scan(bytes, path), state = makeState(), out = new Float64Array(info.samples);
+  const info = scan(bytes, path), out = new Float64Array(info.samples);
+  history.fill(0);
   let at = 0;
-  for (const o of info.offsets) at = decodeFrame(bytes, o, state, out, at, false);
+  for (const o of info.offsets) at = decodeFrame(bytes, o, out, at, false);
   return out;
 }
 

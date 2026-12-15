@@ -4,12 +4,20 @@ self.onmessage = (e) => {
   if (e.data.locale && self.VDRI18n) {
     try { self.VDRI18n.setLocale(e.data.locale); } catch (_) { /* locale errors must not change decoding */ }
   }
-  const pcm = new Int16Array(total);
+  // MIT. A single record at offset zero already has its own transferable
+  // PCM. Allocate a second buffer only for cropping, mixing or padding.
+  const single = Array.isArray(parts) && parts.length === 1 && parts[0]?.off === 0 &&
+    Number.isSafeInteger(total) && total >= 0 && total <= 0x7fffffff;
+  let pcm = single ? null : new Int16Array(total);
   let done = 0;
   for (const p of parts) {
     const s = G726.decode(new Uint8Array(p.payload), codeSize);
-    const from = Math.max(0, -p.off), to = Math.min(s.length, total - p.off);
-    if (to > from) pcm.set(s.subarray(from, to), p.off + from);
+    if (single && s.length === total) pcm = s;
+    else {
+      if (single) pcm = new Int16Array(total);
+      const from = Math.max(0, -p.off), to = Math.min(s.length, total - p.off);
+      if (to > from) pcm.set(s.subarray(from, to), p.off + from);
+    }
     if (++done % 4 === 0) self.postMessage({ type: 'prog', ch, done, n: parts.length });
   }
   const env = DSP.envelope(pcm, rate);

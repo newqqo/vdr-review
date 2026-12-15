@@ -74,7 +74,8 @@ const SHIFT_FILT = [F([-0.011915, 0.046995, -0.152373, 0.614108, 0.614108, -0.15
 const HP_DEN = { 1: F([1.00000, -1.92683, 0.93071]), 3: F([1.00000, -1.97226, 0.97332]) };
 const HP_NUM = { 1: F([0.96446, -1.92879, 0.96446]), 3: F([0.98645, -1.97277, 0.98645]) };
 // math_approx.h (float): the polynomial cosine used by lsp_to_lpc.
-const C1 = f32(0.9999932946), C2 = f32(-0.4999124376), C3 = f32(0.0414877472), C4 = f32(-0.0012712095);
+// Independent test switches for the alternate cosine and clipping rules.
+const EXACT_COS = false, CLIP_ALL = false;
 
 const NB_FRAME = 160, NB_SUB = 40, NB_ORDER = 10, PITCH_START = 17, PITCH_END = 144;
 const EXC = 2 * PITCH_END + NB_SUB + 6;                // st->exc - st->excBuf
@@ -106,14 +107,55 @@ const WB_MODES = [null, { innov: null, dbl: 0 }, { innov: cb(10, 4, 'hexc_10_32_
   { innov: CB_HIGH, dbl: 0 }, { innov: CB_HIGH, dbl: 1 }];
 const FOLDING_GAIN = f32(0.9);
 
+// MIT additions. Only one synchronous decode runs at a time in a realm.
+// All returned data is separately allocated. No view of the page escapes.
+function kernel() {
+  // Rebuild with node work/build.js. No fetch, dynamic JS, or shared memory.
+  const encoded = /* wasm:base64 */ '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';
+  const code = typeof Uint8Array.fromBase64 === 'function' ? Uint8Array.fromBase64(encoded)
+    : typeof Buffer !== 'undefined' ? Buffer.from(encoded, 'base64')
+    : Uint8Array.from(atob(encoded), c => c.charCodeAt(0));
+  return new WebAssembly.Instance(new WebAssembly.Module(code)).exports;
+}
+const wasm = kernel(), arena = wasm.memory.buffer;
+new Float32Array(arena, 0, 64).set(H0);
+SHIFT_FILT.forEach((row, k) => new Float32Array(arena, 256 + k * 32, 7).set(row));
+const scratch = new Uint8Array(arena, 512, 15872);
+let free;
+function floats(n) {
+  const p = free;
+  free += (n * 4 + 15) & ~15;
+  return new Float32Array(arena, p, n);
+}
+const DOT_GROUP = 4;
+const ALT_MIX = false;
+const clipped = new Int16Array(arena, 3072, 320);
+// Pre-expand the small innovation tables once. Index sign and shape in
+// one operation, retaining +0 for the initial 0 + (-0) case.
+let tableAt = 16384;
+for (const sm of [...NB_MODES, ...WB_MODES]) {
+  const p = sm && sm.innov;
+  if (!p || p.book) continue;
+  p.book = tableAt;
+  p.width = p.bits + p.sign;
+  const src = T[p.table], count = p.size * (1 << p.bits);
+  const shape = new Float32Array(arena, tableAt, count << p.sign);
+  for (let j = 0; j < count; j++) {
+    shape[j] = 0.03125 * src[j];
+    if (p.sign) shape[count + j] = 0 + -0.03125 * src[j];
+  }
+  tableAt += shape.byteLength;
+}
+
 // bits.c: reading past the end sets the overflow flag; reads then return 0 and remaining() is -1.
 function reader(bytes) { return { bytes, pos: 0, end: bytes.length * 8, overflow: false }; }
 function unpack(r, n) {
   if (r.pos + n > r.end) r.overflow = true;
   if (r.overflow) return 0;
-  let d = 0;
-  for (; n > 0; n--, r.pos++) d = (d << 1) | ((r.bytes[r.pos >>> 3] >> (7 - (r.pos & 7))) & 1);
-  return d;
+  const p = r.pos, a = p >>> 3;
+  r.pos += n;
+  // At most eight bits, including the zero-bit pitch field.
+  return (((r.bytes[a] << 8) | (r.bytes[(p + 8) >>> 3] & 255)) >>> (16 - (p & 7) - n)) & ((1 << n) - 1);
 }
 function peek(r) {
   if (r.pos + 1 > r.end) r.overflow = true;
@@ -203,75 +245,37 @@ function speexRand(std, st) {
   return f32(3.4642 * std * f32(randFloat[0] - 1.5));
 }
 function computeRms(x, o, len) {
-  let sum = 0;
-  for (let i = 0; i < len; i++) sum = f32(sum + f32(x[o + i] * x[o + i]));
+  return rmsFromSquares(wasm.squares(x.byteOffset + o * 4, len), len);
+}
+function rmsFromSquares(sum, len) {
   return f32(Math.sqrt(0.1 + f32(sum / len)));
 }
 function innerProd(x, xo, y, yo, len) {
-  let sum = 0;
-  for (let i = 0; i < len; i += 4) {
-    let part = f32(x[xo + i] * y[yo + i]);
-    part = f32(part + f32(x[xo + i + 1] * y[yo + i + 1]));
-    part = f32(part + f32(x[xo + i + 2] * y[yo + i + 2]));
-    part = f32(part + f32(x[xo + i + 3] * y[yo + i + 3]));
-    sum = f32(sum + part);
-  }
-  return sum;
+  return wasm.dot(x.byteOffset + xo * 4, y.byteOffset + yo * 4, len, DOT_GROUP === 8);
 }
 function bwLpc(gamma, inp, out, order) {
   let tmp = gamma;
   for (let i = 0; i < order; i++) { out[i] = tmp * inp[i]; tmp = f32(tmp * gamma); }
 }
 function iirMem16(x, xo, den, y, yo, n, ord, mem) {
-  for (let i = 0; i < n; i++) {
-    const yi = f32(x[xo + i] + mem[0]), nyi = -yi;
-    for (let j = 0; j < ord - 1; j++) mem[j] = mem[j + 1] + f32(den[j] * nyi);
-    mem[ord - 1] = den[ord - 1] * nyi;
-    y[yo + i] = yi;
-  }
+  const filter = ord === 10 ? wasm.iir10 : wasm.iir8;
+  filter(x.byteOffset + 4 * xo, den.byteOffset, y.byteOffset + 4 * yo, n, mem.byteOffset);
 }
 function highpass(y, n, id, mem) {
   const den = HP_DEN[id], num = HP_NUM[id];
-  for (let i = 0; i < n; i++) {
-    const x = y[i], vout = f32(f32(num[0] * x) + mem[0]);
-    mem[0] = f32(mem[1] + f32(num[1] * x)) + f32(-den[1] * vout);
-    mem[1] = f32(num[2] * x) + f32(-den[2] * vout);
-    y[i] = vout;
-  }
+  wasm.hp(y.byteOffset, mem.byteOffset, num[0], num[1], -den[1], -den[2]);
 }
-function spxCos(x) {
-  if (x < 1.5707963268) { x = f32(x * x); return f32(C1 + f32(x * f32(C2 + f32(x * f32(C3 + f32(C4 * x)))))); }
-  x = f32(Math.PI - x); x = f32(x * x);
-  return -f32(C1 + f32(x * f32(C2 + f32(x * f32(C3 + f32(C4 * x))))));
-}
-function lspToLpc(freq, ak, order, wp, xf) {
-  const m = order >> 1;
-  wp.fill(0);
-  let xin1 = 1, xin2 = 1;
-  for (let i = 0; i < order; i++) xf[i] = spxCos(freq[i]);
-  for (let j = 0; j <= order; j++) {
-    for (let i = 0, i2 = 0; i < m; i++, i2 += 2) {
-      const n = 4 * i;
-      const xout1 = f32(f32(xin1 - f32(f32(2 * xf[i2]) * wp[n])) + wp[n + 1]);
-      const xout2 = f32(f32(xin2 - f32(f32(2 * xf[i2 + 1]) * wp[n + 2])) + wp[n + 3]);
-      wp[n + 1] = wp[n]; wp[n + 3] = wp[n + 2]; wp[n] = xin1; wp[n + 2] = xin2;
-      xin1 = xout1; xin2 = xout2;
-    }
-    const xout1 = f32(xin1 + wp[4 * m]), xout2 = f32(xin2 - wp[4 * m + 1]);
-    if (j > 0) ak[j - 1] = f32(xout1 + xout2) * 0.5;
-    wp[4 * m] = xin1; wp[4 * m + 1] = xin2;
-    xin1 = 0; xin2 = 0;
-  }
-}
-function lspInterpolate(oldLsp, newLsp, lsp, len, sub, nbSub, margin) {
-  const tmp = f32(f32(1 + sub) / nbSub), omt = f32(1 - tmp);
-  for (let i = 0; i < len; i++) lsp[i] = f32(omt * oldLsp[i]) + f32(tmp * newLsp[i]);
-  if (lsp[0] < margin) lsp[0] = margin;
-  if (lsp[len - 1] > Math.PI - margin) lsp[len - 1] = Math.PI - margin;
-  for (let i = 1; i < len - 1; i++) {
-    if (lsp[i] < f32(lsp[i - 1] + margin)) lsp[i] = lsp[i - 1] + margin;
-    if (lsp[i] > f32(lsp[i + 1] - margin)) lsp[i] = 0.5 * f32(f32(lsp[i] + lsp[i + 1]) - margin);
-  }
+function lspToLpc(st, order, sub) {
+  const xf = st.xf, ak = st.ak;
+  const run = order === 10 ? wasm.lsp10 : wasm.lsp8;
+  const gain = run(st.oldQlsp.byteOffset, st.qlsp.byteOffset, xf.byteOffset, ak.byteOffset,
+    (1 + sub) * 0.25, CLIP_ALL, EXACT_COS);
+  if (!EXACT_COS) return gain;
+  for (let i = 0; i < order; i++) xf[i] = f32(Math.cos(xf[i]));
+  (order === 10 ? wasm.lpc10 : wasm.lpc8)(xf.byteOffset, ak.byteOffset);
+  let pi = 1;
+  for (let i = 0; i < order; i += 2) pi = f32(pi + f32(ak[i + 1] - ak[i]));
+  return pi;
 }
 // quant_lsp.c: LSP_LINEAR(i) = .25i+.25, LSP_LINEAR_HIGH(i) = .3125i+.75, LSP_DIV_256/512/1024 as literal factors.
 function lspUnquantNb(lsp, r) {
@@ -304,42 +308,22 @@ function lspUnquantHigh(lsp, r) {
   for (let i = 0; i < 8; i++) lsp[i] = lsp[i] + 0.0019531 * T.high_lsp_cdbk2[id * 8 + i];
 }
 // cb_search.c split_cb_shape_sign_unquant (adds to exc) and noise_codebook_unquant.
-function splitCbUnquant(exc, p, r, ind, signs) {
-  const shape = T[p.table];
-  for (let i = 0; i < p.n; i++) { signs[i] = p.sign ? unpack(r, 1) : 0; ind[i] = unpack(r, p.bits); }
-  for (let i = 0; i < p.n; i++) {
-    const s = signs[i] ? -1 : 1;
-    for (let j = 0; j < p.size; j++) exc[p.size * i + j] = exc[p.size * i + j] + s * 0.03125 * shape[ind[i] * p.size + j];
-  }
+function splitCbUnquant(exc, p, r) {
+  const dst = exc.byteOffset, table = p.book, w = p.width;
+  if (p.size === 5) wasm.cb5(dst, table, unpack(r,w), unpack(r,w), unpack(r,w), unpack(r,w),
+    unpack(r,w), unpack(r,w), unpack(r,w), unpack(r,w));
+  else if (p.size === 8) wasm.cb8(dst, table, unpack(r,w), unpack(r,w), unpack(r,w), unpack(r,w), unpack(r,w));
+  else if (p.size === 10) wasm.cb10(dst, table, unpack(r,w), unpack(r,w), unpack(r,w), unpack(r,w));
+  else wasm.cb20(dst, table, unpack(r,w), unpack(r,w));
 }
 // filters.c interp_pitch and multicomb (the perceptual enhancer).
-function interpPitch(exc, eo, interp, io, pitch, len, corr) {
-  for (let i = 0; i < 7; i++) corr[i] = innerProd(exc, eo, exc, eo - pitch - 3 + i, len);
-  for (let i = 0; i < 3; i++) {
-    const sf = SHIFT_FILT[i];
-    for (let j = 0; j < 7; j++) {
-      const i1 = Math.max(0, 3 - j), i2 = Math.min(7, 10 - j);
-      let tmp = 0;
-      for (let k = i1; k < i2; k++) tmp = f32(tmp + f32(sf[k] * corr[j + k - 3]));
-      corr[7 * (i + 1) + j] = tmp;
-    }
-  }
-  let maxi = 0, maxj = 0, maxcorr = corr[0];
-  for (let i = 0; i < 4; i++) for (let j = 0; j < 7; j++) if (corr[7 * i + j] > maxcorr) { maxcorr = corr[7 * i + j]; maxi = i; maxj = j; }
-  const lag = pitch - maxj + 3;
-  for (let i = 0; i < len; i++) {
-    if (maxi > 0) {
-      const sf = SHIFT_FILT[maxi - 1];
-      let tmp = 0;
-      for (let k = 0; k < 7; k++) tmp = f32(tmp + f32(exc[eo + i - lag + k - 3] * sf[k]));
-      interp[io + i] = tmp;
-    } else interp[io + i] = exc[eo + i - lag];
-  }
+function interpPitch(exc, eo, interp, io, pitch) {
+  wasm.interp(exc.byteOffset + eo * 4, interp.byteOffset + io * 4, pitch, DOT_GROUP === 8);
 }
 function multicomb(exc, eo, out, oo, nsf, pitch, maxPitch, combGain, w) {
   const iexc = w.iexc;
-  interpPitch(exc, eo, iexc, 0, pitch, 80, w.corr);
-  interpPitch(exc, eo, iexc, nsf, pitch > maxPitch ? 2 * pitch : -pitch, 80, w.corr);
+  interpPitch(exc, eo, iexc, 0, pitch);
+  interpPitch(exc, eo, iexc, nsf, pitch > maxPitch ? 2 * pitch : -pitch);
   const iexc0Mag = f32(Math.sqrt(f32(1000 + innerProd(iexc, 0, iexc, 0, nsf))));
   const iexc1Mag = f32(Math.sqrt(f32(1000 + innerProd(iexc, nsf, iexc, nsf, nsf))));
   const excMag = f32(Math.sqrt(f32(1 + innerProd(exc, eo, exc, eo, nsf))));
@@ -358,52 +342,32 @@ function multicomb(exc, eo, out, oo, nsf, pitch, maxPitch, combGain, w) {
   let gain0, gain1;
   if (pitch > maxPitch) { gain0 = f32(0.7 * f32(g1 * gg1)); gain1 = f32(0.3 * f32(g2 * gg2)); }
   else { gain0 = f32(0.6 * f32(g1 * gg1)); gain1 = f32(0.6 * f32(g2 * gg2)); }
-  for (let i = 0; i < nsf; i++) out[oo + i] = exc[eo + i] + f32(f32(gain0 * iexc[i]) + f32(gain1 * iexc[i + nsf]));
+  wasm.mix(exc.byteOffset + eo * 4, iexc.byteOffset, out.byteOffset + oo * 4, gain0, gain1, ALT_MIX);
   let newEner = computeRms(out, oo, nsf), oldEner = computeRms(exc, eo, nsf);
   if (oldEner < 1) oldEner = 1;
   if (newEner < 1) newEner = 1;
   if (oldEner > newEner) oldEner = newEner;
   const ngain = f32(oldEner / newEner);
-  for (let i = 0; i < nsf; i++) out[oo + i] = ngain * out[oo + i];
+  wasm.scale(out.byteOffset + oo * 4, ngain, nsf);
 }
 // filters.c qmf_synth with N = 320, M = 64: low band x1 and high band x2 (160 each) into y (320; may be x1's buffer).
-function qmfSynth(x1, x2, y, mem1, mem2, xx1, xx2) {
-  const N2 = 160, M2 = 32;
-  for (let i = 0; i < N2; i++) { xx1[i] = x1[N2 - 1 - i]; xx2[i] = x2[N2 - 1 - i]; }
-  for (let i = 0; i < M2; i++) { xx1[N2 + i] = mem1[2 * i + 1]; xx2[N2 + i] = mem2[2 * i + 1]; }
-  for (let i = 0; i < N2; i += 2) {
-    let y0 = 0, y1 = 0, y2 = 0, y3 = 0, x10 = xx1[N2 - 2 - i], x20 = xx2[N2 - 2 - i];
-    for (let j = 0; j < M2; j += 2) {
-      let a0 = H0[2 * j], a1 = H0[2 * j + 1];
-      const x11 = xx1[N2 - 1 + j - i], x21 = xx2[N2 - 1 + j - i];
-      y0 = f32(y0 + f32(a0 * f32(x11 - x21)));
-      y1 = f32(y1 + f32(a1 * f32(x11 + x21)));
-      y2 = f32(y2 + f32(a0 * f32(x10 - x20)));
-      y3 = f32(y3 + f32(a1 * f32(x10 + x20)));
-      a0 = H0[2 * j + 2]; a1 = H0[2 * j + 3];
-      x10 = xx1[N2 + j - i]; x20 = xx2[N2 + j - i];
-      y0 = f32(y0 + f32(a0 * f32(x10 - x20)));
-      y1 = f32(y1 + f32(a1 * f32(x10 + x20)));
-      y2 = f32(y2 + f32(a0 * f32(x11 - x21)));
-      y3 = f32(y3 + f32(a1 * f32(x11 + x21)));
-    }
-    y[2 * i] = 2 * y0; y[2 * i + 1] = 2 * y1; y[2 * i + 2] = 2 * y2; y[2 * i + 3] = 2 * y3;
-  }
-  for (let i = 0; i < M2; i++) { mem1[2 * i + 1] = xx1[i]; mem2[2 * i + 1] = xx2[i]; }
+function qmfSynth(x1, x2, y) {
+  wasm.qmf(x1.byteOffset, x2.byteOffset, y.byteOffset);
 }
 
 // ---- nb_celp.c: narrowband decoder ----
+function subframes() { return Array.from({length:4}, () => floats(NB_SUB)); }
 function nbState(wideband) {
   return {
-    excBuf: new Float32Array(DEC_BUFFER), oldQlsp: new Float32Array(NB_ORDER), interpQlpc: new Float32Array(NB_ORDER),
-    memSp: new Float32Array(NB_ORDER), memHp: new Float32Array(2), piGain: new Float32Array(4),
+    excBuf: floats(DEC_BUFFER), oldQlsp: floats(NB_ORDER), interpQlpc: floats(NB_ORDER),
+    memSp: floats(NB_ORDER), memHp: floats(2), piGain: floats(4),
     first: 1, seed: 1000, enh: 1, highpass: 1, isWideband: wideband ? 1 : 0, dtx: 0,
-    vocM1: 0, vocM2: 0, vocMean: 0, vocOffset: 0, lastPitch: 40, lastPitchGain: 0, innovSave: null,
+    vocM1: 0, vocM2: 0, vocMean: 0, vocOffset: 0, lastPitch: 40, lastPitchGain: 0,
     // scratch
-    qlsp: new Float32Array(NB_ORDER), interpQlsp: new Float32Array(NB_ORDER), ak: new Float32Array(NB_ORDER),
-    lpc: new Float32Array(NB_ORDER), innov: new Float32Array(NB_SUB), innov2: new Float32Array(NB_SUB),
-    exc32: new Float32Array(NB_SUB), gain: new Float32Array(3), ind: new Int32Array(8), signs: new Int32Array(8),
-    wp: new Float32Array(22), xf: new Float32Array(NB_ORDER), iexc: new Float32Array(160), corr: new Float32Array(28)
+    qlsp: floats(NB_ORDER), ak: floats(NB_ORDER),
+    lpc: floats(NB_ORDER), innov: subframes(), innov2: floats(NB_SUB),
+    exc32: floats(NB_SUB), gain: floats(3),
+    xf: floats(NB_ORDER), iexc: floats(160)
   };
 }
 // One narrowband frame into out[0..160). Returns 0, END/TERMINATOR (no frame) or CORRUPT.
@@ -413,6 +377,7 @@ function nbDecode(st, r, out) {
   const xb = st.excBuf;
   xb.copyWithin(0, NB_FRAME, DEC_BUFFER);
   if (m === 0) {
+    if (st.isWideband) for (const block of st.innov) block.fill(0);
     // Null mode: noise at the previous excitation's level through the bandwidth-expanded previous filter.
     bwLpc(f32(0.93), st.interpQlpc, st.lpc, NB_ORDER);
     const g = computeRms(xb, EXC, NB_FRAME);
@@ -421,7 +386,7 @@ function nbDecode(st, r, out) {
     iirMem16(xb, EXC, st.lpc, out, 0, NB_FRAME, NB_ORDER, st.memSp);
     return 0;
   }
-  const sm = NB_MODES[m], qlsp = st.qlsp, exc32 = st.exc32, innov = st.innov, gain = st.gain;
+  const sm = NB_MODES[m], qlsp = st.qlsp, exc32 = st.exc32, gain = st.gain;
   if (sm.lsp === 'nb') lspUnquantNb(qlsp, r); else lspUnquantLbr(qlsp, r);
   if (st.first) st.oldQlsp.set(qlsp);
   let olPitch = 0, olPitchCoef = 0;
@@ -454,15 +419,9 @@ function nbDecode(st, r, out) {
       pitch = unpack(r, p.pitchBits) + pitMin;
       const gi = unpack(r, p.gainBits);
       for (let k = 0; k < 3; k++) gain[k] = 0.015625 * cdbk[gi * 4 + k] + 0.5;
-      exc32.fill(0);
-      for (let i = 0; i < 3; i++) {
-        const pp = pitch + 1 - i, g = gain[2 - i], tmp1 = Math.min(NB_SUB, pp), tmp3 = Math.min(NB_SUB, pp + pitch);
-        for (let j = 0; j < tmp1; j++) exc32[j] = exc32[j] + f32(g * xb[e + j - pp]);
-        for (let j = tmp1; j < tmp3; j++) exc32[j] = exc32[j] + f32(g * xb[e + j - pp - pitch]);
-      }
+      wasm.predict(xb.byteOffset + e * 4, exc32.byteOffset, pitch, gain.byteOffset);
     }
-    // sanitize_values32 to +-32000 (NaN to 0)
-    for (let i = 0; i < NB_SUB; i++) {
+    if (sm.forced) for (let i = 0; i < NB_SUB; i++) {
       const v = exc32[i];
       if (!(v >= -32000 && v <= 32000)) exc32[i] = v < -32000 ? -32000 : v > 32000 ? 32000 : 0;
     }
@@ -476,22 +435,21 @@ function nbDecode(st, r, out) {
       bestPitch = pitch;
       if (tmp > bestPitchGain) bestPitchGain = tmp;
     }
-    // Innovation
-    innov.fill(0);
+    // Keep each subframe in its own slot for possible high-band folding.
+    const innov = st.innov[sub];
     let ener = olGain;
     if (sm.subGain === 3) ener = f32(SCAL3[unpack(r, 3)] * olGain);
     else if (sm.subGain === 1) ener = f32(SCAL1[unpack(r, 1)] * olGain);
-    if (sm.innov) splitCbUnquant(innov, sm.innov, r, st.ind, st.signs);
+    if (sm.innov) splitCbUnquant(innov, sm.innov, r);
     else for (let i = 0; i < NB_SUB; i++) innov[i] = speexRand(1, st);
-    for (let i = 0; i < NB_SUB; i++) innov[i] = ener * innov[i];
     if (sm.dbl) {
+      wasm.scale(innov.byteOffset, ener, NB_SUB);
       const innov2 = st.innov2, s2 = f32(f32(0.454545) * ener);
       innov2.fill(0);
-      splitCbUnquant(innov2, sm.innov, r, st.ind, st.signs);
+      splitCbUnquant(innov2, sm.innov, r);
       for (let i = 0; i < NB_SUB; i++) { innov2[i] = s2 * innov2[i]; innov[i] = innov[i] + innov2[i]; }
     }
-    for (let i = 0; i < NB_SUB; i++) xb[e + i] = exc32[i] + innov[i];
-    if (st.innovSave) st.innovSave.set(innov, offset);
+    wasm.addInnovation(xb.byteOffset + e * 4, exc32.byteOffset, innov.byteOffset, sm.dbl ? 1 : ener);
     if (m === 1) {
       // Vocoder mode
       let g = f32(1.5 * f32(olPitchCoef - f32(0.2)));
@@ -520,12 +478,9 @@ function nbDecode(st, r, out) {
     multicomb(xb, EXC + NB_SUB, out, 2 * NB_SUB, 2 * NB_SUB, bestPitch, 40, sm.comb, st);
   } else for (let i = 0; i < NB_FRAME; i++) out[i] = xb[EXC - NB_SUB + i];
   // Synthesis, one sub-frame behind the excitation (the filter of the previous sub-frame).
-  const ak = st.ak, margin = f32(0.002);
+  const ak = st.ak;
   for (let sub = 0; sub < 4; sub++) {
-    lspInterpolate(st.oldQlsp, qlsp, st.interpQlsp, NB_ORDER, sub, 4, margin);
-    lspToLpc(st.interpQlsp, ak, NB_ORDER, st.wp, st.xf);
-    let piG = 1;
-    for (let i = 0; i < NB_ORDER; i += 2) piG = f32(piG + f32(ak[i + 1] - ak[i]));
+    const piG = lspToLpc(st, NB_ORDER, sub);
     st.piGain[sub] = piG;
     iirMem16(out, NB_SUB * sub, st.interpQlpc, out, NB_SUB * sub, NB_SUB, NB_ORDER, st.memSp);
     st.interpQlpc.set(ak);
@@ -541,23 +496,17 @@ function nbDecode(st, r, out) {
 // ---- sb_celp.c: wideband decoder (narrowband low band + high band, QMF synthesis) ----
 function sbState() {
   return {
-    nb: nbState(true), lowInnov: new Float32Array(NB_FRAME), hi: new Float32Array(NB_FRAME),
-    g0Mem: new Float32Array(64), g1Mem: new Float32Array(64), excBuf: new Float32Array(NB_SUB),
-    oldQlsp: new Float32Array(SB_ORDER), interpQlpc: new Float32Array(SB_ORDER), memSp: new Float32Array(2 * SB_ORDER),
+    nb: nbState(true), hi: floats(NB_FRAME),
+    oldQlsp: floats(SB_ORDER), interpQlpc: floats(SB_ORDER), memSp: floats(2 * SB_ORDER),
     first: 1, seed: 1000, lastEner: 0,
     // scratch
-    qlsp: new Float32Array(SB_ORDER), interpQlsp: new Float32Array(SB_ORDER), ak: new Float32Array(SB_ORDER),
-    exc: new Float32Array(NB_SUB), innov2: new Float32Array(NB_SUB), lowExcRms: new Float32Array(4),
-    ind: new Int32Array(8), signs: new Int32Array(8), wp: new Float32Array(18), xf: new Float32Array(SB_ORDER),
-    xx1: new Float32Array(192), xx2: new Float32Array(192)
+    qlsp: floats(SB_ORDER), ak: floats(SB_ORDER),
+    exc: subframes(), innov2: floats(NB_SUB), lowExcRms: floats(4),
+    xf: floats(SB_ORDER)
   };
 }
 function sbDecode(st, r, out) {
-  const nb = st.nb, hi = st.hi, low = st.lowInnov;
-  // The low band saves its innovation for spectral folding. In C this is the caller's output buffer, which keeps stale
-  // samples when the low band is in null mode; here it is cleared instead.
-  low.fill(0);
-  nb.innovSave = low;
+  const nb = st.nb, hi = st.hi;
   const ret = nbDecode(nb, r, out);
   if (ret) return ret;
   let id = 0;
@@ -566,62 +515,70 @@ function sbDecode(st, r, out) {
   if (!WB_MODES[id]) {
     st.first = 1;
     if (nb.dtx) {
+      // The last excitation level is used only on this path. The four
+      // original subframes are still available, even through repeated DTX.
+      if (st.lastEner === null) {
+        let sum = 0;
+        for (const x of st.exc) {
+          const rms = computeRms(x, 0, NB_SUB);
+          sum = f32(sum + f32(f32(rms * rms) / 4));
+        }
+        st.lastEner = f32(Math.sqrt(sum));
+      }
       // sb_decode_lost with dtx: noise at the last high-band excitation level
       for (let i = 0; i < NB_FRAME; i++) hi[i] = speexRand(st.lastEner, st);
     } else hi.fill(f32(1e-15));
     iirMem16(hi, 0, st.interpQlpc, hi, 0, NB_FRAME, SB_ORDER, st.memSp);
-    qmfSynth(out, hi, out, st.g0Mem, st.g1Mem, st.xx1, st.xx2);
+    qmfSynth(out, hi, out);
     return 0;
   }
-  const sm = WB_MODES[id], qlsp = st.qlsp, ak = st.ak, exc = st.exc;
-  for (let i = 0; i < 4; i++) st.lowExcRms[i] = computeRms(nb.excBuf, EXC + NB_SUB * i, NB_SUB);
+  const sm = WB_MODES[id], qlsp = st.qlsp, ak = st.ak;
+  if (sm.innov) {
+    wasm.lowSquares(nb.excBuf.byteOffset + 4 * EXC, st.lowExcRms.byteOffset);
+    for (let i = 0; i < 4; i++) st.lowExcRms[i] = rmsFromSquares(st.lowExcRms[i], NB_SUB);
+  }
   lspUnquantHigh(qlsp, r);
   if (st.first) st.oldQlsp.set(qlsp);
-  let excEnerSum = 0;
-  const margin = f32(0.05);
   for (let sub = 0; sub < 4; sub++) {
-    const offset = NB_SUB * sub;
-    lspInterpolate(st.oldQlsp, qlsp, st.interpQlsp, SB_ORDER, sub, 4, margin);
-    lspToLpc(st.interpQlsp, ak, SB_ORDER, st.wp, st.xf);
-    let rh = 1;
-    for (let i = 0; i < SB_ORDER; i += 2) rh = f32(rh + f32(ak[i + 1] - ak[i]));
+    const offset = NB_SUB * sub, exc = st.exc[sub];
+    const rh = lspToLpc(st, SB_ORDER, sub);
     const filterRatio = f32((nb.piGain[sub] + 0.01) / (rh + 0.01));
-    exc.fill(0);
     if (!sm.innov) {
+      const low = nb.innov[sub];
       let g = f32(Math.exp(f32(0.125 * (unpack(r, 5) - 10))));
       g = f32(g / filterRatio);
       for (let i = 0; i < NB_SUB; i += 2) {
-        exc[i] = f32(FOLDING_GAIN * low[offset + i]) * g;
-        exc[i + 1] = -f32(f32(FOLDING_GAIN * low[offset + i + 1]) * g);
+        exc[i] = f32(FOLDING_GAIN * low[i]) * g;
+        exc[i + 1] = -f32(f32(FOLDING_GAIN * low[i + 1]) * g);
       }
     } else {
       const gc = f32(0.87360 * GC_BOUND[unpack(r, 4)]);
       const scale = f32(f32(gc * st.lowExcRms[sub]) / filterRatio);
-      splitCbUnquant(exc, sm.innov, r, st.ind, st.signs);
-      for (let i = 0; i < NB_SUB; i++) exc[i] = scale * exc[i];
+      splitCbUnquant(exc, sm.innov, r);
+      wasm.scale(exc.byteOffset, scale, NB_SUB);
       if (sm.dbl) {
         const innov2 = st.innov2, s2 = f32(f32(0.4) * scale);
         innov2.fill(0);
-        splitCbUnquant(innov2, sm.innov, r, st.ind, st.signs);
+        splitCbUnquant(innov2, sm.innov, r);
         for (let i = 0; i < NB_SUB; i++) { innov2[i] = s2 * innov2[i]; exc[i] = exc[i] + innov2[i]; }
       }
     }
-    iirMem16(st.excBuf, 0, st.interpQlpc, hi, offset, NB_SUB, SB_ORDER, st.memSp);
-    st.excBuf.set(exc);
+    // Slot 3 still holds the previous frame's last subframe at sub=0.
+    iirMem16(st.exc[(sub + 3) & 3], 0, st.interpQlpc, hi, offset, NB_SUB, SB_ORDER, st.memSp);
     st.interpQlpc.set(ak);
-    const rms = computeRms(st.excBuf, 0, NB_SUB);
-    excEnerSum = f32(excEnerSum + f32(f32(rms * rms) / 4));
   }
-  st.lastEner = f32(Math.sqrt(excEnerSum));
-  qmfSynth(out, hi, out, st.g0Mem, st.g1Mem, st.xx1, st.xx2);
+  st.lastEner = null;
+  qmfSynth(out, hi, out);
   st.oldQlsp.set(qlsp);
   st.first = 0;
   return 0;
 }
 
 function decoder(wideband) {
+  scratch.fill(0);
+  free = 4096;
   const st = wideband ? sbState() : nbState(false), size = wideband ? 2 * NB_FRAME : NB_FRAME;
-  const out = new Float32Array(size), r = reader(new Uint8Array(0));
+  const out = floats(size), r = reader(new Uint8Array(0));
   return {
     size, out, st,
     // Decodes the frame whose header loop starts at bit offset start of bytes into out.
@@ -682,14 +639,13 @@ function lcgSkip(seed, n) {
 // A whole file into 16-bit PCM, rounded and clipped as speex_decode_int does. prev: the previous file's bytes (or null).
 function decode(bytes, path, prev = null) {
   const info = scan(bytes, path), dec = decoder(info.wideband), pcm = new Int16Array(info.samples);
-  const primed = prime(dec, prev, info.wideband, path);
+  const primed = prime(dec, prev, info.wideband, path), block = clipped.subarray(0, dec.size);
   let at = 0;
   for (const start of info.bitOffsets) {
     const out = dec.frame(bytes, start, path);
-    for (let i = 0; i < dec.size; i++) {
-      const x = out[i];
-      pcm[at++] = x > 32767 ? 32767 : x < -32768 ? -32768 : Math.floor(0.5 + x);
-    }
+    wasm.clip(out.byteOffset, dec.size);
+    pcm.set(block, at);
+    at += dec.size;
   }
   return { pcm, rate: info.rate, frames: info.frames, primed };
 }

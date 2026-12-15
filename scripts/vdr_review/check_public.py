@@ -29,6 +29,7 @@ ALLOWED = (
     "scripts/vdr_review/*.py", "scripts/vdr_review/*.md", "scripts/vdr_review/requirements-test.txt",
     "scripts/vdr_review/VERSION",
     "scripts/vdr_review/src/*.html", "scripts/vdr_review/src/*.js",
+    "scripts/vdr_review/wasm/*.js",
     "scripts/vdr_review/vendor/leaflet/LICENSE",
     "scripts/vdr_review/vendor/speex/COPYING",
     "scripts/vdr_review/vendor/speex/NOTICE.md",

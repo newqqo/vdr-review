@@ -33,130 +33,80 @@
     }
   ];
 
-  // A zero or all-ones mask applies the sign without creating negative zero.
-  function withSign(magnitude, signSource) {
-    const mask = signSource >> 31;
-    return (magnitude ^ mask) - mask;
+  // MIT. The history and the weight contribute disjoint fraction fields
+  // to a 16-bit index. Addition sums their powers and XORs their signs
+  // modulo 65536. The largest combined exponent is 28, so no carry can
+  // reach the sign bit. Store the final signed, wrapped products once.
+  function kernel() {
+    // Rebuild with node work/build.js. No fetch, dynamic JS, or shared memory.
+    const encoded = /* wasm:base64 */ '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';
+    const code = typeof Uint8Array.fromBase64 === 'function' ? Uint8Array.fromBase64(encoded)
+      : typeof Buffer !== 'undefined' ? Buffer.from(encoded, 'base64')
+      : Uint8Array.from(atob(encoded), c => c.charCodeAt(0));
+    return new WebAssembly.Instance(new WebAssembly.Module(code)).exports;
   }
-
-  // 4.2.6 FLOATA, FLOATB. Store the sign at bit 31 for direct comparison.
-  // Bit 5 of the normalized mantissa is always set, even for zero.
-  function historyWord(magnitude, signSource) {
-    const power = 32 - Math.clz32(magnitude);
-    const fraction = 32 | ((magnitude << 6) >> power);
-    return (signSource & 0x80000000) | (power << 6) | fraction;
+  const wasm = kernel(), arena = wasm.memory.buffer;
+  const products = new Int16Array(arena, 0, 65536), weights = new Uint16Array(arena, 131072, 16384);
+  const history = new Uint16Array(arena, 163840, 65536), antiLog = new Int32Array(arena, 294912, 4096);
+  const codes = new Int32Array(arena, 311296, 32), state = new Int32Array(arena, 311424, 23);
+  const input = new Uint8Array(arena, 311552, 2560), block = new Int16Array(arena, 314112, 4096);
+  for (let x = 0; x < 32768; x++) {
+    const power = 32 - Math.clz32(x);
+    history[x] = (power << 10) | (((x << 6) >> power) & 31);
+    const a = 32 + ((x >> 5) & 31), b = 32 + (x & 31);
+    const product = ((a * b + 48) >> 4) << 9;
+    const value = product >> (28 - (x >> 10));
+    products[x] = value; products[32768 + x] = -value;
   }
-
-  // 4.2.6 FMULT. The combined exponent is at most 28, so moving the
-  // binary point two places further left avoids a negative shift count.
-  function contribution(weight, history) {
-    const size = Math.abs(weight >> 2) & 8191;
-    const power = 32 - Math.clz32(size);
-    const fraction = 32 | ((size << 6) >> power);
-    const product = (fraction * (history & 63) + 48) >> 4;
-    const shift = 28 - power - ((history >> 6) & 15);
-    const value = (product << 9) >> shift;
-    // Narrow only after applying the sign to the full product.
-    return withSign(value, weight ^ history) << 16 >> 16;
+  // The discarded low two bits of a weight never affect its contribution.
+  for (let j = 0; j < 65536; j += 4) {
+    const w = j << 16 >> 16, h = history[Math.abs(w >> 2) & 8191];
+    const index = (j & 32768) | (h & 31744) | ((h & 31) << 5);
+    weights[j >> 2] = index;
   }
+  // Index by the complete signed sample, including the -32768 case.
+  for (let x = 32768; x < 65536; x++) history[x] = history[(-x) & 32767] | 32768;
+  for (let log = 0; log < 2048; log++) {
+    const x = ((128 + (log & 127)) << 7) >> (14 - (log >> 7));
+    antiLog[2048 + log] = (history[x] << 16) | x;
+  }
+  const params = profiles.map(({ levels, targets, activity }) => {
+    const count = levels.length;
+    return Int32Array.from({length:2*count}, (_, word) => {
+      const neg = word >= count, k = neg ? 2*count - 1 - word : word;
+      return (targets[k] << 16) | (neg << 15) | (activity[k] << 12) | (2048 + levels[k]);
+    });
+  });
 
   function decode(bytes, codeSize = 3) {
     if (!Number.isInteger(codeSize) || codeSize < 2 || codeSize > 5) {
       throw new RangeError("G.726 code size must be 2, 3, 4 or 5");
     }
-    const { levels, targets, activity } = profiles[codeSize - 2];
-    const wordShift = 32 - codeSize;
     const pcm = new Int16Array(Math.floor(bytes.length * 8 / codeSize));
-    let offset = 0, bits = 0, pending = 0;
-
-    // Table 6 reset values. A stored floating-point zero has mantissa 32.
-    const weights = new Int16Array(6);
-    const errors = new Int32Array(6).fill(32);
-    let nearPole = 0, farPole = 0, recent = 32, older = 32;
-    let lastSign = 1, priorSign = 1;
-    let fast = 544, slow = 34816, speed = 0, shortAvg = 0, longAvg = 0;
-
-    for (let n = 0; n < pcm.length; n++) {
-      // Keep unread bits left-aligned. Sign extension lets a bitwise
-      // complement fold the negative codes onto their positive partners.
-      if (bits < codeSize) {
-        pending |= bytes[offset++] << (24 - bits);
-        bits += 8;
+    codes.set(params[codeSize - 2]);
+    state.fill(0);
+    // The first 16 slots use implicit mantissa 32 for zero histories.
+    // Then signs, fast/slow adaptation and the three zero accumulators.
+    state[16] = state[17] = 1;
+    state[18] = 544; state[19] = 34816;
+    // 4096 samples end at a byte boundary at every supported rate.
+    const step = block.length / 8 * codeSize;
+    for (let at = 0, p = 0; at < pcm.length; at += block.length, p += step) {
+      const n = Math.min(block.length, pcm.length - at);
+      if (bytes instanceof Uint8Array) input.set(bytes.subarray(p, p + step));
+      else {
+        // The original reader ORs into any pending bits before it
+        // extracts a code. Preserve that detail for signed or wider
+        // array elements, whose high bits can reach the preceding byte.
+        const end = Math.min(step, bytes.length - p);
+        for (let j = 0; j < end; j++) {
+          const value = bytes[p + j] | 0, held = (8 * j) % codeSize;
+          if (held) input[j - 1] |= (value >> 8) & ((1 << held) - 1);
+          input[j] = value;
+        }
       }
-      const word = pending >> wordShift;
-      pending <<= codeSize;
-      bits -= codeSize;
-      const index = word ^ (word >> 31);
-
-      // 4.2.4 MIX, 4.2.5 LIMA. Retain the low six bits of the slow term.
-      const base = slow >> 6;
-      const blend = Math.min(64, speed >> 2);
-      const scale = (slow + (fast - base) * blend) >> 6;
-
-      // 4.2.3 RECONST, ADDA, ANTILOG. Keep the sign even for zero magnitude.
-      const log = levels[index] + (scale >> 2);
-      const magnitude = log < 0 ? 0 : ((128 + (log & 127)) << 7) >> (14 - (log >> 7));
-      const difference = withSign(magnitude, word);
-
-      // 4.2.7 TRANS uses the delayed tone decision and slow scale.
-      let transition = false;
-      if (farPole < -11776) {
-        const whole = slow >> 15;
-        const limit = whole > 9 ? 31 << 10 : (32 + ((slow >> 10) & 31)) << whole;
-        transition = magnitude > ((3 * limit) >> 2);
-      }
-
-      // 4.2.6 ACCUM, XOR, UPB, TRIGB. Use each old pair before replacing it.
-      let partial = 0;
-      let incoming = historyWord(magnitude, word);
-      const push = magnitude ? 128 : 0;
-      for (let tap = 0; tap < 6; tap++) {
-        const weight = weights[tap];
-        const delayed = errors[tap];
-        partial += contribution(weight, delayed);
-        const gain = withSign(push, word ^ delayed);
-        // The reference uses 1/256 leakage at all four rates.
-        weights[tap] = transition ? 0 : weight - (weight >> 8) + gain;
-        errors[tap] = incoming;
-        incoming = delayed;
-      }
-      const total = partial + contribution(nearPole, recent) + contribution(farPole, older);
-
-      // 4.2.6 ADDB, ADDC. Halve the wide sums, then narrow after addition.
-      const sample = ((total >> 1) + difference) << 16 >> 16;
-      const errorSum = ((partial >> 1) + difference) << 16 >> 16;
-      older = recent;
-      recent = historyWord(Math.abs(sample) & 32767, sample);
-
-      // Linear output replaces 4.2.8. Limit at +/-65535 BEFORE Int16 wrapping.
-      pcm[n] = Math.max(-65535, Math.min(65535, sample * 4));
-
-      // 4.2.6 UPA2, LIMC, UPA1, LIMD. The new far pole bounds the near pole.
-      const direction = (errorSum >> 31) | 1;
-      const match = direction * lastSign;
-      const coupling = Math.max(-8191, Math.min(8191, nearPole));
-      const farGain = direction * priorSign * 128 + ((-match * coupling) >> 5);
-      farPole += (errorSum ? farGain : 0) - (farPole >> 7);
-      farPole = Math.max(-12288, Math.min(12288, farPole));
-      const bound = 15360 - farPole;
-      nearPole += (errorSum ? match * 192 : 0) - (nearPole >> 8);
-      nearPole = Math.max(-bound, Math.min(bound, nearPole));
-      if (transition) nearPole = farPole = 0;
-      priorSign = lastSign;
-      lastSign = direction;
-
-      // 4.2.4 FUNCTW, FILTD, LIMB, FILTE.
-      fast = scale + (((targets[index] << 5) - scale) >> 5);
-      fast = Math.max(544, Math.min(5120, fast));
-      slow += fast + (-slow >> 6);
-
-      // 4.2.5 FUNCTF, FILTA-C, SUBTC, TRIGA and 4.2.7 TONE.
-      const strength = activity[index];
-      shortAvg += ((strength << 9) - shortAvg) >> 5;
-      longAvg += ((strength << 11) - longAvg) >> 7;
-      const stable = Math.abs((shortAvg << 2) - longAvg) < (longAvg >> 3);
-      const target = scale >= 1536 && stable && farPole >= -11776 ? 0 : 512;
-      speed = transition ? 256 : speed + ((target - speed) >> 4);
+      wasm.decode(codeSize, n);
+      pcm.set(n === block.length ? block : block.subarray(0, n), at);
     }
     return pcm;
   }
