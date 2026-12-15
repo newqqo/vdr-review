@@ -20,7 +20,7 @@ function coreError(key, params = {}) {
   error.i18nKey = 'core.' + key; error.i18nParams = { ...params };
   return error;
 }
-const g7221 = () => root.VDRG7221 || (typeof module !== 'undefined' && module.exports ? (() => { try { return require('./g7221.js'); } catch (e) { return null; } })() : null);
+const g7221 = () => root.VDRG7221 || (typeof module !== 'undefined' && module.exports ? require('./g7221.js') : null);
 
 const FOLDER_RE = /^(\d{4})-(\d{2})-(\d{2})-(\d{2})-(\d{2})$/;
 const AUDIO_RE = /^(\d{1,2})\.itu$/i, NMEA_RE = /^m(\d{2})\.txt$/i, PCM_RE = /^(\d{1,2})\.wav$/i, CONFIG_RE = /^sys\.ini$/i;
@@ -73,11 +73,9 @@ function parseWave(bytes, path = '') {
   }
   return { dataAt: data.at, blocks, good, goodCount, trailing: bytes.length - data.at - data.len };
 }
-// 一檔解碼：G.722.1 音框依序解；不是音框的區塊當作遺失（參考解碼器的補法：補前一框一次，之後趨近靜音）。輸出清除最低 2 位元（14 位元）。
+// 一檔解碼：G.722.1 音框依序解；不是音框的區塊當作遺失（G.722.1 建議書 4.6 的補法：重用前一框的係數一次，連續遺失就是靜音）。輸出清除最低 2 位元（14 位元）。
 function decode(bytes, path = '') {
-  const G = g7221();
-  if (!G) throw coreError('itu.noDecoder');
-  const w = parseWave(bytes, path), dec = G.decoder({ bitRate: BIT_RATE, wordOrder: 'le', conceal: false });
+  const w = parseWave(bytes, path), dec = g7221().decoder({ bitRate: BIT_RATE, wordOrder: 'le' });
   const pcm = new Int16Array(w.blocks * SAMPLES);
   let errors = 0;
   for (let k = 0; k < w.blocks; k++) {
@@ -220,7 +218,7 @@ async function indexEntries(entries, onProgress, options = {}) {
   return { audio, logs, screens: [], unsupportedLogs: [], skipped, reused, channelInfo, ituFiles,
     itu: { minutes, files: { audio: audioFiles.length, nmea: logs.length, pcm_copies: Object.values(pcm).reduce((a, b) => a + b, 0) },
       alignment, config, not_audio_files: notAudio, partly_not_audio_files: partly, short_files: short,
-      erased_blocks: Object.values(audio).flat().reduce((n, f) => n + f.erasedBlocks, 0), decoder: !!g7221(),
+      erased_blocks: Object.values(audio).flat().reduce((n, f) => n + f.erasedBlocks, 0),
       frame_check: 'block header 00 7D 00 00 00 50' } };
 }
 

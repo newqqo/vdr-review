@@ -9,14 +9,12 @@ N.wav PCM copy, and <root>/sys.ini.
 
 Features exercised: channels 1, 2 and 4; channel 4's file of minute 2 is one second short (the next file starts a new
 run); minute 4's files are counting numbers from the first byte (not audio, not used); channel 2's file of minute 1
-has 10 blocks with another header (played as silence). Frames come from tests/g7221_encoder.js when it is present
-(a test-only port of the ITU-T reference encoder, not in the repository); otherwise they are seeded random bytes,
-which index the same way but do not decode to tones.
+has 10 blocks with another header (played as silence). Frames come from tests/g7221_encoder.js (the test-only
+encoder written with src/g7221.js), which needs node.
 """
 from __future__ import annotations
 
 import json
-import random
 import shutil
 import struct
 import subprocess
@@ -59,18 +57,17 @@ def blocks_of(ch: int, minute: int) -> int:
 
 
 def frames_for(ch: int, total: int) -> bytes:
-    """`total` G.722.1 frames (low byte first) of the channel's tone, or seeded random bytes without the encoder."""
+    """`total` G.722.1 frames (low byte first) of the channel's tone."""
     node = shutil.which("node")
-    if node and ENCODER.is_file():
-        code = (f"const E=require({json.dumps(ENCODER.as_posix())});const n={total * FRAME_SAMPLES},x=new Int16Array(n);"
-                f"for(let i=0;i<n;i++){{const t=i/{RATE};x[i]=Math.round(9000*Math.sin(2*Math.PI*{TONES[ch]}*t)*(0.55+0.45*Math.sin(2*Math.PI*0.37*t)));}}"
-                "process.stdout.write(Buffer.from(E.encode(x,{bitRate:32000,wordOrder:'le'})));")
-        data = subprocess.run([node, "-e", code], check=True, capture_output=True).stdout
-        if len(data) != total * FRAME_BYTES:
-            raise RuntimeError("unexpected frame count from the test encoder")
-        return data
-    rng = random.Random(ch)
-    return bytes(rng.getrandbits(8) for _ in range(total * FRAME_BYTES))
+    if not node:
+        raise RuntimeError("node is required to encode the G.722.1 frames")
+    code = (f"const E=require({json.dumps(ENCODER.as_posix())});const n={total * FRAME_SAMPLES},x=new Int16Array(n);"
+            f"for(let i=0;i<n;i++){{const t=i/{RATE};x[i]=Math.round(9000*Math.sin(2*Math.PI*{TONES[ch]}*t)*(0.55+0.45*Math.sin(2*Math.PI*0.37*t)));}}"
+            "process.stdout.write(Buffer.from(E.encode(x,{bitRate:32000,wordOrder:'le'})));")
+    data = subprocess.run([node, "-e", code], check=True, capture_output=True).stdout
+    if len(data) != total * FRAME_BYTES:
+        raise RuntimeError("unexpected frame count from the test encoder")
+    return data
 
 
 def wave(frames: bytes, odd: range | None = None) -> bytes:

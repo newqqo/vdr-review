@@ -36,7 +36,7 @@ ALLOWED = (
     "scripts/vdr_review/vendor/speex/NOTICE.md",
     "scripts/vdr_review/vendor/leaflet/leaflet.css",
     "scripts/vdr_review/vendor/leaflet/leaflet.js",
-    "tests/test_vdr_*.py",
+    "tests/test_vdr_*.py", "tests/g7221_encoder.js",
 )
 RULES = (
     ("local path", re.compile(r"(?i)\b[a-z]:[\\/]+(?:users|documents and settings)[\\/]|(?<![\w.])/(?:Users|home)/[^/\s'\"]+/")),

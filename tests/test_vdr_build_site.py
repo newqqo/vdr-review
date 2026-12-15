@@ -60,10 +60,7 @@ def test_malformed_version_stops_the_build(tmp_path, monkeypatch, value):
 
 def test_build_info_is_an_object_embedded_in_the_html():
     info = BUILD.build_info()
-    # local_modules names the optional modules built in, only in a local build that has them (never in the repository).
-    local = BUILD.optional_modules()
-    assert set(info) == {"version", "commit", "source_digest", "built_at"} | ({"local_modules"} if local else set())
-    assert info.get("local_modules", []) == [n.removesuffix(".js") for n in local]
+    assert set(info) == {"version", "commit", "source_digest", "built_at"}
     assert info["version"] == VERSION
     assert re.fullmatch(r"[0-9a-f]{7,}|unknown", info["commit"])
     assert re.fullmatch(r"[0-9a-f]{12}", info["source_digest"])

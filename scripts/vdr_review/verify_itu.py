@@ -8,9 +8,8 @@ microphones from the settings file, that the settings file's identity section (v
 exported, an export receipt, and that choosing the folder again reuses the kept index. Browser audio is muted; outgoing
 requests other than map tiles fail the check.
 
-The G.722.1 decoder is built in only where it is present locally. With it, each channel is compared with the per-file
-decode by Node (src/itu.js with src/g7221.js) at the place the layout gives each minute, sample for sample; without it,
-the summary must say the build cannot play the audio, and reading audio must fail with that message.
+Each channel is compared with the per-file decode by Node (src/itu.js with src/g7221.js) at the place the layout gives
+each minute, sample for sample.
 """
 from __future__ import annotations
 
@@ -71,34 +70,25 @@ def synthetic(browser, html: Path, out: Path) -> dict:
     try:
         page.locator("#fdir").set_input_files(made["folder"])
         summary = finish_load(page)
-        decoder = page.evaluate("!!window.VDRG7221")
-        result["decoder"] = decoder
+        assert page.evaluate("!!window.VDRG7221"), "the build has no G.722.1 decoder"
         for text in ("每分鐘一個資料夾的匯出（G.722.1 錄音 .itu）：5 分鐘、15 個錄音檔、20 個 NMEA 檔",
                      "3 個 .itu 檔不是 G.722.1 錄音", "不使用：A1 1 個・A2 1 個・A4 1 個",
                      "1 個 .itu 檔有部分區塊不是 G.722.1 音框（共 10 個區塊）",
                      "1 個檔比同聲道其他檔短（A4 1 個；", "另有 1 個同一分鐘的 .wav（16 位元 PCM），不使用"):
             assert text in summary, (text, summary)
-        assert ("沒有內含 G.722.1 解碼器" in summary) is not decoder, summary
         labels = page.locator("#ch option").all_inner_texts()
         result["channels"] = labels
         assert [t.split("（")[0] for t in labels] == ["A1", "A2", "A4"] and all("16 kHz" in t for t in labels), labels
-        if decoder:
-            refs = references(made)
-            # Every file starts at its folder's minute: the files run on end to end, and the short one ends its run.
-            plan = {f"A{ch}": [{"start": made["t0"] + f["minute"] * 60000, "ref": refs[p]}
-                               for p, f in made["files"].items() if f["audio"] and f["channel"] == ch] for ch in IX.CHANNELS}
-            compared = page.evaluate(COMPARE_JS, {"plan": plan})
-            for ch, c in compared.items():
-                assert c["codecs"] == ["g7221"] and c["records"] == 4 and c["bad"] == 0, (ch, c)
-                for f in c["files"]:
-                    assert f["differing"] == 0 and f["compared"] == f["samples"], (ch, c["files"])
-            result["decoded"] = {ch: sum(f["compared"] for f in c["files"]) for ch, c in compared.items()}
-        else:
-            # Files that cannot be decoded play as silence and are listed with the reason.
-            failure = page.evaluate("async () => { const d = __vdrReview; await d.store.readRange('A1', 0, 1);"
-                                    " return d.store.channels.A1.qa.bad.map(b => b.reason); }")
-            assert len(failure) == 1 and "G.722.1" in failure[0], failure
-            result["no_decoder_message"] = True
+        refs = references(made)
+        # Every file starts at its folder's minute: the files run on end to end, and the short one ends its run.
+        plan = {f"A{ch}": [{"start": made["t0"] + f["minute"] * 60000, "ref": refs[p]}
+                           for p, f in made["files"].items() if f["audio"] and f["channel"] == ch] for ch in IX.CHANNELS}
+        compared = page.evaluate(COMPARE_JS, {"plan": plan})
+        for ch, c in compared.items():
+            assert c["codecs"] == ["g7221"] and c["records"] == 4 and c["bad"] == 0, (ch, c)
+            for f in c["files"]:
+                assert f["differing"] == 0 and f["compared"] == f["samples"], (ch, c["files"])
+        result["decoded"] = {ch: sum(f["compared"] for f in c["files"]) for ch, c in compared.items()}
         seek(page, made["t0"] + 30000)
         result["navigation"] = [page.locator(s).text_content() for s in ("#vsog", "#vhdg")]
         assert "8.0" in result["navigation"][0] and "45.0" in result["navigation"][1], result["navigation"]
@@ -117,25 +107,24 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         assert "Export with one folder per minute (G.722.1 audio, .itu): 5 minutes, 15 audio files, 20 NMEA files" in english, english[:800]
         assert "A1: 1, A2: 1, A4: 1" in english, english[:800]
         page.locator("#uiLanguage").select_option("zh-TW")
-        if decoder:
-            reveal_control(page, "#exportWhole")
-            with page.expect_download(timeout=120000) as download:
-                page.locator("#exportChannel").select_option("A2")
-                page.locator("#exportWhole").click()
-            saved = out / "synthetic-itu-A2.zip"
-            download.value.save_as(saved)
-            with zipfile.ZipFile(saved) as archive:
-                receipts = [json.loads(archive.read(n)) for n in archive.namelist() if n.lower().endswith(".json")]
-            manifest = next(r for r in receipts if r.get("codec") == "g7221")
-            assert manifest["channel"] == "A2" and "G.722.1" in manifest["decoder"]
-            recs = manifest["decoder_records"]
-            assert len(recs) == 4 and [r["blocks_not_g7221"] for r in recs] == [0, 10, 0, 0], recs
-            assert all(r["frames_failing_checks"] == 0 for r in recs), recs
-            assert manifest["itu"]["minutes"] == 5 and manifest["itu"]["files_not_audio"] == {"A1": 1, "A2": 1, "A4": 1}
-            assert [m["input"] for m in manifest["itu"]["configured_microphones"]] == [4, 5, 6]
-            text = json.dumps(receipts, ensure_ascii=False)
-            assert IX.VESSEL not in text and IX.PASSWORD not in text
-            result["export"] = {"entries": len(receipts) + 1, "decoder_records": len(recs)}
+        reveal_control(page, "#exportWhole")
+        with page.expect_download(timeout=120000) as download:
+            page.locator("#exportChannel").select_option("A2")
+            page.locator("#exportWhole").click()
+        saved = out / "synthetic-itu-A2.zip"
+        download.value.save_as(saved)
+        with zipfile.ZipFile(saved) as archive:
+            receipts = [json.loads(archive.read(n)) for n in archive.namelist() if n.lower().endswith(".json")]
+        manifest = next(r for r in receipts if r.get("codec") == "g7221")
+        assert manifest["channel"] == "A2" and "G.722.1" in manifest["decoder"]
+        recs = manifest["decoder_records"]
+        assert len(recs) == 4 and [r["blocks_not_g7221"] for r in recs] == [0, 10, 0, 0], recs
+        assert all(r["frames_failing_checks"] == 0 for r in recs), recs
+        assert manifest["itu"]["minutes"] == 5 and manifest["itu"]["files_not_audio"] == {"A1": 1, "A2": 1, "A4": 1}
+        assert [m["input"] for m in manifest["itu"]["configured_microphones"]] == [4, 5, 6]
+        text = json.dumps(receipts, ensure_ascii=False)
+        assert IX.VESSEL not in text and IX.PASSWORD not in text
+        result["export"] = {"entries": len(receipts) + 1, "decoder_records": len(recs)}
         page_text = page.locator("body").inner_text()
         assert IX.VESSEL not in page_text and IX.PASSWORD not in page_text
         assert_bounded(diagnostic(page)["stats"])

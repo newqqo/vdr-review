@@ -1,8 +1,6 @@
 """Exports with one folder per minute and G.722.1 audio (src/itu.js) on generated data (itu_fixture.py).
 
-The G.722.1 decoder (src/g7221.js) and the test encoder (tests/g7221_encoder.js) exist only locally (see build.py
-OPTIONAL_MODULES). Where they are absent, as in the repository, the decoding tests check instead that every audio file
-is refused with the no-decoder message; nothing is skipped."""
+The frames come from tests/g7221_encoder.js, the test-only encoder written with the decoder (src/g7221.js)."""
 from __future__ import annotations
 
 import json
@@ -20,9 +18,6 @@ import itu_fixture as IX  # noqa: E402
 
 NODE = shutil.which("node")
 pytestmark = pytest.mark.skipif(not NODE, reason="node is required")
-DECODER = (ROOT / "scripts" / "vdr_review" / "src" / "g7221.js").is_file()
-if DECODER:
-    assert IX.ENCODER.is_file(), "the local G.722.1 decoder is present without its test encoder (tests/g7221_encoder.js)"
 
 HELPERS = """
 const fs=require('fs'),path=require('path'),nodeCrypto=require('node:crypto');
@@ -131,19 +126,16 @@ def test_wave_form_and_mixed_roots_are_checked(made, tmp_path):
 
 
 def test_each_file_decodes_on_its_own_to_14_bits_with_odd_blocks_as_lost_frames(made):
-    if not DECODER:
-        r = node("""run(async()=>{const x=await V.indexEntries(listed(DIR),null,{hash}),f=x.audio.A2[1],bytes=new Uint8Array(await f.file.arrayBuffer());
-          return {refused:failSync(()=>I.decode(bytes,f.path)),decoder:x.itu.decoder};});""", DIR=made["folder"])
-        assert r == {"refused": "core.itu.noDecoder", "decoder": False}
-        return
     r = node("""const G=require(SRC+'/g7221.js');
       run(async()=>{const x=await V.indexEntries(listed(DIR),null,{hash}),f=x.audio.A2[1],bytes=new Uint8Array(await f.file.arrayBuffer());
         const d=I.decode(bytes,f.path), w=I.parseWave(bytes,f.path);
         const frames=new Uint8Array(w.blocks*80); for(let k=0;k<w.blocks;k++) frames.set(bytes.subarray(w.dataAt+k*86+6,w.dataAt+k*86+86),k*80);
-        const plain=G.decode(frames,{bitRate:32000,wordOrder:'le'}).pcm;
-        let same=0,low=0; for(let i=0;i<plain.length;i++){ if(i<500*320||i>=512*320) same+=(plain[i]&~3)===d.pcm[i]?0:1; low|=d.pcm[i]&3; }
+        // The same frames through the decoder, with the blocks of another header (500 to 509) given as lost frames.
+        const g=G.decoder({bitRate:32000,wordOrder:'le'}),plain=new Int16Array(w.blocks*320);
+        for(let k=0;k<w.blocks;k++) plain.set(g.frame(frames,k*80,!w.good[k]),k*320);
+        let same=0,low=0; for(let i=0;i<plain.length;i++){ same+=(plain[i]&~3)===d.pcm[i]?0:1; low|=d.pcm[i]&3; }
         let rms=0; for(let i=16000;i<32000;i++) rms+=d.pcm[i]**2;
-        let q=0; for(let i=503*320;i<509*320;i++) q+=d.pcm[i]**2; const silent=Math.sqrt(q/1920)<20;   // the reference's lost-frame output fades to near silence
+        let q=0; for(let i=503*320;i<509*320;i++) q+=d.pcm[i]**2; const silent=Math.sqrt(q/1920)<20;   // lost frames: the previous frame once, then silence
         return {frames:d.frames,erased:d.erased,errors:d.errors,differ:same,low,rms:Math.sqrt(rms/16000),silent};});""",
              DIR=made["folder"], SRC=SRC)
     assert r["frames"] == 3000 and r["erased"] == 10 and r["errors"] == 0
@@ -151,14 +143,6 @@ def test_each_file_decodes_on_its_own_to_14_bits_with_odd_blocks_as_lost_frames(
 
 
 def test_store_plays_minutes_and_lists_short_runs(made):
-    if not DECODER:
-        r = node("""run(async()=>{const x=await V.indexEntries(listed(DIR),null,{hash}),files=x.audio.A4;
-          const store=S.createStore({audio:{A4:files},W0:files[0].start,W1:files[3].start+files[3].duration*1000});
-          for(let s=0;s<store.duration;s+=60) await store.readRange('A4',s,Math.min(store.duration,s+60));
-          return {bad:store.channels.A4.qa.bad.map(b=>b.reason),message:require(SRC+'/i18n_core.js').t('core.itu.noDecoder')};});""",
-                 DIR=made["folder"], SRC=SRC)
-        assert len(r["bad"]) == 4 and set(r["bad"]) == {r["message"]}, r
-        return
     r = node("""const G=require(SRC+'/g7221.js');global.VDRG7221=G;
       run(async()=>{const x=await V.indexEntries(listed(DIR),null,{hash}),files=x.audio.A4;
         const store=S.createStore({audio:{A4:files},W0:files[0].start,W1:files[3].start+files[3].duration*1000});

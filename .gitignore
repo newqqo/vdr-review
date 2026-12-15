@@ -31,8 +31,8 @@ local/
 *.docx
 *.odt
 
-# G.722.1 decoder ported from the ITU-T reference code (Polycom copyright): local builds only until its terms are settled
-scripts/vdr_review/src/g7221.js
+# Port of the ITU-T G.722.1 reference code (Polycom copyright): a local test oracle only, never published
 scripts/vdr_review/vendor/g7221/
-tests/test_vdr_g7221.py
-tests/g7221_encoder.js
+tests/g7221_ref.js
+tests/g7221_ref_encoder.js
+tests/test_vdr_g7221_ref.py

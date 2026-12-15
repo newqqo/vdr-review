@@ -34,10 +34,7 @@ SITE_FILES = {"index.html", SITE_HTML, PACKAGE_NAME, "version.json"}
 RELEASE_URL = "https://github.com/{repository}/releases/tag/v{version}"
 GITHUB_REMOTE = re.compile(r"(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)([A-Za-z0-9-]+)/([A-Za-z0-9._-]+?)(?:\.git)?/?")
 REPOSITORY = re.compile(r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+")
-MAIN_MODULES = ("i18n.js", "i18n_core.js", "i18n_ui.js", "i18n_editor.js", "i18n_app.js", "furuno.js", "hldb.js", "mp2.js", "speex.js", "dm100.js", "mp3.js", "vee.js", "itu.js", "vdr.js", "gatehouse.js", "charts.js", "dsp.js", "review_state.js", "project.js", "media.js", "stream.js", "report.js", "editor.js", "update.js", "local.js", "app.js")
-# Modules that are built in only when present locally and not excluded (VDR_PUBLIC_BUILD=1). They are not in the
-# repository: the G.722.1 decoder is ported from the ITU-T reference code, whose terms for redistribution are not settled.
-OPTIONAL_MODULES = {"g7221.js": ROOT / "scripts" / "vdr_review" / "vendor" / "g7221" / "NOTICE.md"}
+MAIN_MODULES = ("i18n.js", "i18n_core.js", "i18n_ui.js", "i18n_editor.js", "i18n_app.js", "furuno.js", "hldb.js", "mp2.js", "speex.js", "dm100.js", "mp3.js", "vee.js", "g7221.js", "itu.js", "vdr.js", "gatehouse.js", "charts.js", "dsp.js", "review_state.js", "project.js", "media.js", "stream.js", "report.js", "editor.js", "update.js", "local.js", "app.js")
 WORKER_MODULES = ("i18n.js", "i18n_core.js", "g726.js", "dsp.js", "worker.js")
 
 
@@ -58,15 +55,8 @@ def read_version() -> str:
     return version
 
 
-def optional_modules() -> list[str]:
-    if os.environ.get("VDR_PUBLIC_BUILD") == "1":
-        return []
-    return [name for name, notice in OPTIONAL_MODULES.items() if (SRC / name).is_file() and notice.is_file()]
-
-
 def main_modules() -> list[str]:
-    names = list(MAIN_MODULES)
-    return names[:-1] + optional_modules() + names[-1:]
+    return list(MAIN_MODULES)
 
 
 def build_info() -> dict:
@@ -90,8 +80,6 @@ def build_info() -> dict:
     source_digest = hashlib.sha256("\n".join(read(SRC / n) for n in (*main_modules(), *WORKER_MODULES, "app.html")).encode("utf-8")).hexdigest()[:12]
     info = {"version": read_version(), "commit": rev, "source_digest": source_digest,
             "built_at": when.strftime("%Y-%m-%dT%H:%M:%SZ")}
-    if optional_modules():
-        info["local_modules"] = [n.removesuffix(".js") for n in optional_modules()]
     return info
 
 
@@ -137,8 +125,6 @@ def build(info: dict | None = None, repo: str | None = None) -> str:
                           ("/*LICENSE_MIT*/", htmllib.escape(read(MIT))),
                           ("/*LICENSE_LGPL*/", htmllib.escape(read(LGPL))),
                           ("/*LICENSE_SPEEX*/", htmllib.escape(read(SPEEX_LICENSE))),
-                          ("/*LICENSE_LOCAL*/", "".join(f'<p data-i18n="ui.g7221License">G.722.1</p><pre>{htmllib.escape(read(OPTIONAL_MODULES[n]))}</pre>'
-                                                        for n in optional_modules())),
                           ("/*LICENSE_LEAFLET*/", htmllib.escape(read(VENDOR / "LICENSE")))):
         if html.count(marker) != 1:
             raise ValueError(f"template marker {marker} must appear once")
