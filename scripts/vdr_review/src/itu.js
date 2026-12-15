@@ -73,7 +73,7 @@ function parseWave(bytes, path = '') {
   }
   return { dataAt: data.at, blocks, good, goodCount, trailing: bytes.length - data.at - data.len };
 }
-// 一檔解碼：G.722.1 音框依序解；不是音框的區塊當作遺失（G.722.1 建議書 4.6 的補法：重用前一框的係數一次，連續遺失就是靜音）。輸出清除最低 2 位元（14 位元）。
+// 一檔解碼：G.722.1 音框依序解；不是音框的區塊當作遺失（G.722.1 建議書 4.6 的補法：重用前一框的係數一次，連續遺失則用全零係數，近乎靜音）。輸出清除最低 2 位元（14 位元）。
 function decode(bytes, path = '') {
   const w = parseWave(bytes, path), dec = g7221().decoder({ bitRate: BIT_RATE, wordOrder: 'le' });
   const pcm = new Int16Array(w.blocks * SAMPLES);

@@ -135,7 +135,7 @@ def test_each_file_decodes_on_its_own_to_14_bits_with_odd_blocks_as_lost_frames(
         for(let k=0;k<w.blocks;k++) plain.set(g.frame(frames,k*80,!w.good[k]),k*320);
         let same=0,low=0; for(let i=0;i<plain.length;i++){ same+=(plain[i]&~3)===d.pcm[i]?0:1; low|=d.pcm[i]&3; }
         let rms=0; for(let i=16000;i<32000;i++) rms+=d.pcm[i]**2;
-        let q=0; for(let i=503*320;i<509*320;i++) q+=d.pcm[i]**2; const silent=Math.sqrt(q/1920)<20;   // lost frames: the previous frame once, then silence
+        let q=0; for(let i=503*320;i<509*320;i++) q+=d.pcm[i]**2; const silent=Math.sqrt(q/1920)<20;   // lost frames: the previous frame once, then near silence
         return {frames:d.frames,erased:d.erased,errors:d.errors,differ:same,low,rms:Math.sqrt(rms/16000),silent};});""",
              DIR=made["folder"], SRC=SRC)
     assert r["frames"] == 3000 and r["erased"] == 10 and r["errors"] == 0

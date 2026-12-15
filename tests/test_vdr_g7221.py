@@ -3,7 +3,8 @@
 The decoder was written from the text of ITU-T Recommendation G.722.1 (05/2005) and its numeric tables, without the
 reference code; tests/g7221_encoder.js is the test-only encoder written with it. Here generated signals go through
 both: they must come back at the codec's delay of one frame, the same for both word orders. Lost frames repeat the
-previous frame's coefficients once and are silent after that; a frame whose unused bits are not all ones is flagged.
+previous frame's coefficients once and are near silence after that (zero coefficients, which leave only the
+transform's fixed rounding offsets, as in the reference decoder); a frame whose unused bits are not all ones is flagged.
 """
 import json
 import shutil
@@ -73,13 +74,15 @@ console.log(JSON.stringify({same:same(le.pcm,be.pcm),errors:[le.errors,be.errors
     assert r["rate"] == r["order"] == r["short"] == "RangeError" and r["tail"] == 2
 
 
-def test_lost_frames_repeat_the_previous_frame_once_then_go_silent():
+def test_lost_frames_repeat_the_previous_frame_once_then_go_near_silent():
     r = node("""const f=E.encode(SIGNALS.tones,{bitRate:32000}),d=G.decoder({bitRate:32000}),out=[],flags=[];
 for(let k=0;k<40;k++){ const lost=k>=30&&k<34; const y=d.frame(f,k*80,lost); out.push(Array.from(y)); flags.push(d.flag); }
 const rms=(a)=>Math.sqrt(a.reduce((s,v)=>s+v*v,0)/a.length);
-console.log(JSON.stringify({rms:out.slice(29,36).map(a=>Math.round(rms(a))),flags:flags.slice(28,36)}));""", SRC=SRC, ENC=ENC)
-    # Frame 30 repeats frame 29's coefficients; frame 31 is the overlap of that repeat only; 32 and 33 are silent.
-    assert r["rms"][1] > 2000 and r["rms"][2] > 0 and r["rms"][3] == 0 and r["rms"][4] == 0 and r["rms"][6] > 2000, r
+console.log(JSON.stringify({rms:out.slice(29,36).map(a=>Math.round(rms(a))),flags:flags.slice(28,36),fixed:same(out[32],out[33])}));""", SRC=SRC, ENC=ENC)
+    # Frame 30 repeats frame 29's coefficients; frame 31 is the overlap of that repeat only; 32 and 33 decode zero
+    # coefficients, which leave the same small fixed pattern of rounding offsets.
+    assert r["rms"][1] > 2000 and r["rms"][2] > 0 and r["rms"][3] < 20 and r["rms"][4] < 20 and r["fixed"], r
+    assert r["rms"][6] > 2000, r
     assert r["flags"] == [0, 0, 1, 1, 1, 1, 0, 0], r
 
 

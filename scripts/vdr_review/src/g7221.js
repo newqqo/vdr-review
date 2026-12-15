@@ -1,5 +1,7 @@
 // G.722.1 (7 kHz mode, 24 and 32 kbit/s) decoder.
-// Written from the text of ITU-T Rec. G.722.1 (05/2005) and its numeric tables.
+// Written from the text of ITU-T Rec. G.722.1 (05/2005) and its numeric tables, without the
+// reference code. The integer arithmetic (scaling, rounding, saturation) was inferred by black-box
+// comparison with the reference decoder's output: the ITU test vectors and synthetic input.
 (function (root) {
 'use strict';
 
@@ -90,9 +92,48 @@ function trees() {
   }
 }
 
-// Quantized region rms for index i: 2^((i + 2) / 2).
-function rmsValue(i) {
-  return Math.pow(2, (i + 2) / 2);
+function limit16(x) {
+  return x > 32767 ? 32767 : x < -32768 ? -32768 : x;
+}
+
+// 4.3 and 4.4. The three-decimal centroids leave a few Q12 units
+// unresolved. Corrections to nearest rounding, measured on decoder output.
+const centroidCorrections = [
+  [0, 0, 2, -2, -1, -2, -1, -2, 1, 0, -1, 0, 2, 1],
+  [0, 1, -1, -1, 0, 0, 0, -2, 2, 0],
+  [0, -1, 1, 0, 1, 0, 2],
+  [0, 0, 0, 0, -1],
+  [0, 2, 0, 0],
+  [0, -2, 1],
+  [0, -1],
+];
+const magnitudeQ12 = CENTROIDS.map((row, c) =>
+  row.map((x, j) => Math.round(x * 4096) + centroidCorrections[c][j]));
+const noiseQ15 = NOISE_LEVEL.map(x => Math.round(x * 32768));
+
+// One integer coefficient unit represents 16*sqrt(2) / 2^shift.
+// Apply the shift to the exponent before rounding the region rms.
+const RMS_ORIGIN = 7; // index whose unshifted integer RMS is one
+const levels = new Int16Array(37);
+for (let i = 0; i < levels.length; i++) levels[i] = Math.round(2 ** ((i - RMS_ORIGIN) / 2));
+
+function level(i) {
+  // A flagged envelope can exceed the representable range.
+  return i < 0 || i >= levels.length ? 0 : levels[i];
+}
+
+function scaleRegions(indices, amplitudes) {
+  let total = 0, peak = indices[0];
+  for (let r = 0; r < REGIONS; r++) {
+    total += level(indices[r]);
+    if (indices[r] > peak) peak = indices[r];
+  }
+  // Largest shift keeping total * 2^shift < 4096 and peak + 2*shift <= 29,
+  // limited to -1..9. The bit length of total is 32 - clz32(total).
+  const byTotal = Math.clz32(total) - 20;
+  const shift = Math.max(-1, Math.min(9, byTotal, (29 - peak) >> 1));
+  for (let r = 0; r < REGIONS; r++) amplitudes[r] = level(indices[r] + 2 * shift);
+  return shift;
 }
 
 // Categorization procedure (3.4 and the flow chart of clause 6).  Fills
@@ -101,8 +142,9 @@ function categorize(rmsIndex, availableBits, out) {
   let estimated = availableBits;
   if (estimated > 320) estimated = 320 + Math.floor((estimated - 320) * 5 / 8);
 
-  // Largest offset in -32..31 whose expected bits reach estimated - 32.
-  let offset = -32;
+  // Search -32..31 relative to the integer RMS origin. Translate the
+  // offset once so that we can use the transmitted indices throughout.
+  let offset = -32 + RMS_ORIGIN;
   for (let delta = 32; delta > 0; delta >>= 1) {
     let bits = 0;
     for (let r = 0; r < REGIONS; r++) {
@@ -163,79 +205,98 @@ function categorize(rmsIndex, availableBits, out) {
   }
 }
 
-// DCT-IV of length 320 with scale sqrt(2/320), computed through a 160-point
-// complex FFT with pre- and post-rotation.  It is its own inverse.
-function makeDct4() {
-  const N = FRAME, M = HALF;
-  const preC = new Float64Array(M), preS = new Float64Array(M);
-  const postC = new Float64Array(M), postS = new Float64Array(M);
-  for (let p = 0; p < M; p++) {
-    const a = -Math.PI * (4 * p + 1) / (4 * N);
-    preC[p] = Math.cos(a); preS[p] = Math.sin(a);
-    const b = -Math.PI * p / N;
-    postC[p] = Math.cos(b); postS[p] = Math.sin(b);
-  }
-  const twC = new Float64Array(M), twS = new Float64Array(M);
-  for (let j = 0; j < M; j++) {
-    twC[j] = Math.cos(2 * Math.PI * j / M);
-    twS[j] = -Math.sin(2 * Math.PI * j / M);
-  }
-  const scale = Math.sqrt(2 / N);
-  const inRe = new Float64Array(M), inIm = new Float64Array(M);
-  const outRe = new Float64Array(M), outIm = new Float64Array(M);
+// 4.7. Measured rounding directions for the 140 coded pairs. The high
+// bit rounds the sum up, the low bit rounds the difference up (odd only).
+// The final 20 pairs are zero. The offsets below compensate for the bias
+// of the first division, in transform units before the frame shift.
+const pairRounding = new Uint8Array(HALF);
+pairRounding.set(Uint8Array.from(
+  '2021320332131202110220220332100202133221210110311320133011013033213232' +
+  '3200023300310210121320033212303231103331132323232230211122232223310101', Number));
+const offsets = Int8Array.from(
+  'EMDGIEOKGEFLIIGMIILCQNMNAIGIIFLIIIJHGIIKGDGLKHHCLJBMMIJMJIJDHJCIHHLIGJKEIRIFJJJI' +
+  'FGHEGINKFNIGMMICEKIIIHHGIOJIIHIEHIEJHDIJKMIAEIGGKNFHJEIIIHFIDEIGIPJINGHKKGLPFMJE' +
+  'IILBDIIMIGHIDIKITNHIKKGGNMFJIGJLKIJIIINOGHIKLKIFMNIHILJGFGHKHHGBMODCFEIKDGLIIIKG' +
+  'ELLJIIMHQVJKIKIHMFJIHLIIDIOKMNKHHLOJJKEIHCGGKJKOKIGGIHKIILGJLJKHGKKEIIFIEFOPKKIF',
+  ch => ch.charCodeAt(0) - 73); // I represents zero
 
-  // Decimation-in-time FFT: radix 2 down to an odd length, then a plain DFT.
-  function fft(inOff, stride, n, outOff) {
-    if (n & 1) {
-      const step = M / n;
-      for (let k = 0; k < n; k++) {
-        let sr = 0, si = 0;
-        for (let j = 0; j < n; j++) {
-          const t = ((j * k) % n) * step;
-          const xr = inRe[inOff + j * stride], xi = inIm[inOff + j * stride];
-          sr += xr * twC[t] - xi * twS[t];
-          si += xr * twS[t] + xi * twC[t];
-        }
-        outRe[outOff + k] = sr; outIm[outOff + k] = si;
-      }
-      return;
-    }
-    const h = n >> 1;
-    fft(inOff, stride * 2, h, outOff);
-    fft(inOff + stride, stride * 2, h, outOff + h);
-    const step = M / n;
-    for (let k = 0; k < h; k++) {
-      const wr = twC[k * step], wi = twS[k * step];
-      const i0 = outOff + k, i1 = i0 + h;
-      const br = outRe[i1] * wr - outIm[i1] * wi;
-      const bi = outRe[i1] * wi + outIm[i1] * wr;
-      const ar = outRe[i0], ai = outIm[i0];
-      outRe[i0] = ar + br; outIm[i0] = ai + bi;
-      outRe[i1] = ar - br; outIm[i1] = ai - bi;
-    }
+// Fixed-point cosine products, plane rotations and synthesis window.
+// All decoders share the read-only weights.
+const coreWeights = new Int16Array(100);
+for (let k = 0; k < 10; k++) {
+  for (let j = 0; j < 10; j++) {
+    const angle = Math.PI / 10 * (j + 0.5) * (k + 0.5);
+    coreWeights[10 * k + j] = Math.round(0.9 * 32768 * Math.cos(angle));
   }
-
-  return function dct4(x, y) {
-    for (let p = 0; p < M; p++) {
-      const a = x[2 * p], b = x[N - 1 - 2 * p];
-      inRe[p] = a * preC[p] - b * preS[p];
-      inIm[p] = a * preS[p] + b * preC[p];
-    }
-    fft(0, 1, M, 0);
-    for (let k = 0; k < M; k++) {
-      const re = outRe[k] * postC[k] - outIm[k] * postS[k];
-      const im = outRe[k] * postS[k] + outIm[k] * postC[k];
-      y[2 * k] = scale * re;
-      y[N - 1 - 2 * k] = -scale * im;
-    }
-  };
+}
+const rotations = [];
+for (let n = 20; n <= FRAME; n *= 2) {
+  const c = new Int16Array(n / 2), s = new Int16Array(n / 2);
+  for (let k = 0; k < n / 2; k++) {
+    const angle = Math.PI * (k + 0.5) / (2 * n);
+    c[k] = Math.round(18427 * Math.cos(angle));
+    s[k] = Math.round(18427 * Math.sin(angle));
+  }
+  rotations.push({ n, c, s });
+}
+const win = new Int16Array(FRAME);
+for (let n = 0; n < FRAME; n++) {
+  win[n] = Math.floor(2.20895 * 8192 * Math.sin(Math.PI / 640 * (n + 0.5)));
 }
 
-// Window w(n) = sin(pi/640 * (n + 0.5)), 0 <= n < 320.
-function makeWindow() {
-  const w = new Float64Array(FRAME);
-  for (let n = 0; n < FRAME; n++) w[n] = Math.sin(Math.PI / 640 * (n + 0.5));
-  return w;
+// A DCT-IV of length n splits into two of length n/2 on adjacent sums
+// and reversed differences. Reuse the input and output as scratch space.
+function synthesize(coefs, u, shift) {
+  for (let i = 0; i < HALF; i++) {
+    const a = coefs[2 * i], b = coefs[2 * i + 1], rounding = pairRounding[i];
+    u[i] = (a + b + (rounding >> 1)) >> 1;
+    u[FRAME - 1 - i] = (a - b + (rounding & 1)) >> 1;
+  }
+  let src = u, dst = coefs;
+  for (let n = HALF; n >= 20; n >>= 1) {
+    for (let start = 0; start < FRAME; start += n) {
+      for (let i = 0; i < n / 2; i++) {
+        const a = src[start + 2 * i], b = src[start + 2 * i + 1];
+        dst[start + i] = limit16(a + b);
+        // Negation saturates before addition when b is -32768.
+        dst[start + n - 1 - i] = limit16(a + limit16(-b));
+      }
+    }
+    const tmp = src; src = dst; dst = tmp;
+  }
+
+  // The four unscaled splits leave 32 blocks in u. Limit each partial
+  // sum as a signed 32-bit accumulator of doubled products, in half units.
+  for (let start = 0; start < FRAME; start += 10) {
+    for (let k = 0; k < 10; k++) {
+      let sum = 0;
+      for (let j = 0; j < 10; j++) {
+        sum += u[start + j] * coreWeights[10 * k + j];
+        if (sum > 0x3fffffff) sum = 0x3fffffff;
+        else if (sum < -0x40000000) sum = -0x40000000;
+      }
+      coefs[start + k] = limit16((sum + 16384) >> 15);
+    }
+  }
+
+  // Combine each pair of half transforms. A reversal in the input
+  // produces the alternating sign on the second half.
+  src = coefs; dst = u;
+  for (let stage = 0; stage < rotations.length; stage++) {
+    const { n, c, s } = rotations[stage];
+    for (let start = 0; start < FRAME; start += n) {
+      for (let k = 0; k < n / 2; k++) {
+        const a = src[start + k], b = src[start + n / 2 + k] * (1 - 2 * (k & 1));
+        dst[start + k] = limit16((c[k] * a + s[k] * b + 8192) >> 14);
+        dst[start + n - 1 - k] = limit16((c[k] * b - s[k] * a + 8192) >> 14);
+      }
+    }
+    const tmp = src; src = dst; dst = tmp;
+  }
+  for (let n = 0; n < FRAME; n++) {
+    const sample = u[n] + offsets[n];
+    u[n] = shift < 0 ? limit16(sample * 2) : limit16(sample) >> shift;
+  }
 }
 
 function decoder({ bitRate = 32000, wordOrder = 'be' } = {}) {
@@ -250,16 +311,14 @@ function decoder({ bitRate = 32000, wordOrder = 'be' } = {}) {
   const rmsIndex = new Int32Array(REGIONS);
   const categories = new Int8Array(16 * REGIONS);
   const category = new Int8Array(REGIONS);
-  const coefs = new Float64Array(FRAME);
-  const prevCoefs = new Float64Array(FRAME);
-  const u = new Float64Array(FRAME);
-  const uOld = new Float64Array(HALF);
+  const amplitudes = new Int16Array(REGIONS);
+  const coefs = new Int16Array(FRAME);
+  const u = new Int16Array(FRAME);
+  const uOld = new Int16Array(HALF);
   const out = new Int16Array(FRAME);
   const k = new Int32Array(5);   // quantization indices of one vector
-  const win = makeWindow();
-  const dct4 = makeDct4();
   const seed = new Int16Array([1, 1, 1, 1]);
-  let havePrev = false, lastErased = false;
+  let wasErased = false;
   let pos = 0;
 
   function readBits(n) {
@@ -309,6 +368,7 @@ function decoder({ bitRate = 32000, wordOrder = 'be' } = {}) {
     for (let r = 0; r < REGIONS; r++) category[r] = categories[control * REGIONS + r];
 
     // MLT coefficients (4.3), with the insufficient-bits rule (4.5).
+    const shift = scaleRegions(rmsIndex, amplitudes);
     coefs.fill(0);
     let ranOut = false;
     for (let r = 0; r < REGIONS; r++) {
@@ -316,8 +376,8 @@ function decoder({ bitRate = 32000, wordOrder = 'be' } = {}) {
       if (ranOut) { category[r] = 7; continue; }
       if (c === 7) continue;
       const base = r * REGION_SIZE;
-      const scale = rmsValue(rmsIndex[r]);
-      const vd = VDIM[c], radix = KMAX[c] + 1, tree = vectorTrees[c], cent = CENTROIDS[c];
+      const scale = amplitudes[r];
+      const vd = VDIM[c], radix = KMAX[c] + 1, tree = vectorTrees[c], cent = magnitudeQ12[c];
       for (let v = 0; v < REGION_SIZE; v += vd) {
         let index = readCode(tree);
         if (index < 0) { ranOut = true; break; }
@@ -328,8 +388,14 @@ function decoder({ bitRate = 32000, wordOrder = 'be' } = {}) {
           if (k[j]) signs++;
         }
         if (frameBits - pos < signs) { ranOut = true; break; }
+        // Reserve all transmitted signs. Within this vector only a
+        // nonzero reconstructed magnitude advances the sign cursor.
+        let signPos = pos;
+        pos += signs;
         for (let j = 0; j < vd; j++) {
-          if (k[j]) coefs[base + v + j] = (bits[pos++] ? scale : -scale) * cent[k[j]];
+          const magnitude = (scale * cent[k[j]]) >> 12;
+          // The Int16Array keeps the low word even on a bad envelope.
+          if (magnitude) coefs[base + v + j] = bits[signPos++] ? magnitude : -magnitude;
         }
       }
       if (ranOut) {
@@ -342,7 +408,7 @@ function decoder({ bitRate = 32000, wordOrder = 'be' } = {}) {
     for (let r = 0; r < REGIONS; r++) {
       const c = category[r];
       if (c < 5) continue;
-      const amp = NOISE_LEVEL[c] * rmsValue(rmsIndex[r]);
+      const amp = (noiseQ15[c] * amplitudes[r]) >> 15;
       for (let h = 0; h < 2; h++) {
         let w = random();
         const start = r * REGION_SIZE + h * 10;
@@ -369,42 +435,37 @@ function decoder({ bitRate = 32000, wordOrder = 'be' } = {}) {
     }
     d.flag = flag;
     d.ranOut = ranOut;
+    synthesize(coefs, u, shift);
   }
 
   function frame(bytes, offset = 0, erased = false) {
     if (erased) {
-      if (havePrev && !lastErased) coefs.set(prevCoefs);
-      else coefs.fill(0);
-      lastErased = true;
+      // Reuse the previous scaled transform once (initially silent).
+      // Further losses synthesize zero coefficients at shift zero,
+      // leaving only the transform's fixed rounding offsets.
+      if (wasErased) u.set(offsets);
+      wasErased = true;
       d.flag = 1;
       d.ranOut = false;
     } else {
       if (bytes instanceof ArrayBuffer) bytes = new Uint8Array(bytes);
       if (!bytes || offset < 0 || offset + frameBytes > bytes.length) throw new RangeError('frame needs ' + frameBytes + ' bytes');
       decodeFrame(bytes, offset);
-      prevCoefs.set(coefs);
-      havePrev = true;
-      lastErased = false;
+      wasErased = false;
     }
 
-    // Inverse MLT (4.7): DCT-IV, then window and overlap-add.
-    dct4(coefs, u);
+    // 4.7. The two reflected samples share a pair of window weights.
+    // Round only after combining the contributions, then clip to PCM.
     for (let n = 0; n < HALF; n++) {
-      const a = win[n] * u[HALF - 1 - n] + win[FRAME - 1 - n] * uOld[n];
-      const b = win[HALF + n] * u[n] - win[HALF - 1 - n] * uOld[HALF - 1 - n];
-      out[n] = clip(a);
-      out[n + HALF] = clip(b);
+      const m = FRAME - 1 - n, a = u[HALF - 1 - n], b = uOld[n];
+      out[n] = limit16((win[n] * a + win[m] * b + 4096) >> 13);
+      out[m] = limit16((win[m] * a - win[n] * b + 4096) >> 13);
+      uOld[n] = u[HALF + n];
     }
-    for (let n = 0; n < HALF; n++) uOld[n] = u[n + HALF];
     return out;
   }
 
   return d;
-}
-
-function clip(x) {
-  const v = Math.round(x);
-  return v > 32767 ? 32767 : v < -32768 ? -32768 : v;
 }
 
 function decode(bytes, { bitRate = 32000, wordOrder = 'be' } = {}) {
