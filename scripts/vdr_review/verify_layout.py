@@ -262,6 +262,51 @@ LINE_IN_VIEW = """n=>{const l=document.getElementById('edlist'),key='合成字�
   const b=l.getBoundingClientRect(),i=r.getBoundingClientRect();return i.top>=b.top-2&&i.top<=b.bottom-24}"""
 
 
+def map_follow(page) -> dict:
+    """#24: moving the map by hand stops following; the interpolation note is a small badge."""
+    center = "(()=>{const c=__vdrReview.map.getCenter();return [c.lat,c.lng]})()"
+    ship = "(()=>{const d=document.querySelector('#map').dataset;return [Number(d.shipLat),Number(d.shipLon)]})()"
+    # Leaflet pans in whole pixels, so "centred" means the ship is within 2 px of the map's middle.
+    centred = f"""(()=>{{const m=__vdrReview.map,p=m.latLngToContainerPoint({ship});
+      return p.distanceTo(m.getSize().divideBy(2))<2}})()"""
+    follow, back = page.locator("#follow"), page.locator("#backToShip")
+    if not follow.is_checked():
+        follow.check()
+    assert back.is_hidden()
+    box = page.locator("#map").bounding_box()
+    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + 140, y + 60, steps=8)
+    page.mouse.up()
+    assert not follow.is_checked() and back.is_visible()
+    moved = page.evaluate(center)
+    seek(page, 41)
+    after = page.evaluate(center)
+    assert abs(after[0] - moved[0]) < 1e-9 and abs(after[1] - moved[1]) < 1e-9, "Playback must not pull the map back"
+    back.click()
+    assert follow.is_checked() and back.is_hidden()
+    page.wait_for_function(centred)
+    page.locator("#map").focus()
+    page.keyboard.press("ArrowLeft")
+    assert not follow.is_checked() and back.is_visible()
+    follow.check()
+    assert back.is_hidden()
+    page.wait_for_function(centred)
+    # Between two fixes the position is interpolated: a badge, not an announced message.
+    seek(page, 41.5)
+    page.wait_for_function("document.querySelector('#map').dataset.interpolated==='true'")
+    badge = page.locator("#mapInterp")
+    assert badge.is_visible() and page.locator("#mapstatus").is_hidden()
+    labels = badge.evaluate("e=>({name:e.getAttribute('aria-label'),title:e.title,text:e.textContent,want:VDRI18n.t('map.interpolatedHint'),short:VDRI18n.t('map.interpolated')})")
+    assert labels["name"] == labels["title"] == labels["want"] and labels["text"] == labels["short"], labels
+    overlap = page.evaluate("""()=>{const b=document.querySelector('#mapInterp').getBoundingClientRect();
+      return [...document.querySelectorAll('#map .leaflet-control-scale')].some(s=>{const r=s.getBoundingClientRect();
+        return b.left<r.right&&r.left<b.right&&b.top<r.bottom&&r.top<b.bottom})}""")
+    assert not overlap, "The interpolation badge stays clear of the scale"
+    return {"badge": badge.bounding_box(), "labels": labels}
+
+
 def list_follow(page) -> dict:
     """The list follows seeks and playback, also while typing, and offers a way back (#21)."""
     player = "__vdrReview.player"
@@ -472,6 +517,7 @@ def verify(browser, html: Path, folder: Path, out: Path):
         assert page.evaluate("__longformWrites.at(-1)") == saved, "Layout changed project bytes"
         # Playback decodes more audio and updates coverage, so this runs after the byte check.
         result["list_follow"] = list_follow(page)
+        result["map_follow"] = map_follow(page)
         # Resize the native textarea by its grip and restore the same preference
         # across a fresh load. A narrow viewport must not overwrite the saved height.
         box = page.locator("#edcompose").bounding_box()

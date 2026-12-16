@@ -1379,15 +1379,25 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     return [t, a[1] + w * (b[1] - a[1]), DSP.wrapLon(a[2] + w * DSP.wrapLon(b[2] - a[2])), a[3] + w * dh, a[4] != null && b[4] != null ? a[4] + w * (b[4] - a[4]) : null, w < 0.5 ? a[5] : b[5]];
   }
   let lastGhostKey = '';
+  // Moving the map by hand (drag, or arrow keys on the map) stops following; 「回到本船」 brings it back.
+  function showBackToShip() { $('backToShip').hidden = $('follow').checked || $('map').dataset.navState !== 'position'; }
+  function stopFollowing() { if ($('follow').checked) { $('follow').checked = false; showBackToShip(); } }
+  map.on('dragstart', stopFollowing);
+  $('map').addEventListener('keydown', e => { if (e.target === $('map') && /^Arrow/.test(e.key) && !e.altKey && !e.ctrlKey && !e.metaKey) stopFollowing(); });
+  $('follow').addEventListener('change', () => { if ($('follow').checked) drawMap(tNow()); else showBackToShip(); });
+  $('backToShip').onclick = () => { $('follow').checked = true; drawMap(tNow()); };
   function drawMap(t) {
     const s = hAt(t), p = DSP.interp(own, t * 1000, 10000), od = dims('o'), td = dims('t'), box = $('map'), status = $('mapstatus');
     box.dataset.navState = p ? 'position' : 'missing';
     if (status) {
       const estimated = p && p[2][0] !== queryMs(t);
-      status.hidden = !!p && !estimated;
-      status.textContent = !p ? tr(own.length ? 'map.missingNow' : 'map.noTrack') : estimated ? tr('map.estimated') : '';
+      // A real status message is announced; the interpolation badge is not, since it changes many times a second.
+      status.hidden = !!p;
+      status.textContent = !p ? tr(own.length ? 'map.missingNow' : 'map.noTrack') : '';
+      $('mapInterp').hidden = !estimated;
       box.dataset.interpolated = String(!!estimated);
     }
+    showBackToShip();
     if (!p) {
       if (map.hasLayer(ownMarker)) map.removeLayer(ownMarker);
       delete box.dataset.shipLat; delete box.dataset.shipLon;
@@ -3105,7 +3115,6 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     const now = tNow(); navigationLabels(now, hAt(now)); digitalTick(now); conningTick(now); seqCur = -2; eventTick(now); rawTick(now); shipLast = ''; shipTick(now);
     for (const u of radarUnits) u.img.title = tr('radar.enlarge');
     const mapStatus = $('mapstatus');
-    if (mapStatus && $('map').dataset.interpolated === 'true') mapStatus.textContent = tr('map.estimated');
     if (mapStatus && $('map').dataset.navState === 'missing') mapStatus.textContent = tr(own.length ? 'map.missingNow' : 'map.noTrack');
   };
   if (activeLanguageRefresh) languageRefresh.delete(activeLanguageRefresh);
