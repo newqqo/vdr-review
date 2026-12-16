@@ -376,7 +376,7 @@ function find(id){
  return shown&&arr[shown.index]===shown.c?shown.c:arr.find(c=>c.id===id);
 }
 let active=null,playUntil=null,boundedCueId=null,lastCur=null,composerSelected=false,playbackRowKey='';
-const compose=$('edcompose');let composeEntry=null,composeIME=false,composeBlurred=false,nudgeAt=null;
+const compose=$('edcompose');let lastComposed=null,composeEntry=null,composeIME=false,composeBlurred=false,nudgeAt=null;
 const SKEY=KEY+'_sugg';let SUG={};try{const cached=JSON.parse(localStorage.getItem(SKEY)||'null');if(cached){checkSuggestions(cached);SUG=cached;}}catch(e){}
 const sugOf=c=>{const m=(SUG.suggestions||{})[sel.value];return m?m[String(c.id)]:null};
 // ---- 講者列 ----
@@ -385,7 +385,7 @@ function renderSpk(){$('spkbar').innerHTML=spks.map((s,i)=>'<button class="chip"
  $('spkadd').onkeydown=e=>{if(e.key==='Enter'){const v=e.target.value.trim();if(v&&!spks.includes(v)){spks.push(v);color(v);save();renderSpk()}}}}
 $('spkbar').addEventListener('click',e=>{const b=e.target.closest('.chip');if(!b)return;setSpk(b.dataset.spk)});
 $('spkbar').addEventListener('contextmenu',e=>{const b=e.target.closest('.chip[data-spk]');if(!b||!b.dataset.spk)return;e.preventDefault();if(confirm(tr('removeSpeaker',{speaker:b.dataset.spk}))){spks=spks.filter(s=>s!==b.dataset.spk);save();renderSpk()}});
-function setSpk(s){const c=find(active);if(!c){flash(()=>ui('action.chooseCue'));return}if(c.spk===s)return;snapCue(c);c.spk=s;save();updRow(c);drawStrip();updTool()}
+function setSpk(s,c=find(active)){if(!c){flash(()=>ui('action.chooseCue'));return}if(c.spk===s)return;snapCue(c);c.spk=s;save();updRow(c);drawStrip();updTool();renderComposer()}
 // ---- 清單 ----
 // Keep navigation inside the transcript scroller; following speech must not
 // scroll the outer page and take the moving vessel off screen.
@@ -604,6 +604,8 @@ rowMenu.addEventListener('click',e=>{const b=e.target.closest('button[data-v]');
  if(kind==='spk')setSpk(b.dataset.v);else setReview(c,+b.dataset.v);
  renderedRows.get(id)?.row.querySelector('[data-a='+kind+']')?.focus({preventScroll:true});});
 rowMenu.addEventListener('keydown',e=>{
+ if(rowMenuFor?.kind==='spk'&&/^[1-9]$/.test(e.key)&&!e.altKey&&!e.ctrlKey&&!e.metaKey){e.preventDefault();e.stopPropagation();
+  if(+e.key<=spks.length)rowMenu.querySelectorAll('button[data-v]')[+e.key-1]?.click();return;}
  if(e.key==='Escape'||e.key==='Tab'){e.preventDefault();e.stopPropagation();closeRowMenu(true);return;}
  if(e.key==='ArrowDown'||e.key==='ArrowUp'||e.key==='Home'||e.key==='End'){e.preventDefault();e.stopPropagation();
   const all=[...rowMenu.querySelectorAll('button')],i=all.indexOf(document.activeElement);
@@ -779,7 +781,7 @@ function composeEnd(c){const end=composeEntry.last>c.start?composeEntry.last:c.s
  return Math.min(ctx.dur||Infinity,Math.max(c.start+0.1,end));}
 function renderComposer(){const c=composeCue(),ch=c?composeEntry.ch:sel.value,start=c?c.start:Math.max(0,au.currentTime||0),end=c?composeEnd(c):null;
  const box=$('edcomposer');box.dataset.channel=ch;box.dataset.start=String(start);box.dataset.end=end==null?'':String(end);
- $('edcomposeTime').textContent=ch+' · '+fmtLT(start)+(end==null?'':' → '+fmtLT(end));
+ $('edcomposeTime').textContent=ch+' · '+fmtLT(start)+(end==null?'':' → '+fmtLT(end))+(c&&c.spk?' · '+c.spk:'');
  $('edcomposeTime').title=tr(c?'composeRange':'composeAnchor')+fmtDate(start,OFS())+(end==null?'':' ～ '+fmtDate(end,OFS()));
  $('edcomposeAdd').disabled=!compose.value.trim()||composeIME;}
 function dropDraft(){const entry=composeEntry;if(!entry)return;composeEntry=null;nudgeAt=null;
@@ -790,7 +792,7 @@ function dropDraft(){const entry=composeEntry;if(!entry)return;composeEntry=null
 function finishCompose(refresh=true){const c=composeCue();if(!composeEntry)return;
  if(c&&!(c.text||'').trim()){dropDraft();compose.value='';composeBlurred=false;renderComposer();return;}
  nudgeAt=null;
- if(c)c.end=composeEnd(c);composeEntry=null;compose.value='';composeBlurred=false;
+ if(c){c.end=composeEnd(c);lastComposed={ch:composeEntry.ch,id:c.id};}composeEntry=null;compose.value='';composeBlurred=false;
  save();if(refresh)render();else{
   const text=c&&list.querySelector('.er[data-id="'+c.id+'"] .tx');if(text&&text.value!==c.text){invalidateRow(c.id);text.value=c.text;autosize(text);}
   updProg();drawStrip();drawWave();renderComposer();}}
@@ -1134,6 +1136,12 @@ function finishComposeOnSeek(e){if(e&&e.reason==='buffer')return;
  if(nudgeAt!=null&&Math.abs((au.currentTime||0)-nudgeAt)<0.25)return;
  nudgeAt=null;finishCompose();}
 function nudge(seconds){const t=Math.max(0,Math.min(ctx.dur||Infinity,(au.currentTime||0)+seconds));nudgeAt=t;au.currentTime=t;}
+// From the typing box, Alt+1–9 and Alt+↑ act on the sentence being typed or,
+// with nothing typed, the one just recorded on this channel.
+function composerTarget(){const c=composeCue();if(c)return c;
+ return lastComposed&&lastComposed.ch===sel.value?find(lastComposed.id)||null:null;}
+function toLastComposed(){if(composeEntry)finishCompose();const c=composerTarget();if(!c)return;
+ select(c.id,true);renderedRows.get(c.id)?.row.querySelector('.tx')?.focus({preventScroll:true});}
 function focusComposer(){if($('edpanel')?.hidden)document.querySelector('#viewMode [data-view="both"]')?.click();compose.focus();}
 au.addEventListener('seeking',finishComposeOnSeek);
 au.addEventListener('seeked',e=>{finishComposeOnSeek(e);playbackRows();drawStrip();drawWave();renderComposer()});window.addEventListener('resize',()=>{drawStrip();drawWave();});
@@ -1148,15 +1156,15 @@ document.addEventListener('keydown',e=>{
  const shortcut=/^Key[A-Z]$/.test(e.code||'')?e.code.slice(3).toLowerCase():e.key.toLowerCase();
  // While typing, only playback keys act: pause, listen again, and the jump back here.
  const rateKey=e.code==='Comma'||e.key===','?-1:e.code==='Period'||e.key==='.'?1:0;
- if(e.target===compose&&!(e.altKey&&(shortcut==='p'||shortcut==='n'||rateKey||e.key==='ArrowLeft'||e.key==='ArrowRight')))return;
+ const digit=/^Digit[1-9]$/.test(e.code||'')?e.code.slice(5):e.key;
+ if(e.target===compose&&!(e.altKey&&(shortcut==='p'||shortcut==='n'||rateKey||e.key==='ArrowLeft'||e.key==='ArrowRight'||e.key==='ArrowUp'||/^[1-9]$/.test(digit))))return;
  if(e.ctrlKey&&e.key==='Enter'){e.preventDefault();const c=find(active);if(c)playCue(c);return}
  if(!e.altKey)return;
- const digit=/^Digit[1-9]$/.test(e.code||'')?e.code.slice(5):e.key;
  if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();nudge(e.key==='ArrowLeft'?-3:3)}
  else if(shortcut==='n'){e.preventDefault();focusComposer()}
  else if(rateKey){e.preventDefault();stepRate(rateKey)}
- else if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();nextRow(e.key==='ArrowUp'?-1:1)}
- else if(/^[1-9]$/.test(digit)){e.preventDefault();const s=spks[+digit-1];if(s!=null)setSpk(s)}
+ else if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();if(e.target===compose)toLastComposed();else nextRow(e.key==='ArrowUp'?-1:1)}
+ else if(/^[1-9]$/.test(digit)){e.preventDefault();const s=spks[+digit-1];if(s!=null)setSpk(s,e.target===compose?composerTarget():find(active))}
  else if(e.key==='Enter'){e.preventDefault();const c=find(active);if(c){setReview(c,1);if(!c.timing_review)nextRow(1)}}
  else if(shortcut==='x'){e.preventDefault();act('split')}
  else if(shortcut==='c'){e.preventDefault();act('dup')}
