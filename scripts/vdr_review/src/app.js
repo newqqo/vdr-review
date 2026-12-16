@@ -1443,7 +1443,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   function setCh() { $('exportChannel').value = sel.value; au.setChannel(sel.value).catch(e => { html('playstatus', () => esc(tr('switchFailed', { message: errorText(e) }))); }); }
   sel.addEventListener('change', setCh); sel.addEventListener('change', selTitle);
   const elapsed = s => { s = Math.max(0, s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), sec = Math.floor(s % 60); return (h ? pad(h) + ':' : '') + pad(m) + ':' + pad(sec); };
-  function playerControls() { rawText('playbtn', (au.paused ? '▶ ' : '⏸ ') + VDRI18n.t(au.paused ? 'action.play' : 'action.pause')); $('seek').value = au.currentTime; $('playelapsed').textContent = elapsed(au.currentTime) + ' / ' + elapsed(DUR); }
+  function playerControls() { rawText('playbtn', (au.paused ? '▶ ' : '⏸ ') + VDRI18n.t(au.paused ? 'action.play' : 'action.pause')); $('radarPlay').textContent = au.paused ? '▶' : '⏸'; $('seek').value = au.currentTime; $('playelapsed').textContent = elapsed(au.currentTime) + ' / ' + elapsed(DUR); }
   $('seek').max = DUR;
   $('seek').oninput = e => { au.currentTime = +e.target.value; playerControls(); };
   // 時間軸下的總覽：當地時鐘刻度、本聲道已打的句子（依核聽狀態上色）與缺段；點選即跳轉，滑過顯示時間。
@@ -1694,6 +1694,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   }
   function radarTick(t) {
     const ms = Math.floor(t * 1000 + 0.0005), field = radarClock.value;
+    if (radarOpen) $('radarBigClock').textContent = $('clock').textContent;
     for (const u of radarUnits) {
       // A hidden thumbnail should neither prefetch the next record nor retain
       // an in-flight decode that can overwrite the frame after a later seek.
@@ -1744,28 +1745,105 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
       const real = frames.find((f) => !f.placeholder) || frames[0];
       html(cap.id, () => '<b>' + esc(screenLabel(real)) + '</b> <span class="note">' + esc([real.location, real.source].filter(Boolean).join(' · ')) + '</span>');
       img.tabIndex = 0; img.setAttribute('role', 'button'); img.setAttribute('aria-labelledby', cap.id);
-      img.onclick = () => { radarOpen = unit; showRadarBig(); radarDialog.showModal(); };
+      img.onclick = () => { radarOpen = unit; resetZoom(); showRadarBig(); radarDialog.showModal(); radarTick(tNow()); };
       img.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); img.click(); } };
       radarUnits.push(unit);
     }
     radarDialog.onclose = () => { clearImage($('radarBig')); radarOpen = null; radarTick(tNow()); };
     $('radarClockLabel').hidden = radarFrames.every(f => f.noTime || f.placeholder);
     // Esc 在主畫面是暫停／繼續；對話框開著時只關閉對話框。
-    radarDialog.onkeydown = (e) => { if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); radarDialog.close(); } };
-    radarDialog.onclick = (e) => { if (e.target === radarDialog) radarDialog.close(); };
+    // Enlarged view: zoom with the wheel, the buttons or + / − / 0; drag or arrow keys to move; double-click to fit or zoom.
+    const stage = $('radarStage'), big = $('radarBig');
+    let zoom = { s: 1, x: 0, y: 0 }, pan = null, panEnded = -1e9;
+    function paintZoom() {
+      big.style.transform = zoom.s === 1 ? '' : 'translate(' + zoom.x + 'px,' + zoom.y + 'px) scale(' + zoom.s + ')';
+      $('radarZoomFit').textContent = Math.round(zoom.s * 100) + '%';
+      stage.classList.toggle('zoomed', zoom.s > 1);
+    }
+    function clampPan() {
+      const w = big.offsetWidth, h = big.offsetHeight;
+      zoom.x = Math.min(0, Math.max(w - w * zoom.s, zoom.x));
+      zoom.y = Math.min(0, Math.max(h - h * zoom.s, zoom.y));
+    }
+    function zoomAt(factor, px, py) {
+      const s = Math.max(1, Math.min(8, zoom.s * factor));
+      if (s === zoom.s) return;
+      zoom.x = px - (px - zoom.x) * s / zoom.s; zoom.y = py - (py - zoom.y) * s / zoom.s; zoom.s = s;
+      if (s === 1) zoom.x = zoom.y = 0;
+      clampPan(); paintZoom();
+    }
+    function resetZoom() { zoom = { s: 1, x: 0, y: 0 }; paintZoom(); }
+    const imagePoint = e => { const r = stage.getBoundingClientRect(); return [e.clientX - r.left - big.offsetLeft, e.clientY - r.top - big.offsetTop]; };
+    const imageCentre = () => [big.offsetWidth / 2, big.offsetHeight / 2];
+    stage.onwheel = e => { e.preventDefault(); zoomAt(e.deltaY < 0 ? 1.25 : 0.8, ...imagePoint(e)); };
+    stage.ondblclick = e => { if (zoom.s > 1) resetZoom(); else zoomAt(2, ...imagePoint(e)); };
+    stage.onpointerdown = e => {
+      if (e.button !== 0 || zoom.s === 1) return;
+      pan = { id: e.pointerId, x: e.clientX - zoom.x, y: e.clientY - zoom.y };
+      stage.setPointerCapture(e.pointerId); stage.classList.add('panning'); e.preventDefault();
+    };
+    stage.onpointermove = e => { if (pan?.id !== e.pointerId) return; pan.moved = true; zoom.x = e.clientX - pan.x; zoom.y = e.clientY - pan.y; clampPan(); paintZoom(); };
+    // A drag released outside the image must not count as a click on the backdrop.
+    stage.onlostpointercapture = () => { if (pan?.moved) panEnded = performance.now(); pan = null; stage.classList.remove('panning'); };
+    $('radarZoomIn').onclick = () => zoomAt(1.5, ...imageCentre());
+    $('radarZoomOut').onclick = () => zoomAt(1 / 1.5, ...imageCentre());
+    $('radarZoomFit').onclick = resetZoom;
+    // Playback without leaving the enlarged view: these press the play bar's own buttons.
+    $('radarPlay').onclick = () => $('playbtn').click();
+    $('radarBack').onclick = () => document.querySelector('#playbackBar [data-j="-3"]').click();
+    $('radarFwd').onclick = () => document.querySelector('#playbackBar [data-j="3"]').click();
+    const switchScreen = d => {
+      const n = radarUnits.length, i = radarUnits.indexOf(radarOpen);
+      radarOpen = radarUnits[(i + d + n) % n]; resetZoom(); showRadarBig(); radarTick(tNow());
+    };
+    $('radarPrev').onclick = () => switchScreen(-1);
+    $('radarNext').onclick = () => switchScreen(1);
+    $('radarSwitch').hidden = radarUnits.length < 2;
+    radarDialog.onkeydown = (e) => {
+      if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); radarDialog.close(); return; }
+      // Alt and Ctrl shortcuts (Alt+←/→, Ctrl+Space, Alt+P) still reach the main handler.
+      if (e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return;
+      const onButton = e.target.closest?.('button, select');
+      const keys = { '+': () => $('radarZoomIn').click(), '=': () => $('radarZoomIn').click(), '-': () => $('radarZoomOut').click(), '0': resetZoom };
+      const moves = { ArrowLeft: [40, 0], ArrowRight: [-40, 0], ArrowUp: [0, 40], ArrowDown: [0, -40] };
+      if (keys[e.key]) { e.preventDefault(); e.stopPropagation(); keys[e.key](); }
+      else if (e.key === ' ' && !onButton) { e.preventDefault(); e.stopPropagation(); $('radarPlay').click(); }
+      else if (zoom.s > 1 && moves[e.key] && !onButton) { e.preventDefault(); e.stopPropagation(); zoom.x += moves[e.key][0]; zoom.y += moves[e.key][1]; clampPan(); paintZoom(); }
+    };
+    radarDialog.onclick = (e) => { if (e.target === radarDialog && performance.now() - panEnded > 300) radarDialog.close(); };
     $('radarClose').onclick = () => radarDialog.close();
     $('radarDetails').hidden = false;
     // 幾個畫面時可只看一個。大螢幕預設看第一個，其餘預設全部。
     if (radarUnits.length > 1) {
-      let pick = matchMedia('(min-width:1500px)').matches ? 0 : 'all';
-      const keys = [...radarUnits.keys(), 'all'];
-      const choose = (k) => { pick = k; radarUnits.forEach((u, j) => { grid.children[j].hidden = k !== 'all' && k !== j; }); html('radarTabs', tabs); };
-      const tabs = () => keys.map((k) => '<button type="button" data-k="' + k + '" aria-pressed="' + (k === pick) + '">' + esc(k === 'all' ? tr('radar.all') : screenLabel(radarUnits[k].frames.find((f) => !f.placeholder) || radarUnits[k].frames[0])) + '</button>').join('');
+      // While all are shown, clicking a screen shows only it; after that each click adds or removes one (one always stays).
+      const every = () => new Set(radarUnits.keys());
+      let shown = matchMedia('(min-width:1500px)').matches ? new Set([0]) : every();
+      const keys = [...radarUnits.keys(), 'all'], all = () => shown.size === radarUnits.length;
+      const render = () => { radarUnits.forEach((u, j) => { grid.children[j].hidden = !shown.has(j); }); html('radarTabs', tabs); };
+      const choose = (k) => {
+        if (k === 'all') shown = every();
+        else if (all()) shown = new Set([k]);
+        else if (!shown.has(k)) shown.add(k);
+        else if (shown.size > 1) shown.delete(k);
+        render();
+      };
+      const tabs = () => keys.map((k) => '<button type="button" data-k="' + k + '" aria-pressed="' + (k === 'all' ? all() : !all() && shown.has(k)) + '"'
+        + (k === 'all' ? '' : ' title="' + esc(tr('radar.pickHint')) + '"') + '>'
+        + esc(k === 'all' ? tr('radar.all') : screenLabel(radarUnits[k].frames.find((f) => !f.placeholder) || radarUnits[k].frames[0])) + '</button>').join('');
       $('radarTabs').onclick = (e) => { const b = e.target.closest('[data-k]'); if (b) { choose(b.dataset.k === 'all' ? 'all' : +b.dataset.k); radarTick(tNow()); } };
-      $('radarTabs').hidden = false; choose(pick);
+      $('radarTabs').hidden = false; render();
     }
   }
   $('radarDetails').ontoggle = () => radarTick(tNow());
+  // Hiding the map for a while lets the screens fill the left column; it only applies while the screens are open.
+  $('mapCollapse').onclick = () => {
+    const button = $('mapCollapse'), label = button.querySelector('span'), on = !$('mapRow').classList.contains('map-collapsed');
+    $('mapRow').classList.toggle('map-collapsed', on);
+    button.setAttribute('aria-pressed', String(on));
+    label.dataset.i18n = on ? 'radar.showMap' : 'radar.hideMap';
+    label.textContent = VDRI18n.t(label.dataset.i18n);
+    radarTick(tNow());
+  };
 
   // ---- 數位輸入變化（FURUNO sporadic）：載入時段內每次開關變化，狀態文字取自錄音內的設定 ----
   const PAGE_ROWS = 500;

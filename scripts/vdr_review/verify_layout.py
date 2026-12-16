@@ -130,6 +130,73 @@ def panel_states(page) -> dict:
     return states
 
 
+def radar_zoom(page) -> dict:
+    """#13: zoom, move and play without leaving the enlarged screen."""
+    stage = page.locator("#radarStage")
+    assert page.evaluate("document.activeElement.id") == "radarStage"
+    assert page.locator("#radarSwitch").is_hidden(), "one screen needs no previous/next"
+    zoom = lambda: page.evaluate("""() => [document.getElementById('radarZoomFit').textContent,
+      document.getElementById('radarBig').style.transform]""")
+    box = lambda: page.evaluate("""() => { const r = document.getElementById('radarBig').getBoundingClientRect();
+      return [r.left, r.top, r.width, r.height]; }""")
+    plain = box()
+    page.locator("#radarZoomIn").click()
+    assert zoom()[0] == "150%", zoom()
+    s = stage.bounding_box()
+    x, y = s["x"] + s["width"] / 2, s["y"] + s["height"] / 2
+    page.mouse.move(x, y)
+    page.mouse.wheel(0, -100)
+    page.wait_for_function("document.getElementById('radarZoomFit').textContent === '188%'")
+    zoomed = box()
+    assert abs(zoomed[2] - plain[2] * 1.875) < 1, (plain, zoomed)
+    page.mouse.down()
+    page.mouse.move(x - 20, y - 10, steps=4)
+    page.mouse.up()
+    dragged = box()
+    assert abs(dragged[0] - zoomed[0] + 20) < 1.5 and abs(dragged[1] - zoomed[1] + 10) < 1.5, (zoomed, dragged)
+    # The zoomed image never leaves a gap inside its own frame.
+    # Release well outside the image: the view stays open.
+    page.mouse.move(x, y)
+    page.mouse.down(); page.mouse.move(x + 300, y + 200, steps=4); page.mouse.up()
+    assert page.locator("#radarDialog").is_visible(), "a drag released outside closed the view"
+    edge = box()
+    assert abs(edge[0] - plain[0]) < 1.5 and abs(edge[1] - plain[1]) < 1.5, (plain, edge)
+    stage.focus()
+    page.keyboard.press("0")
+    assert zoom() == ["100%", ""], zoom()
+    page.keyboard.press("=")
+    assert zoom()[0] == "150%"
+    before = box()
+    page.keyboard.press("ArrowLeft")
+    assert box()[0] > before[0] + 1, "ArrowLeft looks further left"
+    stage.dblclick()
+    assert zoom() == ["100%", ""], "double-click resets the zoom"
+    stage.dblclick()
+    assert zoom()[0] == "200%", "double-click zooms in from the fitted size"
+    page.keyboard.press("-")
+    page.keyboard.press("-")
+    assert zoom() == ["100%", ""], zoom()
+    # Playing and stepping from the dialog are checked in verify_furuno.py; here they would change the project bytes compared below.
+    clock = page.locator("#radarBigClock").inner_text()
+    assert clock and clock == page.locator("#clock").inner_text(), (clock, page.locator("#clock").inner_text())
+    return {"zoomed": [round(v) for v in zoomed], "dragged": [round(v) for v in dragged], "clock": clock}
+
+
+def map_collapse(page) -> dict:
+    """#13: the screens can take the whole left column while the map is hidden."""
+    row = rects(page, "mapRow", "radarDetails")
+    button = page.locator("#mapCollapse")
+    button.click()
+    hidden = rects(page, "mapRow", "radarDetails")
+    assert page.locator("#map").is_hidden() and button.get_attribute("aria-pressed") == "true"
+    assert button.inner_text().strip() == "顯示地圖", button.inner_text()
+    assert hidden["radarDetails"][2] > row["radarDetails"][2] + 100 and hidden["radarDetails"][2] >= hidden["mapRow"][2] - 2, (row, hidden)
+    button.click()
+    assert page.locator("#map").is_visible() and button.get_attribute("aria-pressed") == "false"
+    page.wait_for_function("document.getElementById('map').clientWidth > 100")
+    return {"radar_width": [round(row["radarDetails"][2]), round(hidden["radarDetails"][2])]}
+
+
 def title_rows(page) -> dict:
     """The transcript title, progress and save buttons stay on one line in every language."""
     rows = {}
@@ -212,9 +279,14 @@ def verify(browser, html: Path, folder: Path, out: Path):
         radar = page.locator("#radarGrid img")
         radar.press("Enter")
         assert page.locator("#radarDialog").is_visible()
+        result["radar_zoom"] = radar_zoom(page)
         page.keyboard.press("Escape")
         assert not page.locator("#radarDialog").is_visible()
         assert page.evaluate("__vdrReview.player.paused")
+        radar.click()
+        assert page.locator("#radarZoomFit").inner_text() == "100%", "a new view starts at the fitted size"
+        page.keyboard.press("Escape")
+        result["map_collapse"] = map_collapse(page)
         w = rects(page, "map")["map"][2]
         page.locator("#radarSplit").press("ArrowLeft")
         assert rects(page, "map")["map"][2] < w - 5
@@ -235,7 +307,8 @@ def verify(browser, html: Path, folder: Path, out: Path):
         seq.evaluate("e=>e.scrollTop=e.scrollHeight")
         assert seq.evaluate("e=>e.scrollTop>0")
         assert before == rects(page, "map", "radarGrid", "edcompose", "playbackBar")
-        assert page.evaluate("scrollY===0 && __vdrReview.player.paused && Math.abs(__vdrReview.player.currentTime-54)<.01")
+        assert page.evaluate("scrollY===0 && __vdrReview.player.paused && Math.abs(__vdrReview.player.currentTime-54)<.01"), \
+            page.evaluate("[scrollY, __vdrReview.player.paused, __vdrReview.player.currentTime]")
         page.screenshot(path=str(out / "pinned.png"))
         page.locator("#streamDetails > summary").click()
         # Opening a tool closes the previous one in its toggle event, which Chrome fires after the click.
