@@ -425,6 +425,8 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
 .row-menu button[aria-checked=true]{font-weight:700;background:#e7f4f3}
 #edlist .empty{padding:28px 10px}
 .edfoot{flex:none;padding:9px 12px 5px;border-top:1px solid var(--grid);display:flex;gap:5px 10px;align-items:center;flex-wrap:wrap;position:relative;background:var(--soft);border-radius:0 0 8px 8px}
+#edBackToPlay{position:absolute;right:22px;bottom:calc(100% + 8px);z-index:4;min-height:28px;padding:3px 12px;border-radius:14px;border:1px solid var(--acc);background:var(--paper);color:var(--acc);font-weight:600;box-shadow:0 2px 8px #0002}
+#edBackToPlay[data-dir=up]::before{content:'↑ '}#edBackToPlay[data-dir=down]::before{content:'↓ '}
 #edcomposer{width:100%;min-width:0}
 #edcomposer .erow{font-size:14px;margin:0 0 5px;gap:5px 10px}
 #edcomposeTime{font:13px Consolas,monospace;color:#355769}
@@ -747,6 +749,7 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
  </div>
  <div id="edlist" aria-label="逐字稿句子清單" tabindex="0" data-i18n-aria-label="ui.transcriptList"></div>
  <div class="edfoot">
+  <button id="edBackToPlay" type="button" hidden data-i18n="ui.backToPlayback">回到播放位置</button>
     <canvas id="edstrip" class="adv" title="播放位置前後30秒；綠色底帶＝目前聲道的聲音活動指標，不代表確定發話；彩色色帶＝各句（顏色＝講者，疊話分上下排）；點色帶選句，點空白跳轉" data-i18n-title="ui.stripHint"></canvas>
   <div id="edcomposer" aria-label="直接打字" data-i18n-aria-label="ui.directEntry">
    <div class="erow"><b data-i18n="workbench.typeLabel">直接打字</b><span id="edcomposeTime"></span><button id="edcomposeAdd" class="pbtn" title="Enter 完成一句；Shift+Enter 換行" data-i18n="workbench.finishCue" data-i18n-title="ui.finishHint">記下一句 ↵</button></div>

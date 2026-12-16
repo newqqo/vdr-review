@@ -399,6 +399,33 @@ function scrollCueRow(row,center=false,smooth=false){
  target=Math.max(0,Math.min(Math.max(0,list.scrollHeight-height),target));
  if(typeof list.scrollTo==='function')list.scrollTo({top:target,behavior:smooth?'smooth':'auto'});else list.scrollTop=target;
 }
+// ---- 清單跟著播放位置 ----
+// A wheel, touch or scrollbar drag on the list pauses following until the next
+// seek or "Back to playback position". Editing a listed line never scrolls it.
+let followPaused=false,backQueued=false;
+// The line that starts at t (allowing a line's 0.15 s lead-in), or the last one before it.
+function followCue(t){const arr=cues();let lo=0,hi=arr.length-1,k=-1;
+ while(lo<=hi){const m=(lo+hi)>>1;if(arr[m].start<=t+0.3){k=m;lo=m+1}else hi=m-1}
+ for(let i=k;i>=0;i--)if(renderedRows.has(arr[i].id))return arr[i];
+ return null;}
+function editingLine(){const a=document.activeElement;return !rowMenu.hidden||!!a&&a!==list&&!!list.contains?.(a)&&/^(TEXTAREA|INPUT|SELECT)$/.test(a.tagName);}
+function rowInView(r){const box=list.getBoundingClientRect(),top=box.top+(list.clientTop||0),item=r.getBoundingClientRect();
+ return item.top>=top-2&&item.top<=top+list.clientHeight-24;}
+function followTo(t){followPaused=false;
+ if($('edfollow').checked&&!editingLine()){const c=followCue(t),r=c&&renderedRows.get(c.id)?.row;if(r&&!rowInView(r))scrollCueRow(r,true);}
+ updBackToPlay();}
+function updBackToPlay(){const b=$('edBackToPlay');if(!b)return;
+ const c=list.clientHeight?followCue(au.currentTime||0):null,r=c&&renderedRows.get(c.id)?.row,show=!!r&&!rowInView(r);
+ b.hidden=!show;if(show)b.dataset.dir=r.getBoundingClientRect().top<list.getBoundingClientRect().top?'up':'down';}
+function queueBackToPlay(){if(backQueued)return;backQueued=true;(typeof requestAnimationFrame==='function'?requestAnimationFrame:f=>setTimeout(f,16))(()=>{backQueued=false;updBackToPlay();});}
+for(const type of ['wheel','touchmove'])list.addEventListener(type,()=>{followPaused=true;},{passive:true});
+list.addEventListener('pointerdown',e=>{if(e.target===list)followPaused=true;});
+list.addEventListener('keydown',e=>{if(e.target===list&&/^(PageUp|PageDown|Home|End|ArrowUp|ArrowDown)$/.test(e.key)&&!e.altKey)followPaused=true;});
+list.addEventListener('scroll',queueBackToPlay,{passive:true});
+window.addEventListener('resize',queueBackToPlay);
+$('edfollow').addEventListener('change',()=>followTo(au.currentTime||0));
+$('edBackToPlay').addEventListener('click',()=>{followPaused=false;const c=followCue(au.currentTime||0),r=c&&renderedRows.get(c.id)?.row;
+ if(r)scrollCueRow(r,true);updBackToPlay();});
 // Keep all filtered rows in the DOM, including their native textarea state.
 // A drag can change a start time before mouseup rebuilds the row. Update
 // its label on the next playback transition even if the cue is off the playhead.
@@ -519,7 +546,7 @@ function render(force=false,query=false){
  finishRender(!prior,changed);
 }
 function finishRender(rebuilt,changed){
- lastCur=null;playbackRows(rebuilt,changed);updProg();drawStrip();updTool();renderVhf();drawWave();renderComposer();
+ lastCur=null;playbackRows(rebuilt,changed);updProg();drawStrip();updTool();renderVhf();drawWave();renderComposer();queueBackToPlay();
 }
 function updRow(c){invalidateRow(c.id);const r=renderedRows.get(c.id)?.row;if(!r)return;const i=indexFor(cues()).positions.get(c.id);const ta=r.querySelector('.tx'),v=ta.value,focused=document.activeElement===ta,ss=ta.selectionStart;
  r.className='er'+(c.ovl?' ovl':'')+(c.id===active?' act':'');r.style.setProperty('--c',color(c.spk));setRowHTML(r,rowHTML(c,i));const t2=r.querySelector('.tx');t2.value=v;autosize(t2);if(focused){t2.focus();t2.setSelectionRange(ss,ss)}playbackRows(false,c.id);updProg()}
@@ -1127,8 +1154,8 @@ au.addEventListener('timeupdate',()=>{const t=au.currentTime;
  if(entry&&!au.paused)Promise.resolve().then(()=>{if(composeEntry===entry){entry.last=Math.max(entry.last,t);renderComposer();}});
  if(playUntil!=null&&t>=playUntil){if($('edloop').checked){const c=find(boundedCueId);if(c){playUntil=c.end;au.currentTime=Math.max(0,c.start-0.15);return}}au.pause();playUntil=null;boundedCueId=null}
  const here=currentCues(t),id=here[0]?.id??null;if(id!==lastCur){lastCur=id;
-  if(id&&!au.paused&&$('edfollow').checked&&document.activeElement.tagName!=='TEXTAREA'){const r=renderedRows.get(id)?.row;if(r)scrollCueRow(r,true,true)}}
- playbackRows(false,null,here);
+  if(id&&!au.paused&&$('edfollow').checked&&!followPaused&&!editingLine()){const r=renderedRows.get(id)?.row;if(r)scrollCueRow(r,true,true)}}
+ playbackRows(false,null,here);queueBackToPlay();
  drawStrip();drawWave();renderComposer()});
 // Step buttons and Alt+arrows only nudge the playhead to listen again. They keep
 // the line being typed open; any other seek still completes it first.
@@ -1144,7 +1171,7 @@ function toLastComposed(){if(composeEntry)finishCompose();const c=composerTarget
  select(c.id,true);renderedRows.get(c.id)?.row.querySelector('.tx')?.focus({preventScroll:true});}
 function focusComposer(){if($('edpanel')?.hidden)document.querySelector('#viewMode [data-view="both"]')?.click();compose.focus();}
 au.addEventListener('seeking',finishComposeOnSeek);
-au.addEventListener('seeked',e=>{finishComposeOnSeek(e);playbackRows();drawStrip();drawWave();renderComposer()});window.addEventListener('resize',()=>{drawStrip();drawWave();});
+au.addEventListener('seeked',e=>{finishComposeOnSeek(e);playbackRows();if(!(e&&e.reason==='buffer'))followTo(au.currentTime||0);drawStrip();drawWave();renderComposer()});window.addEventListener('resize',()=>{drawStrip();drawWave();});
 document.addEventListener('keydown',e=>{
  cuePointer=null;
  if(e.isComposing||e.keyCode===229||composeIME||writingIME)return;

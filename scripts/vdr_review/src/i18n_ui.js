@@ -177,6 +177,7 @@ const rows={
  'ui.playbackRate':['播放速度','Playback speed','再生速度','播放速度'],
  'ui.loopSentence':['循環本句','Loop sentence','この文を繰り返す','循环本句'],
  'ui.followPlayback':['跟隨播放','Follow playback','再生に追従','跟随播放'],
+ 'ui.backToPlayback':['回到播放位置','Back to playback position','再生位置に戻る','回到播放位置'],
  'ui.advancedHint':['只顯示或收起拆句、合併等按鈕；波形起迄線隨時可拖','Only shows or hides split/merge buttons. Waveform boundaries and shortcuts are always available.','分割・結合などのボタンの表示だけを切り替えます。波形の境界とショートカットは常に使用できます。','仅显示或收起拆句、合并等按钮；波形起止线和快捷键始终可用'],
  'ui.blankCue':['＋ 空白句','＋ Blank sentence','＋ 空の文','＋ 空白句'],
  'ui.undo':['↶ 復原','↶ Undo','↶ 元に戻す','↶ 撤销'],
