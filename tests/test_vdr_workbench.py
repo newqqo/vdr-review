@@ -146,12 +146,15 @@ def test_primary_map_composer_and_save_are_visible_without_modes_or_consent():
     for identity in ["map", "edcompose", "edcomposeAdd", "saveP", "loadP", "playbtn", "seek"]:
         assert markup.nodes[identity]["details"] == []
         assert "hidden" not in markup.nodes[identity]["attrs"]
-    for identity in ["transcriptionFlow", "navigationDetails", "reviewOptions", "deliveryOptions", "keyboardHelp", "dataDetails", "about"]:
+    for identity in ["transcriptionFlow", "navigationDetails", "viewOptions", "speakerOptions", "advancedOptions",
+                     "deliveryOptions", "keyboardHelp", "dataDetails", "about"]:
         assert markup.nodes[identity]["tag"] == "details"
         assert "open" not in markup.nodes[identity]["attrs"]
     assert "navigationDetails" in markup.nodes["cv"]["details"]
     assert "navigationDetails" in markup.nodes["events"]["details"]
-    assert "reviewOptions" in markup.nodes["editmode"]["details"]
+    assert "advancedOptions" in markup.nodes["editmode"]["details"]
+    assert "viewOptions" in markup.nodes["edq"]["details"] and "viewOptions" in markup.nodes["edcompact"]["details"]
+    assert "speakerOptions" in markup.nodes["spkbar"]["details"]
     assert "transcriptionFlow" in markup.nodes["imSrtBtn"]["details"]
     assert not {"showAux", "tileConsent", "tips", "tipsok"}.intersection(markup.nodes)
     assert "body:not(.auxiliary)" not in source

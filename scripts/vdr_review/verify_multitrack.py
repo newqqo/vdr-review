@@ -20,7 +20,7 @@ import traceback
 
 from verify_longform import (BROWSERS, ROOT, START, assert_bounded, assert_map_only_network, diagnostic,
                              datetime_local_value, emit, enable_virtual_project_file,
-                             minute_path, open_page, reveal_control, save_project, seek, wait_until)
+                             minute_path, open_page, reveal_control, set_editmode, save_project, seek, wait_until)
 
 CHANNELS = {"A1": 14000, "A2": 14000, "A3": 14000, "C1": 8000}
 SAMPLES = {"A1": (5, 25), "A2": (15, 35), "A3": (25.25, 46.25), "C1": (10, 25)}
@@ -264,8 +264,7 @@ def activity_checks(page, out: Path, *, synthetic: bool, expected: int) -> dict:
     if synthetic:
         # The detailed cue strip is intentionally an advanced control now. Its
         # rendered-pixel regression opts in; the default view remains simple.
-        reveal_control(page, "#editmode")
-        page.locator("#editmode").check()
+        set_editmode(page, True)
     channels = list(wave_diagnostic(page)["channels"])
     for channel in channels:
         label_click(page, channel, playing=False)
@@ -329,8 +328,7 @@ def cue_drag_check(page) -> dict:
     page.locator("#srtLocalStart").fill(datetime_local_value(START + timedelta(hours=8)))
     page.locator("#srtImportApply").click()
     page.locator("#srtImportPanel").wait_for(state="hidden")
-    reveal_control(page, "#editmode")
-    page.locator("#editmode").check()
+    set_editmode(page, True)
     page.locator("#edlist .tx").nth(1).click()
     page.wait_for_function("()=>{const c=document.querySelector('canvas.wave-canvas[data-channel=A1]');return Number(c.dataset.start)<=100&&Number(c.dataset.end)>=106}")
     focused = tracks(page)

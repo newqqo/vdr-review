@@ -206,7 +206,7 @@ def test_import_is_transactional_source_bound_and_preserves_in_memory_recovery()
  const malformed=doc();malformed.state.A1[0].st=99;await load(malformed);
  const stillUnchanged=before===JSON.stringify(editor.state());
  const good=doc();good.t0_utc='2026-01-01T00:00:10.000Z';await load(good);
- const loaded=editor.state().A1[0],loadedDirty=editor.dirty(),recover=$('loadP').adjacent;
+ const loaded=editor.state().A1[0],loadedDirty=editor.dirty(),recover=$('edsave').adjacent;
  recover.onclick();
  console.log(JSON.stringify({unchanged,stillUnchanged,errors:alerts.length,loadedText:loaded.text,loadedStart:loaded.start,
   loadedDirty,recovered:editor.state().A1[0].text,recoveredDirty:editor.dirty(),recoveryVisible:!recover.hidden}));

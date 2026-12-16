@@ -292,9 +292,10 @@ function content(){
  return '{"state":'+recovery.stateText(channels)+','+rest.slice(1);
 }
 function status(){
- $('edsave').title=tr(cacheOff?'cacheOffHelp':cacheOK?'cacheHelp':'cacheFailureHelp');
- if(Date.now()<flashUntil)return;
- $('edsave').textContent=(files.dirty()?tr('unsavedDot'):fileMessage())+(cacheOff?tr('cacheOff'):cacheOK?'':tr('cacheFailed'));
+ // The status line is one line; its tooltip keeps the whole message.
+ const s=$('edsave'),help=tr(cacheOff?'cacheOffHelp':cacheOK?'cacheHelp':'cacheFailureHelp');
+ if(Date.now()>=flashUntil)s.textContent=(files.dirty()?tr('unsavedDot'):fileMessage())+(cacheOff?tr('cacheOff'):cacheOK?'':tr('cacheFailed'));
+ s.title=s.textContent+'\n'+help;
 }
 // Retain only fields consulted by invalidateReviewedChanges. Imported evidence
 // and long, repeated SRT receipts need no extra deep copy on every autosave.
@@ -420,11 +421,11 @@ function playbackRows(force=false,changed=null,here=currentCues(au.currentTime||
   row.classList.toggle('cur',current);row.classList.toggle('is-playing',on);row.dataset.playing=String(on);
   row.setAttribute('aria-current',current?'true':'false');
   const badge=row.querySelector('.cue-playstate');if(badge){badge.hidden=!current;badge.textContent=ui(on?'playback.playing':'playback.currentPosition');}
-  const button=row.querySelector('.etime');if(button&&c){button.textContent=(on?'⏸ ':'▶ ')+fmtT(c.start);button.setAttribute('aria-label',ui(on?'playback.playingReplayLabel':'playback.playCueLabel',{time:fmtLT(c.start)}));}
+  const button=row.querySelector('.etime');if(button&&c){button.textContent=(on?'⏸ ':'▶ ')+fmtLT(c.start);button.setAttribute('aria-label',ui(on?'playback.playingReplayLabel':'playback.playCueLabel',{time:fmtLT(c.start)}));}
  }
 }
 function rowHTML(c,i){const showOrig=c.orig&&c.orig!==c.text;
- return '<div class="ehd"><button class="etime" data-a="play" title="'+esc(ui('action.playCue'))+'（Ctrl+Enter）">▶ '+fmtT(c.start)+'</button><span class="elt">'+fmtLT(c.start)+'</span>'+
+ return '<div class="ehd"><button class="etime" data-a="play" title="'+esc(ui('action.playCue'))+'（Ctrl+Enter）">▶ '+fmtLT(c.start)+'</button><span class="elt" data-i18n-title="editor.elapsedHint" title="'+esc(tr('elapsedHint'))+'">'+fmtT(c.start)+'</span>'+
  '<button type="button" class="espk" data-a="spk" aria-haspopup="menu" style="--c:'+color(c.spk)+'"'+(c.spk?'':' data-i18n="review.unassignedSpeaker"')+' data-i18n-title="editor.chooseSpeaker" title="'+esc(tr('chooseSpeaker'))+'">'+esc(c.spk||ui('review.unassignedSpeaker'))+'</button><button type="button" class="est '+STCLS[c.st]+'" data-a="st" aria-haspopup="menu" data-i18n="'+['review.unreviewed','review.reviewed','review.partial','review.unclear'][c.st]+'" data-i18n-title="editor.chooseStatus" title="'+esc(tr('chooseStatus'))+'">'+esc(STATUS(c.st))+'</button><span class="cue-playstate" hidden></span>'+(c.timing_review?'<span class="eflag" data-i18n="review.timingPending" data-i18n-title="editor.'+timingHelpKey(c)+'" title="'+esc(tr(timingHelpKey(c)))+'">'+esc(ui('review.timingPending'))+'</span>':'')+(c.ovl?'<span class="eflag" data-i18n="editor.overlap">'+esc(tr('overlap'))+'</span>':'')+(c.repetition_review?'<span class="eflag" data-i18n="editor.readbackReview">'+esc(tr('readbackReview'))+'</span>':'')+(c.repOf?'<span class="eflag" data-i18n="editor.repeat">'+esc(tr('repeat'))+'</span>':'')+(()=>{const g=sugOf(c);if(!g||(c.spk&&!c.ovl)||g.spk===c.spk)return'';return '<button class="esug'+(g.confident?' hi':'')+'" data-a="acc" title="'+esc(tr('suggestionTitle',{score:g.score,margin:g.margin,caution:g.confident?'':tr('suggestionCaution')}))+'">'+esc(tr('suggestion',{speaker:g.spk,score:(+g.score).toFixed(2)}))+'</button>'})()+'<span class="eno">#'+(i+1)+'</span></div>'+
  '<textarea class="tx" rows="1" data-i18n-placeholder="workbench.inputPlaceholder" placeholder="'+esc(ui('workbench.inputPlaceholder'))+'" data-i18n-title="workbench.inputTitle" title="'+esc(ui('workbench.inputTitle'))+'"></textarea>'+(showOrig?'<div class="eorig"><span data-i18n="editor.original">'+esc(tr('original'))+'</span>'+esc(c.orig)+'</div>':'')}
 const inReviewWindow=c=>c.end>0&&c.start<(ctx.dur||Infinity);
@@ -436,7 +437,7 @@ const matchesQuery=(c,q)=>!q||((c.text||'')+(c.orig||'')+(c.spk||'')).includes(q
 // For untouched rows keep only the inputs to rowHTML, not a second HTML tree.
 function fillRow(row,c,i){
  row.className='er'+(c.ovl?' ovl':'')+(c.id===active?' act':'');
- row.dataset.id=c.id;row.style.setProperty('--c',color(c.spk));row.innerHTML=rowHTML(c,i);
+ row.dataset.id=c.id;row.style.setProperty('--c',color(c.spk));setRowHTML(row,rowHTML(c,i));
  const ta=row.querySelector('.tx');ta.value=c.text||'';ta.style.height='auto';
  const view={start:c.start,end:c.end,text:c.text,orig:c.orig,spk:c.spk,st:c.st,ovl:c.ovl,repOf:c.repOf,
   repeat:!!c.repetition_review,timing:c.timing_review&&timingHelpKey(c),suggestion:sugOf(c),color:color(c.spk)};
@@ -455,6 +456,7 @@ function render(force=false,query=false){
  searching=query;
  indexes=new WeakMap();
  const f=$('edflt').value,q=$('edq').value.trim(),keepTop=list.scrollTop,arr=cues();
+ $('viewOptions').classList.toggle('filtered',f!=='all'||!!q);
  const indices=[],visible=new Set();
  let outside=0;
  arr.forEach((c,i)=>{
@@ -520,7 +522,7 @@ function finishRender(rebuilt,changed){
  lastCur=null;playbackRows(rebuilt,changed);updProg();drawStrip();updTool();renderVhf();drawWave();renderComposer();
 }
 function updRow(c){invalidateRow(c.id);const r=renderedRows.get(c.id)?.row;if(!r)return;const i=indexFor(cues()).positions.get(c.id);const ta=r.querySelector('.tx'),v=ta.value,focused=document.activeElement===ta,ss=ta.selectionStart;
- r.className='er'+(c.ovl?' ovl':'')+(c.id===active?' act':'');r.style.setProperty('--c',color(c.spk));r.innerHTML=rowHTML(c,i);const t2=r.querySelector('.tx');t2.value=v;autosize(t2);if(focused){t2.focus();t2.setSelectionRange(ss,ss)}playbackRows(false,c.id);updProg()}
+ r.className='er'+(c.ovl?' ovl':'')+(c.id===active?' act':'');r.style.setProperty('--c',color(c.spk));setRowHTML(r,rowHTML(c,i));const t2=r.querySelector('.tx');t2.value=v;autosize(t2);if(focused){t2.focus();t2.setSelectionRange(ss,ss)}playbackRows(false,c.id);updProg()}
 function autosize(ta){ta.style.height='auto';ta.style.height=(ta.scrollHeight+2)+'px'}
 function updProg(){
  let total=0,done=0,unk=0;
@@ -531,9 +533,23 @@ function updProg(){
 function select(id,scroll){if(typingCue&&typingCue.id!==id)flushTyping();if(composeEntry&&id!==composeEntry.id)finishCompose();composerSelected=false;active=id;wvPage=null;setTimeout(drawWave,0);
  if(marked!==id)renderedRows.get(marked)?.row.classList.toggle('act',false);
  const r=renderedRows.get(id)?.row;marked=id;r?.classList.toggle('act',true);updTool();drawStrip();
- if(scroll&&r)scrollCueRow(r,true)}
-function timingLabel(){const c=find(active);$('tlabel').textContent=c?('#'+(indexFor(cues()).positions.get(c.id)+1)+'　'+fmtLT(c.start)+'～'+fmtLT(c.end)+'　'+tr('seconds',{seconds:(c.end-c.start).toFixed(1)})):'';}
-function updTool(){const c=find(active);$('edtool').classList.toggle('off',!c||composerSelected);
+ if(scroll&&r)scrollCueRow(r,true);else if(r&&tool.parentNode===r)scrollCueRow(r)}
+function timingLabel(){const c=find(active);$('tlabel').textContent=c?(fmtLT(c.start)+'～'+fmtLT(c.end)+'　'+tr('seconds',{seconds:(c.end-c.start).toFixed(1)})):'';}
+// The selected line's actions sit inside that line, so selecting never pushes the list down.
+// Without a shown selection the toolbar waits, hidden, in the panel header.
+const tool=$('edtool'),toolHome=$('edtoolHome');
+const toolFocus=()=>{const f=document.activeElement;return f&&f!==document.body&&tool.contains?.(f)?f:null;};
+function setRowHTML(r,html){const had=tool.parentNode===r,f=had&&toolFocus();r.innerHTML=html;if(had){r.appendChild(tool);f?.focus?.({preventScroll:true});}}
+function placeTool(){const c=find(active),r=c&&!composerSelected?renderedRows.get(active)?.row:null,target=r&&r.parentNode===list?r:toolHome;
+ if(tool.parentNode!==target){
+  // Keep the newly selected line where it was when the toolbar leaves a line above it.
+  const before=target===r?r.getBoundingClientRect().top:null,f=toolFocus();
+  target.appendChild(tool);
+  if(before!=null){const moved=r.getBoundingClientRect().top-before;if(moved)list.scrollTop+=moved;}
+  if(f&&target===r)f.focus?.({preventScroll:true});
+ }
+ tool.classList.toggle('off',target===toolHome);}
+function updTool(){const c=find(active);placeTool();
  $('ts').value=c?fmtT2(c.start):'';$('te').value=c?fmtT2(c.end):'';timingLabel();
  document.querySelectorAll('#edtool .stb').forEach(b=>b.classList.toggle('on',!!c&&+b.dataset.st===c.st))}
 function playCue(c){finishCompose();if(c.id===boundedCueId&&!au.paused&&playUntil!=null){au.pause();return}select(c.id);boundedCueId=c.id;playUntil=c.end;au.currentTime=Math.max(0,c.start-0.15);au.play()}
@@ -545,13 +561,13 @@ au.addEventListener('play',playIcons);au.addEventListener('pause',playIcons);
 let cuePointer=null;
 // Native focus follows pointerdown. Do not expand the toolbar or replace rows
 // until click has reached its original target; keyboard focus still selects.
-list.addEventListener('focusin',e=>{const r=e.target.closest('.er');if(r)invalidateRow(+r.dataset.id);if(r&&cuePointer?.cueId!==+r.dataset.id&&(+r.dataset.id!==active||composerSelected))select(+r.dataset.id)});
+list.addEventListener('focusin',e=>{if(tool.contains?.(e.target))return;const r=e.target.closest('.er');if(r)invalidateRow(+r.dataset.id);if(r&&cuePointer?.cueId!==+r.dataset.id&&(+r.dataset.id!==active||composerSelected))select(+r.dataset.id)});
 list.addEventListener('pointerdown',e=>{const text=e.target.closest('.tx'),row=e.target.closest('.er');cuePointer={cueId:row?+row.dataset.id:null,text,wasEditing:!!text&&document.activeElement===text,x:e.clientX,y:e.clientY,dragged:false};});
 list.addEventListener('pointermove',e=>{if(cuePointer&&Math.abs(e.clientX-cuePointer.x)+Math.abs(e.clientY-cuePointer.y)>6)cuePointer.dragged=true;});
 list.addEventListener('pointercancel',()=>{cuePointer=null;});
 document.addEventListener('pointerup',()=>{const pointer=cuePointer;if(pointer)setTimeout(()=>{if(cuePointer===pointer)cuePointer=null;},0);});
 document.addEventListener('pointercancel',()=>{cuePointer=null;});
-list.addEventListener('click',e=>{const pointer=cuePointer;cuePointer=null;const r=e.target.closest('.er');if(!r)return;const c=find(+r.dataset.id);if(!c)return;
+list.addEventListener('click',e=>{const pointer=cuePointer;cuePointer=null;if(tool.contains?.(e.target))return;const r=e.target.closest('.er');if(!r)return;const c=find(+r.dataset.id);if(!c)return;
  if(+r.dataset.id!==active||composerSelected)select(c.id);
  if(e.target.closest('[data-a=play]')){playCue(c);return;}if(e.target.closest('[data-a=acc]')){acceptSug(c);return;}
  const pick=e.target.closest('[data-a=spk],[data-a=st]');if(pick){openRowMenu(pick.dataset.a,c,pick);return;}
@@ -1081,7 +1097,7 @@ $('vhfseg').addEventListener('click',async e=>{const b=e.target.closest('[data-t
  try{playUntil=null;au.currentTime=Math.max(0,time-0.5);await au.play();}
  catch(error){flash(()=>tr('activityPlayFailed',{message:errorText(error)}));}});
 // ---- 其他 ----
-function flash(m){flashContent=typeof m==='function'?m:()=>m;flashUntil=Date.now()+6000;$('edsave').textContent=flashContent();setTimeout(status,6100)}
+function flash(m){flashContent=typeof m==='function'?m:()=>m;flashUntil=Date.now()+6000;$('edsave').textContent=$('edsave').title=flashContent();setTimeout(status,6100)}
 $('edflt').onchange=render;$('edq').oninput=()=>render(false,true);$('edq').onblur=()=>{searching=false;};
 $('edrate').onchange=e=>{au.playbackRate=+e.target.value};
 au.addEventListener('loadedmetadata',()=>{au.playbackRate=+$('edrate').value});
@@ -1263,8 +1279,8 @@ function prepareImport(d,allowLegacy=false){const valid=VDRProject.validateImpor
  const shift=Date.parse(valid.t0_utc)/1000-T0;
  return {...valid,state:alignValidated(valid.state,shift),spks:valid.spks||DEFAULT_SPK.slice(),spkColor:valid.spkColor||{},
   t0_utc:new Date(T0*1000).toISOString()};}
-const recover=document.createElement('button');staticText(recover,'recover');recover.hidden=true;recover.className='ghost';
-$('loadP').insertAdjacentElement('afterend',recover);
+const recover=document.createElement('button');staticText(recover,'recover');recover.hidden=true;recover.type='button';
+$('edsave').insertAdjacentElement('afterend',recover);
 function replaceProject(d,handle=null,keepPrevious=true,source=d){
  finishCompose();flushTyping();composerSelected=false;
  const before=project();applying=true;
