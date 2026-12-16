@@ -338,6 +338,13 @@ def reveal_control(page, selector: str) -> None:
     }""")
 
 
+def set_editmode(page, on: bool) -> None:
+    """Switch the advanced tools, then close the option popover that holds the switch."""
+    reveal_control(page, "#editmode")
+    page.locator("#editmode").set_checked(on)
+    page.evaluate("document.querySelectorAll('details.popover[open]').forEach(d=>d.open=false)")
+
+
 def import_srt(page, path: Path, *, receipt: Path | None = None, local_start: str | None = None,
                panel_screenshot: Path | None = None) -> None:
     reveal_control(page, "#imSrt")

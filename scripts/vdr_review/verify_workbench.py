@@ -17,7 +17,7 @@ import traceback
 
 from verify_longform import (BROWSERS, ROOT, START, diagnostic, emit,
                              enable_virtual_project_file, minute_path,
-                             reveal_control, save_project, seek, wait_until)
+                             reveal_control, set_editmode, save_project, seek, wait_until)
 from verify_multitrack import label_click, load, synthetic_record, wait_waves, wave_click
 
 
@@ -427,8 +427,7 @@ def run_cue_click(browser, html: Path, fixture: Path, out: Path) -> dict:
         assert diagnostic(page)["paused"] and abs(diagnostic(page)["currentTime"] - before) < .1
         assert page.evaluate("__cueSeeks.length") == start_count
         result["text_selection_drag_did_not_play"] = True
-        reveal_control(page, "#editmode")
-        page.locator("#editmode").check()
+        set_editmode(page, True)
         start_count = page.evaluate("__cueSeeks.length")
         advanced_text = page.locator("#edlist .er[data-id='4'] .tx")
         advanced_text.click()
@@ -445,7 +444,7 @@ def run_cue_click(browser, html: Path, fixture: Path, out: Path) -> dict:
         validate_click_seek(page.evaluate("n=>__cueSeeks.slice(n)", start_count), 17.85)
         page.locator("#playbtn").click()
         page.wait_for_function("__vdrReview.player.paused")
-        page.locator("#editmode").uncheck()
+        set_editmode(page, False)
         result["shown_tools_kept_first_click_and_focused_caret_semantics"] = True
         # Tiny triangle remains bounded and has exactly one seek assignment.
         start_count = page.evaluate("__cueSeeks.length")
@@ -497,8 +496,7 @@ def run_cue_click(browser, html: Path, fixture: Path, out: Path) -> dict:
         result["boundary_drag_without_tools"] = {"start": shortened["start"], "end": shortened["end"],
             "reviewed_cleared": True, "all_other_cues_unchanged": True, "saved": True}
         # Real editing invalidates only that cue's reviewed flag.
-        reveal_control(page, "#editmode")
-        page.locator("#editmode").check()
+        set_editmode(page, True)
         changed = page.locator("#edlist .er[data-id='1'] .tx")
         changed.fill(expected["state"]["A1"][0]["text"] + "（真實輸入測試）")
         saved = current_project(page)
@@ -511,7 +509,7 @@ def run_cue_click(browser, html: Path, fixture: Path, out: Path) -> dict:
         result["click_preserved_content_review_edit_cleared_only_changed_cue"] = True
         # Composer blur commits and may rerender the list between pointer-down
         # and click. That normal workflow must keep both draft and click intent.
-        page.locator("#editmode").uncheck()
+        set_editmode(page, False)
         seek(page, 30)
         page.locator("#edcompose").fill("合成草稿：點既有句仍須保留。")
         start_count = page.evaluate("__cueSeeks.length")
@@ -683,9 +681,9 @@ def map_snapshot(page) -> dict:
 
 
 def assert_default_folds(page) -> dict:
-    folds = page.locator("#transcriptionFlow,#navigationDetails,#reviewOptions,#deliveryOptions,#keyboardHelp,#dataDetails,#about").evaluate_all(
+    folds = page.locator("#transcriptionFlow,#navigationDetails,#viewOptions,#speakerOptions,#advancedOptions,#deliveryOptions,#keyboardHelp,#dataDetails,#about").evaluate_all(
         "els=>Object.fromEntries(els.map(e=>[e.id,{tag:e.tagName,open:e.open}]))")
-    assert set(folds) == {"transcriptionFlow", "navigationDetails", "reviewOptions", "deliveryOptions", "keyboardHelp", "dataDetails", "about"}
+    assert set(folds) == {"transcriptionFlow", "navigationDetails", "viewOptions", "speakerOptions", "advancedOptions", "deliveryOptions", "keyboardHelp", "dataDetails", "about"}
     assert all(value["tag"] == "DETAILS" and not value["open"] for value in folds.values()), folds
     assert not page.locator("#editmode").is_checked()
     if page.locator("#tips").count():
@@ -1006,12 +1004,12 @@ def run(browser, html: Path, fixture: Path, out: Path) -> dict:
         validate_layout(result["narrow"], narrow=True)
         page.screenshot(path=str(out / "workbench-narrow.png"), full_page=True)
         page.set_viewport_size({"width": 1440, "height": 1000})
-        page.locator("#reviewOptions summary").first.click()
+        page.locator("#advancedOptions summary").first.click()
         assert page.locator("#editmode").is_visible()
         page.locator("#editmode").check()
         assert page.locator("body").evaluate("e=>e.classList.contains('editing')")
         page.locator("#editmode").uncheck()
-        page.locator("#reviewOptions summary").first.click()
+        page.locator("#advancedOptions summary").first.click()
         result["typing"] = direct_typing(page, out)
         result["typing"].pop("project")
         page.screenshot(path=str(out / "workbench-typed.png"), full_page=True)

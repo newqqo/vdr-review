@@ -12,7 +12,7 @@ import tempfile
 import zipfile
 
 from verify_furuno import finish_load
-from verify_longform import BROWSERS, enable_virtual_project_file, reveal_control, save_project
+from verify_longform import BROWSERS, enable_virtual_project_file, reveal_control, set_editmode, save_project
 from verify_workbench import create_workbench_fixture, upload_project
 
 
@@ -68,8 +68,7 @@ def exercise(browser, html: Path, source: Path) -> None:
     try:
         page.locator("#edcompose").fill("Synthetic original")
         page.locator("#edcompose").press("Enter")
-        reveal_control(page, "#editmode")
-        page.locator("#editmode").check()
+        set_editmode(page, True)
         original = page.locator("#edlist .er[data-id='1'] .tx")
         original.focus()
         page.locator("#edtool [data-a=rep]").click()

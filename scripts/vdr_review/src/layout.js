@@ -3,7 +3,7 @@ const VDRLayout = (() => {
   'use strict';
   const KEY = 'vdrreview:layout';
   const defaults = { view: 'both', workSplit: 48, radarSplit: 54, traySplit: 56, pairSplit: 50,
-    radar: false, pinned: '', active: '', review: false, composer: 0 };
+    radar: false, pinned: '', active: '', composer: 0 };
   const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 
   function preferences(tools) {
@@ -26,14 +26,15 @@ const VDRLayout = (() => {
 
   function init($, onViewChange, redraw) {
     const work = $('workbench'), nav = $('navigationPane'), dock = $('toolDock');
-    const radar = $('radarDetails'), review = $('reviewOptions'), compose = $('edcompose');
+    const radar = $('radarDetails'), compose = $('edcompose');
+    const popovers = ['viewOptions', 'speakerOptions', 'advancedOptions'].map($).filter(Boolean);
     const tools = [...dock.querySelectorAll('.tool')], state = preferences(tools);
     const buttons = [...$('viewMode').querySelectorAll('button')];
     const notices = $('layoutNotice');
     // Blurring the typing box finishes a cue. Pure layout clicks must not
     // split a sentence or disturb a native text selection. Keep normal tab order.
     const writing = () => document.activeElement === compose || document.activeElement?.matches?.('#edlist .tx');
-    for (const el of [$('resetLayout'), ...buttons, radar.querySelector('summary'), review.querySelector('summary'),
+    for (const el of [$('resetLayout'), ...buttons, radar.querySelector('summary'), ...popovers.map(d => d.querySelector('summary')),
       ...dock.querySelectorAll('.tool > summary, .tool-heading button')]) {
       el?.addEventListener('pointerdown', e => { if (e.button === 0 && writing()) e.preventDefault(); });
     }
@@ -172,7 +173,14 @@ const VDRLayout = (() => {
         paintTools(); save();
       };
     }
-    for (const [node, key] of [[radar, 'radar'], [review, 'review']]) {
+    // The transcript options open over the list: one at a time, closed by a click elsewhere.
+    for (const d of popovers) {
+      d.addEventListener('toggle', () => { if (d.open) for (const o of popovers) if (o !== d) o.open = false; });
+    }
+    document.addEventListener('pointerdown', e => {
+      for (const d of popovers) if (d.open && !d.contains(e.target)) d.open = false;
+    }, true);
+    for (const [node, key] of [[radar, 'radar']]) {
       node.addEventListener('toggle', () => {
         if (!node.hidden && state[key] !== node.open) { state[key] = node.open; save(); }
       });
@@ -185,7 +193,7 @@ const VDRLayout = (() => {
 
     function restore() {
       radar.open = state.radar && !radar.hidden;
-      review.open = state.review;
+      for (const d of popovers) d.open = false;
       compose.style.height = state.composer ? state.composer + 'px' : '';
       paintTools(); view(state.view);
     }

@@ -46,6 +46,65 @@ def drag(page, name, dx, dy):
     assert not bar.evaluate("e=>e.classList.contains('dragging')")
 
 
+LIST_GEOMETRY = "(()=>{const r=document.getElementById('edlist').getBoundingClientRect();return [r.top,r.height]})()"
+
+
+def panel_states(page) -> dict:
+    """Selecting a line or opening an option must not move or shrink the transcript list (#8)."""
+    page.evaluate("document.activeElement?.blur?.()")
+    page.locator("#edlist").evaluate("e=>e.scrollTop=0")
+    states = {"default": page.evaluate(LIST_GEOMETRY)}
+    rows = page.locator("#edlist .tx")
+    # Focus selects a line the way the keyboard does, without starting playback.
+    rows.nth(1).evaluate("e=>e.focus()")
+    page.wait_for_function("document.querySelector('#edlist .er.act > #edtool:not(.off)')")
+    states["selected"] = page.evaluate(LIST_GEOMETRY)
+    for name in ("viewOptions", "speakerOptions", "advancedOptions"):
+        page.locator(f"#{name} > summary").click()
+        assert page.locator("details.popover[open]").evaluate_all("ds=>ds.map(d=>d.id)") == [name]
+        states[name] = page.evaluate(LIST_GEOMETRY)
+    page.locator("#editmode").check()
+    page.locator("#advancedOptions > summary").click()
+    assert page.locator("details.popover[open]").count() == 0
+    assert page.locator("#edstrip").is_visible()
+    states["advanced"] = page.evaluate(LIST_GEOMETRY)
+    reveal_control(page, "#editmode")
+    page.locator("#editmode").uncheck()
+    page.mouse.click(5, 5)  # a click elsewhere closes the open option
+    assert page.locator("details.popover[open]").count() == 0
+    top, height = states["default"]
+    assert all(abs(v[0] - top) < .5 for v in states.values()), states
+    assert all(abs(v[1] - height) < .5 for k, v in states.items() if k != "advanced"), states
+    # The strip moves to the typing area; the list gives up height at the bottom only.
+    assert height - 70 < states["advanced"][1] < height, states
+    # When the toolbar leaves a line above, the newly selected line stays where it was.
+    page.evaluate("""()=>{const l=document.getElementById('edlist'),r=l.querySelectorAll('.er')[3];
+      l.scrollTop+=r.getBoundingClientRect().top-l.getBoundingClientRect().top-4}""")
+    rows.nth(3).evaluate("e=>e.focus()")
+    page.wait_for_function("document.querySelector('#edlist .er.act')?.dataset.id===document.querySelectorAll('#edlist .er')[3].dataset.id")
+    target = page.locator("#edlist .er").nth(5)
+    before = target.bounding_box()["y"]
+    rows.nth(5).evaluate("e=>e.focus()")
+    page.wait_for_function("document.querySelectorAll('#edlist .er')[5].querySelector('#edtool')")
+    states["selected_line_moved"] = target.bounding_box()["y"] - before
+    assert abs(states["selected_line_moved"]) < 1, states
+    assert page.locator("#edlist .er .etime").first.bounding_box()["height"] >= 24
+    page.evaluate("document.activeElement?.blur?.()")
+    return states
+
+
+def title_rows(page) -> dict:
+    """The transcript title, progress and save buttons stay on one line in every language."""
+    rows = {}
+    for locale in ("en", "ja", "zh-CN", "zh-TW"):
+        page.locator("#uiLanguage").select_option(locale)
+        rows[locale] = page.evaluate("""()=>{const mid=e=>{const r=e.getBoundingClientRect();return r.top+r.height/2};
+          const h=document.querySelector('.edtitle h2'),save=document.getElementById('saveP'),load=document.getElementById('loadP');
+          return Math.max(Math.abs(mid(h)-mid(save)),Math.abs(mid(h)-mid(load)))}""")
+    assert all(v < 8 for v in rows.values()), rows
+    return rows
+
+
 def verify(browser, html: Path, folder: Path, out: Path):
     context = browser.new_context(offline=True, viewport={"width": 1366, "height": 768})
     errors, network = [], []
@@ -73,7 +132,7 @@ def verify(browser, html: Path, folder: Path, out: Path):
         assert page.locator("#radarDetails").is_visible()
         page.wait_for_function("!document.querySelector('#radarGrid img[src]')")
         assert not page.locator("#edcompact").is_checked() and not page.locator("#editmode").is_checked()
-        assert not page.locator("#reviewOptions").evaluate("e=>e.open")
+        assert page.locator("details.popover[open]").count() == 0
 
     try:
         load()
@@ -96,6 +155,9 @@ def verify(browser, html: Path, folder: Path, out: Path):
             for x, y, w, h in boxes.values():
                 assert x >= 0 and y >= 0 and x + w <= width + 1 and y + h <= height + 1, boxes
             result[f"{width}x{height}"] = space
+            if (width, height) != (1280, 720):
+                result[f"panel_{width}x{height}"] = panel_states(page)
+        result["title_rows_1366"] = title_rows(page)
 
         field = page.locator("#edlist .tx").nth(2)
         field.evaluate("e=>{window.originalField=e;e.focus();e.setSelectionRange(2,6)}")
@@ -158,11 +220,14 @@ def verify(browser, html: Path, folder: Path, out: Path):
         page.mouse.move(x, y + 104, steps=6)
         page.mouse.up()
         page.wait_for_function("JSON.parse(localStorage.getItem('vdrreview:layout')).composer>110")
+        reveal_control(page, "#edcompact")
         page.locator("#edcompact").check()
-        page.locator("#reviewOptions > summary").click()
+        page.locator("#advancedOptions > summary").click()
         page.locator("#editmode").check()
-        page.wait_for_function("JSON.parse(localStorage.getItem('vdrreview:layout')).review")
+        assert page.locator("details.popover[open]").evaluate_all("ds=>ds.map(d=>d.id)") == ["advancedOptions"]
+        page.locator("#advancedOptions > summary").click()
         selected = prefs()
+        assert "review" not in selected, "Option popovers are not a saved layout choice"
         assert selected["radar"] and selected["pinned"] == "eventDetails" and selected["active"] == "streamDetails"
         result["saved_layout"] = selected
         load()
@@ -171,7 +236,7 @@ def verify(browser, html: Path, folder: Path, out: Path):
         page.wait_for_function("document.querySelector('#radarGrid img')?.naturalWidth===96")
         assert page.locator("#streamList").is_visible() and page.locator("#radarGrid img").is_visible()
         assert page.locator("#edcompact").is_checked() and page.locator("#editmode").is_checked()
-        assert page.locator("#editmode").is_visible()
+        assert page.locator("details.popover[open]").count() == 0 and page.locator("#edstrip").is_visible()
         assert page.locator("#edcompose").bounding_box()["height"] > 110
         assert prefs() == selected and abs(rects(page, "edlist")["edlist"][2] - moved["edlist"][2]) < 1
         page.locator("#workSplit").press("End")
