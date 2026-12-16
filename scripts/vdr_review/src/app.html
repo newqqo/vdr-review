@@ -370,6 +370,14 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
 #edlist.compact .ehd{margin:0;padding-top:3px;overflow-wrap:anywhere}
 #edlist.compact .elt{display:none}#edlist.compact .er .tx{font-size:15px;line-height:1.45;padding:1px 4px}#edlist.compact .eorig{grid-column:2}
 #edlist .espk{overflow-wrap:anywhere;color:color-mix(in srgb,var(--c) 55%,#203947)}
+#edlist button.espk{border:1px solid transparent;background:none;padding:0 4px;border-radius:4px;font-weight:700;min-height:22px;text-align:left;text-decoration:underline dotted;text-underline-offset:3px}
+#edlist button.est{padding:0 5px;border-radius:4px;min-height:22px;background:none}
+#edlist button.est:not(.s0){border-color:transparent}
+#edlist button.espk:hover,#edlist button.est:hover{text-decoration:underline;text-underline-offset:2px}
+.row-menu{position:fixed;z-index:1000;display:flex;flex-direction:column;gap:2px;min-width:130px;overflow:auto;padding:4px;background:white;border:1px solid var(--line);border-radius:6px;box-shadow:0 6px 18px #0b2a3633}
+.row-menu[hidden]{display:none}
+.row-menu button{border:0;border-left:4px solid var(--c,transparent);text-align:left;padding:5px 10px;border-radius:4px;background:none;min-height:28px;white-space:nowrap}
+.row-menu button[aria-checked=true]{font-weight:700;background:#e7f4f3}
 #edlist .empty{padding:28px 10px}
 .edfoot{flex:none;padding:9px 12px 5px;border-top:1px solid var(--grid);display:flex;gap:5px 10px;align-items:center;flex-wrap:wrap;position:relative;background:var(--soft);border-radius:0 0 8px 8px}
 #edcomposer{width:100%;min-width:0}
@@ -387,6 +395,7 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
 .sheet details.menu>div{display:flex;flex-direction:column;gap:4px;margin-top:5px;padding:4px;background:var(--soft);border:1px solid var(--grid);border-radius:5px}
 #keyboardHelp .sheet{font-size:13px;line-height:2}
 #keyboardHelp .sheet span+span{display:block;margin-top:6px;color:var(--mut)}
+#keyboardHelp .shortcut-list{display:block;white-space:pre-line}
 @container editor (max-width:600px){
  #edpanel>.edhead,.edfoot{padding:6px 8px}
  .edtitle{gap:4px 6px}
@@ -713,7 +722,10 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
  <div class="set"><label><span data-i18n="ui.channel">聲道</span> <select id="exportChannel"></select></label><label><span data-i18n="ui.begin">開始</span> <input id="exportStart" size="19" aria-label="匯出開始日期時間" data-i18n-aria-label="ui.exportStartAria"></label><label><span data-i18n="ui.end">結束</span> <input id="exportEnd" size="19" aria-label="匯出結束日期時間" data-i18n-aria-label="ui.exportEndAria"></label><button id="exportRange" class="pbtn" data-i18n="srt.exportSegment">匯出片段</button><button id="exportWhole" class="pbtn" data-i18n="srt.exportWhole">匯出整份錄音</button></div>
  <div class="bar"><button id="imSrtBtn" class="pbtn" data-i18n="srt.import">匯入 SRT</button><input type="file" id="imSrt" accept=".srt" hidden></div>
 </div></details>
-  <details id="keyboardHelp" class="keys"><summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.5m3 0h.5m3 0h.5m3 0h.5M6 12h.5m3 0h.5m3 0h.5m3 0h.5M8 15h8"/></svg><span data-i18n="ui.shortcuts">快捷鍵</span></summary><div class="sheet"><span data-i18n="ui.shortcutHelp">Esc：暫停／繼續 · Ctrl+Enter：播本句 · Alt+↑↓：上下句 · Alt+1–9：講者 · Alt+Enter：已核並下一句 · Alt+X：分割 · Alt+W：依波形拆句 · Alt+M：抽出新句 · Alt+R：覆誦 · Alt+C：疊話 · Alt+S：摘錄 · Alt+Delete：刪句 · Alt+Z：復原</span> <span data-i18n="layout.resizeHelp">拖曳或按方向鍵調整大小。按兩下或按 Enter 還原比例。</span></div></details>
+  <details id="keyboardHelp" class="keys"><summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.5m3 0h.5m3 0h.5m3 0h.5M6 12h.5m3 0h.5m3 0h.5m3 0h.5M8 15h8"/></svg><span data-i18n="ui.shortcuts">快捷鍵</span></summary><div class="sheet"><span class="shortcut-list" data-i18n="ui.shortcutHelp">播放：Esc、Ctrl+Space 或 Alt+P 暫停／繼續 · Alt+←／→ 倒退／前進 3 秒 · Ctrl+Enter 播本句
+打字：Alt+N 到直接打字 · Enter 記下一句 · Shift+Enter 換行
+選句與核聽：Alt+↑↓ 上下句 · Alt+1–9 講者 · Alt+A 採用建議講者 · Alt+Enter 已核並下一句
+編修：Alt+X 分割 · Alt+W 依波形拆句 · Alt+M 抽出新句 · Alt+[／Alt+] 起點／終點設在目前位置 · Alt+R 覆誦 · Alt+C 疊話 · Alt+S 摘錄原音 · Alt+Shift+S 摘錄加強音 · Alt+Delete 刪句 · Alt+Z 復原</span> <span data-i18n="layout.resizeHelp">拖曳或按方向鍵調整大小。按兩下或按 Enter 還原比例。</span></div></details>
  </div>
 </aside>
 <dialog id="handoffDialog" aria-labelledby="handoffTitle">

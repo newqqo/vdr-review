@@ -1121,6 +1121,63 @@ def test_corrected_clock_can_cross_midnight_without_changing_raw_cue_seconds():
     assert result["cue"]["start"] == 5 and result["cue"]["end"] == 7
 
 
+def test_step_nudge_and_alt_arrows_keep_the_draft_and_end_at_the_furthest_point():
+    result = in_workbench(r"""
+(async()=>{
+ await settle();au.currentTime=10;await au.play();type('請備便');
+ audioTime=15;audioEvent('timeupdate');await settle();
+ editor.nudge(-3);await settle();
+ const nudged={value:composer.value,count:editor.state().A1.length,time:au.currentTime};
+ let prevented=0;
+ listeners.keydown({target:composer,key:'ArrowLeft',code:'ArrowLeft',altKey:true,preventDefault(){prevented++;}});await settle();
+ const arrowed={value:composer.value,time:au.currentTime};
+ type('請備便左舵');audioTime=14;audioEvent('timeupdate');await settle();key();
+ console.log(JSON.stringify({nudged,arrowed,prevented,cue:editor.state().A1[0],count:editor.state().A1.length,value:composer.value}));
+})();
+""")
+    assert result["nudged"] == {"value": "請備便", "count": 1, "time": 12}
+    assert result["arrowed"] == {"value": "請備便", "time": 9} and result["prevented"] == 1
+    assert result["count"] == 1 and result["value"] == ""
+    assert result["cue"]["text"] == "請備便左舵" and result["cue"]["start"] == 10 and result["cue"]["end"] == 15
+
+
+def test_emptied_draft_leaves_no_line_and_no_undo_step():
+    result = in_workbench(r"""
+(async()=>{
+ await settle();au.currentTime=20;type('草稿');const created=editor.state().A1.length;
+ type('');const dropped=editor.state().A1.length;
+ au.currentTime=30;type('新句');key();const cue={...editor.state().A1[0]};
+ const undo=()=>listeners.keydown({target:{},key:'z',code:'KeyZ',altKey:true,preventDefault(){}});
+ undo();const first=editor.state().A1.length;undo();
+ console.log(JSON.stringify({created,dropped,cue,first,second:editor.state().A1.length}));
+})();
+""")
+    assert result["created"] == 1 and result["dropped"] == 0
+    assert result["cue"]["text"] == "新句" and result["cue"]["start"] == 30 and result["cue"]["end"] == 32
+    assert result["first"] == 0 and result["second"] == 0
+
+
+def test_speaker_and_status_are_chosen_from_a_menu_on_the_line():
+    result = in_workbench(r"""
+(async()=>{
+ await load(doc());await settle();
+ const anchor={getBoundingClientRect:()=>({left:0,top:0,right:60,bottom:20})};
+ const target=kind=>({closest:s=>s==='.er'?{dataset:{id:'1'}}:s.includes('data-a='+kind)?Object.assign(anchor,{dataset:{a:kind}}):null});
+ const pick=v=>$('edRowMenu').events.click({target:{closest:()=>({dataset:{v}})}});
+ $('edlist').events.click({target:target('spk')});const speakerMenu={hidden:$('edRowMenu').hidden,html:$('edRowMenu').innerHTML};
+ pick('');const cleared=editor.state().A1[0].spk;
+ $('edlist').events.click({target:target('st')});const statusMenu=$('edRowMenu').innerHTML;
+ pick('2');
+ console.log(JSON.stringify({speakerMenu,cleared,statusMenu,cue:editor.state().A1[0],hidden:$('edRowMenu').hidden}));
+})();
+""")
+    assert not result["speakerMenu"]["hidden"] and 'aria-checked="true" data-v="A"' in result["speakerMenu"]["html"]
+    assert result["cleared"] == "" and result["hidden"]
+    # Changing the speaker reopens a reviewed line, so the status menu now marks 未核.
+    assert result["statusMenu"].count('role="menuitemradio"') == 4 and 'aria-checked="true" data-v="0"' in result["statusMenu"]
+    assert result["cue"]["st"] == 2 and result["cue"]["text"] == "loaded"
+
+
 def test_auto_buffer_seek_events_leave_composer_text_and_channel_open():
     result = in_workbench(r"""
 (async()=>{

@@ -759,6 +759,87 @@ def direct_typing(page, out: Path) -> dict:
             "file_permission_boundary": "virtual file handle; Windows permissions not tested"}
 
 
+def relisten_while_typing(page) -> dict:
+    """Listening again keeps the line being typed; speaker and status are set on the line."""
+    if page.locator("#ch").input_value() != "A1":
+        page.locator("#ch").select_option("A1")
+        page.wait_for_function("__vdrReview.player.channel==='A1'&&!__vdrReview.player.seeking")
+    if not page.evaluate("__vdrReview.player.paused"):
+        page.locator("#playbtn").click()
+        page.wait_for_function("__vdrReview.player.paused")
+    compose = page.locator("#edcompose")
+    at_compose = "document.activeElement===document.querySelector('#edcompose')"
+    count = lambda: len(current_project(page)["state"]["A1"])
+    seek(page, 90)
+    before = count()
+    compose.click()
+    page.keyboard.type("合成重聽")
+    page.locator("[data-j='-3']").click()
+    page.wait_for_function("Math.abs(__vdrReview.player.currentTime-87)<.3&&!__vdrReview.player.seeking")
+    assert compose.input_value() == "合成重聽" and page.evaluate(at_compose), "The −3 button closed the line being typed"
+    page.keyboard.press("Alt+ArrowLeft")
+    page.wait_for_function("Math.abs(__vdrReview.player.currentTime-84)<.3&&!__vdrReview.player.seeking")
+    page.keyboard.press("Alt+ArrowRight")
+    page.wait_for_function("Math.abs(__vdrReview.player.currentTime-87)<.3&&!__vdrReview.player.seeking")
+    assert compose.input_value() == "合成重聽", "Alt+arrows closed the line being typed"
+    page.keyboard.type("完成")
+    page.keyboard.press("Enter")
+    saved = current_project(page)["state"]["A1"]
+    cue = next(c for c in saved if c["text"] == "合成重聽完成")
+    assert len(saved) == before + 1 and abs(cue["start"] - 90) < .25 and abs(cue["end"] - 92) < .25, cue
+    # A draft that is typed and then deleted leaves no line and no undo step.
+    # Count rows on screen here: saving would take focus from the typing box.
+    rows = lambda: page.locator("#edlist .er").count()
+    seek(page, 100)
+    shown = rows()
+    compose.click()
+    page.keyboard.type("草")
+    assert rows() == shown + 1
+    page.keyboard.press("Backspace")
+    assert rows() == shown, "An emptied draft stayed on screen"
+    page.keyboard.press("Alt+ArrowLeft")
+    page.wait_for_function("!__vdrReview.player.seeking")
+    page.keyboard.press("Enter")
+    assert count() == before + 1, "An emptied draft left a line behind"
+    # Speaker and review status are chosen on the line itself.
+    row = page.locator(f"#edlist .er[data-id='{cue['id']}']")
+    row.locator("[data-a=spk]").click()
+    menu = page.locator("#edRowMenu")
+    assert menu.is_visible()
+    first = menu.locator("button").first
+    speaker = first.text_content().split("　", 1)[-1]
+    first.click()
+    assert menu.is_hidden()
+    assert next(c for c in current_project(page)["state"]["A1"] if c["id"] == cue["id"])["spk"] == speaker
+    row.locator("[data-a=st]").click()
+    assert page.evaluate("(()=>{const e=document.activeElement;return e.closest('#edRowMenu')?e.getAttribute('aria-checked'):null})()") == "true"
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("Enter")
+    focused = "(()=>{const e=document.activeElement;return [e.tagName,e.className,e.closest('.er')?.dataset.id||'',e.dataset?.a||''].join('|')})()"
+    assert page.evaluate(focused) == f"BUTTON|est s1|{cue['id']}|st", page.evaluate(focused)
+    page.keyboard.press("Enter")
+    assert menu.is_visible()
+    page.keyboard.press("Escape")
+    assert menu.is_hidden() and page.evaluate("__vdrReview.player.paused"), "Escape in the menu must not start playback"
+    reviewed = next(c for c in current_project(page)["state"]["A1"] if c["id"] == cue["id"])
+    assert reviewed["st"] == 1 and reviewed["spk"] == speaker, reviewed
+    # Alt+N returns to typing from anywhere; undo keeps the caret in the edited line.
+    page.keyboard.press("Alt+n")
+    assert page.evaluate(at_compose)
+    text = row.locator(".tx")
+    text.focus()
+    page.keyboard.press("End")
+    page.keyboard.type("X")
+    page.keyboard.press("Alt+z")
+    page.wait_for_function(f"document.activeElement===document.querySelector(\"#edlist .er[data-id='{cue['id']}'] .tx\")")
+    assert text.input_value() == "合成重聽完成"
+    help_text = page.locator("#keyboardHelp .shortcut-list").text_content()
+    assert all(k in help_text for k in ("Alt+N", "Alt+←", "Ctrl+Space", "Alt+Shift+S", "Alt+A", "Alt+["))
+    return {"step_buttons_and_alt_arrows_keep_draft": True, "emptied_draft_removed": True,
+            "speaker_and_status_set_on_line": True, "escape_closes_menu_without_playing": True,
+            "alt_n_focuses_typing": True, "undo_keeps_focus": True, "shortcut_list_complete": True}
+
+
 def current_project(page) -> dict:
     return save_project(page, page.evaluate("__longformWrites.length"))
 
@@ -937,6 +1018,8 @@ def run(browser, html: Path, fixture: Path, out: Path) -> dict:
         emit("direct_typing_passed", automatic_minute_buffer=True, ime_guard=True)
         result["merge"] = merge_checks(page, out)
         emit("safe_merge_passed", summary=result["merge"])
+        result["relisten"] = relisten_while_typing(page)
+        emit("relisten_while_typing_passed")
         validate_network(evidence)
         result["ok"] = True
     except Exception as error:

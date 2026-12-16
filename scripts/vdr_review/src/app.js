@@ -1439,6 +1439,8 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   $('seekmap').addEventListener('mousemove', (e) => { $('seekmap').title = fmtClock(T0 + OFS + seekAt(e, $('seekmap'))).slice(0, 8) + ' · ' + VDRI18n.t('ui.seekOverview'); });
   const seekResize = typeof ResizeObserver === 'function' ? new ResizeObserver(() => drawSeekmap()) : null;
   seekResize?.observe($('seekmap'));
+  // Pausing with the mouse while typing keeps the line open, like Esc does.
+  $('playbtn').onmousedown = (e) => e.preventDefault();
   $('playbtn').onclick = () => { if (au.paused) au.play().catch(e => { rawText('playstatus', errorText(e)); }); else au.pause(); };
   for (const ev of ['timeupdate', 'seeked', 'play', 'pause', 'ended', 'loadedmetadata']) au.addEventListener(ev, playerControls);
   $('exportStart').value = fmtDT(W0); $('exportEnd').value = fmtDT(W1);
@@ -2431,7 +2433,11 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   setInterval(() => { if (!au.paused && performance.now() - lastUpdate >= 240) updatePlayback(); }, 250);
   $('ghost').onchange = () => { lastGhostKey = ''; tick(); };
   cv.addEventListener('click', (e) => { const b = cv.getBoundingClientRect(); const x = (e.clientX - b.left) / b.width * cv.width; au.currentTime = Math.max(0, Math.min(DUR, (x - Lp) / (Rp - Lp) * DUR)); tick(); });
-  document.querySelectorAll('[data-j]').forEach((b) => { b.onclick = () => { au.currentTime = Math.max(0, au.currentTime + Number(b.dataset.j)); }; });
+  // Step buttons only nudge the playhead, so a line being typed stays open and keeps focus.
+  document.querySelectorAll('[data-j]').forEach((b) => {
+    b.onmousedown = (e) => e.preventDefault();
+    b.onclick = () => { if (editor) editor.nudge(Number(b.dataset.j)); else au.currentTime = Math.max(0, au.currentTime + Number(b.dataset.j)); };
+  });
   $('gobtn').onclick = () => {
     const value = $('go').value.trim(); let t = parseDT(value);
     const day = fmtDT(reviewStart()).slice(0, 10);
