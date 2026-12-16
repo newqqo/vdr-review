@@ -375,7 +375,7 @@ function find(id){
  return shown&&arr[shown.index]===shown.c?shown.c:arr.find(c=>c.id===id);
 }
 let active=null,playUntil=null,boundedCueId=null,lastCur=null,composerSelected=false,playbackRowKey='';
-const compose=$('edcompose');let composeEntry=null,composeIME=false,composeBlurred=false;
+const compose=$('edcompose');let composeEntry=null,composeIME=false,composeBlurred=false,nudgeAt=null;
 const SKEY=KEY+'_sugg';let SUG={};try{const cached=JSON.parse(localStorage.getItem(SKEY)||'null');if(cached){checkSuggestions(cached);SUG=cached;}}catch(e){}
 const sugOf=c=>{const m=(SUG.suggestions||{})[sel.value];return m?m[String(c.id)]:null};
 // ---- 講者列 ----
@@ -425,7 +425,7 @@ function playbackRows(force=false,changed=null,here=currentCues(au.currentTime||
 }
 function rowHTML(c,i){const showOrig=c.orig&&c.orig!==c.text;
  return '<div class="ehd"><button class="etime" data-a="play" title="'+esc(ui('action.playCue'))+'（Ctrl+Enter）">▶ '+fmtT(c.start)+'</button><span class="elt">'+fmtLT(c.start)+'</span>'+
- '<span class="espk" style="--c:'+color(c.spk)+'"'+(c.spk?'':' data-i18n="review.unassignedSpeaker"')+'>'+esc(c.spk||ui('review.unassignedSpeaker'))+'</span><span class="est '+STCLS[c.st]+'" data-i18n="'+['review.unreviewed','review.reviewed','review.partial','review.unclear'][c.st]+'" data-i18n-title="'+['review.unreviewed','review.reviewed','review.partial','review.unclear'][c.st]+'" title="'+esc(STATUS(c.st))+'">'+esc(STATUS(c.st))+'</span><span class="cue-playstate" hidden></span>'+(c.timing_review?'<span class="eflag" data-i18n="review.timingPending" data-i18n-title="editor.'+timingHelpKey(c)+'" title="'+esc(tr(timingHelpKey(c)))+'">'+esc(ui('review.timingPending'))+'</span>':'')+(c.ovl?'<span class="eflag" data-i18n="editor.overlap">'+esc(tr('overlap'))+'</span>':'')+(c.repetition_review?'<span class="eflag" data-i18n="editor.readbackReview">'+esc(tr('readbackReview'))+'</span>':'')+(c.repOf?'<span class="eflag" data-i18n="editor.repeat">'+esc(tr('repeat'))+'</span>':'')+(()=>{const g=sugOf(c);if(!g||(c.spk&&!c.ovl)||g.spk===c.spk)return'';return '<button class="esug'+(g.confident?' hi':'')+'" data-a="acc" title="'+esc(tr('suggestionTitle',{score:g.score,margin:g.margin,caution:g.confident?'':tr('suggestionCaution')}))+'">'+esc(tr('suggestion',{speaker:g.spk,score:(+g.score).toFixed(2)}))+'</button>'})()+'<span class="eno">#'+(i+1)+'</span></div>'+
+ '<button type="button" class="espk" data-a="spk" aria-haspopup="menu" style="--c:'+color(c.spk)+'"'+(c.spk?'':' data-i18n="review.unassignedSpeaker"')+' data-i18n-title="editor.chooseSpeaker" title="'+esc(tr('chooseSpeaker'))+'">'+esc(c.spk||ui('review.unassignedSpeaker'))+'</button><button type="button" class="est '+STCLS[c.st]+'" data-a="st" aria-haspopup="menu" data-i18n="'+['review.unreviewed','review.reviewed','review.partial','review.unclear'][c.st]+'" data-i18n-title="editor.chooseStatus" title="'+esc(tr('chooseStatus'))+'">'+esc(STATUS(c.st))+'</button><span class="cue-playstate" hidden></span>'+(c.timing_review?'<span class="eflag" data-i18n="review.timingPending" data-i18n-title="editor.'+timingHelpKey(c)+'" title="'+esc(tr(timingHelpKey(c)))+'">'+esc(ui('review.timingPending'))+'</span>':'')+(c.ovl?'<span class="eflag" data-i18n="editor.overlap">'+esc(tr('overlap'))+'</span>':'')+(c.repetition_review?'<span class="eflag" data-i18n="editor.readbackReview">'+esc(tr('readbackReview'))+'</span>':'')+(c.repOf?'<span class="eflag" data-i18n="editor.repeat">'+esc(tr('repeat'))+'</span>':'')+(()=>{const g=sugOf(c);if(!g||(c.spk&&!c.ovl)||g.spk===c.spk)return'';return '<button class="esug'+(g.confident?' hi':'')+'" data-a="acc" title="'+esc(tr('suggestionTitle',{score:g.score,margin:g.margin,caution:g.confident?'':tr('suggestionCaution')}))+'">'+esc(tr('suggestion',{speaker:g.spk,score:(+g.score).toFixed(2)}))+'</button>'})()+'<span class="eno">#'+(i+1)+'</span></div>'+
  '<textarea class="tx" rows="1" data-i18n-placeholder="workbench.inputPlaceholder" placeholder="'+esc(ui('workbench.inputPlaceholder'))+'" data-i18n-title="workbench.inputTitle" title="'+esc(ui('workbench.inputTitle'))+'"></textarea>'+(showOrig?'<div class="eorig"><span data-i18n="editor.original">'+esc(tr('original'))+'</span>'+esc(c.orig)+'</div>':'')}
 const inReviewWindow=c=>c.end>0&&c.start<(ctx.dur||Infinity);
 const needsReview=c=>c.st!==1||!!c.timing_review||!!c.repetition_review;
@@ -554,11 +554,46 @@ document.addEventListener('pointercancel',()=>{cuePointer=null;});
 list.addEventListener('click',e=>{const pointer=cuePointer;cuePointer=null;const r=e.target.closest('.er');if(!r)return;const c=find(+r.dataset.id);if(!c)return;
  if(+r.dataset.id!==active||composerSelected)select(c.id);
  if(e.target.closest('[data-a=play]')){playCue(c);return;}if(e.target.closest('[data-a=acc]')){acceptSug(c);return;}
+ const pick=e.target.closest('[data-a=spk],[data-a=st]');if(pick){openRowMenu(pick.dataset.a,c,pick);return;}
  const text=e.target.closest('.tx');
  if(e.target.closest('button,input,select,a')||pointer?.wasEditing||pointer?.dragged||e.detail>1||e.shiftKey||e.ctrlKey||e.metaKey||e.altKey||
   (text&&text.selectionStart!==text.selectionEnd))return;
  playFromCue(c);
 });
+// ---- 句子上的講者與核聽狀態選單 ----
+{const old=document.getElementById('edRowMenu');old?.parentNode?.removeChild(old);}
+const rowMenu=document.createElement('div');rowMenu.id='edRowMenu';rowMenu.className='row-menu';rowMenu.setAttribute('role','menu');rowMenu.hidden=true;document.body.appendChild(rowMenu);
+let rowMenuFor=null;
+function closeRowMenu(refocus){if(rowMenu.hidden)return;const owner=rowMenuFor;rowMenu.hidden=true;rowMenu.innerHTML='';rowMenuFor=null;
+ if(refocus&&owner)renderedRows.get(owner.id)?.row.querySelector('[data-a='+owner.kind+']')?.focus({preventScroll:true});}
+function openRowMenu(kind,c,anchor){
+ if(rowMenuFor&&rowMenuFor.id===c.id&&rowMenuFor.kind===kind){closeRowMenu(true);return;}
+ const items=kind==='spk'?spks.map((s,i)=>({v:s,label:(i<9?(i+1)+'　':'')+s,on:c.spk===s,color:color(s)})).concat([{v:'',label:tr('clearSpeaker'),on:!c.spk}])
+  :[0,1,2,3].map(v=>({v:String(v),label:STATUS(v),on:c.st===v}));
+ rowMenu.setAttribute('aria-label',tr(kind==='spk'?'chooseSpeaker':'chooseStatus'));
+ rowMenu.innerHTML=items.map(it=>'<button type="button" role="menuitemradio" aria-checked="'+it.on+'" data-v="'+esc(it.v)+'"'+(it.color?' style="--c:'+it.color+'"':'')+'>'+esc(it.label)+'</button>').join('');
+ rowMenuFor={id:c.id,kind};rowMenu.hidden=false;
+ // Open below the label, or above it when that side has more room; scroll a long list.
+ rowMenu.style.maxHeight='';
+ const box=anchor.getBoundingClientRect(),w=rowMenu.offsetWidth||0,vw=window.innerWidth||box.right||0,vh=window.innerHeight||Infinity;
+ const below=vh-box.bottom-8,above=box.top-8,h=rowMenu.offsetHeight||0,down=h<=below||below>=above;
+ if(h>(down?below:above))rowMenu.style.maxHeight=Math.max(80,down?below:above)+'px';
+ const fit=Math.min(h,Math.max(80,down?below:above));
+ rowMenu.style.left=Math.max(4,Math.min(vw-w-4,box.left))+'px';
+ rowMenu.style.top=(down?box.bottom+2:Math.max(4,box.top-fit-2))+'px';
+ (rowMenu.querySelector('[aria-checked=true]')||rowMenu.querySelector('button'))?.focus({preventScroll:true});}
+rowMenu.addEventListener('click',e=>{const b=e.target.closest('button[data-v]');if(!b||!rowMenuFor)return;
+ const {id,kind}=rowMenuFor,c=find(id);closeRowMenu(false);if(!c)return;
+ if(active!==id)select(id);
+ if(kind==='spk')setSpk(b.dataset.v);else setReview(c,+b.dataset.v);
+ renderedRows.get(id)?.row.querySelector('[data-a='+kind+']')?.focus({preventScroll:true});});
+rowMenu.addEventListener('keydown',e=>{
+ if(e.key==='Escape'||e.key==='Tab'){e.preventDefault();e.stopPropagation();closeRowMenu(true);return;}
+ if(e.key==='ArrowDown'||e.key==='ArrowUp'||e.key==='Home'||e.key==='End'){e.preventDefault();e.stopPropagation();
+  const all=[...rowMenu.querySelectorAll('button')],i=all.indexOf(document.activeElement);
+  const next=e.key==='Home'?0:e.key==='End'?all.length-1:(i+(e.key==='ArrowDown'?1:-1)+all.length)%all.length;all[next]?.focus();}});
+document.addEventListener('pointerdown',e=>{if(!rowMenu.hidden&&!rowMenu.contains(e.target)&&!e.target.closest?.('[data-a=spk],[data-a=st]'))closeRowMenu(false);},true);
+list.addEventListener('scroll',()=>closeRowMenu(false),{passive:true});
 function acceptSug(c){const g=sugOf(c);if(!g){flash(()=>tr('noSuggestion'));return}snapCue(c);c.spk=g.spk;save();updRow(c);drawStrip()}
 list.addEventListener('input',e=>{
  if(!e.target.classList.contains('tx'))return;
@@ -606,6 +641,7 @@ function snapCue(c){if(typingCue)flushTyping();rememberEdit({cue:{...c}});}
 const snapshotCues=arr=>arr.map(c=>({...c}));
 function snap(){rememberEdit({data:snapshotCues(cues())});}
 function undo(){
+ const editing=!!document.activeElement?.closest?.('#edlist .er');
  finishCompose();flushTyping();
  const u=UNDO.pop();
  if(!u){flash(()=>tr('nothingUndo'));return;}
@@ -620,6 +656,7 @@ function undo(){
  active=u.active;composerSelected=false;
  save({restoring:true});render();
  if(active)select(active,true);
+ if(editing&&active)renderedRows.get(active)?.row.querySelector('.tx')?.focus({preventScroll:true});
  flash(()=>tr('undone'));
 }
 // Cross-channel links are allowed in project files. Save just the affected channels for structural undo.
@@ -729,7 +766,14 @@ function renderComposer(){const c=composeCue(),ch=c?composeEntry.ch:sel.value,st
  $('edcomposeTime').textContent=ch+' · '+fmtLT(start)+(end==null?'':' → '+fmtLT(end));
  $('edcomposeTime').title=tr(c?'composeRange':'composeAnchor')+fmtDate(start,OFS())+(end==null?'':' ～ '+fmtDate(end,OFS()));
  $('edcomposeAdd').disabled=!compose.value.trim()||composeIME;}
+function dropDraft(){const entry=composeEntry;if(!entry)return;composeEntry=null;nudgeAt=null;
+ state[entry.ch]=(state[entry.ch]||[]).filter(c=>c.id!==entry.id);
+ const step=UNDO.findLastIndex(u=>u.added===entry.id);if(step>=0)UNDO.splice(step,1);
+ if(active===entry.id){active=null;composerSelected=false;}
+ save();render();}
 function finishCompose(refresh=true){const c=composeCue();if(!composeEntry)return;
+ if(c&&!(c.text||'').trim()){dropDraft();compose.value='';composeBlurred=false;renderComposer();return;}
+ nudgeAt=null;
  if(c)c.end=composeEnd(c);composeEntry=null;compose.value='';composeBlurred=false;
  save();if(refresh)render();else{
   const text=c&&list.querySelector('.er[data-id="'+c.id+'"] .tx');if(text&&text.value!==c.text){invalidateRow(c.id);text.value=c.text;autosize(text);}
@@ -742,7 +786,8 @@ function inputCompose(){let c=composeCue();
   if(!composeIME&&uid===2&&Object.values(state).every(arr=>arr.length<2))save();
   else queueTyping();
   render();
- }else{composeEntry.last=Math.max(c.start,au.currentTime||0);c.text=compose.value;c.end=composeEnd(c);indexes.delete(state[composeEntry.ch]);queueTyping();
+ }else if(!compose.value.trim()){dropDraft();
+ }else{composeEntry.last=Math.max(composeEntry.last,c.start,au.currentTime||0);c.text=compose.value;c.end=composeEnd(c);indexes.delete(state[composeEntry.ch]);queueTyping();
   // Keep native pointer/IME targets alive when composition ends on blur.
   const text=renderedRows.get(c.id)?.row.querySelector('.tx');if(text&&text.value!==c.text){invalidateRow(c.id);text.value=c.text;autosize(text);}renderComposer();}}
 compose.addEventListener('input',inputCompose);
@@ -1045,29 +1090,37 @@ au.addEventListener('timeupdate',()=>{const t=au.currentTime;
  const entry=composeEntry;
  // The virtual player emits timeupdate before seeked for an in-chunk seek.
  // Defer only normal playback progress so seeked can commit the pre-seek end.
- if(entry&&!au.paused)Promise.resolve().then(()=>{if(composeEntry===entry){entry.last=t;renderComposer();}});
+ if(entry&&!au.paused)Promise.resolve().then(()=>{if(composeEntry===entry){entry.last=Math.max(entry.last,t);renderComposer();}});
  if(playUntil!=null&&t>=playUntil){if($('edloop').checked){const c=find(boundedCueId);if(c){playUntil=c.end;au.currentTime=Math.max(0,c.start-0.15);return}}au.pause();playUntil=null;boundedCueId=null}
  const here=currentCues(t),id=here[0]?.id??null;if(id!==lastCur){lastCur=id;
   if(id&&!au.paused&&$('edfollow').checked&&document.activeElement.tagName!=='TEXTAREA'){const r=renderedRows.get(id)?.row;if(r)scrollCueRow(r,true,true)}}
  playbackRows(false,null,here);
  drawStrip();drawWave();renderComposer()});
-function finishComposeOnSeek(e){if(!e||e.reason!=='buffer')finishCompose();}
+// Step buttons and Alt+arrows only nudge the playhead to listen again. They keep
+// the line being typed open; any other seek still completes it first.
+function finishComposeOnSeek(e){if(e&&e.reason==='buffer')return;
+ if(nudgeAt!=null&&Math.abs((au.currentTime||0)-nudgeAt)<0.25)return;
+ nudgeAt=null;finishCompose();}
+function nudge(seconds){const t=Math.max(0,Math.min(ctx.dur||Infinity,(au.currentTime||0)+seconds));nudgeAt=t;au.currentTime=t;}
+function focusComposer(){if($('edpanel')?.hidden)document.querySelector('#viewMode [data-view="both"]')?.click();compose.focus();}
 au.addEventListener('seeking',finishComposeOnSeek);
 au.addEventListener('seeked',e=>{finishComposeOnSeek(e);playbackRows();drawStrip();drawWave();renderComposer()});window.addEventListener('resize',()=>{drawStrip();drawWave();});
 document.addEventListener('keydown',e=>{
  cuePointer=null;
  if(e.isComposing||e.keyCode===229||composeIME||writingIME)return;
  if(e.target&&typeof e.target.closest==='function'&&e.target.closest('#srtImportPanel, #projectImportPanel'))return;
- if(e.key==='Escape'){e.preventDefault();togglePlay();return}
+ if(e.key==='Escape'){e.preventDefault();if(!rowMenu.hidden)closeRowMenu(true);else togglePlay();return}
  if(e.ctrlKey&&e.code==='Space'){e.preventDefault();togglePlay();return}
- if(e.target===compose&&!(e.altKey&&(e.code==='KeyP'||e.key.toLowerCase()==='p')))return;
- if(e.ctrlKey&&e.key==='Enter'){e.preventDefault();const c=find(active);if(c)playCue(c);return}
- if(!e.altKey)return;
  // Physical shortcut keys stay stable across keyboard layouts. The fallback
  // keeps older browsers and synthetic/accessibility key events working.
  const shortcut=/^Key[A-Z]$/.test(e.code||'')?e.code.slice(3).toLowerCase():e.key.toLowerCase();
+ // While typing, only playback keys act: pause, listen again, and the jump back here.
+ if(e.target===compose&&!(e.altKey&&(shortcut==='p'||shortcut==='n'||e.key==='ArrowLeft'||e.key==='ArrowRight')))return;
+ if(e.ctrlKey&&e.key==='Enter'){e.preventDefault();const c=find(active);if(c)playCue(c);return}
+ if(!e.altKey)return;
  const digit=/^Digit[1-9]$/.test(e.code||'')?e.code.slice(5):e.key;
- if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();au.currentTime=Math.max(0,au.currentTime+(e.key==='ArrowLeft'?-2:2))}
+ if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();nudge(e.key==='ArrowLeft'?-3:3)}
+ else if(shortcut==='n'){e.preventDefault();focusComposer()}
  else if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();nextRow(e.key==='ArrowUp'?-1:1)}
  else if(/^[1-9]$/.test(digit)){e.preventDefault();const s=spks[+digit-1];if(s!=null)setSpk(s)}
  else if(e.key==='Enter'){e.preventDefault();const c=find(active);if(c){setReview(c,1);if(!c.timing_review)nextRow(1)}}
@@ -1541,7 +1594,7 @@ function refreshLanguage(){
  if(Date.now()<flashUntil&&flashContent)$('edsave').textContent=flashContent();
 }
 const disposeI18n=VDRI18n.onChange(()=>{refreshLanguage();if(dialog.open)previewHandoff();});
- return {state:()=>state,render:()=>render(true),changed:save,dirty:files.dirty,disposeI18n,stopCache,caching:()=>!cacheOff&&cacheOK,leave(){finishCompose();flushTyping();leaving=true;},refreshMedia(){drawStrip();drawWave();renderVhf();}};
+ return {state:()=>state,render:()=>render(true),changed:save,dirty:files.dirty,disposeI18n,stopCache,caching:()=>!cacheOff&&cacheOK,leave(){finishCompose();flushTyping();leaving=true;},refreshMedia(){drawStrip();drawWave();renderVhf();},nudge};
 }
 const api={init,createFileSession,checkSuggestions,invalidateReviewedChanges,parseSrt,readSrtFile,validateTranscriptionReceipt,srtAlignment,countSrtOverlaps,waveWindow,waveTimeAt,activityWindow};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.Editor=api;
