@@ -1,0 +1,248 @@
+"""Exercise the resizable file:// workspace in an offline, disposable browser profile."""
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+import sys
+import tempfile
+
+from smoke_browser import load_folder, png
+from verify_longform import (BROWSERS, ROOT, START, enable_virtual_project_file,
+                             reveal_control, seek)
+from verify_workbench import (create_layout_fixture, current_project, layout_project,
+                              transcript_space, upload_project, validate_transcript_space)
+
+
+def add_screen(folder: Path) -> None:
+    """One synthetic legacy radar still, placed at the beginning of the GPS track."""
+    visual = folder / "Visual" / START.strftime("%Y%m%d%H%M")
+    visual.mkdir(parents=True)
+    image = png(96, 64, (23, 73, 87))
+    head = bytearray(32)
+    head[:12] = b"VoyageDtRec "
+    head[12:18] = bytes([START.year - 1900, START.month, START.day, START.hour, 0, 0])
+    head[26:30] = (len(image) + 2).to_bytes(4, "big")
+    head[30:] = b"\r\n"
+    (visual / "R_000000.dat").write_bytes(head + image + b"\r\n")
+
+
+def rects(page, *ids):
+    return page.evaluate("""ids=>Object.fromEntries(ids.map(id=>{
+      const r=document.getElementById(id).getBoundingClientRect();
+      return [id,[r.left,r.top,r.width,r.height]];
+    }))""", ids)
+
+
+def drag(page, name, dx, dy):
+    bar = page.locator("#" + name)
+    box = bar.bounding_box()
+    assert box and box["width"] and box["height"], name
+    x, y = box["x"] + box["width"]/2, box["y"] + box["height"]/2
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + dx, y + dy, steps=5)
+    page.mouse.up()
+    assert not bar.evaluate("e=>e.classList.contains('dragging')")
+
+
+def verify(browser, html: Path, folder: Path, out: Path):
+    context = browser.new_context(offline=True, viewport={"width": 1366, "height": 768})
+    errors, network = [], []
+    context.on("request", lambda r: network.append(r.url) if r.url.startswith(("http:", "https:")) else None)
+    page = context.new_page()
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.on("dialog", lambda d: d.accept())
+    page.set_default_timeout(15000)
+    page.clock.set_fixed_time(START)  # two save operations also have identical saved_at
+    result = {}
+
+    def load():
+        page.goto(html.resolve().as_uri())
+        page.locator("#basemap").select_option("blank")
+        load_folder(page, folder)
+        page.wait_for_function("window.__vdrReview && !__vdrReview.player.seeking && __vdrReview.player.readyState>0")
+
+    def prefs():
+        return page.evaluate("JSON.parse(localStorage.getItem('vdrreview:layout'))")
+
+    def check_default():
+        assert page.locator("#viewMode [data-view=both]").get_attribute("aria-pressed") == "true"
+        assert page.locator("#toolDock details[open],#radarDetails[open]").count() == 0
+        assert page.locator("#edcompose").is_visible() and page.locator("#map").is_visible()
+        assert page.locator("#radarDetails").is_visible()
+        page.wait_for_function("!document.querySelector('#radarGrid img[src]')")
+        assert not page.locator("#edcompact").is_checked() and not page.locator("#editmode").is_checked()
+        assert not page.locator("#reviewOptions").evaluate("e=>e.open")
+
+    try:
+        load()
+        check_default()
+        enable_virtual_project_file(page)
+        incoming = layout_project(current_project(page))
+        upload_project(page, "SYNTHETIC.vdr.json", incoming)
+        reveal_control(page, "#projectImportReplace")
+        page.locator("#projectImportReplace").click()
+        page.wait_for_function("document.querySelectorAll('#edlist .tx').length===18")
+        seek(page, 54)
+        current_project(page)
+        saved = page.evaluate("__longformWrites.at(-1)")
+        for width, height in ((1920, 1080), (1280, 720), (1366, 768)):
+            page.set_viewport_size({"width": width, "height": height})
+            page.wait_for_function("document.documentElement.scrollHeight<=innerHeight+1")
+            space = transcript_space(page)
+            validate_transcript_space(space)
+            boxes = rects(page, "map", "playbackBar", "edcompose")
+            for x, y, w, h in boxes.values():
+                assert x >= 0 and y >= 0 and x + w <= width + 1 and y + h <= height + 1, boxes
+            result[f"{width}x{height}"] = space
+
+        field = page.locator("#edlist .tx").nth(2)
+        field.evaluate("e=>{window.originalField=e;e.focus();e.setSelectionRange(2,6)}")
+        original = rects(page, "map", "edlist")
+        drag(page, "workSplit", 85, 0)
+        moved = rects(page, "map", "edlist")
+        assert moved["map"][2] > original["map"][2] + 65
+        assert moved["edlist"][2] < original["edlist"][2] - 65
+        assert page.evaluate("""()=>originalField===document.querySelectorAll('#edlist .tx')[2]
+          && originalField.selectionStart===2&&originalField.selectionEnd===6
+          && originalField.scrollHeight<=originalField.clientHeight+1""")
+        page.locator("#radarDetails > summary").press("Enter")
+        page.wait_for_function("document.querySelector('#radarGrid img')?.naturalWidth===96")
+        radar = page.locator("#radarGrid img")
+        radar.press("Enter")
+        assert page.locator("#radarDialog").is_visible()
+        page.keyboard.press("Escape")
+        assert not page.locator("#radarDialog").is_visible()
+        assert page.evaluate("__vdrReview.player.paused")
+        w = rects(page, "map")["map"][2]
+        page.locator("#radarSplit").press("ArrowLeft")
+        assert rects(page, "map")["map"][2] < w - 5
+        page.locator("#eventDetails > summary").press("Space")
+        page.locator("#eventDetails .tool-pin").click()
+        page.locator("#waveDetails > summary").click()
+        page.locator("#toolDock.paired").wait_for()
+        assert page.locator("#toolDock .tool-window:visible").count() == 2
+        height = rects(page, "map")["map"][3]
+        drag(page, "traySplit", 0, -35)
+        assert rects(page, "map")["map"][3] < height - 20
+        page.locator("#pairSplit").press("ArrowRight")
+        assert page.locator("#eventDetails .tool-window").bounding_box()["width"] > page.locator("#waveDetails .tool-window").bounding_box()["width"]
+        page.wait_for_function("""()=>{const c=document.querySelector('#edwave');
+          return c.clientWidth>100&&c.width===c.clientWidth*2&&__vdrReview.map.getSize().x===document.querySelector('#map').clientWidth}""")
+        before = rects(page, "map", "radarGrid", "edcompose", "playbackBar")
+        seq = page.locator("#eventList .seqwrap")
+        seq.evaluate("e=>e.scrollTop=e.scrollHeight")
+        assert seq.evaluate("e=>e.scrollTop>0")
+        assert before == rects(page, "map", "radarGrid", "edcompose", "playbackBar")
+        assert page.evaluate("scrollY===0 && __vdrReview.player.paused && Math.abs(__vdrReview.player.currentTime-54)<.01")
+        page.screenshot(path=str(out / "pinned.png"))
+        page.locator("#streamDetails > summary").click()
+        assert page.locator("#eventDetails .tool-window").is_visible() and page.locator("#edwaves").is_hidden()
+        page.locator("#viewMode [data-view=chart]").click()
+        assert page.locator("#edpanel").is_hidden() and page.locator("#map").is_visible()
+        page.locator("#viewMode [data-view=editor]").click()
+        assert page.locator("#navigationPane").is_hidden() and page.locator("#edcompose").is_visible()
+        page.locator("#viewMode [data-view=both]").click()
+        page.locator("#keyboardHelp > summary").press("Enter")
+        assert page.locator("#keyboardHelp .sheet").is_visible()
+        page.locator("#keyboardHelp > summary").press("Enter")
+        current_project(page)
+        assert page.evaluate("__longformWrites.at(-1)") == saved, "Layout changed project bytes"
+        # Resize the native textarea by its grip and restore the same preference
+        # across a fresh load. A narrow viewport must not overwrite the saved height.
+        box = page.locator("#edcompose").bounding_box()
+        x, y = box["x"] + box["width"] - 4, box["y"] + box["height"] - 4
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x, y + 104, steps=6)
+        page.mouse.up()
+        page.wait_for_function("JSON.parse(localStorage.getItem('vdrreview:layout')).composer>110")
+        page.locator("#edcompact").check()
+        page.locator("#reviewOptions > summary").click()
+        page.locator("#editmode").check()
+        page.wait_for_function("JSON.parse(localStorage.getItem('vdrreview:layout')).review")
+        selected = prefs()
+        assert selected["radar"] and selected["pinned"] == "eventDetails" and selected["active"] == "streamDetails"
+        result["saved_layout"] = selected
+        load()
+        page.locator("#toolDock.paired").wait_for()
+        assert page.locator("#eventDetails .tool-pin").get_attribute("aria-pressed") == "true"
+        page.wait_for_function("document.querySelector('#radarGrid img')?.naturalWidth===96")
+        assert page.locator("#streamList").is_visible() and page.locator("#radarGrid img").is_visible()
+        assert page.locator("#edcompact").is_checked() and page.locator("#editmode").is_checked()
+        assert page.locator("#editmode").is_visible()
+        assert page.locator("#edcompose").bounding_box()["height"] > 110
+        assert prefs() == selected and abs(rects(page, "edlist")["edlist"][2] - moved["edlist"][2]) < 1
+        page.locator("#workSplit").press("End")
+        page.locator("#traySplit").press("Home")
+        for w, h in ((1280, 720), (1024, 640)):
+            page.set_viewport_size({"width": w, "height": h})
+            page.wait_for_function("""()=>{
+              const get=s=>document.querySelector(s).getBoundingClientRect();
+              return document.documentElement.scrollHeight<=innerHeight+1
+                && get('.edfoot').bottom<=get('#edpanel').bottom+1 && get('#edlist').height>=139
+                && get('#map').height>=110 && get('#radarGrid img').height>=70
+                && get('#radarGrid img').bottom<=get('#radarDetails').bottom+1;
+            }""")
+            assert prefs()["composer"] == selected["composer"]
+        page.set_viewport_size({"width": 1366, "height": 768})
+        assert page.locator("#edlist .tx").count() == 18
+        page.locator("#edcompose").fill("Keep this draft")
+        drag(page, "workSplit", -36, 0)
+        assert page.evaluate("document.activeElement===document.querySelector('#edcompose')")
+        page.locator("#waveDetails > summary").click()
+        assert page.locator("#edcompose").input_value() == "Keep this draft"
+        assert page.locator("#edwaves").is_visible()
+        page.locator("#resetLayout").click()
+        assert page.locator("#edcompose").input_value() == "Keep this draft"
+        assert page.locator("#edcompose").bounding_box()["height"] == box["height"]
+        assert page.evaluate("document.activeElement===document.querySelector('#edcompose')")
+        page.locator("#edcompose").press("Enter")
+        check_default()
+        assert not prefs()
+        assert page.locator("#basemap").input_value() == "blank"
+        assert page.locator("#edlist .tx").count() == 19
+        assert page.locator("#edlist .tx").evaluate_all("rows=>rows.filter(e=>e.value==='Keep this draft').length") == 1
+        page.evaluate("localStorage.setItem('vdrreview:layout','{broken')")
+        load()
+        check_default()
+        page.evaluate("""()=>{const put=Storage.prototype.setItem;
+          Storage.prototype.setItem=function(k,v){if(k==='vdrreview:layout')throw new Error('unavailable');return put.call(this,k,v)}}""")
+        page.locator("#workSplit").press("ArrowRight")
+        assert page.locator("#layoutNotice").inner_text() == page.evaluate("VDRI18n.t('layout.noStore')")
+        page.locator("#edcompose").fill("Synthetic offline draft")
+        page.locator("#edcompose").press("Enter")
+        assert page.locator("#edlist .tx").count() == 20
+        assert not errors and not network, (errors, network)
+        return result
+    except Exception:
+        page.screenshot(path=str(out / "failure.png"))
+        raise
+    finally:
+        context.close()
+
+
+def main():
+    from playwright.sync_api import sync_playwright
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--browser", choices=BROWSERS, default="chrome")
+    parser.add_argument("--html", type=Path, default=ROOT / "output" / "VDR核聽工具.html")
+    parser.add_argument("--out", type=Path, default=ROOT / "output" / "playwright" / "vdr-layout")
+    args = parser.parse_args()
+    out = args.out / args.browser
+    out.mkdir(exist_ok=True, parents=True)
+    with tempfile.TemporaryDirectory(dir=out) as temp, sync_playwright() as api:
+        folder = Path(temp) / "SYNTHETIC"
+        create_layout_fixture(folder)
+        add_screen(folder)
+        browser = api.chromium.launch(executable_path=BROWSERS[args.browser], headless=True, args=["--mute-audio"])
+        result = verify(browser, args.html, folder, out)
+        result.update(ok=True, browser=browser.version)
+        browser.close()
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
+    main()

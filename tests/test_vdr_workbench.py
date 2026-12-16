@@ -294,19 +294,26 @@ def test_unchanged_case_skips_repeated_cache_writes_but_retries_after_failure():
     assert result == {"initial": 1, "writes": 3, "failed": True, "ok": True, "cached": "updated", "alerts": []}
 
 
-def test_open_waveform_block_lives_under_map_not_above_subtitle_list():
+def test_collapsed_waveform_tool_lives_under_map_not_above_subtitle_list():
     source = Path(SRC, "app.html").read_text(encoding="utf-8")
     markup = WorkbenchMarkup()
     markup.feed(source)
     wave = markup.nodes["waveDetails"]
-    assert wave["tag"] == "details" and "open" in wave["attrs"]
-    assert wave["parent"][1]["id"] == "navigationPane"
+    assert wave["tag"] == "details" and "open" not in wave["attrs"]
+    assert wave["parent"][1]["id"] == "toolDock"
+    assert markup.nodes["toolDock"]["parent"][1]["id"] == "navigationPane"
+    for identity in ("event", "conning", "digital", "raw", "navigation", "data", "stream"):
+        tool = markup.nodes[identity + "Details"]
+        assert tool["tag"] == "details" and "open" not in tool["attrs"]
+        assert tool["parent"][1]["id"] == "toolDock"
+    assert "open" not in markup.nodes["radarDetails"]["attrs"]
+    assert markup.nodes["radarDetails"]["parent"][1]["id"] == "mapRow"
     assert "edpanel" not in wave["ancestor_ids"]
     for identity in ["edwaves", "edwaveRows", "edwave", "edwaveScale", "vhfseg"]:
         assert "navigationPane" in markup.nodes[identity]["ancestor_ids"]
         assert markup.nodes[identity]["details"] == ["waveDetails"]
         assert "edhead" not in markup.nodes[identity]["ancestor_classes"]
-    # Keep the map first, then the initially open four/six-channel waveform slot.
+    # Keep the map first, then the on-demand four/six-channel waveform slot.
     order = list(markup.nodes)
     assert order.index("map") < order.index("waveDetails") < order.index("navigationDetails")
 
@@ -359,27 +366,48 @@ def test_subtitle_list_fills_the_panel_between_header_and_composer_footer():
     panel = next(rule for rule in rules("#edpanel") if rule.get("display") == "flex")
     assert panel["flex-direction"] == "column"
     assert panel.get("overflow") != "hidden"
-    assert rules(".edhead")[0]["flex"] == rules(".edfoot")[0]["flex"] == "none"
+    header = rules("#edpanel>.edhead")[0]
+    assert header["flex"] == "0 1 auto" and header["overflow"] == "auto"
+    assert rules(".edfoot")[0]["flex"] == "none"
     subtitle_rules = rules("#edlist")
     base = subtitle_rules[0]
-    assert base["flex"] == "none" and base["box-sizing"] == "border-box"
+    assert base["box-sizing"] == "border-box"
     assert base["overflow-y"] == "auto" and base["overscroll-behavior"] == "contain"
-    assert base["min-height"] == "320px"
-    assert re.fullmatch(r"clamp\(320px,\s*calc\(100vh\s*-\s*430px\),\s*700px\)", base["height"])
-    assert all(rule.get("flex", "none") == "none" for rule in subtitle_rules)
-    assert any(rule.get("height") == "clamp(360px,55vh,640px)" for rule in subtitle_rules)
-    # On a normal screen the sticky panel fits the window and the list takes the remaining height,
-    # so the composer stays visible on a 768-pixel-high laptop.
-    assert any(rule.get("max-height") == "calc(100vh - 108px)" for rule in rules("#edpanel"))
+    assert base["scrollbar-gutter"] == "stable"
+    # The workbench shares remaining height after the actual player/status rows.
+    # No fixed offset should bury the composer on a laptop.
+    assert rules(".reviewing main")[0]["height"] == "100dvh"
+    desk = rules(".workbench")[0]
+    assert desk["display"] == "grid" and desk["flex"] == "1 1 0"
+    assert desk["grid-template-rows"] == "minmax(0,1fr)"
+    assert "var(--workSplit" in desk["grid-template-columns"]
+    assert panel["min-height"] == "0" and panel["min-width"] == "0"
     assert rules("#edpanel>*")[0]["flex"] == "none"
-    fill = rules("#edpanel>#edlist")[0]
-    assert fill["flex"] == "1 1 auto" and fill["height"] == "auto" and fill["min-height"] == "140px"
-    short_height = re.search(r"@media\s*\(max-height:\s*600px\)\s*\{#edpanel\{([^}]*)\}#edlist\{([^}]*)\}#edpanel>#edlist\{([^}]*)\}\}", source)
-    assert short_height and "position:relative" in short_height[1] and "top:0" in short_height[1]
-    assert "max-height:none" in short_height[1] and "height:360px" in short_height[2]
-    assert "flex:none" in short_height[3] and "height:360px" in short_height[3]
-    # The short-screen and narrow-screen overrides come after the fill rule, so they win.
-    assert source.index("#edpanel>#edlist{flex:1 1 auto") < source.index("@media (max-width:1000px)") < source.index("@media(max-height:600px)")
+    fill, stacked, short = rules("#edpanel>#edlist")
+    assert fill["flex"] == "1 0 140px" and int(fill["min-height"].removesuffix("px")) >= 140
+    assert stacked["flex"] == "none" and stacked["height"] == "clamp(360px,55vh,640px)"
+    assert short["height"] == "360px"
+    assert rules("#edpanel")[-1]["max-height"] == "none"
+    assert ".reviewing main{height:auto}" in source
+    assert source.index("#edpanel>#edlist{flex:1 0 140px") < source.index("@media (max-width:1000px)") < source.index("@media(max-height:600px)")
+
+
+def test_workspace_separators_are_keyboard_operable_and_outside_case_data():
+    source = Path(SRC, "app.html").read_text(encoding="utf-8")
+    markup = WorkbenchMarkup()
+    markup.feed(source)
+    for name in ("workSplit", "traySplit", "radarSplit", "pairSplit"):
+        attrs = markup.nodes[name]["attrs"]
+        assert attrs["role"] == "separator" and attrs["tabindex"] == "0"
+        assert attrs["aria-orientation"] in ("horizontal", "vertical")
+        assert attrs["aria-label"] and attrs["data-i18n-aria-label"] == "layout." + name
+        assert all(target in markup.nodes for target in attrs["aria-controls"].split())
+    assert markup.nodes["resetLayout"]["tag"] == "button"
+    assert markup.nodes["resetLayout"]["details"] == []
+    layout = Path(SRC, "layout.js").read_text(encoding="utf-8")
+    assert "'vdrreview:layout'" in layout and "localStorage.removeItem(KEY)" in layout
+    for name in ("editor.js", "project.js", "report.js", "stream.js"):
+        assert "vdrreview:layout" not in Path(SRC, name).read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize("playing", [False, True])

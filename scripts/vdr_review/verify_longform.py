@@ -376,6 +376,8 @@ def synthetic_roundtrip(page, out: Path, time_offset: float = 0) -> dict:
         for field, seconds in (("#exportStart", offset), ("#exportEnd", offset + length)):
             shifted = datetime.fromisoformat(page.locator(field).input_value())
             assert abs((shifted - local.replace(tzinfo=None)).total_seconds() - seconds - time_offset) < 0.001
+    # Applying the clock correction outside the export sheet dismisses it.
+    reveal_control(page, "#exportRange")
     with page.expect_download(timeout=120000) as download:
         page.locator("#exportRange").click()
     clip = out / "synthetic-range.zip"

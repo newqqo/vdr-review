@@ -66,6 +66,8 @@ module.exports=async function workbench({app,html,epoch,series,digest,stamp,now,
   window.location={protocol:'file:'};
   document.documentElement=new El('html');
   globalThis.getComputedStyle=()=>({position:'sticky'});
+  // These fixed-size controls never receive browser layout or style mutations.
+  globalThis.ResizeObserver=globalThis.MutationObserver=class {observe(){} disconnect(){}};
   globalThis.requestAnimationFrame=f=>setImmediate(f);
   globalThis.cancelAnimationFrame=clearImmediate;
   globalThis.setInterval=()=>0;
@@ -116,6 +118,8 @@ module.exports=async function workbench({app,html,epoch,series,digest,stamp,now,
   const {player,store,channels}=__vdrReview;
   assert.deepEqual(Object.keys(channels),['A1','A2','C1']);
   assert.equal(player.duration,240);
+  get('radarDetails').open=true;get('radarDetails').ontoggle();
+  get('waveDetails').open=true;get('waveDetails').fire('toggle');
   const img=get('radarGrid').children[0].children[1];
   const sleep=ms=>new Promise(r=>original.setTimeout(r,ms));
   async function settled() {

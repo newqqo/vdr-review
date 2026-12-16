@@ -1,0 +1,216 @@
+// Layout owns only view preferences. It never reads the recording, editor state or project.
+const VDRLayout = (() => {
+  'use strict';
+  const KEY = 'vdrreview:layout';
+  const defaults = { view: 'both', workSplit: 48, radarSplit: 54, traySplit: 56, pairSplit: 50,
+    radar: false, pinned: '', active: '', review: false, composer: 0 };
+  const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
+
+  function preferences(tools) {
+    let stored;
+    try { stored = JSON.parse(localStorage.getItem(KEY)); } catch { /* private or damaged storage */ }
+    const state = { ...defaults };
+    if (!stored || typeof stored !== 'object') return state;
+    for (const [key, value] of Object.entries(defaults)) {
+      const next = stored[key];
+      if (typeof value === 'boolean' && typeof next === 'boolean') state[key] = next;
+      if (typeof value === 'number' && Number.isFinite(next)) {
+        state[key] = key === 'composer' ? clamp(next, 0, 160) : clamp(next, 0, 100);
+      }
+    }
+    if (['both', 'chart', 'editor'].includes(stored.view)) state.view = stored.view;
+    for (const key of ['active', 'pinned']) if (tools.some(d => d.id === stored[key])) state[key] = stored[key];
+    if (state.active === state.pinned) state.active = '';
+    return state;
+  }
+
+  function init($, onViewChange, redraw) {
+    const work = $('workbench'), nav = $('navigationPane'), dock = $('toolDock');
+    const radar = $('radarDetails'), review = $('reviewOptions'), compose = $('edcompose');
+    const tools = [...dock.querySelectorAll('.tool')], state = preferences(tools);
+    const buttons = [...$('viewMode').querySelectorAll('button')];
+    const notices = $('layoutNotice');
+    // Blurring the typing box finishes a cue. Pure layout clicks must not
+    // split a sentence or disturb a native text selection. Keep normal tab order.
+    const writing = () => document.activeElement === compose || document.activeElement?.matches?.('#edlist .tx');
+    for (const el of [$('resetLayout'), ...buttons, radar.querySelector('summary'), review.querySelector('summary'),
+      ...dock.querySelectorAll('.tool > summary, .tool-heading button')]) {
+      el?.addEventListener('pointerdown', e => { if (e.button === 0 && writing()) e.preventDefault(); });
+    }
+    let timer;
+    function notice(key) {
+      clearTimeout(timer);
+      notices.dataset.i18n = 'layout.' + key;
+      notices.textContent = VDRI18n.t(notices.dataset.i18n);
+      notices.hidden = false;
+      timer = setTimeout(() => { notices.hidden = true; }, 3200);
+    }
+    function save() {
+      try { localStorage.setItem(KEY, JSON.stringify(state)); }
+      catch { notice('noStore'); }
+    }
+
+    // Use the actual available space, even when warnings or translations wrap.
+    // Resizing the window clamps the visual position, never the saved proportion.
+    function splitter(key, box, limits, vertical = () => true) {
+      const bar = $(key);
+      const size = () => vertical() ? box.clientWidth : box.clientHeight;
+      let drag;
+      function fit() {
+        const length = size();
+        if (!length) return;
+        const [min, max] = limits(length), percent = clamp(state[key], min, max);
+        box.style.setProperty('--' + key, percent + '%');
+        if (key === 'traySplit') dock.style.setProperty('--tool-height', Math.round(length * (1 - percent / 100)) + 'px');
+        bar.setAttribute('aria-orientation', vertical() ? 'vertical' : 'horizontal');
+        bar.setAttribute('aria-valuemin', min);
+        bar.setAttribute('aria-valuemax', max);
+        bar.setAttribute('aria-valuenow', Math.round(percent));
+      }
+      const set = n => {
+        state[key] = clamp(n, ...limits(size()));
+        fit();
+      };
+      const coordinate = e => vertical() ? e.clientX : e.clientY;
+      bar.onpointerdown = e => {
+        if (e.button !== 0 || !e.isPrimary) return;
+        if (!writing()) bar.focus({ preventScroll: true });
+        bar.setPointerCapture(e.pointerId);
+        drag = { id: e.pointerId, start: coordinate(e), value: +bar.getAttribute('aria-valuenow'), saved: state[key] };
+        bar.classList.add('dragging');
+        e.preventDefault();
+      };
+      bar.onpointermove = e => {
+        if (drag?.id === e.pointerId && size()) set(drag.value + (coordinate(e) - drag.start) * 100 / size());
+      };
+      bar.onlostpointercapture = e => {
+        if (drag?.id !== e.pointerId) return;
+        bar.classList.remove('dragging');
+        if (state[key] !== drag.saved) save();
+        drag = null;
+      };
+      bar.onpointercancel = e => {
+        if (drag?.id === e.pointerId) { state[key] = drag.saved; fit(); }
+      };
+      bar.ondblclick = () => { set(defaults[key]); save(); };
+      bar.onkeydown = e => {
+        if (e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return;
+        const [min, max] = limits(size()), step = e.shiftKey ? 10 : 2;
+        const delta = vertical() ? { ArrowLeft: -step, ArrowRight: step } : { ArrowUp: -step, ArrowDown: step };
+        const actions = { Home: min, End: max, Enter: defaults[key] };
+        const value = Object.hasOwn(delta, e.key) ? +bar.getAttribute('aria-valuenow') + delta[e.key] : actions[e.key];
+        if (!Number.isFinite(value)) return;
+        e.preventDefault(); set(value); save();
+      };
+      return fit;
+    }
+    const radarColumns = () => nav.clientWidth >= 540 || window.innerWidth > 1000;
+    const fitters = [
+      splitter('workSplit', work, w => [Math.min(48, Math.ceil(38000 / w)), Math.max(48, 100 - Math.ceil(48000 / w))]),
+      splitter('traySplit', nav, h => [Math.min(56, Math.ceil(25500 / h)), Math.max(56, 100 - Math.ceil(15000 / h))], () => false),
+      splitter('radarSplit', $('mapRow'), n => {
+        const bound = Math.min(46, Math.ceil((radarColumns() ? 24000 : 14000) / n));
+        return [bound, 100 - bound];
+      }, radarColumns),
+      splitter('pairSplit', dock, w => {
+        const bound = Math.min(50, Math.ceil(22000 / w));
+        return [bound, 100 - bound];
+      }),
+    ];
+    const fit = () => fitters.forEach(fn => fn());
+
+    function view(mode) {
+      state.view = work.dataset.view = mode;
+      nav.hidden = mode === 'editor';
+      $('edpanel').hidden = mode === 'chart';
+      buttons.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.view === mode)));
+      fit();
+      onViewChange();
+    }
+    buttons.forEach(b => { b.onclick = () => { view(b.dataset.view); save(); }; });
+
+    // One pinned instrument can stay next to a second, temporary selection.
+    // The same details nodes remain mounted, including search, filters and scroll positions.
+    function paintTools() {
+      let count = 0;
+      for (const d of tools) {
+        const fixed = d.id === state.pinned;
+        d.open = !d.hidden && (fixed || d.id === state.active);
+        d.classList.toggle('pinned', fixed);
+        d.querySelector('.tool-pin').setAttribute('aria-pressed', String(fixed));
+        if (d.open) count++;
+      }
+      dock.classList.toggle('paired', count === 2);
+      fit();
+    }
+    function select(d, open) {
+      if (open) {
+        if (state.view === 'editor') view('both');
+        if (state.pinned !== d.id) state.active = d.id;
+      } else {
+        if (state.pinned === d.id) state.pinned = '';
+        if (state.active === d.id) state.active = '';
+      }
+      paintTools(); save();
+    }
+    for (const d of tools) {
+      d.addEventListener('toggle', () => {
+        if (!d.hidden && d.open !== (d.id === state.active || d.id === state.pinned)) select(d, d.open);
+      });
+      d.querySelector('.tool-close').onclick = () => {
+        select(d, false);
+        if (!writing()) d.querySelector('summary').focus({ preventScroll: true });
+      };
+      d.querySelector('.tool-pin').onclick = () => {
+        if (state.pinned === d.id) {
+          state.pinned = '';
+          state.active = d.id;
+        } else {
+          state.active = state.pinned;
+          state.pinned = d.id;
+        }
+        paintTools(); save();
+      };
+    }
+    for (const [node, key] of [[radar, 'radar'], [review, 'review']]) {
+      node.addEventListener('toggle', () => {
+        if (!node.hidden && state[key] !== node.open) { state[key] = node.open; save(); }
+      });
+    }
+    // Native textarea resizing changes the inline height, not the draft.
+    new MutationObserver(() => {
+      const height = clamp(parseFloat(compose.style.height) || 0, 0, 160);
+      if (height !== state.composer) { state.composer = height; save(); }
+    }).observe(compose, { attributes: true, attributeFilter: ['style'] });
+
+    function restore() {
+      radar.open = state.radar && !radar.hidden;
+      review.open = state.review;
+      compose.style.height = state.composer ? state.composer + 'px' : '';
+      paintTools(); view(state.view);
+    }
+    $('resetLayout').onclick = () => {
+      Object.assign(state, defaults);
+      for (const id of ['edcompact', 'editmode']) {
+        if ($(id).checked) { $(id).checked = false; $(id).onchange(); }
+      }
+      for (const d of document.querySelectorAll('.edfoot details, #about')) d.open = false;
+      restore();
+      try { localStorage.removeItem(KEY); notice('restored'); } catch { notice('noStore'); }
+    };
+    restore();
+    const sizes = new ResizeObserver(fit);
+    for (const el of [work, nav, $('mapRow'), dock]) sizes.observe(el);
+    const media = new ResizeObserver(entries => {
+      if (entries.some(e => e.contentRect.width > 0)) redraw();
+    });
+    for (const el of [$('edwaves'), $('edstrip')]) media.observe(el);
+    return { reveal(id) {
+      const d = $(id);
+      select(d, true);
+      d.querySelector('summary').focus({ preventScroll: true });
+      if (matchMedia('(max-width:1000px), (max-height:600px)').matches) d.scrollIntoView({ block: 'nearest' });
+    } };
+  }
+  return { init };
+})();

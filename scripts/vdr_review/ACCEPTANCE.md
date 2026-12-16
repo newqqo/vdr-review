@@ -60,10 +60,14 @@ python scripts/vdr_review/smoke_browser.py
 python scripts/vdr_review/verify_i18n.py
 python scripts/vdr_review/verify_multitrack.py
 python scripts/vdr_review/verify_workbench.py
+python scripts/vdr_review/verify_workbench.py --layout-only
+python scripts/vdr_review/verify_workbench.py --cue-click-only
+python scripts/vdr_review/verify_layout.py
 python scripts/vdr_review/verify_update.py
 python scripts/vdr_review/verify_longform.py --fractional-offset --whole-export
 ```
 
+- [ ] At laptop and desktop sizes, resize with the mouse and the keyboard. Pin Events, open Waves and scroll the event table. Check that tracks, radar, playback and the typing area stay in place. Reopen and reset the layout, then verify case bytes with a fixed clock.
 - [ ] Delete the source of a readback, save, and reopen in a new browser context. Check the review flag, text, speaker and source references. Test both an old inline SRT descriptor and the shared descriptor table. A failed save must leave the previous file intact and the current case marked dirty.
 - [ ] Import a project after a time-zone change. Verify that a source-anchored note beyond hour 12 follows clock correction, while a fully dated external observation stays fixed. Check unresolved time-only notes spanning more than one day.
 - [ ] Inspect the ship strip and CSV immediately before and after each synthetic sensor sample. Confirm source times cannot exceed the query time. Repeat after changing the correction. Compare event group counts and the final page with the filtered CSV.

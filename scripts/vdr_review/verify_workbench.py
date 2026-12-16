@@ -305,6 +305,11 @@ def run_transcript_layout(browser, html: Path, fixture: Path, out: Path) -> dict
         page.wait_for_function("z=>__vdrReview.map.getZoom()===z&&!__vdrReview.map._animatingZoom", arg=zoom)
         result["map_zoom_controls_operable"] = True
         emit("layout_map_zoom_passed")
+        # The desktop layout does not scroll. Also exercise the original
+        # overlapping hit-test in the stacked layout where the page does scroll.
+        assert page.evaluate("document.documentElement.scrollHeight <= innerHeight + 1")
+        assert page.evaluate("document.querySelector('#map').getBoundingClientRect().top > document.querySelector('#playbackBar').getBoundingClientRect().bottom")
+        page.set_viewport_size({"width": 1000, "height": 900})
         result["map_stacking"] = map_stacking_check(page)
         # Exercise actual player controls while map controls intersect its bar.
         page.locator("#map").evaluate("e=>scrollTo(0,scrollY+e.getBoundingClientRect().top+10)")

@@ -34,6 +34,15 @@ try { const saved = localStorage.getItem('vdrreview:locale'); if (locales.includ
 VDRI18n.setLocale(savedLocale); applyLanguage();
 if (language) language.onchange = () => { if (locales.includes(language.value)) VDRI18n.setLocale(language.value); };
 $('sourceNotice').hidden = true;
+// Lightweight sheets never replace the focused editing nodes underneath.
+const sheets = [...document.querySelectorAll('#about, .edfoot > details')];
+document.addEventListener('click', e => {
+  for (const d of sheets) {
+    if (!d.open || d.contains(e.target)) continue;
+    if (d.id === 'transcriptionFlow' && $('srtImportPanel')?.hidden === false) continue;
+    d.open = false;
+  }
+});
 $('buildinfo').textContent = `v${BUILD_INFO.version} · git ${BUILD_INFO.commit} · ${BUILD_INFO.built_at.slice(0, 16).replace('T', ' ')} UTC`;
 const pad = (n) => String(n).padStart(2, '0');
 let TZ = 8 * 3600; // 當地時區（秒）
@@ -452,18 +461,6 @@ compactList.onchange = () => {
   try { localStorage.setItem('vdrreview:compact', compactList.checked ? '1' : '0'); } catch (e) { /* ignore */ }
 };
 compactList.onchange();
-// 聽寫面板（含打字框）要整個留在視窗內：未捲動時面板較低，捲動後貼齊上方，所以依實際位置計算高度。
-let panelFitQueued = false;
-function fitPanel() {
-  const panel = $('edpanel');
-  if (getComputedStyle(panel).position !== 'sticky') { panel.style.maxHeight = ''; return; }
-  panel.style.maxHeight = Math.max(320, window.innerHeight - Math.max(panel.getBoundingClientRect().top, 100) - 8) + 'px';
-}
-function queuePanelFit() {
-  if (panelFitQueued) return;
-  panelFitQueued = true; requestAnimationFrame(() => { panelFitQueued = false; fitPanel(); });
-}
-window.addEventListener('scroll', queuePanelFit, { passive: true }); window.addEventListener('resize', queuePanelFit);
 // 時間軸總覽：刻度依寬度選最小但仍放得下標籤（約 70 像素）的間隔，並對齊當地時鐘。
 const SEEK_INSET = 8, CUE_COLORS = ['#7b8a87', '#2f9e44', '#f08c00', '#e03131'];
 function seekTicks(duration, width, localStart) {
@@ -964,6 +961,7 @@ function coverage(cover, dur) {
 // ---------- 主畫面 ----------
 async function startMain({ W0, W1, nav, ais, CHS, store }) {
   $('loadpane').hidden = true; $('mainpane').hidden = false;
+  document.body.classList.add('reviewing');
   const T0 = W0 / 1000, DUR = (W1 - W0) / 1000;
   const ownM = ais.ownMmsi;
   const ownSt = ownM ? ais.statics[ownM] : null;
@@ -993,7 +991,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     au.currentTime = Math.max(0, Math.min(DUR, position + 0.0000005));
   }
   const em = $('editmode');
-  em.checked = false;
+  try { em.checked = localStorage.getItem('vdrreview:editmode') === '1'; } catch { em.checked = false; }
   document.body.classList.toggle('editing', em.checked);
   em.onchange = () => { document.body.classList.toggle('editing', em.checked); try { localStorage.setItem('vdrreview:editmode', em.checked ? '1' : '0'); } catch (e) { /* ignore */ } };
 
@@ -1249,7 +1247,9 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     $('map').dataset.basemap = tr(map.hasLayer(photo) ? 'map.photo' : map.hasLayer(emap) ? 'map.emap' : 'map.blank');
   }
   mapLabels();
-  const mapResize = typeof ResizeObserver === 'function' ? new ResizeObserver(() => map.invalidateSize({ pan: false })) : null;
+  const mapResize = typeof ResizeObserver === 'function' ? new ResizeObserver(() => {
+    if ($('map').clientWidth && $('map').clientHeight) map.invalidateSize({ animate: false });
+  }) : null;
   mapResize?.observe($('map'));
   window.addEventListener('pagehide', () => mapResize?.disconnect());
   const toLL = (xy) => [ownMid[1] + xy[1] / MLAT, ownMid[2] + xy[0] / MLON];
@@ -1622,7 +1622,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     for (const u of radarUnits) {
       // A hidden thumbnail should neither prefetch the next record nor retain
       // an in-flight decode that can overwrite the frame after a later seek.
-      if (radarOpen !== u && (!$('radarDetails').open || u.img.parentElement.hidden)) {
+      if (radarOpen !== u && ($('navigationPane').hidden || !$('radarDetails').open || u.img.parentElement.hidden)) {
         if (u.shown !== undefined) { clearRadar(u); cancelStaleScreens(u); u.shown = undefined; u.error = null; }
         continue;
       }
@@ -1668,7 +1668,9 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
       const unit = { member, frames, img, stateId: state.id, shown: undefined, key: '', token: 0, error: null };
       const real = frames.find((f) => !f.placeholder) || frames[0];
       html(cap.id, () => '<b>' + esc(screenLabel(real)) + '</b> <span class="note">' + esc([real.location, real.source].filter(Boolean).join(' · ')) + '</span>');
+      img.tabIndex = 0; img.setAttribute('role', 'button'); img.setAttribute('aria-labelledby', cap.id);
       img.onclick = () => { radarOpen = unit; showRadarBig(); radarDialog.showModal(); };
+      img.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); img.click(); } };
       radarUnits.push(unit);
     }
     radarDialog.onclose = () => { clearImage($('radarBig')); radarOpen = null; radarTick(tNow()); };
@@ -1678,7 +1680,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     radarDialog.onclick = (e) => { if (e.target === radarDialog) radarDialog.close(); };
     $('radarClose').onclick = () => radarDialog.close();
     $('radarDetails').hidden = false;
-    // 幾個畫面時可只看一個：地圖旁並排（寬螢幕）預設看第一個，上下排時預設全部。
+    // 幾個畫面時可只看一個。大螢幕預設看第一個，其餘預設全部。
     if (radarUnits.length > 1) {
       let pick = matchMedia('(min-width:1500px)').matches ? 0 : 'all';
       const keys = [...radarUnits.keys(), 'all'];
@@ -1688,9 +1690,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
       $('radarTabs').hidden = false; choose(pick);
     }
   }
-  // 有雷達畫面且展開時，地圖與雷達左右並排（窗寬 1500 以上；較窄時上下排）。
-  const sideBySide = () => { $('mapRow').classList.toggle('side', !$('radarDetails').hidden && $('radarDetails').open); map.invalidateSize(); };
-  $('radarDetails').ontoggle = () => { sideBySide(); radarTick(tNow()); }; sideBySide();
+  $('radarDetails').ontoggle = () => radarTick(tNow());
 
   // ---- 數位輸入變化（FURUNO sporadic）：載入時段內每次開關變化，狀態文字取自錄音內的設定 ----
   const PAGE_ROWS = 500;
@@ -2229,7 +2229,8 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
       + (seqShown.length ? '<div class="seqwrap"><table class="streams digital events"><thead><tr><th>' + [tr('digital.col.time'), tr('seq.col.group'), tr('event.col.item'), tr('event.col.content'), tr('seq.col.change')].map(esc).join('</th><th>')
           + '</th></tr></thead><tbody>' + body + '</tbody></table></div>'
         : '<p class="note">' + esc(tr('seq.empty')) + '</p>')
-      + '<p class="note">' + esc(tr('seq.note')) + ' ' + esc(tr('event.note')) + (eventRows.some((e) => e.kind === 'vdr') ? ' ' + esc(tr('event.noteVdr')) : '') + (jrcRows.length ? ' ' + esc(tr('event.noteJrcLog')) : '') + '</p>';
+      + '<details class="info"><summary>' + esc(VDRI18n.t('ui.noteToggle')) + '</summary><p class="note">'
+      + esc(tr('seq.note')) + ' ' + esc(tr('event.note')) + (eventRows.some((e) => e.kind === 'vdr') ? ' ' + esc(tr('event.noteVdr')) : '') + (jrcRows.length ? ' ' + esc(tr('event.noteJrcLog')) : '') + '</p></details>';
   }
   function renderSeq() {
     clearTimeout(seqTimer);
@@ -2414,7 +2415,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   }
   $('shipNow').onclick = (e) => {
     if (!e.target.closest('.alerts')) return;
-    const d = $('eventDetails'); d.open = true; seqOff.delete('alert'); renderSeq(); d.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    layout.reveal('eventDetails'); seqOff.delete('alert'); renderSeq();
   };
 
 
@@ -2580,7 +2581,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
       const problems = [edges, internal.length ? tr('gaps', { count: internal.length }) : '', q.overlaps.length ? tr('overlaps', { count: q.overlaps.length }) : '',
         q.bad.length ? tr('badFiles', { count: q.bad.length }) : '', S.skippedChannels.length ? tr('omittedCount', { count: S.skippedChannels.length }) : ''].filter(Boolean);
       alert.hidden = !problems.length; alert.textContent = problems.join(' · ');
-      alert.onclick = () => { if ($('dataDetails')) $('dataDetails').open = true; };
+      alert.onclick = () => layout.reveal('dataDetails');
     }
     const chips = arr => arr.slice(0, 6).map(([a, b]) => '<button class="chip ghost" data-t="' + a + '">' + fmtClock(T0 + a + OFS).slice(0, 8) + '–' + fmtClock(T0 + b + OFS).slice(0, 8) + ' (' + esc(fmtDur(b - a)) + ')</button>').join('') + (arr.length > 6 ? esc(tr('moreSegments', { count: arr.length })) : '');
     const omitted = (q.pending_records ? '<br><span class="note">' + esc(tr('pendingRecords', { count: q.pending_records })) + '</span>' : '')
@@ -2885,6 +2886,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     investigationEventsCsv, unresolvedNotes: () => noteWindow().unresolved,
     recordingId: S.identity, bundleEntries, downloadArchive, exportClip, wav: (ch) => CHS[ch], extra, defaultExtra, exportWav, exports: () => exportHistory, forgetLocal: async () => { await VDRLocal.forgetRecording(S.identity); await renderRecent(); }, ofs: () => OFS, legacy, dur: DUR, gaps: (ch) => (CHS[ch] ? CHS[ch].qa.gaps : []), pending: ch => CHS[ch]?.qa.pending_records || 0, envKnown: ch => CHS[ch]?.envKnown, coverage: coverageInfo,
     requestWaveforms, channelLabels: ch => chLabel(ch), shipState, channelDetails: ch => [chPlaces(ch), CHS[ch]?.rate ? tr('channel.rateOnly', { rate: CHS[ch].rate / 1000 }) : ''].filter(Boolean).join(tr('channel.listSep')), onChange: () => { drawSeekmap(); queueSeq(); } });
+  const layout = VDRLayout.init($, () => radarTick(tNow()), () => editor.refreshMedia());
   // Keep the activity bands and exportable coverage synchronous.
   S.refresh = (ch, changed) => {
     // The status describes only the selected channel. Of the audio data,
@@ -2899,7 +2901,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     if (mediaFrame === null) mediaFrame = requestAnimationFrame(flushMedia);
   };
   await au.ready;
-  renderDataStatus(); tick(); drawSeekmap(); queuePanelFit(); queueSeq();
+  renderDataStatus(); tick(); drawSeekmap(); queueSeq();
   const refreshMainLanguage = () => {
     sessionTitle(); candidateLabels(); mapLabels(true); tileSt(); offsetLabels();
     for (const option of [...sel.options, ...$('exportChannel').options]) optionText(option);

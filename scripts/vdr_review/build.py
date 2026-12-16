@@ -33,7 +33,7 @@ SITE_FILES = {"index.html", SITE_HTML, PACKAGE_NAME, "version.json"}
 RELEASE_URL = "https://github.com/{repository}/releases/tag/v{version}"
 GITHUB_REMOTE = re.compile(r"(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)([A-Za-z0-9-]+)/([A-Za-z0-9._-]+?)(?:\.git)?/?")
 REPOSITORY = re.compile(r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+")
-MAIN_MODULES = ("i18n.js", "i18n_core.js", "i18n_ui.js", "i18n_editor.js", "i18n_app.js", "alignment.js", "furuno.js", "hldb.js", "mp2.js", "speex.js", "dm100.js", "mp3.js", "vee.js", "g7221.js", "itu.js", "vdr.js", "gatehouse.js", "charts.js", "dsp.js", "review_state.js", "project.js", "media.js", "stream.js", "report.js", "editor.js", "update.js", "local.js", "workers.js", "app.js")
+MAIN_MODULES = ("i18n.js", "i18n_core.js", "i18n_ui.js", "i18n_editor.js", "i18n_app.js", "alignment.js", "furuno.js", "hldb.js", "mp2.js", "speex.js", "dm100.js", "mp3.js", "vee.js", "g7221.js", "itu.js", "vdr.js", "gatehouse.js", "charts.js", "dsp.js", "review_state.js", "project.js", "media.js", "stream.js", "report.js", "editor.js", "update.js", "local.js", "workers.js", "layout.js", "app.js")
 WORKER_BOOT = ("i18n.js", "i18n_core.js", "g726.js", "dsp.js")
 WORKER_CODECS = {
     "mp2": ("mp2.js",),
@@ -171,15 +171,16 @@ def write_package(package: Path, payload: bytes, built_at: str) -> None:
    而且資料夾沒變動時不必把錄音整份重讀。共用電腦用完請清除暫存（見下方）。
    選用：開始畫面第 3 步可加 GateHouse AIS 與海圖圖層（航道、等深線、助導航設施、沉船等「SHP 版」ZIP）；
    海圖只在本機讀取，僅供參考，不是航行用海圖，圖資日期可能和事故日期不同。
-4. 按「開始載入」；地圖與底圖自動顯示。播放錄音，在右側打字，按 Enter 完成一句。
-   Shift+Enter 換行；中文字選字時的 Enter 不送出。點波形可切軌與跳聽。
+4. 按「開始載入」，在「雙區」一邊看航跡一邊核聽。在「直接打字」輸入逐字稿，按 Enter 完成一句。
+   Shift+Enter 換行。中文字選字時的 Enter 不送出。地圖下方開啟「波形」可切軌與跳聽。
+   拖曳分隔線或用方向鍵調整大小。按「固定」後可並看兩個工具。瀏覽器會記住版面，按「還原版面」恢復預設。
    播放列下方一列是播放位置當下的船況（船位、艏向、航速、舵角、車鐘等，取自各儀器送給 VDR 的資料）；
    「作動中警報」括號內是超過 10 分鐘沒再收到的數目，那些警報未必仍在發生。
-   波形下方的「事件序列」依時間列出聽寫句子、車鐘、警報、門、訊息等，點時間即跳聽，可篩選並匯出 CSV。
+   地圖下方的「事件」依時間列出聽寫句子、車鐘、警報、門、訊息等，點時間即跳聽，可篩選並匯出 CSV。
 5. 按「儲存案件」選一個 JSON 主檔；後續更新同一檔案。
    若瀏覽器僅能下載副本，畫面會提醒「尚未正式存檔」；請將下載檔覆蓋既有主檔並自行確認。
    瀏覽器暫存只是復原用，關閉前務必確認主檔已存妥。
-6. 音檔／SRT 工具可匯出片段交給任意支援 SRT 的轉錄工具，再匯回 SRT 與同包的時間對照 JSON。
+6. 打字框下方的「匯出音檔／匯入 SRT」可匯出片段交給任意支援 SRT 的轉錄工具，再匯回 SRT 與同包的時間對照 JSON。
    交付按「匯出調查成果」；原始 VDR 不會打進成果包。
    下載送出前可按「取消匯出」。若大型 ZIP 下載中斷，請在五分鐘內按「重新下載剛才的 ZIP」。
    校時後若核聽時段跨日，跳至指定時間時請填完整日期與時間。
@@ -192,24 +193,26 @@ def write_package(package: Path, payload: bytes, built_at: str) -> None:
    已有內容時主要按鈕是「合併，保留目前內容」，只加入句子，前段不會被取代。
    舊版 JSON 需先核對 UTC 日期與同一份錄音，重疊內容兩份保留。
    交接時建議雙方使用同版工具。主檔上限 64 MiB，若出現「覆誦來源待核」請確認原句並另存。
-8. 雷達與 ECDIS 可切換「畫面時間」和「VDR 收到時間」。與 JRC 播放程式核對時選收到時間。
-   「記下此刻」記錄含時區的錄音位置。手填外部事件請附日期與時區，跨日後仍能精確定位。
+8. 有畫面時，在地圖旁展開「雷達／ECDIS 畫面」，可切換「畫面時間」和「VDR 收到時間」。與 JRC 播放程式核對時選收到時間。
+   在「航行設定」按「記下此刻」記錄含時區的錄音位置。手填外部事件請附日期與時區，跨日後仍能精確定位。
    匯出前查看聲道首尾及段中缺口。補零不能證明現場沒有聲音。
 
 底圖預設向國土測繪中心下載案件所在區域的圖磚；錄音和逐字稿不會上傳。
 敏感案件請在「開始載入」前把「地圖底圖」選成「不載入底圖」，工具會記住選擇。
 請先儲存案件再按「換資料夾／時段」重選。暫存可能因容量不足或權限受限而失敗。
-共用電腦用完後，按頁尾「關於本工具」裡的「清除此瀏覽器的所有案件暫存」，記住的資料夾和錄音索引也會一併清除。
+共用電腦用完後，按右上角「關於」裡的「清除此瀏覽器的所有案件暫存」，記住的資料夾和錄音索引也會一併清除。
 右上角「檢查更新」可確認有沒有新版；只有按下時才會連線。有新版時按「下載新版」→「儲存檔案」，
 存到這個資料夾並取代「開啟VDR核聽工具.html」，之後開同一個檔就是新版。
 本工具不修改原始檔。各格式依實際匯出推定的格式讀取，不代表各廠牌各機型均已實機驗證。
 遇到不支援格式請保留錯誤資訊交承辦人，不要自行改名或重編碼原始證據。
 缺段不是靜音證據；加強音僅供核聽。正式引用前請獨立校時並核對原廠播放。
-聽不清楚寫〔不明〕，不要補字。授權全文與版本在工具頁尾。
+聽不清楚寫〔不明〕，不要補字。授權全文與版本在右上角「關於」。
 
 English
 Extract the ZIP, then open the HTML file in Chrome or Edge. No installation or Python is needed.
 Choose English at the top right, select one original VDR folder, then load it.
+Drag a divider or use the arrow keys to resize. Pin a tool below the map to keep it beside another.
+The browser remembers your layout. Choose Reset layout to restore the defaults.
 Listen and type; Enter completes a cue, Shift+Enter starts a new line. Save your case to a JSON file before closing.
 Language switching does not translate or replace transcripts. Audio/transcripts are not uploaded; map tiles use the internet.
 Reopen the saved case before handoff. Use the same version and keep the JSON within 64 MiB.
@@ -226,6 +229,8 @@ Keep the original VDR and your case JSON separately. This tool is not a certifie
 日本語
 ZIP を展開し、HTML ファイルを Chrome または Edge で開いてください。インストールや Python は不要です。
 右上で日本語を選び、単一の VDR 元データフォルダーを選択して読み込みます。
+境界線をドラッグするか矢印キーで幅や高さを調整します。地図の下のツールを固定すると、別のツールと並べて表示できます。
+ブラウザーが配置を記憶します。「配置を戻す」で初期配置に戻ります。
 聞きながら入力し、Enter で字幕を確定、Shift+Enter で改行します。閉じる前に案件を JSON ファイルへ保存してください。
 言語切替で字幕や案件内容は変更されません。音声・字幕はアップロードされず、地図の背景のみインターネットを使用します。
 引継ぎ前に同じバージョンで保存した案件を開き直してください。JSON の上限は 64 MiB です。
@@ -242,6 +247,7 @@ VDR 原本と案件 JSON は別途保管してください。認証済みの鑑�
 简体中文
 完整解压 ZIP，用 Chrome 或 Edge 打开 HTML 文件，无需安装或 Python。
 右上角选择简体中文，选择单份 VDR 原始文件夹后加载。
+拖动分隔线或使用方向键调整大小。固定地图下方的工具后可同时查看两个工具。浏览器会记住布局，按“还原布局”恢复默认设置。
 边听边输入，Enter 完成一句，Shift+Enter 换行；关闭前将案件保存为 JSON 文件。
 切换语言不会改写字幕或案件。录音和字幕不会上传，地图底图需要联网。
 交接前请用相同版本重新打开已保存的案件。JSON 上限为 64 MiB。
