@@ -1,0 +1,67 @@
+name: 問題回報 / Bug report
+description: 工具出錯、顯示不對或無法開啟 / Something does not work as expected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **這是公開 repo。** 請不要附上真實錄音、VDR 檔、逐字稿、案件檔、AIS 匯出、真實畫面截圖，也不要寫船名、人名、MMSI 或案件日期。請描述格式與現象，或用合成資料重現。
+        **This is a public repository.** Do not attach real recordings, VDR files, transcripts, case files, AIS exports or screenshots of real cases, and do not mention vessel names, people, MMSI numbers or case dates. Describe the format and the behaviour, or reproduce it with synthetic data.
+  - type: input
+    id: version
+    attributes:
+      label: 工具版本 / Tool version
+      description: 頁尾「關於本工具」顯示的版本 / Shown under "About" at the bottom of the page
+      placeholder: "1.15.0"
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: 瀏覽器與作業系統 / Browser and OS
+      placeholder: "Chrome 158, Windows 11"
+    validations:
+      required: true
+  - type: dropdown
+    id: format
+    attributes:
+      label: 資料格式 / Recording format
+      options:
+        - JRC
+        - FURUNO
+        - HLD-B
+        - Danelec DM100 分檔匯出 / per-file export
+        - Danelec .vee
+        - 每分鐘一個資料夾（G.722.1）/ one folder per minute
+        - 不限格式 / not format-specific
+        - 其他 / other
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: 發生什麼事 / What happened
+      description: 包含畫面上的錯誤訊息（不含案件內容）/ Include any error message, without case details
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 預期結果 / What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 重現步驟 / Steps to reproduce
+      placeholder: |
+        1.
+        2.
+        3.
+  - type: checkboxes
+    id: data
+    attributes:
+      label: 資料確認 / Data check
+      options:
+        - label: 我沒有附上任何真實案件資料或可識別的資訊 / I have not included any real case data or identifying details
+          required: true

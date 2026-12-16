@@ -112,7 +112,7 @@ python scripts/vdr_review/check_public.py
 
 - 原始碼在 `scripts/vdr_review/src/`。`build.py` 把各模組與授權全文內嵌成單一 HTML，不壓縮、不混淆，產出 `output/VDR核聽工具.html` 與 `output/VDR核聽工具_同事版.zip`。
 - 版本號的單一來源是 `scripts/vdr_review/VERSION`。`build.py --site <目錄>` 產出 GitHub Pages 目錄：`index.html`、`vdr-review.html`（兩者位元組相同）、同事版 ZIP 與 `version.json`。
-- 推送 main 只跑 CI。推送與 `VERSION` 相同的 `vX.Y.Z` 標籤才發版：`vdr-release.yml` 通過檢查與測試後，部署 Pages 並建立 Release。
+- 改動流程見 [CONTRIBUTING.md](CONTRIBUTING.md)：先開 issue，再以 PR 合併。推送 main 只跑 CI。推送與 `VERSION` 相同的 `vX.Y.Z` 標籤才發版：`vdr-release.yml` 通過檢查與測試後，部署 Pages 並建立 Release。
 - 測試使用合成資料。一般測試不需安裝瀏覽器。CI 與標籤發版另外用 Chrome 執行 `verify_integrity.py`，驗證覆誦刪除、跨工作階段重開、事件分頁、來源讀取失敗拒絕下載和離線期間無網路請求。瀏覽器測試項目見 [驗收清單](scripts/vdr_review/ACCEPTANCE.md)。
 - 每次建置都會讀回 HTML 與 ZIP，核對內嵌建置資訊、`VERSION` 和檔案內容。分送前請重新建置，核對 HTML 的 SHA-256 並留存交付紀錄。
 - Speex、MPEG 音訊、G.722.1、G.726、H.264、聲音活動波形，以及 MD5、SHA-256 與 CRC-32 的運算核心是 WebAssembly，以 base64 內嵌在 `src/` 的各模組。原始碼在 `scripts/vdr_review/wasm/`：`emit.js` 是本專案自寫的小型組譯器，各 `*.kernel.js` 描述一個核心，不需要外部編譯器。改了核心後執行 `node scripts/vdr_review/wasm/build.js` 重建；測試會確認內嵌的位元組與原始碼重建的結果完全相同。
@@ -169,6 +169,8 @@ format notes in [FORMATS.md](scripts/vdr_review/FORMATS.md) (Traditional Chinese
 Open <https://newqqo.github.io/vdr-review/> or download the single HTML file from
 [Releases](https://github.com/newqqo/vdr-review/releases/latest). Build and test with Python 3.13, Node.js and FFmpeg
 as shown above.
+
+To report a problem or contribute, see [CONTRIBUTING.md](CONTRIBUTING.md); never attach real case data.
 
 Filtering and amplification are listening aids, and the tool is not a certified forensic result.
 

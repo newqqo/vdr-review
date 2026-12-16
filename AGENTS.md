@@ -11,6 +11,14 @@ VDR 核聽工具：瀏覽器內單一 HTML，離線讀取 VDR 錄音、AIS 航�
 - commit 身分用 GitHub noreply 信箱（本 repo 的 git config 已設定）。
 - 推送、打標籤、改 Pages 設定前先問使用者。
 
+## 工作流程
+
+- 每件工作先開 issue（問題、目標、驗證方式），改動走分支與 PR；PR 說明寫 `Closes #編號` 與驗證結果，CI 通過後 squash 合併。流程與表單見 `CONTRIBUTING.md` 與 `.github/`。
+- issue、PR 與留言都是公開的：只用合成資料與合成截圖；真實檔比對只寫統計，不寫資料夾名、船名或日期。
+- AI 參與的 commit 加 `Co-Authored-By`；AI 寫的驗證或審查留言開頭註明是哪個工具寫的。
+- 發版：`VERSION` 的調整也走 PR，合併後推送標籤；Release 說明由 GitHub 依合併的 PR 自動產生。
+- 只為真實的工作開 issue，不為了累積紀錄補開已完成的事。
+
 ## 開發
 
 ```sh
