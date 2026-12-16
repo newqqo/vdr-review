@@ -200,7 +200,9 @@ def verify(browser, html: Path, folder: Path, out: Path):
         assert page.evaluate("scrollY===0 && __vdrReview.player.paused && Math.abs(__vdrReview.player.currentTime-54)<.01")
         page.screenshot(path=str(out / "pinned.png"))
         page.locator("#streamDetails > summary").click()
-        assert page.locator("#eventDetails .tool-window").is_visible() and page.locator("#edwaves").is_hidden()
+        # Opening a tool closes the previous one in its toggle event, which Chrome fires after the click.
+        page.locator("#edwaves").wait_for(state="hidden")
+        assert page.locator("#eventDetails .tool-window").is_visible()
         page.locator("#viewMode [data-view=chart]").click()
         assert page.locator("#edpanel").is_hidden() and page.locator("#map").is_visible()
         page.locator("#viewMode [data-view=editor]").click()
