@@ -460,7 +460,8 @@ $('clearCaches').onclick = async () => {
 
 // 精簡顯示：每句一行，一次看到更多句；只存在這台電腦的瀏覽器。
 // Until the user chooses, a window 800 px tall or less starts compact (and follows resizing).
-const compactList = $('edcompact'), COMPACT_KEY = 'vdrreview:compact', shortWindow = matchMedia('(max-height:800px)');
+const compactList = $('edcompact'), COMPACT_KEY = 'vdrreview:compact';
+const shortWindow = typeof matchMedia === 'function' ? matchMedia('(max-height:800px)') : { matches: false, addEventListener() {} };
 let compactChoice = null;
 try { compactChoice = localStorage.getItem(COMPACT_KEY); } catch (e) { /* ignore */ }
 const showCompact = () => $('edlist').classList.toggle('compact', compactList.checked);
