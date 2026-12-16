@@ -25,6 +25,7 @@ const rows={
  'layout.data':["錄音檢核","Recording","録音確認","录音检查"],
  'layout.stream':["資料流","Streams","データ一覧","数据流"],
  'layout.pin':["固定","Pin","固定","固定"],
+ 'layout.expandTools':["放大工具面板，暫時蓋住地圖","Enlarge the tool panel over the map","ツールパネルを拡大（地図を一時的に隠す）","放大工具面板，暂时盖住地图"],
  'layout.pinHint':["切換工具時保留此面板，可同時查看兩個面板","Keep this pane open alongside another tool","別のツールを開いてもこのパネルを表示します","切换工具时保留此面板，可同时查看两个面板"],
  'layout.about':["關於","About","情報","关于"],
  'layout.map':["AIS 與航跡","AIS & tracks","AIS・航跡","AIS 与航迹"],

@@ -310,6 +310,45 @@ def list_follow(page) -> dict:
     return {"seek_paused": 16, "typing_box_playback": 12, "editing_kept": True, "manual_scroll_back": 17}
 
 
+def laptop_height(page):
+    """#23: on laptop screens the compact list, a shorter header, one play-bar row and an enlarged tool."""
+    out = {}
+    page.set_viewport_size({"width": 1366, "height": 900})
+    page.wait_for_function("!document.getElementById('edcompact').checked && !document.getElementById('edlist').classList.contains('compact')")
+    page.set_viewport_size({"width": 1366, "height": 768})
+    page.wait_for_function("document.getElementById('edcompact').checked && document.getElementById('edlist').classList.contains('compact')")
+    for w, h in ((1366, 768), (1280, 720)):
+        page.set_viewport_size({"width": w, "height": h})
+        page.wait_for_function("""()=>{const r=s=>document.querySelector(s).getBoundingClientRect();
+          return r('.app-header').height<=42 && Math.abs(r('#gobtn').top-r('#playbtn').top)<8}""")
+        out[f"{w}x{h}"] = page.evaluate("""()=>({header:Math.round(document.querySelector('.app-header').getBoundingClientRect().height),
+          channelTitle:document.getElementById('ch').title})""")
+        assert out[f"{w}x{h}"]["channelTitle"], "The narrower channel picker keeps the full name in its tooltip"
+    page.set_viewport_size({"width": 1366, "height": 768})
+    tool = page.locator("#eventDetails .tool-window")
+    page.locator("#eventDetails > summary").click()
+    tool.wait_for()
+    before = tool.bounding_box()["height"]
+    expand = page.locator("#dockExpand")
+    assert expand.get_attribute("aria-pressed") == "false" and expand.get_attribute("aria-label")
+    expand.click()
+    page.wait_for_function("document.getElementById('dockExpand').getAttribute('aria-pressed')==='true'")
+    assert not page.locator("#map").is_visible()
+    page.wait_for_function("""h=>{const t=document.querySelector('#eventDetails .tool-window').getBoundingClientRect(),
+      n=document.getElementById('navigationPane').getBoundingClientRect();
+      return t.height>h+150 && t.bottom<=n.bottom+1 && document.documentElement.scrollHeight<=innerHeight+1}""", arg=before)
+    out["tool"] = [round(before), round(tool.bounding_box()["height"])]
+    expand.click()
+    page.locator("#map").wait_for()
+    assert expand.get_attribute("aria-pressed") == "false" and abs(tool.bounding_box()["height"] - before) < 2
+    expand.click()
+    page.locator("#dockClose").click()
+    page.locator("#map").wait_for()
+    assert "tools-expanded" not in page.locator("#navigationPane").get_attribute("class")
+    assert expand.get_attribute("aria-pressed") == "false"
+    return out
+
+
 def verify(browser, html: Path, folder: Path, out: Path):
     context = browser.new_context(offline=True, viewport={"width": 1366, "height": 768})
     errors, network = [], []
@@ -336,11 +375,16 @@ def verify(browser, html: Path, folder: Path, out: Path):
         assert page.locator("#edcompose").is_visible() and page.locator("#map").is_visible()
         assert page.locator("#radarDetails").is_visible()
         page.wait_for_function("!document.querySelector('#radarGrid img[src]')")
-        assert not page.locator("#edcompact").is_checked() and not page.locator("#editmode").is_checked()
+        # #23: a window 800 px tall or less starts compact until the user chooses.
+        short = page.evaluate("matchMedia('(max-height:800px)').matches")
+        assert page.locator("#edcompact").is_checked() == short and not page.locator("#editmode").is_checked()
+        assert page.evaluate("localStorage.getItem('vdrreview:compact')") is None
         assert page.locator("details.popover[open]").count() == 0
 
     try:
         load()
+        check_default()
+        result["laptop"] = laptop_height(page)
         check_default()
         enable_virtual_project_file(page)
         incoming = layout_project(current_project(page))
@@ -438,7 +482,8 @@ def verify(browser, html: Path, folder: Path, out: Path):
         page.mouse.up()
         page.wait_for_function("JSON.parse(localStorage.getItem('vdrreview:layout')).composer>110")
         reveal_control(page, "#edcompact")
-        page.locator("#edcompact").check()
+        assert page.locator("#edcompact").is_checked()  # 1366 x 768 starts compact
+        page.locator("#edcompact").uncheck()
         page.locator("#advancedOptions > summary").click()
         page.locator("#editmode").check()
         assert page.locator("details.popover[open]").evaluate_all("ds=>ds.map(d=>d.id)") == ["advancedOptions"]
@@ -453,7 +498,7 @@ def verify(browser, html: Path, folder: Path, out: Path):
         assert page.locator("#dockPin").get_attribute("aria-pressed") == "true"
         page.wait_for_function("document.querySelector('#radarGrid img')?.naturalWidth===96")
         assert page.locator("#streamList").is_visible() and page.locator("#radarGrid img").is_visible()
-        assert page.locator("#edcompact").is_checked() and page.locator("#editmode").is_checked()
+        assert not page.locator("#edcompact").is_checked() and page.locator("#editmode").is_checked()
         assert page.locator("details.popover[open]").count() == 0 and page.locator("#edstrip").is_visible()
         assert page.locator("#edcompose").bounding_box()["height"] > 110
         assert prefs() == selected and abs(rects(page, "edlist")["edlist"][2] - moved["edlist"][2]) < 1
@@ -469,6 +514,7 @@ def verify(browser, html: Path, folder: Path, out: Path):
                 && get('#radarGrid img').bottom<=get('#radarDetails').bottom+1;
             }""")
             assert prefs()["composer"] == selected["composer"]
+            assert not page.locator("#edcompact").is_checked(), "The user's choice outlasts the short-window default"
         page.set_viewport_size({"width": 1366, "height": 768})
         assert page.locator("#edlist .tx").count() == 18
         page.locator("#edcompose").fill("Keep this draft")
