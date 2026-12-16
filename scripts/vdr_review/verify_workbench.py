@@ -871,6 +871,48 @@ def speed_shortcuts(page) -> dict:
     return {"rates": ["1.5", "2", "1"], "kept_after_channel_switch": True}
 
 
+def speaker_keys(page) -> dict:
+    """Speakers are assigned from the keyboard while typing (#20)."""
+    page.evaluate("__vdrReview.player.pause()")
+    seek(page, 112)
+    speakers = page.evaluate("[...document.querySelectorAll('#spkbar .chip[data-spk]')].map(b=>b.dataset.spk)")
+    assert len(speakers) >= 3, speakers
+    def row_of(text):
+        return page.evaluate("""text=>{const r=[...document.querySelectorAll('#edlist .er')].find(r=>r.querySelector('.tx')?.value===text);
+          return r?{id:+r.dataset.id,spk:r.querySelector('[data-a=spk]').textContent.trim()}:null}""", text)
+    page.locator("#edcompose").click()
+    page.keyboard.type("合成講者句")
+    # An IME composition keeps the key for the input method.
+    page.locator("#edcompose").evaluate("""e=>{e.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true,data:'句'}));
+      e.dispatchEvent(new KeyboardEvent('keydown',{key:'2',code:'Digit2',altKey:true,isComposing:true,bubbles:true,cancelable:true}));
+      e.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true,data:'句'}))}""")
+    assert row_of("合成講者句")["spk"] != speakers[1]
+    page.keyboard.press("Alt+Digit2")
+    assert page.locator("#edcompose").input_value() == "合成講者句", "The shortcut typed into the draft"
+    assert page.locator("#edcomposeTime").text_content().endswith(" · " + speakers[1])
+    page.keyboard.press("Enter")
+    first = row_of("合成講者句")
+    assert first["spk"] == speakers[1], first
+    # With nothing typed, the key changes the sentence just recorded.
+    page.keyboard.press("Alt+Digit3")
+    assert row_of("合成講者句")["spk"] == speakers[2]
+    assert page.evaluate("document.activeElement.id") == "edcompose"
+    # Alt+Up moves to that sentence to correct it.
+    page.keyboard.press("Alt+ArrowUp")
+    focused = page.evaluate("(()=>{const e=document.activeElement;return {tx:e.classList.contains('tx'),id:+e.closest('.er')?.dataset.id}})()")
+    assert focused == {"tx": True, "id": first["id"]}, focused
+    # Digit keys pick a speaker in the sentence's speaker menu.
+    page.locator(f'#edlist .er[data-id="{first["id"]}"] [data-a=spk]').click()
+    assert page.locator("#edRowMenu").is_visible()
+    page.keyboard.press("1")
+    assert page.locator("#edRowMenu").is_hidden()
+    assert row_of("合成講者句")["spk"] == speakers[0]
+    page.keyboard.press("Alt+KeyN")
+    assert page.evaluate("document.activeElement.id") == "edcompose"
+    page.evaluate("document.activeElement?.blur?.()")
+    return {"draft": speakers[1], "last_recorded": speakers[2], "menu_digit": speakers[0], "ime_guarded": True}
+
+
 def current_project(page) -> dict:
     return save_project(page, page.evaluate("__longformWrites.length"))
 
@@ -1053,6 +1095,8 @@ def run(browser, html: Path, fixture: Path, out: Path) -> dict:
         emit("relisten_while_typing_passed")
         result["speed"] = speed_shortcuts(page)
         emit("speed_shortcuts_passed")
+        result["speakers"] = speaker_keys(page)
+        emit("speaker_keys_passed")
         validate_network(evidence)
         result["ok"] = True
     except Exception as error:
