@@ -25,6 +25,15 @@ py -3.13 -m venv .venv
 
 版本號的單一來源是 `scripts/vdr_review/VERSION`（`X.Y.Z`）。`build.py --site <目錄>` 產出 Pages 目錄（HTML、ZIP、`version.json`），目錄內有其他檔案就拒絕，避免一起被發布。
 
+## 介面
+
+- 主要用途是一邊看 AIS／航跡、一邊聽打逐字稿。雷達／ECDIS、波形、事件、操船資料、資料檢核與匯出是輔助資訊，改版面時不能讓它們擠掉主要用途。
+- 仍是單一 HTML，從 `file://` 離線開啟，在 Chrome 與 Edge 執行；不引入外部框架、CDN 或網路字型。
+- 版面偏好只存在瀏覽器的 `localStorage`，鍵名以 `vdrreview:` 開頭，並且要能還原預設；不得寫進案件主檔或匯出檔。
+- 改介面不得改變任何輸出：案件主檔、匯出 ZIP、WAV、CSV、SRT 須與改動前逐位元組相同（建置資訊除外）。
+- 新字串四語系同步；鍵盤操作與快捷鍵（`#keyboardHelp`）維持可用，按鈕要有可讀的名稱。
+- 瀏覽器檢查在 `scripts/vdr_review` 執行（`python smoke_browser.py`、`python verify_i18n.py` 等，需 Playwright 與本機 Chrome），依元素 id 操作。改 id 或結構時同步更新檢查，檢查項目不能變少。`smoke_browser.py` 會用合成資料存截圖到 `output/playwright/vdr/`，可用來對照改動前後。
+
 ## 原則
 
 - 工具開啟時不得發出網路請求（底圖圖磚除外，且可選無底圖）；任何更新檢查只能由使用者按按鈕觸發。
@@ -32,5 +41,6 @@ py -3.13 -m venv .venv
 - 介面字串四語系（zh-TW、en、ja、zh-CN）同步，`verify_i18n.py` 須通過。
 - 原創程式碼 MIT；`vendor/speex`（BSD）與 `vendor/leaflet`（BSD-2-Clause）聲明完整保留；`src/mp3.js` 移植自 minimp3（CC0 1.0，公眾領域），保留來源註明。G.726、G.722.1 與 H.264 解碼器是依標準文字獨立撰寫的（MIT），不可再引入既有實作或參考軟體的程式碼。
 - 解碼核心的 WebAssembly 由 `scripts/vdr_review/wasm/*.kernel.js` 經自寫的 `emit.js` 產生，不用外部編譯器或下載的工具鏈；改了核心要執行 `node scripts/vdr_review/wasm/build.js`，`tests/test_vdr_wasm.py` 會確認內嵌版本與原始碼一致。改動解碼器時，輸出須與改動前逐位元組相同（含錯誤與狀態），先用合成資料比對，再在本機真實檔上比對（只印統計）。
+- 音訊解碼共用一個背景 worker 池，上限 4，且不超過邏輯處理器數減 1；雷達畫面與 WAV 校驗另有 worker。改動排程、快取或 worker 時，輸出須與序列執行逐位元相同（含錯誤、警告與順序）。`scripts/vdr_review/benchmark.py` 用合成資料比較兩個建置的速度並核對輸出；`verify_longform.py` 另以 2 個邏輯處理器跑一次序列模式。
 - 推 main 只跑 CI；只有 `vX.Y.Z` 標籤才發版（Pages 與 Release）。標籤須與 `VERSION` 一致，否則發版失敗。
 - `github-pages` 環境預設只允許預設分支部署，標籤發版前要在環境設定加標籤規則；這是 repo 設定，改之前先問使用者。

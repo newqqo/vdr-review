@@ -115,7 +115,8 @@ python scripts/vdr_review/check_public.py
 - 推送 main 只跑 CI。推送與 `VERSION` 相同的 `vX.Y.Z` 標籤才發版：`vdr-release.yml` 通過檢查與測試後，部署 Pages 並建立 Release。
 - 測試使用合成資料。一般測試不需安裝瀏覽器。CI 與標籤發版另外用 Chrome 執行 `verify_integrity.py`，驗證覆誦刪除、跨工作階段重開、事件分頁、來源讀取失敗拒絕下載和離線期間無網路請求。瀏覽器測試項目見 [驗收清單](scripts/vdr_review/ACCEPTANCE.md)。
 - 每次建置都會讀回 HTML 與 ZIP，核對內嵌建置資訊、`VERSION` 和檔案內容。分送前請重新建置，核對 HTML 的 SHA-256 並留存交付紀錄。
-- Speex、MPEG 音訊、G.722.1、G.726、H.264 與聲音活動波形的運算核心是 WebAssembly，以 base64 內嵌在 `src/` 的各模組。原始碼在 `scripts/vdr_review/wasm/`：`emit.js` 是本專案自寫的小型組譯器，各 `*.kernel.js` 描述一個核心，不需要外部編譯器。改了核心後執行 `node scripts/vdr_review/wasm/build.js` 重建；測試會確認內嵌的位元組與原始碼重建的結果完全相同。
+- Speex、MPEG 音訊、G.722.1、G.726、H.264、聲音活動波形，以及 MD5、SHA-256 與 CRC-32 的運算核心是 WebAssembly，以 base64 內嵌在 `src/` 的各模組。原始碼在 `scripts/vdr_review/wasm/`：`emit.js` 是本專案自寫的小型組譯器，各 `*.kernel.js` 描述一個核心，不需要外部編譯器。改了核心後執行 `node scripts/vdr_review/wasm/build.js` 重建；測試會確認內嵌的位元組與原始碼重建的結果完全相同。
+- `python scripts/vdr_review/benchmark.py <舊版.html> <新版.html> --scratch <空的暫存目錄>` 用合成資料比較兩個建置的速度，並核對兩邊的輸出相同。它會執行 HTML 內嵌的程式，只用於自己建置的檔案。
 - `scripts/vdr_audio_export.py` 是選用的命令列工具，用 FFmpeg 把 JRC AAC 紀錄重新封裝成核聽副本，不重新編碼；使用網頁工具不需要它。
 
 ### 公開內容檢查
