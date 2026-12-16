@@ -184,6 +184,7 @@ const rows=[
  ['radar.stale','距這張已超過 30 秒，可能缺圖','more than 30 s since this image; images may be missing','この画面から 30 秒以上経過、欠けている可能性があります','距这张已超过 30 秒，可能缺图'],
  ['radar.error','讀取失敗：{message}','Could not read: {message}','読み込み失敗：{message}','读取失败：{message}'],
  ['radar.enlarge','點圖放大','Click to enlarge','クリックで拡大','点图放大'],
+ ['radar.sourceCount','（{count} 個畫面來源）','({count} screen sources)','（画面ソース {count} 件）','（{count} 个画面来源）'],
  ['radar.all','全部','All','すべて','全部'],
  ['radar.pickHint','點一台只看這一台；再點其他台可並排比較','Click a screen to show only it, then click others to compare side by side','クリックでその画面だけを表示、続けて他の画面をクリックすると並べて比較','点一台只看这一台；再点其他台可并排比较'],
  ['readScreens','讀取螢幕畫面 {done}／{total}…','Reading screen images {done}/{total}…','画面を読込中 {done}／{total}…','正在读取屏幕画面 {done}／{total}…'],

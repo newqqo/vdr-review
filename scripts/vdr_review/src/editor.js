@@ -492,6 +492,10 @@ function render(force=false,query=false){
   if((f==='all'||String(c.st)===f)&&matchesQuery(c,q)){indices.push(i);visible.add(c.id);}
  });
  const shown=indices.length,selection=document.getSelection?.();
+ // While a filter or search hides lines, say how many are shown and offer a way back.
+ const filtering=f!=='all'||!!q,shownNote=$('edFilterShown');
+ $('edFilterNote').hidden=!filtering;
+ if(filtering){shownNote.dataset.i18n='ui.filterShown';shownNote.dataset.i18nParams=JSON.stringify({shown,total:arr.length-outside});shownNote.textContent=ui('ui.filterShown',{shown,total:arr.length-outside});}
  let reuse=force!==true&&shown>0&&visible.size===shown&&listLayout&&listLayout===layoutKey()&&
   list.children.length===renderedRows.size+(outsideNote?1:0)&&(!selection||selection.isCollapsed);
  // During a search keep the existing elements for a strict subset. Check
@@ -1150,6 +1154,8 @@ $('vhfseg').addEventListener('click',async e=>{const b=e.target.closest('[data-t
 // ---- 其他 ----
 function flash(m){flashContent=typeof m==='function'?m:()=>m;flashUntil=Date.now()+6000;$('edsave').textContent=$('edsave').title=flashContent();setTimeout(status,6100)}
 $('edflt').onchange=render;$('edq').oninput=()=>render(false,true);$('edq').onblur=()=>{searching=false;};
+// 「清除篩選」 shows every line again; focus goes back to the menu that holds the filters.
+$('edClearFilter').onclick=()=>{$('edflt').value='all';$('edq').value='';render(true);$('viewOptions')?.querySelector?.('summary')?.focus();};
 $('edrate').onchange=e=>{au.playbackRate=+e.target.value};
 // Alt+, and Alt+. step through the speed menu, so speed changes without leaving the keyboard.
 function stepRate(d){const r=$('edrate'),n=r.options?.length||0,i=Math.max(0,Math.min(n-1,r.selectedIndex+d));

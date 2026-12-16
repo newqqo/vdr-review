@@ -178,7 +178,7 @@ const rows=[
  ['furuno.decodedLength','FURUNO 錄音解碼後的長度或格式與索引不符：{path}','Decoded FURUNO audio length or format does not match the index: {path}','デコードした FURUNO 録音の長さまたは形式がインデックスと一致しません：{path}','FURUNO 录音解码后的长度或格式与索引不符：{path}'],
  ['media.timezone','時區請填 UTC−12 至 UTC+14','Enter a time zone from UTC−12 to UTC+14','タイムゾーンは UTC−12～UTC+14 を入力してください','时区请填 UTC−12 至 UTC+14'],
  ['media.dateRequired','請明確選擇事故日期；跨日錄音不能只填幾點','Select the incident date; a time alone is not enough for recordings spanning midnight','事故の日付を選択してください。日付をまたぐ録音では時刻だけでは不十分です','请明确选择事故日期；跨日录音不能只填几点'],
- ['media.clock','事故時間請填 00:00～23:59','Enter an incident time from 00:00 to 23:59','事故時刻は 00:00～23:59 で入力してください','事故时间请填 00:00～23:59'],
+ ['media.clock','事故時間請用「時:分」或「時:分:秒」，例如 18:43 或 18:43:20（00:00～23:59）','Enter the incident time as hh:mm or hh:mm:ss, for example 18:43 or 18:43:20 (00:00 to 23:59)','事故時刻は「時:分」または「時:分:秒」で入力してください（例：18:43、18:43:20。00:00～23:59）','事故时间请用“时:分”或“时:分:秒”，例如 18:43 或 18:43:20（00:00～23:59）'],
  ['media.dateTime','事故日期或時間無效','Invalid incident date or time','事故の日付または時刻が無効です','事故日期或时间无效'],
  ['media.window','前後各最多120分鐘；更長範圍請直接設定起訖','Up to 120 minutes on each side; set start and end directly for a longer range','前後それぞれ最大120分です。より長い範囲は開始・終了時刻を直接設定してください','前后各最多120分钟；更长范围请直接设置起止'],
  ['media.outside','事故時間不在這份錄音範圍內，請確認日期與時區','Incident time is outside this recording; check the date and time zone','事故時刻が録音範囲外です。日付とタイムゾーンを確認してください','事故时间不在这份录音范围内，请确认日期与时区'],
