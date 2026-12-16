@@ -88,10 +88,12 @@ module.exports=async function workbench({app,html,epoch,series,digest,stamp,now,
     const o={options,addTo(map){map.members.add(o);return o},getContainer:()=>get('map'),getElement:()=>null,
       members,hasLayer:l=>members.has(l),removeLayer(l){members.delete(l);return o},clearLayers(){members.clear();return o},
       setLatLngs(points){o.points=points;return o},setLatLng(point){o.point=point;return o}};
-    for(const k of ['on','panTo','setView','bindTooltip','unbindTooltip','addBaseLayer','addOverlay','invalidateSize'])o[k]=()=>o;
+    for(const k of ['on','panTo','setView','bindTooltip','unbindTooltip','addBaseLayer','addOverlay','invalidateSize','remove'])o[k]=()=>o;
+    o.createPane=()=>({style:{}});
     return o;
   }
-  global.L={control:{layers:layer}};
+  // Map extras (grid pane, scale bar) need only to be accepted here.
+  global.L={control:{layers:layer},Control:{extend:()=>function(){this.addTo=()=>this}}};
   for(const k of ['polygon','polyline','map','tileLayer','layerGroup','marker','divIcon','circleMarker'])L[k]=layer;
   const au=get('au');
   Object.assign(au,{currentTime:0,paused:true,readyState:4,playbackRate:1,volume:1,

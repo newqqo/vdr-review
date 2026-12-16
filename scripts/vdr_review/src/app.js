@@ -415,11 +415,14 @@ $('fchart').onchange = async (e) => {
 $('fchartAdd').onchange = async (e) => {
   const files = [...e.target.files]; e.target.value = '';
   if (!files.length) return;
+  clearTimeout(chartNoteTimer);
   text('chartaddsum', 'chart.reading');
   const { layers, failed } = await readCharts(files);
   S.charts.push(...layers); S.addCharts?.(layers);
   html('chartaddsum', () => chartSummary(layers, failed));
+  if (!failed?.length) chartNoteTimer = setTimeout(() => { htmlBindings.delete('chartaddsum'); $('chartaddsum').textContent = ''; }, 10000);
 };
+let chartNoteTimer;
 
 // 底圖在載入前選好並記住：選「不載入底圖」時，地圖從一開始就不會下載案件所在區域的圖磚。
 const BASEMAPS = ['photo', 'emap', 'blank'];
@@ -1189,7 +1192,77 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
       over[tr(key, { day })] = g; overlayLabels.push({ layer: g, key, day }); g.addTo(map);
     }
   }
+  // Light latitude and longitude lines with labels, drawn locally: a position reference without a basemap.
+  const GRID_STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800].map(m => m / 60), grid = L.layerGroup();
+  map.createPane('graticule').style.zIndex = 250;
+  const gridDM = (v, pos, neg) => {
+    const minutes = Math.round(Math.abs(v) * 60), d = Math.floor(minutes / 60), m = minutes % 60;
+    return d + '°' + String(m).padStart(2, '0') + '′' + (v >= 0 ? pos : neg);
+  };
+  const gridLabel = (html, cls) => L.divIcon({ className: 'grat-label ' + cls, html: '<span>' + html + '</span>', iconSize: null });
+  function drawGrid() {
+    grid.clearLayers();
+    const view = map.getBounds(), b = view.pad(0.5), size = map.getSize();
+    if (!size.x || !size.y) return;
+    const pick = px => GRID_STEPS.find(s => s * px >= 90) || GRID_STEPS.at(-1);
+    const sLat = pick(size.y / (view.getNorth() - view.getSouth())), sLon = pick(size.x / (view.getEast() - view.getWest()));
+    const line = { pane: 'graticule', color: '#6f8f9e', weight: 1, opacity: 0.45, interactive: false };
+    // Labels stay clear of the zoom buttons, the layer menu, the scale bar and the credit line.
+    const at = ll => map.latLngToContainerPoint(ll), clearY = y => y > 70 && y < size.y - 28, clearX = x => x > 56 && x < size.x - 80;
+    const mark = { pane: 'graticule', interactive: false, keyboard: false };
+    for (let i = Math.ceil(b.getSouth() / sLat); i * sLat <= b.getNorth() && i * sLat <= 90; i++) {
+      const lat = i * sLat;
+      L.polyline([[lat, b.getWest()], [lat, b.getEast()]], line).addTo(grid);
+      if (lat > view.getSouth() && lat < view.getNorth() && clearY(at([lat, view.getEast()]).y)) L.marker([lat, view.getEast()], { ...mark, icon: gridLabel(gridDM(lat, 'N', 'S'), 'lat') }).addTo(grid);
+    }
+    for (let i = Math.ceil(b.getWest() / sLon); i * sLon <= b.getEast(); i++) {
+      const lon = i * sLon;
+      L.polyline([[b.getSouth(), lon], [b.getNorth(), lon]], line).addTo(grid);
+      if (lon > view.getWest() && lon < view.getEast() && clearX(at([view.getNorth(), lon]).x)) L.marker([view.getNorth(), lon], { ...mark, icon: gridLabel(gridDM(lon, 'E', 'W'), 'lon') }).addTo(grid);
+    }
+  }
+  grid.on('add', drawGrid);
+  map.on('moveend resize', () => { if (map.hasLayer(grid)) drawGrid(); });
+  over[tr('map.graticule')] = grid; overlayLabels.push({ layer: grid, key: 'map.graticule' });
   const layerControl = L.control.layers(BASES, over, { collapsed: true }).addTo(map);
+  // The grid follows the basemap (on without one) until the person switches it themselves.
+  let gridChosen = false, gridAuto = false;
+  map.on('overlayadd overlayremove', e => { if (e.layer === grid && !gridAuto) gridChosen = true; });
+  const gridFollowsBase = blankBase => {
+    if (gridChosen) return;
+    gridAuto = true;
+    if (blankBase) grid.addTo(map); else grid.remove();
+    gridAuto = false;
+  };
+  gridFollowsBase(baseKey === 'blank');
+  map.on('baselayerchange', e => gridFollowsBase(e.layer === blank));
+  // Scale bar in nautical miles and metres.
+  const niceNumber = n => { const p = 10 ** Math.floor(Math.log10(n)), f = n / p; return (f >= 5 ? 5 : f >= 2 ? 2 : 1) * p; };
+  const Scale = L.Control.extend({
+    options: { position: 'bottomleft' },
+    onAdd(m) {
+      const box = L.DomUtil.create('div', 'leaflet-control-scale map-scale');
+      this._nm = L.DomUtil.create('div', 'leaflet-control-scale-line', box);
+      this._m = L.DomUtil.create('div', 'leaflet-control-scale-line', box);
+      m.on('zoomend moveend resize', this._update, this);
+      this._update();
+      return box;
+    },
+    onRemove(m) { m.off('zoomend moveend resize', this._update, this); },
+    _update() {
+      const m = this._map, y = m.getSize().y / 2, max = 110;
+      const metres = m.distance(m.containerPointToLatLng([0, y]), m.containerPointToLatLng([max, y]));
+      if (!(metres > 0)) return;
+      const set = (el, per, unit) => {
+        const value = niceNumber(per);
+        el.style.width = Math.round(max * value / per) + 'px';
+        el.textContent = String(+value.toPrecision(2)) + ' ' + unit;
+      };
+      set(this._nm, metres / 1852, 'NM');
+      if (metres >= 1000) set(this._m, metres / 1000, 'km'); else set(this._m, metres, 'm');
+    },
+  });
+  new Scale().addTo(map);
   // 海圖畫在同一個畫布、壓在航跡下面：開啟圖層時再移到最底層，滑鼠仍能看到圖徵說明。
   const CHART_COLOR = { lights: '#b45309', wrecks: '#374151', depth: '#2b7bb9', channels: '#c026d3', other: '#64748b' };
   function chartTip(layer, p) {
@@ -1777,7 +1850,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
       S.digitalMarks = digitalRows.map(r => r.time);
       changed = new Set(digitalRows.map(r => r.id)).size;
       offset = 0;
-      html('digitalCount', () => esc(tr('digital.count', { count: digitalRows.length })));
+      html('digitalCount', () => { $('digitalCount').title = tr('digital.count', { count: digitalRows.length }); return esc(String(digitalRows.length)); });
       html('digitalList', digitalHTML);
     };
     S.refreshDigitalWindow(W0, W1);
@@ -2001,7 +2074,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   }
   $('rawFilter').value = '';
   if (rawAll.length) {
-    html('rawCount', () => esc(tr('raw.count', { count: rawAll.length })));
+    html('rawCount', () => { $('rawCount').title = tr('raw.count', { count: rawAll.length }); return esc(String(rawAll.length)); });
     html('rawList', () => { rawLast = rawBody(queryMs(tNow()));
       return '<table class="streams rawtable"><thead><tr><th>' + [tr('raw.col.source'), tr('digital.col.time'), tr('raw.col.sentence')].map(esc).join('</th><th>') + '</th></tr></thead><tbody id="rawBody">' + rawLast + '</tbody></table>'
         + '<p class="note">' + esc(tr('raw.note')) + '</p>'; });
@@ -2240,7 +2313,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     counts.clear();
     for (const r of seqRows) counts.set(r.group, (counts.get(r.group) || 0) + 1);
     filterSeq();
-    html('eventCount', () => esc(tr('event.count', { count: seqRows.length })));
+    html('eventCount', () => { $('eventCount').title = tr('event.count', { count: seqRows.length }); return esc(String(seqRows.length)); });
     html('eventList', seqHTML); eventTick(tNow());
   }
   function queueSeq() { clearTimeout(seqTimer); seqTimer = setTimeout(renderSeq, 300); }
@@ -2447,7 +2520,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     seekReport(t);
   };
   $('events').oninput = () => { parseEvents(); saveExtra(); draw(tNow()); queueSeq(); };
-  $('mark').onclick = () => { const ta = $('events'); ta.value += (ta.value && !ta.value.endsWith('\n') ? '\n' : '') + '@' + ReviewState.noteStamp(Math.round(W0 + au.currentTime * 1000), TZ) + ' ' + sel.value + ' '; ta.oninput(); ta.focus(); };
+  $('mark').onclick = () => { const ta = $('events'); ta.value += (ta.value && !ta.value.endsWith('\n') ? '\n' : '') + '@' + ReviewState.noteStamp(Math.round(W0 + au.currentTime * 1000), TZ) + ' ' + sel.value + ' '; ta.oninput(); layout.reveal('navigationDetails'); ta.focus(); ta.setSelectionRange?.(ta.value.length, ta.value.length); };
 
   // ---- 錄音時間校正 ----
   function setOffset(v, basis, quiet) {
@@ -2584,7 +2657,8 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     const edges = q.start_gap_s || q.end_gap_s ? tr('edgeGaps', { start: Math.round((q.start_gap_s || 0) * 1000), end: Math.round((q.end_gap_s || 0) * 1000) }) : '';
     const alert = $('dataalert');
     if (alert) {
-      const problems = [edges, internal.length ? tr('gaps', { count: internal.length }) : '', q.overlaps.length ? tr('overlaps', { count: q.overlaps.length }) : '',
+      const edgeAlert = Math.max(q.start_gap_s || 0, q.end_gap_s || 0) >= 1;
+      const problems = [edgeAlert ? edges : '', internal.length ? tr('gaps', { count: internal.length }) : '', q.overlaps.length ? tr('overlaps', { count: q.overlaps.length }) : '',
         q.bad.length ? tr('badFiles', { count: q.bad.length }) : '', S.skippedChannels.length ? tr('omittedCount', { count: S.skippedChannels.length }) : ''].filter(Boolean);
       alert.hidden = !problems.length; alert.textContent = problems.join(' · ');
       alert.onclick = () => layout.reveal('dataDetails');

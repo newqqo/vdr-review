@@ -527,6 +527,7 @@ const rows=[
  ['map.otherDay','其他日期 {day}','Other date {day}','別日 {day}','其他日期 {day}'],
  ['map.positionTooltip','{time}\nSOG {speed} 節　HDG {heading}','{time}\nSOG {speed} kn  HDG {heading}','{time}\nSOG {speed} kn　HDG {heading}','{time}\nSOG {speed} 节　HDG {heading}'],
  ['map.layers','圖層','Layers','レイヤー','图层'],
+ ['map.graticule','經緯線','Grid lines','経緯線','经纬线'],
  ['map.zoomIn','放大','Zoom in','拡大','放大'],
  ['map.zoomOut','縮小','Zoom out','縮小','缩小'],
  ['map.fixedMedian','（固定於 AIS 船位中位數）',' (fixed at median AIS position)','（AIS船位の中央値に固定）','（固定于 AIS 船位中位数）'],

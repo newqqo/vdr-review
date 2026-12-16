@@ -77,6 +77,7 @@ body:not(.reviewing) :is(.layout-actions,.sessionbar){display:none}
 #playelapsed{font:13px Consolas,monospace;letter-spacing:.01em}
 #playstatus{flex:1 1 80px;min-width:0;max-height:3em;overflow:auto;overflow-wrap:anywhere}
 #playstatus:empty,#mapstatus:empty,#tilest:empty{display:none}
+.mark-now{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}.mark-now .icon{width:14px;height:14px}
 #playbackBar .jump-time{margin-left:auto;display:flex;gap:4px}
 #go{min-width:0;width:175px}
 #playbackBar .step-buttons{gap:0}
@@ -125,7 +126,8 @@ body:not(.reviewing) :is(.layout-actions,.sessionbar){display:none}
 .wave-track.is-active{border-color:var(--acc);box-shadow:inset 3px 0 0 var(--acc);background:#edf7f5}
 .wave-label{border:0;background:transparent;text-align:left;padding:3px 6px;font-size:12px;line-height:1.25;white-space:normal;overflow-wrap:anywhere;cursor:pointer;color:var(--fg)}
 .wave-label strong{display:block}.wave-place{display:block;font-weight:400;color:var(--mut);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.wave-track.is-active .wave-label{font-weight:700;color:var(--acc)}
-.wave-canvas{display:block;width:100%;height:42px;cursor:crosshair;border-radius:3px;min-width:0}.wave-track.is-active .wave-canvas{height:50px}
+.wave-canvas{display:block;width:100%;height:var(--wave-h,42px);cursor:crosshair;border-radius:3px;min-width:0}.wave-track.is-active .wave-canvas{height:calc(var(--wave-h,42px) + 8px)}
+#edwaves.tight .wave-place{display:none}#edwaves.tight .wave-label{padding:1px 6px}
 @media(max-width:650px){.wave-track{grid-template-columns:80px minmax(0,1fr)}.wave-label{font-size:11px}}
 #edtool{display:flex;flex-wrap:wrap;gap:3px;align-items:center;background:#f3f7f6;border:1px solid var(--grid);border-radius:6px;padding:3px 5px;margin-top:5px}
 #edtool.off{display:none}#edtool button{font-size:12.5px;padding:1px 7px;border:1px solid var(--grid);border-radius:5px;background:#fff;cursor:pointer}
@@ -221,16 +223,28 @@ body:not(.editing) .adv{display:none!important}body.editing .simple-only{display
 .maprow:has(#radarDetails[open]){grid-template-columns:minmax(0,calc(var(--radarSplit,54%) - 6px)) var(--gap) minmax(0,1fr)}
 .mapcell{min-width:0;min-height:0;display:flex;flex-direction:column;position:relative}
 .map-title,#radarDetails>summary{display:flex;align-items:center;gap:7px;min-height:41px;padding:0 12px;flex:none;font-size:15px;font-weight:650}
-.map-title h2{font:inherit;margin:0}
+.map-title h2{font:inherit;margin:0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.maprow:has(>#radarDetails:not([open]):not([hidden])) .map-title{padding-right:calc(var(--radar-button,170px) + 14px)}
+.map-tools{display:flex;align-items:center;gap:8px;flex:none;margin-left:auto;font-size:12.5px;font-weight:500}
+.map-tools label{display:flex;align-items:center;gap:4px;white-space:nowrap}
+.map-tools select{font-size:12px;padding:1px 3px}
+.map-tools button{display:flex;align-items:center;gap:3px;font-size:12.5px;padding:2px 7px;min-height:26px;white-space:nowrap}
+.map-tools .icon{width:14px;height:14px;color:inherit}
 .map-title .icon,.edtitle .icon{color:var(--acc);width:19px;height:19px}
-.map-title .legend{margin-left:auto;font-size:12px;font-weight:400}
+.map-title .legend{margin-left:10px;font-size:12px;font-weight:400;white-space:nowrap}
 .map-title .sw{border-radius:2px;width:11px;height:4px;vertical-align:3px}
 .maprow:has(#radarDetails:not([hidden])) .legend{display:none}
 #navigationPane #map{position:relative;flex:1;min-height:0;isolation:isolate;z-index:0;border-top:1px solid var(--grid);border-radius:0 0 7px 7px;background:#dfeef3}
 #map .leaflet-bar,#map .leaflet-control-layers{border:1px solid #9eb8c5;box-shadow:0 2px 6px #18384512}
 #map .leaflet-control-layers,#map .leaflet-control-layers-list{max-width:calc(100cqw - 90px)}
 #map .leaflet-control-layers-toggle{color:var(--navy);font-weight:600}
-#mapstatus,#tilest{padding:3px 10px;color:var(--mut);font-size:12px;overflow:auto;max-height:3em}
+.map-notes{position:absolute;left:10px;right:90px;bottom:48px;z-index:1;display:flex;flex-direction:column-reverse;align-items:flex-start;gap:4px;pointer-events:none}
+.map-notes>*{pointer-events:auto;max-width:100%;padding:2px 8px;border:1px solid var(--grid);border-radius:5px;background:#ffffffeb;color:var(--fg);font-size:12px;line-height:1.4;overflow-wrap:anywhere;box-shadow:0 1px 3px #13304314}
+.map-notes>:empty,.map-notes>[hidden]{display:none}
+#map .map-scale{margin-left:10px;margin-bottom:8px}
+#map .map-scale .leaflet-control-scale-line{background:#ffffffd9;color:#243b47;font-size:11px;line-height:1.3}
+.grat-label span{position:absolute;color:#4d6b79;font-size:10.5px;line-height:1;white-space:nowrap;text-shadow:0 0 2px #fff,0 0 2px #fff;pointer-events:none}
+.grat-label.lat span{right:5px;bottom:2px}.grat-label.lon span{left:3px;top:5px}
 #radarDetails[open]{container:radar / size}
 #radarDetails{min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain}
 #radarDetails:not([open]){position:absolute;right:7px;top:5px;max-width:57%}
@@ -274,24 +288,25 @@ body:not(.editing) .adv{display:none!important}body.editing .simple-only{display
 #toolDock:not(:has(>.tool[open])){margin-top:8px}
 #toolDock:has(>.tool[open]){padding-bottom:calc(4px + var(--tool-height))}
 .tool{min-width:0;flex:auto}
-.tool>summary,.edfoot>details>summary,.popover>summary,.tool-heading button{display:flex;align-items:center;justify-content:center;gap:6px;font-size:13px;font-weight:600;padding:5px 7px;color:#365465;border-radius:5px;min-height:31px}
+.tool>summary,.edfoot>details>summary,.popover>summary,.dock-actions button{display:flex;align-items:center;justify-content:center;gap:6px;font-size:13px;font-weight:600;padding:5px 7px;color:#365465;border-radius:5px;min-height:31px}
 .tool>summary::before,.edfoot>details>summary::before{display:none}
 .tool>summary:hover,.edfoot>details>summary:hover,.popover>summary:hover{background:var(--soft);color:var(--acc)}
 .tool[open]>summary,.popover[open]>summary,.edfoot>details[open]>summary{color:#05645e;background:var(--pale)}
 .tool.pinned>summary{box-shadow:inset 0 -3px var(--acc)}
 .tool-window{position:absolute;left:0;bottom:0;width:100%;height:var(--tool-height);border-top:1px solid var(--grid);display:flex;flex-direction:column;min-width:0}
-.tool-heading{display:flex;align-items:center;gap:6px;padding:3px 7px 3px 11px;background:var(--soft);font-size:13px}
-.tool-heading strong{margin-right:auto;overflow-wrap:anywhere}
-.tool-heading strong span+span{font-weight:400;color:var(--mut);font-size:12px}
-.tool-heading button{background:transparent;border-color:transparent;min-height:26px;font-size:12px;white-space:nowrap;padding:2px 6px}
-.tool-heading .tool-pin[aria-pressed=true]{background:var(--acc);color:white}
+.dock-actions{display:flex;flex:none;gap:2px;visibility:hidden}
+#toolDock:has(>.tool[open]) .dock-actions{visibility:visible}
+.dock-actions button{background:transparent;border-color:transparent;padding:5px 6px}
+.dock-actions .tool-pin[aria-pressed=true]{background:var(--acc);color:white}
+.tab-count{font-weight:400;color:var(--mut);font-size:11.5px;font-variant-numeric:tabular-nums}
+.tab-count:empty{display:none}
+#toolDock.compact-tabs>.tool>summary .icon{display:none}
+#toolDock.compact-tabs>.tool>summary{padding:5px 5px}
 .tool-scroll{flex:1;min-height:0;padding:7px 10px;overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere;font-size:13.5px}
 .tool-scroll :where(input,select,button){max-width:100%}
 .paired .tool-window{width:calc(100% - var(--pairSplit,50%) - 6px);left:auto;right:0}
 .paired .pinned .tool-window{width:calc(var(--pairSplit,50%) - 6px);left:0;right:auto}
 #pairSplit{position:absolute;bottom:0;height:var(--tool-height);left:calc(var(--pairSplit,50%) - 6px);width:var(--gap);background:var(--bg)}
-.paired .tool-pin span{display:none}
-.paired .tool-pin .icon{margin:0 2px}
 #eventDetails .tool-scroll{container:events / inline-size}
 #eventList{display:flex;flex-direction:column;height:100%;overflow:visible}
 #eventList .seqwrap{flex:1 0 90px;min-height:90px;max-height:none;border-color:var(--grid)}
@@ -324,7 +339,7 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
  .tool>summary .icon{display:none}
  .tool>summary{min-height:27px}
  .tool-scroll{padding:5px}
- .paired .tool-heading{padding:3px 4px}
+ .map-tools span[data-i18n="map.charts"]{display:none}
 }
 
 /* Transcript rows scroll independently of the title, controls and entry box. */
@@ -577,7 +592,7 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
  <select id="edrate" aria-label="播放速度" data-i18n-aria-label="ui.playbackRate" title="播放速度（Alt+, 減速、Alt+. 加速）" data-i18n-title="ui.playbackRateHint"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option></select>
  <span class="clock-pair"><span class="clock" id="clock" title="校正後時間；未校正時等於依檔名推定的時間" data-i18n-title="ui.correctedClock">--:--:--</span><small id="clockDate"></small></span><button id="tcbtn" class="tc" aria-controls="tcpanel" aria-expanded="false" title="錄音時間校正" data-i18n="ui.uncalibrated" data-i18n-title="ui.calibration">未校正</button>
  <span class="step-buttons"><button data-j="-10" title="倒退10秒" data-i18n-title="ui.back10">−10</button><button data-j="-3" title="倒退3秒" data-i18n-title="ui.back3">−3</button><button data-j="3" title="前進3秒" data-i18n-title="ui.forward3">＋3</button><button data-j="10" title="前進10秒" data-i18n-title="ui.forward10">＋10</button></span>
- <span id="playelapsed" class="note">00:00 / 00:00</span><span id="playstatus" class="note" role="status"></span>
+ <span id="playelapsed" class="note">00:00 / 00:00</span><button type="button" id="mark" class="mark-now" title="在「航行曲線」的事件筆記記下目前時間" data-i18n-title="ui.markNowHint"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 3h12v18l-6-4-6 4z"/></svg><span data-i18n="ui.markNow">記下此刻</span></button><span id="playstatus" class="note" role="status"></span>
  <label class="jump-time"><input id="go" placeholder="日期時間" data-i18n-placeholder="ui.dateTime" size="18" aria-label="跳至日期時間" data-i18n-aria-label="ui.jumpDateTime"><button id="gobtn" data-i18n="ui.jump">跳轉</button></label>
 </div>
 <input id="seek" type="range" min="0" max="1" step="0.1" value="0" aria-label="整段錄音播放位置" data-i18n-aria-label="ui.seek"><canvas id="seekmap" title="點選跳到該時間。色塊＝本聲道已打的句子（綠＝已核、灰＝未核）；灰底＝缺段" data-i18n-title="ui.seekOverview"></canvas><div id="shipNow" class="shipnow" aria-label="播放位置當下的船況" data-i18n-aria-label="ui.shipNow"></div>
@@ -593,8 +608,8 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
 <button id="dataalert" class="pbtn warn" hidden></button>
 <div class="wrap workbench" id="workbench" data-view="both"><div class="left" id="navigationPane" aria-label="船舶航跡" data-i18n-aria-label="ui.vesselTracks">
 <div id="mapRow" class="maprow"><div class="mapcell">
-<div class="map-title"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m5 19 5-15 9 14-7-3z"/><path d="M5 19l-2 2"/></svg><h2 data-i18n="layout.map">AIS 與航跡</h2><div class="legend"><span class="sw" style="background:#00a3a3"></span><span data-i18n="ui.ownVessel">本船</span><span class="sw" style="background:#e07b00"></span><span data-i18n="ui.otherVessel">對方船</span><span class="sw" style="background:#ffe066"></span>AIS</div></div>
-<div id="map"></div><div id="mapstatus" role="status"></div><div class="note" id="tilest" hidden></div></div>
+<div class="map-title"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m5 19 5-15 9 14-7-3z"/><path d="M5 19l-2 2"/></svg><h2 data-i18n="layout.map">AIS 與航跡</h2><div class="map-tools"><label title="播放時地圖跟著本船移動" data-i18n-title="map.followHint"><input type="checkbox" id="follow" checked> <span data-i18n="map.follow">跟隨</span></label><label title="船影：過去 10 分鐘內每隔幾秒畫一次本船船形（需本船尺寸）" data-i18n-title="map.trailHint"><span data-i18n="map.trail">船影</span> <select id="ghost" aria-label="船影" data-i18n-aria-label="map.trail"><option value="0" data-i18n="ui.hide">不顯示</option><option value="10" data-i18n="ui.tenSeconds">10秒</option><option value="20" selected data-i18n="ui.twentySeconds">20秒</option><option value="30" data-i18n="ui.thirtySecondsCompact">30秒</option></select></label><button type="button" id="fchartAddBtn" title="加入海圖圖層（SHP ZIP）" data-i18n-title="ui.addCharts"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14"/></svg><span data-i18n="map.charts">海圖</span></button><input type="file" id="fchartAdd" accept=".zip" multiple hidden></div><div class="legend"><span class="sw" style="background:#00a3a3"></span><span data-i18n="ui.ownVessel">本船</span><span class="sw" style="background:#e07b00"></span><span data-i18n="ui.otherVessel">對方船</span><span class="sw" style="background:#ffe066"></span>AIS</div></div>
+<div id="map"></div><div class="map-notes"><div id="mapstatus" role="status"></div><div class="note" id="tilest" hidden></div><span id="chartaddsum" class="note" role="status"></span></div></div>
 <div class="splitter" id="radarSplit" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="map radarDetails" aria-label="地圖與雷達比例" data-i18n-aria-label="layout.radarSplit" title="拖曳或按方向鍵調整大小。按兩下或按 Enter 還原比例。" data-i18n-title="layout.resizeHelp"></div>
 <details id="radarDetails" hidden><summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 12 20 4M12 7a5 5 0 1 0 5 5"/><circle cx="9" cy="12" r="1"/></svg><span data-i18n="ui.radarTitle">雷達／ECDIS 畫面</span></summary><div class="radar-body"><label id="radarClockLabel" class="note"><span data-i18n="ui.radar.clock">選圖依據</span> <select id="radarClock"><option value="time" data-i18n="ui.radar.byImage">畫面時間</option><option value="recv" data-i18n="ui.radar.byReceipt">VDR 收到時間</option></select></label><div id="radarTabs" class="radar-tabs" hidden></div><div id="radarGrid"></div><details class="info"><summary data-i18n="ui.noteToggle">ⓘ 說明</summary><div id="radarNote" class="note" data-i18n="ui.radarNote">每 15 秒存一張雷達顯示器的整個畫面，顯示播放位置當下或之前最近的一張；點圖放大。畫面時間取自雷達畫面本身；FURUNO Live Player 標的是 VDR 收到時間，最多約晚 2 秒。</div></details></div></details>
 </div>
@@ -603,7 +618,6 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
 <details id="waveDetails" class="tool">
  <summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 10v4m4-9v14m5-17v20m5-15v10m4-7v4"/></svg><span data-i18n="layout.wave">波形</span></summary>
  <div class="tool-window">
-  <div class="tool-heading"><strong><span data-i18n="wave.title">聲道波形</span></strong><button type="button" class="tool-pin" aria-label="固定" data-i18n-aria-label="layout.pin" aria-pressed="false" title="切換工具時保留此面板，可同時查看兩個面板" data-i18n-title="layout.pinHint"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m14 3 7 7m-6-6L8 9H4l11 11v-4l5-7M3 21l6-6"/></svg><span data-i18n="layout.pin">固定</span></button><button type="button" class="tool-close" aria-label="關閉" data-i18n-aria-label="ui.close" title="關閉" data-i18n-title="ui.close"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
   <div class="tool-scroll"><div id="edwaves" aria-label="各聲道同步聲音活動波形" data-i18n-aria-label="ui.waveAria" title="點聲道切軌；點波形跳時間。灰底尚未分析，斜線缺段。" data-i18n-title="ui.waveHint">
   <div class="wave-toolbar"><label><span data-i18n="wave.range">範圍</span> <select id="edwaveScale" aria-label="同步波形顯示範圍" data-i18n-aria-label="ui.waveRange"><option value="30" data-i18n="ui.thirtySeconds">30 秒</option><option value="60" selected data-i18n="ui.oneMinute">1 分鐘</option><option value="120" data-i18n="ui.twoMinutes">2 分鐘</option><option value="300" data-i18n="ui.fiveMinutes">5 分鐘</option></select></label><span id="edwaveStatus" role="status"></span><span id="edwaveRange" class="note"></span></div>
   <div class="erow" id="vhfseg" aria-label="目前聲道的可視聲音活動段" data-i18n-aria-label="ui.activityAria"></div>
@@ -612,26 +626,22 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
  </div>
 </details>
 <details id="eventDetails" class="tool" hidden>
- <summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="5" cy="5" r="2"/><circle cx="5" cy="19" r="2"/><path d="M5 7v10M11 5h10M11 12h8m-8 7h10"/></svg><span data-i18n="layout.event">事件</span></summary>
+ <summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="5" cy="5" r="2"/><circle cx="5" cy="19" r="2"/><path d="M5 7v10M11 5h10M11 12h8m-8 7h10"/></svg><span data-i18n="layout.event">事件</span><span class="tab-count" id="eventCount"></span></summary>
  <div class="tool-window">
-  <div class="tool-heading"><strong><span data-i18n="ui.eventTitle">事件序列</span> <span id="eventCount"></span></strong><button type="button" class="tool-pin" aria-label="固定" data-i18n-aria-label="layout.pin" aria-pressed="false" title="切換工具時保留此面板，可同時查看兩個面板" data-i18n-title="layout.pinHint"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m14 3 7 7m-6-6L8 9H4l11 11v-4l5-7M3 21l6-6"/></svg><span data-i18n="layout.pin">固定</span></button><button type="button" class="tool-close" aria-label="關閉" data-i18n-aria-label="ui.close" title="關閉" data-i18n-title="ui.close"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
   <div class="tool-scroll"><div id="eventList"></div></div>
  </div>
 </details>
 <details id="conningDetails" class="tool" hidden>
  <summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2"/><path d="M12 2v8m0 4v8M3 7l7 4m4 2 7 4M3 17l7-4m4-2 7-4"/></svg><span data-i18n="layout.conning">操船</span></summary>
  <div class="tool-window">
-  <div class="tool-heading"><strong><span data-i18n="ui.conningTitle">操船資料</span></strong><button type="button" class="tool-pin" aria-label="固定" data-i18n-aria-label="layout.pin" aria-pressed="false" title="切換工具時保留此面板，可同時查看兩個面板" data-i18n-title="layout.pinHint"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m14 3 7 7m-6-6L8 9H4l11 11v-4l5-7M3 21l6-6"/></svg><span data-i18n="layout.pin">固定</span></button><button type="button" class="tool-close" aria-label="關閉" data-i18n-aria-label="ui.close" title="關閉" data-i18n-title="ui.close"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
   <div class="tool-scroll"><div id="conningList"></div><div class="note" data-i18n="ui.conningNote">各儀器送給 VDR 的數值。顯示播放位置當下或之前最近的一筆；超過 10 秒沒有新資料會註明（車鐘、操舵模式為 2 分鐘）。</div></div>
  </div>
 </details>
 <details id="navigationDetails" class="tool">
  <summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 6h3m4 0h11M3 18h3m4 0h11M3 12h11m4 0h3"/><circle cx="8" cy="6" r="2"/><circle cx="8" cy="18" r="2"/><circle cx="16" cy="12" r="2"/></svg><span data-i18n="layout.navigation">航行設定</span></summary>
  <div class="tool-window">
-  <div class="tool-heading"><strong><span data-i18n="ui.navigationSettings">航行資料／設定</span></strong><button type="button" class="tool-pin" aria-label="固定" data-i18n-aria-label="layout.pin" aria-pressed="false" title="切換工具時保留此面板，可同時查看兩個面板" data-i18n-title="layout.pinHint"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m14 3 7 7m-6-6L8 9H4l11 11v-4l5-7M3 21l6-6"/></svg><span data-i18n="layout.pin">固定</span></button><button type="button" class="tool-close" aria-label="關閉" data-i18n-aria-label="ui.close" title="關閉" data-i18n-title="ui.close"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
   <div class="tool-scroll"><div class="legend"><span class="sw" style="background:#00a3a3"></span><span data-i18n="ui.ownVessel">本船</span><span class="sw" style="background:#e07b00"></span><span data-i18n="ui.otherVessel">對方船</span><span class="sw" style="background:#ffe066"></span>AIS</div><div class="vals"><span id="vsog"></span><span id="vstw"></span><span id="vhdg"></span><span id="dist"></span></div>
-<div class="bar"><button type="button" id="fchartAddBtn" data-i18n="ui.addCharts">加入海圖圖層（SHP ZIP）</button><input type="file" id="fchartAdd" accept=".zip" multiple hidden> <span id="chartaddsum" class="note" role="status"></span></div>
-<div class="bar"><label><input type="checkbox" id="follow" checked> <span data-i18n="ui.mapFollow">地圖跟隨</span></label><label><span data-i18n="ui.ghosts">船影</span> <select id="ghost"><option value="0" data-i18n="ui.hide">不顯示</option><option value="10" data-i18n="ui.tenSeconds">10秒</option><option value="20" selected data-i18n="ui.twentySeconds">20秒</option><option value="30" data-i18n="ui.thirtySecondsCompact">30秒</option></select></label></div>
+
 <details class="card" id="setcard"><summary><b data-i18n="ui.hullSettings">船體模擬設定</b> <span class="note" id="setsum"></span></summary>
  <div class="set" style="margin-top:8px">
   <label><span data-i18n="ui.otherVessel">對方船</span> <select id="other"></select></label><label title="VDR 與錄音用同一時鐘，預設優先；VDR 沒收到的船才用 GateHouse。兩者不合併，地圖上 VDR 實線、GateHouse 虛線。" data-i18n-title="ui.aisSourceHint"><span data-i18n="ui.aisSource">AIS 來源</span> <select id="aisSource"><option value="vdr-first" selected data-i18n="ui.aisVdrFirst">VDR 優先</option><option value="vdr" data-i18n="ui.aisVdrOnly">只用 VDR</option><option value="gatehouse" data-i18n="ui.aisGatehouseOnly">只用 GateHouse</option></select></label><label><input type="checkbox" id="fixed"> <span data-i18n="ui.otherMoored">對方靠泊（固定於船位中位數）</span></label>
@@ -642,39 +652,36 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
 </details>
 <canvas id="cv" width="2400" height="600"></canvas>
 <div class="note" data-i18n="ui.chartHint">曲線：綠＝SOG、棕＝STW（左軸，節）；紫＝艏向（右軸）；紅實線＝兩船船體模型距離（0–500 m 對應左軸0–10）；紅虛線＝下方事件標記。點圖跳至該秒。</div>
-<h2 style="font-size:15px;margin:10px 0 4px"><span data-i18n="ui.eventNotes">事件筆記</span> <button id="mark" data-i18n="ui.markNow">記下此刻</button></h2>
+<h2 style="font-size:15px;margin:10px 0 4px"><span data-i18n="ui.eventNotes">事件筆記</span></h2>
 <textarea id="events" placeholder="08:40:00 車鐘 STOP（印表時間，未校時）&#10;08:43:00 報告：接觸" data-i18n-placeholder="ui.eventExample"></textarea>
 <div class="bar"><span class="note" id="evst"></span></div></div>
  </div>
 </details>
 <details id="digitalDetails" class="tool" hidden>
- <summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2 18h5V6h5v12h5V6h5"/></svg><span data-i18n="layout.digital">數位輸入</span></summary>
+ <summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2 18h5V6h5v12h5V6h5"/></svg><span data-i18n="layout.digital">數位輸入</span><span class="tab-count" id="digitalCount"></span></summary>
  <div class="tool-window">
-  <div class="tool-heading"><strong><span data-i18n="ui.digitalTitle">數位輸入</span> <span id="digitalCount"></span></strong><button type="button" class="tool-pin" aria-label="固定" data-i18n-aria-label="layout.pin" aria-pressed="false" title="切換工具時保留此面板，可同時查看兩個面板" data-i18n-title="layout.pinHint"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m14 3 7 7m-6-6L8 9H4l11 11v-4l5-7M3 21l6-6"/></svg><span data-i18n="layout.pin">固定</span></button><button type="button" class="tool-close" aria-label="關閉" data-i18n-aria-label="ui.close" title="關閉" data-i18n-title="ui.close"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
   <div class="tool-scroll"><div id="digitalList"></div></div>
  </div>
 </details>
 <details id="rawDetails" class="tool" hidden>
- <summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></svg><span data-i18n="layout.raw">原始句子</span></summary>
+ <summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></svg><span data-i18n="layout.raw">原始句子</span><span class="tab-count" id="rawCount"></span></summary>
  <div class="tool-window">
-  <div class="tool-heading"><strong><span data-i18n="ui.rawTitle">原始句子</span> <span id="rawCount"></span></strong><button type="button" class="tool-pin" aria-label="固定" data-i18n-aria-label="layout.pin" aria-pressed="false" title="切換工具時保留此面板，可同時查看兩個面板" data-i18n-title="layout.pinHint"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m14 3 7 7m-6-6L8 9H4l11 11v-4l5-7M3 21l6-6"/></svg><span data-i18n="layout.pin">固定</span></button><button type="button" class="tool-close" aria-label="關閉" data-i18n-aria-label="ui.close" title="關閉" data-i18n-title="ui.close"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
   <div class="tool-scroll"><input id="rawFilter" type="search" class="rawfilter" data-i18n-placeholder="ui.rawFilter" placeholder="篩選，例如 ETL、$RC 或 ALR" data-i18n-aria-label="ui.rawFilter" aria-label="篩選，例如 ETL、$RC 或 ALR"><div id="rawList"></div></div>
  </div>
 </details>
 <details id="dataDetails" class="tool">
  <summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="m7 12 3 3 7-7"/></svg><span data-i18n="layout.data">錄音檢核</span></summary>
  <div class="tool-window">
-  <div class="tool-heading"><strong><span data-i18n="ui.recordingStatus">錄音資料狀態</span></strong><button type="button" class="tool-pin" aria-label="固定" data-i18n-aria-label="layout.pin" aria-pressed="false" title="切換工具時保留此面板，可同時查看兩個面板" data-i18n-title="layout.pinHint"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m14 3 7 7m-6-6L8 9H4l11 11v-4l5-7M3 21l6-6"/></svg><span data-i18n="layout.pin">固定</span></button><button type="button" class="tool-close" aria-label="關閉" data-i18n-aria-label="ui.close" title="關閉" data-i18n-title="ui.close"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
   <div class="tool-scroll"><div id="datast"></div></div>
  </div>
 </details>
 <details id="streamDetails" class="tool">
  <summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 5h13M8 12h13M8 19h13M3 5h1m-1 7h1m-1 7h1"/></svg><span data-i18n="layout.stream">資料流</span></summary>
  <div class="tool-window">
-  <div class="tool-heading"><strong><span data-i18n="ui.streamList">資料流清單</span></strong><button type="button" class="tool-pin" aria-label="固定" data-i18n-aria-label="layout.pin" aria-pressed="false" title="切換工具時保留此面板，可同時查看兩個面板" data-i18n-title="layout.pinHint"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m14 3 7 7m-6-6L8 9H4l11 11v-4l5-7M3 21l6-6"/></svg><span data-i18n="layout.pin">固定</span></button><button type="button" class="tool-close" aria-label="關閉" data-i18n-aria-label="ui.close" title="關閉" data-i18n-title="ui.close"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
   <div class="tool-scroll"><div id="streamList"></div></div>
  </div>
 </details>
+<div class="dock-actions" id="dockActions"><button type="button" id="dockPin" class="tool-pin" aria-pressed="false" aria-label="固定" data-i18n-aria-label="layout.pin" title="切換工具時保留此面板，可同時查看兩個面板" data-i18n-title="layout.pinHint"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m14 3 7 7m-6-6L8 9H4l11 11v-4l5-7M3 21l6-6"/></svg></button><button type="button" id="dockClose" class="tool-close" aria-label="關閉" data-i18n-aria-label="ui.close" title="關閉" data-i18n-title="ui.close"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
 <div class="splitter" id="pairSplit" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="toolDock" aria-label="固定面板寬度" data-i18n-aria-label="layout.pairSplit" title="拖曳或按方向鍵調整大小。按兩下或按 Enter 還原比例。" data-i18n-title="layout.resizeHelp"></div>
 </div>
 </div>
