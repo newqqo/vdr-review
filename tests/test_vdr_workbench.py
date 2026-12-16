@@ -55,6 +55,7 @@ function key(props={}){const event={target:composer,key:'Enter',prevented:false,
 """ + code, r"""
 document.body.classList.contains=()=>false;
 const offStates=[];$('edtool').classList.toggle=(name,value)=>{if(name==='off')offStates.push(value);};
+$('tcpanel').hidden=true;  // as in the page markup; Esc closes it first when open
 """ + setup)
 
 
@@ -447,7 +448,7 @@ def test_waveform_fold_redraw_preserves_live_composer_cues_channel_playback_and_
 def test_first_click_of_subtitle_seeks_and_plays_continuously_without_editing_progress(kind):
     result = in_row_workbench(r"""
 (async()=>{
- await rowFixture();const before=JSON.stringify({state:editor.state(),cache:[...storage.entries()],dirty:editor.dirty()});
+ await rowFixture();await au.play();playCalls=0;const before=JSON.stringify({state:editor.state(),cache:[...storage.entries()],dirty:editor.dirty()});
  clickSubtitle(1,{kind:KIND});await settle();const jumped={time:au.currentTime,paused:au.paused,playCalls};
  audioTime=14;audioEvent('timeupdate');await settle();
  console.log(JSON.stringify({jumped,paused:au.paused,time:au.currentTime,pauses,
@@ -458,6 +459,20 @@ def test_first_click_of_subtitle_seeks_and_plays_continuously_without_editing_pr
     assert result["jumped"] == {"time": 9.85, "paused": False, "playCalls": 1}
     assert not result["paused"] and result["time"] == 14 and result["pauses"] == []
     assert result["same"] and result["active"] == [1]
+
+
+@pytest.mark.parametrize("kind", ["text", "card"])
+def test_click_while_paused_moves_to_the_line_without_playing(kind):
+    result = in_row_workbench(r"""
+(async()=>{
+ await rowFixture();const before=JSON.stringify(editor.state());
+ clickSubtitle(2,{kind:KIND});await settle();
+ console.log(JSON.stringify({time:au.currentTime,paused:au.paused,playCalls,same:before===JSON.stringify(editor.state()),
+  active:cueIndicators().filter(c=>c.active).map(c=>c.id)}));
+})();
+""".replace("KIND", json.dumps(kind)))
+    assert result["time"] == 29.85 and result["paused"] and result["playCalls"] == 0
+    assert result["same"] and result["active"] == [2]
 
 
 def test_row_replay_clears_an_old_sentence_end_stop_and_zero_start_does_not_go_negative():
@@ -477,7 +492,7 @@ def test_row_replay_clears_an_old_sentence_end_stop_and_zero_start_does_not_go_n
 def test_reclick_in_focused_textarea_moves_cursor_without_replaying_or_seeking():
     result = in_row_workbench(r"""
 (async()=>{
- await rowFixture();clickSubtitle(1);await settle();audioTime=11.7;audioEvent('timeupdate');
+ await rowFixture();await au.play();playCalls=0;clickSubtitle(1);await settle();audioTime=11.7;audioEvent('timeupdate');
  const before={time:au.currentTime,playCalls};clickSubtitle(1,{alreadyFocused:true});await settle();
  console.log(JSON.stringify({before,time:au.currentTime,playCalls,paused:au.paused,pauses}));
 })();
@@ -620,7 +635,7 @@ def test_tab_style_focusin_selects_a_subtitle_without_playing():
 def test_showing_advanced_tools_does_not_disable_first_click_subtitle_playback(kind):
     result = in_row_workbench(r"""
 (async()=>{
- await rowFixture();au.currentTime=50;clickSubtitle(1,{kind:KIND});await settle();
+ await rowFixture();au.currentTime=50;await au.play();playCalls=0;clickSubtitle(1,{kind:KIND});await settle();
  console.log(JSON.stringify({time:au.currentTime,paused:au.paused,playCalls,active:cueIndicators().filter(c=>c.active).map(c=>c.id)}));
 })();
 """.replace("KIND", json.dumps(kind)), "document.body.classList.contains=k=>k==='editing';")
@@ -1110,7 +1125,8 @@ Object.defineProperty(Element.prototype,'innerHTML',{get:htmlProperty.get,set(va
     assert result["afterEnd"] == {"sameRow": True, "sameText": True, "connected": True, "text": "引水人，左滿舵"}
     assert result["sameFinal"] and result["writes"] == [] and result["value"] == ""
     assert result["cue"]["text"] == "引水人，左滿舵" and result["cue"]["start"] == 9 and result["cue"]["end"] == 11
-    assert result["cached"] == result["cue"] and result["playCalls"] == 1 and result["time"] == 8.85
+    # The click comes while paused, so it moves to the line without playing (#22).
+    assert result["cached"] == result["cue"] and result["playCalls"] == 0 and result["time"] == 8.85
 
 
 def test_corrected_clock_can_cross_midnight_without_changing_raw_cue_seconds():

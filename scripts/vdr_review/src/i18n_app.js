@@ -536,7 +536,7 @@ const rows=[
  ['map.missingNow','此刻沒有可用船位','No position available at this time','この時刻の船位はありません','此刻无可用船位'],
  ['map.noTrack','這份資料沒有本船航跡','No own-vessel track in this recording','このデータには自船航跡がありません','此数据无本船航迹'],
  ['switchFailed','切換失敗：{message}','Channel switch failed: {message}','チャンネル切替失敗：{message}','切换失败：{message}'],
- ['gotoDate','看不懂這個時間。請輸入像 2026-01-01 00:10:00 的日期時間；本次範圍在同一天內時，也可只輸入 00:10:00','Could not read this time. Enter a date and time such as 2026-01-01 00:10:00; if the review window is within one day, 00:10:00 alone is enough','この時刻を読み取れません。2026-01-01 00:10:00 のように入力してください。確認範囲が1日以内なら 00:10:00 だけでも可','看不懂这个时间。请输入像 2026-01-01 00:10:00 的日期时间；本次范围在同一天内时，也可只输入 00:10:00'],
+ ['gotoDate','看不懂這個時間。請輸入像 2026-01-01 00:10:00 的日期時間；本次範圍在同一天內時，也可只輸入 00:10:00；從開始算的經過時間請加 +，例如 +1:20','Could not read this time. Enter a date and time such as 2026-01-01 00:10:00; if the review window is within one day, 00:10:00 alone is enough. For time from the start, add +, e.g. +1:20','この時刻を読み取れません。2026-01-01 00:10:00 のように入力してください。確認範囲が1日以内なら 00:10:00 だけでも可。開始からの経過時間は + を付けます（例：+1:20）','看不懂这个时间。请输入像 2026-01-01 00:10:00 的日期时间；本次范围在同一天内时，也可只输入 00:10:00；从开始算的经过时间请加 +，例如 +1:20'],
  ['gotoOutside','這個時間不在本次載入範圍內（{start} ～ {end}）','This time is outside the loaded window ({start} – {end})','この時刻は読み込み範囲外です（{start}～{end}）','这个时间不在本次载入范围内（{start} ～ {end}）'],
  ['navOffset','（{seconds}秒）',' ({seconds}s)','（{seconds}秒）','（{seconds}秒）'],
  ['hullDistance','船體距離 {distance}','Hull distance {distance}','船体間距離 {distance}','船体距离 {distance}'],

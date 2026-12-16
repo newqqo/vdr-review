@@ -2607,10 +2607,13 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     b.onclick = () => { if (editor) editor.nudge(Number(b.dataset.j)); else au.currentTime = Math.max(0, au.currentTime + Number(b.dataset.j)); };
   });
   $('go').addEventListener('input', () => $('go').setCustomValidity(''));
+  $('go').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); $('gobtn').click(); } });
   $('gobtn').onclick = () => {
-    const go = $('go'), value = go.value.trim(); let t = parseDT(value);
+    // "+1:20" counts from the start of the review window.
+    const go = $('go'), value = go.value.trim(), elapsed = /^\+\s*(\d+(?::\d{1,2}){0,2}(?:\.\d+)?)$/.exec(value);
+    let t = elapsed ? reviewStart() + elapsed[1].split(':').reduce((s, part) => s * 60 + Number(part), 0) * 1000 : parseDT(value);
     const day = fmtDT(reviewStart()).slice(0, 10);
-    if (t == null && day === fmtDT(reviewEnd() - 1).slice(0, 10)) t = parseDT(day + ' ' + value);
+    if (t == null && !elapsed && day === fmtDT(reviewEnd() - 1).slice(0, 10)) t = parseDT(day + ' ' + value);
     // The reason shows beside the field as well as in the status line.
     const fail = (key, params) => { text('playstatus', key, params); go.setCustomValidity(tr(key, params)); go.reportValidity(); };
     if (t == null) return fail('gotoDate');
