@@ -204,9 +204,11 @@ def title_rows(page) -> dict:
         page.locator("#uiLanguage").select_option(locale)
         rows[locale] = page.evaluate("""()=>{const mid=e=>{const r=e.getBoundingClientRect();return r.top+r.height/2};
           const h=document.querySelector('.edtitle h2'),save=document.getElementById('saveP'),load=document.getElementById('loadP');
-          return Math.max(Math.abs(mid(h)-mid(save)),Math.abs(mid(h)-mid(load)))}""")
-    assert all(v < 8 for v in rows.values()), rows
-    return rows
+          // Loose text beside the title (such as a stray "<") would show on screen.
+          const loose=[...document.querySelector('.edtitle').childNodes].filter(n=>n.nodeType===3&&n.textContent.trim()).map(n=>n.textContent);
+          return {offset:Math.max(Math.abs(mid(h)-mid(save)),Math.abs(mid(h)-mid(load))),title:h.textContent===VDRI18n.t('review.title'),loose}}""")
+    assert all(v["offset"] < 8 and v["title"] and not v["loose"] for v in rows.values()), rows
+    return {locale: v["offset"] for locale, v in rows.items()}
 
 
 def wording(page) -> dict:
