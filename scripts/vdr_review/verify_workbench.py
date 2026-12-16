@@ -913,6 +913,73 @@ def speaker_keys(page) -> dict:
     return {"draft": speakers[1], "last_recorded": speakers[2], "menu_digit": speakers[0], "ime_guarded": True}
 
 
+def keyboard_conventions(page) -> dict:
+    """Esc, Space, Enter to jump, Ctrl+S, the unsaved mark and a click while paused (#22)."""
+    player = "__vdrReview.player"
+    paused = lambda: page.evaluate(player + ".paused")
+    page.evaluate(player + ".pause()")
+    page.evaluate("document.activeElement?.blur?.()")
+    # Esc closes whatever is open before it touches playback.
+    for opener, shown in (("#viewOptions > summary", "#viewOptions[open]"), ("#about > summary", "#about[open]"),
+                          ("#tcbtn", "#tcpanel:not([hidden])"), ("#keyboardHelp > summary", "#keyboardHelp[open]")):
+        page.locator(opener).click()
+        assert page.locator(shown).count() == 1, opener
+        page.keyboard.press("Escape")
+        assert page.locator(shown).count() == 0 and paused(), opener
+    page.locator("#viewOptions > summary").click()
+    page.locator("#edq").focus()
+    page.keyboard.press("Escape")
+    assert page.locator("#viewOptions[open]").count() == 0 and paused()
+    assert page.evaluate("document.activeElement.closest('#viewOptions')!==null"), "Focus left the closed search"
+    # With nothing open, Esc pauses and resumes as before; Space does too outside fields.
+    page.keyboard.press("Escape")
+    page.wait_for_function("!" + player + ".paused")
+    page.keyboard.press("Escape")
+    page.wait_for_function(player + ".paused")
+    page.evaluate("document.activeElement?.blur?.()")
+    page.keyboard.press("Space")
+    page.wait_for_function("!" + player + ".paused")
+    page.keyboard.press("Space")
+    page.wait_for_function(player + ".paused")
+    page.locator("#edcompose").focus()
+    page.keyboard.press("Space")
+    assert page.locator("#edcompose").input_value() == " " and paused(), "Space in the typing box must type"
+    page.locator("#edcompose").fill("")
+    # Enter in the jump field jumps; +m:ss counts from the start of the window.
+    page.locator("#go").fill("+0:30")
+    page.locator("#go").press("Enter")
+    page.wait_for_function("Math.abs(%s.currentTime-30)<.3&&!%s.seeking" % (player, player))
+    page.locator("#go").fill("not a time")
+    page.locator("#go").press("Enter")
+    assert page.locator("#go").evaluate("e=>e.validationMessage") != ""
+    page.locator("#go").fill("")
+    # A click on a line while paused moves there without playing.
+    project = current_project(page)
+    cue = next(c for c in project["state"]["A1"] if c["text"] == "合成講者句")
+    seek(page, 5)
+    row = page.locator(f'#edlist .er[data-id="{cue["id"]}"] .tx')
+    row.click()
+    page.wait_for_function("t=>Math.abs(%s.currentTime-t)<.3&&!%s.seeking" % (player, player), arg=max(0, cue["start"] - .15))
+    page.wait_for_timeout(300)
+    assert paused(), "A click while paused started playback"
+    page.evaluate("document.activeElement?.blur?.()")
+    # Unsaved changes mark the save button; Ctrl+S saves the case, not the page.
+    assert not page.locator("#saveP.dirty").count()
+    page.locator("#edcompose").fill("合成存檔句")
+    page.locator("#edcompose").press("Enter")
+    page.wait_for_function("document.querySelector('#saveP.dirty')")
+    writes = page.evaluate("__longformWrites.length")
+    page.evaluate("document.activeElement?.blur?.()")
+    prevented = page.evaluate("""()=>!document.body.dispatchEvent(new KeyboardEvent('keydown',
+      {key:'s',code:'KeyS',ctrlKey:true,bubbles:true,cancelable:true}))""")
+    assert prevented, "Ctrl+S reached the browser"
+    page.wait_for_function("n=>__longformWrites.length>n", arg=writes)
+    page.wait_for_function("!document.querySelector('#saveP.dirty')")
+    saved = json.loads(page.evaluate("__longformWrites.at(-1)"))
+    assert any(c["text"] == "合成存檔句" for c in saved["state"]["A1"])
+    return {"esc_closes_first": 5, "space": True, "jump_enter_elapsed": 30, "paused_click": cue["id"], "ctrl_s": True}
+
+
 def current_project(page) -> dict:
     return save_project(page, page.evaluate("__longformWrites.length"))
 
@@ -1097,6 +1164,8 @@ def run(browser, html: Path, fixture: Path, out: Path) -> dict:
         emit("speed_shortcuts_passed")
         result["speakers"] = speaker_keys(page)
         emit("speaker_keys_passed")
+        result["keys"] = keyboard_conventions(page)
+        emit("keyboard_conventions_passed")
         validate_network(evidence)
         result["ok"] = True
     except Exception as error:

@@ -130,7 +130,10 @@ def run(browser, html: Path, fixture: Path, out: Path) -> dict:
         page.locator("#exportRange").click()
         page.wait_for_function("document.querySelector('#exportstatus').textContent.includes(VDRI18n.t('appui.exportInvalidRange'))")
         first = page.locator("#edlist .tx").first
-        first.click()
+        first.click()  # while paused this selects the line without playing (#22)
+        page.wait_for_timeout(200)
+        assert page.evaluate("__vdrReview.player.paused")
+        page.locator("#playbtn").click()
         page.wait_for_function("!__vdrReview.player.paused")
         page.locator("#playbtn").click()
         page.wait_for_function("__vdrReview.player.paused")

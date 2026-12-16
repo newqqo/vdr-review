@@ -294,6 +294,7 @@ function content(){
 function status(){
  // The status line is one line; its tooltip keeps the whole message.
  const s=$('edsave'),help=tr(cacheOff?'cacheOffHelp':cacheOK?'cacheHelp':'cacheFailureHelp');
+ $('saveP')?.classList.toggle('dirty',files.dirty());
  if(Date.now()>=flashUntil)s.textContent=(files.dirty()?tr('unsavedDot'):fileMessage())+(cacheOff?tr('cacheOff'):cacheOK?'':tr('cacheFailed'));
  s.title=s.textContent+'\n'+help;
 }
@@ -580,9 +581,18 @@ function updTool(){const c=find(active);placeTool();
  $('ts').value=c?fmtT2(c.start):'';$('te').value=c?fmtT2(c.end):'';timingLabel();
  document.querySelectorAll('#edtool .stb').forEach(b=>b.classList.toggle('on',!!c&&+b.dataset.st===c.st))}
 function playCue(c){finishCompose();if(c.id===boundedCueId&&!au.paused&&playUntil!=null){au.pause();return}select(c.id);boundedCueId=c.id;playUntil=c.end;au.currentTime=Math.max(0,c.start-0.15);au.play()}
+function moveToCue(c){finishCompose();playUntil=null;boundedCueId=null;au.currentTime=Math.max(0,c.start-0.15);}
 function playFromCue(c){finishCompose();select(c.id);playUntil=null;boundedCueId=null;au.currentTime=Math.max(0,c.start-0.15);
  try{Promise.resolve(au.play()).catch(error=>flash(()=>ui('playback.error',{message:errorText(error)})));}catch(error){flash(()=>ui('playback.error',{message:errorText(error)}));}}
 function togglePlay(){if(au.paused){au.play()}else{au.pause()}}
+// Esc first closes an open menu, panel or help sheet; only then does it pause or resume.
+const OPEN_PANELS='details.popover[open],#seekLegend[open],#about[open],#keyboardHelp[open],#transcriptionFlow[open],#deliveryOptions[open]';
+function closeOpenPanels(){const focus=document.activeElement;let closed=false;
+ for(const d of document.querySelectorAll?.(OPEN_PANELS)||[]){if(d.open!==true)continue;if(d.contains?.(focus))d.querySelector('summary')?.focus();d.open=false;closed=true;}
+ const tc=$('tcpanel');if(tc?.hidden===false){if(tc.contains?.(focus))$('tcbtn')?.focus();$('tcbtn')?.click();closed=true;}
+ return closed;}
+// Space plays or pauses unless a field, button, link or menu would use it.
+function onControl(t){return typeof t?.closest==='function'&&!!t.closest('input,textarea,select,button,summary,a[href],[contenteditable],[role=menu],[role=menuitem],[role=menuitemradio],[role=slider],[role=button],[role=tab],[role=checkbox],dialog');}
 function playIcons(){playbackRows(false,[]);const t=$('edpp');if(t){t.dataset.i18n=au.paused?'ui.resume':'ui.pause';t.textContent=ui(t.dataset.i18n);}}
 au.addEventListener('play',playIcons);au.addEventListener('pause',playIcons);
 let cuePointer=null;
@@ -601,7 +611,7 @@ list.addEventListener('click',e=>{const pointer=cuePointer;cuePointer=null;if(to
  const text=e.target.closest('.tx');
  if(e.target.closest('button,input,select,a')||pointer?.wasEditing||pointer?.dragged||e.detail>1||e.shiftKey||e.ctrlKey||e.metaKey||e.altKey||
   (text&&text.selectionStart!==text.selectionEnd))return;
- playFromCue(c);
+ if(au.paused)moveToCue(c);else playFromCue(c);
 });
 // ---- 句子上的講者與核聽狀態選單 ----
 {const old=document.getElementById('edRowMenu');old?.parentNode?.removeChild(old);}
@@ -1175,9 +1185,12 @@ au.addEventListener('seeked',e=>{finishComposeOnSeek(e);playbackRows();if(!(e&&e
 document.addEventListener('keydown',e=>{
  cuePointer=null;
  if(e.isComposing||e.keyCode===229||composeIME||writingIME)return;
+ // Ctrl+S saves the case instead of the browser's "Save page".
+ if((e.ctrlKey||e.metaKey)&&!e.altKey&&!e.shiftKey&&(e.code==='KeyS'||e.key==='s'||e.key==='S')){e.preventDefault();if(!e.repeat)$('saveP')?.click();return}
  if(e.target&&typeof e.target.closest==='function'&&e.target.closest('#srtImportPanel, #projectImportPanel'))return;
- if(e.key==='Escape'){e.preventDefault();if(!rowMenu.hidden)closeRowMenu(true);else togglePlay();return}
+ if(e.key==='Escape'){if(document.querySelector?.('dialog[open]')?.open===true)return;e.preventDefault();if(!rowMenu.hidden)closeRowMenu(true);else if(!closeOpenPanels())togglePlay();return}
  if(e.ctrlKey&&e.code==='Space'){e.preventDefault();togglePlay();return}
+ if(e.key===' '&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.shiftKey&&!onControl(e.target)){e.preventDefault();if(!e.repeat)togglePlay();return}
  // Physical shortcut keys stay stable across keyboard layouts. The fallback
  // keeps older browsers and synthetic/accessibility key events working.
  const shortcut=/^Key[A-Z]$/.test(e.code||'')?e.code.slice(3).toLowerCase():e.key.toLowerCase();
