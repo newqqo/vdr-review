@@ -459,13 +459,25 @@ $('clearCaches').onclick = async () => {
 };
 
 // 精簡顯示：每句一行，一次看到更多句；只存在這台電腦的瀏覽器。
-const compactList = $('edcompact');
-try { compactList.checked = localStorage.getItem('vdrreview:compact') === '1'; } catch (e) { /* ignore */ }
+// Until the user chooses, a window 800 px tall or less starts compact (and follows resizing).
+const compactList = $('edcompact'), COMPACT_KEY = 'vdrreview:compact', shortWindow = matchMedia('(max-height:800px)');
+let compactChoice = null;
+try { compactChoice = localStorage.getItem(COMPACT_KEY); } catch (e) { /* ignore */ }
+const showCompact = () => $('edlist').classList.toggle('compact', compactList.checked);
+const compactDefault = () => { if (compactChoice === null) { compactList.checked = shortWindow.matches; showCompact(); } };
+compactList.checked = compactChoice === null ? shortWindow.matches : compactChoice === '1';
 compactList.onchange = () => {
-  $('edlist').classList.toggle('compact', compactList.checked);
-  try { localStorage.setItem('vdrreview:compact', compactList.checked ? '1' : '0'); } catch (e) { /* ignore */ }
+  showCompact(); compactChoice = compactList.checked ? '1' : '0';
+  try { localStorage.setItem(COMPACT_KEY, compactChoice); } catch (e) { /* ignore */ }
 };
-compactList.onchange();
+// 「還原版面」 forgets the choice and returns to the default for this window.
+compactList.resetDefault = () => {
+  compactChoice = null;
+  try { localStorage.removeItem(COMPACT_KEY); } catch (e) { /* ignore */ }
+  compactDefault();
+};
+shortWindow.addEventListener('change', compactDefault);
+showCompact();
 // 時間軸總覽：刻度依寬度選最小但仍放得下標籤（約 70 像素）的間隔，並對齊當地時鐘。
 const SEEK_INSET = 8, CUE_COLORS = ['#7b8a87', '#2f9e44', '#f08c00', '#e03131'];
 function seekTicks(duration, width, localStart) {

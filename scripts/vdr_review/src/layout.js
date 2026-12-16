@@ -132,7 +132,20 @@ const VDRLayout = (() => {
       const rows = new Set(tabs.map(el => el.offsetTop)).size;
       if (rows > 1) dock.classList.add('compact-tabs');
     }
-    const fit = () => { fitters.forEach(fn => fn()); fitTabs(); };
+    // 「放大」 lets an open tool take the map's place until pressed again or every tool closes.
+    const expand = $('dockExpand');
+    function fitExpanded() {
+      const on = nav.classList.contains('tools-expanded');
+      expand.setAttribute('aria-pressed', String(on));
+      if (!on) return;
+      const tabs = Math.max(...[...dock.querySelectorAll(':scope > .tool:not([hidden]) > summary'), $('dockActions')]
+        .map(el => el.offsetTop + el.offsetHeight));
+      // Measured from the pane's bottom edge, not the dock's own height, so it cannot feed back.
+      const room = nav.getBoundingClientRect().bottom - dock.getBoundingClientRect().top - tabs - 8;
+      dock.style.setProperty('--tool-height', Math.max(180, Math.floor(room)) + 'px');
+    }
+    expand.onclick = () => { nav.classList.toggle('tools-expanded'); fit(); };
+    const fit = () => { fitters.forEach(fn => fn()); fitTabs(); fitExpanded(); };
 
     function view(mode) {
       state.view = work.dataset.view = mode;
@@ -159,6 +172,7 @@ const VDRLayout = (() => {
       }
       pin.setAttribute('aria-pressed', String(tools.some(d => d.open && d.id === state.pinned)));
       dock.classList.toggle('paired', count === 2);
+      if (!count) nav.classList.remove('tools-expanded');
       fit();
     }
     function select(d, open) {
@@ -223,7 +237,8 @@ const VDRLayout = (() => {
     $('resetLayout').onclick = () => {
       Object.assign(state, defaults);
       for (const id of ['edcompact', 'editmode']) {
-        if ($(id).checked) { $(id).checked = false; $(id).onchange(); }
+        if ($(id).resetDefault) $(id).resetDefault();
+        else if ($(id).checked) { $(id).checked = false; $(id).onchange(); }
       }
       for (const d of document.querySelectorAll('.edfoot details, #about')) d.open = false;
       restore();

@@ -71,7 +71,7 @@ body:not(.reviewing) :is(.layout-actions,.sessionbar){display:none}
 #playbackBar .clock{font-size:22px;line-height:1}
 #playbackBar .go{font-size:15px;padding:6px 18px;min-width:92px}
 #playbackBar input[type=range]{display:block;width:100%;height:24px;margin:0;padding:0}
-#ch{max-width:min(21vw,320px)}
+#ch{max-width:min(17vw,220px)}
 #edrate{font-variant-numeric:tabular-nums;background:var(--soft)}
 .clock-pair{margin-left:6px}
 #playelapsed{font:13px Consolas,monospace;letter-spacing:.01em}
@@ -319,6 +319,9 @@ body:not(.editing) .adv{display:none!important}body.editing .simple-only{display
 .tool-window{position:absolute;left:0;bottom:0;width:100%;height:var(--tool-height);border-top:1px solid var(--grid);display:flex;flex-direction:column;min-width:0}
 .dock-actions{display:flex;flex:none;gap:2px;visibility:hidden}
 #toolDock:has(>.tool[open]) .dock-actions{visibility:visible}
+#navigationPane.tools-expanded:has(#toolDock>.tool[open])>:is(#mapRow,#traySplit){display:none}
+#navigationPane.tools-expanded:has(#toolDock>.tool[open])>#toolDock{flex:1 1 0;min-height:0;align-content:flex-start}
+#dockExpand[aria-pressed=true]{background:var(--pale);color:#05645e}
 .dock-actions button{background:transparent;border-color:transparent;padding:5px 6px}
 .dock-actions .tool-pin[aria-pressed=true]{background:var(--acc);color:white}
 .tab-count{font-weight:400;color:var(--mut);font-size:12px;font-variant-numeric:tabular-nums}
@@ -474,7 +477,7 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
  #edcomposer .erow{margin-bottom:3px}
  #edcompose{height:48px;min-height:48px}
 }
-@media(max-width:1250px){
+@media(max-width:1300px){
  .app-header{gap:7px;padding:6px 12px}
  .sessionbar{padding-left:8px;gap:3px}
  #viewMode button{padding:2px 7px}
@@ -482,6 +485,12 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
  #playbackBar .step-buttons button{padding:4px 8px}
  #playbackBar .go{min-width:74px;padding:6px 10px}
  #go{width:144px}
+ #ch{max-width:min(15vw,200px)}
+}
+/* After the width rules, so a short window keeps the shorter header at any width. */
+@media(min-width:1001px) and (max-height:800px){
+ .app-header{min-height:40px;padding-block:3px}
+ .app-header :is(button,select,summary){min-height:28px;padding-block:2px}
 }
 @media(min-width:1001px) and (max-width:1160px){
  .app-header{gap:6px;padding-inline:8px}
@@ -712,7 +721,7 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
   <div class="tool-scroll"><div id="streamList"></div></div>
  </div>
 </details>
-<div class="dock-actions" id="dockActions"><button type="button" id="dockPin" class="tool-pin" aria-pressed="false" aria-label="固定" data-i18n-aria-label="layout.pin" title="切換工具時保留此面板，可同時查看兩個面板" data-i18n-title="layout.pinHint"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m14 3 7 7m-6-6L8 9H4l11 11v-4l5-7M3 21l6-6"/></svg></button><button type="button" id="dockClose" class="tool-close" aria-label="關閉" data-i18n-aria-label="ui.close" title="關閉" data-i18n-title="ui.close"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+<div class="dock-actions" id="dockActions"><button type="button" id="dockExpand" class="tool-expand" aria-pressed="false" aria-label="放大工具面板，暫時蓋住地圖" data-i18n-aria-label="layout.expandTools" title="放大工具面板，暫時蓋住地圖" data-i18n-title="layout.expandTools"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button><button type="button" id="dockPin" class="tool-pin" aria-pressed="false" aria-label="固定" data-i18n-aria-label="layout.pin" title="切換工具時保留此面板，可同時查看兩個面板" data-i18n-title="layout.pinHint"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m14 3 7 7m-6-6L8 9H4l11 11v-4l5-7M3 21l6-6"/></svg></button><button type="button" id="dockClose" class="tool-close" aria-label="關閉" data-i18n-aria-label="ui.close" title="關閉" data-i18n-title="ui.close"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
 <div class="splitter" id="pairSplit" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="toolDock" aria-label="固定面板寬度" data-i18n-aria-label="layout.pairSplit" title="拖曳或按方向鍵調整大小。按兩下或按 Enter 還原比例。" data-i18n-title="layout.resizeHelp"></div>
 </div>
 </div>
