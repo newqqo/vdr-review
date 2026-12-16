@@ -82,6 +82,17 @@ console.log(JSON.stringify({{status:state.A1[0].st,changed:changed.length,previo
     assert result == {"status": 0, "changed": 1, "previous": 1}
 
 
+def test_indexed_review_snapshot_detects_changes_after_reordering():
+    result = run_node(f"""
+const E=require('{SRC}/editor.js');
+const a={{id:10,start:0,end:1,text:'A',spk:'A',st:1}},b={{...a,id:20,start:2,end:3}};
+const prior={{A1:new Map([[10,a],[20,b]])}},state={{A1:[{{...b}},{{...a,ovl:true}}]}};
+const changed=E.invalidateReviewedChanges(prior,state);
+console.log(JSON.stringify([changed.map(c=>c.id),state.A1.map(c=>c.st),a.st,b.st]));
+""")
+    assert result == [[10], [1, 0], 1, 1]
+
+
 def test_setting_review_status_without_content_edits_is_not_invalidated():
     result = run_node(f"""
 const E=require('{SRC}/editor.js');
@@ -145,6 +156,7 @@ class Element {
  setAttribute(name,value){(this.attributes||(this.attributes={}))[name]=String(value);}
  addEventListener(name,fn){this.events[name]=fn;}
  appendChild(el){this.children.push(el);el.parentNode=this;return el;}
+ removeChild(el){const i=this.children.indexOf(el);if(i<0)throw Error('missing row');this.children.splice(i,1);el.parentNode=null;return el;}
  prepend(el){this.children.unshift(el);el.parentNode=this;}
  replaceChildren(...nodes){this.children=[];for(const node of nodes)this.appendChild(node);}
  insertAdjacentElement(_,el){this.adjacent=el;}
@@ -230,6 +242,56 @@ def test_editor_real_save_handler_uses_same_file_and_never_marks_cancel_as_saved
         "picks": 2, "writes": 2, "closes": 2, "cancelDirty": True,
         "savedDirty": False, "dirty": False, "status": 0,
     }
+
+
+def test_large_transcript_csv_preserves_click_snapshot_while_yielding_and_packaging():
+    result = in_editor(r"""
+(async()=>{
+ const table=editor.state().A1;
+ const original=Array.from({length:771},(_,i)=>({...cue,id:i+1,start:i/20,end:(i+1)/20,
+  text:i%128?'line '+i:'  +""長\n\u{1f6a2}',st:i%4,ovl:i%7===0}));
+ const holes=[[8,12],[15,19]];let offset,pending,shifts=0,steps=0,blob,bundled;
+ const cells=(time,o)=>[VDRI18n.t('review.reviewed')+' '+time+' '+o];
+ const ship={headers:()=>['description'],at:t=>cells(t,offset)};
+ ctx.ofs=()=>offset;ctx.pending=()=>pending;ctx.gaps=()=>holes;ctx.shipState=ship;
+ URL.createObjectURL=b=>{blob=b;return 'blob:export'};
+ const reset=()=>{
+  VDRI18n.setLocale('zh-TW');offset=2.25;pending=3;holes[0][1]=12;
+  table.splice(0,table.length,...structuredClone(original));
+ };
+ const change=()=>{
+  shifts++;offset=-1;pending=0;holes[0][1]=9;table[510].text='after';table[512].start=0;
+  table[513].st=1;table[700].ovl=false;table.pop();
+  VDRI18n.setLocale('en');
+ };
+ // A synchronous editor host with no atOffset hook is the control.
+ reset();await $('exCsv').onclick();
+ const expected=Buffer.from(await blob.arrayBuffer()),name=downloads[0];
+ let clock=0;
+ globalThis.performance={now:()=>clock+=10};
+ globalThis.scheduler={yield:async()=>{if(steps++===0)change()}};
+ ship.atOffset=cells;
+ const progress=$('exCsv').onclick();
+ const waiting=downloads.length===1;
+ await progress;
+ const same=Buffer.from(await blob.arrayBuffer()).equals(expected)&&downloads[1]===name;
+ const after=[VDRI18n.getLocale(),table[510].text,offset];
+ reset();
+ const zip=VDRProject.zipEntries;
+ VDRProject.zipEntries=async entries=>{
+  if(typeof entries[1].data!=='string')throw Error('expected CSV text');
+  bundled=Buffer.from(await new Blob([entries[1].data]).arrayBuffer());
+  return zip(entries);
+ };
+ ctx.bundleEntries=async(ch,deliver)=>{change();await deliver([],async()=>{steps++})};
+ await $('exBundle').onclick();
+ console.log(JSON.stringify({waiting,steps,shifts,same,after,bundle:bundled?.equals(expected),
+  locale:VDRI18n.getLocale(),alerts}));
+})().catch(e=>{console.error(e);process.exitCode=1});
+""")
+    assert result["waiting"] and result["steps"] >= 6 and result["shifts"] == 2
+    assert result["same"] and result["bundle"] and not result["alerts"]
+    assert result["after"] == ["en", "after", -1] and result["locale"] == "en"
 
 
 def test_editor_bundle_collects_one_archive_without_clearing_unsaved_changes():
@@ -381,3 +443,87 @@ ctx.legacy=[{key:'vdrreview:SYNTHETIC:old',t0:1767225600}];
     assert result["alerts"] == [] and result["writes"] == 1 and not result["dirty"]
     assert not result["repOf"] and result["st"] == 0
     assert result["review"] == {"previous_id": 99, "reason": "missing"}
+
+
+def test_batch_height_measurement_and_synchronous_search_with_edits_and_resize():
+    result = in_editor(r"""
+const order=[], stable=Element.prototype.querySelector;
+Element.prototype.querySelector=function(selector){
+ const t=stable.call(this,selector);
+ if(selector==='.tx'&&!t.measured){
+   t.measured=true;
+   Object.defineProperty(t,'scrollHeight',{get(){order.push('read');return 17*this.value.split('\n').length}});
+   Object.defineProperty(t.style,'height',{set(v){if(v!=='auto')order.push(v);this.h=v}});
+ }
+ return t;
+};
+const arr=editor.state().A1,q=$('edq'),list=$('edlist');
+for(let i=0;i<9;i++)arr.push({...cue,id:i+1,text:Array(i+1).fill('port '+i).join('\n')});
+const steps=[];
+function search(term){
+ order.length=0;q.value=term;q.oninput();
+ steps.push([list.children.map(r=>r.dataset.id),order.slice()]);
+}
+search('p');search('por');search('port 1');
+list.clientWidth+=50;search('port 1');
+arr[0].text='port 1';editor.changed();search('port 1');
+q.onblur();search('port 1');search('');
+console.log(JSON.stringify(steps));
+""")
+    all_rows = [list(range(1, 10)), ["read"] * 9 + [f"{i * 17 + 2}px" for i in range(1, 10)]]
+    matching = [[2], ["read", "36px"]]
+    edited = [[1, 2], ["read", "read", "19px", "36px"]]
+    assert result == [all_rows, [all_rows[0], []], [[2], []], matching, edited, edited, all_rows]
+
+
+def test_narrowing_search_keeps_order_heights_outside_note_and_original_matches():
+    result = in_editor(r"""
+const list=$('edlist'),q=$('edq'),arr=editor.state().A1;
+arr.push({...cue,id:1,text:'turn',orig:'turn left'}, {...cue,id:2,text:'left',spk:'turn left'},
+ {...cue,id:3,spk:'B',text:'turn right'}, {...cue,id:4,start:-10,end:-5,text:'turn left'});
+const search=value=>{q.value=value;q.oninput()};
+search('turn');
+const [note,one,two]=list.children;
+list.scrollTop=25;
+search('turn left');
+const narrowed=[list.children.length,list.children[0]===note,list.children[1]===one,
+ list.children[2]===two,one.tx.value,one.tx.style.height,list.scrollTop];
+search('turn right');
+const replaced=list.children.map(row=>row.dataset.id);
+search('absent');
+const empty=[list.innerHTML.includes('noFilteredRecords'),list.children[0].dataset.i18n];
+search('');
+console.log(JSON.stringify([narrowed,replaced,empty,list.children.map(row=>row.dataset.id)]));
+""")
+    assert result == [[3, True, True, True, "turn", "22px", 25], [None, 3],
+                      [True, "editor.outsideRecords"], [None, 1, 2, 3]]
+
+
+def test_cue_index_matches_source_order_for_unsorted_overlaps_and_window_boundaries():
+    source = Path(SRC, "editor.js").read_text(encoding="utf-8")
+    index = source[source.index("function cueIndex("):source.index("function invalidateReviewedChanges(")]
+    result = run_node(index + r"""
+const assert=require('node:assert/strict');
+let seed=751,checked=0;
+const rand=n=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)>>>4)%n;
+for(const n of [0,1,5,180,4000]){
+ const rows=Array.from({length:n},(_,i)=>{
+   const start=rand(250)-30;
+   return {start,end:start+(i%317?rand(38)+1:999),id:2*n-i};
+ });
+ for(const arr of [rows,rows.slice().sort((a,b)=>a.start-b.start)]){
+  const before=JSON.stringify(arr),index=cueIndex(arr);
+  for(let i=0;i<n;i++)assert.equal(index.positions.get(arr[i].id),i);
+  for(let j=0;j<250;j++){
+   const a=rand(330)-55,b=j%2?a+rand(40):a;
+   const got=index.between(a,b);
+   assert.deepEqual(got,arr.filter(c=>c.start<=b&&c.end>=a));
+   assert.deepEqual(got.filter(c=>a<c.end&&c.start<=a),arr.filter(c=>c.start<=a&&a<c.end));
+   checked++;
+  }
+  assert.equal(JSON.stringify(arr),before);
+ }
+}
+console.log(JSON.stringify(checked));
+""")
+    assert result == 2500

@@ -134,7 +134,7 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         assert "JM 9.2" in sel["image_decoder"] and [u["member"] for u in sel["units"]] == ["1", "2", "3", "4"], sel.get("image_decoder")
         assert all("picture_index" in f for u in sel["units"] for f in u["frames"]) and sel["units"][0]["frame_count"] >= 40, sel["units"][0]["frame_count"]
         result["export"] = {"entries": len(receipts) + 1, "decoder_records": len(manifest["decoder_records"])}
-        assert_bounded(diagnostic(page)["stats"])
+        assert_bounded(diagnostic(page)["stats"], page=page)
         # Choosing the same folder again compares no recording, only digest.txt and the settings files.
         page.locator("#fdir").set_input_files(made["folder"])
         wait_until(page, lambda: page.locator("#dirsum").get_attribute("aria-busy") is None

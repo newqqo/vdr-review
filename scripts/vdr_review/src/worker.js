@@ -1,9 +1,10 @@
-// 背景解碼：把一個聲道在時段內的各分鐘檔解碼、依檔名時間放到正確位置（缺漏處補靜音），並計算音量包絡。
-self.onmessage = (e) => {
-  const { ch, rate, codeSize, total, parts } = e.data;
-  if (e.data.locale && self.VDRI18n) {
-    try { self.VDRI18n.setLocale(e.data.locale); } catch (_) { /* locale errors must not change decoding */ }
-  }
+// Each job starts from the record and its explicitly verified priming data.
+// No codec state from another file or channel may carry over.
+function reply(id, result, transfer = []) {
+  if (id != null) result.id = id;
+  self.postMessage(result, transfer);
+}
+function decodeG726({ ch, codeSize, total, parts, id }) {
   // MIT. A single record at offset zero already has its own transferable
   // PCM. Allocate a second buffer only for cropping, mixing or padding.
   const single = Array.isArray(parts) && parts.length === 1 && parts[0]?.off === 0 &&
@@ -18,8 +19,40 @@ self.onmessage = (e) => {
       const from = Math.max(0, -p.off), to = Math.min(s.length, total - p.off);
       if (to > from) pcm.set(s.subarray(from, to), p.off + from);
     }
-    if (++done % 4 === 0) self.postMessage({ type: 'prog', ch, done, n: parts.length });
+    if (++done % 4 === 0) reply(id, { type: 'prog', ch, done, n: parts.length });
   }
-  const env = DSP.envelope(pcm, rate);
-  self.postMessage({ type: 'done', ch, pcm: pcm.buffer, env: env.buffer }, [pcm.buffer, env.buffer]);
+  return { pcm };
+}
+function decode(job) {
+  const { codec, bytes, path, prime } = job;
+  switch (codec) {
+    case 'speex': return VDRSpeex.decode(bytes, path, prime);
+    case 'mp2': return VDRMp2.decode(bytes, path, prime);
+    case 'mp3': return VDRMp3.decode(bytes, path, prime);
+    case 'g7221': return VDRItu.decode(bytes, path);
+    case 'ogg': return { pcm: job.pcm instanceof Float32Array ? VDRHldb.oggPcm(job.pcm) : job.pcm };
+    default: return decodeG726(job);
+  }
+}
+self.onmessage = ({ data: job }) => {
+  // build.py groups the optional modules into static initializers. A
+  // startup error must still fail this worker and allow the usual retry,
+  // never mark a verified recording as damaged.
+  // Standalone callers can supply the decoder globals directly.
+  if (typeof workerCodecs !== 'undefined' && Object.hasOwn(workerCodecs, job.codec)) {
+    workerCodecs[job.codec]();
+    delete workerCodecs[job.codec];
+  }
+  if (job.locale && self.VDRI18n) {
+    try { self.VDRI18n.setLocale(job.locale); } catch (_) { /* Keep the previous locale on invalid input. */ }
+  }
+  try {
+    const result = decode(job), { pcm } = result;
+    const env = job.envelope === false ? null : DSP.envelope(pcm, job.rate).buffer;
+    reply(job.id, { type: 'done', ch: job.ch, ...result, pcm: pcm.buffer, env },
+      env ? [pcm.buffer, env] : [pcm.buffer]);
+  } catch (e) {
+    const { message, i18nKey, i18nParams, i18nParamKeys } = e;
+    reply(job.id, { error: { message, i18nKey, i18nParams, i18nParamKeys } });
+  }
 };

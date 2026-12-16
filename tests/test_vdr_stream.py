@@ -123,6 +123,41 @@ console.log(JSON.stringify({bins:[st.channels.C1.env[0],st.channels.C1.env[599],
     assert result["stats"]["cacheBytes"] == result["stats"]["peakCacheBytes"] == 0
 
 
+def test_seek_index_respects_containment_ties_gaps_and_record_order():
+    result = run_node("""
+const assert=require('node:assert/strict'),rate=8000;
+let seed=491;
+const next=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)>>>8);
+function pcmFile(i,ms,dur){
+ const pcm=new Int16Array(rate*dur/1000).fill((i+1)*(i%2?-1:1));
+ const file=new Blob([pcm]);
+ return {path:'part'+(i%19),start:epoch+ms,duration:dur/1000,rate,codec:'pcm',
+  sha256:crypto.createHash('sha256').update(pcm).digest('hex'),file,pcm,member:'audio0',blockId:i};
+}
+const input=[pcmFile(0,-3000,68000),...Array.from({length:400},(_,j)=>pcmFile(j+1,(next()%395)*250,1+next()%2200))];
+const sorted=input.slice().sort((x,y)=>x.start-y.start||x.path.localeCompare(y.path));
+const whole=new Int16Array(rate*105);
+for(const f of sorted){
+ const at=(f.start-epoch)*8,begin=Math.max(0,-at);
+ whole.set(f.pcm.subarray(begin,whole.length-at),at+begin);
+}
+const st=store(input,105);
+for(let j=0;j<140;j++){
+ const a=next()%(whole.length-10000),b=a+1+next()%9999;
+ const r=await st.readRange('C1',a/rate,b/rate);
+ assert.deepEqual(r.pcm,whole.subarray(a,b));
+ const want=sorted.filter(f=>(f.start-epoch)*8<b&&(f.start-epoch)*8+f.pcm.length>a);
+ assert.deepEqual(r.sources.map(s=>s.furuno.block_id),want.map(f=>f.blockId));
+ r.pcm.fill(0);
+}
+const all=await st.readRange('C1',0,105);
+assert.deepEqual(all.pcm,whole);
+assert.deepEqual(st.channels.C1.decoder.map(r=>[r.offset,r.file]),sorted.map(f=>[(f.start-epoch)*8,f.path]));
+console.log(JSON.stringify({n:all.sources.length,tail:all.qa.gaps.at(-1)[1]}));
+""")
+    assert result == {"n": 401, "tail": 105}
+
+
 def test_sha_mismatch_is_fatal_and_never_relabelled_as_missing_audio():
     result = run_node("""
 const f=record(0);f.sha256='0'.repeat(64);
@@ -297,6 +332,24 @@ console.log(JSON.stringify({first,second,stats:st.stats(),known:st.channels.C1.e
     assert result["stats"]["cacheBytes"] == 0 and result["known"]
 
 
+def test_revisiting_visible_tracks_counts_bad_and_known_even_with_pending_audio_elsewhere():
+    got = run_node("""
+const bad=record(0),bytes=legacy();bytes[0]=0;
+bad.file.arrayBuffer=async()=>Uint8Array.from(bytes).buffer;
+bad.sha256=crypto.createHash('sha256').update(bytes).digest('hex');
+const audio={C1:[bad,record(1)],C2:[record(0,0,1,'C2'),record(1,60,2,'C2')]};
+const order=[],st=store([],120,{audio,onUpdate:ch=>order.push(ch),maxCacheBytes:0});
+await st.ensureEnvelopes(['C2','C1'],0,60);
+const revisit=await st.ensureEnvelopes(['C2','C1'],0,60);
+console.log(JSON.stringify({order,revisit,count:st.stats().envelopeReusedRecords}));
+""")
+    assert got["order"] == ["C1", "C2"] and got["count"] == 1
+    assert got["revisit"] == {
+        "channels": ["C2", "C1"], "start": 0, "end": 60, "records": 2,
+        "decodedRecords": 0, "reusedRecords": 1, "rejectedRecords": 1,
+    }
+
+
 def test_envelope_jobs_yield_between_records_so_playback_can_enter_queue():
     result = run_node("""
 const audio={C1:Array.from({length:4},(_,n)=>record(n)),C2:Array.from({length:4},(_,n)=>record(n,n*60,n+1,'C2'))};
@@ -373,6 +426,88 @@ global.VDRMedia={decodeAAC:async(parts,r,total)=>{const i=+parts[0].name.split('
  for(let j=0;j<total;j++)pcm[j]=j<1024?-1:(i*step+j)%30000;return {pcm:pcm.buffer,decoded:[{samples:total,decoder_samples:total}]};}};
 const W1=epoch+(step+(F-1)*1024)/rate*1000;
 """
+
+
+def test_async_timeline_yields_during_one_channel_and_retains_source_order_and_errors():
+    result = run_node(AAC_RECORDS + """
+const assert=require('node:assert/strict');
+const files=Array.from({length:10},(_,k)=>aacRecord(9-k));
+const options={audio:{C1:files},W0:epoch+500,W1:epoch+10*step/rate*1000};
+const direct=S.createStore(options);
+let calls=0,pauses=0;
+global.VDRProject={createYieldPoint:()=>()=>++calls%3?null:tick().then(()=>pauses++)};
+const ready=S.createStoreAsync(options);
+assert.equal(calls,3);
+assert.equal(pauses,0);
+const asyncStore=await ready;
+assert.equal(pauses,3);
+assert.equal(JSON.stringify(asyncStore.channels),JSON.stringify(direct.channels));
+assert.deepEqual(await asyncStore.readRange('C1',57,67),await direct.readRange('C1',57,67));
+assert.deepEqual(asyncStore.stats(),direct.stats());
+const invalid={...options,audio:{C1:files,C2:[{...files[0],rate:0}]}};
+const message=await failure(()=>S.createStoreAsync(invalid));
+assert.ok(message);
+assert.equal(message,await failure(()=>S.createStore(invalid)));
+console.log(JSON.stringify([asyncStore.channels.C1.sources.length,pauses]));
+""")
+    assert result == [10, 6]
+
+
+def test_short_aac_decodes_change_only_their_own_gaps_in_arbitrary_seek_order():
+    result = run_node(AAC_RECORDS + """
+const assert=require('node:assert/strict');
+const files=Array.from({length:7},(_,i)=>aacRecord(i)), duration=files.length*step/rate;
+const st=store(files,duration,{maxCacheBytes:0,collectEnvelopes:false});
+const qa=st.channels.C1.qa, seen=new Set(), short=files.map(()=>0);
+let trim;
+global.VDRMedia.decodeAAC=async(parts,r,total)=>({pcm:new Int16Array(total),decoded:[{samples:total-trim}]});
+for(const [i,n] of [[3,1024],[0,1],[6,512],[5,1],[1,0],[3,0],[2,50],[4,0],[6,0],[5,500]]){
+ const oldGaps=qa.gaps, oldSnapshot=JSON.stringify(oldGaps);
+ trim=n;
+ const at=i*step/rate+1;
+ await st.readRange('C1',at,at+1);
+ seen.add(i);short[i]=n;
+ const expected=short.flatMap((len,k)=>len?[[((k+1)*step-len)/rate,(k+1)*step/rate]]:[]);
+ assert.deepEqual(qa.gaps,expected);
+ assert.deepEqual(qa.internal_gaps,expected.filter(v=>v[1]<duration));
+ assert.equal(qa.start_gap_s,0);
+ assert.equal(qa.end_gap_s,short.at(-1)?duration-expected.at(-1)[0]:0);
+ assert.equal(qa.pending_records,files.length-seen.size);
+ assert.equal(qa.indexedOnly,seen.size<files.length);
+ assert.equal(JSON.stringify(oldGaps),oldSnapshot);
+}
+console.log(JSON.stringify(qa.repeated_lead_records));
+""")
+    assert result == 6
+
+
+def test_vorbis_leading_gaps_disappear_on_retry_and_merge_around_bad_records():
+    result = run_node("""
+const assert=require('node:assert/strict');
+const files=Array.from({length:5},(_,i)=>({path:String(i),start:epoch+i*1000,size:1,
+ rate:8000,duration:1,codec:'vorbis',member:'audio1',block:{id:i},side:0}));
+const st=store(files,5,{maxCacheBytes:0,collectEnvelopes:false});
+const qa=st.channels.C1.qa;
+let missing;
+global.VDRFuruno={async decodeRecord(f){
+ if(f.path==='1')throw Error('rejected');
+ return {pcm:new Int16Array(8000),missing,decoderSamples:8000-missing,stitched:missing===0};
+}};
+for(const [i,n,count,gaps] of [
+ [2,2000,1,[[2,2.25]]], [0,1000,2,[[0,.125],[2,2.25]]],
+ [0,0,1,[[2,2.25]]], [4,4000,2,[[2,2.25],[4,4.5]]],
+ [1,0,2,[[1,2.25],[4,4.5]]], [2,0,1,[[1,2],[4,4.5]]],
+ [3,2000,2,[[1,2],[3,3.25],[4,4.5]]],
+]){
+ missing=n;await st.readRange('C1',i+.6,i+.75);
+ assert.deepEqual(qa.gaps,gaps);
+ assert.deepEqual(qa.internal_gaps,gaps.filter(g=>g[0]>0));
+ assert.equal(qa.start_gap_s,gaps[0][0]===0?gaps[0][1]:0);
+ assert.equal(qa.undecodable_lead_records,count);
+}
+console.log(JSON.stringify([qa.bad.map(x=>x.reason),qa.pending_records]));
+""")
+    assert result == [["rejected"], 0]
 
 
 def test_aac_record_that_repeats_the_previous_frame_uses_the_fully_decoded_copy():
@@ -540,6 +675,65 @@ console.log(JSON.stringify({scans,reads,error,decoded:st.stats().decodedRecords}
     assert result["scans"] == 1 and "SHA-256" in result["error"]
 
 
+def test_later_record_still_owns_overlapping_bins_across_rank_size_boundaries():
+    got = run_node("""
+const rate=8000;
+global.DSP={...DSP,envelope:x=>new Uint8Array(x.length/400).fill(x[0])};
+function pcm(value,samples) {
+ const bytes=new Int16Array(samples).fill(value);
+ return {codec:'pcm',rate,duration:samples/rate,size:bytes.byteLength,
+  sha256:crypto.createHash('sha256').update(bytes).digest('hex'),file:new Blob([bytes])};
+}
+const base=pcm(7,400),results=[];
+for(const n of [255,256,65536]){
+ const files=Array.from({length:n-2},(_,i)=>({...base,start:epoch+50*i,path:'x'+i}));
+ const t=(n-2)*50;
+ files.push({...pcm(5,rate),start:epoch+t,path:'earlier'},{...pcm(9,rate),start:epoch+t+500,path:'later'});
+ const st=store(files,(t+1500)/1000);
+ await st.readRange('C1',(t+1100)/1000,(t+1300)/1000);
+ await st.readRange('C1',t/1000,(t+100)/1000);
+ const {env,envKnown}=st.channels.C1;
+ results.push([env.at(-21),env.at(-20),env.at(-11),env.at(-1),envKnown.at(-20),st.stats().decodedRecords]);
+ st.destroy();
+}
+console.log(JSON.stringify(results));
+""")
+    assert got == [[5, 9, 9, 9, 1, 2]] * 3
+
+
+def test_worker_bins_used_once_on_playback_and_never_requested_on_export():
+    result = run_node("""
+const jobs=[];
+const decodeG726=async(ch,job)=>{
+ jobs.push(job.envelope);
+ const {pcm}=await decoder(ch,job);
+ return {pcm,env:job.envelope?new Uint8Array(1200).fill(59).buffer:undefined};
+};
+global.DSP={...DSP,envelope:()=>{throw Error('redundant filter')}};
+const st=store([record(0)],60,{decodeG726,maxCacheBytes:0});
+await st.ensureEnvelopes(null,0,60);await st.readRange('C1',2,4);
+await store([record(0)],60,{decodeG726,collectEnvelopes:false}).readRange('C1',0,60);
+const {env,envKnown}=st.channels.C1;
+console.log(JSON.stringify({jobs,all:env.every(n=>n===59)&&envKnown.every(Boolean)}));
+""")
+    assert result == {"jobs": [True, False, False], "all": True}
+
+
+def test_aac_only_filters_trimmed_pcm_including_after_cache_eviction():
+    result = run_node(AAC_RECORDS + """
+const decode=VDRMedia.decodeAAC,requests=[],scans=[];
+global.VDRMedia={decodeAAC(...args){requests.push(args[4]);return decode(...args)}};
+global.DSP={...DSP,envelope:(pcm,r)=>{scans.push(pcm.length);return new Uint8Array(Math.floor(pcm.length/r*20))}};
+const audio={C1:[aacRecord(0),aacRecord(1)]};
+const st=S.createStore({audio,W0:epoch,W1,maxCacheBytes:0});
+await st.readRange('C1',0,120);await st.readRange('C1',3,4);
+await S.createStore({audio,W0:epoch,W1,collectEnvelopes:false}).readRange('C1',0,120);
+console.log(JSON.stringify({requests,scans,trimmed:(F-1)*1024}));
+""")
+    assert result["requests"] == [False] * 5
+    assert result["scans"] == [result["trimmed"]] * 2
+
+
 def test_failed_or_aborted_read_never_commits_partial_pcm_coverage():
     result = run_node("""
 const cases=[];
@@ -583,3 +777,404 @@ await p.ready;await p.play();await tick();native.currentTime=60;native.fire('end
 console.log(JSON.stringify({calls,ended:p.ended,paused:p.paused,final:p.currentTime===p.duration,error:p.error}));p.destroy();
 """)
     assert result == {"calls": [0], "ended": True, "paused": True, "final": True, "error": None}
+
+
+def test_long_record_replay_rechecks_files_and_predecessors_and_excludes_export():
+    result = run_node("""
+const size=2400000,opts={cacheLongRecords:true,maxCacheBytes:size*2};
+const files=Array.from({length:3},(_,i)=>({...record(i,i*300),codec:'mp2',duration:300,
+ nameT:epoch+i*300000,frames:3333,frameSize:16,lastFrame:0}));
+files[1].prev=files[0];
+let calls=0;
+const make=collectEnvelopes=>store(files,900,{...opts,collectEnvelopes,decodeAudio:async(ch,job)=>{
+ calls++;
+ return {pcm:new Int16Array(size).fill(job.bytes[35]),frames:3333,env:new Uint8Array(6000)};
+}});
+const st=make(true),read=async(i,source=st)=>(await source.readRange('C1',i*300,i*300+1)).pcm[0];
+const got=[await read(1),await read(2),await read(1),await read(2)];
+const success=st.stats(),okCalls=calls;
+async function changed(i){
+ const f=files[i].file,original=f.arrayBuffer;
+ f.arrayBuffer=async()=>{const b=await original();new Uint8Array(b)[35]^=1;return b};
+ const error=await read(1).catch(e=>e.i18nKey);
+ f.arrayBuffer=original;return error;
+}
+const errors=[await changed(1),await changed(0)];
+await read(0);await read(1); // the older replay has now been evicted
+const post=st.stats();st.destroy();
+const exp=make(false);await read(1,exp);await read(2,exp);await read(1,exp);
+console.log(JSON.stringify({got,success,okCalls,errors,post,after:st.stats(),exported:exp.stats()}));
+""")
+    assert result["got"] == [2, 3, 2, 3] and result["okCalls"] == 2
+    assert result["errors"] == ["core.stream.hashMismatch"] * 2
+    assert result["success"]["replayHits"] == 2
+    assert result["post"]["decodedRecords"] == 4
+    assert result["post"]["peakReplayBytes"] == result["post"]["maxReplayBytes"] == 4800000
+    assert result["after"]["cacheBytes"] == result["after"]["replayBytes"] == 0
+    assert "maxReplayBytes" not in result["exported"] and result["exported"]["decodedRecords"] == 3
+
+
+def test_worker_failure_reverifies_detached_input_before_local_retry():
+    result = run_node("""
+let reads=0,local=0;
+global.VDRMp2={decode(bytes){local++;return {pcm:new Int16Array(8000).fill(bytes[0]),frames:1}}};
+async function retry(tamper){
+ const f={...record(0),duration:1,codec:'mp2',nameT:epoch},read=f.file.arrayBuffer;
+ f.file.arrayBuffer=async()=>{const b=await read();reads++;if(tamper&&reads%2===0)new Uint8Array(b)[0]=0;return b};
+ const st=store([f],1,{decodeAudio:async(ch,job)=>{
+  structuredClone(job.bytes,{transfer:[job.bytes.buffer]});
+  throw Object.assign(Error('worker'),{workerFailure:true});
+ }});
+ return st.readRange('C1',0,1).then(r=>[r.pcm[0],r.qa.bad],e=>e.i18nKey);
+}
+console.log(JSON.stringify({ok:await retry(false),bad:await retry(true),reads,local}));
+""")
+    assert result == {"ok": [ord("V"), []], "bad": "core.stream.hashMismatch", "reads": 4, "local": 1}
+
+
+def test_redecoded_aac_lead_is_included_in_next_activity_update():
+    result = run_node(AAC_RECORDS.replace("step=(F-1)", "step=(F-2)") + """
+const changes=[],audio={C1:[aacRecord(0,{bad:true}),aacRecord(1),aacRecord(2)]};
+const st=S.createStore({audio,W0:epoch,W1:epoch+180000,maxCacheBytes:0,
+ onUpdate:(ch,c,changed)=>changes.push(changed)});
+await st.readRange('C1',68,70);
+await st.readRange('C1',0,2);
+await st.readRange('C1',68,70);
+await st.readRange('C1',140,142);
+console.log(JSON.stringify(changes));
+""")
+    assert len(result) == 3 and result[1] is None
+    assert result[2][0] < result[0][0] and result[2][1] > result[0][1]
+
+
+def test_worker_envelope_is_used_once_and_only_for_a_full_matching_record():
+    result = run_node("""
+const original=DSP.envelope, audio={C1:[record(0),record(1)]}, requests=[];
+let scans=0;
+global.DSP={...DSP,envelope:(...args)=>{scans++;return original(...args)}};
+const decodeAudio=async(ch,job)=>{
+  requests.push(job.envelope);
+  const pcm=Int16Array.from({length:job.total},(_,i)=>(i*i+19*i)%32767);
+  const n=job.parts[0].name.endsWith('1.dat')?job.total-128:job.total;
+  return {pcm:pcm.slice(0,n).buffer,env:job.envelope?original(pcm,job.rate).buffer:null};
+};
+const options={audio,W0:epoch,W1:epoch+120000,decodeAudio,maxCacheBytes:0};
+const st=S.createStore(options),a=await st.readRange('C1',0,60);
+const equal=original(a.pcm,8000).every((v,i)=>st.channels.C1.env[i]===v);
+await st.readRange('C1',0,1);
+await st.readRange('C1',60,120);
+await S.createStore({...options,collectEnvelopes:false}).readRange('C1',0,60);
+console.log(JSON.stringify({equal,scans,requests}));
+""")
+    assert result == {"equal": True, "scans": 1, "requests": [True, False, True, False]}
+
+
+def test_parallel_preparation_preserves_time_order_overlap_priority_and_receipts():
+    r = run_node("""
+async function run(decoderLimit) {
+ const events=[],finished=[],files=[record(0,0),record(1,35),record(2,60),record(3,100)];
+ let release,first,waiting=0;
+ const started=new Promise(r=>release=r),laterFinished=new Promise(r=>first=r);
+ const st=store(files,160,{decoderLimit,decodeG726:async(ch,job)=>{
+  const k=new Uint8Array(job.parts[0].payload)[0];
+  if(decoderLimit>1){
+   if(++waiting===3)release();
+   await started;
+   if(k===1)await laterFinished;else first();
+  }
+  finished.push(k);
+  const pcm=Int16Array.from({length:job.total},(_,i)=>((i%7)*k*160));
+  return {pcm:pcm.buffer,env:DSP.envelope(pcm,job.rate).buffer};
+ },onUpdate:(ch,c)=>events.push(c.decoder.map(r=>r.file))});
+ const summary=await st.ensureEnvelopes(null,0,160);
+ const wave=await st.readRange('C1',29,105);
+ const c=st.channels.C1;
+ const sha=data=>crypto.createHash('sha256').update(data).digest('hex');
+ return {peak:st.stats().peakActiveDecoders,finished,result:{summary,events,qa:c.qa,decoder:c.decoder,
+  sources:c.sources,env:sha(c.env),known:sha(c.envKnown),pcm:sha(wave.pcm),coverage:st.exportCoverage('C1')}};
+}
+console.log(JSON.stringify([await run(1),await run(4)]));
+""")
+    serial, parallel = r
+    assert serial["result"] == parallel["result"]
+    assert serial["peak"] == 1 and parallel["peak"] == 3
+    assert parallel["finished"][0] != 1
+
+
+def test_playback_overtakes_pending_background_scans_and_shares_the_same_record():
+    r = run_node("""
+const files=Array.from({length:5},(_,i)=>record(i));
+let unblock,started;
+const gate=new Promise(r=>unblock=r),running=new Promise(r=>started=r),seen=[];
+const st=store(files,300,{decoderLimit:4,decodeG726:async(ch,job)=>{
+ const i=new Uint8Array(job.parts[0].payload)[0];seen.push(i);
+ if(seen.length===3)started();
+ if(i<=3)await gate;
+ return decoder(ch,job);
+}});
+const scan=st.ensureEnvelopes(null,0,240);
+await running;
+const other=await st.readRange('C1',240,241),pending=st.channels.C1.qa.pending_records;
+const same=st.readRange('C1',60,61);await tick();unblock();
+console.log(JSON.stringify({other:other.pcm[0],pending,same:(await same).pcm[0],
+ scan:await scan,seen,stats:st.stats()}));
+""")
+    assert r["other"] == 5 and r["same"] == 2 and r["pending"] == 4
+    assert sorted(r["seen"]) == [1, 2, 3, 4, 5]
+    assert r["stats"]["peakActiveDecoders"] == r["stats"]["decoderLimit"] == 4
+    assert r["scan"]["decodedRecords"] == 3 and r["scan"]["reusedRecords"] == 1
+
+
+def test_synchronous_abort_before_the_first_wave_record_keeps_it_pending():
+    r = run_node("""
+async function run(decoderLimit){
+ const controller=new AbortController(),f=record(0),st=store([f],60,{decoderLimit});
+ const original=f.file.arrayBuffer;
+ let reads=0;
+ f.file.arrayBuffer=()=>{reads++;return original()};
+ const wave=st.ensureEnvelopes(null,0,60,{signal:controller.signal}).catch(e=>e.name);
+ controller.abort();
+ return [await wave,reads,st.channels.C1.qa.pending_records];
+}
+console.log(JSON.stringify([await run(1),await run(4)]));
+""")
+    assert r[0] == r[1] == ["AbortError", 0, 1]
+
+
+def test_overtaking_playback_keeps_rejected_file_order_for_independent_and_shared_reads():
+    result = run_node("""
+async function run(decoderLimit,shared){
+ const files=Array.from({length:3},(_,i)=>record(i));
+ let unblock,started;
+ const gate=new Promise(r=>unblock=r), running=new Promise(r=>started=r);
+ for(const [i,f] of files.entries()){
+  const b=new Uint8Array(48).fill(8+i);
+  f.sha256=crypto.createHash('sha256').update(b).digest('hex');
+  f.file.arrayBuffer=async()=>{
+   if(i===2){started();await gate}
+   return b.slice().buffer;
+  };
+ }
+ // With a free playback lane the second rejection must be able to arrive
+ // while record 2 is still reading. Its update releases that read.
+ const st=store(files,180,{decoderLimit,onUpdate:()=>unblock()});
+ const wave=st.ensureEnvelopes(null,120,180);
+ await running;
+ const play=st.readRange('C1',60,shared?180:120);
+ if(decoderLimit===1)unblock();
+ await Promise.all([wave,play]);
+ return st.channels.C1.qa.bad;
+}
+console.log(JSON.stringify([await run(1,false),await run(4,false),await run(4,true)]));
+""")
+    serial, parallel, shared = result
+    assert [b["file"].split("/")[-1] for b in serial] == ["C12.dat", "C11.dat"]
+    assert serial == parallel == shared
+
+
+def test_unconsumed_parallel_results_never_survive_hash_failure_or_abort():
+    r = run_node("""
+async function trial(cancel){
+ const files=[record(0),record(1),record(2)],controller=new AbortController();
+ const bad='0'.repeat(64);
+ if(!cancel)files[1].sha256=bad;
+ const st=store(files,180,{decoderLimit:4,onUpdate:()=>{if(cancel)controller.abort()}});
+ const read=()=>st.ensureEnvelopes(null,0,180,{signal:controller.signal});
+ const error=await read().catch(e=>e.name==='AbortError'?e.name:e.i18nKey);
+ const before=st.channels.C1.sources.map(x=>x.decoded);
+ files[2].sha256=bad;
+ const again=await st.ensureEnvelopes(null,120,180).catch(e=>e.i18nKey);
+ return {error,before,again,stats:st.stats()};
+}
+console.log(JSON.stringify([await trial(true),await trial(false)]));
+""")
+    assert [item["error"] for item in r] == ["AbortError", "core.stream.hashMismatch"]
+    for item in r:
+        assert item["before"] == [True, False, False]
+        assert item["again"] == "core.stream.hashMismatch"
+        assert item["stats"]["decodedRecords"] == 1
+
+
+def test_cancel_during_current_record_keeps_serial_result_and_fatal_integrity_error():
+    output = run_node("""
+async function run(decoderLimit, tamper) {
+ const files=[record(0),record(1)],controller=new AbortController();
+ const first=files[0],read=first.file.arrayBuffer;
+ if(tamper)first.sha256='0'.repeat(64);
+ let started,done;
+ const gate=new Promise(resolve=>done=resolve),reading=new Promise(resolve=>started=resolve);
+ first.file.arrayBuffer=async()=>{started();await gate;return read()};
+ const st=store(files,120,{decoderLimit}),c=st.channels.C1;
+ const scan=st.ensureEnvelopes(null,0,120,{signal:controller.signal})
+   .catch(e=>[e.name,e.i18nKey,e.message]);
+ await reading;controller.abort();done();
+ const error=await scan;
+ return {error,qa:c.qa,sources:c.sources,decoder:c.decoder,known:c.envKnown.reduce((n,x)=>n+x,0)};
+}
+const result=[];
+for(const tamper of [false,true])result.push([await run(1,tamper),await run(4,tamper)]);
+console.log(JSON.stringify(result));
+""")
+    (cancelled, parallel), (failure, parallel_failure) = output
+    assert failure["error"][1] == "core.stream.hashMismatch"
+    assert failure["known"] == 0 and failure == parallel_failure
+    assert cancelled["error"][0] == "AbortError"
+    assert cancelled["known"] == 1200 and cancelled == parallel
+
+
+def test_changed_source_after_cancelling_a_blocked_scan_is_read_again():
+    result = run_node("""
+async function run(decoderLimit){
+ const files=[record(0),record(1),record(2)],ac=new AbortController();
+ const first=Promise.withResolvers(),resume=Promise.withResolvers();
+ const second=Promise.withResolvers(),source=files[1].file,read=source.arrayBuffer;
+ source.arrayBuffer=async()=>{const b=await read();second.resolve();return b};
+ const st=store(files,180,{decoderLimit,decodeG726:async(ch,job)=>{
+  if(job.parts[0].name===files[0].path){first.resolve();await resume.promise}
+  return decoder(ch,job);
+ }});
+ const wave=st.ensureEnvelopes(null,0,180,{signal:ac.signal}).catch(e=>e.name);
+ await first.promise;
+ if(decoderLimit>1)await second.promise;
+ ac.abort();
+ source.arrayBuffer=async()=>{const b=await read();new Uint8Array(b)[90]^=1;return b};
+ const seek=st.readRange('C1',60,61).then(x=>x.pcm[0],e=>e.i18nKey);
+ await tick();resume.resolve();
+ return [await wave,await seek,st.channels.C1.sources.map(f=>f.decoded),st.exportCoverage('C1')];
+}
+console.log(JSON.stringify([await run(1),await run(4)]));
+""")
+    assert result[0] == result[1]
+    assert result[0][:3] == ["AbortError", "core.stream.hashMismatch", [True, False, False]]
+    assert result[0][3]["covered_samples"] == 0
+
+
+def test_late_scan_and_overtaking_playback_evict_in_request_order():
+    result = run_node("""
+async function run(decoderLimit,slots) {
+ const files=Array.from({length:5},(_,i)=>record(i)),reads=files.map(()=>0);
+ for(const [i,f] of files.entries()){
+   const source=f.file.arrayBuffer;
+   f.file.arrayBuffer=async()=>{reads[i]++;return source()};
+ }
+ const first=Promise.withResolvers(),resume=Promise.withResolvers(),played=Promise.withResolvers();
+ const st=store(files,300,{maxCacheBytes:slots*960000,decoderLimit,decodeG726:async(ch,job)=>{
+  if(job.parts[0].name===files[0].path){first.resolve();await resume.promise}
+  else played.resolve();
+  return decoder(ch,job);
+ }});
+ const seek=i=>st.readRange('C1',i*60,i*60+1);
+ const scan=st.ensureEnvelopes(null,0,60);
+ await first.promise;
+ const play=seek(1);
+ if(decoderLimit>1)await played.promise;
+ await tick();resume.resolve();
+ const x=(await play).pcm[0];await scan;
+ for(let i=2;i<=slots;i++)await seek(i);
+ const f=files[0].file,source=f.arrayBuffer;
+ f.arrayBuffer=async()=>{const bytes=await source();new Uint8Array(bytes)[45]^=1;return bytes;};
+ const outcome=await seek(0).then(r=>r.pcm[0],e=>e.i18nKey);
+ return [outcome,x,reads,st.channels.C1.sources,st.stats().cacheBytes];
+}
+const cases=[];
+for(const n of [1,2,3])cases.push([await run(1,n), await run(4,n)]);
+console.log(JSON.stringify(cases));
+""")
+    for serial, parallel in result:
+        assert serial == parallel
+        assert serial[:2] == ["core.stream.hashMismatch", 2]
+        assert serial[2][0] == 2
+
+
+def test_waveform_queued_behind_playback_observes_abort_before_any_analysis():
+    result = run_node("""
+const files=[record(0),record(1)],ac=new AbortController();
+const first=Promise.withResolvers(),resume=Promise.withResolvers();
+let reads=0;
+const orig=files[1].file.arrayBuffer;
+files[1].file.arrayBuffer=async()=>{reads++;return orig()};
+const st=store(files,120,{decoderLimit:4,decodeG726:async(ch,job)=>{
+ first.resolve();await resume.promise;return decoder(ch,job);
+}});
+const play=st.readRange('C1',0,1);
+await first.promise;
+const scan=st.ensureEnvelopes(null,60,120,{signal:ac.signal}).catch(e=>e.name);
+await tick();ac.abort();resume.resolve();
+await play;
+console.log(JSON.stringify([await scan,reads,st.channels.C1.sources.map(f=>f.decoded)]));
+""")
+    assert result == ["AbortError", 0, [True, False]]
+
+
+def test_playback_warning_snapshot_includes_the_prior_slow_screening_result():
+    result = run_node("""
+async function run(decoderLimit) {
+ const files=[record(0),record(1)],first=Promise.withResolvers(),resume=Promise.withResolvers();
+ const b=new Uint8Array(21);
+ for (const [i,f] of files.entries()){
+   f.file.arrayBuffer=async()=>{if(!i){first.resolve();await resume.promise}return b.slice().buffer};
+   f.sha256=crypto.createHash('sha256').update(b).digest('hex');
+ }
+ const st=store(files,120,{decoderLimit,onUpdate:()=>resume.resolve()});
+ const scan=st.ensureEnvelopes(null,0,60);
+ await first.promise;
+ const play=st.readRange('C1',60,61);
+ if(decoderLimit===1)resume.resolve();
+ const bad=(await play).qa.bad;
+ await scan;
+ return [bad,st.channels.C1.qa.bad];
+}
+console.log(JSON.stringify([await run(1),await run(4)]));
+""")
+    assert result[0] == result[1]
+    assert result[0][0] == result[0][1]
+    assert [b["file"].split("/")[-1] for b in result[0][0]] == ["C10.dat", "C11.dat"]
+
+
+def test_destroy_while_worker_is_decoding_or_in_update_never_repopulates_cache():
+    result = run_node("""
+async function run(limit,whileUpdating){
+ const start=Promise.withResolvers(),resume=Promise.withResolvers();
+ const st=store([record(0),record(1)],120,{decoderLimit:limit,
+   decodeG726:async(ch,job)=>{start.resolve();await resume.promise;return decoder(ch,job)},
+   onUpdate:()=>{if(whileUpdating)st.destroy()}});
+ const wave=st.ensureEnvelopes(null,0,120).catch(e=>e.i18nKey);
+ await start.promise;if(!whileUpdating)st.destroy();
+ resume.resolve();
+ const error=await wave;
+ const second=await st.readRange('C1',0,1).catch(e=>e.i18nKey);
+ return [error,second,st.stats().cacheBytes,st.stats().cacheRecords,st.channels.C1.sources.map(s=>s.decoded)];
+}
+const out=[];
+for(const limit of [1,4])for(const updating of [false,true])out.push(await run(limit,updating));
+console.log(JSON.stringify(out));
+""")
+    for i, item in enumerate(result):
+        assert item == ["core.stream.closed", "core.stream.closed", 0, 0, [bool(i % 2), False]]
+
+
+def test_abort_during_playback_decode_preserves_eviction_order_without_committing_coverage():
+    result = run_node("""
+async function run(decoderLimit){
+ const f=[record(0),record(1),record(2)],controller=new AbortController();
+ const first=Promise.withResolvers(),resume=Promise.withResolvers();
+ const st=store(f,180,{decoderLimit,maxCacheBytes:1920004,decodeG726:async(ch,job)=>{
+  if(job.parts[0].name===f[0].path){first.resolve();await resume.promise}
+  else if(job.parts[0].name===f[1].path)controller.abort();
+  return decoder(ch,job);
+ }});
+ const scan=st.ensureEnvelopes(null,0,60);
+ await first.promise;
+ const p=st.readRange('C1',60,61,{signal:controller.signal}).then(r=>r.pcm[0],e=>e.name);
+ if(decoderLimit>1)await p;
+ resume.resolve();await scan;
+ const cancelled=await p,used=st.exportCoverage('C1').covered_samples;
+ await st.readRange('C1',120,121);
+ const read=f[0].file.arrayBuffer;
+ f[0].file.arrayBuffer=async()=>{const b=await read();new Uint8Array(b)[45]^=1;return b};
+ const outcome=await st.readRange('C1',0,1).then(r=>r.pcm[0],e=>e.i18nKey);
+ return [cancelled,outcome,st.stats().cacheBytes,used];
+}
+console.log(JSON.stringify([await run(1),await run(4)]));
+""")
+    assert result == [["AbortError", "core.stream.hashMismatch", 1920000, 0]] * 2

@@ -65,6 +65,32 @@ console.log(JSON.stringify({rows:r.rows,skipped:r.skipped,points,finite:points.e
     assert result["points"][0][1:] == [23.5, 120.2, 1, 2, 3]
 
 
+def test_csv_streaming_keeps_quoted_line_breaks_and_skips_repeated_reports_across_yields():
+    result = run_js(r'''
+const header='MMSI,time,latitude,longitude,name';
+const row='S,2000-01-01 08:00:00,1,1,"one,\r\ntwo ""quoted"""';
+const input=header+'\r\n'+(row+'\r\n').repeat(5000)+'S,2000-01-01 09:00:00,1,1,"x\r\ny"';
+const steps=G.csvSteps(input,8);
+let n=0,x;
+while(!(x=steps.next()).done)n++;
+const sync=G.parseCsvText(input);
+console.log(JSON.stringify({n,identical:JSON.stringify(sync)===JSON.stringify(x.value),
+ rows:sync.rows,name:sync.names.S,first:G.splitCsv(row)[0][4],last:G.splitCsv('z,ab"c,d"e,"f')}));
+''')
+    assert result == {"n": 2, "identical": True, "rows": 2, "name": "x\r\ny",
+                      "first": 'one,\r\ntwo "quoted"', "last": [["z", "abc,de", "f"]]}
+
+
+def test_speed_filter_keeps_latest_equal_length_chain_and_can_rejoin_an_older_one():
+    result = run_js(r"""
+const filter=points=>G.merge([{tracks:{S:points},names:{},rows:points.length,skipped:0}]).tracks.S.map(x=>x[0]);
+const tie=[[0,0,0],[1000,.001,0],[3000,.0005,0]];
+const gap=[[0,1,0],[1000,1,0],...Array.from({length:200},(_,i)=>[2000+i*1000,2+i/100,0]),[202000,1,0]];
+console.log(JSON.stringify([filter(tie),filter(gap)]));
+""")
+    assert result == [[1000, 3000], [0, 1000, 202000]]
+
+
 def test_csv_ais_unavailable_motion_values_become_null_without_losing_positions():
     result = run_js("""
 const head='Timestamp,MMSI,Latitude,Longitude,SOG,COG,Heading';

@@ -30,6 +30,7 @@ function idbBackend() {
   };
   return {
     all: store => run(store, 'readonly', s => s.getAll()),
+    count: store => run(store, 'readonly', s => s.count()),
     get: (store, key) => run(store, 'readonly', s => s.get(key)),
     put: (store, value) => run(store, 'readwrite', s => s.put(value)),
     delete: (store, key) => run(store, 'readwrite', s => s.delete(key)),
@@ -49,7 +50,9 @@ const newId = () => (root.crypto && typeof root.crypto.randomUUID === 'function'
 // Null when any of them lacks a size or time: such a folder is always read in full.
 async function folderKey(entries, version, sha256, isRecognized) {
   const rows = [];
+  const pause = root.VDRProject?.createYieldPoint?.();
   for (const e of entries) {
+    const wait = pause?.(); if (wait) await wait;
     if (!isRecognized(e.path)) continue;
     const size = e.size ?? e.file?.size, modified = e.modified ?? e.file?.lastModified;
     if (!Number.isFinite(size) || !Number.isFinite(modified)) return null;
@@ -63,29 +66,48 @@ async function folderKey(entries, version, sha256, isRecognized) {
     rows.push(row);
   }
   if (!rows.length) return null;
-  rows.sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
+  const byName = (a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0;
+  if (root.VDRProject?.sortIndexRows) await root.VDRProject.sortIndexRows(rows, byName);
+  else rows.sort(byName);
+  if (rows.length > 4096 && root.VDRProject?.encodeIndex) {
+    return sha256(await root.VDRProject.encodeIndex({ format: FORMAT, version: String(version) }, 'rows', rows));
+  }
   return sha256(new TextEncoder().encode(JSON.stringify({ format: FORMAT, version: String(version), rows })));
 }
 // Every kept file entry holds its SHA-256, except a Danelec .vee download file, which is far too large to hash whole and
 // keeps the SHA-256 of each 15-second period's sections in its own entry instead.
 const keptEntry = (f) => !!f && (HEX64.test(f.sha256 || '') || (!('sha256' in f) && !!f.vee && typeof f.vee === 'object'));
+async function validFiles(files, requireAny) {
+  const keys = Object.keys(files);
+  if (requireAny && !keys.length) return false;
+  const pause = root.VDRProject?.createYieldPoint?.();
+  for (const key of keys) {
+    if (!keptEntry(files[key])) return false;
+    const wait = pause?.(); if (wait) await wait;
+  }
+  return true;
+}
 async function getIndex(key, now) {
   if (!key) return null;
   const record = await backend().get('indexes', key);
   if (!record || record.format !== FORMAT || !record.files || typeof record.files !== 'object') return null;
-  if (!Object.values(record.files).every(keptEntry)) return null;
+  if (!await validFiles(record.files, false)) return null;
   const touched = { ...record, usedAt: now };
   await backend().put('indexes', touched);
   return touched;
 }
 async function saveIndex(key, { identity, files, screens }, now) {
-  if (!key || !files || !Object.keys(files).length || !Object.values(files).every(keptEntry)) return false;
+  if (!key || !files || !await validFiles(files, true)) return false;
   const previous = await backend().get('indexes', key);
   // Screen details are optional; each entry is checked against its own size and modified time when reused.
   const kept = screens && typeof screens === 'object' ? screens : previous && previous.screens || null;
   await backend().put('indexes', { key, format: FORMAT, identity: identity || null, files, ...(kept ? { screens: kept } : {}),
     computedAt: previous && previous.computedAt || now, usedAt: now });
-  const extra = (await backend().all('indexes')).sort(byUse).slice(MAX_INDEXES);
+  // An index can contain tens of thousands of file records. Read those
+  // values back only when there are enough entries to require eviction.
+  const db = backend();
+  if (db.count && await db.count('indexes') <= MAX_INDEXES) return true;
+  const extra = (await db.all('indexes')).sort(byUse).slice(MAX_INDEXES);
   for (const record of extra) await backend().delete('indexes', record.key);
   return true;
 }
@@ -128,7 +150,8 @@ async function forgetRecording(identity) {
 }
 async function counts() {
   if (!available()) return { folders: 0, indexes: 0 };
-  return { folders: (await backend().all('folders')).length, indexes: (await backend().all('indexes')).length };
+  const db = backend(), count = async store => db.count ? db.count(store) : (await db.all(store)).length;
+  return { folders: await count('folders'), indexes: await count('indexes') };
 }
 async function clearAll() {
   const before = await counts();
@@ -144,10 +167,13 @@ async function clearAll() {
 // the indexer reads are opened; the rest are listed by name, so photos and radar frames cost nothing.
 async function walkFolder(handle, isRecognized, onCount) {
   const entries = [];
-  async function walk(dir, prefix, depth) {
-    if (depth > 12) return;
+  async function list(dir) {
     const files = [], dirs = [];
     for await (const [name, child] of dir.entries()) (child.kind === 'directory' ? dirs : files).push([name, child]);
+    return { files, dirs };
+  }
+  let pending = 0;
+  async function walk({ files, dirs }, prefix, depth) {
     await Promise.all(files.map(async ([name, child]) => {
       const path = prefix + '/' + name;
       if (!isRecognized(path)) { entries.push({ path, file: null, size: null }); return; }
@@ -155,9 +181,26 @@ async function walkFolder(handle, isRecognized, onCount) {
       entries.push({ path, file, size: file.size, modified: file.lastModified });
     }));
     if (onCount) onCount(entries.length);
-    for (const [name, child] of dirs) await walk(child, prefix + '/' + name, depth + 1);
+    if (depth >= 12) return;
+    // Hide directory enumeration latency in long runs of minute folders.
+    // Open files, report progress and propagate errors strictly in the
+    // original depth-first order. Siblings only buffer directory listings.
+    // The parent consumes and releases one slot before descending,
+    // so every level has room for at least its current child.
+    const ready = [];
+    let next = 0;
+    for (const [name] of dirs) {
+      while (next < dirs.length && pending < 4) {
+        pending++;
+        ready.push(list(dirs[next++][1]).catch(error => ({ error })));
+      }
+      const value = await ready.shift();
+      pending--;
+      if ('error' in value) throw value.error;
+      await walk(value, prefix + '/' + name, depth + 1);
+    }
   }
-  await walk(handle, handle.name, 0);
+  await walk(await list(handle), handle.name, 0);
   return entries;
 }
 

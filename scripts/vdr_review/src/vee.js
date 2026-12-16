@@ -47,7 +47,10 @@ const READ_CONCURRENCY = 4;
 const u16 = (b, o) => b[o] | b[o + 1] << 8;
 const u32 = (b, o) => (b[o] | b[o + 1] << 8 | b[o + 2] << 16 | b[o + 3] << 24) >>> 0;
 const latin1 = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode(...bytes.subarray(i, i + 8192)); return s; };
-const nameOf = (path) => String(path).split(/[\\/]/).pop() || '';
+const nameOf = (path) => {
+  const p = String(path);
+  return p.slice(1 + Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\')));
+};
 function isVeePath(path) { const n = nameOf(path); return /\.vee$/i.test(n) && !n.startsWith('._'); }
 
 // 標記：F0 4D FC 4A（時段頭）、6F 01 FC 4A（NMEA）、4F 01 FC 4A（錄音）；畫面以 36 bytes 頭加 PNG 簽章辨認。
@@ -191,15 +194,9 @@ async function screenImage(frame, digest) {
 
 // 各聲道依樣本數首尾相接；與時段時間的偏差超過 MAX_SPREAD_S、或前一段有損壞的筆就另起一段。整段平移到偏差的中間。
 function layoutChannel(files, rate) {
-  const runs = [];
-  let run = [];
+  const alignment = typeof module !== 'undefined' && module.exports ? require('./alignment.js') : root.VDRAlignment;
+  const runs = alignment.runs(files, rate, 'stamp', MAX_SPREAD_S, true);
   const bounds = (r) => { let cum = 0; return r.map(f => { const b = cum - (f.stamp - r[0].stamp) * rate / 1000; cum += f.samples; return b; }); };
-  const spread = (r) => { const b = bounds(r); return Math.max(...b) - Math.min(...b); };
-  for (const f of files) {
-    if (run.length && (run[run.length - 1].broken || spread([...run, f]) > MAX_SPREAD_S * rate)) { runs.push(run); run = []; }
-    run.push(f);
-  }
-  if (run.length) runs.push(run);
   return runs.map(r => {
     const b = bounds(r), lo = Math.min(...b), hi = Math.max(...b), pos = -(lo + hi) / 2;
     let cum = 0;
@@ -233,6 +230,24 @@ function validKnown(v, size) {
     && Array.isArray(p.screens) && p.screens.every(s => span(s.at, s.end) && HEX64.test(s.sha256) && Number.isInteger(s.ds) && Number.isInteger(s.unit) && Number.isInteger(s.png)));
 }
 
+// The verification pass visits nearby headers and sections from a few
+// periods concurrently. Avoid a separate disk round trip for each tiny
+// slice. Group whole periods into non-overlapping windows. A worker holds
+// a window only for the duration of its period, not for the whole index.
+// Each parser and SHA-256 call still receives its exact section in isolation.
+function sectionReader(file, start, end) {
+  let pending;
+  return async (a, z) => {
+    const direct = () => file.slice(a, z).arrayBuffer();
+    if (a < start || z > end) return direct();
+    try {
+      const data = await (pending ||= file.slice(start, end).arrayBuffer());
+      if (data.byteLength === end - start) return data.slice(a - start, z - start);
+    } catch (_) { /* A larger read can fail even if the section is readable. */ }
+    return direct(); // Report only the result or error from the original range.
+  };
+}
+
 async function readIndex(e, onProgress, options) {
   const file = e.file, size = e.size ?? file.size, markers = [];
   const chunks = Math.ceil(size / CHUNK);
@@ -252,17 +267,29 @@ async function readIndex(e, onProgress, options) {
     else cur[m.tag === TAG_NMEA ? 'nmea' : 'audio'].push(m.at);
   }
   const hash = options.hash || (async () => null);
-  let done = 0;
-  await mapLimit(periods, READ_CONCURRENCY, async (p) => {
-    p.t = periodTime(await sliceBytes(file, p.at, p.at + PERIOD_HEAD));
+  let done = 0, until = 0, nextReader;
+  await mapLimit(periods, READ_CONCURRENCY, async (p, i) => {
+    // mapLimit starts periods in order. Capture the reader before yielding.
+    // At most four 2 MiB windows can be live. Very long periods fall back
+    // to reading only their indicated sections.
+    if (p.at >= until) {
+      const limit = p.at + 2 * 1024 * 1024;
+      until = size <= limit ? size : p.at;
+      if (until === p.at) {
+        for (let j = i + 1; j < periods.length && periods[j].at <= limit; j++) until = periods[j].at;
+      }
+      nextReader = sectionReader(file, p.at, until);
+    }
+    const read = nextReader;
+    p.t = periodTime(new Uint8Array(await read(p.at, p.at + PERIOD_HEAD)));
     // 每種區段依序試各候選：第一個整段解得通的就用；都只解得一部分就用第一個（只讀到損壞處，計數）；都不行就計為損壞。
     for (const kind of ['nmea', 'audio']) {
       const cands = p[kind];
       let best = null;
       for (const at of cands) {
-        const head = await sliceBytes(file, at, at + 16), end = at + (kind === 'nmea' ? NMEA_HEAD : AUDIO_HEAD) + u32(head, 12);
+        const head = new Uint8Array(await read(at, at + 16)), end = at + (kind === 'nmea' ? NMEA_HEAD : AUDIO_HEAD) + u32(head, 12);
         if (end > size) continue;
-        const buf = await file.slice(at, end).arrayBuffer(), b = new Uint8Array(buf);
+        const buf = await read(at, end), b = new Uint8Array(buf);
         let s;
         try {
           if (kind === 'nmea') { const r = parseNmeaSection(b); s = { at, end, records: r.length, broken: r.broken }; }
@@ -277,7 +304,7 @@ async function readIndex(e, onProgress, options) {
       p[kind] = best;
       if (cands.length && !best) p.badSections = (p.badSections || 0) + 1;
     }
-    for (const s of p.screens) s.sha256 = await hash(await file.slice(s.at, s.end).arrayBuffer());
+    for (const s of p.screens) s.sha256 = await hash(await read(s.at, s.end));
     onProgress?.(chunks + Math.round(++done / periods.length * chunks), chunks * 2);
   });
   return { size, periods: periods.map(p => ({ at: p.at, t: p.t, nmea: p.nmea, audio: p.audio, screens: p.screens, badSections: p.badSections || 0 })),

@@ -41,7 +41,8 @@ const S = { cls: null, csv: null, csvNames: [], csvSources: [], selection: 0, ch
 let activeEditor = null, activeLanguageRefresh = null;
 VDRUpdate.init({ $, version: BUILD_INFO.version, isDirty: () => !!activeEditor?.dirty() });
 
-function fmtDT(ms) { const d = new Date(ms + TZ * 1000); return d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate()) + ' ' + pad(d.getUTCHours()) + ':' + pad(d.getUTCMinutes()) + ':' + pad(d.getUTCSeconds()) + (d.getUTCMilliseconds() ? '.' + String(d.getUTCMilliseconds()).padStart(3, '0') : ''); }
+function fmtDT(ms) { return fmtDTAt(ms, TZ); }
+function fmtDTAt(ms, zone) { const d = new Date(ms + zone * 1000); return d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate()) + ' ' + pad(d.getUTCHours()) + ':' + pad(d.getUTCMinutes()) + ':' + pad(d.getUTCSeconds()) + (d.getUTCMilliseconds() ? '.' + String(d.getUTCMilliseconds()).padStart(3, '0') : ''); }
 function parseDT(s) { return ReviewState.parseDateTime(s, TZ); }
 // 資料來源名稱：JRC 埠號；FURUNO c＝序列埠、d＝網路感測器。
 const sourceLabel = (p) => p == null ? tr('streams.noSource') : typeof p === 'number' ? tr('streams.port', { number: p })
@@ -102,7 +103,7 @@ $('fdirBtn').onclick = () => { if (VDRLocal.canRemember()) pickFolder(); else $(
 $('fcsvBtn').onclick = () => $('fcsv').click();
 $('fchartBtn').onclick = () => $('fchart').click();
 $('fchartAddBtn').onclick = () => $('fchartAdd').click();
-$('fdir').onchange = (e) => selectEntries([...e.target.files].map((f) => ({ path: f.webkitRelativePath || f.name, file: f, size: f.size, modified: f.lastModified })));
+$('fdir').onchange = (e) => selectEntries(e.target.files, { fromInput: true });
 // Inputs of step 2, kept with a remembered folder so continuing restores the same window.
 const WINDOW_INPUTS = ['tz', 'evtdate', 'evt', 'span', 'wstart', 'wend', 'cname'];
 const windowInputs = () => Object.fromEntries(WINDOW_INPUTS.map((id) => [id, $(id).value]));
@@ -118,22 +119,26 @@ function restoreWindow(saved) {
 // The index of every recording and log file, kept so an unchanged folder is not read in full again.
 // Codec names as shown: the stored codec ids are lower-case words without dots.
 const codecName = (c) => ({ g7221: 'G.722.1', g726: 'G.726' })[c] || String(c).toUpperCase();
-function indexFiles(cls) {
-  const files = {};
+async function indexFiles(cls) {
+  const files = {}, pause = VDRProject.createYieldPoint();
   for (const [channel, arr] of Object.entries(cls.audio)) for (const f of arr) {
+    const wait = pause(); if (wait) await wait;
     files[f.path] = f.furunoBlock ? { sha256: f.sha256, furuno: f.furunoBlock }
       : f.codec === 'aac' ? { sha256: f.sha256, aac: { channel, start: f.start, rate: f.rate, duration: f.duration, frames: f.frames, recordedTimestamp: f.recordedTimestamp } } : { sha256: f.sha256 };
   }
-  for (const l of cls.logs) files[l.path] = l.furunoBlock ? { sha256: l.sha256, furuno: l.furunoBlock } : { sha256: l.sha256 };
+  for (const l of cls.logs) {
+    const wait = pause(); if (wait) await wait;
+    files[l.path] = l.furunoBlock ? { sha256: l.sha256, furuno: l.furunoBlock } : { sha256: l.sha256 };
+  }
   // FURUNO per-stream export: every content file (also configure, radar, sporadic, alarmblock) keeps its check result and hash.
-  for (const f of cls.furunoFiles || []) if (f.sha256) files[f.path] = { sha256: f.sha256, furuno: f.info };
   // HLD-B: every recording and NMEA file keeps its MD5 (checked against digest.txt) and, for audio, its rate and sample count.
-  for (const f of cls.hldbFiles || []) if (f.sha256) files[f.path] = { sha256: f.sha256, hldb: f.info };
   // DM100-style export: every recording keeps its sample rate, sample count and where its last MPEG frame is.
-  for (const f of cls.dm100Files || []) if (f.sha256) files[f.path] = { sha256: f.sha256, dm100: f.info };
   // Danelec .vee: one entry for the whole file, holding where each 15-second period's sections are and their SHA-256.
-  for (const f of cls.veeFiles || []) files[f.path] = { vee: f.info };
-  for (const f of cls.ituFiles || []) if (f.sha256) files[f.path] = { sha256: f.sha256, itu: f.info };
+  for (const kind of ['furuno', 'hldb', 'dm100', 'vee', 'itu']) for (const f of cls[kind + 'Files'] || []) {
+    const wait = pause(); if (wait) await wait;
+    if (kind === 'vee') files[f.path] = { vee: f.info };
+    else if (f.sha256) files[f.path] = { sha256: f.sha256, [kind]: f.info };
+  }
   return files;
 }
 // Screen details kept in the folder index. A tampered or older entry is read again instead.
@@ -145,21 +150,51 @@ function validScreenEntry(v) {
     && Number.isInteger(r.image.length) && r.image.offset >= 0 && r.image.length > 0 && r.image.offset + r.image.length <= v.size
     && typeof r.unit === 'string' && Array.isArray(r.charts) && typeof r.source === 'string' && typeof r.location === 'string';
 }
-async function selectEntries(files, { selection = ++S.selection, folderId = null, restore = null, fresh = false } = {}) {
+async function selectEntries(files, { selection = ++S.selection, folderId = null, restore = null, fresh = false, fromInput = false } = {}) {
   S.cls = null; S.cover = null; S.identity = null; S.canLoad = false; S.jrcConfig = null; $('loadbtn').disabled = true;
-  S.entries = files; S.folderId = folderId; S.indexKey = null; S.indexReuse = null; S.indexScreens = null;
+  S.entries = fromInput ? (files.length ? null : []) : files; S.folderId = folderId; S.indexKey = null; S.indexReuse = null; S.indexScreens = null;
   const box = $('dirsum'); box.hidden = false;
   if (!files.length) { box.removeAttribute('aria-busy'); text('dirsum', 'noFiles'); return; }
   box.setAttribute('aria-busy', 'true'); // until the summary below is final
   if (restore) restoreZone(restore);
   text('dirsum', 'indexingFiles', { count: files.length });
+  if (fromInput) {
+    // On a local File, even size and lastModified can block on disk I/O.
+    // Keep one snapshot in picker order and let the page handle a new choice.
+    const entries = [];
+    let started = performance.now();
+    for (let i = 0; i < files.length; i++) {
+      const f = files[i];
+      entries.push({ path: f.webkitRelativePath || f.name, file: f, size: f.size, modified: f.lastModified });
+      if (i + 1 < files.length && performance.now() - started >= 8) {
+        await VDRProject.yieldTask();
+        if (selection !== S.selection) return;
+        started = performance.now();
+      }
+    }
+    S.entries = files = entries;
+  }
   // Reused only when every recording and log file has the same path, size and modified time and the tool
   // version is the same. Remembering is a convenience: if browser storage fails, the folder is read in full.
   let cached = null;
-  try { S.indexKey = await VDRLocal.folderKey(files, BUILD_INFO.version, sha256, VDR.recognizedPath); if (S.indexKey && !fresh && VDRLocal.available()) cached = await VDRLocal.getIndex(S.indexKey, Date.now()); }
+  try {
+    // Building a large key yields to user input. A newer selection owns
+    // the index slot as soon as it starts, even while walking its folders.
+    const key = await VDRLocal.folderKey(files, BUILD_INFO.version, sha256, VDR.recognizedPath);
+    if (selection !== S.selection) return;
+    S.indexKey = key;
+    if (key && !fresh && VDRLocal.available()) cached = await VDRLocal.getIndex(key, Date.now());
+  }
   catch (e) { cached = null; }
   if (selection !== S.selection) return;
-  const known = cached ? new Map(Object.entries(cached.files).filter(([, v]) => v.aac || v.furuno || v.hldb || v.dm100 || v.vee || v.itu).map(([path, v]) => [path, v.furuno || v.hldb || v.dm100 || v.vee || v.itu ? v : { ...v.aac, sha256: v.sha256 }])) : null;
+  // The saved object is already keyed by path. Resolve entries on demand
+  // during the yielding index pass instead of building another whole Map.
+  const known = cached ? { get(path) {
+    if (!Object.prototype.hasOwnProperty.call(cached.files, path)) return;
+    const v = cached.files[path];
+    if (v.furuno || v.hldb || v.dm100 || v.vee || v.itu) return v;
+    if (v.aac) return { ...v.aac, sha256: v.sha256 };
+  } } : null;
   const dirbar = $('dirbar'), showProgress = (done, total) => {
     if (selection !== S.selection || (done % 10 && done !== total)) return;
     $('dirprog').hidden = false; dirbar.style.width = (done / total * 100).toFixed(1) + '%';
@@ -178,6 +213,7 @@ async function selectEntries(files, { selection = ++S.selection, folderId = null
   }
   const ch = Object.keys(S.cls.audio).sort();
   if (!ch.length) { box.removeAttribute('aria-busy'); html('dirsum', () => errHTML(tr('audioNotFound'))); $('loadbtn').disabled = true; return; }
+  warmAudio(S.cls.audio);
   const lines = [], probs = [];
   let first = Infinity, last = -Infinity, bad = 0;
   for (const c of ch) {
@@ -191,6 +227,7 @@ async function selectEntries(files, { selection = ++S.selection, folderId = null
       arr.rate = r.rate;
       lines.push(() => esc(tr('audioRow', { channel: chLabel(c, r.rate, true), count: arr.length, codec: codecName(r.codec) })));
     } catch (err) {
+      if (selection !== S.selection) return;
       bad++;
       probs.push(() => c + ': ' + errorText(err));
       lines.push(() => esc(c) + ': ' + esc(errorText(err)));
@@ -271,19 +308,28 @@ $('dirsum').addEventListener('click', (e) => {
   if (e.target.id === 'indexFresh' && S.entries) selectEntries(S.entries, { folderId: S.folderId, restore: windowInputs(), fresh: true });
   else if (e.target.id === 'pickClassic') $('fdir').click();
 });
+// Permission and IndexedDB requests can outlive a more recent choice, even
+// before walking the folder. A dismissed picker leaves the active index alone.
+function folderRequest() {
+  const request = S.picker = {}, selection = S.selection;
+  return () => S.picker === request && S.selection === selection && !S.loading;
+}
 async function pickFolder() {
+  const current = folderRequest();
   let handle;
   try { handle = await window.showDirectoryPicker({ id: 'vdr-source', mode: 'read' }); }
   catch (e) {
-    if (e && e.name === 'AbortError') return;
+    if (!current() || e?.name === 'AbortError') return;
     // Some folders or policies refuse this picker; the folder input still works, it just is not remembered.
     $('dirsum').hidden = false; S.pickError = e;
     html('dirsum', () => errHTML(tr('pickFailed', { message: errorText(S.pickError) })) + ' <button type="button" id="pickClassic" class="btn2">' + esc(tr('pickClassic')) + '</button>');
     return;
   }
+  if (!current()) return;
   let folder = null;
   try { folder = await VDRLocal.rememberFolder(handle, Date.now()); } catch (e) { /* not remembered; the folder still opens */ }
   renderRecent();
+  if (!current()) return;
   await openHandle(handle, { folderId: folder?.id || null });
 }
 async function openHandle(handle, options) {
@@ -304,8 +350,10 @@ async function openHandle(handle, options) {
 }
 // Folders opened before, newest first. Continuing asks the browser for read permission again when needed.
 async function renderRecent() {
+  const request = S.recentRequest = {};
   let list = [];
   if (VDRLocal.canRemember()) { try { list = await VDRLocal.listFolders(); } catch (e) { list = []; } }
+  if (S.recentRequest !== request) return;
   S.recent = list; $('recentFolders').hidden = !list.length;
   const detail = (f) => f.cover ? tr('recentRange', { start: fmtDT(f.cover[0]), end: fmtDT(f.cover[1]) }) : tr('recentUsed', { date: fmtDT(f.usedAt) });
   html('recentFolders', () => '<span class="note">' + esc(tr('recentTitle')) + '</span>' + S.recent.map((f, i) =>
@@ -314,12 +362,14 @@ async function renderRecent() {
 $('recentFolders').addEventListener('click', async (e) => {
   const open = e.target.closest('[data-recent]'), forget = e.target.closest('[data-forget]');
   const folder = open ? S.recent?.[+open.dataset.recent] : forget ? S.recent?.[+forget.dataset.forget] : null;
-  if (!folder) return;
+  if (!folder || S.loading) return;
   if (forget) { try { await VDRLocal.forgetFolder(folder.id); } catch (err) { /* already gone */ } renderRecent(); return; }
   // Ask right away, inside the click: the browser shows its own permission question.
+  const current = folderRequest();
   let state = 'denied';
-  try { state = await folder.handle.queryPermission({ mode: 'read' }); if (state !== 'granted') state = await folder.handle.requestPermission({ mode: 'read' }); }
+  try { state = await folder.handle.queryPermission({ mode: 'read' }); if (current() && state !== 'granted') state = await folder.handle.requestPermission({ mode: 'read' }); }
   catch (err) { state = 'denied'; }
+  if (!current()) return;
   if (state !== 'granted') { $('dirsum').hidden = false; S.deniedName = folder.name; html('dirsum', () => errHTML(tr('recentDenied', { name: S.deniedName }))); return; }
   VDRLocal.updateFolder(folder.id, { usedAt: Date.now() }).catch(() => {});
   await openHandle(folder.handle, { folderId: folder.id, restore: folder.inputs || null });
@@ -479,10 +529,57 @@ function windowTrack(arr, start, end) {
   const before = first > 0 && start - arr[first - 1][0] < OTHER_MAX_GAP_MS, after = last < arr.length && arr[last][0] - end < OTHER_MAX_GAP_MS;
   return arr.slice(before ? first - 1 : first, after ? last + 1 : last);
 }
+// Compare time-ordered AIS positions with own-ship samples less than 30 s
+// apart. Index small contiguous groups once per window. Bound the distance
+// to the whole group by its closest possible latitude and longitude.
+// Bypass longitude bounds at the dateline.
+function candidateDistance(own, latScale, lonScale) {
+  const groups = [], stride = 24;
+  for (let k = 0; k < own.length; k += stride) {
+    const end = Math.min(own.length, k + stride);
+    let south = Infinity, north = -Infinity, west = Infinity, east = -Infinity;
+    for (let i = k; i < end; i++) {
+      const q = own[i];
+      south = Math.min(south, q[1]); north = Math.max(north, q[1]);
+      west = Math.min(west, q[2]); east = Math.max(east, q[2]);
+    }
+    groups.push({ k, end, startTime: own[k][0], endTime: own[end - 1][0], south, north, west, east });
+  }
+  return track => {
+    let best = 3000, first = 0; // Only distances strictly below 3 km enter the list.
+    // A squared distance is only a rejection test, never a replacement
+    // for Math.hypot. Leave a wide margin for rounding. Use the original
+    // comparison for near ties and when squaring could underflow.
+    let bound = best * best * 1.001;
+    for (const p of track) {
+      const after = p[0] - 30000, before = p[0] + 30000;
+      while (first < groups.length && groups[first].endTime <= after) first++;
+      for (let j = first; j < groups.length && groups[j].startTime < before; j++) {
+        const g = groups[j];
+        const y = Math.max(0, g.south - p[1], p[1] - g.north) * latScale;
+        if (y > best) continue;
+        const west = g.west - p[2], east = p[2] - g.east;
+        if (west >= -180 && east >= -180) {
+          const x = Math.max(0, west, east) * lonScale;
+          if (x > best || x * x + y * y > bound) continue;
+        }
+        for (let i = g.k; i < g.end; i++) {
+          const q = own[i];
+          if (q[0] <= after || q[0] >= before) continue;
+          const dy = (p[1] - q[1]) * latScale, dx = DSP.wrapLon(p[2] - q[2]) * lonScale;
+          if (Math.abs(dy) > best || Math.abs(dx) > best || dx * dx + dy * dy > bound) continue;
+          best = Math.min(best, Math.hypot(dy, dx));
+          bound = best > 1e-100 ? best * best * 1.001 : Infinity;
+        }
+      }
+    }
+    return best;
+  };
+}
 // Times without a zone use the zone field, so keep the text and parse it again when the zone changes.
-function parseAis(zone) {
+function parseAis(zone, parsed) {
   if (!S.csvTexts || (S.csv && S.csvZone === zone)) return;
-  const csv = S.csv = AISCSV.merge(S.csvTexts.map(c => AISCSV.parseCsvText(c.text, zone))); S.csvZone = zone;
+  const csv = S.csv = AISCSV.merge(parsed || S.csvTexts.map(c => AISCSV.parseCsvText(c.text, zone))); S.csvZone = zone;
   const n = Object.keys(csv.tracks).length, files = S.csvNames.length;
   html('csvsum', () => esc((n ? '✓ ' : tr('csvNoPosition')) + tr('csvSummary', { files, rows: csv.rows, ships: n }) + (csv.skipped ? tr('csvSkipped', { count: csv.skipped }) : '') + (csv.outliers ? tr('csvOutliers', { count: csv.outliers }) : '')));
 }
@@ -500,68 +597,144 @@ $('fcsv').onchange = async (e) => {
       else texts.push({ name: f.name, text: new TextDecoder().decode(buf) });
     }
     if (selection !== S.csvSelection) return;
+    const zone = +$('tz').value, parsed = [];
+    let due = performance.now() + 8;
+    for (const c of texts) {
+      const steps = AISCSV.csvSteps(c.text, zone);
+      for (;;) {
+        const result = steps.next();
+        if (result.done) { parsed.push(result.value); break; }
+        if (performance.now() < due) continue;
+        await VDRProject.yieldTask();
+        if (selection !== S.csvSelection) return;
+        due = performance.now() + 8;
+      }
+    }
     S.csv = null; S.csvTexts = texts; S.csvNames = texts.map(c => c.name); S.csvSources = csvSources;
-    parseAis(+$('tz').value);
+    const now = +$('tz').value;
+    parseAis(now, zone === now ? parsed : null);
   } catch (err) { if (selection !== S.csvSelection) return; S.csv = null; S.csvTexts = null; S.csvSources = []; html('csvsum', () => errHTML(tr('csvUnreadable')) + '<details><summary class="note">' + esc(tr('details')) + '</summary>' + esc(errorText(err)) + '</details>'); }
   finally { if (selection === S.csvSelection) { S.csvReading = false; $('loadbtn').disabled = !S.canLoad; } }
 };
 
 // ---------- 4. 載入 ----------
 const WORKER_URL = URL.createObjectURL(new Blob([WORKER_SRC], { type: 'text/javascript' }));
+const workerLimit = Math.max(1, Math.min(4, (globalThis.navigator?.hardwareConcurrency || 2) - 1));
+const audioPool = VDRWorkers.createPool(WORKER_URL, workerLimit,
+  message => message ? new Error(message) : uiError('decodeFailed'), { tagged: true });
+window.addEventListener('pagehide', e => { if (!e.persisted) audioPool.close(); });
+function warmAudio(audio) {
+  // Compile the offline workers while the reviewer chooses the window.
+  // The native AAC and FURUNO readers never use these workers.
+  const count = Object.values(audio).filter(files => !['aac', 'vorbis', 'pcm'].includes(files[0]?.codec)).length;
+  // The pool enforces the hardware limit, including the slot for playback
+  // while up to three independent records feed the waveform.
+  audioPool.warm(count);
+}
 function decodeChannel(ch, job, onProg) {
-  return new Promise((resolve, reject) => {
-    const w = new Worker(WORKER_URL);
-    w.onmessage = (e) => { if (e.data.type === 'prog') onProg(e.data.done / e.data.n); else { w.terminate(); resolve(e.data); } };
-    w.onerror = (e) => { w.terminate(); reject(e.message ? new Error(e.message) : uiError('decodeFailed')); };
-    w.postMessage({ ...job, locale: VDRI18n.getLocale() }, job.parts.map((p) => p.payload));
-  });
+  // A short .vee period costs less than starting a cold worker. The picker
+  // normally has one ready before the first request.
+  if (job.codec === 'mp3' && !audioPool.size && job.samples <= 16 * job.rate)
+    return VDRMp3.decode(job.bytes, job.path, job.prime);
+  // The relatively small compressed inputs stay available for a local retry.
+  // Transfer the large Web Audio samples and the G.726 worker's private copy.
+  const transfer = job.parts ? job.parts.map(p => p.payload) : job.pcm ? [job.pcm.buffer] : [];
+  return audioPool.run({ ...job, ch, locale: VDRI18n.getLocale() }, transfer, onProg);
 }
 async function sha256(buf) {
   return VDRProject.sha256(buf);
 }
-// HLD-B screens (H.264) are decoded in one background worker that keeps each file's decoder state between pictures.
+// Keep each display on one decoder, sharing at most four file sessions
+// across the whole case. Small machines and single displays use fewer lanes.
 const HLV_WORKER_URL = URL.createObjectURL(new Blob([HLV_WORKER_SRC], { type: 'text/javascript' }));
-let hlvWorker = null, hlvJobId = 0;
-const hlvJobs = new Map();
-function hlvDecode(job) {
-  return new Promise((resolve, reject) => {
-    if (!hlvWorker) {
-      hlvWorker = new Worker(HLV_WORKER_URL);
-      hlvWorker.onmessage = (e) => {
-        const j = hlvJobs.get(e.data.id);
-        if (!j) return;
-        hlvJobs.delete(e.data.id);
-        if (e.data.error) j.reject(uiError('radar.decodeDetail', { detail: e.data.error })); else j.resolve(e.data.bmp);
-      };
-      hlvWorker.onerror = (e) => {
-        e.preventDefault?.();
-        for (const j of hlvJobs.values()) j.reject(uiError('radar.decodeDetail', { detail: e.message || 'worker' }));
-        hlvJobs.clear(); hlvWorker.terminate(); hlvWorker = null;
-      };
+const hlvLanes = [];
+let hlvJobId = 0;
+function hlvLane(unit, displays) {
+  const count = Math.max(1, Math.min(workerLimit, displays));
+  const lane = Math.max(0, unit) % count;
+  return hlvLanes[lane] ||= {
+    pool: VDRWorkers.createPool(HLV_WORKER_URL, 1,
+      detail => uiError('radar.decodeDetail', { detail: detail || 'worker' }), { sharedSession: true }),
+    sessionLimit: Math.ceil((4 - lane) / count)
+  };
+}
+function hlvDecode(job, visible, unit = 0, displays = 1, signal) {
+  const { pool, sessionLimit } = hlvLane(unit, displays);
+  const request = { ...job, id: ++hlvJobId, sessionLimit };
+  return pool.run(request, [job.buffer], null, signal, visible).then(data => data.bmp);
+}
+window.addEventListener('pagehide', e => { if (!e.persisted) hlvLanes.forEach(({ pool }) => pool.close()); });
+
+function framesByMember(frames) {
+  const by = new Map();
+  for (const frame of frames) {
+    if (!by.has(frame.member)) by.set(frame.member, []);
+    by.get(frame.member).push(frame);
+  }
+  return by;
+}
+
+async function readScreenFile(f, pool) {
+  let buffer;
+  if (f.hldb && pool) {
+    // File objects are immutable snapshots. Send the handle to the worker
+    // and retain a local retry path for unsupported workers or Web Crypto.
+    if (!(f.file instanceof Blob)) buffer = await f.file.arrayBuffer();
+    try {
+      return await pool.run({ buffer: buffer || f.file, path: f.path, md5: f.md5, locale: VDRI18n.getLocale() });
+    } catch (e) {
+      if (e.i18nKey?.startsWith('core.hldb.')) throw e;
     }
-    const id = ++hlvJobId;
-    hlvJobs.set(id, { resolve, reject });
-    hlvWorker.postMessage({ ...job, id }, [job.buffer]);
-  });
+  }
+  const buf = buffer || await f.file.arrayBuffer();
+  const hash = await sha256(buf), bytes = new Uint8Array(buf);
+  const r = f.hldb ? VDRHldb.parseScreen(bytes, f.path, f.md5) : f.vee ? VDRVee.parseScreen(bytes, f.path, f.start) : f.dm100 ? VDRDm100.parseScreen(bytes, f.path) : f.legacy ? VDR.parseOldScreen(bytes, f.path, f.start) : VDR.parseScreen(bytes, f.path, f.unit);
+  return { r, hash };
 }
 
 async function recordingIdentity(cls, onProgress) {
   // Root folder names may change between computers. Every recognized audio/log file
   // is content-hashed, including records outside the loaded review window.
   // A FURUNO block file carries several channels and the NMEA, so it appears once, by its block time.
-  const seen = new Set(), files = Object.values(cls.audio).flat().concat(cls.logs).sort((a, b) => a.path.localeCompare(b.path))
+  const pause = globalThis.VDRProject?.createYieldPoint?.();
+  const all = Object.values(cls.audio).flat().concat(cls.logs);
+  // With a digest on every record there is no disk read to schedule.
+  // Sort once by the identity path, preserving the full-path ordering
+  // for ties. Shared FURUNO blocks still need deduplication first.
+  const known = all.every(f => !f.block && f.sha256);
+  const seen = new Set(), files = known ? all : all.sort((a, b) => a.path.localeCompare(b.path))
     .filter(f => !f.block || (!seen.has(f.path) && seen.add(f.path)));
-  const path = p => { const parts = p.replace(/\\/g, '/').split('/'), i = parts.length - 3; return parts.slice(i > 0 && parts[i - 1].toLowerCase() === 'internal_storage' ? i - 1 : i).join('/'); };
+  function path(p) {
+    // Last three components, also keeping an enclosing Internal_Storage.
+    // One- and two-component inputs historically use just the file name.
+    p = p.replace(/\\/g, '/');
+    const end = p.lastIndexOf('/'), folder = end > 0 ? p.lastIndexOf('/', end - 1) : -1;
+    if (folder < 0) return p.slice(end + 1);
+    const kind = folder > 0 ? p.lastIndexOf('/', folder - 1) : -1;
+    if (kind < 0) return p;
+    const parent = kind > 0 ? p.lastIndexOf('/', kind - 1) : -1;
+    return p.slice((p.slice(parent + 1, kind).toLowerCase() === 'internal_storage' ? parent : kind) + 1);
+  }
   const inventory = [];
-  const hashes = await VDR.mapLimit(files, VDR.READ_CONCURRENCY,
+  const hashes = known ? null : await VDR.mapLimit(files, VDR.READ_CONCURRENCY,
     async f => f.sha256 || f.block?.sha256 || sha256(await f.file.arrayBuffer()), onProgress);
   for (let i = 0; i < files.length; i++) {
-    const f = files[i]; if (!f.sha256) f.sha256 = hashes[i];
+    const wait = pause?.(); if (wait) await wait;
+    const f = files[i]; if (!known && !f.sha256) f.sha256 = hashes[i];
     if (f.block) { f.block.sha256 ||= f.sha256; inventory.push([f.rel, f.size ?? f.file.size, f.furunoBlock.time, 'furuno-block', f.sha256]); }
-    else inventory.push([path(f.path), f.size ?? f.file.size, f.start, f.codec || 'log', f.sha256]);
+    else if (known) {
+      inventory.push([path(f.path), f.size ?? f.file.size, f.start, f.codec || 'log', f.sha256, f.path]);
+      onProgress?.(i + 1, files.length);
+    } else inventory.push([path(f.path), f.size ?? f.file.size, f.start, f.codec || 'log', f.sha256]);
   }
-  for (const f of Object.values(cls.audio).flat().concat(cls.logs)) if (f.block && !f.sha256) f.sha256 = f.block.sha256;
-  inventory.sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
+  if (seen.size) for (const f of all) if (f.block && !f.sha256) f.sha256 = f.block.sha256;
+  const byName = (a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : known ? a[5].localeCompare(b[5]) : 0;
+  if (globalThis.VDRProject?.sortIndexRows) await VDRProject.sortIndexRows(inventory, byName);
+  else inventory.sort(byName);
+  if (known) for (const row of inventory) row.pop();
+  if (inventory.length > 4096 && globalThis.VDRProject?.encodeIndex) {
+    return sha256(await VDRProject.encodeIndex({ version: 2 }, 'inventory', inventory));
+  }
   return sha256(new TextEncoder().encode(JSON.stringify({ version: 2, inventory })));
 }
 
@@ -577,6 +750,7 @@ $('loadbtn').onclick = async () => {
   if (W1 <= W0) { html('loadmsg', () => errHTML(tr('endAfterStart'))); return; }
   if (W1 <= S.cover[0] || W0 >= S.cover[1]) { html('loadmsg', () => errHTML(tr('noAudio'))); return; }
   if (W0 < S.cover[0] - 1000 || W1 > S.cover[1] + 1000) { html('loadmsg', () => errHTML(tr('outsideRecording'))); return; }
+  S.loading = true; S.picker = null;
   $('loadbtn').disabled = true;
   const locked = [...$('loadpane').querySelectorAll('input,select,button')].filter((n) => n.id !== 'loadcancel');
   for (const input of locked) input.disabled = true;
@@ -585,7 +759,10 @@ $('loadbtn').onclick = async () => {
     text('loadmsg', 'hashStart');
     if (!S.identity) S.identity = await recordingIdentity(S.cls, (n, total) => { text('loadmsg', 'hashProgress', { done: n, total }); bar.style.width = (n / total * 25).toFixed(0) + '%'; });
     // Keep the index and the window for next time. Failure to remember never stops the review.
-    if (S.indexKey) VDRLocal.saveIndex(S.indexKey, { identity: S.identity, files: indexFiles(S.cls) }, Date.now()).catch(() => {});
+    // The screen pass adds only the optional screen table to this same
+    // inventory. Build the path entries once, without delaying input.
+    const index = S.indexKey ? await indexFiles(S.cls) : null;
+    if (index) VDRLocal.saveIndex(S.indexKey, { identity: S.identity, files: index }, Date.now()).catch(() => {});
     if (S.folderId) VDRLocal.updateFolder(S.folderId, { identity: S.identity, inputs: windowInputs(), cover: S.cover }).catch(() => {});
     text('loadmsg', 'readNavigation');
     const recs = []; S.logSources = [];
@@ -606,26 +783,23 @@ $('loadbtn').onclick = async () => {
       extras.serialSkipped += r.serialSkipped || 0;
       for (const e of r.errors) extras.errors.push({ ...e, path: l.path });
     };
-    for (const l of sources) {
+    const readLog = async l => {
       // FURUNO per-stream export: the block's serial, sporadic, alarmblock and radar files are each checked against their SHA-256.
       if (l.split) {
-        if (l.members.some(m => !m.sha256)) { extras.unverified++; continue; }
+        if (l.members.some(m => !m.sha256)) return null;
         const r = await VDRFuruno.readSplitBlock(l, sha256);
-        addFuruno(r, l);
         const s = r.sources.find(x => x.member === 'serial');
-        if (s) S.logSources.push({ ...s, skipped_lines: r.serialSkipped, skipped_by_source: r.serialSkippedBySource });
-        continue;
+        return { r, source: s && { ...s, skipped_lines: r.serialSkipped, skipped_by_source: r.serialSkippedBySource } };
       }
       const sha = l.block ? l.block.sha256 : l.sha256;
-      if (!sha) { extras.unverified++; continue; }
+      if (!sha) return null;
       const buf = await (l.block ? l.block.file : l.file).arrayBuffer(), hash = await sha256(buf);
       if (hash !== sha) throw uiError('sourceChanged', { path: l.path });
       if (extras) {
         // FURUNO：NMEA is the "serial" member inside the 15-second block, one UTC receive time per line.
         const r = await VDRFuruno.readBlockData(new Uint8Array(buf), l);
-        addFuruno(r, l);
-        if (l.serial) S.logSources.push({ file: l.path, bytes: buf.byteLength, sha256: hash, member: 'serial', block_id: l.blockId,
-          skipped_lines: r.serialSkipped, skipped_by_source: r.serialSkippedBySource });
+        return { r, source: l.serial && { file: l.path, bytes: buf.byteLength, sha256: hash, member: 'serial', block_id: l.blockId,
+          skipped_lines: r.serialSkipped, skipped_by_source: r.serialSkippedBySource } };
       } else if (l.format === 'vee') {
         // Danelec .vee: a sentence can continue from the previous period, so that period's NMEA section is read too (and checked).
         let prev = null;
@@ -635,13 +809,20 @@ $('loadbtn').onclick = async () => {
           prev = new Uint8Array(pb);
         }
         const r = VDRVee.parseLog(new Uint8Array(buf), l.start, l.path, prev);
-        for (const x of r) recs.push(x);
-        S.logSources.push({ file: l.path, bytes: buf.byteLength, sha256: hash, skipped_lines: r.skipped, continued_from: prev ? l.prev.path : null });
+        return { r, source: { file: l.path, bytes: buf.byteLength, sha256: hash, skipped_lines: r.skipped, continued_from: prev ? l.prev.path : null } };
       } else {
         const r = VDR.parseLog(new Uint8Array(buf), l.start, { format: l.format, path: l.path });
-        for (const x of r) recs.push(x);
-        S.logSources.push({ file: l.path, bytes: buf.byteLength, sha256: hash, ...(l.format === 'hldb' ? { md5: l.md5, skipped_lines: r.skipped } : l.format === 'dm100' ? { skipped_lines: r.skipped } : {}) });
+        return { r, source: { file: l.path, bytes: buf.byteLength, sha256: hash, ...(l.format === 'hldb' ? { md5: l.md5, skipped_lines: r.skipped } : l.format === 'dm100' ? { skipped_lines: r.skipped } : {}) } };
       }
+    };
+    const readSize = l => l.split ? l.members.reduce((sum, m) => sum + m.file?.size, 0)
+      : (l.block ? l.block.file : l.file)?.size + (l.format === 'vee' && l.prev?.sha256 ? l.prev.file?.size : 0);
+    // Each pending log may also hold a parsed record list or a previous section.
+    for await (const { item, result } of VDR.orderedReads(sources, readLog, readSize, 4)) {
+      if (!result) { extras.unverified++; continue; }
+      if (extras) addFuruno(result.r, item);
+      else for (const x of result.r) recs.push(x);
+      if (result.source) S.logSources.push(result.source);
     }
     // JRC 螢幕畫面（JCY-1900 雷達、ECDIS；JCY-1800／1850 雷達）：每 15 秒一個檔。校時範圍內各讀一次，記下時間、來源、海圖與圖的位置並算 SHA-256；
     // 圖本身播放到才再讀並核對。讀不出來的檔只記下，不影響錄音。
@@ -652,19 +833,24 @@ $('loadbtn').onclick = async () => {
       // An unchanged screen file (same path, size and modified time, same tool version through the index key) reuses
       // what was read last time. Showing a frame still reads the file again and checks this SHA-256.
       const kept = S.indexScreens, read = {};
+      // A few small screens verify faster locally than a new pool can
+      // start. Bound the total, so a folder of small files still yields.
+      let screenBytes = 0;
+      for (const f of list) if (f.hldb) screenBytes += f.size ?? f.file?.size ?? Infinity;
+      const url = screenBytes > 20 * 1024 * 1024
+        ? URL.createObjectURL(new Blob([INTEGRITY_WORKER_SRC], { type: 'text/javascript' })) : null;
+      const screenPool = url && VDRWorkers.createPool(url, workerLimit, message => new Error(message), { tagged: true });
       text('loadmsg', 'readScreens', { done: 0, total: list.length });
       const results = await VDR.mapLimit(list, VDR.READ_CONCURRENCY, async f => {
         const size = f.size ?? f.file?.size, modified = f.file?.lastModified, hit = kept && Object.hasOwn(kept, f.path) ? kept[f.path] : null;
         if (validScreenEntry(hit) && hit.size === size && hit.modified === modified) { screens.reused++; return { r: hit.frame, hash: hit.sha256, size, modified }; }
         try {
-          const buf = await f.file.arrayBuffer(), hash = await sha256(buf), bytes = new Uint8Array(buf);
-          const r = f.hldb ? VDRHldb.parseScreen(bytes, f.path, f.md5) : f.vee ? VDRVee.parseScreen(bytes, f.path, f.start) : f.dm100 ? VDRDm100.parseScreen(bytes, f.path) : f.legacy ? VDR.parseOldScreen(bytes, f.path, f.start) : VDR.parseScreen(bytes, f.path, f.unit);
-          return { r, hash, size, modified };
+          return { ...await readScreenFile(f, screenPool), size, modified };
         } catch (e) { if (e.i18nKey === 'core.stream.hashMismatch') throw e; return { error: e }; }
       }, (done, total) => {
         if (done % 25 && done !== total) return;
         text('loadmsg', 'readScreens', { done, total }); bar.style.width = (done / total * 100).toFixed(1) + '%';
-      });
+      }).finally(() => { if (url) { screenPool.close(); URL.revokeObjectURL(url); } });
       for (let k = 0; k < list.length; k++) {
         const f = list[k], x = results[k];
         if (x.error) { screens.errors.push({ kind: 'radar', error: x.error, path: f.path }); continue; }
@@ -679,14 +865,16 @@ $('loadbtn').onclick = async () => {
         // Other windows of the same folder keep their entries, up to a bound on browser storage.
         const merged = { ...(kept || {}), ...read };
         S.indexScreens = Object.keys(merged).length <= MAX_INDEXED_SCREENS ? merged : read;
-        VDRLocal.saveIndex(S.indexKey, { identity: S.identity, files: indexFiles(S.cls), screens: S.indexScreens }, Date.now()).catch(() => {});
+        VDRLocal.saveIndex(S.indexKey, { identity: S.identity, files: index, screens: S.indexScreens }, Date.now()).catch(() => {});
       }
     }
     S.extras = extras; S.digitalMarks = []; S.eventMarks = [];
-    const nav = VDR.navSeries(recs), ais = VDR.decodeAis(recs);
-    S.conning = VDR.conningSeries(recs); S.raw = VDR.sourceIndex(recs);
+    const pause = VDRProject.yieldTask;
+    const checks = new Uint8Array(recs.length);
+    const nav = await VDR.navSeries(recs, pause, checks), ais = await VDR.decodeAis(recs, pause, checks);
+    S.conning = await VDR.conningSeries(recs, pause, checks); S.raw = await VDR.sourceIndex(recs, pause);
     // 資料流清單：實際收到的句子（只統計），FURUNO 另讀第一個區塊的設定列出各輸入。設定讀不出來只在清單註明，不影響核聽；雜湊不符照樣停止。
-    S.streams = { nmea: VDR.streamSummary(recs), scope: [W0 - guard, W1 + guard], blocks: sources.length, config: null, configError: null,
+    S.streams = { nmea: await VDR.streamSummary(recs, pause, checks), scope: [W0 - guard, W1 + guard], blocks: sources.length, config: null, configError: null,
       versions: S.cls.furuno ? [] : VDR.jrcVersionSentences(recs) };
     S.jrcConfig = null;
     if (S.cls.furuno) {
@@ -743,13 +931,15 @@ $('loadbtn').onclick = async () => {
       S.jrcChecks = { items: items.sort((a, b) => a.t - b.t), errors };
     }
     text('loadmsg', 'timeline');
-    const store = VDRStream.createStore({ audio: S.cls.audio, W0, W1, decodeG726: decodeChannel, onUpdate: ch => { if (S.refresh) S.refresh(ch); } });
+    const store = await VDRStream.createStoreAsync({ audio: S.cls.audio, W0, W1, decodeAudio: decodeChannel,
+      decoderLimit: workerLimit, cacheLongRecords: true,
+      onUpdate: (ch, c, range) => S.refresh?.(ch, range) });
     if (!Object.keys(store.channels).length) throw uiError('noReadableAudio');
     S.skippedChannels = [];
     await startMain({ W0, W1, nav, ais, CHS: store.channels, store });
     bar.style.width = '100%'; text('loadmsg', 'complete');
   } catch (err) {
-    S.identity = null; $('loadcancel').hidden = true;
+    S.loading = false; S.identity = null; $('loadcancel').hidden = true;
     html('loadmsg', () => errHTML(tr('loadFailed')) + '<details><summary class="note">' + esc(tr('loadDetails')) + '</summary>' + esc(errorText(err)) + '</details>'); for (const input of locked) input.disabled = false; $('span').disabled = !$('evt').value.trim(); console.error(err);
   }
 };
@@ -838,18 +1028,11 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
       }
     }
     cands.length = 0;
-    const ownSample = own.filter(within);
+    const distance = candidateDistance(own.filter(within), MLAT, MLON);
     for (const m of new Set([...Object.keys(aisSources.vdr), ...Object.keys(aisSources.gatehouse)])) {
       const track = aisTrack(aisSources, m, $('aisSource').value);
       if (!track) continue;
-      let best = Infinity, first = 0;
-      for (const p of track) {
-        while (first < ownSample.length && ownSample[first][0] <= p[0] - 30000) first++;
-        for (let i = first; i < ownSample.length && ownSample[i][0] < p[0] + 30000; i++) {
-          const q = ownSample[i];
-          best = Math.min(best, Math.hypot((p[1] - q[1]) * MLAT, DSP.wrapLon(p[2] - q[2]) * MLON));
-        }
-      }
+      const best = distance(track);
       if (best < 3000) cands.push([m, best]);
     }
     cands.sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0]));
@@ -898,6 +1081,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
 
   // ---- 船體模擬（逐秒）----
   let H = [], otherFixed = null, otherTrack = null, otherSt = null;
+  let modelStart, modelEnd, closestHull = null;
   function otherChanged(keepSettings = false) {
     const m = osel.value;
     otherTrack = m ? aisTrack(aisSources, m, $('aisSource').value) : null;
@@ -914,9 +1098,9 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     } else { otherFixed = null; $('fixed').checked = false; }
   }
   function dims(p) { const v = ['A', 'B', 'C', 'D'].map((k) => +$(p + k).value); return v.every((x) => x > 0 || x === 0) && v[0] + v[1] > 0 && v[2] + v[3] > 0 ? { A: v[0], B: v[1], C: v[2], D: v[3] } : null; }
-  function otherAt(tMs) {
+  function otherAt(tMs, fixed) {
     if (!otherTrack) return null;
-    if ($('fixed').checked) return otherFixed && otherFixed.hdg != null ? [otherFixed.lat, otherFixed.lon, otherFixed.hdg] : null;
+    if (fixed) return otherFixed && otherFixed.hdg != null ? [otherFixed.lat, otherFixed.lon, otherFixed.hdg] : null;
     const p = DSP.interp(otherTrack, tMs, OTHER_MAX_GAP_MS);
     if (!p) return null;
     const near = p[2];
@@ -924,27 +1108,39 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     return h == null ? null : [p[0], p[1], h];
   }
   function recalc() {
-    const od = dims('o'), td = dims('t');
-    H = [];
-    for (let s = Math.floor(T0 + OFS); s <= T0 + OFS + DUR; s++) {
-      const p = DSP.interp(own, s * 1000, 10000), h = ownHdgAt(s);
-      if (!p || h == null) continue;
-      const o = otherAt(s * 1000);
+    const od = dims('o'), td = dims('t'), fixed = $('fixed').checked;
+    // Selecting a target or editing dimensions does not change our own
+    // position or heading at a given second. Reuse the existing samples
+    // (including missing seconds) only for the same integer time window.
+    const start = Math.floor(T0 + OFS), end = Math.floor(T0 + OFS + DUR);
+    const previous = modelStart === start && modelEnd === end ? H : null;
+    const rows = [];
+    let mn = null;
+    function add(s, lat, lon, h) {
+      const o = otherAt(s * 1000, fixed);
       let d = null;
       if (o && od && td) {
         const P = DSP.hullXY(0, 0, h, od);
-        const Q = DSP.hullXY(DSP.wrapLon(o[1] - p[1]) * MLON, (o[0] - p[0]) * MLAT, o[2], td);
+        const Q = DSP.hullXY(DSP.wrapLon(o[1] - lon) * MLON, (o[0] - lat) * MLAT, o[2], td);
         d = DSP.polyDist(P, Q);
       }
-      H.push([s, p[0], p[1], h, d, o]);
+      const row = [s, lat, lon, h, d, o];
+      if (d != null && (!mn || d < mn[4])) mn = row;
+      rows.push(row);
     }
-    const ds = H.filter((r) => r[4] != null);
-    const mn = ds.length ? ds.reduce((a, r) => (r[4] < a[4] ? r : a)) : null;
+    if (previous) {
+      for (const r of previous) add(r[0], r[1], r[2], r[3]);
+    } else {
+      for (let s = start; s <= end; s++) {
+        const p = DSP.interp(own, s * 1000, 10000), h = ownHdgAt(s);
+        if (p && h != null) add(s, p[0], p[1], h);
+      }
+    }
+    modelStart = start; modelEnd = end; H = rows; closestHull = mn;
     renderSetSummary(od, td, mn);
     lastGhostKey = ''; drawOtherStatic(); tick();
   }
-  function renderSetSummary(od = dims('o'), td = dims('t'), mn = null) {
-    if (!mn) { const ds = H.filter(r => r[4] != null); mn = ds.length ? ds.reduce((a, r) => r[4] < a[4] ? r : a) : null; }
+  function renderSetSummary(od = dims('o'), td = dims('t'), mn = closestHull) {
     rawText('setsum', (osel.value ? tr('otherSelected', { name: names[osel.value] || osel.value }) + (!otherTrack ? tr('otherNoSourceData')
       : ' · ' + tr(usedSource() === 'vdr' ? 'aisVdr' : 'aisGatehouse') + ($('fixed').checked && otherFixed ? tr('fixedPosition', { distance: otherFixed.sd.toFixed(1) }) : tr('interpolated'))) : tr('noOther')) +
       (!od ? ' | ' + tr('missingOwnDimensions') : '') + (osel.value && !td ? ' | ' + tr('missingOtherDimensions') : '') +
@@ -972,10 +1168,22 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   // CSV 中的本船航跡依日期分圖層（可比對歷史航次）
   if (S.csv && ownM && S.csv.tracks[ownM]) {
     const byDay = {};
-    for (const r of S.csv.tracks[ownM]) { const day = fmtDT(r[0]).slice(0, 10); (byDay[day] ||= []).push(r); }
+    // AIS CSV timestamps are integral milliseconds. Reuse the displayed
+    // day for each run, leaving pre-epoch dates to the original formatter.
+    let lastDay, points;
+    for (const r of S.csv.tracks[ownM]) {
+      const local = r[0] + TZ * 1000, day = local >= 0 ? Math.floor(local / 86400000) : NaN;
+      if (day !== lastDay) {
+        lastDay = day;
+        points = byDay[fmtDT(r[0]).slice(0, 10)] ||= [];
+      }
+      points.push(r);
+    }
     const winDay = fmtDT(W0).slice(0, 10), colors = ['#c084fc', '#60a5fa', '#f472b6', '#a3e635', '#fb923c'];
     let ci = 0;
-    for (const [day, pts] of Object.entries(byDay).sort()) {
+    // Each key is exactly ten code units. Default array sort would also
+    // turn all of the position arrays into strings on every comparison.
+    for (const [day, pts] of Object.entries(byDay).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) {
       const cur = day === winDay, col = cur ? '#ffe066' : colors[ci++ % colors.length], g = L.layerGroup();
       L.polyline(DSP.trackLines(pts.map((p) => [p[1], p[2]])), { color: col, weight: cur ? 3 : 2, opacity: 0.9 }).addTo(g);
       for (const p of pts) L.circleMarker([p[1], p[2]], { radius: 2, color: col, weight: 1 }).bindTooltip(() => esc(tr('map.positionTooltip', { time: day + ' ' + fmtDT(p[0]).slice(11), speed: p[3] ?? '—', heading: p[5] ?? '—' })).replace(/\n/g, '<br>')).addTo(g);
@@ -1107,7 +1315,13 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     const gi = +$('ghost').value, key = gi + ':' + Math.floor(t / (gi || 1));
     if (key !== lastGhostKey) {
       lastGhostKey = key; ghosts.clearLayers(); const tr = [];
-      for (const r of H) { if (r[0] > t) break; if (r[0] >= t - 900) tr.push([r[1], r[2]]); if (od && gi && r[0] >= t - 600 && r[0] % gi === 0) L.polygon(hullLL(r[1], r[2], r[3], od), { color: '#7fd6d6', weight: 1, fill: false, opacity: 0.8 }).addTo(ghosts); }
+      let lo = 0, hi = H.length;
+      while (lo < hi) { const m = (lo + hi) >> 1; if (H[m][0] < t - 900) lo = m + 1; else hi = m; }
+      for (let i = lo; i < H.length && H[i][0] <= t; i++) {
+        const r = H[i];
+        tr.push([r[1], r[2]]);
+        if (od && gi && r[0] >= t - 600 && r[0] % gi === 0) L.polygon(hullLL(r[1], r[2], r[3], od), { color: '#7fd6d6', weight: 1, fill: false, opacity: 0.8 }).addTo(ghosts);
+      }
       trail.setLatLngs(DSP.trackLines(tr));
     }
     if ($('follow').checked) map.panTo([p[0], p[1]], { animate: false });
@@ -1128,6 +1342,18 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   // Waveform look-ahead is limited to the visible rows/window. A new view
   // cancels obsolete analysis instead of queuing the whole recording.
   let waveformRequest = null;
+  let mediaFrame = null;
+  let statusChanged = false, gapsChanged = false;
+  // Combine paints for records finishing in the same frame and flush before
+  // reporting that the waveform is ready.
+  function flushMedia() {
+    if (mediaFrame === null) return;
+    cancelAnimationFrame(mediaFrame); mediaFrame = null;
+    if (statusChanged) renderDataStatus();
+    editor?.refreshMedia?.();
+    if (gapsChanged) drawSeekmap();
+    statusChanged = gapsChanged = false;
+  }
   function requestWaveforms(channels, start, end) {
     const names = [...new Set(channels)].filter(ch => CHS[ch]).sort();
     const a = Math.max(0, start), b = Math.min(DUR, end);
@@ -1136,7 +1362,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     if (waveformRequest?.key === key) return waveformRequest.promise;
     waveformRequest?.controller.abort();
     const controller = new AbortController();
-    const promise = store.ensureEnvelopes(names, a, b, { signal: controller.signal });
+    const promise = store.ensureEnvelopes(names, a, b, { signal: controller.signal }).finally(flushMedia);
     waveformRequest = { key, controller, promise };
     return promise;
   }
@@ -1149,29 +1375,64 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   $('seek').oninput = e => { au.currentTime = +e.target.value; playerControls(); };
   // 時間軸下的總覽：當地時鐘刻度、本聲道已打的句子（依核聽狀態上色）與缺段；點選即跳轉，滑過顯示時間。
   const seekAt = (e, node) => { const r = node.getBoundingClientRect(); return Math.max(0, Math.min(DUR, (e.clientX - r.left - SEEK_INSET) / Math.max(1, r.width - 2 * SEEK_INSET) * DUR)); };
+  // The overview has no playhead or audio bins. Most media refreshes and
+  // text edits leave all its marks alone. Cues can change in place during
+  // editing, so compare their actual positions/status, in drawing order.
+  let overview = null;
+  $('seekmap').addEventListener('contextlost', () => { overview = null; });
+  function sameOverview(w, h, dpr, gaps, cues, digital, events) {
+    const last = overview;
+    if (!last || w !== last.w || h !== last.h || dpr !== last.dpr || TZ !== last.zone || OFS !== last.offset ||
+        gaps.length !== last.gaps || cues.length !== last.cues || digital.length !== last.digital || events.length !== last.events) return false;
+    const v = last.values;
+    let i = 0;
+    for (const gap of gaps) if (gap[0] !== v[i++] || gap[1] !== v[i++]) return false;
+    for (const c of cues) if (c.start !== v[i++] || c.end !== v[i++] || c.st !== v[i++]) return false;
+    for (const ms of digital) if (ms !== v[i++]) return false;
+    for (const ms of events) if (ms !== v[i++]) return false;
+    return true;
+  }
   function drawSeekmap() {
     const node = $('seekmap'), w = node.clientWidth, h = node.clientHeight, dpr = window.devicePixelRatio || 1;
     if (!w || !h) return;
-    if (node.width !== Math.round(w * dpr)) node.width = Math.round(w * dpr);
-    if (node.height !== Math.round(h * dpr)) node.height = Math.round(h * dpr);
+    const gaps = CHS[sel.value]?.qa.gaps || [], cues = editor?.state()[sel.value] || [];
+    const digital = S.digitalMarks || [], events = S.eventMarks || [];
+    const width = Math.round(w * dpr), height = Math.round(h * dpr);
+    if (node.width === width && node.height === height && sameOverview(w, h, dpr, gaps, cues, digital, events)) return;
+    if (node.width !== width) node.width = width;
+    if (node.height !== height) node.height = height;
+    overview = null;
+    const values = [];
     const g = node.getContext('2d'), X = (t) => SEEK_INSET + Math.max(0, Math.min(1, t / DUR)) * (w - 2 * SEEK_INSET);
     g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
     g.fillStyle = '#e9edec';
-    for (const [a, b] of CHS[sel.value]?.qa.gaps || []) g.fillRect(X(a), 0, Math.max(1, X(b) - X(a)), h);
+    for (const [a, b] of gaps) {
+      values.push(a, b);
+      g.fillRect(X(a), 0, Math.max(1, X(b) - X(a)), h);
+    }
     g.strokeStyle = '#b8c4c1'; g.fillStyle = '#6b7c78'; g.font = '10px ui-monospace,Consolas,monospace'; g.textBaseline = 'bottom';
     for (const t of seekTicks(DUR, w, T0 + OFS + TZ).times) {
       const x = Math.round(X(t)) + 0.5;
       const label = fmtClock(T0 + OFS + t).slice(0, 5);
       g.beginPath(); g.moveTo(x, 7); g.lineTo(x, 11); g.stroke(); if (x + 2 + g.measureText(label).width <= w) g.fillText(label, x + 2, h);
     }
-    for (const c of editor?.state()[sel.value] || []) {
+    for (const c of cues) {
+      values.push(c.start, c.end, c.st);
       if (c.end < 0 || c.start >= DUR) continue;
       g.fillStyle = CUE_COLORS[c.st] || CUE_COLORS[0]; g.fillRect(X(c.start), 0, Math.max(3, X(c.end) - X(c.start)), 6);
     }
     g.fillStyle = '#d9480f'; // 數位輸入變化（FURUNO）
-    for (const ms of S.digitalMarks || []) g.fillRect(Math.round(X(ms / 1000 - T0 - OFS)) - 1, 6, 2, 6);
+    for (const ms of digital) {
+      values.push(ms);
+      g.fillRect(Math.round(X(ms / 1000 - T0 - OFS)) - 1, 6, 2, 6);
+    }
     g.fillStyle = '#7048e8'; // 車鐘、操舵模式、警報與事件
-    for (const ms of S.eventMarks || []) g.fillRect(Math.round(X(ms / 1000 - T0 - OFS)) - 1, 6, 2, 6);
+    for (const ms of events) {
+      values.push(ms);
+      g.fillRect(Math.round(X(ms / 1000 - T0 - OFS)) - 1, 6, 2, 6);
+    }
+    if (!g.isContextLost?.()) overview = { w, h, dpr, zone: TZ, offset: OFS, values,
+      gaps: gaps.length, cues: cues.length, digital: digital.length, events: events.length };
   }
   $('seekmap').onclick = (e) => { au.currentTime = seekAt(e, $('seekmap')); playerControls(); };
   $('seek').addEventListener('mousemove', (e) => { $('seek').title = fmtClock(T0 + OFS + seekAt(e, $('seek'))).slice(0, 8); });
@@ -1273,12 +1534,32 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
       + (!f.placeholder && !f.noTime ? ' · ' + esc(tr('radar.delay', { ms: Math.round(f.recv - f.time) })) : '');
   }
   // Cache blobs rather than display URLs. An evicted URL must never invalidate a visible frame.
+  const hlvPending = new Map();
+  function cancelStaleScreens(u, current, next) {
+    for (const [promise, { frame, key, controller }] of hlvPending) {
+      if (frame.member !== u.member || frame === current || frame === next) continue;
+      hlvPending.delete(promise);
+      if (radarBlobs.get(key) === promise) radarBlobs.delete(key);
+      controller.abort();
+    }
+  }
   function radarBlob(f) {
     const key = f.path + '|' + f.member + '|' + (f.picture ?? '');
     let p = radarBlobs.get(key);
     if (p) radarBlobs.delete(key);
     else {
-      p = f.vendor === 'hldb' ? VDRHldb.screenImage(f, sha256, hlvDecode) : f.vendor === 'jrc' ? VDR.screenImage(f, sha256) : f.vendor === 'dm100' ? VDRDm100.screenImage(f, sha256) : f.vendor === 'vee' ? VDRVee.screenImage(f, sha256) : VDRFuruno.radarImage(f, sha256);
+      if (f.vendor === 'hldb') {
+        const unit = radarUnits.findIndex(u => u.member === f.member);
+        hlvLane(unit, radarUnits.length).pool.warm();
+        const controller = new AbortController(), signal = controller.signal;
+        p = VDRHldb.screenImage(f, sha256, job => hlvDecode(job,
+          () => radarUnits[unit]?.shown === f, unit, radarUnits.length, signal), signal);
+        hlvPending.set(p, { frame: f, key, controller });
+        const done = () => hlvPending.delete(p);
+        p.then(done, done);
+      } else {
+        p = f.vendor === 'jrc' ? VDR.screenImage(f, sha256) : f.vendor === 'dm100' ? VDRDm100.screenImage(f, sha256) : f.vendor === 'vee' ? VDRVee.screenImage(f, sha256) : VDRFuruno.radarImage(f, sha256);
+      }
       p.catch(() => { if (radarBlobs.get(key) === p) radarBlobs.delete(key); });
     }
     radarBlobs.set(key, p);
@@ -1315,13 +1596,18 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   }
   async function showRadar(u, f, index) {
     clearRadar(u); u.shown = f; u.error = null;
+    const next = f && !au.paused ? u.frames[index + 1] : null;
+    cancelStaleScreens(u, f, next);
     if (!f) return;
     const token = u.token;
     try {
-      const pending = radarBlob(f), next = u.frames[index + 1];
-      if (next && !au.paused) radarBlob(next).catch(() => {});
+      const pending = radarBlob(f);
+      if (next && f.vendor !== 'hldb') radarBlob(next).catch(() => {});
       const blob = await pending;
       if (token !== u.token) return;
+      // Publish a read-ahead promise only when it can start. A new seek
+      // to that frame must never wait on an obsolete, uncancellable read.
+      if (next && f.vendor === 'hldb' && !au.paused) radarBlob(next).catch(() => {});
       u.url = URL.createObjectURL(blob);
       u.img.onerror = () => { if (token === u.token) radarFailed(u, uiError('radar.decode')); };
       u.img.src = u.url;
@@ -1337,7 +1623,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
       // A hidden thumbnail should neither prefetch the next record nor retain
       // an in-flight decode that can overwrite the frame after a later seek.
       if (radarOpen !== u && (!$('radarDetails').open || u.img.parentElement.hidden)) {
-        if (u.shown !== undefined) { clearRadar(u); u.shown = undefined; u.error = null; }
+        if (u.shown !== undefined) { clearRadar(u); cancelStaleScreens(u); u.shown = undefined; u.error = null; }
         continue;
       }
       const i = lastAtOrBefore(u.frames, ms, field), f = u.frames[i] || null;
@@ -1348,6 +1634,11 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
       if (radarOpen === u) showRadarBig();
     }
   }
+  window.addEventListener('pagehide', e => {
+    if (e.persisted) return;
+    for (const u of radarUnits) { clearRadar(u); cancelStaleScreens(u); }
+    radarBlobs.clear();
+  });
   function setRadarClock(value) {
     const field = value === 'recv' ? 'recv' : 'time';
     radarClock.value = field;
@@ -1362,8 +1653,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   $('radarGrid').textContent = ''; $('radarTabs').textContent = ''; $('radarTabs').hidden = true; $('radarDetails').hidden = $('digitalDetails').hidden = true;
   const radarFrames = S.extras?.radar.length ? S.extras.radar : S.screens?.frames || [];
   if (radarFrames.length) {
-    const by = new Map();
-    for (const f of radarFrames) (by.get(f.member) || by.set(f.member, []).get(f.member)).push(f);
+    const by = framesByMember(radarFrames);
     const grid = $('radarGrid'), jrc = radarFrames[0].vendor === 'jrc';
     // 有的 JRC 機型畫面沒附畫面時間，只能用 VDR 收到時間；JCY-1800／1850 只有存檔時間。說明依實際情況換。
     const noteKey = radarFrames.every((f) => f.legacy) ? 'screen.noteFile' : radarFrames.every((f) => f.noTime) ? 'screen.noteReceived' : 'screen.note';
@@ -1631,7 +1921,53 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   const rawAll = S.raw || [], rawOpen = new Set(), rawConf = new Map((S.streams?.config?.nmea || []).map((c) => [c.key, c]));
   let rawView = rawAll, rawLast = '', rawTimer = 0;
   const rawKey = (p) => p == null ? '' : typeof p + ':' + p;
-  const atOrBefore = (ts, ms) => { let lo = 0, hi = ts.length - 1, k = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (ts[m] <= ms) { k = m; lo = m + 1; } else hi = m - 1; } return k; };
+  const rawCount = g => (g.order || g.t).length;
+  const rawIndex = (g, k) => g.order ? g.order[k] : k;
+  function atOrBefore(g, ms) {
+    let lo = 0, hi = rawCount(g);
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (g.t[rawIndex(g, mid)] <= ms) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo - 1;
+  }
+  // Source groups are immutable after loading. Refining a literal search
+  // only needs the previous hits, in their original order. Keep offsets
+  // instead of copying millions of timestamps and sentence references.
+  const rawAscii = new WeakMap(), nonAscii = /[^\x00-\x7f]/;
+  let rawQuery = '', rawRevision = 0;
+  async function searchRaw(revision) {
+    const q = $('rawFilter').value.trim().toUpperCase();
+    const groups = q.includes(rawQuery) ? rawView : rawAll;
+    let result = rawAll;
+    if (q && q !== rawQuery) {
+      result = [];
+      // Ignore-case matching agrees with uppercase substring matching for
+      // ASCII. Keep the original operation for Unicode (e.g. ß -> SS).
+      const literal = q.length <= 128 && !nonAscii.test(q) && RegExp.escape ? new RegExp(RegExp.escape(q), 'i') : null;
+      let due = performance.now() + 8;
+      for (const g of groups) {
+        const size = rawCount(g), matches = new Uint32Array(size);
+        const known = rawAscii.get(g.s), check = literal && known === undefined && !g.order;
+        let ascii = check || known, count = 0;
+        for (let k = 0; k < size; k++) {
+          const j = rawIndex(g, k), s = g.s[j];
+          if (check && ascii && nonAscii.test(s)) ascii = false;
+          if (literal && ascii ? literal.test(s) : s.toUpperCase().includes(q)) matches[count++] = j;
+          if (!(k & 4095) && performance.now() >= due) {
+            await VDRProject.yieldTask();
+            if (revision !== rawRevision) return;
+            due = performance.now() + 8;
+          }
+        }
+        if (check) rawAscii.set(g.s, ascii);
+        if (count) result.push(count === size ? g : { port: g.port, s: g.s, t: g.t, order: matches.subarray(0, count) });
+      }
+    } else if (q) result = rawView;
+    rawView = result; rawQuery = q;
+    rawLast = ''; rawTick(tNow());
+  }
   const clockMs = (ms) => fmtClock(Math.floor(ms / 1000)).slice(0, 8) + '.' + String(Math.floor(((ms % 1000) + 1000) % 1000)).padStart(3, '0');
   const timeLink = (ms, label) => ms >= reviewStart() && ms < reviewEnd()
     ? '<button type="button" class="etime" data-t="' + ms + '">' + esc(label) + '</button>'
@@ -1640,13 +1976,17 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   function rawBody(ms) {
     if (!rawView.length) return '<tr><td colspan="3" class="note">' + esc(tr('raw.noMatch', { filter: $('rawFilter').value.trim() })) + '</td></tr>';
     return rawView.map((g) => {
-      const k = rawKey(g.port), i = atOrBefore(g.t, ms), open = rawOpen.has(k), c = rawConf.get(String(g.port)), age = i >= 0 ? Math.round((ms - g.t[i]) / 1000) : 0;
+      const k = rawKey(g.port), pos = atOrBefore(g, ms), open = rawOpen.has(k), c = rawConf.get(String(g.port));
+      const i = pos < 0 ? -1 : rawIndex(g, pos), age = i >= 0 ? Math.round((ms - g.t[i]) / 1000) : 0;
       let h = '<tr data-k="' + esc(k) + '"><td><button type="button" class="rawtoggle" aria-expanded="' + open + '" title="' + esc(tr(open ? 'raw.collapse' : 'raw.expand')) + '">' + (open ? '▾' : '▸') + '</button> ' + esc(sourceLabel(g.port))
         + (c ? '<div class="note">' + esc(confText(c)) + '</div>' : '') + '</td><td>'
         + (i >= 0 ? rawLine(g, i) + (age > 10 ? '<div class="note">' + esc(tr('conn.age', { seconds: age })) + '</div>' : '') : '—') + '</td><td class="raw">' + (i >= 0 ? esc(g.s[i]) : '—') + '</td></tr>';
       if (open) {
         const items = [];
-        for (let j = Math.max(0, i - 10); j < Math.min(g.t.length, i + 6); j++) items.push('<li' + (j === i ? ' class="cur"' : '') + '>' + rawLine(g, j) + ' <span class="raw">' + esc(g.s[j]) + '</span></li>');
+        for (let p = Math.max(0, pos - 10); p < Math.min(rawCount(g), pos + 6); p++) {
+          const j = rawIndex(g, p);
+          items.push('<li' + (j === i ? ' class="cur"' : '') + '>' + rawLine(g, j) + ' <span class="raw">' + esc(g.s[j]) + '</span></li>');
+        }
         h += '<tr class="rawctx"><td></td><td colspan="2"><ul>' + items.join('') + '</ul></td></tr>';
       }
       return h;
@@ -1668,10 +2008,11 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
       if (toggle) { const k = toggle.closest('tr').dataset.k; if (!rawOpen.delete(k)) rawOpen.add(k); rawLast = ''; rawTick(tNow()); return; }
       const b = e.target.closest('[data-t]'); if (b) seekReport(+b.dataset.t);
     };
-    $('rawFilter').oninput = () => { clearTimeout(rawTimer); rawTimer = setTimeout(() => {
-      const q = $('rawFilter').value.trim().toUpperCase();
-      rawView = !q ? rawAll : rawAll.map((g) => { const t = [], x = []; g.s.forEach((v, j) => { if (v.toUpperCase().includes(q)) { t.push(g.t[j]); x.push(v); } }); return { port: g.port, t, s: x }; }).filter((g) => g.t.length);
-      rawLast = ''; rawTick(tNow()); }, 200); };
+    $('rawFilter').oninput = () => {
+      clearTimeout(rawTimer);
+      const revision = ++rawRevision;
+      rawTimer = setTimeout(() => searchRaw(revision), 200);
+    };
     $('rawDetails').ontoggle = () => { rawLast = ''; rawTick(tNow()); };
   }
   $('rawDetails').hidden = !rawAll.length;
@@ -1697,7 +2038,15 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     return 'MIC ' + n + named([ch, x && x.enabled !== false ? [x.location, x.comment].filter(Boolean).join(' ') : ''].filter(Boolean).join('・'));
   };
   const inputConf = (n) => (S.streams?.config?.nmea || []).find((c) => c.port === n) || null;
-  const screenFrame = (unit) => (S.screens?.frames || []).find((f) => f.member === unit) || null;
+  // The event captions and stream list use the first frame in input order,
+  // independent of the time/receive sort chosen in the screen viewer.
+  const screenFrameInfo = new Map();
+  for (const f of S.screens?.frames || []) {
+    const info = screenFrameInfo.get(f.member);
+    if (info) info.count++;
+    else screenFrameInfo.set(f.member, { first: f, count: 1 });
+  }
+  const screenFrame = unit => screenFrameInfo.get(unit)?.first || null;
   const jrcSubject = (m) => m.kind === 'micTest' ? tr('jrclog.micTest', { mic: micName(m.number) })
     : m.kind === 'screen' ? tr('jrclog.screen', { unit: m.unit, name: named(screenFrame(m.unit) ? screenLabel(screenFrame(m.unit)) : '') })
     : m.kind === 'alert' ? (m.subject === 'mic' ? tr('jrclog.alert.mic', { mic: micName(m.number) })
@@ -1800,9 +2149,9 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     steer: (s) => coded('mode', s.mode) || '—',
     etl: (s) => [coded('lever', s.lever), coded('sub', s.sub)].filter(Boolean).join(tr('conn.sep')) || '—',
     vdr: (s) => s.state || '—' };
-  function eventCells(e) {
+  function eventCells(e, zone = TZ) {
     const join = (...xs) => xs.filter(Boolean).join(' ');
-    if (e.kind === 'eve' || e.kind === 'txt') return [tr('event.kind.' + e.kind) + ' ' + sourceOf(e), join(e.tag, e.text), e.count > 1 ? tr('event.repeated', { count: e.count, until: fmtDT(e.last) }) : ''];
+    if (e.kind === 'eve' || e.kind === 'txt') return [tr('event.kind.' + e.kind) + ' ' + sourceOf(e), join(e.tag, e.text), e.count > 1 ? tr('event.repeated', { count: e.count, until: fmtDTAt(e.last, zone) }) : ''];
     let item, content;
     if (e.kind === 'etl') { item = tr('conn.row.telegraph') + ' ' + sourceOf(e); content = [tr(e.order === 'O' ? 'event.order' : 'event.answer'), coded('loc', e.loc), e.engine ? tr('conn.engine', { number: e.engine }) : ''].filter(Boolean).join(tr('conn.sep')); }
     else if (e.kind === 'steer') { item = tr('conn.row.steer'); content = sourceOf(e); }
@@ -1823,16 +2172,25 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   const CUE_STATUS = ['unreviewed', 'reviewed', 'partial', 'unclear'];
   const seqOff = new Set((() => { try { return JSON.parse(localStorage.getItem('vdrreview:seqOff') || '[]'); } catch (e) { return []; } })().filter((g) => SEQ_GROUPS.includes(g)));
   let seqRows = [], seqShown = [], seqCur = -2, seqTimer = 0, seqUser = 0, seqAuto = 0;
+  // Recorder and digital records only change on a new review window.
+  // Their cells remain live so a language change still translates them.
+  let recordingRows;
   function buildSeq() {
-    const rows = eventRows.map(e => {
-      const alarm = e.kind === 'vdr';
-      const source = alarm ? ['FURUNO', e.id, e.instance].filter(Boolean).join(' ')
-        : sourceOf({ talker: (e.talker || '') + (e.kind === 'steer' ? 'HTD' : e.kind.toUpperCase()), port: e.port });
-      return { t: e.t, group: seqGroup(e.kind), origin: alarm ? 'furunoAlarm' : 'nmea', source, cells: () => eventCells(e) };
-    });
-    for (const r of jrcRows) rows.push({ ...r, group: 'vdrlog' });
-    if (digitalText) for (const r of digitalRows) rows.push({ t: r.time, group: 'digital', origin: 'digital',
-      source: 'Digital ' + r.id, cells: () => digitalText(r) });
+    if (!recordingRows || recordingRows.events !== eventRows || recordingRows.jrc !== jrcRows ||
+        recordingRows.digital !== digitalRows || recordingRows.digitalText !== digitalText) {
+      const rows = eventRows.map(e => {
+        const alarm = e.kind === 'vdr';
+        const source = alarm ? ['FURUNO', e.id, e.instance].filter(Boolean).join(' ')
+          : sourceOf({ talker: (e.talker || '') + (e.kind === 'steer' ? 'HTD' : e.kind.toUpperCase()), port: e.port });
+        return { t: e.t, group: seqGroup(e.kind), origin: alarm ? 'furunoAlarm' : 'nmea', source, cells: zone => eventCells(e, zone) };
+      });
+      for (const r of jrcRows) rows.push({ ...r, group: 'vdrlog' });
+      if (digitalText) for (const r of digitalRows) rows.push({ t: r.time, group: 'digital', origin: 'digital',
+        source: 'Digital ' + r.id, cells: () => digitalText(r) });
+      recordingRows = { events: eventRows, jrc: jrcRows, digital: digitalRows, digitalText,
+        rows: rows.filter(r => Number.isFinite(r.t)).sort((a, b) => a.t - b.t) };
+    }
+    const rows = [];
     const cues = editor?.state() || {};
     for (const ch of Object.keys(cues).sort()) for (const c of cues[ch] || []) {
       if (!c.text && !c.spk) continue;
@@ -1841,9 +2199,18 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     }
     for (const [, , label, note] of markers) rows.push({ t: Math.round(note.t), recordingMs: note.recordingMs,
       group: 'note', origin: note.recordingMs == null ? 'fixedNote' : 'audioNote', line: note.line, cells: () => [tr('seq.noteItem'), label, ''] });
-    return rows.filter((r) => Number.isFinite(r.t)).sort((a, b) => a.t - b.t);
+    const base = recordingRows.rows, added = rows.filter(r => Number.isFinite(r.t)).sort((a, b) => a.t - b.t);
+    // Keep the original stable order on a tie. Recorder rows precede
+    // transcripts, which in turn precede notes at the same millisecond.
+    if (!added.length) return base;
+    if (!base.length) return added;
+    const result = new Array(base.length + added.length);
+    let i = 0, j = 0;
+    for (let k = 0; k < result.length; k++)
+      result[k] = j === added.length || (i < base.length && base[i].t <= added[j].t) ? base[i++] : added[j++];
+    return result;
   }
-  const seqCells = (r) => { const c = r.cells(); return c.length > 3 ? c : [c[0], [c[1], c[2]].filter(Boolean).join(' '), '', '']; };
+  const seqCells = (r, zone) => { const c = r.cells(zone); return c.length > 3 ? c : [c[0], [c[1], c[2]].filter(Boolean).join(' '), '', '']; };
   const counts = new Map();
   function filterSeq() {
     seqShown = seqOff.size ? seqRows.filter(r => !seqOff.has(r.group)) : seqRows;
@@ -1892,33 +2259,76 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
       seqAuto = Date.now(); wrap.scrollTop = Math.max(0, row.offsetTop - wrap.clientHeight / 3);
     }
   }
-  function sequenceCsv(rows) {
+  function sequenceCsv(rows, defer = false) {
     // Only numeric offsets are emitted as signed numbers. All text, including
     // the correction basis and source names, must be safe to open in Excel.
     const q = v => {
-      let x = String(v ?? '');
+      if (v === '' || v == null) return '""';
+      let x = String(v);
       if (!Number.isFinite(v) && /^\s*[=+@-]/.test(x)) x = "'" + x;
-      return '"' + x.replace(/"/g, '""') + '"';
+      return '"' + (x.includes('"') ? x.replace(/"/g, '""') : x) + '"';
     };
     const line = values => values.map(q).join(',');
     const lines = [line([tr('seq.col.dateTime', { zone: (TZ >= 0 ? '+' : '') + TZ / 3600 }), tr('seq.col.group'),
       tr('event.col.item'), tr('event.col.content'), tr('seq.col.from'), tr('seq.col.to'), tr('seq.col.utc'),
       tr('seq.col.recordingUtc'), tr('seq.col.origin'), tr('seq.col.source'), tr('seq.col.offset'), tr('seq.col.basis')])];
-    for (const r of rows) {
-      const c = seqCells(r), anchored = Number.isFinite(r.recordingMs);
-      lines.push(line([fmtDT(r.t), tr('seq.group.' + r.group), c[0], c[1], c[2].replace(/\s*→\s*$/, ''), c[3],
-        new Date(r.t).toISOString(), anchored ? new Date(r.recordingMs).toISOString() : '', tr('seq.origin.' + r.origin),
-        r.line ? tr('seq.noteLine', { line: r.line }) : r.source, anchored ? OFS : '', anchored ? OFS_BASIS : '']));
+    // Scope translated and CSV-quoted constants to this export. A later
+    // file can use a different locale or clock correction.
+    const groups = new Map(), origins = new Map();
+    function label(cache, prefix, key) {
+      let value = cache.get(key);
+      if (value === undefined) { value = q(tr(prefix + key)); cache.set(key, value); }
+      return value;
     }
-    return lines.join('\r\n');
+    const correction = q(OFS) + ',' + q(OFS_BASIS);
+    // Freeze editable cues and JRC boot summaries before yielding. Later
+    // batches read only recording rows, with the captured time zone and
+    // message locale. Keep invalid-date errors at the
+    // original call site, before a bundle starts any audio work.
+    const split = defer && rows.length >= 1024 && !rows.some(r =>
+      Math.abs(r.t) > 8640000000000000 || (Number.isFinite(r.recordingMs) && Math.abs(r.recordingMs) > 8640000000000000));
+    const fixed = split && rows.map(r => r.group === 'cue' || r.group === 'vdrlog' ? seqCells(r) : null);
+    const zone = TZ;
+    let time = NaN, utc, local;
+    function append(from, end) {
+      for (let i = from; i < end; i++) {
+        const r = rows[i], c = (fixed && fixed[i]) || seqCells(r, zone), anchored = Number.isFinite(r.recordingMs);
+        if (r.t !== time) {
+          time = r.t; utc = new Date(time).toISOString(); local = q(split ? fmtDTAt(time, zone) : fmtDT(time));
+        }
+        const audio = !anchored ? '' : r.t === r.recordingMs ? utc : new Date(r.recordingMs).toISOString();
+        lines.push([local, label(groups, 'seq.group.', r.group), q(c[0]), q(c[1]), q(c[2].replace(/\s*→\s*$/, '')), q(c[3]),
+          q(utc), q(audio), label(origins, 'seq.origin.', r.origin), q(r.line ? tr('seq.noteLine', { line: r.line }) : r.source),
+          anchored ? correction : '"",""'].join(','));
+      }
+    }
+    if (!split) { append(0, rows.length); return lines.join('\r\n'); }
+    const locale = VDRI18n.getLocale();
+    return async (check = VDRProject.yieldTask, asFile = false) => {
+      const chunks = [];
+      let due = performance.now() + 7;
+      for (let i = 0; i < rows.length; i += 256) {
+        const end = Math.min(rows.length, i + 256);
+        VDRI18n.withMessageLocale(locale, () => append(i, end));
+        if (asFile) {
+          // Encode between rows. The first chunk includes the BOM and header.
+          chunks.push(new Blob([(i ? '\r\n' : '\uFEFF') + lines.join('\r\n')]));
+          lines.length = 0;
+        }
+        if (end < rows.length && performance.now() >= due) { await check(); due = performance.now() + 7; }
+      }
+      return asFile ? new Blob(chunks, { type: 'text/csv' }) : lines.join('\r\n');
+    };
   }
-  function investigationEventsCsv() {
+  function investigationEventsCsv(defer = false) {
     // Capture edits immediately, even during the UI debounce. Do not mutate
     // filters, pagination or playback position when creating a handoff.
-    return sequenceCsv(buildSeq());
+    return sequenceCsv(buildSeq(), defer);
   }
   function exportSeq() {
-    download(NAME + tr('seq.csvSuffix'), new Blob(['\uFEFF' + sequenceCsv(seqShown)], { type: 'text/csv' }));
+    const name = NAME + tr('seq.csvSuffix'), csv = sequenceCsv(seqShown, true);
+    if (typeof csv === 'function') return csv(VDRProject.yieldTask, true).then(file => download(name, file));
+    download(name, new Blob(['\uFEFF' + csv], { type: 'text/csv' }));
   }
   $('eventList').onclick = (e) => {
     if (e.target.closest('#seqCsv')) { clearTimeout(seqTimer); renderSeq(); exportSeq(); return; }
@@ -1949,22 +2359,22 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   const hasStw = nav.series.some((o) => o.stw != null), shipConning = conningRows.filter((row) => /^(rudder|steer|telegraph|rpm)/.test(row.key));
   const dm = (v, pos, neg, width) => { let a = Math.abs(v), d = Math.floor(a), m = Math.round((a - d) * 60000) / 1000; if (m >= 60) { d++; m = 0; }
     return String(d).padStart(width, '0') + '°' + m.toFixed(3).padStart(6, '0') + '′' + (v < 0 ? neg : pos); };
-  function shipItems(t) {
+  function shipItems(t, labels = true) {
     const ms = queryMs(t);
     const point = ownReports[lastT(ownReports, ms)];
     const p = point && ms - point.t <= 10000 ? point : null;
-    const items = [['pos', tr('now.position'), p ? dm(p.lat, 'N', 'S', 2) + ' ' + dm(p.lon, 'E', 'W', 3) : '—', p]];
+    const items = [['pos', labels && tr('now.position'), p ? dm(p.lat, 'N', 'S', 2) + ' ' + dm(p.lon, 'E', 'W', 3) : '—', p]];
     for (const k of ['hdg', 'cog', 'sog', ...(hasStw ? ['stw'] : [])]) {
       const r = VDR.navSampleAt(nav, k, ms);
-      items.push([k, k.toUpperCase(), r ? r.value.toFixed(1) + (k === 'hdg' || k === 'cog' ? '°' : ' kn') : '—', r]);
+      items.push([k, labels && k.toUpperCase(), r ? r.value.toFixed(1) + (k === 'hdg' || k === 'cog' ? '°' : ' kn') : '—', r]);
     }
     for (const row of shipConning) {
       const x = conningValue(row, ms);
-      items.push([row.key, row.label(), x ? [x.text, x.age].filter(Boolean).join(' ') : '—', x?.report]);
+      items.push([row.key, labels && row.label(), x ? [x.text, x.age].filter(Boolean).join(' ') : '—', x?.report]);
     }
     if (alertSteps.length) {
       const i = lastT(alertSteps, ms), a = i >= 0 ? alertSteps[i] : { n: 0, stale: 0 };
-      items.push(['alerts', tr('now.alerts'), String(a.n) + (a.stale ? tr('now.alertsStale', { count: a.stale, minutes: VDR.ALERT_STALE_MS / 60000 }) : '')]);
+      items.push(['alerts', labels && tr('now.alerts'), String(a.n) + (a.stale ? tr('now.alertsStale', { count: a.stale, minutes: VDR.ALERT_STALE_MS / 60000 }) : '')]);
     }
     return items;
   }
@@ -1973,8 +2383,27 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     if ('answer' in report && !('t' in report)) return tr('conn.orderAnswer', {
       order: reportInfo(report.order, t) || '—', answer: reportInfo(report.answer, t) || '—'
     });
-    const source = [report.port != null ? sourceLabel(report.port) : '', report.tag || report.talker].filter(Boolean).join(' ');
-    return [source, new Date(report.t).toISOString(), ((queryMs(t) - report.t) / 1000).toFixed(3) + ' s'].filter(Boolean).join(' · ');
+    const port = report.port != null ? sourceLabel(report.port) : '', tag = report.tag || report.talker;
+    const source = port && tag ? port + ' ' + tag : port || tag;
+    const details = reportStamp(report.t) + ' · ' + ((queryMs(t) - report.t) / 1000).toFixed(3) + ' s';
+    return source ? source + ' · ' + details : details;
+  }
+  // Keep the native calendar and year format. Within one UTC day,
+  // finish the stamp using only integral milliseconds (TimeClip).
+  const reportPairs = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0'));
+  const reportFractions = Array.from({ length: 1000 }, (_, i) => '.' + String(i).padStart(3, '0') + 'Z');
+  let stampDay, stampDate;
+  function reportStamp(ms) {
+    if (!Number.isFinite(ms) || Math.abs(ms) > 8640000000000000) return new Date(ms).toISOString();
+    const whole = Math.trunc(ms);
+    let time = whole % 86400000;
+    if (time < 0) time += 86400000;
+    if (stampDay !== whole - time) {
+      stampDate = new Date(whole).toISOString().slice(0, -13);
+      stampDay = whole - time;
+    }
+    return stampDate + reportPairs[Math.floor(time / 3600000)] + ':' + reportPairs[Math.floor(time / 60000) % 60] +
+      ':' + reportPairs[Math.floor(time / 1000) % 60] + reportFractions[time % 1000];
   }
   let shipLast = '';
   function shipTick(t) {
@@ -2099,7 +2528,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
       const list = (items, line) => items.length ? '<details><summary class="note">' + esc(tr('streams.showItems', { count: items.length })) + '</summary><ul>' + items.slice(0, 500).map(i => '<li>' + line(i) + '</li>').join('') + '</ul></details>' : '';
       const members = fu ? Object.entries(fu.members || {}).sort((a, b) => a[0].localeCompare(b[0])) : [];
       const ex = S.extras, radarErrors = ex ? ex.errors.filter(e => e.kind === 'radar') : [], sc = S.screens;
-      const screenUnits = sc ? [...sc.frames.reduce((m, f) => m.set(f.member, [...(m.get(f.member) || []), f]), new Map())].sort((a, b) => a[0].localeCompare(b[0])) : [];
+      const screenUnits = sc ? [...screenFrameInfo].sort((a, b) => a[0].localeCompare(b[0])) : [];
       const usedMember = (n) => /^audio\d+$/.test(n) ? (Object.values(S.cls.channelInfo || {}).some(c => c.member === n) ? 'audio' : 'inactive') : n === 'serial' ? 'serial' : n === 'configure' ? 'configure'
         : /^radar\d+(?:_\d+)?$/.test(n) && ex?.radar.some(f => f.member === n) ? 'radar' : n === 'sporadic' && ex?.sporadicRead ? 'sporadic' : null;
       const other = new Map();
@@ -2135,8 +2564,8 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
           + (radarErrors.length ? '<p class="warn">' + esc(tr('streams.radarErrors', { count: radarErrors.length, message: errorText(radarErrors[0].error) })) + '</p>' : '')
           + (ex?.unverified ? '<p class="warn">' + esc(tr('streams.unverified', { count: ex.unverified })) + '</p>' : '')
           + '<p class="note">' + esc(tr('streams.hiddenConfig')) + '</p>' + (fu.layout === 'split' ? '<p class="note">' + esc(tr('streams.splitPorts')) + '</p>' : '') : '')
-        + (sc ? '<h3>' + esc(tr('streams.screens', { count: screenUnits.length })) + '</h3><p>' + screenUnits.map(([member, frames]) => esc(tr('streams.screenUnit',
-            { label: screenLabel(frames[0]), source: [member, frames[0].source].filter(Boolean).join('・'), count: frames.length }))).join('、') + '</p>'
+        + (sc ? '<h3>' + esc(tr('streams.screens', { count: screenUnits.length })) + '</h3><p>' + screenUnits.map(([member, { first, count }]) => esc(tr('streams.screenUnit',
+            { label: screenLabel(first), source: [member, first.source].filter(Boolean).join('・'), count }))).join('、') + '</p>'
           + (sc.reused ? '<p class="note">' + esc(tr('streams.screensReused', { count: sc.reused, total: sc.files })) + '</p>' : '')
           + (sc.errors.length ? '<p class="warn">' + esc(tr('streams.radarErrors', { count: sc.errors.length, message: errorText(sc.errors[0].error) })) + '</p>' : '') : '')
         + (other.size ? '<h3>' + esc(tr('streams.otherFiles')) + '</h3><p>' + [...other].sort((a, b) => b[1] - a[1]).slice(0, 20).map(([k, n]) => esc(tr('streams.otherFolder', { folder: k, count: n }))).join('、') + '</p>'
@@ -2307,19 +2736,18 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     if (enhanced && endUTC - startUTC > 120000) throw uiError('exportEnhancedLimit');
     clearArchive(); exportBusy = true; au.pause();
     const history = exportHistory, cancel = $('exportCancel');
-    let cancelled = false;
+    let cancelled = false, outStore, wav;
     const check = () => { if (cancelled) throw uiError('exportCancelled'); };
     cancel.hidden = false;
-    cancel.onclick = () => { cancelled = true; cancel.disabled = true; text('exportstatus', 'exportCancelling'); };
+    cancel.onclick = () => { cancelled = true; wav?.close(); cancel.disabled = true; text('exportstatus', 'exportCancelling'); };
     const buttons = [$('exportRange'), $('exportWhole'), $('exWav'), $('exBundle'), $('packNow')];
     buttons.forEach(b => { b.disabled = true; });
-    let outStore;
     try {
       // A long export may outlive a change to the displayed clock or the AIS selection.
       const offset = OFS, basis = OFS_BASIS, snapshot = manifest(ch, startUTC, endUTC);
       outStore = VDRStream.createStore({ audio: { [ch]: S.cls.audio[ch] }, W0: startUTC, W1: endUTC,
         // HLD-B decodes a whole 5-minute file at a time (about 13 MB at 22.05 kHz); keep one so each file is decoded once.
-        decodeG726: decodeChannel, collectEnvelopes: false,
+        decodeAudio: decodeChannel, collectEnvelopes: false,
         maxCacheBytes: Math.max(4 * 1024 * 1024, ...S.cls.audio[ch].filter((f) => f.codec === 'ogg' || f.codec === 'mp2' || f.codec === 'speex').map((f) => 2 * f.samples)) });
       const c = outStore.channels[ch];
       if (!c) throw uiError('exportNoAudio');
@@ -2327,8 +2755,9 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
       let processing = { kind: 'decoded_original', gain: 1 };
       const processingChunks = [];
       if (total * 2 + 44 >= 0xffffffff) throw uiError('exportWavLimit');
-      const wav = VDRProject.createWavBuilder();
+      wav = VDRProject.createWavBuilder({ background: total * 2 > 4 * 1024 * 1024 });
       wav.append(DSP.wavHeader(total, rate));
+      let hashing;
       text('exportstatus', 'exportProgress', { channel: ch, percent: 0 });
       for (let i = 0; i < total; i += rate * 60) {
         check();
@@ -2341,11 +2770,15 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
           pcm = clip.pcm; processingChunks.push({ start: i, end: stop, processing: clip.processing });
         }
         if (pcm.length !== stop - i) throw uiError('exportSampleMismatch');
-        wav.append(pcm);
+        // Verify the preceding immutable part in parallel with just this
+        // read. Do not queue a growing backlog of decoded minutes.
+        if (hashing) { await hashing; check(); }
+        hashing = wav.append(pcm);
         text('exportstatus', 'exportProgress', { channel: ch, percent: Math.round(stop / total * 100) });
-        await new Promise(resolve => setTimeout(resolve, 0));
+        await VDRProject.yieldTask();
       }
       check();
+      if (hashing) { await hashing; check(); }
       const actual = outStore.exportCoverage(ch);
       if (!actual.covered_samples) throw uiError('exportNoAudio');
       if (actual.covered_samples + actual.zero_filled_samples !== total) throw uiError('exportSampleMismatch');
@@ -2367,14 +2800,14 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
       // Give the browser a chance to dispatch a pending cancel click before
       // a synchronous ZIP assembly hands the file to the download manager.
       await deliver(entries, async () => {
-        await new Promise(resolve => setTimeout(resolve, 0));
+        await VDRProject.yieldTask();
         check();
       }, receipt);
       // Importing another case during packaging must not append to its history.
       if (history === exportHistory) { exportHistory = [...history, alignment].slice(-100); saveExtra(); }
       text('exportstatus', 'exportReady');
     } finally {
-      outStore?.destroy(); exportBusy = false;
+      wav?.close(); outStore?.destroy(); exportBusy = false;
       cancel.hidden = true; cancel.disabled = false; cancel.onclick = null;
       buttons.forEach(b => { b.disabled = false; });
     }
@@ -2387,9 +2820,12 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
       return [...items.map(x => tr('now.csvHeader', { label: x[1] })),
         ...items.filter(x => x[0] !== 'alerts').map(x => tr('now.csvSource', { label: x[1] }))];
     },
-    at: start => {
-      const t = T0 + start + OFS, items = shipItems(t);
-      return [...items.map(x => x[2]), ...items.filter(x => x[0] !== 'alerts').map(x => reportInfo(x[3], t) || '—')];
+    at: start => shipState.atOffset(start, OFS),
+    atOffset: (start, offset) => {
+      const t = T0 + start + offset, items = shipItems(t, false);
+      const values = items.map(x => x[2]);
+      for (const x of items) if (x[0] !== 'alerts') values.push(reportInfo(x[3], t) || '—');
+      return values;
     }
   };
   async function downloadAudio(ch, start, end, enhanced = false, deliver) {
@@ -2422,28 +2858,46 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   // channel. Unknown/missing samples break candidates instead of implying quiet.
   const VHF = {}, ENV = {};
   for (const [k, c] of Object.entries(CHS)) ENV[k] = c.env;
-  function refreshActivity(ch) {
+  function refreshActivity(ch, changed) {
     for (const k of ch ? [ch] : Object.keys(CHS)) {
       const c = CHS[k];
-      if (c) VHF[k] = DSP.segments(c.env, 64, 1.5, 0.5, c.envKnown);
+      if (c) VHF[k] = c.decoder?.length === 0 ? [] : DSP.segments(c.env, 64, 1.5, 0.5, c.envKnown, VHF[k], changed);
     }
   }
   refreshActivity();
   parseEvents(); otherChanged(); recalc();
   renderDataStatus(); renderStreams();
   const coverageInfo = {};
-  const updateCoverage = () => { for (const [k, c] of Object.entries(CHS)) coverageInfo[k] = { gaps_s: c.qa.gaps, overlaps_s: c.qa.overlaps, rejected_files: c.qa.bad.length, pending_records: c.qa.pending_records, indexed_only: c.qa.indexedOnly }; };
+  function updateCoverage(ch) {
+    for (const k of ch ? [ch] : Object.keys(CHS)) {
+      const qa = CHS[k].qa;
+      coverageInfo[k] = { gaps_s: qa.gaps, overlaps_s: qa.overlaps, rejected_files: qa.bad.length,
+        pending_records: qa.pending_records, indexed_only: qa.indexedOnly };
+    }
+  }
   updateCoverage();
   activeEditor?.disposeI18n?.();
   $('changeSource').onclick = () => {
     if (editor?.dirty() && !confirm(tr(editor.caching() ? 'changeSourceUnsaved' : 'changeSourceLost'))) return;
     editor?.leave(); location.reload();
   };
-  activeEditor = editor = Editor.init({ au, sel, channels: Object.keys(CHS), T0, LT: TZ, ENV, ENVR: DSP.ENV_RATE, VHF, KEY, NAME,
+  activeEditor = editor = Editor.init({ au, sel, channels: Object.keys(CHS), T0, LT: TZ, ENV, ENVR: DSP.ENV_RATE, VHF, KEY, NAME, orderedIntervals: true,
     investigationEventsCsv, unresolvedNotes: () => noteWindow().unresolved,
     recordingId: S.identity, bundleEntries, downloadArchive, exportClip, wav: (ch) => CHS[ch], extra, defaultExtra, exportWav, exports: () => exportHistory, forgetLocal: async () => { await VDRLocal.forgetRecording(S.identity); await renderRecent(); }, ofs: () => OFS, legacy, dur: DUR, gaps: (ch) => (CHS[ch] ? CHS[ch].qa.gaps : []), pending: ch => CHS[ch]?.qa.pending_records || 0, envKnown: ch => CHS[ch]?.envKnown, coverage: coverageInfo,
     requestWaveforms, channelLabels: ch => chLabel(ch), shipState, channelDetails: ch => [chPlaces(ch), CHS[ch]?.rate ? tr('channel.rateOnly', { rate: CHS[ch].rate / 1000 }) : ''].filter(Boolean).join(tr('channel.listSep')), onChange: () => { drawSeekmap(); queueSeq(); } });
-  S.refresh = ch => { updateCoverage(); renderDataStatus(); refreshActivity(ch); if (editor?.refreshMedia) editor.refreshMedia(); drawSeekmap(); };
+  // Keep the activity bands and exportable coverage synchronous.
+  S.refresh = (ch, changed) => {
+    // The status describes only the selected channel. Of the audio data,
+    // only its gaps affect the overview. refreshQA replaces the gap array
+    // when boundaries change. Selection and cue edits redraw independently.
+    if (ch === sel.value) {
+      statusChanged = true;
+      if (coverageInfo[ch].gaps_s !== CHS[ch].qa.gaps) gapsChanged = true;
+    }
+    updateCoverage(ch);
+    if (changed) refreshActivity(ch, changed);
+    if (mediaFrame === null) mediaFrame = requestAnimationFrame(flushMedia);
+  };
   await au.ready;
   renderDataStatus(); tick(); drawSeekmap(); queuePanelFit(); queueSeq();
   const refreshMainLanguage = () => {

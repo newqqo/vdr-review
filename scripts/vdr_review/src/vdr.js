@@ -19,7 +19,9 @@ function coreError(key, params = {}) {
 }
 
   const AUDIO_RE = /^([AC]\d)(\d{2})(\d{2})(\d{2})\.dat$/i;
-  const AAC_RE = /^([AC]\d)_.+\.dat$/i;
+  // The last component follows the original /.+/ filename rule. In a
+  // whole path it must also exclude both possible separators.
+  const AAC_PATH = /(?:^|[\\/])audio[\\/](\d{12})[\\/](([AC]\d)_[^\\/\r\n\u2028\u2029]+\.dat)$/i;
   // L0mmsscc.log：每筆以分鐘內位移計時；L_mmsscc.log（Internal_Storage）：每筆自帶 UTC 時間。
   const LOG_RE = /^L(\d|_)(\d{2})(\d{2})(\d{2})\.log$/i;
   const FOLDER_RE = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})$/;
@@ -31,18 +33,33 @@ function coreError(key, params = {}) {
   const AAC_RATES = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350];
 
   // Date.UTC 會把 2/30、24:00 等正規化到另一日，不能用來默認修正證據時標。
+  // Valid dates often repeat for an entire log. Cache only the last
+  // checked midnight. Sub-day offsets are integral and exact throughout
+  // the accepted range of years. Always validate the time independently.
+  let lastYear, lastMonth, lastDate, midnight;
   function strictUtc(year, month, day, hour = 0, minute = 0, second = 0, ms = 0) {
     if (![year, month, day, hour, minute, second, ms].every(Number.isInteger)
         || year < 1000 || year > 9999 || month < 1 || month > 12 || day < 1 || day > 31
         || hour < 0 || hour > 23 || minute < 0 || minute > 59 || second < 0 || second > 59 || ms < 0 || ms > 999) return null;
-    const t = Date.UTC(year, month - 1, day, hour, minute, second, ms), d = new Date(t);
-    return d.getUTCFullYear() === year && d.getUTCMonth() === month - 1 && d.getUTCDate() === day ? t : null;
+    if (year !== lastYear || month !== lastMonth || day !== lastDate) {
+      const t = Date.UTC(year, month - 1, day), d = new Date(t);
+      if (d.getUTCFullYear() !== year || d.getUTCMonth() !== month - 1 || d.getUTCDate() !== day) return null;
+      lastYear = year; lastMonth = month; lastDate = day; midnight = t;
+    }
+    return midnight + ((hour * 60 + minute) * 60 + second) * 1000 + ms;
   }
   function folderUtc(fm) { return strictUtc(+fm[1], +fm[2], +fm[3], +fm[4], +fm[5]); }
   function pathUtc(fm, m) { return strictUtc(+fm[1], +fm[2], +fm[3], +fm[4], +m[2], +m[3], +m[4] * 10); }
-  function ascii(bytes, start, end) { return String.fromCharCode(...bytes.subarray(start, end)); }
+  // One code unit per input byte, including the C1 range that a browser's
+  // "latin1" TextDecoder would map to Windows-1252 punctuation.
+  function ascii(bytes, start, end) { return String.fromCharCode.apply(null, bytes.subarray(start, end)); }
   function be32(bytes, o) { return ((bytes[o] << 24) | (bytes[o + 1] << 16) | (bytes[o + 2] << 8) | bytes[o + 3]) >>> 0; }
-  function headerHex(bytes, size) { return Array.from(bytes.subarray(0, size), (b) => b.toString(16).padStart(2, '0')).join(''); }
+  const HEX = Array.from({length: 256}, (_, b) => b.toString(16).padStart(2, '0'));
+  function headerHex(bytes, size) {
+    let value = '';
+    for (let j = 0; j < size && j < bytes.length; j++) value += HEX[bytes[j]];
+    return value;
+  }
   // 錄音的根：audio／log／visual（或 init）所在的資料夾；若那層是 Internal_Storage 就再往上一層。
   function storageRoot(base) {
     if (base[base.length - 1]?.toLowerCase() === 'internal_storage') base = base.slice(0, -1);
@@ -104,10 +121,16 @@ function coreError(key, params = {}) {
     const mine = configs.filter((c) => roots.size ? roots.has(c.root) : configs.length === 1);
     const config = mine.length === 1 ? { path: mine[0].path, file: mine[0].file, size: mine[0].size } : null;
     for (const c of configs) if (!config || c.path !== config.path) skipped.push(c.path);
-    const eventFiles = events.filter((x) => roots.size ? roots.has(x.root) : new Set(events.map((y) => y.root)).size === 1);
-    for (const x of events) if (!eventFiles.includes(x)) skipped.push(x.path);
-    const checkFiles = checks.filter((x) => roots.size ? roots.has(x.root) : new Set(checks.map((y) => y.root)).size === 1);
-    for (const x of checks) if (!checkFiles.includes(x)) skipped.push(x.path);
+    function auxiliary(files) {
+      const same = !roots.size && files.every(x => x.root === files[0].root);
+      const selected = [];
+      for (const x of files) {
+        if (same || roots.has(x.root)) selected.push(x);
+        else skipped.push(x.path);
+      }
+      return selected;
+    }
+    const eventFiles = auxiliary(events), checkFiles = auxiliary(checks);
     const outsideRoot = [...configs, ...events, ...checks].filter(x => roots.size && !roots.has(x.root)).map(x => x.path);
     return sortIndex({ audio, logs, screens, config, outsideRoot, events: eventFiles.map(({ path, file, size }) => ({ path, file, size })),
       checks: checkFiles.map(({ path, file, size }) => ({ path, file, size })), unsupportedLogs, skipped });
@@ -115,34 +138,38 @@ function coreError(key, params = {}) {
 
   // 只有錄音（G.726、AAC）與航行 Log 會被讀取；其他檔只列出路徑。走訪資料夾時據此決定哪些檔要開啟。
   function jrcPath(path) {
-    const parts = String(path).split(/[\\/]/), name = parts[parts.length - 1];
-    const kind = (parts[parts.length - 3] || '').toLowerCase();
-    if (!FOLDER_RE.test(parts[parts.length - 2] || '')) return false;
-    return (kind === 'audio' && (AAC_RE.test(name) || AUDIO_RE.test(name))) || (kind === 'log' && LOG_RE.test(name));
+    path = String(path);
+    return AAC_PATH.test(path)
+      || /(?:^|[\\/])(?:audio[\\/]\d{12}[\\/][AC]\d{7}\.dat|log[\\/]\d{12}[\\/]L[\d_]\d{6}\.log)$/i.test(path);
   }
-  function recognizedPath(path) { return jrcPath(path) || !!furuno()?.isFurunoPath(path) || !!hldb()?.isRecordPath(path) || !!dm100()?.isRecordPath(path) || !!vee()?.isVeePath(path) || !!itu()?.isRecordPath(path); }
+  function recognizedPath(path) {
+    return jrcPath(path) || (!screenPath(path) && (!!furuno()?.isFurunoPath(path) || !!hldb()?.isRecordPath(path)
+      || !!dm100()?.isRecordPath(path) || !!vee()?.isVeePath(path) || !!itu()?.isRecordPath(path)));
+  }
   // 螢幕畫面也要開檔，但不算進錄音識別碼與索引快取的鍵（加入前的案件仍對得上）。
   function screenPath(path) {
-    const parts = String(path).split(/[\\/]/);
-    const name = parts[parts.length - 1] || '';
-    return (parts[parts.length - 3] || '').toLowerCase() === 'visual' && FOLDER_RE.test(parts[parts.length - 2] || '') && (SCREEN_RE.test(name) || OLD_SCREEN_RE.test(name));
+    const m = /(?:^|[\\/])visual[\\/]\d{12}[\\/]([^\\/]*)$/i.exec(String(path));
+    return !!m && (SCREEN_RE.test(m[1]) || OLD_SCREEN_RE.test(m[1]));
   }
   // Internal_Storage/init/vdrinfo.dat（JCY-1900）、Init/SysInfo.dat（JCY-1800／1850）：設定（聲道位置、感測器名稱）。同樣要開檔但不算進錄音識別碼。
   function configPath(path) {
-    const parts = String(path).split(/[\\/]/);
-    return (parts[parts.length - 2] || '').toLowerCase() === 'init' && /^(?:vdrinfo|sysinfo)\.dat$/i.test(parts[parts.length - 1] || '');
+    return /(?:^|[\\/])init[\\/](?:vdrinfo|sysinfo)\.dat$/i.test(String(path));
   }
   // Internal_Storage/event/event###.evt（JCY-1900）：VDR 自己的事件紀錄。同樣要開檔但不算進錄音識別碼。
   function eventPath(path) {
-    const parts = String(path).split(/[\\/]/);
-    return (parts[parts.length - 2] || '').toLowerCase() === 'event' && /^event\d{3}\.evt$/i.test(parts[parts.length - 1] || '');
+    return /(?:^|[\\/])event[\\/]event\d{3}\.evt$/i.test(String(path));
   }
   // Internal_Storage/test/<16 位數時間>/OP_<同一時間>.dat（JCY-1900）：資料檢查的判定結果。同樣要開檔但不算進錄音識別碼；同資料夾其他檔只列路徑。
   function checkPath(path) {
-    const parts = String(path).split(/[\\/]/), folder = parts[parts.length - 2] || '', m = /^OP_(\d{16})\.dat$/i.exec(parts[parts.length - 1] || '');
-    return (parts[parts.length - 3] || '').toLowerCase() === 'test' && /^\d{16}$/.test(folder) && !!m && m[1] === folder;
+    return /(?:^|[\\/])test[\\/](\d{16})[\\/]OP_\1\.dat$/i.test(String(path));
   }
-  function listedPath(path) { return recognizedPath(path) || screenPath(path) || configPath(path) || eventPath(path) || checkPath(path) || !!hldb()?.isHldbPath(path) || !!dm100()?.isDm100Path(path) || !!itu()?.isItuPath(path); }
+  function listedPath(path) {
+    // isHldbPath, isDm100Path and isItuPath also include their audio
+    // and log records. Each recorder only needs to parse a name once.
+    return jrcPath(path) || screenPath(path) || configPath(path) || eventPath(path) || checkPath(path)
+      || !!furuno()?.isFurunoPath(path) || !!hldb()?.isHldbPath(path) || !!dm100()?.isDm100Path(path)
+      || !!vee()?.isVeePath(path) || !!itu()?.isItuPath(path);
+  }
   // 沿用先前完整讀過、且大小與修改時間都沒變的 AAC 記錄（呼叫端負責比對）。格式不完整就重新讀檔；
   // 播放時每個記錄仍會重算 SHA-256 並和這裡的值比對。
   function knownAac(known, e, channel) {
@@ -162,55 +189,107 @@ function coreError(key, params = {}) {
   const READ_CONCURRENCY = 8;
   async function mapLimit(items, limit, fn, onDone) {
     const out = new Array(items.length);
+    const pause = root.VDRProject?.createYieldPoint?.();
     let next = 0, done = 0, failed = false;
     const worker = async () => {
       while (!failed && next < items.length) {
         const i = next++;
         try { out[i] = await fn(items[i], i); } catch (error) { failed = true; throw error; }
         onDone?.(++done, items.length);
+        const wait = pause?.(); if (wait) await wait;
       }
     };
     await Promise.all(Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, worker));
     return out;
   }
+  // Overlap independent reads, but deliver both their outputs and errors in
+  // input order. The window bounds completed results too, even if the first
+  // disk read is slow. One oversized or unknown-size input runs on its own.
+  async function* orderedReads(items, read, sizeOf, limit = READ_CONCURRENCY) {
+    const budget = 16 * 1024 * 1024, pending = [];
+    let next = 0, bytes = 0, failed = false;
+    async function start(item) {
+      try { return { item, result: await read(item) }; }
+      catch (error) { failed = true; return { error }; }
+    }
+    while (next < items.length || pending.length) {
+      while (!failed && next < items.length && pending.length < limit) {
+        const item = items[next];
+        // A size is only a scheduling hint. A failed lookup must not mask
+        // an earlier read error or prevent reading a valid source.
+        let raw;
+        try { raw = sizeOf(item); } catch (_) { raw = Infinity; }
+        const size = Number.isSafeInteger(raw) && raw >= 0 ? raw : Infinity;
+        if (pending.length && bytes + size > budget) break;
+        pending.push({ ready: start(item), size });
+        bytes += size;
+        next++;
+      }
+      const { ready, size } = pending.shift();
+      const value = await ready;
+      if ('error' in value) throw value.error;
+      yield value;
+      bytes = pending.length ? bytes - size : 0;
+    }
+  }
   async function indexEntries(entries, onProgress, options = {}) {
+    const pause = root.VDRProject?.createYieldPoint?.();
+    // JRC audio, log and visual names cannot match another recorder's
+    // records. Avoid splitting each path in every format detector.
+    // Keep the complete list for mixed-source checks and actual indexing.
+    const candidates = [];
+    for (const e of entries) {
+      if (!jrcPath(e.path) && !screenPath(e.path)) candidates.push(e);
+      const wait = pause?.(); if (wait) await wait;
+    }
     // Danelec 下載檔（.vee）：單一檔就是整份錄音；和其他格式的錄音同時出現就停止。
     const vx = vee();
-    if (vx && entries.some(e => vx.isVeePath(e.path))) {
+    if (vx && candidates.some(e => vx.isVeePath(e.path))) {
       if (entries.some(e => jrcPath(e.path) || furuno()?.isFurunoPath(e.path) || hldb()?.isRecordPath(e.path) || dm100()?.isRecordPath(e.path))) throw coreError('vdr.multipleRoots');
       return vx.indexEntries(entries, onProgress, options);
     }
     // 每分鐘一個資料夾、G.722.1 錄音（.itu）的匯出：和其他格式的錄音同時出現就停止。
     const ix = itu();
-    if (ix && entries.some(e => ix.isRecordPath(e.path))) {
+    if (ix && candidates.some(e => ix.isRecordPath(e.path))) {
       if (entries.some(e => jrcPath(e.path) || furuno()?.isFurunoPath(e.path) || hldb()?.isRecordPath(e.path) || dm100()?.isRecordPath(e.path))) throw coreError('vdr.multipleRoots');
       return ix.indexEntries(entries, onProgress, options);
     }
     const fur = furuno();
-    if (fur && entries.some(e => fur.isBlockPath(e.path))) {
+    if (fur && candidates.some(e => fur.isBlockPath(e.path))) {
       // 一次只讀一份錄音：FURUNO 區塊和 JRC、HLD-B 錄音／Log 同時出現就停止。
       if (entries.some(e => jrcPath(e.path) || hldb()?.isRecordPath(e.path) || dm100()?.isRecordPath(e.path))) throw coreError('vdr.multipleRoots');
-      return fur.indexEntries(entries, onProgress, options);
+      return fur.indexEntries(entries, onProgress, options, orderedReads);
     }
     const hl = hldb();
-    if (hl && entries.some(e => hl.isRecordPath(e.path))) {
+    if (hl && candidates.some(e => hl.isRecordPath(e.path))) {
       if (entries.some(e => jrcPath(e.path) || fur?.isFurunoPath(e.path) || dm100()?.isRecordPath(e.path))) throw coreError('vdr.multipleRoots');
       return hl.indexEntries(entries, onProgress, options);
     }
     const dm = dm100();
-    if (dm && entries.some(e => dm.isRecordPath(e.path))) {
+    if (dm && candidates.some(e => dm.isRecordPath(e.path))) {
       if (entries.some(e => jrcPath(e.path) || fur?.isFurunoPath(e.path))) throw coreError('vdr.multipleRoots');
       return dm.indexEntries(entries, onProgress, options);
     }
     const legacy = [], modern = [], roots = new Set();
+    let validFolder, lastPrefix;
     for (const e of entries) {
-      const parts = e.path.split(/[\\/]/), name = parts[parts.length - 1];
-      const kind = (parts[parts.length - 3] || '').toLowerCase();
-      const fm = FOLDER_RE.exec(parts[parts.length - 2] || ''), am = AAC_RE.exec(name);
-      if (fm && kind === 'audio' && am) {
-        if (folderUtc(fm) == null) throw coreError('vdr.folderDate', { path: e.path });
-        roots.add(recordingRoot(parts)); modern.push({ e, parts, am });
+      const wait = pause?.(); if (wait) await wait;
+      const am = AAC_PATH.exec(e.path);
+      if (am) {
+        const folder = am[1], prefix = e.path.slice(0, am.index);
+        if (validFolder !== folder) {
+          if (folderUtc(FOLDER_RE.exec(folder)) == null) throw coreError('vdr.folderDate', { path: e.path });
+          validFolder = folder;
+        }
+        if (prefix !== lastPrefix) {
+          roots.add(storageRoot(prefix.split(/[\\/]/)));
+          lastPrefix = prefix;
+        }
+        modern.push({ e, name: am[2], folder, channel: am[3].toUpperCase() });
       } else {
+        const parts = e.path.split(/[\\/]/), name = parts[parts.length - 1];
+        const kind = (parts[parts.length - 3] || '').toLowerCase();
+        const fm = FOLDER_RE.test(parts[parts.length - 2] || '');
         legacy.push(e);
         if (fm && ((kind === 'audio' && AUDIO_RE.test(name)) || (kind === 'log' && LOG_RE.test(name)) || (kind === 'visual' && (SCREEN_RE.test(name) || OLD_SCREEN_RE.test(name))))) roots.add(recordingRoot(parts));
       }
@@ -220,29 +299,30 @@ function coreError(key, params = {}) {
     const result = classify(legacy, roots);
     for (const arr of Object.values(result.audio)) {
       for (const f of arr) {
-        const rate = f.path.split(/[\\/]/).pop()[0].toUpperCase() === 'A' ? 14000 : 8000;
+        const rate = f.name[0].toUpperCase() === 'A' ? 14000 : 8000;
         // 檔頭於載入時再驗證；先依已驗證格式的固定長度拒絕截斷或不同取樣率。
         if (f.size != null && f.size !== rate * 60 * 3 / 8 + 34) throw coreError('vdr.minuteFile', { path: f.path });
         Object.assign(f, { codec: 'g726', rate, duration: 60 });
       }
     }
     let reused = 0;
-    const records = await mapLimit(modern, READ_CONCURRENCY, async ({ e, am }) => {
-      const channel = am[1].toUpperCase();
+    const records = await mapLimit(modern, READ_CONCURRENCY, async ({ e, channel }) => {
       let rec = knownAac(options.known, e, channel), hash = rec ? rec.sha256 : null;
       if (rec) reused++;
       else {
         if (!e.file?.arrayBuffer) throw coreError('vdr.aacRead', { path: e.path });
         const buffer = await e.file.arrayBuffer();
-        rec = readAudioRecord(new Uint8Array(buffer), channel);
+        rec = readAudioRecord(new Uint8Array(buffer), channel, false);
         if (rec.codec !== 'aac') throw coreError('vdr.aacName', { path: e.path });
         if (options.hash) hash = await options.hash(buffer);
       }
       return { rec, hash };
     }, onProgress);
-    for (const [k, { e, parts }] of modern.entries()) {
+    for (let k = 0; k < modern.length; k++) {
+      const wait = pause?.(); if (wait) await wait;
+      const { e, name, folder } = modern[k];
       const { rec, hash } = records[k];
-      (result.audio[rec.channel] ||= []).push({ start: rec.start, name: parts[parts.length - 1], folder: parts[parts.length - 2],
+      (result.audio[rec.channel] ||= []).push({ start: rec.start, name, folder,
         path: e.path, file: e.file, size: e.size ?? e.file?.size, codec: 'aac', rate: rec.rate,
         duration: rec.duration, frames: rec.frames, recordedTimestamp: rec.recordedTimestamp, ...(hash ? { sha256: hash } : {}) });
     }
@@ -268,7 +348,7 @@ function coreError(key, params = {}) {
     return { payload, headerHex: headerHex(bytes, 32) };
   }
 
-  function readAudioRecord(bytes, channel) {
+  function readAudioRecord(bytes, channel, includeHeader = true) {
     if (!(bytes instanceof Uint8Array) || bytes.length < 34) throw coreError('vdr.short');
     if (channel != null && !CHANNEL_RE.test(channel)) throw coreError('vdr.channel', { channel });
     // G.726 payload 可偶然含 FF FF；已成立的 32-byte 容器不能因此被誤判成 AAC。
@@ -295,20 +375,21 @@ function coreError(key, params = {}) {
     const payload = bytes.subarray(72, bytes.length - 8);
     let pos = 0, frames = 0, rate = null, profile = null;
     while (pos < payload.length) {
-      const h = payload.subarray(pos, pos + 7);
-      if (h.length < 7 || h[0] !== 0xff || (h[1] & 0xf6) !== 0xf0) throw coreError('vdr.adtsHeader', { position: pos });
-      const ri = (h[2] >> 2) & 15, r = AAC_RATES[ri], channels = ((h[2] & 1) << 2) | (h[3] >> 6);
-      const size = ((h[3] & 3) << 11) | (h[4] << 3) | (h[5] >> 5), headerSize = h[1] & 1 ? 7 : 9;
-      const currentProfile = (h[2] >> 6) + 1;
+      // Validate each ADTS frame in place, without allocating a view for it.
+      if (pos + 7 > payload.length || payload[pos] !== 0xff || (payload[pos+1] & 0xf6) !== 0xf0) throw coreError('vdr.adtsHeader', { position: pos });
+      const a = payload[pos+2], b = payload[pos+3];
+      const ri = (a >> 2) & 15, r = AAC_RATES[ri], channels = ((a & 1) << 2) | (b >> 6);
+      const size = ((b & 3) << 11) | (payload[pos+4] << 3) | (payload[pos+5] >> 5), headerSize = payload[pos+1] & 1 ? 7 : 9;
+      const currentProfile = (a >> 6) + 1;
       if (currentProfile !== 2) throw coreError('vdr.aacProfile');
       if (!r || r !== (ch[0] === 'A' ? 16000 : 8000) || channels !== 1) throw coreError('vdr.aacMono');
-      if (size < headerSize || pos + size > payload.length || (h[6] & 3)) throw coreError('vdr.adtsLength');
+      if (size < headerSize || pos + size > payload.length || (payload[pos+6] & 3)) throw coreError('vdr.adtsLength');
       if (rate != null && (rate !== r || profile !== currentProfile)) throw coreError('vdr.aacChanged');
       rate = r; profile = currentProfile; pos += size; frames++;
     }
     if (!frames) throw coreError('vdr.aacEmpty');
     return { payload, codec: 'aac', rate, duration: frames * 1024 / rate, frames, samples: frames * 1024,
-      channel: ch, start, recordedTimestamp: stamp, profile, headerHex: headerHex(bytes, 72) };
+      channel: ch, start, recordedTimestamp: stamp, profile, headerHex: includeHeader ? headerHex(bytes, 72) : undefined };
   }
 
   // 由 payload 長度推定取樣率（假設每檔60秒、3-bit），並檢查是否為常見值
@@ -335,12 +416,25 @@ function coreError(key, params = {}) {
       if (j >= bytes.length || bytes[j] !== 13) continue;
       const off = (bytes[i + 2] << 8) | bytes[i + 3];
       const port = (bytes[i + 4] << 8) | bytes[i + 5];
-      let s = '';
-      for (let k = i + 6; k < j; k++) s += String.fromCharCode(bytes[k]);
+      const s = ascii(bytes, i + 6, j);
       out.push({ t: startMs + off * 1000 / 256, port, s });
       i = j;
     }
     return out;
+  }
+
+  // Read the two eight-digit fields without joining all sixteen into
+  // one number (which could exceed Number.MAX_SAFE_INTEGER).
+  function readStamp(bytes, at) {
+    let date = 0, time = 0;
+    for (let i = at; i < at + 8; i++) {
+      const a = bytes[i] - 48, b = bytes[i + 8] - 48;
+      if (a < 0 || a > 9 || b < 0 || b > 9) return null;
+      date = date * 10 + a;
+      time = time * 10 + b;
+    }
+    return strictUtc(Math.floor(date / 10000), Math.floor(date / 100) % 100, date % 100,
+      Math.floor(time / 1000000), Math.floor(time / 10000) % 100, Math.floor(time / 100) % 100, (time % 100) * 10);
   }
 
   // 44 bytes 檔頭："VoyageDtRec "＋16 位數時間＋01 00＋…＋第32–35 byte 為紀錄區總長（檔長−48）＋CRLF。
@@ -355,9 +449,7 @@ function coreError(key, params = {}) {
     const out = [], end = bytes.length - 4;
     for (let i = 44; i < end;) {
       if (i + 36 > end || bytes[i] !== 0xFF || bytes[i + 1] !== 0xFF || bytes[i + 2] !== 1 || bytes[i + 3] !== 0) bad(i);
-      const length = be32(bytes, i + 4), body = i + 32, next = body + length + 4, stamp = ascii(bytes, i + 8, i + 24);
-      const t = /^\d{16}$/.test(stamp) ? strictUtc(+stamp.slice(0, 4), +stamp.slice(4, 6), +stamp.slice(6, 8), +stamp.slice(8, 10),
-        +stamp.slice(10, 12), +stamp.slice(12, 14), +stamp.slice(14, 16) * 10) : null;
+      const length = be32(bytes, i + 4), body = i + 32, next = body + length + 4, t = readStamp(bytes, i + 8);
       if (length < 2 || length > 4096 || next > end || t == null || bytes[body + length - 2] !== 13 || bytes[body + length - 1] !== 10
           || !suffix(body + length)) bad(i);
       out.push({ t, port: (bytes[i + 24] << 8) | bytes[i + 25], s: ascii(bytes, body, body + length - 2) });
@@ -466,7 +558,7 @@ function coreError(key, params = {}) {
     if (rest && (rest !== 4 || !tail(bytes.length - 4))) bad(bytes.length - rest);
     const records = [];
     for (let i = 0; i < n; i++) {
-      const o = 44 + i * 40, t = stampUtc(ascii(bytes, o + 8, o + 24));
+      const o = 44 + i * 40, t = readStamp(bytes, o + 8);
       if (bytes[o] !== 0xff || bytes[o + 1] !== 0xff || bytes[o + 2] !== 1 || bytes[o + 3] !== 0 || be32(bytes, o + 4) !== 8
           || t == null || be32(bytes, o + 24) !== 0 || !tail(o + 36)) bad(o);
       records.push({ t, cat: (bytes[o + 28] << 8) | bytes[o + 29], code: (bytes[o + 30] << 8) | bytes[o + 31], param: be32(bytes, o + 32) });
@@ -703,13 +795,32 @@ function coreError(key, params = {}) {
     return hits.length === 1 ? hits[0] : null;
   }
 
+  function hexDigit(c) {
+    if (c >= 48 && c <= 57) return c - 48;
+    c |= 32;
+    return c >= 97 && c <= 102 ? c - 87 : -1;
+  }
   function checksumOk(s) {
     const star = s.lastIndexOf('*');
     if (star < 0) return true;
-    if (!/^[0-9a-f]{2}$/i.test(s.slice(star + 1))) return false;
+    if (star + 3 !== s.length) return false;
+    const hi = hexDigit(s.charCodeAt(star + 1)), lo = hexDigit(s.charCodeAt(star + 2));
+    if (hi < 0 || lo < 0) return false;
     let x = 0;
     for (let k = 1; k < star; k++) x ^= s.charCodeAt(k);
-    return x === parseInt(s.slice(star + 1, star + 3), 16);
+    return x === hi * 16 + lo;
+  }
+  // The page makes several passes over one immutable list. Only its final
+  // summary reuses these results, indexed by the original input position
+  // including rejected records. Zero means the sentence still needs checking.
+  function recordChecksum(s, checks, count) {
+    const valid = checksumOk(s);
+    if (checks) checks[count - 1] = valid ? 1 : 2;
+    return valid;
+  }
+  function fields(s) {
+    const star = s.indexOf('*');
+    return (star < 0 ? s : s.slice(0, star)).split(',');
   }
 
   function nmeaLatLon(v, h, negative) {
@@ -728,17 +839,39 @@ function coreError(key, params = {}) {
     return Number.isFinite(n) && n >= min && (exclusive ? n < max : n <= max) ? n : null;
   }
   const navMode = (mode) => !mode || /^[ADEFMPRS]+$/.test(mode);
+  const NAV_TYPES = new Set(['GGA','GNS','RMC','VTG','HDT','THS','VBW','VHW','ZDA']);
 
   // 逐秒航行資料：{utc（秒）, lat, lon, sog, cog, hdg, stw}；同秒多筆取最後一筆（畫圖與航跡用）。
   // points：艏向、對地航向、對地與對水速度的每一筆原值與收到時間（依時間排序），給「播放位置當下」的數字用（見 navAt）。
-  function navSeries(records) {
+  // Standalone parsers are synchronous. The page can instead advance the
+  // same iterator in short tasks, retaining all cross-record state (notably
+  // multipart AIS, alarm history and same-time sentence order).
+  function collectSeries(steps, yieldTask) {
+    if (typeof yieldTask !== 'function') {
+      for (;;) { const next = steps.next(); if (next.done) return next.value; }
+    }
+    return (async () => {
+      let due = performance.now() + 8;
+      for (;;) {
+        const next = steps.next();
+        if (next.done) return next.value;
+        if (performance.now() < due) continue;
+        await yieldTask();
+        due = performance.now() + 8;
+      }
+    })();
+  }
+  function navSeries(records, pause, checks) { return collectSeries(navSteps(records, checks), pause); }
+  function* navSteps(records, checks) {
     const by = new Map();
     const zda = [], fixes = [];
     const raw = { hdg: [[], [], []], cog: [[], [], []], sog: [[], [], []], stw: [[], [], []] };
     const get = (t) => { const k = Math.floor(t / 1000); let o = by.get(k); if (!o) { o = { utc: k }; by.set(k, o); } return o; };
+    let count = 0;
     for (const r of records) {
-      if (!Number.isFinite(r.t) || typeof r.s !== 'string' || r.s[0] !== '$' || !checksumOk(r.s)) continue;
-      const f = r.s.split('*')[0].split(','), type = f[0].slice(3);
+      if (++count % 2048 === 0) yield;
+      if (!Number.isFinite(r.t) || typeof r.s !== 'string' || r.s[0] !== '$' || !NAV_TYPES.has(r.s.slice(3, 6)) || !recordChecksum(r.s, checks, count)) continue;
+      const f = fields(r.s), type = f[0].slice(3);
       const o = () => get(r.t);
       const assign = (key, value, min, max, exclusive = false) => {
         const n = finiteField(value, min, max, exclusive);
@@ -769,9 +902,11 @@ function coreError(key, params = {}) {
     }
     const series = [...by.values()].sort((a, b) => a.utc - b.utc), points = {};
     for (const [key, [ts, vs, reports]] of Object.entries(raw)) {
-      const order = ts.map((_, i) => i);
-      if (ts.some((x, i) => i && x < ts[i - 1])) order.sort((a, b) => ts[a] - ts[b] || a - b);
-      points[key] = { t: Float64Array.from(order, (i) => ts[i]), v: Float64Array.from(order, (i) => vs[i]), reports: order.map(i => reports[i]) };
+      yield;
+      if (ts.some((x, i) => i && x < ts[i - 1])) {
+        const order = ts.map((_, i) => i).sort((a, b) => ts[a] - ts[b] || a - b);
+        points[key] = { t: Float64Array.from(order, i => ts[i]), v: Float64Array.from(order, i => vs[i]), reports: order.map(i => reports[i]) };
+      } else points[key] = { t: new Float64Array(ts), v: new Float64Array(vs), reports };
     }
     return { series, zdaOffsets: zda, points, fixes: fixes.sort((a, b) => a.t - b.t) };
   }
@@ -834,7 +969,8 @@ function coreError(key, params = {}) {
     }
     return rows;
   }
-  function conningSeries(records) {
+  function conningSeries(records, pause, checks) { return collectSeries(conningSteps(records, checks), pause); }
+  function* conningSteps(records, checks) {
     const values = { rudder: [], order: [], steer: [], telegraph: [], thruster: [], rpm: [], prc: [], rot: [], wind: [], depth: [] }, events = [];
     const last = new Map(), alfExtra = new Map(), alcParts = new Map();
     const num = (v, min, max) => finiteField(v, min, max);
@@ -855,9 +991,18 @@ function coreError(key, params = {}) {
       const e = { ...ev, ...state, prev: prev ? prev.state : null };
       events.push(e); return e;
     };
-    const sorted = records.filter((r) => Number.isFinite(r.t) && typeof r.s === 'string' && r.s[0] === '$' && r.s[6] === ',' && CONNING_TYPES.has(r.s.slice(3, 6)) && checksumOk(r.s))
-      .sort((a, b) => a.t - b.t);
+    const sorted = [];
+    let scanned = 0, ordered = true;
+    for (const r of records) {
+      if (++scanned % 4096 === 0) yield;
+      if (Number.isFinite(r.t) && typeof r.s === 'string' && r.s[0] === '$' && r.s[6] === ',' && CONNING_TYPES.has(r.s.slice(3, 6)) && recordChecksum(r.s, checks, scanned)) {
+        if (sorted.length && sorted[sorted.length - 1].t > r.t) ordered = false;
+        sorted.push(r);
+      }
+    }
+    if (!ordered) sorted.sort((a, b) => a.t - b.t);
     for (const r of sorted) {
+      if (++scanned % 2048 === 0) yield;
       const f = r.s.replace(/\*[0-9A-Fa-f]{2}$/, '').split(','), tag = f[0].slice(1);
       if (tag[0] === 'P' || tag.length !== 5) continue;
       const talker = tag.slice(0, 2), type = tag.slice(2), src = r.port ?? null, base = { t: r.t, port: src, talker };
@@ -952,8 +1097,8 @@ function coreError(key, params = {}) {
         change(key, { list: [...new Set(part.items)].sort() }, { ...base, kind: 'alc' }, ACTIVE_FIRST.alc);
       }
     }
-    for (const list of Object.values(values)) list.sort((a, b) => a.t - b.t);
-    events.sort((a, b) => a.t - b.t);
+    // Every value and event carries its current (already sorted) report time.
+    yield;
     for (const seen of alertSeen.values()) alertDelta.push([seen + ALERT_STALE_MS, 0, 1]);
     alertDelta.sort((a, b) => a[0] - b[0]);
     const alerts = [];
@@ -974,12 +1119,19 @@ function coreError(key, params = {}) {
   }
 
   // ---- AIS ----
-  function bitsOf(payload, fill) {
-    let s = '';
-    for (const ch of payload) { let v = ch.charCodeAt(0) - 48; if (v > 40) v -= 8; s += v.toString(2).padStart(6, '0'); }
-    return fill ? s.slice(0, s.length - fill) : s;
+  // Each validated symbol carries six bits. Read only the requested field,
+  // keeping at most 30 significant bits even for unaligned longitude/MMSI.
+  function symbol(payload, i) {
+    const x = payload.charCodeAt(i) - 48;
+    return x > 40 ? x - 8 : x;
   }
-  const U = (b, a, n) => parseInt(b.substr(a, n), 2);
+  function U(b, a, n) {
+    let p = Math.floor(a / 6), left = 6 - a % 6;
+    let value = symbol(b.payload, p++) & ((1 << left) - 1);
+    if (n <= left) return value >>> (left - n);
+    for (n -= left; n >= 6; n -= 6) value = (value << 6) | symbol(b.payload, p++);
+    return n ? (value << n) | (symbol(b.payload, p) >>> (6 - n)) : value;
+  }
   const I = (b, a, n) => { const v = U(b, a, n); return v >= 2 ** (n - 1) ? v - 2 ** n : v; };
   const TXT = '@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_ !"#$%&\'()*+,-./0123456789:;<=>?';
   const T = (b, a, n) => { let o = ''; for (let k = 0; k + 6 <= n && a + k + 6 <= b.length; k += 6) o += TXT[U(b, a + k, 6)]; return o.replace(/@/g, '').trim(); };
@@ -992,20 +1144,44 @@ function coreError(key, params = {}) {
     ETL: ['telegraph'], TRC: ['thruster'], TRD: ['thruster'], ROT: ['rot'], MWV: ['wind'], MWD: ['wind'], DPT: ['depth'], DBT: ['depth'], DBS: ['depth'], DBK: ['depth'],
     ALR: ['alerts'], ALF: ['alerts'], ALA: ['alerts'], ALC: ['alerts'], FIR: ['alerts'], WAT: ['alerts'], DOR: ['doors'], EVE: ['events'], TXT: ['events'],
     RPM: ['rpm'], PRC: ['propulsion'], DTM: ['datum'] };
-  const sentenceType = (s) => { const m = /^[$!]([A-Z0-9]{1,8})(?=[,*]|$)/.exec(s); return m ? m[1] : null; };
+  function sentenceType(s) {
+    if ((s[0] === '$' || s[0] === '!') && s[6] === ',') {
+      let i;
+      for (i = 1; i <= 5; i++) {
+        const x = s.charCodeAt(i);
+        if ((x < 65 || x > 90) && (x < 48 || x > 57)) break;
+      }
+      if (i === 6) return s.slice(1, 6);
+    }
+    const m = /^[$!]([A-Z0-9]{1,8})(?=[,*]|$)/.exec(s);
+    return m ? m[1] : null;
+  }
   const sentenceUses = (type) => type[0] === 'P' || type.length !== 5 ? [] : USES[type.slice(2)] || [];
+  // Numeric ports are common. Map keeps them distinct from string keys.
+  const groupKey = port => typeof port === 'number' ? port : port == null ? '' : typeof port + ':' + port;
   const portOrder = (p) => p == null ? ['~', 0] : typeof p === 'number' ? ['', p] : [String(p).replace(/\d+$/, ''), +(/\d+$/.exec(String(p)) || [0])[0]];
   // 原始句子：依來源分組、依收到時間排序（同時間保留原順序），播放時查「當下或之前最近的一句」。只留時間與原文，不解讀。
-  function sourceIndex(records) {
+  function sourceIndex(records, pause) { return collectSeries(sourceSteps(records), pause); }
+  function* sourceSteps(records) {
     const by = new Map();
+    let scanned = 0;
     for (const r of records) {
+      if (++scanned % 4096 === 0) yield;
       if (!Number.isFinite(r.t) || typeof r.s !== 'string') continue;
-      const key = r.port == null ? '' : typeof r.port + ':' + r.port;
+      const key = groupKey(r.port);
       let g = by.get(key);
-      if (!g) by.set(key, g = { port: r.port ?? null, rows: [] });
-      g.rows.push(r);
+      if (!g) by.set(key, g = { port: r.port ?? null, t: [], s: [] });
+      if (g.t.length && g.t[g.t.length - 1] > r.t) g.unsorted = true;
+      g.t.push(r.t); g.s.push(r.s);
     }
-    return [...by.values()].map((g) => { g.rows.sort((a, b) => a.t - b.t); return { port: g.port, t: g.rows.map((r) => r.t), s: g.rows.map((r) => r.s) }; })
+    for (const g of by.values()) {
+      if (!g.unsorted) continue;
+      yield;
+      const order = g.t.map((_, i) => i).sort((a, b) => g.t[a] - g.t[b]);
+      g.t = order.map(i => g.t[i]); g.s = order.map(i => g.s[i]);
+      delete g.unsorted;
+    }
+    return [...by.values()]
       .sort((a, b) => { const x = portOrder(a.port), y = portOrder(b.port); return x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : x[1] - y[1]; });
   }
   // JRC 設備自己送出的 $PJRCL,VR,1 句（實例中一個埠上的設備約每 5 分鐘一句）：機型與兩個程式版本。最後一欄是序號，不取、不顯示。
@@ -1023,9 +1199,9 @@ function coreError(key, params = {}) {
   // 句內的 UTC（衛星定位的時間）。RMC、ZDA 有日期；GGA、GNS、GLL 只有時分秒，日期取最接近 VDR 時間的那一天。
   // RMC、GLL 要有效（A），GGA、GNS 要有定位。看不懂或檢查碼不符的不算。
   const TIME_TYPES = new Set(['RMC', 'ZDA', 'GGA', 'GNS', 'GLL']);
-  function sentenceUtc(s, t) {
+  function sentenceUtc(s, t, valid = checksumOk(s)) {
     const type = s.slice(3, 6);
-    if (!TIME_TYPES.has(type) || !checksumOk(s)) return null;
+    if (!TIME_TYPES.has(type) || !valid) return null;
     const f = s.replace(/\*[0-9A-Fa-f]{2}$/, '').split(',');
     const at = type === 'GLL' ? 5 : 1, tm = /^(\d{2})(\d{2})(\d{2})(?:\.(\d{1,3})\d*)?$/.exec(f[at] || '');
     if (!tm) return null;
@@ -1053,14 +1229,26 @@ function coreError(key, params = {}) {
   // 中位數離 1024 週的整數倍不到一天就記下週數（rollover_weeks）與扣除後的差（rest_s）；實例：FURUNO 匯出一個序列埠的
   // ZDA 早了恰好 1024 週，扣除後與同來源 GGA 只差 0.2 秒。
   const CLOCK_STEP_S = 0.9, TIME_ORDER = { RMC: 0, ZDA: 1, GNS: 2, GGA: 3, GLL: 4 }, ROLLOVER_S = 1024 * 7 * 86400;
-  function timeCheck(list) {
+  function* timeCheck(list) {
     list.sort((a, b) => a[0] - b[0]);
-    const v = Float64Array.from(list, (x) => x[1]).sort(), q = (p) => +(v[Math.min(v.length - 1, Math.floor(p * v.length))] / 1000).toFixed(3);
-    const med = (i, j) => Float64Array.from(list.slice(i, j), (x) => x[1]).sort()[(j - i) >> 1], steps = [];
+    const v = new Float64Array(list.length);
+    for (let i = 0; i < v.length; i++) v[i] = list[i][1];
+    v.sort();
+    const q = (p) => +(v[Math.min(v.length - 1, Math.floor(p * v.length))] / 1000).toFixed(3);
+    const window = new Float64Array(30), steps = [];
+    function med(first) {
+      for (let k = 0; k < 30; k++) window[k] = list[first + k][1];
+      return window.sort()[15];
+    }
     const whole = list.every((x) => x[0] % 1000 === 0), limit = (CLOCK_STEP_S + (whole ? 1 : 0)) * 1000;
-    for (let i = 30; i + 30 <= list.length && steps.length < 20; i++) {
-      const before = med(i - 30, i), after = med(i, i + 30);
-      if (Math.abs(after - before) > limit && Math.abs(list[i][1] - before) > limit) {
+    // Neither window median can lie outside the full observed range.
+    const possible = v[v.length - 1] - v[0] > limit;
+    for (let i = 30; possible && i + 30 <= list.length && steps.length < 20; i++) {
+      if (i % 2048 === 0) yield;
+      const before = med(i - 30);
+      if (Math.abs(list[i][1] - before) <= limit) continue;
+      const after = med(i);
+      if (Math.abs(after - before) > limit) {
         steps.push({ t: list[i][0], delta_s: +((after - before) / 1000).toFixed(2) }); i += 29;
       }
     }
@@ -1068,23 +1256,28 @@ function coreError(key, params = {}) {
     if (k >= 1 && Math.abs(out.median_s - k * ROLLOVER_S) <= 86400) Object.assign(out, { rollover_weeks: 1024 * k, rest_s: +(out.median_s - k * ROLLOVER_S).toFixed(3) });
     return out;
   }
-  function streamSummary(records) {
+  function streamSummary(records, pause, checks) { return collectSeries(summarySteps(records, checks), pause); }
+  function* summarySteps(records, checks) {
     const by = new Map();
+    let count = 0;
     for (const r of records) {
+      if (++count % 2048 === 0) yield;
       if (!Number.isFinite(r.t) || typeof r.s !== 'string') continue;
-      const key = r.port == null ? '' : typeof r.port + ':' + r.port;
+      const key = groupKey(r.port);
       let o = by.get(key);
       if (!o) by.set(key, o = { port: r.port ?? null, count: 0, first: r.t, last: r.t, types: new Map(), bad_checksum: 0, unrecognized: 0 });
       o.count++; if (r.t < o.first) o.first = r.t; if (r.t > o.last) o.last = r.t;
       const type = sentenceType(r.s);
       if (!type) { o.unrecognized++; continue; }
       o.types.set(type, (o.types.get(type) || 0) + 1);
-      if (r.s.includes('*') && !checksumOk(r.s)) o.bad_checksum++;
+      const known = checks?.[count - 1];
+      const valid = known ? known === 1 : checksumOk(r.s);
+      if (!valid) o.bad_checksum++;
       if (type.length === 5 && TIME_TYPES.has(type.slice(2))) {
-        const u = sentenceUtc(r.s, r.t);
+        const u = sentenceUtc(r.s, r.t, valid);
         if (u != null) ((o.utc ||= new Map()).get(type.slice(2)) || o.utc.set(type.slice(2), []).get(type.slice(2))).push([r.t, r.t - u]);
       }
-      if (type.length === 5 && type.endsWith('DTM') && checksumOk(r.s)) {
+      if (type.length === 5 && type.endsWith('DTM') && valid) {
         // DTM：本地大地基準、緯經度（分）與高度偏移、參考基準。地圖以 WGS84（W84）、無偏移繪製。
         // 檢查碼不符或基準代碼不像代碼（實例：序列線路雜訊混進句子）的不算。
         const f = r.s.replace(/\*[0-9A-Fa-f]{2}$/, '').split(',');
@@ -1094,27 +1287,39 @@ function coreError(key, params = {}) {
         if ([f[3], f[5], f[7]].some(x => Math.abs(parseFloat(x)) > 0)) d.offset = true;
       }
     }
+    const clocks = new Map();
+    for (const o of by.values()) if (o.utc) {
+      const checks = [];
+      for (const [type, list] of [...o.utc].sort((a, b) => TIME_ORDER[a[0]] - TIME_ORDER[b[0]])) {
+        yield;
+        checks.push({ type, ...(yield* timeCheck(list)) });
+      }
+      clocks.set(o, checks);
+    }
     return [...by.values()].map(o => ({ ...o, types: [...o.types].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)),
-      utc: o.utc ? [...o.utc].sort((a, b) => TIME_ORDER[a[0]] - TIME_ORDER[b[0]]).map(([type, list]) => ({ type, ...timeCheck(list) })) : [],
+      utc: clocks.get(o) || [],
       uses: [...new Set([...o.types.keys()].flatMap(sentenceUses))],
       datum: o.datum ? { local: [...o.datum.local], reference: [...o.datum.reference], offset: o.datum.offset,
         wgs84: [...o.datum.local].every(x => x === 'W84') && [...o.datum.reference].every(x => x === 'W84' || x === '') && !o.datum.offset } : null }))
       .sort((a, b) => { const x = portOrder(a.port), y = portOrder(b.port); return x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : x[1] - y[1]; });
   }
 
-  function decodeAis(records) {
+  function decodeAis(records, pause, checks) { return collectSeries(aisSteps(records, checks), pause); }
+  function* aisSteps(records, checks) {
     const pos = {}, st = {}, parts = new Map(), ownFixes = [];
     const ownCount = {};
+    let count = 0;
     for (const r of records) {
-      if (!Number.isFinite(r.t) || typeof r.s !== 'string' || !/^!..VD[MO],/.test(r.s) || !checksumOk(r.s)) continue;
+      if (++count % 2048 === 0) yield;
+      if (!Number.isFinite(r.t) || typeof r.s !== 'string' || !/^!..VD[MO],/.test(r.s) || !recordChecksum(r.s, checks, count)) continue;
       const own = r.s.slice(3, 6) === 'VDO';
-      const f = r.s.split('*')[0].split(',');
+      const f = fields(r.s);
       if (f.length < 7) continue;
       const total = +f[1], num = +f[2], seq = f[3], payload = f[5], fill = +(f[6] || 0);
       if (!Number.isInteger(total) || total < 1 || total > 9 || !Number.isInteger(num) || num < 1 || num > total
           || !Number.isInteger(fill) || fill < 0 || fill > 5 || (num < total && fill !== 0)
           || !payload || !/^[0-W`-w]+$/.test(payload)) continue;
-      let b;
+      let message = payload, padding = fill;
       if (total > 1) {
         const key = seq + '|' + f[4] + '|' + own + '|' + (r.port ?? '');
         let g = parts.get(key);
@@ -1123,10 +1328,13 @@ function coreError(key, params = {}) {
         parts.set(key, g);
         if (Object.keys(g.pieces).length < total) continue;
         parts.delete(key);
-        let ok = true; b = '';
-        for (let k = 1; k <= total; k++) { if (!g.pieces[k]) { ok = false; break; } b += bitsOf(g.pieces[k][0], k === total ? g.pieces[k][1] : 0); }
-        if (!ok) continue;
-      } else b = bitsOf(payload, fill);
+        // Exactly 'total' distinct keys in 1..total. Only the final piece
+        // may have fill bits, even when that piece arrived out of order.
+        message = '';
+        for (let k = 1; k <= total; k++) message += g.pieces[k][0];
+        padding = g.pieces[total][1];
+      }
+      const b = { payload: message, length: message.length * 6 - padding };
       if (b.length < 38) continue;
       const mt = U(b, 0, 6), mmsi = String(U(b, 8, 30));
       if (+mmsi < 1 || +mmsi > 999999999) continue;
@@ -1157,7 +1365,7 @@ function coreError(key, params = {}) {
     return { positions: pos, statics: st, ownMmsi, ownFixes: ownFixes.filter(r => r.mmsi === ownMmsi).sort((a, b) => a.t - b.t) };
   }
 
-  const api = { READ_CONCURRENCY, mapLimit, classify, indexEntries, recognizedPath, screenPath, configPath, listedPath, parseScreen, parseOldScreen, screenImage, parseJrcConfig, eventPath, parseJrcEvents, jrcEventMeaning, jrcEventLog, checkPath, parseJrcCheck, jrcVersionSentences, vrPort, readAudioRecord, parseAudioRecord, inferRate, parseLog, navSeries, navAt, navSampleAt, navNearestAt, ALERT_STALE_MS, conningSeries, eventsInWindow, decodeAis, stats, checksumOk, streamSummary, sourceIndex, sentenceUses };
+  const api = { READ_CONCURRENCY, mapLimit, orderedReads, classify, indexEntries, recognizedPath, screenPath, configPath, listedPath, parseScreen, parseOldScreen, screenImage, parseJrcConfig, eventPath, parseJrcEvents, jrcEventMeaning, jrcEventLog, checkPath, parseJrcCheck, jrcVersionSentences, vrPort, readAudioRecord, parseAudioRecord, inferRate, parseLog, navSeries, navAt, navSampleAt, navNearestAt, ALERT_STALE_MS, conningSeries, eventsInWindow, decodeAis, stats, checksumOk, streamSummary, sourceIndex, sentenceUses };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.VDR = api;
 })(typeof self !== 'undefined' ? self : this);

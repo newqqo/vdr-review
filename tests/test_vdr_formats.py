@@ -69,6 +69,31 @@ console.log(JSON.stringify({rate:r.rate,frames:r.frames,samples:r.samples,durati
     assert result == {"rate": 8000, "frames": 2, "samples": 2048, "duration": .256}
 
 
+def test_adts_header_offsets_and_mixed_separators_on_long_records():
+    result = run_node(r"""
+(async()=>{
+  const payload=new Uint8Array(235*8);
+  for(let i=0;i<235;i++)payload.set(adts(),8*i);
+  const raw=aac({payload}), rec=V.readAudioRecord(raw,'A1');
+  const paths=['Audio/202610230900/A1_00.dat','s\\audio/202610230900\\A1_02.dat',
+    's/AUDIO\\202610230900/a1_03.DAT','s\\LOG/202610230900\\L0120000.log'];
+  const index=await V.indexEntries(paths.slice(1,3).map(p=>entry(p,raw)));
+  const errors=[];
+  for(let n=1;n<=6;n++){
+    const bad=aac({payload:payload.slice(0,234*8+n)});
+    try{V.readAudioRecord(bad,'A1')}catch(e){errors.push([e.i18nKey,e.i18nParams.position])}
+  }
+  console.log(JSON.stringify({paths:paths.map(V.recognizedPath),frames:rec.frames,
+    hex:rec.headerHex===Buffer.from(raw.subarray(0,72)).toString('hex'),errors,
+    index:index.audio.A1.map(f=>[f.folder,f.frames])}));
+})().catch(e=>{console.error(e);process.exitCode=1});
+""")
+    assert result == {
+        "paths": [True] * 4, "frames": 235, "hex": True,
+        "errors": [["core.vdr.adtsHeader", 1872]] * 6, "index": [["202610230900", 235]] * 2,
+    }
+
+
 @pytest.mark.parametrize("mutation", [
     "b=b.slice(0,-1)",
     "b[48]=1",
@@ -138,6 +163,30 @@ def test_async_index_supports_both_layouts_without_using_aac_folder_time():
     assert result["logs"] == 1 and result["skipped"] == ["Ship/readme.txt"]
 
 
+def test_aac_path_detection_and_metadata_share_the_exact_last_component():
+    result = run_node(r"""
+(async()=>{
+ const folder='200001010000',prefix='T/Internal_storage\\AuDiO/'+folder;
+ const paths=['A1_.dat','A1_/clip.dat','A1_\\clip.dat','A1_x\r.dat','A1_y\n.dat',
+   'A1_x\u2028.dat','A1_x\u2029.dat','A1_.dat.dat','A1_ .DaT','a1_聲音.dat'].map(p=>prefix+'/'+p);
+ const records=paths.map(path=>entry(path,aac()));
+ records.push(entry('T\\audio\\'+folder+'\\A1_more.DAT',aac()),entry('T/init/vdrinfo.dat',Uint8Array.of(1)));
+ const index=await V.indexEntries(records);
+ const noRoot=await V.indexEntries([entry('audio/'+folder+'/A1_.dat.dat',aac())]);
+ const bad=await failureAsync(()=>V.indexEntries([records.at(-2),entry('T/audio/200002300000/A1_x.dat',aac())]));
+ console.log(JSON.stringify({recognised:paths.map(p=>V.recognizedPath(p)),
+   names:index.audio.A1.map(f=>f.name).sort(),folders:index.audio.A1.map(f=>f.folder),config:index.config.path,
+   noRoot:noRoot.audio.A1[0].name,bad}));
+})().catch(e=>{console.error(e);process.exitCode=1});
+""")
+    assert result["recognised"] == [False] * 7 + [True] * 3
+    assert result["names"] == sorted(["A1_.dat.dat", "A1_ .DaT", "a1_聲音.dat", "A1_more.DAT"])
+    assert result["folders"] == ["200001010000"] * 4
+    assert result["config"] == "T/init/vdrinfo.dat"
+    assert result["noRoot"] == "A1_.dat.dat"
+    assert "200002300000" in result["bad"]
+
+
 def test_async_index_rejects_mixed_roots_bad_lengths_and_mislabelled_containers():
     result = run_node("""
 (async()=>{
@@ -164,6 +213,64 @@ def test_async_index_rejects_mixed_roots_bad_lengths_and_mislabelled_containers(
 def test_legacy_path_dates_are_rejected_instead_of_normalized(path):
     result = run_node(f"console.log(JSON.stringify({{error:failure(()=>V.classify([{{path:'{path}'}}]))}}));")
     assert result["error"]
+
+
+def test_audio_run_boundaries_match_the_full_spread_at_each_prefix():
+    result = run_node("const src=" + json.dumps(SRC) + ";\n" + r"""
+const assert=require('node:assert/strict');
+let seed=42,checked=0;
+const rand=()=>((seed=Math.imul(seed,1664525)+1013904223)>>>0);
+for(const kind of ['hldb','itu','vee']){
+ const api=require(src+'/'+kind+'.js'),named=kind==='hldb',clock=named?'nameT':'stamp';
+ const limit=named?2:.5,step=named?300:kind==='itu'?60:15,rate=named?22050:16000;
+ function file(i){
+   const t=Date.UTC(2000,0,1)+i*step*1000;
+   return {name:'f'+i,nameT:t,stamp:t,period:t,samples:step*rate};
+ }
+ function check(files){
+   const bounds=run=>{
+     let n=0;
+     const diffs=run.map(f=>{const d=n-(f[clock]-run[0][clock])*rate/1000;n+=f.samples;return d});
+     return [Math.min(...diffs),Math.max(...diffs)];
+   };
+   const groups=[];
+   for(const f of files){
+     const prev=groups.at(-1)||[],[a,b]=bounds([...prev,f]);
+     if(!prev.length||(kind==='vee'&&prev.at(-1).broken)||b-a>limit*rate)groups.push([f]);
+     else prev.push(f);
+   }
+   const actual=api.layoutChannel(files,rate);
+   assert.equal(actual.length,groups.length);
+   groups.forEach((run,i)=>{
+     const [a,b]=bounds(run),off=named?rate/2-(a+b)/2:-(a+b)/2;
+     let n=0;
+     for(const f of run){assert.equal(f.start,run[0][clock]+(off+n)*1000/rate);n+=f.samples}
+     assert.equal(actual[i].files??actual[i].periods,run.length);
+     assert.equal(actual[i].offset_s,+(off/rate).toFixed(4));
+     assert.equal(actual[i].max_off_s,+((b-a)/2/rate).toFixed(4));
+   });
+   checked++;
+ }
+ check([]);
+ for(const sign of [-1,1])for(const extra of [-1,0,1]){
+   const first=file(0);first.samples+=sign*(rate*limit+extra);
+   check([first,file(1),{...file(2),broken:true},file(3)]);
+ }
+ for(let k=0;k<80;k++){
+   check(Array.from({length:50},(_,i)=>{
+     const f=file(i);f[clock]+=(rand()%201-100)+(rand()%19===0?4000:0);
+     f.samples+=rand()%501-250;f.broken=rand()%17===0;
+     return f;
+   }));
+ }
+ let reads=0;
+ const long=Array.from({length:3600},(_,i)=>({...file(i),get samples(){reads++;return step*rate}}));
+ assert.equal(api.layoutChannel(long,rate).length,1);
+ assert.ok(reads<=4*long.length);
+}
+console.log(checked);
+""")
+    assert result == 261
 
 
 def test_navigation_drops_invalid_status_ranges_and_nonfinite_values():
@@ -257,6 +364,103 @@ def test_parallel_reads_keep_input_order_stay_bounded_and_stop_starting_after_an
     assert result["limit"] == 8 and result["empty"] == []
 
 
+def test_prefetch_bounds_ready_and_running_files_and_surfaces_the_first_source_error():
+    result = run_node(r"""
+(async()=>{
+ const limit=V.READ_CONCURRENCY,entries=Array.from({length:40},(_,i)=>i);
+ async function check(size){
+  let n=0,peak=0;
+  const seen=[],fn=async k=>{peak=Math.max(peak,++n);if(!k)await new Promise(r=>setTimeout(r,5));return k;};
+  for await(const {item,result} of V.orderedReads(entries,fn,()=>size)){
+   if(item!==result)throw Error('wrong item');
+   seen.push(item);n--;
+  }
+  return [peak,seen.every((x,k)=>x===k),seen.length];
+ }
+ const started=[],seen=[];let error;
+ async function fail(i){
+  started.push(i);
+  if(i===1){await new Promise(r=>setTimeout(r,10));throw Error('first');}
+  if(i===2)throw Error('later');
+  return i;
+ }
+ try{for await(const r of V.orderedReads(entries,fail,()=>1))seen.push(r.item);}
+ catch(e){error=e.message;}
+ console.log(JSON.stringify({small:await check(1),big:await check(6*2**20),huge:await check(2**25),
+  unknown:await check(),error,seen,bounded:started.length<=limit}));
+})();
+""")
+    assert result == {"small": [8, True, 40], "big": [2, True, 40], "huge": [1, True, 40],
+                      "unknown": [1, True, 40], "error": "first", "seen": [0], "bounded": True}
+
+
+def test_sentence_checks_are_shared_only_with_the_summary_of_the_same_input():
+    result = run_node(r"""
+const assert=require('node:assert/strict');
+const texts=['$GPRMC,000000,A,0100,N,00100,E,3,7,010100,,,A','$GPHDT,7,T',
+ '$GPROT,0.12,A','$GPRSA,1,A,1,A','!AIVDM,1,1,,A,100000@'+'0'.repeat(21)+',0',
+ '$GPZDA,120000,01,01,2000','$ABCDE,,','$S,1','$A1234567,1','!12345,',
+ '$A,1,B,1','$A*,124','$A\x81B12,1','$Z1234*98','$1X2,3,','$DTDTM,W84,,,,,,,W84'];
+const records=[];
+for(const port of [1,'1','number:1',null,undefined,0,'c1','c01']){
+  for(const s of texts){
+    let check=0;
+    for(let k=1;k<s.length;k++)check^=s.charCodeAt(k);
+    const hex=n=>n.toString(16).padStart(2,'0');
+    for(const end of ['', '*'+hex(check), '*'+hex(check^1), '*xx']){
+      records.push({port,t:records.length%11,s:s+end}, {port,t:NaN,s},{port,t:13,s:null});
+    }
+  }
+}
+const checks=new Uint8Array(records.length);
+for(const fn of ['navSeries','decodeAis','conningSeries'])
+ assert.deepStrictEqual(V[fn](records,null,checks),V[fn](records));
+const actual=V.streamSummary(records,null,checks);
+assert.deepStrictEqual(actual,V.streamSummary(records));
+assert.ok(checks.includes(0)&&checks.includes(1)&&checks.includes(2));
+assert.equal(V.sourceIndex(records).length,7);
+assert.equal(actual.length,7);
+assert.ok(actual.every(x=>x.bad_checksum>0));
+const g=actual.find(x=>x.port===1).types;
+console.log(JSON.stringify(g.map(t=>t[0]).sort()));
+""")
+    assert result == sorted(["GPRMC", "GPHDT", "GPROT", "GPRSA", "AIVDM", "GPZDA", "ABCDE",
+                             "S", "A1234567", "12345", "A", "Z1234", "1X2", "DTDTM"])
+
+
+def test_task_boundaries_preserve_navigation_order_and_multipart_state():
+    result = run_node(r"""
+const assert=require('node:assert/strict');
+let t=0;
+global.performance={now:()=>t+=10};
+const lines=['$GPHDT,34.5,T','$GPZDA,120000,01,01,2000','$GPROT,2.1,A','$GPALR,120001,4,A,V,synthetic'];
+const recs=Array.from({length:10000},(_,k)=>({t:Math.floor(k/5)%800,port:k%8,s:lines[k%4]}));
+const p='100000@'+'0'.repeat(21);
+recs[2046]={t:1000,port:2,s:'!AIVDO,2,1,1,A,'+p.slice(0,7)+',0'};
+recs[2047]={t:1001,port:2,s:'!AIVDO,2,2,1,A,'+p.slice(7)+',0'};
+(async()=>{
+ let ran=0;
+ for(const method of ['navSeries','decodeAis','conningSeries','sourceIndex','streamSummary']){
+  const sync=V[method](recs);
+  let pauses=0;
+  const parsed=await V[method](recs,async()=>{pauses++;await Promise.resolve()});
+  assert.ok(pauses>0);
+  assert.deepEqual(parsed,sync);
+  assert.equal(JSON.stringify(parsed),JSON.stringify(sync));
+  if(method==='decodeAis')assert.equal(parsed.ownFixes.length,1);
+  if(method==='sourceIndex'){
+   const expected=recs.filter(r=>r.port===2).sort((a,b)=>a.t-b.t);
+   const raw=parsed.find(g=>g.port===2);
+   assert.deepEqual(raw.t,expected.map(r=>r.t));assert.deepEqual(raw.s,expected.map(r=>r.s));
+  }
+  ran++;
+ }
+ console.log(JSON.stringify(ran));
+})();
+""")
+    assert result == 5
+
+
 def test_ais_unavailable_speed_course_heading_stay_null_not_normal_values():
     result = run_node("""
 let b='0'.repeat(168);
@@ -269,6 +473,52 @@ const r=V.decodeAis([{t:0,s:'!AIVDM,1,1,,A,'+payload+',0'},
 console.log(JSON.stringify(r));
 """)
     assert result["positions"] == {"999000001": [[0, 22.5, 120.25, None, None, None, False]]}
+
+
+def test_ais_reads_signed_fields_and_unaligned_static_text_in_reassembled_messages():
+    result = run_node(r"""
+const assert=require('node:assert/strict');
+function payload(values,size){
+ const bits=new Uint8Array(size);
+ for(const [at,n,v] of values)for(let i=0;i<n;i++)bits[at+i]=(v>>>(n-i-1))&1;
+ let body='';
+ for(let i=0;i<size;i+=6){
+  let v=0;for(let k=0;k<6;k++)v=2*v+(bits[i+k]||0);
+  body+=String.fromCharCode((v<40?48:56)+v);
+ }
+ return body;
+}
+let n=0;
+for(const type of [1,2,3,18,19]){
+ for(let k=0;k<200;k++){
+  const id=k+1,lon=k*999979-100000000,lat=50000000-500009*k,d=type<4?0:4;
+  const body=payload([[0,6,type],[8,30,id],[50-d,10,1000-k],[61-d,28,lon],
+   [89-d,27,lat],[116-d,12,3400-k],[128-d,9,350-k]],168);
+  const out=V.decodeAis([{t:k,s:'!AIVDO,1,1,,A,'+body+',0'}]);
+  assert.deepEqual(out.positions[id],[[k,lat/6e5,lon/6e5,(1000-k)/10,(3400-k)/10,350-k,true]]);
+  assert.equal(out.ownMmsi,String(id));n++;
+ }
+}
+// The last fragment, including its four fill bits, arrives before the second.
+const body=payload([[0,6,5],[8,30,3],[70,6,23],[76,6,25],[112,6,24],[118,6,26],
+ [240,9,477],[249,9,28],[258,6,55],[264,6,60]],422);
+const pieces=[body.slice(0,4),body.slice(4,20),body.slice(20)];
+const out=V.decodeAis([1,3,2].map((i,k)=>({t:k,s:'!AIVDM,3,'+i+',2,A,'+pieces[i-1]+','+(i===3?4:0)})));
+console.log(JSON.stringify({n,d:out.statics[3]}));
+""")
+    assert result == {"n": 1000, "d": {"name": "XZ", "callsign": "WY", "A": 477,
+                                       "B": 28, "C": 55, "D": 60, "own": False}}
+
+
+def test_log_bytes_are_not_transcoded_and_invalid_checksum_suffixes_stay_invalid():
+    result = run_node(r"""
+const bytes=Uint8Array.from([255,255,0,64,0,8,36,128,131,159,255,13,10]);
+const [{s,t,port}]=V.parseLog(bytes,1000);
+const inputs=['$AB*03','$AB*3','$AB*X3','$AB*03!','$AB*03\r','$Z*5a','$Z*5A','$X*58*42','$AB'];
+console.log(JSON.stringify({s:[...s].map(x=>x.charCodeAt(0)),t,port,valid:inputs.map(V.checksumOk)}));
+""")
+    assert result == {"s": [36, 128, 131, 159, 255], "t": 1250, "port": 8,
+                      "valid": [True, False, False, False, False, True, True, False, True]}
 
 
 STAMPED_LOG = """
@@ -308,6 +558,39 @@ console.log(JSON.stringify({recs,nav:V.navSeries(recs).series,ais:V.decodeAis(re
     assert result["recs"][1]["s"] == "$HEHDT,84.2,T"
     assert result["nav"] == [{"utc": 1792746000, "lat": 22.5, "lon": 120.25, "hdg": 84.2}]
     assert result["ais"] == {"999000001": [[1792746000030, 22.51, 120.26, 5.5, 73, 73, False]]}
+
+
+def test_stamped_utc_validates_each_digit_and_cached_day_for_logs_and_events():
+    result = run_node(STAMPED_LOG + r"""
+const assert=require('node:assert/strict');
+const log=stampedLog(['$HEHDT,1,T']);
+const evt=Buffer.alloc(84);
+evt.write('VoyageDtRec ');evt[28]=9;evt.writeUInt16BE(0x0d0a,42);
+evt.writeUInt32BE(0xffff0100,44);evt.writeUInt32BE(8,48);evt.writeUInt32BE(0x0d0a,80);
+function read(stamp,t){
+  log.set(Buffer.from(stamp),52);
+  evt.write(stamp,52);
+  const events=()=>V.parseJrcEvents(evt,'event000.evt').records[0].t;
+  const logs=()=>V.parseLog(log,0,{format:'stamped',path:'L.log'})[0].t;
+  if(t!=null){
+    evt.write(stamp,12);
+    assert.equal(logs(),t);assert.equal(events(),t);
+  }else{
+    for(const f of [logs,events])assert.throws(f,e=>e.i18nParams.position===44);
+  }
+}
+for(const t of [Date.UTC(1000,0,1),-10,0,10,Date.UTC(2000,1,29,23,59,59,990),Date.UTC(9999,11,31,23,59,59,990)]){
+  const s=new Date(t).toISOString().replace(/\D/g,'').slice(0,16);
+  read(s,t);
+  for(let i=0;i<16;i++)for(const c of ['/',':','\0'])read(s.slice(0,i)+c+s.slice(i+1));
+  read(s,t);
+}
+for(const s of ['2001022900000000','1900022900000000','2000130100000000',
+  '2000022924000000','2000022923600000','2000022923596000','0999123100000000'])read(s);
+read('2000022923595999',Date.UTC(2000,1,29,23,59,59,990));
+console.log(JSON.stringify(true));
+""")
+    assert result is True
 
 
 def test_index_reads_stamped_logs_from_the_internal_storage_layout():
@@ -1079,6 +1362,38 @@ console.log(JSON.stringify({all,visible,seqOffset,hidden:[...seqOff],n:seqShown.
         assert item[7] == item[10] == item[11] == ""
 
 
+def test_event_sequence_reuses_instrument_rows_only_for_the_same_window():
+    code = """
+const assert=require('node:assert/strict'),localStorage={getItem:()=>null};
+let OFS=0,markers=[],digitalRows=[],jrcRows=[],eventRows=[];
+const tr=k=>k,VDRI18n={t:tr},eventCells=e=>[e.text,'','',''],digitalText=e=>[e.id,'','',''];
+const sourceOf=e=>e.talker,W0=10000,cues={},editor={state:()=>cues};
+""" + app_section("const SEQ_GROUPS =", "function seqHTML(") + """
+function read(){return buildSeq().map(r=>[r.t,r.origin,seqCells(r)[0]])}
+assert.deepEqual(read(),[]);
+const instrument=(t,text)=>({t,text,kind:'steer'});
+eventRows=[instrument(10100,'x'),instrument(9999,'z'),instrument(10100,'y'),instrument(NaN,'skip')];
+jrcRows=[{t:10100,origin:'jrcLog',cells:()=>['j1','','','']}];
+digitalRows=[{time:10100,id:'d1'}];
+let original=[[9999,'nmea','z'],[10100,'nmea','x'],[10100,'nmea','y'],[10100,'jrcLog','j1'],[10100,'digital','d1']];
+assert.deepEqual(read(),original);
+markers=[[null,null,'note',{t:10100,line:1}]];
+cues.C1=[{start:0.1002,text:'x'}];cues.A2=[{start:0.0999,text:'test'},{start:-3,spk:'T'}];
+assert.deepEqual(read(),[[7000,'cue','A2 T'],...original,[10100,'cue','A2'],[10100,'cue','C1'],[10100,'fixedNote','seq.noteItem']]);
+cues.A2[0].text='';cues.C1[0].spk='Z';cues.C1[0].start=-1;OFS=1;
+assert.deepEqual(read(),[[8000,'cue','A2 T'],original[0],[10000,'cue','C1 Z'],...original.slice(1),[10100,'fixedNote','seq.noteItem']]);
+cues.A2=[];cues.C1=[];markers=[];digitalRows=[{time:9950,id:'d2'}];
+assert.deepEqual(read(),[[9950,'digital','d2'],...original.slice(0,4)]);
+jrcRows=[];
+assert.deepEqual(read(),[[9950,'digital','d2'],...original.slice(0,3)]);
+eventRows=[instrument(9950,'w')];
+assert.deepEqual(read(),[[9950,'nmea','w'],[9950,'digital','d2']]);
+console.log('ok');
+"""
+    result = subprocess.run([NODE, "-"], input=code, capture_output=True, check=True, encoding="utf-8")
+    assert result.stdout.strip() == "ok"
+
+
 def test_sentence_ship_state_and_csv_use_exact_receipt_cutoff_with_sources():
     script = """
 const VDR=V, T0=0, OFS=0;
@@ -1106,6 +1421,23 @@ console.log(JSON.stringify([shipState.headers(), ...[0,.029,.03,.039,.04,.899,.9
     assert alert[5] == "1" and nofix[0] == "—" and fix[0].startswith("22°30.000")
     assert slow[2:4] == ["—", "—"] and speed[2:4] == ["40.0°", "5.0 kn"]
     assert "input11 HEHDT" in before[7] and "00:00:00.000Z" in before[7] and "0.029 s" in before[7]
+
+
+def test_instrument_receipt_dates_match_time_clip_boundaries_and_extended_years():
+    script = app_section("function reportInfo(", "let shipLast =")
+    script += r"""
+let seed=1;
+const random=()=>((seed=Math.imul(seed,1664525)+1013904223)>>>0)/4294967296;
+const dates=[-0,-.999,.999,0,Date.UTC(2000,1,29),Date.UTC(2100,2,1),Date.UTC(10000,0,1),8.64e15,-8.64e15];
+for(let i=0;i<10000;i++)dates.push((random()-.5)*1e13,Math.floor(random()*2e8-1e8)*86400000);
+const result=fn=>{try{return fn()}catch(e){return e.name+':'+e.message}};
+for(const base of dates)for(const step of [-1.25,-1,-.001,0,.99,1,1.5,61009.5,86399999.99]){
+ const ms=base+step;
+ if(result(()=>new Date(ms).toISOString())!==result(()=>reportStamp(ms)))throw Error(String(ms));
+}
+console.log(true);
+"""
+    assert run_node(script) is True
 
 
 def test_conning_preserves_quiet_inputs_and_independent_order_answer_times():
@@ -1160,3 +1492,19 @@ console.log(JSON.stringify([auto,vdr,csv,choose('gatehouse')]));
     auto, vdr, csv, shifted = run_node(script)
     assert auto == [["A", 104]] and vdr == []
     assert csv == [["A", 104], ["B", 104]] and shifted == []
+
+
+def test_prefetch_does_not_let_a_size_hint_override_the_read_or_an_earlier_error():
+    result = run_node(r"""
+(async()=>{
+ const size=k=>{if (k===1)throw Error('metadata');return 1};
+ const seen=[];
+ let first;
+ try {
+  for await(const e of V.orderedReads([0,1],async k=>{throw Error('read '+k)},size))seen.push(e.item);
+ } catch(e){first=e.message}
+ for await(const e of V.orderedReads([0,1,2],async k=>k+5,size))seen.push(e.result);
+ console.log(JSON.stringify({first,seen}));
+})();
+""")
+    assert result == {"first": "read 0", "seen": [5, 6, 7]}

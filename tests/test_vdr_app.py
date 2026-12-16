@@ -14,6 +14,82 @@ sys.path.insert(0, str(ROOT / "scripts" / "vdr_review"))
 from build import main  # noqa: E402
 
 
+def test_raw_sentence_search_preserves_unicode_literals_order_context_and_latest_input():
+    source = (ROOT / "scripts/vdr_review/src/app.js").read_text(encoding="utf-8")
+    snippet = source[source.index("  const rawAll = S.raw"):source.index("  // ---- 警報與事件")]
+    code = r"""
+const assert=require('node:assert/strict');
+const V=require('./scripts/vdr_review/src/vdr.js');
+const values=['ßss','ß','ϐ','ı','i','ĳ','ſ','ß!','K','Hz','合成','\\','a*b','A{2}','x.y','+','^','[x]','(12)','?','|','\x00'];
+const data=Array.from({length:201},(_,i)=>({t:Math.floor(i/4),port:1,s:(i%2?'GpRMC':'AaI')+i}));
+for(let j=0;j<values.length;j++)data.push({t:j,port:j%2?null:'p3',s:values[j]});
+data.push({t:10,port:3,s:'.()*\\+?^$[]{}|-'},{t:1,port:3,s:'A'.repeat(320)});
+const S={raw:V.sourceIndex(data)},nodes={},$=k=>nodes[k]??={};
+$('rawDetails').open=true;
+const tr=(k,p)=>k+JSON.stringify(p),esc=String,sourceLabel=String,
+  html=(k,f)=>$(k).innerHTML=f(),tNow=()=>22,queryMs=x=>x,reviewStart=()=>0,reviewEnd=()=>50,
+  fmtClock=String,fmtDT=String,clearTimeout=()=>{},setTimeout=(f,d)=>{assert.equal(d,200);return f};
+let clock=0,delay=false,release;
+const performance={now:()=>clock+=delay?10:0};
+const VDRProject={yieldTask:()=>new Promise(ok=>{release=ok})};
+""" + snippet + r"""
+const apply=q=>{$('rawFilter').value=q;$('rawFilter').oninput();return rawTimer()};
+function check(q) {
+  const reference=rawAll.map(g=>[g.port,g.s.map((v,i)=>[v,g.t[i]])
+      .filter(([v])=>v.toUpperCase().includes(q.trim().toUpperCase()))]).filter(([,rows])=>rows.length);
+  const actual=rawView.map(g=>[g.port,Array.from({length:rawCount(g)},(_,i)=>{
+    const j=rawIndex(g,i);return [g.s[j],g.t[j]];
+  })]);
+  assert.deepEqual(actual,reference);
+  for(const g of rawView)for(let ms=-1;ms<55;ms++) {
+    const row=reference.find(([p])=>g.port===p)[1].findLastIndex(([,t])=>t<=ms);
+    assert.equal(atOrBefore(g,ms),row);
+  }
+}
+(async()=>{
+  for(const q of [' ','g','gp','RMC','gr','gp','gpr','GPrMC','Ｇ','A','aa','aaI','1','12','2',' 2 ',
+    ...values,'SS','I','S','k','a'.repeat(200),'','.*','{2}','[','|','\\','?','gprmc']) {
+    await apply(q);check(q);
+  }
+  rawOpen.add(rawKey(1));
+  const context=rawBody(22);
+  assert.equal((context.match(/<li/g)||[]).length,16);
+  assert.match(context,/<li class="cur">[^]*?GpRMC91/);
+  delay=true;const first=apply('ai');
+  assert.equal(typeof release,'function');
+  delay=false;await apply('ss');check('ss');
+  release();await first;check('ss');
+  // Missing RegExp.escape must simply use full uppercase matching.
+  RegExp.escape=undefined;
+  await apply('[');check('[');
+})().catch(e=>{console.error(e);process.exitCode=1});
+"""
+    subprocess.run([NODE, "-e", code], check=True, cwd=ROOT)
+
+
+@pytest.mark.skipif(not NODE, reason="node is not installed")
+def test_prehashed_recording_identity_uses_original_full_path_order_for_collisions():
+    source = (ROOT / "scripts/vdr_review/src/app.js").read_text(encoding="utf-8")
+    snippet = source[source.index("async function recordingIdentity("):source.index("\n$('loadbtn').onclick")]
+    code = "const VDR=require(" + json.dumps((ROOT / "scripts/vdr_review/src/vdr.js").as_posix()) + ");" + r"""
+const sha256=async bytes=>JSON.parse(Buffer.from(bytes).toString());
+const paths=['z/x/y/z','a/x/y/z','b\\x\\y\\z','q/internal_STORAGE/x/y/z',
+  'z/short','a/short','short','x/y/z','f/a//b','f/a//b','/z/z','a/b/'];
+const files=paths.map((path,i)=>({path,size:i,start:i,sha256:String(i).padStart(64,'0')}));
+const expected=files.slice().sort((a,b)=>a.path.localeCompare(b.path)).map(f=>{
+  const p=f.path.replace(/\\/g,'/').split('/'),i=p.length-3;
+  return [p.slice(i>0&&p[i-1].toLowerCase()==='internal_storage'?i-1:i).join('/'),f.size,f.start,'log',f.sha256];
+}).sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0);
+""" + snippet + """
+const calls=[];
+recordingIdentity({audio:{},logs:files},(i,n)=>calls.push([i,n])).then(data=>{
+  console.log(JSON.stringify([JSON.stringify(data)===JSON.stringify({version:2,inventory:expected}),calls]));
+});
+"""
+    run = subprocess.run([NODE, "-e", code], check=True, capture_output=True, text=True, encoding="utf-8")
+    assert json.loads(run.stdout) == [True, [[i, 12] for i in range(1, 13)]]
+
+
 @pytest.mark.skipif(not NODE, reason="node is not installed")
 def test_recording_identity_covers_middle_audio_and_all_logs_but_not_root_name():
     source = (ROOT / "scripts/vdr_review/src/app.js").read_text(encoding="utf-8")
@@ -52,6 +128,168 @@ function recording(root='copy',middle='middle',log='navigation'){
     assert data["base"] != data["navChanged"]
     assert data["allHashes"]
     assert data["progress"] == [[1, 4], [2, 4], [3, 4], [4, 4]]
+
+
+def test_large_local_index_build_can_yield_without_reordering_or_losing_metadata():
+    source = (ROOT / "scripts/vdr_review/src/app.js").read_text(encoding="utf-8")
+    js = source[source.index("async function indexFiles("):source.index("const MAX_INDEXED_SCREENS")]
+    result = subprocess.run([NODE, "-"], input=js + """
+const assert=require('node:assert/strict');
+let count=0;
+const VDRProject={createYieldPoint:()=>()=>Promise.resolve().then(()=>count++)};
+const a={path:'x',codec:'aac',sha256:'a',rate:8000,start:0,duration:2,frames:16,recordedTimestamp:'stamp'};
+const b={path:'y',sha256:'b',furunoBlock:{id:4}};
+const original={audio:{A1:[a,b]},logs:[b,{path:'l',sha256:'c'}]};
+for(const k of ['furuno','hldb','dm100','vee','itu'])
+ original[k+'Files']=[{path:k,sha256:k==='vee'?null:'d',info:{field:k}}];
+original.ituFiles.push({path:'skip'});
+(async()=>{
+ const result=await indexFiles(original);
+ assert.deepEqual(Object.keys(result),['x','y','l','furuno','hldb','dm100','vee','itu']);
+ assert.equal(JSON.stringify(result.x),JSON.stringify({sha256:'a',aac:{channel:'A1',start:0,rate:8000,duration:2,frames:16,recordedTimestamp:'stamp'}}));
+ assert.deepEqual(result.y,{sha256:'b',furuno:{id:4}});
+ assert.deepEqual(result.l,{sha256:'c'});
+ for(const k of ['furuno','hldb','dm100','itu'])assert.deepEqual(result[k],{sha256:'d',[k]:{field:k}});
+ assert.deepEqual(result.vee,{vee:{field:'vee'}});
+ console.log(count);
+})().catch(e=>{console.error(e);process.exitCode=1});
+""", text=True, encoding="utf-8", capture_output=True, check=True)
+    assert int(result.stdout) == 10
+
+
+def test_folder_change_during_yield_cannot_publish_the_old_index_key_or_error():
+    source = (ROOT / "scripts/vdr_review/src/app.js").read_text(encoding="utf-8")
+    js = source[source.index("async function selectEntries("):source.index("// Read the same files again")]
+    code = js + """
+const assert=require('node:assert/strict');
+const S={selection:0},box={setAttribute(){},removeAttribute(){},style:{}},$=()=>box;
+const text=()=>{},html=()=>{},BUILD_INFO={version:'test'},sha256=()=>{},warmAudio=()=>{};
+const waiting=Promise.withResolvers(),read=Promise.withResolvers(),begun=Promise.withResolvers();
+const seen=[],VDRLocal={folderKey:async files=>files[0]==='slow'?waiting.promise:files[0],
+  available:()=>true,getIndex:async key=>{seen.push(key);return null}};
+const VDR={indexEntries:async files=>files[0]==='read'
+  ? {audio:{A1:[{start:1,duration:1,file:{arrayBuffer(){begun.resolve();return read.promise}}}]}}
+  : {audio:{}}};
+(async()=>{
+  const first=selectEntries(['slow']);
+  await selectEntries(['second']);
+  waiting.resolve('slow');await first;
+  assert.deepEqual(seen,['second']);
+  assert.equal(S.indexKey,'second');
+  const third=selectEntries(['read']);
+  await begun.promise;
+  await selectEntries(['last']);
+  read.reject(new Error('superseded'));await third;
+  assert.equal(S.indexKey,'last');
+  assert.equal(S.cover,null);
+  assert.deepEqual(S.entries,['last']);
+  console.log('ok');
+})().catch(e=>{console.error(e);process.exitCode=1});
+"""
+    result = subprocess.run([NODE, "-"], input=code, text=True, encoding="utf-8", capture_output=True, check=True)
+    assert result.stdout.strip() == "ok"
+
+
+def test_audio_worker_handles_overlapping_jobs_and_retires_failed_instances():
+    source = (ROOT / "scripts/vdr_review/src/app.js").read_text(encoding="utf-8")
+    js = source[source.index("const WORKER_URL ="):source.index("async function sha256(")]
+    setup = """
+const WORKER_SRC='', VDRWorkers=require('./scripts/vdr_review/src/workers.js');
+Object.defineProperty(navigator,'hardwareConcurrency',{value:3});
+let pagehide;
+const window={addEventListener:(type,fn)=>pagehide=fn};
+const uiError=key=>Error(key);
+"""
+    run = subprocess.run([NODE, "-"], cwd=ROOT, input=setup + js + """
+async function exercise(){
+ const job={parts:[{payload:new ArrayBuffer(4)}]},progress=[];
+ const decode=ch=>decodeChannel(ch,job,n=>progress.push(n));
+ const audio={A1:[{codec:'g726'}]};
+ warmAudio(audio);warmAudio(audio);
+ if(workers.length!==1||workers[0].job)throw Error('preparation opened a record');
+ const a=decode('A1'),b=decode('C1');
+ const answer=(i,ch)=>workers[i].onmessage({data:{type:'done',ch,id:workers[i].job.id}});
+ const first=workers[0].job.id,second=workers[1].job.id;
+ if(first===second||!Number.isSafeInteger(first))throw Error('missing IDs');
+ workers[0].onmessage({data:{type:'prog',id:first,done:1,n:4}});
+ answer(1,'C1');answer(0,'A1');
+ const c=decode('A2');
+ const failed=decode('A3');
+ workers[0].onmessage({data:{type:'prog',id:first,done:2,n:4}});
+ workers[0].onmessage({data:{type:'done',id:first,ch:'A1'}});
+ workers[1].onmessage({data:{id:second,error:{message:'late failure'}}});
+ workers[0].onerror({message:'failed'});
+ workers[1].onmessageerror({});
+ if(await failed.catch(e=>e.message)!=='decodeFailed')throw Error('lost clone failure');
+ const failure=await c.catch(e=>e.message),d=decode('C2');
+ answer(2,'C2');
+ console.log(JSON.stringify({failure,progress,count:workers.length,closed:workers.map(w=>!!w.closed),
+  replies:[(await a).ch,(await b).ch,(await d).ch]}));
+ pagehide({persisted:true});if(workers[2].closed)throw Error('premature close');
+ pagehide({persisted:false});if(!workers[2].closed)throw Error('leaked worker');
+}
+const workers=[],VDRI18n={getLocale:()=>'en'};
+global.Worker=class Worker{
+ constructor(){workers.push(this)}
+ postMessage(data){this.job=data}
+ terminate(){this.closed=true}
+}
+exercise().catch(e=>{console.error(e);process.exit(1)});
+""", text=True, encoding="utf-8", capture_output=True, check=True)
+    assert json.loads(run.stdout) == {"failure": "failed", "progress": [0.25], "count": 3,
+                                      "closed": [True, True, False], "replies": ["A1", "C1", "C2"]}
+
+
+def test_audio_preparation_includes_playback_slot_without_exceeding_channel_or_cpu_limits():
+    source = (ROOT / "scripts/vdr_review/src/app.js").read_text(encoding="utf-8")
+    body = source[source.index("const WORKER_URL ="):source.index("async function sha256(")]
+    setup = """
+const assert=require('node:assert/strict');
+const Pool=require('./scripts/vdr_review/src/workers.js');
+const create=Function('window','WORKER_SRC','VDRWorkers','VDRI18n','uiError',BODY);
+async function exercise(cores,limit){
+  Object.defineProperty(navigator,'hardwareConcurrency',{value:cores,configurable:true});
+  const workers=[];
+  global.Worker=class {
+    constructor(){workers.push(this)}
+    postMessage(job){this.job=job}
+    terminate(){this.closed=true}
+  };
+  let close;
+  const app=create({addEventListener:(name,fn)=>{if(name==='pagehide')close=fn}},
+    '',Pool,{getLocale:()=>'en'},key=>Error(key));
+  const files=codec=>[{codec,get file(){throw Error('source read during preparation')}}];
+  const audio={A:files('aac'),B:files('vorbis'),C:files('pcm')};
+  app.warmAudio(audio);
+  assert.equal(workers.length,0);
+  for(const [i,codec] of ['g726','speex','mp3','mp2','g7221','ogg'].entries()){
+    audio['X'+i]=files(codec);
+    app.warmAudio(audio);
+    app.warmAudio(audio);
+    assert.equal(workers.length,Math.min(i+1,limit));
+    assert(workers.every(w=>!w.job));
+  }
+  const channels=Array.from({length:limit},(_,i)=>'X'+i);
+  const requests=channels.map(ch=>app.decodeChannel(ch,{parts:[]}));
+  assert.equal(workers.length,limit);
+  for(const w of workers.slice().reverse()){
+    const {id,ch}=w.job;
+    w.onmessage({data:{id,ch,type:'done'}});
+  }
+  assert.deepEqual((await Promise.all(requests)).map(r=>r.ch),channels);
+  close({persisted:false});
+  assert(workers.every(w=>w.closed));
+  URL.revokeObjectURL(app.url);
+}
+(async()=>{
+  for(const [n,limit] of [[1,1],[2,1],[3,2],[4,3],[5,4],[12,4]])await exercise(n,limit);
+  console.log('ok');
+})().catch(e=>{console.error(e);process.exit(1)});
+"""
+    code = setup.replace("BODY", json.dumps(body + "return {warmAudio,decodeChannel,url:WORKER_URL}"))
+    result = subprocess.run([NODE, "-"], cwd=ROOT, input=code, text=True, encoding="utf-8", capture_output=True)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "ok"
 
 
 def test_colleague_package_only_contains_local_html_and_instructions(tmp_path):
@@ -133,22 +371,23 @@ const store={ensureEnvelopes:(channels,start,end,options)=>{
 
 
 @pytest.mark.skipif(not NODE, reason="node is not installed")
-def test_activity_candidates_include_mic_channels_and_only_refresh_changed_channel():
+@pytest.mark.parametrize("partial", [False, True])
+def test_activity_candidates_include_mic_channels_and_only_refresh_changed_channel(partial):
     source = (ROOT / "scripts/vdr_review/src/app.js").read_text(encoding="utf-8")
-    start = source.index("  function refreshActivity(ch) {")
+    start = source.index("  function refreshActivity(ch, changed) {")
     end = source.index("  refreshActivity();", start)
     code = """
 const CHS={},VHF={},calls=[];
 for(const name of ['A1','A2','A3','C1'])
  CHS[name]={env:{name},envKnown:{name,known:true}};
-const DSP={segments:(env,threshold,gap,minDur,known)=>{
- calls.push({name:env.name,threshold,gap,minDur,known:known===CHS[env.name].envKnown});
+const DSP={segments:(env,threshold,gap,minDur,known,previous,changed)=>{
+ calls.push({name:env.name,threshold,gap,minDur,known:known===CHS[env.name].envKnown,previous,changed});
  return [[calls.length,calls.length+1]];
 }};
 """ + source[start:end] + """
 refreshActivity();
 const initial=Object.keys(VHF),before=Object.fromEntries(Object.entries(VHF));
-refreshActivity('A2');refreshActivity('missing');
+refreshActivity('A2'""" + (",[80,150]" if partial else "") + """);refreshActivity('missing');
 console.log(JSON.stringify({initial,calls,changed:Object.keys(VHF).filter(k=>VHF[k]!==before[k])}));
 """
     proc = subprocess.run([NODE, "-e", code], check=True, capture_output=True,
@@ -159,6 +398,8 @@ console.log(JSON.stringify({initial,calls,changed:Object.keys(VHF).filter(k=>VHF
     assert all(c["known"] and c["threshold"] == 64 and c["gap"] == 1.5
                and c["minDur"] == 0.5 for c in result["calls"])
     assert result["changed"] == ["A2"]
+    assert result["calls"][-1]["previous"] == [[2, 3]]
+    assert result["calls"][-1].get("changed") == ([80, 150] if partial else None)
 
 
 @pytest.mark.skipif(not NODE, reason="node is not installed")
@@ -195,6 +436,29 @@ const parseDT=()=>null,fmtDT=String,setWindowFromEvent=()=>{};
     # Zone-less timestamps follow the zone field, also after the file was imported.
     assert data["atZero"] == 1767254400000 and data["atEight"] == 1767254400000 - 8 * 3600000
     assert "csvSummary" in data["summary"]
+
+
+def test_csv_track_daily_overlays_keep_original_day_keys_order_and_all_positions():
+    app = (ROOT / "scripts/vdr_review/src/app.js").read_text(encoding="utf-8")
+    group = app[app.index("    const byDay = {}"):app.index("    const winDay = fmtDT(")]
+    sort = app[app.index("Object.entries(byDay)"):].split(") {", 1)[0]
+    code = "const pad=n=>String(n).padStart(2,'0');let TZ;\n" + app[app.index("function fmtDT(ms)"):app.index("function parseDT(")]
+    code += """
+const assert=require('node:assert/strict'),ownM='track';
+const dates=[Date.UTC(100,0,1),Date.UTC(999,11,31),0,Date.UTC(2000,1,29),Date.UTC(9999,11,31)];
+for(TZ of [-43200,-12600,0,19800,50400]){
+ const track=[];
+ for(const date of dates)for(const offset of [0,86400000,1,86399999,-1,3600000,7200000,1])
+   track.push([date-TZ*1000+offset,track.length]);
+ const expected={},S={csv:{tracks:{track}}};
+ for(const r of track)(expected[fmtDT(r[0]).slice(0,10)]??=[]).push(r);
+ """ + group + """
+ assert.deepEqual(""" + sort + """,Object.entries(expected).sort());
+}
+console.log('ok');
+"""
+    result = subprocess.run([NODE, "-"], input=code, capture_output=True, check=True, encoding="utf-8")
+    assert result.stdout.strip() == "ok"
 
 
 @pytest.mark.skipif(not NODE, reason="node is not installed")
@@ -244,6 +508,105 @@ console.log(JSON.stringify({first:kept[0][0]-W0,last:kept.at(-1)[0]-W1,start:edg
     assert "VDR.navNearestAt(nav, 'hdg'" in source and "navSampleAt(nav, 'hdg', sec * 1000, 2000)" not in source
 
 
+def test_screen_summaries_use_input_order_even_if_image_times_cross():
+    source = (ROOT / "scripts/vdr_review/src/app.js").read_text(encoding="utf-8")
+    prepare = source[source.index("const screenFrameInfo ="):source.index("const jrcSubject =")]
+    sort = source[source.index("const screenUnits = sc"):source.index("const usedMember =")]
+    code = """
+function summary(sc){
+ const S={screens:sc};
+""" + prepare + sort + """
+ return [screenFrame('unknown'),screenUnits.map(([k,v])=>[k,v.count,screenFrame(k).time,v.first.source])];
+}
+const frames=Array.from({length:24000},(_,i)=>({time:24000-i,member:i%2?'A':'B',source:'input'+i}));
+console.log(JSON.stringify([summary(null),summary({frames})]));
+"""
+    proc = subprocess.run(["node", "-e", code], capture_output=True, check=True, encoding="utf-8")
+    assert json.loads(proc.stdout) == [[None, []], [None, [["A", 12000, 23999, "input1"], ["B", 12000, 24000, "input0"]]]]
+
+
+def test_ais_groups_preserve_open_time_bounds_and_exact_distances_across_the_dateline():
+    source = (ROOT / "scripts/vdr_review/src/app.js").read_text(encoding="utf-8")
+    dsp = (ROOT / "scripts/vdr_review/src/dsp.js").as_posix()
+    code = "const DSP=require(" + json.dumps(dsp) + ");\n" + source[source.index("function candidateDistance("):
+                                                               source.index("// Times without a zone")] + """
+const assert=require('node:assert/strict');
+const scale=111320;
+for(const time of [-30000,-29999.999,0,29999.999,30000]){
+ const got=candidateDistance([[0,0,0]],scale,scale)([[time,0,0]]);
+ assert.equal(got,Math.abs(time)===30000?3000:0);
+}
+for(const origin of [0,-179.99,179.99,90]){
+ const own=Array.from({length:501},(_,k)=>[k*1001,Math.sin(k/19)*.05,DSP.wrapLon(origin+k*.0003-.06)]);
+ const distance=candidateDistance(own,111132,scale);
+ for(let j=0;j<40;j++){
+   const targets=Array.from({length:55},(_,i)=>[i*10000,.02*Math.cos(i),DSP.wrapLon(origin+j*.008-.15)]);
+   let nearest=3000;
+   for(const p of targets)for(const q of own)if(Math.abs(p[0]-q[0])<30000)
+     nearest=Math.min(nearest,Math.hypot((p[1]-q[1])*111132,DSP.wrapLon(p[2]-q[2])*scale));
+   assert.equal(distance(targets),nearest);
+ }
+}
+// Tight diagonal ties still use Math.hypot, including values whose
+// squares underflow and points near the 3 km cutoff.
+for (const step of [1e-170,1e-70,0.001,0.015,0.024]){
+ const own=Array.from({length:97},(_,i)=>[i*11,0,0]);
+ const track=Array.from({length:200},(_,i)=>[i*3,step*(1-i*1e-7),step*(1+i*1e-7)]);
+ track.push([800,step,step*(1-1e-15)]);
+ const exact=Math.min(3000,...track.map(p=>Math.hypot(p[1]*scale,p[2]*scale)));
+ assert.equal(candidateDistance(own,scale,scale)(track),exact);
+}
+"""
+    subprocess.run(["node", "-e", code], check=True, text=True, encoding="utf-8")
+
+
+def test_target_changes_reuse_own_positions_with_gaps_only_in_the_same_time_window():
+    source = (ROOT / "scripts/vdr_review/src/app.js").read_text(encoding="utf-8")
+    dsp = (ROOT / "scripts/vdr_review/src/dsp.js").as_posix()
+    part = source[source.index("  let H = [],"):source.index("  function renderSetSummary(")]
+    code = "const DSP=require(" + json.dumps(dsp) + ");\n" + """
+const assert=require('node:assert/strict'),T0=0,DUR=20,MLON=111320,MLAT=111132,OTHER_MAX_GAP_MS=60000;
+let OFS=0,lastGhostKey='',calls=0,summary;
+const own=[[0,1,179.999],[2000,1,179.999],[18000,1,179.999],[21000,1,179.999]];
+function ownHdgAt(t){calls++;return t===1?null:90}
+const fixed={checked:false},$=k=>k==='fixed'?fixed:{value:4};
+function drawOtherStatic(){}function tick(){}function renderSetSummary(od,td,mn){summary=mn}
+""" + part + """
+recalc();assert.equal(closestHull,null);assert.equal(calls,21);
+assert.deepEqual(H.map(row=>row[0]),[0,2,18,19,20]);
+otherTrack=[[0,1,-179.999,3,90,90],[22000,1,-179.999,3,90,90]];
+recalc();assert.equal(calls,21);assert.equal(summary,H[0]);assert.equal(closestHull,H[0]);
+assert.ok(summary[4]>200 && summary[4]<230);
+otherFixed={lat:1,lon:179.999,hdg:90};fixed.checked=true;OFS=0.9;
+recalc();assert.equal(calls,21);assert.equal(summary[4],0);
+OFS=1;recalc();assert.equal(calls,42);assert.deepEqual(H.map(row=>row[0]),[2,18,19,20,21]);
+otherTrack=null;recalc();assert.equal(summary,null);assert.equal(closestHull,null);
+"""
+    subprocess.run(["node", "-e", code], check=True, text=True, encoding="utf-8")
+
+
+def test_polygon_distance_keeps_contacts_crossings_degenerate_and_reversed_edges():
+    dsp = (ROOT / "scripts/vdr_review/src/dsp.js").as_posix()
+    code = "const DSP=require(" + json.dumps(dsp) + ");\n" + """
+const assert=require('node:assert/strict'),d=DSP.polyDist;
+const box=[[-3,-1],[3,-1],[3,1],[-3,1]];
+for(const [other,expected] of [
+ [[[0,-4],[1,-4],[1,4],[0,4]],0], [[[0,0],[.5,0],[.5,.5]],0],
+ [[[3,0],[4,2],[4,-2]],0], [[[6,5],[6,6],[7,5]],5], [[[0,3],[0,3],[1,3]],2],
+ [[[10,0]],7], [[],Infinity]]){
+ assert.equal(d(box,other),expected);
+ assert.equal(d(other.slice().reverse(),box.slice().reverse()),expected);
+}
+const s={A:10,B:2,C:3,D:3};
+assert.equal(d(DSP.hullXY(0,0,0,s),DSP.hullXY(0,16,0,s)),4);
+for(const unit of [1e-200,1e-64,0.003,924.3,1e120,1e154]){
+ const source=[[0,0]], point=[[unit,unit*1.1]];
+ assert.equal(d(source,point),Math.hypot(unit,unit*1.1));
+}
+"""
+    subprocess.run(["node", "-e", code], check=True, text=True, encoding="utf-8")
+
+
 @pytest.mark.skipif(not NODE, reason="node is not installed")
 def test_load_window_summary_names_the_full_recording_and_gates_the_event_span():
     source = (ROOT / "scripts/vdr_review/src/app.js").read_text(encoding="utf-8")
@@ -284,6 +647,44 @@ console.log(JSON.stringify({six:{step:six.step,first:six.times[0],count:six.time
     # A 6-hour recording starting 08:07 local gets half-hour ticks on the clock: 08:30, 09:00, ...
     assert data["six"] == {"step": 1800, "first": 23 * 60, "count": 12}
     assert data["short"] == {"step": 300, "first": 0} and data["narrow"] == 900
+
+
+@pytest.mark.skipif(not NODE, reason="node is not installed")
+def test_seekmap_repaints_for_all_geometry_changes_but_not_plain_typing_or_audio_bins():
+    source = (ROOT / "scripts/vdr_review/src/app.js").read_text(encoding="utf-8")
+    ticks = source[source.index("const SEEK_INSET"):source.index("// ---------- 2.")]
+    draw = source[source.index("const seekAt ="):source.index("$('seekmap').onclick")]
+    script = ticks + """
+const assert=require('node:assert/strict'), window={devicePixelRatio:1}, events={}, sel={value:'A1'};
+let TZ=0,OFS=0,paints=0,frame=[];
+const g={clearRect(){paints++;frame=[]},setTransform(...args){},fillText(...a){frame.push(a)},
+  beginPath(){},moveTo(){},lineTo(){},stroke(){},measureText(){return{width:30}},
+  fillRect(...a){frame.push([this.fillStyle,...a])}};
+const node={clientWidth:830,clientHeight:24,addEventListener(k,f){events[k]=f},getContext(){return g}};
+const $=()=>node,T0=0,DUR=4000,fmtClock=t=>String(t+TZ),S={digitalMarks:[1010],eventMarks:[2020]};
+const CHS={A1:{qa:{gaps:[[4,8]]}}}, data=[{start:0,end:3,st:0},{start:1,end:4,st:2}];
+const editor={state:()=>({A1:data})};
+""" + draw + """
+drawSeekmap();
+data[0].text='text';
+CHS.A1.qa.pending_records=100;
+drawSeekmap();
+assert.equal(paints,1);
+for(const change of [
+  ()=>data[0].start++,()=>data[0].end++,()=>data[0].st++,()=>data.reverse(),
+  ()=>data.pop(),()=>CHS.A1.qa.gaps[0][1]++,()=>S.digitalMarks[0]++,()=>S.eventMarks[0]++,
+  ()=>TZ+=60,()=>OFS+=1,()=>node.clientWidth++,()=>node.clientHeight++,()=>window.devicePixelRatio=2,
+  ()=>node.width=0,()=>events.contextlost()
+]){
+  const before=paints;
+  change();drawSeekmap();drawSeekmap();
+  assert.equal(paints,before+1);
+  const visible=frame;
+  events.contextlost();drawSeekmap();
+  assert.deepEqual(visible,frame);
+}
+"""
+    subprocess.run([NODE, "-e", script], check=True, text=True, encoding="utf-8")
 
 
 def test_transcript_panel_fits_the_window_and_has_a_compact_view():
@@ -446,3 +847,297 @@ console.log(JSON.stringify({good:validScreenEntry(good),bad:bad.map(validScreenE
     # VDO only an hour before the window must not replace GPS that covers it.
     assert result["hourBefore"] == "gps" and result["near"] == "ais" and result["noGps"] == "ais"
     assert "digitalRows = allRows.filter(r => r.time >= start && r.time <= end);" in source
+
+
+@pytest.mark.skipif(not NODE, reason="node is not installed")
+def test_batched_waveform_redraw_keeps_coverage_immediate_and_flushes_on_completion():
+    source = (ROOT / "scripts/vdr_review/src/app.js").read_text(encoding="utf-8")
+    start = source.index("  let waveformRequest = null;")
+    end = source.index("  function setCh()", start)
+    notify = source.index("  S.refresh = (ch, changed)")
+    ready = source.index("  await au.ready;", notify)
+    code = """
+const sel={value:'A1'},CHS={A1:{qa:{gaps:[]}},A2:{}},DUR=120,S={},updates=[],paints=[];
+const coverageInfo={A1:{gaps_s:CHS.A1.qa.gaps}};
+const window={addEventListener(){}},store={ensureEnvelopes:()=>Promise.resolve()};
+const updateCoverage=ch=>updates.push(ch),refreshActivity=(ch,r)=>updates.push([ch,r]);
+let pending=null;
+const requestAnimationFrame=f=>{if(pending)throw Error('duplicate');pending=f;return 1};
+const cancelAnimationFrame=()=>{pending=null};
+const renderDataStatus=()=>paints.push('status'),editor={refreshMedia:()=>paints.push('media')};
+const drawSeekmap=()=>paints.push('map');
+""" + source[start:end] + source[notify:ready] + """
+(async()=>{
+ S.refresh('A1',[5,10]);S.refresh('A2');S.refresh('A1',[10,20]);
+ const first=[updates.slice(),paints.slice()];
+ await requestWaveforms(['A1'],0,60);
+ const second=[!!pending,paints.slice()];
+ S.refresh('A2',[0,12]);pending();flushMedia();
+ CHS.A1.qa.gaps=[[35,41]];
+ S.refresh('A1');pending();
+ console.log(JSON.stringify({first,second,paints}));
+})();
+"""
+    result = json.loads(subprocess.check_output([NODE, "-e", code], encoding="utf-8"))
+    assert result["first"] == [["A1", ["A1", [5, 10]], "A2", "A1", ["A1", [10, 20]]], []]
+    assert result["second"] == [False, ["status", "media"]]
+    assert result["paints"] == ["status", "media", "media", "status", "media", "map"]
+
+
+@pytest.mark.skipif(not NODE, reason="node is not installed")
+def test_file_input_metadata_yields_in_order_and_an_obsolete_pick_stops():
+    source = (ROOT / "scripts/vdr_review/src/app.js").read_text(encoding="utf-8")
+    change = source[source.index("$('fdir').onchange"):source.index("// Inputs of step 2")]
+    select = source[source.index("async function selectEntries(files,"):source.index("  // Reused only when every recording")]
+    code = """
+const VDRProject=require('./scripts/vdr_review/src/project.js');
+const S={selection:0},input={},box={setAttribute(){},removeAttribute(){}};
+const $=id=>id==='fdir'?input:box,text=()=>{};
+let clock=0,yields=0;
+const performance={now:()=>clock};
+const pick=files=>input.onchange({target:{files}});
+global.scheduler={yield:async()=>{yields++}};
+""" + change + select + """
+ return files;
+}
+(async()=>{
+ const files=Array.from({length:25},(_,i)=>({name:String(i),webkitRelativePath:i?'path/'+i:'',
+  get size(){clock+=2;return 1000+i},lastModified:20-i}));
+ const entries=await pick(files),result=entries.map((x,i)=>[x.file===files[i],x.path,x.size,x.modified]);
+ const initial=yields;
+ let later=0;
+ global.scheduler.yield=async()=>{await pick([files[0]])};
+ const obsolete=await pick([...files,{get size(){later++;return 1}}]);
+ console.log(JSON.stringify({initial,result,stale:obsolete===undefined,later,final:S.entries.map(e=>e.path)}));
+})();
+"""
+    r = json.loads(subprocess.check_output([NODE, "-e", code], cwd=ROOT, encoding="utf-8"))
+    assert 1 <= r["initial"] < 25
+    assert r["result"] == [[True, f"path/{i}" if i else "0", 1000+i, 20-i] for i in range(25)]
+    assert r["stale"] and r["later"] == 0 and r["final"] == ["0"]
+
+
+@pytest.mark.skipif(not NODE, reason="node is not installed")
+def test_navigation_prefetch_orders_failures_and_screen_grouping_retains_order():
+    source = (ROOT / "scripts/vdr_review/src/app.js").read_text(encoding="utf-8")
+    groups = source[source.index("function framesByMember("):source.index("\n}", source.index("function framesByMember(")) + 2]
+    reads = source[source.index("    const readLog = async l"):source.index("      if (!result) { extras.unverified++")]
+    code = groups + """
+const VDR={...require('./scripts/vdr_review/src/vdr.js'),parseLog:()=>[]};
+async function* navigationFiles(sources) {
+ const extras=null;
+""" + reads + """
+   yield result?.source;
+ }
+}
+let active=0,peak=0,oversized=false;
+const sha256=async x=>x,uiError=(key,{path})=>Error(key+' '+path);
+const item=(path,size=100)=>({path,sha256:path,size,file:{size,async arrayBuffer(){
+ const large=this.size>16*1024*1024;
+ if(oversized||(large&&active))throw Error('oversized read overlapped');
+ oversized=large;
+ active++;peak=Math.max(peak,active);
+ await new Promise(r=>setTimeout(r,path===1?15:2));active--;if(large)oversized=false;
+ if(path===7)throw Error('late error');
+ return path;
+}}});
+async function test(){
+ const got=[];
+ const files=[1,2,3,4,5].map(i=>item(i));files[1].file.size=files[1].size=99999999;
+ for await(const entry of navigationFiles([...files,{split:true,members:[{file:{size:0}}]},{path:10},item(9)]))
+   got.push(entry?.sha256??null);
+ const mixedPeak=peak;peak=0;
+ for await(const entry of navigationFiles(Array.from({length:10},(_,i)=>item(i+20))))
+   if(!entry.sha256)throw Error("missing");
+ let message;
+ const first=item(1);first.sha256=999;
+ try{for await(const entry of navigationFiles([first,item(7)]))throw Error('unexpected')}
+ catch(e){message=e.message}
+ const frames=[3,1,1,3,2,1].map((id,i)=>({member:String(id),time:10-i,i}));
+ const groups=[...framesByMember(frames)].map(([id,list])=>[id,list.map(x=>x.i)]);
+ console.log(JSON.stringify({peak,mixedPeak,got,message,groups}));
+}
+test();
+"""
+    r = json.loads(subprocess.check_output([NODE, "-e", code], cwd=ROOT, encoding="utf-8"))
+    assert 1 < r["mixedPeak"] <= 4
+    assert r["peak"] == 4
+    assert r["got"] == [1, 2, 3, 4, 5, None, None, 9]
+    assert r["message"] == "sourceChanged 1"
+    assert r["groups"] == [["3", [0, 3]], ["1", [1, 2, 5]], ["2", [4]]]
+
+
+def test_folder_permission_storage_and_listing_completions_cannot_overwrite_newer_picks():
+    source = (ROOT / "scripts/vdr_review/src/app.js").read_text(encoding="utf-8")
+    picker = source[source.index("function folderRequest()"):source.index("// 海圖圖層")]
+    code = r"""
+const assert=require('node:assert/strict');
+const S={selection:0},seen=[],errors=[],progress=[],listeners={};
+const box={setAttribute(){},removeAttribute(){},addEventListener:(ev,fn)=>listeners[ev]=fn};
+const $=()=>box,VDR={listedPath:()=>true};
+const text=(id,key,data)=>progress.push([key,data.count]),html=id=>{if(id==='dirsum')errors.push(id)};
+const selectEntries=(entries,{selection})=>seen.push([selection,entries]);
+const window={showDirectoryPicker:()=>Promise.resolve({name:'slow'})};
+const store=Promise.withResolvers(),started=Promise.withResolvers();
+const listed=Promise.withResolvers(),late=Promise.withResolvers();
+let oldProgress;
+const VDRLocal={
+ canRemember:()=>false,
+ updateFolder:async()=>{},
+ rememberFolder:()=>{started.resolve();return store.promise},
+ walkFolder:async(handle,filter,progress)=>{
+   if(handle.name==='old'){oldProgress=progress;listed.resolve();return late.promise}
+   progress(2);return [handle.name];
+ }
+};
+""" + picker + r"""
+(async()=>{
+ const slow=pickFolder();
+ await started.promise;
+ await openHandle({name:'new'},{});
+ store.resolve({id:1});await slow;
+ assert.deepEqual(seen,[[1,['new']]]);
+ const older=openHandle({name:'old'},{});
+ await listed.promise;
+ const permission=Promise.withResolvers();
+ S.recent=[{id:10,handle:{queryPermission:()=>permission.promise,
+  requestPermission(){throw Error('must not be called')}}}];
+ const click=listeners.click({target:{closest:q=>q==='[data-recent]'?{dataset:{recent:0}}:null}});
+ await openHandle({name:'last'},{});
+ oldProgress(500);late.reject(new Error('old listing'));
+ permission.resolve('denied');
+ await Promise.all([older,click]);
+ assert.deepEqual(seen,[[1,['new']],[3,['last']]]);
+ assert.deepEqual(progress.at(-1),['listingFolder',2]);
+ assert.deepEqual(errors,[]);
+ const answers=[Promise.withResolvers(),Promise.withResolvers()];
+ let i=0;VDRLocal.canRemember=()=>true;VDRLocal.listFolders=()=>answers[i++].promise;
+ const earlier=renderRecent(),later=renderRecent();
+ answers[1].resolve([{id:7}]);await later;
+ answers[0].resolve([{id:3}]);await earlier;
+ assert.deepEqual(S.recent,[{id:7}]);
+ console.log('ok');
+})().catch(e=>{console.error(e);process.exitCode=1});
+"""
+    result = subprocess.run([NODE, "-"], input=code, text=True, encoding="utf-8", capture_output=True, check=True)
+    assert result.stdout.strip() == "ok"
+
+
+def test_screen_seek_never_waits_on_or_reuses_an_obsolete_read_or_image_callback():
+    source = (ROOT / "scripts/vdr_review/src/app.js").read_text(encoding="utf-8")
+    part = source[source.index("// Cache blobs rather than display URLs."):source.index("  function setRadarClock(")]
+    code = r"""
+const assert=require('node:assert/strict');
+const reads=[],revoked=[],errors=[],au={paused:false},radarBlobs=new Map(),radarOpen=null,radarClock={value:'time'};
+const frames=[0,1,2,3].map(i=>({vendor:'hldb',path:'only',member:'D',picture:i,time:i*1000}));
+let now=0,pagehide;
+const image={parentElement:{hidden:false},removeAttribute(){this.src=''},decode:async()=>{}};
+const unit={frames,img:image,token:0,key:'',member:'D'};
+const radarUnits=[unit],tNow=()=>now,html=()=>{},$=()=>({open:true});
+const lastAtOrBefore=(fs,ms,field)=>fs.findLastIndex(f=>f[field]<=ms);
+const hlvLane=()=>({pool:{warm(){}}}),hlvDecode=()=>{},sha256=()=>{};
+const window={addEventListener:(key,fn)=>pagehide=fn};
+const URL={createObjectURL:b=>'pic'+b,revokeObjectURL:x=>revoked.push(x)};
+const VDRHldb={screenImage:async(f,digest,decode,signal)=>{
+ assert(!signal.aborted);
+ const task={...Promise.withResolvers(),i:f.picture,signal};reads.push(task);
+ return task.promise; // Neither cancellation nor time settles a pending disk read.
+}};
+""" + part + r"""
+const step=()=>new Promise(setImmediate);
+function seek(t){now=t;radarTick(t)}
+(async()=>{
+ seek(0);au.paused=true;seek(1);
+ assert(reads[0].signal.aborted);
+ assert.deepEqual(reads.map(r=>r.i),[0,1]);
+ reads[1].resolve(1);await step();
+ assert.equal(image.src,'pic1');assert(!image.hidden);
+ const oldError=image.onerror;
+ reads[0].reject(Error('late file error'));await step();
+ assert.equal(image.src,'pic1');assert.equal(unit.error,null);
+ seek(0);seek(2);seek(0);oldError();
+ assert.deepEqual(reads.slice(2).map(r=>[r.i,r.signal.aborted]),[[0,true],[2,true],[0,false]]);
+ reads[2].resolve(99);reads[3].reject(Error('stale'));await step();
+ assert(!image.src);assert.equal(unit.error,null);
+ const drawing=Promise.withResolvers();
+ image.decode=()=>drawing.promise;reads[4].resolve(0);await step();
+ assert(image.hidden);assert.equal(image.src,'pic0');
+ image.decode=async()=>{};seek(1);await step();
+ assert.equal(image.src,'pic1');assert(!image.hidden);
+ drawing.reject(Error('late image error'));await step();
+ assert.equal(unit.error,null);assert.equal(image.src,'pic1');
+ au.paused=false;seek(2);reads.at(-1).resolve(2);await step();
+ const prefetched=reads.at(-1);
+ assert.equal(prefetched.i,3);seek(3);assert.equal(reads.at(-1),prefetched);
+ assert(!prefetched.signal.aborted);
+ image.parentElement.hidden=true;seek(3);assert(prefetched.signal.aborted);
+ image.parentElement.hidden=false;seek(3);
+ assert.notEqual(prefetched,reads.at(-1));prefetched.resolve(100);
+ reads.at(-1).resolve(3);await step();
+ assert.equal(image.src,'pic3');assert(!image.hidden);assert.equal(unit.error,null);
+ assert.equal(hlvPending.size,0);
+ pagehide({persisted:true});assert.equal(image.src,'pic3');
+ pagehide({persisted:false});assert(!image.src);
+ assert.deepEqual(revoked,['pic1','pic0','pic1','pic2','pic3']);
+ assert.equal(radarBlobs.size,0);
+ console.log('ok');
+})().catch(e=>{console.error(e);process.exitCode=1});
+"""
+    result = subprocess.run([NODE, "-"], input=code, text=True, encoding="utf-8", capture_output=True, check=True)
+    assert result.stdout.strip() == "ok"
+
+
+def test_screen_verification_bounds_the_whole_batch_and_disposes_the_pool_on_errors():
+    source = (ROOT / "scripts/vdr_review/src/app.js").read_text(encoding="utf-8")
+    inventory = source[source.index("    S.screens = null;"):source.index("    S.extras = extras;")]
+    read = source[source.index("async function readScreenFile("):source.index("async function recordingIdentity(")]
+    code = r"""
+const assert=require("node:assert/strict"), VDR=require("./scripts/vdr_review/src/vdr.js");
+const VDRI18n={getLocale:()=>"en"}, workerLimit=3, INTEGRITY_WORKER_SRC='test';
+const VDRHldb={HLV_SPAN_MS:300000,parseScreen(bytes,path,md5){
+ assert.equal(bytes[0],md5);
+ return [{time:md5,picture:0}];
+}};
+const sha256=async b=>"verified-"+new Uint8Array(b)[0];
+let opened=0,closed=0,revoked=0,posted=0,failed=false;
+const URL={createObjectURL(){return 'test'},revokeObjectURL(u){assert.equal(u,'test');revoked++}};
+const VDRWorkers={createPool(url,limit){
+ assert.equal(limit,3);assert.equal(url,'test');opened++;
+ return {async run({buffer,md5,path}){
+   posted++;
+   if(failed)throw Error("worker unavailable");
+   const bytes=new Uint8Array(buffer);
+   return {hash:await sha256(buffer),r:VDRHldb.parseScreen(bytes,path,md5)};
+ },close(){closed++}};
+}};
+async function load(sizes, fatal=false) {
+ const guard=0,W0=1000,W1=2000,bar={style:{}},text=()=>{},validScreenEntry=()=>false;
+ const S={cls:{screens:sizes.map((size,i)=>({size,md5:i,hldb:true,path:String(i),start:W0,
+   file:{async arrayBuffer(){
+     if(fatal)throw Object.assign(Error("changed"),{i18nKey:"core.stream.hashMismatch"});
+     await new Promise(resolve=>setTimeout(resolve,5-i));
+     return Uint8Array.of(i).buffer;
+   }}
+ }))}};
+ """ + inventory + """
+ return S.screens.frames.map(f=>[f.time,f.path,f.sha256]);
+}
+""" + read + """
+(async()=>{
+ const scale=1024*1024;
+ const a=await load([5*scale,5*scale,10*scale]);
+ assert.deepEqual(a,[[0,"0","verified-0"],[1,"1","verified-1"],[2,"2","verified-2"]]);
+ assert.deepEqual([opened,closed,revoked,posted],[0,0,0,0]);
+ assert.deepEqual(await load([5*scale,5*scale,10*scale+1]),a);
+ assert.deepEqual([opened,closed,revoked,posted],[1,1,1,3]);
+ assert.deepEqual(await load([null,1,1]),a);
+ assert.deepEqual([opened,closed,revoked,posted],[2,2,2,6]);
+ failed=true;
+ // A transport error retries locally, with identical verification.
+ assert.deepEqual(await load([1,20*scale,1]),a);
+ assert.deepEqual([opened,closed,revoked,posted],[3,3,3,9]);
+ await assert.rejects(load([21*scale],true),/changed/);
+ assert.deepEqual([opened,closed,revoked,posted],[4,4,4,9]);
+})().catch(e=>{console.error(e);process.exitCode=1;});
+"""
+    subprocess.run([NODE, "-e", code], check=True, cwd=ROOT)

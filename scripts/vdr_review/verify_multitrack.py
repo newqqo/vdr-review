@@ -136,7 +136,7 @@ def wait_waves(page, expected: int, timeout: float = 180) -> dict:
                 and all(c["visible_unknown"] == 0 for c in result["channels"].values()))
     wait_until(page, ready, "all visible track envelopes", timeout)
     result = wave_diagnostic(page)
-    assert_bounded(result["stats"])
+    assert_bounded(result["stats"], page=page)
     assert not result["stats"].get("activeEnvelopeRequests", 0)
     assert all(not c["ownsFullPCM"] and not c["ownsFullBlob"] for c in result["channels"].values())
     return result
@@ -185,7 +185,7 @@ def wave_click(page, channel: str, fraction: float, *, playing: bool) -> dict:
     assert page.locator("#exportChannel").input_value() == channel
     assert after["paused"] != playing
     assert abs(after["currentTime"] - expected) < (2 if playing else 0.25), (expected, after["currentTime"])
-    assert_bounded(after["stats"])
+    assert_bounded(after["stats"], page=page)
     return {"channel": channel, "fraction": fraction, "span": span, "expected": expected,
             "actual": after["currentTime"], "playing": playing}
 
@@ -429,7 +429,7 @@ def run(browser, html: Path, source: Path, out: Path, *, synthetic: bool) -> dic
         result["final"] = diagnostic(page)
         result["final_rows"] = tracks(page)
         validate_rows(result["final_rows"], expected)
-        assert_bounded(result["final"]["stats"])
+        assert_bounded(result["final"]["stats"], page=page)
         if not synthetic:
             total = sum(c["records"] for c in result["final"]["channels"])
             assert result["final"]["stats"]["decodedRecords"] < total / 2, "Eager full-source decode"

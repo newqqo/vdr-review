@@ -155,7 +155,7 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         text = json.dumps(receipts, ensure_ascii=False)
         assert DX.VESSEL not in text and DX.ENGINEER not in text
         result["export"] = {"entries": len(receipts) + 1, "decoder_records": len(recs)}
-        assert_bounded(diagnostic(page)["stats"])
+        assert_bounded(diagnostic(page)["stats"], page=page)
         # Choosing the same folder again reads no recording or NMEA file, only the settings file.
         page.locator("#fdir").set_input_files(made["folder"])
         wait_until(page, lambda: page.locator("#dirsum").get_attribute("aria-busy") is None
@@ -257,7 +257,7 @@ def synthetic_speex(browser, html: Path, out: Path) -> dict:
         text = json.dumps(receipts, ensure_ascii=False)
         assert DX.VESSEL not in text and DX.SERIAL_NO not in text
         result["export"] = {"entries": len(receipts) + 1, "decoder_records": len(recs)}
-        assert_bounded(diagnostic(page)["stats"])
+        assert_bounded(diagnostic(page)["stats"], page=page)
         page.locator("#fdir").set_input_files(made["folder"])
         wait_until(page, lambda: page.locator("#dirsum").get_attribute("aria-busy") is None
                    and "分檔匯出" in page.locator("#dirsum").inner_text(), "index again", timeout=120)

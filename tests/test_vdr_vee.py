@@ -147,6 +147,44 @@ def test_kept_index_is_reused_and_a_changed_one_is_read_again(made):
     assert r == {"reused": [True, 0], "changed": [False, True], "same": True}
 
 
+def test_verification_groups_adjacent_periods_and_retries_only_original_ranges(made):
+    got = node("""
+run(async()=>{
+ const assert=require('node:assert/strict');
+ const group=fs.readFileSync(P),blob=new Blob(Array(4).fill(group));
+ async function load(mode){
+  let calls=0,total=0,windows=0;
+  const file={size:blob.size,slice(a,z){
+   const b=blob.slice(a,z);
+   return {size:b.size,async arrayBuffer(){
+    total+=b.size;calls++;
+    if(calls>1&&b.size>512*1024){
+     assert.ok(b.size<=2*1024**2);windows++;
+     if(mode==='fail'||mode==='fatal')throw Error('wide range');
+     if(mode==='short')return new ArrayBuffer(0);
+    }
+    if(mode==='fatal'&&calls>1&&b.size===48)throw Error('original range');
+    return b.arrayBuffer();
+   }};
+  }};
+  const progress=[],x=await V.indexEntries([{file,size:blob.size,path:'s.vee'}],
+   (...pair)=>progress.push(pair),{hash});
+  return {calls,total,windows,data:[x.vee,x.veeFiles,progress]};
+ }
+ const best=await load('ok'),retry=await load('fail'),short=await load('short');
+ assert.deepEqual(best.data,retry.data);assert.deepEqual(short.data,best.data);
+ for(const p of best.data[1][0].info.periods)
+  for(const s of [p.audio,p.nmea,...p.screens])
+   assert.equal(s.sha256,await hash(await blob.slice(s.at,s.end).arrayBuffer()));
+ return {bounded:best.total<=2*blob.size,calls:best.calls,windows:best.windows,
+   direct:retry.calls>300,message:await fail(load('fatal')),periods:best.data[0].periods};
+});
+""", P=made["file"])
+    assert got["periods"] == 40 and got["windows"] >= 3
+    assert got["bounded"] and got["calls"] <= 6 and got["direct"]
+    assert got["message"] == "Error: original range"
+
+
 def test_other_recordings_beside_a_download_file_are_refused(made, tmp_path):
     r = node("""run(async()=>({two:await fail(V.indexEntries([await entry(P,'a.vee'),await entry(P,'b.vee')],null,{hash})),
       mixed:await fail(V.indexEntries([await entry(P),{path:'Case/Audio/202610231000/A1100000.dat',size:16,file:{size:16,arrayBuffer:async()=>new ArrayBuffer(16)}}],null,{hash})),

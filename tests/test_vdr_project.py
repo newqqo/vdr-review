@@ -44,6 +44,81 @@ noZone:errorOf(()=>P.validateImport({...input,t0_utc:'2026-10-22T10:43:00'},hash
     assert all(result[k] for k in ("badBinding", "badCurrent", "badFuture", "badDate", "noZone"))
 
 
+def test_recovery_reuse_matches_a_fresh_serialization_and_checks_every_field():
+    result = run_js(r"""
+const writer=P.createRecoveryWriter(),assert=require('node:assert/strict');
+const d=fixture(),base=d.state.A1[0];
+const row=i=>({...base,id:i+1,start:i*4,end:i*4+3,srt_range:[i*2,i*2+1]});
+const a=d.state.A1=Array.from({length:1025},(_,i)=>row(i));
+const b=d.state.C1=Array.from({length:256},(_,i)=>row(i+a.length));
+d.state.A2=[];d.uid=1282;
+let checks=0;
+function compare(){
+ const before=JSON.stringify(d);
+ assert.ok(writer.stateText(d.state)===JSON.stringify(d.state));
+ assert.ok(writer.serialize(d)===P.serializeProject(d));
+ assert.ok(JSON.stringify(d)===before);
+ assert.ok(writer.stateText(d.state)===JSON.stringify(d.state));
+ checks++;
+}
+compare();compare();
+a[255].text+=' "}\n\t測試\ud800';a[256].srt_range[0]+=1/16;a[1024].origNo=125;compare();
+const t=b[0].text;delete b[0].text;b[0].text=t;compare();
+b[1].extra={scores:[0,null,{v:3}]};compare();
+b[1].extra.scores[2].v=-1;a[513].ovl=true;a[512].repOf=a[2].id;compare();
+const first={file:'one'},second={file:'two'},third={file:'three'};
+for(const c of a)c.srt_source=first;
+for(const c of b)c.srt_source=second;
+compare();first.file='changed';a[1].srt_source=third;compare();
+a[2].srt_source={...third};b[5].srt_source={...first};compare();
+const ref=P.validateImport(JSON.parse(P.serializeProject(d)),hash);
+assert.ok(writer.serialize(ref)===P.serializeProject(ref));
+for(const bad of [()=>a[100].start=Infinity,()=>a[100].repOf=99000,
+                 ()=>a[100].st=4,()=>a[100].id=a[101].id,()=>a[100].extra={n:NaN}]){
+ const c=a[100];a[100]={...c};bad();
+ const error=errorOf(()=>P.serializeProject(d));assert.ok(error);
+ assert.equal(errorOf(()=>writer.serialize(d)),error);
+ a[100]=c;
+}
+writer.clear();compare();a.reverse();compare();a.length=3;compare();
+console.log(checks);
+""")
+    assert result == 12
+
+
+def test_import_resolves_only_direct_references_after_validation_in_order():
+    result = run_js(r"""
+const d=fixture(),c=d.state.A1[0],source={title:'subtitles',data:[1,{srt_source_ref:2}]};
+d.version=5;d.srt_sources=[source];d.state.A1=[
+ {srt_source_ref:0,...c,nested:{srt_source_ref:9}},
+ {first:2,srt_source_ref:0,tail:1,...c,id:2},
+ {...c,id:3,srt_source_ref:0}
+];
+const expected=d.state.A1.map(row=>{
+ const copy={...row};delete copy.srt_source_ref;copy.srt_source=source;return copy;
+});
+const out=P.validateImport(d,hash).state.A1;
+function failure(mutator){
+ const data=structuredClone(d);
+ mutator(data,data.state.A1[0]);
+  try{P.validateImport(data,hash)}catch(e){return e.i18nKey || e.name}
+  return 'accepted';
+}
+let read=false;
+console.log(JSON.stringify([JSON.stringify(out)===JSON.stringify(expected),
+ out.every(r=>r.srt_source===out[0].srt_source),out[0].srt_source!==source,
+ failure((_,a)=>a.srt_source={}),failure((_,a)=>a.srt_source_ref=1),
+ failure((_,a)=>a.srt_source_ref=Infinity),
+ failure((d,a)=>{a.srt_source_ref=1;d.state.A1[2].id=1}),
+ failure(d=>delete d.state.A1[0]),
+ failure((d,a)=>{a.srt_source_ref=1;delete d.state.A1[2]}),
+ failure((_,a)=>Object.defineProperty(a,'srt_source_ref',{get(){read=true;return 0}})),read]));
+""")
+    assert result == [True, True, True, "core.validation.format", "core.validation.format",
+                      "core.validation.number", "core.project.duplicateId", "TypeError", "core.validation.format",
+                      "core.project.dynamicField", False]
+
+
 def test_invalid_import_never_normalizes_malformed_cues_or_unsafe_settings():
     result = run_js("""
 const changes=[c=>c.id=0,c=>c.id=1.5,c=>c.start=NaN,c=>c.end=c.start,c=>c.end=Infinity,
@@ -59,6 +134,38 @@ badExtra:errorOf(()=>P.validateImport(badExtra,hash))}));
 """)
     assert all(result["errors"])
     assert all(result[k] for k in ("duplicate", "unsafe", "badColors", "badExtra"))
+
+
+def test_copying_cue_extensions_keeps_depth_type_and_descriptor_validation():
+    result = run_js(r"""
+let read=false;
+function attempt(value,accessor=false){
+ const f=fixture(), c=f.state.A1[0];
+ if(accessor)Object.defineProperty(c,'more',{enumerable:true,get(){read=true;return 1}});
+ else c.more=value;
+ try{P.serializeProject(f);return null}catch(e){return e.i18nKey}
+}
+const deep=Array.from({length:20}).reduce(x=>({v:x}),1);
+console.log(JSON.stringify([attempt(0),attempt(false),attempt(''),attempt(undefined),
+ attempt('a\u0000b'),attempt(Infinity),attempt(deep),attempt(null,true),read]));
+""")
+    assert result == [None, None, None, None, "core.validation.text", "core.validation.number",
+                      "core.project.tooDeep", "core.project.dynamicField", False]
+
+
+def test_serialization_of_shared_receipts_retains_exact_property_order_and_detaches():
+    result = run_js("""
+const d=fixture(),a=d.state.A1[0],receipt={title:'音訊',fields:[1,true,null]};
+a.srt_source=receipt;a.tail=11;
+const b={...a,id:2,start:3,end:4,repOf:1};d.state.A1.push(b);
+const expected=P.createProject(d);
+expected.version=5;expected.srt_sources=[receipt];
+for(const c of expected.state.A1){delete c.srt_source;c.srt_source_ref=0}
+const bytes=P.serializeProject(d);
+console.log(JSON.stringify([bytes===JSON.stringify(expected),a.srt_source===receipt,b.srt_source===receipt,
+ !Object.hasOwn(a,'srt_source_ref'),P.serializeProject(P.validateImport(JSON.parse(bytes),hash))===bytes]));
+""")
+    assert result == [True] * 5
 
 
 def test_legacy_progress_requires_explicit_confirmation_and_remains_unchanged():
@@ -243,6 +350,79 @@ def test_large_handoff_blob_read_once_and_truncated_reads_fail_closed():
     assert result["crc"] == zlib.crc32(expected)
 
 
+def test_large_index_sort_is_stable_across_nested_paths_unicode_and_equal_names():
+    result = run_js(r"""
+(async()=>{
+ const compare=(a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:a[2].localeCompare(b[2]);
+ let pauses=0,now=0,checks=0;
+ globalThis.performance={now:()=>now+=9};
+ globalThis.scheduler={yield:async()=>{pauses++}};
+ const cases=[
+   i=>'audio\\'+String(i%281).padStart(5,'0')+'\\'+['a', 'a/z', 'a.','a\x00Z','a0','b'][i%6],
+   i=>['a','aa','a/','a\x00Z','a/Z','a/z','a/音','A/路徑','É','E\u0301','🎧','🎤','\ud800','\udfff',''][i%15]+(i%71),
+   i=>'audio/'+i,
+   i=>'flat-'+i,
+   i=>'T/'+(i%2)
+ ];
+ for(const name of cases){
+   const a=Array.from({length:41013},(_,i)=>[name(i),i,['a','e\u0301','É','a','é'][i%5]]);
+   let seed=811;
+   for(let k=a.length-1;k>0;k--){
+     seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+     const j=seed%(k+1);[a[k],a[j]]=[a[j],a[k]];
+   }
+   a[0][0]='audio/00001/x';
+   for(const rows of [a,a.slice(0,11),a.slice().sort(compare)]){
+     const expected=rows.slice().sort(compare);
+     await P.sortIndexRows(rows,compare);
+     if(!rows.every((row,i)=>row===expected[i]))throw Error('order');
+     checks++;
+   }
+ }
+ console.log(JSON.stringify({checks,pauses}));
+})().catch(e=>{console.error(e);process.exitCode=1});
+""")
+    assert result["checks"] == 15 and result["pauses"] > 0
+
+
+def test_chunked_index_encoding_is_exact_for_empty_partial_and_unicode_rows():
+    result = run_js(r"""
+(async()=>{
+  const values=['\ud800','\udfff','\n','\\','"','é','中文','📻',''];
+  const head={format:1,version:'test\\🌐\ud800'};
+  const rows=Array.from({length:8203},(_,i)=>[values[i%values.length],i,i/3,null,-0,undefined,1e-20]);
+  const sizes=[0,1,2047,2048,2049,4096,8203];
+  const matches=[];
+  for(const n of sizes){
+    const data=rows.slice(0,n);
+    const actual=await P.encodeIndex(head,'rows',data);
+    matches.push(Buffer.from(actual).equals(Buffer.from(JSON.stringify({...head,rows:data}))));
+  }
+  console.log(JSON.stringify(matches));
+})().catch(e=>{console.error(e);process.exitCode=1});
+""")
+    assert result == [True] * 7
+
+
+def test_cached_readers_share_one_task_boundary_until_the_next_paint():
+    result = run_js("""
+(async()=>{
+  let now=0, finish, starts=0;
+  globalThis.performance={now:()=>now};
+  globalThis.scheduler={yield:()=>new Promise(r=>{starts++;finish=r})};
+  const pause=P.createYieldPoint();
+  now=12;
+  for(let i=1;i<512;i++)if(pause())throw Error('too early');
+  const wait=pause(),shared=wait===pause();
+  finish();await wait;
+  let skips=0;
+  for(let i=0;i<1024;i++)if(pause())skips++;
+  console.log(JSON.stringify({starts,shared,skips}));
+})().catch(e=>{console.error(e);process.exitCode=1});
+""")
+    assert result == {"starts": 1, "shared": True, "skips": 0}
+
+
 def test_sha256_requires_real_binary_input_and_digest():
     result = run_js("""
 (async()=>{const hash=await P.sha256('abc');let invalid='';try{await P.sha256(null)}catch(e){invalid=e.message}
@@ -250,3 +430,68 @@ console.log(JSON.stringify({hash,invalid}));})().catch(e=>{console.error(e);proc
 """)
     assert result["hash"] == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
     assert result["invalid"]
+
+
+@pytest.mark.parametrize("wasm", [True, False])
+def test_checksums_of_unaligned_chunks_and_interleaved_hashes(wasm):
+    # Cross the SHA padding, bulk compression, linear memory and CRC slice boundaries.
+    sizes = [0, 1, 7, 8, 55, 56, 63, 64, 65, 119, 120, 128, 4095, 4096, 4097,
+             65215, 65216, 65217, 130432, 1680000]
+    rows = run_js("const sizes = " + json.dumps(sizes) + ";const wasm = " + json.dumps(wasm) + ";" + """
+let calls=0;
+const original=global.WebAssembly;
+if(wasm){
+  global.WebAssembly = {Module:original.Module,Instance:class extends original.Instance {
+    constructor(...args){super(...args);calls++}
+  }};
+}else global.WebAssembly=undefined;
+const input=Uint8Array.from({length:Math.max(...sizes)+9},(_,i)=>(i*37)^(i>>>7));
+const result=sizes.map(size=>{
+  const a=P.createChecksums(), b=P.createChecksums();
+  const part=input.subarray(3,size+3);
+  a.update(part);
+  b.update(input.subarray(1,45));
+  b.update(part);
+  a.update(input.subarray(7,12001));
+  b.update(input.subarray(5,12));
+  return [a.finish(),b.finish(),P.crc32(part)];
+});
+console.log(JSON.stringify({calls,result}));
+""")
+    data = bytes(((i * 37) ^ (i >> 7)) & 255 for i in range(max(sizes) + 9))
+
+    def expected(block):
+        return {"hash": hashlib.sha256(block).hexdigest(), "crc": zlib.crc32(block), "size": len(block)}
+
+    assert rows["calls"] == int(wasm)
+    for size, row in zip(sizes, rows["result"], strict=True):
+        part = data[3:size + 3]
+        assert row == [expected(part + data[7:12001]), expected(data[1:45] + part + data[5:12]), zlib.crc32(part)]
+
+
+def test_small_case_autosave_skips_blob_and_rechecks_descriptors_and_references():
+    result = run_js("""
+const input=fixture(),c=input.state.A1[0],original=global.Blob;
+let blobs=0,reads=0;
+global.Blob=class extends original {constructor(...a){super(...a);blobs++}};
+c.text='合成語句 😀\\n'.repeat(100);
+c.detail={nothing:null,empty:undefined,flag:false,values:[0,-1,'合成']};
+const same=JSON.stringify(P.createProject(input))===P.serializeProject(input);
+const key=()=>{try{P.serializeProject(input);return 'accepted'}catch(e){return e.i18nKey}};
+c.repOf=2;
+const missing=key();
+c.repOf=1;
+const cycle=key();
+delete c.repOf;
+Object.defineProperty(c.detail,'getter',{enumerable:true,get(){reads++;return 1}});
+const dynamic=key();
+c.detail=JSON.parse('{"constructor":123}');
+const unsafe=key();
+c.detail={n:Infinity};
+const number=key();
+console.log(JSON.stringify({same,blobs,reads,missing,cycle,dynamic,unsafe,number}));
+""")
+    assert result == {"same": True, "blobs": 0, "reads": 0,
+                      "missing": "core.project.missingRepetition", "cycle": "core.project.repetitionCycle",
+                      "dynamic": "core.project.dynamicField", "unsafe": "core.validation.unsafe",
+                      "number": "core.validation.number"}

@@ -87,6 +87,38 @@ def test_md5_matches_python_for_every_padding_case():
     assert result == [hashlib.md5(bytes((i * 31 + 7) & 255 for i in range(n))).hexdigest() for n in lengths]
 
 
+def test_block_digest_padding_reuse_and_scalar_fallback():
+    offsets = list(range(-1, 66))
+    lengths = [n + offset for n in (512, 65472, 130944) for offset in offsets]
+    result = node("""const a=Buffer.alloc(Math.max(...L)+9);
+for(let i=0;i<a.length;i++) a[i]=(i*i+7*i+15)&255;
+const check=()=>L.every(n=>{
+  const b=a.subarray(9,n+9);
+  return F.md5(b)===nodeCrypto.createHash('md5').update(b).digest('hex');
+});
+const native=check();
+console.log(JSON.stringify([native,F.md5(Array.from(a))===nodeCrypto.createHash('md5').update(a).digest('hex')]));""",
+                  L=lengths)
+    assert result == [True, True]
+
+
+def test_ogg_index_checks_all_crc_tails_and_handles_split_headers():
+    pages = []
+    for seq, n in enumerate([255, 11, *range(1, 26)]):
+        pages.append(FX.ogg_page(1 if seq == 1 else 0, seq, 42, seq, bytes([n]), bytes([seq]) * n))
+    data = b"".join(pages)
+    result = node("""const b=new Uint8Array(Buffer.from(HEX,'hex')), pages=F.oggPages(b,'test');
+const headers=F.packetsOf(pages,4), packets=F.packetsOf(pages);
+const failures=pages.map(p=>{
+  const bad=b.slice(); bad[p.end-1]^=1;
+  try { F.oggPages(bad,'test'); } catch(e) {return e.i18nKey==='core.furuno.ogg' && e.i18nParams.position===p.o;}
+  return false;
+});
+console.log(JSON.stringify([headers[0].data.length,headers[0].page,packets.length,headers.length,
+  JSON.stringify(headers)===JSON.stringify(packets.slice(0,4)),failures.every(Boolean)]));""", HEX=data.hex())
+    assert result == [266, 1, 26, 4, True, True]
+
+
 def test_recognized_paths_cover_furuno_blocks_and_metadata_only():
     paths = ["X/block.1.5000", "X/block.12.123456789.gz", "X/Track.txt", "X/TrackInfo.txt", "X/VdrCheckList.dat",
              "X/VdrCheckFile.dat", "X/viewerConfig.dat", "X/block.a.1", "X/block.1", "X/notes.txt", "X/Track.txt.bak"]
@@ -169,6 +201,36 @@ def test_a_kept_index_skips_reading_blocks_and_a_changed_entry_is_read_again(mad
     assert r["partly"] == {"blocks": 6, "verified_now": 1, "reused_from_index": 5}
     assert r["staleReads"] == 5 + 1
     assert r["firstHasConfig"] == "string" and r["laterHasConfig"] == "undefined"
+
+
+def test_block_reads_overlap_after_configuration_and_fail_in_block_order(made):
+    r = node("""run(async()=>{
+  const list=entries(DIR), blocks=list.filter(e=>e.path.includes('/block.'));
+  let active=0,peak=0,firstDone=false,early=false;
+  const progress=[];
+  for(const [i,e] of blocks.entries()){
+    const read=e.file.arrayBuffer;
+    e.file.arrayBuffer=async()=>{
+      if(i&&!firstDone)early=true;
+      peak=Math.max(peak,++active);
+      try {
+        if(i===1)await new Promise(resolve=>setTimeout(resolve,30));
+        if(i===2)throw new Error('later read failed first');
+        const b=await read();
+        if(i===1)new Uint8Array(b)[10]^=1;
+        return b;
+      }finally{active--;}
+    };
+  }
+  let failure;
+  try{await V.indexEntries(list,(i,n)=>{progress.push([i,n]);if(i===1)firstDone=true;},{hash});}
+  catch(e){failure=[e.i18nKey,e.i18nParams.path===blocks[1].path];}
+  return {peak,early,failure,progress};
+});""", DIR=made["folder"])
+    assert 2 <= r["peak"] <= 4
+    assert not r["early"]
+    assert r["failure"] == ["core.furuno.checkList", True]
+    assert r["progress"] == [[1, len(made["blocks"])]]
 
 
 def test_changed_or_damaged_files_stop_reading(extract):

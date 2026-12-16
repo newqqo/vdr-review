@@ -325,6 +325,23 @@ function splitAnnexB(bytes) {
 // 7.3.1. Read MSB first. Keep the original EBSP intact for the caller.
 class Bits {
   constructor(nal) {
+    // Most large slices contain no start-code prefix or emulation
+    // prevention bytes. In that case the entire RBSP is already contiguous
+    // and usable for the duration of this synchronous slice. A possible
+    // escape (including malformed ones) still takes the full check below.
+    if (nal.length >= 128 && nal instanceof Uint8Array) {
+      let i = 1;
+      while ((i = nal.indexOf(0, i)) >= 0) {
+        if (nal[i + 1] === 0 && nal[i + 2] <= 3) break;
+        i++;
+      }
+      if (i < 0) {
+        this.data = nal.subarray(1);
+        this.end = this.data.length * 8;
+        this.pos = 0;
+        return;
+      }
+    }
     const data = this.data = new Uint8Array(nal.length - 1);
     let n = 0, zeros = 0;
     for (let i = 1; i < nal.length; i++) {
@@ -554,6 +571,7 @@ function sameMarking(first, next) {
 class References {
   constructor() {
     this.frames = [];
+    this.count = 0;
     this.maxLong = -1;
     this.lastFrame = -1;
     this.prevLsb = 0;
@@ -565,7 +583,10 @@ class References {
     // Insertion order on the short-term subsequence is FrameNumWrap order.
     const oldest = frames.findIndex(f => f.long < 0);
     if (oldest < 0) corrupt('full long-term reference buffer');
-    return frames.splice(oldest, 1)[0].planes;
+    const retired = frames.splice(oldest, 1)[0];
+    // A restored checkpoint still owns these pixels. Never offer them
+    // as scratch space or overwrite them to hold a new reference.
+    return retired.saved ? null : retired.planes;
   }
   begin(h) {
     const { s, frameNum, lsb } = h;
@@ -1090,6 +1111,7 @@ function predictSmall(f, at, k, block, n, mode) {
 
 // Picture and block state (6.4, 7.3.4 and 7.3.5).
 const SKIP = 0, INTER = 1, NXN = 2, I16 = 3, PCM = 4;
+const nativeLE = new Uint8Array(Uint32Array.of(1).buffer)[0] === 1;
 // Raster number of each 4x4 block, in syntax order (6.4.3, 8-249a/b).
 const raster = new Uint8Array(16);
 for (let i = 0; i < 16; i++)
@@ -1194,22 +1216,35 @@ class Frame {
     const cabac = this.cabac = new Cabac(b, h);
     for (let m = first; m < this.count; m++) {
       const col = m % cols;
-      this.x = col * 16;
-      this.y = ((m / cols) | 0) * 16;
-      this.at = this.y * this.width + this.x;
-      this.mb = m;
-      this.a = col && m > first ? m - 1 : -1;
-      this.b = m - cols >= first ? m - cols : -1;
-      this.c = col + 1 < cols && m - cols + 1 >= first ? m - cols + 1 : -1;
-      this.d = col && m - cols - 1 >= first ? m - cols - 1 : -1;
-      this.macroblock();
+      const left = col && m > first ? m - 1 : -1;
+      const top = m - cols >= first ? m - cols : -1;
+      const ka = left < 0 ? 0 : this.kind[left], kb = top < 0 ? 0 : this.kind[top];
+      const skip = !h.isI && cabac.bin(11 + (ka !== SKIP) + (kb !== SKIP));
+      if (skip && stationarySkip(this, m, left, top)) {
+        // SKIP, cbp, big and motion differences are all zero in the
+        // freshly cleared grid. Only filter levels and QP context remain.
+        this.prevChange = 0;
+        this.quantizers(m, this.qp);
+      } else {
+        this.x = col * 16;
+        this.y = ((m / cols) | 0) * 16;
+        this.at = this.y * this.width + this.x;
+        this.mb = m;
+        this.a = left;
+        this.b = top;
+        this.c = col + 1 < cols && m - cols + 1 >= first ? m - cols + 1 : -1;
+        this.d = col && m - cols - 1 >= first ? m - cols - 1 : -1;
+        this.macroblock(skip, ka, kb);
+      }
       if (cabac.terminate()) {
         // 9.3.3.2.4: the last shifted bit is the stop bit itself.
         b.pos = cabac.pos - 1;
         if (!b.bit()) corrupt('slice stop bit');
         while (b.pos & 7) if (b.bit()) corrupt('slice alignment');
         if ((b.end - b.pos) & 15) corrupt('partial cabac_zero_word');
-        while (b.pos < b.end) if (b.read(16)) corrupt('slice trailing bytes');
+        // The remaining cabac_zero_words are byte-aligned and complete.
+        // Check both bytes of every word without reading individual bits.
+        for (; b.pos < b.end; b.pos += 8) if (b.data[b.pos >>> 3]) corrupt('slice trailing bytes');
         this.next = m + 1;
         return;
       }
@@ -1217,15 +1252,21 @@ class Frame {
     corrupt('missing end_of_slice_flag');
   }
 
-  macroblock() {
+  quantizers(m, qp) {
+    const p = this.h.p;
+    this.qy[m] = qp;
+    this.qb[m] = chromaQP[clip(qp + p.cbOffset, 51)];
+    this.qr[m] = chromaQP[clip(qp + p.crOffset, 51)];
+  }
+
+  macroblock(skip, ka, kb) {
     const h = this.h, m = this.mb, a = this.a, b = this.b;
     const cabac = this.cabac;
     let kind = INTER, pattern = 0, big = 0, change = 0, pred16 = 0;
-    const ka = a < 0 ? 0 : this.kind[a], kb = b < 0 ? 0 : this.kind[b];
     const tc = 399 + (a < 0 ? 0 : this.big[a]) + (b < 0 ? 0 : this.big[b]);
-    if (!h.isI && cabac.bin(11 + (ka !== SKIP) + (kb !== SKIP))) {
+    if (skip) {
       kind = SKIP;
-      skipPrediction(this);
+      motion(this, 0, 0, 4, 4, 0, true);
     } else {
       let canUse8 = false;
       if (h.isI || cabac.bin(14)) {
@@ -1260,9 +1301,7 @@ class Frame {
     this.kind[m] = kind;
     this.big[m] = big;
     this.cbp[m] = pattern;
-    const qp = this.qy[m] = kind === PCM ? 0 : this.qp;
-    this.qb[m] = chromaQP[clip(qp + h.p.cbOffset, 51)];
-    this.qr[m] = chromaQP[clip(qp + h.p.crOffset, 51)];
+    this.quantizers(m, kind === PCM ? 0 : this.qp);
     if (kind === PCM || (kind < NXN && !pattern)) return;
 
     if (kind >= NXN) {
@@ -1281,10 +1320,17 @@ class Frame {
     let pos = (c.pos + 7) >>> 3;
     if ((pos + 768) * 8 > c.end) corrupt('short I_PCM');
     if ((c.pos & 7) && (c.data[pos-1] & (255 >> (c.pos & 7)))) corrupt('I_PCM alignment');
+    // I_PCM is byte-aligned, but the start of a tile can have any
+    // alignment in the NAL. Copy four native words per plane row.
+    const data = c.view || (c.view = new DataView(c.data.buffer, c.data.byteOffset, c.data.byteLength));
     for (let k = 0; k < 3; k++) {
-      const dst = this.planes[k];
-      for (let y = 0, j = this.at; y < 16; y++, j += this.width) {
-        for (let x = 0; x < 16; x++) dst[j + x] = c.data[pos++];
+      const dst = this.words[k];
+      for (let y = 0, j = this.at >> 2; y < 16; y++, j += this.width >> 2) {
+        dst[j] = data.getUint32(pos, nativeLE);
+        dst[j + 1] = data.getUint32(pos + 4, nativeLE);
+        dst[j + 2] = data.getUint32(pos + 8, nativeLE);
+        dst[j + 3] = data.getUint32(pos + 12, nativeLE);
+        pos += 16;
       }
     }
     this.contextFlags[m] = 65535;
@@ -1458,25 +1504,25 @@ function interPrediction(f) {
   return allow8;
 }
 
-function skipPrediction(f) {
+function stationarySkip(f, m, left, top) {
   const pic = f.list[0];
   if (!pic || !pic.planes) corrupt('missing skip reference');
   if (pic.planes === f.seed && !f.h.weights) {
-    const a = 16 * f.a + 3, b = 16 * f.b + 12;
+    const a = 16 * left + 3, b = 16 * top + 12;
     // A missing or stationary neighbour forces zero motion. This
     // prediction is already present from the initial contiguous copy.
     if (a < 0 || b < 0 || (!f.ref[a] && !f.vx[a] && !f.vy[a]) ||
         (!f.ref[b] && !f.vx[b] && !f.vy[b])) {
-      const p = f.mb * 4, r = f.ref32;
+      const p = m * 4, r = f.ref32;
       r[p] = r[p+1] = r[p+2] = r[p+3] = 0;
       if (pic.slot) {
         const s = f.slot32;
         s[p] = s[p+1] = s[p+2] = s[p+3] = Math.imul(pic.slot, 0x01010101);
       }
-      return;
+      return true;
     }
   }
-  motion(f, 0, 0, 4, 4, 0, true);
+  return false;
 }
 
 function motionDifference(c, base, values, a, b) {
@@ -1803,12 +1849,13 @@ function deblock(f) {
 }
 
 // Output and public interface.
-function outputPlane(src, s) {
-  if (s.width === s.outWidth && s.height === s.outHeight) return src.byteLength === src.buffer.byteLength ? src : src.slice();
+function outputPlane(src, s, borrow) {
+  if (s.width === s.outWidth && s.height === s.outHeight)
+    return borrow || src.byteLength === src.buffer.byteLength ? src : src.slice();
   const dst = new Uint8Array(s.outWidth * s.outHeight);
-  for (let y = 0, j = 0; y < s.outHeight; y++) {
+  for (let y = 0; y < s.outHeight; y++) {
     const row = (s.top + y) * s.width + s.left;
-    for (let x = 0; x < s.outWidth; x++) dst[j++] = src[row + x];
+    dst.set(src.subarray(row, row + s.outWidth), y * s.outWidth);
   }
   return dst;
 }
@@ -1818,11 +1865,58 @@ function outputPlane(src, s) {
 function createDecoder() { return buildDecoder(false); }
 function createWorkerDecoder() { return buildDecoder(true); }
 function buildDecoder(worker) {
-  const sequences = [], parameters = [];
+  let sequences = [], parameters = [];
   let refs = new References();
-  let frame = null, spare = null;
+  let frame = null, spare = null, recycled = null;
 
-  function processNal(nal, hidden) {
+  // Only complete pictures can be restart points. Parameter sets are
+  // immutable once read, whereas marking changes reference metadata and
+  // recycling a retired picture overwrites its planes. Save private copies
+  // of the pixels once. On restore copy only the mutable metadata and
+  // mark the planes read-only until they leave the reference list.
+  function copyReferences(source, saving) {
+    const copy = Object.assign(new References(), source);
+    copy.frames = source.frames.map(f => ({
+      ...f, saved: true, planes: saving && f.planes ? f.planes.map(p => p.slice()) : f.planes
+    }));
+    return copy;
+  }
+  function checkpoint(limit) {
+    if (frame) return null;
+    let bytes = 0;
+    for (const f of refs.frames) if (f.planes) for (const p of f.planes) bytes += p.byteLength;
+    if (bytes > limit) return null;
+    return { bytes, sequences: sequences.slice(), parameters: parameters.slice(), refs: copyReferences(refs, true) };
+  }
+  function resume(state) {
+    // A rewind retires the entire current prediction window. Reuse
+    // private filter memories while the restored read-only references
+    // slide out. These buffers were never published or checkpointed.
+    recycled = [];
+    for (const f of refs.frames)
+      if (!f.saved && f.planes?.filterInPlace) recycled.push(f.planes);
+    if (spare?.filterInPlace) recycled.push(spare);
+    frame = spare = null;
+    sequences = state.sequences.slice();
+    parameters = state.parameters.slice();
+    refs = copyReferences(state.refs, false);
+  }
+
+  function picture(planes, { s, idr, isI, frameNum }, poc, borrow) {
+    return { width: s.outWidth, height: s.outHeight,
+      y: outputPlane(planes[0], s, borrow), cb: outputPlane(planes[1], s, borrow), cr: outputPlane(planes[2], s, borrow),
+      idr, sliceType: isI ? 'I' : 'P', frameNum, poc };
+  }
+
+  // Borrow only a previously verified picture for immediate BMP conversion.
+  // Its ordinal is independent of gaps, frame number wrap and IDR resets.
+  function retained(index, state) {
+    for (const f of (state ? state.refs : refs).frames)
+      if (f.display && f.display.index === index) return picture(f.planes, f.display, f.display.poc, true);
+    return null;
+  }
+
+  function processNal(nal, hidden, borrow) {
     if (!nal || !nal.length) corrupt('empty NAL unit');
     const header = nal[0], type = header & 31;
     if (type !== 1 && type !== 5 && type !== 7 && type !== 8) return [];
@@ -1846,7 +1940,11 @@ function buildDecoder(worker) {
       if (h.first) unsupported('ASO (first slice out of order)');
       const poc = refs.begin(h);
       list = refs.list(h);
-      frame = new Frame(h, poc, list, spare, hidden);
+      if (recycled) {
+        if (spare || !(hidden || borrow) || !recycled.length) recycled = null;
+        else spare = recycled.pop();
+      }
+      frame = new Frame(h, poc, list, spare, hidden || borrow);
       spare = null;
     } else {
       const start = frame.header;
@@ -1867,24 +1965,30 @@ function buildDecoder(worker) {
     deblock(done);
     if (done.grid.length <= 1048576) spareGrid = done.grid;
     const planes = done.planes;
-    spare = refs.mark(first, planes, hidden || !!planes.filterInPlace);
-    if (!hidden) spare = null;
-    if (hidden) return [null];
-    return [{ width: s.outWidth, height: s.outHeight,
-      y: outputPlane(planes[0], s), cb: outputPlane(planes[1], s), cr: outputPlane(planes[2], s),
-      idr: first.idr, sliceType: first.isI ? 'I' : 'P', frameNum: first.frameNum, poc: done.poc }];
+    spare = refs.mark(first, planes, hidden || borrow || !!planes.filterInPlace);
+    if (!hidden && !borrow) spare = null;
+    if (worker) {
+      if (first.reference) {
+        const { idr, isI, frameNum } = first;
+        refs.frames.at(-1).display = { index: refs.count, s, idr, isI, frameNum, poc: done.poc };
+      }
+      refs.count++;
+    }
+    return [hidden ? null : picture(planes, first, done.poc, borrow)];
   }
 
   // A failed slice can leave partial CABAC, prediction and marking state.
   // Keep the parameter sets so decoding can restart at a complete IDR.
   function discardPictureState() {
-    frame = spare = null;
+    frame = spare = recycled = null;
     refs = new References();
   }
 
-  function decodeNal(nal, hidden = false) {
+  // The worker converts borrowed planes to an independent BMP before it
+  // decodes another NAL. Public pictures remain independently transferable.
+  function decodeNal(nal, hidden = false, borrow = false) {
     try {
-      return processNal(nal, worker && hidden);
+      return processNal(nal, worker && hidden, worker && borrow);
     } catch (err) {
       discardPictureState();
       throw err;
@@ -1899,7 +2003,7 @@ function buildDecoder(worker) {
     return [];
   }
 
-  return { decodeNal, flush };
+  return worker ? { decodeNal, flush, checkpoint, resume, retained } : { decodeNal, flush };
 }
 
 return { splitAnnexB, createDecoder, createWorkerDecoder };

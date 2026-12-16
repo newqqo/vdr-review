@@ -96,7 +96,22 @@ console.log(JSON.stringify({{info,
     assert result["older"].endswith("(local build)")
 
 
-def test_site_is_complete_and_version_json_matches_the_html(tmp_path, monkeypatch):
+@pytest.fixture
+def site_repository(monkeypatch):
+    # Exercise site packaging in a local checkout without a Git remote.
+    monkeypatch.setenv("VDR_REPOSITORY", "example/vdr-fixture")
+
+
+def test_site_without_publisher_still_refuses_to_build(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(BUILD, "repository", lambda: None)
+    with pytest.raises(SystemExit):
+        BUILD.main(["--site", str(tmp_path / "_site")])
+    assert "VDR_REPOSITORY" in capsys.readouterr().err
+    assert not (tmp_path / "_site").exists()
+    assert 'const UPDATE_MANIFEST="";' in BUILD.build()
+
+
+def test_site_is_complete_and_version_json_matches_the_html(tmp_path, monkeypatch, site_repository):
     default = tmp_path / "default" / "tool.html"
     monkeypatch.setattr(BUILD, "DEFAULT_OUT", default)
     site = tmp_path / "_site"
@@ -114,7 +129,7 @@ def test_site_is_complete_and_version_json_matches_the_html(tmp_path, monkeypatc
     assert not default.parent.exists()
 
 
-def test_site_can_be_rebuilt_but_refuses_files_it_did_not_create(tmp_path, capsys):
+def test_site_can_be_rebuilt_but_refuses_files_it_did_not_create(tmp_path, capsys, site_repository):
     site = tmp_path / "_site"
     assert BUILD.main(["--site", str(site)]) == 0
     assert BUILD.main(["--site", str(site)]) == 0
@@ -149,7 +164,7 @@ def test_site_cannot_be_combined_with_other_outputs(tmp_path, monkeypatch, extra
     assert list(tmp_path.iterdir()) == []
 
 
-def test_the_same_commit_builds_byte_identical_files(tmp_path, monkeypatch):
+def test_the_same_commit_builds_byte_identical_files(tmp_path, monkeypatch, site_repository):
     monkeypatch.setenv("SOURCE_DATE_EPOCH", "1767225600")  # 2026-01-01T00:00:00Z
     first, second = tmp_path / "first", tmp_path / "second"
     assert BUILD.main(["--site", str(first)]) == 0

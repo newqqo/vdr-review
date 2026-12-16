@@ -153,11 +153,30 @@ function flatMessages(value){
  }
  return copy;
 }
+// Many successive reports use the same templates with different values.
+// Cache the parse only. Look up each argument and retain unbound tokens
+// just as a fresh substitution would, including repeated parameters.
+const templates=new Map();
 function interpolate(text,params){
- return text.replace(/\{([a-z][a-z0-9_]*)\}/gi,(token,name)=>{
-  if(!params||typeof params!=='object'||!own(params,name))return token;
-  const value=params[name];return ['string','number','boolean','bigint'].includes(typeof value)?String(value):token;
- });
+ if(!params||typeof params!=='object')return text;
+ let parts=templates.get(text);
+ if(!parts){
+  parts=[];let from=0;
+  for(const m of text.matchAll(/\{([a-z][a-z0-9_]*)\}/gi)){
+   parts.push(text.slice(from,m.index),m[1],m[0]);from=m.index+m[0].length;
+  }
+  parts.push(text.slice(from));
+  if(text.length<=4096){
+   if(templates.size===512)templates.clear();
+   templates.set(text,parts);
+  }
+ }
+ let result=parts[0];
+ for(let i=1;i<parts.length;i+=3){
+  const name=parts[i],value=own(params,name)?params[name]:undefined;
+  result+=(['string','number','boolean','bigint'].includes(typeof value)?String(value):parts[i+1])+parts[i+2];
+ }
+ return result;
 }
 function create(options={}){
  if(!options||typeof options!=='object'||Array.isArray(options))throw new TypeError('Invalid UI language options');
@@ -167,14 +186,33 @@ function create(options={}){
  for(const [name,entries] of Object.entries(MESSAGES))catalog[name]=flatMessages(entries);
  function addMessages(name,entries){const normalized=localeName(name),copy=flatMessages(entries);
   catalog[normalized]=Object.assign(Object.create(null),catalog[normalized]||{},copy);return api;}
+ // Thousands of cue labels normally request the same language in a row.
+ // Retain only the last validated fallback order. Resolve entries against
+ // the live dictionaries so addMessages takes effect immediately.
+ let lastRequest,order;
  function lookup(key,requested){
-  const names=[],add=name=>{if(!names.includes(name))names.push(name);const base=name.split('-')[0];if(!names.includes(base))names.push(base);};
-  add(localeName(requested));add(fallback);add(FALLBACK_LOCALE);add(DEFAULT_LOCALE);
-  for(const name of names)if(catalog[name]&&own(catalog[name],key))return catalog[name][key];
+  if(!order||lastRequest!==requested){
+   const names=[],add=name=>{if(!names.includes(name))names.push(name);const base=name.split('-')[0];if(!names.includes(base))names.push(base);};
+   add(localeName(requested));add(fallback);add(FALLBACK_LOCALE);add(DEFAULT_LOCALE);
+   lastRequest=requested;order=names;
+  }
+  for(const name of order){
+   const text=catalog[name]?.[key]; // null-prototype dictionaries of strings
+   if(text!==undefined)return text;
+  }
  }
+ // An export can still be writing rows after the reviewer switches UI
+ // language. Scope default substitutions to one synchronous batch without
+ // changing getLocale(), notifying listeners, or retaining a callback.
+ let messageLocale;
  const api={
-  t(key,params={},requested=locale){if(typeof key!=='string')throw new TypeError('UI message key must be a string');
-   const text=lookup(key,requested);return text===undefined?key:interpolate(text,params);},
+  withMessageLocale(name,render){
+   const previous=messageLocale;
+   messageLocale=localeName(name);
+   try{return render();}finally{messageLocale=previous;}
+  },
+  t(key,params={},requested=messageLocale??locale){if(typeof key!=='string')throw new TypeError('UI message key must be a string');
+   const text=lookup(key,requested);return text===undefined?key:text.includes('{')?interpolate(text,params):text;},
   errorText(error){
    if(error&&typeof error.i18nKey==='string'&&api.has(error.i18nKey)){
     const params={...(error.i18nParams||{})};
@@ -194,8 +232,9 @@ function create(options={}){
    const selector=Object.keys(attributes).map(name=>'['+name+']').join(','),nodes=[];
    if(typeof scope.matches==='function'&&scope.matches(selector))nodes.push(scope);
    if(typeof scope.querySelectorAll==='function')nodes.push(...scope.querySelectorAll(selector));
+   const bindings=Object.entries(attributes);
    for(const node of nodes){let params={};const raw=node.getAttribute?.('data-i18n-params');if(raw){try{params=JSON.parse(raw);}catch(e){/* retain visible placeholders on malformed bindings */}}
-    for(const [attribute,target] of Object.entries(attributes)){
+    for(const [attribute,target] of bindings){
      const key=node.getAttribute?.(attribute);if(!key)continue;
      if(target==='textContent'){if(node.children?.length)continue;node.textContent=api.t(key,params);}
      else node.setAttribute(target,api.t(key,params));

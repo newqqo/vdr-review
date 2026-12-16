@@ -39,6 +39,7 @@ function strictUtc(y, mo, d, h, mi, s, ms = 0) {
 }
 // 檔名的時間與種類。錄音、NMEA、畫面必須在「年月日/時/種類」資料夾裡，且資料夾和檔名的日期、小時相同。
 function stampOf(path) {
+  if (!String(path).includes(',')) return null;
   const parts = partsOf(path), name = parts[parts.length - 1] || '', m = NAME_RE.exec(name);
   if (!m || name.startsWith('._')) return null;
   const kind = m[7].toUpperCase() + m[8], ext = m[10].toLowerCase(), y = 2000 + +m[1];

@@ -46,15 +46,49 @@ function createFileSession(writer){
   }
  };
 }
+// Query the time range without sorting the transcript itself. A long earlier
+// cue may overlap many shorter ones. Prefix maxima include all such cues in
+// the binary search. Drawing and follow-playback use original list order.
+function cueIndex(arr){
+ const positions=new Map();
+ let ordered=true;
+ for(let i=0;i<arr.length;i++){
+  positions.set(arr[i].id,i);
+  if(i&&arr[i].start<arr[i-1].start)ordered=false;
+ }
+ const timed=ordered?arr:arr.slice().sort((a,b)=>a.start-b.start);
+ const ends=new Float64Array(timed.length);
+ let end=-Infinity;
+ for(let i=0;i<timed.length;i++)ends[i]=end=Math.max(end,timed[i].end);
+ function between(a,b){
+  let lo=0,hi=ends.length;
+  while(lo<hi){const mid=(lo+hi)>>>1;if(ends[mid]<a)lo=mid+1;else hi=mid;}
+  const hits=[];
+  for(let i=lo;i<timed.length&&timed[i].start<=b;i++)if(timed[i].end>=a)hits.push(timed[i]);
+  if(!ordered)hits.sort((x,y)=>positions.get(x.id)-positions.get(y.id));
+  return hits;
+ }
+ return {positions,between,length:arr.length};
+}
 function invalidateReviewedChanges(previous,state){
  const changed=[];
  for(const [ch,arr] of Object.entries(state)){
-  const old=new Map((previous[ch]||[]).map(c=>[c.id,c]));
-  for(const c of arr){const p=old.get(c.id);if(c.timing_review){
-   if(p&&(p.start!==c.start||p.end!==c.end)){c.timing_origin={...c.timing_review,resolution:'time_adjusted_in_editor'};delete c.timing_review;c.st=0;changed.push(c);}
-   else if(c.st!==0){c.st=0;changed.push(c);}
-  }else if(p&&p.st===1&&
-   ['text','spk','start','end','ovl','repOf'].some(k=>p[k]!==c[k])){c.st=0;changed.push(c);}}
+  const prior=previous[ch]||[];
+  let old=prior instanceof Map?prior:null;
+  for(let i=0;i<arr.length;i++){
+   const c=arr[i];
+   let p=prior[i];
+   // Ordinary edits preserve order. Only build a map on structural changes.
+   if(!p||p.id!==c.id){
+    if(!old)old=new Map(prior.map(item=>[item.id,item]));
+    p=old.get(c.id);
+   }
+   if(c.timing_review){
+    if(p&&(p.start!==c.start||p.end!==c.end)){c.timing_origin={...c.timing_review,resolution:'time_adjusted_in_editor'};delete c.timing_review;c.st=0;changed.push(c);}
+    else if(c.st!==0){c.st=0;changed.push(c);}
+   }else if(p&&p.st===1&&(p.text!==c.text||p.spk!==c.spk||p.start!==c.start||
+    p.end!==c.end||p.ovl!==c.ovl||p.repOf!==c.repOf)){c.st=0;changed.push(c);}
+  }
  }
  return changed;
 }
@@ -205,6 +239,17 @@ const fmtFile=s=>{s=T0+s+LT;s=((s%86400)+86400)%86400;const h=Math.floor(s/3600)
 const fmtDate=(s,offset=0)=>new Date((T0+s+LT+offset)*1000).toISOString().replace('T',' ').slice(0,23)+' UTC'+(LT>=0?'+':'')+(LT/3600);
 const fmtT2=s=>elapsed(s,2);
 const OFS=()=>(ctx.ofs?ctx.ofs():0),GAPS=ch=>(ctx.gaps?ctx.gaps(ch):[]);
+// The store supplies disjoint intervals sorted by both endpoints. Include
+// contacts with the window boundary here. Each caller retains its own
+// inclusive or strict test. Other editor hosts can pass arbitrary pairs.
+function nearby(pairs,start,end){
+ if(!ctx.orderedIntervals||!pairs||pairs.length<48)return pairs;
+ let lo=0,hi=pairs.length;
+ while(lo<hi){const m=(lo+hi)>>>1;if(pairs[m][1]<start)lo=m+1;else hi=m;}
+ const first=lo;hi=pairs.length;
+ while(lo<hi){const m=(lo+hi)>>>1;if(pairs[m][0]<=end)lo=m+1;else hi=m;}
+ return pairs.slice(first,lo);
+}
 const PENDING=ch=>(ctx.pending?ctx.pending(ch):0),KNOWN=ch=>(ctx.envKnown?ctx.envKnown(ch):null);
 function rangeKnown(ch,start,end){const known=KNOWN(ch),R=ENVD.rate;if(!known)return !PENDING(ch);
  for(let k=Math.max(0,Math.floor(start*R));k<Math.min(known.length,Math.ceil(end*R));k++)if(!known[k])return false;return true;}
@@ -222,6 +267,7 @@ const esc=s=>String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"
 let uid=1,state={},spks=DEFAULT_SPK.slice(),spkColor={};
 let wvPage=null,flashUntil=0,applying=false,previousProject=null,cacheOK=true,cacheOff=false,leaving=false,migrationInfo=null,importHistory=[];
 const files=createFileSession(args=>VDRProject.saveProject(args));
+const recovery=VDRProject.createRecoveryWriter();
 let lastState={},lastContent='',cacheWritten=false,fileMessage=()=>ui('review.unsaved'),flashContent=null;
 // Bind only editor-owned UI leaves. Updating a locale must never replace a cue
 // textarea, commit a composer draft, or touch its selection/IME target.
@@ -234,6 +280,7 @@ function textSpan(parent,key){const n=document.createElement('span');parent.appe
 function content(){
  const sources=new Map(),channels={};
  for(const [ch,arr] of Object.entries(state)){
+  if(!arr.some(c=>c.srt_source&&typeof c.srt_source==='object')){channels[ch]=arr;continue;}
   channels[ch]=arr.map(c=>{
    const source=c.srt_source;
    if(!source||typeof source!=='object')return c;
@@ -241,7 +288,8 @@ function content(){
    return {...c,srt_source:undefined,srt_source_ref:sources.get(source)};
   });
  }
- return JSON.stringify({state:channels,sources:[...sources.keys()],spks,uid,spkColor,extra:ctx.extra.get(),import_history:importHistory});
+ const rest=JSON.stringify({sources:[...sources.keys()],spks,uid,spkColor,extra:ctx.extra.get(),import_history:importHistory});
+ return '{"state":'+recovery.stateText(channels)+','+rest.slice(1);
 }
 function status(){
  $('edsave').title=tr(cacheOff?'cacheOffHelp':cacheOK?'cacheHelp':'cacheFailureHelp');
@@ -251,8 +299,11 @@ function status(){
 // Retain only fields consulted by invalidateReviewedChanges. Imported evidence
 // and long, repeated SRT receipts need no extra deep copy on every autosave.
 function reviewSnapshot(){
- return Object.fromEntries(Object.entries(state).map(([ch,arr])=>[ch,
-  arr.map(({id,st,start,end,text,spk,ovl,repOf})=>({id,st,start,end,text,spk,ovl,repOf}))]));
+ const snapshot={};
+ for(const [ch,arr] of Object.entries(state)){
+  snapshot[ch]=arr.map(c=>({id:c.id,st:c.st,start:c.start,end:c.end,text:c.text,spk:c.spk,ovl:c.ovl,repOf:c.repOf}));
+ }
+ return snapshot;
 }
 function projectPayload(){return {version:4,tool:'VDR核聽工具',
  tool_build:typeof BUILD_INFO!=='undefined'?BUILD_INFO:null,recording_id:ctx.recordingId,
@@ -260,12 +311,13 @@ function projectPayload(){return {version:4,tool:'VDR核聽工具',
  saved_at:new Date().toISOString(),note:'播放時間＝本次時段開始後秒數；VDR檔名時間未經獨立校時',
  state,spks,uid,spkColor,extra:ctx.extra.get(),migration:migrationInfo,import_history:importHistory};}
 function project(){return VDRProject.createProject(projectPayload());}
-let pendingWrite=null,typingCue=null,writingIME=false,unsynced=false;
+let pendingWrite=null,typingCue=null,writingIME=false,unsynced=false,searching=false;
 function flushTyping(){
  if(unsynced)save();
  typingCue=null;
 }
 function queueTyping(){
+ searching=false;
  files.changed();
  status();
  unsynced=true;
@@ -274,24 +326,35 @@ function queueTyping(){
  pendingWrite=composeIME||writingIME?null:setTimeout(save,250);
 }
 function save({restoring=false}={}){if(applying)return;
+ indexes=new WeakMap();searching=false;
  unsynced=false;
  if(pendingWrite!==null){clearTimeout(pendingWrite);pendingWrite=null;}
  const reset=restoring?[]:invalidateReviewedChanges(lastState,state),now=content();
  if(now!==lastContent){files.changed();lastContent=now;lastState=reviewSnapshot();cacheWritten=false;}
  // Blur, explicit save and export may follow the same timer. A failed write
  // remains eligible for retry even when the transcript has not changed.
- if(!cacheOff&&!cacheWritten)try{localStorage.setItem(KEY,VDRProject.serializeProject(projectPayload()));cacheWritten=cacheOK=true;}catch(e){cacheOK=false;}
+ if(!cacheOff&&!cacheWritten)try{localStorage.setItem(KEY,recovery.serialize(projectPayload()));cacheWritten=cacheOK=true;}catch(e){cacheOK=false;}
  // The input handler already updated the badge. Replacing innerHTML here
  // would destroy the active textarea, selection and its native undo stack.
  for(const c of reset)if(c!==typingCue)updRow(c);if(reset.length){updTool();drawStrip();}
  status();ctx.onChange?.();
 }
-const shifted=ReviewState.shiftState;
+// validateImport has already detached every cue from the file or cache.
+// Reuse that private copy for matching time origins. Keep the addition
+// for a negative zero as well, since -0 + 0 must become positive zero.
+function alignValidated(state,shift){
+ if(shift===0){
+  for(const cues of Object.values(state))for(const cue of cues)
+   if(Object.is(cue.start,-0)||Object.is(cue.end,-0))return ReviewState.shiftState(state,shift);
+  return state;
+ }
+ return ReviewState.shiftState(state,shift);
+}
 let resumed=null;const oldProgress=[];
 for(const L of(ctx.legacy||[])){try{const d=JSON.parse(localStorage.getItem(L.key)||'null');if(ReviewState.validProgress(d))oldProgress.push({...L,data:d})}catch(e){}}
 try{const cached=JSON.parse(localStorage.getItem(KEY)||'null');
  if(cached){const d=VDRProject.validateImport(cached,ctx.recordingId),t0=Date.parse(d.t0_utc)/1000;
-  state=shifted(d.state,t0-T0);spks=d.spks||spks;uid=d.uid;spkColor=d.spkColor||{};migrationInfo=d.migration||null;importHistory=d.import_history||[];
+  state=alignValidated(d.state,t0-T0);spks=d.spks||spks;uid=d.uid;spkColor=d.spkColor||{};migrationInfo=d.migration||null;importHistory=d.import_history||[];
   const repaired=VDRProject.checkRepetitions(state,true);
   if(d.extra)ctx.extra.set(d.extra,{tz_hours:d.tz_hours,t0_utc:d.t0_utc});files.changed();
   const n=Object.values(state).reduce((a,v)=>a+v.length,0);resumed=()=>tr('recoveredCache',{count:n})+(repaired?tr('repairedReadbacks',{count:repaired}):'');}
@@ -299,8 +362,18 @@ try{const cached=JSON.parse(localStorage.getItem(KEY)||'null');
 for(const ch of CH)if(!state[ch])state[ch]=[];
 const color=s=>{if(!s)return'#b8c2c0';if(['__proto__','constructor','prototype'].includes(s))return'#7f7f7f';if(!/^#[0-9a-f]{3,8}$/i.test(spkColor[s]||'')){spkColor[s]=PALETTE[Object.keys(spkColor).length%PALETTE.length]}return spkColor[s]};
 const cues=()=>state[sel.value]||(state[sel.value]=[]);
-const sortCues=()=>cues().sort((a,b)=>a.start-b.start||a.end-b.end);
-const find=id=>cues().find(c=>c.id===id);
+let indexes=new WeakMap();
+function indexFor(arr){
+ let index=indexes.get(arr);
+ if(!index||index.length!==arr.length){index=cueIndex(arr);indexes.set(arr,index);}
+ return index;
+}
+const sortCues=()=>{indexes.delete(cues());return cues().sort((a,b)=>a.start-b.start||a.end-b.end);};
+function find(id){
+ if(id==null)return;
+ const arr=cues(),shown=renderedRows.get(id);
+ return shown&&arr[shown.index]===shown.c?shown.c:arr.find(c=>c.id===id);
+}
 let active=null,playUntil=null,boundedCueId=null,lastCur=null,composerSelected=false,playbackRowKey='';
 const compose=$('edcompose');let composeEntry=null,composeIME=false,composeBlurred=false;
 const SKEY=KEY+'_sugg';let SUG={};try{const cached=JSON.parse(localStorage.getItem(SKEY)||'null');if(cached){checkSuggestions(cached);SUG=cached;}}catch(e){}
@@ -325,13 +398,25 @@ function scrollCueRow(row,center=false,smooth=false){
  target=Math.max(0,Math.min(Math.max(0,list.scrollHeight-height),target));
  if(typeof list.scrollTo==='function')list.scrollTo({top:target,behavior:smooth?'smooth':'auto'});else list.scrollTop=target;
 }
-function playbackRows(force=false){
- const t=au.currentTime||0,here=cues().filter(c=>t>=c.start&&t<c.end),ids=here.map(c=>c.id),playing=!au.paused;
- const key=VDRI18n.getLocale()+'|'+sel.value+'|'+playing+'|'+ids.join(',');if(!force&&key===playbackRowKey)return;playbackRowKey=key;
- const present=new Set(ids),byId=new Map(cues().map(c=>[c.id,c]));
- list.dataset.currentCues=ids.join(',');list.dataset.playingCues=playing?ids.join(','):'';
- for(const row of list.children){if(!row.dataset||!row.dataset.id)continue;
-  const current=present.has(+row.dataset.id),on=current&&playing,c=byId.get(+row.dataset.id);
+// Keep all filtered rows in the DOM, including their native textarea state.
+// A drag can change a start time before mouseup rebuilds the row. Update
+// its label on the next playback transition even if the cue is off the playhead.
+const pendingStarts=new Set();
+let renderedRows=new Map();
+let playbackFormat='',currentIds=[],marked=null,listLayout=null,outsideNote=null;
+const currentCues=t=>indexFor(cues()).between(t,t).filter(c=>t<c.end);
+function playbackRows(force=false,changed=null,here=currentCues(au.currentTime||0)){
+ const ids=here.map(c=>c.id),playing=!au.paused;
+ const format=VDRI18n.getLocale()+'|'+sel.value+'|'+OFS(),joined=ids.join(','),key=format+'|'+playing+'|'+joined;
+ if(!force&&changed==null&&key===playbackRowKey)return;
+ const present=new Set(ids),update=force||format!==playbackFormat?renderedRows.keys():new Set(currentIds.concat(ids,changed));
+ if(update instanceof Set)for(const id of pendingStarts)update.add(id);
+ pendingStarts.clear();
+ playbackFormat=format;playbackRowKey=key;currentIds=ids;
+ list.dataset.currentCues=joined;list.dataset.playingCues=playing?joined:'';
+ for(const id of update){
+  const entry=renderedRows.get(id);if(!entry)continue;
+  const {row,c}=entry,current=present.has(id),on=current&&playing;
   row.classList.toggle('cur',current);row.classList.toggle('is-playing',on);row.dataset.playing=String(on);
   row.setAttribute('aria-current',current?'true':'false');
   const badge=row.querySelector('.cue-playstate');if(badge){badge.hidden=!current;badge.textContent=ui(on?'playback.playing':'playback.currentPosition');}
@@ -345,18 +430,97 @@ function rowHTML(c,i){const showOrig=c.orig&&c.orig!==c.text;
 const inReviewWindow=c=>c.end>0&&c.start<(ctx.dur||Infinity);
 const needsReview=c=>c.st!==1||!!c.timing_review||!!c.repetition_review;
 const matchesQuery=(c,q)=>!q||((c.text||'')+(c.orig||'')+(c.spk||'')).includes(q);
-function render(){const f=$('edflt').value,q=$('edq').value.trim();const keepTop=list.scrollTop;list.innerHTML='';
- const arr=cues();let shown=0;
+// A normal render resets native selection, input history and any transient
+// markup. Recreate controls which received interaction or changed in any
+// way, including the old/new active and playback rows before scrolling.
+// For untouched rows keep only the inputs to rowHTML, not a second HTML tree.
+function fillRow(row,c,i){
+ row.className='er'+(c.ovl?' ovl':'')+(c.id===active?' act':'');
+ row.dataset.id=c.id;row.style.setProperty('--c',color(c.spk));row.innerHTML=rowHTML(c,i);
+ const ta=row.querySelector('.tx');ta.value=c.text||'';ta.style.height='auto';
+ const view={start:c.start,end:c.end,text:c.text,orig:c.orig,spk:c.spk,st:c.st,ovl:c.ovl,repOf:c.repOf,
+  repeat:!!c.repetition_review,timing:c.timing_review&&timingHelpKey(c),suggestion:sugOf(c),color:color(c.spk)};
+ renderedRows.set(c.id,{row,c,index:i,view});
+ return ta;
+}
+function sameRow(v,c){
+ return v&&v.start===c.start&&v.end===c.end&&v.text===c.text&&v.orig===c.orig&&v.spk===c.spk&&v.st===c.st&&
+  v.ovl===c.ovl&&v.repOf===c.repOf&&v.repeat===!!c.repetition_review&&v.timing===(c.timing_review&&timingHelpKey(c))&&
+  v.suggestion===sugOf(c)&&v.color===color(c.spk);
+}
+function invalidateRow(id){const entry=renderedRows.get(id);if(entry)entry.view=null;}
+function layoutKey(){return [sel.value,VDRI18n.getLocale(),OFS(),list.clientWidth,list.classList.contains('compact')].join('|')}
+function render(force=false,query=false){
+ const narrow=query&&searching&&!active&&!marked;
+ searching=query;
+ indexes=new WeakMap();
+ const f=$('edflt').value,q=$('edq').value.trim(),keepTop=list.scrollTop,arr=cues();
+ const indices=[],visible=new Set();
  let outside=0;
- arr.forEach((c,i)=>{if(!inReviewWindow(c)){outside++;return}if(f!=='all'&&String(c.st)!==f)return;if(!matchesQuery(c,q))return;shown++;
-  const d=document.createElement('div');d.className='er'+(c.ovl?' ovl':'')+(c.id===active?' act':'');d.dataset.id=c.id;d.style.setProperty('--c',color(c.spk));d.innerHTML=rowHTML(c,i);
-  const ta=d.querySelector('.tx');ta.value=c.text||'';list.appendChild(d);autosize(ta)});
+ arr.forEach((c,i)=>{
+  if(!inReviewWindow(c)){outside++;return;}
+  if((f==='all'||String(c.st)===f)&&matchesQuery(c,q)){indices.push(i);visible.add(c.id);}
+ });
+ const shown=indices.length,selection=document.getSelection?.();
+ let reuse=force!==true&&shown>0&&visible.size===shown&&listLayout&&listLayout===layoutKey()&&
+  list.children.length===renderedRows.size+(outsideNote?1:0)&&(!selection||selection.isCollapsed);
+ // During a search keep the existing elements for a strict subset. Check
+ // positions, values and the count in the outside-window note before
+ // removing any rows. Edits and moves take the general render path below.
+ if(narrow&&reuse&&list.removeChild&&
+    (outside?outsideNote?.dataset.i18nParams===JSON.stringify({count:outside}):!outsideNote)&&
+    indices.every(i=>{
+     const c=arr[i],old=renderedRows.get(c.id);
+     return old&&old.c===c&&old.index===i&&sameRow(old.view,c);
+    })){
+  for(const [id,entry] of renderedRows)if(!visible.has(id)){
+   list.removeChild(entry.row);renderedRows.delete(id);
+  }
+  list.scrollTop=keepTop;finishRender(false,[]);return;
+ }
+ reuse=reuse&&list.insertBefore;
+ // A shorter listening window adds a notice before the rows. Detach
+ // only that notice for row indexing and regenerate it with the current count.
+ if(reuse&&outsideNote){
+  if(list.removeChild&&list.children[0]===outsideNote)list.removeChild(outsideNote);
+  else reuse=false;
+ }
+ outsideNote=null;
+ if(reuse)for(const [id,entry] of renderedRows)if(!visible.has(id)){
+  if(!list.removeChild){reuse=false;break;}
+  list.removeChild(entry.row);
+ }
+ const prior=reuse?renderedRows:null,fields=[],changed=[];
+ if(!prior)list.innerHTML='';
+ renderedRows=new Map();
+ const reset=new Set([...currentIds,marked,active]),compact=list.classList.contains('compact');
+ for(let pos=0;pos<shown;pos++){
+  const i=indices[pos],c=arr[i],entry=prior?.get(c.id),row=entry?.row||document.createElement('div');
+  if(entry&&!reset.has(c.id)&&(!compact||entry.index===i)&&sameRow(entry.view,c)){
+   if(entry.index!==i)row.querySelector('.eno').textContent='#'+(i+1);
+   entry.index=i;entry.c=c;renderedRows.set(c.id,entry);
+  }else{
+   fields.push(fillRow(row,c,i));
+   if(prior)changed.push(c.id);
+  }
+  if(!prior||pos===list.children.length)list.appendChild(row);
+  else if(list.children[pos]!==row)list.insertBefore(row,list.children[pos]);
+ }
+ // The list has a stable scrollbar gutter. Measure the same natural heights
+ // together before any height write can invalidate the next measurement.
+ const heights=fields.map(ta=>ta.scrollHeight+2);
+ listLayout=shown&&visible.size===shown?layoutKey():null;
+ fields.forEach((ta,i)=>{ta.style.height=heights[i]+'px'});
  if(!shown){const key=arr.length>outside?'noFilteredRecords':'noRecords';list.innerHTML='<div class="empty" data-i18n="editor.'+key+'">'+esc(tr(key))+'</div>';}
- if(outside){const n=document.createElement('div');n.className='note';n.dataset.i18n='editor.outsideRecords';n.dataset.i18nParams=JSON.stringify({count:outside});n.style.margin='4px 2px';n.textContent=tr('outsideRecords',{count:outside});list.prepend(n)}
- list.scrollTop=keepTop;const ar=list.querySelector('.er.act');if(ar)scrollCueRow(ar);
- lastCur=null;playbackRows(true);updProg();drawStrip();updTool();renderVhf();drawWave();renderComposer()}
-function updRow(c){const r=list.querySelector('.er[data-id="'+c.id+'"]');if(!r)return;const i=cues().indexOf(c);const ta=r.querySelector('.tx'),v=ta.value,focused=document.activeElement===ta,ss=ta.selectionStart;
- r.className='er'+(c.ovl?' ovl':'')+(c.id===active?' act':'');r.style.setProperty('--c',color(c.spk));r.innerHTML=rowHTML(c,i);const t2=r.querySelector('.tx');t2.value=v;autosize(t2);if(focused){t2.focus();t2.setSelectionRange(ss,ss)}playbackRows(true);updProg()}
+ if(outside){const n=document.createElement('div');n.className='note';n.dataset.i18n='editor.outsideRecords';n.dataset.i18nParams=JSON.stringify({count:outside});n.style.margin='4px 2px';n.textContent=tr('outsideRecords',{count:outside});list.prepend(n);outsideNote=n}
+ marked=active;list.scrollTop=keepTop;const ar=renderedRows.get(active)?.row;if(ar)scrollCueRow(ar);
+ finishRender(!prior,changed);
+}
+function finishRender(rebuilt,changed){
+ lastCur=null;playbackRows(rebuilt,changed);updProg();drawStrip();updTool();renderVhf();drawWave();renderComposer();
+}
+function updRow(c){invalidateRow(c.id);const r=renderedRows.get(c.id)?.row;if(!r)return;const i=indexFor(cues()).positions.get(c.id);const ta=r.querySelector('.tx'),v=ta.value,focused=document.activeElement===ta,ss=ta.selectionStart;
+ r.className='er'+(c.ovl?' ovl':'')+(c.id===active?' act':'');r.style.setProperty('--c',color(c.spk));r.innerHTML=rowHTML(c,i);const t2=r.querySelector('.tx');t2.value=v;autosize(t2);if(focused){t2.focus();t2.setSelectionRange(ss,ss)}playbackRows(false,c.id);updProg()}
 function autosize(ta){ta.style.height='auto';ta.style.height=(ta.scrollHeight+2)+'px'}
 function updProg(){
  let total=0,done=0,unk=0;
@@ -364,9 +528,11 @@ function updProg(){
  $('edprog').textContent=ui('review.progress',{channel:sel.value,done,total})+(unk?tr('unknownCount',{count:unk}):'');
  $('edbar').style.width=(total?done/total*100:0)+'%';
 }
-function select(id,scroll){if(typingCue&&typingCue.id!==id)flushTyping();if(composeEntry&&id!==composeEntry.id)finishCompose();composerSelected=false;active=id;wvPage=null;setTimeout(drawWave,0);for(const r of list.children)if(r.dataset)r.classList.toggle('act',+r.dataset.id===id);updTool();drawStrip();
- if(scroll){const r=list.querySelector('.er[data-id="'+id+'"]');if(r)scrollCueRow(r,true)}}
-function timingLabel(){const c=find(active);$('tlabel').textContent=c?('#'+(cues().indexOf(c)+1)+'　'+fmtLT(c.start)+'～'+fmtLT(c.end)+'　'+tr('seconds',{seconds:(c.end-c.start).toFixed(1)})):'';}
+function select(id,scroll){if(typingCue&&typingCue.id!==id)flushTyping();if(composeEntry&&id!==composeEntry.id)finishCompose();composerSelected=false;active=id;wvPage=null;setTimeout(drawWave,0);
+ if(marked!==id)renderedRows.get(marked)?.row.classList.toggle('act',false);
+ const r=renderedRows.get(id)?.row;marked=id;r?.classList.toggle('act',true);updTool();drawStrip();
+ if(scroll&&r)scrollCueRow(r,true)}
+function timingLabel(){const c=find(active);$('tlabel').textContent=c?('#'+(indexFor(cues()).positions.get(c.id)+1)+'　'+fmtLT(c.start)+'～'+fmtLT(c.end)+'　'+tr('seconds',{seconds:(c.end-c.start).toFixed(1)})):'';}
 function updTool(){const c=find(active);$('edtool').classList.toggle('off',!c||composerSelected);
  $('ts').value=c?fmtT2(c.start):'';$('te').value=c?fmtT2(c.end):'';timingLabel();
  document.querySelectorAll('#edtool .stb').forEach(b=>b.classList.toggle('on',!!c&&+b.dataset.st===c.st))}
@@ -374,12 +540,12 @@ function playCue(c){finishCompose();if(c.id===boundedCueId&&!au.paused&&playUnti
 function playFromCue(c){finishCompose();select(c.id);playUntil=null;boundedCueId=null;au.currentTime=Math.max(0,c.start-0.15);
  try{Promise.resolve(au.play()).catch(error=>flash(()=>ui('playback.error',{message:errorText(error)})));}catch(error){flash(()=>ui('playback.error',{message:errorText(error)}));}}
 function togglePlay(){if(au.paused){au.play()}else{au.pause()}}
-function playIcons(){playbackRows(true);const t=$('edpp');if(t){t.dataset.i18n=au.paused?'ui.resume':'ui.pause';t.textContent=ui(t.dataset.i18n);}}
+function playIcons(){playbackRows(false,[]);const t=$('edpp');if(t){t.dataset.i18n=au.paused?'ui.resume':'ui.pause';t.textContent=ui(t.dataset.i18n);}}
 au.addEventListener('play',playIcons);au.addEventListener('pause',playIcons);
 let cuePointer=null;
 // Native focus follows pointerdown. Do not expand the toolbar or replace rows
 // until click has reached its original target; keyboard focus still selects.
-list.addEventListener('focusin',e=>{const r=e.target.closest('.er');if(r&&cuePointer?.cueId!==+r.dataset.id&&(+r.dataset.id!==active||composerSelected))select(+r.dataset.id)});
+list.addEventListener('focusin',e=>{const r=e.target.closest('.er');if(r)invalidateRow(+r.dataset.id);if(r&&cuePointer?.cueId!==+r.dataset.id&&(+r.dataset.id!==active||composerSelected))select(+r.dataset.id)});
 list.addEventListener('pointerdown',e=>{const text=e.target.closest('.tx'),row=e.target.closest('.er');cuePointer={cueId:row?+row.dataset.id:null,text,wasEditing:!!text&&document.activeElement===text,x:e.clientX,y:e.clientY,dragged:false};});
 list.addEventListener('pointermove',e=>{if(cuePointer&&Math.abs(e.clientX-cuePointer.x)+Math.abs(e.clientY-cuePointer.y)>6)cuePointer.dragged=true;});
 list.addEventListener('pointercancel',()=>{cuePointer=null;});
@@ -396,6 +562,7 @@ list.addEventListener('click',e=>{const pointer=cuePointer;cuePointer=null;const
 function acceptSug(c){const g=sugOf(c);if(!g){flash(()=>tr('noSuggestion'));return}snapCue(c);c.spk=g.spk;save();updRow(c);drawStrip()}
 list.addEventListener('input',e=>{
  if(!e.target.classList.contains('tx'))return;
+ invalidateRow(+e.target.closest('.er').dataset.id);
  const row=e.target.closest('.er'),c=find(+row.dataset.id);
  if(!c||e.target.value===c.text)return;
  if(typingCue!==c){snapCue(c);typingCue=c;}
@@ -554,7 +721,7 @@ $('edtool').addEventListener('click',e=>{const b=e.target.closest('button');if(!
 $('edadd').onclick=()=>act('add');$('edundo').onclick=undo;$('edpp').onclick=togglePlay;
 // Direct entry is already a real, channel-bound cue while typing. There is no
 // separate unsaved draft that could be omitted by save/export or a channel jump.
-function composeCue(){return composeEntry?(state[composeEntry.ch]||[]).find(c=>c.id===composeEntry.id):null;}
+function composeCue(){return !composeEntry?null:composeEntry.ch===sel.value?find(composeEntry.id):(state[composeEntry.ch]||[]).find(c=>c.id===composeEntry.id);}
 function composeEnd(c){const end=composeEntry.last>c.start?composeEntry.last:c.start+2;
  return Math.min(ctx.dur||Infinity,Math.max(c.start+0.1,end));}
 function renderComposer(){const c=composeCue(),ch=c?composeEntry.ch:sel.value,start=c?c.start:Math.max(0,au.currentTime||0),end=c?composeEnd(c):null;
@@ -565,7 +732,7 @@ function renderComposer(){const c=composeCue(),ch=c?composeEntry.ch:sel.value,st
 function finishCompose(refresh=true){const c=composeCue();if(!composeEntry)return;
  if(c)c.end=composeEnd(c);composeEntry=null;compose.value='';composeBlurred=false;
  save();if(refresh)render();else{
-  const text=c&&list.querySelector('.er[data-id="'+c.id+'"] .tx');if(text&&text.value!==c.text){text.value=c.text;autosize(text);}
+  const text=c&&list.querySelector('.er[data-id="'+c.id+'"] .tx');if(text&&text.value!==c.text){invalidateRow(c.id);text.value=c.text;autosize(text);}
   updProg();drawStrip();drawWave();renderComposer();}}
 function inputCompose(){let c=composeCue();
  if(!c){if(!compose.value.trim()){renderComposer();return;}
@@ -575,9 +742,9 @@ function inputCompose(){let c=composeCue();
   if(!composeIME&&uid===2&&Object.values(state).every(arr=>arr.length<2))save();
   else queueTyping();
   render();
- }else{composeEntry.last=Math.max(c.start,au.currentTime||0);c.text=compose.value;c.end=composeEnd(c);queueTyping();
+ }else{composeEntry.last=Math.max(c.start,au.currentTime||0);c.text=compose.value;c.end=composeEnd(c);indexes.delete(state[composeEntry.ch]);queueTyping();
   // Keep native pointer/IME targets alive when composition ends on blur.
-  const text=list.querySelector('.er[data-id="'+c.id+'"] .tx');if(text&&text.value!==c.text){text.value=c.text;autosize(text);}renderComposer();}}
+  const text=renderedRows.get(c.id)?.row.querySelector('.tx');if(text&&text.value!==c.text){invalidateRow(c.id);text.value=c.text;autosize(text);}renderComposer();}}
 compose.addEventListener('input',inputCompose);
 compose.addEventListener('compositionstart',()=>{flushTyping();composeIME=true;composeBlurred=false;renderComposer();});
 compose.addEventListener('compositionend',()=>{composeIME=false;inputCompose();if(composeBlurred)finishCompose(!cuePointer?.cueId);});
@@ -622,7 +789,27 @@ nextReview.onclick=e=>{
 };
 // ---- 時間軸（播放位置前後30秒） ----
 const cv=$('edstrip'),cx=cv.getContext('2d');let stripHits=[];
-function hatch(g,x0,x1,H){if(x1<=x0)return;g.save();g.beginPath();g.rect(x0,0,x1-x0,H);g.clip();g.fillStyle='rgba(120,120,120,.12)';g.fillRect(x0,0,x1-x0,H);g.strokeStyle='rgba(120,120,120,.45)';g.lineWidth=2;for(let x=x0-H;x<x1;x+=12){g.beginPath();g.moveTo(x,H);g.lineTo(x+H,0);g.stroke()}g.restore()}
+function hatch(g,x0,x1,H){
+ if(x1<=x0)return;
+ g.save();g.beginPath();g.rect(x0,0,x1-x0,H);g.clip();
+ g.fillStyle='rgba(120,120,120,.12)';g.fillRect(x0,0,x1-x0,H);
+ g.strokeStyle='rgba(120,120,120,.45)';g.lineWidth=2;
+ // A long dropout can extend millions of pixels past the minute strip.
+ // Keep the original spacing and fractional origin, including a margin
+ // outside both edges for the full width of antialiased lines.
+ const right=(g.canvas?.width??Infinity)+4;
+ let first=x0-H;
+ // While x stays negative and shrinks in magnitude, adding 12 is
+ // exact. Skip whole steps in one addition, retaining the fractional
+ // pixel and a spare step at the left edge.
+ if(first< -H-28&&first>=-Number.MAX_SAFE_INTEGER)
+  first+=12*(Math.floor((-H-4-first)/12)-1);
+ for(let x=first;x<x1&&x<=right;x+=12){
+  if(x+H< -4)continue;
+  g.beginPath();g.moveTo(x,H);g.lineTo(x+H,0);g.stroke();
+ }
+ g.restore();
+}
 function unknownWave(g,ch,a,b,W,H){const known=KNOWN(ch),R=ENVD.rate;if(!known||b<=a)return;let start=-1,labeled=false;
  const k0=Math.max(0,Math.floor(a*R)),k1=Math.min(known.length,Math.ceil(b*R));
  for(let k=k0;k<=k1;k++){if(k<k1&&!known[k]){if(start<0)start=k;continue;}if(start<0)continue;
@@ -630,14 +817,14 @@ function unknownWave(g,ch,a,b,W,H){const known=KNOWN(ch),R=ENVD.rate;if(!known||
   if(x1>x0){g.fillStyle='rgba(145,158,153,.25)';g.fillRect(x0,0,x1-x0,H);
    if(!labeled&&x1-x0>150){g.font='20px sans-serif';g.fillStyle='#66756f';g.fillText(tr('notAnalyzed'),x0+6,H/2+7);labeled=true;}}
  }}
-function drawStrip(){const W=cv.width=cv.clientWidth*2,H=cv.height=cv.clientHeight*2;cx.clearRect(0,0,W,H);const t=au.currentTime||0,a=t-30,b=t+30,X=v=>(v-a)/(b-a)*W;
- cx.fillStyle='#f1f4f3';cx.fillRect(0,0,W,H);for(const [s,e] of GAPS(sel.value)){if(e<a||s>b)continue;hatch(cx,X(s),X(e),H)}cx.font='20px sans-serif';cx.fillStyle='#8a9a97';
+function drawStrip(){const W=cv.clientWidth*2,H=cv.clientHeight*2;cv.width=W;cv.height=H;cx.clearRect(0,0,W,H);const t=au.currentTime||0,a=t-30,b=t+30,X=v=>(v-a)/(b-a)*W;
+ cx.fillStyle='#f1f4f3';cx.fillRect(0,0,W,H);for(const [s,e] of nearby(GAPS(sel.value),a,b)){if(e<a||s>b)continue;hatch(cx,X(s),X(e),H)}cx.font='20px sans-serif';cx.fillStyle='#8a9a97';
  for(let s=Math.ceil(a/10)*10;s<=b;s+=10){cx.fillRect(X(s),0,1,H);cx.fillText(fmtLT(s).slice(3),X(s)+3,H-6)}
- let activityBands=0;for(const [s,e] of (VHF[sel.value]||[])){if(e<=a||s>=b)continue;const x0=Math.max(0,X(s)),x1=Math.min(W,X(e));if(x1<=x0)continue;
+ let activityBands=0;for(const [s,e] of nearby(VHF[sel.value]||[],a,b)){if(e<=a||s>=b)continue;const x0=Math.max(0,X(s)),x1=Math.min(W,X(e));if(x1<=x0)continue;
   cx.fillStyle='rgba(39,122,123,.18)';cx.fillRect(x0,0,x1-x0,H);activityBands++;}
  cv.dataset.activityChannel=sel.value;cv.dataset.activityCount=String(activityBands);cv.dataset.activityStart=String(a);cv.dataset.activityEnd=String(b);
  const lanes=[];stripHits=[];const LH=(H-30)/3;
- for(const c of cues()){if(c.end<a||c.start>b)continue;let L=0;while(lanes[L]!=null&&lanes[L]>c.start)L++;lanes[L]=c.end;if(L>2)L=2;
+ for(const c of indexFor(cues()).between(a,b)){let L=0;while(lanes[L]!=null&&lanes[L]>c.start)L++;lanes[L]=c.end;if(L>2)L=2;
   const x0=X(c.start),x1=Math.max(X(c.end),x0+4),y=4+L*LH;cx.fillStyle=color(c.spk);cx.globalAlpha=c.st===1?0.95:0.6;cx.fillRect(x0,y,x1-x0,LH-6);cx.globalAlpha=1;
   if(c.id===active){cx.strokeStyle='#000';cx.lineWidth=3;cx.strokeRect(x0,y,x1-x0,LH-6)}
   if(x1-x0>60){cx.fillStyle='#fff';cx.fillText((c.spk||'?')+' '+(c.text||'').slice(0,12),x0+4,y+LH-14)}stripHits.push([x0/W,x1/W,y/H,(y+LH-6)/H,c.id])}
@@ -700,17 +887,37 @@ function updateWaveWindow(){
  wvRange=wvPage.slice();waveLastTime=t;waveRangeLabel.textContent=fmtDate(wvRange[0],OFS())+' ～ '+fmtDate(wvRange[1],OFS());
  waveRows.dataset.start=String(wvRange[0]);waveRows.dataset.end=String(wvRange[1]);
 }
-function drawWaveTrack(track,a,b){
- const {ch,canvas,g,row,label}=track,W=canvas.width=Math.max(2,canvas.clientWidth*2),H=canvas.height=Math.max(2,canvas.clientHeight*2);
- const isActive=ch===sel.value,env=ENV[ch],known=KNOWN(ch),R=ENVD.rate,c=isActive?find(active):null,X=t=>(t-a)/(b-a)*W;
- row.classList.toggle('is-active',isActive);row.dataset.active=String(isActive);
- if(label.setAttribute)label.setAttribute('aria-pressed',String(isActive));
- canvas.dataset.start=String(a);canvas.dataset.end=String(b);canvas.dataset.cursor=String(au.currentTime||0);
+// The envelope and known mask change in place, sometimes between notifications.
+// Compare the actual visible bytes, including the length of a partial last bin.
+function sameBins(bytes,saved,lo,hi){
+ if(!bytes||!saved)return bytes===saved;
+ if(Math.max(0,Math.min(hi,bytes.length)-lo)!==saved.length)return false;
+ for(let k=0;k<saved.length;k++)if(bytes[lo+k]!==saved[k])return false;
+ return true;
+}
+function drawWaveBase(track,a,b,W,H,isActive,c,X){
+ const {ch,canvas,g,row}=track,env=ENV[ch],known=KNOWN(ch),R=ENVD.rate;
+ const k0=Math.max(0,Math.floor(a*R)),k1=Math.max(k0,Math.ceil(b*R));
+ const gaps=nearby(GAPS(ch),a,b).filter(([s,e])=>e>a&&s<b);
+ // A folded wave panel still follows playback at the minimum 2×2
+ // backing size. Reuse those frames too. Opening invalidates by size.
+ const cacheable=g.canvas===canvas&&W*H<=2000000&&k1-k0<=72000;
+ const key=cacheable&&[a,b,W,H,isActive,c?.start,c?.end,OFS(),VDRI18n.getLocale(),!known&&PENDING(ch)>0,...gaps].join('|');
+ const old=track.base;
+ if(cacheable&&old&&old.key===key&&canvas.width===W&&canvas.height===H&&
+    sameBins(env,old.env,k0,k1)&&sameBins(known,old.known,k0,k1)&&!old.g.isContextLost?.()){
+  // Fully opaque, same-size, integer-aligned copy. Cues and the cursor are
+  // painted live below, so they can never be baked into the next frame.
+  g.drawImage(old.g.canvas,0,0);
+  return;
+ }
+ track.base=null;
+ canvas.width=W;canvas.height=H;
  g.clearRect(0,0,W,H);g.fillStyle=isActive?'#edf7f5':'#f8faf9';g.fillRect(0,0,W,H);
  // Unknown first, then known gaps: a missing record must never be disguised as
  // a pending analysis or an apparently silent flat waveform.
  unknownWave(g,ch,a,b,W,H);
- const gaps=GAPS(ch).filter(([s,e])=>e>a&&s<b);row.dataset.gaps=String(gaps.length);
+ row.dataset.gaps=String(gaps.length);
  for(const [s,e] of gaps){const x0=Math.max(0,X(s)),x1=Math.min(W,X(e));g.fillStyle='#eef0ef';g.fillRect(x0,0,x1-x0,H);hatch(g,x0,x1,H);
   if(x1-x0>55){g.fillStyle='#69716e';g.font='18px sans-serif';g.fillText(ui('wave.missing'),x0+4,H-8);}}
  g.font='18px ui-monospace,Consolas,monospace';
@@ -726,7 +933,7 @@ function drawWaveTrack(track,a,b){
   right=left+labelWidth+10;
  }
  if(c&&c.end>a&&c.start<b){g.fillStyle='rgba(39,122,123,.12)';g.fillRect(Math.max(0,X(c.start)),20,Math.min(W,X(c.end))-Math.max(0,X(c.start)),Math.max(0,H-20));}
- const k0=Math.max(0,Math.floor(a*R)),k1=Math.max(k0,Math.ceil(b*R));let unknown=0,analyzed=0;
+ let unknown=0,analyzed=0;
  g.fillStyle=isActive?'#287e77':'#6b8e89';
  for(let k=k0;k<k1;k++){
   if(known?!known[k]:(!env||PENDING(ch)>0)){unknown++;continue;}analyzed++;
@@ -735,7 +942,25 @@ function drawWaveTrack(track,a,b){
   g.fillRect(x,H*0.60-height,width,Math.max(1,height*2));
  }
  row.dataset.unknown=String(unknown);row.dataset.analyzed=String(analyzed);
- for(const cue of state[ch]||[]){if(cue.end<=a||cue.start>=b)continue;g.fillStyle=color(cue.spk);g.globalAlpha=cue.id===active&&isActive?0.9:0.45;
+ if(cacheable&&!g.isContextLost?.()){
+  const copy=old?.g.canvas||document.createElement('canvas');
+  if(!old)copy.addEventListener('contextlost',()=>{track.base=null;});
+  if(copy.width!==W)copy.width=W;if(copy.height!==H)copy.height=H;
+  const target=copy.getContext('2d');
+  if(target&&!target.isContextLost?.()){
+   target.drawImage(canvas,0,0);
+   track.base={key,g:target,env:env&&env.slice(k0,k1),known:known&&known.slice(k0,k1)};
+  }
+ }
+}
+function drawWaveTrack(track,a,b){
+ const {ch,canvas,g,row,label}=track,W=Math.max(2,canvas.clientWidth*2),H=Math.max(2,canvas.clientHeight*2);
+ const isActive=ch===sel.value,c=isActive?find(active):null,X=t=>(t-a)/(b-a)*W;
+ row.classList.toggle('is-active',isActive);row.dataset.active=String(isActive);
+ if(label.setAttribute)label.setAttribute('aria-pressed',String(isActive));
+ canvas.dataset.start=String(a);canvas.dataset.end=String(b);canvas.dataset.cursor=String(au.currentTime||0);
+ drawWaveBase(track,a,b,W,H,isActive,c,X);
+ for(const cue of indexFor(state[ch]||[]).between(a,b)){if(cue.end<=a||cue.start>=b)continue;g.fillStyle=color(cue.spk);g.globalAlpha=cue.id===active&&isActive?0.9:0.45;
   g.fillRect(Math.max(0,X(cue.start)),H-6,Math.min(W,X(cue.end))-Math.max(0,X(cue.start)),5);g.globalAlpha=1;}
  if(c&&c.end>=a&&c.start<=b){g.fillStyle='#1c716c';g.font='18px ui-monospace,Consolas,monospace';
   for(const [time,text] of [[c.start,tr('start')],[c.end,tr('end')]]){const x=X(time);if(x<0||x>W)continue;g.fillRect(x-1,20,3,H-20);g.fillText(text+fmtT(time),Math.max(2,Math.min(W-145,x+4)),H-10);}}
@@ -769,7 +994,8 @@ for(const track of waveTracks){
 window.addEventListener('mousemove',e=>{
  if(!wvDrag)return;const c=find(active);if(!c||wvDrag.ch!==sel.value)return;
  const time=waveTime(wvDrag.track,e);if(time==null)return;wvMoved=true;
- if(wvDrag.edge==='s')c.start=Math.min(time,c.end-0.1);else c.end=Math.max(time,c.start+0.1);
+ indexes.delete(cues());
+ if(wvDrag.edge==='s'){c.start=Math.min(time,c.end-0.1);pendingStarts.add(c.id);}else c.end=Math.max(time,c.start+0.1);
  updTool();drawWave();
 });
 window.addEventListener('mouseup',()=>{
@@ -784,10 +1010,14 @@ let activityRenderKey='';
 function renderVhf(){
  const box=$('vhfseg'),ch=sel.value,pending=PENDING(ch),known=KNOWN(ch),R=ENVD.rate,
   [start,end]=wvRange||waveWindow(au.currentTime||0,+waveScale.value||60,ctx.dur),
-  visible=activityWindow(VHF[ch],start,end,40),gaps=GAPS(ch).filter(([s,e])=>e>start&&s<end);
- let unknown=0,analyzed=0;const k0=Math.max(0,Math.floor(start*R)),k1=Math.ceil(end*R);
+  visible=activityWindow(nearby(VHF[ch],start,end),start,end,40),
+  gaps=nearby(GAPS(ch),start,end).filter(([s,e])=>e>start&&s<end);
+ let unknown=0,analyzed=0,next=0;const k0=Math.max(0,Math.floor(start*R)),k1=Math.ceil(end*R);
  for(let k=k0;k<k1;k++){
-  if(gaps.some(([s,e])=>e>k/R&&s<(k+1)/R))continue;
+  if(ctx.orderedIntervals){
+   while(next<gaps.length&&gaps[next][1]<=k/R)next++;
+   if(next<gaps.length&&gaps[next][0]<(k+1)/R)continue;
+  }else if(gaps.some(([s,e])=>e>k/R&&s<(k+1)/R))continue;
   const isUnknown=known?!known[k]:(pending>0||!ENV[ch]);if(isUnknown)unknown++;else analyzed++;
  }
  const key=VDRI18n.getLocale()+'|'+ch+'|'+start+'|'+end+'|'+OFS()+'|'+pending+'|'+unknown+'|'+analyzed+'|'+gaps.length+'|'+visible.total+'|'+visible.segments.map(s=>s.start+','+s.end).join(';');
@@ -807,7 +1037,7 @@ $('vhfseg').addEventListener('click',async e=>{const b=e.target.closest('[data-t
  catch(error){flash(()=>tr('activityPlayFailed',{message:errorText(error)}));}});
 // ---- 其他 ----
 function flash(m){flashContent=typeof m==='function'?m:()=>m;flashUntil=Date.now()+6000;$('edsave').textContent=flashContent();setTimeout(status,6100)}
-$('edflt').onchange=render;$('edq').oninput=render;
+$('edflt').onchange=render;$('edq').oninput=()=>render(false,true);$('edq').onblur=()=>{searching=false;};
 $('edrate').onchange=e=>{au.playbackRate=+e.target.value};
 au.addEventListener('loadedmetadata',()=>{au.playbackRate=+$('edrate').value});
 sel.addEventListener('change',()=>{finishCompose();flushTyping();active=null;composerSelected=false;playUntil=null;render()});
@@ -817,9 +1047,9 @@ au.addEventListener('timeupdate',()=>{const t=au.currentTime;
  // Defer only normal playback progress so seeked can commit the pre-seek end.
  if(entry&&!au.paused)Promise.resolve().then(()=>{if(composeEntry===entry){entry.last=t;renderComposer();}});
  if(playUntil!=null&&t>=playUntil){if($('edloop').checked){const c=find(boundedCueId);if(c){playUntil=c.end;au.currentTime=Math.max(0,c.start-0.15);return}}au.pause();playUntil=null;boundedCueId=null}
- const c=cues().find(x=>t>=x.start&&t<x.end);const id=c?c.id:null;if(id!==lastCur){lastCur=id;
-  if(id&&!au.paused&&$('edfollow').checked&&document.activeElement.tagName!=='TEXTAREA'){const r=list.querySelector('.er[data-id="'+id+'"]');if(r)scrollCueRow(r,true,true)}}
- playbackRows();
+ const here=currentCues(t),id=here[0]?.id??null;if(id!==lastCur){lastCur=id;
+  if(id&&!au.paused&&$('edfollow').checked&&document.activeElement.tagName!=='TEXTAREA'){const r=renderedRows.get(id)?.row;if(r)scrollCueRow(r,true,true)}}
+ playbackRows(false,null,here);
  drawStrip();drawWave();renderComposer()});
 function finishComposeOnSeek(e){if(!e||e.reason!=='buffer')finishCompose();}
 au.addEventListener('seeking',finishComposeOnSeek);
@@ -856,14 +1086,66 @@ document.addEventListener('keydown',e=>{
 function dlBlob(name,blob){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000)}
 const dl=(name,text,type)=>dlBlob(name,new Blob(['﻿'+text],{type}));
 function srtText(){return ReviewState.clipCues(cues(),ctx.dur||Infinity).map((c,i)=>(i+1)+'\n'+srtT(c.start)+' --> '+srtT(c.end)+'\n'+(c.spk?c.spk+'：':'')+(c.text||'')+(c.timing_review?'〔'+ui('review.timingPending')+'〕':'')+(c.st===2?'〔'+ui('review.partial')+'〕':c.st===3?'〔'+ui('review.unclear')+'〕':'')+'\n').join('\n');}
-function csvText(){const q=v=>{let s=String(v??'');if(/^[\s]*[=+@-]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';},o=OFS(),ov=(ch,c)=>GAPS(ch).some(([s,e])=>e>c.start&&s<c.end);
- const headers=tr('csvHeaders').split('|');headers.splice(5,0,o?tr('correctedHeader',{offset:(o>0?'+':'')+o.toFixed(1)}):tr('uncorrectedHeader'));const ship=ctx.shipState,rows=[ship?headers.concat(ship.headers()):headers];
- for(const ch of Object.keys(state).sort())(state[ch]||[]).forEach((c,i)=>{
-  const outside=c.start<0||c.end>(ctx.dur||Infinity)||!CH.includes(ch),absent=c.end<=0||c.start>=(ctx.dur||Infinity)||!CH.includes(ch),pending=PENDING(ch),qa=absent?tr('qaNotLoaded'):
-   (pending?tr(ov(ch,c)?'qaIndexGap':'qaIndexClear')+tr('qaPending'):tr(ov(ch,c)?'qaGap':'qaClear'))+(outside?tr('qaOutside'):'');
-  rows.push([ch,i+1,fmtT2(c.start),fmtT2(c.end),fmtDate(c.start),o?fmtDate(c.start,o):'',c.spk,c.text,STATUS(c.st),c.ovl?tr('yes'):'',qa+(c.timing_review?tr(c.timing_review.reason==='srt_zero_duration'?'qaTimingSrt':'qaTiming'):''),c.orig].concat(ship?ship.at(c.start):[]));
- });
- return rows.map(r=>r.map(q).join(',')).join('\r\n');}
+// Snapshot only primitive cue fields and the QA decision at the click. A
+// later wave decode, edit, language switch or clock correction must never
+// leak into an export that is still formatting the instrument columns.
+function prepareCsv(bundle=false){
+ // Each call owns the array. Escape cells in place and put the common
+ // closing/opening quotes in the separator.
+ const line=values=>{
+  for(let i=0;i<values.length;i++){
+   let s=String(values[i]??'');
+   if(/^\s*[=+@-]/.test(s))s="'"+s;
+   values[i]=s.includes('"')?s.replace(/"/g,'""'):s;
+  }
+  return '"'+values.join('","')+'"';
+ };
+ const o=OFS(),ship=ctx.shipState,dur=ctx.dur||Infinity;
+ const headers=tr('csvHeaders').split('|');
+ headers.splice(5,0,o?tr('correctedHeader',{offset:(o>0?'+':'')+o.toFixed(1)}):tr('uncorrectedHeader'));
+ const locale=VDRI18n.getLocale(),head='\uFEFF'+line(ship?headers.concat(ship.headers()):headers),rows=[];
+ for(const ch of Object.keys(state).sort()){
+  const loaded=CH.includes(ch),pending=PENDING(ch),overlaps=report.gapTest(GAPS(ch));
+  const gap=pending?tr('qaIndexGap')+tr('qaPending'):tr('qaGap');
+  const clear=pending?tr('qaIndexClear')+tr('qaPending'):tr('qaClear');
+  (state[ch]||[]).forEach((c,i)=>{
+   const absent=c.end<=0||c.start>=dur||!loaded;
+   const qa=absent?tr('qaNotLoaded'):(overlaps(c)?gap:clear)+(c.start<0||c.end>dur?tr('qaOutside'):'');
+   rows.push({ch,index:i+1,start:c.start,end:c.end,spk:c.spk,text:c.text,status:STATUS(c.st),orig:c.orig,
+    overlap:c.ovl?tr('yes'):'',qa:qa+(c.timing_review?tr(c.timing_review.reason==='srt_zero_duration'?'qaTimingSrt':'qaTiming'):'')});
+  });
+ }
+ function render(from,to){
+  const lines=[];
+  for(let i=from;i<to;i++){
+   const c=rows[i],row=[c.ch,c.index,fmtT2(c.start),fmtT2(c.end),fmtDate(c.start),o?fmtDate(c.start,o):'',
+    c.spk,c.text,c.status,c.overlap,c.qa,c.orig];
+   lines.push(line(ship?row.concat(ship.atOffset?ship.atOffset(c.start,o):ship.at(c.start)):row));
+  }
+  return lines.length?'\r\n'+lines.join('\r\n'):'';
+ }
+ // Preserve immediate delivery on small cases and for editor hosts that
+ // cannot query readings at a captured clock offset.
+ if(rows.length<512||(ship&&!ship.atOffset)){
+  const text=head+render(0,rows.length);
+  const file=bundle?text:new Blob([text],{type:'text/csv'});
+  return ()=>file;
+ }
+ return async(check=VDRProject.yieldTask)=>{
+  let due=performance.now()+7;
+  const parts=[head];
+  for(let i=0;i<rows.length;i+=128){
+   const end=Math.min(rows.length,i+128);
+   // Split only at a CRLF, never within a field or a surrogate pair.
+   const text=VDRI18n.withMessageLocale(locale,()=>render(i,end));
+   parts.push(bundle?text:new Blob([text]));
+   if(end<rows.length&&performance.now()>=due){await check();due=performance.now()+7;}
+  }
+  // The bundle API exposes the CSV as text, including its BOM. A direct
+  // download can retain the already encoded, independently sized pieces.
+  return bundle?parts.join(''):new Blob(parts,{type:'text/csv'});
+ };
+}
 const projectName=()=>ctx.NAME+tr('projectSuffix');
 const report=typeof module!=='undefined'&&module.exports?require('./report.js'):root.VDRReport;
 const reviewSheet=data=>report.summarize(data,{channels:CH,selected:sel.value,name:ctx.NAME,
@@ -886,7 +1168,12 @@ $('exReport').onclick=()=>{
  dl(ctx.NAME+'_'+sheet.text('sheet'),report.printable(sheet),'text/html;charset=utf-8');
 };
 $('exSrt').onclick=()=>{finishCompose();flushTyping();dl(ctx.NAME+'_'+sel.value+tr('srtSuffix'),srtText(),'text/plain');};
-$('exCsv').onclick=()=>{finishCompose();flushTyping();dl(ctx.NAME+tr('csvSuffix'),csvText(),'text/csv');};
+$('exCsv').onclick=()=>{
+ finishCompose();flushTyping();
+ const name=ctx.NAME+tr('csvSuffix'),build=prepareCsv(),file=build();
+ if(file instanceof Blob)dlBlob(name,file);
+ else return file.then(blob=>dlBlob(name,blob));
+};
 $('saveP').onclick=async()=>{finishCompose();save();
  try{const result=await files.save(projectName(),projectPayload());
   if(result.interrupted)flash(()=>tr('saveInterrupted',{recover:tr('recover')}));
@@ -898,20 +1185,21 @@ $('saveP').onclick=async()=>{finishCompose();save();
  }catch(e){flash(()=>tr('saveFailed',{message:errorText(e)}));}
  status();};
 $('exBundle').onclick=async()=>{finishCompose();save();const button=$('exBundle');button.disabled=true;flash(()=>tr('bundleBusy'));
- try{const d=VDRProject.serializeProject(projectPayload()),ch=sel.value,csv=csvText(),srt=srtText();
+ try{const d=VDRProject.serializeProject(projectPayload()),ch=sel.value,csv=prepareCsv(true),srt=srtText();
   // Use the serialized project as a frozen snapshot. Later edits, locale
   // changes and clock corrections must not leak into a long-running export.
   const sheet=reviewSheet(JSON.parse(d));
   const readme=tr('bundleNotes')+'\r\n'+sheet.text('handoff')+'\r\n';
-  const name=ctx.NAME+tr('bundleSuffix'),filesToSend=[
+  const name=ctx.NAME+tr('bundleSuffix'),table={name:tr('bundleCsv')},filesToSend=[
    {name:projectName(),data:d},
-   {name:tr('bundleCsv'),data:'\uFEFF'+csv},
+   table,
    {name:ch+tr('srtSuffix'),data:'\uFEFF'+srt},
    {name:tr('bundleReadme'),data:'\uFEFF'+readme}];
-  const events=ctx.investigationEventsCsv();
+  const events=ctx.investigationEventsCsv(true);
   await ctx.bundleEntries(ch,async(entries,check,receipt)=>{
+   table.data=await csv(check);
    filesToSend.push({name:sheet.text('sheet'),data:report.printable(sheet,receipt)},
-    {name:sheet.text('events'),data:'\uFEFF'+events});
+    {name:sheet.text('events'),data:'\uFEFF'+(typeof events==='function'?await events(check):events)});
    const checked=await VDRProject.withChecksums([...filesToSend,...entries],check);
    const blob=await VDRProject.zipEntries(checked);
    await check();(ctx.downloadArchive || dlBlob)(name,blob);
@@ -920,7 +1208,7 @@ $('exBundle').onclick=async()=>{finishCompose();save();const button=$('exBundle'
 // Validate every field and the source binding before touching the current case.
 function prepareImport(d,allowLegacy=false){const valid=VDRProject.validateImport(d,ctx.recordingId,{allowLegacy});
  const shift=Date.parse(valid.t0_utc)/1000-T0;
- return {...valid,state:shifted(valid.state,shift),spks:valid.spks||DEFAULT_SPK.slice(),spkColor:valid.spkColor||{},
+ return {...valid,state:alignValidated(valid.state,shift),spks:valid.spks||DEFAULT_SPK.slice(),spkColor:valid.spkColor||{},
   t0_utc:new Date(T0*1000).toISOString()};}
 const recover=document.createElement('button');staticText(recover,'recover');recover.hidden=true;recover.className='ghost';
 $('loadP').insertAdjacentElement('afterend',recover);
@@ -934,7 +1222,7 @@ function replaceProject(d,handle=null,keepPrevious=true,source=d){
  if(keepPrevious){previousProject=before;recover.hidden=false;}
  for(const ch of CH)if(!state[ch])state[ch]=[];
  active=null;UNDO.length=0;SUG={};files.replace(handle);fileMessage=()=>tr('loadedFile');
- renderSpk();render();lastState=reviewSnapshot();lastContent=content();cacheWritten=false;save();
+ recovery.clear();renderSpk();render();lastState=reviewSnapshot();lastContent=content();cacheWritten=false;save();
 }
 recover.onclick=()=>{if(!previousProject)return;
  if(!confirm(tr('recoverConfirm')))return;
@@ -985,7 +1273,7 @@ function showProjectPreview(){
  const warning=()=>pending.repaired?tr('repairedReadbacks',{count:pending.repaired}):'';
  pending.current=content();projectButtons(blankSession());projectReplace.disabled=false;
  let merged;
- try{merged=VDRProject.mergeProjects(project(),pending.data);}
+ try{merged=VDRProject.mergeProjects(projectPayload(),pending.data);}
  catch(e){
   // Merge limits (for example conflict count) do not invalidate a separately validated master.
   projectMerge.disabled=true;projectConflicts.hidden=true;
@@ -1017,7 +1305,7 @@ projectPrepare.onclick=()=>{
 projectMerge.onclick=()=>{
  if(!pendingProject?.data)return;
  try{finishCompose();if(pendingProject.current!==content()){showProjectPreview();const previousSummary=localizedText.get(projectSummary);ownText(projectSummary,()=>previousSummary()+tr('previewChanged'));return;}
-  const merged=VDRProject.mergeProjects(project(),pendingProject.data);
+  const merged=VDRProject.mergeProjects(projectPayload(),pendingProject.data);
   if(merged.stats.added){VDRProject.serializeProject(merged.project);const currentHandle=files.handle();replaceProject(merged.project,currentHandle,true);files.changed();status();}
   closeProjectImport();flash(()=>merged.stats.added?tr('mergeDone',{count:merged.stats.added,overlaps:merged.stats.conflicts?tr('mergeBoth'):''}):tr('mergeNoNew'));
  }catch(e){ownText(projectSummary,()=>tr('mergeFailed',{message:errorText(e)}));}
@@ -1172,7 +1460,7 @@ function caseKeys(){
  return keys;
 }
 function stopCache(){
- cacheOff=true;
+ cacheOff=true;recovery.clear();
  let success=true;
  try{
   for(const key of caseKeys()){
@@ -1230,6 +1518,7 @@ if(oldProgress.length){
  };
 }
 function refreshLanguage(){
+ listLayout=null;
  // Never call render/updRow/finishCompose here: native text and IME targets,
  // input values, selection, scroll and case revisions must remain untouched.
  for(const [node,read] of localizedText)node.textContent=read();
@@ -1252,7 +1541,7 @@ function refreshLanguage(){
  if(Date.now()<flashUntil&&flashContent)$('edsave').textContent=flashContent();
 }
 const disposeI18n=VDRI18n.onChange(()=>{refreshLanguage();if(dialog.open)previewHandoff();});
- return {state:()=>state,render,changed:save,dirty:files.dirty,disposeI18n,stopCache,caching:()=>!cacheOff&&cacheOK,leave(){finishCompose();flushTyping();leaving=true;},refreshMedia(){drawStrip();drawWave();renderVhf();}};
+ return {state:()=>state,render:()=>render(true),changed:save,dirty:files.dirty,disposeI18n,stopCache,caching:()=>!cacheOff&&cacheOK,leave(){finishCompose();flushTyping();leaving=true;},refreshMedia(){drawStrip();drawWave();renderVhf();}};
 }
 const api={init,createFileSession,checkSuggestions,invalidateReviewedChanges,parseSrt,readSrtFile,validateTranscriptionReceipt,srtAlignment,countSrtOverlaps,waveWindow,waveTimeAt,activityWindow};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.Editor=api;

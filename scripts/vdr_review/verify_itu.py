@@ -127,7 +127,7 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         result["export"] = {"entries": len(receipts) + 1, "decoder_records": len(recs)}
         page_text = page.locator("body").inner_text()
         assert IX.VESSEL not in page_text and IX.PASSWORD not in page_text
-        assert_bounded(diagnostic(page)["stats"])
+        assert_bounded(diagnostic(page)["stats"], page=page)
         # Choosing the same folder again reads none of the minute files, only the settings file.
         page.locator("#fdir").set_input_files(made["folder"])
         wait_until(page, lambda: page.locator("#dirsum").get_attribute("aria-busy") is None

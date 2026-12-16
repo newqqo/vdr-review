@@ -22,26 +22,31 @@ function coreError(key, params = {}) {
   const TZ = { UTC: 0, GMT: 0, Z: 0, CST: 8, TST: 8, TWT: 8, HKT: 8, SGT: 8, JST: 9, KST: 9 };
   const MON = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
 
-  function splitCsv(text) {
-    const rows = [];
-    let row = [], f = '', q = false;
+  // Emit a row at a time. Slice whole spans, joining only at quote
+  // boundaries. Keep embedded CR/LF and the permissive EOF behaviour.
+  function* csvRows(text) {
+    let row = [], f = '', q = false, start = 0;
     for (let i = 0; i < text.length; i++) {
-      const ch = text[i];
-      if (q) {
-        if (ch === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; }
-        else f += ch;
-      } else if (ch === '"') q = true;
-      else if (ch === ',') { row.push(f); f = ''; }
-      else if (ch === '\n' || ch === '\r') {
-        if (ch === '\r' && text[i + 1] === '\n') i++;
-        row.push(f); f = '';
-        if (row.length > 1 || row[0] !== '') rows.push(row);
-        row = [];
-      } else f += ch;
+      const ch = text.charCodeAt(i);
+      if (ch === 34) {
+        f += text.slice(start, i);
+        if (q && text.charCodeAt(i + 1) === 34) { f += '"'; i++; }
+        else q = !q;
+        start = i + 1;
+      } else if (!q && (ch === 44 || ch === 10 || ch === 13)) {
+        row.push(f + text.slice(start, i)); f = '';
+        if (ch !== 44) {
+          if (ch === 13 && text.charCodeAt(i + 1) === 10) i++;
+          if (row.length > 1 || row[0] !== '') yield row;
+          row = [];
+        }
+        start = i + 1;
+      }
     }
-    if (f !== '' || row.length) { row.push(f); rows.push(row); }
-    return rows;
+    f += text.slice(start);
+    if (f !== '' || row.length) { row.push(f); yield row; }
   }
+  function splitCsv(text) { return Array.from(csvRows(text)); }
 
   // 支援 "01 Jan 2026 08:07:02 CST"、ISO（含時區）、"2026-01-01 08:07:02"（視為 defaultTzHours）
   function calendarTime(y, month, d, h, minute, second, fraction, tzMinutes) {
@@ -79,13 +84,17 @@ function coreError(key, params = {}) {
   }
 
   function parseCsvText(text, defaultTzHours = 8) {
-    const rows = splitCsv(text.replace(/^﻿/, ''));
-    if (!rows.length) throw coreError('gatehouse.empty');
-    const head = rows[0].map((h) => h.trim().toLowerCase());
+    const steps = csvSteps(text, defaultTzHours);
+    for (;;) { const row = steps.next(); if (row.done) return row.value; }
+  }
+  function* csvSteps(text, defaultTzHours) {
+    const rows = csvRows(text.replace(/^﻿/, '')), first = rows.next().value;
+    if (!first) throw coreError('gatehouse.empty');
+    const head = first.map((h) => h.trim().toLowerCase());
     const idx = {};
     for (const [k, names] of Object.entries(COLS)) idx[k] = head.findIndex((h) => names.includes(h));
     for (const k of ['time', 'mmsi', 'lat', 'lon'])
-      if (idx[k] < 0) throw coreError('gatehouse.column', { field: COLS[k][0], headers: rows[0].join(', ') });
+      if (idx[k] < 0) throw coreError('gatehouse.column', { field: COLS[k][0], headers: first.join(', ') });
     const tracks = Object.create(null), names = Object.create(null), seen = new Set();
     let skipped = 0, n = 0;
     const num = (r, k) => {
@@ -94,7 +103,9 @@ function coreError(key, params = {}) {
       if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(v)) return null;
       const n = Number(v); return Number.isFinite(n) ? n : null;
     };
-    for (const r of rows.slice(1)) {
+    let count = 0;
+    for (const r of rows) {
+      if (++count % 2048 === 0) yield;
       const t = parseTime(r[idx.time], defaultTzHours), mmsi = String(r[idx.mmsi] || '').trim();
       const lat = num(r, 'lat'), lon = num(r, 'lon');
       if (!Number.isFinite(t) || !mmsi || lat == null || lon == null || Math.abs(lat) > 90 || Math.abs(lon) > 180) { skipped++; continue; }
@@ -185,10 +196,15 @@ function coreError(key, params = {}) {
       const lo = Math.max(0, j - CHECKED);
       if (lo > 0 && (best < 0 || count[lo - 1] >= count[best])) best = lo - 1;
       count[j] = 1; from[j] = -1;
-      if (best >= 0 && fits(arr[best], arr[j])) { count[j] = count[best] + 1; from[j] = best; }
-      for (let i = lo; i < j; i++) {
-        if (count[i] + 1 >= count[j] && fits(arr[i], arr[j])) { count[j] = count[i] + 1; from[j] = i; }
+      // Ties prefer the latest predecessor. Search backwards, replacing
+      // only for a strictly longer chain. Once the global maximum fits,
+      // no earlier point can improve it (usually the previous point fits).
+      for (let i = j - 1; i >= lo; i--) {
+        if (count[i] + 1 <= count[j] || !fits(arr[i], arr[j])) continue;
+        count[j] = count[i] + 1; from[j] = i;
+        if (count[i] === count[end]) break;
       }
+      if (best >= 0 && count[best] + 1 > count[j] && fits(arr[best], arr[j])) { count[j] = count[best] + 1; from[j] = best; }
       if (end < 0 || count[j] >= count[end]) end = j;
     }
     const out = [];
@@ -196,7 +212,7 @@ function coreError(key, params = {}) {
     return out.reverse();
   }
 
-  const api = { parseCsvText, parseTime, unzipEntries, unzipCsvs, merge, splitCsv };
+  const api = { parseCsvText, csvSteps, parseTime, unzipEntries, unzipCsvs, merge, splitCsv };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.AISCSV = api;
 })(typeof self !== 'undefined' ? self : this);

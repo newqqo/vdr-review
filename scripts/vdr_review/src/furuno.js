@@ -28,14 +28,17 @@ const MAX_MISSING = 1024;          // 解碼少於 Ogg 宣告的樣本數上限�
 const MAX_CHUNK_S = 20;
 const LINE_RE = /^([^|]*)\|(\d{2})\/(\d{2})\/(\d{4}) (\d{2}):(\d{2}):(\d{2})\.(\d{3}) (.*)$/;
 
-const nameOf = (path) => { const p = String(path).split(/[\\/]/); return p[p.length - 1]; };
+const nameOf = (path) => {
+  const p = String(path);
+  return p.slice(1 + Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\')));
+};
 const folderOf = (path) => String(path).split(/[\\/]/).slice(0, -1).join('/');
 // 分檔版的內容檔：與區塊 tar 內同名的內容，各自一檔，檔名再接「.軌.編號」。
 const SPLIT_RE = /^(audio\d{1,2}|serial|configure|radar\d{1,2}|sporadic|alarmblock)\.(\d{1,6})\.(\d{1,15})$/i;
 function isFurunoPath(path) { const n = nameOf(path); return BLOCK_RE.test(n) || SPLIT_RE.test(n) || META.includes(n.toLowerCase()); }
-const isBlockPath = (path) => BLOCK_RE.test(nameOf(path)) || SPLIT_RE.test(nameOf(path));
+const isBlockPath = (path) => { const n = nameOf(path); return BLOCK_RE.test(n) || SPLIT_RE.test(n); };
 const hex = (bytes) => Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
-const latin1 = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode(...bytes.subarray(i, i + 8192)); return s; };
+const latin1 = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192)); return s; };
 
 function strictUtc(year, month, day, hour, minute, second, ms) {
   if (![year, month, day, hour, minute, second, ms].every(Number.isInteger) || year < 1000 || month < 1 || month > 12
@@ -47,7 +50,40 @@ function strictUtc(year, month, day, hour, minute, second, ms) {
 // ---- MD5（RFC 1321）：只用來比對 FURUNO 自己的檢查檔；證據識別仍用 SHA-256 ----
 const MD5_K = Int32Array.from({ length: 64 }, (_, i) => Math.floor(Math.abs(Math.sin(i + 1)) * 4294967296));
 const MD5_R = [7, 12, 17, 22, 5, 9, 14, 20, 4, 11, 16, 23, 6, 10, 15, 21];
+let digestKernel;
+function md5Kernel() {
+  if (digestKernel !== undefined) return digestKernel;
+  try {
+    const encoded = /* wasm:base64 */ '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';
+    const code = typeof Uint8Array.fromBase64 === 'function' ? Uint8Array.fromBase64(encoded)
+      : typeof Buffer !== 'undefined' ? Buffer.from(encoded,'base64')
+      : Uint8Array.from(atob(encoded), c => c.charCodeAt(0));
+    const { memory, md5 } = new WebAssembly.Instance(new WebAssembly.Module(code)).exports;
+    digestKernel = { md5, state: new Uint8Array(memory.buffer, 0, 16), input: new Uint8Array(memory.buffer, 64) };
+  } catch (e) { digestKernel = null; }
+  return digestKernel;
+}
+function blockDigest(bytes, { md5, state, input }) {
+  state.set([0x01,0x23,0x45,0x67, 0x89,0xab,0xcd,0xef, 0xfe,0xdc,0xba,0x98, 0x76,0x54,0x32,0x10]);
+  const n = bytes.length, full = n - n % 64;
+  for (let p = 0; p < full; p += input.length) {
+    const count = Math.min(full - p, input.length);
+    input.set(bytes.subarray(p, p + count));
+    md5(64, 64 + count);
+  }
+  const tail = n % 64, end = tail < 56 ? 64 : 128, bits = n * 8;
+  input.set(bytes.subarray(full));
+  input[tail] = 0x80;
+  input.fill(0, tail + 1, end - 8);
+  const view = new DataView(input.buffer, input.byteOffset);
+  view.setUint32(end - 8, bits >>> 0, true);
+  view.setUint32(end - 4, Math.floor(bits / 4294967296), true);
+  md5(64, 64 + end);
+  return hex(state);
+}
 function md5(bytes) {
+  const kernel = bytes.length >= 512 && bytes instanceof Uint8Array && md5Kernel();
+  if (kernel) return blockDigest(bytes, kernel);
   const n = bytes.length, total = (Math.floor((n + 8) / 64) + 1) * 64, buf = new Uint8Array(total);
   buf.set(bytes); buf[n] = 0x80;
   const dv = new DataView(buf.buffer), bits = n * 8;
@@ -113,7 +149,27 @@ async function readBlock(bytes, path, id) {
 
 // ---- Ogg ----
 const CRC = (() => { const t = new Uint32Array(256); for (let i = 0; i < 256; i++) { let r = i << 24; for (let k = 0; k < 8; k++) r = r & 0x80000000 ? (r << 1) ^ 0x04c11db7 : r << 1; t[i] = r >>> 0; } return t; })();
-function oggCrc(bytes) { let c = 0; for (let i = 0; i < bytes.length; i++) c = ((c << 8) ^ CRC[((c >>> 24) ^ bytes[i]) & 255]) >>> 0; return c; }
+// Big-endian Ogg CRC. Row n gives each byte's contribution with n
+// following zero bytes. The stored checksum field counts as four zeros.
+const CRC8 = new Uint32Array(8 * 256);
+CRC8.set(CRC);
+for (let i = 256; i < CRC8.length; i++) {
+  const c = CRC8[i - 256];
+  CRC8[i] = (c << 8) ^ CRC[c >>> 24];
+}
+function oggCrc(bytes) {
+  const end = bytes.length;
+  let c = 0, i = 0;
+  for (; i + 8 <= end; i += 8) {
+    const a = c ^ (bytes[i] << 24 | bytes[i+1] << 16 | bytes[i+2] << 8 | bytes[i+3]);
+    c = CRC8[1792 + (a >>> 24)] ^ CRC8[1536 + (a >>> 16 & 255)]
+      ^ CRC8[1280 + (a >>> 8 & 255)] ^ CRC8[1024 + (a & 255)]
+      ^ CRC8[768 + bytes[i+4]] ^ CRC8[512 + bytes[i+5]]
+      ^ CRC8[256 + bytes[i+6]] ^ CRC8[bytes[i+7]];
+  }
+  for (; i < end; i++) c = (c << 8) ^ CRC[(c >>> 24) ^ bytes[i]];
+  return c >>> 0;
+}
 function oggPages(bytes, path) {
   const pages = [], dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   for (let o = 0; o < bytes.length;) {
@@ -133,9 +189,10 @@ function oggPages(bytes, path) {
   }
   return pages;
 }
-function packetsOf(pages) {
+function packetsOf(pages, limit = Infinity) {
   const out = []; let parts = [];
-  pages.forEach((p, k) => {
+  for (let k = 0; k < pages.length; k++) {
+    const p = pages[k];
     let off = 0;
     for (const l of p.lace) {
       parts.push(p.body.subarray(off, off + l)); off += l;
@@ -143,14 +200,17 @@ function packetsOf(pages) {
         const n = parts.reduce((s, x) => s + x.length, 0), pkt = new Uint8Array(n);
         let w = 0; for (const x of parts) { pkt.set(x, w); w += x.length; }
         out.push({ data: pkt, page: k }); parts = [];
+        if (out.length === limit) return out;
       }
     }
-  });
+  }
   return out;
 }
 // 只讀標頭與頁框：聲道數、取樣率、標頭頁數、最後的 granule（本檔宣告的樣本數）。
-function oggInfo(bytes, path) {
-  const pages = oggPages(bytes, path), packets = packetsOf(pages), id = packets[0]?.data;
+function oggInfo(bytes, path, headersOnly = false) {
+  // Validate all pages. The index and the current half of a splice need
+  // the three headers and proof of at least one complete audio packet.
+  const pages = oggPages(bytes, path), packets = packetsOf(pages, headersOnly ? 4 : Infinity), id = packets[0]?.data;
   const bad = () => { throw coreError('furuno.vorbis', { path }); };
   if (!pages.length || !(pages[0].htype & 2) || pages.some(p => p.serial !== pages[0].serial) || packets.length < 4 || !id
       || id.length !== 30 || id[0] !== 1 || latin1(id.subarray(1, 7)) !== 'vorbis' || !(id[29] & 1)) bad();
@@ -577,7 +637,7 @@ function layoutRun(run, rate, member) {
   for (const b of run) { starts.push(run[0].time + pos * 1000 / rate); pos += b.granules[member]; }
   return { starts, shift_s: -hi / rate, spread_s: (hi - lo) / rate };
 }
-async function indexEntries(entries, onProgress, options = {}) {
+async function indexEntries(entries, onProgress, options = {}, orderedReads) {
   const split = entries.some(e => SPLIT_RE.test(nameOf(e.path)));
   if (split && entries.some(e => BLOCK_RE.test(nameOf(e.path)))) throw coreError('furuno.mixedLayout');
   if (split) return indexSplit(entries, onProgress, options);
@@ -610,22 +670,38 @@ async function indexEntries(entries, onProgress, options = {}) {
   blocks.sort((a, b) => a.track - b.track || a.id - b.id);
   let config = null, sectionMd5 = null, reused = 0, verified = 0;
   const infos = [], digitalBySection = new Map();
-  for (let k = 0; k < blocks.length; k++) {
-    const b = blocks[k], row = rows.get(b.id);
+  async function prepare(b) {
+    const row = rows.get(b.id);
     const known = options.known?.get?.(b.path);
-    let info, sha256 = null;
     if ((!list || check.listHash) && validKnown(known, row, b.id, check.listHash)
         && (config ? known.furuno.audioMd5 === sectionMd5 : typeof known.furuno.audio === 'string')) {
-      info = known.furuno; sha256 = known.sha256; reused++;
+      return { info: known.furuno, sha256: known.sha256 };
+    }
+    const bytes = await bytesOf(b.e);
+    if (list && md5(bytes) !== b.expectedMd5) throw coreError('furuno.checkList', { path: b.path });
+    const sha256 = options.hash ? await options.hash(bytes.buffer.byteLength === bytes.length ? bytes.buffer : bytes.slice().buffer) : null;
+    return { sha256, members: await readBlock(bytes, b.path, b.id) };
+  }
+  async function* preparedBlocks() {
+    // The first block establishes the configuration used to validate every
+    // retained index entry. Only subsequent reads can overlap. Limit the
+    // number of unpacked archives held behind a slower earlier one.
+    if (orderedReads && blocks.length) {
+      yield { item: blocks[0], result: await prepare(blocks[0]) };
+      yield* orderedReads(blocks.slice(1), prepare, b => b.e.size ?? b.e.file?.size, 4);
+    } else {
+      for (const b of blocks) yield { item: b, result: await prepare(b) };
+    }
+  }
+  for await (const { item: b, result } of preparedBlocks()) {
+    const row = rows.get(b.id), { sha256, members } = result;
+    let info = result.info;
+    if (info) {
+      reused++;
       if (!config) { config = parseConfig(info.audio, b.path); sectionMd5 = info.audioMd5; }
     } else {
-      const bytes = await bytesOf(b.e);
-      if (list) {
-        if (md5(bytes) !== b.expectedMd5) throw coreError('furuno.checkList', { path: b.path });
-        verified++;
-      }
-      if (options.hash) sha256 = await options.hash(bytes.buffer.byteLength === bytes.length ? bytes.buffer : bytes.slice().buffer);
-      const members = await readBlock(bytes, b.path, b.id), conf = members.get('configure');
+      if (list) verified++;
+      const conf = members.get('configure');
       const text = conf ? new TextDecoder('utf-8').decode(conf) : '', audio = audioSection(text);
       if (!audio) throw coreError('furuno.config', { path: b.path });
       const digitalSection = categorySection(text, 'Digital') || '';
@@ -640,7 +716,7 @@ async function indexEntries(entries, onProgress, options = {}) {
       for (const member of new Set(config.map(c => c.member))) {
         const data = members.get(member);
         if (!data) { granules[member] = null; continue; }
-        const o = oggInfo(data, b.path + ':' + member), rate = config.find(c => c.member === member).rate;
+        const o = oggInfo(data, b.path + ':' + member, true), rate = config.find(c => c.member === member).rate;
         if (o.channels !== 2 || o.rate !== rate) throw coreError('furuno.vorbisFormat', { path: b.path + ':' + member });
         granules[member] = o.granule;
       }
@@ -650,7 +726,7 @@ async function indexEntries(entries, onProgress, options = {}) {
     const size = b.e.size ?? b.e.file?.size;
     b.ref = { path: b.path, file: b.e.file, size, sha256, id: b.id };
     infos.push(Object.assign(b, { time: row.time, granules: info.granules, serial: info.serial, info }));
-    onProgress?.(k + 1, blocks.length);
+    onProgress?.(infos.length, blocks.length);
   }
   if (!infos.length) throw coreError('furuno.noBlocks');
   const audio = {}, alignment = {};
@@ -1059,7 +1135,7 @@ async function decodeRecord(f, { digest, verifiedBlocks }) {
   const key = [block.path, block.sha256, f.member, f.prevBlock?.path || '', f.prevBlock?.sha256 || '', f.rate, f.samples].join('|');
   let hit = pcmCache.get(key);
   if (!hit) {
-    const cur = oggInfo(data, f.path + ':' + f.member);
+    const cur = oggInfo(data, f.path + ':' + f.member, true);
     if (cur.granule !== f.samples || cur.rate !== f.rate || cur.channels !== 2) throw coreError('stream.indexMismatch');
     let stream = data, stitched = false;
     if (prevData) {
@@ -1080,7 +1156,8 @@ async function decodeRecord(f, { digest, verifiedBlocks }) {
     // 少掉的樣本在開頭（解碼器丟棄第一個封包的輸出），所以對齊到本檔結尾；開頭留空並列為缺段，不補靜音冒充錄音。
     const sides = [0, 1].map(s => {
       const x = audio.getChannelData(s), pcm = new Int16Array(f.samples);
-      for (let i = 0; i < x.length; i++) { const v = Math.max(-1, Math.min(1, x[i])); pcm[missing + i] = Math.round(v * (v < 0 ? 32768 : 32767)); }
+      if (root.DSP?.writePCM) root.DSP.writePCM(x, pcm, missing);
+      else for (let i = 0; i < x.length; i++) { const v = Math.max(-1, Math.min(1, x[i])); pcm[missing + i] = Math.round(v * (v < 0 ? 32768 : 32767)); }
       return pcm;
     });
     hit = { sides, missing, decoderSamples: audio.length, stitched };

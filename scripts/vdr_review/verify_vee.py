@@ -132,7 +132,7 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         clock = manifest["clock_check"]
         assert any(x["type"] == "ZDA" and x["median_s"] == -0.4 for s in clock["sources"] for x in s["sentences"]), clock
         result["export"] = {"entries": len(receipts) + 1, "decoder_records": len(recs)}
-        assert_bounded(diagnostic(page)["stats"])
+        assert_bounded(diagnostic(page)["stats"], page=page)
         # Choosing the same folder again reads only the period index kept in the browser.
         page.locator("#fdir").set_input_files(made["folder"])
         wait_until(page, lambda: page.locator("#dirsum").get_attribute("aria-busy") is None

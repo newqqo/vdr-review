@@ -33,10 +33,19 @@ SITE_FILES = {"index.html", SITE_HTML, PACKAGE_NAME, "version.json"}
 RELEASE_URL = "https://github.com/{repository}/releases/tag/v{version}"
 GITHUB_REMOTE = re.compile(r"(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)([A-Za-z0-9-]+)/([A-Za-z0-9._-]+?)(?:\.git)?/?")
 REPOSITORY = re.compile(r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+")
-MAIN_MODULES = ("i18n.js", "i18n_core.js", "i18n_ui.js", "i18n_editor.js", "i18n_app.js", "furuno.js", "hldb.js", "mp2.js", "speex.js", "dm100.js", "mp3.js", "vee.js", "g7221.js", "itu.js", "vdr.js", "gatehouse.js", "charts.js", "dsp.js", "review_state.js", "project.js", "media.js", "stream.js", "report.js", "editor.js", "update.js", "local.js", "app.js")
-WORKER_MODULES = ("i18n.js", "i18n_core.js", "g726.js", "dsp.js", "worker.js")
+MAIN_MODULES = ("i18n.js", "i18n_core.js", "i18n_ui.js", "i18n_editor.js", "i18n_app.js", "alignment.js", "furuno.js", "hldb.js", "mp2.js", "speex.js", "dm100.js", "mp3.js", "vee.js", "g7221.js", "itu.js", "vdr.js", "gatehouse.js", "charts.js", "dsp.js", "review_state.js", "project.js", "media.js", "stream.js", "report.js", "editor.js", "update.js", "local.js", "workers.js", "app.js")
+WORKER_BOOT = ("i18n.js", "i18n_core.js", "g726.js", "dsp.js")
+WORKER_CODECS = {
+    "mp2": ("mp2.js",),
+    "speex": ("speex.js",),
+    "mp3": ("mp3.js",),
+    "g7221": ("g7221.js", "itu.js"),
+    "ogg": ("hldb.js",),
+}
+WORKER_MODULES = (*WORKER_BOOT, *(name for group in WORKER_CODECS.values() for name in group), "worker.js")
 # HLD-B screens: the H.264 decoder runs only in its own worker.
 HLV_WORKER_MODULES = ("h264.js", "hlv_worker.js")
+INTEGRITY_WORKER_MODULES = ("i18n.js", "i18n_core.js", "project.js", "furuno.js", "hldb.js", "integrity_worker.js")
 
 
 def read(path: Path) -> str:
@@ -78,7 +87,8 @@ def build_info() -> dict:
         when = datetime.fromtimestamp(int(epoch), timezone.utc)
     except (TypeError, ValueError, OverflowError, OSError):
         when = datetime.now(timezone.utc)
-    source_digest = hashlib.sha256("\n".join(read(SRC / n) for n in (*main_modules(), *WORKER_MODULES, *HLV_WORKER_MODULES, "app.html")).encode("utf-8")).hexdigest()[:12]
+    sources = (*main_modules(), *WORKER_MODULES, *HLV_WORKER_MODULES, *INTEGRITY_WORKER_MODULES, "app.html")
+    source_digest = hashlib.sha256("\n".join(read(SRC / n) for n in sources).encode("utf-8")).hexdigest()[:12]
     info = {"version": read_version(), "commit": rev, "source_digest": source_digest,
             "built_at": when.strftime("%Y-%m-%dT%H:%M:%SZ")}
     return info
@@ -110,14 +120,27 @@ def pages_site(repo: str) -> str:
     return f"https://{host}/" if name.lower() == host else f"https://{host}/{name}/"
 
 
+def scripts(names) -> str:
+    return "\n".join(read(SRC / name) for name in names)
+
+
+def audio_worker() -> str:
+    # Static functions let each worker initialize only the decoder tables
+    # and Wasm instances it needs. No runtime script loading or evaluation.
+    initializers = [f"{codec}() {{\n{scripts(names)}\n}}" for codec, names in WORKER_CODECS.items()]
+    return (scripts(WORKER_BOOT) + "\nconst workerCodecs = {\n" + ",\n".join(initializers)
+            + "\n};\n" + read(SRC / "worker.js"))
+
+
 def build(info: dict | None = None, repo: str | None = None) -> str:
-    def literal(names):
-        return json.dumps("\n".join(read(SRC / name) for name in names), ensure_ascii=False).replace("</", "<\\/")
-    worker_literal, hlv_worker_literal = literal(WORKER_MODULES), literal(HLV_WORKER_MODULES)
+    def literal(text):
+        return json.dumps(text, ensure_ascii=False).replace("</", "<\\/")
+    worker_literal, hlv_worker_literal = literal(audio_worker()), literal(scripts(HLV_WORKER_MODULES))
     # An empty update source disables the update button rather than pointing at someone else's site.
     manifest_url = pages_site(repo) + "version.json" if repo else ""
     app_js = ("const BUILD_INFO=" + json.dumps(info or build_info()) + ";\nconst UPDATE_MANIFEST=" + json.dumps(manifest_url)
               + ";\nconst WORKER_SRC=" + worker_literal + ";\nconst HLV_WORKER_SRC=" + hlv_worker_literal + ";\n"
+              + "const INTEGRITY_WORKER_SRC=" + literal(scripts(INTEGRITY_WORKER_MODULES)) + ";\n"
               + "\n".join(script_safe(read(SRC / name)) for name in main_modules()))
     leaflet_js = ("/* Leaflet 1.9.4, BSD-2-Clause; full licence text is in the page's about section */\n"
                   + script_safe(read(VENDOR / "leaflet.js")))

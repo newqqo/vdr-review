@@ -48,6 +48,20 @@ console.log(JSON.stringify({before,english,after:t('action.save'),other:b.t('act
                       "global": "儲存案件", "override": "Save case", "locale": "zh-TW"}
 
 
+def test_repeated_locale_lookups_see_new_translations_parameters_and_fallbacks():
+    result = run_i18n("""
+const t=I.create({locale:'fr-CA'}),values=[t.t('action.play')];
+t.addMessages('fr',{'action.play':'Lire {n}'});
+values.push(t.t('action.play',{n:1}),t.t('action.play',{n:2}));
+t.addMessages('fr-CA',{'action.play':'Lire'});
+values.push(t.t('action.play'),t.t('action.play',{},'ja'),t.t('action.play'));
+try{t.t('action.play',{},'???')}catch(e){values.push(e.message)}
+values.push(t.t('action.play'),t.has('constructor'),t.t('__proto__'));
+console.log(JSON.stringify(values));
+""")
+    assert result == ["Play", "Lire 1", "Lire 2", "Lire", "再生", "Lire", "Invalid UI locale", "Lire", False, "__proto__"]
+
+
 def test_partial_extension_uses_exact_locale_then_language_then_english_and_unknown_key():
     result = run_i18n("""
 const T=I.create({locale:'fr-FR',messages:{fr:{'action.play':'Lire'},'fr-FR':{'common.cancel':'Annuler'}}});
@@ -77,6 +91,53 @@ console.log(JSON.stringify({text,progress:T.t('review.progress',{channel:'A1',do
 """)
     assert result == {"text": "$&{count}<img>/$&{count}<img>/0/false/{missing}/{cue}",
                       "progress": "A1　已核 2／8", "imported": "Imported 3 sentences into C1"}
+
+
+def test_template_reuse_reads_each_value_again_and_respects_live_catalog_changes():
+    result = run_i18n(r"""
+const T=I.create({locale:'en'}),params=Object.create({absent:'never'});
+let n=0;
+Object.defineProperty(params,'N',{get(){return ++n}});
+params.big=9007199254740995n;params.s='$&{N}';params.flag=false;params.obj=[];
+const template='{{N}}{N}{absent}|{big}|{s}|{flag}|{obj}|{a-b}|{}';
+T.addMessages('en',{'example.test':template,'example.other':template});
+const seen=[T.t('example.test',params),T.t('example.other',params),T.t('example.test',null)];
+T.addMessages('en',{'example.test':'[{N}]'});
+seen.push(T.t('example.test',params));
+T.addMessages('ja',{'example.test':'{s}{N}'});
+seen.push(T.t('example.test',params,'ja'));
+for(let i=0;i<800;i++){
+ const message=i+':{s}';
+ T.addMessages('en',{'example.more':message});
+ if(T.t('example.more',params)!==i+':'+params.s)throw Error('stale translation');
+}
+seen.push(T.t('example.other',params));
+console.log(JSON.stringify(seen));
+""")
+    suffix = "{absent}|9007199254740995|$&{N}|false|{obj}|{a-b}|{}"
+    assert result == [
+        "{1}2" + suffix, "{3}4" + suffix,
+        "{{N}}{N}{absent}|{big}|{s}|{flag}|{obj}|{a-b}|{}",
+        "[5]", "$&{N}6", "{7}8" + suffix,
+    ]
+
+
+def test_message_locale_scope_is_nested_exception_safe_and_silent():
+    result = run_i18n(r"""
+const T=I.create({locale:'en'}),changes=[],seen=[];
+T.onChange(name=>changes.push(name));
+const play=()=>T.t('action.play');
+const result=T.withMessageLocale('ja',()=>{
+ seen.push(T.getLocale(),play(),T.t('action.play',{},'zh-CN'));
+ try{T.withMessageLocale('zh-TW',()=>{seen.push(play());throw Error('stop')})}catch{}
+ return play();
+});
+console.log(JSON.stringify([changes,seen,result,play(),
+ ['ja','zh-CN','zh-TW','en'].map(locale=>T.t('action.play',{},locale))]));
+""")
+    changes, seen, restored, current, (ja, cn, tw, en) = result
+    assert not changes and seen == ["en", ja, cn, tw]
+    assert (restored, current) == (ja, en)
 
 
 def test_ui_translation_never_mutates_original_cue_speaker_or_project_fields():

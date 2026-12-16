@@ -32,7 +32,7 @@ const READ_CONCURRENCY = 8;
 
 const partsOf = (path) => String(path).split(/[\\/]/);
 const u32le = (b, i) => (b[i] | b[i + 1] << 8 | b[i + 2] << 16 | b[i + 3] << 24) >>> 0;
-const latin1 = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode(...bytes.subarray(i, i + 8192)); return s; };
+const latin1 = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192)); return s; };
 function strictUtc(y, mo, d, h, mi, s) {
   if (y < 1990 || y > 2100 || mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59 || s > 59) return null;
   const t = Date.UTC(y, mo - 1, d, h, mi, s), x = new Date(t);
@@ -40,6 +40,7 @@ function strictUtc(y, mo, d, h, mi, s) {
 }
 // 檔名的時間；名稱前 10 位必須和所在的小時資料夾相同。
 function stampOf(path) {
+  if (!/(?:^|[\\/])\d{10}[\\/]\d{14}/.test(path)) return null;
   const parts = partsOf(path), name = parts[parts.length - 1] || '', folder = parts[parts.length - 2] || '';
   if (name.startsWith('._') || !HOUR_RE.test(folder)) return null;
   for (const [kind, re] of [['ogg', OGG_RE], ['dat', DAT_RE], ['hlv', HLV_RE], ['ini', INI_RE]]) {
@@ -51,7 +52,7 @@ function stampOf(path) {
   }
   return null;
 }
-const isDigestPath = (path) => { const p = partsOf(path); return (p[p.length - 1] || '').toLowerCase() === 'digest.txt' && HOUR_RE.test(p[p.length - 2] || ''); };
+const isDigestPath = (path) => /(?:^|[\\/])\d{10}[\\/]digest\.txt$/i.test(String(path));
 // 錄音與 NMEA 才算錄音內容（錄音識別碼與索引快取的鍵）；畫面、設定、digest.txt 只需要列出或讀取。
 function isRecordPath(path) { const s = stampOf(path); return !!s && (s.kind === 'ogg' || s.kind === 'dat'); }
 function isHldbPath(path) { return !!stampOf(path) || isDigestPath(path); }
@@ -94,7 +95,7 @@ function oggStream(bytes, path) {
   const F = furuno(), bad = () => { throw coreError('hldb.ogg', { path }); };
   let pages;
   try { pages = F.oggPages(bytes, path); } catch (e) { bad(); }
-  const packets = pages.length ? F.packetsOf(pages) : [], id = packets[0]?.data, last = pages[pages.length - 1];
+  const packets = pages.length ? F.packetsOf(pages, 4) : [], id = packets[0]?.data, last = pages[pages.length - 1];
   if (!pages.length || !(pages[0].htype & 2) || !(last.htype & 4) || pages.some((p, i) => p.serial !== pages[0].serial || p.seq !== pages[0].seq + i || (i > 0 && p.htype & 2))
       || packets.length < 4 || !id || id.length !== 30 || id[0] !== 1 || latin1(id.subarray(1, 7)) !== 'vorbis' || !(id[29] & 1)) bad();
   const dv = new DataView(id.buffer, id.byteOffset, id.byteLength);
@@ -161,27 +162,25 @@ function parseScreen(bytes, path, md5) {
   return r.pictures.map((x, i) => ({ recv: x.time, time: x.time, picture: i, pictures: r.pictures.length, charts: [], source: '', location: '' }));
 }
 // 顯示一張畫面：再讀一次檔並核對 SHA-256，交給背景解碼（decode：app 提供，回傳 BMP）。同一檔往後的畫面由背景接著解。
-async function screenImage(frame, digest, decode) {
+async function screenImage(frame, digest, decode, signal) {
+  if (signal?.aborted) throw signal.reason;
   const buffer = await frame.file.arrayBuffer();
+  if (signal?.aborted) throw signal.reason;
   if ((await digest(buffer)) !== frame.sha256) throw coreError('stream.hashMismatch', { path: frame.path });
+  if (signal?.aborted) throw signal.reason;
   const r = parseHlv(new Uint8Array(buffer), frame.path);
   if (r.pictures.length !== frame.pictures) throw coreError('stream.indexMismatch');
   const bmp = await decode({ key: frame.path, sha256: frame.sha256, buffer, nals: r.nals.map(n => [n.offset, n.length]), picture: frame.picture });
+  if (signal?.aborted) throw signal.reason;
   return new Blob([bmp], { type: 'image/bmp' });
 }
 // 同一聲道依檔名排序後分段：段內各檔依樣本數首尾相接。切點和檔名的差（bound）在段內的最大最小差（spread）不超過 2 秒；
 // 平移到各切點和自己檔名那一秒中間的差最小，最多 1 秒。
 const MAX_SPREAD_S = 2;
 function layoutChannel(files, rate) {
-  const runs = [];
-  let run = [];
+  const alignment = typeof module !== 'undefined' && module.exports ? require('./alignment.js') : root.VDRAlignment;
+  const runs = alignment.runs(files, rate, 'nameT', MAX_SPREAD_S);
   const bounds = (r) => { let cum = 0; return r.map(f => { const b = cum - (f.nameT - r[0].nameT) * rate / 1000; cum += f.samples; return b; }); };
-  const spread = (r) => { const b = bounds(r); return Math.max(...b) - Math.min(...b); };
-  for (const f of files) {
-    if (run.length && spread([...run, f]) > MAX_SPREAD_S * rate) { runs.push(run); run = []; }
-    run.push(f);
-  }
-  if (run.length) runs.push(run);
   return runs.map(r => {
     const b = bounds(r), lo = Math.min(...b), hi = Math.max(...b), pos = rate / 2 - (lo + hi) / 2;
     let cum = 0;
@@ -220,9 +219,9 @@ async function indexEntries(entries, onProgress, options = {}) {
   if (roots.size > 1) throw coreError('vdr.multipleRoots');
   const folderKey = (r) => r.root + '/' + r.folder;
   // 每個小時資料夾的 digest.txt；不在錄音資料夾裡的只列出。
-  const lists = new Map();
+  const lists = new Map(), folders = new Set(records.map(folderKey));
   for (const [key, e] of digests) {
-    if (!records.some(r => folderKey(r) === key)) { skipped.push(e.path); continue; }
+    if (!folders.has(key)) { skipped.push(e.path); continue; }
     if (!e.file?.arrayBuffer) throw coreError('hldb.read', { path: e.path });
     lists.set(key, { path: e.path, map: parseDigest(new Uint8Array(await e.file.arrayBuffer()), e.path) });
   }
@@ -243,7 +242,7 @@ async function indexEntries(entries, onProgress, options = {}) {
   }, onProgress);
   // MD5 必須和同資料夾 digest.txt 記的相同。不同的（實例：一個錄音檔複製後變成 0 byte）和沒列在 digest.txt 的檔都不使用，另外列出；
   // 其他檔照常使用。資料夾沒有 digest.txt 的檔照常使用，但計為未核對。
-  const check = { folders: new Set(records.map(folderKey)).size, folders_with_digest: lists.size, files: 0, verified_now: 0, reused_from_index: 0,
+  const check = { folders: folders.size, folders_with_digest: lists.size, files: 0, verified_now: 0, reused_from_index: 0,
     listed_absent: 0, unchecked_files: 0, mismatched: [], unlisted: [] };
   const usable = records.map((r, i) => {
     const list = lists.get(folderKey(r));
@@ -296,19 +295,24 @@ async function indexEntries(entries, onProgress, options = {}) {
       digest: check, alignment, config, empty_audio: empty } };
 }
 // 一個 .ogg 檔整檔解碼（瀏覽器 WebAudio，以檔案本身的取樣率解碼，不重新取樣）。
-async function decodeOgg(buffer, rate, path) {
+async function decodeOgg(buffer, rate, path, floats = false) {
   const Ctx = root.OfflineAudioContext || root.webkitOfflineAudioContext;
   if (!Ctx) throw coreError('media.aacUnavailable');
   let audio;
   try { audio = await new Ctx(1, 1, rate).decodeAudioData(buffer.slice(0)); }
   catch (e) { throw coreError('hldb.decode', { path }); }
   if (audio.sampleRate !== rate || audio.numberOfChannels !== 1) throw coreError('hldb.decode', { path });
-  const x = audio.getChannelData(0), pcm = new Int16Array(x.length);
-  for (let i = 0; i < x.length; i++) { const v = Math.max(-1, Math.min(1, x[i])); pcm[i] = Math.round(v * (v < 0 ? 32768 : 32767)); }
+  const x = audio.getChannelData(0);
+  return floats ? x : oggPcm(x);
+}
+function oggPcm(x) {
+  const pcm = new Int16Array(x.length);
+  if (root.DSP?.writePCM) root.DSP.writePCM(x, pcm);
+  else for (let i = 0; i < x.length; i++) { const v = Math.max(-1, Math.min(1, x[i])); pcm[i] = Math.round(v * (v < 0 ? 32768 : 32767)); }
   return pcm;
 }
 
-const api = { isHldbPath, isRecordPath, stampOf, parseDigest, parseIni, oggStream, parseLog, parseHlv, parseScreen, screenImage, layoutChannel, indexEntries, decodeOgg, HLV_SPAN_MS: MAX_FILE_S * 1000 };
+const api = { isHldbPath, isRecordPath, stampOf, parseDigest, parseIni, oggStream, parseLog, parseHlv, parseScreen, screenImage, layoutChannel, indexEntries, decodeOgg, oggPcm, HLV_SPAN_MS: MAX_FILE_S * 1000 };
 root.VDRHldb = api;
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

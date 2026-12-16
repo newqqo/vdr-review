@@ -82,3 +82,176 @@ def test_wav_builder_hashes_exact_views_once_and_reuses_only_its_immutable_blob(
     assert result['original'] == result['again'] == [zlib.crc32(original)] * 2
     assert result['other'] == [zlib.crc32(b'different')] * 2
     assert result['reads'] == 1 and result['refused'] == 2
+
+
+def test_bulk_checksums_are_independent_across_views_buffers_and_partial_blocks():
+    code = "const P=require(" + json.dumps(PROJECT) + ");" + r"""
+const crypto=require('node:crypto'),assert=require('node:assert/strict');
+const storage=Buffer.alloc(200100), n=48640;
+let seed=1234;
+for(let i=0;i<storage.length;i++){
+ seed=(Math.imul(1664525,seed)+1013904223)>>>0;
+ storage[i]=seed>>>24;
+}
+function crc(bytes){
+ let c=-1;
+ for(const value of bytes){
+  c^=value;
+  for(let j=0;j<8;j++)c=(c>>>1)^(c&1?0xedb88320:0);
+ }
+ return ~c>>>0;
+}
+const sha=new P.Sha256(),native=crypto.createHash('sha256'),wav=P.createWavBuilder(),parts=[];
+let p=1;
+for(const size of [1,15,16,55,63,64,511,512,513,575,576,n-1,n,n+1,2*n+44,4*n+55,4*n+56]){
+ const a=storage.subarray(p,p+size),b=storage.subarray(42-p,42-p+size+7);
+ assert.equal(P.crc32(a),crc(a));
+ sha.update(a);native.update(a);
+ wav.append(b);parts.push(Buffer.from(b));
+ p+=2;
+}
+assert.equal(sha.hex(),native.digest('hex'));
+const {hash,blob}=wav.finish(),bytes=Buffer.concat(parts);
+assert.equal(hash,crypto.createHash('sha256').update(bytes).digest('hex'));
+(async()=>{
+ const zip=await P.zipEntries([{name:'test.wav',data:blob}]);
+ const header=new DataView(await zip.slice(0,30).arrayBuffer());
+ assert.equal(header.getUint32(14,true),crc(bytes));
+})().catch(e=>{console.error(e);process.exit(1)});
+"""
+    subprocess.run([NODE, "-e", code], check=True)
+
+
+def test_streaming_yield_is_a_task_boundary_and_uses_native_scheduling_when_present():
+    code = "const P=require(" + json.dumps(PROJECT) + ");" + r"""
+const assert=require('node:assert/strict');
+(async()=>{
+ const order=[];
+ const first=P.yieldTask().then(()=>order.push('task'));
+ queueMicrotask(()=>order.push('micro'));
+ await first;
+ global.scheduler={yield:async()=>order.push('native')};
+ await P.yieldTask();
+ assert.deepEqual(order,['micro','task','native']);
+})().catch(e=>{console.error(e);process.exit(1)});
+"""
+    subprocess.run([NODE, "-e", code], check=True)
+
+
+def test_wav_worker_uses_immutable_parts_and_recovers_midstream_or_closes_on_abort():
+    code = "const P=require(" + json.dumps(PROJECT) + ");" + r"""
+const crypto=require('node:crypto'),assert=require('node:assert/strict');
+const {resolveObjectURL}=require('node:buffer');
+let completed=0,terminated=0,mode='ok';
+global.Worker=class {
+ constructor(url){
+  if(mode==='missing')throw Error('worker blocked');
+  this.ready=resolveObjectURL(url).text().then(source=>{
+   const scope={postMessage:data=>{assert.ok(data?.state);completed++;this.onmessage({data})}};
+   Function('self',source)(scope);return scope;
+  });
+ }
+ terminate(){terminated++}
+ postMessage(job){
+  if(mode==='blocked')return;
+  if(mode==='broken')return this.onerror({preventDefault(){}});
+  const input=structuredClone(job);
+  this.ready.then(scope=>scope.onmessage({data:input}));
+ }
+};
+async function build(failure){
+ mode=failure==='missing'?'missing':'ok';
+ const b=P.createWavBuilder({background:true}),expected=[];
+ for(const n of [44,70005,191321,100000,13]){
+  if(failure==='broken'&&n===191321)mode='broken';
+  const data=Uint8Array.from({length:n+5},(_,k)=>k*59+n).subarray(3,3+n);
+  expected.push(Buffer.from(data));
+  const done=b.append(data);data.fill(0);
+  if(done)assert.throws(()=>b.finish());
+  await done;
+ }
+ const {hash,blob}=b.finish(),bytes=Buffer.concat(expected);
+ assert.deepEqual(Buffer.from(await blob.arrayBuffer()),bytes);
+ assert.equal(hash,crypto.createHash('sha256').update(bytes).digest('hex'));
+ const zip=await P.zipEntries([{name:'test.wav',data:blob}]);
+ assert.equal(new DataView(await zip.slice(0,30).arrayBuffer()).getUint32(14,true),P.crc32(bytes));
+}
+(async()=>{
+ await build('ok');await build('broken');await build('missing');
+ assert.equal(completed,4);
+ mode='blocked';
+ const b=P.createWavBuilder({background:true}),part=b.append(new Uint8Array(65536));
+ b.close();await part;
+ assert.throws(()=>b.finish());assert.equal(terminated,3);
+ console.log('done');
+})().catch(e=>{console.error(e);process.exit(1)});
+"""
+    assert subprocess.check_output([NODE, "-e", code], encoding='utf-8').strip() == 'done'
+
+
+def test_wav_rejects_stale_incomplete_and_late_states_and_can_cancel_a_local_retry():
+    code = "const P=require(" + json.dumps(PROJECT) + ");" + r"""
+const crypto=require('node:crypto'),assert=require('node:assert/strict');
+const {resolveObjectURL}=require('node:buffer');
+let instance;
+global.Worker=class {
+ constructor(url){
+  instance=this;this.sends=0;
+  this.ready=resolveObjectURL(url).text().then(source=>{
+   const scope={postMessage:data=>{this.first=data;this.onmessage({data})}};
+   Function('self',source)(scope);return scope;
+  });
+ }
+ postMessage(job){
+  if(++this.sends===1){
+   const copy=structuredClone(job);
+   this.ready.then(scope=>scope.onmessage({data:copy}));
+  }else this.last=job;
+ }
+ terminate(){this.stopped=true}
+};
+const pcm=Uint8Array.from({length:81013},(_,k)=>k*13);
+(async()=>{
+ for(const mode of ['duplicate','empty','short','crc','idle','later','truncated','abort']){
+  const b=P.createWavBuilder({background:true});
+  await b.append(pcm);
+  const w=instance;
+  if(mode==='idle')w.onerror({});
+  const pending=b.append(pcm);
+  if(mode==='idle'){assert(!pending);assert.equal(w.sends,1)}
+  else{
+   const reply=structuredClone(w.first);
+   if(mode!=='duplicate'){
+    reply.state.length+=pcm.byteLength;
+    reply.state.used=reply.state.length%64;
+    if(mode==='crc')reply.crc=undefined;
+    else reply.state.h=new Uint32Array(7);
+   }
+   if(mode==='truncated')w.last.part.arrayBuffer=async()=>new ArrayBuffer(7);
+   if(mode==='abort'){
+    const wait=Promise.withResolvers(),started=Promise.withResolvers();
+    w.last.part.arrayBuffer=()=>{started.resolve();return wait.promise};
+    w.onmessage({data:null});await started.promise;b.close();await pending;
+    assert.throws(()=>b.finish());assert.throws(()=>b.append(pcm));
+    wait.reject(Error('late read'));continue;
+   }
+   if(mode==='later')w.onmessageerror({});
+   else w.onmessage({data:mode==='empty'?{}:reply});
+   await pending;
+   if(mode==='truncated'){
+    assert.throws(()=>b.finish(),e=>e.i18nKey==='core.project.fileData');continue;
+   }
+  }
+  assert(w.stopped);
+  w.onmessage({data:w.first});w.onerror({});
+  await b.append(pcm);
+  const raw=Buffer.concat([pcm,pcm,pcm]),{blob,hash}=b.finish();
+  assert.deepEqual(Buffer.from(await blob.arrayBuffer()),raw);
+  assert.equal(hash,crypto.createHash('sha256').update(raw).digest('hex'));
+  const zip=await P.zipEntries([{name:'a.wav',data:blob}]);
+  assert.equal(new DataView(await zip.slice(0,30).arrayBuffer()).getUint32(14,true),P.crc32(raw));
+ }
+ console.log('done');
+})().catch(e=>{console.error(e);process.exitCode=1});
+"""
+    assert subprocess.check_output([NODE, "-e", code], encoding="utf-8", timeout=30).strip() == "done"

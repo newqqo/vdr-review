@@ -375,9 +375,13 @@ console.log(JSON.stringify(texts));""")
     assert all("v1.1.0" in text and "2026-01-02" in text and "v1.0.0" in text for text in result.values())
 
 
-def test_real_site_output_is_accepted_and_a_changed_byte_is_rejected(tmp_path):
+def test_real_site_output_is_accepted_and_a_changed_byte_is_rejected(tmp_path, monkeypatch):
+    # Match the URL exercised by the in-memory fetch stubs, even without a remote.
+    monkeypatch.setenv("VDR_REPOSITORY", "newqqo/vdr-review")
     site = tmp_path / "_site"
     assert BUILD.main(["--site", str(site)]) == 0
+    assert 'const UPDATE_MANIFEST="https://newqqo.github.io/vdr-review/version.json";' in (
+        site / "vdr-review.html").read_text(encoding="utf-8")
     result = scenario(f"""
 const fs=require('node:fs'),site={json.dumps(site.as_posix())};
 const text=fs.readFileSync(site+'/version.json','utf8'),page=fs.readFileSync(site+'/vdr-review.html');

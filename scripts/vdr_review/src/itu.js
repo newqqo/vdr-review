@@ -48,7 +48,10 @@ function stampOf(path) {
   if ((x = PCM_RE.exec(name))) return { type: 'pcm', t, channel: +x[1], root: rootPath, folder };
   return null;
 }
-const isRecordPath = (path) => { const s = stampOf(path); return !!s && (s.type === 'audio' || s.type === 'nmea'); };
+const isRecordPath = (path) => {
+  if (!/\.(?:itu|txt)$/i.test(path)) return false;
+  const s = stampOf(path); return !!s && (s.type === 'audio' || s.type === 'nmea');
+};
 const isItuPath = (path) => !!stampOf(path);
 
 // RIFF WAVE（格式碼 0x7221）：檢查格式、找資料段，逐區塊看區塊頭。回傳區塊數、各區塊是否為 G.722.1 音框。
@@ -132,14 +135,9 @@ function parseConfig(bytes) {
 
 // 各聲道依樣本數首尾相接；與資料夾時間的偏差超過 MAX_SPREAD_S 就另起一段。整段平移到偏差的中間。
 function layoutChannel(files, rate) {
-  const runs = [];
-  let run = [];
+  const alignment = typeof module !== 'undefined' && module.exports ? require('./alignment.js') : root.VDRAlignment;
+  const runs = alignment.runs(files, rate, 'stamp', MAX_SPREAD_S);
   const bounds = (r) => { let cum = 0; return r.map(f => { const b = cum - (f.stamp - r[0].stamp) * rate / 1000; cum += f.samples; return b; }); };
-  for (const f of files) {
-    if (run.length) { const b = bounds([...run, f]); if (Math.max(...b) - Math.min(...b) > MAX_SPREAD_S * rate) { runs.push(run); run = []; } }
-    run.push(f);
-  }
-  if (run.length) runs.push(run);
   return runs.map(r => {
     const b = bounds(r), lo = Math.min(...b), hi = Math.max(...b), pos = -(lo + hi) / 2;
     let cum = 0;

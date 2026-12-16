@@ -44,6 +44,29 @@ console.log(JSON.stringify(paths.map(V.recognizedPath)));""")
     assert result == [True, True, True, True, False, False, False, False, False, False]
 
 
+def test_folder_filters_distinguish_auxiliary_paths_from_recordings():
+    result = node(r"""
+const records=['Visual/2000010100/20000101000000.dat','2000010100/20000101000000_2.ogg',
+  '20000101/00/A1/000101,000000,A1,2.spx','20000101/00/DD/000101,000000,DD,23.dat',
+  '2000-01-01-00-00/m01.txt','2000-01-01-00-00/1.itu','block.12.345.gz','audio12.33.44',
+  'A.vee','audio/200001010000/A1_000000_X.dat','Log/200001010000/L_000000.log'];
+const auxiliary=['visual/200001010000/A1_000000_X.dat','Visual/200001010000/R_000000.dat',
+  '2000010100/digest.txt','2000010100/20000101000000_2.hlv','20000101/00/R1/000101,000000,R1,1.zip',
+  '000101,000000,CF,4.xml','2000-01-01-00-00/1.wav','sys.ini','init/sysinfo.dat','event/Event001.evt',
+  'test/2000010100000000/op_2000010100000000.dat'];
+const ignored=['notVisual/200001010000/D1_000000_X.dat','test/2000010100000001/op_2000010100000000.dat',
+  '200001010000/digest.txt','notInit/vdrinfo.dat','event//Event001.evt','._A.vee','A.vee/',
+  '200001010000/20000101000000.dat','2000010100/20000101010000.dat','event/Event001.evt\n'];
+const errors=[];
+for(const group of [records,auxiliary,ignored])for(const path of group){
+  for(const p of [path,'a/b/'+path.toUpperCase().replaceAll('/','\\'),'a\\'+path.toLowerCase()]){
+    if(V.recognizedPath(p)!==(group===records)||V.listedPath(p)!==(group!==ignored))errors.push(p);
+  }
+}
+console.log(JSON.stringify(errors));""")
+    assert result == []
+
+
 def test_indexing_hashes_aac_while_reading_and_reuses_only_well_formed_known_records():
     result = node("""
 run(async()=>{
@@ -122,6 +145,41 @@ run(async()=>{
     assert result["channels"] == ["A1"] and result["logs"] == 1 and result["counted"]
 
 
+def test_folder_listing_looks_ahead_but_open_order_depth_and_errors_are_sequential():
+    result = node(LOCAL + r"""
+run(async()=>{
+ let running=0,peak=0,stop=false,failFile=false;
+ const dir=(name,children=[])=>({name,kind:'directory',async *entries(){
+   peak=Math.max(peak,++running);
+   await Promise.resolve();
+   if(name==='d1')await new Promise(ok=>setTimeout(ok,5));
+   running--;
+   if(stop&&(name==='d1'||name==='d3'))throw Error(name);
+   yield ['one',{kind:'file',async getFile(){opened.push(name);if(failFile&&name==='d0')throw Error('d0-file');
+     return {size:2,lastModified:1};}}];
+   for(const child of children)yield [child.name,child];
+ }});
+ let nested=dir('level13');
+ for(let i=12;i>=2;i--)nested=dir('level'+i,[nested]);
+ const folder=dir('root',Array.from({length:9},(_,i)=>dir('d'+i,i===0?[nested]:[])));
+ const counts=[],all=await L.walkFolder(folder,()=>true,n=>counts.push(n));
+ const order=opened.splice(0);
+ stop=true;
+ const rejected=()=>L.walkFolder(folder,()=>true).then(()=>null,e=>e.message);
+ const error=await rejected(),toError=opened.splice(0);
+ failFile=true;
+ const fileError=await rejected();
+ console.log(JSON.stringify({order,counts,peak,paths:all.map(e=>e.path.split('/').at(-2)),
+   error,toError,fileError,opened}));
+});""")
+    order = ["root", "d0", *(f"level{i}" for i in range(2, 13)), *(f"d{i}" for i in range(1, 9))]
+    assert result["order"] == result["paths"] == order
+    assert result["counts"] == list(range(1, len(order) + 1))
+    assert result["peak"] == 4
+    assert result["error"] == "d1" and result["toError"] == order[:13]
+    assert result["fileError"] == "d0-file" and result["opened"] == ["root", "d0"]
+
+
 def test_remembered_folders_are_deduplicated_capped_and_forgotten_with_their_index():
     result = node(LOCAL + """
 run(async()=>{
@@ -176,6 +234,28 @@ run(async()=>{
     assert result["vee"] is True and result["veeKept"] is True
     assert result["tampered"] == [None, None, None]
     assert result["count"] == 10 and result["oldestGone"] is True
+
+
+def test_indexes_are_not_all_cloned_to_get_a_count_and_eviction_still_uses_last_access():
+    result = node(LOCAL + """
+run(async()=>{
+  const api=globalThis.VDR_LOCAL_TEST_BACKEND, all=api.all;
+  let clones=0;
+  api.count=async s=>stores[s].size;
+  api.all=async s=>{clones++;return all(s);};
+  const files={p:{sha256:'c'.repeat(64)}};
+  for(let i=0;i<L.MAX_INDEXES;i++)await L.saveIndex('K'+i,{files},i+1);
+  const before=await L.counts(),underLimit=clones;
+  await L.getIndex('K0',100);
+  await L.saveIndex('next',{files},101);
+  const left=[...stores.indexes.keys()];
+  const removed=await L.clearAll(),cleared=await L.counts();
+  console.log(JSON.stringify({before,underLimit,clones,left,removed,cleared}));
+});""")
+    assert result["before"] == result["removed"] == {"folders": 0, "indexes": 10}
+    assert result["underLimit"] == 0 and result["clones"] == 1
+    assert "K0" in result["left"] and "K1" not in result["left"] and "next" in result["left"]
+    assert result["cleared"] == {"folders": 0, "indexes": 0}
 
 
 def test_local_memory_never_touches_the_network_and_is_built_before_the_app():

@@ -63,6 +63,27 @@ console.log(JSON.stringify({html,preview,words,pending:s.pending,timing:s.timing
     assert all(v not in html for v in ("excluded-start", "excluded-end", "excluded-channel", "report."))
 
 
+def test_gap_lookup_matches_scan_including_touches_and_unordered_project_gaps():
+    result = run_js(r"""
+const assert=require('node:assert/strict');
+const sorted=Array.from({length:1000},(_,i)=>[i*2,i*2+.5]);
+const lists=[[],[[1,2]],sorted,sorted.slice().reverse(),[[0,100],...sorted]];
+for(const gaps of lists){
+  const intersects=R.gapTest(gaps);
+  for(let i=0;i<2010;i+=.5){
+    const c={start:i,end:i+.5};
+    assert.equal(intersects(c),gaps.some(([a,b])=>c.end>a&&c.start<b));
+  }
+}
+const d={state:{A1:[{id:1,start:0,end:1,text:'&"<>\\\'&amp;',spk:'A & B',st:0}]},
+  t0_utc:new Date(0).toISOString(),coverage:{A1:{gaps_s:sorted}}};
+const sheet=R.summarize(d,{channels:['A1'],duration:10,selected:'A1',name:'TEST'});
+const html=R.printable(sheet);
+console.log(JSON.stringify([html.includes('&amp;&quot;&lt;&gt;\\&#39;&amp;amp;'),html.includes(sheet.text('gap'))]));
+""")
+    assert result == [True, True]
+
+
 def test_empty_review_is_not_reported_as_completed_and_missing_counters_stay_unknown():
     result = run_js(r"""
 I.setLocale('en');
@@ -101,3 +122,41 @@ def test_bundle_snapshots_report_time_language_and_events_before_audio_decoding(
     assert "before-packing" in html and "after-packing" not in html and "未套用校時" in html
     assert "航行資料核聽表" in html and "已核" in html and "c" * 64 in html
     assert result["names"][-1] == "SHA256SUMS.txt"
+
+
+def test_deferred_event_table_uses_the_handoff_cancel_check_and_allows_retry():
+    from test_vdr_editor import in_editor
+    result = in_editor(r"""
+(async()=>{
+  editor.state().A1.push({...cue,text:'first'});editor.changed();
+  let cancel=true,packed=0,events='',captured=0,checks=0;
+  const check=async()=>{
+    if(cancel)throw Object.assign(new Error('test cancellation'),{uiKey:'exportCancelled'});
+  };
+  ctx.investigationEventsCsv=later=>{
+    if(!later)throw Error('expected the deferred path');
+    const saved=editor.state().A1[0].text;
+    captured++;
+    return async test=>{
+      if(test!==check)throw Error('different cancel check');
+      checks++;await test();return saved;
+    };
+  };
+  ctx.bundleEntries=async (ch,deliver)=>{
+    await Promise.resolve();
+    await deliver([{name:'audio.wav',data:new Uint8Array([1,2])}],check,{channel:ch});
+  };
+  VDRProject.zipEntries=async entries=>{packed++;events=entries[5].data;return new Blob(['ok'])};
+  const button=$('exBundle');
+  await button.onclick();
+  const stopped=[button.disabled,downloads.length,packed,checks];
+  cancel=false;
+  editor.state().A1[0].text='retry';
+  const job=button.onclick();
+  editor.state().A1[0].text='later';
+  await job;
+  console.log(JSON.stringify({stopped,events,packed,captured,checks,ready:!button.disabled,files:downloads.length}));
+})();
+""")
+    assert result == {"stopped": [False, 0, 0, 1], "events": "\ufeffretry", "packed": 1,
+                      "captured": 2, "checks": 2, "ready": True, "files": 1}

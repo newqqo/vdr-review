@@ -4,7 +4,7 @@
 // Keep the unrounded feedback, narrow only at section boundaries. Each
 // numerator and denominator is evaluated in the original order.
 'use strict';
-const {assemble,func,vars,i,f,d,v,d2,f4,set,inc,loop,block,when,brIf} = require('./emit.js');
+const {assemble,func,vars,i,f,d,v,d2,f4,i4,s8,set,inc,loop,block,when,brIf} = require('./emit.js');
 const state = ['x1','x2','y1','y2'].flatMap(n=>['h'+n,'l'+n]);
 const taps = ['b0','b1','a1','a2','a0'].flatMap(n=>['h'+n,'l'+n]);
 const stateAt = 0, tapsAt = 128, energyAt = 320, inputAt = 8192;
@@ -18,39 +18,82 @@ function section(s) {
     set(x2,x1),set(x1,x),set(y2,y1),set(y1,y)
   ];
 }
-function tick() {
+function tick(samples = false) {
   return [
     set('hx',d2.fromF(f4Input())),
     set('lx',d2.fromF(toFloat(d2.shuffle('hy2','ly2',1,2)))),
     section('h'), section('l'),
-    set('z',d.fromF(f.fromD(d2.get('ly',1)))),
-    set('e',d.add('e',d.mul('z','z'))),
+    samples ? [f.store('dst',f.fromD(d2.get('ly',1))),inc('dst',4)] :
+      [set('z',d.fromF(f.fromD(d2.get('ly',1)))),
+       set('e',d.add('e',d.mul('z','z')))],
     inc('p',2),inc('count',-1)
   ];
 }
-// On digital silence subnormal feedback can settle into a fixed point
-// or a period-two orbit. Check all 16 doubles, including zero signs.
-// If two zero ticks emitted no energy and returned to the identical
-// state, every further pair of zero inputs here is an exact no-op.
-function silence() {
+// After a burst, the low-pass pair can reach a subnormal fixed point or
+// period-two orbit long before the high-pass pair does. Test the complete
+// low-pass history over two zero-input steps. When both feedback lanes
+// have nonzero results, changing only the signs of zero inputs cannot
+// change a result: a nonzero term absorbs any zero sign before division.
+// Keep the actual signed inputs so a later transition starts identically.
+function settledLow(samples) {
+  const zeros = xs=>i.eqz(v.any(d2.abs(xs.reduce((a,b)=>v.or(a,b)))));
+  const changes = v.or(v.xor('ly1','oldly1'),v.xor('ly2','oldly2'));
+  const nonzero = v.and(d2.gt(d2.abs('ly1'),d2.c(0)),d2.gt(d2.abs('ly2'),d2.c(0)));
+  const lowInput = n=>d2.fromF(toFloat(d2.shuffle('hy'+n,'ly'+n,1,2)));
+  const high = ()=>[set('hx',d2.fromF(f4Input())),section('h'),inc('p',2)];
+  return when(i.and(zeros(['oldlx1','oldlx2','lx1','lx2']),i.eqz(v.any(v.or(changes,v.not(nonzero))))),[
+    samples ? set('pair',v.splat64(i.sub('dst',8))) : [],
+    block(loop(
+      brIf(i.lt('count',2),1),
+      // Leave the last two samples to normal ticks so
+      // the next 128-sample boundary can test the full cycle again.
+      samples ? brIf(i.eq(i.and('p',255),252),1) : [],
+      set('lxThen',lowInput(1)),set('lxNext',lowInput(2)),
+      brIf(i.eqz(zeros(['lxThen','lxNext'])),1),
+      set('lx1','lxThen'),set('lx2','lxNext'),
+      high(),high(),
+      samples ? [v.store64('dst','pair'),inc('dst',8)] : [],
+      inc('count',-2),brIf(1)
+    ))
+  ]);
+}
+// Six ticks also catch periods 3 and 6 (e.g. 12 kHz). Only spend the
+// extra four steps looking for this cycle when high-pass feedback is
+// below the smallest normal double. This is just a cost heuristic. To
+// skip even one cycle all 16 doubles must match, including zero signs.
+function silence(samples = false) {
   const changed = state.map(x=>v.xor(x,'old'+x)).reduce((a,b)=>v.or(a,b));
-  function skip(n, nonzero) {
+  const quiet = samples ? 1 : d.eq('e',d.c(0));
+  function skip(n, nonzero, write) {
     return block(loop(
       brIf(i.lt('count',n),1),brIf(nonzero,1),
+      samples ? [write,inc('dst',4*n)] : [],
       inc('p',2*n),inc('count',-n),brIf(1)
     ));
   }
-  return when(i.eqz(i.load('p')),[
-    state.map(x=>set('old'+x,x)),tick(),tick(),
-    when(i.and(d.eq('e',d.c(0)),i.eqz(v.any(changed))),[
-      skip(8,v.any(v.load('p'))),skip(2,i.load('p'))
+  const repeatPair = [
+    samples ? set('pair',v.splat64(i.sub('dst',8))) : [],
+    skip(8,v.any(v.load('p')),[v.store('dst','pair'),v.store('dst','pair',16)]),
+    skip(2,i.load('p'),v.store64('dst','pair'))
+  ];
+  const trySix = when(i.eqz(v.any(v.load64('p'))),[
+    set('j',4),loop(tick(samples),inc('j',-1),brIf('j')),
+    when(i.and(quiet,i.eqz(v.any(changed))),[
+      samples ? [set('first',v.load(i.sub('dst',24))),set('pair',v.load64(i.sub('dst',8)))] : [],
+      skip(6,i.or(i.load('p'),v.any(v.load64('p',4))),[v.store('dst','first'),v.store64('dst','pair',16)])
     ])
+  ]);
+  const tail = i.eqz(v.any(d2.ge(d2.abs('hy1'),d2.c(2**-1022))));
+  return when(i.eqz(i.load('p')),[
+    state.map(x=>set('old'+x,x)),tick(samples),tick(samples),
+    when(quiet,when(i.eqz(v.any(changed)),repeatPair,
+      when(i.and(i.ge('count',4),tail),trySix,settledLow(samples))))
   ]);
 }
 function filter() {
   return func('filter',{bins:'i32',hop:'i32',warm:'i32'},{
-    ...vars('v128',[...state,...state.map(x=>'old'+x),...taps,'hx','lx','hy','ly']),
-    ...vars('i32','p count dst'), z:'f64', e:'f64'
+    ...vars('v128',[...state,...state.map(x=>'old'+x),...taps,'lxThen','lxNext','hx','lx','hy','ly']),
+    ...vars('i32','p count dst j'), z:'f64', e:'f64'
   },[
     set('p',inputAt),set('dst',energyAt),
     state.map((a,k)=>set(a,v.load(0,stateAt+16*k))),
@@ -71,4 +114,58 @@ function f4Input() {
   const pcm = d.mul(d.fromI(i.s16('p')),d.c(1/32768));
   return toFloat(d2.shuffle(d2.splat(pcm),'hy2',0,2));
 }
-module.exports = () => assemble([filter()]);
+// Listening clips need every sample, including any fraction of a bin.
+// At most 8192 inputs at 8192..24575 and Float32 output at 32768..65535.
+function samples() {
+  return func('samples',{count:'i32'},{
+    ...vars('v128',[...state,...state.map(x=>'old'+x),...taps,'lxThen','lxNext','hx','lx','hy','ly','first','pair']),
+    ...vars('i32','p dst j')
+  },[
+    set('p',inputAt),set('dst',32768),
+    state.map((a,k)=>set(a,v.load(0,stateAt+16*k))),
+    taps.map((a,k)=>set(a,v.splat64(0,tapsAt+8*k))),
+    loop(
+      when(i.and(i.eqz(i.and('p',255)),i.ge('count',2)),silence(true)),
+      when('count',tick(true)),brIf('count')
+    ),
+    state.map((a,k)=>v.store(0,a,stateAt+16*k))
+  ]);
+}
+// Eight normalized Float32 samples at a time. Scale in double precision:
+// rounding a product to Float32 first can change a PCM sample by one.
+// The listening transform uses 32767 on both sides of zero, while browser
+// audio uses the full negative range.
+function pcm(listening) {
+  const pair = raw => {
+    if (!listening) {
+      // A Float32 times either integer needs at most 39 significant
+      // bits. Adding 0.5 cannot cross a rounding threshold. The signed
+      // saturating conversions clamp out-of-range inputs, and map NaN to 0.
+      const scale = v.select(d2.c(32768),d2.c(32767),d2.lt('x',d2.c(0)));
+      return [set('x',d2.fromF(raw)),i4.fromD(d2.floor(d2.add(d2.mul('x',scale),d2.c(0.5))))];
+    }
+    // After a double-precision gain, adding 0.5 could round early.
+    // Compare the fractional part for Math.round ties toward +infinity.
+    const x = d2.mul(d2.fromF(raw),d2.splat('gain'));
+    const clipped = d2.pmax(d2.pmin(x,d2.c(1)),d2.c(-1));
+    return [
+      set('value',d2.mul(clipped,d2.c(32767))),
+      set('whole',d2.floor('value')),
+      i4.fromD(d2.add('whole',v.and(d2.ge(d2.sub('value','whole'),d2.c(0.5)),d2.c(1))))
+    ];
+  };
+  const four = off => [
+    set('raw',v.load('src',off)),
+    i4.shuffle(pair('raw'),pair(f4.shuffle('raw','raw',2,3,0,1)),0,1,4,5)
+  ];
+  return func(listening?'listeningPCM':'audioPCM',listening?{count:'i32',gain:'f64'}:{count:'i32'},{
+    ...vars('v128','raw x value whole'), ...vars('i32','src dst')
+  },[
+    set('src',32768),set('dst',inputAt),
+    loop(
+      v.store('dst',s8.narrowS(four(0),four(16))),
+      inc('src',32),inc('dst',16),inc('count',-8),brIf('count')
+    )
+  ]);
+}
+module.exports = () => assemble([filter(),samples(),pcm(false),pcm(true)]);

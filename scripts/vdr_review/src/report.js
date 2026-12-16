@@ -49,8 +49,33 @@ const messages = {
 for (const [i, locale] of ['zh-TW','en','ja','zh-CN'].entries()) {
   I.addMessages(locale, Object.fromEntries(Object.entries(messages).map(([key, values]) => ['report.' + key, values[i]])));
 }
-const esc = value => String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-  .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+const entities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+const esc = value => {
+  const s = String(value ?? '');
+  return /[&<>"']/.test(s) ? s.replace(/[&<>"']/g, c => entities[c]) : s;
+};
+// Coverage gaps from a store are ordered and non-overlapping. Test the
+// first gap ending strictly after the cue starts. A handoff can also be
+// built from a saved project, whose gap list may lack those properties.
+function gapTest(gaps) {
+  const scan = c => gaps.some(([lo, hi]) => c.start < hi && c.end > lo);
+  if (!Array.isArray(gaps) || gaps.length < 8) return scan;
+  let end = -Infinity;
+  for (const pair of gaps) {
+    if (!Array.isArray(pair) || !Number.isFinite(pair[0]) || !Number.isFinite(pair[1]) ||
+        pair[0] < end || pair[1] < pair[0]) return scan;
+    end = pair[1];
+  }
+  return c => {
+    let lo = 0, hi = gaps.length;
+    while (lo < hi) {
+      const m = (lo + hi) >> 1;
+      if (gaps[m][1] <= c.start) lo = m + 1;
+      else hi = m;
+    }
+    return lo < gaps.length && c.start < gaps[lo][1] && c.end > gaps[lo][0];
+  };
+}
 const instant = ms => new Date(Math.round(ms)).toISOString().slice(0, 23).replace('T', ' ');
 function zoneName(hours) {
   const value = Math.round(Math.abs(hours) * 3600), pad = x => String(x).padStart(2, '0');
@@ -129,6 +154,7 @@ function printable(s, audio) {
   const columns = ['raw','local','speaker','cue','status'].map(k => '<th scope="col">' + label(k) + '</th>').join('');
   // Stable order for simultaneous speakers. Do not reorder the editor's cue arrays.
   const ordered = rows.slice().sort((a,b) => a.c.start - b.c.start || a.c.end - b.c.end || a.c.id - b.c.id);
+  const tests = new Map();
   const table = ordered.map(({ch,c,open,gaps}) => {
     const flags = [I.t('review.' + (['unreviewed','reviewed','partial','unclear'][c.st] || 'unreviewed'), {}, locale)];
     if (c.timing_review) flags.push(t('timing'));
@@ -136,13 +162,14 @@ function printable(s, audio) {
     if (c.repOf) flags.push(t('readback', { id: c.repOf }));
     if (c.ovl) flags.push(t('overlap'));
     if (c.start < 0 || c.end > duration) flags.push(t('outside'));
-    if (gaps.some(([lo,hi]) => c.start < hi && c.end > lo)) flags.push(t('gap'));
+    if (!tests.has(gaps)) tests.set(gaps, gapTest(gaps));
+    if (tests.get(gaps)(c)) flags.push(t('gap'));
     return '<tr><td>' + range(c, 0) + '</td><td>' + range(c, shift) + '</td><td><b>' + esc(ch) + '</b> · #' + esc(c.id)
       + '<br>' + esc(c.spk || t('unknown')) + '</td><td class="speech">' + esc(c.text) + '</td><td' + (open ? ' class="pending"' : '') + '>'
       + flags.map(esc).join('<br>') + '</td></tr>';
   }).join('');
   return header + '<table class="cues"><thead><tr>' + columns + '</tr></thead><tbody>' + table + '</tbody></table></body></html>';
 }
-const api = { summarize, overview, printable, zoneName };
+const api = { summarize, overview, printable, zoneName, gapTest };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.VDRReport = api;
 })(typeof self !== 'undefined' ? self : this);

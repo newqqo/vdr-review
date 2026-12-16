@@ -192,6 +192,32 @@ def test_replacing_project_during_pending_write_aborts_before_old_handle_commit(
     assert result == {"text": "loaded", "aborts": 1, "closes": 0, "dirty": False, "alerts": []}
 
 
+@pytest.mark.parametrize("shift", [0.0, 2.5, -1.25])
+def test_recovered_source_table_with_matching_and_shifted_time_origins(shift):
+    result = in_workbench(r"""
+const [a,b]=editor.state().A1;
+a.text='edited';editor.changed();
+const cached=JSON.parse(storage.get(ctx.KEY));
+console.log(JSON.stringify({
+ times:[a.start,a.end,b.start,b.end],signed:[a.start,b.end].map(v=>Object.is(v,-0)),
+ shared:a.srt_source===b.srt_source,
+ keys:Object.keys(a),edited:cached.state.A1[0].text,unchanged:cached.state.A1[1].text,
+ references:cached.state.A1.map(c=>c.srt_source_ref),sources:cached.srt_sources,alerts}));
+""", "const shift=" + str(shift) + r""";
+const t0_utc=new Date((ctx.T0+shift)*1000).toISOString();
+const data={version:5,t0_utc,recording_id:ctx.recordingId,uid:3,srt_sources:[{file:'in.srt'}],
+ state:{A1:[{srt_source_ref:0,id:1,start:0,end:1,spk:'',text:'line 1',st:0},
+            {id:2,start:-1,end:0,spk:'',srt_source_ref:0,text:'line 2',st:0}]}};
+storage.set(ctx.KEY,JSON.stringify(data).replace('"start":0','"start":-0').replace('"end":0','"end":-0'));
+""")
+    assert result == {
+        "times": [shift, 1 + shift, shift - 1, shift], "signed": [False, False],
+        "shared": True, "keys": ["id", "start", "end", "spk", "text", "st", "srt_source"],
+        "edited": "edited", "unchanged": "line 2", "references": [0, 0],
+        "sources": [{"file": "in.srt"}], "alerts": [],
+    }
+
+
 def test_shared_receipt_never_expanded_in_editor_dirty_checks():
     result = in_workbench(r"""
 (async()=>{
@@ -637,6 +663,107 @@ def test_playing_badges_follow_all_overlaps_pause_and_gap_independently_from_sel
     assert [row["id"] for row in result["gap"] if row["active"]] == [2]
 
 
+def test_row_reuse_matches_a_full_render_after_filter_edit_reorder_and_undo():
+    result = in_row_workbench(r"""
+(async()=>{
+ const list=$('edlist'),q=$('edq'),data=doc();
+ const html=Object.getOwnPropertyDescriptor(Element.prototype,'innerHTML');
+ Object.defineProperty(Element.prototype,'innerHTML',{...html,set(s){
+  this.tx=this.number=this._badge=this._button_play=null;
+  html.set.call(this,s);
+ }});
+ list.removeChild=function(row){const i=this.children.indexOf(row);if(i<0)throw Error('missing');this.children.splice(i,1)};
+ list.insertBefore=function(row,target){
+  if(this.children.includes(row))this.removeChild(row);
+  this.children.splice(this.children.indexOf(target),0,row);row.parentNode=this;
+ };
+ const query=Element.prototype.querySelector;
+ Element.prototype.querySelector=function(s){
+  if(s==='.eno')return this.number||(this.number={textContent:this.innerHTML.match(/class="eno">([^<]+)/)[1]});
+  return query.call(this,s);
+ };
+ data.state.A1=Array.from({length:80},(_,i)=>({...cue,id:i+1,start:2*i,end:2*i+3,text:'word '+i,st:i%4}));
+ data.uid=81;await load(data);await settle();
+ const snapshot=()=>JSON.stringify([cueIndicators(),list.children.map(r=>!r.dataset.id?['note',r.textContent]:[
+  r.dataset.id,r.querySelector('.tx').value,r.querySelector('.eno').textContent,r.attrs['aria-current'],
+  r.querySelector('.etime').textContent,r.querySelector('.etime').attrs,
+  r.innerHTML.replace(/class="eno">#\d+/,'class="eno">#')])]);
+ const all=[],check=()=>{const view=snapshot();editor.render();all.push(snapshot()===view)};
+ const untouched=subtitleText(20),edit=subtitleText(15);
+ document.activeElement=edit;rowEvent('focusin',edit);edit.value='word fifteen';rowEvent('input',edit);
+ document.activeElement=document.body;rowEvent('focusout',edit);q.value='word';q.oninput();
+ const kept=untouched===subtitleText(20),reset=edit!==subtitleText(15);check();
+ const beforeSelection=subtitleText(20);
+ document.getSelection=()=>({isCollapsed:false,anchorNode:document.body,focusNode:beforeSelection});
+ list.contains=()=>false;q.oninput();
+ const selectionReset=beforeSelection!==subtitleText(20);
+ delete document.getSelection;
+ for(const val of ['word 2','word 20','missing','word','']){q.value=val;q.oninput();check()}
+ au.currentTime=37;await settle();$('edadd').onclick();check();$('edundo').onclick();check();
+ const arr=editor.state().A1;
+ arr.reverse();arr[4].orig='&<original>';arr[16].ovl=true;arr[32].spk='B';arr[62].repetition_review={};
+ q.oninput();check();
+ arr[2].start=-30;arr[2].end=-29;q.oninput();check();
+ const partial=subtitleText(20);
+ q.value='word';q.oninput();
+ const reused=partial===subtitleText(20),notice=list.children[0].className;
+ const stable=()=>{const value=snapshot();editor.render();return snapshot()===value};
+ const withNote=stable();
+ const first=list.children[0].textContent;
+ arr[3].start=-5;arr[3].end=-4;q.oninput();
+ const counted=first!==list.children[0].textContent&&stable();
+ arr[2].start=8;arr[2].end=9;arr[3].start=10;arr[3].end=11;q.oninput();
+ const removed=list.children[0].className!=='note'&&stable();
+ console.log(JSON.stringify({all,kept,reset,selectionReset,first:notice,reused,withNote,counted,removed}));
+})().catch(e=>{console.error(e);process.exitCode=1});
+""")
+    assert result["all"] == [True] * 10
+    assert result["selectionReset"]
+    assert result["kept"] and result["reset"] and result["first"] == "note"
+    assert result["reused"] and result["withNote"] and result["counted"] and result["removed"]
+
+
+def test_long_transcript_playback_and_middle_composition_match_full_render():
+    result = in_row_workbench(r"""
+(async()=>{
+ const data=doc(),list=$('edlist');
+ data.state.A1=Array.from({length:200},(_,i)=>({...cue,id:i+1,start:2*i,end:2*i+3,text:'line '+i}));
+ data.uid=201;
+ list.insertBefore=function(row,target){this.children.splice(this.children.indexOf(target),0,row);row.parentNode=this};
+ const query=Element.prototype.querySelector;
+ Element.prototype.querySelector=function(s){
+  if(s==='.eno')return this.number||(this.number={textContent:this.innerHTML.match(/class="eno">([^<]+)/)[1]});
+  return query.call(this,s);
+ };
+ await load(data);await settle();
+ const far=subtitleRow(190),before=subtitleText(190);
+ let writes=0;
+ for(const r of list.children){
+  const set=r.setAttribute;
+  r.setAttribute=function(k,v){if(k==='aria-current')writes++;set.call(this,k,v)};
+ }
+ await au.play();
+ for(let i=1;i<=50;i++){audioTime=2*i;audioEvent('timeupdate')}
+ const playing=list.dataset.playingCues;
+ document.activeElement=composer;
+ type('first');type('first draft');key();
+ const snapshot=()=>JSON.stringify([cueIndicators(),list.children.map(r=>[
+   r.dataset.id,r.querySelector('.tx').value,r.querySelector('.eno').textContent,r.attrs['aria-current'],
+   r.querySelector('.etime').textContent,r.querySelector('.etime').attrs])]);
+ const kept=far===subtitleRow(190)&&before===subtitleText(190),incremental=snapshot();
+ const order=list.children.slice(49,53).map(r=>+r.dataset.id);
+ editor.render();
+ const same=incremental===snapshot();
+ $('edq').value='draft';$('edq').oninput();type('outside');key();
+ console.log(JSON.stringify({same,kept,writes,order,playing,filtered:list.children.map(r=>+r.dataset.id)}));
+})();
+""")
+    assert result["same"] and result["kept"]
+    assert result["order"] == [50, 201, 51, 52]
+    assert result["playing"] == "50,51" and result["writes"] < 200
+    assert result["filtered"] == [201]
+
+
 def test_playback_highlight_and_visible_badge_are_distinct_from_selection_outline():
     source = Path(SRC, "app.html").read_text(encoding="utf-8")
     playing = re.search(r"\.er\.is-playing\s*\{([^{}]*)\}", source)
@@ -668,6 +795,27 @@ def test_follow_playback_and_keyboard_next_scroll_only_subtitle_container():
     assert result["following"] and result["navigation"] and result["outer"] == []
     assert all(call["id"] == "edlist" for call in result["following"] + result["navigation"])
     assert result["same"] and result["time"] == result["expectedTime"] and result["active"] == [result["nextId"]]
+
+
+def test_playback_boundary_during_drag_refreshes_the_selected_inactive_cue():
+    result = in_row_workbench(r"""
+(async()=>{
+ await rowFixture();selectCue(1);await settle();
+ const wave=canvas('A1'),[a,b]=range(),x=t=>(t-a)/(b-a)*300;
+ const label=()=>{const btn=subtitleRow(1).querySelector('.etime');return [btn.textContent,btn.attrs['aria-label']]};
+ const old=label();
+ wave.events.mousedown({clientX:x(10),target:wave,preventDefault(){}});
+ listeners.mousemove({clientX:x(11)});
+ const pending=label();
+ audioTime=31;audioEvent('timeupdate');
+ const changed=label(),current=$('edlist').dataset.currentCues;
+ listeners.mouseup();
+ console.log(JSON.stringify({old,pending,changed,final:label(),current,start:editor.state().A1.find(c=>c.id===1).start}));
+})();
+""")
+    assert result["current"] == "2" and result["start"] == 11
+    assert result["pending"] == result["old"]
+    assert result["changed"] != result["old"] and result["changed"] == result["final"]
 
 
 def test_sentence_end_can_be_dragged_without_showing_advanced_tools_and_only_invalidates_that_cue():
@@ -1001,3 +1149,32 @@ console.log(JSON.stringify({once,removed,events,time:p.currentTime,paused:p.paus
     assert result["once"] == 1 and result["removed"] == 0
     assert result["events"] == [{"reason": "user", "time": 185.25}]
     assert result["time"] == 185.25 and result["paused"]
+
+
+def test_playback_index_preserves_list_order_at_boundaries_after_filter_and_edit():
+    result = in_row_workbench(r"""
+(async()=>{
+ const arr=editor.state().A1, list=$('edlist');
+ for(let i=0;i<150;i++)arr.push({...cue,id:i+1,start:i/2,end:(i+1)/2,text:i%2?'odd':'even'});
+ arr[6].end=68;arr[1].start=60;arr[1].end=61;arr[3].start=60;arr[3].end=62;
+ editor.render();await au.play();
+ let touched=0;
+ for(const row of list.children){
+  const toggle=row.classList.toggle;
+  row.classList.toggle=function(name,on){touched++;return toggle.call(this,name,on);};
+ }
+ const seek=t=>{audioTime=t;audioEvent('timeupdate');
+  return [list.dataset.currentCues,cueIndicators().filter(r=>r.playing).map(r=>r.id)];};
+ const atStart=seek(60),between=seek(60.25),atEnd=seek(61);
+ $('edq').value='odd';$('edq').oninput();const filtered=seek(60);
+ arr[1].start=68;arr[1].end=69;arr[6].end=59;editor.changed();
+ const edited=seek(60),moved=seek(68);
+ console.log(JSON.stringify({atStart,between,atEnd,touched,filtered,edited,moved}));
+})();
+""")
+    assert result["atStart"] == result["between"] == ["2,4,7,121", [2, 4, 7, 121]]
+    assert result["atEnd"] == ["4,7,123", [4, 7, 123]]
+    assert result["filtered"] == ["2,4,7,121", [2, 4]]
+    assert result["edited"] == ["4,121", [4]]
+    assert result["moved"] == ["2,137", [2]]
+    assert result["touched"] < 40

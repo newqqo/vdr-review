@@ -113,15 +113,35 @@ def create_fixture(root: Path, minutes: int = 240) -> dict:
             "start_utc": START.isoformat(), "end_utc": (START + timedelta(minutes=minutes)).isoformat()}
 
 
-def assert_bounded(stats: dict) -> None:
+def assert_bounded(stats: dict, *, page=None) -> None:
     for field in ("cacheBytes", "peakCacheBytes", "maxCacheBytes", "maxReadSeconds", "peakActiveDecoders"):
         if not isinstance(stats.get(field), (int, float)) or not math.isfinite(stats[field]):
             raise AssertionError("Missing/nonfinite streaming statistic: " + field)
     assert 0 <= stats["cacheBytes"] <= stats["maxCacheBytes"]
-    assert stats["peakCacheBytes"] <= stats["maxCacheBytes"]
+    assert stats["cacheBytes"] <= stats["peakCacheBytes"] <= stats["maxCacheBytes"]
     assert stats["maxCacheBytes"] <= 32 * 1024 * 1024
     assert stats["maxReadSeconds"] <= 120.00001
-    assert stats["peakActiveDecoders"] <= 1
+    replay_fields = ("replayBytes", "peakReplayBytes", "maxReplayBytes")
+    if any(field in stats for field in replay_fields):
+        assert all(type(stats.get(field)) is int for field in replay_fields)
+        assert 0 <= stats["replayBytes"] <= stats["peakReplayBytes"] <= stats["maxReplayBytes"] <= 80 * 1024 * 1024
+    peak = stats["peakActiveDecoders"]
+    assert type(peak) is int and peak >= 0
+    if page is None or "decoderLimit" not in stats:
+        assert stats.get("decoderLimit", 1) == 1
+        assert peak <= 1
+        return
+    # Check concurrency against the browser and actual channels, independently
+    # of the decoder's claimed capacity. Only analysis may overlap a range.
+    cores, codecs = page.evaluate("""() => [navigator.hardwareConcurrency,
+        Object.values(__vdrReview.channels).map(c=>c.codec)]""")
+    assert codecs and set(codecs) <= {"g726", "mp2", "speex", "mp3", "g7221", "ogg"}
+    limit = stats["decoderLimit"]
+    assert type(limit) is int and 2 <= limit <= min(4, cores - 1)
+    assert type(stats.get("peakRangeDecoders")) is int and 0 <= stats["peakRangeDecoders"] <= 1
+    assert type(stats.get("peakWaveDecoders")) is int and 0 <= stats["peakWaveDecoders"] < limit
+    assert max(stats["peakWaveDecoders"], stats["peakRangeDecoders"]) <= peak <= limit
+    assert peak <= stats["peakWaveDecoders"] + stats["peakRangeDecoders"]
 
 
 def srt_range(text: str) -> tuple[float, float]:
@@ -194,8 +214,10 @@ def diagnostic(page) -> dict:
     }""")
 
 
-def open_page(browser, html: Path, synthetic: bool):
+def open_page(browser, html: Path, synthetic: bool, *, serial: bool = False):
     context = browser.new_context(accept_downloads=synthetic, viewport={"width": 1440, "height": 1000})
+    if serial:
+        context.add_init_script("Object.defineProperty(navigator, 'hardwareConcurrency', {value: 2})")
     page = context.new_page()
     page.set_default_timeout(60000)
     evidence = {"network_requests": [], "network_details": [], "page_errors": [],
@@ -234,7 +256,7 @@ def load_recording(page, source: Path, review_hours: int | None = None) -> dict:
     assert page.locator("#mainpane").is_visible(), page.locator("#loadmsg").inner_text()
     page.wait_for_function("window.__vdrReview && !__vdrReview.player.seeking && __vdrReview.player.readyState>0", timeout=120000)
     first = diagnostic(page)
-    assert_bounded(first["stats"])
+    assert_bounded(first["stats"], page=page)
     assert all(not c["ownsFullPCM"] and not c["ownsFullBlob"] for c in first["channels"])
     total_records = sum(c["records"] or 0 for c in first["channels"])
     assert first["stats"]["decodedRecords"] < total_records / 2, "Eager full-source decode at load"
@@ -251,7 +273,7 @@ def seek(page, seconds: float) -> dict:
     page.wait_for_function("t=>!__vdrReview.player.seeking && Math.abs(__vdrReview.player.currentTime-t)<0.25", arg=seconds, timeout=120000)
     result = diagnostic(page)
     assert not result["error"], result["error"]
-    assert_bounded(result["stats"])
+    assert_bounded(result["stats"], page=page)
     result["display_clock"] = page.locator("#clock").inner_text()
     return result
 
@@ -270,7 +292,7 @@ def playback_checks(page, result: dict) -> None:
         switched = diagnostic(page)
         assert abs(switched["currentTime"] - at) < 0.25
         assert not switched["error"]
-        assert_bounded(switched["stats"])
+        assert_bounded(switched["stats"], page=page)
         result["channel_switches"].append(switched)
     page.locator("#ch").select_option(channels[0])
     page.wait_for_function("ch=>!__vdrReview.player.seeking && __vdrReview.player.channel===ch", arg=channels[0], timeout=120000)
@@ -286,10 +308,10 @@ def playback_checks(page, result: dict) -> None:
         crossing = diagnostic(page)
         crossing["display_clock"] = page.locator("#clock").inner_text()
         assert crossing["paused"] and crossing["currentTime"] >= start + 4 and not crossing["error"]
-        assert_bounded(crossing["stats"])
+        assert_bounded(crossing["stats"], page=page)
         result[key] = crossing
     result["final"] = diagnostic(page)
-    assert_bounded(result["final"]["stats"])
+    assert_bounded(result["final"]["stats"], page=page)
 
 
 def enable_virtual_project_file(page) -> None:
@@ -397,9 +419,9 @@ def synthetic_roundtrip(page, out: Path, time_offset: float = 0) -> dict:
 
 def run_one(browser, html: Path, source: Path, out: Path, *, synthetic: bool,
             review_hours: int | None, whole_export: bool = False, skip_roundtrip: bool = False,
-            time_offset: float = 0) -> dict:
-    context, page, evidence = open_page(browser, html, synthetic)
-    result = {"synthetic": synthetic, "review_hours": review_hours, "ok": False}
+            time_offset: float = 0, serial: bool = False) -> dict:
+    context, page, evidence = open_page(browser, html, synthetic, serial=serial)
+    result = {"synthetic": synthetic, "review_hours": review_hours, "serial": serial, "ok": False}
     try:
         emit("scenario_started", synthetic=synthetic, hours=review_hours)
         result.update(load_recording(page, source, review_hours))
@@ -458,7 +480,7 @@ def run_one(browser, html: Path, source: Path, out: Path, *, synthetic: bool,
         context.close()
     if result.get("roundtrip") and result["ok"]:
         # Reopen in a clean browser storage context, not just the same editor object.
-        context, page, reopened_evidence = open_page(browser, html, True)
+        context, page, reopened_evidence = open_page(browser, html, True, serial=serial)
         try:
             load_recording(page, source, review_hours)
             page.evaluate("window.showOpenFilePicker=undefined")
@@ -517,11 +539,16 @@ def main() -> int:
                                              args=["--mute-audio"], timeout=30000)
         result["browser_version"] = browser.version
         if args.only in ("synthetic", "both"):
-            for hours in (args.review_hours or (2, 4)):
-                result["scenarios"].append(run_one(browser, args.html, source, args.out,
-                                                    synthetic=True, review_hours=hours, whole_export=args.whole_export,
-                                                    skip_roundtrip=args.skip_roundtrip,
-                                                    time_offset=2.3 if args.fractional_offset else 0))
+            # Exercise the entire original serial scenario in addition to the
+            # normal browser setting. Keep its downloads in a separate directory.
+            for serial in (False, True):
+                out = args.out / "serial" if serial else args.out
+                out.mkdir(exist_ok=True)
+                for hours in (args.review_hours or (2, 4)):
+                    result["scenarios"].append(run_one(browser, args.html, source, out, serial=serial,
+                                                       synthetic=True, review_hours=hours, whole_export=args.whole_export,
+                                                       skip_roundtrip=args.skip_roundtrip,
+                                                       time_offset=2.3 if args.fractional_offset else 0))
         if args.only in ("real", "both"):
             result["scenarios"].append(run_one(browser, args.html, args.real_source.resolve(), args.out,
                                                 synthetic=False, review_hours=None))

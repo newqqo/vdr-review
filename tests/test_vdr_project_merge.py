@@ -410,6 +410,31 @@ console.log(JSON.stringify([touching.stats.conflicts,overlapping.stats.conflicts
     assert result == [0, 1]
 
 
+def test_merge_retains_first_matching_id_across_tied_starts_and_nested_extensions():
+    result = run_js(r"""
+const meta={x:1,a:[true,{'10':null,'1':'x'}]},a={srt_source:{title:'T',lang:'en'},srt_range:[1,2]};
+const first=cue(7,1,2,'same',{...a,extra:meta});
+const base=project([first,{...first,id:3},cue(8,1,2,'other',a)],{uid:11});
+const duplicate={extra:{a:[true,{'1':'x','10':null}],x:1},srt_range:[1,2],srt_source_ref:0,
+ ...cue(1,1.0000004,2,'same')};
+const next=project([duplicate,
+ {...duplicate,id:2,extra:JSON.stringify(meta)},
+ {...duplicate,id:4,text:'new'},
+ {...duplicate,id:5,text:'new'},
+ {...duplicate,id:6,start:1.0000006},
+ {...cue(9,1.0000001,2,'other'),srt_source_ref:0,srt_range:[1,2]},
+ cue(10,2,3,'readback',{repOf:5})],{srt_sources:[{lang:'en',title:'T'}]});
+const before=JSON.stringify([base,next]),r=P.mergeProjects(base,next);
+console.log(JSON.stringify({untouched:before===JSON.stringify([base,next]),ids:r.idMap,stats:r.stats,
+ duplicates:r.duplicates.map(d=>d.incomingId),parent:r.project.state.A1.find(c=>c.id===14).repOf}));
+""")
+    assert result == {
+        "untouched": True, "ids": {"1": 7, "2": 11, "4": 12, "5": 12, "6": 13, "9": 8, "10": 14},
+        "stats": {"added": 4, "duplicates": 3, "conflicts": 9},
+        "duplicates": [1, 5, 9], "parent": 12,
+    }
+
+
 def test_merge_interns_repeated_sources_but_preserves_distinct_receipts():
     result = run_js("""
 const metadata='x'.repeat(8192);

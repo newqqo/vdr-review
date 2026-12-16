@@ -89,6 +89,35 @@ def test_a_file_primed_with_the_previous_frame_continues_the_stream(tmp_path):
     assert 0 <= r["firstDiff"] and r["lastDiff"] < 512
 
 
+def test_mp2_maximum_allocations_crc_padding_and_short_priming_frame():
+    # Original decoder outputs on synthetic maximum-width and random allocations.
+    # The short frame must be zero-extended even after decoding a full file.
+    values = node("""run(async()=>{
+const frames=[];
+let seed=1234567;
+function random(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed>>>24}
+for(let i=0;i<56;i++){
+  const h=Buffer.from([255,245-(i&1),((1+i%14)<<4)|8|(i>>3&2),192]);
+  const a=i&1?6:4, bytes=Buffer.alloc(M.header(h,0).size);
+  h.copy(bytes);
+  for(let j=a;j<bytes.length;j++)bytes[j]=random();
+  // All bands use the maximum width. Read all three scale factors.
+  if(i%3===0){bytes.fill(255,a,a+9);bytes[a+9]=224;bytes.fill(0,a+10,a+17)}
+  frames.push(bytes);
+}
+const full=Buffer.concat([Buffer.alloc(7),...frames]).subarray(7);
+const sha=pcm=>nodeCrypto.createHash('sha256').update(pcm).digest('hex');
+const prime=frames[1].subarray(0,4);
+const first=sha(M.decode(frames[0],'a').pcm);
+const joined=sha(M.decode(full,'all',prime).pcm);
+const last=sha(M.decode(frames[0],'a').pcm);
+return [first,joined,last,sha(M.decode(Array.from(full),'array',prime).pcm)];
+});""")
+    isolated = "60ccf1536871e7e9bb637d5c22b16fa5f746135ae13177cdc75e465f37e7ffbe"
+    joined = "64f0cd74e04b84a352bfcd49d6fe4cc8e43af8b753a64688379045a8cee711a6"
+    assert values == [isolated, joined, isolated, joined]
+
+
 def test_decoder_refuses_what_was_not_observed(tmp_path):
     good = mp2(tmp_path, "good.mp2", 16000, "32k", 1.0).read_bytes()
     (tmp_path / "garbage.mp2").write_bytes(good + bytes(40))

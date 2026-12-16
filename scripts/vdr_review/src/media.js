@@ -20,7 +20,7 @@ function eventWindow(cover, day, clock, minutes, tz) {
   if (t < cover[0] || t >= cover[1]) throw coreError('media.outside');
   return [Math.max(cover[0], t - span), Math.min(cover[1], t + span)];
 }
-async function decodeAAC(parts, rate, total, onProgress) {
+async function decodeAAC(parts, rate, total, onProgress, includeEnvelope = true) {
   const Ctx = root.OfflineAudioContext || root.webkitOfflineAudioContext;
   if (!Ctx) throw coreError('media.aacUnavailable');
   const ctx = new Ctx(1, 1, rate), pcm = new Int16Array(total), decoded = [];
@@ -34,31 +34,27 @@ async function decodeAAC(parts, rate, total, onProgress) {
     // At most one encoder-delay frame is allowed, but never silently time-stretch audio.
     const x = audio.getChannelData(0), n = Math.min(x.length, p.samples);
     const a = Math.max(0, -p.off), b = Math.min(n, total - p.off);
-    for (let i = a; i < b; i++) pcm[p.off + i] = Math.round(Math.max(-1, Math.min(1, x[i])) * (x[i] < 0 ? 32768 : 32767));
+    dsp.writePCM(x, pcm, p.off, a, b);
     decoded.push({ file: p.name, samples: n, declared_samples: p.samples, offset: p.off, decoder_samples: audio.length });
     onProgress((k + 1) / parts.length);
   }
-  return { pcm: pcm.buffer, env: DSP.envelope(pcm, rate).buffer, decoded };
+  return { pcm: pcm.buffer, env: includeEnvelope ? DSP.envelope(pcm, rate).buffer : undefined, decoded };
 }
-function filter(x, rate, high, f) {
-  const w = 2 * Math.PI * f / rate, cs = Math.cos(w), al = Math.sin(w) / (2 * Math.SQRT1_2);
-  const b0 = (high ? 1 + cs : 1 - cs) / 2, b1 = high ? -(1 + cs) : 1 - cs;
-  const a0 = 1 + al, a1 = -2 * cs, a2 = 1 - al;
-  let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
-  for (let i = 0; i < x.length; i++) { const v = x[i], y = (b0 * v + b1 * x1 + b0 * x2 - a1 * y1 - a2 * y2) / a0; x2 = x1; x1 = v; y2 = y1; y1 = y; x[i] = y; }
-}
+const dsp = typeof module !== 'undefined' && module.exports ? require('./dsp.js') : root.DSP;
 function clipPCM(pcm, rate, start, end, enhanced) {
   const a = Math.max(0, Math.round(start * rate)), b = Math.min(pcm.length, Math.round(end * rate));
   if (!(b > a)) throw coreError('media.emptyClip');
-  let out = pcm.slice(a, b), processing = { kind: 'decoded_original', sample_start: a, sample_end: b, gain: 1 };
+  let out, processing = { kind: 'decoded_original', sample_start: a, sample_end: b, gain: 1 };
   if (enhanced) {
-    const x = Float32Array.from(out, v => v / 32768), lowpass = Math.min(3400, rate / 2 - 300);
-    filter(x, rate, true, 300); filter(x, rate, true, 300); filter(x, rate, false, lowpass); filter(x, rate, false, lowpass);
-    let peak = 0; for (const v of x) peak = Math.max(peak, Math.abs(v));
+    const part = pcm instanceof Int16Array ? pcm.subarray(a, b) : pcm.slice(a, b);
+    const x = dsp.voiceBand(part, rate), lowpass = Math.min(3400, rate / 2 - 300);
+    let peak = 0;
+    for (let i = 0; i < x.length; i++) peak = Math.max(peak, Math.abs(x[i]));
     const gain = peak > 0 ? Math.min(20, 0.9 / peak) : 1;
-    out = Int16Array.from(x, v => Math.round(Math.max(-1, Math.min(1, v * gain)) * 32767));
+    out = new Int16Array(x.length);
+    dsp.writePCM(x, out, 0, 0, x.length, gain);
     processing = { ...processing, kind: 'enhanced_listening_only', highpass_hz: 300, lowpass_hz: lowpass, filter: 'RBJ Butterworth Q=0.7071, two cascaded biquads each', gain, peak_target: 0.9, max_gain: 20 };
-  }
+  } else out = pcm.slice(a, b);
   return { pcm: out, processing, start: a / rate, end: b / rate };
 }
 // This describes the existing chunked listening transform; it does not alter

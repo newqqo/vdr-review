@@ -18,17 +18,21 @@ function coreError(key, params = {}) {
 }
 const HASH = /^[0-9a-f]{64}$/i, CHANNEL = /^[ACMV][1-9][0-9]?$/;
 const MAX_PROJECT_BYTES = 64 * 1024 * 1024;
-const FORBIDDEN = new Set(['__proto__', 'constructor', 'prototype']);
-const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+const own = Object.hasOwn;
 function fail(key, params) { throw coreError(key, params); }
-function record(value, label) {
+function recordKeys(value, label) {
   if (!value || typeof value !== 'object' || Array.isArray(value) ||
       (Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null)) fail('validation.format', { label });
-  for (const k of Object.keys(value)) if (FORBIDDEN.has(k)) fail('validation.unsafe', { label });
+  const keys = Object.keys(value);
+  for (const k of keys) if (k === '__proto__' || k === 'constructor' || k === 'prototype') fail('validation.unsafe', { label });
+  return keys;
+}
+function record(value, label) {
+  recordKeys(value, label);
   return value;
 }
 function string(value, label, max) {
-  if (typeof value !== 'string' || value.length > max || /\u0000/.test(value)) fail('validation.text', { label });
+  if (typeof value !== 'string' || value.length > max || value.includes('\u0000')) fail('validation.text', { label });
   return value;
 }
 function finite(value, label) { if (!Number.isFinite(value)) fail('validation.number', { label }); return value; }
@@ -49,7 +53,7 @@ function isoTime(value) {
   return new Date(t).toISOString();
 }
 // Copy only JSON-safe values; avoid invoking getters/toJSON or retaining caller-owned objects.
-function jsonCopy(value, depth, { skipState = false, sourceCopies } = {}) {
+function jsonCopy(value, depth, { skipState = false, sourceCopies, sourceRefs } = {}) {
   if (depth > 20) fail('project.tooDeep');
   if (value === null || typeof value === 'boolean') return value;
   if (typeof value === 'string') return string(value, label('label.projectField'), 2000000);
@@ -58,19 +62,33 @@ function jsonCopy(value, depth, { skipState = false, sourceCopies } = {}) {
     if (value.length > 200000) fail('project.listTooLong');
     return value.map(v => jsonCopy(v, depth + 1));
   }
-  record(value, label('label.projectField'));
-  const out = {};
-  for (const key of Object.keys(value)) {
+  const keys = recordKeys(value, label('label.projectField')), out = {};
+  for (const key of keys) {
     const descriptor = Object.getOwnPropertyDescriptor(value, key);
     if (!descriptor || !own(descriptor, 'value')) fail('project.dynamicField');
     if (skipState && key === 'state') continue;
     const item = descriptor.value;
-    if (key === 'srt_source' && sourceCopies && item && typeof item === 'object') {
+    // Primitive fields dominate cue validation. Keep the depth and value
+    // checks, including for unknown extension fields, before copying.
+    if (item === undefined) continue;
+    // A v5 reference is validated as a JSON field at this point, then
+    // resolved after the shared table has been checked. Adding the source
+    // last preserves the expanded cue's key order without deleting a key
+    // from every copy (which costs more on subsequent reads as well).
+    if (sourceRefs && key === 'srt_source_ref') {
+      sourceRefs.set(out, jsonCopy(item, depth + 1));
+      continue;
+    }
+    if (depth < 20 && (item === null || typeof item === 'boolean' || Number.isFinite(item) ||
+        (typeof item === 'string' && item.length <= 2000000 && !item.includes('\u0000')))) {
+      out[key] = item;
+    } else if (key === 'srt_source' && sourceCopies && item && typeof item === 'object') {
       // A single SRT import shares its receipt across all cues. Validate and
       // copy once per project, never sharing mutable data with the caller.
-      if (!sourceCopies.has(item)) sourceCopies.set(item, jsonCopy(item, depth + 1));
-      out[key] = sourceCopies.get(item);
-    } else if (item !== undefined) out[key] = jsonCopy(item, depth + 1);
+      let copy = sourceCopies.get(item);
+      if (copy === undefined) sourceCopies.set(item, copy = jsonCopy(item, depth + 1));
+      out[key] = copy;
+    } else out[key] = jsonCopy(item, depth + 1);
   }
   return out;
 }
@@ -113,7 +131,7 @@ function validateImport(data, recordingId, options) {
   if (legacy && own(data, 'recording_id') && (!HASH.test(data.recording_id || '') || data.recording_id.toLowerCase() !== expected)) fail('project.legacySourceMismatch');
   const t0 = isoTime(data.t0_utc);
   const source = record(data.state, label('label.channels')), state = {}, ids = new Set();
-  const sourceCopies = new WeakMap();
+  const sourceCopies = new WeakMap(), sourceRefs = new Map();
   let maxId = 0, count = 0;
   for (const ch of Object.keys(source)) {
     if (!CHANNEL.test(ch)) fail('project.channel', { channel: ch });
@@ -134,7 +152,7 @@ function validateImport(data, recordingId, options) {
       if (own(c, 'ovl') && c.ovl !== undefined && typeof c.ovl !== 'boolean') fail('project.overlapFlag');
       if (own(c, 'repOf') && c.repOf !== undefined) positiveId(c.repOf, label('label.repetitionId'));
       if (own(c, 'timing_review')) validateTimingReview(c.timing_review, c);
-      return jsonCopy(c, 0, { sourceCopies });
+      return jsonCopy(c, 0, { sourceCopies, sourceRefs });
     });
   }
   if (own(data, 'uid')) positiveId(data.uid, label('label.nextCueId'));
@@ -156,13 +174,16 @@ function validateImport(data, recordingId, options) {
   const sources = out.srt_sources;
   if (sources !== undefined && !Array.isArray(sources)) fail('validation.format', { label: label('label.projectField') });
   for (const item of sources || []) record(item, label('label.projectField'));
-  for (const cues of Object.values(state)) for (const cue of cues) {
-    if (!own(cue, 'srt_source_ref')) continue;
-    const ref = cue.srt_source_ref;
-    if (own(cue, 'srt_source') || !Number.isSafeInteger(ref) || ref < 0 || !sources?.[ref])
-      fail('validation.format', { label: label('label.projectField') });
-    cue.srt_source = sources[ref];
-    delete cue.srt_source_ref;
+  if (sourceRefs.size || ids.size !== count) {
+    // Keep the original error order, including holes in caller-provided
+    // arrays (map skips those but the reference check must reject them).
+    for (const cues of Object.values(state)) for (const cue of cues) {
+      const ref = sourceRefs.get(cue);
+      if (cue && ref === undefined) continue;
+      if (own(cue, 'srt_source') || !Number.isSafeInteger(ref) || ref < 0 || !sources?.[ref])
+        fail('validation.format', { label: label('label.projectField') });
+      cue.srt_source = sources[ref];
+    }
   }
   delete out.srt_sources;
   out.version = 4; out.recording_id = expected; out.t0_utc = t0; out.state = state;
@@ -222,9 +243,17 @@ function signatureForMerge() {
       .map(k => JSON.stringify(k) + ':' + stable(value[k])).join(',') + '}';
     return JSON.stringify(value);
   };
+  // Consecutive subtitles usually have the same layout. Emit primitive
+  // fields and numeric ranges in sorted key order in a single JSON pass.
+  // Preserve recursive, order-independent comparison for extension data.
+  let order = [], sorted;
   return cue => {
+    const keys = Object.keys(cue);
+    if (!sameOrder(order, keys)) { order = keys; sorted = keys.slice().sort(); }
     const fields = {};
-    for (const [k, value] of Object.entries(cue)) {
+    let simple = true;
+    for (const k of sorted) {
+      const value = cue[k];
       if (k === 'id') continue;
       if (k === 'srt_source' && value && typeof value === 'object') {
         if (!byObject.has(value)) {
@@ -234,9 +263,14 @@ function signatureForMerge() {
         }
         // validateImport has expanded all top-level refs before this comparison.
         fields.srt_source_ref = byObject.get(value);
-      } else fields[k] = k === 'start' || k === 'end' ? cueTick(value) : value;
+      } else if (k === 'start' || k === 'end') fields[k] = cueTick(value);
+      else {
+        if (value && typeof value === 'object' &&
+            !(Array.isArray(value) && value.length === 2 && Number.isFinite(value[0]) && Number.isFinite(value[1]))) simple = false;
+        fields[k] = value;
+      }
     }
-    return stable(fields);
+    return simple ? JSON.stringify(fields) : stable(fields);
   };
 }
 function mergeProjects(current, incoming) {
@@ -247,13 +281,28 @@ function mergeProjects(current, incoming) {
   // The validated base is independent of current. Only channel arrays change during the merge.
   const state = Object.fromEntries(Object.entries(base.state).map(([ch, cues]) => [ch, cues.slice()]));
   const project = { ...base, state }, idMap = {}, duplicates = [], conflicts = [], added = [];
-  const signatures = new Map(), nodes = new Map(), dependants = new Map(), ready = [];
+  const starts = new Map(), nodes = new Map(), dependants = new Map(), ready = [];
   const cueSignature = signatureForMerge();
+  // A duplicate requires the same channel and rounded start. Store the
+  // first cue directly. Only build complete keys for possible matches.
+  function match(channel, cue) {
+    let byStart = starts.get(channel);
+    if (!byStart) starts.set(channel, byStart = new Map());
+    const tick = cueTick(cue.start), first = byStart.get(tick);
+    if (!first) { byStart.set(tick, cue); return; }
+    let group = first;
+    if (!(first instanceof Map)) {
+      group = new Map([[cueSignature(first), first]]);
+      byStart.set(tick, group);
+    }
+    const signature = cueSignature(cue), other = group.get(signature);
+    if (!other) group.set(signature, cue);
+    return other;
+  }
   let nextId = base.uid, existingCount = 0;
   for (const [ch, cues] of Object.entries(base.state)) for (const cue of cues) {
     existingCount++;
-    const key = ch + '|' + cueSignature(cue);
-    if (!signatures.has(key)) signatures.set(key, cue.id);
+    match(ch, cue);
   }
   for (const [ch, cues] of Object.entries(other.state)) {
     if (!own(project.state, ch)) project.state[ch] = [];
@@ -277,15 +326,15 @@ function mergeProjects(current, incoming) {
         || Math.abs(shifted.start) > 3155760000 || Math.abs(shifted.end) > 3155760000)
       fail('project.mergedTime');
     if (own(cue, 'repOf')) shifted.repOf = idMap[cue.repOf];
-    const key = ch + '|' + cueSignature(shifted);
-    if (signatures.has(key)) {
-      idMap[cue.id] = signatures.get(key);
+    const previous = match(ch, shifted);
+    if (previous) {
+      idMap[cue.id] = previous.id;
       duplicates.push({ channel: ch, incomingId: cue.id, currentId: idMap[cue.id] });
     } else {
       if (nextId >= Number.MAX_SAFE_INTEGER) fail('project.idLimit');
       if (existingCount + added.length >= 200000) fail('project.tooManyCues');
       shifted.id = nextId++; idMap[cue.id] = shifted.id;
-      signatures.set(key, shifted.id); project.state[ch].push(shifted);
+      project.state[ch].push(shifted);
       added.push({ channel: ch, cue: shifted, sourceIncomingId: cue.id });
     }
     for (const child of dependants.get(cue.id) || []) ready.push(child);
@@ -342,6 +391,31 @@ function mergeProjects(current, incoming) {
     conflicts, duplicates, idMap, timeShiftSeconds };
 }
 const STREAM_THRESHOLD = 16 * 1024 * 1024;
+// Yield a whole task (not just a microtask) for input and cancellation.
+// Repeated zero-delay timers can otherwise add a timer tick per record.
+function yieldTask() {
+  if (root.scheduler?.yield) return root.scheduler.yield();
+  if (typeof MessageChannel === 'undefined') return new Promise(resolve => setTimeout(resolve, 0));
+  return new Promise(resolve => {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => { port1.close(); port2.close(); resolve(); };
+    port2.postMessage(null);
+  });
+}
+// A group of concurrent index readers can otherwise keep restarting from
+// resolved cache promises without ever allowing a paint. Share one pending
+// yield between the readers and sample the clock only every few hundred rows.
+function createYieldPoint() {
+  let remaining = 512, due = performance.now() + 8, waiting;
+  return () => {
+    if (waiting) return waiting;
+    if (--remaining > 0) return;
+    remaining = 512;
+    if (performance.now() < due) return;
+    waiting = yieldTask().then(() => { waiting = null; due = performance.now() + 8; });
+    return waiting;
+  };
+}
 async function readBlobChunks(blob, onBlock, check) {
   const reader = blob.stream().getReader();
   let pending = 0, total = 0;
@@ -355,7 +429,7 @@ async function readBlobChunks(blob, onBlock, check) {
       if (pending >= 1024 * 1024) {
         pending = 0;
         if (check) await check();
-        else await new Promise(resolve => setTimeout(resolve, 0));
+        else await yieldTask();
       }
     }
   } catch (error) {
@@ -364,6 +438,70 @@ async function readBlobChunks(blob, onBlock, check) {
   } finally { reader.releaseLock(); }
   if (total !== blob.size) fail('project.fileData');
 }
+// The primary comparison for both index keys is UTF-16 string order
+// on column zero. A common prefix length (in code units) partitions this
+// order exactly, even for nested paths, shorter names and unpaired
+// surrogates. Ties stay in the same group for the original stable sort.
+async function sortIndexRows(rows, compare) {
+  if (rows.length < 16384 || typeof rows[0][0] !== 'string') return rows.sort(compare);
+  const first = rows[0][0], cut = Math.max(first.lastIndexOf('/'), first.lastIndexOf('\\')) + 1;
+  // Native sort already handles long ordered runs well. Sampling chooses
+  // the algorithm only. Both paths always sort every row.
+  let ordered = true;
+  for (let i = 64; i < rows.length; i += 64) {
+    if (rows[i][0] < rows[i-64][0]) { ordered = false; break; }
+  }
+  if (!cut || ordered) return rows.sort(compare);
+  let due = performance.now() + 8;
+  const groups = new Map();
+  let last, group;
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    if (typeof row[0] !== 'string') return rows.sort(compare);
+    const key = row[0].slice(0, cut);
+    if (key !== last) {
+      group = groups.get(key);
+      if (!group) groups.set(key, group = []);
+      last = key;
+    }
+    group.push(row);
+    // Flat directories and nearly unique prefixes do not benefit.
+    if (group.length > 8192 || groups.size > 8192) return rows.sort(compare);
+    if (!(i & 2047) && performance.now() >= due) { await yieldTask(); due = performance.now() + 8; }
+  }
+  let pos = 0;
+  for (const key of [...groups.keys()].sort()) {
+    const block = groups.get(key);
+    if (block.length > 1) block.sort(compare);
+    for (const row of block) rows[pos++] = row;
+    if (performance.now() >= due) { await yieldTask(); due = performance.now() + 8; }
+  }
+  return rows;
+}
+
+// The folder key and recording identity end with a large array of
+// primitive rows. Encode complete rows at a time, keeping the exact JSON
+// separators, number rendering, escaping and UTF-8 of the one-shot form.
+async function encodeIndex(header, key, rows) {
+  const encoder = new TextEncoder();
+  const prefix = JSON.stringify({ ...header, [key]: [] }).slice(0, -2);
+  const parts = [encoder.encode(prefix)];
+  let due = performance.now() + 8;
+  for (let i = 0; i < rows.length; i += 2048) {
+    const group = JSON.stringify(rows.slice(i, i + 2048));
+    parts.push(encoder.encode((i ? ',' : '') + group.slice(1, -1)));
+    if (performance.now() >= due) {
+      await yieldTask();
+      due = performance.now() + 8;
+    }
+  }
+  parts.push(encoder.encode(']}'));
+  const bytes = new Uint8Array(parts.reduce((n, part) => n + part.length, 0));
+  let pos = 0;
+  for (const part of parts) { bytes.set(part, pos); pos += part.length; }
+  return bytes;
+}
+const HEX_BYTES = Array.from({ length: 256 }, (_, b) => b.toString(16).padStart(2, '0'));
 async function sha256(data) {
   if (!root.crypto || !root.crypto.subtle || typeof root.crypto.subtle.digest !== 'function') fail('project.shaUnavailable');
   // Large WAVs are hashed incrementally: never materialise a 4-hour Blob as one ArrayBuffer.
@@ -375,7 +513,10 @@ async function sha256(data) {
   const bytes = await bytesOf(data);
   const result = new Uint8Array(await root.crypto.subtle.digest('SHA-256', bytes));
   if (result.length !== 32) fail('project.shaFailed');
-  return Array.from(result, x => x.toString(16).padStart(2, '0')).join('');
+  if (typeof result.toHex === 'function') return result.toHex();
+  const value = new Array(result.length);
+  for (let i = 0; i < result.length; i++) value[i] = HEX_BYTES[result[i]];
+  return value.join('');
 }
 function safeDownloadName(value) {
   const name = typeof value === 'string' && value ? value : 'VDR案件主檔.vdr.json';
@@ -384,6 +525,7 @@ function safeDownloadName(value) {
 // Each readback has at most one parent. Walk chains iteratively to handle long projects.
 // The editor can recover older files without discarding the text or the ID of a missing parent.
 function checkRepetitions(state, repair = false) {
+  if (!Object.values(state).some(cues => cues.some(cue => cue.repOf))) return 0;
   const byId = new Map(), done = new Set();
   let count = 0;
   for (const cues of Object.values(state)) for (const cue of cues) byId.set(cue.id, cue);
@@ -408,7 +550,79 @@ function checkRepetitions(state, repair = false) {
   }
   return count;
 }
-function serializeProject(payload) {
+// Reuse only chunks taken from the last fully validated project, never
+// from the live editor. Every serialization validates the new project,
+// checks links and constructs the source table before using this cache.
+// Match ordered keys and values. Nested metadata other than a pair of
+// sample times deliberately takes the ordinary JSON.stringify path.
+const cueKeys = new Set(['id','start','end','text','orig','origNo','st','spk','ovl','repOf',
+  'srt_range','srt_source','srt_source_ref']);
+function sameOrder(a, b) {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+function sameRows(arr, at, saved) {
+  const names = Object.keys(saved[0]);
+  if (names.some(k => !cueKeys.has(k))) return false;
+  for (let i = 0; i < saved.length; i++) {
+    const a = arr[at + i], b = saved[i];
+    if (!a || typeof a !== 'object' || Array.isArray(a) || typeof a.toJSON === 'function' ||
+        a.id !== b.id || a.start !== b.start || a.end !== b.end || a.text !== b.text ||
+        a.spk !== b.spk || a.st !== b.st || a.orig !== b.orig || a.origNo !== b.origNo ||
+        a.ovl !== b.ovl || a.repOf !== b.repOf || a.srt_source !== b.srt_source ||
+        a.srt_source_ref !== b.srt_source_ref || !sameOrder(Object.keys(b), names) || !sameOrder(Object.keys(a), names)) return false;
+    const x = a.srt_range, y = b.srt_range;
+    if (x !== y && (!Array.isArray(x) || !Array.isArray(y) ||
+      x.length !== 2 || y.length !== 2 || x[0] !== y[0] || x[1] !== y[1] || typeof x.toJSON === 'function')) return false;
+  }
+  return true;
+}
+function createRecoveryWriter() {
+  let cache;
+  const clear = () => { cache = null; };
+  function stateText(state, commit) {
+    if (!commit && !cache) return JSON.stringify(state);
+    const next = commit && new Map(), step = 256;
+    let result = '{';
+    for (const [ch, arr] of Object.entries(state)) {
+      if (result.length > 1) result += ',';
+      result += JSON.stringify(ch) + ':[';
+      const previous = cache?.get(ch), keep = [];
+      for (let i = 0; i < arr.length; i += step) {
+        const prior = previous?.[i / step], n = Math.min(step, arr.length - i);
+        if (i) result += ',';
+        if (prior?.rows.length === n && sameRows(arr, i, prior.rows)) {
+          result += prior.text;
+          if (commit) keep.push(prior);
+        } else {
+          const rows = arr.slice(i, i + n), text = JSON.stringify(rows).slice(1, -1);
+          result += text;
+          if (commit) keep.push({ rows, text });
+        }
+      }
+      if (commit) next.set(ch, keep);
+      result += ']';
+    }
+    if (commit) cache = result.length <= 8 * 1024 * 1024 ? next : null;
+    return result + '}';
+  }
+  function write(data) {
+    const size = Object.values(data.state).reduce((n, arr) => n + arr.length, 0);
+    if (size < 1024 || size > 32768) { clear(); return JSON.stringify(data); }
+    // Already a validated, private JSON copy. Preserve the original position
+    // of state, including when uid or the shared source table follows it.
+    const fields = [];
+    for (const k of Object.keys(data)) {
+      const value = k === 'state' ? stateText(data.state, true) : JSON.stringify(data[k]);
+      if (value !== undefined) fields.push(JSON.stringify(k) + ':' + value);
+    }
+    return '{' + fields.join(',') + '}';
+  }
+  return { clear, stateText: state => stateText(state, false), serialize: data => serialize(data, write) };
+}
+function serializeProject(payload) { return serialize(payload, JSON.stringify); }
+function serialize(payload, stringify) {
   const data = createProject(payload);
   checkRepetitions(data.state);
   // Keep single-use descriptors inline. A repeated receipt can otherwise occupy most of a long case.
@@ -431,14 +645,18 @@ function serializeProject(payload) {
     if (entry.index === undefined) {
       entry.index = table.push(source) - 1;
       entry.first.srt_source_ref = entry.index;
-      delete entry.first.srt_source;
+      entry.first.srt_source = undefined;
     }
     cue.srt_source_ref = entry.index;
-    delete cue.srt_source;
+    // This is the private copy about to be stringified. Undefined object
+    // fields are omitted, preserving key order without deleting properties.
+    cue.srt_source = undefined;
   }
   if (table.length) { data.srt_sources = table; data.version = 5; }
-  const text = JSON.stringify(data);
-  if (new Blob([text]).size > MAX_PROJECT_BYTES) {
+  const text = stringify(data);
+  // A UTF-16 code unit contributes at most three UTF-8 bytes. Measure
+  // exact bytes only if the upper bound could cross the file size limit.
+  if (text.length * 3 > MAX_PROJECT_BYTES && new Blob([text]).size > MAX_PROJECT_BYTES) {
     const error = coreError('project.listTooLong');
     error.i18nKey = 'editor.projectTooLarge';
     throw error;
@@ -495,9 +713,46 @@ async function bytesOf(data) {
   }
   fail('project.fileData');
 }
+// Self-contained so that one copy of the very same implementation can run
+// in a private Blob worker as well as on the page.
+function makeChecksums() {
 const CRC_TABLE = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let i = 0; i < 8; i++) c = (c & 1) ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+// Lazy, fixed-size scratch space for streaming checksums. A synchronous
+// update copies the chaining words in and out, so interleaved streams are
+// independent. Small inputs and partial blocks keep the scalar path.
+let bulk;
+function checksumKernel() {
+  if (bulk !== undefined) return bulk;
+  try {
+    const encoded = /* wasm:base64 */ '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';
+    const code = typeof Uint8Array.fromBase64 === 'function' ? Uint8Array.fromBase64(encoded)
+      : typeof Buffer !== 'undefined' ? Buffer.from(encoded, 'base64')
+      : Uint8Array.from(atob(encoded), c => c.charCodeAt(0));
+    const { memory, sha256, crc32 } = new WebAssembly.Instance(new WebAssembly.Module(code)).exports;
+    const arena = memory.buffer, table = new Uint32Array(arena, 512, 16 * 256);
+    new Uint32Array(arena, 32, 64).set(SHA_K);
+    table.set(CRC_TABLE);
+    for (let k = 256; k < table.length; k++) {
+      const c = table[k - 256];
+      table[k] = CRC_TABLE[c & 255] ^ (c >>> 8);
+    }
+    bulk = { sha256, crc32, state: new Uint32Array(arena, 0, 8), input: new Uint8Array(arena, 16896) };
+  } catch (_) { bulk = null; }
+  return bulk;
+}
 function extendCrc32(c, bytes) {
-  for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 255] ^ (c >>> 8);
+  let i = 0;
+  const kernel = bytes.length >= 512 && bytes instanceof Uint8Array && checksumKernel();
+  if (kernel) {
+    const { input, crc32 } = kernel, end = bytes.length - bytes.length % 16;
+    while (i < end) {
+      const next = Math.min(end, i + input.length);
+      input.set(bytes.subarray(i, next));
+      c = crc32(input.byteOffset, input.byteOffset + next - i, c);
+      i = next;
+    }
+  }
+  for (; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 255] ^ (c >>> 8);
   return c;
 }
 function crc32(bytes) { return (extendCrc32(0xffffffff, bytes) ^ 0xffffffff) >>> 0; }
@@ -516,7 +771,18 @@ class Sha256 {
   update(bytes) {
     this.length+=bytes.length;let o=0;
     if(this.used){const n=Math.min(64-this.used,bytes.length);this.buf.set(bytes.subarray(0,n),this.used);this.used+=n;o=n;if(this.used===64){this.block(this.buf,0);this.used=0;}}
-    for(;o+64<=bytes.length;o+=64)this.block(bytes,o);
+    const kernel = bytes.length - o >= 512 && bytes instanceof Uint8Array && checksumKernel();
+    if (kernel) {
+      const { input, sha256, state } = kernel, end = bytes.length - (bytes.length - o) % 64;
+      state.set(this.h);
+      while (o < end) {
+        const next = Math.min(end, o + input.length);
+        input.set(bytes.subarray(o, next));
+        sha256(input.byteOffset, input.byteOffset + next - o);
+        o = next;
+      }
+      this.h.set(state);
+    } else for(;o+64<=bytes.length;o+=64)this.block(bytes,o);
     if(o<bytes.length){this.buf.set(bytes.subarray(o),0);this.used=bytes.length-o;}
     return this;
   }
@@ -527,28 +793,120 @@ class Sha256 {
     return Array.from(this.h,x=>x.toString(16).padStart(8,'0')).join('');
   }
 }
+return { Sha256, crc32, extendCrc32 };
+}
+const { Sha256, crc32, extendCrc32 } = makeChecksums();
+function createChecksums() {
+  const sha = new Sha256();
+  let crc = 0xffffffff;
+  return {
+    update(bytes) { sha.update(bytes); crc = extendCrc32(crc, bytes); },
+    finish() { return { hash: sha.hex(), crc: (crc ^ 0xffffffff) >>> 0, size: sha.length }; },
+    snapshot() {
+      const { h, buf, used, length } = sha;
+      return { state: { h, buf, used, length }, crc };
+    },
+    accept(result, size) {
+      const s = result?.state;
+      if (!s || s.length !== sha.length + size || s.used !== s.length % 64 ||
+          !(s.h instanceof Uint32Array) || s.h.length !== 8 ||
+          !(s.buf instanceof Uint8Array) || s.buf.length !== 64 ||
+          !Number.isInteger(result.crc) || result.crc !== (result.crc | 0)) return false;
+      sha.h = s.h; sha.buf = s.buf; sha.used = s.used; sha.length = s.length;
+      crc = result.crc;
+      return true;
+    }
+  };
+}
+
+function checksumWorker() {
+  const { Sha256, extendCrc32 } = makeChecksums();
+  self.onmessage = async ({ data }) => {
+    try {
+      const bytes = new Uint8Array(await data.part.arrayBuffer());
+      if (bytes.length !== data.part.size) throw Error();
+      const sha = Object.assign(new Sha256(), data.state);
+      sha.update(bytes);
+      const { h, buf, used, length } = sha;
+      self.postMessage({ state: { h, buf, used, length }, crc: extendCrc32(data.crc, bytes) });
+    } catch (_) { self.postMessage(null); }
+  };
+}
+function startChecksumWorker() {
+  if (typeof Worker === 'undefined') return null;
+  let url;
+  try {
+    url = URL.createObjectURL(new Blob([makeChecksums.toString(), '\n(', checksumWorker.toString(), ')();'], { type: 'text/javascript' }));
+    return new Worker(url);
+  } catch (_) { return null; }
+  finally { if (url) URL.revokeObjectURL(url); }
+}
 // Only immutable Blobs built here can reuse a checksum. Never accept a digest
 // from entry metadata, a filename, a caller-supplied File or a project import.
 const wavChecksums = new WeakMap();
-function createWavBuilder() {
-  const sha = new Sha256(), parts = [];
-  let crc = 0xffffffff, finished = false;
+function createWavBuilder({ background = false } = {}) {
+  const checksums = createChecksums(), parts = [];
+  let finished = false, pending = null, failure = null, worker, abandon;
+  function stopWorker() {
+    if (worker) worker.terminate();
+    worker = null;
+  }
+  function close() {
+    finished = true;
+    abandon?.();
+    abandon = null;
+    stopWorker();
+    parts.length = 0;
+  }
+  // Only one chunk can be in flight. Send an immutable Blob and keep the
+  // previous complete hash state here until the worker acknowledges it.
+  // Even a failed worker midway through a WAV only costs one chunk to retry.
+  async function submit(part) {
+    const result = await new Promise(resolve => {
+      worker.onmessage = e => resolve(e.data);
+      worker.onerror = worker.onmessageerror = e => {
+        e?.preventDefault?.();
+        stopWorker();
+        resolve(null);
+      };
+      try { worker.postMessage({ ...checksums.snapshot(), part }); }
+      catch (_) { resolve(null); }
+    });
+    if (finished) return;
+    // A duplicate, damaged or incomplete reply does not advance either hash.
+    if (!checksums.accept(result, part.size)) {
+      stopWorker();
+      const bytes = await bytesOf(part);
+      if (!finished) checksums.update(bytes);
+    }
+  }
   return {
     append(view) {
-      if (finished || !ArrayBuffer.isView(view)) fail('project.fileData');
+      if (failure) throw failure;
+      if (finished || pending || !ArrayBuffer.isView(view)) fail('project.fileData');
       const bytes = new Uint8Array(view.buffer, view.byteOffset, view.byteLength);
       // Snapshot the exact range before the decoder can reuse its PCM buffer.
-      parts.push(new Blob([bytes]));
-      sha.update(bytes);
-      crc = extendCrc32(crc, bytes);
+      const part = new Blob([bytes]);
+      parts.push(part);
+      if (!background || bytes.length < 65536) return checksums.update(bytes);
+      if (worker === undefined) worker = startChecksumWorker();
+      if (!worker) return checksums.update(bytes);
+      // Cancel can arrive while a failed worker's Blob is being read back.
+      const cancelled = new Promise(resolve => { abandon = resolve; });
+      pending = Promise.race([submit(part), cancelled])
+        .catch(error => { failure = error; })
+        .finally(() => { abandon = pending = null; });
+      return pending;
     },
+    close,
     finish() {
-      if (finished) fail('project.fileData');
-      finished = true;
+      if (failure) throw failure;
+      if (finished || pending) fail('project.fileData');
       const blob = new Blob(parts, { type: 'audio/wav' });
-      parts.length = 0;
-      const hash = sha.hex();
-      wavChecksums.set(blob, { crc: (crc ^ 0xffffffff) >>> 0, hash });
+      close();
+      const { hash, crc, size } = checksums.finish();
+      if (size !== blob.size) fail('project.fileData');
+      wavChecksums.set(blob, { crc, hash });
       return { blob, hash };
     }
   };
@@ -645,7 +1003,7 @@ async function zipEntries(entries) {
   v.setUint32(12, centralSize, true); v.setUint32(16, offset, true);
   return new Blob([...locals, ...central, end], { type: 'application/zip' });
 }
-const api = { validateImport, createProject, migrateLegacyV2, mergeProjects, saveProject, serializeProject, checkRepetitions,
-  MAX_PROJECT_BYTES, sha256, withChecksums, zipEntries, crc32, Sha256, createWavBuilder };
+const api = { validateImport, createProject, migrateLegacyV2, mergeProjects, saveProject, serializeProject, createRecoveryWriter, checkRepetitions,
+  MAX_PROJECT_BYTES, sha256, withChecksums, zipEntries, crc32, Sha256, createChecksums, createWavBuilder, yieldTask, createYieldPoint, sortIndexRows, encodeIndex };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.VDRProject = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -177,3 +177,115 @@ console.log(JSON.stringify({start:E.waveWindow(0,60,600),end:E.waveWindow(599,60
 """)
     assert result == {"start": [0, 60], "end": [540, 600], "short": [0, 20],
                       "left": 98, "middle": 102, "right": 106}
+
+
+def test_sorted_gap_and_activity_windows_match_arbitrary_lists_including_endpoints():
+    setup = """
+ctx.VHF={A1:Array.from({length:120},(_,i)=>[5*i,5*i+2])};
+const holes=Array.from({length:1200},(_,i)=>[.5*i,.5*i+.12]);
+ctx.gaps=()=>holes;
+for(let i=0;i<known.A1.length;i+=3)known.A1[i]=1;
+"""
+    run = r"""
+(async()=>{
+ const log=[];
+ for(const s of [0,30,55.25,70,315,530.1,599.99,25]){
+  audioTime=s;audioEvent('timeupdate');await settle();
+  log.push(JSON.parse(JSON.stringify([$('edstrip').dataset,$('vhfseg').dataset,$('vhfseg').innerHTML,
+    row('A1').dataset,range()])));
+ }
+ console.log(JSON.stringify(log));
+})();
+"""
+    linear = in_multitrack(run, setup)
+    assert in_multitrack(run, setup + "ctx.orderedIntervals=true;") == linear
+    assert all(int(frame[1]["gaps"]) and int(frame[1]["total"]) for frame in linear)
+
+
+def test_hours_long_dropouts_keep_every_visible_hatch_at_its_original_coordinate():
+    result = in_multitrack(r"""
+(async()=>{
+ const strip=$('edstrip'),g=strip.getContext();g.canvas=strip;
+ const assert=require('node:assert/strict');
+ const [start,end]=holes[0];let count=0;
+ for(const t of [start-30,start,start+.5,start+29.99999,start+30.4,start+32.8,
+                 start+35+1e-8,start+35-1e-8,90000.125,end-.5,end,end+30]){
+  strip.operations.length=0;audioTime=t;audioEvent('timeupdate');
+  const W=strip.width,H=strip.height,a=t-30,b=t+30,X=s=>(s-a)/(b-a)*W;
+  const wanted=[];
+  if(start<=b&&end>=a)for(let x=X(start)-H;x<X(end);x+=12){
+   if(x+H>=-4&&x<=W+4)wanted.push([x,H]);
+  }
+  const lines=strip.operations.filter(o=>o.method==='moveTo').map(o=>o.args);
+  assert.deepEqual(lines,wanted);count+=lines.length;
+ }
+ console.log(JSON.stringify(count));
+})();
+""", "const holes=[[18000.12345,194400.6789]];ctx.dur=216000;ctx.gaps=()=>holes;")
+    assert 0 < result < 2000
+
+
+def test_unchanged_waveform_reuse_preserves_the_complete_paint_sequence():
+    # Treat a full-size opaque copy as replay of the original draw operations.
+    # Check every frame against the same actions with no backing canvas.
+    setup = r"""
+const crypto=require('node:crypto');
+const holes=[[8,17]],frames=[];
+let copies=0,offset=0;
+ctx.gaps=ch=>ch==='A1'?holes:[];
+ctx.ofs=()=>offset;
+for(const ch of ctx.channels){
+ known[ch].fill(1,0,180);
+ for(let k=0;k<2400;k++)ctx.ENV[ch][k]=k&255;
+}
+Element.prototype.getContext=function(){
+ if(this.graphics)return this.graphics;
+ const el=this;
+ const g={canvas:useCache?el:null,globalAlpha:1,measureText:()=>({width:90}),
+  clearRect(){el.ops=[];this.globalAlpha=1},
+  fillRect(...args){el.ops.push(['rect',this.fillStyle,this.globalAlpha,...args])},
+  fillText(...args){el.ops.push(['text',this.font,this.fillStyle,...args])},
+  drawImage(from,x,y,...extra){
+   if(x||y||extra.length||el.width!==from.width||el.height!==from.height)throw Error('resampling');
+   if(el.dataset.channel)copies++;
+   el.ops=from.ops.slice();
+  }};
+ for(const name of ['save','restore','beginPath','rect','clip','moveTo','lineTo','stroke','strokeRect']){
+  g[name]=(...args)=>el.ops.push([name,...args]);
+ }
+ return this.graphics=g;
+};
+"""
+    actions = r"""
+(async()=>{
+ function capture(){
+  frames.push(rows().map(r=>[r.dataset,r.children[1].dataset,r.children[1].ops]).map(data=>
+   crypto.createHash('sha256').update(JSON.stringify(data)).digest('hex')));
+ }
+ await settle();capture();
+ for(let t=1;t<=6;t++){au.currentTime=t;capture();}
+ ctx.ENV.A1[0]++;known.A3[239]=1;editor.refreshMedia();capture();
+ holes[0][1]=12;offset=5.4;editor.refreshMedia();capture();
+ ctx.ENV.A1=ctx.ENV.A1.slice(0,107);known.A1=known.A1.slice(0,200);editor.refreshMedia();capture();
+ canvas('A3').clientWidth=501;listeners.resize();capture();
+ editor.state().A1.push({...cue,start:6,end:9});selectCue(1);capture();
+ editor.state().A1[0].end=10;editor.refreshMedia();capture();
+ au.currentTime=9;capture();label('A2').onclick();capture();
+ const sizes=rows().map(r=>[r.children[1].clientWidth,r.children[1].clientHeight]);
+ for(const r of rows())r.children[1].clientWidth=r.children[1].clientHeight=0;
+ editor.refreshMedia();capture();
+ const before=copies;
+ au.currentTime=12;capture();
+ const folded=copies-before;
+ ctx.ENV.A1[4]++;known.A2[121]=1;editor.refreshMedia();capture();
+ rows().forEach((r,i)=>{[r.children[1].clientWidth,r.children[1].clientHeight]=sizes[i]});
+ $('waveDetails').open=true;$('waveDetails').events.toggle();capture();
+ au.currentTime=400;await settle();capture();
+ console.log(JSON.stringify({frames,copies,folded,channels:rows().length}));
+})();
+"""
+    cold = in_multitrack(actions, 'const useCache=false;\n' + setup)
+    warm = in_multitrack(actions, 'const useCache=true;\n' + setup)
+    assert cold['copies'] == 0 and warm['copies'] > 40
+    assert cold['folded'] == 0 and warm['folded'] == warm['channels']
+    assert warm['frames'] == cold['frames']

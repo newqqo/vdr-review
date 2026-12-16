@@ -113,6 +113,31 @@ console.log(JSON.stringify({{processing:r.processing,unchanged,different,peak,n:
     assert (result["start"], result["end"]) == (.1, .3)
 
 
+def test_enhancement_keeps_float_feedback_and_exact_samples_across_blocks():
+    result = run_node("""
+const assert=require('node:assert/strict');
+const D=require('$DSP');
+let input=913,checked=0;
+for(const rate of [8000,14000,22050,44100]){
+ for(const n of [1,5,6,7,8192-6,8192-5,8192,16384+7]){
+  const pcm=Int16Array.from({length:n+6},()=>(input=(Math.imul(input,1664525)+1013904223)|0)>>16);
+  if(n>16000)pcm.fill(0,4,n-81);
+  const signal=pcm.subarray(3,n+3),plain=Array.from(signal);
+  // Ordinary arrays use four scalar passes, independently of the SIMD pipeline.
+  assert.deepEqual(D.voiceBand(signal,rate),D.voiceBand(plain,rate));
+  const actual=M.clipPCM(pcm,rate,3/rate,(n+3)/rate,true);
+  const expected=M.clipPCM(plain,rate,0,n/rate,true);
+  assert.deepEqual(actual.pcm,expected.pcm);
+  assert.equal(actual.processing.gain,expected.processing.gain);
+  assert.deepEqual(Array.from(signal),plain);
+  checked++;
+ }
+}
+console.log(JSON.stringify(checked));
+""".replace("$DSP", SRC + "/dsp.js"))
+    assert result == 32
+
+
 def test_clip_clamps_edges_and_rejects_empty_or_invalid_ranges():
     result = run_node("""
 const source=Int16Array.from([0,1,2,3]);

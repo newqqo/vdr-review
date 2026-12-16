@@ -208,3 +208,28 @@ def test_clip_verification_checks_pcm_length_and_output_digest(tmp_path):
     write_clip(manifest, wav[:-1] + b"\x01")
     with pytest.raises(AssertionError):
         inspect_clip(archive, 1)
+
+
+def test_parallel_analysis_does_not_relax_serial_export_or_playback_bounds():
+    safe = {"cacheBytes": 1000, "peakCacheBytes": 2000, "maxCacheBytes": 32 * 1024 * 1024,
+            "maxReadSeconds": 60, "peakActiveDecoders": 1}
+    replay = {**safe, "replayBytes": 50, "peakReplayBytes": 100, "maxReplayBytes": 80 * 1024 * 1024}
+    assert_bounded(replay)
+    for field, value in (("replayBytes", -1), ("peakReplayBytes", 49), ("maxReplayBytes", 90 * 1024 * 1024)):
+        with pytest.raises(AssertionError):
+            assert_bounded({**replay, field: value})
+    parallel = {**safe, "decoderLimit": 4, "peakActiveDecoders": 4, "peakRangeDecoders": 1, "peakWaveDecoders": 3}
+    page = SimpleNamespace(evaluate=lambda _: (12, ["mp2", "speex"]))
+    assert_bounded(parallel, page=page)
+    with pytest.raises(AssertionError):
+        assert_bounded(parallel)
+    for limit in (0, 2, 5, None, 3.5):
+        with pytest.raises(AssertionError):
+            assert_bounded({**parallel, "decoderLimit": limit, "peakActiveDecoders": 3}, page=page)
+    for hardware in [(3, ["g726"]), (12, ["aac"]), (12, ["vorbis"]), (12, [])]:
+        with pytest.raises(AssertionError):
+            assert_bounded(parallel, page=SimpleNamespace(evaluate=lambda _: hardware))
+    for field, value in (("peakRangeDecoders", 2), ("peakWaveDecoders", 4),
+                         ("peakActiveDecoders", 5), ("peakActiveDecoders", 0), ("peakRangeDecoders", None)):
+        with pytest.raises(AssertionError):
+            assert_bounded({**parallel, field: value}, page=page)
