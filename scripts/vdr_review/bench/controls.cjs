@@ -24,6 +24,7 @@ module.exports=function controls(epoch,counts){
       this.tagName=tag.toUpperCase();this.value='';this.className='';this.dataset={};this.attributes={};this.children=[];this.events={};
       const cls=()=>new Set(this.className.split(' ').filter(Boolean));
       this.classList={toggle:(c,on)=>{const set=cls();if(on??!set.has(c))set.add(c);else set.delete(c);this.className=[...set].join(' ')},contains:s=>cls().has(s)};
+      this.classList.add=(...names)=>names.forEach(name=>this.classList.toggle(name,true));
       this.style={setProperty(){},set height(h){layoutDirty=true}};
       this.clientWidth=640;this.scrollTop=0;this.clientHeight=80;
     }

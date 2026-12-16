@@ -507,6 +507,10 @@ def run(html: Path, executable: str, out: Path) -> dict:
         label, vhf = (page.locator("#ch option").nth(k).get_attribute("title") for k in (0, 1))
         assert "A1（MIC 1–3" in label and "MIC 1 Synthetic console；MIC 2 Synthetic table；MIC 3 未啟用" in label, label
         assert "C1（VHF 1–3" in vhf and "VHF 1 VHF-1；VHF 2 未啟用；VHF 3 未啟用" in vhf, vhf
+        for tool in ("wave", "event", "radar", "conning"):
+            assert not page.locator(f"#{tool}Details").evaluate("e=>e.open")
+        page.locator("#waveDetails > summary").click()
+        page.locator("#radarDetails > summary").click()
         wave = page.locator(".wave-label").first
         assert wave.locator(".wave-place").inner_text().startswith("MIC 1 Synthetic console") and "A1（MIC 1–3）" in wave.inner_text(), wave.inner_text()
         # Without navigation data the ship-state strip still shows its fields, with no values.
@@ -616,6 +620,7 @@ def run(html: Path, executable: str, out: Path) -> dict:
         assert page.locator("#ch option").count() == 2
         # JRC screens follow playback: at the start only the radar image exists; 1.5 s in, the ECDIS one too.
         assert page.locator("#radarDetails").is_visible() and page.locator("#radarGrid figure").count() == 2
+        assert page.locator("#radarDetails").evaluate("e=>e.open"), "remember radar across recordings"
         assert page.locator("#radarGrid figcaption").all_inner_texts() == ["雷達 1（X 波段） No.1 · Xband.1", "ECDIS 2 No.4 · ECDIS.2"], page.locator("#radarGrid figcaption").all_inner_texts()
         page.wait_for_function("document.querySelector('#radarGrid img:not([hidden])')?.naturalWidth === 64", timeout=30000)
         states = page.locator("#radarGrid .radar-state").all_inner_texts()
@@ -632,6 +637,7 @@ def run(html: Path, executable: str, out: Path) -> dict:
         page.wait_for_function("document.querySelectorAll('#radarGrid img:not([hidden])').length === 2")
         # JCY-1900 settings name the inputs and sensors; RPM and PRC are conning rows, the door and AIS text are events.
         assert "MIC 1 Centre console；MIC 2 未啟用" in page.locator("#ch option").first.get_attribute("title"), page.locator("#ch option").first.get_attribute("title")
+        page.locator("#conningDetails > summary").click()
         page.wait_for_function("document.getElementById('conningList').innerText.includes('109.9 rpm')", timeout=30000)
         conning = page.locator("#conningList").inner_text()
         assert "主機轉速" in conning and "推進指令" in conning and "轉速 110.3 rpm" in conning, conning
@@ -639,7 +645,8 @@ def run(html: Path, executable: str, out: Path) -> dict:
         page.wait_for_function("document.getElementById('shipNow').innerText.includes('123.4°')", timeout=30000)
         ship = page.locator("#shipNow").inner_text()
         assert "HDG 123.4°" in ship and "主機轉速 109.9 rpm" in ship and "作動中警報 1" in ship, ship
-        # One event sequence, open under the waveform: alerts, doors, AIS text, by time; types can be filtered.
+        # Switch from conning to the event sequence. Alerts, doors, AIS text, by time; types can be filtered.
+        page.locator("#eventDetails > summary").click()
         assert page.locator("#eventDetails").evaluate("n => n.open")
         events = page.locator("#eventList").inner_text()
         assert "021_Hold_hatch" in events and "AIS:external DGNSS in use" in events and "文字訊息" in events and "SYNTHETIC alarm" in events, events
@@ -654,6 +661,8 @@ def run(html: Path, executable: str, out: Path) -> dict:
         page.locator("#eventList input[data-g='door']").uncheck()
         assert "021_Hold_hatch" not in page.locator("#eventList").inner_text()
         page.locator("#eventList input[data-g='door']").check()
+        page.locator("#eventDetails > summary").click()
+        assert not page.locator("#eventDetails").evaluate("n => n.open")
         page.locator("#shipNow .alerts").click()
         assert page.locator("#eventDetails").evaluate("n => n.open")
         page.locator("#streamDetails").evaluate("n => { n.open = true; }")
@@ -666,6 +675,7 @@ def run(html: Path, executable: str, out: Path) -> dict:
         assert "雷達／ECDIS 畫面（2 個來源）" in streams and "雷達 1（X 波段）（D1・Xband.1）1 張" in streams and "ECDIS 2（D4・ECDIS.2）1 張" in streams, streams
         page.locator("#radarDetails").screenshot(path=str(out / "03_jrc_screens.png"))
         result["jrc_screens"] = 2
+        page.locator("#eventDetails > summary").click()
         page.locator("#edcompose").fill("SYNTHETIC AAC")
         page.locator("#edcompose").press("Enter")
         # The typed sentence joins the event sequence; the CSV export follows the current filter.

@@ -164,6 +164,7 @@ def exercise(browser, html: Path, source: Path) -> None:
         # Retrying in the same tab must start a fresh verification and add
         # exactly one history row, even after all three unsuccessful attempts.
         page.evaluate("window.restoreRead()")
+        reveal_control(page, "#exportWhole")
         with page.expect_download() as ready:
             page.locator("#exportWhole").click()
         assert ready.value.failure() is None

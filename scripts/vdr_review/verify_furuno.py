@@ -148,6 +148,9 @@ def verify_corrected_window(page, t0: int) -> dict:
         page.wait_for_function("!__vdrReview.player.seeking")
         return round(page.evaluate("__vdrReview.W0 + __vdrReview.player.currentTime * 1000") - t0)
 
+    page.locator("#digitalDetails > summary").click()
+    page.locator("#digitalDetails .tool-pin").click()
+    page.locator("#rawDetails > summary").click()
     seek(page, t0 + 65000)
     assert page.locator("#digitalNow button").count() == 2
     assert page.locator("#rawBody button.etime").count() > 0
@@ -219,6 +222,7 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         result["navigation"] = [page.locator(s).text_content() for s in ("#vsog", "#vhdg")]
         assert "8.0" in result["navigation"][0] and "45.0" in result["navigation"][1], result["navigation"]
         assert page.locator("#radarDetails").is_visible() and page.locator("#digitalDetails").is_visible()
+        page.locator("#radarDetails > summary").click()
         page.locator("#radarTabs [data-k='all']").click()
         # 20 s in: radar 1 shows its first frame (4.25 s), radar 2 its "No Input" frame (block end, 15 s).
         seek(page, t0 + 20000)
@@ -283,6 +287,7 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         page.locator("#navigationPane").screenshot(path=str(out / "synthetic-radar-digital.png"))
         # Conning data follows playback: 20 s in, manual steering and half ahead answered; 50 s in, autopilot and full ahead.
         # The two telegraphs (two sources, as on twin-screw ships) get a row each.
+        page.locator("#conningDetails > summary").click()
         seek(page, t0 + 20000)
         page.wait_for_function("document.querySelector('#conningList').innerText.includes('手動')", timeout=30000)
         rows_at_20 = dict(zip(page.locator("#conningList > div.k").all_inner_texts(), page.locator("#conningList > div:not(.k)").all_inner_texts()))
@@ -306,9 +311,10 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         page.wait_for_function("document.querySelector('#rawBody').innerText.includes('沒有含「zzz」的句子')", timeout=30000)
         page.locator("#rawFilter").fill("")
         page.wait_for_function("document.querySelectorAll('#rawBody > tr[data-k]').length === 5", timeout=30000)
-        page.locator("#rawDetails").screenshot(path=str(out / "synthetic-raw.png"))
+        page.locator("#rawDetails .tool-window").screenshot(path=str(out / "synthetic-raw.png"))
         result["raw_sources"] = 5
         assert page.locator("#conningDetails").is_visible(), "conning panel hidden"
+        page.locator("#conningDetails > summary").click()
         assert rows_at_20 == {"舵角": "右 5.0°", "舵令": "右 4.0°（駕駛台）", "操舵模式": "手動",
                               "車鐘（d5）": "指令 —／回應 停車・備車（S/B）（駕駛台）",
                               "車鐘（d9・主機 1）": "指令 海上全速前進（機旁）／回應 半速前進・海上航行（F/A）（駕駛台）",
@@ -318,6 +324,7 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         text_at_50 = page.locator("#conningList").inner_text()
         assert "自動（定向） · 設定航向 45.0°" in text_at_50 and "回應 全速前進・海上航行（F/A）" in text_at_50, text_at_50
         result["conning_rows"] = len(rows_at_20)
+        page.locator("#conningDetails .tool-window").screenshot(path=str(out / "synthetic-conning.png"))
         # Event sequence: alert and event changes in time order, with the VDR's own alert log, plus the 4 digital input changes.
         page.locator("#eventDetails").evaluate("n => { n.open = true; }")
         assert page.locator("#eventCount").inner_text() == "（16 筆）", page.locator("#eventCount").inner_text()
@@ -339,8 +346,7 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         assert abs(page.evaluate("(__vdrReview.W0 + __vdrReview.player.currentTime * 1000)") - (t0 + 44600)) < 2, "jump to the telegraph change"
         result["event_rows"] = len(events)
         page.locator("#eventList input[data-g='digital']").check()
-        page.locator("#conningDetails").screenshot(path=str(out / "synthetic-conning.png"))
-        page.locator("#eventDetails").screenshot(path=str(out / "synthetic-events.png"))
+        page.locator("#eventDetails .tool-window").screenshot(path=str(out / "synthetic-events.png"))
         page.locator("#streamDetails").evaluate("n => { n.open = true; }")
         streams = page.locator("#streamList").inner_text()
         for text in ("序列埠 1", "Synthetic GPS｜SYNTHETIC SYN-SER1", "GPRMC 90", "船位、對地航速／航向", "網路感測器 5", "AGRSA 90",
@@ -351,19 +357,23 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         assert FX.HIDDEN not in page.content(), "vessel identity shown"
         result["stream_rows"] = page.locator("#streamList table.streams tbody tr").count()
         assert result["stream_rows"] == 6, result["stream_rows"]   # c1, c2, d5, d7, d9 with data; c3 configured, silent
-        page.locator("#streamDetails").screenshot(path=str(out / "synthetic-stream-list.png"))
+        page.locator("#streamDetails .tool-window").screenshot(path=str(out / "synthetic-stream-list.png"))
         page.locator("#uiLanguage").select_option("en")
         english = page.locator("#streamList").inner_text()
         assert "LAN sensor 5" in english and "Listed only, not decoded" in english and "Digital inputs (3 active" in english, english[:300]
         assert page.locator("#radarCap_radar0_0").inner_text().startswith("Radar 1") and "received by the VDR" in page.locator("#radarState_radar0_0").inner_text()
+        page.locator("#digitalDetails > summary").click()
         assert "3 digital inputs have records" in page.locator("#digitalList").inner_text()
         assert page.locator("#digitalList tr.cur").count() == 1, "highlight kept after a language switch"
+        assert "State at the playback position" in page.locator("#digitalList").inner_text()
+        page.locator("#conningDetails > summary").click()
         conning_en = page.locator("#conningList").inner_text()
+        page.locator("#rawDetails > summary").click()
         # Still at the telegraph change clicked above (44.6 s): the answer-back already reads full ahead, steering still manual.
         assert "Raw sentences" in page.locator("#rawDetails summary").inner_text() and "Sentence (as received)" in page.locator("#rawList").inner_text()
-        assert "State at the playback position" in page.locator("#digitalList").inner_text()
         assert "Rudder angle" in conning_en and "Manual" in conning_en and "answer Full ahead, Full away (F/A) (bridge)" in conning_en, conning_en
-        assert "Event sequence" in page.locator("#eventDetails summary").inner_text() and "Manual → Autopilot (heading)" in page.locator("#eventList").inner_text()
+        page.locator("#eventDetails > summary").click()
+        assert "Event sequence" in page.locator("#eventDetails .tool-heading").inner_text() and "Manual → Autopilot (heading)" in page.locator("#eventList").inner_text()
         assert page.locator("#eventList tr.cur").count() == 1, "event highlight kept after a language switch"
         page.locator("#uiLanguage").select_option("zh-TW")
         visibility = result["radar_visibility"] = verify_radar_visibility(page, t0)
@@ -464,6 +474,7 @@ def synthetic_split(browser, html: Path, out: Path) -> dict:
         seek(page, t0 + 6000)
         result["navigation"] = [page.locator(s).text_content() for s in ("#vsog", "#vhdg")]
         assert "8.0" in result["navigation"][0] and "45.0" in result["navigation"][1], result["navigation"]
+        page.locator("#radarDetails > summary").click()
         page.locator("#radarTabs [data-k='all']").click()
         seek(page, t0 + 30000)
         units = radar_ready(page, 2)
@@ -559,6 +570,8 @@ def real(browser, html: Path, source: Path) -> dict:
         d = diagnostic(page)
         seek(page, page.evaluate("__vdrReview.W0") + d["duration"] * 500)
         page.wait_for_timeout(500)
+        if page.locator("#radarDetails").is_visible():
+            page.locator("#radarDetails").evaluate("e=>{e.open=true}")
         units = page.evaluate(RADAR_JS)
         if units:
             units = radar_ready(page, len(units))

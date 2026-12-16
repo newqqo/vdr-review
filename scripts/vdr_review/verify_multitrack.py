@@ -153,6 +153,11 @@ def load(page, source: Path, expected: int) -> dict:
                or "載入失敗" in page.locator("#loadmsg").inner_text(), "multitrack load")
     assert page.locator("#mainpane").is_visible(), page.locator("#loadmsg").inner_text()
     page.wait_for_function("window.__vdrReview && !__vdrReview.player.seeking && __vdrReview.player.readyState>0")
+    # A fresh workbench reserves its full height for the map. Open the real
+    # waveform control before measuring track alignment or switching channels.
+    if not page.locator("#waveDetails").evaluate("e=>e.open"):
+        assert not page.locator("#edwaves").is_visible()
+        page.locator("#waveDetails > summary").click()
     early = tracks(page)
     analyzed = wait_waves(page, expected)
     assert diagnostic(page)["paused"], "Wave analysis must not require playback"

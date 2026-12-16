@@ -690,7 +690,9 @@ for(const change of [
 def test_transcript_panel_fits_the_window_and_has_a_compact_view():
     html = (ROOT / "scripts/vdr_review/src/app.html").read_text(encoding="utf-8")
     # The typing box must stay on screen on a 768-pixel-high laptop: the list shrinks, not the page.
-    assert "#edpanel{max-height:calc(100vh - 108px)}" in html and "#edpanel>#edlist{flex:1 1 auto" in html
+    assert ".reviewing main{height:100dvh}" in html and "#edpanel>#edlist{flex:1 0 140px" in html
+    assert ".workbench{display:grid;flex:1 1 0" in html
+    assert "queuePanelFit" not in (ROOT / "scripts/vdr_review/src/app.js").read_text(encoding="utf-8")
     assert 'id="edcompact"' in html and "#edlist.compact .er" in html
     assert '<canvas id="seekmap"' in html
 

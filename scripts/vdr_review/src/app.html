@@ -3,47 +3,113 @@
 <title data-i18n="app.title">VDR 核聽工具</title>
 <style>/*LEAFLET_CSS*/</style>
 <style>
-:root{--bg:#f7f8f6;--fg:#1d2b2f;--mut:#5b6b6f;--grid:#d9e0de;--acc:#277a7b}
-body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 "Noto Sans TC","Microsoft JhengHei",sans-serif}
-main{max-width:1920px;margin:0 auto;padding:10px 14px}
-h1{font-size:19px;margin:2px 0}.note{color:var(--mut);font-size:12.5px}
-.app-header{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}.app-header select{max-width:190px}.app-tools{display:flex;gap:10px;align-items:center;flex-wrap:wrap}#updatePanel{margin:4px 0}#updatePanel[hidden]{display:none}
+:root{--bg:#edf2f5;--fg:#172f41;--mut:#506879;--grid:#d1dde4;--acc:#087975;--navy:#132f43;--pale:#e2f4f1;--line:#b8cbd4;--gap:12px;--paper:#fff;--soft:#f5f9fa}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 "Segoe UI","Microsoft JhengHei","Yu Gothic UI",sans-serif;accent-color:var(--acc)}
+main,#mainpane,.app-header,#loadpane,#workbench,#workbench :where(aside,details,summary,textarea,.tool-window,.sheet),button,select,input,canvas{box-sizing:border-box}
+[hidden]{display:none!important}
+button,select,input,textarea{color:inherit;font:inherit}
+button,select,input:not([type=range],[type=checkbox],[type=radio]){border:1px solid var(--line);border-radius:5px;background:white;padding:4px 8px}
+button,summary,select,input:is([type=range],[type=checkbox]){cursor:pointer}
+button:hover:not(:disabled),summary:hover{color:#065f61;background:#e7f4f3}
+button:disabled{cursor:default;opacity:.62}
+:focus-visible{outline:3px solid #c87011;outline-offset:1px}
+summary{list-style:none}summary::-webkit-details-marker{display:none}
+summary::before{content:"";display:inline-block;width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);margin:0 8px 2px 1px}
+details[open]>summary::before{transform:rotate(45deg)}
+.icon{display:inline-block;flex:none;width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle}
+.note{color:var(--mut);font-size:12.5px}
+.app-header,.brand,.sessionbar,.app-tools,.layout-actions,#viewMode,.app-header :is(button,summary){display:flex;align-items:center;gap:6px}
+.app-header{min-height:50px;background:var(--navy);color:white;padding:7px 18px;gap:14px;flex-wrap:wrap;font-size:13px}
+.brand{gap:9px}.brand .icon{color:#6be1cf;width:28px;height:28px;stroke-width:1.6}
+h1{font-size:18px;margin:0;letter-spacing:.02em}
+.app-header :is(button,select,summary){font-size:13px;border:1px solid transparent;background:transparent;color:#d4e5ef;min-height:30px;padding:3px 8px;border-radius:5px}
+.app-header select{background:#203e53;border-color:#476275;color:#fff;max-width:160px}
+.app-header select option{background:white;color:var(--fg)}
+.app-header :is(button:not(:disabled),summary):hover,.app-header details[open]>summary{color:white;background:#305368}
+.app-header :focus-visible{outline-color:#ffbc67}
+.app-header summary::before{display:none}
+.sessionbar{border-left:1px solid #456071;padding-left:14px;gap:12px;flex:1;min-width:130px}
+#sessioninfo{min-width:0;max-width:460px;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;color:#d4e5ef}
+#changeSource{color:#95e1dc;white-space:nowrap}
+.layout-actions{margin-left:auto}
+#viewMode{background:#0b2233;border-radius:6px;padding:3px;gap:0}
+#viewMode button{padding:2px 11px;min-height:26px}
+#viewMode button[aria-pressed=true]{color:var(--navy);background:#d7f6ee;font-weight:600}
+.app-tools{margin-left:auto;gap:6px}
+.reviewing .app-tools{border-left:1px solid #456071;padding-left:10px;margin-left:0}
+body:not(.reviewing) :is(.layout-actions,.sessionbar){display:none}
+#layoutNotice{position:fixed;top:58px;left:50%;transform:translateX(-50%);background:var(--navy);color:white;padding:7px 14px;border-radius:6px;max-width:85vw;z-index:1200;box-shadow:0 3px 10px #132f432b}
+#about{position:relative}
+#about>div{position:absolute;z-index:1100;top:calc(100% + 6px);right:0;padding:8px 20px;background:white;width:min(620px,calc(100vw - 70px));max-height:72dvh;overflow:auto;overscroll-behavior:contain;box-shadow:0 10px 40px #102b4440;border:1px solid var(--grid);border-radius:8px;color:var(--fg)}
+#updatePanel{margin:0;padding:6px 18px;background:white;border-bottom:1px solid var(--grid)}
+#loadpane{max-width:1060px;margin:clamp(16px,5vh,72px) auto;padding:0 26px;border-radius:10px;box-shadow:0 8px 30px #1f405006;overflow-wrap:anywhere}
+.start-title{display:flex;align-items:baseline;gap:6px 20px;flex-wrap:wrap;padding:18px 0 12px}
+.start-title h2{font-size:21px;margin:0}
+.start-title span{color:var(--mut);font-size:13px}
+#loadpane .step{margin:0;padding:14px 0;border-top:1px solid var(--grid);gap:12px}
+.step>div{min-width:0}.step .num{font:600 14px/26px Consolas,monospace;width:26px;height:26px;background:var(--pale);color:#006764}
+.step .set{margin:7px 0}
+#loadpane .step:last-child{padding-bottom:20px}
+#loadpane .go{margin-top:14px}
+#loadpane summary{width:fit-content;padding:2px 0}
+#loadpane :is(.bigbtn,.btn2){font-size:14px;border-radius:6px}
+#loadpane :is(.bigbtn,.go):hover:not(:disabled),.go:hover:not(:disabled){background:#075f5d;color:white}
+#loadpane .sum{max-height:32vh;overflow:auto}
+#loadpane .progress{height:5px}
+#loadpane .chartpick{margin-top:6px}
+@media(min-width:850px){
+ .step:has(#fcsv)>.num+div{display:grid;grid-template-columns:minmax(180px,30%) 1fr;align-items:start;gap:14px}
+ #loadpane .step .chartpick{margin:0}
+}
+
+/* Playback and the current ship state stay above both independent scroll areas. */
+.reviewing main,#mainpane{display:flex;flex-direction:column}
+.reviewing main{height:100dvh}
+#mainpane{flex:1;min-height:0;padding:0 var(--gap) var(--gap)}
+#playbackBar{position:sticky;top:0;z-index:900;background:white;flex:none;margin:0 calc(-1 * var(--gap)) 10px;padding:9px 18px 0;border-bottom:1px solid var(--grid);font-size:14px}
+#playbackBar .bar{margin:0;gap:6px 10px}
+#playbackBar .clock{font-size:22px;line-height:1}
+#playbackBar .go{font-size:15px;padding:6px 18px;min-width:92px}
+#playbackBar input[type=range]{display:block;width:100%;margin:5px 0 0;padding:0}
+#ch{max-width:min(21vw,320px)}
+#edrate{font-variant-numeric:tabular-nums;background:var(--soft)}
+.clock-pair{margin-left:6px}
+#playelapsed{font:13px Consolas,monospace;letter-spacing:.01em}
+#playstatus{flex:1 1 80px;min-width:0;max-height:3em;overflow:auto;overflow-wrap:anywhere}
+#playstatus:empty,#mapstatus:empty,#tilest:empty{display:none}
+#playbackBar .jump-time{margin-left:auto;display:flex;gap:4px}
+#go{min-width:0;width:175px}
+#playbackBar .step-buttons{gap:0}
+#playbackBar .step-buttons button{padding:4px 10px;background:var(--soft);border-radius:0;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
+#playbackBar .step-buttons button:hover{background:var(--pale)}
+#playbackBar .step-buttons button+button{border-left:0}
+#playbackBar .step-buttons button:first-child{border-radius:5px 0 0 5px}
+#playbackBar .step-buttons button:last-child{border-radius:0 5px 5px 0}
+#seekmap{display:block;width:100%;height:20px;cursor:pointer}
+#playbackBar #shipNow{gap:2px 20px;margin-top:2px;padding:4px 0 5px;align-items:baseline}
+#shipNow .k{margin-right:3px}
+#archiveNotice,#exportJob,#dataalert,#tcpanel{align-self:flex-start;margin:0 0 7px;overflow-wrap:anywhere}
+#dataalert{border-color:#dbbd8b;color:#8d5000;background:#fff9ef;text-align:left}
+#tcpanel{align-self:stretch}
+#archiveNotice{background:#fff;border:1px solid var(--grid);border-radius:6px;padding:4px 8px}
+
+/* Shared controls, cue states, waveforms and dialogs */
 .bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:8px 0}
 .clock{font:600 24px/1 ui-monospace,Consolas,monospace}
 .vals span{display:inline-block;min-width:150px;font:14px ui-monospace,Consolas,monospace}
 #dist{font-weight:700;color:#b03a2e}
-#map{height:470px;border:1px solid var(--grid);border-radius:6px}
 #cv{width:100%;height:300px;background:#fff;border:1px solid var(--grid);border-radius:6px;cursor:crosshair;margin-top:8px}
-audio{width:100%}button,select,input{font:inherit;padding:3px 9px}
 #events{width:100%;height:110px;font:13px ui-monospace,Consolas,monospace;box-sizing:border-box}
-.wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(480px,1.15fr);gap:14px;align-items:start}
-#playbackBar{position:sticky;top:0;z-index:900;background:#fff;border:1px solid var(--grid);border-radius:8px;padding:7px 12px;margin:8px 0 12px;box-shadow:0 2px 8px #1838320a}
-#playbackBar .bar{margin:0;gap:6px 9px}#playbackBar .clock{font-size:21px}#playbackBar .go{font-size:14px;padding:5px 16px}
-#playbackBar input[type=range]{display:block;width:100%;margin:7px 0 1px}#playbackBar .jump-time{margin-left:auto}
-.sessionbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}#sessioninfo{display:block;max-width:420px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#mapstatus:empty,#tilest:empty{display:none}
-#navigationPane{min-width:0}#navigationPane #map{height:clamp(240px,42vh,480px);position:relative;isolation:isolate;z-index:0}#mapstatus{margin:5px 0;font-size:12px;color:var(--mut)}
 .leaflet-control-layers-toggle{background-image:none!important;width:auto!important;height:auto!important;padding:3px 9px;line-height:24px;font-size:13px;text-align:center}.leaflet-control-layers-toggle:empty::after{content:'☰'}
-.secondary{margin:8px 0;padding:8px 10px;border:1px solid var(--grid);border-radius:6px;background:#fff}.secondary>summary{font-size:13px;cursor:pointer;color:var(--mut)}.secondary[open]>summary{margin-bottom:7px}
-#transcriptionFlow{margin-top:12px}#transcriptionFlow>summary{cursor:pointer;font-weight:600}#transcriptionFlow[open]>summary{margin-bottom:8px}
-button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid #277a7b;outline-offset:3px}
-#edpanel{max-height:calc(100vh - 108px)}#edpanel>*{flex:none}#edpanel>#edlist{flex:1 1 auto;height:auto;min-height:140px}#seekmap{display:block;width:100%;height:20px;cursor:pointer}#edlist.compact .er{display:grid;grid-template-columns:max-content minmax(0,1fr);column-gap:8px;align-items:start;padding:2px 6px;margin:3px 0}#edlist.compact .ehd{flex-wrap:nowrap;margin:0;padding-top:3px}#edlist.compact .elt{display:none}#edlist.compact .er .tx{font-size:15px;line-height:1.45;padding:1px 4px}#edlist.compact .eorig{grid-column:2}
-@media (max-width:1000px){.wrap{grid-template-columns:1fr}#navigationPane #map{height:32vh;min-height:220px}#edpanel{position:relative!important;top:0!important;max-height:none}#edpanel>#edlist{height:360px;flex:none}#playbackBar .jump-time{margin-left:0}}
-@media (max-width:600px){main{padding:7px}.card{padding:10px}.clock{font-size:18px}#playbackBar .jump-time{display:none}#playbackBar .clock{font-size:18px}#sessioninfo{max-width:85vw}}
 .card{background:#fff;border:1px solid var(--grid);border-radius:8px;padding:12px 16px;margin:10px 0}
-.card h2{font-size:16px;margin:0 0 6px}.step{display:grid;grid-template-columns:28px 1fr;gap:8px;margin:10px 0}
+.card h2{font-size:16px;margin:0 0 6px}.step{display:grid;grid-template-columns:28px minmax(0,1fr);gap:8px;margin:10px 0}
 .num{width:24px;height:24px;border-radius:50%;background:var(--acc);color:#fff;text-align:center;font-weight:700;line-height:24px}
 .sum{font:13px ui-monospace,Consolas,monospace;white-space:pre-wrap;background:#f3f6f5;border-radius:6px;padding:6px 10px;margin-top:6px}
 .err{color:#c92a2a}.ok{color:#2f9e44}
 .progress{height:8px;background:#e6ecea;border-radius:4px;overflow:hidden;margin-top:6px}.progress div{height:8px;background:var(--acc);width:0}
 .go{background:var(--acc);color:#fff;border:0;border-radius:6px;padding:6px 18px;font-weight:700;cursor:pointer}.go:disabled{background:#9fb5b3}
 .set{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;font-size:13.5px}.set input[type=number]{width:62px}
-#edpanel{position:sticky;top:100px;display:flex;flex-direction:column;background:#fff;border:1px solid var(--grid);border-radius:8px;min-width:0}
-.edhead{flex:none;padding:6px 10px;border-bottom:1px solid var(--grid);border-radius:8px 8px 0 0;background:#fbfcfb}
-.edfoot{flex:none;padding:8px 10px;border-top:1px solid var(--grid);background:#fbfcfb}.edfoot #edcomposer{margin-top:0}.edfoot #deliveryOptions{margin:6px 0 0}
-.edtitle{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}.edtitle h2{font-size:16px;margin:0}
-.ed-actions{display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin-left:auto}#edsave{display:block;flex-basis:100%;font-size:12px}#reviewOptions{margin:4px 0}#reviewOptions>summary{font-size:12px}
 #edprog{font:13px ui-monospace,Consolas,monospace;color:var(--mut)}
-.prog{height:4px;background:#e6ecea;border-radius:2px;margin:4px 0 4px}#edbar{height:4px;background:#2f9e44;border-radius:2px;width:0}
 .erow{display:flex;flex-wrap:wrap;gap:5px;align-items:center;margin:3px 0}
 .erow input,.erow select{font-size:13px;padding:2px 6px;border:1px solid var(--grid);border-radius:5px;background:#fff}
 #edq{flex:1;min-width:120px}
@@ -52,9 +118,6 @@ button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visi
 #spkadd{font-size:13px;padding:1px 8px;border:1px dashed var(--grid);border-radius:999px}
 #edstrip{width:100%;height:46px;border:1px solid var(--grid);border-radius:6px;cursor:pointer;background:#f1f4f3;margin-top:4px}
 #vhfseg{flex-wrap:nowrap;overflow-x:auto;padding:3px 0;gap:5px;font-size:12px}#vhfseg>*{flex-shrink:0}#vhfseg .activity-scope{font-size:11.5px;color:var(--mut)}
-#edcomposer{border:1px solid #a9ceca;background:#f1f8f6;border-radius:7px;padding:6px 8px;margin-top:6px}#edcomposer .erow{margin:0 0 4px}#edcomposeTime{font:12px ui-monospace,Consolas,monospace;color:var(--mut)}
-#edcompose{display:block;width:100%;box-sizing:border-box;resize:vertical;min-height:54px;max-height:160px;border:1px solid var(--grid);border-radius:5px;padding:5px 7px;font:15px/1.5 "Noto Sans TC","Microsoft JhengHei",sans-serif;background:#fff}#edcomposeAdd{margin-left:auto}
-#waveDetails{margin-top:8px;border:1px solid var(--grid);border-radius:6px;background:#f6f8f7;padding:5px 7px}#waveDetails>summary{font-size:13px;font-weight:600;cursor:pointer}#waveDetails[open]>summary{margin-bottom:4px}
 #edwaves{min-width:0;overflow:hidden}
 .wave-toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:6px;font-size:12px;margin-bottom:4px}.wave-toolbar select{font-size:12px;padding:1px 4px}
 #edwaveStatus{font-size:11.5px;color:var(--mut)}#edwaveStatus.err{color:#b42318}
@@ -71,9 +134,6 @@ button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visi
 #tlabel{font:12px ui-monospace,Consolas,monospace;color:var(--mut);margin-right:4px}
 #edtool .stb.on{color:#fff;font-weight:700}#edtool .stb[data-st="0"].on{background:#8a9a97}#edtool .stb[data-st="1"].on{background:#2f9e44}#edtool .stb[data-st="2"].on{background:#e8a317}#edtool .stb[data-st="3"].on{background:#c92a2a}
 details.files summary{cursor:pointer;color:var(--mut);font-size:13px}details.files .erow button{font-size:12.5px}
-#edlist{overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;flex:none;height:clamp(320px,calc(100vh - 430px),700px);min-height:320px;box-sizing:border-box;padding:6px 10px 20px}
-@media(max-width:1000px){#edlist{height:clamp(360px,55vh,640px)}}
-@media(max-height:600px){#edpanel{position:relative;top:0;max-height:none}#edlist{height:360px}#edpanel>#edlist{flex:none;height:360px}}
 .er{border:1px solid #e3e9e7;border-left:5px solid var(--c,#b8c2c0);border-radius:6px;padding:4px 8px 6px;margin:6px 0;background:#fff;transition:background .15s}
 .er:hover{border-color:#cdd8d5}.er.cur{background:#f0f7f5}.er.act{outline:2px solid var(--acc);outline-offset:1px}.er.ovl{background-image:linear-gradient(90deg,#eef4ff,#fff 60%)}
 .er.is-playing{background:#d9f1ec;background-image:none;border-color:#0d7468;box-shadow:inset 0 0 0 1px #0d7468}.er.is-playing .tx{color:#103e37}
@@ -88,25 +148,17 @@ details.files summary{cursor:pointer;color:var(--mut);font-size:13px}details.fil
 .er .tx{width:100%;box-sizing:border-box;border:1px solid transparent;border-radius:5px;padding:3px 6px;font:17px/1.6 "Noto Sans TC","Microsoft JhengHei",sans-serif;resize:none;overflow:hidden;background:transparent}
 .er .tx:hover{border-color:#e3e9e7}.er .tx:focus{border-color:var(--acc);background:#fff;outline:none}
 .eorig{font-size:12px;color:#8a9a97;padding:0 6px}.empty{color:var(--mut);padding:20px;text-align:center}
-.keys{font-size:12px;color:var(--mut);padding:5px 12px;border-top:1px solid var(--grid);background:#fbfcfb}
 kbd{border:1px solid #cdd8d5;border-bottom-width:2px;border-radius:3px;padding:0 4px;font-size:11px;background:#fff}
 .tc{border:1px solid #e8a317;background:#fff8e6;color:#8a5a00;border-radius:999px;padding:0 10px;font-size:13px;cursor:pointer}.tc.ok{border-color:#2f9e44;background:#ebf8ee;color:#22753a}
 #tcpanel{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13.5px;background:#fff8e6;border:1px solid #f0d9a0;border-radius:6px;padding:6px 10px;margin:4px 0}#tcpanel[hidden]{display:none}#tcgps{flex-basis:100%}
-#radarGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px}.radar-unit{margin:0;min-width:0}.radar-unit figcaption{font-size:13px}.radar-unit img{display:block;width:100%;aspect-ratio:16/10;object-fit:contain;background:#0e1a1d;border-radius:4px;cursor:zoom-in}.radar-unit img[hidden]{display:none}.radar-state{min-height:1.4em}
+#radarGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px}.radar-unit{margin:0;min-width:0}.radar-unit figcaption{font-size:13px}.radar-unit img{display:block;width:100%;max-height:48dvh;aspect-ratio:16/10;object-fit:contain;background:#0e1a1d;border-radius:4px;cursor:zoom-in}.radar-unit img[hidden]{display:none}.radar-state{min-height:1.4em}
 #archiveNotice[hidden],#radarBig[hidden],#exportCancel[hidden],#exportJob:has(#exportstatus:empty):has(#exportCancel[hidden]){display:none}
 #radarClockLabel{margin:4px 0 8px}#radarClockLabel:not([hidden]){display:block}
 .step-buttons,.page-steps{display:inline-flex;align-items:center;gap:5px}.page-steps{margin:5px 0;flex-wrap:wrap}
-@media(max-width:600px){
- #playbackBar .step-buttons button{padding:4px 8px}
- #playbackBar label:has(#ch){min-width:0;flex:1}#ch{max-width:70%}
- .workbench>#edpanel{grid-row:1}.workbench>#navigationPane{grid-row:2;min-width:0}
- #playbackBar #shipNow{max-height:4.8em;overflow:auto}
- #radarGrid{grid-template-columns:minmax(0,1fr)}
-}
 #radarDialog{max-width:96vw;max-height:96vh;padding:8px;border:1px solid var(--grid);border-radius:8px}#radarDialog::backdrop{background:#000a}#radarBig{display:block;max-width:calc(96vw - 24px);max-height:calc(96vh - 80px);object-fit:contain;margin:0 auto}
-#conningList{display:grid;grid-template-columns:max-content 1fr;gap:2px 14px;font-size:13.5px;margin:2px 0 4px}#conningList .k{color:var(--mut)}#eventList{font-size:13px;overflow-x:auto}table.events td:nth-child(2),table.events td:nth-child(3){white-space:nowrap}.seqbar{margin:0 0 6px;gap:4px 6px}.seqchip{font-size:12px;padding:1px 8px}.seqchip input{margin:0 2px 0 0;vertical-align:-1px}.seqwrap{position:relative;max-height:min(55vh,520px);overflow:auto;border:1px solid #eef1f0;border-radius:4px}.seqwrap thead th{position:sticky;top:0;background:#fff;z-index:1}table.events tr.g-cue td:nth-child(4){color:#1d4f91}.shipnow{display:flex;flex-wrap:wrap;gap:1px 14px;margin-top:5px;padding-top:4px;border-top:1px solid var(--grid);font-size:12px;line-height:1.55}.shipnow:empty{display:none}.shipnow .sn{white-space:nowrap}.shipnow .k{color:var(--mut)}.shipnow b{font:600 13px ui-monospace,Consolas,monospace;color:var(--fg)}.shipnow button.sn{border:0;background:transparent;padding:0;cursor:pointer;font:inherit}.shipnow button.sn:hover .k{text-decoration:underline}.shipnow .alerts.on b{color:#c92a2a}.maprow.side{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;align-items:start}.maprow.side>#radarDetails{margin:0}.maprow.side .radar-unit img{aspect-ratio:5/4}@media (max-width:1499px){.maprow.side{display:block}.maprow.side>#radarDetails{margin:8px 0}}.radar-tabs{display:flex;flex-wrap:wrap;gap:4px;margin:0 0 6px}.radar-tabs[hidden]{display:none}.radar-tabs button{font-size:12px;padding:1px 9px;border:1px solid var(--grid);border-radius:999px;background:#fff;cursor:pointer}.radar-tabs button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#fff}details.info{margin-top:4px}details.info>summary{font-size:12px;color:var(--mut);cursor:pointer;list-style:none}details.info>summary::-webkit-details-marker{display:none}#digitalList{font-size:13px;overflow-x:auto}table.digital tr.cur{background:#e3f2ef}table.digital .etime,table.rawtable .etime{white-space:nowrap}#digitalList h3{font-size:13.5px;margin:6px 0 2px}#rawList{font-size:13px;overflow-x:auto}#rawList .raw{font-family:ui-monospace,Consolas,monospace;word-break:break-all}table.rawtable td:nth-child(3){max-width:none}#rawList .rawtoggle{border:0;background:none;padding:0 2px;cursor:pointer;font-size:13px}#rawList tr.rawctx ul{list-style:none;margin:0;padding:0}#rawList tr.rawctx li{padding:1px 0;display:flex;gap:6px;align-items:baseline}#rawList tr.rawctx li .raw{flex:1}#rawList li.cur{background:#e3f2ef}.rawfilter{margin:4px 0;width:min(320px,100%)}
+#conningList{display:grid;grid-template-columns:max-content 1fr;gap:2px 14px;font-size:13.5px;margin:2px 0 4px}#conningList .k{color:var(--mut)}#eventList{font-size:13px;overflow-x:auto}table.events td:nth-child(2),table.events td:nth-child(3){white-space:nowrap}.seqbar{margin:0 0 6px;gap:4px 6px}.seqchip{font-size:12px;padding:1px 8px}.seqchip input{margin:0 2px 0 0;vertical-align:-1px}.seqwrap{position:relative;max-height:min(55vh,520px);overflow:auto;border:1px solid #eef1f0;border-radius:4px}.seqwrap thead th{position:sticky;top:0;background:#fff;z-index:1}table.events tr.g-cue td:nth-child(4){color:#1d4f91}.shipnow{display:flex;flex-wrap:wrap;gap:1px 14px;margin-top:5px;padding-top:4px;border-top:1px solid var(--grid);font-size:12px;line-height:1.55}.shipnow:empty{display:none}.shipnow .sn{white-space:nowrap}.shipnow .k{color:var(--mut)}.shipnow b{font:600 13px ui-monospace,Consolas,monospace;color:var(--fg)}.shipnow button.sn{border:0;background:transparent;padding:0;cursor:pointer;font:inherit}.shipnow button.sn:hover .k{text-decoration:underline}.shipnow .alerts.on b{color:#c92a2a}.radar-tabs{display:flex;flex-wrap:wrap;gap:4px;margin:0 0 6px}.radar-tabs[hidden]{display:none}.radar-tabs button{font-size:12px;padding:1px 9px;border:1px solid var(--grid);border-radius:999px;background:#fff;cursor:pointer}.radar-tabs button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#fff}details.info{margin-top:4px}details.info>summary{font-size:12px;color:var(--mut);cursor:pointer;list-style:none}details.info>summary::-webkit-details-marker{display:none}#digitalList{font-size:13px;overflow-x:auto}table.digital tr.cur{background:#e3f2ef}table.digital .etime,table.rawtable .etime{white-space:nowrap}#digitalList h3{font-size:13.5px;margin:6px 0 2px}#rawList{font-size:13px;overflow-x:auto}#rawList .raw{font-family:ui-monospace,Consolas,monospace;word-break:break-all}table.rawtable td:nth-child(3){max-width:none}#rawList .rawtoggle{border:0;background:none;padding:0 2px;cursor:pointer;font-size:13px}#rawList tr.rawctx ul{list-style:none;margin:0;padding:0}#rawList tr.rawctx li{padding:1px 0;display:flex;gap:6px;align-items:baseline}#rawList tr.rawctx li .raw{flex:1}#rawList li.cur{background:#e3f2ef}.rawfilter{margin:4px 0;width:min(320px,100%)}
 #datast{font-size:13.5px;margin:4px 0}#streamList{font-size:13px;margin:4px 0;overflow-x:auto}#streamList h3{font-size:13.5px;margin:10px 0 2px}#streamList p,#streamList ul{margin:2px 0}table.streams{border-collapse:collapse}table.streams th,table.streams td{text-align:left;vertical-align:top;padding:2px 8px;border-bottom:1px solid #e3e3e3}table.streams td:nth-child(3){max-width:520px}#datast .chip{margin:0 2px}.warn{color:#b35c00}
-details#about{margin-top:18px}details#about pre{max-height:240px;overflow:auto;background:#f3f6f5;padding:8px;font-size:11.5px;white-space:pre-wrap}
+details#about pre{max-height:240px;overflow:auto;background:#f3f6f5;padding:8px;font-size:11.5px;white-space:pre-wrap}
 .bigbtn{display:inline-block;background:var(--acc);color:#fff;border:0;border-radius:8px;padding:8px 18px;font-size:inherit;font-weight:700;cursor:pointer;margin:6px 10px 4px 0}.bigbtn:hover{background:var(--acc);filter:brightness(1.08)}
 .chartpick{margin-top:8px}.btn2{display:inline-block;border:1px solid var(--acc);color:var(--acc);border-radius:8px;padding:5px 14px;font-size:inherit;cursor:pointer;margin:6px 10px 4px 0;background:#fff}.bigbtn:disabled,.btn2:disabled{opacity:.6;cursor:default;filter:none}
 .go{font-size:16px;padding:8px 26px}
@@ -114,15 +166,12 @@ details#about{margin-top:18px}details#about pre{max-height:240px;overflow:auto;b
 .pbtn{font-size:13.5px;border:1px solid var(--acc);color:var(--acc);background:#fff;border-radius:6px;padding:2px 10px;cursor:pointer}.pbtn:hover{background:#e9f2f0}
 details.menu{position:relative;display:inline-block}details.menu>summary{list-style:none;font-size:13.5px;border:1px solid var(--grid);border-radius:6px;padding:2px 10px;cursor:pointer;color:var(--fg);background:#fff}
 details.menu>summary::-webkit-details-marker{display:none}
-details.menu>div{position:absolute;z-index:1000;right:0;top:28px;background:#fff;border:1px solid var(--grid);border-radius:8px;box-shadow:0 6px 18px rgba(0,0,0,.12);padding:6px;display:flex;flex-direction:column;gap:4px;min-width:230px}
 details.menu>div button{text-align:left;font-size:13.5px;border:0;background:#fff;padding:5px 8px;border-radius:5px;cursor:pointer}details.menu>div button:hover{background:#eef3f2}
 body:not(.editing) .adv{display:none!important}body.editing .simple-only{display:none!important}
 .recent{margin-top:8px}.recentrow{margin:4px 0}.legend{font-size:12.5px;color:var(--mut)}.sw{display:inline-block;width:14px;height:10px;margin:0 4px 0 10px;vertical-align:middle}
-.review-route{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;margin-top:6px}
-.review-route button,#handoffDialog button{cursor:pointer;font-weight:600;font-size:13px;border:1px solid #91aeab;border-radius:5px;padding:5px 10px;color:#115f60;background:#fff}
-.review-route button:hover,#handoffDialog button:hover{background:#edf7f5}
-.review-route button:focus-visible,#handoffDialog button:focus-visible{outline:3px solid #dc852f;outline-offset:2px}
-.review-route .lane{flex:1;min-width:12px;border-bottom:1px solid #cededb}
+#handoffDialog button{cursor:pointer;font-weight:600;font-size:13px;border:1px solid #91aeab;border-radius:5px;padding:5px 10px;color:#115f60;background:#fff}
+#handoffDialog button:hover{background:#edf7f5}
+#handoffDialog button:focus-visible{outline:3px solid #dc852f;outline-offset:2px}
 #nextReview::after{content:" ↓";font-weight:bold}
 #reviewHandoff{background:#e3f1ef;border-color:#bbd6d1}
 #handoffDialog{border:1px solid #b5cbc8;border-radius:10px;padding:0;color:var(--fg);width:min(780px,94vw);max-height:90dvh;box-shadow:0 20px 70px #112b3040}
@@ -160,13 +209,317 @@ body:not(.editing) .adv{display:none!important}body.editing .simple-only{display
  #handoffDialog .audit-interval{display:block;padding-left:10px;border-left:2px solid #b5d1d0}
  .clock-pair small{font-size:10px}
 }
+
+/* The map stays in the upper row. Radar has its own scrolling column. */
+.workbench{display:grid;flex:1 1 0;min-height:392px;grid-template-columns:minmax(0,calc(var(--workSplit,48%) - 6px)) var(--gap) minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+.workbench:not([data-view=both]){grid-template-columns:minmax(0,1fr)}
+#navigationPane,#edpanel{min-width:0;min-height:0;display:flex;flex-direction:column}
+#navigationPane{container:tracks / inline-size}
+#edpanel,.mapcell,#radarDetails[open],#toolDock{background:var(--paper);border:1px solid var(--grid);border-radius:8px;box-shadow:0 1px 2px #132f4308}
+.maprow{position:relative;display:grid;min-height:0;flex:1 1 0;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+.maprow:has(#radarDetails[open]){grid-template-columns:minmax(0,calc(var(--radarSplit,54%) - 6px)) var(--gap) minmax(0,1fr)}
+.mapcell{min-width:0;min-height:0;display:flex;flex-direction:column;position:relative}
+.map-title,#radarDetails>summary{display:flex;align-items:center;gap:7px;min-height:41px;padding:0 12px;flex:none;font-size:15px;font-weight:650}
+.map-title h2{font:inherit;margin:0}
+.map-title .icon,.edtitle .icon{color:var(--acc);width:19px;height:19px}
+.map-title .legend{margin-left:auto;font-size:12px;font-weight:400}
+.map-title .sw{border-radius:2px;width:11px;height:4px;vertical-align:3px}
+.maprow:has(#radarDetails:not([hidden])) .legend{display:none}
+#navigationPane #map{position:relative;flex:1;min-height:0;isolation:isolate;z-index:0;border-top:1px solid var(--grid);border-radius:0 0 7px 7px;background:#dfeef3}
+#map .leaflet-bar,#map .leaflet-control-layers{border:1px solid #9eb8c5;box-shadow:0 2px 6px #18384512}
+#map .leaflet-control-layers,#map .leaflet-control-layers-list{max-width:calc(100cqw - 90px)}
+#map .leaflet-control-layers-toggle{color:var(--navy);font-weight:600}
+#mapstatus,#tilest{padding:3px 10px;color:var(--mut);font-size:12px;overflow:auto;max-height:3em}
+#radarDetails[open]{container:radar / size}
+#radarDetails{min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain}
+#radarDetails:not([open]){position:absolute;right:7px;top:5px;max-width:57%}
+#radarDetails>summary{position:sticky;top:0;z-index:1;background:white;line-height:1.2;color:#135461;font-size:13px}
+#radarDetails:not([open])>summary{background:var(--soft);border:1px solid var(--grid);border-radius:5px;min-height:30px;padding:3px 8px;gap:5px}
+#radarDetails>summary::before,#reviewOptions>summary::before{order:2;margin:0 2px 2px 4px}
+#radarDetails>summary:hover{background:var(--pale)}
+#radarDetails[open]>summary{border-bottom:1px solid var(--grid)}
+.radar-body{padding:8px 10px;overflow-wrap:anywhere}
+#radarGrid{grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr))}
+#radarClock{max-width:100%}
+#radarGrid img{max-height:clamp(80px,100cqh - 124px,48dvh)}
+#radarGrid img:focus-visible{outline-offset:-3px}
+@container radar (height < 335px){
+ .radar-body{padding:4px 6px}
+ .radar-unit figcaption,.radar-state{font-size:12px}
+ .radar-body:has(#radarTabs:not([hidden]),#radarClockLabel:not([hidden])) #radarGrid img{max-height:max(76px,100cqh - 154px)}
+}
+@container radar (width < 255px) or (height < 260px){
+ #radarDetails>summary{min-height:33px;font-size:12px;gap:4px;padding:3px 6px}
+ #radarDetails>summary .icon{display:none}
+}
+.splitter{flex:none;display:grid;place-items:center;cursor:col-resize;touch-action:none;user-select:none;position:relative;border-radius:4px}
+.splitter:after{content:"";height:40px;width:4px;border-radius:4px;background:#9cb4c1}
+.splitter[aria-orientation=horizontal]{height:var(--gap);cursor:row-resize}
+.splitter[aria-orientation=horizontal]:after{width:40px;height:4px}
+.splitter:is(:hover,:focus-visible,.dragging){background:#c8dfdf}
+.splitter:is(:hover,:focus-visible,.dragging):after{background:var(--acc)}
+.workbench:not([data-view=both])>#workSplit,.maprow:not(:has(#radarDetails[open]))>#radarSplit,
+#traySplit:not(:has(+ #toolDock > [open])),#toolDock:not(.paired)>#pairSplit{display:none}
+@container tracks (width < 540px){
+ @media(max-width:1000px){
+  .maprow:has(#radarDetails[open]){grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,calc(var(--radarSplit,54%) - 6px)) var(--gap) minmax(0,1fr)}
+ }
+ .map-title .legend{display:none}
+ .map-title,#radarDetails>summary{font-size:13px;gap:5px;padding:0 7px}
+}
+
+/* Native summaries form the tool strip. The open bodies share a bounded row. */
+#toolDock{position:relative;display:flex;align-items:center;flex-wrap:wrap;flex:none;padding:4px;gap:2px;--tool-height:220px}
+#toolDock:not(:has(>.tool[open])){margin-top:8px}
+#toolDock:has(>.tool[open]){padding-bottom:calc(4px + var(--tool-height))}
+.tool{min-width:0;flex:auto}
+.tool>summary,.edfoot>details>summary,#reviewOptions>summary,.tool-heading button{display:flex;align-items:center;justify-content:center;gap:6px;font-size:13px;font-weight:600;padding:5px 7px;color:#365465;border-radius:5px;min-height:31px}
+.tool>summary::before,.edfoot>details>summary::before{display:none}
+.tool>summary:hover,.edfoot>details>summary:hover,#reviewOptions>summary:hover{background:var(--soft);color:var(--acc)}
+.tool[open]>summary,#reviewOptions[open]>summary,.edfoot>details[open]>summary{color:#05645e;background:var(--pale)}
+.tool.pinned>summary{box-shadow:inset 0 -3px var(--acc)}
+.tool-window{position:absolute;left:0;bottom:0;width:100%;height:var(--tool-height);border-top:1px solid var(--grid);display:flex;flex-direction:column;min-width:0}
+.tool-heading{display:flex;align-items:center;gap:6px;padding:3px 7px 3px 11px;background:var(--soft);font-size:13px}
+.tool-heading strong{margin-right:auto;overflow-wrap:anywhere}
+.tool-heading strong span+span{font-weight:400;color:var(--mut);font-size:12px}
+.tool-heading button{background:transparent;border-color:transparent;min-height:26px;font-size:12px;white-space:nowrap;padding:2px 6px}
+.tool-heading .tool-pin[aria-pressed=true]{background:var(--acc);color:white}
+.tool-scroll{flex:1;min-height:0;padding:7px 10px;overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere;font-size:13.5px}
+.tool-scroll :where(input,select,button){max-width:100%}
+.paired .tool-window{width:calc(100% - var(--pairSplit,50%) - 6px);left:auto;right:0}
+.paired .pinned .tool-window{width:calc(var(--pairSplit,50%) - 6px);left:0;right:auto}
+#pairSplit{position:absolute;bottom:0;height:var(--tool-height);left:calc(var(--pairSplit,50%) - 6px);width:var(--gap);background:var(--bg)}
+.paired .tool-pin span{display:none}
+.paired .tool-pin .icon{margin:0 2px}
+#eventDetails .tool-scroll{container:events / inline-size}
+#eventList{display:flex;flex-direction:column;height:100%;overflow:visible}
+#eventList .seqwrap{flex:1 0 90px;min-height:90px;max-height:none;border-color:var(--grid)}
+#eventList table{width:100%}
+#eventList :is(.seqbar,.page-steps){flex:none}
+#eventList .note:last-child{margin:4px 0 0}
+#eventList .info{flex:none}
+#eventList th{white-space:nowrap}
+#eventList td:nth-child(3){white-space:normal;min-width:6em;overflow-wrap:anywhere}
+#eventList td:nth-child(4){min-width:10em;overflow-wrap:anywhere}
+table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
+@container events (width < 505px){
+ #eventList :is(table,tbody){display:block}
+ #eventList thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+ #eventList tr{display:grid;grid-template-columns:auto auto minmax(0,1fr);align-items:baseline;gap:1px 6px;padding:4px 5px;border-bottom:1px solid var(--grid)}
+ #eventList tr td{border:0;padding:0;font-size:12px;white-space:normal;min-width:0;overflow-wrap:anywhere}
+ #eventList tr td:nth-child(n+4){grid-column:1/-1;font-size:13px}
+ #eventList tr td:empty{display:none}
+ #eventList .etime{padding:1px 3px;white-space:normal}
+}
+#conningList{grid-template-columns:minmax(64px,max-content) minmax(80px,1fr)}
+.tool-scroll .card{padding:6px}
+.tool-scroll .card summary{cursor:pointer}
+.tool-scroll #cv{display:block;height:200px}
+@container tracks (max-width:720px){
+ .tool>summary{gap:4px;padding:4px 6px;font-size:12.5px}
+ .tool>summary .icon{width:15px;height:15px}
+}
+@container tracks (max-width:565px){
+ .tool>summary .icon{display:none}
+ .tool>summary{min-height:27px}
+ .tool-scroll{padding:5px}
+ .paired .tool-heading{padding:3px 4px}
+}
+
+/* Transcript rows scroll independently of the title, controls and entry box. */
+#edpanel{position:relative;container:editor / inline-size}
+#edpanel>*{flex:none}
+#edpanel>.edhead{flex:0 1 auto;box-sizing:border-box;padding:7px 12px;border-bottom:1px solid var(--grid);min-height:80px;max-height:44%;overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere}
+.edtitle,.ed-actions{display:flex;align-items:center;gap:5px 9px;flex-wrap:wrap}
+.edtitle h2{font-size:16px;margin:0}
+.ed-actions{margin-left:auto;gap:5px}
+.ed-actions button,#reviewHandoff,#nextReview{min-height:29px;font-size:13px;font-weight:600;padding:3px 10px}
+.ed-actions #saveP,#edcomposeAdd{background:var(--acc);color:#fff}
+.ed-actions #saveP:hover,#edcomposeAdd:hover{background:#065c5b;color:white}
+#edsave{display:block;flex-basis:100%;font-size:12px;line-height:1.4}
+#edsave:empty{display:none}
+#edprog{font-size:12px;white-space:normal}
+.edcompact{display:inline-flex;align-items:center;gap:3px;cursor:pointer}
+.prog{height:3px;border-radius:2px;background:#e6f0f0;margin:6px 0;overflow:hidden}
+#edbar{height:100%;background:#159576;width:0}
+.review-route{display:flex;align-items:center;gap:4px 8px;flex-wrap:wrap}
+#reviewOptions{display:contents}
+#reviewOptions>summary{justify-content:flex-start;padding:3px 6px;color:#37596b;min-height:29px;font-size:13px;font-weight:500}
+#reviewOptions[open]::details-content{flex-basis:100%;order:4;min-width:0}
+#reviewOptions .options-body{flex-basis:100%;order:4;padding:5px 8px;background:var(--soft);border-radius:6px;min-width:0}
+#reviewHandoff{margin-left:auto}
+#edtool{background:var(--soft);padding:5px;margin-top:6px}
+#edtool>span.adv{line-height:2.1}
+#edtool>button{min-height:24px}
+#projectImportPanel{position:absolute;z-index:10;inset:5% 0 auto;max-height:86%!important;box-shadow:0 10px 32px #132f4336;overflow-wrap:anywhere}
+#edlist{overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;box-sizing:border-box;padding:3px 9px 12px;scroll-padding:6px}
+#edpanel>#edlist{flex:1 0 140px;min-height:140px;min-width:0}
+#edlist:focus-visible{outline-offset:-3px}
+#edlist .er{margin:4px 0;padding:5px 8px 4px;border-left-width:3px}
+.er .tx{display:block;font:16px/1.55 "Segoe UI","Microsoft JhengHei","Yu Gothic UI",sans-serif;padding:2px 5px;min-width:0}
+@supports (field-sizing:content){.er .tx{field-sizing:content;height:auto!important}}
+#edlist .etime{color:#294e63;background:#e8f0f4;border:0}
+#edlist .etime:hover{color:#075f5d;background:#c8eae4}
+#edlist .eno,#edlist .est.s0,#edlist .eorig{color:#526c76}
+#edlist .est.s1{color:#116543;background:#d9f3e5}
+#edlist .est.s2{color:#824700;background:#ffeaba}
+#edlist .est.s3{color:#9a2d29;background:#ffe3df}
+#edlist .er.cur:not(.is-playing){background:#edf8f6;border-color:#9fd0ca}
+#edlist.compact .er{display:grid;grid-template-columns:minmax(0,max-content) minmax(100px,1fr);gap:2px 8px;align-items:start;padding:2px 6px;margin:3px 0}
+#edlist.compact .ehd{margin:0;padding-top:3px;overflow-wrap:anywhere}
+#edlist.compact .elt{display:none}#edlist.compact .er .tx{font-size:15px;line-height:1.45;padding:1px 4px}#edlist.compact .eorig{grid-column:2}
+#edlist .espk{overflow-wrap:anywhere;color:color-mix(in srgb,var(--c) 55%,#203947)}
+#edlist .empty{padding:28px 10px}
+.edfoot{flex:none;padding:9px 12px 5px;border-top:1px solid var(--grid);display:flex;gap:5px 10px;align-items:center;flex-wrap:wrap;position:relative;background:var(--soft);border-radius:0 0 8px 8px}
+#edcomposer{width:100%;min-width:0}
+#edcomposer .erow{font-size:14px;margin:0 0 5px;gap:5px 10px}
+#edcomposeTime{font:13px Consolas,monospace;color:#355769}
+#edcomposeAdd{margin-left:auto;padding:3px 12px}
+#edcompose{display:block;width:100%;resize:vertical;min-height:54px;max-height:min(160px,20dvh);border:1px solid #91acbd;border-radius:6px;padding:6px 9px;font:16px/1.4 "Segoe UI","Microsoft JhengHei","Yu Gothic UI",sans-serif;background:white}
+#edcompose:focus{outline:none;box-shadow:0 0 0 2px #08797536;border-color:var(--acc)}
+.edfoot>details>summary{font-size:12.5px;font-weight:500;min-height:29px;padding:4px}
+.edfoot>details>summary:hover{background:#dfedef}
+#keyboardHelp{margin-left:auto}
+.sheet{position:absolute;bottom:42px;left:8px;right:8px;z-index:5;max-height:55dvh;overflow:auto;padding:14px;background:white;border:1px solid var(--line);border-radius:8px;box-shadow:0 4px 24px #0e30402b;overflow-wrap:anywhere;font-size:14px}
+.sheet :where(select,input,button){max-width:100%}
+.sheet details.menu{align-self:flex-start}
+.sheet details.menu>div{display:flex;flex-direction:column;gap:4px;margin-top:5px;padding:4px;background:var(--soft);border:1px solid var(--grid);border-radius:5px}
+#keyboardHelp .sheet{font-size:13px;line-height:2}
+#keyboardHelp .sheet span+span{display:block;margin-top:6px;color:var(--mut)}
+@container editor (max-width:600px){
+ #edpanel>.edhead,.edfoot{padding:6px 8px}
+ .edtitle{gap:4px 6px}
+ #edlist.compact .er{grid-template-columns:minmax(0,1fr)}
+ #edlist.compact .eorig{grid-column:1}
+ .edfoot{gap:3px}
+ .edfoot>details>summary{font-size:12px}
+ .edfoot>details>summary .icon{display:none}
+ .ed-actions button,#nextReview,#reviewHandoff,#reviewOptions>summary{padding:3px 6px;font-size:12px}
+}
+@container editor (max-width:470px){
+ .ed-actions{margin-left:0}
+ #edlist{padding:4px 6px}
+ .review-route{gap:4px}
+ .edfoot>details>summary{padding:4px 2px}
+}
+@media(min-width:1001px) and (min-height:601px){
+ #edpanel{container-type:size}
+ #edcompose{max-height:clamp(58px,100cqh - 355px,160px)}
+}
+@media(min-width:1001px) and (max-height:800px){
+ #playbackBar{margin-bottom:7px;padding-top:6px}
+ #playbackBar #shipNow{padding:2px 0 3px}
+ #edpanel>.edhead{padding-block:5px}
+ .prog{margin:4px 0}
+ #edtool{margin-top:4px;padding:3px}
+ .edfoot{padding-block:5px 3px;row-gap:3px}
+ #edcomposer .erow{margin-bottom:3px}
+ #edcompose{height:48px;min-height:48px}
+}
+@media(max-width:1250px){
+ .app-header{gap:7px;padding:6px 12px}
+ .sessionbar{padding-left:8px;gap:3px}
+ #viewMode button{padding:2px 7px}
+ #playbackBar .bar{gap:5px 7px}
+ #playbackBar .step-buttons button{padding:4px 8px}
+ #playbackBar .go{min-width:74px;padding:6px 10px}
+ #go{width:144px}
+}
+@media(min-width:1001px) and (max-width:1160px){
+ .app-header{gap:6px;padding-inline:8px}
+ .app-header :is(button,select,summary){padding-inline:4px;font-size:12px}
+ .reviewing .layout-actions .icon{display:none}
+ .reviewing h1{font-size:16px}
+ .reviewing .app-tools{padding-left:5px;gap:2px}
+ #playbackBar{padding-inline:10px}
+ #playbackBar .bar{gap:4px 6px;font-size:13px}
+ #playbackBar .step-buttons button{padding-inline:6px}
+ #ch{max-width:15vw}
+ #go{width:125px}
+}
+@media (max-width:1000px){
+ .workbench{grid-template-columns:1fr;grid-template-rows:auto;gap:10px}
+ #workSplit{display:none}
+ .sessionbar{order:3;flex-basis:100%;border-left:0;padding-left:0}
+ .layout-actions{order:4}
+ .app-header .sessionbar{flex-basis:40%}
+ .reviewing .app-tools{margin-left:auto;border:0;padding-left:0}
+ #playbackBar .jump-time{margin-left:0}
+}
+@media (max-width:1000px),(max-height:600px){
+ .reviewing main{height:auto}
+ #mainpane{display:block}
+ #navigationPane{height:clamp(440px,73dvh,740px)}
+ #navigationPane:has(#radarDetails[open]){min-height:540px}
+ #edpanel{max-height:none}
+ #edpanel>#edlist{flex:none;height:clamp(360px,55vh,640px)}
+ .workbench{grid-template-rows:auto}
+ #edpanel>.edhead{flex:none;max-height:none;overflow:visible}
+ #playbackBar{max-height:40dvh;overflow:auto}
+}
+@media(max-height:600px){
+ #edpanel>#edlist{height:360px}
+ #playbackBar{max-height:32dvh}
+}
+@media(max-width:600px){
+ :root{--gap:8px}
+ .app-header{padding:6px 9px;gap:4px 6px}
+ .app-header :is(button,select,summary){font-size:12px;padding:3px 4px}
+ .brand{gap:6px}.brand .icon{width:22px;height:22px}h1{font-size:15px}
+ .layout-actions{margin:0;justify-content:space-between;width:100%}
+ .app-header .sessionbar{flex-basis:100%}
+ #changeSource{margin-left:auto}
+ #about>summary span,.app-header #resetLayout .icon{display:none}
+ #loadpane{margin:8px;padding:0 12px}
+ #loadpane .step{gap:4px}
+ #loadpane input{max-width:100%}
+ #playbackBar{padding:6px 9px 0;font-size:13px}
+ #playbackBar .clock{font-size:18px}
+ #playbackBar .step-buttons button{padding:4px 6px}
+ #playbackBar label:has(#ch){display:flex;align-items:center;gap:4px;min-width:134px;flex:1 1 155px}
+ #ch{min-width:0;max-width:230px;flex:1}
+ .workbench>#edpanel{grid-row:1}.workbench>#navigationPane{grid-row:2}
+ .workbench[data-view=chart]>#navigationPane{grid-row:1}
+ #playbackBar #shipNow{max-height:4.8em;overflow:auto}
+ #playbackBar .jump-time{margin-left:auto}
+ #playstatus{order:1;flex-basis:100%}
+ #navigationPane:has(#radarDetails[open]){min-height:660px}
+ #radarGrid{grid-template-columns:minmax(0,1fr)}
+ .app-tools{gap:3px}.clock-pair{margin-left:0}
+}
 </style></head><body><main>
-<header class="app-header"><h1 data-i18n="app.title">VDR 核聽工具</h1><div class="app-tools"><button id="updateAction" class="pbtn" data-i18n="update.check">檢查更新</button><label>🌐 <select id="uiLanguage" aria-label="介面語言" data-i18n-aria-label="ui.language"><option value="zh-TW">繁體中文</option><option value="en">English</option><option value="ja">日本語</option><option value="zh-CN">简体中文</option></select></label></div></header>
+<header class="app-header">
+ <div class="brand"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 1v4m0 14v4M1 12h4m14 0h4M16 7l-2 7-6 3 2-7z"/><path fill="currentColor" d="m16 7-6 3 4 4z"/></svg><h1 data-i18n="app.title">VDR 核聽工具</h1></div>
+ <div class="sessionbar"><span class="note" id="sessioninfo"></span><button id="changeSource" type="button" class="ghost" title="回到開始畫面，重新選擇資料夾與時段" data-i18n-title="ui.changeSourceHint" data-i18n="ui.changeSource">換資料夾／時段</button></div>
+ <div class="layout-actions">
+  <div id="viewMode" role="group" aria-label="顯示區域" data-i18n-aria-label="layout.view"><button type="button" data-view="both" aria-pressed="true"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/></svg><span data-i18n="layout.both">雙區</span></button><button type="button" data-view="chart" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m5 19 5-15 9 14-7-3z"/><path d="M5 19l-2 2"/></svg><span data-i18n="layout.chart">航跡</span></button><button type="button" data-view="editor" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 5h14M4 10h8m-8 5h5m-5 5h4m4-4 7-7 3 3-7 7-4 1z"/></svg><span data-i18n="layout.editor">聽寫</span></button></div>
+  <button type="button" id="resetLayout"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 4v6h6M4 9a8.5 8.5 0 1 1 1.2 9"/></svg><span data-i18n="layout.reset">還原版面</span></button>
+ </div>
+ <div class="app-tools"><button id="updateAction" class="pbtn" data-i18n="update.check">檢查更新</button><label><select id="uiLanguage" aria-label="介面語言" data-i18n-aria-label="ui.language"><option value="zh-TW">繁體中文</option><option value="en">English</option><option value="ja">日本語</option><option value="zh-CN">简体中文</option></select></label>
+ <details id="about"><summary aria-label="關於本工具／授權" data-i18n-aria-label="ui.about" title="關於本工具／授權" data-i18n-title="ui.about"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.5"/></svg><span data-i18n="layout.about">關於</span></summary><div class="note">
+ <p><span data-i18n="ui.version">版本：</span><span id="buildinfo"></span> · <span data-i18n="ui.sourceIncluded">原始碼包含在本 HTML 內，可直接檢視或修改。</span></p>
+ <p><button id="clearCaches" type="button" data-i18n="ui.clearCaches">清除此瀏覽器的所有案件暫存</button> <span id="cachemsg" role="status"></span><br><span data-i18n="ui.clearCachesNote">共用電腦用完後可按此清除。不影響已存的案件主檔，也不清除語言等偏好。</span></p>
+ <p data-i18n="ui.aboutScope">本機輔助核聽工具，不是原廠播放器或鑑定結果。錄音、逐字稿不會自動上傳；底圖會連網。正式引用前，請以原廠播放或獨立時鐘核對。</p>
+ <p data-i18n="ui.aboutFormats">支援已實作的格式：JRC G.726／AAC、FURUNO VR-7000／7000S 以 Live Player 抽取的資料（Furuno Format）與較舊機型的分檔匯出、HLD-B 匯出、「年月日,時分秒,種類,序號」分檔匯出（MPEG Layer II 或 Speex）、Danelec .vee 下載檔（MPEG Layer III），以及每分鐘一個資料夾的 G.722.1 匯出。多數格式依實際匯出推定，不代表各廠牌各機型、各韌體都已經實機驗證。聲音活動僅供定位，不代表音量、講者或確定發話；灰底未分析，斜線缺段。</p>
+ <p data-i18n="ui.aboutTyping">開始輸入時記錄起點；Enter 完成一句，Shift+Enter 換行。點字幕跳播；已在文字框時可直接改字。選句後可拖波形起迄線，進階工具不限制快捷鍵。</p>
+ <p data-i18n="ui.aboutSrt">匯出 ZIP 包含 WAV 和轉錄時間對照 JSON，可交給任何支援 SRT 的轉錄工具。匯入 SRT 時選同次對照檔。瀏覽器暫存不是正式存檔，請儲存案件主檔。</p>
+ <p data-i18n="ui.aboutChannels">聲道名稱依 JRC 手冊推定（A1＝MIC 1–2、A2＝MIC 3–4；C1＝VHF 1–2），不代表已確認實際麥克風位置。FURUNO 依錄音內的設定命名（M＝MIC、V＝VHF），位置為設定中填寫的文字。</p>
+ <p data-i18n="ui.appLicense">本工具原創程式碼依 MIT 授權提供。</p><pre>/*LICENSE_MIT*/</pre>
+ <p data-i18n="ui.aboutDecoder">G.726 解碼器依 CCITT G.726（12/1990）建議書的文字獨立撰寫，未使用既有實作的程式碼；線性輸出的換算由黑箱比對推得，與 FFmpeg 解碼逐樣本相同。依 VDR 分鐘檔逐檔重設。</p>
+ <p data-i18n="ui.speexLicense">Speex 解碼器移植自 libspeex 1.2.1 的浮點解碼器（Xiph.Org Foundation 等；含碼本表），改寫為 JavaScript，依下列 BSD 授權。</p><pre>/*LICENSE_SPEEX*/</pre>
+ <p data-i18n="ui.g7221License">G.722.1 解碼器依 ITU-T G.722.1（05/2005）建議書的文字獨立撰寫，未使用參考程式碼；碼表數值取自該建議書。此編碼可能涉及 Polycom 的專利。</p>
+ <p data-i18n="ui.h264License">HLD-B 畫面的 H.264 解碼器依 H.264 標準 2003 年版與 2004 年 FRExt 修訂（JVT-G050r1、JVT-L047d12）的文字獨立撰寫，未使用參考軟體或其他解碼器的程式碼；碼表數值取自標準。解碼結果與參考軟體 JM 9.2 的輸出逐位元組比對。H.264 可能涉及專利。</p>
+ <p data-i18n="ui.mp3License">MPEG Layer III 解碼器移植自 minimp3（lieff；CC0 1.0，公眾領域），改寫為 JavaScript。</p>
+ <p data-i18n="ui.mapLicense">地圖：Leaflet 1.9.4</p><pre>/*LICENSE_LEAFLET*/</pre>
+</div></details>
+ </div>
+</header>
+<div id="layoutNotice" role="status" hidden></div>
 <div id="updatePanel" class="bar note" hidden><span id="updateStatus" role="status"></span><a id="updateNotes" target="_blank" rel="noopener noreferrer" data-i18n="update.notes" hidden>查看更新內容</a><button id="updateDownload" class="pbtn" data-i18n="update.download" hidden>下載新版</button><button id="updateSave" class="pbtn" data-i18n="update.save" hidden>儲存檔案</button></div>
 <div id="sourceNotice" class="card err" data-i18n="ui.templateNotice">這是開發模板，不能直接使用。請開啟 output 內已建置的 VDR 工具，或同事包內的 HTML。已建置版本若仍顯示本訊息，表示程式未正常啟動。</div>
 
 <section id="loadpane" class="card">
- <h2 data-i18n="ui.start">開始</h2>
+ <div class="start-title"><h2 data-i18n="layout.ready">開啟核聽資料</h2><span data-i18n="layout.privacy">原始檔唯讀，錄音與逐字稿留在本機。</span></div>
  <div class="step"><div class="num">1</div><div><b data-i18n="ui.openRecording">開啟錄音</b><br>
   <button type="button" id="fdirBtn" class="bigbtn" title="選擇一份 VDR 匯出的最上層資料夾（JRC 含 Audio／Log 或 Internal_Storage；FURUNO Live Player 抽取出的資料夾；HLD-B、分檔匯出、Danelec .vee 下載檔或每分鐘資料夾的匯出）；只讀取本機原檔" data-i18n-title="ui.folderHint" data-i18n="ui.chooseFolder">📁 選擇 VDR 資料夾</button><input type="file" id="fdir" webkitdirectory multiple hidden> <span class="note" data-i18n="ui.folderSpeedHint">光碟或隨身碟讀取很慢，請先把整個 VDR 資料夾複製到電腦硬碟再選。</span>
   <div id="recentFolders" class="recent" hidden></div>
@@ -180,9 +533,9 @@ body:not(.editing) .adv{display:none!important}body.editing .simple-only{display
    <div class="set"><label><span data-i18n="ui.begin">開始</span> <input id="wstart" size="19" placeholder="2026-01-01 08:20:00"></label><label><span data-i18n="ui.end">結束</span> <input id="wend" size="19" placeholder="2026-01-01 08:58:00"></label>
    <label><span data-i18n="ui.filenamePrefix">檔名開頭</span> <input id="cname" size="14" placeholder="預設為船名" data-i18n-placeholder="ui.vesselNameDefault"></label></div>
    </details></div></div>
- <div class="step"><div class="num">3</div><div><b data-i18n="ui.aisTracks">AIS 航跡</b> <span data-i18n="ui.optional">（選用）</span><br>
+ <div class="step"><div class="num">3</div><div><div><b data-i18n="ui.aisTracks">AIS 航跡</b> <span data-i18n="ui.optional">（選用）</span><br>
   <button type="button" id="fcsvBtn" class="btn2" data-i18n="ui.chooseCSV">選擇 CSV／ZIP</button><input type="file" id="fcsv" accept=".csv,.zip" multiple hidden>
-  <div id="csvsum" class="sum" hidden></div>
+  <div id="csvsum" class="sum" hidden></div></div>
   <div class="chartpick"><b data-i18n="ui.chartLayers">海圖圖層</b> <span data-i18n="ui.optional">（選用）</span><br>
   <button type="button" id="fchartBtn" class="btn2" data-i18n="ui.chooseCharts">選擇海圖 ZIP（SHP）</button><input type="file" id="fchart" accept=".zip" multiple hidden>
   <span class="note" data-i18n="ui.chartNote">例如航道、等深線、助導航設施、沉船的 SHP 版 ZIP；只在本機讀取。僅供參考，不是航行用海圖，圖資日期可能與事故日期不同。</span>
@@ -192,11 +545,11 @@ body:not(.editing) .adv{display:none!important}body.editing .simple-only{display
 </section>
 
 <section id="mainpane" hidden>
-<div class="sessionbar"><span class="note" id="sessioninfo"></span><button id="changeSource" type="button" class="ghost" title="回到開始畫面，重新選擇資料夾與時段" data-i18n-title="ui.changeSourceHint" data-i18n="ui.changeSource">換資料夾／時段</button></div>
 <div id="playbackBar" aria-label="播放控制" data-i18n-aria-label="ui.playbackControls">
 <div class="bar">
  <button id="playbtn" class="go" data-i18n="ui.play">▶ 播放</button>
  <label><span data-i18n="ui.channel">聲道</span> <select id="ch"></select></label>
+ <select id="edrate" aria-label="播放速度" data-i18n-aria-label="ui.playbackRate" title="播放速度" data-i18n-title="ui.playbackRate"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
  <span class="clock-pair"><span class="clock" id="clock" title="校正後時間；未校正時等於依檔名推定的時間" data-i18n-title="ui.correctedClock">--:--:--</span><small id="clockDate"></small></span><button id="tcbtn" class="tc" aria-controls="tcpanel" aria-expanded="false" title="錄音時間校正" data-i18n="ui.uncalibrated" data-i18n-title="ui.calibration">未校正</button>
  <span class="step-buttons"><button data-j="-10" title="倒退10秒" data-i18n-title="ui.back10">−10</button><button data-j="-3" title="倒退3秒" data-i18n-title="ui.back3">−3</button><button data-j="3" title="前進3秒" data-i18n-title="ui.forward3">＋3</button><button data-j="10" title="前進10秒" data-i18n-title="ui.forward10">＋10</button></span>
  <span id="playelapsed" class="note">00:00 / 00:00</span><span id="playstatus" class="note" role="status"></span>
@@ -213,28 +566,47 @@ body:not(.editing) .adv{display:none!important}body.editing .simple-only{display
 <div class="bar" id="exportJob"><span id="exportstatus" class="note" role="status"></span><button type="button" id="exportCancel" class="chip ghost" data-i18n="ui.exportCancel" hidden>取消匯出</button></div>
 <div id="archiveNotice" class="bar" hidden><a id="archiveRetry" class="chip" data-i18n="ui.archiveRetry">重新下載剛才的 ZIP</a><span class="note" data-i18n="ui.archiveExpiry">連結保留五分鐘，開始下一次音檔匯出時清除。</span><button type="button" id="archiveClose" class="chip ghost" data-i18n="ui.close">關閉</button></div>
 <button id="dataalert" class="pbtn warn" hidden></button>
-<details id="dataDetails" class="secondary"><summary data-i18n="ui.recordingStatus">錄音資料狀態</summary><div id="datast"></div></details>
-<details id="streamDetails" class="secondary"><summary data-i18n="ui.streamList">資料流清單</summary><div id="streamList"></div></details>
-<div class="wrap workbench"><div class="left" id="navigationPane" data-always-visible="true" aria-label="船舶航跡" data-i18n-aria-label="ui.vesselTracks">
-<div id="mapRow" class="maprow"><div class="mapcell"><div id="map"></div><div id="mapstatus" role="status"></div><div class="note" id="tilest" hidden></div></div>
-<details id="radarDetails" class="secondary" open hidden><summary data-i18n="ui.radarTitle">雷達／ECDIS 畫面</summary><label id="radarClockLabel" class="note"><span data-i18n="ui.radar.clock">選圖依據</span> <select id="radarClock"><option value="time" data-i18n="ui.radar.byImage">畫面時間</option><option value="recv" data-i18n="ui.radar.byReceipt">VDR 收到時間</option></select></label><div id="radarTabs" class="radar-tabs" hidden></div><div id="radarGrid"></div><details class="info"><summary data-i18n="ui.noteToggle">ⓘ 說明</summary><div id="radarNote" class="note" data-i18n="ui.radarNote">每 15 秒存一張雷達顯示器的整個畫面，顯示播放位置當下或之前最近的一張；點圖放大。畫面上的數值是雷達當時的顯示，不是本工具計算。畫面時間取自雷達畫面本身；FURUNO Live Player 標的是 VDR 收到時間，最多約晚 2 秒。</div></details></details>
+<div class="wrap workbench" id="workbench" data-view="both"><div class="left" id="navigationPane" aria-label="船舶航跡" data-i18n-aria-label="ui.vesselTracks">
+<div id="mapRow" class="maprow"><div class="mapcell">
+<div class="map-title"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m5 19 5-15 9 14-7-3z"/><path d="M5 19l-2 2"/></svg><h2 data-i18n="layout.map">AIS 與航跡</h2><div class="legend"><span class="sw" style="background:#00a3a3"></span><span data-i18n="ui.ownVessel">本船</span><span class="sw" style="background:#e07b00"></span><span data-i18n="ui.otherVessel">對方船</span><span class="sw" style="background:#ffe066"></span>AIS</div></div>
+<div id="map"></div><div id="mapstatus" role="status"></div><div class="note" id="tilest" hidden></div></div>
+<div class="splitter" id="radarSplit" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="map radarDetails" aria-label="地圖與雷達比例" data-i18n-aria-label="layout.radarSplit" title="拖曳或按方向鍵調整大小。按兩下或按 Enter 還原比例。" data-i18n-title="layout.resizeHelp"></div>
+<details id="radarDetails" hidden><summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 12 20 4M12 7a5 5 0 1 0 5 5"/><circle cx="9" cy="12" r="1"/></svg><span data-i18n="ui.radarTitle">雷達／ECDIS 畫面</span></summary><div class="radar-body"><label id="radarClockLabel" class="note"><span data-i18n="ui.radar.clock">選圖依據</span> <select id="radarClock"><option value="time" data-i18n="ui.radar.byImage">畫面時間</option><option value="recv" data-i18n="ui.radar.byReceipt">VDR 收到時間</option></select></label><div id="radarTabs" class="radar-tabs" hidden></div><div id="radarGrid"></div><details class="info"><summary data-i18n="ui.noteToggle">ⓘ 說明</summary><div id="radarNote" class="note" data-i18n="ui.radarNote">每 15 秒存一張雷達顯示器的整個畫面，顯示播放位置當下或之前最近的一張；點圖放大。畫面上的數值是雷達當時的顯示，不是本工具計算。畫面時間取自雷達畫面本身；FURUNO Live Player 標的是 VDR 收到時間，最多約晚 2 秒。</div></details></div></details>
 </div>
-<details id="waveDetails" open><summary data-i18n="wave.title">聲道波形</summary>
- <div id="edwaves" aria-label="各聲道同步聲音活動波形" data-i18n-aria-label="ui.waveAria" title="點聲道切軌；點波形跳時間。相對聲音活動不是絕對音量或講者判定；灰底尚未分析，斜線缺段。" data-i18n-title="ui.waveHint">
+<div class="splitter" id="traySplit" role="separator" tabindex="0" aria-orientation="horizontal" aria-controls="mapRow toolDock" aria-label="航跡與工具比例" data-i18n-aria-label="layout.traySplit" title="拖曳或按方向鍵調整大小。按兩下或按 Enter 還原比例。" data-i18n-title="layout.resizeHelp"></div>
+<div id="toolDock" role="group" aria-label="輔助工具" data-i18n-aria-label="layout.tools">
+<details id="waveDetails" class="tool">
+ <summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 10v4m4-9v14m5-17v20m5-15v10m4-7v4"/></svg><span data-i18n="layout.wave">波形</span></summary>
+ <div class="tool-window">
+  <div class="tool-heading"><strong><span data-i18n="wave.title">聲道波形</span></strong><button type="button" class="tool-pin" aria-label="固定" data-i18n-aria-label="layout.pin" aria-pressed="false" title="切換工具時保留此面板，可同時查看兩個面板" data-i18n-title="layout.pinHint"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m14 3 7 7m-6-6L8 9H4l11 11v-4l5-7M3 21l6-6"/></svg><span data-i18n="layout.pin">固定</span></button><button type="button" class="tool-close" aria-label="關閉" data-i18n-aria-label="ui.close" title="關閉" data-i18n-title="ui.close"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+  <div class="tool-scroll"><div id="edwaves" aria-label="各聲道同步聲音活動波形" data-i18n-aria-label="ui.waveAria" title="點聲道切軌；點波形跳時間。相對聲音活動不是絕對音量或講者判定；灰底尚未分析，斜線缺段。" data-i18n-title="ui.waveHint">
   <div class="wave-toolbar"><label><span data-i18n="wave.range">範圍</span> <select id="edwaveScale" aria-label="同步波形顯示範圍" data-i18n-aria-label="ui.waveRange"><option value="30" data-i18n="ui.thirtySeconds">30 秒</option><option value="60" selected data-i18n="ui.oneMinute">1 分鐘</option><option value="120" data-i18n="ui.twoMinutes">2 分鐘</option><option value="300" data-i18n="ui.fiveMinutes">5 分鐘</option></select></label><span id="edwaveStatus" role="status"></span><span id="edwaveRange" class="note"></span></div>
   <div class="erow" id="vhfseg" aria-label="目前聲道的可視聲音活動段" data-i18n-aria-label="ui.activityAria"></div>
   <div id="edwaveRows"><canvas id="edwave" class="wave-canvas"></canvas></div>
+ </div></div>
  </div>
 </details>
-<details id="eventDetails" class="secondary" open hidden><summary><span data-i18n="ui.eventTitle">事件序列</span> <span id="eventCount"></span></summary><div id="eventList"></div></details>
-<details id="conningDetails" class="secondary" open hidden><summary data-i18n="ui.conningTitle">操船資料</summary><div id="conningList"></div><div class="note" data-i18n="ui.conningNote">各儀器送給 VDR 的數值，依 IEC 61162-1（NMEA 0183）公開欄位定義解讀，不是本工具計算。顯示播放位置當下或之前最近的一筆；超過 10 秒沒有新資料會註明（車鐘、操舵模式為 2 分鐘）。</div></details>
-<details id="digitalDetails" class="secondary" hidden><summary><span data-i18n="ui.digitalTitle">數位輸入</span> <span id="digitalCount"></span></summary><div id="digitalList"></div></details>
-<details id="rawDetails" class="secondary" hidden><summary><span data-i18n="ui.rawTitle">原始句子</span> <span id="rawCount"></span></summary><input id="rawFilter" type="search" class="rawfilter" data-i18n-placeholder="ui.rawFilter" placeholder="篩選，例如 ETL、$RC 或 ALR" data-i18n-aria-label="ui.rawFilter" aria-label="篩選，例如 ETL、$RC 或 ALR"><div id="rawList"></div></details>
-<details id="navigationDetails" class="secondary"><summary data-i18n="ui.navigationSettings">航行資料／設定</summary>
-<div class="vals"><span id="vsog"></span><span id="vstw"></span><span id="vhdg"></span><span id="dist"></span></div>
+<details id="eventDetails" class="tool" hidden>
+ <summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="5" cy="5" r="2"/><circle cx="5" cy="19" r="2"/><path d="M5 7v10M11 5h10M11 12h8m-8 7h10"/></svg><span data-i18n="layout.event">事件</span></summary>
+ <div class="tool-window">
+  <div class="tool-heading"><strong><span data-i18n="ui.eventTitle">事件序列</span> <span id="eventCount"></span></strong><button type="button" class="tool-pin" aria-label="固定" data-i18n-aria-label="layout.pin" aria-pressed="false" title="切換工具時保留此面板，可同時查看兩個面板" data-i18n-title="layout.pinHint"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m14 3 7 7m-6-6L8 9H4l11 11v-4l5-7M3 21l6-6"/></svg><span data-i18n="layout.pin">固定</span></button><button type="button" class="tool-close" aria-label="關閉" data-i18n-aria-label="ui.close" title="關閉" data-i18n-title="ui.close"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+  <div class="tool-scroll"><div id="eventList"></div></div>
+ </div>
+</details>
+<details id="conningDetails" class="tool" hidden>
+ <summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2"/><path d="M12 2v8m0 4v8M3 7l7 4m4 2 7 4M3 17l7-4m4-2 7-4"/></svg><span data-i18n="layout.conning">操船</span></summary>
+ <div class="tool-window">
+  <div class="tool-heading"><strong><span data-i18n="ui.conningTitle">操船資料</span></strong><button type="button" class="tool-pin" aria-label="固定" data-i18n-aria-label="layout.pin" aria-pressed="false" title="切換工具時保留此面板，可同時查看兩個面板" data-i18n-title="layout.pinHint"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m14 3 7 7m-6-6L8 9H4l11 11v-4l5-7M3 21l6-6"/></svg><span data-i18n="layout.pin">固定</span></button><button type="button" class="tool-close" aria-label="關閉" data-i18n-aria-label="ui.close" title="關閉" data-i18n-title="ui.close"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+  <div class="tool-scroll"><div id="conningList"></div><div class="note" data-i18n="ui.conningNote">各儀器送給 VDR 的數值，依 IEC 61162-1（NMEA 0183）公開欄位定義解讀，不是本工具計算。顯示播放位置當下或之前最近的一筆；超過 10 秒沒有新資料會註明（車鐘、操舵模式為 2 分鐘）。</div></div>
+ </div>
+</details>
+<details id="navigationDetails" class="tool">
+ <summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 6h3m4 0h11M3 18h3m4 0h11M3 12h11m4 0h3"/><circle cx="8" cy="6" r="2"/><circle cx="8" cy="18" r="2"/><circle cx="16" cy="12" r="2"/></svg><span data-i18n="layout.navigation">航行設定</span></summary>
+ <div class="tool-window">
+  <div class="tool-heading"><strong><span data-i18n="ui.navigationSettings">航行資料／設定</span></strong><button type="button" class="tool-pin" aria-label="固定" data-i18n-aria-label="layout.pin" aria-pressed="false" title="切換工具時保留此面板，可同時查看兩個面板" data-i18n-title="layout.pinHint"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m14 3 7 7m-6-6L8 9H4l11 11v-4l5-7M3 21l6-6"/></svg><span data-i18n="layout.pin">固定</span></button><button type="button" class="tool-close" aria-label="關閉" data-i18n-aria-label="ui.close" title="關閉" data-i18n-title="ui.close"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+  <div class="tool-scroll"><div class="legend"><span class="sw" style="background:#00a3a3"></span><span data-i18n="ui.ownVessel">本船</span><span class="sw" style="background:#e07b00"></span><span data-i18n="ui.otherVessel">對方船</span><span class="sw" style="background:#ffe066"></span>AIS</div><div class="vals"><span id="vsog"></span><span id="vstw"></span><span id="vhdg"></span><span id="dist"></span></div>
 <div class="bar"><button type="button" id="fchartAddBtn" data-i18n="ui.addCharts">加入海圖圖層（SHP ZIP）</button><input type="file" id="fchartAdd" accept=".zip" multiple hidden> <span id="chartaddsum" class="note" role="status"></span></div>
 <div class="bar"><label><input type="checkbox" id="follow" checked> <span data-i18n="ui.mapFollow">地圖跟隨</span></label><label><span data-i18n="ui.ghosts">船影</span> <select id="ghost"><option value="0" data-i18n="ui.hide">不顯示</option><option value="10" data-i18n="ui.tenSeconds">10秒</option><option value="20" selected data-i18n="ui.twentySeconds">20秒</option><option value="30" data-i18n="ui.thirtySecondsCompact">30秒</option></select></label></div>
-<div class="legend"><span class="sw" style="background:#00a3a3"></span><span data-i18n="ui.ownVessel">本船</span><span class="sw" style="background:#e07b00"></span><span data-i18n="ui.otherVessel">對方船</span><span class="sw" style="background:#ffe066"></span>AIS</div>
 <details class="card" id="setcard"><summary><b data-i18n="ui.hullSettings">船體模擬設定</b> <span class="note" id="setsum"></span></summary>
  <div class="set" style="margin-top:8px">
   <label><span data-i18n="ui.otherVessel">對方船</span> <select id="other"></select></label><label title="VDR 與錄音用同一時鐘，預設優先；VDR 沒收到的船才用 GateHouse。兩者不合併，地圖上 VDR 實線、GateHouse 虛線。" data-i18n-title="ui.aisSourceHint"><span data-i18n="ui.aisSource">AIS 來源</span> <select id="aisSource"><option value="vdr-first" selected data-i18n="ui.aisVdrFirst">VDR 優先</option><option value="vdr" data-i18n="ui.aisVdrOnly">只用 VDR</option><option value="gatehouse" data-i18n="ui.aisGatehouseOnly">只用 GateHouse</option></select></label><label><input type="checkbox" id="fixed"> <span data-i18n="ui.otherMoored">對方靠泊（固定於船位中位數）</span></label>
@@ -247,25 +619,57 @@ body:not(.editing) .adv{display:none!important}body.editing .simple-only{display
 <div class="note" data-i18n="ui.chartHint">曲線：綠＝SOG、棕＝STW（左軸，節）；紫＝艏向（右軸）；紅實線＝兩船船體模型距離（0–500 m 對應左軸0–10）；紅虛線＝下方事件標記。點圖跳至該秒。</div>
 <h2 style="font-size:15px;margin:10px 0 4px"><span data-i18n="ui.eventNotes">事件筆記</span> <button id="mark" data-i18n="ui.markNow">記下此刻</button></h2>
 <textarea id="events" placeholder="08:40:00 車鐘 STOP（印表時間，未校時）&#10;08:43:00 報告：接觸" data-i18n-placeholder="ui.eventExample"></textarea>
-<div class="bar"><span class="note" id="evst"></span></div>
+<div class="bar"><span class="note" id="evst"></span></div></div>
+ </div>
 </details>
+<details id="digitalDetails" class="tool" hidden>
+ <summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2 18h5V6h5v12h5V6h5"/></svg><span data-i18n="layout.digital">數位輸入</span></summary>
+ <div class="tool-window">
+  <div class="tool-heading"><strong><span data-i18n="ui.digitalTitle">數位輸入</span> <span id="digitalCount"></span></strong><button type="button" class="tool-pin" aria-label="固定" data-i18n-aria-label="layout.pin" aria-pressed="false" title="切換工具時保留此面板，可同時查看兩個面板" data-i18n-title="layout.pinHint"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m14 3 7 7m-6-6L8 9H4l11 11v-4l5-7M3 21l6-6"/></svg><span data-i18n="layout.pin">固定</span></button><button type="button" class="tool-close" aria-label="關閉" data-i18n-aria-label="ui.close" title="關閉" data-i18n-title="ui.close"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+  <div class="tool-scroll"><div id="digitalList"></div></div>
+ </div>
+</details>
+<details id="rawDetails" class="tool" hidden>
+ <summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></svg><span data-i18n="layout.raw">原始句子</span></summary>
+ <div class="tool-window">
+  <div class="tool-heading"><strong><span data-i18n="ui.rawTitle">原始句子</span> <span id="rawCount"></span></strong><button type="button" class="tool-pin" aria-label="固定" data-i18n-aria-label="layout.pin" aria-pressed="false" title="切換工具時保留此面板，可同時查看兩個面板" data-i18n-title="layout.pinHint"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m14 3 7 7m-6-6L8 9H4l11 11v-4l5-7M3 21l6-6"/></svg><span data-i18n="layout.pin">固定</span></button><button type="button" class="tool-close" aria-label="關閉" data-i18n-aria-label="ui.close" title="關閉" data-i18n-title="ui.close"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+  <div class="tool-scroll"><input id="rawFilter" type="search" class="rawfilter" data-i18n-placeholder="ui.rawFilter" placeholder="篩選，例如 ETL、$RC 或 ALR" data-i18n-aria-label="ui.rawFilter" aria-label="篩選，例如 ETL、$RC 或 ALR"><div id="rawList"></div></div>
+ </div>
+</details>
+<details id="dataDetails" class="tool">
+ <summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="m7 12 3 3 7-7"/></svg><span data-i18n="layout.data">錄音檢核</span></summary>
+ <div class="tool-window">
+  <div class="tool-heading"><strong><span data-i18n="ui.recordingStatus">錄音資料狀態</span></strong><button type="button" class="tool-pin" aria-label="固定" data-i18n-aria-label="layout.pin" aria-pressed="false" title="切換工具時保留此面板，可同時查看兩個面板" data-i18n-title="layout.pinHint"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m14 3 7 7m-6-6L8 9H4l11 11v-4l5-7M3 21l6-6"/></svg><span data-i18n="layout.pin">固定</span></button><button type="button" class="tool-close" aria-label="關閉" data-i18n-aria-label="ui.close" title="關閉" data-i18n-title="ui.close"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+  <div class="tool-scroll"><div id="datast"></div></div>
+ </div>
+</details>
+<details id="streamDetails" class="tool">
+ <summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 5h13M8 12h13M8 19h13M3 5h1m-1 7h1m-1 7h1"/></svg><span data-i18n="layout.stream">資料流</span></summary>
+ <div class="tool-window">
+  <div class="tool-heading"><strong><span data-i18n="ui.streamList">資料流清單</span></strong><button type="button" class="tool-pin" aria-label="固定" data-i18n-aria-label="layout.pin" aria-pressed="false" title="切換工具時保留此面板，可同時查看兩個面板" data-i18n-title="layout.pinHint"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m14 3 7 7m-6-6L8 9H4l11 11v-4l5-7M3 21l6-6"/></svg><span data-i18n="layout.pin">固定</span></button><button type="button" class="tool-close" aria-label="關閉" data-i18n-aria-label="ui.close" title="關閉" data-i18n-title="ui.close"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+  <div class="tool-scroll"><div id="streamList"></div></div>
+ </div>
+</details>
+<div class="splitter" id="pairSplit" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="toolDock" aria-label="固定面板寬度" data-i18n-aria-label="layout.pairSplit" title="拖曳或按方向鍵調整大小。按兩下或按 Enter 還原比例。" data-i18n-title="layout.resizeHelp"></div>
 </div>
-<aside id="edpanel">
+</div>
+<div class="splitter" id="workSplit" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="navigationPane edpanel" aria-label="航跡區寬度" data-i18n-aria-label="layout.workSplit" title="拖曳或按方向鍵調整大小。按兩下或按 Enter 還原比例。" data-i18n-title="layout.resizeHelp"></div>
+<aside id="edpanel" aria-label="聽寫記錄" data-i18n-aria-label="review.title">
  <div class="edhead">
-  <div class="edtitle"><h2 data-i18n="review.title">聽寫記錄</h2><span id="edprog"></span><label class="note edcompact" title="每句一行，一次看到更多句" data-i18n-title="ui.compactHint"><input type="checkbox" id="edcompact"> <span data-i18n="ui.compactList">精簡顯示</span></label><div class="ed-actions"><button id="saveP" class="pbtn" title="儲存到案件主檔" data-i18n="action.save" data-i18n-title="ui.saveHint">儲存案件</button><button id="loadP" class="pbtn" title="開啟同一份錄音的案件進度" data-i18n="action.load" data-i18n-title="ui.loadHint">開啟進度</button><input type="file" id="imJson" accept=".json" hidden></div><span class="note" id="edsave" role="status"></span></div>
+  <div class="edtitle"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 5h14M4 10h8m-8 5h5m-5 5h4m4-4 7-7 3 3-7 7-4 1z"/></svg><h2 data-i18n="review.title">聽寫記錄</h2><span id="edprog"></span><label class="note edcompact" title="每句一行，一次看到更多句" data-i18n-title="ui.compactHint"><input type="checkbox" id="edcompact"> <span data-i18n="ui.compactList">精簡顯示</span></label><div class="ed-actions"><button id="saveP" class="pbtn" title="儲存到案件主檔" data-i18n="action.save" data-i18n-title="ui.saveHint">儲存案件</button><button id="loadP" class="pbtn" title="開啟同一份錄音的案件進度" data-i18n="action.load" data-i18n-title="ui.loadHint">開啟進度</button><input type="file" id="imJson" accept=".json" hidden></div><span class="note" id="edsave" role="status"></span></div>
   <div class="prog"><div id="edbar"></div></div>
-  <div class="review-route"><button type="button" id="nextReview" data-i18n="ui.nextReview" data-i18n-title="ui.nextReviewHelp" title="暫停並定位本聲道下一句待核內容">下一句待核</button><span class="lane" aria-hidden="true"></span><button type="button" id="reviewHandoff" data-i18n="ui.reviewHandoff">交接檢查</button></div>
-  <details id="reviewOptions" class="secondary"><summary data-i18n="ui.reviewOptions">講者／篩選／進階工具</summary>
+  <div class="review-route"><button type="button" id="nextReview" data-i18n="ui.nextReview" data-i18n-title="ui.nextReviewHelp" title="暫停並定位本聲道下一句待核內容">下一句待核</button><details id="reviewOptions" class="secondary"><summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 6h3m4 0h11M3 18h3m4 0h11M3 12h11m4 0h3"/><circle cx="8" cy="6" r="2"/><circle cx="8" cy="18" r="2"/><circle cx="16" cy="12" r="2"/></svg><span data-i18n="ui.reviewOptions">講者／篩選／進階工具</span></summary><div class="options-body">
   <div class="erow">
    <input id="edq" placeholder="搜尋內容／講者／原文" data-i18n-placeholder="workbench.searchPlaceholder">
    <select id="edflt"><option value="all" data-i18n="workbench.filterAll">全部</option><option value="0" data-i18n="review.unreviewed">未核</option><option value="2" data-i18n="review.partial">部分不明</option><option value="3" data-i18n="review.unclear">無法辨識</option><option value="1" data-i18n="review.reviewed">已核</option></select>
-   <select id="edrate" title="播放速度" data-i18n-title="ui.playbackRate"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+
    <label class="note"><input type="checkbox" id="edloop"> <span data-i18n="ui.loopSentence">循環本句</span></label>
    <label class="note"><input type="checkbox" id="edfollow" checked> <span data-i18n="ui.followPlayback">跟隨播放</span></label>
   </div>
   <div class="erow" id="spkbar"></div>
   <div class="erow"><label title="只顯示或收起拆句、合併等按鈕；波形起迄線隨時可拖" data-i18n-title="ui.advancedHint"><input type="checkbox" id="editmode"> <span data-i18n="workbench.showAdvanced">顯示進階工具</span></label><button id="edadd" class="chip ghost" data-i18n="ui.blankCue">＋ 空白句</button><button id="edundo" class="chip ghost" title="Alt+Z" data-i18n="ui.undo">↶ 復原</button></div>
-  </details>
+  </div></details><button type="button" id="reviewHandoff" data-i18n="ui.reviewHandoff">交接檢查</button></div>
+
   <canvas id="edstrip" class="adv" title="播放位置前後30秒；綠色底帶＝目前聲道的聲音活動指標，不代表確定發話；彩色色帶＝各句（顏色＝講者，疊話分上下排）；點色帶選句，點空白跳轉" data-i18n-title="ui.stripHint"></canvas>
   <div id="edtool" class="off">
    <span id="tlabel"></span>
@@ -289,15 +693,19 @@ body:not(.editing) .adv{display:none!important}body.editing .simple-only{display
    <div class="erow"><b data-i18n="workbench.typeLabel">直接打字</b><span id="edcomposeTime"></span><button id="edcomposeAdd" class="pbtn" title="Enter 完成一句；Shift+Enter 換行" data-i18n="workbench.finishCue" data-i18n-title="ui.finishHint">記下一句 ↵</button></div>
    <textarea id="edcompose" rows="2" placeholder="輸入聽到的內容…" data-i18n-placeholder="workbench.typePlaceholder" aria-label="輸入聽到的內容" data-i18n-aria-label="ui.typeAria" title="起點為開始輸入時的位置；Enter 完成一句，Shift+Enter 換行" data-i18n-title="ui.typeHint"></textarea>
   </div>
-  <details id="deliveryOptions" class="secondary"><summary data-i18n="ui.exportOther">匯出／其他</summary><div class="erow">
+  <details id="deliveryOptions" class="secondary"><summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg><span data-i18n="ui.exportOther">匯出／其他</span></summary><div class="erow sheet">
    <button id="exBundle" class="pbtn" title="一個 ZIP：案件主檔、核聽表格、字幕、本聲道音檔與來源清單" data-i18n="action.exportResults" data-i18n-title="ui.bundleHint">匯出調查成果</button>
    <details class="menu"><summary data-i18n="ui.exportForOthers">⤓ 匯出給別人</summary><div>
     <button id="exCsv" data-i18n="ui.csvExport">表格（Excel 可開，全部聲道）</button><button id="exSrt" data-i18n="ui.srtExport">字幕檔 SRT（本聲道、本次時段）</button><button id="exWav" data-i18n="ui.wavExport">整段音檔 WAV＋來源清單（本聲道）</button></div></details>
    <details class="menu"><summary data-i18n="ui.other">⋯ 其他</summary><div>
     <button id="imSugBtn" data-i18n="ui.importSpeakerSuggestions">匯入講者建議（聲紋）</button><input type="file" id="imSug" accept=".json" hidden>
     <button id="edreset" data-i18n="ui.clearChannel">清空本聲道全部句子</button><button id="edclearcache" data-i18n="ui.clearThisCache">清除本案的瀏覽器暫存</button></div></details></div></details>
+<details id="transcriptionFlow"><summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 12h5m3 0h4M6 16h2m3 0h7"/></svg><span data-i18n="srt.title">匯出音檔／匯入 SRT</span></summary><div class="sheet">
+ <div class="set"><label><span data-i18n="ui.channel">聲道</span> <select id="exportChannel"></select></label><label><span data-i18n="ui.begin">開始</span> <input id="exportStart" size="19" aria-label="匯出開始日期時間" data-i18n-aria-label="ui.exportStartAria"></label><label><span data-i18n="ui.end">結束</span> <input id="exportEnd" size="19" aria-label="匯出結束日期時間" data-i18n-aria-label="ui.exportEndAria"></label><button id="exportRange" class="pbtn" data-i18n="srt.exportSegment">匯出片段</button><button id="exportWhole" class="pbtn" data-i18n="srt.exportWhole">匯出整份錄音</button></div>
+ <div class="bar"><button id="imSrtBtn" class="pbtn" data-i18n="srt.import">匯入 SRT</button><input type="file" id="imSrt" accept=".srt" hidden></div>
+</div></details>
+  <details id="keyboardHelp" class="keys"><summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.5m3 0h.5m3 0h.5m3 0h.5M6 12h.5m3 0h.5m3 0h.5m3 0h.5M8 15h8"/></svg><span data-i18n="ui.shortcuts">快捷鍵</span></summary><div class="sheet"><span data-i18n="ui.shortcutHelp">Esc：暫停／繼續 · Ctrl+Enter：播本句 · Alt+↑↓：上下句 · Alt+1–9：講者 · Alt+Enter：已核並下一句 · Alt+X：分割 · Alt+W：依波形拆句 · Alt+M：抽出新句 · Alt+R：覆誦 · Alt+C：疊話 · Alt+S：摘錄 · Alt+Delete：刪句 · Alt+Z：復原</span> <span data-i18n="layout.resizeHelp">拖曳或按方向鍵調整大小。按兩下或按 Enter 還原比例。</span></div></details>
  </div>
- <details id="keyboardHelp" class="keys"><summary data-i18n="ui.shortcuts">快捷鍵</summary><span data-i18n="ui.shortcutHelp">Esc：暫停／繼續 · Ctrl+Enter：播本句 · Alt+↑↓：上下句 · Alt+1–9：講者 · Alt+Enter：已核並下一句 · Alt+X：分割 · Alt+W：依波形拆句 · Alt+M：抽出新句 · Alt+R：覆誦 · Alt+C：疊話 · Alt+S：摘錄 · Alt+Delete：刪句 · Alt+Z：復原</span></details>
 </aside>
 <dialog id="handoffDialog" aria-labelledby="handoffTitle">
  <div class="sheet-head"><h2 id="handoffTitle" data-i18n="ui.reviewHandoff">交接檢查</h2><button id="closeHandoff" type="button" autofocus data-i18n="ui.close">關閉</button></div>
@@ -305,28 +713,9 @@ body:not(.editing) .adv{display:none!important}body.editing .simple-only{display
  <div class="sheet-foot"><button type="button" id="exReport" data-i18n="ui.exReport">下載可列印核聽表</button><button type="button" id="packNow" data-i18n="action.exportResults">匯出調查成果</button></div>
 </dialog>
 </div>
-<details class="card" id="transcriptionFlow"><summary data-i18n="srt.title">匯出音檔／匯入 SRT</summary>
- <div class="set"><label><span data-i18n="ui.channel">聲道</span> <select id="exportChannel"></select></label><label><span data-i18n="ui.begin">開始</span> <input id="exportStart" size="19" aria-label="匯出開始日期時間" data-i18n-aria-label="ui.exportStartAria"></label><label><span data-i18n="ui.end">結束</span> <input id="exportEnd" size="19" aria-label="匯出結束日期時間" data-i18n-aria-label="ui.exportEndAria"></label><button id="exportRange" class="pbtn" data-i18n="srt.exportSegment">匯出片段</button><button id="exportWhole" class="pbtn" data-i18n="srt.exportWhole">匯出整份錄音</button></div>
- <div class="bar"><button id="imSrtBtn" class="pbtn" data-i18n="srt.import">匯入 SRT</button><input type="file" id="imSrt" accept=".srt" hidden></div>
-</details>
+
 <dialog id="radarDialog" aria-label="雷達／ECDIS 畫面" data-i18n-aria-label="ui.radarTitle"><img id="radarBig" alt=""><div class="bar"><span id="radarBigCap" class="note"></span><button id="radarClose" type="button" data-i18n="ui.close">關閉</button></div></dialog>
 </section>
-<details id="about"><summary class="note" data-i18n="ui.about">關於本工具／授權</summary><div class="note">
- <p><span data-i18n="ui.version">版本：</span><span id="buildinfo"></span> · <span data-i18n="ui.sourceIncluded">原始碼包含在本 HTML 內，可直接檢視或修改。</span></p>
- <p><button id="clearCaches" type="button" data-i18n="ui.clearCaches">清除此瀏覽器的所有案件暫存</button> <span id="cachemsg" role="status"></span><br><span data-i18n="ui.clearCachesNote">共用電腦用完後可按此清除。不影響已存的案件主檔，也不清除語言等偏好。</span></p>
- <p data-i18n="ui.aboutScope">本機輔助核聽工具，不是原廠播放器或鑑定結果。錄音、逐字稿不會自動上傳；底圖會連網。正式引用前，請以原廠播放或獨立時鐘核對。</p>
- <p data-i18n="ui.aboutFormats">支援已實作的格式：JRC G.726／AAC、FURUNO VR-7000／7000S 以 Live Player 抽取的資料（Furuno Format）與較舊機型的分檔匯出、HLD-B 匯出、「年月日,時分秒,種類,序號」分檔匯出（MPEG Layer II 或 Speex）、Danelec .vee 下載檔（MPEG Layer III），以及每分鐘一個資料夾的 G.722.1 匯出。多數格式依實際匯出推定，不代表各廠牌各機型、各韌體都已經實機驗證。聲音活動僅供定位，不代表音量、講者或確定發話；灰底未分析，斜線缺段。</p>
- <p data-i18n="ui.aboutTyping">開始輸入時記錄起點；Enter 完成一句，Shift+Enter 換行。點字幕跳播；已在文字框時可直接改字。選句後可拖波形起迄線，進階工具不限制快捷鍵。</p>
- <p data-i18n="ui.aboutSrt">匯出 ZIP 包含 WAV 和轉錄時間對照 JSON，可交給任何支援 SRT 的轉錄工具。匯入 SRT 時選同次對照檔。瀏覽器暫存不是正式存檔，請儲存案件主檔。</p>
- <p data-i18n="ui.aboutChannels">聲道名稱依 JRC 手冊推定（A1＝MIC 1–2、A2＝MIC 3–4；C1＝VHF 1–2），不代表已確認實際麥克風位置。FURUNO 依錄音內的設定命名（M＝MIC、V＝VHF），位置為設定中填寫的文字。</p>
- <p data-i18n="ui.appLicense">本工具原創程式碼依 MIT 授權提供。</p><pre>/*LICENSE_MIT*/</pre>
- <p data-i18n="ui.aboutDecoder">G.726 解碼器依 CCITT G.726（12/1990）建議書的文字獨立撰寫，未使用既有實作的程式碼；線性輸出的換算由黑箱比對推得，與 FFmpeg 解碼逐樣本相同。依 VDR 分鐘檔逐檔重設。</p>
- <p data-i18n="ui.speexLicense">Speex 解碼器移植自 libspeex 1.2.1 的浮點解碼器（Xiph.Org Foundation 等；含碼本表），改寫為 JavaScript，依下列 BSD 授權。</p><pre>/*LICENSE_SPEEX*/</pre>
- <p data-i18n="ui.g7221License">G.722.1 解碼器依 ITU-T G.722.1（05/2005）建議書的文字獨立撰寫，未使用參考程式碼；碼表數值取自該建議書。此編碼可能涉及 Polycom 的專利。</p>
- <p data-i18n="ui.h264License">HLD-B 畫面的 H.264 解碼器依 H.264 標準 2003 年版與 2004 年 FRExt 修訂（JVT-G050r1、JVT-L047d12）的文字獨立撰寫，未使用參考軟體或其他解碼器的程式碼；碼表數值取自標準。解碼結果與參考軟體 JM 9.2 的輸出逐位元組比對。H.264 可能涉及專利。</p>
- <p data-i18n="ui.mp3License">MPEG Layer III 解碼器移植自 minimp3（lieff；CC0 1.0，公眾領域），改寫為 JavaScript。</p>
- <p data-i18n="ui.mapLicense">地圖：Leaflet 1.9.4</p><pre>/*LICENSE_LEAFLET*/</pre>
-</div></details>
 </main>
 <script>/*LEAFLET_JS*/</script>
 <script>/*APP_JS*/</script>

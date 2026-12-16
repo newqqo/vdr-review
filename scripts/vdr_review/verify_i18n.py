@@ -138,6 +138,10 @@ def run(browser, html: Path, fixture: Path, out: Path) -> dict:
         first.evaluate("e=>{e.focus();e.setSelectionRange(3,8,'backward')}")
         # Save feedback is intentionally transient; wait for the normal dirty label.
         wait_until(page, lambda: page.locator("#edsave").inner_text() == page.evaluate("VDRI18n.t('editor.unsavedDot')"), "normal dirty indicator", timeout=15)
+        # Opening the speakers drawer is itself a saved layout choice. Make
+        # that explicit change before probing that locale changes write nothing else.
+        page.locator("#reviewOptions > summary").click()
+        page.wait_for_function("JSON.parse(localStorage.getItem('vdrreview:layout'))?.review === true")
         install_probe(page)
         before, cache = snapshot(page), case_cache(page)
         result["paused_switches"] = []
