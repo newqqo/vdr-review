@@ -838,6 +838,39 @@ def relisten_while_typing(page) -> dict:
             "alt_n_focuses_typing": True, "undo_keeps_focus": True, "shortcut_list_complete": True}
 
 
+def speed_shortcuts(page) -> dict:
+    """Alt+, and Alt+. change speed while typing; the speed survives a channel switch (#14)."""
+    page.evaluate("__vdrReview.player.pause()")
+    page.locator("#edcompose").click()
+    page.keyboard.type("合成速度")
+    page.keyboard.press("Alt+Period")
+    page.keyboard.press("Alt+Period")
+    assert page.locator("#edrate").input_value() == "1.5"
+    assert page.evaluate("__vdrReview.player.playbackRate") == 1.5
+    assert page.locator("#edcompose").input_value() == "合成速度", "The shortcut typed into the draft"
+    page.keyboard.press("Alt+Period")
+    page.keyboard.press("Alt+Period")
+    assert page.locator("#edrate").input_value() == "2"
+    page.keyboard.press("Escape")
+    page.wait_for_function("!__vdrReview.player.paused")
+    page.wait_for_timeout(600)
+    page.keyboard.press("Escape")
+    page.wait_for_function("__vdrReview.player.paused")
+    page.locator("#edcompose").fill("")
+    page.locator("#ch").select_option("C1")
+    page.wait_for_function("!__vdrReview.player.seeking && __vdrReview.player.readyState>0")
+    assert page.evaluate("__vdrReview.player.playbackRate") == 2
+    page.locator("#ch").select_option("A1")
+    page.wait_for_function("!__vdrReview.player.seeking && __vdrReview.player.readyState>0")
+    assert page.evaluate("__vdrReview.player.playbackRate") == 2
+    page.locator("#edcompose").click()
+    for _ in range(3):
+        page.keyboard.press("Alt+Comma")
+    assert page.locator("#edrate").input_value() == "1"
+    page.evaluate("document.activeElement?.blur?.()")
+    return {"rates": ["1.5", "2", "1"], "kept_after_channel_switch": True}
+
+
 def current_project(page) -> dict:
     return save_project(page, page.evaluate("__longformWrites.length"))
 
@@ -1018,6 +1051,8 @@ def run(browser, html: Path, fixture: Path, out: Path) -> dict:
         emit("safe_merge_passed", summary=result["merge"])
         result["relisten"] = relisten_while_typing(page)
         emit("relisten_while_typing_passed")
+        result["speed"] = speed_shortcuts(page)
+        emit("speed_shortcuts_passed")
         validate_network(evidence)
         result["ok"] = True
     except Exception as error:

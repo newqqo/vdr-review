@@ -1100,6 +1100,10 @@ $('vhfseg').addEventListener('click',async e=>{const b=e.target.closest('[data-t
 function flash(m){flashContent=typeof m==='function'?m:()=>m;flashUntil=Date.now()+6000;$('edsave').textContent=$('edsave').title=flashContent();setTimeout(status,6100)}
 $('edflt').onchange=render;$('edq').oninput=()=>render(false,true);$('edq').onblur=()=>{searching=false;};
 $('edrate').onchange=e=>{au.playbackRate=+e.target.value};
+// Alt+, and Alt+. step through the speed menu, so speed changes without leaving the keyboard.
+function stepRate(d){const r=$('edrate'),n=r.options?.length||0,i=Math.max(0,Math.min(n-1,r.selectedIndex+d));
+ if(n&&i!==r.selectedIndex){r.selectedIndex=i;r.value=r.options[i].value;r.onchange({target:r});}
+ flash(()=>tr('playbackRate',{rate:r.options?.[r.selectedIndex]?.textContent||r.value+'×'}));}
 au.addEventListener('loadedmetadata',()=>{au.playbackRate=+$('edrate').value});
 sel.addEventListener('change',()=>{finishCompose();flushTyping();active=null;composerSelected=false;playUntil=null;render()});
 au.addEventListener('timeupdate',()=>{const t=au.currentTime;
@@ -1131,12 +1135,14 @@ document.addEventListener('keydown',e=>{
  // keeps older browsers and synthetic/accessibility key events working.
  const shortcut=/^Key[A-Z]$/.test(e.code||'')?e.code.slice(3).toLowerCase():e.key.toLowerCase();
  // While typing, only playback keys act: pause, listen again, and the jump back here.
- if(e.target===compose&&!(e.altKey&&(shortcut==='p'||shortcut==='n'||e.key==='ArrowLeft'||e.key==='ArrowRight')))return;
+ const rateKey=e.code==='Comma'||e.key===','?-1:e.code==='Period'||e.key==='.'?1:0;
+ if(e.target===compose&&!(e.altKey&&(shortcut==='p'||shortcut==='n'||rateKey||e.key==='ArrowLeft'||e.key==='ArrowRight')))return;
  if(e.ctrlKey&&e.key==='Enter'){e.preventDefault();const c=find(active);if(c)playCue(c);return}
  if(!e.altKey)return;
  const digit=/^Digit[1-9]$/.test(e.code||'')?e.code.slice(5):e.key;
  if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();nudge(e.key==='ArrowLeft'?-3:3)}
  else if(shortcut==='n'){e.preventDefault();focusComposer()}
+ else if(rateKey){e.preventDefault();stepRate(rateKey)}
  else if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();nextRow(e.key==='ArrowUp'?-1:1)}
  else if(/^[1-9]$/.test(digit)){e.preventDefault();const s=spks[+digit-1];if(s!=null)setSpk(s)}
  else if(e.key==='Enter'){e.preventDefault();const c=find(active);if(c){setReview(c,1);if(!c.timing_review)nextRow(1)}}
