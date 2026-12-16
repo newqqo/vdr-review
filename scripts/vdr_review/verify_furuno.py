@@ -270,7 +270,7 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         assert len(rows) == 4 and all("Safety: FIRE｜Synthetic fire zone 1" in r for r in rows[:3]), rows
         assert "Closed → Opened" in rows[0] and "Opened → Closed" in rows[1] and "Closed → Opened" in rows[2], rows
         assert "Safety: WATER-INGRESS｜Synthetic bilge" in rows[3] and "Normal → Alarm" in rows[3], rows
-        assert "Synthetic fire zone 2" not in "\n".join(rows) and "接點開關" in digital
+        assert "Synthetic fire zone 2" not in "\n".join(rows) and "Active Status" in digital and "VDR 記錄的變化時間" in digital
         page.locator("#digitalList tbody tr[data-i='3'] button").click()
         page.wait_for_function("document.querySelector('#digitalList tr.cur')?.dataset.i === '3'", timeout=30000)
         page.wait_for_timeout(800)
