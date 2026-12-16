@@ -257,6 +257,59 @@ def wording(page) -> dict:
     return sizes
 
 
+LINE_IN_VIEW = """n=>{const l=document.getElementById('edlist'),key='合成字幕 '+String(n).padStart(2,'0');
+  const r=[...l.querySelectorAll('.er')].find(r=>r.querySelector('.tx')?.value.startsWith(key));if(!r)return false;
+  const b=l.getBoundingClientRect(),i=r.getBoundingClientRect();return i.top>=b.top-2&&i.top<=b.bottom-24}"""
+
+
+def list_follow(page) -> dict:
+    """The list follows seeks and playback, also while typing, and offers a way back (#21)."""
+    player = "__vdrReview.player"
+    page.evaluate(player + ".pause()")
+    page.evaluate("document.activeElement?.blur?.()")
+    scroll_top = lambda: page.locator("#edlist").evaluate("e=>e.scrollTop")
+    back = page.locator("#edBackToPlay")
+    # Line n starts at 3 + 5 (n - 1) seconds; a seek while paused brings it into view.
+    page.locator("#edlist").evaluate("e=>e.scrollTop=0")
+    seek(page, 79)
+    page.wait_for_function(LINE_IN_VIEW, arg=16)
+    assert back.is_hidden()
+    # Playback follows while the typing box has focus.
+    seek(page, 57.4)
+    page.locator("#edlist").evaluate("e=>e.scrollTop=0")
+    page.locator("#edcompose").focus()
+    page.evaluate(player + ".play()")
+    page.wait_for_function(player + ".currentTime>=58.4", timeout=30000)
+    page.wait_for_function(LINE_IN_VIEW, arg=12)
+    page.evaluate(player + ".pause()")
+    assert page.locator("#edcompose").input_value() == ""
+    # A line being edited is never scrolled away; the way back appears instead.
+    page.locator("#edlist").evaluate("e=>e.scrollTop=0")
+    page.locator("#edlist .tx").first.evaluate("e=>e.focus()")
+    page.wait_for_timeout(100)
+    top = scroll_top()
+    seek(page, 79)
+    page.wait_for_timeout(300)
+    assert scroll_top() == top, "The list moved under a line being edited"
+    assert back.is_visible() and back.get_attribute("data-dir") == "down"
+    # Scrolling by hand pauses following until the button is pressed.
+    page.evaluate("document.activeElement?.blur?.()")
+    page.locator("#edlist").dispatch_event("wheel")
+    page.locator("#edlist").evaluate("e=>e.scrollTop=0")
+    page.evaluate(player + ".play()")
+    page.wait_for_function(player + ".currentTime>=83.4", timeout=30000)
+    page.evaluate(player + ".pause()")
+    page.wait_for_timeout(300)
+    assert scroll_top() == 0, "Following resumed after a manual scroll"
+    assert back.is_visible()
+    box = back.bounding_box()
+    assert box["height"] >= 24, box
+    back.click()
+    page.wait_for_function(LINE_IN_VIEW, arg=17)
+    page.wait_for_function("document.getElementById('edBackToPlay').hidden")
+    return {"seek_paused": 16, "typing_box_playback": 12, "editing_kept": True, "manual_scroll_back": 17}
+
+
 def verify(browser, html: Path, folder: Path, out: Path):
     context = browser.new_context(offline=True, viewport={"width": 1366, "height": 768})
     errors, network = [], []
@@ -373,6 +426,8 @@ def verify(browser, html: Path, folder: Path, out: Path):
         page.locator("#keyboardHelp > summary").press("Enter")
         current_project(page)
         assert page.evaluate("__longformWrites.at(-1)") == saved, "Layout changed project bytes"
+        # Playback decodes more audio and updates coverage, so this runs after the byte check.
+        result["list_follow"] = list_follow(page)
         # Resize the native textarea by its grip and restore the same preference
         # across a fresh load. A narrow viewport must not overwrite the saved height.
         box = page.locator("#edcompose").bounding_box()
