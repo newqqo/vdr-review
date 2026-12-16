@@ -325,7 +325,9 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         assert len(rows) == 4 and all("Safety: FIRE｜Synthetic fire zone 1" in r for r in rows[:3]), rows
         assert "Closed → Opened" in rows[0] and "Opened → Closed" in rows[1] and "Closed → Opened" in rows[2], rows
         assert "Safety: WATER-INGRESS｜Synthetic bilge" in rows[3] and "Normal → Alarm" in rows[3], rows
-        assert "Synthetic fire zone 2" not in "\n".join(rows) and "Active Status" in digital and "VDR 記錄的變化時間" in digital
+        assert "Synthetic fire zone 2" not in "\n".join(rows)
+        note = page.locator("#digitalList details.info")  # the explanation is collapsed under ⓘ
+        assert not note.evaluate("n => n.open") and "Active Status" in note.text_content() and "VDR 記錄的變化時間" in note.text_content()
         page.locator("#digitalList tbody tr[data-i='3'] button").click()
         page.wait_for_function("document.querySelector('#digitalList tr.cur')?.dataset.i === '3'", timeout=30000)
         page.wait_for_timeout(800)
@@ -425,7 +427,7 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         conning_en = page.locator("#conningList").inner_text()
         page.locator("#rawDetails > summary").click()
         # Still at the telegraph change clicked above (44.6 s): the answer-back already reads full ahead, steering still manual.
-        assert "Raw sentences" in page.locator("#rawDetails summary").inner_text() and "Sentence (as received)" in page.locator("#rawList").inner_text()
+        assert "Raw sentences" in page.locator("#rawDetails > summary").inner_text() and "Sentence (as received)" in page.locator("#rawList").inner_text()
         assert "Rudder angle" in conning_en and "Manual" in conning_en and "answer Full ahead, Full away (F/A) (bridge)" in conning_en, conning_en
         page.locator("#eventDetails > summary").click()
         assert "Events" in page.locator("#eventDetails > summary").inner_text() and "Manual → Autopilot (heading)" in page.locator("#eventList").inner_text()

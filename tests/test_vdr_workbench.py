@@ -351,7 +351,7 @@ def test_subtitle_list_fills_the_panel_between_header_and_composer_footer():
     subtitles = markup.nodes["edlist"]
     assert subtitles["parent"][1]["id"] == "edpanel"
     assert not {"edhead", "edfoot"}.intersection(subtitles["ancestor_classes"])
-    assert subtitles["attrs"]["tabindex"] == "0" and subtitles["attrs"]["aria-label"] == "字幕清單"
+    assert subtitles["attrs"]["tabindex"] == "0" and subtitles["attrs"]["aria-label"] == "逐字稿句子清單"
     for identity in ["edcomposer", "deliveryOptions"]:
         node = markup.nodes[identity]
         assert "edpanel" in node["ancestor_ids"] and "edfoot" in node["ancestor_classes"]

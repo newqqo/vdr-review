@@ -209,6 +209,52 @@ def title_rows(page) -> dict:
     return rows
 
 
+def wording(page) -> dict:
+    """Jump help and messages, About parts, timeline legend and name, target and text sizes."""
+    go, status = page.locator("#go"), page.locator("#playstatus")
+    assert go.get_attribute("placeholder") == "YYYY-MM-DD hh:mm:ss" and "2026-01-01 00:10:00" in go.get_attribute("title")
+    go.fill("tomorrow")
+    page.locator("#gobtn").click()
+    unreadable = go.evaluate("e=>[e.validity.customError,e.validationMessage]")
+    assert unreadable[0] and unreadable[1].startswith("看不懂這個時間") and status.inner_text() == unreadable[1], unreadable
+    go.fill("2000-01-01 00:00:00")
+    assert not go.evaluate("e=>e.validity.customError"), "typing clears the message"
+    page.locator("#gobtn").click()
+    outside = go.evaluate("e=>e.validationMessage")
+    assert outside.startswith("這個時間不在本次載入範圍內（") and "～" in outside and status.inner_text() == outside, outside
+    go.fill("")
+    assert not go.evaluate("e=>e.validity.customError")
+
+    page.locator("#about > summary").click()
+    about = page.evaluate("""()=>{const a=document.querySelector('#about'),lic=a.querySelector('details.licences');
+      return {heads:[...a.querySelectorAll('h3')].map(h=>h.textContent),open:lic.open,shown:lic.querySelector('pre').checkVisibility(),
+        links:[...a.querySelectorAll('a[href]')].map(x=>[x.getAttribute('href'),x.target,x.rel])}}""")
+    assert about["heads"] == ["使用須知", "操作說明", "授權與第三方元件"] and not about["open"] and not about["shown"], about
+    assert about["links"] == [["https://github.com/newqqo/vdr-review/blob/main/scripts/vdr_review/GUIDE.md", "_blank", "noopener noreferrer"]], about
+    page.locator("#about > summary").click()
+
+    legend, seek = page.locator("#seekLegend"), page.locator("#seekmap")
+    assert legend.is_visible() and seek.get_attribute("role") == "img" and seek.get_attribute("aria-label") == "時間軸概覽"
+    legend.locator("summary").click()
+    items = legend.locator("li").all_inner_texts()
+    assert items == ["已核", "未核", "部分不明", "無法辨識", "缺段", "數位輸入", "事件"], items
+    x, y, w, h = legend.locator("ul").evaluate("e=>{const r=e.getBoundingClientRect();return [r.x,r.y,r.width,r.height]}")
+    viewport = page.viewport_size
+    assert x >= 0 and y >= 0 and x + w <= viewport["width"] and y + h <= viewport["height"], (x, y, w, h)
+    page.locator("#playelapsed").click()
+    assert not legend.evaluate("e=>e.open"), "a click elsewhere closes the legend"
+
+    sizes = page.evaluate("""()=>{const r=s=>document.querySelector(s).getBoundingClientRect();
+      const small=[...document.querySelectorAll('body *')].filter(e=>e.checkVisibility()&&[...e.childNodes].some(n=>n.nodeType===3&&n.textContent.trim())
+        &&parseFloat(getComputedStyle(e).fontSize)<12).map(e=>(e.id||e.className||e.parentElement.className)+' '+getComputedStyle(e).fontSize);
+      return {badge:r('#tcbtn').height,seek:r('#seek').height,
+        boxes:[...document.querySelectorAll('input[type=checkbox]')].filter(e=>e.checkVisibility()).map(e=>Math.min(e.getBoundingClientRect().width,e.getBoundingClientRect().height)),
+        small:[...new Set(small)]}}""")
+    assert sizes["badge"] >= 24 and sizes["seek"] >= 24 and sizes["boxes"] and min(sizes["boxes"]) >= 16, sizes
+    assert all("grat-label" in s for s in sizes["small"]), sizes  # only the map's grid labels are smaller than 12 px
+    return sizes
+
+
 def verify(browser, html: Path, folder: Path, out: Path):
     context = browser.new_context(offline=True, viewport={"width": 1366, "height": 768})
     errors, network = [], []
@@ -263,6 +309,7 @@ def verify(browser, html: Path, folder: Path, out: Path):
                 result[f"panel_{width}x{height}"] = panel_states(page)
                 result[f"map_{width}x{height}"] = map_space(page, width)
         result["title_rows_1366"] = title_rows(page)
+        result["wording"] = wording(page)
 
         field = page.locator("#edlist .tx").nth(2)
         field.evaluate("e=>{window.originalField=e;e.focus();e.setSelectionRange(2,6)}")

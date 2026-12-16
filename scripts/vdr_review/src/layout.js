@@ -27,7 +27,7 @@ const VDRLayout = (() => {
   function init($, onViewChange, redraw) {
     const work = $('workbench'), nav = $('navigationPane'), dock = $('toolDock');
     const radar = $('radarDetails'), compose = $('edcompose');
-    const popovers = ['viewOptions', 'speakerOptions', 'advancedOptions'].map($).filter(Boolean);
+    const popovers = ['viewOptions', 'speakerOptions', 'advancedOptions', 'seekLegend'].map($).filter(Boolean);
     const tools = [...dock.querySelectorAll('.tool')], state = preferences(tools);
     const buttons = [...$('viewMode').querySelectorAll('button')];
     const notices = $('layoutNotice');
@@ -196,7 +196,7 @@ const VDRLayout = (() => {
       }
       paintTools(); save();
     };
-    // The transcript options open over the list: one at a time, closed by a click elsewhere.
+    // The transcript options and the timeline legend open over the page: one at a time, closed by a click elsewhere.
     for (const d of popovers) {
       d.addEventListener('toggle', () => { if (d.open) for (const o of popovers) if (o !== d) o.open = false; });
     }

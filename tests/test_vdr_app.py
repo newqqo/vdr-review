@@ -26,7 +26,7 @@ for(let j=0;j<values.length;j++)data.push({t:j,port:j%2?null:'p3',s:values[j]});
 data.push({t:10,port:3,s:'.()*\\+?^$[]{}|-'},{t:1,port:3,s:'A'.repeat(320)});
 const S={raw:V.sourceIndex(data)},nodes={},$=k=>nodes[k]??={};
 $('rawDetails').open=true;
-const tr=(k,p)=>k+JSON.stringify(p),esc=String,sourceLabel=String,
+const tr=(k,p)=>k+JSON.stringify(p),esc=String,infoNote=String,sourceLabel=String,
   html=(k,f)=>$(k).innerHTML=f(),tNow=()=>22,queryMs=x=>x,reviewStart=()=>0,reviewEnd=()=>50,
   fmtClock=String,fmtDT=String,clearTimeout=()=>{},setTimeout=(f,d)=>{assert.equal(d,200);return f};
 let clock=0,delay=false,release;
@@ -659,7 +659,8 @@ const assert=require('node:assert/strict'), window={devicePixelRatio:1}, events=
 let TZ=0,OFS=0,paints=0,frame=[];
 const g={clearRect(){paints++;frame=[]},setTransform(...args){},fillText(...a){frame.push(a)},
   beginPath(){},moveTo(){},lineTo(){},stroke(){},measureText(){return{width:30}},
-  fillRect(...a){frame.push([this.fillStyle,...a])}};
+  fillRect(...a){frame.push([this.fillStyle,...a])},strokeRect(...a){frame.push(['stroke',this.strokeStyle,...a])},
+  save(){},restore(){},rect(){},clip(){},closePath(){},fill(){frame.push(['fill',this.fillStyle])}};
 const node={clientWidth:830,clientHeight:24,addEventListener(k,f){events[k]=f},getContext(){return g}};
 const $=()=>node,T0=0,DUR=4000,fmtClock=t=>String(t+TZ),S={digitalMarks:[1010],eventMarks:[2020]};
 const CHS={A1:{qa:{gaps:[[4,8]]}}}, data=[{start:0,end:3,st:0},{start:1,end:4,st:2}];
