@@ -58,7 +58,7 @@ def test_all_four_channels_have_activity_chips_and_top_bands_before_any_playback
         assert view["data"]["shown"] == str(count)
         assert view["data"]["start"] == "0" and view["data"]["end"] == "60"
         assert view["html"].count("<button ") == count
-        assert "聲音活動段 " + channel in view["html"] and "非確定發話" in view["html"]
+        assert "聲音活動段 " + channel in view["html"] and "僅目前可視範圍" in view["html"]
         assert 'data-channel="' + channel + '"' in view["html"]
         assert view["strip"]["activityChannel"] == channel
         assert view["strip"]["activityStart"] == "-30" and view["strip"]["activityEnd"] == "30"
@@ -91,10 +91,12 @@ def test_unknown_pending_gap_and_analyzed_empty_states_do_not_assert_silence():
 })();
 """)
     assert int(result["unknown"]["data"]["unknown"]) > 0 and result["unknown"]["data"]["analyzed"] == "0"
-    assert "仍待分析" in result["unknown"]["html"] and "不能視為無聲" in result["unknown"]["html"]
+    assert "仍待分析" in result["unknown"]["html"] and "尚有未分析區段" in result["unknown"]["html"]
     assert "已分析部分未找到" not in result["unknown"]["html"]
     assert result["analyzed"]["data"]["unknown"] == "0" and int(result["analyzed"]["data"]["analyzed"]) > 0
-    assert "不代表完全無聲" in result["analyzed"]["html"]
+    assert "已分析部分未找到明顯聲音活動" in result["analyzed"]["html"]
+    # The activity summary reports what was analyzed and never states that a range is silent.
+    assert all("無聲" not in state["html"] and "靜音" not in state["html"] for state in result.values())
     assert result["gap"]["data"]["unknown"] == result["gap"]["data"]["analyzed"] == "0"
     assert result["gap"]["data"]["gaps"] == "1" and "缺段（見斜線）" in result["gap"]["html"]
     assert "已分析部分未找到" not in result["gap"]["html"]
