@@ -35,7 +35,7 @@ const VDRLayout = (() => {
     // split a sentence or disturb a native text selection. Keep normal tab order.
     const writing = () => document.activeElement === compose || document.activeElement?.matches?.('#edlist .tx');
     for (const el of [$('resetLayout'), ...buttons, radar.querySelector('summary'), ...popovers.map(d => d.querySelector('summary')),
-      ...dock.querySelectorAll('.tool > summary, .tool-heading button')]) {
+      ...dock.querySelectorAll('.tool > summary, .dock-actions button')]) {
       el?.addEventListener('pointerdown', e => { if (e.button === 0 && writing()) e.preventDefault(); });
     }
     let timer;
@@ -60,7 +60,8 @@ const VDRLayout = (() => {
       function fit() {
         const length = size();
         if (!length) return;
-        const [min, max] = limits(length), percent = clamp(state[key], min, max);
+        const [min, max] = limits(length);
+        const percent = clamp(key === 'traySplit' && state[key] === defaults[key] ? trayDefault(length) : state[key], min, max);
         box.style.setProperty('--' + key, percent + '%');
         if (key === 'traySplit') dock.style.setProperty('--tool-height', Math.round(length * (1 - percent / 100)) + 'px');
         bar.setAttribute('aria-orientation', vertical() ? 'vertical' : 'horizontal');
@@ -105,6 +106,12 @@ const VDRLayout = (() => {
       };
       return fit;
     }
+    // A tool takes 44% of the left column, but on a short window no more than leaves the map
+    // about 300 px (title, tab row and gaps take 96 px), and never less than 180 px.
+    function trayDefault(height) {
+      const tool = clamp(height - 396, 180, Math.max(180, height * 0.44));
+      return 100 - tool * 100 / height;
+    }
     const radarColumns = () => nav.clientWidth >= 540 || window.innerWidth > 1000;
     const fitters = [
       splitter('workSplit', work, w => [Math.min(48, Math.ceil(38000 / w)), Math.max(48, 100 - Math.ceil(48000 / w))]),
@@ -118,7 +125,14 @@ const VDRLayout = (() => {
         return [bound, 100 - bound];
       }),
     ];
-    const fit = () => fitters.forEach(fn => fn());
+    // When a language's tab names do not fit on one row, the tabs drop their icons instead of wrapping.
+    function fitTabs() {
+      const tabs = [...dock.querySelectorAll(':scope > .tool:not([hidden]) > summary'), $('dockActions')];
+      dock.classList.remove('compact-tabs');
+      const rows = new Set(tabs.map(el => el.offsetTop)).size;
+      if (rows > 1) dock.classList.add('compact-tabs');
+    }
+    const fit = () => { fitters.forEach(fn => fn()); fitTabs(); };
 
     function view(mode) {
       state.view = work.dataset.view = mode;
@@ -132,15 +146,18 @@ const VDRLayout = (() => {
 
     // One pinned instrument can stay next to a second, temporary selection.
     // The same details nodes remain mounted, including search, filters and scroll positions.
+    // Pin and close sit at the end of the tab row. Close acts on the latest choice, then on the pinned tool.
+    const pin = $('dockPin'), close = $('dockClose');
+    const current = () => tools.find(d => d.open && d.id === state.active) || tools.find(d => d.open && d.id === state.pinned);
     function paintTools() {
       let count = 0;
       for (const d of tools) {
         const fixed = d.id === state.pinned;
         d.open = !d.hidden && (fixed || d.id === state.active);
         d.classList.toggle('pinned', fixed);
-        d.querySelector('.tool-pin').setAttribute('aria-pressed', String(fixed));
         if (d.open) count++;
       }
+      pin.setAttribute('aria-pressed', String(tools.some(d => d.open && d.id === state.pinned)));
       dock.classList.toggle('paired', count === 2);
       fit();
     }
@@ -158,21 +175,27 @@ const VDRLayout = (() => {
       d.addEventListener('toggle', () => {
         if (!d.hidden && d.open !== (d.id === state.active || d.id === state.pinned)) select(d, d.open);
       });
-      d.querySelector('.tool-close').onclick = () => {
-        select(d, false);
-        if (!writing()) d.querySelector('summary').focus({ preventScroll: true });
-      };
-      d.querySelector('.tool-pin').onclick = () => {
-        if (state.pinned === d.id) {
-          state.pinned = '';
-          state.active = d.id;
-        } else {
-          state.active = state.pinned;
-          state.pinned = d.id;
-        }
-        paintTools(); save();
-      };
     }
+    close.onclick = () => {
+      const d = current();
+      if (!d) return;
+      select(d, false);
+      if (!writing()) d.querySelector('summary').focus({ preventScroll: true });
+    };
+    // Pinning keeps the open tool when another is chosen. Unpinning a pair keeps the latest choice.
+    pin.onclick = () => {
+      const fixed = tools.find(d => d.open && d.id === state.pinned);
+      if (fixed) {
+        if (!tools.some(d => d.open && d.id === state.active)) state.active = fixed.id;
+        state.pinned = '';
+      } else {
+        const d = current();
+        if (!d) return;
+        state.pinned = d.id;
+        state.active = '';
+      }
+      paintTools(); save();
+    };
     // The transcript options open over the list: one at a time, closed by a click elsewhere.
     for (const d of popovers) {
       d.addEventListener('toggle', () => { if (d.open) for (const o of popovers) if (o !== d) o.open = false; });
@@ -207,12 +230,17 @@ const VDRLayout = (() => {
       try { localStorage.removeItem(KEY); notice('restored'); } catch { notice('noStore'); }
     };
     restore();
+    const radarButton = radar.querySelector('summary');
+    new ResizeObserver(() => {
+      if (!radar.open && radarButton.offsetWidth) $('mapRow').style.setProperty('--radar-button', radarButton.offsetWidth + 'px');
+    }).observe(radarButton);
+    new MutationObserver(fitTabs).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
     const sizes = new ResizeObserver(fit);
     for (const el of [work, nav, $('mapRow'), dock]) sizes.observe(el);
     const media = new ResizeObserver(entries => {
       if (entries.some(e => e.contentRect.width > 0)) redraw();
     });
-    for (const el of [$('edwaves'), $('edstrip')]) media.observe(el);
+    for (const el of [$('edwaves'), $('edwaves').closest('.tool-scroll'), $('edstrip')]) media.observe(el);
     return { reveal(id) {
       const d = $(id);
       select(d, true);

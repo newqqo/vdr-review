@@ -110,6 +110,12 @@ def finish_load(page) -> str:
     return summary
 
 
+def tab_count(page, cid: str) -> tuple:
+    """A tool tab shows its count as a number; the full wording is in the tooltip (#9)."""
+    badge = page.locator("#" + cid)
+    return badge.inner_text(), badge.get_attribute("title")
+
+
 def verify_radar_visibility(page, t0: int) -> dict:
     """Paused seeks should decode only visible thumbnails, including on reopening."""
     grid = page.locator("#radarGrid img")
@@ -149,14 +155,14 @@ def verify_corrected_window(page, t0: int) -> dict:
         return round(page.evaluate("__vdrReview.W0 + __vdrReview.player.currentTime * 1000") - t0)
 
     page.locator("#digitalDetails > summary").click()
-    page.locator("#digitalDetails .tool-pin").click()
+    page.locator("#dockPin").click()
     page.locator("#rawDetails > summary").click()
     seek(page, t0 + 65000)
     assert page.locator("#digitalNow button").count() == 2
     assert page.locator("#rawBody button.etime").count() > 0
     correct(70)
     # The two changes are now outside the window, even though no new state arrived.
-    assert page.locator("#digitalCount").inner_text() == "（0 次）"
+    assert tab_count(page, "digitalCount") == ("0", "（0 次）")
     buttons = page.locator("#digitalNow button").count()
     rejected = jump("23:59:50")  # Corrected window spans two dates; a date is required.
     correct(120)
@@ -265,7 +271,7 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         page.locator("#digitalDetails").evaluate("n => { n.open = true; }")
         digital = page.locator("#digitalList").inner_text()
         rows = page.locator("#digitalList table.changes tbody tr").all_inner_texts()
-        assert page.locator("#digitalCount").inner_text() == "（4 次）", page.locator("#digitalCount").inner_text()
+        assert tab_count(page, "digitalCount") == ("4", "（4 次）"), tab_count(page, "digitalCount")
         assert "錄音中有紀錄的數位輸入 3 個；載入時段內 2 個有變化，共 4 次" in digital, digital[:200]
         assert len(rows) == 4 and all("Safety: FIRE｜Synthetic fire zone 1" in r for r in rows[:3]), rows
         assert "Closed → Opened" in rows[0] and "Opened → Closed" in rows[1] and "Closed → Opened" in rows[2], rows
@@ -294,7 +300,7 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         # Raw sentences: the latest one per source as received; a filter narrows each source to matching sentences.
         page.locator("#rawDetails").evaluate("n => { n.open = true; }")
         page.wait_for_function("document.querySelectorAll('#rawBody > tr[data-k]').length === 5", timeout=30000)
-        assert page.locator("#rawCount").inner_text() == "（5 個來源）", page.locator("#rawCount").inner_text()
+        assert tab_count(page, "rawCount") == ("5", "（5 個來源）"), tab_count(page, "rawCount")
         assert page.locator("#rawBody > tr[data-k]").first.inner_text().startswith("▸ 序列埠 1")
         page.locator("#rawFilter").fill("etl")
         page.wait_for_function("document.querySelectorAll('#rawBody > tr[data-k]').length === 2", timeout=30000)
@@ -327,7 +333,7 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         page.locator("#conningDetails .tool-window").screenshot(path=str(out / "synthetic-conning.png"))
         # Event sequence: alert and event changes in time order, with the VDR's own alert log, plus the 4 digital input changes.
         page.locator("#eventDetails").evaluate("n => { n.open = true; }")
-        assert page.locator("#eventCount").inner_text() == "（16 筆）", page.locator("#eventCount").inner_text()
+        assert tab_count(page, "eventCount") == ("16", "（16 筆）"), tab_count(page, "eventCount")
         assert sum("數位輸入" in row for row in page.locator("#eventList tbody tr").all_inner_texts()) == 4
         page.locator("#eventList input[data-g='digital']").uncheck()
         events = page.locator("#eventList tbody tr").all_inner_texts()
@@ -373,7 +379,7 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         assert "Raw sentences" in page.locator("#rawDetails summary").inner_text() and "Sentence (as received)" in page.locator("#rawList").inner_text()
         assert "Rudder angle" in conning_en and "Manual" in conning_en and "answer Full ahead, Full away (F/A) (bridge)" in conning_en, conning_en
         page.locator("#eventDetails > summary").click()
-        assert "Event sequence" in page.locator("#eventDetails .tool-heading").inner_text() and "Manual → Autopilot (heading)" in page.locator("#eventList").inner_text()
+        assert "Events" in page.locator("#eventDetails > summary").inner_text() and "Manual → Autopilot (heading)" in page.locator("#eventList").inner_text()
         assert page.locator("#eventList tr.cur").count() == 1, "event highlight kept after a language switch"
         page.locator("#uiLanguage").select_option("zh-TW")
         visibility = result["radar_visibility"] = verify_radar_visibility(page, t0)

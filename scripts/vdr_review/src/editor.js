@@ -1027,8 +1027,20 @@ function drawWaveTrack(track,a,b){
   for(const [time,text] of [[c.start,tr('start')],[c.end,tr('end')]]){const x=X(time);if(x<0||x>W)continue;g.fillRect(x-1,20,3,H-20);g.fillText(text+fmtT(time),Math.max(2,Math.min(W-145,x+4)),H-10);}}
  const cursor=au.currentTime||0;if(cursor>=a&&cursor<=b){g.fillStyle='#c1272d';g.fillRect(X(cursor)-1,0,3,H);}
 }
+// Tracks share the open panel's height, so a laptop shows every track and a large screen leaves no empty band.
+let waveFitKey='';
+function fitWaveHeight(){
+ const wrap=$('edwaves'),box=wrap?.closest?.('.tool-scroll'),n=waveTracks.length;
+ if(!box?.getBoundingClientRect||!n||!box.clientHeight||!waveRows.getBoundingClientRect)return;
+ // Measured from the top of the panel's content, so scrolling a long channel list does not change it.
+ const top=waveRows.getBoundingClientRect().top-box.getBoundingClientRect().top+box.scrollTop;
+ const free=box.clientHeight-top-8,key=Math.round(free)+':'+n;
+ if(key===waveFitKey)return;waveFitKey=key;
+ const h=Math.max(22,Math.min(64,Math.floor((free-8)/n)-6));
+ wrap.style.setProperty('--wave-h',h+'px');wrap.classList.toggle('tight',h<34);
+}
 function drawWave(){
- updateWaveWindow();for(const track of waveTracks)drawWaveTrack(track,wvRange[0],wvRange[1]);
+ fitWaveHeight();updateWaveWindow();for(const track of waveTracks)drawWaveTrack(track,wvRange[0],wvRange[1]);
  requestVisibleWaveforms(wvRange[0],wvRange[1]);waveStatusText();renderVhf();
 }
 function waveTime(track,e){const bounds=track.canvas.getBoundingClientRect();return waveTimeAt(wvRange,e.clientX,bounds.left,bounds.width,ctx.dur);}

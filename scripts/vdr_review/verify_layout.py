@@ -49,6 +49,43 @@ def drag(page, name, dx, dy):
 LIST_GEOMETRY = "(()=>{const r=document.getElementById('edlist').getBoundingClientRect();return [r.top,r.height]})()"
 
 
+def map_space(page, width: int) -> dict:
+    """An open tool leaves the map room, every wave track fits, and map messages float over the map (#9)."""
+    page.locator("#waveDetails > summary").click()
+    page.locator("#waveDetails .tool-window").wait_for()
+    page.wait_for_function("document.querySelector('#edwaves').style.getPropertyValue('--wave-h')")
+    page.wait_for_timeout(200)
+    geometry = page.evaluate("""() => {
+      const box = s => document.querySelector(s).getBoundingClientRect();
+      const scroll = box('#waveDetails .tool-scroll'), tabs = [...document.querySelectorAll('#toolDock > .tool:not([hidden]) > summary, #dockActions')];
+      return {map: Math.round(box('#map').height), tool: Math.round(scroll.height),
+        tabRows: new Set(tabs.map(e => Math.round(e.getBoundingClientRect().top))).size,
+        tracksFit: [...document.querySelectorAll('.wave-canvas')].every(c => c.getBoundingClientRect().bottom <= scroll.bottom + 1),
+        track: document.querySelector('#edwaves').style.getPropertyValue('--wave-h'),
+        scale: [...document.querySelectorAll('#map .map-scale .leaflet-control-scale-line')].map(e => e.textContent),
+        gridLabels: document.querySelectorAll('#map .grat-label').length}; }""")
+    assert geometry["tabRows"] == 1 and geometry["tracksFit"], geometry
+    assert geometry["map"] >= (290 if width < 1600 else 380), geometry
+    assert len(geometry["scale"]) == 2 and geometry["scale"][0].endswith(" NM"), geometry
+    assert geometry["gridLabels"] > 0, "Without a basemap the map draws labelled grid lines"
+    # A map message appears over the map without changing its size.
+    page.evaluate("document.querySelector('#mapstatus').textContent='SYNTHETIC map message'")
+    page.wait_for_timeout(100)
+    assert round(page.locator("#map").bounding_box()["height"]) == geometry["map"]
+    page.evaluate("document.querySelector('#mapstatus').textContent=''")
+    # Pin and close act on the open tool from the end of the tab row.
+    page.locator("#dockPin").click()
+    assert page.locator("#dockPin").get_attribute("aria-pressed") == "true" and "pinned" in page.locator("#waveDetails").get_attribute("class")
+    page.locator("#streamDetails > summary").click()
+    page.locator("#toolDock.paired").wait_for()
+    page.locator("#dockPin").click()
+    page.locator("#toolDock:not(.paired)").wait_for()
+    assert page.locator("#toolDock .tool[open]").evaluate_all("ds=>ds.map(d=>d.id)") == ["streamDetails"]
+    page.locator("#dockClose").click()
+    page.wait_for_function("!document.querySelector('#toolDock .tool[open]')")
+    return geometry
+
+
 def panel_states(page) -> dict:
     """Selecting a line or opening an option must not move or shrink the transcript list (#8)."""
     page.evaluate("document.activeElement?.blur?.()")
@@ -157,6 +194,7 @@ def verify(browser, html: Path, folder: Path, out: Path):
             result[f"{width}x{height}"] = space
             if (width, height) != (1280, 720):
                 result[f"panel_{width}x{height}"] = panel_states(page)
+                result[f"map_{width}x{height}"] = map_space(page, width)
         result["title_rows_1366"] = title_rows(page)
 
         field = page.locator("#edlist .tx").nth(2)
@@ -181,7 +219,7 @@ def verify(browser, html: Path, folder: Path, out: Path):
         page.locator("#radarSplit").press("ArrowLeft")
         assert rects(page, "map")["map"][2] < w - 5
         page.locator("#eventDetails > summary").press("Space")
-        page.locator("#eventDetails .tool-pin").click()
+        page.locator("#dockPin").click()
         page.locator("#waveDetails > summary").click()
         page.locator("#toolDock.paired").wait_for()
         assert page.locator("#toolDock .tool-window:visible").count() == 2
@@ -234,7 +272,8 @@ def verify(browser, html: Path, folder: Path, out: Path):
         result["saved_layout"] = selected
         load()
         page.locator("#toolDock.paired").wait_for()
-        assert page.locator("#eventDetails .tool-pin").get_attribute("aria-pressed") == "true"
+        assert "pinned" in page.locator("#eventDetails").get_attribute("class")
+        assert page.locator("#dockPin").get_attribute("aria-pressed") == "true"
         page.wait_for_function("document.querySelector('#radarGrid img')?.naturalWidth===96")
         assert page.locator("#streamList").is_visible() and page.locator("#radarGrid img").is_visible()
         assert page.locator("#edcompact").is_checked() and page.locator("#editmode").is_checked()
