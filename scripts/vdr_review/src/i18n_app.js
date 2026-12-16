@@ -185,6 +185,7 @@ const rows=[
  ['radar.error','讀取失敗：{message}','Could not read: {message}','読み込み失敗：{message}','读取失败：{message}'],
  ['radar.enlarge','點圖放大','Click to enlarge','クリックで拡大','点图放大'],
  ['radar.all','全部','All','すべて','全部'],
+ ['radar.pickHint','點一台只看這一台；再點其他台可並排比較','Click a screen to show only it, then click others to compare side by side','クリックでその画面だけを表示、続けて他の画面をクリックすると並べて比較','点一台只看这一台；再点其他台可并排比较'],
  ['readScreens','讀取螢幕畫面 {done}／{total}…','Reading screen images {done}/{total}…','画面を読込中 {done}／{total}…','正在读取屏幕画面 {done}／{total}…'],
  ['screen.radar','雷達 {number}（{band} 波段）','Radar {number} ({band}-band)','レーダー {number}（{band} バンド）','雷达 {number}（{band} 波段）'],
  ['screen.ecdis','ECDIS {number}','ECDIS {number}','ECDIS {number}','ECDIS {number}'],

@@ -116,6 +116,54 @@ def tab_count(page, cid: str) -> tuple:
     return badge.inner_text(), badge.get_attribute("title")
 
 
+def radar_view(page, t0: int) -> dict:
+    """#13: show one screen or several side by side, and step through them in the enlarged view."""
+    seek(page, t0 + 37000)
+    radar_ready(page, 2)
+    tabs = page.locator("#radarTabs")
+    state = lambda: page.evaluate("""() => ({shown: [...document.querySelectorAll('#radarGrid figure')].map(f => !f.hidden),
+      pressed: [...document.querySelectorAll('#radarTabs [data-k]')].map(b => b.getAttribute('aria-pressed'))})""")
+    tabs.locator("[data-k='0']").click()
+    one = state()
+    assert one == {"shown": [True, False], "pressed": ["true", "false", "false"]}, one
+    tabs.locator("[data-k='1']").click()
+    both = state()
+    assert both == {"shown": [True, True], "pressed": ["false", "false", "true"]}, both
+    tabs.locator("[data-k='1']").click()
+    assert state()["shown"] == [False, True], state()
+    tabs.locator("[data-k='1']").click()
+    assert state()["shown"] == [False, True], "the last screen shown stays"
+    tabs.locator("[data-k='all']").click()
+    radar_ready(page, 2)
+    page.locator("#radarGrid figure[data-member=radar0_0] img").click()
+    page.wait_for_function("document.querySelector('#radarDialog').open && document.querySelector('#radarBig').naturalWidth === 96", timeout=30000)
+    assert page.locator("#radarSwitch").is_visible()
+    # Play and pause without leaving the enlarged view; the dialog shows the main clock.
+    page.locator("#radarPlay").click()
+    page.wait_for_function("!__vdrReview.player.paused && document.getElementById('radarPlay').textContent === '⏸'")
+    page.locator("#radarStage").focus()
+    page.keyboard.press("Space")
+    page.wait_for_function("__vdrReview.player.paused && document.getElementById('radarPlay').textContent === '▶'")
+    assert page.locator("#radarDialog").is_visible(), "Space closed the enlarged view"
+    page.wait_for_timeout(150)
+    clock = page.locator("#radarBigClock").inner_text()
+    assert clock and clock == page.locator("#clock").inner_text(), (clock, page.locator("#clock").inner_text())
+    at = page.evaluate("__vdrReview.player.currentTime")
+    page.locator("#radarFwd").click()
+    page.wait_for_function("t => !__vdrReview.player.seeking && Math.abs(__vdrReview.player.currentTime - t - 3) < 0.01", arg=at)
+    page.locator("#radarBack").click()
+    page.wait_for_function("t => !__vdrReview.player.seeking && Math.abs(__vdrReview.player.currentTime - t) < 0.01", arg=at)
+    page.locator("#radarNext").click()
+    page.wait_for_function("document.querySelector('#radarBigCap').innerText.startsWith('雷達 2') && document.querySelector('#radarBig').naturalWidth === 96", timeout=30000)
+    page.keyboard.press("=")
+    page.locator("#radarPrev").click()
+    page.wait_for_function("document.querySelector('#radarBigCap').innerText.startsWith('雷達 1')", timeout=30000)
+    assert page.locator("#radarZoomFit").inner_text() == "100%", "switching screens resets the zoom"
+    page.keyboard.press("Escape")
+    page.wait_for_function("!document.querySelector('#radarDialog').open", timeout=10000)
+    return {"one": one["shown"], "added": both["shown"], "clock": clock}
+
+
 def verify_radar_visibility(page, t0: int) -> dict:
     """Paused seeks should decode only visible thumbnails, including on reopening."""
     grid = page.locator("#radarGrid img")
@@ -260,6 +308,7 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         page.keyboard.press("Escape")
         page.wait_for_function("!document.querySelector('#radarDialog').open", timeout=10000)
         assert page.evaluate("__vdrReview.player.paused") == paused, "Esc in the enlarged view toggled playback"
+        result["radar_view"] = radar_view(page, t0)
         # Its image time is 36.25 s. The receive timestamp has one-second precision and reads 37 s.
         page.locator("#radarClock").select_option("recv")
         seek(page, t0 + 36500)
