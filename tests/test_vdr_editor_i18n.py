@@ -112,7 +112,7 @@ def test_playing_and_paused_badges_retranslate_without_replaying_or_replacing_ro
 """)
     assert [item["badge"] for item in result["values"]] == ["▶ Playing", "▶ 再生中", "▶ 播放中"]
     assert [item["key"] for item in result["values"]] == ["ui.pause"] * 3
-    assert result["pausedBadge"] == "⏸ Current position" and result["pausedButton"] == "▶ Resume"
+    assert result["pausedBadge"] == "⏸ Current position" and result["pausedButton"] == "▶ Resume playback"
     assert result["pausedKey"] == "ui.resume" and result["sameRow"] and result["sameTextarea"] and result["focused"]
     assert result["caret"] == [1, 2] and result["time"] == 11 and result["playCalls"] == 1
 

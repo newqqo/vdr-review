@@ -53,6 +53,8 @@ VDRUpdate.init({ $, version: BUILD_INFO.version, isDirty: () => !!activeEditor?.
 function fmtDT(ms) { return fmtDTAt(ms, TZ); }
 function fmtDTAt(ms, zone) { const d = new Date(ms + zone * 1000); return d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate()) + ' ' + pad(d.getUTCHours()) + ':' + pad(d.getUTCMinutes()) + ':' + pad(d.getUTCSeconds()) + (d.getUTCMilliseconds() ? '.' + String(d.getUTCMilliseconds()).padStart(3, '0') : ''); }
 function parseDT(s) { return ReviewState.parseDateTime(s, TZ); }
+// Operating notes sit under one collapsed ⓘ in every tool.
+const infoNote = text => '<details class="info"><summary>' + esc(VDRI18n.t('ui.noteToggle')) + '</summary><p class="note">' + esc(text) + '</p></details>';
 // 資料來源名稱：JRC 埠號；FURUNO c＝序列埠、d＝網路感測器。
 const sourceLabel = (p) => p == null ? tr('streams.noSource') : typeof p === 'number' ? tr('streams.port', { number: p })
   : /^c\d+$/.test(p) ? tr('streams.serial', { number: p.slice(1) }) : /^d\d+$/.test(p) ? tr('streams.lan', { number: p.slice(1) }) : tr('streams.other', { source: p });
@@ -1144,8 +1146,8 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   function renderSetSummary(od = dims('o'), td = dims('t'), mn = closestHull) {
     rawText('setsum', (osel.value ? tr('otherSelected', { name: names[osel.value] || osel.value }) + (!otherTrack ? tr('otherNoSourceData')
       : ' · ' + tr(usedSource() === 'vdr' ? 'aisVdr' : 'aisGatehouse') + ($('fixed').checked && otherFixed ? tr('fixedPosition', { distance: otherFixed.sd.toFixed(1) }) : tr('interpolated'))) : tr('noOther')) +
-      (!od ? ' | ' + tr('missingOwnDimensions') : '') + (osel.value && !td ? ' | ' + tr('missingOtherDimensions') : '') +
-      (mn ? ' | ' + tr('modelClosest', { distance: mn[4] < 0.05 ? tr('modelOverlap') : mn[4].toFixed(0) + ' m', time: fmtClock(mn[0]).slice(0, 8) }) : ''));
+      (!od ? ' · ' + tr('missingOwnDimensions') : '') + (osel.value && !td ? ' · ' + tr('missingOtherDimensions') : '') +
+      (mn ? ' · ' + tr('modelClosest', { distance: mn[4] < 0.05 ? tr('modelOverlap') : mn[4].toFixed(0) + ' m', time: fmtClock(mn[0]).slice(0, 8) }) : ''));
   }
 
   // ---- 地圖 ----
@@ -1483,6 +1485,14 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
       values.push(a, b);
       g.fillRect(X(a), 0, Math.max(1, X(b) - X(a)), h);
     }
+    if (gaps.length) {
+      // Hatching marks missing audio without relying on colour.
+      g.save(); g.beginPath();
+      for (const [a, b] of gaps) g.rect(X(a), 0, Math.max(1, X(b) - X(a)), h);
+      g.clip(); g.beginPath(); g.strokeStyle = '#a3b0ad'; g.lineWidth = 1;
+      for (let x = -h; x < w; x += 5) { g.moveTo(x, h); g.lineTo(x + h, 0); }
+      g.stroke(); g.restore();
+    }
     g.strokeStyle = '#b8c4c1'; g.fillStyle = '#6b7c78'; g.font = '10px ui-monospace,Consolas,monospace'; g.textBaseline = 'bottom';
     for (const t of seekTicks(DUR, w, T0 + OFS + TZ).times) {
       const x = Math.round(X(t)) + 0.5;
@@ -1492,17 +1502,24 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     for (const c of cues) {
       values.push(c.start, c.end, c.st);
       if (c.end < 0 || c.start >= DUR) continue;
-      g.fillStyle = CUE_COLORS[c.st] || CUE_COLORS[0]; g.fillRect(X(c.start), 0, Math.max(3, X(c.end) - X(c.start)), 6);
+      // Reviewed solid, unreviewed hollow, partly unclear half-filled, unintelligible dashed.
+      const x = X(c.start), cw = Math.max(3, X(c.end) - X(c.start)), colour = CUE_COLORS[c.st] || CUE_COLORS[0];
+      g.fillStyle = g.strokeStyle = colour; g.lineWidth = 1;
+      if (c.st === 1) g.fillRect(x, 0, cw, 6);
+      else if (c.st === 2) { g.strokeRect(x + 0.5, 0.5, cw - 1, 5); g.fillRect(x, 3, cw, 3); }
+      else if (c.st === 3) for (let s = x; s < x + cw; s += 5) g.fillRect(s, 0, Math.min(3, x + cw - s), 6);
+      else g.strokeRect(x + 0.5, 0.5, cw - 1, 5);
     }
     g.fillStyle = '#d9480f'; // 數位輸入變化（FURUNO）
     for (const ms of digital) {
       values.push(ms);
       g.fillRect(Math.round(X(ms / 1000 - T0 - OFS)) - 1, 6, 2, 6);
     }
-    g.fillStyle = '#7048e8'; // 車鐘、操舵模式、警報與事件
+    g.fillStyle = '#7048e8'; // 車鐘、操舵模式、警報與事件：三角形，與數位輸入的直線區分
     for (const ms of events) {
       values.push(ms);
-      g.fillRect(Math.round(X(ms / 1000 - T0 - OFS)) - 1, 6, 2, 6);
+      const x = Math.round(X(ms / 1000 - T0 - OFS));
+      g.beginPath(); g.moveTo(x - 3, 6); g.lineTo(x + 3, 6); g.lineTo(x, 11); g.closePath(); g.fill();
     }
     if (!g.isContextLost?.()) overview = { w, h, dpr, zone: TZ, offset: OFS, values,
       gaps: gaps.length, cues: cues.length, digital: digital.length, events: events.length };
@@ -1919,7 +1936,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
             return '<tr data-i="' + (i + offset) + '"><td>' + sinceCell(r.time) + '</td><td>' + esc(label)
               + '</td><td>' + esc(from) + '<b>' + esc(to) + '</b></td></tr>';
           }).join('') + '</tbody></table>' : '')
-        + '<p class="note">' + esc(tr('digital.note')) + '</p>';
+        + infoNote(tr('digital.note'));
     }
     S.refreshDigitalWindow = (start, end) => {
       digitalNowLast = ''; // A clock change can invalidate a jump even if the state is unchanged.
@@ -2155,7 +2172,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     html('rawCount', () => { $('rawCount').title = tr('raw.count', { count: rawAll.length }); return esc(String(rawAll.length)); });
     html('rawList', () => { rawLast = rawBody(queryMs(tNow()));
       return '<table class="streams rawtable"><thead><tr><th>' + [tr('raw.col.source'), tr('digital.col.time'), tr('raw.col.sentence')].map(esc).join('</th><th>') + '</th></tr></thead><tbody id="rawBody">' + rawLast + '</tbody></table>'
-        + '<p class="note">' + esc(tr('raw.note')) + '</p>'; });
+        + infoNote(tr('raw.note')); });
     $('rawList').onclick = (e) => {
       const toggle = e.target.closest('.rawtoggle');
       if (toggle) { const k = toggle.closest('tr').dataset.k; if (!rawOpen.delete(k)) rawOpen.add(k); rawLast = ''; rawTick(tNow()); return; }
@@ -2371,10 +2388,10 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   function seqHTML() {
     seqCur = -2;
     const chips = SEQ_GROUPS.filter((g) => counts.get(g)).map((g) => '<label class="chip seqchip"><input type="checkbox" data-g="' + g + '"' + (seqOff.has(g) ? '' : ' checked') + '> '
-      + esc(tr('seq.group.' + g)) + ' <span class="note">' + counts.get(g) + '</span></label>').join('');
+      + esc(tr(g === 'cue' ? 'seq.group.transcript' : 'seq.group.' + g)) + ' <span class="note">' + counts.get(g) + '</span></label>').join('');
     seqOffset = pageStart(seqOffset, seqShown.length);
     const body = seqShown.slice(seqOffset, seqOffset + PAGE_ROWS).map((r, pos) => { const c = seqCells(r), i = pos + seqOffset;
-      return '<tr data-i="' + i + '" class="g-' + r.group + '"><td title="' + esc(tr('seq.origin.' + r.origin) + ' · ' + new Date(r.t).toISOString()) + '">' + timeLink(r.t, clockMs(r.t)) + '</td><td>' + esc(tr('seq.group.' + r.group))
+      return '<tr data-i="' + i + '" class="g-' + r.group + '"><td title="' + esc(tr('seq.origin.' + r.origin) + ' · ' + new Date(r.t).toISOString()) + '">' + timeLink(r.t, clockMs(r.t)) + '</td><td>' + esc(tr(r.group === 'cue' ? 'seq.group.transcript' : 'seq.group.' + r.group))
         + '</td><td>' + esc(c[0]) + '</td><td>' + esc(c[1]) + '</td><td>' + (c[2] ? esc(c[2]) : '') + (c[3] ? '<b>' + esc(c[3]) + '</b>' : '') + '</td></tr>'; }).join('');
     return (S.extras?.alarmSkipped ? '<p class="warn">' + esc(tr('event.alarmSkipped', { count: S.extras.alarmSkipped })) + '</p>' : '')
       + '<div class="bar seqbar">' + chips + '<button type="button" id="seqCsv" class="chip ghost"' + (seqShown.length ? '' : ' disabled') + '>' + esc(tr('seq.csv')) + '</button></div>'
@@ -2589,13 +2606,16 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     b.onmousedown = (e) => e.preventDefault();
     b.onclick = () => { if (editor) editor.nudge(Number(b.dataset.j)); else au.currentTime = Math.max(0, au.currentTime + Number(b.dataset.j)); };
   });
+  $('go').addEventListener('input', () => $('go').setCustomValidity(''));
   $('gobtn').onclick = () => {
-    const value = $('go').value.trim(); let t = parseDT(value);
+    const go = $('go'), value = go.value.trim(); let t = parseDT(value);
     const day = fmtDT(reviewStart()).slice(0, 10);
     if (t == null && day === fmtDT(reviewEnd() - 1).slice(0, 10)) t = parseDT(day + ' ' + value);
-    if (t == null) { text('playstatus', 'gotoDate'); return; }
-    if (t < reviewStart() || t >= reviewEnd()) { text('playstatus', 'gotoOutside'); return; }
-    seekReport(t);
+    // The reason shows beside the field as well as in the status line.
+    const fail = (key, params) => { text('playstatus', key, params); go.setCustomValidity(tr(key, params)); go.reportValidity(); };
+    if (t == null) return fail('gotoDate');
+    if (t < reviewStart() || t >= reviewEnd()) return fail('gotoOutside', { start: fmtDT(reviewStart()), end: fmtDT(reviewEnd() - 1) });
+    go.setCustomValidity(''); seekReport(t);
   };
   $('events').oninput = () => { parseEvents(); saveExtra(); draw(tNow()); queueSeq(); };
   $('mark').onclick = () => { const ta = $('events'); ta.value += (ta.value && !ta.value.endsWith('\n') ? '\n' : '') + '@' + ReviewState.noteStamp(Math.round(W0 + au.currentTime * 1000), TZ) + ' ' + sel.value + ' '; ta.oninput(); layout.reveal('navigationDetails'); ta.focus(); ta.setSelectionRange?.(ta.value.length, ta.value.length); };
@@ -2691,7 +2711,8 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
         : /^radar\d+(?:_\d+)?$/.test(n) && ex?.radar.some(f => f.member === n) ? 'radar' : n === 'sporadic' && ex?.sporadicRead ? 'sporadic' : null;
       const other = new Map();
       for (const path of S.cls.skipped || []) { const parts = String(path).split(/[\\/]/), k = parts.length >= 3 && /^\d{8,16}$/.test(parts[parts.length - 2]) ? parts[parts.length - 3] : (parts[parts.length - 2] || '.'); other.set(k, (other.get(k) || 0) + 1); }
-      return '<p class="note">' + esc(tr('streams.scope', { range: range(st.scope[0], st.scope[1]), files: st.blocks })) + '</p>'
+      const scope = infoNote(tr('streams.scope', { range: range(st.scope[0], st.scope[1]), files: st.blocks }));
+      return ''
         + '<h3>' + esc(tr('streams.audio', { count: Object.keys(CHS).length })) + '</h3><p>' + Object.keys(CHS).map(k => esc(chLabel(k, CHS[k].rate, true))).join('、') + '</p>'
         + '<h3>' + esc(tr('streams.nmea')) + '</h3>' + (rows.length ? '<table class="streams"><thead><tr><th>' + [tr('streams.col.source'), tr('streams.col.config'), tr('streams.col.sentences'), tr('streams.col.time'), tr('streams.col.use')].map(esc).join('</th><th>') + '</th></tr></thead><tbody>' + rows.join('') + '</tbody></table>' + datumWarn : '<p class="note">' + esc(tr('streams.noNmea')) + '</p>')
         + (!fu && st.configError ? '<p class="warn">' + esc(tr('streams.configError', { message: errorText(st.configError) })) + '</p>' : !fu && S.jrcConfig ? '<p class="note">' + esc(tr('streams.jrcConfig', { path: S.jrcConfig.path })) + '</p>' : '')
@@ -2727,7 +2748,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
           + (sc.reused ? '<p class="note">' + esc(tr('streams.screensReused', { count: sc.reused, total: sc.files })) + '</p>' : '')
           + (sc.errors.length ? '<p class="warn">' + esc(tr('streams.radarErrors', { count: sc.errors.length, message: errorText(sc.errors[0].error) })) + '</p>' : '') : '')
         + (other.size ? '<h3>' + esc(tr('streams.otherFiles')) + '</h3><p>' + [...other].sort((a, b) => b[1] - a[1]).slice(0, 20).map(([k, n]) => esc(tr('streams.otherFolder', { folder: k, count: n }))).join('、') + '</p>'
-          + (!fu && (other.has('event') || other.has('test')) ? '<p class="note">' + esc(tr('streams.otherJrc')) + '</p>' : '') : '');
+          + (!fu && (other.has('event') || other.has('test')) ? '<p class="note">' + esc(tr('streams.otherJrc')) + '</p>' : '') : '') + scope;
     });
   }
   function renderDataStatus() {
