@@ -140,6 +140,9 @@ def radar_zoom(page) -> dict:
     box = lambda: page.evaluate("""() => { const r = document.getElementById('radarBig').getBoundingClientRect();
       return [r.left, r.top, r.width, r.height]; }""")
     plain = box()
+    # #25: a small screen (96 x 64 here) is shown at a usable size, not its own pixels.
+    least = page.evaluate("Math.min(innerHeight*0.6, innerHeight*0.96-96)")
+    assert plain[3] >= least - 1, (plain, least)
     page.locator("#radarZoomIn").click()
     assert zoom()[0] == "150%", zoom()
     s = stage.bounding_box()
@@ -157,7 +160,8 @@ def radar_zoom(page) -> dict:
     # The zoomed image never leaves a gap inside its own frame.
     # Release well outside the image: the view stays open.
     page.mouse.move(x, y)
-    page.mouse.down(); page.mouse.move(x + 300, y + 200, steps=4); page.mouse.up()
+    # Far enough to reach the edges of the enlarged image, released outside the dialog.
+    page.mouse.down(); page.mouse.move(x + 600, y + 300, steps=4); page.mouse.up()
     assert page.locator("#radarDialog").is_visible(), "a drag released outside closed the view"
     edge = box()
     assert abs(edge[0] - plain[0]) < 1.5 and abs(edge[1] - plain[1]) < 1.5, (plain, edge)
@@ -185,6 +189,8 @@ def radar_zoom(page) -> dict:
 def map_collapse(page) -> dict:
     """#13: the screens can take the whole left column while the map is hidden."""
     row = rects(page, "mapRow", "radarDetails")
+    count = page.locator("#radarCount")
+    assert count.inner_text() == "1" and count.get_attribute("title") == page.evaluate("VDRI18n.t('appui.radar.sourceCount',{count:1})")
     button = page.locator("#mapCollapse")
     button.click()
     hidden = rects(page, "mapRow", "radarDetails")
@@ -209,6 +215,76 @@ def title_rows(page) -> dict:
           return {offset:Math.max(Math.abs(mid(h)-mid(save)),Math.abs(mid(h)-mid(load))),title:h.textContent===VDRI18n.t('review.title'),loose}}""")
     assert all(v["offset"] < 8 and v["title"] and not v["loose"] for v in rows.values()), rows
     return {locale: v["offset"] for locale, v in rows.items()}
+
+
+def small_fixes(page, browser, html: Path, folder: Path) -> dict:
+    """#25: filter line, table time buttons, seek-bar keys, chart labels, empty-list hint and incident-time formats."""
+    out = {}
+    t = lambda key, params=None: page.evaluate("([k,p])=>VDRI18n.t(k,p||undefined)", [key, params])
+    rows = lambda: page.locator("#edlist .er").count()
+    total, note, query = rows(), page.locator("#edFilterNote"), page.locator("#edq")
+    assert note.is_hidden()
+    reveal_control(page, "#edq")
+    query.fill("05")
+    note.wait_for()
+    shown = rows()
+    assert 0 < shown < total and page.locator("#edFilterShown").inner_text() == t("ui.filterShown", {"shown": shown, "total": total})
+    page.keyboard.press("Escape")
+    assert page.locator("#viewOptions").evaluate("d=>!d.open") and note.is_visible(), "The line stays after the menu closes"
+    reveal_control(page, "#edq")
+    query.fill("SYNTHETIC-NO-MATCH")
+    page.locator("#edlist .empty").wait_for()
+    assert page.locator("#edFilterShown").inner_text() == t("ui.filterShown", {"shown": 0, "total": total})
+    page.keyboard.press("Escape")  # the open menu covers the top of the list, as designed
+    page.locator("#edClearFilter").click()
+    assert note.is_hidden() and query.input_value() == "" and rows() == total
+    assert page.evaluate("document.activeElement===document.querySelector('#viewOptions > summary')")
+    page.evaluate("document.getElementById('viewOptions').open=false")
+    out["filter"] = {"shown": shown, "total": total}
+    # Time buttons in the event table are at least 24 px tall.
+    page.locator("#eventDetails > summary").click()
+    page.locator("#eventList .etime").first.wait_for()
+    heights = page.locator("#eventList .etime").evaluate_all("bs=>bs.slice(0,8).map(b=>b.getBoundingClientRect().height)")
+    assert heights and min(heights) >= 24, heights
+    # The chart is drawn at its displayed size, so its 12 px labels are not squeezed.
+    page.locator("#navigationDetails > summary").click()
+    page.wait_for_function("""()=>{const c=document.getElementById('cv'),r=c.getBoundingClientRect();
+      return r.width>0&&Math.abs(c.width-Math.round(r.width*devicePixelRatio))<=1&&Math.abs(c.height-Math.round(r.height*devicePixelRatio))<=1}""")
+    out["chart"] = page.evaluate("(()=>{const c=document.getElementById('cv');return [c.width,c.height,devicePixelRatio]})()")
+    page.locator("#navigationDetails > summary").click()
+    # Seek-bar keys: arrows 1 s, Page Up / Page Down 1 min, Home / End.
+    seek(page, 30)
+    now = lambda: round(page.evaluate("__vdrReview.player.currentTime"), 1)
+    duration = page.evaluate("+document.getElementById('seek').max")
+    page.locator("#seek").focus()
+    steps = []
+    for key in ("ArrowRight", "ArrowLeft", "PageUp", "PageDown", "Home", "End"):
+        page.keyboard.press(key)
+        steps.append(now())
+    assert steps[:5] == [31.0, 30.0, min(90.0, round(duration, 1)), 30.0, 0.0] and abs(steps[5] - duration) < 0.2, (steps, duration)
+    out["seek_keys"] = steps
+    seek(page, 30)
+    # A fresh browser profile: the incident-time hint, then the empty transcript's starting hint.
+    context = browser.new_context(offline=True, viewport={"width": 1366, "height": 768})
+    try:
+        fresh = context.new_page()
+        fresh.goto(html.resolve().as_uri())
+        fresh.locator("#basemap").select_option("blank")
+        fresh.locator("#fdir").set_input_files(str(folder))
+        fresh.wait_for_function("!document.getElementById('loadbtn').disabled")
+        fresh.locator("#evt").fill("2301")
+        message = fresh.evaluate("VDRI18n.t('core.media.clock')")
+        fresh.wait_for_function("m=>document.getElementById('winsum').textContent.includes(m)", arg=message)
+        assert "18:43" in message
+        fresh.locator("#evt").fill("")
+        fresh.locator("#loadbtn").click()
+        fresh.locator("#mainpane").wait_for(state="visible", timeout=60000)
+        hint = fresh.locator("#edlist .empty").inner_text()
+        assert hint == fresh.evaluate("VDRI18n.t('editor.noRecords')") and "Alt+←" in hint, hint
+        out["empty_hint"] = hint
+    finally:
+        context.close()
+    return out
 
 
 def wording(page) -> dict:
@@ -579,6 +655,7 @@ def verify(browser, html: Path, folder: Path, out: Path):
         assert page.locator("#basemap").input_value() == "blank"
         assert page.locator("#edlist .tx").count() == 19
         assert page.locator("#edlist .tx").evaluate_all("rows=>rows.filter(e=>e.value==='Keep this draft').length") == 1
+        result["small_fixes"] = small_fixes(page, browser, html, folder)
         page.evaluate("localStorage.setItem('vdrreview:layout','{broken')")
         load()
         check_default()

@@ -1471,6 +1471,15 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   function playerControls() { rawText('playbtn', (au.paused ? '▶ ' : '⏸ ') + VDRI18n.t(au.paused ? 'action.play' : 'action.pause')); $('radarPlay').textContent = au.paused ? '▶' : '⏸'; $('seek').value = au.currentTime; $('playelapsed').textContent = elapsed(au.currentTime) + ' / ' + elapsed(DUR); }
   $('seek').max = DUR;
   $('seek').oninput = e => { au.currentTime = +e.target.value; playerControls(); };
+  // Keyboard steps on the seek bar: arrows 1 s, Page Up / Page Down 1 min, Home / End the ends. Dragging keeps 0.1 s.
+  $('seek').addEventListener('keydown', e => {
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const step = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1, PageDown: -60, PageUp: 60 }[e.key];
+    const t = step != null ? (au.currentTime || 0) + step : e.key === 'Home' ? 0 : e.key === 'End' ? DUR : null;
+    if (t == null) return;
+    e.preventDefault();
+    au.currentTime = Math.min(DUR, Math.max(0, t)); playerControls();
+  });
   // 時間軸下的總覽：當地時鐘刻度、本聲道已打的句子（依核聽狀態上色）與缺段；點選即跳轉，滑過顯示時間。
   const seekAt = (e, node) => { const r = node.getBoundingClientRect(); return Math.max(0, Math.min(DUR, (e.clientX - r.left - SEEK_INSET) / Math.max(1, r.width - 2 * SEEK_INSET) * DUR)); };
   // The overview has no playhead or audio bins. Most media refreshes and
@@ -1560,7 +1569,18 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   playerControls();
 
   // ---- 曲線 ----
-  const cv = $('cv'), ctx = cv.getContext('2d'), Lp = 70, Rp = 2330, TOP = 20, B = 540;
+  const cv = $('cv'), ctx = cv.getContext('2d');
+  // Drawn at the size it is shown (times the pixel ratio), so the axis labels stay 12 px at any width.
+  let Lp = 70, Rp = 2330, TOP = 20, B = 540, px = 1;
+  function fitChart() {
+    const r = cv.getBoundingClientRect();
+    if (!r.width || !r.height) return false;
+    px = window.devicePixelRatio || 1;
+    const w = Math.round(r.width * px), h = Math.round(r.height * px);
+    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; plot = null; cursorX = null; }
+    Lp = 50 * px; Rp = w - 40 * px; TOP = 8 * px; B = h - 24 * px;
+    return true;
+  }
   const X = t => Lp + (t - T0 - OFS) / DUR * (Rp - Lp);
   let markers = [];
   function noteWindow() {
@@ -1582,18 +1602,20 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     const hmin = hs.length ? Math.floor(hs.reduce((m, v) => Math.min(m, v)) / 20) * 20 : 0;
     const hmax = Math.max(hmin + 40, hs.length ? Math.ceil(hs.reduce((m, v) => Math.max(m, v)) / 20) * 20 : 360);
     const Ys = v => B - (v / smax) * (B - TOP), Yh = v => B - (v - hmin) / (hmax - hmin) * (B - TOP), Yd = d => Ys(Math.min(d, 500) / 500 * smax);
-    ctx.clearRect(0, 0, cv.width, cv.height); ctx.font = '20px sans-serif'; ctx.lineWidth = 1; ctx.strokeStyle = '#d9e0de'; ctx.fillStyle = '#5b6b6f';
-    for (let v = 0; v <= smax; v += 2) { ctx.beginPath(); ctx.moveTo(Lp, Ys(v)); ctx.lineTo(Rp, Ys(v)); ctx.stroke(); ctx.fillText(v + 'kn', 6, Ys(v) + 7); }
-    const step = [60, 120, 300, 600, 900, 1800, 3600, 7200, 14400, 21600, 43200].find(v => DUR / v < 30) || 86400;
-    for (let t = Math.ceil((xmin + TZ) / step) * step - TZ; t <= xmax; t += step) { ctx.beginPath(); ctx.moveTo(X(t), TOP); ctx.lineTo(X(t), B); ctx.stroke(); ctx.fillText(fmtClock(t).slice(0, 5), X(t) - 26, B + 28); }
-    for (const [t, lab] of markers) { if (t < xmin || t > xmax) continue; ctx.strokeStyle = '#b03a2e'; ctx.setLineDash([6, 6]); ctx.beginPath(); ctx.moveTo(X(t), TOP); ctx.lineTo(X(t), B); ctx.stroke(); ctx.setLineDash([]); ctx.save(); ctx.translate(X(t) + 4, TOP + 6); ctx.rotate(Math.PI / 2); ctx.fillStyle = '#b03a2e'; ctx.fillText(lab.slice(0, 28), 0, 0); ctx.restore(); }
-    const line = (get, col, yf, w) => { ctx.strokeStyle = col; ctx.lineWidth = w || 3; ctx.beginPath(); let st = false, prev = null; for (const r of inWin) { const v = get(r); if (v == null) continue; const x = X(r.utc), y = yf(v); if (!st || r.utc - prev > 10) { ctx.moveTo(x, y); st = true; } else ctx.lineTo(x, y); prev = r.utc; } ctx.stroke(); };
+    ctx.clearRect(0, 0, cv.width, cv.height); ctx.font = 12 * px + 'px sans-serif'; ctx.lineWidth = px; ctx.strokeStyle = '#d9e0de'; ctx.fillStyle = '#5b6b6f';
+    const kstep = (B - TOP) / (smax / 2) >= 15 * px ? 2 : 4;
+    for (let v = 0; v <= smax; v += 2) { ctx.beginPath(); ctx.moveTo(Lp, Ys(v)); ctx.lineTo(Rp, Ys(v)); ctx.stroke(); if (v % kstep === 0) ctx.fillText(v + 'kn', 4 * px, Ys(v) + 4 * px); }
+    const room = Math.max(2, Math.floor((Rp - Lp) / (52 * px)));
+    const step = [60, 120, 300, 600, 900, 1800, 3600, 7200, 14400, 21600, 43200].find(v => DUR / v < room) || 86400;
+    for (let t = Math.ceil((xmin + TZ) / step) * step - TZ; t <= xmax; t += step) { ctx.beginPath(); ctx.moveTo(X(t), TOP); ctx.lineTo(X(t), B); ctx.stroke(); ctx.fillText(fmtClock(t).slice(0, 5), X(t) - 15 * px, B + 17 * px); }
+    for (const [t, lab] of markers) { if (t < xmin || t > xmax) continue; ctx.strokeStyle = '#b03a2e'; ctx.setLineDash([4 * px, 4 * px]); ctx.beginPath(); ctx.moveTo(X(t), TOP); ctx.lineTo(X(t), B); ctx.stroke(); ctx.setLineDash([]); ctx.save(); ctx.translate(X(t) + 3 * px, TOP + 4 * px); ctx.rotate(Math.PI / 2); ctx.fillStyle = '#b03a2e'; ctx.fillText(lab.slice(0, 28), 0, 0); ctx.restore(); }
+    const line = (get, col, yf, w) => { ctx.strokeStyle = col; ctx.lineWidth = (w || 1.5) * px; ctx.beginPath(); let st = false, prev = null; for (const r of inWin) { const v = get(r); if (v == null) continue; const x = X(r.utc), y = yf(v); if (!st || r.utc - prev > 10) { ctx.moveTo(x, y); st = true; } else ctx.lineTo(x, y); prev = r.utc; } ctx.stroke(); };
     line((o) => o.sog, '#277a7b', Ys); line((o) => o.stw, '#9a6b3e', Ys); line((o) => o.hdg, '#6b4fa0', Yh);
-    ctx.strokeStyle = '#d0021b'; ctx.lineWidth = 2.5; ctx.beginPath(); let st = false; for (const r of H) { if (r[4] == null) { st = false; continue; } const x = X(r[0]), y = Yd(r[4]); if (!st) { ctx.moveTo(x, y); st = true; } else ctx.lineTo(x, y); } ctx.stroke();
-    ctx.fillStyle = '#6b4fa0'; for (let v = hmin; v <= hmax; v += (hmax - hmin > 120 ? 40 : 20)) ctx.fillText(v + '°', Rp + 6, Yh(v) + 7);
+    ctx.strokeStyle = '#d0021b'; ctx.lineWidth = 1.5 * px; ctx.beginPath(); let st = false; for (const r of H) { if (r[4] == null) { st = false; continue; } const x = X(r[0]), y = Yd(r[4]); if (!st) { ctx.moveTo(x, y); st = true; } else ctx.lineTo(x, y); } ctx.stroke();
+    ctx.fillStyle = '#6b4fa0'; for (let v = hmin; v <= hmax; v += (hmax - hmin > 120 ? 40 : 20)) ctx.fillText(v + '°', Rp + 4 * px, Yh(v) + 4 * px);
   }
   function draw(cur) {
-    if (!cv.getClientRects().length || document.hidden) return;
+    if (!cv.getClientRects().length || document.hidden || !fitChart()) return;
     if (!plot || plotTrack !== H || plotMarkers !== markers) {
       if (!plot) { plot = document.createElement('canvas'); plot.width = cv.width; plot.height = cv.height; }
       paintPlot(plot.getContext('2d'));
@@ -1603,15 +1625,17 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     }
     const x = cur == null ? null : Math.round(X(cur));
     if (cursorX === x) return;
+    const half = Math.ceil(2 * px);
     if (cursorX != null) {
-      const left = cursorX - 2;
-      ctx.clearRect(left, 0, 5, cv.height);
-      ctx.drawImage(plot, left, 0, 5, cv.height, left, 0, 5, cv.height);
+      const left = cursorX - half;
+      ctx.clearRect(left, 0, 2 * half + 1, cv.height);
+      ctx.drawImage(plot, left, 0, 2 * half + 1, cv.height, left, 0, 2 * half + 1, cv.height);
     }
     cursorX = x;
-    if (x != null) { ctx.strokeStyle = '#000'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x, TOP); ctx.lineTo(x, B); ctx.stroke(); }
+    if (x != null) { ctx.strokeStyle = '#000'; ctx.lineWidth = 1.5 * px; ctx.beginPath(); ctx.moveTo(x, TOP); ctx.lineTo(x, B); ctx.stroke(); }
   }
   cv.closest('details')?.addEventListener('toggle', () => draw(tNow()));
+  if (typeof ResizeObserver === 'function') new ResizeObserver(() => draw(tNow())).observe(cv);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) draw(tNow()); });
   // Round only floating-point noise at the microsecond scale. Do not include future reports.
   function queryMs(t) { return Math.round(t * 1e6) / 1000; }
@@ -1853,6 +1877,8 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     radarDialog.onclick = (e) => { if (e.target === radarDialog && performance.now() - panEnded > 300) radarDialog.close(); };
     $('radarClose').onclick = () => radarDialog.close();
     $('radarDetails').hidden = false;
+    $('radarCount').textContent = String(radarUnits.length);
+    $('radarCount').title = tr('radar.sourceCount', { count: radarUnits.length });
     // 幾個畫面時可只看一個。大螢幕預設看第一個，其餘預設全部。
     if (radarUnits.length > 1) {
       // While all are shown, clicking a screen shows only it; after that each click adds or removes one (one always stays).
@@ -3114,6 +3140,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     playerControls(); renderSetSummary(); renderDataStatus();
     const now = tNow(); navigationLabels(now, hAt(now)); digitalTick(now); conningTick(now); seqCur = -2; eventTick(now); rawTick(now); shipLast = ''; shipTick(now);
     for (const u of radarUnits) u.img.title = tr('radar.enlarge');
+    if (radarUnits.length) $('radarCount').title = tr('radar.sourceCount', { count: radarUnits.length });
     const mapStatus = $('mapstatus');
     if (mapStatus && $('map').dataset.navState === 'missing') mapStatus.textContent = tr(own.length ? 'map.missingNow' : 'map.noTrack');
   };
