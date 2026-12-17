@@ -67,7 +67,7 @@ def verify(browser, html: Path, folder: Path) -> dict:
         for name in ("SYNTHETIC ALPHA", "SYNTHETIC BRAVO", "SYNTHETIC CHARLIE"):
             assert any(name in o for o in others), (name, others)
         result["ais_targets"] = len([o for o in others if "SYNTHETIC" in o])
-        page.locator("#radarDetails > summary").click()
+        assert page.locator("#radarDetails").evaluate("e=>e.open"), "the screens start open (#48)"
         page.locator("#radarTabs [data-k='all']").click()
         seek(page, t0 + 30_000)
         units = radar_ready(page, 2)

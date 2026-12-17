@@ -508,10 +508,10 @@ def run(html: Path, executable: str, out: Path) -> dict:
         label, vhf = (page.locator("#ch option").nth(k).get_attribute("title") for k in (0, 1))
         assert "A1（MIC 1–3" in label and "MIC 1 Synthetic console；MIC 2 Synthetic table；MIC 3 未啟用" in label, label
         assert "C1（VHF 1–3" in vhf and "VHF 1 VHF-1；VHF 2 未啟用；VHF 3 未啟用" in vhf, vhf
-        for tool in ("wave", "event", "radar", "conning"):
+        for tool in ("wave", "event", "conning"):
             assert not page.locator(f"#{tool}Details").evaluate("e=>e.open")
+        assert page.locator("#radarDetails").evaluate("e=>e.open"), "#48: the screens start open"
         page.locator("#waveDetails > summary").click()
-        page.locator("#radarDetails > summary").click()
         wave = page.locator(".wave-label").first
         assert wave.locator(".wave-place").inner_text().startswith("MIC 1 Synthetic console") and "A1（MIC 1–3）" in wave.inner_text(), wave.inner_text()
         # Without navigation data the ship-state strip still shows its fields, with no values.

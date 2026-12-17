@@ -4,7 +4,7 @@ const VDRLayout = (() => {
   'use strict';
   const KEY = 'vdrreview:layout';
   const defaults = { view: 'both', workSplit: 48, radarSplit: 54, traySplit: 56, pairSplit: 50,
-    radar: false, pinned: '', active: '', composer: 0 };
+    radar: true, pinned: '', active: '', composer: 0 };
   const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 
   function preferences(tools) {
