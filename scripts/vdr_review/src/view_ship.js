@@ -1,0 +1,97 @@
+// @ts-check
+// 當下船況（播放列下方）：船位、艏向、COG／SOG、STW、舵角、操舵模式、車鐘、轉速、作動中警報；聽寫 CSV 每句也附上同樣的值。
+// Ship state at the playback position (strip under the player), and the same values for each transcript line.
+const VDRShipView = (() => {
+'use strict';
+/**
+ * Builds the ship-state strip; shipState gives the CSV columns of the transcript export.
+ * @param {VDRViewContext & { nav: any, ownReports: any[], conningRows: any[], conningValue: (row: any, ms: number) => any, showAlerts: () => void }} deps
+ */
+function create(deps) {
+  const { $, tr, esc, sourceLabel, S, T0, ofs, queryMs, reveal, nav, ownReports, conningRows, conningValue, showAlerts } = deps;
+  const { lastT } = VDRViewUtil;
+  // ---- 當下船況（播放列下方）：船位、艏向、COG／SOG、STW、舵角、操舵模式、車鐘、轉速、作動中警報 ----
+  // 僅使用當時已收到的儀器記錄，地圖內插不帶入船況或核聽表。
+  // 作動中警報：依各設備最後一次送出的 ALR／ALF／ALA／FIR 狀態推算。
+  const alertSteps = S.conning?.alerts || [];
+  const hasStw = nav.series.some((o) => o.stw != null), shipConning = conningRows.filter((row) => /^(rudder|steer|telegraph|rpm)/.test(row.key));
+  const dm = (v, pos, neg, width) => { let a = Math.abs(v), d = Math.floor(a), m = Math.round((a - d) * 60000) / 1000; if (m >= 60) { d++; m = 0; }
+    return String(d).padStart(width, '0') + '°' + m.toFixed(3).padStart(6, '0') + '′' + (v < 0 ? neg : pos); };
+  function shipItems(t, labels = true) {
+    const ms = queryMs(t);
+    const point = ownReports[lastT(ownReports, ms)];
+    const p = point && ms - point.t <= 10000 ? point : null;
+    const items = [['pos', labels && tr('now.position'), p ? dm(p.lat, 'N', 'S', 2) + ' ' + dm(p.lon, 'E', 'W', 3) : '—', p]];
+    for (const k of ['hdg', 'cog', 'sog', ...(hasStw ? ['stw'] : [])]) {
+      const r = VDR.navSampleAt(nav, k, ms);
+      items.push([k, labels && k.toUpperCase(), r ? r.value.toFixed(1) + (k === 'hdg' || k === 'cog' ? '°' : ' kn') : '—', r]);
+    }
+    for (const row of shipConning) {
+      const x = conningValue(row, ms);
+      items.push([row.key, labels && row.label(), x ? [x.text, x.age].filter(Boolean).join(' ') : '—', x?.report]);
+    }
+    if (alertSteps.length) {
+      const i = lastT(alertSteps, ms), a = i >= 0 ? alertSteps[i] : { n: 0, stale: 0 };
+      items.push(['alerts', labels && tr('now.alerts'), String(a.n) + (a.stale ? tr('now.alertsStale', { count: a.stale, minutes: VDR.ALERT_STALE_MS / 60000 }) : '')]);
+    }
+    return items;
+  }
+  function reportInfo(report, t) {
+    if (!report) return '';
+    if ('answer' in report && !('t' in report)) return tr('conn.orderAnswer', {
+      order: reportInfo(report.order, t) || '—', answer: reportInfo(report.answer, t) || '—'
+    });
+    const port = report.port != null ? sourceLabel(report.port) : '', tag = report.tag || report.talker;
+    const source = port && tag ? port + ' ' + tag : port || tag;
+    const details = reportStamp(report.t) + ' · ' + ((queryMs(t) - report.t) / 1000).toFixed(3) + ' s';
+    return source ? source + ' · ' + details : details;
+  }
+  // Keep the native calendar and year format. Within one UTC day,
+  // finish the stamp using only integral milliseconds (TimeClip).
+  const reportPairs = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0'));
+  const reportFractions = Array.from({ length: 1000 }, (_, i) => '.' + String(i).padStart(3, '0') + 'Z');
+  let stampDay, stampDate;
+  function reportStamp(ms) {
+    if (!Number.isFinite(ms) || Math.abs(ms) > 8640000000000000) return new Date(ms).toISOString();
+    const whole = Math.trunc(ms);
+    let time = whole % 86400000;
+    if (time < 0) time += 86400000;
+    if (stampDay !== whole - time) {
+      stampDate = new Date(whole).toISOString().slice(0, -13);
+      stampDay = whole - time;
+    }
+    return stampDate + reportPairs[Math.floor(time / 3600000)] + ':' + reportPairs[Math.floor(time / 60000) % 60] +
+      ':' + reportPairs[Math.floor(time / 1000) % 60] + reportFractions[time % 1000];
+  }
+  let shipLast = '';
+  function shipTick(t) {
+    const h = shipItems(t).map(([key, label, value, report]) => key === 'alerts'
+      ? '<button type="button" class="sn alerts' + (!value.startsWith('0') ? ' on' : '') + '" title="' + esc(tr('now.alertsHint', { minutes: VDR.ALERT_STALE_MS / 60000 })) + '"><span class="k">' + esc(label) + '</span> <b>' + esc(value) + '</b></button>'
+      : '<span class="sn" data-k="' + esc(key) + '" title="' + esc(reportInfo(report, t)) + '"><span class="k">' + esc(label) + '</span> <b>' + esc(value) + '</b></span>').join('');
+    if (h !== shipLast) { shipLast = h; $('shipNow').innerHTML = h; }
+  }
+  $('shipNow').onclick = (e) => {
+    if (!e.target.closest('.alerts')) return;
+    reveal('eventDetails'); showAlerts();
+  };
+  // 聽寫 CSV 每句附上句子開始時的船況（同播放列下方那一列）：欄名與各句的值。
+  const shipState = {
+    headers: () => {
+      const items = shipItems(T0);
+      return [...items.map(x => tr('now.csvHeader', { label: x[1] })),
+        ...items.filter(x => x[0] !== 'alerts').map(x => tr('now.csvSource', { label: x[1] }))];
+    },
+    at: start => shipState.atOffset(start, ofs()),
+    atOffset: (start, offset) => {
+      const t = T0 + start + offset, items = shipItems(t, false);
+      const values = items.map(x => x[2]);
+      for (const x of items) if (x[0] !== 'alerts') values.push(reportInfo(x[3], t) || '—');
+      return values;
+    }
+  };
+  // After a language change.
+  const refreshLanguage = (t) => { shipLast = ''; shipTick(t); };
+  return { tick: shipTick, refreshLanguage, shipState };
+}
+return { create };
+})();

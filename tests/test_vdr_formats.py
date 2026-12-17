@@ -1292,8 +1292,9 @@ console.log(JSON.stringify([D.interp(p,500,1500),D.trackLines(p.map(x=>x.slice(1
     assert got[2][:2] == [3, -179.99995] and got[3] is None
 
 
-def app_section(start, stop):
-    app = (Path(SRC) / "app.js").read_text(encoding="utf-8")
+def app_section(start, stop, name="app.js"):
+    # The main screen is split into app.js and its view modules (view_*.js, export_wav.js).
+    app = (Path(SRC) / name).read_text(encoding="utf-8")
     begin = app.index(start)
     return app[begin:app.index(stop, begin)]
 
@@ -1303,6 +1304,7 @@ def test_sequence_csv_distinguishes_audio_time_across_midnight_and_ignores_filte
 const VDRI18n=require(SRC+'/i18n_app.js'), ReviewState=require(SRC+'/review_state.js');
 const tr=(k,p)=>VDRI18n.t('appui.'+k,p), pad=n=>String(n).padStart(2,'0');
 const TZ=0, W0=Date.parse('2026-01-02T00:00:01.657Z'), OFS=-2.3, OFS_BASIS='  =SYNTHETIC()';
+const tz=()=>TZ, ofs=()=>OFS, ofsBasis=()=>OFS_BASIS, noteMarkers=()=>markers;
 const start=W0-2300, reviewStart=()=>start,reviewEnd=()=>start+60000;
 const noteInput={value:['@2026-01-02T00:00:02.157Z A1 mark','2026-01-01T23:59:59.908Z fixed',
                          '23:59:59.979 +SYNTHETIC()','25:61:00 invalid'].join('\n')};
@@ -1311,16 +1313,16 @@ noteInput.classList={toggle(){}};
 const eventRows=[{t:start+633,kind:'steer',port:'d5',talker:'HE'},
                  {t:start+664,kind:'vdr',id:'01',instance:'02'}];
 const eventCells=e=>[e.kind,'synthetic','left → ','right'],digitalText=()=>['synthetic','','closed → ','open'];
-const digitalRows=[{time:start+710,id:5}];
+const digitalRows=[{time:start+710,id:5}], digital={rows:()=>digitalRows,text:()=>digitalText};
 const jrcRows=[{t:start,origin:'jrcPrior',source:'@event.evt',cells:()=>['prior','','','old']}];
 const cues=[{start:.558,spk:'-SYNTHETIC',text:' =SUM(1,2)\n"synthetic"',st:3}];
-const editor={state:()=>({A1:cues})};
+const editor=()=>({state:()=>({A1:cues})});
 """
     script += app_section("function fmtDT(", "function parseDT(")
-    script += app_section("let markers =", "let plot =")
-    script += app_section("const sourceOf =", "const STATE =")
-    script += app_section("const SEQ_GROUPS =", "function seqHTML(")
-    script += app_section("function sequenceCsv(", "function exportSeq(")
+    script += app_section("let markers =", "const { draw } = VDRPlotView")
+    script += app_section("const sourceOf =", "const STATE =", "view_events.js")
+    script += app_section("const SEQ_GROUPS =", "function seqHTML(", "view_events.js")
+    script += app_section("function sequenceCsv(", "function exportSeq(", "view_events.js")
     script += """
 parseEvents();
 seqOff.add('cue');seqOff.add('note');seqOffset=500;seqRows=buildSeq();filterSeq();
@@ -1367,8 +1369,9 @@ def test_event_sequence_reuses_instrument_rows_only_for_the_same_window():
 const assert=require('node:assert/strict'),localStorage={getItem:()=>null};
 let OFS=0,markers=[],digitalRows=[],jrcRows=[],eventRows=[];
 const tr=k=>k,VDRI18n={t:tr},eventCells=e=>[e.text,'','',''],digitalText=e=>[e.id,'','',''];
-const sourceOf=e=>e.talker,W0=10000,cues={},editor={state:()=>cues};
-""" + app_section("const SEQ_GROUPS =", "function seqHTML(") + """
+const sourceOf=e=>e.talker,W0=10000,cues={},editor=()=>({state:()=>cues});
+const ofs=()=>OFS,noteMarkers=()=>markers,digital={rows:()=>digitalRows,text:()=>digitalText};
+""" + app_section("const SEQ_GROUPS =", "function seqHTML(", "view_events.js") + """
 function read(){return buildSeq().map(r=>[r.t,r.origin,seqCells(r)[0]])}
 assert.deepEqual(read(),[]);
 const instrument=(t,text)=>({t,text,kind:'steer'});
@@ -1396,7 +1399,7 @@ console.log('ok');
 
 def test_sentence_ship_state_and_csv_use_exact_receipt_cutoff_with_sources():
     script = """
-const VDR=V, T0=0, OFS=0;
+const VDR=V, T0=0, OFS=0, ofs=()=>OFS, {lastT}=require('""" + SRC + """/view_util.js');
 const tr=(k,p)=>p?.value??p?.label??k, sourceLabel=p=>'input'+p;
 const records=[
  {t:0,port:11,s:'$HEHDT,120,T'}, {t:0,port:12,s:'$IIRSA,1,A,,V'},
@@ -1408,9 +1411,9 @@ const records=[
 const nav=VDR.navSeries(records),ownReports=nav.fixes,S={conning:VDR.conningSeries(records)};
 """
     script += app_section("function queryMs(", "function navigationLabels(")
-    script += app_section("const CV = S.conning", "function conningHTML(")
-    script += app_section("const alertSteps =", "let shipLast =")
-    script += app_section("const shipState = {", "async function downloadAudio(")
+    script += app_section("const CV = S.conning", "function conningHTML(", "view_conning.js")
+    script += app_section("const alertSteps =", "let shipLast =", "view_ship.js")
+    script += app_section("const shipState = {", "const refreshLanguage =", "view_ship.js")
     script += """
 console.log(JSON.stringify([shipState.headers(), ...[0,.029,.03,.039,.04,.899,.9,3.999,4].map(t=>shipState.at(t))]));
 """
@@ -1424,7 +1427,7 @@ console.log(JSON.stringify([shipState.headers(), ...[0,.029,.03,.039,.04,.899,.9
 
 
 def test_instrument_receipt_dates_match_time_clip_boundaries_and_extended_years():
-    script = app_section("function reportInfo(", "let shipLast =")
+    script = app_section("function reportInfo(", "let shipLast =", "view_ship.js")
     script += r"""
 let seed=1;
 const random=()=>((seed=Math.imul(seed,1664525)+1013904223)>>>0)/4294967296;
@@ -1443,7 +1446,7 @@ console.log(true);
 def test_conning_preserves_quiet_inputs_and_independent_order_answer_times():
     script = """
 const tr=(k,p)=>k==='conn.orderAnswer'?p.order+' / '+p.answer:k==='conn.age'?p.seconds+'s':p?.value??k;
-const sourceLabel=p=>'input'+p, queryMs=t=>t*1000;
+const sourceLabel=p=>'input'+p, queryMs=t=>t*1000, {lastT}=require('""" + SRC + """/view_util.js');
 const base={t:0,port:1,engine:0,n:1,source:'S',order:'O',lever:'01',kind:'order',rpm:19,rpmUnit:'R'};
 const busy=Array.from({length:2200},(_,i)=>({...base,t:1+i,port:2,n:2,rpm:44}));
 const S={conning:{values:{
@@ -1453,8 +1456,8 @@ const S={conning:{values:{
  ...busy.map(x=>({...x,ref:'R',angle:2,speed:2,unit:'M'}))]
 }}};
 """
-    script += app_section("const CV = S.conning", "function conningHTML(")
-    script += app_section("function reportInfo(", "let shipLast =")
+    script += app_section("const CV = S.conning", "function conningHTML(", "view_conning.js")
+    script += app_section("function reportInfo(", "let shipLast =", "view_ship.js")
     script += """
 const atTime=(key,ms)=>conningValue(conningRows.find(row=>row.key===key),ms);
 const when=150000, pair=atTime('telegraph1|0',when);
@@ -1475,14 +1478,14 @@ console.log(JSON.stringify({prior:atTime('telegraph1|0',when-1).text,current:pai
 def test_ais_candidates_respect_selected_source_and_recompute_after_clock_shift():
     script = """
 const DSP=require('""" + SRC + """/dsp.js'), ownM=null, MLON=111320, MLAT=111132;
+const {aisTrack,windowTrack,candidateDistance}=require('""" + SRC + """/view_vessels.js');
 const own=[[1000,0,179.9998]], aisSources={}, osel={value:''}, cands=[];
 const ais={positions:{A:[[12000,0,20]],B:[[1100,0,20]]}};
 const S={csv:{tracks:{A:[[1000,0,-179.99927]],B:[[1100,0,-179.99927]]}}};
 let mode='vdr-first', clock=0;
 const $=id=>({value:mode}), esc=x=>x, candidateLabels=()=>{}, reviewStart=()=>clock,reviewEnd=()=>clock+4000;
 """
-    script += app_section("function aisTrack(", "// Times without a zone")
-    script += app_section("function refreshCandidates(", "function candidateLabels()")
+    script += app_section("function refreshCandidates(", "function candidateLabels()", "view_vessels.js")
     script += """
 function choose(value){mode=value;refreshCandidates();return cands.map(([k,d])=>[k,Math.round(d)]);}
 const auto=choose('vdr-first'), vdr=choose('vdr'), csv=choose('gatehouse');

@@ -1,0 +1,41 @@
+// @ts-check
+// 各畫面共用的小工具：依時間找最近一筆、長表分頁、下載檔案。不讀寫案件資料，可在 Node 測試。
+// Small helpers shared by the views (view_*.js): time lookup, paging of long tables, file download.
+(function (/** @type {any} */ root) {
+  'use strict';
+  /**
+   * Index of the last item whose `field` is at or before `ms` in a list ordered by that field; -1 if none.
+   * @param {ArrayLike<any>} list @param {number} ms @param {string} [field]
+   */
+  const lastAtOrBefore = (list, ms, field = 'time') => { let lo = 0, hi = list.length - 1, k = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (list[m][field] <= ms) { k = m; lo = m + 1; } else hi = m - 1; } return k; };
+  /**
+   * The same lookup on `t`, the receive time of instrument reports and events.
+   * @param {ArrayLike<{ t: number }>} list @param {number} ms
+   */
+  const lastT = (list, ms) => { let lo = 0, hi = list.length - 1, k = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (list[m].t <= ms) { k = m; lo = m + 1; } else hi = m - 1; } return k; };
+
+  // Long tables (digital changes, event sequence) show PAGE_ROWS rows at a time.
+  const PAGE_ROWS = 500;
+  /**
+   * Previous / next buttons and the shown range, or '' when everything fits on one page.
+   * @param {number} offset @param {number} count
+   * @param {(key: string, params?: object) => string} tr @param {(v: any) => string} esc
+   */
+  function pageControls(offset, count, tr, esc) {
+    if (count <= PAGE_ROWS) return '';
+    const step = (delta, label, disabled) => '<button type="button" class="chip ghost" data-step="' + delta + '"' +
+      (disabled ? ' disabled' : '') + '>' + esc(tr(label)) + '</button>';
+    return '<div class="page-steps">' + step(-1, 'page.prev', offset === 0)
+      + esc(tr('page.range', { first: offset + 1, last: Math.min(offset + PAGE_ROWS, count), count }))
+      + step(1, 'page.next', offset + PAGE_ROWS >= count) + '</div>';
+  }
+  /** First row of the page holding `index`. @param {number} index @param {number} count */
+  const pageStart = (index, count) => PAGE_ROWS * Math.floor(Math.max(0, Math.min(index, count - 1)) / PAGE_ROWS);
+
+  /** Save a Blob under `name` through a temporary link. @param {string} name @param {Blob} blob */
+  const download = (name, blob) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000); };
+
+  const api = { lastAtOrBefore, lastT, PAGE_ROWS, pageControls, pageStart, download };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.VDRViewUtil = api;
+})(typeof self !== 'undefined' ? self : this);

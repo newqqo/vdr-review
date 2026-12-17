@@ -1,0 +1,279 @@
+// @ts-check
+// 地圖（Leaflet）：底圖與圖磚狀態、CSV 本船歷史航跡、經緯線、比例尺、海圖圖層、本船與對方船的船形、船影與跟隨。
+// The map of one loaded window. Hull samples and the selected vessel come from view_vessels.js;
+// the nautical-chart layers themselves are read by charts.js.
+const VDRMapView = (() => {
+'use strict';
+/**
+ * Builds the map and returns drawMap(t) and the language refresh.
+ * @param {VDRViewContext & { ownM: string | null, own: number[][], ownMid: number[], MLAT: number, MLON: number,
+ *   ownHdgAt: (sec: number) => number | null, BASEMAPS: string[], rememberBasemap: (key: string) => void, chartName: (layer: any) => string,
+ *   osel: any, names: Record<string, string>, aisSources: any, otherTrack: () => any, dims: (p: string) => any,
+ *   samples: () => any[], hAt: (t: number) => any }} deps
+ */
+function create(deps) {
+  const { $, tr, esc, fmtDT, tz, S, W0, ownM, own, ownMid, MLAT, MLON, reviewStart, reviewEnd, queryMs, tNow, ownHdgAt,
+    BASEMAPS, rememberBasemap, chartName, osel, names, aisSources, otherTrack, dims, samples, hAt } = deps;
+  let credit = '<a href="https://maps.nlsc.gov.tw/pro/use_clause.jsp" target="_blank" rel="noopener">' + esc(tr('map.credit')) + '</a>';
+  const photo = L.tileLayer('https://wmts.nlsc.gov.tw/wmts/PHOTO2/default/GoogleMapsCompatible/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 19, attribution: credit });
+  const emap = L.tileLayer('https://wmts.nlsc.gov.tw/wmts/EMAP/default/GoogleMapsCompatible/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 17, attribution: credit });
+  let tOk = 0, tErr = 0;
+  for (const lyr of [photo, emap]) { lyr.on('tileload', () => { tOk++; tileSt(); }); lyr.on('tileerror', () => { tErr++; tileSt(); }); }
+  function tileSt() {
+    const box = $('tilest');
+    box.hidden = !tErr;
+    box.textContent = tErr ? tr(tOk ? 'map.partial' : 'map.failed') : '';
+    box.title = tr('map.tileCounts', { ok: tOk, failed: tErr });
+  }
+  const blank = L.layerGroup(), BASES = { [tr('map.photo')]: photo, [tr('map.emap')]: emap, [tr('map.blank')]: blank };
+  const baseKey = BASEMAPS.includes($('basemap').value) ? $('basemap').value : 'photo', BY_KEY = { photo, emap, blank };
+  const map = L.map('map', { preferCanvas: true, layers: [BY_KEY[baseKey]] }).setView([ownMid[1], ownMid[2]], 15);
+  $('map').dataset.basemap = tr('map.' + baseKey);
+  map.on('baselayerchange', e => { $('map').dataset.basemap = e.name; rememberBasemap(e.layer === photo ? 'photo' : e.layer === emap ? 'emap' : 'blank'); if (e.layer === blank) { $('tilest').hidden = true; $('tilest').textContent = ''; } else tileSt(); });
+  const over = {}, overlayLabels = [];
+  // CSV 中的本船航跡依日期分圖層（可比對歷史航次）
+  if (S.csv && ownM && S.csv.tracks[ownM]) {
+    const byDay = {};
+    // AIS CSV timestamps are integral milliseconds. Reuse the displayed
+    // day for each run, leaving pre-epoch dates to the original formatter.
+    let lastDay, points;
+    for (const r of S.csv.tracks[ownM]) {
+      const local = r[0] + tz() * 1000, day = local >= 0 ? Math.floor(local / 86400000) : NaN;
+      if (day !== lastDay) {
+        lastDay = day;
+        points = byDay[fmtDT(r[0]).slice(0, 10)] ||= [];
+      }
+      points.push(r);
+    }
+    const winDay = fmtDT(W0).slice(0, 10), colors = ['#c084fc', '#60a5fa', '#f472b6', '#a3e635', '#fb923c'];
+    let ci = 0;
+    // Each key is exactly ten code units. Default array sort would also
+    // turn all of the position arrays into strings on every comparison.
+    for (const [day, pts] of Object.entries(byDay).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) {
+      const cur = day === winDay, col = cur ? '#ffe066' : colors[ci++ % colors.length], g = L.layerGroup();
+      L.polyline(DSP.trackLines(pts.map((p) => [p[1], p[2]])), { color: col, weight: cur ? 3 : 2, opacity: 0.9 }).addTo(g);
+      for (const p of pts) L.circleMarker([p[1], p[2]], { radius: 2, color: col, weight: 1 }).bindTooltip(() => esc(tr('map.positionTooltip', { time: day + ' ' + fmtDT(p[0]).slice(11), speed: p[3] ?? '—', heading: p[5] ?? '—' })).replace(/\n/g, '<br>')).addTo(g);
+      const key = cur ? 'map.currentDay' : 'map.otherDay';
+      over[tr(key, { day })] = g; overlayLabels.push({ layer: g, key, day }); g.addTo(map);
+    }
+  }
+  // Light latitude and longitude lines with labels, drawn locally: a position reference without a basemap.
+  const GRID_STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800].map(m => m / 60), grid = L.layerGroup();
+  map.createPane('graticule').style.zIndex = 250;
+  const gridDM = (v, pos, neg) => {
+    const minutes = Math.round(Math.abs(v) * 60), d = Math.floor(minutes / 60), m = minutes % 60;
+    return d + '°' + String(m).padStart(2, '0') + '′' + (v >= 0 ? pos : neg);
+  };
+  const gridLabel = (html, cls) => L.divIcon({ className: 'grat-label ' + cls, html: '<span>' + html + '</span>', iconSize: null });
+  function drawGrid() {
+    grid.clearLayers();
+    const view = map.getBounds(), b = view.pad(0.5), size = map.getSize();
+    if (!size.x || !size.y) return;
+    const pick = px => GRID_STEPS.find(s => s * px >= 90) || GRID_STEPS.at(-1);
+    const sLat = pick(size.y / (view.getNorth() - view.getSouth())), sLon = pick(size.x / (view.getEast() - view.getWest()));
+    const line = { pane: 'graticule', color: '#6f8f9e', weight: 1, opacity: 0.45, interactive: false };
+    // Labels stay clear of the zoom buttons, the layer menu, the scale bar and the credit line.
+    const at = ll => map.latLngToContainerPoint(ll), clearY = y => y > 70 && y < size.y - 28, clearX = x => x > 56 && x < size.x - 80;
+    const mark = { pane: 'graticule', interactive: false, keyboard: false };
+    for (let i = Math.ceil(b.getSouth() / sLat); i * sLat <= b.getNorth() && i * sLat <= 90; i++) {
+      const lat = i * sLat;
+      L.polyline([[lat, b.getWest()], [lat, b.getEast()]], line).addTo(grid);
+      if (lat > view.getSouth() && lat < view.getNorth() && clearY(at([lat, view.getEast()]).y)) L.marker([lat, view.getEast()], { ...mark, icon: gridLabel(gridDM(lat, 'N', 'S'), 'lat') }).addTo(grid);
+    }
+    for (let i = Math.ceil(b.getWest() / sLon); i * sLon <= b.getEast(); i++) {
+      const lon = i * sLon;
+      L.polyline([[b.getSouth(), lon], [b.getNorth(), lon]], line).addTo(grid);
+      if (lon > view.getWest() && lon < view.getEast() && clearX(at([view.getNorth(), lon]).x)) L.marker([view.getNorth(), lon], { ...mark, icon: gridLabel(gridDM(lon, 'E', 'W'), 'lon') }).addTo(grid);
+    }
+  }
+  grid.on('add', drawGrid);
+  map.on('moveend resize', () => { if (map.hasLayer(grid)) drawGrid(); });
+  over[tr('map.graticule')] = grid; overlayLabels.push({ layer: grid, key: 'map.graticule' });
+  const layerControl = L.control.layers(BASES, over, { collapsed: true }).addTo(map);
+  // The grid follows the basemap (on without one) until the person switches it themselves.
+  let gridChosen = false, gridAuto = false;
+  map.on('overlayadd overlayremove', e => { if (e.layer === grid && !gridAuto) gridChosen = true; });
+  const gridFollowsBase = blankBase => {
+    if (gridChosen) return;
+    gridAuto = true;
+    if (blankBase) grid.addTo(map); else grid.remove();
+    gridAuto = false;
+  };
+  gridFollowsBase(baseKey === 'blank');
+  map.on('baselayerchange', e => gridFollowsBase(e.layer === blank));
+  // Scale bar in nautical miles and metres.
+  const niceNumber = n => { const p = 10 ** Math.floor(Math.log10(n)), f = n / p; return (f >= 5 ? 5 : f >= 2 ? 2 : 1) * p; };
+  const Scale = L.Control.extend({
+    options: { position: 'bottomleft' },
+    onAdd(m) {
+      const box = L.DomUtil.create('div', 'leaflet-control-scale map-scale');
+      this._nm = L.DomUtil.create('div', 'leaflet-control-scale-line', box);
+      this._m = L.DomUtil.create('div', 'leaflet-control-scale-line', box);
+      m.on('zoomend moveend resize', this._update, this);
+      this._update();
+      return box;
+    },
+    onRemove(m) { m.off('zoomend moveend resize', this._update, this); },
+    _update() {
+      const m = this._map, y = m.getSize().y / 2, max = 110;
+      const metres = m.distance(m.containerPointToLatLng([0, y]), m.containerPointToLatLng([max, y]));
+      if (!(metres > 0)) return;
+      const set = (el, per, unit) => {
+        const value = niceNumber(per);
+        el.style.width = Math.round(max * value / per) + 'px';
+        el.textContent = String(+value.toPrecision(2)) + ' ' + unit;
+      };
+      set(this._nm, metres / 1852, 'NM');
+      if (metres >= 1000) set(this._m, metres / 1000, 'km'); else set(this._m, metres, 'm');
+    },
+  });
+  new Scale().addTo(map);
+  // 海圖畫在同一個畫布、壓在航跡下面：開啟圖層時再移到最底層，滑鼠仍能看到圖徵說明。
+  const CHART_COLOR = { lights: '#b45309', wrecks: '#374151', depth: '#2b7bb9', channels: '#c026d3', other: '#64748b' };
+  function chartTip(layer, p) {
+    const label = tr('chart.' + (layer.kind === 'other' ? 'feature' : layer.kind));
+    const name = [p.NOBJNM, p.OBJNAM].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(' / ');
+    const lines = [name ? tr('chart.named', { kind: label, name }) : label];
+    if (Number.isFinite(p.VALDCO)) lines.push(tr('chart.contour', { depth: p.VALDCO }));
+    if (Number.isFinite(p.VALSOU)) lines.push(tr('chart.sounding', { depth: p.VALSOU }));
+    for (const key of ['WATLEV', 'RESTRN', 'NINFOM', 'INFORM']) if (typeof p[key] === 'string') lines.push(p[key]);
+    lines.push(tr('chart.dataDate', { date: layer.date || tr('chart.dateUnknown') }));
+    return lines.map(esc).join('<br>');
+  }
+  function chartLayer(layer) {
+    const g = L.layerGroup(), color = CHART_COLOR[layer.kind] || CHART_COLOR.other, dashed = layer.kind === 'channels' || layer.kind === 'lights';
+    for (const f of layer.features) {
+      let shape;
+      if (layer.geometry === 'point') {
+        const opts = { radius: layer.kind === 'wrecks' ? 4 : 3, color, weight: 1, fillColor: layer.kind === 'lights' ? '#facc15' : color, fillOpacity: 0.9 };
+        for (const at of Array.isArray(f.g[0]) ? f.g : [f.g]) L.circleMarker(at, opts).bindTooltip(() => chartTip(layer, f.p)).addTo(g);
+        continue;
+      }
+      if (layer.geometry === 'line') shape = L.polyline(f.g, { color, weight: layer.kind === 'depth' ? 1 : 1.5, opacity: layer.kind === 'depth' ? 0.55 : 0.9, dashArray: dashed ? '6 4' : null });
+      else shape = L.polygon(f.g, { color, weight: 1, opacity: 0.8, fillOpacity: 0.04, dashArray: layer.kind === 'channels' ? '6 4' : null });
+      shape.bindTooltip(() => chartTip(layer, f.p), { sticky: true }).addTo(g);
+    }
+    return g;
+  }
+  const chartGroups = new Set();
+  map.on('overlayadd', (e) => { if (chartGroups.has(e.layer)) e.layer.eachLayer((l) => l.bringToBack()); });
+  S.addCharts = (layers) => {
+    for (const layer of layers) {
+      const g = chartLayer(layer);
+      chartGroups.add(g); g.addTo(map); g.eachLayer((l) => l.bringToBack());
+      const entry = { layer: g, text: () => chartName(layer) };
+      overlayLabels.push(entry); layerControl.addOverlay(g, entry.text());
+    }
+  };
+  S.addCharts(S.charts);
+  const layerToggle = layerControl.getContainer().querySelector('.leaflet-control-layers-toggle');
+  function mapLabels(rebuild = false) {
+    if (rebuild) {
+      for (const layer of [photo, emap, blank]) layerControl.removeLayer(layer);
+      for (const entry of overlayLabels) layerControl.removeLayer(entry.layer);
+      layerControl.addBaseLayer(photo, tr('map.photo')).addBaseLayer(emap, tr('map.emap')).addBaseLayer(blank, tr('map.blank'));
+      for (const entry of overlayLabels) layerControl.addOverlay(entry.layer, entry.text ? entry.text() : tr(entry.key, { day: entry.day }));
+      const previous = credit;
+      credit = '<a href="https://maps.nlsc.gov.tw/pro/use_clause.jsp" target="_blank" rel="noopener">' + esc(tr('map.credit')) + '</a>';
+      photo.options.attribution = credit; emap.options.attribution = credit;
+      if (map.hasLayer(photo) || map.hasLayer(emap)) { map.attributionControl.removeAttribution(previous); map.attributionControl.addAttribution(credit); }
+    }
+    if (layerToggle) { layerToggle.textContent = tr('map.layers'); layerToggle.title = tr('map.layers'); layerToggle.setAttribute('aria-label', tr('map.layers')); }
+    for (const [selector, key] of [['.leaflet-control-zoom-in', 'map.zoomIn'], ['.leaflet-control-zoom-out', 'map.zoomOut']]) {
+      const node = $('map').querySelector(selector); if (node) { node.title = tr(key); node.setAttribute('aria-label', tr(key)); }
+    }
+    $('map').dataset.basemap = tr(map.hasLayer(photo) ? 'map.photo' : map.hasLayer(emap) ? 'map.emap' : 'map.blank');
+  }
+  mapLabels();
+  const mapResize = typeof ResizeObserver === 'function' ? new ResizeObserver(() => {
+    if ($('map').clientWidth && $('map').clientHeight) map.invalidateSize({ animate: false });
+  }) : null;
+  mapResize?.observe($('map'));
+  window.addEventListener('pagehide', () => mapResize?.disconnect());
+  const toLL = (xy) => [ownMid[1] + xy[1] / MLAT, ownMid[2] + xy[0] / MLON];
+  const hullLL = (lat, lon, hdg, st) => DSP.hullXY(DSP.wrapLon(lon - ownMid[2]) * MLON, (lat - ownMid[1]) * MLAT, hdg, st).map(toLL);
+  const ownPoly = L.polygon([], { color: '#00a3a3', weight: 3, fillOpacity: 0.45 }).addTo(map);
+  const othPoly = L.polygon([], { color: '#e07b00', weight: 2, fillOpacity: 0.35 }).addTo(map);
+  // Both sources of the selected vessel stay visible (VDR solid, GateHouse dashed); the one in use is drawn bolder.
+  const othTracks = L.layerGroup().addTo(map);
+  // A position does not require AIS dimensions. The small symbol is a locator,
+  // not a vessel-size model; a missing heading is shown as a dot, not guessed.
+  const ownMarker = L.marker([0, 0], { interactive: false, zIndexOffset: 500,
+    icon: L.divIcon({ className: 'ownship-pin', iconSize: [24, 24], iconAnchor: [12, 12],
+      html: '<span style="display:block;text-align:center;line-height:24px;font-size:24px;color:#00a3a3;text-shadow:0 0 3px #fff,0 0 3px #fff">●</span>' }) });
+  const ghosts = L.layerGroup().addTo(map), trail = L.polyline([], { color: '#00e0e0', weight: 2, dashArray: '4 4' }).addTo(map);
+  const ownLine = L.polyline([], { color: '#00a3a3', weight: 1, opacity: 0.5 }).addTo(map);
+  function refreshOwnLine() {
+    const points = own.filter(r => r[0] >= reviewStart() && r[0] <= reviewEnd());
+    ownLine.setLatLngs(DSP.trackLines(points.map(r => [r[1], r[2]])));
+  }
+  refreshOwnLine();
+  function drawOtherStatic() {
+    othPoly.setLatLngs([]); othPoly.unbindTooltip(); othTracks.clearLayers();
+    if (!osel.value) return;
+    othPoly.bindTooltip(() => esc(names[osel.value] || osel.value) + ($('fixed').checked ? esc(tr('map.fixedMedian')) : ''));
+    for (const [source, key, dashArray] of [['vdr', 'aisVdr', null], ['gatehouse', 'aisGatehouse', '6 6']]) {
+      const arr = aisSources[source][osel.value], inUse = arr === otherTrack();
+      if (!arr) continue;
+      L.polyline(DSP.trackLines(arr.map((r) => [r[1], r[2]])), { color: '#e07b00', weight: inUse ? 3 : 2, opacity: inUse ? 0.95 : 0.6, dashArray })
+        .bindTooltip(() => esc(tr(key))).addTo(othTracks);
+    }
+  }
+  let lastGhostKey = '';
+  // Moving the map by hand (drag, or arrow keys on the map) stops following; 「回到本船」 brings it back.
+  function showBackToShip() { $('backToShip').hidden = $('follow').checked || $('map').dataset.navState !== 'position'; }
+  function stopFollowing() { if ($('follow').checked) { $('follow').checked = false; showBackToShip(); } }
+  map.on('dragstart', stopFollowing);
+  $('map').addEventListener('keydown', e => { if (e.target === $('map') && /^Arrow/.test(e.key) && !e.altKey && !e.ctrlKey && !e.metaKey) stopFollowing(); });
+  $('follow').addEventListener('change', () => { if ($('follow').checked) drawMap(tNow()); else showBackToShip(); });
+  $('backToShip').onclick = () => { $('follow').checked = true; drawMap(tNow()); };
+  function drawMap(t) {
+    const s = hAt(t), p = DSP.interp(own, t * 1000, 10000), od = dims('o'), td = dims('t'), box = $('map'), status = $('mapstatus');
+    box.dataset.navState = p ? 'position' : 'missing';
+    if (status) {
+      const estimated = p && p[2][0] !== queryMs(t);
+      // A real status message is announced; the interpolation badge is not, since it changes many times a second.
+      status.hidden = !!p;
+      status.textContent = !p ? tr(own.length ? 'map.missingNow' : 'map.noTrack') : '';
+      $('mapInterp').hidden = !estimated;
+      box.dataset.interpolated = String(!!estimated);
+    }
+    showBackToShip();
+    if (!p) {
+      if (map.hasLayer(ownMarker)) map.removeLayer(ownMarker);
+      delete box.dataset.shipLat; delete box.dataset.shipLon;
+      ownPoly.setLatLngs([]); othPoly.setLatLngs([]); ghosts.clearLayers(); trail.setLatLngs([]); lastGhostKey = '';
+      return s;
+    }
+    ownMarker.setLatLng([p[0], p[1]]); if (!map.hasLayer(ownMarker)) ownMarker.addTo(map);
+    const h = s ? s[3] : ownHdgAt(t), symbol = ownMarker.getElement()?.firstElementChild;
+    if (symbol) { symbol.textContent = h == null ? '●' : '▲'; symbol.style.transform = h == null ? '' : 'rotate(' + h + 'deg)'; }
+    box.dataset.shipLat = String(p[0]); box.dataset.shipLon = String(p[1]);
+    ownPoly.setLatLngs(s && od ? hullLL(s[1], s[2], s[3], od) : []);
+    othPoly.setLatLngs(s?.[5] && td ? hullLL(s[5][0], s[5][1], s[5][2], td) : []);
+    const gi = +$('ghost').value, key = gi + ':' + Math.floor(t / (gi || 1));
+    if (key !== lastGhostKey) {
+      lastGhostKey = key; ghosts.clearLayers(); const tr = [], H = samples();
+      let lo = 0, hi = H.length;
+      while (lo < hi) { const m = (lo + hi) >> 1; if (H[m][0] < t - 900) lo = m + 1; else hi = m; }
+      for (let i = lo; i < H.length && H[i][0] <= t; i++) {
+        const r = H[i];
+        tr.push([r[1], r[2]]);
+        if (od && gi && r[0] >= t - 600 && r[0] % gi === 0) L.polygon(hullLL(r[1], r[2], r[3], od), { color: '#7fd6d6', weight: 1, fill: false, opacity: 0.8 }).addTo(ghosts);
+      }
+      trail.setLatLngs(DSP.trackLines(tr));
+    }
+    if ($('follow').checked) map.panTo([p[0], p[1]], { animate: false });
+    return s;
+  }
+  // After a language change: a missing position keeps its message in the new language.
+  function refreshStatus() {
+    const mapStatus = $('mapstatus');
+    if (mapStatus && $('map').dataset.navState === 'missing') mapStatus.textContent = tr(own.length ? 'map.missingNow' : 'map.noTrack');
+  }
+  return { map, ownMarker, drawMap, drawOtherStatic, refreshOwnLine, mapLabels, tileSt, refreshStatus,
+    /** Redraw the trail and ghost hulls on the next drawMap(). */
+    resetGhosts: () => { lastGhostKey = ''; } };
+}
+return { create };
+})();

@@ -1,0 +1,280 @@
+// @ts-check
+// 雷達與 ECDIS 畫面：依播放位置顯示當下或之前最近的一張，放大檢視（縮放、平移、切換畫面）、選看哪幾個畫面。
+// Screen captures (radar, ECDIS) of every vendor; images are read when shown and the most recent ones are kept.
+const VDRRadarView = (() => {
+'use strict';
+/**
+ * Builds the screen panel and returns tick(t), the clock choice (image time or received time) and the units.
+ * @param {VDRViewContext & { au: any, htmlBindings: Map<string, () => string>, framesByMember: (frames: any[]) => Map<string, any[]>,
+ *   hlvLane: (unit: number, units: number) => any, hlvDecode: (...args: any[]) => Promise<any>, sha256: (data: any) => Promise<string> }} deps
+ */
+function create(deps) {
+  const { $, tr, esc, html, errorText, uiError, fmtDT, screenLabel, S, tNow, saveExtra, au, htmlBindings, framesByMember, hlvLane, hlvDecode, sha256 } = deps;
+  const { lastAtOrBefore } = VDRViewUtil;
+  // ---- 雷達畫面（FURUNO）：顯示播放位置當下或之前最近的一張；圖播放到才讀，最近用過的留著 ----
+  // 與航行資料一樣用校正後時間選圖；畫面上的數值是雷達當時的顯示，不是本工具計算。
+  const radarUnits = [], radarBlobs = new Map(), radarDialog = $('radarDialog'), radarClock = $('radarClock');
+  let radarOpen = null;
+  function radarStateHTML(u, f, ms) {
+    if (!f) return esc(tr('radar.none'));
+    if (u.error) return '<span class="err">' + esc(tr('radar.error', { message: errorText(u.error) })) + '</span>';
+    if (u.img.hidden) return esc(tr('radar.loading'));
+    const age = Math.max(0, Math.round((ms - f[radarClock.value]) / 1000)), warn = [];
+    if (f.placeholder) warn.push(tr('radar.noInput')); else if (f.active === 'standby') warn.push(tr('radar.standby'));
+    if (age > 30) warn.push(tr('radar.stale'));
+    // 畫面時間取自雷達畫面本身的 Time；FURUNO Live Player 標的是 VDR 收到時間（較晚 0–2 秒），兩個都列出才對得上。
+    // No Input 畫面沒有自己的時間，只有收到時間。
+    const clock = (ms) => fmtDT(ms);
+    return esc(f.placeholder || f.noTime ? tr('radar.receivedTime', { time: clock(f.recv), seconds: age })
+      : tr('radar.frameTime', { time: clock(f.time), received: clock(f.recv), seconds: age }))
+      // ECDIS 畫面附帶的使用中海圖（錄音內記錄，不是本工具判斷）。
+      + (f.charts?.length ? '<br>' + esc(tr('screen.charts', { list: f.charts.map((c) => tr('screen.chart', { id: c.id, edition: c.edition || '—', update: c.update || '—' })).join('、') })) : '')
+      + (warn.length ? ' · <span class="warn">' + esc(warn.join(' · ')) + '</span>' : '')
+      + (!f.placeholder && !f.noTime ? ' · ' + esc(tr('radar.delay', { ms: Math.round(f.recv - f.time) })) : '');
+  }
+  // Cache blobs rather than display URLs. An evicted URL must never invalidate a visible frame.
+  const hlvPending = new Map();
+  function cancelStaleScreens(u, current, next) {
+    for (const [promise, { frame, key, controller }] of hlvPending) {
+      if (frame.member !== u.member || frame === current || frame === next) continue;
+      hlvPending.delete(promise);
+      if (radarBlobs.get(key) === promise) radarBlobs.delete(key);
+      controller.abort();
+    }
+  }
+  function radarBlob(f) {
+    const key = f.path + '|' + f.member + '|' + (f.picture ?? '');
+    let p = radarBlobs.get(key);
+    if (p) radarBlobs.delete(key);
+    else {
+      if (f.vendor === 'hldb') {
+        const unit = radarUnits.findIndex(u => u.member === f.member);
+        hlvLane(unit, radarUnits.length).pool.warm();
+        const controller = new AbortController(), signal = controller.signal;
+        p = VDRHldb.screenImage(f, sha256, job => hlvDecode(job,
+          () => radarUnits[unit]?.shown === f, unit, radarUnits.length, signal), signal);
+        hlvPending.set(p, { frame: f, key, controller });
+        const done = () => hlvPending.delete(p);
+        p.then(done, done);
+      } else {
+        p = f.vendor === 'jrc' ? VDR.screenImage(f, sha256) : f.vendor === 'dm100' ? VDRDm100.screenImage(f, sha256) : f.vendor === 'vee' ? VDRVee.screenImage(f, sha256) : VDRFuruno.radarImage(f, sha256);
+      }
+      p.catch(() => { if (radarBlobs.get(key) === p) radarBlobs.delete(key); });
+    }
+    radarBlobs.set(key, p);
+    if (radarBlobs.size > 12) radarBlobs.delete(radarBlobs.keys().next().value);
+    return p;
+  }
+  function clearImage(img) {
+    img.hidden = true;
+    img.onerror = null;
+    img.removeAttribute('src');
+  }
+  function showRadarBig() {
+    const u = radarOpen, big = $('radarBig');
+    if (!u) return;
+    if (u.img.hidden || !u.url) clearImage(big);
+    else if (big.src !== u.url) {
+      const token = u.token;
+      big.onerror = () => { if (u === radarOpen && token === u.token) radarFailed(u, uiError('radar.decode')); };
+      big.src = u.url; big.hidden = false;
+    }
+    html('radarBigCap', () => '<b>' + esc(screenLabel(u.frames[0])) + '</b> ' + radarStateHTML(u, u.shown, tNow() * 1000));
+  }
+  function clearRadar(u) {
+    ++u.token; u.key = '';
+    clearImage(u.img);
+    if (radarOpen === u) clearImage($('radarBig'));
+    if (u.url) URL.revokeObjectURL(u.url);
+    u.url = null;
+  }
+  function radarFailed(u, error) {
+    clearRadar(u);
+    u.error = error;
+    radarTick(tNow());
+  }
+  async function showRadar(u, f, index) {
+    clearRadar(u); u.shown = f; u.error = null;
+    const next = f && !au.paused ? u.frames[index + 1] : null;
+    cancelStaleScreens(u, f, next);
+    if (!f) return;
+    const token = u.token;
+    try {
+      const pending = radarBlob(f);
+      if (next && f.vendor !== 'hldb') radarBlob(next).catch(() => {});
+      const blob = await pending;
+      if (token !== u.token) return;
+      // Publish a read-ahead promise only when it can start. A new seek
+      // to that frame must never wait on an obsolete, uncancellable read.
+      if (next && f.vendor === 'hldb' && !au.paused) radarBlob(next).catch(() => {});
+      u.url = URL.createObjectURL(blob);
+      u.img.onerror = () => { if (token === u.token) radarFailed(u, uiError('radar.decode')); };
+      u.img.src = u.url;
+      await u.img.decode();
+      if (token !== u.token) return;
+      u.img.hidden = false; u.key = '';
+      radarTick(tNow());
+    } catch (e) { if (token === u.token) radarFailed(u, e); }
+  }
+  function radarTick(t) {
+    const ms = Math.floor(t * 1000 + 0.0005), field = radarClock.value;
+    if (radarOpen) $('radarBigClock').textContent = $('clock').textContent;
+    for (const u of radarUnits) {
+      // A hidden thumbnail should neither prefetch the next record nor retain
+      // an in-flight decode that can overwrite the frame after a later seek.
+      if (radarOpen !== u && ($('navigationPane').hidden || !$('radarDetails').open || u.img.parentElement.hidden)) {
+        if (u.shown !== undefined) { clearRadar(u); cancelStaleScreens(u); u.shown = undefined; u.error = null; }
+        continue;
+      }
+      const i = lastAtOrBefore(u.frames, ms, field), f = u.frames[i] || null;
+      if (f !== u.shown) showRadar(u, f, i);
+      const key = f ? field + '|' + i + '|' + Math.round((ms - f[field]) / 1000) : '-';
+      if (key === u.key) continue;
+      u.key = key; html(u.stateId, () => radarStateHTML(u, u.shown, tNow() * 1000));
+      if (radarOpen === u) showRadarBig();
+    }
+  }
+  window.addEventListener('pagehide', e => {
+    if (e.persisted) return;
+    for (const u of radarUnits) { clearRadar(u); cancelStaleScreens(u); }
+    radarBlobs.clear();
+  });
+  function setRadarClock(value) {
+    const field = value === 'recv' ? 'recv' : 'time';
+    radarClock.value = field;
+    for (const u of radarUnits) {
+      u.frames.sort((a, b) => a[field] - b[field] || a.recv - b.recv || a.time - b.time);
+      u.key = '';
+    }
+    radarTick(tNow());
+  }
+  radarClock.onchange = () => { setRadarClock(radarClock.value); saveExtra(); };
+  for (const id of [...htmlBindings.keys()]) if (id.startsWith('radarCap_') || id.startsWith('radarState_') || id === 'radarTabs') htmlBindings.delete(id);
+  $('radarGrid').textContent = ''; $('radarTabs').textContent = ''; $('radarTabs').hidden = true; $('radarDetails').hidden = $('digitalDetails').hidden = true;
+  const radarFrames = S.extras?.radar.length ? S.extras.radar : S.screens?.frames || [];
+  if (radarFrames.length) {
+    const by = framesByMember(radarFrames);
+    const grid = $('radarGrid'), jrc = radarFrames[0].vendor === 'jrc';
+    // 有的 JRC 機型畫面沒附畫面時間，只能用 VDR 收到時間；JCY-1800／1850 只有存檔時間。說明依實際情況換。
+    const noteKey = radarFrames.every((f) => f.legacy) ? 'screen.noteFile' : radarFrames.every((f) => f.noTime) ? 'screen.noteReceived' : 'screen.note';
+    // FURUNO 分檔匯出的雷達檔只有 VDR 收到時間，說明與 JRC 無畫面時間的機型相同。
+    html('radarNote', () => esc(radarFrames[0].vendor === 'hldb' ? tr('screen.noteHldb') : radarFrames[0].vendor === 'dm100' ? tr('screen.noteDm100') : radarFrames[0].vendor === 'vee' ? tr('screen.noteVee') : jrc || noteKey === 'screen.noteReceived' ? tr(noteKey) : VDRI18n.t('ui.radarNote')));
+    for (const member of [...by.keys()].sort()) {
+      const frames = by.get(member).sort((a, b) => a.time - b.time || a.recv - b.recv);
+      const fig = document.createElement('figure'), cap = document.createElement('figcaption'), img = document.createElement('img'), state = document.createElement('div');
+      fig.className = 'radar-unit'; fig.dataset.member = member; cap.id = 'radarCap_' + member; state.id = 'radarState_' + member; state.className = 'note radar-state';
+      img.alt = ''; img.hidden = true; img.title = tr('radar.enlarge');
+      fig.append(cap, img, state); grid.append(fig);
+      const unit = { member, frames, img, stateId: state.id, shown: undefined, key: '', token: 0, error: null };
+      const real = frames.find((f) => !f.placeholder) || frames[0];
+      html(cap.id, () => '<b>' + esc(screenLabel(real)) + '</b> <span class="note">' + esc([real.location, real.source].filter(Boolean).join(' · ')) + '</span>');
+      img.tabIndex = 0; img.setAttribute('role', 'button'); img.setAttribute('aria-labelledby', cap.id);
+      img.onclick = () => { radarOpen = unit; resetZoom(); showRadarBig(); radarDialog.showModal(); radarTick(tNow()); };
+      img.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); img.click(); } };
+      radarUnits.push(unit);
+    }
+    radarDialog.onclose = () => { clearImage($('radarBig')); radarOpen = null; radarTick(tNow()); };
+    $('radarClockLabel').hidden = radarFrames.every(f => f.noTime || f.placeholder);
+    // Esc 在主畫面是暫停／繼續；對話框開著時只關閉對話框。
+    // Enlarged view: zoom with the wheel, the buttons or + / − / 0; drag or arrow keys to move; double-click to fit or zoom.
+    const stage = $('radarStage'), big = $('radarBig');
+    let zoom = { s: 1, x: 0, y: 0 }, pan = null, panEnded = -1e9;
+    function paintZoom() {
+      big.style.transform = zoom.s === 1 ? '' : 'translate(' + zoom.x + 'px,' + zoom.y + 'px) scale(' + zoom.s + ')';
+      $('radarZoomFit').textContent = Math.round(zoom.s * 100) + '%';
+      stage.classList.toggle('zoomed', zoom.s > 1);
+    }
+    function clampPan() {
+      const w = big.offsetWidth, h = big.offsetHeight;
+      zoom.x = Math.min(0, Math.max(w - w * zoom.s, zoom.x));
+      zoom.y = Math.min(0, Math.max(h - h * zoom.s, zoom.y));
+    }
+    function zoomAt(factor, px, py) {
+      const s = Math.max(1, Math.min(8, zoom.s * factor));
+      if (s === zoom.s) return;
+      zoom.x = px - (px - zoom.x) * s / zoom.s; zoom.y = py - (py - zoom.y) * s / zoom.s; zoom.s = s;
+      if (s === 1) zoom.x = zoom.y = 0;
+      clampPan(); paintZoom();
+    }
+    function resetZoom() { zoom = { s: 1, x: 0, y: 0 }; paintZoom(); }
+    const imagePoint = e => { const r = stage.getBoundingClientRect(); return [e.clientX - r.left - big.offsetLeft, e.clientY - r.top - big.offsetTop]; };
+    const imageCentre = () => [big.offsetWidth / 2, big.offsetHeight / 2];
+    stage.onwheel = e => { e.preventDefault(); zoomAt(e.deltaY < 0 ? 1.25 : 0.8, ...imagePoint(e)); };
+    stage.ondblclick = e => { if (zoom.s > 1) resetZoom(); else zoomAt(2, ...imagePoint(e)); };
+    stage.onpointerdown = e => {
+      if (e.button !== 0 || zoom.s === 1) return;
+      pan = { id: e.pointerId, x: e.clientX - zoom.x, y: e.clientY - zoom.y };
+      stage.setPointerCapture(e.pointerId); stage.classList.add('panning'); e.preventDefault();
+    };
+    stage.onpointermove = e => { if (pan?.id !== e.pointerId) return; pan.moved = true; zoom.x = e.clientX - pan.x; zoom.y = e.clientY - pan.y; clampPan(); paintZoom(); };
+    // A drag released outside the image must not count as a click on the backdrop.
+    stage.onlostpointercapture = () => { if (pan?.moved) panEnded = performance.now(); pan = null; stage.classList.remove('panning'); };
+    $('radarZoomIn').onclick = () => zoomAt(1.5, ...imageCentre());
+    $('radarZoomOut').onclick = () => zoomAt(1 / 1.5, ...imageCentre());
+    $('radarZoomFit').onclick = resetZoom;
+    // Playback without leaving the enlarged view: these press the play bar's own buttons.
+    $('radarPlay').onclick = () => $('playbtn').click();
+    $('radarBack').onclick = () => /** @type {HTMLElement} */ (document.querySelector('#playbackBar [data-j="-3"]')).click();
+    $('radarFwd').onclick = () => /** @type {HTMLElement} */ (document.querySelector('#playbackBar [data-j="3"]')).click();
+    const switchScreen = d => {
+      const n = radarUnits.length, i = radarUnits.indexOf(radarOpen);
+      radarOpen = radarUnits[(i + d + n) % n]; resetZoom(); showRadarBig(); radarTick(tNow());
+    };
+    $('radarPrev').onclick = () => switchScreen(-1);
+    $('radarNext').onclick = () => switchScreen(1);
+    $('radarSwitch').hidden = radarUnits.length < 2;
+    radarDialog.onkeydown = (e) => {
+      if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); radarDialog.close(); return; }
+      // Alt and Ctrl shortcuts (Alt+←/→, Ctrl+Space, Alt+P) still reach the main handler.
+      if (e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return;
+      const onButton = e.target.closest?.('button, select');
+      const keys = { '+': () => $('radarZoomIn').click(), '=': () => $('radarZoomIn').click(), '-': () => $('radarZoomOut').click(), '0': resetZoom };
+      const moves = { ArrowLeft: [40, 0], ArrowRight: [-40, 0], ArrowUp: [0, 40], ArrowDown: [0, -40] };
+      if (keys[e.key]) { e.preventDefault(); e.stopPropagation(); keys[e.key](); }
+      else if (e.key === ' ' && !onButton) { e.preventDefault(); e.stopPropagation(); $('radarPlay').click(); }
+      else if (zoom.s > 1 && moves[e.key] && !onButton) { e.preventDefault(); e.stopPropagation(); zoom.x += moves[e.key][0]; zoom.y += moves[e.key][1]; clampPan(); paintZoom(); }
+    };
+    radarDialog.onclick = (e) => { if (e.target === radarDialog && performance.now() - panEnded > 300) radarDialog.close(); };
+    $('radarClose').onclick = () => radarDialog.close();
+    $('radarDetails').hidden = false;
+    $('radarCount').textContent = String(radarUnits.length);
+    $('radarCount').title = tr('radar.sourceCount', { count: radarUnits.length });
+    // 幾個畫面時可只看一個。大螢幕預設看第一個，其餘預設全部。
+    if (radarUnits.length > 1) {
+      // While all are shown, clicking a screen shows only it; after that each click adds or removes one (one always stays).
+      const every = () => new Set(radarUnits.keys());
+      let shown = matchMedia('(min-width:1500px)').matches ? new Set([0]) : every();
+      const keys = /** @type {any[]} */ ([...radarUnits.keys(), 'all']), all = () => shown.size === radarUnits.length;
+      const render = () => { radarUnits.forEach((u, j) => { grid.children[j].hidden = !shown.has(j); }); html('radarTabs', tabs); };
+      const choose = (k) => {
+        if (k === 'all') shown = every();
+        else if (all()) shown = new Set([k]);
+        else if (!shown.has(k)) shown.add(k);
+        else if (shown.size > 1) shown.delete(k);
+        render();
+      };
+      const tabs = () => keys.map((k) => '<button type="button" data-k="' + k + '" aria-pressed="' + (k === 'all' ? all() : !all() && shown.has(k)) + '"'
+        + (k === 'all' ? '' : ' title="' + esc(tr('radar.pickHint')) + '"') + '>'
+        + esc(k === 'all' ? tr('radar.all') : screenLabel(radarUnits[k].frames.find((f) => !f.placeholder) || radarUnits[k].frames[0])) + '</button>').join('');
+      $('radarTabs').onclick = (e) => { const b = e.target.closest('[data-k]'); if (b) { choose(b.dataset.k === 'all' ? 'all' : +b.dataset.k); radarTick(tNow()); } };
+      $('radarTabs').hidden = false; render();
+    }
+  }
+  $('radarDetails').ontoggle = () => radarTick(tNow());
+  // Hiding the map for a while lets the screens fill the left column; it only applies while the screens are open.
+  $('mapCollapse').onclick = () => {
+    const button = $('mapCollapse'), label = button.querySelector('span'), on = !$('mapRow').classList.contains('map-collapsed');
+    $('mapRow').classList.toggle('map-collapsed', on);
+    button.setAttribute('aria-pressed', String(on));
+    label.dataset.i18n = on ? 'radar.showMap' : 'radar.hideMap';
+    label.textContent = VDRI18n.t(label.dataset.i18n);
+    radarTick(tNow());
+  };
+  function refreshLanguage() {
+    for (const u of radarUnits) u.img.title = tr('radar.enlarge');
+    if (radarUnits.length) $('radarCount').title = tr('radar.sourceCount', { count: radarUnits.length });
+  }
+  return { tick: radarTick, setClock: setRadarClock, clock: radarClock, units: radarUnits, refreshLanguage };
+}
+return { create };
+})();

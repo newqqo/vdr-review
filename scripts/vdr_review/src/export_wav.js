@@ -1,0 +1,255 @@
+// @ts-check
+// 匯出聲道 WAV ＋ 轉錄時間對照 ＋ 來源清單（ZIP）：逐分鐘解碼、雜湊、零填補缺段，來源清單寫明各格式的解碼與對時依據。
+// Channel WAV export with the alignment file and the source receipt (manifest). The receipt text states, per format,
+// how the audio was decoded and timed; it is evidence, so keep it next to the code that produces the export.
+const VDRExportWav = (() => {
+'use strict';
+/**
+ * Wires the export buttons; returns what the transcript editor calls (bundle, clip, whole channel, large-file download).
+ * @param {VDRViewContext & { au: any, decodeChannel: (...args: any[]) => any, parseDT: (text: string) => number | null, radarClock: any, radarUnits: any[],
+ *   osel: any, usedSource: () => string | null, versionInfo: () => any, exportHistory: () => any[], setExportHistory: (list: any[]) => void }} deps
+ */
+function create(deps) {
+  const { $, tr, esc, html, text, errorText, uiError, fmtDT, chInputs, S, CHS, W0, W1, DUR, NAME, tz, ofs, ofsBasis, reviewStart, reviewEnd, saveExtra,
+    au, decodeChannel, parseDT, radarClock, radarUnits, osel, usedSource, versionInfo, exportHistory, setExportHistory } = deps;
+  const { download, lastAtOrBefore } = VDRViewUtil;
+  // ---- 匯出整段聲道 WAV ＋ 來源清單 ----
+  // A browser can cancel a long-running automatic download after user activation expires.
+  // Keep a single local Blob link for a direct click, with a bounded lifetime and explicit dismissal.
+  const retry = $('archiveRetry'), notice = $('archiveNotice');
+  let archiveTimer;
+  function clearArchive() {
+    clearTimeout(archiveTimer);
+    if (retry.hasAttribute('href')) URL.revokeObjectURL(retry.href);
+    retry.removeAttribute('href'); retry.removeAttribute('download'); notice.hidden = true;
+  }
+  function downloadArchive(name, blob) {
+    if (blob.size < 64 * 1024 * 1024) return download(name, blob);
+    clearArchive();
+    retry.href = URL.createObjectURL(blob); retry.download = name; notice.hidden = false;
+    archiveTimer = setTimeout(clearArchive, 300000);
+    retry.click();
+  }
+  $('archiveClose').onclick = clearArchive;
+  window.addEventListener('pagehide', clearArchive);
+  function screenSelection(start, end) {
+    const field = radarClock.value;
+    return {
+      clock: field === 'recv' ? 'received_utc' : 'image_utc',
+      fallback: 'received_utc when image timestamp unavailable',
+      // Frame details of unchanged files may come from the browser's folder index; image bytes are read and hash-checked when shown.
+      frames_from_kept_index: S.screens?.reused || 0,
+      ...(radarUnits.some(u => u.frames[0]?.vendor === 'hldb') ? { image_decoder: 'HLD-B .hlv: built-in H.264 decoder (profile_idc 144, the 2004 FRExt High 4:4:4 text; CABAC I and P pictures) written from the text of the standard, output equal to the JM 9.2 reference decoder; each picture is decoded in order from the file\'s IDR and shown as full-range BT.601 RGB' } : {}),
+      order: 'last indexed frame at or before corrected playback time',
+      units: radarUnits.map(u => {
+        // Include the frame carried across the start boundary, even if captured earlier.
+        const first = Math.max(0, lastAtOrBefore(u.frames, start, field));
+        const frames = [];
+        for (let i = first; i < u.frames.length && u.frames[i][field] < end; i++) {
+          const f = u.frames[i], timed = !f.placeholder && !f.noTime;
+          frames.push({ file: f.path, ...(f.picture != null ? { picture_index: f.picture } : {}), source_sha256: f.sha256 || f.block?.sha256,
+            image_utc: timed ? new Date(f.time).toISOString() : null, received_utc: new Date(f.recv).toISOString(),
+            delay_ms: timed ? f.recv - f.time : null, no_input: !!f.placeholder });
+        }
+        return { member: u.member, frame_count: frames.length, frames };
+      })
+    };
+  }
+  function manifest(ch, startUTC, endUTC) {
+    const c = CHS[ch];
+    return { tool: 'VDR核聽工具', tool_build: BUILD_INFO, recording_id: S.identity, recording_id_method: 'v2: SHA256 of sorted relative inventory including content SHA256 of every recognized audio/log record; unrelated evidence files excluded',
+      recording_id_hashes: S.indexReuse ? { reused_from_browser_index: true, first_computed_utc: new Date(S.indexReuse.computedAt).toISOString(), note: 'Per-file SHA-256 values were computed when this folder was first read in full and reused because every recording and log file kept the same path, size and modified time. Every record decoded for review or export is hashed again and must match.' } : { reused_from_browser_index: false },
+      ...(radarUnits.length ? { screen_selection: screenSelection(startUTC + ofs() * 1000, endUTC + ofs() * 1000) } : {}),
+      channel: ch, sample_rate: c.rate, codec: c.codec,
+      decoder: c.codec === 'aac' ? 'Browser WebAudio AAC, mono; no time stretch; per-record decoded sample counts below'
+        : c.codec === 'vorbis' ? 'Browser WebAudio Ogg Vorbis, stereo member split into its two inputs; each 15-second block is decoded with the previous block\'s last Vorbis packet prepended so its first samples are recovered; no time stretch; per-record decoded sample counts below'
+        : c.codec === 'pcm' ? '16-bit little-endian PCM read as stored (one mono channel per file); no decoding, no time stretch'
+        : c.codec === 'ogg' ? 'Browser WebAudio Ogg Vorbis, one whole mono stream per file decoded at its own sample rate; decoded length must equal the stream\'s final granule position; no time stretch'
+        : c.codec === 'mp2' ? 'Built-in MPEG-2 Layer II decoder (ISO/IEC 13818-3 low sampling frequencies, mono): 1152 samples per frame, decoded length must equal frames x 1152; a file that continues the previous file of the same run is decoded after that file\'s last frame (checked by SHA-256) so the synthesis filter carries across the join; output rounded to 16-bit; matched FFmpeg\'s mp2float decoder to about 2e-6 of full scale on observed files; no time stretch'
+        : c.codec === 'speex' ? 'Built-in Speex decoder ported from the libspeex 1.2.1 floating-point decoder (narrowband and wideband, perceptual enhancer on as in libspeex; BSD licence in the About section): raw frames, one byte-aligned packet each; decoded length must equal frames x 320 (wideband) or x 160; a file that continues the previous file of the same run is decoded after that file (checked by SHA-256): the decoder state that never decays is replayed over its earlier frames and its last frames are decoded in full, then discarded; output rounded and clipped to 16-bit as speex_decode_int; differs from FFmpeg\'s decoder where FFmpeg departs from libspeex (for wideband mainly the low-band high-pass filter); no time stretch'
+        : c.codec === 'mp3' ? 'Built-in MPEG audio Layer III decoder (ported from minimp3, CC0; MPEG-2 low sampling frequencies, mono): 576 samples per frame, decoded length must equal frames x 576; each 15-second period is decoded after the same channel\'s last frames of the previous period (checked by SHA-256) when that period directly precedes it and was read whole, so the bit reservoir and the transform overlap carry across; per-record decoded sample counts below'
+        : c.codec === 'g7221' ? 'G.722.1 decoder written from the text of ITU-T Recommendation G.722.1 (05/2005) and its table values, its integer arithmetic inferred from the reference decoder\'s output (32 kbit/s, 16-bit words low byte first; equal to the ITU test vectors): each file is decoded on its own from a fresh decoder state, output kept to 14 bits (lowest 2 bits cleared) as by the ITU reference decode program; a frame that fails the bit-stream checks is decoded from its bits rather than replaced by the previous frame; with these choices the output equalled every one of the manufacturer\'s own PCM copies (.wav) in the observed export sample for sample; blocks whose 6-byte header is not 00 7D 00 00 00 50 are decoded as lost frames (the previous frame\'s coefficients once, then zero coefficients); per-record decoded sample counts below'
+        : 'G.726 3-bit big-endian; decoder reset per 60-second record; written from the text of CCITT Recommendation G.726, output equal to FFmpeg\'s G.726 decoder sample for sample', decoder_records: c.decoder,
+      ...(S.cls.furuno ? { source_format: S.cls.furuno.layout === 'split' ? 'FURUNO per-stream export (one file per content item and 15-second block; 16-bit PCM audio) as observed in real exports of an older FURUNO VDR; not certified for every model or firmware'
+          : 'FURUNO Live Player extract (Furuno Format) as observed in VR-7000/7000S exports; not certified for every model or firmware', channel_config: S.cls.channelInfo[ch] || null,
+        furuno: { blocks: S.cls.furuno.blocks, missing_blocks: S.cls.furuno.missing_blocks, check_file_md5: S.cls.furuno.check_file, check_list_md5: S.cls.furuno.check_list,
+          check_format: S.cls.furuno.check_format, check_list_sha256: S.cls.furuno.check_list_sha256, check_list_metadata: S.cls.furuno.check_list_metadata,
+          digital_configs: S.cls.furuno.digital_configs, serial_skipped: S.extras?.serialSkipped,
+          audio_alignment: S.cls.furuno.alignment[S.cls.channelInfo[ch]?.member] || null,
+          ...(S.cls.furuno.layout === 'split' ? { layout: 'split', not_in_track: S.cls.furuno.not_in_track, serial_port_rule: S.cls.furuno.serial_port_rule } : {}),
+          alignment_rule: S.cls.furuno.layout === 'split' ? 'Within a run of consecutive 15-second blocks, the PCM files are laid end to end by their sample counts, then the run is shifted so that no file starts later than its block time from Track.txt (shift_s). This is an inference, not a manufacturer specification.' : 'Within a run of consecutive 15-second blocks, Ogg Vorbis chunks are laid end to end by their sample counts (one continuous encoder per input pair, cut at Ogg page boundaries), then the run is shifted so that no chunk starts later than its block time from Track.txt (shift_s). Inter-microphone cross-correlation on an observed export agreed with this rule to about 16 ms; it is still an inference, not a manufacturer specification.',
+          navigation_timing: 'NMEA sentences use the UTC receive time written on each line of the block\'s serial member.' } } : {}),
+      ...(S.cls.hldb ? { source_format: 'HLD-B export (hour folders of 5-minute Ogg Vorbis, NMEA text, screen and settings files with a digest.txt MD5 list) as observed in real exports; not certified for every model or version',
+        channel_config: S.cls.channelInfo[ch] || null,
+        hldb: { folders: S.cls.hldb.folders, files: S.cls.hldb.files, digest_md5: S.cls.hldb.digest,
+          empty_audio_files: S.cls.hldb.empty_audio, audio_alignment: S.cls.hldb.alignment[ch] || null,
+          configured_audio_lines: S.cls.hldb.config ? S.cls.hldb.config.lines : null,
+          configured_serials: S.cls.hldb.config ? S.cls.hldb.config.serials.map((x) => ({ port: x.number, name: x.name, sentences: x.sentences })) : null,
+          alignment_rule: 'File names give the VDR system time to the second (the NMEA lines use the same clock). Within a run, the files of a channel are laid end to end by their sample counts; the run is shifted so that each file start is as close as possible to the middle of its named second (max_off_s, at most 1 s). A new run starts where that would exceed 1 s, for example after the VDR corrected its clock. This is an inference, not a manufacturer rule.',
+          channel_mapping: 'The four files per 5 minutes are the four mixer outputs (Audio 1-4 in the manufacturer\'s playback guide). Which microphones or VHF lines feed each output is not recorded in the files; configured_audio_lines lists the inputs named in the settings file only.',
+          navigation_timing: 'Each NMEA line carries minutes and seconds; the hour and date come from the file name.' } } : {}),
+      ...(S.cls.dm100 ? { source_format: 'Per-file export named yymmdd,hhmmss,kind,sequence in date/hour/kind folders (A# MPEG-2 Layer II or raw Speex audio, DD NMEA, R# screens, CF settings) as in two observed export layouts, one of them a Danelec DM100; not certified for every model or version',
+        channel_config: S.cls.channelInfo[ch] || null,
+        dm100: { periods: S.cls.dm100.periods, files: S.cls.dm100.files, audio_alignment: S.cls.dm100.alignment[ch] || null, trailing_bytes_per_file: S.cls.dm100.trailing_bytes,
+          codecs: S.cls.dm100.codecs, speex_modes: S.cls.dm100.speex_modes, empty_audio_files_not_used: S.cls.dm100.empty_audio,
+          configured_audio_inputs: S.cls.dm100.config ? S.cls.dm100.config.audio : null,
+          configured_serials: S.cls.dm100.config ? S.cls.dm100.config.serials.map((x) => ({ port: x.number, name: x.name, equipment: x.equipment })) : null,
+          settings_file: S.cls.dm100.config ? S.cls.dm100.config.path : null,
+          alignment_rule: 'File names give the VDR system time to the second. Within a run, the files of a channel are laid end to end by their sample counts (the recorder writes one continuous audio stream cut into 5-minute files); the run is shifted so that each file start is as close as possible to the middle of its named second (max_off_s, at most 1 s). A new run starts where that would exceed 1 s. This is an inference, not a manufacturer rule.',
+          channel_mapping: 'Which microphones or VHF inputs are recorded on each channel (A1, A2 ...) is not stated in the files; configured_audio_inputs lists the inputs in the settings file, with the settings file\'s own channel number where it has one (its relation to the A# folders is not documented).',
+          navigation_timing: 'Each NMEA line takes the time of the time line above it (VDR system time): "Time :" to the millisecond about every 0.1 s, or "TIME: ... UTC" to the second only. CH or COM numbers are the serial ports (com) of the settings file. In an observed export this clock ran about 1 s behind the UTC in RMC sentences.' } } : {}),
+      ...(S.cls.itu ? { source_format: 'Export of one folder per minute (yyyy-mm-dd-hh-mm) holding one G.722.1 file per channel (N.itu, RIFF WAVE format tag 0x7221), NMEA text per serial port (mNN.txt) and a settings file (sys.ini), as observed in one export of unknown make; not certified for any model or version',
+        channel_config: S.cls.channelInfo[ch] || null,
+        itu: { minutes: S.cls.itu.minutes, files: S.cls.itu.files, audio_alignment: S.cls.itu.alignment[ch] || null, files_not_audio: S.cls.itu.not_audio_files,
+          files_partly_not_audio: S.cls.itu.partly_not_audio_files, short_files: S.cls.itu.short_files, frame_check: S.cls.itu.frame_check,
+          configured_microphones: S.cls.itu.config ? S.cls.itu.config.audio.filter((a) => a.channel === +ch.slice(1)) : null,
+          configured_serials: S.cls.itu.config ? S.cls.itu.config.serials.map((x) => ({ port: x.number, name: x.name, sentences: x.sentences, in_use: !x.off })) : null,
+          settings_file: S.cls.itu.config ? S.cls.itu.config.path : null,
+          alignment_rule: 'Folder names give the VDR system time of the minute (taken as UTC). Within a run, the files of a channel are laid end to end by their sample counts and the run is shifted to the middle of the deviations from the folder times (max_off_s); a new run starts where that would exceed ' + VDRItu.MAX_SPREAD_S + ' s, for example after a file one second short (the missing second is taken to be at its end). This is an inference, not a manufacturer specification.',
+          channel_mapping: 'N.itu is channel N (A' + ch.slice(1) + '). The microphones listed are those whose ch setting in sys.ini is this channel number; only the [comX] and [micX] sections of the settings file are read.',
+          navigation_timing: 'Each NMEA line carries the VDR system time to the second; mNN.txt holds the serial port whose comid is NN. Lines that are not "time sentence" (including binary data in the files) are skipped and counted. In the observed export this clock ran 5 s behind the UTC in RMC sentences.' } } : {}),
+      ...(S.cls.vee ? { source_format: 'Danelec VDR download file (.vee, the single file read by VDR Explorer) as observed in two real downloads: 15-second periods with a VDR time header, PNG screens, NMEA records and interleaved MPEG-2 Layer III audio; the layout was inferred from the data, not from a manufacturer specification',
+        channel_config: S.cls.channelInfo[ch] || null,
+        vee: { file: S.cls.vee.file, bytes: S.cls.vee.bytes, periods: S.cls.vee.periods, periods_used: S.cls.vee.periods_used, bad_periods_not_used: S.cls.vee.bad_periods,
+          damaged_sections: S.cls.vee.bad_sections, sections_read_up_to_damage: { audio: S.cls.vee.broken_audio_sections, nmea: S.cls.vee.broken_nmea_sections },
+          audio_format: S.cls.vee.audio_format, screens: S.cls.vee.screens, screen_units: S.cls.vee.screen_units, audio_alignment: S.cls.vee.alignment[ch] || null,
+          alignment_rule: 'Each period header holds the VDR system time of the period start (Unix seconds and microseconds); each audio record holds its tenth of a second within the period. Within a run, the periods of a channel are laid end to end by their sample counts (the recorder writes one continuous stream per channel) and the run is shifted to the middle of the deviations from the period times (max_off_s); a new run starts where the spread would exceed ' + VDRVee.MAX_SPREAD_S + ' s (observed: the audio clock ran 110-160 ppm off the VDR clock) or after a damaged record. This is an inference, not a manufacturer specification.',
+          channel_mapping: 'Channels are numbered by the channel number stored with each audio record (A1 = 0). Which microphone or VHF input each channel carries is not stated in the file.',
+          navigation_timing: 'Each NMEA record carries the input number and its tenth of a second within the period; a sentence takes the time of the record holding its end. A sentence that began in the previous period is joined from that period\'s NMEA section. In both observed files this clock ran about 0.4 s behind the UTC in ZDA sentences (records are stamped to 0.1 s).' } } : {}),
+      ...(!S.cls.furuno && S.jrcConfig ? { jrc_settings: { file: S.jrcConfig.path, model: S.jrcConfig.model, bytes: S.jrcConfig.bytes, sha256: S.jrcConfig.sha256,
+        inputs: Object.fromEntries(Object.entries(S.jrcConfig.inputs).filter(([k]) => (k[0] === 'V') === (ch[0] === 'C') && chInputs(ch).includes(+k.slice(1)))),
+        note: S.jrcConfig.model === 'JCY-1900'
+          ? 'Input positions as set in init/vdrinfo.dat when the data was exported; the channel-to-input pairing (A1 mixes MIC CH1 and CH2 ... A6 MIC CH11 and CH12, C1 VHF CH1 and CH2, C2 VHF CH3 and CH4) follows the JRC CYC-826 playback software manual (8.4). Settings describe the installation, not what was recorded.'
+          : 'Microphone positions and VHF models as set in Init/SysInfo.dat when the data was exported (an input with no microphone type or VHF connection set is marked not enabled); the grouping A1 = MIC 1-3, A2 = MIC 4-6, A3 = MIC 7-9, C1 = VHF 1-3 follows the JRC JCY-1800/1850 Installation Guide (7ZPJD0387C, 12.5). Settings describe the installation, not what was recorded.' } } : {}),
+      ...(!S.cls.furuno && S.jrcEvents?.files.length ? { jrc_event_log: { files: S.jrcEvents.files, records_in_window: S.jrcEvents.rows.length,
+        note: 'event/event###.evt as observed in a JCY-1900 export. The file layout and its numbering are undocumented; meanings shown in the event sequence were matched by time with the VDR\'s own alert sentences (ALF/ALC), screen gaps and the microphone self-test schedule, then to the alert and information lists of the JCY-1900 Instruction Manual (7ZPNA4384K, 6.3.2 and 6.3.3) by meaning; the numbers in the file are not the codes shown on the operation panel. Unmatched records are listed by code only. VDR shutdown and start (category 2 codes 02 and 01) are inferred: after each shutdown record the next record is the start-up burst, with no records in between however long the gap, and the gap of about two minutes matches the manual\'s boot time; start-up records that change nothing or concern unconfigured inputs, unrecorded screens or undecoded codes are not listed in the sequence.' } } : {}),
+      ...(!S.cls.furuno && S.jrcChecks?.items.length ? { jrc_data_checks: { files: S.jrcChecks.items.map((c) => ({ file: c.file, bytes: c.bytes, sha256: c.sha256, saved_utc: new Date(c.t).toISOString(),
+          summary: c.summary && Object.fromEntries(Object.entries(c.summary).map(([k, v]) => [k, { code: v.result, last_utc: v.t ? new Date(v.t).toISOString() : null }])),
+          items: c.items.map((i) => ({ kind: i.kind, id: i.id, result_code: i.result, ...(i.kind === 'medium' ? { recorded_h: i.recorded, required_h: i.required } : {}) })), other_records: c.other })),
+        note: 'test/<time>/OP_<time>.dat as observed in a JCY-1900 export: judgments saved from the DATA CHECK screen of the operation panel (Instruction Manual 7ZPNA4384K, 4.6); they are the crew\'s judgments at that time, not checks made by this tool. The layout is undocumented. Item result 1 = Good (the only value observed); summary code 1 = all Good, 3 = some items not judged (observed only when items were left unjudged; the manual\'s yellow). Kind micTest (record type 6) is inferred to be the microphone self-diagnosis run from the check screen. Media are named from their required hours (48, 48 and 720 h: fixed, float-free and long-term recording media in IEC 61996-1).' } } : {}),
+      ...(versionInfo() ? { vdr_software: versionInfo() } : {}),
+      window_utc: [new Date(W0).toISOString(), new Date(W1).toISOString()], local_tz_hours: tz() / 3600,
+      navigation_window_utc: [new Date(reviewStart()).toISOString(), new Date(reviewEnd()).toISOString()],
+      navigation_read_scope_utc: S.streams.scope.map(t => new Date(t).toISOString()),
+      navigation_scope: 'Navigation sources cover the loaded review window with a 70-minute guard for clock correction and alert history. This does not establish coverage for an entire-source audio export.',
+      timing: 'G.726 uses filename UTC; AAC uses container header UTC; FURUNO uses Track.txt block times with the alignment rule above. Independent clock verification required. Missing intervals are zero-filled, not evidence of silence. An AAC record whose stamp falls 1-4 whole frames (within 10 ms) inside the previous record repeats those frames; it is placed right after the previous record and its repeated lead samples (lead_duplicate_samples in sources) are taken from the previous record, whose copy decoded with full history. Other overlaps: later records overwrite overlapping samples.',
+      time_correction: { offset_s: ofs(), basis: ofsBasis(), note: 'corrected display time = source timestamp + offset_s; audio samples unchanged' },
+      clock_check: { sources: S.streams.nmea.filter((o) => o.utc.length).map((o) => ({ source: o.port, sentences: o.utc })),
+        rule: 'VDR time minus the UTC carried in the sentence, in seconds: RMC and ZDA with their date, GGA/GNS/GLL time of day on the nearest day; valid fixes with good checksums only, within the navigation read scope. A sentence carries its fix time, so the value also includes the sensor output and transmission delay. When VDR time is in whole seconds (resolution_s 1), a change must exceed 1.9 s to be listed as a step. A median within one day of a whole multiple of 1024 weeks is a GPS week-number rollover of the sentence date: rollover_weeks gives the weeks and rest_s the difference after removing them. Reference for checking the VDR clock; never applied automatically.' },
+      gaps_s: c.qa.gaps, overlaps_s: c.qa.overlaps, rejected_files: c.qa.bad, omitted_channels: S.skippedChannels,
+      sources: c.sources, navigation_sources: S.logSources, external_ais_sources: S.csvSources,
+      ais_source: { mode: $('aisSource').value, other_mmsi: osel.value || null, used: usedSource(), note: 'VDR-received AIS and GateHouse tracks are kept separate and never merged; vdr-first uses GateHouse only for vessels the VDR did not receive' },
+      ais_filter: 'invalid/unavailable values removed; GateHouse obvious outliers filtered; model distances are estimates, not survey measurements' };
+  }
+  let exportBusy = false;
+  async function audioEntries(ch, startUTC, endUTC, enhanced, deliver) {
+    if (exportBusy) throw uiError('exportBusy');
+    if (!S.cls.audio[ch] || !Number.isFinite(startUTC) || !Number.isFinite(endUTC) || endUTC <= startUTC || startUTC < S.cover[0] - 1000 || endUTC > S.cover[1] + 1000) throw uiError('exportInvalidRange');
+    if (enhanced && endUTC - startUTC > 120000) throw uiError('exportEnhancedLimit');
+    clearArchive(); exportBusy = true; au.pause();
+    const history = exportHistory(), cancel = $('exportCancel');
+    let cancelled = false, outStore, wav;
+    const check = () => { if (cancelled) throw uiError('exportCancelled'); };
+    cancel.hidden = false;
+    cancel.onclick = () => { cancelled = true; wav?.close(); cancel.disabled = true; text('exportstatus', 'exportCancelling'); };
+    const buttons = [$('exportRange'), $('exportWhole'), $('exWav'), $('exBundle'), $('packNow')];
+    buttons.forEach(b => { b.disabled = true; });
+    try {
+      // A long export may outlive a change to the displayed clock or the AIS selection.
+      const offset = ofs(), basis = ofsBasis(), snapshot = manifest(ch, startUTC, endUTC);
+      outStore = VDRStream.createStore({ audio: { [ch]: S.cls.audio[ch] }, W0: startUTC, W1: endUTC,
+        // HLD-B decodes a whole 5-minute file at a time (about 13 MB at 22.05 kHz); keep one so each file is decoded once.
+        decodeAudio: decodeChannel, collectEnvelopes: false,
+        maxCacheBytes: Math.max(4 * 1024 * 1024, ...S.cls.audio[ch].filter((f) => f.codec === 'ogg' || f.codec === 'mp2' || f.codec === 'speex').map((f) => 2 * f.samples)) });
+      const c = outStore.channels[ch];
+      if (!c) throw uiError('exportNoAudio');
+      const rate = c.rate, total = Math.round((endUTC - startUTC) / 1000 * rate);
+      let processing = { kind: 'decoded_original', gain: 1 };
+      const processingChunks = [];
+      if (total * 2 + 44 >= 0xffffffff) throw uiError('exportWavLimit');
+      wav = VDRProject.createWavBuilder({ background: total * 2 > 4 * 1024 * 1024 });
+      wav.append(DSP.wavHeader(total, rate));
+      let hashing;
+      text('exportstatus', 'exportProgress', { channel: ch, percent: 0 });
+      for (let i = 0; i < total; i += rate * 60) {
+        check();
+        const stop = Math.min(total, i + rate * 60), r = await outStore.readRange(ch, i / rate, stop / rate);
+        check();
+        if (c.qa.bad.length) throw uiError('exportReadError', { file: c.qa.bad[0].file, reason: c.qa.bad[0].reason });
+        let pcm = r.pcm;
+        if (enhanced) {
+          const clip = VDRMedia.clipPCM(pcm, rate, 0, pcm.length / rate, true);
+          pcm = clip.pcm; processingChunks.push({ start: i, end: stop, processing: clip.processing });
+        }
+        if (pcm.length !== stop - i) throw uiError('exportSampleMismatch');
+        // Verify the preceding immutable part in parallel with just this
+        // read. Do not queue a growing backlog of decoded minutes.
+        if (hashing) { await hashing; check(); }
+        hashing = wav.append(pcm);
+        text('exportstatus', 'exportProgress', { channel: ch, percent: Math.round(stop / total * 100) });
+        await VDRProject.yieldTask();
+      }
+      check();
+      if (hashing) { await hashing; check(); }
+      const actual = outStore.exportCoverage(ch);
+      if (!actual.covered_samples) throw uiError('exportNoAudio');
+      if (actual.covered_samples + actual.zero_filled_samples !== total) throw uiError('exportSampleMismatch');
+      if (enhanced) processing = VDRMedia.enhancedProcessing(rate, startUTC, total, processingChunks);
+      const { blob, hash } = wav.finish(), suffix = enhanced ? '_加強音_僅供核聽' : '';
+      const base = NAME + '_' + ch + '_' + fmtDT(startUTC).replace(/[-: ]/g, '') + '-' + fmtDT(endUTC).replace(/[-: ]/g, '') + suffix;
+      const alignment = { kind: 'vdr-transcription-export', version: 1, recording_id: S.identity, channel: ch,
+        source_start_utc: new Date(startUTC).toISOString(), source_end_utc: new Date(endUTC).toISOString(),
+        corrected_start_utc: new Date(startUTC + offset * 1000).toISOString(), display_tz_hours: tz() / 3600,
+        time_correction: { offset_s: offset, basis }, audio_file: base + '.wav', audio_sha256: hash,
+        subtitle_zero: 'SRT 0 秒 = source_start_utc 的解碼音檔起點；SRT 不是 UTC 時鐘', processing,
+        note: 'SRT 機器轉錄須逐句核聽；本工具不自動上傳。缺段零填補不是靜音證據。' };
+      const receipt = { ...snapshot, window_utc: [alignment.source_start_utc, alignment.source_end_utc],
+        sources: c.sources, decoder_records: c.decoder, gaps_s: actual.gaps, overlaps_s: actual.overlaps, rejected_files: c.qa.bad,
+        covered_samples: actual.covered_samples, zero_filled_samples: actual.zero_filled_samples, verified_blocks: actual.verified_blocks,
+        processing, output_wav_sha256: hash, decoded_samples: total, indexed_only: c.qa.indexedOnly, pending_records: c.qa.pending_records, cache_verification: outStore.stats() };
+      const entries = [{ name: base + '.wav', data: blob }, { name: base + '_轉錄時間對照.json', data: JSON.stringify(alignment, null, 2) }, { name: base + '_來源清單.json', data: JSON.stringify(receipt, null, 2) }];
+      text('exportstatus', 'exportPacking');
+      // Give the browser a chance to dispatch a pending cancel click before
+      // a synchronous ZIP assembly hands the file to the download manager.
+      await deliver(entries, async () => {
+        await VDRProject.yieldTask();
+        check();
+      }, receipt);
+      // Importing another case during packaging must not append to its history.
+      if (history === exportHistory()) { setExportHistory([...history, alignment].slice(-100)); saveExtra(); }
+      text('exportstatus', 'exportReady');
+    } finally {
+      wav?.close(); outStore?.destroy(); exportBusy = false;
+      cancel.hidden = true; cancel.disabled = false; cancel.onclick = null;
+      buttons.forEach(b => { b.disabled = false; });
+    }
+  }
+  async function bundleEntries(ch, deliver) { return downloadAudio(ch, W0, W1, false, deliver); }
+  async function downloadAudio(ch, start, end, enhanced = false, deliver) {
+    if (exportBusy) throw uiError('exportBusy');
+    try {
+      await audioEntries(ch, start, end, enhanced, deliver || (async (entries, check) => {
+        const zip = await VDRProject.zipEntries(entries);
+        await check();
+        downloadArchive(NAME + '_' + ch + '_音檔與時間對照.zip', zip);
+      }));
+    } catch (e) {
+      if (e.uiKey === 'exportCancelled') text('exportstatus', 'exportCancelled');
+      else html('exportstatus', () => esc(tr('exportFailed', { message: errorText(e) })));
+      throw e;
+    }
+  }
+  async function exportWav(ch) { return downloadAudio(ch, W0, W1); }
+  $('exportRange').onclick = () => {
+    const a = parseDT($('exportStart').value), b = parseDT($('exportEnd').value);
+    // Text fields show corrected local time; convert back to unmodified source UTC.
+    downloadAudio($('exportChannel').value, a == null ? NaN : a - ofs() * 1000, b == null ? NaN : b - ofs() * 1000).catch(() => {});
+  };
+  $('exportWhole').onclick = () => downloadAudio($('exportChannel').value, S.cover[0], S.cover[1]).catch(() => {});
+  async function exportClip(ch, start, end, enhanced) {
+    return downloadAudio(ch, W0 + Math.max(0, start) * 1000, W0 + Math.min(DUR, end) * 1000, enhanced);
+  }
+  return { downloadArchive, bundleEntries, exportWav, exportClip };
+}
+return { create };
+})();

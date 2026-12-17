@@ -95,10 +95,10 @@ console.log(JSON.stringify({{roc:C.dataDate('light_P_1150918'),greg:C.dataDate('
 
 def test_chart_layers_are_built_in_and_offered_before_and_after_loading():
     html = (ROOT / "scripts/vdr_review/src/app.html").read_text(encoding="utf-8")
-    app = (ROOT / "scripts/vdr_review/src/app.js").read_text(encoding="utf-8")
+    view = (ROOT / "scripts/vdr_review/src/view_map.js").read_text(encoding="utf-8")
     build = (ROOT / "scripts/vdr_review/build.py").read_text(encoding="utf-8")
     assert '"gatehouse.js", "charts.js"' in build
     loadpane = html[html.index('<section id="loadpane"'):html.index("</section>")]
     assert 'id="fchart"' in loadpane and 'id="fchartAdd"' in html and 'id="fchartAdd"' not in loadpane
     # Charts sit under the tracks on the shared canvas and are listed in the layer control.
-    assert "S.addCharts(S.charts);" in app and "l.bringToBack()" in app and "layerControl.addOverlay(g, entry.text())" in app
+    assert "S.addCharts(S.charts);" in view and "l.bringToBack()" in view and "layerControl.addOverlay(g, entry.text())" in view
