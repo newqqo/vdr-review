@@ -492,10 +492,10 @@ def verify(browser, html: Path, folder: Path, out: Path):
 
     def check_default():
         assert page.locator("#viewMode [data-view=both]").get_attribute("aria-pressed") == "true"
-        assert page.locator("#toolDock details[open],#radarDetails[open]").count() == 0
+        assert page.locator("#toolDock details[open]").count() == 0
         assert page.locator("#edcompose").is_visible() and page.locator("#map").is_visible()
-        assert page.locator("#radarDetails").is_visible()
-        page.wait_for_function("!document.querySelector('#radarGrid img[src]')")
+        # #48: the screens start open.
+        assert page.locator("#radarDetails").is_visible() and page.locator("#radarDetails").evaluate("e=>e.open")
         # #23: a window 800 px tall or less starts compact until the user chooses.
         short = page.evaluate("matchMedia('(max-height:800px)').matches")
         assert page.locator("#edcompact").is_checked() == short and not page.locator("#editmode").is_checked()
@@ -533,15 +533,22 @@ def verify(browser, html: Path, folder: Path, out: Path):
 
         field = page.locator("#edlist .tx").nth(2)
         field.evaluate("e=>{window.originalField=e;e.focus();e.setSelectionRange(2,6)}")
-        original = rects(page, "map", "edlist")
+        original = rects(page, "mapRow", "map", "edlist")
         drag(page, "workSplit", 85, 0)
-        moved = rects(page, "map", "edlist")
-        assert moved["map"][2] > original["map"][2] + 65
+        moved = rects(page, "mapRow", "map", "edlist")
+        # The left column gains the width; with the screens open (#48) the map and the screens share it.
+        assert moved["mapRow"][2] > original["mapRow"][2] + 65, (original, moved)
+        assert moved["map"][2] > original["map"][2] + 20, (original, moved)
         assert moved["edlist"][2] < original["edlist"][2] - 65
         assert page.evaluate("""()=>originalField===document.querySelectorAll('#edlist .tx')[2]
           && originalField.selectionStart===2&&originalField.selectionEnd===6
           && originalField.scrollHeight<=originalField.clientHeight+1""")
+        # The summary toggles from the keyboard, and each choice is saved.
         page.locator("#radarDetails > summary").press("Enter")
+        page.wait_for_function("JSON.parse(localStorage.getItem('vdrreview:layout'))?.radar===false")
+        assert not page.locator("#radarDetails").evaluate("e=>e.open")
+        page.locator("#radarDetails > summary").press("Enter")
+        page.wait_for_function("JSON.parse(localStorage.getItem('vdrreview:layout'))?.radar===true")
         page.wait_for_function("document.querySelector('#radarGrid img')?.naturalWidth===96")
         radar = page.locator("#radarGrid img")
         radar.press("Enter")
@@ -656,6 +663,14 @@ def verify(browser, html: Path, folder: Path, out: Path):
         assert page.locator("#edlist .tx").count() == 19
         assert page.locator("#edlist .tx").evaluate_all("rows=>rows.filter(e=>e.value==='Keep this draft').length") == 1
         result["small_fixes"] = small_fixes(page, browser, html, folder)
+        # #48: closed screens stay closed after a fresh load; Reset layout opens them again.
+        page.locator("#radarDetails > summary").click()
+        page.wait_for_function("JSON.parse(localStorage.getItem('vdrreview:layout'))?.radar===false")
+        load()
+        assert page.locator("#radarDetails").is_visible() and not page.locator("#radarDetails").evaluate("e=>e.open")
+        page.locator("#resetLayout").click()
+        assert page.locator("#radarDetails").evaluate("e=>e.open")
+        result["radar_closed_kept"] = True
         page.evaluate("localStorage.setItem('vdrreview:layout','{broken')")
         load()
         check_default()

@@ -276,7 +276,7 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         result["navigation"] = [page.locator(s).text_content() for s in ("#vsog", "#vhdg")]
         assert "8.0" in result["navigation"][0] and "45.0" in result["navigation"][1], result["navigation"]
         assert page.locator("#radarDetails").is_visible() and page.locator("#digitalDetails").is_visible()
-        page.locator("#radarDetails > summary").click()
+        assert page.locator("#radarDetails").evaluate("e=>e.open"), "#48: the screens start open"
         page.locator("#radarTabs [data-k='all']").click()
         # 20 s in: radar 1 shows its first frame (4.25 s), radar 2 its "No Input" frame (block end, 15 s).
         seek(page, t0 + 20000)
@@ -531,7 +531,7 @@ def synthetic_split(browser, html: Path, out: Path) -> dict:
         seek(page, t0 + 6000)
         result["navigation"] = [page.locator(s).text_content() for s in ("#vsog", "#vhdg")]
         assert "8.0" in result["navigation"][0] and "45.0" in result["navigation"][1], result["navigation"]
-        page.locator("#radarDetails > summary").click()
+        assert page.locator("#radarDetails").evaluate("e=>e.open"), "#48: the screens start open"
         page.locator("#radarTabs [data-k='all']").click()
         seek(page, t0 + 30000)
         units = radar_ready(page, 2)
