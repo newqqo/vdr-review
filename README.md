@@ -53,6 +53,7 @@
 
 一次選一份匯出。各格式多半是依實際匯出推定的，不是原廠格式文件：
 - 各格式的細節與已知限制見[格式說明](scripts/vdr_review/FORMATS.md)；
+- 各格式與解碼器跟什麼比過、結果與還沒驗的部分見[驗證報告](scripts/vdr_review/VALIDATION.md)；
 - 各機型的驗收狀態見[驗收清單](scripts/vdr_review/ACCEPTANCE.md)。
 
 ## 開始使用
@@ -167,7 +168,8 @@ Supported recordings:
 - exports with one folder per minute (G.722.1 `.itu`).
 
 Most of these layouts were inferred from real exports rather than vendor documentation. See the table above and the
-format notes in [FORMATS.md](scripts/vdr_review/FORMATS.md) (Traditional Chinese).
+format notes in [FORMATS.md](scripts/vdr_review/FORMATS.md) (Traditional Chinese). What each decoder was compared with,
+on how much real data and with what result, is in [VALIDATION.md](scripts/vdr_review/VALIDATION.md) (with an English summary).
 
 Open <https://newqqo.github.io/vdr-review/> or download the single HTML file from
 [Releases](https://github.com/newqqo/vdr-review/releases/latest). Build and test with Python 3.13, Node.js and FFmpeg

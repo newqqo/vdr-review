@@ -1,0 +1,113 @@
+# 驗證報告
+
+這份報告說明本工具「驗到什麼程度」：每種格式與解碼器跟什麼比過、用了多少資料、結果如何，以及還沒驗的部分。
+
+- 對應版本：1.17.0（commit `ebb8e4f`）。解碼、讀取或時間處理的程式改動後，要重跑並更新這份報告。
+- 實際案件資料不放進 repo。實檔結果只列統計數字，不列檔名、船名、日期或路徑。
+- 這不是驗收報告。各機型在指定電腦與瀏覽器上的驗收見[驗收清單](ACCEPTANCE.md)，目前沒有任何機型完成驗收。
+- 濾波放大只是聽辨輔助，不在本報告的比對範圍內；比對一律用未加工的解碼輸出。
+
+## 1. 驗證層級
+
+| 層級 | 意思 | 在哪裡做 |
+| --- | --- | --- |
+| A 合成測試 | 程式產生的資料；每次推送由 CI 執行 | `tests/`、`verify_*.py` |
+| B 實檔讀取 | 用實際匯出確認讀得出來，結構與推定一致 | 本機，只記統計 |
+| C 參考比對 | 同一份輸入，與 FFmpeg、ITU-T 參考程式、JM 參考解碼器或原廠轉出的 WAV 逐樣本比對 | 本機，只記統計 |
+| D 原廠播放軟體比對 | 同一時刻的船況、事件時間與畫面，與原廠播放軟體顯示的一致 | 本機，只記統計 |
+| E 機型驗收 | 依驗收清單，在指定機型、電腦與瀏覽器上完整走過 | 尚未進行 |
+
+「已實作」不等於「已驗證」。下面每一項都註明做到哪一層。
+
+## 2. 解碼器
+
+自行撰寫的解碼器都依標準文字或公開的參考程式撰寫，再與獨立的參考實作比對。「1.17.0 重跑」一欄是用 1.17.0 的程式（含 WebAssembly 加速核心）在本機重新比對的結果。
+
+| 編碼 | 用於 | 實作 | 參考 | 1.17.0 重跑（實檔） | CI 合成測試 |
+| --- | --- | --- | --- | --- | --- |
+| G.726（3 位元） | JRC JCY-1800／1850 | 依 CCITT G.726（1990）建議書文字撰寫 | FFmpeg `g726` | 3 份匯出的全部 4,052 個分鐘檔（約 30 億個樣本）逐樣本相同 | `test_vdr_review.py`（與 FFmpeg 比對）、`test_vdr_wasm.py` |
+| MPEG-2 Layer II | DM100 命名（MPEG） | 內建 | FFmpeg `mp2float` | 1 份匯出的全部 120 檔（5.76 億個樣本）：樣本數相同；浮點最大差 7.1×10⁻⁶ 滿刻度（約 0.23 個 16 位元單位），各檔中位數 1.2×10⁻⁶；轉成 16 位元後最大差 2 個單位（註 1） | `test_vdr_dm100.py` |
+| Speex 寬頻 | DM100 命名（Speex） | 移植 libspeex 1.2.1 浮點解碼器 | FFmpeg `speex` | 1 份匯出的全部 332 個有內容的檔（約 16 億個樣本）：樣本數相同；只把低頻段的輸出高通濾波換成 FFmpeg 的做法時，相關係數最低 0.99992；換入 FFmpeg 已知的全部不同處時，最大差 3 個 16 位元單位（0.049% 的樣本）（註 2） | `test_vdr_speex.py` |
+| MPEG-2 Layer III | Danelec `.vee` | 移植 minimp3 | FFmpeg `mp3float` | 2 份下載檔的全部 1,443 個時段、各 6 聲道（約 21 億個樣本）：依本工具的播放方式（每個時段先解前一時段的最後 5 個音框）與 FFmpeg 的連續解碼相比，長度相同，最大差 1 個 16 位元單位 | `test_vdr_mp3.py`、`test_vdr_vee.py` |
+| G.722.1 | 每分鐘一個資料夾 | 依 ITU-T G.722.1 建議書文字撰寫 | ① 原廠轉出的 16 位元 WAV；② ITU-T 參考程式的移植（`tests/g7221_ref.js`） | 1 份匯出的全部 636 檔（6.1 億個樣本）與參考程式逐樣本相同，沒通過位元流檢查的同樣是那 13 個音框；24 個原廠 WAV 全部逐樣本相同 | `test_vdr_g7221.py`、`test_vdr_g7221_ref.py` |
+| H.264（profile 144，4:4:4） | HLD-B 畫面（`.hlv`） | 依 2003 年版與 2004 年 FRExt 的標準文字撰寫，在 worker 解碼 | JM 9.2 參考解碼器 | 3 份匯出的全部 812 檔、12,856 張畫面：Y、Cb、Cr 全部相同；直接跳到各檔最後一張也相同（812／812） | `test_vdr_h264.py` |
+| Ogg Vorbis | HLD-B、FURUNO VR-7000 | 瀏覽器內建 | 檔內最後的 granule position | HLD-B 3 份匯出的全部 3,591 個有內容的檔：解碼長度都等於最後的 granule（Chrome 158） | `test_vdr_hldb.py`、`test_vdr_furuno.py`（容器檢查） |
+| AAC-LC | JRC JCY-1900 | 瀏覽器內建 | 原廠轉檔程式的 WAV | 這次沒有重跑（原廠 WAV 不在本機）。先前在 1 份匯出比對 4 分鐘：去掉第一個音框的編碼延遲後沒有時間差；VHF 完全相同，麥克風在 4 kHz 以下相同（以上是雜訊填補的頻段，依設計不同） | `test_vdr_formats.py`（容器與時間） |
+| 16 位元 PCM | FURUNO 分檔匯出 | 直接讀取樣本 | — | 不需解碼 | `test_vdr_furuno_split.py` |
+
+- 上表六種自行撰寫或移植的解碼器，1.17.0（WebAssembly 核心）在每個比對的檔案上，與加速前最後一版 1.13.0（純 JavaScript）輸出完全相同；在 Node 裡執行實際的 worker 訊息處理程式，結果也與直接解碼相同（不含瀏覽器裡 worker 的排程）。
+- 註 1：本工具把浮點轉成 16 位元時，負值乘 32768、正值乘 32767；FFmpeg 兩邊都乘 32768，所以最多差 2 個單位。Layer III 兩邊用同一倍數，最多差 1 個單位。
+- 註 2：本工具依 libspeex 解碼。FFmpeg 的 Speex 解碼器在低頻段高通濾波等處與 libspeex 不同，所以不做調整直接比，相關係數最低只有 0.43；只換掉這個濾波就到 0.99992，差異來自這裡。本機沒有 libspeex，還沒有直接與它比對。
+
+- CI 檢查內嵌的 WebAssembly 核心能由原始碼逐位元組重建（`test_vdr_wasm.py`）。
+- AAC-LC 與 Ogg Vorbis 用瀏覽器內建的解碼器，結果可能隨瀏覽器版本不同；本機檢查用 Chrome。
+
+## 3. 時間
+
+各格式記錄時間的方式不同，本工具不自動改時間：資料流清單列出「VDR 時間 − 句內 UTC」，使用者在「錄音時間校正」自行決定。下表是在實際匯出上量到的關係（B 層）。
+
+| 格式 | 時間依據 | 量到的關係 |
+| --- | --- | --- |
+| JRC JCY-1900 | 每筆錄音的時間戳 | 去掉 AAC 第一個音框的編碼延遲後，與原廠轉檔程式的 WAV 沒有時間差（4 分鐘）；船況數值比原始句子晚約 1 秒顯示，與原廠播放軟體相同 |
+| JRC JCY-1800／1850 | 分鐘檔與記錄檔 | 雷達畫面沒有影像時間，依存放時間排列（存放的年份在 3,698 張畫面、跨三年上核對） |
+| FURUNO 分檔匯出 | 15 秒區塊 | 依樣本數接續後，與區塊時間相差 0.6 秒以內；一份匯出的 GPS 日期早 1024 週（週數翻轉），會標出並扣除 |
+| HLD-B | 檔名時間、NMEA 行首的 VDR 時間 | VDR 時間與 ZDA 相差 0.5 秒以內；音效卡漂移 14–114 ppm，因此每段連續錄音首尾相接、對齊檔名秒數（最大偏差 0.96 秒） |
+| DM100 命名（MPEG） | 檔名秒數、`Time :` 行 | 首尾相接 2 小時內與檔名秒數相差 0.1 秒以內；VDR 時間比 RMC 的 UTC 晚 0.9 秒 |
+| DM100 命名（Speex） | 檔名秒數、整秒 `TIME:` 行 | VDR 時間比 RMC 的 UTC 早 8–9 秒 |
+| Danelec `.vee` | 15 秒時段頭（到微秒） | 首尾相接後與時段時間相差 0.25 秒以內；VDR 時間比 ZDA 的 UTC 晚約 0.4 秒；一份檔案記有一次 VDR 時鐘校正 |
+| 每分鐘一個資料夾（G.722.1） | 資料夾名稱、`mNN.txt` 行首整秒 | VDR 時間比 RMC 的 UTC 晚 5 秒整 |
+
+還沒有任何一種格式用獨立的時間來源（例如同一通話的 VTS 錄音）核對過。句內 UTC 也含感測器輸出與傳輸延遲，所以上表是「VDR 時鐘與 GPS 句子」的差，不是與真實時間的差。
+
+## 4. 船況、事件與畫面
+
+只有 JRC JCY-1900 與原廠播放軟體比對過（D 層，一份匯出，JCY-1900 VDR Playback 1.00.0008）：
+
+- 五個時刻的船況列（船位、艏向、對水航速、舵角、車鐘、轉速、風、水深）一致；原廠數值比原始句子晚約 1 秒。
+- AIS 目標清單：艏向、SOG、COG 相同；方位差 0.2° 以內、距離差 0.5% 以內（原廠用麥卡托航法計算）。
+- 警報與車鐘變化的時間一致。
+- 記錄檔讀取與原廠轉檔程式的文字輸出逐行相同（4 分鐘、5,625 句）。
+- 事件紀錄（event.evt）的代碼沒有公開：先依時間與 VDR 自己的警報句子對上（0.03 秒內），再依意義對照原廠使用說明書的警報與資訊清單。
+
+其他格式的船況、事件與畫面只做到 B 層（讀得出來、結構一致），還沒有與原廠播放軟體比對。
+
+## 5. 完整性
+
+| 項目 | 做法 | 結果 |
+| --- | --- | --- |
+| 原始檔 | 載入時計算 SHA-256，記在案件與匯出的來源清單 | CI：`test_vdr_stream_hash.py`、`verify_integrity.py` |
+| HLD-B 隨附的 `digest.txt` | 逐檔核對 MD5 | 實檔：全部相符，只有一個複本裡 0 位元組的音檔（列出並略過） |
+| FURUNO 隨附的檢查清單 | 依原廠的文字模式 MD5 核對（遇 0x1A 停止，所以二進位檔只核對到第一個 0x1A） | 實檔：六份匯出的每一筆都相符 |
+| DM100 命名的畫面 | gzip 的 CRC-32 與長度 | 實檔：一份匯出的畫面檔都正確 |
+| 匯出的調查成果 ZIP | 每個檔案的 SHA-256 與 `SHA256SUMS.txt` | CI：`verify_integrity.py` |
+
+## 6. 還沒驗的
+
+- **原廠播放軟體比對（D 層）**：只有 JCY-1900 做過。FURUNO（兩種）、HLD-B、DM100 命名（兩種）、`.vee`、每分鐘一個資料夾都還沒有。
+- **機型**：JCY-1950 沒有實檔；JCY-1800 與 1850 沒有分開核對；FURUNO VR-7000／7000S 的抽取方法、韌體、涵蓋範圍與播放時鐘還要獨立確認。
+- **機型驗收（E 層）**：都還沒做，包括在公司 8 GB 電腦上完整跑 4 小時的資料。
+- **獨立時間來源**：見第 3 節。
+- **瀏覽器**：AAC 與 Vorbis 依賴瀏覽器內建解碼器；只在 Chrome 上檢查過。AAC 這次沒有重跑，與原廠 WAV 的比對只有先前的 4 分鐘。
+- **Speex**：只與 FFmpeg 比對過，還沒有直接與 libspeex 比對。
+- **介面**：中文輸入法實際打字、螢幕閱讀器都還沒有實際測試。
+
+## 7. 怎麼重跑
+
+- 合成測試：見[驗收清單](ACCEPTANCE.md)的「Synthetic regression checks」；CI 每次推送執行完整的 pytest 與 Chrome 檢查。
+- 實檔比對：本機程式把實檔的解碼結果與上表的參考逐樣本比對，記錄檔數、樣本數、最大差與相關係數。輸入是實際匯出，所以程式與結果不放進 repo。1.17.0 的重跑在 2026-12-17 進行，使用 Node 24.22.1、FFmpeg 8.1.2、JM 9.2 與 Chrome 158，同時解碼 1.13.0 以確認加速前後輸出相同。實檔只讀不寫，解碼結果比對後即刪除。
+
+---
+
+# Validation report (English)
+
+What this tool has been checked against, how much data was used, the results and what has not been checked. It applies to 1.17.0 (`ebb8e4f`) and must be re-run when decoding, reading or timing code changes. Real case data never enters the repository; real-file results are aggregates only. This is not an acceptance report: no model has passed the [acceptance checklist](ACCEPTANCE.md).
+
+**Levels.** A: synthetic tests in CI. B: real exports read and found consistent with the inferred layout. C: the same input compared sample by sample with FFmpeg, the ITU-T reference, the JM reference decoder or the vendor's own WAV export. D: the same moments compared with the vendor's playback software. E: model acceptance on a named computer and browser (not done for any model).
+
+**Decoders.** Re-run on 1.17.0 on real exports (aggregates): G.726, all 4,052 minute files identical to FFmpeg; MPEG-2 Layer II, all 120 files, equal sample counts, float difference at most 7.1e-6 of full scale (2 steps at 16 bits, from asymmetric float-to-int scaling); Speex, all 332 non-empty files, equal sample counts, correlation at least 0.99992 with FFmpeg once FFmpeg's different low-band high-pass is matched (not yet compared with libspeex itself); MPEG Layer III, both `.vee` files (1,443 periods x 6 channels) within one 16-bit step of FFmpeg as the tool plays them; G.722.1, all 636 files identical to the ITU-T reference port and 24/24 vendor WAVs identical; H.264 profile 144, all 812 files and 12,856 pictures identical to JM 9.2; Ogg Vorbis (browser), decode length equals the last granule on all 3,591 files. On every compared file the WebAssembly decoders of 1.17.0 equal the pure JavaScript decoders of 1.13.0. AAC-LC (browser) was not re-run; the earlier 4-minute comparison with the vendor converter is in section 2.
+
+**Timing.** The tool never shifts time by itself; the stream list shows VDR time minus sentence UTC per source and the reviewer applies a correction. Measured offsets per format are in section 3. None has been checked against an independent time source such as a VTS recording of the same call.
+
+**Ship state, events and screens.** Only JCY-1900 has been compared with the vendor's playback software (five moments; values, AIS targets, alert and telegraph times, the log reader line for line, and the undocumented event codes by time and meaning). The other formats are read and consistent (level B) but not compared with a vendor player.
+
+**Not yet checked.** Vendor-player comparison for all formats except JCY-1900; AAC re-run against the vendor WAVs; Speex against libspeex itself; JCY-1950 (no export seen); JCY-1800 vs 1850; the FURUNO VR-7000 extraction path; model acceptance including a 4-hour run on an 8 GB office computer; an independent time source; browsers other than Chrome for AAC and Vorbis; real IME typing and screen readers.
