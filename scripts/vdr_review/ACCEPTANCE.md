@@ -48,11 +48,12 @@ Unknown stays unknown. A model name alone cannot select or validate a decoder.
 
 ## Synthetic regression checks
 
-Use a separate, empty temporary directory for each test run. Build the standalone HTML first. The portable test suite needs Python, Node and FFmpeg. The browser scripts additionally need Playwright and a local Chrome installation. CI runs the offline handoff test on the built file. It uses a virtual project handle, so native picker permissions require a separate manual check.
+Use a separate, empty temporary directory for each test run. Build the standalone HTML first. The portable test suite needs Python, Node and FFmpeg. The browser scripts additionally need Playwright and a local Chrome installation. CI runs the offline handoff test and loads the downloadable sample on the built file. The handoff test uses a virtual project handle, so native picker permissions require a separate manual check.
 
 ```sh
 python -m pip install playwright==1.61.0
 python scripts/vdr_review/verify_integrity.py --html output/VDR核聽工具.html
+python scripts/vdr_review/verify_sample.py --html output/VDR核聽工具.html
 python scripts/vdr_review/verify_furuno.py
 python scripts/vdr_review/verify_hldb.py
 python scripts/vdr_review/verify_dm100.py

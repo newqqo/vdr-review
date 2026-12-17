@@ -188,6 +188,7 @@ def test_release_attaches_the_deployed_files_under_ascii_names():
     assert "--verify-tag" in jobs["release"]
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     assert "`vdr-review.html`" in readme and "`vdr-review-colleague.zip`" in readme
+    assert "releases/latest/download/vdr-review-sample.zip" in readme
 
 
 def test_release_tag_is_never_expanded_into_a_shell_script():

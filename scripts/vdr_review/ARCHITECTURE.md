@@ -70,7 +70,7 @@ English version below.
 - `python scripts/vdr_review/run_tests.py --root .` 執行 `tests/test_vdr_*.py`（pytest），需要 Node.js 與 FFmpeg，缺少就失敗，不會跳過。全部用合成資料。
   - 能在 Node 載入的模組直接 `require` 測試；`app.js` 與畫面模組的片段由測試與 `bench/*.cjs` 依標記切出來、配上替身變數在 Node 執行。改名或搬動有標記的程式碼時，要一起改這些測試。
   - `test_vdr_benchmark.py` 在 Node 的簡化 DOM 裡跑建好的整頁（沒有 `matchMedia`、`requestAnimationFrame` 等），所以瀏覽器 API 要先確認存在再用。
-- `verify_*.py`、`smoke_browser.py`：用 Playwright 開 Chrome／Edge 的瀏覽器檢查（各格式用 `*_fixture.py` 產生的合成資料夾），只在本機選擇性執行；CI 與發版跑 `verify_integrity.py`。
+- `verify_*.py`、`smoke_browser.py`：用 Playwright 開 Chrome／Edge 的瀏覽器檢查（各格式用 `*_fixture.py` 產生的合成資料夾），只在本機選擇性執行；CI 與發版跑 `verify_integrity.py` 與 `verify_sample.py`（載入 `sample_export.py` 產生、隨發版附上的合成範例）。
 - `node scripts/vdr_review/check_types.js`：用 TypeScript 編譯器檢查開頭寫了 `// @ts-check` 的模組（目前是畫面模組、`export_wav.js`、`alignment.js`、`charts.js`、`layout.js`、`report.js`、`review_state.js` 與 `workers.js`），不輸出檔案。TypeScript 由環境變數 `VDR_TYPESCRIPT`（套件資料夾）或 `require.resolve('typescript')` 取得；CI 以 `npm install --no-save --no-package-lock typescript@6.0.3` 安裝。其他模組的全域名稱宣告在 `types/globals.d.ts`。
 - `check_public.py`：公開內容檢查（白名單與敏感字樣），見 README。
 
@@ -169,7 +169,8 @@ Views are created in the same order as before the split, so event listeners are 
   updating them.
   `test_vdr_benchmark.py` runs the built page in a minimal Node DOM, so check that a browser API exists before using it.
 - `verify_*.py` and `smoke_browser.py` are opt-in Playwright checks in Chrome/Edge on synthetic folders from the
-  `*_fixture.py` scripts; CI and releases run `verify_integrity.py`.
+  `*_fixture.py` scripts; CI and releases run `verify_integrity.py` and `verify_sample.py`, which loads the synthetic
+  sample that `sample_export.py` writes and every release attaches.
 - `node scripts/vdr_review/check_types.js` type-checks the modules that start with `// @ts-check` (so far the views,
   `export_wav.js`, `alignment.js`, `charts.js`, `layout.js`, `report.js`, `review_state.js` and `workers.js`) with the TypeScript compiler API, writing nothing. TypeScript comes from `VDR_TYPESCRIPT` (a
   package folder) or `require.resolve('typescript')`; CI installs `typescript@6.0.3` with npm `--no-save`. Globals of
