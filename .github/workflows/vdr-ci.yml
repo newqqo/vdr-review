@@ -58,3 +58,6 @@ jobs:
         run: |
           python -m pip install playwright==1.61.0
           python scripts/vdr_review/verify_integrity.py --html output/VDR-review.html
+
+      - name: Load the downloadable synthetic sample in Chrome
+        run: python scripts/vdr_review/verify_sample.py --html output/VDR-review.html

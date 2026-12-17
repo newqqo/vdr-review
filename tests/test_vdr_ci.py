@@ -112,6 +112,15 @@ def test_ci_checks_public_content_then_builds_and_tests_with_minimal_dependencie
     # Docs, licence and ignore-rule changes must also pass the public check.
     assert "paths:" not in workflow
     assert "verify_longform.py" not in workflow and "deploy-pages" not in workflow
+    # The downloadable sample is loaded in the tool the same run built.
+    assert workflow.index("verify_integrity.py") < workflow.index("verify_sample.py --html output/VDR-review.html")
+
+
+def test_release_loads_the_sample_it_publishes_before_deploying():
+    _, _, jobs = release_workflow()
+    build = jobs["build"]
+    check = "verify_sample.py --html _site/vdr-review.html --zip _site/vdr-review-sample.zip"
+    assert build.index("build.py --site _site") < build.index(check) < build.index("upload-pages-artifact@")
 
 
 def test_ci_type_checks_with_one_pinned_typescript_that_is_never_saved():
@@ -171,8 +180,11 @@ def test_release_attaches_the_deployed_files_under_ascii_names():
     workflow, _, jobs = release_workflow()
     assert workflow.isascii()
     assert "name: release-files" in jobs["build"] and "name: release-files" in jobs["release"]
-    assert "cp site/vdr-review.html site/version.json assets/" in jobs["release"]
-    assert "cp site/*.zip assets/vdr-review-colleague.zip" in jobs["release"]
+    assert "cp site/vdr-review.html site/version.json site/vdr-review-sample.zip assets/" in jobs["release"]
+    # Two ZIPs in the site: the colleague one (non-ASCII name) is the one that is not the sample.
+    pick = "colleague=\"$(ls site/*.zip | grep -v '/vdr-review-sample.zip$')\""
+    assert pick in jobs["release"] and 'cp "$colleague" assets/vdr-review-colleague.zip' in jobs["release"]
+    assert pick.replace("site/", "_site/") in jobs["build"] and "vdr-review-colleague.zip vdr-review-sample.zip; do" in jobs["build"]
     assert "--verify-tag" in jobs["release"]
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     assert "`vdr-review.html`" in readme and "`vdr-review-colleague.zip`" in readme

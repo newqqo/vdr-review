@@ -116,7 +116,8 @@ def test_site_is_complete_and_version_json_matches_the_html(tmp_path, monkeypatc
     monkeypatch.setattr(BUILD, "DEFAULT_OUT", default)
     site = tmp_path / "_site"
     assert BUILD.main(["--site", str(site)]) == 0
-    assert {path.name for path in site.iterdir()} == {"index.html", "vdr-review.html", "version.json", "VDR核聽工具_同事版.zip"}
+    assert {path.name for path in site.iterdir()} == {"index.html", "vdr-review.html", "version.json", "VDR核聽工具_同事版.zip",
+                                                    "vdr-review-sample.zip"}
     payload = (site / "index.html").read_bytes()
     assert payload == (site / "vdr-review.html").read_bytes()
     assert json.loads((site / "version.json").read_text(encoding="utf-8")) == {
@@ -126,6 +127,10 @@ def test_site_is_complete_and_version_json_matches_the_html(tmp_path, monkeypatc
     with zipfile.ZipFile(site / "VDR核聽工具_同事版.zip") as archive:
         assert archive.testzip() is None
         assert archive.read("開啟VDR核聽工具.html") == payload
+    # The sample never depends on the build: the same bytes in every release unless the generator changes.
+    with zipfile.ZipFile(site / "vdr-review-sample.zip") as archive:
+        assert archive.testzip() is None and "vdr-review-sample/README.txt" in archive.namelist()
+        assert {info.date_time for info in archive.infolist()} == {(2030, 1, 1, 0, 0, 0)}
     assert not default.parent.exists()
 
 

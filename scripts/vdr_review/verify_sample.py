@@ -1,0 +1,121 @@
+"""Load the downloadable synthetic sample (sample_export.py) in the built tool, as a new user would.
+
+Checks that the folder is read as a FURUNO per-stream export with both channels, that the voices are where the
+sample puts them, that the ship state, the three AIS targets, both screens, the telegraph change and the alarm
+appear, and that no request leaves the page except map tiles. With --zip it checks a published ZIP instead of a
+freshly generated folder. Synthetic data only.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import tempfile
+import zipfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import sample_export as SAMPLE  # noqa: E402
+from verify_furuno import finish_load, radar_ready, seek  # noqa: E402
+from verify_longform import BROWSERS, ROOT, assert_map_only_network, diagnostic, open_page  # noqa: E402
+
+LEVEL_JS = """async ({ch, start, end}) => {
+  const r = await window.__vdrReview.store.readRange(ch, start, end);
+  let sum = 0; for (const v of r.pcm) sum += v * v;
+  return {samples: r.pcm.length, rms: Math.sqrt(sum / Math.max(1, r.pcm.length)), gaps: r.qa.gaps.length};
+}"""
+
+
+def emit(event: str, **fields) -> None:
+    print(json.dumps({"event": event, **fields}, ensure_ascii=False), flush=True)
+
+
+def verify(browser, html: Path, folder: Path) -> dict:
+    context, page, evidence = open_page(browser, html, True)
+    result = {"folder": folder.name, "ok": False}
+    t0 = SAMPLE.T0 * 1000
+    try:
+        page.locator("#fdir").set_input_files(str(folder))
+        summary = finish_load(page)
+        assert "FURUNO 分檔匯出" in summary and f"{SAMPLE.BLOCKS} 個區塊" in summary, summary
+        labels = page.eval_on_selector_all("#ch option", "o => o.map(x => x.textContent)")
+        assert len(labels) == 2 and any("Synthetic wheelhouse centre" in t for t in labels), labels
+        result["channels"] = labels
+        d = diagnostic(page)
+        assert round(d["duration"]) == SAMPLE.BLOCKS * SAMPLE.BLOCK_S, d["duration"]
+        # Speech where the sample puts it, near silence where it does not.
+        levels = {}
+        for c in d["channels"]:
+            member = "audio0" if c["name"].startswith("V") else "audio1"
+            start, length, _ = SAMPLE.SPEECH[member][0]
+            talk = page.evaluate(LEVEL_JS, {"ch": c["name"], "start": start + 0.2, "end": start + length - 0.2})
+            quiet = page.evaluate(LEVEL_JS, {"ch": c["name"], "start": 0.0, "end": 1.5})
+            assert talk["samples"] and not talk["gaps"] and talk["rms"] > 5 * quiet["rms"] > 0, (c["name"], talk, quiet)
+            levels[c["name"]] = {"speech_rms": round(talk["rms"], 4), "quiet_rms": round(quiet["rms"], 5)}
+        result["levels"] = levels
+        # Ship state on autopilot, then in the turn.
+        seek(page, t0 + 20_000)
+        steady = [page.locator(s).text_content() for s in ("#vsog", "#vhdg")]
+        assert "12.0" in steady[0] and "45.0" in steady[1], steady
+        seek(page, t0 + 70_000)
+        turning = [page.locator(s).text_content() for s in ("#vsog", "#vhdg")]
+        # The last heading sentence before 70 s is the one at 69.16 s.
+        assert f"{SAMPLE.own_state(69)['heading']:.1f}" in turning[1] and f"{SAMPLE.own_state(69)['sog']:.1f}" in turning[0], turning
+        result["ship_state"] = {"20 s": steady, "70 s": turning}
+        others = page.eval_on_selector_all("#other option", "o => o.map(x => `${x.textContent} ${x.value}`)")
+        for name in ("SYNTHETIC ALPHA", "SYNTHETIC BRAVO", "SYNTHETIC CHARLIE"):
+            assert any(name in o for o in others), (name, others)
+        result["ais_targets"] = len([o for o in others if "SYNTHETIC" in o])
+        page.locator("#radarDetails > summary").click()
+        page.locator("#radarTabs [data-k='all']").click()
+        seek(page, t0 + 30_000)
+        units = radar_ready(page, 2)
+        assert sorted(u["width"] for u in units) == [480, 560], units
+        result["screens"] = [{"member": u["member"], "width": u["width"]} for u in units]
+        page.locator("#eventDetails").evaluate("n => { n.open = true; }")
+        events = page.locator("#eventList").inner_text()
+        for expected in ("SYNTHETIC CPA TCPA ALARM", "MIC M1 Threshold 10", "車鐘 RC (d6)", "半速前進", "操舵模式"):
+            assert expected in events, (expected, events[:1200])
+        page.locator("#streamDetails").evaluate("n => { n.open = true; }")
+        streams = page.locator("#streamList").inner_text()
+        assert "Synthetic GPS" in streams and "Synthetic AIS" in streams, streams[:800]
+        assert not evidence["page_errors"], evidence["page_errors"]
+        assert not evidence["console_errors"], evidence["console_errors"]
+        assert_map_only_network(evidence)
+        result["ok"] = True
+    finally:
+        result["page_errors"] = evidence["page_errors"]
+        context.close()
+    return result
+
+
+def main() -> int:
+    sys.stdout.reconfigure(encoding="utf-8")
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--browser", choices=BROWSERS, default="chrome")
+    parser.add_argument("--html", type=Path, default=ROOT / "output" / "VDR核聽工具.html")
+    parser.add_argument("--zip", type=Path, help="check this published sample ZIP instead of a freshly generated folder")
+    parser.add_argument("--out", type=Path, default=ROOT / "output" / "playwright" / "vdr-sample")
+    args = parser.parse_args()
+    args.out.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=args.out) as scratch:
+        if args.zip:
+            with zipfile.ZipFile(args.zip) as archive:
+                archive.extractall(scratch)
+            folder = Path(scratch) / SAMPLE.ZIP_ROOT / SAMPLE.FOLDER
+        else:
+            folder = SAMPLE.write_folder(Path(scratch))
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(executable_path=BROWSERS[args.browser], headless=True,
+                                                 args=["--mute-audio", "--lang=zh-TW"], timeout=30000)
+            try:
+                result = verify(browser, args.html, folder)
+            finally:
+                browser.close()
+    emit("done", sample=result)
+    return 0 if result.get("ok") else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
