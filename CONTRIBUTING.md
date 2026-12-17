@@ -15,7 +15,7 @@
 3. CI 在每個 PR 執行測試與公開內容檢查。通過後以 squash 合併。
 4. 發版時調整 `scripts/vdr_review/VERSION`，合併後推送同版本的 `vX.Y.Z` 標籤；Release 說明會列出合併的 PR。
 
-開發環境、測試與各項規則見 [README](README.md#開發) 與 [AGENTS.md](AGENTS.md)。
+開發環境、測試與各項規則見 [README](README.zh-TW.md#開發) 與 [AGENTS.md](AGENTS.md)。
 
 ## AI 協作
 

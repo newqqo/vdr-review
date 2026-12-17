@@ -23,7 +23,7 @@ def rules(findings):
 
 
 @pytest.mark.parametrize("name", [
-    "README.md", "LICENSE", ".github/workflows/vdr-ci.yml", "scripts/vdr_review/build.py", "scripts/vdr_review/VERSION",
+    "README.md", "README.zh-TW.md", "scripts/vdr_review/GUIDE.en.md", "LICENSE", ".github/workflows/vdr-ci.yml", "scripts/vdr_review/build.py", "scripts/vdr_review/VERSION",
     "scripts/vdr_review/src/app.js", "scripts/vdr_review/vendor/leaflet/leaflet.js", "tests/test_vdr_app.py",
     "scripts/vdr_review/check_types.js", "scripts/vdr_review/types/globals.d.ts", "scripts/vdr_review/ARCHITECTURE.md"])
 def test_allowlist_accepts_tool_source(name):
