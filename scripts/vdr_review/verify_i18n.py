@@ -167,7 +167,7 @@ def run(browser, html: Path, fixture: Path, out: Path) -> dict:
             assert case_cache(page) == cache, "Language change rewrote case cache"
             assert after["savedStatus"] == page.evaluate("VDRI18n.t('editor.unsavedDot')"), after
             assert after["play"] == page.evaluate("'▶ '+VDRI18n.t('action.play')"), after
-            assert after["basemap"] == page.evaluate("VDRI18n.t('appui.map.photo')"), after
+            assert after["basemap"] == page.evaluate("VDRI18n.t('appui.map.blank')"), after  # no basemap by default
             assert after["pref"] == locale
             guide = page.evaluate("document.querySelector('#aboutGuide').getAttribute('href')")
             assert guide.endswith("/GUIDE.md" if locale.startswith("zh") else "/GUIDE.en.md"), (locale, guide)

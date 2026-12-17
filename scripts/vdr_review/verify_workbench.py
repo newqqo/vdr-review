@@ -1121,8 +1121,17 @@ def run(browser, html: Path, fixture: Path, out: Path) -> dict:
         result["load"] = load(page, fixture / "navigation", 2)
         emit("workbench_loaded", selected=result["load"]["selected"])
         result["folds"] = assert_default_folds(page)
-        wait_until(page, lambda: map_snapshot(page)["loadedTiles"] > 0, "default basemap successful tiles", 60)
-        assert not evidence["dialogs"], "Default map must not display a consent prompt"
+        # No basemap by default: the case area is never requested until the person chooses an NLSC layer.
+        page.wait_for_timeout(1500)
+        default = map_snapshot(page)
+        assert default["checkedLayer"] == ["不載入底圖（不連網）"] and default["loadedTiles"] == 0, default
+        assert not any("nlsc" in item["url"] for item in evidence["requests"]), "default map requested tiles"
+        # Choosing the orthophoto in the map's layer menu loads it and is remembered.
+        page.evaluate("""() => [...document.querySelectorAll('#map .leaflet-control-layers-base label')]
+          .find(l => l.textContent.includes('國土正射影像')).querySelector('input').click()""")
+        wait_until(page, lambda: map_snapshot(page)["loadedTiles"] > 0, "chosen basemap successful tiles", 60)
+        assert page.evaluate("localStorage.getItem('vdrreview:basemap')") == "photo"
+        assert not evidence["dialogs"], "The map must not display a consent prompt"
         before = map_snapshot(page)
         assert before["latitude"] is not None and before["longitude"] is not None, before
         assert before["navState"] == "position" and before["markerAttached"], before
@@ -1135,7 +1144,7 @@ def run(browser, html: Path, fixture: Path, out: Path) -> dict:
             assert abs(value["marker"]["lat"] - value["latitude"]) < .000001
             assert abs(value["marker"]["lng"] - value["longitude"]) < .000001
         assert page.evaluate("!!__vdrReview.map"), "Actual map diagnostic unavailable"
-        result["map"] = {"before": before, "after_seek": after, "no_consent_prompt": True}
+        result["map"] = {"default_tiles": 0, "before": before, "after_seek": after, "no_consent_prompt": True}
         emit("default_map_passed", loaded_tiles=before["loadedTiles"], start=before["marker"], end=after["marker"])
         result["desktop"] = layout(page)
         validate_layout(result["desktop"], narrow=False)

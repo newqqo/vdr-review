@@ -435,7 +435,7 @@ $('fchartAdd').onchange = async (e) => {
 };
 let chartNoteTimer;
 
-// 底圖在載入前選好並記住：選「不載入底圖」時，地圖從一開始就不會下載案件所在區域的圖磚。
+// 底圖在載入前選好並記住。預設不載入底圖：地圖從一開始就不會下載案件所在區域的圖磚；國土底圖只涵蓋臺灣，要用時再選。
 const BASEMAPS = ['photo', 'emap', 'blank'];
 function rememberBasemap(key) { $('basemap').value = key; try { localStorage.setItem('vdrreview:basemap', key); } catch (e) { /* ignore */ } }
 try { const saved = localStorage.getItem('vdrreview:basemap'); if (BASEMAPS.includes(saved)) $('basemap').value = saved; } catch (e) { /* default */ }

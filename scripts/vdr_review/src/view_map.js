@@ -26,7 +26,7 @@ function create(deps) {
     box.title = tr('map.tileCounts', { ok: tOk, failed: tErr });
   }
   const blank = L.layerGroup(), BASES = { [tr('map.photo')]: photo, [tr('map.emap')]: emap, [tr('map.blank')]: blank };
-  const baseKey = BASEMAPS.includes($('basemap').value) ? $('basemap').value : 'photo', BY_KEY = { photo, emap, blank };
+  const baseKey = BASEMAPS.includes($('basemap').value) ? $('basemap').value : 'blank', BY_KEY = { photo, emap, blank };
   const map = L.map('map', { preferCanvas: true, layers: [BY_KEY[baseKey]] }).setView([ownMid[1], ownMid[2]], 15);
   $('map').dataset.basemap = tr('map.' + baseKey);
   map.on('baselayerchange', e => { $('map').dataset.basemap = e.name; rememberBasemap(e.layer === photo ? 'photo' : e.layer === emap ? 'emap' : 'blank'); if (e.layer === blank) { $('tilest').hidden = true; $('tilest').textContent = ''; } else tileSt(); });
