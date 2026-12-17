@@ -2,7 +2,7 @@
 
 The output HTML runs entirely in the browser from a local file: it reads the
 selected VDR folder and optional GateHouse AIS CSV/ZIP, decodes audio locally
-and uploads nothing (map tiles excepted). Source lives in scripts/vdr_review/src.
+and uploads nothing (map tiles excepted, only if an NLSC basemap is chosen). Source lives in scripts/vdr_review/src.
 """
 from __future__ import annotations
 
@@ -201,8 +201,8 @@ def write_package(package: Path, payload: bytes, built_at: str) -> None:
    在「航行設定」按「記下此刻」記錄含時區的錄音位置。手填外部事件請附日期與時區，跨日後仍能精確定位。
    匯出前查看聲道首尾及段中缺口。補零不能證明現場沒有聲音。
 
-底圖預設向國土測繪中心下載案件所在區域的圖磚；錄音和逐字稿不會上傳。
-敏感案件請在「開始載入」前把「地圖底圖」選成「不載入底圖」，工具會記住選擇。
+預設不載入地圖底圖，不連網；錄音和逐字稿不會上傳。
+需要時在「開始載入」前把「地圖底圖」選成國土底圖（只涵蓋臺灣），會向國土測繪中心下載案件所在區域的圖磚；工具會記住選擇。
 請先儲存案件再按「換資料夾／時段」重選。暫存可能因容量不足或權限受限而失敗。
 共用電腦用完後，按右上角「關於」裡的「清除此瀏覽器的所有案件暫存」，記住的資料夾和錄音索引也會一併清除。
 右上角「檢查更新」可確認有沒有新版；只有按下時才會連線。有新版時按「下載新版」→「儲存檔案」，
@@ -218,7 +218,7 @@ Choose English at the top right, select one original VDR folder, then load it.
 Drag a divider or use the arrow keys to resize. Pin a tool below the map to keep it beside another.
 The browser remembers your layout. Choose Reset layout to restore the defaults.
 Listen and type; Enter completes a cue, Shift+Enter starts a new line. Save your case to a JSON file before closing.
-Language switching does not translate or replace transcripts. Audio/transcripts are not uploaded; map tiles use the internet.
+Language switching does not translate or replace transcripts. Audio/transcripts are not uploaded; the map has no basemap unless you choose an NLSC (Taiwan) basemap, whose tiles use the internet.
 Reopen the saved case before handoff. Use the same version and keep the JSON within 64 MiB.
 For JRC screen comparisons select VDR receive time. Check gaps before interpreting quiet passages.
 Cancel an export before the download starts. If a large ZIP download stops, use the retry link within five minutes.
@@ -236,7 +236,7 @@ ZIP を展開し、HTML ファイルを Chrome または Edge で開いてくだ
 境界線をドラッグするか矢印キーで幅や高さを調整します。地図の下のツールを固定すると、別のツールと並べて表示できます。
 ブラウザーが配置を記憶します。「配置を戻す」で初期配置に戻ります。
 聞きながら入力し、Enter で字幕を確定、Shift+Enter で改行します。閉じる前に案件を JSON ファイルへ保存してください。
-言語切替で字幕や案件内容は変更されません。音声・字幕はアップロードされず、地図の背景のみインターネットを使用します。
+言語切替で字幕や案件内容は変更されません。音声・字幕はアップロードされません。背景地図は既定で読み込まず、国土背景地図（台湾）を選んだ場合のみインターネットを使用します。
 引継ぎ前に同じバージョンで保存した案件を開き直してください。JSON の上限は 64 MiB です。
 JRC の画像と比較する場合は VDR 受信時刻を選び、無音区間は欠損の有無を確認してください。
 ダウンロード開始前は書き出しをキャンセルできます。大きな ZIP のダウンロードが中断した場合は、5 分以内に再ダウンロードしてください。
@@ -253,7 +253,7 @@ VDR 原本と案件 JSON は別途保管してください。認証済みの鑑�
 右上角选择简体中文，选择单份 VDR 原始文件夹后加载。
 拖动分隔线或使用方向键调整大小。固定地图下方的工具后可同时查看两个工具。浏览器会记住布局，按“还原布局”恢复默认设置。
 边听边输入，Enter 完成一句，Shift+Enter 换行；关闭前将案件保存为 JSON 文件。
-切换语言不会改写字幕或案件。录音和字幕不会上传，地图底图需要联网。
+切换语言不会改写字幕或案件。录音和字幕不会上传。默认不加载地图底图；选择国土底图（台湾）时才需要联网。
 交接前请用相同版本重新打开已保存的案件。JSON 上限为 64 MiB。
 与 JRC 比对画面时请选择 VDR 收到时间。判读静音前请先检查音频缺段。
 下载开始前可以取消导出。大型 ZIP 下载中断时，请在五分钟内点击重新下载链接。
