@@ -68,7 +68,7 @@ English version below.
 ## 測試
 
 - `python scripts/vdr_review/run_tests.py --root .` 執行 `tests/test_vdr_*.py`（pytest），需要 Node.js 與 FFmpeg，缺少就失敗，不會跳過。全部用合成資料。
-  - 能在 Node 載入的模組直接 `require` 測試；`app.js` 與畫面模組的片段由測試依標記切出來、配上替身變數在 Node 執行。改名或搬動有標記的程式碼時，要一起改測試。
+  - 能在 Node 載入的模組直接 `require` 測試；`app.js` 與畫面模組的片段由測試與 `bench/*.cjs` 依標記切出來、配上替身變數在 Node 執行。改名或搬動有標記的程式碼時，要一起改這些測試。
   - `test_vdr_benchmark.py` 在 Node 的簡化 DOM 裡跑建好的整頁（沒有 `matchMedia`、`requestAnimationFrame` 等），所以瀏覽器 API 要先確認存在再用。
 - `verify_*.py`、`smoke_browser.py`：用 Playwright 開 Chrome／Edge 的瀏覽器檢查（各格式用 `*_fixture.py` 產生的合成資料夾），只在本機選擇性執行；CI 與發版跑 `verify_integrity.py`。
 - `node scripts/vdr_review/check_types.js`：用 TypeScript 編譯器檢查開頭寫了 `// @ts-check` 的模組（目前是畫面模組、`export_wav.js`、`alignment.js`、`charts.js`、`layout.js`、`report.js`、`review_state.js` 與 `workers.js`），不輸出檔案。TypeScript 由環境變數 `VDR_TYPESCRIPT`（套件資料夾）或 `require.resolve('typescript')` 取得；CI 以 `npm install --no-save --no-package-lock typescript@6.0.3` 安裝。其他模組的全域名稱宣告在 `types/globals.d.ts`。
@@ -165,7 +165,8 @@ Views are created in the same order as before the split, so event listeners are 
 
 - `run_tests.py --root .` runs `tests/test_vdr_*.py` with pytest; Node.js and FFmpeg are required (missing tools fail,
   never skip). All data is synthetic. Node-loadable modules are `require`d directly; parts of `app.js` and the views are
-  cut out by markers and run in Node with stand-ins, so moving marked code means updating those tests.
+  cut out by markers (in the tests and in `bench/*.cjs`) and run in Node with stand-ins, so moving marked code means
+  updating them.
   `test_vdr_benchmark.py` runs the built page in a minimal Node DOM, so check that a browser API exists before using it.
 - `verify_*.py` and `smoke_browser.py` are opt-in Playwright checks in Chrome/Edge on synthetic folders from the
   `*_fixture.py` scripts; CI and releases run `verify_integrity.py`.
