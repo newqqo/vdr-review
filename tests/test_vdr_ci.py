@@ -116,6 +116,16 @@ def test_ci_checks_public_content_then_builds_and_tests_with_minimal_dependencie
     assert workflow.index("verify_integrity.py") < workflow.index("verify_sample.py --html output/VDR-review.html")
 
 
+def test_browser_checks_that_ci_runs_find_chrome_on_linux():
+    # The workflows run on Linux, where the Windows install path in BROWSERS does not exist.
+    for name in (".github/workflows/vdr-ci.yml", ".github/workflows/vdr-release.yml"):
+        workflow = (ROOT / name).read_text(encoding="utf-8")
+        scripts = set(re.findall(r"scripts/vdr_review/(verify_\w+\.py)", workflow))
+        assert scripts, name
+        for script in scripts:
+            assert 'shutil.which("google-chrome")' in (ROOT / "scripts/vdr_review" / script).read_text(encoding="utf-8"), (name, script)
+
+
 def test_release_loads_the_sample_it_publishes_before_deploying():
     _, _, jobs = release_workflow()
     build = jobs["build"]
