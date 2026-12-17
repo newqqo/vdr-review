@@ -40,7 +40,7 @@ def verify(browser, html: Path, folder: Path) -> dict:
         summary = finish_load(page)
         assert "FURUNO 分檔匯出" in summary and f"{SAMPLE.BLOCKS} 個區塊" in summary, summary
         labels = page.eval_on_selector_all("#ch option", "o => o.map(x => x.textContent)")
-        assert len(labels) == 2 and any("Synthetic wheelhouse centre" in t for t in labels), labels
+        assert len(labels) == 2 and any("Synthetic wheelhouse center" in t for t in labels), labels
         result["channels"] = labels
         d = diagnostic(page)
         assert round(d["duration"]) == SAMPLE.BLOCKS * SAMPLE.BLOCK_S, d["duration"]

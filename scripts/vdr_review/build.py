@@ -146,7 +146,7 @@ def build(info: dict | None = None, repo: str | None = None) -> str:
               + ";\nconst WORKER_SRC=" + worker_literal + ";\nconst HLV_WORKER_SRC=" + hlv_worker_literal + ";\n"
               + "const INTEGRITY_WORKER_SRC=" + literal(scripts(INTEGRITY_WORKER_MODULES)) + ";\n"
               + "\n".join(script_safe(read(SRC / name)) for name in main_modules()))
-    leaflet_js = ("/* Leaflet 1.9.4, BSD-2-Clause; full licence text is in the page's about section */\n"
+    leaflet_js = ("/* Leaflet 1.9.4, BSD-2-Clause; full license text is in the page's about section */\n"
                   + script_safe(read(VENDOR / "leaflet.js")))
     html = read(SRC / "app.html")
     for marker, value in (("/*LEAFLET_CSS*/", read(VENDOR / "leaflet.css")),

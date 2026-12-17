@@ -27,6 +27,6 @@
 
 Bug reports and suggestions are welcome. This is a public repository, so please read the data rules first.
 
-- **Data:** never attach real recordings, VDR files, transcripts, case files, AIS exports or screenshots of real cases, and never mention vessel names, people, MMSI numbers or case dates. Describe the format and the behaviour, or reproduce it with synthetic data. Comparisons with real files happen only on the maintainer's machine, and issues and pull requests report statistics only.
+- **Data:** never attach real recordings, VDR files, transcripts, case files, AIS exports or screenshots of real cases, and never mention vessel names, people, MMSI numbers or case dates. Describe the format and the behavior, or reproduce it with synthetic data. Comparisons with real files happen only on the maintainer's machine, and issues and pull requests report statistics only.
 - **Workflow:** open an issue first. Then make the change on a branch from `main` and open a pull request that says `Closes #N` and lists the checks you ran. CI runs the tests and the public-content check on every pull request, and changes are squash-merged. A release bumps `scripts/vdr_review/VERSION`; after the merge, a matching `vX.Y.Z` tag publishes it, and the release notes list the merged pull requests.
 - **AI assistance:** AI coding assistants such as Codex and Claude Code help implement and verify changes. Their commits carry `Co-Authored-By` trailers, and their verification or review comments say so at the top. The maintainer reviews every change before it is merged.

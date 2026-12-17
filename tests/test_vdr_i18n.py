@@ -232,3 +232,23 @@ def test_builder_loads_ui_dictionary_first_and_core_dictionary_in_worker():
     assert output.index("root.VDRI18n=api") < output.index("function createFileSession(")
     source = path.read_text(encoding="utf-8")
     assert "任意支援 SRT 的轉錄工具" in source and "Meeting Ink" not in source
+
+
+# #49: the English interface uses US spelling. These UK forms had crept in beside the US majority.
+UK_SPELLING = re.compile(
+    r"\b\w*(?:colour|behaviour|favour|neighbour|harbour|centre|metre|litre|licence|grey|catalogue|artefact|judgement|manoeuvr|programme)\w*"
+    r"|\b\w*(?:cancell|travell|labell|modell|signall)(?:ed|ing)\b"
+    r"|\banalys(?:e|ed|es|ing)\b"
+    r"|\b(?:organ|recogn|normal|synchron|optim|minim|maxim|visual|initial|summar|priorit|custom|author|special|stabil|util|real|serial|emphas|categor|final|standard|local)is(?:e|ed|es|ing|ation|ations)\b",
+    re.I)
+
+
+def test_english_interface_uses_us_spelling():
+    modules = [(MODULE.parent / name).as_posix() for name in ("i18n_core.js", "i18n_app.js", "i18n_ui.js", "i18n_editor.js")]
+    english = run_i18n("for (const m of " + json.dumps(modules) + ") require(m); console.log(JSON.stringify(I.getMessages('en')));")
+    assert len(english) > 1000
+    found = {key: UK_SPELLING.findall(text) for key, text in english.items() if UK_SPELLING.search(text)}
+    assert not found, found
+    # The pattern still catches the forms it was written for.
+    assert UK_SPELLING.findall("Centre the map; cancelled; grey; licence; metres; harbour; analyse; organised") == [
+        "Centre", "cancelled", "grey", "licence", "metres", "harbour", "analyse", "organised"]

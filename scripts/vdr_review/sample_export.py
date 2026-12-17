@@ -37,7 +37,7 @@ NM_DEG = 1 / 60                          # one nautical mile in degrees of latit
 
 # Audio inputs: (configure id, Input Type, active, Data Name, positions)
 AUDIO = ((1, "V1", True, "Synthetic VHF 1", ("", "")),
-         (2, "M1/M2", True, "Synthetic bridge microphones", ("Synthetic wheelhouse centre", "Synthetic bridge wing")),
+         (2, "M1/M2", True, "Synthetic bridge microphones", ("Synthetic wheelhouse center", "Synthetic bridge wing")),
          (3, "M3/M4", False, "Synthetic spare microphones", ("", "")))
 # Other inputs listed in the configuration: (category, id, Data Name, Equipment Category)
 INPUTS = (("Serial", 1, "Synthetic GPS", "Serial"), ("Serial", 2, "Synthetic gyro", "Serial"),
@@ -379,7 +379,7 @@ def _offset_nm(lat: float, lon: float, lat0: float, lon0: float) -> tuple[float,
 
 
 def radar_picture(s: float) -> bytes:
-    """North-up PPI, 3 nm range, own ship in the centre."""
+    """North-up PPI, 3 nm range, own ship in the center."""
     c, size, radius, scale = Canvas(480, 480, (6, 10, 16)), 480, 224, 224 / 3
     cx = cy = size / 2
     rng = random.Random(f"radar{s}")
@@ -413,7 +413,7 @@ def ecdis_picture(s: float) -> bytes:
     """A plain north-up chart view of the whole area with the own track and the AIS targets."""
     w, h = 560, 400
     c = Canvas(w, h, (196, 222, 240))
-    lat0, lon0, span = START[0] + 0.0125, START[1] + 0.0063, 0.062   # centre and degrees of longitude across
+    lat0, lon0, span = START[0] + 0.0125, START[1] + 0.0063, 0.062   # center and degrees of longitude across
     sx = w / span
     sy = sx / math.cos(math.radians(lat0))
 
