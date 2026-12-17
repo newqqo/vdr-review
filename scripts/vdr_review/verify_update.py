@@ -225,7 +225,7 @@ def check_online_page(context, html: Path, source: dict, requests: list) -> dict
 
 
 def run(browser, html: Path, bundle: Path, fixture: Path) -> dict:
-    context = browser.new_context(accept_downloads=True, viewport={"width": 1440, "height": 1000})
+    context = browser.new_context(locale="zh-TW", accept_downloads=True, viewport={"width": 1440, "height": 1000})
     context.add_init_script(INIT)
     source, requests, page_errors, console_errors = {}, [], [], []
 
@@ -278,7 +278,7 @@ def main() -> int:
     from playwright.sync_api import sync_playwright
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path=BROWSERS[args.browser], headless=True,
-                                             args=["--mute-audio", "--lang=zh-TW"], timeout=30000)
+                                             args=["--mute-audio"], timeout=30000)
         result["browser_version"] = browser.version
         result["verification"] = run(browser, args.html, bundle, args.fixture)
         browser.close()

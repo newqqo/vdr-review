@@ -215,7 +215,7 @@ def diagnostic(page) -> dict:
 
 
 def open_page(browser, html: Path, synthetic: bool, *, serial: bool = False):
-    context = browser.new_context(accept_downloads=synthetic, viewport={"width": 1440, "height": 1000})
+    context = browser.new_context(locale="zh-TW", accept_downloads=synthetic, viewport={"width": 1440, "height": 1000})
     if serial:
         context.add_init_script("Object.defineProperty(navigator, 'hardwareConcurrency', {value: 2})")
     page = context.new_page()
@@ -545,7 +545,7 @@ def main() -> int:
     from playwright.sync_api import sync_playwright
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path=BROWSERS[args.browser], headless=True,
-                                             args=["--mute-audio", "--lang=zh-TW"], timeout=30000)
+                                             args=["--mute-audio"], timeout=30000)
         result["browser_version"] = browser.version
         if args.only in ("synthetic", "both"):
             # Exercise the entire original serial scenario in addition to the

@@ -89,14 +89,14 @@ def install_probe(page) -> None:
 
 
 def verify_initial_preferences(browser, html: Path) -> list:
-    # A saved choice wins; without one the page follows the browser's languages (the launch pins zh-TW),
+    # A saved choice wins; without one the page follows the browser's languages (zh-TW unless the case sets one),
     # and opening the page does not save a language by itself.
     results = []
     for saved, browser_locale, expected in (("en", None, "en"), ("invalid-language", None, "zh-TW"), (None, None, "zh-TW"),
                                             (None, "en-US", "en"), (None, "ja-JP", "ja"), (None, "zh-HK", "zh-TW"),
                                             (None, "zh-CN", "zh-CN"), (None, "fr-FR", "en"), ("ja", "en-US", "ja"),
                                             ("invalid-language", "de-DE", "en")):
-        context = browser.new_context(**({"locale": browser_locale} if browser_locale else {}))
+        context = browser.new_context(locale=browser_locale or "zh-TW")
         if saved is not None:
             context.add_init_script("if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1'); "
                                     "localStorage.setItem('vdrreview:locale', " + json.dumps(saved) + "); }")
@@ -270,7 +270,7 @@ def main() -> int:
     from playwright.sync_api import sync_playwright
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path=BROWSERS[args.browser], headless=True,
-                                             args=["--mute-audio", "--lang=zh-TW"], timeout=30000)
+                                             args=["--mute-audio"], timeout=30000)
         result["browser_version"] = browser.version
         result["verification"] = run(browser, args.html, args.fixture, out)
         browser.close()

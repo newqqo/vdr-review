@@ -265,7 +265,7 @@ def small_fixes(page, browser, html: Path, folder: Path) -> dict:
     out["seek_keys"] = steps
     seek(page, 30)
     # A fresh browser profile: the incident-time hint, then the empty transcript's starting hint.
-    context = browser.new_context(offline=True, viewport={"width": 1366, "height": 768})
+    context = browser.new_context(locale="zh-TW", offline=True, viewport={"width": 1366, "height": 768})
     try:
         fresh = context.new_page()
         fresh.goto(html.resolve().as_uri())
@@ -471,7 +471,7 @@ def laptop_height(page):
 
 
 def verify(browser, html: Path, folder: Path, out: Path):
-    context = browser.new_context(offline=True, viewport={"width": 1366, "height": 768})
+    context = browser.new_context(locale="zh-TW", offline=True, viewport={"width": 1366, "height": 768})
     errors, network = [], []
     context.on("request", lambda r: network.append(r.url) if r.url.startswith(("http:", "https:")) else None)
     page = context.new_page()
@@ -688,7 +688,7 @@ def main():
         folder = Path(temp) / "SYNTHETIC"
         create_layout_fixture(folder)
         add_screen(folder)
-        browser = api.chromium.launch(executable_path=BROWSERS[args.browser], headless=True, args=["--mute-audio", "--lang=zh-TW"])
+        browser = api.chromium.launch(executable_path=BROWSERS[args.browser], headless=True, args=["--mute-audio"])
         result = verify(browser, args.html, folder, out)
         result.update(ok=True, browser=browser.version)
         browser.close()

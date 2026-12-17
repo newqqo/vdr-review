@@ -622,7 +622,7 @@ def layout(page) -> dict:
 
 
 def open_workbench(browser, html: Path):
-    context = browser.new_context(accept_downloads=False, viewport={"width": 1440, "height": 1000})
+    context = browser.new_context(locale="zh-TW", accept_downloads=False, viewport={"width": 1440, "height": 1000})
     page = context.new_page()
     page.set_default_timeout(60000)
     evidence = {"requests": [], "responses": [], "request_failures": [], "dialogs": [],
@@ -1206,7 +1206,7 @@ def main() -> int:
     from playwright.sync_api import sync_playwright
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path=BROWSERS[args.browser], headless=True,
-                                             args=["--mute-audio", "--lang=zh-TW"], timeout=30000)
+                                             args=["--mute-audio"], timeout=30000)
         result["browser_version"] = browser.version
         if args.cue_click_only:
             result["cue_click"] = run_cue_click(browser, args.html, args.layout_fixture, out)

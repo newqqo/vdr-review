@@ -680,7 +680,7 @@ def main() -> int:
     from playwright.sync_api import sync_playwright
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path=BROWSERS[args.browser], headless=True,
-                                             args=["--mute-audio", "--lang=zh-TW"], timeout=30000)
+                                             args=["--mute-audio"], timeout=30000)
         try:
             if args.real_zip:
                 result = {"real": real(browser, args.html, args.real_zip)}

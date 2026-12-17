@@ -44,7 +44,7 @@ def exercise(browser, html: Path, source: Path) -> None:
     errors, downloads, requests = [], [], []
 
     def open_case():
-        context = browser.new_context(offline=True, viewport={"width": 1440, "height": 1000})
+        context = browser.new_context(locale="zh-TW", offline=True, viewport={"width": 1440, "height": 1000})
         page = context.new_page()
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.on("request", lambda r: requests.append(r.url) if r.url.startswith(("http:", "https:")) else None)
@@ -202,7 +202,7 @@ def main() -> None:
     with tempfile.TemporaryDirectory(prefix="synthetic-integrity-") as temp, sync_playwright() as api:
         fixture = Path(temp)
         create_workbench_fixture(fixture)
-        browser = api.chromium.launch(executable_path=chrome, headless=True, args=["--mute-audio", "--lang=zh-TW"])
+        browser = api.chromium.launch(executable_path=chrome, headless=True, args=["--mute-audio"])
         try:
             exercise(browser, args.html.resolve(), fixture / "navigation")
         finally:
