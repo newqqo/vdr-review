@@ -75,16 +75,19 @@ jobs:
           python -m pip install playwright==1.61.0
           python scripts/vdr_review/verify_integrity.py --html _site/vdr-review.html
 
+      - name: Load the synthetic sample that will be published in Chrome
+        run: python scripts/vdr_review/verify_sample.py --html _site/vdr-review.html --zip _site/vdr-review-sample.zip
+
       - name: Refuse to change files an existing release already published
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir published
           if gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir published 2> /dev/null; then
-            set -- _site/*.zip
-            for f in vdr-review.html version.json vdr-review-colleague.zip; do
+            colleague="$(ls _site/*.zip | grep -v '/vdr-review-sample.zip$')"
+            for f in vdr-review.html version.json vdr-review-colleague.zip vdr-review-sample.zip; do
               built="_site/$f"
-              if [ "$f" = vdr-review-colleague.zip ]; then built="$1"; fi
+              if [ "$f" = vdr-review-colleague.zip ]; then built="$colleague"; fi
               if [ -e "published/$f" ]; then
                 cmp "published/$f" "$built" || { echo "::error::$RELEASE_TAG already published a different $f; release a new version instead"; exit 1; }
               fi
@@ -139,8 +142,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir assets
-          cp site/vdr-review.html site/version.json assets/
-          cp site/*.zip assets/vdr-review-colleague.zip
+          cp site/vdr-review.html site/version.json site/vdr-review-sample.zip assets/
+          colleague="$(ls site/*.zip | grep -v '/vdr-review-sample.zip$')"
+          cp "$colleague" assets/vdr-review-colleague.zip
           if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             # Never overwrite: the build job checked that existing files are unchanged, so add only missing ones.
             existing="$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"

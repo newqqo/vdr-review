@@ -29,7 +29,8 @@ DEFAULT_OUT = ROOT / "output" / "VDR核聽工具.html"
 BUNDLE_HTML = "開啟VDR核聽工具.html"
 PACKAGE_NAME = "VDR核聽工具_同事版.zip"
 SITE_HTML = "vdr-review.html"
-SITE_FILES = {"index.html", SITE_HTML, PACKAGE_NAME, "version.json"}
+SAMPLE_ZIP = "vdr-review-sample.zip"   # the synthetic export to try the tool with (sample_export.py)
+SITE_FILES = {"index.html", SITE_HTML, PACKAGE_NAME, "version.json", SAMPLE_ZIP}
 RELEASE_URL = "https://github.com/{repository}/releases/tag/v{version}"
 GITHUB_REMOTE = re.compile(r"(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)([A-Za-z0-9-]+)/([A-Za-z0-9._-]+?)(?:\.git)?/?")
 REPOSITORY = re.compile(r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+")
@@ -298,6 +299,8 @@ def write_site(site: Path, payload: bytes, info: dict, repo: str) -> dict:
     (site / SITE_HTML).write_bytes(payload)
     write_package(site / PACKAGE_NAME, payload, info["built_at"])
     verify_delivery(site / SITE_HTML, site / PACKAGE_NAME, info, payload)
+    import sample_export  # only the site needs it; the generator reads the ZIP back before returning
+    sample_export.write_zip(site / SAMPLE_ZIP)
     if (site / "index.html").read_bytes() != payload:
         raise ValueError("Pages entry and offline HTML differ")
     manifest = {"version": info["version"], "released": info["built_at"][:10], "html": SITE_HTML,
@@ -311,7 +314,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, help="output HTML path (default: output/VDR核聽工具.html)")
     parser.add_argument("--package", type=Path, help="colleague ZIP path (default: alongside HTML)")
-    parser.add_argument("--site", type=Path, help="write only the Pages directory: HTML, ZIP and version.json")
+    parser.add_argument("--site", type=Path, help="write only the Pages directory: HTML, colleague ZIP, sample ZIP and version.json")
     parser.add_argument("--check-tag", metavar="TAG", help="only check that a release tag matches VERSION, then exit")
     args = parser.parse_args(argv)
     if args.check_tag is not None:

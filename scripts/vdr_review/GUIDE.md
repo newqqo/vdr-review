@@ -2,7 +2,7 @@
 
 [English](GUIDE.en.md)
 
-基本流程見 [README](../../README.zh-TW.md#開始使用)。這裡是核聽、校時、交接與匯出的細節。
+基本流程見 [README](../../README.zh-TW.md#開始使用)。這裡是核聽、校時、交接與匯出的細節。沒有 VDR 檔時，可先用 README 提供的合成範例練習大部分步驟。
 
 ## 調整核聽版面
 

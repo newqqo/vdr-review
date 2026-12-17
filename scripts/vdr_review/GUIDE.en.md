@@ -2,7 +2,7 @@
 
 [繁體中文](GUIDE.md)
 
-For the basic workflow, see the [README](../../README.md#getting-started). This guide covers reviewing, time correction, handover and export in detail.
+For the basic workflow, see the [README](../../README.md#getting-started). This guide covers reviewing, time correction, handover and export in detail. Without a VDR export of your own, you can try most of it on the synthetic sample linked there.
 
 ## Adjusting the review layout
 
