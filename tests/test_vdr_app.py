@@ -1,5 +1,6 @@
 """Source identity and delivery regressions; synthetic data only."""
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -723,7 +724,7 @@ APP_STUBS = """
 const storage=new Map(Object.entries(INITIAL));
 const localStorage={get length(){return storage.size;},key:i=>[...storage.keys()][i]??null,getItem:k=>storage.has(k)?storage.get(k):null,
  setItem:(k,v)=>storage.set(k,String(v)),removeItem:k=>storage.delete(k)};
-const nodes={},$=id=>nodes[id]||(nodes[id]={value:'photo'});
+const nodes={},$=id=>nodes[id]||(nodes[id]={value:'blank'});
 const prompts=[],confirm=m=>{prompts.push(m);return ANSWER;};
 let shown='';const tr=(k,p)=>k+JSON.stringify(p||{}),text=(id,k,p)=>{shown=k+JSON.stringify(p||{});};
 """
@@ -743,14 +744,18 @@ def test_basemap_is_chosen_before_loading_and_remembered():
 const first=$('basemap').value;$('basemap').value='emap';$('basemap').onchange();
 console.log(JSON.stringify({first,stored:storage.get('vdrreview:basemap')}));
 """
-    assert run_app_snippet(code, {"vdrreview:basemap": "blank"}) == {"first": "blank", "stored": "emap"}
-    assert run_app_snippet(code, {"vdrreview:basemap": "elsewhere"})["first"] == "photo"
+    assert run_app_snippet(code, {"vdrreview:basemap": "photo"}) == {"first": "photo", "stored": "emap"}
+    assert run_app_snippet(code, {"vdrreview:basemap": "elsewhere"})["first"] == "blank"
     view = source_of("view_map.js")
     # The map starts on the chosen layer, so "no basemap" never requests a tile, and later changes are kept.
     assert "layers: [BY_KEY[baseKey]]" in view and "rememberBasemap(e.layer === photo" in view
     html = (ROOT / "scripts/vdr_review/src/app.html").read_text(encoding="utf-8")
     loadpane = html[html.index('<section id="loadpane"'):html.index("</section>")]
     assert '<select id="basemap">' in loadpane and 'value="blank"' in loadpane
+    # No basemap unless chosen: the NLSC layers cover Taiwan only and their requests reveal the case area.
+    options = re.findall(r'<option value="(\w+)"( selected)?', loadpane[loadpane.index('<select id="basemap">'):])[:3]
+    assert options == [("blank", " selected"), ("photo", ""), ("emap", "")], options
+    assert ": 'blank', BY_KEY" in view
 
 
 @pytest.mark.skipif(not NODE, reason="node is not installed")

@@ -627,7 +627,7 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
   <button type="button" id="fchartBtn" class="btn2" data-i18n="ui.chooseCharts">選擇海圖 ZIP（SHP）</button><input type="file" id="fchart" accept=".zip" multiple hidden>
   <span class="note" data-i18n="ui.chartNote">例如航道、等深線、助導航設施、沉船的 SHP 版 ZIP。</span>
   <div id="chartsum" class="sum" hidden></div></div></div></div>
- <div class="step"><div class="num">4</div><div><label><span data-i18n="ui.basemap">地圖底圖</span> <select id="basemap"><option value="photo" selected data-i18n="ui.basemapPhoto">國土正射影像</option><option value="emap" data-i18n="ui.basemapEmap">國土電子地圖</option><option value="blank" data-i18n="ui.basemapNone">不載入底圖（不連網）</option></select></label> <span class="note" data-i18n="ui.basemapNote">線上底圖會向國土測繪中心下載案件所在區域的圖磚；敏感案件請選「不載入底圖」。會記住選擇。</span><br>
+ <div class="step"><div class="num">4</div><div><label><span data-i18n="ui.basemap">地圖底圖</span> <select id="basemap"><option value="blank" selected data-i18n="ui.basemapNone">不載入底圖（不連網）</option><option value="photo" data-i18n="ui.basemapPhoto">國土正射影像（只涵蓋臺灣）</option><option value="emap" data-i18n="ui.basemapEmap">國土電子地圖（只涵蓋臺灣）</option></select></label> <span class="note" data-i18n="ui.basemapNote">預設不載入底圖：地圖只畫經緯線，不連網。選國土底圖時，會向國土測繪中心下載案件所在區域的圖磚。會記住選擇。</span><br>
   <button id="loadbtn" class="go" disabled data-i18n="ui.load">開始載入</button> <button id="loadcancel" type="button" hidden data-i18n="ui.cancelLoad">取消載入</button> <span id="loadmsg" class="note"></span><div class="progress"><div id="loadbar"></div></div></div></div>
 </section>
 
