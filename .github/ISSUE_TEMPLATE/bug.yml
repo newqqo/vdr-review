@@ -6,7 +6,7 @@ body:
     attributes:
       value: |
         **這是公開 repo。** 請不要附上真實錄音、VDR 檔、逐字稿、案件檔、AIS 匯出、真實畫面截圖，也不要寫船名、人名、MMSI 或案件日期。請描述格式與現象，或用合成資料重現。
-        **This is a public repository.** Do not attach real recordings, VDR files, transcripts, case files, AIS exports or screenshots of real cases, and do not mention vessel names, people, MMSI numbers or case dates. Describe the format and the behaviour, or reproduce it with synthetic data.
+        **This is a public repository.** Do not attach real recordings, VDR files, transcripts, case files, AIS exports or screenshots of real cases, and do not mention vessel names, people, MMSI numbers or case dates. Describe the format and the behavior, or reproduce it with synthetic data.
   - type: input
     id: version
     attributes:

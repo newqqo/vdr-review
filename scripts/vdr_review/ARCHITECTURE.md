@@ -99,7 +99,7 @@ the build and tests work, and where a new VDR format plugs in. See [GUIDE.md](GU
   never upload anything. It connects only for basemap tiles when the user chooses an NLSC basemap (none by default)
   and when the user checks for updates.
 - Sources are in `src/`, one module per file. `build.py` joins the modules, in a fixed order, into one `<script>` and
-  embeds them with Leaflet and the licence texts into `src/app.html`, without minifying.
+  embeds them with Leaflet and the license texts into `src/app.html`, without minifying.
 - Modules do not `import` each other. Two patterns:
   - Modules that are tested in Node are UMD: exported through `module.exports` when present, otherwise set as a global
     (`VDR`, `DSP`, `VDRViewUtil`).

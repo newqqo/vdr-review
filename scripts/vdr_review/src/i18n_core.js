@@ -197,7 +197,7 @@ const rows=[
  ['stream.indexMismatch','錄音格式或時間與索引不符','Recording format or time does not match the index','録音の形式または時刻がインデックスと一致しません','录音格式或时间与索引不符'],
  ['stream.decoder','G.726 解碼器未就緒','G.726 decoder is not ready','G.726 デコーダーの準備ができていません','G.726 解码器未就绪'],
  ['stream.decodedLength','解碼長度與來源記錄不符：{path}','Decoded length does not match the source record: {path}','デコード長がソースの記録と一致しません：{path}','解码长度与来源记录不符：{path}'],
- ['stream.cancelled','已取消過期的錄音讀取','Outdated audio read cancelled','古い録音読み取りをキャンセルしました','已取消过期的录音读取'],
+ ['stream.cancelled','已取消過期的錄音讀取','Outdated audio read canceled','古い録音読み取りをキャンセルしました','已取消过期的录音读取'],
  ['stream.channel','找不到聲道：{channel}','Channel not found: {channel}','チャンネルが見つかりません：{channel}','找不到声道：{channel}'],
  ['stream.range','單次解碼範圍必須大於0且不超過120秒','Each decoding range must be greater than 0 and no longer than 120 seconds','1回のデコード範囲は0秒より長く、120秒以内にしてください','单次解码范围必须大于0且不超过120秒'],
  ['stream.waveChannel','波形聲道無效','Invalid waveform channel','波形のチャンネルが無効です','波形声道无效'],
@@ -222,7 +222,7 @@ const rows=[
  ['charts.shp','{name} 的 .shp 檔損壞或不完整','{name}: the .shp file is damaged or incomplete','{name} の .shp ファイルが破損しているか不完全です','{name} 的 .shp 文件损坏或不完整'],
  ['charts.dbf','{name} 的 .dbf 屬性表損壞','{name}: the .dbf attribute table is damaged','{name} の .dbf 属性表が破損しています','{name} 的 .dbf 属性表损坏'],
  ['charts.shapeType','{name} 的圖形類型 {type} 不支援','{name}: shape type {type} is not supported','{name} の図形タイプ {type} には対応していません','{name} 的图形类型 {type} 不支持'],
- ['charts.projection','{name} 不是經緯度座標（例如 TWD97 平面座標）；請選 WGS84 經緯度的圖資','{name} is not in longitude/latitude (for example TWD97 grid metres); choose WGS84 longitude/latitude data','{name} は経緯度座標ではありません（例：TWD97 平面座標）。WGS84 経緯度のデータを選んでください','{name} 不是经纬度坐标（例如 TWD97 平面坐标）；请选 WGS84 经纬度的图资'],
+ ['charts.projection','{name} 不是經緯度座標（例如 TWD97 平面座標）；請選 WGS84 經緯度的圖資','{name} is not in longitude/latitude (for example TWD97 grid meters); choose WGS84 longitude/latitude data','{name} は経緯度座標ではありません（例：TWD97 平面座標）。WGS84 経緯度のデータを選んでください','{name} 不是经纬度坐标（例如 TWD97 平面坐标）；请选 WGS84 经纬度的图资'],
  ['charts.tooLarge','{name} 的點數太多，無法在瀏覽器中顯示','{name} has too many points to draw in the browser','{name} は点が多すぎてブラウザーで表示できません','{name} 的点数太多，无法在浏览器中显示']
 ];
 for(const [index,locale] of ['zh-TW','en','ja','zh-CN'].entries()){
