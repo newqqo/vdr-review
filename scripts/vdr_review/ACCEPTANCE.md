@@ -4,6 +4,8 @@ This is a blank acceptance checklist, **not a completed acceptance report**.
 已實作格式、合成測試及機型／實機通過是三件不同的事。不得用這張空表宣稱驗收。
 Do not put completed real-case records, filenames or transcript excerpts in Git.
 
+What each decoder and format has been compared with, and the numbers from the latest re-run, are in the [validation report](VALIDATION.md) (Traditional Chinese, with an English summary).
+
 ## Transcript review and handoff (1.8.0)
 
 - [ ] On a single channel, include a reviewed cue, an unclear cue, a timing flag, a readback flag and an out-of-window cue. Use Next pending cue with a conflicting filter. Check pause, focus, wrap and in-window totals. Confirm that neither cue text nor decisions change. Repeat with a second channel and during IME composition.
