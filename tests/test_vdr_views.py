@@ -1,0 +1,75 @@
+"""Main-screen view modules: shared helpers and how they are registered in the build; synthetic data only."""
+import json
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+SRC = ROOT / "scripts" / "vdr_review" / "src"
+NODE = shutil.which("node")
+sys.path.insert(0, str(ROOT / "scripts" / "vdr_review"))
+import build  # noqa: E402
+
+VIEWS = sorted(p.name for p in SRC.glob("view_*.js")) + ["export_wav.js"]
+
+
+def run_node(code):
+    result = subprocess.run([NODE, "-e", code], capture_output=True, text=True, encoding="utf-8", check=True)
+    return json.loads(result.stdout)
+
+
+@pytest.mark.skipif(not NODE, reason="node is not installed")
+def test_time_lookup_finds_the_last_item_at_or_before_a_time():
+    result = run_node("const U=require(" + json.dumps((SRC / "view_util.js").as_posix()) + r""");
+const list=[{time:10,t:1},{time:20,t:2},{time:20,t:2},{time:30,t:3}];
+const at=ms=>U.lastAtOrBefore(list,ms), byT=ms=>U.lastT(list,ms);
+console.log(JSON.stringify({time:[5,10,15,20,29,30,99].map(at),recv:U.lastAtOrBefore([{recv:5},{recv:7}],6,'recv'),
+ t:[0,1,2,2.5,3,4].map(byT),empty:[U.lastAtOrBefore([],1),U.lastT([],1)]}));
+""")
+    # Equal times resolve to the last of them; nothing before the first item is -1.
+    assert result == {"time": [-1, 0, 0, 2, 2, 3, 3], "recv": 0, "t": [-1, 0, 2, 2, 3, 3], "empty": [-1, -1]}
+
+
+@pytest.mark.skipif(not NODE, reason="node is not installed")
+def test_long_tables_page_by_500_rows_with_translated_step_buttons():
+    result = run_node("const U=require(" + json.dumps((SRC / "view_util.js").as_posix()) + r""");
+const tr=(k,p)=>p?k+':'+p.first+'-'+p.last+'/'+p.count:k, esc=v=>String(v).replace(/</g,'&lt;');
+console.log(JSON.stringify({rows:U.PAGE_ROWS,small:U.pageControls(0,500,tr,esc),first:U.pageControls(0,1201,tr,esc),
+ last:U.pageControls(1000,1201,tr,esc),starts:[[0,1201],[499,1201],[500,1201],[5000,1201],[-3,1201],[7,0]].map(([i,n])=>U.pageStart(i,n))}));
+""")
+    assert result["rows"] == 500 and result["small"] == ""
+    assert 'data-step="-1" disabled>page.prev' in result["first"] and "page.range:1-500/1201" in result["first"]
+    assert 'data-step="1">page.next' in result["first"]
+    assert "page.range:1001-1201/1201" in result["last"] and 'data-step="1" disabled>page.next' in result["last"]
+    assert result["starts"] == [0, 0, 500, 1000, 0, 0]
+
+
+@pytest.mark.skipif(not NODE, reason="node is not installed")
+def test_helpers_and_vessel_rules_are_page_globals_in_the_browser():
+    # Without module.exports (the built page) the same files define globals for the views and app.js.
+    code = "const vm=require('node:vm'),fs=require('node:fs'),box={DSP:{}};vm.createContext(box);\n"
+    for name in ("view_util.js", "view_vessels.js"):
+        code += "vm.runInContext(fs.readFileSync(" + json.dumps((SRC / name).as_posix()) + ",'utf8'),box);\n"
+    code += "console.log(JSON.stringify([Object.keys(box.VDRViewUtil).sort(),Object.keys(box.VDRVesselsView).sort()]));"
+    util, vessels = run_node(code)
+    assert util == ["PAGE_ROWS", "download", "lastAtOrBefore", "lastT", "pageControls", "pageStart"]
+    assert vessels == ["AIS_MODES", "OTHER_MAX_GAP_MS", "aisTrack", "candidateDistance", "create", "windowTrack"]
+
+
+def test_every_view_module_is_built_before_app_and_checked_for_types():
+    modules = build.MAIN_MODULES
+    assert len(VIEWS) >= 12 and "view_util.js" in VIEWS
+    for name in VIEWS:
+        assert modules.index("layout.js") < modules.index(name) < modules.index("app.js"), name
+        source = (SRC / name).read_text(encoding="utf-8")
+        assert source.startswith("// @ts-check\n"), name
+        assert "function create(" in source or name == "view_util.js", name
+    # The clock correction and time zone change while reviewing; views read them through ofs(), ofsBasis() and tz().
+    for name in VIEWS:
+        assert not re.search(r"\b(?:OFS|OFS_BASIS|TZ)\b", (SRC / name).read_text(encoding="utf-8")), name
+    app = (SRC / "app.js").read_text(encoding="utf-8")
+    assert app.index("const view = {") < app.index("VDRVesselsView.create(") < app.index("VDRMapView.create(")

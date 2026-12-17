@@ -29,9 +29,11 @@ module.exports=async function instruments(n,{epoch,section,series,measure,times,
     section('const tr = (key, params)', '\n'),
     section('const sourceLabel = (p)', ';\n')+';',
     section('function queryMs(', 'function navigationLabels('),
+    // view_conning.js and view_ship.js take these from view_util.js and the review context.
+    'const {lastT}=VDRViewUtil,ofs=()=>OFS;',
     section('const CV = S.conning','function conningHTML('),
     section('const alertSteps =','let shipLast ='),
-    section('const shipState = {','async function downloadAudio('),
+    section('const shipState = {','const refreshLanguage ='),
     'return {shipState,offset:v=>{OFS=v}};'
   ].join('\n');
   const model=Function('T0','OFS','ownReports','nav','S',code)(T0,0,ownReports,nav,S);

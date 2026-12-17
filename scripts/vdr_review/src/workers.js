@@ -1,3 +1,4 @@
+// @ts-check
 // MIT. The single-file build supplies blob URLs. A worker has at most one
 // outstanding message, so progress, results and failures all belong to one job.
 (function (root) {

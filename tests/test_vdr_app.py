@@ -13,10 +13,18 @@ NODE = shutil.which("node")
 sys.path.insert(0, str(ROOT / "scripts" / "vdr_review"))
 from build import main  # noqa: E402
 
+SRC = ROOT / "scripts/vdr_review/src"
+VESSELS = (SRC / "view_vessels.js").as_posix()
+
+
+def source_of(name):
+    # The main screen is split into app.js and its view modules (view_*.js, export_wav.js).
+    return (SRC / name).read_text(encoding="utf-8")
+
 
 def test_raw_sentence_search_preserves_unicode_literals_order_context_and_latest_input():
-    source = (ROOT / "scripts/vdr_review/src/app.js").read_text(encoding="utf-8")
-    snippet = source[source.index("  const rawAll = S.raw"):source.index("  // ---- 警報與事件")]
+    source = source_of("view_raw.js")
+    snippet = source[source.index("  const rawAll = S.raw"):source.index("  return { tick: rawTick")]
     code = r"""
 const assert=require('node:assert/strict');
 const V=require('./scripts/vdr_review/src/vdr.js');
@@ -439,10 +447,10 @@ const parseDT=()=>null,fmtDT=String,setWindowFromEvent=()=>{};
 
 
 def test_csv_track_daily_overlays_keep_original_day_keys_order_and_all_positions():
-    app = (ROOT / "scripts/vdr_review/src/app.js").read_text(encoding="utf-8")
-    group = app[app.index("    const byDay = {}"):app.index("    const winDay = fmtDT(")]
-    sort = app[app.index("Object.entries(byDay)"):].split(") {", 1)[0]
-    code = "const pad=n=>String(n).padStart(2,'0');let TZ;\n" + app[app.index("function fmtDT(ms)"):app.index("function parseDT(")]
+    app, view = source_of("app.js"), source_of("view_map.js")
+    group = view[view.index("    const byDay = {}"):view.index("    const winDay = fmtDT(")]
+    sort = view[view.index("Object.entries(byDay)"):].split(") {", 1)[0]
+    code = "const pad=n=>String(n).padStart(2,'0');let TZ;const tz=()=>TZ;\n" + app[app.index("function fmtDT(ms)"):app.index("function parseDT(")]
     code += """
 const assert=require('node:assert/strict'),ownM='track';
 const dates=[Date.UTC(100,0,1),Date.UTC(999,11,31),0,Date.UTC(2000,1,29),Date.UTC(9999,11,31)];
@@ -463,10 +471,7 @@ console.log('ok');
 
 @pytest.mark.skipif(not NODE, reason="node is not installed")
 def test_ais_source_choice_keeps_vdr_and_gatehouse_tracks_apart():
-    source = (ROOT / "scripts/vdr_review/src/app.js").read_text(encoding="utf-8")
-    start = source.index("function aisTrack(")
-    end = source.index(chr(10) + "}" + chr(10), start) + 3
-    code = source[start:end] + """
+    code = "const {aisTrack}=require(" + json.dumps(VESSELS) + ");" + """
 const v=[[0,1,1]],g=[[5,2,2]],sources={vdr:{'1':v,'2':v},gatehouse:{'1':g,'3':g}};
 const pick=(m,mode)=>{const t=aisTrack(sources,m,mode);return t===v?'vdr':t===g?'gatehouse':t;};
 console.log(JSON.stringify(Object.fromEntries(['1','2','3','4'].map(m=>[m,['vdr-first','vdr','gatehouse'].map(mode=>pick(m,mode))]))));
@@ -476,20 +481,18 @@ console.log(JSON.stringify(Object.fromEntries(['1','2','3','4'].map(m=>[m,['vdr-
     assert json.loads(proc.stdout) == {
         "1": ["vdr", "vdr", "gatehouse"], "2": ["vdr", "vdr", None],
         "3": ["gatehouse", None, "gatehouse"], "4": [None, None, None]}
-    main = source[source.index("async function startMain("):]
-    assert ".concat(inWin)" not in main and "aisTrack(aisSources" in main
-    assert "ais_source: $('aisSource').value" in main
+    vessels, app = source_of("view_vessels.js"), source_of("app.js")
+    assert ".concat(inWin)" not in vessels and "aisTrack(aisSources" in vessels
+    assert "ais_source: $('aisSource').value" in app[app.index("async function startMain("):]
 
 
 
 @pytest.mark.skipif(not NODE, reason="node is not installed")
 def test_other_vessel_track_keeps_the_report_on_each_side_of_the_window_for_interpolation():
     # Clipping to the window left the first and last seconds without a hull distance.
-    source = (ROOT / "scripts/vdr_review/src/app.js").read_text(encoding="utf-8")
-    start = source.index("const OTHER_MAX_GAP_MS")
-    end = source.index(chr(10) + "}" + chr(10), source.index("function windowTrack(")) + 3
+    source = source_of("app.js")
     dsp = (ROOT / "scripts/vdr_review/src/dsp.js").as_posix()
-    code = "const DSP=require(" + json.dumps(dsp) + ");\n" + source[start:end] + """
+    code = "const DSP=require(" + json.dumps(dsp) + "),{OTHER_MAX_GAP_MS,windowTrack}=require(" + json.dumps(VESSELS) + ");\n" + """
 const W0=100000,W1=W0+600000,track=[];for(let t=W0-65000;t<=W1+65000;t+=10000)track.push([t,22+t/1e9,120,0,0,0]);
 const kept=windowTrack(track,W0,W1),edge=t=>!!DSP.interp(kept,t,OTHER_MAX_GAP_MS);
 const sparse=[[W0-120000,22,120],[W0+5000,22,120],[W1+200000,22,120]];
@@ -509,9 +512,9 @@ console.log(JSON.stringify({first:kept[0][0]-W0,last:kept.at(-1)[0]-W1,start:edg
 
 
 def test_screen_summaries_use_input_order_even_if_image_times_cross():
-    source = (ROOT / "scripts/vdr_review/src/app.js").read_text(encoding="utf-8")
-    prepare = source[source.index("const screenFrameInfo ="):source.index("const jrcSubject =")]
-    sort = source[source.index("const screenUnits = sc"):source.index("const usedMember =")]
+    events, streams = source_of("view_events.js"), source_of("view_streams.js")
+    prepare = events[events.index("const screenFrameInfo ="):events.index("const jrcSubject =")]
+    sort = streams[streams.index("const screenUnits = sc"):streams.index("const usedMember =")]
     code = """
 function summary(sc){
  const S={screens:sc};
@@ -526,10 +529,8 @@ console.log(JSON.stringify([summary(null),summary({frames})]));
 
 
 def test_ais_groups_preserve_open_time_bounds_and_exact_distances_across_the_dateline():
-    source = (ROOT / "scripts/vdr_review/src/app.js").read_text(encoding="utf-8")
     dsp = (ROOT / "scripts/vdr_review/src/dsp.js").as_posix()
-    code = "const DSP=require(" + json.dumps(dsp) + ");\n" + source[source.index("function candidateDistance("):
-                                                               source.index("// Times without a zone")] + """
+    code = "const DSP=require(" + json.dumps(dsp) + "),{candidateDistance}=require(" + json.dumps(VESSELS) + ");\n" + """
 const assert=require('node:assert/strict');
 const scale=111320;
 for(const time of [-30000,-29999.999,0,29999.999,30000]){
@@ -561,16 +562,16 @@ for (const step of [1e-170,1e-70,0.001,0.015,0.024]){
 
 
 def test_target_changes_reuse_own_positions_with_gaps_only_in_the_same_time_window():
-    source = (ROOT / "scripts/vdr_review/src/app.js").read_text(encoding="utf-8")
+    source = source_of("view_vessels.js")
     dsp = (ROOT / "scripts/vdr_review/src/dsp.js").as_posix()
     part = source[source.index("  let H = [],"):source.index("  function renderSetSummary(")]
     code = "const DSP=require(" + json.dumps(dsp) + ");\n" + """
 const assert=require('node:assert/strict'),T0=0,DUR=20,MLON=111320,MLAT=111132,OTHER_MAX_GAP_MS=60000;
-let OFS=0,lastGhostKey='',calls=0,summary;
+let OFS=0,calls=0,summary;const ofs=()=>OFS;
 const own=[[0,1,179.999],[2000,1,179.999],[18000,1,179.999],[21000,1,179.999]];
 function ownHdgAt(t){calls++;return t===1?null:90}
 const fixed={checked:false},$=k=>k==='fixed'?fixed:{value:4};
-function drawOtherStatic(){}function tick(){}function renderSetSummary(od,td,mn){summary=mn}
+function afterModel(){}function renderSetSummary(od,td,mn){summary=mn}
 """ + part + """
 recalc();assert.equal(closestHull,null);assert.equal(calls,21);
 assert.deepEqual(H.map(row=>row[0]),[0,2,18,19,20]);
@@ -744,9 +745,9 @@ console.log(JSON.stringify({first,stored:storage.get('vdrreview:basemap')}));
 """
     assert run_app_snippet(code, {"vdrreview:basemap": "blank"}) == {"first": "blank", "stored": "emap"}
     assert run_app_snippet(code, {"vdrreview:basemap": "elsewhere"})["first"] == "photo"
-    main = source[source.index("async function startMain("):]
+    view = source_of("view_map.js")
     # The map starts on the chosen layer, so "no basemap" never requests a tile, and later changes are kept.
-    assert "layers: [BY_KEY[baseKey]]" in main and "rememberBasemap(e.layer === photo" in main
+    assert "layers: [BY_KEY[baseKey]]" in view and "rememberBasemap(e.layer === photo" in view
     html = (ROOT / "scripts/vdr_review/src/app.html").read_text(encoding="utf-8")
     loadpane = html[html.index('<section id="loadpane"'):html.index("</section>")]
     assert '<select id="basemap">' in loadpane and 'value="blank"' in loadpane
@@ -849,7 +850,7 @@ console.log(JSON.stringify({good:validScreenEntry(good),bad:bad.map(validScreenE
     assert result["good"] is True and result["bad"] == [False] * 7
     # VDO only an hour before the window must not replace GPS that covers it.
     assert result["hourBefore"] == "gps" and result["near"] == "ais" and result["noGps"] == "ais"
-    assert "digitalRows = allRows.filter(r => r.time >= start && r.time <= end);" in source
+    assert "digitalRows = allRows.filter(r => r.time >= start && r.time <= end);" in source_of("view_digital.js")
 
 
 @pytest.mark.skipif(not NODE, reason="node is not installed")
@@ -1027,7 +1028,7 @@ const VDRLocal={
 
 
 def test_screen_seek_never_waits_on_or_reuses_an_obsolete_read_or_image_callback():
-    source = (ROOT / "scripts/vdr_review/src/app.js").read_text(encoding="utf-8")
+    source = source_of("view_radar.js")
     part = source[source.index("// Cache blobs rather than display URLs."):source.index("  function setRadarClock(")]
     code = r"""
 const assert=require('node:assert/strict');

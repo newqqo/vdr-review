@@ -5,6 +5,8 @@ __pycache__/
 .pytest_cache/
 output/
 _site/
+# TypeScript for check_types.js, if installed into the checkout
+node_modules/
 
 # Local notes and handoff (never public)
 *.local.md

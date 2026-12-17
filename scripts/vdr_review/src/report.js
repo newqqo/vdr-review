@@ -1,5 +1,6 @@
+// @ts-check
 // A local review sheet. No scripts, embedded media, links or network resources.
-(function (root) {
+(function (/** @type {any} */ root) {
 'use strict';
 const I = typeof module !== 'undefined' && module.exports ? require('./i18n_ui.js') : root.VDRI18n;
 const messages = {

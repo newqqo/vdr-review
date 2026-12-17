@@ -114,6 +114,15 @@ def test_ci_checks_public_content_then_builds_and_tests_with_minimal_dependencie
     assert "verify_longform.py" not in workflow and "deploy-pages" not in workflow
 
 
+def test_ci_type_checks_with_one_pinned_typescript_that_is_never_saved():
+    workflow = (ROOT / ".github/workflows/vdr-ci.yml").read_text(encoding="utf-8")
+    install = re.findall(r"npm install .*", workflow)
+    assert len(install) == 1 and "--no-save" in install[0] and "--no-package-lock" in install[0] and "--ignore-scripts" in install[0]
+    assert re.findall(r"typescript@\S+", workflow) == ["typescript@6.0.3"]
+    assert workflow.index("check_public.py") < workflow.index("npm install") < workflow.index("check_types.js") < workflow.index("build.py --out")
+    assert workflow.count("check_types.js") == 1
+
+
 def release_workflow():
     workflow = (ROOT / ".github/workflows/vdr-release.yml").read_text(encoding="utf-8")
     head, _, body = workflow.partition("\njobs:\n")

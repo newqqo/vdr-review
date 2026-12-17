@@ -13,7 +13,7 @@ pytestmark = pytest.mark.skipif(not NODE, reason="node is not installed")
 
 
 def run_export(duration, rate=8000, enhanced=True, silent=False):
-    app = (SRC / "app.js").read_text(encoding="utf-8")
+    app = (SRC / "export_wav.js").read_text(encoding="utf-8")
     start = app.index("  let exportBusy = false;")
     end = app.index("  async function bundleEntries(", start)
     script = r"""
@@ -29,9 +29,10 @@ const VDRProject=require(SRC+'/project.js');
 const buttons={}, $=id=>buttons[id]||(buttons[id]={disabled:false});
 let pauses=0,destroyed=0,read=[];
 const clearArchive=()=>{},au={pause(){pauses++}},text=()=>{},decodeChannel=()=>{throw Error('Unexpected decoder')};
-const uiError=key=>new Error(key),NAME='SYNTHETIC',BUILD_INFO='synthetic-test',TZ=0,OFS=0,OFS_BASIS='';
+const uiError=key=>new Error(key),NAME='SYNTHETIC',BUILD_INFO='synthetic-test',tz=()=>0,ofs=()=>0,ofsBasis=()=>'';
 const S={identity:'a'.repeat(64),cls:{audio:{A1:[]}},cover:[sourceStart,sourceStart+duration*1000]};
-let exportHistory=[];const saveExtra=()=>{},fmtDT=t=>new Date(t).toISOString();
+let history=[];const exportHistory=()=>history,setExportHistory=list=>{history=list;};
+const saveExtra=()=>{},fmtDT=t=>new Date(t).toISOString();
 const manifest=()=>({recording_id:S.identity});
 const VDRStream={createStore(){return {
  channels:{A1:{rate,sources:[],decoder:[],qa:{gaps:[],overlaps:[],bad:[],indexedOnly:false,pending_records:0}}},
@@ -81,7 +82,7 @@ function replay(processing){
   console.log(JSON.stringify({alignment,receipt,oldSha256:sha(old),actualSha256:sha(actual),
    replaySha256:sha(replayWav),bytes:actual.length,wavSamples:actual.readUInt32LE(40)/2,
    originalUnchanged:originalHash===sha(Buffer.from(source.buffer)),read,pauses,destroyed,
-   historyProcessing:exportHistory[0].processing,buttons: Object.values(buttons).map(b=>b.disabled)}));
+   historyProcessing:history[0].processing,buttons: Object.values(buttons).map(b=>b.disabled)}));
  }catch(error){console.log(JSON.stringify({error:error.message,pauses,destroyed,read,
   originalUnchanged:originalHash===sha(Buffer.from(source.buffer))}));}
 })();
