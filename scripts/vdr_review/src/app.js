@@ -19,6 +19,10 @@ const language = $('uiLanguage'), locales = ['zh-TW', 'en', 'ja', 'zh-CN'];
 function applyLanguage() {
   VDRI18n.apply(document);
   document.title = VDRI18n.t('app.title');
+  // The user guide exists in Chinese and English: Chinese for both Chinese interfaces, English otherwise.
+  const guide = $('aboutGuide');
+  const guideHref = guide?.getAttribute('href');
+  if (guideHref) guide.setAttribute('href', guideHref.replace(/GUIDE(?:\.en)?\.md$/, VDRI18n.getLocale().startsWith('zh') ? 'GUIDE.md' : 'GUIDE.en.md'));
   document.documentElement.lang = { 'zh-TW': 'zh-Hant', en: 'en', ja: 'ja', 'zh-CN': 'zh-Hans' }[VDRI18n.getLocale()] || 'zh-Hant';
   if (language) language.value = VDRI18n.getLocale();
   for (const [id, render] of htmlBindings) {
