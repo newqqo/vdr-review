@@ -21,7 +21,6 @@ function applyLanguage() {
   document.title = VDRI18n.t('app.title');
   document.documentElement.lang = { 'zh-TW': 'zh-Hant', en: 'en', ja: 'ja', 'zh-CN': 'zh-Hans' }[VDRI18n.getLocale()] || 'zh-Hant';
   if (language) language.value = VDRI18n.getLocale();
-  try { localStorage.setItem('vdrreview:locale', VDRI18n.getLocale()); } catch (_) { /* preferences may be unavailable */ }
   for (const [id, render] of htmlBindings) {
     const node = $(id), opened = [...node.querySelectorAll('details')].map(details => details.open);
     node.innerHTML = render(); [...node.querySelectorAll('details')].forEach((details, i) => { details.open = opened[i] || false; });
@@ -29,10 +28,16 @@ function applyLanguage() {
   for (const refresh of languageRefresh) refresh();
 }
 VDRI18n.onChange(applyLanguage);
-let savedLocale = 'zh-TW';
-try { const saved = localStorage.getItem('vdrreview:locale'); if (locales.includes(saved)) savedLocale = saved; } catch (_) { /* use default */ }
-VDRI18n.setLocale(savedLocale); applyLanguage();
-if (language) language.onchange = () => { if (locales.includes(language.value)) VDRI18n.setLocale(language.value); };
+// A language the user picked is kept in this browser. Until then the page follows the browser's languages.
+let savedLocale = null;
+try { const saved = localStorage.getItem('vdrreview:locale'); if (locales.includes(saved)) savedLocale = saved; } catch (_) { /* follow the browser */ }
+const browserLanguages = typeof navigator === 'undefined' ? [] : navigator.languages?.length ? [...navigator.languages] : [navigator.language];
+VDRI18n.setLocale(savedLocale || VDRI18n.browserLocale(browserLanguages)); applyLanguage();
+if (language) language.onchange = () => {
+  if (!locales.includes(language.value)) return;
+  VDRI18n.setLocale(language.value);
+  try { localStorage.setItem('vdrreview:locale', language.value); } catch (_) { /* preferences may be unavailable */ }
+};
 $('sourceNotice').hidden = true;
 // Lightweight sheets never replace the focused editing nodes underneath.
 const sheets = [...document.querySelectorAll('#about, .edfoot > details')];

@@ -44,7 +44,7 @@ def exercise(browser, html: Path, source: Path) -> None:
     errors, downloads, requests = [], [], []
 
     def open_case():
-        context = browser.new_context(offline=True, viewport={"width": 1440, "height": 1000})
+        context = browser.new_context(locale="zh-TW", offline=True, viewport={"width": 1440, "height": 1000})
         page = context.new_page()
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.on("request", lambda r: requests.append(r.url) if r.url.startswith(("http:", "https:")) else None)

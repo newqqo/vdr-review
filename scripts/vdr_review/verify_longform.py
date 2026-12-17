@@ -215,7 +215,7 @@ def diagnostic(page) -> dict:
 
 
 def open_page(browser, html: Path, synthetic: bool, *, serial: bool = False):
-    context = browser.new_context(accept_downloads=synthetic, viewport={"width": 1440, "height": 1000})
+    context = browser.new_context(locale="zh-TW", accept_downloads=synthetic, viewport={"width": 1440, "height": 1000})
     if serial:
         context.add_init_script("Object.defineProperty(navigator, 'hardwareConcurrency', {value: 2})")
     page = context.new_page()

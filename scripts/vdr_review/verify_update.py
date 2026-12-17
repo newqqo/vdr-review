@@ -225,7 +225,7 @@ def check_online_page(context, html: Path, source: dict, requests: list) -> dict
 
 
 def run(browser, html: Path, bundle: Path, fixture: Path) -> dict:
-    context = browser.new_context(accept_downloads=True, viewport={"width": 1440, "height": 1000})
+    context = browser.new_context(locale="zh-TW", accept_downloads=True, viewport={"width": 1440, "height": 1000})
     context.add_init_script(INIT)
     source, requests, page_errors, console_errors = {}, [], [], []
 

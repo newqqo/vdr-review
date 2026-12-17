@@ -622,7 +622,7 @@ def layout(page) -> dict:
 
 
 def open_workbench(browser, html: Path):
-    context = browser.new_context(accept_downloads=False, viewport={"width": 1440, "height": 1000})
+    context = browser.new_context(locale="zh-TW", accept_downloads=False, viewport={"width": 1440, "height": 1000})
     page = context.new_page()
     page.set_default_timeout(60000)
     evidence = {"requests": [], "responses": [], "request_failures": [], "dialogs": [],
