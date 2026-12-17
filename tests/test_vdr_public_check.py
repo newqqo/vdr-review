@@ -24,7 +24,8 @@ def rules(findings):
 
 @pytest.mark.parametrize("name", [
     "README.md", "LICENSE", ".github/workflows/vdr-ci.yml", "scripts/vdr_review/build.py", "scripts/vdr_review/VERSION",
-    "scripts/vdr_review/src/app.js", "scripts/vdr_review/vendor/leaflet/leaflet.js", "tests/test_vdr_app.py"])
+    "scripts/vdr_review/src/app.js", "scripts/vdr_review/vendor/leaflet/leaflet.js", "tests/test_vdr_app.py",
+    "scripts/vdr_review/check_types.js", "scripts/vdr_review/types/globals.d.ts", "scripts/vdr_review/ARCHITECTURE.md"])
 def test_allowlist_accepts_tool_source(name):
     assert CHECK.is_allowed(name)
 
@@ -32,7 +33,8 @@ def test_allowlist_accepts_tool_source(name):
 @pytest.mark.parametrize("name", [
     "local/sensitive_patterns.txt", "HANDOFF.local.md", "output/VDR.html", "data/case.json",
     "scripts/vdr_review/src/cases/a.js", "tests/fixtures/test_vdr_x.py", "tests/conftest.py",
-    "scripts/vdr_review/vendor/leaflet/extra.js", "sample.wav"])
+    "scripts/vdr_review/vendor/leaflet/extra.js", "sample.wav",
+    "node_modules/typescript/lib/typescript.js", "scripts/vdr_review/types/extra.js", "scripts/vdr_review/other.js"])
 def test_allowlist_rejects_case_output_local_and_nested_files(name):
     assert not CHECK.is_allowed(name)
 

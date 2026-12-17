@@ -1,3 +1,4 @@
+// @ts-check
 // SPDX-License-Identifier: MIT
 // Group recorder files before the format-specific run offset is applied.
 (function (root) {

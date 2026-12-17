@@ -1,13 +1,14 @@
+// @ts-check
 // 海圖圖層：讀取使用者自選的 Shapefile ZIP（.shp＋.dbf，經緯度座標），在本機轉成地圖上的點、線、面。
 // 圖資只在這台電腦讀取，不放進工具、不上傳；僅供參考，不是航行用海圖。
-(function (root) {
+(function (/** @type {any} */ root) {
   'use strict';
   const node = typeof module !== 'undefined' && module.exports;
   const I18N = node ? require('./i18n_core.js') : root.VDRI18n;
   const ZIP = node ? require('./gatehouse.js') : root.AISCSV;
   const ui = (key, params) => I18N.t('core.' + key, params);
   function coreError(key, params = {}) {
-    const error = new Error(ui(key, params));
+    const error = /** @type {Error & { i18nKey?: string, i18nParams?: object }} */ (new Error(ui(key, params)));
     error.i18nKey = 'core.' + key; error.i18nParams = { ...params };
     return error;
   }

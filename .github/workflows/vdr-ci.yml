@@ -42,6 +42,12 @@ jobs:
       - name: Check that only allowlisted, case-free files are published
         run: python scripts/vdr_review/check_public.py
 
+      # Exactly this TypeScript, installed outside the checkout and never saved to a manifest or lock file.
+      - name: Type-check the modules that opt in with // @ts-check
+        run: |
+          npm install --prefix "${{ runner.temp }}/typescript" --no-save --no-package-lock typescript@6.0.3
+          VDR_TYPESCRIPT="${{ runner.temp }}/typescript/node_modules/typescript" node scripts/vdr_review/check_types.js --list
+
       - name: Build
         run: python scripts/vdr_review/build.py --out output/VDR-review.html --package output/VDR-review.zip
 

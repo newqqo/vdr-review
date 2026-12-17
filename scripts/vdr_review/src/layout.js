@@ -1,3 +1,4 @@
+// @ts-check
 // Layout owns only view preferences. It never reads the recording, editor state or project.
 const VDRLayout = (() => {
   'use strict';
@@ -240,7 +241,7 @@ const VDRLayout = (() => {
         if ($(id).resetDefault) $(id).resetDefault();
         else if ($(id).checked) { $(id).checked = false; $(id).onchange(); }
       }
-      for (const d of document.querySelectorAll('.edfoot details, #about')) d.open = false;
+      for (const d of /** @type {NodeListOf<HTMLDetailsElement>} */ (document.querySelectorAll('.edfoot details, #about'))) d.open = false;
       restore();
       try { localStorage.removeItem(KEY); notice('restored'); } catch { notice('noStore'); }
     };

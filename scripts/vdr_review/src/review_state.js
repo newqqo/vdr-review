@@ -1,5 +1,6 @@
+// @ts-check
 // 可測試的時間、字幕視窗與舊暫存選擇規則；不讀寫瀏覽器或案件資料。
-(function(root){
+(function(/** @type {any} */ root){
 'use strict';
 function parseDateTime(s,tz){
  const m=/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})[ T](\d{1,2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?$/.exec(String(s).trim());
