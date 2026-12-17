@@ -25,7 +25,7 @@ def rules(findings):
 @pytest.mark.parametrize("name", [
     "README.md", "README.zh-TW.md", "scripts/vdr_review/GUIDE.en.md", "LICENSE", ".github/workflows/vdr-ci.yml", "scripts/vdr_review/build.py", "scripts/vdr_review/VERSION",
     "scripts/vdr_review/src/app.js", "scripts/vdr_review/vendor/leaflet/leaflet.js", "tests/test_vdr_app.py",
-    "scripts/vdr_review/check_types.js", "scripts/vdr_review/types/globals.d.ts", "scripts/vdr_review/ARCHITECTURE.md"])
+    "scripts/vdr_review/check_types.js", "scripts/vdr_review/types/globals.d.ts", "scripts/vdr_review/ARCHITECTURE.md", "docs/vdr-review.png"])
 def test_allowlist_accepts_tool_source(name):
     assert CHECK.is_allowed(name)
 
@@ -34,7 +34,7 @@ def test_allowlist_accepts_tool_source(name):
     "local/sensitive_patterns.txt", "HANDOFF.local.md", "output/VDR.html", "data/case.json",
     "scripts/vdr_review/src/cases/a.js", "tests/fixtures/test_vdr_x.py", "tests/conftest.py",
     "scripts/vdr_review/vendor/leaflet/extra.js", "sample.wav",
-    "node_modules/typescript/lib/typescript.js", "scripts/vdr_review/types/extra.js", "scripts/vdr_review/other.js"])
+    "node_modules/typescript/lib/typescript.js", "scripts/vdr_review/types/extra.js", "scripts/vdr_review/other.js", "screenshot.png", "docs/case/a.png", "docs/a.jpg"])
 def test_allowlist_rejects_case_output_local_and_nested_files(name):
     assert not CHECK.is_allowed(name)
 
@@ -102,3 +102,29 @@ def test_main_fails_on_findings_and_reports_scope(tmp_path, monkeypatch, capsys)
     assert "2 files checked, 1 local patterns, 2 findings" in out
     with pytest.raises(SystemExit):
         CHECK.main(["--root", str(root), "--patterns", str(tmp_path / "missing.txt")])
+
+
+def png(*chunks):
+    import struct
+    import zlib
+    body = b"".join(struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data)) for kind, data in chunks)
+    return b"\x89PNG\r\n\x1a\n" + body
+
+
+PIXELS = (b"IHDR", bytes(13)), (b"IDAT", b"\x78\x9c\x03\x00\x00\x00\x00\x01"), (b"IEND", b"")
+
+
+def test_readme_pictures_must_be_png_with_pixel_data_only(tmp_path):
+    files = {"docs/clean.png": png(PIXELS[0], (b"sRGB", b"\0"), *PIXELS[1:]),
+             "docs/text.png": png(PIXELS[0], (b"tEXt", b"Comment\0C:/" + b"Users/someone"), *PIXELS[1:]),
+             "docs/exif.png": png(PIXELS[0], (b"eXIf", b"MM"), *PIXELS[1:]),
+             "docs/fake.png": b"GIF89a",
+             "docs/tail.png": png(*PIXELS) + b"extra",
+             "docs/cut.png": png(*PIXELS)[:-8]}
+    root = tree(tmp_path, files)
+    assert rules(CHECK.check(root, files)) == [
+        ("docs/text.png", None, "PNG chunk tEXt may carry text or metadata"),
+        ("docs/exif.png", None, "PNG chunk eXIf may carry text or metadata"),
+        ("docs/fake.png", None, "not a PNG image"),
+        ("docs/tail.png", None, "data after the end of the PNG"),
+        ("docs/cut.png", None, "truncated PNG")]

@@ -73,6 +73,7 @@ English version below.
 - `verify_*.py`、`smoke_browser.py`：用 Playwright 開 Chrome／Edge 的瀏覽器檢查（各格式用 `*_fixture.py` 產生的合成資料夾），只在本機選擇性執行；CI 與發版跑 `verify_integrity.py` 與 `verify_sample.py`（載入 `sample_export.py` 產生、隨發版附上的合成範例）。
 - `node scripts/vdr_review/check_types.js`：用 TypeScript 編譯器檢查開頭寫了 `// @ts-check` 的模組（目前是畫面模組、`export_wav.js`、`alignment.js`、`charts.js`、`layout.js`、`report.js`、`review_state.js` 與 `workers.js`），不輸出檔案。TypeScript 由環境變數 `VDR_TYPESCRIPT`（套件資料夾）或 `require.resolve('typescript')` 取得；CI 以 `npm install --no-save --no-package-lock typescript@6.0.3` 安裝。其他模組的全域名稱宣告在 `types/globals.d.ts`。
 - `check_public.py`：公開內容檢查（白名單與敏感字樣），見 README。
+- `readme_screenshot.py`：用合成範例產生 README 的畫面 `docs/vdr-review.png`。
 
 ## 新增一種 VDR 格式
 
@@ -171,7 +172,8 @@ Views are created in the same order as before the split, so event listeners are 
   `test_vdr_benchmark.py` runs the built page in a minimal Node DOM, so check that a browser API exists before using it.
 - `verify_*.py` and `smoke_browser.py` are opt-in Playwright checks in Chrome/Edge on synthetic folders from the
   `*_fixture.py` scripts; CI and releases run `verify_integrity.py` and `verify_sample.py`, which loads the synthetic
-  sample that `sample_export.py` writes and every release attaches.
+  sample that `sample_export.py` writes and every release attaches. `readme_screenshot.py` makes the README picture
+  (`docs/vdr-review.png`) from the same sample.
 - `node scripts/vdr_review/check_types.js` type-checks the modules that start with `// @ts-check` (so far the views,
   `export_wav.js`, `alignment.js`, `charts.js`, `layout.js`, `report.js`, `review_state.js` and `workers.js`) with the TypeScript compiler API, writing nothing. TypeScript comes from `VDR_TYPESCRIPT` (a
   package folder) or `require.resolve('typescript')`; CI installs `typescript@6.0.3` with npm `--no-save`. Globals of

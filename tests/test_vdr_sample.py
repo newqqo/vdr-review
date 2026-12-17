@@ -129,3 +129,13 @@ def test_the_zip_is_small_explains_itself_and_has_the_same_bytes_in_another_proc
         assert {i.date_time for i in archive.infolist()} == {(2030, 1, 1, 0, 0, 0)} and {i.create_system for i in archive.infolist()} == {3}
         readme = archive.read(names[0]).decode("utf-8-sig")
     assert "SYNTHETIC_SAMPLE_FURUNO" in readme and "not a recording from any real VDR" in readme and "不是任何真實 VDR 的紀錄" in readme
+
+
+def test_readme_picture_is_a_small_png_of_the_tool_that_both_readmes_show():
+    data = (ROOT / "docs" / "vdr-review.png").read_bytes()
+    assert data[:8] == b"\x89PNG\r\n\x1a\n" and len(data) <= 1024 * 1024
+    assert struct.unpack(">II", data[16:24]) == (1440, 1000)
+    for readme in ("README.md", "README.zh-TW.md"):
+        assert "](docs/vdr-review.png)" in (ROOT / readme).read_text(encoding="utf-8"), readme
+    script = (ROOT / "scripts/vdr_review/readme_screenshot.py").read_text(encoding="utf-8")
+    assert "sample_export" in script and "write_folder" in script, "the picture is made from the synthetic sample"

@@ -2,7 +2,8 @@
 
 Each tracked (or addable untracked) file must match the public allowlist, be
 UTF-8 text of modest size, and contain no local paths, personal e-mail
-addresses or credentials. Case-specific terms such as vessel or person names,
+addresses or credentials. The only binary files allowed are the README
+pictures under docs/: PNG with pixel data only, no text or metadata chunks. Case-specific terms such as vessel or person names,
 MMSI, dates and internal system names must never be written into this public
 script: list them, one case-insensitive regular expression per line, in the
 untracked local/sensitive_patterns.txt. This checks the working tree, not
@@ -14,6 +15,7 @@ import argparse
 import fnmatch
 from pathlib import Path
 import re
+import struct
 import subprocess
 import sys
 from typing import Iterable, NamedTuple, Sequence
@@ -39,7 +41,13 @@ ALLOWED = (
     "scripts/vdr_review/vendor/leaflet/leaflet.js",
     "tests/test_vdr_*.py", "tests/g7221_encoder.js",
     "tests/fixtures/h264_*.h264.b64", "tests/fixtures/h264_jm92_md5.json",
+    "docs/*.png",
 )
+# Pictures made from synthetic data by readme_screenshot.py. Text and metadata chunks could carry
+# anything (a path, a name, a date), so only the chunks that describe pixels are allowed.
+IMAGES = ("docs/*.png",)
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+PNG_CHUNKS = frozenset({b"IHDR", b"PLTE", b"IDAT", b"IEND", b"tRNS", b"sRGB", b"gAMA", b"cHRM", b"pHYs"})
 RULES = (
     ("local path", re.compile(r"(?i)\b[a-z]:[\\/]+(?:users|documents and settings)[\\/]|(?<![\w.])/(?:Users|home)/[^/\s'\"]+/")),
     ("e-mail address", re.compile(r"[\w.%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")),
@@ -65,6 +73,21 @@ def is_allowed(path: str) -> bool:
     # fnmatch's "*" also matches "/"; equal depth keeps every "*" inside one segment.
     return any(path.count("/") == pattern.count("/") and fnmatch.fnmatchcase(path, pattern)
                for pattern in ALLOWED)
+
+
+def png_problem(data: bytes) -> str | None:
+    """Return why a README picture is not allowed, or None."""
+    if not data.startswith(PNG_SIGNATURE):
+        return "not a PNG image"
+    pos = len(PNG_SIGNATURE)
+    while pos + 8 <= len(data):
+        length, kind = struct.unpack(">I4s", data[pos:pos + 8])
+        if kind not in PNG_CHUNKS:
+            return "PNG chunk " + kind.decode("latin-1") + " may carry text or metadata"
+        pos += 12 + length
+        if kind == b"IEND":
+            return None if pos == len(data) else "data after the end of the PNG"
+    return "truncated PNG"
 
 
 def candidate_files(root: Path) -> list[str]:
@@ -119,6 +142,10 @@ def check(root: Path, files: Iterable[str], local_rules: Sequence[tuple[str, re.
             findings.append(Finding(name, None, "listed by git but missing from the working tree"))
         elif file.stat().st_size > MAX_BYTES:
             findings.append(Finding(name, None, f"larger than {MAX_BYTES} bytes"))
+        elif any(name.count("/") == pattern.count("/") and fnmatch.fnmatchcase(name, pattern) for pattern in IMAGES):
+            problem = png_problem(file.read_bytes())
+            if problem:
+                findings.append(Finding(name, None, problem))
         else:
             try:
                 text = file.read_bytes().decode("utf-8-sig")

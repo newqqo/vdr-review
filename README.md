@@ -12,6 +12,10 @@ Recordings and case files are processed on your computer and are never uploaded.
 
 **[Open the online version](https://newqqo.github.io/vdr-review/)**　·　**[Download the offline version](https://github.com/newqqo/vdr-review/releases/latest)**
 
+![The tool with the synthetic sample open: the own ship and another vessel on the map, a radar and an ECDIS screen, the waveforms of two channels and the transcript editor](docs/vdr-review.png)
+
+*The downloadable synthetic sample in the tool. Everything in the picture is generated; none of it is a real recording.*
+
 This is a personal project. It does not represent any authority or VDR manufacturer, and it is not a certified forensic tool. Feedback is welcome; see [Feedback](#feedback).
 
 ## Features
@@ -137,6 +141,7 @@ python scripts/vdr_review/check_public.py
 - `scripts/vdr_review/VERSION` is the only source of the version number. `build.py --site <folder>` writes the GitHub Pages folder: `index.html`, `vdr-review.html` (both byte for byte the same), the colleague ZIP and `version.json`.
 - Changes go through issues and pull requests; see [CONTRIBUTING.md](CONTRIBUTING.md#contributing). Pushing to `main` only runs CI. A release happens only when a `vX.Y.Z` tag matching `VERSION` is pushed: `vdr-release.yml` runs the checks and tests, deploys Pages and creates the Release.
 - The tests use synthetic data, and ordinary tests need no browser. CI and tagged releases also run `verify_integrity.py` in Chrome, which checks deleting a readback, reopening across sessions, event paging, refusing a download when a source cannot be read, and that no network request is made while offline, and `verify_sample.py`, which loads the downloadable sample in the tool just built. The browser checks are listed in the [acceptance checklist](scripts/vdr_review/ACCEPTANCE.md).
+- `readme_screenshot.py` makes the picture at the top of this page (`docs/vdr-review.png`) from the synthetic sample in the tool just built; rerun it when the interface changes. `check_public.py` allows only PNG files in `docs/`, with pixel data and no text or metadata.
 - Every build reads the HTML and the ZIP back and checks the embedded build information, `VERSION` and the file contents. Rebuild before you hand a copy to someone, compare the HTML's SHA-256 and keep a record of what you delivered.
 - The Speex, MPEG audio, G.722.1, G.726, H.264 and voice-activity waveform cores, and the MD5, SHA-256 and CRC-32 cores, are WebAssembly, embedded as base64 in the `src/` modules. Their source is in `scripts/vdr_review/wasm/`: `emit.js` is a small assembler written for this project, and each `*.kernel.js` describes one core, so no external compiler is needed. After changing a core, run `node scripts/vdr_review/wasm/build.js`; a test checks that the embedded bytes equal a fresh build from the source.
 - `python scripts/vdr_review/benchmark.py <old.html> <new.html> --scratch <empty scratch folder>` compares the speed of two builds on synthetic data and checks that their output is the same. It runs the code embedded in the HTML, so use it only on files you built yourself.
