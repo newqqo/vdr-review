@@ -688,7 +688,7 @@ def main():
         folder = Path(temp) / "SYNTHETIC"
         create_layout_fixture(folder)
         add_screen(folder)
-        browser = api.chromium.launch(executable_path=BROWSERS[args.browser], headless=True, args=["--mute-audio"])
+        browser = api.chromium.launch(executable_path=BROWSERS[args.browser], headless=True, args=["--mute-audio", "--lang=zh-TW"])
         result = verify(browser, args.html, folder, out)
         result.update(ok=True, browser=browser.version)
         browser.close()

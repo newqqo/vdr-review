@@ -31,6 +31,16 @@ console.log(JSON.stringify({locale:I.getLocale(),default:I.DEFAULT_LOCALE,fallba
                       "play": "播放", "playing": "▶ 播放中", "current": "⏸ 目前位置", "srt": "匯出音檔／匯入 SRT", "unknown": "unknown.key"}
 
 
+@pytest.mark.parametrize("languages,expected", [
+    (["zh-TW", "zh", "en-US"], "zh-TW"), (["zh-HK"], "zh-TW"), (["zh-Hant-CN"], "zh-TW"), (["zh_MO"], "zh-TW"), (["zh"], "zh-TW"),
+    (["zh-CN", "en"], "zh-CN"), (["zh-Hans"], "zh-CN"), (["zh-SG"], "zh-CN"), (["ja-JP", "en"], "ja"), (["JA"], "ja"),
+    (["en-GB"], "en"), (["fr-FR", "de"], "en"), (["fr-FR", "zh-TW"], "zh-TW"), (["de", "ja"], "ja"), ([], "en"), ([None, 7, ""], "en"),
+])
+def test_first_visit_takes_the_first_supported_browser_language_and_otherwise_english(languages, expected):
+    result = run_i18n("console.log(JSON.stringify({pick:I.browserLocale(" + json.dumps(languages) + "),locale:I.getLocale(),bad:I.browserLocale('zh-TW')}));")
+    assert result == {"pick": expected, "locale": "zh-TW", "bad": "en"}
+
+
 @pytest.mark.parametrize("locale,normalized", [("en", "en"), ("en-GB", "en-GB"), ("EN_us", "en-US"), ("fr-FR", "fr-FR")])
 def test_english_or_unsupported_locale_uses_english_not_a_guessed_user_language(locale, normalized):
     result = run_i18n("const T=I.create({locale:" + json.dumps(locale) + "});console.log(JSON.stringify({locale:T.getLocale(),play:T.t('action.play')}));")

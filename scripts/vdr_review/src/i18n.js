@@ -143,6 +143,19 @@ function localeName(value){
  return value.trim().replace(/_/g,'-').split('-').map((part,index)=>index===0?part.toLowerCase():
   part.length===2?part.toUpperCase():part.length===4?part[0].toUpperCase()+part.slice(1).toLowerCase():part.toLowerCase()).join('-');
 }
+// First visit only (no saved choice): the first language the tool has, in the browser's order of preference.
+// Chinese goes by script, then region: Hant, TW, HK and MO open in Traditional, Hans, CN, SG and MY in
+// Simplified, and plain zh keeps the original Traditional default. Nothing the tool has: English.
+function browserLocale(languages){
+ for(const tag of Array.isArray(languages)?languages:[]){
+  if(typeof tag!=='string')continue;
+  const parts=tag.trim().toLowerCase().replace(/_/g,'-').split('-');
+  if(parts[0]==='zh')return parts.includes('hant')?'zh-TW':parts.some(part=>['hans','cn','sg','my'].includes(part))?'zh-CN':'zh-TW';
+  if(parts[0]==='ja')return 'ja';
+  if(parts[0]==='en')return 'en';
+ }
+ return FALLBACK_LOCALE;
+}
 function flatMessages(value){
  if(!value||typeof value!=='object'||Array.isArray(value)||![Object.prototype,null].includes(Object.getPrototypeOf(value)))throw new TypeError('UI messages must be a flat dictionary');
  const copy=Object.create(null);
@@ -252,6 +265,6 @@ function create(options={}){
  }
  return Object.freeze(api);
 }
-const api=Object.freeze({...create(),create,DEFAULT_LOCALE,FALLBACK_LOCALE,messages:MESSAGES});
+const api=Object.freeze({...create(),create,browserLocale,DEFAULT_LOCALE,FALLBACK_LOCALE,messages:MESSAGES});
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.VDRI18n=api;
 })(typeof self!=='undefined'?self:this);

@@ -545,7 +545,7 @@ def main() -> int:
     from playwright.sync_api import sync_playwright
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path=BROWSERS[args.browser], headless=True,
-                                             args=["--mute-audio"], timeout=30000)
+                                             args=["--mute-audio", "--lang=zh-TW"], timeout=30000)
         result["browser_version"] = browser.version
         if args.only in ("synthetic", "both"):
             # Exercise the entire original serial scenario in addition to the

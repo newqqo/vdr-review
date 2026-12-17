@@ -202,7 +202,7 @@ def main() -> None:
     with tempfile.TemporaryDirectory(prefix="synthetic-integrity-") as temp, sync_playwright() as api:
         fixture = Path(temp)
         create_workbench_fixture(fixture)
-        browser = api.chromium.launch(executable_path=chrome, headless=True, args=["--mute-audio"])
+        browser = api.chromium.launch(executable_path=chrome, headless=True, args=["--mute-audio", "--lang=zh-TW"])
         try:
             exercise(browser, args.html.resolve(), fixture / "navigation")
         finally:

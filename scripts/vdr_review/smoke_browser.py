@@ -465,7 +465,7 @@ def run(html: Path, executable: str, out: Path) -> dict:
     result: dict = {"synthetic_only": True, "html_sha256": hashlib.sha256(html.read_bytes()).hexdigest()}
     with sync_playwright() as p:
         browser = p.chromium.launch(executable_path=executable, headless=True,
-                                   args=["--disable-background-networking"], timeout=30000)
+                                   args=["--disable-background-networking", "--lang=zh-TW"], timeout=30000)
         print('Browser started; opening local HTML', flush=True)
         result['browser_version'] = browser.version
         context = browser.new_context(accept_downloads=True, viewport={"width": 1440, "height": 1080})

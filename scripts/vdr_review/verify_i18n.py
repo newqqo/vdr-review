@@ -89,15 +89,24 @@ def install_probe(page) -> None:
 
 
 def verify_initial_preferences(browser, html: Path) -> list:
+    # A saved choice wins; without one the page follows the browser's languages (the launch pins zh-TW),
+    # and opening the page does not save a language by itself.
     results = []
-    for saved, expected in (("en", "en"), ("invalid-language", "zh-TW")):
-        context = browser.new_context()
-        context.add_init_script("localStorage.setItem('vdrreview:locale', " + json.dumps(saved) + ")")
+    for saved, browser_locale, expected in (("en", None, "en"), ("invalid-language", None, "zh-TW"), (None, None, "zh-TW"),
+                                            (None, "en-US", "en"), (None, "ja-JP", "ja"), (None, "zh-HK", "zh-TW"),
+                                            (None, "zh-CN", "zh-CN"), (None, "fr-FR", "en"), ("ja", "en-US", "ja"),
+                                            ("invalid-language", "de-DE", "en")):
+        context = browser.new_context(**({"locale": browser_locale} if browser_locale else {}))
+        if saved is not None:
+            context.add_init_script("if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1'); "
+                                    "localStorage.setItem('vdrreview:locale', " + json.dumps(saved) + "); }")
         page = context.new_page()
         page.goto(html.resolve().as_uri())
-        actual = page.evaluate("({locale:VDRI18n.getLocale(),select:document.querySelector('#uiLanguage').value,title:document.title})")
-        assert actual["locale"] == actual["select"] == expected, actual
-        results.append({"saved": saved, "expected": expected, "actual": actual})
+        actual = page.evaluate("({locale:VDRI18n.getLocale(),select:document.querySelector('#uiLanguage').value,"
+                               "title:document.title,stored:localStorage.getItem('vdrreview:locale')})")
+        assert actual["locale"] == actual["select"] == expected, (saved, browser_locale, actual)
+        assert actual["stored"] == saved, (saved, browser_locale, actual)
+        results.append({"saved": saved, "browser": browser_locale, "expected": expected, "actual": actual})
         context.close()
     return results
 
@@ -261,7 +270,7 @@ def main() -> int:
     from playwright.sync_api import sync_playwright
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path=BROWSERS[args.browser], headless=True,
-                                             args=["--mute-audio"], timeout=30000)
+                                             args=["--mute-audio", "--lang=zh-TW"], timeout=30000)
         result["browser_version"] = browser.version
         result["verification"] = run(browser, args.html, args.fixture, out)
         browser.close()
