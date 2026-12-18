@@ -2,8 +2,9 @@
 
 Checks that the folder is read as a FURUNO per-stream export with both channels, that the voices are where the
 sample puts them, that the ship state, the three AIS targets, both screens, the telegraph change and the alarm
-appear, and that no request leaves the page except map tiles. With --zip it checks a published ZIP instead of a
-freshly generated folder. Synthetic data only.
+appear, and that no request leaves the page except map tiles. A folder holding two copies of the sample lists
+both, and either can be chosen and switched (#57). With --zip it checks a published ZIP instead of a freshly
+generated folder. Synthetic data only.
 """
 from __future__ import annotations
 
@@ -17,7 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import sample_export as SAMPLE  # noqa: E402
-from verify_furuno import finish_load, radar_ready, seek  # noqa: E402
+from verify_furuno import finish_load, radar_ready, seek, wait_until  # noqa: E402
 from verify_longform import BROWSERS, ROOT, assert_map_only_network, diagnostic, open_page  # noqa: E402
 
 LEVEL_JS = """async ({ch, start, end}) => {
@@ -90,6 +91,44 @@ def verify(browser, html: Path, folder: Path) -> dict:
     return result
 
 
+def choose_among_two(browser, html: Path, folder: Path, scratch: Path) -> dict:
+    """A folder with two copies of the sample: both are listed, either opens, and the choice can be changed (#57)."""
+    case = scratch / "Case"
+    for name in ("SampleA", "SampleB"):
+        shutil.copytree(folder, case / name)
+    context, page, evidence = open_page(browser, html, True)
+    result = {"ok": False}
+    listed = "document.querySelectorAll('#dirsum [data-source]').length===2"
+    try:
+        page.locator("#fdir").set_input_files(str(case))
+        page.wait_for_function(listed, timeout=120000)
+        result["listed"] = page.locator("#dirsum [data-source]").all_inner_texts()
+        assert result["listed"] == ["FURUNO · Case/SampleA", "FURUNO · Case/SampleB"], result["listed"]
+        assert page.locator("#loadbtn").is_disabled(), "nothing to load before a recording is chosen"
+        page.locator("#dirsum [data-source='1']").click()
+        wait_until(page, lambda: page.locator("#sourceSwitch").is_visible()
+                   and page.locator("#dirsum").get_attribute("aria-busy") is None, "second copy indexed", timeout=600)
+        assert "Case/SampleB" in page.locator("#dirsum").inner_text()
+        assert not page.locator("#loadbtn").is_disabled()
+        page.locator("#sourceSwitch").click()
+        page.wait_for_function(listed, timeout=30000)
+        assert page.locator("#loadbtn").is_disabled(), "choosing again starts over"
+        page.locator("#dirsum [data-source='0']").click()
+        wait_until(page, lambda: page.locator("#sourceSwitch").is_visible(), "first copy chosen", timeout=600)
+        summary = finish_load(page)
+        assert "Case/SampleA" in summary and "FURUNO" in summary, summary[:400]
+        result["channels"] = [c["name"] for c in diagnostic(page)["channels"]]
+        assert len(result["channels"]) == 2, result["channels"]
+        assert not evidence["page_errors"], evidence["page_errors"]
+        assert not evidence["console_errors"], evidence["console_errors"]
+        assert_map_only_network(evidence)
+        result["ok"] = True
+    finally:
+        result["page_errors"] = evidence["page_errors"]
+        context.close()
+    return result
+
+
 def main() -> int:
     sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
@@ -114,10 +153,11 @@ def main() -> int:
                                                  args=["--mute-audio"], timeout=30000)
             try:
                 result = verify(browser, args.html, folder)
+                choice = choose_among_two(browser, args.html, folder, Path(scratch))
             finally:
                 browser.close()
-    emit("done", sample=result)
-    return 0 if result.get("ok") else 1
+    emit("done", sample=result, choose=choice)
+    return 0 if result.get("ok") and choice.get("ok") else 1
 
 
 if __name__ == "__main__":

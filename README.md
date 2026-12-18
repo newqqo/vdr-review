@@ -51,7 +51,7 @@ This is a personal project. It does not represent any authority or VDR manufactu
 | FURUNO older models, per-stream export | 16-bit PCM | Radar | The folder with `audio0.*`, `serial.*` and `Track.txt` |
 | HLD-B (one folder per hour) | Ogg Vorbis | H.264 (built-in decoder) | The level that holds the hourly folders (10 digits: year, month, day, hour) |
 | Per-file exports named `yymmdd,hhmmss,kind,sequence` (Danelec DM100 and others) | MPEG-2 Layer II or Speex | Screenshots | The whole export (with the date folders and the settings folder) |
-| Danelec download file (`.vee`) | MPEG Layer III | Screenshots | The folder with the `.vee` file (one `.vee` per folder) |
+| Danelec download file (`.vee`) | MPEG Layer III | Screenshots | The folder with the `.vee` file |
 | Exports with one folder per minute (make unknown) | G.722.1 (`.itu`) | — | The level that holds the minute folders (year-month-day-hour-minute) and `sys.ini` |
 
 You can also add:
@@ -81,7 +81,7 @@ You only need Chrome or Edge: nothing to install, no Python.
   - `vdr-review-colleague.zip` (with short instructions in four languages; extract all of it first).
 - **No VDR export at hand?** Download [`vdr-review-sample.zip`](https://github.com/newqqo/vdr-review/releases/latest/download/vdr-review-sample.zip): two minutes in which everything is synthetic (voices without words, a made-up ship, AIS targets and screens). Extract it and choose its `SYNTHETIC_SAMPLE_FURUNO` folder in step 1; its `README.txt` says what happens in it.
 
-1. Choose the folder shown in the table above. The browser calls this an "upload", but it only grants read access; the files never leave your computer.
+1. Choose the folder shown in the table above, or any folder above it. If it holds several recordings (ships, exports or makers), the tool lists them and you pick one. The browser calls this an "upload", but it only grants read access; the files never leave your computer.
 2. Press "Load recording". The default layout, "Both", shows the track and the transcript side by side; type lines in "Type what you hear".
    - Enter finishes a line; Shift+Enter starts a new line inside it. While typing, press −3/+3 on the playback bar or Alt+←/→ to go back and listen again; the line you are typing stays open. Alt+, and Alt+. slow down and speed up (0.5×–2×).
    - While typing, Alt+1–9 sets the speaker of this line (or of the line you just finished). You can also click the speaker or "Unreviewed" on a line to change it. All shortcuts are under "Keyboard shortcuts" below the typing box.
