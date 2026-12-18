@@ -1159,7 +1159,9 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
 
   // ---- 地圖（view_map.js）----
   const mapView = VDRMapView.create({ ...view, ownM, own, ownMid, MLAT, MLON, ownHdgAt, BASEMAPS, rememberBasemap, chartName,
-    osel, names, aisSources, otherTrack: vessels.otherTrack, dims, samples: vessels.samples, hAt });
+    osel, names, aisSources, otherTrack: vessels.otherTrack, dims, samples: vessels.samples, hAt,
+    // Clicking a target on the map selects it as the other vessel, as the list in the navigation tab does.
+    chooseOther: (m) => { if (osel.value !== m && vessels.choose(m)) osel.dispatchEvent(new Event('change')); } });
   const { map, ownMarker, drawMap, drawOtherStatic, refreshOwnLine, mapLabels, tileSt, resetGhosts } = mapView;
 
   // ---- 音訊 ----

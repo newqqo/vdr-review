@@ -14,6 +14,17 @@ function aisTrack(sources, mmsi, mode) {
 }
 // The other vessel's position is interpolated only between reports at most this far apart.
 const OTHER_MAX_GAP_MS = 60000;
+// AIS targets on the map show the last report received by then, never a guess between reports. A report older
+// than TARGET_FADE_MS is drawn faded, and one older than TARGET_HIDE_MS is not drawn.
+const TARGET_FADE_MS = 180000, TARGET_HIDE_MS = 600000;
+/** @param {number[][]} track @param {number} ms @returns {{ row: number[], age: number, faded: boolean } | null} */
+function targetAt(track, ms) {
+  let lo = 0, hi = track.length - 1, k = -1;
+  while (lo <= hi) { const m = (lo + hi) >> 1; if (track[m][0] <= ms) { k = m; lo = m + 1; } else hi = m - 1; }
+  if (k < 0) return null;
+  const row = track[k], age = ms - row[0];
+  return age > TARGET_HIDE_MS ? null : { row, age, faded: age > TARGET_FADE_MS };
+}
 // A source has the vessel when it reports inside the review window, or just before and just after a short
 // window. The nearest report on each side is kept when it can bracket a time inside the window, so the hull
 // distance does not stop short of the window edges.
@@ -107,13 +118,16 @@ function create(deps) {
     }
     cands.sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0]));
     cands.length = Math.min(cands.length, 25);
+    // A vessel chosen on the map (or saved earlier) stays selectable when it is outside the nearest 25 or over 3 km away.
+    const chosen = selected && !cands.some(([m]) => m === selected) ? aisTrack(aisSources, selected, $('aisSource').value) : null;
+    if (chosen) cands.push([selected, distance(chosen)]);
     osel.innerHTML = '<option value=""></option>' + cands.map(([m]) => '<option value="' + esc(m) + '"></option>').join('');
     osel.value = cands.some(([m]) => m === selected) ? selected : '';
     candidateLabels();
   }
   function candidateLabels() {
     osel.options[0].textContent = tr('otherNone');
-    cands.slice(0, 25).forEach(([m, d], i) => { osel.options[i + 1].textContent = tr('candidate', { name: names[m] || tr('unknownVessel'), mmsi: m, distance: Math.round(d) }) + ' · ' + sourceTag(m); });
+    cands.forEach(([m, d], i) => { osel.options[i + 1].textContent = tr(d < 3000 ? 'candidate' : 'candidateFar', { name: names[m] || tr('unknownVessel'), mmsi: m, distance: Math.round(d) }) + ' · ' + sourceTag(m); });
   }
   refreshCandidates();
   const setDims = (p, st) => { for (const k of ['A', 'B', 'C', 'D']) $(p + k).value = st && st[k] ? st[k] : ''; };
@@ -196,13 +210,15 @@ function create(deps) {
     return [t, a[1] + w * (b[1] - a[1]), DSP.wrapLon(a[2] + w * DSP.wrapLon(b[2] - a[2])), a[3] + w * dh, a[4] != null && b[4] != null ? a[4] + w * (b[4] - a[4]) : null, w < 0.5 ? a[5] : b[5]];
   }
   return { osel, names, aisSources, usedSource, refreshCandidates, candidateLabels, setDims, otherChanged, dims, recalc, renderSetSummary, hAt,
+    /** Make an AIS target the other vessel's choice in the list; true when it can be selected. */
+    choose: (m) => { refreshCandidates(m); return osel.value === m; },
     /** Hull samples [second, lat, lon, heading, distance, other] of the current window. */
     samples: () => H,
     /** Positions of the selected vessel from the source in use, or null. */
     otherTrack: () => otherTrack };
 }
 
-const api = { create, AIS_MODES, aisTrack, OTHER_MAX_GAP_MS, windowTrack, candidateDistance };
+const api = { create, AIS_MODES, aisTrack, OTHER_MAX_GAP_MS, TARGET_FADE_MS, TARGET_HIDE_MS, targetAt, windowTrack, candidateDistance };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else root.VDRVesselsView = api;
 })(typeof self !== 'undefined' ? self : this);

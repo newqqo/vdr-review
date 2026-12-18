@@ -88,7 +88,9 @@ module.exports=async function workbench({app,html,epoch,series,digest,stamp,now,
     const o={options,addTo(map){map.members.add(o);return o},getContainer:()=>get('map'),getElement:()=>null,
       members,hasLayer:l=>members.has(l),removeLayer(l){members.delete(l);return o},clearLayers(){members.clear();return o},
       setLatLngs(points){o.points=points;return o},setLatLng(point){o.point=point;return o}};
-    for(const k of ['on','panTo','setView','bindTooltip','unbindTooltip','addBaseLayer','addOverlay','invalidateSize','remove'])o[k]=()=>o;
+    for(const k of ['on','panTo','setView','bindTooltip','unbindTooltip','setTooltipContent','addBaseLayer','addOverlay','invalidateSize','remove'])o[k]=()=>o;
+    // An unlaid-out map: the off-screen hint for the chosen vessel stays hidden, and labels start empty (#73).
+    o.getSize=()=>({x:0,y:0});o.getTooltip=()=>null;
     o.createPane=()=>({style:{}});
     return o;
   }
