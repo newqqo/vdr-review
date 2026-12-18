@@ -15,8 +15,10 @@ split across them); input 8 carries a line with binary bytes (skipped).
 
 Screens: S1 and S2 are bare PNGs. S3 is an ECDIS screen (JPEG) whose tag gives Source ECDIS.1 and a time 15 s before
 the period time plus its tenths (written into the next period, as observed). S4 is an X-band radar screen (PNG) on
-standby whose tag has no time. Each period also holds a tagged text record (type 16, not a screen), and period
-BAD_TAG holds a tagged record whose JSON is cut off (not used; counted as a damaged section).
+standby whose tag has no time. Tagged text records (type 16) give the charts in use on ECDIS.1; this file writes one
+only when the charts change (CHART_RECORDS; real recordings also repeat it about every 10 minutes), each with a tagged time 15 s early like S3's, and period NOT_CHARTS holds
+a text record that is not a chart list (ignored). Period BAD_TAG holds a tagged record whose JSON is cut off (not
+used; counted as a damaged section).
 
 Features exercised: the sentences' UTC is 0.4 s ahead of the VDR time; from period 6 the period headers are 1 s
 later (a VDR clock correction: the audio layout starts a new run and the clock check lists a step); period 8's audio
@@ -55,6 +57,12 @@ SCREEN_DS = {0: 14, 1: 42}
 TAGGED_DS = {2: 88, 3: 66}       # S3 (ECDIS, JPEG) and S4 (X-band radar, PNG)
 TAGGED_EARLY_S = 15              # S3's tagged time is this much before its period time plus tenths
 BAD_TAG = 4                      # the period with a tagged record whose JSON is cut off
+TEXT_DS = 90                     # where in its period a chart record is written
+# Charts in use on ECDIS.1 (cell, edition, update), written in the period they change; the second record also has the
+# issuer and comment lines some recorders add.
+CHART_RECORDS = {0: [("SY100001", "3/20250101", "2/20250301"), ("SY100002", "1/20240601", "")],
+                 6: [("SY100003", "5/20250201", "0/20250201")]}
+NOT_CHARTS = 8                   # the period whose text record is not a chart list
 AIS = "AIVDM,1,1,,A,15M67FC000G?ufbE`FepT@3n00Sa,0"
 NAME = "synthetic_download.vee"
 
@@ -220,16 +228,32 @@ def tag(fields: dict) -> bytes:
     return json.dumps(fields, separators=(",", ":")).replace("/", "\\/").encode("ascii") + b"\n"
 
 
+def chart_text(charts: list[tuple[str, str, str]], extra: bool = False) -> bytes:
+    lines = ["identifier=VDRI", "identifier.version=1.0"]
+    for i, (cell, edition, update) in enumerate(charts, 1):
+        lines += [f"chart.chart{i}={cell}", f"chart.chart{i}.edition={edition}", f"chart.chart{i}.update={update}"]
+        if extra:
+            lines += [f"chart.chart{i}.issuer=SY", f"chart.chart{i}.comment=synthetic"]
+    return ("\r\n".join(lines) + "\r\n").encode("ascii")
+
+
+def stamp(k: int, ds: int) -> dict:
+    t = period_start(k) + timedelta(seconds=ds / 10 - TAGGED_EARLY_S)
+    return {"Time": t.strftime("%a, %d %b %Y %H:%M:%S"), "Time-ms": f"{t.microsecond // 1000:03d}"}
+
+
 def tagged_screens(k: int, ecdis_jpeg: bytes) -> bytes:
-    shot = period_start(k) + timedelta(seconds=TAGGED_DS[2] / 10 - TAGGED_EARLY_S)
     head = {"ndp_status_text_version": "VDRI/1.0"}
-    ecdis = tag({"ndp_type_name": "image/jpeg", **head, "Time": shot.strftime("%a, %d %b %Y %H:%M:%S"),
-                 "Time-ms": f"{shot.microsecond // 1000:03d}", "Source": "ECDIS.1", "Location": "ECDIS1", "Active": "yes", "ndp_image_type": "3"})
-    text = tag({"ndp_type_name": "text/plain", **head, "Source": "ECDIS.1", "ndp_image_type": "16"})
+    ecdis = tag({"ndp_type_name": "image/jpeg", **head, **stamp(k, TAGGED_DS[2]), "Source": "ECDIS.1", "Location": "ECDIS1", "Active": "yes",
+                 "ndp_image_type": "3"})
     radar = tag({"ndp_type_name": "image/png", **head, "Delay": "15023", "Source": "Xband.2", "Location": "No.2", "Active": "standby",
                  "ndp_image_type": "13"})
-    out = (tagged(2, 3, TAGGED_DS[2], ecdis, ecdis_jpeg) + tagged(2, 16, 90, text, b"identification: synthetic\r\n")
-           + tagged(3, 13, TAGGED_DS[3], radar, png(3, k)))
+    out = tagged(2, 3, TAGGED_DS[2], ecdis, ecdis_jpeg)
+    if k in CHART_RECORDS or k == NOT_CHARTS:
+        text = tag({"ndp_type_name": "text/plain", **head, **stamp(k, TEXT_DS), "Source": "ECDIS.1", "Location": "ECDIS1", "ndp_image_type": "16"})
+        body = chart_text(CHART_RECORDS[k], extra=k > 0) if k in CHART_RECORDS else b"identification: synthetic\r\n"
+        out += tagged(2, 16, TEXT_DS, text, body)
+    out += tagged(3, 13, TAGGED_DS[3], radar, png(3, k))
     if k == BAD_TAG:
         out += tagged(4, 13, 120, b'{"Source":"ECDIS.2",\n', png(3, k))
     return out

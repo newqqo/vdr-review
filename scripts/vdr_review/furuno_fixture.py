@@ -273,6 +273,19 @@ def radar(frame_ms: int | None, recv_ms: int, image: bytes, *, active: str = "ye
     return struct.pack("<IHHII", recv_ms // 1000, size[1], size[0], 12 + len(head), declared) + b"\0" * 4 + head + image
 
 
+def attached(recv_ms: int, charts: list[tuple[str, str, str]] | None, *, text: str | None = None) -> bytes:
+    """One attachedinfo<n> member (the charts in use on input n): u32 receive time, u32 flags (top bit: the input
+    sends), then key=value lines. charts None makes the variant for an input that sends nothing (NoInput, flags 0);
+    text replaces the lines while keeping the flag."""
+    if charts is None and text is None:
+        keys = ["identifier", "identifier.version"] + [f"chart.chart{i}{s}" for i in (1, 2) for s in ("", ".edition", ".update")]
+        return struct.pack("<II", recv_ms // 1000, 0) + "".join(f"{k}=NoInput\r\n" for k in keys).encode("ascii")
+    if text is None:
+        text = "identifier=VDRI\r\nidentifier.version=1.0\r\n" + "".join(
+            f"chart.chart{i}={c}\r\nchart.chart{i}.edition={e}\r\nchart.chart{i}.update={u}\r\n" for i, (c, e, u) in enumerate(charts, 1))
+    return struct.pack("<II", recv_ms // 1000, 0x80000000) + text.encode("ascii")
+
+
 def packed(ms: int) -> int:
     d = datetime.fromtimestamp(ms // 1000, timezone.utc)
     return d.second | d.minute << 6 | d.hour << 12 | (d.day - 1) << 17 | (d.month - 1) << 22 | (d.year - 1990) << 26

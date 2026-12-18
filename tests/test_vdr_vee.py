@@ -75,12 +75,13 @@ def test_download_is_indexed_by_period_with_channels_screens_and_layout(made):
 
 def test_false_markers_in_other_data_are_not_taken_for_sections(made):
     r = node("""run(async()=>{const b=new Uint8Array(fs.readFileSync(P)),out=[];X.scanChunk(b,0,b.length,out);
-      const count=t=>out.filter(m=>m.tag===t).length;return {period:count('period'),nmea:count(0x6f),audio:count(0x4f),screen:count('screen')};});""",
+      const count=t=>out.filter(m=>m.tag===t).length,text=out.filter(m=>m.mime==='text/plain').length;
+      return {period:count('period'),nmea:count(0x6f),audio:count(0x4f),screen:count('screen')-text,text};});""",
              P=made["file"])
     # Each period has a false NMEA candidate that passes the header check (the record check rejects it later);
     # the false period and audio markers fail the fixed header fields. Four screens a period, plus the record whose tag
-    # is cut off (rejected when the whole record is read); tagged text records are not screens.
-    assert r == {"period": 10, "nmea": 20, "audio": 10, "screen": 41}
+    # is cut off (rejected when the whole record is read); the tagged text records are found apart from the screens.
+    assert r == {"period": 10, "nmea": 20, "audio": 10, "screen": 41, "text": len(VX.CHART_RECORDS) + 1}
 
 
 def test_audio_is_read_up_to_a_damaged_record(made):
@@ -160,6 +161,32 @@ def test_tagged_screens_carry_their_source_time_and_image_type(made):
     assert r["far"] is None and r["near"] is True and r["broken"] == "core.vdr.screenFormat"
 
 
+def test_chart_records_give_each_ecdis_screen_the_charts_in_use(made):
+    r = node("""run(async()=>{const x=await V.indexEntries([await entry(P)],null,{hash});
+      const records=[];for(const t of x.screenTexts)records.push(X.parseText(await bytesOf(t.file),t.path,t.start));
+      const shots={S3:[],S4:[]};
+      for(const s of x.screens.filter(s=>s.unit in shots)){const f=X.parseScreen(await bytesOf(s.file),s.path,s.start);
+        shots[s.unit].push(X.chartsAt(records,f.source,f.time??f.recv).map(c=>c.id));}
+      const one=x.screenTexts[0],bytes=await bytesOf(one.file),broken=bytes.slice();broken[33]=0x7b;
+      const image=await bytesOf(x.screens.find(s=>s.unit==='S3').file);
+      return {records:records.map(r=>[r.unit,r.source,r.recv-r.at,r.charts]),shots,
+        broken:failSync(()=>X.parseText(broken,'z',one.start)),notScreen:failSync(()=>X.parseScreen(bytes,'z',one.start)),
+        notText:failSync(()=>X.parseText(image,'z',one.start))};});""", P=made["file"])
+    first, second = (VX.CHART_RECORDS[k] for k in sorted(VX.CHART_RECORDS))
+    as_dict = lambda charts: [{"id": c, "edition": e, "update": u} for c, e, u in charts]
+    early = VX.TAGGED_EARLY_S * 1000
+    # Two chart lists, written when the charts change, and a text record that is not a chart list (no charts, not damaged).
+    assert r["records"] == [["S3", "ECDIS.1", early, as_dict(first)], ["S3", "ECDIS.1", early, as_dict(second)], ["S3", "ECDIS.1", early, None]]
+    # Each ECDIS screen takes the latest list at or before its time: none before the first one (its screen comes 0.2 s
+    # earlier in the same period), the first list until the second, and the text record that is not a chart list changes nothing.
+    ids = lambda charts: [c[0] for c in charts]
+    changed = sorted(VX.CHART_RECORDS)[1]
+    assert r["shots"]["S3"] == [[]] + [ids(first)] * (changed) + [ids(second)] * (VX.PERIODS - changed - 1)
+    assert r["shots"]["S4"] == [[]] * VX.PERIODS
+    # A text record whose tag is not JSON is refused; a text record is not a screen, and a screen is not a text record.
+    assert r["broken"] == r["notScreen"] == r["notText"] == "core.vdr.screenFormat"
+
+
 def test_kept_index_is_reused_and_a_changed_one_is_read_again(made):
     r = node("""run(async()=>{
       const first=await V.indexEntries([await entry(P)],null,{hash});
@@ -203,7 +230,7 @@ run(async()=>{
  const best=await load('ok'),retry=await load('fail'),short=await load('short');
  assert.deepEqual(best.data,retry.data);assert.deepEqual(short.data,best.data);
  for(const p of best.data[1][0].info.periods)
-  for(const s of [p.audio,p.nmea,...p.screens])
+  for(const s of [p.audio,p.nmea,...p.screens,...p.texts])
    assert.equal(s.sha256,await hash(await blob.slice(s.at,s.end).arrayBuffer()));
  return {bounded:best.total<=2*blob.size,calls:best.calls,windows:best.windows,
    direct:retry.calls>300,message:await fail(load('fatal')),periods:best.data[0].periods};

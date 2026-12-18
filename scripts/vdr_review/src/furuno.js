@@ -488,6 +488,29 @@ function parseRadar(bytes, path, blockStart) {
     width: size.width, height: size.height, start, length: jpeg.length };
 }
 
+// ---- 使用中海圖：attachedinfo<n>（依實例推定，不是原廠文件）----
+// n 是畫面輸入的編號，與畫面成員 radar<台>_<n> 的第二個數字相同；每個區塊存一份當時的現值。
+// u32 Unix 秒（VDR 最後收到的時間）、u32 旗標（最高位元＝這個輸入有送），之後是 CR LF 分行的 key=value：
+// identifier=VDRI、identifier.version、chart.chart<i>（圖幅）、chart.chart<i>.edition、chart.chart<i>.update。雷達輸入寫 NoInput。
+// Danelec .vee 的類型 16 記錄是同樣的文字。不是 identifier=VDRI 的回傳 null（看不懂）；看不懂就不列海圖：只是畫面說明，不影響其他資料。
+function chartList(text) {
+  const kv = new Map();
+  for (const line of String(text).split(/\r?\n/)) {
+    const m = /^([\w.]+)=(.*)$/.exec(line), k = m && m[1].toLowerCase();
+    if (m && !kv.has(k)) kv.set(k, clean(m[2]));
+  }
+  if (kv.get('identifier') !== 'VDRI') return null;
+  const out = [];
+  for (const [k, v] of kv) {
+    if (/^chart\.chart\d{1,3}$/.test(k) && v && v !== 'NoInput') out.push({ id: v, edition: kv.get(k + '.edition') || '', update: kv.get(k + '.update') || '' });
+  }
+  return out;
+}
+function parseAttachedInfo(bytes) {
+  if (bytes.length < 8 || bytes.length > 65536 || !(bytes[7] & 0x80)) return [];
+  return chartList(latin1(bytes.subarray(8))) || [];
+}
+
 // ---- sporadic：每個區塊存一份「各輸入目前狀態＋最後變化時間」（依實例推定）----
 // offset 4＝項目數 N；8／16＝區塊起訖（打包時間）；64＝16 個 u16 的各類別項目數（總和＝N）；96 起 N×8 項目表
 // （u16 類型、u16 欄位、u32 位址＝0x100000＋通道），接著 N×u32 位移表。每筆紀錄：u32 下一筆位移（低 24 位，0＝沒有；
@@ -595,6 +618,11 @@ async function readBlockData(bytes, log) {
     if (!RADAR_RE.test(name)) continue;
     try { out.radar.push({ member: name, ...parseRadar(data, log.path + ':' + name, log.start) }); }
     catch (e) { out.errors.push({ kind: 'radar', error: e }); }
+  }
+  // 使用中海圖接到同一區塊、同一輸入的畫面。
+  for (const f of out.radar) {
+    const info = members.get('attachedinfo' + +RADAR_RE.exec(f.member)[2]);
+    f.charts = info ? parseAttachedInfo(info) : [];
   }
   const sporadic = members.get('sporadic');
   if (sporadic) {
@@ -1181,7 +1209,7 @@ async function radarImage(frame, digest) {
 function clearCaches() { blockCache.clear(); pcmCache.clear(); }
 
 const api = { isFurunoPath, isBlockPath, indexEntries, decodeRecord, parseSerial, parseSerialText, splitPort, parseTrack, parseCheckList, parseConfig, audioSection,
-  inventory, readInventory, readBlockData, parseAlarmText, parseRadar, parseSporadic, packedTime, digitalTimeline, digitalConfigAt, radarImage, jpegSize,
+  inventory, readInventory, readBlockData, parseAlarmText, parseRadar, chartList, parseAttachedInfo, parseSporadic, packedTime, digitalTimeline, digitalConfigAt, radarImage, jpegSize,
   readBlock, untar, oggInfo, oggPages, packetsOf, stitch, layoutRun, md5, clearCaches, BLOCK_MS,
   readSplitBlock, parseSplitRadar, parseSplitConfig, parseSplitCheckList, textModeView, checkMd5, pngSize };
 root.VDRFuruno = api;

@@ -104,6 +104,16 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         assert by["S1"]["caption"].startswith("畫面 S1") and by["S3"]["caption"].startswith("ECDIS 1"), units
         assert "ECDIS1 · ECDIS.1" in by["S3"]["caption"] and by["S4"]["caption"].startswith("雷達 2（X 波段）"), units
         assert "畫面時間" in by["S3"]["state"] and "雷達待機中" in by["S4"]["state"] and "VDR 收到時間" in by["S4"]["state"], units
+        # The ECDIS screen lists the charts in use from the latest chart record at or before it; the radar lists none.
+        # Later, after the charts change, it lists the new ones.
+        first, second = (VX.CHART_RECORDS[k] for k in sorted(VX.CHART_RECORDS))
+        listed = lambda charts: "使用中海圖：" + "、".join(f"{c}（第 {e} 版、更新 {u or '—'}）" for c, e, u in charts)
+        assert listed(first) in by["S3"]["state"] and "使用中海圖" not in by["S4"]["state"], units
+        seek(page, t0 + 100000)
+        page.wait_for_function("t => document.querySelector('#radarGrid figure[data-member=S3] .radar-state').innerText.includes(t)",
+                               arg=listed(second), timeout=30000)
+        result["charts"] = [len(first), len(second)]
+        seek(page, t0 + 20000)
         note = page.locator("#radarNote").text_content()
         assert "時段開始時間加畫面記錄的 0.1 秒" in note, note[:300]
         page.locator("#streamDetails").evaluate("n => { n.open = true; }")
