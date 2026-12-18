@@ -1205,10 +1205,12 @@ document.addEventListener('keydown',e=>{
  // While typing, only playback keys act: pause, listen again, and the jump back here.
  const rateKey=e.code==='Comma'||e.key===','?-1:e.code==='Period'||e.key==='.'?1:0;
  const digit=/^Digit[1-9]$/.test(e.code||'')?e.code.slice(5):e.key;
- if(e.target===compose&&!(e.altKey&&(shortcut==='p'||shortcut==='n'||rateKey||e.key==='ArrowLeft'||e.key==='ArrowRight'||e.key==='ArrowUp'||/^[1-9]$/.test(digit))))return;
+ if(e.target===compose&&!(e.altKey&&(shortcut==='p'||shortcut==='n'||rateKey||e.key==='ArrowLeft'||e.key==='ArrowRight'||e.key==='ArrowUp'||e.key==='PageUp'||e.key==='PageDown'||/^[1-9]$/.test(digit))))return;
  if(e.ctrlKey&&e.key==='Enter'){e.preventDefault();const c=find(active);if(c)playCue(c);return}
  if(!e.altKey)return;
  if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();nudge(e.key==='ArrowLeft'?-3:3)}
+ // The previous or next event: a jump like a click on the timeline, so a line being typed is recorded first.
+ else if(e.key==='PageUp'||e.key==='PageDown'){e.preventDefault();const t=ctx.eventStep?.(au.currentTime||0,e.key==='PageUp'?-1:1);if(t!=null)au.currentTime=t}
  else if(shortcut==='n'){e.preventDefault();focusComposer()}
  else if(rateKey){e.preventDefault();stepRate(rateKey)}
  else if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();if(e.target===compose)toLastComposed();else nextRow(e.key==='ArrowUp'?-1:1)}

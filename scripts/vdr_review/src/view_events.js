@@ -98,6 +98,9 @@ function create(deps) {
     const start = reviewStart(), end = reviewEnd();
     eventRows = VDR.eventsInWindow(rawEvents, start, end);
     S.eventMarks = eventRows.map(e => e.t);
+    // The overview bar draws telegraph and steering changes apart from alarms and other events, and names each mark.
+    S.eventMarkGroups = eventRows.map(e => seqGroup(e.kind) === 'conn' ? 'conn' : 'alert');
+    S.eventMarkText = (i) => markText(eventRows[i]);
     jrcRows = (S.jrcChecks?.items || []).filter(c => c.t >= start && c.t <= end)
       .map(c => ({ t: c.t, origin: 'jrcCheck', source: c.file, cells: () => [tr('jrccheck.saved'), '', '', checkSummary(c)] }));
     if (!jrcLog) return;
@@ -144,11 +147,18 @@ function create(deps) {
     const to = STATE[e.kind] ? STATE[e.kind](e) : '—';
     return [item, content || '—', (e.prev ? STATE[e.kind](e.prev) : '—') + ' → ', to];
   }
+  /** One line for a mark on the overview bar, in the words of the Events tab: item, content and change. */
+  function markText(e) {
+    if (!e) return '';
+    const c = eventCells(e), change = c.length > 3 && c[3] && c[3] !== '—' ? (c[2] && !c[2].startsWith('—') ? c[2] : '') + c[3] : c.length === 3 ? c[2] : '';
+    return [c[0], c[1] && c[1] !== '—' ? c[1] : ''].filter(Boolean).join(tr('seq.markSep')) + (change ? tr('seq.markChange', { change }) : '');
+  }
   // ---- 事件序列：上面的警報與事件，加上聽寫句子、數位輸入變化與事件筆記，依時間排成一張表 ----
   // 只有聽寫句子和錨定錄音的筆記套用校正。儀器、外部觀測及原廠紀錄保持原時間。
   const SEQ_GROUPS = ['cue', 'conn', 'alert', 'vdrlog', 'door', 'text', 'digital', 'note'];
   let seqOffset = 0;
-  const seqGroup = (kind) => kind === 'etl' || kind === 'steer' ? 'conn' : kind === 'dor' ? 'door' : kind === 'eve' || kind === 'txt' ? 'text' : 'alert';
+  // A function declaration, not a const: the event window (and the overview marks) are computed before this line runs.
+  function seqGroup(kind) { return kind === 'etl' || kind === 'steer' ? 'conn' : kind === 'dor' ? 'door' : kind === 'eve' || kind === 'txt' ? 'text' : 'alert'; }
   const CUE_STATUS = ['unreviewed', 'reviewed', 'partial', 'unclear'];
   const seqOff = new Set((() => { try { return JSON.parse(localStorage.getItem('vdrreview:seqOff') || '[]'); } catch (e) { return []; } })().filter((g) => SEQ_GROUPS.includes(g)));
   let seqRows = [], seqShown = [], seqCur = -2, seqTimer = 0, seqUser = 0, seqAuto = 0;

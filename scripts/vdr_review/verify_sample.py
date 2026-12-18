@@ -2,7 +2,7 @@
 
 Checks that the folder is read as a FURUNO per-stream export with both channels, that the voices are where the
 sample puts them, that the ship state, the three AIS targets (in the list and on the map, #73), both screens, the
-telegraph change and the alarm appear, and that no request leaves the page except map tiles. A folder holding two copies of the sample lists
+telegraph change and the alarm appear (named on the overview bar and reached with Alt+Page Down, #74), and that no request leaves the page except map tiles. A folder holding two copies of the sample lists
 both, and either can be chosen and switched (#57); folders without a recording say why (#58). With --zip it checks a published ZIP instead of a freshly
 generated folder. Synthetic data only.
 """
@@ -69,6 +69,7 @@ def verify(browser, html: Path, folder: Path) -> dict:
             assert any(name in o for o in others), (name, others)
         result["ais_targets"] = len([o for o in others if "SYNTHETIC" in o])
         result["map_targets"] = check_map_targets(page, t0)
+        result["event_marks"] = check_event_marks(page, t0)
         assert page.locator("#radarDetails").evaluate("e=>e.open"), "the screens start open (#48)"
         page.locator("#radarTabs [data-k='all']").click()
         seek(page, t0 + 30_000)
@@ -137,6 +138,55 @@ def check_map_targets(page, t0: int) -> dict:
     page.wait_for_function(f"n => ({PINS_JS})().length === n", arg=len(every) - 1)
     page.locator("#follow").check()
     return {"pins": every, "selected": first, "hint": hint}
+
+
+MARK_X_JS = """t => { const c = document.querySelector('#seekmap'), r = c.getBoundingClientRect(), d = __vdrReview.player.duration;
+  return {x: r.left + 8 + t / d * (r.width - 16), y: r.top + r.height / 2}; }"""
+# The most opaque pixel within 3 px of a mark, across the rows where both shapes are wide (CSS y 7-9).
+MARK_COLOUR_JS = """t => { const c = document.querySelector('#seekmap'), r = c.getBoundingClientRect(), k = c.width / r.width;
+  const x = Math.round((8 + t / __vdrReview.player.duration * (r.width - 16)) * k), d = Math.ceil(3 * k);
+  const px = c.getContext('2d').getImageData(x - d, Math.round(7 * k), 2 * d + 1, Math.round(2 * k) + 1).data;
+  let best = [0, 0, 0, 0]; for (let i = 0; i < px.length; i += 4) if (px[i + 3] > best[3]) best = [px[i], px[i + 1], px[i + 2], px[i + 3]];
+  return best.slice(0, 3); }"""
+
+
+def check_event_marks(page, t0: int) -> dict:
+    """Event marks on the overview bar name their event on hover; alarms and telegraph/steering changes differ in
+    colour and shape; Alt+Page Down / Page Up step between events and record a line being typed first (#74)."""
+    alarm_s, order_s = 34.7, 46.55  # the sample's CPA alarm and the telegraph answering half ahead (sample_export.py)
+    where = page.evaluate(MARK_X_JS, alarm_s)
+    page.mouse.move(where["x"], where["y"])
+    title = page.locator("#seekmap").get_attribute("title")
+    assert "16:00:34" in title and "SYNTHETIC CPA TCPA ALARM" in title and "點選" not in title, title
+    where = page.evaluate(MARK_X_JS, 20.0)
+    page.mouse.move(where["x"], where["y"])
+    quiet = page.locator("#seekmap").get_attribute("title")
+    assert quiet.startswith("16:00:20") and "點選跳到該時間" in quiet and "ALARM" not in quiet, quiet
+    red, purple = page.evaluate(MARK_COLOUR_JS, alarm_s), page.evaluate(MARK_COLOUR_JS, order_s)
+    assert red[0] > 150 and red[1] < 90 and red[2] < 90, red          # alarm: red diamond
+    assert purple[2] > 150 and purple[0] < 150, purple               # telegraph: purple triangle
+    legend = page.locator("#seekLegend .legend-pop").text_content()  # a closed popover: its text, not what is shown
+    assert "警報等事件" in legend and "車鐘・操舵" in legend, legend
+    # From the typing box: the line being typed is recorded, then the playhead moves to the next event.
+    seek(page, t0 + 30_000)
+    page.locator("#edcompose").click()
+    page.keyboard.type("SYNTHETIC LINE BEFORE THE ALARM")
+    page.keyboard.press("Alt+PageDown")
+    page.wait_for_function("t => Math.abs(__vdrReview.player.currentTime - t) < 0.05", arg=alarm_s)
+    page.wait_for_function("() => document.querySelector('#edcompose').value === ''")
+    lines = page.eval_on_selector_all("#edlist .tx", "t => t.map(x => x.value)")
+    assert "SYNTHETIC LINE BEFORE THE ALARM" in lines, lines
+    stops = []
+    for _ in range(3):
+        page.keyboard.press("Alt+PageDown")
+        page.wait_for_timeout(250)
+        stops.append(round(page.evaluate("__vdrReview.player.currentTime"), 2))
+    assert stops[0] > alarm_s and stops[0] < stops[1] < stops[2], stops
+    page.keyboard.press("Alt+PageUp")
+    page.wait_for_timeout(250)
+    back = round(page.evaluate("__vdrReview.player.currentTime"), 2)
+    assert back == stops[1], (back, stops)
+    return {"alarm_title": title.split("\n")[0], "stops": stops}
 
 
 def choose_among_two(browser, html: Path, folder: Path, scratch: Path) -> dict:

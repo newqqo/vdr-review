@@ -1197,3 +1197,22 @@ async function load(sizes, fatal=false) {
 })().catch(e=>{console.error(e);process.exitCode=1;});
 """
     subprocess.run([NODE, "-e", code], check=True, cwd=ROOT)
+
+
+def test_overview_event_marks_are_named_split_by_kind_and_reachable_by_keyboard():
+    # #74: alarms and conning changes look different, the tooltip names the event, Alt+Page Up/Down step between them.
+    app, events, editor, html = source_of("app.js"), source_of("view_events.js"), source_of("editor.js"), source_of("app.html")
+    assert "S.eventMarkGroups = eventRows.map(e => seqGroup(e.kind) === 'conn' ? 'conn' : 'alert')" in events
+    assert "S.eventMarkText = (i) => markText(eventRows[i])" in events
+    assert "groups[k] === 'conn'" in app and "'#7048e8'" in app and "'#c92a2a'" in app
+    assert "data-i18n=\"ui.legendEvent\"" in html and "data-i18n=\"ui.legendConning\"" in html
+    # The jump is a normal seek, so a line being typed is recorded first, as with a click on the timeline.
+    assert "e.key==='PageUp'||e.key==='PageDown'" in editor and "ctx.eventStep?.(au.currentTime||0" in editor
+    assert "shipState, eventStep," in app
+    step = app[app.index("function eventStep(from, dir)"):]
+    step = step[:step.index("\n  }\n") + 4]
+    code = "const S={eventMarks:[1000034700,1000045050,1000010000,1000200000]},T0=1000000,OFS=0,DUR=120;\n" + step + """
+const r=v=>v==null?null:Math.round(v*1000)/1000;
+console.log(JSON.stringify([eventStep(0,1),eventStep(10,1),eventStep(10.2,1),eventStep(34.7,1),eventStep(45.05,1),eventStep(45.05,-1),eventStep(10.4,-1),eventStep(5,-1)].map(r)));"""
+    proc = subprocess.run([NODE, "-e", code], check=True, capture_output=True, text=True, encoding="utf-8")
+    assert json.loads(proc.stdout) == [10, 34.7, 34.7, 45.05, None, 34.7, None, None]
