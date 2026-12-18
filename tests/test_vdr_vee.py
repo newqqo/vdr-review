@@ -51,9 +51,9 @@ def test_download_is_indexed_by_period_with_channels_screens_and_layout(made):
         audio:Object.fromEntries(Object.entries(x.audio).map(([k,v])=>[k,v.map(f=>({start:f.start,stamp:f.stamp,frames:f.frames,samples:f.samples,
           codec:f.codec,rate:f.rate,channelId:f.channelId,broken:f.broken,prev:!!f.prev,sha:!!f.sha256,path:f.path}))]))};});""", P=made["file"])
     v, periods = r["vee"], made["periods"]
-    assert (v["periods"], v["periods_used"], v["bad_periods"], v["bad_sections"]) == (10, 10, 0, 0)
+    assert (v["periods"], v["periods_used"], v["bad_periods"], v["bad_sections"]) == (10, 10, 0, 1)  # the cut-off tag
     assert (v["broken_audio_sections"], v["broken_nmea_sections"], v["without_audio"], v["without_nmea"]) == (1, 0, 0, 0)
-    assert v["channels"] == ["A1", "A2", "A3"] and v["screens"] == 20 and v["screen_units"] == ["S1", "S2"]
+    assert v["channels"] == ["A1", "A2", "A3"] and v["screens"] == 40 and v["screen_units"] == ["S1", "S2", "S3", "S4"]
     assert v["audio_format"] == {"codec": "MPEG-2 Layer III", "sample_rate": 16000, "frame_bytes": 108}
     assert r["channelInfo"] == {f"A{n}": {"kind": "Audio", "number": n} for n in (1, 2, 3)}
     for n, ch in enumerate(("A1", "A2", "A3")):
@@ -69,7 +69,8 @@ def test_download_is_indexed_by_period_with_channels_screens_and_layout(made):
     runs = v["alignment"]["A1"]
     assert [x["periods"] for x in runs] == [6, 3, 1] and all(x["max_off_s"] <= 0.25 for x in runs)
     assert r["logs"] == [[p["start"], "vee", k > 0, True] for k, p in enumerate(periods)]
-    assert r["screens"][:2] == [["S1", periods[0]["start"] + 1400], ["S2", periods[0]["start"] + 4200]]
+    assert r["screens"][:4] == [["S1", periods[0]["start"] + 1400], ["S2", periods[0]["start"] + 4200],
+                                ["S3", periods[0]["start"] + 8800], ["S4", periods[0]["start"] + 6600]]
 
 
 def test_false_markers_in_other_data_are_not_taken_for_sections(made):
@@ -77,8 +78,9 @@ def test_false_markers_in_other_data_are_not_taken_for_sections(made):
       const count=t=>out.filter(m=>m.tag===t).length;return {period:count('period'),nmea:count(0x6f),audio:count(0x4f),screen:count('screen')};});""",
              P=made["file"])
     # Each period has a false NMEA candidate that passes the header check (the record check rejects it later);
-    # the false period and audio markers fail the fixed header fields.
-    assert r == {"period": 10, "nmea": 20, "audio": 10, "screen": 20}
+    # the false period and audio markers fail the fixed header fields. Four screens a period, plus the record whose tag
+    # is cut off (rejected when the whole record is read); tagged text records are not screens.
+    assert r == {"period": 10, "nmea": 20, "audio": 10, "screen": 41}
 
 
 def test_audio_is_read_up_to_a_damaged_record(made):
@@ -134,6 +136,30 @@ def test_screens_are_timed_by_the_period_and_hash_checked(made):
     assert r["bad"] == "core.stream.hashMismatch" and r["wrong"] == "core.vdr.screenFormat"
 
 
+def test_tagged_screens_carry_their_source_time_and_image_type(made):
+    r = node("""run(async()=>{const x=await V.indexEntries([await entry(P)],null,{hash});
+      const out={};
+      for(const s of x.screens.filter(s=>s.unit==='S3'||s.unit==='S4').slice(0,2)){
+        const info=X.parseScreen(await bytesOf(s.file),s.path,s.start),blob=await X.screenImage({...s,...info},hash);
+        const head=Array.from(new Uint8Array(await blob.arrayBuffer()).subarray(0,3));
+        out[s.unit]={source:info.source,location:info.location,active:info.active,mime:info.mime,type:blob.type,head,w:info.width,h:info.height,
+          early:info.time===null?null:s.start-info.time,offset:info.image.offset};
+      }
+      const one=x.screens.find(s=>s.unit==='S3'),bytes=await bytesOf(one.file);
+      const far=X.parseScreen(bytes,'z',one.start+46000).time,near=X.parseScreen(bytes,'z',one.start+44000).time;
+      const broken=bytes.slice();broken[33]=0x7b;
+      return {...out,far,near:near!==null,broken:failSync(()=>X.parseScreen(broken,'z',one.start))};});""", P=made["file"])
+    s3, s4 = r["S3"], r["S4"]
+    assert (s3["source"], s3["location"], s3["active"], s3["mime"], s3["type"]) == ("ECDIS.1", "ECDIS1", "yes", "image/jpeg", "image/jpeg")
+    assert s3["head"] == [0xFF, 0xD8, 0xFF] and (s3["w"], s3["h"]) == (VX.SCREEN_W, VX.SCREEN_H) and s3["offset"] > 32
+    # The tagged time is 15 s before the period time plus tenths (written into the next period).
+    assert s3["early"] == VX.TAGGED_EARLY_S * 1000
+    assert (s4["source"], s4["location"], s4["active"], s4["mime"], s4["early"]) == ("Xband.2", "No.2", "standby", "image/png", None)
+    assert s4["head"] == [0x89, 0x50, 0x4E] and (s4["w"], s4["h"]) == (VX.SCREEN_W, VX.SCREEN_H)
+    # A tagged time more than 60 s from the receive time is not used; a tag that is not JSON is refused.
+    assert r["far"] is None and r["near"] is True and r["broken"] == "core.vdr.screenFormat"
+
+
 def test_kept_index_is_reused_and_a_changed_one_is_read_again(made):
     r = node("""run(async()=>{
       const first=await V.indexEntries([await entry(P)],null,{hash});
@@ -141,10 +167,13 @@ def test_kept_index_is_reused_and_a_changed_one_is_read_again(made):
       reads=0; const again=await V.indexEntries([await entry(P)],null,{hash,known}); const reused=reads;
       const info=JSON.parse(JSON.stringify(first.veeFiles[0].info)); info.periods[0].audio.frames=-1;
       reads=0; const changed=await V.indexEntries([await entry(P)],null,{hash,known:new Map([[first.veeFiles[0].path,{vee:info}]])});
-      return {reused:[again.vee.reused_index,reused],changed:[changed.vee.reused_index,reads>0],
+      // An index kept by an earlier version (no format mark) lacks the tagged screens and is read again.
+      const older=JSON.parse(JSON.stringify(first.veeFiles[0].info)); delete older.format;
+      const old=await V.indexEntries([await entry(P)],null,{hash,known:new Map([[first.veeFiles[0].path,{vee:older}]])});
+      return {reused:[again.vee.reused_index,reused],changed:[changed.vee.reused_index,reads>0],old:[old.vee.reused_index,old.vee.screens],
         same:JSON.stringify(again.vee.alignment)===JSON.stringify(first.vee.alignment)&&JSON.stringify(again.audio.A1.map(f=>f.sha256))===JSON.stringify(first.audio.A1.map(f=>f.sha256))};});""",
              P=made["file"])
-    assert r == {"reused": [True, 0], "changed": [False, True], "same": True}
+    assert r == {"reused": [True, 0], "changed": [False, True], "old": [False, 40], "same": True}
 
 
 def test_verification_groups_adjacent_periods_and_retries_only_original_ranges(made):

@@ -79,7 +79,7 @@ function create(deps) {
       big.onerror = () => { if (u === radarOpen && token === u.token) radarFailed(u, uiError('radar.decode')); };
       big.src = u.url; big.hidden = false;
     }
-    html('radarBigCap', () => '<b>' + esc(screenLabel(u.frames[0])) + '</b> ' + radarStateHTML(u, u.shown, tNow() * 1000));
+    html('radarBigCap', () => '<b>' + esc(screenLabel(u.frames.find((f) => !f.placeholder) || u.frames[0])) + '</b> ' + radarStateHTML(u, u.shown, tNow() * 1000));
   }
   function clearRadar(u) {
     ++u.token; u.key = '';

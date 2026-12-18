@@ -76,8 +76,9 @@ def synthetic(browser, html: Path, out: Path) -> dict:
     try:
         page.locator("#fdir").set_input_files(made["folder"])
         summary = finish_load(page)
-        for text in ("Danelec 下載檔（.vee）：10 個 15 秒時段、3 個聲道（MPEG Layer III）、NMEA、畫面 20 張（S1・S2）",
-                     "1 個區段有損壞的資料，只讀到損壞處之前"):
+        # Two damaged sections: the damaged audio record and the screen record whose tag is cut off.
+        for text in ("Danelec 下載檔（.vee）：10 個 15 秒時段、3 個聲道（MPEG Layer III）、NMEA、畫面 40 張（S1・S2・S3・S4）",
+                     "2 個區段有損壞的資料，只讀到損壞處之前"):
             assert text in summary, (text, summary)
         labels = page.locator("#ch option").all_inner_texts()
         result["channels"] = labels
@@ -94,10 +95,15 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         assert "8.0" in result["navigation"][0] and "45.0" in result["navigation"][1], result["navigation"]
         page.locator("#radarDetails").evaluate("n => { n.open = true; }")
         seek(page, t0 + 20000)
-        units = radar_ready(page, 2)
-        result["screens"] = [{"member": u["member"], "width": u["width"]} for u in units]
-        assert [u["member"] for u in units] == ["S1", "S2"] and all(u["width"] == VX.SCREEN_W for u in units), units
+        units = radar_ready(page, 4)
+        result["screens"] = [{"member": u["member"], "width": u["width"], "caption": u["caption"]} for u in units]
+        assert [u["member"] for u in units] == ["S1", "S2", "S3", "S4"] and all(u["width"] == VX.SCREEN_W for u in units), units
         assert "VDR 收到時間" in units[0]["state"], units
+        # Tagged screens are named after their source; the ECDIS one (a JPEG) is timed by its tag, the radar one is on standby.
+        by = {u["member"]: u for u in units}
+        assert by["S1"]["caption"].startswith("畫面 S1") and by["S3"]["caption"].startswith("ECDIS 1"), units
+        assert "ECDIS1 · ECDIS.1" in by["S3"]["caption"] and by["S4"]["caption"].startswith("雷達 2（X 波段）"), units
+        assert "畫面時間" in by["S3"]["state"] and "雷達待機中" in by["S4"]["state"] and "VDR 收到時間" in by["S4"]["state"], units
         note = page.locator("#radarNote").text_content()
         assert "時段開始時間加畫面記錄的 0.1 秒" in note, note[:300]
         page.locator("#streamDetails").evaluate("n => { n.open = true; }")
@@ -110,7 +116,7 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         assert gps.startswith("GPS 參考：") and "不自動套用" in gps, gps
         page.locator("#uiLanguage").select_option("en")
         english = page.locator("#dirsum").inner_text()
-        assert "Danelec download file (.vee): 10 15-second periods, 3 channels (MPEG Layer III), NMEA, 20 screens (S1, S2)" in english, english[:600]
+        assert "Danelec download file (.vee): 10 15-second periods, 3 channels (MPEG Layer III), NMEA, 40 screens (S1, S2, S3, S4)" in english, english[:600]
         page.locator("#uiLanguage").select_option("zh-TW")
         reveal_control(page, "#exportWhole")
         with page.expect_download(timeout=120000) as download:
@@ -125,7 +131,7 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         assert "Danelec VDR download file" in manifest["source_format"] and "Layer III" in manifest["decoder"]
         v = manifest["vee"]
         assert v["periods"] == 10 and v["periods_used"] == 10 and v["sections_read_up_to_damage"] == {"audio": 1, "nmea": 0}
-        assert [r["periods"] for r in v["audio_alignment"]] == [6, 3, 1] and v["screen_units"] == ["S1", "S2"]
+        assert [r["periods"] for r in v["audio_alignment"]] == [6, 3, 1] and v["screen_units"] == ["S1", "S2", "S3", "S4"]
         recs = manifest["decoder_records"]
         assert [r["decoder_samples"] for r in recs] == [p["frames"] * VX.FRAME_SAMPLES for p in periods], recs
         assert [bool(r["previous_period_frames"]) for r in recs] == [False] + [True] * 8 + [False], recs

@@ -532,6 +532,26 @@ console.log(JSON.stringify([summary(null),summary({frames})]));
     assert json.loads(proc.stdout) == [[None, []], [None, [["A", 12000, 23999, "input1"], ["B", 12000, 24000, "input0"]]]]
 
 
+def test_screen_captions_follow_the_source_a_screen_names_itself():
+    app = source_of("app.js")
+    label = app[app.index("const SOURCE_ECDIS ="):app.index("// 先取到 0.1 秒再拆時分秒")]
+    code = "const tr=(k,p)=>p?k+' '+JSON.stringify(p):k;\n" + label + """
+console.log(JSON.stringify([
+ {vendor:'furuno',member:'radar2_4',source:'ECDIS.1'}, {vendor:'furuno',member:'radar0_0',source:'.1'},
+ {vendor:'vee',member:'S3',source:'ECDIS.1'}, {vendor:'vee',member:'S4',source:'Xband.2'}, {vendor:'vee',member:'S5',source:'Sband.1'},
+ {vendor:'vee',member:'S1',source:''}, {vendor:'vee',member:'S6',source:'ECDIS'}, {vendor:'dm100',member:'R1'},
+ {vendor:'jrc',member:'E1',band:'E',source:'ECDIS.2'}, {vendor:'jrc',member:'R1',band:'X',source:'Sband.1'}, {vendor:'jrc',member:'R1',legacy:true},
+].map(screenLabel)));
+"""
+    proc = subprocess.run(["node", "-e", code], capture_output=True, check=True, encoding="utf-8")
+    assert json.loads(proc.stdout) == [
+        'screen.ecdis {"number":1}', 'radar.unit {"number":1}',
+        'screen.ecdis {"number":1}', 'screen.radar {"number":2,"band":"X"}', 'screen.radar {"number":1,"band":"S"}',
+        'screen.dm100Unit {"unit":"S1"}', 'screen.dm100Unit {"unit":"S6"}', 'screen.dm100Unit {"unit":"R1"}',
+        # JRC keeps naming by the band letter of the file, as before.
+        'screen.ecdis {"number":"2"}', 'screen.radar {"number":"1","band":"X"}', 'screen.radarLegacy']
+
+
 def test_ais_groups_preserve_open_time_bounds_and_exact_distances_across_the_dateline():
     dsp = (ROOT / "scripts/vdr_review/src/dsp.js").as_posix()
     code = "const DSP=require(" + json.dumps(dsp) + "),{candidateDistance}=require(" + json.dumps(VESSELS) + ");\n" + """

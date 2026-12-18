@@ -67,11 +67,22 @@ const infoNote = text => '<details class="info"><summary>' + esc(VDRI18n.t('ui.n
 // 資料來源名稱：JRC 埠號；FURUNO c＝序列埠、d＝網路感測器。
 const sourceLabel = (p) => p == null ? tr('streams.noSource') : typeof p === 'number' ? tr('streams.port', { number: p })
   : /^c\d+$/.test(p) ? tr('streams.serial', { number: p.slice(1) }) : /^d\d+$/.test(p) ? tr('streams.lan', { number: p.slice(1) }) : tr('streams.other', { source: p });
-// 螢幕畫面的名稱：FURUNO 依成員編號（radar0_… → 雷達 1）；JRC 依畫面自帶的來源（Xband.1 → 雷達 1（X 波段），ECDIS.2 → ECDIS 2）。
+// 螢幕畫面的名稱：JRC 依畫面自帶的來源（Xband.1 → 雷達 1（X 波段），ECDIS.2 → ECDIS 2）。
+// FURUNO、.vee 的畫面也可能附 VDRI 標記的 Source，說得出是 ECDIS 或哪個波段的雷達時照它標；
+// 沒標或看不懂的，FURUNO 依成員編號（radar0_… → 雷達 1），DM100、.vee、HLD-B 依畫面編號（畫面 S1）。
 // JCY-1800／1850 只錄一台雷達的畫面（接兩台時依設定或主雷達是否發射切換），檔內不標示是哪一台，所以只稱「雷達」。
+const SOURCE_ECDIS = /^ECDIS[ ._-]?(\d{1,2})$/i, SOURCE_RADAR = /^([XS])-?band[ ._-]?(\d{1,2})$/i;
+function screenSourceLabel(source) {
+  const s = String(source || '').trim(), ecdis = SOURCE_ECDIS.exec(s), radar = SOURCE_RADAR.exec(s);
+  return ecdis ? tr('screen.ecdis', { number: +ecdis[1] }) : radar ? tr('screen.radar', { number: +radar[2], band: radar[1].toUpperCase() }) : '';
+}
 function screenLabel(f) {
-  if (f.vendor === 'dm100' || f.vendor === 'vee' || f.vendor === 'hldb') return tr('screen.dm100Unit', { unit: f.member });
-  if (f.vendor !== 'jrc') return tr('radar.unit', { number: +(/^radar(\d+)/.exec(f.member) || [, 0])[1] + 1 });
+  if (f.vendor !== 'jrc') {
+    const named = screenSourceLabel(f.source);
+    if (named) return named;
+    if (f.vendor === 'dm100' || f.vendor === 'vee' || f.vendor === 'hldb') return tr('screen.dm100Unit', { unit: f.member });
+    return tr('radar.unit', { number: +(/^radar(\d+)/.exec(f.member) || [, 0])[1] + 1 });
+  }
   if (f.legacy) return tr('screen.radarLegacy');
   const number = (/\.(\d+)$/.exec(f.source || '') || [, f.member.slice(1)])[1];
   return f.band === 'E' ? tr('screen.ecdis', { number }) : tr('screen.radar', { number, band: f.band });
