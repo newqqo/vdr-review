@@ -1,8 +1,13 @@
-// Danelec VDR 的下載檔（.vee，VDR Explorer 讀取的單一檔）。格式依兩份實例推定，不是原廠文件；不符就停止或略過該段並計數，不猜測。
+// Danelec VDR 的下載檔（.vee，VDR Explorer 讀取的單一檔）。格式依實例推定，不是原廠文件；不符就停止或略過該段並計數，不猜測。
 // 整檔是一連串區段，每段以 4 bytes 標記開頭（小端 0x4AFC01xy；兩份實例相同），每 15 秒一個「時段」：
 //   時段頭（標記 F0 4D FC 4A 接 00 30 FC 4A，實例 1028 bytes）：+24 起 u32 Unix 秒、u32 微秒＝時段開始的 VDR 系統時間（+32 起另一組時間多半晚 45 秒，不用）。
-//     其後是該時段的畫面：每張 32 bytes 頭（u16 時段內 0.1 秒、u16 36、u32 含填充的長度、u32 畫面編號、u32 13、u32 0、u32 PNG 長度、u32 0、FF FF FF FF）
-//     接一個 PNG（實例 1360×1024、8 位元調色盤；一份 2 個畫面、一份 3 個）。
+//     其後是該時段的畫面，每張一個 32 bytes 頭（u16 時段內 0.1 秒、u16 36、u32 含填充的長度、u32 畫面編號、u32 類型、u32 0、u32 頭後長度、
+//     u32 標記長度、u32 結尾），分兩種：
+//       不附標記：類型 13、標記長度 0、結尾 FF FF FF FF，頭後直接是 PNG（實例 1360×1024、8 位元調色盤；一份 2 個畫面、一份 3 個）。
+//       附標記：類型 3（JPEG）或 13（PNG）、結尾 0，頭後先是 VDRI/1.0 文字標記（JSON：Source、Location、Active、Time、Time-ms 等，
+//       以 "} 加換行結尾），再接圖；頭後長度＝標記長度＋圖長。實例的 ECDIS 畫面都是這種；三份實例中一份的畫面全是這種。
+//       Time 和錄音、NMEA 同一個 VDR 系統時鐘；畫面常寫進下一個時段，所以可能比「時段開始＋0.1 秒」早到 15 秒。
+//       類型 16 的記錄同樣附標記，但內容是文字（text/plain），不是畫面，不讀。
 //   NMEA 段（標記 0x6F）：24 bytes 頭（+12 u32 內容長度、+16 u32 0、+20 u32 筆數），每筆 u8 輸入、u8 本筆長度（含 4 bytes 頭）、u16 時段內 0.1 秒
 //     （0–149，遞增），其後是該輸入收到的原始位元組；同一輸入的句子可能跨筆、跨時段接續。
 //   錄音段（標記 0x4F）：20 bytes 頭（+4、+8 u32 0，+12 u32 內容長度，+16 u32 5），每筆 21 bytes 頭（u32、u16 時段內 0.1 秒、u16 21、u32 內容長度、u8 聲道數、
@@ -37,7 +42,11 @@ function layer3Header(b, o) {
 const CHUNK = 16 * 1024 * 1024;
 const PERIOD_HEAD = 48, NMEA_HEAD = 24, AUDIO_HEAD = 20, RECORD_HEAD = 21, SCREEN_HEAD = 32, SCREEN_MARK = 36;
 const TAG_NMEA = 0x6f, TAG_AUDIO = 0x4f;
-const MAX_SECTION = 8 * 1024 * 1024, MAX_PNG = 32 * 1024 * 1024;
+const MAX_SECTION = 8 * 1024 * 1024, MAX_IMAGE = 32 * 1024 * 1024, MAX_META = 4096;
+// 畫面時間（標記的 Time）離 VDR 收到時間超過這麼多就不用，改以收到時間顯示。
+const MAX_SCREEN_GAP_MS = 60000;
+// 已存索引的格式：舊格式沒有附標記的畫面，不沿用。
+const INDEX_FORMAT = 2;
 const FRAMES_PER_CHANNEL = 9;
 const MAX_SPREAD_S = 0.5;
 const PERIOD_S = 15;
@@ -53,15 +62,24 @@ const nameOf = (path) => {
 };
 function isVeePath(path) { const n = nameOf(path); return /\.vee$/i.test(n) && !n.startsWith('._'); }
 
-// 標記：F0 4D FC 4A（時段頭）、6F 01 FC 4A（NMEA）、4F 01 FC 4A（錄音）；畫面以 36 bytes 頭加 PNG 簽章辨認。
+// 標記：F0 4D FC 4A（時段頭）、6F 01 FC 4A（NMEA）、4F 01 FC 4A（錄音）；畫面以 32 bytes 頭加 PNG 簽章（不附標記）或 "{"（附標記）辨認。
 const PNG_SIG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+const SCREEN_TYPES = { 3: 'image/jpeg', 13: 'image/png' };
+const imageSigAt = (b, o, mime) => mime === 'image/png' ? PNG_SIG.every((v, k) => b[o + k] === v) : b[o] === 0xff && b[o + 1] === 0xd8 && b[o + 2] === 0xff;
+// 回傳 { ds, unit, len（頭後長度）, meta（標記長度，不附標記的是 0）, mime }。附標記的圖在掃描區塊之外時，簽章留到讀整筆時再核對。
 function screenHeadAt(b, o) {
   if (o < 0 || o + SCREEN_HEAD + 8 > b.length) return null;
-  if (u16(b, o + 2) !== SCREEN_MARK || u32(b, o + 12) !== 13 || u32(b, o + 16) !== 0 || u32(b, o + 24) !== 0 || u32(b, o + 28) !== 0xffffffff) return null;
-  for (let k = 0; k < 8; k++) if (b[o + SCREEN_HEAD + k] !== PNG_SIG[k]) return null;
-  const ds = u16(b, o), unit = u32(b, o + 8), png = u32(b, o + 20);
-  if (ds > 149 || unit > 15 || png < 57 || png > MAX_PNG) return null;
-  return { ds, unit, png };
+  if (u16(b, o + 2) !== SCREEN_MARK || u32(b, o + 16) !== 0) return null;
+  const ds = u16(b, o), unit = u32(b, o + 8), mime = SCREEN_TYPES[u32(b, o + 12)], len = u32(b, o + 20), meta = u32(b, o + 24), end = u32(b, o + 28);
+  if (ds > 149 || unit > 15 || !mime) return null;
+  if (end === 0xffffffff) {
+    if (meta !== 0 || mime !== 'image/png' || len < 57 || len > MAX_IMAGE || !imageSigAt(b, o + SCREEN_HEAD, mime)) return null;
+  } else {
+    const at = o + SCREEN_HEAD + meta;
+    if (end !== 0 || meta < 2 || meta > MAX_META || len < meta + 16 || len - meta > MAX_IMAGE || b[o + SCREEN_HEAD] !== 0x7b) return null;
+    if (at + 8 <= b.length && !imageSigAt(b, at, mime)) return null;
+  }
+  return { ds, unit, len, meta, mime };
 }
 const sectionHeadOk = (b, o, tag) => b[o] === tag && b[o + 1] === 1 && b[o + 2] === 0xfc && b[o + 3] === 0x4a && u32(b, o + 12) > 0 && u32(b, o + 12) <= MAX_SECTION
   && (tag === TAG_AUDIO ? u32(b, o + 4) === 0 && u32(b, o + 8) === 0 && u32(b, o + 16) === 5 : u32(b, o + 16) === 0);
@@ -74,9 +92,12 @@ function scanChunk(b, base, limit, out) {
     if (b[o + 1] === 0x01 && (b[o] === TAG_NMEA || b[o] === TAG_AUDIO)) { if (sectionHeadOk(b, o, b[o])) out.push({ at: base + o, tag: b[o] }); }
     else if (periodHeadOk(b, o)) out.push({ at: base + o, tag: 'period' });
   }
-  for (let i = b.indexOf(0x89, SCREEN_HEAD); i >= 0 && i - SCREEN_HEAD < limit; i = b.indexOf(0x89, i + 1)) {
-    const h = screenHeadAt(b, i - SCREEN_HEAD);
-    if (h) out.push({ at: base + i - SCREEN_HEAD, tag: 'screen', ...h });
+  // 頭後第一個位元組：0x89 是 PNG（不附標記），0x7B「{」是標記開頭。兩種頭的條件互斥，同一位置不會算兩次。
+  for (const first of [0x89, 0x7b]) {
+    for (let i = b.indexOf(first, SCREEN_HEAD); i >= 0 && i - SCREEN_HEAD < limit; i = b.indexOf(first, i + 1)) {
+      const h = screenHeadAt(b, i - SCREEN_HEAD);
+      if (h) out.push({ at: base + i - SCREEN_HEAD, tag: 'screen', ...h });
+    }
   }
 }
 const sliceBytes = async (file, a, z) => new Uint8Array(await file.slice(a, z).arrayBuffer());
@@ -173,23 +194,52 @@ function parseLog(bytes, start, path = '', prev = null) {
   return out;
 }
 
-// 畫面：檢查頭與 PNG 簽章、IHDR；時間在建索引時取自時段頭（VDR 系統時間）。
+// 標記的 Time（如「Sun, 23 Jun 2024 22:00:08」，逗號後可能沒有空格）加 Time-ms；看不懂或不是真的日期就回傳 null。
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+function markTime(text, ms) {
+  const m = /^(?:[a-z]{3},\s*)?(\d{1,2}) ([a-z]{3}) (\d{4}) (\d{2}):(\d{2}):(\d{2})$/i.exec(text), mo = m ? MONTHS.indexOf(m[2].toLowerCase()) : -1;
+  if (!m || mo < 0 || !/^\d{0,3}$/.test(ms)) return null;
+  const t = Date.UTC(+m[3], mo, +m[1], +m[4], +m[5], +m[6], +ms || 0), d = new Date(t);
+  return d.getUTCFullYear() === +m[3] && d.getUTCMonth() === mo && d.getUTCDate() === +m[1] && d.getUTCHours() === +m[4]
+    && d.getUTCMinutes() === +m[5] && d.getUTCSeconds() === +m[6] ? t : null;
+}
+const markText = (v) => typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 80) : '';
+// 畫面：檢查頭、附的標記（必須是 JSON 物件）與圖（PNG 看 IHDR，JPEG 看 SOF 且以 EOI 結尾）。
+// time＝建索引時的時段開始＋0.1 秒（VDR 收到時間）；標記有 Time 且離收到時間不遠時，以它為畫面時間。
 function parseScreen(bytes, path, time) {
+  const bad = (position) => { throw coreError('vdr.screenFormat', { path, position }); };
   const h = screenHeadAt(bytes, 0);
-  if (!h || bytes.length !== SCREEN_HEAD + h.png) throw coreError('vdr.screenFormat', { path, position: 0 });
-  const p = SCREEN_HEAD;
-  if (u32(bytes, p + 8) !== 0x0d000000 || latin1(bytes.subarray(p + 12, p + 16)) !== 'IHDR') throw coreError('vdr.screenFormat', { path, position: p + 8 });
-  const width = (bytes[p + 16] << 24 | bytes[p + 17] << 16 | bytes[p + 18] << 8 | bytes[p + 19]) >>> 0;
-  const height = (bytes[p + 20] << 24 | bytes[p + 21] << 16 | bytes[p + 22] << 8 | bytes[p + 23]) >>> 0;
-  if (!width || !height || width > 10000 || height > 10000) throw coreError('vdr.screenFormat', { path, position: p + 16 });
-  return { recv: time, time: null, image: { offset: SCREEN_HEAD, length: h.png }, width, height, unit: 'S' + (h.unit + 1), charts: [], source: '', location: '' };
+  if (!h || bytes.length !== SCREEN_HEAD + h.len) bad(0);
+  const p = SCREEN_HEAD + h.meta;
+  if (!imageSigAt(bytes, p, h.mime)) bad(p);
+  let width, height;
+  if (h.mime === 'image/png') {
+    if (u32(bytes, p + 8) !== 0x0d000000 || latin1(bytes.subarray(p + 12, p + 16)) !== 'IHDR') bad(p + 8);
+    width = (bytes[p + 16] << 24 | bytes[p + 17] << 16 | bytes[p + 18] << 8 | bytes[p + 19]) >>> 0;
+    height = (bytes[p + 20] << 24 | bytes[p + 21] << 16 | bytes[p + 22] << 8 | bytes[p + 23]) >>> 0;
+  } else {
+    const furuno = typeof module !== 'undefined' && module.exports ? require('./furuno.js') : root.VDRFuruno;
+    ({ width, height } = furuno.jpegSize(bytes.subarray(p)) || {});
+  }
+  if (!width || !height || width > 10000 || height > 10000) bad(p);
+  const out = { recv: time, time: null, image: { offset: p, length: bytes.length - p }, mime: h.mime, width, height, unit: 'S' + (h.unit + 1),
+    charts: [], source: '', location: '', active: '' };
+  if (h.meta) {
+    let mark = null;
+    try { mark = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(SCREEN_HEAD, p))); } catch (_) { /* checked below */ }
+    if (!mark || typeof mark !== 'object' || Array.isArray(mark)) bad(SCREEN_HEAD);
+    out.source = markText(mark.Source); out.location = markText(mark.Location); out.active = markText(mark.Active).toLowerCase();
+    const t = markTime(markText(mark.Time), markText(mark['Time-ms']));
+    if (t !== null && Number.isFinite(time) && Math.abs(time - t) <= MAX_SCREEN_GAP_MS) out.time = t;
+  }
+  return out;
 }
 async function screenImage(frame, digest) {
   const buffer = await frame.file.arrayBuffer();
   if ((await digest(buffer)) !== frame.sha256) throw coreError('stream.hashMismatch', { path: frame.path });
   const bytes = new Uint8Array(buffer), r = parseScreen(bytes, frame.path, frame.recv);
   if (r.image.length !== frame.image.length) throw coreError('stream.indexMismatch');
-  return new Blob([bytes.subarray(r.image.offset, r.image.offset + r.image.length)], { type: 'image/png' });
+  return new Blob([bytes.subarray(r.image.offset, r.image.offset + r.image.length)], { type: r.mime });
 }
 
 // 各聲道依樣本數首尾相接；與時段時間的偏差超過 MAX_SPREAD_S、或前一段有損壞的筆就另起一段。整段平移到偏差的中間。
@@ -221,13 +271,14 @@ const HEX64 = /^[0-9a-f]{64}$/;
 // 保留的索引：只在每個欄位都合理時沿用（建索引的結果，不含任何內容）。
 function validKnown(v, size) {
   const x = v?.vee;
-  if (!x || x.size !== size || !Array.isArray(x.periods) || !Array.isArray(x.markers)) return false;
+  if (!x || x.format !== INDEX_FORMAT || x.size !== size || !Array.isArray(x.periods) || !Array.isArray(x.markers)) return false;
   const span = (a, z) => Number.isSafeInteger(a) && Number.isSafeInteger(z) && a >= 0 && z > a && z <= size;
   return x.periods.every(p => (p.t === null || Number.isFinite(p.t)) && span(p.at, p.at + PERIOD_HEAD) && Number.isInteger(p.badSections)
     && (p.nmea == null || span(p.nmea.at, p.nmea.end) && HEX64.test(p.nmea.sha256))
     && (p.audio == null || span(p.audio.at, p.audio.end) && HEX64.test(p.audio.sha256) && Number.isSafeInteger(p.audio.frames) && p.audio.frames > 0
       && Number.isInteger(p.audio.firstDs) && Array.isArray(p.audio.ids) && Number.isInteger(p.audio.frameSize) && Number.isInteger(p.audio.rate) && Number.isInteger(p.audio.spf))
-    && Array.isArray(p.screens) && p.screens.every(s => span(s.at, s.end) && HEX64.test(s.sha256) && Number.isInteger(s.ds) && Number.isInteger(s.unit) && Number.isInteger(s.png)));
+    && Array.isArray(p.screens) && p.screens.every(s => span(s.at, s.end) && HEX64.test(s.sha256) && Number.isInteger(s.ds) && Number.isInteger(s.unit)
+      && Number.isInteger(s.len) && Number.isInteger(s.meta) && s.meta >= 0 && s.meta < s.len && s.end === s.at + SCREEN_HEAD + s.len));
 }
 
 // The verification pass visits nearby headers and sections from a few
@@ -263,7 +314,7 @@ async function readIndex(e, onProgress, options) {
   for (const m of markers) {
     if (m.tag === 'period') { cur = { at: m.at, nmea: [], audio: [], screens: [] }; periods.push(cur); continue; }
     if (!cur) { orphan++; continue; }
-    if (m.tag === 'screen') cur.screens.push({ at: m.at, end: m.at + SCREEN_HEAD + m.png, ds: m.ds, unit: m.unit, png: m.png });
+    if (m.tag === 'screen') cur.screens.push({ at: m.at, end: m.at + SCREEN_HEAD + m.len, ds: m.ds, unit: m.unit, len: m.len, meta: m.meta });
     else cur[m.tag === TAG_NMEA ? 'nmea' : 'audio'].push(m.at);
   }
   const hash = options.hash || (async () => null);
@@ -304,10 +355,18 @@ async function readIndex(e, onProgress, options) {
       p[kind] = best;
       if (cands.length && !best) p.badSections = (p.badSections || 0) + 1;
     }
-    for (const s of p.screens) s.sha256 = await hash(await read(s.at, s.end));
+    // 畫面整筆讀出來核對（頭、標記、圖），不合的不用，計為損壞的區段。
+    const screens = [];
+    for (const s of p.screens) {
+      const buf = s.end <= size ? await read(s.at, s.end) : null;
+      try { if (!buf) throw coreError('vdr.screenFormat', { path: e.path, position: s.at }); parseScreen(new Uint8Array(buf), e.path, null); }
+      catch (err) { if (err.i18nKey !== 'core.vdr.screenFormat') throw err; p.badSections = (p.badSections || 0) + 1; continue; }
+      s.sha256 = await hash(buf); screens.push(s);
+    }
+    p.screens = screens;
     onProgress?.(chunks + Math.round(++done / periods.length * chunks), chunks * 2);
   });
-  return { size, periods: periods.map(p => ({ at: p.at, t: p.t, nmea: p.nmea, audio: p.audio, screens: p.screens, badSections: p.badSections || 0 })),
+  return { format: INDEX_FORMAT, size, periods: periods.map(p => ({ at: p.at, t: p.t, nmea: p.nmea, audio: p.audio, screens: p.screens, badSections: p.badSections || 0 })),
     markers: [markers.length, orphan] };
 }
 

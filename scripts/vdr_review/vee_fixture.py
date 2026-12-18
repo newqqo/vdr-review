@@ -3,14 +3,20 @@
 Every value here is generated: tones, positions, times and screens. The layout follows what src/vee.js reads (inferred
 from real downloads, not from a manufacturer specification): a 512-byte preamble, then one 15-second period after
 another, each a period header (marker F0 4D FC 4A, second marker 00 30 FC 4A, VDR time in Unix seconds and
-microseconds at +24), the period's screens (32-byte header, then a PNG), and sections tagged xx 01 FC 4A: 0x60, NMEA
-(0x6F), 0x7F, audio (0x4F) and 0xBF, of which only NMEA and audio are read.
+microseconds at +24), the period's screens (32-byte header, then a PNG; or a 32-byte header, a VDRI text tag in JSON
+and then a JPEG or a PNG), and sections tagged xx 01 FC 4A: 0x60, NMEA (0x6F), 0x7F, audio (0x4F) and 0xBF, of which
+only NMEA and audio are read.
 
 Audio is three channels (A1..A3), each one continuous mono MPEG-2 Layer III stream (16 kHz, 24 kbit/s, 108-byte
 frames of 576 samples, made by LAME through FFmpeg) cut into records of 9 frames per channel, interleaved channel by
 channel, about 46 records per period. NMEA arrives on input 4 (RMC, GGA, ZDA once a second, cut into records of at
 most 40 bytes), input 6 (HDT once a second) and input 0 (one AIS sentence a period, the one between periods 2 and 3
 split across them); input 8 carries a line with binary bytes (skipped).
+
+Screens: S1 and S2 are bare PNGs. S3 is an ECDIS screen (JPEG) whose tag gives Source ECDIS.1 and a time 15 s before
+the period time plus its tenths (written into the next period, as observed). S4 is an X-band radar screen (PNG) on
+standby whose tag has no time. Each period also holds a tagged text record (type 16, not a screen), and period
+BAD_TAG holds a tagged record whose JSON is cut off (not used; counted as a damaged section).
 
 Features exercised: the sentences' UTC is 0.4 s ahead of the VDR time; from period 6 the period headers are 1 s
 later (a VDR clock correction: the audio layout starts a new run and the clock check lists a step); period 8's audio
@@ -20,6 +26,7 @@ markers that fail the fixed header fields.
 """
 from __future__ import annotations
 
+import json
 import shutil
 import struct
 import subprocess
@@ -43,8 +50,11 @@ DAMAGED = (8, 20)              # (period, record) whose header is damaged
 UTC_AHEAD_S = 0.4
 SOG, HDG = 8.0, 45.0
 SCREEN_W, SCREEN_H = 64, 40
-SCREEN_COLOURS = {0: (200, 40, 40), 1: (40, 60, 200)}
+SCREEN_COLOURS = {0: (200, 40, 40), 1: (40, 60, 200), 3: (60, 160, 60)}
 SCREEN_DS = {0: 14, 1: 42}
+TAGGED_DS = {2: 88, 3: 66}       # S3 (ECDIS, JPEG) and S4 (X-band radar, PNG)
+TAGGED_EARLY_S = 15              # S3's tagged time is this much before its period time plus tenths
+BAD_TAG = 4                      # the period with a tagged record whose JSON is cut off
 AIS = "AIVDM,1,1,,A,15M67FC000G?ufbE`FepT@3n00Sa,0"
 NAME = "synthetic_download.vee"
 
@@ -189,6 +199,42 @@ def screen(unit: int, k: int) -> bytes:
     return struct.pack("<HHIIIIIII", SCREEN_DS[unit], 36, 36 + len(image) + pad, unit, 13, 0, len(image), 0, 0xFFFFFFFF) + image + bytes(pad)
 
 
+def jpeg(ffmpeg: str) -> bytes:
+    """A small baseline JPEG in one colour."""
+    cmd = [ffmpeg, "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", f"color=c=0x30A0C0:s={SCREEN_W}x{SCREEN_H}:d=1",
+           "-frames:v", "1", "-pix_fmt", "yuvj420p", "-f", "mjpeg", "pipe:1"]
+    data = subprocess.run(cmd, check=True, capture_output=True).stdout
+    if data[:3] != b"\xff\xd8\xff" or data[-2:] != b"\xff\xd9":
+        raise RuntimeError("unexpected JPEG from ffmpeg")
+    return data
+
+
+def tagged(unit: int, kind: int, ds: int, meta: bytes, image: bytes) -> bytes:
+    """A screen record with a text tag: head (type, tag length + image length, tag length, 0), the tag, then the image."""
+    body = meta + image
+    pad = (-len(body)) % 4
+    return struct.pack("<HHIIIIIII", ds, 36, 36 + len(body) + pad, unit, kind, 0, len(body), len(meta), 0) + body + bytes(pad)
+
+
+def tag(fields: dict) -> bytes:
+    return json.dumps(fields, separators=(",", ":")).replace("/", "\\/").encode("ascii") + b"\n"
+
+
+def tagged_screens(k: int, ecdis_jpeg: bytes) -> bytes:
+    shot = period_start(k) + timedelta(seconds=TAGGED_DS[2] / 10 - TAGGED_EARLY_S)
+    head = {"ndp_status_text_version": "VDRI/1.0"}
+    ecdis = tag({"ndp_type_name": "image/jpeg", **head, "Time": shot.strftime("%a, %d %b %Y %H:%M:%S"),
+                 "Time-ms": f"{shot.microsecond // 1000:03d}", "Source": "ECDIS.1", "Location": "ECDIS1", "Active": "yes", "ndp_image_type": "3"})
+    text = tag({"ndp_type_name": "text/plain", **head, "Source": "ECDIS.1", "ndp_image_type": "16"})
+    radar = tag({"ndp_type_name": "image/png", **head, "Delay": "15023", "Source": "Xband.2", "Location": "No.2", "Active": "standby",
+                 "ndp_image_type": "13"})
+    out = (tagged(2, 3, TAGGED_DS[2], ecdis, ecdis_jpeg) + tagged(2, 16, 90, text, b"identification: synthetic\r\n")
+           + tagged(3, 13, TAGGED_DS[3], radar, png(3, k)))
+    if k == BAD_TAG:
+        out += tagged(4, 13, 120, b'{"Source":"ECDIS.2",\n', png(3, k))
+    return out
+
+
 def expected_layout(stamps: list[float], samples: list[int], broken: list[bool], spread_s: float = 0.5, rate: int = RATE) -> list[dict]:
     """The layout src/vee.js should give: runs laid end to end by samples, a new run where the deviations from the
     period times would spread more than spread_s or after a damaged period, each run centred on its deviations."""
@@ -226,11 +272,13 @@ def make_export(out: Path, ffmpeg: str | None = None) -> dict:
     folder.mkdir(parents=True, exist_ok=True)
     data = bytearray(b"SYNTHETIC VEE TEST FILE".ljust(512, b"\0"))
     periods = []
+    ecdis_jpeg = jpeg(ffmpeg)
     for k, js in enumerate(per):
         start_ms = period_start(k).timestamp() * 1000
         data += period_header(k)
         for unit in SCREEN_DS:
             data += screen(unit, k)
+        data += tagged_screens(k, ecdis_jpeg)
         data += filler(0x60, k)
         nmea_at = len(data)
         data += nmea_section(k)
