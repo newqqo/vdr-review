@@ -523,7 +523,9 @@ def synthetic_split(browser, html: Path, out: Path) -> dict:
         summary = finish_load(page)
         assert "FURUNO 分檔匯出" in summary and "5 個區塊" in summary, summary
         assert "45 個檔的 MD5 與 VdrCheckList.dat 一致" in summary, summary
-        assert "其中 20 個檔只核對到第一個 0x1A 之前" in summary, summary
+        # One plain sentence on the summary; the 0x1A detail is under "為什麼？" (#76).
+        assert "FURUNO 的清單只涵蓋部分位元組" in summary and "0x1A" not in summary, summary
+        assert "其中 20 個檔只核對到第一個 0x1A 之前" in page.locator("#dirsum .sum-more").text_content()
         assert "1 個區塊有檔案但 Track.txt 沒有列出" in summary, summary
         labels = page.locator("#ch option").all_inner_texts()
         result["channels"] = labels

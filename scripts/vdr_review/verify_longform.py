@@ -26,6 +26,9 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
 START = datetime(2026, 10, 23, 15, tzinfo=timezone.utc)  # 23:00 CST, crosses midnight.
+# The checks were written for the zone the tool used before #76 always started in (UTC+8); the tool now starts in
+# the browser's zone, so every check pins the browser to Taipei time.
+TAIPEI = "Asia/Taipei"
 BROWSERS = {
     "chrome": r"C:\Program Files\Google\Chrome\Application\chrome.exe",
     "edge": r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
@@ -215,7 +218,7 @@ def diagnostic(page) -> dict:
 
 
 def open_page(browser, html: Path, synthetic: bool, *, serial: bool = False):
-    context = browser.new_context(locale="zh-TW", accept_downloads=synthetic, viewport={"width": 1440, "height": 1000})
+    context = browser.new_context(timezone_id=TAIPEI, locale="zh-TW", accept_downloads=synthetic, viewport={"width": 1440, "height": 1000})
     if serial:
         context.add_init_script("Object.defineProperty(navigator, 'hardwareConcurrency', {value: 2})")
     page = context.new_page()

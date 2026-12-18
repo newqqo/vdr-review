@@ -15,7 +15,7 @@ from pathlib import Path
 import sys
 import traceback
 
-from verify_longform import (BROWSERS, ROOT, START, diagnostic, emit,
+from verify_longform import (BROWSERS, ROOT, START, TAIPEI, diagnostic, emit,
                              enable_virtual_project_file, minute_path,
                              reveal_control, set_editmode, save_project, seek, wait_until)
 from verify_multitrack import label_click, load, synthetic_record, wait_waves, wave_click
@@ -622,7 +622,7 @@ def layout(page) -> dict:
 
 
 def open_workbench(browser, html: Path):
-    context = browser.new_context(locale="zh-TW", accept_downloads=False, viewport={"width": 1440, "height": 1000})
+    context = browser.new_context(timezone_id=TAIPEI, locale="zh-TW", accept_downloads=False, viewport={"width": 1440, "height": 1000})
     page = context.new_page()
     page.set_default_timeout(60000)
     evidence = {"requests": [], "responses": [], "request_failures": [], "dialogs": [],

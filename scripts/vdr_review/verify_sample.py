@@ -208,6 +208,35 @@ def check_first_screens(page) -> list[dict]:
     return [{"member": s["member"], "first_s": round((s["at"] - w0) / 1000, 3)} for s in states]
 
 
+def first_visit(browser, html: Path) -> dict:
+    """A first visit starts in this computer's time zone, says what the tool is, and offers the sample (#76)."""
+    result = {"ok": False}
+    for zone, expected, sign in (("Asia/Taipei", "8", "+"), ("America/St_Johns", "-3.5", ""), ("UTC", "0", "+")):
+        context = browser.new_context(timezone_id=zone, locale="zh-TW", viewport={"width": 1366, "height": 768})
+        page = context.new_page()
+        requests = []
+        page.on("request", lambda req: requests.append(req.url) if not req.url.startswith("file:") else None)
+        try:
+            page.goto(html.resolve().as_uri())
+            page.wait_for_function("() => document.querySelector('#tzSign') !== null")
+            got = [page.locator("#tz").input_value(), page.locator("#tzSign").text_content()]
+            assert got == [expected, sign], (zone, got)
+            result[zone] = got
+            if zone == "Asia/Taipei":
+                assert "資料不會離開這台電腦" in page.locator(".start-tagline").inner_text()
+                link = page.locator("#sampleLink")
+                assert link.get_attribute("href").startswith("https://github.com/newqqo/vdr-review/releases/")
+                assert "需連網" in link.inner_text() and link.get_attribute("rel") == "noopener noreferrer"
+                # Typing a negative zone drops the "+".
+                page.locator("#tz").fill("-5")
+                assert page.locator("#tzSign").text_content() == ""
+            assert not requests, requests  # nothing is fetched until the sample link is pressed
+        finally:
+            context.close()
+    result["ok"] = True
+    return result
+
+
 def choose_among_two(browser, html: Path, folder: Path, scratch: Path) -> dict:
     """A folder with two copies of the sample: both are listed, either opens, and the choice can be changed (#57)."""
     case = scratch / "Case"
@@ -305,10 +334,11 @@ def main() -> int:
                 result = verify(browser, args.html, folder)
                 choice = choose_among_two(browser, args.html, folder, Path(scratch))
                 why = explain_no_recording(browser, args.html, Path(scratch))
+                first = first_visit(browser, args.html)
             finally:
                 browser.close()
-    emit("done", sample=result, choose=choice, why=why)
-    return 0 if result.get("ok") and choice.get("ok") and why.get("ok") else 1
+    emit("done", sample=result, choose=choice, why=why, first=first)
+    return 0 if result.get("ok") and choice.get("ok") and why.get("ok") and first.get("ok") else 1
 
 
 if __name__ == "__main__":
