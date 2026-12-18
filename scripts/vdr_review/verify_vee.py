@@ -64,6 +64,15 @@ def reference(stream: bytes) -> str:
     return base64.b64encode(ints.tobytes()).decode()
 
 
+def size_text(n: int) -> str:
+    """view_util.js sizeText: B, KB or MB (1024-based; one decimal under 10)."""
+    if n < 1024:
+        return f"{n} B"
+    if n < 1048576:
+        return f"{n / 1024:.{1 if n < 10240 else 0}f} KB"
+    return f"{n / 1048576:.{1 if n < 10485760 else 0}f} MB"
+
+
 def synthetic(browser, html: Path, out: Path) -> dict:
     made = VX.make_export(out)
     periods = made["periods"]
@@ -76,10 +85,14 @@ def synthetic(browser, html: Path, out: Path) -> dict:
     try:
         page.locator("#fdir").set_input_files(made["folder"])
         summary = finish_load(page)
-        # Two damaged sections: the damaged audio record and the screen record whose tag is cut off.
+        # Two damaged sections: the damaged audio record and the screen record whose tag is cut off. That record and the
+        # record of an unknown type are the two places whose data belongs to no known section.
+        unknown = size_text(made["unread"]["unrecognized"])
         for text in ("Danelec 下載檔（.vee）：10 個 15 秒時段、3 個聲道（MPEG Layer III）、NMEA、畫面 40 張（S1・S2・S3・S4）",
-                     "2 個區段有損壞的資料，只讀到損壞處之前"):
+                     "2 個區段有損壞的資料，只讀到損壞處之前",
+                     f"⚠ 2 處、共 {unknown} 的資料不屬於任何已知的區段，沒有讀取：可能是損壞，或是本工具還不認得的記錄"):
             assert text in summary, (text, summary)
+        result["unrecognized"] = unknown
         labels = page.locator("#ch option").all_inner_texts()
         result["channels"] = labels
         assert len(labels) == 3 and all(f"A{n}" in t and "16 kHz" in t for n, t in zip(range(1, 4), labels)), labels
@@ -122,11 +135,14 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         for text in ("GPRMC", "HEHDT", "VDR 時間 − ZDA 句內 UTC：−0.40秒"):
             assert text in streams, (text, streams[:1200])
         assert "跳動" in streams, "the 1 s VDR clock correction is not listed"
+        assert "下載檔中沒有讀取的部分" in streams and f"不屬於任何已知區段的資料 {unknown}（2 處）" in streams, streams[-800:]
+        assert f"時段以外的檔頭與檔尾 {size_text(made['unread']['outside'])}" in streams, streams[-800:]
         gps = page.locator("#tcgps").text_content()
         assert gps.startswith("GPS 參考：") and "不自動套用" in gps, gps
         page.locator("#uiLanguage").select_option("en")
         english = page.locator("#dirsum").inner_text()
         assert "Danelec download file (.vee): 10 15-second periods, 3 channels (MPEG Layer III), NMEA, 40 screens (S1, S2, S3, S4)" in english, english[:600]
+        assert f"2 places ({unknown} in all) hold data that belongs to no known section and were not read" in english, english[:900]
         page.locator("#uiLanguage").select_option("zh-TW")
         reveal_control(page, "#exportWhole")
         with page.expect_download(timeout=120000) as download:
@@ -141,6 +157,9 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         assert "Danelec VDR download file" in manifest["source_format"] and "Layer III" in manifest["decoder"]
         v = manifest["vee"]
         assert v["periods"] == 10 and v["periods_used"] == 10 and v["sections_read_up_to_damage"] == {"audio": 1, "nmea": 0}
+        u = v["unread_bytes"]
+        assert (u["unrecognized"], u["unrecognized_places"], u["outside_periods"]) == (
+            made["unread"]["unrecognized"], 2, made["unread"]["outside"]) and "3F 06 FC 4A" in u["note"], u
         assert [r["periods"] for r in v["audio_alignment"]] == [6, 3, 1] and v["screen_units"] == ["S1", "S2", "S3", "S4"]
         recs = manifest["decoder_records"]
         assert [r["decoder_samples"] for r in recs] == [p["frames"] * VX.FRAME_SAMPLES for p in periods], recs

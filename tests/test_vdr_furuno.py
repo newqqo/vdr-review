@@ -59,26 +59,7 @@ def index_error(folder):
     return node("run(async()=>fail(V.indexEntries(entries(DIR),null,{hash})));", DIR=str(folder))
 
 
-def refresh_checks(folder: Path):
-    """Recompute the extraction check files, as if the changed extract had been made that way."""
-    names = sorted(p.name for p in folder.glob("block.*"))
-    (folder / "VdrCheckList.dat").write_bytes(b"".join(
-        n.encode().ljust(48, b"\0") + hashlib.md5((folder / n).read_bytes()).digest() for n in names))
-    (folder / "VdrCheckFile.dat").write_bytes(b"".join(hashlib.md5((folder / n).read_bytes()).digest() for n in FX.CHECKED))
-
-
-def rewrite_block(folder: Path, name: str, change):
-    raw = tarfile.open(fileobj=io.BytesIO(gzip.decompress((folder / name).read_bytes())))
-    members = {m.name: raw.extractfile(m).read() for m in raw.getmembers()}
-    change(members)
-    buf = io.BytesIO()
-    with tarfile.open(fileobj=buf, mode="w", format=tarfile.GNU_FORMAT) as tar:
-        for member, data in members.items():
-            info = tarfile.TarInfo(member)
-            info.size = len(data)
-            tar.addfile(info, io.BytesIO(data))
-    (folder / name).write_bytes(gzip.compress(buf.getvalue(), mtime=0))
-    refresh_checks(folder)
+refresh_checks, rewrite_block = FX.refresh_checks, FX.rewrite_block
 
 
 def test_md5_matches_python_for_every_padding_case():

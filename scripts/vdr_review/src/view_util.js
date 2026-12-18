@@ -35,7 +35,11 @@
   /** Save a Blob under `name` through a temporary link. @param {string} name @param {Blob} blob */
   const download = (name, blob) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000); };
 
-  const api = { lastAtOrBefore, lastT, PAGE_ROWS, pageControls, pageStart, download };
+  /** A byte count as B, KB or MB (1024-based; KB and MB with one decimal under 10). @param {number} n */
+  const sizeText = (n) => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(n < 10240 ? 1 : 0) + ' KB'
+    : (n / 1048576).toFixed(n < 10485760 ? 1 : 0) + ' MB';
+
+  const api = { lastAtOrBefore, lastT, PAGE_ROWS, pageControls, pageStart, download, sizeText };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.VDRViewUtil = api;
 })(typeof self !== 'undefined' ? self : this);

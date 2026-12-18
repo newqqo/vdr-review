@@ -227,6 +227,12 @@ def verify_corrected_window(page, t0: int) -> dict:
 def synthetic(browser, html: Path, out: Path) -> dict:
     root = out / "fixture"
     made = FX.make_extract(root)
+    # attachedinfo<n> goes with radar<k>_<n>: radar0_0's input sends no charts (NoInput), radar1_1's sends a chart list.
+    for name, bid, t in zip(made["blocks"], made["block_ids"], made["block_times_ms"]):
+        def change(m, bid=bid, t=t):
+            m[f"attachedinfo0.{bid}"] = FX.attached(t, None)
+            m[f"attachedinfo1.{bid}"] = FX.attached(t, [("SY300001", "2/20250101", "1/20250201")])
+        FX.rewrite_block(Path(made["folder"]), name, change)
     plan, cont = [], {}
     for cid, inputs, active, _, _ in FX.CHANNELS:
         if not active:
@@ -409,7 +415,8 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         for text in ("序列埠 1", "Synthetic GPS｜SYNTHETIC SYN-SER1", "GPRMC 90", "船位、對地航速／航向", "網路感測器 5", "AGRSA 90",
                      "僅列出，尚未解讀", "網路感測器 9", "設定中找不到這個來源", "序列埠 3", "已設定，但載入範圍內沒有收到資料",
                      "數位輸入（設定啟用 3 個）", "Safety: FIRE 2", "雷達／影像輸入（設定啟用 2 個）", "Radar1", "Radar2",
-                     "radar0_0：6 個區塊", "radar1_1：6 個區塊", "已讀取：錄音", "已讀取：雷達畫面", "已讀取：數位輸入狀態", "尚未解讀"):
+                     "radar0_0：6 個區塊", "radar1_1：6 個區塊", "已讀取：錄音", "已讀取：雷達畫面", "已讀取：數位輸入狀態", "尚未解讀",
+                     "attachedinfo0：6 個區塊 已讀取：沒有使用中海圖（不是 ECDIS 輸入）", "attachedinfo1：6 個區塊 已讀取：使用中海圖"):
             assert text in streams, text
         assert FX.HIDDEN not in page.content(), "vessel identity shown"
         result["stream_rows"] = page.locator("#streamList table.streams tbody tr").count()
