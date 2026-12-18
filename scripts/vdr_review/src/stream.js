@@ -800,9 +800,10 @@ function createPlayer({ element, store, channel, status = () => {}, onUpdate = (
   let preloadPromise = null, preloadToken = 0, preloadController = null, loadController = null;
   element.controls = false; element.preload = 'auto';
   const clamp = t => Math.max(0, Math.min(store.duration, Number.isFinite(+t) ? +t : 0));
-  function emit(type, reason) {
+  function emit(type, reason, repeat = false) {
     const event = { type, target: api, currentTarget: api };
     if (reason) event.reason = reason;
+    if (repeat) event.repeat = true;
     for (const item of [...(listeners.get(type) || [])]) { if (item.once) api.removeEventListener(type, item.fn); item.fn.call(api, event); }
     onUpdate(api);
   }
@@ -969,7 +970,10 @@ function createPlayer({ element, store, channel, status = () => {}, onUpdate = (
     anchor = globalTime(); emit('timeupdate');
     if (desiredPlaying && current.end - anchor <= 12) preload();
   });
-  listen('seeked', () => { if (!dead && !loading) emit('seeked', nativeSeekReason); });
+  // Every seek above has already emitted its own seeked. The native element
+  // reports the same seek again when it finishes, which can be much later on
+  // a busy machine, so mark it as a repeat rather than a new seek.
+  listen('seeked', () => { if (!dead && !loading) emit('seeked', nativeSeekReason, true); });
   listen('playing', () => { if (!dead && !loading && desiredPlaying) emit('playing'); });
   listen('error', () => {
     if (dead || loading || !current) return; // Initial load errors are handled by waitMetadata.

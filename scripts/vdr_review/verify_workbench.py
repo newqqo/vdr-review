@@ -711,12 +711,19 @@ def direct_typing(page, out: Path) -> dict:
     assert abs(cue["start"] - 12) < .25 and abs(cue["end"] - 14) < .25, cue
     assert page.locator("#edcompose").input_value() == ""
     # Shift+Enter remains an editable line break, not an accidental submit.
+    # A busy machine can report the end of the seek below again after typing has
+    # begun (#54); hold each native seeked back so that case is always covered.
+    page.evaluate("""() => { const a = document.getElementById('au');
+      window.__lateSeeked = e => { if (e.late) return; e.stopImmediatePropagation();
+        setTimeout(() => { const late = new Event('seeked'); late.late = true; a.dispatchEvent(late); }, 800); };
+      a.addEventListener('seeked', __lateSeeked, true); }""")
     seek(page, 58)
     page.locator("#playbtn").click()
     page.wait_for_function("!__vdrReview.player.paused")
     page.locator("#edcompose").fill("合成換行")
     page.wait_for_function("__vdrReview.player.currentTime>=62&&!__vdrReview.player.seeking", timeout=45000)
-    assert page.locator("#edcompose").input_value() == "合成換行", "Automatic minute buffering cleared the sentence"
+    assert page.locator("#edcompose").input_value() == "合成換行", "A late report of the seek, or minute buffering, ended the sentence"
+    page.evaluate("() => document.getElementById('au').removeEventListener('seeked', __lateSeeked, true)")
     page.locator("#edcompose").press("Shift+Enter")
     assert page.locator("#edcompose").input_value() == "合成換行\n"
     page.locator("#edcompose").fill("合成換行\n第二行")

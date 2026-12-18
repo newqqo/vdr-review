@@ -1174,8 +1174,10 @@ au.addEventListener('timeupdate',()=>{const t=au.currentTime;
  playbackRows(false,null,here);queueBackToPlay();
  drawStrip();drawWave();renderComposer()});
 // Step buttons and Alt+arrows only nudge the playhead to listen again. They keep
-// the line being typed open; any other seek still completes it first.
-function finishComposeOnSeek(e){if(e&&e.reason==='buffer')return;
+// the line being typed open; any other seek still completes it first. A repeat
+// is the media element finishing a seek already reported, possibly after the
+// person has started typing, so it must not complete the new line.
+function finishComposeOnSeek(e){if(e&&(e.reason==='buffer'||e.repeat))return;
  if(nudgeAt!=null&&Math.abs((au.currentTime||0)-nudgeAt)<0.25)return;
  nudgeAt=null;finishCompose();}
 function nudge(seconds){const t=Math.max(0,Math.min(ctx.dur||Infinity,(au.currentTime||0)+seconds));nudgeAt=t;au.currentTime=t;}
@@ -1187,7 +1189,7 @@ function toLastComposed(){if(composeEntry)finishCompose();const c=composerTarget
  select(c.id,true);renderedRows.get(c.id)?.row.querySelector('.tx')?.focus({preventScroll:true});}
 function focusComposer(){if($('edpanel')?.hidden)document.querySelector('#viewMode [data-view="both"]')?.click();compose.focus();}
 au.addEventListener('seeking',finishComposeOnSeek);
-au.addEventListener('seeked',e=>{finishComposeOnSeek(e);playbackRows();if(!(e&&e.reason==='buffer'))followTo(au.currentTime||0);drawStrip();drawWave();renderComposer()});window.addEventListener('resize',()=>{drawStrip();drawWave();});
+au.addEventListener('seeked',e=>{finishComposeOnSeek(e);playbackRows();if(!(e&&(e.reason==='buffer'||e.repeat)))followTo(au.currentTime||0);drawStrip();drawWave();renderComposer()});window.addEventListener('resize',()=>{drawStrip();drawWave();});
 document.addEventListener('keydown',e=>{
  cuePointer=null;
  if(e.isComposing||e.keyCode===229||composeIME||writingIME)return;

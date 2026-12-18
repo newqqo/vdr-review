@@ -1236,13 +1236,31 @@ def test_auto_buffer_seek_events_leave_composer_text_and_channel_open():
     assert result["cue"]["text"] == "跨緩衝繼續輸入完成" and result["cue"]["start"] == 58 and result["cue"]["end"] == 63
 
 
+def test_late_repeat_of_a_seek_keeps_the_line_typed_after_it_but_a_new_seek_ends_it():
+    # On a busy machine the media element can report a finished seek again after typing began (#54).
+    result = in_workbench(r"""
+(async()=>{
+ await settle();au.currentTime=58;await au.play();type('跳轉後開始打字');
+ audioTime=58.6;audioEvent('timeupdate');await settle();
+ for(const fn of audioEvents.seeked||[])fn({type:'seeked',reason:'user',repeat:true});
+ await settle();const kept=composer.value;
+ audioTime=59;audioEvent('timeupdate');await settle();
+ au.currentTime=30;await settle();
+ console.log(JSON.stringify({kept,after:composer.value,cue:editor.state().A1[0],count:editor.state().A1.length,paused:au.paused}));
+})();
+""")
+    assert result["kept"] == "跳轉後開始打字" and not result["paused"]
+    assert result["after"] == "" and result["count"] == 1
+    assert result["cue"]["text"] == "跳轉後開始打字" and result["cue"]["start"] == 58 and result["cue"]["end"] == 59
+
+
 def test_player_seek_reason_distinguishes_user_channel_and_automatic_buffer():
     result = run_player_node("""
 const st=store([record(0),record(1),record(2)],180);st.channels.C2=st.channels.C1;
 const read=st.readRange;st.readRange=(ch,...args)=>read('C1',...args);
 const native=new FakeAudio(),p=S.createPlayer({element:native,store:st,channel:'C1'}),events=[];
 await p.ready;
-function changed(e){events.push({type:e.type,reason:e.reason,target:e.target===p,current:e.currentTarget===p,bound:this===p});}
+function changed(e){events.push({type:e.type,reason:e.reason,repeat:e.repeat===true,target:e.target===p,current:e.currentTarget===p,bound:this===p});}
 p.addEventListener('seeking',changed);p.addEventListener('seeked',changed);
 await p.prepare(10);const same=events.splice(0);
 await p.prepare(75);const across=events.splice(0);
@@ -1256,6 +1274,9 @@ console.log(JSON.stringify({same,across,channel,buffer,forwarded,paused:p.paused
     for name, reason in [("across", "user"), ("channel", "channel"), ("buffer", "buffer")]:
         assert [(e["type"], e["reason"]) for e in result[name]] == [("seeking", reason), ("seeked", reason)]
     assert [(e["type"], e["reason"]) for e in result["forwarded"]] == [("seeked", "buffer")]
+    # Only the native element's later report of a seek already announced is a repeat.
+    assert [e["repeat"] for e in result["forwarded"]] == [True]
+    assert not any(e["repeat"] for name in ["same", "across", "channel", "buffer"] for e in result[name])
     assert all(e["target"] and e["current"] and e["bound"] for name in ["same", "across", "channel", "buffer", "forwarded"] for e in result[name])
     assert not result["paused"] and result["time"] == 120
 
