@@ -70,6 +70,7 @@ def verify(browser, html: Path, folder: Path) -> dict:
         result["ais_targets"] = len([o for o in others if "SYNTHETIC" in o])
         result["map_targets"] = check_map_targets(page, t0)
         result["event_marks"] = check_event_marks(page, t0)
+        result["plot"] = check_plot_readout(page, t0)
         assert page.locator("#radarDetails").evaluate("e=>e.open"), "the screens start open (#48)"
         page.locator("#radarTabs [data-k='all']").click()
         seek(page, t0 + 2_000)
@@ -235,6 +236,46 @@ def first_visit(browser, html: Path) -> dict:
             context.close()
     result["ok"] = True
     return result
+
+
+def check_plot_readout(page, t0: int) -> dict:
+    """The speed and heading plot: hull distance on its own scale, and the values at a second on hover (#77)."""
+    alpha = next(v for v, t in page.eval_on_selector_all("#other option", "o => o.map(x => [x.value, x.textContent])")
+                 if "SYNTHETIC ALPHA" in t)
+    # The picker may be in a closed panel here; choose as the map click does, by value and a change event.
+    page.eval_on_selector("#other", "(s, v) => { s.value = v; s.dispatchEvent(new Event('change', {bubbles: true})); }", alpha)
+    # The hull distance needs the own ship's size, which a person types in (the sample sends none): synthetic values.
+    page.evaluate("""() => { for (const [k, v] of [['A', 120], ['B', 30], ['C', 12], ['D', 12]]) {
+      const f = document.getElementById('o' + k); f.value = String(v); f.dispatchEvent(new Event('change', {bubbles: true})); }
+      document.getElementById('recalc').click(); }""")
+    seek(page, t0 + 20_000)
+    panel = page.locator("#dist").text_content()
+    assert "約" in panel, panel
+    page.locator("#navigationDetails").evaluate("n => { n.open = true; }")
+    box = page.locator("#cv").bounding_box()
+    duration = page.evaluate("__vdrReview.player.duration")
+    # About 20 s in: Lp = 50 px, and Rp is 40 or 84 px from the right edge.
+    x = box["x"] + 50 + 20 / duration * (box["width"] - 112)
+    page.mouse.move(x, box["y"] + box["height"] / 2)
+    page.wait_for_function("() => !document.querySelector('#cvRead').hidden")
+    read = page.locator("#cvRead").text_content()
+    # The right margin depends on whether a distance scale is drawn, so read the second back from the readout and
+    # check the values against the sample's own ship at that second.
+    second = float(read.split()[0].split(":")[2])
+    state = SAMPLE.own_state(second)
+    assert 15 <= second <= 25 and f"SOG {state['sog']:.1f} 節" in read and f"HDG {state['heading']:.1f}°" in read, read
+    assert "船體距離 約" in read and " m" in read, (panel, read)
+    # The distance has its own red scale at the right of the plot.
+    red = page.evaluate("""() => { const c = document.querySelector('#cv'), g = c.getContext('2d'), w = c.width, h = c.height;
+      const d = g.getImageData(Math.round(w * 0.88), 0, w - Math.round(w * 0.88), h).data; let n = 0;
+      for (let i = 0; i < d.length; i += 4) if (d[i] > 150 && d[i + 1] < 60 && d[i + 2] < 80 && d[i + 3] > 150) n++; return n; }""")
+    assert red > 20, red
+    line = page.locator("#cvHover").bounding_box()
+    assert abs(line["x"] - x) <= 2 and line["height"] > 100, (line, x)
+    page.mouse.move(box["x"] + box["width"] / 2, box["y"] - 40)
+    page.wait_for_function("() => document.querySelector('#cvRead').hidden && document.querySelector('#cvHover').hidden")
+    page.locator("#navigationDetails").evaluate("n => { n.open = false; }")
+    return {"readout": read, "panel": panel, "red_scale_pixels": red}
 
 
 def choose_among_two(browser, html: Path, folder: Path, scratch: Path) -> dict:

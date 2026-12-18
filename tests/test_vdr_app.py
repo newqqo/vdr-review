@@ -1233,3 +1233,25 @@ console.log(JSON.stringify({before,gap,late,wide,html:statusHTML(1000),missing:s
     # The screens: the first screen's time, its distance in seconds and the same jump; past the window, the time only.
     assert "emptyStateHTML(u, ms)" in radar and "tr('radar.firstAt'" in radar and "tr('radar.noneInWindow'" in radar
     assert "seekReport(+b.dataset.jump)" in radar and "seekReport(+b.dataset.jump)" in view_map
+
+
+def test_plot_gives_hull_distance_its_own_scale_in_metres_or_kilometres():
+    # #77: the hull distance used to be drawn on the speed axis (0-500 m as 0-10 kn), so anything farther lay flat.
+    plot = (SRC / "view_plot.js").as_posix()
+    code = "const P=new Function(require('fs').readFileSync(" + json.dumps(plot) + ",'utf8')+';return VDRPlotView;')();\n" + """
+const rows=ds=>ds.map((d,i)=>[i,22,120,0,d,null]);
+const s=ds=>P.distanceScale(rows(ds));
+console.log(JSON.stringify({none:s([null,null]),empty:s([]),touch:s([0]),near:s([40,180]),mid:s([450,1234]),far:s([2700,9000]),
+ labels:[0,200,1000,1500,20000].map(P.distLabel)}));
+"""
+    proc = subprocess.run([NODE, "-e", code], check=True, capture_output=True, text=True, encoding="utf-8")
+    r = json.loads(proc.stdout)
+    assert r["none"] is None and r["empty"] is None
+    assert r["touch"] == {"step": 10, "max": 10}
+    assert r["near"] == {"step": 50, "max": 200} and r["mid"] == {"step": 500, "max": 1500}
+    assert r["far"] == {"step": 2000, "max": 10000}
+    assert r["labels"] == ["0m", "200m", "1km", "1.5km", "20km"]
+    source = source_of("view_plot.js")
+    assert "Math.min(d, 500)" not in source and "Rp = w - (dist ? 84 : 40) * px" in source
+    # The hover readout uses the ship state's own lookups, so both show the same values at a second.
+    assert "navNear(t, k)" in source and "hAt(t)" in source and "navNear: (t, k) => near(t, k), hAt" in source_of("app.js")

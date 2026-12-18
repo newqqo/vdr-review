@@ -3,13 +3,26 @@
 // The time plot under the map (canvas #cv): speeds, heading, modelled hull distance and note markers.
 const VDRPlotView = (() => {
 'use strict';
+// The modelled hull distance has its own scale (m, or km from 1 km up) in red at the right, after the heading
+// labels; it used to be squeezed onto the speed axis, 0–500 m for 0–10 kn, so anything farther lay flat on the top (#77).
+const DIST_STEPS = [10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000];
+function distanceScale(H) {
+  let max = -1;
+  for (const r of H) if (r[4] != null && r[4] > max) max = r[4];
+  if (max < 0) return null;
+  const step = DIST_STEPS.find(s => max / s <= 5) || 200000;
+  return { step, max: Math.max(step, Math.ceil(max / step) * step) };
+}
+const distLabel = d => d >= 1000 ? (d % 1000 ? (d / 1000).toFixed(1) : String(d / 1000)) + 'km' : d + 'm';
 /**
  * Draws the plot of one loaded window; draw(t) moves the cursor and repaints only when the data changed.
- * @param {VDRViewContext & { nav: any, au: any, noteMarkers: () => any[], samples: () => any[], tick: () => void }} deps
+ * @param {VDRViewContext & { nav: any, au: any, noteMarkers: () => any[], samples: () => any[], tick: () => void,
+ *   navNear: (t: number, key: string) => any, hAt: (t: number) => any }} deps
  */
 function create(deps) {
-  const { $, fmtClock, T0, DUR, tz, ofs, tNow, nav, au, noteMarkers, samples, tick } = deps;
+  const { $, tr, fmtClock, T0, DUR, tz, ofs, tNow, nav, au, noteMarkers, samples, tick, navNear, hAt } = deps;
   const cv = $('cv'), ctx = cv.getContext('2d');
+  let dist = null, distFor = null;
   // Drawn at the size it is shown (times the pixel ratio), so the axis labels stay 12 px at any width.
   let Lp = 70, Rp = 2330, TOP = 20, B = 540, px = 1;
   function fitChart() {
@@ -18,7 +31,7 @@ function create(deps) {
     px = window.devicePixelRatio || 1;
     const w = Math.round(r.width * px), h = Math.round(r.height * px);
     if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; plot = null; cursorX = null; }
-    Lp = 50 * px; Rp = w - 40 * px; TOP = 8 * px; B = h - 24 * px;
+    Lp = 50 * px; Rp = w - (dist ? 84 : 40) * px; TOP = 8 * px; B = h - 24 * px;
     return true;
   }
   const X = t => Lp + (t - T0 - ofs()) / DUR * (Rp - Lp);
@@ -31,7 +44,7 @@ function create(deps) {
     const hs = inWin.map(o => o.hdg).filter(v => v != null);
     const hmin = hs.length ? Math.floor(hs.reduce((m, v) => Math.min(m, v)) / 20) * 20 : 0;
     const hmax = Math.max(hmin + 40, hs.length ? Math.ceil(hs.reduce((m, v) => Math.max(m, v)) / 20) * 20 : 360);
-    const Ys = v => B - (v / smax) * (B - TOP), Yh = v => B - (v - hmin) / (hmax - hmin) * (B - TOP), Yd = d => Ys(Math.min(d, 500) / 500 * smax);
+    const Ys = v => B - (v / smax) * (B - TOP), Yh = v => B - (v - hmin) / (hmax - hmin) * (B - TOP), Yd = d => B - (dist ? d / dist.max : 0) * (B - TOP);
     ctx.clearRect(0, 0, cv.width, cv.height); ctx.font = 12 * px + 'px sans-serif'; ctx.lineWidth = px; ctx.strokeStyle = '#d9e0de'; ctx.fillStyle = '#5b6b6f';
     const kstep = (B - TOP) / (smax / 2) >= 15 * px ? 2 : 4;
     for (let v = 0; v <= smax; v += 2) { ctx.beginPath(); ctx.moveTo(Lp, Ys(v)); ctx.lineTo(Rp, Ys(v)); ctx.stroke(); if (v % kstep === 0) ctx.fillText(v + 'kn', 4 * px, Ys(v) + 4 * px); }
@@ -43,10 +56,17 @@ function create(deps) {
     line((o) => o.sog, '#277a7b', Ys); line((o) => o.stw, '#9a6b3e', Ys); line((o) => o.hdg, '#6b4fa0', Yh);
     ctx.strokeStyle = '#d0021b'; ctx.lineWidth = 1.5 * px; ctx.beginPath(); let st = false; for (const r of H) { if (r[4] == null) { st = false; continue; } const x = X(r[0]), y = Yd(r[4]); if (!st) { ctx.moveTo(x, y); st = true; } else ctx.lineTo(x, y); } ctx.stroke();
     ctx.fillStyle = '#6b4fa0'; for (let v = hmin; v <= hmax; v += (hmax - hmin > 120 ? 40 : 20)) ctx.fillText(v + '°', Rp + 4 * px, Yh(v) + 4 * px);
+    if (dist) {
+      const every = (B - TOP) / (dist.max / dist.step) >= 15 * px ? 1 : 2;
+      ctx.fillStyle = '#b3001b';
+      for (let k = 0; k * dist.step <= dist.max; k += every) ctx.fillText(distLabel(k * dist.step), Rp + 42 * px, Yd(k * dist.step) + 4 * px);
+    }
   }
   function draw(cur) {
-    if (!cv.getClientRects().length || document.hidden || !fitChart()) return;
+    if (!cv.getClientRects().length || document.hidden) return;
     const H = samples(), markers = noteMarkers();
+    if (H !== distFor) { distFor = H; dist = distanceScale(H); }
+    if (!fitChart()) return;
     if (!plot || plotTrack !== H || plotMarkers !== markers) {
       if (!plot) { plot = document.createElement('canvas'); plot.width = cv.width; plot.height = cv.height; }
       paintPlot(plot.getContext('2d'));
@@ -69,7 +89,24 @@ function create(deps) {
   if (typeof ResizeObserver === 'function') new ResizeObserver(() => draw(tNow())).observe(cv);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) draw(tNow()); });
   cv.addEventListener('click', (e) => { const b = cv.getBoundingClientRect(); const x = (e.clientX - b.left) / b.width * cv.width; au.currentTime = Math.max(0, Math.min(DUR, (x - Lp) / (Rp - Lp) * DUR)); tick(); });
+  // Hover: a thin line and the values at that second, the same ones the ship state would show there (#77).
+  const hover = $('cvHover'), read = $('cvRead');
+  const hideHover = () => { hover.hidden = read.hidden = true; };
+  cv.addEventListener('mousemove', (e) => {
+    const b = cv.getBoundingClientRect(), x = (e.clientX - b.left) / b.width * cv.width;
+    if (x < Lp || x > Rp) { hideHover(); return; }
+    const t = T0 + ofs() + (x - Lp) / (Rp - Lp) * DUR;
+    const v = (k) => { const r = navNear(t, k); return r ? r[0].toFixed(1) : '—'; };
+    const s = hAt(t), d = s && s[4] != null ? (s[4] <= 0.05 ? tr('hullOverlap') : tr('hullApprox', { distance: s[4].toFixed(0) })) : null;
+    read.textContent = tr(d ? 'plot.readoutDistance' : 'plot.readout', { time: fmtClock(t), sog: v('sog'), stw: v('stw'), hdg: v('hdg'), distance: d });
+    const left = cv.offsetLeft + (e.clientX - b.left);
+    hover.style.left = left + 'px'; hover.style.top = cv.offsetTop + 'px'; hover.style.height = b.height + 'px';
+    hover.hidden = read.hidden = false;
+    const room = cv.offsetLeft + b.width - read.offsetWidth - 4;
+    read.style.left = Math.max(cv.offsetLeft + 4, Math.min(room, left + 10)) + 'px'; read.style.top = cv.offsetTop + 4 + 'px';
+  });
+  cv.addEventListener('mouseleave', hideHover);
   return { draw };
 }
-return { create };
+return { create, distanceScale, distLabel };
 })();
