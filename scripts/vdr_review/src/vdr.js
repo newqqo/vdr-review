@@ -294,6 +294,33 @@ function coreError(key, params = {}) {
     }
     return out;
   }
+  // Why a chosen folder gave no recording (#58). Counts and file extensions only, never names.
+  const ARCHIVE_RE = /\.(?:zip|7z|rar|tar|gz|tgz|bz2|xz|cab)$/i;
+  const AUDIO_FILE_RE = /\.(?:wav|mp3|m4a|aac|flac|ogg|oga|opus|wma|amr|aiff?|spx)$/i;
+  function extensionOf(path) {
+    const name = String(path).split(/[\\/]/).pop();
+    const m = /\.([a-z0-9]{1,8})$/i.exec(name);
+    return m && m.index > 0 ? '.' + m[1].toLowerCase() : '';
+  }
+  async function explainNoAudio(entries) {
+    const pause = root.VDRProject?.createYieldPoint?.();
+    const types = new Map();
+    let archive = 0, partial = 0, audioFiles = 0;
+    for (const e of entries) {
+      const path = String(e.path), ext = extensionOf(path);
+      types.set(ext, (types.get(ext) || 0) + 1);
+      if (ARCHIVE_RE.test(path)) archive++;
+      else if (listedPath(path)) partial++;
+      else if (AUDIO_FILE_RE.test(path)) audioFiles++;
+      const wait = pause?.(); if (wait) await wait;
+    }
+    const reasons = Object.entries({ archive, partial, audioFiles }).filter(([, count]) => count).map(([key, count]) => ({ key, count }));
+    return {
+      files: entries.length,
+      reasons: reasons.length ? reasons : [{ key: 'unknown', count: 0 }],
+      types: [...types].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).slice(0, 5),
+    };
+  }
   async function indexEntries(entries, onProgress, options = {}) {
     const pause = root.VDRProject?.createYieldPoint?.();
     // JRC audio, log and visual names cannot match another recorder's
@@ -1427,7 +1454,7 @@ function coreError(key, params = {}) {
     return { positions: pos, statics: st, ownMmsi, ownFixes: ownFixes.filter(r => r.mmsi === ownMmsi).sort((a, b) => a.t - b.t) };
   }
 
-  const api = { READ_CONCURRENCY, mapLimit, orderedReads, classify, findSources, sourceEntries, indexEntries, recognizedPath, screenPath, configPath, listedPath, parseScreen, parseOldScreen, screenImage, parseJrcConfig, eventPath, parseJrcEvents, jrcEventMeaning, jrcEventLog, checkPath, parseJrcCheck, jrcVersionSentences, vrPort, readAudioRecord, parseAudioRecord, inferRate, parseLog, navSeries, navAt, navSampleAt, navNearestAt, ALERT_STALE_MS, conningSeries, eventsInWindow, decodeAis, stats, checksumOk, streamSummary, sourceIndex, sentenceUses };
+  const api = { READ_CONCURRENCY, mapLimit, orderedReads, classify, findSources, sourceEntries, explainNoAudio, indexEntries, recognizedPath, screenPath, configPath, listedPath, parseScreen, parseOldScreen, screenImage, parseJrcConfig, eventPath, parseJrcEvents, jrcEventMeaning, jrcEventLog, checkPath, parseJrcCheck, jrcVersionSentences, vrPort, readAudioRecord, parseAudioRecord, inferRate, parseLog, navSeries, navAt, navSampleAt, navNearestAt, ALERT_STALE_MS, conningSeries, eventsInWindow, decodeAis, stats, checksumOk, streamSummary, sourceIndex, sentenceUses };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.VDR = api;
 })(typeof self !== 'undefined' ? self : this);

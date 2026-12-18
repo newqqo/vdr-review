@@ -234,7 +234,13 @@ async function selectEntries(files, { selection = ++S.selection, folderId = null
     text('dirsum', 'indexingProgress', { done, total, percent: Math.floor(done / total * 100) });
   };
   try { const cls = await VDR.indexEntries(files, showProgress, { hash: sha256, known }); if (selection !== S.selection) return; S.cls = cls; }
-  catch (err) { if (selection === S.selection) { S.indexError = err; $('dirprog').hidden = true; box.removeAttribute('aria-busy'); html('dirsum', () => sourceLine() + esc(errorText(S.indexError))); } return; }
+  catch (err) {
+    if (selection !== S.selection) return;
+    // Several record folders, none with audio: say what is there rather than "several recordings".
+    if (found.length > 1 && !playable.length) { await showNoAudio(files, selection); return; }
+    S.indexError = err; $('dirprog').hidden = true; box.removeAttribute('aria-busy'); html('dirsum', () => sourceLine() + esc(errorText(S.indexError)));
+    return;
+  }
   $('dirprog').hidden = true;
   if (cached) {
     for (const f of [...Object.values(S.cls.audio).flat(), ...S.cls.logs]) {
@@ -245,7 +251,7 @@ async function selectEntries(files, { selection = ++S.selection, folderId = null
     S.indexScreens = cached.screens && typeof cached.screens === 'object' ? cached.screens : null;
   }
   const ch = Object.keys(S.cls.audio).sort();
-  if (!ch.length) { box.removeAttribute('aria-busy'); html('dirsum', () => sourceLine() + errHTML(tr('audioNotFound'))); $('loadbtn').disabled = true; return; }
+  if (!ch.length) { await showNoAudio(files, selection); return; }
   warmAudio(S.cls.audio);
   const lines = [], probs = [];
   let first = Infinity, last = -Infinity, bad = 0;
@@ -364,6 +370,19 @@ function showSources() {
   html('dirsum', () => '<span class="warn">' + esc(tr('sourcesFound', { count: S.sources.list.length })) + '</span>'
     + S.sources.list.map((s, i) => '<div class="recentrow"><button type="button" class="btn2" data-source="' + i + '">' + esc(sourceName(s))
       + '</button> <span class="note">' + esc(sourceDetail(s)) + '</span></div>').join(''));
+}
+// Why a folder gave no recording (#58): what it holds, by kind and file extension (never names), and the layouts read.
+const LAYOUTS = ['jrc18', 'jrc19', 'furuno', 'hldb', 'dm100', 'vee', 'itu'];
+async function showNoAudio(files, selection) {
+  const why = await VDR.explainNoAudio(files);
+  if (selection !== S.selection) return;
+  const box = $('dirsum');
+  $('dirprog').hidden = true; $('loadbtn').disabled = true; box.removeAttribute('aria-busy');
+  const types = () => why.types.map(([ext, count]) => (ext || tr('why.noExt')) + ' ×' + count).join(' · ');
+  html('dirsum', () => sourceLine() + errHTML(tr('audioNotFound'))
+    + why.reasons.map((r) => '<br><span class="warn">' + esc(tr('why.' + r.key, { count: r.count })) + '</span>').join('')
+    + '<br><span class="note">' + esc(tr('why.files', { count: why.files, types: types() })) + '</span>'
+    + '<br>' + esc(tr('why.layouts')) + LAYOUTS.map((k) => '<br>· ' + esc(tr('layout.' + k))).join(''));
 }
 // Shown above the folder summary when the folder holds several recordings.
 function sourceLine() {

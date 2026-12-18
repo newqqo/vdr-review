@@ -1,4 +1,5 @@
-"""Several recordings in one chosen folder (#57): findSources and sourceEntries in src/vdr.js.
+"""Several recordings in one chosen folder (#57), and why a folder gave none (#58): findSources, sourceEntries
+and explainNoAudio in src/vdr.js.
 
 Paths are synthetic. The indexing check copies the generated per-minute export (itu_fixture.py) twice."""
 from __future__ import annotations
@@ -126,3 +127,35 @@ def test_choosing_one_of_two_exports_reads_it_exactly_as_its_own_folder(tmp_path
     assert r["both"] == "core.vdr.multipleRoots", "reading both at once is still refused"
     assert r["found"] == [["itu", "Case/ShipA", audio], ["itu", "Case/ShipB", audio]]
     assert r["same"] and r["tops"] == ["ShipB"] and r["channels"] and r["minutes"] == IX.MINUTES
+
+
+WHY = "run(async()=>Object.fromEntries(await Promise.all(Object.entries(CASES).map(async([k,v])=>[k,await V.explainNoAudio(entries(v))]))));"
+
+
+def test_why_no_recording_names_what_the_folder_holds():
+    cases = {
+        "archive": ["Case/export.zip", "Case/part2.7z", "Case/readme.txt"],
+        "partial": ["Ship/Log/202601010800/L0000000.log", "Ship/Init/SysInfo.dat",
+                    "Ship/visual/202601010800/R1_202601010800.png" , "Ship/notes.txt"],
+        "audio": ["Bridge/mic1.wav", "Bridge/mic2.WAV", "Bridge/vhf.mp3", "Bridge/list.csv"],
+        "unknown": ["Docs/a.pdf", "Docs/b.pdf", "Docs/c.docx", "Docs/Makefile", "Docs/.hidden"],
+        "mixed": ["Case/x.rar", "Case/a.wav", "Case/Log/202601010800/L0000000.log"],
+    }
+    r = node(WHY, CASES=cases)
+    assert r["archive"]["reasons"] == [{"key": "archive", "count": 2}]
+    assert r["partial"]["reasons"][0]["key"] == "partial" and r["partial"]["reasons"][0]["count"] >= 2
+    assert r["audio"]["reasons"] == [{"key": "audioFiles", "count": 3}]
+    assert r["unknown"]["reasons"] == [{"key": "unknown", "count": 0}]
+    # Every kind found is named, archives first.
+    assert [x["key"] for x in r["mixed"]["reasons"]] == ["archive", "partial", "audioFiles"]
+    # File count and the most common extensions; a name alone or a dot file has none.
+    assert r["audio"]["files"] == 4 and r["audio"]["types"] == [[".wav", 2], [".csv", 1], [".mp3", 1]]
+    assert r["unknown"]["types"] == [["", 2], [".pdf", 2], [".docx", 1]]
+
+
+def test_why_no_recording_shows_extensions_only_and_at_most_five():
+    paths = [f"Case/Private name {i}/{n}.{ext}" for i, ext in enumerate(["a1", "b2", "c3", "d4", "e5", "f6", "toolongextension"]) for n in range(7 - i)]
+    r = node(WHY, CASES={"many": paths})["many"]
+    assert r["files"] == len(paths)
+    assert r["types"] == [[".a1", 7], [".b2", 6], [".c3", 5], [".d4", 4], [".e5", 3]]
+    assert "Private" not in json.dumps(r)
