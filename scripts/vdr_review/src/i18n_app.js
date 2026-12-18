@@ -291,6 +291,7 @@ const rows=[
  ['seq.markSep','：',': ','：','：'],
  ['seq.markChange','（{change}）',' ({change})','（{change}）','（{change}）'],
  ['seekMore','另 {count} 筆','{count} more','ほか {count} 件','另 {count} 笔'],
+ ['markWritten','已在事件筆記記下 {time}','Added to the event notes at {time}','{time} をイベントメモに記録しました','已在事件笔记记下 {time}'],
  ['seq.group.conn','車鐘・操舵','Telegraph / steering','テレグラフ・操舵','车钟・操舵'],
  ['seq.group.alert','警報','Alerts','警報','警报'],
  ['seq.group.vdrlog','VDR 事件紀錄','VDR event log','VDR イベント記録','VDR 事件记录'],

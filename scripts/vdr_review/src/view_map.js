@@ -195,7 +195,7 @@ function create(deps) {
   window.addEventListener('pagehide', () => mapResize?.disconnect());
   const toLL = (xy) => [ownMid[1] + xy[1] / MLAT, ownMid[2] + xy[0] / MLON];
   const hullLL = (lat, lon, hdg, st) => DSP.hullXY(DSP.wrapLon(lon - ownMid[2]) * MLON, (lat - ownMid[1]) * MLAT, hdg, st).map(toLL);
-  const ownPoly = L.polygon([], { color: '#00a3a3', weight: 3, fillOpacity: 0.45 }).addTo(map);
+  const ownPoly = L.polygon([], { color: '#007c80', weight: 3, fillOpacity: 0.45 }).addTo(map);
   const othPoly = L.polygon([], { color: '#e07b00', weight: 2, fillOpacity: 0.35 }).addTo(map);
   // Both sources of the selected vessel stay visible (VDR solid, GateHouse dashed); the one in use is drawn bolder.
   const othTracks = L.layerGroup().addTo(map);
@@ -203,9 +203,9 @@ function create(deps) {
   // not a vessel-size model; a missing heading is shown as a dot, not guessed.
   const ownMarker = L.marker([0, 0], { interactive: false, zIndexOffset: 500,
     icon: L.divIcon({ className: 'ownship-pin', iconSize: [24, 24], iconAnchor: [12, 12],
-      html: '<span style="display:block;text-align:center;line-height:24px;font-size:24px;color:#00a3a3;text-shadow:0 0 3px #fff,0 0 3px #fff">●</span>' }) });
+      html: '<span style="display:block;text-align:center;line-height:24px;font-size:24px;color:#007c80;text-shadow:0 0 3px #fff,0 0 3px #fff">●</span>' }) });
   const ghosts = L.layerGroup().addTo(map), trail = L.polyline([], { color: '#00e0e0', weight: 2, dashArray: '4 4' }).addTo(map);
-  const ownLine = L.polyline([], { color: '#00a3a3', weight: 1, opacity: 0.5 }).addTo(map);
+  const ownLine = L.polyline([], { color: '#007c80', weight: 1, opacity: 0.5 }).addTo(map);
   function refreshOwnLine() {
     const points = own.filter(r => r[0] >= reviewStart() && r[0] <= reviewEnd());
     ownLine.setLatLngs(DSP.trackLines(points.map(r => [r[1], r[2]])));

@@ -31,6 +31,7 @@ const messages = {
   rejected: ['讀取失敗','Read errors','読込失敗','读取失败'],
   pending: ['未解碼檔','Not decoded','未復号','未解码文件'],
   auditNote: ['表中為核聽時的讀取狀態。未解碼的區間仍待確認，補零無法證明現場靜音。','Playback status at review time. Undecoded intervals remain uncertain. Zero fill cannot establish silence.','確認時点の読込状況です。未復号区間は未確認です。ゼロ補完は無音の証明になりません。','表中是核听时的读取状态。未解码的区间仍待确认，补零无法证明现场静音。'],
+  pickedTag: ['（字幕與 WAV 的聲道）','(channel of the SRT and WAV)','（字幕と WAV のチャンネル）','（字幕与 WAV 的声道）'],
   pack: ['成果包僅附 {ch} 的 WAV 和 SRT。案件主檔、全部聲道核聽表及完整事件序列可能含敏感資料，交付前請核對範圍。','Only {ch} is included as WAV and SRT. Check the case file, all-channel transcript and unfiltered events for sensitive content before sharing.','WAV・SRT は {ch} のみです。案件ファイル、全チャンネルの確認表と全イベントには機微情報が含まれ得ます。共有範囲をご確認ください。','成果包仅附 {ch} 的 WAV 和 SRT。案件主档、全部声道核听表及完整事件序列可能含敏感数据，交付前请核对范围。'],
   reviewNote: ['本表供核聽與校稿，時間及講者仍需對照原始紀錄。未核、部分不明及無法辨識均列入待核。','Working transcript. Check times and speakers against the originals. Pending includes unreviewed, partly unclear and unintelligible cues.','確認作業用です。時刻と話者は原記録と照合してください。未確認・一部不明・聞取不能は要確認に含めます。','本表供核听与校稿，时间及说话人仍需对照原始记录。未核、部分不明及无法辨识均列入待核。'],
   id: ['錄音識別碼','Recording ID','録音識別子','录音识别码'],
@@ -121,7 +122,9 @@ function overview(s, interactive = false) {
     + (correction ? line('basis', project.extra.time_offset_basis || t('checkClock')) : esc(t('noClock'))) + '</div>'
     + '<div class="audit-scroll"><table class="audit-table"><thead><tr>' + ['source','total','open','gaps','pending','rejected']
       .map(k => '<th scope="col">' + label(k) + '</th>').join('') + '</tr></thead><tbody>'
-    + counts.map(r => '<tr' + (r.ch === options.selected ? ' class="picked"' : '') + '><th scope="row">' + esc(r.ch) + '</th>'
+    // The bold row says in words why it is bold: on paper there is nothing else to explain it.
+    + counts.map(r => '<tr' + (r.ch === options.selected ? ' class="picked"' : '') + '><th scope="row">' + esc(r.ch)
+      + (r.ch === options.selected ? ' <span class="picked-tag">' + esc(t('pickedTag')) + '</span>' : '') + '</th>'
       + [r.total,r.pending,r.gaps,r.decode,r.errors].map(n => '<td>' + esc(n ?? '—') + '</td>').join('') + '</tr>').join('')
     + '</tbody></table></div><p class="audit-info">' + label('auditNote') + '</p>'
     + (s.excluded ? warn(t('excluded', { n: s.excluded })) : '')
@@ -134,7 +137,7 @@ const styles = [
   '@page{size:A4 landscape;margin:12mm}*{box-sizing:border-box}body{margin:0 auto;padding:24px;max-width:1280px;color:#192f35;background:white;font:14px/1.48 "Noto Sans TC","Microsoft JhengHei",sans-serif;overflow-wrap:anywhere}',
   'header{border-top:5px solid #176c6b;border-bottom:1px solid #bed1cd;padding:10px 0;margin-bottom:14px}h1{font-size:25px;margin:0}small,.audit-info{color:#445d61}.id{font:12px/1.5 Consolas,monospace}',
   '.audit-metrics{display:flex;gap:22px}.audit-metrics div{flex:1;border-bottom:2px solid #659a93;padding:3px 0}.audit-metrics strong{float:right;font:600 18px Consolas,monospace}.pending,.audit-warn{color:#8a450e}.audit-warn{border-left:3px solid #b67032;padding-left:10px}',
-  '.audit-info,p{margin:8px 0}.audit-table{font-size:13px}.audit-table td{text-align:center}.picked{color:#125c5b;font-weight:bold}table{width:100%;border-collapse:collapse;table-layout:fixed}th,td{padding:6px;border-bottom:1px solid #cbd9d8;vertical-align:top}thead th{background:#e7efee}tbody th{font-weight:500}',
+  '.audit-info,p{margin:8px 0}.audit-table{font-size:13px}.audit-table td{text-align:center}.picked{color:#125c5b;font-weight:bold}.picked-tag{font-weight:normal;font-size:12px}table{width:100%;border-collapse:collapse;table-layout:fixed}th,td{padding:6px;border-bottom:1px solid #cbd9d8;vertical-align:top}thead th{background:#e7efee}tbody th{font-weight:500}',
   '.cues th{font-size:13px;text-align:left}.cues th:nth-child(-n+2){width:20%}.cues th:nth-child(3){width:14%}.cues th:last-child{width:15%}.cues td:first-child,.cues td:nth-child(2){font:12px/1.5 Consolas,monospace}.speech{white-space:pre-wrap}.cues tr:nth-child(even){background:#f7f9f9}tr{break-inside:avoid}thead{display:table-header-group}h2{font-size:17px;break-after:avoid}',
   '@media print{body{padding:0;font-size:10pt}.audit-table,.cues th,.cues td:first-child,.cues td:nth-child(2){font-size:9pt}th,td{padding:3px}header{break-inside:avoid}tbody tr{page-break-inside:avoid}}'
 ].join('\n');

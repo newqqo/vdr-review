@@ -1274,3 +1274,29 @@ def test_laptop_layout_shortens_before_it_wraps():
     # Waveform names: the code and inputs on one line, the full name with positions in the tooltip.
     assert "channelShort: ch => chLabel(ch, 0, false, true)" in app and "info.position && !bare" in app
     assert "label.title=full+" in editor and ".wave-name{display:block;white-space:nowrap" in html
+
+
+def _contrast(a, b):
+    def lum(h):
+        c = [int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+        c = [x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4 for x in c]
+        return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+    hi, lo = sorted((lum(a), lum(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def test_status_text_speaker_numbers_and_own_ship_meet_contrast():
+    # #79: WCAG 2.1 asks 4.5:1 for text and 3:1 for graphics.
+    html, view_map = source_of("app.html"), source_of("view_map.js")
+    oks = re.findall(r"\.ok\{color:(#[0-9a-f]{6})\}", html)
+    assert oks and all(_contrast(c, "#ffffff") >= 4.5 for c in oks), oks
+    # Status badges: the text against its own background.
+    badge = dict(re.findall(r"\.est\.s(\d)\{background:(#[0-9a-f]{6});color:(?:#fff|#1d2b2f)\}", html))
+    assert _contrast("#ffffff", badge["1"]) >= 4.5 and _contrast("#1d2b2f", badge["2"]) >= 4.5 and _contrast("#ffffff", badge["3"]) >= 4.5
+    grey = re.search(r"\.est\.s0\{color:(#[0-9a-f]{6})", html).group(1)
+    assert _contrast(grey, "#ffffff") >= 4.5
+    # Speaker numbers: a dark digit on a light tint of the speaker colour, not the colour itself as text.
+    assert ".chip b{" in html and "color:#1d2b2f" in html.split(".chip b{", 1)[1].split("}", 1)[0]
+    own = re.search(r"font-size:24px;color:(#[0-9a-f]{6})", view_map).group(1)
+    map_bg = re.search(r"#map\{[^}]*background:(#[0-9a-f]{6})", html).group(1)
+    assert _contrast(own, map_bg) >= 3, (own, map_bg)

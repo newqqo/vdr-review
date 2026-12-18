@@ -4,7 +4,7 @@ English · [繁體中文](README.zh-TW.md)
 
 A single HTML file that runs offline in Chrome or Edge, for reviewing the recordings of a Voyage Data Recorder (VDR):
 
-- play all recorded channels in sync;
+- every recorded channel on one timeline, listened to one at a time and switched whenever you like;
 - see the track, AIS targets, radar/ECDIS screens and the ship's state at the same moment;
 - check the transcript line by line.
 
@@ -21,7 +21,7 @@ This is a personal project. It does not represent any authority or VDR manufactu
 ## Features
 
 - **Listen**
-  - Play all channels in sync; find speech and jump to it on the voice-activity waveform.
+  - All channels share one timeline: listen to one, switch to another at the same moment, and find speech on the voice-activity waveform.
   - Filtering and amplification help you make out speech.
 - **See**: while playing, the tool shows
   - radar/ECDIS screens;
