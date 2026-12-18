@@ -775,7 +775,8 @@ def run(html: Path, executable: str, out: Path) -> dict:
         assert page.locator("#radarGrid figcaption").all_inner_texts() == ["雷達 1（X 波段） No.1 · Xband.1", "ECDIS 2 No.4 · ECDIS.2"], page.locator("#radarGrid figcaption").all_inner_texts()
         page.wait_for_function("document.querySelector('#radarGrid img:not([hidden])')?.naturalWidth === 64", timeout=30000)
         states = page.locator("#radarGrid .radar-state").all_inner_texts()
-        assert "VDR 收到" in states[0] and states[1] == "這個時間之前沒有畫面", states
+        # Before its first screen a source says when that screen comes and offers to go there (#75).
+        assert "VDR 收到" in states[0] and states[1].startswith("這個時間之前沒有畫面；這個來源的第一張在") and "跳到那裡" in states[1], states
         page.evaluate("document.getElementById('au').currentTime = 1.5")
         page.wait_for_function("document.querySelectorAll('#radarGrid img:not([hidden])').length === 2", timeout=30000)
         states = page.locator("#radarGrid .radar-state").all_inner_texts()

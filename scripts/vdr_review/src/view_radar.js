@@ -9,14 +9,24 @@ const VDRRadarView = (() => {
  *   hlvLane: (unit: number, units: number) => any, hlvDecode: (...args: any[]) => Promise<any>, sha256: (data: any) => Promise<string> }} deps
  */
 function create(deps) {
-  const { $, tr, esc, html, errorText, uiError, fmtDT, screenLabel, S, tNow, saveExtra, au, htmlBindings, framesByMember, hlvLane, hlvDecode, sha256 } = deps;
+  const { $, tr, esc, html, errorText, uiError, fmtDT, screenLabel, S, tNow, saveExtra, au, htmlBindings, framesByMember, hlvLane, hlvDecode, sha256, seekReport, reviewEnd } = deps;
   const { lastAtOrBefore } = VDRViewUtil;
   // ---- 雷達畫面（FURUNO）：顯示播放位置當下或之前最近的一張；圖播放到才讀，最近用過的留著 ----
   // 與航行資料一樣用校正後時間選圖；畫面上的數值是雷達當時的顯示，不是本工具計算。
   const radarUnits = [], radarBlobs = new Map(), radarDialog = $('radarDialog'), radarClock = $('radarClock');
   let radarOpen = null;
+  // Before a source's first screen: when it arrives and a button to go there, not only "no image" (#75).
+  // The screens are sorted by the chosen clock, so the first one is the next one.
+  const firstScreen = (u, ms) => { const first = u.frames[0]; return first && first[radarClock.value] > ms ? first[radarClock.value] : null; };
+  function emptyStateHTML(u, ms) {
+    const at = firstScreen(u, ms);
+    if (at == null) return esc(tr('radar.none'));
+    if (at > reviewEnd()) return esc(tr('radar.noneInWindow', { time: fmtDT(at) }));
+    return esc(tr('radar.firstAt', { time: fmtDT(at), seconds: Math.ceil((at - ms) / 1000) }))
+      + ' <button type="button" class="linkbtn" data-jump="' + at + '">' + esc(tr('radar.jumpFirst')) + '</button>';
+  }
   function radarStateHTML(u, f, ms) {
-    if (!f) return esc(tr('radar.none'));
+    if (!f) return emptyStateHTML(u, ms);
     if (u.error) return '<span class="err">' + esc(tr('radar.error', { message: errorText(u.error) })) + '</span>';
     if (u.img.hidden) return esc(tr('radar.loading'));
     const age = Math.max(0, Math.round((ms - f[radarClock.value]) / 1000)), warn = [];
@@ -128,7 +138,7 @@ function create(deps) {
       }
       const i = lastAtOrBefore(u.frames, ms, field), f = u.frames[i] || null;
       if (f !== u.shown) showRadar(u, f, i);
-      const key = f ? field + '|' + i + '|' + Math.round((ms - f[field]) / 1000) : '-';
+      const key = f ? field + '|' + i + '|' + Math.round((ms - f[field]) / 1000) : '-|' + field + '|' + Math.ceil(((firstScreen(u, ms) ?? ms) - ms) / 1000);
       if (key === u.key) continue;
       u.key = key; html(u.stateId, () => radarStateHTML(u, u.shown, tNow() * 1000));
       if (radarOpen === u) showRadarBig();
@@ -164,6 +174,7 @@ function create(deps) {
       const fig = document.createElement('figure'), cap = document.createElement('figcaption'), img = document.createElement('img'), state = document.createElement('div');
       fig.className = 'radar-unit'; fig.dataset.member = member; cap.id = 'radarCap_' + member; state.id = 'radarState_' + member; state.className = 'note radar-state';
       img.alt = ''; img.hidden = true; img.title = tr('radar.enlarge');
+      state.tabIndex = -1; // takes the focus after "go to the first screen", whose button the new state replaces
       fig.append(cap, img, state); grid.append(fig);
       const unit = { member, frames, img, stateId: state.id, shown: undefined, key: '', token: 0, error: null };
       const real = frames.find((f) => !f.placeholder) || frames[0];
@@ -174,6 +185,15 @@ function create(deps) {
       radarUnits.push(unit);
     }
     radarDialog.onclose = () => { clearImage($('radarBig')); radarOpen = null; radarTick(tNow()); };
+    // "Go to the first screen": a seek like any other; the focus moves to the state line the button was in.
+    const jumpFrom = (/** @type {any} */ e) => {
+      const b = e.target.closest?.('[data-jump]');
+      if (!b) return;
+      const holder = b.closest('.radar-state, #radarBigCap');
+      seekReport(+b.dataset.jump); radarTick(tNow());
+      holder?.focus();
+    };
+    grid.onclick = jumpFrom; $('radarBigCap').onclick = jumpFrom;
     $('radarClockLabel').hidden = radarFrames.every(f => f.noTime || f.placeholder);
     // Esc 在主畫面是暫停／繼續；對話框開著時只關閉對話框。
     // Enlarged view: zoom with the wheel, the buttons or + / − / 0; drag or arrow keys to move; double-click to fit or zoom.
