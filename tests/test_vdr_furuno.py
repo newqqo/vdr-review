@@ -647,6 +647,28 @@ def test_fresh_store_verifies_both_blocks_even_when_pcm_is_cached(made):
     assert result == [1, [5001, 5002], [["core.stream.hashMismatch", False, 0], ["core.furuno.read", False, 0]] * 2]
 
 
+def test_charts_in_use_go_with_the_screen_of_the_same_input(made, extract):
+    first = [("SY200001", "8/20250101", "4/20250301")]
+    second = [("SY200002", "3/20240801", "2/20250101"), ("SY200003", "7/20250301", "")]
+    for i, (name, bid, t) in enumerate(zip(made["blocks"], made["block_ids"], made["block_times_ms"])):
+        def change(m, i=i, bid=bid, t=t):
+            m[f"attachedinfo0.{bid}"] = FX.attached(t, None)                       # a radar input: NoInput
+            m[f"attachedinfo1.{bid}"] = (FX.attached(t - 400_000, None, text="identification: synthetic\r\n") if i == 4
+                                         else FX.attached(t - 400_000, first if i < 3 else second))
+            m[f"attachedinfo5.{bid}"] = FX.attached(t, first)                      # an input without a screen
+        rewrite_block(extract, name, change)
+    r = node("""run(async()=>{""" + READ_ALL + """
+  return {frames:out.map(o=>o.radar.map(f=>[f.member,f.charts.map(c=>c.id)])),errors:out.flatMap(o=>o.errors),
+    one:out[5].radar.find(f=>f.member==='radar1_1').charts};
+});""", DIR=str(extract))
+    ids = lambda charts: [c[0] for c in charts]
+    # Each block keeps the charts current then; they go with the screen whose member ends in the same input number.
+    # NoInput, an input without a screen and text that is not a chart list add nothing, and none of it is an error.
+    assert r["errors"] == []
+    assert r["frames"] == [[["radar0_0", []], ["radar1_1", ids(first) if i < 3 else [] if i == 4 else ids(second)]] for i in range(6)]
+    assert r["one"] == [{"id": c, "edition": e, "update": u} for c, e, u in second]
+
+
 def test_a_radar_image_is_read_again_only_from_the_same_unchanged_block(made):
     r = node("""run(async()=>{""" + READ_ALL + """
   const o=out[1],f={...o.radar[0],path:o.b.path,block:o.b.block,blockStart:o.b.start};

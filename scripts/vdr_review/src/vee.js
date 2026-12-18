@@ -7,7 +7,9 @@
 //       附標記：類型 3（JPEG）或 13（PNG）、結尾 0，頭後先是 VDRI/1.0 文字標記（JSON：Source、Location、Active、Time、Time-ms 等，
 //       以 "} 加換行結尾），再接圖；頭後長度＝標記長度＋圖長。實例的 ECDIS 畫面都是這種；三份實例中一份的畫面全是這種。
 //       Time 和錄音、NMEA 同一個 VDR 系統時鐘；畫面常寫進下一個時段，所以可能比「時段開始＋0.1 秒」早到 15 秒。
-//       類型 16 的記錄同樣附標記，但內容是文字（text/plain），不是畫面，不讀。
+//       類型 16 的記錄同樣附標記（Source 指出是哪台 ECDIS），內容是文字：使用中海圖（identifier=VDRI、chart.chart<i>、.edition、.update，
+//       有的另有 issuer、comment），實例約每 10 分鐘與換圖時各寫一筆；雷達也有這種記錄，但沒有海圖。
+//       每張畫面取同一 Source、畫面時間當下或之前最近的一筆。
 //   NMEA 段（標記 0x6F）：24 bytes 頭（+12 u32 內容長度、+16 u32 0、+20 u32 筆數），每筆 u8 輸入、u8 本筆長度（含 4 bytes 頭）、u16 時段內 0.1 秒
 //     （0–149，遞增），其後是該輸入收到的原始位元組；同一輸入的句子可能跨筆、跨時段接續。
 //   錄音段（標記 0x4F）：20 bytes 頭（+4、+8 u32 0，+12 u32 內容長度，+16 u32 5），每筆 21 bytes 頭（u32、u16 時段內 0.1 秒、u16 21、u32 內容長度、u8 聲道數、
@@ -42,11 +44,11 @@ function layer3Header(b, o) {
 const CHUNK = 16 * 1024 * 1024;
 const PERIOD_HEAD = 48, NMEA_HEAD = 24, AUDIO_HEAD = 20, RECORD_HEAD = 21, SCREEN_HEAD = 32, SCREEN_MARK = 36;
 const TAG_NMEA = 0x6f, TAG_AUDIO = 0x4f;
-const MAX_SECTION = 8 * 1024 * 1024, MAX_IMAGE = 32 * 1024 * 1024, MAX_META = 4096;
+const MAX_SECTION = 8 * 1024 * 1024, MAX_IMAGE = 32 * 1024 * 1024, MAX_META = 4096, MAX_TEXT = 65536;
 // 畫面時間（標記的 Time）離 VDR 收到時間超過這麼多就不用，改以收到時間顯示。
 const MAX_SCREEN_GAP_MS = 60000;
 // 已存索引的格式：舊格式沒有附標記的畫面，不沿用。
-const INDEX_FORMAT = 2;
+const INDEX_FORMAT = 3;
 const FRAMES_PER_CHANNEL = 9;
 const MAX_SPREAD_S = 0.5;
 const PERIOD_S = 15;
@@ -64,8 +66,11 @@ function isVeePath(path) { const n = nameOf(path); return /\.vee$/i.test(n) && !
 
 // 標記：F0 4D FC 4A（時段頭）、6F 01 FC 4A（NMEA）、4F 01 FC 4A（錄音）；畫面以 32 bytes 頭加 PNG 簽章（不附標記）或 "{"（附標記）辨認。
 const PNG_SIG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
-const SCREEN_TYPES = { 3: 'image/jpeg', 13: 'image/png' };
-const imageSigAt = (b, o, mime) => mime === 'image/png' ? PNG_SIG.every((v, k) => b[o + k] === v) : b[o] === 0xff && b[o + 1] === 0xd8 && b[o + 2] === 0xff;
+const SCREEN_TYPES = { 3: 'image/jpeg', 13: 'image/png', 16: 'text/plain' };
+const TEXT = 'text/plain';
+// 文字記錄只看第一個字是英文字母（實例都以 identifier= 開頭）。
+const imageSigAt = (b, o, mime) => mime === 'image/png' ? PNG_SIG.every((v, k) => b[o + k] === v)
+  : mime === TEXT ? (b[o] | 0x20) >= 0x61 && (b[o] | 0x20) <= 0x7a : b[o] === 0xff && b[o + 1] === 0xd8 && b[o + 2] === 0xff;
 // 回傳 { ds, unit, len（頭後長度）, meta（標記長度，不附標記的是 0）, mime }。附標記的圖在掃描區塊之外時，簽章留到讀整筆時再核對。
 function screenHeadAt(b, o) {
   if (o < 0 || o + SCREEN_HEAD + 8 > b.length) return null;
@@ -76,7 +81,7 @@ function screenHeadAt(b, o) {
     if (meta !== 0 || mime !== 'image/png' || len < 57 || len > MAX_IMAGE || !imageSigAt(b, o + SCREEN_HEAD, mime)) return null;
   } else {
     const at = o + SCREEN_HEAD + meta;
-    if (end !== 0 || meta < 2 || meta > MAX_META || len < meta + 16 || len - meta > MAX_IMAGE || b[o + SCREEN_HEAD] !== 0x7b) return null;
+    if (end !== 0 || meta < 2 || meta > MAX_META || len < meta + 16 || len - meta > (mime === TEXT ? MAX_TEXT : MAX_IMAGE) || b[o + SCREEN_HEAD] !== 0x7b) return null;
     if (at + 8 <= b.length && !imageSigAt(b, at, mime)) return null;
   }
   return { ds, unit, len, meta, mime };
@@ -204,12 +209,23 @@ function markTime(text, ms) {
     && d.getUTCMinutes() === +m[5] && d.getUTCSeconds() === +m[6] ? t : null;
 }
 const markText = (v) => typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 80) : '';
+// 附的標記必須是 JSON 物件。標記有 Time 且離收到時間（time）不到 MAX_SCREEN_GAP_MS 時才用它。
+function readMark(bytes, h, bad) {
+  let mark = null;
+  try { mark = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(SCREEN_HEAD, SCREEN_HEAD + h.meta))); } catch (_) { /* checked below */ }
+  if (!mark || typeof mark !== 'object' || Array.isArray(mark)) bad(SCREEN_HEAD);
+  return mark;
+}
+function markClock(mark, time) {
+  const t = markTime(markText(mark.Time), markText(mark['Time-ms']));
+  return t !== null && Number.isFinite(time) && Math.abs(time - t) <= MAX_SCREEN_GAP_MS ? t : null;
+}
 // 畫面：檢查頭、附的標記（必須是 JSON 物件）與圖（PNG 看 IHDR，JPEG 看 SOF 且以 EOI 結尾）。
 // time＝建索引時的時段開始＋0.1 秒（VDR 收到時間）；標記有 Time 且離收到時間不遠時，以它為畫面時間。
 function parseScreen(bytes, path, time) {
   const bad = (position) => { throw coreError('vdr.screenFormat', { path, position }); };
   const h = screenHeadAt(bytes, 0);
-  if (!h || bytes.length !== SCREEN_HEAD + h.len) bad(0);
+  if (!h || h.mime === TEXT || bytes.length !== SCREEN_HEAD + h.len) bad(0);
   const p = SCREEN_HEAD + h.meta;
   if (!imageSigAt(bytes, p, h.mime)) bad(p);
   let width, height;
@@ -225,14 +241,28 @@ function parseScreen(bytes, path, time) {
   const out = { recv: time, time: null, image: { offset: p, length: bytes.length - p }, mime: h.mime, width, height, unit: 'S' + (h.unit + 1),
     charts: [], source: '', location: '', active: '' };
   if (h.meta) {
-    let mark = null;
-    try { mark = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(SCREEN_HEAD, p))); } catch (_) { /* checked below */ }
-    if (!mark || typeof mark !== 'object' || Array.isArray(mark)) bad(SCREEN_HEAD);
+    const mark = readMark(bytes, h, bad);
     out.source = markText(mark.Source); out.location = markText(mark.Location); out.active = markText(mark.Active).toLowerCase();
-    const t = markTime(markText(mark.Time), markText(mark['Time-ms']));
-    if (t !== null && Number.isFinite(time) && Math.abs(time - t) <= MAX_SCREEN_GAP_MS) out.time = t;
+    out.time = markClock(mark, time);
   }
   return out;
+}
+// 類型 16 的文字記錄（使用中海圖）：頭與標記和畫面一樣核對；文字看不懂（不是 identifier=VDRI）時 charts 是 null，不算損壞，對應時略過。
+// time 同畫面：時段開始＋0.1 秒；at＝標記的 Time（離收到時間不遠時），否則就是收到時間。
+function parseText(bytes, path, time) {
+  const bad = (position) => { throw coreError('vdr.screenFormat', { path, position }); };
+  const h = screenHeadAt(bytes, 0);
+  if (!h || h.mime !== TEXT || bytes.length !== SCREEN_HEAD + h.len) bad(0);
+  const mark = readMark(bytes, h, bad), furuno = typeof module !== 'undefined' && module.exports ? require('./furuno.js') : root.VDRFuruno;
+  const clock = markClock(mark, time);
+  return { recv: time, at: clock ?? time, unit: 'S' + (h.unit + 1), source: markText(mark.Source),
+    charts: furuno.chartList(latin1(bytes.subarray(SCREEN_HEAD + h.meta))) };
+}
+// 每張畫面取同一 Source、在畫面時間當下或之前最近的一筆海圖記錄（約每 10 分鐘與換圖時寫，之前最近那筆就是當時的海圖）。
+function chartsAt(records, source, time) {
+  let best = null;
+  for (const r of records) if (r.charts && r.source === source && r.at <= time && (!best || r.at >= best.at)) best = r;
+  return best ? best.charts : [];
 }
 async function screenImage(frame, digest) {
   const buffer = await frame.file.arrayBuffer();
@@ -277,8 +307,8 @@ function validKnown(v, size) {
     && (p.nmea == null || span(p.nmea.at, p.nmea.end) && HEX64.test(p.nmea.sha256))
     && (p.audio == null || span(p.audio.at, p.audio.end) && HEX64.test(p.audio.sha256) && Number.isSafeInteger(p.audio.frames) && p.audio.frames > 0
       && Number.isInteger(p.audio.firstDs) && Array.isArray(p.audio.ids) && Number.isInteger(p.audio.frameSize) && Number.isInteger(p.audio.rate) && Number.isInteger(p.audio.spf))
-    && Array.isArray(p.screens) && p.screens.every(s => span(s.at, s.end) && HEX64.test(s.sha256) && Number.isInteger(s.ds) && Number.isInteger(s.unit)
-      && Number.isInteger(s.len) && Number.isInteger(s.meta) && s.meta >= 0 && s.meta < s.len && s.end === s.at + SCREEN_HEAD + s.len));
+    && ['screens', 'texts'].every(kind => Array.isArray(p[kind]) && p[kind].every(s => span(s.at, s.end) && HEX64.test(s.sha256) && Number.isInteger(s.ds)
+      && Number.isInteger(s.unit) && Number.isInteger(s.len) && Number.isInteger(s.meta) && s.meta >= 0 && s.meta < s.len && s.end === s.at + SCREEN_HEAD + s.len)));
 }
 
 // The verification pass visits nearby headers and sections from a few
@@ -312,9 +342,9 @@ async function readIndex(e, onProgress, options) {
   const periods = [];
   let cur = null, orphan = 0;
   for (const m of markers) {
-    if (m.tag === 'period') { cur = { at: m.at, nmea: [], audio: [], screens: [] }; periods.push(cur); continue; }
+    if (m.tag === 'period') { cur = { at: m.at, nmea: [], audio: [], screens: [], texts: [] }; periods.push(cur); continue; }
     if (!cur) { orphan++; continue; }
-    if (m.tag === 'screen') cur.screens.push({ at: m.at, end: m.at + SCREEN_HEAD + m.len, ds: m.ds, unit: m.unit, len: m.len, meta: m.meta });
+    if (m.tag === 'screen') cur[m.mime === TEXT ? 'texts' : 'screens'].push({ at: m.at, end: m.at + SCREEN_HEAD + m.len, ds: m.ds, unit: m.unit, len: m.len, meta: m.meta });
     else cur[m.tag === TAG_NMEA ? 'nmea' : 'audio'].push(m.at);
   }
   const hash = options.hash || (async () => null);
@@ -355,18 +385,21 @@ async function readIndex(e, onProgress, options) {
       p[kind] = best;
       if (cands.length && !best) p.badSections = (p.badSections || 0) + 1;
     }
-    // 畫面整筆讀出來核對（頭、標記、圖），不合的不用，計為損壞的區段。
-    const screens = [];
-    for (const s of p.screens) {
-      const buf = s.end <= size ? await read(s.at, s.end) : null;
-      try { if (!buf) throw coreError('vdr.screenFormat', { path: e.path, position: s.at }); parseScreen(new Uint8Array(buf), e.path, null); }
-      catch (err) { if (err.i18nKey !== 'core.vdr.screenFormat') throw err; p.badSections = (p.badSections || 0) + 1; continue; }
-      s.sha256 = await hash(buf); screens.push(s);
+    // 畫面與文字記錄整筆讀出來核對（頭、標記、圖），不合的不用，計為損壞的區段。
+    for (const [kind, parse] of [['screens', parseScreen], ['texts', parseText]]) {
+      const kept = [];
+      for (const s of p[kind]) {
+        const buf = s.end <= size ? await read(s.at, s.end) : null;
+        try { if (!buf) throw coreError('vdr.screenFormat', { path: e.path, position: s.at }); parse(new Uint8Array(buf), e.path, null); }
+        catch (err) { if (err.i18nKey !== 'core.vdr.screenFormat') throw err; p.badSections = (p.badSections || 0) + 1; continue; }
+        s.sha256 = await hash(buf); kept.push(s);
+      }
+      p[kind] = kept;
     }
-    p.screens = screens;
     onProgress?.(chunks + Math.round(++done / periods.length * chunks), chunks * 2);
   });
-  return { format: INDEX_FORMAT, size, periods: periods.map(p => ({ at: p.at, t: p.t, nmea: p.nmea, audio: p.audio, screens: p.screens, badSections: p.badSections || 0 })),
+  return { format: INDEX_FORMAT, size, periods: periods.map(p => ({ at: p.at, t: p.t, nmea: p.nmea, audio: p.audio, screens: p.screens, texts: p.texts,
+    badSections: p.badSections || 0 })),
     markers: [markers.length, orphan] };
 }
 
@@ -382,7 +415,7 @@ async function indexEntries(entries, onProgress, options = {}) {
   const times = index.periods.map(p => p.t).filter(Number.isFinite).sort((a, b) => a - b), median = times[times.length >> 1];
   const ok = index.periods.filter(p => Number.isFinite(p.t) && Math.abs(p.t - median) <= MAX_DAYS_FROM_MEDIAN * 86400000).sort((a, b) => a.t - b.t || a.at - b.at);
   const badPeriods = index.periods.length - ok.length;
-  const audio = {}, channelInfo = {}, alignment = {}, logs = [], screens = [];
+  const audio = {}, channelInfo = {}, alignment = {}, logs = [], screens = [], screenTexts = [];
   const tag = (kind, at) => e.path + '#' + kind + '@' + at;
   let prevLog = null;
   for (const p of ok) {
@@ -400,6 +433,8 @@ async function indexEntries(entries, onProgress, options = {}) {
     }
     for (const s of p.screens) screens.push({ path: tag('screen', s.at), file: e.file.slice(s.at, s.end), size: s.end - s.at, sha256: s.sha256,
       unit: 'S' + (s.unit + 1), start: p.t + s.ds * 100, vee: true });
+    for (const s of p.texts) screenTexts.push({ path: tag('text', s.at), file: e.file.slice(s.at, s.end), size: s.end - s.at, sha256: s.sha256,
+      start: p.t + s.ds * 100 });
   }
   for (const ch of Object.keys(audio).sort()) {
     const arr = audio[ch].sort((a, b) => a.stamp - b.stamp);
@@ -411,7 +446,7 @@ async function indexEntries(entries, onProgress, options = {}) {
   }
   const brokenAudio = ok.filter(p => p.audio?.broken).length, brokenNmea = ok.filter(p => p.nmea?.broken).length;
   const units = [...new Set(screens.map(s => s.unit))].sort();
-  return { audio, logs, screens, unsupportedLogs: [], skipped, reused: reused ? 1 : 0, channelInfo,
+  return { audio, logs, screens, screenTexts, unsupportedLogs: [], skipped, reused: reused ? 1 : 0, channelInfo,
     veeFiles: [{ path: e.path, info: index }],
     vee: { file: e.path, bytes: size, periods: index.periods.length, periods_used: ok.length, bad_periods: badPeriods,
       bad_sections: ok.reduce((n, p) => n + (p.badSections || 0), 0), broken_audio_sections: brokenAudio, broken_nmea_sections: brokenNmea,
@@ -421,7 +456,7 @@ async function indexEntries(entries, onProgress, options = {}) {
 }
 
 const api = { isVeePath, isRecordPath: isVeePath, scanChunk, periodTime, parseAudioSection, channelFrames, parseNmeaSection, parseLog,
-  parseScreen, screenImage, layoutChannel, indexEntries, MAX_SPREAD_S, FRAMES_PER_CHANNEL };
+  parseScreen, parseText, chartsAt, screenImage, layoutChannel, indexEntries, MAX_SPREAD_S, FRAMES_PER_CHANNEL };
 root.VDRVee = api;
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

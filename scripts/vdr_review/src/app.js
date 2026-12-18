@@ -953,6 +953,19 @@ $('loadbtn').onclick = async () => {
         }
         if (!Array.isArray(x.r) && Number.isFinite(x.size) && Number.isFinite(x.modified)) read[f.path] = { size: x.size, modified: x.modified, sha256: x.hash, frame: x.r };
       }
+      // Danelec .vee: the charts in use are text records written about every 10 minutes and when the charts change, so all of
+      // them are read (a recording holds a few dozen), also those from before the review window. Each ECDIS screen takes the latest
+      // one for its source.
+      if (S.cls.screenTexts?.length) {
+        const records = [];
+        for (const f of S.cls.screenTexts) {
+          const buf = await f.file.arrayBuffer();
+          if (await sha256(buf) !== f.sha256) throw uiError('sourceChanged', { path: f.path });
+          try { records.push(VDRVee.parseText(new Uint8Array(buf), f.path, f.start)); }
+          catch (e) { screens.errors.push({ kind: 'radar', error: e, path: f.path }); }
+        }
+        for (const fr of screens.frames) if (fr.vendor === 'vee' && fr.source) fr.charts = VDRVee.chartsAt(records, fr.source, fr.time);
+      }
       S.screens = screens;
       if (S.indexKey) {
         // Other windows of the same folder keep their entries, up to a bound on browser storage.
