@@ -176,7 +176,9 @@ const text=()=>{},html=()=>{},BUILD_INFO={version:'test'},sha256=()=>{},warmAudi
 const waiting=Promise.withResolvers(),read=Promise.withResolvers(),begun=Promise.withResolvers();
 const seen=[],VDRLocal={folderKey:async files=>files[0]==='slow'?waiting.promise:files[0],
   available:()=>true,getIndex:async key=>{seen.push(key);return null}};
-// No folder here holds several recordings (#57), so the list of recordings is empty.
+// No folder here holds several recordings (#57), so the list of recordings is empty;
+// a folder without audio says why (#58), which is checked elsewhere.
+const showNoAudio=async()=>{};
 const VDR={findSources:async()=>[],indexEntries:async files=>files[0]==='read'
   ? {audio:{A1:[{start:1,duration:1,file:{arrayBuffer(){begun.resolve();return read.promise}}}]}}
   : {audio:{}}};

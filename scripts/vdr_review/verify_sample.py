@@ -3,7 +3,7 @@
 Checks that the folder is read as a FURUNO per-stream export with both channels, that the voices are where the
 sample puts them, that the ship state, the three AIS targets, both screens, the telegraph change and the alarm
 appear, and that no request leaves the page except map tiles. A folder holding two copies of the sample lists
-both, and either can be chosen and switched (#57). With --zip it checks a published ZIP instead of a freshly
+both, and either can be chosen and switched (#57); folders without a recording say why (#58). With --zip it checks a published ZIP instead of a freshly
 generated folder. Synthetic data only.
 """
 from __future__ import annotations
@@ -129,6 +129,39 @@ def choose_among_two(browser, html: Path, folder: Path, scratch: Path) -> dict:
     return result
 
 
+def explain_no_recording(browser, html: Path, scratch: Path) -> dict:
+    """Folders with no recording say what they hold and list the layouts read (#58). Placeholder bytes only."""
+    cases = {
+        "archive": {"export.zip": b"PK", "notes.txt": b"x"},
+        "audio": {"mic1.wav": b"RIFF", "mic2.wav": b"RIFF", "vhf.mp3": b"ID3"},
+        "logs": {f"Ship{k}/Log/202601010800/L0000000.log": b"\0" * 64 for k in "AB"},
+    }
+    expected = {"archive": "壓縮檔", "audio": "一般音檔", "logs": "航行 Log"}
+    context, page, evidence = open_page(browser, html, True)
+    result = {"ok": False}
+    try:
+        for name, files in cases.items():
+            folder = scratch / "why" / name
+            for rel, data in files.items():
+                (folder / rel).parent.mkdir(parents=True, exist_ok=True)
+                (folder / rel).write_bytes(data)
+            page.locator("#fdir").set_input_files(str(folder))
+            wait_until(page, lambda: page.locator("#dirsum").is_visible() and page.locator("#dirsum").get_attribute("aria-busy") is None
+                       and "JCY-1900" in page.locator("#dirsum").inner_text(), name, timeout=120)
+            text = page.locator("#dirsum").inner_text()
+            assert "找不到 VDR 錄音" in text and expected[name] in text and "個檔案" in text, text
+            assert "多份 VDR" not in text and page.locator("#loadbtn").is_disabled(), text
+            result[name] = text.splitlines()[1]
+        assert not evidence["page_errors"], evidence["page_errors"]
+        assert not evidence["console_errors"], evidence["console_errors"]
+        assert_map_only_network(evidence)
+        result["ok"] = True
+    finally:
+        result["page_errors"] = evidence["page_errors"]
+        context.close()
+    return result
+
+
 def main() -> int:
     sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
@@ -154,10 +187,11 @@ def main() -> int:
             try:
                 result = verify(browser, args.html, folder)
                 choice = choose_among_two(browser, args.html, folder, Path(scratch))
+                why = explain_no_recording(browser, args.html, Path(scratch))
             finally:
                 browser.close()
-    emit("done", sample=result, choose=choice)
-    return 0 if result.get("ok") and choice.get("ok") else 1
+    emit("done", sample=result, choose=choice, why=why)
+    return 0 if result.get("ok") and choice.get("ok") and why.get("ok") else 1
 
 
 if __name__ == "__main__":
