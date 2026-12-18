@@ -12,7 +12,7 @@ const VDRMapView = (() => {
  *   samples: () => any[], hAt: (t: number) => any, chooseOther: (mmsi: string) => void }} deps
  */
 function create(deps) {
-  const { $, tr, esc, fmtDT, tz, S, W0, ownM, own, ownMid, MLAT, MLON, reviewStart, reviewEnd, queryMs, tNow, ownHdgAt,
+  const { $, tr, esc, fmtDT, seekReport, tz, S, W0, ownM, own, ownMid, MLAT, MLON, reviewStart, reviewEnd, queryMs, tNow, ownHdgAt,
     BASEMAPS, rememberBasemap, chartName, osel, names, aisSources, otherTrack, dims, samples, hAt, chooseOther } = deps;
   let credit = '<a href="https://maps.nlsc.gov.tw/pro/use_clause.jsp" target="_blank" rel="noopener">' + esc(tr('map.credit')) + '</a>';
   const photo = L.tileLayer('https://wmts.nlsc.gov.tw/wmts/PHOTO2/default/GoogleMapsCompatible/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 19, attribution: credit });
@@ -321,6 +321,12 @@ function create(deps) {
     btn.hidden = false;
   }
   map.on('move zoomend resize', updateOtherHint);
+  // "Go there" from the map status: a seek like any other; the focus moves to the map, as the status then hides.
+  $('mapstatus')?.addEventListener('click', e => {
+    const b = /** @type {any} */ (e.target).closest?.('[data-jump]');
+    if (!b) return;
+    seekReport(+b.dataset.jump); drawMap(tNow()); $('map').focus();
+  });
   $('otherHint')?.addEventListener('click', () => {
     const o = otherShown;
     if (!o?.own) return;
@@ -335,6 +341,19 @@ function create(deps) {
   $('map').addEventListener('keydown', e => { if (e.target === $('map') && /^Arrow/.test(e.key) && !e.altKey && !e.ctrlKey && !e.metaKey) stopFollowing(); });
   $('follow').addEventListener('change', () => { if ($('follow').checked) drawMap(tNow()); else showBackToShip(); });
   $('backToShip').onclick = () => { $('follow').checked = true; drawMap(tNow()); };
+  // Without a position at the playhead: when the next one arrives (in the review window), with a button to go
+  // there (#75). The text changes only when that next position does, so the status is not announced every second.
+  function nextFixAt(ms) {
+    let lo = 0, hi = own.length;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (own[m][0] <= ms) lo = m + 1; else hi = m; }
+    const at = own[lo]?.[0];
+    return at != null && at <= reviewEnd() ? at : null;
+  }
+  function statusHTML(next) {
+    if (!own.length) return esc(tr('map.noTrack'));
+    if (next == null) return esc(tr('map.missingNow'));
+    return esc(tr('map.nextFix', { time: fmtDT(next) })) + ' <button type="button" class="linkbtn" data-jump="' + next + '">' + esc(tr('radar.jumpFirst')) + '</button>';
+  }
   function drawMap(t) {
     const s = hAt(t), p = DSP.interp(own, t * 1000, 10000), od = dims('o'), td = dims('t'), box = $('map'), status = $('mapstatus');
     drawTargets(t * 1000);
@@ -343,7 +362,8 @@ function create(deps) {
       const estimated = p && p[2][0] !== queryMs(t);
       // A real status message is announced; the interpolation badge is not, since it changes many times a second.
       status.hidden = !!p;
-      status.textContent = !p ? tr(own.length ? 'map.missingNow' : 'map.noTrack') : '';
+      const next = !p && own.length ? nextFixAt(t * 1000) : null, key = p ? '' : String(next ?? own.length);
+      if (status.dataset.key !== key) { status.dataset.key = key; status.innerHTML = p ? '' : statusHTML(next); }
       $('mapInterp').hidden = !estimated;
       box.dataset.interpolated = String(!!estimated);
     }
@@ -380,7 +400,7 @@ function create(deps) {
   // After a language change: a missing position keeps its message in the new language.
   function refreshStatus() {
     const mapStatus = $('mapstatus');
-    if (mapStatus && $('map').dataset.navState === 'missing') mapStatus.textContent = tr(own.length ? 'map.missingNow' : 'map.noTrack');
+    if (mapStatus && $('map').dataset.navState === 'missing') { mapStatus.dataset.key = ''; drawMap(tNow()); }
     hintKey = ''; updateOtherHint();
     for (const [m, entry] of targetMarks) entry.marker.getElement()?.setAttribute('aria-label', tr('map.targetLabel', { name: names[m] || tr('unknownVessel'), mmsi: m }));
   }

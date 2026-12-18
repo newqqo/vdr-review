@@ -72,6 +72,8 @@ def verify(browser, html: Path, folder: Path) -> dict:
         result["event_marks"] = check_event_marks(page, t0)
         assert page.locator("#radarDetails").evaluate("e=>e.open"), "the screens start open (#48)"
         page.locator("#radarTabs [data-k='all']").click()
+        seek(page, t0 + 2_000)
+        result["first_screens"] = check_first_screens(page)
         seek(page, t0 + 30_000)
         units = radar_ready(page, 2)
         assert sorted(u["width"] for u in units) == [480, 560], units
@@ -187,6 +189,23 @@ def check_event_marks(page, t0: int) -> dict:
     back = round(page.evaluate("__vdrReview.player.currentTime"), 2)
     assert back == stops[1], (back, stops)
     return {"alarm_title": title.split("\n")[0], "stops": stops}
+
+
+def check_first_screens(page) -> list[dict]:
+    """Before a source's first screen, its panel says when that screen arrives and goes there on request (#75)."""
+    page.wait_for_function("() => document.querySelectorAll('#radarGrid .radar-state [data-jump]').length === 2")
+    w0 = page.evaluate("__vdrReview.W0")
+    states = page.eval_on_selector_all("#radarGrid figure", """f => f.map(x => ({member: x.dataset.member,
+      text: x.querySelector('.radar-state').innerText, at: +x.querySelector('[data-jump]').dataset.jump}))""")
+    for s in states:
+        assert "第一張在" in s["text"] and "秒後" in s["text"] and "跳到那裡" in s["text"] and s["at"] > w0 + 2000, s
+    first = min(states, key=lambda s: s["at"])
+    page.locator(f"#radarGrid figure[data-member='{first['member']}'] [data-jump]").click()
+    page.wait_for_function("t => Math.abs(__vdrReview.player.currentTime - t) < 0.01", arg=(first["at"] - w0) / 1000)
+    page.wait_for_function("""m => { const f = document.querySelector(`#radarGrid figure[data-member='${m}']`), i = f.querySelector('img');
+      return !i.hidden && i.naturalWidth > 0 && !f.querySelector('[data-jump]'); }""", arg=first["member"], timeout=60000)
+    assert page.evaluate("document.activeElement?.classList.contains('radar-state')"), "the focus stays on the screen panel"
+    return [{"member": s["member"], "first_s": round((s["at"] - w0) / 1000, 3)} for s in states]
 
 
 def choose_among_two(browser, html: Path, folder: Path, scratch: Path) -> dict:

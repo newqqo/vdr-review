@@ -490,7 +490,6 @@ console.log(JSON.stringify(Object.fromEntries(['1','2','3','4'].map(m=>[m,['vdr-
     assert "ais_source: $('aisSource').value" in app[app.index("async function startMain("):]
 
 
-
 @pytest.mark.skipif(not NODE, reason="node is not installed")
 def test_other_vessel_track_keeps_the_report_on_each_side_of_the_window_for_interpolation():
     # Clipping to the window left the first and last seconds without a hull distance.
@@ -1216,3 +1215,21 @@ const r=v=>v==null?null:Math.round(v*1000)/1000;
 console.log(JSON.stringify([eventStep(0,1),eventStep(10,1),eventStep(10.2,1),eventStep(34.7,1),eventStep(45.05,1),eventStep(45.05,-1),eventStep(10.4,-1),eventStep(5,-1)].map(r)));"""
     proc = subprocess.run([NODE, "-e", code], check=True, capture_output=True, text=True, encoding="utf-8")
     assert json.loads(proc.stdout) == [10, 34.7, 34.7, 45.05, None, 34.7, None, None]
+
+
+def test_screens_and_map_say_when_the_first_image_or_position_arrives():
+    # #75: before the first screen or position, say when it comes and offer to go there, within the review window.
+    view_map, radar = source_of("view_map.js"), source_of("view_radar.js")
+    part = view_map[view_map.index("  function nextFixAt(ms)"):view_map.index("  function drawMap(t)")]
+    code = """const own=[[1000,22,120],[5000,22,120],[9000,22,120]],esc=String,tr=(k,p)=>k+(p?JSON.stringify(p):''),
+fmtDT=ms=>'T'+ms;let end=8000;const reviewEnd=()=>end;
+""" + part + """
+const before=nextFixAt(0),gap=nextFixAt(1000),late=nextFixAt(5000);end=1e9;const wide=nextFixAt(5000);
+console.log(JSON.stringify({before,gap,late,wide,html:statusHTML(1000),missing:statusHTML(null)}));"""
+    proc = subprocess.run([NODE, "-e", code], check=True, capture_output=True, text=True, encoding="utf-8")
+    r = json.loads(proc.stdout)
+    assert (r["before"], r["gap"], r["late"], r["wide"]) == (1000, 5000, None, 9000)
+    assert 'map.nextFix{"time":"T1000"}' in r["html"] and 'data-jump="1000"' in r["html"] and r["missing"] == "map.missingNow"
+    # The screens: the first screen's time, its distance in seconds and the same jump; past the window, the time only.
+    assert "emptyStateHTML(u, ms)" in radar and "tr('radar.firstAt'" in radar and "tr('radar.noneInWindow'" in radar
+    assert "seekReport(+b.dataset.jump)" in radar and "seekReport(+b.dataset.jump)" in view_map
