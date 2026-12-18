@@ -25,7 +25,7 @@ This is a personal project. It does not represent any authority or VDR manufactu
   - Filtering and amplification help you make out speech.
 - **See**: while playing, the tool shows
   - radar/ECDIS screens;
-  - your own ship and AIS targets on a map;
+  - your own ship and AIS targets on a map (click a target to compare it with your ship);
   - the ship's state at that moment: position, heading, course and speed over ground, rudder angle, steering mode, engine telegraph, RPM, wind, depth and active alarms.
 - **Line up times**: "Events" lists transcript lines, engine telegraph and steering-mode changes, alarms from each device, digital inputs, the VDR event log and your notes in time order.
   - Click a time to jump there;

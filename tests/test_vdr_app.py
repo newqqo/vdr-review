@@ -515,6 +515,28 @@ console.log(JSON.stringify({first:kept[0][0]-W0,last:kept.at(-1)[0]-W1,start:edg
     assert "VDR.navNearestAt(nav, 'hdg'" in source and "navSampleAt(nav, 'hdg', sec * 1000, 2000)" not in source
 
 
+@pytest.mark.skipif(not NODE, reason="node is not installed")
+def test_map_targets_use_the_last_report_received_and_fade_then_disappear_with_age():
+    # #73: the map shows each AIS target where it last reported by the playhead, never a position between reports.
+    code = "const {targetAt,TARGET_FADE_MS,TARGET_HIDE_MS}=require(" + json.dumps(VESSELS) + ");\n" + """
+const track=[[1000,22,120,10,90,null],[7000,22.001,120.001,10,90,95]];
+const at=ms=>{const a=targetAt(track,ms);return a&&[a.row[0],a.age,a.faded];};
+console.log(JSON.stringify({fade:TARGET_FADE_MS,hide:TARGET_HIDE_MS,before:at(999),first:at(1000),mid:at(6999),second:at(7000),
+ fading:at(7000+TARGET_FADE_MS),faded:at(7001+TARGET_FADE_MS),last:at(7000+TARGET_HIDE_MS),gone:at(7001+TARGET_HIDE_MS),empty:targetAt([],5)}));
+"""
+    proc = subprocess.run([NODE, "-e", code], check=True, capture_output=True, text=True, encoding="utf-8")
+    r = json.loads(proc.stdout)
+    assert (r["fade"], r["hide"]) == (180000, 600000)
+    assert r["before"] is None and r["empty"] is None
+    assert r["first"] == [1000, 0, False] and r["mid"] == [1000, 5999, False] and r["second"] == [7000, 0, False]
+    assert r["fading"] == [7000, 180000, False] and r["faded"] == [7000, 180001, True]
+    assert r["last"] == [7000, 600000, True] and r["gone"] is None
+    vessels, view_map, app = source_of("view_vessels.js"), source_of("view_map.js"), source_of("app.js")
+    # A vessel chosen on the map stays in the list even when it never came within 3 km, and says so.
+    assert "if (chosen) cands.push([selected, distance(chosen)]);" in vessels and "d < 3000 ? 'candidate' : 'candidateFar'" in vessels
+    assert "marker.on('click', () => chooseOther(m));" in view_map and "vessels.choose(m)" in app
+
+
 def test_screen_summaries_use_input_order_even_if_image_times_cross():
     events, streams = source_of("view_events.js"), source_of("view_streams.js")
     prepare = events[events.index("const screenFrameInfo ="):events.index("const jrcSubject =")]

@@ -1,5 +1,5 @@
 // @ts-check
-// 地圖（Leaflet）：底圖與圖磚狀態、CSV 本船歷史航跡、經緯線、比例尺、海圖圖層、本船與對方船的船形、船影與跟隨。
+// 地圖（Leaflet）：底圖與圖磚狀態、CSV 本船歷史航跡、經緯線、比例尺、海圖圖層、AIS 目標、本船與對方船的船形、船影與跟隨。
 // The map of one loaded window. Hull samples and the selected vessel come from view_vessels.js;
 // the nautical-chart layers themselves are read by charts.js.
 const VDRMapView = (() => {
@@ -9,11 +9,11 @@ const VDRMapView = (() => {
  * @param {VDRViewContext & { ownM: string | null, own: number[][], ownMid: number[], MLAT: number, MLON: number,
  *   ownHdgAt: (sec: number) => number | null, BASEMAPS: string[], rememberBasemap: (key: string) => void, chartName: (layer: any) => string,
  *   osel: any, names: Record<string, string>, aisSources: any, otherTrack: () => any, dims: (p: string) => any,
- *   samples: () => any[], hAt: (t: number) => any }} deps
+ *   samples: () => any[], hAt: (t: number) => any, chooseOther: (mmsi: string) => void }} deps
  */
 function create(deps) {
   const { $, tr, esc, fmtDT, tz, S, W0, ownM, own, ownMid, MLAT, MLON, reviewStart, reviewEnd, queryMs, tNow, ownHdgAt,
-    BASEMAPS, rememberBasemap, chartName, osel, names, aisSources, otherTrack, dims, samples, hAt } = deps;
+    BASEMAPS, rememberBasemap, chartName, osel, names, aisSources, otherTrack, dims, samples, hAt, chooseOther } = deps;
   let credit = '<a href="https://maps.nlsc.gov.tw/pro/use_clause.jsp" target="_blank" rel="noopener">' + esc(tr('map.credit')) + '</a>';
   const photo = L.tileLayer('https://wmts.nlsc.gov.tw/wmts/PHOTO2/default/GoogleMapsCompatible/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 19, attribution: credit });
   const emap = L.tileLayer('https://wmts.nlsc.gov.tw/wmts/EMAP/default/GoogleMapsCompatible/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 17, attribution: credit });
@@ -89,6 +89,9 @@ function create(deps) {
   grid.on('add', drawGrid);
   map.on('moveend resize', () => { if (map.hasLayer(grid)) drawGrid(); });
   over[tr('map.graticule')] = grid; overlayLabels.push({ layer: grid, key: 'map.graticule' });
+  // Every AIS target's last report received by the playhead. The selected vessel is drawn by its own locator instead.
+  const targets = L.layerGroup();
+  over[tr('map.aisTargets')] = targets; overlayLabels.push({ layer: targets, key: 'map.aisTargets' }); targets.addTo(map);
   const layerControl = L.control.layers(BASES, over, { collapsed: true }).addTo(map);
   // The grid follows the basemap (on without one) until the person switches it themselves.
   let gridChosen = false, gridAuto = false;
@@ -219,6 +222,111 @@ function create(deps) {
         .bindTooltip(() => esc(tr(key))).addTo(othTracks);
     }
   }
+  // ---- AIS targets ----
+  /** @type {Map<string, { marker: any, row: number[] | null, faded: boolean, shown: boolean }>} */
+  const targetMarks = new Map();
+  let targetList = [], targetFrom = null, lastTargetMs = 0;
+  const targetTrack = (m) => VDRVesselsView.aisTrack(aisSources, m, $('aisSource').value);
+  const headingOf = (row) => row[5] ?? row[4] ?? null;
+  const fmtNum = (v, digits = 0) => v == null || !Number.isFinite(+v) ? '—' : (+v).toFixed(digits);
+  function pin(el, h, faded) {
+    const symbol = el?.firstElementChild;
+    if (!symbol) return;
+    symbol.textContent = h == null ? '●' : '▲'; symbol.style.transform = h == null ? '' : 'rotate(' + h + 'deg)';
+    el.classList.toggle('stale', faded);
+  }
+  function targetTip(m) {
+    const entry = targetMarks.get(m), row = entry?.row;
+    if (!row) return '';
+    const track = targetTrack(m), source = track && track === aisSources.vdr[m] ? 'aisVdr' : 'aisGatehouse';
+    return esc(tr('map.targetTip', { name: names[m] || tr('unknownVessel'), mmsi: m, time: fmtDT(row[0]).slice(11, 19),
+      age: Math.max(0, Math.round((lastTargetMs - row[0]) / 1000)), source: tr(source),
+      sog: fmtNum(row[3], 1), cog: fmtNum(row[4]), hdg: fmtNum(row[5]) })).replace(/\n/g, '<br>');
+  }
+  function makeTarget(m) {
+    const marker = L.marker([0, 0], { keyboard: true, riseOnHover: true,
+      icon: L.divIcon({ className: 'ais-pin', iconSize: [16, 16], iconAnchor: [8, 8], html: '<span>●</span>' }) });
+    marker.bindTooltip(() => targetTip(m), { direction: 'top', offset: [0, -8] });
+    marker.on('click', () => chooseOther(m));
+    marker.on('add', () => {
+      const entry = targetMarks.get(m), el = marker.getElement();
+      if (!entry?.row || !el) return;
+      el.dataset.mmsi = m; el.setAttribute('aria-label', tr('map.targetLabel', { name: names[m] || tr('unknownVessel'), mmsi: m }));
+      pin(el, headingOf(entry.row), entry.faded);
+    });
+    return marker;
+  }
+  function drawTargets(ms) {
+    lastTargetMs = ms;
+    if (targetFrom?.[0] !== aisSources.vdr || targetFrom?.[1] !== aisSources.gatehouse) {
+      // The window or the AIS source changed: start again from the vessels the sources now hold.
+      targetFrom = [aisSources.vdr, aisSources.gatehouse];
+      targetList = [...new Set([...Object.keys(aisSources.vdr), ...Object.keys(aisSources.gatehouse)])];
+      for (const [m, entry] of targetMarks) if (!targetList.includes(m)) { targets.removeLayer(entry.marker); targetMarks.delete(m); }
+    }
+    if (!map.hasLayer(targets)) return;
+    for (const m of targetList) {
+      const track = m === osel.value ? null : targetTrack(m), at = track ? VDRVesselsView.targetAt(track, ms) : null;
+      let entry = targetMarks.get(m);
+      if (!at) { if (entry?.shown) { targets.removeLayer(entry.marker); entry.shown = false; } continue; }
+      if (!entry) targetMarks.set(m, entry = { marker: makeTarget(m), row: null, faded: false, shown: false });
+      if (entry.row === at.row && entry.faded === at.faded && entry.shown) continue;
+      const moved = entry.row !== at.row;
+      entry.row = at.row; entry.faded = at.faded;
+      if (moved) entry.marker.setLatLng([at.row[1], at.row[2]]);
+      if (!entry.shown) { entry.shown = true; entry.marker.addTo(targets); } else pin(entry.marker.getElement(), headingOf(at.row), at.faded);
+    }
+  }
+  // ---- The selected vessel: a locator like the own ship's, a name label, and a hint at the map edge when it is off screen ----
+  const otherMarker = L.marker([0, 0], { interactive: false, keyboard: false, zIndexOffset: 400,
+    icon: L.divIcon({ className: 'other-pin', iconSize: [22, 22], iconAnchor: [11, 11], html: '<span>●</span>' }) });
+  otherMarker.bindTooltip('', { permanent: true, direction: 'right', offset: [10, 0], className: 'other-label' });
+  otherMarker.on('add', () => pin(otherMarker.getElement(), otherShown?.h ?? null, !!otherShown?.faded));
+  /** @type {{ ll: number[], h: number | null, faded: boolean, own: number[] | null } | null} */
+  let otherShown = null;
+  const fmtDistance = (m) => m < 1000 ? Math.round(m) + ' m' : (m / 1000).toFixed(m < 10000 ? 1 : 0) + ' km';
+  function drawOther(ms, s, own) {
+    const fixedOrModel = s?.[5], at = !fixedOrModel && otherTrack() ? VDRVesselsView.targetAt(otherTrack(), ms) : null;
+    const next = fixedOrModel ? { ll: [fixedOrModel[0], fixedOrModel[1]], h: fixedOrModel[2] ?? null, faded: false, own }
+      : at ? { ll: [at.row[1], at.row[2]], h: headingOf(at.row), faded: at.faded, own } : null;
+    otherShown = osel.value ? next : null;
+    if (!otherShown) { if (map.hasLayer(otherMarker)) map.removeLayer(otherMarker); updateOtherHint(); return; }
+    otherMarker.setLatLng(otherShown.ll);
+    const label = names[osel.value] || osel.value;
+    if (otherMarker.getTooltip()?.getContent() !== label) otherMarker.setTooltipContent(label);
+    if (!map.hasLayer(otherMarker)) otherMarker.addTo(map); else pin(otherMarker.getElement(), otherShown.h, otherShown.faded);
+    updateOtherHint();
+  }
+  let hintKey = '';
+  function updateOtherHint() {
+    const btn = $('otherHint');
+    if (!btn) return;
+    const o = otherShown, size = map.getSize();
+    const pt = o && o.own && size.x && size.y ? map.latLngToContainerPoint(o.ll) : null;
+    if (!pt || (pt.x >= 0 && pt.x <= size.x && pt.y >= 0 && pt.y <= size.y)) { if (!btn.hidden) btn.hidden = true; hintKey = ''; return; }
+    const name = names[osel.value] || osel.value, metres = map.distance(o.own, o.ll);
+    const distance = fmtDistance(metres) + ' · ' + (metres / 1852).toFixed(metres < 18520 ? 1 : 0) + ' NM';
+    // Pointing from the map centre to the vessel; the hint sits on the edge it lies beyond, clear of the map controls.
+    const cx = size.x / 2, cy = size.y / 2, dx = pt.x - cx, dy = pt.y - cy, angle = Math.atan2(dx, -dy) * 180 / Math.PI;
+    const k = Math.min((cx - 70) / Math.max(1e-9, Math.abs(dx)), (cy - 52) / Math.max(1e-9, Math.abs(dy)), 1);
+    const mapEl = $('map'), x = mapEl.offsetLeft + cx + dx * Math.max(0, k), y = mapEl.offsetTop + cy + dy * Math.max(0, k);
+    const key = [name, distance, Math.round(angle / 5), Math.round(x), Math.round(y)].join('|');
+    if (key === hintKey && !btn.hidden) return;
+    hintKey = key;
+    $('otherHintText').textContent = name + ' ' + distance;
+    btn.querySelector('.edge-arrow').style.transform = 'rotate(' + Math.round(angle) + 'deg)';
+    const hint = tr('map.otherOffHint', { name, distance });
+    btn.title = hint; btn.setAttribute('aria-label', hint);
+    btn.style.left = Math.round(x) + 'px'; btn.style.top = Math.round(y) + 'px';
+    btn.hidden = false;
+  }
+  map.on('move zoomend resize', updateOtherHint);
+  $('otherHint')?.addEventListener('click', () => {
+    const o = otherShown;
+    if (!o?.own) return;
+    stopFollowing();
+    map.fitBounds(L.latLngBounds([o.own, o.ll]), { padding: [48, 48], maxZoom: 16, animate: false });
+  });
   let lastGhostKey = '';
   // Moving the map by hand (drag, or arrow keys on the map) stops following; 「回到本船」 brings it back.
   function showBackToShip() { $('backToShip').hidden = $('follow').checked || $('map').dataset.navState !== 'position'; }
@@ -229,6 +337,7 @@ function create(deps) {
   $('backToShip').onclick = () => { $('follow').checked = true; drawMap(tNow()); };
   function drawMap(t) {
     const s = hAt(t), p = DSP.interp(own, t * 1000, 10000), od = dims('o'), td = dims('t'), box = $('map'), status = $('mapstatus');
+    drawTargets(t * 1000);
     box.dataset.navState = p ? 'position' : 'missing';
     if (status) {
       const estimated = p && p[2][0] !== queryMs(t);
@@ -243,6 +352,7 @@ function create(deps) {
       if (map.hasLayer(ownMarker)) map.removeLayer(ownMarker);
       delete box.dataset.shipLat; delete box.dataset.shipLon;
       ownPoly.setLatLngs([]); othPoly.setLatLngs([]); ghosts.clearLayers(); trail.setLatLngs([]); lastGhostKey = '';
+      drawOther(t * 1000, s, null);
       return s;
     }
     ownMarker.setLatLng([p[0], p[1]]); if (!map.hasLayer(ownMarker)) ownMarker.addTo(map);
@@ -264,12 +374,15 @@ function create(deps) {
       trail.setLatLngs(DSP.trackLines(tr));
     }
     if ($('follow').checked) map.panTo([p[0], p[1]], { animate: false });
+    drawOther(t * 1000, s, [p[0], p[1]]);
     return s;
   }
   // After a language change: a missing position keeps its message in the new language.
   function refreshStatus() {
     const mapStatus = $('mapstatus');
     if (mapStatus && $('map').dataset.navState === 'missing') mapStatus.textContent = tr(own.length ? 'map.missingNow' : 'map.noTrack');
+    hintKey = ''; updateOtherHint();
+    for (const [m, entry] of targetMarks) entry.marker.getElement()?.setAttribute('aria-label', tr('map.targetLabel', { name: names[m] || tr('unknownVessel'), mmsi: m }));
   }
   return { map, ownMarker, drawMap, drawOtherStatic, refreshOwnLine, mapLabels, tileSt, refreshStatus,
     /** Redraw the trail and ghost hulls on the next drawMap(). */

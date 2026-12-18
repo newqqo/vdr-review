@@ -1,8 +1,8 @@
 """Load the downloadable synthetic sample (sample_export.py) in the built tool, as a new user would.
 
 Checks that the folder is read as a FURUNO per-stream export with both channels, that the voices are where the
-sample puts them, that the ship state, the three AIS targets, both screens, the telegraph change and the alarm
-appear, and that no request leaves the page except map tiles. A folder holding two copies of the sample lists
+sample puts them, that the ship state, the three AIS targets (in the list and on the map, #73), both screens, the
+telegraph change and the alarm appear, and that no request leaves the page except map tiles. A folder holding two copies of the sample lists
 both, and either can be chosen and switched (#57); folders without a recording say why (#58). With --zip it checks a published ZIP instead of a freshly
 generated folder. Synthetic data only.
 """
@@ -68,6 +68,7 @@ def verify(browser, html: Path, folder: Path) -> dict:
         for name in ("SYNTHETIC ALPHA", "SYNTHETIC BRAVO", "SYNTHETIC CHARLIE"):
             assert any(name in o for o in others), (name, others)
         result["ais_targets"] = len([o for o in others if "SYNTHETIC" in o])
+        result["map_targets"] = check_map_targets(page, t0)
         assert page.locator("#radarDetails").evaluate("e=>e.open"), "the screens start open (#48)"
         page.locator("#radarTabs [data-k='all']").click()
         seek(page, t0 + 30_000)
@@ -89,6 +90,53 @@ def verify(browser, html: Path, folder: Path) -> dict:
         result["page_errors"] = evidence["page_errors"]
         context.close()
     return result
+
+
+PINS_JS = "() => [...document.querySelectorAll('.ais-pin')].map(p => p.dataset.mmsi).sort()"
+INSIDE_JS = """() => { const m = document.querySelector('#map').getBoundingClientRect(), o = document.querySelector('.other-pin');
+  if (!o) return false; const r = o.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+  return x >= m.left && x <= m.right && y >= m.top && y <= m.bottom; }"""
+TOGGLE_JS = """name => { const l = [...document.querySelectorAll('.leaflet-control-layers-overlays label')].find(x => x.textContent.trim() === name);
+  l.querySelector('input').click(); }"""
+
+
+def check_map_targets(page, t0: int) -> dict:
+    """Every AIS target's last report is drawn on the map; a click selects it as the other vessel; the selected
+    vessel has a labelled locator and, when it is off the map, an edge hint that fits both ships (#73)."""
+    seek(page, t0 + 30_000)
+    page.evaluate("() => __vdrReview.map.setZoom(13, {animate: false})")
+    every = sorted(str(t[0]) for t in SAMPLE.TARGETS)
+    page.wait_for_function(f"n => ({PINS_JS})().length === n", arg=len(every))
+    assert page.evaluate(PINS_JS) == every, page.evaluate(PINS_JS)
+    first, name = str(SAMPLE.TARGETS[0][0]), SAMPLE.TARGETS[0][1]
+    tip = page.locator(f".ais-pin[data-mmsi='{first}']")
+    tip.hover()
+    page.wait_for_selector(".leaflet-tooltip-pane .leaflet-tooltip")
+    tooltip = page.locator(".leaflet-tooltip-pane .leaflet-tooltip").last.inner_text()
+    assert name in tooltip and first in tooltip and "SOG" in tooltip, tooltip
+    tip.click()
+    page.wait_for_function("v => document.querySelector('#other').value === v", arg=first)
+    page.wait_for_function(f"n => ({PINS_JS})().length === n", arg=len(every) - 1)
+    assert first not in page.evaluate(PINS_JS)
+    label = page.locator(".leaflet-tooltip.other-label").inner_text()
+    assert label == name, label
+    # Following the own ship close in puts the other vessel off the map: the hint names it and fits both ships.
+    assert page.locator("#follow").is_checked()
+    page.evaluate("() => __vdrReview.map.setZoom(18, {animate: false})")
+    page.wait_for_selector("#otherHint:not([hidden])")
+    hint = page.locator("#otherHint").inner_text()
+    assert name in hint and " km" in hint and " NM" in hint, hint
+    assert not page.evaluate(INSIDE_JS)
+    page.locator("#otherHint").click()
+    page.wait_for_selector("#otherHint", state="hidden")
+    assert not page.locator("#follow").is_checked() and page.evaluate(INSIDE_JS)
+    # The layer can be switched off and on.
+    page.evaluate(TOGGLE_JS, "AIS 目標")
+    page.wait_for_function(f"() => ({PINS_JS})().length === 0")
+    page.evaluate(TOGGLE_JS, "AIS 目標")
+    page.wait_for_function(f"n => ({PINS_JS})().length === n", arg=len(every) - 1)
+    page.locator("#follow").check()
+    return {"pins": every, "selected": first, "hint": hint}
 
 
 def choose_among_two(browser, html: Path, folder: Path, scratch: Path) -> dict:

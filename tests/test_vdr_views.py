@@ -64,7 +64,8 @@ def test_helpers_and_vessel_rules_are_page_globals_in_the_browser():
     code += "console.log(JSON.stringify([Object.keys(box.VDRViewUtil).sort(),Object.keys(box.VDRVesselsView).sort()]));"
     util, vessels = run_node(code)
     assert util == ["PAGE_ROWS", "download", "lastAtOrBefore", "lastT", "pageControls", "pageStart", "sizeText"]
-    assert vessels == ["AIS_MODES", "OTHER_MAX_GAP_MS", "aisTrack", "candidateDistance", "create", "windowTrack"]
+    assert vessels == ["AIS_MODES", "OTHER_MAX_GAP_MS", "TARGET_FADE_MS", "TARGET_HIDE_MS", "aisTrack", "candidateDistance",
+                       "create", "targetAt", "windowTrack"]
 
 
 def test_every_view_module_is_built_before_app_and_checked_for_types():
