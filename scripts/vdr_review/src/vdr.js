@@ -232,6 +232,68 @@ function coreError(key, params = {}) {
       bytes = pending.length ? bytes - size : 0;
     }
   }
+  // The recording a recognized record file belongs to: its format, the folder holding the whole recording
+  // (the same root each recorder's indexEntries uses; a .vee file is a recording by itself), whether it
+  // is audio, and its time when the name gives one. Screens, settings and check files are not records:
+  // they belong to the recording whose folder holds them. The order matches indexEntries.
+  function recordSource(path) {
+    path = String(path);
+    const parts = path.split(/[\\/]/);
+    if (jrcPath(path)) {
+      const fm = FOLDER_RE.exec(parts[parts.length - 2] || '');
+      return { format: 'jrc', root: recordingRoot(parts), audio: (parts[parts.length - 3] || '').toLowerCase() === 'audio', t: fm ? folderUtc(fm) : null };
+    }
+    if (vee()?.isVeePath(path)) return { format: 'vee', root: parts.slice(0, -1).join('/'), file: parts.join('/'), audio: true, t: null };
+    const ix = itu();
+    if (ix?.isRecordPath(path)) { const s = ix.stampOf(path); return { format: 'itu', root: s.root, audio: s.type === 'audio', t: s.t }; }
+    if (furuno()?.isBlockPath(path)) {
+      // A block file holds the audio and the NMEA; a per-stream export keeps audio in audio0, audio1 and so on.
+      return { format: 'furuno', root: parts.slice(0, -1).join('/'), audio: /^(?:block|audio)/i.test(parts[parts.length - 1]), t: null };
+    }
+    const hl = hldb();
+    if (hl?.isRecordPath(path)) { const s = hl.stampOf(path); return { format: 'hldb', root: s.root, audio: s.kind === 'ogg', t: s.t }; }
+    const dm = dm100();
+    if (dm?.isRecordPath(path)) { const s = dm.stampOf(path); return { format: 'dm100', root: s.root, audio: s.type === 'audio', t: s.t }; }
+    return null;
+  }
+  const sourceKey = (s) => s.format + '\n' + (s.file ?? s.root);
+  // Every recording in a chosen folder, sorted by folder: how many audio and other record files each has,
+  // and the earliest and latest time its file or folder names give (null when they give none).
+  async function findSources(entries) {
+    const pause = root.VDRProject?.createYieldPoint?.();
+    const groups = new Map();
+    for (const e of entries) {
+      const wait = pause?.(); if (wait) await wait;
+      const s = recordSource(e.path);
+      if (!s) continue;
+      const key = sourceKey(s);
+      let g = groups.get(key);
+      if (!g) groups.set(key, g = { key, format: s.format, root: s.root, file: s.file ?? null, audio: 0, records: 0, first: null, last: null });
+      g.records++;
+      if (s.audio) g.audio++;
+      if (s.t != null) {
+        if (g.first == null || s.t < g.first) g.first = s.t;
+        if (g.last == null || s.t > g.last) g.last = s.t;
+      }
+    }
+    return [...groups.values()].sort((a, b) => (a.file ?? a.root).localeCompare(b.file ?? b.root) || a.format.localeCompare(b.format));
+  }
+  // The files of one recording out of findSources, with paths starting at that recording's own folder, as
+  // if that folder had been chosen directly: the same paths, index and recording identity. Record files go
+  // to their own recording; any other file goes to the recording with the deepest folder that holds it.
+  function sourceEntries(entries, sources, chosen) {
+    const key = sourceKey(chosen);
+    const folders = [...new Set(sources.filter((s) => !s.file).map((s) => s.root))].sort((a, b) => b.length - a.length);
+    const holds = (path, folder) => folder === '' || path.startsWith(folder + '/');
+    const cut = chosen.root.includes('/') ? chosen.root.slice(0, chosen.root.lastIndexOf('/') + 1) : '';
+    const out = [];
+    for (const e of entries) {
+      const path = String(e.path).replace(/\\/g, '/'), s = recordSource(path);
+      const mine = s ? sourceKey(s) === key : !chosen.file && folders.find((folder) => holds(path, folder)) === chosen.root;
+      if (mine) out.push(cut && path.startsWith(cut) ? { ...e, path: path.slice(cut.length) } : e);
+    }
+    return out;
+  }
   async function indexEntries(entries, onProgress, options = {}) {
     const pause = root.VDRProject?.createYieldPoint?.();
     // JRC audio, log and visual names cannot match another recorder's
@@ -1365,7 +1427,7 @@ function coreError(key, params = {}) {
     return { positions: pos, statics: st, ownMmsi, ownFixes: ownFixes.filter(r => r.mmsi === ownMmsi).sort((a, b) => a.t - b.t) };
   }
 
-  const api = { READ_CONCURRENCY, mapLimit, orderedReads, classify, indexEntries, recognizedPath, screenPath, configPath, listedPath, parseScreen, parseOldScreen, screenImage, parseJrcConfig, eventPath, parseJrcEvents, jrcEventMeaning, jrcEventLog, checkPath, parseJrcCheck, jrcVersionSentences, vrPort, readAudioRecord, parseAudioRecord, inferRate, parseLog, navSeries, navAt, navSampleAt, navNearestAt, ALERT_STALE_MS, conningSeries, eventsInWindow, decodeAis, stats, checksumOk, streamSummary, sourceIndex, sentenceUses };
+  const api = { READ_CONCURRENCY, mapLimit, orderedReads, classify, findSources, sourceEntries, indexEntries, recognizedPath, screenPath, configPath, listedPath, parseScreen, parseOldScreen, screenImage, parseJrcConfig, eventPath, parseJrcEvents, jrcEventMeaning, jrcEventLog, checkPath, parseJrcCheck, jrcVersionSentences, vrPort, readAudioRecord, parseAudioRecord, inferRate, parseLog, navSeries, navAt, navSampleAt, navNearestAt, ALERT_STALE_MS, conningSeries, eventsInWindow, decodeAis, stats, checksumOk, streamSummary, sourceIndex, sentenceUses };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.VDR = api;
 })(typeof self !== 'undefined' ? self : this);

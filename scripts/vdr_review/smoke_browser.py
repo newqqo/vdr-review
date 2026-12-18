@@ -312,6 +312,57 @@ window.VDR_LOCAL_TEST_BACKEND = {
 """
 
 
+def check_remembered_choice(browser, html: Path, folder: Path) -> dict:
+    """A remembered folder holding two copies of one recording: choose one, continue straight to it, switch (#57)."""
+    files = {f"Case/{copy}/" + path.relative_to(folder).as_posix(): base64.b64encode(path.read_bytes()).decode("ascii")
+             for copy in ("ShipA", "ShipB") for path in sorted(folder.rglob("*")) if path.is_file()}
+    script = FAKE_FOLDER.replace("__FILES__", json.dumps(files)).replace("__ROOT__", json.dumps("Case"))
+    context = browser.new_context(locale="zh-TW", viewport={"width": 1440, "height": 1080})
+    context.add_init_script(script)
+    network, errors = [], []
+    context.route("http://**/*", lambda route: (network.append(route.request.url), route.abort()))
+    context.route("https://**/*", lambda route: (network.append(route.request.url), route.abort()))
+    page = context.new_page()
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    settled = "(()=>{const s=document.getElementById('dirsum');return !s.hidden&&!s.hasAttribute('aria-busy');})()"
+    stored = lambda: list(page.evaluate("JSON.parse(sessionStorage.getItem('fakeLocal')||'{\"folders\":{}}')")["folders"].values())
+    choices = "#dirsum [data-source]"
+    try:
+        page.goto(html.as_uri())
+        page.locator("#basemap").select_option("blank")
+        page.locator("#fdirBtn").click()
+        page.wait_for_function(settled)
+        listed = page.locator(choices).all_inner_texts()
+        assert listed == ["JRC · Case/ShipA", "JRC · Case/ShipB"], listed
+        page.locator(choices + "[data-source='1']").click()
+        page.wait_for_function(settled + "&&!!document.getElementById('sourceSwitch')")
+        assert "Case/ShipB" in page.locator("#dirsum").inner_text()
+        assert [f.get("source") for f in stored()] == ["jrc\nCase/ShipB"], stored()
+        page.locator("#loadbtn").click()
+        page.locator("#mainpane").wait_for(state="visible", timeout=60000)
+        page.wait_for_timeout(500)
+
+        # Continuing opens the same copy without asking again, from the kept index.
+        page.reload()
+        page.locator("[data-recent='0']").click()
+        page.wait_for_function(settled + "&&!!document.getElementById('sourceSwitch')")
+        summary = page.locator("#dirsum").inner_text()
+        assert page.locator(choices).count() == 0 and "Case/ShipB" in summary and "沿用" in summary, summary
+        assert page.evaluate("window.__reads") == [], page.evaluate("window.__reads")
+
+        # Choosing the other copy is remembered instead.
+        page.locator("#sourceSwitch").click()
+        page.wait_for_function("document.querySelectorAll('#dirsum [data-source]').length===2")
+        page.locator(choices + "[data-source='0']").click()
+        page.wait_for_function(settled + "&&!!document.getElementById('sourceSwitch')")
+        assert "Case/ShipA" in page.locator("#dirsum").inner_text()
+        assert [f.get("source") for f in stored()] == ["jrc\nCase/ShipA"], stored()
+        assert not errors and not network, (errors, network)
+        return {"listed": listed, "continued": "Case/ShipB", "switched": "Case/ShipA"}
+    finally:
+        context.close()
+
+
 def check_folder_memory(browser, html: Path, folder: Path) -> dict:
     """Pick a folder, load it, reopen the page and continue: no re-pick, no re-read, same window and transcript."""
     files = {folder.name + "/" + path.relative_to(folder).as_posix(): base64.b64encode(path.read_bytes()).decode("ascii")
@@ -703,6 +754,7 @@ def run(html: Path, executable: str, out: Path) -> dict:
         assert not errors, errors
         result["privacy_controls"] = check_privacy_controls(browser, html, old, out)
         result["folder_memory"] = check_folder_memory(browser, html, modern)
+        result["remembered_choice"] = check_remembered_choice(browser, html, modern)
         print('Basemap, chart layer, change-source and cache controls passed', flush=True)
         browser.close()
     return result

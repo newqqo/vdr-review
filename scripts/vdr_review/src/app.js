@@ -170,8 +170,8 @@ function validScreenEntry(v) {
     && Number.isInteger(r.image.length) && r.image.offset >= 0 && r.image.length > 0 && r.image.offset + r.image.length <= v.size
     && typeof r.unit === 'string' && Array.isArray(r.charts) && typeof r.source === 'string' && typeof r.location === 'string';
 }
-async function selectEntries(files, { selection = ++S.selection, folderId = null, restore = null, fresh = false, fromInput = false } = {}) {
-  S.cls = null; S.cover = null; S.identity = null; S.canLoad = false; S.jrcConfig = null; $('loadbtn').disabled = true;
+async function selectEntries(files, { selection = ++S.selection, folderId = null, restore = null, fresh = false, fromInput = false, source = null } = {}) {
+  S.cls = null; S.cover = null; S.identity = null; S.canLoad = false; S.jrcConfig = null; S.sources = null; $('loadbtn').disabled = true;
   S.entries = fromInput ? (files.length ? null : []) : files; S.folderId = folderId; S.indexKey = null; S.indexReuse = null; S.indexScreens = null;
   const box = $('dirsum'); box.hidden = false;
   if (!files.length) { box.removeAttribute('aria-busy'); text('dirsum', 'noFiles'); return; }
@@ -193,6 +193,19 @@ async function selectEntries(files, { selection = ++S.selection, folderId = null
       }
     }
     S.entries = files = entries;
+  }
+  // A folder can hold several recordings: ships, exports or recorders. With more than one that has audio,
+  // open the one asked for (a remembered choice) or list them; record folders without audio are left out.
+  const found = await VDR.findSources(files);
+  if (selection !== S.selection) return;
+  const playable = found.filter((s) => s.audio);
+  if (found.length > 1 && playable.length) {
+    const chosen = playable.length === 1 ? playable[0] : playable.find((s) => s.key === source);
+    if (playable.length > 1) S.sources = { all: files, list: playable, found, chosen: chosen?.key ?? null, folderId, remembered: source, restore };
+    if (!chosen) { showSources(); return; }
+    if (restore && playable.length > 1 && chosen.key !== source) restore = null;
+    S.entries = files = VDR.sourceEntries(files, found, chosen);
+    if (folderId && playable.length > 1) VDRLocal.updateFolder(folderId, { source: chosen.key }).catch(() => {});
   }
   // Reused only when every recording and log file has the same path, size and modified time and the tool
   // version is the same. Remembering is a convenience: if browser storage fails, the folder is read in full.
@@ -221,7 +234,7 @@ async function selectEntries(files, { selection = ++S.selection, folderId = null
     text('dirsum', 'indexingProgress', { done, total, percent: Math.floor(done / total * 100) });
   };
   try { const cls = await VDR.indexEntries(files, showProgress, { hash: sha256, known }); if (selection !== S.selection) return; S.cls = cls; }
-  catch (err) { if (selection === S.selection) { $('dirprog').hidden = true; box.removeAttribute('aria-busy'); html('dirsum', () => esc(errorText(err))); } return; }
+  catch (err) { if (selection === S.selection) { S.indexError = err; $('dirprog').hidden = true; box.removeAttribute('aria-busy'); html('dirsum', () => sourceLine() + esc(errorText(S.indexError))); } return; }
   $('dirprog').hidden = true;
   if (cached) {
     for (const f of [...Object.values(S.cls.audio).flat(), ...S.cls.logs]) {
@@ -232,7 +245,7 @@ async function selectEntries(files, { selection = ++S.selection, folderId = null
     S.indexScreens = cached.screens && typeof cached.screens === 'object' ? cached.screens : null;
   }
   const ch = Object.keys(S.cls.audio).sort();
-  if (!ch.length) { box.removeAttribute('aria-busy'); html('dirsum', () => errHTML(tr('audioNotFound'))); $('loadbtn').disabled = true; return; }
+  if (!ch.length) { box.removeAttribute('aria-busy'); html('dirsum', () => sourceLine() + errHTML(tr('audioNotFound'))); $('loadbtn').disabled = true; return; }
   warmAudio(S.cls.audio);
   const lines = [], probs = [];
   let first = Infinity, last = -Infinity, bad = 0;
@@ -308,7 +321,7 @@ async function selectEntries(files, { selection = ++S.selection, folderId = null
     off: Math.max(0, ...Object.values(vx.alignment).flat().map(r => r.max_off_s)).toFixed(2) }) : dm ? tr('recordTimingDm100', { zone: (TZ >= 0 ? '+' : '') + TZ / 3600, runs: Math.max(...Object.values(dm.alignment).map(r => r.length)),
     off: Math.max(0, ...Object.values(dm.alignment).flat().map(r => r.max_off_s)).toFixed(2) }) : hl ? tr('recordTimingHldb', { zone: (TZ >= 0 ? '+' : '') + TZ / 3600, runs: Math.max(...Object.values(hl.alignment).map(r => r.length)),
     off: Math.max(0, ...Object.values(hl.alignment).flat().map(r => r.max_off_s)).toFixed(2) }) : fu ? tr('recordTimingFuruno', { zone: (TZ >= 0 ? '+' : '') + TZ / 3600, shift: Math.max(...Object.values(fu.alignment).flat().map(r => -r.shift_s), 0).toFixed(2) }) : tr('recordTiming', { zone: (TZ >= 0 ? '+' : '') + TZ / 3600 });
-  html('dirsum', () => (ok ? '<span class="ok">' + esc(tr('audioFound', { count: ch.length - bad, start: fmtDT(first), end: fmtDT(last) })) + '</span>' : errHTML(tr('audioUnreadable')))
+  html('dirsum', () => sourceLine() + (ok ? '<span class="ok">' + esc(tr('audioFound', { count: ch.length - bad, start: fmtDT(first), end: fmtDT(last) })) + '</span>' : errHTML(tr('audioUnreadable')))
     + furunoLines() + hldbLines() + dm100Lines() + veeLines() + ituLines()
     + (S.cls.outsideRoot?.length ? '<br><span class="warn">' + esc(tr('outsideRoot', { count: S.cls.outsideRoot.length })) + '</span>' : '')
     + '<br>' + (logsCount ? '<span class="ok">' + esc(tr('logsFound')) + '</span>' : '<span class="warn">' + esc(tr(unsupportedCount ? 'logsUnsupported' : 'logsAbsent', { count: unsupportedCount })) + '</span>')
@@ -325,9 +338,39 @@ async function selectEntries(files, { selection = ++S.selection, folderId = null
 }
 // Read the same files again without the kept index, keeping the window the user has now.
 $('dirsum').addEventListener('click', (e) => {
-  if (e.target.id === 'indexFresh' && S.entries) selectEntries(S.entries, { folderId: S.folderId, restore: windowInputs(), fresh: true });
+  const pick = e.target.closest?.('[data-source]');
+  if (pick && S.sources) {
+    const s = S.sources.list[+pick.dataset.source], { all, folderId, remembered, restore } = S.sources;
+    if (s) selectEntries(all, { folderId, source: s.key, restore: s.key === remembered ? restore : null });
+  } else if (e.target.id === 'sourceSwitch' && S.sources) {
+    // Back to the list: whatever was read for the current choice no longer applies.
+    S.selection++; S.cls = null; S.cover = null; S.identity = null; S.canLoad = false; S.jrcConfig = null; S.entries = S.sources.all;
+    showSources();
+  } else if (e.target.id === 'indexFresh' && S.entries) selectEntries(S.entries, { folderId: S.folderId, restore: windowInputs(), fresh: true });
   else if (e.target.id === 'pickClassic') $('fdir').click();
 });
+// The recordings found in one chosen folder, by maker or layout and folder. Dates come from file or folder
+// names (shown in the display zone) and only tell exports apart; the summary after choosing is exact.
+function sourceName(s) { return tr('source.' + s.format) + ' · ' + (s.file || s.root || '.'); }
+function sourceDetail(s) {
+  const files = tr('sourceFiles', { count: s.audio });
+  if (s.first == null) return files;
+  const start = fmtDT(s.first).slice(0, 10), end = fmtDT(s.last).slice(0, 10);
+  return files + ' · ' + (start === end ? start : tr('sourceDays', { start, end }));
+}
+function showSources() {
+  const box = $('dirsum');
+  box.hidden = false; box.removeAttribute('aria-busy'); $('dirprog').hidden = true; $('loadbtn').disabled = true;
+  html('dirsum', () => '<span class="warn">' + esc(tr('sourcesFound', { count: S.sources.list.length })) + '</span>'
+    + S.sources.list.map((s, i) => '<div class="recentrow"><button type="button" class="btn2" data-source="' + i + '">' + esc(sourceName(s))
+      + '</button> <span class="note">' + esc(sourceDetail(s)) + '</span></div>').join(''));
+}
+// Shown above the folder summary when the folder holds several recordings.
+function sourceLine() {
+  const s = S.sources?.list.find((x) => x.key === S.sources.chosen);
+  return !s ? '' : '<span class="note">' + esc(tr('sourceOpened', { count: S.sources.list.length, name: sourceName(s) }))
+    + '</span> <button type="button" id="sourceSwitch" class="ghost">' + esc(tr('sourceSwitch')) + '</button><br>';
+}
 // Permission and IndexedDB requests can outlive a more recent choice, even
 // before walking the folder. A dismissed picker leaves the active index alone.
 function folderRequest() {
@@ -392,7 +435,7 @@ $('recentFolders').addEventListener('click', async (e) => {
   if (!current()) return;
   if (state !== 'granted') { $('dirsum').hidden = false; S.deniedName = folder.name; html('dirsum', () => errHTML(tr('recentDenied', { name: S.deniedName }))); return; }
   VDRLocal.updateFolder(folder.id, { usedAt: Date.now() }).catch(() => {});
-  await openHandle(folder.handle, { folderId: folder.id, restore: folder.inputs || null });
+  await openHandle(folder.handle, { folderId: folder.id, restore: folder.inputs || null, source: folder.source || null });
 });
 renderRecent();
 
