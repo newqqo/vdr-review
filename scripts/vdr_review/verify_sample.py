@@ -71,6 +71,7 @@ def verify(browser, html: Path, folder: Path) -> dict:
         result["map_targets"] = check_map_targets(page, t0)
         result["event_marks"] = check_event_marks(page, t0)
         result["plot"] = check_plot_readout(page, t0)
+        result["mark_and_channel"] = check_mark_and_channel(page)
         assert page.locator("#radarDetails").evaluate("e=>e.open"), "the screens start open (#48)"
         page.locator("#radarTabs [data-k='all']").click()
         seek(page, t0 + 2_000)
@@ -276,6 +277,42 @@ def check_plot_readout(page, t0: int) -> dict:
     page.wait_for_function("() => document.querySelector('#cvRead').hidden && document.querySelector('#cvHover').hidden")
     page.locator("#navigationDetails").evaluate("n => { n.open = false; }")
     return {"readout": read, "panel": panel, "red_scale_pixels": red}
+
+
+def check_mark_and_channel(page) -> dict:
+    """"Mark" opens a field next to the button and gives the focus back; Alt+J / Alt+K switch channels (#79)."""
+    notes = lambda: page.locator("#events").input_value()
+    opened = lambda: page.locator("#navigationDetails").evaluate("n => n.open")
+    was_open, paused = opened(), page.evaluate("__vdrReview.player.paused")
+    page.locator("#edcompose").click()
+    before = notes()
+    page.locator("#mark").click()
+    page.wait_for_function("() => !document.querySelector('#markPop').hidden && document.activeElement?.id === 'markText'")
+    clock = page.locator("#markAt").text_content()
+    page.keyboard.type("SYNTHETIC MARKED MOMENT")
+    page.keyboard.press("Enter")
+    page.wait_for_function("() => document.querySelector('#markPop').hidden && document.activeElement?.id === 'edcompose'")
+    added = notes()[len(before):]
+    assert added.lstrip("\n").startswith("@") and added.rstrip().endswith("SYNTHETIC MARKED MOMENT"), added
+    assert opened() == was_open, "Mark does not open another panel"
+    assert clock and clock in page.locator("#playstatus").text_content()
+    # Esc cancels: nothing written, playback not toggled, focus back on the button.
+    page.locator("#mark").focus()
+    page.keyboard.press("Enter")
+    page.wait_for_function("() => document.activeElement?.id === 'markText'")
+    page.keyboard.type("NOT KEPT")
+    page.keyboard.press("Escape")
+    page.wait_for_function("() => document.querySelector('#markPop').hidden && document.activeElement?.id === 'mark'")
+    assert "NOT KEPT" not in notes() and page.evaluate("__vdrReview.player.paused") == paused
+    # Alt+K / Alt+J: next / previous channel, as if chosen in the list (two channels: K then J returns).
+    channel = lambda: page.locator("#ch").input_value()
+    first = channel()
+    page.keyboard.press("Alt+K")
+    page.wait_for_function("c => document.querySelector('#ch').value !== c", arg=first)
+    second = channel()
+    page.keyboard.press("Alt+J")
+    page.wait_for_function("c => document.querySelector('#ch').value === c", arg=first)
+    return {"note": added.strip()[-40:], "channels": [first, second]}
 
 
 def choose_among_two(browser, html: Path, folder: Path, scratch: Path) -> dict:

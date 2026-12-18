@@ -1422,7 +1422,35 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     go.setCustomValidity(''); seekReport(t);
   };
   $('events').oninput = () => { parseEvents(); saveExtra(); draw(tNow()); queueSeq(); };
-  $('mark').onclick = () => { const ta = $('events'); ta.value += (ta.value && !ta.value.endsWith('\n') ? '\n' : '') + '@' + ReviewState.noteStamp(Math.round(W0 + au.currentTime * 1000), TZ) + ' ' + sel.value + ' '; ta.oninput(); layout.reveal('navigationDetails'); ta.focus(); ta.setSelectionRange?.(ta.value.length, ta.value.length); };
+  // "Mark": a one-line field opens next to the button for what happened at this moment (it may stay empty).
+  // Enter writes "@time channel text" to the event notes, as before, and gives the focus back to where it was;
+  // Esc cancels. No tab opens and the focus does not move to another panel (#79).
+  const markPop = $('markPop'), markText = $('markText');
+  let markFrom = null, markMs = 0;
+  $('mark').onmousedown = () => { markFrom = document.activeElement; };
+  $('mark').onclick = () => {
+    if (!markPop.hidden) { markText.focus(); return; }
+    markMs = Math.round(W0 + au.currentTime * 1000);
+    if (!markFrom || markFrom === document.body || !markFrom.isConnected) markFrom = $('mark');
+    $('markAt').textContent = $('clock').textContent;
+    markPop.hidden = false; markText.value = ''; markText.focus();
+  };
+  const closeMark = () => {
+    const back = markFrom && markFrom.isConnected ? markFrom : $('mark');
+    markPop.hidden = true; markText.value = ''; markFrom = null;
+    back.focus();
+  };
+  markText.addEventListener('keydown', e => {
+    if (e.isComposing || e.keyCode === 229) return;
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeMark(); return; }
+    if (e.key !== 'Enter') return;
+    e.preventDefault(); e.stopPropagation();
+    const ta = $('events'), note = markText.value.trim();
+    ta.value += (ta.value && !ta.value.endsWith('\n') ? '\n' : '') + '@' + ReviewState.noteStamp(markMs, TZ) + ' ' + sel.value + (note ? ' ' + note : '');
+    ta.oninput();
+    text('playstatus', 'markWritten', { time: $('markAt').textContent });
+    closeMark();
+  });
 
   // ---- 錄音時間校正 ----
   function setOffset(v, basis, quiet) {
@@ -1513,7 +1541,9 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     channelShort: ch => chLabel(ch, 0, false, true),
     investigationEventsCsv, unresolvedNotes: () => noteWindow().unresolved,
     recordingId: S.identity, bundleEntries, downloadArchive, exportClip, wav: (ch) => CHS[ch], extra, defaultExtra, exportWav, exports: () => exportHistory, forgetLocal: async () => { await VDRLocal.forgetRecording(S.identity); await renderRecent(); }, ofs: () => OFS, legacy, dur: DUR, gaps: (ch) => (CHS[ch] ? CHS[ch].qa.gaps : []), pending: ch => CHS[ch]?.qa.pending_records || 0, envKnown: ch => CHS[ch]?.envKnown, coverage: coverageInfo,
-    requestWaveforms, channelLabels: ch => chLabel(ch), shipState, eventStep, channelDetails: ch => [chPlaces(ch), CHS[ch]?.rate ? tr('channel.rateOnly', { rate: CHS[ch].rate / 1000 }) : ''].filter(Boolean).join(tr('channel.listSep')), onChange: () => { drawSeekmap(); queueSeq(); } });
+    requestWaveforms, channelLabels: ch => chLabel(ch),
+    // Alt+J / Alt+K: the previous / next channel, as if chosen in the channel list (#79).
+    stepChannel: (d) => { const n = sel.options.length; if (n < 2) return; sel.selectedIndex = (sel.selectedIndex + d + n) % n; sel.dispatchEvent(new Event('change')); }, shipState, eventStep, channelDetails: ch => [chPlaces(ch), CHS[ch]?.rate ? tr('channel.rateOnly', { rate: CHS[ch].rate / 1000 }) : ''].filter(Boolean).join(tr('channel.listSep')), onChange: () => { drawSeekmap(); queueSeq(); } });
   const layout = VDRLayout.init($, () => radarTick(tNow()), () => editor.refreshMedia());
   // Keep the activity bands and exportable coverage synchronous.
   S.refresh = (ch, changed) => {

@@ -1214,6 +1214,7 @@ document.addEventListener('keydown',e=>{
  // The previous or next event: a jump like a click on the timeline, so a line being typed is recorded first.
  else if(e.key==='PageUp'||e.key==='PageDown'){e.preventDefault();const t=ctx.eventStep?.(au.currentTime||0,e.key==='PageUp'?-1:1);if(t!=null)au.currentTime=t}
  else if(shortcut==='n'){e.preventDefault();focusComposer()}
+ else if(shortcut==='j'||shortcut==='k'){e.preventDefault();ctx.stepChannel?.(shortcut==='j'?-1:1)}
  else if(rateKey){e.preventDefault();stepRate(rateKey)}
  else if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();if(e.target===compose)toLastComposed();else nextRow(e.key==='ArrowUp'?-1:1)}
  else if(/^[1-9]$/.test(digit)){e.preventDefault();const s=spks[+digit-1];if(s!=null)setSpk(s,e.target===compose?composerTarget():find(active))}
