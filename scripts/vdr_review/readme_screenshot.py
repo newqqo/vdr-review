@@ -15,7 +15,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import sample_export as SAMPLE  # noqa: E402
 from verify_furuno import finish_load, radar_ready, seek  # noqa: E402
-from verify_longform import BROWSERS, ROOT  # noqa: E402
+from verify_longform import BROWSERS, ROOT, TAIPEI  # noqa: E402
 from verify_multitrack import wait_waves  # noqa: E402
 
 OUT = ROOT / "docs" / "vdr-review.png"
@@ -25,7 +25,7 @@ MAX_BYTES = 1024 * 1024  # check_public.py rejects larger files
 
 
 def capture(browser, html: Path, folder: Path, out: Path) -> dict:
-    context = browser.new_context(locale="en-US", timezone_id="UTC", viewport=VIEWPORT, device_scale_factor=1)
+    context = browser.new_context(timezone_id=TAIPEI, locale="en-US", viewport=VIEWPORT, device_scale_factor=1)
     page = context.new_page()
     page.set_default_timeout(60000)
     errors = []

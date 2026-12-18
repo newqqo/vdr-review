@@ -8,7 +8,7 @@ import sys
 import tempfile
 
 from smoke_browser import load_folder, png
-from verify_longform import (BROWSERS, ROOT, START, enable_virtual_project_file,
+from verify_longform import (BROWSERS, ROOT, START, TAIPEI, enable_virtual_project_file,
                              reveal_control, seek)
 from verify_workbench import (create_layout_fixture, current_project, layout_project,
                               transcript_space, upload_project, validate_transcript_space)
@@ -265,7 +265,7 @@ def small_fixes(page, browser, html: Path, folder: Path) -> dict:
     out["seek_keys"] = steps
     seek(page, 30)
     # A fresh browser profile: the incident-time hint, then the empty transcript's starting hint.
-    context = browser.new_context(locale="zh-TW", offline=True, viewport={"width": 1366, "height": 768})
+    context = browser.new_context(timezone_id=TAIPEI, locale="zh-TW", offline=True, viewport={"width": 1366, "height": 768})
     try:
         fresh = context.new_page()
         fresh.goto(html.resolve().as_uri())
@@ -471,7 +471,7 @@ def laptop_height(page):
 
 
 def verify(browser, html: Path, folder: Path, out: Path):
-    context = browser.new_context(locale="zh-TW", offline=True, viewport={"width": 1366, "height": 768})
+    context = browser.new_context(timezone_id=TAIPEI, locale="zh-TW", offline=True, viewport={"width": 1366, "height": 768})
     errors, network = [], []
     context.on("request", lambda r: network.append(r.url) if r.url.startswith(("http:", "https:")) else None)
     page = context.new_page()

@@ -140,7 +140,7 @@ const WINDOW_INPUTS = ['tz', 'evtdate', 'evt', 'span', 'wstart', 'wend', 'cname'
 const windowInputs = () => Object.fromEntries(WINDOW_INPUTS.map((id) => [id, $(id).value]));
 function restoreZone(saved) {
   const zone = +saved.tz;
-  if (typeof saved.tz === 'string' && saved.tz.trim() && Number.isFinite(zone) && zone >= -12 && zone <= 14) { $('tz').value = saved.tz; TZ = Math.round(zone * 3600); }
+  if (typeof saved.tz === 'string' && saved.tz.trim() && Number.isFinite(zone) && zone >= -12 && zone <= 14) { $('tz').value = saved.tz; TZ = Math.round(zone * 3600); zoneSign(); }
 }
 function restoreWindow(saved) {
   restoreZone(saved);
@@ -293,7 +293,9 @@ async function selectEntries(files, { selection = ++S.selection, folderId = null
     + (cl ? '<br><span class="ok">' + esc(split ? tr(cl.reused_from_index ? 'furunoSplitCheckReused' : 'furunoSplitCheck', { files: cl.files, now: cl.verified_now, reused: cl.reused_from_index })
       : tr(cl.reused_from_index ? 'furunoCheckReused' : 'furunoCheck', { blocks: cl.verified_now, reused: cl.reused_from_index })) + '</span>' : '<br><span class="warn">' + esc(tr('furunoNoCheck')) + '</span>')
     // FURUNO's own MD5 of a per-stream file covers it only up to the first 0x1A byte; say how much it really covers.
-    + (split && cl?.files_covered_in_part ? '<br><span class="note">' + esc(tr('furunoTextMode', { count: cl.files_covered_in_part, percent: (cl.bytes_covered / cl.bytes * 100).toFixed(1) })) + '</span>' : '')
+    // One plain sentence here; the 0x1A detail and the coverage figure are one click away.
+    + (split && cl?.files_covered_in_part ? '<br><span class="note">' + esc(tr('furunoTextModeShort')) + '</span><details class="sum-more"><summary>' + esc(tr('furunoTextModeMore')) + '</summary><span class="note">'
+      + esc(tr('furunoTextMode', { count: cl.files_covered_in_part, percent: (cl.bytes_covered / cl.bytes * 100).toFixed(1) })) + '</span></details>' : '')
     + (split && cl?.listed_absent ? '<br><span class="warn">' + esc(tr('furunoListedAbsent', { count: cl.listed_absent,
       list: Object.entries(cl.listed_absent_by_member).sort((a, b) => a[0].localeCompare(b[0])).map(([k, n]) => k + ' ' + n).join(tr('conn.sep')) })) + '</span>' : '')
     + (split && fu.not_in_track ? '<br><span class="warn">' + esc(tr('furunoNotInTrack', { count: fu.not_in_track })) + '</span>' : '')
@@ -659,6 +661,15 @@ function setWindowFromEvent() {
 $('evt').addEventListener('input', setWindowFromEvent); $('evtdate').addEventListener('input', setWindowFromEvent); $('span').addEventListener('change', setWindowFromEvent);
 $('allRecording').onclick = () => { if (!S.cover) return; $('evt').value = ''; $('wstart').value = fmtDT(S.cover[0]); $('wend').value = fmtDT(S.cover[1]); setWindowFromEvent(); };
 for (const id of ['wstart', 'wend']) $(id).addEventListener('input', () => { $('evt').value = ''; setWindowFromEvent(); });
+// The zone field shows its sign (UTC +8, UTC -5). On a first visit it starts at this computer's own offset, so Taiwan
+// stays +8 and other places do not silently get +8; a zone remembered with a folder still comes first (restoreZone).
+function zoneSign() { $('tzSign').textContent = +$('tz').value < 0 ? '' : '+'; }
+$('tz').addEventListener('input', zoneSign); // typing and the spinner both send 'input'
+{
+  const browserZone = Math.round(-new Date().getTimezoneOffset() / 15) / 4;
+  if (Number.isFinite(browserZone) && browserZone >= -12 && browserZone <= 14) { $('tz').value = String(browserZone); TZ = Math.round(browserZone * 3600); }
+  zoneSign();
+}
 $('tz').addEventListener('change', () => {
   const z = +$('tz').value; if (!Number.isFinite(z) || z < -12 || z > 14) return;
   const a = parseDT($('wstart').value), b = parseDT($('wend').value);

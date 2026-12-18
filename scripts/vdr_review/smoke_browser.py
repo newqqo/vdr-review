@@ -21,6 +21,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 from synthetic_charts import chart_zip, sample_layers
+from verify_longform import TAIPEI
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -210,7 +211,7 @@ def check_privacy_controls(browser, html: Path, folder: Path, out: Path) -> dict
     charts.write_bytes(chart_zip({k: v for k, v in layers.items() if not k.startswith("channel")}))
     more = out / "SYNTHETIC_FAIRWAYS_SHP.zip"
     more.write_bytes(chart_zip({k: v for k, v in layers.items() if k.startswith("channel")}))
-    context = browser.new_context(locale="zh-TW", viewport={"width": 1440, "height": 1080})
+    context = browser.new_context(timezone_id=TAIPEI, locale="zh-TW", viewport={"width": 1440, "height": 1080})
     network, errors = [], []
     context.route("http://**/*", lambda route: (network.append(route.request.url), route.abort()))
     context.route("https://**/*", lambda route: (network.append(route.request.url), route.abort()))
@@ -333,7 +334,7 @@ def check_remembered_choice(browser, html: Path, folder: Path) -> dict:
     files = {f"Case/{copy}/" + path.relative_to(folder).as_posix(): base64.b64encode(path.read_bytes()).decode("ascii")
              for copy in ("ShipA", "ShipB") for path in sorted(folder.rglob("*")) if path.is_file()}
     script = FAKE_FOLDER.replace("__FILES__", json.dumps(files)).replace("__ROOT__", json.dumps("Case"))
-    context = browser.new_context(locale="zh-TW", viewport={"width": 1440, "height": 1080})
+    context = browser.new_context(timezone_id=TAIPEI, locale="zh-TW", viewport={"width": 1440, "height": 1080})
     context.add_init_script(script)
     network, errors = [], []
     context.route("http://**/*", lambda route: (network.append(route.request.url), route.abort()))
@@ -402,7 +403,7 @@ def check_drop(browser, html: Path, folder: Path) -> dict:
     files = {f"Case/{copy}/" + path.relative_to(folder).as_posix(): base64.b64encode(path.read_bytes()).decode("ascii")
              for copy in ("ShipA", "ShipB") for path in sorted(folder.rglob("*")) if path.is_file()}
     script = FAKE_FOLDER.replace("__FILES__", json.dumps(files)).replace("__ROOT__", json.dumps("Case"))
-    context = browser.new_context(locale="zh-TW", viewport={"width": 1440, "height": 1080})
+    context = browser.new_context(timezone_id=TAIPEI, locale="zh-TW", viewport={"width": 1440, "height": 1080})
     context.add_init_script(script)
     network, errors = [], []
     context.route("http://**/*", lambda route: (network.append(route.request.url), route.abort()))
@@ -467,7 +468,7 @@ def check_folder_memory(browser, html: Path, folder: Path) -> dict:
     files = {folder.name + "/" + path.relative_to(folder).as_posix(): base64.b64encode(path.read_bytes()).decode("ascii")
              for path in sorted(folder.rglob("*")) if path.is_file()}
     script = FAKE_FOLDER.replace("__FILES__", json.dumps(files)).replace("__ROOT__", json.dumps(folder.name))
-    context = browser.new_context(locale="zh-TW", viewport={"width": 1440, "height": 1080})
+    context = browser.new_context(timezone_id=TAIPEI, locale="zh-TW", viewport={"width": 1440, "height": 1080})
     context.add_init_script(script)
     network, errors = [], []
     context.route("http://**/*", lambda route: (network.append(route.request.url), route.abort()))
@@ -593,7 +594,7 @@ def check_folder_memory(browser, html: Path, folder: Path) -> dict:
     context.close()
 
     # The real IndexedDB store works on a file:// page and survives a reload.
-    context = browser.new_context(locale="zh-TW")
+    context = browser.new_context(timezone_id=TAIPEI, locale="zh-TW")
     page = context.new_page()
     page.goto(html.as_uri())
     page.evaluate("""async () => { const b = VDRLocal.idbBackend();
@@ -619,7 +620,7 @@ def run(html: Path, executable: str, out: Path) -> dict:
                                    args=["--disable-background-networking"], timeout=30000)
         print('Browser started; opening local HTML', flush=True)
         result['browser_version'] = browser.version
-        context = browser.new_context(locale="zh-TW", accept_downloads=True, viewport={"width": 1440, "height": 1080})
+        context = browser.new_context(timezone_id=TAIPEI, locale="zh-TW", accept_downloads=True, viewport={"width": 1440, "height": 1080})
         network, errors = [], []
         context.route("http://**/*", lambda route: (network.append(route.request.url), route.abort()))
         context.route("https://**/*", lambda route: (network.append(route.request.url), route.abort()))

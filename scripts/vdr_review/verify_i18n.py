@@ -12,7 +12,7 @@ from pathlib import Path
 import sys
 import traceback
 
-from verify_longform import (BROWSERS, ROOT, diagnostic, emit,
+from verify_longform import (BROWSERS, ROOT, TAIPEI, diagnostic, emit,
                              enable_virtual_project_file, reveal_control,
                              save_project, seek, wait_until)
 from verify_multitrack import load
@@ -96,7 +96,7 @@ def verify_initial_preferences(browser, html: Path) -> list:
                                             (None, "en-US", "en"), (None, "ja-JP", "ja"), (None, "zh-HK", "zh-TW"),
                                             (None, "zh-CN", "zh-CN"), (None, "fr-FR", "en"), ("ja", "en-US", "ja"),
                                             ("invalid-language", "de-DE", "en")):
-        context = browser.new_context(locale=browser_locale or "zh-TW")
+        context = browser.new_context(timezone_id=TAIPEI, locale=browser_locale or "zh-TW")
         if saved is not None:
             context.add_init_script("if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1'); "
                                     "localStorage.setItem('vdrreview:locale', " + json.dumps(saved) + "); }")

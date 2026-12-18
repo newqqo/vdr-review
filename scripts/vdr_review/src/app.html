@@ -46,6 +46,10 @@ body:not(.reviewing) :is(.layout-actions,.sessionbar){display:none}
 .start-title{display:flex;align-items:baseline;gap:6px 20px;flex-wrap:wrap;padding:18px 0 12px}
 .start-title h2{font-size:21px;margin:0}
 .start-title span{color:var(--mut);font-size:13px}
+.start-title .start-tagline{flex-basis:100%;margin:0;font-size:13.5px}
+.sample-hint{margin:6px 0 0}
+#tzSign{margin-right:1px}
+.sum-more{display:inline-block;margin:0 0 0 4px;font-size:12.5px}.sum-more>summary{display:inline;color:var(--acc);cursor:pointer}.sum-more[open]{display:block;margin:2px 0 4px}
 #loadpane .step{margin:0;padding:14px 0;border-top:1px solid var(--grid);gap:12px}
 .step>div{min-width:0}.step .num{font:600 14px/26px Consolas,monospace;width:26px;height:26px;background:var(--pale);color:#006764}
 .step .set{margin:7px 0}
@@ -617,16 +621,17 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
 <div id="sourceNotice" class="card err" data-i18n="ui.templateNotice">這是開發模板，不能直接使用。請開啟 output 內已建置的 VDR 工具，或同事包內的 HTML。已建置版本若仍顯示本訊息，表示程式未正常啟動。</div>
 
 <section id="loadpane" class="card">
- <div class="start-title"><h2 data-i18n="layout.ready">開啟核聽資料</h2></div>
+ <div class="start-title"><h2 data-i18n="layout.ready">開啟核聽資料</h2><p class="note start-tagline" data-i18n="ui.startTagline">在這台電腦上離線審閱 VDR 的錄音、航跡與雷達／ECDIS 畫面，資料不會離開這台電腦。</p></div>
  <div class="step"><div class="num">1</div><div><b data-i18n="ui.openRecording">開啟錄音</b><br>
   <button type="button" id="fdirBtn" class="bigbtn" title="選擇一份 VDR 匯出的最上層資料夾（JRC 含 Audio／Log 或 Internal_Storage；FURUNO Live Player 抽取出的資料夾；HLD-B、分檔匯出、Danelec .vee 下載檔或每分鐘資料夾的匯出）；只讀取本機原檔；也可以直接把資料夾拖到這個畫面" data-i18n-title="ui.folderHint" data-i18n="ui.chooseFolder">📁 選擇 VDR 資料夾</button><input type="file" id="fdir" webkitdirectory multiple hidden> <span class="note" data-i18n="ui.folderSpeedHint">光碟或隨身碟讀取很慢，請先把整個 VDR 資料夾複製到電腦硬碟再選。</span>
+  <p class="note sample-hint"><span data-i18n="ui.sampleHint">沒有 VDR 匯出檔可以試？</span> <a id="sampleLink" href="https://github.com/newqqo/vdr-review/releases/latest/download/vdr-review-sample.zip" target="_blank" rel="noopener noreferrer" data-i18n="ui.sampleLink">下載合成範例（需連網）</a><span data-i18n="ui.sampleAfter">，解壓縮後選其中的 SYNTHETIC_SAMPLE_FURUNO 資料夾。</span></p>
   <div id="dropHint" class="drophint" hidden data-i18n="ui.dropHint">放開以開啟</div>
   <div id="recentFolders" class="recent" hidden></div>
   <div class="progress" id="dirprog" hidden><div id="dirbar"></div></div><div id="dirsum" class="sum" hidden></div></div></div>
  <div class="step"><div class="num">2</div><div><b data-i18n="ui.timeWindow">選擇時段</b>
   <div class="set"><label><span data-i18n="ui.date">日期</span> <input id="evtdate" type="date"></label><label><span data-i18n="ui.eventTimeOptional">事故時間（選填）</span> <input id="evt" size="8" placeholder="例：18:43" data-i18n-placeholder="ui.eventTimeExample"></label>
    <label><span data-i18n="ui.beforeAfter">前後各</span> <select id="span" disabled><option value="10">10</option><option value="20">20</option><option value="30" selected>30</option><option value="60">60</option><option value="120">120</option></select> <span data-i18n="ui.minutes">分鐘</span></label>
-   <label><span data-i18n="ui.timezone">顯示時區 UTC</span> <input id="tz" type="number" value="8" min="-12" max="14" step="0.25" style="width:58px"></label>
+   <label title="預設是這台電腦的時區。請填船上時鐘所用的時區，例如台灣是 +8。" data-i18n-title="ui.timezoneHint"><span data-i18n="ui.timezone">顯示時區 UTC</span> <span id="tzSign" aria-hidden="true">+</span><input id="tz" type="number" value="8" min="-12" max="14" step="0.25" style="width:58px"></label>
    <button id="allRecording" type="button" data-i18n="ui.wholeRecording">整份錄音</button><span id="winsum" data-i18n="ui.defaultWindow">未填時間：開啟整份錄音</span></div>
   <details><summary class="note" data-i18n="ui.customWindow">指定起訖／案件名稱</summary>
    <div class="set"><label><span data-i18n="ui.begin">開始</span> <input id="wstart" size="19" placeholder="2026-01-01 08:20:00"></label><label><span data-i18n="ui.end">結束</span> <input id="wend" size="19" placeholder="2026-01-01 08:58:00"></label>
