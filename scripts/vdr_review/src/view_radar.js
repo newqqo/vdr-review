@@ -35,12 +35,16 @@ function create(deps) {
     // 畫面時間取自雷達畫面本身的 Time；FURUNO Live Player 標的是 VDR 收到時間（較晚 0–2 秒），兩個都列出才對得上。
     // No Input 畫面沒有自己的時間，只有收到時間。
     const clock = (ms) => fmtDT(ms);
-    return esc(f.placeholder || f.noTime ? tr('radar.receivedTime', { time: clock(f.recv), seconds: age })
-      : tr('radar.frameTime', { time: clock(f.time), received: clock(f.recv), seconds: age }))
+    // A narrow thumbnail shows the short form ("16:00:57 · 13 s before"); the full sentence is its tooltip and
+    // what the enlarged view shows (#78).
+    const full = f.placeholder || f.noTime ? tr('radar.receivedTime', { time: clock(f.recv), seconds: age })
+      : tr('radar.frameTime', { time: clock(f.time), received: clock(f.recv), seconds: age });
+    const short = tr('radar.shortAge', { time: clock(f.placeholder || f.noTime ? f.recv : f.time).slice(11), seconds: age });
+    return '<span class="rs-full">' + esc(full) + '</span><span class="rs-short" title="' + esc(full) + '">' + esc(short) + '</span>'
       // ECDIS 畫面附帶的使用中海圖（錄音內記錄，不是本工具判斷）。
       + (f.charts?.length ? '<br>' + esc(tr('screen.charts', { list: f.charts.map((c) => tr('screen.chart', { id: c.id, edition: c.edition || '—', update: c.update || '—' })).join('、') })) : '')
       + (warn.length ? ' · <span class="warn">' + esc(warn.join(' · ')) + '</span>' : '')
-      + (!f.placeholder && !f.noTime ? ' · ' + esc(tr('radar.delay', { ms: Math.round(f.recv - f.time) })) : '');
+      + (!f.placeholder && !f.noTime ? '<span class="rs-full"> · ' + esc(tr('radar.delay', { ms: Math.round(f.recv - f.time) })) + '</span>' : '');
   }
   // Cache blobs rather than display URLs. An evicted URL must never invalidate a visible frame.
   const hlvPending = new Map();
@@ -259,11 +263,11 @@ function create(deps) {
     $('radarDetails').hidden = false;
     $('radarCount').textContent = String(radarUnits.length);
     $('radarCount').title = tr('radar.sourceCount', { count: radarUnits.length });
-    // 幾個畫面時可只看一個。大螢幕預設看第一個，其餘預設全部。
+    // 幾個畫面時可只看一個。超過兩個畫面或大螢幕時預設看第一個，其餘預設全部（#78）。
     if (radarUnits.length > 1) {
       // While all are shown, clicking a screen shows only it; after that each click adds or removes one (one always stays).
       const every = () => new Set(radarUnits.keys());
-      let shown = matchMedia('(min-width:1500px)').matches ? new Set([0]) : every();
+      let shown = radarUnits.length > 2 || matchMedia('(min-width:1500px)').matches ? new Set([0]) : every();
       const keys = /** @type {any[]} */ ([...radarUnits.keys(), 'all']), all = () => shown.size === radarUnits.length;
       const render = () => { radarUnits.forEach((u, j) => { grid.children[j].hidden = !shown.has(j); }); html('radarTabs', tabs); };
       const choose = (k) => {

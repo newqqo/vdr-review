@@ -127,11 +127,30 @@ const VDRLayout = (() => {
       }),
     ];
     // When a language's tab names do not fit on one row, the tabs drop their icons instead of wrapping.
+    // Tool tabs and the expand/pin/close buttons stay on one row where they can: first without icons, then with the
+    // tab names shortened (full name in the tooltip, the open tool never shortened); only if that is still too
+    // narrow do they wrap (#78).
     function fitTabs() {
-      const tabs = [...dock.querySelectorAll(':scope > .tool:not([hidden]) > summary'), $('dockActions')];
-      dock.classList.remove('compact-tabs');
-      const rows = new Set(tabs.map(el => el.offsetTop)).size;
-      if (rows > 1) dock.classList.add('compact-tabs');
+      const summaries = [...dock.querySelectorAll(':scope > .tool:not([hidden]) > summary')], tabs = [...summaries, $('dockActions')];
+      const tools = summaries.map(s => /** @type {HTMLDetailsElement} */ (s.parentElement));
+      const rows = () => new Set(tabs.map(el => el.offsetTop)).size, over = () => dock.scrollWidth > dock.clientWidth + 1;
+      dock.classList.remove('compact-tabs', 'tight-tabs');
+      for (const t of tools) t.style.flexShrink = '';
+      if (rows() > 1) dock.classList.add('compact-tabs');
+      if (rows() > 1) {
+        // Only names longer than about five characters give up room, each by how much longer it is, so short names
+        // stay whole; if that is not enough every name may give, and if even that is not enough the tabs wrap.
+        dock.classList.add('tight-tabs');
+        for (const t of tools) t.style.flexShrink = '0';
+        const keep = 5 * parseFloat(getComputedStyle(summaries[0]).fontSize);
+        for (const t of tools) { const w = t.offsetWidth; t.style.flexShrink = t.open || w <= keep ? '0' : String((w - keep) / w); }
+        if (over()) for (const t of tools) t.style.flexShrink = t.open ? '0' : '';
+        if (over()) { dock.classList.remove('tight-tabs'); for (const t of tools) t.style.flexShrink = ''; }
+      }
+      for (const s of summaries) {
+        const name = /** @type {HTMLElement} */ (s.querySelector('[data-i18n]'));
+        if (name.scrollWidth > name.clientWidth + 1) s.title = name.textContent; else s.removeAttribute('title');
+      }
     }
     // 「放大」 lets an open tool take the map's place until pressed again or every tool closes.
     const expand = $('dockExpand');
@@ -250,9 +269,22 @@ const VDRLayout = (() => {
     new ResizeObserver(() => {
       if (!radar.open && radarButton.offsetWidth) $('mapRow').style.setProperty('--radar-button', radarButton.offsetWidth + 'px');
     }).observe(radarButton);
-    new MutationObserver(fitTabs).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
+    // The map title: the word the view switch uses ("Tracks") when the full title would be cut, and only the icon
+    // when even that would be; the full title is the tooltip and is still read out (#78). Measured against the
+    // title bar, whose width does not depend on the title.
+    const mapTitle = $('mapTitle');
+    function fitMapTitle() {
+      const cut = () => mapTitle.scrollWidth > mapTitle.clientWidth + 1;
+      mapTitle.classList.remove('short', 'tiny');
+      if (cut()) mapTitle.classList.add('short');
+      if (cut()) mapTitle.classList.add('tiny');
+    }
+    new ResizeObserver(fitMapTitle).observe(mapTitle.parentElement);
+    new MutationObserver(() => { fitTabs(); fitMapTitle(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
     const sizes = new ResizeObserver(fit);
     for (const el of [work, nav, $('mapRow'), dock]) sizes.observe(el);
+    // Opening or closing a tool changes which tab may be shortened.
+    for (const d of dock.querySelectorAll(':scope > .tool')) d.addEventListener('toggle', fitTabs);
     const media = new ResizeObserver(entries => {
       if (entries.some(e => e.contentRect.width > 0)) redraw();
     });

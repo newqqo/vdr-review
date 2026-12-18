@@ -263,7 +263,6 @@ def check_privacy_controls(browser, html: Path, folder: Path, out: Path) -> dict
             "change_source_restores_cache": True, "cleared_cache_not_restored": True}
 
 
-
 # A headless browser cannot grant a real folder permission, so the picker returns synthetic folder handles
 # built from the fixture's files, and remembered records go to a session-backed store with the same interface
 # as IndexedDB. Reads are counted per file to show what an unchanged folder no longer reads.
@@ -775,12 +774,12 @@ def run(html: Path, executable: str, out: Path) -> dict:
         assert page.locator("#radarDetails").evaluate("e=>e.open"), "remember radar across recordings"
         assert page.locator("#radarGrid figcaption").all_inner_texts() == ["雷達 1（X 波段） No.1 · Xband.1", "ECDIS 2 No.4 · ECDIS.2"], page.locator("#radarGrid figcaption").all_inner_texts()
         page.wait_for_function("document.querySelector('#radarGrid img:not([hidden])')?.naturalWidth === 64", timeout=30000)
-        states = page.locator("#radarGrid .radar-state").all_inner_texts()
+        states = page.locator("#radarGrid .radar-state").all_text_contents()
         # Before its first screen a source says when that screen comes and offers to go there (#75).
         assert "VDR 收到" in states[0] and states[1].startswith("這個時間之前沒有畫面；這個來源的第一張在") and "跳到那裡" in states[1], states
         page.evaluate("document.getElementById('au').currentTime = 1.5")
         page.wait_for_function("document.querySelectorAll('#radarGrid img:not([hidden])').length === 2", timeout=30000)
-        states = page.locator("#radarGrid .radar-state").all_inner_texts()
+        states = page.locator("#radarGrid .radar-state").all_text_contents()
         assert "使用中海圖：SY000001（第 43 版、更新 7）" in states[1] and "16 秒" not in states[1], states
         assert "與 JRC 播放程式核對" in page.locator("#radarNote").text_content()
         page.locator("#radarClock").select_option("recv")

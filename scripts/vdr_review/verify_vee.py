@@ -108,6 +108,10 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         assert "8.0" in result["navigation"][0] and "45.0" in result["navigation"][1], result["navigation"]
         page.locator("#radarDetails").evaluate("n => { n.open = true; }")
         seek(page, t0 + 20000)
+        # More than two screens: only the first is shown until another is chosen (#78).
+        page.wait_for_function("document.querySelectorAll('#radarGrid figure:not([hidden])').length === 1")
+        assert page.locator("#radarTabs [data-k='0']").get_attribute("aria-pressed") == "true"
+        page.locator("#radarTabs [data-k='all']").click()
         units = radar_ready(page, 4)
         result["screens"] = [{"member": u["member"], "width": u["width"], "caption": u["caption"]} for u in units]
         assert [u["member"] for u in units] == ["S1", "S2", "S3", "S4"] and all(u["width"] == VX.SCREEN_W for u in units), units
