@@ -296,6 +296,22 @@ function dirHandle(prefix, name) {
   return handle;
 }
 const ROOT = dirHandle(ROOT_NAME, ROOT_NAME);
+// A dropped folder in a browser without file system handles: readEntries gives batches, then an empty one (#59).
+function dirEntry(prefix, name) {
+  return { isFile: false, isDirectory: true, name, createReader() {
+    const seen = new Set(), all = [];
+    for (const path of Object.keys(FILES)) {
+      if (!path.startsWith(prefix + '/')) continue;
+      const rest = path.slice(prefix.length + 1).split('/');
+      if (seen.has(rest[0])) continue; seen.add(rest[0]);
+      all.push(rest.length === 1 ? { isFile: true, isDirectory: false, name: rest[0], file: ok => fileHandle(path, rest[0]).getFile().then(ok) }
+        : dirEntry(prefix + '/' + rest[0], rest[0]));
+    }
+    let at = 0;
+    return { readEntries(ok) { setTimeout(() => { ok(all.slice(at, at + 3)); at += 3; }, 0); } };
+  } };
+}
+window.__fakeDir = dirHandle; window.__fakeEntry = dirEntry;
 window.showDirectoryPicker = async () => { window.__picks++; if (flags().cancel) throw new DOMException('cancelled', 'AbortError'); return ROOT; };
 const load = () => JSON.parse(sessionStorage.getItem('fakeLocal') || '{"folders":{},"indexes":{}}');
 const keep = data => sessionStorage.setItem('fakeLocal', JSON.stringify(data));
@@ -359,6 +375,89 @@ def check_remembered_choice(browser, html: Path, folder: Path) -> dict:
         assert [f.get("source") for f in stored()] == ["jrc\nCase/ShipA"], stored()
         assert not errors and not network, (errors, network)
         return {"listed": listed, "continued": "Case/ShipB", "switched": "Case/ShipA"}
+    finally:
+        context.close()
+
+
+DROP = """(spec) => {
+  const fire = (type, dataTransfer) => {
+    const e = new Event(type, { bubbles: true, cancelable: true });
+    Object.defineProperty(e, 'dataTransfer', { value: dataTransfer });
+    document.getElementById('dirsum').dispatchEvent(e);
+    return e.defaultPrevented;
+  };
+  if (spec.files) {
+    const dt = new DataTransfer();
+    for (const name of spec.files) dt.items.add(new File(['placeholder'], name));
+    return fire('drop', dt);
+  }
+  const items = (spec.handles || []).map(([prefix, name]) => ({ kind: 'file', getAsFileSystemHandle: () => Promise.resolve(window.__fakeDir(prefix, name)), webkitGetAsEntry: () => null, getAsFile: () => null }))
+    .concat((spec.entries || []).map(([prefix, name]) => ({ kind: 'file', webkitGetAsEntry: () => window.__fakeEntry(prefix, name), getAsFile: () => null })));
+  return fire(spec.type || 'drop', { types: ['Files'], dropEffect: 'none', items });
+}"""
+
+
+def check_drop(browser, html: Path, folder: Path) -> dict:
+    """Folders dropped on the start screen (#59): remembered with a handle, read without one, several listed, files explained."""
+    files = {f"Case/{copy}/" + path.relative_to(folder).as_posix(): base64.b64encode(path.read_bytes()).decode("ascii")
+             for copy in ("ShipA", "ShipB") for path in sorted(folder.rglob("*")) if path.is_file()}
+    script = FAKE_FOLDER.replace("__FILES__", json.dumps(files)).replace("__ROOT__", json.dumps("Case"))
+    context = browser.new_context(locale="zh-TW", viewport={"width": 1440, "height": 1080})
+    context.add_init_script(script)
+    network, errors = [], []
+    context.route("http://**/*", lambda route: (network.append(route.request.url), route.abort()))
+    context.route("https://**/*", lambda route: (network.append(route.request.url), route.abort()))
+    page = context.new_page()
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    settled = "(()=>{const s=document.getElementById('dirsum');return !s.hidden&&!s.hasAttribute('aria-busy');})()"
+    remembered = lambda: len(page.evaluate("JSON.parse(sessionStorage.getItem('fakeLocal')||'{\"folders\":{}}')")["folders"])
+    drop = lambda **spec: page.evaluate(DROP, spec)
+    result = {}
+    try:
+        page.goto(html.as_uri())
+        page.locator("#basemap").select_option("blank")
+        # Dragging over the start screen shows where to drop.
+        assert drop(type="dragover", handles=[]) is True
+        assert page.locator("#loadpane.dropping").count() == 1 and page.locator("#dropHint").is_visible()
+        drop(type="dragleave", handles=[])
+        assert page.locator("#loadpane.dropping").count() == 0 and page.locator("#dropHint").is_hidden()
+
+        # One folder with a handle (Chrome, Edge): read and remembered like a picked one.
+        assert drop(handles=[["Case/ShipB", "ShipB"]]) is True
+        page.wait_for_function(settled + "&&!document.getElementById('loadbtn').disabled")
+        assert remembered() == 1 and "繼續：ShipB" in page.locator("#recentFolders").inner_text()
+        result["handle"] = page.locator("#dirsum").inner_text().splitlines()[0]
+
+        # Two folders: the list of recordings asks which one (#57); nothing more is remembered.
+        drop(handles=[["Case/ShipA", "ShipA"], ["Case/ShipB", "ShipB"]])
+        page.wait_for_function("document.querySelectorAll('#dirsum [data-source]').length===2")
+        result["several"] = page.locator("#dirsum [data-source]").all_inner_texts()
+        assert result["several"] == ["JRC · ShipA", "JRC · ShipB"], result["several"]
+        assert remembered() == 1
+
+        # Archives and loose files get a note; a .vee file is read like a recording.
+        drop(files=["export.zip"])
+        page.wait_for_function("document.getElementById('dirsum').innerText.includes('壓縮檔')")
+        assert page.locator("#loadbtn").is_disabled(), "the folder chosen before is no longer the one to load"
+        drop(files=["notes.txt", "Track.txt"])
+        page.wait_for_function("document.getElementById('dirsum').innerText.includes('整個 VDR 資料夾')")
+        drop(files=["placeholder.vee"])
+        page.wait_for_function(settled + "&&!document.getElementById('dirsum').innerText.includes('整個 VDR 資料夾')")
+        result["vee"] = page.locator("#dirsum").inner_text().splitlines()[0]
+
+        # Without handles (other browsers): the folder is read the same way but not remembered.
+        drop(entries=[["Case/ShipA", "ShipA"]])
+        page.wait_for_function(settled + "&&!document.getElementById('loadbtn').disabled")
+        assert remembered() == 1 and page.locator("#dirsum [data-source]").count() == 0
+        result["entry"] = page.locator("#dirsum").inner_text().splitlines()[0]
+
+        # Once a recording is loaded, drops are left to the browser.
+        page.locator("#loadbtn").click()
+        page.locator("#mainpane").wait_for(state="visible", timeout=60000)
+        assert drop(type="dragover", handles=[]) is False
+        assert drop(handles=[["Case/ShipB", "ShipB"]]) is False and page.locator("#mainpane").is_visible()
+        assert not errors and not network, (errors, network)
+        return result
     finally:
         context.close()
 
@@ -755,6 +854,7 @@ def run(html: Path, executable: str, out: Path) -> dict:
         result["privacy_controls"] = check_privacy_controls(browser, html, old, out)
         result["folder_memory"] = check_folder_memory(browser, html, modern)
         result["remembered_choice"] = check_remembered_choice(browser, html, modern)
+        result["drop"] = check_drop(browser, html, modern)
         print('Basemap, chart layer, change-source and cache controls passed', flush=True)
         browser.close()
     return result

@@ -314,3 +314,36 @@ run(async()=>{
 });""")
     assert result["kept"] == ["x/visual/202610230900/D1_000000_X.dat"] and result["files"] == 1
     assert result["replaced"] == {}
+
+
+def test_a_dropped_folder_without_file_system_handles_is_walked_like_a_picked_one():
+    """Browsers without getAsFileSystemHandle give directory entries (#59): batches, nested and empty folders."""
+    result = node(LOCAL + """
+// A directory entry as the File and Directory Entries API gives it: readEntries returns batches of at most two,
+// then an empty batch; file() calls back with the file.
+const read=[];
+function entry(name,files){
+  if(!(files&&typeof files==='object'&&!(files instanceof Uint8Array)))
+    return {isFile:true,isDirectory:false,name,file:(ok)=>{read.push(name);ok({size:files.length,lastModified:1700000000000,arrayBuffer:async()=>files.slice().buffer});}};
+  return {isFile:false,isDirectory:true,name,createReader(){
+    const all=Object.entries(files).map(([n,v])=>entry(n,v));let at=0;
+    return {readEntries(ok){setTimeout(()=>{ok(all.slice(at,at+2));at+=2;},0);}};}};
+}
+run(async()=>{
+  const tree={audio:{'202610230900':{'A1_r.dat':aac(),'A2_r.dat':aac({channel:'A2'}),'notes.txt':new Uint8Array(3)}},
+    empty:{},log:{'202610230900':{'L_120000.log':new Uint8Array(5)}},'readme.txt':new Uint8Array(2)};
+  const dropped=await L.walkFolder(L.entryHandle(entry('Internal_Storage',tree)),V.recognizedPath);
+  const picked=await L.walkFolder(handle('Internal_Storage',tree),V.recognizedPath);
+  const shape=list=>list.map(e=>[e.path,e.size??null,!!e.file]).sort();
+  const file=L.entryHandle(entry('one.vee',new Uint8Array(4)));
+  console.log(JSON.stringify({same:JSON.stringify(shape(dropped))===JSON.stringify(shape(picked)),paths:shape(dropped).map(x=>x[0]),
+    read:read.sort(),file:[file.kind,file.name,(await file.getFile()).size],
+    channels:Object.keys((await V.indexEntries(dropped,null,{hash})).audio)}));
+});""")
+    assert result["same"], "a dropped folder lists exactly what a picked one does"
+    assert result["paths"] == ["Internal_Storage/audio/202610230900/A1_r.dat", "Internal_Storage/audio/202610230900/A2_r.dat",
+                               "Internal_Storage/audio/202610230900/notes.txt", "Internal_Storage/log/202610230900/L_120000.log",
+                               "Internal_Storage/readme.txt"]
+    # Only the files the indexer reads are opened; the empty folder and other files cost nothing.
+    assert result["read"] == ["A1_r.dat", "A2_r.dat", "L_120000.log", "one.vee"]
+    assert result["file"] == ["file", "one.vee", 4] and result["channels"] == ["A1", "A2"]

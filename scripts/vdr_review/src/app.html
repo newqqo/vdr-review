@@ -194,6 +194,7 @@ details.menu{position:relative;display:inline-block}details.menu>summary{list-st
 details.menu>summary::-webkit-details-marker{display:none}
 details.menu>div button{text-align:left;font-size:13.5px;border:0;background:#fff;padding:5px 8px;border-radius:5px;cursor:pointer}details.menu>div button:hover{background:#eef3f2}
 body:not(.editing) .adv{display:none!important}body.editing .simple-only{display:none!important}
+#loadpane.dropping{outline:2px dashed var(--acc);outline-offset:-2px}.drophint{margin-top:8px;padding:10px;border:1px dashed var(--acc);border-radius:6px;background:var(--pale);color:var(--acc);font-weight:600}
 .recent{margin-top:8px}.recentrow{margin:4px 0}.legend{font-size:12.5px;color:var(--mut)}.sw{display:inline-block;width:14px;height:10px;margin:0 4px 0 10px;vertical-align:middle}
 #handoffDialog button{cursor:pointer;font-weight:600;font-size:13px;border:1px solid #91aeab;border-radius:5px;padding:5px 10px;color:#115f60;background:#fff}
 #handoffDialog button:hover{background:#edf7f5}
@@ -608,7 +609,8 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
 <section id="loadpane" class="card">
  <div class="start-title"><h2 data-i18n="layout.ready">開啟核聽資料</h2></div>
  <div class="step"><div class="num">1</div><div><b data-i18n="ui.openRecording">開啟錄音</b><br>
-  <button type="button" id="fdirBtn" class="bigbtn" title="選擇一份 VDR 匯出的最上層資料夾（JRC 含 Audio／Log 或 Internal_Storage；FURUNO Live Player 抽取出的資料夾；HLD-B、分檔匯出、Danelec .vee 下載檔或每分鐘資料夾的匯出）；只讀取本機原檔" data-i18n-title="ui.folderHint" data-i18n="ui.chooseFolder">📁 選擇 VDR 資料夾</button><input type="file" id="fdir" webkitdirectory multiple hidden> <span class="note" data-i18n="ui.folderSpeedHint">光碟或隨身碟讀取很慢，請先把整個 VDR 資料夾複製到電腦硬碟再選。</span>
+  <button type="button" id="fdirBtn" class="bigbtn" title="選擇一份 VDR 匯出的最上層資料夾（JRC 含 Audio／Log 或 Internal_Storage；FURUNO Live Player 抽取出的資料夾；HLD-B、分檔匯出、Danelec .vee 下載檔或每分鐘資料夾的匯出）；只讀取本機原檔；也可以直接把資料夾拖到這個畫面" data-i18n-title="ui.folderHint" data-i18n="ui.chooseFolder">📁 選擇 VDR 資料夾</button><input type="file" id="fdir" webkitdirectory multiple hidden> <span class="note" data-i18n="ui.folderSpeedHint">光碟或隨身碟讀取很慢，請先把整個 VDR 資料夾複製到電腦硬碟再選。</span>
+  <div id="dropHint" class="drophint" hidden data-i18n="ui.dropHint">放開以開啟</div>
   <div id="recentFolders" class="recent" hidden></div>
   <div class="progress" id="dirprog" hidden><div id="dirbar"></div></div><div id="dirsum" class="sum" hidden></div></div></div>
  <div class="step"><div class="num">2</div><div><b data-i18n="ui.timeWindow">選擇時段</b>

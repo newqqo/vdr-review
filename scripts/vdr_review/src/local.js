@@ -204,6 +204,24 @@ async function walkFolder(handle, isRecognized, onCount) {
   return entries;
 }
 
+// A folder dropped in a browser without file system handles (#59): the File and Directory Entries API, shaped
+// like a directory handle so walkFolder reads it the same way. Such a folder is read but cannot be remembered.
+function entryHandle(entry) {
+  if (!entry.isDirectory) return { kind: 'file', name: entry.name, getFile: () => new Promise((ok, fail) => entry.file(ok, fail)) };
+  return {
+    kind: 'directory', name: entry.name,
+    async *entries() {
+      // Each call returns the next batch; an empty batch ends the folder.
+      const reader = entry.createReader();
+      for (;;) {
+        const batch = await new Promise((ok, fail) => reader.readEntries(ok, fail));
+        if (!batch.length) return;
+        for (const child of batch) yield [child.name, entryHandle(child)];
+      }
+    },
+  };
+}
+
 // A save and a subsequent clear each span several IndexedDB transactions.
 // Finish queued writes (including the last-use touch) before confirming a clear.
 let pending = Promise.resolve();
@@ -214,7 +232,7 @@ function ordered(work) {
     return task;
   };
 }
-const api = { FORMAT, MAX_FOLDERS, MAX_INDEXES, idbBackend, available, canRemember, folderKey, walkFolder,
+const api = { FORMAT, MAX_FOLDERS, MAX_INDEXES, idbBackend, available, canRemember, folderKey, walkFolder, entryHandle,
   getIndex: ordered(getIndex), saveIndex: ordered(saveIndex), listFolders: ordered(listFolders),
   rememberFolder: ordered(rememberFolder), updateFolder: ordered(updateFolder), forgetFolder: ordered(forgetFolder),
   forgetRecording: ordered(forgetRecording), counts: ordered(counts), clearAll: ordered(clearAll) };

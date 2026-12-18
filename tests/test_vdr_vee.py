@@ -227,3 +227,14 @@ def test_store_decodes_each_period_after_the_previous_periods_frames(made, tmp_p
         assert all(e <= 1 for k, (_, e) in enumerate(c["files"]) if k not in (0, 9)), (ch, c["files"])
         assert c["primed"] == [False] + [True] * 8 + [False], (ch, c["primed"])
     assert r["changedPrevious"] == "core.stream.hashMismatch"
+
+
+def test_a_download_file_dropped_on_its_own_is_read_by_its_bare_name(made):
+    """A dropped .vee file has no folder in its path (#59); two of them are listed as two recordings (#57)."""
+    r = node("""run(async()=>{const one=await entry(P);one.path='download.vee';
+      const two=[one,{...one,path:'second.vee'}];
+      const x=await V.indexEntries([one],null,{hash}),found=await V.findSources(two);
+      return {channels:Object.keys(x.audio).sort(),periods:x.vee.periods,files:[...new Set(Object.values(x.audio).flat().map(f=>f.path.split('#')[0]))],
+        found:found.map(s=>[s.format,s.file,s.audio]),picked:V.sourceEntries(two,found,found[1]).map(e=>e.path)};});""", P=made["file"])
+    assert r["channels"] == ["A1", "A2", "A3"] and r["periods"] == 10 and r["files"] == ["download.vee"]
+    assert r["found"] == [["vee", "download.vee", 1], ["vee", "second.vee", 1]] and r["picked"] == ["second.vee"]
