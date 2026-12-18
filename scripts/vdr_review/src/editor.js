@@ -940,11 +940,13 @@ const firstWave=$('edwave'),waveRows=$('edwaveRows'),waveScale=$('edwaveScale'),
 let wvRange=null,wvDrag=null,wvMoved=false,waveLastTime=null,waveRequestKey=null,waveRequestId=0,waveRequestBusy=false,waveRequestError='';
 if(!['30','60','120','300'].includes(waveScale.value))waveScale.value='60';
 waveRows.innerHTML='';
-// 波形左欄：第一行聲道短名，第二行各輸入的位置與取樣率（太長就截斷，完整內容在滑鼠提示）。
+// 波形左欄：第一行聲道代號與輸入（不含位置），第二行各輸入的位置與取樣率；都只佔一行，太長就截斷，
+// 完整名稱在滑鼠提示。每個聲道的列高固定，未放大時各聲道都看得到（#78）。
 function setWaveLabel(label,ch){
- const pick=(f)=>typeof f==='function'?f(ch):(f||{})[ch],name=pick(ctx.channelLabels)||ch,place=pick(ctx.channelDetails)||'';
- label.textContent=name;if(place){const s=document.createElement('span');s.className='wave-place';s.textContent=place;label.appendChild(s);}
- label.title=(place?name+'\n'+place+'\n':'')+tr('switchChannelHelp',{channel:ch});
+ const pick=(f)=>typeof f==='function'?f(ch):(f||{})[ch],full=pick(ctx.channelLabels)||ch,name=pick(ctx.channelShort)||full,place=pick(ctx.channelDetails)||'';
+ label.textContent='';const n=document.createElement('span');n.className='wave-name';n.textContent=name;label.appendChild(n);
+ if(place){const s=document.createElement('span');s.className='wave-place';s.textContent=place;label.appendChild(s);}
+ label.title=full+'\n'+(place?place+'\n':'')+tr('switchChannelHelp',{channel:ch});
 }
 const waveTracks=CH.map((ch,index)=>{
  const row=document.createElement('div');row.className='wave-track';row.dataset.channel=ch;

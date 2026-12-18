@@ -1255,3 +1255,22 @@ console.log(JSON.stringify({none:s([null,null]),empty:s([]),touch:s([0]),near:s(
     assert "Math.min(d, 500)" not in source and "Rp = w - (dist ? 84 : 40) * px" in source
     # The hover readout uses the ship state's own lookups, so both show the same values at a second.
     assert "navNear(t, k)" in source and "hAt(t)" in source and "navNear: (t, k) => near(t, k), hAt" in source_of("app.js")
+
+
+def test_laptop_layout_shortens_before_it_wraps():
+    # #78: what gives way on a laptop screen, in order, and what stays reachable as a tooltip.
+    radar, layout, app, editor = (source_of(n) for n in ("view_radar.js", "layout.js", "app.js", "editor.js"))
+    html = source_of("app.html")
+    assert "radarUnits.length > 2 || matchMedia('(min-width:1500px)').matches ? new Set([0]) : every()" in radar
+    assert "'<span class=\"rs-full\">' + esc(full) + '</span><span class=\"rs-short\" title=\"' + esc(full)" in radar
+    assert "@container (width < 340px)" in html and "container-type:inline-size" in html
+    # Tool tabs: icons go first, then long names are shortened (the open tool never), and only then do they wrap.
+    fit = layout[layout.index("function fitTabs()"):layout.index("// 「放大」")]
+    assert fit.index("'compact-tabs'") < fit.index("'tight-tabs'") and "t.open || w <= keep ? '0'" in fit
+    assert "s.title = name.textContent" in fit
+    # The map title: full, then the view switch's word, then the icon alone, the full title as tooltip.
+    assert 'data-i18n-title="layout.map"' in html and 'class="title-short" data-i18n="layout.chart"' in html
+    assert "mapTitle.classList.add('short')" in layout and "mapTitle.classList.add('tiny')" in layout
+    # Waveform names: the code and inputs on one line, the full name with positions in the tooltip.
+    assert "channelShort: ch => chLabel(ch, 0, false, true)" in app and "info.position && !bare" in app
+    assert "label.title=full+" in editor and ".wave-name{display:block;white-space:nowrap" in html

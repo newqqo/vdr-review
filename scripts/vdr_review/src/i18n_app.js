@@ -182,6 +182,7 @@ const rows=[
  ['streams.unverified','有 {count} 個區塊沒有算過雜湊，其中的雷達畫面與數位輸入未讀取','{count} blocks have no computed hash; their radar images and digital inputs were not read','ハッシュ未計算のブロックが {count} 個あり、そのレーダー画面とデジタル入力は読み込んでいません','有 {count} 个区块没有计算过哈希，其中的雷达画面与数字输入未读取'],
  ['radar.unit','雷達 {number}','Radar {number}','レーダー {number}','雷达 {number}'],
  ['radar.frameTime','畫面時間 {time}（VDR 收到 {received}，播放位置前 {seconds} 秒）','Image time {time} (received by the VDR {received}, {seconds} s before the playback position)','画面時刻 {time}（VDR 受信 {received}、再生位置の {seconds} 秒前）','画面时间 {time}（VDR 收到 {received}，播放位置前 {seconds} 秒）'],
+ ['radar.shortAge','{time} · 前 {seconds} 秒','{time} · {seconds} s before','{time}・{seconds} 秒前','{time} · 前 {seconds} 秒'],
  ['radar.receivedTime','VDR 收到時間 {time}（播放位置前 {seconds} 秒）','Received by the VDR {time} ({seconds} s before the playback position)','VDR 受信時刻 {time}（再生位置の {seconds} 秒前）','VDR 收到时间 {time}（播放位置前 {seconds} 秒）'],
  ['radar.none','這個時間之前沒有畫面','No image at or before this time','この時刻以前の画面はありません','这个时间之前没有画面'],
  ['radar.firstAt','這個時間之前沒有畫面；這個來源的第一張在 {time}（{seconds} 秒後）','No image yet: this source’s first image is at {time} ({seconds} s from now)','この時刻以前の画面はありません。このソースの最初の画面は {time}（{seconds} 秒後）','这个时间之前没有画面；这个来源的第一张在 {time}（{seconds} 秒后）'],

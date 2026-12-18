@@ -75,7 +75,7 @@ body:not(.reviewing) :is(.layout-actions,.sessionbar){display:none}
 #playbackBar .clock{font-size:22px;line-height:1}
 #playbackBar .go{font-size:15px;padding:6px 18px;min-width:92px}
 #playbackBar input[type=range]{display:block;width:100%;height:24px;margin:0;padding:0}
-#ch{max-width:min(17vw,220px)}
+#ch{max-width:min(14vw,200px)}
 #edrate{font-variant-numeric:tabular-nums;background:var(--soft)}
 .clock-pair{margin-left:6px}
 #playelapsed{font:13px Consolas,monospace;letter-spacing:.01em}
@@ -131,7 +131,8 @@ body:not(.reviewing) :is(.layout-actions,.sessionbar){display:none}
 #edwaveStatus{font-size:12px;color:var(--mut)}#edwaveStatus.err{color:#b42318}
 .wave-track{display:grid;grid-template-columns:110px minmax(0,1fr);align-items:stretch;gap:4px;border:1px solid transparent;border-radius:4px;margin:2px 0;background:#fff}
 .wave-track.is-active{border-color:var(--acc);box-shadow:inset 3px 0 0 var(--acc);background:#edf7f5}
-.wave-label{border:0;background:transparent;text-align:left;padding:3px 6px;font-size:12px;line-height:1.25;white-space:normal;overflow-wrap:anywhere;cursor:pointer;color:var(--fg)}
+.wave-label{border:0;background:transparent;text-align:left;padding:3px 6px;font-size:12px;line-height:1.25;min-width:0;overflow:hidden;cursor:pointer;color:var(--fg)}
+.wave-name{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .wave-label strong{display:block}.wave-place{display:block;font-weight:400;color:var(--mut);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.wave-track.is-active .wave-label{font-weight:700;color:var(--acc)}
 .wave-canvas{display:block;width:100%;height:var(--wave-h,42px);cursor:crosshair;border-radius:3px;min-width:0}.wave-track.is-active .wave-canvas{height:calc(var(--wave-h,42px) + 8px)}
 #edwaves.tight .wave-place{display:none}#edwaves.tight .wave-label{padding:1px 6px}
@@ -162,7 +163,7 @@ kbd{border:1px solid #cdd8d5;border-bottom-width:2px;border-radius:3px;padding:0
 input[type=checkbox]{width:16px;height:16px;margin:0 3px 0 0;vertical-align:-3px;accent-color:var(--acc)}
 label:has(>input[type=checkbox]){display:inline-flex;align-items:center;min-height:24px}.tc.ok{border-color:#2f9e44;background:#ebf8ee;color:#22753a}
 #tcpanel{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13.5px;background:#fff8e6;border:1px solid #f0d9a0;border-radius:6px;padding:6px 10px;margin:4px 0}#tcpanel[hidden]{display:none}#tcgps{flex-basis:100%}
-#radarGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px}.radar-unit{margin:0;min-width:0}.radar-unit figcaption{font-size:13px}.radar-unit img{display:block;width:100%;max-height:48dvh;aspect-ratio:16/10;object-fit:contain;background:#0e1a1d;border-radius:4px;cursor:zoom-in}.radar-unit img[hidden]{display:none}.radar-state{min-height:1.4em}
+#radarGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px}.radar-unit{margin:0;min-width:0;container-type:inline-size}.rs-short{display:none}@container (width < 340px){.radar-unit .rs-full{display:none}.radar-unit .rs-short{display:inline}}.radar-unit figcaption{font-size:13px}.radar-unit img{display:block;width:100%;max-height:48dvh;aspect-ratio:16/10;object-fit:contain;background:#0e1a1d;border-radius:4px;cursor:zoom-in}.radar-unit img[hidden]{display:none}.radar-state{min-height:1.4em}
 #archiveNotice[hidden],#radarBig[hidden],#exportCancel[hidden],#exportJob:has(#exportstatus:empty):has(#exportCancel[hidden]){display:none}
 #radarClockLabel{margin:4px 0 8px}#radarClockLabel:not([hidden]){display:block}
 .step-buttons,.page-steps{display:inline-flex;align-items:center;gap:5px}.page-steps{margin:5px 0;flex-wrap:wrap}
@@ -256,6 +257,11 @@ body:not(.editing) .adv{display:none!important}body.editing .simple-only{display
 .mapcell{min-width:0;min-height:0;display:flex;flex-direction:column;position:relative}
 .map-title,#radarDetails>summary{display:flex;align-items:center;gap:7px;min-height:41px;padding:0 12px;flex:none;font-size:15px;font-weight:650}
 .map-title h2{font:inherit;margin:0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#mapTitle .title-short,#mapTitle.short .title-full{display:none}#mapTitle.short .title-short{display:inline}
+#mapTitle.tiny .title-short{display:none}#mapTitle.tiny .title-full{display:inline-block;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+#toolDock.tight-tabs{flex-wrap:nowrap;gap:0}#toolDock.tight-tabs>.tool{flex:0 1 auto}#toolDock.tight-tabs>.tool[open]{flex-shrink:0}
+#toolDock.tight-tabs>.tool>summary{padding:4px 3px;gap:2px;font-size:12px;min-width:4.2em}#toolDock.tight-tabs .dock-actions button{padding:5px 3px}
+#toolDock.tight-tabs>.tool>summary>[data-i18n]{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .maprow:has(>#radarDetails:not([open]):not([hidden])) .map-title{padding-right:calc(var(--radar-button,170px) + 14px)}
 .map-tools{display:flex;align-items:center;gap:8px;flex:none;margin-left:auto;font-size:12.5px;font-weight:500}
 .map-tools label{display:flex;align-items:center;gap:4px;white-space:nowrap}
@@ -509,7 +515,6 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
  #playbackBar .step-buttons button{padding:4px 8px}
  #playbackBar .go{min-width:74px;padding:6px 10px}
  #go{width:144px}
- #ch{max-width:min(15vw,200px)}
 }
 /* After the width rules, so a short window keeps the shorter header at any width. */
 @media(min-width:1001px) and (max-height:800px){
@@ -674,7 +679,7 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
 <button id="dataalert" class="pbtn warn" hidden></button>
 <div class="wrap workbench" id="workbench" data-view="both"><div class="left" id="navigationPane" aria-label="船舶航跡" data-i18n-aria-label="ui.vesselTracks">
 <div id="mapRow" class="maprow"><div class="mapcell">
-<div class="map-title"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m5 19 5-15 9 14-7-3z"/><path d="M5 19l-2 2"/></svg><h2 data-i18n="layout.map">AIS 與航跡</h2><div class="map-tools"><label title="播放時地圖跟著本船移動；拖曳地圖會取消跟隨" data-i18n-title="map.followHint"><input type="checkbox" id="follow" checked> <span data-i18n="map.follow">跟隨</span></label><label title="船影：過去 10 分鐘內每隔幾秒畫一次本船船形（需本船尺寸）" data-i18n-title="map.trailHint"><span data-i18n="map.trail">船影</span> <select id="ghost" aria-label="船影" data-i18n-aria-label="map.trail"><option value="0" data-i18n="ui.hide">不顯示</option><option value="10" data-i18n="ui.tenSeconds">10秒</option><option value="20" selected data-i18n="ui.twentySeconds">20秒</option><option value="30" data-i18n="ui.thirtySecondsCompact">30秒</option></select></label><button type="button" id="fchartAddBtn" title="加入海圖圖層（SHP ZIP）" data-i18n-title="ui.addCharts"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14"/></svg><span data-i18n="map.charts">海圖</span></button><input type="file" id="fchartAdd" accept=".zip" multiple hidden></div><div class="legend"><span class="sw" style="background:#00a3a3"></span><span data-i18n="ui.ownVessel">本船</span><span class="sw" style="background:#e07b00"></span><span data-i18n="ui.otherVessel">對方船</span><span class="sw" style="background:#ffe066"></span>AIS</div></div>
+<div class="map-title"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m5 19 5-15 9 14-7-3z"/><path d="M5 19l-2 2"/></svg><h2 id="mapTitle" title="AIS 與航跡" data-i18n-title="layout.map"><span class="title-full" data-i18n="layout.map">AIS 與航跡</span><span class="title-short" data-i18n="layout.chart">航跡</span></h2><div class="map-tools"><label title="播放時地圖跟著本船移動；拖曳地圖會取消跟隨" data-i18n-title="map.followHint"><input type="checkbox" id="follow" checked> <span data-i18n="map.follow">跟隨</span></label><label title="船影：過去 10 分鐘內每隔幾秒畫一次本船船形（需本船尺寸）" data-i18n-title="map.trailHint"><span data-i18n="map.trail">船影</span> <select id="ghost" aria-label="船影" data-i18n-aria-label="map.trail"><option value="0" data-i18n="ui.hide">不顯示</option><option value="10" data-i18n="ui.tenSeconds">10秒</option><option value="20" selected data-i18n="ui.twentySeconds">20秒</option><option value="30" data-i18n="ui.thirtySecondsCompact">30秒</option></select></label><button type="button" id="fchartAddBtn" title="加入海圖圖層（SHP ZIP）" data-i18n-title="ui.addCharts"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14"/></svg><span data-i18n="map.charts">海圖</span></button><input type="file" id="fchartAdd" accept=".zip" multiple hidden></div><div class="legend"><span class="sw" style="background:#00a3a3"></span><span data-i18n="ui.ownVessel">本船</span><span class="sw" style="background:#e07b00"></span><span data-i18n="ui.otherVessel">對方船</span><span class="sw" style="background:#ffe066"></span>AIS</div></div>
 <div id="map"></div><div class="map-notes"><span id="mapInterp" class="map-badge" role="note" hidden title="地圖上的船位為內插估算。核聽表採用當時已收到的船位。" data-i18n-title="map.interpolatedHint" aria-label="地圖上的船位為內插估算。核聽表採用當時已收到的船位。" data-i18n-aria-label="map.interpolatedHint"><span data-i18n="map.interpolated">內插</span></span><div id="mapstatus" role="status"></div><div class="note" id="tilest" hidden></div><span id="chartaddsum" class="note" role="status"></span></div><button type="button" id="otherHint" class="map-edge" hidden><span class="edge-arrow" aria-hidden="true">↑</span><span id="otherHintText"></span></button><button type="button" id="backToShip" class="map-back" hidden title="地圖回到本船並恢復跟隨" data-i18n-title="map.backToShipHint"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="3"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/></svg><span data-i18n="map.backToShip">回到本船</span></button></div>
 <div class="splitter" id="radarSplit" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="map radarDetails" aria-label="地圖與雷達比例" data-i18n-aria-label="layout.radarSplit" title="拖曳或按方向鍵調整大小。按兩下或按 Enter 還原比例。" data-i18n-title="layout.resizeHelp"></div>
 <details id="radarDetails" hidden><summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 12 20 4M12 7a5 5 0 1 0 5 5"/><circle cx="9" cy="12" r="1"/></svg><span data-i18n="ui.radarTitle">雷達／ECDIS 畫面</span><span class="tab-count" id="radarCount"></span></summary><div class="radar-body"><label id="radarClockLabel" class="note"><span data-i18n="ui.radar.clock">選圖依據</span> <select id="radarClock"><option value="time" data-i18n="ui.radar.byImage">畫面時間</option><option value="recv" data-i18n="ui.radar.byReceipt">VDR 收到時間</option></select></label><div class="radar-top"><div id="radarTabs" class="radar-tabs" hidden></div><button type="button" id="mapCollapse" class="chip ghost" aria-pressed="false" title="暫時收起地圖，讓畫面佔滿左側" data-i18n-title="radar.mapHint"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 5h16v14H4zM9 5v14"/></svg><span data-i18n="radar.hideMap">收起地圖</span></button></div><div id="radarGrid"></div><details class="info"><summary data-i18n="ui.noteToggle">ⓘ 說明</summary><div id="radarNote" class="note" data-i18n="ui.radarNote">每 15 秒存一張雷達顯示器的整個畫面，顯示播放位置當下或之前最近的一張；點圖放大。畫面時間取自雷達畫面本身；FURUNO Live Player 標的是 VDR 收到時間，最多約晚 2 秒。</div></details></div></details>

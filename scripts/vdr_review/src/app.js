@@ -100,10 +100,11 @@ const chInputs = (ch) => {
   return Array.from({ length: size }, (_, i) => size * (n - 1) + i + 1);
 };
 // 選單與波形只放短名稱（例：A1（MIC 1–3，14 kHz））；JRC 設定檔裡各輸入的位置或型號另由 chPlaces 給，放在提示與資料清單。
-const chLabel = (ch, rate, full = false) => {
+// bare: the code and the inputs only, without positions or rate (narrow places such as the waveform panel, #78).
+const chLabel = (ch, rate, full = false, bare = false) => {
   const info = S.cls?.channelInfo?.[ch], rateText = rate ? tr('channel.rate', { rate: rate / 1000 }) : '';
   if (info) return tr(info.mixed ? 'channel.mixed' : 'channel.single', { channel: ch, kind: info.kind, number: info.number, first: info.inputs?.[0], last: info.inputs?.[info.inputs.length - 1],
-    position: info.position ? tr('channel.position', { position: info.position }) : '', rate: rateText });
+    position: info.position && !bare ? tr('channel.position', { position: info.position }) : '', rate: rateText });
   const nums = chInputs(ch), kind = ch[0] === 'C' ? 'VHF' : 'MIC', label = tr('channel.label', { channel: ch, kind, first: nums[0], last: nums[nums.length - 1], rate: rateText });
   const places = full ? chPlaces(ch) : '';
   return places ? label + tr('channel.positions', { list: places }) : label;
@@ -1509,6 +1510,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     editor?.leave(); location.reload();
   };
   activeEditor = editor = Editor.init({ au, sel, channels: Object.keys(CHS), T0, LT: TZ, ENV, ENVR: DSP.ENV_RATE, VHF, KEY, NAME, orderedIntervals: true,
+    channelShort: ch => chLabel(ch, 0, false, true),
     investigationEventsCsv, unresolvedNotes: () => noteWindow().unresolved,
     recordingId: S.identity, bundleEntries, downloadArchive, exportClip, wav: (ch) => CHS[ch], extra, defaultExtra, exportWav, exports: () => exportHistory, forgetLocal: async () => { await VDRLocal.forgetRecording(S.identity); await renderRecent(); }, ofs: () => OFS, legacy, dur: DUR, gaps: (ch) => (CHS[ch] ? CHS[ch].qa.gaps : []), pending: ch => CHS[ch]?.qa.pending_records || 0, envKnown: ch => CHS[ch]?.envKnown, coverage: coverageInfo,
     requestWaveforms, channelLabels: ch => chLabel(ch), shipState, eventStep, channelDetails: ch => [chPlaces(ch), CHS[ch]?.rate ? tr('channel.rateOnly', { rate: CHS[ch].rate / 1000 }) : ''].filter(Boolean).join(tr('channel.listSep')), onChange: () => { drawSeekmap(); queueSeq(); } });

@@ -7,7 +7,9 @@ from pathlib import Path
 import sys
 import tempfile
 
+import sample_export as SAMPLE
 from smoke_browser import load_folder, png
+from verify_furuno import finish_load
 from verify_longform import (BROWSERS, ROOT, START, TAIPEI, enable_virtual_project_file,
                              reveal_control, seek)
 from verify_workbench import (create_layout_fixture, current_project, layout_project,
@@ -470,6 +472,52 @@ def laptop_height(page):
     return out
 
 
+LAPTOP_JS = """() => {
+  const r = e => e.getBoundingClientRect(), dock = document.querySelector('#toolDock');
+  const tabs = [...dock.querySelectorAll(':scope > .tool:not([hidden]) > summary'), document.querySelector('#dockActions')];
+  const title = document.querySelector('#mapTitle'), waves = [...document.querySelectorAll('#edwaves .wave-canvas')];
+  const short = [...document.querySelectorAll('#radarGrid .rs-short')].filter(s => s.checkVisibility());
+  return {tabRows: new Set(tabs.map(e => Math.round(r(e).top))).size,
+    jumpRow: Math.abs(r(document.querySelector('.jump-time')).top - r(document.querySelector('#playbtn')).top) < 20,
+    titleCut: title.scrollWidth > title.clientWidth + 1, titleTip: title.title, titleMode: title.className,
+    wavesBottom: Math.max(...waves.map(c => r(c).bottom)), waves: waves.length, height: innerHeight,
+    labels: [...document.querySelectorAll('#edwaves .wave-label')].map(l => [l.innerText, Math.round(r(l).height)]),
+    shortCaptions: short.map(s => [s.textContent, s.title])};
+}"""
+
+
+def laptop_sizes(browser, html: Path, sample: Path) -> dict:
+    """#78, on the synthetic sample: in English at 1280x720 and Japanese at 1366x768, with a tool open, the tool tabs
+    and their buttons stay on one row, the jump field stays on the first player row, the map title is not cut, every
+    waveform is in view with its channel name on one line, and the thumbnails give the short time with the full
+    sentence as their tooltip."""
+    result = {}
+    for locale, width, height, title in (("en", 1280, 720, "AIS & tracks"), ("ja", 1366, 768, "AIS・航跡")):
+        context = browser.new_context(locale="zh-TW", timezone_id=TAIPEI, offline=True, viewport={"width": width, "height": height})
+        page = context.new_page()
+        page.set_default_timeout(60000)
+        try:
+            page.goto(html.resolve().as_uri())
+            page.locator("#uiLanguage").select_option(locale)
+            page.locator("#fdir").set_input_files(str(sample))
+            finish_load(page)
+            page.locator("#radarTabs [data-k='all']").click()
+            seek(page, 30)
+            page.locator("#waveDetails > summary").click()
+            page.wait_for_function("document.querySelectorAll('#edwaves .wave-canvas').length === 2")
+            page.wait_for_function("document.querySelectorAll('#radarGrid img:not([hidden])').length === 2")
+            v = page.evaluate(LAPTOP_JS)
+            assert v["tabRows"] == 1 and v["jumpRow"], (locale, v)
+            assert not v["titleCut"] and v["titleTip"] == title, (locale, v)
+            assert v["waves"] == 2 and v["wavesBottom"] <= v["height"], (locale, v)
+            assert all(h <= 52 for _, h in v["labels"]) and all("Synthetic" not in t for t, _ in v["labels"]), (locale, v)
+            assert len(v["shortCaptions"]) == 2 and all(len(s) < len(tip) for s, tip in v["shortCaptions"]), (locale, v)
+            result[f"{locale} {width}x{height}"] = {k: v[k] for k in ("titleMode", "labels", "shortCaptions")}
+        finally:
+            context.close()
+    return result
+
+
 def verify(browser, html: Path, folder: Path, out: Path):
     context = browser.new_context(timezone_id=TAIPEI, locale="zh-TW", offline=True, viewport={"width": 1366, "height": 768})
     errors, network = [], []
@@ -705,6 +753,7 @@ def main():
         add_screen(folder)
         browser = api.chromium.launch(executable_path=BROWSERS[args.browser], headless=True, args=["--mute-audio"])
         result = verify(browser, args.html, folder, out)
+        result["laptop_sizes"] = laptop_sizes(browser, args.html, SAMPLE.write_folder(Path(temp) / "sample"))
         result.update(ok=True, browser=browser.version)
         browser.close()
     print(json.dumps(result, ensure_ascii=False, indent=2))

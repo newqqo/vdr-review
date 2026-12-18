@@ -78,8 +78,8 @@ SEEK_JS = """ms => { const d = window.__vdrReview; d.player.currentTime = (ms - 
 RADAR_JS = """() => [...document.querySelectorAll('#radarGrid figure')].map(f => {
   const img = f.querySelector('img');
   return {member: f.dataset.member, shown: !img.hidden && img.complete, width: img.naturalWidth,
-          caption: f.querySelector('figcaption').innerText, state: f.querySelector('.radar-state').innerText};
-})"""
+          caption: f.querySelector('figcaption').innerText, state: f.querySelector('.radar-state').textContent};
+})"""  # textContent: a narrow thumbnail shows the short time, but the full sentence is still there (#78)
 
 
 def seek(page, ms: int) -> None:
@@ -174,16 +174,16 @@ def verify_radar_visibility(page, t0: int) -> dict:
     })""")
     page.locator("#radarTabs [data-k='0']").click()
     seek(page, t0 + 20000)
-    page.wait_for_function("document.querySelector('#radarState_radar0_0').innerText.includes('24.250')")
+    page.wait_for_function("document.querySelector('#radarState_radar0_0').textContent.includes('24.250')")
     single = grid.evaluate_all("images => images.map(img => +img.dataset.calls)")
     page.locator("#radarDetails > summary").click()
     seek(page, t0 + 54000)
     collapsed = grid.evaluate_all("images => images.map(img => +img.dataset.calls)")
     grid.evaluate_all("images => images.forEach(img => { delete img.decode; delete img.dataset.calls; })")
     page.locator("#radarDetails > summary").click()
-    page.wait_for_function("document.querySelector('#radarState_radar0_0').innerText.includes('09.250')")
+    page.wait_for_function("document.querySelector('#radarState_radar0_0').textContent.includes('09.250')")
     page.locator("#radarTabs [data-k='all']").click()
-    page.wait_for_function("document.querySelector('#radarState_radar1_1').innerText.includes('23:59:12')")
+    page.wait_for_function("document.querySelector('#radarState_radar1_1').textContent.includes('23:59:12')")
     assert [u["width"] for u in radar_ready(page, 2)] == [96, 96]
     return {"single_decodes": single, "collapsed_decodes": [a - b for a, b in zip(collapsed, single)]}
 
@@ -294,7 +294,7 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         assert re.search(r"VDR 收到時間 \d{4}-\d\d-\d\d \d\d:\d\d:35（播放位置前 5 秒）", units[1]["state"]) and "沒有影像輸入（No Input）" in units[1]["state"], units[1]
         # 37 s in: radar 1's frame from the third block (36.25 s) was taken on standby; radar 2 has a real frame.
         seek(page, t0 + 37000)
-        page.wait_for_function("document.querySelector('#radarState_radar0_0').innerText.includes('待機')", timeout=30000)
+        page.wait_for_function("document.querySelector('#radarState_radar0_0').textContent.includes('待機')", timeout=30000)
         units = radar_ready(page, 2)
         assert [u["width"] for u in units] == [96, 96] and "播放位置前 1 秒" in units[0]["state"] and "No Input" not in units[1]["state"], units
         paused = page.evaluate("__vdrReview.player.paused")
@@ -425,7 +425,7 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         page.locator("#uiLanguage").select_option("en")
         english = page.locator("#streamList").inner_text()
         assert "LAN sensor 5" in english and "Listed only, not decoded" in english and "Digital inputs (3 active" in english, english[:300]
-        assert page.locator("#radarCap_radar0_0").inner_text().startswith("Radar 1") and "received by the VDR" in page.locator("#radarState_radar0_0").inner_text()
+        assert page.locator("#radarCap_radar0_0").inner_text().startswith("Radar 1") and "received by the VDR" in page.locator("#radarState_radar0_0").text_content()
         page.locator("#digitalDetails > summary").click()
         assert "3 digital inputs have records" in page.locator("#digitalList").inner_text()
         assert page.locator("#digitalList tr.cur").count() == 1, "highlight kept after a language switch"

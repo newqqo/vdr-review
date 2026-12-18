@@ -51,14 +51,15 @@ def test_four_tracks_show_same_range_cursor_and_explicit_active_channel_before_p
  await settle();console.log(JSON.stringify({channels:rows().map(r=>r.dataset.channel),
   ranges:rows().map(r=>[r.children[1].dataset.start,r.children[1].dataset.end]),
   cursors:rows().map(r=>r.children[1].dataset.cursor),active:rows().filter(r=>r.dataset.active==='true').map(r=>r.dataset.channel),
-  requests,paused:au.paused,firstCanvas:canvas('A1').id,label:label('A2').textContent}));
+  requests,paused:au.paused,firstCanvas:canvas('A1').id,label:label('A2').children[0].textContent,nameClass:label('A2').children[0].className}));
 })();
 """)
     assert result["channels"] == ["A1", "A2", "A3", "C1"]
     assert result["ranges"] == [["0", "60"]] * 4 and result["cursors"] == ["0"] * 4
     assert result["active"] == ["A1"] and result["paused"]
     assert result["requests"] == [{"channels": result["channels"], "a": 0, "b": 60}]
-    assert result["firstCanvas"] == "edwave" and result["label"] == "A2 左翼"
+    # The name is its own one-line span (#78).
+    assert result["firstCanvas"] == "edwave" and result["label"] == "A2 左翼" and result["nameClass"] == "wave-name"
 
 
 def test_six_tracks_are_created_without_fixed_four_track_assumptions():
