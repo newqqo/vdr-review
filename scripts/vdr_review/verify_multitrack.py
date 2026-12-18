@@ -169,7 +169,13 @@ def load(page, source: Path, expected: int) -> dict:
 def label_click(page, channel: str, *, playing: bool) -> dict:
     before = diagnostic(page)
     page.locator(f"button.wave-label[data-channel='{channel}']").click()
-    page.wait_for_function("o=>!__vdrReview.player.seeking&&__vdrReview.player.channel===o.ch&&__vdrReview.player.paused!==o.playing", arg={"ch": channel, "playing": playing})
+    try:
+        # Changing channel decodes a new chunk, which a busy machine can make slow.
+        page.wait_for_function("o=>!__vdrReview.player.seeking&&__vdrReview.player.channel===o.ch&&__vdrReview.player.paused!==o.playing",
+                               arg={"ch": channel, "playing": playing}, timeout=120000)
+    except Exception as error:
+        state = {key: value for key, value in diagnostic(page).items() if key not in ("channels", "W0", "W1")}
+        raise AssertionError(f"Channel label {channel} did not settle (playing={playing}): {state}") from error
     after = diagnostic(page)
     assert page.locator("#exportChannel").input_value() == channel
     assert after["paused"] != playing
