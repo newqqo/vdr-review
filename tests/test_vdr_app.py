@@ -991,6 +991,7 @@ const $=()=>box,VDR={listedPath:()=>true};
 const text=(id,key,data)=>progress.push([key,data.count]),html=id=>{if(id==='dirsum')errors.push(id)};
 const selectEntries=(entries,{selection})=>seen.push([selection,entries]);
 const window={showDirectoryPicker:()=>Promise.resolve({name:'slow'})};
+const document={addEventListener(){}}; // drops are checked in the browser (smoke_browser.py)
 const store=Promise.withResolvers(),started=Promise.withResolvers();
 const listed=Promise.withResolvers(),late=Promise.withResolvers();
 let oldProgress;

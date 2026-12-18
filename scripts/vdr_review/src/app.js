@@ -414,21 +414,82 @@ async function pickFolder() {
   if (!current()) return;
   await openHandle(handle, { folderId: folder?.id || null });
 }
-async function openHandle(handle, options) {
+async function openHandle(handle, options) { return openHandles([handle], options); }
+// Folders are walked one after another; a dropped file (a Danelec .vee) is one entry named after itself.
+async function openHandles(handles, options) {
   const selection = ++S.selection, box = $('dirsum');
   S.cls = null; S.cover = null; S.identity = null; S.canLoad = false; S.jrcConfig = null; $('loadbtn').disabled = true;
   box.hidden = false; box.setAttribute('aria-busy', 'true'); text('dirsum', 'listingFolder', { count: 0 });
-  let entries;
-  try { entries = await VDRLocal.walkFolder(handle, VDR.listedPath, (count) => { if (selection === S.selection) text('dirsum', 'listingFolder', { count }); }); }
+  const entries = [];
+  let failed = null;
+  try {
+    for (failed of handles) {
+      if (failed.kind === 'file') {
+        const file = await failed.getFile();
+        entries.push({ path: failed.name, file, size: file.size, modified: file.lastModified });
+        continue;
+      }
+      const before = entries.length;
+      entries.push(...await VDRLocal.walkFolder(failed, VDR.listedPath, (count) => { if (selection === S.selection) text('dirsum', 'listingFolder', { count: before + count }); }));
+    }
+  }
   catch (e) {
     if (selection === S.selection) {
-      box.removeAttribute('aria-busy'); S.walkError = { name: handle.name, e };
+      box.removeAttribute('aria-busy'); S.walkError = { name: failed.name, e };
       html('dirsum', () => errHTML(tr('recentMissing', { name: S.walkError.name })) + '<details><summary class="note">' + esc(tr('details')) + '</summary>' + esc(errorText(S.walkError.e)) + '</details>');
     }
     return;
   }
   if (selection !== S.selection) return;
   await selectEntries(entries, { ...options, selection });
+}
+// Dropping onto the start screen (#59). Handles must be taken during the drop event itself; reading follows.
+// Once a recording is loaded the start screen is hidden and drops are left to the browser.
+const DROP_ARCHIVE_RE = /\.(?:zip|7z|rar|tar|gz|tgz|bz2|xz|cab)$/i;
+const dropsFiles = (e) => !$('loadpane').hidden && [...(e.dataTransfer?.types || [])].includes('Files');
+function showDropTarget(on) { $('loadpane').classList.toggle('dropping', on); $('dropHint').hidden = !on; }
+document.addEventListener('dragover', (e) => {
+  if (!dropsFiles(e)) return;
+  e.preventDefault(); e.dataTransfer.dropEffect = S.loading ? 'none' : 'copy';
+  showDropTarget(!S.loading);
+});
+document.addEventListener('dragleave', (e) => { if (!e.relatedTarget) showDropTarget(false); });
+document.addEventListener('drop', (e) => {
+  showDropTarget(false);
+  if (!dropsFiles(e)) return;
+  e.preventDefault();
+  if (S.loading) return;
+  const taken = [...e.dataTransfer.items].filter((item) => item.kind === 'file').map((item) => ({
+    handle: typeof item.getAsFileSystemHandle === 'function' ? Promise.resolve(item.getAsFileSystemHandle()).catch(() => null) : null,
+    entry: item.webkitGetAsEntry?.() || null, file: item.getAsFile(),
+  }));
+  openDropped(taken);
+});
+async function openDropped(taken) {
+  const current = folderRequest(), handles = [];
+  for (const t of taken) {
+    let handle = await t.handle;
+    if (!handle && t.entry) handle = VDRLocal.entryHandle(t.entry);
+    if (!handle && t.file) { const file = t.file; handle = { kind: 'file', name: file.name, getFile: async () => file }; }
+    if (handle) handles.push(handle);
+  }
+  if (!current() || !handles.length) return;
+  const folders = handles.filter((h) => h.kind === 'directory'), files = handles.filter((h) => h.kind === 'file');
+  if (!folders.length && !files.every((h) => /\.vee$/i.test(h.name))) {
+    // Like any new choice, this replaces the folder chosen before.
+    S.selection++; S.cls = null; S.cover = null; S.identity = null; S.canLoad = false; S.jrcConfig = null; S.sources = null; S.entries = null;
+    $('loadbtn').disabled = true; $('dirsum').hidden = false; $('dirsum').removeAttribute('aria-busy'); $('dirprog').hidden = true;
+    html('dirsum', () => errHTML(tr(files.some((h) => DROP_ARCHIVE_RE.test(h.name)) ? 'dropArchive' : 'dropFolder')));
+    return;
+  }
+  // One folder with a real handle (Chrome, Edge) is remembered like a picked one; several go to the list of recordings.
+  let folder = null;
+  if (handles.length === 1 && folders.length === 1 && typeof folders[0].queryPermission === 'function') {
+    try { folder = await VDRLocal.rememberFolder(folders[0], Date.now()); } catch (e) { /* not remembered; the folder still opens */ }
+    renderRecent();
+    if (!current()) return;
+  }
+  await openHandles(handles, { folderId: folder?.id || null });
 }
 // Folders opened before, newest first. Continuing asks the browser for read permission again when needed.
 async function renderRecent() {
