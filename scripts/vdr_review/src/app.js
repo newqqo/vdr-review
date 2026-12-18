@@ -1225,7 +1225,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   // editing, so compare their actual positions/status, in drawing order.
   let overview = null;
   $('seekmap').addEventListener('contextlost', () => { overview = null; });
-  function sameOverview(w, h, dpr, gaps, cues, digital, events) {
+  function sameOverview(w, h, dpr, gaps, cues, digital, events, groups) {
     const last = overview;
     if (!last || w !== last.w || h !== last.h || dpr !== last.dpr || TZ !== last.zone || OFS !== last.offset ||
         gaps.length !== last.gaps || cues.length !== last.cues || digital.length !== last.digital || events.length !== last.events) return false;
@@ -1234,16 +1234,16 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     for (const gap of gaps) if (gap[0] !== v[i++] || gap[1] !== v[i++]) return false;
     for (const c of cues) if (c.start !== v[i++] || c.end !== v[i++] || c.st !== v[i++]) return false;
     for (const ms of digital) if (ms !== v[i++]) return false;
-    for (const ms of events) if (ms !== v[i++]) return false;
+    for (let k = 0; k < events.length; k++) if (events[k] !== v[i++] || groups[k] !== v[i++]) return false;
     return true;
   }
   function drawSeekmap() {
     const node = $('seekmap'), w = node.clientWidth, h = node.clientHeight, dpr = window.devicePixelRatio || 1;
     if (!w || !h) return;
     const gaps = CHS[sel.value]?.qa.gaps || [], cues = editor?.state()[sel.value] || [];
-    const digital = S.digitalMarks || [], events = S.eventMarks || [];
+    const digital = S.digitalMarks || [], events = S.eventMarks || [], groups = S.eventMarkGroups || [];
     const width = Math.round(w * dpr), height = Math.round(h * dpr);
-    if (node.width === width && node.height === height && sameOverview(w, h, dpr, gaps, cues, digital, events)) return;
+    if (node.width === width && node.height === height && sameOverview(w, h, dpr, gaps, cues, digital, events, groups)) return;
     if (node.width !== width) node.width = width;
     if (node.height !== height) node.height = height;
     overview = null;
@@ -1285,18 +1285,39 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
       values.push(ms);
       g.fillRect(Math.round(X(ms / 1000 - T0 - OFS)) - 1, 6, 2, 6);
     }
-    g.fillStyle = '#7048e8'; // 車鐘、操舵模式、警報與事件：三角形，與數位輸入的直線區分
-    for (const ms of events) {
-      values.push(ms);
+    // 車鐘與操舵模式畫紫色三角形，警報與其他事件畫紅色菱形：形狀與顏色都不同，也和數位輸入的直線區分。
+    events.forEach((ms, k) => {
+      values.push(ms, groups[k]);
       const x = Math.round(X(ms / 1000 - T0 - OFS));
-      g.beginPath(); g.moveTo(x - 3, 6); g.lineTo(x + 3, 6); g.lineTo(x, 11); g.closePath(); g.fill();
-    }
+      g.beginPath();
+      if (groups[k] === 'conn') { g.fillStyle = '#7048e8'; g.moveTo(x - 3, 6); g.lineTo(x + 3, 6); g.lineTo(x, 11); }
+      else { g.fillStyle = '#c92a2a'; g.moveTo(x, 5.5); g.lineTo(x + 3.5, 9); g.lineTo(x, 12.5); g.lineTo(x - 3.5, 9); }
+      g.closePath(); g.fill();
+    });
     if (!g.isContextLost?.()) overview = { w, h, dpr, zone: TZ, offset: OFS, values,
       gaps: gaps.length, cues: cues.length, digital: digital.length, events: events.length };
   }
   $('seekmap').onclick = (e) => { au.currentTime = seekAt(e, $('seekmap')); playerControls(); };
   $('seek').addEventListener('mousemove', (e) => { $('seek').title = fmtClock(T0 + OFS + seekAt(e, $('seek'))).slice(0, 8); });
-  $('seekmap').addEventListener('mousemove', (e) => { $('seekmap').title = fmtClock(T0 + OFS + seekAt(e, $('seekmap'))).slice(0, 8) + ' · ' + VDRI18n.t('ui.seekOverview'); });
+  // Over an event mark the tooltip names the event(s) there; elsewhere it gives the time only.
+  const SEEK_HIT_PX = 5, SEEK_TIP_ROWS = 4;
+  $('seekmap').addEventListener('mousemove', (e) => {
+    const node = $('seekmap'), r = node.getBoundingClientRect(), at = seekAt(e, node), x = e.clientX - r.left;
+    const X = (t) => SEEK_INSET + Math.max(0, Math.min(1, t / DUR)) * (r.width - 2 * SEEK_INSET);
+    const hits = [];
+    (S.eventMarks || []).forEach((ms, k) => { if (Math.abs(X(ms / 1000 - T0 - OFS) - x) <= SEEK_HIT_PX) hits.push(k); });
+    const clock = fmtClock(T0 + OFS + at).slice(0, 8);
+    node.title = !hits.length ? clock + ' · ' + VDRI18n.t('ui.seekOverview')
+      : hits.slice(0, SEEK_TIP_ROWS).map((k) => fmtClock(S.eventMarks[k] / 1000).slice(0, 8) + '  ' + (S.eventMarkText?.(k) || '')).join('\n')
+        + (hits.length > SEEK_TIP_ROWS ? '\n' + tr('seekMore', { count: hits.length - SEEK_TIP_ROWS }) : '');
+  });
+  // Alt+Page Up / Page Down: the previous or next event mark, as a playback time. Half a second either side counts as
+  // "here", so pressing again moves on.
+  function eventStep(from, dir) {
+    const times = (S.eventMarks || []).map((ms) => ms / 1000 - T0 - OFS).filter((t) => t >= 0 && t <= DUR).sort((a, b) => a - b);
+    const t = dir > 0 ? times.find((v) => v > from + 0.5) : times.findLast((v) => v < from - 0.5);
+    return t ?? null;
+  }
   const seekResize = typeof ResizeObserver === 'function' ? new ResizeObserver(() => drawSeekmap()) : null;
   seekResize?.observe($('seekmap'));
   // Pausing with the mouse while typing keeps the line open, like Esc does.
@@ -1479,7 +1500,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   activeEditor = editor = Editor.init({ au, sel, channels: Object.keys(CHS), T0, LT: TZ, ENV, ENVR: DSP.ENV_RATE, VHF, KEY, NAME, orderedIntervals: true,
     investigationEventsCsv, unresolvedNotes: () => noteWindow().unresolved,
     recordingId: S.identity, bundleEntries, downloadArchive, exportClip, wav: (ch) => CHS[ch], extra, defaultExtra, exportWav, exports: () => exportHistory, forgetLocal: async () => { await VDRLocal.forgetRecording(S.identity); await renderRecent(); }, ofs: () => OFS, legacy, dur: DUR, gaps: (ch) => (CHS[ch] ? CHS[ch].qa.gaps : []), pending: ch => CHS[ch]?.qa.pending_records || 0, envKnown: ch => CHS[ch]?.envKnown, coverage: coverageInfo,
-    requestWaveforms, channelLabels: ch => chLabel(ch), shipState, channelDetails: ch => [chPlaces(ch), CHS[ch]?.rate ? tr('channel.rateOnly', { rate: CHS[ch].rate / 1000 }) : ''].filter(Boolean).join(tr('channel.listSep')), onChange: () => { drawSeekmap(); queueSeq(); } });
+    requestWaveforms, channelLabels: ch => chLabel(ch), shipState, eventStep, channelDetails: ch => [chPlaces(ch), CHS[ch]?.rate ? tr('channel.rateOnly', { rate: CHS[ch].rate / 1000 }) : ''].filter(Boolean).join(tr('channel.listSep')), onChange: () => { drawSeekmap(); queueSeq(); } });
   const layout = VDRLayout.init($, () => radarTick(tNow()), () => editor.refreshMedia());
   // Keep the activity bands and exportable coverage synchronous.
   S.refresh = (ch, changed) => {
