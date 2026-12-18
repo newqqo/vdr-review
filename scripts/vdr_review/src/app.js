@@ -1350,7 +1350,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     text('evst', notes.unresolved.length ? 'notes.unresolved' : 'notes.hint', { lines: notes.unresolved.join(', ') });
     $('evst').classList.toggle('warn', !!notes.unresolved.length);
   }
-  const { draw } = VDRPlotView.create({ ...view, nav, au, noteMarkers: () => markers, samples: vessels.samples, tick });
+  const { draw } = VDRPlotView.create({ ...view, nav, au, noteMarkers: () => markers, samples: vessels.samples, tick, navNear: (t, k) => near(t, k), hAt });
   // Round only floating-point noise at the microsecond scale. Do not include future reports.
   function queryMs(t) { return Math.round(t * 1e6) / 1000; }
   function near(t, k) { return VDR.navAt(nav, k, queryMs(t)); }
