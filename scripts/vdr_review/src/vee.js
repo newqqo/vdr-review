@@ -16,7 +16,12 @@
 //     3 bytes 聲道編號（每聲道 4 位元，低位在先）、u8、u32 時間（0.01 秒，自由計數，不是日期））加 聲道數×9 個 MPEG-2 Layer III 音框
 //     （實例 16 kHz 單聲道 24 kbit/s，每框 108 bytes、576 樣本），音框依聲道輪流排列（第 j 框屬第 j mod 聲道數 個）。一筆約 0.324 秒，
 //     每時段約 46 筆。各聲道是一條連續的串流切成時段。
-//   其他區段（VDR 自己的狀態句 $PMTMR、索引等）不讀。
+//   時段頭實例長 1028 bytes，只用前 48 bytes。畫面記錄之後補 0。另有三種區塊不讀，各以 8 bytes 標記開頭（實例每時段各一個）：
+//     3F 06 FC 4A 30 07 FC 4A（畫面之後、NMEA 之前，實例固定 1000 bytes）、7F 01 FC 4A 70 01 FC 4A（NMEA 之後，約 0.5–1 KB）、
+//     5F 01 FC 4A 50 01 FC 4A（錄音之後，約 6–13 KB，內含一串子段，有的是 VDR 自己的狀態句等文字，以 EF 01 FC 4A E0 01 FC 4A 結束，時段到此為止）。
+//   第一個時段之前與最後一個時段之後還有不屬於任何時段的區域（實例一份檔頭約 8 MiB、另兩份檔尾約 8–9 MiB，大多是 0）。
+// 沒讀的部分都計數（sortGap）：已讀段落之間的 0 是填充，從上述標記開始的是不讀的已知區塊，其他非 0 的資料是認不得的
+// （可能是損壞，或還沒見過的記錄種類），在資料夾摘要列出。ECDIS 畫面曾因為頭的樣子不同而整類被略過，沒有任何計數。
 // 標記的 4 bytes 也可能剛好出現在畫面或錄音資料裡（實例有幾處），所以只認頭部固定欄位也相符的位置，同一時段有多個候選時取第一個整段解得通的。
 // 錄音時間：時段開始時間＋第一筆的 0.1 秒（VDR 系統時間）；各聲道依樣本數首尾相接，再整段平移到各時段和自己時間最接近
 // （實例的錄音時脈比 VDR 時鐘約快或慢 110–160 ppm，3 小時差 1–2 秒，所以每段最多擺動 MAX_SPREAD_S 就分段）。
@@ -42,13 +47,19 @@ function layer3Header(b, o) {
 }
 
 const CHUNK = 16 * 1024 * 1024;
-const PERIOD_HEAD = 48, NMEA_HEAD = 24, AUDIO_HEAD = 20, RECORD_HEAD = 21, SCREEN_HEAD = 32, SCREEN_MARK = 36;
+const PERIOD_HEAD = 48, PERIOD_HEAD_LEN = 1028, NMEA_HEAD = 24, AUDIO_HEAD = 20, RECORD_HEAD = 21, SCREEN_HEAD = 32, SCREEN_MARK = 36;
 const TAG_NMEA = 0x6f, TAG_AUDIO = 0x4f;
 const MAX_SECTION = 8 * 1024 * 1024, MAX_IMAGE = 32 * 1024 * 1024, MAX_META = 4096, MAX_TEXT = 65536;
 // 畫面時間（標記的 Time）離 VDR 收到時間超過這麼多就不用，改以收到時間顯示。
 const MAX_SCREEN_GAP_MS = 60000;
-// 已存索引的格式：舊格式沒有附標記的畫面，不沿用。
-const INDEX_FORMAT = 3;
+// 已存索引的格式：舊格式沒有附標記的畫面或沒讀部分的計數，不沿用。
+const INDEX_FORMAT = 4;
+// 不讀的已知區塊：標記的第 0、1、4、5 個位元組（第 2、3 與 6、7 個是 FC 4A）。END_MARK 是 5F 區塊（時段最後一段）的結尾。
+const BLOCK_MARKS = [[0x3f, 0x06, 0x30, 0x07], [0x7f, 0x01, 0x70, 0x01], [0x5f, 0x01, 0x50, 0x01]], END_MARK = [0xef, 0x01, 0xe0, 0x01];
+// 已知區塊從標記起最多算這麼多非 0 內容（實例最大約 13 KB），超出的算認不得。一段資料遇到連續這麼多個 0 就算結束（實例區塊內最長約 2 KB）。
+const MAX_BLOCK = 64 * 1024, BLOCK_GAP = 4096;
+// 一段沒讀的區域超過這麼大就不讀內容：在時段內整段算認不得，在最後一個時段之後算檔尾。
+const MAX_GAP_READ = 16 * 1024 * 1024;
 const FRAMES_PER_CHANNEL = 9;
 const MAX_SPREAD_S = 0.5;
 const PERIOD_S = 15;
@@ -106,6 +117,41 @@ function scanChunk(b, base, limit, out) {
   }
 }
 const sliceBytes = async (file, a, z) => new Uint8Array(await file.slice(a, z).arrayBuffer());
+
+const markAt = (b, i, m) => i + 8 <= b.length && b[i + 2] === 0xfc && b[i + 3] === 0x4a && b[i + 6] === 0xfc && b[i + 7] === 0x4a
+  && b[i] === m[0] && b[i + 1] === m[1] && b[i + 4] === m[2] && b[i + 5] === m[3];
+const blockAt = (b, i) => BLOCK_MARKS.some(m => markAt(b, i, m));
+// 已讀段落之間的一段位元組分類：padding（0）、known（不讀的已知區塊）、unknown／places（認不得的非 0 資料與處數）、
+// outside（last＝檔案最後一個時段時，區塊的結尾標記之後，或第一段連續 BLOCK_GAP 個 0 起，到最後都是檔尾，不屬於任何時段）。
+// 一段非 0 資料延伸到下一個區塊標記、區塊的結尾標記（含）或連續 BLOCK_GAP 個 0 為止（其後的 0 是填充）；
+// 從區塊標記開始的最多 MAX_BLOCK 算已知區塊。
+function sortGap(b, last = false) {
+  const out = { padding: 0, known: 0, unknown: 0, places: 0, outside: 0 };
+  let i = 0, ended = false;
+  while (i < b.length) {
+    if (ended && last) { out.outside += b.length - i; break; }
+    if (!b[i]) {
+      let j = i;
+      while (j < b.length && !b[j]) j++;
+      if (last && j - i >= BLOCK_GAP) { out.outside += b.length - i; break; }
+      out.padding += j - i; i = j; continue;
+    }
+    const block = blockAt(b, i);
+    let z = i + (block ? 8 : 1), zeros = 0;
+    for (let j = z; j < b.length; j++) {
+      if (b[j]) {
+        if (blockAt(b, j)) break;
+        if (block && markAt(b, j, END_MARK)) { z = j + 8; ended = true; break; }
+        zeros = 0; z = j + 1;
+      } else if (++zeros >= BLOCK_GAP) break;
+    }
+    const n = z - i, known = block ? Math.min(n, MAX_BLOCK) : 0;
+    out.known += known;
+    if (n > known) { out.unknown += n - known; out.places++; }
+    i = z;
+  }
+  return out;
+}
 
 // 時段頭：開始時間（毫秒，含微秒的小數）。
 function periodTime(b) {
@@ -303,7 +349,9 @@ function validKnown(v, size) {
   const x = v?.vee;
   if (!x || x.format !== INDEX_FORMAT || x.size !== size || !Array.isArray(x.periods) || !Array.isArray(x.markers)) return false;
   const span = (a, z) => Number.isSafeInteger(a) && Number.isSafeInteger(z) && a >= 0 && z > a && z <= size;
+  const count = (v) => Number.isSafeInteger(v) && v >= 0 && v <= size;
   return x.periods.every(p => (p.t === null || Number.isFinite(p.t)) && span(p.at, p.at + PERIOD_HEAD) && Number.isInteger(p.badSections)
+    && p.unread && ['padding', 'known', 'unknown', 'places', 'outside'].every(k => count(p.unread[k]))
     && (p.nmea == null || span(p.nmea.at, p.nmea.end) && HEX64.test(p.nmea.sha256))
     && (p.audio == null || span(p.audio.at, p.audio.end) && HEX64.test(p.audio.sha256) && Number.isSafeInteger(p.audio.frames) && p.audio.frames > 0
       && Number.isInteger(p.audio.firstDs) && Array.isArray(p.audio.ids) && Number.isInteger(p.audio.frameSize) && Number.isInteger(p.audio.rate) && Number.isInteger(p.audio.spf))
@@ -396,10 +444,24 @@ async function readIndex(e, onProgress, options) {
       }
       p[kind] = kept;
     }
+    // 沒讀的部分：時段頭其餘（實例 1028 bytes 中 48 以後）算已知區塊，各段之間的位元組交給 sortGap 分類。
+    const hi = i + 1 < periods.length ? periods[i + 1].at : size, last = i + 1 === periods.length;
+    const spans = [...p.screens, ...p.texts, p.nmea, p.audio].filter(Boolean).map(s => [s.at, s.end]).sort((x, y) => x[0] - y[0]);
+    const headEnd = Math.min(p.at + PERIOD_HEAD_LEN, spans.length ? spans[0][0] : hi, hi);
+    const unread = { padding: 0, known: Math.max(0, headEnd - p.at - PERIOD_HEAD), unknown: 0, places: 0, outside: 0 };
+    let pos = Math.max(headEnd, p.at + PERIOD_HEAD);
+    for (const [a, z] of [...spans, [hi, hi]]) {
+      if (a > pos) {
+        if (a - pos > MAX_GAP_READ) { if (last && a === hi) unread.outside += a - pos; else { unread.unknown += a - pos; unread.places++; } }
+        else { const r = sortGap(new Uint8Array(await read(pos, a)), last && a === hi); for (const k in unread) unread[k] += r[k]; }
+      }
+      pos = Math.max(pos, z);
+    }
+    p.unread = unread;
     onProgress?.(chunks + Math.round(++done / periods.length * chunks), chunks * 2);
   });
   return { format: INDEX_FORMAT, size, periods: periods.map(p => ({ at: p.at, t: p.t, nmea: p.nmea, audio: p.audio, screens: p.screens, texts: p.texts,
-    badSections: p.badSections || 0 })),
+    badSections: p.badSections || 0, unread: p.unread })),
     markers: [markers.length, orphan] };
 }
 
@@ -446,16 +508,22 @@ async function indexEntries(entries, onProgress, options = {}) {
   }
   const brokenAudio = ok.filter(p => p.audio?.broken).length, brokenNmea = ok.filter(p => p.nmea?.broken).length;
   const units = [...new Set(screens.map(s => s.unit))].sort();
+  // 沒讀的部分（bytes）：第一個時段之前與最後一個時段的檔尾算 outside_periods；read 是其餘（已讀的段落）。
+  const total = (k) => index.periods.reduce((n, p) => n + p.unread[k], 0);
+  const unread = { period_head_rest_and_known_blocks: total('known'), padding: total('padding'),
+    outside_periods: (index.periods.length ? Math.min(...index.periods.map(p => p.at)) : size) + total('outside'),
+    unrecognized: total('unknown'), unrecognized_places: total('places') };
+  unread.read = size - unread.period_head_rest_and_known_blocks - unread.padding - unread.outside_periods - unread.unrecognized;
   return { audio, logs, screens, screenTexts, unsupportedLogs: [], skipped, reused: reused ? 1 : 0, channelInfo,
     veeFiles: [{ path: e.path, info: index }],
     vee: { file: e.path, bytes: size, periods: index.periods.length, periods_used: ok.length, bad_periods: badPeriods,
       bad_sections: ok.reduce((n, p) => n + (p.badSections || 0), 0), broken_audio_sections: brokenAudio, broken_nmea_sections: brokenNmea,
       without_audio: ok.filter(p => !p.audio).length, without_nmea: ok.filter(p => !p.nmea).length,
-      channels: Object.keys(audio).sort(), screens: screens.length, screen_units: units, alignment, reused_index: reused,
+      channels: Object.keys(audio).sort(), screens: screens.length, screen_units: units, alignment, reused_index: reused, unread,
       audio_format: ok.find(p => p.audio) ? { codec: 'MPEG-2 Layer III', sample_rate: ok.find(p => p.audio).audio.rate, frame_bytes: ok.find(p => p.audio).audio.frameSize } : null } };
 }
 
-const api = { isVeePath, isRecordPath: isVeePath, scanChunk, periodTime, parseAudioSection, channelFrames, parseNmeaSection, parseLog,
+const api = { isVeePath, isRecordPath: isVeePath, scanChunk, sortGap, MAX_BLOCK, BLOCK_GAP, periodTime, parseAudioSection, channelFrames, parseNmeaSection, parseLog,
   parseScreen, parseText, chartsAt, screenImage, layoutChannel, indexEntries, MAX_SPREAD_S, FRAMES_PER_CHANNEL };
 root.VDRVee = api;
 if (typeof module !== 'undefined' && module.exports) module.exports = api;

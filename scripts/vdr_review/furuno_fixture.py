@@ -273,6 +273,29 @@ def radar(frame_ms: int | None, recv_ms: int, image: bytes, *, active: str = "ye
     return struct.pack("<IHHII", recv_ms // 1000, size[1], size[0], 12 + len(head), declared) + b"\0" * 4 + head + image
 
 
+def refresh_checks(folder: Path):
+    """Recompute the extraction check files, as if the changed extract had been made that way."""
+    names = sorted(p.name for p in folder.glob("block.*"))
+    (folder / "VdrCheckList.dat").write_bytes(b"".join(
+        n.encode().ljust(48, b"\0") + hashlib.md5((folder / n).read_bytes()).digest() for n in names))
+    (folder / "VdrCheckFile.dat").write_bytes(b"".join(hashlib.md5((folder / n).read_bytes()).digest() for n in CHECKED))
+
+
+def rewrite_block(folder: Path, name: str, change):
+    """Change the members of one block (change(members) edits the dict in place) and recompute the check files."""
+    raw = tarfile.open(fileobj=io.BytesIO(gzip.decompress((folder / name).read_bytes())))
+    members = {m.name: raw.extractfile(m).read() for m in raw.getmembers()}
+    change(members)
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w", format=tarfile.GNU_FORMAT) as tar:
+        for member, data in members.items():
+            info = tarfile.TarInfo(member)
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+    (folder / name).write_bytes(gzip.compress(buf.getvalue(), mtime=0))
+    refresh_checks(folder)
+
+
 def attached(recv_ms: int, charts: list[tuple[str, str, str]] | None, *, text: str | None = None) -> bytes:
     """One attachedinfo<n> member (the charts in use on input n): u32 receive time, u32 flags (top bit: the input
     sends), then key=value lines. charts None makes the variant for an input that sends nothing (NoInput, flags 0);

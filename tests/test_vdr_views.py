@@ -49,6 +49,13 @@ console.log(JSON.stringify({rows:U.PAGE_ROWS,small:U.pageControls(0,500,tr,esc),
 
 
 @pytest.mark.skipif(not NODE, reason="node is not installed")
+def test_sizes_are_shown_in_b_kb_or_mb():
+    result = run_node("const U=require(" + json.dumps((SRC / "view_util.js").as_posix()) + ");"
+                      "console.log(JSON.stringify([0,1023,1024,2254,10239,10240,1048575,1048576,10485759,10485760,182946816].map(U.sizeText)));")
+    assert result == ["0 B", "1023 B", "1.0 KB", "2.2 KB", "10.0 KB", "10 KB", "1024 KB", "1.0 MB", "10.0 MB", "10 MB", "174 MB"]
+
+
+@pytest.mark.skipif(not NODE, reason="node is not installed")
 def test_helpers_and_vessel_rules_are_page_globals_in_the_browser():
     # Without module.exports (the built page) the same files define globals for the views and app.js.
     code = "const vm=require('node:vm'),fs=require('node:fs'),box={DSP:{}};vm.createContext(box);\n"
@@ -56,7 +63,7 @@ def test_helpers_and_vessel_rules_are_page_globals_in_the_browser():
         code += "vm.runInContext(fs.readFileSync(" + json.dumps((SRC / name).as_posix()) + ",'utf8'),box);\n"
     code += "console.log(JSON.stringify([Object.keys(box.VDRViewUtil).sort(),Object.keys(box.VDRVesselsView).sort()]));"
     util, vessels = run_node(code)
-    assert util == ["PAGE_ROWS", "download", "lastAtOrBefore", "lastT", "pageControls", "pageStart"]
+    assert util == ["PAGE_ROWS", "download", "lastAtOrBefore", "lastT", "pageControls", "pageStart", "sizeText"]
     assert vessels == ["AIS_MODES", "OTHER_MAX_GAP_MS", "aisTrack", "candidateDistance", "create", "windowTrack"]
 
 

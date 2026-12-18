@@ -77,8 +77,12 @@ function create(deps) {
       const ex = S.extras, radarErrors = ex ? ex.errors.filter(e => e.kind === 'radar') : [], sc = S.screens;
       const screenUnits = sc ? [...screenFrameInfo].sort((a, b) => a[0].localeCompare(b[0])) : [];
       const usedMember = (n) => /^audio\d+$/.test(n) ? (Object.values(S.cls.channelInfo || {}).some(c => c.member === n) ? 'audio' : 'inactive') : n === 'serial' ? 'serial' : n === 'configure' ? 'configure'
-        : /^radar\d+(?:_\d+)?$/.test(n) && ex?.radar.some(f => f.member === n) ? 'radar' : n === 'sporadic' && ex?.sporadicRead ? 'sporadic' : null;
-      const other = new Map();
+        : /^radar\d+(?:_\d+)?$/.test(n) && ex?.radar.some(f => f.member === n) ? 'radar' : n === 'sporadic' && ex?.sporadicRead ? 'sporadic'
+        : /^attachedinfo\d+$/.test(n) ? chartsMember(+n.slice(12)) : null;
+      // attachedinfo<n> goes with the radar<k>_<n> screens: read when those screens were read; charts listed only for ECDIS inputs.
+      const chartsMember = (n) => { const fs = ex?.radar.filter(f => +String(f.member).split('_')[1] === n) || [];
+        return !fs.length ? null : fs.some(f => f.charts?.length) ? 'charts' : 'chartsNone'; };
+      const other = new Map(), vu = S.cls.vee?.unread, { sizeText } = VDRViewUtil;
       for (const path of S.cls.skipped || []) { const parts = String(path).split(/[\\/]/), k = parts.length >= 3 && /^\d{8,16}$/.test(parts[parts.length - 2]) ? parts[parts.length - 3] : (parts[parts.length - 2] || '.'); other.set(k, (other.get(k) || 0) + 1); }
       const scope = infoNote(tr('streams.scope', { range: range(st.scope[0], st.scope[1]), files: st.blocks }));
       return ''
@@ -116,6 +120,9 @@ function create(deps) {
             { label: screenLabel(first), source: [member, first.source].filter(Boolean).join('・'), count }))).join('、') + '</p>'
           + (sc.reused ? '<p class="note">' + esc(tr('streams.screensReused', { count: sc.reused, total: sc.files })) + '</p>' : '')
           + (sc.errors.length ? '<p class="warn">' + esc(tr('streams.radarErrors', { count: sc.errors.length, message: errorText(sc.errors[0].error) })) + '</p>' : '') : '')
+        + (vu ? '<h3>' + esc(tr('streams.veeUnread')) + '</h3><p' + (vu.unrecognized ? ' class="warn"' : '') + '>' + esc(tr('streams.veeUnreadLine', { known: sizeText(vu.period_head_rest_and_known_blocks),
+            padding: sizeText(vu.padding), outside: sizeText(vu.outside_periods), unrecognized: sizeText(vu.unrecognized), places: vu.unrecognized_places,
+            read: sizeText(vu.read), share: (100 * vu.read / S.cls.vee.bytes).toFixed(1) + '%' })) + '</p>' : '')
         + (other.size ? '<h3>' + esc(tr('streams.otherFiles')) + '</h3><p>' + [...other].sort((a, b) => b[1] - a[1]).slice(0, 20).map(([k, n]) => esc(tr('streams.otherFolder', { folder: k, count: n }))).join('、') + '</p>'
           + (!fu && (other.has('event') || other.has('test')) ? '<p class="note">' + esc(tr('streams.otherJrc')) + '</p>' : '') : '') + scope;
     });

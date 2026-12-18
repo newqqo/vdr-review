@@ -3,9 +3,11 @@
 Every value here is generated: tones, positions, times and screens. The layout follows what src/vee.js reads (inferred
 from real downloads, not from a manufacturer specification): a 512-byte preamble, then one 15-second period after
 another, each a period header (marker F0 4D FC 4A, second marker 00 30 FC 4A, VDR time in Unix seconds and
-microseconds at +24), the period's screens (32-byte header, then a PNG; or a 32-byte header, a VDRI text tag in JSON
-and then a JPEG or a PNG), and sections tagged xx 01 FC 4A: 0x60, NMEA (0x6F), 0x7F, audio (0x4F) and 0xBF, of which
-only NMEA and audio are read.
+microseconds at +24; 1028 bytes long), the period's screens (32-byte header, then a PNG; or a 32-byte header, a VDRI
+text tag in JSON and then a JPEG or a PNG), zeros, then as in real files a block marked 3F 06 FC 4A 30 07 FC 4A (1000
+bytes), the NMEA section (6F 01 FC 4A), a block marked 7F 01 FC 4A 70 01 FC 4A, the audio section (4F 01 FC 4A) and a
+block marked 5F 01 FC 4A 50 01 FC 4A that ends with EF 01 FC 4A E0 01 FC 4A, each block followed by zeros. The blocks
+are not read. After the last period comes a tail outside every period: zeros, stale data, zeros, a little more data.
 
 Audio is three channels (A1..A3), each one continuous mono MPEG-2 Layer III stream (16 kHz, 24 kbit/s, 108-byte
 frames of 576 samples, made by LAME through FFmpeg) cut into records of 9 frames per channel, interleaved channel by
@@ -22,9 +24,10 @@ used; counted as a damaged section).
 
 Features exercised: the sentences' UTC is 0.4 s ahead of the VDR time; from period 6 the period headers are 1 s
 later (a VDR clock correction: the audio layout starts a new run and the clock check lists a step); period 8's audio
-has a damaged record (read up to it; period 9 starts a new run decoded without the previous period); filler sections
-hold a false NMEA candidate that passes the header check but not the record check, plus false period and audio
-markers that fail the fixed header fields.
+has a damaged record (read up to it; period 9 starts a new run decoded without the previous period); the blocks hold a
+false NMEA candidate that passes the header check but not the record check, plus false period and audio markers that
+fail the fixed header fields. Period UNKNOWN holds a record of a type the tool does not know: it and the record whose
+tag is cut off are the only data the tool cannot place (counted as unrecognized).
 """
 from __future__ import annotations
 
@@ -63,6 +66,9 @@ TEXT_DS = 90                     # where in its period a chart record is written
 CHART_RECORDS = {0: [("SY100001", "3/20250101", "2/20250301"), ("SY100002", "1/20240601", "")],
                  6: [("SY100003", "5/20250201", "0/20250201")]}
 NOT_CHARTS = 8                   # the period whose text record is not a chart list
+UNKNOWN = 5                      # the period with a record of an unknown type (2,000 bytes after a 32-byte head)
+UNKNOWN_BYTES = 2000
+TAIL = 6000                      # zeros after the last period, then a little data and more zeros
 AIS = "AIVDM,1,1,,A,15M67FC000G?ufbE`FepT@3n00Sa,0"
 NAME = "synthetic_download.vee"
 
@@ -176,20 +182,34 @@ def audio_section(k: int, js: list[int], streams: dict[int, bytes]) -> tuple[byt
     return section(0x4F, bytes(body), struct.pack("<IIII", 0, 0, len(body), 5)), readable
 
 
-def filler(tag: int, k: int) -> bytes:
-    """A section that is not read. 0x60 holds a false NMEA candidate (passes the header check, not the records);
-    0x7F a false period marker and a false audio marker (fail the fixed header fields)."""
+BLOCKS = {0x3F: (0x3F, 0x06, 0x30, 0x07), 0x7F: (0x7F, 0x01, 0x70, 0x01), 0x5F: (0x5F, 0x01, 0x50, 0x01)}
+
+
+def block(kind: int, k: int) -> tuple[bytes, int]:
+    """A block that is not read, marked as in real files, and how many of its bytes come before the zeros that end it.
+    0x3F (1000 bytes, after the screens) holds a false NMEA candidate (passes the header check, not the records);
+    0x7F (after NMEA) a false period marker and a false audio marker (fail the fixed header fields); 0x5F (after the
+    audio) a status line."""
+    a, b, c, d = BLOCKS[kind]
+    mark = bytes((a, b, 0xFC, 0x4A, c, d, 0xFC, 0x4A))
     body = bytearray(b"\x5A" * 96)
-    if tag == 0x60:
+    if kind == 0x3F:
         fake = bytes((0x6F, 1, 0xFC, 0x4A)) + struct.pack("<IIIII", 0, 0, 40, 0, 2) + bytes(40)
         body = bytearray(b"\x5A" * 64) + fake + bytearray(b"\x5A" * 64)
-    elif tag == 0x7F:
+    elif kind == 0x7F:
         body[8:16] = bytes((0xF0, 0x4D, 0xFC, 0x4A, 1, 2, 3, 4))
         body[40:60] = bytes((0x4F, 1, 0xFC, 0x4A)) + struct.pack("<IIII", 7, 0, 64, 5)
-    elif tag == 0xBF:
+    else:
         text = f"$PMTMR,{k},SYNTHETIC\r\n".encode("ascii")
-        body = bytearray(struct.pack("<HH", k, len(text)) + text)
-    return section(tag, bytes(body), struct.pack("<II", len(body), k))
+        body = bytearray(struct.pack("<HH", k + 1, len(text)) + text + bytes((0xEF, 0x01, 0xFC, 0x4A, 0xE0, 0x01, 0xFC, 0x4A)))
+    used = len(mark) + len(body)
+    return mark + bytes(body) + bytes(1000 - used if kind == 0x3F else 440), used
+
+
+def unknown_record() -> bytes:
+    """A record whose 32-byte head looks like a screen's but names a type the tool does not know."""
+    payload = bytes(i % 251 + 1 for i in range(UNKNOWN_BYTES))
+    return struct.pack("<HHIIIIIII", 77, 36, 36 + len(payload), 5, 21, 0, len(payload), 0, 0xFFFFFFFF) + payload
 
 
 def period_header(k: int) -> bytes:
@@ -255,8 +275,11 @@ def tagged_screens(k: int, ecdis_jpeg: bytes) -> bytes:
         out += tagged(2, 16, TEXT_DS, text, body)
     out += tagged(3, 13, TAGGED_DS[3], radar, png(3, k))
     if k == BAD_TAG:
-        out += tagged(4, 13, 120, b'{"Source":"ECDIS.2",\n', png(3, k))
+        out += tagged(4, 13, 120, BAD_META, png(3, k))
     return out
+
+
+BAD_META = b'{"Source":"ECDIS.2",\n'
 
 
 def expected_layout(stamps: list[float], samples: list[int], broken: list[bool], spread_s: float = 0.5, rate: int = RATE) -> list[dict]:
@@ -303,24 +326,32 @@ def make_export(out: Path, ffmpeg: str | None = None) -> dict:
         for unit in SCREEN_DS:
             data += screen(unit, k)
         data += tagged_screens(k, ecdis_jpeg)
-        data += filler(0x60, k)
+        if k == UNKNOWN:
+            data += unknown_record()
+        data += bytes(100) + block(0x3F, k)[0]
         nmea_at = len(data)
         data += nmea_section(k)
-        data += filler(0x7F, k)
+        data += block(0x7F, k)[0]
         audio_at = len(data)
         sec, readable = audio_section(k, js, streams)
         data += sec
-        data += filler(0xBF, k)
+        last_block_used = len(data) + block(0x5F, k)[1]
+        data += block(0x5F, k)[0]
         periods.append({"start": start_ms, "first_ds": record_ds(js[0]), "first_frame": js[0] * FRAMES_PER_RECORD,
                         "frames": readable * FRAMES_PER_RECORD, "broken": readable < len(js), "audio_at": audio_at, "nmea_at": nmea_at,
                         "nmea_records": len(nmea_records(k))})
+    data += bytes(100) + bytes(i % 250 + 1 for i in range(3000)) + bytes(TAIL) + bytes((0x00, 0xF0, 0xFC, 0x4A)) + bytes(range(1, 61)) + bytes(2000)
     path = folder / NAME
     path.write_bytes(bytes(data))
+    # What the tool cannot place: the record of an unknown type and the record whose tag is cut off (without padding);
+    # outside every period: the preamble and everything after the last block's data.
+    bad_len = 32 + len(BAD_META) + len(png(3, BAD_TAG))
+    unread = {"unrecognized": 32 + UNKNOWN_BYTES + bad_len, "places": 2, "outside": 512 + len(data) - last_block_used}
     stamps = [p["start"] + p["first_ds"] * 100 for p in periods]
     layout = expected_layout(stamps, [p["frames"] * FRAME_SAMPLES for p in periods], [p["broken"] for p in periods])
     for p, w in zip(periods, layout):
         p.update(w)
-    return {"folder": str(folder), "file": str(path), "periods": periods, "streams": streams, "bytes": len(data)}
+    return {"folder": str(folder), "file": str(path), "periods": periods, "streams": streams, "bytes": len(data), "unread": unread}
 
 
 if __name__ == "__main__":

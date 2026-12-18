@@ -324,7 +324,7 @@ async function selectEntries(files, { selection = ++S.selection, folderId = null
       units: vx.screen_units.join(tr('conn.sep')) || '—' })) + '</span>'
     + (vx.bad_periods ? '<br><span class="warn">' + esc(tr('veeBadPeriods', { count: vx.bad_periods })) + '</span>' : '')
     + (vx.bad_sections + vx.broken_audio_sections + vx.broken_nmea_sections ? '<br><span class="warn">' + esc(tr('veeBroken', { count: vx.bad_sections + vx.broken_audio_sections + vx.broken_nmea_sections })) + '</span>' : '')
-;
+    + (vx.unread?.unrecognized ? '<br><span class="warn">' + esc(tr('veeUnrecognized', { places: vx.unread.unrecognized_places, size: VDRViewUtil.sizeText(vx.unread.unrecognized) })) + '</span>' : '');
   // Minute folders with G.722.1 audio: folders, files; files that are not audio, short files and PCM copies are counted.
   const ix = S.cls.itu, perCh = (o) => Object.entries(o).filter(([, n]) => n).map(([k, n]) => tr('ituPerChannel', { channel: k, count: n })).join(tr('conn.sep'));
   const sum = (o) => Object.values(o).reduce((a, b) => a + b, 0);

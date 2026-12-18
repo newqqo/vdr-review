@@ -80,6 +80,7 @@
 | FURUNO 隨附的檢查清單 | 依原廠的文字模式 MD5 核對（遇 0x1A 停止，所以二進位檔只核對到第一個 0x1A） | 實檔：六份匯出的每一筆都相符 |
 | DM100 命名的畫面 | gzip 的 CRC-32 與長度 | 實檔：一份匯出的畫面檔都正確 |
 | 匯出的調查成果 ZIP | 每個檔案的 SHA-256 與 `SHA256SUMS.txt` | CI：`verify_integrity.py` |
+| Danelec `.vee` 沒讀的部分 | 建索引時把已讀段落以外的每個位元組歸類：時段頭其餘與不讀的已知區塊、填充、時段以外的檔頭與檔尾、不屬於任何已知區段的資料（在資料夾摘要列出） | 實檔：三份都沒有不屬於已知區段的資料；把附標記的畫面當成沒讀時，各檔約 42%–64% 會被列為認不得（#64 修正前漏讀的就是這些）。CI：`test_vdr_vee.py`、`verify_vee.py` |
 
 ## 6. 還沒驗的
 
@@ -109,5 +110,7 @@ What this tool has been checked against, how much data was used, the results and
 **Timing.** The tool never shifts time by itself; the stream list shows VDR time minus sentence UTC per source and the reviewer applies a correction. Measured offsets per format are in section 3. None has been checked against an independent time source such as a VTS recording of the same call.
 
 **Ship state, events and screens.** Only JCY-1900 has been compared with the vendor's playback software (five moments; values, AIS targets, alert and telegraph times, the log reader line for line, and the undocumented event codes by time and meaning). The other formats are read and consistent (level B) but not compared with a vendor player.
+
+**Unread parts of a .vee.** While indexing, every byte outside the sections read is counted as the rest of a period header or a known unread block, padding, outside the periods, or data in no known section, which the folder summary lists. On the three real files none is in no known section; with the tagged screens left unread (what was missed before #64) the same count flags about 42–64% of each file.
 
 **Not yet checked.** Vendor-player comparison for all formats except JCY-1900; AAC re-run against the vendor WAVs; Speex against libspeex itself; JCY-1950 (no export seen); JCY-1800 vs 1850; the FURUNO VR-7000 extraction path; model acceptance including a 4-hour run on an 8 GB office computer; an independent time source; browsers other than Chrome for AAC and Vorbis; real IME typing and screen readers.

@@ -71,6 +71,13 @@ def test_download_is_indexed_by_period_with_channels_screens_and_layout(made):
     assert r["logs"] == [[p["start"], "vee", k > 0, True] for k, p in enumerate(periods)]
     assert r["screens"][:4] == [["S1", periods[0]["start"] + 1400], ["S2", periods[0]["start"] + 4200],
                                 ["S3", periods[0]["start"] + 8800], ["S4", periods[0]["start"] + 6600]]
+    # Every byte is accounted for. The record of an unknown type and the record whose tag is cut off are the only data
+    # that belongs to no known section; the preamble and the tail after the last period's last block are outside.
+    u = v["unread"]
+    assert (u["unrecognized"], u["unrecognized_places"], u["outside_periods"]) == (
+        made["unread"]["unrecognized"], made["unread"]["places"], made["unread"]["outside"])
+    assert u["read"] + u["period_head_rest_and_known_blocks"] + u["padding"] + u["outside_periods"] + u["unrecognized"] == made["bytes"]
+    assert u["period_head_rest_and_known_blocks"] > 10 * 980 and u["padding"] > 0 and u["read"] > 0.9 * made["bytes"]
 
 
 def test_false_markers_in_other_data_are_not_taken_for_sections(made):
@@ -78,8 +85,8 @@ def test_false_markers_in_other_data_are_not_taken_for_sections(made):
       const count=t=>out.filter(m=>m.tag===t).length,text=out.filter(m=>m.mime==='text/plain').length;
       return {period:count('period'),nmea:count(0x6f),audio:count(0x4f),screen:count('screen')-text,text};});""",
              P=made["file"])
-    # Each period has a false NMEA candidate that passes the header check (the record check rejects it later);
-    # the false period and audio markers fail the fixed header fields. Four screens a period, plus the record whose tag
+    # Each period's first block has a false NMEA candidate that passes the header check (the record check rejects it
+    # later); the false period and audio markers in the second block fail the fixed header fields. Four screens a period, plus the record whose tag
     # is cut off (rejected when the whole record is read); the tagged text records are found apart from the screens.
     assert r == {"period": 10, "nmea": 20, "audio": 10, "screen": 41, "text": len(VX.CHART_RECORDS) + 1}
 
@@ -197,10 +204,47 @@ def test_kept_index_is_reused_and_a_changed_one_is_read_again(made):
       // An index kept by an earlier version (no format mark) lacks the tagged screens and is read again.
       const older=JSON.parse(JSON.stringify(first.veeFiles[0].info)); delete older.format;
       const old=await V.indexEntries([await entry(P)],null,{hash,known:new Map([[first.veeFiles[0].path,{vee:older}]])});
+      // One without the counts of what is not read is read again too.
+      const uncounted=JSON.parse(JSON.stringify(first.veeFiles[0].info)); delete uncounted.periods[3].unread;
+      const recount=await V.indexEntries([await entry(P)],null,{hash,known:new Map([[first.veeFiles[0].path,{vee:uncounted}]])});
       return {reused:[again.vee.reused_index,reused],changed:[changed.vee.reused_index,reads>0],old:[old.vee.reused_index,old.vee.screens],
+        recount:[recount.vee.reused_index,recount.vee.unread.unrecognized===first.vee.unread.unrecognized],
         same:JSON.stringify(again.vee.alignment)===JSON.stringify(first.vee.alignment)&&JSON.stringify(again.audio.A1.map(f=>f.sha256))===JSON.stringify(first.audio.A1.map(f=>f.sha256))};});""",
              P=made["file"])
-    assert r == {"reused": [True, 0], "changed": [False, True], "old": [False, 40], "same": True}
+    assert r == {"reused": [True, 0], "changed": [False, True], "old": [False, 40], "recount": [False, True], "same": True}
+
+
+def test_bytes_between_read_sections_are_sorted_into_padding_known_blocks_and_unrecognized_data():
+    r = node("""run(async()=>{
+      const B=(...parts)=>Uint8Array.from(parts.flat()), Z=n=>Array(n).fill(0), D=(n,v=7)=>Array(n).fill(v);
+      const M3F=[0x3f,6,0xfc,0x4a,0x30,7,0xfc,0x4a], M5F=[0x5f,1,0xfc,0x4a,0x50,1,0xfc,0x4a], END=[0xef,1,0xfc,0x4a,0xe0,1,0xfc,0x4a];
+      const G=X.BLOCK_GAP, MAX=X.MAX_BLOCK, s=(b,last)=>X.sortGap(b,last);
+      return {
+        zeros:s(B(Z(50))),
+        block:s(B(Z(10),M3F,D(30),Z(5),D(3),Z(20))),
+        // A block's own zeros (shorter than BLOCK_GAP) stay inside it; a run of BLOCK_GAP zeros ends it.
+        inner:s(B(M3F,D(10),Z(G-1),D(10),Z(G),D(4))),
+        unknown:s(B(Z(3),D(40),Z(3))),
+        twoRuns:s(B(D(5),Z(G),D(6))),
+        beforeBlock:s(B(D(40),Z(2),M3F,D(2))),
+        tooLong:s(B(M5F,D(MAX+100))),
+        // Data after a 5F block's end: in the last period it is the file tail, elsewhere it belongs to no known section.
+        endLast:s(B(M5F,D(20),END,Z(4),D(9),Z(3)),true),
+        endMiddle:s(B(M5F,D(20),END,Z(4),D(9),Z(3)),false),
+        // In the last period a run of BLOCK_GAP zeros starts the tail, block or not.
+        tailLast:s(B(D(8),Z(G),D(9)),true)};});""")
+    gap = 4096
+    pad = lambda **k: {"padding": 0, "known": 0, "unknown": 0, "places": 0, "outside": 0, **k}
+    assert r["zeros"] == pad(padding=50)
+    assert r["block"] == pad(padding=30, known=8 + 30 + 5 + 3)
+    assert r["inner"] == pad(padding=gap, known=8 + 10 + gap - 1 + 10, unknown=4, places=1)
+    assert r["unknown"] == pad(padding=6, unknown=40, places=1)
+    assert r["twoRuns"] == pad(padding=gap, unknown=11, places=2)
+    assert r["beforeBlock"] == pad(padding=2, unknown=40, places=1, known=10)
+    assert r["tooLong"] == pad(known=64 * 1024, unknown=8 + 100, places=1)
+    assert r["endLast"] == pad(known=8 + 20 + 8, outside=4 + 9 + 3)
+    assert r["endMiddle"] == pad(known=8 + 20 + 8, padding=4 + 3, unknown=9, places=1)
+    assert r["tailLast"] == pad(unknown=8, places=1, outside=gap + 9)
 
 
 def test_verification_groups_adjacent_periods_and_retries_only_original_ranges(made):
