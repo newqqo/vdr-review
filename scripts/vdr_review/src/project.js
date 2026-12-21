@@ -1004,6 +1004,6 @@ async function zipEntries(entries) {
   return new Blob([...locals, ...central, end], { type: 'application/zip' });
 }
 const api = { validateImport, createProject, migrateLegacyV2, mergeProjects, saveProject, serializeProject, createRecoveryWriter, checkRepetitions,
-  MAX_PROJECT_BYTES, sha256, withChecksums, zipEntries, crc32, Sha256, createChecksums, createWavBuilder, yieldTask, createYieldPoint, sortIndexRows, encodeIndex };
+  MAX_PROJECT_BYTES, sha256, withChecksums, zipEntries, crc32, extendCrc32, Sha256, createChecksums, createWavBuilder, yieldTask, createYieldPoint, sortIndexRows, encodeIndex };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.VDRProject = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

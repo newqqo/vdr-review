@@ -15,6 +15,7 @@ function create(deps) {
   // ---- VDR 機型與軟體版本：JCY-1900 設定檔的各單元軟體日期、JRC 設備自己送出的 $PJRCL 版本句（序號不取）、FURUNO 第一個區塊的版本檔。
   const versionLines = () => {
     const conf = S.streams?.config, out = [];
+    if (S.cls.vee && conf?.veeVersions) out.push(tr('streams.veeVersions', conf.veeVersions));
     if (S.cls.furuno) { if (conf?.versions?.length) out.push(tr('streams.furunoVersions', { list: conf.versions.map((v) => v.name + ' ' + v.value).join(tr('conn.sep')) })); return out; }
     if (S.jrcConfig) out.push(S.jrcConfig.software?.length ? tr('streams.jrcSoftware', { model: S.jrcConfig.model, list: S.jrcConfig.software.map((s) => s.unit + ' ' + new Date(s.date).toISOString().slice(0, 10)).join(tr('conn.sep')) })
       : tr('streams.vdrModel', { model: S.jrcConfig.model }));
@@ -58,13 +59,25 @@ function create(deps) {
     html('streamList', () => {
       const range = (a, b) => { const x = fmtDT(a).slice(0, 19), y = fmtDT(b).slice(0, 19); return x.slice(0, 10) === y.slice(0, 10) ? x + '–' + y.slice(11) : x + '–' + y; };
       const configured = new Map((conf?.nmea || []).map(c => [c.key, c])), seen = new Set(st.nmea.map(o => String(o.port)));
+      const limit = 500;
+      const limitNote = n => n <= limit ? '' : '<p class="note">' + esc(tr('streams.firstItems', { limit, total: n })) + '</p>';
+      // One input may carry several talker variants of the same formatter.
+      // Keep the compact row, but make the infrequent types visible too.
+      const typeList = (types) => {
+        const items = types.slice(0, limit).map(([t, n]) => esc(t) + ' ' + n);
+        return items.slice(0, 10).join(' · ') + (items.length > 10
+          ? '<details><summary>' + esc(tr('streams.moreTypes', { count: items.length - 10 })) + '</summary>'
+            + items.slice(10).join(' · ') + limitNote(types.length) + '</details>' : '');
+      };
       const rows = st.nmea.map(o => {
-        const c = configured.get(String(o.port)), types = o.types.slice(0, 10).map(([t, n]) => esc(t) + ' ' + n).join(' · ') + (o.types.length > 10 ? ' …' : '');
+        const c = configured.get(String(o.port)), types = typeList(o.types);
+        const raw = S.cls.vee ? o.types.reduce((n, [t, count]) => n + (VDR.sentenceUses(t).length ? 0 : count), 0) : 0;
         const uses = o.uses.length ? o.uses.map(u => tr(u === 'datum' && o.datum?.wgs84 ? 'streams.use.datumWgs84' : 'streams.use.' + u)).join('、') : tr('streams.use.none');
         return '<tr><td>' + esc(sourceLabel(o.port)) + '</td><td>' + (c ? esc(confText(c)) : fu && conf ? '<span class="warn">' + esc(tr('streams.notConfigured')) + '</span>' : '') + '</td>'
           + '<td>' + types + (o.unrecognized ? ' · <span class="note">' + esc(tr('streams.unrecognized', { count: o.unrecognized })) + '</span>' : '') + (o.bad_checksum ? ' · <span class="warn">' + esc(tr('streams.badChecksum', { count: o.bad_checksum })) + '</span>' : '') + '</td>'
-          + '<td>' + esc(range(o.first, o.last)) + o.utc.slice(0, 3).map((u) => '<br><small class="note">' + esc(tr('streams.clock', { type: u.type, offset: fmtOffset(clockRest(u, u.median_s)),
-            low: fmtOffset(clockRest(u, u.p05_s)), high: fmtOffset(clockRest(u, u.p95_s)), count: u.n }) + (u.rollover_weeks ? tr('streams.clockRolloverShort', { weeks: u.rollover_weeks }) : '') + (u.resolution_s ? tr('streams.clockWholeSecond') : '') + (u.steps.length ? ' · ' + tr('streams.clockStepCount', { count: u.steps.length }) : '')) + '</small>').join('') + '</td><td' + (o.uses.length ? ' class="ok"' : ' class="note"') + '>' + esc(uses) + '</td></tr>';
+          + '<td>' + esc(range(o.first, o.last)) + o.utc.map((u) => '<br><small class="note">' + esc(tr('streams.clock', { type: u.type, offset: fmtOffset(clockRest(u, u.median_s)),
+            low: fmtOffset(clockRest(u, u.p05_s)), high: fmtOffset(clockRest(u, u.p95_s)), count: u.n }) + (u.rollover_weeks ? tr('streams.clockRolloverShort', { weeks: u.rollover_weeks }) : '') + (u.resolution_s ? tr('streams.clockWholeSecond') : '') + (u.steps.length ? ' · ' + tr('streams.clockStepCount', { count: u.steps.length }) : '')) + '</small>').join('') + '</td><td' + (o.uses.length ? ' class="ok"' : ' class="note"') + '>' + esc(uses)
+          + (raw ? '<br><small class="note">' + esc(tr('streams.rawOnly', { count: raw })) + '</small>' : '') + '</td></tr>';
       });
       for (const c of conf?.nmea || []) if (!seen.has(c.key)) rows.push('<tr><td>' + esc(sourceLabel(c.port ?? c.key)) + '</td><td>' + esc(confText(c)) + '</td><td colspan="3" class="note">' + esc(tr('streams.noData')) + '</td></tr>');
       // 船位大地基準不是 WGS84 或有偏移量時，地圖上的船位可能偏移，列出來提醒。
@@ -83,11 +96,23 @@ function create(deps) {
       const chartsMember = (n) => { const fs = ex?.radar.filter(f => +String(f.member).split('_')[1] === n) || [];
         return !fs.length ? null : fs.some(f => f.charts?.length) ? 'charts' : 'chartsNone'; };
       const other = new Map(), vu = S.cls.vee?.unread, { sizeText } = VDRViewUtil;
+      const layout = S.cls.vee?.structure, diagnostics = S.veeDiagnostics || [];
+      const displays = S.screens?.veeText || [];
+      const tail = layout?.trailer;
+      const policy = tail && conf?.explorer?.checksums;
+      const configuredChannels = (type, items) => (items || []).map(c =>
+        '<li>' + esc([type + ' ' + c.controller + '/' + c.input, confText(c)].filter(Boolean).join(' · ')) + '</li>').join('');
+      const logCount = key => (S.logSources || []).reduce((sum, f) => sum + (f[key] || 0), 0);
+      const restored = vu && logCount('restored_mwv_starts');
+      const extra = vu && logCount('verified_extra_checksums');
+      const skipped = vu && logCount('skipped_lines'), incomplete = vu && logCount('incomplete_tail_bytes');
       for (const path of S.cls.skipped || []) { const parts = String(path).split(/[\\/]/), k = parts.length >= 3 && /^\d{8,16}$/.test(parts[parts.length - 2]) ? parts[parts.length - 3] : (parts[parts.length - 2] || '.'); other.set(k, (other.get(k) || 0) + 1); }
       const scope = infoNote(tr('streams.scope', { range: range(st.scope[0], st.scope[1]), files: st.blocks }));
       return ''
         + '<h3>' + esc(tr('streams.audio', { count: Object.keys(CHS).length })) + '</h3><p>' + Object.keys(CHS).map(k => esc(chLabel(k, CHS[k].rate, true))).join('、') + '</p>'
         + '<h3>' + esc(tr('streams.nmea')) + '</h3>' + (rows.length ? '<table class="streams"><thead><tr><th>' + [tr('streams.col.source'), tr('streams.col.config'), tr('streams.col.sentences'), tr('streams.col.time'), tr('streams.col.use')].map(esc).join('</th><th>') + '</th></tr></thead><tbody>' + rows.join('') + '</tbody></table>' + datumWarn : '<p class="note">' + esc(tr('streams.noNmea')) + '</p>')
+        + (st.aisCoverage?.raw ? '<details><summary>' + esc(tr('streams.aisRaw', st.aisCoverage)) + '</summary><p>'
+          + esc(Object.entries(st.aisCoverage.rawTypes).map(([type, n]) => type + ' × ' + n).join(' · ')) + '</p></details>' : '')
         + (!fu && st.configError ? '<p class="warn">' + esc(tr('streams.configError', { message: errorText(st.configError) })) + '</p>' : !fu && S.jrcConfig ? '<p class="note">' + esc(tr('streams.jrcConfig', { path: S.jrcConfig.path })) + '</p>' : '')
         + (S.cls.hldb?.config?.lines.length ? '<p class="note">' + esc(tr('streams.hldbLines', { list: S.cls.hldb.config.lines.map((l) => 'Line' + l.line + ' ' + l.name).join(tr('conn.sep')) })) + '</p>' : '')
         + (S.cls.itu?.config?.audio.length ? '<p class="note">' + esc(tr('streams.ituAudio', { list: Object.keys(CHS).map((ch) => ch + ' ← '
@@ -120,7 +145,27 @@ function create(deps) {
             { label: screenLabel(first), source: [member, first.source].filter(Boolean).join('・'), count }))).join('、') + '</p>'
           + (sc.reused ? '<p class="note">' + esc(tr('streams.screensReused', { count: sc.reused, total: sc.files })) + '</p>' : '')
           + (sc.errors.length ? '<p class="warn">' + esc(tr('streams.radarErrors', { count: sc.errors.length, message: errorText(sc.errors[0].error) })) + '</p>' : '') : '')
-        + (vu ? '<h3>' + esc(tr('streams.veeUnread')) + '</h3><p' + (vu.unrecognized ? ' class="warn"' : '') + '>' + esc(tr('streams.veeUnreadLine', { known: sizeText(vu.period_head_rest_and_known_blocks),
+        + (layout ? '<p>' + esc(tr('veeDirectory', layout)) + '</p>' : '')
+        + (layout?.invalid_directories || layout?.crc_failed ? '<p class="warn">' + esc(tr('veeIntegrity', layout)) + '</p>' : '')
+        + (tail ? '<p class="' + (tail.crc_failed || tail.disagreements || tail.errors ? 'warn' : 'note') + '">' + esc(tr('veeTable', tail)) + '</p>' : '')
+        + (tail && conf?.errors ? '<p class="warn">' + esc(tr('streams.veeConfigErrors', { count: conf.errors })) + '</p>' : '')
+        + (tail && (conf?.audio?.length || conf?.image?.length) ? '<details><summary>' + esc(tr('streams.veeConfig')) + '</summary><ul>'
+          + configuredChannels('AUD', conf.audio) + configuredChannels('IMG', conf.image) + '</ul></details>' : '')
+        + (tail && conf?.explorer ? '<p class="note">' + esc(tr('streams.veeExplorer', conf.explorer)) + '</p>' : '')
+        + (policy ? '<details><summary>' + esc(tr('streams.veePolicy', policy)) + '</summary><ul>'
+          + policy.inputs.map(p => '<li>' + esc('Serial.Channel=' + p.input + ' · true=' + p.enabled + ' · false=' + p.disabled)
+            + '</li>').join('') + '</ul></details>' : '')
+        + (restored ? '<p class="note">' + esc(tr('streams.veeWind', { count: restored })) + '</p>' : '')
+        + (extra ? '<p class="note">' + esc(tr('streams.veeExtra', { count: extra })) + '</p>' : '')
+        + (skipped || incomplete ? '<p class="note">' + esc(tr('streams.veePartial', { skipped, incomplete })) + '</p>' : '')
+        + (diagnostics.length ? '<details><summary>' + esc(tr('streams.veeDiagnostics', { count: diagnostics.length })) + '</summary><ul>'
+          + diagnostics.slice(0, limit).map(d => '<li>' + esc(fmtDT(d.t) + ' · ' + d.text) + '</li>').join('') + '</ul>' + limitNote(diagnostics.length) + '</details>' : '')
+        + (displays.length ? '<details><summary>' + esc(tr('streams.veeDisplays', { count: displays.length })) + '</summary>'
+          + '<p class="note">' + esc(tr('streams.veeTags')) + '</p>'
+          + displays.slice(0, limit).map(r => '<details><summary>' + esc([r.unit, r.source, fmtDT(r.at)].filter(Boolean).join(' · '))
+            + '</summary><ul>' + Object.entries({ ...r.ndp, ...r.details }).map(([k, v]) =>
+              '<li><code>' + esc(k) + '</code> = ' + esc(v) + '</li>').join('') + '</ul></details>').join('') + limitNote(displays.length) + '</details>' : '')
+        + (vu ? '<h3>' + esc(tr(layout ? 'streams.veeCoverage' : 'streams.veeUnread')) + '</h3><p' + (vu.unrecognized ? ' class="warn"' : '') + '>' + esc(tr(layout ? 'streams.veeCoverageLine' : 'streams.veeUnreadLine', { known: sizeText(vu.period_head_rest_and_known_blocks),
             padding: sizeText(vu.padding), outside: sizeText(vu.outside_periods), unrecognized: sizeText(vu.unrecognized), places: vu.unrecognized_places,
             read: sizeText(vu.read), share: (100 * vu.read / S.cls.vee.bytes).toFixed(1) + '%' })) + '</p>' : '')
         + (other.size ? '<h3>' + esc(tr('streams.otherFiles')) + '</h3><p>' + [...other].sort((a, b) => b[1] - a[1]).slice(0, 20).map(([k, n]) => esc(tr('streams.otherFolder', { folder: k, count: n }))).join('、') + '</p>'
@@ -152,3 +197,4 @@ function create(deps) {
 }
 return { create };
 })();
+if (typeof module !== 'undefined' && module.exports) module.exports = VDRStreamsView;

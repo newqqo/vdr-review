@@ -91,8 +91,13 @@ def fixtures(folder: Path, cases: list[str]) -> None:
         import vee_fixture as vee
 
         # Repeat a ten-period group, including false section markers, damaged
-        # audio and two screens per period. Shift both clocks in each header.
+        # audio and two plain plus two tagged screens per period. Shift both clocks in each header.
         made = vee.make_export(folder)
+        # Exercise the independent LongTerm directory, slot wrap, table and
+        # settings in the same built page as the legacy indexing benchmark.
+        with (folder / "longterm.vee").open("xb") as output:
+            periods = [vee.sector_period(made, k, display=True) for k in range(11)]
+            output.write(vee.sector_file(periods, "policies"))
         data = Path(made["file"]).read_bytes()
         group = bytearray(data[512:])
         starts = [group.index(vee.period_header(k)) for k in range(vee.PERIODS)]

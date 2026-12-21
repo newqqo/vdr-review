@@ -1,22 +1,23 @@
 // Danelec VDR 的下載檔（.vee，VDR Explorer 讀取的單一檔）。格式依實例推定，不是原廠文件；不符就停止或略過該段並計數，不猜測。
-// 整檔是一連串區段，每段以 4 bytes 標記開頭（小端 0x4AFC01xy；兩份實例相同），每 15 秒一個「時段」：
-//   時段頭（標記 F0 4D FC 4A 接 00 30 FC 4A，實例 1028 bytes）：+24 起 u32 Unix 秒、u32 微秒＝時段開始的 VDR 系統時間（+32 起另一組時間多半晚 45 秒，不用）。
+// LongTerm 的 512 bytes 時段頭有八個區段的目錄（vee_directory.js），每段另包內層記錄。
+// 其他版型沿用掃描內層標記的方式。每 15 秒一個「時段」：
+//   時段頭（標記 F0 4D FC 4A 接 00 30 FC 4A）：+24 起 u32 Unix 秒、u32 微秒＝時段開始的 VDR 系統時間（+32 起另一組時間多半晚 45 秒，不用）。
 //     其後是該時段的畫面，每張一個 32 bytes 頭（u16 時段內 0.1 秒、u16 36、u32 含填充的長度、u32 畫面編號、u32 類型、u32 0、u32 頭後長度、
 //     u32 標記長度、u32 結尾），分兩種：
 //       不附標記：類型 13、標記長度 0、結尾 FF FF FF FF，頭後直接是 PNG（實例 1360×1024、8 位元調色盤；一份 2 個畫面、一份 3 個）。
 //       附標記：類型 3（JPEG）或 13（PNG）、結尾 0，頭後先是 VDRI/1.0 文字標記（JSON：Source、Location、Active、Time、Time-ms 等，
 //       以 "} 加換行結尾），再接圖；頭後長度＝標記長度＋圖長。實例的 ECDIS 畫面都是這種；三份實例中一份的畫面全是這種。
 //       Time 和錄音、NMEA 同一個 VDR 系統時鐘；畫面常寫進下一個時段，所以可能比「時段開始＋0.1 秒」早到 15 秒。
-//       類型 16 的記錄同樣附標記（Source 指出是哪台 ECDIS），內容是文字：使用中海圖（identifier=VDRI、chart.chart<i>、.edition、.update，
-//       有的另有 issuer、comment），實例約每 10 分鐘與換圖時各寫一筆；雷達也有這種記錄，但沒有海圖。
+//       類型 16 的記錄同樣附標記。雷達與 ECDIS 皆可能提供使用中海圖（identifier=VDRI、chart.chart<i>、.edition、.update）、
+//       issuer、comment、顯示設定及警報門檻。附的計數器與 Delay 不用來代替 Time。
 //       每張畫面取同一 Source、畫面時間當下或之前最近的一筆。
 //   NMEA 段（標記 0x6F）：24 bytes 頭（+12 u32 內容長度、+16 u32 0、+20 u32 筆數），每筆 u8 輸入、u8 本筆長度（含 4 bytes 頭）、u16 時段內 0.1 秒
-//     （0–149，遞增），其後是該輸入收到的原始位元組；同一輸入的句子可能跨筆、跨時段接續。
+//     （0–149，同一輸入不遞減，不同輸入可差一格），其後是該輸入收到的原始位元組；同一輸入的句子可能跨筆、跨時段接續。
 //   錄音段（標記 0x4F）：20 bytes 頭（+4、+8 u32 0，+12 u32 內容長度，+16 u32 5），每筆 21 bytes 頭（u32、u16 時段內 0.1 秒、u16 21、u32 內容長度、u8 聲道數、
 //     3 bytes 聲道編號（每聲道 4 位元，低位在先）、u8、u32 時間（0.01 秒，自由計數，不是日期））加 聲道數×9 個 MPEG-2 Layer III 音框
 //     （實例 16 kHz 單聲道 24 kbit/s，每框 108 bytes、576 樣本），音框依聲道輪流排列（第 j 框屬第 j mod 聲道數 個）。一筆約 0.324 秒，
 //     每時段約 46 筆。各聲道是一條連續的串流切成時段。
-//   時段頭實例長 1028 bytes，只用前 48 bytes。畫面記錄之後補 0。另有三種區塊不讀，各以 8 bytes 標記開頭（實例每時段各一個）：
+//   無可用目錄時，時段開頭 1028 bytes 只用前 48 bytes。畫面記錄之後補 0。另有三種區塊不讀，各以 8 bytes 標記開頭：
 //     3F 06 FC 4A 30 07 FC 4A（畫面之後、NMEA 之前，實例固定 1000 bytes）、7F 01 FC 4A 70 01 FC 4A（NMEA 之後，約 0.5–1 KB）、
 //     5F 01 FC 4A 50 01 FC 4A（錄音之後，約 6–13 KB，內含一串子段，有的是 VDR 自己的狀態句等文字，以 EF 01 FC 4A E0 01 FC 4A 結束，時段到此為止）。
 //   第一個時段之前與最後一個時段之後還有不屬於任何時段的區域（實例一份檔頭約 8 MiB、另兩份檔尾約 8–9 MiB，大多是 0）。
@@ -29,6 +30,7 @@
 (function (root) {
 'use strict';
 const I18N = typeof module !== 'undefined' && module.exports ? require('./i18n_core.js') : root.VDRI18n;
+const Dir = typeof module !== 'undefined' && module.exports ? require('./vee_directory.js') : root.VDRVeeDirectory;
 const ui = (key, params) => I18N.t('core.' + key, params);
 function coreError(key, params = {}) {
   const error = new Error(ui(key, params));
@@ -52,8 +54,8 @@ const TAG_NMEA = 0x6f, TAG_AUDIO = 0x4f;
 const MAX_SECTION = 8 * 1024 * 1024, MAX_IMAGE = 32 * 1024 * 1024, MAX_META = 4096, MAX_TEXT = 65536;
 // 畫面時間（標記的 Time）離 VDR 收到時間超過這麼多就不用，改以收到時間顯示。
 const MAX_SCREEN_GAP_MS = 60000;
-// 已存索引的格式：舊格式沒有附標記的畫面或沒讀部分的計數，不沿用。
-const INDEX_FORMAT = 4;
+// 舊索引可能在不同輸入交錯時誤判 NMEA 損壞，必須重建。
+const INDEX_FORMAT = 8;
 // 不讀的已知區塊：標記的第 0、1、4、5 個位元組（第 2、3 與 6、7 個是 FC 4A）。END_MARK 是 5F 區塊（時段最後一段）的結尾。
 const BLOCK_MARKS = [[0x3f, 0x06, 0x30, 0x07], [0x7f, 0x01, 0x70, 0x01], [0x5f, 0x01, 0x50, 0x01]], END_MARK = [0xef, 0x01, 0xe0, 0x01];
 // 已知區塊從標記起最多算這麼多非 0 內容（實例最大約 13 KB），超出的算認不得。一段資料遇到連續這麼多個 0 就算結束（實例區塊內最長約 2 KB）。
@@ -100,13 +102,17 @@ function screenHeadAt(b, o) {
 const sectionHeadOk = (b, o, tag) => b[o] === tag && b[o + 1] === 1 && b[o + 2] === 0xfc && b[o + 3] === 0x4a && u32(b, o + 12) > 0 && u32(b, o + 12) <= MAX_SECTION
   && (tag === TAG_AUDIO ? u32(b, o + 4) === 0 && u32(b, o + 8) === 0 && u32(b, o + 16) === 5 : u32(b, o + 16) === 0);
 const periodHeadOk = (b, o) => u32(b, o) === 0x4afc4df0 && u32(b, o + 4) === 0x4afc3000;
-function scanChunk(b, base, limit, out) {
+function scanChunk(b, base, limit, out, fileSize) {
   for (let i = b.indexOf(0x4a, 3); i >= 0 && i - 3 < limit; i = b.indexOf(0x4a, i + 1)) {
     if (b[i - 1] !== 0xfc) continue;
     const o = i - 3;
     if (o + 24 > b.length) continue;
     if (b[o + 1] === 0x01 && (b[o] === TAG_NMEA || b[o] === TAG_AUDIO)) { if (sectionHeadOk(b, o, b[o])) out.push({ at: base + o, tag: b[o] }); }
-    else if (periodHeadOk(b, o)) out.push({ at: base + o, tag: 'period' });
+    else if (periodHeadOk(b, o)) {
+      const at = base + o, marker = { at, tag: 'period' };
+      if (fileSize != null) marker.dir = Dir.directory(b.subarray(o, o + Dir.SECTOR), fileSize - at);
+      out.push(marker);
+    }
   }
   // 頭後第一個位元組：0x89 是 PNG（不附標記），0x7B「{」是標記開頭。兩種頭的條件互斥，同一位置不會算兩次。
   for (const first of [0x89, 0x7b]) {
@@ -117,6 +123,12 @@ function scanChunk(b, base, limit, out) {
   }
 }
 const sliceBytes = async (file, a, z) => new Uint8Array(await file.slice(a, z).arrayBuffer());
+async function verifiedBytes(f, digest) {
+  const buf = await f.file.arrayBuffer();
+  if (!f.sha256 || await digest(buf) !== f.sha256) throw coreError('stream.hashMismatch', { path: f.path });
+  return new Uint8Array(buf);
+}
+const readInventory = (files, digest) => Dir.inventory(files, f => verifiedBytes(f, digest));
 
 const markAt = (b, i, m) => i + 8 <= b.length && b[i + 2] === 0xfc && b[i + 3] === 0x4a && b[i + 6] === 0xfc && b[i + 7] === 0x4a
   && b[i] === m[0] && b[i + 1] === m[1] && b[i + 4] === m[2] && b[i + 5] === m[3];
@@ -204,27 +216,52 @@ function channelFrames(b, id, path = '') {
   return { bytes: out, frames: s.frames, frameSize: s.frameSize, rate: s.rate };
 }
 
-// NMEA 段：每筆 u8 輸入、u8 長度、u16 時段內 0.1 秒（不遞減）。不合的筆之後不讀（計數）。
+// NMEA 段：每筆 u8 輸入、u8 長度、u16 時段內 0.1 秒。不同輸入交錯時會落後一格。
+// 同一輸入仍須依序。用全段至今的最大值限制落差，不能連續倒退。保留寫入順序接續句子。
 function parseNmeaSection(b, path = '') {
   if (b.length < NMEA_HEAD || !sectionHeadOk(b, 0, TAG_NMEA) || u32(b, 12) !== b.length - NMEA_HEAD) throw coreError('vee.nmea', { path });
-  const out = [];
-  let o = NMEA_HEAD, last = 0, broken = false;
+  const out = [], last = new Uint8Array(256);
+  let o = NMEA_HEAD, high = 0, inversions = 0;
   while (o + 4 <= b.length) {
     const port = b[o], len = b[o + 1], ds = u16(b, o + 2);
-    if (len < 4 || o + len > b.length || ds > 149 || ds < last) { broken = true; break; }
+    if (len < 4 || o + len > b.length || ds > 149 || ds < last[port] || ds + 1 < high) break;
+    if (out.length && ds < out[out.length - 1].ds) inversions++;
     out.push({ port, ds, bytes: b.subarray(o + 4, o + len) });
-    last = ds; o += len;
+    last[port] = ds; high = Math.max(high, ds); o += len;
   }
-  out.declared = u32(b, 20); out.broken = broken || o !== b.length || out.length !== out.declared;
+  out.declared = u32(b, 20); out.broken = o !== b.length || out.length !== out.declared;
+  out.inversions = inversions;
   return out;
+}
+function xorRange(line, start, end) {
+  let check = 0;
+  for (let i = start; i < end; i++) check ^= line.charCodeAt(i);
+  return check;
+}
+// 有的風向風速輸入每句都缺起始符。只接受完整 MWV 欄位、明確的檢查碼且 XOR 吻合。
+// 補的 $ 只供解讀，原始句子檢視仍顯示收到的內容。
+function bareWind(line) {
+  const m = /^[A-OQ-Z][A-Z]MWV,(\d{1,3}(?:\.\d+)?),[RT],(\d{1,3}(?:\.\d+)?),[KMNS],[AV]\*[0-9a-fA-F]{2}$/.exec(line);
+  if (!m || +m[1] > 360 || +m[2] > 500) return false;
+  return xorRange(line, 0, line.length - 3) === parseInt(line.slice(-2), 16);
+}
+// 一些 ETL 的 CR LF 後另有一行檢查碼。第二個 XOR 包括第一個 *hh 與 CR LF，仍不含起始符。
+function extraCheck(prev, line) {
+  if (!prev || !/^\*[0-9a-fA-F]{2}$/.test(line)) return false;
+  const s = prev.s;
+  return /^\$[A-Z]{2}ETL,[^*]*\*[0-9a-fA-F]{2}$/.test(s) &&
+    xorRange(s, 1, s.length - 3) === parseInt(s.slice(-2), 16) &&
+    (xorRange(s, 1, s.length) ^ 13 ^ 10) === parseInt(line.slice(1), 16);
 }
 // 一個時段的 NMEA：句子以 CR LF 結尾；跨筆的句子用結尾那一筆的時間；跨時段的開頭取自前一時段（prev，同樣核對過雜湊的位元組）。
 // 接不上開頭的殘句（沒有 prev 時各輸入的第一行）不合句子格式，和其他看不懂的行一樣略過並計數。
 function parseLog(bytes, start, path = '', prev = null) {
-  const carry = new Map(), out = [];
-  let skipped = 0;
+  if (u32(bytes, 0) === 0x4afc01bf) return parseNetwork(bytes, start, path);
+  const carry = new Map(), telegraphs = new Map(), out = [];
+  let skipped = 0, restoredStarts = 0, extraChecks = 0;
   if (prev) {
-    for (const r of parseNmeaSection(prev, path)) carry.set(r.port, (carry.get(r.port) || '') + latin1(r.bytes));
+    const earlier = parseNmeaSection(prev, path);
+    if (!earlier.broken) for (const r of earlier) carry.set(r.port, (carry.get(r.port) || '') + latin1(r.bytes));
     for (const [port, text] of carry) { const i = text.lastIndexOf('\n'); carry.set(port, i >= 0 ? text.slice(i + 1) : text.length < 200 ? text : ''); }
   }
   const recs = parseNmeaSection(bytes, path);
@@ -233,15 +270,86 @@ function parseLog(bytes, start, path = '', prev = null) {
     carry.set(r.port, lines.pop());
     for (const raw of lines) {
       const line = raw.replace(/\r$/, '');
+      const prior = telegraphs.get(r.port);
+      if (prior) {
+        telegraphs.delete(r.port);
+        if (raw.endsWith('\r') && extraCheck(prior, line)) {
+          prior.raw = prior.s + '\r\n' + line;
+          extraChecks++; continue;
+        }
+      }
       if (!line) continue;
-      if (!/^[$!][^\x00-\x1f\x7f]{5,}$/.test(line)) { skipped++; continue; }
-      out.push({ t: start + r.ds * 100, port: 'c' + r.port, s: line });
+      const t = start + r.ds * 100, port = 'c' + r.port;
+      if (/^[$!][^\x00-\x1f\x7f]{5,}$/.test(line)) {
+        const row = { t, port, s: line };
+        if (line.startsWith('ETL,', 3) && raw.endsWith('\r')) telegraphs.set(r.port, row);
+        out.push(row);
+      }
+      else if (bareWind(line)) { out.push({ t, port, s: '$' + line, raw: line }); restoredStarts++; }
+      else skipped++;
     }
   }
+  if (recs.inversions) out.sort((a, b) => a.t - b.t);
+  out.restoredStarts = restoredStarts;
+  out.extraChecks = extraChecks;
+  out.pendingBytes = 0;
+  for (const tail of carry.values()) out.pendingBytes += tail.length;
   out.skipped = skipped + (recs.broken ? 1 : 0);
   out.broken = recs.broken;
   out.path = path;
   out.blocks = recs.length;
+  return out;
+}
+
+// Both slices contribute to a joined line. Check each against its own
+// indexed digest and put only provenance and counts in the receipt.
+async function readLog(f, digest) {
+  const bytes = await verifiedBytes(f, digest);
+  const prev = !f.member && f.prev ? await verifiedBytes(f.prev, digest) : null;
+  const r = parseLog(bytes, f.start, f.path, prev);
+  return { r, source: { file: f.path, bytes: bytes.length, sha256: f.sha256, skipped_lines: r.skipped,
+    ...(f.member ? { member: f.member } : {}),
+    ...(r.extraChecks ? { verified_extra_checksums: r.extraChecks } : {}),
+    ...(f.endOfRun && r.pendingBytes ? { incomplete_tail_bytes: r.pendingBytes } : {}),
+    ...(r.restoredStarts ? { restored_mwv_starts: r.restoredStarts } : {}), continued_from: prev ? f.prev.path : null } };
+}
+
+// 01BF 段，已確認的單一網路輸入群組。外層 24 bytes，群組頭 16 bytes，
+// 每筆 u8 輸入、u8 時段內 0.1 秒、u16 含頭長度，再接一整句（含 CR LF）。
+function parseNetwork(b, start, path = '') {
+  const bad = () => { throw coreError('vee.nmea', { path }); };
+  if (b.length < 40 || b.length > MAX_SECTION || u32(b, 0) !== 0x4afc01bf || u32(b, 12) !== b.length - 24 ||
+      u32(b, 16) !== 1 || u32(b, 20) !== 1 || u32(b, 24) || u16(b, 28) || u16(b, 30) !== 16 || u32(b, 32) !== b.length - 40) bad();
+  const out = [], count = u32(b, 36);
+  let o = 40, skipped = 0;
+  for (let i = 0; i < count; i++) {
+    const port = b[o], ds = b[o + 1], len = u16(b, o + 2);
+    if (o + 4 > b.length || len < 6 || o + len > b.length || ds > 149) bad();
+    const line = latin1(b.subarray(o + 4, o + len));
+    if (!/^[$!][\x20-\x7e]{5,}\r\n$/.test(line)) skipped++;
+    else out.push({ t: start + ds * 100, port: 'd' + port, s: line.slice(0, -2) });
+    o += len;
+  }
+  if (o !== b.length) bad();
+  out.skipped = skipped; out.broken = false; out.path = path; out.blocks = count;
+  return out;
+}
+
+// 806F 段的診斷訊息是文字，沒有 NMEA 起始符或 CR LF。保留其獨立來源與接收時刻。
+function parseDiagnostics(b, start, path = '') {
+  const bad = () => { throw coreError('vee.diagnostic', { path }); };
+  if (b.length < 20 || b.length > MAX_SECTION || u32(b, 0) !== 0x4afc806f || u32(b, 12) !== b.length - 20) bad();
+  const out = [], count = u32(b, 16);
+  let o = 20;
+  for (let i = 0; i < count; i++) {
+    const port = b[o], len = b[o + 1], ds = u16(b, o + 2);
+    if (o + 4 > b.length || len < 5 || o + len > b.length || ds > 149) bad();
+    const text = latin1(b.subarray(o + 4, o + len));
+    if (!/^[\x20-\x7e]+$/.test(text)) bad();
+    out.push({ t: start + ds * 100, port, text });
+    o += len;
+  }
+  if (o !== b.length) bad();
   return out;
 }
 
@@ -266,6 +374,22 @@ function markClock(mark, time) {
   const t = markTime(markText(mark.Time), markText(mark['Time-ms']));
   return t !== null && Number.isFinite(time) && Math.abs(time - t) <= MAX_SCREEN_GAP_MS ? t : null;
 }
+// These are recorder fields. Neither a UTC epoch for the counter nor a
+// unit for Delay is established. Never turn either into a playback offset.
+function displayTags(mark) {
+  const tags = {};
+  for (const key of ['ndp_image_timestamp', 'Delay', 'ndp_image_type', 'ndp_recompression_level']) {
+    const value = mark[key];
+    if (typeof value === 'string' && /^\d{1,16}(?:\.\d{1,9})?$/.test(value)) tags[key] = value;
+  }
+  const mime = markText(mark.ndp_type_name), version = markText(mark.ndp_status_text_version);
+  if (/^(?:image\/(?:png|jpeg)|text\/plain)$/.test(mime)) tags.ndp_type_name = mime;
+  if (/^[A-Za-z]{1,16}\/\d{1,3}\.\d{1,3}$/.test(version)) tags.ndp_status_text_version = version;
+  return Object.keys(tags).length ? tags : null;
+}
+// Display fields only, including presentation keys with a slash. Retain units
+// and formatting, without interpreting display thresholds as live readings.
+const DISPLAY_FIELD = /^(?:identifier\.version|software\.application\d{1,3}(?:\.version)?|chart\.chart\d{1,3}(?:\.(?:edition|update|issuer|comment))?|ownship\.(?:safety_contour|safety_depth|shallow_contour|deep_contour)|presentation\.lat\/lon_grid|alarm\.(?:(?:ais|arpa)\.t?cpa|arpa\.lost_target_alarm_range))$/;
 // 畫面：檢查頭、附的標記（必須是 JSON 物件）與圖（PNG 看 IHDR，JPEG 看 SOF 且以 EOI 結尾）。
 // time＝建索引時的時段開始＋0.1 秒（VDR 收到時間）；標記有 Time 且離收到時間不遠時，以它為畫面時間。
 function parseScreen(bytes, path, time) {
@@ -290,6 +414,7 @@ function parseScreen(bytes, path, time) {
     const mark = readMark(bytes, h, bad);
     out.source = markText(mark.Source); out.location = markText(mark.Location); out.active = markText(mark.Active).toLowerCase();
     out.time = markClock(mark, time);
+    out.ndp = displayTags(mark);
   }
   return out;
 }
@@ -300,9 +425,12 @@ function parseText(bytes, path, time) {
   const h = screenHeadAt(bytes, 0);
   if (!h || h.mime !== TEXT || bytes.length !== SCREEN_HEAD + h.len) bad(0);
   const mark = readMark(bytes, h, bad), furuno = typeof module !== 'undefined' && module.exports ? require('./furuno.js') : root.VDRFuruno;
-  const clock = markClock(mark, time);
+  const clock = markClock(mark, time), details = {};
+  const charts = furuno.chartList(latin1(bytes.subarray(SCREEN_HEAD + h.meta)), (key, value) => {
+    if (DISPLAY_FIELD.test(key)) details[key] = value;
+  });
   return { recv: time, at: clock ?? time, unit: 'S' + (h.unit + 1), source: markText(mark.Source),
-    charts: furuno.chartList(latin1(bytes.subarray(SCREEN_HEAD + h.meta))) };
+    ndp: displayTags(mark), charts, details };
 }
 // 每張畫面取同一 Source、在畫面時間當下或之前最近的一筆海圖記錄（約每 10 分鐘與換圖時寫，之前最近那筆就是當時的海圖）。
 function chartsAt(records, source, time) {
@@ -311,9 +439,7 @@ function chartsAt(records, source, time) {
   return best ? best.charts : [];
 }
 async function screenImage(frame, digest) {
-  const buffer = await frame.file.arrayBuffer();
-  if ((await digest(buffer)) !== frame.sha256) throw coreError('stream.hashMismatch', { path: frame.path });
-  const bytes = new Uint8Array(buffer), r = parseScreen(bytes, frame.path, frame.recv);
+  const bytes = await verifiedBytes(frame, digest), r = parseScreen(bytes, frame.path, frame.recv);
   if (r.image.length !== frame.image.length) throw coreError('stream.indexMismatch');
   return new Blob([bytes.subarray(r.image.offset, r.image.offset + r.image.length)], { type: r.mime });
 }
@@ -350,13 +476,60 @@ function validKnown(v, size) {
   if (!x || x.format !== INDEX_FORMAT || x.size !== size || !Array.isArray(x.periods) || !Array.isArray(x.markers)) return false;
   const span = (a, z) => Number.isSafeInteger(a) && Number.isSafeInteger(z) && a >= 0 && z > a && z <= size;
   const count = (v) => Number.isSafeInteger(v) && v >= 0 && v <= size;
-  return x.periods.every(p => (p.t === null || Number.isFinite(p.t)) && span(p.at, p.at + PERIOD_HEAD) && Number.isInteger(p.badSections)
-    && p.unread && ['padding', 'known', 'unknown', 'places', 'outside'].every(k => count(p.unread[k]))
-    && (p.nmea == null || span(p.nmea.at, p.nmea.end) && HEX64.test(p.nmea.sha256))
-    && (p.audio == null || span(p.audio.at, p.audio.end) && HEX64.test(p.audio.sha256) && Number.isSafeInteger(p.audio.frames) && p.audio.frames > 0
-      && Number.isInteger(p.audio.firstDs) && Array.isArray(p.audio.ids) && Number.isInteger(p.audio.frameSize) && Number.isInteger(p.audio.rate) && Number.isInteger(p.audio.spf))
-    && ['screens', 'texts'].every(kind => Array.isArray(p[kind]) && p[kind].every(s => span(s.at, s.end) && HEX64.test(s.sha256) && Number.isInteger(s.ds)
-      && Number.isInteger(s.unit) && Number.isInteger(s.len) && Number.isInteger(s.meta) && s.meta >= 0 && s.meta < s.len && s.end === s.at + SCREEN_HEAD + s.len)));
+  const hasDigest = s => typeof s.sha256 === 'string' && HEX64.test(s.sha256);
+  if (!Object.hasOwn(x, 'trailer') || x.markers.length !== 2 || !x.markers.every(count)) return false;
+  if (x.trailer !== null) {
+    const { files, info } = x.trailer || {}, last = x.periods[x.periods.length - 1]?.layout?.end;
+    if (!info || !['index_entries', 'disagreements', 'crc_checked', 'crc_failed', 'errors'].every(k => count(info[k])) ||
+        info.crc_failed > info.crc_checked || info.disagreements > info.index_entries ||
+        !files || Array.isArray(files) || typeof files !== 'object' || !Object.entries(files).every(([kind, s]) =>
+          ['recorder', 'explorer'].includes(kind) && s && span(s.at, s.end) && s.at >= last && s.at % Dir.SECTOR === 0 &&
+          s.end <= size - Dir.SECTOR && s.end - s.at <= MAX_SECTION && s.end - s.at > Dir.SECTOR && hasDigest(s))) return false;
+    const { recorder, explorer } = files;
+    if (recorder && explorer && recorder.at < explorer.end && explorer.at < recorder.end) return false;
+  }
+  return x.periods.every((p, i) => {
+    const hi = x.periods[i + 1]?.at ?? size;
+    if (!p || !span(p.at, hi) || p.at + PERIOD_HEAD > hi || !count(p.badSections) ||
+        !(p.t === null || Number.isFinite(p.t) && p.t >= 946684800000 && p.t < 4102444801000)) return false;
+    const { layout, unread: u, audio: a, nmea: n } = p;
+    if (!u || !['padding', 'known', 'unknown', 'places', 'outside'].every(k => count(u[k]))) return false;
+    if (layout != null && (!span(p.at, layout.end) || layout.end > hi || layout.end - p.at > Dir.MAX_PERIOD ||
+        (layout.end - p.at) % Dir.SECTOR || !count(layout.crcChecked) || layout.crcChecked < 1 || layout.crcChecked > 8 ||
+        !count(layout.crcFailed) || layout.crcFailed >= layout.crcChecked)) return false;
+    const head = layout ? Dir.SECTOR : PERIOD_HEAD, end = layout?.end ?? hi, slices = [];
+    const part = (s, limit) => {
+      if (!s || !span(s.at, s.end) || s.at < p.at + head || s.end > end || s.end - s.at > limit || !hasDigest(s)) return false;
+      slices.push(s);
+      return true;
+    };
+    for (const kind of ['network', 'diagnostic']) {
+      const s = p[kind];
+      if (layout && !Object.hasOwn(p, kind)) return false;
+      if (s != null && (!layout || !part(s, MAX_SECTION) || !count(s.records) ||
+          (kind === 'network' ? !count(s.skipped) || 40 + 6 * (s.records + s.skipped) > s.end - s.at
+            : 20 + 5 * s.records > s.end - s.at))) return false;
+    }
+    if (n != null && (!part(n, MAX_SECTION + NMEA_HEAD) || typeof n.broken !== 'boolean' ||
+        !count(n.records) || !count(n.inversions) || n.inversions > n.records || NMEA_HEAD + n.records * 4 > n.end - n.at)) return false;
+    if (a != null && (!part(a, MAX_SECTION + AUDIO_HEAD) || typeof a.broken !== 'boolean' ||
+        !count(a.records) || !a.records || a.frames !== FRAMES_PER_CHANNEL * a.records ||
+        !count(a.firstDs) || a.firstDs > 149 || !Array.isArray(a.ids) || !a.ids.length || a.ids.length > 6 ||
+        new Set(a.ids).size !== a.ids.length || !a.ids.every(id => count(id) && id <= 15) ||
+        ![a.frameSize, a.rate, a.spf].every(v => Number.isSafeInteger(v) && v > 0 && v <= 48000) ||
+        AUDIO_HEAD + a.records * RECORD_HEAD + a.frames * a.frameSize * a.ids.length > a.end - a.at)) return false;
+    for (const kind of ['screens', 'texts']) {
+      if (!Array.isArray(p[kind])) return false;
+      for (const s of p[kind]) if (!part(s, SCREEN_HEAD + MAX_META + (kind === 'texts' ? MAX_TEXT : MAX_IMAGE)) ||
+          !count(s.ds) || s.ds > 149 || !count(s.unit) || s.unit > 15 || !count(s.len) || !count(s.meta) ||
+          s.meta > MAX_META || s.meta >= s.len || s.end !== s.at + SCREEN_HEAD + s.len) return false;
+    }
+    slices.sort((a, b) => a.at - b.at);
+    if (slices.some((s, j) => j && s.at < slices[j - 1].end)) return false;
+    // Missing entries must not silently disappear from a kept directory.
+    return !layout || head + slices.reduce((bytes, s) => bytes + s.end - s.at, 0) +
+      u.known + u.padding + u.unknown + u.outside === hi - p.at;
+  });
 }
 
 // The verification pass visits nearby headers and sections from a few
@@ -381,8 +554,8 @@ async function readIndex(e, onProgress, options) {
   const file = e.file, size = e.size ?? file.size, markers = [];
   const chunks = Math.ceil(size / CHUNK);
   for (let k = 0; k < chunks; k++) {
-    const a = k * CHUNK, b = await sliceBytes(file, a, Math.min(size, a + CHUNK + 64));
-    scanChunk(b, a, Math.min(CHUNK, size - a), markers);
+    const a = k * CHUNK, b = await sliceBytes(file, a, Math.min(size, a + CHUNK + Dir.SECTOR));
+    scanChunk(b, a, Math.min(CHUNK, size - a), markers, size);
     onProgress?.(k + 1, chunks * 2);
   }
   markers.sort((x, y) => x.at - y.at);
@@ -390,7 +563,14 @@ async function readIndex(e, onProgress, options) {
   const periods = [];
   let cur = null, orphan = 0;
   for (const m of markers) {
-    if (m.tag === 'period') { cur = { at: m.at, nmea: [], audio: [], screens: [], texts: [] }; periods.push(cur); continue; }
+    // A validated directory covers the entire period, including any marker-like
+    // bytes embedded in its images. Keep the scanner for other layouts.
+    if (cur?.dir?.size && m.at < cur.at + cur.dir.size) continue;
+    if (m.tag === 'period') {
+      cur = { at: m.at, dir: m.dir, nmea: [], audio: [], screens: [], texts: [] };
+      periods.push(cur); continue;
+    }
+    if (cur?.dir?.size) continue;
     if (!cur) { orphan++; continue; }
     if (m.tag === 'screen') cur[m.mime === TEXT ? 'texts' : 'screens'].push({ at: m.at, end: m.at + SCREEN_HEAD + m.len, ds: m.ds, unit: m.unit, len: m.len, meta: m.meta });
     else cur[m.tag === TAG_NMEA ? 'nmea' : 'audio'].push(m.at);
@@ -409,7 +589,30 @@ async function readIndex(e, onProgress, options) {
       }
       nextReader = sectionReader(file, p.at, until);
     }
-    const read = nextReader;
+    const hi = periods[i + 1]?.at ?? size, last = i + 1 === periods.length;
+    let read = nextReader;
+    if (p.dir?.size) {
+      const end = p.at + p.dir.size, bytes = new Uint8Array(await read(p.at, end));
+      if (bytes.length !== p.dir.size) throw coreError('vee.read', { path: e.path });
+      const d = Dir.sections(bytes, p.at, p.dir, screenHeadAt);
+      p.layout = { end, crcChecked: d.crcChecked, crcFailed: d.crcFailed };
+      p.badSections = d.bad; p.unread = d.unread;
+      p.screens = d.screens; p.texts = d.texts; p.nmea = d.nmea; p.audio = d.audio;
+      // Reuse the bounded buffer for exact-slice parsing and SHA-256.
+      read = async (a, z) => bytes.buffer.slice(a - p.at, z - p.at);
+      for (const [kind, parse] of [['network', parseNetwork], ['diagnostic', parseDiagnostics]]) {
+        const s = d[kind];
+        if (!s) continue;
+        const buf = await read(s.at, s.end);
+        let rows;
+        try { rows = parse(new Uint8Array(buf), 0); }
+        catch (err) {
+          if (!err.i18nKey?.startsWith('core.vee.')) throw err;
+          p.badSections++; p.unread.unknown += s.end - s.at; p.unread.places++; continue;
+        }
+        p[kind] = { ...s, records: rows.length, ...(kind === 'network' ? { skipped: rows.skipped } : {}), sha256: await hash(buf) };
+      }
+    }
     p.t = periodTime(new Uint8Array(await read(p.at, p.at + PERIOD_HEAD)));
     // 每種區段依序試各候選：第一個整段解得通的就用；都只解得一部分就用第一個（只讀到損壞處，計數）；都不行就計為損壞。
     for (const kind of ['nmea', 'audio']) {
@@ -417,11 +620,11 @@ async function readIndex(e, onProgress, options) {
       let best = null;
       for (const at of cands) {
         const head = new Uint8Array(await read(at, at + 16)), end = at + (kind === 'nmea' ? NMEA_HEAD : AUDIO_HEAD) + u32(head, 12);
-        if (end > size) continue;
+        if (end > (p.layout?.end ?? hi)) continue;
         const buf = await read(at, end), b = new Uint8Array(buf);
         let s;
         try {
-          if (kind === 'nmea') { const r = parseNmeaSection(b); s = { at, end, records: r.length, broken: r.broken }; }
+          if (kind === 'nmea') { const r = parseNmeaSection(b); s = { at, end, records: r.length, inversions: r.inversions, broken: r.broken }; }
           else {
             const r = parseAudioSection(b);
             s = { at, end, frames: r.frames, firstDs: r.firstDs, ids: r.ids, frameSize: r.frameSize, rate: r.rate, spf: r.samples_per_frame, broken: r.broken, records: r.records.length };
@@ -431,21 +634,40 @@ async function readIndex(e, onProgress, options) {
         if (!best.broken) break;
       }
       p[kind] = best;
-      if (cands.length && !best) p.badSections = (p.badSections || 0) + 1;
+      if (cands.length && !best) {
+        p.badSections = (p.badSections || 0) + 1;
+        if (p.layout) {
+          const head = new Uint8Array(await read(cands[0], cands[0] + 16));
+          p.unread.unknown += (kind === 'nmea' ? NMEA_HEAD : AUDIO_HEAD) + u32(head, 12);
+          p.unread.places++;
+        }
+      }
     }
     // 畫面與文字記錄整筆讀出來核對（頭、標記、圖），不合的不用，計為損壞的區段。
     for (const [kind, parse] of [['screens', parseScreen], ['texts', parseText]]) {
       const kept = [];
       for (const s of p[kind]) {
-        const buf = s.end <= size ? await read(s.at, s.end) : null;
+        const buf = s.end <= (p.layout?.end ?? hi) ? await read(s.at, s.end) : null;
         try { if (!buf) throw coreError('vdr.screenFormat', { path: e.path, position: s.at }); parse(new Uint8Array(buf), e.path, null); }
-        catch (err) { if (err.i18nKey !== 'core.vdr.screenFormat') throw err; p.badSections = (p.badSections || 0) + 1; continue; }
+        catch (err) {
+          if (err.i18nKey !== 'core.vdr.screenFormat') throw err;
+          p.badSections = (p.badSections || 0) + 1;
+          if (p.layout) { p.unread.unknown += s.end - s.at; p.unread.places++; }
+          continue;
+        }
         s.sha256 = await hash(buf); kept.push(s);
       }
       p[kind] = kept;
     }
-    // 沒讀的部分：時段頭其餘（實例 1028 bytes 中 48 以後）算已知區塊，各段之間的位元組交給 sortGap 分類。
-    const hi = i + 1 < periods.length ? periods[i + 1].at : size, last = i + 1 === periods.length;
+    if (p.layout) {
+      const u = p.unread, parts = [...p.screens, ...p.texts, p.nmea, p.audio, p.network, p.diagnostic].filter(Boolean);
+      u.known = p.dir.size - Dir.SECTOR - parts.reduce((n, s) => n + s.end - s.at, 0) - u.padding - u.unknown;
+      if (last) u.outside = hi - p.layout.end;
+      else if (hi > p.layout.end) { u.unknown += hi - p.layout.end; u.places++; }
+      onProgress?.(chunks + Math.round(++done / periods.length * chunks), chunks * 2);
+      return;
+    }
+    // 無可用目錄時，按內層標記推算各段之間沒讀的部分。
     const spans = [...p.screens, ...p.texts, p.nmea, p.audio].filter(Boolean).map(s => [s.at, s.end]).sort((x, y) => x[0] - y[0]);
     const headEnd = Math.min(p.at + PERIOD_HEAD_LEN, spans.length ? spans[0][0] : hi, hi);
     const unread = { padding: 0, known: Math.max(0, headEnd - p.at - PERIOD_HEAD), unknown: 0, places: 0, outside: 0 };
@@ -460,7 +682,10 @@ async function readIndex(e, onProgress, options) {
     p.unread = unread;
     onProgress?.(chunks + Math.round(++done / periods.length * chunks), chunks * 2);
   });
-  return { format: INDEX_FORMAT, size, periods: periods.map(p => ({ at: p.at, t: p.t, nmea: p.nmea, audio: p.audio, screens: p.screens, texts: p.texts,
+  const trailer = await Dir.readTrailer(file, size, periods, hash);
+  return { format: INDEX_FORMAT, size, trailer, periods: periods.map(p => ({ at: p.at, t: p.t, nmea: p.nmea, audio: p.audio, screens: p.screens, texts: p.texts,
+    ...(p.layout ? { layout: p.layout, network: p.network || null, diagnostic: p.diagnostic || null } : {}),
+    ...(p.dir?.error ? { directoryError: p.dir.error } : {}),
     badSections: p.badSections || 0, unread: p.unread })),
     markers: [markers.length, orphan] };
 }
@@ -477,15 +702,30 @@ async function indexEntries(entries, onProgress, options = {}) {
   const times = index.periods.map(p => p.t).filter(Number.isFinite).sort((a, b) => a - b), median = times[times.length >> 1];
   const ok = index.periods.filter(p => Number.isFinite(p.t) && Math.abs(p.t - median) <= MAX_DAYS_FROM_MEDIAN * 86400000).sort((a, b) => a.t - b.t || a.at - b.at);
   const badPeriods = index.periods.length - ok.length;
-  const audio = {}, channelInfo = {}, alignment = {}, logs = [], screens = [], screenTexts = [];
+  const audio = {}, channelInfo = {}, alignment = {}, logs = [], screens = [], screenTexts = [], veeDiagnostics = [];
   const tag = (kind, at) => e.path + '#' + kind + '@' + at;
-  let prevLog = null;
+  const veeSettings = Object.entries(index.trailer?.files || {}).map(([kind, s]) => ({
+    kind, path: tag(kind, s.at), file: e.file.slice(s.at, s.end), size: s.end - s.at, sha256: s.sha256
+  }));
+  let prevLog = null, previousEnd = null;
   for (const p of ok) {
     if (p.nmea) {
       const l = { name: nameOf(e.path), path: tag('nmea', p.nmea.at), file: e.file.slice(p.nmea.at, p.nmea.end), size: p.nmea.end - p.nmea.at,
-        sha256: p.nmea.sha256, start: p.t, format: 'vee', prev: prevLog && p.t - prevLog.start <= PERIOD_S * 1000 * 1.5 ? prevLog : null };
+        sha256: p.nmea.sha256, start: p.t, format: 'vee', endOfRun: true,
+        prev: prevLog && !prevLog.broken && (previousEnd == null || previousEnd === p.at) &&
+          p.t > prevLog.start && p.t - prevLog.start <= PERIOD_S * 1000 * 1.5 ? prevLog : null, broken: p.nmea.broken };
+      if (l.prev) l.prev.endOfRun = false;
       logs.push(l); prevLog = l;
     } else prevLog = null;
+    previousEnd = p.layout?.end;
+    for (const kind of ['network', 'diagnostic']) {
+      const part = p[kind];
+      if (!part?.records && !part?.skipped) continue;
+      const f = { name: nameOf(e.path), path: tag(kind, part.at), file: e.file.slice(part.at, part.end),
+        size: part.end - part.at, sha256: part.sha256, start: p.t, format: 'vee', member: kind, prev: null };
+      if (kind === 'network') logs.push(f);
+      else veeDiagnostics.push(f);
+    }
     if (p.audio) for (const id of p.audio.ids) {
       const ch = 'A' + (id + 1), a = p.audio, samples = a.frames * a.spf;
       (audio[ch] ||= []).push({ name: nameOf(e.path), path: tag('audio', a.at) + ':' + ch, file: e.file.slice(a.at, a.end), size: a.end - a.at,
@@ -514,17 +754,25 @@ async function indexEntries(entries, onProgress, options = {}) {
     outside_periods: (index.periods.length ? Math.min(...index.periods.map(p => p.at)) : size) + total('outside'),
     unrecognized: total('unknown'), unrecognized_places: total('places') };
   unread.read = size - unread.period_head_rest_and_known_blocks - unread.padding - unread.outside_periods - unread.unrecognized;
-  return { audio, logs, screens, screenTexts, unsupportedLogs: [], skipped, reused: reused ? 1 : 0, channelInfo,
+  const sum = (field, key) => index.periods.reduce((n, p) => n + (p[field]?.[key] || 0), 0);
+  const directories = index.periods.filter(p => p.layout).length, invalid = index.periods.filter(p => p.directoryError).length;
+  const structure = directories || invalid ? { directories, invalid_directories: invalid,
+    crc_checked: sum('layout', 'crcChecked'), crc_failed: sum('layout', 'crcFailed'),
+    serial_records: sum('nmea', 'records'), serial_inversions: sum('nmea', 'inversions'),
+    network_sentences: sum('network', 'records'), diagnostics: sum('diagnostic', 'records'),
+    ...(index.trailer ? { trailer: index.trailer.info } : {}) } : null;
+  return { audio, logs, screens, screenTexts, veeDiagnostics, veeSettings, unsupportedLogs: [], skipped, reused: reused ? 1 : 0, channelInfo,
     veeFiles: [{ path: e.path, info: index }],
     vee: { file: e.path, bytes: size, periods: index.periods.length, periods_used: ok.length, bad_periods: badPeriods,
       bad_sections: ok.reduce((n, p) => n + (p.badSections || 0), 0), broken_audio_sections: brokenAudio, broken_nmea_sections: brokenNmea,
       without_audio: ok.filter(p => !p.audio).length, without_nmea: ok.filter(p => !p.nmea).length,
       channels: Object.keys(audio).sort(), screens: screens.length, screen_units: units, alignment, reused_index: reused, unread,
+      ...(structure ? { structure } : {}),
       audio_format: ok.find(p => p.audio) ? { codec: 'MPEG-2 Layer III', sample_rate: ok.find(p => p.audio).audio.rate, frame_bytes: ok.find(p => p.audio).audio.frameSize } : null } };
 }
 
 const api = { isVeePath, isRecordPath: isVeePath, scanChunk, sortGap, MAX_BLOCK, BLOCK_GAP, periodTime, parseAudioSection, channelFrames, parseNmeaSection, parseLog,
-  parseScreen, parseText, chartsAt, screenImage, layoutChannel, indexEntries, MAX_SPREAD_S, FRAMES_PER_CHANNEL };
+  parseNetwork, parseDiagnostics, verifiedBytes, readLog, readInventory, parseScreen, parseText, chartsAt, screenImage, layoutChannel, indexEntries, MAX_SPREAD_S, FRAMES_PER_CHANNEL };
 root.VDRVee = api;
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -1,5 +1,6 @@
 """A synthetic Danelec-style VDR download file (.vee) for tests and browser checks.
 
+The sector_period and sector_file helpers also generate the LongTerm variant, with optional faults for tests.
 Every value here is generated: tones, positions, times and screens. The layout follows what src/vee.js reads (inferred
 from real downloads, not from a manufacturer specification): a 512-byte preamble, then one 15-second period after
 another, each a period header (marker F0 4D FC 4A, second marker 00 30 FC 4A, VDR time in Unix seconds and
@@ -31,6 +32,7 @@ tag is cut off are the only data the tool cannot place (counted as unrecognized)
 """
 from __future__ import annotations
 
+import gzip
 import json
 import shutil
 import struct
@@ -352,6 +354,213 @@ def make_export(out: Path, ffmpeg: str | None = None) -> dict:
     for p, w in zip(periods, layout):
         p.update(w)
     return {"folder": str(folder), "file": str(path), "periods": periods, "streams": streams, "bytes": len(data), "unread": unread}
+
+
+def serial_section(rows):
+    body = b"".join(struct.pack("<BBH", port, len(data) + 4, ds) + data for port, ds, data in rows)
+    return section(0x6F, body, struct.pack("<5I", 0, 0, len(body), 0, len(rows)))
+
+
+def _words(*values):
+    return struct.pack(f"<{len(values)}I", *values)
+
+
+def _crc_word(data, pos=8):
+    struct.pack_into("<I", data, pos, zlib.crc32(data[:pos] + data[pos + 4:]))
+    return data
+
+
+def sector_period(made, k=0, fault="", *, display=False):
+    """Independent writer for the sector directory and nested record types."""
+    prefix = 0x4AFC0000
+    slot = k % 10
+    buf = bytearray(period_header(k)[:512])
+    buf[508:] = _words(prefix + 0x3001)
+    buf[12:16] = _words(k + 100)
+    buf[20:24] = _words(0x300)
+    buf[164:168] = _words(slot << 16)
+    buf[224:228] = _words(k)
+    buf[480:484] = _words(1 << 31)
+
+    def block(field, kind, begin, offset, body, finish):
+        item = bytearray(offset)
+        item += body + _words(prefix + finish[0], prefix + finish[1])
+        item[:16] = _words(0x4AFB0000 + kind * 256 + slot, begin, 0, len(item))
+        if kind != 0x32:
+            item[20:24] = item[offset + 4:offset + 8] = _words(slot << 16)
+            if kind in (0x31, 0x33):
+                item[24:28] = item[offset + 8:offset + 12] = _words(((slot + 1) % 10) << 16)
+            if kind == 0x37:
+                item[24:28] = item[offset + 8:offset + 12] = _words(slot << 16 | 13)
+            if kind == 0x38:
+                item[offset + 8:offset + 12] = _words(slot << 16)
+        _crc_word(item)
+        if kind == 0x37 and fault == "crc":
+            item[-12] ^= 4
+        item += bytes(-len(item) % 512)
+        if kind == 0x35 and fault == "pad":
+            item[-1] = 3
+        buf[field:field + 12] = _words(len(item), len(buf) // 512, len(item) // 512)
+        buf.extend(item)
+
+    # Simulate an exact false period signature inside a screen's payload.
+    picture = png(0, k)
+    if fault == "nested":
+        picture += period_header(k)[:8]
+    if fault == "image":
+        picture = picture[:8] + bytes(4) + picture[12:]
+
+    def capture(ds, kind, meta, content):
+        data = meta + content
+        pad = (-len(data) - 36) % 512
+        record = struct.pack("<IHH7I", 0, ds, 36, len(data) + pad, 0, kind, 0, len(data), len(meta), 0 if meta else 0xFFFFFFFF)
+        return record + data + bytes(pad)
+
+    decorated = "<" + "Z" * 3 + ">"
+    meta = tag({"Source": decorated, "ndp_image_timestamp": str(k + 10)}) if display else b""
+    captures = [capture(9, 13, meta, picture)]
+    if display:
+        charts = chart_text([("Q" * 5, "2", "7")]) + ("chart.chart1.issuer=" + decorated + "\r\n").encode()
+        captures.append(capture(3, 16, meta, charts))
+    header = _words(prefix + 0x062F, 0, 0, sum(len(c) - 36 for c in captures), 15, len(captures), 0, 0, 0)
+    block(80, 0x31, prefix + 0x0720, 476, header + b"".join(captures), (0x063F, 0x0730))
+    line = sentence(",".join(["ZZ" + "HDT", str(k + 4), "T"]))
+    if display:
+        telegraph = sentence(",".join(["ZZ" + "ETL", "4", "2"]))
+        line += telegraph + ("*" + checksum(telegraph[1:].decode("ascii")) + "\r\n").encode()
+        line += sentence(",".join(["ZZ" + "MWV", "4", "R", "2", "M", "A"]), "")
+    serial = serial_section([(17, 8, line), (4, 7, line)])
+    if fault == "serial_header":
+        serial = serial[:16] + _words(1) + serial[20:]
+    block(128, 0x33, prefix + 0x0160, 488, serial, (0x017F, 0x0170))
+    block(92, 0x32, 0x5AFC0140, 492, audio_section(k, [0], made["streams"])[0], (0x015F, 0x0150))
+    msg = decorated.encode() if display else bytes([65 + k % 26]) * (7 + k)
+    diag = struct.pack("<BBH", 127, len(msg) + 4, 151 if fault == "ds" else 8) + msg
+    if k % 2:
+        diag = b""
+    block(140, 0x35, prefix + 0x8060, 492, _words(prefix + 0x806F, 0, 0, len(diag), int(bool(diag))) + diag, (0x807F, 0x8070))
+    for field, kind, marker, inner, count, length, finish in [
+        (104, 0x34, 0x4180, 0x018F, 32, 2048, (0x01AF, 0x41A0)),
+        (116, 0x36, 0x40C0, 0x00CF, 128, 1024, (0x00DF, 0x40D0)),
+    ]:
+        payload = bytearray(length - 60)
+        if fault == "slot":
+            payload[3] = 1
+        if fault == "slot_count":
+            count += 1
+        block(field, kind, prefix + marker, 36, _words(prefix + inner, 0, 0, count) + payload, finish)
+    net = b""
+    for j in range(2):
+        line = sentence(",".join(["ZZ" + ("ANA" if j else "ANC"), str(j + k)]))
+        if fault == "network_line":
+            line = b"\0" + line[1:]
+        net += struct.pack("<BBH", 201, 12 + j, 0 if fault == "len" else 4 + len(line)) + line
+    group = _words(0, 16 << 16, len(net), 3 if fault == "count" else 2) + net
+    block(152, 0x37, prefix + 0x01B0, 488, _words(prefix + 0x01BF, 0, 0, len(group), 1, 1) + group, (0x01CF, 0x01C0))
+    spare = _words(0, (63 if fault == "reserved" else 64) << 16) + bytes(56)
+    block(432, 0x38, prefix + 0x01D0, 488, _words(prefix + 0x01DF, 0, 0, len(spare), 0, 1) + spare, (0x01EF, 0x01E0))
+    buf[16:20] = _words(len(buf))
+    if fault == "offset":
+        buf[156:160] = _words(0xFFFFFFFF)
+    if fault == "end_marker":
+        buf[508:512] = _words(0)
+    buf[:512] = _crc_word(buf[:512])
+    if fault == "head":
+        buf[8] ^= 1
+    return bytes(buf[:-1] if fault == "cut" else buf)
+
+
+def sector_file(periods, fault=""):
+    """Two independent tables. Deliberately put the settings at arbitrary sector offsets."""
+    def separator(marker):
+        return _crc_word(bytearray(_words(0) + _words(marker) * 127), 0)
+
+    def metadata(marker, data, short=False):
+        h = bytearray(24 if short else 512)
+        h[4:12] = _words(marker, len(data))
+        h[20:24] = _words(zlib.crc32(data))
+        return _crc_word(h, 0) + data + bytes(-(len(h) + len(data)) % 512)
+
+    head = separator(0x5AFCBC00)
+    body = b"".join(periods)
+    capacity = ((len(periods) + 7) // 8) * 8
+    table = bytearray((capacity // 8 + 1) * 512)
+    table[4:8] = _words(0x300)
+    table[48:52] = _words(len(periods))
+    table[60:64] = _words(capacity)
+    table[68:72] = _words(0x5AFCEF00)
+    pos = 0
+    for i, p in enumerate(periods):
+        o = (1 + i // 8) * 512 + 32 + (i % 8) * 60
+        table[o:o+24] = p[12:16] + _words(pos, len(p)) + p[80:84] + p[92:96] + p[128:132]
+        table[o+24:o+40] = _words(2048, 1024, 1024, 2048)
+        table[o+44:o+52] = p[24:32]
+        table[o+56:o+60] = p[480:484]
+        pos += len(p) // 512
+    if fault == "row":
+        table[512 + 36] ^= 1
+    for a in range(0, len(table), 512):
+        table[a:a+512] = _crc_word(table[a:a+512], 0)
+    if fault == "table":
+        table[512] ^= 1
+    dummy = "x" * 30
+    lines = ["[CONFIG]", "other: " + dummy, "[CC_2]", "state: 1", "no_of_ch: 4",
+             "[COM_CH_2]", "cc_id: 2", "cch_state: 1", "cch_ch_id: " + "a" * 3,
+             "[CC_3]", "state: 1", "no_of_ch: 8",
+             "[COM_CH_2]", "cc_id: 3", "cch_state: 1", "cch_ch_id: " + "b" * 5,
+             "[VRS_COM_CH_2]", "cc_id: 3", "cch_ch_id: " + dummy, "cch_state: 1",
+             "[NMEA_TCP_CH_1]", "NMEA_TCP_CH_NO: 201", "NMEA_TCP_CH_STATE: 1",
+             "[AUDC_1]", "state: 1", "no_of_ch: 6", "[AUD_CH_5]", "sc_id: 1", "sch_state: 0",
+             "[IC_1]", "state: 1", "no_of_ch: 4", "[IMG_CH_2]", "ic_id: 1", "ich_state: 1"]
+    lines.extend(["[VERSION]", "ver_system: 9.8.7", "ver_config: 6.5.4", "date_changed: " + dummy])
+    if fault == "version":
+        lines[-2] += dummy
+    if fault == "duplicate_version":
+        lines.extend(["[VERSION]", "ver_system: 1.2.3", "ver_config: 4.5.6"])
+    if fault == "duplicate_field":
+        lines.append("ver_system: 1.2.3")
+    ini = metadata(0x4AFCF100, "\r\n".join(lines).encode())
+    if fault == "payload":
+        ini[515] ^= 1
+    xml = ('<?xml version="1.0" encoding="ISO-8859-1"?><VDR_EXPLORER_CONFIG><PANEL><CONTROL /></PANEL>'
+           '<USERALARM/><DATASOURCE><NMEA-DECODER><PROPERTY name="DecoderScript">' + dummy + chr(215)
+           + "</PROPERTY></NMEA-DECODER></DATASOURCE></VDR_EXPLORER_CONFIG>")
+    if fault in ("policies", "duplicate", "range", "declaration"):
+        def source(channel, check):
+            return ('<DATASOURCE><PROPERTY name="Serial.Channel">' + str(channel) + '</PROPERTY>'
+                    '<PROPERTY name="Serial.UseChecksum">' + str(check) + '</PROPERTY></DATASOURCE>')
+
+        rows = [(1, True), (1, False), (3, True), (-1, False), (3, True), (256 if fault == "range" else 0, False)]
+        properties = "".join(source(*r) for r in rows)
+        if fault == "duplicate":
+            properties = properties.replace("<DATASOURCE>", '<DATASOURCE><PROPERTY name="Serial.Channel">0</PROPERTY>', 1)
+        if fault == "declaration":
+            properties = "<!DOCTYPE x>" + properties
+        xml = "<VDR_EXPLORER_CONFIG>" + properties + "</VDR_EXPLORER_CONFIG>"
+    blob = gzip.compress(xml.encode("latin1"), mtime=0)
+    if fault == "gzip":
+        blob = blob[:-4]
+    if fault == "limit":
+        blob = gzip.compress(bytes(5 * 1024 * 1024), mtime=0)
+    cfg = separator(0x5AFCB900) + bytes(512) + ini + metadata(0x4AFCFF00, dummy.encode(), True) + metadata(0x4AFCF000, blob)
+    footer = bytearray(512)
+    footer[4:12] = _words(512, 0x5AFCBB00)
+    footer[24:72] = struct.pack("<6Q", 512 + len(body) + len(table), len(cfg), 512 + len(body), len(table), 512, len(body))
+    extra = bytearray(512)
+    extra[4:] = _words(512) + _words(0x5AFCC004) * 126
+    record = bytearray(512)
+    record[4:32] = _words(512, 0x5AFCC00F, zlib.crc32(bytes(512)), 512, 0, 1024, 0)
+    suffix = _crc_word(extra, 0) + _crc_word(record, 0) + bytes(512)
+    footer[128:144] = struct.pack("<2Q", 1024 + len(body) + len(table) + len(cfg), 1024)
+    footer[112:120] = footer[128:136]
+    if fault == "suffix":
+        suffix[-5] ^= 1
+    if fault == "bounds":
+        footer[28:32] = _words(0xFFFFFFFF)
+    _crc_word(footer, 0)
+    if fault == "footer":
+        footer[0] ^= 1
+    return head + body + table + cfg + suffix + footer
 
 
 if __name__ == "__main__":

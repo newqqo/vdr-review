@@ -254,7 +254,7 @@ async function selectEntries(files, { selection = ++S.selection, folderId = null
     return;
   }
   $('dirprog').hidden = true;
-  if (cached) {
+  if (cached && (!S.cls.vee || S.cls.vee.reused_index)) {
     for (const f of [...Object.values(S.cls.audio).flat(), ...S.cls.logs]) {
       const hash = cached.files[f.path]?.sha256;
       if (!f.sha256 && /^[0-9a-f]{64}$/.test(hash || '')) f.sha256 = hash;
@@ -325,8 +325,12 @@ async function selectEntries(files, { selection = ++S.selection, folderId = null
   const vx = S.cls.vee;
   const veeLines = () => !vx ? '' : '<br><span class="ok">' + esc(tr('veeFound', { periods: vx.periods_used, channels: vx.channels.length, screens: vx.screens,
       units: vx.screen_units.join(tr('conn.sep')) || '—' })) + '</span>'
+    + (vx.structure ? '<br>' + esc(tr('veeDirectory', vx.structure)) : '')
+    + (vx.structure?.trailer && (vx.structure.trailer.errors || vx.structure.trailer.crc_failed || vx.structure.trailer.disagreements)
+      ? '<br><span class="warn">' + esc(tr('veeTable', vx.structure.trailer)) + '</span>' : '')
+    + (vx.structure?.invalid_directories || vx.structure?.crc_failed ? '<br><span class="warn">' + esc(tr('veeIntegrity', vx.structure)) + '</span>' : '')
     + (vx.bad_periods ? '<br><span class="warn">' + esc(tr('veeBadPeriods', { count: vx.bad_periods })) + '</span>' : '')
-    + (vx.bad_sections + vx.broken_audio_sections + vx.broken_nmea_sections ? '<br><span class="warn">' + esc(tr('veeBroken', { count: vx.bad_sections + vx.broken_audio_sections + vx.broken_nmea_sections })) + '</span>' : '')
+    + (vx.bad_sections + vx.broken_audio_sections + vx.broken_nmea_sections ? '<br><span class="warn">' + esc(tr(vx.structure ? 'veeDamage' : 'veeBroken', { count: vx.bad_sections + vx.broken_audio_sections + vx.broken_nmea_sections })) + '</span>' : '')
     + (vx.unread?.unrecognized ? '<br><span class="warn">' + esc(tr('veeUnrecognized', { places: vx.unread.unrecognized_places, size: VDRViewUtil.sizeText(vx.unread.unrecognized) })) + '</span>' : '');
   // Minute folders with G.722.1 audio: folders, files; files that are not audio, short files and PCM copies are counted.
   const ix = S.cls.itu, perCh = (o) => Object.entries(o).filter(([, n]) => n).map(([k, n]) => tr('ituPerChannel', { channel: k, count: n })).join(tr('conn.sep'));
@@ -791,9 +795,13 @@ async function readScreenFile(f, pool) {
       if (e.i18nKey?.startsWith('core.hldb.')) throw e;
     }
   }
+  if (f.vee) {
+    const bytes = await VDRVee.verifiedBytes(f, sha256);
+    return { r: VDRVee.parseScreen(bytes, f.path, f.start), hash: f.sha256 };
+  }
   const buf = buffer || await f.file.arrayBuffer();
   const hash = await sha256(buf), bytes = new Uint8Array(buf);
-  const r = f.hldb ? VDRHldb.parseScreen(bytes, f.path, f.md5) : f.vee ? VDRVee.parseScreen(bytes, f.path, f.start) : f.dm100 ? VDRDm100.parseScreen(bytes, f.path) : f.legacy ? VDR.parseOldScreen(bytes, f.path, f.start) : VDR.parseScreen(bytes, f.path, f.unit);
+  const r = f.hldb ? VDRHldb.parseScreen(bytes, f.path, f.md5) : f.dm100 ? VDRDm100.parseScreen(bytes, f.path) : f.legacy ? VDR.parseOldScreen(bytes, f.path, f.start) : VDR.parseScreen(bytes, f.path, f.unit);
   return { r, hash };
 }
 
@@ -802,7 +810,10 @@ async function recordingIdentity(cls, onProgress) {
   // is content-hashed, including records outside the loaded review window.
   // A FURUNO block file carries several channels and the NMEA, so it appears once, by its block time.
   const pause = globalThis.VDRProject?.createYieldPoint?.();
-  const all = Object.values(cls.audio).flat().concat(cls.logs);
+  // Keep existing .vee projects addressable. Like charts and diagnostics, the additional
+  // network slices have their own hashes but were never part of the recording id.
+  const logs = cls.vee ? cls.logs.filter(l => l.member !== 'network') : cls.logs;
+  const all = Object.values(cls.audio).flat().concat(logs);
   // With a digest on every record there is no disk read to schedule.
   // Sort once by the identity path, preserving the full-path ordering
   // for ties. Shared FURUNO blocks still need deduplication first.
@@ -896,6 +907,7 @@ $('loadbtn').onclick = async () => {
         const s = r.sources.find(x => x.member === 'serial');
         return { r, source: s && { ...s, skipped_lines: r.serialSkipped, skipped_by_source: r.serialSkippedBySource } };
       }
+      if (l.format === 'vee') return VDRVee.readLog(l, sha256);
       const sha = l.block ? l.block.sha256 : l.sha256;
       if (!sha) return null;
       const buf = await (l.block ? l.block.file : l.file).arrayBuffer(), hash = await sha256(buf);
@@ -905,16 +917,6 @@ $('loadbtn').onclick = async () => {
         const r = await VDRFuruno.readBlockData(new Uint8Array(buf), l);
         return { r, source: l.serial && { file: l.path, bytes: buf.byteLength, sha256: hash, member: 'serial', block_id: l.blockId,
           skipped_lines: r.serialSkipped, skipped_by_source: r.serialSkippedBySource } };
-      } else if (l.format === 'vee') {
-        // Danelec .vee: a sentence can continue from the previous period, so that period's NMEA section is read too (and checked).
-        let prev = null;
-        if (l.prev?.sha256) {
-          const pb = await l.prev.file.arrayBuffer();
-          if (await sha256(pb) !== l.prev.sha256) throw uiError('sourceChanged', { path: l.prev.path });
-          prev = new Uint8Array(pb);
-        }
-        const r = VDRVee.parseLog(new Uint8Array(buf), l.start, l.path, prev);
-        return { r, source: { file: l.path, bytes: buf.byteLength, sha256: hash, skipped_lines: r.skipped, continued_from: prev ? l.prev.path : null } };
       } else {
         const r = VDR.parseLog(new Uint8Array(buf), l.start, { format: l.format, path: l.path });
         return { r, source: { file: l.path, bytes: buf.byteLength, sha256: hash, ...(l.format === 'hldb' ? { md5: l.md5, skipped_lines: r.skipped } : l.format === 'dm100' ? { skipped_lines: r.skipped } : {}) } };
@@ -929,12 +931,17 @@ $('loadbtn').onclick = async () => {
       else for (const x of result.r) recs.push(x);
       if (result.source) S.logSources.push(result.source);
     }
+    S.veeDiagnostics = [];
+    for (const f of (S.cls.veeDiagnostics || []).filter(inScope)) {
+      const bytes = await VDRVee.verifiedBytes(f, sha256);
+      for (const row of VDRVee.parseDiagnostics(bytes, f.start, f.path)) S.veeDiagnostics.push(row);
+    }
     // JRC 螢幕畫面（JCY-1900 雷達、ECDIS；JCY-1800／1850 雷達）：每 15 秒一個檔。校時範圍內各讀一次，記下時間、來源、海圖與圖的位置並算 SHA-256；
     // 圖本身播放到才再讀並核對。讀不出來的檔只記下，不影響錄音。
     S.screens = null;
-    if (!S.cls.furuno && S.cls.screens?.length) {
+    if (!S.cls.furuno && (S.cls.screens?.length || S.cls.screenTexts?.length)) {
       // An HLD-B screen file holds about 5 minutes of pictures, so it is read when any part of that span is in scope.
-      const list = S.cls.screens.filter(f => f.hldb ? f.start < W1 + guard && f.start + VDRHldb.HLV_SPAN_MS > W0 - guard : inScope(f)), screens = { frames: [], errors: [], files: list.length, reused: 0 };
+      const list = (S.cls.screens || []).filter(f => f.hldb ? f.start < W1 + guard && f.start + VDRHldb.HLV_SPAN_MS > W0 - guard : inScope(f)), screens = { frames: [], errors: [], files: list.length, reused: 0 };
       // An unchanged screen file (same path, size and modified time, same tool version through the index key) reuses
       // what was read last time. Showing a frame still reads the file again and checks this SHA-256.
       const kept = S.indexScreens, read = {};
@@ -948,7 +955,7 @@ $('loadbtn').onclick = async () => {
       text('loadmsg', 'readScreens', { done: 0, total: list.length });
       const results = await VDR.mapLimit(list, VDR.READ_CONCURRENCY, async f => {
         const size = f.size ?? f.file?.size, modified = f.file?.lastModified, hit = kept && Object.hasOwn(kept, f.path) ? kept[f.path] : null;
-        if (validScreenEntry(hit) && hit.size === size && hit.modified === modified) { screens.reused++; return { r: hit.frame, hash: hit.sha256, size, modified }; }
+        if (!f.vee && validScreenEntry(hit) && hit.size === size && hit.modified === modified) { screens.reused++; return { r: hit.frame, hash: hit.sha256, size, modified }; }
         try {
           return { ...await readScreenFile(f, screenPool), size, modified };
         } catch (e) { if (e.i18nKey === 'core.stream.hashMismatch') throw e; return { error: e }; }
@@ -963,19 +970,18 @@ $('loadbtn').onclick = async () => {
         for (const r of Array.isArray(x.r) ? x.r : [x.r]) {
           screens.frames.push({ ...r, vendor: f.hldb ? 'hldb' : f.vee ? 'vee' : f.dm100 ? 'dm100' : 'jrc', member: f.unit, band: f.band, legacy: !!f.legacy, time: r.time ?? r.recv, noTime: r.time == null, path: f.path, file: f.file, sha256: x.hash });
         }
-        if (!Array.isArray(x.r) && Number.isFinite(x.size) && Number.isFinite(x.modified)) read[f.path] = { size: x.size, modified: x.modified, sha256: x.hash, frame: x.r };
+        if (!f.vee && !Array.isArray(x.r) && Number.isFinite(x.size) && Number.isFinite(x.modified)) read[f.path] = { size: x.size, modified: x.modified, sha256: x.hash, frame: x.r };
       }
-      // Danelec .vee: the charts in use are text records written about every 10 minutes and when the charts change, so all of
-      // them are read (a recording holds a few dozen), also those from before the review window. Each ECDIS screen takes the latest
-      // one for its source.
+      // VEE image sources, including radar, can send chart and display settings.
+      // Include records preceding this window, never apply later settings to earlier images.
       if (S.cls.screenTexts?.length) {
         const records = [];
         for (const f of S.cls.screenTexts) {
-          const buf = await f.file.arrayBuffer();
-          if (await sha256(buf) !== f.sha256) throw uiError('sourceChanged', { path: f.path });
-          try { records.push(VDRVee.parseText(new Uint8Array(buf), f.path, f.start)); }
+          const bytes = await VDRVee.verifiedBytes(f, sha256);
+          try { records.push(VDRVee.parseText(bytes, f.path, f.start)); }
           catch (e) { screens.errors.push({ kind: 'radar', error: e, path: f.path }); }
         }
+        screens.veeText = records.filter(r => r.charts);
         for (const fr of screens.frames) if (fr.vendor === 'vee' && fr.source) fr.charts = VDRVee.chartsAt(records, fr.source, fr.time);
       }
       S.screens = screens;
@@ -989,14 +995,17 @@ $('loadbtn').onclick = async () => {
     S.extras = extras; S.digitalMarks = []; S.eventMarks = [];
     const pause = VDRProject.yieldTask;
     const checks = new Uint8Array(recs.length);
-    const nav = await VDR.navSeries(recs, pause, checks), ais = await VDR.decodeAis(recs, pause, checks);
+    const nav = await VDR.navSeries(recs, pause, checks), ais = await VDR.decodeAis(recs, pause, checks, !!S.cls.vee);
     S.conning = await VDR.conningSeries(recs, pause, checks); S.raw = await VDR.sourceIndex(recs, pause);
     // 資料流清單：實際收到的句子（只統計），FURUNO 另讀第一個區塊的設定列出各輸入。設定讀不出來只在清單註明，不影響核聽；雜湊不符照樣停止。
     S.streams = { nmea: await VDR.streamSummary(recs, pause, checks), scope: [W0 - guard, W1 + guard], blocks: sources.length, config: null, configError: null,
-      versions: S.cls.furuno ? [] : VDR.jrcVersionSentences(recs) };
+      aisCoverage: ais.coverage, versions: S.cls.furuno ? [] : VDR.jrcVersionSentences(recs) };
     S.jrcConfig = null;
     if (S.cls.furuno) {
       try { S.streams.config = await VDRFuruno.readInventory(S.cls.furuno.config_block, sha256); }
+      catch (e) { if (e.i18nKey === 'core.stream.hashMismatch') throw e; S.streams.configError = e; }
+    } else if (S.cls.veeSettings?.length) {
+      try { S.streams.config = await VDRVee.readInventory(S.cls.veeSettings, sha256); }
       catch (e) { if (e.i18nKey === 'core.stream.hashMismatch') throw e; S.streams.configError = e; }
     } else if (S.cls.hldb) {
       // HLD-B：設定檔 [Serials] 的串口名稱（S1… ＝ Log 的序列埠 1…）。只用來標示名稱。

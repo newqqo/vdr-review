@@ -80,13 +80,16 @@ module.exports=async function navigation(hours,{measure,now,epoch,outputs,times,
 // Time the actual debounced handler, excluding the deliberate 200 ms delay.
 // Compare rendered rows before/within/after the recording with context open.
 async function search(S,{times,now,epoch,hours,stamp,outputs,section}) {
-  const source=section('  const rawAll = S.raw','  // ---- 警報與事件');
+  // The separate Raw view ends before the Events module's wrapper.
+  // Earlier monolithic builds used the next panel's heading as the boundary.
+  const source=section('  const rawAll = S.raw', typeof VDRRawView === 'undefined'
+    ? '  // ---- 警報與事件' : '  return { tick: rawTick');
   const start=epoch,end=start+hours*3600000,mid=(start+end)/2,fields={};
   const get=k=>fields[k]??={};
   get('rawDetails').open=true;
   const body=Function('S','$','start','end','mid',
     "const tNow=()=>mid,queryMs=x=>x,reviewStart=()=>start,reviewEnd=()=>end,"+
-    "fmtClock=String,fmtDT=String,sourceLabel=String,esc=String,tr=(k,p)=>k+JSON.stringify(p),"+
+    "fmtClock=String,fmtDT=String,sourceLabel=String,esc=String,infoNote=String,tr=(k,p)=>k+JSON.stringify(p),"+
     "html=(k,f)=>$(k).innerHTML=f(),clearTimeout=()=>{},setTimeout=f=>f;\n"+
     source+"\nfor(const g of rawAll)rawOpen.add(rawKey(g.port));"+
     "return {apply:()=>{ $('rawFilter').oninput(); return rawTimer() },rawBody};")(S,get,start,end,mid);

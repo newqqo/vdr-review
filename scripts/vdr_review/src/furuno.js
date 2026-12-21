@@ -493,15 +493,16 @@ function parseRadar(bytes, path, blockStart) {
 // u32 Unix 秒（VDR 最後收到的時間）、u32 旗標（最高位元＝這個輸入有送），之後是 CR LF 分行的 key=value：
 // identifier=VDRI、identifier.version、chart.chart<i>（圖幅）、chart.chart<i>.edition、chart.chart<i>.update。雷達輸入寫 NoInput。
 // Danelec .vee 的類型 16 記錄是同樣的文字。不是 identifier=VDRI 的回傳 null（看不懂）；看不懂就不列海圖：只是畫面說明，不影響其他資料。
-function chartList(text) {
+function chartList(text, onField) {
   const kv = new Map();
   for (const line of String(text).split(/\r?\n/)) {
-    const m = /^([\w.]+)=(.*)$/.exec(line), k = m && m[1].toLowerCase();
+    const m = /^([\w./]+)=(.*)$/.exec(line), k = m && m[1].toLowerCase();
     if (m && !kv.has(k)) kv.set(k, clean(m[2]));
   }
   if (kv.get('identifier') !== 'VDRI') return null;
   const out = [];
   for (const [k, v] of kv) {
+    if (typeof onField === 'function') onField(k, v);
     if (/^chart\.chart\d{1,3}$/.test(k) && v && v !== 'NoInput') out.push({ id: v, edition: kv.get(k + '.edition') || '', update: kv.get(k + '.update') || '' });
   }
   return out;

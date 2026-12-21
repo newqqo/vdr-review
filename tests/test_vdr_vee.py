@@ -10,32 +10,18 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-SRC = (ROOT / "scripts" / "vdr_review" / "src").as_posix()
 sys.path.insert(0, str(ROOT / "scripts" / "vdr_review"))
 import vee_fixture as VX  # noqa: E402
 
 NODE, FFMPEG = shutil.which("node"), shutil.which("ffmpeg")
 pytestmark = pytest.mark.skipif(not NODE or not FFMPEG, reason="node and ffmpeg are required")
 
-HELPERS = """
-const fs=require('fs'),nodeCrypto=require('node:crypto');
-global.DSP=require(SRC+'/dsp.js');
-const V=require(SRC+'/vdr.js'),X=require(SRC+'/vee.js'),S=require(SRC+'/stream.js');
-const hash=async b=>nodeCrypto.createHash('sha256').update(Buffer.from(b)).digest('hex');
-let reads=0;
-// A file whose slices count their reads, like a browser File.
-function counted(blob){const wrap=b=>({size:b.size,slice:(a,z)=>wrap(b.slice(a,z)),arrayBuffer:async()=>{reads++;return b.arrayBuffer();}});return wrap(blob);}
-const entry=async(p,name)=>{const b=await fs.openAsBlob(p);return {path:'Case/'+(name||'download.vee'),size:b.size,file:counted(b)};};
-const fail=p=>p.then(()=>null,e=>e.i18nKey||String(e));
-const failSync=f=>{try{f();return null;}catch(e){return e.i18nKey||String(e);}};
-const bytesOf=async f=>new Uint8Array(await f.arrayBuffer());
-const run=f=>f().then(r=>console.log(JSON.stringify(r))).catch(e=>{console.error(e);process.exitCode=1;});
-""".replace("SRC", json.dumps(SRC))
+CASES = Path(__file__).with_name("vee_cases.cjs")
 
 
-def node(code, **values):
-    prelude = "".join(f"const {k}={json.dumps(v)};\n" for k, v in values.items())
-    out = subprocess.run([NODE, "-e", HELPERS + prelude + code], check=True, capture_output=True, text=True, encoding="utf-8")
+def node(case, **values):
+    out = subprocess.run([NODE, str(CASES), case], input=json.dumps(values), check=True,
+                         capture_output=True, text=True, encoding="utf-8")
     return json.loads(out.stdout)
 
 
@@ -45,11 +31,7 @@ def made(tmp_path_factory):
 
 
 def test_download_is_indexed_by_period_with_channels_screens_and_layout(made):
-    r = node("""run(async()=>{const x=await V.indexEntries([await entry(P)],null,{hash});
-      return {vee:x.vee,skipped:x.skipped,channelInfo:x.channelInfo,logs:x.logs.map(l=>[l.start,l.format,!!l.prev,!!l.sha256]),
-        screens:x.screens.map(s=>[s.unit,s.start]),
-        audio:Object.fromEntries(Object.entries(x.audio).map(([k,v])=>[k,v.map(f=>({start:f.start,stamp:f.stamp,frames:f.frames,samples:f.samples,
-          codec:f.codec,rate:f.rate,channelId:f.channelId,broken:f.broken,prev:!!f.prev,sha:!!f.sha256,path:f.path}))]))};});""", P=made["file"])
+    r = node("index", P=made["file"])
     v, periods = r["vee"], made["periods"]
     assert (v["periods"], v["periods_used"], v["bad_periods"], v["bad_sections"]) == (10, 10, 0, 1)  # the cut-off tag
     assert (v["broken_audio_sections"], v["broken_nmea_sections"], v["without_audio"], v["without_nmea"]) == (1, 0, 0, 0)
@@ -81,9 +63,7 @@ def test_download_is_indexed_by_period_with_channels_screens_and_layout(made):
 
 
 def test_false_markers_in_other_data_are_not_taken_for_sections(made):
-    r = node("""run(async()=>{const b=new Uint8Array(fs.readFileSync(P)),out=[];X.scanChunk(b,0,b.length,out);
-      const count=t=>out.filter(m=>m.tag===t).length,text=out.filter(m=>m.mime==='text/plain').length;
-      return {period:count('period'),nmea:count(0x6f),audio:count(0x4f),screen:count('screen')-text,text};});""",
+    r = node("markers",
              P=made["file"])
     # Each period's first block has a false NMEA candidate that passes the header check (the record check rejects it
     # later); the false period and audio markers in the second block fail the fixed header fields. Four screens a period, plus the record whose tag
@@ -93,21 +73,13 @@ def test_false_markers_in_other_data_are_not_taken_for_sections(made):
 
 def test_audio_is_read_up_to_a_damaged_record(made):
     k, n = VX.DAMAGED
-    r = node("""run(async()=>{const x=await V.indexEntries([await entry(P)],null,{hash});const f=x.audio.A2[K];
-      const s=X.parseAudioSection(await bytesOf(f.file),f.path), c=X.channelFrames(await bytesOf(f.file),1,f.path);
-      const whole=X.channelFrames(await bytesOf(x.audio.A2[0].file),1,'w');
-      return {records:s.records.length,broken:s.broken,frames:c.frames,frameSize:c.frameSize,rate:c.rate,first:Array.from(whole.bytes.subarray(0,4)),
-        bad:failSync(()=>X.parseAudioSection(new Uint8Array(40),'z'))};});""", P=made["file"], K=k)
+    r = node("damage", P=made["file"], K=k)
     assert r == {"records": n, "broken": True, "frames": n * VX.FRAMES_PER_RECORD, "frameSize": 108, "rate": 16000,
                  "first": list(made["streams"][2][:4]), "bad": "core.vee.audio"}
 
 
 def test_channel_frames_are_the_channels_own_stream(made):
-    r = node("""run(async()=>{const x=await V.indexEntries([await entry(P)],null,{hash}),out={};
-      for (const [ch,files] of Object.entries(x.audio)) {const parts=[];
-        for (const f of files.slice(0,3)) parts.push(Buffer.from(X.channelFrames(await bytesOf(f.file),f.channelId,f.path).bytes));
-        out[ch]=nodeCrypto.createHash('sha256').update(Buffer.concat(parts)).digest('hex');}
-      return out;});""", P=made["file"])
+    r = node("channels", P=made["file"])
     import hashlib
     frames = sum(p["frames"] for p in made["periods"][:3]) * VX.FRAME_BYTES
     assert r == {f"A{ch}": hashlib.sha256(s[:frames]).hexdigest() for ch, s in made["streams"].items()}
@@ -115,14 +87,7 @@ def test_channel_frames_are_the_channels_own_stream(made):
 
 def test_nmea_sentences_take_the_time_of_the_record_holding_their_end(made):
     p2, p3 = made["periods"][2], made["periods"][3]
-    r = node("""run(async()=>{const x=await V.indexEntries([await entry(P)],null,{hash});
-      const l=x.logs[3], own=await bytesOf(l.file), prev=await bytesOf(l.prev.file);
-      const joined=X.parseLog(own,l.start,l.path,prev), alone=X.parseLog(own,l.start,l.path,null);
-      const ais=y=>y.filter(s=>s.port==='c0').map(s=>[s.t-l.start,s.s]);
-      return {joined:ais(joined),alone:ais(alone),skipped:[joined.skipped,alone.skipped],
-        gps:joined.filter(s=>s.port==='c4').slice(0,3).map(s=>[s.t-l.start,s.s.slice(0,6),V.checksumOk(s.s)]),
-        hdt:joined.filter(s=>s.port==='c6').length, blocks:joined.blocks,
-        bad:failSync(()=>X.parseNmeaSection(new Uint8Array(30),'z'))};});""", P=made["file"])
+    r = node("serial", P=made["file"])
     ais = "!" + VX.AIS + "*" + VX.checksum(VX.AIS)
     # The AIS sentence begun at the end of period 2 is joined to its end at the start of period 3 and takes that time.
     assert r["joined"] == [[0, ais], [5300 + 200, ais]]
@@ -132,31 +97,228 @@ def test_nmea_sentences_take_the_time_of_the_record_holding_their_end(made):
     assert p3["start"] - p2["start"] == 15000
 
 
+def test_interleaved_serial_inputs_and_wind_without_a_start_delimiter():
+    def make(kind, fields, lead="$"):
+        return VX.sentence(",".join(["ZZ" + kind, *map(str, fields)]), lead)
+
+    h = make("HDT", [17, "T"])
+    wind = make("MWV", [23, "R", 8, "M", "A"], "")
+    previous = VX.serial_section([(18, 149, wind[:5])])
+    rows = [(18, 2, wind[5:-1]), (1, 1, h), (18, 2, wind[-1:]), (1, 1, h), (1, 2, h)]
+    bad_sum = bytearray(wind)
+    bad_sum[-3] = ord("1") if wind[-3] == ord("0") else ord("0")
+    invalid = [bad_sum, wind[:-5] + b"\r\n", make("MWV", [361, "T", 1, "M", "A"], ""),
+               make("MWV", [23, "R", 8, "M"], ""), h[1:]]
+    r = node("wind", B=list(VX.serial_section(rows + [(18, 3, b"".join(invalid))])), P=list(previous))
+    assert r == {"order": [2, 1, 2, 1, 2, 3], "stamps": [100, 100, 200, 200], "ports": ["c1", "c1", "c18", "c1"],
+                 "inversions": 2, "restored": 1, "skipped": len(invalid), "broken": False, "raw": True,
+                 "wind": [[200, 23, 8]], "used": ["wind"], "bad": 0, "brokenPrevious": 0}
+
+
+def test_serial_timing_tolerance_does_not_hide_damage():
+    cases = [[(1, 4), (2, 3), (1, 3)], [(1, 4), (2, 3), (3, 2)], [(1, 148), (2, 150)], [(1, 4), (1, 3)]]
+    data = [list(VX.serial_section([(p, ds, bytes(1)) for p, ds in stamps])) for stamps in cases]
+    data += [data[0][:], data[0][:]]
+    data[-2][25] = 3
+    data[-1][25] = 255
+    assert node("timing", B=data) == [[n, True] for n in [2, 2, 1, 1, 0, 0]]
+
+
+def test_second_telegraph_checksum_needs_both_xors_crlf_and_the_same_input():
+    def suffix(line):
+        return ("*" + VX.checksum(line[1:].decode("ascii")) + "\r\n").encode("ascii")
+
+    a = VX.sentence(",".join(["ZZ" + "ETL", "8", "5"]))
+    b = VX.sentence(",".join(["ZZ" + "HDT", "7", "T"]))
+    bad = a[:-4] + (b"01" if a[-4:-2] == b"00" else b"00") + a[-2:]
+    tail = suffix(a)
+    wrong = tail[:1] + (b"01" if tail[1:3] == b"00" else b"00") + tail[3:]
+    cases = [
+        [(1, 2, a + tail)],
+        [(1, 2, a + tail[:1]), (2, 3, b), (1, 3, tail[1:])],
+        [(1, 2, a), (2, 2, tail)],
+        [(1, 2, a + wrong)],
+        [(1, 2, bad + suffix(bad))],
+        [(1, 2, b + suffix(b))],
+        [(1, 2, a + b"\r\n" + tail)],
+        [(1, 2, a[:-2] + b"\n" + tail)],
+        [(1, 2, a + tail[:-2] + b"\n")],
+        [(1, 2, a + tail[:2]), (2, 2, b[:4])],
+    ]
+    results = node("checksums", B=[list(VX.serial_section(c)) for c in cases])
+    assert results[:2] == [[n, 200, 1, 0, 0, False, 5, True] for n in (1, 2)]
+    assert results[2:9] == [[1, 200, 0, 1, 0, True, 0, i != 4] for i in range(2, 9)]
+    assert results[9] == [1, 200, 0, 0, 6, True, 0, True]
+
+
+def test_checked_empty_alert_list_with_a_blank_slot_does_not_create_a_phantom_alert():
+    def alert(count="0", fields=("",) * 4, total="1"):
+        return VX.sentence(",".join(["ZZ" + "ALC", total, "1", "3", count, *fields]))
+
+    full = alert("1", ("", "7", "2", "1"))
+    bad = bytearray(alert())
+    bad[-3] = ord("1") if bad[-3] == ord("0") else ord("0")
+    reports = [full, alert(""), alert(fields=("",) * 3), alert(fields=("", "", "", "1")),
+               alert(total="2"), bad, alert()[:-5] + b"\r\n", alert(), alert("00"), full, alert(fields=())]
+    data = VX.serial_section([(9, ds, row) for ds, row in enumerate(reports)])
+    assert node("alerts", B=list(data)) == [[0, "alc", 1], [700, "alc", 0], [900, "alc", 1], [1000, "alc", 0]]
+
+
+def test_ais_type_inventory_counts_completed_groups_and_preserves_the_decoder_result():
+    def fragment(content, total=1, number=1):
+        fields = ["ZZ" + "VDM", str(total), str(number), "5", "A", content, "0"]
+        return VX.sentence(",".join(fields), "!")
+
+    # Only the message type is set. Counts precede application-specific field checks.
+    def symbol(n):
+        return chr(48 + n + (8 if n >= 40 else 0))
+
+    rows = [fragment(symbol(i) + symbol(0) * 27) for i in range(64)]
+    rows.extend(fragment((symbol(21) if j == 1 else symbol(0)) + symbol(0) * 8, 4, j) for j in range(1, 5))
+    bad = bytearray(rows[21])
+    bad[-3] = ord("0") if bad[-3] != ord("0") else ord("1")
+    rows += [bad, fragment(symbol(4) * 24, 2, 1), fragment(symbol(8) * 3), VX.sentence(VX.AIS, "!")]
+    expected = {str(i): 1 + int(i == 21) for i in range(64) if i not in (1, 2, 3, 5, 18, 19, 24)}
+    data = VX.serial_section([(4, i, line) for i, line in enumerate(rows)])
+    assert node("coverage", B=list(data)) == {
+        "coverage": {"total": 66, "raw": 58, "rawTypes": expected}, "failed": 1, "plotted": 1,
+    }
+
+
+def test_nested_period_directory_and_independently_hashed_streams(tmp_path, made):
+    path = tmp_path / "sectors.vee"
+    path.write_bytes(bytes(512) + VX.sector_period(made, fault="nested") + VX.sector_period(made, 1) + bytes(1536))
+    r = node("directory", P=str(path))
+    v = r["v"]
+    assert (v["periods"], v["bad_sections"], v["screens"], v["without_audio"]) == (2, 0, 2, 0)
+    assert v["structure"] == {"directories": 2, "invalid_directories": 0, "crc_checked": 16, "crc_failed": 0,
+                              "serial_records": 4, "serial_inversions": 2, "network_sentences": 4, "diagnostics": 1}
+    assert r["net"] == [["d201", 1200, True], ["d201", 1300, True]]
+    assert r["logs"] == [False, False, True, False] and r["diagnostics"] == [1, 127, 800]
+    assert r["hashes"] == [True] * 3 and r["reuse"] == [1, 4, 0]
+    u = v["unread"]
+    assert u["outside_periods"] == 2048 and u["unrecognized"] == 0
+    assert sum(n for k, n in u.items() if k != "unrecognized_places") == v["bytes"]
+
+
+def test_period_signature_and_directory_can_cross_the_scan_boundary(tmp_path, made):
+    path = tmp_path / "boundary.vee"
+    # Split the signature itself. The scanner needs a full extra sector
+    # to validate the header before considering markers inside an image.
+    prefix = 16 * 1024 * 1024 - 3
+    with path.open("wb") as out:
+        out.seek(prefix)
+        out.write(VX.sector_period(made, fault="nested"))
+        out.write(VX.sector_period(made, 1))
+    r = node("directory", P=str(path))
+    v = r["v"]
+    assert v["periods"] == v["structure"]["directories"] == v["screens"] == 2
+    assert v["unread"]["outside_periods"] == prefix
+    assert v["unread"]["unrecognized"] == v["bad_sections"] == 0
+    assert r["logs"] == [False, False, True, False] and r["reuse"] == [1, 4, 0]
+
+
+def test_bad_directories_never_authorize_ranges_and_block_failures_stay_local(tmp_path, made):
+    paths = {}
+    for fault in ("offset", "head", "cut", "crc", "len", "count", "ds", "slot", "pad", "end_marker",
+                  "slot_count", "reserved", "image", "serial_header"):
+        f = tmp_path / (fault + ".vee")
+        f.write_bytes(VX.sector_period(made, fault=fault))
+        paths[fault] = str(f)
+    r = node("corruption", P=paths)
+    for k in ("offset", "head", "cut", "end_marker"):
+        assert r[k][:7] == [1, 0, 0, 0, 0, 1, 0]
+    for k in ("crc", "len", "count"):
+        assert r[k] == [0, int(k == "crc"), 1, 0, 1, 1, 0, 1]
+    assert r["ds"] == [0, 0, 1, 2, 0, 1, 0, 1]
+    assert r["slot"] == [0, 0, 0, 2, 1, 1, 0, 2]
+    assert r["pad"] == [0, 0, 0, 2, 1, 1, 0, 1]
+    assert r["reserved"] == [0, 0, 1, 2, 1, 1, 0, 1]
+    assert r["slot_count"] == [0, 0, 2, 2, 1, 1, 0, 2]
+    assert r["image"] == [0, 0, 1, 2, 1, 0, 0, 1]
+    assert r["serial_header"] == [0, 0, 1, 2, 1, 1, 1, 1]
+
+
+def test_gaps_and_bad_network_lines_are_not_silent_and_stale_cached_ranges_are_rebuilt(tmp_path, made):
+    f = tmp_path / "gap.vee"
+    f.write_bytes(VX.sector_period(made, fault="network_line") + bytes(512) + VX.sector_period(made, 1))
+    r = node("ranges", P=str(f))
+    assert r["logs"] == [[False, True, 0], [False, False, 2], [False, True, 0], [False, False, 0]]
+    assert r["reuse"] == [1] + [0] * 8
+    assert r["unknown"] == 512
+
+
+def test_index_cross_check_and_filtered_settings_never_cache_labels(made, tmp_path):
+    f = tmp_path / "catalog.vee"
+    f.write_bytes(VX.sector_file([VX.sector_period(made, i) for i in range(9)]))
+    r = node("catalog", P=str(f))
+    assert r == {"reuse": 0, "changed": "core.stream.hashMismatch", "errors": 0, "safe": True,
+                 "index": {"index_entries": 9, "disagreements": 0, "crc_checked": 15, "crc_failed": 0, "errors": 0},
+                 "ports": [["c9", 3], ["c17", 5], ["d201", 0]], "audio": [[5, True]], "image": 1,
+                 "explorer": {"sources": 1, "decoders": 1, "panels": 1, "controls": 1, "loggers": 0,
+                              "scripts": 1, "alarms": 1, "checksums": None},
+                 "versions": {"system": "9.8.7", "config": "6.5.4"}, "kinds": ["recorder", "explorer"]}
+
+
+def test_recorder_versions_require_unique_numeric_fields(made, tmp_path):
+    f = tmp_path / "versions.vee"
+    for scenario in ("version", "duplicate_version", "duplicate_field"):
+        f.write_bytes(VX.sector_file([VX.sector_period(made)], scenario))
+        result = node("catalog", P=str(f))
+        assert result["safe"] and result["versions"] is None
+        assert len(result["ports"]) == 3
+
+
+def test_explorer_checksum_settings_require_unambiguous_typed_properties(made, tmp_path):
+    path = tmp_path / "settings.vee"
+    for scenario in ("policies", "duplicate", "range", "declaration"):
+        path.write_bytes(VX.sector_file([VX.sector_period(made)], scenario))
+        r = node("catalog", P=str(path))
+        if scenario == "declaration":
+            assert r["errors"] == 1 and r["explorer"] is None
+        elif scenario == "policies":
+            assert r["explorer"]["checksums"] == {
+                "enabled": 3, "disabled": 3, "unassigned": 1,
+                "inputs": [{"input": 0, "enabled": 0, "disabled": 1}, {"input": 1, "enabled": 1, "disabled": 1},
+                           {"input": 3, "enabled": 2, "disabled": 0}]}
+        else:
+            assert r["explorer"]["sources"] == 6 and r["explorer"]["checksums"] is None
+
+
+def test_longterm_streams_in_four_languages_and_changed_input_detection(made, tmp_path):
+    f = tmp_path / "review.vee"
+    f.write_bytes(VX.sector_file([VX.sector_period(made, i, display=True) for i in range(2)], "policies"))
+    result = node("streams", P=str(f))
+    assert result["languages"] == 4 and result["checks"] == ["core.stream.hashMismatch"] * 5
+    assert result["sources"] == [[2, 2, 0, False], [0, 0, 0, False], [2, 2, 0, True], [0, 0, 0, False]]
+    assert result["counts"] == [16, 4, 1, 2, 2]
+
+
+def test_bad_optional_metadata_is_bounded_and_does_not_replace_periods(made, tmp_path):
+    p = VX.sector_period(made)
+    files = {}
+    for fault in ("row", "table", "payload", "footer", "bounds", "gzip", "limit", "suffix"):
+        f = tmp_path / (fault + ".vee")
+        f.write_bytes(VX.sector_file([p], fault))
+        files[fault] = str(f)
+    r = node("metadata", P=files)
+    assert r["row"] == [2, 1, 0, 0, 0, 3, True]
+    assert r["table"] == r["suffix"] == [2, 0, 1, 0, 0, 3, True]
+    assert r["payload"] == [2, 0, 1, 0, 0, 0, True]
+    assert r["footer"] == [2, 0, 1, 0, 0, 0, False]
+    assert r["bounds"] == [2, 0, 0, 1, 0, 0, False]
+    assert r["gzip"] == r["limit"] == [2, 0, 0, 0, 1, 3, False]
+
+
 def test_screens_are_timed_by_the_period_and_hash_checked(made):
-    r = node("""run(async()=>{const x=await V.indexEntries([await entry(P)],null,{hash});const s=x.screens[5];
-      const info=X.parseScreen(await bytesOf(s.file),s.path,s.start), frame={...s,...info};
-      const blob=await X.screenImage(frame,hash), png=new Uint8Array(await blob.arrayBuffer());
-      const bad=await fail(X.screenImage({...frame,sha256:'0'.repeat(64)},hash));
-      return {unit:info.unit,w:info.width,h:info.height,recv:info.recv-s.start,type:blob.type,sig:Array.from(png.subarray(1,4)),bytes:png.length,
-        len:info.image.length,bad,wrong:failSync(()=>X.parseScreen(new Uint8Array(60),'z',0))};});""", P=made["file"])
+    r = node("screens", P=made["file"])
     assert r["unit"] == "S2" and (r["w"], r["h"]) == (VX.SCREEN_W, VX.SCREEN_H) and r["recv"] == 0
     assert r["type"] == "image/png" and r["sig"] == [0x50, 0x4E, 0x47] and r["bytes"] == r["len"]
     assert r["bad"] == "core.stream.hashMismatch" and r["wrong"] == "core.vdr.screenFormat"
 
 
 def test_tagged_screens_carry_their_source_time_and_image_type(made):
-    r = node("""run(async()=>{const x=await V.indexEntries([await entry(P)],null,{hash});
-      const out={};
-      for(const s of x.screens.filter(s=>s.unit==='S3'||s.unit==='S4').slice(0,2)){
-        const info=X.parseScreen(await bytesOf(s.file),s.path,s.start),blob=await X.screenImage({...s,...info},hash);
-        const head=Array.from(new Uint8Array(await blob.arrayBuffer()).subarray(0,3));
-        out[s.unit]={source:info.source,location:info.location,active:info.active,mime:info.mime,type:blob.type,head,w:info.width,h:info.height,
-          early:info.time===null?null:s.start-info.time,offset:info.image.offset};
-      }
-      const one=x.screens.find(s=>s.unit==='S3'),bytes=await bytesOf(one.file);
-      const far=X.parseScreen(bytes,'z',one.start+46000).time,near=X.parseScreen(bytes,'z',one.start+44000).time;
-      const broken=bytes.slice();broken[33]=0x7b;
-      return {...out,far,near:near!==null,broken:failSync(()=>X.parseScreen(broken,'z',one.start))};});""", P=made["file"])
+    r = node("tags", P=made["file"])
     s3, s4 = r["S3"], r["S4"]
     assert (s3["source"], s3["location"], s3["active"], s3["mime"], s3["type"]) == ("ECDIS.1", "ECDIS1", "yes", "image/jpeg", "image/jpeg")
     assert s3["head"] == [0xFF, 0xD8, 0xFF] and (s3["w"], s3["h"]) == (VX.SCREEN_W, VX.SCREEN_H) and s3["offset"] > 32
@@ -168,17 +330,32 @@ def test_tagged_screens_carry_their_source_time_and_image_type(made):
     assert r["far"] is None and r["near"] is True and r["broken"] == "core.vdr.screenFormat"
 
 
+def test_display_fields_are_selective_and_raw_counters_are_never_playback_times():
+    def record(kind, fields, body):
+        meta = VX.tag({"Source": "Z" * 3, "ndp_source_ip": "x" * 7, "ndp_sender_sfi": "y" * 5, **fields})
+        return list(VX.tagged(0, kind, 0, meta, body)[:32 + len(meta) + len(body)])
+
+    tags = {"ndp_image_timestamp": "00120", "Delay": "0.750", "ndp_image_type": "13",
+            "ndp_recompression_level": "2", "ndp_type_name": "image/png", "ndp_status_text_version": "XYZ/3.1"}
+    text_tags = {**tags, "ndp_image_type": "16", "ndp_type_name": "text/plain"}
+    fields = ["software.application1", "software.application1.version", "chart.chart1.issuer", "chart.chart1.comment",
+              "ownship.safety_depth", "ownship.safety_contour", "ownship.shallow_contour", "ownship.deep_contour",
+              "alarm.ais.cpa", "alarm.ais.tcpa", "alarm.arpa.cpa", "alarm.arpa.tcpa", "alarm.arpa.lost_target_alarm_range",
+              "presentation.lat/lon_grid"]
+    entries = {k: str(i) for i, k in enumerate(fields)}
+    values = {"identifier.version": "2.0", "chart.chart1": "Z" * 5, "chart.chart1.edition": "6", "chart.chart1.update": "7", **entries}
+    lines = [k + "=" + v for k, v in values.items()]
+    lines += ["alarm.unlisted=0", "ownship.extra=9", "software.application1=9", "chart.chart1.other=2"]
+    body = "\r\n".join(lines).encode()
+    r = node("display", B=record(13, tags, VX.png(0, 1)), T=record(16, text_tags, b"identifier=VDRI\r\n" + body),
+             BAD=record(16, {"Delay": {}, "ndp_image_timestamp": "3e2", "ndp_type_name": "<>"}, body))
+    assert r == {"time": None, "recv": 500, "at": 600, "ndp": tags, "textTags": text_tags,
+                 "detail": values, "charts": [{"id": "Z" * 5, "edition": "6", "update": "7"}],
+                 "other": [{}, None, None], "matched": [0, 1]}
+
+
 def test_chart_records_give_each_ecdis_screen_the_charts_in_use(made):
-    r = node("""run(async()=>{const x=await V.indexEntries([await entry(P)],null,{hash});
-      const records=[];for(const t of x.screenTexts)records.push(X.parseText(await bytesOf(t.file),t.path,t.start));
-      const shots={S3:[],S4:[]};
-      for(const s of x.screens.filter(s=>s.unit in shots)){const f=X.parseScreen(await bytesOf(s.file),s.path,s.start);
-        shots[s.unit].push(X.chartsAt(records,f.source,f.time??f.recv).map(c=>c.id));}
-      const one=x.screenTexts[0],bytes=await bytesOf(one.file),broken=bytes.slice();broken[33]=0x7b;
-      const image=await bytesOf(x.screens.find(s=>s.unit==='S3').file);
-      return {records:records.map(r=>[r.unit,r.source,r.recv-r.at,r.charts]),shots,
-        broken:failSync(()=>X.parseText(broken,'z',one.start)),notScreen:failSync(()=>X.parseScreen(bytes,'z',one.start)),
-        notText:failSync(()=>X.parseText(image,'z',one.start))};});""", P=made["file"])
+    r = node("charts", P=made["file"])
     first, second = (VX.CHART_RECORDS[k] for k in sorted(VX.CHART_RECORDS))
     as_dict = lambda charts: [{"id": c, "edition": e, "update": u} for c, e, u in charts]
     early = VX.TAGGED_EARLY_S * 1000
@@ -195,44 +372,13 @@ def test_chart_records_give_each_ecdis_screen_the_charts_in_use(made):
 
 
 def test_kept_index_is_reused_and_a_changed_one_is_read_again(made):
-    r = node("""run(async()=>{
-      const first=await V.indexEntries([await entry(P)],null,{hash});
-      const known=new Map([[first.veeFiles[0].path,{vee:first.veeFiles[0].info}]]);
-      reads=0; const again=await V.indexEntries([await entry(P)],null,{hash,known}); const reused=reads;
-      const info=JSON.parse(JSON.stringify(first.veeFiles[0].info)); info.periods[0].audio.frames=-1;
-      reads=0; const changed=await V.indexEntries([await entry(P)],null,{hash,known:new Map([[first.veeFiles[0].path,{vee:info}]])});
-      // An index kept by an earlier version (no format mark) lacks the tagged screens and is read again.
-      const older=JSON.parse(JSON.stringify(first.veeFiles[0].info)); delete older.format;
-      const old=await V.indexEntries([await entry(P)],null,{hash,known:new Map([[first.veeFiles[0].path,{vee:older}]])});
-      // One without the counts of what is not read is read again too.
-      const uncounted=JSON.parse(JSON.stringify(first.veeFiles[0].info)); delete uncounted.periods[3].unread;
-      const recount=await V.indexEntries([await entry(P)],null,{hash,known:new Map([[first.veeFiles[0].path,{vee:uncounted}]])});
-      return {reused:[again.vee.reused_index,reused],changed:[changed.vee.reused_index,reads>0],old:[old.vee.reused_index,old.vee.screens],
-        recount:[recount.vee.reused_index,recount.vee.unread.unrecognized===first.vee.unread.unrecognized],
-        same:JSON.stringify(again.vee.alignment)===JSON.stringify(first.vee.alignment)&&JSON.stringify(again.audio.A1.map(f=>f.sha256))===JSON.stringify(first.audio.A1.map(f=>f.sha256))};});""",
+    r = node("cache",
              P=made["file"])
     assert r == {"reused": [True, 0], "changed": [False, True], "old": [False, 40], "recount": [False, True], "same": True}
 
 
 def test_bytes_between_read_sections_are_sorted_into_padding_known_blocks_and_unrecognized_data():
-    r = node("""run(async()=>{
-      const B=(...parts)=>Uint8Array.from(parts.flat()), Z=n=>Array(n).fill(0), D=(n,v=7)=>Array(n).fill(v);
-      const M3F=[0x3f,6,0xfc,0x4a,0x30,7,0xfc,0x4a], M5F=[0x5f,1,0xfc,0x4a,0x50,1,0xfc,0x4a], END=[0xef,1,0xfc,0x4a,0xe0,1,0xfc,0x4a];
-      const G=X.BLOCK_GAP, MAX=X.MAX_BLOCK, s=(b,last)=>X.sortGap(b,last);
-      return {
-        zeros:s(B(Z(50))),
-        block:s(B(Z(10),M3F,D(30),Z(5),D(3),Z(20))),
-        // A block's own zeros (shorter than BLOCK_GAP) stay inside it; a run of BLOCK_GAP zeros ends it.
-        inner:s(B(M3F,D(10),Z(G-1),D(10),Z(G),D(4))),
-        unknown:s(B(Z(3),D(40),Z(3))),
-        twoRuns:s(B(D(5),Z(G),D(6))),
-        beforeBlock:s(B(D(40),Z(2),M3F,D(2))),
-        tooLong:s(B(M5F,D(MAX+100))),
-        // Data after a 5F block's end: in the last period it is the file tail, elsewhere it belongs to no known section.
-        endLast:s(B(M5F,D(20),END,Z(4),D(9),Z(3)),true),
-        endMiddle:s(B(M5F,D(20),END,Z(4),D(9),Z(3)),false),
-        // In the last period a run of BLOCK_GAP zeros starts the tail, block or not.
-        tailLast:s(B(D(8),Z(G),D(9)),true)};});""")
+    r = node("gaps")
     gap = 4096
     pad = lambda **k: {"padding": 0, "known": 0, "unknown": 0, "places": 0, "outside": 0, **k}
     assert r["zeros"] == pad(padding=50)
@@ -248,77 +394,21 @@ def test_bytes_between_read_sections_are_sorted_into_padding_known_blocks_and_un
 
 
 def test_verification_groups_adjacent_periods_and_retries_only_original_ranges(made):
-    got = node("""
-run(async()=>{
- const assert=require('node:assert/strict');
- const group=fs.readFileSync(P),blob=new Blob(Array(4).fill(group));
- async function load(mode){
-  let calls=0,total=0,windows=0;
-  const file={size:blob.size,slice(a,z){
-   const b=blob.slice(a,z);
-   return {size:b.size,async arrayBuffer(){
-    total+=b.size;calls++;
-    if(calls>1&&b.size>512*1024){
-     assert.ok(b.size<=2*1024**2);windows++;
-     if(mode==='fail'||mode==='fatal')throw Error('wide range');
-     if(mode==='short')return new ArrayBuffer(0);
-    }
-    if(mode==='fatal'&&calls>1&&b.size===48)throw Error('original range');
-    return b.arrayBuffer();
-   }};
-  }};
-  const progress=[],x=await V.indexEntries([{file,size:blob.size,path:'s.vee'}],
-   (...pair)=>progress.push(pair),{hash});
-  return {calls,total,windows,data:[x.vee,x.veeFiles,progress]};
- }
- const best=await load('ok'),retry=await load('fail'),short=await load('short');
- assert.deepEqual(best.data,retry.data);assert.deepEqual(short.data,best.data);
- for(const p of best.data[1][0].info.periods)
-  for(const s of [p.audio,p.nmea,...p.screens,...p.texts])
-   assert.equal(s.sha256,await hash(await blob.slice(s.at,s.end).arrayBuffer()));
- return {bounded:best.total<=2*blob.size,calls:best.calls,windows:best.windows,
-   direct:retry.calls>300,message:await fail(load('fatal')),periods:best.data[0].periods};
-});
-""", P=made["file"])
+    got = node("windows", P=made["file"])
     assert got["periods"] == 40 and got["windows"] >= 3
     assert got["bounded"] and got["calls"] <= 6 and got["direct"]
     assert got["message"] == "Error: original range"
 
 
 def test_other_recordings_beside_a_download_file_are_refused(made, tmp_path):
-    r = node("""run(async()=>({two:await fail(V.indexEntries([await entry(P,'a.vee'),await entry(P,'b.vee')],null,{hash})),
-      mixed:await fail(V.indexEntries([await entry(P),{path:'Case/Audio/202610231000/A1100000.dat',size:16,file:{size:16,arrayBuffer:async()=>new ArrayBuffer(16)}}],null,{hash})),
-      listed:[V.listedPath('x/y.vee'),V.recognizedPath('x/Y.VEE'),V.recognizedPath('x/._y.vee')]}));""", P=made["file"])
+    r = node("mixed", P=made["file"])
     assert r == {"two": "core.vdr.multipleRoots", "mixed": "core.vdr.multipleRoots", "listed": [True, True, False]}
 
 
 def test_store_decodes_each_period_after_the_previous_periods_frames(made, tmp_path):
     for ch, s in made["streams"].items():
         (tmp_path / f"stream{ch}.mp3").write_bytes(s)
-    r = node("""const M=require(SRC+'/mp3.js');global.VDRMp3=M;global.VDRVee=X;
-      run(async()=>{const x=await V.indexEntries([await entry(P)],null,{hash}),out={};
-      for (const ch of ['A1','A3']) {
-        const files=x.audio[ch], last=files[files.length-1];
-        const store=S.createStore({audio:{[ch]:files},W0:files[0].start,W1:last.start+last.duration*1000});
-        const whole=M.decode(new Uint8Array(fs.readFileSync(TMP+'/stream'+ch.slice(1)+'.mp3')),'w').pcm;
-        const parts=[];for(let s=0;s<store.duration;s+=60) parts.push(await store.readRange(ch,s,Math.min(store.duration,s+60)));
-        const pcm=Int16Array.from(parts.flatMap(y=>Array.from(y.pcm)));
-        const files_out=[];
-        for (const [k,f] of files.entries()) {
-          const at=Math.round((f.start-files[0].start)*16000/1000), first=FIRST[k]*576;
-          let diffs=0, early=0;
-          for (let i=0;i<f.samples && at+i<pcm.length;i++) { const d=Math.abs(pcm[at+i]-whole[first+i]); if (i<(f.prev?1152:8*576)) early=Math.max(early,d); else if (d>1) diffs++; }
-          files_out.push([diffs,early]);
-        }
-        const sources=parts.flatMap(y=>y.sources).filter((s,i,a)=>a.findIndex(z=>z.file===s.file)===i);
-        out[ch]={files:files_out,primed:sources.map(s=>!!(s.vee&&s.vee.previous_period_frames)),bad:store.channels[ch].qa.bad.length};
-      }
-      // A changed previous period stops the decode, like a changed period itself.
-      const files=x.audio.A1, original=files[0].file;
-      files[0].file={size:original.size,slice:original.slice,arrayBuffer:async()=>{const b=new Uint8Array(await original.arrayBuffer());b[300]^=1;return b.buffer;}};
-      const store=S.createStore({audio:{A1:files.slice(1,2)},W0:files[1].start,W1:files[1].start+1000});
-      out.changedPrevious=await fail(store.readRange('A1',0,1));
-      return out;});""", P=made["file"], TMP=tmp_path.as_posix(), SRC=SRC, FIRST=[p["first_frame"] for p in made["periods"]])
+    r = node("decode", P=made["file"], TMP=tmp_path.as_posix(), FIRST=[p["first_frame"] for p in made["periods"]])
     for ch in ("A1", "A3"):
         c = r[ch]
         assert c["bad"] == 0 and all(d == 0 for d, _ in c["files"]), (ch, str(c["files"]))
@@ -331,10 +421,6 @@ def test_store_decodes_each_period_after_the_previous_periods_frames(made, tmp_p
 
 def test_a_download_file_dropped_on_its_own_is_read_by_its_bare_name(made):
     """A dropped .vee file has no folder in its path (#59); two of them are listed as two recordings (#57)."""
-    r = node("""run(async()=>{const one=await entry(P);one.path='download.vee';
-      const two=[one,{...one,path:'second.vee'}];
-      const x=await V.indexEntries([one],null,{hash}),found=await V.findSources(two);
-      return {channels:Object.keys(x.audio).sort(),periods:x.vee.periods,files:[...new Set(Object.values(x.audio).flat().map(f=>f.path.split('#')[0]))],
-        found:found.map(s=>[s.format,s.file,s.audio]),picked:V.sourceEntries(two,found,found[1]).map(e=>e.path)};});""", P=made["file"])
+    r = node("drop", P=made["file"])
     assert r["channels"] == ["A1", "A2", "A3"] and r["periods"] == 10 and r["files"] == ["download.vee"]
     assert r["found"] == [["vee", "download.vee", 1], ["vee", "second.vee", 1]] and r["picked"] == ["second.vee"]

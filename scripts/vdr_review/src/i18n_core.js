@@ -112,6 +112,7 @@ const rows=[
  ['vee.read','無法讀取 .vee 檔：{path}','Cannot read the .vee file: {path}','.vee ファイルを読み取れません：{path}','无法读取 .vee 文件：{path}'],
  ['vee.audio','.vee 的錄音段不是已觀察的格式（MPEG Layer III 單聲道、每筆各聲道 9 框），不讀：{path}','A .vee audio section is not in the observed form (mono MPEG Layer III, 9 frames per channel and record) and is not read: {path}','.vee の録音区画が確認済みの形式（MPEG Layer III モノラル、各レコードでチャンネルごとに 9 フレーム）ではないため読みません：{path}','.vee 的录音区段不是已观察的格式（MPEG Layer III 单声道、每笔各声道 9 帧），不读：{path}'],
  ['vee.nmea','.vee 的 NMEA 段不是已觀察的格式，不讀：{path}','A .vee NMEA section is not in the observed form and is not read: {path}','.vee の NMEA 区画が確認済みの形式ではないため読みません：{path}','.vee 的 NMEA 区段不是已观察的格式，不读：{path}'],
+ ['vee.diagnostic','無法辨識 .vee 診斷區段的格式（{path}）','Cannot read the .vee diagnostic section ({path})','.vee の診断区画を読み取れません（{path}）','无法识别 .vee 诊断区段的格式（{path}）'],
  ['dm100.read','無法讀取分檔匯出的檔案：{path}','Cannot read the export file: {path}','エクスポートのファイルを読み取れません：{path}','无法读取分档导出的文件：{path}'],
  ['dm100.codec','錄音檔不是已觀察的 MPEG-2 Layer II 或 Speex（整檔同一模式、整數音框），目前不支援：{path}','The audio file is neither the observed MPEG-2 Layer II nor the observed Speex form (one mode, whole frames) and is not supported: {path}','録音ファイルが確認済みの MPEG-2 Layer II でも Speex（全体で同じモード、整数フレーム）でもないため、対応していません：{path}','录音文件不是已观察的 MPEG-2 Layer II 或 Speex（整档同一模式、整数音框），目前不支持：{path}'],
  ['dm100.mixedRate','聲道 {channel} 的錄音檔編碼或取樣率不一致','Channel {channel} has files with different codecs or sample rates','チャンネル {channel} の録音ファイルで符号化方式またはサンプリングレートが一致しません','声道 {channel} 的录音文件编码或采样率不一致'],
