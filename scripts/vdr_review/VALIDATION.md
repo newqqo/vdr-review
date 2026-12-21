@@ -82,6 +82,8 @@
 | 匯出的調查成果 ZIP | 每個檔案的 SHA-256 與 `SHA256SUMS.txt` | CI：`verify_integrity.py` |
 | Danelec `.vee` 沒讀的部分 | 建索引時把已讀段落以外的每個位元組歸類：時段頭其餘與不讀的已知區塊、填充、時段以外的檔頭與檔尾、不屬於任何已知區段的資料（在資料夾摘要列出） | 實檔：三份都沒有不屬於已知區段的資料；把附標記的畫面當成沒讀時，各檔約 42%–64% 會被列為認不得（#64 修正前漏讀的就是這些）。CI：`test_vdr_vee.py`、`verify_vee.py` |
 
+**LongTerm 的檢查範圍**。未辨認的位元組為零仍可能漏讀整個子段，或只解到序列輸入的前幾筆。請分別比對時段目錄、檔尾索引、區塊長度與非音訊 CRC、各輸入的筆數、句子的檢查碼與跨時段接續。合成測試 `test_vdr_vee.py` 另驗證時刻交錯、異常輸入、快取重建及重新讀取時的雜湊。時間差須依各檔核對。
+
 ## 6. 還沒驗的
 
 - **原廠播放軟體比對（D 層）**：只有 JCY-1900 做過。FURUNO（兩種）、HLD-B、DM100 命名（兩種）、`.vee`、每分鐘一個資料夾都還沒有。
@@ -112,5 +114,7 @@ What this tool has been checked against, how much data was used, the results and
 **Ship state, events and screens.** Only JCY-1900 has been compared with the vendor's playback software (five moments; values, AIS targets, alert and telegraph times, the log reader line for line, and the undocumented event codes by time and meaning). The other formats are read and consistent (level B) but not compared with a vendor player.
 
 **Unread parts of a .vee.** While indexing, every byte outside the sections read is counted as the rest of a period header or a known unread block, padding, outside the periods, or data in no known section, which the folder summary lists. On the three real files none is in no known section; with the tagged screens left unread (what was missed before #64) the same count flags about 42–64% of each file.
+
+**LongTerm checks.** Zero unrecognized bytes can coexist with a skipped inner stream or a truncated serial parse. Check the directory, independent index, lengths, non-audio CRCs, input counts, sentence checksums and cross-period joins separately. The synthetic cases in `test_vdr_vee.py` cover interleaved clocks, damaged inputs, cache invalidation and digest checks on reread. Measure clock offsets for each recording.
 
 **Not yet checked.** Vendor-player comparison for all formats except JCY-1900; AAC re-run against the vendor WAVs; Speex against libspeex itself; JCY-1950 (no export seen); JCY-1800 vs 1850; the FURUNO VR-7000 extraction path; model acceptance including a 4-hour run on an 8 GB office computer; an independent time source; browsers other than Chrome for AAC and Vorbis; real IME typing and screen readers.

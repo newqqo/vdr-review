@@ -1,0 +1,380 @@
+// Danelec LongTerm. All offsets below are inferred from the sector directory,
+// its independent index at the end of the file and the stored CRCs.
+(function (root) {
+'use strict';
+const project = () => typeof module !== 'undefined' && module.exports ? require('./project.js') : root.VDRProject;
+const u16 = (b, o) => b[o] | b[o + 1] << 8;
+const u32 = (b, o) => (u16(b, o) | u16(b, o + 2) << 16) >>> 0;
+const SECTOR = 512, MAX_PERIOD = 16 * 1024 * 1024;
+const alloc = n => Math.ceil(n / SECTOR) * SECTOR;
+const tag = low => 0x4afc0000 + low;
+
+// Physical order. Directory entry = byte allocation, relative sector, sector count.
+// Wrapper id, begin word, inner offset, inner begin, inner end, outer end.
+const BLOCKS = [
+  ['images', 80, 0x31, 0x4afc0720, 476, 0x062f, 0x063f, 0x0730],
+  ['nmea', 128, 0x33, 0x4afc0160, 488, 0x016f, 0x017f, 0x0170],
+  ['audio', 92, 0x32, 0x5afc0140, 492, 0x014f, 0x015f, 0x0150],
+  ['diagnostic', 140, 0x35, 0x4afc8060, 492, 0x806f, 0x807f, 0x8070],
+  ['slots32', 104, 0x34, 0x4afc4180, 36, 0x018f, 0x01af, 0x41a0],
+  ['slots128', 116, 0x36, 0x4afc40c0, 36, 0x00cf, 0x00df, 0x40d0],
+  ['network', 152, 0x37, 0x4afc01b0, 488, 0x01bf, 0x01cf, 0x01c0],
+  ['reserved', 432, 0x38, 0x4afc01d0, 488, 0x01df, 0x01ef, 0x01e0]
+];
+
+// Omit the checksum word itself. Use the same streaming CRC-32 as the ZIP writer.
+function crcOk(b) {
+  const { extendCrc32 } = project();
+  const c = extendCrc32(0xffffffff, b.subarray(0, 8));
+  return ((extendCrc32(c, b.subarray(12)) ^ 0xffffffff) >>> 0) === u32(b, 8);
+}
+
+// null: legacy/unobserved layout. A recognizable but inconsistent directory
+// must never authorize reads or suppress the legacy scan.
+function directory(b, available) {
+  if (b.length < SECTOR || u32(b, 0) !== tag(0x4df0) || u32(b, 4) !== tag(0x3000) || u32(b, 20) !== 0x300) return null;
+  const size = u32(b, 16), slot = u16(b, 166);
+  if (!crcOk(b.subarray(0, SECTOR))) return { error: 'crc' };
+  if (u32(b, 508) !== tag(0x3001)) return { error: 'marker' };
+  if (size > available || size > MAX_PERIOD || slot > 9) return { error: 'bounds' };
+  let pos = SECTOR;
+  const blocks = [];
+  for (const [kind, offset] of BLOCKS) {
+    const length = u32(b, offset);
+    if (length < SECTOR || u32(b, offset + 4) * SECTOR !== pos || u32(b, offset + 8) * SECTOR !== length) return { error: 'extent' };
+    blocks.push({ kind, pos, length });
+    pos += length;
+  }
+  if (pos !== size) return { error: 'extent' };
+  return { size, slot, blocks, sequence: u32(b, 12), indexWord: u32(b, 480) };
+}
+
+// Nonzero bytes in padding or in a currently empty area are evidence of
+// unfamiliar data. Account for them even when the enclosing checksum is good.
+function gap(bytes, unread, padding) {
+  let a = 0, z = bytes.length;
+  while (a < z && !bytes[a]) a++;
+  while (z > a && !bytes[z - 1]) z--;
+  if (padding) unread.padding += bytes.length - (z - a);
+  if (z > a) { unread.unknown += z - a; unread.places++; }
+}
+
+// The first four bytes of each 36-byte record precede the old reader's
+// 32-byte slice. The stored length excludes the header and includes padding.
+function imageRecords(b, base, screenHeadAt, out) {
+  const count = u32(b, 476 + 20), length = u32(b, 476 + 12);
+  let pos = SECTOR;
+  if (pos + length + 36 * count !== b.length - 8) return false;
+  const records = [];
+  for (let j = 0; j < count; j++) {
+    const o = pos + 4, padded = u32(b, o + 4), end = pos + 36 + padded;
+    if (end > b.length - 8 || end % SECTOR || u16(b, o + 2) !== 36) return false;
+    records.push({ o, end }); pos = end;
+  }
+  if (pos !== b.length - 8) return false;
+  for (const { o, end } of records) {
+    const h = screenHeadAt(b, o);
+    if (!h || alloc(36 + h.len) !== end - o + 4) {
+      out.bad++; out.unread.unknown += end - o + 4; out.unread.places++; continue;
+    }
+    gap(b.subarray(o - 4, o), out.unread, false);
+    gap(b.subarray(o + 32 + h.len, end), out.unread, true);
+    const { ds, unit, len, meta } = h;
+    out[h.mime === 'text/plain' ? 'texts' : 'screens'].push({ at: base + o, end: base + o + 32 + len, ds, unit, len, meta });
+  }
+  return true;
+}
+
+function sections(bytes, at, dir, screenHeadAt) {
+  const unread = { padding: 0, known: 0, unknown: 0, places: 0, outside: 0 };
+  const out = { screens: [], texts: [], audio: [], nmea: [], unread, bad: 0, crcChecked: 1, crcFailed: 0 };
+  for (let i = 0; i < BLOCKS.length; i++) {
+    const [kind, , id, start, inner, first, last, stop] = BLOCKS[i];
+    const { pos, length } = dir.blocks[i], block = bytes.subarray(pos, pos + length);
+    const used = u32(block, 12);
+    if (block.length !== length || used < inner + 24 || alloc(used) !== length) {
+      out.bad++; unread.unknown += length; unread.places++; continue;
+    }
+    gap(block.subarray(used), unread, true);
+    const b = block.subarray(0, used);
+    // Audio may have been redacted. Its framing and per-slice SHA-256 are
+    // handled by the audio reader independently of these non-audio CRCs.
+    const failed = kind !== 'audio' && !crcOk(b);
+    if (kind !== 'audio') out.crcChecked++;
+    if (failed) out.crcFailed++;
+    if (failed || u32(b, 0) !== 0x4afb0000 + id * 256 + dir.slot || u32(b, 4) !== start ||
+        u32(b, inner) !== tag(first) || u32(b, used - 8) !== tag(last) || u32(b, used - 4) !== tag(stop)) {
+      out.bad++; unread.unknown += used; unread.places++; continue;
+    }
+    const base = at + pos, n = u32(b, inner + 12);
+    if (kind === 'images') {
+      if (!imageRecords(b, base, screenHeadAt, out)) { out.bad++; unread.unknown += used; unread.places++; }
+    } else if (kind === 'slots32' || kind === 'slots128') {
+      if (n !== (kind === 'slots32' ? 32 : 128)) {
+        out.bad++; unread.unknown += used; unread.places++; continue;
+      }
+      gap(b.subarray(inner + 16, used - 8), unread, false);
+    } else if (used !== n + 520) {
+      out.bad++; unread.unknown += used; unread.places++;
+    } else if (kind === 'reserved') {
+      if (n !== 64 || u32(b, inner + 16) !== 0 || u32(b, inner + 20) !== 1 ||
+          u16(b, inner + 28) !== 0 || u16(b, inner + 30) !== n) {
+        out.bad++; unread.unknown += used; unread.places++; continue;
+      }
+      gap(b.subarray(inner + 32, used - 8), unread, false);
+    } else if (kind === 'nmea' || kind === 'audio') {
+      out[kind].push(base + inner);
+    } else {
+      out[kind] = { at: base + inner, end: base + used - 8 };
+    }
+  }
+  return out;
+}
+
+const u64 = (b, o) => u32(b, o) + u32(b, o + 4) * 4294967296;
+const checkFirst = b => b.length >= 4 && project().crc32(b.subarray(4)) === u32(b, 0);
+const get = async (file, at, n) => new Uint8Array(await file.slice(at, at + n).arrayBuffer());
+const MAX_TABLE = 8 * 1024 * 1024;
+const SETTINGS = new Map([[tag(0xf100), 'recorder'], [tag(0xf000), 'explorer']]);
+function checked(info, ok) {
+  info.crc_checked++;
+  if (!ok) info.crc_failed++;
+  return ok;
+}
+
+// Independent cross-check only. No offsets taken from the table itself are
+// followed. There are eight 60-byte entries per sector after a 32-byte header.
+function checkTable(b, periods, start, info) {
+  for (let o = 0; o < b.length; o += SECTOR) {
+    checked(info, checkFirst(b.subarray(o, o + SECTOR)));
+  }
+  const count = u32(b, 48), capacity = (b.length / SECTOR - 1) * 8;
+  if (u32(b, 68) !== 0x5afcef00 || u32(b, 60) !== capacity || count > capacity || count !== periods.length) {
+    info.errors++; return;
+  }
+  info.index_entries = count;
+  for (let i = 0; i < count; i++) {
+    const o = SECTOR * (1 + Math.floor(i / 8)) + 32 + (i % 8) * 60;
+    const p = periods[i], d = p.dir;
+    if (!d?.blocks || u32(b, o) !== d.sequence || u32(b, o + 4) * SECTOR + start !== p.at ||
+        u32(b, o + 8) !== d.size || u32(b, o + 12) !== d.blocks[0].length ||
+        u32(b, o + 16) !== d.blocks[2].length || u32(b, o + 20) !== d.blocks[1].length ||
+        u32(b, o + 44) * 1000 + u32(b, o + 48) / 1000 !== p.t || u32(b, o + 56) !== d.indexWord) info.disagreements++;
+  }
+}
+
+// Each settings record has its own header and payload CRC. FF00 uses a
+// shorter header. Never decode, retain or expose that record's contents.
+async function settings(b, base, hash, trailer) {
+  const { info, files } = trailer;
+  if (!checked(info, checkFirst(b.subarray(0, SECTOR)))) return;
+  if (u32(b, 4) !== 0x5afcb900) { info.errors++; return; }
+  const found = new Set();
+  for (let o = SECTOR; o + SECTOR <= b.length; o += SECTOR) {
+    const marker = u32(b, o + 4), n = u32(b, o + 8);
+    const short = marker === tag(0xff00), kind = SETTINGS.get(marker);
+    if (!short && !kind) continue;
+    const data = o + (short ? 24 : SECTOR), end = data + n;
+    if (!checked(info, checkFirst(b.subarray(o, data)))) continue;
+    if (!n || end > b.length) { info.errors++; continue; }
+    if (checked(info, project().crc32(b.subarray(data, end)) === u32(b, o + 20)) && kind) {
+      if (found.has(kind)) { info.errors++; delete files[kind]; }
+      else {
+        found.add(kind);
+        files[kind] = { at: base + o, end: base + end, sha256: await hash(b.buffer.slice(o, end)) };
+      }
+    }
+    o = alloc(end) - SECTOR;
+  }
+}
+
+async function readTrailer(file, size, periods, hash) {
+  if (size < SECTOR * 2 || size % SECTOR || !periods.some(p => p.layout)) return null;
+  const f = await get(file, size - SECTOR, SECTOR);
+  if (u32(f, 8) !== 0x5afcbb00) return null;
+  const info = { index_entries: 0, disagreements: 0, crc_checked: 0, crc_failed: 0, errors: 0 };
+  const trailer = { info, files: {} };
+  if (!checked(info, f.length === SECTOR && checkFirst(f))) return trailer;
+  const cfg = u64(f, 24), length = u64(f, 32), index = u64(f, 40), table = u64(f, 48);
+  const start = u64(f, 56), bytes = u64(f, 64);
+  if (u32(f, 4) !== SECTOR || ![start, bytes, index, table, cfg, length].every(x => Number.isSafeInteger(x) && x > 0 && x % SECTOR === 0)
+      || start !== periods[0].at || start + bytes !== index || index !== periods[periods.length - 1].layout?.end
+      || table > MAX_TABLE || index + table !== cfg || length > MAX_TABLE || cfg + length > size - SECTOR) {
+    info.errors++; return trailer;
+  }
+  const preamble = await get(file, 0, SECTOR);
+  checked(info, checkFirst(preamble));
+  if (u32(preamble, 4) !== 0x5afcbc00) info.errors++;
+  const entries = await get(file, index, table);
+  if (entries.length === table) checkTable(entries, periods, start, info);
+  else info.errors++;
+  const config = await get(file, cfg, length);
+  if (config.length === length) await settings(config, cfg, hash, trailer);
+  else info.errors++;
+  // Optional last directory. Only the single-entry form was observed.
+  const after = cfg + length;
+  if (size - after === 4 * SECTOR) {
+    const suffix = await get(file, after, 3 * SECTOR);
+    const entry = suffix.subarray(SECTOR, 2 * SECTOR);
+    checked(info, checkFirst(suffix.subarray(0, SECTOR)));
+    checked(info, checkFirst(entry));
+    if (suffix.length !== 3 * SECTOR || u32(suffix, 4) !== SECTOR || u32(entry, 4) !== SECTOR ||
+        u32(suffix, 8) !== 0x5afcc004 || u32(entry, 8) !== 0x5afcc00f || u64(f, 128) !== after + SECTOR ||
+        u64(f, 136) !== 2 * SECTOR || u64(entry, 16) !== SECTOR || u64(entry, 24) !== 2 * SECTOR) info.errors++;
+    else checked(info, project().crc32(suffix.subarray(2 * SECTOR)) === u32(entry, 12));
+  }
+  return trailer;
+}
+
+// Only selected channel fields and numeric versions are display data.
+// Never build a general dictionary of the recorder configuration.
+// In particular the section number
+// on a serial input is local to its controller and can recur several times.
+const FIELDS = {
+  VERSION: ['ver_system', 'ver_config'],
+  CC: ['state', 'no_of_ch'], AUDC: ['state', 'no_of_ch'], IC: ['state', 'no_of_ch'],
+  COM_CH: ['cc_id', 'cch_state', 'cch_ch_id', 'cch_src_type'],
+  NMEA_TCP_CH: ['NMEA_TCP_CH_STATE', 'NMEA_TCP_CH_NO', 'NMEA_TCP_CH_ID', 'NMEA_TCP_CH_SRC_TYPE'],
+  AUD_CH: ['sc_id', 'sch_state', 'sch_ch_id', 'sch_src_type'],
+  IMG_CH: ['ic_id', 'ich_state', 'ich_ch_id', 'ich_src_type']
+};
+function channels(b) {
+  const decoder = new TextDecoder(), controllers = new Map(), rows = [];
+  let row = null, version = null;
+  for (let i = 0; i < b.length;) {
+    const a = i, nl = b.indexOf(10, a), end = nl < 0 ? b.length : nl;
+    i = end + 1;
+    if (b[a] === 91) {
+      row = null;
+      if (end - a > 40) continue;
+      const header = decoder.decode(b.subarray(a, end)).trim();
+      if (header === '[VERSION]') {
+        if (version) version.invalid = true;
+        else row = version = { kind: 'VERSION' };
+        continue;
+      }
+      const m = /^\[([A-Z_]+)_(\d{1,3})\]$/.exec(header);
+      if (!m || m[1] === 'VERSION' || !Object.hasOwn(FIELDS, m[1])) continue;
+      row = { kind: m[1], input: +m[2] };
+      if (['CC', 'AUDC', 'IC'].includes(row.kind)) {
+        const key = row.kind + row.input;
+        controllers.set(key, controllers.has(key) ? null : row);
+      } else rows.push(row);
+      continue;
+    }
+    if (!row || end - a > 256) continue;
+    const line = b.subarray(a, end), colon = line.indexOf(58);
+    if (colon <= 0) continue;
+    const key = decoder.decode(line.subarray(0, colon)).trim();
+    if (!FIELDS[row.kind].includes(key)) continue;
+    if (Object.hasOwn(row, key)) { row.invalid = true; continue; }
+    row[key] = decoder.decode(line.subarray(colon + 1)).replace(/[\x00-\x1f\x7f]/g, ' ').trim().slice(0, 80);
+  }
+  const number = s => /^\d{1,3}$/.test(s) ? Number(s) : -1;
+  const serial = new Map(), audio = new Map(), image = new Map();
+  // Refuse ambiguous mappings instead of silently taking the last label.
+  const add = (map, key, item) => map.set(key, map.has(key) ? null : item);
+  for (const r of rows) {
+    if (r.invalid) continue;
+    if (r.kind === 'NMEA_TCP_CH') {
+      const n = number(r.NMEA_TCP_CH_NO), port = 'd' + n;
+      if (r.NMEA_TCP_CH_STATE === '1' && n >= 0 && n <= 255) {
+        add(serial, port, { key: port, port, name: r.NMEA_TCP_CH_ID || '', equipment: r.NMEA_TCP_CH_SRC_TYPE || '' });
+      }
+      continue;
+    }
+    const input = r.input, isSerial = r.kind === 'COM_CH', isAudio = r.kind === 'AUD_CH';
+    const id = number(isSerial ? r.cc_id : isAudio ? r.sc_id : r.ic_id);
+    const card = controllers.get((isSerial ? 'CC' : isAudio ? 'AUDC' : 'IC') + id);
+    if (id < 1 || id > 32 || !card || card.invalid || card.state !== '1' || input < 1 || input > number(card.no_of_ch)) continue;
+    if (isSerial) {
+      if (input > 8 || r.cch_state !== '1') continue;
+      const port = 'c' + (8 * (id - 1) + input - 1);
+      add(serial, port, { key: port, port, name: r.cch_ch_id || '', equipment: r.cch_src_type || '' });
+    } else {
+      const state = isAudio ? r.sch_state : r.ich_state;
+      if (state !== '0' && state !== '1') continue;
+      add(isAudio ? audio : image, id + '/' + input, { controller: id, input, off: state === '0',
+        name: (isAudio ? r.sch_ch_id : r.ich_ch_id) || '', equipment: (isAudio ? r.sch_src_type : r.ich_src_type) || '' });
+    }
+  }
+  const unique = m => [...m.values()].filter(Boolean);
+  const out = { nmea: unique(serial), audio: unique(audio), image: unique(image) };
+  if (version && !version.invalid && FIELDS.VERSION.every(k => /^\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(version[k]))) {
+    out.veeVersions = { system: version.ver_system, config: version.ver_config };
+  }
+  return out;
+}
+
+// Count a pair of typed properties per source in the observed flat XML.
+// Omit the whole comparison for ambiguous, missing or unfamiliar fields.
+// These settings never change the sentence decoder's checksum policy.
+function checksumSettings(xml, expected) {
+  const inputs = new Map();
+  let unassigned = 0, enabled = 0, disabled = 0;
+  const starts = /<DATASOURCE(?=[\s>])/g;
+  while (starts.exec(xml)) {
+    const end = xml.indexOf('</DATASOURCE>', starts.lastIndex);
+    if (end < 0) return null;
+    const source = xml.slice(starts.lastIndex, end);
+    starts.lastIndex = end + '</DATASOURCE>'.length;
+    const channel = /<PROPERTY name="Serial\.Channel">\s*(-1|\d{1,3})\s*<\/PROPERTY>/.exec(source);
+    const check = /<PROPERTY name="Serial\.UseChecksum">\s*(true|false)\s*<\/PROPERTY>/i.exec(source);
+    if (!channel || +channel[1] > 255 || !check ||
+        (source.match(/<PROPERTY name="Serial\.(?:Channel|UseChecksum)"/g) || []).length !== 2) return null;
+    const input = +channel[1], verify = check[1].toLowerCase() === 'true';
+    if (verify) enabled++; else disabled++;
+    if (input === -1) { unassigned++; continue; }
+    if (!inputs.has(input)) inputs.set(input, { input, enabled: 0, disabled: 0 });
+    inputs.get(input)[verify ? 'enabled' : 'disabled']++;
+  }
+  if (!expected || enabled + disabled !== expected) return null;
+  return { enabled, disabled, unassigned, inputs: [...inputs.values()].sort((a, b) => a.input - b.input) };
+}
+
+// Passive schema counts only. No DOM, external references, decoder scripts,
+// paths or free text from Explorer are used to interpret the evidence.
+async function explorerCounts(bytes) {
+  if (bytes[0] !== 31 || bytes[1] !== 139 || bytes[2] !== 8 || typeof DecompressionStream !== 'function') return null;
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip')).getReader();
+  // The observed declaration is ISO-8859-1. Tags and the two numeric/boolean
+  // properties are ASCII. Do not retain or show any other property values.
+  const decoder = new TextDecoder('iso-8859-1');
+  let xml = '', n = 0;
+  while (true) {
+    const { done, value } = await stream.read();
+    if (done) break;
+    n += value.length;
+    if (n > 4 * 1024 * 1024) { await stream.cancel(); return null; }
+    xml += decoder.decode(value, { stream: true });
+  }
+  xml += decoder.decode();
+  if (xml.includes('<!') || !/<VDR_EXPLORER_CONFIG[\s>]/.test(xml) || !/<\/VDR_EXPLORER_CONFIG>\s*$/.test(xml)) return null;
+  const count = pattern => (xml.match(pattern) || []).length;
+  const sources = count(/<DATASOURCE[\s/>]/g);
+  return { sources, decoders: count(/<NMEA-DECODER[\s/>]/g),
+    panels: count(/<PANEL[\s/>]/g), controls: count(/<CONTROL[\s/>]/g), loggers: count(/<DATALOGGER[\s/>]/g),
+    scripts: count(/<PROPERTY name="DecoderScript">\s*[^<\s]/g), alarms: count(/<USERALARM[\s/>]/g),
+    checksums: checksumSettings(xml, sources) };
+}
+
+async function inventory(files, verifiedBytes) {
+  const out = { nmea: [], audio: [], image: [], explorer: null, errors: 0 };
+  for (const f of files) {
+    const b = await verifiedBytes(f);
+    const data = b.subarray(SECTOR);
+    if (SETTINGS.get(u32(b, 4)) !== f.kind || !checkFirst(b.subarray(0, SECTOR)) ||
+        data.length !== u32(b, 8) || project().crc32(data) !== u32(b, 20)) { out.errors++; continue; }
+    if (f.kind === 'recorder') Object.assign(out, channels(data));
+    else {
+      try { out.explorer = await explorerCounts(data); } catch (_) { /* malformed gzip */ }
+      if (!out.explorer) out.errors++;
+    }
+  }
+  return out;
+}
+
+const api = { SECTOR, MAX_PERIOD, directory, sections, readTrailer, inventory };
+root.VDRVeeDirectory = api;
+if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})(typeof window !== 'undefined' ? window : globalThis);

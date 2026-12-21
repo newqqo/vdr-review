@@ -1176,8 +1176,12 @@ function coreError(key, params = {}) {
       } else if (type === 'ALC') {
         // 目前警報清單（定期送）：每筆是製造商代碼、警報代碼、序號、版次，可分數句。收齊才比對，清單內容變了才列。
         const total = +f[1], no = +f[2], count = +f[4], key = k(), items = [];
-        if (!(Number.isInteger(total) && Number.isInteger(no) && no >= 1 && no <= total && Number.isInteger(count) && f.length === 5 + 4 * count)) { alcParts.delete(key); continue; }
-        for (let i = 5; i < f.length; i += 4) items.push((f[i] ? f[i] + ' ' : '') + f[i + 1] + '/' + f[i + 2] + (f[i + 3] ? ' #' + f[i + 3] : ''));
+        // A single-part, explicitly empty list may retain one blank four-field slot.
+        const emptySlot = total === 1 && no === 1 && /^0+$/.test(f[4]) && f.length === 9 &&
+          f.slice(5).every(v => v === '') && r.s.indexOf('*') === r.s.length - 3;
+        if (!(Number.isInteger(total) && Number.isInteger(no) && no >= 1 && no <= total && Number.isInteger(count) &&
+              (f.length === 5 + 4 * count || emptySlot))) { alcParts.delete(key); continue; }
+        for (let i = 5; i < 5 + 4 * count; i += 4) items.push((f[i] ? f[i] + ' ' : '') + f[i + 1] + '/' + f[i + 2] + (f[i + 3] ? ' #' + f[i + 3] : ''));
         const part = no === 1 ? { seq: f[3] || '', items: [] } : alcParts.get(key);
         if (!part || part.seq !== (f[3] || '') || part.next !== undefined && part.next !== no) { alcParts.delete(key); continue; }
         part.items.push(...items); part.next = no + 1;
@@ -1261,7 +1265,8 @@ function coreError(key, params = {}) {
       let g = by.get(key);
       if (!g) by.set(key, g = { port: r.port ?? null, t: [], s: [] });
       if (g.t.length && g.t[g.t.length - 1] > r.t) g.unsorted = true;
-      g.t.push(r.t); g.s.push(r.s);
+      // The .vee reader may have restored a delimiter or recognized a second checksum line.
+      g.t.push(r.t); g.s.push(r.raw ?? r.s);
     }
     for (const g of by.values()) {
       if (!g.unsorted) continue;
@@ -1393,8 +1398,14 @@ function coreError(key, params = {}) {
       .sort((a, b) => { const x = portOrder(a.port), y = portOrder(b.port); return x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : x[1] - y[1]; });
   }
 
-  function decodeAis(records, pause, checks) { return collectSeries(aisSteps(records, checks), pause); }
-  function* aisSteps(records, checks) {
+  // Count complete groups by the six-bit type before applying any field
+  // validity checks. One VDM/VDO line need not be one message or one fix.
+  const AIS_LAYOUT = { 1: 'A', 2: 'A', 3: 'A', 5: 'static', 18: 'B', 19: 'B', 24: 'parts' };
+  function decodeAis(records, pause, checks, inventory = false) {
+    return collectSeries(aisSteps(records, checks, inventory), pause);
+  }
+  function* aisSteps(records, checks, inventory) {
+    const coverage = inventory ? { total: 0, raw: 0, rawTypes: {} } : null;
     const pos = {}, st = {}, parts = new Map(), ownFixes = [];
     const ownCount = {};
     let count = 0;
@@ -1425,21 +1436,29 @@ function coreError(key, params = {}) {
       }
       const b = { payload: message, length: message.length * 6 - padding };
       if (b.length < 38) continue;
-      const mt = U(b, 0, 6), mmsi = String(U(b, 8, 30));
+      const mt = U(b, 0, 6), layout = AIS_LAYOUT[mt];
+      if (coverage) {
+        coverage.total++;
+        if (!layout) {
+          coverage.raw++;
+          coverage.rawTypes[mt] = (coverage.rawTypes[mt] || 0) + 1;
+        }
+      }
+      const mmsi = String(U(b, 8, 30));
       if (+mmsi < 1 || +mmsi > 999999999) continue;
       if (own) ownCount[mmsi] = (ownCount[mmsi] || 0) + 1;
       const previousCount = pos[mmsi]?.length || 0;
-      if ((mt >= 1 && mt <= 3) && b.length >= 168) {
+      if (layout === 'A' && b.length >= 168) {
         const lon = I(b, 61, 28) / 600000, lat = I(b, 89, 27) / 600000, hd = U(b, 128, 9);
         const speed = U(b, 50, 10), course = U(b, 116, 12);
         if (Math.abs(lat) <= 90 && Math.abs(lon) <= 180) (pos[mmsi] ||= []).push([r.t, lat, lon, speed === 1023 ? null : speed / 10, course >= 3600 ? null : course / 10, hd >= 360 ? null : hd, own]);
-      } else if ((mt === 18 || mt === 19) && b.length >= 168) {
+      } else if (layout === 'B' && b.length >= 168) {
         const lon = I(b, 57, 28) / 600000, lat = I(b, 85, 27) / 600000, hd = U(b, 124, 9);
         const speed = U(b, 46, 10), course = U(b, 112, 12);
         if (Math.abs(lat) <= 90 && Math.abs(lon) <= 180) (pos[mmsi] ||= []).push([r.t, lat, lon, speed === 1023 ? null : speed / 10, course >= 3600 ? null : course / 10, hd >= 360 ? null : hd, own]);
-      } else if (mt === 5 && b.length >= 420) {
+      } else if (layout === 'static' && b.length >= 420) {
         st[mmsi] = Object.assign(st[mmsi] || {}, { name: T(b, 112, 120), callsign: T(b, 70, 42), A: U(b, 240, 9), B: U(b, 249, 9), C: U(b, 258, 6), D: U(b, 264, 6), own });
-      } else if (mt === 24 && b.length >= 160) {
+      } else if (layout === 'parts' && b.length >= 160) {
         const d = st[mmsi] ||= { own };
         if (U(b, 38, 2) === 0) d.name = T(b, 40, 120);
         else if (U(b, 38, 2) === 1 && b.length >= 168) Object.assign(d, { A: U(b, 132, 9), B: U(b, 141, 9), C: U(b, 150, 6), D: U(b, 156, 6) });
@@ -1451,7 +1470,8 @@ function coreError(key, params = {}) {
     }
     for (const k of Object.keys(pos)) pos[k].sort((a, c) => a[0] - c[0]);
     const ownMmsi = Object.entries(ownCount).sort((a, c) => c[1] - a[1])[0]?.[0] || null;
-    return { positions: pos, statics: st, ownMmsi, ownFixes: ownFixes.filter(r => r.mmsi === ownMmsi).sort((a, b) => a.t - b.t) };
+    return { positions: pos, statics: st, ownMmsi, ownFixes: ownFixes.filter(r => r.mmsi === ownMmsi).sort((a, b) => a.t - b.t),
+      ...(coverage ? { coverage } : {}) };
   }
 
   const api = { READ_CONCURRENCY, mapLimit, orderedReads, classify, findSources, sourceEntries, explainNoAudio, indexEntries, recognizedPath, screenPath, configPath, listedPath, parseScreen, parseOldScreen, screenImage, parseJrcConfig, eventPath, parseJrcEvents, jrcEventMeaning, jrcEventLog, checkPath, parseJrcCheck, jrcVersionSentences, vrPort, readAudioRecord, parseAudioRecord, inferRate, parseLog, navSeries, navAt, navSampleAt, navNearestAt, ALERT_STALE_MS, conningSeries, eventsInWindow, decodeAis, stats, checksumOk, streamSummary, sourceIndex, sentenceUses };

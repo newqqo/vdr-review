@@ -22,7 +22,8 @@ What each decoder and format has been compared with, and the numbers from the la
 - [ ] On a FURUNO per-stream export whose GPS reports a rolled-over date (one real export has a ZDA dated exactly 1024 weeks early), check that the stream list names the rollover, shows the difference after removing it, and does not call it a contradiction; compare with the vendor player's displayed date.
 - [ ] On FURUNO per-stream exports, compare the stream list's serial channel names (converted from tags 65-72 and 1-8) with the vendor player's or the VDR's own channel list.
 - [ ] On the Danelec DM100 export (VDR time in whole seconds, 8-9 s ahead of RMC), check the clock offset and its drift against the vendor player or another time reference.
-- [ ] On a Danelec `.vee` download file, compare the screen times and the audio placement (centered on the period times, about 0.4 s behind ZDA UTC) with the vendor player, and check the listed VDR clock correction against the vendor's event log.
+- [ ] On a Danelec `.vee` download file, compare the screen times and audio placement with the vendor player. Check VDR time against ZDA and any listed corrections against the vendor's event log.
+- [ ] For LongTerm, compare serial and network sentence counts, wind input, diagnostic entries, and the chart lists for each radar and ECDIS source. Check input settings against the installation records.
 - [ ] On the export with one folder per minute (VDR time 5 s behind RMC), check whether the vendor player shows folder times as UTC or local time, and compare a sound event's time with it.
 - [ ] Where an export carries DBK or DBS, compare the conning depth below the keel and below the surface with the vendor player.
 

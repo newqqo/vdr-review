@@ -23,6 +23,7 @@ declare const BUILD_INFO: { version: string, commit: string, built_at: string, [
 // Checked modules that also load in Node (module.exports there), so TypeScript sees them as CommonJS, not as globals.
 declare const VDRViewUtil: typeof import('../src/view_util.js');
 declare const VDRVesselsView: typeof import('../src/view_vessels.js');
+declare const VDRStreamsView: typeof import('../src/view_streams.js');
 
 // RegExp.escape is new (2025); callers test for it first.
 interface RegExpConstructor { escape?: (text: string) => string }
