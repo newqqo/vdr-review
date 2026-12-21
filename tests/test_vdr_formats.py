@@ -1511,3 +1511,63 @@ def test_prefetch_does_not_let_a_size_hint_override_the_read_or_an_earlier_error
 })();
 """)
     assert result == {"first": "read 0", "seen": [5, 6, 7]}
+
+
+def test_conning_lists_speed_log_components_distance_logs_and_instrument_headings():
+    code = """
+const {lastT}=require('""" + SRC + """/view_util.js');
+const sourceLabel=String, tr=(k,p)=>JSON.stringify(p);
+const input=[];
+function add(type,f,valid=true) {
+ const body=['ZZ'+type,...f].join(','), check=[...body].reduce((x,c)=>x^c.charCodeAt(0),0);
+ input.push({port:'c9',t:100+input.length,s:'$'+body+'*'+(valid?check:check^1).toString(16).padStart(2,'0')});
+}
+add('VBW',[1,2,'A',3,-4,'V',-5,'V',6,'A']);
+add('VBW',[8,-2,'V',-3,4,'A',5,'A',-6,'V']);
+add('VBW',[1,2,'V',3,4,'V',5,'V',6,'V']);
+const counters=[11,'N',1,'N',12,'N',2,'N'];
+add('VLW',counters);add('VLW',counters.slice(0,4));add('VLW',[...counters.slice(0,7),'K']);
+add('VLW',counters,false);add('VLW',[-1,...counters.slice(1)]);
+add('VHW',[12,'T',34,'M',6,'N',11,'K']);
+const control=Array(17).fill('');control[3]='S';control[9]=8;control[12]='M';control[16]=19;
+add('HTD',control);
+const S={conning:V.conningSeries(input)}, o=V.streamSummary(input)[0];
+"""
+    code += app_section("const CV = S.conning", "function conningHTML(", "view_conning.js")
+    code += """
+const row=key=>conningRows.find(r=>r.key.startsWith(key));
+console.log(JSON.stringify({speed:CV.speedLog.map(x=>[x.water,x.ground]),distance:CV.distanceLog,
+ headings:CV.instrumentHeading.map(x=>[x.type,x.ref,x.heading]),control:CV.steer[0].heading,
+ map:V.navSeries(input).points.hdg.t.length, logs:o.distance_logs, bad:o.bad_checksum,
+ detail:conningValue(row('speedLog'),101).report.t, future:conningValue(row('distanceLog'),102),
+ headingRows:conningRows.filter(r=>r.key.startsWith('instrumentHeading')).length,uses:o.uses}));
+"""
+    obj = run_node(code)
+    # Each reference frame keeps its own validity flag; invalid components are blank, not zero.
+    assert obj["speed"] == [[[1, 2, None], [None, None, 6]], [[None, None, 5], [-3, 4, None]]]
+    # Only the extended VLW with four counters in nautical miles and a valid checksum is listed.
+    assert len(obj["distance"]) == obj["logs"] == 1
+    assert [obj["distance"][0][k] for k in ("water", "waterReset", "ground", "groundReset")] == [11, 1, 12, 2]
+    # Instrument headings stay apart from the commanded heading and from the map's heading.
+    assert obj["headings"] == [["VHW", "T", 12], ["VHW", "M", 34], ["HTD", "M", 19]]
+    assert obj["control"] == 8 and obj["map"] == 0 and obj["bad"] == 1
+    assert obj["headingRows"] == 3 and obj["detail"] == 101 and obj["future"] is None
+    assert "distance" in obj["uses"]
+
+
+def test_conning_panel_keeps_simultaneous_rudder_inputs_and_one_latest_summary():
+    code = """
+const {lastT}=require('""" + SRC + """/view_util.js');
+const sourceLabel=String, tr=(k,p)=>p?.which??p?.value??p?.port??k;
+const S={conning:{values:{rudder:[
+ {port:8,t:100,stbd:4,portSide:null},
+ {port:1,t:101,stbd:-8,portSide:2},
+ {port:8,t:102,stbd:6,portSide:null},
+]}}};
+"""
+    code += app_section("const CV = S.conning", "function conningHTML(", "view_conning.js")
+    code += """
+const snapshot=(rows,ms)=>rows.map(r=>[r.label(),conningValue(r,ms)?.report?.t??null]);
+console.log(JSON.stringify([snapshot(panelRows,100),snapshot(panelRows,102),snapshot(conningRows,101)]));
+"""
+    assert run_node(code) == [[["8", 100], ["1", None]], [["8", 102], ["1", 101]], [["conn.row.rudder", 101]]]

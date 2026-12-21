@@ -1041,7 +1041,15 @@ function coreError(key, params = {}) {
   const ALERT_ON = { alr: (s) => s.cond === 'A', alf: (s) => /^[VSAO]$/.test(s.state), ala: (s) => /^[HJLKX]$/.test(s.cond), fir: (s) => s.cond === 'A' };
   const ACTIVE_FIRST = { alr: (s) => s.cond === 'A', alf: (s) => s.state !== 'N', ala: (s) => /^[HJLKX]$/.test(s.cond),
     fir: (s) => /^[AX]$/.test(s.cond), wat: (s) => s.cond !== '' && !/^[NV]$/.test(s.cond), dor: (s) => /^[OX]$/.test(s.cond), alc: (s) => s.list.length > 0 };
-  const CONNING_TYPES = new Set(['RSA', 'ROR', 'HTD', 'ETL', 'TRC', 'TRD', 'RPM', 'PRC', 'ROT', 'MWV', 'MWD', 'DPT', 'DBT', 'DBS', 'DBK', 'ALR', 'ALF', 'ALA', 'ALC', 'FIR', 'WAT', 'DOR', 'EVE', 'TXT']);
+  const CONNING_TYPES = new Set(['RSA', 'ROR', 'HTD', 'ETL', 'TRC', 'TRD', 'RPM', 'PRC', 'ROT', 'MWV', 'MWD', 'DPT', 'DBT', 'DBS', 'DBK', 'ALR', 'ALF', 'ALA', 'ALC', 'FIR', 'WAT', 'DOR', 'EVE', 'TXT', 'VBW', 'VHW', 'VLW']);
+  // 延伸格式的 VLW：對水、對地各有累計與歸零後兩個航程，單位都是海里。欄位數或單位不同的只留在原始句子。
+  function distanceLog(f) {
+    if (f.length !== 9 || ![2, 4, 6, 8].every(i => f[i] === 'N')) return null;
+    const values = [1, 3, 5, 7].map(i => finiteField(f[i], 0, Number.MAX_SAFE_INTEGER));
+    if (values.includes(null)) return null;
+    const [water, waterReset, ground, groundReset] = values;
+    return { water, waterReset, ground, groundReset };
+  }
   // Keep raw repetitions so moving the audio clock can change which reports
   // belong to the visible window without losing first/last timestamps.
   function eventsInWindow(events, startMs, endMs) {
@@ -1063,6 +1071,11 @@ function coreError(key, params = {}) {
     const values = { rudder: [], order: [], steer: [], telegraph: [], thruster: [], rpm: [], prc: [], rot: [], wind: [], depth: [] }, events = [];
     const last = new Map(), alfExtra = new Map(), alcParts = new Map();
     const num = (v, min, max) => finiteField(v, min, max);
+    // 各儀器自己報的艏向（VHW、HTD 的本船艏向），和地圖用的艏向、HTD 的設定艏向分開。
+    const reportHeading = (base, type, field, ref) => {
+      const heading = num(field, 0, 360);
+      if (heading != null && (ref === 'T' || ref === 'M')) (values.instrumentHeading ||= []).push({ ...base, type, ref, heading });
+    };
     const signed = (v, side) => { const n = num(v, 0, 180); return n == null ? null : side === 'L' ? -n : side === 'R' ? n : null; };
     // 同一個 key 的狀態變了才記；state 相同（含只是重送）不記。第一次出現：first(state) 為真才記，沒有前一個狀態。
     const alertSeen = new Map(), alertDelta = [];
@@ -1100,10 +1113,24 @@ function coreError(key, params = {}) {
         const a = f[2] === 'A' ? num(f[1], -90, 90) : null, b = f[4] === 'A' ? num(f[3], -90, 90) : null;
         if (a != null || b != null) values[type === 'RSA' ? 'rudder' : 'order'].push({ ...base, stbd: a, portSide: b, loc: type === 'ROR' ? f[5] || '' : '' });
       } else if (type === 'HTD') {
+        if (f.length === 18) reportHeading(base, type, f[17], f[13]);
         const mode = /^[MSHTR]$/.test(f[4] || '') ? f[4] : null;
         if (!mode) continue;
         values.steer.push({ ...base, mode, rudder: signed(f[2], f[3]), heading: num(f[10], 0, 360), track: num(f[12], 0, 360) });
         change(k(), { mode }, { ...base, kind: 'steer' });
+      } else if (type === 'VHW') {
+        if (f.length !== 9) continue;
+        if (f[2] === 'T') reportHeading(base, type, f[1], 'T');
+        if (f[4] === 'M') reportHeading(base, type, f[3], 'M');
+      } else if (type === 'VBW') {
+        if (f.length !== 11) continue;
+        // 對水、對地的縱向與橫向共用一個有效旗標；船尾橫向各有自己的旗標。
+        const speed = (i, status) => f[status] === 'A' ? num(f[i], -200, 200) : null;
+        const water = [speed(1, 3), speed(2, 3), speed(7, 8)], ground = [speed(4, 6), speed(5, 6), speed(9, 10)];
+        if (water.some(v => v != null) || ground.some(v => v != null)) (values.speedLog ||= []).push({ ...base, water, ground });
+      } else if (type === 'VLW') {
+        const distances = distanceLog(f);
+        if (distances) (values.distanceLog ||= []).push({ ...base, ...distances });
       } else if (type === 'ETL') {
         const order = f[2] === 'O' ? 'O' : f[2] === 'A' ? 'A' : null, lever = /^\d{2}$/.test(f[3] || '') ? f[3] : '', sub = /^\d{2}$/.test(f[4] || '') ? f[4] : '';
         if (!order || (!lever && !sub)) continue;
@@ -1367,6 +1394,7 @@ function coreError(key, params = {}) {
       const known = checks?.[count - 1];
       const valid = known ? known === 1 : checksumOk(r.s);
       if (!valid) o.bad_checksum++;
+      if (valid && type.length === 5 && type.endsWith('VLW') && distanceLog(r.s.replace(/\*[0-9A-Fa-f]{2}$/, '').split(','))) o.distance_logs = (o.distance_logs || 0) + 1;
       if (type.length === 5 && TIME_TYPES.has(type.slice(2))) {
         const u = sentenceUtc(r.s, r.t, valid);
         if (u != null) ((o.utc ||= new Map()).get(type.slice(2)) || o.utc.set(type.slice(2), []).get(type.slice(2))).push([r.t, r.t - u]);
@@ -1392,7 +1420,7 @@ function coreError(key, params = {}) {
     }
     return [...by.values()].map(o => ({ ...o, types: [...o.types].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)),
       utc: clocks.get(o) || [],
-      uses: [...new Set([...o.types.keys()].flatMap(sentenceUses))],
+      uses: [...new Set([...o.types.keys()].flatMap(sentenceUses)), ...(o.distance_logs ? ['distance'] : [])],
       datum: o.datum ? { local: [...o.datum.local], reference: [...o.datum.reference], offset: o.datum.offset,
         wgs84: [...o.datum.local].every(x => x === 'W84') && [...o.datum.reference].every(x => x === 'W84' || x === '') && !o.datum.offset } : null }))
       .sort((a, b) => { const x = portOrder(a.port), y = portOrder(b.port); return x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : x[1] - y[1]; });
