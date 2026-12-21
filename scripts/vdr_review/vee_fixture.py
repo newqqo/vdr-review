@@ -519,6 +519,21 @@ def sector_file(periods, fault=""):
         lines.extend(["[VERSION]", "ver_system: 1.2.3", "ver_config: 4.5.6"])
     if fault == "duplicate_field":
         lines.append("ver_system: 1.2.3")
+    if fault in ("older_audio", "both_audio"):
+        def audio(card, name, first):
+            return [f"[{card}_1]", "state: 1", "no_of_ch: 6",
+                    f"[{name}_1]", "sc_id: 1", "sch_state: 1", "sch_ch_id: " + first, "sch_src_type: Model 1",
+                    f"[{name}_2]", "sc_id: 1", "sch_state: 0", "sch_ch_id:",
+                    f"[{name}_7]", "sc_id: 1", "sch_state: 1", "sch_ch_id: beyond the card",
+                    f"[{card}_2]", "state: 1", "no_of_ch: 4",
+                    f"[{name}_3]", "sc_id: 2", "sch_state: 1", "sch_ch_id: Position 9",
+                    f"[{card}_3]", "state: 0", "no_of_ch: 4",
+                    f"[{name}_3]", "sc_id: 3", "sch_state: 1", "sch_ch_id: card off"]
+
+        start = lines.index("[AUDC_1]")
+        lines[start:start+6] = audio("SC", "SND_CH", "Position 1")
+        if fault == "both_audio":
+            lines.extend(audio("AUDC", "AUD_CH", "Position 2"))
     ini = metadata(0x4AFCF100, "\r\n".join(lines).encode())
     if fault == "payload":
         ini[515] ^= 1

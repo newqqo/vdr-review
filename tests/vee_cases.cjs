@@ -209,6 +209,12 @@ const cases = {
       assert.ok(keys.has('streams.moreTypes'));
       for (const [name] of types) assert.ok(nodes.streamList.html.includes(name));
       for (const {type} of utc) assert.ok(nodes.streamList.html.includes(type));
+      // The VLW reports the conning panel reads are not "raw only"; the other forms are.
+      for (const [used, left] of [[0, 7], [3, 4], [7, 0]]) {
+        state.streams.nmea = [{...nmea[0], types:[['ZZVLW', 7], ['ZZHDT', 2]], distance_logs:used}];
+        panel.renderStreams();
+        assert.equal(nodes.streamList.html.includes(i18n.t('appui.streams.rawOnly', {count:left})), left > 0);
+      }
       state.streams.nmea = nmea;
       state.veeDiagnostics = Array(501).fill(veeDiagnostics[0]);
       panel.renderStreams();
@@ -240,6 +246,19 @@ const cases = {
       safe:!JSON.stringify([c,x]).includes(hidden)&&!JSON.stringify(info).includes('"bbbbb"')&&
         !JSON.stringify(info).includes('9.8.7'),versions:c.veeVersions || null,
       kinds:x.veeSettings.map(f=>f.kind),errors:c.errors};
+  },
+
+  async names({ P }) {
+    const x=await V.indexEntries([await entry(P)],null,{hash}),c=await X.readInventory(x.veeSettings,hash);
+    const info=Object.fromEntries([1,2,3].map(n=>['A'+n,{kind:'Audio',number:n}]));
+    X.nameChannels(info,c.audio);
+    // The label function of app.js, with the English text.
+    const i18n=require(SRC+'/i18n_app.js'),app=fs.readFileSync(SRC+'/app.js','utf8'),at=app.indexOf('const chLabel =');
+    i18n.setLocale('en');
+    const chLabel=new Function('S','tr','chInputs','chPlaces',app.slice(at,app.indexOf('const chPlaces',at))+'return chLabel;')(
+      {cls:{channelInfo:info}},(k,p)=>i18n.t('appui.'+k,p));
+    return {audio:c.audio.map(a=>[a.controller,a.input,a.off,a.name,a.equipment]),info,errors:c.errors,
+      labels:Object.keys(info).map(ch=>chLabel(ch,16000)),bare:chLabel('A1',0,false,true)};
   },
 
   async metadata({ P }) {

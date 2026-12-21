@@ -103,8 +103,10 @@ const chInputs = (ch) => {
 // bare: the code and the inputs only, without positions or rate (narrow places such as the waveform panel, #78).
 const chLabel = (ch, rate, full = false, bare = false) => {
   const info = S.cls?.channelInfo?.[ch], rateText = rate ? tr('channel.rate', { rate: rate / 1000 }) : '';
+  // .vee: the name and state in the recorder settings, known once a window is loaded.
+  const place = info && !bare ? [info.position, info.enabled === false ? tr('channel.off') : ''].filter(Boolean).join(' ') : '';
   if (info) return tr(info.mixed ? 'channel.mixed' : 'channel.single', { channel: ch, kind: info.kind, number: info.number, first: info.inputs?.[0], last: info.inputs?.[info.inputs.length - 1],
-    position: info.position && !bare ? tr('channel.position', { position: info.position }) : '', rate: rateText });
+    position: place ? tr('channel.position', { position: place }) : '', rate: rateText });
   const nums = chInputs(ch), kind = ch[0] === 'C' ? 'VHF' : 'MIC', label = tr('channel.label', { channel: ch, kind, first: nums[0], last: nums[nums.length - 1], rate: rateText });
   const places = full ? chPlaces(ch) : '';
   return places ? label + tr('channel.positions', { list: places }) : label;
@@ -1005,7 +1007,10 @@ $('loadbtn').onclick = async () => {
       try { S.streams.config = await VDRFuruno.readInventory(S.cls.furuno.config_block, sha256); }
       catch (e) { if (e.i18nKey === 'core.stream.hashMismatch') throw e; S.streams.configError = e; }
     } else if (S.cls.veeSettings?.length) {
-      try { S.streams.config = await VDRVee.readInventory(S.cls.veeSettings, sha256); }
+      try {
+        S.streams.config = await VDRVee.readInventory(S.cls.veeSettings, sha256);
+        VDRVee.nameChannels(S.cls.channelInfo, S.streams.config.audio);
+      }
       catch (e) { if (e.i18nKey === 'core.stream.hashMismatch') throw e; S.streams.configError = e; }
     } else if (S.cls.hldb) {
       // HLD-B：設定檔 [Serials] 的串口名稱（S1… ＝ Log 的序列埠 1…）。只用來標示名稱。
