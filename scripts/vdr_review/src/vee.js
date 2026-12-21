@@ -772,7 +772,7 @@ async function indexEntries(entries, onProgress, options = {}) {
 }
 
 const api = { isVeePath, isRecordPath: isVeePath, scanChunk, sortGap, MAX_BLOCK, BLOCK_GAP, periodTime, parseAudioSection, channelFrames, parseNmeaSection, parseLog,
-  parseNetwork, parseDiagnostics, verifiedBytes, readLog, readInventory, parseScreen, parseText, chartsAt, screenImage, layoutChannel, indexEntries, MAX_SPREAD_S, FRAMES_PER_CHANNEL };
+  parseNetwork, parseDiagnostics, verifiedBytes, readLog, readInventory, nameChannels: Dir.nameChannels, parseScreen, parseText, chartsAt, screenImage, layoutChannel, indexEntries, MAX_SPREAD_S, FRAMES_PER_CHANNEL };
 root.VDRVee = api;
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

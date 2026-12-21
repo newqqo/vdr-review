@@ -260,6 +260,27 @@ def test_index_cross_check_and_filtered_settings_never_cache_labels(made, tmp_pa
                  "versions": {"system": "9.8.7", "config": "6.5.4"}, "kinds": ["recorder", "explorer"]}
 
 
+def test_recorder_settings_name_the_channels_of_the_first_audio_controller(made, tmp_path):
+    f = tmp_path / "names.vee"
+    plain = {f"A{n}": {"kind": "Audio", "number": n} for n in (1, 2, 3)}
+    second = [2, 3, False, "Position 9", ""]
+    # Older settings hold the inputs under SC/SND_CH only. Slots past the card and cards that are off are not listed.
+    f.write_bytes(VX.sector_file([VX.sector_period(made)], "older_audio"))
+    r = node("names", P=str(f))
+    assert r["errors"] == 0
+    assert r["audio"] == [[1, 1, False, "Position 1", "Model 1"], [1, 2, True, "", ""], second]
+    # The second controller's inputs are listed but name no recorded channel.
+    assert r["info"] == {"A1": {**plain["A1"], "position": "Position 1", "enabled": True},
+                         "A2": {**plain["A2"], "position": "", "enabled": False}, "A3": plain["A3"]}
+    assert r["labels"] == ["A1 (Audio 1, Position 1, 16 kHz)", "A2 (Audio 2, not enabled, 16 kHz)", "A3 (Audio 3, 16 kHz)"]
+    assert r["bare"] == "A1 (Audio 1)"          # narrow places leave the name to the tooltip
+    # Both forms, with a different name for input 1: that input is left out instead of picking one.
+    f.write_bytes(VX.sector_file([VX.sector_period(made)], "both_audio"))
+    r = node("names", P=str(f))
+    assert r["audio"] == [[1, 2, True, "", ""], second]
+    assert r["info"]["A1"] == plain["A1"] and r["info"]["A2"]["enabled"] is False
+
+
 def test_recorder_versions_require_unique_numeric_fields(made, tmp_path):
     f = tmp_path / "versions.vee"
     for scenario in ("version", "duplicate_version", "duplicate_field"):

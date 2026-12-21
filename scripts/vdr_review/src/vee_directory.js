@@ -230,12 +230,16 @@ async function readTrailer(file, size, periods, hash) {
 // Never build a general dictionary of the recorder configuration.
 // In particular the section number
 // on a serial input is local to its controller and can recur several times.
+// Audio inputs are listed as AUDC/AUD_CH; older recorder settings only have the
+// same fields under SC/SND_CH, and newer ones can hold both.
+const CARD = { COM_CH: 'CC', AUD_CH: 'AUDC', SND_CH: 'SC', IMG_CH: 'IC' };
 const FIELDS = {
   VERSION: ['ver_system', 'ver_config'],
-  CC: ['state', 'no_of_ch'], AUDC: ['state', 'no_of_ch'], IC: ['state', 'no_of_ch'],
+  CC: ['state', 'no_of_ch'], AUDC: ['state', 'no_of_ch'], SC: ['state', 'no_of_ch'], IC: ['state', 'no_of_ch'],
   COM_CH: ['cc_id', 'cch_state', 'cch_ch_id', 'cch_src_type'],
   NMEA_TCP_CH: ['NMEA_TCP_CH_STATE', 'NMEA_TCP_CH_NO', 'NMEA_TCP_CH_ID', 'NMEA_TCP_CH_SRC_TYPE'],
   AUD_CH: ['sc_id', 'sch_state', 'sch_ch_id', 'sch_src_type'],
+  SND_CH: ['sc_id', 'sch_state', 'sch_ch_id', 'sch_src_type'],
   IMG_CH: ['ic_id', 'ich_state', 'ich_ch_id', 'ich_src_type']
 };
 function channels(b) {
@@ -256,7 +260,7 @@ function channels(b) {
       const m = /^\[([A-Z_]+)_(\d{1,3})\]$/.exec(header);
       if (!m || m[1] === 'VERSION' || !Object.hasOwn(FIELDS, m[1])) continue;
       row = { kind: m[1], input: +m[2] };
-      if (['CC', 'AUDC', 'IC'].includes(row.kind)) {
+      if (Object.values(CARD).includes(row.kind)) {
         const key = row.kind + row.input;
         controllers.set(key, controllers.has(key) ? null : row);
       } else rows.push(row);
@@ -271,7 +275,7 @@ function channels(b) {
     row[key] = decoder.decode(line.subarray(colon + 1)).replace(/[\x00-\x1f\x7f]/g, ' ').trim().slice(0, 80);
   }
   const number = s => /^\d{1,3}$/.test(s) ? Number(s) : -1;
-  const serial = new Map(), audio = new Map(), image = new Map();
+  const serial = new Map(), audio = new Map(), older = new Map(), image = new Map();
   // Refuse ambiguous mappings instead of silently taking the last label.
   const add = (map, key, item) => map.set(key, map.has(key) ? null : item);
   for (const r of rows) {
@@ -283,9 +287,9 @@ function channels(b) {
       }
       continue;
     }
-    const input = r.input, isSerial = r.kind === 'COM_CH', isAudio = r.kind === 'AUD_CH';
+    const input = r.input, isSerial = r.kind === 'COM_CH', isAudio = r.kind === 'AUD_CH' || r.kind === 'SND_CH';
     const id = number(isSerial ? r.cc_id : isAudio ? r.sc_id : r.ic_id);
-    const card = controllers.get((isSerial ? 'CC' : isAudio ? 'AUDC' : 'IC') + id);
+    const card = controllers.get(CARD[r.kind] + id);
     if (id < 1 || id > 32 || !card || card.invalid || card.state !== '1' || input < 1 || input > number(card.no_of_ch)) continue;
     if (isSerial) {
       if (input > 8 || r.cch_state !== '1') continue;
@@ -294,12 +298,15 @@ function channels(b) {
     } else {
       const state = isAudio ? r.sch_state : r.ich_state;
       if (state !== '0' && state !== '1') continue;
-      add(isAudio ? audio : image, id + '/' + input, { controller: id, input, off: state === '0',
+      add(r.kind === 'AUD_CH' ? audio : isAudio ? older : image, id + '/' + input, { controller: id, input, off: state === '0',
         name: (isAudio ? r.sch_ch_id : r.ich_ch_id) || '', equipment: (isAudio ? r.sch_src_type : r.ich_src_type) || '' });
     }
   }
+  // Where both forms describe an input, a disagreement leaves it out.
+  for (const [key, item] of audio) if (older.has(key) && JSON.stringify(older.get(key)) !== JSON.stringify(item)) audio.set(key, null);
+  const current = rows.some(r => r.kind === 'AUD_CH') ? audio : older;
   const unique = m => [...m.values()].filter(Boolean);
-  const out = { nmea: unique(serial), audio: unique(audio), image: unique(image) };
+  const out = { nmea: unique(serial), audio: unique(current), image: unique(image) };
   if (version && !version.invalid && FIELDS.VERSION.every(k => /^\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(version[k]))) {
     out.veeVersions = { system: version.ver_system, config: version.ver_config };
   }
@@ -358,6 +365,16 @@ async function explorerCounts(bytes) {
     checksums: checksumSettings(xml, sources) };
 }
 
+// Name the recorded channels from the settings. Input n of controller 1 is A<n>: in the
+// real files its disabled input is the silent channel and its VHF inputs are the ones
+// quiet between calls. No file has shown where a second controller's inputs are recorded.
+function nameChannels(channelInfo, audio) {
+  for (const a of audio || []) {
+    const info = a.controller === 1 && channelInfo['A' + a.input];
+    if (info) Object.assign(info, { position: a.name, enabled: !a.off });
+  }
+}
+
 async function inventory(files, verifiedBytes) {
   const out = { nmea: [], audio: [], image: [], explorer: null, errors: 0 };
   for (const f of files) {
@@ -374,7 +391,7 @@ async function inventory(files, verifiedBytes) {
   return out;
 }
 
-const api = { SECTOR, MAX_PERIOD, directory, sections, readTrailer, inventory };
+const api = { SECTOR, MAX_PERIOD, directory, sections, readTrailer, inventory, nameChannels };
 root.VDRVeeDirectory = api;
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
