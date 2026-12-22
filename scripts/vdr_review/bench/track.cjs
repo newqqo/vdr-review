@@ -31,7 +31,7 @@ module.exports=async function(hours,{times,counts,outputs,epoch,measure,digest,s
     'const {$,tr,esc,own,ownMid,MLAT,MLON,queryMs,ownHdgAt,dims,samples,hAt}=deps;let hulls=[],lastGhostKey="";'+
     'const shape=()=>({at:null,setLatLngs(ll){this.at=ll},setLatLng(ll){this.at=ll},getElement(){},addTo(){}});'+
     'const map={hasLayer:()=>true},ownMarker=shape(),ownPoly=shape(),othPoly=shape(),trail=shape(),ghosts={clearLayers(){hulls=[]}};'+
-    'const L={polygon:ll=>({addTo(){hulls.push(ll)}})},drawTargets=()=>{},drawOther=()=>{},showBackToShip=()=>{};'+
+    'const L={polygon:ll=>({addTo(){hulls.push(ll)}})},drawTargets=()=>{},drawStations=()=>{},drawOther=()=>{},showBackToShip=()=>{};'+
     section('  const toLL = (xy)','  const ownPoly =')+
     section('  function drawMap(t) {','  // After a language change:')+
     'return t=>[drawMap(t),ownMarker.at,ownPoly.at,othPoly.at,trail.at,hulls];')({...view,...vessels});
