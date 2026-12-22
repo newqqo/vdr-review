@@ -703,9 +703,7 @@ def main() -> int:
             folder = SAMPLE.write_folder(Path(scratch))
         from playwright.sync_api import sync_playwright
         with sync_playwright() as playwright:
-            # CI runs on Linux, where Chrome is google-chrome on PATH; elsewhere the usual install path.
-            executable = (shutil.which("google-chrome") if args.browser == "chrome" else None) or BROWSERS[args.browser]
-            browser = playwright.chromium.launch(executable_path=executable, headless=True,
+            browser = playwright.chromium.launch(executable_path=BROWSERS[args.browser], headless=True,
                                                  args=["--mute-audio"], timeout=30000)
             try:
                 result = verify(browser, args.html, folder)

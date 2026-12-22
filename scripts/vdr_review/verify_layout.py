@@ -45,6 +45,12 @@ def divider(page, first: str, second: str):
     return page.locator("#areaTools .splitter").nth(at)
 
 
+def open_menu(page, name: str) -> None:
+    """The menu of an area is filled once it is open: wait for its entries before reading them."""
+    page.locator(f".area-menu[data-area={name}] > summary").click()
+    page.locator(".area-menu[open] button").first.wait_for()
+
+
 def area(page, name: str, *steps: str) -> None:
     """Choose in the menu of an area: a panel to show, or a split and then the panel for the new half."""
     page.locator(f".area-menu[data-area={name}] > summary").click()
@@ -229,7 +235,8 @@ def enlarge(page) -> dict:
     page.locator(".area-full[data-area=text]").click()
     assert page.locator("#map").is_hidden() and page.locator("#radarDetails").is_hidden() and page.locator("#edcompose").is_visible()
     page.locator(".area-full[data-area=text]").click()
-    assert rects(page, "toolDock", "radarDetails", "edpanel") == row
+    back = rects(page, "toolDock", "radarDetails", "edpanel")
+    assert back == row, (row, back)
     return {"radar_width": [round(row["radarDetails"][2]), round(large["radarDetails"][2])]}
 
 
@@ -253,7 +260,7 @@ def layouts(page, out: Path) -> dict:
     area(page, "text", "ui.radarTitle")
     swapped = panels()
     assert swapped["edpanel"] == screens["radarDetails"] and swapped["radarDetails"] == screens["edpanel"], (screens, swapped)
-    page.locator(".area-menu[data-area=text] > summary").click()
+    open_menu(page, "text")
     offered = page.locator(".area-menu[open] button").evaluate_all("bs=>bs.map(b=>b.dataset.i18n)")
     assert "layout.removeArea" not in offered and "layout.event" not in offered and "layout.splitRow" in offered, offered
     page.keyboard.press("Escape")
@@ -261,11 +268,11 @@ def layouts(page, out: Path) -> dict:
     page.locator("#layoutUndo").click()
     assert panels() == screens
     # An area too low for two cannot be split that way.
-    page.locator(".area-menu[data-area=map] > summary").click()
+    open_menu(page, "map")
     assert page.locator(".area-menu[open] [data-i18n='layout.splitCol']").is_disabled(), screens
     page.keyboard.press("Escape")
     # Up to eight areas, none over another, each of a usable size, then no more splits.
-    for of, side, panel in (("text", "Col", "wave"), ("radar", "Row", "event"), ("event", "Col", "conning"), ("radar", "Col", "stream")):
+    for of, side, panel in (("text", "Col", "wave"), ("radar", "Row", "event"), ("event", "Col", "navigation"), ("radar", "Col", "stream")):
         area(page, of, "layout.split" + side, "layout." + panel)
     eight = panels()
     assert eight["edpanel"][3] >= 329 and all(h >= 119 for _, _, _, h in eight.values()), eight
@@ -275,10 +282,10 @@ def layouts(page, out: Path) -> dict:
         assert x >= 0 and y >= 0 and w > 0 and h > 0, eight
         for X, Y, W, H in boxes[i + 1:]:
             assert x + w <= X + 1 or X + W <= x + 1 or y + h <= Y + 1 or Y + H <= y + 1, eight
-    page.locator(".area-menu[data-area=map] > summary").click()
+    open_menu(page, "map")
     assert page.locator(".area-menu[open] [data-i18n='layout.splitRow']").count() == 0
     page.keyboard.press("Escape")
-    for panel in ("stream", "conning", "event"):
+    for panel in ("stream", "navigation", "event"):
         area(page, panel, "layout.removeArea")
     mine = panels()
     assert len(mine) == 5
@@ -287,7 +294,7 @@ def layouts(page, out: Path) -> dict:
     assert prefs()["name"] == "mine" and prefs()["lock"] is True and panels() == mine
     bar = page.locator("#areaTools .splitter:not([hidden])").first
     assert bar.get_attribute("aria-disabled") == "true" and bar.get_attribute("tabindex") == "-1"
-    page.locator(".area-menu[data-area=map] > summary").click()
+    open_menu(page, "map")
     assert page.locator(".area-menu[open] [data-i18n='layout.removeArea']").count() == 0
     page.keyboard.press("Escape")
     page.locator("#layoutMenu > summary").click()
@@ -565,8 +572,8 @@ def laptop_height(page):
     before = tool.bounding_box()["height"]
     expand = page.locator(".area-full[data-area=tools]")
     assert expand.get_attribute("aria-pressed") == "false" and expand.get_attribute("aria-label")
-    expand.click()
-    assert expand.get_attribute("aria-pressed") == "true"
+    expand.press("Enter")
+    assert expand.get_attribute("aria-pressed") == "true" and expand.evaluate("e=>document.activeElement===e"), "The button just pressed keeps the focus"
     assert not page.locator("#map").is_visible() and page.locator("#edcompose").is_visible()
     page.wait_for_function("""h=>{const t=document.querySelector('#eventDetails .tool-window').getBoundingClientRect(),
       n=document.getElementById('workbench').getBoundingClientRect();
@@ -592,7 +599,7 @@ LAPTOP_JS = """() => {
     jumpRow: Math.abs(r(document.querySelector('.jump-time')).top - r(document.querySelector('#playbtn')).top) < 20,
     titleCut: title.scrollWidth > title.clientWidth + 1, titleTip: title.title, titleMode: title.className,
     wavesBottom: Math.max(...waves.map(c => r(c).bottom)), waves: waves.length, height: innerHeight,
-    labels: [...document.querySelectorAll('#edwaves .wave-label')].map(l => [l.innerText, Math.round(r(l).height)]),
+    labels: [...document.querySelectorAll('#edwaves .wave-label')].map(l => [l.title || l.innerText, ...l.children].map((e, i) => i ? [e.textContent, Math.round(r(e).height)] : e)),
     shortCaptions: short.map(s => [s.textContent, s.title])};
 }"""
 
@@ -607,6 +614,27 @@ LEGEND_JS = """async()=>{const bar=document.querySelector('#playbackBar'),row=ba
   legend.open=false;
   return {before,after,seen,scrolls:getComputedStyle(bar).overflowY,gap:Math.round(box.top-button.bottom),
     inside:box.left>=0&&box.right<=innerWidth&&box.bottom<=innerHeight}}"""
+
+
+def bar_fits(page) -> None:
+    """#182: a message beside the jump field and the field of "Mark" never make the play bar wider than the window."""
+    size = page.viewport_size
+    for width, height in ((1366, 768), (1280, 720), (1200, 700)):
+        page.set_viewport_size({"width": width, "height": height})
+        page.locator("#go").fill("2000-01-01 00:00:00")
+        page.locator("#gobtn").click()
+        page.locator("#mark").click()
+        page.wait_for_function("document.activeElement?.id==='markText'")
+        page.wait_for_timeout(100)
+        v = page.evaluate("""()=>{const r=s=>document.querySelector(s).getBoundingClientRect(),bar=document.querySelector('#playbackBar .bar'),note=document.querySelector('#playstatus');
+          return {page:document.documentElement.scrollWidth,bar:bar.scrollWidth-bar.clientWidth,rows:Math.round(bar.getBoundingClientRect().height),
+            note:r('#playstatus').width,tip:note.title===note.textContent&&note.textContent.length>10,
+            under:r('#markPop').top-r('#mark').bottom,left:r('#markPop').left,right:r('#markPop').right}}""")
+        page.locator("#markText").press("Escape")
+        assert v["page"] <= width and v["bar"] <= 1 and v["rows"] < 48, (width, v)
+        assert v["note"] >= 100 and v["tip"] and 0 <= v["under"] <= 6 and v["left"] >= 0 and v["right"] <= width, (width, v)
+    page.locator("#go").fill("")
+    page.set_viewport_size(size)
 
 
 def laptop_sizes(browser, html: Path, sample: Path) -> dict:
@@ -633,9 +661,11 @@ def laptop_sizes(browser, html: Path, sample: Path) -> dict:
             assert v["tabRows"] == 1 and v["jumpRow"], (locale, v)
             assert not v["titleCut"] and v["titleTip"] == title, (locale, v)
             assert v["waves"] == 2 and v["wavesBottom"] <= v["height"], (locale, v)
-            assert all(h <= 52 for _, h in v["labels"]) and all("Synthetic" not in t for t, _ in v["labels"]), (locale, v)
+            # The channel name, and under it where the microphone is: one line each. Low rows show the name alone.
+            assert all(len(lines) == 2 and 0 < lines[0][1] <= 22 and lines[1][1] <= 22 and "Synthetic" not in lines[0][0] for _, *lines in v["labels"]), (locale, v)
             assert len(v["shortCaptions"]) == 2 and all(len(s) < len(tip) for s, tip in v["shortCaptions"]), (locale, v)
             result[f"{locale} {width}x{height}"] = {k: v[k] for k in ("titleMode", "labels", "shortCaptions")}
+            bar_fits(page)
             # #106: at this width the playback bar scrolls when its content is too tall. Opening the legend must not
             # lengthen the bar or move its row, and every line of the legend can be seen.
             page.set_viewport_size({"width": 880, "height": 900})
@@ -668,10 +698,11 @@ def verify(browser, html: Path, folder: Path, out: Path):
     def prefs():
         return page.evaluate("JSON.parse(localStorage.getItem('vdrreview:layout'))")
 
-    def check_default():
+    def check_default(changed=False):
         assert page.locator("#layoutNames [data-layout=typing]").get_attribute("aria-pressed") == "true"
         assert page.locator("#toolDock [aria-expanded=true]").count() == 0 and page.locator("#workbench > .tool[open]").count() == 1
-        assert page.locator("#layoutUndo").is_hidden() and page.locator("#layoutLock").get_attribute("aria-pressed") == "false"
+        # Reset layout itself can be taken back when it changed something.
+        assert page.locator("#layoutUndo").is_visible() == changed and page.locator("#layoutLock").get_attribute("aria-pressed") == "false"
         assert page.locator("#edcompose").is_visible() and page.locator("#map").is_visible()
         # #48: the screens start open.
         assert page.locator("#radarDetails").is_visible() and page.locator("#radarDetails").evaluate("e=>e.open")
@@ -830,7 +861,7 @@ def verify(browser, html: Path, folder: Path, out: Path):
         assert page.locator("#edcompose").bounding_box()["height"] == box["height"]
         assert page.evaluate("document.activeElement===document.querySelector('#edcompose')")
         page.locator("#edcompose").press("Enter")
-        check_default()
+        check_default(changed=True)
         assert not prefs()
         assert page.locator("#basemap").input_value() == "blank"
         assert page.locator("#edlist .tx").count() == 19
