@@ -1202,7 +1202,7 @@ const recs=[
  at(120,'$VRDOR,E,A,WT,,000,021,O,,021_Hold_hatch',19), at(130,'$VRDOR,E,A,WT,,000,021,C,O,021_Hold_hatch',19),
  at(200,'$VRALC,01,01,93,2,,3016,11,2,,3003,14,6',65535), at(210,'$VRALC,01,01,94,2,,3003,14,6,,3016,11,2',65535),
  at(220,'$VRALC,02,01,95,1,,3003,14,6',65535), at(221,'$VRALC,02,02,95,1,,3016,4,2',65535),
- at(230,'$VRALC,02,02,96,1,,3999,1,1',65535), at(240,'$VRALC,01,01,97,0',65535), at(250,'$VRALC,01,01,98,3,,3003,14,6',65535),
+ at(225,'$VRALC,01,01,95,2,,3003,14,7,,3016,4,29',65535), at(230,'$VRALC,02,02,96,1,,3999,1,1',65535), at(240,'$VRALC,01,01,97,0',65535), at(250,'$VRALC,01,01,98,3,,3003,14,6',65535),
  at(300,'$AITXT,01,01,21,AIS:external DGNSS in use',1), at(30000,'$AITXT,01,01,21,AIS:external DGNSS in use',1), at(100000,'$AITXT,01,01,21,AIS:external DGNSS in use',1)];
 const c=V.conningSeries(recs);
 const ev=c.events.map(e=>{const o={t:e.t,kind:e.kind};for(const k of ['cond','ack','where','text','list','prev','count','tag'])if(e[k]!==undefined)o[k]=e[k];return o;});
@@ -1220,10 +1220,11 @@ console.log(JSON.stringify({rpm:c.values.rpm,prc:c.values.prc,ev,uses:['RCRPM','
     # DOR: an open door is listed when first seen, a closed one is not; then each change of status or switch setting.
     assert [(e["t"], e["prev"], e["cond"], e["ack"], e["text"]) for e in by("dor")] == [
         (100, None, "O", "", "021_Hold_hatch"), (130, {"cond": "O", "ack": ""}, "C", "O", "021_Hold_hatch")]
-    # ALC: the list is compared in sorted order once all its sentences are in; a broken sequence or count is ignored.
+    # ALC: the list is compared in sorted order once all its sentences are in; a broken sequence or count is ignored,
+    # and so is a new revision of the same alerts (at 225), which some equipment sends every second.
     assert [(e["t"], e["prev"] and e["prev"]["list"], e["list"]) for e in by("alc")] == [
-        (200, None, ["3003/14 #6", "3016/11 #2"]), (221, ["3003/14 #6", "3016/11 #2"], ["3003/14 #6", "3016/4 #2"]),
-        (240, ["3003/14 #6", "3016/4 #2"], [])]
+        (200, None, ["3003/14", "3016/11"]), (221, ["3003/14", "3016/11"], ["3003/14", "3016/4"]),
+        (240, ["3003/14", "3016/4"], [])]
     # TXT: repeats within 60 s of the previous one merge into one row with a count.
     assert [(e["t"], e["tag"], e["text"], e["count"]) for e in by("txt")] == [(300, "21", "AIS:external DGNSS in use", 2), (100000, "21", "AIS:external DGNSS in use", 1)]
     assert r["uses"] == [["rpm"], ["propulsion"], ["doors"], ["alerts"], ["events"]]
