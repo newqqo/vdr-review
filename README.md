@@ -36,7 +36,7 @@ This is a personal project. It does not represent any authority or VDR manufactu
 - **Line up times**: "Events" lists transcript lines, engine telegraph and steering-mode changes, alarms from each device, digital inputs, the VDR event log and your notes in time order.
   - Click a time to jump there;
   - filter by category, search the text and export CSV;
-  - "Streams" shows the difference between the VDR clock and the UTC in GPS sentences, jumps in that difference and GPS week rollovers, to help you correct the time.
+  - "Streams" shows the difference between the VDR clock and the UTC in GPS sentences, jumps in that difference and GPS week rollovers, to help you correct the time. With several position devices on board, it also shows how far apart their positions are.
 - **Transcribe**
   - Type the transcript line by line, timed to the speech just heard; mark speakers, readbacks, overlapping and unclear speech; split, merge and undo.
   - Or export WAV clips and a time map for any transcription tool that writes SRT, then import the SRT.
