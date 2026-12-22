@@ -272,13 +272,22 @@ def test_recorder_settings_name_the_channels_of_the_first_audio_controller(made,
     # The second controller's inputs are listed but name no recorded channel.
     assert r["info"] == {"A1": {**plain["A1"], "position": "Position 1", "enabled": True},
                          "A2": {**plain["A2"], "position": "", "enabled": False}, "A3": plain["A3"]}
-    assert r["labels"] == ["A1 (Audio 1, Position 1, 16 kHz)", "A2 (Audio 2, not enabled, 16 kHz)", "A3 (Audio 3, 16 kHz)"]
-    assert r["bare"] == "A1 (Audio 1)"          # narrow places leave the name to the tooltip
+    # The place comes first, because the channel list cuts off the end; it replaces "Audio 1" but not "MIC 1+2".
+    assert r["labels"] == ["A1 (Position 1, 16 kHz)", "A2 (not enabled, 16 kHz)", "A3 (Audio 3, 16 kHz)",
+                           "M1 (Port / Center, MIC 1+2 mixed, 16 kHz)", "V1 (VHF 1, 16 kHz)"]
+    # Waveform rows show the inputs on the first line and the place on the second.
+    assert r["bare"] == ["A1 (Audio 1)", "M1 (MIC 1+2)"] and r["places"] == ["Position 1", "not enabled", "", "Port / Center"]
     # Both forms, with a different name for input 1: that input is left out instead of picking one.
     f.write_bytes(VX.sector_file([VX.sector_period(made)], "both_audio"))
     r = node("names", P=str(f))
     assert r["audio"] == [[1, 2, True, "", ""], second]
     assert r["info"]["A1"] == plain["A1"] and r["info"]["A2"]["enabled"] is False
+
+
+def test_ship_state_strip_never_shrinks_until_reset():
+    assert node("steady") == ["20px", "40px", "40px", "60px", "", "20px"]
+    ship = Path(CASES).parent.parent.joinpath("scripts/vdr_review/src/view_ship.js").read_text(encoding="utf-8")
+    assert "innerHTML = h; height.grow();" in ship and ship.count("height.reset()") == 2
 
 
 def test_recorder_versions_require_unique_numeric_fields(made, tmp_path):

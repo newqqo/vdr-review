@@ -101,18 +101,23 @@ const chInputs = (ch) => {
 };
 // 選單與波形只放短名稱（例：A1（MIC 1–3，14 kHz））；JRC 設定檔裡各輸入的位置或型號另由 chPlaces 給，放在提示與資料清單。
 // bare: the code and the inputs only, without positions or rate (narrow places such as the waveform panel, #78).
+// .vee: the name and state in the recorder settings, known once a window is loaded.
+const infoPlace = (info) => [info.position, info.enabled === false ? tr('channel.off') : ''].filter(Boolean).join(' ');
 const chLabel = (ch, rate, full = false, bare = false) => {
   const info = S.cls?.channelInfo?.[ch], rateText = rate ? tr('channel.rate', { rate: rate / 1000 }) : '';
-  // .vee: the name and state in the recorder settings, known once a window is loaded.
-  const place = info && !bare ? [info.position, info.enabled === false ? tr('channel.off') : ''].filter(Boolean).join(' ') : '';
-  if (info) return tr(info.mixed ? 'channel.mixed' : 'channel.single', { channel: ch, kind: info.kind, number: info.number, first: info.inputs?.[0], last: info.inputs?.[info.inputs.length - 1],
-    position: place ? tr('channel.position', { position: place }) : '', rate: rateText });
+  if (info) {
+    // The place comes first: the channel list is narrow and cuts off the end. "Audio 1" says no more than A1, so a place replaces it.
+    const place = bare ? '' : infoPlace(info);
+    const input = info.mixed ? tr(bare ? 'channel.mixedInputs' : 'channel.mixed', { kind: info.kind, first: info.inputs?.[0], last: info.inputs?.[info.inputs.length - 1] })
+      : place && info.kind === 'Audio' ? '' : info.kind + ' ' + info.number;
+    return tr('channel.info', { channel: ch, list: [place, input].filter(Boolean).join(tr('channel.sep')), rate: rateText });
+  }
   const nums = chInputs(ch), kind = ch[0] === 'C' ? 'VHF' : 'MIC', label = tr('channel.label', { channel: ch, kind, first: nums[0], last: nums[nums.length - 1], rate: rateText });
   const places = full ? chPlaces(ch) : '';
   return places ? label + tr('channel.positions', { list: places }) : label;
 };
 const chPlaces = (ch) => {
-  if (S.cls?.channelInfo?.[ch]) return '';
+  if (S.cls?.channelInfo?.[ch]) return infoPlace(S.cls.channelInfo[ch]);
   const nums = chInputs(ch), kind = ch[0] === 'C' ? 'VHF' : 'MIC', inputs = S.jrcConfig?.inputs;
   const mine = inputs ? nums.map((k) => [k, inputs[(kind === 'VHF' ? 'V' : 'M') + k]]).filter(([, x]) => x) : [];
   return mine.map(([k, x]) => tr('channel.input', { kind, number: k,
