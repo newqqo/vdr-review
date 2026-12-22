@@ -56,10 +56,10 @@ jobs:
       - name: Check that only allowlisted, case-free files are published
         run: python scripts/vdr_review/check_public.py
 
-      - name: Install FFmpeg, the codec reference
+      - name: Install FFmpeg, the codec reference, and the fonts of the manual's pictures
         uses: ./.github/actions/packages
         with:
-          packages: ffmpeg
+          packages: ffmpeg fonts-noto-cjk
 
       - name: Install minimal test dependencies
         run: |
@@ -80,6 +80,9 @@ jobs:
 
       - name: Load the synthetic sample that will be published in Chrome
         run: python scripts/vdr_review/verify_sample.py --html _site/vdr-review.html --zip _site/vdr-review-sample.zip
+
+      - name: Make the pictures of the manual from the same sample
+        run: python scripts/vdr_review/manual_pictures.py --html _site/vdr-review.html --out _site/manual
 
       - name: Refuse to change files an existing release already published
         env:

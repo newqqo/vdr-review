@@ -239,7 +239,7 @@ def verify_delivery(html: Path, package: Path, info: dict, payload: bytes) -> No
 def write_site(site: Path, payload: bytes, info: dict, repo: str) -> dict:
     """Write the Pages directory. A deployment publishes all of it, so refuse strays."""
     if site.exists():
-        stray = sorted(path.name for path in site.iterdir() if path.name not in SITE_FILES)
+        stray = sorted(path.name for path in site.iterdir() if path.name not in SITE_FILES | {manual.PICTURE_FOLDER})
         if stray:
             raise ValueError(f"site directory has files that would be published: {', '.join(stray)}")
     site.mkdir(parents=True, exist_ok=True)

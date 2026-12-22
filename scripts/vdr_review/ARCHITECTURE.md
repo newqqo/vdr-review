@@ -84,6 +84,7 @@ English version below.
 - `node scripts/vdr_review/check_types.js`：用 TypeScript 編譯器檢查開頭寫了 `// @ts-check` 的模組（目前是畫面模組、`export_wav.js`、`alignment.js`、`areas.js`、`charts.js`、`layout.js`、`report.js`、`review_state.js` 與 `workers.js`），不輸出檔案。TypeScript 由環境變數 `VDR_TYPESCRIPT`（套件資料夾）或 `require.resolve('typescript')` 取得；CI 以 `npm install --no-save --no-package-lock typescript@6.0.3` 安裝。其他模組的全域名稱宣告在 `types/globals.d.ts`。
 - `check_public.py`：公開內容檢查（白名單與敏感字樣），見 README。
 - `readme_screenshot.py`：用合成範例產生 README 的畫面 `docs/vdr-review.png`。
+- `manual_pictures.py`：用合成範例產生手冊的圖，中英文各一套，名稱列在 `manual.py` 的 `PICTURES`。每次發布重新產生並放到網站的 `manual/`，不進版本庫；工具內的手冊不含圖。圖上的號碼要和手冊的編號清單順序相同。
 
 ## 新增一種 VDR 格式
 
@@ -197,7 +198,9 @@ Views are created in the same order as before the split, so event listeners are 
   `*_fixture.py` scripts. `browser_checks.py` runs them in groups, side by side for every pull request
   (`.github/workflows/vdr-browser.yml`); the main CI job and releases also run `verify_integrity.py` and `verify_sample.py`, which loads the synthetic
   sample that `sample_export.py` writes and every release attaches. `readme_screenshot.py` makes the README picture
-  (`docs/vdr-review.png`) from the same sample.
+  (`docs/vdr-review.png`) from the same sample. `manual_pictures.py` makes the pictures of the manual from it, in both
+  languages, listed in `PICTURES` of `manual.py`: anew for every release, on the site under `manual/` and not in the
+  repository; the manual inside the tool has none. The numbers in a picture follow the numbered list below it.
 - `node scripts/vdr_review/check_types.js` type-checks the modules that start with `// @ts-check` (so far the views,
   `export_wav.js`, `alignment.js`, `areas.js`, `charts.js`, `layout.js`, `report.js`, `review_state.js` and `workers.js`) with the TypeScript compiler API, writing nothing. TypeScript comes from `VDR_TYPESCRIPT` (a
   package folder) or `require.resolve('typescript')`; CI installs `typescript@6.0.3` with npm `--no-save`. Globals of

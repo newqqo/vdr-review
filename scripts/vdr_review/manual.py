@@ -2,6 +2,9 @@
 
 GUIDE.md and GUIDE.en.md are the source, with the format notes as an appendix. Only the Markdown those files use is
 understood. Anything else raises, so a page never goes out half-converted.
+
+Pictures are on the site only: manual_pictures.py makes them from the synthetic sample for every release. The page
+inside the tool leaves them out, since it loads nothing from anywhere, and links to the one with pictures.
 """
 from __future__ import annotations
 
@@ -19,12 +22,16 @@ PAGES = {"zh": "manual.html", "en": "manual.en.html"}
 # Source file -> its name on the site.
 MARKDOWN = {"GUIDE.md": "manual.md", "GUIDE.en.md": "manual.en.md", "FORMATS.md": "formats.md", "FORMATS.en.md": "formats.en.md"}
 INDEX = "llms.txt"
+PICTURES = ("start", "typing", "playbar", "events", "conning", "clip", "video", "overview", "layout")
+PICTURE_FOLDER = "manual"
+PICTURE_SITE = "https://newqqo.github.io/vdr-review/"  # written in the source files, so GitHub shows the pictures too
 SITE_FILES = {*PAGES.values(), *MARKDOWN.values(), INDEX}
 WORDS = {
-    "zh": {"lang": "zh-Hant", "title": "VDR 核聽工具 操作手冊", "version": "版本", "contents": "目錄", "appendix": "附錄：", "other": "English"},
-    "en": {"lang": "en", "title": "VDR Audio Review user manual", "version": "Version", "contents": "Contents", "appendix": "Appendix: ", "other": "繁體中文"},
+    "zh": {"lang": "zh-Hant", "title": "VDR 核聽工具 操作手冊", "version": "版本", "contents": "目錄", "appendix": "附錄：", "other": "English", "pictures": "線上附圖版"},
+    "en": {"lang": "en", "title": "VDR Audio Review user manual", "version": "Version", "contents": "Contents", "appendix": "Appendix: ", "other": "繁體中文", "pictures": "Online, with pictures"},
 }
 INLINE = re.compile(r"`([^`]+)`|\*\*(.+?)\*\*|\[([^\[\]]+)\]\(([^()\s]+)\)|<(https?://[^\s<>]+)>")
+PICTURE = re.compile(r"!\[([^\[\]]+)\]\(" + re.escape(f"{PICTURE_SITE}{PICTURE_FOLDER}/") + r"([a-z]+)\.(zh|en)\.png\)")
 LINK = re.compile(r"(\]\()([^()\s]+)(\))")
 UNSUPPORTED = re.compile(r"\s|>|```|~~~|[*+] |#{5,}|#+[^# ]|-{3,}$|={3,}$|!\[|<(?!https?://)|\d+\) ")
 
@@ -44,6 +51,9 @@ nav a:hover{text-decoration:underline}
 nav ul ul a{color:var(--dim)}
 main{padding:20px 32px 80px;min-width:0;overflow-wrap:break-word}
 .edition{color:var(--dim);font-size:14px}
+figure{margin:16px 0}
+figure img{display:block;max-width:100%;height:auto;border:1px solid var(--line);border-radius:6px}
+figcaption{color:var(--dim);font-size:14px;margin-top:4px}
 h1{font-size:28px;line-height:1.3;margin:0 0 4px}
 h2{font-size:22px;margin:44px 0 8px;padding-top:12px;border-top:1px solid var(--line)}
 h3{font-size:18px;margin:28px 0 6px}
@@ -58,6 +68,21 @@ th{background:var(--soft)}
 @media (max-width:820px){.page{display:block}nav{position:static;max-height:none;border-right:0;border-bottom:1px solid var(--line);padding:16px 20px}main{padding:16px 20px 60px}}
 @media print{nav{display:none}.page{display:block}h2,h3,h4{break-after:avoid}tr,li{break-inside:avoid}body{font-size:11pt}}
 """
+
+
+def picture_file(name: str, language: str) -> str:
+    return f"{name}.{language}.png"
+
+
+def figure(line: str, pictures: bool) -> str:
+    """A picture with its caption, opened at full size by a click; nothing on a page without pictures."""
+    match = PICTURE.fullmatch(line)
+    if not match or match[2] not in PICTURES:
+        raise ValueError(f"not one of the pictures made for the manual: {line!r}")
+    if not pictures:
+        return ""
+    caption, file = html.escape(match[1]), f"{PICTURE_FOLDER}/{picture_file(match[2], match[3])}"
+    return f'<figure><a href="{file}"><img src="{file}" alt="{caption}" loading="lazy"></a><figcaption>{caption}</figcaption></figure>'
 
 
 def slug(heading: str) -> str:
@@ -116,7 +141,7 @@ def table(rows: list[str], link) -> str:
             + "\n".join(line(row, "td") for row in cells[2:]) + "</tbody></table></div>")
 
 
-def render(markdown: str, link, prefix: str = "", deeper: int = 0) -> tuple[str, list[tuple[int, str, str]]]:
+def render(markdown: str, link, prefix: str = "", deeper: int = 0, pictures: bool = False) -> tuple[str, list[tuple[int, str, str]]]:
     """HTML of one source file and its headings as (level, anchor, HTML of the text)."""
     out, headings, lines, i = [], [], markdown.splitlines(), 0
     while i < len(lines):
@@ -134,10 +159,16 @@ def render(markdown: str, link, prefix: str = "", deeper: int = 0) -> tuple[str,
             out.append(f'<h{level} id="{html.escape(anchor)}">{text}</h{level}>')
             i += 1
             continue
+        if line.startswith("!["):
+            if i + 1 < len(lines) and lines[i + 1].strip():
+                raise ValueError(f"line {i + 2}: a picture needs an empty line after it: {lines[i + 1]!r}")
+            out += filter(None, [figure(line, pictures)])
+            i += 1
+            continue
         kind = "table" if line.startswith("|") else "ul" if line.startswith("- ") else "ol" if re.match(r"\d+\. ", line) else "p"
         if kind == "p" and UNSUPPORTED.match(line):
             raise ValueError(f"line {i + 1}: unsupported Markdown: {line!r}")
-        belongs = {"table": r"\|", "ul": r"- ", "ol": r"\d+\. ", "p": r"(?!\||- |\d+\. |#)\S"}[kind]
+        belongs = {"table": r"\|", "ul": r"- ", "ol": r"\d+\. ", "p": r"(?!\||- |\d+\. |#|!\[)\S"}[kind]
         block = []
         while i < len(lines) and re.match(belongs, lines[i]):
             block.append(lines[i])
@@ -180,12 +211,12 @@ def contents(headings: list[tuple[int, str, str]]) -> str:
     return "<ul>" + "\n".join(out) + ("</ul></li>" if nested else "") + "</ul>"
 
 
-def page(language: str, version: str, repo: str | None, site: str | None) -> str:
-    """One self-contained page: no scripts, nothing loaded from anywhere."""
+def page(language: str, version: str, repo: str | None, site: str | None, pictures: bool = False) -> str:
+    """One self-contained page: no scripts, nothing loaded from anywhere but the pictures beside it, when asked for."""
     words, repo_name = WORDS[language], repo or "newqqo/vdr-review"
     guide, formats = GUIDES[language], FORMATS[language]
     title, body = source(guide)
-    text, headings = render(body, lambda target: page_link(target, guide, repo_name))
+    text, headings = render(body, lambda target: page_link(target, guide, repo_name), pictures=pictures)
     appendix, notes = source(formats)
     more, extra = render(f"# {words['appendix']}{appendix}\n\n{notes}", lambda target: page_link(target, formats, repo_name), "formats-", 1)
     anchors = {anchor for _, anchor, _ in headings + extra}
@@ -198,11 +229,13 @@ def page(language: str, version: str, repo: str | None, site: str | None) -> str
     if site:
         other = next(key for key in LANGUAGES if key != language)
         away = 'target="_blank" rel="noopener noreferrer"'
+        if not pictures:
+            edition += f' · <a href="{site}{PAGES[language]}" {away}>{words["pictures"]}</a>'
         edition += (f' · <a href="{site}{PAGES[other]}" {away}>{words["other"]}</a>'
                     f' · <a href="{site}{MARKDOWN[guide]}" {away}>Markdown</a> · <a href="{site}{INDEX}" {away}>{INDEX}</a>')
     return (f'<!DOCTYPE html>\n<html lang="{words["lang"]}"><head><meta charset="utf-8">\n'
             '<meta name="viewport" content="width=device-width,initial-scale=1">\n'
-            '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'">\n'
+            '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; ' + ("img-src 'self'; " if pictures else "") + 'style-src \'unsafe-inline\'">\n'
             f'<title>{html.escape(words["title"])}</title>\n<style>{STYLE}</style></head><body><div class="page">\n'
             f'<nav aria-label="{words["contents"]}">{contents(headings + extra)}</nav>\n'
             f'<main><h1>{html.escape(title)}</h1>\n<p class="edition">{edition}</p>\n{text}\n{more}\n</main></div></body></html>\n')
@@ -215,6 +248,8 @@ def markdown_file(name: str, version: str, repo: str, site: str) -> str:
     def replace(match):
         target = match[2]
         path, _, part = target.partition("#")
+        if target.startswith(f"{PICTURE_SITE}{PICTURE_FOLDER}/"):
+            return match[1] + site + target[len(PICTURE_SITE):] + match[3]
         if target.startswith("https://") or not path:
             return match[0]
         where = site + MARKDOWN[path] + ("#" + part if part else "") if path in MARKDOWN else repository_link(target, repo)
@@ -263,6 +298,6 @@ It runs only in Chrome or Edge, needs no installation, and uploads nothing. It h
 
 
 def site_files(version: str, repo: str, site: str) -> dict[str, str]:
-    return {**{PAGES[key]: page(key, version, repo, site) for key in LANGUAGES},
+    return {**{PAGES[key]: page(key, version, repo, site, pictures=True) for key in LANGUAGES},
             **{MARKDOWN[name]: markdown_file(name, version, repo, site) for name in MARKDOWN},
             INDEX: index(version, repo, site)}

@@ -164,7 +164,7 @@ def test_browser_checks_that_ci_runs_find_chrome_on_linux():
     # The workflows run on Linux, where the Windows install path does not exist: one place looks for Chrome on PATH.
     folder = ROOT / "scripts/vdr_review"
     assert '"chrome": shutil.which("google-chrome") or' in (folder / "verify_longform.py").read_text(encoding="utf-8")
-    for script in [*folder.glob("verify_*.py"), folder / "smoke_browser.py", folder / "readme_screenshot.py"]:
+    for script in [*folder.glob("verify_*.py"), folder / "smoke_browser.py", folder / "readme_screenshot.py", folder / "manual_pictures.py"]:
         text = script.read_text(encoding="utf-8")
         assert "BROWSERS[" in text and ("BROWSERS = {" in text or "from verify_longform import" in text), script.name
         assert script.name == "verify_longform.py" or "chrome.exe" not in text, script.name
@@ -174,7 +174,7 @@ def test_every_browser_check_belongs_to_a_group_that_ci_runs():
     checks = load("browser_checks.py")
     grouped = {name: {check[0] for check in group} for name, group in checks.GROUPS.items()}
     folder = ROOT / "scripts/vdr_review"
-    assert set().union(*grouped.values()) == {p.name for p in folder.glob("verify_*.py")} | {"smoke_browser.py", "readme_screenshot.py"}
+    assert set().union(*grouped.values()) == {p.name for p in folder.glob("verify_*.py")} | {"smoke_browser.py", "readme_screenshot.py", "manual_pictures.py"}
     main = (ROOT / ".github/workflows/vdr-ci.yml").read_text(encoding="utf-8")
     assert all(name in main for name in grouped["sample"])
     workflow = (ROOT / ".github/workflows/vdr-browser.yml").read_text(encoding="utf-8")
@@ -203,7 +203,8 @@ def test_release_loads_the_sample_it_publishes_before_deploying():
     _, _, jobs = release_workflow()
     build = jobs["build"]
     check = "verify_sample.py --html _site/vdr-review.html --zip _site/vdr-review-sample.zip"
-    assert build.index("build.py --site _site") < build.index(check) < build.index("upload-pages-artifact@")
+    pictures = "manual_pictures.py --html _site/vdr-review.html --out _site/manual"
+    assert build.index("build.py --site _site") < build.index(check) < build.index(pictures) < build.index("upload-pages-artifact@")
 
 
 def test_ci_type_checks_with_one_pinned_typescript_that_is_never_saved():
@@ -288,7 +289,7 @@ def test_release_uses_the_same_toolchain_as_ci_and_no_build_cache():
     for pattern in (r'python-version: ".*"', r'node-version: ".*"', r"actions/checkout@\S+", r"actions/setup-python@\S+", r"actions/setup-node@\S+"):
         assert re.findall(pattern, ci) == re.findall(pattern, workflow), pattern
     # Both install FFmpeg through the same step, which gives up on a mirror that stops answering.
-    step = "uses: ./.github/actions/packages\n        with:\n          packages: ffmpeg\n"
+    step = "uses: ./.github/actions/packages\n        with:\n          packages: ffmpeg"  # and the fonts for the pictures of the manual
     assert step in ci.replace("\r\n", "\n") and step in workflow.replace("\r\n", "\n")
     action = (ROOT / ".github/actions/packages/action.yml").read_text(encoding="utf-8")
     assert "timeout -k 5 150 apt-get install --yes --no-install-recommends $PACKAGES" in action and "exit 1" in action
