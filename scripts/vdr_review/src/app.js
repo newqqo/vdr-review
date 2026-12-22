@@ -64,9 +64,10 @@ function fmtDTAt(ms, zone) { const d = new Date(ms + zone * 1000); return d.getU
 function parseDT(s) { return ReviewState.parseDateTime(s, TZ); }
 // Operating notes sit under one collapsed ⓘ in every tool.
 const infoNote = text => '<details class="info"><summary>' + esc(VDRI18n.t('ui.noteToggle')) + '</summary><p class="note">' + esc(text) + '</p></details>';
-// 資料來源名稱：JRC 埠號；FURUNO c＝序列埠、d＝網路感測器。
+// 資料來源名稱：JRC 埠號；FURUNO c＝序列埠、d＝網路感測器；a＝類比輸入，用設定裡的名稱（inputs.js）。
+const inputName = (p) => S.inputs?.analog.find(a => a.key === p)?.name;
 const sourceLabel = (p) => p == null ? tr('streams.noSource') : typeof p === 'number' ? tr('streams.port', { number: p })
-  : /^c\d+$/.test(p) ? tr('streams.serial', { number: p.slice(1) }) : /^d\d+$/.test(p) ? tr('streams.lan', { number: p.slice(1) }) : tr('streams.other', { source: p });
+  : /^c\d+$/.test(p) ? tr('streams.serial', { number: p.slice(1) }) : /^d\d+$/.test(p) ? tr('streams.lan', { number: p.slice(1) }) : inputName(p) || tr('streams.other', { source: p });
 // 螢幕畫面的名稱：JRC 依畫面自帶的來源（Xband.1 → 雷達 1（X 波段），ECDIS.2 → ECDIS 2）。
 // FURUNO、.vee 的畫面也可能附 VDRI 標記的 Source，說得出是 ECDIS 或哪個波段的雷達時照它標；
 // 沒標或看不懂的，FURUNO 依成員編號（radar0_… → 雷達 1），DM100、.vee、HLD-B 依畫面編號（畫面 S1）。
@@ -895,12 +896,12 @@ $('loadbtn').onclick = async () => {
     const logs = S.cls.logs.filter(inScope);
     // FURUNO：每個 15 秒區塊讀一次，同時取 NMEA（serial）、雷達畫面的頭與數位輸入狀態（sporadic）。
     // 沒有算過雜湊（不在錄音識別碼內）的區塊不讀。
-    const extras = S.cls.furuno ? { radar: [], digital: [], alarms: [], alarmSkipped: 0, serialSkipped: 0, errors: [], unverified: 0, sporadicRead: 0 } : null;
+    const extras = S.cls.furuno ? { radar: [], digital: [], analog: [], alarms: [], alarmSkipped: 0, serialSkipped: 0, errors: [], unverified: 0, sporadicRead: 0 } : null;
     const sources = S.cls.furuno ? S.cls.furunoBlocks.filter(inScope) : logs;
     const addFuruno = (r, l) => {
       for (const x of r.records) recs.push(x);
       for (const f of r.radar) extras.radar.push({ ...f, path: f.path || l.path, block: l.block, blockId: l.blockId, blockStart: l.start });
-      if (r.digital) { extras.digital.push(...r.digital); extras.sporadicRead++; }
+      if (r.digital) { extras.digital.push(...r.digital); extras.analog.push(...r.analog); extras.sporadicRead++; }
       for (const a of r.alarms) extras.alarms.push(a);
       extras.alarmSkipped += r.alarmSkipped;
       extras.serialSkipped += r.serialSkipped || 0;
@@ -1014,6 +1015,10 @@ $('loadbtn').onclick = async () => {
     }
     const steering = veeConfig?.steering || null;
     S.conning = await VDR.conningSeries(recs, pause, checks, steering); S.raw = await VDR.sourceIndex(recs, pause);
+    // 類比輸入與 HLD-B 的接點；舵角、舵令、轉速只在錄音沒有標準句子時，才拿換算後的輸入補上。
+    S.inputs = extras ? { analog: VDRInputs.voltages(extras.analog, S.cls.furuno.analog_configs) }
+      : S.cls.hldb?.config ? await VDRInputs.transducers(recs, S.cls.hldb.config.sensors, VDR.checksumOk, pause) : null;
+    if (S.inputs) VDRInputs.fill(S.conning.values, S.inputs.analog);
     // 資料流清單：實際收到的句子（只統計），FURUNO 另讀第一個區塊的設定列出各輸入。設定讀不出來只在清單註明，不影響核聽；雜湊不符照樣停止。
     // With ROR sentences in the recording the scaled input is not used, so it is not listed as used either.
     const used = steering && { ...steering, order: S.conning.values.order[0]?.tag === 'PDANA' ? steering.order : null };
@@ -1026,9 +1031,11 @@ $('loadbtn').onclick = async () => {
     } else if (S.cls.veeSettings?.length) {
       S.streams.config = veeConfig; S.streams.configError = veeConfigError;
     } else if (S.cls.hldb) {
-      // HLD-B：設定檔 [Serials] 的串口名稱（S1… ＝ Log 的序列埠 1…）。只用來標示名稱。
+      // HLD-B：設定檔 [Serials] 的串口名稱（S1… ＝ Log 的序列埠 1…），以及 [Channel-N] 的感測器表。
       const c = S.cls.hldb.config;
-      if (c) S.streams.config = { nmea: c.serials.map((x) => ({ key: x.port, port: x.port, name: x.name, equipment: x.sentences.join(',') })) };
+      const sensors = (type) => c.sensors.filter((x) => x.type === type).map((x) => ({ id: x.number, name: x.name, category: '', unit: x.unit, input: 'XDR ' + x.id, scale: x.curve }));
+      if (c) S.streams.config = { nmea: c.serials.map((x) => ({ key: x.port, port: x.port, name: x.name, equipment: x.sentences.join(',') })), digital: sensors('DI'), analog: sensors('AI') };
+      for (const o of S.streams.nmea) if (S.inputs?.ports.has(o.port)) o.uses.push('inputs');
     } else if (S.cls.dm100) {
       // DM100 式：設定檔 Standard 的串口名稱與設備（CH## ＝ com）。只用來標示名稱。
       const c = S.cls.dm100.config;
@@ -1403,7 +1410,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   const radar = VDRRadarView.create({ ...view, au, htmlBindings, framesByMember, hlvLane, hlvDecode, sha256 });
   const { tick: radarTick, setClock: setRadarClock } = radar;
 
-  // ---- 數位輸入（view_digital.js）----
+  // ---- 數位與類比輸入（view_digital.js）----
   const digital = VDRDigitalView.create(view);
   const { tick: digitalTick } = digital;
 

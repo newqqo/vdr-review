@@ -6,7 +6,7 @@ const VDREventsView = (() => {
 'use strict';
 /**
  * Builds the event panel for the review window; refreshWindow() after a clock correction, renderSeq() after edits.
- * @param {VDRViewContext & { au: any, coded: (group: string, code: string) => string, pumpText: (state: any) => string, digital: { rows: () => any[], text: () => any },
+ * @param {VDRViewContext & { au: any, coded: (group: string, code: string) => string, pumpText: (state: any) => string, digital: { rows: () => any[], text: () => any, origin?: string, source?: (row: any) => string },
  *   timeLink: (ms: number, label: string) => string, clockMs: (ms: number) => string, noteMarkers: () => any[] }} deps
  */
 function create(deps) {
@@ -180,8 +180,8 @@ function create(deps) {
         return { t: e.t, group: seqGroup(e), origin: alarm ? 'furunoAlarm' : 'nmea', source, cells: zone => eventCells(e, zone) };
       });
       for (const r of jrcRows) rows.push({ ...r, group: 'vdrlog' });
-      if (digitalText) for (const r of digitalRows) rows.push({ t: r.time, group: 'digital', origin: 'digital',
-        source: 'Digital ' + r.id, cells: () => digitalText(r) });
+      if (digitalText) for (const r of digitalRows) rows.push({ t: r.time, group: 'digital', origin: digital.origin || 'digital',
+        source: digital.source?.(r) ?? 'Digital ' + r.id, cells: () => digitalText(r) });
       recordingRows = { events: eventRows, jrc: jrcRows, digital: digitalRows, digitalText,
         rows: rows.filter(r => Number.isFinite(r.t)).sort((a, b) => a.t - b.t) };
     }

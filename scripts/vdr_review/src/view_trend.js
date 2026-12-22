@@ -4,6 +4,7 @@
 // Only values the instruments sent; a line stops where reports stop, so a gap never looks like a steady value.
 (function (/** @type {any} */ root) {
   'use strict';
+  const { signed, helm } = typeof module !== 'undefined' && module.exports ? require('./view_util.js') : root.VDRViewUtil;
   /** Height of one lane, and of the time labels under the last one, in CSS pixels. */
   const LANE = 64, FOOT = 20;
   /** Height of the transcript strip above the lanes. */
@@ -17,7 +18,7 @@
   /**
    * @typedef {[number, number]} Point UTC ms and value
    * @typedef {{ label: () => string, points: Point[], order: boolean, step: boolean, limit: number, hold: boolean }} Series
-   * @typedef {{ key: string, title: () => string, min: number, max: number, sided: boolean, levels: boolean,
+   * @typedef {{ key: string, title: () => string, min: number, max: number, sided: boolean, signed: boolean, levels: boolean,
    *   tick: (value: number) => string, text: (value: number) => string, series: Series[] }} Lane
    * @typedef {{ tr: (key: string, params?: object) => string, sourceLabel: (port: any) => string,
    *   rowLabel: (key: string) => string, lever: (code: string) => string }} Names
@@ -84,33 +85,36 @@
     const lowest = (/** @type {Series[]} */ series) => series.reduce((m, s) => s.points.reduce((n, p) => Math.min(n, p[1]), m), 0);
     const add = (/** @type {string} */ key, /** @type {() => string} */ title, /** @type {Series[]} */ series, /** @type {object} */ how) => {
       const drawn = series.filter(s => s.points.length);
-      if (drawn.length) out.push(/** @type {Lane} */ ({ key, title, series: drawn, sided: false, levels: false, tick: String, ...how }));
+      if (drawn.length) out.push(/** @type {Lane} */ ({ key, title, series: drawn, sided: false, signed: false, levels: false, tick: String, ...how }));
     };
 
     // Rudder: one line per rudder and source. The order comes from ROR, or from the scaled input that fills in for it;
     // without either, from the heading control system (HTD),
     // unless that value never changes, which is what an idle autopilot sends while someone steers by hand.
-    const rudders = [...grouped(cut('rudder'), x => String(x.port))], orders = [...grouped(cut('order'), x => String(x.port))], rudder = [];
+    // The sign of a calibrated input was set on board and names no side: a plain lane with plus and minus, without HTD.
+    const drawn = helm(V), plain = !!(drawn.rudder[0] || drawn.order[0])?.signed;
+    const rudders = [...grouped(within(drawn.rudder, from, to), x => String(x.port))], orders = [...grouped(within(drawn.order, from, to), x => String(x.port))], rudder = [];
     for (const [, rows] of rudders) {
-      const twin = rows.some(x => x.portSide != null), port = rows[0].port, many = rudders.length > 1;
+      const twin = rows.some(x => x.portSide != null), port = rows[0].port, many = rudders.length > 1 || plain;
       rudder.push(line(named(() => tr(twin ? 'trend.stbdRudder' : 'trend.actual'), port, many), points(rows, x => x.stbd)));
       if (twin) rudder.push(line(named(() => tr('trend.portRudder'), port, many), points(rows, x => x.portSide)));
     }
     for (const [, rows] of orders) {
-      const port = rows[0].port, many = orders.length > 1, stbd = points(rows, x => x.stbd), other = points(rows, x => x.portSide);
+      const port = rows[0].port, many = orders.length > 1 || plain, stbd = points(rows, x => x.stbd), other = points(rows, x => x.portSide);
       // One order for both rudders is one line; two different orders are named.
       const twin = other.length > 0 && other.some(([t, v], i) => stbd[i]?.[0] !== t || stbd[i][1] !== v);
       const which = (/** @type {string} */ rudderKey) => () => twin ? tr('conn.of', { label: tr('trend.order'), which: tr(rudderKey) }) : tr('trend.order');
       rudder.push(line(named(which('trend.stbdRudder'), port, many), stbd, true));
       if (twin) rudder.push(line(named(which('trend.portRudder'), port, many), other, true));
     }
-    if (!orders.length) {
+    if (!orders.length && !plain) {
       const steering = [...grouped(cut('steer'), x => String(x.port))].map(([, rows]) => ({ port: rows[0].port, list: points(rows, x => x.rudder) }))
         .filter(x => varies(x.list));
       for (const x of steering) rudder.push(line(named(() => tr('trend.orderHtd'), x.port, steering.length > 1), x.list, true));
     }
-    const helm = [10, 20, 35, 45, 60, 90].find(n => n >= largest(rudder)) || 90;
-    add('rudder', () => tr('conn.row.rudder'), rudder, { min: -helm, max: helm, sided: true, tick: v => sideTick(v) + (v ? '°' : ''), text: v => side(v, '°') });
+    const full = [10, 20, 35, 45, 60, 90].find(n => n >= largest(rudder)) || 90;
+    add('rudder', () => tr('conn.row.rudder'), rudder, plain ? { min: -full, max: full, signed: true, tick: v => signed(v, v ? '°' : '', 0), text: v => signed(v, '°') }
+      : { min: -full, max: full, sided: true, tick: v => sideTick(v) + (v ? '°' : ''), text: v => side(v, '°') });
 
     // Engine telegraph: a lane per engine and source, stepped, because a lever stays where it was put.
     const codeOf = /** @type {Record<string, string>} */ ({});
@@ -126,7 +130,7 @@
 
     // Engine and shaft speed apart: their ranges can differ by a gear ratio. Pitch only where it changes.
     const speeds = cut('rpm'), rpmId = (/** @type {any} */ x) => x.port + '|' + x.source + '|' + x.n;
-    for (const source of ['E', 'S']) {
+    for (const source of ['E', 'S', 'I']) {
       const groups = [...grouped(speeds.filter(x => x.source === source && x.rpm != null), rpmId)].sort((a, b) => a[0].localeCompare(b[0], 'en', { numeric: true }));
       const series = groups.map(([id, rows]) => line(() => rowLabel('rpm' + id), points(rows, x => x.rpm)));
       const top = roundUp(largest(series));

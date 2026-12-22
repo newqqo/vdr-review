@@ -39,6 +39,19 @@
   const sizeText = (n) => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(n < 10240 ? 1 : 0) + ' KB'
     : (n / 1048576).toFixed(n < 10485760 ? 1 : 0) + ' MB';
 
+  /** A value with its sign, for readings whose sign names no side: +4.0°, −4.0°, 0.0°. @param {number} v @param {string} unit @param {number} [digits] */
+  const signed = (v, unit, digits = 1) => { const n = Math.abs(v).toFixed(digits); return (+n ? v < 0 ? '−' : '+' : '') + n + unit; };
+
+  /**
+   * Rudder and order for one picture. Sentences name a side; an input (inputs.js) has only the sign set on board. Where a
+   * recording has one of each, the input stays out of the picture, so that its sign is not read as a side.
+   * @param {Record<string, any[]>} values
+   */
+  function helm(values) {
+    const rudder = values.rudder || [], order = values.order || [], mixed = rudder.length && order.length && !rudder[0].signed !== !order[0].signed;
+    return { rudder: mixed && rudder[0].signed ? [] : rudder, order: mixed && order[0].signed ? [] : order };
+  }
+
   /**
    * Keeps a row at the greatest height its text has needed, so text that wraps now and then
    * does not move everything below it. Reset when the width or the language changes.
@@ -52,7 +65,7 @@
     };
   }
 
-  const api = { lastAtOrBefore, lastT, PAGE_ROWS, pageControls, pageStart, download, sizeText, steadyHeight };
+  const api = { lastAtOrBefore, lastT, PAGE_ROWS, pageControls, pageStart, download, sizeText, signed, helm, steadyHeight };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.VDRViewUtil = api;
 })(typeof self !== 'undefined' ? self : this);

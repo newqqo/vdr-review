@@ -87,6 +87,11 @@ function create(deps) {
         + st.nmea.map(clockWarnings).join('');
       const count = (items) => { const by = new Map(); for (const i of items) by.set(i.category || '—', (by.get(i.category || '—') || 0) + 1); return [...by].map(([k, n]) => esc(k) + ' ' + n).join('、'); };
       const list = (items, line) => items.length ? '<details><summary class="note">' + esc(tr('streams.showItems', { count: items.length })) + '</summary><ul>' + items.slice(0, 500).map(i => '<li>' + line(i) + '</li>').join('') + '</ul></details>' : '';
+      // Contacts and analog inputs named in the settings (FURUNO, HLD-B); an analog input without a scale has only its raw reading.
+      const inputLists = () => '<h3>' + esc(tr('streams.digital', { count: conf.digital.length })) + '</h3><p>' + (conf.digital.length ? (fu ? count(conf.digital) + ' ' : '') + '<span class="note">' + esc(tr('streams.digitalNote')) + '</span>' : '') + '</p>'
+        + list(conf.digital, i => esc([i.id, i.name, i.category, i.input].filter(Boolean).join('｜')))
+        + '<h3>' + esc(tr('streams.analog', { count: conf.analog.length })) + '</h3>'
+        + list(conf.analog, i => esc([i.id, i.name, i.category, i.unit, i.input, i.scale ? '' : tr('digital.noScale')].filter(Boolean).join('｜')));
       const members = fu ? Object.entries(fu.members || {}).sort((a, b) => a[0].localeCompare(b[0])) : [];
       const ex = S.extras, radarErrors = ex ? ex.errors.filter(e => e.kind === 'radar') : [], sc = S.screens;
       const screenUnits = sc ? [...screenFrameInfo].sort((a, b) => a[0].localeCompare(b[0])) : [];
@@ -131,11 +136,9 @@ function create(deps) {
         + (!fu && S.jrcEvents ? (S.jrcEvents.files.length ? '<p class="note">' + esc(tr('streams.jrcEvents', { files: S.jrcEvents.files.length, records: S.jrcEvents.records, rows: S.jrcEvents.rows.length })) + '</p>' : '')
           + (S.jrcEvents.errors.some(isOldEvent) ? '<p class="note">' + esc(tr('streams.jrcEventsOld', { files: S.jrcEvents.errors.filter(isOldEvent).length })) + '</p>' : '')
           + S.jrcEvents.errors.filter((e) => !isOldEvent(e)).map((e) => '<p class="warn">' + esc(tr('streams.jrcEventsError', { message: errorText(e.error) })) + '</p>').join('') : '')
+        + (S.cls.hldb && conf?.digital?.length + conf?.analog?.length ? inputLists() : '')
         + (fu ? (st.configError ? '<p class="warn">' + esc(tr('streams.configError', { message: errorText(st.configError) })) + '</p>' : conf ? (
-          '<h3>' + esc(tr('streams.digital', { count: conf.digital.length })) + '</h3><p>' + (conf.digital.length ? count(conf.digital) + ' <span class="note">' + esc(tr('streams.digitalNote')) + '</span>' : '') + '</p>'
-          + list(conf.digital, i => esc([i.id, i.name, i.category, i.input].filter(Boolean).join('｜')))
-          + '<h3>' + esc(tr('streams.analog', { count: conf.analog.length })) + '</h3>' + list(conf.analog, i => esc([i.id, i.name, i.category, i.unit].filter(Boolean).join('｜')))
-          + '<h3>' + esc(tr('streams.image', { count: conf.image.length })) + '</h3><p>' + (conf.image.length ? esc(conf.image.map(i => i.name).join('、')) + ' <span class="note">' + esc(tr('streams.imageNote')) + '</span>' : '') + '</p>'
+          inputLists() + '<h3>' + esc(tr('streams.image', { count: conf.image.length })) + '</h3><p>' + (conf.image.length ? esc(conf.image.map(i => i.name).join('、')) + ' <span class="note">' + esc(tr('streams.imageNote')) + '</span>' : '') + '</p>'
           ) : '')
           + '<h3>' + esc(tr('streams.members')) + '</h3><ul>' + members.map(([n, k]) => { const u = usedMember(n); return '<li>' + esc(n) + '：' + esc(tr('streams.memberBlocks', { count: k })) + ' <span class="' + (u && u !== 'inactive' ? 'ok' : 'note') + '">' + esc(tr('streams.member.' + (u || 'notRead'))) + '</span></li>'; }).join('') + '</ul>'
           + (ex.serialSkipped ? '<p class="warn">' + esc(tr('streams.serialSkipped', { count: ex.serialSkipped })) + '</p>' : '')

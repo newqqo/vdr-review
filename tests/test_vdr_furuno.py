@@ -381,7 +381,11 @@ def test_stream_list_combines_the_configured_inputs_with_what_actually_arrived(m
         {"key": "c3", "kind": "serial", "number": 3, "name": "Synthetic echo sounder", "equipment": "SYNTHETIC SYN-SER3", "category": "Serial"},
         {"key": "d5", "kind": "lan", "number": 5, "name": "Synthetic steering", "equipment": "SYNTHETIC SYN-SEN5", "category": "Sensor(LAN)"}]
     assert [d["name"] for d in inv["digital"]] == ["Synthetic fire zone 1", "Synthetic fire zone 2", "Synthetic bilge"]
-    assert inv["digital"][2]["category"] == "Safety: WATER-INGRESS" and inv["analog"] == []
+    assert inv["digital"][2]["category"] == "Safety: WATER-INGRESS"
+    # Active analog inputs with their equipment and data names, and the two calibration points where the calibration is on.
+    assert inv["analog"] == [
+        {"id": 2, "name": "SYN-ANA2 / Synthetic rudder indicator", "category": "Analog", "unit": "deg", "scale": [[0, 0], [4, 20]]},
+        {"id": 3, "name": "SYN-ANA3 / Synthetic tank gauge", "category": "Analog", "unit": "", "scale": None}]
     # The recorded labels for state 1 and 0 come with each digital input.
     assert [(d["on"], d["off"]) for d in inv["digital"]] == [("Closed", "Opened"), ("Closed", "Opened"), ("Alarm", "Normal")]
     assert inv["image"] == [{"id": 1, "name": "Radar1"}, {"id": 2, "name": "Radar2"}]
