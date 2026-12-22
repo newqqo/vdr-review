@@ -339,13 +339,63 @@ function checksumSettings(xml, expected) {
   return { enabled, disabled, unassigned, inputs: [...inputs.values()].sort((a, b) => a.input - b.input) };
 }
 
-// Passive schema counts only. No DOM, external references, decoder scripts,
-// paths or free text from Explorer are used to interpret the evidence.
-async function explorerCounts(bytes) {
+// The steering values that only the recording's own display layout explains: the analogue input
+// that carries the rudder order, with its two-point scale, and the state fields of the steering
+// gear pumps. Scripts are compared with one exact form each and never run. A layout can be wired
+// wrongly, so items that contradict each other are dropped, and the sentences stay raw.
+const ORDER_SCRIPT = /^Search for "PDANA" If #2 <> "(\d\d)" Break Endif Print #(\d{1,2}) Value #\2$/i;
+const PUMP_SCRIPT = /^Search for "PRMS" If #4 <> "([A-Z0-9])" (?:Break|Stop) Endif If #(\d{1,2}) = "0" Print "([A-Z]+)" Stop Endif If #\2 = "1" Print "([A-Z]+)" Stop Endif$/i;
+const PUMP_STATES = { 'STOP/RUN': 'run', 'STOP/PORT': 'toPort', 'STOP/STBD': 'toStbd', 'NORMAL/ABNORMAL': 'alarm' };
+const ENTITIES = { quot: '"', lt: '<', gt: '>', amp: '&' };
+function steeringLayout(xml) {
+  const orders = new Set(), pumps = new Map();
+  for (let at = xml.indexOf('<SUBITEM'), next; at >= 0; at = next) {
+    next = xml.indexOf('<SUBITEM', at + 8);
+    const end = xml.indexOf('</DATASOURCE>', at);
+    if (end < 0 || (next >= 0 && end > next)) continue;
+    const item = xml.slice(at, end); // the label and the first data source
+    if (!/PDANA|PRMS/.test(item)) continue;
+    // A property that is missing or given twice counts as not given.
+    const get = name => {
+      const found = [...item.matchAll(new RegExp('<PROPERTY name="' + name.replace(/\./g, '\\.') + '">([^<]*)</PROPERTY>', 'g'))];
+      return found.length === 1 ? found[0][1].replace(/&(quot|lt|gt|amp);/g, (_, k) => ENTITIES[k]).trim() : '';
+    };
+    const number = name => /^-?\d{1,9}(?:\.\d{1,9})?$/.test(get(name)) ? Number(get(name)) : NaN;
+    const script = get('DecoderScript').split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith('//')).join(' ').replace(/\s+/g, ' ');
+    const input = number('Serial.Channel'), label = get('Label') || get('Label.Name');
+    if (get('Source Type') !== 'Serial' || !Number.isInteger(input) || input < 0 || input > 255) continue;
+    const port = (input < 200 ? 'c' : 'd') + input; // network inputs are numbered from 200
+    const pump = PUMP_SCRIPT.exec(script);
+    if (pump) {
+      const id = pump[1].toUpperCase(), field = +pump[2], state = PUMP_STATES[(pump[3] + '/' + pump[4]).toUpperCase()];
+      if (!state || field < 5 || (state === 'alarm' && !/^[\x20-\x7e]{1,40}$/.test(label))) continue;
+      if (!pumps.has(id)) pumps.set(id, { port, id, fields: new Map(), names: new Map() });
+      const p = pumps.get(id), name = state === 'alarm' ? 'alarm ' + label : state;
+      if (p.port !== port || (p.fields.has(field) && p.fields.get(field) !== name) || (p.names.has(name) && p.names.get(name) !== field)) p.conflict = true;
+      p.fields.set(field, name); p.names.set(name, field);
+      continue;
+    }
+    if (!/^RUDDER ORDER$/i.test(label) || !/PDANA/.test(script)) continue;
+    const order = ORDER_SCRIPT.exec(script), scale = [1, 2].map(n => 'Data.CalibrationPoint' + n)
+      .map(p => get(p + 'Set') === 'True' ? [number(p + 'UncalibratedValue'), number(p + 'CalibratedValue')] : [NaN, NaN]);
+    const usable = order && +order[2] >= 5 && /^deg/i.test(get('Unit')) && get('Data.UseCalibration') === 'True' && get('Data.CalibrationMethod') === 'TWO-POINT' &&
+      scale.flat().every(Number.isFinite) && scale[0][0] !== scale[1][0] && scale[0][1] !== scale[1][1];
+    orders.add(usable ? JSON.stringify({ port, group: order[1], field: +order[2], scale }) : '');
+  }
+  const order = orders.size === 1 ? [...orders][0] : '';
+  const known = [...pumps.values()].filter(p => !p.conflict && p.names.has('run')).sort((a, b) => a.id < b.id ? -1 : 1)
+    .map(({ port, id, names }) => ({ port, id, run: names.get('run'), toPort: names.get('toPort') ?? null, toStbd: names.get('toStbd') ?? null,
+      alarms: [...names].filter(([name]) => name.startsWith('alarm ')).map(([name, field]) => [field, name.slice(6)]).sort((a, b) => a[0] - b[0]) }));
+  return order || known.length ? { order: order ? JSON.parse(order) : null, pumps: known } : null;
+}
+
+// Passive reading only: no DOM, external references or scripts. Apart from the two steering
+// items above, no Explorer property is used to interpret the evidence.
+async function explorerXml(bytes) {
   if (bytes[0] !== 31 || bytes[1] !== 139 || bytes[2] !== 8 || typeof DecompressionStream !== 'function') return null;
   const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip')).getReader();
-  // The observed declaration is ISO-8859-1. Tags and the two numeric/boolean
-  // properties are ASCII. Do not retain or show any other property values.
+  // The observed declaration is ISO-8859-1. Every property that is read is ASCII;
+  // no other property value is retained or shown.
   const decoder = new TextDecoder('iso-8859-1');
   let xml = '', n = 0;
   while (true) {
@@ -356,7 +406,9 @@ async function explorerCounts(bytes) {
     xml += decoder.decode(value, { stream: true });
   }
   xml += decoder.decode();
-  if (xml.includes('<!') || !/<VDR_EXPLORER_CONFIG[\s>]/.test(xml) || !/<\/VDR_EXPLORER_CONFIG>\s*$/.test(xml)) return null;
+  return xml.includes('<!') || !/<VDR_EXPLORER_CONFIG[\s>]/.test(xml) || !/<\/VDR_EXPLORER_CONFIG>\s*$/.test(xml) ? null : xml;
+}
+function explorerCounts(xml) {
   const count = pattern => (xml.match(pattern) || []).length;
   const sources = count(/<DATASOURCE[\s/>]/g);
   return { sources, decoders: count(/<NMEA-DECODER[\s/>]/g),
@@ -376,7 +428,7 @@ function nameChannels(channelInfo, audio) {
 }
 
 async function inventory(files, verifiedBytes) {
-  const out = { nmea: [], audio: [], image: [], explorer: null, errors: 0 };
+  const out = { nmea: [], audio: [], image: [], explorer: null, steering: null, errors: 0 }, layouts = new Set();
   for (const f of files) {
     const b = await verifiedBytes(f);
     const data = b.subarray(SECTOR);
@@ -384,10 +436,15 @@ async function inventory(files, verifiedBytes) {
         data.length !== u32(b, 8) || project().crc32(data) !== u32(b, 20)) { out.errors++; continue; }
     if (f.kind === 'recorder') Object.assign(out, channels(data));
     else {
-      try { out.explorer = await explorerCounts(data); } catch (_) { /* malformed gzip */ }
-      if (!out.explorer) out.errors++;
+      let xml = null;
+      try { xml = await explorerXml(data); } catch (_) { /* malformed gzip */ }
+      out.explorer = xml && explorerCounts(xml);
+      if (!xml) out.errors++;
+      layouts.add(JSON.stringify(xml && steeringLayout(xml)));
     }
   }
+  // Several files loaded together must agree, because one scale is applied to all of them.
+  if (layouts.size === 1) out.steering = JSON.parse([...layouts][0]);
   return out;
 }
 

@@ -61,13 +61,21 @@
 
 ## 4. 船況、事件與畫面
 
-只有 JRC JCY-1900 與原廠播放軟體比對過（D 層，一份匯出，JCY-1900 VDR Playback 1.00.0008）：
+與原廠播放軟體比對過（D 層）的有兩種。JRC JCY-1900（一份匯出，JCY-1900 VDR Playback 1.00.0008）：
 
 - 五個時刻的船況列（船位、艏向、對水航速、舵角、車鐘、轉速、風、水深）一致；原廠數值比原始句子晚約 1 秒。
 - AIS 目標清單：艏向、SOG、COG 相同；方位差 0.2° 以內、距離差 0.5% 以內（原廠用麥卡托航法計算）。
 - 警報與車鐘變化的時間一致。
 - 記錄檔讀取與原廠轉檔程式的文字輸出逐行相同（4 分鐘、5,625 句）。
 - 事件紀錄（event.evt）的代碼沒有公開：先依時間與 VDR 自己的警報句子對上（0.03 秒內），再依意義對照原廠使用說明書的警報與資訊清單。
+
+Danelec `.vee`（一份 LongTerm 下載檔、約 1 小時，VDR Explorer 5.24，使用錄音自帶的版面）：
+
+- 五個時刻的艏向、轉向率、兩個來源的舵角、操舵系統、主機轉速、推進指令、推進器、速度計、航程計、對水與對地速度、水深都一致；艏向與轉向率在同一秒內各有對應的原始句子。
+- 三個時刻的相對風一致。車鐘在原廠有顯示的兩個時刻一致；另外三個時刻是跳轉後原廠空白，無從比對。
+- 錄音起訖時間與一個雷達畫面的時間一致。
+- 舵令：原廠整數顯示四個時刻，與換算值四捨五入後相同。全部 3,615 筆與實際舵角相比，實際舵角約晚 3 秒，相關係數 0.97。
+- 舵機泵：原廠警報頁兩台泵的標籤與狀態一致。有左舵令時舵往左動的占 76%，有右舵令時往右的占 78%。這一小時兩台泵都在運轉、沒有警報，所以停止與警報只用合成資料測過。
 
 其他格式的船況、事件與畫面只做到 B 層（讀得出來、結構一致），還沒有與原廠播放軟體比對。
 
@@ -86,7 +94,7 @@
 
 ## 6. 還沒驗的
 
-- **原廠播放軟體比對（D 層）**：只有 JCY-1900 做過。FURUNO（兩種）、HLD-B、DM100 命名（兩種）、`.vee`、每分鐘一個資料夾都還沒有。
+- **原廠播放軟體比對（D 層）**：只有 JCY-1900 與一份 `.vee` 做過，`.vee` 的 AIS 目標與警報沒有比對。FURUNO（兩種）、HLD-B、DM100 命名（兩種）、每分鐘一個資料夾都還沒有。
 - **機型**：JCY-1950 沒有實檔；JCY-1800 與 1850 沒有分開核對；FURUNO VR-7000／7000S 的抽取方法、韌體、涵蓋範圍與播放時鐘還要獨立確認。
 - **機型驗收（E 層）**：都還沒做，包括在公司 8 GB 電腦上完整跑 4 小時的資料。
 - **獨立時間來源**：見第 3 節。
@@ -111,10 +119,10 @@ What this tool has been checked against, how much data was used, the results and
 
 **Timing.** The tool never shifts time by itself; the stream list shows VDR time minus sentence UTC per source and the reviewer applies a correction. Measured offsets per format are in section 3. None has been checked against an independent time source such as a VTS recording of the same call.
 
-**Ship state, events and screens.** Only JCY-1900 has been compared with the vendor's playback software (five moments; values, AIS targets, alert and telegraph times, the log reader line for line, and the undocumented event codes by time and meaning). The other formats are read and consistent (level B) but not compared with a vendor player.
+**Ship state, events and screens.** Two formats have been compared with the vendor's playback software. JCY-1900: five moments; values, AIS targets, alert and telegraph times, the log reader line for line, and the undocumented event codes by time and meaning. Danelec `.vee` (one LongTerm file of about an hour, VDR Explorer 5.24 with the recording's own layout): at five moments heading, rate of turn, both rudder inputs, heading control, engine speed, propulsion demand, thrusters, speed and distance logs and depths agree; relative wind agrees at three; the telegraph agrees at the two moments where the player showed it. The rudder order agrees with the player's whole degrees at four moments, and over all 3,615 values the rudder follows about 3 s later (correlation 0.97). Labels and states of both steering gear pumps agree with the player's alarm page; both ran all hour without an alarm, so stopping and alarms were tested on synthetic data only. AIS targets and alerts of `.vee` were not compared. The other formats are read and consistent (level B) but not compared with a vendor player.
 
 **Unread parts of a .vee.** While indexing, every byte outside the sections read is counted as the rest of a period header or a known unread block, padding, outside the periods, or data in no known section, which the folder summary lists. On the three real files none is in no known section; with the tagged screens left unread (what was missed before #64) the same count flags about 42–64% of each file.
 
 **LongTerm checks.** Zero unrecognized bytes can coexist with a skipped inner stream or a truncated serial parse. Check the directory, independent index, lengths, non-audio CRCs, input counts, sentence checksums and cross-period joins separately. The synthetic cases in `test_vdr_vee.py` cover interleaved clocks, damaged inputs, cache invalidation and digest checks on reread. Measure clock offsets for each recording.
 
-**Not yet checked.** Vendor-player comparison for all formats except JCY-1900; AAC re-run against the vendor WAVs; Speex against libspeex itself; JCY-1950 (no export seen); JCY-1800 vs 1850; the FURUNO VR-7000 extraction path; model acceptance including a 4-hour run on an 8 GB office computer; an independent time source; browsers other than Chrome for AAC and Vorbis; real IME typing and screen readers.
+**Not yet checked.** Vendor-player comparison for all formats except JCY-1900 and one `.vee` file; AAC re-run against the vendor WAVs; Speex against libspeex itself; JCY-1950 (no export seen); JCY-1800 vs 1850; the FURUNO VR-7000 extraction path; model acceptance including a 4-hour run on an 8 GB office computer; an independent time source; browsers other than Chrome for AAC and Vorbis; real IME typing and screen readers.

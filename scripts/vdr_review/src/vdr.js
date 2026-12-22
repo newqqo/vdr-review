@@ -1038,10 +1038,28 @@ function coreError(key, params = {}) {
   // alerts：作動中警報數隨時間的變化 [{t, n, stale}]，依每一句 ALR、ALF、ALA、FIR（含重送）推算；
   // stale＝其中超過 ALERT_STALE_MS 沒再收到同一則警報的數目（設備可能已不再送出，不一定仍在發生）。
   const ALERT_STALE_MS = 600000;
-  const ALERT_ON = { alr: (s) => s.cond === 'A', alf: (s) => /^[VSAO]$/.test(s.state), ala: (s) => /^[HJLKX]$/.test(s.cond), fir: (s) => s.cond === 'A' };
-  const ACTIVE_FIRST = { alr: (s) => s.cond === 'A', alf: (s) => s.state !== 'N', ala: (s) => /^[HJLKX]$/.test(s.cond),
+  const ALERT_ON = { pump: (s) => s.alarms.length > 0, alr: (s) => s.cond === 'A', alf: (s) => /^[VSAO]$/.test(s.state), ala: (s) => /^[HJLKX]$/.test(s.cond), fir: (s) => s.cond === 'A' };
+  const ACTIVE_FIRST = { pump: (s) => s.alarms.length > 0, alr: (s) => s.cond === 'A', alf: (s) => s.state !== 'N', ala: (s) => /^[HJLKX]$/.test(s.cond),
     fir: (s) => /^[AX]$/.test(s.cond), wat: (s) => s.cond !== '' && !/^[NV]$/.test(s.cond), dor: (s) => /^[OX]$/.test(s.cond), alc: (s) => s.list.length > 0 };
   const CONNING_TYPES = new Set(['RSA', 'ROR', 'HTD', 'ETL', 'TRC', 'TRD', 'RPM', 'PRC', 'ROT', 'MWV', 'MWD', 'DPT', 'DBT', 'DBS', 'DBK', 'ALR', 'ALF', 'ALA', 'ALC', 'FIR', 'WAT', 'DOR', 'EVE', 'TXT', 'VBW', 'VHW', 'VLW']);
+  // 只有錄音自帶版面說明得了的兩種操舵句子（版面內容由 vee_directory.js 的 steeringLayout 讀出，沒有就不解讀）：
+  // $PDANA 是類比輸入的原始數值，其中一路是舵令，依版面的兩點校正換算成角度，正值為右；$PRMS 是一台舵機泵的狀態位元。
+  function steeringReport(s, port, layout) {
+    const f = s.replace(/\*[0-9A-Fa-f]{2}$/, '').split(','), { order, pumps } = layout;
+    if (f[0] === '$PDANA') {
+      const raw = order && port === order.port && f[1] === order.group && f.length === 4 + Number(f[3]) ? f[order.field - 1] : '';
+      if (!/^-?\d{1,6}$/.test(raw || '')) return null;
+      const [[x1, y1], [x2, y2]] = order.scale, angle = y1 + (Number(raw) - x1) * (y2 - y1) / (x2 - x1);
+      return Math.abs(angle) <= 90 ? { order: angle } : null;
+    }
+    const p = f[0] === '$PRMS' && pumps.find(x => x.port === port && x.id === f[3]);
+    if (!p) return null;
+    const used = [p.run, p.toPort, p.toStbd, ...p.alarms.map(a => a[0])].filter(n => n != null);
+    if (!used.every(n => /^[01]$/.test(f[n - 1] || ''))) return null;
+    const on = n => n != null && f[n - 1] === '1';
+    return { pump: { id: p.id, run: on(p.run), toPort: on(p.toPort), toStbd: on(p.toStbd), alarms: p.alarms.filter(a => on(a[0])).map(a => a[1]) } };
+  }
+  const isSteeringReport = s => s.startsWith('$PDANA,') || s.startsWith('$PRMS,');
   // 延伸格式的 VLW：對水、對地各有累計與歸零後兩個航程，單位都是海里。欄位數或單位不同的只留在原始句子。
   function distanceLog(f) {
     if (f.length !== 9 || ![2, 4, 6, 8].every(i => f[i] === 'N')) return null;
@@ -1066,10 +1084,11 @@ function coreError(key, params = {}) {
     }
     return rows;
   }
-  function conningSeries(records, pause, checks) { return collectSeries(conningSteps(records, checks), pause); }
-  function* conningSteps(records, checks) {
+  // layout：錄音自帶版面說明的操舵資料（可省略）。
+  function conningSeries(records, pause, checks, layout = null) { return collectSeries(conningSteps(records, checks, layout), pause); }
+  function* conningSteps(records, checks, layout) {
     const values = { rudder: [], order: [], steer: [], telegraph: [], thruster: [], rpm: [], prc: [], rot: [], wind: [], depth: [] }, events = [];
-    const last = new Map(), alfExtra = new Map(), alcParts = new Map();
+    const last = new Map(), alfExtra = new Map(), alcParts = new Map(), scaledOrder = [];
     const num = (v, min, max) => finiteField(v, min, max);
     // 各儀器自己報的艏向（VHW、HTD 的本船艏向），和地圖用的艏向、HTD 的設定艏向分開。
     const reportHeading = (base, type, field, ref) => {
@@ -1097,7 +1116,7 @@ function coreError(key, params = {}) {
     let scanned = 0, ordered = true;
     for (const r of records) {
       if (++scanned % 4096 === 0) yield;
-      if (Number.isFinite(r.t) && typeof r.s === 'string' && r.s[0] === '$' && r.s[6] === ',' && CONNING_TYPES.has(r.s.slice(3, 6)) && recordChecksum(r.s, checks, scanned)) {
+      if (Number.isFinite(r.t) && typeof r.s === 'string' && r.s[0] === '$' && (r.s[6] === ',' && CONNING_TYPES.has(r.s.slice(3, 6)) || layout && isSteeringReport(r.s)) && recordChecksum(r.s, checks, scanned)) {
         if (sorted.length && sorted[sorted.length - 1].t > r.t) ordered = false;
         sorted.push(r);
       }
@@ -1106,6 +1125,13 @@ function coreError(key, params = {}) {
     for (const r of sorted) {
       if (++scanned % 2048 === 0) yield;
       const f = r.s.replace(/\*[0-9A-Fa-f]{2}$/, '').split(','), tag = f[0].slice(1);
+      const steering = layout && tag[0] === 'P' ? steeringReport(r.s, r.port, layout) : null;
+      if (steering?.order != null) scaledOrder.push({ t: r.t, port: r.port, talker: '', tag, stbd: steering.order, portSide: null, loc: '' });
+      else if (steering?.pump) {
+        const { id, run, alarms } = steering.pump, report = { t: r.t, port: r.port, talker: '', tag };
+        (values.pump ||= []).push({ ...report, ...steering.pump });
+        change([tag, r.port, id].join('\u0001'), { run, alarms }, { ...report, kind: 'pump', id }, ACTIVE_FIRST.pump);
+      }
       if (tag[0] === 'P' || tag.length !== 5) continue;
       const talker = tag.slice(0, 2), type = tag.slice(2), src = r.port ?? null, base = { t: r.t, port: src, talker };
       const k = (...parts) => [type, src, talker, ...parts].join('\u0001');
@@ -1217,6 +1243,8 @@ function coreError(key, params = {}) {
         change(key, { list: [...new Set(part.items)].sort() }, { ...base, kind: 'alc' }, ACTIVE_FIRST.alc);
       }
     }
+    // The standard sentence for a rudder order (ROR) goes first; the scaled input fills in only where there is none.
+    if (!values.order.length) values.order = scaledOrder;
     // Every value and event carries its current (already sorted) report time.
     yield;
     for (const seen of alertSeen.values()) alertDelta.push([seen + ALERT_STALE_MS, 0, 1]);
@@ -1377,8 +1405,8 @@ function coreError(key, params = {}) {
     if (k >= 1 && Math.abs(out.median_s - k * ROLLOVER_S) <= 86400) Object.assign(out, { rollover_weeks: 1024 * k, rest_s: +(out.median_s - k * ROLLOVER_S).toFixed(3) });
     return out;
   }
-  function streamSummary(records, pause, checks) { return collectSeries(summarySteps(records, checks), pause); }
-  function* summarySteps(records, checks) {
+  function streamSummary(records, pause, checks, layout = null) { return collectSeries(summarySteps(records, checks, layout), pause); }
+  function* summarySteps(records, checks, layout) {
     const by = new Map();
     let count = 0;
     for (const r of records) {
@@ -1395,6 +1423,7 @@ function coreError(key, params = {}) {
       const valid = known ? known === 1 : checksumOk(r.s);
       if (!valid) o.bad_checksum++;
       if (valid && type.length === 5 && type.endsWith('VLW') && distanceLog(r.s.replace(/\*[0-9A-Fa-f]{2}$/, '').split(','))) o.distance_logs = (o.distance_logs || 0) + 1;
+      if (valid && layout && isSteeringReport(r.s) && steeringReport(r.s, r.port, layout)) o.layout_steering = (o.layout_steering || 0) + 1;
       if (type.length === 5 && TIME_TYPES.has(type.slice(2))) {
         const u = sentenceUtc(r.s, r.t, valid);
         if (u != null) ((o.utc ||= new Map()).get(type.slice(2)) || o.utc.set(type.slice(2), []).get(type.slice(2))).push([r.t, r.t - u]);
@@ -1420,7 +1449,7 @@ function coreError(key, params = {}) {
     }
     return [...by.values()].map(o => ({ ...o, types: [...o.types].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)),
       utc: clocks.get(o) || [],
-      uses: [...new Set([...o.types.keys()].flatMap(sentenceUses)), ...(o.distance_logs ? ['distance'] : [])],
+      uses: [...new Set([...o.types.keys()].flatMap(sentenceUses)), ...(o.distance_logs ? ['distance'] : []), ...(o.layout_steering ? ['steering'] : [])],
       datum: o.datum ? { local: [...o.datum.local], reference: [...o.datum.reference], offset: o.datum.offset,
         wgs84: [...o.datum.local].every(x => x === 'W84') && [...o.datum.reference].every(x => x === 'W84' || x === '') && !o.datum.offset } : null }))
       .sort((a, b) => { const x = portOrder(a.port), y = portOrder(b.port); return x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : x[1] - y[1]; });

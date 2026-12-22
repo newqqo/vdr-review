@@ -85,7 +85,8 @@
       if (drawn.length) out.push(/** @type {Lane} */ ({ key, title, series: drawn, sided: false, levels: false, tick: String, ...how }));
     };
 
-    // Rudder: one line per rudder and source. The order comes from ROR; without it, from the heading control system (HTD),
+    // Rudder: one line per rudder and source. The order comes from ROR, or from the scaled input that fills in for it;
+    // without either, from the heading control system (HTD),
     // unless that value never changes, which is what an idle autopilot sends while someone steers by hand.
     const rudders = [...grouped(cut('rudder'), x => String(x.port))], orders = [...grouped(cut('order'), x => String(x.port))], rudder = [];
     for (const [, rows] of rudders) {

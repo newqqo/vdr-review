@@ -1003,20 +1003,28 @@ $('loadbtn').onclick = async () => {
     const pause = VDRProject.yieldTask;
     const checks = new Uint8Array(recs.length);
     const nav = await VDR.navSeries(recs, pause, checks), ais = await VDR.decodeAis(recs, pause, checks, !!S.cls.vee);
-    S.conning = await VDR.conningSeries(recs, pause, checks); S.raw = await VDR.sourceIndex(recs, pause);
+    // .vee 的設定要先讀：舵令的校正與舵機泵各欄位的意思，寫在錄音自帶的顯示版面裡。
+    let veeConfig = null, veeConfigError = null;
+    if (S.cls.veeSettings?.length) {
+      try {
+        veeConfig = await VDRVee.readInventory(S.cls.veeSettings, sha256);
+        VDRVee.nameChannels(S.cls.channelInfo, veeConfig.audio);
+      }
+      catch (e) { if (e.i18nKey === 'core.stream.hashMismatch') throw e; veeConfigError = e; }
+    }
+    const steering = veeConfig?.steering || null;
+    S.conning = await VDR.conningSeries(recs, pause, checks, steering); S.raw = await VDR.sourceIndex(recs, pause);
     // 資料流清單：實際收到的句子（只統計），FURUNO 另讀第一個區塊的設定列出各輸入。設定讀不出來只在清單註明，不影響核聽；雜湊不符照樣停止。
-    S.streams = { nmea: await VDR.streamSummary(recs, pause, checks), scope: [W0 - guard, W1 + guard], blocks: sources.length, config: null, configError: null,
+    // With ROR sentences in the recording the scaled input is not used, so it is not listed as used either.
+    const used = steering && { ...steering, order: S.conning.values.order[0]?.tag === 'PDANA' ? steering.order : null };
+    S.streams = { nmea: await VDR.streamSummary(recs, pause, checks, used), steering: used, scope: [W0 - guard, W1 + guard], blocks: sources.length, config: null, configError: null,
       aisCoverage: ais.coverage, versions: S.cls.furuno ? [] : VDR.jrcVersionSentences(recs) };
     S.jrcConfig = null;
     if (S.cls.furuno) {
       try { S.streams.config = await VDRFuruno.readInventory(S.cls.furuno.config_block, sha256); }
       catch (e) { if (e.i18nKey === 'core.stream.hashMismatch') throw e; S.streams.configError = e; }
     } else if (S.cls.veeSettings?.length) {
-      try {
-        S.streams.config = await VDRVee.readInventory(S.cls.veeSettings, sha256);
-        VDRVee.nameChannels(S.cls.channelInfo, S.streams.config.audio);
-      }
-      catch (e) { if (e.i18nKey === 'core.stream.hashMismatch') throw e; S.streams.configError = e; }
+      S.streams.config = veeConfig; S.streams.configError = veeConfigError;
     } else if (S.cls.hldb) {
       // HLD-B：設定檔 [Serials] 的串口名稱（S1… ＝ Log 的序列埠 1…）。只用來標示名稱。
       const c = S.cls.hldb.config;
@@ -1404,7 +1412,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   const { tick: rawTick } = raw;
 
   // ---- 警報與事件、事件序列（view_events.js）----
-  const events = VDREventsView.create({ ...view, au, coded: conning.coded, digital, timeLink: raw.timeLink, clockMs: raw.clockMs, noteMarkers: () => markers });
+  const events = VDREventsView.create({ ...view, au, coded: conning.coded, pumpText: conning.pumpText, digital, timeLink: raw.timeLink, clockMs: raw.clockMs, noteMarkers: () => markers });
   const { refreshWindow: refreshEventWindow, renderSeq, queueSeq, tick: eventTick, investigationEventsCsv } = events;
 
   // ---- 當下船況（view_ship.js）----

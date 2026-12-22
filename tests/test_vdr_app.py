@@ -1201,7 +1201,7 @@ async function load(sizes, fatal=false) {
 def test_overview_event_marks_are_named_split_by_kind_and_reachable_by_keyboard():
     # #74: alarms and conning changes look different, the tooltip names the event, Alt+Page Up/Down step between them.
     app, events, editor, html = source_of("app.js"), source_of("view_events.js"), source_of("editor.js"), source_of("app.html")
-    assert "S.eventMarkGroups = eventRows.map(e => seqGroup(e.kind) === 'conn' ? 'conn' : 'alert')" in events
+    assert "S.eventMarkGroups = eventRows.map(e => seqGroup(e) === 'conn' ? 'conn' : 'alert')" in events
     assert "S.eventMarkText = (i) => markText(eventRows[i])" in events
     assert "groups[k] === 'conn'" in app and "'#7048e8'" in app and "'#c92a2a'" in app
     assert "data-i18n=\"ui.legendEvent\"" in html and "data-i18n=\"ui.legendConning\"" in html
