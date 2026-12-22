@@ -32,14 +32,15 @@ function predictor() {
     // Wrap the sum in 16 bits so the two sign bits combine by XOR.
     set('indices',s8.add('indices','history')),
     set('partial',add(add(term(0),term(1),term(2)),add(term(3),term(4),term(5)))),
-    set('total',add('partial',product(weight('far'),'older'),product(weight('near'),'recent')))
+    set('partial',i.sx16('partial')),
+    set('total',i.sx16(add('partial',product(weight('far'),'older'),product(weight('near'),'recent'))))
   ];
 }
 function decode() {
   return func('decode',vars('i32','bits count'),{
     ...vars('v128','weights history signs wa indices'),
     ...vars('i32',scalar),
-    ...vars('i32','at pos p code word mask shift sign base mix scale entry mag diff tr whole limit move'),
+    ...vars('i32','at pos p code word mask shift sign base mix scale leak entry mag diff tr whole limit move'),
     ...vars('i32','partial total x err dir match coupling farGain bound strength stable target clip tmp')
   },[
     // Six signed weights and six unsigned history indices, each stored
@@ -48,7 +49,8 @@ function decode() {
     set('history',s8.narrowU(v.load(0,STATE+24),v.load(0,STATE+40))),
     scalar.map((a,k)=>set(a,i.load(0,STATE+48+k*4))),
     set('mask',sub(i.shl(1,'bits'),1)),set('shift',sub(16,'bits')),
-    set('at',OUTPUT),
+    // The zero predictor leaks 1/256, or 1/512 at five bits.
+    set('leak',add(8,i.eq('bits',5))),set('at',OUTPUT),
     loop(
       predictor(),
       set('p',i.shru('pos',3)),
@@ -57,9 +59,11 @@ function decode() {
       inc('pos','bits'),
       set('code',i.load(i.shl('word',2),PARAM)),
       set('sign',i.and('code',32768)),
-      // Fast and slow step size mixture. Retain the fractional slow bits.
+      // Fast and slow step size mixture (4.2.4). The slow factor is truncated
+      // first, and the product is truncated as a magnitude.
       set('base',i.shr('slow',6)),set('mix',min(64,i.shr('speed',2))),
-      set('scale',i.shr(add('slow',i.mul(sub('fast','base'),'mix')),6)),
+      set('tmp',sub('fast','base')),set('scale',i.shr(i.mul(abs('tmp'),'mix'),6)),
+      set('scale',add('base',select(neg('scale'),'scale',i.lt('tmp',0)))),
       set('entry',i.load(i.shl(add(i.and('code',4095),i.shr('scale',2)),2),LOG)),
       set('mag',mask('entry')),set('diff',select(neg('mag'),'mag','sign')),
       set('tr',0),
@@ -79,14 +83,15 @@ function decode() {
       // (move XOR sign mask) - sign mask selects +/-move per tap.
       // The lane additions wrap exactly like the scalar 16-bit update.
       set('signs',s8.shr('history',15)),
-      set('weights',s8.add(s8.sub('weights',s8.shr('weights',8)),
+      set('weights',s8.add(s8.sub('weights',s8.shr('weights','leak')),
         s8.sub(v.xor(s8.splat('move'),'signs'),'signs'))),
       set('history',s8.shuffle(s8.splat(i.or(i.shru('entry',16),'sign')),'history',0,8,9,10,11,12,13,14)),
       set('x',i.sx16(add(i.shr('total',1),'diff'))),
       set('err',i.sx16(add(i.shr('partial',1),'diff'))),
       set('older','recent'),
       set('recent',i.u16(i.shl(mask('x'),1),HIST)),
-      set('tmp',i.shl('x',2)),i.store16('at',clamp('tmp',-65535,65535)),
+      // Linear output: limit to 14 bits, then scale to 16.
+      i.store16('at',i.shl(clamp('x',-8191,8191),2)),
       // Pole update. Do the limiting before clearing on a transition.
       set('dir',i.or(i.shr('err',31),1)),set('match',i.mul('dir','last')),
       set('coupling',clamp('near',-8191,8191)),

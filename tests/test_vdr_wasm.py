@@ -13,6 +13,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 WASM = ROOT / "scripts" / "vdr_review" / "wasm"
 SRC = ROOT / "scripts" / "vdr_review" / "src"
+REFERENCE = ROOT / "tests" / "g726_ref.js"
 NODE = shutil.which("node")
 pytestmark = pytest.mark.skipif(not NODE, reason="node is required")
 MARKER = re.compile(r"/\* wasm:base64 \*/ '[A-Za-z0-9+/=]*'")
@@ -54,7 +55,7 @@ for(let j=0;j<65536;j++){
     // The zero-initialized code table decodes to a zero difference.
     wasm.decode(3,1);
     const x=products[(weights[j>>>2]+h)&65535]>>1;
-    const pcm=Math.min(65535,Math.max(-65535,x*4))<<16>>16;
+    const pcm=4*Math.min(8191,Math.max(-8191,x));
     assert.equal(block[0],pcm);
     assert.equal(state[14],history[x&65535]);
   }
@@ -63,11 +64,12 @@ for(let j=0;j<65536;j++){
     subprocess.run([NODE, "-e", script, str(SRC / "g726.js")], check=True)
 
 
-def test_g726_predictor_and_repeat_boundaries_match_original_pcm():
-    # Original PCM digests include a change at the very end of a block,
-    # predictor recovery, a short tail, and signed and wider array elements.
+def test_g726_predictor_and_repeat_boundaries_match_the_reference():
+    # The bytes include a change at the very end of a block, predictor recovery and
+    # a short tail. The digests add signed and wider array elements, which the
+    # reference decoder does not take.
     script = r"""
-const crypto = require("node:crypto"), g = require(process.argv[1]);
+const crypto = require("node:crypto"), g = require(process.argv[1]), ref = require(process.argv[2]);
 let seed = 42;
 function next() {
   seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
@@ -82,6 +84,7 @@ for (let bits = 2; bits <= 5; ++bits) {
   }
   bytes[11 * step - 1] = 1;
   bytes[28 * step - 1] = 254;
+  if (Buffer.compare(Buffer.from(g.decode(bytes, bits).buffer), Buffer.from(ref.decode(bytes, bits).buffer))) throw Error('bits ' + bits);
   const hash = crypto.createHash('sha256');
   for (const data of [bytes, new Int8Array(bytes.buffer), Int16Array.from(bytes, x => x * 257 - 512)]) {
     const pcm = g.decode(data, bits);
@@ -90,10 +93,10 @@ for (let bits = 2; bits <= 5; ++bits) {
   console.log(hash.digest('hex'));
 }
 """
-    out = subprocess.run([NODE, "-e", script, str(SRC / "g726.js")], capture_output=True, text=True, check=True)
+    out = subprocess.run([NODE, "-e", script, str(SRC / "g726.js"), str(REFERENCE)], capture_output=True, text=True, check=True)
     assert out.stdout.splitlines() == [
-        "b7ce72abc64296f54c5558389b2c7affc1c6bc7a90ecc56400e07b16d2e634d3",
-        "9b544c0991ec6305ddd2b72b68cd2a1df1770723fd7928a8bc1341af700c7529",
-        "270a5c10233bc67fd087f207c6939563ea31498c51991453535269beb999af18",
-        "72aca9bfdbb8c913a8d8090a695be1d5e3d3c32530b94c78701630446200c7d3",
+        "9e6e946fcf15cd7a4570818e134c7c06b24b555faa7a2db09df91f5ad89edb40",
+        "91e65fc30cd087ba7223d65502e30b9ddfbeeb26cf43c3e7d2fff8723f57fcc6",
+        "82b03cccaa8b1d51403b9d63a8a73d1b010f65ec78306206f45fd421d824e121",
+        "6df92d804e78188afddc27b28a1eab6e5a84ea579d404ef3d676573d3963e75d",
     ]

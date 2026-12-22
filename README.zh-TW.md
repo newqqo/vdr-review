@@ -113,7 +113,7 @@
 
 ## 開發
 
-需要 Python 3.13、Node.js（CI 用 22）與 FFmpeg（測試以 FFmpeg 的輸出對照 G.726、MPEG 音訊與 Speex 的解碼）。缺少 Node.js 或 FFmpeg 時測試直接失敗，不會跳過後顯示通過。
+需要 Python 3.13、Node.js（CI 用 22）與 FFmpeg（測試以 FFmpeg 的輸出對照 MPEG 音訊與 Speex 的解碼，並用它編出 G.726 的測試訊號）。缺少 Node.js 或 FFmpeg 時測試直接失敗，不會跳過後顯示通過。
 
 ```sh
 python -m venv .venv
@@ -146,7 +146,7 @@ python scripts/vdr_review/check_public.py
 ## 授權
 
 - 原創程式碼：[MIT License](LICENSE)，Copyright (c) 2026 newqqo。
-- `scripts/vdr_review/src/g726.js`：G.726 解碼器，依 CCITT G.726（12/1990）建議書的文字獨立撰寫，沒有使用既有實作的程式碼。撰寫者在隔離的環境中只拿到建議書本文，以及 FFmpeg 解碼器的輸入與輸出資料（合成訊號、很大聲到會溢位的訊號、隨機碼字，2 到 5 位元各一組）；VDR 用的線性輸出換算（乘 4、限制在 ±65535 再取 16 位元）是比對這些輸出推得的。結果與 FFmpeg 的解碼逐樣本相同。程式碼依本 repo 的 MIT 授權。
+- `scripts/vdr_review/src/g726.js`：G.726 解碼器，依 CCITT G.726（12/1990）建議書的文字獨立撰寫，沒有使用既有實作的程式碼。撰寫者在隔離的環境中只拿到建議書本文，以及 FFmpeg 解碼器的輸入與輸出資料（合成訊號、很大聲到會溢位的訊號、隨機碼字，2 到 5 位元各一組）；解碼器起初對齊這些輸出；FFmpeg 有幾處與建議書不同（主要是量化步階的取整，以及太大聲時會溢位成相反極性），這些地方現在改照建議書，線性輸出則限制在 14 位元再乘 4。結果與 `tests/g726_ref.js`（依建議書逐區塊另寫的測試用解碼器）以及 JCY-1800／1850 原廠轉出的 WAV 逐樣本相同（每個分鐘檔最後 32 位元組除外，原廠沒有讀到）。程式碼依本 repo 的 MIT 授權。
 - `scripts/vdr_review/src/speex.js`：移植自 libspeex 1.2.1，BSD 授權，見 [vendor/speex/COPYING](scripts/vdr_review/vendor/speex/COPYING)。
 - `scripts/vdr_review/src/mp3.js`：移植自 [minimp3](https://github.com/lieff/minimp3)（CC0 1.0，公眾領域）。
 - `scripts/vdr_review/src/g7221.js`：G.722.1 解碼器，依 ITU-T G.722.1（05/2005）建議書的文字獨立撰寫，沒有使用參考程式碼。撰寫者在隔離的環境中只拿到建議書本文、從建議書附件抽出的純數值碼表、一份用自己的話描述的行為說明，以及參考解碼器的輸入與輸出資料（ITU 測試向量，以及合成訊號的解碼結果），從沒看過參考程式碼。建議書沒寫明的整數運算細節（縮放、捨入、飽和），是比對這些輸出推得的。結果和 ITU 測試向量的參考輸出逐樣本相同。程式碼依本 repo 的 MIT 授權；碼表數值是互通必需的資料，取自建議書。G.722.1 可能涉及 Polycom 的專利（Polycom 另提供免權利金授權）。`tests/g7221_encoder.js` 是用同樣方式寫的測試用編碼器。
