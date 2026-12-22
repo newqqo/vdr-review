@@ -31,6 +31,7 @@ function decode(job) {
     case 'mp3': return VDRMp3.decode(bytes, path, prime);
     case 'g7221': return VDRItu.decode(bytes, path);
     case 'ogg': return { pcm: job.pcm instanceof Float32Array ? VDRHldb.oggPcm(job.pcm) : job.pcm };
+    case 'mix': return VDRListen.mix(job.parts, job.options);
     default: return decodeG726(job);
   }
 }

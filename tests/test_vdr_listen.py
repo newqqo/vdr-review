@@ -35,9 +35,21 @@ def test_enhanced_sound_brings_quiet_speech_nearer_and_removes_rumble():
     assert r["rumble"] < -20 and r["silence"] == 0
 
 
+def test_enhanced_sound_lowers_steady_noise_and_does_not_lift_the_pauses():
+    r = case("noise")
+    assert set(r["rates"]) == {"8000", "16000", "48000"}
+    for rate, x in r["rates"].items():
+        # Quiet speech comes up with the gain, the pauses between it do not follow (#215).
+        assert x["after"] > x["before"] + 1, (rate, x)
+        assert x["hiss"] < 3, (rate, x)
+    # A tone that lasts, such as an alarm, is lower but still clearly there.
+    assert -14 < r["alarm"] < 3
+
+
 def test_enhanced_pieces_join_without_a_step():
     r = case("joins")
-    assert r["lengths"][0] == r["lengths"][1] and r["worst"] < 0.001
+    # Read from the same steps of the estimate, the pieces are the same to the sample.
+    assert r["lengths"][0] == r["lengths"][1] and r["worst"] == 0 and 5.5 < r["from"] <= 6
 
 
 def test_player_hears_channels_together_without_moving():
@@ -53,8 +65,8 @@ def test_player_hears_channels_together_without_moving():
     # Changing to a channel already heard swaps the two; to another one, the extra channel stays.
     assert r["swapped"] == {"channel": "B", "extra": ["A"], "first": [1000, 2000]}
     assert r["other"] == {"channel": "C", "extra": ["A"]} and r["unchanged"]
-    # The enhancement reads a little earlier, and the position does not move.
-    assert r["enhanced"] == {"channels": 1, "asked": ["C", 66, 130], "at": 70}
+    # The enhancement reads a little earlier and later, and the position does not move.
+    assert r["enhanced"] == {"channels": 1, "asked": ["C", 65.856, 130.1], "at": 70}
     assert r["tail"] == 149.9999
     assert r["unknown"] == "core.stream.channel" and r["kept"] == {"extra": [], "sides": {}, "enhanced": True}
     # A change of sound is not a jump: a line being typed stays open.
