@@ -31,32 +31,6 @@ function create(deps) {
   $('map').dataset.basemap = tr('map.' + baseKey);
   map.on('baselayerchange', e => { $('map').dataset.basemap = e.name; rememberBasemap(e.layer === photo ? 'photo' : e.layer === emap ? 'emap' : 'blank'); if (e.layer === blank) { $('tilest').hidden = true; $('tilest').textContent = ''; } else tileSt(); });
   const over = {}, overlayLabels = [];
-  // CSV 中的本船航跡依日期分圖層（可比對歷史航次）
-  if (S.csv && ownM && S.csv.tracks[ownM]) {
-    const byDay = {};
-    // AIS CSV timestamps are integral milliseconds. Reuse the displayed
-    // day for each run, leaving pre-epoch dates to the original formatter.
-    let lastDay, points;
-    for (const r of S.csv.tracks[ownM]) {
-      const local = r[0] + tz() * 1000, day = local >= 0 ? Math.floor(local / 86400000) : NaN;
-      if (day !== lastDay) {
-        lastDay = day;
-        points = byDay[fmtDT(r[0]).slice(0, 10)] ||= [];
-      }
-      points.push(r);
-    }
-    const winDay = fmtDT(W0).slice(0, 10), colors = ['#c084fc', '#60a5fa', '#f472b6', '#a3e635', '#fb923c'];
-    let ci = 0;
-    // Each key is exactly ten code units. Default array sort would also
-    // turn all of the position arrays into strings on every comparison.
-    for (const [day, pts] of Object.entries(byDay).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) {
-      const cur = day === winDay, col = cur ? '#ffe066' : colors[ci++ % colors.length], g = L.layerGroup();
-      L.polyline(DSP.trackLines(pts.map((p) => [p[1], p[2]])), { color: col, weight: cur ? 3 : 2, opacity: 0.9 }).addTo(g);
-      for (const p of pts) L.circleMarker([p[1], p[2]], { radius: 2, color: col, weight: 1 }).bindTooltip(() => esc(tr('map.positionTooltip', { time: day + ' ' + fmtDT(p[0]).slice(11), speed: p[3] ?? '—', heading: p[5] ?? '—' })).replace(/\n/g, '<br>')).addTo(g);
-      const key = cur ? 'map.currentDay' : 'map.otherDay';
-      over[tr(key, { day })] = g; overlayLabels.push({ layer: g, key, day }); g.addTo(map);
-    }
-  }
   // Light latitude and longitude lines with labels, drawn locally: a position reference without a basemap.
   const GRID_STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800].map(m => m / 60), grid = L.layerGroup();
   map.createPane('graticule').style.zIndex = 250;
@@ -93,6 +67,40 @@ function create(deps) {
   const targets = L.layerGroup();
   over[tr('map.aisTargets')] = targets; overlayLabels.push({ layer: targets, key: 'map.aisTargets' }); targets.addTo(map);
   const layerControl = L.control.layers(BASES, over, { collapsed: true }).addTo(map);
+  // CSV 中的本船航跡依日期分圖層（可比對歷史航次）
+  const history = [];
+  function ownHistory() {
+    for (const entry of history.splice(0)) {
+      map.removeLayer(entry.layer); layerControl.removeLayer(entry.layer);
+      overlayLabels.splice(overlayLabels.indexOf(entry), 1);
+    }
+    if (!S.csv || !ownM || !S.csv.tracks[ownM]) return;
+    const byDay = {};
+    // AIS CSV timestamps are integral milliseconds. Reuse the displayed
+    // day for each run, leaving pre-epoch dates to the original formatter.
+    let lastDay, points;
+    for (const r of S.csv.tracks[ownM]) {
+      const local = r[0] + tz() * 1000, day = local >= 0 ? Math.floor(local / 86400000) : NaN;
+      if (day !== lastDay) {
+        lastDay = day;
+        points = byDay[fmtDT(r[0]).slice(0, 10)] ||= [];
+      }
+      points.push(r);
+    }
+    const winDay = fmtDT(W0).slice(0, 10), colors = ['#c084fc', '#60a5fa', '#f472b6', '#a3e635', '#fb923c'];
+    let ci = 0;
+    // Each key is exactly ten code units. Default array sort would also
+    // turn all of the position arrays into strings on every comparison.
+    for (const [day, pts] of Object.entries(byDay).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) {
+      const cur = day === winDay, col = cur ? '#ffe066' : colors[ci++ % colors.length], g = L.layerGroup();
+      L.polyline(DSP.trackLines(pts.map((p) => [p[1], p[2]])), { color: col, weight: cur ? 3 : 2, opacity: 0.9 }).addTo(g);
+      for (const p of pts) L.circleMarker([p[1], p[2]], { radius: 2, color: col, weight: 1 }).bindTooltip(() => esc(tr('map.positionTooltip', { time: day + ' ' + fmtDT(p[0]).slice(11), speed: p[3] ?? '—', heading: p[5] ?? '—' })).replace(/\n/g, '<br>')).addTo(g);
+      const key = cur ? 'map.currentDay' : 'map.otherDay';
+      const entry = { layer: g, key, day };
+      history.push(entry); overlayLabels.push(entry); layerControl.addOverlay(g, tr(key, { day })); g.addTo(map);
+    }
+  }
+  ownHistory();
   // The grid follows the basemap (on without one) until the person switches it themselves.
   let gridChosen = false, gridAuto = false;
   map.on('overlayadd overlayremove', e => { if (e.layer === grid && !gridAuto) gridChosen = true; });
@@ -404,7 +412,7 @@ function create(deps) {
     hintKey = ''; updateOtherHint();
     for (const [m, entry] of targetMarks) entry.marker.getElement()?.setAttribute('aria-label', tr('map.targetLabel', { name: names[m] || tr('unknownVessel'), mmsi: m }));
   }
-  return { map, ownMarker, drawMap, drawOtherStatic, refreshOwnLine, mapLabels, tileSt, refreshStatus,
+  return { map, ownMarker, drawMap, drawOtherStatic, refreshOwnLine, ownHistory, mapLabels, tileSt, refreshStatus,
     /** Redraw the trail and ghost hulls on the next drawMap(). */
     resetGhosts: () => { lastGhostKey = ''; } };
 }

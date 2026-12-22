@@ -64,6 +64,9 @@ function create(deps) {
   for (const [id, reports] of [...byInstrument(CV.pump, x => x.port + '|' + x.id)].sort((a, b) => a[0].localeCompare(b[0], 'en', { numeric: true }))) {
     conningRow('pump' + id, () => tr('conn.row.pump', { id: reports[0].id }), (ms) => { const x = latest(reports, ms); return x && [x, pumpText(x)]; });
   }
+  // The order and the answer. On screen the value stands once when both are the same; exports always write both.
+  const orderAnswer = (order, answer) => tr('conn.orderAnswer', { order, answer });
+  const orderAnswerShown = (order, answer) => order === answer && order !== '—' ? tr('conn.orderAnswerSame', { value: order }) : null;
   const lever = (x) => x ? at([coded('lever', x.lever), coded('sub', x.sub)].filter(Boolean).join(tr('conn.sep')) || '—', coded('loc', x.loc)) : '—';
   // 俥鐘：每個來源、每部主機各一列。雙軸船常是兩個來源各自報「主機 0」，不能合在一起。
   const telegraphKey = x => x.port + '|' + x.engine;
@@ -77,9 +80,8 @@ function create(deps) {
     conningRow('telegraph' + k.port + '|' + k.engine, () => which() ? tr('conn.row.telegraphOf', { which: which() }) : tr('conn.row.telegraph'), (ms) => {
       const o = latest(signals.get('O'), ms), a = latest(signals.get('A'), ms);
       if (!o && !a) return null;
-      return [o && a ? (o.t > a.t ? o : a) : o || a, tr('conn.orderAnswer', {
-        order: agedValue(lever(o), o, ms, 120), answer: agedValue(lever(a), a, ms, 120)
-      }), Infinity, { order: o, answer: a }]; });
+      const order = agedValue(lever(o), o, ms, 120), answer = agedValue(lever(a), a, ms, 120);
+      return [o && a ? (o.t > a.t ? o : a) : o || a, orderAnswer(order, answer), Infinity, { order: o, answer: a }, orderAnswerShown(order, answer)]; });
   }
   const thrust = (x) => x ? [x.pitch != null ? tr('conn.pitch', { value: x.pitch.toFixed(1) + (x.pitchUnit === 'D' ? '°' : '%') }) : '',
     x.rpm != null ? tr('conn.rpm', { value: x.rpmUnit === 'P' ? x.rpm.toFixed(0) + '%' : x.rpm.toFixed(0) + ' rpm' }) : '',
@@ -90,9 +92,8 @@ function create(deps) {
     conningRow('thruster' + n, () => tr('conn.row.thruster', { number: n }), (ms) => {
       const o = latest(signals.get('order'), ms), r = latest(signals.get('response'), ms);
       if (!o && !r) return null;
-      return [o && r ? (o.t > r.t ? o : r) : o || r, tr('conn.orderAnswer', {
-        order: agedValue(at(thrust(o), o && coded('loc', o.loc)), o, ms), answer: agedValue(thrust(r), r, ms)
-      }), Infinity]; });
+      const order = agedValue(at(thrust(o), o && coded('loc', o.loc)), o, ms), answer = agedValue(thrust(r), r, ms);
+      return [o && r ? (o.t > r.t ? o : r) : o || r, orderAnswer(order, answer), Infinity, undefined, orderAnswerShown(order, answer)]; });
   }
   // 轉速（RPM）與推進遙控指令（PRC）：每個來源、每部主機或軸各一列；只有一列且編號 0 時不另註編號。
   const groups = (index, id) => [...index.values()].map(rows => rows[0])
@@ -161,7 +162,7 @@ function create(deps) {
     const v = row.value(ms);
     if (!v) return null;
     const age = Math.round((ms - v[0].t) / 1000);
-    return { report: v[3] || v[0], text: v[1], age: age > (v[2] || 10) ? tr('conn.age', { seconds: age }) : '' };
+    return { report: v[3] || v[0], text: v[1], shown: v[4] || v[1], age: age > (v[2] || 10) ? tr('conn.age', { seconds: age }) : '' };
   };
   // 兩個來源同時送舵角時，面板各列一列。
   const panelRows = rudders.size < 2 ? conningRows : conningRows.flatMap(row => row.key === 'rudder'
@@ -170,7 +171,7 @@ function create(deps) {
   function conningHTML(ms) {
     return panelRows.map((row) => {
       const v = conningValue(row, ms);
-      return '<div class="k">' + esc(row.label()) + '</div><div>' + (v ? esc(v.text) + (v.age ? ' <span class="note">' + esc(v.age) + '</span>' : '') : '—') + '</div>';
+      return '<div class="k">' + esc(row.label()) + '</div><div>' + (v ? esc(v.shown) + (v.age ? ' <span class="note">' + esc(v.age) + '</span>' : '') : '—') + '</div>';
     }).join('');
   }
   // 圖示（view_gauges.js）和文字列同一筆資料；面板打開時才畫。

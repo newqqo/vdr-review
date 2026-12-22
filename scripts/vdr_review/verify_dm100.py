@@ -111,7 +111,7 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         assert [u["member"] for u in units] == ["R1", "R2"] and all(u["width"] == DX.SCREEN_W for u in units), units
         assert units[0]["caption"].startswith("畫面 R1") and "VDR 收到時間" in units[0]["state"], units
         note = page.locator("#radarNote").text_content()
-        assert "畫面時間是 VDR 系統時間" in note, note[:300]
+        assert "時間是 VDR 系統時間" in note, note[:300]
         page.locator("#streamDetails").evaluate("n => { n.open = true; }")
         streams = page.locator("#streamList").inner_text()
         for text in ("畫面 R1（R1）5 張", "畫面 R2（R2）4 張", "Synthetic GPS", "Synthetic Co GPS-1", "Synthetic gyro", "Synthetic AIS", "GPRMC", "HEHDT",

@@ -48,9 +48,8 @@ body:not(.reviewing) :is(.layout-actions,.sessionbar){display:none}
 .start-title h2{font-size:21px;margin:0}
 .start-title span{color:var(--mut);font-size:13px}
 .start-title .start-tagline{flex-basis:100%;margin:0;font-size:13.5px}
-.sample-hint{margin:6px 0 0}
+.sample-hint{margin:6px 0 0}.sample-hint:has(~#dirsum:not([hidden])){display:none}
 #tzSign{margin-right:1px}
-.sum-more{display:inline-block;margin:0 0 0 4px;font-size:12.5px}.sum-more>summary{display:inline;color:var(--acc);cursor:pointer}.sum-more[open]{display:block;margin:2px 0 4px}
 #loadpane .step{margin:0;padding:14px 0;border-top:1px solid var(--grid);gap:12px}
 .step>div{min-width:0}.step .num{font:600 14px/26px Consolas,monospace;width:26px;height:26px;background:var(--pale);color:#006764}
 .step .set{margin:7px 0}
@@ -62,8 +61,9 @@ body:not(.reviewing) :is(.layout-actions,.sessionbar){display:none}
 #loadpane .sum{max-height:32vh;overflow:auto}
 #loadpane .progress{height:5px}
 #loadpane .chartpick{margin-top:6px}
+#extraData{min-width:0;padding-top:1px}#extraData>.extra-data{margin-top:8px}
 @media(min-width:850px){
- .step:has(#fcsv)>.num+div{display:grid;grid-template-columns:minmax(180px,30%) 1fr;align-items:start;gap:14px}
+ #extraData>.extra-data{display:grid;grid-template-columns:minmax(180px,30%) 1fr;align-items:start;gap:14px}
  #loadpane .step .chartpick{margin:0}
 }
 
@@ -196,6 +196,8 @@ label:has(>input[type=checkbox]){display:inline-flex;align-items:center;min-heig
 #datast{font-size:13.5px;margin:4px 0}#streamList{font-size:13px;margin:4px 0;overflow-x:auto}#streamList h3{font-size:13.5px;margin:10px 0 2px}#streamList p,#streamList ul{margin:2px 0}table.streams{border-collapse:collapse}table.streams th,table.streams td{text-align:left;vertical-align:top;padding:2px 8px;border-bottom:1px solid #e3e3e3}table.streams td:nth-child(3){max-width:520px}#datast .chip{margin:0 2px}.warn{color:#b35c00}
 details#about .notices{margin:8px 0 12px;padding:8px 12px;background:#f3f6f5;border-radius:6px}details#about .notices h3,details#about .about-part h3{font-size:14px;margin:0 0 4px}
 details#about .about-part{margin:10px 0}details#about .licences>summary{cursor:pointer}details#about .licences>summary h3{display:inline}details#about .notices ul{margin:0;padding-left:1.2em}details#about .notices li{margin:3px 0}
+/* The panel is white: the header's pale button text would be unreadable on it. */
+#about>div :is(button,summary){color:var(--acc)}#about>div button{border-color:var(--grid)}#about>div :is(button,summary):hover,#about>div details[open]>summary{color:var(--acc);background:var(--pale)}
 details#about pre{max-height:240px;overflow:auto;background:#f3f6f5;padding:8px;font-size:12px;white-space:pre-wrap}
 .bigbtn{display:inline-block;background:var(--acc);color:#fff;border:0;border-radius:8px;padding:8px 18px;font-size:inherit;font-weight:700;cursor:pointer;margin:6px 10px 4px 0}.bigbtn:hover{background:var(--acc);filter:brightness(1.08)}
 .chartpick{margin-top:8px}.btn2{display:inline-block;border:1px solid var(--acc);color:var(--acc);border-radius:8px;padding:5px 14px;font-size:inherit;cursor:pointer;margin:6px 10px 4px 0;background:#fff}.bigbtn:disabled,.btn2:disabled{opacity:.6;cursor:default;filter:none}
@@ -611,28 +613,21 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
  <details id="about"><summary aria-label="關於本工具／授權" data-i18n-aria-label="ui.about" title="關於本工具／授權" data-i18n-title="ui.about"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.5"/></svg><span data-i18n="layout.about">關於</span></summary><div class="note">
  <p><span data-i18n="ui.version">版本：</span><span id="buildinfo"></span> · <span data-i18n="ui.sourceIncluded">原始碼包含在本 HTML 內，可直接檢視或修改。</span></p>
  <div class="notices" role="note" aria-labelledby="noticeTitle"><h3 id="noticeTitle" data-i18n="ui.notice.title">使用須知</h3><ul>
-  <li data-i18n="ui.notice.scope">本機輔助核聽工具，不是原廠播放器或鑑定結果。原始檔唯讀；錄音、逐字稿與匯入的圖資只在本機處理，不會上傳，只有底圖圖磚會連網。正式引用前，請以原廠播放或獨立時鐘核對。</li>
-  <li data-i18n="ui.notice.enhance">濾波放大只供聽辨，不能證明原本聽不清楚的字句；引用時以原音為準。</li>
-  <li data-i18n="ui.notice.activity">聲音活動波形只供定位，不是音量、講者或確定發話的判定。灰底是尚未分析，斜線是缺段（沒有錄音資料）；兩者都不等於安靜。</li>
-  <li data-i18n="ui.notice.values">雷達、ECDIS 畫面上的數值是儀器當時的顯示；儀器數值依 IEC 61162-1（NMEA 0183）公開欄位定義解讀；數位輸入是 VDR 收到的接點開關。由本工具依錄音自帶的校正換算的只有兩種：.vee 的舵令，以及 FURUNO 與 HLD-B 的類比輸入（舵角、轉速等）；其他都不是本工具計算，也都不代表已確認現場狀況。</li>
-  <li data-i18n="ui.notice.config">聲道名稱與麥克風位置依廠商手冊或 VDR 設定檔，描述的是安裝或匯出當時的設定，不代表錄音當時一定如此，也未確認實際麥克風位置。</li>
-  <li data-i18n="ui.notice.formats">多數格式與欄位依實際匯出推定，不是原廠文件，也不代表各廠牌、機型、韌體都已實機驗證。</li>
-  <li data-i18n="ui.notice.charts">匯入的海圖圖層僅供參考，不是航行用海圖，圖資日期可能與事故日期不同。</li>
+  <li data-i18n="ui.notice.scope">資料只在這台電腦處理，原始檔唯讀；只有底圖與檢查更新會連網。</li>
+  <li data-i18n="ui.notice.enhance">濾波放大只供聽辨，引用以原音為準。</li>
+  <li data-i18n="ui.notice.formats">格式與欄位多為推定，海圖圖層僅供參考；正式引用前以原廠播放核對。</li>
  </ul></div>
  <div class="about-part" role="group" aria-labelledby="howToTitle"><h3 id="howToTitle" data-i18n="ui.aboutHowTo">操作說明</h3>
  <p data-i18n="ui.aboutTyping">開始輸入時記錄起點；Enter 完成一句，Shift+Enter 換行。播放中點句子跳播；暫停時點句子只移到句首、不會播放。已在文字框時可直接改字。選句後可拖波形起迄線，進階工具不限制快捷鍵。</p>
  <p data-i18n="ui.aboutSrt">匯出 ZIP 包含 WAV 和轉錄時間對照 JSON，可交給任何支援 SRT 的轉錄工具。匯入 SRT 時選同次對照檔。瀏覽器暫存不是正式存檔，請儲存案件主檔。</p>
- <p data-i18n="ui.aboutChannels">聲道名稱依 JRC 手冊推定（A1＝MIC 1–2、A2＝MIC 3–4；C1＝VHF 1–2）。FURUNO 依錄音內的設定命名（M＝MIC、V＝VHF），位置為設定中填寫的文字。</p>
- <p data-i18n="ui.aboutFormats">支援已實作的格式：JRC G.726／AAC、FURUNO VR-7000／7000S 以 Live Player 抽取的資料（Furuno Format）與較舊機型的分檔匯出、HLD-B 匯出、「年月日,時分秒,種類,序號」分檔匯出（MPEG Layer II 或 Speex）、Danelec .vee 下載檔（MPEG Layer III），以及每分鐘一個資料夾的 G.722.1 匯出。</p>
- <p><a id="aboutGuide" href="https://github.com/newqqo/vdr-review/blob/main/scripts/vdr_review/GUIDE.md" target="_blank" rel="noopener noreferrer" data-i18n="ui.aboutGuide">完整使用指南（GitHub，需連網）</a></p>
+ <p><a id="aboutGuide" href="https://github.com/newqqo/vdr-review/blob/main/scripts/vdr_review/GUIDE.md" target="_blank" rel="noopener noreferrer" data-i18n="ui.aboutGuide">使用指南：聲道對照、支援格式與各項說明（GitHub，需連網）</a></p>
  <p><button id="clearCaches" type="button" data-i18n="ui.clearCaches">清除此瀏覽器的所有案件暫存</button> <span id="cachemsg" role="status"></span><br><span data-i18n="ui.clearCachesNote">共用電腦用完後可按此清除。不影響已存的案件主檔，也不清除語言等偏好。</span></p>
  </div>
  <details class="about-part licences"><summary><h3 data-i18n="ui.aboutLicenses">授權與第三方元件</h3></summary>
  <p data-i18n="ui.appLicense">本工具原創程式碼依 MIT 授權提供。</p><pre>/*LICENSE_MIT*/</pre>
- <p data-i18n="ui.aboutDecoder">G.726 解碼器依 CCITT G.726（12/1990）建議書的文字獨立撰寫，未使用既有實作的程式碼；線性輸出的換算由黑箱比對推得，與 FFmpeg 解碼逐樣本相同。依 VDR 分鐘檔逐檔重設。</p>
  <p data-i18n="ui.speexLicense">Speex 解碼器移植自 libspeex 1.2.1 的浮點解碼器（Xiph.Org Foundation 等；含碼本表），改寫為 JavaScript，依下列 BSD 授權。</p><pre>/*LICENSE_SPEEX*/</pre>
- <p data-i18n="ui.g7221License">G.722.1 解碼器依 ITU-T G.722.1（05/2005）建議書的文字獨立撰寫，未使用參考程式碼；碼表數值取自該建議書。此編碼可能涉及 Polycom 的專利。</p>
- <p data-i18n="ui.h264License">HLD-B 畫面的 H.264 解碼器依 H.264 標準 2003 年版與 2004 年 FRExt 修訂（JVT-G050r1、JVT-L047d12）的文字獨立撰寫，未使用參考軟體或其他解碼器的程式碼；碼表數值取自標準。解碼結果與參考軟體 JM 9.2 的輸出逐位元組比對。H.264 可能涉及專利。</p>
+ <p data-i18n="ui.g7221License">G.722.1 可能涉及 Polycom 的專利。</p>
+ <p data-i18n="ui.h264License">H.264 可能涉及專利。</p>
  <p data-i18n="ui.mp3License">MPEG Layer III 解碼器移植自 minimp3（lieff；CC0 1.0，公眾領域），改寫為 JavaScript。</p>
  <p data-i18n="ui.mapLicense">地圖：Leaflet 1.9.4</p><pre>/*LICENSE_LEAFLET*/</pre>
  </details>
@@ -644,10 +639,10 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
 <div id="sourceNotice" class="card err" data-i18n="ui.templateNotice">這是開發模板，不能直接使用。請開啟 output 內已建置的 VDR 工具，或同事包內的 HTML。已建置版本若仍顯示本訊息，表示程式未正常啟動。</div>
 
 <section id="loadpane" class="card">
- <div class="start-title"><h2 data-i18n="layout.ready">開啟核聽資料</h2><p class="note start-tagline" data-i18n="ui.startTagline">在這台電腦上離線審閱 VDR 的錄音、航跡與雷達／ECDIS 畫面，資料不會離開這台電腦。</p></div>
+ <div class="start-title"><h2 data-i18n="layout.ready">開啟核聽資料</h2><p class="note start-tagline" data-i18n="ui.startTagline">資料只在這台電腦處理。</p></div>
  <div class="step"><div class="num">1</div><div><b data-i18n="ui.openRecording">開啟錄音</b><br>
-  <button type="button" id="fdirBtn" class="bigbtn" title="選擇一份 VDR 匯出的最上層資料夾（JRC 含 Audio／Log 或 Internal_Storage；FURUNO Live Player 抽取出的資料夾；HLD-B、分檔匯出、Danelec .vee 下載檔或每分鐘資料夾的匯出）；只讀取本機原檔；也可以直接把資料夾拖到這個畫面" data-i18n-title="ui.folderHint" data-i18n="ui.chooseFolder">📁 選擇 VDR 資料夾</button><input type="file" id="fdir" webkitdirectory multiple hidden> <span class="note" data-i18n="ui.folderSpeedHint">光碟或隨身碟讀取很慢，請先把整個 VDR 資料夾複製到電腦硬碟再選。</span>
-  <p class="note sample-hint"><span data-i18n="ui.sampleHint">沒有 VDR 匯出檔可以試？</span> <a id="sampleLink" href="https://github.com/newqqo/vdr-review/releases/latest/download/vdr-review-sample.zip" target="_blank" rel="noopener noreferrer" data-i18n="ui.sampleLink">下載合成範例（需連網）</a><span data-i18n="ui.sampleAfter">，解壓縮後選其中的 SYNTHETIC_SAMPLE_FURUNO 資料夾。</span></p>
+  <button type="button" id="fdirBtn" class="bigbtn" title="選 VDR 匯出的最上層資料夾，也可以直接拖進來。光碟或隨身碟請先複製到電腦硬碟再選。" data-i18n-title="ui.folderHint" data-i18n="ui.chooseFolder">📁 選擇 VDR 資料夾</button><input type="file" id="fdir" webkitdirectory multiple hidden>
+  <p class="note sample-hint"><a id="sampleLink" title="解壓縮後選 SYNTHETIC_SAMPLE_FURUNO 資料夾" data-i18n-title="ui.sampleAfter" href="https://github.com/newqqo/vdr-review/releases/latest/download/vdr-review-sample.zip" target="_blank" rel="noopener noreferrer" data-i18n="ui.sampleLink">下載範例（需連網）</a></p>
   <div id="dropHint" class="drophint" hidden data-i18n="ui.dropHint">放開以開啟</div>
   <div id="recentFolders" class="recent" hidden></div>
   <div class="progress" id="dirprog" hidden><div id="dirbar"></div></div><div id="dirsum" class="sum" hidden></div></div></div>
@@ -655,19 +650,19 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
   <div class="set"><label><span data-i18n="ui.date">日期</span> <input id="evtdate" type="date"></label><label><span data-i18n="ui.eventTimeOptional">事故時間（選填）</span> <input id="evt" size="8" placeholder="例：18:43" data-i18n-placeholder="ui.eventTimeExample"></label>
    <label><span data-i18n="ui.beforeAfter">前後各</span> <select id="span" disabled><option value="10">10</option><option value="20">20</option><option value="30" selected>30</option><option value="60">60</option><option value="120">120</option></select> <span data-i18n="ui.minutes">分鐘</span></label>
    <label title="預設是這台電腦的時區。請填船上時鐘所用的時區，例如台灣是 +8。" data-i18n-title="ui.timezoneHint"><span data-i18n="ui.timezone">顯示時區 UTC</span> <span id="tzSign" aria-hidden="true">+</span><input id="tz" type="number" value="8" min="-12" max="14" step="0.25" style="width:58px"></label>
-   <button id="allRecording" type="button" data-i18n="ui.wholeRecording">整份錄音</button><span id="winsum" data-i18n="ui.defaultWindow">未填時間：開啟整份錄音</span></div>
+   <button id="allRecording" type="button" data-i18n="ui.wholeRecording">整份錄音</button><span id="winsum"></span></div>
   <details><summary class="note" data-i18n="ui.customWindow">指定起訖／案件名稱</summary>
    <div class="set"><label><span data-i18n="ui.begin">開始</span> <input id="wstart" size="19" placeholder="2026-01-01 08:20:00"></label><label><span data-i18n="ui.end">結束</span> <input id="wend" size="19" placeholder="2026-01-01 08:58:00"></label>
    <label><span data-i18n="ui.filenamePrefix">檔名開頭</span> <input id="cname" size="14" placeholder="預設為船名" data-i18n-placeholder="ui.vesselNameDefault"></label></div>
    </details></div></div>
- <div class="step"><div class="num">3</div><div><div><b data-i18n="ui.aisTracks">AIS 航跡</b> <span data-i18n="ui.optional">（選用）</span><br>
+ <div class="step"><div class="num">3</div><details id="extraData"><summary data-i18n="ui.extraData">加入其他資料（選用）</summary><div class="extra-data"><div><b data-i18n="ui.aisTracks">AIS 航跡</b><br>
   <button type="button" id="fcsvBtn" class="btn2" data-i18n="ui.chooseCSV">選擇 CSV／ZIP</button><input type="file" id="fcsv" accept=".csv,.zip" multiple hidden>
   <div id="csvsum" class="sum" hidden></div></div>
-  <div class="chartpick"><b data-i18n="ui.chartLayers">海圖圖層</b> <span data-i18n="ui.optional">（選用）</span><br>
+  <div class="chartpick"><b data-i18n="ui.chartLayers">海圖圖層</b><br>
   <button type="button" id="fchartBtn" class="btn2" data-i18n="ui.chooseCharts">選擇海圖 ZIP（SHP）</button><input type="file" id="fchart" accept=".zip" multiple hidden>
   <span class="note" data-i18n="ui.chartNote">例如航道、等深線、助導航設施、沉船的 SHP 版 ZIP。</span>
-  <div id="chartsum" class="sum" hidden></div></div></div></div>
- <div class="step"><div class="num">4</div><div><label><span data-i18n="ui.basemap">地圖底圖</span> <select id="basemap"><option value="blank" selected data-i18n="ui.basemapNone">不載入底圖（不連網）</option><option value="photo" data-i18n="ui.basemapPhoto">國土正射影像（只涵蓋臺灣）</option><option value="emap" data-i18n="ui.basemapEmap">國土電子地圖（只涵蓋臺灣）</option></select></label> <span class="note" data-i18n="ui.basemapNote">預設不載入底圖：地圖只畫經緯線，不連網。選國土底圖時，會向國土測繪中心下載案件所在區域的圖磚。會記住選擇。</span><br>
+  <div id="chartsum" class="sum" hidden></div></div></div></details></div>
+ <div class="step"><div class="num">4</div><div><label><span data-i18n="ui.basemap">地圖底圖</span> <select id="basemap"><option value="blank" selected data-i18n="ui.basemapNone">不載入底圖（不連網）</option><option value="photo" data-i18n="ui.basemapPhoto">國土正射影像（只涵蓋臺灣）</option><option value="emap" data-i18n="ui.basemapEmap">國土電子地圖（只涵蓋臺灣）</option></select></label> <span id="basemapNote" class="note" data-i18n="ui.basemapNote" hidden>會連網下載圖磚。</span><br>
   <button id="loadbtn" class="go" disabled data-i18n="ui.load">開始載入</button> <button id="loadcancel" type="button" hidden data-i18n="ui.cancelLoad">取消載入</button> <span id="loadmsg" class="note"></span><div class="progress"><div id="loadbar"></div></div></div></div>
 </section>
 
@@ -696,9 +691,9 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
 <div class="wrap workbench" id="workbench" data-view="both"><div class="left" id="navigationPane" aria-label="船舶航跡" data-i18n-aria-label="ui.vesselTracks">
 <div id="mapRow" class="maprow"><div class="mapcell">
 <div class="map-title"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m5 19 5-15 9 14-7-3z"/><path d="M5 19l-2 2"/></svg><h2 id="mapTitle" title="AIS 與航跡" data-i18n-title="layout.map"><span class="title-full" data-i18n="layout.map">AIS 與航跡</span><span class="title-short" data-i18n="layout.chart">航跡</span></h2><div class="map-tools"><label title="播放時地圖跟著本船移動；拖曳地圖會取消跟隨" data-i18n-title="map.followHint"><input type="checkbox" id="follow" checked> <span data-i18n="map.follow">跟隨</span></label><label title="船影：過去 10 分鐘內每隔幾秒畫一次本船船形（需本船尺寸）" data-i18n-title="map.trailHint"><span data-i18n="map.trail">船影</span> <select id="ghost" aria-label="船影" data-i18n-aria-label="map.trail"><option value="0" data-i18n="ui.hide">不顯示</option><option value="10" data-i18n="ui.tenSeconds">10秒</option><option value="20" selected data-i18n="ui.twentySeconds">20秒</option><option value="30" data-i18n="ui.thirtySecondsCompact">30秒</option></select></label><button type="button" id="fchartAddBtn" title="加入海圖圖層（SHP ZIP）" data-i18n-title="ui.addCharts"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14"/></svg><span data-i18n="map.charts">海圖</span></button><input type="file" id="fchartAdd" accept=".zip" multiple hidden></div><div class="legend"><span class="sw" style="background:#007c80"></span><span data-i18n="ui.ownVessel">本船</span><span class="sw" style="background:#e07b00"></span><span data-i18n="ui.otherVessel">對方船</span><span class="sw" style="background:#ffe066"></span>AIS</div></div>
-<div id="map"></div><div class="map-notes"><span id="mapInterp" class="map-badge" role="note" hidden title="地圖上的船位為內插估算。核聽表採用當時已收到的船位。" data-i18n-title="map.interpolatedHint" aria-label="地圖上的船位為內插估算。核聽表採用當時已收到的船位。" data-i18n-aria-label="map.interpolatedHint"><span data-i18n="map.interpolated">內插</span></span><div id="mapstatus" role="status"></div><div class="note" id="tilest" hidden></div><span id="chartaddsum" class="note" role="status"></span></div><button type="button" id="otherHint" class="map-edge" hidden><span class="edge-arrow" aria-hidden="true">↑</span><span id="otherHintText"></span></button><button type="button" id="backToShip" class="map-back" hidden title="地圖回到本船並恢復跟隨" data-i18n-title="map.backToShipHint"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="3"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/></svg><span data-i18n="map.backToShip">回到本船</span></button></div>
+<div id="map"></div><div class="map-notes"><span id="mapInterp" class="map-badge" role="note" hidden title="地圖上的船位為內插估算。核聽表採用當時已收到的船位。" data-i18n-title="map.interpolatedHint" aria-label="地圖上的船位為內插估算。核聽表採用當時已收到的船位。" data-i18n-aria-label="map.interpolatedHint"><span data-i18n="map.interpolated">內插</span></span><div id="mapstatus" role="status"></div><div class="note" id="tilest" hidden></div><span id="chartaddsum" class="note" role="status"></span><div id="aisNote" role="status" hidden></div></div><button type="button" id="otherHint" class="map-edge" hidden><span class="edge-arrow" aria-hidden="true">↑</span><span id="otherHintText"></span></button><button type="button" id="backToShip" class="map-back" hidden title="地圖回到本船並恢復跟隨" data-i18n-title="map.backToShipHint"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="3"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/></svg><span data-i18n="map.backToShip">回到本船</span></button></div>
 <div class="splitter" id="radarSplit" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="map radarDetails" aria-label="地圖與雷達比例" data-i18n-aria-label="layout.radarSplit" title="拖曳或按方向鍵調整大小。按兩下或按 Enter 還原比例。" data-i18n-title="layout.resizeHelp"></div>
-<details id="radarDetails" hidden><summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 12 20 4M12 7a5 5 0 1 0 5 5"/><circle cx="9" cy="12" r="1"/></svg><span data-i18n="ui.radarTitle">雷達／ECDIS 畫面</span><span class="tab-count" id="radarCount"></span></summary><div class="radar-body"><label id="radarClockLabel" class="note"><span data-i18n="ui.radar.clock">選圖依據</span> <select id="radarClock"><option value="time" data-i18n="ui.radar.byImage">畫面時間</option><option value="recv" data-i18n="ui.radar.byReceipt">VDR 收到時間</option></select></label><div class="radar-top"><div id="radarTabs" class="radar-tabs" hidden></div><button type="button" id="mapCollapse" class="chip ghost" aria-pressed="false" title="暫時收起地圖，讓畫面佔滿左側" data-i18n-title="radar.mapHint"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 5h16v14H4zM9 5v14"/></svg><span data-i18n="radar.hideMap">收起地圖</span></button></div><div id="radarGrid"></div><details class="info"><summary data-i18n="ui.noteToggle">ⓘ 說明</summary><div id="radarNote" class="note" data-i18n="ui.radarNote">每 15 秒存一張雷達顯示器的整個畫面，顯示播放位置當下或之前最近的一張；點圖放大。畫面時間取自雷達畫面本身；FURUNO Live Player 標的是 VDR 收到時間，最多約晚 2 秒。</div></details></div></details>
+<details id="radarDetails" hidden><summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 12 20 4M12 7a5 5 0 1 0 5 5"/><circle cx="9" cy="12" r="1"/></svg><span data-i18n="ui.radarTitle">雷達／ECDIS 畫面</span><span class="tab-count" id="radarCount"></span></summary><div class="radar-body"><label id="radarClockLabel" class="note"><span data-i18n="ui.radar.clock">選圖依據</span> <select id="radarClock"><option value="time" data-i18n="ui.radar.byImage">畫面時間</option><option value="recv" data-i18n="ui.radar.byReceipt">VDR 收到時間</option></select></label><div class="radar-top"><div id="radarTabs" class="radar-tabs" hidden></div><button type="button" id="mapCollapse" class="chip ghost" aria-pressed="false" title="暫時收起地圖，讓畫面佔滿左側" data-i18n-title="radar.mapHint"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 5h16v14H4zM9 5v14"/></svg><span data-i18n="radar.hideMap">收起地圖</span></button></div><div id="radarGrid"></div><details class="info"><summary data-i18n="ui.noteToggle">ⓘ 說明</summary><div id="radarNote" class="note" data-i18n="ui.radarNote">時間是畫面時間；FURUNO Live Player 顯示的是 VDR 收到時間，最多晚約 2 秒。</div></details></div></details>
 </div>
 <div class="splitter" id="traySplit" role="separator" tabindex="0" aria-orientation="horizontal" aria-controls="mapRow toolDock" aria-label="航跡與工具比例" data-i18n-aria-label="layout.traySplit" title="拖曳或按方向鍵調整大小。按兩下或按 Enter 還原比例。" data-i18n-title="layout.resizeHelp"></div>
 <div id="toolDock" role="group" aria-label="輔助工具" data-i18n-aria-label="layout.tools">
@@ -721,7 +716,7 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
 <details id="conningDetails" class="tool" hidden>
  <summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2"/><path d="M12 2v8m0 4v8M3 7l7 4m4 2 7 4M3 17l7-4m4-2 7-4"/></svg><span data-i18n="layout.conning">操船</span></summary>
  <div class="tool-window">
-  <div class="tool-scroll"><div id="moves" class="moves" hidden><div class="moves-bar" id="movesBar"><label><span data-i18n="ui.movesFind">找</span> <select id="movePick"></select></label><button type="button" id="movePrev" aria-label="上一處" data-i18n-aria-label="ui.movesPrev" title="上一處" data-i18n-title="ui.movesPrev">◀</button><button type="button" id="moveNext" aria-label="下一處" data-i18n-aria-label="ui.movesNext" title="下一處" data-i18n-title="ui.movesNext">▶</button><span id="moveStatus" class="note" role="status"></span></div><ul id="moveList" aria-label="找到的時間點" data-i18n-aria-label="ui.movesList" hidden></ul><div id="movesMissing" class="note"></div></div><div class="conning"><div id="conningGauges" aria-hidden="true"></div><div class="conning-side"><div id="conningRudder" aria-hidden="true"></div><div id="conningList"></div></div></div><details class="info"><summary data-i18n="ui.noteToggle">ⓘ 說明</summary><div class="note" data-i18n="ui.conningNote">各儀器送給 VDR 的數值。顯示播放位置當下或之前最近的一筆；超過 10 秒沒有新資料會註明（俥鐘、操舵模式為 2 分鐘）。圖示和文字是同一筆資料：風的箭頭指向風吹去的方向，只畫相對船艏的風；橫移箭頭指向船移動的方向，有船艉橫移時，另一個橫移畫在船艏；舵角條上的 ▼ 是舵令；俥鐘填滿的一格是回應，◀ 是指令。過時的值畫成淡色。</div></details></div>
+  <div class="tool-scroll"><div id="moves" class="moves" hidden><div class="moves-bar" id="movesBar"><label><span data-i18n="ui.movesFind">找</span> <select id="movePick"></select></label><button type="button" id="movePrev" aria-label="上一處" data-i18n-aria-label="ui.movesPrev" title="上一處" data-i18n-title="ui.movesPrev">◀</button><button type="button" id="moveNext" aria-label="下一處" data-i18n-aria-label="ui.movesNext" title="下一處" data-i18n-title="ui.movesNext">▶</button><span id="moveStatus" class="note" role="status"></span></div><ul id="moveList" aria-label="找到的時間點" data-i18n-aria-label="ui.movesList" hidden></ul><div id="movesMissing" class="note"></div></div><div class="conning"><div id="conningGauges" aria-hidden="true"></div><div class="conning-side"><div id="conningRudder" aria-hidden="true"></div><div id="conningList"></div></div></div><details class="info"><summary data-i18n="ui.noteToggle">ⓘ 說明</summary><div class="note" data-i18n="ui.conningNote">▼ 是舵令；箭頭指向風吹去、船移動的方向。淡色：超過 10 秒沒更新（俥鐘、操舵模式 2 分鐘）。類比輸入的 +／− 依船上設定，不分左右。</div></details></div>
  </div>
 </details>
 <details id="navigationDetails" class="tool">
@@ -731,15 +726,15 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
 
 <details class="card" id="setcard"><summary><b data-i18n="ui.hullSettings">船體尺寸與對方船</b> <span class="note" id="setsum"></span></summary>
  <div class="set" style="margin-top:8px">
-  <label><span data-i18n="ui.otherVessel">對方船</span> <select id="other"></select></label><label title="VDR 與錄音用同一時鐘，預設優先；VDR 沒收到的船才用 GateHouse。兩者不合併，地圖上 VDR 實線、GateHouse 虛線。" data-i18n-title="ui.aisSourceHint"><span data-i18n="ui.aisSource">AIS 來源</span> <select id="aisSource"><option value="vdr-first" selected data-i18n="ui.aisVdrFirst">VDR 優先</option><option value="vdr" data-i18n="ui.aisVdrOnly">只用 VDR</option><option value="gatehouse" data-i18n="ui.aisGatehouseOnly">只用 GateHouse</option></select></label><label><input type="checkbox" id="fixed"> <span data-i18n="ui.otherMoored">對方靠泊（固定於船位中位數）</span></label>
+  <label><span data-i18n="ui.otherVessel">對方船</span> <select id="other"></select></label><label title="預設用 VDR；VDR 沒收到的船才用 GateHouse。地圖上 VDR 實線、GateHouse 虛線。" data-i18n-title="ui.aisSourceHint"><span data-i18n="ui.aisSource">AIS 來源</span> <select id="aisSource"><option value="vdr-first" selected data-i18n="ui.aisVdrFirst">VDR 優先</option><option value="vdr" data-i18n="ui.aisVdrOnly">只用 VDR</option><option value="gatehouse" data-i18n="ui.aisGatehouseOnly">只用 GateHouse</option></select></label><label><input type="checkbox" id="fixed"> <span data-i18n="ui.otherMoored">對方靠泊（固定於船位中位數）</span></label>
  </div>
  <div class="set" style="margin-top:6px"><span><span id="ownDims" data-i18n="ui.ownDimensions">本船 AIS 尺寸</span> <span id="oLA">A</span><input type="number" id="oA" aria-labelledby="ownDims oLA"> <span id="oLB">B</span><input type="number" id="oB" aria-labelledby="ownDims oLB"> <span id="oLC">C</span><input type="number" id="oC" aria-labelledby="ownDims oLC"> <span id="oLD">D</span><input type="number" id="oD" aria-labelledby="ownDims oLD"></span>
   <span><span id="otherDims" data-i18n="ui.otherDimensions">對方</span> <span id="tLA">A</span><input type="number" id="tA" aria-labelledby="otherDims tLA"> <span id="tLB">B</span><input type="number" id="tB" aria-labelledby="otherDims tLB"> <span id="tLC">C</span><input type="number" id="tC" aria-labelledby="otherDims tLC"> <span id="tLD">D</span><input type="number" id="tD" aria-labelledby="otherDims tLD"></span><button id="recalc" data-i18n="ui.recalculate">重新計算</button></div>
- <details class="info"><summary data-i18n="ui.noteToggle">ⓘ 說明</summary><div class="note" data-i18n="ui.dimensionsHint">A/B/C/D＝AIS 申報之天線至船艏／船艉／左舷／右舷距離（公尺）。船形以矩形加船艏收尖繪製，距離為模型推估。</div></details>
+ <details class="info"><summary data-i18n="ui.noteToggle">ⓘ 說明</summary><div class="note" data-i18n="ui.dimensionsHint">A／B／C／D＝AIS 天線到船艏／船艉／左舷／右舷的距離（公尺）。</div></details>
 </details>
 <div id="plotLegend" class="plot-legend"></div>
 <div class="plot-wrap"><canvas id="cv" width="2400" height="600"></canvas><div id="cvHover" class="plot-hover" hidden></div><div id="cvRead" class="plot-read" role="status" hidden></div></div>
-<details class="info"><summary data-i18n="ui.noteToggle">ⓘ 說明</summary><div class="note" data-i18n="ui.chartHint">滑鼠移到圖上可讀該秒的數值，點圖跳到該秒。兩船船體距離由船體模型推估。</div><div class="note" id="trendHint" data-i18n="ui.trendHint" hidden>下方各列是儀器送給 VDR 的數值。沒有新資料時線會斷開；俥鐘停在最後的檔位，超過 2 分鐘改畫淡線。水深依測深儀的基準分開畫，有些測深儀測不到海底時會送 0。</div></details>
+<details class="info"><summary data-i18n="ui.noteToggle">ⓘ 說明</summary><div class="note" data-i18n="ui.chartHint">滑鼠移到圖上可讀該秒的數值，點圖跳到該秒。兩船船體距離由船體模型推估。</div><div class="note" id="trendHint" data-i18n="ui.trendHint" hidden>線斷開＝沒有新資料；俥鐘淡線＝超過 2 分鐘沒更新。水深 0 可能是測不到海底。</div></details>
 <h2 style="font-size:15px;margin:10px 0 4px"><span id="eventNotesTitle" data-i18n="ui.eventNotes">事件筆記</span></h2>
 <textarea id="events" aria-labelledby="eventNotesTitle" placeholder="08:40:00 俥鐘 STOP（印表時間，未校時）&#10;08:43:00 報告：接觸" data-i18n-placeholder="ui.eventExample"></textarea>
 <div class="bar"><span class="note" id="evst"></span></div></div>

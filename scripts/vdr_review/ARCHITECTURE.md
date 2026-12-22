@@ -153,7 +153,7 @@ Views are created in the same order as before the split, so event listeners are 
 1. **Folder** (`app.js`, step 1): `selectEntries` hands the files to `VDR.indexEntries`; `vdr.js` and the format modules
    recognize the format, index audio, logs and screens, and hash every file. `local.js` returns the kept index for an
    unchanged folder. The recording identity is computed from the inventory and content hashes.
-2. **Window** (step 2) and **AIS CSV** (step 3, `gatehouse.js`).
+2. **Window** (step 2) and, folded away as optional, **AIS CSV** (step 3, `gatehouse.js`). `S.addAis` takes a CSV after loading, from the map note shown when the window has no AIS targets.
 3. **Load** (step 4): NMEA around the window (`VDR.parseLog` → `navSeries`, `decodeAis`, `conningSeries`,
    `sourceIndex`), the screen inventory (checked in the integrity worker where needed) and format extras;
    `VDRStream.createStoreAsync` calls `decodeChannel` when audio is needed, which decodes records in the audio worker

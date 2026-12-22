@@ -144,7 +144,7 @@ function create(deps) {
           + (ex.serialSkipped ? '<p class="warn">' + esc(tr('streams.serialSkipped', { count: ex.serialSkipped })) + '</p>' : '')
           + (radarErrors.length ? '<p class="warn">' + esc(tr('streams.radarErrors', { count: radarErrors.length, message: errorText(radarErrors[0].error) })) + '</p>' : '')
           + (ex?.unverified ? '<p class="warn">' + esc(tr('streams.unverified', { count: ex.unverified })) + '</p>' : '')
-          + '<p class="note">' + esc(tr('streams.hiddenConfig')) + '</p>' + (fu.layout === 'split' ? '<p class="note">' + esc(tr('streams.splitPorts')) + '</p>' : '') : '')
+          : '')
         + (sc ? '<h3>' + esc(tr('streams.screens', { count: screenUnits.length })) + '</h3><p>' + screenUnits.map(([member, { first, count }]) => esc(tr('streams.screenUnit',
             { label: screenLabel(first), source: [member, first.source].filter(Boolean).join('・'), count }))).join('、') + '</p>'
           + (sc.reused ? '<p class="note">' + esc(tr('streams.screensReused', { count: sc.reused, total: sc.files })) + '</p>' : '')

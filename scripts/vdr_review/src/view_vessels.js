@@ -94,7 +94,8 @@ function create(deps) {
   // 候選對方船：VDR 收到的 AIS 與 CSV 航跡分開保存，依「AIS 來源」選用（見 aisTrack）
   const aisSources = { vdr: Object.create(null), gatehouse: Object.create(null) }, names = Object.create(null);
   for (const [m, st] of Object.entries(ais.statics)) if (st.name) names[m] = st.name;
-  for (const [m, name] of Object.entries(S.csv?.names || {})) if (!names[m]) names[m] = name;
+  const importNames = () => { for (const [m, name] of Object.entries(S.csv?.names || {})) if (!names[m]) names[m] = name; };
+  importNames();
   const sourceTag = (m) => tr(aisSources.vdr[m] && aisSources.gatehouse[m] ? 'aisBoth' : aisSources.vdr[m] ? 'aisVdr' : 'aisGatehouse');
   const usedSource = () => !otherTrack ? null : otherTrack === aisSources.vdr[osel.value] ? 'vdr' : 'gatehouse';
   const osel = $('other'), cands = [];
@@ -197,7 +198,7 @@ function create(deps) {
   function renderSetSummary(od = dims('o'), td = dims('t'), mn = closestHull) {
     rawText('setsum', (osel.value ? tr('otherSelected', { name: names[osel.value] || osel.value }) + (!otherTrack ? tr('otherNoSourceData')
       : ' · ' + tr(usedSource() === 'vdr' ? 'aisVdr' : 'aisGatehouse') + ($('fixed').checked && otherFixed ? tr('fixedPosition', { distance: otherFixed.sd.toFixed(1) }) : tr('interpolated'))) : tr('noOther')) +
-      (!od ? ' · ' + tr('missingOwnDimensions') : '') + (osel.value && !td ? ' · ' + tr('missingOtherDimensions') : '') +
+      (osel.value && !od ? ' · ' + tr('missingOwnDimensions') : '') + (osel.value && !td ? ' · ' + tr('missingOtherDimensions') : '') +
       (mn ? ' · ' + tr('modelClosest', { distance: mn[4] < 0.05 ? tr('modelOverlap') : mn[4].toFixed(0) + ' m', time: fmtClock(mn[0]).slice(0, 8) }) : ''));
   }
   function hAt(t) {
@@ -209,7 +210,7 @@ function create(deps) {
     let dh = b[3] - a[3]; if (dh > 180) dh -= 360; if (dh < -180) dh += 360;
     return [t, a[1] + w * (b[1] - a[1]), DSP.wrapLon(a[2] + w * DSP.wrapLon(b[2] - a[2])), a[3] + w * dh, a[4] != null && b[4] != null ? a[4] + w * (b[4] - a[4]) : null, w < 0.5 ? a[5] : b[5]];
   }
-  return { osel, names, aisSources, usedSource, refreshCandidates, candidateLabels, setDims, otherChanged, dims, recalc, renderSetSummary, hAt,
+  return { osel, names, importNames, aisSources, usedSource, refreshCandidates, candidateLabels, setDims, otherChanged, dims, recalc, renderSetSummary, hAt,
     /** Make an AIS target the other vessel's choice in the list; true when it can be selected. */
     choose: (m) => { refreshCandidates(m); return osel.value === m; },
     /** Hull samples [second, lat, lon, heading, distance, other] of the current window. */

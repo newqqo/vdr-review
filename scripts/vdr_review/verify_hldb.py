@@ -106,7 +106,7 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         assert [u["member"] for u in units] == ["1", "2", "3", "4"] and all(u["width"] == 128 for u in units), units
         assert units[0]["caption"].startswith("畫面 1"), units
         note = page.locator("#radarNote").text_content()
-        assert "檔內每張畫面記的時間" in note and "H.264" in note, note[:300]
+        assert "時間是 VDR 系統時間" in note, note[:300]
         # Later in the same files, a later file, then back to an earlier picture (decoded again from the file's IDR).
         for ms in (t0 + 18500, t0 + 30000, t0 + 3000):
             seek(page, ms)

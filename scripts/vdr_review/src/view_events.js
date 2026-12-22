@@ -225,7 +225,7 @@ function create(deps) {
           + '</th></tr></thead><tbody>' + body + '</tbody></table></div>'
         : '<p class="note">' + esc(tr('seq.empty')) + '</p>')
       + '<details class="info"><summary>' + esc(VDRI18n.t('ui.noteToggle')) + '</summary><p class="note">'
-      + esc(tr('seq.note')) + ' ' + esc(tr('event.note')) + (eventRows.some((e) => e.kind === 'vdr') ? ' ' + esc(tr('event.noteVdr')) : '') + (jrcRows.length ? ' ' + esc(tr('event.noteJrcLog')) : '') + '</p></details>';
+      + esc(tr('seq.note')) + ' ' + esc(tr('event.note')) + (jrcRows.length ? ' ' + esc(tr('event.noteJrcLog')) : '') + '</p></details>';
   }
   function renderSeq() {
     clearTimeout(seqTimer);

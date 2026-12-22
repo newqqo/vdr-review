@@ -1476,6 +1476,23 @@ console.log(JSON.stringify({prior:atTime('telegraph1|0',when-1).text,current:pai
     assert "conn.wind.T" in result["wind"] and "conn.wind.R" in result["wind"]
 
 
+def test_an_order_equal_to_its_answer_stands_once_on_screen_and_in_full_in_the_export():
+    script = """
+const tr=(k,p)=>k==='conn.orderAnswer'?p.order+' / '+p.answer:k==='conn.orderAnswerSame'?'both '+p.value:p?.value??k;
+const sourceLabel=p=>'input'+p, queryMs=t=>t*1000, {lastT}=require('""" + SRC + """/view_util.js');
+const base={t:0,port:1,engine:0,order:'O',lever:'01'};
+const S={conning:{values:{telegraph:[base,{...base,t:2000,order:'A',lever:'02'},{...base,t:4000,order:'A'}]}}};
+"""
+    script += app_section("const CV = S.conning", "function conningHTML(", "view_conning.js")
+    script += """
+console.log(JSON.stringify([1000,2500,4500].map(ms=>{const v=conningValue(conningRows[0],ms);return [v.text,v.shown];})));
+"""
+    waiting, differ, same = run_node(script)
+    assert waiting == ["conn.lever.c01 / —"] * 2 and differ == ["conn.lever.c01 / conn.lever.c02"] * 2
+    # The review CSV uses the text, so the short form must stay on screen only.
+    assert same == ["conn.lever.c01 / conn.lever.c01", "both conn.lever.c01"]
+
+
 def test_two_rudder_inputs_are_both_shown_with_their_source_and_never_alternate():
     script = """
 const tr=(k,p)=>k==='conn.at'?p.value+' @'+p.place:k==='conn.age'?p.seconds+'s':p?.value??k;

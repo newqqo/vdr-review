@@ -301,10 +301,6 @@ async function selectEntries(files, { selection = ++S.selection, folderId = null
   const furunoLines = () => !fu ? '' : '<br><span class="ok">' + esc(tr(split ? 'furunoSplitFound' : 'furunoFound', { blocks: fu.blocks })) + '</span>'
     + (cl ? '<br><span class="ok">' + esc(split ? tr(cl.reused_from_index ? 'furunoSplitCheckReused' : 'furunoSplitCheck', { files: cl.files, now: cl.verified_now, reused: cl.reused_from_index })
       : tr(cl.reused_from_index ? 'furunoCheckReused' : 'furunoCheck', { blocks: cl.verified_now, reused: cl.reused_from_index })) + '</span>' : '<br><span class="warn">' + esc(tr('furunoNoCheck')) + '</span>')
-    // FURUNO's own MD5 of a per-stream file covers it only up to the first 0x1A byte; say how much it really covers.
-    // One plain sentence here; the 0x1A detail and the coverage figure are one click away.
-    + (split && cl?.files_covered_in_part ? '<br><span class="note">' + esc(tr('furunoTextModeShort')) + '</span><details class="sum-more"><summary>' + esc(tr('furunoTextModeMore')) + '</summary><span class="note">'
-      + esc(tr('furunoTextMode', { count: cl.files_covered_in_part, percent: (cl.bytes_covered / cl.bytes * 100).toFixed(1) })) + '</span></details>' : '')
     + (split && cl?.listed_absent ? '<br><span class="warn">' + esc(tr('furunoListedAbsent', { count: cl.listed_absent,
       list: Object.entries(cl.listed_absent_by_member).sort((a, b) => a[0].localeCompare(b[0])).map(([k, n]) => k + ' ' + n).join(tr('conn.sep')) })) + '</span>' : '')
     + (split && fu.not_in_track ? '<br><span class="warn">' + esc(tr('furunoNotInTrack', { count: fu.not_in_track })) + '</span>' : '')
@@ -312,6 +308,9 @@ async function selectEntries(files, { selection = ++S.selection, folderId = null
       type: fu.check_format === 'list-only' ? tr('checkListOnly') : fu.check_format,
       count: fu.check_list_metadata.length })) + '</span>' : '')
     + (fu.missing_blocks ? '<br><span class="warn">' + esc(tr('furunoMissing', { count: fu.missing_blocks })) + '</span>' : '');
+  // FURUNO's own MD5 of a per-stream file covers it only up to the first 0x1A byte; the details say how much it really covers.
+  const coverage = () => split && cl?.files_covered_in_part
+    ? esc(tr('furunoTextMode', { count: cl.files_covered_in_part, percent: (cl.bytes_covered / cl.bytes * 100).toFixed(1) })) + '<br>' : '';
   // HLD-B: how many hour folders and files, and whether they matched the VDR's own MD5 list (digest.txt).
   const hl = S.cls.hldb, hd = hl?.digest;
   const hldbLines = () => !hl ? '' : '<br><span class="ok">' + esc(tr('hldbFound', { folders: hl.folders, audio: hl.files.audio, nmea: hl.files.nmea })) + '</span>'
@@ -348,11 +347,10 @@ async function selectEntries(files, { selection = ++S.selection, folderId = null
     + (sum(ix.partly_not_audio_files) ? '<br><span class="warn">' + esc(tr('ituPartly', { count: sum(ix.partly_not_audio_files), blocks: ix.erased_blocks })) + '</span>' : '')
     + (sum(ix.short_files) ? '<br><span class="note">' + esc(tr('ituShort', { count: sum(ix.short_files), list: perCh(ix.short_files) })) + '</span>' : '')
     + (ix.files.pcm_copies ? '<br><span class="note">' + esc(tr('ituPcm', { count: ix.files.pcm_copies })) + '</span>' : '');
-  const timing = () => ix ? tr('recordTimingItu', { zone: (TZ >= 0 ? '+' : '') + TZ / 3600, runs: Math.max(...Object.values(ix.alignment).map(r => r.length)),
-    off: Math.max(0, ...Object.values(ix.alignment).flat().map(r => r.max_off_s)).toFixed(2) }) : vx ? tr('recordTimingVee', { zone: (TZ >= 0 ? '+' : '') + TZ / 3600, runs: Math.max(...Object.values(vx.alignment).map(r => r.length)),
-    off: Math.max(0, ...Object.values(vx.alignment).flat().map(r => r.max_off_s)).toFixed(2) }) : dm ? tr('recordTimingDm100', { zone: (TZ >= 0 ? '+' : '') + TZ / 3600, runs: Math.max(...Object.values(dm.alignment).map(r => r.length)),
-    off: Math.max(0, ...Object.values(dm.alignment).flat().map(r => r.max_off_s)).toFixed(2) }) : hl ? tr('recordTimingHldb', { zone: (TZ >= 0 ? '+' : '') + TZ / 3600, runs: Math.max(...Object.values(hl.alignment).map(r => r.length)),
-    off: Math.max(0, ...Object.values(hl.alignment).flat().map(r => r.max_off_s)).toFixed(2) }) : fu ? tr('recordTimingFuruno', { zone: (TZ >= 0 ? '+' : '') + TZ / 3600, shift: Math.max(...Object.values(fu.alignment).flat().map(r => -r.shift_s), 0).toFixed(2) }) : tr('recordTiming', { zone: (TZ >= 0 ? '+' : '') + TZ / 3600 });
+  const zone = () => (TZ >= 0 ? '+' : '') + TZ / 3600, runs = (ix || vx || dm || hl)?.alignment;
+  const timing = () => runs ? tr('recordTimingRuns', { zone: zone(), off: Math.max(0, ...Object.values(runs).flat().map(r => r.max_off_s)).toFixed(2) })
+    : fu ? tr('recordTimingFuruno', { zone: zone(), shift: Math.max(...Object.values(fu.alignment).flat().map(r => -r.shift_s), 0).toFixed(2) })
+    : tr('recordTiming', { zone: zone() });
   html('dirsum', () => sourceLine() + (ok ? '<span class="ok">' + esc(tr('audioFound', { count: ch.length - bad, start: fmtDT(first), end: fmtDT(last) })) + '</span>' : errHTML(tr('audioUnreadable')))
     + furunoLines() + hldbLines() + dm100Lines() + veeLines() + ituLines()
     + (S.cls.outsideRoot?.length ? '<br><span class="warn">' + esc(tr('outsideRoot', { count: S.cls.outsideRoot.length })) + '</span>' : '')
@@ -360,7 +358,7 @@ async function selectEntries(files, { selection = ++S.selection, folderId = null
     + (probs.length ? '<br><span class="warn">⚠ ' + esc(probs.map(read => read()).join('; ')) + '</span>' : '')
     + (S.indexReuse ? '<br><span class="note">' + esc(tr('indexReused', { count: S.indexReuse.files, date: fmtDT(S.indexReuse.computedAt) })) + '</span> <button type="button" id="indexFresh" class="ghost">' + esc(tr('indexFresh')) + '</button>' : '')
     + (restore ? '<br><span class="note">' + esc(tr('windowRestored')) + '</span>' : '')
-    + '<details><summary class="note">' + esc(tr('details')) + '</summary>' + lines.map(line => line()).join('<br>') + '<br>' + esc(timing()) + '</details>');
+    + '<details><summary class="note">' + esc(tr('details')) + '</summary>' + lines.map(line => line()).join('<br>') + '<br>' + coverage() + esc(timing()) + '</details>');
   $('evtdate').value = fmtDT(first).slice(0, 10) === fmtDT(last - 1).slice(0, 10) ? fmtDT(first).slice(0, 10) : '';
   $('wstart').value = fmtDT(first); $('wend').value = fmtDT(last);
   setWindowFromEvent();
@@ -588,7 +586,10 @@ let chartNoteTimer;
 const BASEMAPS = ['photo', 'emap', 'blank'];
 function rememberBasemap(key) { $('basemap').value = key; try { localStorage.setItem('vdrreview:basemap', key); } catch (e) { /* ignore */ } }
 try { const saved = localStorage.getItem('vdrreview:basemap'); if (BASEMAPS.includes(saved)) $('basemap').value = saved; } catch (e) { /* default */ }
-$('basemap').onchange = () => rememberBasemap($('basemap').value);
+// The note about the network shows only while a basemap that downloads tiles is chosen.
+const basemapNote = () => { $('basemapNote').hidden = $('basemap').value === 'blank'; };
+$('basemap').onchange = () => { rememberBasemap($('basemap').value); basemapNote(); };
+basemapNote();
 
 // 只清案件暫存（逐字稿、設定、講者建議）；語言、版面、底圖等偏好保留。
 const CASE_CACHE = /^vdrreview4:|^vdrreview:.+:\d{4}-\d{2}-\d{2}T/;
@@ -698,7 +699,8 @@ function parseAis(zone, parsed) {
   if (!S.csvTexts || (S.csv && S.csvZone === zone)) return;
   const csv = S.csv = AISCSV.merge(parsed || S.csvTexts.map(c => AISCSV.parseCsvText(c.text, zone))); S.csvZone = zone;
   const n = Object.keys(csv.tracks).length, files = S.csvNames.length;
-  html('csvsum', () => esc((n ? '✓ ' : tr('csvNoPosition')) + tr('csvSummary', { files, rows: csv.rows, ships: n }) + (csv.skipped ? tr('csvSkipped', { count: csv.skipped }) : '') + (csv.outliers ? tr('csvOutliers', { count: csv.outliers }) : '')));
+  S.csvReport = () => esc((n ? '✓ ' : tr('csvNoPosition')) + tr('csvSummary', { files, rows: csv.rows, ships: n }) + (csv.skipped ? tr('csvSkipped', { count: csv.skipped }) : '') + (csv.outliers ? tr('csvOutliers', { count: csv.outliers }) : ''));
+  html('csvsum', S.csvReport);
 }
 $('fcsv').onchange = async (e) => {
   const selection = S.csvSelection = (S.csvSelection || 0) + 1;
@@ -730,8 +732,10 @@ $('fcsv').onchange = async (e) => {
     S.csv = null; S.csvTexts = texts; S.csvNames = texts.map(c => c.name); S.csvSources = csvSources;
     const now = +$('tz').value;
     parseAis(now, zone === now ? parsed : null);
-  } catch (err) { if (selection !== S.csvSelection) return; S.csv = null; S.csvTexts = null; S.csvSources = []; html('csvsum', () => errHTML(tr('csvUnreadable')) + '<details><summary class="note">' + esc(tr('details')) + '</summary>' + esc(errorText(err)) + '</details>'); }
+  } catch (err) { if (selection !== S.csvSelection) return; S.csv = null; S.csvTexts = null; S.csvSources = []; S.csvReport = () => errHTML(tr('csvUnreadable')) + '<details><summary class="note">' + esc(tr('details')) + '</summary>' + esc(errorText(err)) + '</details>'; html('csvsum', S.csvReport); }
   finally { if (selection === S.csvSelection) { S.csvReading = false; $('loadbtn').disabled = !S.canLoad; } }
+  // Chosen from the map of a loaded recording: put the new tracks on it.
+  if ($('loadpane').hidden) S.addAis?.();
 };
 
 // ---------- 4. 載入 ----------
@@ -1170,7 +1174,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   const MLON = 111320 * Math.cos(ownMid[1] * Math.PI / 180);
   // ---- 候選對方船與船體模擬（view_vessels.js）----
   const vessels = VDRVesselsView.create({ ...view, ais, ownM, ownSt, own, ownHdgAt, MLAT, MLON,
-    afterModel: () => { resetGhosts(); drawOtherStatic(); tick(); } });
+    afterModel: () => { resetGhosts(); drawOtherStatic(); tick(); aisNote(); } });
   const { osel, names, aisSources, usedSource, refreshCandidates, candidateLabels, otherChanged, dims, recalc, renderSetSummary, hAt } = vessels;
 
   // 事件標記與設定（存瀏覽器；也隨編輯檔匯出）
@@ -1209,6 +1213,18 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     // Clicking a target on the map selects it as the other vessel, as the list in the navigation tab does.
     chooseOther: (m) => { if (osel.value !== m && vessels.choose(m)) osel.dispatchEvent(new Event('change')); } });
   const { map, ownMarker, drawMap, drawOtherStatic, refreshOwnLine, mapLabels, tileSt, resetGhosts } = mapView;
+
+  // A recording without other vessels' AIS (many VDRs were never connected to it) offers the import on the map.
+  let aisNoteKey = null;
+  function aisNote() {
+    const none = !Object.keys(aisSources.vdr).length && !Object.keys(aisSources.gatehouse).length;
+    const key = none ? S.csvReport || 'none' : '';
+    if (key === aisNoteKey) return;
+    aisNoteKey = key; $('aisNote').hidden = !none;
+    if (none) html('aisNote', () => esc(tr('map.noAis')) + ' <button type="button" class="linkbtn">' + esc(tr('map.addAis')) + '</button>' + (S.csvReport ? '<br>' + S.csvReport() : ''));
+  }
+  $('aisNote').onclick = (e) => { if (e.target.closest('button')) $('fcsv').click(); };
+  S.addAis = () => { vessels.importNames(); refreshCandidates(); otherChanged(true); recalc(); mapView.ownHistory(); };
 
   // ---- 音訊 ----
   const sel = $('ch'); sel.innerHTML = ''; $('exportChannel').innerHTML = '';
