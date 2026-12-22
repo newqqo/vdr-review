@@ -105,6 +105,7 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         result["navigation"] = [page.locator(s).text_content() for s in ("#vsog", "#vhdg")]
         assert "8.0" in result["navigation"][0] and "45.0" in result["navigation"][1], result["navigation"]
         page.locator("#radarDetails").evaluate("n => { n.open = true; }")
+        page.locator("#radarTabs [data-k='all']").click()  # two pictures: one is shown until all are asked for
         seek(page, t0 + 6000)
         units = radar_ready(page, 2)
         result["screens"] = [{"member": u["member"], "width": u["width"], "caption": u["caption"]} for u in units]

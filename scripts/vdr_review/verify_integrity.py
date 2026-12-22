@@ -7,7 +7,6 @@ import hashlib
 import io
 import json
 from pathlib import Path
-import shutil
 import tempfile
 import zipfile
 
@@ -200,11 +199,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--html", type=Path, required=True)
     args = parser.parse_args()
-    chrome = shutil.which("google-chrome") or BROWSERS["chrome"]
     with tempfile.TemporaryDirectory(prefix="synthetic-integrity-") as temp, sync_playwright() as api:
         fixture = Path(temp)
         create_workbench_fixture(fixture)
-        browser = api.chromium.launch(executable_path=chrome, headless=True, args=["--mute-audio"])
+        browser = api.chromium.launch(executable_path=BROWSERS["chrome"], headless=True, args=["--mute-audio"])
         try:
             exercise(browser, args.html.resolve(), fixture / "navigation")
         finally:

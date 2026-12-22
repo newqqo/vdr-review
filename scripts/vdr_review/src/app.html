@@ -92,7 +92,7 @@ body:not(.reviewing) :is(.layout-actions,.sessionbar){display:none}
 #playstatus{flex:1 1 80px;min-width:0;max-height:3em;overflow:auto;overflow-wrap:anywhere}
 #playstatus:empty,#mapstatus:empty,#tilest:empty{display:none}
 .mark-now{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}.mark-now .icon{width:14px;height:14px}
-.mark-pop{display:inline-flex;align-items:center;gap:6px}.mark-pop[hidden]{display:none}.mark-pop input{min-width:12em;max-width:22em;width:auto}
+.mark-pop{display:flex;align-items:center;gap:6px}.mark-pop[hidden]{display:none}.mark-pop input{min-width:12em;max-width:22em;width:auto}
 #playbackBar .jump-time{margin-left:auto;display:flex;gap:4px}
 #go{min-width:0;width:175px}
 #playbackBar .step-buttons{gap:0}
@@ -177,7 +177,7 @@ kbd{border:1px solid #cdd8d5;border-bottom-width:2px;border-radius:3px;padding:0
 input[type=checkbox]{width:16px;height:16px;margin:0 3px 0 0;vertical-align:-3px;accent-color:var(--acc)}
 label:has(>input[type=checkbox]){display:inline-flex;align-items:center;min-height:24px}.tc.ok{border-color:#2f9e44;background:#ebf8ee;color:#22753a}
 #tcpanel{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13.5px;background:#fff8e6;border:1px solid #f0d9a0;border-radius:6px;padding:6px 10px;margin:4px 0}#tcpanel[hidden]{display:none}#tcgps{flex-basis:100%}
-#radarGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px}.radar-unit{margin:0;min-width:0;container-type:inline-size}.rs-short{display:none}@container (width < 340px){.radar-unit .rs-full{display:none}.radar-unit .rs-short{display:inline}}.radar-unit figcaption{font-size:13px}.radar-unit{display:grid;grid-template:minmax(0,1fr) auto/auto minmax(0,1fr);column-gap:8px}.radar-unit img{grid-area:1/1/2/3;display:block;width:100%;height:100%;min-height:0;object-fit:contain;background:#0e1a1d;border-radius:4px;cursor:zoom-in}.radar-state{align-self:center}
+#radarGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px}.radar-unit{margin:0;min-width:0;container-type:inline-size}.rs-short{display:none}@container (width < 340px){.radar-unit .rs-full{display:none}.radar-unit .rs-short{display:inline}.radar-save>span:is(:lang(en),:lang(ja)){display:none}}.radar-unit figcaption{font-size:13px}.radar-unit{display:grid;grid-template:minmax(0,1fr) auto/fit-content(50%) minmax(0,1fr);column-gap:8px}.radar-unit figcaption{display:flex;align-items:baseline;gap:6px;min-width:0;white-space:nowrap}.radar-unit figcaption .note{overflow:hidden;text-overflow:ellipsis}.radar-unit img{grid-area:1/1/2/3;display:block;width:100%;height:100%;min-height:0;object-fit:contain;background:#0e1a1d;border-radius:4px;cursor:zoom-in}.radar-state{align-self:center}
 #archiveNotice[hidden],#radarBig[hidden],#exportCancel[hidden],#exportJob:has(#exportstatus:empty):has(#exportCancel[hidden]){display:none}
 .radar-top>.info{margin-left:auto}.radar-top>.info[open]{order:9;flex-basis:100%}
 .step-buttons,.page-steps{display:inline-flex;align-items:center;gap:5px}.page-steps{margin:5px 0;flex-wrap:wrap}
@@ -326,6 +326,12 @@ body:not(.editing) .adv{display:none!important}body.editing .simple-only{display
 @container radar (height < 295px){
  .radar-body{padding:4px 6px;gap:4px}
  .radar-unit figcaption,.radar-state{font-size:12px}
+ #radarGrid{grid-auto-rows:minmax(56px,1fr)}
+}
+/* Hardly any room: the picture alone, with the tabs only when there is a choice. */
+@container radar (height < 120px){
+ .radar-unit figcaption,.radar-state,.radar-top:has(#radarTabs[hidden]){display:none}
+ #radarGrid{grid-auto-rows:minmax(28px,1fr)}
 }
 #areaTools{display:contents}#areaTools>*{position:absolute}
 .area-full,.area-menu{z-index:3}.area-menu[open]{z-index:1100}
@@ -342,7 +348,7 @@ body:not(.editing) .adv{display:none!important}body.editing .simple-only{display
 .splitter[aria-orientation=horizontal]:after{width:40px;height:4px}
 .splitter:is(:hover,:focus-visible,.dragging){background:#c8dfdf}
 .splitter:is(:hover,:focus-visible,.dragging):after{background:var(--acc)}
-@container tracks (width < 330px){
+@container tracks (width < 350px){
  .map-title{font-size:13px;gap:5px;padding-left:7px}
  .map-tools span[data-i18n="map.charts"]{display:none}
 }
@@ -522,6 +528,9 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
 @media(min-width:901px){
  #edpanel{container-type:size}
  #edcompose{max-height:clamp(58px,100cqh - 355px,160px)}
+ body.editing #edcompose{max-height:clamp(48px,100cqh - 408px,160px)}
+ /* Too low for the waveform strip and everything below it: the reminder of the keys goes first. */
+ @container editor (max-height:470px){body.editing #keyHints{display:none}}
 }
 @media(min-width:901px) and (max-height:800px){
  #playbackBar{margin-bottom:7px;padding-top:6px}
@@ -546,8 +555,12 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
  #playbackBar .bar>:is(label:has(#ch),.jump-time){display:flex;align-items:center;gap:4px;flex:0 1 auto;min-width:0;white-space:nowrap}
  #ch{flex:0 1 auto;min-width:70px}
  #go{flex:0 1 144px;min-width:60px}
+ /* A message takes what is left of the row, never more; the whole text is its tooltip. */
+ #playbackBar .bar>#playstatus{flex:1 1 0;min-width:110px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 }
 @media(max-width:1300px){
+ #playbackBar .bar:has(#playstatus:not(:empty)) #playelapsed{display:none}
+ #playbackBar .bar>#tcbtn{flex:0 4 auto;min-width:56px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
  .app-header{gap:7px;padding:6px 12px}
  .sessionbar{padding-left:8px;gap:3px}
 }
@@ -700,7 +713,7 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
  <select id="edrate" aria-label="播放速度" data-i18n-aria-label="ui.playbackRate" title="播放速度" data-i18n-title="ui.playbackRateHint"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option></select>
  <span class="clock-pair"><span class="clock" id="clock" title="校正後時間；未校正時等於依檔名推定的時間" data-i18n-title="ui.correctedClock">--:--:--</span><small id="clockDate"></small></span><button id="tcbtn" class="tc" aria-controls="tcpanel" aria-expanded="false" title="錄音時間校正" data-i18n="ui.uncalibrated" data-i18n-title="ui.calibration">時間未校正</button>
  <span class="step-buttons"><button data-j="-10" title="倒退10秒" data-i18n-title="ui.back10">−10</button><button data-j="-3" title="倒退3秒" data-i18n-title="ui.back3">−3</button><button data-j="3" title="前進3秒" data-i18n-title="ui.forward3">＋3</button><button data-j="10" title="前進10秒" data-i18n-title="ui.forward10">＋10</button></span>
- <span id="playelapsed" class="note">00:00 / 00:00</span><button type="button" id="mark" class="mark-now" title="在這一刻記一筆事件筆記：旁邊會開一個欄位寫說明，Enter 記下，Esc 取消（筆記在「航行曲線」）" data-i18n-title="ui.markNowHint"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 3h12v18l-6-4-6 4z"/></svg><span data-i18n="ui.markNow">記下此刻</span></button><span id="markPop" class="mark-pop" hidden><span id="markAt" class="note"></span><input id="markText" type="text" size="26" autocomplete="off" aria-label="這一刻的說明（可空白）；Enter 記下，Esc 取消" data-i18n-aria-label="ui.markTextLabel" placeholder="這一刻的說明（可空白）" data-i18n-placeholder="ui.markTextHint"></span><span id="playstatus" class="note" role="status"></span>
+ <span id="playelapsed" class="note">00:00 / 00:00</span><button type="button" id="mark" class="mark-now" title="在這一刻記一筆事件筆記：旁邊會開一個欄位寫說明，Enter 記下，Esc 取消（筆記在「航行曲線」）" data-i18n-title="ui.markNowHint"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 3h12v18l-6-4-6 4z"/></svg><span data-i18n="ui.markNow">記下此刻</span></button><span id="markPop" class="legend-pop mark-pop" hidden><span id="markAt" class="note"></span><input id="markText" type="text" size="26" autocomplete="off" aria-label="這一刻的說明（可空白）；Enter 記下，Esc 取消" data-i18n-aria-label="ui.markTextLabel" placeholder="這一刻的說明（可空白）" data-i18n-placeholder="ui.markTextHint"></span><span id="playstatus" class="note" role="status"></span>
  <label class="jump-time"><input id="go" placeholder="YYYY-MM-DD hh:mm:ss" data-i18n-placeholder="ui.dateTime" size="18" title="輸入日期與時間，例如 2026-01-01 00:10:00；本次範圍在同一天內時，可只輸入時間（00:10 或 00:10:00）。輸入 +1:20 表示從本次範圍開始算 1 分 20 秒。按 Enter 跳轉。" data-i18n-title="ui.jumpHint" aria-label="跳至日期時間" data-i18n-aria-label="ui.jumpDateTime"><button id="gobtn" data-i18n="ui.jump">跳轉</button></label>
 </div>
 <input id="seek" type="range" min="0" max="1" step="0.1" value="0" aria-label="整段錄音播放位置" data-i18n-aria-label="ui.seek"><canvas id="seekmap" role="img" aria-label="時間軸概覽" data-i18n-aria-label="ui.seekCanvas" title="點選跳到該時間；滑鼠移到標記上，可看是哪一筆事件" data-i18n-title="ui.seekOverview"></canvas><div class="shiprow"><div id="shipNow" class="shipnow" aria-label="播放位置當下的船況" data-i18n-aria-label="ui.shipNow"></div><details id="seekLegend" class="seek-legend"><summary><span class="seek-sw" aria-hidden="true"><svg viewBox="0 0 14 8"><rect x="0" y="1" width="14" height="6" fill="#2f9e44"/></svg><svg viewBox="0 0 14 8"><rect x="1" y="1.5" width="12" height="5" fill="none" stroke="#7b8a87"/></svg><svg viewBox="0 0 14 8"><rect x="0" y="0" width="14" height="8" fill="#e9edec"/><path d="M-2 8 6 0M3 8l8-8M8 8l8-8" stroke="#8f9d9a"/></svg></span><span data-i18n="ui.seekLegend">圖例</span></summary><ul class="legend-pop"><li><svg viewBox="0 0 14 8" aria-hidden="true"><rect x="0" y="1" width="14" height="6" fill="#2f9e44"/></svg><span data-i18n="review.title">逐字稿</span></li><li><svg viewBox="0 0 14 8" aria-hidden="true"><rect x="1" y="1.5" width="12" height="5" fill="none" stroke="#7b8a87"/></svg><span data-i18n="review.new">還沒聽過</span></li><li><svg viewBox="0 0 14 8" aria-hidden="true"><rect x="1" y="1.5" width="12" height="5" fill="none" stroke="#f08c00"/><rect x="0.5" y="4" width="13" height="3" fill="#f08c00"/></svg><span data-i18n="review.unclear">聽不清楚</span></li><li><svg viewBox="0 0 14 8" aria-hidden="true"><rect x="0" y="0" width="14" height="8" fill="#e9edec"/><path d="M-2 8 6 0M3 8l8-8M8 8l8-8" stroke="#8f9d9a"/></svg><span data-i18n="ui.legendGap">缺段</span></li><li><svg viewBox="0 0 14 8" aria-hidden="true"><rect x="6" y="0" width="2" height="8" fill="#d9480f"/></svg><span data-i18n="ui.legendDigital">數位輸入</span></li><li><svg viewBox="0 0 14 8" aria-hidden="true"><path d="M7 0 11 4 7 8 3 4z" fill="#c92a2a"/></svg><span data-i18n="ui.legendEvent">警報等事件</span></li><li><svg viewBox="0 0 14 8" aria-hidden="true"><path d="M3 1h8L7 7z" fill="#7048e8"/></svg><span data-i18n="ui.legendConning">俥鐘・操舵</span></li></ul></details></div>

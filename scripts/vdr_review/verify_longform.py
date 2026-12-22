@@ -17,6 +17,7 @@ import json
 import math
 from pathlib import Path
 import re
+import shutil
 import sys
 import time
 import traceback
@@ -30,7 +31,8 @@ START = datetime(2026, 10, 23, 15, tzinfo=timezone.utc)  # 23:00 CST, crosses mi
 # the browser's zone, so every check pins the browser to Taipei time.
 TAIPEI = "Asia/Taipei"
 BROWSERS = {
-    "chrome": r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+    # CI runs on Linux, where Chrome is google-chrome on PATH; elsewhere the usual install path.
+    "chrome": shutil.which("google-chrome") or r"C:\Program Files\Google\Chrome\Application\chrome.exe",
     "edge": r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
 }
 

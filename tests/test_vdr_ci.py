@@ -13,6 +13,13 @@ RUNNER = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(RUNNER)
 
 
+def load(name):
+    spec = importlib.util.spec_from_file_location(Path(name).stem, ROOT / "scripts/vdr_review" / name)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def fixture_root(tmp_path):
     (tmp_path / "scripts/vdr_review/src").mkdir(parents=True)
     (tmp_path / "scripts/vdr_review/src/app.html").write_text("synthetic", encoding="utf-8")
@@ -117,13 +124,42 @@ def test_ci_checks_public_content_then_builds_and_tests_with_minimal_dependencie
 
 
 def test_browser_checks_that_ci_runs_find_chrome_on_linux():
-    # The workflows run on Linux, where the Windows install path in BROWSERS does not exist.
-    for name in (".github/workflows/vdr-ci.yml", ".github/workflows/vdr-release.yml"):
-        workflow = (ROOT / name).read_text(encoding="utf-8")
-        scripts = set(re.findall(r"scripts/vdr_review/(verify_\w+\.py)", workflow))
-        assert scripts, name
-        for script in scripts:
-            assert 'shutil.which("google-chrome")' in (ROOT / "scripts/vdr_review" / script).read_text(encoding="utf-8"), (name, script)
+    # The workflows run on Linux, where the Windows install path does not exist: one place looks for Chrome on PATH.
+    folder = ROOT / "scripts/vdr_review"
+    assert '"chrome": shutil.which("google-chrome") or' in (folder / "verify_longform.py").read_text(encoding="utf-8")
+    for script in [*folder.glob("verify_*.py"), folder / "smoke_browser.py", folder / "readme_screenshot.py"]:
+        text = script.read_text(encoding="utf-8")
+        assert "BROWSERS[" in text and ("BROWSERS = {" in text or "from verify_longform import" in text), script.name
+        assert script.name == "verify_longform.py" or "chrome.exe" not in text, script.name
+
+
+def test_every_browser_check_belongs_to_a_group_that_ci_runs():
+    checks = load("browser_checks.py")
+    grouped = {name: {check[0] for check in group} for name, group in checks.GROUPS.items()}
+    folder = ROOT / "scripts/vdr_review"
+    assert set().union(*grouped.values()) == {p.name for p in folder.glob("verify_*.py")} | {"smoke_browser.py", "readme_screenshot.py"}
+    main = (ROOT / ".github/workflows/vdr-ci.yml").read_text(encoding="utf-8")
+    assert all(name in main for name in grouped["sample"])
+    workflow = (ROOT / ".github/workflows/vdr-browser.yml").read_text(encoding="utf-8")
+    listed = re.search(r"group: \[(.*)\]", workflow)[1].split(", ")
+    assert set(listed) == set(grouped) - {"sample"} and len(listed) == len(set(listed))
+    assert "fail-fast: false" in workflow and "continue-on-error" not in workflow
+    assert "contents: read" in workflow and "write" not in workflow and "secrets" not in workflow
+
+
+def test_a_group_runs_all_its_checks_and_names_the_ones_that_failed(capsys):
+    checks, calls = load("browser_checks.py"), []
+
+    def call(command):
+        calls.append(command[1:])
+        return 1 if "verify_hldb.py" in command[1] else 0
+
+    html = Path("page.html")
+    assert checks.run(html, ["formats"], call) == ["verify_hldb.py"]
+    assert [Path(c[0]).name for c in calls] == [c[0] for c in checks.GROUPS["formats"]] and all(c[1:3] == ["--html", "page.html"] for c in calls)
+    assert "verify_hldb.py: FAILED (1)" in capsys.readouterr().out
+    calls.clear()
+    assert checks.run(html, ["workbench"], call) == [] and calls[1][3:] == ["--layout-only"]
 
 
 def test_release_loads_the_sample_it_publishes_before_deploying():
@@ -214,7 +250,11 @@ def test_release_uses_the_same_toolchain_as_ci_and_no_build_cache():
     workflow, _, _ = release_workflow()
     for pattern in (r'python-version: ".*"', r'node-version: ".*"', r"actions/checkout@\S+", r"actions/setup-python@\S+", r"actions/setup-node@\S+"):
         assert re.findall(pattern, ci) == re.findall(pattern, workflow), pattern
-    assert "sudo apt-get install --yes --no-install-recommends ffmpeg" in workflow
+    # Both install FFmpeg through the same step, which gives up on a mirror that stops answering.
+    step = "uses: ./.github/actions/packages\n        with:\n          packages: ffmpeg\n"
+    assert step in ci.replace("\r\n", "\n") and step in workflow.replace("\r\n", "\n")
+    action = (ROOT / ".github/actions/packages/action.yml").read_text(encoding="utf-8")
+    assert "timeout -k 5 150 apt-get install --yes --no-install-recommends $PACKAGES" in action and "exit 1" in action
     assert not re.search(r"^\s*cache:", workflow, flags=re.M)
 
 

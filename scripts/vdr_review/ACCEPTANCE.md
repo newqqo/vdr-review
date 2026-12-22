@@ -49,26 +49,11 @@ Unknown stays unknown. A model name alone cannot select or validate a decoder.
 
 ## Synthetic regression checks
 
-Use a separate, empty temporary directory for each test run. Build the standalone HTML first. The portable test suite needs Python, Node and FFmpeg. The browser scripts additionally need Playwright and a local Chrome installation. CI runs the offline handoff test and loads the downloadable sample on the built file. The handoff test uses a virtual project handle, so native picker permissions require a separate manual check.
+Use a separate, empty temporary directory for each test run. Build the standalone HTML first. The portable test suite needs Python, Node and FFmpeg. The browser scripts additionally need Playwright and a local Chrome installation. CI runs every group of `browser_checks.py` on synthetic recordings for each pull request. To repeat one group, add its name (`formats`, `interface`, `workbench`, `layout`, `long`, `picture` or `sample`). The handoff test uses a virtual project handle, so native picker permissions require a separate manual check.
 
 ```sh
 python -m pip install playwright==1.61.0
-python scripts/vdr_review/verify_integrity.py --html output/VDR核聽工具.html
-python scripts/vdr_review/verify_sample.py --html output/VDR核聽工具.html
-python scripts/vdr_review/verify_furuno.py
-python scripts/vdr_review/verify_hldb.py
-python scripts/vdr_review/verify_dm100.py
-python scripts/vdr_review/verify_vee.py
-python scripts/vdr_review/verify_itu.py
-python scripts/vdr_review/smoke_browser.py
-python scripts/vdr_review/verify_i18n.py
-python scripts/vdr_review/verify_multitrack.py
-python scripts/vdr_review/verify_workbench.py
-python scripts/vdr_review/verify_workbench.py --layout-only
-python scripts/vdr_review/verify_workbench.py --cue-click-only
-python scripts/vdr_review/verify_layout.py
-python scripts/vdr_review/verify_update.py
-python scripts/vdr_review/verify_longform.py --fractional-offset --whole-export
+python scripts/vdr_review/browser_checks.py --html output/VDR核聽工具.html
 ```
 
 - [ ] At laptop and desktop sizes, resize with the mouse and the keyboard. Give Waves an area of its own, open Events and scroll the event table. Swap, split and remove areas, lock the sizes, and export and import a layout file. Check that tracks, radar, playback and the typing area stay in place. Reopen and reset the layout, then verify case bytes with a fixed clock.

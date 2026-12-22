@@ -53,6 +53,24 @@ def test_areas_share_the_room_and_a_missing_panel_leaves_none():
     assert r["beside"]["tools"] == [0, 0, 300, 612] and r["alone"] == {"tools": [0, 0, 1012, 612]}
 
 
+def test_every_area_keeps_its_least_size_in_a_smaller_window():
+    r = case("fit")
+    width = lambda name: {k: v[2] for k, v in r[name].items()}
+    # With room for all, the chosen shares are used as they are.
+    assert r["roomy"] == [48, 52] and r["same"] and width("wide") == {"map": 794, "radar": 794, "text": 400}
+    # 20 % of a window 1000 px wide is too little for the transcript: it gets 340 px and the others share the rest.
+    assert width("narrower") == {"map": 318, "radar": 318, "text": 340}
+    assert width("three") == {"map": 180, "radar": 180, "text": 640}
+    # Too little room for all of them: each gets a part in proportion to its least size.
+    tight = width("tight")
+    assert abs(sum(tight.values()) - 476) < 0.1 and tight["map"] == tight["radar"] and tight["text"] < 340
+    # A panel that is not on screen takes nothing, and a row of tabs keeps its own height.
+    assert width("hidden") == {"map": 648, "text": 340}
+    assert r["column"]["tools"][3] == 120 and r["column"]["text"][3] == 380
+    assert r["still"]["tools"][3] == 41 and r["still"]["text"][3] == 347
+    assert r["none"] == [48, 52] and r["chosen"]
+
+
 def test_changes_keep_the_transcript_and_never_the_original():
     r = case("change")
     assert r["swap"] == ["radar", "map", "tools", "text"] and r["swapText"] == ["text", "radar", "tools", "map"]

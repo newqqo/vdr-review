@@ -162,7 +162,7 @@ class Element {
  insertAdjacentElement(_,el){this.adjacent=el;}
  querySelector(selector){if(selector==='.tx')return this.tx||(this.tx=new Element());if(selector==='.edhead')return this.head||(this.head=new Element());return null;}
  querySelectorAll(){return [];}
- getContext(){return new Proxy({}, {get:(o,k)=>o[k]||(()=>{})});}
+ getContext(){return new Proxy({measureText:t=>({width:9*String(t).length})}, {get:(o,k)=>o[k]||(()=>{})});}
  getBoundingClientRect(){return {left:0,top:0,bottom:100,width:300,height:100};}
  scrollIntoView(){} focus(){} setSelectionRange(){} click(){downloads.push(this.download);}
 }

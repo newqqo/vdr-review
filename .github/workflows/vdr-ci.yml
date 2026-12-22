@@ -31,10 +31,13 @@ jobs:
           node-version: "22"
           package-manager-cache: false
 
-      - name: Install codec reference and minimal test dependencies
+      - name: Install FFmpeg, the codec reference
+        uses: ./.github/actions/packages
+        with:
+          packages: ffmpeg
+
+      - name: Install minimal test dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends ffmpeg
           node --version
           ffmpeg -version
           python -m pip install -r scripts/vdr_review/requirements-test.txt
