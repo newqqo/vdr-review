@@ -77,6 +77,7 @@ def verify(browser, html: Path, folder: Path) -> dict:
         result["find"] = check_find(page, t0)
         result["mark_and_channel"] = check_mark_and_channel(page)
         result["fast_playback"] = check_fast_playback(page, t0)
+        result["sound"] = check_sound(page, t0)
         assert page.locator("#radarDetails").evaluate("e=>e.open"), "the screens start open (#48)"
         page.locator("#radarTabs [data-k='all']").click()
         seek(page, t0 + 2_000)
@@ -410,6 +411,48 @@ def check_fast_playback(page, t0: int) -> dict:
         page.keyboard.press("Alt+Comma")
     assert page.locator("#edrate").input_value() == "1" and rate() == 1, rate()
     return {"pace": round(pace, 1)}
+
+
+def check_sound(page, t0: int) -> dict:
+    """The sound settings: volume kept, Alt+U while typing, two channels in separate ears, enhanced sound (#149)."""
+    state = lambda: page.locator("#soundState").inner_text()
+    seek(page, t0 + 30_000)
+    first, second = page.locator("#ch option").evaluate_all("options => options.slice(0, 2).map(o => o.value)")
+    page.locator("#ch").select_option(first)
+    page.wait_for_function("!__vdrReview.player.seeking")
+    assert state() == "", state()
+    page.locator("#edcompose").click()
+    page.keyboard.press("Alt+KeyU")
+    assert page.evaluate("__vdrReview.player.muted") and state(), state()
+    page.keyboard.press("Alt+KeyU")
+    assert not page.evaluate("__vdrReview.player.muted") and page.evaluate("document.activeElement.id") == "edcompose"
+    page.locator("#soundBox > summary").click()
+    page.locator("#soundVolume").evaluate("e => { e.value = 60; e.dispatchEvent(new Event('input', { bubbles: true })); }")
+    kept = page.evaluate("[__vdrReview.player.volume, localStorage.getItem('vdrreview:volume'), document.querySelector('#au').volume]")
+    assert kept == [0.6, "0.6", 0.6], kept
+    rows = page.locator("#soundChannels .sound-row")
+    assert rows.nth(0).locator("input").is_disabled() and rows.nth(0).locator("input").is_checked()
+    rows.nth(1).locator("input").check()
+    rows.nth(0).locator("select").select_option("left")
+    rows.nth(1).locator("select").select_option("right")
+    page.locator("#soundEnhance").check()
+    # What the audio element was given: a stereo file that Chrome decodes, one channel in each ear, at the same position.
+    heard = page.evaluate("""async () => { const a = __vdrReview.player; await a.setMix({}); 
+      while (a.seeking) await new Promise(done => setTimeout(done, 20));
+      const bytes = await (await fetch(document.querySelector('#au').src)).arrayBuffer(), sound = await new OfflineAudioContext(2, 8, 48000).decodeAudioData(bytes);
+      const level = n => { const x = sound.getChannelData(n); let sum = 0; for (const v of x) sum += v * v; return Math.sqrt(sum / x.length); };
+      return { channels: sound.numberOfChannels, differ: sound.getChannelData(0).some((v, i) => Math.abs(v - sound.getChannelData(1)[i]) > .01), levels: [level(0), level(1)], mix: a.mix, at: a.currentTime }; }""")
+    assert heard["channels"] == 2 and heard["differ"] and heard["mix"] == {"extra": [second], "sides": {first: "left", second: "right"}, "enhanced": True}, heard
+    assert abs(heard["at"] - 30) < 0.01, heard
+    text = state()
+    page.locator("#soundEnhance").uncheck()
+    rows.nth(1).locator("input").uncheck()
+    rows.nth(0).locator("select").select_option("both")
+    page.locator("#soundVolume").evaluate("e => { e.value = 100; e.dispatchEvent(new Event('input', { bubbles: true })); }")
+    page.keyboard.press("Escape")
+    assert not page.locator("#soundBox").evaluate("d => d.open") and state() == ""
+    page.wait_for_function("!__vdrReview.player.seeking")
+    return {"state": text, "levels": [round(v, 3) for v in heard["levels"]]}
 
 
 def choose_among_two(browser, html: Path, folder: Path, scratch: Path) -> dict:

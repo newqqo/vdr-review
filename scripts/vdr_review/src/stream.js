@@ -825,15 +825,31 @@ function createPlayer({ element, store, channel, status = () => {}, onUpdate = (
     status(typeof I18N.errorText === 'function' ? I18N.errorText(e) : e.message || String(e),
       e.i18nKey ? { key: e.i18nKey, params: e.i18nParams, paramKeys: e.i18nParamKeys } : null); emit('error'); emit('pause');
   }
-  async function makeChunk(ch, start, signal) {
-    const result = await store.readRange(ch, start, Math.min(store.duration, start + chunkSeconds), { signal });
+  // Channels heard with the current one, the ear of each, and the enhancement (listen.js). Playback only.
+  let extra = [], sides = {}, enhanced = false;
+  const plain = ch => !enhanced && !extra.length && (sides[ch] || 'both') === 'both';
+  async function makeMix(ch, start, signal) {
+    const Listen = root.VDRListen, lead = enhanced ? Math.min(start, Listen.WARM_SECONDS) : 0, until = Math.min(store.duration, start + chunkSeconds);
+    // A slower channel can have no sample left in the last instant of the recording.
+    const has = name => { const r = store.channels[name].rate; return Math.round(until * r) > Math.round((start - lead) * r); };
+    const names = [ch, ...extra.filter(has)], even = enhanced, ears = names.map(name => sides[name] || 'both');
+    // readRange() queues the reads, so one after another costs no more than all at once.
+    const read = await Promise.all(names.map(name => store.readRange(name, start - lead, until, { signal })));
     if (dead || signal?.aborted) return null;
-    const blob = new root.Blob([root.DSP.wavHeader(result.pcm.length, result.rate), result.pcm], { type: 'audio/wav' });
+    const main = read[0], begin = Math.round(start * main.rate) / main.rate;
+    const sound = Listen.mix(read.map((r, i) => ({ pcm: r.pcm, rate: r.rate, side: ears[i], lead: start - r.start })), { seconds: main.end - begin, enhanced: even });
+    return { start: begin, end: main.end, ...sound };
+  }
+  async function makeChunk(ch, start, signal) {
+    const result = plain(ch) ? await store.readRange(ch, start, Math.min(store.duration, start + chunkSeconds), { signal }) : await makeMix(ch, start, signal);
+    if (dead || signal?.aborted) return null;
+    const wide = result.channels || 1;
+    const blob = new root.Blob([root.DSP.wavHeader(result.pcm.length, result.rate, wide), result.pcm], { type: 'audio/wav' });
     // A shared timeline can end between two samples of the active channel.
     // Do not preload an empty sub-sample tail after its final playable sample.
     const end = Math.round(result.end * result.rate) === Math.round(store.duration * result.rate)
       ? store.duration : result.end;
-    return { channel: ch, start: result.start, end, pcmDuration: result.pcm.length / result.rate, url: root.URL.createObjectURL(blob) };
+    return { channel: ch, start: result.start, end, pcmDuration: result.pcm.length / wide / result.rate, url: root.URL.createObjectURL(blob) };
   }
   function preload() {
     if (dead || loading || !current || current.end >= store.duration || preloadPromise || next) return;
@@ -946,8 +962,23 @@ function createPlayer({ element, store, channel, status = () => {}, onUpdate = (
     async setChannel(ch) {
       if (!store.channels[ch]) throw coreError('stream.channel', { channel: ch });
       if (ch === currentChannel) return pending;
-      const t = globalTime(); currentChannel = ch; clearNext();
+      // Going to a channel that is already heard keeps the same ones audible: the two change places.
+      const t = globalTime(), at = extra.indexOf(ch);
+      if (at >= 0) extra[at] = currentChannel;
+      currentChannel = ch; clearNext();
       return prepare(t, true, 'channel');
+    },
+    get mix() { return { extra: [...extra], sides: { ...sides }, enhanced }; },
+    /** Which channels are heard with the current one, the ear of each ('both', 'left', 'right') and the enhancement. */
+    async setMix(next) {
+      const wanted = [...new Set(next.extra ?? extra)].filter(ch => ch !== currentChannel);
+      for (const ch of wanted) if (!store.channels[ch]) throw coreError('stream.channel', { channel: ch });
+      const before = JSON.stringify([extra, sides, enhanced]), t = globalTime();
+      extra = wanted; sides = { ...(next.sides ?? sides) }; enhanced = !!(next.enhanced ?? enhanced);
+      if (JSON.stringify([extra, sides, enhanced]) === before) return pending;
+      clearNext();
+      // Like the next piece of the same sound: the position stays and a line being typed is left open.
+      return prepare(t, true, 'buffer');
     },
     prepare,
     addEventListener(type, fn, options = {}) {

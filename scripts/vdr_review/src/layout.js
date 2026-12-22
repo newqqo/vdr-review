@@ -28,7 +28,7 @@ const VDRLayout = (() => {
   function init($, onViewChange, redraw) {
     const work = $('workbench'), nav = $('navigationPane'), dock = $('toolDock');
     const radar = $('radarDetails'), compose = $('edcompose');
-    const popovers = ['viewOptions', 'speakerOptions', 'advancedOptions', 'seekLegend'].map($).filter(Boolean);
+    const popovers = ['viewOptions', 'speakerOptions', 'advancedOptions', 'seekLegend', 'soundBox'].map($).filter(Boolean);
     const tools = [...dock.querySelectorAll('.tool')], state = preferences(tools);
     const buttons = [...$('viewMode').querySelectorAll('button')];
     const notices = $('layoutNotice');
@@ -235,15 +235,20 @@ const VDRLayout = (() => {
       d.addEventListener('toggle', () => { if (d.open) for (const o of popovers) if (o !== d) o.open = false; });
     }
     // In a narrow or short window the playback bar scrolls, so a list placed inside it would lengthen the bar and be cut off.
-    // The legend is placed against the window instead, under its button.
-    const legend = $('seekLegend'), legendList = legend?.querySelector('.legend-pop');
+    // The legend and the sound settings are placed against the window instead, under their buttons.
+    const legend = $('seekLegend'), sound = $('soundBox');
     function placeLegend() {
-      if (!legend?.open) return;
-      const at = legend.getBoundingClientRect();
-      legendList.style.top = at.bottom + 'px';
-      legendList.style.right = Math.max(0, document.documentElement.clientWidth - at.right) + 'px';
+      const width = document.documentElement.clientWidth;
+      for (const [d, side] of [[legend, 'right'], [sound, 'left']]) {
+        if (!d?.open) continue;
+        const at = d.getBoundingClientRect(), list = d.querySelector('.legend-pop');
+        list.style.top = at.bottom + 'px';
+        list.style[side] = Math.max(0, side === 'right' ? width - at.right : Math.min(at.left, width - list.offsetWidth)) + 'px';
+      }
     }
-    legend?.addEventListener('toggle', placeLegend);
+    for (const d of [legend, sound]) d?.addEventListener('toggle', placeLegend);
+    // Its state is written on the button, which can grow and move to the next line of the bar.
+    if (sound) new ResizeObserver(placeLegend).observe(sound);
     window.addEventListener('resize', placeLegend);
     document.addEventListener('scroll', placeLegend, true);
     document.addEventListener('pointerdown', e => {

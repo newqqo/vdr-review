@@ -3,12 +3,12 @@
   'use strict';
   const ENV_RATE = 20; // 包絡每秒20格（50毫秒）
 
-  function wavHeader(samples, rate) {
+  function wavHeader(samples, rate, channels = 1) { // samples: all channels together
     const h = new DataView(new ArrayBuffer(44));
     const w = (o, s) => { for (let k = 0; k < 4; k++) h.setUint8(o + k, s.charCodeAt(k)); };
     w(0, 'RIFF'); h.setUint32(4, 36 + samples * 2, true); w(8, 'WAVE'); w(12, 'fmt ');
-    h.setUint32(16, 16, true); h.setUint16(20, 1, true); h.setUint16(22, 1, true); h.setUint32(24, rate, true);
-    h.setUint32(28, rate * 2, true); h.setUint16(32, 2, true); h.setUint16(34, 16, true); w(36, 'data'); h.setUint32(40, samples * 2, true);
+    h.setUint32(16, 16, true); h.setUint16(20, 1, true); h.setUint16(22, channels, true); h.setUint32(24, rate, true);
+    h.setUint32(28, rate * 2 * channels, true); h.setUint16(32, 2 * channels, true); h.setUint16(34, 16, true); w(36, 'data'); h.setUint32(40, samples * 2, true);
     return new Uint8Array(h.buffer);
   }
 

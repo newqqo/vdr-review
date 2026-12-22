@@ -39,7 +39,7 @@ ALLOWED = (
     "scripts/vdr_review/vendor/speex/NOTICE.md",
     "scripts/vdr_review/vendor/leaflet/leaflet.css",
     "scripts/vdr_review/vendor/leaflet/leaflet.js",
-    "tests/test_vdr_*.py", "tests/g7221_encoder.js", "tests/g726_ref.js", "tests/vee_cases.cjs", "tests/trend_cases.cjs", "tests/moves_cases.cjs", "tests/gauge_cases.cjs", "tests/inputs_cases.cjs", "tests/engine_cases.cjs", "tests/ais_cases.cjs",
+    "tests/test_vdr_*.py", "tests/g7221_encoder.js", "tests/g726_ref.js", "tests/vee_cases.cjs", "tests/trend_cases.cjs", "tests/moves_cases.cjs", "tests/gauge_cases.cjs", "tests/inputs_cases.cjs", "tests/engine_cases.cjs", "tests/ais_cases.cjs", "tests/listen_cases.cjs",
     "tests/fixtures/h264_*.h264.b64", "tests/fixtures/h264_jm92_md5.json",
     "docs/*.png",
 )

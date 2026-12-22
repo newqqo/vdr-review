@@ -72,6 +72,16 @@ By default there is no basemap: the map draws latitude and longitude lines and m
 - Alt+PageUp / Alt+PageDown go to the previous / next event.
 - "Mark" opens a field for what happened at this moment (it may stay empty). Enter adds it to the event notes; Esc cancels.
 
+### Sound
+
+"Sound" in the playback bar changes only what you hear. The recording and all exports stay the same. The button shows the current state (muted, enhanced, more channels).
+
+- The volume is kept in this computer's browser for next time. Alt+U mutes and unmutes, also while typing.
+- "Enhanced sound" keeps the voice band (about 300–3400 Hz), brings quiet speech nearer to loud speech and removes low rumble. Background noise gets louder too; when speech is unclear, listen both ways before writing it down. It is processed differently from "Enhanced clip", and enhanced sound in exports is not affected by this setting.
+- Under "Heard together", tick other channels to play them with the current one. Each channel can go to both ears, the left or the right; for example, with headphones, the current channel on the left and VHF on the right.
+- The transcript, the waveform and "Mark" still belong to the channel chosen in the channel list (bold here). When you change to a channel that is already ticked, the two change places and you keep hearing the same channels.
+- Channels heard together, ears and enhanced sound are not remembered: after reopening, one channel plays. The more channels are heard together, the longer a jump takes.
+
 ### Ship state
 
 Below the playback bar are the position, heading, speed, rudder angle, telegraph and other values at the playback position. All come from what the instruments sent to the VDR.
@@ -326,6 +336,7 @@ In order: date and time (display time zone), type, item, content, before, after 
 | Alt+, / Alt+. | Slower / faster |
 | Alt+PageUp / Alt+PageDown | Previous / next event |
 | Alt+J / Alt+K | Previous / next channel (not in the typing box) |
+| Alt+U | Mute |
 | Ctrl+Enter | Play the line |
 | Alt+N | Go to the typing box |
 | Enter / Shift+Enter | Finish the line / line break |

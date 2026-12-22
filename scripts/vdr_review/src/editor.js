@@ -590,7 +590,7 @@ function playFromCue(c){finishCompose();select(c.id);playUntil=null;boundedCueId
  try{Promise.resolve(au.play()).catch(error=>flash(()=>ui('playback.error',{message:errorText(error)})));}catch(error){flash(()=>ui('playback.error',{message:errorText(error)}));}}
 function togglePlay(){if(au.paused){au.play()}else{au.pause()}}
 // Esc first closes an open menu, panel or help sheet; only then does it pause or resume.
-const OPEN_PANELS='details.popover[open],#seekLegend[open],#about[open],#keyboardHelp[open],#transcriptionFlow[open],#deliveryOptions[open]';
+const OPEN_PANELS='details.popover[open],#seekLegend[open],#soundBox[open],#about[open],#keyboardHelp[open],#transcriptionFlow[open],#deliveryOptions[open]';
 function closeOpenPanels(){const focus=document.activeElement;let closed=false;
  for(const d of document.querySelectorAll?.(OPEN_PANELS)||[]){if(d.open!==true)continue;if(d.contains?.(focus))d.querySelector('summary')?.focus();d.open=false;closed=true;}
  const tc=$('tcpanel');if(tc?.hidden===false){if(tc.contains?.(focus))$('tcbtn')?.focus();$('tcbtn')?.click();closed=true;}
@@ -1207,13 +1207,14 @@ document.addEventListener('keydown',e=>{
  // While typing, only playback keys act: pause, listen again, and the jump back here.
  const rateKey=e.code==='Comma'||e.key===','?-1:e.code==='Period'||e.key==='.'?1:0;
  const digit=/^Digit[1-9]$/.test(e.code||'')?e.code.slice(5):e.key;
- if(e.target===compose&&!(e.altKey&&(shortcut==='p'||shortcut==='n'||rateKey||e.key==='ArrowLeft'||e.key==='ArrowRight'||e.key==='ArrowUp'||e.key==='PageUp'||e.key==='PageDown'||/^[1-9]$/.test(digit))))return;
+ if(e.target===compose&&!(e.altKey&&(shortcut==='p'||shortcut==='n'||shortcut==='u'||rateKey||e.key==='ArrowLeft'||e.key==='ArrowRight'||e.key==='ArrowUp'||e.key==='PageUp'||e.key==='PageDown'||/^[1-9]$/.test(digit))))return;
  if(e.ctrlKey&&e.key==='Enter'){e.preventDefault();const c=find(active);if(c)playCue(c);return}
  if(!e.altKey)return;
  if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();nudge(e.key==='ArrowLeft'?-3:3)}
  // The previous or next event: a jump like a click on the timeline, so a line being typed is recorded first.
  else if(e.key==='PageUp'||e.key==='PageDown'){e.preventDefault();const t=ctx.eventStep?.(au.currentTime||0,e.key==='PageUp'?-1:1);if(t!=null)au.currentTime=t}
  else if(shortcut==='n'){e.preventDefault();focusComposer()}
+ else if(shortcut==='u'){e.preventDefault();ctx.toggleMute?.()}
  else if(shortcut==='j'||shortcut==='k'){e.preventDefault();ctx.stepChannel?.(shortcut==='j'?-1:1)}
  else if(rateKey){e.preventDefault();stepRate(rateKey)}
  else if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();if(e.target===compose)toLastComposed();else nextRow(e.key==='ArrowUp'?-1:1)}
