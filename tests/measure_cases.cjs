@@ -1,0 +1,27 @@
+// Cases for the ruler (measure.js), run by test_vdr_measure.py.
+const m = require('../scripts/vdr_review/src/measure.js');
+const round = (v, n = 1) => +v.toFixed(n);
+const cases = {
+  between() {
+    const at = (a, b) => { const r = m.between(a, b); return [round(r.metres), round(r.bearing)]; };
+    return { northMinute: at([20, 135], [20 + 1 / 60, 135]), eastMinute: at([20, 135], [20, 135 + 1 / 60]), south: at([-20, 10], [-20 - 1 / 60, 10]),
+      northWest: at([0, 0], [0.01, -0.01]), acrossDateLine: at([60, 179.99], [60, -179.99]), none: at([5, 5], [5, 5]) };
+  },
+  picture() {
+    return [[0, -10], [10, 0], [0, 10], [-10, 0], [3, -4]].map(p => { const r = m.onPicture([50, 50], [50 + p[0], 50 + p[1]]); return [round(r.pixels), round(r.angle)]; });
+  },
+  words() {
+    return { short: m.lengthText(356), long: m.lengthText(2778), far: m.lengthText(23456), full: m.degrees(359.97), low: m.degrees(4.26),
+      typed: ['3', ' 0,5 ', '0.25', '', '0', '-1', 'abc', '1e9'].map(m.typedMiles) };
+  },
+  clicks() {
+    const seen = [], line = m.twoClicks(l => seen.push(l && [l.from, l.to, l.done]));
+    line.move([9, 9]);                       // nothing before the first point
+    line.click([0, 0]); line.move([1, 1]); line.click([2, 2]);
+    line.move([5, 5]);                       // a finished line stays
+    line.click([7, 7]);                      // the next click starts another
+    line.clear();
+    return seen;
+  },
+};
+console.log(JSON.stringify(cases[process.argv[2]]()));

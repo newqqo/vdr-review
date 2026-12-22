@@ -215,7 +215,7 @@ function create(deps) {
       img.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); img.click(); } };
       radarUnits.push(unit);
     }
-    radarDialog.onclose = () => { clearImage($('radarBig')); radarOpen = null; radarTick(tNow()); };
+    radarDialog.onclose = () => { if ($('radarMeasure').getAttribute('aria-pressed') === 'true') $('radarMeasure').click(); clearImage($('radarBig')); radarOpen = null; radarTick(tNow()); };
     // "Go to the first screen": a seek like any other; the focus moves to the state line the button was in.
     const jumpFrom = (/** @type {any} */ e) => {
       const b = e.target.closest?.('[data-jump]');
@@ -232,10 +232,16 @@ function create(deps) {
     // Enlarged view: zoom with the wheel, the buttons or + / − / 0; drag or arrow keys to move; double-click to fit or zoom.
     const stage = $('radarStage'), big = $('radarBig');
     let zoom = { s: 1, x: 0, y: 0 }, pan = null, panEnded = -1e9;
+    const measure = VDRMeasure.onScreen({ $, tr: VDRI18n.t, shown: () => {
+      const f = radarOpen?.shown;
+      return f ? { key: radarOpen.member, time: fmtDT(f.placeholder || f.noTime ? f.recv : f.time).slice(11, 19) } : null;
+    } });
+    if (typeof ResizeObserver === 'function') new ResizeObserver(() => measure.draw()).observe(stage);
     function paintZoom() {
       big.style.transform = zoom.s === 1 ? '' : 'translate(' + zoom.x + 'px,' + zoom.y + 'px) scale(' + zoom.s + ')';
       $('radarZoomFit').textContent = Math.round(zoom.s * 100) + '%';
       stage.classList.toggle('zoomed', zoom.s > 1);
+      measure.draw();
     }
     function clampPan() {
       const w = big.offsetWidth, h = big.offsetHeight;
@@ -253,13 +259,14 @@ function create(deps) {
     const imagePoint = e => { const r = stage.getBoundingClientRect(); return [e.clientX - r.left - big.offsetLeft, e.clientY - r.top - big.offsetTop]; };
     const imageCentre = () => [big.offsetWidth / 2, big.offsetHeight / 2];
     stage.onwheel = e => { e.preventDefault(); zoomAt(e.deltaY < 0 ? 1.25 : 0.8, ...imagePoint(e)); };
-    stage.ondblclick = e => { if (zoom.s > 1) resetZoom(); else zoomAt(2, ...imagePoint(e)); };
+    stage.ondblclick = e => { if (measure.on()) return; if (zoom.s > 1) resetZoom(); else zoomAt(2, ...imagePoint(e)); };
     stage.onpointerdown = e => {
       if (e.button !== 0 || zoom.s === 1) return;
       pan = { id: e.pointerId, x: e.clientX - zoom.x, y: e.clientY - zoom.y };
       stage.setPointerCapture(e.pointerId); stage.classList.add('panning'); e.preventDefault();
     };
-    stage.onpointermove = e => { if (pan?.id !== e.pointerId) return; pan.moved = true; zoom.x = e.clientX - pan.x; zoom.y = e.clientY - pan.y; clampPan(); paintZoom(); };
+    stage.onclick = e => { if (measure.on() && performance.now() - panEnded > 300) measure.click(e); };
+    stage.onpointermove = e => { if (pan?.id !== e.pointerId) { measure.move(e); return; } pan.moved = true; zoom.x = e.clientX - pan.x; zoom.y = e.clientY - pan.y; clampPan(); paintZoom(); };
     // A drag released outside the image must not count as a click on the backdrop.
     stage.onlostpointercapture = () => { if (pan?.moved) panEnded = performance.now(); pan = null; stage.classList.remove('panning'); };
     $('radarZoomIn').onclick = () => zoomAt(1.5, ...imageCentre());
@@ -271,7 +278,7 @@ function create(deps) {
     $('radarFwd').onclick = () => /** @type {HTMLElement} */ (document.querySelector('#playbackBar [data-j="3"]')).click();
     const switchScreen = d => {
       const n = radarUnits.length, i = radarUnits.indexOf(radarOpen);
-      radarOpen = radarUnits[(i + d + n) % n]; resetZoom(); showRadarBig(); radarTick(tNow());
+      radarOpen = radarUnits[(i + d + n) % n]; measure.changed(); resetZoom(); showRadarBig(); radarTick(tNow());
     };
     $('radarPrev').onclick = () => switchScreen(-1);
     $('radarNext').onclick = () => switchScreen(1);
@@ -280,6 +287,7 @@ function create(deps) {
       if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); radarDialog.close(); return; }
       // Alt+←/→ and Ctrl+S still reach the main handler.
       if (e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return;
+      if (e.target.closest?.('input')) return;
       const onButton = e.target.closest?.('button, select');
       const keys = { '+': () => $('radarZoomIn').click(), '=': () => $('radarZoomIn').click(), '-': () => $('radarZoomOut').click(), '0': resetZoom };
       const moves = { ArrowLeft: [40, 0], ArrowRight: [-40, 0], ArrowUp: [0, 40], ArrowDown: [0, -40] };

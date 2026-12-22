@@ -88,6 +88,7 @@ def verify(browser, html: Path, folder: Path) -> dict:
         result["values"] = check_values_and_picture(page, t0)
         result["video"] = check_video(page, t0)
         result["search"] = check_event_search(page)
+        result["measure"] = check_measure(page)
         result["night"] = check_night(page)
         result["layouts"] = check_layouts(page)
         result["second_window"] = check_second_window(page, t0)
@@ -161,6 +162,49 @@ def check_map_targets(page, t0: int) -> dict:
     page.wait_for_function(f"n => ({PINS_JS})().length === n", arg=len(every) - 1)
     page.locator("#follow").check()
     return {"pins": every, "selected": first, "hint": hint, "vectors": check_vectors(page), "stations": check_stations(page)}
+
+
+def check_measure(page) -> dict:
+    """The ruler on the map and on an enlarged screen (#213): two clicks, a length and an angle; a typed length sets the scale."""
+    page.evaluate("() => __vdrReview.map.setZoom(15, {animate: false})")
+    box = page.locator("#map").bounding_box()
+    middle, side = (box["x"] + box["width"] / 2, box["y"] + box["height"] / 2), box["x"] + box["width"] / 2 + 60
+    other = page.locator("#other").input_value()
+    page.locator("#mapMeasure").click()
+    page.mouse.move(*middle)
+    assert page.locator(".measure-label").inner_text() == "點起點"
+    page.mouse.click(*middle)
+    page.mouse.click(side, middle[1])
+    on_map = page.locator(".measure-label").inner_text()
+    expected = page.evaluate("([a, b]) => { const m = __vdrReview.map, at = p => m.containerPointToLatLng(p), r = VDRMeasure.between(...[a, b].map(p => { const q = at(p); return [q.lat, q.lng]; })); return r.metres; }",
+                             [[box["width"] / 2, box["height"] / 2], [box["width"] / 2 + 60, box["height"] / 2]])
+    metres = int(re.search(r"([\d,]+) m", on_map).group(1).replace(",", ""))
+    assert abs(metres - expected) <= max(3, expected * 0.03) and re.search(r"0(89|90)\.\d°", on_map), (on_map, expected)
+    assert page.locator("#other").input_value() == other, "measuring does not choose a vessel"
+    page.locator("#mapMeasure").click()
+    page.wait_for_function("!document.querySelector('.measure-label')")
+    assert page.locator("#mapMeasure").get_attribute("aria-pressed") == "false"
+
+    page.locator("#radarGrid img:visible").first.click()
+    page.wait_for_function("document.querySelector('#radarBig').naturalWidth > 0")
+    page.locator("#radarMeasure").click()
+    page.wait_for_timeout(200)
+    big = page.locator("#radarBig").bounding_box()
+    centre = (big["x"] + big["width"] / 2, big["y"] + big["height"] / 2)
+    reach = min(big["width"], big["height"]) / 2 - 20
+    page.mouse.click(*centre)
+    page.mouse.click(centre[0] + reach, centre[1])
+    assert page.evaluate("document.activeElement.id") == "radarLength", "the length can be typed at once"
+    page.keyboard.type("3")
+    page.keyboard.press("Enter")
+    assert page.locator("#radarBig").bounding_box() == big, "the picture stays where it is"
+    page.mouse.click(*centre)
+    page.mouse.click(centre[0], centre[1] - reach / 2)
+    on_screen = [page.locator("#radarLength").input_value(), page.locator("#radarReading").inner_text(), page.locator("#radarScaleFrom").inner_text()]
+    assert abs(float(on_screen[0]) - 1.5) <= 0.03 and on_screen[1].endswith("000.0°") and "16:0" in on_screen[2], on_screen
+    page.locator("#radarClose").click()
+    page.wait_for_function("document.querySelector('#radarMeasure').getAttribute('aria-pressed') === 'false'")
+    return {"map": on_map, "screen": on_screen}
 
 
 VECTORS_JS = """() => { const m = __vdrReview.map, out = {own: [], other: [], targets: []}, kind = {'#10242f': 'own', '#e07b00': 'other', '#33434c': 'targets'};
@@ -839,7 +883,9 @@ def check_video(page, t0: int) -> dict:
       video.muted = true; video.src = URL.createObjectURL(new Blob([bytes], { type: 'video/mp4' }));
       await new Promise((done, fail) => { video.onloadeddata = done; video.onerror = () => fail(Error(video.error.message)); });
       const canvas = new OffscreenCanvas(video.videoWidth, video.videoHeight), context = canvas.getContext('2d', { willReadFrequently: true });
-      const frame = async t => { await new Promise(done => { video.onseeked = done; video.currentTime = t; }); context.drawImage(video, 0, 0); return (x, y, w, h) => context.getImageData(x, y, w, h).data; };
+      // "seeked" can come before the picture does: wait for the picture itself, at most two seconds.
+      const frame = async t => { const shown = new Promise(done => { video.requestVideoFrameCallback(done); setTimeout(done, 2000); });
+        await new Promise(done => { video.onseeked = done; video.currentTime = t; }); await shown; context.drawImage(video, 0, 0); return (x, y, w, h) => context.getImageData(x, y, w, h).data; };
       const differ = (a, b) => { let n = 0; for (let i = 0; i < a.length; i += 4) n += Math.abs(a[i] - b[i]) > 60; return n; };
       const first = await frame(0.1), clock = [first(24, 10, 210, 60)], radar = first(24, 90, 700, 600);
       for (const t of [0.6, 3.1]) clock.push((await frame(t))(24, 10, 210, 60));

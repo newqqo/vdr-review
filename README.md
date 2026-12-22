@@ -27,6 +27,7 @@ This is a personal project. It does not represent any authority or VDR manufactu
 - **See**: while playing, the tool shows
   - radar/ECDIS screens;
   - your own ship, AIS targets, buoys and base stations on a map (click a target to compare it with your ship);
+  - distance and bearing between two points, on the map or on an enlarged screen;
   - a table of AIS targets with range, bearing, CPA, TCPA, ship type and destination;
   - the ship's state at that moment: position, heading, course and speed over ground, rudder angle, steering mode, engine telegraph, RPM, wind, depth and active alarms;
   - curves of the rudder angle, telegraph, engine orders and RPM, thrusters, rate of turn and depth for the whole period, on the same time axis as the transcript;
