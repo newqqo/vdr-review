@@ -437,7 +437,7 @@ const VDRLayout = (() => {
       }
       if (!field || field.hidden) return;
       const at = $('mark').getBoundingClientRect();
-      field.style.top = at.bottom + 'px'; field.style.left = Math.max(0, Math.min(at.left, width - field.offsetWidth)) + 'px';
+      field.style.top = at.bottom + 'px'; field.style.left = Math.max(0, Math.min(at.left, width - Math.ceil(field.getBoundingClientRect().width))) + 'px';
     }
     for (const d of [legend, sound]) d?.addEventListener('toggle', placeLegend);
     // Its state is written on the button, which can grow and move to the next line of the bar.
