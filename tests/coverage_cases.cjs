@@ -1,0 +1,40 @@
+'use strict';
+// Fixed Node entry point for test_vdr_coverage.py (what was recorded when, view_coverage.js). All data is synthetic.
+const SRC = require('node:path').resolve(__dirname, '../scripts/vdr_review/src');
+const V = require(SRC + '/vdr.js'), C = require(SRC + '/view_coverage.js');
+
+const nmea = body => '$' + body + '*' + [...body].reduce((x, c) => x ^ c.charCodeAt(0), 0).toString(16).toUpperCase().padStart(2, '0');
+const rec = (sec, body) => ({ t: sec * 1000, port: 1, s: nmea(body) });
+const every = (step, from, to) => Array.from({ length: Math.ceil((to - from) / step) }, (_, i) => (from + i * step) * 1000);
+const gaps = (list, from, to) => C.silences(list, from * 1000, to * 1000)?.map(g => g.map(x => x / 1000)) ?? null;
+
+const cases = {
+  silences: () => ({
+    steady: gaps(every(1, 0, 600), 0, 600),
+    hole: gaps([...every(1, 0, 100), ...every(1, 160, 600)], 0, 600),
+    // Six reports lost from one that comes each second: 6 s is not worth a mark.
+    short: gaps([...every(1, 0, 100), ...every(1, 106, 600)], 0, 600),
+    // Every 20 s: 40 s without a report is normal, 100 s is not.
+    slow: gaps([...every(20, 0, 200), ...every(20, 220, 400), ...every(20, 480, 600)], 0, 600),
+    late: gaps(every(1, 60, 600), 0, 600), early: gaps(every(1, 0, 540), 0, 600),
+    // The reports just outside the window say that the silence at its edges is a usual one.
+    edges: gaps(every(60, -40, 700), 0, 600), outside: gaps([...every(1, -100, -50), ...every(1, 30, 600)], 0, 600),
+    none: gaps(every(1, 700, 800), 0, 600), empty: gaps([], 0, 600), unsorted: gaps([...every(1, 160, 600), ...every(1, 0, 100)], 0, 600), one: gaps([300000], 0, 600),
+  }),
+  share: () => [C.share([], 600), C.share([[0, 60]], 600), C.share([[0, 0.1]], 600), C.share([[0, 600]], 600), C.share([], 0)],
+  instruments: () => {
+    const records = [];
+    for (let s = 0; s < 120; s++) {
+      if (s < 30 || s >= 60) records.push(rec(s, 'GPRMC,000000,A,2000.000,N,13000.000,E,12.0,045.0,010130,,,A'));
+      records.push(rec(s, 'HEHDT,45.0,T'));
+      if (s % 5 === 0) records.push(rec(s, 'IIRSA,2.0,A,,V'));
+      if (s < 50) records.push(rec(s, 'ERRPM,E,1,80.0,,A'));
+    }
+    const nav = V.navSeries(records), values = V.conningSeries(records).values;
+    const other = { ownFixes: [], positions: { 1: [[5000, 0, 0], [15000, 0, 0]] }, stations: { base: { 2: { track: [[24000, 0, 0]] } } } };
+    const show = rows => rows.map(r => [r.key, r.gaps.map(g => g.map(x => x / 1000))]);
+    return { rows: show(C.instruments(nav, values, other, 0, 120000)), none: show(C.instruments(nav, null, null, 500000, 600000)),
+      own: show(C.instruments({ fixes: [], points: {} }, {}, { ownFixes: every(3, 0, 120).map(t => ({ t })), positions: {}, stations: {} }, 0, 120000)) };
+  },
+};
+process.stdout.write(JSON.stringify(cases[process.argv[2]]()));

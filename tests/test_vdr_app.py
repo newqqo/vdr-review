@@ -912,8 +912,8 @@ def test_batched_waveform_redraw_keeps_coverage_immediate_and_flushes_on_complet
     notify = source.index("  S.refresh = (ch, changed)")
     ready = source.index("  await au.ready;", notify)
     code = """
-const sel={value:'A1'},CHS={A1:{qa:{gaps:[]}},A2:{}},DUR=120,S={},updates=[],paints=[];
-const coverageInfo={A1:{gaps_s:CHS.A1.qa.gaps}};
+const sel={value:'A1'},CHS={A1:{qa:{gaps:[]}},A2:{qa:{gaps:[]}}},DUR=120,S={},updates=[],paints=[];
+const coverageInfo={A1:{gaps_s:CHS.A1.qa.gaps},A2:{gaps_s:CHS.A2.qa.gaps}},coverage={render:()=>paints.push('coverage')};
 const window={addEventListener(){}},store={ensureEnvelopes:()=>Promise.resolve()};
 const updateCoverage=ch=>updates.push(ch),refreshActivity=(ch,r)=>updates.push([ch,r]);
 let pending=null;
@@ -930,13 +930,15 @@ const drawSeekmap=()=>paints.push('map');
  S.refresh('A2',[0,12]);pending();flushMedia();
  CHS.A1.qa.gaps=[[35,41]];
  S.refresh('A1');pending();
+ CHS.A2.qa.gaps=[[1,2]];
+ S.refresh('A2');pending();
  console.log(JSON.stringify({first,second,paints}));
 })();
 """
     result = json.loads(subprocess.check_output([NODE, "-e", code], encoding="utf-8"))
     assert result["first"] == [["A1", ["A1", [5, 10]], "A2", "A1", ["A1", [10, 20]]], []]
     assert result["second"] == [False, ["status", "media"]]
-    assert result["paints"] == ["status", "media", "media", "status", "media", "map"]
+    assert result["paints"] == ["status", "media", "media", "status", "media", "map", "coverage", "media", "coverage"]
 
 
 @pytest.mark.skipif(not NODE, reason="node is not installed")

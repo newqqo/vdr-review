@@ -250,7 +250,13 @@ The files, gaps, overlaps and unreadable files of each channel. A gap is not evi
 
 ### Streams
 
-What this recording contains and what was read: the sentence types and counts of each input, screens, settings, versions, files not read, and "VDR time − UTC in the sentence". A difference over 2 seconds, a clock step or a GPS week rollover gives a warning. JCY-1900 data checks, and the serial and network inputs, diagnostics, display settings and integrity warnings of a `.vee`, are listed here too. Input settings describe how the recorder was configured; confirm the actual wiring by listening.
+The chart at the top, "Recorded periods by source", has one row for each channel, position, speed, heading, rudder angle, engine or shaft speed, depth, wind, AIS and each radar or ECDIS screen. Colored means data, white means no data, and the share with data is on the right. A source that this recording does not have at all is not listed.
+
+- Click a gap to go to its start, or a colored part to go to that time.
+- Two reports are a gap apart only when they are much further apart than usual for that source (more than 3 times, and over 10 seconds), so a slow instrument does not look broken. For sound, the actual missing parts of the files are shown.
+- White means only that the VDR received no data, not that the equipment did nothing. Signals sent only when they change, such as the telegraph, are not listed.
+
+Below the chart is what this recording contains and what was read: the sentence types and counts of each input, screens, settings, versions, files not read, and "VDR time − UTC in the sentence". A difference over 2 seconds, a clock step or a GPS week rollover gives a warning. JCY-1900 data checks, and the serial and network inputs, diagnostics, display settings and integrity warnings of a `.vee`, are listed here too. Input settings describe how the recorder was configured; confirm the actual wiring by listening.
 
 ### Where the values come from
 
@@ -444,5 +450,5 @@ Report problems at [GitHub issues](https://github.com/newqqo/vdr-review/issues).
 ## Design references
 
 - Listing times and sources separately follows the event correlation and UTC principles of [IMO MSC.333(90) sections 5.1.2 and 5.5.1](https://wwwcdn.imo.org/localresources/en/KnowledgeCentre/IndexofIMOResolutions/MSCResolutions/MSC.333%2890%29.pdf), and the way [section 1.8 of a Taiwan Transportation Safety Board (TTSB) marine investigation report](https://www.ttsb.gov.tw/1243/22344/45889/post) states its time basis.
-- Channel switching and review marks draw on [chapter 3 and section 6.4 of the FURUNO Live Player V5 manual](https://www.furunousa.com/-/media/sites/furuno/document_library/documents/manuals/public_manuals/vr7000_vr7000s_live_player_v5_operators_manual.pdf) and the [NTSB's VDR transcript legend](https://data.ntsb.gov/Docket/Document/docBLOB?FileExtension=.PDF&FileName=Voyage+Data+Recorder+Audio+Transcript+-+Specialist%27s+Factual+Report-Master.PDF&ID=40480680#page=5), keeping uncertainty such as unclear and overlapping speech.
+- Channel switching and review marks draw on [chapter 3 and section 6.4 of the FURUNO Live Player V5 manual](https://www.furunousa.com/-/media/sites/furuno/document_library/documents/manuals/public_manuals/vr7000_vr7000s_live_player_v5_operators_manual.pdf) and the [NTSB's VDR transcript legend](https://maritimesafetyinnovationlab.org/wp-content/uploads/2016/12/ntsb-el-faro-vdr-transcript.pdf#page=11) ("Voyage Data Recorder – Audio Transcript, Group Chairman’s Factual Report", 2016, page 11; public copy), keeping uncertainty such as unclear and overlapping speech.
 - Comparing files before and after handover follows the [UK digital imaging and multimedia procedure](https://www.gov.uk/government/publications/digital-investigations-digital-imaging-and-multimedia-procedure/digital-imaging-and-multimedia-procedure-v30). This tool has not been type-approved or certified under any forensic procedure.
