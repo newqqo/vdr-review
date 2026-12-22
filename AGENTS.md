@@ -41,7 +41,7 @@ py -3.13 -m venv .venv
 - 改介面不得改變任何輸出：案件主檔、匯出 ZIP、WAV、CSV、SRT 須與改動前逐位元組相同（建置資訊除外）。
 - 操作手冊是 `scripts/vdr_review/GUIDE.md` 與 `GUIDE.en.md`，建置時內嵌進工具並發布到網站。改了操作方式、按鈕名稱、快捷鍵或匯出檔的檔名與欄位，兩份要一起改；詳細說明寫在手冊，不寫在介面上。`manual.py` 只認得標題、段落、清單、表格、連結、粗體與行內程式碼，其他語法會讓建置失敗。
 - 新字串四語系同步。快捷鍵只留常用的幾個（空白鍵、Enter、Esc、Alt+←／→、Ctrl+S、Ctrl+Z）：使用者兩三個月才用一次，新功能一律做成按鈕，不加快捷鍵。每個按鈕都能用 Tab 走到，並有可讀的名稱。
-- 瀏覽器檢查在 `scripts/vdr_review` 執行（`python smoke_browser.py`、`python verify_i18n.py` 等，需 Playwright 與本機 Chrome），依元素 id 操作。改 id 或結構時同步更新檢查，檢查項目不能變少。`smoke_browser.py` 會用合成資料存截圖到 `output/playwright/vdr/`，可用來對照改動前後。
+- 瀏覽器檢查用 `python scripts/vdr_review/browser_checks.py --html <建好的 HTML> [組名]`（需 Playwright 與本機 Chrome），依元素 id 操作；每個 PR 由 CI 分組跑完全部。改 id 或結構時同步更新檢查，檢查項目不能變少。`smoke_browser.py` 會用合成資料存截圖到 `output/playwright/vdr/`，可用來對照改動前後。
 
 ## 原則
 

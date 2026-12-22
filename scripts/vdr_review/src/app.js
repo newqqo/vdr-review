@@ -1175,6 +1175,8 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   // The hull model interpolates positions on both sides of a second, so its heading may come from the nearest
   // report up to 3 s either way (1.6.0 used ±2 whole seconds). The ship-state panel still uses past reports only.
   const ownHdgAt = (sec) => VDR.navNearestAt(nav, 'hdg', sec * 1000, 3000)?.value ?? null;
+  // Speed and course over ground at the playhead, for the vector on the map.
+  const ownMotion = (sec) => { const at = k => VDR.navSampleAt(nav, k, queryMs(sec))?.value ?? null; return { sog: at('sog'), cog: at('cog') }; };
   const reviewStart = () => W0 + OFS * 1000, reviewEnd = () => W1 + OFS * 1000;
 
   // What every view module (view_*.js, export_wav.js) receives. Values that change while reviewing are functions.
@@ -1224,7 +1226,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   const chooseOther = (m) => { if (osel.value !== m && vessels.choose(m)) osel.dispatchEvent(new Event('change')); };
 
   // ---- 地圖（view_map.js）----
-  const mapView = VDRMapView.create({ ...view, ownM, own, ownMid, MLAT, MLON, ownHdgAt, BASEMAPS, rememberBasemap, chartName,
+  const mapView = VDRMapView.create({ ...view, ownM, own, ownMid, MLAT, MLON, ownHdgAt, ownMotion, BASEMAPS, rememberBasemap, chartName,
     osel, names, aisSources, stations: ais.stations, otherTrack: vessels.otherTrack, dims, samples: vessels.samples, hAt, chooseOther });
   const { map, ownMarker, drawMap, drawOtherStatic, refreshOwnLine, mapLabels, tileSt, resetGhosts } = mapView;
 
@@ -1476,7 +1478,6 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   const updatePlayback = () => { lastUpdate = performance.now(); tick(); };
   au.addEventListener('timeupdate', updatePlayback); au.addEventListener('seeked', updatePlayback);
   setInterval(() => { if (!au.paused && performance.now() - lastUpdate >= 240) updatePlayback(); }, 250);
-  $('ghost').onchange = () => { resetGhosts(); tick(); };
   // Step buttons only nudge the playhead, so a line being typed stays open and keeps focus.
   document.querySelectorAll('[data-j]').forEach((b) => {
     b.onmousedown = (e) => e.preventDefault();
@@ -1497,10 +1498,11 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     go.setCustomValidity(''); seekReport(t);
   };
   $('events').oninput = () => { parseEvents(); saveExtra(); draw(tNow()); queueSeq(); };
-  // "Mark": a one-line field opens next to the button for what happened at this moment (it may stay empty).
+  // "Mark": a one-line field opens under the button (layout.js places it) for what happened at this moment (it may stay empty).
   // Enter writes "@time channel text" to the event notes, as before, and gives the focus back to where it was;
   // Esc cancels. No tab opens and the focus does not move to another panel (#79).
-  const markPop = $('markPop'), markText = $('markText');
+  const markPop = $('markPop'), markText = $('markText'), playNote = $('playstatus');
+  new MutationObserver(() => { playNote.title = playNote.textContent; }).observe(playNote, { childList: true, characterData: true, subtree: true });
   let markFrom = null, markMs = 0;
   $('mark').onmousedown = () => { markFrom = document.activeElement; };
   $('mark').onclick = () => {

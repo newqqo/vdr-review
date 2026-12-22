@@ -7,7 +7,6 @@ the script never takes a path to a recording.
 from __future__ import annotations
 
 import argparse
-import shutil
 import sys
 import tempfile
 from pathlib import Path
@@ -21,6 +20,8 @@ from verify_multitrack import wait_waves  # noqa: E402
 OUT = ROOT / "docs" / "vdr-review.png"
 VIEWPORT = {"width": 1440, "height": 1000}
 AT_S = 41  # the bridge is speaking, the CPA alarm has just sounded and both screens have a picture
+# Lines typed where the synthetic speech is, so that the transcript is not empty. The sample has no words: these are made up.
+LINES = [(4, "Synthetic sample: these lines are made up."), (8, "Half ahead."), (21, "Half ahead, sir."), (33.5, "Starboard fifteen."), (41, "Starboard fifteen. Fifteen of starboard wheel on.")]
 MAX_BYTES = 1024 * 1024  # check_public.py rejects larger files
 
 
@@ -37,6 +38,11 @@ def capture(browser, html: Path, folder: Path, out: Path) -> dict:
         assert page.evaluate("document.documentElement.lang") == "en", "the picture shows the English interface"
         assert page.locator("#radarDetails").evaluate("e => e.open"), "the screens start open"
         page.locator("#radarTabs [data-k='all']").click()
+        for number, (at, line) in enumerate(LINES, 1):
+            seek(page, SAMPLE.T0 * 1000 + round(at * 1000))
+            page.locator("#edcompose").fill(line)
+            page.locator("#edcompose").press("Enter")
+            page.wait_for_function("n => document.querySelectorAll('#edlist .tx').length === n", arg=number)
         seek(page, SAMPLE.T0 * 1000 + AT_S * 1000)
         radar_ready(page, 2)
         # The nearest AIS target as the other vessel, both voice channels, and a map wide enough for both ships.
@@ -69,8 +75,7 @@ def main() -> int:
     from playwright.sync_api import sync_playwright
     with tempfile.TemporaryDirectory() as scratch, sync_playwright() as playwright:
         folder = SAMPLE.write_folder(Path(scratch))
-        executable = (shutil.which("google-chrome") if args.browser == "chrome" else None) or BROWSERS[args.browser]
-        browser = playwright.chromium.launch(executable_path=executable, headless=True, args=["--mute-audio"], timeout=30000)
+        browser = playwright.chromium.launch(executable_path=BROWSERS[args.browser], headless=True, args=["--mute-audio"], timeout=30000)
         try:
             print(capture(browser, args.html, folder, args.out), flush=True)
         finally:

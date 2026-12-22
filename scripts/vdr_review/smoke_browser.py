@@ -21,7 +21,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 from synthetic_charts import chart_zip, sample_layers
-from verify_longform import TAIPEI
+from verify_longform import BROWSERS, TAIPEI
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -221,6 +221,7 @@ def check_privacy_controls(browser, html: Path, folder: Path, out: Path) -> dict
     page.goto(html.as_uri())
     assert page.locator("#basemap").input_value() == "blank", "a fresh profile starts without a basemap"
     page.locator("#basemap").select_option("blank")
+    page.locator("#extraData > summary").click()
     page.locator("#fchart").set_input_files(str(charts))
     page.wait_for_function("(()=>{const s=document.getElementById('chartsum');return !s.hidden&&!s.hasAttribute('aria-busy');})()")
     summary = page.locator("#chartsum").inner_text()
@@ -666,7 +667,7 @@ def run(html: Path, executable: str, out: Path) -> dict:
         assert wave.locator(".wave-place").inner_text().startswith("MIC 1 Synthetic console") and "A1（MIC 1–3）" in wave.inner_text(), wave.inner_text()
         # Without navigation data the ship-state strip still shows its fields, with no values.
         assert "船位 —" in page.locator("#shipNow").inner_text() and "HDG —" in page.locator("#shipNow").inner_text(), page.locator("#shipNow").inner_text()
-        assert page.locator("#radarGrid figure").count() == 1 and page.locator("#radarGrid figcaption").first.inner_text().strip() == "雷達"
+        assert page.locator("#radarGrid figure").count() == 1 and page.locator("#radarGrid figcaption b").first.inner_text().strip() == "雷達"
         assert "JCY-1800／1850 的畫面檔沒有畫面時間" in page.locator("#radarNote").text_content()
         was = page.evaluate("document.getElementById('au').currentTime")
         page.evaluate("document.getElementById('au').currentTime = 20")
@@ -775,7 +776,9 @@ def run(html: Path, executable: str, out: Path) -> dict:
         # JRC screens follow playback: at the start only the radar image exists; 1.5 s in, the ECDIS one too.
         assert page.locator("#radarDetails").is_visible() and page.locator("#radarGrid figure").count() == 2
         assert page.locator("#radarDetails").evaluate("e=>e.open"), "remember radar across recordings"
-        assert page.locator("#radarGrid figcaption").all_inner_texts() == ["雷達 1（X 波段） No.1 · Xband.1", "ECDIS 2 No.4 · ECDIS.2"], page.locator("#radarGrid figcaption").all_inner_texts()
+        titles = page.locator("#radarGrid figcaption").evaluate_all("es=>es.map(e=>[...e.children].filter(x=>x.tagName!=='BUTTON').map(x=>x.textContent).join(' '))")
+        assert titles == ["雷達 1（X 波段） No.1 · Xband.1", "ECDIS 2 No.4 · ECDIS.2"] and page.locator("#radarGrid figcaption [data-save]").count() == 2, titles
+        page.locator("#radarTabs [data-k='all']").click()  # a narrow area starts with one screen
         page.wait_for_function("document.querySelector('#radarGrid img:not([hidden])')?.naturalWidth === 64", timeout=30000)
         states = page.locator("#radarGrid .radar-state").all_text_contents()
         # Before its first screen a source says when that screen comes and offers to go there (#75).
@@ -867,7 +870,7 @@ def run(html: Path, executable: str, out: Path) -> dict:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--html", type=Path, default=ROOT / "output" / "VDR核聽工具.html")
-    parser.add_argument("--browser", default=r"C:\Program Files\Google\Chrome\Application\chrome.exe")
+    parser.add_argument("--browser", default=BROWSERS["chrome"])
     parser.add_argument("--out", type=Path, default=ROOT / "output" / "playwright" / "vdr")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)

@@ -1265,7 +1265,10 @@ function drawWaveTrack(track,a,b){
  for(const cue of indexFor(state[ch]||[]).between(a,b)){if(cue.end<=a||cue.start>=b)continue;g.fillStyle=color(cue.spk);g.globalAlpha=cue===c?0.9:0.45;
   g.fillRect(Math.max(0,X(cue.start)),H-6,Math.min(W,X(cue.end))-Math.max(0,X(cue.start)),5);g.globalAlpha=1;}
  if(c&&c.end>=a&&c.start<=b){g.fillStyle='#1c716c';g.font='18px ui-monospace,Consolas,monospace';
-  for(const [time,text] of [[c.start,tr('start')],[c.end,tr('end')]]){const x=X(time);if(x<0||x>W)continue;g.fillRect(x-1,20,3,H-20);g.fillText(text+fmtT(time),Math.max(2,Math.min(W-145,x+4)),H-10);}}
+  for(const [time,text] of [[c.start,tr('start')],[c.end,tr('end')]]){const x=X(time);if(x<0||x>W)continue;g.fillRect(x-1,20,3,H-20);
+   // A short line: the start is written before its mark, so that the two times do not lie over each other.
+   const label=text+fmtT(time),room=g.measureText(label).width,before=time===c.start&&X(c.end)-x<room+8&&x-4-room>=2;
+   g.fillText(label,before?x-4-room:Math.max(2,Math.min(W-room-2,x+4)),H-10);}}
  const cursor=au.currentTime||0;if(cursor>=a&&cursor<=b){g.fillStyle='#c1272d';g.fillRect(X(cursor)-1,0,3,H);}
 }
 // Tracks share the open panel's height, so a laptop shows every track and a large screen leaves no empty band.

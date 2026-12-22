@@ -25,7 +25,7 @@ LOCAL_PATTERNS = Path("local/sensitive_patterns.txt")
 MAX_BYTES = 1024 * 1024
 # A new kind of file needs a deliberate entry here; "*" stays inside one path segment.
 ALLOWED = (
-    ".github/workflows/*.yml", ".github/ISSUE_TEMPLATE/*.yml", ".github/pull_request_template.md",
+    ".github/workflows/*.yml", ".github/actions/*/action.yml", ".github/ISSUE_TEMPLATE/*.yml", ".github/pull_request_template.md",
     ".gitignore", "AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md", "LICENSE", "README.md", "README.zh-TW.md", "pytest.ini",
     "scripts/vdr_audio_export.py",
     "scripts/vdr_review/*.py", "scripts/vdr_review/*.md", "scripts/vdr_review/requirements-test.txt",

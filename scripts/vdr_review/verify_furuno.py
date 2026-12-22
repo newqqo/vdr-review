@@ -285,13 +285,18 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         seek(page, t0 + 6000)
         result["navigation"] = [page.locator(s).text_content() for s in ("#vsog", "#vhdg")]
         assert "8.0" in result["navigation"][0] and "45.0" in result["navigation"][1], result["navigation"]
-        assert page.locator("#radarDetails").is_visible() and page.locator("#digitalDetails").is_visible()
+        assert page.locator("#radarDetails").is_visible() and page.locator("#toolDock [data-tab=digital]").is_visible()
         assert page.locator("#radarDetails").evaluate("e=>e.open"), "#48: the screens start open"
         page.locator("#radarTabs [data-k='all']").click()
         # 20 s in: radar 1 shows its first frame (4.25 s), radar 2 its "No Input" frame (block end, 15 s).
         seek(page, t0 + 20000)
         units = radar_ready(page, 2)
         assert [u["member"] for u in units] == ["radar0_0", "radar1_1"] and [u["width"] for u in units] == [96, 80], units
+        # #183: side by side in a narrow area, a long source name takes no more than half the row and each picture keeps its room.
+        rooms = page.evaluate("""() => [...document.querySelectorAll('#radarGrid figure:not([hidden])')].map(f => {
+          const at = s => f.querySelector(s).getBoundingClientRect();
+          return {width: f.clientWidth, image: at('img').height, caption: at('figcaption').width, state: at('.radar-state').width}; })""")
+        assert all(r["image"] >= 60 and r["caption"] <= r["width"] / 2 + 1 and r["state"] >= r["width"] / 3 for r in rooms), rooms
         assert units[0]["caption"].startswith("雷達 1") and "SYNTHETIC X-BAND · SYN-RADAR.1" in units[0]["caption"], units[0]
         # The radar's own image time and, as FURUNO Live Player labels it, the time the VDR received the image.
         assert re.search(r"畫面時間 \d{4}-\d\d-\d\d \d\d:\d\d:24\.250（VDR 收到 \d{4}-\d\d-\d\d \d\d:\d\d:25，播放位置前 16 秒）", units[0]["state"]) and "750 ms" in units[0]["state"] and "待機" not in units[0]["state"], units[0]
@@ -340,7 +345,7 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         analog = page.locator("#analogNow tr").all_inner_texts()
         assert len(analog) == 2 and "+12.5°" in analog[0] and "2.50 V" in analog[0], analog
         assert "沒有換算設定" in analog[1] and "1.25 V" in analog[1], analog
-        note = page.locator("#digitalList details.info")  # the explanation is collapsed under ⓘ
+        note = page.locator("#digitalList details.info", has_text="名稱與狀態文字取自")  # collapsed under ⓘ; the analog inputs have their own
         assert not note.evaluate("n => n.open") and "名稱與狀態文字取自錄音內的設定" in note.text_content()
         page.locator("#digitalList tbody tr[data-i='3'] button").click()
         page.wait_for_function("document.querySelector('#digitalList tr.cur')?.dataset.i === '3'", timeout=30000)
@@ -384,12 +389,15 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         page.wait_for_function("document.querySelectorAll('#rawBody > tr[data-k]').length === 5", timeout=30000)
         page.locator("#rawDetails .tool-window").screenshot(path=str(out / "synthetic-raw.png"))
         result["raw_sources"] = 5
-        assert page.locator("#conningDetails").is_visible(), "conning panel hidden"
+        # The panels below the map are tabs: the raw sentences took the place of the conning panel, its tab brings it back.
+        assert page.locator("#conningDetails").is_hidden() and page.locator("#rawDetails").is_visible()
         page.locator("#toolDock [data-tab=conning]").click()
+        assert page.locator("#conningDetails").is_visible() and page.locator("#rawDetails").is_hidden()
         assert rows_at_20 == {"舵角": "右 5.0°", "舵令": "右 4.0°（駕駛台）", "操舵模式": "手動",
                               "俥鐘（d5）": "指令 —／回應 停俥・備俥（S/B）（駕駛台）",
                               "俥鐘（d9・主機 1）": "指令 海上全速前進（機側）／回應 半速前進・海上航行（F/A）（駕駛台）",
-                              "轉向率": "左 12.0°/分", "風": "相對風 045°・12.0 m/s · 真風 來自 120°・8.0 m/s", "水深": "換能器下 23.4 m · 龍骨下 15.2 m"}, rows_at_20
+                              "轉向率": "左 12.0°/分", "風": "相對風 045°・12.0 m/s · 真風 來自 120°・8.0 m/s", "水深": "換能器下 23.4 m · 龍骨下 15.2 m",
+                              "AGHTD 艏向（網路感測器 5）": "45.0° T"}, rows_at_20
         seek(page, t0 + 50000)
         page.wait_for_function("document.querySelector('#conningList').innerText.includes('自動（定向）')", timeout=30000)
         text_at_50 = page.locator("#conningList").inner_text()
@@ -440,6 +448,8 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         assert page.locator("#radarCap_radar0_0").inner_text().startswith("Radar 1") and "received by the VDR" in page.locator("#radarState_radar0_0").text_content()
         page.locator("#toolDock [data-tab=digital]").click()
         assert "3 digital inputs have records" in page.locator("#digitalList").inner_text()
+        # The row is marked just after the panel opens. Kept after a language switch, and only one row.
+        page.locator("#digitalList tr.cur").first.wait_for()
         assert page.locator("#digitalList tr.cur").count() == 1, "highlight kept after a language switch"
         assert "State at the playback position" in page.locator("#digitalList").inner_text()
         page.locator("#toolDock [data-tab=conning]").click()
@@ -450,6 +460,7 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         assert "Rudder angle" in conning_en and "Manual" in conning_en and "answer Full ahead, Full away (F/A) (bridge)" in conning_en, conning_en
         page.locator("#toolDock [data-tab=event]").click()
         assert "Events" in page.locator("#toolDock [data-tab=event]").inner_text() and "Manual → Autopilot (heading)" in page.locator("#eventList").inner_text()
+        page.locator("#eventList tr.cur").first.wait_for()
         assert page.locator("#eventList tr.cur").count() == 1, "event highlight kept after a language switch"
         page.locator("#uiLanguage").select_option("zh-TW")
         visibility = result["radar_visibility"] = verify_radar_visibility(page, t0)
