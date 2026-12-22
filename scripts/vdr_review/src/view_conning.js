@@ -134,20 +134,27 @@ function create(deps) {
   // 速度計（VBW）、航程計（VLW）與各儀器自己報的艏向：每個來源、每種基準各一列，不取代地圖上的船位、艏向或速度。
   function detailRows(key, reports, group, label, format) {
     for (const [id, rows] of byInstrument(reports, group)) {
-      const first = rows[0];
+      const first = rows[0], text = format(rows);
       conningRow(key + '|' + id, () => tr('conn.of', { label: label(first), which: sourceLabel(first.port) }), ms => {
         const x = latest(rows, ms);
-        return x && [x, format(x)];
+        return x && [x, text(x)];
       });
     }
   }
   detailRows('instrumentHeading', CV.instrumentHeading, x => [x.port, x.talker, x.type, x.ref].join('|'),
-    x => tr('conn.instrumentHeading', { source: x.talker + x.type }), x => x.heading.toFixed(1) + '° ' + x.ref);
-  const components = speeds => speeds.map(n => n == null ? '—' : n.toFixed(1)).join(' / ');
-  detailRows('speedLog', CV.speedLog, x => [x.port, x.talker].join('|'), x => x.talker + 'VBW',
-    x => tr('conn.speedLog', { water: components(x.water), ground: components(x.ground) }));
-  detailRows('distanceLog', CV.distanceLog, x => [x.port, x.talker].join('|'), x => x.talker + 'VLW',
-    x => tr('conn.distanceLog', { water: x.water, waterReset: x.waterReset, ground: x.ground, groundReset: x.groundReset }));
+    x => tr('conn.instrumentHeading', { source: x.talker + x.type }), () => x => x.heading.toFixed(1) + '° ' + x.ref);
+  // 同一個輸入有兩台時才在名稱後加發送端代碼。
+  const logName = (list, key) => x => tr(key) + (list.some(y => y.port === x.port && y.talker !== x.talker) ? ' ' + x.talker : '');
+  // 對水、對地各自列出這台儀器送過的項目：縱向寫前進或後退，橫移寫左或右；當下無效的寫「—」。
+  const speedParts = [v => v === 0 ? '0.0' : tr(v < 0 ? 'conn.speed.astern' : 'conn.speed.ahead', { value: Math.abs(v).toFixed(1) }),
+    v => tr('conn.speed.sideways', { value: side(v, '') }), v => tr('conn.speed.stern', { value: side(v, '') })];
+  detailRows('speedLog', CV.speedLog, x => [x.port, x.talker].join('|'), logName(CV.speedLog, 'conn.row.speedLog'), rows => {
+    const sent = ['water', 'ground'].map(basis => ({ basis, parts: [0, 1, 2].filter(i => rows.some(x => x[basis][i] != null)) })).filter(x => x.parts.length);
+    return x => sent.map(({ basis, parts }) => tr('conn.speed.' + basis, { list: x[basis].some(v => v != null)
+      ? parts.map(i => i || x[basis][0] != null ? speedParts[i](x[basis][i]) : '—').join(tr('conn.sep')) : '—' })).join(' · ');
+  });
+  detailRows('distanceLog', CV.distanceLog, x => [x.port, x.talker].join('|'), logName(CV.distanceLog, 'conn.row.distanceLog'),
+    () => x => tr('conn.distanceLog', { water: x.water, waterReset: x.waterReset, ground: x.ground, groundReset: x.groundReset }));
   // 最近一筆的數值與「幾秒前」（超過該列的期限才註明）；沒有資料回 null。
   const conningValue = (row, ms) => {
     const v = row.value(ms);
@@ -165,13 +172,22 @@ function create(deps) {
       return '<div class="k">' + esc(row.label()) + '</div><div>' + (v ? esc(v.text) + (v.age ? ' <span class="note">' + esc(v.age) + '</span>' : '') : '—') + '</div>';
     }).join('');
   }
+  // 圖示（view_gauges.js）和文字列同一筆資料；面板打開時才畫。
+  const gauges = VDRGauges.create({ values: CV, tr, esc, sourceLabel, lastT, rowLabel: key => conningRows.find(r => r.key === key)?.label() ?? key });
   let conningLast = '';
+  const pictures = [{ id: 'conningGauges', draw: gauges.main, last: '' }, { id: 'conningRudder', draw: gauges.rudder, last: '' }];
   function conningTick(t) {
     if (!conningRows.length) return;
     const h = conningHTML(queryMs(t));
     if (h !== conningLast) { conningLast = h; html('conningList', () => conningHTML(queryMs(tNow()))); }
+    if (panel.open) for (const p of pictures) {
+      const now = p.draw(queryMs(t));
+      if (now !== p.last) { p.last = now; html(p.id, () => p.draw(queryMs(tNow()))); }
+    }
   }
-  $('conningDetails').hidden = !conningRows.length;
+  const panel = $('conningDetails');
+  panel.hidden = !conningRows.length;
+  panel.ontoggle = () => conningTick(tNow());
   return { tick: conningTick, rows: conningRows, value: conningValue, coded, pumpText };
 }
 return { create };

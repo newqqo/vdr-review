@@ -387,6 +387,10 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         text_at_50 = page.locator("#conningList").inner_text()
         assert "自動（定向） · 設定航向 45.0°" in text_at_50 and "回應 全速前進・海上航行（F/A）" in text_at_50, text_at_50
         result["conning_rows"] = len(rows_at_20)
+        # The pictures beside the text: relative wind on the ship, the rudder with its order, one telegraph per input.
+        assert page.locator("#conningGauges .gauge.telegraph").count() == 2 and page.locator("#conningGauges .gauge.ship .wind").count() == 2
+        assert "全速 FULL" in page.locator("#conningGauges .on + text").all_text_contents(), page.locator("#conningGauges").inner_text()
+        assert "舵令 右 4.0°" in page.locator("#conningRudder").inner_text(), page.locator("#conningRudder").inner_text()
         page.locator("#conningDetails .tool-window").screenshot(path=str(out / "synthetic-conning.png"))
         # Event sequence: alert and event changes in time order, with the VDR's own alert log, plus the 4 digital input changes.
         page.locator("#eventDetails").evaluate("n => { n.open = true; }")

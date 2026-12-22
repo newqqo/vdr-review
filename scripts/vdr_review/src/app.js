@@ -1367,7 +1367,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   playerControls();
 
   // ---- 操船資料（view_conning.js）----
-  for (const id of ['conningList', 'eventList', 'eventCount']) { htmlBindings.delete(id); $(id).textContent = ''; }
+  for (const id of ['conningGauges', 'conningRudder', 'conningList', 'eventList', 'eventCount']) { htmlBindings.delete(id); $(id).textContent = ''; }
   const conning = VDRConningView.create(view);
   const { tick: conningTick } = conning;
 

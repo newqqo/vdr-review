@@ -455,6 +455,7 @@ const cases = {
     const ror = {t:start + 100, port:'c17', s:'$' + body + '*' + sum}; // a rudder order in the standard sentence
     const uses = l => V.streamSummary(rows, null, null, l).map(o => [o.port, o.uses.filter(u => u === 'steering').length, o.layout_steering || 0]);
     global.VDRViewUtil = require(SRC + '/view_util.js');
+    global.VDRGauges = require(SRC + '/view_gauges.js');
     const i18n = require(SRC + '/i18n_app.js'), tr = (key, values) => i18n.t('appui.' + key, values), nodes = {conningDetails:{}};
     global.window ||= globalThis;
     const code = fs.readFileSync(SRC + '/view_conning.js', 'utf8');
