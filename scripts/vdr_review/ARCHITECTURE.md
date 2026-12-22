@@ -74,7 +74,7 @@ English version below.
 
 ## 測試
 
-- `python scripts/vdr_review/run_tests.py --root .` 執行 `tests/test_vdr_*.py`（pytest），需要 Node.js 與 FFmpeg，缺少就失敗，不會跳過。全部用合成資料。
+- `python scripts/vdr_review/run_tests.py --root .` 執行 `tests/test_vdr_*.py`（pytest），需要 Node.js 與 FFmpeg，缺少就失敗，不會跳過。全部用合成資料。`--jobs 4` 讓每個測試檔各用一個程序、同時跑四個（CI 用這個），`--only test_vdr_ci.py` 只跑一檔。
   - 能在 Node 載入的模組直接 `require` 測試；`app.js` 與畫面模組的片段由測試與 `bench/*.cjs` 依標記切出來、配上替身變數在 Node 執行。改名或搬動有標記的程式碼時，要一起改這些測試。
   - `test_vdr_benchmark.py` 在 Node 的簡化 DOM 裡跑建好的整頁（沒有 `matchMedia`、`requestAnimationFrame` 等），所以瀏覽器 API 要先確認存在再用。
 - `verify_*.py`、`smoke_browser.py`：用 Playwright 開 Chrome／Edge 的瀏覽器檢查（各格式用 `*_fixture.py` 產生的合成資料夾），由 `browser_checks.py` 分組執行。每個 PR 由 `.github/workflows/vdr-browser.yml` 同時跑各組；CI 主流程與發版另跑 `verify_integrity.py` 與 `verify_sample.py`（載入 `sample_export.py` 產生、隨發版附上的合成範例）。
@@ -182,7 +182,8 @@ Views are created in the same order as before the split, so event listeners are 
 ## Tests
 
 - `run_tests.py --root .` runs `tests/test_vdr_*.py` with pytest; Node.js and FFmpeg are required (missing tools fail,
-  never skip). All data is synthetic. Node-loadable modules are `require`d directly; parts of `app.js` and the views are
+  never skip). All data is synthetic. `--jobs 4` runs each file in a process of its own, four at a time (as CI does);
+  `--only test_vdr_ci.py` runs one file. Node-loadable modules are `require`d directly; parts of `app.js` and the views are
   cut out by markers (in the tests and in `bench/*.cjs`) and run in Node with stand-ins, so moving marked code means
   updating them.
   `test_vdr_benchmark.py` runs the built page in a minimal Node DOM, so check that a browser API exists before using it.

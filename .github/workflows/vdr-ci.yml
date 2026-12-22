@@ -55,7 +55,7 @@ jobs:
         run: python scripts/vdr_review/build.py --out output/VDR-review.html --package output/VDR-review.zip
 
       - name: Test
-        run: python scripts/vdr_review/run_tests.py --root . --basetemp "${{ runner.temp }}/vdr-pytest"
+        run: python scripts/vdr_review/run_tests.py --root . --jobs 4 --basetemp "${{ runner.temp }}/vdr-pytest"
 
       - name: Verify offline case handoff and failed-source export in Chrome
         run: |
