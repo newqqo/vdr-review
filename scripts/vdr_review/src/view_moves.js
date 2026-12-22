@@ -1,6 +1,6 @@
 // @ts-check
-// 找操船動作：倒俥令與各檔位、推進指令（或推定的指令轉速）的倒俥與停俥、大舵角、主機倒轉，操作與聲音都密集的時段，以及自己訂的數值條件。用曲線（view_trend.js）同一份資料，只供跳到時間點。
-// Finds conning moves: telegraph steps, astern and stop among propulsion orders (or an engine speed inferred to be the order), large rudder angles, an engine running astern, periods with many orders and
+// 找操船動作：倒俥令與各檔位、推進指令（或推定的指令轉速）的倒俥與停俥、大舵角、主機倒轉、航速驟降，操作與聲音都密集的時段，以及自己訂的數值條件。用曲線（view_trend.js）同一份資料，只供跳到時間點。
+// Finds conning moves: telegraph steps, astern and stop among propulsion orders (or an engine speed inferred to be the order), large rudder angles, an engine running astern, sudden losses of speed, periods with many orders and
 // much sound, and values that meet a condition of the person's own. It reads the same lanes as the curves and only takes the user to a time; nothing here is exported.
 (function (/** @type {any} */ root) {
   'use strict';
@@ -15,6 +15,8 @@
   const PERIOD = 300000, LEAD = 30000, LEAST = 3, MOST = 10, NEAR = 1800000, FROM_ONE = 2;
   /** A rudder movement counts from 10 degrees; after 8 s within 3 degrees the next one starts from there. */
   const HELM = 10, STEADY = 3, REST = 8000;
+  /** Losses of speed: the 5 largest within 20 s, 0.2 kn or more and a minute apart, of a ship making 0.5 kn or more: below that a GPS scatters as much. */
+  const FALL_SPAN = 20000, FALL_LEAST = 0.2, FALL_MOVING = 0.5, FALL_APART = 60000, FALL_MOST = 5;
   /** Where the browser keeps the person's own condition. */
   const OWN = 'vdrreview:find';
   /** Telegraph steps by level, with the words used on board. */
@@ -28,8 +30,8 @@
    * @typedef {{ key: string, title: () => string, text: (value: number) => string, series: Series[], sided?: boolean, signed?: boolean, levels?: boolean }} Lane
    * @typedef {{ from: number, to: number, peak: number, already: boolean }} Run
    * @typedef {{ t: number, to: number, peak: number, already: boolean, order: number | null, answer: number | null, alone: boolean,
-   *   text: (value: number) => string, who: (() => string)[] }} Hit
-   * @typedef {{ key: string, group: 'telegraph' | 'demand' | 'rudder' | 'engine', hits: Hit[] }} Choice
+   *   text: (value: number) => string, who: (() => string)[], fell?: [number, number] }} Hit `fell`: the speeds before and after a loss of speed
+   * @typedef {{ key: string, group: 'telegraph' | 'demand' | 'rudder' | 'engine' | 'speed', hits: Hit[] }} Choice
    * @typedef {{ from: number, to: number, telegraph: number, rudder: number, sound: number | null }} Period sound in ms, null while unknown
    */
 
@@ -83,8 +85,37 @@
   }
 
   /**
-   * What can be found between two UTC ms, each with its places in time order. Astern, large rudder angles and running
-   * astern are listed even when there are none, so that "none" is an answer; other steps only where they occur.
+   * The largest losses of speed, largest first: a ship that strikes something slows down faster than any engine makes it.
+   * One wrong report between two that agree does not count, and neither does a loss across a gap in the reports.
+   * @param {Lane} lane @param {number} from @param {number} to @returns {Hit[]}
+   */
+  function falls(lane, from, to) {
+    const { points, limit, label } = lane.series[0], n = points.length, held = new Int32Array(n);
+    const v = points.map(([, x], i) => i && i < n - 1 ? Math.max(Math.min(points[i - 1][1], x), Math.min(Math.max(points[i - 1][1], x), points[i + 1][1])) : x);
+    for (let i = n - 1; i >= 0; i--) held[i] = i < n - 1 && points[i + 1][0] - points[i][0] <= limit ? held[i + 1] : i;
+    const all = /** @type {[number, number, number][]} */ ([]);
+    for (let i = 0, j = 0; i < n; i++) {
+      while (j < n - 1 && points[j + 1][0] - points[i][0] <= FALL_SPAN) j++;
+      const k = Math.min(j, held[i]), fall = v[i] - v[k];
+      if (fall > FALL_LEAST - 1e-6 && v[i] >= FALL_MOVING && points[i][0] >= from && points[k][0] <= to) all.push([fall, i, k]);
+    }
+    const out = /** @type {Hit[]} */ ([]);
+    for (const [fall, i, k] of all.sort((a, b) => b[0] - a[0] || a[1] - b[1])) {
+      if (out.length === FALL_MOST) break;
+      // The place itself: from the last report still near the speed before to the first near the speed after.
+      let a = k, b = i;
+      while (v[a] < v[i] - fall * .1) a--;
+      while (b < a || v[b] > v[k] + fall * .1) b++;
+      const t = points[a][0];
+      if (out.some(h => Math.abs(h.t - t) < FALL_APART)) continue;
+      out.push({ t, to: points[b][0], peak: fall, already: false, order: null, answer: null, alone: false, text: lane.text, who: [label], fell: [v[a], v[b]] });
+    }
+    return out;
+  }
+
+  /**
+   * What can be found between two UTC ms, each with its places in time order (losses of speed: largest first). Astern, large rudder
+   * angles and running astern are listed even when there are none, so that "none" is an answer; other steps only where they occur.
    * @param {Lane[]} lanes @param {number} from @param {number} to @returns {Choice[]}
    */
   function choices(lanes, from, to) {
@@ -119,6 +150,8 @@
       return seen(l, s, v => v * way <= -REVERSED, v => v * way < 0);
     }));
     if (engines.length) out.push({ key: 'reverse', group: 'engine', hits: together(engines) });
+    const speed = lanes.find(l => l.key === 'sog') || lanes.find(l => l.key === 'stw');
+    if (speed) out.push({ key: 'slowing', group: 'speed', hits: falls(speed, from, to) });
     return out;
   }
 
@@ -266,8 +299,9 @@
       if (builtFor === from + '|' + tz()) return;
       builtFor = from + '|' + tz(); stop();
       const lanes = V ? TREND.lanes({ rudder: V.rudder, order: V.order, telegraph: V.telegraph, rpm: V.rpm, prc: V.prc }, from, to, names) : [];
-      found = choices(lanes, from, to); periods = busy(lanes, from, to); order = periods;
-      values = [...TREND.speeds(nav.series, from, to, tr), ...lanes.filter(l => !l.levels)];
+      const speeds = TREND.speeds(nav.series, from, to, tr);
+      found = choices([...lanes, ...speeds], from, to); periods = busy(lanes, from, to); order = periods;
+      values = [...speeds, ...lanes.filter(l => !l.levels)];
       const orders = ordered(lanes);
       counted = !orders.length || found.some(c => c.group === 'telegraph') ? 'moves.count' : orders[0].inferred ? 'moves.countInferred' : 'moves.countDemand';
       // What was not recorded is said once, so that a missing picture or choice is not taken for a fault.
@@ -275,16 +309,18 @@
       $('moves').hidden = !found.length && !values.length && !missing.length;
       $('movesBar').hidden = !found.length && !values.length;
       html('movesMissing', () => missing.length ? esc(tr('moves.missing', { names: missing.map(k => tr(k)).join(tr('conn.sep')) })) : '');
-      if (chosen === 'own' ? !values.length : chosen === 'busy' ? !found.length : !found.some(c => c.key === chosen)) chosen = '';
+      if (chosen === 'own' ? !values.length : chosen === 'busy' ? !handled() : !found.some(c => c.key === chosen)) chosen = '';
       html('movePick', options); ask(); show();
       if (chosen === 'busy') listen();
     }
+    /** Whether any orders, rudder or engine were recorded: without them there are no busy periods. */
+    const handled = () => found.some(c => c.group !== 'speed');
     function options() {
       const option = (/** @type {string} */ key, /** @type {number} */ n) => '<option value="' + key + '"' + (key === chosen ? ' selected' : '') + '>' + esc(tr('moves.option', { label: label(key), count: n })) + '</option>';
-      return '<option value="">' + esc(tr('moves.pick')) + '</option>' + (['telegraph', 'demand', 'rudder', 'engine']).map(g => {
+      return '<option value="">' + esc(tr('moves.pick')) + '</option>' + (['telegraph', 'demand', 'rudder', 'engine', 'speed']).map(g => {
         const own = found.filter(c => c.group === g);
-        return own.length ? '<optgroup label="' + esc(tr(g === 'engine' ? 'moves.engine' : 'conn.row.' + (g === 'demand' ? 'prc' : g))) + '">' + own.map(c => option(c.key, c.hits.length)).join('') + '</optgroup>' : '';
-      }).join('') + (found.length ? '<optgroup label="' + esc(tr('moves.periods')) + '">' + option('busy', periods.length) + '</optgroup>' : '')
+        return own.length ? '<optgroup label="' + esc(tr(g === 'engine' || g === 'speed' ? 'moves.' + g : 'conn.row.' + (g === 'demand' ? 'prc' : g))) + '">' + own.map(c => option(c.key, c.hits.length)).join('') + '</optgroup>' : '';
+      }).join('') + (handled() ? '<optgroup label="' + esc(tr('moves.periods')) + '">' + option('busy', periods.length) + '</optgroup>' : '')
         + (values.length ? '<option value="own"' + (chosen === 'own' ? ' selected' : '') + '>' + esc(tr('moves.own')) + '</option>' : '');
     }
     /** The three fields of the own condition: the value, the number, and the side. */
@@ -309,7 +345,7 @@
         + (p.sound == null ? tr('moves.soundUnknown') : tr('moves.sound', { time: lasting(p.sound) }))]);
       const choice = found.find(c => c.key === chosen), mine = chosen === 'own', [which, number] = mine ? condition(lane()) : ['', 0];
       const hits = !mine ? choice?.hits || [] : limit.value === '' ? [] : meeting(lane(), which, number, reviewStart(), reviewEnd());
-      return hits.map(h => [h.t, h.to, [
+      return hits.map(h => [h.t, h.to, h.fell ? tr('moves.fell', { from: h.fell[0].toFixed(1), to: h.text(h.fell[1]), time: lasting(h.to - h.t) }) : [
         h.who.map(w => w()).join('＋'),
         h.already ? tr('moves.already') : '',
         chosen === 'astern' ? step(h.peak) : choice?.group === 'telegraph' || chosen === 'demandStop' ? '' : tr(which === 'under' ? 'moves.least' : 'moves.most', { value: h.text(h.peak) }),
@@ -388,7 +424,7 @@
     return { tick };
   }
 
-  const api = { create, runs, choices, meeting, sidesOf, usual, helmMoves, busy, ranked, covered };
+  const api = { create, runs, choices, falls, meeting, sidesOf, usual, helmMoves, busy, ranked, covered };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.VDRMoves = api;
 })(typeof self !== 'undefined' ? self : this);

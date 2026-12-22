@@ -102,6 +102,18 @@ const cases = {
       usual: Object.fromEntries([...lanes([...depth, ...helm, ...twin], 0, 400), ...speed].map(l => [l.key, M.usual(l)])), slow: M.usual(T.speeds([{ utc: 1, stw: 3.4 }], 0, 9e3, names.tr)[0]),
       speeds: speed.map(l => [l.key, l.title(), l.series[0].points.length, l.max]), fast: M.meeting(speed[0], 'over', 12, 30e3, 100e3).map(h => [h.t / 1000, h.to / 1000, h.peak]) };
   },
+  // Losses of speed, largest first: a sharp one, a slow one, one wrong report, a gap in the reports, and the scatter of a ship at rest.
+  falls() {
+    const lane = (points, limit = 10000) => ({ key: 'sog', title: () => 'SOG', text: v => v.toFixed(1) + ' kn', series: [{ label: () => 'SOG', points: points.map(([t, v]) => [t * 1000, v]), order: false, hold: false, limit }] });
+    const line = (from, to, a, b) => Array.from({ length: to - from }, (_, i) => [from + i, Math.round((a + (b - a) * i / (to - from)) * 10) / 10]);
+    const of = (points, from = 0, to = 4000, limit) => M.falls(lane(points, limit), from * 1000, to * 1000).map(h => [h.t / 1000, h.to / 1000, ...h.fell]);
+    const sharp = [...line(0, 300, 8, 8), ...line(300, 304, 8, 4.6), ...line(304, 600, 4.6, 4.6), ...line(600, 900, 4.6, 1), ...line(900, 1200, 1, 1)];
+    const wrong = [...line(0, 100, 6, 6), [100, 0], ...line(101, 200, 6, 6)], gap = [...line(0, 100, 6, 6), ...line(115, 200, 3, 3)];
+    const rest = Array.from({ length: 600 }, (_, i) => [i, i % 7 < 3 ? .2 : 0]), many = Array.from({ length: 8 }, (_, i) => [...line(i * 200, i * 200 + 100, 5, 5), ...line(i * 200 + 100, i * 200 + 105, 5, 4 - i * .1), ...line(i * 200 + 105, i * 200 + 200, 4 - i * .1, 4 - i * .1)]).flat();
+    const nav = sharp.map(([t, v]) => ({ utc: t, sog: v, stw: 3, hdg: 0 })), found = l => M.choices(l, 0, 1200e3).map(c => [c.key, c.group, c.hits.length]);
+    return { sharp: of(sharp), late: of(sharp, 400, 500), wrong: of(wrong), gap: of(gap), slowReports: of(gap, 0, 4000, 30000), rest: of(rest), many: of(many).map(x => x[0]),
+      choices: [found(T.speeds(nav, 0, 1200e3, names.tr)), found(T.speeds(nav.map(o => ({ ...o, sog: null })), 0, 1200e3, names.tr)), found([])] };
+  },
   covered() {
     return [M.covered([[0, 10], [5, 20], [30, 40]], 0, 100), M.covered([[0, 10], [2, 4]], 5, 8), M.covered([], 0, 5)];
   },

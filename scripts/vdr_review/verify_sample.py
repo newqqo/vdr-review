@@ -579,6 +579,10 @@ def check_find(page, t0: int) -> list:
     page.locator("#ownLimit").fill("80")
     assert page.locator("#moveList").is_hidden() and page.locator("#moveStatus").inner_text() == "這段時間沒有"
     assert json.loads(page.evaluate("localStorage.getItem('vdrreview:find')")) == {"value": "rudder", "at": {"rudder": ["either", 80]}}
+    # The sample slows down from 12 to 9 kn within a minute: the largest losses of speed are listed (#202).
+    page.locator("#movePick").select_option("slowing")
+    slowing = page.locator("#moveList li").all_inner_texts()
+    assert slowing and "12.0 → 11" in slowing[0] and "秒內" in slowing[0] and page.locator("#moveOwn").is_hidden(), slowing
     page.locator("#movePick").select_option("step3")
     assert page.locator("#moveOwn").is_hidden()
     seek(page, t0 + 20_000)
