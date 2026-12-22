@@ -24,7 +24,7 @@ import sys
 import zipfile
 
 import vee_fixture as VX
-from verify_furuno import emit, finish_load, radar_ready, seek, tab_count, wait_until
+from verify_furuno import emit, finish_load, first_screens, radar_ready, seek, tab_count, wait_until
 from verify_longform import BROWSERS, ROOT, assert_bounded, assert_map_only_network, diagnostic, open_page, reveal_control
 
 COMPARE_JS = """async ({plan}) => {
@@ -109,8 +109,13 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         assert "8.0" in result["navigation"][0] and "45.0" in result["navigation"][1], result["navigation"]
         page.locator("#radarDetails").evaluate("n => { n.open = true; }")
         seek(page, t0 + 20000)
-        # More than two screens: only the first is shown until another is chosen (#78).
-        page.wait_for_function("document.querySelectorAll('#radarGrid figure:not([hidden])').length === 1")
+        # A radar and the ECDIS come before a second radar; a tall area has room for both.
+        order, usual = ["S1", "S3", "S2", "S4"], page.viewport_size
+        page.set_viewport_size({"width": 1920, "height": 1080})
+        result["first_screens"] = first_screens(page, order)
+        assert result["first_screens"][:1] == ["S1"] and "S3" in result["first_screens"], result["first_screens"]
+        page.set_viewport_size(usual)
+        first_screens(page, order)
         assert page.locator("#radarTabs [data-k='0']").get_attribute("aria-pressed") == "true"
         page.locator("#radarTabs [data-k='all']").click()
         units = radar_ready(page, 4)
@@ -128,8 +133,22 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         listed = lambda charts: "使用中海圖：" + "、".join(f"{c}（第 {e} 版、更新 {u or '—'}）" for c, e, u in charts)
         assert listed(first) in by["S3"]["state"] and "使用中海圖" not in by["S4"]["state"], units
         seek(page, t0 + 100000)
-        page.wait_for_function("t => document.querySelector('#radarGrid figure[data-member=S3] .radar-state').innerText.includes(t)",
+        page.wait_for_function("t => document.querySelector('#radarGrid figure[data-member=S3] .radar-state').textContent.includes(t)",
                                arg=listed(second), timeout=30000)
+        # #238: a narrow picture gives the number of charts, with the list in the tooltip.
+        brief = page.locator("#radarGrid figure[data-member=S3] .radar-state .charts")
+        assert brief.text_content() == f" · 海圖 {len(second)} 幅" and brief.get_attribute("title") == listed(second), brief.text_content()
+        # #238: during playback the next picture replaces the one on show without a gap.
+        seek(page, t0 + 28000)
+        radar_ready(page, 4)
+        swaps = page.evaluate("""async () => { const seen = [], player = __vdrReview.player;
+          const watch = new MutationObserver(all => { for (const m of all) seen.push([m.target.closest('figure').dataset.member, m.attributeName, m.target.hidden]); });
+          for (const i of document.querySelectorAll('#radarGrid img')) watch.observe(i, {attributes: true, attributeFilter: ['src', 'hidden']});
+          await player.play();
+          for (let n = 0; n < 200 && player.currentTime < 34; n++) await new Promise(done => setTimeout(done, 100));
+          player.pause(); await new Promise(done => setTimeout(done, 300)); watch.disconnect(); return {seen, at: player.currentTime}; }""")
+        assert {m for m, name, _ in swaps["seen"] if name == "src"} == {"S1", "S2", "S3", "S4"}, swaps
+        assert not any(gone for _, _, gone in swaps["seen"]), swaps
         result["charts"] = [len(first), len(second)]
         seek(page, t0 + 20000)
         note = page.locator("#radarNote").text_content()

@@ -78,14 +78,24 @@ SEEK_JS = """ms => { const d = window.__vdrReview; d.player.currentTime = (ms - 
 RADAR_JS = """() => [...document.querySelectorAll('#radarGrid figure')].map(f => {
   const img = f.querySelector('img');
   return {member: f.dataset.member, shown: !img.hidden && img.complete, width: img.naturalWidth,
-          caption: f.querySelector('figcaption').innerText, state: f.querySelector('.radar-state').textContent};
-})"""  # textContent: a narrow thumbnail shows the short time, but the full sentence is still there (#78)
+          caption: f.querySelector('figcaption').textContent, state: f.querySelector('.radar-state').textContent};
+})"""  # textContent: a narrow thumbnail shows the name and the short time, but the rest is still there (#78, #238)
 
 
 def seek(page, ms: int) -> None:
     page.evaluate(SEEK_JS, ms)
     page.wait_for_function("!__vdrReview.player.seeking", timeout=30000)
     page.wait_for_timeout(300)
+
+
+def first_screens(page, order: list[str]) -> list[str]:
+    """#78, #238: at first as many screens are shown as have room, in this order, until one is chosen. Returns those shown."""
+    room = page.evaluate("""() => { const g = document.querySelector('#radarGrid'), columns = Math.max(1, Math.floor((g.clientWidth + 8) / 308));
+      return columns * Math.max(1, Math.floor(g.clientHeight / (g.clientWidth / columns * 0.6 + 26))); }""")
+    expect = sorted(order[:room])
+    page.wait_for_function("""want => { const on = [...document.querySelectorAll('#radarGrid figure:not([hidden])')].map(f => f.dataset.member);
+      return JSON.stringify(on) === JSON.stringify(want); }""", arg=expect)
+    return expect
 
 
 def radar_ready(page, count: int) -> list[dict]:
@@ -296,7 +306,7 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         rooms = page.evaluate("""() => [...document.querySelectorAll('#radarGrid figure:not([hidden])')].map(f => {
           const at = s => f.querySelector(s).getBoundingClientRect();
           return {width: f.clientWidth, image: at('img').height, caption: at('figcaption').width, state: at('.radar-state').width}; })""")
-        assert all(r["image"] >= 60 and r["caption"] <= r["width"] / 2 + 1 and r["state"] >= r["width"] / 3 for r in rooms), rooms
+        assert all(r["image"] >= 60 and (r["caption"] <= r["width"] / 2 + 1 or r["width"] < 200) and r["state"] >= r["width"] / 3 for r in rooms), rooms
         assert units[0]["caption"].startswith("雷達 1") and "SYNTHETIC X-BAND · SYN-RADAR.1" in units[0]["caption"], units[0]
         # The radar's own image time and, as FURUNO Live Player labels it, the time the VDR received the image.
         assert re.search(r"畫面時間 \d{4}-\d\d-\d\d \d\d:\d\d:24\.250（VDR 收到 \d{4}-\d\d-\d\d \d\d:\d\d:25，播放位置前 16 秒）", units[0]["state"]) and "750 ms" in units[0]["state"] and "待機" not in units[0]["state"], units[0]
@@ -457,7 +467,7 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         page.locator("#uiLanguage").select_option("en")
         english = page.locator("#streamList").inner_text()
         assert "LAN sensor 5" in english and "Listed only, not decoded" in english and "Digital inputs (3 active" in english, english[:300]
-        assert page.locator("#radarCap_radar0_0").inner_text().startswith("Radar 1") and "received by the VDR" in page.locator("#radarState_radar0_0").text_content()
+        assert page.locator("#radarCap_radar0_0").text_content().startswith("Radar 1") and "received by the VDR" in page.locator("#radarState_radar0_0").text_content()
         page.locator("#toolDock [data-tab=digital]").click()
         assert "3 digital inputs have records" in page.locator("#digitalList").inner_text()
         # The row is marked just after the panel opens. Kept after a language switch, and only one row.

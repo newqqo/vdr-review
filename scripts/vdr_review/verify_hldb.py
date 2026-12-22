@@ -18,7 +18,7 @@ import sys
 import zipfile
 
 import hldb_fixture as HX
-from verify_furuno import emit, finish_load, radar_ready, seek, wait_until
+from verify_furuno import emit, finish_load, first_screens, radar_ready, seek, wait_until
 from verify_longform import BROWSERS, ROOT, assert_bounded, assert_map_only_network, diagnostic, open_page, reveal_control
 
 COMPARE_JS = """async ({plan}) => {
@@ -97,8 +97,7 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         # Screens: the H.264 pictures are decoded in a background worker and shown by the time stored with each picture.
         page.locator("#radarDetails").evaluate("n => { n.open = true; }")
         seek(page, t0 + 6000)
-        # More than two screens: only the first is shown until another is chosen (#78).
-        page.wait_for_function("document.querySelectorAll('#radarGrid figure:not([hidden])').length === 1")
+        first_screens(page, page.eval_on_selector_all("#radarGrid figure", "f => f.map(x => x.dataset.member)"))
         assert page.locator("#radarTabs [data-k='0']").get_attribute("aria-pressed") == "true"
         page.locator("#radarTabs [data-k='all']").click()
         units = radar_ready(page, 4)

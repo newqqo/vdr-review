@@ -14,7 +14,7 @@ function create(deps) {
   // ---- 雷達畫面（FURUNO）：顯示播放位置當下或之前最近的一張；圖播放到才讀，最近用過的留著 ----
   // 與航行資料一樣用校正後時間選圖；畫面上的數值是雷達當時的顯示，不是本工具計算。
   const radarUnits = [], radarBlobs = new Map(), radarDialog = $('radarDialog'), radarClock = $('radarClock');
-  let radarOpen = null, arrange = (/** @type {number} */ _width) => {};
+  let radarOpen = null, arrange = () => {};
   // Before a source's first screen: when it arrives and a button to go there, not only "no image" (#75).
   // The screens are sorted by the chosen clock, so the first one is the next one.
   const firstScreen = (u, ms) => { const first = u.frames[0]; return first && first[radarClock.value] > ms ? first[radarClock.value] : null; };
@@ -40,9 +40,10 @@ function create(deps) {
     const full = f.placeholder || f.noTime ? tr('radar.receivedTime', { time: clock(f.recv), seconds: age })
       : tr('radar.frameTime', { time: clock(f.time), received: clock(f.recv), seconds: age });
     const short = tr('radar.shortAge', { time: clock(f.placeholder || f.noTime ? f.recv : f.time).slice(11), seconds: age });
+    const charts = f.charts?.length ? tr('screen.charts', { list: f.charts.map((c) => tr('screen.chart', { id: c.id, edition: c.edition || '—', update: c.update || '—' })).join('、') }) : '';
     return '<span class="rs-full">' + esc(full) + '</span><span class="rs-short" title="' + esc(full) + '">' + esc(short) + '</span>'
       // ECDIS 畫面附帶的使用中海圖（錄音內記錄，不是本工具判斷）。
-      + (f.charts?.length ? '<br>' + esc(tr('screen.charts', { list: f.charts.map((c) => tr('screen.chart', { id: c.id, edition: c.edition || '—', update: c.update || '—' })).join('、') })) : '')
+      + (charts ? '<span class="rs-full"><br>' + esc(charts) + '</span><span class="rs-short charts" title="' + esc(charts) + '"> · ' + esc(tr('screen.chartCount', { count: f.charts.length })) + '</span>' : '')
       + (warn.length ? ' · <span class="warn">' + esc(warn.join(' · ')) + '</span>' : '')
       + (!f.placeholder && !f.noTime ? '<span class="rs-full"> · ' + esc(tr('radar.delay', { ms: Math.round(f.recv - f.time) })) + '</span>' : '');
   }
@@ -66,7 +67,7 @@ function create(deps) {
         hlvLane(unit, radarUnits.length).pool.warm();
         const controller = new AbortController(), signal = controller.signal;
         p = VDRHldb.screenImage(f, sha256, job => hlvDecode(job,
-          () => radarUnits[unit]?.shown === f, unit, radarUnits.length, signal), signal);
+          () => radarUnits[unit]?.shown === f || radarUnits[unit]?.coming === f, unit, radarUnits.length, signal), signal);
         hlvPending.set(p, { frame: f, key, controller });
         const done = () => hlvPending.delete(p);
         p.then(done, done);
@@ -103,7 +104,7 @@ function create(deps) {
   // The picture as recorded, pixel for pixel, with a strip under it that says what it is. Nothing is drawn on the picture.
   async function savePicture(u) {
     const f = u?.shown, img = u?.img;
-    if (!f || img.hidden || !img.naturalWidth) return;
+    if (!f || img.hidden || !img.naturalWidth || img.src !== u.url) return;
     const w = img.naturalWidth, h = img.naturalHeight, size = Math.max(13, Math.round(Math.max(w, 640) / 64)), pad = Math.round(size * 0.8);
     const lines = [screenLabel(f) + ' · ' + NAME,
       (f.placeholder || f.noTime ? '' : tr('radar.saveImageTime', { time: fmtDT(f.time) }) + ' · ') + tr('radar.saveReceived', { time: fmtDT(f.recv) }) + ' (UTC' + (tz() >= 0 ? '+' : '') + tz() / 3600 + ')',
@@ -121,23 +122,27 @@ function create(deps) {
     VDRViewUtil.download(NAME + '_' + screenLabel(f).replace(/[\\/:*?"<>|\s]+/g, '_') + '_' + fmtDT(f.placeholder || f.noTime ? f.recv : f.time).replace(/[-:]/g, '').replace(' ', '-') + '.png', blob);
   }
   function clearRadar(u) {
-    ++u.token; u.key = '';
+    ++u.token; u.key = ''; u.coming = null;
     clearImage(u.img);
     if (radarOpen === u) clearImage($('radarBig'));
     if (u.url) URL.revokeObjectURL(u.url);
     u.url = null;
   }
   function radarFailed(u, error) {
+    if (u.coming) u.shown = u.coming;
     clearRadar(u);
     u.error = error;
     radarTick(tNow());
   }
   async function showRadar(u, f, index) {
-    clearRadar(u); u.shown = f; u.error = null;
+    // When playback reaches the next picture, the one on show stays, with its own time, until the new one can replace it.
+    if (f && !au.paused && index > 0 && !u.img.hidden && !u.coming && u.frames[index - 1] === u.shown) { ++u.token; u.coming = f; }
+    else { clearRadar(u); u.shown = f; u.error = null; }
     const next = f && !au.paused ? u.frames[index + 1] : null;
     cancelStaleScreens(u, f, next);
     if (!f) return;
     const token = u.token;
+    let url = '';
     try {
       const pending = radarBlob(f);
       if (next && f.vendor !== 'hldb') radarBlob(next).catch(() => {});
@@ -146,14 +151,18 @@ function create(deps) {
       // Publish a read-ahead promise only when it can start. A new seek
       // to that frame must never wait on an obsolete, uncancellable read.
       if (next && f.vendor === 'hldb' && !au.paused) radarBlob(next).catch(() => {});
-      u.url = URL.createObjectURL(blob);
+      url = URL.createObjectURL(blob);
       u.img.onerror = () => { if (token === u.token) radarFailed(u, uiError('radar.decode')); };
-      u.img.src = u.url;
+      u.img.src = url;
       await u.img.decode();
-      if (token !== u.token) return;
-      u.img.hidden = false; u.key = '';
-      radarTick(tNow());
+      if (token === u.token) {
+        if (u.url) URL.revokeObjectURL(u.url);
+        u.url = url; u.shown = f; u.coming = null;
+        u.img.hidden = false; u.key = '';
+        radarTick(tNow());
+      }
     } catch (e) { if (token === u.token) radarFailed(u, e); }
+    if (url && u.url !== url) URL.revokeObjectURL(url);
   }
   function radarTick(t) {
     const ms = Math.floor(t * 1000 + 0.0005), field = radarClock.value;
@@ -166,7 +175,7 @@ function create(deps) {
         continue;
       }
       const i = lastAtOrBefore(u.frames, ms, field), f = u.frames[i] || null;
-      if (f !== u.shown) showRadar(u, f, i);
+      if (f !== (u.coming || u.shown)) showRadar(u, f, i);
       const key = f ? field + '|' + i + '|' + Math.round((ms - f[field]) / 1000) : '-|' + field + '|' + Math.ceil(((firstScreen(u, ms) ?? ms) - ms) / 1000);
       if (key === u.key) continue;
       const state = () => radarStateHTML(u, u.shown, tNow() * 1000);
@@ -208,7 +217,7 @@ function create(deps) {
       img.alt = ''; img.hidden = true; img.title = tr('radar.enlarge');
       state.tabIndex = -1; // takes the focus after "go to the first screen", whose button the new state replaces
       fig.append(cap, img, state); grid.append(fig);
-      const unit = { member, frames, img, stateId: state.id, shown: undefined, key: '', token: 0, error: null };
+      const unit = { member, frames, img, stateId: state.id, shown: undefined, coming: null, key: '', token: 0, error: null };
       const real = frames.find((f) => !f.placeholder) || frames[0];
       html(cap.id, () => '<b>' + esc(screenLabel(real)) + '</b> <span class="note" title="' + esc(source(real)) + '">' + esc(source(real)) + '</span>'
         + '<button type="button" class="linkbtn radar-save" data-save title="' + esc(VDRI18n.t('ui.savePictureHint')) + '" aria-label="' + esc(VDRI18n.t('ui.savePicture').slice(2)) + '">⤓<span> ' + esc(VDRI18n.t('ui.savePicture').slice(2)) + '</span></button>');
@@ -302,13 +311,13 @@ function create(deps) {
     $('radarDetails').hidden = false;
     $('radarCount').textContent = String(radarUnits.length);
     $('radarCount').title = tr('radar.sourceCount', { count: radarUnits.length });
-    // 幾個畫面時可只看一個。雷達區夠寬時預設全部並排，較窄時看第一個；使用者選過之後照他選的（#78、#160）。
+    // 幾個畫面時可只看一個。一開始放得下幾張（每張至少 300 px 寬）就顯示幾張，雷達與 ECDIS 各先一張；使用者選過之後照他選的（#78、#160、#238）。
     if (radarUnits.length > 1) {
       // While all are shown, clicking a screen shows only it; after that each click adds or removes one (one always stays).
       const every = () => new Set(radarUnits.keys());
       let shown = new Set([0]), chosen = false;
       const keys = /** @type {any[]} */ ([...radarUnits.keys(), 'all']), all = () => shown.size === radarUnits.length;
-      const render = () => { radarUnits.forEach((u, j) => { grid.children[j].hidden = !shown.has(j); }); html('radarTabs', tabs); };
+      const render = () => { radarUnits.forEach((u, j) => { grid.children[j].hidden = !shown.has(j); }); grid.classList.toggle('one', shown.size === 1); html('radarTabs', tabs); };
       const choose = (k) => {
         if (k === 'all') shown = every();
         else if (all()) shown = new Set([k]);
@@ -321,7 +330,17 @@ function create(deps) {
         + esc(k === 'all' ? tr('radar.all') : screenLabel(radarUnits[k].frames.find((f) => !f.placeholder) || radarUnits[k].frames[0])) + '</button>').join('');
       $('radarTabs').onclick = (e) => { const b = e.target.closest('[data-k]'); if (b) { chosen = true; choose(b.dataset.k === 'all' ? 'all' : +b.dataset.k); radarTick(tNow()); } };
       $('radarTabs').hidden = false; render();
-      arrange = (width) => { if (!chosen && width) { shown = width >= 320 * radarUnits.length ? every() : new Set([0]); render(); } };
+      const kinds = radarUnits.map(u => /ECDIS/.test(screenLabel(u.frames.find(f => !f.placeholder) || u.frames[0])));
+      const before = radarUnits.map((_, j) => kinds.slice(0, j).filter(kind => kind === kinds[j]).length);
+      const order = [...radarUnits.keys()].sort((a, b) => before[a] - before[b] || a - b);
+      arrange = () => {
+        const width = grid.clientWidth, height = grid.clientHeight;
+        if (chosen || !width) return;
+        const columns = Math.max(1, Math.floor((width + 8) / 308)), rows = Math.max(1, Math.floor(height / (width / columns * 0.6 + 26)));
+        const fit = order.slice(0, columns * rows);
+        if (fit.length !== shown.size || !fit.every(k => shown.has(k))) { shown = new Set(fit); render(); radarTick(tNow()); }
+      };
+      if (typeof ResizeObserver === 'function') new ResizeObserver(() => arrange()).observe(grid);
     }
   }
   $('radarDetails').ontoggle = () => radarTick(tNow());
@@ -329,7 +348,7 @@ function create(deps) {
     for (const u of radarUnits) u.img.title = tr('radar.enlarge');
     if (radarUnits.length) $('radarCount').title = tr('radar.sourceCount', { count: radarUnits.length });
   }
-  return { tick: radarTick, blob: radarBlob, arrange: (/** @type {number} */ width) => arrange(width), setClock: setRadarClock, clock: radarClock, units: radarUnits, refreshLanguage };
+  return { tick: radarTick, blob: radarBlob, arrange: () => arrange(), setClock: setRadarClock, clock: radarClock, units: radarUnits, refreshLanguage };
 }
 /** Lines no wider than `width`, broken at spaces where there are any. */
 function wrapText(text, width, measure) {

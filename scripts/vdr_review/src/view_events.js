@@ -225,6 +225,7 @@ function create(deps) {
       });
     }
     seqShown = seqOff.size ? rows.filter(r => !seqOff.has(r.group)) : rows;
+    $('seqCsv').disabled = !seqShown.length;
   }
   /** Escaped text with the searched words marked. */
   function marked(text) {
@@ -239,9 +240,9 @@ function create(deps) {
     seqOffset = pageStart(seqOffset, seqShown.length);
     const body = seqShown.slice(seqOffset, seqOffset + PAGE_ROWS).map((r, pos) => { const c = seqCells(r), i = pos + seqOffset;
       return '<tr data-i="' + i + '" class="g-' + r.group + '"><td title="' + esc(tr('seq.origin.' + r.origin) + ' · ' + new Date(r.t).toISOString()) + '">' + timeLink(r.t, clockMs(r.t)) + '</td><td>' + esc(tr(r.group === 'cue' ? 'seq.group.transcript' : 'seq.group.' + r.group))
-        + '</td><td>' + marked(c[0]) + '</td><td>' + marked(c[1]) + '</td><td>' + (c[2] ? marked(c[2]) : '') + (c[3] ? '<b>' + marked(c[3]) + '</b>' : '') + '</td></tr>'; }).join('');
+        + '</td>' + (c[0] && !c[1] ? '<td colspan="2">' + marked(c[0]) : '<td>' + marked(c[0]) + '</td><td>' + marked(c[1])) + '</td><td>' + (c[2] ? marked(c[2]) : '') + (c[3] ? '<b>' + marked(c[3]) + '</b>' : '') + '</td></tr>'; }).join('');
     return (S.extras?.alarmSkipped ? '<p class="warn">' + esc(tr('event.alarmSkipped', { count: S.extras.alarmSkipped })) + '</p>' : '')
-      + '<div class="bar seqbar">' + chips + '<button type="button" id="seqCsv" class="chip ghost"' + (seqShown.length ? '' : ' disabled') + '>' + esc(tr('seq.csv')) + '</button></div>'
+      + '<div class="bar seqbar">' + chips + '</div>'
       + pageControls(seqOffset, seqShown.length)
       + (seqShown.length ? '<div class="seqwrap"><table class="streams digital events"><thead><tr><th>' + [tr('digital.col.time'), tr('seq.col.group'), tr('event.col.item'), tr('event.col.content'), tr('seq.col.change')].map(esc).join('</th><th>')
           + '</th></tr></thead><tbody>' + body + '</tbody></table></div>'
@@ -353,8 +354,8 @@ function create(deps) {
     if (typeof csv === 'function') return csv(VDRProject.yieldTask, true).then(file => download(name, /** @type {Blob} */ (file)));
     download(name, new Blob(['\uFEFF' + csv], { type: 'text/csv' }));
   }
+  $('seqCsv').onclick = () => { clearTimeout(seqTimer); renderSeq(); exportSeq(); };
   $('eventList').onclick = (e) => {
-    if (e.target.closest('#seqCsv')) { clearTimeout(seqTimer); renderSeq(); exportSeq(); return; }
     const step = e.target.closest('[data-step]');
     if (step) {
       seqOffset = pageStart(seqOffset + +step.dataset.step * PAGE_ROWS, seqShown.length);

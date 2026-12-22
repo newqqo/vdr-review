@@ -1375,7 +1375,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     for (const t of seekTicks(DUR, w, T0 + OFS + TZ).times) {
       const x = Math.round(X(t)) + 0.5;
       const label = fmtClock(T0 + OFS + t).slice(0, 5);
-      g.beginPath(); g.moveTo(x, 7); g.lineTo(x, 11); g.stroke(); if (x + 2 + g.measureText(label).width <= w) g.fillText(label, x + 2, h);
+      g.beginPath(); g.moveTo(x, 7); g.lineTo(x, 13); g.stroke(); if (x + 2 + g.measureText(label).width <= w) g.fillText(label, x + 2, h);
     }
     for (const c of cues) {
       const mark = VDRHeard.mark(c);
@@ -1670,7 +1670,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     recordingId: S.identity, bundleEntries, downloadArchive, exportClip, wav: (ch) => CHS[ch], extra, defaultExtra, exportWav, exports: () => exportHistory, forgetLocal: async () => { await VDRLocal.forgetRecording(S.identity); await renderRecent(); }, ofs: () => OFS, legacy, dur: DUR, gaps: (ch) => (CHS[ch] ? CHS[ch].qa.gaps : []), pending: ch => CHS[ch]?.qa.pending_records || 0, envKnown: ch => CHS[ch]?.envKnown, coverage: coverageInfo,
     requestWaveforms, analyse, channelLabels: ch => chLabel(ch),
     shipState, channelDetails: ch => [chPlaces(ch), CHS[ch]?.rate ? tr('channel.rateOnly', { rate: CHS[ch].rate / 1000 }) : ''].filter(Boolean).join(tr('channel.listSep')), onChange: () => { drawSeekmap(); queueSeq(); plot.transcriptChanged(); } });
-  const layout = VDRLayout.init($, width => { radar.arrange(width); radarTick(tNow()); }, () => editor.refreshMedia());
+  const layout = VDRLayout.init($, () => { radar.arrange(); radarTick(tNow()); }, () => editor.refreshMedia());
   // Keep the activity bands and exportable coverage synchronous.
   S.refresh = (ch, changed) => {
     // The status describes only the selected channel. Of the audio data,

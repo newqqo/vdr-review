@@ -156,6 +156,7 @@ const rows={
  'ui.movesList':['找到的時間點','Times found','見つかった時刻','找到的时间点'],
  'ui.noteToggle':['ⓘ 說明','ⓘ About','ⓘ 説明','ⓘ 说明'],
  'ui.shipNow':['播放位置當下的船況','Ship state at the playback position','再生位置の船の状態','播放位置当下的船况'],
+ 'ui.seqCsvHint':['目前列出的事件','The events listed now','現在表示中のイベント','目前列出的事件'],
  'ui.seqSearch':['搜尋，例如 全速 或 MMSI','Search, e.g. full or an MMSI','検索（例：全速、MMSI）','搜索，例如 全速 或 MMSI'],
  'ui.night':['夜間配色','Night colors','夜間配色','夜间配色'],
  'ui.rawCsv':['⤓ CSV','⤓ CSV','⤓ CSV','⤓ CSV'],
