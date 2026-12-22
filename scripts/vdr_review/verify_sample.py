@@ -415,7 +415,7 @@ def check_layouts(page) -> dict:
     return found
 
 
-SECOND_JS = """() => Object.fromEntries([...document.querySelectorAll('.second > *')]
+SECOND_JS = """() => Object.fromEntries([...document.querySelectorAll('.second > :not(.splitter)')]
   .map(e => { const r = e.getBoundingClientRect(); return [e.id, [r.left, r.top, r.right, r.bottom].map(Math.round)]; }))"""
 
 
@@ -438,7 +438,7 @@ def check_second_window(page, t0: int) -> dict:
         press()
     second = opened.value
     second.on("pageerror", lambda error: trouble.append(str(error)))
-    second.wait_for_function("document.querySelectorAll('.second > *').length === 3")
+    second.wait_for_function("document.querySelectorAll('.second > :not(.splitter)').length === 3")
     second.set_viewport_size({"width": 1400, "height": 900})
     assert second.evaluate("document.compatMode") == "CSS1Compat"
     second.wait_for_function("Math.abs(document.getElementById('map').clientWidth - 684) < 4")
@@ -469,6 +469,25 @@ def check_second_window(page, t0: int) -> dict:
     second.mouse.up()
     page.wait_for_function("([x, y]) => { const p = __vdrReview.map.latLngToContainerPoint(window.dragFrom); return Math.abs(p.x - x - 80) < 4 && Math.abs(p.y - y - 40) < 4; }", arg=start)
     second.locator("#follow").check()
+    # The dividers there: a drag, even sizes again, and the lock (#192).
+    split = second.locator(".second > .splitter[aria-orientation=vertical]")
+    bar = split.bounding_box()
+    second.mouse.move(bar["x"] + 5, bar["y"] + 100)
+    second.mouse.down()
+    second.mouse.move(bar["x"] - 195, bar["y"] + 120, steps=5)
+    second.mouse.up()
+    dragged = second.evaluate(SECOND_JS)
+    assert abs(dragged["mapPanel"][2] - boxes["mapPanel"][2] + 200) <= 2 and dragged["conningDetails"] == boxes["conningDetails"], (boxes, dragged)
+    split.press("ArrowLeft")
+    assert 8 <= dragged["mapPanel"][2] - second.evaluate(SECOND_JS)["mapPanel"][2] <= 40
+    split.dblclick()
+    assert second.evaluate(SECOND_JS) == boxes
+    page.locator("#layoutMenu > summary").click()
+    page.locator("#layoutLock").click()
+    assert split.get_attribute("aria-disabled") == "true"
+    page.locator("#layoutMenu > summary").click()
+    page.locator("#layoutLock").click()
+    assert split.get_attribute("aria-disabled") is None
     # An enlarged picture opens in the window it was pressed in.
     second.locator("#radarDetails img:visible").first.click()
     second.locator("#radarDialog").wait_for()
@@ -494,7 +513,7 @@ def check_second_window(page, t0: int) -> dict:
     with page.expect_popup() as opened:
         press()
     again = opened.value
-    again.wait_for_function("document.querySelectorAll('.second > *').length === 2")
+    again.wait_for_function("document.querySelectorAll('.second > :not(.splitter)').length === 2")
     with again.expect_event("close"):
         press()
     assert back_in_place(page.evaluate(AREAS_JS))
