@@ -1050,9 +1050,10 @@ $('loadbtn').onclick = async () => {
     const steering = veeConfig?.steering || null;
     S.conning = await VDR.conningSeries(recs, pause, checks, steering); S.raw = await VDR.sourceIndex(recs, pause);
     if (nav.otherHeadings.length) S.conning.values.instrumentHeading = [...(S.conning.values.instrumentHeading || []), ...nav.otherHeadings];
-    // 類比輸入與 HLD-B 的接點；舵角、舵令、轉速只在錄音沒有標準句子時，才拿換算後的輸入補上。
+    // 類比輸入與 HLD-B、Danelec 的接點；舵角、舵令、轉速只在錄音沒有標準句子時，才拿換算後的輸入補上。
     S.inputs = extras ? { analog: VDRInputs.voltages(extras.analog, S.cls.furuno.analog_configs) }
-      : S.cls.hldb?.config ? await VDRInputs.transducers(recs, S.cls.hldb.config.sensors, VDR.checksumOk, pause) : null;
+      : S.cls.hldb?.config ? await VDRInputs.transducers(recs, S.cls.hldb.config.sensors, VDR.checksumOk, pause)
+        : veeConfig?.contacts ? await VDRInputs.points(recs, veeConfig.contacts, VDR.checksumOk, pause) : null;
     if (S.inputs) VDRInputs.fill(S.conning.values, S.inputs.analog);
     // 資料流清單：實際收到的句子（只統計），FURUNO 另讀第一個區塊的設定列出各輸入。設定讀不出來只在清單註明，不影響核聽；雜湊不符照樣停止。
     // With ROR sentences in the recording the scaled input is not used, so it is not listed as used either.
@@ -1066,6 +1067,7 @@ $('loadbtn').onclick = async () => {
       catch (e) { if (e.i18nKey === 'core.stream.hashMismatch') throw e; S.streams.configError = e; }
     } else if (S.cls.veeSettings?.length) {
       S.streams.config = veeConfig; S.streams.configError = veeConfigError;
+      for (const o of S.streams.nmea) if (S.inputs?.ports.has(o.port)) o.uses.push('inputs');
     } else if (S.cls.hldb) {
       // HLD-B：設定檔 [Serials] 的串口名稱（S1… ＝ Log 的序列埠 1…），以及 [Channel-N] 的感測器表。
       const c = S.cls.hldb.config;

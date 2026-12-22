@@ -419,6 +419,30 @@ def steering_layout(change="") -> str:
     return "<TAB>" + orders.get(change, order() * 2) + pumps + speeds + "</TAB>"
 
 
+def contact_layout(change="") -> str:
+    """The display items that name contacts in $PDAND sentences. Groups, inputs and names are made up. `change` breaks one thing."""
+    def item(name, group, bit, words=("OPEN", "SHUT"), channel=200, first=0, second=None, other=None, label="Label__Name", kind="Serial"):
+        script = f'Search for "PDAND"\r\n\r\nIf #2 <> "{group}"\r\n\tBreak\r\nEndif\r\n\r\n'
+        for state, place in ((first, bit), (1 - first if second is None else second, other or bit)):
+            script += f'If Bit(#5, {place}) = {state}\t// test\r\n\tPrint "{words[state]}"\r\n\tValue {state}\r\n\tStop\r\nEndif\r\n'
+        properties = {label: name, "Source_Type": kind, "Serial__Channel": channel, "DecoderScript": script}
+        rows = [f'<PROPERTY name="{k.replace("__", ".").replace("_", " ")}">{html.escape(str(v))}</PROPERTY>' for k, v in properties.items()]
+        return f'<SUBITEM number="1">{rows[0]}<DATASOURCE type="PRIMARY">{rows[1]}{rows[2]}<NMEA-DECODER>{rows[3]}</NMEA-DECODER></DATASOURCE></SUBITEM>'
+
+    items = [item("TEST DOOR", "0A", 2), item("TEST DOOR", "0A", 2), item("TEST ORDER", "0A", 23, ("ON", "OFF"), first=1), item("TEST PUMP", "0B", 14, ("STOP", "RUN"), label="Label"),
+             item("TEST PUMP", "0B", 3, ("STOP", "RUN"), channel=17),
+             # Not used: two bits in one script, one state twice, another kind of source, one contact with two names.
+             item("TWO BITS", "0A", 5, other=6), item("ONE STATE", "0A", 7, second=0), item("NOT SERIAL", "0A", 8, kind="None"), item("FIRST NAME", "0A", 9), item("SECOND NAME", "0A", 9)]
+    if change == "renamed":
+        items[0] = items[1] = item("OTHER DOOR", "0A", 2)
+    return "<TAB>" + "".join(items) + "</TAB>"
+
+
+def contact_sentence(group, *closed, count=24) -> bytes:
+    """$PDAND with these contacts at 1; contact 1 is the lowest bit."""
+    return sentence(f"PDAND,{group},,{count},{sum(1 << n - 1 for n in closed):0{count // 4}X}")
+
+
 def sector_period(made, k=0, fault="", *, display=False, serial=b"", network=()):
     """Independent writer for the sector directory and nested record types. `serial` is added to input 17 (at 0.8 s) and each
     `network` line goes to network input 200 (at 1.4 s)."""
@@ -522,8 +546,9 @@ def sector_period(made, k=0, fault="", *, display=False, serial=b"", network=())
     return bytes(buf[:-1] if fault == "cut" else buf)
 
 
-def sector_file(periods, fault="", layout=""):
-    """Two independent tables. Deliberately put the settings at arbitrary sector offsets."""
+def sector_file(periods, fault="", layout="", long_term=False):
+    """Two independent tables. Deliberately put the settings at arbitrary sector offsets. `long_term` puts them before the
+    periods and the index last, as in a file from the long-term medium."""
     def separator(marker):
         return _crc_word(bytearray(_words(0) + _words(marker) * 127), 0)
 
@@ -539,15 +564,15 @@ def sector_file(periods, fault="", layout=""):
     table = bytearray((capacity // 8 + 1) * 512)
     table[4:8] = _words(0x300)
     table[48:52] = _words(len(periods))
-    table[60:64] = _words(capacity)
+    table[60:64] = _words(len(periods) if long_term else capacity)
     table[68:72] = _words(0x5AFCEF00)
     pos = 0
     for i, p in enumerate(periods):
         o = (1 + i // 8) * 512 + 32 + (i % 8) * 60
-        table[o:o+24] = p[12:16] + _words(pos, len(p)) + p[80:84] + p[92:96] + p[128:132]
+        table[o:o+24] = p[12:16] + _words(pos, len(p) // 512 if long_term else len(p)) + p[80:84] + p[92:96] + p[128:132]
         table[o+24:o+40] = _words(2048, 1024, 1024, 2048)
         table[o+44:o+52] = p[24:32]
-        table[o+56:o+60] = p[480:484]
+        table[o+56:o+60] = _words(7) if long_term else p[480:484]
         pos += len(p) // 512
     if fault == "row":
         table[512 + 36] ^= 1
@@ -611,6 +636,13 @@ def sector_file(periods, fault="", layout=""):
         blob = gzip.compress(bytes(5 * 1024 * 1024), mtime=0)
     cfg = separator(0x5AFCB900) + bytes(512) + ini + metadata(0x4AFCFF00, dummy.encode(), True) + metadata(0x4AFCF000, blob)
     footer = bytearray(512)
+    if long_term:
+        start = len(cfg) + 512
+        other = separator(0x5AFCC004) + _crc_word(bytearray(_words(0, 512, 0x5AFCC008, 2, len(dummy)) + bytes(492)), 0) + dummy.encode() + bytes(482)
+        index = start + len(body) + len(other)
+        footer[4:12] = _words(512, 0x5AFCBB10)
+        footer[24:72] = struct.pack("<6Q", 0, len(cfg), index + (512 if fault == "bounds" else 0), len(table), start, len(body))
+        return cfg + head + body + other + table + _crc_word(footer, 0)
     footer[4:12] = _words(512, 0x5AFCBB00)
     footer[24:72] = struct.pack("<6Q", 512 + len(body) + len(table), len(cfg), 512 + len(body), len(table), 512, len(body))
     extra = bytearray(512)

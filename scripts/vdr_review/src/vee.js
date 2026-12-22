@@ -55,7 +55,7 @@ const MAX_SECTION = 8 * 1024 * 1024, MAX_IMAGE = 32 * 1024 * 1024, MAX_META = 40
 // 畫面時間（標記的 Time）離 VDR 收到時間超過這麼多就不用，改以收到時間顯示。
 const MAX_SCREEN_GAP_MS = 60000;
 // 舊索引可能在不同輸入交錯時誤判 NMEA 損壞，必須重建。
-const INDEX_FORMAT = 8;
+const INDEX_FORMAT = 9;
 // 不讀的已知區塊：標記的第 0、1、4、5 個位元組（第 2、3 與 6、7 個是 FC 4A）。END_MARK 是 5F 區塊（時段最後一段）的結尾。
 const BLOCK_MARKS = [[0x3f, 0x06, 0x30, 0x07], [0x7f, 0x01, 0x70, 0x01], [0x5f, 0x01, 0x50, 0x01]], END_MARK = [0xef, 0x01, 0xe0, 0x01];
 // 已知區塊從標記起最多算這麼多非 0 內容（實例最大約 13 KB），超出的算認不得。一段資料遇到連續這麼多個 0 就算結束（實例區塊內最長約 2 KB）。
@@ -479,11 +479,11 @@ function validKnown(v, size) {
   const hasDigest = s => typeof s.sha256 === 'string' && HEX64.test(s.sha256);
   if (!Object.hasOwn(x, 'trailer') || x.markers.length !== 2 || !x.markers.every(count)) return false;
   if (x.trailer !== null) {
-    const { files, info } = x.trailer || {}, last = x.periods[x.periods.length - 1]?.layout?.end;
+    const { files, info } = x.trailer || {}, first = x.periods[0]?.at, last = x.periods[x.periods.length - 1]?.layout?.end;
     if (!info || !['index_entries', 'disagreements', 'crc_checked', 'crc_failed', 'errors'].every(k => count(info[k])) ||
         info.crc_failed > info.crc_checked || info.disagreements > info.index_entries ||
         !files || Array.isArray(files) || typeof files !== 'object' || !Object.entries(files).every(([kind, s]) =>
-          ['recorder', 'explorer'].includes(kind) && s && span(s.at, s.end) && s.at >= last && s.at % Dir.SECTOR === 0 &&
+          ['recorder', 'explorer'].includes(kind) && s && span(s.at, s.end) && (s.at >= last || s.end <= first) && s.at % Dir.SECTOR === 0 &&
           s.end <= size - Dir.SECTOR && s.end - s.at <= MAX_SECTION && s.end - s.at > Dir.SECTOR && hasDigest(s))) return false;
     const { recorder, explorer } = files;
     if (recorder && explorer && recorder.at < explorer.end && explorer.at < recorder.end) return false;

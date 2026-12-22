@@ -241,7 +241,7 @@ Sound activity on each channel. Click a channel to switch to it; click the wavef
 
 ![The "Events" tab](https://newqqo.github.io/vdr-review/manual/events.en.png)
 
-- Lists transcript lines, telegraph and steering, alerts, the VDR event log, doors, messages, digital inputs and notes in time order. Click a time to go there. You can filter by type and export a CSV. 500 rows per page.
+- Lists transcript lines, telegraph and steering, alerts, the VDR event log, doors, messages, [digital inputs](#inputs) and notes in time order. Click a time to go there. You can filter by type and export a CSV. 500 rows per page.
 - The search looks at the item, content and change in the table and ignores case and character width. Words separated by spaces must all be present. The numbers beside the types count the matching rows, and the exported CSV holds only what is listed.
 - Telegraph and steering mode rows are changes of state. Alerts (ALR, ALF, ALA, FIR, WAT) and doors (DOR) are listed when their state changes, and when first seen if already active. Alert lists (ALC) are listed when their contents change. General events (EVE) and text messages (TXT) are listed as sent, and repeats within 60 seconds are merged into one row. AIS safety messages (types 12 and 14) are listed with the sender's MMSI and the text, and with the addressee when there is one. If an event sentence carries an item number and name (such as `001_…`), they are listed too.
 - Times are when the VDR received them. The JCY-1900 event log also gives the original code.
@@ -294,7 +294,11 @@ Sound activity on each channel. Click a channel to switch to it; click the wavef
 
 ### Inputs
 
-The analog and digital inputs recorded by FURUNO and HLD-B: the value or state at the playback position, and every on/off change in the range. Names and scales come from the settings in the recording; an input without a scale shows only its raw value. Angles are marked only + or −, because the sign was set on board and plus is not always starboard.
+The inputs recorded by FURUNO, HLD-B and Danelec `.vee`: the value or state at the playback position, and every on/off change in the range. Danelec has contacts only. Names and scales come from the settings in the recording; an input without a scale shows only its raw value. Angles are marked only + or −, because the sign was set on board and plus is not always starboard.
+
+- Inputs that changed in the range come first. Click a number under "Changes" to list only the changes of that input below, and "All" to go back.
+- Contacts that change very often, such as the port and starboard orders to a steering gear pump, are not listed under "[Events](#events)". The panel says how many there are and how often they changed; click the number to see them. The limit is 20 changes or more, with less than 3 minutes between them on average.
+- The names and state texts of Danelec contacts were typed in by whoever set up the playback layout, and they can be wired wrongly or the wrong way round. A fault contact that reads "Activated" throughout, for example, more likely has its texts swapped than a real fault; compare it with other data. Contacts with the same name are followed by their group and number, such as "[1F-5]".
 
 If the recording has no rudder, order or speed sentences, "Conning" and the curves use the matching input here and name it.
 

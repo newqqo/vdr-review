@@ -135,6 +135,9 @@ const u64 = (b, o) => u32(b, o) + u32(b, o + 4) * 4294967296;
 const checkFirst = b => b.length >= 4 && project().crc32(b.subarray(4)) === u32(b, 0);
 const get = async (file, at, n) => new Uint8Array(await file.slice(at, at + n).arrayBuffer());
 const MAX_TABLE = 8 * 1024 * 1024;
+// Two kinds of file, told apart by the footer. A download holds the periods, the index and the settings in this order.
+// A file from the long-term medium holds the settings first, then the periods, a directory of other records and the index.
+const DOWNLOAD = 0x5afcbb00, LONG_TERM = 0x5afcbb10;
 const SETTINGS = new Map([[tag(0xf100), 'recorder'], [tag(0xf000), 'explorer']]);
 function checked(info, ok) {
   info.crc_checked++;
@@ -143,13 +146,15 @@ function checked(info, ok) {
 }
 
 // Independent cross-check only. No offsets taken from the table itself are
-// followed. There are eight 60-byte entries per sector after a 32-byte header.
-function checkTable(b, periods, start, info) {
+// followed. There are eight 60-byte entries per sector after a 32-byte header. In a
+// long-term file the header repeats the number of entries instead of the room for them,
+// an entry gives the size in sectors, and its last word is not the one of the period.
+function checkTable(b, periods, start, info, long) {
   for (let o = 0; o < b.length; o += SECTOR) {
     checked(info, checkFirst(b.subarray(o, o + SECTOR)));
   }
   const count = u32(b, 48), capacity = (b.length / SECTOR - 1) * 8;
-  if (u32(b, 68) !== 0x5afcef00 || u32(b, 60) !== capacity || count > capacity || count !== periods.length) {
+  if (u32(b, 68) !== 0x5afcef00 || u32(b, 60) !== (long ? count : capacity) || count > capacity || count !== periods.length) {
     info.errors++; return;
   }
   info.index_entries = count;
@@ -157,9 +162,9 @@ function checkTable(b, periods, start, info) {
     const o = SECTOR * (1 + Math.floor(i / 8)) + 32 + (i % 8) * 60;
     const p = periods[i], d = p.dir;
     if (!d?.blocks || u32(b, o) !== d.sequence || u32(b, o + 4) * SECTOR + start !== p.at ||
-        u32(b, o + 8) !== d.size || u32(b, o + 12) !== d.blocks[0].length ||
+        u32(b, o + 8) * (long ? SECTOR : 1) !== d.size || u32(b, o + 12) !== d.blocks[0].length ||
         u32(b, o + 16) !== d.blocks[2].length || u32(b, o + 20) !== d.blocks[1].length ||
-        u32(b, o + 44) * 1000 + u32(b, o + 48) / 1000 !== p.t || u32(b, o + 56) !== d.indexWord) info.disagreements++;
+        u32(b, o + 44) * 1000 + u32(b, o + 48) / 1000 !== p.t || !long && u32(b, o + 56) !== d.indexWord) info.disagreements++;
   }
 }
 
@@ -191,29 +196,32 @@ async function settings(b, base, hash, trailer) {
 async function readTrailer(file, size, periods, hash) {
   if (size < SECTOR * 2 || size % SECTOR || !periods.some(p => p.layout)) return null;
   const f = await get(file, size - SECTOR, SECTOR);
-  if (u32(f, 8) !== 0x5afcbb00) return null;
+  const long = u32(f, 8) === LONG_TERM;
+  if (!long && u32(f, 8) !== DOWNLOAD) return null;
   const info = { index_entries: 0, disagreements: 0, crc_checked: 0, crc_failed: 0, errors: 0 };
   const trailer = { info, files: {} };
   if (!checked(info, f.length === SECTOR && checkFirst(f))) return trailer;
   const cfg = u64(f, 24), length = u64(f, 32), index = u64(f, 40), table = u64(f, 48);
-  const start = u64(f, 56), bytes = u64(f, 64);
-  if (u32(f, 4) !== SECTOR || ![start, bytes, index, table, cfg, length].every(x => Number.isSafeInteger(x) && x > 0 && x % SECTOR === 0)
-      || start !== periods[0].at || start + bytes !== index || index !== periods[periods.length - 1].layout?.end
-      || table > MAX_TABLE || index + table !== cfg || length > MAX_TABLE || cfg + length > size - SECTOR) {
+  const start = u64(f, 56), bytes = u64(f, 64), end = start + bytes;
+  if (u32(f, 4) !== SECTOR || ![start, bytes, index, table, cfg, length].every(x => Number.isSafeInteger(x) && x >= 0 && x % SECTOR === 0)
+      || !bytes || !table || !length || table > MAX_TABLE || length > MAX_TABLE
+      || start !== periods[0].at || end !== periods[periods.length - 1].layout?.end
+      || !(long ? cfg === 0 && start === length + SECTOR && end < index && index + table === size - SECTOR
+        : start > 0 && end === index && index + table === cfg && cfg + length <= size - SECTOR)) {
     info.errors++; return trailer;
   }
-  const preamble = await get(file, 0, SECTOR);
+  const preamble = await get(file, long ? length : 0, SECTOR);
   checked(info, checkFirst(preamble));
   if (u32(preamble, 4) !== 0x5afcbc00) info.errors++;
   const entries = await get(file, index, table);
-  if (entries.length === table) checkTable(entries, periods, start, info);
+  if (entries.length === table) checkTable(entries, periods, start, info, long);
   else info.errors++;
   const config = await get(file, cfg, length);
   if (config.length === length) await settings(config, cfg, hash, trailer);
   else info.errors++;
   // Optional last directory. Only the single-entry form was observed.
   const after = cfg + length;
-  if (size - after === 4 * SECTOR) {
+  if (!long && size - after === 4 * SECTOR) {
     const suffix = await get(file, after, 3 * SECTOR);
     const entry = suffix.subarray(SECTOR, 2 * SECTOR);
     checked(info, checkFirst(suffix.subarray(0, SECTOR)));
@@ -354,19 +362,28 @@ const REGISTER_SCRIPT = /^Search for "MTMRDRM" If #3 1:1 <> "A" Break Endif If M
 const RUDDER_LABELS = { rudder: /^(?:RUDDER )?RESPON(?:DS?|SE)$/i, order: /^(?:RUDDER )?ORDER(?: [\x20-\x7e]{1,40})?$/i };
 const PUMP_STATES = { 'STOP/RUN': 'run', 'STOP/PORT': 'toPort', 'STOP/STBD': 'toStbd', 'NORMAL/ABNORMAL': 'alarm' };
 const ENTITIES = { quot: '"', lt: '<', gt: '>', amp: '&' };
-function steeringLayout(xml) {
-  const orders = new Set(), pumps = new Map(), speeds = new Map(), registers = new Map();
+// The items of a layout that name one of these sentences: each with its label and first data source.
+function* layoutItems(xml, words) {
   for (let at = xml.indexOf('<SUBITEM'), next; at >= 0; at = next) {
     next = xml.indexOf('<SUBITEM', at + 8);
     const end = xml.indexOf('</DATASOURCE>', at);
     if (end < 0 || (next >= 0 && end > next)) continue;
     const item = xml.slice(at, end); // the label and the first data source
-    if (!/PDANA|PRMS|XDR|MTMRDRM/.test(item)) continue;
+    if (!words.test(item)) continue;
     // A property that is missing or given twice counts as not given.
     const get = name => {
       const found = [...item.matchAll(new RegExp('<PROPERTY name="' + name.replace(/\./g, '\\.') + '">([^<]*)</PROPERTY>', 'g'))];
       return found.length === 1 ? found[0][1].replace(/&(quot|lt|gt|amp);/g, (_, k) => ENTITIES[k]).trim() : '';
     };
+    yield { at, get };
+  }
+}
+// A script on one line. Some have remarks after the code as well as on lines of their own.
+const plainScript = (source, remarks) => source.split(/\r?\n/).map(l => (remarks ? l.replace(/\/\/.*$/, '') : l).trim()).filter(l => l && !l.startsWith('//')).join(' ').replace(/\s+/g, ' ');
+const serialPort = input => Number.isInteger(input) && input >= 0 && input <= 255 ? (input < 200 ? 'c' : 'd') + input : ''; // network inputs are numbered from 200
+function steeringLayout(xml) {
+  const orders = new Set(), pumps = new Map(), speeds = new Map(), registers = new Map();
+  for (const { at, get } of layoutItems(xml, /PDANA|PRMS|XDR|MTMRDRM/)) {
     const number = name => /^-?\d{1,9}(?:\.\d{1,9})?$/.test(get(name)) ? Number(get(name)) : NaN;
     const twoPoints = () => {
       const scale = [1, 2].map(n => 'Data.CalibrationPoint' + n)
@@ -374,11 +391,9 @@ function steeringLayout(xml) {
       return get('Data.UseCalibration') === 'True' && get('Data.CalibrationMethod') === 'TWO-POINT' &&
         scale.flat().every(Number.isFinite) && scale[0][0] !== scale[1][0] && scale[0][1] !== scale[1][1] ? scale : null;
     };
-    const source = get('DecoderScript'), modbus = source.includes('MTMRDRM'); // these scripts also have remarks after the code
-    const script = source.split(/\r?\n/).map(l => (modbus ? l.replace(/\/\/.*$/, '') : l).trim()).filter(l => l && !l.startsWith('//')).join(' ').replace(/\s+/g, ' ');
-    const input = number('Serial.Channel'), label = get('Label') || get('Label.Name');
-    if (get('Source Type') !== 'Serial' || !Number.isInteger(input) || input < 0 || input > 255) continue;
-    const port = (input < 200 ? 'c' : 'd') + input; // network inputs are numbered from 200
+    const source = get('DecoderScript'), modbus = source.includes('MTMRDRM'), script = plainScript(source, modbus);
+    const port = serialPort(number('Serial.Channel')), label = get('Label') || get('Label.Name');
+    if (get('Source Type') !== 'Serial' || !port) continue;
     const pump = PUMP_SCRIPT.exec(script);
     if (pump) {
       const id = pump[1].toUpperCase(), field = +pump[2], state = PUMP_STATES[(pump[3] + '/' + pump[4]).toUpperCase()];
@@ -419,8 +434,26 @@ function steeringLayout(xml) {
     ...(named.length ? { speeds: named } : {}), ...(held.length ? { registers: held } : {}) } : null;
 }
 
-// Passive reading only: no DOM, external references or scripts. Apart from the steering and
-// engine speed items above, no Explorer property is used to interpret the evidence.
+// Contacts sent as $PDAND. Only the layout says what each contact is and what its two states mean. The same rules apply:
+// one exact form of script, and two different readings of one contact leave it unread.
+const CONTACT_SCRIPT = /^Search for "PDAND" If #2 <> "([0-9A-F]{2})" (?:Break|Stop) Endif If Bit ?\(#5, ?(\d{1,2})\) = ([01]) Print "([^"]{1,40})" Value [01] Stop Endif If Bit ?\(#5, ?\2\) = ([01]) Print "([^"]{1,40})" Value [01] Stop Endif$/i;
+function contactLayout(xml) {
+  const found = new Map();
+  for (const { get } of layoutItems(xml, /PDAND/)) {
+    const script = CONTACT_SCRIPT.exec(plainScript(get('DecoderScript'), true)), name = get('Label') || get('Label.Name');
+    const port = /^\d{1,3}$/.test(get('Serial.Channel')) ? serialPort(+get('Serial.Channel')) : '';
+    if (!script || !port || get('Source Type') !== 'Serial' || script[3] === script[5]) continue;
+    const group = script[1].toUpperCase(), bit = +script[2], words = { [script[3]]: script[4].trim(), [script[5]]: script[6].trim() };
+    if (![name, words[0], words[1]].every(text => /^[\x20-\x7e]{1,40}$/.test(text))) continue;
+    const id = [port, group, String(bit).padStart(2, '0')].join('|'), contact = JSON.stringify({ port, group, bit, name, off: words[0], on: words[1] });
+    found.set(id, found.has(id) && found.get(id) !== contact ? '' : contact);
+  }
+  const contacts = [...found].filter(([, contact]) => contact).sort((a, b) => a[0] < b[0] ? -1 : 1).map(([, contact]) => JSON.parse(contact));
+  return contacts.length ? contacts : null;
+}
+
+// Passive reading only: no DOM, external references or scripts. Apart from the steering, engine
+// speed and contact items above, no Explorer property is used to interpret the evidence.
 async function explorerXml(bytes) {
   if (bytes[0] !== 31 || bytes[1] !== 139 || bytes[2] !== 8 || typeof DecompressionStream !== 'function') return null;
   const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip')).getReader();
@@ -458,7 +491,7 @@ function nameChannels(channelInfo, audio) {
 }
 
 async function inventory(files, verifiedBytes) {
-  const out = { nmea: [], audio: [], image: [], explorer: null, steering: null, errors: 0 }, layouts = new Set();
+  const out = { nmea: [], audio: [], image: [], explorer: null, steering: null, contacts: null, errors: 0 }, layouts = new Set(), contacts = new Set();
   for (const f of files) {
     const b = await verifiedBytes(f);
     const data = b.subarray(SECTOR);
@@ -471,10 +504,12 @@ async function inventory(files, verifiedBytes) {
       out.explorer = xml && explorerCounts(xml);
       if (!xml) out.errors++;
       layouts.add(JSON.stringify(xml && steeringLayout(xml)));
+      contacts.add(JSON.stringify(xml && contactLayout(xml)));
     }
   }
   // Several files loaded together must agree, because one scale is applied to all of them.
   if (layouts.size === 1) out.steering = JSON.parse([...layouts][0]);
+  if (contacts.size === 1) out.contacts = JSON.parse([...contacts][0]);
   return out;
 }
 

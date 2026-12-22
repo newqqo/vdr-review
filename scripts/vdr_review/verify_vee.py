@@ -7,7 +7,8 @@ continuous MPEG Layer III stream decoded by FFmpeg's float decoder and compared,
 the positions the layout gives each period; the period after the damaged one starts cold and only its first 8 frames
 may differ), navigation from the NMEA records, the clock check (sentences 0.4 s ahead of the VDR time, then a 1 s VDR
 clock correction listed as a step), the screens shown at the playback position, a whole-channel export receipt, and
-that choosing the folder again reuses the kept index. Browser audio is muted; outgoing requests other than map tiles
+that choosing the folder again reuses the kept index. A second file, arranged as on the long-term medium, has contacts named
+by its layout: their states and changes, and one that changes all the time and is therefore no event. Browser audio is muted; outgoing requests other than map tiles
 fail the check.
 """
 from __future__ import annotations
@@ -23,7 +24,7 @@ import sys
 import zipfile
 
 import vee_fixture as VX
-from verify_furuno import emit, finish_load, radar_ready, seek, wait_until
+from verify_furuno import emit, finish_load, radar_ready, seek, tab_count, wait_until
 from verify_longform import BROWSERS, ROOT, assert_bounded, assert_map_only_network, diagnostic, open_page, reveal_control
 
 COMPARE_JS = """async ({plan}) => {
@@ -189,6 +190,42 @@ def synthetic(browser, html: Path, out: Path) -> dict:
     return result
 
 
+def contacts(browser, html: Path, out: Path) -> dict:
+    folder = out / "fixture_vee_long"
+    folder.mkdir(parents=True, exist_ok=True)
+    made = VX.make_export(out)
+    on, off = VX.contact_sentence("0A", 2, 23), VX.contact_sentence("0A", 2)
+    # The door shuts after 60 s; the order changes three times in every period.
+    periods = [VX.sector_period(made, k, network=[on, off, on, off] if k >= 4 else [VX.contact_sentence("0A", 23), VX.contact_sentence("0A")] * 2) for k in range(10)]
+    (folder / "long.vee").write_bytes(VX.sector_file(periods, layout=VX.contact_layout(), long_term=True))
+    context, page, evidence = open_page(browser, html, True)
+    try:
+        page.locator("#fdir").set_input_files(str(folder))
+        finish_load(page)
+        t0 = int(VX.T0.timestamp() * 1000)
+        page.locator("#digitalDetails").evaluate("n => { n.open = true; }")
+        seek(page, t0 + 30000)
+        page.wait_for_function("document.querySelector('#digitalNow')?.innerText.includes('OPEN')", timeout=30000)
+        now = page.locator("#digitalNow tr").all_inner_texts()
+        assert len(now) == 2 and now[0].startswith("TEST DOOR\tOPEN") and now[1].startswith("TEST ORDER"), now
+        seek(page, t0 + 70000)
+        page.wait_for_function("document.querySelector('#digitalNow').innerText.includes('SHUT')", timeout=30000)
+        assert tab_count(page, "digitalCount") == ("1", "（1 次）"), tab_count(page, "digitalCount")
+        rows = page.locator("#digitalList table.changes tbody tr")
+        assert "OPEN → SHUT" in rows.first.inner_text() and rows.count() == 1
+        assert "其中 1 個變化頻繁" in page.locator("#digitalList").inner_text()
+        page.locator("#digitalNow [data-only]").nth(1).click()
+        often = rows.count()
+        assert often >= 20 and all("TEST ORDER" in x for x in rows.all_inner_texts()), often
+        page.locator("#digitalList .changes-of [data-only]").click()
+        assert rows.count() == 1
+        assert not evidence["page_errors"] and not evidence["console_errors"], evidence
+        assert_map_only_network(evidence)
+        return {"ok": True, "often": often}
+    finally:
+        context.close()
+
+
 def main() -> int:
     sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description=__doc__)
@@ -202,7 +239,7 @@ def main() -> int:
         browser = playwright.chromium.launch(executable_path=BROWSERS[args.browser], headless=True,
                                              args=["--mute-audio"], timeout=30000)
         try:
-            result = {"synthetic": synthetic(browser, args.html, args.out)}
+            result = {"synthetic": synthetic(browser, args.html, args.out), "contacts": contacts(browser, args.html, args.out)}
         finally:
             browser.close()
     emit("done", **result)

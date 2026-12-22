@@ -208,12 +208,12 @@ def verify_corrected_window(page, t0: int) -> dict:
     page.locator("#toolDock [data-tab=raw]").click()
     assert page.locator("#digitalDetails .tool-window").is_visible() and page.locator("#rawDetails .tool-window").is_visible()
     seek(page, t0 + 65000)
-    assert page.locator("#digitalNow button").count() == 2
+    assert page.locator("#digitalNow button.etime").count() == 2
     assert page.locator("#rawBody button.etime").count() > 0
     correct(70)
     # The two changes are now outside the window, even though no new state arrived.
     assert tab_count(page, "digitalCount") == ("0", "（0 次）")
-    buttons = page.locator("#digitalNow button").count()
+    buttons = page.locator("#digitalNow button.etime").count()
     rejected = jump("23:59:50")  # Corrected window spans two dates; a date is required.
     correct(120)
     accepted = jump("00:00:32")  # The whole window now belongs to the next day.
@@ -352,13 +352,14 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         page.wait_for_timeout(800)
         assert page.locator("#digitalList tr.cur").get_attribute("data-i") == "3", "highlight moved off the clicked change"
         assert abs(page.evaluate("(__vdrReview.W0 + __vdrReview.player.currentTime * 1000)") - (t0 + 64000)) < 2, "jump to the change"
-        # Every input's state at the playback position, including the one that never changed (its last change was a day
+        # Every input's state at the playback position. The one that never changed is last (its last change was a day
         # before the recording, so it shows a date and no jump button).
         page.wait_for_function("document.querySelector('#digitalNow').innerText.includes('Alarm')", timeout=30000)
-        now_rows, now_buttons = page.locator("#digitalNow tr").all_inner_texts(), page.locator("#digitalNow tr").evaluate_all("rows => rows.map(r => r.querySelectorAll('button').length)")
+        now_rows, now_buttons = page.locator("#digitalNow tr").all_inner_texts(), page.locator("#digitalNow tr").evaluate_all("rows => rows.map(r => r.querySelectorAll('button.etime').length)")
         assert len(now_rows) == 3 and "Synthetic fire zone 1" in now_rows[0] and "\tOpened\t" in now_rows[0], now_rows
-        assert "Synthetic fire zone 2" in now_rows[1] and "\tClosed\t" in now_rows[1] and now_buttons == [1, 0, 1], (now_rows, now_buttons)
-        assert "Synthetic bilge" in now_rows[2] and "\tAlarm\t" in now_rows[2], now_rows
+        assert "Synthetic fire zone 2" in now_rows[2] and "\tClosed\t" in now_rows[2] and now_buttons == [1, 1, 0], (now_rows, now_buttons)
+        assert "Synthetic bilge" in now_rows[1] and "\tAlarm\t" in now_rows[1], now_rows
+        assert page.locator("#digitalNow [data-only]").all_inner_texts() == ["3", "1"], "changes of each input"
         result["digital_rows"] = len(rows)
         page.locator("#workbench").screenshot(path=str(out / "synthetic-radar-digital.png"))
         # Conning data follows playback: 20 s in, manual steering and half ahead answered; 50 s in, autopilot and full ahead.

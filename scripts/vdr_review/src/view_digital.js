@@ -1,6 +1,6 @@
 // @ts-check
-// 數位與類比輸入（FURUNO sporadic、HLD-B 的 $VRXDR）：目前各輸入的狀態與數值、載入時段內的每次開關變化，名稱、狀態文字與換算取自錄音內的設定。
-// Digital and analog inputs recorded by FURUNO and HLD-B VDRs: state and value now, and every on/off change in the review window.
+// 數位與類比輸入（FURUNO sporadic、HLD-B 的 $VRXDR、Danelec 的 $PDAND）：目前各輸入的狀態與數值、載入時段內的每次開關變化，名稱、狀態文字與換算取自錄音內的設定。
+// Digital and analog inputs recorded by FURUNO, HLD-B and Danelec VDRs: state and value now, and every on/off change in the review window.
 const VDRDigitalView = (() => {
 'use strict';
 /**
@@ -11,10 +11,11 @@ function create(deps) {
   const { $, tr, esc, html, errorText, infoNote, fmtDT, fmtClock, S, W0, W1, ofs, tNow, seekReport } = deps;
   const { PAGE_ROWS, pageStart, lastAtOrBefore, lastT, signed } = VDRViewUtil;
   const pageControls = (offset, count) => VDRViewUtil.pageControls(offset, count, tr, esc);
-  let digitalRows = [], digitalCur = -2, digitalNowBody = null, digitalNowLast = '', digitalText = null, analogBody = null, analogLast = '';
+  // Changes in the window: all, those that count as events, and those listed now (the events, or every change of the chosen input).
+  let windowRows = [], digitalRows = [], listed = [], digitalCur = -2, digitalNowBody = null, digitalNowLast = '', digitalText = null, analogBody = null, analogLast = '';
   function digitalTick(t) {
     if (!digitalNowBody) return;
-    const ms = Math.floor(t * 1000 + 0.0005), i = lastAtOrBefore(digitalRows, ms);
+    const ms = Math.floor(t * 1000 + 0.0005), i = lastAtOrBefore(listed, ms);
     const h = digitalNowBody(ms);
     if (h !== digitalNowLast) { digitalNowLast = h; const b = $('digitalNow'); if (b) b.innerHTML = h; }
     const v = analogBody(ms);
@@ -25,7 +26,7 @@ function create(deps) {
     list.querySelector('tr.cur')?.classList.remove('cur');
     list.querySelector('tr[data-i="' + i + '"]')?.classList.add('cur');
   }
-  // HLD-B contacts come from sentences (inputs.js); FURUNO states from its own records, with the settings of each block.
+  // HLD-B and Danelec contacts come from sentences (inputs.js); FURUNO states from its own records, with the settings of each block.
   const contacts = S.extras ? null : S.inputs;
   if (S.extras || contacts) {
     const timeline = contacts ? contacts.timeline : VDRFuruno.digitalTimeline(S.extras.digital), fu = S.cls.furuno, analog = S.inputs?.analog || [];
@@ -52,8 +53,9 @@ function create(deps) {
     digitalText = r => [inputText(r.id, r.time), '', stateText(r.id, r.from, r.time) + ' → ', stateText(r.id, r.to, r.time, r.uncertain)];
     const sinceCell = ms => ms >= W0 + ofs() * 1000 && ms < W1 + ofs() * 1000
       ? '<button type="button" class="etime" data-t="' + ms + '">' + esc(fmtClock(ms / 1000).slice(0, 8)) + '</button>' : esc(fmtDT(ms).slice(0, 19));
-    let lastIndex = '', lastNames = null, lastLanguage = '', offset = 0, changed = 0;
-    const inputs = [...timeline];
+    let lastIndex = '', lastNames = null, lastLanguage = '', offset = 0, only = /** @type {any} */ (null), counts = new Map();
+    const inputs = [...timeline], busy = new Set((contacts?.digital || []).filter(d => d.busy).map(d => d.id));
+    const choose = () => { offset = 0; listed = only == null ? digitalRows : windowRows.filter(r => r.id === only); };
     // A contact that stopped reporting has no known state; a state recorded on change (FURUNO) holds until the next one.
     const stopped = (r, ms) => r.until != null && ms - r.until > VDRInputs.PAUSE;
     digitalNowBody = ms => {
@@ -65,7 +67,8 @@ function create(deps) {
         const r = seq[now[k]], gone = now[k] < -1 && seq[-2 - now[k]];
         return '<tr data-id="' + id + '"><td>' + esc(inputText(id, ms)) + '</td><td>' + (r ? '<b>' + esc(stateText(id, r.state, ms, r.uncertain)) + '</b>' : '—') + '</td><td>'
           + (r ? sinceCell(r.time) + (r.quiet ? ' <span class="note">' + esc(tr('digital.orEarlier')) + '</span>' : '')
-            : gone ? '<span class="note">' + esc(tr('digital.stopped', { time: fmtClock(gone.until / 1000).slice(0, 8) })) + '</span>' : '') + '</td></tr>';
+            : gone ? '<span class="note">' + esc(tr('digital.stopped', { time: fmtClock(gone.until / 1000).slice(0, 8) })) + '</span>' : '') + '</td><td>'
+          + (counts.has(id) ? '<button type="button" class="linkbtn" data-only="' + id + '" aria-pressed="' + (only === id) + '" title="' + esc(tr('digital.only')) + '">' + counts.get(id) + '</button>' : '') + '</td></tr>';
       }).join('');
     };
     // The latest reading of each analog input, with its age once that has to be said (the conning panel's 10 s).
@@ -85,26 +88,32 @@ function create(deps) {
       return (changes > 0 ? '<p class="warn">' + esc(tr('digital.configChanges', { count: changes })) + '</p>' : '')
         + (analog.length ? '<h3>' + esc(tr('digital.analog')) + '</h3><table class="streams digital now"><thead><tr><th>' + [tr('digital.col.name'), tr('digital.col.value'), tr('digital.col.raw')].map(esc).join('</th><th>')
           + '</th></tr></thead><tbody id="analogNow">' + analogLast + '</tbody></table>' + infoNote(tr('digital.analogNote')) : '')
-        + (timeline.size ? '<h3>' + esc(tr('digital.now')) + '</h3><table class="streams digital now"><thead><tr><th>' + [tr('digital.col.input'), tr('digital.col.state'), tr('digital.col.since')].map(esc).join('</th><th>')
-          + '</th></tr></thead><tbody id="digitalNow">' + digitalNowLast + '</tbody></table><h3>' + esc(tr('digital.changes')) + '</h3>' : '')
-        + '<p class="note">' + esc(tr(timeline.size ? 'digital.summary' : 'digital.noRecords', { inputs: timeline.size, changed, changes: digitalRows.length })) + '</p>'
+        + (timeline.size ? '<h3>' + esc(tr('digital.now')) + '</h3><table class="streams digital now"><thead><tr><th>' + [tr('digital.col.input'), tr('digital.col.state'), tr('digital.col.since'), tr('digital.col.count')].map(esc).join('</th><th>')
+          + '</th></tr></thead><tbody id="digitalNow">' + digitalNowLast + '</tbody></table><h3 class="changes-of">' + esc(tr('digital.changes'))
+          + (only == null ? '' : ' · ' + esc(inputText(only, tNow() * 1000)) + ' <button type="button" class="linkbtn" data-only="">' + esc(tr('digital.showAll')) + '</button>') + '</h3>' : '')
+        + '<p class="note">' + esc(tr(timeline.size ? 'digital.summary' : 'digital.noRecords', { inputs: timeline.size, changed: counts.size, changes: windowRows.length })) + '</p>'
+        + (digitalRows.length < windowRows.length ? '<p class="note">' + esc(tr('digital.busy', { count: [...counts.keys()].filter(id => busy.has(id)).length, changes: windowRows.length - digitalRows.length })) + '</p>' : '')
         + (errors.length ? '<p class="warn">' + esc(tr('digital.unreadable', { count: errors.length, message: errorText(errors[0].error) })) + '</p>' : '')
-        + pageControls(offset, digitalRows.length)
-        + (digitalRows.length ? '<table class="streams digital changes"><thead><tr><th>' + [tr('digital.col.time'), tr('digital.col.input'), tr('digital.col.change')].map(esc).join('</th><th>') + '</th></tr></thead><tbody>'
-          + digitalRows.slice(offset, offset + PAGE_ROWS).map((r, i) => {
+        + pageControls(offset, listed.length)
+        + (listed.length ? '<table class="streams digital changes"><thead><tr><th>' + [tr('digital.col.time'), tr('digital.col.input'), tr('digital.col.change')].map(esc).join('</th><th>') + '</th></tr></thead><tbody>'
+          + listed.slice(offset, offset + PAGE_ROWS).map((r, i) => {
             const [label, , from, to] = digitalText(r);
             return '<tr data-i="' + (i + offset) + '"><td>' + sinceCell(r.time) + '</td><td>' + esc(label)
               + '</td><td>' + esc(from) + '<b>' + esc(to) + '</b></td></tr>';
           }).join('') + '</tbody></table>' : '')
-        + infoNote(tr(contacts ? 'digital.contactNote' : 'digital.note'));
+        + infoNote(tr(contacts ? contacts.tag ? 'digital.layoutNote' : 'digital.contactNote' : 'digital.note'));
     }
     S.refreshDigitalWindow = (start, end) => {
       digitalNowLast = ''; // A clock change can invalidate a jump even if the state is unchanged.
       // The window end is included, as for the event sequence and the JRC event log.
-      digitalRows = allRows.filter(r => r.time >= start && r.time <= end);
+      windowRows = allRows.filter(r => r.time >= start && r.time <= end);
+      digitalRows = busy.size ? windowRows.filter(r => !busy.has(r.id)) : windowRows;
       S.digitalMarks = digitalRows.map(r => r.time);
-      changed = new Set(digitalRows.map(r => r.id)).size;
-      offset = 0;
+      counts = new Map();
+      for (const r of windowRows) counts.set(r.id, (counts.get(r.id) || 0) + 1);
+      inputs.sort((a, b) => +counts.has(b[0]) - +counts.has(a[0]) || a[0] - b[0]);   // those that changed come first
+      if (!counts.has(only)) only = null;
+      choose();
       html('digitalCount', () => { $('digitalCount').title = tr('digital.count', { count: digitalRows.length }); return esc(String(digitalRows.length)); });
       html('digitalList', digitalHTML);
     };
@@ -112,8 +121,18 @@ function create(deps) {
     $('digitalList').onclick = e => {
       const step = e.target.closest('[data-step]');
       if (step) {
-        offset = pageStart(offset + +step.dataset.step * PAGE_ROWS, digitalRows.length);
+        offset = pageStart(offset + +step.dataset.step * PAGE_ROWS, listed.length);
         html('digitalList', digitalHTML); digitalTick(tNow()); return;
+      }
+      const one = e.target.closest('[data-only]');
+      if (one) {
+        const id = one.dataset.only === '' ? null : +one.dataset.only, last = only, list = $('digitalList');
+        only = id === only ? null : id; choose(); digitalNowLast = '';
+        html('digitalList', digitalHTML); digitalTick(tNow());
+        // The changes stand below a long list of inputs: show them, and keep the keyboard where it can go on.
+        const heading = list.querySelector('.changes-of'), pane = list.closest('.tool-scroll');
+        if (only != null && heading && pane) pane.scrollTop += heading.getBoundingClientRect().top - pane.getBoundingClientRect().top;
+        list.querySelector('[data-only="' + (only == null ? last : '') + '"]')?.focus({ preventScroll: only != null }); return;
       }
       const b = e.target.closest('[data-t]');
       if (b) seekReport(+b.dataset.t);
@@ -121,13 +140,13 @@ function create(deps) {
     $('digitalDetails').hidden = false;
   }
   return { tick: digitalTick,
-    /** Changes in the review window. */
+    /** Changes in the review window that count as events. */
     rows: () => digitalRows,
     /** Cells of a change [input, '', from, to], or null without digital inputs. */
     text: () => digitalText,
     /** Where the event sequence says a change comes from; undefined for FURUNO's own records. */
     origin: contacts ? 'contact' : undefined,
-    source: contacts ? r => 'XDR ' + contacts.digital.find(d => d.id === r.id)?.input : undefined };
+    source: contacts ? r => (contacts.tag || 'XDR') + ' ' + contacts.digital.find(d => d.id === r.id)?.input : undefined };
 }
 return { create };
 })();
