@@ -68,6 +68,7 @@ function create(deps) {
   over[tr('map.aisTargets')] = targets; overlayLabels.push({ layer: targets, key: 'map.aisTargets' }); targets.addTo(map);
   const stationLayer = L.layerGroup();
   over[tr('map.aisStations')] = stationLayer; overlayLabels.push({ layer: stationLayer, key: 'map.aisStations' }); stationLayer.addTo(map);
+  const measure = VDRMeasure.onMap({ map, tr: VDRI18n.t });
   const layerControl = L.control.layers(BASES, over, { collapsed: true }).addTo(map);
   // CSV 中的本船航跡依日期分圖層（可比對歷史航次）
   const history = [];
@@ -198,6 +199,7 @@ function create(deps) {
     for (const [selector, key] of [['.leaflet-control-zoom-in', 'map.zoomIn'], ['.leaflet-control-zoom-out', 'map.zoomOut']]) {
       const node = $('map').querySelector(selector); if (node) { node.title = tr(key); node.setAttribute('aria-label', tr(key)); }
     }
+    measure.labels();
     $('map').dataset.basemap = tr(map.hasLayer(photo) ? 'map.photo' : map.hasLayer(emap) ? 'map.emap' : 'map.blank');
   }
   mapLabels();
