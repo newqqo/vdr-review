@@ -37,6 +37,7 @@ English version below.
 | | `view_plot.js` | 速度、艏向與船體距離的時間曲線；下方接操船曲線，共用時間軸、游標與讀值。 |
 | | `view_trend.js` | 操船曲線：舵角與舵令、車鐘、轉速、螺距、轉向率，以及同一時間軸的逐字稿。可在 Node 測試。 |
 | | `view_radar.js` | 雷達與 ECDIS 畫面、放大檢視、選看哪幾個畫面。 |
+| | `view_gauges.js` | 操船面板的圖示：船形（相對風、橫移）、舵角條、車鐘階梯。由 `view_conning.js` 使用。 |
 | | `view_digital.js`、`view_conning.js`、`view_raw.js` | 數位輸入、操船資料、原始句子三張表。 |
 | | `view_events.js` | 警報與事件、JCY-1900 事件紀錄與資料檢查、事件序列與其 CSV。 |
 | | `view_ship.js` | 播放列下方的當下船況；聽寫 CSV 每句附的船況欄。 |
@@ -125,6 +126,7 @@ the build and tests work, and where a new VDR format plugs in. See [GUIDE.md](GU
 | | `view_map.js`, `view_plot.js`, `view_radar.js` | Map; time plot; radar and ECDIS screens. |
 | | `view_trend.js` | Conning curves under the time plot: rudder and order, telegraph, engine and shaft speed, pitch, rate of turn, and the transcript on the same axis. Loads in Node. |
 | | `view_digital.js`, `view_conning.js`, `view_raw.js` | Digital inputs, conning values, raw sentences. |
+| | `view_gauges.js` | Pictures in the Conning panel, used by `view_conning.js`: ship with relative wind and sideways speed, rudder bars, telegraph ladders. |
 | | `view_events.js`, `view_ship.js`, `view_streams.js` | Alarms, JRC logs and checks, the event sequence and its CSV; the ship-state strip and transcript CSV columns; the stream list and data status. |
 | | `export_wav.js` | Channel WAV export with the alignment file and the source receipt. |
 
