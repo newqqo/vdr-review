@@ -201,8 +201,9 @@ Sound activity on each channel. Click a channel to switch to it; click the wavef
 - When a sentence holds exactly two speeds, the tool works it out from the values: the one that moves first and then stays put is the order, and the one that follows and varies is the actual speed. Where this is clear, the name ends with "inferred order" or "inferred actual", and the curves draw the order as a dashed line. This is inferred, not stated by the equipment; the ship's documents for the engine remote control system can confirm it. At a constant speed, or with too few changes, nothing is added; look at the curves yourself.
 - "Invalid (1639)" is an over-range value from the equipment, not a speed, and is not drawn. A thruster row with a bare number means that the sentence does not say whether it is speed or pitch.
 - "Not read: …" means that the tool found nothing it can decode in this period. The ship may still have recorded it: see which sentences arrived under "[Streams](#streams)", or check with the vendor's player.
-- "Find" goes to a chosen move: any astern, each telegraph step (such as Full astern), rudder angles of 30° or more, and a reversed shaft (against the way it mostly turned). Each place gives its time, the seconds from order to answer or the largest angle, and how long it lasted; ◀ ▶ go to the previous and next one.
-- "Many orders and much talk" picks the 5-minute periods with the most telegraph changes and rudder movements, then ranks them by how much sound they have. Entering and leaving port often looks the same, so listen before you judge.
+- "Propulsion demand" comes from the `PRC` sentences: the lever position, the ordered speed or the ordered pitch. On some ships the telegraph was not recorded and the engine orders are only here.
+- "Find" goes to a chosen move: any astern, each telegraph step (such as Full astern), astern and stop among the propulsion demands, rudder angles of 30° or more, and a reversed shaft (against the way it mostly turned). A propulsion demand of −10 (rpm or %) or below counts as astern and one within ±10 as stop. Each place gives its time, the seconds from order to answer or the largest angle, and how long it lasted; ◀ ▶ go to the previous and next one.
+- "Many orders and much talk" picks the 5-minute periods with the most telegraph changes and rudder movements, then ranks them by how much sound they have. Without a telegraph, propulsion demands are counted instead. Entering and leaving port often looks the same, so listen before you judge.
 - If the display settings in a Danelec `.vee` explain the steering gear pumps, each pump's running state, port and starboard orders and alarms are listed.
 - Some Danelec recordings have no standard rudder sentence. The rudder angle is then converted with the display settings in the recording; "[Streams](#streams)" shows the scale used. Words in brackets beside the rudder order (such as an order from the autopilot only) come from those settings; orders given by hand are then not in this row.
 
@@ -219,7 +220,9 @@ The vessels heard over AIS at the playback position, updated every second. Click
 
 ### Speed & heading
 
-- At the top are the speed and heading of both ships and the distance between them; below are rudder angle and order, telegraph, engine or shaft speed, propeller pitch, rate of turn and depth. Hover to read the values at that second; click to go there.
+- At the top are the speed and heading of both ships and the distance between them; below are rudder angle and order, telegraph, engine or shaft speed, propeller pitch, thrusters, rate of turn and depth. Hover to read the values at that second; click to go there.
+- A solid line is the actual value or the answer, a dashed line the order. A propulsion demand lies over the speed or pitch it orders. When both engine and shaft speed were recorded, the sentence does not say which one it means, so it has a lane of its own. A ship with neither shows the lever position.
+- Each thruster has a lane with the quantity that changes (pitch, speed or a bare number). + and − are as the equipment sent them and do not mean port or starboard; a thruster that did nothing in the range is not drawn.
 - If there is a transcript, the top row marks when each line was spoken and its words, so you can compare when an order was heard, when the rudder moved and when the ship began to turn.
 - A line breaks where there is no new data; values in between are not guessed. A telegraph line with no update for 2 minutes turns faint. Depths are drawn apart by the echo sounder's reference; some echo sounders send 0 when they lose the bottom.
 - The distance between ships is an estimate from hull models. Enter A/B/C/D for both ships first (the distances from the AIS antenna to bow, stern, port and starboard, in meters), then press "Recalculate".
@@ -340,7 +343,7 @@ In order: date and time (display time zone), type, item, content, before, after 
 
 ### Values CSV
 
-One row every chosen number of seconds from the start of the range. The first three columns are date and time (display time zone), UTC and playback position in seconds. Then come position, SOG, COG, HDG and STW, the items on the curves (rudder and order, telegraph, revolutions, pitch, rate of turn, depth) and wind. Items the recording does not have get no column.
+One row every chosen number of seconds from the start of the range. The first three columns are date and time (display time zone), UTC and playback position in seconds. Then come position, SOG, COG, HDG and STW, the items on the curves (rudder and order, telegraph, revolutions, pitch and propulsion demand, thrusters, rate of turn, depth) and wind. Items the recording does not have get no column.
 
 - Each cell is the last report received by that moment, never interpolated. Position and wind are left empty after 10 seconds without new data, and speed and course after 6 seconds; the other items follow the same rule as the breaks in the curves.
 - Rudder angle and rate of turn are positive to starboard and negative to port. Two or more sources get a column each.

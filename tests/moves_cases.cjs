@@ -32,6 +32,17 @@ const cases = {
   engines() {
     return find([etl(5, 'O', '03', 1), etl(5, 'O', '03', 2), etl(100, 'O', '14', 1), etl(102, 'O', '14', 2), etl(140, 'O', '00', 1), etl(140, 'O', '00', 2), etl(300, 'O', '12', 2), etl(330, 'O', '00', 2)]).astern;
   },
+  // Propulsion orders of a ship without a telegraph: astern and stop, one place each; the engine that follows is listed apart.
+  demand() {
+    const prc = (sec, v, n = 0) => rec(sec, 'd8', `ERPRC,,V,${v.toFixed(1)},R,,V,B,${n}`), both = (s, v) => [prc(s, v, 1), prc(s, v, 2)].flat();
+    const orders = every(prc, [0, 60, 50], [60, 90, 2], [90, 100, -20], [100, 150, -60], [150, 200, 0], [200, 260, 30]);
+    const shaft = every((s, v) => rpm(s, v), [0, 70, 50], [70, 110, 5], [110, 160, -58], [160, 260, 0]);
+    const twin = every(both, [0, 60, 50], [60, 90, -40], [90, 120, 0]).flat();
+    const bells = [etl(10, 'O', '03', 0), etl(12, 'A', '03', 0)];
+    const helm = every(rsa, [0, 260, 0]), show = p => [p.telegraph, p.rudder], of = r => ({ astern: r.demandAstern, stop: r.demandStop, reverse: r.reverse, keys: Object.keys(r) });
+    return { one: of(find([...orders, ...shaft])), twin: of(find(twin)), astern: find(every(prc, [0, 60, -40])).demandAstern,
+      busy: M.busy(lanes([...orders, ...helm], 0, 600), 0, 600e3).map(show), withBells: M.busy(lanes([...orders, ...helm, ...bells], 0, 600), 0, 600e3).map(show), none: Object.keys(find(shaft)) };
+  },
   // Large angles: one place until the rudder is back inside 25 degrees, a new one after reports stopped.
   rudder() {
     const r = find(every(rsa, [0, 20, 0], [20, 40, 31], [40, 45, 27], [45, 60, 35], [60, 80, 10], [80, 90, -33], [90, 100, 0], [100, 110, 32], [200, 210, 32], [210, 220, 0]));

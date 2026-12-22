@@ -1,6 +1,6 @@
 // @ts-check
-// 操船曲線：舵角與舵令、俥鐘、轉速、螺距、轉向率、水深，畫在速度與艏向圖（view_plot.js）下方，共用時間軸。
-// Conning curves under the speed and heading plot: rudder and order, engine telegraph, shaft speed, pitch, rate of turn, depth.
+// 操船曲線：舵角與舵令、俥鐘、推進指令與轉速、螺距、側推器、轉向率、水深，畫在速度與艏向圖（view_plot.js）下方，共用時間軸。
+// Conning curves under the speed and heading plot: rudder and order, engine telegraph, propulsion order and shaft speed, pitch, thrusters, rate of turn, depth.
 // Only values the instruments sent; a line stops where reports stop, so a gap never looks like a steady value.
 (function (/** @type {any} */ root) {
   'use strict';
@@ -17,7 +17,7 @@
 
   /**
    * @typedef {[number, number]} Point UTC ms and value
-   * @typedef {{ label: () => string, points: Point[], order: boolean, step: boolean, limit: number, hold: boolean }} Series
+   * @typedef {{ label: () => string, points: Point[], order: boolean, step: boolean, limit: number, hold: boolean, demand?: boolean }} Series demand: an order to the engine (PRC)
    * @typedef {{ key: string, title: () => string, min: number, max: number, sided: boolean, signed: boolean, levels: boolean,
    *   tick: (value: number) => string, text: (value: number) => string, series: Series[] }} Lane
    * @typedef {{ tr: (key: string, params?: object) => string, sourceLabel: (port: any) => string,
@@ -130,17 +130,54 @@
 
     // Engine and shaft speed apart: their ranges can differ by a gear ratio. Pitch only where it changes.
     const speeds = cut('rpm'), rpmId = (/** @type {any} */ x) => x.port + '|' + x.source + '|' + x.n;
-    for (const source of ['E', 'S', 'X', 'I']) {
-      const groups = [...grouped(speeds.filter(x => x.source === source && x.rpm != null), rpmId)].sort((a, b) => a[0].localeCompare(b[0], 'en', { numeric: true }));
-      const series = groups.map(([id, rows]) => line(() => rowLabel('rpm' + id), points(rows, x => x.rpm), rows[0].role === 'order'));
+    const byId = (/** @type {[string, any[]]} */ a, /** @type {[string, any[]]} */ b) => a[0].localeCompare(b[0], 'en', { numeric: true });
+    // Propulsion orders (PRC) lie over what they order, as a rudder order does: revolutions over the engine speed, pitch over the pitch.
+    const prcId = (/** @type {any} */ x) => x.port + '|' + x.n, demands = [...grouped(within(V.prc, from, to, prcId), prcId)].sort(byId), shown = new Set();
+    const demand = (/** @type {(x: any) => number | null} */ value, /** @type {(list: Point[], id: string) => boolean} */ keep) => demands.flatMap(([id, rows]) => {
+      const list = points(rows, value);
+      if (!list.length || !keep(list, id)) return [];
+      shown.add(id);
+      return [{ ...line(demands.length > 1 ? () => rowLabel('prc' + id) : () => tr('trend.telegraphOrder'), list, true), demand: true }];
+    });
+    const speedOrders = demand(x => x.rpmUnit === 'R' ? x.rpm : null, () => true), sources = ['E', 'S', 'X', 'I'].filter(s => speeds.some(x => x.source === s && x.rpm != null));
+    const speedLane = (/** @type {string} */ key, /** @type {string} */ title, /** @type {Series[]} */ series) => {
       const top = roundUp(largest(series));
-      add('rpm' + source, () => tr('conn.of', { label: tr('conn.row.rpm' + source), which: 'rpm' }), series,
-        { min: lowest(series) < 0 ? -top : 0, max: top, text: v => v.toFixed(1) + ' rpm' });
+      add(key, () => tr('conn.of', { label: tr(title), which: 'rpm' }), series, { min: lowest(series) < 0 ? -top : 0, max: top, text: v => v.toFixed(1) + ' rpm' });
+    };
+    // With an engine speed and a shaft speed, the sentence does not say which one it orders: a lane of its own.
+    const joined = sources.length === 1 ? speedOrders : [];
+    for (const source of sources) {
+      const groups = [...grouped(speeds.filter(x => x.source === source && x.rpm != null), rpmId)].sort(byId);
+      speedLane('rpm' + source, 'conn.row.rpm' + source, [...groups.map(([id, rows]) => line(joined.length && groups.length === 1 && 'ES'.includes(source) ? () => tr('trend.actual') : () => rowLabel('rpm' + id),
+        points(rows, x => x.rpm), rows[0].role === 'order')), ...joined]);
     }
-    const pitch = [...grouped(speeds.filter(x => x.pitch != null), rpmId)].map(([id, rows]) => line(() => rowLabel('rpm' + id), points(rows, x => x.pitch)))
-      .filter(s => varies(s.points));
+    if (!joined.length) speedLane('prcRpm', 'conn.row.prc', speedOrders);
+    const pitches = [...grouped(speeds.filter(x => x.pitch != null), rpmId)].map(([id, rows]) => /** @type {[string, Point[]]} */ ([id, points(rows, x => x.pitch)])).filter(([, list]) => varies(list));
+    const pitchOrders = demand(x => x.pitchUnit === 'P' ? x.pitch : null, varies);
+    const pitch = [...pitches.map(([id, list]) => line(pitchOrders.length && pitches.length === 1 ? () => tr('trend.actual') : () => rowLabel('rpm' + id), list)), ...pitchOrders];
     add('pitch', () => tr('conn.of', { label: tr('trend.pitch'), which: '%' }), pitch,
       { min: lowest(pitch) < 0 ? -100 : 0, max: 100, text: v => v.toFixed(1) + '%' });
+    const blades = demand(x => x.pitchUnit === 'D' ? x.pitch : null, varies), widest = roundUp(largest(blades));
+    add('prcPitch', () => tr('conn.of', { label: tr('conn.row.prc'), which: tr('trend.pitch') }), blades, { min: lowest(blades) < 0 ? -widest : 0, max: widest, tick: v => v + '°', text: v => v.toFixed(1) + '°' });
+    // An engine without any of these: the speed order in percent if it moves, or else the lever.
+    const already = new Set(shown), share = demand(x => x.rpmUnit === 'P' ? x.rpm : null, (list, id) => !already.has(id) && varies(list));
+    const levers = [...share, ...demand(x => x.lever, (_, id) => !shown.has(id))];
+    add('prc', () => tr('conn.of', { label: tr('conn.row.prc'), which: '%' }), levers, { min: lowest(levers) < 0 ? -100 : 0, max: Math.max(100, roundUp(largest(levers))), text: v => v.toFixed(1) + '%' });
+
+    // Thrusters: a lane each, order and response in the one quantity that moves. The sign is what the equipment sent and names no side.
+    for (const [n, rows] of [...grouped(within(V.thruster, from, to, x => x.port + '|' + x.talker + '|' + x.n + '|' + x.kind), x => String(x.n))].sort(byId)) {
+      const units = /** @type {[string, string, string][]} */ ([['pitch', 'P', '%'], ['pitch', 'D', '°'], ['rpm', 'P', '%'], ['rpm', 'R', ' rpm'], ['value', '', '']]);
+      for (const [field, letter, unit] of units) {
+        const groups = [...grouped(rows.filter(x => x[field] != null && (field === 'value' || x[field + 'Unit'] === letter)), x => x.kind + '|' + x.port + '|' + x.talker)].map(([, own]) => own);
+        const series = groups.map(own => line(named(() => tr(own[0].kind === 'order' ? 'trend.telegraphOrder' : 'trend.answer'), own[0].port, groups.filter(g => g[0].kind === own[0].kind).length > 1),
+          points(own, x => x[field]), own[0].kind === 'order')).sort((a, b) => Number(a.order) - Number(b.order));
+        // Below one unit it is the noise of a thruster that is not in use.
+        if (largest(series) < 1 || !series.some(s => varies(s.points))) continue;
+        const top = roundUp(largest(series)), title = () => rowLabel('thruster' + n);
+        add('thruster' + n, unit ? () => tr('conn.of', { label: title(), which: unit.trim() }) : title, series, { min: -top, max: top, signed: true, tick: v => signed(v, '', 0), text: v => signed(v, unit) });
+        break;
+      }
+    }
 
     const turns = [...grouped(cut('rot'), x => x.port + '|' + x.talker)], unit = () => tr('conn.perMinute');
     const rot = turns.map(([, rows]) => line(named(() => tr('conn.row.rot'), rows[0].port, turns.length > 1), points(rows, x => x.rot)));

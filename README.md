@@ -28,7 +28,7 @@ This is a personal project. It does not represent any authority or VDR manufactu
   - your own ship, AIS targets, buoys and base stations on a map (click a target to compare it with your ship);
   - a table of AIS targets with range, bearing, CPA, TCPA, ship type and destination;
   - the ship's state at that moment: position, heading, course and speed over ground, rudder angle, steering mode, engine telegraph, RPM, wind, depth and active alarms;
-  - curves of the rudder angle, telegraph, RPM, rate of turn and depth for the whole period, on the same time axis as the transcript;
+  - curves of the rudder angle, telegraph, engine orders and RPM, thrusters, rate of turn and depth for the whole period, on the same time axis as the transcript;
   - a search for conning moves, such as full astern or 30° of rudder, and for the periods with the most orders and talk.
 - **Line up times**: "Events" lists transcript lines, engine telegraph and steering-mode changes, alarms from each device, digital inputs, the VDR event log and your notes in time order.
   - Click a time to jump there;

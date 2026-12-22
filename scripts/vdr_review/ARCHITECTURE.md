@@ -36,8 +36,8 @@ English version below.
 | | `view_vessels.js` | AIS 來源規則（VDR 與 GateHouse 不合併）、候選對方船、兩船尺寸、逐秒船體最近距離。來源規則可在 Node 測試。 |
 | | `view_map.js` | 地圖：底圖、歷史航跡、經緯線、比例尺、海圖圖層、船形、船影與跟隨。 |
 | | `view_plot.js` | 速度、艏向與船體距離的時間曲線；下方接操船曲線，共用時間軸、游標與讀值。 |
-| | `view_trend.js` | 操船曲線：舵角與舵令、俥鐘、轉速、螺距、轉向率、水深，以及同一時間軸的逐字稿。可在 Node 測試。 |
-| | `view_moves.js` | 「操船」分頁的「找」：俥鐘各檔位、大舵角、軸反轉，以及操作與聲音密集的時段。和曲線讀同一份資料，不匯出。可在 Node 測試。 |
+| | `view_trend.js` | 操船曲線：舵角與舵令、俥鐘、推進指令與轉速、螺距、側推器、轉向率、水深，以及同一時間軸的逐字稿。可在 Node 測試。 |
+| | `view_moves.js` | 「操船」分頁的「找」：俥鐘各檔位、推進指令的倒俥與停俥、大舵角、軸反轉，以及操作與聲音密集的時段。和曲線讀同一份資料，不匯出。可在 Node 測試。 |
 | | `view_radar.js` | 雷達與 ECDIS 畫面、放大檢視、選看哪幾個畫面。 |
 | | `view_gauges.js` | 操船面板的圖示：船形（相對風、橫移）、舵角條、俥鐘階梯。由 `view_conning.js` 使用。 |
 | | `inputs.js` | 類比輸入與感測器接點（FURUNO 電壓、HLD-B 的 `$VRXDR`）：依錄音自帶的設定命名、換算；沒有標準句子時補上操船資料的舵角、舵令、轉速。可在 Node 測試。 |
@@ -129,8 +129,8 @@ the build and tests work, and where a new VDR format plugs in. See [GUIDE.md](GU
 | | `editor.js` | The transcript editor. |
 | | `view_util.js`, `view_vessels.js` | Shared helpers (time lookup, paging, download); AIS source rules, target list and hull model. Both load in Node. |
 | | `view_map.js`, `view_plot.js`, `view_radar.js` | Map; time plot; radar and ECDIS screens. |
-| | `view_trend.js` | Conning curves under the time plot: rudder and order, telegraph, engine and shaft speed, pitch, rate of turn, depth, and the transcript on the same axis. Loads in Node. |
-| | `view_moves.js` | "Find" in the conning panel: telegraph steps, large rudder angles, reversed shafts, and periods with many orders and much sound. Reads the same lanes as the curves; nothing is exported. Loads in Node. |
+| | `view_trend.js` | Conning curves under the time plot: rudder and order, telegraph, propulsion order with engine and shaft speed, pitch, thrusters, rate of turn, depth, and the transcript on the same axis. Loads in Node. |
+| | `view_moves.js` | "Find" in the conning panel: telegraph steps, astern and stop among propulsion orders, large rudder angles, reversed shafts, and periods with many orders and much sound. Reads the same lanes as the curves; nothing is exported. Loads in Node. |
 | | `inputs.js` | Analog inputs and sensor contacts (FURUNO voltages, `$VRXDR` of HLD-B), named and scaled by the recording's own settings; stands in for rudder, order and speed where the recording has no sentence. Loads in Node. |
 | | `view_digital.js`, `view_conning.js`, `view_raw.js` | Inputs (contacts and analog), conning values, raw sentences. |
 | | `view_gauges.js` | Pictures in the Conning panel, used by `view_conning.js`: ship with relative wind and sideways speed, rudder bars, telegraph ladders. |
