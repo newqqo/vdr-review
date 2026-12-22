@@ -33,6 +33,7 @@ tag is cut off are the only data the tool cannot place (counted as unrecognized)
 from __future__ import annotations
 
 import gzip
+import html
 import json
 import shutil
 import struct
@@ -370,8 +371,39 @@ def _crc_word(data, pos=8):
     return data
 
 
-def sector_period(made, k=0, fault="", *, display=False):
-    """Independent writer for the sector directory and nested record types."""
+def steering_layout(change="") -> str:
+    """The display items that explain a rudder order input and two steering gear pumps. Scale, inputs and names are made up:
+    raw 1000 is 30 degrees to starboard on field 6 of group 02. `change` breaks one thing."""
+    def properties(**values):
+        return "".join(f'<PROPERTY name="{k.replace("__", ".").replace("_", " ")}">{html.escape(str(v))}</PROPERTY>' for k, v in values.items())
+
+    def item(label, name, channel, script, **more):
+        return ('<SUBITEM number="1">' + properties(**{name: label}, **more.pop("show", {}))
+                + '<DATASOURCE type="PRIMARY">' + properties(Source_Type="Serial", Serial__Channel=channel, **more)
+                + "<NMEA-DECODER>" + properties(DecoderScript=script) + "</NMEA-DECODER></DATASOURCE>"
+                + '<DATASOURCE type="SECONDARY">' + properties(Source_Type="None", Serial__Channel=-1) + "</DATASOURCE></SUBITEM>")
+
+    def order(high=30, script='Search for "PDANA"\n\nIf #2 <> "02"\n\tBreak\nEndif\n\n//Print #5\nPrint #6\nValue #6\n', use=True, second=True, raw=-1000):
+        return item("RUDDER ORDER", "Label", 200, script, show={"Unit": "Deg"}, Data__UseCalibration=use, Data__CalibrationMethod="TWO-POINT",
+                    Data__CalibrationPoint1Set=True, Data__CalibrationPoint1UncalibratedValue=1000, Data__CalibrationPoint1CalibratedValue=high,
+                    Data__CalibrationPoint2Set=second, Data__CalibrationPoint2UncalibratedValue=raw, Data__CalibrationPoint2CalibratedValue=-30)
+
+    def state(pump, label, field, words, leave="BREAK"):
+        return item(label, "Label__Name", 17, f'Search for "PRMS"\r\n\r\nIF #4 <> "{pump}"\r\n\t{leave}\r\nEndif\r\n\r\n//Print " PUMP " #4\r\n'
+                    + "".join(f'if #{field} = "{n}"\r\n Print "{word}"\r\n Stop\r\nEndif\r\n' for n, word in enumerate(words)))
+
+    orders = {"disagree": order() + order(29), "one_point": order(second=False), "same_raw": order(raw=1000), "no_scale": order(use=False),
+              "other_script": order(script='Search for "PDANA"\nIf #2 <> "02"\nBreak\nEndif\nPrint #6 * 2\nValue #6'), "pumps_only": ""}
+    pumps = "".join(state(p, "PUMP STATUS", 5, ("STOP", "RUN"), "STOP" if p == "Q" else "BREAK") + state(p, "PORT ORDER", 6, ("STOP", "PORT"))
+                    + state(p, "STBD ORDER", 6 if change == "miswired" and p == "P" else 7, ("STOP", "STBD"))
+                    + state(p, "TEST ALARM ONE", 8, ("NORMAL", "ABNORMAL")) + state(p, "TEST ALARM TWO", 9, ("NORMAL", "ABNORMAL")) for p in "QP")
+    # The same reading usually appears on several pages; repeats that agree are fine.
+    return "<TAB>" + orders.get(change, order() * 2) + pumps + "</TAB>"
+
+
+def sector_period(made, k=0, fault="", *, display=False, serial=b"", network=()):
+    """Independent writer for the sector directory and nested record types. `serial` is added to input 17 (at 0.8 s) and each
+    `network` line goes to network input 200 (at 1.4 s)."""
     prefix = 0x4AFC0000
     slot = k % 10
     buf = bytearray(period_header(k)[:512])
@@ -429,10 +461,10 @@ def sector_period(made, k=0, fault="", *, display=False):
         telegraph = sentence(",".join(["ZZ" + "ETL", "4", "2"]))
         line += telegraph + ("*" + checksum(telegraph[1:].decode("ascii")) + "\r\n").encode()
         line += sentence(",".join(["ZZ" + "MWV", "4", "R", "2", "M", "A"]), "")
-    serial = serial_section([(17, 8, line), (4, 7, line)])
+    lines = serial_section([(17, 8, line + serial), (4, 7, line)])
     if fault == "serial_header":
-        serial = serial[:16] + _words(1) + serial[20:]
-    block(128, 0x33, prefix + 0x0160, 488, serial, (0x017F, 0x0170))
+        lines = lines[:16] + _words(1) + lines[20:]
+    block(128, 0x33, prefix + 0x0160, 488, lines, (0x017F, 0x0170))
     block(92, 0x32, 0x5AFC0140, 492, audio_section(k, [0], made["streams"])[0], (0x015F, 0x0150))
     msg = decorated.encode() if display else bytes([65 + k % 26]) * (7 + k)
     diag = struct.pack("<BBH", 127, len(msg) + 4, 151 if fault == "ds" else 8) + msg
@@ -455,7 +487,9 @@ def sector_period(made, k=0, fault="", *, display=False):
         if fault == "network_line":
             line = b"\0" + line[1:]
         net += struct.pack("<BBH", 201, 12 + j, 0 if fault == "len" else 4 + len(line)) + line
-    group = _words(0, 16 << 16, len(net), 3 if fault == "count" else 2) + net
+    for line in network:
+        net += struct.pack("<BBH", 200, 14, 4 + len(line)) + line
+    group = _words(0, 16 << 16, len(net), 3 if fault == "count" else 2 + len(network)) + net
     block(152, 0x37, prefix + 0x01B0, 488, _words(prefix + 0x01BF, 0, 0, len(group), 1, 1) + group, (0x01CF, 0x01C0))
     spare = _words(0, (63 if fault == "reserved" else 64) << 16) + bytes(56)
     block(432, 0x38, prefix + 0x01D0, 488, _words(prefix + 0x01DF, 0, 0, len(spare), 0, 1) + spare, (0x01EF, 0x01E0))
@@ -470,7 +504,7 @@ def sector_period(made, k=0, fault="", *, display=False):
     return bytes(buf[:-1] if fault == "cut" else buf)
 
 
-def sector_file(periods, fault=""):
+def sector_file(periods, fault="", layout=""):
     """Two independent tables. Deliberately put the settings at arbitrary sector offsets."""
     def separator(marker):
         return _crc_word(bytearray(_words(0) + _words(marker) * 127), 0)
@@ -537,8 +571,8 @@ def sector_file(periods, fault=""):
     ini = metadata(0x4AFCF100, "\r\n".join(lines).encode())
     if fault == "payload":
         ini[515] ^= 1
-    xml = ('<?xml version="1.0" encoding="ISO-8859-1"?><VDR_EXPLORER_CONFIG><PANEL><CONTROL /></PANEL>'
-           '<USERALARM/><DATASOURCE><NMEA-DECODER><PROPERTY name="DecoderScript">' + dummy + chr(215)
+    xml = ('<?xml version="1.0" encoding="ISO-8859-1"?><VDR_EXPLORER_CONFIG><PANEL><CONTROL /></PANEL>' + layout
+           + '<USERALARM/><DATASOURCE><NMEA-DECODER><PROPERTY name="DecoderScript">' + dummy + chr(215)
            + "</PROPERTY></NMEA-DECODER></DATASOURCE></VDR_EXPLORER_CONFIG>")
     if fault in ("policies", "duplicate", "range", "declaration"):
         def source(channel, check):

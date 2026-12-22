@@ -6,12 +6,12 @@ const VDREventsView = (() => {
 'use strict';
 /**
  * Builds the event panel for the review window; refreshWindow() after a clock correction, renderSeq() after edits.
- * @param {VDRViewContext & { au: any, coded: (group: string, code: string) => string, digital: { rows: () => any[], text: () => any },
+ * @param {VDRViewContext & { au: any, coded: (group: string, code: string) => string, pumpText: (state: any) => string, digital: { rows: () => any[], text: () => any },
  *   timeLink: (ms: number, label: string) => string, clockMs: (ms: number) => string, noteMarkers: () => any[] }} deps
  */
 function create(deps) {
   const { $, tr, esc, html, fmtDT, fmtDTAt, sourceLabel, screenLabel, confText, chInputs, S, W0, NAME, tz, ofs, ofsBasis,
-    reviewStart, reviewEnd, tNow, queryMs, seekReport, editor, au, coded, digital, timeLink, clockMs, noteMarkers } = deps;
+    reviewStart, reviewEnd, tNow, queryMs, seekReport, editor, au, coded, pumpText, digital, timeLink, clockMs, noteMarkers } = deps;
   const { PAGE_ROWS, pageStart, lastT, download } = VDRViewUtil;
   const pageControls = (offset, count) => VDRViewUtil.pageControls(offset, count, tr, esc);
   // ---- 警報與事件：車鐘與操舵模式的變化、各設備的警報（ALR、ALF、ALA、FIR、WAT）、一般事件（EVE）、FURUNO VDR 自身警報 ----
@@ -99,7 +99,7 @@ function create(deps) {
     eventRows = VDR.eventsInWindow(rawEvents, start, end);
     S.eventMarks = eventRows.map(e => e.t);
     // The overview bar draws telegraph and steering changes apart from alarms and other events, and names each mark.
-    S.eventMarkGroups = eventRows.map(e => seqGroup(e.kind) === 'conn' ? 'conn' : 'alert');
+    S.eventMarkGroups = eventRows.map(e => seqGroup(e) === 'conn' ? 'conn' : 'alert');
     S.eventMarkText = (i) => markText(eventRows[i]);
     jrcRows = (S.jrcChecks?.items || []).filter(c => c.t >= start && c.t <= end)
       .map(c => ({ t: c.t, origin: 'jrcCheck', source: c.file, cells: () => [tr('jrccheck.saved'), '', '', checkSummary(c)] }));
@@ -130,6 +130,7 @@ function create(deps) {
     dor: (s) => pair(pick('event.dor.', s.cond, ['O', 'C', 'S', 'F', 'X']), s.ack === '' ? '' : pick('event.dorSwitch.', s.ack, ['O', 'C'])),
     alc: (s) => s.list.length ? s.list.join(tr('conn.sep')) : tr('event.alcNone'),
     steer: (s) => coded('mode', s.mode) || '—',
+    pump: (s) => pumpText(s),
     etl: (s) => [coded('lever', s.lever), coded('sub', s.sub)].filter(Boolean).join(tr('conn.sep')) || '—',
     vdr: (s) => s.state || '—' };
   function eventCells(e, zone = tz()) {
@@ -138,6 +139,7 @@ function create(deps) {
     let item, content;
     if (e.kind === 'etl') { item = tr('conn.row.telegraph') + ' ' + sourceOf(e); content = [tr(e.order === 'O' ? 'event.order' : 'event.answer'), coded('loc', e.loc), e.engine ? tr('conn.engine', { number: e.engine }) : ''].filter(Boolean).join(tr('conn.sep')); }
     else if (e.kind === 'steer') { item = tr('conn.row.steer'); content = sourceOf(e); }
+    else if (e.kind === 'pump') { item = tr('conn.row.pump', { id: e.id }); content = sourceOf(e); }
     else if (e.kind === 'vdr') { item = tr('event.kind.vdr'); content = join(e.split ? e.category + '｜' + e.text : e.text, e.priority && '[' + e.priority + ']'); }
     else if (e.kind === 'alf') { item = tr('event.kind.alert') + ' ' + sourceOf(e); content = join(e.text, '[' + pair(pick('event.priority.', e.priority, ['E', 'A', 'W', 'C']), e.category && tr('event.category', { category: e.category })) + ']', e.more && '— ' + e.more); }
     else if (e.kind === 'ala') { item = tr('event.kind.alert') + ' ' + sourceOf(e); content = join(e.system + e.sub, e.instance, e.alarm, e.text); }
@@ -158,7 +160,9 @@ function create(deps) {
   const SEQ_GROUPS = ['cue', 'conn', 'alert', 'vdrlog', 'door', 'text', 'digital', 'note'];
   let seqOffset = 0;
   // A function declaration, not a const: the event window (and the overview marks) are computed before this line runs.
-  function seqGroup(kind) { return kind === 'etl' || kind === 'steer' ? 'conn' : kind === 'dor' ? 'door' : kind === 'eve' || kind === 'txt' ? 'text' : 'alert'; }
+  // A pump that starts or stops belongs to the conning changes, a pump alarm that comes or goes to the alarms.
+  function seqGroup(e) { const kind = e.kind === 'pump' && String(e.alarms) === String(e.prev?.alarms || []) ? 'steer' : e.kind;
+    return kind === 'etl' || kind === 'steer' ? 'conn' : kind === 'dor' ? 'door' : kind === 'eve' || kind === 'txt' ? 'text' : 'alert'; }
   const CUE_STATUS = ['unreviewed', 'reviewed', 'partial', 'unclear'];
   const seqOff = new Set((() => { try { return JSON.parse(localStorage.getItem('vdrreview:seqOff') || '[]'); } catch (e) { return []; } })().filter((g) => SEQ_GROUPS.includes(g)));
   let seqRows = [], seqShown = [], seqCur = -2, seqTimer = 0, seqUser = 0, seqAuto = 0;
@@ -172,8 +176,8 @@ function create(deps) {
       const rows = eventRows.map(e => {
         const alarm = e.kind === 'vdr';
         const source = alarm ? ['FURUNO', e.id, e.instance].filter(Boolean).join(' ')
-          : sourceOf({ talker: (e.talker || '') + (e.kind === 'steer' ? 'HTD' : e.kind.toUpperCase()), port: e.port });
-        return { t: e.t, group: seqGroup(e.kind), origin: alarm ? 'furunoAlarm' : 'nmea', source, cells: zone => eventCells(e, zone) };
+          : sourceOf({ talker: (e.talker || '') + (e.kind === 'steer' ? 'HTD' : e.kind === 'pump' ? e.tag : e.kind.toUpperCase()), port: e.port });
+        return { t: e.t, group: seqGroup(e), origin: alarm ? 'furunoAlarm' : 'nmea', source, cells: zone => eventCells(e, zone) };
       });
       for (const r of jrcRows) rows.push({ ...r, group: 'vdrlog' });
       if (digitalText) for (const r of digitalRows) rows.push({ t: r.time, group: 'digital', origin: 'digital',

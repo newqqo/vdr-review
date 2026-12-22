@@ -215,6 +215,16 @@ const cases = {
         panel.renderStreams();
         assert.equal(nodes.streamList.html.includes(i18n.t('appui.streams.rawOnly', {count:left})), left > 0);
       }
+      // The steering sentences that the layout explains are not "raw only", and the list says where their meaning comes from.
+      assert.ok(!keys.has('streams.veeOrder') && !keys.has('streams.veePumps'));
+      state.streams.nmea = [{...nmea[0], port:'d200', types:[['PDANA', 5]], uses:['steering'], layout_steering:4}];
+      state.streams.steering = {order:{port:'d200', scale:[[1000, 30], [-1000, -30]]}, pumps:[{id:'P'}, {id:'Q'}]};
+      state.conning = {values:{pump:[{}]}};
+      panel.renderStreams();
+      assert.ok(nodes.streamList.html.includes(i18n.t('appui.streams.rawOnly', {count:1})));
+      assert.match(nodes.streamList.html, /1000 = 30°.*-1000 = -30°/);
+      assert.ok(keys.has('streams.veePumps') && !/undefined|\{\w+\}/.test(nodes.streamList.html));
+      state.streams.steering = state.conning = null;
       state.streams.nmea = nmea;
       state.veeDiagnostics = Array(501).fill(veeDiagnostics[0]);
       panel.renderStreams();
@@ -426,6 +436,40 @@ const cases = {
     const store=S.createStore({audio:{A1:files.slice(1,2)},W0:files[1].start,W1:files[1].start+1000});
     out.changedPrevious=await fail(store.readRange('A1',0,1));
     return out;
+  },
+
+  // Rudder order and steering gear pumps, from the recording's own display layout to the panel, the events and the stream list.
+  async steering({ P }) {
+    const read = async paths => {
+      const files = [];
+      for (const [i, p] of paths.entries()) files.push(...(await V.indexEntries([await entry(p, i + '.vee')], null, {hash})).veeSettings);
+      return (await X.readInventory(files, hash)).steering;
+    };
+    const layouts = {};
+    for (const [name, paths] of Object.entries(P)) layouts[name] = await read(paths);
+    const cls = await V.indexEntries([await entry(P.plain[0])], null, {hash});
+    const rows = [];
+    for (const l of cls.logs) rows.push(...(await X.readLog(l, hash)).r);
+    const layout = layouts.plain, conning = V.conningSeries(rows, null, null, layout), start = cls.logs[0].start;
+    const body = 'ZZROR,4.0,A,,V,B', sum = Buffer.from(body).reduce((x, c) => x ^ c, 0).toString(16).toUpperCase().padStart(2, '0');
+    const ror = {t:start + 100, port:'c17', s:'$' + body + '*' + sum}; // a rudder order in the standard sentence
+    const uses = l => V.streamSummary(rows, null, null, l).map(o => [o.port, o.uses.filter(u => u === 'steering').length, o.layout_steering || 0]);
+    global.VDRViewUtil = require(SRC + '/view_util.js');
+    const i18n = require(SRC + '/i18n_app.js'), tr = (key, values) => i18n.t('appui.' + key, values), nodes = {conningDetails:{}};
+    global.window ||= globalThis;
+    const code = fs.readFileSync(SRC + '/view_conning.js', 'utf8');
+    const view = new Function(code + '\nreturn VDRConningView;')().create({S:{conning}, $:id => nodes[id], tr, esc:String, html(){}, sourceLabel:String, queryMs:t => t, tNow:() => 0});
+    const shown = {};
+    for (const locale of ['zh-TW', 'en', 'ja', 'zh-CN']) {
+      i18n.setLocale(locale);
+      shown[locale] = view.rows.filter(r => /^(order|pump)/.test(r.key)).map(r => [r.label(), view.value(r, start + 16000).text]);
+    }
+    return { layouts, shown, uses:uses(layout), unread:uses(null),
+      order:conning.values.order.map(o => [o.t - start, o.port, o.tag, +o.stbd.toFixed(2), o.portSide]),
+      pumps:conning.values.pump.map(p => [p.t - start, p.port, p.id, p.run, p.toPort, p.toStbd, p.alarms]),
+      events:conning.events.filter(e => e.kind === 'pump').map(e => [e.t - start, e.id, e.run, e.alarms, e.prev]), alerts:conning.alerts.map(a => [a.t - start, a.n]),
+      withRor:V.conningSeries([...rows, ror], null, null, layout).values.order.map(o => [o.tag, o.stbd]),
+      raw:[V.conningSeries(rows).values.order.length, 'pump' in V.conningSeries(rows).values] };
   },
 
   async drop({ P }) {

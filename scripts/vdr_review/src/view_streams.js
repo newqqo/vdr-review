@@ -71,8 +71,8 @@ function create(deps) {
       };
       const rows = st.nmea.map(o => {
         const c = configured.get(String(o.port)), types = typeList(o.types);
-        // A VLW is used only in the form the conning panel reads, so those are counted one by one.
-        const raw = S.cls.vee ? o.types.reduce((n, [t, count]) => n + (VDR.sentenceUses(t).length ? 0 : count), 0) - (o.distance_logs || 0) : 0;
+        // Counted one by one: VLW, used only in the form the conning panel reads, and the steering sentences that the layout explains.
+        const raw = S.cls.vee ? o.types.reduce((n, [t, count]) => n + (VDR.sentenceUses(t).length ? 0 : count), 0) - (o.distance_logs || 0) - (o.layout_steering || 0) : 0;
         const uses = o.uses.length ? o.uses.map(u => tr(u === 'datum' && o.datum?.wgs84 ? 'streams.use.datumWgs84' : 'streams.use.' + u)).join('、') : tr('streams.use.none');
         return '<tr><td>' + esc(sourceLabel(o.port)) + '</td><td>' + (c ? esc(confText(c)) : fu && conf ? '<span class="warn">' + esc(tr('streams.notConfigured')) + '</span>' : '') + '</td>'
           + '<td>' + types + (o.unrecognized ? ' · <span class="note">' + esc(tr('streams.unrecognized', { count: o.unrecognized })) + '</span>' : '') + (o.bad_checksum ? ' · <span class="warn">' + esc(tr('streams.badChecksum', { count: o.bad_checksum })) + '</span>' : '') + '</td>'
@@ -153,6 +153,9 @@ function create(deps) {
         + (tail && (conf?.audio?.length || conf?.image?.length) ? '<details><summary>' + esc(tr('streams.veeConfig')) + '</summary><ul>'
           + configuredChannels('AUD', conf.audio) + configuredChannels('IMG', conf.image) + '</ul></details>' : '')
         + (tail && conf?.explorer ? '<p class="note">' + esc(tr('streams.veeExplorer', conf.explorer)) + '</p>' : '')
+        + (st.steering?.order && st.nmea.some(o => o.layout_steering && o.port === st.steering.order.port) ? '<p class="note">' + esc(tr('streams.veeOrder', {
+            source: sourceLabel(st.steering.order.port), points: st.steering.order.scale.map(([raw, deg]) => raw + ' = ' + deg + '°').join(tr('conn.sep')) })) + '</p>' : '')
+        + (S.conning?.values.pump?.length ? '<p class="note">' + esc(tr('streams.veePumps', { list: st.steering.pumps.map(p => p.id).join(tr('conn.sep')) })) + '</p>' : '')
         + (policy ? '<details><summary>' + esc(tr('streams.veePolicy', policy)) + '</summary><ul>'
           + policy.inputs.map(p => '<li>' + esc('Serial.Channel=' + p.input + ' · true=' + p.enabled + ' · false=' + p.disabled)
             + '</li>').join('') + '</ul></details>' : '')

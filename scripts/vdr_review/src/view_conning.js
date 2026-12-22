@@ -1,6 +1,7 @@
 // @ts-check
 // 操船資料：舵角、操舵模式、車鐘、推進器、轉速、轉向率、風、水深，依 IEC 61162-1 解讀各儀器送給 VDR 的句子。
-// Conning values as the instruments sent them to the VDR (IEC 61162-1); nothing here is computed by the tool.
+// Conning values as the instruments sent them to the VDR (IEC 61162-1); nothing here is computed by the tool, except
+// that a rudder order recorded as a raw input is converted with the scale in the recording's own display layout (.vee).
 const VDRConningView = (() => {
 'use strict';
 /**
@@ -47,6 +48,12 @@ function create(deps) {
   if (CV.steer?.length) conningRow('steer', () => tr('conn.row.steer'), (ms) => { const x = latest(CV.steer, ms);
     return x && [x, [coded('mode', x.mode), x.heading != null && /^[SH]$/.test(x.mode) ? tr('conn.setHeading', { value: x.heading.toFixed(1) + '°' }) : '',
       x.track != null && x.mode === 'T' ? tr('conn.setTrack', { value: x.track.toFixed(1) + '°' }) : ''].filter(Boolean).join(' · '), 120]; });
+  // 舵機泵：錄音自帶版面說明的狀態（.vee 的 $PRMS），每台一列。警報名稱照版面原文。
+  const pumpText = (x) => [tr(x.run ? 'conn.pump.run' : 'conn.pump.stop'), x.toPort ? tr('conn.pump.toPort') : '', x.toStbd ? tr('conn.pump.toStbd') : '',
+    x.alarms.length ? tr('conn.pump.alarms', { list: x.alarms.join(tr('conn.sep')) }) : ''].filter(Boolean).join(' · ');
+  for (const [id, reports] of [...byInstrument(CV.pump, x => x.port + '|' + x.id)].sort((a, b) => a[0].localeCompare(b[0], 'en', { numeric: true }))) {
+    conningRow('pump' + id, () => tr('conn.row.pump', { id: reports[0].id }), (ms) => { const x = latest(reports, ms); return x && [x, pumpText(x)]; });
+  }
   const lever = (x) => x ? at([coded('lever', x.lever), coded('sub', x.sub)].filter(Boolean).join(tr('conn.sep')) || '—', coded('loc', x.loc)) : '—';
   // 車鐘：每個來源、每部主機各一列。雙軸船常是兩個來源各自報「主機 0」，不能合在一起。
   const telegraphKey = x => x.port + '|' + x.engine;
@@ -157,7 +164,7 @@ function create(deps) {
     if (h !== conningLast) { conningLast = h; html('conningList', () => conningHTML(queryMs(tNow()))); }
   }
   $('conningDetails').hidden = !conningRows.length;
-  return { tick: conningTick, rows: conningRows, value: conningValue, coded };
+  return { tick: conningTick, rows: conningRows, value: conningValue, coded, pumpText };
 }
 return { create };
 })();

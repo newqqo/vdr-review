@@ -315,6 +315,55 @@ def test_explorer_checksum_settings_require_unambiguous_typed_properties(made, t
             assert r["explorer"]["sources"] == 6 and r["explorer"]["checksums"] is None
 
 
+def test_rudder_order_and_pumps_follow_the_layout_in_the_recording(made, tmp_path):
+    def pump(letter, *states, lead="01"):
+        return VX.sentence(f"PRMS,{lead},02,{letter}," + ",".join(map(str, states)))
+
+    def order(raw, group="02"):
+        return VX.sentence(f"PDANA,{group},,8,7,{raw},0,0,0,0,0,0")
+
+    damaged = order(900)[:-4] + b"00\r\n"  # the wrong checksum
+    periods = [
+        VX.sector_period(made, 0, serial=pump("P", 1, 0, 1, 0, 0) + pump("Q", 0, 0, 0, 0, 0) + VX.sentence("ZZRSA,3.0,A,,V"), network=[order(500), order(700, "01"), damaged]),
+        VX.sector_period(made, 1, serial=pump("P", 1, 1, 0, 0, 1) + pump("Q", 1, 0, 0, 0, 0) + pump("P", 1, "", 0, 0, 0) + pump("R", 1, 0, 0, 0, 0),
+                         network=[order(-250), order(9000), order("")]),
+    ]
+    files = {"plain": [""], "disagree": ["disagree"], "one_point": ["one_point"], "same_raw": ["same_raw"], "no_scale": ["no_scale"],
+             "other_script": ["other_script"], "pumps_only": ["pumps_only"], "miswired": ["miswired"], "same_twice": ["", ""], "two_ships": ["", "miswired"]}
+    paths = {}
+    for name, changes in files.items():
+        paths[name] = []
+        for i, change in enumerate(changes):
+            f = tmp_path / f"{name}{i}.vee"
+            f.write_bytes(VX.sector_file(periods if name == "plain" else periods[:1], layout=VX.steering_layout(change)))
+            paths[name].append(str(f))
+    (tmp_path / "none.vee").write_bytes(VX.sector_file(periods[:1]))
+    r = node("steering", P={**paths, "none": [str(tmp_path / "none.vee")]})
+    scale = {"port": "d200", "group": "02", "field": 6, "scale": [[1000, 30], [-1000, -30]]}
+    pumps = [{"port": "c17", "id": p, "run": 5, "toPort": 6, "toStbd": 7, "alarms": [[8, "TEST ALARM ONE"], [9, "TEST ALARM TWO"]]} for p in "PQ"]
+    layouts = r["layouts"]
+    assert layouts["plain"] == layouts["same_twice"] == {"order": scale, "pumps": pumps}
+    # A scale that is incomplete, given twice with different values or used by another script is not used at all.
+    for name in ("disagree", "one_point", "same_raw", "no_scale", "other_script", "pumps_only"):
+        assert layouts[name] == {"order": None, "pumps": pumps}, name
+    # A pump whose port and starboard order read the same field is wired wrongly in the layout; the other pump stays.
+    assert layouts["miswired"] == {"order": scale, "pumps": pumps[1:]}
+    assert layouts["none"] is None and layouts["two_ships"] is None
+    # Other groups, damaged sentences, empty fields and angles no rudder has are not orders.
+    assert r["order"] == [[1400, "d200", "PDANA", 15, None], [16400, "d200", "PDANA", -7.5, None]]
+    assert r["pumps"] == [[800, "c17", "P", True, False, True, []], [800, "c17", "Q", False, False, False, []],
+                          [15800, "c17", "P", True, True, False, ["TEST ALARM TWO"]], [15800, "c17", "Q", True, False, False, []]]
+    # Starting and alarms are events and an alarm counts as active; rudder orders to a pump change all the time and are not events.
+    assert r["events"] == [[15800, "P", True, ["TEST ALARM TWO"], {"run": True, "alarms": []}], [15800, "Q", True, [], {"run": False, "alarms": []}]]
+    assert r["alerts"] == [[15800, 1], [615800, 1]]  # the second entry: not repeated for ten minutes
+    assert r["withRor"] == [[None, 4]] and r["raw"] == [0, False]
+    # Input 17 also carries the rudder angle: "steering" is listed once, with or without the layout.
+    assert [u for u in r["uses"] if u[1]] == [["c17", 1, 4], ["d200", 1, 2]] and [u for u in r["unread"] if u[1]] == [["c17", 1, 0]]
+    assert r["shown"]["zh-TW"] == [["舵令", "右 15.0°"], ["舵機泵 P", "運轉 · 左舵令 · 警報：TEST ALARM TWO"], ["舵機泵 Q", "運轉"]]
+    assert r["shown"]["en"][1] == ["Steering gear pump P", "Running · port order · Alarms: TEST ALARM TWO"]
+    assert all(len(rows) == 3 for rows in r["shown"].values())
+
+
 def test_longterm_streams_in_four_languages_and_changed_input_detection(made, tmp_path):
     f = tmp_path / "review.vee"
     f.write_bytes(VX.sector_file([VX.sector_period(made, i, display=True) for i in range(2)], "policies"))
