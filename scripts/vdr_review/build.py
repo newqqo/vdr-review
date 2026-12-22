@@ -38,7 +38,7 @@ GITHUB_REMOTE = re.compile(r"(?:https://github\.com/|git@github\.com:|ssh://git@
 REPOSITORY = re.compile(r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+")
 MAIN_MODULES = ("i18n.js", "i18n_core.js", "i18n_ui.js", "i18n_editor.js", "i18n_app.js", "alignment.js", "furuno.js", "hldb.js", "mp2.js", "speex.js", "dm100.js", "mp3.js", "vee_directory.js", "vee.js", "g7221.js", "itu.js", "vdr.js", "inputs.js", "gatehouse.js", "charts.js", "dsp.js", "review_state.js", "project.js", "media.js", "listen.js", "stream.js", "heard.js", "stretch.js", "report.js", "editor.js", "update.js", "local.js", "workers.js", "areas.js", "second.js", "layout.js",
                 # Views of the main screen (one create() each), wired together by app.js.
-                "view_util.js", "view_vessels.js", "view_measure.js", "view_map.js", "view_trend.js", "view_plot.js", "view_radar.js", "view_digital.js", "view_gauges.js", "view_conning.js", "view_moves.js",
+                "view_util.js", "view_vessels.js", "measure.js", "view_map.js", "view_trend.js", "view_plot.js", "view_radar.js", "view_digital.js", "view_gauges.js", "view_conning.js", "view_moves.js",
                 "view_raw.js", "view_events.js", "view_ship.js", "view_sound.js", "view_targets.js", "view_values.js", "view_coverage.js", "view_streams.js", "export_wav.js", "mp4.js", "export_video.js", "app.js")
 # Runs in the head, before the first paint.
 HEAD_MODULE = "night.js"

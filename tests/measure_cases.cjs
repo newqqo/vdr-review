@@ -1,5 +1,5 @@
-// Cases for the ruler (view_measure.js), run by test_vdr_measure.py.
-const m = require('../scripts/vdr_review/src/view_measure.js');
+// Cases for the ruler (measure.js), run by test_vdr_measure.py.
+const m = require('../scripts/vdr_review/src/measure.js');
 const round = (v, n = 1) => +v.toFixed(n);
 const cases = {
   between() {

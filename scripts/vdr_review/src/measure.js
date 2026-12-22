@@ -42,10 +42,8 @@
 
   /** The ruler under the zoom buttons of the map. @param {{ map: any, tr: (key: string) => string }} deps */
   function onMap({ map, tr }) {
-    const box = map.getContainer(), doc = box.ownerDocument, button = doc.createElement('button');
-    const edge = L.polyline([], { color: '#fff', weight: 5, opacity: 0.8, interactive: false }), core = L.polyline([], { color: '#a3126b', weight: 2, interactive: false });
-    const label = L.tooltip({ permanent: true, direction: 'right', offset: [12, 0], className: 'measure-label' });
-    let on = false;
+    const box = map.getContainer(), button = document.createElement('button');
+    /** @type {any} */ let edge, /** @type {any} */ core, /** @type {any} */ label, on = false;   // made when the ruler is first used
     /** The words sit past the end of the line, on the side it points to, where the map has room for them. */
     function place() {
       const l = line.line();
@@ -73,6 +71,9 @@
       } };
     function set(/** @type {boolean} */ next) {
       if (on === next) return;
+      edge ??= L.polyline([], { color: '#fff', weight: 5, opacity: 0.8, interactive: false });
+      core ??= L.polyline([], { color: '#a3126b', weight: 2, interactive: false });
+      label ??= L.tooltip({ permanent: true, direction: 'right', offset: [12, 0], className: 'measure-label' });
       on = next; button.setAttribute('aria-pressed', String(on)); box.classList.toggle('measuring', on);
       map[on ? 'on' : 'off'](events);
       map.doubleClickZoom[on ? 'disable' : 'enable']();
@@ -82,9 +83,9 @@
     button.type = 'button'; button.id = 'mapMeasure'; button.className = 'map-measure'; button.setAttribute('aria-pressed', 'false');
     button.innerHTML = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m3 16 13-13 5 5L8 21zM7 12l2 2m1-5 3 3m0-6 2 2"/></svg>';
     button.onclick = () => set(!on);
-    const control = new L.Control({ position: 'topleft' });
-    control.onAdd = () => { const bar = doc.createElement('div'); bar.className = 'leaflet-bar'; bar.append(button); L.DomEvent.disableClickPropagation(bar); return bar; };
-    control.addTo(map);
+    const Ruler = L.Control.extend({ options: { position: 'topleft' },
+      onAdd() { const bar = document.createElement('div'); bar.className = 'leaflet-bar'; bar.append(button); L.DomEvent.disableClickPropagation(bar); return bar; } });
+    new Ruler().addTo(map);
     const labels = () => { button.title = tr('measure.mapHint'); button.setAttribute('aria-label', tr('measure.name')); };
     labels();
     return { labels, set };
