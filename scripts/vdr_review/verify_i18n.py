@@ -169,8 +169,7 @@ def run(browser, html: Path, fixture: Path, out: Path) -> dict:
             assert after["play"] == page.evaluate("'▶ '+VDRI18n.t('action.play')"), after
             assert after["basemap"] == page.evaluate("VDRI18n.t('appui.map.blank')"), after  # no basemap by default
             assert after["pref"] == locale
-            guide = page.evaluate("document.querySelector('#aboutGuide').getAttribute('href')")
-            assert guide.endswith("/GUIDE.md" if locale.startswith("zh") else "/GUIDE.en.md"), (locale, guide)
+            assert page.locator("#openManual").get_attribute("title") == page.evaluate("VDRI18n.t('ui.manual')"), locale
             expected_error = page.evaluate("VDRI18n.t('appui.exportFailed',{message:VDRI18n.t('appui.exportInvalidRange')})")
             assert page.locator("#exportstatus").inner_text() == expected_error
             after["controls"] = assert_controls(page)

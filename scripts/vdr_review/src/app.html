@@ -583,7 +583,7 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
  .layout-actions{margin:0;justify-content:space-between;width:100%}
  .app-header .sessionbar{flex-basis:100%}
  #changeSource{margin-left:auto}
- #about>summary span,.app-header #resetLayout .icon{display:none}
+ #about>summary span,#openManual span,.app-header #resetLayout .icon{display:none}
  #loadpane{margin:8px;padding:0 12px}
  #loadpane .step{gap:4px}
  #loadpane input{max-width:100%}
@@ -610,6 +610,7 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
   <button type="button" id="resetLayout"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 4v6h6M4 9a8.5 8.5 0 1 1 1.2 9"/></svg><span data-i18n="layout.reset">還原版面</span></button>
  </div>
  <div class="app-tools"><button id="updateAction" class="pbtn" data-i18n="update.check">檢查更新</button><label><select id="uiLanguage" aria-label="介面語言" data-i18n-aria-label="ui.language"><option value="zh-TW">繁體中文</option><option value="en">English</option><option value="ja">日本語</option><option value="zh-CN">简体中文</option></select></label>
+ <button id="openManual" type="button" class="ghost" title="操作手冊" data-i18n-title="ui.manual"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 6c-2-1.5-5-2-9-2v14c4 0 7 .5 9 2 2-1.5 5-2 9-2V4c-4 0-7 .5-9 2zm0 0v14"/></svg><span data-i18n="layout.manual">手冊</span></button>
  <details id="about"><summary aria-label="關於本工具／授權" data-i18n-aria-label="ui.about" title="關於本工具／授權" data-i18n-title="ui.about"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.5"/></svg><span data-i18n="layout.about">關於</span></summary><div class="note">
  <p><span data-i18n="ui.version">版本：</span><span id="buildinfo"></span> · <span data-i18n="ui.sourceIncluded">原始碼包含在本 HTML 內，可直接檢視或修改。</span></p>
  <div class="notices" role="note" aria-labelledby="noticeTitle"><h3 id="noticeTitle" data-i18n="ui.notice.title">使用須知</h3><ul>
@@ -617,10 +618,7 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
   <li data-i18n="ui.notice.enhance">濾波放大只供聽辨，引用以原音為準。</li>
   <li data-i18n="ui.notice.formats">格式與欄位多為推定，海圖圖層僅供參考；正式引用前以原廠播放核對。</li>
  </ul></div>
- <div class="about-part" role="group" aria-labelledby="howToTitle"><h3 id="howToTitle" data-i18n="ui.aboutHowTo">操作說明</h3>
- <p data-i18n="ui.aboutTyping">開始輸入時記錄起點；Enter 完成一句，Shift+Enter 換行。播放中點句子跳播；暫停時點句子只移到句首、不會播放。已在文字框時可直接改字。選句後可拖波形起迄線，進階工具不限制快捷鍵。</p>
- <p data-i18n="ui.aboutSrt">匯出 ZIP 包含 WAV 和轉錄時間對照 JSON，可交給任何支援 SRT 的轉錄工具。匯入 SRT 時選同次對照檔。瀏覽器暫存不是正式存檔，請儲存案件主檔。</p>
- <p><a id="aboutGuide" href="https://github.com/newqqo/vdr-review/blob/main/scripts/vdr_review/GUIDE.md" target="_blank" rel="noopener noreferrer" data-i18n="ui.aboutGuide">使用指南：聲道對照、支援格式與各項說明（GitHub，需連網）</a></p>
+ <div class="about-part">
  <p><button id="clearCaches" type="button" data-i18n="ui.clearCaches">清除此瀏覽器的所有案件暫存</button> <span id="cachemsg" role="status"></span><br><span data-i18n="ui.clearCachesNote">共用電腦用完後可按此清除。不影響已存的案件主檔，也不清除語言等偏好。</span></p>
  </div>
  <details class="about-part licences"><summary><h3 data-i18n="ui.aboutLicenses">授權與第三方元件</h3></summary>

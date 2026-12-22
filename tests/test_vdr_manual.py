@@ -1,0 +1,117 @@
+"""The user manual: one Markdown source, shown in the tool, on the site and to programs."""
+import json
+import re
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+HERE = ROOT / "scripts" / "vdr_review"
+sys.path.insert(0, str(HERE))
+import build as BUILD  # noqa: E402
+import manual as MANUAL  # noqa: E402
+
+REPO, SITE = "example/vdr-fixture", "https://example.github.io/vdr-fixture/"
+
+
+def convert(markdown):
+    return MANUAL.render(markdown, lambda target: target)[0]
+
+
+def test_the_markdown_used_by_the_manual_becomes_html():
+    assert convert("## A `b` & c") == '<h2 id="a-b--c">A <code>b</code> &amp; c</h2>'
+    assert convert("One **two `x<y`** [three](#three)") == (
+        '<p>One <strong>two <code>x&lt;y</code></strong> <a href="#three">three</a></p>')
+    assert convert("- a\n- b") == "<ul>\n<li>a</li>\n<li>b</li>\n</ul>"
+    assert convert("1. a\n2. b") == "<ol>\n<li>a</li>\n<li>b</li>\n</ol>"
+    assert convert("| a | b |\n| --- | --- |\n| `c` | <d |") == (
+        '<div class="table"><table><thead><tr><th>a</th><th>b</th></tr></thead><tbody>'
+        "<tr><td><code>c</code></td><td>&lt;d</td></tr></tbody></table></div>")
+    assert 'target="_blank" rel="noopener noreferrer"' in convert("[x](https://example.com/a?b=1&c=2)")
+    assert "<script" not in convert("a <script>alert(1)</script>")
+
+
+@pytest.mark.parametrize("markdown", [
+    "> quote", "```\ncode\n```", "* star", "  - nested", "- a\n  more", "text\n- list", "- list\ntext", "![x](y.png)", "<b>x</b>",
+    "| a |\n| b |", "| a | b |\n| --- | --- |\n| c |", "an `open code", "an **open bold", "## Same\n\n## Same", "##### deep", "#x", "---"])
+def test_other_markdown_stops_the_build(markdown):
+    with pytest.raises(ValueError):
+        convert(markdown)
+
+
+@pytest.mark.parametrize("language", MANUAL.LANGUAGES)
+def test_the_page_is_self_contained_and_its_links_lead_somewhere(language):
+    page = MANUAL.page(language, "1.2.3", REPO, SITE)
+    assert "<script" not in page and not re.search(r"<(?:img|link|iframe|object|embed)\b", page) and "@import" not in page and "url(" not in page
+    assert "default-src 'none'" in page and "1.2.3" in page
+    ids = re.findall(r' id="([^"]+)"', page)
+    assert len(ids) == len(set(ids))
+    links = re.findall(r'href="([^"]+)"', page)
+    assert {link[1:] for link in links if link.startswith("#")} <= set(ids)
+    assert all(link.startswith(("#", "https://")) for link in links)
+    assert f"https://github.com/{REPO}/blob/main/scripts/vdr_review/ACCEPTANCE.md" in links
+    # Every chapter and section is in the contents, the format notes included.
+    menu = page[page.index("<nav"):page.index("</nav>")]
+    assert menu.count("<a ") == len(re.findall(r"<h[23] ", page)) and menu.count("<ul>") == menu.count("</ul>")
+    assert menu.count("<li>") == menu.count("</li>")
+
+
+def test_without_a_known_site_the_page_has_no_site_links():
+    page = MANUAL.page("en", "1.2.3", None, "")
+    assert 'href="manual' not in page and "llms.txt" not in page[:page.index("<h2")]
+
+
+def test_both_languages_have_the_same_chapters_tables_and_keys():
+    def shape(name):
+        text = (HERE / name).read_text(encoding="utf-8")
+        return ([len(h) for h in re.findall(r"^(#+) ", text, re.M)], len(re.findall(r"^\| ", text, re.M)),
+                re.findall(r"^- |^\d+\. ", text, re.M))
+    assert shape("GUIDE.md") == shape("GUIDE.en.md")
+
+
+def test_the_manual_names_the_files_columns_and_keys_the_tool_writes():
+    source = "".join((HERE / "src" / name).read_text(encoding="utf-8")
+                     for name in ("editor.js", "i18n_editor.js", "i18n_app.js", "report.js", "export_wav.js", "project.js", "app.js"))
+    for name, language in (("GUIDE.md", 0), ("GUIDE.en.md", 1)):
+        text = (HERE / name).read_text(encoding="utf-8")
+        chapter = text[text.index("## 匯出檔的內容" if language == 0 else "## Contents of the exports"):]
+        chapter = chapter[:chapter.index("\n## ", 3)]
+        files = re.findall(r"^\| `([^`]+)` \|", chapter[:chapter.index("### ", chapter.index("SHA256SUMS.txt"))], re.M)
+        assert len(files) == 10
+        for file in files:
+            ending = re.sub(r"^…|<[^>]+>(?:-<[^>]+>)?", "", file).lstrip("_")
+            assert ending in source or ending == ".wav", (name, file)
+        keys = set(re.findall(r"`([a-z0-9]+(?:_[a-z0-9]+)+)`", chapter))
+        assert len(keys) >= 12 and all(re.search(r"\b" + key + r"\b", source) for key in keys), (name, keys)
+        assert "FULL ASTERN" in text or language
+
+
+def test_every_shortcut_in_the_help_is_in_the_manual():
+    help_text = re.search(r"'ui\.shortcutHelp':\['((?:[^'\\]|\\.)*)','((?:[^'\\]|\\.)*)'", (HERE / "src/i18n_ui.js").read_text(encoding="utf-8"))
+    for text, name in zip(help_text.groups(), ("GUIDE.md", "GUIDE.en.md")):
+        table = (HERE / name).read_text(encoding="utf-8")
+        table = table[table.index("| Esc, Ctrl+Space" if name == "GUIDE.en.md" else "| Esc、Ctrl+Space"):]
+        letters = set(re.findall(r"(?:Alt|Ctrl)\+(?:Shift\+)?[A-Z](?![a-z])", text))
+        assert len(letters) >= 13 and all(key in table for key in letters), (name, sorted(k for k in letters if k not in table))
+
+
+def test_the_tool_and_the_site_carry_the_same_manual(tmp_path, monkeypatch):
+    monkeypatch.setenv("VDR_REPOSITORY", REPO)
+    site = tmp_path / "_site"
+    assert BUILD.main(["--site", str(site)]) == 0
+    html = (site / "index.html").read_text(encoding="utf-8")
+    embedded = json.loads(re.search(r"\nconst MANUAL=(\{.*?\});\n", html).group(1))
+    assert embedded == {"zh": (site / "manual.html").read_text(encoding="utf-8"), "en": (site / "manual.en.html").read_text(encoding="utf-8")}
+    published = {path.name for path in site.iterdir()}
+    index = (site / "llms.txt").read_text(encoding="utf-8")
+    assert re.match(r"# .+\n\n> .+\n", index) and BUILD.read_version() in index
+    for name in ("llms.txt", "manual.md", "manual.en.md", "formats.md", "formats.en.md"):
+        for target in re.findall(r"\]\(([^)]+)\)", (site / name).read_text(encoding="utf-8")):
+            assert target.startswith(("https://", "#")), (name, target)
+            if target.startswith(SITE):
+                file, _, part = target[len(SITE):].partition("#")
+                assert (file or "index.html") in published, (name, target)
+                if part:
+                    headings = re.findall(r"^#+ (.+)$", (site / file).read_text(encoding="utf-8"), re.M)
+                    assert part in {MANUAL.slug(heading) for heading in headings}, (name, target)

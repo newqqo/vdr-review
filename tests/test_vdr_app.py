@@ -313,7 +313,7 @@ def test_colleague_package_only_contains_local_html_and_instructions(tmp_path):
         assert set(zf.namelist()) == {"開啟VDR核聽工具.html", "使用說明.txt"}
         assert zf.read("開啟VDR核聽工具.html") == html.read_bytes()
         guide = zf.read("使用說明.txt").decode("utf-8-sig")
-        assert "不需 Python" in guide
+        assert "不需 Python" in guide and "「手冊」" in guide
         # Updating means saving over this same file; a copy under another name stays the old version.
         assert "取代「開啟VDR核聽工具.html」" in guide and guide.count("save the new version over this HTML file") == 1
     text = html.read_text(encoding="utf-8")

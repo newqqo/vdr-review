@@ -65,6 +65,7 @@ English version below.
 ## 建置
 
 - `python scripts/vdr_review/build.py` 產出 `output/VDR核聽工具.html` 與同事版 ZIP；`--site <目錄>` 產出 GitHub Pages 目錄。
+- 操作手冊只有一份來源：`GUIDE*.md`，以 `FORMATS*.md` 為附錄。`manual.py` 把它轉成不含程式碼、不載入外部資源的單頁 HTML，`build.py` 以 `MANUAL` 常數內嵌，右上角「手冊」用 Blob URL 開啟；`--site` 另外寫出同一頁、改好連結的 Markdown 版與 `llms.txt`。
 - `MAIN_MODULES` 是主頁面模組的順序：被用到的模組在前，`app.js` 最後。畫面模組放在 `layout.js` 之後、`app.js` 之前。
 - Worker 的程式另外組成字串常數放在主程式前面：`WORKER_SRC`（`WORKER_BOOT`、各解碼器 `WORKER_CODECS`、`worker.js`）、`HLV_WORKER_SRC`（`h264.js`、`hlv_worker.js`）、`INTEGRITY_WORKER_SRC`。執行時用 Blob URL 啟動。
 - `BUILD_INFO` 寫在最前面：版本（`VERSION`）、commit、所有原始檔的摘要（`source_digest`）與 commit 時間。同一個 commit 重建會得到位元組相同的檔案；建置後會讀回核對。
@@ -165,6 +166,9 @@ Views are created in the same order as before the split, so event listeners are 
 ## Build
 
 - `build.py` writes `output/VDR核聽工具.html` and the colleague ZIP; `--site <dir>` writes the GitHub Pages directory.
+- The user manual has one source, `GUIDE*.md`, with `FORMATS*.md` as its appendix. `manual.py` turns it into a single
+  HTML page without scripts or outside resources; `build.py` embeds it as the constant `MANUAL`, and "Manual" at the top
+  right opens it from a Blob URL. `--site` also writes that page, Markdown versions with working links, and `llms.txt`.
 - `MAIN_MODULES` is the order of the page modules: dependencies first, `app.js` last, views after `layout.js`.
 - Worker code is embedded as string constants in front of the modules: `WORKER_SRC` (`WORKER_BOOT`, the decoders in
   `WORKER_CODECS`, `worker.js`), `HLV_WORKER_SRC` and `INTEGRITY_WORKER_SRC`, started from Blob URLs.

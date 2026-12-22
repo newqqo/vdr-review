@@ -230,8 +230,9 @@ def test_builder_loads_ui_dictionary_first_and_core_dictionary_in_worker():
     assert builder.WORKER_MODULES[:2] == ("i18n.js", "i18n_core.js")
     output = builder.build()
     assert output.index("root.VDRI18n=api") < output.index("function createFileSession(")
-    source = path.read_text(encoding="utf-8")
-    assert "任意支援 SRT 的轉錄工具" in source and "Meeting Ink" not in source
+    # The transcription step names no product: any tool that writes SRT will do.
+    guide = (path.parent / "GUIDE.md").read_text(encoding="utf-8")
+    assert "任何支援 SRT 的工具" in guide and "Meeting Ink" not in guide + path.read_text(encoding="utf-8")
 
 
 # #49: the English interface uses US spelling. These UK forms had crept in beside the US majority.
