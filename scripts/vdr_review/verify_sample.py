@@ -89,6 +89,7 @@ def verify(browser, html: Path, folder: Path) -> dict:
         result["video"] = check_video(page, t0)
         result["search"] = check_event_search(page)
         result["measure"] = check_measure(page)
+        result["copied"] = check_copied_table(page)
         result["steady"] = check_steady(page, t0)
         result["night"] = check_night(page)
         result["layouts"] = check_layouts(page)
@@ -978,6 +979,30 @@ CONTRAST_JS = """() => {
 }"""
 
 
+def check_copied_table(page) -> dict:
+    """Copy table: a real copy and a real paste carry the lines as a table and as text (#226)."""
+    for text in ("Synthetic order", "Synthetic order, sir"):
+        page.locator("#edcompose").fill(text)
+        page.locator("#edcomposeAdd").click()
+        page.wait_for_function("() => document.querySelector('#edcompose').value === ''")
+    page.locator("#deliveryOptions > summary").click()
+    page.locator("#exCopy").click()
+    page.wait_for_function("() => document.querySelector('#edsave').textContent.startsWith('已複製 ')")
+    count = int(re.search(r"\d+", page.locator("#edsave").inner_text()).group())
+    page.evaluate("""() => { window.__pasted = null; document.addEventListener('paste', e => {
+      e.preventDefault(); e.stopImmediatePropagation(); window.__pasted = ['text/html', 'text/plain'].map(t => e.clipboardData.getData(t)); }, { capture: true, once: true }); }""")
+    page.locator("#edcompose").focus()
+    page.keyboard.press("Control+V")
+    page.wait_for_function("() => window.__pasted")
+    cells = page.evaluate("() => [...new DOMParser().parseFromString(window.__pasted[0], 'text/html').querySelectorAll('tr')].map(r => [...r.cells].map(c => c.innerText))")
+    plain = [line.split("\t") for line in page.evaluate("window.__pasted[1]").replace("\r\n", "\n").rstrip("\n").split("\n")]
+    assert len(cells) == len(plain) == count + 1 and all(len(row) == 3 for row in cells) and cells == plain, (count, cells, plain)
+    said = [row[1] for row in cells]
+    assert any(v.endswith("Synthetic order") for v in said) and any(v.endswith("Synthetic order, sir") for v in said), said
+    assert [row[0] for row in cells[1:]] == sorted(row[0] for row in cells[1:]) and page.locator("#edcompose").input_value() == "", cells
+    return {"lines": count, "head": cells[0]}
+
+
 def check_steady(page, t0: int) -> dict:
     """What is redrawn while playing keeps its elements: a press that spans a change is still a click (#217)."""
     seek(page, t0 + 20_000)
@@ -997,7 +1022,16 @@ def check_steady(page, t0: int) -> dict:
     kept = page.evaluate("[__kept.filter(e => e.isConnected).length, __kept.length]")
     assert kept[0] == kept[1] > 3, kept
     page.locator("#toolDock [data-tab=event]").click()
-    return {"kept": kept[0]}
+    # The alert button keeps its place while the values before it get longer and shorter (#227).
+    widths, places = set(), set()
+    for second in (1, 8, 20, 34, 50, 70, 100):
+        seek(page, t0 + second * 1000)
+        page.wait_for_timeout(120)
+        widths.add(round(page.locator("#shipNow > *").nth(-2).bounding_box()["x"]))
+        box = alerts.bounding_box()
+        places.add(round(box["x"] + box["width"]))
+    assert len(widths) > 1 and len(places) == 1, (widths, places)
+    return {"kept": kept[0], "alerts_at": places.pop()}
 
 
 def check_night(page) -> dict:

@@ -44,6 +44,7 @@ This is a personal project. It does not represent any authority or VDR manufactu
   - Save the case as one JSON master file, and merge someone else's progress without overwriting what is there.
   - "Handover check" lists lines to confirm, unclear lines and gaps.
   - "Export investigation results" builds a delivery package with a SHA-256 list.
+  - "Copy table" puts the transcript on the clipboard as a table (time, recorded speech, remarks) to paste into Word or Excel.
   - Save position, speed, rudder, telegraph and more as a values CSV, filtered raw NMEA sentences as a file, and radar/ECDIS
     screens as PNG with their source and time.
   - Turn a stretch of time into a video (MP4) with the screens, an AIS plot, the ship's state, the transcript and the sound together.
