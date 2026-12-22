@@ -378,8 +378,8 @@ body:not(.editing) .adv{display:none!important}body.editing .simple-only{display
 .paired .tool-window{width:calc(100% - var(--pairSplit,50%) - 6px);left:auto;right:0}
 .paired .pinned .tool-window{width:calc(var(--pairSplit,50%) - 6px);left:0;right:auto}
 #pairSplit{position:absolute;bottom:0;height:var(--tool-height);left:calc(var(--pairSplit,50%) - 6px);width:var(--gap);background:var(--bg)}
-#eventDetails .tool-scroll{container:events / inline-size}
-#eventList{display:flex;flex-direction:column;height:100%;overflow:visible}
+#eventDetails .tool-scroll{container:events / inline-size;display:flex;flex-direction:column}#seqSearch{flex:none;margin:0 0 6px}#eventList mark{background:#ffe08a;color:inherit;border-radius:2px}
+#eventList{display:flex;flex-direction:column;flex:1 0 auto;height:0;min-height:0;overflow:visible}
 #eventList .seqwrap{flex:1 0 90px;min-height:90px;max-height:none;border-color:var(--grid)}
 #eventList table{width:100%}
 #eventList :is(.seqbar,.page-steps){flex:none}
@@ -729,7 +729,7 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
 <details id="eventDetails" class="tool" hidden>
  <summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="5" cy="5" r="2"/><circle cx="5" cy="19" r="2"/><path d="M5 7v10M11 5h10M11 12h8m-8 7h10"/></svg><span data-i18n="layout.event">事件</span><span class="tab-count" id="eventCount"></span></summary>
  <div class="tool-window">
-  <div class="tool-scroll"><div id="eventList"></div></div>
+  <div class="tool-scroll"><input id="seqSearch" type="search" class="rawfilter" data-i18n-placeholder="ui.seqSearch" placeholder="搜尋，例如 全速 或 MMSI" data-i18n-aria-label="ui.seqSearch" aria-label="搜尋，例如 全速 或 MMSI"><div id="eventList"></div></div>
  </div>
 </details>
 <details id="conningDetails" class="tool" hidden>
