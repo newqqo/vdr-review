@@ -13,8 +13,8 @@ const VDRLayout = (() => {
   const LEAST = { any: [180, 120], text: [340, 330] };
   const size = (/** @type {string} */ id, /** @type {boolean} */ row) => (LEAST[id] || LEAST.any)[row ? 0 : 1];
   const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
-  /** `trees`: layouts the user has changed, by name; `mine`: the layout saved as "my layout"; `full`: the enlarged panel; `second`: what the second window opens with. */
-  const usual = () => ({ name: DEFAULT, lock: false, mine: /** @type {any} */ (null), trees: /** @type {Record<string, any>} */ ({}), active: '', full: '', composer: 0, second: ['map', 'radar', 'conning'] });
+  /** `trees`: layouts the user has changed, by name; `mine`: the layout saved as "my layout"; `full`: the enlarged panel; `second`: what the second window opens with; `shares`: the sizes there, by "columns x rows". */
+  const usual = () => ({ name: DEFAULT, lock: false, mine: /** @type {any} */ (null), trees: /** @type {Record<string, any>} */ ({}), active: '', full: '', composer: 0, second: ['map', 'radar', 'conning'], shares: /** @type {Record<string, { x: number[], y: number[] }>} */ ({}) });
 
   /** The stored choice; a damaged or unknown part counts as not set. @param {string[]} tools */
   function preferences(tools) {
@@ -34,6 +34,11 @@ const VDRLayout = (() => {
     if (VDRAreas.PANELS.includes(stored.full)) state.full = stored.full;
     const second = Array.isArray(stored.second) ? stored.second.filter(p => VDRAreas.PANELS.includes(p) && p !== 'tools' && p !== VDRAreas.FIXED) : [];
     if (second.length) state.second = [...new Set(second)];
+    const parts = (list, n) => Array.isArray(list) && list.length === n && list.every(v => Number.isFinite(v) && v > 0) && Math.abs(list.reduce((a, b) => a + b, 0) - 100) < 1;
+    for (let cols = 1; cols <= 4; cols++) for (let rows = 1; rows <= 4; rows++) {
+      const kept = stored.shares?.[cols + 'x' + rows];
+      if (kept && parts(kept.x, cols) && parts(kept.y, rows)) state.shares[cols + 'x' + rows] = { x: kept.x, y: kept.y };
+    }
     if (Number.isFinite(stored.composer)) state.composer = clamp(stored.composer, 0, 160);
     return state;
   }
@@ -364,6 +369,7 @@ const VDRLayout = (() => {
       for (const b of $('layoutNames').children) { b.setAttribute('aria-pressed', String(b.dataset.layout === state.name)); b.disabled = b.dataset.layout === MINE && !state.mine; }
       $('layoutLock').setAttribute('aria-pressed', String(state.lock));
       undo.hidden = !before;
+      VDRSecond.arrange();
       onArrange(tools.radar.open ? tools.radar.clientWidth : 0);
     }
     /** Keep the arrangement as it is now, for one step back. */
@@ -511,13 +517,13 @@ const VDRLayout = (() => {
     new ResizeObserver(fitMapTitle).observe(mapTitle.parentElement);
     new MutationObserver(() => { paint(); fitMapTitle(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
     new ResizeObserver(paint).observe(work);
-    VDRSecond.onChange(() => {
+    VDRSecond.use({ save, locked: () => state.lock, shares: () => state.shares, changed() {
       const now = VDRSecond.list();
       // What this recording has nothing for stays on the list for the next one.
       if (now.length) { state.second = [...now, ...state.second.filter(p => !now.includes(p) && !live(p))]; save(); }
       $('layoutSecond').setAttribute('aria-pressed', String(now.length > 0));
       arrange();
-    });
+    } });
     narrow.addEventListener('change', arrange);
     // A tool is hidden while the recording has nothing for it.
     const news = new MutationObserver(arrange);

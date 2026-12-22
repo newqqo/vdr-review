@@ -1,12 +1,16 @@
 // @ts-check
 // 第二個視窗：把面板搬到另一個瀏覽器視窗，可拉到另一個螢幕看。搬的是同一個面板，不是複本，所以播放、語言與設定都照舊。
 // A second window for a second screen. The panel itself moves there, not a copy, so playback, language, night colours
-// and every handler go on. Nothing is stored and nothing is sent; closing the window brings the panels back.
+// and every handler go on. Nothing is sent, and layout.js stores only what was here and in what sizes; closing the
+// window brings the panels back.
 const VDRSecond = (() => {
   'use strict';
   let other = /** @type {Window | null} */ (null), stage = /** @type {HTMLElement | null} */ (null);
   const moved = /** @type {Map<string, { el: HTMLElement, place: Comment, button: HTMLElement }>} */ (new Map());
-  let changed = () => {};
+  /** Of the layout: what to do after a panel has moved or come back, the sizes chosen before by "columns x rows", and the lock.
+   * @type {{ changed: () => void, save: () => void, locked: () => boolean, shares: () => Record<string, { x: number[], y: number[] }> }} */
+  let host = { changed() {}, save() {}, locked: () => false, shares: () => ({}) };
+  const EDGE = 10, GAP = 10, LEAST = { x: 200, y: 120 };
   /** What to undo when the window closes. */
   const ends = /** @type {(() => void)[]} */ ([]);
 
@@ -28,15 +32,81 @@ const VDRSecond = (() => {
       doc.head.append(copy);
     }
   }
-  /** Side by side in a wide window, one above the other in a high one. */
+  const even = (/** @type {number} */ n) => /** @type {number[]} */ (Array(n).fill(100 / n));
+  /** Side by side in a wide window, one above the other in a high one; the sizes in percent of the room without gaps. */
+  function grid() {
+    const n = moved.size, wide = !!other && other.innerWidth >= other.innerHeight, long = Math.ceil(Math.sqrt(n)), cols = wide ? long : Math.ceil(n / long);
+    const rows = Math.ceil(n / cols), key = cols + 'x' + rows, kept = host.shares()[key];
+    return { cols, rows, key, last: (n - 1) % cols, sizes: kept || { x: even(cols), y: even(rows) } };
+  }
+  const room = (/** @type {'x' | 'y'} */ way, /** @type {number} */ tracks) => Math.max(1, (stage ? stage[way === 'x' ? 'clientWidth' : 'clientHeight'] : 0) - 2 * EDGE - (tracks - 1) * GAP);
   function arrange() {
-    if (!other || !stage) return;
-    const n = moved.size, wide = other.innerWidth >= other.innerHeight, long = Math.ceil(Math.sqrt(n)), short = Math.ceil(n / long);
-    stage.style.gridTemplateColumns = `repeat(${wide ? long : short},minmax(0,1fr))`;
-    stage.style.gridAutoRows = 'minmax(0,1fr)';
+    if (!other || !stage || !moved.size) return;
+    const { cols, rows, last, sizes } = grid();
+    const list = (/** @type {number[]} */ sizes) => sizes.map(v => `minmax(0,${v}fr)`).join(' ');
+    stage.style.gridTemplateColumns = list(sizes.x); stage.style.gridTemplateRows = list(sizes.y);
     // The last panel takes what is left of its row.
-    const across = wide ? long : short, panels = [...moved.values()].map(at => at.el);
-    panels.forEach((el, i) => { el.style.gridColumn = i === n - 1 ? 'span ' + (across - i % across) : ''; });
+    [...moved.values()].forEach(({ el }, i, all) => { el.style.gridColumn = i === all.length - 1 ? 'span ' + (cols - last) : ''; });
+    const want = /** @type {{ way: 'x' | 'y', k: number }[]} */ ([...even(cols - 1).map((_, k) => ({ way: 'x', k })), ...even(rows - 1).map((_, k) => ({ way: 'y', k }))]);
+    while (bars.length > want.length) bars.pop()?.el.remove();
+    want.forEach(({ way, k }, i) => {
+      const at = bars[i] || (bars[i] = divider()), share = sizes[way], full = room(way, share.length), before = share.slice(0, k + 1).reduce((a, b) => a + b, 0);
+      at.way = way; at.k = k;
+      const start = EDGE + full * before / 100 + k * GAP, s = at.el.style;
+      // Between columns it ends above a last panel that is as wide as both.
+      const down = room('y', rows), low = way === 'x' && k >= last && rows > 1 ? down * sizes.y[rows - 1] / 100 + GAP : 0;
+      if (way === 'x') Object.assign(s, { left: start + 'px', width: GAP + 'px', top: EDGE + 'px', height: down + (rows - 1) * GAP - low + 'px' });
+      else Object.assign(s, { top: start + 'px', height: GAP + 'px', left: EDGE + 'px', width: room('x', 1) + 'px' });
+      const [min, max] = limits(at), fixed = host.locked();
+      for (const [name, value] of Object.entries({ orientation: way === 'x' ? 'vertical' : 'horizontal', valuemin: Math.round(min), valuemax: Math.round(max), valuenow: Math.round(share[k]) })) at.el.setAttribute('aria-' + name, String(value));
+      at.el.tabIndex = fixed ? -1 : 0;
+      if (fixed) at.el.setAttribute('aria-disabled', 'true'); else at.el.removeAttribute('aria-disabled');
+    });
+    stage.classList.toggle('locked', host.locked());
+  }
+
+  // ---- Dividers, as in the main window: drag, arrow keys, double-click or Enter for even sizes ----
+  /** @typedef {{ el: HTMLElement, way: 'x' | 'y', k: number }} Bar */
+  const bars = /** @type {Bar[]} */ ([]);
+  /** The least and the largest share of the track before a divider. @param {Bar} bar */
+  function limits({ way, k }) {
+    const share = grid().sizes[way], pair = share[k] + share[k + 1], least = Math.min(LEAST[way] * 100 / room(way, share.length), pair / 2);
+    return [least, pair - least];
+  }
+  /** @param {Bar} bar @param {number} value */
+  function size(bar, value) {
+    const { key, sizes } = grid(), [min, max] = limits(bar), next = { x: [...sizes.x], y: [...sizes.y] }, pair = next[bar.way][bar.k] + next[bar.way][bar.k + 1];
+    next[bar.way][bar.k] = Math.max(min, Math.min(max, value)); next[bar.way][bar.k + 1] = pair - next[bar.way][bar.k];
+    host.shares()[key] = next;
+    arrange();
+  }
+  /** @returns {Bar} */
+  function divider() {
+    const page = /** @type {HTMLElement} */ (stage).ownerDocument, el = page.createElement('div'), bar = /** @type {Bar} */ ({ el, way: 'x', k: 0 });
+    const now = () => grid().sizes[bar.way], settle = () => { host.save(); host.changed(); };
+    let drag = /** @type {{ id: number, start: number, value: number } | null} */ (null);
+    const at = (/** @type {PointerEvent} */ e) => bar.way === 'x' ? e.clientX : e.clientY;
+    el.className = 'splitter'; el.setAttribute('role', 'separator');
+    for (const [name, key] of [['aria-label', 'layout.areaSplit'], ['title', 'layout.resizeHelp']]) { el.setAttribute('data-i18n-' + name, key); el.setAttribute(name, VDRI18n.t(key)); }
+    el.onpointerdown = e => {
+      if (e.button !== 0 || !e.isPrimary || host.locked()) return;
+      el.setPointerCapture(e.pointerId); el.classList.add('dragging');
+      drag = { id: e.pointerId, start: at(e), value: now()[bar.k] };
+      e.preventDefault();
+    };
+    el.onpointermove = e => { if (drag?.id === e.pointerId) size(bar, drag.value + (at(e) - drag.start) * 100 / room(bar.way, now().length)); };
+    el.onlostpointercapture = e => { if (drag?.id !== e.pointerId) return; drag = null; el.classList.remove('dragging'); settle(); };
+    const middle = () => { const share = now(); return (share[bar.k] + share[bar.k + 1]) / 2; };
+    el.ondblclick = () => { if (!host.locked()) { size(bar, middle()); settle(); } };
+    el.onkeydown = e => {
+      if (e.altKey || e.ctrlKey || e.metaKey || host.locked()) return;
+      const [min, max] = limits(bar), step = e.shiftKey ? 10 : 2, value = now()[bar.k];
+      const keys = /** @type {Record<string, number>} */ ({ [bar.way === 'x' ? 'ArrowLeft' : 'ArrowUp']: value - step, [bar.way === 'x' ? 'ArrowRight' : 'ArrowDown']: value + step, Home: min, End: max, Enter: middle() });
+      if (!Object.hasOwn(keys, e.key)) return;
+      e.preventDefault(); size(bar, keys[e.key]); settle();
+    };
+    /** @type {HTMLElement} */ (stage).append(el);
+    return bar;
   }
   const onControl = (/** @type {any} */ target) => !!target?.closest?.('button,input,select,textarea,summary,a,[contenteditable]');
 
@@ -60,7 +130,7 @@ const VDRSecond = (() => {
     window.addEventListener('pagehide', leave); ends.push(() => window.removeEventListener('pagehide', leave));
     // Also when it is reloaded: it would only show the start of the tool.
     made.addEventListener('pagehide', () => { if (other === made) { closed(); made.close(); } });
-    made.addEventListener('resize', () => { arrange(); changed(); });
+    made.addEventListener('resize', () => { arrange(); host.changed(); });
     // The keys of playback, saving and undo work here as well.
     doc.addEventListener('keydown', e => {
       const command = e.ctrlKey || e.metaKey, wanted = e.key === 'Escape' || (e.key === ' ' && !onControl(e.target)) || (e.altKey && /^Arrow(Left|Right)$/.test(e.key)) || (command && /^[sz]$/i.test(e.key));
@@ -92,8 +162,8 @@ const VDRSecond = (() => {
     for (const id of [...moved.keys()]) home(id);
     for (const el of [...other.document.body.children]) if (el !== stage) { /** @type {any} */ (el).close?.(); document.body.append(el); }
     for (const end of ends.splice(0)) end();
-    other = stage = null;
-    changed();
+    other = stage = null; bars.length = 0;
+    host.changed();
   }
   const ARROW = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 7 4 12l5 5M4 12h16"/></svg>';
   /** Move a panel to the second window. @param {string} id @param {HTMLElement} el @returns {boolean} */
@@ -109,14 +179,14 @@ const VDRSecond = (() => {
     moved.set(id, { el, place, button });
     el.append(button);
     stage.append(el);
-    arrange(); changed(); other.focus();
+    arrange(); host.changed(); other.focus();
     return true;
   }
   /** @param {string} id */
   function bring(id) {
     if (!moved.has(id)) return;
     const window = other;
-    if (moved.size === 1 && window) { closed(); window.close(); } else { home(id); arrange(); changed(); }
+    if (moved.size === 1 && window) { closed(); window.close(); } else { home(id); arrange(); host.changed(); }
   }
   return {
     send, bring, has: (/** @type {string} */ id) => moved.has(id),
@@ -132,7 +202,8 @@ const VDRSecond = (() => {
       if (dialog.ownerDocument !== page) page.body.append(dialog);
       dialog.showModal();
     },
-    /** @param {() => void} act after a panel has moved or come back */
-    onChange(act) { changed = act; }
+    arrange,
+    /** @param {typeof host} layout */
+    use(layout) { host = layout; }
   };
 })();
