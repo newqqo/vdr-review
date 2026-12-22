@@ -1367,7 +1367,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   playerControls();
 
   // ---- 操船資料（view_conning.js）----
-  for (const id of ['conningGauges', 'conningRudder', 'conningList', 'eventList', 'eventCount']) { htmlBindings.delete(id); $(id).textContent = ''; }
+  for (const id of ['conningGauges', 'conningRudder', 'conningList', 'movePick', 'moveList', 'moveStatus', 'movesMissing', 'eventList', 'eventCount']) { htmlBindings.delete(id); $(id).textContent = ''; }
   const conning = VDRConningView.create(view);
   const { tick: conningTick } = conning;
 
@@ -1411,6 +1411,10 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   const raw = VDRRawView.create(view);
   const { tick: rawTick } = raw;
 
+  // ---- 找操船動作（view_moves.js）：聲音只分析候選時段，和波形共用同一份分析結果 ----
+  const moves = VDRMoves.create({ ...view, conningRows: conning.rows, lever: code => conning.coded('lever', code), timeLink: raw.timeLink,
+    activity: ch => VHF[ch] || [], analyse: (channels, start, end, signal) => store.ensureEnvelopes(channels, start, end, { signal }).finally(flushMedia) });
+
   // ---- 警報與事件、事件序列（view_events.js）----
   const events = VDREventsView.create({ ...view, au, coded: conning.coded, pumpText: conning.pumpText, digital, timeLink: raw.timeLink, clockMs: raw.clockMs, noteMarkers: () => markers });
   const { refreshWindow: refreshEventWindow, renderSeq, queueSeq, tick: eventTick, investigationEventsCsv } = events;
@@ -1424,7 +1428,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     const t = tNow(), s = drawMap(t);
     navigationLabels(t, s);
     draw(t);
-    radarTick(t); digitalTick(t); conningTick(t); eventTick(t); rawTick(t); shipTick(t);
+    radarTick(t); digitalTick(t); conningTick(t); moves.tick(t); eventTick(t); rawTick(t); shipTick(t);
   }
   let lastUpdate = 0;
   const updatePlayback = () => { lastUpdate = performance.now(); tick(); };
@@ -1594,7 +1598,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     for (const option of [...sel.options, ...$('exportChannel').options]) optionText(option);
     selTitle();
     playerControls(); renderSetSummary(); renderDataStatus();
-    const now = tNow(); navigationLabels(now, hAt(now)); digitalTick(now); conningTick(now); events.refreshLanguage(now); rawTick(now); ship.refreshLanguage(now);
+    const now = tNow(); navigationLabels(now, hAt(now)); digitalTick(now); conningTick(now); moves.tick(now); events.refreshLanguage(now); rawTick(now); ship.refreshLanguage(now);
     radar.refreshLanguage(); plot.refreshLanguage();
     mapView.refreshStatus();
   };

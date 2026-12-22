@@ -394,6 +394,8 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
 .gauge .wind.shaft{stroke:#1c6dd0}.gauge .port.shaft{stroke:#c62828}.gauge .stbd.shaft{stroke:#1b7f3b}
 .gauge :is(.ahead,.astern,.stop){fill:#fff;stroke:#9db0bb}.gauge .ahead.on{fill:#1b7f3b}.gauge .astern.on{fill:#c62828}.gauge .stop.on{fill:#45565f}.gauge .lit{fill:#fff;font-weight:600}.gauge .now{font-weight:600}
 .gauge .old{opacity:.35}
+.moves{margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid var(--line)}.moves-bar{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px}.moves-bar[hidden]{display:none}#movesMissing:empty{display:none}.moves-bar label{display:flex;align-items:center;gap:6px;min-width:0}.moves-bar select{min-width:0;max-width:100%}
+#moveList{max-height:132px;overflow:auto;list-style:none;margin:6px 0 0;padding:0;font-size:13px}#moveList li{padding:2px 4px;border-radius:5px}#moveList li.cur{background:#e3f1ef;box-shadow:inset 3px 0 var(--acc)}
 @container conning (max-width:429px){#conningGauges{max-width:100%}.conning-side{order:-1}}
 .tool-scroll .card{padding:6px}
 .tool-scroll .card summary{cursor:pointer}
@@ -719,7 +721,7 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
 <details id="conningDetails" class="tool" hidden>
  <summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2"/><path d="M12 2v8m0 4v8M3 7l7 4m4 2 7 4M3 17l7-4m4-2 7-4"/></svg><span data-i18n="layout.conning">操船</span></summary>
  <div class="tool-window">
-  <div class="tool-scroll"><div class="conning"><div id="conningGauges" aria-hidden="true"></div><div class="conning-side"><div id="conningRudder" aria-hidden="true"></div><div id="conningList"></div></div></div><details class="info"><summary data-i18n="ui.noteToggle">ⓘ 說明</summary><div class="note" data-i18n="ui.conningNote">各儀器送給 VDR 的數值。顯示播放位置當下或之前最近的一筆；超過 10 秒沒有新資料會註明（車鐘、操舵模式為 2 分鐘）。圖示和文字是同一筆資料：風的箭頭指向風吹去的方向，只畫相對船首的風；橫移箭頭指向船移動的方向，有船尾橫移時，另一個橫移畫在船首；舵角條上的 ▼ 是舵令；車鐘填滿的一格是回應，◀ 是指令。過時的值畫成淡色。</div></details></div>
+  <div class="tool-scroll"><div id="moves" class="moves" hidden><div class="moves-bar" id="movesBar"><label><span data-i18n="ui.movesFind">找</span> <select id="movePick"></select></label><button type="button" id="movePrev" aria-label="上一處" data-i18n-aria-label="ui.movesPrev" title="上一處" data-i18n-title="ui.movesPrev">◀</button><button type="button" id="moveNext" aria-label="下一處" data-i18n-aria-label="ui.movesNext" title="下一處" data-i18n-title="ui.movesNext">▶</button><span id="moveStatus" class="note" role="status"></span></div><ul id="moveList" aria-label="找到的時間點" data-i18n-aria-label="ui.movesList" hidden></ul><div id="movesMissing" class="note"></div></div><div class="conning"><div id="conningGauges" aria-hidden="true"></div><div class="conning-side"><div id="conningRudder" aria-hidden="true"></div><div id="conningList"></div></div></div><details class="info"><summary data-i18n="ui.noteToggle">ⓘ 說明</summary><div class="note" data-i18n="ui.conningNote">各儀器送給 VDR 的數值。顯示播放位置當下或之前最近的一筆；超過 10 秒沒有新資料會註明（車鐘、操舵模式為 2 分鐘）。圖示和文字是同一筆資料：風的箭頭指向風吹去的方向，只畫相對船首的風；橫移箭頭指向船移動的方向，有船尾橫移時，另一個橫移畫在船首；舵角條上的 ▼ 是舵令；車鐘填滿的一格是回應，◀ 是指令。過時的值畫成淡色。</div></details></div>
  </div>
 </details>
 <details id="navigationDetails" class="tool">

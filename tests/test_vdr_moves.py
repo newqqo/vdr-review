@@ -1,0 +1,73 @@
+"""Finding conning moves (src/view_moves.js) on synthetic sentences; the cases are in moves_cases.cjs."""
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+NODE = shutil.which("node")
+CASES = Path(__file__).with_name("moves_cases.cjs")
+pytestmark = pytest.mark.skipif(not NODE, reason="node is not installed")
+
+
+def case(name):
+    out = subprocess.run([NODE, str(CASES), name], check=True, capture_output=True, text=True, encoding="utf-8")
+    return json.loads(out.stdout)
+
+
+def times(hits):
+    return [(h["t"], h["to"]) for h in hits]
+
+
+def test_an_order_and_its_answer_are_one_place():
+    r = case("telegraph")
+    assert list(r) == ["astern", "step-4", "step-3", "step-2", "step0", "step4"]  # only steps that occur
+    full, slow, half = r["astern"]
+    assert (full["t"], full["to"], full["order"], full["answer"], full["peak"]) == (100, 161, 100, 103, -4)
+    assert (slow["t"], slow["order"], slow["answer"], slow["alone"]) == (300, 300, None, True)
+    assert (half["t"], half["order"], half["answer"], half["alone"]) == (500, None, 500, False)
+    assert r["step-4"] == [full] and not any(h["who"] for h in r["astern"])
+
+
+def test_a_lever_moved_before_the_window_still_applies_at_its_start():
+    assert [(h["t"], h["to"], h["already"], h["who"]) for h in case("before")] == [(100, 131, True, [])]
+
+
+def test_two_engines_are_one_place_and_one_engine_is_named():
+    r = case("engines")
+    assert times(r) == [(100, 140), (300, 330)]
+    assert [h["who"] for h in r] == [[], ["telegraphd2|2"]]
+
+
+def test_a_large_rudder_angle_is_one_place_until_it_eases():
+    r = case("rudder")
+    assert [(h["t"], h["to"], h["peak"]) for h in r["stbd"]] == [(20, 60, 35), (100, 109, 32), (200, 210, 32)]
+    assert [(h["t"], h["to"], h["peak"]) for h in r["port"]] == [(80, 90, -33)]
+    assert r["keys"] == ["stbd", "port"]  # no telegraph and no shaft in the recording
+
+
+def test_a_shaft_that_always_turns_negative_is_not_reversed():
+    assert [(h["t"], h["to"], h["peak"], h["who"]) for h in case("shafts")["reverse"]] == [(130, 160, -60, ["rpmd6|S|1"])]
+
+
+def test_rudder_movements_count_from_ten_degrees():
+    r = case("helm")
+    assert r == {"still": [], "small": [], "there": [20, 40], "ramp": [20], "zigzag": [20, 23, 26]}
+
+
+def test_busy_periods_do_not_overlap_and_sound_changes_their_rank():
+    r = case("busy")
+    first, second = [970, 1270, 0, 8], [2370, 2670, 3, 2]
+    assert r == {"list": [first, second], "plain": [first, second], "heard": [second, first]}
+
+
+def test_port_manoeuvres_do_not_push_out_a_later_event():
+    r = case("crowded")
+    assert r[-1] == [8970, 3] and len([p for p in r if p[0] < 1800]) == 2
+
+
+def test_overlapping_sound_is_counted_once():
+    assert case("covered") == [30, 3, 0]

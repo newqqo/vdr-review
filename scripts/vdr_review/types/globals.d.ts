@@ -26,6 +26,7 @@ declare const VDRVesselsView: typeof import('../src/view_vessels.js');
 declare const VDRStreamsView: typeof import('../src/view_streams.js');
 declare const VDRTrend: typeof import('../src/view_trend.js');
 declare const VDRGauges: typeof import('../src/view_gauges.js');
+declare const VDRMoves: typeof import('../src/view_moves.js');
 
 // RegExp.escape is new (2025); callers test for it first.
 interface RegExpConstructor { escape?: (text: string) => string }
