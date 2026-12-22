@@ -65,7 +65,7 @@ By default there is no basemap: the map draws latitude and longitude lines and m
 
 ## Playback and timeline
 
-- The playback bar has play/pause, −10, −3, +3, +10, the channel, the speed (0.5×–2×) and the jump field. The speed is kept when you change channel or segment.
+- The playback bar has play/pause, −10, −3, +3, +10, the channel, the speed (0.5×–8×) and the jump field. The speed is kept when you change channel or segment. 4× and 8× are for running quickly through the track, radar screens and curves, or past stretches where nobody speaks; use 2× or slower to transcribe.
 - In the jump field, enter "2026-01-01 00:10:00"; if the loaded range is within one day, the time alone is enough. "+1:20" means 1 minute 20 seconds from the start of the range.
 - When the progress bar has focus, the arrow keys move 1 second, PageUp/PageDown move 1 minute, and Home/End go to the start and end. Dragging with the mouse gives steps as fine as 0.1 second.
 - The timeline below the progress bar: the top row shows the lines on this channel (solid = reviewed, hollow = unreviewed, half-filled = partly unclear, dashed = unintelligible), and hatching marks missing audio. In the bottom row, vertical bars are digital input changes, purple triangles are telegraph and steering-mode changes, and red diamonds are alerts and other events. Hover to see which event a mark is; click to go there. "Legend" at the right end explains the marks.

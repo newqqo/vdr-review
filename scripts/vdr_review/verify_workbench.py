@@ -848,6 +848,7 @@ def relisten_while_typing(page) -> dict:
 def speed_shortcuts(page) -> dict:
     """Alt+, and Alt+. change speed while typing; the speed survives a channel switch (#14)."""
     page.evaluate("__vdrReview.player.pause()")
+    seek(page, 20)  # room for 8x before the two-minute recording ends
     page.locator("#edcompose").click()
     page.keyboard.type("合成速度")
     page.keyboard.press("Alt+Period")
@@ -855,9 +856,9 @@ def speed_shortcuts(page) -> dict:
     assert page.locator("#edrate").input_value() == "1.5"
     assert page.evaluate("__vdrReview.player.playbackRate") == 1.5
     assert page.locator("#edcompose").input_value() == "合成速度", "The shortcut typed into the draft"
-    page.keyboard.press("Alt+Period")
-    page.keyboard.press("Alt+Period")
-    assert page.locator("#edrate").input_value() == "2"
+    for _ in range(4):
+        page.keyboard.press("Alt+Period")
+    assert page.locator("#edrate").input_value() == "8", "The fastest speed is the last step"
     page.keyboard.press("Escape")
     page.wait_for_function("!__vdrReview.player.paused")
     page.wait_for_timeout(600)
@@ -866,16 +867,16 @@ def speed_shortcuts(page) -> dict:
     page.locator("#edcompose").fill("")
     page.locator("#ch").select_option("C1")
     page.wait_for_function("!__vdrReview.player.seeking && __vdrReview.player.readyState>0")
-    assert page.evaluate("__vdrReview.player.playbackRate") == 2
+    assert page.evaluate("__vdrReview.player.playbackRate") == 8
     page.locator("#ch").select_option("A1")
     page.wait_for_function("!__vdrReview.player.seeking && __vdrReview.player.readyState>0")
-    assert page.evaluate("__vdrReview.player.playbackRate") == 2
+    assert page.evaluate("__vdrReview.player.playbackRate") == 8
     page.locator("#edcompose").click()
-    for _ in range(3):
+    for _ in range(5):
         page.keyboard.press("Alt+Comma")
     assert page.locator("#edrate").input_value() == "1"
     page.evaluate("document.activeElement?.blur?.()")
-    return {"rates": ["1.5", "2", "1"], "kept_after_channel_switch": True}
+    return {"rates": ["1.5", "8", "1"], "kept_after_channel_switch": True}
 
 
 def speaker_keys(page) -> dict:
