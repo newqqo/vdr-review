@@ -26,7 +26,8 @@ English version below.
 | 解碼器 | `g726.js`、`mp2.js`、`mp3.js`、`speex.js`、`g7221.js`、`h264.js` | 音訊與 HLD-B 畫面的解碼。運算核心是內嵌的 WebAssembly，原始碼在 `wasm/`。 |
 | 音訊與背景工作 | `stream.js` | 錄音索引（不把整段展開成 PCM）、依需要解碼與快取、播放器、缺段與重疊的品質統計。 |
 | | `workers.js`、`worker.js`、`hlv_worker.js`、`integrity_worker.js` | Worker 池；音訊解碼、HLD-B 畫面解碼、畫面清單核對與 FURUNO 區塊的索引和讀取，各在自己的 Worker 執行。 |
-| | `dsp.js`、`media.js` | WAV 檔頭、音量包絡與有聲段、船體幾何；片段擷取與加強音處理。 |
+| | `dsp.js`、`media.js` | WAV 檔頭、音量包絡與有聲段、船體幾何；片段擷取與匯出的加強音。 |
+| | `listen.js` | 播放用的混音與加強音：壓低穩定的底噪、拉近音量落差。加強音在音訊 Worker 執行，不影響匯出。可在 Node 測試。 |
 | 案件與交接 | `project.js`、`review_state.js`、`report.js` | 案件檔、ZIP 交接包、WAV 寫入與雜湊；時間與事件筆記的規則；核聽報表。 |
 | | `local.js`、`update.js` | 瀏覽器記住的資料夾與索引（IndexedDB）；檢查更新與離線下載。 |
 | 主畫面 | `app.js` | 選資料夾、選時段、載入，以及 `startMain`：建立各畫面、時間校正、播放與跳轉、事件筆記、把各部分接在一起。 |
@@ -128,7 +129,8 @@ the build and tests work, and where a new VDR format plugs in. See [GUIDE.md](GU
 | | `furuno.js`, `hldb.js`, `dm100.js`, `vee.js`, `itu.js` | Each vendor's or export's file layout, audio records, screens and settings. A mismatch stops or is counted, never guessed. |
 | | `alignment.js`, `gatehouse.js`, `charts.js` | Shared run-alignment rule; external AIS CSV; user-chosen chart Shapefile ZIPs. |
 | Decoders | `g726.js`, `mp2.js`, `mp3.js`, `speex.js`, `g7221.js`, `h264.js` | Audio and HLD-B screen decoding, with WebAssembly cores built from `wasm/`. |
-| Audio and workers | `stream.js`, `workers.js`, `worker.js`, `hlv_worker.js`, `integrity_worker.js`, `dsp.js`, `media.js` | Recording index and on-demand decoding with caching, the player and coverage statistics; worker pools; WAV headers, envelopes, hull geometry, clips and enhanced listening. |
+| Audio and workers | `stream.js`, `workers.js`, `worker.js`, `hlv_worker.js`, `integrity_worker.js`, `dsp.js`, `media.js` | Recording index and on-demand decoding with caching, the player and coverage statistics; worker pools; WAV headers, envelopes, hull geometry, clips and the enhanced sound of exports. |
+| | `listen.js` | What is played: channels mixed together, and enhanced sound, which lowers steady noise and evens out the loudness. The enhancement runs in the audio worker; exports are not affected. Loads in Node. |
 | Case and hand-off | `project.js`, `review_state.js`, `report.js`, `local.js`, `update.js` | Case files, hand-off ZIPs, WAV writing and hashing; time and note rules; the review sheet; folders and indexes kept in IndexedDB; update check. |
 | Main screen | `app.js` | Folder, window and loading steps, and `startMain`: creates the views, owns the clock correction, playback and seeking, notes, and wires the parts together. |
 | | `areas.js`, `layout.js` | The tree of areas in a layout: split, swap, remove, proportions and the layout file (loads in Node); places the panels by that tree and handles dividers, tabs, enlarging and preferences. Panels change position only; their nodes are never moved. |

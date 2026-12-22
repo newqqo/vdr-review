@@ -49,6 +49,7 @@ WORKER_CODECS = {
     "mp3": ("mp3.js",),
     "g7221": ("g7221.js", "itu.js"),
     "ogg": ("hldb.js",),
+    "mix": ("listen.js",),   # enhanced playback
 }
 WORKER_MODULES = (*WORKER_BOOT, *(name for group in WORKER_CODECS.values() for name in group), "worker.js")
 # HLD-B screens: the H.264 decoder runs only in its own worker.

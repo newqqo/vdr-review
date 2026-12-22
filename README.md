@@ -22,7 +22,7 @@ This is a personal project. It does not represent any authority or VDR manufactu
 
 - **Listen**
   - All channels share one timeline: listen to one, switch to another at the same moment, and find speech on the voice-activity waveform.
-  - Hear several channels together, each in the left or right ear, with their transcripts in one list in time order; turn on enhanced sound during playback: it filters the audio and lifts the quiet parts.
+  - Hear several channels together, each in the left or right ear, with their transcripts in one list in time order; turn on enhanced sound during playback: it lowers steady engine and wind noise and lifts quiet speech.
   - Skip silence of two seconds or more, or stop after each stretch of speech to write it down.
 - **See**: while playing, the tool shows
   - radar/ECDIS screens;

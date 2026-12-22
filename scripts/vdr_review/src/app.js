@@ -1268,7 +1268,13 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   const selTitle = () => { sel.title = sel.selectedOptions[0]?.title || ''; };
   for (const k of Object.keys(CHS)) { const o = document.createElement('option'); o.value = k; optionText(o); sel.appendChild(o); $('exportChannel').appendChild(o.cloneNode(true)); }
   selTitle();
-  const au = VDRStream.createPlayer({ element: $('au'), store, channel: sel.value, status: (value, meta) => {
+  // The enhancement is worked out in the background, so that typing never waits for it.
+  const mix = async (parts, options) => {
+    if (options.enhanced) try { return await audioPool.run({ codec: 'mix', parts, options, envelope: false }); }
+    catch (e) { if (!e.workerFailure) throw e; }
+    return VDRListen.mix(parts, options);
+  };
+  const au = VDRStream.createPlayer({ element: $('au'), store, channel: sel.value, mix, status: (value, meta) => {
     if (meta?.key && meta.paramKeys) html('playstatus', () => esc(VDRI18n.errorText({ i18nKey: meta.key, i18nParams: meta.params, i18nParamKeys: meta.paramKeys })));
     else if (meta?.key) text('playstatus', meta.key, meta.params, true); else rawText('playstatus', value);
   } });

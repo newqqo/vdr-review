@@ -791,7 +791,7 @@ function* buildStore({ audio, W0, W1, decodeAudio, decodeG726 = decodeAudio, onU
 
 // A native <audio> plays short WAV chunks, while every consumer sees one stable
 // global timeline. Seeks/channel changes invalidate stale asynchronous reads.
-function createPlayer({ element, store, channel, status = () => {}, onUpdate = () => {}, chunkSeconds = 60 }) {
+function createPlayer({ element, store, channel, status = () => {}, onUpdate = () => {}, chunkSeconds = 60, mix = (parts, options) => root.VDRListen.mix(parts, options) }) {
   if (!element || !store.channels[channel]) throw coreError('stream.playerChannel');
   if (!Number.isFinite(chunkSeconds) || chunkSeconds < 1 || chunkSeconds > MAX_RANGE_SECONDS) throw coreError('stream.bufferLength');
   const listeners = new Map(), nativeListeners = [];
@@ -829,16 +829,19 @@ function createPlayer({ element, store, channel, status = () => {}, onUpdate = (
   let extra = [], sides = {}, enhanced = false;
   const plain = ch => !enhanced && !extra.length && (sides[ch] || 'both') === 'both';
   async function makeMix(ch, start, signal) {
-    const Listen = root.VDRListen, lead = enhanced ? Math.min(start, Listen.WARM_SECONDS) : 0, until = Math.min(store.duration, start + chunkSeconds);
+    const Listen = root.VDRListen, until = Math.min(store.duration, start + chunkSeconds);
+    const from = name => enhanced ? Listen.warmStart(start, store.channels[name].rate) : start;
     // A slower channel can have no sample left in the last instant of the recording.
-    const has = name => { const r = store.channels[name].rate; return Math.round(until * r) > Math.round((start - lead) * r); };
+    const has = name => { const r = store.channels[name].rate; return Math.round(until * r) > Math.round(from(name) * r); };
     const names = [ch, ...extra.filter(has)], even = enhanced, ears = names.map(name => sides[name] || 'both');
+    const tail = even ? Math.min(store.duration, until + Listen.TAIL_SECONDS) : until;
     // readRange() queues the reads, so one after another costs no more than all at once.
-    const read = await Promise.all(names.map(name => store.readRange(name, start - lead, until, { signal })));
+    const read = await Promise.all(names.map(name => store.readRange(name, from(name), tail, { signal })));
     if (dead || signal?.aborted) return null;
-    const main = read[0], begin = Math.round(start * main.rate) / main.rate;
-    const sound = Listen.mix(read.map((r, i) => ({ pcm: r.pcm, rate: r.rate, side: ears[i], lead: start - r.start })), { seconds: main.end - begin, enhanced: even });
-    return { start: begin, end: main.end, ...sound };
+    const main = read[0], begin = Math.round(start * main.rate) / main.rate, end = Math.round(until * main.rate) / main.rate;
+    const sound = await mix(read.map((r, i) => ({ pcm: r.pcm, rate: r.rate, side: ears[i], lead: start - r.start })), { seconds: end - begin, enhanced: even });
+    if (dead || signal?.aborted) return null;
+    return { start: begin, end, ...sound };
   }
   async function makeChunk(ch, start, signal) {
     const result = plain(ch) ? await store.readRange(ch, start, Math.min(store.duration, start + chunkSeconds), { signal }) : await makeMix(ch, start, signal);
