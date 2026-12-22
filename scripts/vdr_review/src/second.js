@@ -7,7 +7,8 @@ const VDRSecond = (() => {
   let other = /** @type {Window | null} */ (null), stage = /** @type {HTMLElement | null} */ (null);
   const moved = /** @type {Map<string, { el: HTMLElement, place: Comment, button: HTMLElement }>} */ (new Map());
   let changed = () => {};
-  const watch = /** @type {MutationObserver[]} */ ([]);
+  /** What to undo when the window closes. */
+  const ends = /** @type {(() => void)[]} */ ([]);
 
   /** Styles, night colours, language and title of the page, on the second window. */
   function dress() {
@@ -50,10 +51,13 @@ const VDRSecond = (() => {
     other = made; stage = /** @type {HTMLElement} */ (doc.querySelector('.second'));
     paint(); dress();
     const on = (/** @type {Node} */ node, /** @type {() => void} */ act, /** @type {MutationObserverInit} */ what) => {
-      const observer = new MutationObserver(act); observer.observe(node, what); watch.push(observer);
+      const observer = new MutationObserver(act); observer.observe(node, what); ends.push(() => observer.disconnect());
     };
     on(document.head, () => { paint(); dress(); }, { childList: true, subtree: true, characterData: true });
     on(document.body, dress, { attributes: true, attributeFilter: ['class'] });
+    ends.push(VDRI18n.onChange(() => { VDRI18n.apply(doc); dress(); }));
+    const leave = () => made.close();                      // it goes with the page
+    window.addEventListener('pagehide', leave); ends.push(() => window.removeEventListener('pagehide', leave));
     // Also when it is reloaded: it would only show the start of the tool.
     made.addEventListener('pagehide', () => { if (other === made) { closed(); made.close(); } });
     made.addEventListener('resize', () => { arrange(); changed(); });
@@ -87,7 +91,7 @@ const VDRSecond = (() => {
     if (!other) return;
     for (const id of [...moved.keys()]) home(id);
     for (const el of [...other.document.body.children]) if (el !== stage) { /** @type {any} */ (el).close?.(); document.body.append(el); }
-    for (const observer of watch.splice(0)) observer.disconnect();
+    for (const end of ends.splice(0)) end();
     other = stage = null;
     changed();
   }
@@ -114,8 +118,6 @@ const VDRSecond = (() => {
     const window = other;
     if (moved.size === 1 && window) { closed(); window.close(); } else { home(id); arrange(); changed(); }
   }
-  VDRI18n.onChange(() => { if (other) { VDRI18n.apply(other.document); dress(); } });
-  window.addEventListener('pagehide', () => other?.close());
   return {
     send, bring, has: (/** @type {string} */ id) => moved.has(id),
     /** A panel's element, wherever the panel is. @param {string} id */

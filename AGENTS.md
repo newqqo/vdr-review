@@ -8,7 +8,7 @@ VDR 核聽工具：瀏覽器內單一 HTML，離線讀取 VDR 錄音、AIS 航�
 - 測試一律用程式產生的合成資料；真實案件只在本機用建置後的 HTML 開啟，不複製進本資料夾。
 - `.gitignore` 已擋常見媒體與案件檔；新增檔案前仍要逐檔確認。新種類的檔案要在 `scripts/vdr_review/check_public.py` 的 `ALLOWED` 加白名單。
 - 真實船名、人名、MMSI、案件日期、內部系統名只能寫在未追蹤的 `local/sensitive_patterns.txt`（每行一個正規表示式），不得寫進任何追蹤檔，包括檢查程式與測試。
-- commit 身分用 GitHub noreply 信箱（本 repo 的 git config 已設定）。
+- commit 身分用 GitHub noreply 信箱（本 repo 的 git config 已設定）。squash 合併的 commit 由 GitHub 建立，信箱取自帳號：維護者要在 GitHub 的 Email 設定開啟「Keep my email addresses private」，否則會帶出主要信箱。
 - 推送、打標籤、改 Pages 設定前先問使用者。
 
 ## 工作流程
