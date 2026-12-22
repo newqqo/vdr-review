@@ -1,5 +1,5 @@
 // @ts-check
-// 數位與類比輸入（FURUNO sporadic、HLD-B 的 $VRXDR、Danelec 的 $PDAND）：目前各輸入的狀態與數值、載入時段內的每次開關變化，名稱、狀態文字與換算取自錄音內的設定。
+// 數位與類比輸入（FURUNO sporadic、HLD-B 的 $VRXDR、Danelec 的接點）：目前各輸入的狀態與數值、載入時段內的每次開關變化，名稱、狀態文字與換算取自錄音內的設定。
 // Digital and analog inputs recorded by FURUNO, HLD-B and Danelec VDRs: state and value now, and every on/off change in the review window.
 const VDRDigitalView = (() => {
 'use strict';
@@ -57,9 +57,10 @@ function create(deps) {
     const inputs = [...timeline], busy = new Set((contacts?.digital || []).filter(d => d.busy).map(d => d.id));
     const choose = () => { offset = 0; listed = only == null ? digitalRows : windowRows.filter(r => r.id === only); };
     // A contact that stopped reporting has no known state; a state recorded on change (FURUNO) holds until the next one.
-    const stopped = (r, ms) => r.until != null && ms - r.until > VDRInputs.PAUSE;
+    const pauses = new Map((contacts?.digital || []).map(d => [d.id, d.pause]));
+    const stopped = (id, r, ms) => r.until != null && ms - r.until > (pauses.get(id) || VDRInputs.PAUSE);
     digitalNowBody = ms => {
-      const now = inputs.map(([, seq]) => { const i = lastAtOrBefore(seq, ms); return i >= 0 && stopped(seq[i], ms) ? -2 - i : i; });
+      const now = inputs.map(([id, seq]) => { const i = lastAtOrBefore(seq, ms); return i >= 0 && stopped(id, seq[i], ms) ? -2 - i : i; });
       const index = now.join(), names = namesAt(ms), language = VDRI18n.getLocale();
       if (index === lastIndex && names === lastNames && language === lastLanguage && digitalNowLast) return digitalNowLast;
       lastIndex = index; lastNames = names; lastLanguage = language;
@@ -101,7 +102,7 @@ function create(deps) {
             return '<tr data-i="' + (i + offset) + '"><td>' + sinceCell(r.time) + '</td><td>' + esc(label)
               + '</td><td>' + esc(from) + '<b>' + esc(to) + '</b></td></tr>';
           }).join('') + '</tbody></table>' : '')
-        + infoNote(tr(contacts ? contacts.tag ? 'digital.layoutNote' : 'digital.contactNote' : 'digital.note'));
+        + infoNote(tr(contacts ? contacts.layout ? 'digital.layoutNote' : 'digital.contactNote' : 'digital.note'));
     }
     S.refreshDigitalWindow = (start, end) => {
       digitalNowLast = ''; // A clock change can invalidate a jump even if the state is unchanged.
@@ -146,7 +147,7 @@ function create(deps) {
     text: () => digitalText,
     /** Where the event sequence says a change comes from; undefined for FURUNO's own records. */
     origin: contacts ? 'contact' : undefined,
-    source: contacts ? r => (contacts.tag || 'XDR') + ' ' + contacts.digital.find(d => d.id === r.id)?.input : undefined };
+    source: contacts ? r => { const d = contacts.digital.find(d => d.id === r.id); return d?.source || 'XDR ' + d?.input; } : undefined };
 }
 return { create };
 })();

@@ -298,7 +298,7 @@ The inputs recorded by FURUNO, HLD-B and Danelec `.vee`: the value or state at t
 
 - Inputs that changed in the range come first. Click a number under "Changes" to list only the changes of that input below, and "All" to go back.
 - Contacts that change very often, such as the port and starboard orders to a steering gear pump, are not listed under "[Events](#events)". The panel says how many there are and how often they changed; click the number to see them. The limit is 20 changes or more, with less than 3 minutes between them on average.
-- The names and state texts of Danelec contacts were typed in by whoever set up the playback layout, and they can be wired wrongly or the wrong way round. A fault contact that reads "Activated" throughout, for example, more likely has its texts swapped than a real fault; compare it with other data. Contacts with the same name are followed by their group and number, such as "[1F-5]".
+- The names and state texts of Danelec contacts were typed in by whoever set up the playback layout, and they can be wired wrongly or the wrong way round. A fault contact that reads "Activated" throughout, for example, more likely has its texts swapped than a real fault; compare it with other data. Contacts with the same name are followed by their group and number, such as "[1F-5]". Once a contact stops reporting, its state shows "—".
 
 If the recording has no rudder, order or speed sentences, "Conning" and the curves use the matching input here and name it.
 

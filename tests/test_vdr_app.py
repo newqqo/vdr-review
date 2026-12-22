@@ -935,7 +935,7 @@ console.log(JSON.stringify({good:validScreenEntry(good),bad:bad.map(validScreenE
     assert result["good"] is True and result["bad"] == [False] * 7
     # VDO only an hour before the window must not replace GPS that covers it.
     assert result["hourBefore"] == "gps" and result["near"] == "ais" and result["noGps"] == "ais"
-    assert "digitalRows = allRows.filter(r => r.time >= start && r.time <= end);" in source_of("view_digital.js")
+    assert "windowRows = allRows.filter(r => r.time >= start && r.time <= end);" in source_of("view_digital.js")
 
 
 @pytest.mark.skipif(not NODE, reason="node is not installed")

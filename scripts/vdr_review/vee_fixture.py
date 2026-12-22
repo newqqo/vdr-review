@@ -420,11 +420,22 @@ def steering_layout(change="") -> str:
 
 
 def contact_layout(change="") -> str:
-    """The display items that name contacts in $PDAND sentences. Groups, inputs and names are made up. `change` breaks one thing."""
-    def item(name, group, bit, words=("OPEN", "SHUT"), channel=200, first=0, second=None, other=None, label="Label__Name", kind="Serial"):
+    """The display items that name contacts. Sentences, groups, inputs and names are made up. `change` breaks one thing."""
+    def bit_script(group, bit, words, first, second, other):
         script = f'Search for "PDAND"\r\n\r\nIf #2 <> "{group}"\r\n\tBreak\r\nEndif\r\n\r\n'
         for state, place in ((first, bit), (1 - first if second is None else second, other or bit)):
             script += f'If Bit(#5, {place}) = {state}\t// test\r\n\tPrint "{words[state]}"\r\n\tValue {state}\r\n\tStop\r\nEndif\r\n'
+        return script
+
+    def switch_script(name, words, kind="S"):
+        return (f'Search for "XDR"\n\nIf Find(%2, 5, 4, "{name}") <> 1\n\tBreak\nEndif\nIf FieldAt(%2, -3) <> "{kind}"\n\tBreak\nEndif\nValue FieldAt(%2, -2)\n'
+                + "".join(f'If FieldAt(%2, -2) = "{n}"\n\tPrint "{words[n]}"\n\tStop\nEndif\n' for n in (1, 0)) + "Break")
+
+    def digit_script(word, field, digit, words):
+        return f'Search for "{word}"\r\n' + "".join(f'if #{field} {digit}:1= "{n}"\r\n\tPrint "{words[n]}"\r\n\tStop\r\nEndif\r\n' for n in (0, 1))
+
+    def item(name, group, bit, words=("OPEN", "SHUT"), channel=200, first=0, second=None, other=None, label="Label__Name", kind="Serial", script=None):
+        script = script or bit_script(group, bit, words, first, second, other)
         properties = {label: name, "Source_Type": kind, "Serial__Channel": channel, "DecoderScript": script}
         rows = [f'<PROPERTY name="{k.replace("__", ".").replace("_", " ")}">{html.escape(str(v))}</PROPERTY>' for k, v in properties.items()]
         return f'<SUBITEM number="1">{rows[0]}<DATASOURCE type="PRIMARY">{rows[1]}{rows[2]}<NMEA-DECODER>{rows[3]}</NMEA-DECODER></DATASOURCE></SUBITEM>'
@@ -432,7 +443,9 @@ def contact_layout(change="") -> str:
     items = [item("TEST DOOR", "0A", 2), item("TEST DOOR", "0A", 2), item("TEST ORDER", "0A", 23, ("ON", "OFF"), first=1), item("TEST PUMP", "0B", 14, ("STOP", "RUN"), label="Label"),
              item("TEST PUMP", "0B", 3, ("STOP", "RUN"), channel=17),
              # Not used: two bits in one script, one state twice, another kind of source, one contact with two names.
-             item("TWO BITS", "0A", 5, other=6), item("ONE STATE", "0A", 7, second=0), item("NOT SERIAL", "0A", 8, kind="None"), item("FIRST NAME", "0A", 9), item("SECOND NAME", "0A", 9)]
+             item("TWO BITS", "0A", 5, other=6), item("ONE STATE", "0A", 7, second=0), item("NOT SERIAL", "0A", 8, kind="None"), item("FIRST NAME", "0A", 9), item("SECOND NAME", "0A", 9),
+             item("TEST SWITCH", "", 0, channel=17, script=switch_script("77", ("QUIET", "ALERT"))), item("NOT A SWITCH", "", 0, channel=17, script=switch_script("78", ("QUIET", "ALERT"), "T")),
+             item("TEST HATCH", "", 0, channel=17, script=digit_script("QQABC", 3, 2, ("OPEN", "SHUT")))]
     if change == "renamed":
         items[0] = items[1] = item("OTHER DOOR", "0A", 2)
     return "<TAB>" + "".join(items) + "</TAB>"

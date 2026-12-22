@@ -434,19 +434,35 @@ function steeringLayout(xml) {
     ...(named.length ? { speeds: named } : {}), ...(held.length ? { registers: held } : {}) } : null;
 }
 
-// Contacts sent as $PDAND. Only the layout says what each contact is and what its two states mean. The same rules apply:
-// one exact form of script, and two different readings of one contact leave it unread.
-const CONTACT_SCRIPT = /^Search for "PDAND" If #2 <> "([0-9A-F]{2})" (?:Break|Stop) Endif If Bit ?\(#5, ?(\d{1,2})\) = ([01]) Print "([^"]{1,40})" Value [01] Stop Endif If Bit ?\(#5, ?\2\) = ([01]) Print "([^"]{1,40})" Value [01] Stop Endif$/i;
+// Contacts. Only the layout says what each contact is and what its two states mean. The same rules apply: a script
+// counts only in one of these exact forms, and two different readings of one contact leave it unread.
+const STATE = '= "?([01])"? Print "([^"]{1,40})"(?: Value [01])? Stop Endif', contactForm = text => new RegExp('^Search for ' + text + '$', 'i');
+const CONTACT_SCRIPTS = [
+  // $PDAND: one bit of a group.
+  [contactForm(`"(PDAND)" If #2 <> "([0-9A-F]{2})" (?:Break|Stop) Endif If Bit ?\\(#5, ?(\\d{1,2})\\) ${STATE} If Bit ?\\(#5, ?\\3\\) ${STATE}`),
+    m => ({ word: 'PDAND', key: m[2].toUpperCase(), at: +m[3] }), 4],
+  // XDR: a switch (type S) found by its identifier.
+  [contactForm(`"(XDR)" If Find\\(%2, 5, 4, "([!#-~]{1,20})"\\) <> 1 Break Endif If FieldAt\\(%2, -3\\) <> "S" Break Endif Value FieldAt\\(%2, -2\\) If FieldAt\\(%2, -2\\) ${STATE} If FieldAt\\(%2, -2\\) ${STATE}(?: Break)?`),
+    m => ({ word: 'XDR', key: m[2], at: 0 }), 3],
+  // A field with one digit for each contact, in a sentence of any maker.
+  [contactForm(`"([A-Z]{3,8})" If #(\\d{1,2}) (\\d{1,2}):1 ?${STATE} If #\\2 \\3:1 ?${STATE}`),
+    m => ({ word: m[1].toUpperCase(), key: +m[2], at: +m[3] }), 4],
+];
 function contactLayout(xml) {
   const found = new Map();
-  for (const { get } of layoutItems(xml, /PDAND/)) {
-    const script = CONTACT_SCRIPT.exec(plainScript(get('DecoderScript'), true)), name = get('Label') || get('Label.Name');
+  for (const { get } of layoutItems(xml, /PDAND|XDR| \d{1,2}:1 ?=/)) {
+    const name = get('Label') || get('Label.Name'), source = plainScript(get('DecoderScript'), true);
     const port = /^\d{1,3}$/.test(get('Serial.Channel')) ? serialPort(+get('Serial.Channel')) : '';
-    if (!script || !port || get('Source Type') !== 'Serial' || script[3] === script[5]) continue;
-    const group = script[1].toUpperCase(), bit = +script[2], words = { [script[3]]: script[4].trim(), [script[5]]: script[6].trim() };
-    if (![name, words[0], words[1]].every(text => /^[\x20-\x7e]{1,40}$/.test(text))) continue;
-    const id = [port, group, String(bit).padStart(2, '0')].join('|'), contact = JSON.stringify({ port, group, bit, name, off: words[0], on: words[1] });
-    found.set(id, found.has(id) && found.get(id) !== contact ? '' : contact);
+    if (!port || get('Source Type') !== 'Serial') continue;
+    for (const [form, read, first] of CONTACT_SCRIPTS) {
+      const m = form.exec(source);
+      if (!m || m[first] === m[first + 2]) continue;
+      const words = { [m[first]]: m[first + 1].trim(), [m[first + 2]]: m[first + 3].trim() };
+      if (![name, words[0], words[1]].every(text => /^[\x20-\x7e\xa1-\xff]{1,40}$/.test(text))) continue;
+      const place = { port, ...read(m) }, id = [port, place.word, String(place.key).padStart(2, '0'), String(place.at).padStart(2, '0')].join('|');
+      const contact = JSON.stringify({ ...place, name, off: words[0], on: words[1] });
+      found.set(id, found.has(id) && found.get(id) !== contact ? '' : contact);
+    }
   }
   const contacts = [...found].filter(([, contact]) => contact).sort((a, b) => a[0] < b[0] ? -1 : 1).map(([, contact]) => JSON.parse(contact));
   return contacts.length ? contacts : null;
@@ -457,7 +473,7 @@ function contactLayout(xml) {
 async function explorerXml(bytes) {
   if (bytes[0] !== 31 || bytes[1] !== 139 || bytes[2] !== 8 || typeof DecompressionStream !== 'function') return null;
   const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip')).getReader();
-  // The observed declaration is ISO-8859-1. Every property that is read is ASCII;
+  // The observed declaration is ISO-8859-1. Apart from the names of contacts, every property that is read is ASCII;
   // no other property value is retained or shown.
   const decoder = new TextDecoder('iso-8859-1');
   let xml = '', n = 0;

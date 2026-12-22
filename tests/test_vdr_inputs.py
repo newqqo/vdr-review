@@ -73,6 +73,13 @@ def test_contacts_of_a_danelec_recording_and_the_ones_that_change_all_the_time()
     assert r["back"].count("→") == 1 and "TEST DOOR|OPEN → SHUT" in r["back"]
 
 
+def test_switches_and_digit_fields_named_by_a_layout():
+    r = case("switches")
+    assert r["states"] == [[1, [[1, 1], [2, 0]]], [3, [[1, 1], [2, 0]]]]
+    assert r["slow"] == [750, [[0, 0, 500, True], [700, 1, 700, False], [705, 0, 1705, False], [9000, 0, 9000, True]]]
+    assert r["sources"] == ["XDR 77", "XDR 78", "QQABC 2", "QQABC 9"] and r["ports"] == [["c9", 4]]
+
+
 def test_inputs_stand_in_only_where_there_is_no_sentence():
     r = case("fill")
     assert r["none"] == {"rudder": [["a1", 10, True]], "order": [["a2", 20, True]], "rpm": [["a3", "I", 60]]}

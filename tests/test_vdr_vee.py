@@ -385,7 +385,7 @@ def test_rudder_order_and_pumps_follow_the_layout_in_the_recording(made, tmp_pat
 
 
 def test_contacts_are_named_by_the_layout_in_the_recording(made, tmp_path):
-    periods = [VX.sector_period(made, k, serial=VX.contact_sentence("0B", 3), network=[VX.contact_sentence("0A", 2, 23), VX.contact_sentence("0A", 23)]) for k in range(2)]
+    periods = [VX.sector_period(made, k, serial=VX.contact_sentence("0B", 3) + VX.sentence(f"ZZXDR,S,{k},,77"), network=[VX.contact_sentence("0A", 2, 23), VX.contact_sentence("0A", 23)]) for k in range(2)]
     paths = {}
     for name, changes in {"plain": [""], "same_twice": ["", ""], "two_ships": ["", "renamed"]}.items():
         paths[name] = []
@@ -395,14 +395,15 @@ def test_contacts_are_named_by_the_layout_in_the_recording(made, tmp_path):
             paths[name].append(str(f))
     (tmp_path / "none.vee").write_bytes(VX.sector_file(periods))
     r = node("contacts", P={**paths, "none": [str(tmp_path / "none.vee")]})
-    contact = lambda port, group, bit, name, off, on: {"port": port, "group": group, "bit": bit, "name": name, "off": off, "on": on}
+    contact = lambda port, key, at, name, off, on, word="PDAND": {"port": port, "word": word, "key": key, "at": at, "name": name, "off": off, "on": on}
     plain = [contact("c17", "0B", 3, "TEST PUMP", "STOP", "RUN"), contact("d200", "0A", 2, "TEST DOOR", "OPEN", "SHUT"),
              contact("d200", "0A", 23, "TEST ORDER", "ON", "OFF"), contact("d200", "0B", 14, "TEST PUMP", "STOP", "RUN")]
+    plain[1:1] = [contact("c17", 3, 2, "TEST HATCH", "OPEN", "SHUT", "QQABC"), contact("c17", "77", 0, "TEST SWITCH", "QUIET", "ALERT", "XDR")]
     # A script that reads two contacts or gives one state twice, and a contact with two names, are not used; nor are layouts that differ.
     assert r["layouts"] == {"plain": plain, "same_twice": plain, "two_ships": None, "none": None}
     # Two sentences in each period, 15 s apart; the contact at 1 in both never changes.
-    assert r["ports"] == [["c17", 2], ["d200", 4]]
-    assert r["states"] == [["TEST PUMP [0B-3]", [[800, 1, True]]], ["TEST DOOR", [[1400, 1, True], [1400, 0, False], [16400, 1, False], [16400, 0, False]]], ["TEST ORDER", [[1400, 1, True]]]]
+    assert r["ports"] == [["c17", 4], ["d200", 4]]
+    assert r["states"] == [["TEST PUMP [0B-3]", [[800, 1, True]]], ["TEST SWITCH", [[800, 0, True], [15800, 1, False]]], ["TEST DOOR", [[1400, 1, True], [1400, 0, False], [16400, 1, False], [16400, 0, False]]], ["TEST ORDER", [[1400, 1, True]]]]
 
 
 def test_rudder_registers_follow_the_rudder_gauges_in_the_layout(made, tmp_path):

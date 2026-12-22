@@ -88,11 +88,11 @@ const cases = {
     return { nothing, states: [...r.timeline].map(([n, seq]) => [n, seq.map(s => [s.time / 1000, s.state, s.until / 1000, s.quiet])]), analog: r.analog.map(a => [a.key, a.kind, samples(a)]), ports: [...r.ports] };
   },
 
-  // $PDAND: contact 1 is the lowest bit. A contact that changes all the time is listed on request only and is no event.
+  // Contacts named by a layout. In $PDAND contact 1 is the lowest bit. A contact that changes all the time is listed on request only and is no event.
   async points() {
     I18N.setLocale('zh-TW');
     const named = [['d9', '0A', 2, 'TEST DOOR', 'OPEN', 'SHUT'], ['d9', '0A', 23, 'TEST ORDER', 'OFF', 'ON'], ['d9', '0B', 14, 'TEST PUMP', 'STOP', 'RUN'], ['c3', '0B', 14, 'TEST PUMP', 'STOP', 'RUN'], ['d9', '0A', 30, 'PAST THE END', 'A', 'B']]
-      .map(([port, group, bit, name, off, on]) => ({ port, group, bit, name, off, on }));
+      .map(([port, key, at, name, off, on]) => ({ port, word: 'PDAND', key, at, name, off, on }));
     const x = (sec, group, ...closed) => rec(sec, 'd9', `PDAND,${group},,24,${closed.reduce((n, c) => n | 1 << c - 1, 0).toString(16).toUpperCase().padStart(6, '0')}`);
     const records = [x(3, '0A', 2), x(1, '0A'), x(2, '0A', 1, 3), x(4, '0a', 2), x(1, '0B', 14), ...Array.from({ length: 40 }, (_, i) => x(10 + i, '0A', 2, ...(i % 2 ? [23] : []))),
       { ...x(5, '0A'), s: '$PDAND,0A,,24,000000*00' }, rec(5, 'd9', 'PDAND,0A,,24,0000'), rec(5, 'd9', 'PDAND,0A,,24,00000G'), rec(5, 'd8', 'PDAND,0A,,24,000000'), rec(5, 'd9', 'PDAND,0C,,24,000000')];
@@ -101,6 +101,17 @@ const cases = {
     return { nothing: await I.points([x(1, '0C')], named, V.checksumOk), names: inputs.digital.map(d => [d.name, d.input, d.busy]), ports: [...inputs.ports],
       states: [...inputs.timeline].map(([n, seq]) => [n, seq.length, seq.slice(0, 2).map(s => [s.time / 1000, s.state, s.until / 1000, s.quiet])]),
       now: shown.at(20).now, all: shown.all(), events: shown.view.rows().map(shown.view.text()), source: shown.view.source({ id: 2 }), one: click('2'), back: click('') };
+  },
+
+  // The other two kinds: a switch in XDR by its identifier, and a field with one digit for each contact.
+  async switches() {
+    const at = (word, key, at, name, port = 'c9') => ({ port, word, key, at, name, off: 'OPEN', on: 'SHUT' });
+    const named = [at('XDR', '77', 0, 'A'), at('XDR', '78', 0, 'B'), at('QQABC', 3, 2, 'C'), at('QQABC', 3, 9, 'D')];
+    const r = await I.points([rec(1, 'c9', 'ZZXDR,S,0,,76,S,1,,77'), rec(2, 'c9', 'ZZXDR,S,0,,77'), rec(3, 'c9', 'ZZXDR,T,1,R,77,S,,,78'), rec(4, 'c9', 'ZZXDR,S,1.0,,77'), rec(5, 'c8', 'ZZXDR,S,1,,77'),
+      rec(1, 'c9', 'QQABC,00,010'), rec(2, 'c9', 'QQABC,00,000'), rec(3, 'c9', 'QQABC,00,0x0'), rec(4, 'c9', 'QQABC,01')], named, V.checksumOk);
+    // Reported at every change and otherwise every 500 s: the state holds between the reports, and for 750 s after the last one.
+    const slow = await I.points([[0, 0], [500, 0], [700, 1], [705, 0], [1205, 0], [1705, 0], [9000, 0]].map(([t, v]) => rec(t, 'c9', `ZZXDR,S,${v},,77`)), named, V.checksumOk);
+    return { slow: [slow.digital[0].pause / 1000, slow.timeline.get(1).map(s => [s.time / 1000, s.state, s.until / 1000, s.quiet])], states: [...r.timeline].map(([n, seq]) => [n, seq.map(s => [s.time / 1000, s.state])]), sources: r.digital.map(d => d.source), ports: [...r.ports] };
   },
 
   // Inputs only stand in where the recording has no sentence for the value.

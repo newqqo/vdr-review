@@ -1,7 +1,7 @@
 // @ts-check
-// 感測器輸入：FURUNO 的類比輸入（電壓）、HLD-B 的 $VRXDR（接點與轉換器原始數值）與 Danelec 的 $PDAND（接點）。名稱、接點的意思與換算都取自錄音自帶的設定。
+// 感測器輸入：FURUNO 的類比輸入（電壓）、HLD-B 的 $VRXDR（接點與轉換器原始數值）與 Danelec 的 $PDAND、XDR 與逐位狀態（接點）。名稱、接點的意思與換算都取自錄音自帶的設定。
 // Sensor inputs: the voltage inputs of FURUNO recorders, the contacts and converter counts that HLD-B recorders send as
-// $VRXDR, and the contacts that Danelec recorders send as $PDAND. Names, contact states and scales come from the recording's own settings; without a scale only the raw reading is given.
+// $VRXDR, and the contacts in Danelec recordings. Names, contact states and scales come from the recording's own settings; without a scale only the raw reading is given.
 (function (/** @type {any} */ root) {
   'use strict';
   /** Full scale of the converters. A reading at the limit is an open or overloaded input, not a value. */
@@ -98,14 +98,32 @@
    * the reports begin, not a change.
    */
   function stateLog() {
-    const states = /** @type {Map<number, State[]>} */ (new Map());
+    const states = /** @type {Map<number, State[]>} */ (new Map()), reports = /** @type {Map<number, { count: number, waits: number[] }>} */ (new Map());
     return {
       note(/** @type {number} */ id, /** @type {number} */ state, /** @type {number} */ t) {
-        const list = states.get(id) || states.set(id, []).get(id), last = list[list.length - 1];
+        const list = states.get(id) || states.set(id, []).get(id), last = list[list.length - 1], report = reports.get(id) || reports.set(id, { count: 0, waits: [] }).get(id);
+        report.count++;
+        if (last && t - last.until > PAUSE) report.waits.push(t - last.until);
         if (last && last.state === state && t - last.until <= PAUSE) last.until = t;
         else list.push({ time: t, state, until: t, quiet: !last || last.state === state });
       },
       timeline: () => new Map([...states].sort((a, b) => a[0] - b[0])),
+      /**
+       * Some equipment reports a change at once and otherwise only every few minutes. Where at least a third of the waits
+       * between reports are long, the state holds for one and a half times such a wait; PAUSE applies to all others.
+       * Joins the states across those waits. @param {number} id
+       */
+      hold(id) {
+        const list = states.get(id), { count, waits } = reports.get(id);
+        if (!waits.length || waits.length * 3 < count - 1) return PAUSE;
+        const pause = 1.5 * waits.sort((a, b) => a - b)[Math.floor(waits.length * 0.75)];
+        states.set(id, list.reduce((/** @type {State[]} */ out, x) => {
+          const last = out[out.length - 1];
+          if (last && x.quiet && x.state === last.state && x.time - last.until <= pause) last.until = x.until; else out.push(x);
+          return out;
+        }, []));
+        return pause;
+      },
     };
   }
 
@@ -113,36 +131,60 @@
   const inOrder = rows => rows.some((r, i) => i && rows[i - 1].t > r.t) ? rows.sort((a, b) => a.t - b.t) : rows;
 
   /**
-   * Contacts of a Danelec recording: `$PDAND,<group>,,<number of contacts>,<states>`, the states in hexadecimal with
-   * contact 1 in the lowest bit. `named` is what the layout in the recording says about them. Null when none reports.
-   * @param {{ t: number, port: any, s: string }[]} records @param {{ port: string, group: string, bit: number, name: string, off: string, on: string }[]} named
+   * A contact named by the layout in a Danelec recording: `word` is the kind of sentence. In `PDAND` the key is the group and
+   * `at` the bit, counted from 1; in `XDR` the key is the identifier; elsewhere the key is the field (the address is 1) and `at` the digit in it.
+   * @typedef {{ port: string, word: string, key: string | number, at: number, name: string, off: string, on: string }} NamedContact
+   */
+
+  /** The state of a contact in a sentence, or null. @param {NamedContact} c @param {string[]} f fields, the address first @returns {number | null} */
+  function stateIn(c, f) {
+    if (c.word === 'PDAND') { // group, nothing, number of contacts, states in hexadecimal with contact 1 in the lowest bit
+      if (f.length !== 5 || f[1].toUpperCase() !== c.key || !/^\d{1,2}$/.test(f[3]) || !/^[0-9A-F]+$/i.test(f[4]) || f[4].length !== Math.ceil(+f[3] / 4) || c.at < 1 || c.at > +f[3]) return null;
+      return parseInt(f[4][f[4].length - 1 - (c.at - 1 >> 2)], 16) >> (c.at - 1 & 3) & 1;
+    }
+    if (c.word === 'XDR') { // groups of type, value, unit and identifier
+      for (let i = 1; i + 3 < f.length; i += 4) if (f[i] === 'S' && f[i + 3] === c.key) return /^[01]$/.test(f[i + 1]) ? +f[i + 1] : null;
+      return null;
+    }
+    const digits = f[+c.key - 1] || '';
+    return /^[01]+$/.test(digits) && c.at >= 1 && c.at <= digits.length ? +digits[c.at - 1] : null;
+  }
+
+  /**
+   * Contacts of a Danelec recording. `named` is what the layout in the recording says about them. Null when none reports.
+   * @param {{ t: number, port: any, s: string }[]} records @param {NamedContact[]} named
    * @param {(sentence: string) => boolean} valid checksum test @param {() => Promise<void>} [pause]
-   * @returns {Promise<{ timeline: Map<number, State[]>, digital: any[], analog: Analog[], ports: Map<string, number>, tag: string } | null>}
+   * @returns {Promise<{ timeline: Map<number, State[]>, digital: any[], analog: Analog[], ports: Map<string, number>, layout: boolean } | null>}
    */
   async function points(records, named, valid, pause) {
-    const log = stateLog(), by = new Map(), ports = new Map();
+    const log = stateLog(), by = new Map(), ports = new Map(), inputOf = (/** @type {NamedContact} */ c) => c.word === 'PDAND' ? c.key + '-' + c.at : String(c.at || c.key);
     const digital = named.map((c, i) => {
-      const input = c.group + '-' + c.bit, twins = named.filter(d => d !== c && d.name === c.name);
-      const which = (twins.some(d => d.group === c.group && d.bit === c.bit) ? c.port + ' ' : '') + input;
-      const key = c.port + '|' + c.group;
-      (by.get(key) || by.set(key, []).get(key)).push({ id: i + 1, bit: c.bit });
-      return { id: i + 1, name: twins.length ? c.name + ' [' + which + ']' : c.name, category: '', on: c.on, off: c.off, input, busy: false };
+      const input = inputOf(c), twins = named.filter(d => d !== c && d.name === c.name), key = c.port + '|' + c.word;
+      const which = (twins.some(d => inputOf(d) === input) ? c.port + ' ' : '') + input;
+      (by.get(key) || by.set(key, []).get(key)).push({ id: i + 1, c });
+      return { id: i + 1, name: twins.length ? c.name + ' [' + which + ']' : c.name, category: '', on: c.on, off: c.off, input, source: c.word + ' ' + input, busy: false, pause: PAUSE };
     });
+    // The word of a sentence is its whole address, or the address after the talker.
+    const groupOf = (/** @type {{ port: any, s: string }} */ r) => {
+      const comma = r.s.indexOf(',');
+      return r.s[0] === '$' && comma > 0 ? by.get(r.port + '|' + r.s.slice(1, comma)) || by.get(r.port + '|' + r.s.slice(3, comma)) : null;
+    };
     let count = 0;
-    for (const r of inOrder(records.filter(r => r.s.startsWith('$PDAND,')))) {
+    for (const r of inOrder(records.filter(groupOf))) {
       if (pause && ++count % 4096 === 0) await pause();
-      const f = r.s.slice(0, r.s.lastIndexOf('*')).split(','), group = by.get(r.port + '|' + f[1]?.toUpperCase());
-      if (!group || f.length !== 5 || !/^\d{1,2}$/.test(f[3]) || !/^[0-9A-F]+$/i.test(f[4]) || f[4].length !== Math.ceil(+f[3] / 4) || !valid(r.s)) continue;
+      const f = r.s.slice(0, r.s.lastIndexOf('*')).split(','), states = groupOf(r).map((/** @type {any} */ x) => [x.id, stateIn(x.c, f)]).filter((/** @type {any[]} */ x) => x[1] != null);
+      if (!states.length || !valid(r.s)) continue;
       ports.set(r.port, (ports.get(r.port) || 0) + 1);
-      for (const { id, bit } of group) if (bit >= 1 && bit <= +f[3]) log.note(id, parseInt(f[4][f[4].length - 1 - (bit - 1 >> 2)], 16) >> (bit - 1 & 3) & 1, r.t);
+      for (const [id, state] of states) log.note(id, state, r.t);
     }
+    for (const id of log.timeline().keys()) digital[id - 1].pause = log.hold(id);
     const timeline = log.timeline();
     if (!timeline.size) return null;
     for (const [id, list] of timeline) {
       const changes = list.filter(x => !x.quiet).length;
       digital[id - 1].busy = changes >= BUSY && changes * BUSY_EVERY >= list[list.length - 1].until - list[0].time;
     }
-    return { timeline, digital, analog: [], ports, tag: 'PDAND' };
+    return { timeline, digital, analog: [], ports, layout: true };
   }
 
   /**
