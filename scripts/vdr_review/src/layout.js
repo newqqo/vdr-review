@@ -59,7 +59,7 @@ const VDRLayout = (() => {
       popovers.push(d);
       d.addEventListener('toggle', () => { if (d.open) for (const o of popovers) if (o !== d) o.open = false; });
     }
-    ['layoutMenu', 'viewOptions', 'speakerOptions', 'advancedOptions', 'seekLegend', 'soundBox'].map($).filter(Boolean).forEach(addPopover);
+    ['layoutMenu', 'viewOptions', 'speakerOptions', 'advancedOptions', 'seekLegend', 'soundBox', 'radarAbout'].map($).filter(Boolean).forEach(addPopover);
     const narrow = matchMedia('(max-width:900px)');
     let state = preferences(ids), before = /** @type {any} */ (null);
     // Blurring the typing box finishes a cue. Pure layout clicks must not

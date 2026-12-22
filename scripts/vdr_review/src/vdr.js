@@ -1171,6 +1171,7 @@ function coreError(key, params = {}) {
   // 種類 S 是開關，有一種主機遙控系統每個俥鐘檔位送一個，代號就是檔位（BR＝駕駛台俥令，RE＝回令），1 的那一個是當下的檔位。
   // 前進、後退各五檔和停俥，與 ETL 的代碼一一對應。
   const BELL_STEPS = { STOP: '00', 'AH.D.S': '01', 'AH.S': '02', 'AH.H': '03', 'AH.F': '04', 'AH.NAV': '05', 'AS.D.S': '11', 'AS.S': '12', 'AS.H': '13', 'AS.F': '14', 'AS.MAX': '15' };
+  const isBellStep = name => /^(?:BR|RE) /.test(name) && Object.hasOwn(BELL_STEPS, name.slice(3));
   const isEngineReport = s => s.startsWith('XDR,', 3) && (s.includes(',T,') || s.startsWith('XDR,T,', 3) || s.includes(',BR ') || s.includes(',RE '));
   function engineReport(f) {
     const out = [];
@@ -1180,7 +1181,7 @@ function coreError(key, params = {}) {
         const rpm = finiteField(value, -100000, 100000);
         // 欄位編號從句子名稱算起是 1，和 .vee 版面裡的寫法相同。
         if (rpm != null) out.push({ kind: 'rpm', id, rpm, field: i + 2 });
-      } else if (f[i] === 'S' && /^(?:BR|RE) /.test(id) && Object.hasOwn(BELL_STEPS, id.slice(3)) && /^1(?:\.0*)?$/.test(value)) {
+      } else if (f[i] === 'S' && isBellStep(id) && /^1(?:\.0*)?$/.test(value)) {
         out.push({ kind: 'bell', order: id.startsWith('BR') ? 'O' : 'A', lever: BELL_STEPS[id.slice(3)] });
       }
     }
@@ -1770,7 +1771,7 @@ function coreError(key, params = {}) {
       ...(coverage ? { coverage } : {}) };
   }
 
-  const api = { READ_CONCURRENCY, mapLimit, orderedReads, classify, findSources, sourceEntries, explainNoAudio, indexEntries, recognizedPath, screenPath, configPath, listedPath, parseScreen, parseOldScreen, screenImage, parseJrcConfig, eventPath, parseJrcEvents, jrcEventMeaning, jrcEventLog, checkPath, parseJrcCheck, jrcVersionSentences, vrPort, readAudioRecord, parseAudioRecord, inferRate, parseLog, navSeries, navAt, navSampleAt, navNearestAt, ALERT_STALE_MS, conningSeries, eventsInWindow, decodeAis, stats, checksumOk, streamSummary, sourceIndex, sentenceUses };
+  const api = { READ_CONCURRENCY, mapLimit, orderedReads, classify, findSources, sourceEntries, explainNoAudio, indexEntries, recognizedPath, screenPath, configPath, listedPath, parseScreen, parseOldScreen, screenImage, parseJrcConfig, eventPath, parseJrcEvents, jrcEventMeaning, jrcEventLog, checkPath, parseJrcCheck, jrcVersionSentences, vrPort, readAudioRecord, parseAudioRecord, inferRate, parseLog, navSeries, navAt, navSampleAt, navNearestAt, ALERT_STALE_MS, conningSeries, eventsInWindow, decodeAis, stats, checksumOk, streamSummary, sourceIndex, sentenceUses, isBellStep };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.VDR = api;
 })(typeof self !== 'undefined' ? self : this);
