@@ -43,6 +43,7 @@ This is a personal project. It does not represent any authority or VDR manufactu
   - "Export investigation results" builds a delivery package with a SHA-256 list.
   - Save position, speed, rudder, telegraph and more as a values CSV, filtered raw NMEA sentences as a file, and radar/ECDIS
     screens as PNG with their source and time.
+  - Turn a stretch of time into a video (MP4) with the screens, an AIS plot, the ship's state, the transcript and the sound together.
 - **Pick up later**: Chrome and Edge remember the folders you opened, so one click continues where you stopped.
 - **Languages**: English, Traditional Chinese, Japanese and Simplified Chinese. The tool opens in your browser's language (English if it is none of these) and remembers the language you pick. Switching the language never changes transcripts or case content.
 

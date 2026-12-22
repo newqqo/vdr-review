@@ -160,7 +160,7 @@ Lines you type yourself need no confirming. Lines imported from subtitles are ma
 
 ### Starting from a transcription tool
 
-1. Press "Export audio / Import SRT", choose the channel and range, and export the clip or the full recording. The ZIP holds a WAV, a time-alignment JSON and a source manifest.
+1. Press "Export clip / Import SRT", choose the channel and range, and press "Audio (WAV)" or "Whole recording (WAV)". "Now" beside a time fills in the playback position. The ZIP holds a WAV, a time-alignment JSON and a source manifest.
 2. Transcribe that WAV with any tool that supports SRT.
 3. Press "Import SRT" and choose the SRT together with the time-alignment JSON from the same package. Imported lines are marked "Not listened yet" and must be checked by listening.
 
@@ -308,16 +308,34 @@ VDR time has not been checked independently. Press "Clock not corrected" in the 
 | Values CSV | Position, speed, course, rudder, telegraph, revolutions and more over the loaded range, one row every 1–60 seconds |
 | Raw sentences CSV | Every sentence in the loaded range that passes the filter of "Raw sentences" |
 | Saved radar / ECDIS picture | The image shown now, as PNG |
+| Video (MP4) | Screens, ship's state, transcript and sound of the chosen range; see [Making a video](#making-a-video) |
 | Export investigation results (ZIP) | Ten files, among them the case file, the review table of all channels, the WAV and SRT of the selected channel and the full event sequence; see [Contents of the exports](#contents-of-the-exports) |
 | Single files | The review CSV, the SRT of this channel, or the full WAV of this channel with its source manifest |
 | Printable transcript | Lines of all loaded channels that overlap the range, in time order; lines that cross a boundary keep their full text and times |
 
 **Screen filters do not hide data you hand over.** The results contain the transcript of all channels, notes, coordinates and source information. Before handing them over, confirm that the recipient is entitled to receive them. Keep the original VDR data separately, read-only.
 
+### Making a video
+
+1. Choose the channels to hear (several can be heard together) and the radar and ECDIS screens to show. To mark the other vessel on the plot, choose it under "Other vessel" first.
+2. Press "Export clip / Import SRT". Press "Now" beside the start when playback is at the beginning, and "Now" beside the end when it is at the end, or type the times.
+3. Press "Video (MP4)". It can be 10 minutes at most; "Cancel export" stops it.
+
+| In the video | What it shows |
+| --- | --- |
+| Clock | The corrected time, updated every second |
+| Radar / ECDIS | The screens in view, with the time of capture below each |
+| AIS plot | Only with a single screen, or where the screens leave a place empty. North up with the own ship in the middle; the radius of the outer ring is written below, vectors are 6 minutes, and the line is the own track of the last half hour |
+| Ship's state | The same as below the play bar |
+| Transcript | The channels being heard; each line stays for 15 seconds after it ends |
+| Sound | The channels being heard, with the ears they are set to; without enhanced sound and volume |
+
+The video is drawn anew and compressed, to explain what happened. As evidence use the original files, the WAV and the saved radar / ECDIS pictures. It needs Chrome or Edge.
+
 ### While exporting
 
 - The source files used are checked again before export. Export stops if a source cannot be read or decoded, a hash does not match, or the range has no recording at all.
-- "Cancel export" works until the download is sent. When the ZIP reaches 64 MiB, "Download the last ZIP again" stays on the screen for five minutes.
+- "Cancel export" works until the download is sent. When the file reaches 64 MiB, "Download the last file again" stays on the screen for five minutes.
 - After the download is sent, check in the browser that the file was saved.
 
 ### Checking the hashes

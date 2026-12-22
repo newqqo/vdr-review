@@ -86,6 +86,7 @@ def verify(browser, html: Path, folder: Path) -> dict:
         result["sound"] = check_sound(page, t0)
         result["targets"] = check_targets(page, t0)
         result["values"] = check_values_and_picture(page, t0)
+        result["video"] = check_video(page, t0)
         result["search"] = check_event_search(page)
         result["night"] = check_night(page)
         result["layouts"] = check_layouts(page)
@@ -806,6 +807,48 @@ def check_values_and_picture(page, t0: int) -> dict:
     assert download.value.suggested_filename.endswith(".png") and "20300101-1600" in download.value.suggested_filename, download.value.suggested_filename
     page.locator("#toolDock [data-tab=event]").click()
     return {"rows": len(rows), "columns": len(at), "picture": download.value.suggested_filename}
+
+
+def check_video(page, t0: int) -> dict:
+    """Eight seconds saved as a video, played back: its length, the sound in its place, the clock and the radar (#204)."""
+    page.locator("#ch").select_option(page.locator("#ch option").first.get_attribute("value"))
+    page.wait_for_function("!__vdrReview.player.seeking")
+    page.locator("#radarTabs [data-k='0']").click()
+    page.locator("#transcriptionFlow > summary").click()
+    for field, second in (("exportStart", 24), ("exportEnd", 16)):
+        seek(page, t0 + second * 1000)
+        page.locator(f"[data-playhead={field}]").click()
+        assert page.locator("#" + field).input_value() == f"2030-01-01 16:00:{second}", page.locator("#" + field).input_value()
+    page.locator("#exportVideo").click()
+    page.wait_for_function("document.querySelector('#exportstatus').textContent.includes('結束晚於開始')")
+    assert page.locator("#exportCancel").is_hidden() and page.locator("#exportVideo").is_enabled()
+    page.locator("#exportStart").fill("2030-01-01 16:00:16")
+    page.locator("#exportEnd").fill("2030-01-01 16:00:24")
+    with page.expect_download() as download:
+        page.locator("#exportVideo").click()
+    assert download.value.suggested_filename.endswith("_20300101-160016-160024.mp4"), download.value.suggested_filename
+    data = base64.b64encode(Path(download.value.path()).read_bytes()).decode()
+    # The first channel is silent up to 18.5 s, 2.5 s into the video, and speaks for 2.8 s.
+    seen = page.evaluate("""async data => {
+      const bytes = Uint8Array.from(atob(data), c => c.charCodeAt(0)), video = document.createElement('video');
+      const sound = await new OfflineAudioContext(1, 1, 48000).decodeAudioData(bytes.slice().buffer), pcm = sound.getChannelData(0);
+      const level = (a, b) => { let s = 0; for (let i = a * 48000 | 0; i < (b * 48000 | 0); i++) s += pcm[i] ** 2; return Math.sqrt(s / ((b - a) * 48000)); };
+      video.muted = true; video.src = URL.createObjectURL(new Blob([bytes], { type: 'video/mp4' }));
+      await new Promise((done, fail) => { video.onloadeddata = done; video.onerror = () => fail(Error(video.error.message)); });
+      const canvas = new OffscreenCanvas(video.videoWidth, video.videoHeight), context = canvas.getContext('2d', { willReadFrequently: true });
+      const frame = async t => { await new Promise(done => { video.onseeked = done; video.currentTime = t; }); context.drawImage(video, 0, 0); return (x, y, w, h) => context.getImageData(x, y, w, h).data; };
+      const differ = (a, b) => { let n = 0; for (let i = 0; i < a.length; i += 4) n += Math.abs(a[i] - b[i]) > 60; return n; };
+      const first = await frame(0.1), clock = [first(24, 10, 210, 60)], radar = first(24, 90, 700, 600);
+      for (const t of [0.6, 3.1]) clock.push((await frame(t))(24, 10, 210, 60));
+      let bright = 0; for (let i = 0; i < radar.length; i += 4) bright += radar[i + 1] > 90;
+      return { size: [video.videoWidth, video.videoHeight], seconds: [video.duration, sound.duration], quiet: level(0.2, 2.2), speech: level(2.8, 5), clock: [differ(clock[0], clock[1]), differ(clock[0], clock[2])], bright };
+    }""", data)
+    assert seen["size"] == [1920, 1080] and all(abs(s - 8) < 0.1 for s in seen["seconds"]), seen
+    assert seen["speech"] > 5 * seen["quiet"], seen
+    assert seen["clock"][0] < 20 < seen["clock"][1] and seen["bright"] > 1000, seen
+    page.locator("#transcriptionFlow > summary").click()
+    page.locator("#radarTabs [data-k='all']").click()
+    return {**seen, "bytes": len(data) * 3 // 4}
 
 
 def check_event_search(page) -> dict:

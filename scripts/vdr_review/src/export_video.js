@@ -1,0 +1,280 @@
+// @ts-check
+// 把一段時間存成影片（MP4）：正在顯示的雷達／ECDIS 畫面、AIS 船位圖、校正後時間、船況、逐字稿與聽到的聲音。全部在這台電腦上由瀏覽器的 WebCodecs 編碼。
+// Saves a stretch of time as a video (MP4): the radar and ECDIS screens in view, an AIS plot, the corrected clock, the ship's state, the transcript and the
+// sound being heard. A presentation of the recording, encoded on this computer by the browser's WebCodecs; recorded pictures are only scaled, never drawn on.
+const VDRExportVideo = (() => {
+'use strict';
+/** Full HD, four pictures a second (screens change every second at most), at most ten minutes. */
+const WIDTH = 1920, HEIGHT = 1080, FPS = 4, LONGEST = 600, KEY_EVERY = 5 * FPS, RATE = 48000, PIECE = 60;
+const VIDEO = ['avc1.640028', 'avc1.4d0028', 'avc1.42e028'], SOUND = /** @type {const} */ ([['aac', 'mp4a.40.2'], ['opus', 'opus']]);
+const HEAD = 76, FOOT = 34, SIDE = 400, PAD = 24, CAPTION = 34;
+/** A line stays in view for 15 s after it was said, at most the four latest. */
+const STAY = 15, LINES = 4;
+/** The AIS plot: north up around the own ship, one of these radii in nautical miles, 6-minute vectors, the own track of the last half hour. */
+const RADII = [0.25, 0.5, 0.75, 1.5, 3, 6, 12], VECTOR = 6, TRACK = 1800000, PLOT = 460;
+const COLOR = { back: '#0b1a26', panel: '#132f43', text: '#ffffff', soft: '#9fb4c2', faint: '#8aa2b1', accent: '#7fd6c2', line: '#2c4d63', other: '#ffb454' };
+const FONT = 'system-ui, "Segoe UI", "Microsoft JhengHei", sans-serif', MONO = 'Consolas, "Courier New", monospace';
+
+/** Where `count` pictures of about 5:4 go: as many columns as make them largest; `spare` is the first place left empty. @param {number} count @param {number} width @param {number} height */
+function cells(count, width, height) {
+  let best = { size: 0, columns: 1 };
+  for (let columns = 1; columns <= count; columns++) {
+    const size = Math.min(width / columns / 1.28, height / Math.ceil(count / columns) - CAPTION);
+    if (size > best.size) best = { size, columns };
+  }
+  const rows = Math.ceil(count / best.columns), w = width / best.columns, h = height / rows;
+  const all = Array.from({ length: best.columns * rows }, (_, i) => ({ x: (i % best.columns) * w, y: Math.floor(i / best.columns) * h, w, h }));
+  return { list: all.slice(0, count), spare: all[count] || null };
+}
+/** Two rows of a value too long for one: broken after the last space or bar in the second half of what fits. @param {string} s @param {number} width @param {(s: string) => number} measure */
+function twoRows(s, width, measure) {
+  let n = s.length;
+  while (n > 1 && measure(s.slice(0, n)) > width) n--;
+  const at = Math.max(s.lastIndexOf(' ', n), s.lastIndexOf('／', n - 1) + 1, s.lastIndexOf('/', n - 1) + 1);
+  if (at > n / 2) n = at;
+  return [s.slice(0, n).trim(), s.slice(n).trim()];
+}
+/** The smallest radius that holds a distance. @param {number} miles */
+const radiusFor = miles => RADII.find(r => r >= miles) || RADII[RADII.length - 1];
+/** The lines in view at a time, oldest first. @param {{ from: number, to: number, who: string, text: string }[]} lines @param {number} t */
+const linesAt = (lines, t) => lines.filter(l => l.from <= t && l.to + STAY > t).slice(-LINES);
+
+/**
+ * @param {VDRViewContext & { au: any, store: any, radar: any, nav: any, ownReports: any[], osel: any, targetRows: (t: number) => any[], shipItems: (t: number) => any[], parseDT: (text: string) => number | null,
+ *   downloadArchive: (name: string, blob: Blob) => void }} deps
+ */
+function create(deps) {
+  const { $, tr, esc, html, text, errorText, uiError, fmtDT, fmtClock, chLabel, screenLabel, CHS, W0, T0, DUR, NAME, tz, ofs, tNow, editor, queryMs, au, store, radar, nav, ownReports, osel, targetRows, shipItems, parseDT, downloadArchive } = deps;
+  const { lastAtOrBefore, lastT } = VDRViewUtil, buttons = ['exportVideo', 'exportRange', 'exportWhole', 'exWav', 'exBundle', 'packNow'].map($);
+
+  /** The sound being heard, on every channel ticked under "Sound", without the enhancement. @param {number} from @param {number} to @param {() => void} check */
+  async function sound(from, to, check) {
+    const { extra, sides } = au.mix, names = [au.channel, ...extra], pieces = /** @type {Int16Array[]} */ ([]);
+    let rate = 0, channels = 1;
+    for (let a = from; a < to; a += PIECE) {
+      const b = Math.min(to, a + PIECE), read = await Promise.all(names.map(name => store.readRange(name, a, b)));
+      check();
+      const alone = names.length === 1 && (sides[names[0]] || 'both') === 'both';
+      const piece = alone ? { pcm: read[0].pcm, rate: read[0].rate, channels: 1 } : VDRListen.mix(read.map((r, i) => ({ pcm: r.pcm, rate: r.rate, side: sides[names[i]] || 'both' })), { seconds: b - a });
+      pieces.push(piece.pcm); rate = piece.rate; channels = piece.channels;
+    }
+    const wav = await new Blob([DSP.wavHeader(pieces.reduce((n, p) => n + p.length, 0), rate, channels), .../** @type {any[]} */ (pieces)]).arrayBuffer();
+    return new OfflineAudioContext(channels, 1, RATE).decodeAudioData(wav);  // also brings the sound to 48 kHz
+  }
+
+  /** @param {number} from seconds from the start of the loaded range @param {number} to @param {() => void} check */
+  async function make(from, to, check) {
+    let failure = /** @type {any} */ (null);
+    const error = (/** @type {any} */ e) => { failure ||= e; }, ok = () => { check(); if (failure) throw failure; };
+    /** Lets the encoder catch up. @param {VideoEncoder | AudioEncoder} encoder */
+    const room = async encoder => { while (encoder.encodeQueueSize > 8 && !failure) await new Promise(done => { setTimeout(done, 100); encoder.addEventListener('dequeue', done, { once: true }); }); ok(); };
+    const bytes = (/** @type {any} */ chunk) => { const data = new Uint8Array(chunk.byteLength); chunk.copyTo(data); return data; };
+    const plain = (/** @type {any} */ d) => d && new Uint8Array(ArrayBuffer.isView(d) ? d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength) : d.slice(0));
+
+    const pcm = await sound(from, to, ok);
+    const audio = /** @type {{ codec: 'aac' | 'opus', rate: number, channels: number, config?: Uint8Array, samples: any[] }} */ ({ codec: 'aac', rate: RATE, channels: pcm.numberOfChannels, samples: [] });
+    let audioConfig = /** @type {AudioEncoderConfig | null} */ (null), videoConfig = /** @type {VideoEncoderConfig | null} */ (null);
+    for (const [kind, codec] of SOUND) {
+      const config = { codec, sampleRate: RATE, numberOfChannels: audio.channels, bitrate: 96000 * audio.channels };
+      if (!audioConfig && (await AudioEncoder.isConfigSupported(config)).supported) { audioConfig = config; audio.codec = kind; }
+    }
+    for (const codec of VIDEO) {
+      const config = /** @type {VideoEncoderConfig} */ ({ codec, width: WIDTH, height: HEIGHT, bitrate: 2500000, framerate: FPS, avc: { format: 'avc' } });
+      if (!videoConfig && (await VideoEncoder.isConfigSupported(config)).supported) videoConfig = config;
+    }
+    if (!audioConfig || !videoConfig) throw uiError('videoUnsupported');
+    const speaker = new AudioEncoder({ error, output: (chunk, meta) => {
+      audio.config ||= plain(meta?.decoderConfig?.description);
+      audio.samples.push({ data: bytes(chunk), time: chunk.timestamp, duration: chunk.duration || 0 });
+    } });
+    speaker.configure(audioConfig);
+    for (let i = 0; i < pcm.length; i += RATE) {
+      const frames = Math.min(RATE, pcm.length - i), data = new Float32Array(frames * audio.channels);
+      for (let c = 0; c < audio.channels; c++) data.set(pcm.getChannelData(c).subarray(i, i + frames), c * frames);
+      const block = new AudioData({ format: 'f32-planar', sampleRate: RATE, numberOfFrames: frames, numberOfChannels: audio.channels, timestamp: Math.round(i / RATE * 1e6), data });
+      speaker.encode(block); block.close(); await room(speaker);
+    }
+    await speaker.flush(); speaker.close(); ok();
+
+    const canvas = document.createElement('canvas'), ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d', { alpha: false }));
+    canvas.width = WIDTH; canvas.height = HEIGHT;
+    const paint = painter(ctx, from, to), video = { width: WIDTH, height: HEIGHT, config: /** @type {any} */ (null), samples: /** @type {any[]} */ ([]) };
+    const camera = new VideoEncoder({ error, output: (chunk, meta) => {
+      video.config ||= plain(meta?.decoderConfig?.description);
+      video.samples.push({ data: bytes(chunk), time: chunk.timestamp, duration: chunk.duration || 1e6 / FPS, key: chunk.type === 'key' });
+    } });
+    camera.configure(videoConfig);
+    try {
+      const count = Math.max(1, Math.round((to - from) * FPS));
+      for (let i = 0; i < count; i++) {
+        await paint.at(from + i / FPS); ok();
+        const frame = new VideoFrame(canvas, { timestamp: Math.round(i * 1e6 / FPS), duration: Math.round(1e6 / FPS) });
+        camera.encode(frame, { keyFrame: i % KEY_EVERY === 0 }); frame.close(); await room(camera);
+        if (i % FPS === 0) { text('exportstatus', 'videoProgress', { percent: Math.floor(i / count * 100) }); await VDRProject.yieldTask(); }
+      }
+      await camera.flush(); ok();
+    } finally { paint.close(); if (camera.state !== 'closed') camera.close(); }
+    return new Blob(/** @type {any[]} */ (VDRMp4.write({ video, audio })), { type: 'video/mp4' });
+  }
+
+  /** Draws the page for a time, only when something on it changed. @param {CanvasRenderingContext2D} ctx @param {number} from @param {number} to */
+  function painter(ctx, from, to) {
+    const units = radar.units.filter((/** @type {any} */ u) => !u.img.parentElement.hidden).map((/** @type {any} */ u) => ({ unit: u, frame: undefined, bitmap: /** @type {ImageBitmap | null} */ (null) }));
+    const { extra } = au.mix, heard = [au.channel, ...extra], state = editor()?.state() || {}, field = radar.clock.value;
+    const lines = heard.flatMap(ch => (state[ch] || []).filter((/** @type {any} */ c) => c.text?.trim() && c.end > from - STAY && c.start < to)
+      .map((/** @type {any} */ c) => ({ from: c.start, to: Math.max(c.end, c.start), who: c.spk || (heard.length > 1 ? ch : ''), text: c.text.replace(/\s+/g, ' ').trim() }))).sort((a, b) => a.from - b.from);
+    const words = lines.some(l => l.who) ? 400 : 160;  // where the words start: after the time and, when there is one, the speaker
+    const band = lines.length ? 236 : 0, start = queryMs(T0 + ofs() + from), end = queryMs(T0 + ofs() + to), plotted = ownReports.some(r => r.t >= start && r.t <= end);
+    const beside = units.length || plotted, area = { x: PAD, y: HEAD + 12, w: WIDTH - 2 * PAD - (beside ? SIDE + PAD : 0), h: HEIGHT - HEAD - FOOT - band - 20 };
+    // The AIS plot only takes room the pictures do not need: beside a single one, or a place left empty.
+    const one = Math.min(area.w - PLOT, (area.h - CAPTION) * 1.34), grid = units.length === 1 && plotted ? { list: [{ x: 0, y: 0, w: one, h: area.h }], spare: { x: one, y: 0, w: area.w - one, h: area.h } }
+      : units.length ? cells(units.length, area.w, area.h) : { list: [], spare: { x: 0, y: 0, w: area.w, h: area.h } };
+    const places = grid.list, plot = plotted ? grid.spare : null;
+    const radius = () => {
+      const rows = [from, (from + to) / 2, to].map(x => targetRows(T0 + ofs() + x).filter(r => r.range != null));
+      const chosen = rows.flat().filter(r => r.mmsi === osel.value).map(r => r.range), near = rows[1].map(r => r.range).sort((a, b) => a - b);
+      return radiusFor(chosen.length ? Math.max(...chosen) * 1.1 : near[2] ?? near[0] ?? 1.5);
+    };
+    const reach = plot ? radius() : 0;
+    const font = (/** @type {number} */ size, bold = false, family = FONT) => { ctx.font = (bold ? '600 ' : '') + size + 'px ' + family; };
+    const write = (/** @type {string} */ s, /** @type {number} */ x, /** @type {number} */ y, /** @type {string} */ color) => { ctx.fillStyle = color; ctx.fillText(s, x, y); };
+    /** One line, smaller where it does not fit, then cut. */
+    const fit = (/** @type {string} */ s, /** @type {number} */ x, /** @type {number} */ y, /** @type {number} */ width, /** @type {number} */ size, /** @type {string} */ color, bold = false, family = FONT) => {
+      for (font(size, bold, family); size > 17 && ctx.measureText(s).width > width; ) font(--size, bold, family);
+      while (s.length > 1 && ctx.measureText(s).width > width) s = s.slice(0, -2) + '…';
+      write(s, x, y, color);
+    };
+    /** Own ship in the middle, north up; other vessels by their last AIS position moved up to now. @param {number} t */
+    function drawPlot(t) {
+      if (!plot) return;
+      const w = plot.w - 10, h = plot.h - CAPTION, left = area.x + plot.x, top = area.y + plot.y, cx = left + w / 2, cy = top + h / 2, scale = Math.min(w, h) / 2 * .94 / reach, ms = queryMs(t), rad = Math.PI / 180;
+      ctx.save(); ctx.beginPath(); ctx.rect(left, top, w, h); ctx.clip(); ctx.fillStyle = '#0f2636'; ctx.fillRect(left, top, w, h);
+      ctx.strokeStyle = COLOR.line; ctx.lineWidth = 1.5;
+      for (const r of [reach / 2, reach]) { ctx.beginPath(); ctx.arc(cx, cy, r * scale, 0, 2 * Math.PI); ctx.stroke(); }
+      font(20, true); write('N', cx - 7, top + 14, COLOR.faint);
+      const k = lastT(ownReports, ms), here = ownReports[k];
+      if (here && ms - here.t <= 10000) {
+        const lat = here.lat, east = 60 * Math.cos(lat * rad) * scale, value = (/** @type {string} */ key) => VDR.navSampleAt(nav, key, ms)?.value ?? null;
+        ctx.strokeStyle = COLOR.accent; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(cx, cy);
+        for (let i = k; i >= 0 && ownReports[i].t > ms - TRACK; i--) ctx.lineTo(cx + (((ownReports[i].lon - here.lon + 540) % 360 + 360) % 360 - 180) * east, cy - (ownReports[i].lat - lat) * 60 * scale);
+        ctx.stroke();
+        /** A vessel: a triangle the way it heads (a ring when unknown) and where it gets in six minutes. */
+        const vessel = (/** @type {number} */ x, /** @type {number} */ y, /** @type {number | null} */ way, /** @type {number | null} */ course, /** @type {number | null} */ speed, /** @type {string} */ color, size = 9) => {
+          ctx.strokeStyle = ctx.fillStyle = color; ctx.lineWidth = 2;
+          if (course != null && speed) { const d = speed * VECTOR / 60 * scale; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + d * Math.sin(course * rad), y - d * Math.cos(course * rad)); ctx.stroke(); }
+          ctx.save(); ctx.translate(x, y); ctx.beginPath();
+          if (way == null) ctx.arc(0, 0, size * .6, 0, 2 * Math.PI); else { ctx.rotate(way * rad); ctx.moveTo(0, -size * 1.5); ctx.lineTo(size * .8, size); ctx.lineTo(-size * .8, size); ctx.closePath(); }
+          if (way == null) ctx.stroke(); else ctx.fill();
+          ctx.restore();
+        };
+        const rows = targetRows(t).filter(r => r.range != null && r.range * scale < Math.hypot(w, h) / 2).sort((a, b) => b.range - a.range);
+        const names = /** @type {{ x: number, y: number, chosen: boolean, text: string }[]} */ ([]);
+        rows.forEach(r => {
+          const x = cx + r.range * scale * Math.sin(r.bearing * rad), y = cy - r.range * scale * Math.cos(r.bearing * rad), chosen = r.mmsi === osel.value;
+          vessel(x, y, r.cog, r.cog, r.sog, chosen ? COLOR.other : r.faded ? COLOR.line : COLOR.soft);
+          names.unshift({ x: x + 12, y: y + 14, chosen, text: r.name || r.mmsi });
+        });
+        // Names of the other vessel and then the nearest, where they do not cover one another.
+        const taken = /** @type {number[][]} */ ([]);
+        for (const n of names.sort((a, b) => Number(b.chosen) - Number(a.chosen)).slice(0, 12)) {
+          font(17, n.chosen);
+          const wide = ctx.measureText(n.text).width;
+          if (n.x + wide > left + w) n.x -= wide + 24;  // on the other side of the vessel
+          const end = n.x + wide;
+          if (taken.some(([a, b, y]) => n.x < b && end > a && Math.abs(n.y - y) < 20)) continue;
+          taken.push([n.x, end, n.y]); write(n.text, n.x, n.y, n.chosen ? COLOR.other : COLOR.faint);
+        }
+        vessel(cx, cy, value('hdg') ?? value('cog'), value('cog'), value('sog'), COLOR.accent, 11);
+      }
+      ctx.restore();
+      fit(tr('videoChart', { range: reach, minutes: VECTOR }), left, top + h + CAPTION / 2, w, 22, COLOR.soft);
+    }
+    let last = '';
+    async function at(/** @type {number} */ x) {
+      const t = T0 + ofs() + x, ms = Math.round(t * 1000);
+      let changed = false;
+      for (const u of units) {
+        const frame = u.unit.frames[lastAtOrBefore(u.unit.frames, ms, field)] || null;
+        if (frame === u.frame) continue;
+        u.bitmap?.close(); u.bitmap = null; u.frame = frame; changed = true;
+        if (frame) try { u.bitmap = await createImageBitmap(await radar.blob(frame)); } catch { /* the caption says that it cannot be read */ }
+      }
+      const now = linesAt(lines, x), items = shipItems(t), clock = fmtClock(t).slice(0, 8);
+      const key = [clock, now.map(l => l.from + '|' + (l.to > x)).join(), items.map(i => i[2]).join('|')].join('~');
+      if (key === last && !changed) return;
+      last = key; ctx.textBaseline = 'middle';
+      ctx.fillStyle = COLOR.back; ctx.fillRect(0, 0, WIDTH, HEIGHT);
+      ctx.fillStyle = COLOR.panel; ctx.fillRect(0, 0, WIDTH, HEAD);
+      font(46, true, MONO); write(clock, PAD, HEAD / 2 + 2, COLOR.text);
+      const after = PAD + ctx.measureText(clock).width + 22;
+      font(26); write(fmtDT(ms).slice(0, 10) + '　' + VDRReport.zoneName(tz() / 3600), after, HEAD / 2 + 3, COLOR.soft);
+      ctx.textAlign = 'right'; fit(NAME, WIDTH - PAD, HEAD / 2 + 2, 900, 28, COLOR.text); ctx.textAlign = 'left';
+      units.forEach((/** @type {any} */ u, /** @type {number} */ i) => {
+        const p = places[i], room = p.h - CAPTION, picture = u.bitmap, named = u.unit.frames.find((/** @type {any} */ f) => !f.placeholder) || u.unit.frames[0], f = u.frame;
+        const scale = picture ? Math.min((p.w - 10) / picture.width, room / picture.height) : 0, w = picture ? picture.width * scale : p.w - 10, h = picture ? picture.height * scale : room;
+        const left = area.x + p.x + (p.w - 10 - w) / 2, top = area.y + p.y;
+        if (picture) { ctx.imageSmoothingQuality = 'high'; ctx.drawImage(picture, left, top, w, h); } else { ctx.fillStyle = COLOR.panel; ctx.fillRect(left, top, w, h); }
+        const stamp = !f ? tr('radar.none') : (picture ? '' : tr('videoPicture') + '　') + fmtDT(f.placeholder || f.noTime ? f.recv : f.time).slice(11, 19);
+        fit(screenLabel(named) + '　' + stamp, left, top + h + CAPTION / 2, w, 22, COLOR.soft);
+      });
+      drawPlot(t);
+      // The ship's state: beside the pictures, or in three columns where there are none.
+      const columns = beside ? 1 : 3, width = beside ? SIDE : (area.w - 2 * PAD) / 3, first = beside ? WIDTH - PAD - SIDE : PAD, step = Math.min(88, area.h / Math.ceil(items.length / columns));
+      items.forEach(([, label, value], i) => {
+        const left = first + (i % columns) * (width + PAD), top = area.y + Math.floor(i / columns) * step;
+        fit(label, left, top + 14, width, 20, COLOR.faint);
+        // A long value, such as an order with its answer, takes two smaller rows.
+        font(21, true);
+        const measure = (/** @type {string} */ s) => ctx.measureText(s).width, long = measure(value) > width;
+        if (long) twoRows(value, width, measure).forEach((row, k) => fit(row, left, top + 38 + 25 * k, width, 21, COLOR.text, true)); else fit(value, left, top + 46, width, 30, COLOR.text, true);
+      });
+      if (band) {
+        const top = HEIGHT - FOOT - band; ctx.fillStyle = COLOR.panel; ctx.fillRect(0, top, WIDTH, band);
+        font(32, true);
+        /** Newest at the bottom; a line that does not fit goes over two rows, the oldest are left out. @type {[string, string, string, boolean][]} */
+        const rows = now.flatMap(l => {
+          const head = fmtClock(T0 + ofs() + l.from).slice(0, 8), wide = WIDTH - 2 * PAD - words;
+          return VDRRadarView.wrapText(l.text, wide, s => ctx.measureText(s).width).map((s, i) => /** @type {[string, string, string, boolean]} */ ([i ? '' : head, i ? '' : l.who, s, l.to > x]));
+        }).slice(-LINES);
+        rows.forEach(([head, who, said, speaking], i) => {
+          const y = top + band - 18 - (rows.length - i - .5) * 50;
+          font(24, false, MONO); write(head, PAD, y, COLOR.faint);
+          fit(who, PAD + 140, y, 240, 28, speaking ? COLOR.accent : COLOR.faint, true);
+          font(32, true); write(said, PAD + words, y, speaking ? COLOR.text : COLOR.soft);
+        });
+      }
+      fit(tr('videoSound', { channels: heard.map(ch => chLabel(ch)).join('＋') }), PAD, HEIGHT - FOOT / 2, WIDTH - 600, 19, COLOR.faint);
+      ctx.textAlign = 'right'; fit(VDRI18n.t('app.title') + ' v' + BUILD_INFO.version, WIDTH - PAD, HEIGHT - FOOT / 2, 500, 19, COLOR.faint); ctx.textAlign = 'left';
+    }
+    return { at, close: () => { for (const u of units) u.bitmap?.close(); } };
+  }
+
+  async function run() {
+    const a = parseDT($('exportStart').value), b = parseDT($('exportEnd').value), cancel = $('exportCancel');
+    const from = a == null ? NaN : (a - ofs() * 1000 - W0) / 1000, to = b == null ? NaN : (b - ofs() * 1000 - W0) / 1000;
+    let stopped = false, started = false;
+    try {
+      if (typeof VideoEncoder === 'undefined' || typeof AudioEncoder === 'undefined') throw uiError('videoUnsupported');
+      if (!cancel.hidden) throw uiError('exportBusy');
+      if (!(from >= -1 && to <= DUR + 1 && to > from)) throw uiError('videoRange');
+      if (to - from > LONGEST) throw uiError('videoLimit', { minutes: LONGEST / 60 });
+      const start = Math.max(0, from), end = Math.min(DUR, to);
+      au.pause(); started = true; cancel.hidden = false; buttons.forEach(b => { b.disabled = true; });
+      cancel.onclick = () => { stopped = true; cancel.disabled = true; text('exportstatus', 'exportCancelling'); };
+      text('exportstatus', 'videoProgress', { percent: 0 });
+      const blob = await make(start, end, () => { if (stopped) throw uiError('exportCancelled'); });
+      const stamp = (/** @type {number} */ x) => fmtDT(Math.round((T0 + ofs() + x) * 1000)).slice(0, 19).replace(/[-:]/g, '').replace(' ', '-');
+      downloadArchive(NAME + '_' + stamp(start) + '-' + stamp(end).slice(9) + '.mp4', blob);
+      text('exportstatus', 'videoReady', { megabytes: (blob.size / 1e6).toFixed(1) });
+    } catch (/** @type {any} */ e) {
+      if (e.uiKey === 'exportCancelled') text('exportstatus', 'exportCancelled');
+      else html('exportstatus', () => esc(tr('exportFailed', { message: errorText(e) })));
+    } finally {
+      if (started) { cancel.hidden = true; cancel.disabled = false; cancel.onclick = null; buttons.forEach(b => { b.disabled = false; }); }
+    }
+  }
+  buttons[0].onclick = run;
+  for (const b of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('[data-playhead]'))) b.onclick = () => { $(b.dataset.playhead || '').value = fmtDT(Math.round(tNow() * 1000)); };
+}
+return { create };
+})();

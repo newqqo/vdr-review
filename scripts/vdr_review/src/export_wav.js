@@ -164,7 +164,7 @@ function create(deps) {
     const check = () => { if (cancelled) throw uiError('exportCancelled'); };
     cancel.hidden = false;
     cancel.onclick = () => { cancelled = true; wav?.close(); cancel.disabled = true; text('exportstatus', 'exportCancelling'); };
-    const buttons = [$('exportRange'), $('exportWhole'), $('exWav'), $('exBundle'), $('packNow')];
+    const buttons = [$('exportRange'), $('exportWhole'), $('exWav'), $('exBundle'), $('packNow'), $('exportVideo')];
     buttons.forEach(b => { b.disabled = true; });
     try {
       // A long export may outlive a change to the displayed clock or the AIS selection.

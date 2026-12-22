@@ -866,6 +866,14 @@ const rows=[
  ['exportCancelling','正在取消匯出…','Canceling export…','書き出しをキャンセルしています…','正在取消导出…'],
  ['exportPacking','封裝 WAV 與轉錄時間對照…','Packaging WAV and transcription alignment…','WAVと文字起こし時刻対照を梱包中…','正在打包 WAV 与转录时间对照…'],
  ['exportReady','已送出 ZIP 下載。WAV 可交給任何支援 SRT 的轉錄工具；保留時間對照 JSON，匯入 SRT 時使用。請確認下載完成。','ZIP download started. Use the WAV with any SRT transcription tool; keep the alignment JSON for SRT import. Confirm the download finishes.','ZIPのダウンロードを開始しました。WAVはSRT対応ツールで使用できます。SRT取込用に時刻対照JSONを保管し、完了を確認してください。','已发起 ZIP 下载。WAV 可交给任何支持 SRT 的转录工具；请保留时间对照 JSON 供导入 SRT 使用，并确认下载完成。'],
+ ['videoProgress','製作影片：{percent}%','Making the video: {percent}%','動画を作成中：{percent}%','制作视频：{percent}%'],
+ ['videoReady','影片已下載（{megabytes} MB）','Video downloaded ({megabytes} MB)','動画をダウンロードしました（{megabytes} MB）','视频已下载（{megabytes} MB）'],
+ ['videoUnsupported','這個瀏覽器不能製作影片，請用 Chrome 或 Edge','This browser cannot make videos; use Chrome or Edge','このブラウザーでは動画を作成できません。Chrome または Edge をお使いください','这个浏览器不能制作视频，请用 Chrome 或 Edge'],
+ ['videoRange','起訖須在本次時段內，且結束晚於開始','Start and end have to be within the loaded period, the end after the start','開始と終了は読み込んだ時間帯の中で、終了を開始より後にしてください','起讫须在本次时段内，且结束晚于开始'],
+ ['videoLimit','影片最長 {minutes} 分鐘','A video can be {minutes} minutes at most','動画は最長 {minutes} 分です','视频最长 {minutes} 分钟'],
+ ['videoPicture','畫面無法讀取','screen cannot be read','画面を読み取れません','画面无法读取'],
+ ['videoChart','AIS　半徑 {range} nm　向量 {minutes} 分','AIS  radius {range} nm  vectors {minutes} min','AIS　半径 {range} nm　ベクトル {minutes} 分','AIS　半径 {range} nm　矢量 {minutes} 分'],
+ ['videoSound','聲音：{channels}','Sound: {channels}','音声：{channels}','声音：{channels}'],
  ['exportFailed','匯出失敗：{message}','Export failed: {message}','書出失敗：{message}','导出失败：{message}']
 ];
 for(const [index,locale] of ['zh-TW','en','ja','zh-CN'].entries()){
