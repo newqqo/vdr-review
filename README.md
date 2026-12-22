@@ -23,13 +23,15 @@ This is a personal project. It does not represent any authority or VDR manufactu
 - **Listen**
   - All channels share one timeline: listen to one, switch to another at the same moment, and find speech on the voice-activity waveform.
   - Hear several channels together, each in the left or right ear, with their transcripts in one list in time order; turn on enhanced sound during playback: it filters the audio and lifts the quiet parts.
+  - Skip silence of two seconds or more, or stop after each stretch of speech to write it down.
 - **See**: while playing, the tool shows
   - radar/ECDIS screens;
   - your own ship, AIS targets, buoys and base stations on a map (click a target to compare it with your ship);
   - a table of AIS targets with range, bearing, CPA, TCPA, ship type and destination;
   - the ship's state at that moment: position, heading, course and speed over ground, rudder angle, steering mode, engine telegraph, RPM, wind, depth and active alarms;
   - curves of the rudder angle, telegraph, engine orders and RPM, thrusters, rate of turn and depth for the whole period, on the same time axis as the transcript;
-  - a search for conning moves, such as full astern or 30° of rudder, and for the periods with the most orders and talk.
+  - a search for conning moves, such as full astern or 30° of rudder, for sudden losses of speed, and for the periods with the most orders and talk.
+- **Arrange**: pick a layout for transcribing, conning or an overview, or make your own; put panels in a second window on another screen.
 - **Line up times**: "Events" lists transcript lines, engine telegraph and steering-mode changes, alarms from each device, digital inputs, the VDR event log and your notes in time order.
   - Click a time to jump there;
   - filter by category, search the text and export CSV;
