@@ -177,7 +177,7 @@ function create(deps) {
     // 有的 JRC 機型畫面沒附畫面時間，只能用 VDR 收到時間；JCY-1800／1850 只有存檔時間。說明依實際情況換。
     const noteKey = radarFrames.every((f) => f.legacy) ? 'screen.noteFile' : radarFrames.every((f) => f.noTime) ? 'screen.noteReceived' : 'screen.note';
     // FURUNO 分檔匯出的雷達檔只有 VDR 收到時間，說明與 JRC 無畫面時間的機型相同。
-    html('radarNote', () => esc(radarFrames[0].vendor === 'hldb' ? tr('screen.noteHldb') : radarFrames[0].vendor === 'dm100' ? tr('screen.noteDm100') : radarFrames[0].vendor === 'vee' ? tr('screen.noteVee') : jrc || noteKey === 'screen.noteReceived' ? tr(noteKey) : VDRI18n.t('ui.radarNote')));
+    html('radarNote', () => esc(['hldb', 'dm100'].includes(radarFrames[0].vendor) ? tr('screen.noteSystem') : radarFrames[0].vendor === 'vee' ? tr('screen.noteVee') : jrc || noteKey === 'screen.noteReceived' ? tr(noteKey) : VDRI18n.t('ui.radarNote')));
     for (const member of [...by.keys()].sort()) {
       const frames = by.get(member).sort((a, b) => a.time - b.time || a.recv - b.recv);
       const fig = document.createElement('figure'), cap = document.createElement('figcaption'), img = document.createElement('img'), state = document.createElement('div');

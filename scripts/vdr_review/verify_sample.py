@@ -3,7 +3,8 @@
 Checks that the folder is read as a FURUNO per-stream export with both channels, that the voices are where the
 sample puts them, that the ship state, the three AIS targets (in the list and on the map, #73), both screens, the
 telegraph change and the alarm appear (named on the overview bar and reached with Alt+Page Down, #74), and that no request leaves the page except map tiles. A folder holding two copies of the sample lists
-both, and either can be chosen and switched (#57); folders without a recording say why (#58). With --zip it checks a published ZIP instead of a freshly
+both, and either can be chosen and switched (#57); folders without a recording say why (#58). A copy without AIS targets
+offers to add an AIS file on the map (#131). With --zip it checks a published ZIP instead of a freshly
 generated folder. Synthetic data only.
 """
 from __future__ import annotations
@@ -15,6 +16,7 @@ import sys
 import tempfile
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import sample_export as SAMPLE  # noqa: E402
@@ -226,7 +228,7 @@ def first_visit(browser, html: Path) -> dict:
             assert got == [expected, sign], (zone, got)
             result[zone] = got
             if zone == "Asia/Taipei":
-                assert "資料不會離開這台電腦" in page.locator(".start-tagline").inner_text()
+                assert "資料只在這台電腦處理" in page.locator(".start-tagline").inner_text()
                 link = page.locator("#sampleLink")
                 assert link.get_attribute("href").startswith("https://github.com/newqqo/vdr-review/releases/")
                 assert "需連網" in link.inner_text() and link.get_attribute("rel") == "noopener noreferrer"
@@ -378,6 +380,43 @@ def choose_among_two(browser, html: Path, folder: Path, scratch: Path) -> dict:
     return result
 
 
+def add_ais_on_the_map(browser, html: Path, scratch: Path) -> dict:
+    """A recording without other ships says so on the map and takes an AIS file there, without loading again (#131)."""
+    # The generator keeps the files it made, so it needs an empty store as well as no targets.
+    with mock.patch.multiple(SAMPLE, TARGETS=(), _FILES={}):
+        folder = SAMPLE.write_folder(scratch / "no-ais")
+    assert not any(b"!AIVDM" in file.read_bytes() for file in folder.glob("serial*")), "the folder still has other ships"
+    rows = ["timestamp_utc,mmsi,name,latitude,longitude,sog,cog,heading"]
+    rows += [f"2030-01-01T08:{s // 60:02d}:{s % 60:02d}Z,200000199,SYNTHETIC CSV ONE,{20.507 + s * 2e-5:.5f},{135.508 - s * 2e-5:.5f},9.5,300,301"
+             for s in range(0, SAMPLE.BLOCKS * SAMPLE.BLOCK_S + 1, 10)]
+    good, bad = scratch / "ais.csv", scratch / "not-ais.csv"
+    good.write_text("\n".join(rows) + "\n", encoding="utf-8")
+    bad.write_text("nothing,here\n1,2\n", encoding="utf-8")
+    context, page, evidence = open_page(browser, html, True)
+    result = {"ok": False}
+    try:
+        assert not page.locator("#extraData").evaluate("n => n.open"), "optional data starts folded"
+        page.locator("#fdir").set_input_files(str(folder))
+        finish_load(page)
+        seek(page, SAMPLE.T0 * 1000 + 60_000)
+        note, ships = page.locator("#aisNote"), page.locator("#other option")
+        assert note.is_visible() and "載入時段沒有他船 AIS" in note.inner_text() and ships.count() == 1, note.inner_text()
+        with page.expect_file_chooser() as chooser:
+            note.get_by_role("button", name="加入 AIS 檔").click()
+        chooser.value.set_files(str(bad))
+        page.wait_for_function("document.getElementById('aisNote').innerText.includes('讀不出船位資料')", timeout=20000)
+        page.locator("#fcsv").set_input_files(str(good))
+        page.wait_for_function("document.getElementById('aisNote').hidden", timeout=20000)
+        names = ships.all_text_contents()
+        assert len(names) == 2 and "SYNTHETIC CSV ONE" in names[1] and "GateHouse" in names[1], names
+        page.wait_for_function("document.querySelectorAll('.ais-pin').length === 1", timeout=20000)
+        result.update(ships=names[1:], ok=not evidence["page_errors"])
+        assert_map_only_network(evidence)
+    finally:
+        context.close()
+    return result
+
+
 def explain_no_recording(browser, html: Path, scratch: Path) -> dict:
     """Folders with no recording say what they hold and list the layouts read (#58). Placeholder bytes only."""
     cases = {
@@ -438,10 +477,11 @@ def main() -> int:
                 choice = choose_among_two(browser, args.html, folder, Path(scratch))
                 why = explain_no_recording(browser, args.html, Path(scratch))
                 first = first_visit(browser, args.html)
+                added = add_ais_on_the_map(browser, args.html, Path(scratch))
             finally:
                 browser.close()
-    emit("done", sample=result, choose=choice, why=why, first=first)
-    return 0 if result.get("ok") and choice.get("ok") and why.get("ok") and first.get("ok") else 1
+    emit("done", sample=result, choose=choice, why=why, first=first, added=added)
+    return 0 if result.get("ok") and choice.get("ok") and why.get("ok") and first.get("ok") and added.get("ok") else 1
 
 
 if __name__ == "__main__":

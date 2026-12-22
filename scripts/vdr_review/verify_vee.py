@@ -132,7 +132,7 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         result["charts"] = [len(first), len(second)]
         seek(page, t0 + 20000)
         note = page.locator("#radarNote").text_content()
-        assert "時段開始時間加畫面記錄的 0.1 秒" in note, note[:300]
+        assert "時間是 VDR 系統時間" in note, note[:300]
         page.locator("#streamDetails").evaluate("n => { n.open = true; }")
         streams = page.locator("#streamList").inner_text()
         result["clock"] = [line for line in streams.splitlines() if "UTC" in line][:6]

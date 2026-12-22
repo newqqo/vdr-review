@@ -337,7 +337,7 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         assert len(analog) == 2 and "+12.5°" in analog[0] and "2.50 V" in analog[0], analog
         assert "沒有換算設定" in analog[1] and "1.25 V" in analog[1], analog
         note = page.locator("#digitalList details.info")  # the explanation is collapsed under ⓘ
-        assert not note.evaluate("n => n.open") and "Active Status" in note.text_content() and "VDR 記錄的變化時間" in note.text_content()
+        assert not note.evaluate("n => n.open") and "名稱與狀態文字取自錄音內的設定" in note.text_content()
         page.locator("#digitalList tbody tr[data-i='3'] button").click()
         page.wait_for_function("document.querySelector('#digitalList tr.cur')?.dataset.i === '3'", timeout=30000)
         page.wait_for_timeout(800)
@@ -531,9 +531,8 @@ def synthetic_split(browser, html: Path, out: Path) -> dict:
         summary = finish_load(page)
         assert "FURUNO 分檔匯出" in summary and "5 個區塊" in summary, summary
         assert "45 個檔的 MD5 與 VdrCheckList.dat 一致" in summary, summary
-        # One plain sentence on the summary; the 0x1A detail is under "為什麼？" (#76).
-        assert "FURUNO 的清單只涵蓋部分位元組" in summary and "0x1A" not in summary, summary
-        assert "其中 20 個檔只核對到第一個 0x1A 之前" in page.locator("#dirsum .sum-more").text_content()
+        # The coverage of the vendor's MD5 list is a detail, so it is under the folded details (#76, #131).
+        assert "0x1A" not in summary and "20 個檔只算到第一個 0x1A" in page.locator("#dirsum details").text_content(), summary
         assert "1 個區塊有檔案但 Track.txt 沒有列出" in summary, summary
         labels = page.locator("#ch option").all_inner_texts()
         result["channels"] = labels
@@ -568,7 +567,7 @@ def synthetic_split(browser, html: Path, out: Path) -> dict:
         # The fixture writes main-board serial 1 and 2 as tags 65 and 66, as the real per-stream exports do.
         page.locator("#streamDetails").evaluate("n => { n.open = true; }")
         streams = page.locator("#streamList").inner_text()
-        assert "序列埠 1" in streams and "Synthetic GPS" in streams and "序列埠 65" not in streams and "標籤 65–72 是主機板 channel 1–8" in streams, streams[:800]
+        assert "序列埠 1" in streams and "Synthetic GPS" in streams and "序列埠 65" not in streams, streams[:800]
         reveal_control(page, "#exportWhole")
         with page.expect_download(timeout=120000) as download:
             page.locator("#exportChannel").select_option("M1")

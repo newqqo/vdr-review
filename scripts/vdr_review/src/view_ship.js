@@ -28,7 +28,8 @@ function create(deps) {
     }
     for (const row of shipConning) {
       const x = conningValue(row, ms);
-      items.push([row.key, labels && row.label(), x ? [x.text, x.age].filter(Boolean).join(' ') : '—', x?.report]);
+      const aged = (value) => [value, x.age].filter(Boolean).join(' ');
+      items.push([row.key, labels && row.label(), x ? aged(x.text) : '—', x?.report, x && aged(x.shown ?? x.text)]);
     }
     if (alertSteps.length) {
       const i = lastT(alertSteps, ms), a = i >= 0 ? alertSteps[i] : { n: 0, stale: 0 };
@@ -68,9 +69,9 @@ function create(deps) {
   const height = VDRViewUtil.steadyHeight($('shipNow'));
   window.addEventListener('resize', () => { height.reset(); height.grow(); });
   function shipTick(t) {
-    const h = shipItems(t).map(([key, label, value, report]) => key === 'alerts'
+    const h = shipItems(t).map(([key, label, value, report, shown]) => key === 'alerts'
       ? '<button type="button" class="sn alerts' + (!value.startsWith('0') ? ' on' : '') + '" title="' + esc(tr('now.alertsHint', { minutes: VDR.ALERT_STALE_MS / 60000 })) + '"><span class="k">' + esc(label) + '</span> <b>' + esc(value) + '</b></button>'
-      : '<span class="sn" data-k="' + esc(key) + '" title="' + esc(reportInfo(report, t)) + '"><span class="k">' + esc(label) + '</span> <b>' + esc(value) + '</b></span>').join('');
+      : '<span class="sn" data-k="' + esc(key) + '" title="' + esc(reportInfo(report, t)) + '"><span class="k">' + esc(label) + '</span> <b>' + esc(shown || value) + '</b></span>').join('');
     if (h !== shipLast) { shipLast = h; $('shipNow').innerHTML = h; height.grow(); }
   }
   $('shipNow').onclick = (e) => {
