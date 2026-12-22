@@ -35,7 +35,7 @@ const cases = {
   // Propulsion orders of a ship without a telegraph: astern and stop, one place each; the engine that follows is listed apart.
   demand() {
     const prc = (sec, v, n = 0) => rec(sec, 'd8', `ERPRC,,V,${v.toFixed(1)},R,,V,B,${n}`), both = (s, v) => [prc(s, v, 1), prc(s, v, 2)].flat();
-    const orders = every(prc, [0, 60, 50], [60, 90, 2], [90, 100, -20], [100, 150, -60], [150, 200, 0], [200, 260, 30]);
+    const orders = every(prc, [0, 60, 50], [60, 90, 2], [90, 100, -20], [100, 150, -60], [150, 200, -2], [200, 260, 30]);
     const shaft = every((s, v) => rpm(s, v), [0, 70, 50], [70, 110, 5], [110, 160, -58], [160, 260, 0]);
     const twin = every(both, [0, 60, 50], [60, 90, -40], [90, 120, 0]).flat();
     const bells = [etl(10, 'O', '03', 0), etl(12, 'A', '03', 0)];

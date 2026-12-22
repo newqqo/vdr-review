@@ -47,7 +47,7 @@ def test_propulsion_orders_are_found_without_a_telegraph():
     one = r["one"]
     assert one["keys"] == ["demandAstern", "demandStop", "reverse"]
     assert times(one["astern"]) == [(90, 150)] and one["astern"][0]["peak"] == -60
-    # A few revolutions either side of zero are stop; the engine itself is listed apart from its order.
+    # A few revolutions either side of zero are stop, so an order of -2 rpm ends the astern one; the engine itself is listed apart from its order.
     assert times(one["stop"]) == [(60, 90), (150, 200)] and times(one["reverse"]) == [(110, 160)]
     assert times(r["twin"]["astern"]) == [(60, 90)] and r["twin"]["astern"][0]["who"] == []
     # A period with only astern orders is still astern, unlike a shaft that always turns that way.

@@ -5,8 +5,9 @@
 (function (/** @type {any} */ root) {
   'use strict';
   const TREND = typeof module !== 'undefined' && module.exports ? require('./view_trend.js') : root.VDRTrend;
-  /** A rudder is large from 30 degrees and stays one place until it is back inside 25; a shaft is reversed, a pitch or an order astern, from 10 rpm or %. An order inside 10 is stop. */
-  const LARGE = 30, EASED = 25, REVERSED = 10;
+  /** A rudder is large from 30 degrees and stays one place until it is back inside 25; a shaft is reversed, a pitch or an order astern, from 10 rpm or %.
+   * An order is stop inside 5: some equipment sends an order of a few revolutions, of either sign, while the engine is stopped. */
+  const LARGE = 30, EASED = 25, REVERSED = 10, STOPPED = 5;
   /** An answer up to 2 minutes after an order (or 10 s before it, as inputs differ) belongs to it. Two engines moved within 30 s are one place. */
   const ANSWER = 120000, EARLY = 10000, TOGETHER = 30000;
   /** Busy periods: 5 minutes from 30 s before a first order, at least 3 moves, the 10 busiest that do not overlap.
@@ -101,8 +102,8 @@
     const demands = ordered(lanes);
     if (demands.length) {
       const at = (/** @type {(v: number) => boolean} */ enter, /** @type {(v: number) => boolean} */ stay) => together(demands.map(({ lane, series }) => seen(lane, series, enter, stay)));
-      const stopped = (/** @type {number} */ v) => Math.abs(v) < REVERSED;
-      out.push({ key: 'demandAstern', group: 'demand', hits: at(v => v <= -REVERSED, v => v < 0) }, { key: 'demandStop', group: 'demand', hits: at(stopped, stopped) });
+      out.push({ key: 'demandAstern', group: 'demand', hits: at(v => v <= -REVERSED, v => v <= -STOPPED) },
+        { key: 'demandStop', group: 'demand', hits: at(v => Math.abs(v) < STOPPED, v => Math.abs(v) < REVERSED) });
     }
     if (rudder) {
       const actual = rudder.series.filter(s => !s.order), series = actual.length ? actual : rudder.series;
@@ -196,7 +197,7 @@
     let found = /** @type {Choice[]} */ ([]), periods = /** @type {Period[]} */ ([]), order = /** @type {Period[]} */ ([]), builtFor = '', chosen = '', current = -1, counted = 'moves.count';
     let scan = /** @type {AbortController | null} */ (null), done = 0;
     const step = (/** @type {number} */ level) => { const [code, english] = STEP[level], name = lever(code); return name === english ? name : name + ' ' + english.toUpperCase(); };
-    const label = (/** @type {string} */ key) => key.startsWith('step') ? step(+key.slice(4)) : key === 'demandStop' ? step(0) : tr(key === 'demandAstern' ? 'moves.astern' : 'moves.' + key);
+    const label = (/** @type {string} */ key) => key.startsWith('step') ? step(+key.slice(4)) : tr('moves.' + key);
     const lasting = (/** @type {number} */ ms) => { const s = Math.round(ms / 1000); return s < 60 ? tr('moves.seconds', { seconds: s }) : tr('moves.minutes', { minutes: Math.floor(s / 60), seconds: s % 60 }); };
     const at = (/** @type {number} */ ms) => fmtClock(ms / 1000).slice(0, 8);
 

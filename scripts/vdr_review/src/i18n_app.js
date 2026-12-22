@@ -779,6 +779,8 @@ const rows=[
  ['moves.pick','選一種操船動作…','Choose what to find…','探す操船を選択…','选一种操船动作…'],
  ['moves.option','{label}（{count}）','{label} ({count})','{label}（{count}）','{label}（{count}）'],
  ['moves.astern','任何倒俥','Any astern','後進すべて','任何倒车'],
+ ['moves.demandAstern','推進指令倒俥','Propulsion demand astern','推進指令の後進','推进指令倒车'],
+ ['moves.demandStop','推進指令停俥','Propulsion demand stop','推進指令の停止','推进指令停车'],
  ['moves.stbd','右舵 30° 以上','Starboard rudder 30° or more','右舵 30° 以上','右舵 30° 以上'],
  ['moves.port','左舵 30° 以上','Port rudder 30° or more','左舵 30° 以上','左舵 30° 以上'],
  ['moves.plus','舵角 30° 以上（+）','Rudder 30° or more (+)','舵角 30° 以上（+）','舵角 30° 以上（+）'],
