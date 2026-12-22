@@ -20,16 +20,17 @@ def case(name):
     return json.loads(out.stdout)
 
 
-def filled(cover):
-    """No area outside the workbench or over another; only the 12 px gaps are left."""
-    return cover["outside"] == 0 and cover["more"] == 0 and cover["filled"] > 0.94
+def filled(cover, areas=4):
+    """No area outside the workbench or over another; only the 12 px gaps are left, and more areas have more of them."""
+    return cover["outside"] == 0 and cover["more"] == 0 and cover["filled"] > 0.98 - 0.01 * areas
 
 
 def test_built_in_layouts_have_the_transcript_and_fill_the_workbench():
     r = case("built")
-    assert r["names"] == ["typing", "screens"] and r["max"] == 8 and len(set(r["panels"])) == 13
+    assert r["names"] == ["typing", "screens", "conning", "overview"] and r["max"] == 8 and len(set(r["panels"])) == 13
+    assert r["opens"] == {"conning": "navigation"}
     for layout in r["each"]:
-        assert "text" in layout["leaves"] and layout["checked"] and filled(layout["cover"]), layout
+        assert "text" in layout["leaves"] and layout["checked"] and filled(layout["cover"], len(layout["leaves"])), layout
     # Every panel and layout has a place in the page: a name in the menus and an element.
     html, layout = ((SRC / name).read_text(encoding="utf-8") for name in ("app.html", "layout.js"))
     for name in r["names"]:

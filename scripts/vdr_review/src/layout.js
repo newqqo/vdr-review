@@ -371,7 +371,9 @@ const VDRLayout = (() => {
       return true;
     }
     const shut = () => { menu.open = false; };
-    for (const b of $('layoutNames').children) b.onclick = () => { shut(); before = null; Object.assign(state, { name: b.dataset.layout, full: '' }); arrange(); save(); };
+    /** The tab the chosen layout comes with, unless the user has one open. */
+    const openFirst = () => { const first = VDRAreas.OPENS[state.name]; if (first && !tabs().includes(state.active) && tabs().includes(first)) state.active = first; };
+    for (const b of $('layoutNames').children) b.onclick = () => { shut(); before = null; Object.assign(state, { name: b.dataset.layout, full: '' }); openFirst(); arrange(); save(); };
     $('layoutSave').onclick = () => { shut(); if (keep(tree(), state.lock)) notice('saved'); };
     $('layoutLock').onclick = () => { shut(); state.lock = !state.lock; arrange(); save(); };
     $('layoutExport').onclick = () => { shut(); VDRViewUtil.download('vdr-layout.json', new Blob([VDRAreas.write(tree(), state.lock)], { type: 'application/json' })); };
@@ -464,7 +466,7 @@ const VDRLayout = (() => {
     $('resetLayout').onclick = () => {
       const { name, mine, trees: { [state.name]: changed, ...trees } } = state;
       if (changed) remember(); else before = null;
-      state = { ...usual(), name, mine, trees };
+      state = { ...usual(), name, mine, trees }; openFirst();
       for (const id of ['edcompact', 'editmode', 'mapDraw']) {
         if ($(id).resetDefault) $(id).resetDefault();
         else if ($(id).checked) { $(id).checked = false; $(id).onchange(); }

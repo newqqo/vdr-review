@@ -386,12 +386,14 @@ One row every chosen number of seconds from the start of the range. The first th
 
 ### Layout
 
-The "Layout" menu at the top right switches between three layouts:
+The "Layout" menu at the top right switches between the layouts:
 
 | Layout | Contents |
 | --- | --- |
 | Transcribing | The transcript is largest, with the map and the radar and ECDIS screens on the left |
 | Radar screens | The radar and ECDIS screens are largest, with the transcript on the right |
+| Conning | The map and the conning panel side by side, "Speed & heading" and the other tabs below, and the transcript on the right |
+| Overview | The map, the radar and ECDIS screens, conning, speed and heading, waves, the other tabs and the transcript at once, for screens of 1920×1080 and larger |
 | My layout | Your own arrangement, kept with "Save as my layout" |
 
 Each area has two buttons at its top right:

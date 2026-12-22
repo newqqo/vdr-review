@@ -24,7 +24,7 @@ const S = A.split, simple = S('row', [50, 50], 'map', 'text');
 
 const cases = {
   built() {
-    return { names: Object.keys(A.BUILT), panels: A.PANELS, max: A.MAX,
+    return { names: Object.keys(A.BUILT), opens: A.OPENS, panels: A.PANELS, max: A.MAX,
       each: Object.entries(A.BUILT).map(([name, tree]) => ({ name, leaves: A.leaves(tree), checked: JSON.stringify(A.check(tree)) === JSON.stringify(tree), cover: cover(tree) })) };
   },
   place() {
