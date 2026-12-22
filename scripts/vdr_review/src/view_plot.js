@@ -26,7 +26,7 @@ const distLabel = d => d >= 1000 ? (d % 1000 ? (d / 1000).toFixed(1) : String(d 
  */
 function create(deps) {
   const { $, tr, esc, html, fmtClock, T0, DUR, tz, ofs, tNow, nav, au, noteMarkers, samples, tick, navNear, hAt, S, sourceLabel, editor, conningRows, lever } = deps;
-  const cv = $('cv'), ctx = cv.getContext('2d');
+  const cv = $('cv'), ctx = cv.getContext('2d'), panel = cv.closest('details');
   let dist = null, distFor = null;
   // Drawn at the size it is shown (times the pixel ratio), so the axis labels stay 12 px at any width.
   let Lp = 70, Rp = 2330, TOP = 20, B = 540, px = 1;
@@ -98,7 +98,7 @@ function create(deps) {
     }
   }
   function draw(cur) {
-    if (!cv.getClientRects().length || document.hidden) return;
+    if (panel?.open === false || !cv.getClientRects().length || document.hidden) return;   // a closed panel is not measured either
     const H = samples(), markers = noteMarkers();
     if (H !== distFor) { distFor = H; dist = distanceScale(H); }
     readTrend();
@@ -125,7 +125,7 @@ function create(deps) {
   const repaint = () => { plot = null; draw(tNow()); };
   let typing = 0;
   const transcriptChanged = () => { clearTimeout(typing); typing = setTimeout(() => { cuesFor = null; repaint(); }, 300); };
-  cv.closest('details')?.addEventListener('toggle', () => draw(tNow()));
+  panel?.addEventListener('toggle', () => draw(tNow()));
   if (typeof ResizeObserver === 'function') new ResizeObserver(() => draw(tNow())).observe(cv);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) draw(tNow()); });
   cv.addEventListener('click', (e) => { const b = cv.getBoundingClientRect(); const x = (e.clientX - b.left) / b.width * cv.width; au.currentTime = Math.max(0, Math.min(DUR, (x - Lp) / (Rp - Lp) * DUR)); tick(); });

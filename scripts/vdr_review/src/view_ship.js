@@ -68,11 +68,13 @@ function create(deps) {
   let shipLast = '';
   const height = VDRViewUtil.steadyHeight($('shipNow'));
   window.addEventListener('resize', () => { height.reset(); height.grow(); });
+  // Read after the browser has laid out the page. Reading it at every change of a value would make the browser lay out the page there and then.
+  if (typeof ResizeObserver === 'function') new ResizeObserver(() => height.grow()).observe($('shipNow'));
   function shipTick(t) {
     const h = shipItems(t).map(([key, label, value, report, shown]) => key === 'alerts'
       ? '<button type="button" class="sn alerts' + (!value.startsWith('0') ? ' on' : '') + '" title="' + esc(tr('now.alertsHint', { minutes: VDR.ALERT_STALE_MS / 60000 })) + '"><span class="k">' + esc(label) + '</span> <b>' + esc(value) + '</b></button>'
       : '<span class="sn" data-k="' + esc(key) + '" title="' + esc(reportInfo(report, t)) + '"><span class="k">' + esc(label) + '</span> <b>' + esc(shown || value) + '</b></span>').join('');
-    if (h !== shipLast) { shipLast = h; VDRViewUtil.patch($('shipNow'), h); height.grow(); }
+    if (h !== shipLast) { shipLast = h; VDRViewUtil.patch($('shipNow'), h); }
   }
   $('shipNow').onclick = (e) => {
     if (!e.target.closest('.alerts')) return;
@@ -94,7 +96,7 @@ function create(deps) {
     }
   };
   // After a language change.
-  const refreshLanguage = (t) => { shipLast = ''; height.reset(); shipTick(t); };
+  const refreshLanguage = (t) => { shipLast = ''; height.reset(); shipTick(t); height.grow(); };
   return { tick: shipTick, refreshLanguage, shipState, items: shipItems };
 }
 return { create };

@@ -386,6 +386,7 @@ function create(deps) {
   /** @type {{ ll: number[], h: number | null, faded: boolean, own: number[] | null } | null} */
   let otherShown = null;
   const fmtDistance = (m) => m < 1000 ? Math.round(m) + ' m' : (m / 1000).toFixed(m < 10000 ? 1 : 0) + ' km';
+  let otherSpot = /** @type {any} */ (null);   // the pixel the marker was last put on; its label is measured whenever it is put somewhere
   function drawOther(ms, s, own) {
     const fixedOrModel = s?.[5], at = !fixedOrModel && otherTrack() ? VDRVesselsView.targetAt(otherTrack(), ms) : null;
     const next = fixedOrModel ? { ll: [fixedOrModel[0], fixedOrModel[1]], h: fixedOrModel[2] ?? null, faded: false, own }
@@ -394,14 +395,19 @@ function create(deps) {
     // The vector takes the speed and course last reported, also where the position is interpolated between reports.
     const said = otherShown && !otherShown.faded && otherTrack() ? VDRVesselsView.targetAt(otherTrack(), ms)?.row : null;
     otherVector.setLatLngs(said ? vectorLL(otherShown.ll[0], otherShown.ll[1], said[3], said[4]) : []);
-    if (!otherShown) { if (map.hasLayer(otherMarker)) map.removeLayer(otherMarker); updateOtherHint(); return; }
-    otherMarker.setLatLng(otherShown.ll);
+    if (!otherShown) { if (map.hasLayer(otherMarker)) map.removeLayer(otherMarker); otherSpot = null; updateOtherHint(); return; }
+    const spot = map.latLngToLayerPoint(otherShown.ll);
+    if (!otherSpot || !spot.equals(otherSpot)) { otherSpot = spot; otherMarker.setLatLng(otherShown.ll); }
     const label = names[osel.value] || osel.value;
     if (otherMarker.getTooltip()?.getContent() !== label) otherMarker.setTooltipContent(label);
     if (!map.hasLayer(otherMarker)) otherMarker.addTo(map); else pin(otherMarker.getElement(), otherShown.h, otherShown.faded);
     updateOtherHint();
   }
   let hintKey = '';
+  // Where the map lies in its panel, kept until something there changes size: asking at every step makes the browser lay out the page there and then.
+  let corner = /** @type {{ x: number, y: number } | null} */ (null);
+  const cornerWatch = typeof ResizeObserver === 'function' ? new ResizeObserver(() => { corner = null; }) : null;
+  for (const el of [$('map'), $('map').parentElement]) if (el) cornerWatch?.observe(el);
   function updateOtherHint() {
     const btn = $('otherHint');
     if (!btn) return;
@@ -413,7 +419,9 @@ function create(deps) {
     // Pointing from the map centre to the vessel; the hint sits on the edge it lies beyond, clear of the map controls.
     const cx = size.x / 2, cy = size.y / 2, dx = pt.x - cx, dy = pt.y - cy, angle = Math.atan2(dx, -dy) * 180 / Math.PI;
     const k = Math.min((cx - 70) / Math.max(1e-9, Math.abs(dx)), (cy - 52) / Math.max(1e-9, Math.abs(dy)), 1);
-    const mapEl = $('map'), x = mapEl.offsetLeft + cx + dx * Math.max(0, k), y = mapEl.offsetTop + cy + dy * Math.max(0, k);
+    const mapEl = $('map');
+    if (!corner || !cornerWatch) corner = { x: mapEl.offsetLeft, y: mapEl.offsetTop };
+    const x = corner.x + cx + dx * Math.max(0, k), y = corner.y + cy + dy * Math.max(0, k);
     const key = [name, distance, Math.round(angle / 5), Math.round(x), Math.round(y)].join('|');
     if (key === hintKey && !btn.hidden) return;
     hintKey = key;
@@ -425,6 +433,7 @@ function create(deps) {
     btn.hidden = false;
   }
   map.on('move zoomend resize', updateOtherHint);
+  map.on('zoomend', () => { if (otherShown && map.hasLayer(otherMarker)) otherMarker.setLatLng(otherShown.ll); });   // a pixel before is several now
   // "Go there" from the map status: a seek like any other; the focus moves to the map, as the status then hides.
   $('mapstatus')?.addEventListener('click', e => {
     const b = /** @type {any} */ (e.target).closest?.('[data-jump]');
@@ -456,6 +465,11 @@ function create(deps) {
     if (!own.length) return esc(tr('map.noTrack'));
     if (next == null) return esc(tr('map.missingNow'));
     return esc(tr('map.nextFix', { time: fmtDT(next) })) + ' <button type="button" class="linkbtn" data-jump="' + next + '">' + esc(tr('radar.jumpFirst')) + '</button>';
+  }
+  // Leaflet reports a finished move even when the ship is still on the same pixel, and everything on the map is then placed again.
+  function follow(place) {
+    const at = map.latLngToContainerPoint(place), size = map.getSize();
+    if (Math.trunc(at.x - size.x / 2) || Math.trunc(at.y - size.y / 2)) map.panTo(place, { animate: false });
   }
   function drawMap(t) {
     const s = hAt(t), p = DSP.interp(own, t * 1000, 10000), od = dims('o'), td = dims('t'), box = $('map'), status = $('mapstatus');
@@ -499,7 +513,7 @@ function create(deps) {
       }
       trail.setLatLngs(DSP.trackLines(tr));
     }
-    if ($('follow').checked) map.panTo([p[0], p[1]], { animate: false });
+    if ($('follow').checked) follow([p[0], p[1]]);
     drawOther(t * 1000, s, [p[0], p[1]]);
     return s;
   }

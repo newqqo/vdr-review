@@ -175,6 +175,8 @@
     return text;
   }
 
+  /** A busy port has hundreds of rows. Every second all are put in order but only those in sight are written; the rest follow this much later, or as soon as the table is scrolled. */
+  const REST_MS = 5000;
   /** The columns now, and for the whole period. */
   const COLUMNS = { now: ['name', 'mmsi', 'range', 'bearing', 'cpa', 'tcpa', 'sog', 'cog', 'type', 'callsign', 'destination', 'imo', 'age'],
     period: ['name', 'mmsi', 'hull', 'range', 'at', 'bearing', 'sog', 'cog', 'type', 'callsign'] };
@@ -187,10 +189,20 @@
     const V = root.VDRVesselsView, { lastT } = root.VDRViewUtil;
     const panel = $('targetDetails'), box = $('targetList'), limits = { ...LIMITS };
     let mode = /** @type {'now' | 'period'} */ ('now'), from = /** @type {any[]} */ ([]), all = /** @type {string[]} */ ([]), last = '', built = false;
+    let settled = '', rest = 0;   // what the whole table was last drawn for; the timer that brings the rows out of sight up to date
     const sort = { now: { key: 'range', down: false }, period: { key: 'hull', down: false } };
     // The whole period is worked out once, when it is first looked at.
     let passes = { key: '', tracks: /** @type {any} */ (null), rows: /** @type {any[]} */ ([]) };
     const lines = /** @type {Map<string, HTMLTableRowElement>} */ (new Map());
+    // Rows out of sight are not laid out (content-visibility), so the columns get their widths from here: the widest text so far. Digits are equally wide.
+    const pen = document.createElement('canvas').getContext?.('2d'), textWidths = /** @type {Map<string, number>} */ (new Map());
+    let wide = /** @type {number[]} */ ([]), shownWidths = '';
+    const widthOf = (/** @type {string} */ text) => {
+      const like = text.replace(/\d/g, '0');
+      let w = textWidths.get(like);
+      if (w === undefined) textWidths.set(like, w = pen ? Math.ceil(pen.measureText(like).width) : 8 * like.length);
+      return w;
+    };
     try {
       const kept = JSON.parse(localStorage.getItem(LIMIT_KEY) || 'null');
       for (const k of /** @type {('cpa' | 'tcpa')[]} */ (['cpa', 'tcpa'])) if (kept?.[k] > 0 && kept[k] <= 99) limits[k] = kept[k];
@@ -236,11 +248,13 @@
     const cell = /** @type {Record<string, (r: any) => string>} */ ({ hull: r => num(r.hull, 0), at: r => fmtClock(r.at / 1000).slice(0, 8), name: r => r.name || tr('unknownVessel'), mmsi: r => r.mmsi, range: r => miles(r.range), bearing: r => deg(r.bearing), cpa: r => miles(r.cpa), tcpa: r => clock(r.tcpa),
       sog: r => num(r.sog), cog: r => deg(r.cog), type: r => r.type || '—', callsign: r => r.callsign || '—', destination: r => r.destination || '—', imo: r => r.imo || '—', age: r => Math.round(r.age) + ' s' });
     function build() {
-      built = true; lines.clear(); last = '';
+      built = true; lines.clear(); last = ''; settled = ''; shownWidths = ''; textWidths.clear();
+      if (pen) pen.font = '700 13px ' + getComputedStyle(box).fontFamily;
+      wide = COLUMNS[mode].map(k => widthOf(tr('targets.col.' + k)) + 14);   // and the arrow of the sorted column
       const input = (/** @type {'cpa' | 'tcpa'} */ k, /** @type {number} */ step) => '<input type="number" id="limit_' + k + '" min="' + step + '" max="99" step="' + step + '" value="' + limits[k] + '" aria-label="' + esc(tr('targets.limit.' + k)) + '">';
       const choice = (/** @type {'now' | 'period'} */ m) => '<button type="button" data-mode="' + m + '" aria-pressed="' + (m === mode) + '">' + esc(tr('targets.' + m)) + '</button>';
       box.innerHTML = '<div class="targets-bar"><span class="seg">' + choice('now') + choice('period') + '</span>' + (mode === 'period' ? '' : '<span class="sw close"></span><label>CPA ≤ ' + input('cpa', 0.1) + ' NM</label><label>TCPA ≤ ' + input('tcpa', 1) + ' ' + esc(tr('targets.minutes')) + '</label>') + '<span class="note" id="targetNote" role="status"></span></div>'
-        + '<div class="targets-scroll"><table class="targets"><thead><tr>' + COLUMNS[mode].map(k => '<th scope="col" data-k="' + k + '"><button type="button">' + esc(tr('targets.col.' + k)) + '</button></th>').join('') + '</tr></thead><tbody></tbody></table></div>';
+        + '<div class="targets-scroll"><table class="targets" role="table"><thead role="rowgroup"><tr role="row">' + COLUMNS[mode].map(k => '<th scope="col" role="columnheader" data-k="' + k + '"><button type="button">' + esc(tr('targets.col.' + k)) + '</button></th>').join('') + '</tr></thead><tbody role="rowgroup"></tbody></table></div>';
       for (const b of box.querySelectorAll('[data-mode]')) b.onclick = () => {
         mode = b.dataset.mode; build(); draw(tNow());
         box.querySelector('[data-mode="' + mode + '"]').focus({ preventScroll: true });
@@ -255,26 +269,40 @@
         const key = th.dataset.k; sort[mode] = { key, down: sort[mode].key === key && !sort[mode].down }; draw(tNow());
       };
     }
-    function draw(/** @type {number} */ t) {
-      const by = sort[mode], columns = COLUMNS[mode], list = sorted(mode === 'now' ? rows(t) : periodRows(), by.key, by.down), body = box.querySelector('tbody'), page = box.ownerDocument, focus = page.activeElement, seen = new Set();
+    /** The rows in sight, with a few on either side: first and last. @param {any} body @returns {[number, number]} */
+    function inSight(body) {
+      const pane = body.closest('.tool-scroll').getBoundingClientRect(), table = body.getBoundingClientRect(), height = table.height / body.rows.length;
+      return [Math.max(0, Math.floor((pane.top - table.top) / height) - 3), Math.ceil((pane.bottom - table.top) / height) + 3];
+    }
+    /** Everything, or only the rows in sight. */
+    function draw(/** @type {number} */ t, whole = true) {
+      const by = sort[mode], columns = COLUMNS[mode], list = sorted(mode === 'now' ? rows(t) : periodRows(), by.key, by.down), body = box.querySelector('tbody'), page = box.ownerDocument, focus = page.activeElement, seen = new Set(list.map(r => r.mmsi));
+      for (const [mmsi, line] of lines) if (!seen.has(mmsi)) { line.remove(); lines.delete(mmsi); }
+      const [first, end] = whole || !lines.size ? [0, Infinity] : inSight(body);
+      if (!first && end >= list.length) { clearTimeout(rest); rest = 0; }
+      else rest ||= Number(setTimeout(() => { rest = 0; if (built && panel.open) draw(tNow()); }, REST_MS));
       for (const th of box.querySelectorAll('th')) { if (th.dataset.k === by.key) th.setAttribute('aria-sort', by.down ? 'descending' : 'ascending'); else th.removeAttribute('aria-sort'); }
+      let place = body.firstChild;
       list.forEach((r, i) => {
-        seen.add(r.mmsi);
         let line = lines.get(r.mmsi);
+        const write = !line || i >= first && i < end;
         if (!line) {
-          line = document.createElement('tr'); line.dataset.mmsi = r.mmsi;
-          line.innerHTML = columns.map(k => k === 'name' ? '<td><button type="button" class="linkbtn"></button></td>' : '<td></td>').join('');
+          line = document.createElement('tr'); line.dataset.mmsi = r.mmsi; line.setAttribute('role', 'row');
+          line.innerHTML = columns.map(k => '<td role="cell">' + (k === 'name' ? '<button type="button" class="linkbtn"></button>' : '') + '</td>').join('');
           line.onclick = () => { chooseOther(r.mmsi); if (mode === 'period') seekReport(+line.dataset.at); draw(tNow()); };
           lines.set(r.mmsi, line);
         }
+        if (place === line || place?.nextSibling === line) place = line.nextSibling;   // the row passed over is put in its place when its turn comes
+        else body.insertBefore(line, place);
+        if (!write) return;
         if (mode === 'period') { line.dataset.at = r.at; line.title = fmtDT(r.at); }
-        columns.forEach((k, c) => { const at = /** @type {any} */ (line).cells[c], text = cell[k](r), node = k === 'name' ? at.firstChild : at; if (node.textContent !== text) node.textContent = text; });
+        columns.forEach((k, c) => { const at = /** @type {any} */ (line).cells[c], text = cell[k](r), node = k === 'name' ? at.firstChild : at; if (node.textContent !== text) { node.textContent = text; wide[c] = Math.max(wide[c], widthOf(text)); } });
         const chosen = osel.value === r.mmsi, button = /** @type {any} */ (line).cells[0].firstChild;
         line.className = [mode === 'now' && close(r, limits) && 'close', r.faded && 'stale', chosen && 'chosen'].filter(Boolean).join(' ');
         button.setAttribute('aria-pressed', String(chosen)); button.title = tr(mode === 'now' ? 'targets.choose' : 'targets.go');
-        if (body.children[i] !== line) body.insertBefore(line, body.children[i] || null);
       });
-      for (const [mmsi, line] of lines) if (!seen.has(mmsi)) { line.remove(); lines.delete(mmsi); }
+      const widths = wide.map(w => w + 16 + 'px').join(' ');
+      if (widths !== shownWidths) { shownWidths = widths; box.querySelector('table').style.setProperty('--cols', widths); }
       // Moving a row in the table takes the focus away from its button.
       if (focus && focus !== page.activeElement && body.contains(focus)) /** @type {HTMLElement} */ (focus).focus({ preventScroll: true });
       const note = !list.length ? tr(mode === 'now' ? 'targets.none' : 'targets.nonePeriod') : list[0].range == null ? tr('targets.noOwn') : tr('targets.count', { count: list.length });
@@ -288,9 +316,10 @@
       }
       if (panel.hidden || !panel.open) return;
       if (!built) build();
-      const key = (mode === 'now' ? Math.floor(t) : [period(), tz()].join('|')) + '|' + osel.value + '|' + $('aisSource').value;
-      if (key !== last) { last = key; draw(t); }
+      const about = [mode, osel.value, $('aisSource').value].join('|'), key = (mode === 'now' ? Math.floor(t) : [period(), tz()].join('|')) + '|' + about;
+      if (key !== last) { last = key; draw(t, mode === 'period' || about !== settled); settled = about; }
     }
+    box.closest?.('.tool-scroll')?.addEventListener('scroll', () => { if (rest) draw(tNow()); }, { passive: true });
     panel.ontoggle = () => { last = ''; tick(tNow()); };
     // After a language change.
     const refreshLanguage = (/** @type {number} */ t) => { built = false; tick(t); };

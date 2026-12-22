@@ -31,10 +31,11 @@ jobs:
           node-version: "22"
           package-manager-cache: false
 
-      - name: Install FFmpeg, the codec reference
+      # The same packages as before a release: with other fonts the page wraps in other places (#230).
+      - name: Install FFmpeg, the codec reference, and fonts
         uses: ./.github/actions/packages
         with:
-          packages: ffmpeg
+          packages: ffmpeg fonts-noto-cjk
 
       - name: Install minimal test dependencies
         run: |

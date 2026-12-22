@@ -91,6 +91,7 @@ module.exports=async function workbench({app,html,epoch,series,digest,stamp,now,
     for(const k of ['on','panTo','setView','bindTooltip','unbindTooltip','setTooltipContent','addBaseLayer','addOverlay','invalidateSize','remove'])o[k]=()=>o;
     // An unlaid-out map: the off-screen hint for the chosen vessel stays hidden, and labels start empty (#73).
     o.getSize=()=>({x:0,y:0});o.getTooltip=()=>null;
+    o.latLngToContainerPoint=o.latLngToLayerPoint=()=>({x:0,y:0,equals:()=>false});
     o.createPane=()=>({style:{}});
     return o;
   }
