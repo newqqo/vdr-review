@@ -968,6 +968,39 @@ function coreError(key, params = {}) {
     return { kept, first: ranked[0].id };
   }
 
+  /**
+   * How far the positions of the other devices lie from those of the device in use, in metres. Each is compared with
+   * the device in use at its own receive time, between two of its positions at most 10 s apart.
+   * @param {{ t: number, lat: number, lon: number, port: any, tag: string }[]} fixes @param {number[]} from Device of each fix.
+   * @param {number} main Device in use.
+   * @returns {{ port: any, tag: string, main: { port: any, tag: string }, n: number, median: number, high: number, max: number, at: number }[]}
+   */
+  function positionChecks(fixes, from, main) {
+    const byDevice = new Map();
+    fixes.forEach((f, i) => { const list = byDevice.get(from[i]); if (list) list.push(f); else byDevice.set(from[i], [f]); });
+    for (const list of byDevice.values()) list.sort((a, b) => a.t - b.t);
+    const own = byDevice.get(main), out = [];
+    for (const [id, list] of byDevice) {
+      if (id === main) continue;
+      const found = [];
+      let k = 0, at = 0, max = -1;
+      for (const f of list) {
+        while (k < own.length && own[k].t <= f.t) k++;
+        const a = own[k - 1], b = own[k];
+        if (!a || !(b || a.t === f.t) || b && b.t - a.t > 10000) continue;
+        const q = b ? (f.t - a.t) / (b.t - a.t) : 0, turn = (/** @type {number} */ d) => d - 360 * Math.round(d / 360);
+        const lat = b ? a.lat + (b.lat - a.lat) * q : a.lat, lon = b ? a.lon + turn(b.lon - a.lon) * q : a.lon;
+        const metres = Math.hypot(f.lat - lat, turn(f.lon - lon) * Math.cos(lat * Math.PI / 180)) * 60 * 1852;
+        found.push(metres);
+        if (metres > max) { max = metres; at = f.t; }
+      }
+      if (!found.length) continue;
+      const sorted = Float64Array.from(found).sort(), part = (/** @type {number} */ p) => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))];
+      out.push({ port: list[0].port, tag: list[0].tag, main: { port: own[0].port, tag: own[0].tag }, n: sorted.length, median: part(.5), high: part(.95), max, at });
+    }
+    return out;
+  }
+
   // 逐秒航行資料：{utc（秒）, lat, lon, sog, cog, hdg, stw}；同秒多筆取最後一筆（畫圖與航跡用）。
   // points：艏向、對地航向、對地與對水速度的每一筆原值與收到時間（依時間排序），給「播放位置當下」的數字用（見 navAt）。
   // Standalone parsers are synchronous. The page can instead advance the
@@ -1032,7 +1065,7 @@ function coreError(key, params = {}) {
       }
     }
     const points = {};
-    let fixes = [], otherHeadings = [];
+    let fixes = [], otherHeadings = [], positions = [];
     for (const [key, [ts, vs, reports, from]] of Object.entries(raw)) {
       yield;
       const { kept, first } = oneDevice(ts, from, devices, NAV_PREFER[key]), used = kept && kept.length < ts.length ? new Uint8Array(ts.length) : null;
@@ -1043,7 +1076,11 @@ function coreError(key, params = {}) {
         const o = get(ts[i]);
         if (key === 'position') { o.lat = vs[i].lat; o.lon = vs[i].lon; } else o[key] = vs[i];
       }
-      if (key === 'position') { fixes = kept ? kept.map(i => vs[i]) : vs; continue; }
+      if (key === 'position') {
+        fixes = kept ? kept.map(i => vs[i]) : vs;
+        if (used) positions = positionChecks(vs, from, first);
+        continue;
+      }
       points[key] = kept ? { t: Float64Array.from(kept, i => ts[i]), v: Float64Array.from(kept, i => vs[i]), reports: kept.map(i => reports[i]) }
         : { t: new Float64Array(ts), v: new Float64Array(vs), reports };
       // 沒被採用的艏向另外列在「操船」，兩台羅經的差別看得到。
@@ -1051,7 +1088,7 @@ function coreError(key, params = {}) {
         .filter((_, i) => from[i] !== first).sort((a, b) => a.t - b.t);
     }
     const series = [...by.values()].sort((a, b) => a.utc - b.utc);
-    return { series, zdaOffsets: zda, points, fixes, otherHeadings };
+    return { series, zdaOffsets: zda, points, fixes, otherHeadings, positions };
   }
 
   // Evidence queries only use reports already received at the requested instant.

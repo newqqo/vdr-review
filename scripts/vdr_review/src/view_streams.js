@@ -5,13 +5,22 @@ const VDRStreamsView = (() => {
 'use strict';
 /**
  * Returns renderStreams() and renderDataStatus(), and versionInfo() for the export receipt.
- * @param {VDRViewContext & { sel: any, codecName: (codec: string) => string, fmtDur: (s: number) => string, fmtOffset: (s: number) => string,
+ * @param {VDRViewContext & { nav: any, sel: any, codecName: (codec: string) => string, fmtDur: (s: number) => string, fmtOffset: (s: number) => string,
  *   clockRest: (u: any, s: number) => number, CLOCK_WARN_S: number, named: (name: string) => string, inputConf: (port: any) => any,
  *   screenFrameInfo: Map<string, { first: any, count: number }>, isOldEvent: (e: any) => boolean, checkSummary: (c: any) => string, checkItem: (i: any) => string }} deps
  */
 function create(deps) {
-  const { $, tr, esc, html, errorText, infoNote, fmtDT, fmtClock, sourceLabel, screenLabel, confText, chLabel, S, CHS, T0, ofs, reveal,
+  const { $, tr, esc, html, errorText, infoNote, fmtDT, fmtClock, sourceLabel, screenLabel, confText, chLabel, S, CHS, T0, ofs, reveal, nav, seekReport, reviewStart, reviewEnd,
     sel, codecName, fmtDur, fmtOffset, clockRest, CLOCK_WARN_S, named, inputConf, screenFrameInfo, isOldEvent, checkSummary, checkItem } = deps;
+  // Positions of the other devices against the one in use; the time of the greatest difference is a jump.
+  const positionLines = () => {
+    if (!nav.positions?.length) return '';
+    const name = (/** @type {any} */ d) => sourceLabel(d.port) + ' ' + d.tag, m = (/** @type {number} */ v) => v.toFixed(v < 9.95 ? 1 : 0);
+    return '<h3>' + esc(tr('streams.positions')) + '</h3><ul>' + nav.positions.map((/** @type {any} */ p) => '<li>'
+      + esc(tr('streams.positionLine', { other: name(p), main: name(p.main), median: m(p.median), high: m(p.high), max: m(p.max), count: p.n })) + ' '
+      + (p.at >= reviewStart() && p.at < reviewEnd() ? '<button type="button" class="etime" data-jump="' + p.at + '">' + esc(fmtDT(p.at).slice(11, 19)) + '</button>' : esc(fmtDT(p.at).slice(0, 19))) + '</li>').join('') + '</ul>';
+  };
+  $('streamList').onclick = (/** @type {any} */ e) => { const b = e.target.closest('[data-jump]'); if (b) seekReport(+b.dataset.jump); };
   // ---- VDR 機型與軟體版本：JCY-1900 設定檔的各單元軟體日期、JRC 設備自己送出的 $PJRCL 版本句（序號不取）、FURUNO 第一個區塊的版本檔。
   const versionLines = () => {
     const conf = S.streams?.config, out = [];
@@ -117,6 +126,7 @@ function create(deps) {
       return ''
         + '<h3>' + esc(tr('streams.audio', { count: Object.keys(CHS).length })) + '</h3><p>' + Object.keys(CHS).map(k => esc(chLabel(k, CHS[k].rate, true))).join('、') + '</p>'
         + '<h3>' + esc(tr('streams.nmea')) + '</h3>' + (rows.length ? '<table class="streams"><thead><tr><th>' + [tr('streams.col.source'), tr('streams.col.config'), tr('streams.col.sentences'), tr('streams.col.time'), tr('streams.col.use')].map(esc).join('</th><th>') + '</th></tr></thead><tbody>' + rows.join('') + '</tbody></table>' + datumWarn : '<p class="note">' + esc(tr('streams.noNmea')) + '</p>')
+        + positionLines()
         + (st.aisCoverage?.raw ? '<details><summary>' + esc(tr('streams.aisRaw', st.aisCoverage)) + '</summary><p>'
           + esc(Object.entries(st.aisCoverage.rawTypes).map(([type, n]) => type + ' × ' + n).join(' · ')) + '</p></details>' : '')
         + (!fu && st.configError ? '<p class="warn">' + esc(tr('streams.configError', { message: errorText(st.configError) })) + '</p>' : !fu && S.jrcConfig ? '<p class="note">' + esc(tr('streams.jrcConfig', { path: S.jrcConfig.path })) + '</p>' : '')

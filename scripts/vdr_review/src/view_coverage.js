@@ -91,7 +91,11 @@
       if (gap) au.currentTime = +(gap.dataset.t || 0);
       else if (bar) { const r = bar.getBoundingClientRect(); au.currentTime = DUR * Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)); }
     };
-    render();
+    // The playback position, on every row. Drawn by the style sheet from one value, so playing redraws nothing.
+    let shown = '';
+    const mark = () => { const now = left(au.currentTime * 1000); if (now !== shown) { shown = now; $('coverage').style.setProperty('--at', now); } };
+    for (const event of ['timeupdate', 'seeking']) au.addEventListener(event, mark);
+    render(); mark();
     return { render };
   }
 

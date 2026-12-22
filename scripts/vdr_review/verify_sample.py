@@ -597,6 +597,9 @@ def check_coverage(page) -> list:
     page.wait_for_function("!__vdrReview.player.seeking")
     middle = page.evaluate("[__vdrReview.player.currentTime, +document.getElementById('seek').max]")
     assert abs(middle[0] - middle[1] / 2) < 2, middle
+    # The playback position is a line on every row, where the click was (#221).
+    line = "getComputedStyle(document.querySelector('#coverage .cov-bar'), '::after').left"
+    page.wait_for_function(f"w => Math.abs(parseFloat({line}) - w / 2) < 3", arg=bar["width"])
     page.locator("#uiLanguage").select_option("en")
     assert rows.nth(2).locator(".cov-name").inner_text() == "Position"
     page.locator("#uiLanguage").select_option("zh-TW")

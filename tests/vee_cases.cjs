@@ -185,15 +185,22 @@ const cases = {
         return i18n.t('appui.' + key, values);
       };
       const nodes = {tcgps:{},streamList:{}};
-      const panel = view.create({S:state, CHS:{}, $:id => nodes[id], html:(id,fn) => {nodes[id].html = fn();},
+      // Two more receivers: the greatest difference of one lies in the loaded time (a jump), that of the other before it.
+      const check = {main:{port:'c1',tag:'GPGGA'}, n:59, median:4.26, high:12.4, max:92.6}, sought = [];
+      const nav = {positions:[{...check, port:'c2', tag:'GPRMC', at:1893484830500}, {...check, port:'c3', tag:'GNGNS', at:-5}]};
+      const panel = view.create({nav, reviewStart:() => 0, reviewEnd:() => 1e15, seekReport:t => sought.push(t), S:state, CHS:{}, $:id => nodes[id], html:(id,fn) => {nodes[id].html = fn();},
         tr, esc, sourceLabel:String, confText:c => c.name, fmtDT:String, infoNote:esc,
         fmtOffset:String, clockRest:(_, v) => v, CLOCK_WARN_S:1, screenFrameInfo:new Map()});
       panel.renderStreams();
       const markup = nodes.streamList.html;
       for (const key of ['veeDirectory','veeTable','streams.veeDiagnostics','streams.veeDisplays','streams.veeConfig',
                          'streams.veeExplorer','streams.veePolicy','streams.veeWind','streams.veeExtra','streams.veeCoverageLine',
-                         'streams.rawOnly','streams.aisRaw','streams.veeVersions'])
+                         'streams.rawOnly','streams.aisRaw','streams.veeVersions','streams.positions','streams.positionLine'])
         assert.ok(keys.has(key), key);
+      assert.match(markup, /c2 GPRMC[^<]*c1 GPGGA[^<]*4\.3 m[^<]*12 m[^<]*59[^<]*93 m <button type="button" class="etime" data-jump="1893484830500">00<\/button><\/li>/);
+      assert.match(markup, /c3 GNGNS[^<]*93 m -5<\/li>/);
+      nodes.streamList.onclick({target:{closest:() => ({dataset:{jump:'1893484830500'}})}});
+      assert.deepEqual(sought, [1893484830500]);
       assert.equal((markup.match(/&lt;Z{3}&gt;/g) || []).length, 5);
       assert.doesNotMatch(markup, /<Z{3}>|x{30}|undefined|\{\w+\}/);
       assert.match(markup, /d201/);
