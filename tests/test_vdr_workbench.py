@@ -1164,22 +1164,22 @@ def test_speed_shortcuts_step_through_the_menu_while_typing_and_survive_a_new_ch
     result = in_workbench(r"""
 (async()=>{
  await settle();
- const r=$('edrate');r.options=['0.5','0.75','1','1.25','1.5','2'].map(v=>({value:v,textContent:v+'×'}));r.selectedIndex=2;r.value='1';
+ const r=$('edrate');r.options=['0.5','0.75','1','1.25','1.5','2','4','8'].map(v=>({value:v,textContent:v+'×'}));r.selectedIndex=2;r.value='1';
  let prevented=0;
  const press=(code,key)=>listeners.keydown({target:composer,key,code,altKey:true,preventDefault(){prevented++;}});
  type('合成');
  const seen=[];
- for(let i=0;i<4;i++){press('Period','.');seen.push(au.playbackRate);}
+ for(let i=0;i<6;i++){press('Period','.');seen.push(au.playbackRate);}
  press('Comma',',');const slower=au.playbackRate;
  // A new chunk reloads the audio element at 1x; the editor puts the chosen speed back.
  au.playbackRate=1;audioEvent('loadedmetadata');
  console.log(JSON.stringify({seen,slower,restored:au.playbackRate,value:r.value,prevented,draft:composer.value,status:$('edsave').textContent}));
 })();
 """)
-    assert result["seen"] == [1.25, 1.5, 2, 2]
-    assert result["slower"] == 1.5 and result["restored"] == 1.5 and result["value"] == "1.5"
-    assert result["prevented"] == 5 and result["draft"] == "合成"
-    assert "1.5×" in result["status"]
+    assert result["seen"] == [1.25, 1.5, 2, 4, 8, 8]
+    assert result["slower"] == 4 and result["restored"] == 4 and result["value"] == "4"
+    assert result["prevented"] == 7 and result["draft"] == "合成"
+    assert "4×" in result["status"]
 
 
 def test_emptied_draft_leaves_no_line_and_no_undo_step():
