@@ -89,6 +89,7 @@ def verify(browser, html: Path, folder: Path) -> dict:
         result["video"] = check_video(page, t0)
         result["search"] = check_event_search(page)
         result["measure"] = check_measure(page)
+        result["steady"] = check_steady(page, t0)
         result["night"] = check_night(page)
         result["layouts"] = check_layouts(page)
         result["second_window"] = check_second_window(page, t0)
@@ -935,6 +936,26 @@ CONTRAST_JS = """() => {
   }
   return { texts, low, page: light(rgba(getComputedStyle(document.body).backgroundColor)) };
 }"""
+
+
+def check_steady(page, t0: int) -> dict:
+    """What is redrawn while playing keeps its elements: a press that spans a change is still a click (#217)."""
+    seek(page, t0 + 20_000)
+    if page.locator("#eventDetails").evaluate("n => n.open"):
+        page.locator("#toolDock [data-tab=event]").click()
+    assert not page.locator("#eventDetails").evaluate("n => n.open")
+    page.evaluate("window.__kept = [...document.querySelectorAll('#shipNow > *')]")
+    before = page.locator("#shipNow").inner_text()
+    page.locator("#shipNow .alerts").hover()
+    page.mouse.down()
+    page.evaluate("t => { __vdrReview.player.currentTime = t; }", 60)
+    page.wait_for_function("b => document.getElementById('shipNow').innerText !== b", arg=before)
+    page.mouse.up()
+    page.wait_for_function("document.getElementById('eventDetails').open")
+    kept = page.evaluate("[__kept.filter(e => e.isConnected).length, __kept.length]")
+    assert kept[0] == kept[1] > 3, kept
+    page.locator("#toolDock [data-tab=event]").click()
+    return {"kept": kept[0]}
 
 
 def check_night(page) -> dict:

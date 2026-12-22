@@ -169,7 +169,9 @@ function create(deps) {
       if (f !== u.shown) showRadar(u, f, i);
       const key = f ? field + '|' + i + '|' + Math.round((ms - f[field]) / 1000) : '-|' + field + '|' + Math.ceil(((firstScreen(u, ms) ?? ms) - ms) / 1000);
       if (key === u.key) continue;
-      u.key = key; html(u.stateId, () => radarStateHTML(u, u.shown, tNow() * 1000));
+      const state = () => radarStateHTML(u, u.shown, tNow() * 1000);
+      u.key = key;
+      if (htmlBindings.has(u.stateId)) VDRViewUtil.patch($(u.stateId), state()); else html(u.stateId, state);
       if (radarOpen === u) showRadarBig();
     }
   }
