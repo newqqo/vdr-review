@@ -52,6 +52,19 @@ def test_telegraphs_shafts_engines_and_pitch_are_not_merged():
     assert series(r["rot"], "rot") == [["conn.row.rot", False, [[1, -12]]]] and r["none"] == [0, 0, 0]
 
 
+def test_depth_hangs_from_the_surface_and_keeps_its_references_apart():
+    r = case("depth")
+    assert r["lanes"] == [{"key": "depth", "title": "conn.of(conn.row.depth|m)", "range": [15, 0], "series": [
+        ["trend.depth.T", False, [[1, 12], [2, 12.1], [20, 8]]], ["trend.depth.K", False, [[3, 5]]]]}]
+    assert r["two"] == ["conn.of(trend.depth.T|in d4)", "conn.of(trend.depth.T|in c1)"]
+    assert r["readout"] == ["conn.of(conn.row.depth|m)　trend.depth.T 12.1 m　trend.depth.K 5.0 m"]
+    # Shallower is higher; the line breaks between 2 s and 20 s, where the sounder sent nothing.
+    path = r["drawn"][0]
+    assert path[0][0] == "M" and path[-2][0] == "M" and path[-2][2] < path[0][2] < 158
+    labels = dict(map(tuple, r["words"]))
+    assert labels["0"] < labels["15"] and "trend.depth.T" in labels
+
+
 def test_window_keeps_the_last_report_before_it():
     assert series(case("window"), "rot")[0][2] == [[8, 8], [12, 12], [25, 25]]
 

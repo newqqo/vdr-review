@@ -52,6 +52,15 @@ const cases = {
     };
   },
 
+  // Depth: one line per reference and input, 0 m at the top; two sentences of one sounder for the same reference are one line.
+  depth() {
+    const list = lanes([rec(1, 'd4', 'SDDPT,12.0,2.5'), rec(2, 'd4', 'SDDBT,39.7,f,12.1,M,6.6,F'), rec(3, 'd4', 'SDDBK,16.4,f,5.0,M,2.7,F'), rec(4, 'd4', 'SDDPT,,'), rec(20, 'd4', 'SDDPT,8.0,2.5')]);
+    const two = lanes([rec(1, 'd4', 'SDDPT,12.0,2.5'), rec(1, 'c1', 'SDDPT,12.5,0.0')]), ctx = surface(), at = { X: t => 50 + t * 5, left: 50, right: 450, top: 100, px: 1, end: 60000 };
+    T.paint(ctx, list, at);
+    return { lanes: show(list), two: show(two)[0].series.map(s => s[0]), readout: T.readout(list, 3000, names.tr),
+      drawn: ctx.log.filter(e => e.ink === '#1c6dd0' && e.path.length > 2).map(e => e.path), words: ctx.log.filter(e => e.kind === 'text').map(e => [e.text, e.y]) };
+  },
+
   // The window: reports outside it are left out, except the last one before it, which may still apply.
   window() {
     return show(lanes([1, 8, 12, 25, 31].map(s => rec(s, 'c2', `HEROT,${s}.0,A`)), 10, 30));

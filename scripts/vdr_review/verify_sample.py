@@ -269,9 +269,12 @@ def check_plot_readout(page, t0: int) -> dict:
     # The conning curves under the plot (#97) read the same second, one line per instrument.
     lines = read.split("\n")
     assert lines[1] == f"舵角　實際 {state['rudder']:.1f}°　舵令（操舵系統） {state['rudder']:.1f}°", read
-    assert "回應 全速前進" in lines[2] and lines[3] == f"軸轉速（rpm）　{state['rpm']:.1f} rpm" and lines[4].startswith("轉向率"), read
+    assert "回應 全速前進" in lines[2] and lines[3] == f"軸轉速（rpm）　{state['rpm']:.1f} rpm" and lines[4].startswith("轉向率") and lines[5].startswith("水深（m）　換能器下 48"), read
     trend = page.evaluate("getComputedStyle(document.getElementById('cv')).getPropertyValue('--trend')")
-    assert trend in ("276px", "314px") and page.locator("#trendHint").is_visible(), trend  # four lanes, with or without a transcript
+    assert trend in ("340px", "378px"), trend  # five lanes, with or without a transcript
+    # The legend names only what is drawn; the rest of the explanation is folded (#119).
+    legend = page.locator("#plotLegend").inner_text()
+    assert "SOG 對地航速" in legend and "兩船船體距離" in legend and not page.locator("#trendHint").is_visible(), legend
     # The distance has its own red scale at the right of the plot.
     red = page.evaluate("""() => { const c = document.querySelector('#cv'), g = c.getContext('2d'), w = c.width, h = c.height;
       const d = g.getImageData(Math.round(w * 0.88), 0, w - Math.round(w * 0.88), h).data; let n = 0;

@@ -15,6 +15,8 @@ function distanceScale(H) {
   const step = DIST_STEPS.find(s => max / s <= 5) || 200000;
   return { step, max: Math.max(step, Math.ceil(max / step) * step) };
 }
+/** What the chart can show, in the ink it is drawn with. */
+const INK = { sog: '#277a7b', stw: '#9a6b3e', hdg: '#6b4fa0', dist: '#d0021b', note: '#b03a2e' };
 const distLabel = d => d >= 1000 ? (d % 1000 ? (d / 1000).toFixed(1) : String(d / 1000)) + 'km' : d + 'm';
 /**
  * Draws the plot of one loaded window; draw(t) moves the cursor and repaints only when the data changed.
@@ -23,7 +25,7 @@ const distLabel = d => d >= 1000 ? (d % 1000 ? (d / 1000).toFixed(1) : String(d 
  *   conningRows: any[], lever: (code: string) => string }} deps
  */
 function create(deps) {
-  const { $, tr, fmtClock, T0, DUR, tz, ofs, tNow, nav, au, noteMarkers, samples, tick, navNear, hAt, S, sourceLabel, editor, conningRows, lever } = deps;
+  const { $, tr, esc, html, fmtClock, T0, DUR, tz, ofs, tNow, nav, au, noteMarkers, samples, tick, navNear, hAt, S, sourceLabel, editor, conningRows, lever } = deps;
   const cv = $('cv'), ctx = cv.getContext('2d');
   let dist = null, distFor = null;
   // Drawn at the size it is shown (times the pixel ratio), so the axis labels stay 12 px at any width.
@@ -53,6 +55,13 @@ function create(deps) {
     trendTop = h - VDRTrend.heightOf(lanes, cues) * px; trendEnd = h - VDRTrend.FOOT * px; B = trendTop - 24 * px;
     return true;
   }
+  // The legend above the chart names only what is drawn in this window.
+  let drawn = null;
+  function legend(/** @type {string[]} */ keys) {
+    if (drawn === keys.join()) return;
+    drawn = keys.join();
+    html('plotLegend', () => keys.map(k => '<span><i' + (k === 'note' ? ' class="dash"' : '') + ' style="--c:' + INK[/** @type {keyof typeof INK} */ (k)] + '"></i>' + esc(tr('plot.key.' + k)) + '</span>').join(''));
+  }
   const X = t => Lp + (t - T0 - ofs()) / DUR * (Rp - Lp);
   let plot = null, plotTrack = null, plotMarkers = null, cursorX = null;
   function paintPlot(ctx) {
@@ -71,10 +80,11 @@ function create(deps) {
     const step = [60, 120, 300, 600, 900, 1800, 3600, 7200, 14400, 21600, 43200].find(v => DUR / v < room) || 86400;
     for (let t = Math.ceil((xmin + tz()) / step) * step - tz(); t <= xmax; t += step) { ctx.beginPath(); ctx.moveTo(X(t), TOP); ctx.lineTo(X(t), B); ctx.stroke(); ctx.fillText(fmtClock(t).slice(0, 5), X(t) - 15 * px, B + 17 * px);
       if (lanes.length) { ctx.beginPath(); ctx.moveTo(X(t), trendTop); ctx.lineTo(X(t), trendEnd); ctx.stroke(); ctx.fillText(fmtClock(t).slice(0, 5), X(t) - 15 * px, trendEnd + 14 * px); } }
-    for (const [t, lab] of markers) { if (t < xmin || t > xmax) continue; ctx.strokeStyle = '#b03a2e'; ctx.setLineDash([4 * px, 4 * px]); ctx.beginPath(); ctx.moveTo(X(t), TOP); ctx.lineTo(X(t), B); if (lanes.length) { ctx.moveTo(X(t), trendTop); ctx.lineTo(X(t), trendEnd); } ctx.stroke(); ctx.setLineDash([]); ctx.save(); ctx.translate(X(t) + 3 * px, TOP + 4 * px); ctx.rotate(Math.PI / 2); ctx.fillStyle = '#b03a2e'; ctx.fillText(lab.slice(0, 28), 0, 0); ctx.restore(); }
+    for (const [t, lab] of markers) { if (t < xmin || t > xmax) continue; ctx.strokeStyle = INK.note; ctx.setLineDash([4 * px, 4 * px]); ctx.beginPath(); ctx.moveTo(X(t), TOP); ctx.lineTo(X(t), B); if (lanes.length) { ctx.moveTo(X(t), trendTop); ctx.lineTo(X(t), trendEnd); } ctx.stroke(); ctx.setLineDash([]); ctx.save(); ctx.translate(X(t) + 3 * px, TOP + 4 * px); ctx.rotate(Math.PI / 2); ctx.fillStyle = '#b03a2e'; ctx.fillText(lab.slice(0, 28), 0, 0); ctx.restore(); }
     const line = (get, col, yf, w) => { ctx.strokeStyle = col; ctx.lineWidth = (w || 1.5) * px; ctx.beginPath(); let st = false, prev = null; for (const r of inWin) { const v = get(r); if (v == null) continue; const x = X(r.utc), y = yf(v); if (!st || r.utc - prev > 10) { ctx.moveTo(x, y); st = true; } else ctx.lineTo(x, y); prev = r.utc; } ctx.stroke(); };
-    line((o) => o.sog, '#277a7b', Ys); line((o) => o.stw, '#9a6b3e', Ys); line((o) => o.hdg, '#6b4fa0', Yh);
-    ctx.strokeStyle = '#d0021b'; ctx.lineWidth = 1.5 * px; ctx.beginPath(); let st = false; for (const r of H) { if (r[4] == null) { st = false; continue; } const x = X(r[0]), y = Yd(r[4]); if (!st) { ctx.moveTo(x, y); st = true; } else ctx.lineTo(x, y); } ctx.stroke();
+    line((o) => o.sog, INK.sog, Ys); line((o) => o.stw, INK.stw, Ys); line((o) => o.hdg, INK.hdg, Yh);
+    legend([...['sog', 'stw', 'hdg'].filter(k => inWin.some(o => o[k] != null)), ...(dist ? ['dist'] : []), ...(markers.some(([t]) => t >= xmin && t <= xmax) ? ['note'] : [])]);
+    ctx.strokeStyle = INK.dist; ctx.lineWidth = 1.5 * px; ctx.beginPath(); let st = false; for (const r of H) { if (r[4] == null) { st = false; continue; } const x = X(r[0]), y = Yd(r[4]); if (!st) { ctx.moveTo(x, y); st = true; } else ctx.lineTo(x, y); } ctx.stroke();
     ctx.fillStyle = '#6b4fa0'; for (let v = hmin; v <= hmax; v += (hmax - hmin > 120 ? 40 : 20)) ctx.fillText(v + '°', Rp + 4 * px, Yh(v) + 4 * px);
     if (dist) {
       const every = (B - TOP) / (dist.max / dist.step) >= 15 * px ? 1 : 2;
