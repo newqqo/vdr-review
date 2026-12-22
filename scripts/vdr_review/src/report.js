@@ -48,6 +48,10 @@ const messages = {
   unknown: ['講者未註記','Speaker unassigned','話者未指定','说话人未标注'],
   empty: ['本時段尚無逐字稿。','No cues in this window.','この区間に発話記録はありません。','本时段尚无逐字稿。'],
   generated: ['產生時間 UTC','Generated UTC','作成時刻 UTC','生成时间 UTC'],
+  when: ['時間','Time','時刻','时间'],
+  words: ['錄音內容','Recorded speech','録音内容','录音内容'],
+  remarks: ['備註','Remarks','備考','备注'],
+  said: ['{speaker}：{text}','{speaker}: {text}','{speaker}：{text}','{speaker}：{text}'],
   zero: ['補零樣本數','Zero-filled samples','ゼロ補完サンプル数','补零样本数']
 };
 for (const [i, locale] of ['zh-TW','en','ja','zh-CN'].entries()) {
@@ -144,6 +148,33 @@ const styles = [
   '.cues th{font-size:13px;text-align:left}.cues th:nth-child(-n+2){width:20%}.cues th:nth-child(3){width:14%}.cues th:last-child{width:15%}.cues td:first-child,.cues td:nth-child(2){font:12px/1.5 Consolas,monospace}.speech{white-space:pre-wrap}.cues tr:nth-child(even){background:#f7f9f9}tr{break-inside:avoid}thead{display:table-header-group}h2{font-size:17px;break-after:avoid}',
   '@media print{body{padding:0;font-size:10pt}.audit-table,.cues th,.cues td:first-child,.cues td:nth-child(2){font-size:9pt}th,td{padding:3px}header{break-inside:avoid}tbody tr{page-break-inside:avoid}}'
 ].join('\n');
+// Stable order for simultaneous speakers. Do not reorder the editor's cue arrays.
+const inOrder = rows => rows.slice().sort((a,b) => a.c.start - b.c.start || a.c.end - b.c.end || a.c.id - b.c.id);
+// The transcript as a table to paste into a document: time, who said what, remarks. HTML for Word and Excel, tabs for anything else.
+function table(s) {
+  const { text: t, locale, start, shift } = s, colon = locale === 'en' ? [' (', ')'] : ['（', '）'];
+  const lines = inOrder(s.rows.filter(({ c }) => c.text?.trim() || H.mark(c))), many = new Set(lines.map(r => r.ch)).size > 1;
+  // Whole seconds as the player shows them, so cut off, not rounded. The date is in the heading unless there are two.
+  const at = c => new Date(Math.floor((start + c.start * 1000 + shift) / 1000) * 1000).toISOString().slice(0, 19).replace('T', ' ');
+  const days = new Set(lines.map(({ c }) => at(c).slice(0, 10))), day = days.size === 1 ? [...days][0] + ' ' : '';
+  const tests = new Map();
+  const rows = lines.map(({ ch, c, gaps }) => {
+    if (!tests.has(gaps)) tests.set(gaps, gapTest(gaps));
+    const notes = [many && ch, H.mark(c) && I.t('review.' + H.mark(c), {}, locale), (c.repOf || c.repetition_review) && I.t('ui.readback', {}, locale), c.ovl && t('overlap'),
+      c.timing_review && t('timing'), tests.get(gaps)(c) && t('gap')].filter(Boolean);
+    const said = (c.text || '').trim();
+    return [day ? at(c).slice(11) : at(c), c.spk ? t('said', { speaker: c.spk, text: said }) : said, notes.join(locale === 'en' ? ', ' : '、')];
+  });
+  const head = [t('when') + colon[0] + day + zoneName(s.zone) + colon[1], t('words'), t('remarks')];
+  // As text, so that Excel neither turns the times into dates nor takes a line that begins with = for a formula.
+  const cell = (tag, value, more = '') => '<' + tag + ' style="border:1px solid #000;padding:2px 6px;vertical-align:top;text-align:left;mso-number-format:\'\\@\';' + more + '">'
+    + esc(value).replace(/\r?\n/g, '<br style="mso-data-placement:same-cell">') + '</' + tag + '>';
+  const html = '<meta charset="utf-8"><table style="border-collapse:collapse"><thead><tr>' + head.map(v => cell('th', v)).join('') + '</tr></thead><tbody>'
+    + rows.map(r => '<tr>' + r.map((v, i) => cell('td', v, i ? '' : 'white-space:nowrap')).join('') + '</tr>').join('') + '</tbody></table>';
+  // Pasted without the formatting, only a leading apostrophe keeps a cell text; the review CSV does the same.
+  const plain = v => /^\s*[=+@-]/.test(v) ? plain("'" + v) : /["\t\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+  return { count: rows.length, html, text: [head, ...rows].map(r => r.map(plain).join('\t')).join('\r\n') + '\r\n' };
+}
 function printable(s, audio) {
   const { project, text: t, locale, rows, start, shift, duration, options } = s;
   const build = project.tool_build || {}, label = key => esc(t(key));
@@ -159,10 +190,9 @@ function printable(s, audio) {
     + '<p>' + label('reviewNote') + '</p><h2>' + label('scope') + ' · ' + zoneName(s.zone) + '</h2>';
   if (!rows.length) return header + '<p>' + label('empty') + '</p></body></html>';
   const columns = ['raw','local','speaker','cue','status'].map(k => '<th scope="col">' + label(k) + '</th>').join('');
-  // Stable order for simultaneous speakers. Do not reorder the editor's cue arrays.
-  const ordered = rows.slice().sort((a,b) => a.c.start - b.c.start || a.c.end - b.c.end || a.c.id - b.c.id);
+  const ordered = inOrder(rows);
   const tests = new Map();
-  const table = ordered.map(({ch,c,open,gaps}) => {
+  const body = ordered.map(({ch,c,open,gaps}) => {
     const flags = H.mark(c) ? [I.t('review.' + H.mark(c), {}, locale)] : [];
     if (c.timing_review) flags.push(t('timing'));
     if (c.repetition_review) flags.push(t('repetition'));
@@ -175,8 +205,8 @@ function printable(s, audio) {
       + '<br>' + esc(c.spk || t('unknown')) + '</td><td class="speech">' + esc(c.text) + '</td><td' + (open ? ' class="pending"' : '') + '>'
       + flags.map(esc).join('<br>') + '</td></tr>';
   }).join('');
-  return header + '<table class="cues"><thead><tr>' + columns + '</tr></thead><tbody>' + table + '</tbody></table></body></html>';
+  return header + '<table class="cues"><thead><tr>' + columns + '</tr></thead><tbody>' + body + '</tbody></table></body></html>';
 }
-const api = { summarize, overview, printable, zoneName, gapTest };
+const api = { summarize, overview, printable, table, zoneName, gapTest };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.VDRReport = api;
 })(typeof self !== 'undefined' ? self : this);

@@ -17,6 +17,23 @@ def run_js(body):
     return json.loads(result.stdout)
 
 
+def test_the_transcript_as_a_table_for_word_and_excel():
+    out = subprocess.run(["node", str(Path(__file__).with_name("report_cases.cjs")), "table"], encoding="utf-8", capture_output=True, check=True, timeout=30)
+    r = json.loads(out.stdout)
+    assert r["unchanged"] and r["none"] == 0
+    rows = lambda text: [line.split("\t") for line in text.removesuffix("\r\n").split("\r\n")]
+    # All channels in time order, in corrected display time cut to whole seconds; empty lines and lines after the period stay out.
+    assert rows(r["one"]) == [["Time (2026-03-01 UTC+08:00)", "Recorded speech", "Remarks"], ["12:00:11", "Pilot: Port ten", ""]]
+    assert rows(r["out"]["zh-TW"]["text"])[2:] == [["12:00:11", "Pilot：Port ten", "A"], ["12:00:13", "Master：Port ten", "A、覆誦、疊話"]]
+    assert [v["count"] for v in r["out"].values()] == [3, 3, 3, 3]
+    # Two dates: each row says its own.
+    assert rows(r["midnight"])[0][0] == "Time (UTC+08:00)" and [row[0] for row in rows(r["midnight"])[1:]] == ["2026-03-01 23:59:31", "2026-03-02 00:00:11"]
+    # Text stays text: no formula, no markup, and a line break or tab inside a cell does not start another cell.
+    text, html = r["out"]["en"]["text"], r["out"]["en"]["html"]
+    assert '12:00:04\t"\'=1+1 <b>""x""</b>\nsecond\tline"\tB, Timing pending\r\n' in text
+    assert "=1+1 &lt;b&gt;&quot;x&quot;&lt;/b&gt;<br" in html and html.count("<tr>") == 4 and html.count("<td") == 9 and html.count("mso-number-format:'\\@'") == 12
+
+
 @pytest.mark.parametrize("locale,word,unknown", [
     ("zh-TW", "航行資料核聽表", "講者未註記"),
     ("zh-CN", "航行数据核听表", "说话人未标注"),

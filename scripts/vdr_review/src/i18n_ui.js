@@ -304,6 +304,8 @@ const rows={
  'ui.typeHint':['時間取自剛聽到的那段話；Enter 完成一句，Shift+Enter 換行；空白鍵 播放／暫停（還沒打字時）','Timed to the speech just heard; Enter finishes, Shift+Enter adds a line break; Space plays or pauses while the box is empty','時刻は直前に聞いた発話から。Enter で確定、Shift+Enter で改行、空欄なら Space で再生／停止','时间取自刚听到的那段话；Enter 完成一句，Shift+Enter 换行；空格键 播放／暂停（还没打字时）'],
  'ui.exportOther':['匯出與管理','Export and manage','出力と管理','导出与管理'],
  'ui.bundleHint':['ZIP 包含案件主檔、核聽表、字幕、本聲道音檔與來源清單','ZIP contains case, review table, subtitles, current-channel audio and sources','ZIP に案件、確認表、字幕、現在のチャンネルの音声と出典をまとめます','ZIP 包含案件主文件、核听表、字幕、本声道音频与来源清单'],
+ 'ui.copyTable':['複製表格','Copy table','表をコピー','复制表格'],
+ 'ui.copyTableHint':['本時段各聲道的句子，依時間排成「時間、內容、備註」三欄，貼到 Word 或 Excel','Lines of all channels in this period in time order, as time, words and remarks, to paste into Word or Excel','この区間の全チャンネルの発話を時刻順に「時刻・内容・備考」の 3 列でコピーし、Word や Excel に貼り付けます','本时段各声道的句子，按时间排成“时间、内容、备注”三栏，粘贴到 Word 或 Excel'],
  'ui.exportForOthers':['⤓ 單一檔案','⤓ Single files','⤓ 個別ファイル','⤓ 单个文件'],
  'ui.csvExport':['表格（Excel 可開，全部聲道）','Table (Excel, all channels)','表（Excel、全チャンネル）','表格（Excel 可开，全部声道）'],
  'ui.srtExport':['字幕 SRT（本聲道、本次時段）','SRT subtitles (current channel/range)','SRT 字幕（現在のチャンネル・範囲）','SRT 字幕（本声道、本时段）'],

@@ -353,6 +353,7 @@ VDR time has not been checked independently. Press "Not corrected" in the playba
 | Saved radar / ECDIS picture | The image shown now, as PNG |
 | Video (MP4) | Screens, ship's state, transcript and sound of the chosen range; see [Making a video](#making-a-video) |
 | Export investigation results (ZIP) | Ten files, among them the case file, the review table of all channels, the WAV and SRT of the selected channel and the full event sequence; see [Contents of the exports](#contents-of-the-exports) |
+| Copy table | The lines of all channels in the loaded range in time order, as three columns: time, recorded speech, remarks. Nothing is saved; paste it into Word or Excel |
 | Single files | The review CSV, the SRT of this channel, or the full WAV of this channel with its source manifest |
 | Printable transcript | Lines of all loaded channels that overlap the range, in time order; lines that cross a boundary keep their full text and times |
 
