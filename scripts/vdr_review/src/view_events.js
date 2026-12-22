@@ -225,7 +225,6 @@ function create(deps) {
       });
     }
     seqShown = seqOff.size ? rows.filter(r => !seqOff.has(r.group)) : rows;
-    $('seqCsv').disabled = !seqShown.length;
   }
   /** Escaped text with the searched words marked. */
   function marked(text) {
@@ -250,6 +249,7 @@ function create(deps) {
       + '<details class="info"><summary>' + esc(VDRI18n.t('ui.noteToggle')) + '</summary><p class="note">'
       + esc(tr('seq.note')) + ' ' + esc(tr('event.note')) + (jrcRows.length ? ' ' + esc(tr('event.noteJrcLog')) : '') + '</p></details>';
   }
+  function drawSeq() { $('seqCsv').disabled = !seqShown.length; html('eventList', seqHTML); }
   function renderSeq() {
     clearTimeout(seqTimer);
     seqRows = buildSeq();
@@ -257,7 +257,7 @@ function create(deps) {
     for (const r of seqRows) counts.set(r.group, (counts.get(r.group) || 0) + 1);
     filterSeq();
     html('eventCount', () => { $('eventCount').title = tr('event.count', { count: seqRows.length }); return esc(String(seqRows.length)); });
-    html('eventList', seqHTML); eventTick(tNow());
+    drawSeq(); eventTick(tNow());
   }
   function queueSeq() { clearTimeout(seqTimer); seqTimer = setTimeout(renderSeq, 300); }
   // 目前那一列標色，並在表內捲到看得到的位置；使用者剛自己捲過表或換了頁就先不動，除非是暫停中跳到別的時間。
@@ -268,7 +268,7 @@ function create(deps) {
     if (i === seqCur && (i < 0 || (i >= seqOffset && i < seqOffset + PAGE_ROWS))) return;
     if ((jumped || !au.paused) && i >= 0 && (i < seqOffset || i >= seqOffset + PAGE_ROWS) && follow) {
       seqOffset = pageStart(i, seqShown.length);
-      html('eventList', seqHTML);
+      drawSeq();
     }
     seqCur = i;
     const list = $('eventList'), row = list.querySelector('tr[data-i="' + i + '"]'), wrap = list.querySelector('.seqwrap');
@@ -354,24 +354,24 @@ function create(deps) {
     if (typeof csv === 'function') return csv(VDRProject.yieldTask, true).then(file => download(name, /** @type {Blob} */ (file)));
     download(name, new Blob(['\uFEFF' + csv], { type: 'text/csv' }));
   }
-  $('seqCsv').onclick = () => { clearTimeout(seqTimer); renderSeq(); exportSeq(); };
   $('eventList').onclick = (e) => {
     const step = e.target.closest('[data-step]');
     if (step) {
       seqOffset = pageStart(seqOffset + +step.dataset.step * PAGE_ROWS, seqShown.length);
-      seqUser = Date.now(); html('eventList', seqHTML); eventTick(tNow()); return;
+      seqUser = Date.now(); drawSeq(); eventTick(tNow()); return;
     }
     const b = e.target.closest('[data-t]'); if (b) seekReport(+b.dataset.t);
   };
+  $('seqCsv').onclick = () => { clearTimeout(seqTimer); renderSeq(); exportSeq(); };
   $('eventList').onchange = (e) => {
     const g = e.target.dataset?.g; if (!g) return;
     seqOffset = 0; seqUser = Date.now();
     if (e.target.checked) seqOff.delete(g); else seqOff.add(g);
     filterSeq();
     try { localStorage.setItem('vdrreview:seqOff', JSON.stringify([...seqOff])); } catch (err) { /* ignore */ }
-    html('eventList', seqHTML); eventTick(tNow());
+    drawSeq(); eventTick(tNow());
   };
-  const showFound = () => { filterSeq(); html('eventList', seqHTML); eventTick(tNow()); };
+  const showFound = () => { filterSeq(); drawSeq(); eventTick(tNow()); };
   const search = $('seqSearch');
   let searchTimer = 0;
   search.value = '';
@@ -387,7 +387,7 @@ function create(deps) {
   // The ship-state strip's alert count opens the sequence with alerts shown.
   const showAlerts = () => { seqOff.delete('alert'); search.value = ''; searchSeq(''); renderSeq(); };
   // After a language change: search the new wording, then mark the current row again.
-  const refreshLanguage = (t) => { if (seqWords.length) { filterSeq(); html('eventList', seqHTML); } seqCur = -2; eventTick(t); };
+  const refreshLanguage = (t) => { if (seqWords.length) { filterSeq(); drawSeq(); } seqCur = -2; eventTick(t); };
   return { refreshWindow: refreshEventWindow, renderSeq, queueSeq, tick: eventTick, refreshLanguage, showAlerts, investigationEventsCsv,
     named, inputConf, screenFrameInfo, checkSummary, checkItem, isOldEvent };
 }

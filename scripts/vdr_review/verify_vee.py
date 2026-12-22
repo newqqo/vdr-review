@@ -139,14 +139,15 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         brief = page.locator("#radarGrid figure[data-member=S3] .radar-state .charts")
         assert brief.text_content() == f" · 海圖 {len(second)} 幅" and brief.get_attribute("title") == listed(second), brief.text_content()
         # #238: during playback the next picture replaces the one on show without a gap.
-        seek(page, t0 + 28000)
+        # The next pictures: S1 at 31.4 s, S2 at 34.2 s, S4 at 36.6 s and, by its tag, S3 at 38.8 s.
+        seek(page, t0 + 30000)
         radar_ready(page, 4)
         swaps = page.evaluate("""async () => { const seen = [], player = __vdrReview.player;
           const watch = new MutationObserver(all => { for (const m of all) seen.push([m.target.closest('figure').dataset.member, m.attributeName, m.target.hidden]); });
           for (const i of document.querySelectorAll('#radarGrid img')) watch.observe(i, {attributes: true, attributeFilter: ['src', 'hidden']});
-          await player.play();
-          for (let n = 0; n < 200 && player.currentTime < 34; n++) await new Promise(done => setTimeout(done, 100));
-          player.pause(); await new Promise(done => setTimeout(done, 300)); watch.disconnect(); return {seen, at: player.currentTime}; }""")
+          player.playbackRate = 4; await player.play();
+          for (let n = 0; n < 200 && player.currentTime < 41; n++) await new Promise(done => setTimeout(done, 100));
+          player.pause(); player.playbackRate = 1; await new Promise(done => setTimeout(done, 300)); watch.disconnect(); return {seen, at: player.currentTime}; }""")
         assert {m for m, name, _ in swaps["seen"] if name == "src"} == {"S1", "S2", "S3", "S4"}, swaps
         assert not any(gone for _, _, gone in swaps["seen"]), swaps
         result["charts"] = [len(first), len(second)]
