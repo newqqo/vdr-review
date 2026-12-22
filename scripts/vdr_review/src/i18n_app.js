@@ -681,7 +681,7 @@ const rows=[
  ['moves.scanning','正在讀聲音 {done}／{count}','Reading sound {done}/{count}','音を読み取り中 {done}／{count}','正在读声音 {done}／{count}'],
  ['moves.count','車鐘 {telegraph} 次，舵 {rudder} 次','telegraph {telegraph}, rudder {rudder}','テレグラフ {telegraph} 回、舵 {rudder} 回','车钟 {telegraph} 次，舵 {rudder} 次'],
  ['moves.sound','有聲音 {time}','sound for {time}','音あり {time}','有声音 {time}'],
- ['moves.soundUnknown','聲音未分析','sound not analysed','音は未解析','声音未分析'],
+ ['moves.soundUnknown','聲音未分析','sound not analyzed','音は未解析','声音未分析'],
  ['moves.already','開始時已是','already so at the start','開始時から','开始时已是'],
  ['moves.most','最大 {value}','up to {value}','最大 {value}','最大 {value}'],
  ['moves.answered','指令，{seconds} 秒後回應','ordered, answered after {seconds} s','指令、{seconds} 秒後に応答','指令，{seconds} 秒后回应'],
