@@ -7,6 +7,7 @@ const tr=(key,params)=>VDRI18n.t('editor.'+key,params);
 function editorError(key,params={},paramKeys={}){const error=new Error(tr(key,params));error.i18nKey='editor.'+key;error.i18nParams=params;error.i18nParamKeys=paramKeys;return error;}
 const errorText=error=>VDRI18n.errorText(error);
 const HEARD=typeof module!=='undefined'&&module.exports?require('./heard.js'):root.VDRHeard;
+const STRETCH=typeof module!=='undefined'&&module.exports?require('./stretch.js'):root.VDRStretch;
 // A speaker-suggestion file is outside input: check every entry before it replaces the current
 // suggestions, so accepting one can never write an invalid speaker that blocks saving.
 function checkSuggestions(d){
@@ -867,6 +868,11 @@ function composeCue(){return !composeEntry?null:heardOn().includes(composeEntry.
 function composeEnd(c){if(!composeEntry.free)return c.end;
  const end=composeEntry.last>c.start?composeEntry.last:c.start+2;
  return Math.min(ctx.dur||Infinity,Math.max(c.start+0.1,end));}
+// ---- 略過靜音與逐段播放（stretch.js） ----
+// Its jumps leave the line being typed open, as the step buttons do.
+const steps=STRETCH.create({au,rate:ENVD.rate,end:ctx.dur||au.duration||0,tracks:()=>heardOn().map(ch=>({env:ENV[ch]||[],known:KNOWN(ch)})),
+ analyse:(a,b,signal)=>ctx.analyse?ctx.analyse(heardOn(),a,b,signal):Promise.resolve(),jump:t=>nudgeTo(t),busy:()=>playUntil!=null,
+ typing:()=>!!composeEntry,over:()=>flash(()=>tr('nothingMore')),changed:()=>renderComposer()});
 // ---- 剛聽到的那段話 ----
 // A new line takes the time of the speech just heard on its channel and not typed yet, not of the first keystroke.
 // Several lines typed for the same stretch share it (heard.js): in turns where a pause parts them, else side by side.
@@ -887,10 +893,15 @@ let picked=null;
 const lineChannel=()=>picked&&heardOn().includes(picked)?picked:sel.value;
 const until=s=>s.phrases[s.phrases.length-1][1];
 /** The phrases a line typed now would be about, or the stretch it would share. */
-const moment=()=>({t:au.currentTime||0,playing:!au.paused});
+const moment=()=>{const t=steps.before();return t==null?{t:au.currentTime||0,playing:!au.paused}:{t,playing:false};};
+function hears(ch,{t,playing}){
+ const part=steps.mode==='parts'?steps.at():null;
+ return HEARD.heard({env:ENV[ch],known:KNOWN(ch),rate:ENVD.rate,from:Math.max(since[ch]??0,part?.from??0),t,playing,...(part?{back:Infinity}:{})});
+}
 function listened(ch,{t,playing}=moment()){
- const s=stretches[ch]?.items.length?stretches[ch]:null;
- const list=HEARD.heard({env:ENV[ch],known:KNOWN(ch),rate:ENVD.rate,from:since[ch]??0,t,playing});
+ const s=stretches[ch]?.items.length?stretches[ch]:null,list=hears(ch,{t,playing}),part=steps.at();
+ // Too quiet to count as speech, but what was played.
+ if(!list.length&&part&&t-part.first>0.3)list.push([part.first,playing?part.last:Math.min(t,part.last)]);
  if(s){
   const more=HEARD.without(list,[[NEVER,until(s)]]);
   if(more.length)return {list:more};
@@ -936,7 +947,7 @@ function giveBack(step){for(const [id,start,end,ovl] of step.times||[]){const c=
 // Listening on with the line still open: what is said now belongs to it as well.
 function hearMore(){
  const e=composeEntry,s=e&&stretches[e.ch];if(!s||e.free||!e.resumed)return;
- const list=HEARD.heard({env:ENV[s.ch],known:KNOWN(s.ch),rate:ENVD.rate,from:since[s.ch]??0,...moment()});
+ const list=hears(s.ch,moment());
  const more=HEARD.without(list,[[NEVER,until(s)]]);
  if(more.length){s.phrases[s.phrases.length-1][1]=more[more.length-1][1];placeLines(s.ch);}
 }
@@ -944,7 +955,10 @@ function renderChannels(ch){const box=$('edcomposeCh'),on=heardOn(),many=on.leng
  if((box.dataset.key||'')===key)return;
  box.dataset.key=key;box.hidden=!many;
  box.innerHTML=many?on.map(x=>'<button type="button" data-ch="'+esc(x)+'" aria-pressed="'+(x===ch)+'" title="'+esc(chName(x))+'">'+esc(x)+'</button>').join(''):'';}
-function renderComposer(){const c=composeCue(),ch=c?composeEntry.ch:lineChannel(),got=c?null:listened(ch);renderChannels(ch);
+function renderComposer(){
+ const hint=steps.stopped?'ui.typeNext':'workbench.typePlaceholder';
+ if(compose.dataset.i18nPlaceholder!==hint){compose.dataset.i18nPlaceholder=hint;compose.placeholder=ui(hint);}
+ const c=composeCue(),ch=c?composeEntry.ch:lineChannel(),got=c?null:listened(ch);renderChannels(ch);
  // With nothing typed yet, show the time the next line would get.
  const next=got&&(got.again?HEARD.share(got.again.phrases,slots(got.again)+1).pop():HEARD.share(got.list,1)[0]);
  const start=c?c.start:next?next[0]:Math.max(0,au.currentTime||0),end=c?composeEnd(c):next?next[1]:null;
@@ -1017,7 +1031,8 @@ compose.addEventListener('compositionend',()=>{composeIME=false;inputCompose();i
 compose.addEventListener('blur',()=>{if(rowMenuFor?.typing)return;if(composeIME){composeBlurred=true;return;}finishCompose(!cuePointer?.cueId);});
 compose.addEventListener('keydown',e=>{if(composeIME||e.isComposing||e.keyCode===229)return;
  if(e.key===' '&&!compose.value&&!e.altKey&&!e.ctrlKey&&!e.metaKey){e.preventDefault();e.stopPropagation();if(!e.repeat)togglePlay();return;}
- if(e.key==='Enter'&&!e.shiftKey&&!e.altKey){e.preventDefault();e.stopPropagation();finishCompose();}});
+ // Stopped after a stretch, Enter in the empty box goes on as Space does.
+ if(e.key==='Enter'&&!e.shiftKey&&!e.altKey){e.preventDefault();e.stopPropagation();if(!compose.value&&steps.stopped){if(!e.repeat)togglePlay();}else finishCompose();}});
 $('edcomposeAdd').onclick=()=>{if(!composeIME)finishCompose();compose.focus();};
 // An order is often repeated before it is finished. The readback starts as a copy of the line being typed or just
 // noted, still open for changes; overlap then puts the two side by side.
@@ -1360,6 +1375,7 @@ $('edflt').onchange=render;$('edq').oninput=()=>render(false,true);$('edq').onbl
 // 「清除篩選」 shows every line again; focus goes back to the menu that holds the filters.
 $('edClearFilter').onclick=()=>{$('edflt').value='all';$('edq').value='';render(true);$('viewOptions')?.querySelector?.('summary')?.focus();};
 $('edrate').onchange=e=>{au.playbackRate=+e.target.value};
+$('playMode').onchange=e=>steps.set(e.target.value);
 au.addEventListener('loadedmetadata',()=>{au.playbackRate=+$('edrate').value});
 sel.addEventListener('change',()=>{finishCompose();flushTyping();hearing();active=null;composerSelected=false;playUntil=null;render()});
 // Another channel is heard as well, or no longer: its lines join the list or leave it.
@@ -1401,7 +1417,8 @@ function finishComposeOnSeek(e){if(e&&(e.reason==='buffer'||e.reason==='channel'
   else for(const ch of heardOn())if(t<(stretches[ch]?stretches[ch].phrases[0][0]-3:since[ch]??0)){since[ch]=t;delete stretches[ch];}
   return;}
  nudgeAt=null;finishCompose();listenAnew();}
-function nudge(seconds){const t=Math.max(0,Math.min(ctx.dur||Infinity,(au.currentTime||0)+seconds));nudgeAt=t;au.currentTime=t;}
+function nudgeTo(t){nudgeAt=t;au.currentTime=t;}
+function nudge(seconds){nudgeTo(Math.max(0,Math.min(ctx.dur||Infinity,(au.currentTime||0)+seconds)));}
 // The buttons above the typing box act on the line being typed or, with nothing typed, on the one just recorded
 // on a channel heard now.
 function composerTarget(){const c=composeCue();if(c)return c;

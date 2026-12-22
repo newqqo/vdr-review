@@ -65,7 +65,8 @@ By default there is no basemap: the map draws latitude and longitude lines and m
 
 ## Playback and timeline
 
-- The playback bar has play/pause, −10, −3, +3, +10, the channel, the speed (0.5×–8×) and the jump field. The speed is kept when you change channel or segment. 4× and 8× are for running quickly through the track, radar screens and curves, or past stretches where nobody speaks; use 2× or slower to transcribe.
+- The playback bar has play/pause, −10, −3, +3, +10, the channel, the speed (0.5×–8×) and the jump field. The speed is kept when you change channel or segment. 4× and 8× are for running quickly through the track, radar screens and curves; use 2× or slower to transcribe.
+- The menu to the right of the speed is the playback mode: "Continuous" plays on; "Skip silence" jumps over two seconds or more without sound; "Stop after each" stops when a stretch of speech ends, see "[Typing stretch by stretch](#typing-stretch-by-stretch)".
 - In the jump field, enter "2026-01-01 00:10:00"; if the loaded range is within one day, the time alone is enough. "+1:20" means 1 minute 20 seconds from the start of the range.
 - When the progress bar has focus, the arrow keys move 1 second, PageUp/PageDown move 1 minute, and Home/End go to the start and end. Dragging with the mouse gives steps as fine as 0.1 second.
 - The timeline below the progress bar: the top row shows the lines on this channel (solid = ordinary lines, hollow = not listened to yet, half-filled = unclear), and hatching marks missing audio. In the bottom row, vertical bars are digital input changes, purple triangles are telegraph and steering-mode changes, and red diamonds are alerts and other events. Hover to see which event a mark is. "Legend" at the right end explains the marks.
@@ -99,10 +100,25 @@ Below the playback bar are the position, heading, speed, rudder angle, telegraph
 - Press "Play" and the cursor is in the typing box. Type what you hear. Enter finishes a line; Shift+Enter adds a line break. Enter while choosing characters in an input method does not finish the line.
 - While the box is empty, the space bar plays or pauses.
 - A line takes its start and end from the speech you have just heard and not typed yet, not from when you began typing. The time it will get is shown above the box beforehand. If no sound is found, the line starts at the current position.
-- Times are best when you stop after a short stretch and type it. You can also hear several lines and then type them: the tool divides the time between them at the pauses. If the division is wrong, drag the start and end on the waveform.
+- Times are best when you stop after a short stretch and type it; the playback mode "Stop after each" does that for you. You can also hear several lines and then type them: the tool divides the time between them at the pauses. If the division is wrong, drag the start and end on the waveform.
 - To listen again while typing, press −3 or +3 in the playback bar, or Alt+←/→. The line you are typing stays open; dragging the progress bar, jumping or clicking another line finishes it first. If you delete everything halfway, no empty line is left.
 - With the cursor outside any text field, just type: the cursor goes back to the typing box.
 - Press "Speaker" above the typing box to choose who is speaking: for the line being typed, or for the line just finished if you have not started a new one. The cursor then returns to the typing box.
+
+### Typing stretch by stretch
+
+With the playback mode on "Stop after each", your hands stay on the typing box:
+
+1. Press the space bar. Playback stops when a stretch of speech ends.
+2. Type, and press Enter. If several people speak in the stretch, type a line for each, with Enter after every one.
+3. With the box empty, the space bar or Enter plays the next stretch. Silence in between is jumped over.
+
+- Esc while you are typing plays the same stretch from its start; the line stays open. To go back only a little, press Alt+←.
+- A pause of about one second ends a stretch. In long speech a shorter pause is enough; speech without any pause is stopped after about 20 seconds.
+- Sound too faint for the activity bands is played, but playback does not stop after it.
+- The level that counts as silence is half that of the activity bands, so a distant voice is not skipped. A microphone with a loud background is hardly ever silent, so less can be skipped.
+- When you hear several channels together, all of them have to be silent. Parts not analyzed yet are analyzed first.
+- The choice is not remembered: opening the recording again starts with "Continuous".
 
 ### Readback, overlap and unclear
 

@@ -1288,7 +1288,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   function setCh() { $('exportChannel').value = sel.value; au.setChannel(sel.value).catch(e => { html('playstatus', () => esc(tr('switchFailed', { message: errorText(e) }))); }); }
   sel.addEventListener('change', setCh); sel.addEventListener('change', selTitle);
   const elapsed = s => { s = Math.max(0, s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), sec = Math.floor(s % 60); return (h ? pad(h) + ':' : '') + pad(m) + ':' + pad(sec); };
-  function playerControls() { rawText('playbtn', (au.paused ? '▶ ' : '⏸ ') + VDRI18n.t(au.paused ? 'action.play' : 'action.pause')); $('radarPlay').textContent = au.paused ? '▶' : '⏸'; $('seek').value = au.currentTime; $('playelapsed').textContent = elapsed(au.currentTime) + ' / ' + elapsed(DUR); }
+  function playerControls() { rawText('playbtn', (au.paused ? '▶ ' : '⏸ ') + VDRI18n.t(au.paused ? 'action.play' : 'action.pause')); $('radarPlay').textContent = au.paused ? '▶' : '⏸'; $('seek').value = au.currentTime; $('playelapsed').textContent = $('seek').title = elapsed(au.currentTime) + ' / ' + elapsed(DUR); }
   $('seek').max = DUR;
   $('seek').oninput = e => { au.currentTime = +e.target.value; playerControls(); };
   // Keyboard steps on the seek bar: arrows 1 s, Page Up / Page Down 1 min, Home / End the ends. Dragging keeps 0.1 s.
@@ -1455,9 +1455,10 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   const raw = VDRRawView.create(view);
   const { tick: rawTick } = raw;
 
+  const analyse = (channels, start, end, signal) => store.ensureEnvelopes(channels, start, end, { signal }).finally(flushMedia);
   // ---- 找操船動作（view_moves.js）：聲音只分析候選時段，和波形共用同一份分析結果 ----
   const moves = VDRMoves.create({ ...view, nav, conningRows: conning.rows, lever: code => conning.coded('lever', code), timeLink: raw.timeLink,
-    activity: ch => VHF[ch] || [], analyse: (channels, start, end, signal) => store.ensureEnvelopes(channels, start, end, { signal }).finally(flushMedia) });
+    activity: ch => VHF[ch] || [], analyse });
 
   // ---- 警報與事件、事件序列（view_events.js）----
   const events = VDREventsView.create({ ...view, au, coded: conning.coded, pumpText: conning.pumpText, digital, timeLink: raw.timeLink, clockMs: raw.clockMs, noteMarkers: () => markers });
@@ -1623,7 +1624,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     channelShort: ch => chLabel(ch, 0, false, true),
     investigationEventsCsv, unresolvedNotes: () => noteWindow().unresolved,
     recordingId: S.identity, bundleEntries, downloadArchive, exportClip, wav: (ch) => CHS[ch], extra, defaultExtra, exportWav, exports: () => exportHistory, forgetLocal: async () => { await VDRLocal.forgetRecording(S.identity); await renderRecent(); }, ofs: () => OFS, legacy, dur: DUR, gaps: (ch) => (CHS[ch] ? CHS[ch].qa.gaps : []), pending: ch => CHS[ch]?.qa.pending_records || 0, envKnown: ch => CHS[ch]?.envKnown, coverage: coverageInfo,
-    requestWaveforms, channelLabels: ch => chLabel(ch),
+    requestWaveforms, analyse, channelLabels: ch => chLabel(ch),
     shipState, channelDetails: ch => [chPlaces(ch), CHS[ch]?.rate ? tr('channel.rateOnly', { rate: CHS[ch].rate / 1000 }) : ''].filter(Boolean).join(tr('channel.listSep')), onChange: () => { drawSeekmap(); queueSeq(); plot.transcriptChanged(); } });
   const layout = VDRLayout.init($, width => { radar.arrange(width); radarTick(tNow()); }, () => editor.refreshMedia());
   // Keep the activity bands and exportable coverage synchronous.

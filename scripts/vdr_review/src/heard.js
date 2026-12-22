@@ -47,11 +47,11 @@ function without(list, taken) {
  * The phrases a line typed at time t can be about: heard since `from`, the newest not long over, and none from before
  * a long silence. While the sound is
  * playing, a phrase still going on counts to its end; stopped, only what was heard counts.
- * @param {{ env: ArrayLike<number> | null | undefined, known?: ArrayLike<number> | null, rate: number, from: number, t: number, playing?: boolean }} at
+ * @param {{ env: ArrayLike<number> | null | undefined, known?: ArrayLike<number> | null, rate: number, from: number, t: number, playing?: boolean, back?: number }} at
  * @returns {Range[]}
  */
-function heard({ env, known, rate, from, t, playing = false }) {
-  const start = Math.max(0, from, t - BACK), all = phrases(env, known, rate, start, playing ? t + AHEAD : t);
+function heard({ env, known, rate, from, t, playing = false, back = BACK }) {
+  const start = Math.max(0, from, t - back), all = phrases(env, known, rate, start, playing ? t + AHEAD : t);
   const list = all.filter(([s]) => t - s >= Math.min(NOTICED, t - start));
   const last = list[list.length - 1];
   if (!last || t - last[1] > RECENT) return [];
