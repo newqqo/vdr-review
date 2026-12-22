@@ -267,13 +267,18 @@ Sound activity on each channel. Click a channel to switch to it; click the wavef
 
 ### AIS targets
 
-The vessels heard over AIS at the playback position, updated every second. Click a column name to sort, again to reverse. Click a row to make that vessel the other vessel (orange line on the left).
+"Now" lists the vessels heard over AIS at the playback position, updated every second. Click a column name to sort, again to reverse. Click a row to make that vessel the other vessel (orange line on the left).
+
+"Closest in the period" has one row per vessel: the time when it was closest to own ship in this period, and at that moment the distance between the hulls (meters) and between the antennas (nautical miles), the true bearing, and its speed and course. The closest comes first. Click a row to make it the other vessel and go to that moment.
 
 - Each vessel is taken from the last position it sent. It is left out after 10 minutes without a new one and gray after 3 minutes. "Age" is how long before the playback position that report came.
 - Range and true bearing are measured from own position to the other vessel's position. Both are first moved forward to the playback time at their own speed and course; a vessel that sent no speed or course stays where it reported.
 - CPA and TCPA assume that both vessels keep their present speed and course. TCPA is minutes:seconds; a minus sign means the closest point is already past. "—" means that the speed or course of either vessel is missing.
 - A red row has a CPA within the limit and a TCPA still to come within the limit. The limits can be changed and are kept in this computer's browser.
 - The range is between the two AIS antennas, not between the hulls; for the hull distance see "[Speed & heading](#speed--heading)". The values are calculated by this tool and may differ from the CPA the ship's radar or ECDIS showed at the time.
+- In "Closest in the period", the distance between the hulls is estimated from the antenna position, length, beam and heading of both ships as sent over AIS, for vessels whose antenna came within 1 nautical mile. "—" means that a size or heading is missing; the antenna distance is then used for sorting. Positions and sizes have errors: 0 does not prove contact. The size of own ship can be corrected under "Vessel sizes and other vessel".
+- "Closest in the period" moves both vessels to the same moment before measuring. Between two positions more than 1 minute apart nothing is assumed (except for a vessel that hardly moved); only the moment a position arrived counts.
+- "Closest in the period" leaves out the time when both vessels are stopped (both under 0.5 knots) and wrong positions that suddenly jump. Tugs and pilot boats that come alongside are near the top; the ship type tells them apart.
 - Ship type, call sign, destination and IMO number are what the other vessel entered itself and may be out of date or wrong. Only a destination received before the playback position is shown.
 
 ### Speed & heading

@@ -28,7 +28,7 @@ This is a personal project. It does not represent any authority or VDR manufactu
   - radar/ECDIS screens;
   - your own ship, AIS targets, buoys and base stations on a map (click a target to compare it with your ship);
   - distance and bearing between two points, on the map or on an enlarged screen;
-  - a table of AIS targets with range, bearing, CPA, TCPA, ship type and destination;
+  - a table of AIS targets with range, bearing, CPA, TCPA, ship type and destination, and for the whole period when each vessel was closest;
   - the ship's state at that moment: position, heading, course and speed over ground, rudder angle, steering mode, engine telegraph, RPM, wind, depth and active alarms;
   - curves of the rudder angle, telegraph, engine orders and RPM, thrusters, rate of turn and depth for the whole period, on the same time axis as the transcript;
   - a search for conning moves, such as full astern or 30° of rudder, for sudden losses of speed, and for the periods with the most orders and talk.

@@ -1489,7 +1489,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   const { refreshWindow: refreshEventWindow, renderSeq, queueSeq, tick: eventTick, investigationEventsCsv } = events;
 
   // ---- 當下船況（view_ship.js）----
-  const targets = VDRTargets.create({ ...view, ais, nav, ownReports, names, aisSources, osel, chooseOther });
+  const targets = VDRTargets.create({ ...view, ais, nav, ownReports, ownHdgAt, dims, names, aisSources, osel, chooseOther });
   const ship = VDRShipView.create({ ...view, nav, ownReports, conningRows: conning.rows, conningValue: conning.value, showAlerts: events.showAlerts });
   const { tick: shipTick, shipState } = ship;
 

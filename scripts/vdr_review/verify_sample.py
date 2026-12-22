@@ -827,8 +827,45 @@ def check_targets(page, t0: int) -> dict:
     page.locator(f"table.targets tr[data-mmsi='{pick}'] button").click()
     assert page.locator("#other").input_value() == pick and page.locator("table.targets tr.chosen").get_attribute("data-mmsi") == pick
     page.locator("#other").evaluate("(e, v) => { e.value = v; e.dispatchEvent(new Event('change')); }", other)
+    closest = check_closest(page, t0)
     page.locator("#toolDock [data-tab=event]").click()
-    return {mmsi: row[2:6] for mmsi, row in shown.items()}
+    return {**{mmsi: row[2:6] for mmsi, row in shown.items()}, "closest": closest}
+
+
+def check_closest(page, t0: int) -> dict:
+    """Every vessel at the moment it was closest in the period, against the generator's own geometry; a row goes there (#224)."""
+    page.locator("#targetList [data-mode=period]").click()
+    lines = page.locator("table.targets tbody tr")
+    assert lines.count() == 3 and page.locator("#limit_cpa").count() == 0
+    first, length = page.evaluate("t0 => [(__vdrReview.W0 - t0) / 1000, __vdrReview.player.duration]", t0)
+    rows, before = {}, page.locator("#other").input_value()
+    for target in SAMPLE.TARGETS:
+        def miles(s: float) -> float:
+            own, there = SAMPLE._own_position(s), SAMPLE.target_state(target, s)
+            return math.hypot((there[0] - own[0]) * 60, (there[1] - own[1]) * 60 * math.cos(math.radians(own[0])))
+        mmsi = str(target[0])
+        line = page.locator(f"table.targets tr[data-mmsi='{mmsi}']")
+        cells, at = line.locator("td").all_text_contents(), (float(line.get_attribute("data-at")) - t0) / 1000
+        # A vessel is heard from every 6 or 30 s, so there may be no position in the last seconds of the period.
+        every = 30 if target[7] == 1 else 6
+        least = [min(miles(first + s / 2) for s in range(2 * int(length - cut))) for cut in (0, every + 2)]
+        # The hulls are nearer than the antennas by at most both lengths; only within a mile of the antenna are they laid out.
+        hull = None if cells[2] == "—" else float(cells[2])
+        assert cells[0] == target[1] and least[0] - 0.02 < float(cells[3]) < least[1] + 0.05 and abs(miles(at) - float(cells[3])) < 0.02, (cells, least, at)
+        assert hull is None or float(cells[3]) * 1852 - 500 < hull < float(cells[3]) * 1852, cells
+        rows[mmsi] = cells[2:5]
+    shown = [float(v) for v in lines.locator("td:nth-child(4)").all_text_contents()]
+    assert shown == sorted(shown)
+    pick = next(m for m in rows if m != before)
+    line = page.locator(f"table.targets tr[data-mmsi='{pick}']")
+    at = float(line.get_attribute("data-at"))
+    line.locator("button").click()
+    page.wait_for_function("ms => Math.abs(__vdrReview.W0 + __vdrReview.player.currentTime * 1000 - ms) < 700", arg=at)
+    assert page.locator("#other").input_value() == pick and "chosen" in line.get_attribute("class")
+    page.locator("#targetList [data-mode=now]").click()
+    page.wait_for_function("document.querySelector('#limit_cpa') && document.querySelectorAll('table.targets tbody tr').length === 3")
+    page.locator("#other").evaluate("(e, v) => { e.value = v; e.dispatchEvent(new Event('change')); }", before)
+    return rows
 
 
 def check_values_and_picture(page, t0: int) -> dict:
