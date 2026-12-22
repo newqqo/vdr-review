@@ -292,6 +292,7 @@ def check_plot_readout(page, t0: int) -> dict:
 def check_find(page, t0: int) -> list:
     """"Find" in the conning panel: the telegraph order and its answer are one place, and a click goes there (#121)."""
     page.locator("#conningDetails > summary").click()
+    page.locator("#movePick option[value=step3]").wait_for(state="attached")  # filled when the panel opens
     options = page.locator("#movePick option").all_text_contents()
     assert "任何倒車（0）" in options and "半速前進 HALF AHEAD（1）" in options and "右舵 30° 以上（0）" in options, options
     page.locator("#movePick").select_option("step3")
