@@ -38,6 +38,7 @@ function create(deps) {
   }
   function reportInfo(report, t) {
     if (!report) return '';
+    if (Array.isArray(report)) return report.map(r => reportInfo(r, t)).join('; ');
     if ('answer' in report && !('t' in report)) return tr('conn.orderAnswer', {
       order: reportInfo(report.order, t) || '—', answer: reportInfo(report.answer, t) || '—'
     });

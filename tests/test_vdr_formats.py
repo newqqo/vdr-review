@@ -1475,6 +1475,32 @@ console.log(JSON.stringify({prior:atTime('telegraph1|0',when-1).text,current:pai
     assert "conn.wind.T" in result["wind"] and "conn.wind.R" in result["wind"]
 
 
+def test_two_rudder_inputs_are_both_shown_with_their_source_and_never_alternate():
+    script = """
+const tr=(k,p)=>k==='conn.at'?p.value+' @'+p.place:k==='conn.age'?p.seconds+'s':p?.value??k;
+const sourceLabel=p=>'input'+p, queryMs=t=>t*1000, {lastT}=require('""" + SRC + """/view_util.js');
+// Input 3 repeats the same value; input 22 follows the rudder and stops after 4 s. Their reports interleave.
+const rudder=[];
+for(let i=0;i<40;i++){rudder.push({t:i*1000,port:3,tag:'AGRSA',stbd:-0.4,portSide:null});if(i<5)rudder.push({t:i*1000+500,port:22,tag:'YXRSA',stbd:-5*i,portSide:null});}
+const S={conning:{values:{rudder}}};
+"""
+    script += app_section("const CV = S.conning", "function conningHTML(", "view_conning.js")
+    script += app_section("function reportInfo(", "let shipLast =", "view_ship.js")
+    script += """
+const row=conningRows.find(r=>r.key==='rudder'), text=ms=>conningValue(row,ms)?.text;
+console.log(JSON.stringify({before:text(-1)??null,first:text(400),both:[3400,3600,4000,4600].map(text),old:text(39000),
+ sources:reportInfo(conningValue(row,3600).report,3.6),panel:panelRows.map(r=>[r.label(),conningValue(r,4600).text])}));
+"""
+    r = run_node(script)
+    assert r["before"] is None and r["first"] == "0.4° @input3"
+    # Whichever input reported last, both values stay in the same place.
+    assert r["both"] == ["0.4° @input3 · 10.0° @input22", "0.4° @input3 · 15.0° @input22",
+                         "0.4° @input3 · 15.0° @input22", "0.4° @input3 · 20.0° @input22"]
+    assert r["old"] == "0.4° @input3 · 20.0° @input22 35s"
+    assert "input3 AGRSA" in r["sources"] and "input22 YXRSA" in r["sources"] and "00:00:03.500Z" in r["sources"]
+    assert [text for _, text in r["panel"]] == ["0.4°", "20.0°"]
+
+
 def test_ais_candidates_respect_selected_source_and_recompute_after_clock_shift():
     script = """
 const DSP=require('""" + SRC + """/dsp.js'), ownM=null, MLON=111320, MLAT=111132;
