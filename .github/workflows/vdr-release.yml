@@ -68,7 +68,7 @@ jobs:
           python -m pip install -r scripts/vdr_review/requirements-test.txt
 
       - name: Test
-        run: python scripts/vdr_review/run_tests.py --root . --basetemp "${{ runner.temp }}/vdr-pytest"
+        run: python scripts/vdr_review/run_tests.py --root . --jobs 4 --basetemp "${{ runner.temp }}/vdr-pytest"
 
       - name: Build the site
         run: python scripts/vdr_review/build.py --site _site
