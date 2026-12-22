@@ -94,5 +94,30 @@ def test_port_manoeuvres_do_not_push_out_a_later_event():
     assert r[-1] == [8970, 3] and len([p for p in r if p[0] < 1800]) == 2
 
 
+def test_an_own_condition_is_one_place_until_the_value_stays_away():
+    r = case("own")
+    # 16 m for 10 s between 14 m and 12 m does not split the place, a minute without reports does; the lowest depth is given.
+    assert [x[:3] for x in r["shallow"]] == [[60, 120, "12.0 m"], [300, 319, "9.0 m"]]
+    assert [x[:3] for x in r["deep"]] == [[0, 60, "30.0 m"], [120, 199, "40.0 m"]]
+    assert r["late"][0][0] == 100 and r["late"][0][3] is True and r["late"][1][3] is False  # already so when the window starts
+    assert [x[0] for x in r["stbd"]] == [40] and [x[0] for x in r["port"]] == [80]  # the order of 30 degrees does not count beside the actual angle
+    assert [x[0] for x in r["either"]] == [40, 80] and r["none"] == [] and len(r["ordersOnly"]) == 1
+    # Both engines slowed down together: one place with the lowest speed. One alone is named.
+    assert r["engines"][0][:3] == [100, 140, "40.0 rpm"] and r["engines"][0][4] == [] and len(r["engines"][1][4]) == 1
+    assert r["sides"] == {"rudder": ["stbd", "port", "either"], "depth": ["over", "under"]}
+
+
+def test_speeds_are_values_to_look_for():
+    r = case("own")
+    assert r["speeds"] == [["sog", "conn.of(plot.key.sog|kn)", 72, 15]]  # with the last report before the window; nothing for a speed that was not recorded
+    assert r["fast"] == [[60, 100, 12.5]]
+
+
+def test_the_first_condition_is_near_what_was_recorded():
+    r = case("own")
+    assert r["usual"] == {"rudder": ["either", 20], "rpmS": ["over", 81], "depth": ["under", 10], "sog": ["over", 11]}
+    assert r["slow"] == ["over", 3]  # 3.4 kn: one decimal below 5
+
+
 def test_overlapping_sound_is_counted_once():
     assert case("covered") == [30, 3, 0]

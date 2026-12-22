@@ -1408,7 +1408,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   playerControls();
 
   // ---- 操船資料（view_conning.js）----
-  for (const id of ['conningGauges', 'conningRudder', 'conningList', 'movePick', 'moveList', 'moveStatus', 'movesMissing', 'eventList', 'eventCount']) { htmlBindings.delete(id); $(id).textContent = ''; }
+  for (const id of ['conningGauges', 'conningRudder', 'conningList', 'movePick', 'ownValue', 'ownSide', 'moveList', 'moveStatus', 'movesMissing', 'eventList', 'eventCount']) { htmlBindings.delete(id); $(id).textContent = ''; }
   const conning = VDRConningView.create(view);
   const { tick: conningTick } = conning;
 
@@ -1454,7 +1454,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   const { tick: rawTick } = raw;
 
   // ---- 找操船動作（view_moves.js）：聲音只分析候選時段，和波形共用同一份分析結果 ----
-  const moves = VDRMoves.create({ ...view, conningRows: conning.rows, lever: code => conning.coded('lever', code), timeLink: raw.timeLink,
+  const moves = VDRMoves.create({ ...view, nav, conningRows: conning.rows, lever: code => conning.coded('lever', code), timeLink: raw.timeLink,
     activity: ch => VHF[ch] || [], analyse: (channels, start, end, signal) => store.ensureEnvelopes(channels, start, end, { signal }).finally(flushMedia) });
 
   // ---- 警報與事件、事件序列（view_events.js）----
