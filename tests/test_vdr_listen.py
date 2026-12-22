@@ -59,3 +59,5 @@ def test_player_hears_channels_together_without_moving():
     assert r["unknown"] == "core.stream.channel" and r["kept"] == {"extra": [], "sides": {}, "enhanced": True}
     # A change of sound is not a jump: a line being typed stays open.
     assert set(r["reasons"]) == {"user", "buffer", "channel"}
+    # The transcript follows the channels heard: told once per change, not for the same settings again.
+    assert r["mixes"] == ["B", ""]

@@ -976,7 +976,7 @@ function createPlayer({ element, store, channel, status = () => {}, onUpdate = (
       const before = JSON.stringify([extra, sides, enhanced]), t = globalTime();
       extra = wanted; sides = { ...(next.sides ?? sides) }; enhanced = !!(next.enhanced ?? enhanced);
       if (JSON.stringify([extra, sides, enhanced]) === before) return pending;
-      clearNext();
+      clearNext(); emit('mixchange');
       // Like the next piece of the same sound: the position stays and a line being typed is left open.
       return prepare(t, true, 'buffer');
     },

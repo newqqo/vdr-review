@@ -711,7 +711,7 @@ const node={clientWidth:830,clientHeight:24,addEventListener(k,f){events[k]=f},g
 const $=()=>node,T0=0,DUR=4000,fmtClock=t=>String(t+TZ),S={digitalMarks:[1010],eventMarks:[2020]};
 const VDRHeard=require(HEARD);
 const CHS={A1:{qa:{gaps:[[4,8]]}}}, data=[{start:0,end:3,st:0},{start:2,end:4,st:2}];
-const editor={state:()=>({A1:data})};
+const editor={listed:()=>data};
 """ + draw + """
 drawSeekmap();
 data[0].text='text';

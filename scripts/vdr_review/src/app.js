@@ -1317,7 +1317,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   function drawSeekmap() {
     const node = $('seekmap'), w = node.clientWidth, h = node.clientHeight, dpr = window.devicePixelRatio || 1;
     if (!w || !h) return;
-    const gaps = CHS[sel.value]?.qa.gaps || [], cues = editor?.state()[sel.value] || [];
+    const gaps = CHS[sel.value]?.qa.gaps || [], cues = editor?.listed() || [];
     const digital = S.digitalMarks || [], events = S.eventMarks || [], groups = S.eventMarkGroups || [];
     const width = Math.round(w * dpr), height = Math.round(h * dpr);
     if (node.width === width && node.height === height && sameOverview(w, h, dpr, gaps, cues, digital, events, groups)) return;
@@ -1571,6 +1571,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     checkSummary: events.checkSummary, checkItem: events.checkItem });
   $('datast').addEventListener('click', (e) => { const b = e.target.closest('[data-t]'); if (b) au.currentTime = Math.max(0, +b.dataset.t - 1); });
   sel.addEventListener('change', renderDataStatus); sel.addEventListener('change', () => drawSeekmap());
+  au.addEventListener('mixchange', () => drawSeekmap());
   osel.onchange = () => { otherChanged(); saveExtra(); recalc(); };
   $('aisSource').onchange = () => { refreshCandidates(); otherChanged(); saveExtra(); recalc(); };
   $('fixed').onchange = () => { saveExtra(); recalc(); };
