@@ -29,13 +29,17 @@ function create(deps) {
   // Drawn at the size it is shown (times the pixel ratio), so the axis labels stay 12 px at any width.
   let Lp = 70, Rp = 2330, TOP = 20, B = 540, px = 1;
   // The conning lanes of this window, made when the plot is first shown and again after a clock correction.
-  let lanes = [], cues = [], trendFor = null, trendTop = 0, trendEnd = 0;
+  let lanes = [], cues = [], trendFor = null, cuesFor = null, trendTop = 0, trendEnd = 0;
   const trendNames = { tr, sourceLabel, lever, rowLabel: key => conningRows.find(r => r.key === key)?.label() ?? key };
   function readTrend() {
     const from = (T0 + ofs()) * 1000;
-    if (trendFor === from) return;
-    trendFor = from; plot = null;
-    lanes = VDRTrend.lanes(S.conning?.values, from, from + DUR * 1000, trendNames);
+    if (trendFor !== from) {
+      trendFor = from; cuesFor = null;
+      lanes = VDRTrend.lanes(S.conning?.values, from, from + DUR * 1000, trendNames);
+    }
+    // An edited transcript renews only its own row: a day of instrument data takes about half a second to read.
+    if (cuesFor === from) return;
+    cuesFor = from; plot = null;
     cues = lanes.length ? VDRTrend.cues(editor()?.state(), from) : [];
     cv.style.setProperty('--trend', VDRTrend.heightOf(lanes, cues) + 'px'); $('trendHint').hidden = !lanes.length;
   }
@@ -110,7 +114,7 @@ function create(deps) {
   // Labels are painted, not page text, so a language change paints again; so does an edited transcript, once typing pauses.
   const repaint = () => { plot = null; draw(tNow()); };
   let typing = 0;
-  const transcriptChanged = () => { clearTimeout(typing); typing = setTimeout(() => { trendFor = null; repaint(); }, 300); };
+  const transcriptChanged = () => { clearTimeout(typing); typing = setTimeout(() => { cuesFor = null; repaint(); }, 300); };
   cv.closest('details')?.addEventListener('toggle', () => draw(tNow()));
   if (typeof ResizeObserver === 'function') new ResizeObserver(() => draw(tNow())).observe(cv);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) draw(tNow()); });

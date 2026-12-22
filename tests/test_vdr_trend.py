@@ -86,6 +86,6 @@ def test_painting_keeps_the_actual_value_on_top_and_inside_its_lanes():
 def test_plot_shares_its_axis_cursor_and_readout_with_the_curves():
     plot, app = ((SRC / n).read_text(encoding="utf-8") for n in ("view_plot.js", "app.js"))
     # Read again after a clock correction, and painted again after a language change or an edited transcript.
-    assert "if (trendFor === from) return;" in plot and "return { draw, refreshLanguage: repaint, transcriptChanged };" in plot
+    assert "if (trendFor !== from) {" in plot and "cuesFor = null; repaint();" in plot and "return { draw, refreshLanguage: repaint, transcriptChanged };" in plot
     assert "plot.refreshLanguage();" in app and "plot.transcriptChanged();" in app
     assert app.index("VDRConningView.create(view)") < app.index("VDRPlotView.create(")
