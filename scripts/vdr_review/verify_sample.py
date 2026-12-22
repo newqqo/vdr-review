@@ -582,7 +582,7 @@ def check_find(page, t0: int) -> list:
     # The sample slows down from 12 to 9 kn within a minute: the largest losses of speed are listed (#202).
     page.locator("#movePick").select_option("slowing")
     slowing = page.locator("#moveList li").all_inner_texts()
-    assert slowing and "12.0 → 11" in slowing[0] and "秒內" in slowing[0] and page.locator("#moveOwn").is_hidden(), slowing
+    assert len(slowing) == 1 and "16:00:47" in slowing[0] and "11.9 → 11.1 kn" in slowing[0] and page.locator("#moveOwn").is_hidden(), slowing
     page.locator("#movePick").select_option("step3")
     assert page.locator("#moveOwn").is_hidden()
     seek(page, t0 + 20_000)
