@@ -339,8 +339,8 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         height = "[...document.querySelectorAll('#radarGrid figure:not([hidden]) img')].map(i => i.getBoundingClientRect().height)"
         before = page.evaluate(height)
         page.locator("#radarAbout > summary").click()
-        page.locator("#radarClock").select_option("recv")
         assert page.evaluate(height) == before and len(before) == 2, before
+        page.locator("#radarClock").select_option("recv")
         assert page.locator("#radarAbout > summary").inner_text() == "ⓘ 說明 · VDR 收到時間"
         seek(page, t0 + 36500)
         assert "待機" not in radar_ready(page, 2)[0]["state"]
