@@ -25,7 +25,7 @@
 
 | 編碼 | 用於 | 實作 | 參考 | 1.17.0 重跑（實檔） | CI 合成測試 |
 | --- | --- | --- | --- | --- | --- |
-| G.726（3 位元） | JRC JCY-1800／1850 | 依 CCITT G.726（1990）建議書文字撰寫 | FFmpeg `g726` | 3 份匯出的全部 4,052 個分鐘檔（約 30 億個樣本）逐樣本相同 | `test_vdr_review.py`（與 FFmpeg 比對）、`test_vdr_wasm.py` |
+| G.726（3 位元） | JRC JCY-1800／1850 | 依 CCITT G.726（1990）建議書文字撰寫 | ① 原廠轉出的 16 位元 WAV；② 依建議書另寫的參考解碼器（`tests/g726_ref.js`） | #110 修正後重新比對（不是 1.17.0）：① 1 份匯出的 45 個分鐘檔（3 支麥克風各 15 分鐘，3,780 萬個樣本）逐樣本相同，只有每檔最後 32 位元組（86 個樣本）不同，原廠沒有讀到這一段；② 3 份匯出共 4,052 個分鐘檔，每 16 檔取 1 檔，254 檔（1.9 億個樣本）逐樣本相同（註 3） | `test_vdr_review.py`、`test_vdr_wasm.py`（與參考解碼器比對） |
 | MPEG-2 Layer II | DM100 命名（MPEG） | 內建 | FFmpeg `mp2float` | 1 份匯出的全部 120 檔（5.76 億個樣本）：樣本數相同；浮點最大差 7.1×10⁻⁶ 滿刻度（約 0.23 個 16 位元單位），各檔中位數 1.2×10⁻⁶；轉成 16 位元後最大差 2 個單位（註 1） | `test_vdr_dm100.py` |
 | Speex 寬頻 | DM100 命名（Speex） | 移植 libspeex 1.2.1 浮點解碼器 | FFmpeg `speex` | 1 份匯出的全部 332 個有內容的檔（約 16 億個樣本）：樣本數相同；只把低頻段的輸出高通濾波換成 FFmpeg 的做法時，相關係數最低 0.99992；換入 FFmpeg 已知的全部不同處時，最大差 3 個 16 位元單位（0.049% 的樣本）（註 2） | `test_vdr_speex.py` |
 | MPEG-2 Layer III | Danelec `.vee` | 移植 minimp3 | FFmpeg `mp3float` | 2 份下載檔的全部 1,443 個時段、各 6 聲道（約 21 億個樣本）：依本工具的播放方式（每個時段先解前一時段的最後 5 個音框）與 FFmpeg 的連續解碼相比，長度相同，最大差 1 個 16 位元單位 | `test_vdr_mp3.py`、`test_vdr_vee.py` |
@@ -35,9 +35,10 @@
 | AAC-LC | JRC JCY-1900 | 瀏覽器內建 | 原廠轉檔程式的 WAV | 這次沒有重跑（原廠 WAV 不在本機）。先前在 1 份匯出比對 4 分鐘：去掉第一個音框的編碼延遲後沒有時間差；VHF 完全相同，麥克風在 4 kHz 以下相同（以上是雜訊填補的頻段，依設計不同） | `test_vdr_formats.py`（容器與時間） |
 | 16 位元 PCM | FURUNO 分檔匯出 | 直接讀取樣本 | — | 不需解碼 | `test_vdr_furuno_split.py` |
 
-- 上表六種自行撰寫或移植的解碼器，1.17.0（WebAssembly 核心）在每個比對的檔案上，與加速前最後一版 1.13.0（純 JavaScript）輸出完全相同；在 Node 裡執行實際的 worker 訊息處理程式，結果也與直接解碼相同（不含瀏覽器裡 worker 的排程）。
+- 上表六種自行撰寫或移植的解碼器，1.17.0（WebAssembly 核心）在每個比對的檔案上，與加速前最後一版 1.13.0（純 JavaScript）輸出完全相同；在 Node 裡執行實際的 worker 訊息處理程式，結果也與直接解碼相同（不含瀏覽器裡 worker 的排程）。G.726 的輸出在 #110 改過（註 3），其他五種不變。
 - 註 1：本工具把浮點轉成 16 位元時，負值乘 32768、正值乘 32767；FFmpeg 兩邊都乘 32768，所以最多差 2 個單位。Layer III 兩邊用同一倍數，最多差 1 個單位。
 - 註 2：本工具依 libspeex 解碼。FFmpeg 的 Speex 解碼器在低頻段高通濾波等處與 libspeex 不同，所以不做調整直接比，相關係數最低只有 0.43；只換掉這個濾波就到 0.99992，差異來自這裡。本機沒有 libspeex，還沒有直接與它比對。
+- 註 3：1.27.0 以前的 G.726 解碼與 FFmpeg 逐樣本相同，但 FFmpeg 有幾處與建議書不同：量化步階混合時保留了建議書要先截掉的小數，還原的訊號超出範圍時溢位成相反極性（聽起來是爆音）。與原廠 WAV 比對後改照建議書，所以不再與 FFmpeg 相同。
 
 - CI 檢查內嵌的 WebAssembly 核心能由原始碼逐位元組重建（`test_vdr_wasm.py`）。
 - AAC-LC 與 Ogg Vorbis 用瀏覽器內建的解碼器，結果可能隨瀏覽器版本不同；本機檢查用 Chrome。
@@ -115,7 +116,7 @@ What this tool has been checked against, how much data was used, the results and
 
 **Levels.** A: synthetic tests in CI. B: real exports read and found consistent with the inferred layout. C: the same input compared sample by sample with FFmpeg, the ITU-T reference, the JM reference decoder or the vendor's own WAV export. D: the same moments compared with the vendor's playback software. E: model acceptance on a named computer and browser (not done for any model).
 
-**Decoders.** Re-run on 1.17.0 on real exports (aggregates): G.726, all 4,052 minute files identical to FFmpeg; MPEG-2 Layer II, all 120 files, equal sample counts, float difference at most 7.1e-6 of full scale (2 steps at 16 bits, from asymmetric float-to-int scaling); Speex, all 332 non-empty files, equal sample counts, correlation at least 0.99992 with FFmpeg once FFmpeg's different low-band high-pass is matched (not yet compared with libspeex itself); MPEG Layer III, both `.vee` files (1,443 periods x 6 channels) within one 16-bit step of FFmpeg as the tool plays them; G.722.1, all 636 files identical to the ITU-T reference port and 24/24 vendor WAVs identical; H.264 profile 144, all 812 files and 12,856 pictures identical to JM 9.2; Ogg Vorbis (browser), decode length equals the last granule on all 3,591 files. On every compared file the WebAssembly decoders of 1.17.0 equal the pure JavaScript decoders of 1.13.0. AAC-LC (browser) was not re-run; the earlier 4-minute comparison with the vendor converter is in section 2.
+**Decoders.** Re-run on 1.17.0 on real exports (aggregates): MPEG-2 Layer II, all 120 files, equal sample counts, float difference at most 7.1e-6 of full scale (2 steps at 16 bits, from asymmetric float-to-int scaling); Speex, all 332 non-empty files, equal sample counts, correlation at least 0.99992 with FFmpeg once FFmpeg's different low-band high-pass is matched (not yet compared with libspeex itself); MPEG Layer III, both `.vee` files (1,443 periods x 6 channels) within one 16-bit step of FFmpeg as the tool plays them; G.722.1, all 636 files identical to the ITU-T reference port and 24/24 vendor WAVs identical; H.264 profile 144, all 812 files and 12,856 pictures identical to JM 9.2; Ogg Vorbis (browser), decode length equals the last granule on all 3,591 files. On every compared file the WebAssembly decoders of 1.17.0 equal the pure JavaScript decoders of 1.13.0. AAC-LC (browser) was not re-run; the earlier 4-minute comparison with the vendor converter is in section 2. G.726 was changed after 1.27.0 (#110) and compared again: 45 minute files (three microphones, 37.8 million samples) equal the vendor converter's WAV files except in the last 32 bytes of each file, which that converter does not read, and 254 of the 4,052 minute files (every 16th) equal `tests/g726_ref.js`, a decoder written separately from the Recommendation. Up to 1.27.0 the decoder equalled FFmpeg, which keeps scale factor bits the Recommendation truncates and lets loud signals wrap to the opposite polarity.
 
 **Timing.** The tool never shifts time by itself; the stream list shows VDR time minus sentence UTC per source and the reviewer applies a correction. Measured offsets per format are in section 3. None has been checked against an independent time source such as a VTS recording of the same call.
 
