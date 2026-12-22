@@ -168,21 +168,22 @@ function create(deps) {
           ctx.restore();
         };
         const rows = targetRows(t).filter(r => r.range != null && r.range * scale < Math.hypot(w, h) / 2).sort((a, b) => b.range - a.range);
-        const names = /** @type {{ x: number, y: number, chosen: boolean, text: string }[]} */ ([]);
+        const names = /** @type {{ x: number, y: number, chosen: boolean, text: string }[]} */ ([]), ships = [[cx, cy]];
         rows.forEach(r => {
           const x = cx + r.range * scale * Math.sin(r.bearing * rad), y = cy - r.range * scale * Math.cos(r.bearing * rad), chosen = r.mmsi === osel.value;
           vessel(x, y, r.cog, r.cog, r.sog, chosen ? COLOR.other : r.faded ? COLOR.line : COLOR.soft);
-          names.unshift({ x: x + 12, y: y + 14, chosen, text: r.name || r.mmsi });
+          names.unshift({ x, y, chosen, text: r.name || r.mmsi }); ships.push([x, y]);
         });
-        // Names of the other vessel and then the nearest, where they do not cover one another.
+        // Names of the other vessel and then the nearest, where they do not cover one another; if there is a place, clear of every vessel too.
         const taken = /** @type {number[][]} */ ([]);
         for (const n of names.sort((a, b) => Number(b.chosen) - Number(a.chosen)).slice(0, 12)) {
           font(17, n.chosen);
           const wide = ctx.measureText(n.text).width;
-          if (n.x + wide > left + w) n.x -= wide + 24;  // on the other side of the vessel
-          const end = n.x + wide;
-          if (taken.some(([a, b, y]) => n.x < b && end > a && Math.abs(n.y - y) < 20)) continue;
-          taken.push([n.x, end, n.y]); write(n.text, n.x, n.y, n.chosen ? COLOR.other : COLOR.faint);
+          const places = [14, -16].flatMap(dy => [n.x + 12, n.x - 12 - wide].map(x => [x, n.y + dy])).filter(([x, y]) => x >= left && x + wide <= left + w && y > top + 8 && y < top + h - 8)
+            .filter(([x, y]) => !taken.some(([a, b, at]) => x < b && x + wide > a && Math.abs(y - at) < 20));
+          const place = places.find(([x, y]) => !ships.some(([a, b]) => a > x - 9 && a < x + wide + 9 && Math.abs(b - y) < 18)) || places[0];
+          if (!place) continue;
+          taken.push([place[0], place[0] + wide, place[1]]); write(n.text, place[0], place[1], n.chosen ? COLOR.other : COLOR.faint);
         }
         vessel(cx, cy, value('hdg') ?? value('cog'), value('cog'), value('sog'), COLOR.accent, 11);
       }

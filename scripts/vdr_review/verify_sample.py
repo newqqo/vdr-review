@@ -148,12 +148,23 @@ def check_map_targets(page, t0: int) -> dict:
     assert first not in page.evaluate(PINS_JS)
     label = page.locator(".leaflet-tooltip.other-label").inner_text()
     assert label == name, label
+    # #240: the name is inside the map wherever the vessel is on it, and does not cover the own ship.
+    for from_right in (20, 40, 120, 260):
+        spot = page.evaluate("""gap => { const box = q => document.querySelector(q).getBoundingClientRect(), map = box('#map'), pin = box('.other-pin');
+          __vdrReview.map.panBy([Math.round(pin.left + pin.width / 2 - map.right + gap), 0], {animate: false});
+          const at = box('.other-pin'), name = box('.leaflet-tooltip.other-label');
+          const own = document.querySelector('.ownship-pin').getBoundingClientRect(), x = own.left + own.width / 2, y = own.top + own.height / 2;
+          return {near: Math.abs(name.top + name.height / 2 - at.top - at.height / 2) < 40, inside: name.left >= map.left - 1 && name.right <= map.right + 1,
+            clear: x < name.left || x > name.right || y < name.top || y > name.bottom}; }""", from_right)
+        assert spot == {"near": True, "inside": True, "clear": True}, (from_right, spot)
     # Following the own ship close in puts the other vessel off the map: the hint names it and fits both ships.
     assert page.locator("#follow").is_checked()
     page.evaluate("() => __vdrReview.map.setZoom(18, {animate: false})")
     page.wait_for_selector("#otherHint:not([hidden])")
     hint = page.locator("#otherHint").inner_text()
     assert name in hint and " km" in hint and " NM" in hint, hint
+    assert page.evaluate("""() => { const a = document.querySelector('#otherHint').getBoundingClientRect(), b = document.querySelector('#map').getBoundingClientRect();
+      return a.left >= b.left && a.right <= b.right && a.top >= b.top && a.bottom <= b.bottom; }"""), "the hint stays inside the map"
     assert not page.evaluate(INSIDE_JS)
     page.locator("#otherHint").click()
     page.wait_for_selector("#otherHint", state="hidden")
