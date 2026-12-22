@@ -82,6 +82,7 @@ def verify(browser, html: Path, folder: Path) -> dict:
         result["coverage"] = check_coverage(page)
         result["mark_and_channel"] = check_mark_and_channel(page)
         result["fast_playback"] = check_fast_playback(page, t0)
+        result["stretches"] = check_stretches(page, t0)
         result["sound"] = check_sound(page, t0)
         result["targets"] = check_targets(page, t0)
         result["values"] = check_values_and_picture(page, t0)
@@ -639,6 +640,62 @@ def check_fast_playback(page, t0: int) -> dict:
     page.locator("#edrate").select_option("1")
     assert rate() == 1, rate()
     return {"pace": round(pace, 1)}
+
+
+def check_stretches(page, t0: int) -> dict:
+    """#200: silence is skipped, or playing stops after each stretch of speech and goes on from the typing box."""
+    now = lambda: page.evaluate("__vdrReview.player.currentTime")
+    box = page.locator("#edcompose")
+    stopped = lambda: page.wait_for_function("__vdrReview.player.paused && !__vdrReview.player.seeking")
+    speech = SAMPLE.SPEECH["audio1"]  # the bridge microphone, the first channel
+    page.locator("#ch").select_option(page.locator("#ch option").first.get_attribute("value"))
+    assert page.locator("#playMode").input_value() == "all"
+    seek(page, t0 + 9_000)
+    page.locator("#playMode").select_option("skip")
+    # From the silence at 9 s to just before the speech at 18.5 s, then on to the one at 31 s, without stopping.
+    seen = page.evaluate("""async () => { const a = __vdrReview.player, at = [], start = performance.now();
+      a.addEventListener('seeked', e => { if (!e.repeat) at.push(a.currentTime); });
+      document.querySelector('#playbtn').click();
+      while (a.currentTime < 31 && performance.now() - start < 20000) await new Promise(done => setTimeout(done, 50));
+      return {at, paused: a.paused, seconds: (performance.now() - start) / 1000}; }""")
+    assert len(seen["at"]) == 2 and 18 <= seen["at"][0] < 18.5 and 30.5 <= seen["at"][1] < 31, seen
+    assert not seen["paused"] and seen["seconds"] < 12, seen
+    page.locator("#playbtn").click()
+    # One stretch at a time, with the hands on the typing box.
+    page.locator("#playMode").select_option("parts")
+    seek(page, t0 + 60)
+    box.focus()
+    ends = []
+    for start, length, _ in speech[:2]:
+        page.keyboard.press("Space")
+        page.wait_for_function("t => __vdrReview.player.currentTime > t", arg=start)
+        stopped()
+        ends.append(now())
+        assert start + length <= ends[-1] <= start + length + 0.8, (start, length, ends)
+        assert "空白鍵" in box.get_attribute("placeholder"), box.get_attribute("placeholder")
+    # Playing again while a line is typed repeats the stretch and leaves the line open.
+    box.press_sequentially("synthetic")
+    shown = page.locator("#edcomposeTime").inner_text()
+    page.keyboard.press("Escape")
+    page.wait_for_function("t => __vdrReview.player.currentTime < t", arg=speech[1][0] + 0.5)
+    stopped()
+    assert abs(now() - ends[-1]) < 0.3 and box.input_value() == "synthetic", (now(), ends, box.input_value())
+    assert page.locator("#edcomposeTime").inner_text() == shown, shown
+    # Enter finishes the line; Enter in the empty box plays the next stretch.
+    page.keyboard.press("Enter")
+    assert box.input_value() == "" and page.evaluate("__vdrReview.player.paused")
+    page.keyboard.press("Enter")
+    page.wait_for_function("t => __vdrReview.player.currentTime > t", arg=speech[2][0])
+    stopped()
+    assert speech[2][0] + speech[2][1] <= now() <= speech[2][0] + speech[2][1] + 0.8, now()
+    line = page.evaluate("[...document.querySelectorAll('#edlist .er .tx')].filter(x => x.value === 'synthetic').length")
+    assert line == 1, line
+    page.evaluate("document.activeElement.blur()")
+    page.keyboard.press("Control+z")
+    page.wait_for_function("![...document.querySelectorAll('#edlist .er .tx')].some(x => x.value === 'synthetic')")
+    page.locator("#playMode").select_option("all")
+    assert "空白鍵" not in box.get_attribute("placeholder")
+    return {"skipped to": [round(t, 2) for t in seen["at"]], "ends": [round(t, 2) for t in ends]}
 
 
 def check_sound(page, t0: int) -> dict:

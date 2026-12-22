@@ -86,7 +86,7 @@ body:not(.reviewing) :is(.layout-actions,.sessionbar){display:none}
 #playbackBar .go{font-size:15px;padding:6px 18px;min-width:92px}
 #playbackBar input[type=range]{display:block;width:100%;height:24px;margin:0;padding:0}
 #ch{max-width:min(14vw,200px)}
-#edrate{font-variant-numeric:tabular-nums;background:var(--soft)}
+#edrate,#playMode{font-variant-numeric:tabular-nums;background:var(--soft)}
 .clock-pair{margin-left:6px}
 #playelapsed{font:13px Consolas,monospace;letter-spacing:.01em}
 #playstatus{flex:1 1 80px;min-width:0;max-height:3em;overflow:auto;overflow-wrap:anywhere}
@@ -555,17 +555,20 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
  #go{width:144px}
 }
 /* One row on a laptop: the channel menu and the time field give up width first. */
-@media(min-width:1200px) and (max-width:1520px){
+@media(min-width:1200px) and (max-width:1700px){
  #playbackBar .bar{flex-wrap:nowrap}
  #playbackBar .bar>*{flex:none}
  #playbackBar .bar>:is(label:has(#ch),.jump-time){display:flex;align-items:center;gap:4px;flex:0 1 auto;min-width:0;white-space:nowrap}
  #ch{flex:0 1 auto;min-width:70px}
+ #playbackBar .bar>#playMode{flex:0 1 auto;min-width:56px}
  #go{flex:0 1 144px;min-width:60px}
  /* A message takes what is left of the row, never more; the whole text is its tooltip. */
  #playbackBar .bar>#playstatus{flex:1 1 0;min-width:110px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 }
+/* No room beside the playback mode; the seek bar has the same text as its tooltip. */
+@media(min-width:1200px) and (max-width:1400px){#playelapsed{display:none}}
 @media(max-width:1300px){
- #playbackBar .bar:has(#playstatus:not(:empty)) #playelapsed{display:none}
+ #playbackBar .bar:has(#playstatus:not(:empty)) :is(#playelapsed,.mark-now span){display:none}
  #playbackBar .bar>#tcbtn{flex:0 4 auto;min-width:56px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
  .app-header{gap:7px;padding:6px 12px}
  .sessionbar{padding-left:8px;gap:3px}
@@ -724,6 +727,7 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
   <label class="sound-line" title="只供聽辨，不改變錄音與匯出" data-i18n-title="ui.enhanceHint"><input type="checkbox" id="soundEnhance"> <span data-i18n="ui.enhance">加強音</span></label>
   <div id="soundMix"><div class="sound-head" data-i18n="ui.heardTogether">同時聽</div><div id="soundChannels"></div></div></div></details>
  <select id="edrate" aria-label="播放速度" data-i18n-aria-label="ui.playbackRate" title="播放速度" data-i18n-title="ui.playbackRateHint"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option></select>
+ <select id="playMode" aria-label="播放方式" data-i18n-aria-label="ui.playMode" title="略過靜音：兩秒以上沒有聲音就跳過。逐段停：說完一段就停，空白鍵播下一段；打字中再播，重聽同一段。" data-i18n-title="ui.playModeHint"><option value="all" selected data-i18n="ui.playAll">連續</option><option value="skip" data-i18n="ui.playSkip">略過靜音</option><option value="parts" data-i18n="ui.playParts">逐段停</option></select>
  <span class="clock-pair"><span class="clock" id="clock" title="校正後時間；未校正時等於依檔名推定的時間" data-i18n-title="ui.correctedClock">--:--:--</span><small id="clockDate"></small></span><button id="tcbtn" class="tc" aria-controls="tcpanel" aria-expanded="false" title="錄音時間校正" data-i18n="ui.uncalibrated" data-i18n-title="ui.calibration">時間未校正</button>
  <span class="step-buttons"><button data-j="-10" title="倒退10秒" data-i18n-title="ui.back10">−10</button><button data-j="-3" title="倒退3秒" data-i18n-title="ui.back3">−3</button><button data-j="3" title="前進3秒" data-i18n-title="ui.forward3">＋3</button><button data-j="10" title="前進10秒" data-i18n-title="ui.forward10">＋10</button></span>
  <span id="playelapsed" class="note">00:00 / 00:00</span><button type="button" id="mark" class="mark-now" title="在這一刻記一筆事件筆記：旁邊會開一個欄位寫說明，Enter 記下，Esc 取消（筆記在「航行曲線」）" data-i18n-title="ui.markNowHint"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 3h12v18l-6-4-6 4z"/></svg><span data-i18n="ui.markNow">記下此刻</span></button><span id="markPop" class="legend-pop mark-pop" hidden><span id="markAt" class="note"></span><input id="markText" type="text" size="26" autocomplete="off" aria-label="這一刻的說明（可空白）；Enter 記下，Esc 取消" data-i18n-aria-label="ui.markTextLabel" placeholder="這一刻的說明（可空白）" data-i18n-placeholder="ui.markTextHint"></span><span id="playstatus" class="note" role="status"></span>

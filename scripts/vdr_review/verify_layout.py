@@ -439,7 +439,7 @@ def wording(page) -> dict:
     x, y, w, h = legend.locator("ul").evaluate("e=>{const r=e.getBoundingClientRect();return [r.x,r.y,r.width,r.height]}")
     viewport = page.viewport_size
     assert x >= 0 and y >= 0 and x + w <= viewport["width"] and y + h <= viewport["height"], (x, y, w, h)
-    page.locator("#playelapsed").click()
+    page.locator("#clock").click()
     assert not legend.evaluate("e=>e.open"), "a click elsewhere closes the legend"
 
     sizes = page.evaluate("""()=>{const r=s=>document.querySelector(s).getBoundingClientRect();
