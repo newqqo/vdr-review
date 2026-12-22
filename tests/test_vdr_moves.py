@@ -56,6 +56,17 @@ def test_propulsion_orders_are_found_without_a_telegraph():
     assert r["busy"] == [[5, 0]] and r["withBells"] == [] and r["none"] == ["reverse"]
 
 
+def test_an_engine_speed_inferred_to_be_the_order_is_found_like_an_order():
+    r = case("inferred")
+    # The order goes astern at 90 s and the shaft follows at 100 s: the order is listed by itself, the shaft as reversed.
+    assert r["plain"] == {"inferredAstern": [[90, 150, -40]], "inferredStop": [[60, 90, 1], [150, 199, 0]], "reverse": [[100, 160, -38]]}
+    # Two speeds of which neither is known to be the order are only shafts, and real orders come first.
+    assert list(r["unknown"]) == ["reverse"]
+    assert "inferredAstern" not in r["withBells"] and "astern" in r["withBells"]
+    assert "inferredAstern" not in r["withDemands"] and "demandAstern" in r["withDemands"]
+    assert r["busy"] == [[3, 0]]
+
+
 def test_a_large_rudder_angle_is_one_place_until_it_eases():
     r = case("rudder")
     assert [(h["t"], h["to"], h["peak"]) for h in r["stbd"]] == [(20, 60, 35), (100, 109, 32), (200, 210, 32)]
