@@ -92,8 +92,9 @@ def test_switches_that_carry_their_name_in_the_sentence():
     assert r["both"].startswith("名稱與狀態文字取自錄音內的設定。 句子裡自帶名稱的開關")
     assert r["rows"] == [["FIRE｜ZONE 1", "", "— → ", "Closed"], ["QLC｜Test lamp B [7]", "", "狀態 2 → ", "狀態 1"]]
     assert r["from"] == [["contact", "QLC Test lamp B"], ["digital", "Digital 1"]]
-    first, second, names, states = r["short"]
-    assert first[0] != "0" and second[1] != "8" and names == ["TEST AUTO"] and states == [[1]]
+    # Only the last digit of the checksum, after a zero: read if it agrees, and in this form only.
+    *sums, names, states = r["short"]
+    assert sums == ["59", "58", "5E"] and names == ["TEST CALLS"] and states == [[1]]
     # A watch alarm: one state to a sentence, listed with the contacts that the settings name.
     source, now, note, rows = r["watch"]
     assert source == ["ZZXDR TEST AUTO"] and now.startswith("ZZXDR｜TEST AUTO|狀態 0|00000002|1|") and "Test port|SHUT|00000001 或更早|" in now
