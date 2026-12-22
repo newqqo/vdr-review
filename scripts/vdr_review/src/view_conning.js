@@ -180,10 +180,10 @@ function create(deps) {
   let conningLast = '';
   const pictures = [{ id: 'conningGauges', draw: gauges.main, last: '' }, { id: 'conningRudder', draw: gauges.rudder, last: '' }];
   function conningTick(t) {
-    if (!conningRows.length) return;
+    if (!conningRows.length || !panel.open) return;   // opening the panel draws the current moment
     const h = conningHTML(queryMs(t));
     if (h !== conningLast) { conningLast = h; html('conningList', () => conningHTML(queryMs(tNow()))); }
-    if (panel.open) for (const p of pictures) {
+    for (const p of pictures) {
       const now = p.draw(queryMs(t));
       if (now !== p.last) { p.last = now; html(p.id, () => p.draw(queryMs(tNow()))); }
     }

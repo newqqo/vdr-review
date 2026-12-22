@@ -73,6 +73,6 @@ def test_telegraph_keeps_order_answer_and_engines_apart():
 
 def test_closed_panel_draws_nothing_and_opening_it_draws_the_current_moment():
     r = case("closed")
-    assert r["before"] == {"conningGauges": 0, "conningRudder": 0, "conningList": 1}
+    assert r["before"] == {"conningGauges": 0, "conningRudder": 0, "conningList": 0}
     assert r["opened"] == r["after"] == {"conningGauges": 1, "conningRudder": 1, "conningList": 1}
     assert list(r["none"]) == ["conningList"]

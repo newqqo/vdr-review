@@ -85,6 +85,7 @@ def verify(browser, html: Path, folder: Path) -> dict:
         result["stretches"] = check_stretches(page, t0)
         result["sound"] = check_sound(page, t0)
         result["targets"] = check_targets(page, t0)
+        result["many targets"] = check_many_targets(page)
         result["values"] = check_values_and_picture(page, t0)
         result["video"] = check_video(page, t0)
         result["search"] = check_event_search(page)
@@ -833,6 +834,60 @@ def check_targets(page, t0: int) -> dict:
     return {**{mmsi: row[2:6] for mmsi, row in shown.items()}, "closest": closest}
 
 
+# 400 invented vessels in a table of their own: only the rows in sight are written every second (#231).
+MANY_TARGETS = r"""async () => {
+  const host = document.createElement('div');
+  host.style.cssText = 'position:fixed;left:0;top:0;width:900px;height:320px;z-index:9999;background:#fff';
+  host.innerHTML = '<details id="targetDetails" open><summary></summary><div class="tool-scroll" style="height:280px"><div id="targetList"></div></div></details>';
+  document.body.append(host);
+  const COUNT = 400, vdr = {}, names = {}, details = {}, own = [], other = { value: '' }, source = { value: '' };
+  for (let s = 0; s <= 200; s += 1) own.push({ t: s * 1000, lat: 23, lon: 120 });
+  for (let i = 0; i < COUNT; i += 1) {
+    const mmsi = String(100000001 + i), away = 0.004 + i * 0.0005, drift = (i % 7 - 3) * 0.00001;
+    names[mmsi] = 'TARGET ' + i;
+    vdr[mmsi] = Array.from({ length: 40 }, (_, k) => [k * 5000 + i, 23 + away + drift * k * 5, 120, 5 + i % 9, i % 2 ? 180 : 0]);
+  }
+  let now = 100;
+  const view = VDRTargets.create({
+    $: id => id === 'aisSource' ? source : host.querySelector('#' + id), tr: key => key, esc: text => text, fmtClock: String, fmtDT: String, S: { csv: null }, tz: () => 0,
+    queryMs: t => t * 1000, tNow: () => now, reviewStart: () => 0, reviewEnd: () => 200000, seekReport() {}, ais: { statics: {}, details }, nav: { points: {} }, ownReports: own,
+    ownHdgAt: () => null, dims: () => null, names, aisSources: { vdr, gatehouse: {} }, osel: other, chooseOther() {},
+  });
+  const pane = host.querySelector('.tool-scroll'), rows = () => [...host.querySelectorAll('tbody tr')], frame = () => new Promise(requestAnimationFrame);
+  const text = row => [...row.cells].map(c => c.textContent).join('|') + '#' + row.className;
+  const inSight = () => { const p = pane.getBoundingClientRect(); return rows().map((row, i) => [row.getBoundingClientRect(), i]).filter(([b]) => b.bottom > p.top && b.top < p.bottom).map(([, i]) => i); };
+  // What a whole drawing of this second gives.
+  const whole = () => { const top = pane.scrollTop, by = host.querySelector('th[data-k=range] button'); by.click(); by.click(); pane.scrollTop = top; return rows().map(text); };
+  const differ = (a, b, where) => where.filter(i => a[i] !== b[i]).length;
+  view.tick(now);
+  const head = [...host.querySelectorAll('th')].map(c => Math.round(c.getBoundingClientRect().left)), first = [...rows()[0].cells].map(c => Math.round(c.getBoundingClientRect().left));
+  const out = { rows: rows().length, columns: head.join() === first.join(), cut: rows().slice(0, 8).flatMap(r => [...r.cells]).filter(c => c.scrollWidth > c.clientWidth).length, places: [] };
+  for (const top of [0, 3000, 1e6]) {
+    pane.scrollTop = top; await frame(); await frame();
+    for (let i = 0; i < 4; i += 1) { now += 7; view.tick(now); }
+    const seen = inSight(), drawn = rows().map(text), ids = rows().map(r => r.dataset.mmsi).join(), all = whole();
+    out.places.push({ seen: seen.length, wrong: differ(drawn, all, seen), later: differ(drawn, all, all.map((_, i) => i)), order: ids === rows().map(r => r.dataset.mmsi).join() });
+  }
+  // Scrolled to rows not yet written: they are written at once.
+  now += 7; view.tick(now); pane.scrollTop = 5000; await frame(); await frame(); await frame();
+  const drawn = rows().map(text), seen = inSight(); out.scrolled = differ(drawn, whole(), seen);
+  // Left alone, the rest follow.
+  now += 7; view.tick(now); const before = rows().map(text); await new Promise(r => setTimeout(r, 5600));
+  const after = rows().map(text), all = whole(); out.waiting = differ(before, all, all.map((_, i) => i)); out.settled = differ(after, all, all.map((_, i) => i));
+  host.remove();
+  return out;
+}"""
+
+
+def check_many_targets(page) -> dict:
+    """With hundreds of vessels the rows in sight are always right, and the others are brought up to date when they are looked at or shortly after (#231)."""
+    out = page.evaluate(MANY_TARGETS)
+    assert out["rows"] == 400 and out["columns"] and not out["cut"], out
+    assert all(place["seen"] >= 6 and place["wrong"] == 0 and place["later"] > 300 and place["order"] for place in out["places"]), out
+    assert out["scrolled"] == 0 and out["waiting"] > 300 and out["settled"] == 0, out
+    return out
+
+
 def check_closest(page, t0: int) -> dict:
     """Every vessel at the moment it was closest in the period, against the generator's own geometry; a row goes there (#224)."""
     page.locator("#targetList [data-mode=period]").click()
@@ -1023,15 +1078,15 @@ def check_steady(page, t0: int) -> dict:
     assert kept[0] == kept[1] > 3, kept
     page.locator("#toolDock [data-tab=event]").click()
     # The alert button keeps its place while the values before it get longer and shorter (#227).
-    widths, places = set(), set()
+    shown, places = set(), set()
     for second in (1, 8, 20, 34, 50, 70, 100):
         seek(page, t0 + second * 1000)
         page.wait_for_timeout(120)
-        widths.add(round(page.locator("#shipNow > *").nth(-2).bounding_box()["x"]))
-        box = alerts.bounding_box()
-        places.add(round(box["x"] + box["width"]))
-    assert len(widths) > 1 and len(places) == 1, (widths, places)
-    return {"kept": kept[0], "alerts_at": places.pop()}
+        shown.add(page.locator("#shipNow").inner_text())
+        # From the right end of the row, so that it does not matter where the values wrap with the fonts at hand.
+        places.add(page.evaluate("() => { const e = document.querySelector('#shipNow'); return Math.round(e.getBoundingClientRect().right - e.querySelector('.alerts').getBoundingClientRect().right); }"))
+    assert len(shown) > 1 and places == {0}, (len(shown), places)
+    return {"kept": kept[0], "states": len(shown)}
 
 
 def check_night(page) -> dict:
