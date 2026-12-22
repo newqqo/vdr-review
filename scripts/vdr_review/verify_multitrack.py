@@ -157,7 +157,7 @@ def load(page, source: Path, expected: int) -> dict:
     # waveform control before measuring track alignment or switching channels.
     if not page.locator("#waveDetails").evaluate("e=>e.open"):
         assert not page.locator("#edwaves").is_visible()
-        page.locator("#waveDetails > summary").click()
+        page.locator("#toolDock [data-tab=wave]").click()
     early = tracks(page)
     analyzed = wait_waves(page, expected)
     assert diagnostic(page)["paused"], "Wave analysis must not require playback"

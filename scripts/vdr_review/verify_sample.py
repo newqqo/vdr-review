@@ -346,7 +346,7 @@ def check_plot_readout(page, t0: int) -> dict:
 
 def check_find(page, t0: int) -> list:
     """"Find" in the conning panel: the telegraph order and its answer are one place, and a click goes there (#121)."""
-    page.locator("#conningDetails > summary").click()
+    page.locator("#toolDock [data-tab=conning]").click()
     page.locator("#movePick option[value=step3]").wait_for(state="attached")  # filled when the panel opens
     options = page.locator("#movePick option").all_text_contents()
     assert "任何倒俥（0）" in options and "半速前進 HALF AHEAD（1）" in options and "右舵 30° 以上（0）" in options, options
@@ -466,7 +466,7 @@ def check_sound(page, t0: int) -> dict:
 def check_targets(page, t0: int) -> dict:
     """The AIS target table: range against the generator's own geometry, sorting, the CPA limits and choosing a vessel (#150)."""
     seek(page, t0 + 30_000)
-    page.locator("#targetDetails > summary").click()
+    page.locator("#toolDock [data-tab=targets]").click()
     lines = page.locator("table.targets tbody tr")
     page.wait_for_function("document.querySelectorAll('table.targets tbody tr').length === 3")
     table = lambda: {row[1]: row for row in lines.evaluate_all("rows => rows.map(r => [...r.cells].map(c => c.textContent))")}
@@ -494,14 +494,14 @@ def check_targets(page, t0: int) -> dict:
     page.locator(f"table.targets tr[data-mmsi='{pick}'] button").click()
     assert page.locator("#other").input_value() == pick and page.locator("table.targets tr.chosen").get_attribute("data-mmsi") == pick
     page.locator("#other").evaluate("(e, v) => { e.value = v; e.dispatchEvent(new Event('change')); }", other)
-    page.locator("#eventDetails > summary").click()
+    page.locator("#toolDock [data-tab=event]").click()
     return {mmsi: row[2:6] for mmsi, row in shown.items()}
 
 
 def check_values_and_picture(page, t0: int) -> dict:
     """The values table against the generator's own numbers, and a saved radar picture against the one shown (#151)."""
     seek(page, t0 + 60_000)
-    page.locator("#navigationDetails > summary").click()
+    page.locator("#toolDock [data-tab=navigation]").click()
     page.locator("#valuesStep").select_option("5")
     with page.expect_download() as download:
         page.locator("#valuesCsv").click()
@@ -513,6 +513,7 @@ def check_values_and_picture(page, t0: int) -> dict:
     assert abs(float(at["緯度"]) - own["lat"]) < 1e-3 and abs(float(at["SOG (kn)"]) - own["sog"]) < 0.2 and abs(float(at["HDG (°)"]) - own["heading"]) < 1.5, (at, own)
     assert float(next(v for k, v in at.items() if k.startswith("舵角 (°) 實際"))) == own["rudder"], at
     assert "半速前進" in next(v for k, v in at.items() if k.startswith("俥鐘")), at
+    page.locator("#radarTabs [data-k='all']").click()
     radar_ready(page, 2)
     with page.expect_download() as download:
         page.locator(".radar-unit .radar-save").first.click()
@@ -522,14 +523,14 @@ def check_values_and_picture(page, t0: int) -> dict:
       const a = pixels(shown), b = pixels(saved); return { width: saved.naturalWidth === w, strip: saved.naturalHeight - h, differ: a.reduce((n, v, i) => n + (v !== b[i]), 0) }; }""", picture)
     assert same["width"] and same["strip"] > 40 and same["differ"] == 0, same
     assert download.value.suggested_filename.endswith(".png") and "20300101-1600" in download.value.suggested_filename, download.value.suggested_filename
-    page.locator("#eventDetails > summary").click()
+    page.locator("#toolDock [data-tab=event]").click()
     return {"rows": len(rows), "columns": len(at), "picture": download.value.suggested_filename}
 
 
 def check_event_search(page) -> dict:
     """The search box of the Events tab: only matching rows, marked, and the export holds the same rows (#154)."""
     if not page.locator("#eventDetails").evaluate("n => n.open"):
-        page.locator("#eventDetails > summary").click()
+        page.locator("#toolDock [data-tab=event]").click()
     everything = page.locator("#eventList tbody tr").count()
     page.locator("#seqSearch").fill("俥鐘 半速")
     page.wait_for_function("n => { const r = document.querySelectorAll('#eventList tbody tr').length; return r > 0 && r < n; }", arg=everything)

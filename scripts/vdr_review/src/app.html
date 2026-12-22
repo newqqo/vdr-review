@@ -19,7 +19,7 @@ summary::before{content:"";display:inline-block;width:6px;height:6px;border:soli
 details[open]>summary::before{transform:rotate(45deg)}
 .icon{display:inline-block;flex:none;width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle}
 .note{color:var(--mut);font-size:12.5px}
-.app-header,.brand,.sessionbar,.app-tools,.layout-actions,#viewMode,.app-header :is(button,summary){display:flex;align-items:center;gap:6px}
+.app-header,.brand,.sessionbar,.app-tools,.layout-actions,.app-header :is(button,summary){display:flex;align-items:center;gap:6px}
 .app-header{min-height:50px;background:var(--navy);color:white;padding:7px 18px;gap:14px;flex-wrap:wrap;font-size:13px}
 .brand{gap:9px}.brand .icon{color:#6be1cf;width:28px;height:28px;stroke-width:1.6}
 h1{font-size:18px;margin:0;letter-spacing:.02em}
@@ -36,9 +36,15 @@ h1{font-size:18px;margin:0;letter-spacing:.02em}
 #sessioninfo{min-width:0;max-width:460px;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;color:#d4e5ef}
 #changeSource{color:#95e1dc;white-space:nowrap}
 .layout-actions{margin-left:auto}
-#viewMode{background:#0b2233;border-radius:6px;padding:3px;gap:0}
-#viewMode button{padding:2px 11px;min-height:26px}
-#viewMode button[aria-pressed=true]{color:var(--navy);background:#d7f6ee;font-weight:600}
+#layoutMenu{position:relative}
+.layout-pop{position:absolute;z-index:1100;top:calc(100% + 8px);left:0;min-width:170px;padding:6px;background:white;border:1px solid var(--grid);border-radius:8px;box-shadow:0 10px 40px #102b4440}
+.layout-pop>div{display:flex;flex-direction:column;gap:2px}.layout-pop>div+div{margin-top:5px;padding-top:5px;border-top:1px solid var(--grid)}
+.layout-pop button{display:flex;align-items:center;gap:5px;min-height:29px;padding:3px 9px 3px 4px;border:0;border-radius:6px;background:none;font-size:13px;color:var(--fg);justify-content:flex-start;white-space:nowrap}
+.app-header .layout-pop button{color:var(--fg)}
+.layout-pop button::before{content:"";width:13px;flex:none}.layout-pop button[aria-pressed=true]::before{content:"✓"}
+.layout-pop button[aria-pressed=true],.app-header .layout-pop button[aria-pressed=true]{color:#05645e;font-weight:600}
+.layout-pop button:not(:disabled):hover,.app-header .layout-pop button:not(:disabled):hover{color:#05645e;background:var(--pale)}
+.app-header .layout-pop button:disabled{color:var(--mut);opacity:.6}
 .app-tools{margin-left:auto;gap:6px}
 .reviewing .app-tools{border-left:1px solid #456071;padding-left:10px;margin-left:0}
 body:not(.reviewing) :is(.layout-actions,.sessionbar){display:none}
@@ -170,9 +176,9 @@ kbd{border:1px solid #cdd8d5;border-bottom-width:2px;border-radius:3px;padding:0
 input[type=checkbox]{width:16px;height:16px;margin:0 3px 0 0;vertical-align:-3px;accent-color:var(--acc)}
 label:has(>input[type=checkbox]){display:inline-flex;align-items:center;min-height:24px}.tc.ok{border-color:#2f9e44;background:#ebf8ee;color:#22753a}
 #tcpanel{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13.5px;background:#fff8e6;border:1px solid #f0d9a0;border-radius:6px;padding:6px 10px;margin:4px 0}#tcpanel[hidden]{display:none}#tcgps{flex-basis:100%}
-#radarGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px}.radar-unit{margin:0;min-width:0;container-type:inline-size}.rs-short{display:none}@container (width < 340px){.radar-unit .rs-full{display:none}.radar-unit .rs-short{display:inline}}.radar-unit figcaption{font-size:13px}.radar-unit img{display:block;width:100%;max-height:48dvh;aspect-ratio:16/10;object-fit:contain;background:#0e1a1d;border-radius:4px;cursor:zoom-in}.radar-unit img[hidden]{display:none}.radar-state{min-height:1.4em}
+#radarGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px}.radar-unit{margin:0;min-width:0;container-type:inline-size}.rs-short{display:none}@container (width < 340px){.radar-unit .rs-full{display:none}.radar-unit .rs-short{display:inline}}.radar-unit figcaption{font-size:13px}.radar-unit{display:grid;grid-template:minmax(0,1fr) auto/auto minmax(0,1fr);column-gap:8px}.radar-unit img{grid-area:1/1/2/3;display:block;width:100%;height:100%;min-height:0;object-fit:contain;background:#0e1a1d;border-radius:4px;cursor:zoom-in}.radar-state{align-self:center}
 #archiveNotice[hidden],#radarBig[hidden],#exportCancel[hidden],#exportJob:has(#exportstatus:empty):has(#exportCancel[hidden]){display:none}
-#radarClockLabel{margin:4px 0 8px}#radarClockLabel:not([hidden]){display:block}
+.radar-top>.info{margin-left:auto}.radar-top>.info[open]{order:9;flex-basis:100%}
 .step-buttons,.page-steps{display:inline-flex;align-items:center;gap:5px}.page-steps{margin:5px 0;flex-wrap:wrap}
 #radarDialog{max-width:96vw;max-height:96vh;padding:8px;border:1px solid var(--grid);border-radius:8px}#radarDialog::backdrop{background:#000a}
 #radarStage{position:relative;overflow:hidden;display:grid;place-items:center;touch-action:none;cursor:zoom-in;background:#0b1a22;border-radius:5px}
@@ -184,11 +190,7 @@ label:has(>input[type=checkbox]){display:inline-flex;align-items:center;min-heig
 #radarBigCap{flex:1;min-width:12em}
 .linkbtn{border:0;background:none;padding:0 2px;min-height:0;font:inherit;line-height:inherit;color:var(--acc);text-decoration:underline;text-underline-offset:2px;cursor:pointer}
 .radar-state:focus,#radarBigCap:focus{outline:none}.radar-state:focus-visible,#radarBigCap:focus-visible{outline:2px solid var(--acc)}
-.radar-top{display:flex;align-items:flex-start;gap:6px;flex-wrap:wrap}.radar-top .radar-tabs{flex:1;min-width:0}
-#mapCollapse{display:inline-flex;align-items:center;gap:4px;margin-left:auto;white-space:nowrap}#mapCollapse .icon{width:14px;height:14px}
-#mapCollapse[aria-pressed=true]{background:var(--pale);color:#05645e}
-.maprow.map-collapsed:has(#radarDetails[open]){grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
-.maprow.map-collapsed:has(#radarDetails[open])>:is(.mapcell,#radarSplit){display:none}
+.radar-top{display:flex;align-items:flex-start;gap:6px;flex-wrap:wrap}.radar-top .radar-tabs{min-width:0}
 #conningList{display:grid;grid-template-columns:max-content 1fr;gap:2px 14px;font-size:13.5px;margin:2px 0 4px}#conningList .k{color:var(--mut)}#eventList{font-size:13px;overflow-x:auto}table.events td:nth-child(2),table.events td:nth-child(3){white-space:nowrap}.seqbar{margin:0 0 6px;gap:4px 6px}.seqchip{font-size:12px;padding:1px 8px}.seqchip input{margin:0 2px 0 0;vertical-align:-1px}.seqwrap{position:relative;max-height:min(55vh,520px);overflow:auto;border:1px solid #eef1f0;border-radius:4px}.seqwrap thead th{position:sticky;top:0;background:#fff;z-index:1}table.events tr.g-cue td:nth-child(4){color:#1d4f91}.shiprow{display:flex;align-items:flex-start;gap:4px 12px;margin-top:5px;border-top:1px solid var(--grid)}
 .shipnow{display:flex;flex-wrap:wrap;flex:1 1 auto;min-width:0;gap:1px 14px;padding-top:4px;font-size:12px;line-height:1.55}
 .seek-legend{position:relative;flex:none;margin-top:3px;font-size:12px}
@@ -260,23 +262,19 @@ body:not(.editing) .adv{display:none!important}body.editing .simple-only{display
  .clock-pair small{font-size:11px}
 }
 
-/* The map stays in the upper row. Radar has its own scrolling column. */
-.workbench{display:grid;flex:1 1 0;min-height:392px;grid-template-columns:minmax(0,calc(var(--workSplit,48%) - 6px)) var(--gap) minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
-.workbench:not([data-view=both]){grid-template-columns:minmax(0,1fr)}
-#navigationPane,#edpanel{min-width:0;min-height:0;display:flex;flex-direction:column}
-#navigationPane{container:tracks / inline-size}
-#edpanel,.mapcell,#radarDetails[open],#toolDock{background:var(--paper);border:1px solid var(--grid);border-radius:8px;box-shadow:0 1px 2px #132f4308}
-.maprow{position:relative;display:grid;min-height:0;flex:1 1 0;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
-.maprow:has(#radarDetails[open]){grid-template-columns:minmax(0,calc(var(--radarSplit,54%) - 6px)) var(--gap) minmax(0,1fr)}
-.mapcell{min-width:0;min-height:0;display:flex;flex-direction:column;position:relative}
-.map-title,#radarDetails>summary{display:flex;align-items:center;gap:7px;min-height:41px;padding:0 12px;flex:none;font-size:15px;font-weight:650}
+/* Every panel is placed over the workbench by layout.js, from a tree of areas (areas.js). */
+.workbench{position:relative;flex:1 1 0;min-height:392px}
+.workbench>*{position:absolute;box-sizing:border-box;min-width:0;min-height:0}
+#edpanel,.mapcell,.workbench>.tool,#toolDock{background:var(--paper);border:1px solid var(--grid);border-radius:8px;box-shadow:0 1px 2px #132f4308}
+#edpanel,.mapcell{display:flex;flex-direction:column;min-width:0;min-height:0}
+.mapcell{container:tracks / inline-size}
+.map-title,.workbench>.tool>summary{display:flex;align-items:center;gap:7px;height:39px;box-sizing:border-box;padding:0 70px 0 12px;flex:none;font-size:15px;font-weight:650}
 .map-title h2{font:inherit;margin:0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #mapTitle .title-short,#mapTitle.short .title-full{display:none}#mapTitle.short .title-short{display:inline}
 #mapTitle.tiny .title-short{display:none}#mapTitle.tiny .title-full{display:inline-block;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-#toolDock.tight-tabs{flex-wrap:nowrap;gap:0}#toolDock.tight-tabs>.tool{flex:0 1 auto}#toolDock.tight-tabs>.tool[open]{flex-shrink:0}
-#toolDock.tight-tabs>.tool>summary{padding:4px 3px;gap:2px;font-size:12px;min-width:4.2em}#toolDock.tight-tabs .dock-actions button{padding:5px 3px}
-#toolDock.tight-tabs>.tool>summary>[data-i18n]{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.maprow:has(>#radarDetails:not([open]):not([hidden])) .map-title{padding-right:calc(var(--radar-button,170px) + 14px)}
+#toolDock.tight-tabs{flex-wrap:nowrap;gap:0}#toolDock.tight-tabs>button{flex:0 1 auto}#toolDock.tight-tabs>button[aria-expanded=true]{flex-shrink:0}
+#toolDock.tight-tabs>button{padding:4px 3px;gap:2px;font-size:12px;min-width:4.2em}
+#toolDock.tight-tabs>button>[data-i18n]{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .map-tools{display:flex;align-items:center;gap:8px;flex:none;margin-left:auto;font-size:12.5px;font-weight:500}
 .map-tools label{display:flex;align-items:center;gap:4px;white-space:nowrap}
 .map-tools select{font-size:12px;padding:1px 3px}
@@ -285,8 +283,8 @@ body:not(.editing) .adv{display:none!important}body.editing .simple-only{display
 .map-title .icon,.edtitle .icon{color:var(--acc);width:19px;height:19px}
 .map-title .legend{margin-left:10px;font-size:12px;font-weight:400;white-space:nowrap}
 .map-title .sw{border-radius:2px;width:11px;height:4px;vertical-align:3px}
-.maprow:has(#radarDetails:not([hidden])) .legend{display:none}
-#navigationPane #map{position:relative;flex:1;min-height:0;isolation:isolate;z-index:0;border-top:1px solid var(--grid);border-radius:0 0 7px 7px;background:#dfeef3}
+@container tracks (width < 620px){.map-title .legend{display:none}}
+#map{position:relative;flex:1;min-height:0;isolation:isolate;z-index:0;border-top:1px solid var(--grid);border-radius:0 0 7px 7px;background:#dfeef3}
 #map .leaflet-bar,#map .leaflet-control-layers{border:1px solid #9eb8c5;box-shadow:0 2px 6px #18384512}
 #map .leaflet-control-layers,#map .leaflet-control-layers-list{max-width:calc(100cqw - 90px)}
 #map .leaflet-control-layers-toggle{color:var(--navy);font-weight:600}
@@ -294,7 +292,7 @@ body:not(.editing) .adv{display:none!important}body.editing .simple-only{display
 .map-notes>*{pointer-events:auto;max-width:100%;padding:2px 8px;border:1px solid var(--grid);border-radius:5px;background:#ffffffeb;color:var(--fg);font-size:12px;line-height:1.4;overflow-wrap:anywhere;box-shadow:0 1px 3px #13304314}
 .map-notes>:empty,.map-notes>[hidden]{display:none}
 .map-notes>.map-badge{padding:0 7px;border-color:#d9b44a;background:#fff6d8;font-weight:600;cursor:help}
-.map-back{position:absolute;top:51px;left:50%;transform:translateX(-50%);z-index:2;display:flex;align-items:center;gap:5px;min-height:32px;padding:4px 12px;border:1px solid var(--acc);border-radius:16px;background:var(--paper);color:var(--acc);font-size:13px;font-weight:600;box-shadow:0 1px 4px #13304333}
+.map-back{position:absolute;top:49px;left:50%;transform:translateX(-50%);z-index:2;display:flex;align-items:center;gap:5px;min-height:32px;padding:4px 12px;border:1px solid var(--acc);border-radius:16px;background:var(--paper);color:var(--acc);font-size:13px;font-weight:600;box-shadow:0 1px 4px #13304333}
 .map-back[hidden]{display:none}
 .ais-pin span{display:block;text-align:center;line-height:16px;font-size:13px;color:#334155;text-shadow:0 0 2px #fff,0 0 2px #fff,0 0 2px #fff}
 .ais-pin.stale{opacity:.4}
@@ -316,71 +314,62 @@ body:not(.editing) .adv{display:none!important}body.editing .simple-only{display
 #map .map-scale .leaflet-control-scale-line{background:#ffffffd9;color:#243b47;font-size:12px;line-height:1.3}
 .grat-label span{position:absolute;color:#4d6b79;font-size:11.5px;line-height:1;white-space:nowrap;text-shadow:0 0 2px #fff,0 0 2px #fff;pointer-events:none}
 .grat-label.lat span{right:5px;bottom:2px}.grat-label.lon span{left:3px;top:5px}
-#radarDetails[open]{container:radar / size}
-#radarDetails{min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain}
-#radarDetails:not([open]){position:absolute;right:7px;top:5px;max-width:57%}
-#radarDetails>summary{position:sticky;top:0;z-index:1;background:white;line-height:1.2;color:#135461;font-size:13px}
-#radarDetails:not([open])>summary{background:var(--soft);border:1px solid var(--grid);border-radius:5px;min-height:30px;padding:3px 8px;gap:5px}
-#radarDetails>summary::before,.popover>summary::before{order:2;margin:0 2px 2px 4px}
-#radarDetails>summary:hover{background:var(--pale)}
-#radarDetails[open]>summary{border-bottom:1px solid var(--grid)}
-.radar-body{padding:8px 10px;overflow-wrap:anywhere}
-#radarGrid{grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr))}
+.popover>summary::before{order:2;margin:0 2px 2px 4px}
+#radarDetails .tool-window{container:radar / size}
+.radar-body{display:flex;flex-direction:column;gap:6px;padding:7px 10px;overflow-wrap:anywhere}.radar-top{flex:none;align-items:center}
+/* The pictures take the height that is left. */
+#radarGrid{flex:1 1 0;min-height:0;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));grid-auto-rows:minmax(110px,1fr)}
 #radarClock{max-width:100%}
-#radarGrid img{max-height:clamp(80px,100cqh - 124px,48dvh)}
 #radarGrid img:focus-visible{outline-offset:-3px}
-@container radar (height < 335px){
- .radar-body{padding:4px 6px}
+@container radar (width < 270px){.radar-top>.info{display:none}}
+@container radar (height < 295px){
+ .radar-body{padding:4px 6px;gap:4px}
  .radar-unit figcaption,.radar-state{font-size:12px}
- .radar-body:has(#radarTabs:not([hidden]),#radarClockLabel:not([hidden])) #radarGrid img{max-height:max(76px,100cqh - 154px)}
 }
-@container radar (width < 255px) or (height < 260px){
- #radarDetails>summary{min-height:33px;font-size:12px;gap:4px;padding:3px 6px}
- #radarDetails>summary .icon{display:none}
-}
-.splitter{flex:none;display:grid;place-items:center;cursor:col-resize;touch-action:none;user-select:none;position:relative;border-radius:4px}
+#areaTools{display:contents}#areaTools>*{position:absolute}
+.area-full,.area-menu{z-index:3}.area-menu[open]{z-index:1100}
+.area-full,.area-menu>summary{display:grid;place-items:center;box-sizing:border-box;width:29px;height:29px;min-height:0;padding:0;border:0;border-radius:6px;background:transparent;color:var(--mut);cursor:pointer;list-style:none}
+.area-menu>summary::before,.area-menu>summary::-webkit-details-marker{display:none}
+.area-full .icon,.area-menu .icon{width:15px;height:15px}
+:is(.area-full,.area-menu>summary):hover,.area-menu[open]>summary{color:var(--acc);background:var(--pale)}.area-full[aria-pressed=true]{color:#fff;background:var(--acc)}
+.area-menu>.layout-pop>div:first-child{display:grid;grid-template-columns:1fr 1fr}
+.area-menu>.layout-pop{position:fixed;max-height:calc(100dvh - 12px);overflow:auto}
+.workbench.locked .splitter{pointer-events:none}.workbench.locked .splitter:after{display:none}
+.splitter{flex:none;display:grid;place-items:center;cursor:col-resize;touch-action:none;user-select:none;border-radius:4px}
 .splitter:after{content:"";height:40px;width:4px;border-radius:4px;background:#9cb4c1}
-.splitter[aria-orientation=horizontal]{height:var(--gap);cursor:row-resize}
+.splitter[aria-orientation=horizontal]{cursor:row-resize}
 .splitter[aria-orientation=horizontal]:after{width:40px;height:4px}
 .splitter:is(:hover,:focus-visible,.dragging){background:#c8dfdf}
 .splitter:is(:hover,:focus-visible,.dragging):after{background:var(--acc)}
-.workbench:not([data-view=both])>#workSplit,.maprow:not(:has(#radarDetails[open]))>#radarSplit,
-#traySplit:not(:has(+ #toolDock > [open])),#toolDock:not(.paired)>#pairSplit{display:none}
-@container tracks (width < 540px){
- @media(max-width:1000px){
-  .maprow:has(#radarDetails[open]){grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,calc(var(--radarSplit,54%) - 6px)) var(--gap) minmax(0,1fr)}
- }
- .map-title .legend{display:none}
- .map-title,#radarDetails>summary{font-size:13px;gap:5px;padding:0 7px}
+@container tracks (width < 330px){
+ .map-title{font-size:13px;gap:5px;padding-left:7px}
+ .map-tools span[data-i18n="map.charts"]{display:none}
+}
+@container tracks (width < 290px){
+ .map-title>.icon,.map-tools label>span{display:none}
+ .map-tools{gap:6px}
 }
 
-/* Native summaries form the tool strip. The open bodies share a bounded row. */
-#toolDock{position:relative;display:flex;align-items:center;flex-wrap:wrap;flex:none;padding:4px;gap:2px;--tool-height:220px}
-#toolDock:not(:has(>.tool[open])){margin-top:8px}
-#toolDock:has(>.tool[open]){padding-bottom:calc(4px + var(--tool-height))}
-.tool{min-width:0;flex:auto}
-.tool>summary,.edfoot>details>summary,.popover>summary,.dock-actions button{display:flex;align-items:center;justify-content:center;gap:6px;font-size:13px;font-weight:600;padding:5px 7px;color:#365465;border-radius:5px;min-height:31px}
-.tool>summary::before,.edfoot>details>summary::before{display:none}
-.tool>summary:hover,.edfoot>details>summary:hover,.popover>summary:hover{background:var(--soft);color:var(--acc)}
-.tool[open]>summary,.popover[open]>summary,.edfoot>details[open]>summary{color:#05645e;background:var(--pale)}
-.tool.pinned>summary{box-shadow:inset 0 -3px var(--acc)}
-.tool-window{position:absolute;left:0;bottom:0;width:100%;height:var(--tool-height);border-top:1px solid var(--grid);display:flex;flex-direction:column;min-width:0}
-.dock-actions{display:flex;flex:none;gap:2px;visibility:hidden}
-#toolDock:has(>.tool[open]) .dock-actions{visibility:visible}
-#navigationPane.tools-expanded:has(#toolDock>.tool[open])>:is(#mapRow,#traySplit){display:none}
-#navigationPane.tools-expanded:has(#toolDock>.tool[open])>#toolDock{flex:1 1 0;min-height:0;align-content:flex-start;align-items:flex-start}
-#dockExpand[aria-pressed=true]{background:var(--pale);color:#05645e}
-.dock-actions button{background:transparent;border-color:transparent;padding:5px 6px}
-.dock-actions .tool-pin[aria-pressed=true]{background:var(--acc);color:white}
+/* The tabs of the tools without an area of their own. The open one is placed under them. */
+#toolDock{display:flex;align-items:flex-start;align-content:flex-start;flex-wrap:wrap;padding:4px;gap:2px;container:dock / inline-size}
+#toolDock{padding-right:38px}#toolDock:has(>[aria-expanded=true]){padding-right:68px}
+.workbench>.tool:not([open]),.workbench>.tabbed>summary{display:none}
+#toolDock>button{flex:auto;border:0;background:none;white-space:nowrap}
+#toolDock>button,.edfoot>details>summary,.popover>summary{display:flex;align-items:center;justify-content:center;gap:6px;font-size:13px;font-weight:600;padding:5px 7px;color:#365465;border-radius:5px;min-height:31px}
+.workbench>.tool>summary::before,.edfoot>details>summary::before{display:none}
+#toolDock>button:hover,.edfoot>details>summary:hover,.popover>summary:hover{background:var(--soft);color:var(--acc)}
+#toolDock>button[aria-expanded=true],.popover[open]>summary,.edfoot>details[open]>summary{color:#05645e;background:var(--pale)}
+.tool-window{position:absolute;inset:39px 0 0;border-top:1px solid var(--grid);display:flex;flex-direction:column;min-width:0}
+.workbench>.tabbed{border-radius:0 0 8px 8px;border-top:0;box-shadow:none}.tabbed>.tool-window{inset:0}
+.workbench>.tool>summary,.workbench>.tool>summary:hover{cursor:default;color:var(--fg);background:none}
+.workbench>.tool>summary .icon{color:var(--acc);width:19px;height:19px;flex:none}
+.workbench>.tool>summary>[data-i18n]{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tab-count{font-weight:400;color:var(--mut);font-size:12px;font-variant-numeric:tabular-nums}
 .tab-count:empty{display:none}
-#toolDock.compact-tabs>.tool>summary .icon{display:none}
-#toolDock.compact-tabs>.tool>summary{padding:5px 5px}
+#toolDock.compact-tabs>button .icon{display:none}
+#toolDock.compact-tabs>button{padding:5px 5px}
 .tool-scroll{flex:1;min-height:0;padding:7px 10px;overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere;font-size:13.5px}
 .tool-scroll :where(input,select,button){max-width:100%}
-.paired .tool-window{width:calc(100% - var(--pairSplit,50%) - 6px);left:auto;right:0}
-.paired .pinned .tool-window{width:calc(var(--pairSplit,50%) - 6px);left:0;right:auto}
-#pairSplit{position:absolute;bottom:0;height:var(--tool-height);left:calc(var(--pairSplit,50%) - 6px);width:var(--gap);background:var(--bg)}
 table.targets tr.close .linkbtn{color:#05645e}
 #eventDetails .tool-scroll{container:events / inline-size;display:flex;flex-direction:column}#seqSearch{flex:none;margin:0 0 6px}#eventList mark{background:#ffe08a;color:inherit;border-radius:2px}
 #eventList{display:flex;flex-direction:column;flex:1 0 auto;height:0;min-height:0;overflow:visible}
@@ -423,21 +412,20 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
 .tool-scroll .card{padding:6px}
 .tool-scroll .card summary{cursor:pointer}
 .tool-scroll #cv{display:block;height:calc(200px + var(--trend,0px))}
-@container tracks (max-width:720px){
- .tool>summary{gap:4px;padding:4px 6px;font-size:12.5px}
- .tool>summary .icon{width:15px;height:15px}
+@container dock (max-width:720px){
+ #toolDock>button{gap:4px;padding:4px 6px;font-size:12.5px}
+ #toolDock>button .icon{width:15px;height:15px}
 }
-@container tracks (max-width:565px){
- .tool>summary .icon{display:none}
- .tool>summary{min-height:27px}
- .tool-scroll{padding:5px}
- .map-tools span[data-i18n="map.charts"]{display:none}
+@container dock (max-width:565px){
+ #toolDock>button .icon{display:none}
+ #toolDock>button{min-height:27px}
 }
 
 /* Transcript rows scroll independently of the title, controls and entry box. */
-#edpanel{position:relative;container:editor / inline-size}
+#edpanel{overflow:auto;container:editor / inline-size}
 #edpanel>*{flex:none}
 #edpanel>.edhead{flex:0 1 auto;box-sizing:border-box;padding:7px 12px;border-bottom:1px solid var(--grid);min-height:80px;max-height:44%;overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere}
+.edtitle{padding-right:58px}
 .edtitle,.ed-actions{display:flex;align-items:center;gap:5px 9px;flex-wrap:wrap}
 .edtitle h2{font-size:16px;margin:0}
 .ed-actions{margin-left:auto;gap:5px}
@@ -532,11 +520,11 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
  .review-route{gap:4px}
  .edfoot>details>summary{padding:4px 2px}
 }
-@media(min-width:1001px) and (min-height:601px){
+@media(min-width:901px){
  #edpanel{container-type:size}
  #edcompose{max-height:clamp(58px,100cqh - 355px,160px)}
 }
-@media(min-width:1001px) and (max-height:800px){
+@media(min-width:901px) and (max-height:800px){
  #playbackBar{margin-bottom:7px;padding-top:6px}
  #playbackBar #shipNow{padding:2px 0 3px}
  #edpanel>.edhead{padding-block:5px}
@@ -546,21 +534,30 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
  #edcomposer .erow{margin-bottom:3px}
  #edcompose{height:48px;min-height:48px}
 }
-@media(max-width:1300px){
- .app-header{gap:7px;padding:6px 12px}
- .sessionbar{padding-left:8px;gap:3px}
- #viewMode button{padding:2px 7px}
+@media(max-width:1520px){
  #playbackBar .bar{gap:5px 7px}
  #playbackBar .step-buttons button{padding:4px 8px}
  #playbackBar .go{min-width:74px;padding:6px 10px}
  #go{width:144px}
 }
+/* One row on a laptop: the channel menu and the time field give up width first. */
+@media(min-width:1200px) and (max-width:1520px){
+ #playbackBar .bar{flex-wrap:nowrap}
+ #playbackBar .bar>*{flex:none}
+ #playbackBar .bar>:is(label:has(#ch),.jump-time){display:flex;align-items:center;gap:4px;flex:0 1 auto;min-width:0;white-space:nowrap}
+ #ch{flex:0 1 auto;min-width:70px}
+ #go{flex:0 1 144px;min-width:60px}
+}
+@media(max-width:1300px){
+ .app-header{gap:7px;padding:6px 12px}
+ .sessionbar{padding-left:8px;gap:3px}
+}
 /* After the width rules, so a short window keeps the shorter header at any width. */
-@media(min-width:1001px) and (max-height:800px){
+@media(min-width:901px) and (max-height:800px){
  .app-header{min-height:40px;padding-block:3px}
  .app-header :is(button,select,summary){min-height:28px;padding-block:2px}
 }
-@media(min-width:1001px) and (max-width:1160px){
+@media(min-width:901px) and (max-width:1160px){
  .app-header{gap:6px;padding-inline:8px}
  .app-header :is(button,select,summary){padding-inline:4px;font-size:12px}
  .reviewing .layout-actions .icon{display:none}
@@ -572,29 +569,34 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
  #ch{max-width:15vw}
  #go{width:125px}
 }
-@media (max-width:1000px){
- .workbench{grid-template-columns:1fr;grid-template-rows:auto;gap:10px}
- #workSplit{display:none}
+@media (max-width:900px){
  .sessionbar{order:3;flex-basis:100%;border-left:0;padding-left:0}
  .layout-actions{order:4}
  .app-header .sessionbar{flex-basis:40%}
  .reviewing .app-tools{margin-left:auto;border:0;padding-left:0}
  #playbackBar .jump-time{margin-left:0}
 }
-@media (max-width:1000px),(max-height:600px){
+/* A short window: the header scrolls away, the playback bar and the whole layout fit below it. */
+@media (min-width:901px) and (max-height:600px){
+ .reviewing main{height:auto}
+ .workbench{flex:none;height:max(330px,calc(100dvh - 185px));min-height:0}
+ #edpanel>#edlist{flex-basis:80px;min-height:80px}
+}
+/* A narrow one: the areas of the layout one after another, the transcript first. The page scrolls. */
+@media (max-width:900px){
+ .workbench{display:flex;flex-wrap:wrap;gap:10px;min-height:0}
+ .workbench>*{position:relative;flex:1 1 100%}
+ .workbench>:is(.mapcell,.tool){height:clamp(300px,52dvh,480px)}
+ .workbench>:is(.mapcell,#radarDetails){flex:1 1 290px}
+ .workbench>.tabbed{flex-basis:100%;margin-top:-10px}
+ .workbench>#edpanel{order:-1!important}
+ #layoutLock{display:none!important}
  .reviewing main{height:auto}
  #mainpane{display:block}
- #navigationPane{height:clamp(440px,73dvh,740px)}
- #navigationPane:has(#radarDetails[open]){min-height:540px}
  #edpanel{max-height:none}
- #edpanel>#edlist{flex:none;height:clamp(360px,55vh,640px)}
- .workbench{grid-template-rows:auto}
+ #edpanel>#edlist{flex:none;height:clamp(300px,45dvh,640px)}
  #edpanel>.edhead{flex:none;max-height:none;overflow:visible}
  #playbackBar{max-height:40dvh;overflow:auto}
-}
-@media(max-height:600px){
- #edpanel>#edlist{height:360px}
- #playbackBar{max-height:32dvh}
 }
 @media(max-width:600px){
  :root{--gap:8px}
@@ -613,12 +615,9 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
  #playbackBar .step-buttons button{padding:4px 6px}
  #playbackBar label:has(#ch){display:flex;align-items:center;gap:4px;min-width:134px;flex:1 1 155px}
  #ch{min-width:0;max-width:230px;flex:1}
- .workbench>#edpanel{grid-row:1}.workbench>#navigationPane{grid-row:2}
- .workbench[data-view=chart]>#navigationPane{grid-row:1}
  #playbackBar #shipNow{max-height:4.8em;overflow:auto}
  #playbackBar .jump-time{margin-left:auto}
  #playstatus{order:1;flex-basis:100%}
- #navigationPane:has(#radarDetails[open]){min-height:660px}
  #radarGrid{grid-template-columns:minmax(0,1fr)}
  .app-tools{gap:3px}.clock-pair{margin-left:0}
 }
@@ -627,7 +626,11 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
  <div class="brand"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 1v4m0 14v4M1 12h4m14 0h4M16 7l-2 7-6 3 2-7z"/><path fill="currentColor" d="m16 7-6 3 4 4z"/></svg><h1 data-i18n="app.title">VDR 核聽工具</h1></div>
  <div class="sessionbar"><span class="note" id="sessioninfo"></span><button id="changeSource" type="button" class="ghost" title="回到開始畫面，重新選擇資料夾與時段" data-i18n-title="ui.changeSourceHint" data-i18n="ui.changeSource">換資料夾／時段</button></div>
  <div class="layout-actions">
-  <div id="viewMode" role="group" aria-label="顯示區域" data-i18n-aria-label="layout.view"><button type="button" data-view="both" aria-pressed="true"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/></svg><span data-i18n="layout.both">雙區</span></button><button type="button" data-view="chart" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m5 19 5-15 9 14-7-3z"/><path d="M5 19l-2 2"/></svg><span data-i18n="layout.chart">航跡</span></button><button type="button" data-view="editor" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 5h14M4 10h8m-8 5h5m-5 5h4m4-4 7-7 3 3-7 7-4 1z"/></svg><span data-i18n="layout.editor">逐字稿</span></button></div>
+  <details id="layoutMenu"><summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 4h18v16H3zM12 4v16M12 12h9"/></svg><span data-i18n="layout.menu">版面</span></summary><div class="layout-pop">
+   <div id="layoutNames" role="group" aria-label="版面" data-i18n-aria-label="layout.menu"><button type="button" data-layout="typing" aria-pressed="true" data-i18n="layout.set.typing">聽打</button><button type="button" data-layout="screens" aria-pressed="false" data-i18n="layout.set.screens">雷達畫面</button><button type="button" data-layout="mine" aria-pressed="false" data-i18n="layout.set.mine" disabled>我的版面</button></div>
+   <div><button type="button" id="layoutSave" data-i18n="layout.save">存成我的版面</button><button type="button" id="layoutLock" aria-pressed="false" data-i18n="layout.lock">鎖定大小</button><button type="button" id="layoutExport" data-i18n="layout.export">匯出版面檔</button><button type="button" id="layoutImport" data-i18n="layout.import">匯入版面檔</button><input type="file" id="layoutFile" accept=".json" hidden></div>
+  </div></details>
+  <button type="button" id="layoutUndo" title="復原上次的版面變更" data-i18n-title="layout.undoHint" data-i18n="layout.undo" hidden>上一步</button>
   <button type="button" id="resetLayout"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 4v6h6M4 9a8.5 8.5 0 1 1 1.2 9"/></svg><span data-i18n="layout.reset">還原版面</span></button>
  </div>
  <div class="app-tools"><button id="updateAction" class="pbtn" data-i18n="update.check">檢查更新</button><label><select id="uiLanguage" aria-label="介面語言" data-i18n-aria-label="ui.language"><option value="zh-TW">繁體中文</option><option value="en">English</option><option value="ja">日本語</option><option value="zh-CN">简体中文</option></select></label>
@@ -712,15 +715,12 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
 <div class="bar" id="exportJob"><span id="exportstatus" class="note" role="status"></span><button type="button" id="exportCancel" class="chip ghost" data-i18n="ui.exportCancel" hidden>取消匯出</button></div>
 <div id="archiveNotice" class="bar" hidden><a id="archiveRetry" class="chip" data-i18n="ui.archiveRetry">重新下載剛才的 ZIP</a><span class="note" data-i18n="ui.archiveExpiry">連結保留五分鐘，開始下一次音檔匯出時清除。</span><button type="button" id="archiveClose" class="chip ghost" data-i18n="ui.close">關閉</button></div>
 <button id="dataalert" class="pbtn warn" hidden></button>
-<div class="wrap workbench" id="workbench" data-view="both"><div class="left" id="navigationPane" aria-label="船舶航跡" data-i18n-aria-label="ui.vesselTracks">
-<div id="mapRow" class="maprow"><div class="mapcell">
+<div class="wrap workbench" id="workbench">
+<section class="mapcell" id="mapPanel" aria-label="船舶航跡" data-i18n-aria-label="ui.vesselTracks">
 <div class="map-title"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m5 19 5-15 9 14-7-3z"/><path d="M5 19l-2 2"/></svg><h2 id="mapTitle" title="AIS 與航跡" data-i18n-title="layout.map"><span class="title-full" data-i18n="layout.map">AIS 與航跡</span><span class="title-short" data-i18n="layout.chart">航跡</span></h2><div class="map-tools"><label title="播放時地圖跟著本船移動；拖曳地圖會取消跟隨" data-i18n-title="map.followHint"><input type="checkbox" id="follow" checked> <span data-i18n="map.follow">跟隨</span></label><label title="船影：過去 10 分鐘內每隔幾秒畫一次本船船形（需本船尺寸）" data-i18n-title="map.trailHint"><span data-i18n="map.trail">船影</span> <select id="ghost" aria-label="船影" data-i18n-aria-label="map.trail"><option value="0" data-i18n="ui.hide">不顯示</option><option value="10" data-i18n="ui.tenSeconds">10秒</option><option value="20" selected data-i18n="ui.twentySeconds">20秒</option><option value="30" data-i18n="ui.thirtySecondsCompact">30秒</option></select></label><button type="button" id="fchartAddBtn" title="加入海圖圖層（SHP ZIP）" data-i18n-title="ui.addCharts"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14"/></svg><span data-i18n="map.charts">海圖</span></button><input type="file" id="fchartAdd" accept=".zip" multiple hidden></div><div class="legend"><span class="sw" style="background:#007c80"></span><span data-i18n="ui.ownVessel">本船</span><span class="sw" style="background:#e07b00"></span><span data-i18n="ui.otherVessel">對方船</span><span class="sw" style="background:#ffe066"></span>AIS</div></div>
-<div id="map"></div><div class="map-notes"><span id="mapInterp" class="map-badge" role="note" hidden title="地圖上的船位為內插估算。核聽表採用當時已收到的船位。" data-i18n-title="map.interpolatedHint" aria-label="地圖上的船位為內插估算。核聽表採用當時已收到的船位。" data-i18n-aria-label="map.interpolatedHint"><span data-i18n="map.interpolated">內插</span></span><div id="mapstatus" role="status"></div><div class="note" id="tilest" hidden></div><span id="chartaddsum" class="note" role="status"></span><div id="aisNote" role="status" hidden></div></div><button type="button" id="otherHint" class="map-edge" hidden><span class="edge-arrow" aria-hidden="true">↑</span><span id="otherHintText"></span></button><button type="button" id="backToShip" class="map-back" hidden title="地圖回到本船並恢復跟隨" data-i18n-title="map.backToShipHint"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="3"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/></svg><span data-i18n="map.backToShip">回到本船</span></button></div>
-<div class="splitter" id="radarSplit" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="map radarDetails" aria-label="地圖與雷達比例" data-i18n-aria-label="layout.radarSplit" title="拖曳或按方向鍵調整大小。按兩下或按 Enter 還原比例。" data-i18n-title="layout.resizeHelp"></div>
-<details id="radarDetails" hidden><summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 12 20 4M12 7a5 5 0 1 0 5 5"/><circle cx="9" cy="12" r="1"/></svg><span data-i18n="ui.radarTitle">雷達／ECDIS 畫面</span><span class="tab-count" id="radarCount"></span></summary><div class="radar-body"><label id="radarClockLabel" class="note"><span data-i18n="ui.radar.clock">選圖依據</span> <select id="radarClock"><option value="time" data-i18n="ui.radar.byImage">畫面時間</option><option value="recv" data-i18n="ui.radar.byReceipt">VDR 收到時間</option></select></label><div class="radar-top"><div id="radarTabs" class="radar-tabs" hidden></div><button type="button" id="mapCollapse" class="chip ghost" aria-pressed="false" title="暫時收起地圖，讓畫面佔滿左側" data-i18n-title="radar.mapHint"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 5h16v14H4zM9 5v14"/></svg><span data-i18n="radar.hideMap">收起地圖</span></button></div><div id="radarGrid"></div><details class="info"><summary data-i18n="ui.noteToggle">ⓘ 說明</summary><div id="radarNote" class="note" data-i18n="ui.radarNote">時間是畫面時間；FURUNO Live Player 顯示的是 VDR 收到時間，最多晚約 2 秒。</div></details></div></details>
-</div>
-<div class="splitter" id="traySplit" role="separator" tabindex="0" aria-orientation="horizontal" aria-controls="mapRow toolDock" aria-label="航跡與工具比例" data-i18n-aria-label="layout.traySplit" title="拖曳或按方向鍵調整大小。按兩下或按 Enter 還原比例。" data-i18n-title="layout.resizeHelp"></div>
-<div id="toolDock" role="group" aria-label="輔助工具" data-i18n-aria-label="layout.tools">
+<div id="map"></div><div class="map-notes"><span id="mapInterp" class="map-badge" role="note" hidden title="地圖上的船位為內插估算。核聽表採用當時已收到的船位。" data-i18n-title="map.interpolatedHint" aria-label="地圖上的船位為內插估算。核聽表採用當時已收到的船位。" data-i18n-aria-label="map.interpolatedHint"><span data-i18n="map.interpolated">內插</span></span><div id="mapstatus" role="status"></div><div class="note" id="tilest" hidden></div><span id="chartaddsum" class="note" role="status"></span><div id="aisNote" role="status" hidden></div></div><button type="button" id="otherHint" class="map-edge" hidden><span class="edge-arrow" aria-hidden="true">↑</span><span id="otherHintText"></span></button><button type="button" id="backToShip" class="map-back" hidden title="地圖回到本船並恢復跟隨" data-i18n-title="map.backToShipHint"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="3"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/></svg><span data-i18n="map.backToShip">回到本船</span></button></section>
+<div id="toolDock" role="group" aria-label="工具頁籤" data-i18n-aria-label="layout.tools"></div>
+<details id="radarDetails" class="tool" hidden><summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 12 20 4M12 7a5 5 0 1 0 5 5"/><circle cx="9" cy="12" r="1"/></svg><span data-i18n="ui.radarTitle">雷達／ECDIS 畫面</span><span class="tab-count" id="radarCount"></span></summary><div class="tool-window"><div class="tool-scroll radar-body"><div class="radar-top"><div id="radarTabs" class="radar-tabs" hidden></div><label id="radarClockLabel" class="note"><span data-i18n="ui.radar.clock">選圖依據</span> <select id="radarClock"><option value="time" data-i18n="ui.radar.byImage">畫面時間</option><option value="recv" data-i18n="ui.radar.byReceipt">VDR 收到時間</option></select></label><details class="info"><summary data-i18n="ui.noteToggle">ⓘ 說明</summary><div id="radarNote" class="note" data-i18n="ui.radarNote">時間是畫面時間；FURUNO Live Player 顯示的是 VDR 收到時間，最多晚約 2 秒。</div></details></div><div id="radarGrid"></div></div></div></details>
 <details id="waveDetails" class="tool">
  <summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 10v4m4-9v14m5-17v20m5-15v10m4-7v4"/></svg><span data-i18n="layout.wave">波形</span></summary>
  <div class="tool-window">
@@ -794,11 +794,6 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
   <div class="tool-scroll"><div id="streamList"></div></div>
  </div>
 </details>
-<div class="dock-actions" id="dockActions"><button type="button" id="dockExpand" class="tool-expand" aria-pressed="false" aria-label="放大工具面板，暫時蓋住地圖" data-i18n-aria-label="layout.expandTools" title="放大工具面板，暫時蓋住地圖" data-i18n-title="layout.expandTools"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button><button type="button" id="dockPin" class="tool-pin" aria-pressed="false" aria-label="固定" data-i18n-aria-label="layout.pin" title="切換工具時保留此面板，可同時查看兩個面板" data-i18n-title="layout.pinHint"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m14 3 7 7m-6-6L8 9H4l11 11v-4l5-7M3 21l6-6"/></svg></button><button type="button" id="dockClose" class="tool-close" aria-label="關閉" data-i18n-aria-label="ui.close" title="關閉" data-i18n-title="ui.close"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
-<div class="splitter" id="pairSplit" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="toolDock" aria-label="固定面板寬度" data-i18n-aria-label="layout.pairSplit" title="拖曳或按方向鍵調整大小。按兩下或按 Enter 還原比例。" data-i18n-title="layout.resizeHelp"></div>
-</div>
-</div>
-<div class="splitter" id="workSplit" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="navigationPane edpanel" aria-label="航跡區寬度" data-i18n-aria-label="layout.workSplit" title="拖曳或按方向鍵調整大小。按兩下或按 Enter 還原比例。" data-i18n-title="layout.resizeHelp"></div>
 <aside id="edpanel" aria-label="逐字稿" data-i18n-aria-label="review.title">
  <div class="edhead">
   <div class="edtitle"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 5h14M4 10h8m-8 5h5m-5 5h4m4-4 7-7 3 3-7 7-4 1z"/></svg><h2 data-i18n="review.title">逐字稿</h2><span id="edprog"></span><div class="ed-actions"><button id="saveP" class="pbtn" aria-describedby="edsave" title="儲存到案件主檔" data-i18n="action.save" data-i18n-title="ui.saveHint">儲存案件</button><button id="loadP" class="pbtn" title="開啟同一份錄音的案件主檔（.vdr.json），可合併或取代目前內容" data-i18n="action.load" data-i18n-title="ui.loadHint">開啟案件</button><input type="file" id="imJson" accept=".json" hidden></div><div class="edstatus"><span class="note" id="edsave" role="status"></span></div></div>
@@ -858,6 +853,7 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
 打字框裡可用「播放」與「打字」各鍵；其他鍵作用在選取的句子。</span> <span data-i18n="layout.resizeHelp">拖曳或按方向鍵調整大小。按兩下或按 Enter 還原比例。</span></div></details>
  </div>
 </aside>
+<div id="areaTools"></div>
 <dialog id="handoffDialog" aria-labelledby="handoffTitle">
  <div class="sheet-head"><h2 id="handoffTitle" data-i18n="ui.reviewHandoff">交接檢查</h2><button id="closeHandoff" type="button" autofocus data-i18n="ui.close">關閉</button></div>
  <div id="handoffPreview"></div>

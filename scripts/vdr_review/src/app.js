@@ -1618,7 +1618,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     // Alt+J / Alt+K: the previous / next channel, as if chosen in the channel list (#79).
     toggleMute: sound.mute,
     stepChannel: (d) => { const n = sel.options.length; if (n < 2) return; sel.selectedIndex = (sel.selectedIndex + d + n) % n; sel.dispatchEvent(new Event('change')); }, shipState, eventStep, channelDetails: ch => [chPlaces(ch), CHS[ch]?.rate ? tr('channel.rateOnly', { rate: CHS[ch].rate / 1000 }) : ''].filter(Boolean).join(tr('channel.listSep')), onChange: () => { drawSeekmap(); queueSeq(); plot.transcriptChanged(); } });
-  const layout = VDRLayout.init($, () => radarTick(tNow()), () => editor.refreshMedia());
+  const layout = VDRLayout.init($, width => { radar.arrange(width); radarTick(tNow()); }, () => editor.refreshMedia());
   // Keep the activity bands and exportable coverage synchronous.
   S.refresh = (ch, changed) => {
     // The status describes only the selected channel. Of the audio data,

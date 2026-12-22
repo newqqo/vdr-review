@@ -144,7 +144,7 @@ Below the playback bar are the position, heading, speed, rudder angle, telegraph
 
 ## Radar and ECDIS screens
 
-- Shows the latest image at or before the playback position. The number beside the title is the number of screen sources. Click a source's name to see only that one, then click others to compare them side by side; "All" shows them all. With more than two, or on a very wide screen, only the first is shown at the start. "Hide map" lets the screens fill the left side.
+- Shows the latest image at or before the playback position. The number beside the title is the number of screen sources. Click a source's name to see only that one, then click others to compare them side by side; "All" shows them all. With more than two, or on a very wide screen, only the first is shown at the start. The enlarge button beside the title gives the screens all the room except the transcript's.
 - Click an image to enlarge it. Zoom with the wheel or +/−, move by dragging or with the arrow keys, and double-click or press 0 to fit the window. Below it you can play/pause, go back or forward 3 seconds, and switch source with ‹ ›.
 - "Save picture" saves the image shown now as PNG. The picture itself is identical, dot for dot, to the one in the recording; a white strip below it gives the source, image time, VDR receive time (display time zone), recording file name and tool version.
 - "Select frames by" is "Image time" by default; an image without one uses the receive time. To compare with the JRC playback program, choose "VDR receive time". The difference between the two cannot be used directly as the recording's time correction.
@@ -155,7 +155,7 @@ Below the playback bar are the position, heading, speed, rudder angle, telegraph
 
 ## Tool panels
 
-The tabs below the map. Press the name again or ✕ to close one; "Pin" keeps two side by side; "Enlarge" covers the map for a while.
+In the Transcribing layout these are the tabs below the map. Press a name to open it and press it again to close it. To see two at once, give one of them an area of its own; see "[Layout](#layout)".
 
 ### Waves
 
@@ -347,9 +347,27 @@ One row every chosen number of seconds from the start of the range. The first th
 
 ### Layout
 
-- At the top, switch between "Both", "Tracks" and "Transcript". In a narrow window the two areas stack.
+The "Layout" menu at the top right switches between three layouts:
+
+| Layout | Contents |
+| --- | --- |
+| Transcribing | The transcript is largest, with the map and the radar and ECDIS screens on the left |
+| Radar screens | The radar and ECDIS screens are largest, with the transcript on the right |
+| My layout | Your own arrangement, kept with "Save as my layout" |
+
+Each area has two buttons at its top right:
+
+- The enlarge button gives the area all the room except the transcript's. Press it again to go back. Double-clicking the title does the same. The transcript, when enlarged, is alone on screen.
+- "⋯" chooses what the area shows. Choosing something that is already on screen swaps the two areas. "Split left and right" and "Split top and bottom" add an area, and "Remove this area" gives its room to its neighbor. There can be up to eight areas; a split that would not fit cannot be pressed. The transcript can be moved and resized but not removed.
+
+Anything without an area of its own stays in the tabs. Data the recording does not have takes no room.
+
 - Drag a divider to resize, or Tab to it and press the arrow keys. Shift takes larger steps, Home/End go to either end, and double-click or Enter resets it. The bottom-right corner of the typing box can be dragged to change its height.
-- The layout is kept only in the browser on this computer and is not written to the case file or exports. "Reset layout" restores the default and keeps the transcript, playback position and basemap choice.
+- With "Lock sizes" on, dividers do not move and areas cannot be split or removed, so nothing shifts by accident.
+- "Undo" takes back the last layout change. "Reset layout" restores the layout on screen and keeps the transcript, playback position and basemap choice.
+- "Export layout file" saves the layout on screen as JSON. "Import layout file" loads it on another computer, where it becomes "My layout". The file holds only the layout and nothing from the case. Sizes are kept as proportions, so it also works on a screen of another resolution.
+- Changes to each layout are kept separately in the browser on this computer and are not written to the case file or exports.
+- When the window is 900 px wide or less the areas stack, with the transcript first.
 - The moon at the top right switches to night colors, and the choice is kept in the browser. The basemap gets darker and drawn lines lighter with the same hue; radar and ECDIS pictures do not change. Exports, the printable transcript and saved pictures are not affected.
 - When the window is 800 px high or less, the list uses "Compact" by default.
 

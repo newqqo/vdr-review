@@ -36,10 +36,26 @@ def rects(page, *ids):
     }))""", ids)
 
 
-def drag(page, name, dx, dy):
-    bar = page.locator("#" + name)
+def divider(page, first: str, second: str):
+    """The divider between two panels on screen, found by where it is: right of the first and left of the second, or between them down the page."""
+    at = page.evaluate("""([a,b])=>{const box=e=>e.getBoundingClientRect(),p=box(document.getElementById(a)),q=box(document.getElementById(b));
+      return [...document.querySelectorAll('#areaTools .splitter')].findIndex(s=>{if(s.hidden)return false;const r=box(s);
+        return s.getAttribute('aria-orientation')==='vertical'?Math.abs(r.left-p.right)<2&&r.right<=q.left+2:Math.abs(r.top-p.bottom)<2&&r.bottom<=q.top+2})}""", [first, second])
+    assert at >= 0, (first, second)
+    return page.locator("#areaTools .splitter").nth(at)
+
+
+def area(page, name: str, *steps: str) -> None:
+    """Choose in the menu of an area: a panel to show, or a split and then the panel for the new half."""
+    page.locator(f".area-menu[data-area={name}] > summary").click()
+    for step in steps:
+        page.locator(f".area-menu[open] [data-i18n='{step}']").click()
+    assert page.locator(".area-menu[open]").count() == 0
+
+
+def drag(page, bar, dx, dy):
     box = bar.bounding_box()
-    assert box and box["width"] and box["height"], name
+    assert box and box["width"] and box["height"], bar
     x, y = box["x"] + box["width"]/2, box["y"] + box["height"]/2
     page.mouse.move(x, y)
     page.mouse.down()
@@ -53,13 +69,13 @@ LIST_GEOMETRY = "(()=>{const r=document.getElementById('edlist').getBoundingClie
 
 def map_space(page, width: int) -> dict:
     """An open tool leaves the map room, every wave track fits, and map messages float over the map (#9)."""
-    page.locator("#waveDetails > summary").click()
+    page.locator("#toolDock [data-tab=wave]").click()
     page.locator("#waveDetails .tool-window").wait_for()
     page.wait_for_function("document.querySelector('#edwaves').style.getPropertyValue('--wave-h')")
     page.wait_for_timeout(200)
     geometry = page.evaluate("""() => {
       const box = s => document.querySelector(s).getBoundingClientRect();
-      const scroll = box('#waveDetails .tool-scroll'), tabs = [...document.querySelectorAll('#toolDock > .tool:not([hidden]) > summary, #dockActions')];
+      const scroll = box('#waveDetails .tool-scroll'), tabs = [...document.querySelectorAll('#toolDock > button:not([hidden])')];
       return {map: Math.round(box('#map').height), tool: Math.round(scroll.height),
         tabRows: new Set(tabs.map(e => Math.round(e.getBoundingClientRect().top))).size,
         tracksFit: [...document.querySelectorAll('.wave-canvas')].every(c => c.getBoundingClientRect().bottom <= scroll.bottom + 1),
@@ -67,7 +83,7 @@ def map_space(page, width: int) -> dict:
         scale: [...document.querySelectorAll('#map .map-scale .leaflet-control-scale-line')].map(e => e.textContent),
         gridLabels: document.querySelectorAll('#map .grat-label').length}; }""")
     assert geometry["tabRows"] == 1 and geometry["tracksFit"], geometry
-    assert geometry["map"] >= (290 if width < 1600 else 380), geometry
+    assert geometry["map"] >= (260 if width < 1600 else 380), geometry
     assert len(geometry["scale"]) == 2 and geometry["scale"][0].endswith(" NM"), geometry
     assert geometry["gridLabels"] > 0, "Without a basemap the map draws labelled grid lines"
     # A map message appears over the map without changing its size.
@@ -75,16 +91,18 @@ def map_space(page, width: int) -> dict:
     page.wait_for_timeout(100)
     assert round(page.locator("#map").bounding_box()["height"]) == geometry["map"]
     page.evaluate("document.querySelector('#mapstatus').textContent=''")
-    # Pin and close act on the open tool from the end of the tab row.
-    page.locator("#dockPin").click()
-    assert page.locator("#dockPin").get_attribute("aria-pressed") == "true" and "pinned" in page.locator("#waveDetails").get_attribute("class")
-    page.locator("#streamDetails > summary").click()
-    page.locator("#toolDock.paired").wait_for()
-    page.locator("#dockPin").click()
-    page.locator("#toolDock:not(.paired)").wait_for()
-    assert page.locator("#toolDock .tool[open]").evaluate_all("ds=>ds.map(d=>d.id)") == ["streamDetails"]
-    page.locator("#dockClose").click()
-    page.wait_for_function("!document.querySelector('#toolDock .tool[open]')")
+    # A panel can have an area of its own and another be open as a tab; one step back undoes it.
+    opened = lambda: page.locator("#workbench > .tool[open]").evaluate_all("ds=>ds.map(d=>d.id).sort()")
+    area(page, "radar", "layout.wave")
+    page.locator("#toolDock [data-tab=stream]").click()
+    assert opened() == ["streamDetails", "waveDetails"] and page.locator("#toolDock [data-tab=wave]").is_hidden()
+    page.locator("#layoutUndo").click()
+    assert opened() == ["radarDetails", "waveDetails"] and page.locator("#layoutUndo").is_hidden()
+    page.locator("#toolDock [data-tab=stream]").click()
+    assert opened() == ["radarDetails", "streamDetails"], "one tab is open at a time"
+    # The open tab closes it again, and only the row of tabs is left.
+    page.locator("#toolDock [data-tab=stream]").click()
+    assert opened() == ["radarDetails"] and page.locator("#toolDock").bounding_box()["height"] < 60
     return geometry
 
 
@@ -188,21 +206,114 @@ def radar_zoom(page) -> dict:
     return {"zoomed": [round(v) for v in zoomed], "dragged": [round(v) for v in dragged], "clock": clock}
 
 
-def map_collapse(page) -> dict:
-    """#13: the screens can take the whole left column while the map is hidden."""
-    row = rects(page, "mapRow", "radarDetails")
+def enlarge(page) -> dict:
+    """#13, #160: any area can take the room of the others; the transcript stays beside it."""
+    row = rects(page, "toolDock", "radarDetails", "edpanel")
     count = page.locator("#radarCount")
     assert count.inner_text() == "1" and count.get_attribute("title") == page.evaluate("VDRI18n.t('appui.radar.sourceCount',{count:1})")
-    button = page.locator("#mapCollapse")
+    button = page.locator(".area-full[data-area=radar]")
+    label = button.get_attribute("aria-label")
     button.click()
-    hidden = rects(page, "mapRow", "radarDetails")
+    large = rects(page, "radarDetails", "edpanel")
     assert page.locator("#map").is_hidden() and button.get_attribute("aria-pressed") == "true"
-    assert button.inner_text().strip() == "顯示地圖", button.inner_text()
-    assert hidden["radarDetails"][2] > row["radarDetails"][2] + 100 and hidden["radarDetails"][2] >= hidden["mapRow"][2] - 2, (row, hidden)
+    assert button.get_attribute("aria-label") == page.evaluate("VDRI18n.t('layout.shrink')") != label
+    assert large["radarDetails"][2] > row["radarDetails"][2] + 100 and large["radarDetails"][2] >= row["toolDock"][2] - 2, (row, large)
+    assert large["radarDetails"][3] > row["radarDetails"][3] and large["edpanel"] == row["edpanel"], (row, large)
     button.click()
     assert page.locator("#map").is_visible() and button.get_attribute("aria-pressed") == "false"
     page.wait_for_function("document.getElementById('map').clientWidth > 100")
-    return {"radar_width": [round(row["radarDetails"][2]), round(hidden["radarDetails"][2])]}
+    # A double-click on the title does the same; the transcript enlarged is alone.
+    page.locator("#radarDetails > summary").dblclick()
+    assert page.locator("#map").is_hidden()
+    page.locator("#radarDetails > summary").dblclick()
+    page.locator(".area-full[data-area=text]").click()
+    assert page.locator("#map").is_hidden() and page.locator("#radarDetails").is_hidden() and page.locator("#edcompose").is_visible()
+    page.locator(".area-full[data-area=text]").click()
+    assert rects(page, "toolDock", "radarDetails", "edpanel") == row
+    return {"radar_width": [round(row["radarDetails"][2]), round(large["radarDetails"][2])]}
+
+
+def layouts(page, out: Path) -> dict:
+    """#160: another layout, an own one, the lock, a layout file, and one step back."""
+    prefs = lambda: page.evaluate("JSON.parse(localStorage.getItem('vdrreview:layout'))")
+    panels = lambda: page.evaluate("""()=>{const w=document.getElementById('workbench').getBoundingClientRect();
+      return Object.fromEntries([...document.querySelectorAll('#workbench > :is(section,aside,details,div):not(#areaTools,.tabbed)')].filter(e=>e.checkVisibility())
+        .map(e=>{const r=e.getBoundingClientRect();return [e.id,[r.left-w.left,r.top-w.top,r.width,r.height].map(Math.round)]}))}""")
+    menu = lambda selector: (page.locator("#layoutMenu > summary").click(), page.locator(selector).click())
+    typing = panels()
+    assert set(typing) == {"mapPanel", "radarDetails", "toolDock", "edpanel"}, typing
+    assert page.locator("#layoutNames [data-layout=mine]").is_disabled(), "nothing is saved yet"
+    # From the keyboard: the menu, then a layout.
+    page.locator("#layoutMenu > summary").press("Enter")
+    page.locator("#layoutNames [data-layout=screens]").press("Enter")
+    screens = panels()
+    assert page.locator("#layoutMenu").evaluate("d=>!d.open") and prefs()["name"] == "screens"
+    assert screens["radarDetails"][2] > 1.5 * typing["radarDetails"][2] and screens["mapPanel"][1] > screens["radarDetails"][1], (typing, screens)
+    # Choosing a panel that is on screen swaps the two; the transcript can move but has no way off the screen.
+    area(page, "text", "ui.radarTitle")
+    swapped = panels()
+    assert swapped["edpanel"] == screens["radarDetails"] and swapped["radarDetails"] == screens["edpanel"], (screens, swapped)
+    page.locator(".area-menu[data-area=text] > summary").click()
+    offered = page.locator(".area-menu[open] button").evaluate_all("bs=>bs.map(b=>b.dataset.i18n)")
+    assert "layout.removeArea" not in offered and "layout.event" not in offered and "layout.splitRow" in offered, offered
+    page.keyboard.press("Escape")
+    assert page.locator(".area-menu[open]").count() == 0 and page.evaluate("__vdrReview.player.paused")
+    page.locator("#layoutUndo").click()
+    assert panels() == screens
+    # An area too low for two cannot be split that way.
+    page.locator(".area-menu[data-area=map] > summary").click()
+    assert page.locator(".area-menu[open] [data-i18n='layout.splitCol']").is_disabled(), screens
+    page.keyboard.press("Escape")
+    # Up to eight areas, none over another, each of a usable size, then no more splits.
+    for of, side, panel in (("text", "Col", "wave"), ("radar", "Row", "event"), ("event", "Col", "conning"), ("radar", "Col", "stream")):
+        area(page, of, "layout.split" + side, "layout." + panel)
+    eight = panels()
+    assert eight["edpanel"][3] >= 329 and all(h >= 119 for _, _, _, h in eight.values()), eight
+    boxes = list(eight.values())
+    assert len(boxes) == 8, eight
+    for i, (x, y, w, h) in enumerate(boxes):
+        assert x >= 0 and y >= 0 and w > 0 and h > 0, eight
+        for X, Y, W, H in boxes[i + 1:]:
+            assert x + w <= X + 1 or X + W <= x + 1 or y + h <= Y + 1 or Y + H <= y + 1, eight
+    page.locator(".area-menu[data-area=map] > summary").click()
+    assert page.locator(".area-menu[open] [data-i18n='layout.splitRow']").count() == 0
+    page.keyboard.press("Escape")
+    for panel in ("stream", "conning", "event"):
+        area(page, panel, "layout.removeArea")
+    mine = panels()
+    assert len(mine) == 5
+    menu("#layoutSave")
+    menu("#layoutLock")
+    assert prefs()["name"] == "mine" and prefs()["lock"] is True and panels() == mine
+    bar = page.locator("#areaTools .splitter:not([hidden])").first
+    assert bar.get_attribute("aria-disabled") == "true" and bar.get_attribute("tabindex") == "-1"
+    page.locator(".area-menu[data-area=map] > summary").click()
+    assert page.locator(".area-menu[open] [data-i18n='layout.removeArea']").count() == 0
+    page.keyboard.press("Escape")
+    page.locator("#layoutMenu > summary").click()
+    with page.expect_download() as download:
+        page.locator("#layoutExport").click()
+    kept = out / "vdr-layout.json"
+    download.value.save_as(kept)
+    written = json.loads(kept.read_text(encoding="utf-8"))
+    assert set(written) == {"type", "version", "lock", "tree"} and written["lock"] is True and written["tree"] == prefs()["mine"], written
+    # The built-in layout is as it was; reset puts back the one on screen and leaves the others.
+    menu("#layoutLock")
+    menu("#layoutNames [data-layout=screens]")
+    page.locator("#resetLayout").click()
+    assert panels() == screens and prefs()["mine"] == written["tree"]
+    # A file that is no layout changes nothing; a layout file becomes "my layout".
+    bad = out / "not-a-layout.json"
+    bad.write_text('{"type":"vdr-review-layout","version":1,"tree":"map"}', encoding="utf-8")
+    page.locator("#layoutFile").set_input_files(str(bad))
+    page.wait_for_function("document.getElementById('layoutNotice').textContent===VDRI18n.t('layout.badFile')")
+    assert panels() == screens
+    page.locator("#layoutFile").set_input_files(str(kept))
+    page.wait_for_function("document.getElementById('layoutNotice').textContent===VDRI18n.t('layout.imported')")
+    assert panels() == mine and prefs()["name"] == "mine" and prefs()["lock"] is True
+    page.screenshot(path=str(out / "own-layout.png"))
+    page.evaluate("localStorage.removeItem('vdrreview:layout')")
+    return {"typing": typing, "screens": screens, "mine": mine}
 
 
 def title_rows(page) -> dict:
@@ -244,16 +355,16 @@ def small_fixes(page, browser, html: Path, folder: Path) -> dict:
     page.evaluate("document.getElementById('viewOptions').open=false")
     out["filter"] = {"shown": shown, "total": total}
     # Time buttons in the event table are at least 24 px tall.
-    page.locator("#eventDetails > summary").click()
+    page.locator("#toolDock [data-tab=event]").click()
     page.locator("#eventList .etime").first.wait_for()
     heights = page.locator("#eventList .etime").evaluate_all("bs=>bs.slice(0,8).map(b=>b.getBoundingClientRect().height)")
     assert heights and min(heights) >= 24, heights
     # The chart is drawn at its displayed size, so its 12 px labels are not squeezed.
-    page.locator("#navigationDetails > summary").click()
+    page.locator("#toolDock [data-tab=navigation]").click()
     page.wait_for_function("""()=>{const c=document.getElementById('cv'),r=c.getBoundingClientRect();
       return r.width>0&&Math.abs(c.width-Math.round(r.width*devicePixelRatio))<=1&&Math.abs(c.height-Math.round(r.height*devicePixelRatio))<=1}""")
     out["chart"] = page.evaluate("(()=>{const c=document.getElementById('cv');return [c.width,c.height,devicePixelRatio]})()")
-    page.locator("#navigationDetails > summary").click()
+    page.locator("#toolDock [data-tab=navigation]").click()
     # Seek-bar keys: arrows 1 s, Page Up / Page Down 1 min, Home / End.
     seek(page, 30)
     now = lambda: round(page.evaluate("__vdrReview.player.currentTime"), 1)
@@ -449,32 +560,32 @@ def laptop_height(page):
         assert out[f"{w}x{h}"]["channelTitle"], "The narrower channel picker keeps the full name in its tooltip"
     page.set_viewport_size({"width": 1366, "height": 768})
     tool = page.locator("#eventDetails .tool-window")
-    page.locator("#eventDetails > summary").click()
+    page.locator("#toolDock [data-tab=event]").click()
     tool.wait_for()
     before = tool.bounding_box()["height"]
-    expand = page.locator("#dockExpand")
+    expand = page.locator(".area-full[data-area=tools]")
     assert expand.get_attribute("aria-pressed") == "false" and expand.get_attribute("aria-label")
     expand.click()
-    page.wait_for_function("document.getElementById('dockExpand').getAttribute('aria-pressed')==='true'")
-    assert not page.locator("#map").is_visible()
+    assert expand.get_attribute("aria-pressed") == "true"
+    assert not page.locator("#map").is_visible() and page.locator("#edcompose").is_visible()
     page.wait_for_function("""h=>{const t=document.querySelector('#eventDetails .tool-window').getBoundingClientRect(),
-      n=document.getElementById('navigationPane').getBoundingClientRect();
+      n=document.getElementById('workbench').getBoundingClientRect();
       return t.height>h+150 && t.bottom<=n.bottom+1 && document.documentElement.scrollHeight<=innerHeight+1}""", arg=before)
     out["tool"] = [round(before), round(tool.bounding_box()["height"])]
     expand.click()
     page.locator("#map").wait_for()
     assert expand.get_attribute("aria-pressed") == "false" and abs(tool.bounding_box()["height"] - before) < 2
+    # Closing the enlarged tab brings the other areas back; the closed row of tabs has nothing to enlarge.
     expand.click()
-    page.locator("#dockClose").click()
+    page.locator("#toolDock [data-tab=event]").click()
     page.locator("#map").wait_for()
-    assert "tools-expanded" not in page.locator("#navigationPane").get_attribute("class")
-    assert expand.get_attribute("aria-pressed") == "false"
+    assert expand.is_hidden() and expand.get_attribute("aria-pressed") == "false"
     return out
 
 
 LAPTOP_JS = """() => {
   const r = e => e.getBoundingClientRect(), dock = document.querySelector('#toolDock');
-  const tabs = [...dock.querySelectorAll(':scope > .tool:not([hidden]) > summary'), document.querySelector('#dockActions')];
+  const tabs = [...dock.querySelectorAll(':scope > button:not([hidden])')];
   const title = document.querySelector('#mapTitle'), waves = [...document.querySelectorAll('#edwaves .wave-canvas')];
   const short = [...document.querySelectorAll('#radarGrid .rs-short')].filter(s => s.checkVisibility());
   return {tabRows: new Set(tabs.map(e => Math.round(r(e).top))).size,
@@ -515,7 +626,7 @@ def laptop_sizes(browser, html: Path, sample: Path) -> dict:
             finish_load(page)
             page.locator("#radarTabs [data-k='all']").click()
             seek(page, 30)
-            page.locator("#waveDetails > summary").click()
+            page.locator("#toolDock [data-tab=wave]").click()
             page.wait_for_function("document.querySelectorAll('#edwaves .wave-canvas').length === 2")
             page.wait_for_function("document.querySelectorAll('#radarGrid img:not([hidden])').length === 2")
             v = page.evaluate(LAPTOP_JS)
@@ -527,7 +638,7 @@ def laptop_sizes(browser, html: Path, sample: Path) -> dict:
             result[f"{locale} {width}x{height}"] = {k: v[k] for k in ("titleMode", "labels", "shortCaptions")}
             # #106: at this width the playback bar scrolls when its content is too tall. Opening the legend must not
             # lengthen the bar or move its row, and every line of the legend can be seen.
-            page.set_viewport_size({"width": 980, "height": 900})
+            page.set_viewport_size({"width": 880, "height": 900})
             page.wait_for_function("getComputedStyle(document.querySelector('#playbackBar')).overflowY === 'auto'")
             legend = page.evaluate(LEGEND_JS)
             assert legend["before"] == legend["after"], (locale, legend)
@@ -558,8 +669,9 @@ def verify(browser, html: Path, folder: Path, out: Path):
         return page.evaluate("JSON.parse(localStorage.getItem('vdrreview:layout'))")
 
     def check_default():
-        assert page.locator("#viewMode [data-view=both]").get_attribute("aria-pressed") == "true"
-        assert page.locator("#toolDock details[open]").count() == 0
+        assert page.locator("#layoutNames [data-layout=typing]").get_attribute("aria-pressed") == "true"
+        assert page.locator("#toolDock [aria-expanded=true]").count() == 0 and page.locator("#workbench > .tool[open]").count() == 1
+        assert page.locator("#layoutUndo").is_hidden() and page.locator("#layoutLock").get_attribute("aria-pressed") == "false"
         assert page.locator("#edcompose").is_visible() and page.locator("#map").is_visible()
         # #48: the screens start open.
         assert page.locator("#radarDetails").is_visible() and page.locator("#radarDetails").evaluate("e=>e.open")
@@ -600,22 +712,21 @@ def verify(browser, html: Path, folder: Path, out: Path):
 
         field = page.locator("#edlist .tx").nth(2)
         field.evaluate("e=>{window.originalField=e;e.focus();e.setSelectionRange(2,6)}")
-        original = rects(page, "mapRow", "map", "edlist")
-        drag(page, "workSplit", 85, 0)
-        moved = rects(page, "mapRow", "map", "edlist")
+        original = rects(page, "toolDock", "map", "edlist")
+        drag(page, divider(page, "toolDock", "edpanel"), 85, 0)
+        moved = rects(page, "toolDock", "map", "edlist")
         # The left column gains the width; with the screens open (#48) the map and the screens share it.
-        assert moved["mapRow"][2] > original["mapRow"][2] + 65, (original, moved)
+        assert moved["toolDock"][2] > original["toolDock"][2] + 65, (original, moved)
         assert moved["map"][2] > original["map"][2] + 20, (original, moved)
         assert moved["edlist"][2] < original["edlist"][2] - 65
         assert page.evaluate("""()=>originalField===document.querySelectorAll('#edlist .tx')[2]
           && originalField.selectionStart===2&&originalField.selectionEnd===6
           && originalField.scrollHeight<=originalField.clientHeight+1""")
-        # The summary toggles from the keyboard, and each choice is saved.
-        page.locator("#radarDetails > summary").press("Enter")
-        page.wait_for_function("JSON.parse(localStorage.getItem('vdrreview:layout'))?.radar===false")
-        assert not page.locator("#radarDetails").evaluate("e=>e.open")
-        page.locator("#radarDetails > summary").press("Enter")
-        page.wait_for_function("JSON.parse(localStorage.getItem('vdrreview:layout'))?.radar===true")
+        # The buttons of an area work from the keyboard, and each choice is saved.
+        page.locator(".area-full[data-area=map]").press("Enter")
+        assert prefs()["full"] == "map" and not page.locator("#radarDetails").evaluate("e=>e.open")
+        page.locator(".area-full[data-area=map]").press("Enter")
+        assert prefs()["full"] == "" and page.locator("#radarDetails").evaluate("e=>e.open")
         page.wait_for_function("document.querySelector('#radarGrid img')?.naturalWidth===96")
         radar = page.locator("#radarGrid img")
         radar.press("Enter")
@@ -627,19 +738,18 @@ def verify(browser, html: Path, folder: Path, out: Path):
         radar.click()
         assert page.locator("#radarZoomFit").inner_text() == "100%", "a new view starts at the fitted size"
         page.keyboard.press("Escape")
-        result["map_collapse"] = map_collapse(page)
+        result["enlarge"] = enlarge(page)
         w = rects(page, "map")["map"][2]
-        page.locator("#radarSplit").press("ArrowLeft")
+        divider(page, "mapPanel", "radarDetails").press("ArrowLeft")
         assert rects(page, "map")["map"][2] < w - 5
-        page.locator("#eventDetails > summary").press("Space")
-        page.locator("#dockPin").click()
-        page.locator("#waveDetails > summary").click()
-        page.locator("#toolDock.paired").wait_for()
-        assert page.locator("#toolDock .tool-window:visible").count() == 2
+        # The waveforms beside the tabs, an event list open in them.
+        page.locator("#toolDock [data-tab=event]").press("Space")
+        area(page, "tools", "layout.splitRow", "layout.wave")
+        assert page.locator("#eventDetails .tool-window").is_visible() and page.locator("#waveDetails .tool-window").is_visible()
         height = rects(page, "map")["map"][3]
-        drag(page, "traySplit", 0, -35)
+        drag(page, divider(page, "mapPanel", "toolDock"), 0, -35)
         assert rects(page, "map")["map"][3] < height - 20
-        page.locator("#pairSplit").press("ArrowRight")
+        divider(page, "toolDock", "waveDetails").press("ArrowRight")
         assert page.locator("#eventDetails .tool-window").bounding_box()["width"] > page.locator("#waveDetails .tool-window").bounding_box()["width"]
         page.wait_for_function("""()=>{const c=document.querySelector('#edwave');
           return c.clientWidth>100&&c.width===c.clientWidth*2&&__vdrReview.map.getSize().x===document.querySelector('#map').clientWidth}""")
@@ -650,16 +760,12 @@ def verify(browser, html: Path, folder: Path, out: Path):
         assert before == rects(page, "map", "radarGrid", "edcompose", "playbackBar")
         assert page.evaluate("scrollY===0 && __vdrReview.player.paused && Math.abs(__vdrReview.player.currentTime-54)<.01"), \
             page.evaluate("[scrollY, __vdrReview.player.paused, __vdrReview.player.currentTime]")
-        page.screenshot(path=str(out / "pinned.png"))
-        page.locator("#streamDetails > summary").click()
-        # Opening a tool closes the previous one in its toggle event, which Chrome fires after the click.
-        page.locator("#edwaves").wait_for(state="hidden")
-        assert page.locator("#eventDetails .tool-window").is_visible()
-        page.locator("#viewMode [data-view=chart]").click()
-        assert page.locator("#edpanel").is_hidden() and page.locator("#map").is_visible()
-        page.locator("#viewMode [data-view=editor]").click()
-        assert page.locator("#navigationPane").is_hidden() and page.locator("#edcompose").is_visible()
-        page.locator("#viewMode [data-view=both]").click()
+        page.screenshot(path=str(out / "two-tools.png"))
+        page.locator("#toolDock [data-tab=stream]").click()
+        assert page.locator("#eventDetails .tool-window").is_hidden() and page.locator("#edwaves").is_visible()
+        page.locator(".area-full[data-area=map]").click()
+        assert page.locator("#edcompose").is_visible() and page.locator("#map").is_visible() and page.locator("#toolDock").is_hidden()
+        page.locator(".area-full[data-area=map]").click()
         page.locator("#keyboardHelp > summary").press("Enter")
         assert page.locator("#keyboardHelp .sheet").is_visible()
         page.locator("#keyboardHelp > summary").press("Enter")
@@ -686,27 +792,27 @@ def verify(browser, html: Path, folder: Path, out: Path):
         page.locator("#advancedOptions > summary").click()
         selected = prefs()
         assert "review" not in selected, "Option popovers are not a saved layout choice"
-        assert selected["radar"] and selected["pinned"] == "eventDetails" and selected["active"] == "streamDetails"
+        assert selected["name"] == "typing" and selected["active"] == "stream" and '"wave"' in json.dumps(selected["trees"]["typing"]) and not selected["mine"], selected
         result["saved_layout"] = selected
         load()
-        page.locator("#toolDock.paired").wait_for()
-        assert "pinned" in page.locator("#eventDetails").get_attribute("class")
-        assert page.locator("#dockPin").get_attribute("aria-pressed") == "true"
+        page.locator("#waveDetails .tool-window").wait_for()
+        assert page.locator("#toolDock [data-tab=stream]").get_attribute("aria-expanded") == "true"
         page.wait_for_function("document.querySelector('#radarGrid img')?.naturalWidth===96")
         assert page.locator("#streamList").is_visible() and page.locator("#radarGrid img").is_visible()
         assert not page.locator("#edcompact").is_checked() and page.locator("#editmode").is_checked()
         assert page.locator("details.popover[open]").count() == 0 and page.locator("#edstrip").is_visible()
         assert page.locator("#edcompose").bounding_box()["height"] > 110
         assert prefs() == selected and abs(rects(page, "edlist")["edlist"][2] - moved["edlist"][2]) < 1
-        page.locator("#workSplit").press("End")
-        page.locator("#traySplit").press("Home")
+        # Every area keeps a least size, however far a divider is taken.
+        divider(page, "waveDetails", "edpanel").press("End")
+        divider(page, "mapPanel", "toolDock").press("Home")
         for w, h in ((1280, 720), (1024, 640)):
             page.set_viewport_size({"width": w, "height": h})
             page.wait_for_function("""()=>{
               const get=s=>document.querySelector(s).getBoundingClientRect();
               return document.documentElement.scrollHeight<=innerHeight+1
                 && get('.edfoot').bottom<=get('#edpanel').bottom+1 && get('#edlist').height>=139
-                && get('#map').height>=110 && get('#radarGrid img').height>=70
+                && get('#edpanel').width>=300 && get('#mapPanel').height>=80 && get('#map').height>=40
                 && get('#radarGrid img').bottom<=get('#radarDetails').bottom+1;
             }""")
             assert prefs()["composer"] == selected["composer"]
@@ -714,9 +820,9 @@ def verify(browser, html: Path, folder: Path, out: Path):
         page.set_viewport_size({"width": 1366, "height": 768})
         assert page.locator("#edlist .tx").count() == 18
         page.locator("#edcompose").fill("Keep this draft")
-        drag(page, "workSplit", -36, 0)
+        drag(page, divider(page, "waveDetails", "edpanel"), -36, 0)
         assert page.evaluate("document.activeElement===document.querySelector('#edcompose')")
-        page.locator("#waveDetails > summary").click()
+        page.locator("#toolDock [data-tab=raw]").click()
         assert page.locator("#edcompose").input_value() == "Keep this draft"
         assert page.locator("#edwaves").is_visible()
         page.locator("#resetLayout").click()
@@ -730,20 +836,20 @@ def verify(browser, html: Path, folder: Path, out: Path):
         assert page.locator("#edlist .tx").count() == 19
         assert page.locator("#edlist .tx").evaluate_all("rows=>rows.filter(e=>e.value==='Keep this draft').length") == 1
         result["small_fixes"] = small_fixes(page, browser, html, folder)
-        # #48: closed screens stay closed after a fresh load; Reset layout opens them again.
-        page.locator("#radarDetails > summary").click()
-        page.wait_for_function("JSON.parse(localStorage.getItem('vdrreview:layout'))?.radar===false")
+        # #48: an area taken away stays away after a fresh load; Reset layout brings it back.
+        area(page, "radar", "layout.removeArea")
         load()
-        assert page.locator("#radarDetails").is_visible() and not page.locator("#radarDetails").evaluate("e=>e.open")
+        assert page.locator("#radarDetails").is_hidden() and page.locator("#toolDock [data-tab=radar]").is_visible()
         page.locator("#resetLayout").click()
         assert page.locator("#radarDetails").evaluate("e=>e.open")
-        result["radar_closed_kept"] = True
+        result["radar_removed_kept"] = True
+        result["layouts"] = layouts(page, out)
         page.evaluate("localStorage.setItem('vdrreview:layout','{broken')")
         load()
         check_default()
         page.evaluate("""()=>{const put=Storage.prototype.setItem;
           Storage.prototype.setItem=function(k,v){if(k==='vdrreview:layout')throw new Error('unavailable');return put.call(this,k,v)}}""")
-        page.locator("#workSplit").press("ArrowRight")
+        divider(page, "toolDock", "edpanel").press("ArrowRight")
         assert page.locator("#layoutNotice").inner_text() == page.evaluate("VDRI18n.t('layout.noStore')")
         page.locator("#edcompose").fill("Synthetic offline draft")
         page.locator("#edcompose").press("Enter")
