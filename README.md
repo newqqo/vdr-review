@@ -27,7 +27,7 @@ This is a personal project. It does not represent any authority or VDR manufactu
   - radar/ECDIS screens;
   - your own ship and AIS targets on a map (click a target to compare it with your ship);
   - the ship's state at that moment: position, heading, course and speed over ground, rudder angle, steering mode, engine telegraph, RPM, wind, depth and active alarms;
-  - curves of the rudder angle, telegraph, RPM and rate of turn for the whole period, on the same time axis as the transcript.
+  - curves of the rudder angle, telegraph, RPM, rate of turn and depth for the whole period, on the same time axis as the transcript.
 - **Line up times**: "Events" lists transcript lines, engine telegraph and steering-mode changes, alarms from each device, digital inputs, the VDR event log and your notes in time order.
   - Click a time to jump there;
   - filter by category and export CSV;

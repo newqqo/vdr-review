@@ -1,6 +1,6 @@
 // @ts-check
-// 操船曲線：舵角與舵令、車鐘、轉速、螺距、轉向率，畫在速度與艏向圖（view_plot.js）下方，共用時間軸。
-// Conning curves under the speed and heading plot: rudder and order, engine telegraph, shaft speed, pitch, rate of turn.
+// 操船曲線：舵角與舵令、車鐘、轉速、螺距、轉向率、水深，畫在速度與艏向圖（view_plot.js）下方，共用時間軸。
+// Conning curves under the speed and heading plot: rudder and order, engine telegraph, shaft speed, pitch, rate of turn, depth.
 // Only values the instruments sent; a line stops where reports stop, so a gap never looks like a steady value.
 (function (/** @type {any} */ root) {
   'use strict';
@@ -140,6 +140,11 @@
     const rot = turns.map(([, rows]) => line(named(() => tr('conn.row.rot'), rows[0].port, turns.length > 1), points(rows, x => x.rot)));
     const turn = Math.max(10, roundUp(largest(rot)));
     add('rot', () => tr('conn.of', { label: tr('conn.row.rot'), which: unit() }), rot, { min: -turn, max: turn, sided: true, tick: sideTick, text: v => side(v, unit()) });
+
+    // Depth: 0 m at the top. Below the transducer, the keel and the surface are different depths and stay apart.
+    const soundings = [...grouped(cut('depth'), x => x.ref + '|' + x.port)], many = new Set(soundings.map(([, rows]) => rows[0].port)).size > 1;
+    const depth = soundings.map(([, rows]) => line(named(() => tr('trend.depth.' + rows[0].ref), rows[0].port, many), points(rows, x => x.m)));
+    add('depth', () => tr('conn.of', { label: tr('conn.row.depth'), which: 'm' }), depth, { min: roundUp(largest(depth)), max: 0, text: v => v.toFixed(1) + ' m' });
     return out;
   }
 
@@ -173,7 +178,7 @@
     return list.map(lane => lane.title() + '　' + lane.series.map(s => {
       const at = valueAt(s, ms);
       const text = at ? lane.text(at.value) + (at.age ? ' ' + tr('conn.age', { seconds: Math.round(at.age / 1000) }) : '') : '—';
-      return lane.series.length > 1 || s.order ? s.label() + ' ' + text : text;
+      return lane.series.length > 1 || s.order || lane.key === 'depth' ? s.label() + ' ' + text : text;
     }).join('　'));
   }
 
@@ -262,7 +267,7 @@
       ctx.fillStyle = '#5b6b6f';
       for (const v of new Set([lane.max, 0, lane.min])) {
         const text = lane.tick(v);
-        if (text && (v !== 0 || lane.min === 0 || lane.levels)) ctx.fillText(fit(text, left - 6 * px), 2 * px, Math.min(bottom, Math.max(top + 9 * px, y(v) + 4 * px)));
+        if (text && (v !== 0 || lane.min === 0 || lane.max === 0 || lane.levels)) ctx.fillText(fit(text, left - 6 * px), 2 * px, Math.min(bottom, Math.max(top + 9 * px, y(v) + 4 * px)));
       }
       let actual = 0;
       const styles = lane.series.map(s => ({ s, ink: s.order ? ORDER_INK : INK[actual++ % INK.length] }));
@@ -297,7 +302,7 @@
       let pen = left;
       const write = (/** @type {string} */ text, /** @type {string} */ ink) => { const t = fit(text, right - pen); ctx.fillStyle = ink; ctx.fillText(t, pen, base); pen += ctx.measureText(t).width + 12 * px; };
       write(lane.title(), '#1f2a2c');
-      if (lane.series.length > 1 || lane.series[0].order) for (const { s, ink } of styles) {
+      if (lane.series.length > 1 || lane.series[0].order || lane.key === 'depth') for (const { s, ink } of styles) {
         if (pen + 40 * px > right) break;
         ctx.strokeStyle = ink; ctx.lineWidth = 2 * px; ctx.setLineDash(s.order ? [6 * px, 4 * px] : []);
         ctx.beginPath(); ctx.moveTo(pen, base - 4 * px); ctx.lineTo(pen + 16 * px, base - 4 * px); ctx.stroke(); ctx.setLineDash([]);

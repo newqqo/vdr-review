@@ -35,7 +35,7 @@ English version below.
 | | `view_vessels.js` | AIS 來源規則（VDR 與 GateHouse 不合併）、候選對方船、兩船尺寸、逐秒船體最近距離。來源規則可在 Node 測試。 |
 | | `view_map.js` | 地圖：底圖、歷史航跡、經緯線、比例尺、海圖圖層、船形、船影與跟隨。 |
 | | `view_plot.js` | 速度、艏向與船體距離的時間曲線；下方接操船曲線，共用時間軸、游標與讀值。 |
-| | `view_trend.js` | 操船曲線：舵角與舵令、車鐘、轉速、螺距、轉向率，以及同一時間軸的逐字稿。可在 Node 測試。 |
+| | `view_trend.js` | 操船曲線：舵角與舵令、車鐘、轉速、螺距、轉向率、水深，以及同一時間軸的逐字稿。可在 Node 測試。 |
 | | `view_radar.js` | 雷達與 ECDIS 畫面、放大檢視、選看哪幾個畫面。 |
 | | `view_gauges.js` | 操船面板的圖示：船形（相對風、橫移）、舵角條、車鐘階梯。由 `view_conning.js` 使用。 |
 | | `view_digital.js`、`view_conning.js`、`view_raw.js` | 數位輸入、操船資料、原始句子三張表。 |
@@ -124,7 +124,7 @@ the build and tests work, and where a new VDR format plugs in. See [GUIDE.md](GU
 | | `layout.js`, `editor.js` | Layout preferences; the transcript editor. |
 | | `view_util.js`, `view_vessels.js` | Shared helpers (time lookup, paging, download); AIS source rules, target list and hull model. Both load in Node. |
 | | `view_map.js`, `view_plot.js`, `view_radar.js` | Map; time plot; radar and ECDIS screens. |
-| | `view_trend.js` | Conning curves under the time plot: rudder and order, telegraph, engine and shaft speed, pitch, rate of turn, and the transcript on the same axis. Loads in Node. |
+| | `view_trend.js` | Conning curves under the time plot: rudder and order, telegraph, engine and shaft speed, pitch, rate of turn, depth, and the transcript on the same axis. Loads in Node. |
 | | `view_digital.js`, `view_conning.js`, `view_raw.js` | Digital inputs, conning values, raw sentences. |
 | | `view_gauges.js` | Pictures in the Conning panel, used by `view_conning.js`: ship with relative wind and sideways speed, rudder bars, telegraph ladders. |
 | | `view_events.js`, `view_ship.js`, `view_streams.js` | Alarms, JRC logs and checks, the event sequence and its CSV; the ship-state strip and transcript CSV columns; the stream list and data status. |
