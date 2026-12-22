@@ -317,7 +317,7 @@ def wording(page) -> dict:
     assert legend.is_visible() and seek.get_attribute("role") == "img" and seek.get_attribute("aria-label") == "時間軸概覽"
     legend.locator("summary").click()
     items = legend.locator("li").all_inner_texts()
-    assert items == ["已核", "未核", "部分不明", "無法辨識", "缺段", "數位輸入", "警報等事件", "車鐘・操舵"], items
+    assert items == ["已核", "未核", "部分不明", "無法辨識", "缺段", "數位輸入", "警報等事件", "俥鐘・操舵"], items
     x, y, w, h = legend.locator("ul").evaluate("e=>{const r=e.getBoundingClientRect();return [r.x,r.y,r.width,r.height]}")
     viewport = page.viewport_size
     assert x >= 0 and y >= 0 and x + w <= viewport["width"] and y + h <= viewport["height"], (x, y, w, h)

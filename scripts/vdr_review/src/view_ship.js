@@ -1,5 +1,5 @@
 // @ts-check
-// 當下船況（播放列下方）：船位、艏向、COG／SOG、STW、舵角、操舵模式、車鐘、轉速、作動中警報；聽寫 CSV 每句也附上同樣的值。
+// 當下船況（播放列下方）：船位、艏向、COG／SOG、STW、舵角、操舵模式、俥鐘、轉速、作動中警報；聽寫 CSV 每句也附上同樣的值。
 // Ship state at the playback position (strip under the player), and the same values for each transcript line.
 const VDRShipView = (() => {
 'use strict';
@@ -10,7 +10,7 @@ const VDRShipView = (() => {
 function create(deps) {
   const { $, tr, esc, sourceLabel, S, T0, ofs, queryMs, reveal, nav, ownReports, conningRows, conningValue, showAlerts } = deps;
   const { lastT } = VDRViewUtil;
-  // ---- 當下船況（播放列下方）：船位、艏向、COG／SOG、STW、舵角、操舵模式、車鐘、轉速、作動中警報 ----
+  // ---- 當下船況（播放列下方）：船位、艏向、COG／SOG、STW、舵角、操舵模式、俥鐘、轉速、作動中警報 ----
   // 僅使用當時已收到的儀器記錄，地圖內插不帶入船況或核聽表。
   // 作動中警報：依各設備最後一次送出的 ALR／ALF／ALA／FIR 狀態推算。
   const alertSteps = S.conning?.alerts || [];

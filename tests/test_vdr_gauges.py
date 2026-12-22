@@ -32,14 +32,14 @@ def test_sideways_speed_has_a_side_and_a_place():
     assert [m[0] for m in marks] == ["ink", "port shaft", "port", "stbd shaft", "stbd"]
     assert marks[2][1] < 100 < marks[4][1] and marks[2][2] < marks[4][2]  # bow to port, stern to starboard
     assert words == ["12.1", "左 0.4", "右 0.3", "對地速度（節）"]
-    assert "速度計（in l）" in text and "對地 前進 12.1・橫移 左 0.4・船尾橫移 右 0.3 節" in text and "VBW" not in text
+    assert "計程儀（in l）" in text and "對地 前進 12.1・橫移 左 0.4・船艉橫移 右 0.3 節" in text and "VBW" not in text
     # A single sideways speed is drawn amidships, going astern points down, and it is through the water here.
     assert r["one"][0][-1][2] == 86 and r["one"][0][0] == ["ink", 100, 118] and r["one"][1] == ["1.2", "右 0.5", "對水速度（節）"]
     assert "對水 後退 1.2・橫移 右 0.5 節" in r["one"][2] and "對地" not in r["one"][2]
     # A log without sideways speed has no picture; an invalid report shows no value instead of the previous one.
     assert r["ahead"][0] == "" and "對水 前進 9.0 節" in r["ahead"][1]
     assert r["invalid"][0] == [] and r["invalid"][1] == ["對地速度（節） —"] and "對地 — 節" in r["invalid"][2]
-    assert "速度計 VD（in l）" in r["sameInput"] and "速度計 VM（in l）" in r["sameInput"]
+    assert "計程儀 VD（in l）" in r["sameInput"] and "計程儀 VM（in l）" in r["sameInput"]
 
 
 def test_rudder_bar_shows_side_order_every_input_and_age():
@@ -48,7 +48,7 @@ def test_rudder_bar_shows_side_order_every_input_and_age():
     # 35 degrees are 88 units: 12 to port ends at 69.8, the order of 17.5 to port is at 56.
     assert marks == [["port", 69.8, 9, 30.2], ["ink", 56, 9]] and words[:2] == ["▼ 舵令 左 17.5°", "舵角 左 12.0°"]
     assert [m[0] for m in r["inputs"][0]] == ["stbd", "stbd", "port"]
-    assert r["inputs"][1][:3] == ["舵角 右 8.0° · in a", "右舵 右 21.0° · in b", "左舵 左 3.0° · in b"]
+    assert r["inputs"][1][:3] == ["舵角 右 8.0° · in a", "右舷舵 右 21.0° · in b", "左舷舵 左 3.0° · in b"]
     # The scale is fixed for the whole recording, so the bar does not rescale during playback.
     assert r["wide"][1][-3:] == ["左 70°", "0", "右 70°"]
     # The same 10 s limit as the text rows.
@@ -61,7 +61,7 @@ def test_telegraph_keeps_order_answer_and_engines_apart():
     assert r["now"]["lit"] == [["lit", "半速 HALF"], ["lit", "慢速 SLOW"]]
     assert [m[0] for m in r["now"]["marks"]] == ["ahead on", "ink", "astern on"]
     assert all(m[0].endswith(" old") for m in r["later"]["marks"]) and "149 秒前" in r["later"]["keys"][0]
-    assert ["stop on", 1, 76, 153] in r["stop"]["marks"] and ["lit", "停車 STOP"] in r["stop"]["lit"]
+    assert ["stop on", 1, 76, 153] in r["stop"]["marks"] and ["lit", "停俥 STOP"] in r["stop"]["lit"]
     # A report without a lever position leaves the ladder unmarked, like the text row; without any position there is no ladder.
     assert r["noLever"]["lit"] == [["now", "慢速 SLOW"]] and r["subOnly"] == ""
     # The steps carry the English words of a bridge telegraph in every language.

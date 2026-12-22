@@ -827,7 +827,7 @@ function coreError(key, params = {}) {
   //   實例中也有 '3'（GPS 那一筆；Log 該埠有資料、句子與設定完全對上），所以也算啟用，'3' 本身的意義不推定。
   //   +0x41 起 12 格、每格 8 bytes 的設定接收句子（"??GGA"；實例也有 "?????"，推定為不限句型）。Log 的埠號＝這裡的筆次（從 0 起算），
   //   實例中啟用且有資料的輸入，句子都完全對上。
-  // - NSK（CH33 船艏向、CH34 航速；同步／步進與脈衝訊號由 VDR 轉成 NMEA）：接在 32 筆之後，每筆 0x80 bytes，
+  // - NSK（CH33 艏向、CH34 航速；同步／步進與脈衝訊號由 VDR 轉成 NMEA）：接在 32 筆之後，每筆 0x80 bytes，
   //   第 1 byte '1'＝啟用，+3 設備名稱（32）、+0x23 型號（24）。Log 埠號不在這裡，見 vrPort。
   // 其他區段（含船名等識別資料、序號）不讀。欄位必須是可列印字元後接 0，型別碼與旗標必須是已知值，否則整份不用。
   function parseSysInfo(bytes, path, bad) {
@@ -1031,9 +1031,9 @@ function coreError(key, params = {}) {
 
   // ---- 操船資料與警報 ----
   // 依公開的 IEC 61162-1（NMEA 0183）欄位定義解讀，不用原廠設定或程式。每筆保留 VDR 收到時間（t）與來源（port）。
-  // 數值只取狀態有效（A）的；車鐘、操舵模式與各種警報只在狀態變化時列為事件（第一次出現的警報若正在發生也列）。
+  // 數值只取狀態有效（A）的；俥鐘、操舵模式與各種警報只在狀態變化時列為事件（第一次出現的警報若正在發生也列）。
   // 回傳 { values: { rudder, order, steer, telegraph, thruster, rpm, prc, rot, wind, depth }（各依時間排序）, events }。
-  // 代碼保留原值（例如車鐘 '05'），文字由介面依語言對照。
+  // 代碼保留原值（例如俥鐘 '05'），文字由介面依語言對照。
   // alerts：作動中警報數隨時間的變化 [{t, n, stale}]，依每一句 ALR、ALF、ALA、FIR（含重送）推算；
   // stale＝其中超過 ALERT_STALE_MS 沒再收到同一則警報的數目（設備可能已不再送出，不一定仍在發生）。
   const ALERT_STALE_MS = 600000;
@@ -1089,7 +1089,7 @@ function coreError(key, params = {}) {
     const values = { rudder: [], order: [], steer: [], telegraph: [], thruster: [], rpm: [], prc: [], rot: [], wind: [], depth: [] }, events = [];
     const last = new Map(), alfExtra = new Map(), alcParts = new Map(), scaledOrder = [];
     const num = (v, min, max) => finiteField(v, min, max);
-    // 各儀器自己報的艏向（VHW、HTD 的本船艏向），和地圖用的艏向、HTD 的設定艏向分開。
+    // 各儀器自己報的艏向（VHW、HTD 的本艏向），和地圖用的艏向、HTD 的設定艏向分開。
     const reportHeading = (base, type, field, ref) => {
       const heading = num(field, 0, 360);
       if (heading != null && (ref === 'T' || ref === 'M')) (values.instrumentHeading ||= []).push({ ...base, type, ref, heading });
@@ -1149,7 +1149,7 @@ function coreError(key, params = {}) {
         if (f[4] === 'M') reportHeading(base, type, f[3], 'M');
       } else if (type === 'VBW') {
         if (f.length !== 11) continue;
-        // 對水、對地的縱向與橫向共用一個有效旗標；船尾橫向各有自己的旗標。
+        // 對水、對地的縱向與橫向共用一個有效旗標；船艉橫向各有自己的旗標。
         const speed = (i, status) => f[status] === 'A' ? num(f[i], -200, 200) : null;
         const water = [speed(1, 3), speed(2, 3), speed(7, 8)], ground = [speed(4, 6), speed(5, 6), speed(9, 10)];
         if (water.some(v => v != null) || ground.some(v => v != null)) (values.speedLog ||= []).push({ ...base, water, ground });
@@ -1169,12 +1169,12 @@ function coreError(key, params = {}) {
         if (rpm == null && pitch == null && az == null) continue;
         values.thruster.push({ ...base, n, kind: type === 'TRC' ? 'order' : 'response', rpm, rpmUnit: rpm == null ? '' : f[3], pitch, pitchUnit: pitch == null ? '' : f[5], az, loc: type === 'TRC' ? f[7] || '' : '' });
       } else if (type === 'RPM') {
-        // 轉速：來源 S＝軸、E＝主機；編號 0＝單機或中心線，奇數右舷、偶數左舷。轉速負值是反轉；螺距是最大值的百分比，負值是倒車。
+        // 轉速：來源 S＝軸、E＝主機；編號 0＝單機或中心線，奇數右舷、偶數左舷。轉速負值是反轉；螺距是最大值的百分比，負值是倒俥。
         const source = /^[SE]$/.test(f[1] || '') ? f[1] : null, n = /^\d{1,2}$/.test(f[2] || '') ? +f[2] : null;
         const rpm = f[5] === 'A' ? num(f[3], -100000, 100000) : null, pitch = f[5] === 'A' ? num(f[4], -100, 100) : null;
         if (source && n != null && (rpm != null || pitch != null)) values.rpm.push({ ...base, source, n, rpm, pitch });
       } else if (type === 'PRC') {
-        // 推進遙控指令：車鐘桿位置（-100～100 %，狀態 A 才用）、轉速指令（P＝%、R＝rpm）、螺距指令（P＝%、D＝度）、操作位置、主機或軸編號。
+        // 推進遙控指令：俥鐘手柄位置（-100～100 %，狀態 A 才用）、轉速指令（P＝%、R＝rpm）、螺距指令（P＝%、D＝度）、操作位置、主機或軸編號。
         const lever = f[2] === 'A' ? num(f[1], -100, 100) : null;
         const rpm = /^[PR]$/.test(f[4] || '') ? num(f[3], -100000, 100000) : null, pitch = /^[PD]$/.test(f[6] || '') ? num(f[5], -1000, 1000) : null;
         const n = /^\d{1,2}$/.test(f[8] || '') ? +f[8] : 0;

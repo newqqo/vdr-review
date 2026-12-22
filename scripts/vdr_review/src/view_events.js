@@ -14,7 +14,7 @@ function create(deps) {
     reviewStart, reviewEnd, tNow, queryMs, seekReport, editor, au, coded, pumpText, digital, timeLink, clockMs, noteMarkers } = deps;
   const { PAGE_ROWS, pageStart, lastT, download } = VDRViewUtil;
   const pageControls = (offset, count) => VDRViewUtil.pageControls(offset, count, tr, esc);
-  // ---- 警報與事件：車鐘與操舵模式的變化、各設備的警報（ALR、ALF、ALA、FIR、WAT）、一般事件（EVE）、FURUNO VDR 自身警報 ----
+  // ---- 警報與事件：俥鐘與操舵模式的變化、各設備的警報（ALR、ALF、ALA、FIR、WAT）、一般事件（EVE）、FURUNO VDR 自身警報 ----
   // 只列載入時段內的變化；點時間跳過去。
   const vdrAlarms = [], vdrPrev = new Map();
   for (const a of [...(S.extras?.alarms || [])].sort((x, y) => x.t - y.t)) {

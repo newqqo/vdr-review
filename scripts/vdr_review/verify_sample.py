@@ -83,7 +83,7 @@ def verify(browser, html: Path, folder: Path) -> dict:
         result["screens"] = [{"member": u["member"], "width": u["width"]} for u in units]
         page.locator("#eventDetails").evaluate("n => { n.open = true; }")
         events = page.locator("#eventList").inner_text()
-        for expected in ("SYNTHETIC CPA TCPA ALARM", "MIC M1 Threshold 10", "車鐘 RC (d6)", "半速前進", "操舵模式"):
+        for expected in ("SYNTHETIC CPA TCPA ALARM", "MIC M1 Threshold 10", "俥鐘 RC (d6)", "半速前進", "操舵模式"):
             assert expected in events, (expected, events[:1200])
         page.locator("#streamDetails").evaluate("n => { n.open = true; }")
         streams = page.locator("#streamList").inner_text()
@@ -171,7 +171,7 @@ def check_event_marks(page, t0: int) -> dict:
     assert red[0] > 150 and red[1] < 90 and red[2] < 90, red          # alarm: red diamond
     assert purple[2] > 150 and purple[0] < 150, purple               # telegraph: purple triangle
     legend = page.locator("#seekLegend .legend-pop").text_content()  # a closed popover: its text, not what is shown
-    assert "警報等事件" in legend and "車鐘・操舵" in legend, legend
+    assert "警報等事件" in legend and "俥鐘・操舵" in legend, legend
     # From the typing box: the line being typed is recorded, then the playhead moves to the next event.
     seek(page, t0 + 30_000)
     page.locator("#edcompose").click()
@@ -294,7 +294,7 @@ def check_find(page, t0: int) -> list:
     page.locator("#conningDetails > summary").click()
     page.locator("#movePick option[value=step3]").wait_for(state="attached")  # filled when the panel opens
     options = page.locator("#movePick option").all_text_contents()
-    assert "任何倒車（0）" in options and "半速前進 HALF AHEAD（1）" in options and "右舵 30° 以上（0）" in options, options
+    assert "任何倒俥（0）" in options and "半速前進 HALF AHEAD（1）" in options and "右舵 30° 以上（0）" in options, options
     page.locator("#movePick").select_option("step3")
     assert "指令，2 秒後回應" in page.locator("#moveList li").inner_text() and not page.locator("#movesMissing").is_visible()
     page.locator("#moveList .etime").click()

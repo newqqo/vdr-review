@@ -1,5 +1,5 @@
 // @ts-check
-// 找操船動作：倒車令與各檔位、大舵角、主機倒轉，以及操作與聲音都密集的時段。用曲線（view_trend.js）同一份資料，只供跳到時間點。
+// 找操船動作：倒俥令與各檔位、大舵角、主機倒轉，以及操作與聲音都密集的時段。用曲線（view_trend.js）同一份資料，只供跳到時間點。
 // Finds conning moves: telegraph steps, large rudder angles, an engine running astern, and periods with many orders and
 // much sound. It reads the same lanes as the curves and only takes the user to a time; nothing here is exported.
 (function (/** @type {any} */ root) {

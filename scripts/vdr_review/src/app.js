@@ -1049,7 +1049,7 @@ $('loadbtn').onclick = async () => {
       try {
         const c = S.cls.config, buf = await c.file.arrayBuffer(), r = VDR.parseJrcConfig(new Uint8Array(buf), c.path);
         S.jrcConfig = { ...r, path: c.path, bytes: buf.byteLength, sha256: await sha256(buf) };
-        // JCY-1800／1850 的 NSK（船艏向、航速）沒有埠號，只在找得到唯一一個 VDR 自己送出該句型的埠時才標名稱。
+        // JCY-1800／1850 的 NSK（艏向、航速）沒有埠號，只在找得到唯一一個 VDR 自己送出該句型的埠時才標名稱。
         const nsk = (r.nsk || []).filter((x) => x.equipment || x.model).map((x) => ({ ...x, port: VDR.vrPort(recs, x.sentence) })).filter((x) => x.port != null);
         S.streams.config = { nmea: [...r.sensors.map((x) => ({ key: String(x.id), port: x.id, name: x.equipment, off: x.enabled === false, equipment: x.model })),
           ...nsk.map((x) => ({ key: String(x.port), port: x.port, name: x.equipment, off: x.enabled === false, equipment: [x.model, tr('streams.nsk', { channel: x.channel })].filter(Boolean).join(' ') }))] };
@@ -1331,7 +1331,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
       values.push(ms);
       g.fillRect(Math.round(X(ms / 1000 - T0 - OFS)) - 1, 6, 2, 6);
     }
-    // 車鐘與操舵模式畫紫色三角形，警報與其他事件畫紅色菱形：形狀與顏色都不同，也和數位輸入的直線區分。
+    // 俥鐘與操舵模式畫紫色三角形，警報與其他事件畫紅色菱形：形狀與顏色都不同，也和數位輸入的直線區分。
     events.forEach((ms, k) => {
       values.push(ms, groups[k]);
       const x = Math.round(X(ms / 1000 - T0 - OFS));
