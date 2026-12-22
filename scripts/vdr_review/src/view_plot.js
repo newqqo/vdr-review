@@ -152,7 +152,9 @@ function create(deps) {
     read.style.top = cv.offsetTop - b.top + (below ? Math.max(top + 4, bottom - read.offsetHeight - 4) : top + 4) + 'px';
   });
   cv.addEventListener('mouseleave', hideHover);
-  return { draw, refreshLanguage: repaint, transcriptChanged };
+  /** The conning lanes of the window as drawn now (used by the values export). */
+  const windowLanes = () => { readTrend(); return lanes; };
+  return { draw, refreshLanguage: repaint, transcriptChanged, windowLanes };
 }
 return { create, distanceScale, distLabel };
 })();

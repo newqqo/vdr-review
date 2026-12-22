@@ -146,6 +146,7 @@ Below the playback bar are the position, heading, speed, rudder angle, telegraph
 
 - Shows the latest image at or before the playback position. The number beside the title is the number of screen sources. Click a source's name to see only that one, then click others to compare them side by side; "All" shows them all. With more than two, or on a very wide screen, only the first is shown at the start. "Hide map" lets the screens fill the left side.
 - Click an image to enlarge it. Zoom with the wheel or +/−, move by dragging or with the arrow keys, and double-click or press 0 to fit the window. Below it you can play/pause, go back or forward 3 seconds, and switch source with ‹ ›.
+- "Save picture" saves the image shown now as PNG. The picture itself is identical, dot for dot, to the one in the recording; a white strip below it gives the source, image time, VDR receive time (display time zone), recording file name and tool version.
 - "Select frames by" is "Image time" by default; an image without one uses the receive time. To compare with the JRC playback program, choose "VDR receive time". The difference between the two cannot be used directly as the recording's time correction.
 - When playback has not reached a source's first image, the time of that image is shown; press "Go there".
 - Below an ECDIS screen are the charts in use at the time, when the recording has them.
@@ -196,6 +197,7 @@ The vessels heard over AIS at the playback position, updated every second. Click
 - If there is a transcript, the top row marks when each line was spoken and its words, so you can compare when an order was heard, when the rudder moved and when the ship began to turn.
 - A line breaks where there is no new data; values in between are not guessed. A telegraph line with no update for 2 minutes turns faint. Depths are drawn apart by the echo sounder's reference; some echo sounders send 0 when they lose the bottom.
 - The distance between ships is an estimate from hull models. Enter A/B/C/D for both ships first (the distances from the AIS antenna to bow, stern, port and starboard, in meters), then press "Recalculate".
+- "Values CSV" saves the plotted values, with position, COG and wind, as a table; see "[Values CSV](#values-csv)".
 - Event notes are edited here; for the format see [Time correction](#time-correction).
 
 ### Inputs
@@ -244,6 +246,8 @@ VDR time has not been checked independently. Press "Clock not corrected" in the 
 | Output | What it covers |
 | --- | --- |
 | Event CSV from the screen | All events that match the current type filter, including those on other pages |
+| Values CSV | Position, speed, course, rudder, telegraph, revolutions and more over the loaded range, one row every 1–60 seconds |
+| Saved radar / ECDIS picture | The image shown now, as PNG |
 | Export investigation results (ZIP) | Ten files, among them the case file, the review table of all channels, the WAV and SRT of the selected channel and the full event sequence; see [Contents of the exports](#contents-of-the-exports) |
 | Single files | The review CSV, the SRT of this channel, or the full WAV of this channel with its source manifest |
 | Printable transcript | Lines of all loaded channels that overlap the range, in time order; lines that cross a boundary keep their full text and times |
@@ -307,6 +311,16 @@ The first 12 columns are, in order: channel, number, playback start, playback en
 ### Event CSV
 
 In order: date and time (display time zone), type, item, content, before, after / status, timeline UTC, original audio UTC, time source, source / channel, audio correction in seconds, correction basis. Sort and compare by "Timeline UTC". For instrument events the original audio UTC and the last two columns are empty, because they do not move with the recording's correction.
+
+### Values CSV
+
+One row every chosen number of seconds from the start of the range. The first three columns are date and time (display time zone), UTC and playback position in seconds. Then come position, SOG, COG, HDG and STW, the items on the curves (rudder and order, telegraph, revolutions, pitch, rate of turn, depth) and wind. Items the recording does not have get no column.
+
+- Each cell is the last report received by that moment, never interpolated. Position and wind are left empty after 10 seconds without new data, and speed and course after 6 seconds; the other items follow the same rule as the breaks in the curves.
+- Rudder angle and rate of turn are positive to starboard and negative to port. Two or more sources get a column each.
+- The telegraph is written as the name of the step; after 2 minutes without an update, its age in seconds is added.
+- Wind speed is always converted to knots. Relative and theoretical wind angles count from the bow; true wind is the direction it comes from.
+- After a time correction, the exported times are the corrected ones.
 
 ### Source manifest (JSON)
 

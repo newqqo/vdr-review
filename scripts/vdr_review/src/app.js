@@ -1418,6 +1418,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   const plot = VDRPlotView.create({ ...view, nav, au, noteMarkers: () => markers, samples: vessels.samples, tick, navNear: (t, k) => near(t, k), hAt,
     conningRows: conning.rows, lever: code => conning.coded('lever', code) });
   const { draw } = plot;
+  const values = VDRValues.create({ ...view, nav, ownReports, lanes: plot.windowLanes });
   // Round only floating-point noise at the microsecond scale. Do not include future reports.
   function queryMs(t) { return Math.round(t * 1e6) / 1000; }
   function near(t, k) { return VDR.navAt(nav, k, queryMs(t)); }
@@ -1635,7 +1636,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     const now = tNow(); navigationLabels(now, hAt(now)); digitalTick(now); conningTick(now); moves.tick(now); events.refreshLanguage(now); rawTick(now); ship.refreshLanguage(now);
     radar.refreshLanguage(); plot.refreshLanguage();
     mapView.refreshStatus();
-    sound.refreshLanguage(); targets.refreshLanguage(now);
+    sound.refreshLanguage(); targets.refreshLanguage(now); values.refreshLanguage();
   };
   if (activeLanguageRefresh) languageRefresh.delete(activeLanguageRefresh);
   activeLanguageRefresh = refreshMainLanguage; languageRefresh.add(refreshMainLanguage);
