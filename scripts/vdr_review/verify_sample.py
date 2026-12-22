@@ -16,6 +16,7 @@ import sys
 import tempfile
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import sample_export as SAMPLE  # noqa: E402
@@ -381,11 +382,10 @@ def choose_among_two(browser, html: Path, folder: Path, scratch: Path) -> dict:
 
 def add_ais_on_the_map(browser, html: Path, scratch: Path) -> dict:
     """A recording without other ships says so on the map and takes an AIS file there, without loading again (#131)."""
-    targets, SAMPLE.TARGETS = SAMPLE.TARGETS, ()
-    try:
+    # The generator keeps the files it made, so it needs an empty store as well as no targets.
+    with mock.patch.multiple(SAMPLE, TARGETS=(), _FILES={}):
         folder = SAMPLE.write_folder(scratch / "no-ais")
-    finally:
-        SAMPLE.TARGETS = targets
+    assert not any(b"!AIVDM" in file.read_bytes() for file in folder.glob("serial*")), "the folder still has other ships"
     rows = ["timestamp_utc,mmsi,name,latitude,longitude,sog,cog,heading"]
     rows += [f"2030-01-01T08:{s // 60:02d}:{s % 60:02d}Z,200000199,SYNTHETIC CSV ONE,{20.507 + s * 2e-5:.5f},{135.508 - s * 2e-5:.5f},9.5,300,301"
              for s in range(0, SAMPLE.BLOCKS * SAMPLE.BLOCK_S + 1, 10)]
