@@ -599,7 +599,7 @@ LAPTOP_JS = """() => {
     jumpRow: Math.abs(r(document.querySelector('.jump-time')).top - r(document.querySelector('#playbtn')).top) < 20,
     titleCut: title.scrollWidth > title.clientWidth + 1, titleTip: title.title, titleMode: title.className,
     wavesBottom: Math.max(...waves.map(c => r(c).bottom)), waves: waves.length, height: innerHeight,
-    labels: [...document.querySelectorAll('#edwaves .wave-label')].map(l => [l.innerText, Math.round(r(l).height)]),
+    labels: [...document.querySelectorAll('#edwaves .wave-label')].map(l => [l.title || l.innerText, ...l.children].map((e, i) => i ? [e.textContent, Math.round(r(e).height)] : e)),
     shortCaptions: short.map(s => [s.textContent, s.title])};
 }"""
 
@@ -661,7 +661,8 @@ def laptop_sizes(browser, html: Path, sample: Path) -> dict:
             assert v["tabRows"] == 1 and v["jumpRow"], (locale, v)
             assert not v["titleCut"] and v["titleTip"] == title, (locale, v)
             assert v["waves"] == 2 and v["wavesBottom"] <= v["height"], (locale, v)
-            assert all(h <= 52 for _, h in v["labels"]) and all("Synthetic" not in t for t, _ in v["labels"]), (locale, v)
+            # The channel name, and under it where the microphone is: one line each.
+            assert all(len(lines) == 2 and all(0 < h <= 22 for _, h in lines) and "Synthetic" not in lines[0][0] for _, *lines in v["labels"]), (locale, v)
             assert len(v["shortCaptions"]) == 2 and all(len(s) < len(tip) for s, tip in v["shortCaptions"]), (locale, v)
             result[f"{locale} {width}x{height}"] = {k: v[k] for k in ("titleMode", "labels", "shortCaptions")}
             bar_fits(page)
