@@ -1,4 +1,5 @@
-"""Typing what was just heard: a line gets the time of the speech, also when people talk at once. Invented sound, 4 values a second."""
+"""Typing what was just heard: a line gets the time of the speech, also when people talk at once or several channels
+are heard together. Invented sound, 4 values a second."""
 
 from test_vdr_workbench import in_workbench
 
@@ -11,6 +12,11 @@ const alt=letter=>listeners.keydown({target:composer,key:letter,code:'Key'+lette
 const say=text=>{type(text);key();};
 const round=v=>Math.round(v*100)/100;
 const lines=(ch='A1')=>editor.state()[ch].map(c=>[c.text,round(c.start),round(c.end),c.ovl]);
+// Channels heard with the chosen one, as the sound box sets them.
+const hear=(...extra)=>{au.mix={extra};audioEvent('mixchange');};
+// The channel button above the typing box.
+const onto=ch=>$('edcomposeCh').events.click({target:{closest:()=>({dataset:{ch}})}});
+const list=()=>$('edlist').children.map(r=>[r.dataset.ch,editor.listed().find(c=>c.id===+r.dataset.id).text]);
 """
 READY = "for(const ch in known)known[ch].fill(1);ctx.pending=()=>0;"
 
@@ -90,3 +96,89 @@ def test_no_mark_unless_it_is_set_and_it_can_be_set_on_the_line_just_noted():
  console.log(JSON.stringify({seen,next:$('nextReview').hidden}));
 """)
     assert result == {"seen": [0, 2, 0], "next": True}
+
+
+def test_channels_heard_together_make_one_list_in_time_order_and_their_lines_stay_apart():
+    result = typing(r"""
+ hear('C1');hear();const alone=$('edcomposeCh').hidden;
+ au.currentTime=30;say('Bridge later');au.currentTime=10;say('Bridge first');
+ hear('C1');const shown=[$('edcomposeCh').hidden,$('edcomposeCh').innerHTML.match(/data-ch="\w+" aria-pressed="\w+"/g)];
+ au.currentTime=20;type('Harbor calling');onto('C1');key();
+ const merged=list(),state={A1:lines(),C1:lines('C1')},progress=$('edprog').textContent;
+ const html=$('edlist').children.map(r=>r.innerHTML);
+ hear();const again=list();
+ console.log(JSON.stringify({alone,shown,merged,state,progress,again,
+  tags:html.map(h=>(h.match(/data-a="ch"[^>]*>(\w+)</)||[])[1]),numbers:html.map(h=>h.match(/#\d+/)[0]),
+  plain:$('edlist').children.some(r=>r.innerHTML.includes('data-a="ch"'))}));
+""")
+    assert result["alone"] is True
+    assert result["shown"] == [False, ['data-ch="A1" aria-pressed="true"', 'data-ch="C1" aria-pressed="false"']]
+    assert result["merged"] == [["A1", "Bridge first"], ["C1", "Harbor calling"], ["A1", "Bridge later"]]
+    assert result["tags"] == ["A1", "C1", "A1"] and result["numbers"] == ["#1", "#1", "#2"]
+    assert [line[0] for line in result["state"]["A1"]] == ["Bridge first", "Bridge later"]
+    assert [line[0] for line in result["state"]["C1"]] == ["Harbor calling"]
+    assert result["progress"].startswith("A1＋C1") and "3" in result["progress"]
+    # Heard alone again, the list is the chosen channel's, without tags.
+    assert [text for _, text in result["again"]] == ["Bridge first", "Bridge later"] and not result["plain"]
+
+
+def test_a_line_put_on_another_channel_takes_the_time_of_what_was_said_there():
+    result = typing(r"""
+ hear('C1');sound('A1',[10,12]);sound('C1',[13,15]);await listen(9,15.5);
+ const here=()=>({A1:lines(),C1:lines('C1')}),next=()=>$('edcomposeCh').innerHTML.match(/data-ch="(\w+)" aria-pressed="true"/)[1];
+ type('Harbor');const first=here();onto('C1');const moved=here();onto('A1');const back=here();onto('C1');
+ alt('1');type('Harbor calling');const box=composer.value,during=next();key();const after=next();
+ say('Aye');const both=here(),speaker=editor.state().C1[0].spk;
+ $('edundo').onclick();$('edundo').onclick();$('edundo').onclick();
+ console.log(JSON.stringify({first,moved,back,box,during,after,both,speaker,left:here()}));
+""")
+    assert result["first"] == {"A1": [["Harbor", 9.9, 12.15, False]], "C1": []}
+    assert result["moved"] == {"A1": [], "C1": [["Harbor", 12.9, 15.15, False]]}
+    assert result["back"] == result["first"]
+    # The channel picked for a line holds for that line; the next one goes to the chosen channel again.
+    assert result["box"] == "Harbor calling" and result["during"] == "C1" and result["after"] == "A1"
+    assert result["both"] == {"A1": [["Aye", 9.9, 12.15, False]], "C1": [["Harbor calling", 12.9, 15.15, False]]}
+    assert result["speaker"] and result["left"] == {"A1": [], "C1": []}
+
+
+def test_a_finished_line_moves_to_the_right_channel_and_undo_brings_it_back():
+    result = typing(r"""
+ hear('C1');sound('A1',[10,12]);sound('C1',[13,15]);await listen(9,15.5);
+ const here=()=>({A1:lines(),C1:lines('C1')}),tags=()=>list().map((x,i)=>$('edlist').children[i].innerHTML.match(/data-a="ch"[^>]*>(\w+)</)[1]);
+ const move=(n,ch)=>{const row=$('edlist').children[n],tag={dataset:{a:'ch'},closest:q=>q.includes('data-a=ch')?tag:q==='.er'?row:null,
+   getBoundingClientRect:()=>({left:0,top:0,bottom:20,right:40})};
+  $('edlist').events.click({target:tag,detail:1});
+  document.body.children.at(-1).events.click({target:{closest:()=>({dataset:{v:ch}})}});};
+ say('Harbor calling');const wrong=here();move(0,'C1');const moved=here();$('edundo').onclick();const undone=here();
+ // Nothing was heard here: the line keeps its time, and only its channel changes.
+ au.currentTime=40;say('Silent');move(1,'C1');const silent=[lines('C1'),tags()];
+ $('edlist').events.focusin({target:{closest:()=>({dataset:{id:String(editor.state().A1[0].id)}})}});
+ $('edundo').onclick();
+ console.log(JSON.stringify({wrong,moved,undone,silent,back:[lines('C1'),tags()]}));
+""")
+    assert result["wrong"] == {"A1": [["Harbor calling", 9.9, 12.15, False]], "C1": []}
+    assert result["moved"] == {"A1": [], "C1": [["Harbor calling", 12.9, 15.15, False]]}
+    assert result["undone"] == result["wrong"]
+    assert result["silent"] == [[["Silent", 40, 42, False]], ["A1", "C1"]] and result["back"] == [[], ["A1", "A1"]]
+
+
+def test_a_channel_heard_later_counts_from_then_and_a_chosen_line_is_worked_on_in_its_own_channel():
+    result = typing(r"""
+ sound('A1',[10,12]);sound('C1',[10,12],[20,21]);
+ au.currentTime=9;await au.play();on(15);hear('C1');on(22);au.pause();await settle();
+ type('Harbor one');onto('C1');key();const late=lines('C1');
+ au.currentTime=40;say('Bridge');au.currentTime=30;type('Harbor two');onto('C1');key();
+ const act=a=>$('edtool').events.click({target:{closest:()=>({dataset:{a}})}});
+ const pick=id=>$('edlist').events.focusin({target:{closest:()=>({dataset:{id:String(id)}})}});
+ pick(editor.state().C1[0].id);act('merge');const merged={A1:lines(),C1:lines('C1')};
+ $('edundo').onclick();const undone=lines('C1').length;
+ // The other channel becomes the chosen one: the same two are heard, and both lists are still there.
+ au.mix={extra:['A1']};sel.value='C1';sel.events.change();
+ console.log(JSON.stringify({late,merged,undone,swapped:list()}));
+""")
+    # What was said on it before it was switched on was not heard.
+    assert result["late"] == [["Harbor one", 19.9, 21.15, False]]
+    assert result["merged"]["A1"] == [["Bridge", 40, 42, False]]
+    assert result["merged"]["C1"] == [["Harbor one Harbor two", 19.9, 32, False]]
+    assert result["undone"] == 2
+    assert result["swapped"] == [["C1", "Harbor one"], ["C1", "Harbor two"], ["A1", "Bridge"]]

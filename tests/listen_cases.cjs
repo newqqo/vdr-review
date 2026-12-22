@@ -60,6 +60,7 @@ const cases = {
     const store = fakeStore(), element = new FakeAudio(), p = S.createPlayer({ element, store, channel: 'A' }), out = {}, reasons = [];
     await p.ready; out.plain = played.at(-1);
     p.addEventListener('seeked', e => reasons.push(e.reason));
+    const mixes = []; p.addEventListener('mixchange', () => mixes.push(p.mix.extra.join('')));
     await p.prepare(70); await p.setMix({ extra: ['B', 'A', 'B'], sides: { A: 'left', B: 'right' } });
     out.two = { ...played.at(-1), at: p.currentTime, extra: p.mix.extra, asked: store.asked.slice(-2) };
     // The current channel moves to one already heard: both stay.
@@ -68,7 +69,7 @@ const cases = {
     const count = played.length; await p.setMix({ enhanced: false }); out.unchanged = played.length === count;
     await p.setMix({ extra: [], sides: {}, enhanced: true }); out.enhanced = { channels: played.at(-1).channels, asked: store.asked.at(-1), at: p.currentTime };
     await p.prepare(149.9999, true); out.tail = p.currentTime;
-    out.unknown = await p.setMix({ extra: ['X'] }).then(() => null, e => e.i18nKey); out.kept = p.mix; out.reasons = [...new Set(reasons)];
+    out.unknown = await p.setMix({ extra: ['X'] }).then(() => null, e => e.i18nKey); out.kept = p.mix; out.mixes = mixes; out.reasons = [...new Set(reasons)];
     p.destroy(); return out;
   },
 };

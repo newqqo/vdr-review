@@ -474,6 +474,7 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
 #edlist.compact .elt{display:none}#edlist.compact .er .tx{font-size:15px;line-height:1.45;padding:1px 4px}#edlist.compact .eorig{grid-column:2}
 #edlist .espk{overflow-wrap:anywhere;color:color-mix(in srgb,var(--c) 40%,#203947)}
 #edlist button.espk{border:1px solid transparent;background:none;padding:0 4px;border-radius:4px;font-weight:700;min-height:22px;text-align:left;text-decoration:underline dotted;text-underline-offset:3px}
+#edlist button.ech{background:#e4ecf3;border:1px solid transparent;border-radius:4px;color:#2b4a63;font:700 12px Consolas,monospace;padding:0 6px;min-height:22px}#edlist button.ech:hover{border-color:#8fa9bf}
 #edlist button.est,#edlist button.eflag{padding:0 5px;border-radius:4px;min-height:22px}
 #edlist button.eflag{background:none;border:1px solid #bac8ff;color:#3b5bdb}
 #edlist .est.new{color:#526c76;background:none;border:1px dashed #9aa9a6}#edlist .est.unclear{color:#824700;background:#ffeaba;border:1px solid transparent}
@@ -489,6 +490,8 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
 #edcomposer{width:100%;min-width:0}
 #edcomposer .erow{font-size:14px;margin:0 0 5px;gap:5px 10px}
 #edcomposeTime{font:13px Consolas,monospace;color:#355769}
+#edcomposeCh{display:inline-flex;flex-wrap:wrap;gap:3px}#edcomposeCh[hidden]{display:none}#edcomposeCh button{padding:3px 8px;font:13px Consolas,monospace}
+#edcomposeCh button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:700}
 .edcmarks{display:inline-flex;gap:4px;margin-left:auto}.edcmarks button{padding:3px 8px}.edcmarks #edcomposeAdd{margin-left:4px;padding:3px 12px}
 #edcompose{display:block;width:100%;resize:vertical;min-height:54px;max-height:min(160px,20dvh);border:1px solid #91acbd;border-radius:6px;padding:6px 9px;font:16px/1.4 "Segoe UI","Microsoft JhengHei","Yu Gothic UI",sans-serif;background:white}
 #edcompose:focus{outline:none;box-shadow:0 0 0 2px #08797536;border-color:var(--acc)}
@@ -829,7 +832,7 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
   <button id="edBackToPlay" type="button" hidden data-i18n="ui.backToPlayback">回到播放位置</button>
     <canvas id="edstrip" class="adv" title="播放位置前後30秒；綠色底帶＝目前聲道的聲音活動指標，不代表確定發話；彩色色帶＝各句（顏色＝講者，疊話分上下排）；點色帶選句，點空白跳轉" data-i18n-title="ui.stripHint"></canvas>
   <div id="edcomposer" aria-label="直接打字" data-i18n-aria-label="ui.directEntry">
-   <div class="erow"><b data-i18n="workbench.typeLabel">直接打字</b><span id="edcomposeTime"></span><span class="edcmarks"><button type="button" id="edcReadback" title="照上一句再記一句，可改字（Alt+R）" data-i18n="ui.readback" data-i18n-title="ui.readbackHint">覆誦</button><button type="button" id="edcOverlap" aria-pressed="false" title="和上一句同時講（Alt+C）" data-i18n="editor.overlap" data-i18n-title="ui.overlapNow">疊話</button><button type="button" id="edcUnclear" aria-pressed="false" title="標注或取消（Alt+H）" data-i18n="review.unclear" data-i18n-title="ui.unclearHint">聽不清楚</button><button id="edcomposeAdd" class="pbtn" title="Enter 完成一句；Shift+Enter 換行" data-i18n="workbench.finishCue" data-i18n-title="ui.finishHint">記下一句 ↵</button></span></div>
+   <div class="erow"><b data-i18n="workbench.typeLabel">直接打字</b><span id="edcomposeCh" role="group" aria-label="聲道" data-i18n-aria-label="ui.channel" hidden></span><span id="edcomposeTime"></span><span class="edcmarks"><button type="button" id="edcReadback" title="照上一句再記一句，可改字（Alt+R）" data-i18n="ui.readback" data-i18n-title="ui.readbackHint">覆誦</button><button type="button" id="edcOverlap" aria-pressed="false" title="和上一句同時講（Alt+C）" data-i18n="editor.overlap" data-i18n-title="ui.overlapNow">疊話</button><button type="button" id="edcUnclear" aria-pressed="false" title="標注或取消（Alt+H）" data-i18n="review.unclear" data-i18n-title="ui.unclearHint">聽不清楚</button><button id="edcomposeAdd" class="pbtn" title="Enter 完成一句；Shift+Enter 換行" data-i18n="workbench.finishCue" data-i18n-title="ui.finishHint">記下一句 ↵</button></span></div>
    <textarea id="edcompose" rows="2" placeholder="輸入聽到的內容…" data-i18n-placeholder="workbench.typePlaceholder" aria-label="輸入聽到的內容" data-i18n-aria-label="ui.typeAria" title="時間取自剛聽到的那段話；Enter 完成一句，Shift+Enter 換行；空白鍵 播放／暫停（還沒打字時）" data-i18n-title="ui.typeHint"></textarea>
   </div>
   <details id="deliveryOptions" class="secondary"><summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg><span data-i18n="ui.exportOther">匯出與管理</span></summary><div class="erow sheet">

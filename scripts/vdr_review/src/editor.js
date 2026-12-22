@@ -364,23 +364,47 @@ try{const cached=JSON.parse(localStorage.getItem(KEY)||'null');
 }catch(e){resumed=()=>tr('rejectedCache');}
 for(const ch of CH)if(!state[ch])state[ch]=[];
 const color=s=>{if(!s)return'#b8c2c0';if(['__proto__','constructor','prototype'].includes(s))return'#7f7f7f';if(!/^#[0-9a-f]{3,8}$/i.test(spkColor[s]||'')){spkColor[s]=PALETTE[Object.keys(spkColor).length%PALETTE.length]}return spkColor[s]};
-const cues=()=>state[sel.value]||(state[sel.value]=[]);
 let indexes=new WeakMap();
+// ---- 同時聽的聲道 ----
+// Channels heard together are read as one list in time order. Each line stays in its own channel; work on a
+// line is work on that channel, and with no line selected on the one chosen in the menu.
+const heardOn=()=>{const extra=au.mix?.extra;return extra?.length?CH.filter(ch=>ch===sel.value||extra.includes(ch)):[sel.value];};
+const linesOn=ch=>state[ch]||(state[ch]=[]),byTime=(a,b)=>a.start-b.start||a.end-b.end;
+let together=null;
+function listed(){
+ const on=heardOn();if(on.length<2){together=null;return linesOn(sel.value);}
+ const key=on.map(ch=>ch+':'+linesOn(ch).length).join('|');
+ if(together?.key!==key){
+  const owner=new Map(),arr=[];
+  for(const ch of on)for(const c of linesOn(ch)){owner.set(c.id,ch);arr.push(c);}
+  together={key,owner,arr:arr.sort(byTime)};
+ }
+ return together.arr;
+}
+function stale(ch){indexes.delete(linesOn(ch));together=null;}
+const chOf=id=>{listed();return together?together.owner.get(id):sel.value;};
+const chan=()=>active!=null&&chOf(active)||sel.value;
+const cues=()=>linesOn(chan());
+// The channel shown on a line, only while several are listed together.
+const rowChannel=c=>together?together.owner.get(c.id):'';
+// A line is numbered within its own channel, as in the exports.
+const numberOf=(c,i)=>(together?indexFor(linesOn(together.owner.get(c.id))).positions.get(c.id):i)+1;
+const chName=ch=>(typeof ctx.channelLabels==='function'?ctx.channelLabels(ch):(ctx.channelLabels||{})[ch])||ch;
 function indexFor(arr){
  let index=indexes.get(arr);
  if(!index||index.length!==arr.length){index=cueIndex(arr);indexes.set(arr,index);}
  return index;
 }
-const sortCues=()=>{indexes.delete(cues());return cues().sort((a,b)=>a.start-b.start||a.end-b.end);};
+const sortCues=(ch=chan())=>{stale(ch);return linesOn(ch).sort(byTime);};
 function find(id){
  if(id==null)return;
- const arr=cues(),shown=renderedRows.get(id);
+ const arr=listed(),shown=renderedRows.get(id);
  return shown&&arr[shown.index]===shown.c?shown.c:arr.find(c=>c.id===id);
 }
 let active=null,playUntil=null,boundedCueId=null,lastCur=null,composerSelected=false,playbackRowKey='';
 const compose=$('edcompose');let lastComposed=null,composeEntry=null,composeIME=false,composeBlurred=false,nudgeAt=null;
 const SKEY=KEY+'_sugg';let SUG={};try{const cached=JSON.parse(localStorage.getItem(SKEY)||'null');if(cached){checkSuggestions(cached);SUG=cached;}}catch(e){}
-const sugOf=c=>{const m=(SUG.suggestions||{})[sel.value];return m?m[String(c.id)]:null};
+const sugOf=c=>{const m=SUG.suggestions&&SUG.suggestions[chOf(c.id)];return m?m[String(c.id)]:null};
 // ---- 講者列 ----
 function renderSpk(){$('spkbar').innerHTML=spks.map((s,i)=>'<button class="chip" data-spk="'+esc(s)+'" style="--c:'+color(s)+'" title="'+(i<9?'Alt+'+(i+1):'')+'">'+(i<9?'<b>'+(i+1)+'</b> ':'')+esc(s)+'</button>').join('')+
  '<button class="chip ghost" data-spk="" data-i18n="editor.clearSpeaker">'+esc(tr('clearSpeaker'))+'</button><input id="spkadd" data-i18n-placeholder="editor.newSpeaker" placeholder="'+esc(tr('newSpeaker'))+'" size="6" data-i18n-title="editor.newSpeakerHelp" title="'+esc(tr('newSpeakerHelp'))+'">';
@@ -408,7 +432,7 @@ function scrollCueRow(row,center=false,smooth=false){
 // seek or "Back to playback position". Editing a listed line never scrolls it.
 let followPaused=false,backQueued=false;
 // The line that starts at t (allowing a line's 0.15 s lead-in), or the last one before it.
-function followCue(t){const arr=cues();let lo=0,hi=arr.length-1,k=-1;
+function followCue(t){const arr=listed();let lo=0,hi=arr.length-1,k=-1;
  while(lo<=hi){const m=(lo+hi)>>1;if(arr[m].start<=t+0.3){k=m;lo=m+1}else hi=m-1}
  for(let i=k;i>=0;i--)if(renderedRows.has(arr[i].id))return arr[i];
  return null;}
@@ -438,7 +462,7 @@ $('edBackToPlay').addEventListener('click',()=>{followPaused=false;const c=follo
 const pendingStarts=new Set();
 let renderedRows=new Map();
 let playbackFormat='',currentIds=[],marked=null,listLayout=null,outsideNote=null;
-const currentCues=t=>indexFor(cues()).between(t,t).filter(c=>t<c.end);
+const currentCues=t=>indexFor(listed()).between(t,t).filter(c=>t<c.end);
 function playbackRows(force=false,changed=null,here=currentCues(au.currentTime||0)){
  const ids=here.map(c=>c.id),playing=!au.paused;
  const format=VDRI18n.getLocale()+'|'+sel.value+'|'+OFS(),joined=ids.join(','),key=format+'|'+playing+'|'+joined;
@@ -459,9 +483,9 @@ function playbackRows(force=false,changed=null,here=currentCues(au.currentTime||
 }
 function markHTML(c){const m=HEARD.mark(c);if(!m)return '';const help=m==='new'?'confirmHint':'unclearOff';
  return '<button type="button" class="est '+m+'" data-a="'+m+'" data-i18n="'+MARKS[m]+'" data-i18n-title="editor.'+help+'" title="'+esc(tr(help))+'">'+esc(ui(MARKS[m]))+'</button>';}
-function rowHTML(c,i){const showOrig=c.orig&&c.orig!==c.text;
- return '<div class="ehd"><button class="etime" data-a="play" title="'+esc(ui('action.playCue'))+'（Ctrl+Enter）">▶ '+fmtLT(c.start)+'</button><span class="elt" data-i18n-title="editor.elapsedHint" title="'+esc(tr('elapsedHint'))+'">'+fmtT(c.start)+'</span>'+
- '<button type="button" class="espk" data-a="spk" aria-haspopup="menu" style="--c:'+color(c.spk)+'"'+(c.spk?'':' data-i18n="review.unassignedSpeaker"')+' data-i18n-title="editor.chooseSpeaker" title="'+esc(tr('chooseSpeaker'))+'">'+esc(c.spk||ui('review.unassignedSpeaker'))+'</button>'+markHTML(c)+'<span class="cue-playstate" hidden></span>'+(c.timing_review?'<span class="eflag" data-i18n="review.timingPending" data-i18n-title="editor.'+timingHelpKey(c)+'" title="'+esc(tr(timingHelpKey(c)))+'">'+esc(ui('review.timingPending'))+'</span>':'')+(c.ovl?'<button type="button" class="eflag" data-a="ovl" data-i18n="editor.overlap" data-i18n-title="editor.overlapOff" title="'+esc(tr('overlapOff'))+'">'+esc(tr('overlap'))+'</button>':'')+(c.repetition_review?'<span class="eflag" data-i18n="editor.readbackReview">'+esc(tr('readbackReview'))+'</span>':'')+(c.repOf?'<span class="eflag" data-i18n="editor.repeat">'+esc(tr('repeat'))+'</span>':'')+(()=>{const g=sugOf(c);if(!g||(c.spk&&!c.ovl)||g.spk===c.spk)return'';return '<button class="esug'+(g.confident?' hi':'')+'" data-a="acc" title="'+esc(tr('suggestionTitle',{score:g.score,margin:g.margin,caution:g.confident?'':tr('suggestionCaution')}))+'">'+esc(tr('suggestion',{speaker:g.spk,score:(+g.score).toFixed(2)}))+'</button>'})()+'<span class="eno">#'+(i+1)+'</span></div>'+
+function rowHTML(c,i){const showOrig=c.orig&&c.orig!==c.text,ch=rowChannel(c);
+ return '<div class="ehd">'+(ch?'<button type="button" class="ech" data-a="ch" aria-haspopup="menu" title="'+esc(chName(ch))+'" aria-label="'+esc(tr('lineChannel',{channel:ch}))+'">'+esc(ch)+'</button>':'')+'<button class="etime" data-a="play" title="'+esc(ui('action.playCue'))+'（Ctrl+Enter）">▶ '+fmtLT(c.start)+'</button><span class="elt" data-i18n-title="editor.elapsedHint" title="'+esc(tr('elapsedHint'))+'">'+fmtT(c.start)+'</span>'+
+ '<button type="button" class="espk" data-a="spk" aria-haspopup="menu" style="--c:'+color(c.spk)+'"'+(c.spk?'':' data-i18n="review.unassignedSpeaker"')+' data-i18n-title="editor.chooseSpeaker" title="'+esc(tr('chooseSpeaker'))+'">'+esc(c.spk||ui('review.unassignedSpeaker'))+'</button>'+markHTML(c)+'<span class="cue-playstate" hidden></span>'+(c.timing_review?'<span class="eflag" data-i18n="review.timingPending" data-i18n-title="editor.'+timingHelpKey(c)+'" title="'+esc(tr(timingHelpKey(c)))+'">'+esc(ui('review.timingPending'))+'</span>':'')+(c.ovl?'<button type="button" class="eflag" data-a="ovl" data-i18n="editor.overlap" data-i18n-title="editor.overlapOff" title="'+esc(tr('overlapOff'))+'">'+esc(tr('overlap'))+'</button>':'')+(c.repetition_review?'<span class="eflag" data-i18n="editor.readbackReview">'+esc(tr('readbackReview'))+'</span>':'')+(c.repOf?'<span class="eflag" data-i18n="editor.repeat">'+esc(tr('repeat'))+'</span>':'')+(()=>{const g=sugOf(c);if(!g||(c.spk&&!c.ovl)||g.spk===c.spk)return'';return '<button class="esug'+(g.confident?' hi':'')+'" data-a="acc" title="'+esc(tr('suggestionTitle',{score:g.score,margin:g.margin,caution:g.confident?'':tr('suggestionCaution')}))+'">'+esc(tr('suggestion',{speaker:g.spk,score:(+g.score).toFixed(2)}))+'</button>'})()+'<span class="eno">#'+numberOf(c,i)+'</span></div>'+
  '<textarea class="tx" rows="1" data-i18n-placeholder="workbench.inputPlaceholder" placeholder="'+esc(ui('workbench.inputPlaceholder'))+'" data-i18n-title="workbench.inputTitle" title="'+esc(ui('workbench.inputTitle'))+'"></textarea>'+(showOrig?'<div class="eorig"><span data-i18n="editor.original">'+esc(tr('original'))+'</span>'+esc(c.orig)+'</div>':'')}
 const inReviewWindow=c=>c.end>0&&c.start<(ctx.dur||Infinity);
 const matchesQuery=(c,q)=>!q||((c.text||'')+(c.orig||'')+(c.spk||'')).includes(q);
@@ -471,25 +495,26 @@ const matchesQuery=(c,q)=>!q||((c.text||'')+(c.orig||'')+(c.spk||'')).includes(q
 // For untouched rows keep only the inputs to rowHTML, not a second HTML tree.
 function fillRow(row,c,i){
  row.className='er'+(c.ovl?' ovl':'')+(c.id===active?' act':'');
+ if(together)row.dataset.ch=rowChannel(c);
  row.dataset.id=c.id;row.style.setProperty('--c',color(c.spk));setRowHTML(row,rowHTML(c,i));
  const ta=row.querySelector('.tx');ta.value=c.text||'';ta.style.height='auto';
- const view={start:c.start,end:c.end,text:c.text,orig:c.orig,spk:c.spk,st:c.st,ovl:c.ovl,repOf:c.repOf,
+ const view={ch:rowChannel(c),start:c.start,end:c.end,text:c.text,orig:c.orig,spk:c.spk,st:c.st,ovl:c.ovl,repOf:c.repOf,
   repeat:!!c.repetition_review,timing:c.timing_review&&timingHelpKey(c),suggestion:sugOf(c),color:color(c.spk)};
- renderedRows.set(c.id,{row,c,index:i,view});
+ renderedRows.set(c.id,{row,c,index:i,no:numberOf(c,i),view});
  return ta;
 }
 function sameRow(v,c){
- return v&&v.start===c.start&&v.end===c.end&&v.text===c.text&&v.orig===c.orig&&v.spk===c.spk&&v.st===c.st&&
+ return v&&v.ch===rowChannel(c)&&v.start===c.start&&v.end===c.end&&v.text===c.text&&v.orig===c.orig&&v.spk===c.spk&&v.st===c.st&&
   v.ovl===c.ovl&&v.repOf===c.repOf&&v.repeat===!!c.repetition_review&&v.timing===(c.timing_review&&timingHelpKey(c))&&
   v.suggestion===sugOf(c)&&v.color===color(c.spk);
 }
 function invalidateRow(id){const entry=renderedRows.get(id);if(entry)entry.view=null;}
-function layoutKey(){return [sel.value,VDRI18n.getLocale(),OFS(),list.clientWidth,list.classList.contains('compact')].join('|')}
+function layoutKey(){return [sel.value,heardOn(),VDRI18n.getLocale(),OFS(),list.clientWidth,list.classList.contains('compact')].join('|')}
 function render(force=false,query=false){
  const narrow=query&&searching&&!active&&!marked;
  searching=query;
- indexes=new WeakMap();
- const f=$('edflt').value,q=$('edq').value.trim(),keepTop=list.scrollTop,arr=cues();
+ indexes=new WeakMap();together=null;
+ const f=$('edflt').value,q=$('edq').value.trim(),keepTop=list.scrollTop,arr=listed();
  $('viewOptions').classList.toggle('filtered',f!=='all'||!!q);
  const indices=[],visible=new Set();
  let outside=0;
@@ -536,9 +561,10 @@ function render(force=false,query=false){
  const reset=new Set([...currentIds,marked,active]),compact=list.classList.contains('compact');
  for(let pos=0;pos<shown;pos++){
   const i=indices[pos],c=arr[i],entry=prior?.get(c.id),row=entry?.row||document.createElement('div');
-  if(entry&&!reset.has(c.id)&&(!compact||entry.index===i)&&sameRow(entry.view,c)){
-   if(entry.index!==i)row.querySelector('.eno').textContent='#'+(i+1);
-   entry.index=i;entry.c=c;renderedRows.set(c.id,entry);
+  const no=numberOf(c,i);
+  if(entry&&!reset.has(c.id)&&(!compact||entry.no===no)&&sameRow(entry.view,c)){
+   if(entry.no!==no)row.querySelector('.eno').textContent='#'+no;
+   entry.index=i;entry.no=no;entry.c=c;renderedRows.set(c.id,entry);
   }else{
    fields.push(fillRow(row,c,i));
    if(prior)changed.push(c.id);
@@ -559,15 +585,15 @@ function render(force=false,query=false){
 function finishRender(rebuilt,changed){
  lastCur=null;playbackRows(rebuilt,changed);updProg();drawStrip();updTool();renderVhf();drawWave();renderComposer();queueBackToPlay();
 }
-function updRow(c){invalidateRow(c.id);const r=renderedRows.get(c.id)?.row;if(!r)return;const i=indexFor(cues()).positions.get(c.id);const ta=r.querySelector('.tx'),v=ta.value,focused=document.activeElement===ta,ss=ta.selectionStart;
+function updRow(c){invalidateRow(c.id);const r=renderedRows.get(c.id)?.row;if(!r)return;const i=indexFor(listed()).positions.get(c.id);const ta=r.querySelector('.tx'),v=ta.value,focused=document.activeElement===ta,ss=ta.selectionStart;
  r.className='er'+(c.ovl?' ovl':'')+(c.id===active?' act':'');r.style.setProperty('--c',color(c.spk));setRowHTML(r,rowHTML(c,i));const t2=r.querySelector('.tx');t2.value=v;autosize(t2);if(focused){t2.focus();t2.setSelectionRange(ss,ss)}playbackRows(false,c.id);updProg()}
 function autosize(ta){ta.style.height='auto';ta.style.height=(ta.scrollHeight+2)+'px'}
 function updProg(){
  // The bar and the button to the next line are about imported lines; a transcript typed here has neither.
  let total=0,imported=0,left=0,fresh=0,unk=0;
- for(const c of cues())if(inReviewWindow(c)){total++;const open=HEARD.open(c);if(open)left++;if(open||c.srt_source||c.origNo!=null)imported++;
+ for(const c of listed())if(inReviewWindow(c)){total++;const open=HEARD.open(c);if(open)left++;if(open||c.srt_source||c.origNo!=null)imported++;
   const m=HEARD.mark(c);if(m==='new')fresh++;else if(m)unk++;}
- $('edprog').textContent=ui('review.progress',{channel:sel.value,total})+(fresh?tr('newCount',{count:fresh}):'')+(unk?tr('unknownCount',{count:unk}):'');
+ $('edprog').textContent=ui('review.progress',{channel:heardOn().join('＋'),total})+(fresh?tr('newCount',{count:fresh}):'')+(unk?tr('unknownCount',{count:unk}):'');
  $('edbar').style.width=(imported?(imported-left)/imported*100:0)+'%';
  $('edbarBox').hidden=!left;$('nextReview').hidden=!left;
 }
@@ -621,7 +647,7 @@ document.addEventListener('pointercancel',()=>{cuePointer=null;});
 list.addEventListener('click',e=>{const pointer=cuePointer;cuePointer=null;if(tool.contains?.(e.target))return;const r=e.target.closest('.er');if(!r)return;const c=find(+r.dataset.id);if(!c)return;
  if(+r.dataset.id!==active||composerSelected)select(c.id);
  if(e.target.closest('[data-a=play]')){playCue(c);return;}if(e.target.closest('[data-a=acc]')){acceptSug(c);return;}
- const pick=e.target.closest('[data-a=spk]');if(pick){openRowMenu(pick.dataset.a,c,pick);return;}
+ const pick=e.target.closest('[data-a=spk],[data-a=ch]');if(pick){openRowMenu(pick.dataset.a,c,pick);return;}
  const tag=e.target.closest('.est,.eflag[data-a]')?.dataset.a;if(tag){if(tag==='new')confirmCue(c);else if(tag==='unclear')toggleUnclear(c);else toggleOverlap(c);return;}
  const text=e.target.closest('.tx');
  if(e.target.closest('button,input,select,a')||pointer?.wasEditing||pointer?.dragged||e.detail>1||e.shiftKey||e.ctrlKey||e.metaKey||e.altKey||
@@ -636,8 +662,9 @@ function closeRowMenu(refocus){if(rowMenu.hidden)return;const owner=rowMenuFor;r
  if(refocus&&owner)renderedRows.get(owner.id)?.row.querySelector('[data-a='+owner.kind+']')?.focus({preventScroll:true});}
 function openRowMenu(kind,c,anchor){
  if(rowMenuFor&&rowMenuFor.id===c.id&&rowMenuFor.kind===kind){closeRowMenu(true);return;}
- const items=spks.map((s,i)=>({v:s,label:(i<9?(i+1)+'　':'')+s,on:c.spk===s,color:color(s)})).concat([{v:'',label:tr('clearSpeaker'),on:!c.spk}]);
- rowMenu.setAttribute('aria-label',tr('chooseSpeaker'));
+ const items=kind==='ch'?heardOn().map(ch=>({v:ch,label:chName(ch),on:ch===chOf(c.id)})):
+  spks.map((s,i)=>({v:s,label:(i<9?(i+1)+'　':'')+s,on:c.spk===s,color:color(s)})).concat([{v:'',label:tr('clearSpeaker'),on:!c.spk}]);
+ rowMenu.setAttribute('aria-label',kind==='ch'?ui('ui.channel'):tr('chooseSpeaker'));
  rowMenu.innerHTML=items.map(it=>'<button type="button" role="menuitemradio" aria-checked="'+it.on+'" data-v="'+esc(it.v)+'"'+(it.color?' style="--c:'+it.color+'"':'')+'>'+esc(it.label)+'</button>').join('');
  rowMenuFor={id:c.id,kind};rowMenu.hidden=false;
  // Open below the label, or above it when that side has more room; scroll a long list.
@@ -652,16 +679,16 @@ function openRowMenu(kind,c,anchor){
 rowMenu.addEventListener('click',e=>{const b=e.target.closest('button[data-v]');if(!b||!rowMenuFor)return;
  const {id,kind}=rowMenuFor,c=find(id);closeRowMenu(false);if(!c)return;
  if(active!==id)select(id);
- setSpk(b.dataset.v);
+ if(kind==='ch')moveLine(c,b.dataset.v);else setSpk(b.dataset.v);
  renderedRows.get(id)?.row.querySelector('[data-a='+kind+']')?.focus({preventScroll:true});});
 rowMenu.addEventListener('keydown',e=>{
  if(rowMenuFor&&/^[1-9]$/.test(e.key)&&!e.altKey&&!e.ctrlKey&&!e.metaKey){e.preventDefault();e.stopPropagation();
-  if(+e.key<=spks.length)rowMenu.querySelectorAll('button[data-v]')[+e.key-1]?.click();return;}
+  if(rowMenuFor.kind==='ch'||+e.key<=spks.length)rowMenu.querySelectorAll('button[data-v]')[+e.key-1]?.click();return;}
  if(e.key==='Escape'||e.key==='Tab'){e.preventDefault();e.stopPropagation();closeRowMenu(true);return;}
  if(e.key==='ArrowDown'||e.key==='ArrowUp'||e.key==='Home'||e.key==='End'){e.preventDefault();e.stopPropagation();
   const all=[...rowMenu.querySelectorAll('button')],i=all.indexOf(document.activeElement);
   const next=e.key==='Home'?0:e.key==='End'?all.length-1:(i+(e.key==='ArrowDown'?1:-1)+all.length)%all.length;all[next]?.focus();}});
-document.addEventListener('pointerdown',e=>{if(!rowMenu.hidden&&!rowMenu.contains(e.target)&&!e.target.closest?.('[data-a=spk]'))closeRowMenu(false);},true);
+document.addEventListener('pointerdown',e=>{if(!rowMenu.hidden&&!rowMenu.contains(e.target)&&!e.target.closest?.('[data-a=spk],[data-a=ch]'))closeRowMenu(false);},true);
 list.addEventListener('scroll',()=>closeRowMenu(false),{passive:true});
 function acceptSug(c){const g=sugOf(c);if(!g){flash(()=>tr('noSuggestion'));return}snapCue(c);c.spk=g.spk;touched(c);save();updRow(c);drawStrip()}
 list.addEventListener('input',e=>{
@@ -695,29 +722,30 @@ list.addEventListener('focusout',()=>{if(!writingIME)flushTyping();});
 const UNDO=[];
 function rememberEdit(edit){
  typingCue=null;
- UNDO.push({ch:sel.value,active,stretch:keepStretch(),...edit});
+ const ch=edit.ch||chan();
+ UNDO.push({active,stretch:keepStretch(ch),...edit,ch});
  if(UNDO.length>40)UNDO.shift();
 }
-function snapCue(c){if(typingCue)flushTyping();rememberEdit({cue:{...c}});}
+function snapCue(c){if(typingCue)flushTyping();rememberEdit({ch:chOf(c.id),cue:{...c}});}
 // A cue edit replaces the metadata it changes. Immutable receipt objects can
 // therefore be shared between structural undo steps instead of serialized.
 const snapshotCues=arr=>arr.map(c=>({...c}));
-function snap(){rememberEdit({data:snapshotCues(cues())});}
+function snap(ch=chan()){rememberEdit({ch,data:snapshotCues(linesOn(ch))});}
 function undo(){
  const editing=!!document.activeElement?.closest?.('#edlist .er');
  finishCompose();flushTyping();
  const u=UNDO.pop();
  if(!u){flash(()=>tr('nothingUndo'));return;}
- if(u.ch!==sel.value){sel.value=u.ch;sel.dispatchEvent(new Event('change'));}
+ if(!heardOn().includes(u.ch)){sel.value=u.ch;sel.dispatchEvent(new Event('change'));}
  if(u.cue){
-  const index=cues().findIndex(c=>c.id===u.cue.id);
-  if(index>=0)cues()[index]=u.cue;
+  const arr=linesOn(u.ch),index=arr.findIndex(c=>c.id===u.cue.id);
+  if(index>=0)arr[index]=u.cue;
  }else if(u.added){
-  state[u.ch]=cues().filter(c=>c.id!==u.added);
+  state[u.ch]=linesOn(u.ch).filter(c=>c.id!==u.added);
   giveBack(u);
  }else state[u.ch]=u.data;
  for(const [ch,previous] of u.related||[])state[ch]=previous;
- stretch=u.stretch;
+ stretches[u.ch]=u.stretch;together=null;
  active=u.active;composerSelected=false;
  save({restoring:true});render();
  if(active)select(active,true);
@@ -737,7 +765,7 @@ function updateReadbacks(removed,replacement){
  for(const [ch,arr] of Object.entries(state)){
   const linked=arr.filter(c=>removed.has(c.repOf));
   if(!linked.length)continue;
-  if(ch!==sel.value)(step.related??=[]).push([ch,snapshotCues(arr)]);
+  if(ch!==step.ch)(step.related??=[]).push([ch,snapshotCues(arr)]);
   for(const c of linked){
    if(replacement&&!ancestors.has(c.id))c.repOf=replacement.id;
    else{
@@ -797,17 +825,17 @@ function splitTime(c){const now=au.currentTime;if(now>c.start+0.05&&now<c.end-0.
 async function clipWav(c,enh){flash(()=>tr('clipBusy'));
  try{const start=Math.max(0,c.start-0.3),end=Math.min(ctx.dur||Infinity,c.end+0.3);
   if(end<=start)throw editorError('clipOutside');
-  await ctx.exportClip(sel.value,start,end,enh);
+  await ctx.exportClip(chOf(c.id),start,end,enh);
   flash(()=>tr(enh?'clipEnhanced':'clipOriginal'));
  }catch(err){flash(()=>err.uiKey==='exportCancelled'?errorText(err):tr('clipFailed',{message:errorText(err)}));}}
-function act(a){finishCompose();flushTyping();const c=find(active);if(!c&&a!=='add'){flash(()=>ui('action.chooseCue'));return}if(a==='clip'||a==='clipE'){clipWav(c,a==='clipE');return}const arr=cues(),i=arr.indexOf(c),now=au.currentTime;
+function act(a){finishCompose();flushTyping();const c=find(active);if(!c&&a!=='add'){flash(()=>ui('action.chooseCue'));return}if(a==='clip'||a==='clipE'){clipWav(c,a==='clipE');return}const ch=a==='add'?lineChannel():chan(),arr=linesOn(ch),i=arr.indexOf(c),now=au.currentTime;
  if((c?.timing_review&&['split','dup','merge','mergeP','auto','rep','trim','extract','wsplit'].includes(a))||
     (a==='merge'&&arr[i+1]?.timing_review)||(a==='mergeP'&&arr[i-1]?.timing_review)){
   flash(()=>tr('timingFirst'));return;}
- if(a==='wsplit'&&!rangeKnown(sel.value,c.start-0.6,c.end+0.8)){flash(()=>tr('waveSplitPending'));return;}
+ if(a==='wsplit'&&!rangeKnown(ch,c.start-0.6,c.end+0.8)){flash(()=>tr('waveSplitPending'));return;}
  if((a==='merge'&&i>=arr.length-1)||(a==='mergeP'&&i<=0))return;
  if(a==='del'&&!confirm(ui('action.confirmDeleteCue')))return;
- if(['setS','setE','split','dup','merge','mergeP','del','add','auto','rep','trim','extract','wsplit'].includes(a))snap();
+ if(['setS','setE','split','dup','merge','mergeP','del','add','auto','rep','trim','extract','wsplit'].includes(a))snap(ch);
  if(a==='play')playCue(c);
  if(a==='setS'||a==='setE')touched(c);
  if(a==='setS'){c.start=now;if(c.end<c.start+0.1)c.end=c.start+1;sortCues();render()}
@@ -816,35 +844,47 @@ function act(a){finishCompose();flushTyping();const c=find(active);if(!c&&a!=='a
  if(a==='split'){const ta=list.querySelector('.er[data-id="'+c.id+'"] .tx');const txt=c.text||'';let pos=ta?ta.selectionStart:null;if(pos==null)pos=Math.floor(txt.length/2);pos=snapPos(txt,pos);if(pos<=0||pos>=txt.length){UNDO.pop();flash(()=>tr('splitCaret'));return}const t=splitTime(c);if(t==null){UNDO.pop();au.pause();au.currentTime=c.start+(c.end-c.start)*(pos/txt.length);drawWave();flash(()=>tr('splitSuggested'));return}const n={id:uid++,start:t,end:c.end,spk:c.spk,text:txt.slice(pos).trim(),...sourceFields(c),orig:c.orig,origNo:c.origNo,st:c.st,ovl:c.ovl};c.text=txt.slice(0,pos).trim();c.end=t;arr.splice(i+1,0,n);render();select(n.id,true)}
  if(a==='auto'){const txt=c.text||'';const parts=txt.match(/[^。．？?！!]+[。．？?！!]*|[^。．？?！!]+$/g)||[];const ps=parts.map(x=>x.trim()).filter(Boolean);if(ps.length<2){UNDO.pop();flash(()=>tr('noPunctuation'));return}const tot=ps.reduce((a,x)=>a+x.length,0);let t=c.start;const news=ps.map((x,k)=>{const e=k===ps.length-1?c.end:t+(c.end-c.start)*x.length/tot;const o={id:k?uid++:c.id,...(!k&&c.repOf?{repOf:c.repOf}:{}),start:t,end:e,spk:k?'':c.spk,text:x,...sourceFields(c),orig:c.orig,origNo:c.origNo,st:c.st,ovl:c.ovl};t=e;return o});arr.splice(i,1,...news);render();select(c.id,true);flash(()=>tr('splitPunctuation',{count:ps.length}))}
  if(a==='rep'){const dur=Math.max(0.8,c.end-c.start);let t0;if(now>c.start+0.1&&now<c.end){t0=now;c.end=now}else if(now>=c.end&&now<=c.end+4){t0=now}else{t0=c.end}const n={id:uid++,start:t0,end:t0+dur,spk:'',text:c.text||'',orig:'',origNo:null,st:0,ovl:false,repOf:c.id};arr.splice(i+1,0,n);render();select(n.id,true);flash(()=>tr('readbackAdded'))}
- if(a==='trim'){if(!rangeKnown(sel.value,c.start,c.end)){UNDO.pop();flash(()=>tr('trimPending'));return}const env=ENV[sel.value],R=ENVD.rate;let f=-1,l=-1;for(let k=Math.floor(c.start*R);k<=Math.ceil(c.end*R);k++){if(env&&env[k]>64){if(f<0)f=k;l=k}}if(f<0){UNDO.pop();flash(()=>tr('trimNoActivity'));return}c.start=Math.max(c.start,f/R-0.15);c.end=Math.min(c.end,l/R+0.3);sortCues();render();select(c.id);flash(()=>tr('trimDone'))}
+ if(a==='trim'){if(!rangeKnown(ch,c.start,c.end)){UNDO.pop();flash(()=>tr('trimPending'));return}const env=ENV[ch],R=ENVD.rate;let f=-1,l=-1;for(let k=Math.floor(c.start*R);k<=Math.ceil(c.end*R);k++){if(env&&env[k]>64){if(f<0)f=k;l=k}}if(f<0){UNDO.pop();flash(()=>tr('trimNoActivity'));return}c.start=Math.max(c.start,f/R-0.15);c.end=Math.min(c.end,l/R+0.3);sortCues();render();select(c.id);flash(()=>tr('trimDone'))}
  if(a==='extract'){const ta=list.querySelector('.er[data-id="'+c.id+'"] .tx');const txt=c.text||'';let s0=ta?ta.selectionStart:0,s1=ta?ta.selectionEnd:0;if(s0===s1){s1=s0;s0=0}const piece=txt.slice(s0,s1).trim();if(!piece){UNDO.pop();flash(()=>tr('extractSelect'));return}let t0=now,t1;const nxt=arr.filter(o=>o!==c&&o.start>t0).map(o=>o.start);const lim=Math.min(...nxt.concat([t0+2.5]),c.start>t0?c.start:Infinity);t1=Math.max(t0+0.4,Math.min(t0+1.5,lim));c.text=(txt.slice(0,s0)+txt.slice(s1)).replace(/^[\s。，、]+/,'').trim();if(c.start<t1&&now<c.start+0.05&&s0===0)c.start=Math.min(c.end-0.1,Math.max(c.start,t1));const n={id:uid++,start:t0,end:t1,spk:'',text:piece,...sourceFields(c),orig:c.orig,origNo:c.origNo,st:c.st,ovl:false};arr.push(n);sortCues();render();select(n.id,true);flash(()=>tr('extractDone'))}
- if(a==='wsplit'){const env=ENV[sel.value],R=ENVD.rate;if(!env){UNDO.pop();return}const nb=arr.filter(o=>o!==c),prevEnd=nb.reduce((m,o)=>o.end<=c.start+0.05?Math.max(m,o.end):m,c.start-0.6),nextStart=nb.reduce((m,o)=>o.start>=c.end-0.05?Math.min(m,o.start):m,c.end+0.8);const k0=Math.max(0,Math.floor(prevEnd*R)),k1=Math.min(env.length-1,Math.ceil(nextStart*R)),TH=64,GAP=Math.round(0.15*R),MINL=Math.round(0.2*R);const segs=[];let st=-1,last=-1;for(let k=k0;k<=k1;k++){if(env[k]>TH){if(st<0)st=k;last=k}else if(st>=0&&k-last>GAP){if(last-st+1>=MINL)segs.push([st,last]);st=-1}}if(st>=0&&last-st+1>=MINL)segs.push([st,last]);if(segs.length<2){UNDO.pop();flash(()=>tr('waveNotSplit',{count:segs.length}));return}const parts=((c.text||'').match(/[^。．？?！!]+[。．？?！!]*/g)||[]).map(x=>x.trim()).filter(Boolean);const news=segs.map(([a0,b0],k)=>({id:k?uid++:c.id,...(!k&&c.repOf?{repOf:c.repOf}:{}),start:Math.max(0,a0/R-0.1),end:(b0+1)/R+0.15,spk:k?'':c.spk,text:'',...sourceFields(c),orig:c.orig,origNo:c.origNo,st:c.st,ovl:false}));parts.forEach((x,k)=>{const o=news[Math.min(k,news.length-1)];o.text=(o.text?o.text+' ':'')+x});const i0=arr.indexOf(c);arr.splice(i0,1,...news);sortCues();render();select(c.id,true);flash(()=>tr('waveSplitDone',{count:segs.length,parts:parts.length,warning:parts.length!==segs.length?tr('splitMismatch'):''}))}
+ if(a==='wsplit'){const env=ENV[ch],R=ENVD.rate;if(!env){UNDO.pop();return}const nb=arr.filter(o=>o!==c),prevEnd=nb.reduce((m,o)=>o.end<=c.start+0.05?Math.max(m,o.end):m,c.start-0.6),nextStart=nb.reduce((m,o)=>o.start>=c.end-0.05?Math.min(m,o.start):m,c.end+0.8);const k0=Math.max(0,Math.floor(prevEnd*R)),k1=Math.min(env.length-1,Math.ceil(nextStart*R)),TH=64,GAP=Math.round(0.15*R),MINL=Math.round(0.2*R);const segs=[];let st=-1,last=-1;for(let k=k0;k<=k1;k++){if(env[k]>TH){if(st<0)st=k;last=k}else if(st>=0&&k-last>GAP){if(last-st+1>=MINL)segs.push([st,last]);st=-1}}if(st>=0&&last-st+1>=MINL)segs.push([st,last]);if(segs.length<2){UNDO.pop();flash(()=>tr('waveNotSplit',{count:segs.length}));return}const parts=((c.text||'').match(/[^。．？?！!]+[。．？?！!]*/g)||[]).map(x=>x.trim()).filter(Boolean);const news=segs.map(([a0,b0],k)=>({id:k?uid++:c.id,...(!k&&c.repOf?{repOf:c.repOf}:{}),start:Math.max(0,a0/R-0.1),end:(b0+1)/R+0.15,spk:k?'':c.spk,text:'',...sourceFields(c),orig:c.orig,origNo:c.origNo,st:c.st,ovl:false}));parts.forEach((x,k)=>{const o=news[Math.min(k,news.length-1)];o.text=(o.text?o.text+' ':'')+x});const i0=arr.indexOf(c);arr.splice(i0,1,...news);sortCues();render();select(c.id,true);flash(()=>tr('waveSplitDone',{count:segs.length,parts:parts.length,warning:parts.length!==segs.length?tr('splitMismatch'):''}))}
  if(a==='mergeP')mergeEntries(arr,i-1);
  if(a==='dup'){c.ovl=true;const n={id:uid++,start:c.start,end:c.end,spk:'',text:'',...sourceFields(c),orig:c.orig,origNo:c.origNo,st:c.st===1?1:0,ovl:true};arr.splice(i+1,0,n);render();select(n.id,true);const t=list.querySelector('.er[data-id="'+n.id+'"] .tx');if(t)t.focus()}
  if(a==='merge')mergeEntries(arr,i);
  if(a==='del'){arr.splice(i,1);updateReadbacks(new Set([c.id]));active=null;render()}
- if(a==='add'){const t=au.currentTime||0;const n={id:uid++,start:t,end:t+2,spk:'',text:'',orig:'',origNo:null,st:0,ovl:false};arr.push(n);sortCues();render();select(n.id,true);const ta=list.querySelector('.er[data-id="'+n.id+'"] .tx');if(ta)ta.focus()}
+ if(a==='add'){const t=au.currentTime||0;const n={id:uid++,start:t,end:t+2,spk:'',text:'',orig:'',origNo:null,st:0,ovl:false};arr.push(n);sortCues(ch);render();select(n.id,true);const ta=list.querySelector('.er[data-id="'+n.id+'"] .tx');if(ta)ta.focus()}
  save()}
 $('edtool').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.mark){const c=find(active);if(c)(b.dataset.mark==='unclear'?toggleUnclear:confirmCue)(c);return}act(b.dataset.a)});
 $('edadd').onclick=()=>act('add');$('edundo').onclick=undo;$('edpp').onclick=togglePlay;
 // Direct entry is already a real, channel-bound cue while typing. There is no
 // separate unsaved draft that could be omitted by save/export or a channel jump.
-function composeCue(){return !composeEntry?null:composeEntry.ch===sel.value?find(composeEntry.id):(state[composeEntry.ch]||[]).find(c=>c.id===composeEntry.id);}
+function composeCue(){return !composeEntry?null:heardOn().includes(composeEntry.ch)?find(composeEntry.id):lineOn(composeEntry.ch,composeEntry.id);}
 function composeEnd(c){if(!composeEntry.free)return c.end;
  const end=composeEntry.last>c.start?composeEntry.last:c.start+2;
  return Math.min(ctx.dur||Infinity,Math.max(c.start+0.1,end));}
 // ---- 剛聽到的那段話 ----
 // A new line takes the time of the speech just heard on its channel and not typed yet, not of the first keystroke.
 // Several lines typed for the same stretch share it (heard.js): in turns where a pause parts them, else side by side.
-// heardFrom: where this listening began (a jump starts anew). stretch: the speech the last line was typed for.
-let heardFrom=0,stretch=null,readbackOf=null;
-const linesOn=ch=>state[ch]||[],lineOn=(ch,id)=>linesOn(ch).find(c=>c.id===id),NEVER=-Infinity;
-const keepStretch=()=>stretch&&{...stretch,phrases:stretch.phrases.map(p=>p.slice()),items:stretch.items.map(i=>({...i})),before:stretch.before&&{...stretch.before}};
+// since: where listening to each channel heard now began (a jump starts anew). stretches: the speech the last line of
+// each was typed for.
+let since={},stretches={},readbackOf=null;
+function hearing(){
+ const t=au.currentTime||0,on=heardOn();
+ since=Object.fromEntries(on.map(ch=>[ch,since[ch]??t]));
+ for(const ch of Object.keys(stretches))if(!on.includes(ch))delete stretches[ch];
+}
+const listenAnew=()=>{since={};stretches={};hearing();};
+hearing();
+const lineOn=(ch,id)=>linesOn(ch).find(c=>c.id===id),NEVER=-Infinity;
+const keepStretch=ch=>{const s=stretches[ch];return s&&{...s,phrases:s.phrases.map(p=>p.slice()),items:s.items.map(i=>({...i})),before:s.before&&{...s.before}};};
+// A new line goes to the channel chosen in the menu; another one picked for it holds for that line only.
+let picked=null;
+const lineChannel=()=>picked&&heardOn().includes(picked)?picked:sel.value;
 const until=s=>s.phrases[s.phrases.length-1][1];
 /** The phrases a line typed now would be about, or the stretch it would share. */
-function listened(ch){
- const t=au.currentTime||0,s=stretch?.ch===ch&&stretch.items.length?stretch:null,playing=!au.paused;
- const list=HEARD.heard({env:ENV[ch],known:KNOWN(ch),rate:ENVD.rate,from:heardFrom,t,playing});
+const moment=()=>({t:au.currentTime||0,playing:!au.paused});
+function listened(ch,{t,playing}=moment()){
+ const s=stretches[ch]?.items.length?stretches[ch]:null;
+ const list=HEARD.heard({env:ENV[ch],known:KNOWN(ch),rate:ENVD.rate,from:since[ch]??0,t,playing});
  if(s){
   const more=HEARD.without(list,[[NEVER,until(s)]]);
   if(more.length)return {list:more};
@@ -857,8 +897,8 @@ function listened(ch){
  return {list:free.length?free:list};
 }
 const slots=s=>s.items.filter((i,k)=>!k||!i.over).length;
-function placeLines(){
- const s=stretch;s.items=s.items.filter(i=>lineOn(s.ch,i.id));
+function placeLines(ch){
+ const s=stretches[ch];s.items=s.items.filter(i=>lineOn(s.ch,i.id));
  const ranges=HEARD.share(s.phrases,slots(s));let k=-1;
  for(const [n,item] of s.items.entries()){
   if(!n||!item.over)k++;
@@ -874,27 +914,31 @@ function placeLines(){
   if(slots(s)===1)for(const [x,y] of s.phrases){if(x-end>HEARD.TURN||y>ranges[0][0]+0.2)break;end=y;}
   c.end=b.now=end;
  }
- indexes.delete(state[s.ch]);
+ stale(ch);
 }
-function startStretch(ch,got){
- const old=stretch?.ch===ch?stretch:null,last=old?.items[old.items.length-1],c=last&&lineOn(ch,last.id);
+function startStretch(ch,got,playing){
+ const old=stretches[ch],last=old?.items[old.items.length-1],c=last&&lineOn(ch,last.id);
  if(got.cut!=null&&c&&last.range&&c.end===last.range[1]&&got.cut>c.start+0.1){c.end=last.range[1]=got.cut;}
- stretch={ch,phrases:got.list,items:[],at:null,live:!au.paused,
+ stretches[ch]={ch,phrases:got.list,items:[],at:null,live:playing,
   before:old?.live&&got.cut==null&&c&&last.range?{id:c.id,range:last.range.slice(),now:last.range[1]}:null};
 }
 // The lines a new one can move, as they were: undo and an emptied draft put them back.
-function nearTimes(ch){const s=stretch?.ch===ch?stretch:null;
+function nearTimes(ch){const s=stretches[ch];
  return (s?[...s.items.map(i=>i.id),s.before?.id]:[]).map(id=>lineOn(ch,id)).filter(Boolean).map(c=>[c.id,c.start,c.end,c.ovl]);}
 function giveBack(step){for(const [id,start,end,ovl] of step.times||[]){const c=lineOn(step.ch,id);if(c)Object.assign(c,{start,end,ovl});}
- indexes.delete(state[step.ch]);}
+ stale(step.ch);}
 // Listening on with the line still open: what is said now belongs to it as well.
 function hearMore(){
- const e=composeEntry,s=stretch;if(!e||e.free||!e.resumed||!s)return;
- const list=HEARD.heard({env:ENV[s.ch],known:KNOWN(s.ch),rate:ENVD.rate,from:heardFrom,t:au.currentTime||0,playing:!au.paused});
+ const e=composeEntry,s=e&&stretches[e.ch];if(!s||e.free||!e.resumed)return;
+ const list=HEARD.heard({env:ENV[s.ch],known:KNOWN(s.ch),rate:ENVD.rate,from:since[s.ch]??0,...moment()});
  const more=HEARD.without(list,[[NEVER,until(s)]]);
- if(more.length){s.phrases[s.phrases.length-1][1]=more[more.length-1][1];placeLines();}
+ if(more.length){s.phrases[s.phrases.length-1][1]=more[more.length-1][1];placeLines(s.ch);}
 }
-function renderComposer(){const c=composeCue(),ch=c?composeEntry.ch:sel.value,got=c?null:listened(ch);
+function renderChannels(ch){const box=$('edcomposeCh'),on=heardOn(),many=on.length>1,key=many?on.join('|')+'|'+ch+'|'+VDRI18n.getLocale():'';
+ if((box.dataset.key||'')===key)return;
+ box.dataset.key=key;box.hidden=!many;
+ box.innerHTML=many?on.map(x=>'<button type="button" data-ch="'+esc(x)+'" aria-pressed="'+(x===ch)+'" title="'+esc(chName(x))+'">'+esc(x)+'</button>').join(''):'';}
+function renderComposer(){const c=composeCue(),ch=c?composeEntry.ch:lineChannel(),got=c?null:listened(ch);renderChannels(ch);
  // With nothing typed yet, show the time the next line would get.
  const next=got&&(got.again?HEARD.share(got.again.phrases,slots(got.again)+1).pop():HEARD.share(got.list,1)[0]);
  const start=c?c.start:next?next[0]:Math.max(0,au.currentTime||0),end=c?composeEnd(c):next?next[1]:null;
@@ -902,37 +946,62 @@ function renderComposer(){const c=composeCue(),ch=c?composeEntry.ch:sel.value,go
  $('edcReadback').disabled=!(target?.text||'').trim();
  for(const [id,on] of [['edcOverlap',!!target?.ovl],['edcUnclear',!!target&&HEARD.mark(target)==='unclear']]){const b=$(id);b.disabled=!target;b.classList.toggle('on',on);b.setAttribute?.('aria-pressed',String(on));}
  const box=$('edcomposer');box.dataset.channel=ch;box.dataset.start=String(start);box.dataset.end=end==null?'':String(end);
- $('edcomposeTime').textContent=ch+' · '+fmtLT(start)+(end==null?'':' → '+fmtLT(end))+(c&&c.spk?' · '+c.spk:'');
+ $('edcomposeTime').textContent=(heardOn().length>1?'':ch+' · ')+fmtLT(start)+(end==null?'':' → '+fmtLT(end))+(c&&c.spk?' · '+c.spk:'');
  $('edcomposeTime').title=tr(c?'composeRange':'composeAnchor')+fmtDate(start,OFS())+(end==null?'':' ～ '+fmtDate(end,OFS()));
  $('edcomposeAdd').disabled=!compose.value.trim()||composeIME;}
 function dropDraft(){const entry=composeEntry;if(!entry)return;composeEntry=null;nudgeAt=null;
- state[entry.ch]=(state[entry.ch]||[]).filter(c=>c.id!==entry.id);
- const step=UNDO.findLastIndex(u=>u.added===entry.id);if(step>=0){const [u]=UNDO.splice(step,1);giveBack(u);stretch=u.stretch;}
+ // The steps after its first letter are about this line only (its speaker, mark or overlap), so they go with it.
+ const step=UNDO.findLastIndex(u=>u.added===entry.id),[u,...later]=step>=0?UNDO.splice(step):[],whole=later.find(x=>x.data);
+ state[entry.ch]=(whole?whole.data:linesOn(entry.ch)).filter(c=>c.id!==entry.id);
+ stale(entry.ch);if(u){giveBack(u);stretches[entry.ch]=u.stretch;}
  if(active===entry.id){active=null;composerSelected=false;}
  save();render();}
 function finishCompose(refresh=true){const c=composeCue();if(!composeEntry)return;
  if(c&&!(c.text||'').trim()){dropDraft();compose.value='';composeBlurred=false;renderComposer();return;}
  nudgeAt=null;
- if(c){c.end=composeEnd(c);if(stretch)stretch.at=au.currentTime||0;lastComposed={ch:composeEntry.ch,id:c.id};}composeEntry=null;compose.value='';composeBlurred=false;
+ if(c){const {ch,at}=composeEntry,s=stretches[ch];c.end=composeEnd(c);if(s)s.at=au.currentTime||0;
+  lastComposed={ch,id:c.id,at,range:[c.start,c.end]};picked=null;}composeEntry=null;compose.value='';composeBlurred=false;
  save();if(refresh)render();else{
   const text=c&&list.querySelector('.er[data-id="'+c.id+'"] .tx');if(text&&text.value!==c.text){invalidateRow(c.id);text.value=c.text;autosize(text);}
   updProg();drawStrip();drawWave();renderComposer();}}
+// Opens a line for what was heard up to that moment, on its channel.
+function openLine(ch,text,at,more={}){
+ const dur=ctx.dur||Infinity,t=Math.max(0,Math.min(Math.max(0,dur-0.1),at.t)),got=listened(ch,at);
+ rememberEdit({ch,added:uid,times:nearTimes(ch)});
+ const c={id:uid++,start:t,end:Math.min(dur,t+2),spk:'',text,orig:'',origNo:null,st:0,ovl:false,...more};
+ linesOn(ch).push(c);
+ if(got){if(!got.again)startStretch(ch,got,at.playing);stretches[ch].items.push({id:c.id,over:false});placeLines(ch);}else delete stretches[ch];
+ sortCues(ch);composeEntry={ch,id:c.id,last:au.currentTime||0,free:!got,resumed:false,at};active=c.id;composerSelected=true;playUntil=null;
+}
+// Puts the line being typed on another channel heard now; with nothing typed yet, the next line.
+function lineTo(ch){
+ const e=composeEntry,c=composeCue();
+ if(composeIME||!heardOn().includes(ch)||ch===(c?e.ch:lineChannel()))return;
+ picked=ch;
+ if(!c){renderComposer();return;}
+ const more={spk:c.spk,st:c.st,...(c.repOf?{repOf:c.repOf}:{})},text=c.text;
+ dropDraft();openLine(ch,text,e.at,more);save();render();
+}
+// Moves a finished line. One just typed for the wrong channel also gets the time of what was said on the right one.
+function moveLine(c,ch){
+ const from=chOf(c.id);if(from===ch||!heardOn().includes(ch))return;
+ const last=lastComposed?.id===c.id?lastComposed:null,got=last&&last.range[0]===c.start&&last.range[1]===c.end?listened(ch,last.at):null;
+ rememberEdit({ch:from,data:snapshotCues(linesOn(from)),related:[[ch,snapshotCues(linesOn(ch))]]});
+ state[from]=linesOn(from).filter(x=>x!==c);linesOn(ch).push(c);
+ if(got&&!got.again)[c.start,c.end]=HEARD.share(got.list,1)[0];
+ if(last)Object.assign(last,{ch,range:[c.start,c.end]});
+ stale(from);sortCues(ch);save();render();select(c.id,true);
+}
 function inputCompose(){let c=composeCue();
  // A space in the empty box plays or pauses, full-width ones from an input method included.
  if(!c&&!composeIME&&/^[ \u3000]$/.test(compose.value)){compose.value='';togglePlay();}
  if(!c){if(!compose.value.trim()){renderComposer();return;}
-  const dur=ctx.dur||Infinity,t=Math.max(0,Math.min(Math.max(0,dur-0.1),au.currentTime||0));
-  const ch=sel.value,got=listened(ch);
-  rememberEdit({added:uid,times:nearTimes(ch)});c={id:uid++,start:t,end:Math.min(dur,t+2),spk:'',text:compose.value,orig:'',origNo:null,st:0,ovl:false};
-  if(readbackOf)c.repOf=readbackOf;
-  (state[ch]||(state[ch]=[])).push(c);
-  if(got){if(!got.again)startStretch(ch,got);stretch.items.push({id:c.id,over:false});placeLines();}else stretch=null;
-  sortCues();composeEntry={ch,id:c.id,last:au.currentTime||0,free:!got,resumed:false};active=c.id;composerSelected=true;playUntil=null;
+  openLine(lineChannel(),compose.value,moment(),readbackOf?{repOf:readbackOf}:{});
   if(!composeIME&&uid===2&&Object.values(state).every(arr=>arr.length<2))save();
   else queueTyping();
   render();
  }else if(!compose.value.trim()){dropDraft();
- }else{composeEntry.last=Math.max(composeEntry.last,c.start,au.currentTime||0);c.text=compose.value;hearMore();c.end=composeEnd(c);indexes.delete(state[composeEntry.ch]);queueTyping();
+ }else{composeEntry.last=Math.max(composeEntry.last,c.start,au.currentTime||0);c.text=compose.value;hearMore();c.end=composeEnd(c);stale(composeEntry.ch);queueTyping();
   // Keep native pointer/IME targets alive when composition ends on blur.
   const text=renderedRows.get(c.id)?.row.querySelector('.tx');if(text&&text.value!==c.text){invalidateRow(c.id);text.value=c.text;autosize(text);}renderComposer();}}
 compose.addEventListener('input',inputCompose);
@@ -946,18 +1015,20 @@ $('edcomposeAdd').onclick=()=>{if(!composeIME)finishCompose();compose.focus();};
 // An order is often repeated before it is finished. The readback starts as a copy of the line being typed or just
 // noted, still open for changes; overlap then puts the two side by side.
 function composeReadback(){const c=composerTarget();if(composeIME||!(c?.text||'').trim())return;
- finishCompose();compose.value=c.text;readbackOf=c.id;inputCompose();readbackOf=null;
+ const ch=chOf(c.id);finishCompose();picked=ch;compose.value=c.text;readbackOf=c.id;inputCompose();readbackOf=null;
  compose.focus({preventScroll:true});compose.setSelectionRange?.(compose.value.length,compose.value.length);}
 const meet=(a,b)=>a!==b&&a.start<b.end&&a.end>b.start;
 function toggleOverlap(c=composerTarget()){if(!c||composeIME)return;
- const arr=cues(),on=!c.ovl;snap();
- const s=stretch?.ch===sel.value?stretch:null,k=s?s.items.findIndex(i=>i.id===c.id):-1;
- if(k>0){s.items[k].over=on;placeLines();
-  for(const [n,item] of s.items.entries())lineOn(s.ch,item.id).ovl=!!(n&&item.over||s.items[n+1]?.over);sortCues();
+ const ch=chOf(c.id),arr=linesOn(ch),on=!c.ovl;snap(ch);
+ const s=stretches[ch],k=s?s.items.findIndex(i=>i.id===c.id):-1;
+ if(k>0){s.items[k].over=on;placeLines(ch);
+  for(const [n,item] of s.items.entries())lineOn(s.ch,item.id).ovl=!!(n&&item.over||s.items[n+1]?.over);sortCues(ch);
  }else{c.ovl=on;for(const o of arr)if(meet(o,c)&&(on||!arr.some(x=>x!==c&&x.ovl&&meet(x,o))))o.ovl=on;}
  save();render();}
 for(const [id,run] of [['edcReadback',composeReadback],['edcOverlap',()=>toggleOverlap()],['edcUnclear',()=>{const c=composerTarget();if(c)toggleUnclear(c);}]]){
  $(id).addEventListener('mousedown',e=>e.preventDefault());$(id).onclick=()=>{if(!composeIME){run();compose.focus({preventScroll:true});}};}
+$('edcomposeCh').addEventListener('mousedown',e=>e.preventDefault());
+$('edcomposeCh').addEventListener('click',e=>{const b=e.target.closest('[data-ch]');if(b){lineTo(b.dataset.ch);compose.focus({preventScroll:true});}});
 // What is heard is typed: playing puts the cursor in the typing box, unless a text field is in use.
 const inText=n=>!!n&&(n.isContentEditable||n.tagName==='TEXTAREA'||n.tagName==='INPUT'&&!/^(range|checkbox|radio|button)$/.test(n.type||''));
 function readyToType(){if(typeof matchMedia==='function'&&matchMedia('(pointer: coarse)').matches)return;
@@ -973,7 +1044,7 @@ nextReview.onpointerdown=e=>{if(composeIME||writingIME)e.preventDefault();};
 nextReview.onclick=e=>{
  if(composeIME||writingIME||e?.isComposing)return;
  finishCompose();flushTyping();
- const ordered=cues().filter(inReviewWindow).sort((a,b)=>a.start-b.start||a.end-b.end);
+ const ordered=listed().filter(inReviewWindow).sort(byTime);
  const selected=ordered.findIndex(c=>c.id===active),time=au.currentTime||0;
  let first=null,target=null,index=0,count=0;
  for(let i=0;i<ordered.length;i++){
@@ -1037,7 +1108,7 @@ function drawStrip(){const W=cv.clientWidth*2,H=cv.clientHeight*2;cv.width=W;cv.
   cx.fillStyle='rgba(39,122,123,.18)';cx.fillRect(x0,0,x1-x0,H);activityBands++;}
  cv.dataset.activityChannel=sel.value;cv.dataset.activityCount=String(activityBands);cv.dataset.activityStart=String(a);cv.dataset.activityEnd=String(b);
  const lanes=[];stripHits=[];const LH=(H-30)/3;
- for(const c of indexFor(cues()).between(a,b)){let L=0;while(lanes[L]!=null&&lanes[L]>c.start)L++;lanes[L]=c.end;if(L>2)L=2;
+ for(const c of indexFor(listed()).between(a,b)){let L=0;while(lanes[L]!=null&&lanes[L]>c.start)L++;lanes[L]=c.end;if(L>2)L=2;
   const x0=X(c.start),x1=Math.max(X(c.end),x0+4),y=4+L*LH;cx.fillStyle=color(c.spk);cx.globalAlpha=HEARD.open(c)?0.6:0.95;cx.fillRect(x0,y,x1-x0,LH-6);cx.globalAlpha=1;
   if(c.id===active){cx.strokeStyle=tone('#000','ink');cx.lineWidth=3;cx.strokeRect(x0,y,x1-x0,LH-6)}
   if(x1-x0>60){cx.fillStyle='#fff';cx.fillText((c.spk||'?')+' '+(c.text||'').slice(0,12),x0+4,y+LH-14)}stripHits.push([x0/W,x1/W,y/H,(y+LH-6)/H,c.id])}
@@ -1170,12 +1241,12 @@ function drawWaveBase(track,a,b,W,H,isActive,c,X){
 }
 function drawWaveTrack(track,a,b){
  const {ch,canvas,g,row,label}=track,W=Math.max(2,canvas.clientWidth*2),H=Math.max(2,canvas.clientHeight*2);
- const isActive=ch===sel.value,c=isActive?find(active):null,X=t=>(t-a)/(b-a)*W;
+ const isActive=ch===sel.value,c=ch===chan()?find(active):null,X=t=>(t-a)/(b-a)*W;
  row.classList.toggle('is-active',isActive);row.dataset.active=String(isActive);
  if(label.setAttribute)label.setAttribute('aria-pressed',String(isActive));
  canvas.dataset.start=String(a);canvas.dataset.end=String(b);canvas.dataset.cursor=String(au.currentTime||0);
  drawWaveBase(track,a,b,W,H,isActive,c,X);
- for(const cue of indexFor(state[ch]||[]).between(a,b)){if(cue.end<=a||cue.start>=b)continue;g.fillStyle=color(cue.spk);g.globalAlpha=cue.id===active&&isActive?0.9:0.45;
+ for(const cue of indexFor(state[ch]||[]).between(a,b)){if(cue.end<=a||cue.start>=b)continue;g.fillStyle=color(cue.spk);g.globalAlpha=cue===c?0.9:0.45;
   g.fillRect(Math.max(0,X(cue.start)),H-6,Math.min(W,X(cue.end))-Math.max(0,X(cue.start)),5);g.globalAlpha=1;}
  if(c&&c.end>=a&&c.start<=b){g.fillStyle='#1c716c';g.font='18px ui-monospace,Consolas,monospace';
   for(const [time,text] of [[c.start,tr('start')],[c.end,tr('end')]]){const x=X(time);if(x<0||x>W)continue;g.fillRect(x-1,20,3,H-20);g.fillText(text+fmtT(time),Math.max(2,Math.min(W-145,x+4)),H-10);}}
@@ -1199,7 +1270,7 @@ function drawWave(){
 }
 function waveTime(track,e){const bounds=track.canvas.getBoundingClientRect();return waveTimeAt(wvRange,e.clientX,bounds.left,bounds.width,ctx.dur);}
 function nearWaveBoundary(track,e){
- const c=find(active);if(track.ch!==sel.value||!c||!wvRange)return null;
+ const c=find(active);if(track.ch!==chan()||!c||!wvRange)return null;
  const bb=track.canvas.getBoundingClientRect(),px=t=>bb.left+(t-wvRange[0])/(wvRange[1]-wvRange[0])*bb.width;
  if(Math.abs(e.clientX-px(c.start))<=8)return 's';if(Math.abs(e.clientX-px(c.end))<=8)return 'e';return null;
 }
@@ -1219,9 +1290,9 @@ for(const track of waveTracks){
  track.canvas.addEventListener('click',e=>{if(!wvRange||wvMoved){wvMoved=false;return;}switchWaveChannel(track,waveTime(track,e));});
 }
 window.addEventListener('mousemove',e=>{
- if(!wvDrag)return;const c=find(active);if(!c||wvDrag.ch!==sel.value)return;
+ if(!wvDrag)return;const c=find(active);if(!c||wvDrag.ch!==chan())return;
  const time=waveTime(wvDrag.track,e);if(time==null)return;wvMoved=true;
- indexes.delete(cues());
+ stale(wvDrag.ch);
  if(wvDrag.edge==='s'){c.start=Math.min(time,c.end-0.1);pendingStarts.add(c.id);}else c.end=Math.max(time,c.start+0.1);
  updTool();drawWave();
 });
@@ -1273,7 +1344,14 @@ function stepRate(d){const r=$('edrate'),n=r.options?.length||0,i=Math.max(0,Mat
  if(n&&i!==r.selectedIndex){r.selectedIndex=i;r.value=r.options[i].value;r.onchange({target:r});}
  flash(()=>tr('playbackRate',{rate:r.options?.[r.selectedIndex]?.textContent||r.value+'×'}));}
 au.addEventListener('loadedmetadata',()=>{au.playbackRate=+$('edrate').value});
-sel.addEventListener('change',()=>{finishCompose();flushTyping();stretch=null;if(!au.mix?.extra?.length)heardFrom=au.currentTime||0;active=null;composerSelected=false;playUntil=null;render()});
+sel.addEventListener('change',()=>{finishCompose();flushTyping();hearing();active=null;composerSelected=false;playUntil=null;render()});
+// Another channel is heard as well, or no longer: its lines join the list or leave it.
+au.addEventListener('mixchange',()=>{
+ const on=heardOn();if(on.join()===Object.keys(since).join())return;
+ flushTyping();if(composeEntry&&!on.includes(composeEntry.ch))finishCompose();
+ hearing();if(active!=null&&!find(active)){active=null;composerSelected=false;}
+ render();
+});
 au.addEventListener('timeupdate',()=>{const t=au.currentTime;
  const entry=composeEntry;
  // The virtual player emits timeupdate before seeked for an in-chunk seek.
@@ -1288,19 +1366,19 @@ au.addEventListener('timeupdate',()=>{const t=au.currentTime;
 // the line being typed open; any other seek still completes it first. A repeat
 // is the media element finishing a seek already reported, possibly after the
 // person has started typing, so it must not complete the new line.
-function finishComposeOnSeek(e){if(e&&(e.reason==='buffer'||e.repeat))return;
+function finishComposeOnSeek(e){if(e&&(e.reason==='buffer'||e.reason==='channel'||e.repeat))return;
  const t=au.currentTime||0;
  if(nudgeAt!=null&&Math.abs(t-nudgeAt)<0.25){
   if(composeEntry)composeEntry.resumed=true;
   // Stepping back within the same speech is hearing it again; further back is listening to something else.
-  else if(t<(stretch?stretch.phrases[0][0]-3:heardFrom)){heardFrom=t;stretch=null;}
+  else for(const ch of heardOn())if(t<(stretches[ch]?stretches[ch].phrases[0][0]-3:since[ch]??0)){since[ch]=t;delete stretches[ch];}
   return;}
- nudgeAt=null;finishCompose();heardFrom=t;stretch=null;}
+ nudgeAt=null;finishCompose();listenAnew();}
 function nudge(seconds){const t=Math.max(0,Math.min(ctx.dur||Infinity,(au.currentTime||0)+seconds));nudgeAt=t;au.currentTime=t;}
 // From the typing box, Alt+1–9 and Alt+↑ act on the sentence being typed or,
-// with nothing typed, the one just recorded on this channel.
+// with nothing typed, the one just recorded on a channel heard now.
 function composerTarget(){const c=composeCue();if(c)return c;
- return lastComposed&&lastComposed.ch===sel.value?find(lastComposed.id)||null:null;}
+ return lastComposed&&heardOn().includes(lastComposed.ch)?find(lastComposed.id)||null:null;}
 function toLastComposed(){if(composeEntry)finishCompose();const c=composerTarget();if(!c)return;
  select(c.id,true);renderedRows.get(c.id)?.row.querySelector('.tx')?.focus({preventScroll:true});}
 au.addEventListener('seeking',finishComposeOnSeek);
@@ -1351,7 +1429,7 @@ document.addEventListener('keydown',e=>{
  else if(shortcut==='s'){e.preventDefault();act(e.shiftKey?'clipE':'clip')}});
 function dlBlob(name,blob){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000)}
 const dl=(name,text,type)=>dlBlob(name,new Blob(['﻿'+text],{type}));
-function srtText(){return ReviewState.clipCues(cues(),ctx.dur||Infinity).map((c,i)=>(i+1)+'\n'+srtT(c.start)+' --> '+srtT(c.end)+'\n'+(c.spk?c.spk+'：':'')+(c.text||'')+(c.timing_review?'〔'+ui('review.timingPending')+'〕':'')+(HEARD.mark(c)==='unclear'?'〔'+ui('review.unclear')+'〕':'')+'\n').join('\n');}
+function srtText(){return ReviewState.clipCues(linesOn(sel.value),ctx.dur||Infinity).map((c,i)=>(i+1)+'\n'+srtT(c.start)+' --> '+srtT(c.end)+'\n'+(c.spk?c.spk+'：':'')+(c.text||'')+(c.timing_review?'〔'+ui('review.timingPending')+'〕':'')+(HEARD.mark(c)==='unclear'?'〔'+ui('review.unclear')+'〕':'')+'\n').join('\n');}
 // Snapshot only primitive cue fields and the QA decision at the click. A
 // later wave decode, edit, language switch or clock correction must never
 // leak into an export that is still formatting the instrument columns.
@@ -1750,10 +1828,10 @@ $('edclearcache').onclick=async()=>{
 };
 $('edreset').onclick=()=>{
  finishCompose();
- if(!cues().length){flash(()=>tr('channelEmpty'));return;}
+ if(!linesOn(sel.value).length){flash(()=>tr('channelEmpty'));return;}
  if(!confirm(tr('clearConfirm',{channel:sel.value})))return;
- snap();
- const removed=new Set(cues().map(c=>c.id));
+ snap(sel.value);
+ const removed=new Set(linesOn(sel.value).map(c=>c.id));
  state[sel.value]=[];updateReadbacks(removed);active=null;render();save();
 };
 $('exWav').onclick=async()=>{finishCompose();flushTyping();const button=$('exWav');button.disabled=true;flash(()=>tr('audioBusy'));
@@ -1789,9 +1867,10 @@ function refreshLanguage(){
  // input values, selection, scroll and case revisions must remain untouched.
  for(const [node,read] of localizedText)node.textContent=read();
  VDRI18n.apply(list);VDRI18n.apply($('spkbar'));
- const byId=new Map(cues().map(c=>[c.id,c]));
+ const byId=new Map(listed().map(c=>[c.id,c]));
  for(const row of list.children){const c=byId.get(+row.dataset?.id);if(!c)continue;
   const play=row.querySelector('.etime');if(play)play.title=ui('action.playCue')+'（Ctrl+Enter）';
+  const on=row.querySelector('.ech'),ch=on&&chOf(c.id);if(on){on.title=chName(ch);on.setAttribute('aria-label',tr('lineChannel',{channel:ch}));}
   const suggestion=row.querySelector('.esug'),g=sugOf(c);
   if(suggestion&&g){suggestion.textContent=tr('suggestion',{speaker:g.spk,score:(+g.score).toFixed(2)});
    suggestion.title=tr('suggestionTitle',{score:g.score,margin:g.margin,caution:g.confident?'':tr('suggestionCaution')});}
@@ -1807,7 +1886,7 @@ function refreshLanguage(){
  if(Date.now()<flashUntil&&flashContent)$('edsave').textContent=flashContent();
 }
 const disposeI18n=VDRI18n.onChange(()=>{refreshLanguage();if(dialog.open)previewHandoff();});
- return {state:()=>state,render:()=>render(true),changed:save,dirty:files.dirty,disposeI18n,stopCache,caching:()=>!cacheOff&&cacheOK,leave(){finishCompose();flushTyping();leaving=true;},refreshMedia(){drawStrip();drawWave();renderVhf();},nudge};
+ return {state:()=>state,listed,render:()=>render(true),changed:save,dirty:files.dirty,disposeI18n,stopCache,caching:()=>!cacheOff&&cacheOK,leave(){finishCompose();flushTyping();leaving=true;},refreshMedia(){drawStrip();drawWave();renderVhf();},nudge};
 }
 const api={init,createFileSession,checkSuggestions,settleTimings,parseSrt,readSrtFile,validateTranscriptionReceipt,srtAlignment,countSrtOverlaps,waveWindow,waveTimeAt,activityWindow};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.Editor=api;

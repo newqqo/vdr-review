@@ -79,7 +79,7 @@ By default there is no basemap: the map draws latitude and longitude lines and m
 - The volume is kept in this computer's browser for next time. Alt+U mutes and unmutes, also while typing.
 - "Enhanced sound" keeps the voice band (about 300–3400 Hz), brings quiet speech nearer to loud speech and removes low rumble. Background noise gets louder too; when speech is unclear, listen both ways before writing it down. It is processed differently from "Enhanced clip", and enhanced sound in exports is not affected by this setting.
 - Under "Heard together", tick other channels to play them with the current one. Each channel can go to both ears, the left or the right; for example, with headphones, the current channel on the left and VHF on the right.
-- The transcript, the waveform and "Mark" still belong to the channel chosen in the channel list (bold here). When you change to a channel that is already ticked, the two change places and you keep hearing the same channels.
+- The lines of the channels heard together are listed in one transcript in time order; see "[Several channels heard together](#several-channels-heard-together)". "Mark" still belongs to the channel chosen in the channel list (bold here). When you change to a channel that is already ticked, the two change places and you keep hearing the same channels.
 - Channels heard together, ears and enhanced sound are not remembered: after reopening, one channel plays. The more channels are heard together, the longer a jump takes.
 
 ### Ship state
@@ -113,6 +113,15 @@ Three buttons sit at the top right of the typing box, and their keys work while 
 
 When an urgent order is read back before it is finished: type the order, press Alt+R to bring up the same words, press Alt+C to mark the overlap, then Enter. The tool never decides by itself that speech overlaps.
 
+### Several channels heard together
+
+- The lines of all these channels are listed together in time order. The small label at the start of a line (for example M1 or V1) is its channel. Lines keep the number they have in their own channel, as in the exports.
+- Channel buttons appear at the top left of the typing box. A new line goes to the channel chosen in the channel list. To put it on another one, press that channel's button. This holds for one line; the next goes to the chosen channel again.
+- When you change the channel, the line takes its start and end from what you have just heard on that channel. The tool does not guess which channel is speaking: the same words are often recorded by the bridge microphones and on VHF at once.
+- If a line is on the wrong channel, click its label and pick the right one. Alt+Z undoes it.
+- Click any line to edit it; there is no need to change the channel first.
+- SRT and WAV exports are still of the chosen channel; the review sheet has every channel.
+
 ### Selecting and editing
 
 - During playback, clicking a line plays from it. While paused, a click only moves to its start, so you can edit in silence.
@@ -129,7 +138,7 @@ Lines you type yourself need no confirming. Lines imported from subtitles are ma
 
 1. Choose a channel and press "Next to confirm". Playback pauses and the cursor moves to the next line that has not been listened to, has timing that needs review, or has a readback source to confirm. At the end it starts again from the top. The button is hidden when there is nothing to confirm.
 2. After listening, correct the text or press Alt+Enter to confirm and go to the next. "Not listened yet" then disappears.
-3. Do the same for the other channels.
+3. Do the same for the other channels. Channels heard together are checked together.
 
 ### Starting from a transcription tool
 

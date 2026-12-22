@@ -22,7 +22,7 @@ This is a personal project. It does not represent any authority or VDR manufactu
 
 - **Listen**
   - All channels share one timeline: listen to one, switch to another at the same moment, and find speech on the voice-activity waveform.
-  - Hear several channels together, each in the left or right ear, and turn on enhanced sound during playback: it filters the audio and lifts the quiet parts.
+  - Hear several channels together, each in the left or right ear, with their transcripts in one list in time order; turn on enhanced sound during playback: it filters the audio and lifts the quiet parts.
 - **See**: while playing, the tool shows
   - radar/ECDIS screens;
   - your own ship, AIS targets, buoys and base stations on a map (click a target to compare it with your ship);
