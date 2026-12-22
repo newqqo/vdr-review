@@ -1,6 +1,6 @@
 // @ts-check
-// 找操船動作：倒俥令與各檔位、推進指令的倒俥與停俥、大舵角、主機倒轉，以及操作與聲音都密集的時段。用曲線（view_trend.js）同一份資料，只供跳到時間點。
-// Finds conning moves: telegraph steps, astern and stop among propulsion orders, large rudder angles, an engine running astern, and periods with many orders and
+// 找操船動作：倒俥令與各檔位、推進指令（或推定的指令轉速）的倒俥與停俥、大舵角、主機倒轉，以及操作與聲音都密集的時段。用曲線（view_trend.js）同一份資料，只供跳到時間點。
+// Finds conning moves: telegraph steps, astern and stop among propulsion orders (or an engine speed inferred to be the order), large rudder angles, an engine running astern, and periods with many orders and
 // much sound. It reads the same lanes as the curves and only takes the user to a time; nothing here is exported.
 (function (/** @type {any} */ root) {
   'use strict';
@@ -98,12 +98,13 @@
     }
     const seen = (/** @type {Lane} */ lane, /** @type {Series} */ s, /** @type {(v: number) => boolean} */ enter, /** @type {(v: number) => boolean} */ stay) =>
       runs(s, enter, stay, from, to).map(r => /** @type {Hit} */ ({ t: r.from, to: r.to, peak: r.peak, already: r.already, order: null, answer: null, alone: false, text: lane.text, who: [s.label] }));
-    // Orders in PRC sentences, for ships whose telegraph was not recorded; their sign is ahead or astern, not a direction of rotation.
     const demands = ordered(lanes);
     if (demands.length) {
-      const at = (/** @type {(v: number) => boolean} */ enter, /** @type {(v: number) => boolean} */ stay) => together(demands.map(({ lane, series }) => seen(lane, series, enter, stay)));
-      out.push({ key: 'demandAstern', group: 'demand', hits: at(v => v <= -REVERSED, v => v <= -STOPPED) },
-        { key: 'demandStop', group: 'demand', hits: at(v => Math.abs(v) < STOPPED, v => Math.abs(v) < REVERSED) });
+      const inferred = demands[0].inferred, group = inferred ? 'engine' : 'demand', name = inferred ? 'inferred' : 'demand';
+      const at = (/** @type {(v: number) => boolean} */ enter, /** @type {(v: number) => boolean} */ stay) =>
+        together(demands.map(({ lane, series }) => seen(lane, series, enter, stay)));
+      out.push({ key: name + 'Astern', group, hits: at(v => v <= -REVERSED, v => v <= -STOPPED) },
+        { key: name + 'Stop', group, hits: at(v => Math.abs(v) < STOPPED, v => Math.abs(v) < REVERSED) });
     }
     if (rudder) {
       const actual = rudder.series.filter(s => !s.order), series = actual.length ? actual : rudder.series;
@@ -111,7 +112,7 @@
         out.push({ key, group: 'rudder', hits: together(series.map(s => seen(rudder, s, v => v * sign >= LARGE, v => v * sign >= EASED))) });
     }
     // The sign of RPM is the direction of rotation, not ahead or astern: reversed is against the way that shaft mostly turned.
-    const engines = lanes.filter(l => l.key.startsWith('rpm') || l.key === 'pitch').flatMap(l => l.series.filter(s => !s.demand).map(s => {
+    const engines = lanes.filter(l => l.key.startsWith('rpm') || l.key === 'pitch').flatMap(l => l.series.filter(s => !s.demand && !s.order).map(s => {
       const way = l.key !== 'pitch' && s.points.reduce((n, [, v]) => n + (Math.abs(v) < REVERSED ? 0 : Math.sign(v)), 0) < 0 ? -1 : 1;
       return seen(l, s, v => v * way <= -REVERSED, v => v * way < 0);
     }));
@@ -119,8 +120,16 @@
     return out;
   }
 
-  /** The propulsion orders with the lane that says their unit. @param {Lane[]} lanes */
-  const ordered = lanes => lanes.flatMap(lane => lane.series.filter(s => s.demand).map(series => ({ lane, series })));
+  /**
+   * Orders to the engine, with the lane that says their unit; below zero is astern. PRC sentences say what they are. Without them and without
+   * a telegraph, the one of two engine speeds sent as XDR that was inferred to be the order takes their place.
+   * @param {Lane[]} lanes @returns {{ lane: Lane, series: Series, inferred: boolean }[]}
+   */
+  function ordered(lanes) {
+    const said = lanes.flatMap(lane => lane.series.filter(s => s.demand).map(series => ({ lane, series, inferred: false })));
+    if (said.length || lanes.some(l => l.key.startsWith('telegraph'))) return said;
+    return lanes.filter(l => l.key === 'rpmX').flatMap(lane => lane.series.filter(s => s.order).map(series => ({ lane, series, inferred: true })));
+  }
 
   /** When the rudder, or an order to the engine, started each movement of 10 degrees, rpm or % or more, UTC ms. @param {Point[]} points @returns {number[]} */
   function helmMoves(points) {
@@ -137,7 +146,7 @@
   }
 
   /**
-   * The busiest periods by telegraph changes (propulsion orders without a telegraph) and rudder movements, in time order.
+   * The busiest periods by telegraph changes (other engine orders without a telegraph) and rudder movements, in time order.
    * @param {Lane[]} lanes @param {number} from @param {number} to @returns {Period[]}
    */
   function busy(lanes, from, to) {
@@ -207,7 +216,8 @@
       builtFor = from + '|' + tz(); stop();
       const lanes = V ? TREND.lanes({ rudder: V.rudder, order: V.order, telegraph: V.telegraph, rpm: V.rpm, prc: V.prc }, from, to, names) : [];
       found = choices(lanes, from, to); periods = busy(lanes, from, to); order = periods;
-      counted = ordered(lanes).length && !found.some(c => c.group === 'telegraph') ? 'moves.countDemand' : 'moves.count';
+      const orders = ordered(lanes);
+      counted = !orders.length || found.some(c => c.group === 'telegraph') ? 'moves.count' : orders[0].inferred ? 'moves.countInferred' : 'moves.countDemand';
       // What was not recorded is said once, so that a missing picture or choice is not taken for a fault.
       const missing = [['rudder', 'rudder'], ['telegraph', 'telegraph'], ['rpm', 'rpmE']].filter(([kind]) => !V?.[kind]?.length).map(([, row]) => 'conn.row.' + row);
       $('moves').hidden = !found.length && !missing.length;

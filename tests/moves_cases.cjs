@@ -43,6 +43,16 @@ const cases = {
     return { one: of(find([...orders, ...shaft])), twin: of(find(twin)), astern: find(every(prc, [0, 60, -40])).demandAstern,
       busy: M.busy(lanes([...orders, ...helm], 0, 600), 0, 600e3).map(show), withBells: M.busy(lanes([...orders, ...helm, ...bells], 0, 600), 0, 600e3).map(show), none: Object.keys(find(shaft)) };
   },
+  // Two engine speeds sent as XDR: the one inferred to be the order is found like an order.
+  inferred() {
+    const xdr = (role, n) => (s, v) => ({ t: s * 1000, port: 'c3', source: 'X', n, rpm: v, role });
+    const parts = [[0, 60, 50], [60, 90, 1], [90, 150, -40], [150, 200, 0]], later = [[0, 65, 50], [65, 100, 2], [100, 160, -38], [160, 200, 0]];
+    const pair = (...roles) => [...every(xdr(roles[0], 'T2'), ...parts), ...every(xdr(roles[1], 'T1'), ...later)], known = pair('order', 'actual');
+    const drawn = (speeds, ...others) => T.lanes({ ...V.conningSeries(others).values, rpm: speeds }, 0, 600e3, names);
+    const hits = (...of) => Object.fromEntries(M.choices(drawn(...of), 0, 600e3).map(c => [c.key, c.hits.map(h => [h.t / 1000, h.to / 1000, h.peak])]));
+    return { plain: hits(known), unknown: hits(pair()), withBells: Object.keys(hits(known, etl(10, 'O', '03', 0), etl(12, 'A', '03', 0))),
+      withDemands: Object.keys(hits(known, rec(5, 'd8', 'ERPRC,,V,50.0,R,,V,B,0'))), busy: M.busy(drawn(known, ...every(rsa, [0, 200, 0])), 0, 600e3).map(p => [p.telegraph, p.rudder]) };
+  },
   // Large angles: one place until the rudder is back inside 25 degrees, a new one after reports stopped.
   rudder() {
     const r = find(every(rsa, [0, 20, 0], [20, 40, 31], [40, 45, 27], [45, 60, 35], [60, 80, 10], [80, 90, -33], [90, 100, 0], [100, 110, 32], [200, 210, 32], [210, 220, 0]));
