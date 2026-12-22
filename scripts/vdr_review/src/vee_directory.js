@@ -345,16 +345,18 @@ function checksumSettings(xml, expected) {
 // wrongly, so items that contradict each other are dropped, and the sentences stay raw.
 const ORDER_SCRIPT = /^Search for "PDANA" If #2 <> "(\d\d)" Break Endif Print #(\d{1,2}) Value #\2$/i;
 const PUMP_SCRIPT = /^Search for "PRMS" If #4 <> "([A-Z0-9])" (?:Break|Stop) Endif If #(\d{1,2}) = "0" Print "([A-Z]+)" Stop Endif If #\2 = "1" Print "([A-Z]+)" Stop Endif$/i;
+// An engine speed sent as XDR, with the name the display gives that field. The name was typed in on board; the identifier in the sentence stays beside it.
+const SPEED_SCRIPT = /^Search for "XDR" If #(\d{1,2}) <> "R" (?:Break|Stop) Endif (?:Value #(\d{1,2}) Print #\2|Print #(\d{1,2}) Value #\3)(?: "[^"]{0,12}")?$/i;
 const PUMP_STATES = { 'STOP/RUN': 'run', 'STOP/PORT': 'toPort', 'STOP/STBD': 'toStbd', 'NORMAL/ABNORMAL': 'alarm' };
 const ENTITIES = { quot: '"', lt: '<', gt: '>', amp: '&' };
 function steeringLayout(xml) {
-  const orders = new Set(), pumps = new Map();
+  const orders = new Set(), pumps = new Map(), speeds = new Map();
   for (let at = xml.indexOf('<SUBITEM'), next; at >= 0; at = next) {
     next = xml.indexOf('<SUBITEM', at + 8);
     const end = xml.indexOf('</DATASOURCE>', at);
     if (end < 0 || (next >= 0 && end > next)) continue;
     const item = xml.slice(at, end); // the label and the first data source
-    if (!/PDANA|PRMS/.test(item)) continue;
+    if (!/PDANA|PRMS|XDR/.test(item)) continue;
     // A property that is missing or given twice counts as not given.
     const get = name => {
       const found = [...item.matchAll(new RegExp('<PROPERTY name="' + name.replace(/\./g, '\\.') + '">([^<]*)</PROPERTY>', 'g'))];
@@ -375,6 +377,12 @@ function steeringLayout(xml) {
       p.fields.set(field, name); p.names.set(name, field);
       continue;
     }
+    const speed = SPEED_SCRIPT.exec(script);
+    if (speed) {
+      const field = +(speed[2] || speed[3]), name = get('Label.Top') || label;
+      if (field % 4 === 3 && +speed[1] === field + 1 && /^[\x20-\x7e]{1,40}$/.test(name)) speeds.set(port + '|' + field, speeds.has(port + '|' + field) && speeds.get(port + '|' + field) !== name ? '' : name);
+      continue;
+    }
     if (!/^RUDDER ORDER$/i.test(label) || !/PDANA/.test(script)) continue;
     const order = ORDER_SCRIPT.exec(script), scale = [1, 2].map(n => 'Data.CalibrationPoint' + n)
       .map(p => get(p + 'Set') === 'True' ? [number(p + 'UncalibratedValue'), number(p + 'CalibratedValue')] : [NaN, NaN]);
@@ -386,11 +394,12 @@ function steeringLayout(xml) {
   const known = [...pumps.values()].filter(p => !p.conflict && p.names.has('run')).sort((a, b) => a.id < b.id ? -1 : 1)
     .map(({ port, id, names }) => ({ port, id, run: names.get('run'), toPort: names.get('toPort') ?? null, toStbd: names.get('toStbd') ?? null,
       alarms: [...names].filter(([name]) => name.startsWith('alarm ')).map(([name, field]) => [field, name.slice(6)]).sort((a, b) => a[0] - b[0]) }));
-  return order || known.length ? { order: order ? JSON.parse(order) : null, pumps: known } : null;
+  const named = [...speeds].filter(([, name]) => name).sort((a, b) => a[0] < b[0] ? -1 : 1).map(([id, name]) => ({ port: id.split('|')[0], field: +id.split('|')[1], name }));
+  return order || known.length || named.length ? { order: order ? JSON.parse(order) : null, pumps: known, ...(named.length ? { speeds: named } : {}) } : null;
 }
 
-// Passive reading only: no DOM, external references or scripts. Apart from the two steering
-// items above, no Explorer property is used to interpret the evidence.
+// Passive reading only: no DOM, external references or scripts. Apart from the steering and
+// engine speed items above, no Explorer property is used to interpret the evidence.
 async function explorerXml(bytes) {
   if (bytes[0] !== 31 || bytes[1] !== 139 || bytes[2] !== 8 || typeof DecompressionStream !== 'function') return null;
   const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip')).getReader();

@@ -130,7 +130,7 @@
 
     // Engine and shaft speed apart: their ranges can differ by a gear ratio. Pitch only where it changes.
     const speeds = cut('rpm'), rpmId = (/** @type {any} */ x) => x.port + '|' + x.source + '|' + x.n;
-    for (const source of ['E', 'S', 'I']) {
+    for (const source of ['E', 'S', 'X', 'I']) {
       const groups = [...grouped(speeds.filter(x => x.source === source && x.rpm != null), rpmId)].sort((a, b) => a[0].localeCompare(b[0], 'en', { numeric: true }));
       const series = groups.map(([id, rows]) => line(() => rowLabel('rpm' + id), points(rows, x => x.rpm)));
       const top = roundUp(largest(series));

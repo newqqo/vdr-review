@@ -1059,6 +1059,33 @@ function coreError(key, params = {}) {
     return { pump: { id: p.id, run: on(p.run), toPort: on(p.toPort), toStbd: on(p.toStbd), alarms: p.alarms.filter(a => on(a[0])).map(a => a[1]) } };
   }
   const isSteeringReport = s => s.startsWith('$PDANA,') || s.startsWith('$PRMS,');
+  // XDR：感測器量測，四欄一組（種類、數值、單位、代號）。只取兩種：種類 T、單位 R 是轉速（rpm），代號由設備自訂，照原樣列；
+  // 種類 S 是開關，有一種主機遙控系統每個俥鐘檔位送一個，代號就是檔位（BR＝駕駛台俥令，RE＝回令），1 的那一個是當下的檔位。
+  // 前進、後退各五檔和停俥，與 ETL 的代碼一一對應。
+  const BELL_STEPS = { STOP: '00', 'AH.D.S': '01', 'AH.S': '02', 'AH.H': '03', 'AH.F': '04', 'AH.NAV': '05', 'AS.D.S': '11', 'AS.S': '12', 'AS.H': '13', 'AS.F': '14', 'AS.MAX': '15' };
+  const isEngineReport = s => s.startsWith('XDR,', 3) && (s.includes(',T,') || s.startsWith('XDR,T,', 3) || s.includes(',BR ') || s.includes(',RE '));
+  function engineReport(f) {
+    const out = [];
+    for (let i = 1; i + 3 < f.length; i += 4) {
+      const value = f[i + 1].trim(), id = f[i + 3].trim();
+      if (f[i] === 'T' && f[i + 2] === 'R' && id) {
+        const rpm = finiteField(value, -100000, 100000);
+        // 欄位編號從句子名稱算起是 1，和 .vee 版面裡的寫法相同。
+        if (rpm != null) out.push({ kind: 'rpm', id, rpm, field: i + 2 });
+      } else if (f[i] === 'S' && /^(?:BR|RE) /.test(id) && Object.hasOwn(BELL_STEPS, id.slice(3)) && /^1(?:\.0*)?$/.test(value)) {
+        out.push({ kind: 'bell', order: id.startsWith('BR') ? 'O' : 'A', lever: BELL_STEPS[id.slice(3)] });
+      }
+    }
+    return out;
+  }
+  // 實例：轉速指令一改變就先送一筆 1639（16 位元的上限 32768 乘 0.05，取整數），下一筆才是新的指令。它不是轉速。
+  // 只在同一代號的其他數值都不到它的四分之一時才算無效，免得把真的高速軸也去掉。
+  const RPM_LIMIT = 32768 * 0.05;
+  function dropOverRange(list) {
+    const most = new Map(), key = x => x.port + '\u0001' + x.n, over = x => Math.abs(Math.abs(x.rpm) - RPM_LIMIT) < 1;
+    for (const x of list) if (x.source === 'X' && !over(x)) most.set(key(x), Math.max(most.get(key(x)) || 0, Math.abs(x.rpm)));
+    for (const x of list) if (x.source === 'X' && over(x) && most.get(key(x)) < RPM_LIMIT / 4) { x.invalid = x.rpm; x.rpm = null; }
+  }
   // 延伸格式的 VLW：對水、對地各有累計與歸零後兩個航程，單位都是海里。欄位數或單位不同的只留在原始句子。
   function distanceLog(f) {
     if (f.length !== 9 || ![2, 4, 6, 8].every(i => f[i] === 'N')) return null;
@@ -1088,7 +1115,8 @@ function coreError(key, params = {}) {
   function* conningSteps(records, checks, layout) {
     const values = { rudder: [], order: [], steer: [], telegraph: [], thruster: [], rpm: [], prc: [], rot: [], wind: [], depth: [] }, events = [];
     const last = new Map(), alfExtra = new Map(), alcParts = new Map(), scaledOrder = [];
-    const num = (v, min, max) => finiteField(v, min, max);
+    // 有設備把數字補空格到固定寬度。
+    const num = (v, min, max) => finiteField(typeof v === 'string' ? v.trim() : v, min, max);
     // 各儀器自己報的艏向（VHW、HTD 的本艏向），和地圖用的艏向、HTD 的設定艏向分開。
     const reportHeading = (base, type, field, ref) => {
       const heading = num(field, 0, 360);
@@ -1115,7 +1143,7 @@ function coreError(key, params = {}) {
     let scanned = 0, ordered = true;
     for (const r of records) {
       if (++scanned % 4096 === 0) yield;
-      if (Number.isFinite(r.t) && typeof r.s === 'string' && r.s[0] === '$' && (r.s[6] === ',' && CONNING_TYPES.has(r.s.slice(3, 6)) || layout && isSteeringReport(r.s)) && recordChecksum(r.s, checks, scanned)) {
+      if (Number.isFinite(r.t) && typeof r.s === 'string' && r.s[0] === '$' && (r.s[6] === ',' && CONNING_TYPES.has(r.s.slice(3, 6)) || layout && isSteeringReport(r.s) || isEngineReport(r.s)) && recordChecksum(r.s, checks, scanned)) {
         if (sorted.length && sorted[sorted.length - 1].t > r.t) ordered = false;
         sorted.push(r);
       }
@@ -1148,7 +1176,8 @@ function coreError(key, params = {}) {
         if (f[2] === 'T') reportHeading(base, type, f[1], 'T');
         if (f[4] === 'M') reportHeading(base, type, f[3], 'M');
       } else if (type === 'VBW') {
-        if (f.length !== 11) continue;
+        // 舊版只有前六欄，沒有船艉橫向。
+        if (f.length !== 11 && f.length !== 7) continue;
         // 對水、對地的縱向與橫向共用一個有效旗標；船艉橫向各有自己的旗標。
         const speed = (i, status) => f[status] === 'A' ? num(f[i], -200, 200) : null;
         const water = [speed(1, 3), speed(2, 3), speed(7, 8)], ground = [speed(4, 6), speed(5, 6), speed(9, 10)];
@@ -1165,6 +1194,12 @@ function coreError(key, params = {}) {
       } else if (type === 'TRC' || type === 'TRD') {
         const n = /^\d{1,2}$/.test(f[1] || '') ? +f[1] : null;
         if (n == null) continue;
+        // 有設備只送四欄：編號、空白、數值、狀態 A。沒有寫是轉速或螺距，也沒有單位，照原值列。
+        if (f.length === 5 && f[2] === '' && f[4] === 'A') {
+          const value = num(f[3], -1000, 1000);
+          if (value != null) values.thruster.push({ ...base, n, kind: type === 'TRC' ? 'order' : 'response', value, rpm: null, rpmUnit: '', pitch: null, pitchUnit: '', az: null, loc: '' });
+          continue;
+        }
         const rpm = /^[PR]$/.test(f[3] || '') ? num(f[2], -10000, 10000) : null, pitch = /^[PD]$/.test(f[5] || '') ? num(f[4], -1000, 1000) : null, az = num(f[6], 0, 360);
         if (rpm == null && pitch == null && az == null) continue;
         values.thruster.push({ ...base, n, kind: type === 'TRC' ? 'order' : 'response', rpm, rpmUnit: rpm == null ? '' : f[3], pitch, pitchUnit: pitch == null ? '' : f[5], az, loc: type === 'TRC' ? f[7] || '' : '' });
@@ -1177,8 +1212,19 @@ function coreError(key, params = {}) {
         // 推進遙控指令：俥鐘手柄位置（-100～100 %，狀態 A 才用）、轉速指令（P＝%、R＝rpm）、螺距指令（P＝%、D＝度）、操作位置、主機或軸編號。
         const lever = f[2] === 'A' ? num(f[1], -100, 100) : null;
         const rpm = /^[PR]$/.test(f[4] || '') ? num(f[3], -100000, 100000) : null, pitch = /^[PD]$/.test(f[6] || '') ? num(f[5], -1000, 1000) : null;
-        const n = /^\d{1,2}$/.test(f[8] || '') ? +f[8] : 0;
-        if (lever != null || rpm != null || pitch != null) values.prc.push({ ...base, n, lever, rpm, rpmUnit: rpm == null ? '' : f[4], pitch, pitchUnit: pitch == null ? '' : f[6], loc: f[7] || '' });
+        // 有設備省略操作位置，最後一欄就是主機編號。
+        const short = f.length === 8 && /^\d{1,2}$/.test(f[7]), n = short ? +f[7] : /^\d{1,2}$/.test(f[8] || '') ? +f[8] : 0;
+        if (lever != null || rpm != null || pitch != null) values.prc.push({ ...base, n, lever, rpm, rpmUnit: rpm == null ? '' : f[4], pitch, pitchUnit: pitch == null ? '' : f[6], loc: short ? '' : f[7] || '' });
+      } else if (type === 'XDR') {
+        for (const x of engineReport(f)) {
+          if (x.kind === 'rpm') {
+            const name = layout?.speeds?.find(s => s.port === src && s.field === x.field)?.name;
+            values.rpm.push({ ...base, source: 'X', n: x.id, rpm: x.rpm, pitch: null, ...(name ? { name } : {}) });
+          } else {
+            values.telegraph.push({ ...base, order: x.order, lever: x.lever, sub: '', loc: '', engine: 0 });
+            change(k(x.order), { lever: x.lever, sub: '' }, { ...base, kind: 'etl', order: x.order, engine: 0, loc: '' });
+          }
+        }
       } else if (type === 'ROT') {
         const v = f[2] === 'A' ? num(f[1], -10000, 10000) : null;
         if (v != null) values.rot.push({ ...base, rot: v });
@@ -1245,6 +1291,7 @@ function coreError(key, params = {}) {
     }
     // The standard sentence for a rudder order (ROR) goes first; the scaled input fills in only where there is none.
     if (!values.order.length) values.order = scaledOrder;
+    dropOverRange(values.rpm);
     // Every value and event carries its current (already sorted) report time.
     yield;
     for (const seen of alertSeen.values()) alertDelta.push([seen + ALERT_STALE_MS, 0, 1]);
@@ -1423,6 +1470,11 @@ function coreError(key, params = {}) {
       const valid = known ? known === 1 : checksumOk(r.s);
       if (!valid) o.bad_checksum++;
       if (valid && type.length === 5 && type.endsWith('VLW') && distanceLog(r.s.replace(/\*[0-9A-Fa-f]{2}$/, '').split(','))) o.distance_logs = (o.distance_logs || 0) + 1;
+      if (valid && isEngineReport(r.s)) {
+        const found = engineReport(r.s.replace(/\*[0-9A-Fa-f]{2}$/, '').split(','));
+        if (found.length) o.engine_reports = (o.engine_reports || 0) + 1;
+        for (const x of found) (o.engine_uses ||= new Set()).add(x.kind === 'rpm' ? 'rpm' : 'telegraph');
+      }
       if (valid && layout && isSteeringReport(r.s) && steeringReport(r.s, r.port, layout)) o.layout_steering = (o.layout_steering || 0) + 1;
       if (type.length === 5 && TIME_TYPES.has(type.slice(2))) {
         const u = sentenceUtc(r.s, r.t, valid);
@@ -1449,7 +1501,7 @@ function coreError(key, params = {}) {
     }
     return [...by.values()].map(o => ({ ...o, types: [...o.types].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)),
       utc: clocks.get(o) || [],
-      uses: [...new Set([...[...o.types.keys()].flatMap(sentenceUses), ...(o.distance_logs ? ['distance'] : []), ...(o.layout_steering ? ['steering'] : [])])],
+      uses: [...new Set([...[...o.types.keys()].flatMap(sentenceUses), ...(o.distance_logs ? ['distance'] : []), ...(o.layout_steering ? ['steering'] : []), ...(o.engine_uses || [])])],
       datum: o.datum ? { local: [...o.datum.local], reference: [...o.datum.reference], offset: o.datum.offset,
         wgs84: [...o.datum.local].every(x => x === 'W84') && [...o.datum.reference].every(x => x === 'W84' || x === '') && !o.datum.offset } : null }))
       .sort((a, b) => { const x = portOrder(a.port), y = portOrder(b.port); return x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : x[1] - y[1]; });

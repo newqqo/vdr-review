@@ -329,7 +329,7 @@ def test_rudder_order_and_pumps_follow_the_layout_in_the_recording(made, tmp_pat
                          network=[order(-250), order(9000), order("")]),
     ]
     files = {"plain": [""], "disagree": ["disagree"], "one_point": ["one_point"], "same_raw": ["same_raw"], "no_scale": ["no_scale"],
-             "other_script": ["other_script"], "pumps_only": ["pumps_only"], "miswired": ["miswired"], "same_twice": ["", ""], "two_ships": ["", "miswired"]}
+             "other_script": ["other_script"], "pumps_only": ["pumps_only"], "miswired": ["miswired"], "same_twice": ["", ""], "two_ships": ["", "miswired"], "speeds": ["speeds"]}
     paths = {}
     for name, changes in files.items():
         paths[name] = []
@@ -343,6 +343,8 @@ def test_rudder_order_and_pumps_follow_the_layout_in_the_recording(made, tmp_pat
     pumps = [{"port": "c17", "id": p, "run": 5, "toPort": 6, "toStbd": 7, "alarms": [[8, "TEST ALARM ONE"], [9, "TEST ALARM TWO"]]} for p in "PQ"]
     layouts = r["layouts"]
     assert layouts["plain"] == layouts["same_twice"] == {"order": scale, "pumps": pumps}
+    # Names of engine speeds sent as XDR: one per field, only where the script reads a value and its unit.
+    assert layouts["speeds"] == {"order": scale, "pumps": pumps, "speeds": [{"port": "c17", "field": 3, "name": "TEST ANSWER"}, {"port": "c17", "field": 7, "name": "TEST ORDER"}]}
     # A scale that is incomplete, given twice with different values or used by another script is not used at all.
     for name in ("disagree", "one_point", "same_raw", "no_scale", "other_script", "pumps_only"):
         assert layouts[name] == {"order": None, "pumps": pumps}, name

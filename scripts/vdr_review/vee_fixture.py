@@ -397,8 +397,13 @@ def steering_layout(change="") -> str:
     pumps = "".join(state(p, "PUMP STATUS", 5, ("STOP", "RUN"), "STOP" if p == "Q" else "BREAK") + state(p, "PORT ORDER", 6, ("STOP", "PORT"))
                     + state(p, "STBD ORDER", 6 if change == "miswired" and p == "P" else 7, ("STOP", "STBD"))
                     + state(p, "TEST ALARM ONE", 8, ("NORMAL", "ABNORMAL")) + state(p, "TEST ALARM TWO", 9, ("NORMAL", "ABNORMAL")) for p in "QP")
+    def speed(name, field, unit=None):
+        return item(name, "Label__Top", 17, f'Search for "XDR"\n\n// Look for command\nIf #{unit or field + 1} <> "R"\n\tBreak\nEndif\n\nValue #{field}\nPrint #{field} "RPM "\n')
+
+    # Two names for one field, or a check on another field than the unit's, give no name.
+    speeds = speed("TEST ANSWER", 3) * 2 + speed("TEST ORDER", 7) + speed("ONE NAME", 11) + speed("OTHER NAME", 11) + speed("WRONG FIELD", 15, 4) if change == "speeds" else ""
     # The same reading usually appears on several pages; repeats that agree are fine.
-    return "<TAB>" + orders.get(change, order() * 2) + pumps + "</TAB>"
+    return "<TAB>" + orders.get(change, order() * 2) + pumps + speeds + "</TAB>"
 
 
 def sector_period(made, k=0, fault="", *, display=False, serial=b"", network=()):
