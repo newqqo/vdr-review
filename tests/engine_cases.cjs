@@ -96,6 +96,19 @@ const cases = {
       at: shown(c, 20), astern: found(c.values).astern };
   },
 
+  // Sentences of the equipment's own: a remote control with a clutch, and a rudder angle indicator.
+  async own() {
+    const remote = (sec, engine, shaft, states, sum = '00') => ({ t: sec * 1000, port: 'c7', s: `$RYRCS, 300, ${engine},${String(shaft).padStart(4)},2,${states},0001*${sum}` });
+    const recs = [remote(1, 310, 50, '0000'), remote(2, 310, 0, '0028'), remote(3, 305, 0, '0800'), remote(4, 300, 0, '0000'), remote(5, 300, 80, '0800'), remote(6, 300, 80, '0000'),
+      remote(7, 300, 20, '0000'), remote(8, 290, 20, '1000'), remote(9, 290, 70, '1000'), remote(10, 290, 70, '0000'), remote(11, 310, 0, '0000'),
+      remote(12, 290, 70, '1000', '11'), remote(13, 290, 70, '100', '00'), { t: 14000, port: 'c7', s: nmea('ZZRCS,300,290,70,2,1000,0001') },
+      { t: 2000, port: 'c9', s: '$LDXA+05.5' }, { t: 3000, port: 'c9', s: '$LDXA-12.0' }, { t: 4000, port: 'c9', s: '$LDXA+99.9' }, { t: 5000, port: 'c9', s: '$LDXB+01.0' },
+      { t: 3000, port: 'c2', s: nmea('AGRSA,-11.5,A,,V') }];
+    const v = (await V.conningSeries(recs)).values, streams = await V.streamSummary(recs);
+    return { engine: v.rpm.filter(x => x.source === 'E').map(x => [x.t / 1000, x.port, x.rpm]), shaft: v.rpm.filter(x => x.source === 'S').map(x => [x.t / 1000, x.rpm]),
+      rudder: v.rudder.map(x => [x.t / 1000, x.port, x.stbd]), streams: streams.map(s => [s.port, s.uses, s.types.map(x => x.join(' '))]) };
+  },
+
   // Position codes in XDR, on an input that the settings of the recording call the telegraph.
   async codes() {
     const both = (sec, a, b, port = 'c4') => rec(sec, port, `ZZXDR,A,${a},,1,A,1,${b},,2,A,0,0,,3`), plain = (sec, a, b, port) => rec(sec, port, `ZZXDR,,${a},,1,,${b},,2`);

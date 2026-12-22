@@ -203,6 +203,18 @@ def test_nmea_blocks_take_the_time_line_above_them(made):
         assert x["last"] == named + 50 + 19000
 
 
+def test_rudder_indicator_sentences_are_kept_without_their_binary_end(tmp_path):
+    def line(text, raw, add=0):
+        body = text.encode("ascii") + b"," + raw
+        return b"CH18:$" + body + b"*" + (sum(body) + add).to_bytes(2, "big") + b"\r\n"
+    log = tmp_path / "log.dat"
+    log.write_bytes(b"Time : 2031-02-03 04:05:06.700\r\n" + line("LDXA+07.5", b"\x01\xfe") + line("LDXA-31.0", b"\x2a\x2a")
+                    + line("LDXA+08.0", b"\x01\x02", 1) + line("LDXB+09.0", b"\x01\x02") + b"CH18:$LDXA+10.0,\r\n")
+    r = node("run(async()=>{const x=V.parseLog(bytes(P),0,{format:'dm100',path:P});return {rows:x.map(y=>[y.port,y.s]),skipped:x.skipped};});", P=str(log))
+    # A wrong sum or another sentence is skipped; a line that ends early has no binary end and stays as it is.
+    assert r == {"rows": [["c18", "$LDXA+07.5"], ["c18", "$LDXA-31.0"], ["c18", "$LDXA+10.0,"]], "skipped": 2}
+
+
 def test_screen_captures_are_timed_to_the_millisecond_and_decoded_on_demand(made, tmp_path):
     shots = sorted(Path(made["vdr"]).rglob("*,R?,*.zip"))
     bad = tmp_path / "bad"

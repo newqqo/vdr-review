@@ -76,6 +76,7 @@ def test_a_large_rudder_angle_is_one_place_until_it_eases():
 
 def test_a_shaft_that_always_turns_negative_is_not_reversed():
     assert [(h["t"], h["to"], h["peak"], h["who"]) for h in case("shafts")["reverse"]] == [(130, 160, -60, ["rpmd6|S|1"])]
+    assert [(h["t"], h["to"], h["peak"]) for h in case("shafts")["clutch"]] == [(0, 100, -80)]
 
 
 def test_rudder_movements_count_from_ten_degrees():

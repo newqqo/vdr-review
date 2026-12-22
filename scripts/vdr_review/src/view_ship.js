@@ -33,7 +33,8 @@ function create(deps) {
     }
     if (alertSteps.length) {
       const i = lastT(alertSteps, ms), a = i >= 0 ? alertSteps[i] : { n: 0, stale: 0 };
-      items.push(['alerts', labels && tr('now.alerts'), String(a.n) + (a.stale ? tr('now.alertsStale', { count: a.stale, minutes: VDR.ALERT_STALE_MS / 60000 }) : '')]);
+      items.push(['alerts', labels && tr('now.alerts'), String(a.n) + (a.stale ? tr('now.alertsStale', { count: a.stale, minutes: VDR.ALERT_STALE_MS / 60000 }) : ''),
+        null, String(a.n) + (a.stale ? tr('now.alertsStaleShort', { count: a.stale }) : '')]);
     }
     return items;
   }
@@ -72,7 +73,7 @@ function create(deps) {
   if (typeof ResizeObserver === 'function') new ResizeObserver(() => height.grow()).observe($('shipNow'));
   function shipTick(t) {
     const h = shipItems(t).map(([key, label, value, report, shown]) => key === 'alerts'
-      ? '<button type="button" class="sn alerts' + (!value.startsWith('0') ? ' on' : '') + '" title="' + esc(tr('now.alertsHint', { minutes: VDR.ALERT_STALE_MS / 60000 })) + '"><span class="k">' + esc(label) + '</span> <b>' + esc(value) + '</b></button>'
+      ? '<button type="button" class="sn alerts' + (!value.startsWith('0') ? ' on' : '') + '" title="' + esc(tr('now.alertsHint', { minutes: VDR.ALERT_STALE_MS / 60000 })) + '"><span class="k">' + esc(label) + '</span> <b>' + esc(shown || value) + '</b></button>'
       : '<span class="sn" data-k="' + esc(key) + '" title="' + esc(reportInfo(report, t)) + '"><span class="k">' + esc(label) + '</span> <b>' + esc(shown || value) + '</b></span>').join('');
     if (h !== shipLast) { shipLast = h; VDRViewUtil.patch($('shipNow'), h); }
   }
