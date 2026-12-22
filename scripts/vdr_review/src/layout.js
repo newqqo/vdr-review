@@ -1,44 +1,65 @@
 // @ts-check
+// 版面：依 areas.js 的分割樹把各面板擺上工作區。所有版面走同一條路；只存介面偏好，不讀錄音、編輯狀態或案件。
 // Layout owns only view preferences. It never reads the recording, editor state or project.
+// Every layout is a tree of areas (areas.js). The panels are placed over the workbench by position: the map and the
+// transcript are never moved in the page or rebuilt, so typing, input methods and the map go on through any change.
+// A panel without an area of its own is a tab in the "tools" area, shown there over the room under the tabs.
 const VDRLayout = (() => {
   'use strict';
-  const KEY = 'vdrreview:layout';
-  const defaults = { view: 'both', workSplit: 48, radarSplit: 54, traySplit: 56, pairSplit: 50,
-    radar: true, pinned: '', active: '', composer: 0 };
+  const KEY = 'vdrreview:layout', MINE = 'mine', DEFAULT = Object.keys(VDRAreas.BUILT)[0];
+  const GAP = 12, SIDES = /** @type {const} */ (['left', 'top', 'width', 'height']);
+  /** The least size of an area in pixels, across and down, as far as the window has room for it. */
+  const LEAST = { any: [180, 120], text: [340, 330] };
   const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
+  /** `trees`: layouts the user has changed, by name; `mine`: the layout saved as "my layout"; `full`: the enlarged panel. */
+  const usual = () => ({ name: DEFAULT, lock: false, mine: /** @type {any} */ (null), trees: /** @type {Record<string, any>} */ ({}), active: '', full: '', composer: 0 });
 
+  /** The stored choice; a damaged or unknown part counts as not set. @param {string[]} tools */
   function preferences(tools) {
     let stored;
     try { stored = JSON.parse(localStorage.getItem(KEY)); } catch { /* private or damaged storage */ }
-    const state = { ...defaults };
+    const state = usual();
     if (!stored || typeof stored !== 'object') return state;
-    for (const [key, value] of Object.entries(defaults)) {
-      const next = stored[key];
-      if (typeof value === 'boolean' && typeof next === 'boolean') state[key] = next;
-      if (typeof value === 'number' && Number.isFinite(next)) {
-        state[key] = key === 'composer' ? clamp(next, 0, 160) : clamp(next, 0, 100);
-      }
+    state.lock = stored.lock === true;
+    state.mine = VDRAreas.check(stored.mine);
+    const names = [...Object.keys(VDRAreas.BUILT), ...(state.mine ? [MINE] : [])];
+    for (const name of names) {
+      const tree = VDRAreas.check(stored.trees?.[name]);
+      if (tree) state.trees[name] = tree;
     }
-    if (['both', 'chart', 'editor'].includes(stored.view)) state.view = stored.view;
-    for (const key of ['active', 'pinned']) if (tools.some(d => d.id === stored[key])) state[key] = stored[key];
-    if (state.active === state.pinned) state.active = '';
+    if (names.includes(stored.name)) state.name = stored.name;
+    if (tools.includes(stored.active)) state.active = stored.active;
+    if (VDRAreas.PANELS.includes(stored.full)) state.full = stored.full;
+    if (Number.isFinite(stored.composer)) state.composer = clamp(stored.composer, 0, 160);
     return state;
   }
 
-  function init($, onViewChange, redraw) {
-    const work = $('workbench'), nav = $('navigationPane'), dock = $('toolDock');
-    const radar = $('radarDetails'), compose = $('edcompose');
-    const popovers = ['viewOptions', 'speakerOptions', 'advancedOptions', 'seekLegend', 'soundBox'].map($).filter(Boolean);
-    const tools = [...dock.querySelectorAll('.tool')], state = preferences(tools);
-    const buttons = [...$('viewMode').querySelectorAll('button')];
-    const notices = $('layoutNotice');
+  /**
+   * @param {(id: string) => any} $ @param {(width: number) => void} onArrange after a new arrangement, with the width of the radar area
+   * @param {() => void} redraw draws the waveforms again
+   */
+  function init($, onArrange, redraw) {
+    const work = $('workbench'), dock = $('toolDock'), board = $('areaTools'), compose = $('edcompose'), menu = $('layoutMenu'), undo = $('layoutUndo');
+    const tools = /** @type {Record<string, HTMLDetailsElement>} */ ({ radar: $('radarDetails'), wave: $('waveDetails'), event: $('eventDetails'),
+      conning: $('conningDetails'), targets: $('targetDetails'), navigation: $('navigationDetails'), digital: $('digitalDetails'), raw: $('rawDetails'),
+      data: $('dataDetails'), stream: $('streamDetails') });
+    const panels = /** @type {Record<string, HTMLElement>} */ ({ map: $('mapPanel'), text: $('edpanel'), tools: dock, ...tools }), ids = Object.keys(tools);
+    const popovers = /** @type {HTMLDetailsElement[]} */ ([]);
+    // The menus open over the page: one at a time, closed by a click elsewhere.
+    function addPopover(d) {
+      popovers.push(d);
+      d.addEventListener('toggle', () => { if (d.open) for (const o of popovers) if (o !== d) o.open = false; });
+    }
+    ['layoutMenu', 'viewOptions', 'speakerOptions', 'advancedOptions', 'seekLegend', 'soundBox'].map($).filter(Boolean).forEach(addPopover);
+    const narrow = matchMedia('(max-width:900px)');
+    let state = preferences(ids), before = /** @type {any} */ (null);
     // Blurring the typing box finishes a cue. Pure layout clicks must not
     // split a sentence or disturb a native text selection. Keep normal tab order.
     const writing = () => document.activeElement === compose || document.activeElement?.matches?.('#edlist .tx');
-    for (const el of [$('resetLayout'), ...buttons, radar.querySelector('summary'), ...popovers.map(d => d.querySelector('summary')),
-      ...dock.querySelectorAll('.tool > summary, .dock-actions button')]) {
-      el?.addEventListener('pointerdown', e => { if (e.button === 0 && writing()) e.preventDefault(); });
-    }
+    const calm = el => el.addEventListener('pointerdown', e => { if (e.button === 0 && writing()) e.preventDefault(); });
+    for (const el of [$('resetLayout'), undo, ...menu.querySelectorAll('button'), ...popovers.map(d => d.querySelector('summary')),
+      ...ids.map(id => tools[id].querySelector('summary')).filter(Boolean)]) if (el) calm(el);
+    const notices = $('layoutNotice');
     let timer;
     function notice(key) {
       clearTimeout(timer);
@@ -51,189 +72,353 @@ const VDRLayout = (() => {
       try { localStorage.setItem(KEY, JSON.stringify(state)); }
       catch { notice('noStore'); }
     }
+    const label = (node, key, ...names) => { for (const name of names) { node.setAttribute('data-i18n-' + name, key); node.setAttribute(name, VDRI18n.t(key)); } };
+    const spread = (node, box) => { for (const side of SIDES) node.style[side] = box ? `calc(${box[side][0]}% + ${box[side][1]}px)` : ''; };
 
-    // Use the actual available space, even when warnings or translations wrap.
-    // Resizing the window clamps the visual position, never the saved proportion.
-    function splitter(key, box, limits, vertical = () => true) {
-      const bar = $(key);
-      const size = () => vertical() ? box.clientWidth : box.clientHeight;
-      let drag;
-      function fit() {
-        const length = size();
-        if (!length) return;
-        const [min, max] = limits(length);
-        const percent = clamp(key === 'traySplit' && state[key] === defaults[key] ? trayDefault(length) : state[key], min, max);
-        box.style.setProperty('--' + key, percent + '%');
-        if (key === 'traySplit') dock.style.setProperty('--tool-height', Math.round(length * (1 - percent / 100)) + 'px');
-        bar.setAttribute('aria-orientation', vertical() ? 'vertical' : 'horizontal');
-        bar.setAttribute('aria-valuemin', min);
-        bar.setAttribute('aria-valuemax', max);
-        bar.setAttribute('aria-valuenow', Math.round(percent));
-      }
-      const set = n => {
-        state[key] = clamp(n, ...limits(size()));
-        fit();
+    // ---- What is where ----
+    const base = (/** @type {string} */ name) => name === MINE ? state.mine : VDRAreas.BUILT[name];
+    const tree = () => state.trees[state.name] || base(state.name);
+    const owns = (/** @type {string} */ id) => VDRAreas.leaves(tree()).includes(id);
+    const locked = () => state.lock && !narrow.matches;
+    /** A tool without an area is a tab. The recording may have nothing for a tool: it is then hidden. */
+    const tabbed = (/** @type {string} */ id) => !tools[id].hidden && !owns(id);
+    const tabs = () => ids.filter(tabbed);
+    const live = (/** @type {string} */ id) => id === 'tools' ? tabs().length > 0 : !tools[id]?.hidden;
+    /** The enlarged panel. Only the transcript stays beside it, so typing goes on. */
+    const full = () => !narrow.matches && state.full && live(state.full) ? state.full : '';
+    /** The tabs: the icon, name and count of each tool's heading. */
+    const tabButtons = /** @type {Record<string, HTMLButtonElement>} */ ({});
+    for (const id of ids) {
+      const tab = document.createElement('button'), heading = tools[id].querySelector('summary');
+      const copy = () => {
+        tab.innerHTML = heading.innerHTML;
+        for (const el of tab.querySelectorAll('[id]')) el.removeAttribute('id');
       };
-      const coordinate = e => vertical() ? e.clientX : e.clientY;
+      tab.type = 'button'; tab.dataset.tab = id; tab.setAttribute('aria-controls', tools[id].id);
+      tab.onclick = () => choose(id, state.active !== id);
+      heading.tabIndex = -1;                               // of an area: a title, not a control
+      copy(); calm(tab); dock.append(tabButtons[id] = tab);
+      new MutationObserver(() => { copy(); if (!dock.hidden && tabbed(id)) fitTabs(); }).observe(heading, { childList: true, characterData: true, subtree: true });
+    }
+    let strip = 41, recent = '';                           // height of the row of tabs, measured; the tab last open
+    let placed = VDRAreas.place('text', () => true, GAP);
+    function locate() {
+      const large = full(), open = tabs().includes(state.active);
+      let now = tree();
+      if (large && !owns(large)) {                         // opened from an alert, in a layout without tabs
+        const other = VDRAreas.leaves(now).find(id => id !== VDRAreas.FIXED);
+        now = other ? VDRAreas.put(now, other, large) : VDRAreas.halve(now, VDRAreas.FIXED, 'row', large);
+      }
+      placed = VDRAreas.place(now, id => large ? id === large || id === VDRAreas.FIXED : live(id), GAP, open ? {} : { tools: strip });
+      // A row of tabs that cannot shrink to its own height always has one open.
+      const at = placed.areas.find(a => a.id === 'tools');
+      if (at && !at.still && !open) state.active = tabs().includes(recent) ? recent : tabs()[0];
+      recent = state.active || recent;
+    }
+
+    /** Which tools are open; a toggle that differs from this came from the user. */
+    const want = /** @type {Record<string, boolean>} */ ({});
+    function paint() {
+      locate();
+      const spots = placed.areas.map(a => a.id), docked = spots.includes('tools');
+      for (const id of ids) {
+        const tool = tools[id], own = spots.includes(id), tab = docked && !own && !tool.hidden && state.active === id;
+        want[id] = own || tab;
+        if (tool.open !== want[id]) tool.open = want[id];
+        tool.classList.toggle('tabbed', tab);
+        tabButtons[id].hidden = !tabbed(id);
+        tabButtons[id].setAttribute('aria-expanded', String(tab));
+      }
+      for (const id of ['map', 'text', 'tools']) panels[id].hidden = !spots.includes(id);
+      work.classList.toggle('stacked', narrow.matches); work.classList.toggle('locked', locked());
+      board.hidden = narrow.matches;
+      position();
+      if (docked) {
+        fitTabs();
+        const height = tabsBottom();
+        if (height !== strip) { strip = height; locate(); position(); }
+      }
+    }
+    function tabsBottom() {
+      const last = Math.max(...tabs().map(id => tabButtons[id].offsetTop + tabButtons[id].offsetHeight));
+      return Number.isFinite(last) && last > 0 ? last + 6 : strip;    // 4 px padding and the two borders
+    }
+    /** The transcript keeps its place while its width or height changes: the line being played, else the first in view. */
+    const lines = $('edlist');
+    function position() {
+      const rows = lines.children, top = lines.getBoundingClientRect().top, at = row => row.getBoundingClientRect().top - lines.getBoundingClientRect().top;
+      let first = 0, last = rows.length;                   // rows are in order down the list
+      while (first < last) { const mid = (first + last) >> 1; if (rows[mid].getBoundingClientRect().bottom <= top) first = mid + 1; else last = mid; }
+      let row = rows[first];
+      for (let i = first; i < rows.length && at(rows[i]) < lines.clientHeight; i++) if (rows[i].getAttribute('aria-current') === 'true') { row = rows[i]; break; }
+      const before = row && lines.clientHeight ? at(row) : null;
+      place();
+      if (before !== null && lines.clientHeight) {
+        const move = at(row) - Math.max(Math.min(before, lines.clientHeight - row.offsetHeight), Math.min(before, 0));
+        if (Math.abs(move) >= 1) lines.scrollTop += move;
+      }
+    }
+    /** Areas, dividers and buttons at their places; all of it that a drag changes. */
+    function place() {
+      const boxes = new Map(placed.areas.map(a => [a.id, a]));
+      for (const [id, el] of Object.entries(panels)) {
+        const tab = el.classList.contains('tabbed'), at = boxes.get(tab ? 'tools' : id), under = at && tab;
+        spread(el, !at || narrow.matches ? null : under ? { ...at.box, top: [at.box.top[0], at.box.top[1] + strip], height: [at.box.height[0], at.box.height[1] - strip] } : at.box);
+        el.style.order = narrow.matches && at ? String(placed.areas.indexOf(at)) : '';
+      }
+      placed.bars.forEach((spot, i) => {
+        const bar = areaDivider(i);
+        bar.hidden = false; spread(bar, spot.box); describe(bar, spot);
+      });
+      dividers.slice(placed.bars.length).forEach(bar => { bar.hidden = true; });
+      paintButtons();
+    }
+
+    // ---- Dividers between areas ----
+    const dividers = /** @type {HTMLElement[]} */ ([]);
+    /** The room the two areas share, in pixels. */
+    const room = spot => (spot.row ? work.clientWidth : work.clientHeight) * spot.room[0] / 100 + spot.room[1];
+    /** The least room of a part of the layout, in pixels. @returns {number} */
+    function least(node, row) {
+      if (typeof node === 'string') return (LEAST[node] || LEAST.any)[row ? 0 : 1];
+      const kids = node.kids.map(kid => least(kid, row));
+      return (node.dir === 'row') === row ? kids.reduce((a, b) => a + b, GAP * (kids.length - 1)) : Math.max(...kids);
+    }
+    function limits(spot) {
+      const { kids } = VDRAreas.nodeAt(tree(), spot.path), [a, b] = [spot.a, spot.b].map(i => least(kids[i], spot.row)), whole = Math.max(1, room(spot));
+      const min = Math.max(spot.limits[0], Math.ceil(a * 100 / whole)), max = Math.min(spot.limits[1], Math.floor(100 - b * 100 / whole));
+      return min <= max ? [min, max] : Array(2).fill(Math.round(a * 100 / (a + b)));
+    }
+    function describe(bar, spot) {
+      const [min, max] = limits(spot);
+      for (const [name, value] of Object.entries({ orientation: spot.row ? 'vertical' : 'horizontal', valuemin: min, valuemax: max, valuenow: Math.round(spot.value) })) {
+        bar.setAttribute('aria-' + name, value);
+      }
+      bar.tabIndex = locked() ? -1 : 0;
+      if (locked()) bar.setAttribute('aria-disabled', 'true'); else bar.removeAttribute('aria-disabled');
+    }
+    const setTree = next => { state.trees[state.name] = next; };
+    function areaDivider(i) {
+      if (dividers[i]) return dividers[i];
+      const bar = document.createElement('div'), spot = () => placed.bars[i];
+      bar.className = 'splitter';
+      bar.setAttribute('role', 'separator');
+      label(bar, 'layout.areaSplit', 'aria-label'); label(bar, 'layout.resizeHelp', 'title');
+      let drag;
+      const coordinate = e => spot().row ? e.clientX : e.clientY;
+      const set = percent => {
+        const { path, a, b } = spot(), [min, max] = limits(spot());
+        setTree(VDRAreas.resize(tree(), path, a, b, clamp(percent, min, max)));
+        locate(); position();
+      };
+      const settle = () => { arrange(); save(); };
+      /** The size the layout comes with; halves where the user has divided it differently. */
+      const standard = () => {
+        const { path, a, b } = spot(), first = base(state.name);
+        return VDRAreas.alike(first, tree()) ? VDRAreas.portion(VDRAreas.nodeAt(first, path), a, b) : 50;
+      };
       bar.onpointerdown = e => {
-        if (e.button !== 0 || !e.isPrimary) return;
+        if (e.button !== 0 || !e.isPrimary || locked()) return;
         if (!writing()) bar.focus({ preventScroll: true });
         bar.setPointerCapture(e.pointerId);
-        drag = { id: e.pointerId, start: coordinate(e), value: +bar.getAttribute('aria-valuenow'), saved: state[key] };
+        drag = { id: e.pointerId, start: coordinate(e), value: spot().value, saved: tree() };
         bar.classList.add('dragging');
         e.preventDefault();
       };
       bar.onpointermove = e => {
-        if (drag?.id === e.pointerId && size()) set(drag.value + (coordinate(e) - drag.start) * 100 / size());
+        if (drag?.id === e.pointerId && room(spot())) set(drag.value + (coordinate(e) - drag.start) * 100 / room(spot()));
       };
       bar.onlostpointercapture = e => {
         if (drag?.id !== e.pointerId) return;
         bar.classList.remove('dragging');
-        if (state[key] !== drag.saved) save();
+        if (tree() !== drag.saved) settle();
         drag = null;
       };
       bar.onpointercancel = e => {
-        if (drag?.id === e.pointerId) { state[key] = drag.saved; fit(); }
+        if (drag?.id === e.pointerId) { setTree(drag.saved); locate(); position(); }
       };
-      bar.ondblclick = () => { set(defaults[key]); save(); };
+      bar.ondblclick = () => { if (!locked()) { set(standard()); settle(); } };
       bar.onkeydown = e => {
-        if (e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return;
-        const [min, max] = limits(size()), step = e.shiftKey ? 10 : 2;
-        const delta = vertical() ? { ArrowLeft: -step, ArrowRight: step } : { ArrowUp: -step, ArrowDown: step };
-        const actions = { Home: min, End: max, Enter: defaults[key] };
-        const value = Object.hasOwn(delta, e.key) ? +bar.getAttribute('aria-valuenow') + delta[e.key] : actions[e.key];
+        if (e.altKey || e.ctrlKey || e.metaKey || e.isComposing || locked()) return;
+        const [min, max] = limits(spot()), step = e.shiftKey ? 10 : 2;
+        const delta = spot().row ? { ArrowLeft: -step, ArrowRight: step } : { ArrowUp: -step, ArrowDown: step };
+        const actions = { Home: min, End: max, Enter: standard() };
+        const value = Object.hasOwn(delta, e.key) ? spot().value + delta[e.key] : actions[e.key];
         if (!Number.isFinite(value)) return;
-        e.preventDefault(); set(value); save();
+        e.preventDefault(); set(value); settle();
       };
-      return fit;
+      board.append(bar);
+      return dividers[i] = bar;
     }
-    // A tool takes 44% of the left column, but on a short window no more than leaves the map
-    // about 300 px (title, tab row and gaps take 96 px), and never less than 180 px.
-    function trayDefault(height) {
-      const tool = clamp(height - 396, 180, Math.max(180, height * 0.44));
-      return 100 - tool * 100 / height;
+
+    // ---- The two buttons of an area: its menu, and larger or back ----
+    const icon = path => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${path}"/></svg>`;
+    const GROW = icon('M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5'), SHRINK = icon('M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5');
+    const DOTS = icon('M5 11v2M12 11v2M19 11v2');
+    const TITLES = { map: 'layout.map', radar: 'ui.radarTitle', text: 'review.title' };
+    const buttons = /** @type {{ id: string, menu: HTMLDetailsElement, grow: HTMLButtonElement }[]} */ ([]);
+    /** An enlarged panel, or the layout again. @param {string} id */
+    function enlarge(id) { state.full = full() === id ? '' : id; arrange(); save(); }
+    function paintButtons() {
+      const spots = narrow.matches ? [] : placed.areas, large = full();
+      spots.forEach((area, i) => {
+        const at = buttons[i] ||= areaButtons(), on = large === area.id, key = on ? 'layout.shrink' : 'layout.enlarge';
+        const { left, top, width } = area.box;
+        if (at.id !== area.id) { at.id = area.id; at.menu.open = false; at.menu.dataset.area = at.grow.dataset.area = area.id; }
+        at.menu.hidden = !!large;
+        at.grow.hidden = area.still || (spots.length < 2 && !on);
+        if (at.grow.dataset.i18nTitle !== key) {
+          at.grow.innerHTML = on ? SHRINK : GROW; label(at.grow, key, 'aria-label', 'title');
+          at.grow.setAttribute('aria-pressed', String(on));
+        }
+        [at.grow, at.menu].forEach((el, n) => {
+          el.style.left = `calc(${left[0] + width[0]}% + ${left[1] + width[1] - (n || large ? 34 : 64)}px)`; el.style.top = `calc(${top[0]}% + ${top[1] + 5}px)`;
+        });
+      });
+      buttons.slice(spots.length).forEach(at => { at.menu.open = false; at.menu.hidden = at.grow.hidden = true; });
     }
-    const radarColumns = () => nav.clientWidth >= 540 || window.innerWidth > 1000;
-    const fitters = [
-      splitter('workSplit', work, w => [Math.min(48, Math.ceil(38000 / w)), Math.max(48, 100 - Math.ceil(48000 / w))]),
-      splitter('traySplit', nav, h => [Math.min(56, Math.ceil(25500 / h)), Math.max(56, 100 - Math.ceil(15000 / h))], () => false),
-      splitter('radarSplit', $('mapRow'), n => {
-        const bound = Math.min(46, Math.ceil((radarColumns() ? 24000 : 14000) / n));
-        return [bound, 100 - bound];
-      }, radarColumns),
-      splitter('pairSplit', dock, w => {
-        const bound = Math.min(50, Math.ceil(22000 / w));
-        return [bound, 100 - bound];
-      }),
-    ];
-    // When a language's tab names do not fit on one row, the tabs drop their icons instead of wrapping.
-    // Tool tabs and the expand/pin/close buttons stay on one row where they can: first without icons, then with the
-    // tab names shortened (full name in the tooltip, the open tool never shortened); only if that is still too
-    // narrow do they wrap (#78).
+    function areaButtons() {
+      const grow = document.createElement('button'), box = document.createElement('details'), heading = document.createElement('summary'), list = document.createElement('div');
+      const at = { id: '', menu: box, grow };
+      grow.type = 'button'; grow.className = 'area-full'; calm(grow);
+      grow.onclick = () => enlarge(at.id);
+      box.className = 'area-menu'; heading.innerHTML = DOTS; label(heading, 'layout.areaMenu', 'aria-label', 'title'); calm(heading);
+      list.className = 'layout-pop';
+      box.append(heading, list); board.append(grow, box); addPopover(box);
+      box.addEventListener('toggle', () => { if (box.open) fillMenu(at, list); else list.textContent = ''; });
+      return at;
+    }
+    /** Against the window, under its button: an area may be smaller than its menu. */
+    function placeMenu(box, list) {
+      const at = box.getBoundingClientRect(), page = document.documentElement;
+      list.style.left = clamp(at.right - list.offsetWidth, 6, page.clientWidth - list.offsetWidth - 6) + 'px';
+      list.style.top = Math.max(6, Math.min(at.bottom + 4, page.clientHeight - list.offsetHeight - 6)) + 'px';
+    }
+    /** What an area keeps when a panel is put beside or under it, in percent; 0 when it has no room for two. @param {any} area @param {'row' | 'col'} dir */
+    function share(area, dir) {
+      const row = dir === 'row', [percent, pixels] = area.box[row ? 'width' : 'height'];
+      const whole = (row ? work.clientWidth : work.clientHeight) * percent / 100 + pixels - GAP, own = least(area.id, row) * 100 / whole, other = least('', row) * 100 / whole;
+      return own + other > 100 ? 0 : clamp(50, own, 100 - other);
+    }
+    /** What an area can show or become. @param {'row' | 'col'} [side] the panel for the new half is being chosen */
+    function fillMenu(at, list, side) {
+      const id = at.id, area = placed.areas.find(a => a.id === id), used = VDRAreas.leaves(tree()), there = VDRAreas.PANELS.filter(p => live(p) || p === 'tools');
+      const free = there.filter(p => !used.includes(p)), held = list.contains(document.activeElement);
+      const button = (key, act, on) => {
+        const made = document.createElement('button');
+        made.type = 'button'; made.dataset.i18n = key; made.textContent = VDRI18n.t(key); calm(made);
+        if (on !== undefined) made.setAttribute('aria-pressed', String(on));
+        made.onclick = act;
+        return made;
+      };
+      const group = (key, ...kids) => { const made = document.createElement('div'); made.setAttribute('role', 'group'); label(made, key, 'aria-label'); made.append(...kids); return made; };
+      const change = next => {
+        const inside = list.contains(document.activeElement);
+        at.menu.open = false;
+        remember(); setTree(next); arrange(); save();
+        if (inside) at.menu.querySelector('summary').focus({ preventScroll: true });
+      };
+      const title = p => TITLES[p] || 'layout.' + p;
+      list.textContent = '';
+      if (side) list.append(group(side === 'row' ? 'layout.splitRow' : 'layout.splitCol', ...free.map(p => button(title(p), () => change(VDRAreas.halve(tree(), id, side, p, share(area, side)))))));
+      else {
+        // The transcript can move to another area but not leave the screen.
+        list.append(group('layout.areaPick', ...(id === VDRAreas.FIXED ? there.filter(p => used.includes(p)) : there)
+          .map(p => button(title(p), () => p === id ? at.menu.open = false : change(VDRAreas.put(tree(), id, p)), p === id))));
+        if (!state.lock) {
+          const parts = !free.length || used.length >= VDRAreas.MAX ? [] : /** @type {const} */ (['row', 'col']).map(dir => {
+            const made = button(dir === 'row' ? 'layout.splitRow' : 'layout.splitCol', () => fillMenu(at, list, dir));
+            made.disabled = !share(area, dir);
+            return made;
+          });
+          if (id !== VDRAreas.FIXED) parts.push(button('layout.removeArea', () => change(VDRAreas.remove(tree(), id))));
+          if (parts.length) list.append(group('layout.areaMenu', ...parts));
+        }
+      }
+      if (held) /** @type {HTMLElement} */ (list.querySelector('button')).focus({ preventScroll: true });
+      placeMenu(at.menu, list);
+    }
+    // Double-clicking the title of an area enlarges it, and back.
+    for (const [id, heading] of [['map', $('mapTitle').parentElement], ['text', panels.text.querySelector('.edtitle')], ...ids.map(id => [id, tools[id].querySelector('summary')])]) {
+      heading.addEventListener('dblclick', e => { if (!narrow.matches && !e.target.closest('button,input,select,label,details:not(.tool)')) enlarge(id); });
+    }
+    for (const id of ids) tabButtons[id].addEventListener('dblclick', () => { if (!narrow.matches) { state.active = id; enlarge('tools'); } });
+
+    /** The chosen layout on the page: at start, after a choice, and when the window becomes narrow or stops being so. */
+    function arrange() {
+      paint();
+      for (const b of $('layoutNames').children) { b.setAttribute('aria-pressed', String(b.dataset.layout === state.name)); b.disabled = b.dataset.layout === MINE && !state.mine; }
+      $('layoutLock').setAttribute('aria-pressed', String(state.lock));
+      undo.hidden = !before;
+      onArrange(tools.radar.open ? tools.radar.clientWidth : 0);
+    }
+    /** Keep the arrangement as it is now, for one step back. */
+    function remember() { before = structuredClone(state); }
+    undo.onclick = () => { state = { ...before, composer: state.composer }; before = null; arrange(); save(); };
+    /** Only one layout is kept as "my layout"; ask before another takes its place. */
+    const replaces = next => !state.mine || JSON.stringify(state.mine) === JSON.stringify(next) || confirm(VDRI18n.t('layout.replaceMine'));
+    function keep(next, lock) {
+      if (!replaces(next)) return false;
+      remember();
+      delete state.trees[MINE];
+      Object.assign(state, { name: MINE, mine: next, lock, full: '' });
+      arrange(); save();
+      return true;
+    }
+    const shut = () => { menu.open = false; };
+    for (const b of $('layoutNames').children) b.onclick = () => { shut(); before = null; Object.assign(state, { name: b.dataset.layout, full: '' }); arrange(); save(); };
+    $('layoutSave').onclick = () => { shut(); if (keep(tree(), state.lock)) notice('saved'); };
+    $('layoutLock').onclick = () => { shut(); state.lock = !state.lock; arrange(); save(); };
+    $('layoutExport').onclick = () => { shut(); VDRViewUtil.download('vdr-layout.json', new Blob([VDRAreas.write(tree(), state.lock)], { type: 'application/json' })); };
+    const file = $('layoutFile');
+    $('layoutImport').onclick = () => { shut(); file.click(); };
+    file.onchange = async () => {
+      const chosen = file.files[0], got = chosen && chosen.size < 1e5 ? VDRAreas.read(await chosen.text().catch(() => '')) : null;
+      file.value = '';
+      if (!chosen) return;
+      if (!got) notice('badFile'); else if (keep(got.tree, got.lock)) notice('imported');
+    };
+
+    // ---- Tools ----
+    /** Open or close a tool: the one open tab, or enlarged where the layout has no tabs. A tool with an area is always open. */
+    function choose(id, open) {
+      if (state.full && !(open ? state.full === id || (state.full === 'tools' && tabbed(id)) : state.full !== id && state.full !== 'tools')) state.full = '';
+      if (!owns(id)) {
+        if (!owns('tools')) state.full = open ? id : '';
+        else if (open) state.active = id;
+        else if (state.active === id) state.active = '';
+      }
+      arrange(); save();
+    }
+    for (const [id, d] of Object.entries(tools)) {
+      d.addEventListener('toggle', () => { if (!d.hidden && d.open !== want[id]) choose(id, d.open); });
+      d.querySelector('summary').addEventListener('click', e => e.preventDefault());
+    }
+    // Tool tabs stay on one row where they can: first without icons, then with the tab names shortened (full name in the
+    // tooltip, the open tool never shortened); only if that is still too narrow do they wrap (#78).
     function fitTabs() {
-      const summaries = [...dock.querySelectorAll(':scope > .tool:not([hidden]) > summary')], tabs = [...summaries, $('dockActions')];
-      const tools = summaries.map(s => /** @type {HTMLDetailsElement} */ (s.parentElement));
-      const rows = () => new Set(tabs.map(el => el.offsetTop)).size, over = () => dock.scrollWidth > dock.clientWidth + 1;
+      const all = tabs().map(id => tabButtons[id]), open = t => t.getAttribute('aria-expanded') === 'true';
+      if (!all.length) return;
+      const rows = () => new Set(all.map(el => el.offsetTop)).size, over = () => dock.scrollWidth > dock.clientWidth + 1;
       dock.classList.remove('compact-tabs', 'tight-tabs');
-      for (const t of tools) t.style.flexShrink = '';
+      for (const t of all) t.style.flexShrink = '';
       if (rows() > 1) dock.classList.add('compact-tabs');
       if (rows() > 1) {
         // Only names longer than about five characters give up room, each by how much longer it is, so short names
         // stay whole; if that is not enough every name may give, and if even that is not enough the tabs wrap.
         dock.classList.add('tight-tabs');
-        for (const t of tools) t.style.flexShrink = '0';
-        const keep = 5 * parseFloat(getComputedStyle(summaries[0]).fontSize);
-        for (const t of tools) { const w = t.offsetWidth; t.style.flexShrink = t.open || w <= keep ? '0' : String((w - keep) / w); }
-        if (over()) for (const t of tools) t.style.flexShrink = t.open ? '0' : '';
-        if (over()) { dock.classList.remove('tight-tabs'); for (const t of tools) t.style.flexShrink = ''; }
+        for (const t of all) t.style.flexShrink = '0';
+        const keep = 5 * parseFloat(getComputedStyle(all[0]).fontSize);
+        for (const t of all) { const w = t.offsetWidth; t.style.flexShrink = open(t) || w <= keep ? '0' : String((w - keep) / w); }
+        if (over()) for (const t of all) t.style.flexShrink = open(t) ? '0' : '';
+        if (over()) { dock.classList.remove('tight-tabs'); for (const t of all) t.style.flexShrink = ''; }
       }
-      for (const s of summaries) {
+      for (const s of all) {
         const name = /** @type {HTMLElement} */ (s.querySelector('[data-i18n]'));
         if (name.scrollWidth > name.clientWidth + 1) s.title = name.textContent; else s.removeAttribute('title');
       }
     }
-    // 「放大」 lets an open tool take the map's place until pressed again or every tool closes.
-    const expand = $('dockExpand');
-    function fitExpanded() {
-      const on = nav.classList.contains('tools-expanded');
-      expand.setAttribute('aria-pressed', String(on));
-      if (!on) return;
-      const tabs = Math.max(...[...dock.querySelectorAll(':scope > .tool:not([hidden]) > summary'), $('dockActions')]
-        .map(el => el.offsetTop + el.offsetHeight));
-      // Measured from the pane's bottom edge, not the dock's own height, so it cannot feed back.
-      const room = nav.getBoundingClientRect().bottom - dock.getBoundingClientRect().top - tabs - 8;
-      dock.style.setProperty('--tool-height', Math.max(180, Math.floor(room)) + 'px');
-    }
-    expand.onclick = () => { nav.classList.toggle('tools-expanded'); fit(); };
-    const fit = () => { fitters.forEach(fn => fn()); fitTabs(); fitExpanded(); };
 
-    function view(mode) {
-      state.view = work.dataset.view = mode;
-      nav.hidden = mode === 'editor';
-      $('edpanel').hidden = mode === 'chart';
-      buttons.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.view === mode)));
-      fit();
-      onViewChange();
-    }
-    buttons.forEach(b => { b.onclick = () => { view(b.dataset.view); save(); }; });
-
-    // One pinned instrument can stay next to a second, temporary selection.
-    // The same details nodes remain mounted, including search, filters and scroll positions.
-    // Pin and close sit at the end of the tab row. Close acts on the latest choice, then on the pinned tool.
-    const pin = $('dockPin'), close = $('dockClose');
-    const current = () => tools.find(d => d.open && d.id === state.active) || tools.find(d => d.open && d.id === state.pinned);
-    function paintTools() {
-      let count = 0;
-      for (const d of tools) {
-        const fixed = d.id === state.pinned;
-        d.open = !d.hidden && (fixed || d.id === state.active);
-        d.classList.toggle('pinned', fixed);
-        if (d.open) count++;
-      }
-      pin.setAttribute('aria-pressed', String(tools.some(d => d.open && d.id === state.pinned)));
-      dock.classList.toggle('paired', count === 2);
-      if (!count) nav.classList.remove('tools-expanded');
-      fit();
-    }
-    function select(d, open) {
-      if (open) {
-        if (state.view === 'editor') view('both');
-        if (state.pinned !== d.id) state.active = d.id;
-      } else {
-        if (state.pinned === d.id) state.pinned = '';
-        if (state.active === d.id) state.active = '';
-      }
-      paintTools(); save();
-    }
-    for (const d of tools) {
-      d.addEventListener('toggle', () => {
-        if (!d.hidden && d.open !== (d.id === state.active || d.id === state.pinned)) select(d, d.open);
-      });
-    }
-    close.onclick = () => {
-      const d = current();
-      if (!d) return;
-      select(d, false);
-      if (!writing()) d.querySelector('summary').focus({ preventScroll: true });
-    };
-    // Pinning keeps the open tool when another is chosen. Unpinning a pair keeps the latest choice.
-    pin.onclick = () => {
-      const fixed = tools.find(d => d.open && d.id === state.pinned);
-      if (fixed) {
-        if (!tools.some(d => d.open && d.id === state.active)) state.active = fixed.id;
-        state.pinned = '';
-      } else {
-        const d = current();
-        if (!d) return;
-        state.pinned = d.id;
-        state.active = '';
-      }
-      paintTools(); save();
-    };
-    // The transcript options and the timeline legend open over the page: one at a time, closed by a click elsewhere.
-    for (const d of popovers) {
-      d.addEventListener('toggle', () => { if (d.open) for (const o of popovers) if (o !== d) o.open = false; });
-    }
     // In a narrow or short window the playback bar scrolls, so a list placed inside it would lengthen the bar and be cut off.
     // The legend and the sound settings are placed against the window instead, under their buttons.
     const legend = $('seekLegend'), sound = $('soundBox');
@@ -250,15 +435,11 @@ const VDRLayout = (() => {
     // Its state is written on the button, which can grow and move to the next line of the bar.
     if (sound) new ResizeObserver(placeLegend).observe(sound);
     window.addEventListener('resize', placeLegend);
+    window.addEventListener('resize', () => { for (const at of buttons) at.menu.open = false; });
     document.addEventListener('scroll', placeLegend, true);
     document.addEventListener('pointerdown', e => {
-      for (const d of popovers) if (d.open && !d.contains(e.target)) d.open = false;
+      for (const d of popovers) if (d.open && !d.contains(/** @type {Node} */ (e.target))) d.open = false;
     }, true);
-    for (const [node, key] of [[radar, 'radar']]) {
-      node.addEventListener('toggle', () => {
-        if (!node.hidden && state[key] !== node.open) { state[key] = node.open; save(); }
-      });
-    }
     // Native textarea resizing changes the inline height, not the draft.
     new MutationObserver(() => {
       const height = clamp(parseFloat(compose.style.height) || 0, 0, 160);
@@ -266,29 +447,28 @@ const VDRLayout = (() => {
     }).observe(compose, { attributes: true, attributeFilter: ['style'] });
 
     function restore() {
-      radar.open = state.radar && !radar.hidden;
       for (const d of popovers) d.open = false;
       compose.style.height = state.composer ? state.composer + 'px' : '';
-      paintTools(); view(state.view);
+      arrange();
     }
+    // The chosen layout as it comes, or as it was saved. The others keep their changes.
     $('resetLayout').onclick = () => {
-      Object.assign(state, defaults);
+      const { name, mine, trees: { [state.name]: changed, ...trees } } = state;
+      if (changed) remember(); else before = null;
+      state = { ...usual(), name, mine, trees };
       for (const id of ['edcompact', 'editmode']) {
         if ($(id).resetDefault) $(id).resetDefault();
         else if ($(id).checked) { $(id).checked = false; $(id).onchange(); }
       }
       for (const d of /** @type {NodeListOf<HTMLDetailsElement>} */ (document.querySelectorAll('.edfoot details, #about'))) d.open = false;
       restore();
-      try { localStorage.removeItem(KEY); notice('restored'); } catch { notice('noStore'); }
+      notice('restored');
+      try { if (JSON.stringify(state) === JSON.stringify(usual())) localStorage.removeItem(KEY); else save(); } catch { notice('noStore'); }
     };
     restore();
-    const radarButton = radar.querySelector('summary');
-    new ResizeObserver(() => {
-      if (!radar.open && radarButton.offsetWidth) $('mapRow').style.setProperty('--radar-button', radarButton.offsetWidth + 'px');
-    }).observe(radarButton);
-    // The map title: the word the view switch uses ("Tracks") when the full title would be cut, and only the icon
-    // when even that would be; the full title is the tooltip and is still read out (#78). Measured against the
-    // title bar, whose width does not depend on the title.
+    // The map title: the short word ("Tracks") when the full title would be cut, and only the icon when even that would
+    // be; the full title is the tooltip and is still read out (#78). Measured against the title bar, whose width does
+    // not depend on the title.
     const mapTitle = $('mapTitle');
     function fitMapTitle() {
       const cut = () => mapTitle.scrollWidth > mapTitle.clientWidth + 1;
@@ -297,21 +477,22 @@ const VDRLayout = (() => {
       if (cut()) mapTitle.classList.add('tiny');
     }
     new ResizeObserver(fitMapTitle).observe(mapTitle.parentElement);
-    new MutationObserver(() => { fitTabs(); fitMapTitle(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
-    const sizes = new ResizeObserver(fit);
-    for (const el of [work, nav, $('mapRow'), dock]) sizes.observe(el);
-    // Opening or closing a tool changes which tab may be shortened.
-    for (const d of dock.querySelectorAll(':scope > .tool')) d.addEventListener('toggle', fitTabs);
+    new MutationObserver(() => { paint(); fitMapTitle(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
+    new ResizeObserver(paint).observe(work);
+    narrow.addEventListener('change', arrange);
+    // A tool is hidden while the recording has nothing for it.
+    const news = new MutationObserver(arrange);
+    for (const id of ids) news.observe(tools[id], { attributes: true, attributeFilter: ['hidden'] });
     const media = new ResizeObserver(entries => {
       if (entries.some(e => e.contentRect.width > 0)) redraw();
     });
     for (const el of [$('edwaves'), $('edwaves').closest('.tool-scroll'), $('edstrip')]) media.observe(el);
-    return { reveal(id) {
-      const d = $(id);
-      select(d, true);
-      d.querySelector('summary').focus({ preventScroll: true });
-      if (matchMedia('(max-width:1000px), (max-height:600px)').matches) d.scrollIntoView({ block: 'nearest' });
-    } };
+    return { reveal(elementId) {
+      const d = $(elementId), id = ids.find(k => tools[k] === d);
+      if (id && (!d.open || (full() && full() !== id && !(full() === 'tools' && tabbed(id))))) choose(id, true);
+      (id && tabbed(id) && !dock.hidden ? tabButtons[id] : d.querySelector('summary')).focus({ preventScroll: true });
+      if (narrow.matches) d.scrollIntoView({ block: 'nearest' });
+    }, /** Out of an enlarged area, so that the transcript is on screen. */ back() { if (state.full) { state.full = ''; arrange(); save(); } } };
   }
   return { init };
 })();

@@ -101,6 +101,8 @@ module.exports=async function workbench({app,html,epoch,series,digest,stamp,now,
   Object.assign(au,{currentTime:0,paused:true,readyState:4,playbackRate:1,volume:1,
     load(){if(this.src)setImmediate(()=>this.fire('loadedmetadata'))},
     async play(){this.paused=false;this.fire('playing')},pause(){this.paused=true}});
+  // Where the panels stand is browser layout, which this shell does not have.
+  VDRLayout.init=()=>({reveal(){},back(){}});
   vm.runInThisContext(app.slice(app.indexOf('// VDR 核聽工具主程式')),{filename:'main.js'});
   const files=[],pngs=[],n=4;
   function attach({file,path}){

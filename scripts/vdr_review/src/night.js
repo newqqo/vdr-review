@@ -90,8 +90,7 @@
 :root{color-scheme:dark}
 #cv,#seekmap,.wave-canvas,.plot-legend i{filter:invert(.92) hue-rotate(180deg)}
 #cv{background:transparent;border-color:#c3ccd1}
-.leaflet-tile-pane{filter:brightness(.6)}.leaflet-overlay-pane canvas{filter:brightness(1.45)}
-#viewMode button[aria-pressed=true]{background:#d7f6ee;color:#132f43}`;
+.leaflet-tile-pane{filter:brightness(.6)}.leaflet-overlay-pane canvas{filter:brightness(1.45)}`;
 
   let on = false;
   const day = /** @type {Map<HTMLStyleElement, string>} */ (new Map());

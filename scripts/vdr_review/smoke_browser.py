@@ -234,11 +234,11 @@ def check_privacy_controls(browser, html: Path, folder: Path, out: Path) -> dict
     overlays = page.locator(".leaflet-control-layers-overlays").inner_text()
     assert "海圖：助導航設施（點）" in overlays and "海圖：等深線（線）" in overlays, overlays
     # More layers can be added after loading, from the navigation section.
-    page.locator("#navigationDetails > summary").click()
+    page.locator("#toolDock [data-tab=navigation]").click()
     page.locator("#fchartAdd").set_input_files(str(more))
     page.wait_for_function("document.getElementById('chartaddsum').textContent.includes('航道')")
     assert "海圖：航道（區）" in page.locator(".leaflet-control-layers-overlays").inner_text()
-    page.locator("#navigationDetails > summary").click()
+    page.locator("#toolDock [data-tab=navigation]").click()
     page.locator("#edcompose").fill("SYNTHETIC kept in the browser copy")
     page.locator("#edcompose").press("Enter")
     page.locator("#changeSource").click()
@@ -648,7 +648,7 @@ def run(html: Path, executable: str, out: Path) -> dict:
         assert page.locator("#fdir").is_disabled()
         # After loading, the start pane gives way; the vessel-track pane stays visible by design.
         assert page.locator("#loadpane").is_hidden()
-        assert page.locator("#navigationPane").is_visible()
+        assert page.locator("#mapPanel").is_visible()
         assert "2026-10-23" in page.locator("#sessioninfo").inner_text()
         page.wait_for_function("document.getElementById('au').duration > 59")
         # G.726 channels group three inputs each (A1 = MIC 1-3, C1 = VHF 1-3); the radar image is placed by the time the VDR stored it.
@@ -661,7 +661,7 @@ def run(html: Path, executable: str, out: Path) -> dict:
         for tool in ("wave", "event", "conning"):
             assert not page.locator(f"#{tool}Details").evaluate("e=>e.open")
         assert page.locator("#radarDetails").evaluate("e=>e.open"), "#48: the screens start open"
-        page.locator("#waveDetails > summary").click()
+        page.locator("#toolDock [data-tab=wave]").click()
         wave = page.locator(".wave-label").first
         assert wave.locator(".wave-place").inner_text().startswith("MIC 1 Synthetic console") and "A1（MIC 1–3）" in wave.inner_text(), wave.inner_text()
         # Without navigation data the ship-state strip still shows its fields, with no values.
@@ -738,11 +738,11 @@ def run(html: Path, executable: str, out: Path) -> dict:
                     assert len(clip) > 44 and clip[44:] == wav[44 + a * 2:44 + a * 2 + len(clip) - 44]
         result["original_and_enhanced_receipts"] = True
         # Changing extras must mark the same project dirty.
-        page.locator("#navigationDetails > summary").click()  # event notes live in this section
+        page.locator("#toolDock [data-tab=navigation]").click()  # event notes live in this section
         page.locator("#events").fill("17:00:30 SYNTHETIC event")
         page.wait_for_timeout(6200)  # transient saved message expires
         assert "尚未儲存" in page.locator("#edsave").inner_text()
-        page.locator("#navigationDetails > summary").click()
+        page.locator("#toolDock [data-tab=navigation]").click()
         page.screenshot(path=str(out / "02_review.png"), full_page=True)
         # Wrong-source import is refused before modifying the current text.
         main["recording_id"] = "f" * 64
@@ -789,7 +789,7 @@ def run(html: Path, executable: str, out: Path) -> dict:
         page.wait_for_function("document.querySelectorAll('#radarGrid img:not([hidden])').length === 2")
         # JCY-1900 settings name the inputs and sensors; RPM and PRC are conning rows, the door and AIS text are events.
         assert "MIC 1 Centre console；MIC 2 未啟用" in page.locator("#ch option").first.get_attribute("title"), page.locator("#ch option").first.get_attribute("title")
-        page.locator("#conningDetails > summary").click()
+        page.locator("#toolDock [data-tab=conning]").click()
         page.wait_for_function("document.getElementById('conningList').innerText.includes('109.9 rpm')", timeout=30000)
         conning = page.locator("#conningList").inner_text()
         assert "主機轉速" in conning and "推進指令" in conning and "轉速 110.3 rpm" in conning, conning
@@ -798,7 +798,7 @@ def run(html: Path, executable: str, out: Path) -> dict:
         ship = page.locator("#shipNow").inner_text()
         assert "HDG 123.4°" in ship and "主機轉速 109.9 rpm" in ship and "作動中警報 1" in ship, ship
         # Switch from conning to the event sequence. Alerts, doors, AIS text, by time; types can be filtered.
-        page.locator("#eventDetails > summary").click()
+        page.locator("#toolDock [data-tab=event]").click()
         assert page.locator("#eventDetails").evaluate("n => n.open")
         events = page.locator("#eventList").inner_text()
         assert "021_Hold_hatch" in events and "AIS:external DGNSS in use" in events and "文字訊息" in events and "SYNTHETIC alarm" in events, events
@@ -813,7 +813,7 @@ def run(html: Path, executable: str, out: Path) -> dict:
         page.locator("#eventList input[data-g='door']").uncheck()
         assert "021_Hold_hatch" not in page.locator("#eventList").inner_text()
         page.locator("#eventList input[data-g='door']").check()
-        page.locator("#eventDetails > summary").click()
+        page.locator("#toolDock [data-tab=event]").click()
         assert not page.locator("#eventDetails").evaluate("n => n.open")
         page.locator("#shipNow .alerts").click()
         assert page.locator("#eventDetails").evaluate("n => n.open")
@@ -827,7 +827,7 @@ def run(html: Path, executable: str, out: Path) -> dict:
         assert "雷達／ECDIS 畫面（2 個來源）" in streams and "雷達 1（X 波段）（D1・Xband.1）1 張" in streams and "ECDIS 2（D4・ECDIS.2）1 張" in streams, streams
         page.locator("#radarDetails").screenshot(path=str(out / "03_jrc_screens.png"))
         result["jrc_screens"] = 2
-        page.locator("#eventDetails > summary").click()
+        page.locator("#toolDock [data-tab=event]").click()
         page.locator("#edcompose").fill("SYNTHETIC AAC")
         page.locator("#edcompose").press("Enter")
         # The typed sentence joins the event sequence; the CSV export follows the current filter.

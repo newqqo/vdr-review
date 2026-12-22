@@ -160,7 +160,8 @@ def test_primary_map_composer_and_save_are_visible_without_modes_or_consent():
     assert not {"showAux", "tileConsent", "tips", "tipsok"}.intersection(markup.nodes)
     assert "body:not(.auxiliary)" not in source
     assert "#edtool.off{display:none}" in source
-    assert "@media (max-width:1000px)" in source and "grid-template-columns:1fr" in source
+    # A narrow window puts the areas one after another, the transcript first.
+    assert "@media (max-width:900px)" in source and ".workbench>#edpanel{order:-1!important}" in source
 
 
 def test_newer_file_selection_wins_while_first_handle_is_still_reading():
@@ -298,23 +299,25 @@ def test_unchanged_case_skips_repeated_cache_writes_but_retries_after_failure():
     assert result == {"initial": 1, "writes": 3, "failed": True, "ok": True, "cached": "updated", "alerts": []}
 
 
-def test_collapsed_waveform_tool_lives_under_map_not_above_subtitle_list():
+def test_every_panel_is_placed_by_the_layout_and_none_above_the_subtitle_list():
     source = Path(SRC, "app.html").read_text(encoding="utf-8")
     markup = WorkbenchMarkup()
     markup.feed(source)
     wave = markup.nodes["waveDetails"]
     assert wave["tag"] == "details" and "open" not in wave["attrs"]
-    assert wave["parent"][1]["id"] == "toolDock"
-    assert markup.nodes["toolDock"]["parent"][1]["id"] == "navigationPane"
-    for identity in ("event", "conning", "digital", "raw", "navigation", "data", "stream"):
-        tool = markup.nodes[identity + "Details"]
-        assert tool["tag"] == "details" and "open" not in tool["attrs"]
-        assert tool["parent"][1]["id"] == "toolDock"
-    assert "open" not in markup.nodes["radarDetails"]["attrs"]
-    assert markup.nodes["radarDetails"]["parent"][1]["id"] == "mapRow"
+    # The panels are children of the workbench and stay there: layout.js only gives them a place.
+    panels = ["mapPanel", "toolDock", "edpanel"] + [name + "Details" for name in
+              ("radar", "wave", "event", "conning", "target", "digital", "raw", "navigation", "data", "stream")]
+    for identity in panels:
+        assert markup.nodes[identity]["parent"][1]["id"] == "workbench", identity
+    for identity in panels[3:]:
+        assert markup.nodes[identity]["tag"] == "details" and "open" not in markup.nodes[identity]["attrs"]
+    layout = Path(SRC, "layout.js").read_text(encoding="utf-8")
+    for move in ("moveBefore", "insertBefore", "replaceChildren", "before(", "after("):
+        assert move not in layout, "moving a panel rebuilds it and interrupts typing"
     assert "edpanel" not in wave["ancestor_ids"]
     for identity in ["edwaves", "edwaveRows", "edwave", "edwaveScale", "vhfseg"]:
-        assert "navigationPane" in markup.nodes[identity]["ancestor_ids"]
+        assert "workbench" in markup.nodes[identity]["ancestor_ids"]
         assert markup.nodes[identity]["details"] == ["waveDetails"]
         assert "edhead" not in markup.nodes[identity]["ancestor_classes"]
     # Keep the map first, then the on-demand four/six-channel waveform slot.
@@ -367,8 +370,9 @@ def test_subtitle_list_fills_the_panel_between_header_and_composer_footer():
         blocks = re.findall(r"(?<![\w>.#-])" + re.escape(selector) + r"\s*\{([^{}]*)\}", source)
         return [dict(part.strip().split(":", 1) for part in block.split(";") if ":" in part) for block in blocks]
 
-    panel = next(rule for rule in rules("#edpanel") if rule.get("display") == "flex")
+    panel = {**rules("#edpanel,.mapcell")[0], **rules("#edpanel")[0]}
     assert panel["flex-direction"] == "column"
+    assert panel["display"] == "flex" and panel["min-height"] == "0" and panel["min-width"] == "0"
     assert panel.get("overflow") != "hidden"
     header = rules("#edpanel>.edhead")[0]
     assert header["flex"] == "0 1 auto" and header["overflow"] == "auto"
@@ -382,34 +386,39 @@ def test_subtitle_list_fills_the_panel_between_header_and_composer_footer():
     # No fixed offset should bury the composer on a laptop.
     assert rules(".reviewing main")[0]["height"] == "100dvh"
     desk = rules(".workbench")[0]
-    assert desk["display"] == "grid" and desk["flex"] == "1 1 0"
-    assert desk["grid-template-rows"] == "minmax(0,1fr)"
-    assert "var(--workSplit" in desk["grid-template-columns"]
-    assert panel["min-height"] == "0" and panel["min-width"] == "0"
+    assert desk["position"] == "relative" and desk["flex"] == "1 1 0"
+    every = rules(".workbench>*")[0]
+    assert every["position"] == "absolute" and every["min-height"] == "0" and every["min-width"] == "0"
+    assert not rules(".workbench")[1:] or all("grid" not in rule.get("display", "") for rule in rules(".workbench"))
     assert rules("#edpanel>*")[0]["flex"] == "none"
-    fill, stacked, short = rules("#edpanel>#edlist")
+    fill, short, stacked = rules("#edpanel>#edlist")
     assert fill["flex"] == "1 0 140px" and int(fill["min-height"].removesuffix("px")) >= 140
-    assert stacked["flex"] == "none" and stacked["height"] == "clamp(360px,55vh,640px)"
-    assert short["height"] == "360px"
+    assert stacked["flex"] == "none" and stacked["height"] == "clamp(300px,45dvh,640px)"
+    assert short["flex-basis"] == "80px" and short["min-height"] == "80px"
     assert rules("#edpanel")[-1]["max-height"] == "none"
     assert ".reviewing main{height:auto}" in source
-    assert source.index("#edpanel>#edlist{flex:1 0 140px") < source.index("@media (max-width:1000px)") < source.index("@media(max-height:600px)")
+    assert source.index("#edpanel>#edlist{flex:1 0 140px") < source.index("@media (min-width:901px) and (max-height:600px)") < source.rindex("@media (max-width:900px)")
 
 
 def test_workspace_separators_are_keyboard_operable_and_outside_case_data():
     source = Path(SRC, "app.html").read_text(encoding="utf-8")
     markup = WorkbenchMarkup()
     markup.feed(source)
-    for name in ("workSplit", "traySplit", "radarSplit", "pairSplit"):
-        attrs = markup.nodes[name]["attrs"]
-        assert attrs["role"] == "separator" and attrs["tabindex"] == "0"
-        assert attrs["aria-orientation"] in ("horizontal", "vertical")
-        assert attrs["aria-label"] and attrs["data-i18n-aria-label"] == "layout." + name
-        assert all(target in markup.nodes for target in attrs["aria-controls"].split())
+    assert markup.nodes["areaTools"]["parent"][1]["id"] == "workbench"
     assert markup.nodes["resetLayout"]["tag"] == "button"
     assert markup.nodes["resetLayout"]["details"] == []
     layout = Path(SRC, "layout.js").read_text(encoding="utf-8")
+    # Every divider is made by one function: a separator with a name, a value and keys, out of the tab order when locked.
+    divider = layout[layout.index("function describe("):layout.index("// ---- The two buttons of an area")]
+    assert "setAttribute('role', 'separator')" in divider and "label(bar, 'layout.areaSplit', 'aria-label')" in divider
+    for part in ("orientation:", "valuemin:", "valuemax:", "valuenow:", "bar.tabIndex = locked() ? -1 : 0", "'aria-disabled'"):
+        assert part in divider, part
+    for key in ("ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "Enter"):
+        assert key in divider, key
     assert "'vdrreview:layout'" in layout and "localStorage.removeItem(KEY)" in layout
+    # The layouts' names, the lock and the file are buttons in one menu; nothing of it reaches the case.
+    for identity in ("layoutSave", "layoutLock", "layoutExport", "layoutImport"):
+        assert markup.nodes[identity]["tag"] == "button" and markup.nodes[identity]["details"] == ["layoutMenu"]
     for name in ("editor.js", "project.js", "report.js", "stream.js"):
         assert "vdrreview:layout" not in Path(SRC, name).read_text(encoding="utf-8")
 

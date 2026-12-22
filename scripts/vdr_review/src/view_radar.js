@@ -14,7 +14,7 @@ function create(deps) {
   // ---- 雷達畫面（FURUNO）：顯示播放位置當下或之前最近的一張；圖播放到才讀，最近用過的留著 ----
   // 與航行資料一樣用校正後時間選圖；畫面上的數值是雷達當時的顯示，不是本工具計算。
   const radarUnits = [], radarBlobs = new Map(), radarDialog = $('radarDialog'), radarClock = $('radarClock');
-  let radarOpen = null;
+  let radarOpen = null, arrange = (/** @type {number} */ _width) => {};
   // Before a source's first screen: when it arrives and a button to go there, not only "no image" (#75).
   // The screens are sorted by the chosen clock, so the first one is the next one.
   const firstScreen = (u, ms) => { const first = u.frames[0]; return first && first[radarClock.value] > ms ? first[radarClock.value] : null; };
@@ -161,7 +161,7 @@ function create(deps) {
     for (const u of radarUnits) {
       // A hidden thumbnail should neither prefetch the next record nor retain
       // an in-flight decode that can overwrite the frame after a later seek.
-      if (radarOpen !== u && ($('navigationPane').hidden || !$('radarDetails').open || u.img.parentElement.hidden)) {
+      if (radarOpen !== u && (!$('radarDetails').open || u.img.parentElement.hidden)) {
         if (u.shown !== undefined) { clearRadar(u); cancelStaleScreens(u); u.shown = undefined; u.error = null; }
         continue;
       }
@@ -291,11 +291,11 @@ function create(deps) {
     $('radarDetails').hidden = false;
     $('radarCount').textContent = String(radarUnits.length);
     $('radarCount').title = tr('radar.sourceCount', { count: radarUnits.length });
-    // 幾個畫面時可只看一個。超過兩個畫面或大螢幕時預設看第一個，其餘預設全部（#78）。
+    // 幾個畫面時可只看一個。雷達區夠寬時預設全部並排，較窄時看第一個；使用者選過之後照他選的（#78、#160）。
     if (radarUnits.length > 1) {
       // While all are shown, clicking a screen shows only it; after that each click adds or removes one (one always stays).
       const every = () => new Set(radarUnits.keys());
-      let shown = radarUnits.length > 2 || matchMedia('(min-width:1500px)').matches ? new Set([0]) : every();
+      let shown = new Set([0]), chosen = false;
       const keys = /** @type {any[]} */ ([...radarUnits.keys(), 'all']), all = () => shown.size === radarUnits.length;
       const render = () => { radarUnits.forEach((u, j) => { grid.children[j].hidden = !shown.has(j); }); html('radarTabs', tabs); };
       const choose = (k) => {
@@ -308,25 +308,17 @@ function create(deps) {
       const tabs = () => keys.map((k) => '<button type="button" data-k="' + k + '" aria-pressed="' + (k === 'all' ? all() : !all() && shown.has(k)) + '"'
         + (k === 'all' ? '' : ' title="' + esc(tr('radar.pickHint')) + '"') + '>'
         + esc(k === 'all' ? tr('radar.all') : screenLabel(radarUnits[k].frames.find((f) => !f.placeholder) || radarUnits[k].frames[0])) + '</button>').join('');
-      $('radarTabs').onclick = (e) => { const b = e.target.closest('[data-k]'); if (b) { choose(b.dataset.k === 'all' ? 'all' : +b.dataset.k); radarTick(tNow()); } };
+      $('radarTabs').onclick = (e) => { const b = e.target.closest('[data-k]'); if (b) { chosen = true; choose(b.dataset.k === 'all' ? 'all' : +b.dataset.k); radarTick(tNow()); } };
       $('radarTabs').hidden = false; render();
+      arrange = (width) => { if (!chosen && width) { shown = width >= 320 * radarUnits.length ? every() : new Set([0]); render(); } };
     }
   }
   $('radarDetails').ontoggle = () => radarTick(tNow());
-  // Hiding the map for a while lets the screens fill the left column; it only applies while the screens are open.
-  $('mapCollapse').onclick = () => {
-    const button = $('mapCollapse'), label = button.querySelector('span'), on = !$('mapRow').classList.contains('map-collapsed');
-    $('mapRow').classList.toggle('map-collapsed', on);
-    button.setAttribute('aria-pressed', String(on));
-    label.dataset.i18n = on ? 'radar.showMap' : 'radar.hideMap';
-    label.textContent = VDRI18n.t(label.dataset.i18n);
-    radarTick(tNow());
-  };
   function refreshLanguage() {
     for (const u of radarUnits) u.img.title = tr('radar.enlarge');
     if (radarUnits.length) $('radarCount').title = tr('radar.sourceCount', { count: radarUnits.length });
   }
-  return { tick: radarTick, setClock: setRadarClock, clock: radarClock, units: radarUnits, refreshLanguage };
+  return { tick: radarTick, arrange: (/** @type {number} */ width) => arrange(width), setClock: setRadarClock, clock: radarClock, units: radarUnits, refreshLanguage };
 }
 /** Lines no wider than `width`, broken at spaces where there are any. */
 function wrapText(text, width, measure) {

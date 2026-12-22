@@ -282,12 +282,12 @@ def run_transcript_layout(browser, html: Path, fixture: Path, out: Path) -> dict
                  client_height=selected["client_height"], visible_height=selected["visible_height"],
                  visible_rows=selected["fully_visible_rows"])
         page.set_viewport_size({"width": 1366, "height": 768})
-        page.locator("#waveDetails > summary").click()
+        page.locator("#toolDock [data-tab=wave]").click()
         assert not page.locator("#edwaves").is_visible()
         page.locator("#edlist").evaluate("e=>e.scrollIntoView({block:'center'})")
         result["collapsed"] = transcript_space(page)
         validate_transcript_space(result["collapsed"])
-        page.locator("#waveDetails > summary").click()
+        page.locator("#toolDock [data-tab=wave]").click()
         wait_waves(page, 4)
         result["track_switches"] = [label_click(page, channel, playing=False)
                                     for channel in ("A2", "A3", "C1", "A1")]
@@ -309,7 +309,7 @@ def run_transcript_layout(browser, html: Path, fixture: Path, out: Path) -> dict
         # overlapping hit-test in the stacked layout where the page does scroll.
         assert page.evaluate("document.documentElement.scrollHeight <= innerHeight + 1")
         assert page.evaluate("document.querySelector('#map').getBoundingClientRect().top > document.querySelector('#playbackBar').getBoundingClientRect().bottom")
-        page.set_viewport_size({"width": 1000, "height": 900})
+        page.set_viewport_size({"width": 900, "height": 900})
         result["map_stacking"] = map_stacking_check(page)
         # Exercise actual player controls while map controls intersect its bar.
         page.locator("#map").evaluate("e=>scrollTo(0,scrollY+e.getBoundingClientRect().top+10)")
@@ -602,7 +602,7 @@ def validate_layout(value: dict, *, narrow: bool) -> None:
         assert rect["width"] > 100 and rect["height"] > 10
         assert rect["x"] >= -1 and rect["x"] + rect["width"] <= width + 2, value
     if narrow:
-        upper, lower = (right, left) if width <= 600 else (left, right)
+        upper, lower = right, left  # the transcript comes first
         assert lower["y"] >= upper["y"] + upper["height"] - 2, value
         assert len(set(value.get("step_rows", []))) <= 1, value
     else:
@@ -616,7 +616,7 @@ def layout(page) -> dict:
         return {x:r.x,y:r.y,width:r.width,height:r.height}};
       return {viewport:innerWidth,document_width:document.documentElement.scrollWidth,
         step_rows:[...document.querySelectorAll('[data-j]')].map(b=>Math.round(b.getBoundingClientRect().top)),
-        navigation:box('#navigationPane'),editor:box('#edpanel'),
+        navigation:box('#mapPanel'),editor:box('#edpanel'),
         composer:box('#edcomposer'),map:box('#map')};
     }""")
 

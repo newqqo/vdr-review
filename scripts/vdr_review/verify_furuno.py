@@ -176,11 +176,11 @@ def verify_radar_visibility(page, t0: int) -> dict:
     seek(page, t0 + 20000)
     page.wait_for_function("document.querySelector('#radarState_radar0_0').textContent.includes('24.250')")
     single = grid.evaluate_all("images => images.map(img => +img.dataset.calls)")
-    page.locator("#radarDetails > summary").click()
+    page.locator(".area-full[data-area=map]").click()  # the enlarged map covers the screens
     seek(page, t0 + 54000)
     collapsed = grid.evaluate_all("images => images.map(img => +img.dataset.calls)")
     grid.evaluate_all("images => images.forEach(img => { delete img.decode; delete img.dataset.calls; })")
-    page.locator("#radarDetails > summary").click()
+    page.locator(".area-full[data-area=map]").click()
     page.wait_for_function("document.querySelector('#radarState_radar0_0').textContent.includes('09.250')")
     page.locator("#radarTabs [data-k='all']").click()
     page.wait_for_function("document.querySelector('#radarState_radar1_1').textContent.includes('23:59:12')")
@@ -202,9 +202,11 @@ def verify_corrected_window(page, t0: int) -> dict:
         page.wait_for_function("!__vdrReview.player.seeking")
         return round(page.evaluate("__vdrReview.W0 + __vdrReview.player.currentTime * 1000") - t0)
 
-    page.locator("#digitalDetails > summary").click()
-    page.locator("#dockPin").click()
-    page.locator("#rawDetails > summary").click()
+    # Two panels at once: the inputs in the area of the screens, the raw sentences as a tab.
+    page.locator(".area-menu[data-area=radar] > summary").click()
+    page.locator(".area-menu[data-area=radar] [data-i18n='layout.digital']").click()
+    page.locator("#toolDock [data-tab=raw]").click()
+    assert page.locator("#digitalDetails .tool-window").is_visible() and page.locator("#rawDetails .tool-window").is_visible()
     seek(page, t0 + 65000)
     assert page.locator("#digitalNow button").count() == 2
     assert page.locator("#rawBody button.etime").count() > 0
@@ -220,6 +222,8 @@ def verify_corrected_window(page, t0: int) -> dict:
     dated = bool(re.search(r"\d{4}-\d\d-\d\d 23:59:", page.locator("#rawBody").inner_text()))
     page.locator("#tcbtn").click()
     page.locator("#tcclr").click()
+    page.locator("#layoutUndo").click()
+    assert page.locator("#radarDetails").is_visible()
     return {"outside_buttons": buttons, "raw_outside_buttons": raw_buttons, "dated_raw": dated,
             "cross_day_position_ms": rejected, "next_day_position_ms": accepted}
 
@@ -351,10 +355,10 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         assert "Synthetic fire zone 2" in now_rows[1] and "\tClosed\t" in now_rows[1] and now_buttons == [1, 0, 1], (now_rows, now_buttons)
         assert "Synthetic bilge" in now_rows[2] and "\tAlarm\t" in now_rows[2], now_rows
         result["digital_rows"] = len(rows)
-        page.locator("#navigationPane").screenshot(path=str(out / "synthetic-radar-digital.png"))
+        page.locator("#workbench").screenshot(path=str(out / "synthetic-radar-digital.png"))
         # Conning data follows playback: 20 s in, manual steering and half ahead answered; 50 s in, autopilot and full ahead.
         # The two telegraphs (two sources, as on twin-screw ships) get a row each.
-        page.locator("#conningDetails > summary").click()
+        page.locator("#toolDock [data-tab=conning]").click()
         seek(page, t0 + 20000)
         page.wait_for_function("document.querySelector('#conningList').innerText.includes('手動')", timeout=30000)
         rows_at_20 = dict(zip(page.locator("#conningList > div.k").all_inner_texts(), page.locator("#conningList > div:not(.k)").all_inner_texts()))
@@ -381,7 +385,7 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         page.locator("#rawDetails .tool-window").screenshot(path=str(out / "synthetic-raw.png"))
         result["raw_sources"] = 5
         assert page.locator("#conningDetails").is_visible(), "conning panel hidden"
-        page.locator("#conningDetails > summary").click()
+        page.locator("#toolDock [data-tab=conning]").click()
         assert rows_at_20 == {"舵角": "右 5.0°", "舵令": "右 4.0°（駕駛台）", "操舵模式": "手動",
                               "俥鐘（d5）": "指令 —／回應 停俥・備俥（S/B）（駕駛台）",
                               "俥鐘（d9・主機 1）": "指令 海上全速前進（機側）／回應 半速前進・海上航行（F/A）（駕駛台）",
@@ -434,18 +438,18 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         english = page.locator("#streamList").inner_text()
         assert "LAN sensor 5" in english and "Listed only, not decoded" in english and "Digital inputs (3 active" in english, english[:300]
         assert page.locator("#radarCap_radar0_0").inner_text().startswith("Radar 1") and "received by the VDR" in page.locator("#radarState_radar0_0").text_content()
-        page.locator("#digitalDetails > summary").click()
+        page.locator("#toolDock [data-tab=digital]").click()
         assert "3 digital inputs have records" in page.locator("#digitalList").inner_text()
         assert page.locator("#digitalList tr.cur").count() == 1, "highlight kept after a language switch"
         assert "State at the playback position" in page.locator("#digitalList").inner_text()
-        page.locator("#conningDetails > summary").click()
+        page.locator("#toolDock [data-tab=conning]").click()
         conning_en = page.locator("#conningList").inner_text()
-        page.locator("#rawDetails > summary").click()
+        page.locator("#toolDock [data-tab=raw]").click()
         # Still at the telegraph change clicked above (44.6 s): the answer-back already reads full ahead, steering still manual.
-        assert "Raw sentences" in page.locator("#rawDetails > summary").inner_text() and "Sentence (as received)" in page.locator("#rawList").inner_text()
+        assert "Raw sentences" in page.locator("#toolDock [data-tab=raw]").inner_text() and "Sentence (as received)" in page.locator("#rawList").inner_text()
         assert "Rudder angle" in conning_en and "Manual" in conning_en and "answer Full ahead, Full away (F/A) (bridge)" in conning_en, conning_en
-        page.locator("#eventDetails > summary").click()
-        assert "Events" in page.locator("#eventDetails > summary").inner_text() and "Manual → Autopilot (heading)" in page.locator("#eventList").inner_text()
+        page.locator("#toolDock [data-tab=event]").click()
+        assert "Events" in page.locator("#toolDock [data-tab=event]").inner_text() and "Manual → Autopilot (heading)" in page.locator("#eventList").inner_text()
         assert page.locator("#eventList tr.cur").count() == 1, "event highlight kept after a language switch"
         page.locator("#uiLanguage").select_option("zh-TW")
         visibility = result["radar_visibility"] = verify_radar_visibility(page, t0)

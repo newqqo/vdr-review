@@ -424,6 +424,8 @@ list.addEventListener('pointerdown',e=>{if(e.target===list)followPaused=true;});
 list.addEventListener('keydown',e=>{if(e.target===list&&/^(PageUp|PageDown|Home|End|ArrowUp|ArrowDown)$/.test(e.key)&&!e.altKey)followPaused=true;});
 list.addEventListener('scroll',queueBackToPlay,{passive:true});
 window.addEventListener('resize',queueBackToPlay);
+// The rows wrap anew in a list of another size: stay with playback.
+if(typeof ResizeObserver==='function')new ResizeObserver(()=>{if(followPaused)queueBackToPlay();else followTo(au.currentTime||0);}).observe(list);
 $('edfollow').addEventListener('change',()=>followTo(au.currentTime||0));
 $('edBackToPlay').addEventListener('click',()=>{followPaused=false;const c=followCue(au.currentTime||0),r=c&&renderedRows.get(c.id)?.row;
  if(r)scrollCueRow(r,true);updBackToPlay();});
@@ -590,7 +592,7 @@ function playFromCue(c){finishCompose();select(c.id);playUntil=null;boundedCueId
  try{Promise.resolve(au.play()).catch(error=>flash(()=>ui('playback.error',{message:errorText(error)})));}catch(error){flash(()=>ui('playback.error',{message:errorText(error)}));}}
 function togglePlay(){if(au.paused){au.play()}else{au.pause()}}
 // Esc first closes an open menu, panel or help sheet; only then does it pause or resume.
-const OPEN_PANELS='details.popover[open],#seekLegend[open],#soundBox[open],#about[open],#keyboardHelp[open],#transcriptionFlow[open],#deliveryOptions[open]';
+const OPEN_PANELS='details.popover[open],#layoutMenu[open],.area-menu[open],#seekLegend[open],#soundBox[open],#about[open],#keyboardHelp[open],#transcriptionFlow[open],#deliveryOptions[open]';
 function closeOpenPanels(){const focus=document.activeElement;let closed=false;
  for(const d of document.querySelectorAll?.(OPEN_PANELS)||[]){if(d.open!==true)continue;if(d.contains?.(focus))d.querySelector('summary')?.focus();d.open=false;closed=true;}
  const tc=$('tcpanel');if(tc?.hidden===false){if(tc.contains?.(focus))$('tcbtn')?.focus();$('tcbtn')?.click();closed=true;}
@@ -1191,7 +1193,6 @@ function composerTarget(){const c=composeCue();if(c)return c;
  return lastComposed&&lastComposed.ch===sel.value?find(lastComposed.id)||null:null;}
 function toLastComposed(){if(composeEntry)finishCompose();const c=composerTarget();if(!c)return;
  select(c.id,true);renderedRows.get(c.id)?.row.querySelector('.tx')?.focus({preventScroll:true});}
-function focusComposer(){if($('edpanel')?.hidden)document.querySelector('#viewMode [data-view="both"]')?.click();compose.focus();}
 au.addEventListener('seeking',finishComposeOnSeek);
 au.addEventListener('seeked',e=>{finishComposeOnSeek(e);playbackRows();if(!(e&&(e.reason==='buffer'||e.repeat)))followTo(au.currentTime||0);drawStrip();drawWave();renderComposer()});window.addEventListener('resize',()=>{drawStrip();drawWave();});
 document.addEventListener('keydown',e=>{
@@ -1215,7 +1216,7 @@ document.addEventListener('keydown',e=>{
  if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();nudge(e.key==='ArrowLeft'?-3:3)}
  // The previous or next event: a jump like a click on the timeline, so a line being typed is recorded first.
  else if(e.key==='PageUp'||e.key==='PageDown'){e.preventDefault();const t=ctx.eventStep?.(au.currentTime||0,e.key==='PageUp'?-1:1);if(t!=null)au.currentTime=t}
- else if(shortcut==='n'){e.preventDefault();focusComposer()}
+ else if(shortcut==='n'){e.preventDefault();compose.focus()}
  else if(shortcut==='u'){e.preventDefault();ctx.toggleMute?.()}
  else if(shortcut==='j'||shortcut==='k'){e.preventDefault();ctx.stepChannel?.(shortcut==='j'?-1:1)}
  else if(rateKey){e.preventDefault();stepRate(rateKey)}

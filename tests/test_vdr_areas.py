@@ -1,0 +1,80 @@
+"""How a layout is divided into areas, and what a layout file may hold; the cases are in areas_cases.cjs."""
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+NODE = shutil.which("node")
+CASES = Path(__file__).with_name("areas_cases.cjs")
+SRC = Path(__file__).resolve().parents[1] / "scripts" / "vdr_review" / "src"
+pytestmark = pytest.mark.skipif(not NODE, reason="node is not installed")
+
+
+def case(name):
+    out = subprocess.run([NODE, str(CASES), name], check=True, capture_output=True, text=True, encoding="utf-8")
+    return json.loads(out.stdout)
+
+
+def filled(cover):
+    """No area outside the workbench or over another; only the 12 px gaps are left."""
+    return cover["outside"] == 0 and cover["more"] == 0 and cover["filled"] > 0.94
+
+
+def test_built_in_layouts_have_the_transcript_and_fill_the_workbench():
+    r = case("built")
+    assert r["names"] == ["typing", "screens"] and r["max"] == 8 and len(set(r["panels"])) == 13
+    for layout in r["each"]:
+        assert "text" in layout["leaves"] and layout["checked"] and filled(layout["cover"]), layout
+    # Every panel and layout has a place in the page: a name in the menus and an element.
+    html, layout = ((SRC / name).read_text(encoding="utf-8") for name in ("app.html", "layout.js"))
+    for name in r["names"]:
+        assert f'data-layout="{name}"' in html
+    for panel in r["panels"]:
+        assert re.search(r"\b" + panel + r": (\$\('|dock)", layout), panel
+
+
+def test_areas_share_the_room_and_a_missing_panel_leaves_none():
+    r = case("place")
+    assert r["simple"] == {"areas": {"map": [0, 0, 500, 612], "text": [512, 0, 500, 612]}, "still": [],
+                           "bars": [{"box": [500, 0, 12, 612], "row": True, "value": 50, "limits": [8, 92], "path": [], "a": 0, "b": 1}]}
+    assert list(r["all"]["areas"]) == ["map", "radar", "tools", "text"] and len(r["all"]["bars"]) == 3
+    # Without radar pictures the map takes the whole row, and that divider goes with them.
+    assert r["noRadar"]["areas"]["map"][2] == r["noRadar"]["areas"]["tools"][2] == 480 and len(r["noRadar"]["bars"]) == 2
+    assert r["onlyText"] == {"areas": {"text": [0, 0, 1012, 612]}, "bars": [], "still": []} and r["none"]["areas"] == {}
+    # Closed tabs are one row high; the areas above get the rest, and that divider goes.
+    assert r["still"]["areas"]["tools"] == [0, 571, 480, 41] and r["still"]["areas"]["map"][3] == 559
+    assert r["still"]["still"] == ["tools"] and len(r["still"]["bars"]) == 2
+    assert all(filled(cover) for cover in r["covers"])
+    assert r["beside"]["tools"] == [0, 0, 300, 612] and r["alone"] == {"tools": [0, 0, 1012, 612]}
+
+
+def test_changes_keep_the_transcript_and_never_the_original():
+    r = case("change")
+    assert r["swap"] == ["radar", "map", "tools", "text"] and r["swapText"] == ["text", "radar", "tools", "map"]
+    assert r["other"] == ["event", "radar", "tools", "text"] and r["textStays"]
+    assert r["split"] == ["map", "wave", "radar", "tools", "text"] and r["half"] == {"dir": "col", "sizes": [50, 50], "kids": ["map", "wave"]}
+    assert r["share"] == [70, 30] and r["twice"] and r["textKept"] and r["last"] == "text" and r["pair"] == "text"
+    assert r["removed"]["kids"][0]["kids"][0] == {"dir": "row", "sizes": [54, 46], "kids": ["wave", "radar"]}
+    assert r["alike"] == [True, False] and r["most"] == 8 and filled(r["fullCover"]) and r["kept"]
+
+
+def test_a_divider_moves_only_its_two_neighbours():
+    r = case("resize")
+    assert r["sizes"] == [37.5, 12.5, 50] and r["portion"] == 75
+    assert r["deep"] == [25, 75] and r["rest"] == [56, 44]
+    assert r["bars"] == [[40, [16, 84]], [37.5, [10, 90]]]
+
+
+def test_a_layout_file_comes_back_and_anything_else_is_refused():
+    r = case("file")
+    written = json.loads(r["text"])
+    assert set(written) == {"type", "version", "lock", "tree"} and written["type"] == "vdr-review-layout"
+    assert r["back"] == {"tree": written["tree"], "lock": True} and r["bom"] and r["unlocked"] is False
+    assert r["bad"] == [None] * 14 and r["other"] == [None] * 4
+    # Only what a layout is made of is read, and no area is smaller than its least share.
+    assert r["extra"] == {"dir": "row", "sizes": [7.41, 92.59], "kids": ["map", "text"]}

@@ -43,7 +43,7 @@ def capture(browser, html: Path, folder: Path, out: Path) -> dict:
         nearest = page.eval_on_selector("#other", "s => s.options[1]?.value")
         assert nearest, "the sample has AIS targets near the own ship"
         page.eval_on_selector("#other", "(s, v) => { s.value = v; s.dispatchEvent(new Event('change', {bubbles: true})); }", nearest)
-        page.locator("#waveDetails > summary").click()
+        page.locator("#toolDock [data-tab=wave]").click()
         wait_waves(page, 2)
         for _ in range(3):
             page.locator(".leaflet-control-zoom-out").click()
