@@ -410,7 +410,7 @@ def small_fixes(page, browser, html: Path, folder: Path) -> dict:
 def wording(page) -> dict:
     """Jump help and messages, About parts, timeline legend and name, target and text sizes."""
     go, status = page.locator("#go"), page.locator("#playstatus")
-    assert go.get_attribute("placeholder") == "YYYY-MM-DD hh:mm:ss" and "2026-01-01 00:10:00" in go.get_attribute("title")
+    assert go.get_attribute("placeholder") == "hh:mm:ss" and "2026-01-01 00:10:00" in go.get_attribute("title")
     go.fill("tomorrow")
     page.locator("#gobtn").click()
     unreadable = go.evaluate("e=>[e.validity.customError,e.validationMessage]")
@@ -595,13 +595,37 @@ LAPTOP_JS = """() => {
   const tabs = [...dock.querySelectorAll(':scope > button:not([hidden])')];
   const title = document.querySelector('#mapTitle'), waves = [...document.querySelectorAll('#edwaves .wave-canvas')];
   const short = [...document.querySelectorAll('#radarGrid .rs-short')].filter(s => s.checkVisibility());
+  const cut = e => e.scrollWidth > e.clientWidth + 1, clock = document.querySelector('#tcbtn'), go = document.querySelector('#go');
   return {tabRows: new Set(tabs.map(e => Math.round(r(e).top))).size,
-    jumpRow: Math.abs(r(document.querySelector('.jump-time')).top - r(document.querySelector('#playbtn')).top) < 20,
+    tabs: tabs.map(e => { const name = e.querySelector('[data-i18n]'); return [name.textContent, VDRI18n.t(name.dataset.i18n), e.title, cut(name)]; }),
+    clock: [clock.textContent, cut(clock)], go: [go.placeholder, Math.round(r(go).width)],
+    jumpRow: Math.abs(r(document.querySelector('#go')).top - r(document.querySelector('#playbtn')).top) < 20,
     titleCut: title.scrollWidth > title.clientWidth + 1, titleTip: title.title, titleMode: title.className,
     wavesBottom: Math.max(...waves.map(c => r(c).bottom)), waves: waves.length, height: innerHeight,
     labels: [...document.querySelectorAll('#edwaves .wave-label')].map(l => [l.title || l.innerText, ...l.children].map((e, i) => i ? [e.textContent, Math.round(r(e).height)] : e)),
     shortCaptions: short.map(s => [s.textContent, s.title])};
 }"""
+
+
+EVENT_JS = """() => {
+  const wrap = document.querySelector('#eventList .seqwrap'), head = wrap.querySelector('thead').offsetHeight, row = wrap.querySelector('tr.cur');
+  const from = wrap.scrollTop + head, end = wrap.scrollTop + wrap.clientHeight;
+  return {cur: row && [row.offsetTop - from, end - row.offsetTop], line: getComputedStyle(wrap.querySelector('th')).boxShadow,
+    whole: [...wrap.querySelectorAll('tbody tr')].some(r => Math.abs(r.offsetTop - from) <= 1) || wrap.scrollTop + wrap.clientHeight >= wrap.scrollHeight - 1};
+}"""
+
+
+def event_table_follows(page, locale: str) -> None:
+    """#210: while paused, every jump brings the row of that moment into view, with a whole row under the column names."""
+    page.locator("#toolDock [data-tab=event]").click()
+    page.locator("#eventList .seqwrap").wait_for()
+    for seconds in (5, 41.8, 8.5, 110, 21.2):
+        seek(page, seconds)
+        page.wait_for_function("document.querySelector('#eventList tr.cur')")
+        page.wait_for_timeout(150)
+        v = page.evaluate(EVENT_JS)
+        assert v["cur"][0] >= -1 and v["cur"][1] > 10 and v["whole"] and v["line"] != "none", (locale, seconds, v)
+    page.locator("#toolDock [data-tab=wave]").click()
 
 
 LEGEND_JS = """async()=>{const bar=document.querySelector('#playbackBar'),row=bar.querySelector('.shiprow'),legend=document.querySelector('#seekLegend');
@@ -660,12 +684,16 @@ def laptop_sizes(browser, html: Path, sample: Path) -> dict:
             v = page.evaluate(LAPTOP_JS)
             assert v["tabRows"] == 1 and v["jumpRow"], (locale, v)
             assert not v["titleCut"] and v["titleTip"] == title, (locale, v)
+            # #210: nothing in the bar is cut off; a tab that shows less than its full name has it in the tooltip.
+            assert not v["clock"][1] and v["go"][0] == "hh:mm:ss" and v["go"][1] >= 76, (locale, v)
+            assert all(tip == full if cut or shown != full else not tip for shown, full, tip, cut in v["tabs"]), (locale, v)
             assert v["waves"] == 2 and v["wavesBottom"] <= v["height"], (locale, v)
             # The channel name, and under it where the microphone is: one line each. Low rows show the name alone.
             assert all(len(lines) == 2 and 0 < lines[0][1] <= 22 and lines[1][1] <= 22 and "Synthetic" not in lines[0][0] for _, *lines in v["labels"]), (locale, v)
             assert len(v["shortCaptions"]) == 2 and all(len(s) < len(tip) for s, tip in v["shortCaptions"]), (locale, v)
             result[f"{locale} {width}x{height}"] = {k: v[k] for k in ("titleMode", "labels", "shortCaptions")}
             bar_fits(page)
+            event_table_follows(page, locale)
             # #106: at this width the playback bar scrolls when its content is too tall. Opening the legend must not
             # lengthen the bar or move its row, and every line of the legend can be seen.
             page.set_viewport_size({"width": 880, "height": 900})
