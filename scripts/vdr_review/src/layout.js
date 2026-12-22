@@ -256,15 +256,15 @@ const VDRLayout = (() => {
     const GROW = icon('M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5'), SHRINK = icon('M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5');
     const DOTS = icon('M5 11v2M12 11v2M19 11v2');
     const TITLES = { map: 'layout.map', radar: 'ui.radarTitle', text: 'review.title' };
-    const buttons = /** @type {{ id: string, menu: HTMLDetailsElement, grow: HTMLButtonElement }[]} */ ([]);
+    const buttons = /** @type {Map<string, { id: string, menu: HTMLDetailsElement, grow: HTMLButtonElement }>} */ (new Map());
     /** An enlarged panel, or the layout again. @param {string} id */
     function enlarge(id) { state.full = full() === id ? '' : id; arrange(); save(); }
     function paintButtons() {
       const spots = narrow.matches ? [] : placed.areas, large = full();
-      spots.forEach((area, i) => {
-        const at = buttons[i] ||= areaButtons(), on = large === area.id, key = on ? 'layout.shrink' : 'layout.enlarge';
+      // Each area keeps its own two, so the button just pressed still has the focus when the areas change.
+      spots.forEach(area => {
+        const at = buttons.get(area.id) || areaButtons(area.id), on = large === area.id, key = on ? 'layout.shrink' : 'layout.enlarge';
         const { left, top, width } = area.box;
-        if (at.id !== area.id) { at.id = area.id; at.menu.open = false; at.menu.dataset.area = at.grow.dataset.area = area.id; }
         at.menu.hidden = !!large;
         at.grow.hidden = area.still || (spots.length < 2 && !on);
         if (at.grow.dataset.i18nTitle !== key) {
@@ -275,11 +275,13 @@ const VDRLayout = (() => {
           el.style.left = `calc(${left[0] + width[0]}% + ${left[1] + width[1] - (n || large ? 34 : 64)}px)`; el.style.top = `calc(${top[0]}% + ${top[1] + 5}px)`;
         });
       });
-      buttons.slice(spots.length).forEach(at => { at.menu.open = false; at.menu.hidden = at.grow.hidden = true; });
+      buttons.forEach(at => { if (!spots.some(area => area.id === at.id)) { at.menu.open = false; at.menu.hidden = at.grow.hidden = true; } });
     }
-    function areaButtons() {
+    /** @param {string} id */
+    function areaButtons(id) {
       const grow = document.createElement('button'), box = document.createElement('details'), heading = document.createElement('summary'), list = document.createElement('div');
-      const at = { id: '', menu: box, grow };
+      const at = { id, menu: box, grow };
+      buttons.set(id, at); box.dataset.area = grow.dataset.area = id;
       grow.type = 'button'; grow.className = 'area-full'; calm(grow);
       grow.onclick = () => enlarge(at.id);
       box.className = 'area-menu'; heading.innerHTML = DOTS; label(heading, 'layout.areaMenu', 'aria-label', 'title'); calm(heading);
@@ -435,7 +437,7 @@ const VDRLayout = (() => {
     // Its state is written on the button, which can grow and move to the next line of the bar.
     if (sound) new ResizeObserver(placeLegend).observe(sound);
     window.addEventListener('resize', placeLegend);
-    window.addEventListener('resize', () => { for (const at of buttons) at.menu.open = false; });
+    window.addEventListener('resize', () => { for (const at of buttons.values()) at.menu.open = false; });
     document.addEventListener('scroll', placeLegend, true);
     document.addEventListener('pointerdown', e => {
       for (const d of popovers) if (d.open && !d.contains(/** @type {Node} */ (e.target))) d.open = false;

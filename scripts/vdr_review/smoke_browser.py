@@ -666,7 +666,7 @@ def run(html: Path, executable: str, out: Path) -> dict:
         assert wave.locator(".wave-place").inner_text().startswith("MIC 1 Synthetic console") and "A1（MIC 1–3）" in wave.inner_text(), wave.inner_text()
         # Without navigation data the ship-state strip still shows its fields, with no values.
         assert "船位 —" in page.locator("#shipNow").inner_text() and "HDG —" in page.locator("#shipNow").inner_text(), page.locator("#shipNow").inner_text()
-        assert page.locator("#radarGrid figure").count() == 1 and page.locator("#radarGrid figcaption").first.inner_text().strip() == "雷達"
+        assert page.locator("#radarGrid figure").count() == 1 and page.locator("#radarGrid figcaption b").first.inner_text().strip() == "雷達"
         assert "JCY-1800／1850 的畫面檔沒有畫面時間" in page.locator("#radarNote").text_content()
         was = page.evaluate("document.getElementById('au').currentTime")
         page.evaluate("document.getElementById('au').currentTime = 20")

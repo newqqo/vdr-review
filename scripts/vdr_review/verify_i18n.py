@@ -79,7 +79,8 @@ def install_probe(page) -> None:
     page.evaluate("""() => {
       const d=__vdrReview,textarea=document.querySelector('#edlist .tx');
       window.__i18nProbe={player:d.player,store:d.store,map:d.map,ship:d.ship,
-        textarea,mapLayers:Object.values(d.map._layers),writes:[]};
+        // The latitude and longitude lines are drawn again whenever the map changes size.
+        textarea,mapLayers:Object.values(d.map._layers).filter(layer=>layer.options.pane!=='graticule'),writes:[]};
       const original=Storage.prototype.setItem;
       Storage.prototype.setItem=function(key,value){
         if(this===localStorage)__i18nProbe.writes.push({key,value});

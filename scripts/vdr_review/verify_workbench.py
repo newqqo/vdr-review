@@ -342,6 +342,11 @@ def run_transcript_layout(browser, html: Path, fixture: Path, out: Path) -> dict
     return result
 
 
+def start_playing(page) -> None:
+    page.locator("#playbtn").click()
+    page.wait_for_function("!__vdrReview.player.paused&&!__vdrReview.player.seeking")
+
+
 def run_cue_click(browser, html: Path, fixture: Path, out: Path) -> dict:
     """Focused continuous cue-click regression, isolated synthetic recording."""
     context, page, evidence = open_workbench(browser, html)
@@ -370,6 +375,18 @@ def run_cue_click(browser, html: Path, fixture: Path, out: Path) -> dict:
         seek(page, 40)
         first = page.locator("#edlist .er[data-id='1'] .tx")
         page.locator("#edlist").evaluate("e=>{e.scrollTop=0;e.scrollIntoView({block:'center'})}")
+        start_count = page.evaluate("__cueSeeks.length")
+        # While paused a click only goes to the start of the line, for quiet editing (#22).
+        first.click()
+        page.wait_for_function("!__vdrReview.player.seeking&&Math.abs(__vdrReview.player.currentTime-2.85)<.05", timeout=5000)
+        page.wait_for_timeout(250)
+        assert diagnostic(page)["paused"], "A click while paused must not start playing"
+        assert not first.evaluate("e=>e.readOnly"), "First click must retain direct typing"
+        validate_click_seek(page.evaluate("n=>__cueSeeks.slice(n)", start_count), 2.85)
+        result["paused_click_moves_without_playing"] = True
+        # While playing it plays from the start of the line.
+        seek(page, 40)
+        start_playing(page)
         start_count = page.evaluate("__cueSeeks.length")
         first.click()
         page.wait_for_function("!__vdrReview.player.paused&&!__vdrReview.player.seeking&&document.querySelector('#edlist .er[data-id=\"1\"]').classList.contains('is-playing')", timeout=5000)
@@ -406,9 +423,10 @@ def run_cue_click(browser, html: Path, fixture: Path, out: Path) -> dict:
         assert page.locator("#edlist .er[data-id='2'] .cue-playstate").inner_text() == "⏸ 目前位置"
         result["continuous_boundary_gap_and_pause_badges"] = True
         # Card metadata is also a continuous-play target; controls are not.
+        start_playing(page)
         start_count = page.evaluate("__cueSeeks.length")
         page.locator("#edlist .er[data-id='1'] .elt").click()
-        page.wait_for_function("!__vdrReview.player.paused&&!__vdrReview.player.seeking")
+        page.wait_for_function("!__vdrReview.player.paused&&!__vdrReview.player.seeking&&__vdrReview.player.currentTime<5")
         validate_click_seek(page.evaluate("n=>__cueSeeks.slice(n)", start_count), 2.85)
         page.locator("#playbtn").click()
         page.wait_for_function("__vdrReview.player.paused")
@@ -428,10 +446,11 @@ def run_cue_click(browser, html: Path, fixture: Path, out: Path) -> dict:
         assert page.evaluate("__cueSeeks.length") == start_count
         result["text_selection_drag_did_not_play"] = True
         set_editmode(page, True)
+        start_playing(page)
         start_count = page.evaluate("__cueSeeks.length")
         advanced_text = page.locator("#edlist .er[data-id='4'] .tx")
         advanced_text.click()
-        page.wait_for_function("!__vdrReview.player.paused&&!__vdrReview.player.seeking")
+        page.wait_for_function("!__vdrReview.player.paused&&!__vdrReview.player.seeking&&__vdrReview.player.currentTime>17.8")
         validate_click_seek(page.evaluate("n=>__cueSeeks.slice(n)", start_count), 17.85)
         start_count = page.evaluate("__cueSeeks.length")
         advanced_text.click(position={"x": 100, "y": 15})
@@ -440,10 +459,9 @@ def run_cue_click(browser, html: Path, fixture: Path, out: Path) -> dict:
         page.wait_for_function("__vdrReview.player.paused")
         start_count = page.evaluate("__cueSeeks.length")
         advanced_text.click()
-        page.wait_for_function("!__vdrReview.player.paused&&!__vdrReview.player.seeking")
+        page.wait_for_function("!__vdrReview.player.seeking&&Math.abs(__vdrReview.player.currentTime-17.85)<.05")
         validate_click_seek(page.evaluate("n=>__cueSeeks.slice(n)", start_count), 17.85)
-        page.locator("#playbtn").click()
-        page.wait_for_function("__vdrReview.player.paused")
+        assert diagnostic(page)["paused"]
         set_editmode(page, False)
         result["shown_tools_kept_first_click_and_focused_caret_semantics"] = True
         # Tiny triangle remains bounded and has exactly one seek assignment.
@@ -472,9 +490,7 @@ def run_cue_click(browser, html: Path, fixture: Path, out: Path) -> dict:
         # needed to shorten a selected sentence's end and save the correction.
         assert not page.locator("#editmode").is_checked()
         page.locator("#edlist .er[data-id='2'] .elt").click()
-        page.wait_for_function("!__vdrReview.player.paused&&!__vdrReview.player.seeking")
-        page.locator("#playbtn").click()
-        page.wait_for_function("__vdrReview.player.paused")
+        page.wait_for_function("__vdrReview.player.paused&&!__vdrReview.player.seeking&&Math.abs(__vdrReview.player.currentTime-7.85)<.05")
         canvas = page.locator("canvas.wave-canvas[data-channel='A1']")
         canvas.scroll_into_view_if_needed()
         page.wait_for_function("()=>{const d=document.querySelector('canvas.wave-canvas[data-channel=A1]').dataset;return Number(d.start)<=8&&Number(d.end)>=11}")
@@ -514,19 +530,15 @@ def run_cue_click(browser, html: Path, fixture: Path, out: Path) -> dict:
         page.locator("#edcompose").fill("合成草稿：點既有句仍須保留。")
         start_count = page.evaluate("__cueSeeks.length")
         page.locator("#edlist .er[data-id='1'] .tx").click()
-        page.wait_for_function("!__vdrReview.player.paused&&!__vdrReview.player.seeking&&__vdrReview.player.currentTime<5", timeout=10000)
+        page.wait_for_function("__vdrReview.player.paused&&!__vdrReview.player.seeking&&__vdrReview.player.currentTime<5", timeout=10000)
         validate_click_seek(page.evaluate("n=>__cueSeeks.slice(n)", start_count), 2.85)
-        page.locator("#playbtn").click()
-        page.wait_for_function("__vdrReview.player.paused")
         composed = current_project(page)
         draft = next(cue for cue in composed["state"]["A1"] if cue["text"] == "合成草稿：點既有句仍須保留。")
         assert abs(draft["start"] - 30) < .1 and abs(draft["end"] - 32) < .1
-        result["composer_blur_kept_draft_and_first_click_played"] = True
+        result["composer_blur_kept_draft_and_first_click_moved"] = True
         assert not page.locator("#editmode").is_checked()
         page.locator("#edlist .er[data-id='3'] .elt").click()
-        page.wait_for_function("!__vdrReview.player.paused&&!__vdrReview.player.seeking")
-        page.locator("#playbtn").click()
-        page.wait_for_function("__vdrReview.player.paused")
+        page.wait_for_function("__vdrReview.player.paused&&!__vdrReview.player.seeking&&Math.abs(__vdrReview.player.currentTime-12.85)<.05")
         assert page.locator("#edtool [data-a='del']").is_visible()
         seek(page, 14.5)
         page.locator("#advancedOptions > summary").click()
@@ -571,9 +583,7 @@ def run_cue_click(browser, html: Path, fixture: Path, out: Path) -> dict:
         identity = page.evaluate("({connected:__imeRow.isConnected,same:document.querySelector('#edlist .er[data-id=\"'+__imeId+'\"] .tx')===__imeRow,text:__imeRow.value})")
         assert identity == {"connected": True, "same": True, "text": "合成注音組字完成全文"}, identity
         page.mouse.up()
-        page.wait_for_function("!__vdrReview.player.paused&&!__vdrReview.player.seeking&&__vdrReview.player.currentTime<35", timeout=10000)
-        page.locator("#playbtn").click()
-        page.wait_for_function("__vdrReview.player.paused")
+        page.wait_for_function("__vdrReview.player.paused&&!__vdrReview.player.seeking&&Math.abs(__vdrReview.player.currentTime-32.85)<.05", timeout=10000)
         ime_saved = current_project(page)
         ime_cue = next(cue for cue in ime_saved["state"]["A1"] if cue["text"] == "合成注音組字完成全文")
         assert abs(ime_cue["start"] - 33) < .1 and abs(ime_cue["end"] - 35) < .1

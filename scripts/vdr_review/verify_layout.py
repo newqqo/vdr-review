@@ -565,8 +565,8 @@ def laptop_height(page):
     before = tool.bounding_box()["height"]
     expand = page.locator(".area-full[data-area=tools]")
     assert expand.get_attribute("aria-pressed") == "false" and expand.get_attribute("aria-label")
-    expand.click()
-    assert expand.get_attribute("aria-pressed") == "true"
+    expand.press("Enter")
+    assert expand.get_attribute("aria-pressed") == "true" and expand.evaluate("e=>document.activeElement===e"), "The button just pressed keeps the focus"
     assert not page.locator("#map").is_visible() and page.locator("#edcompose").is_visible()
     page.wait_for_function("""h=>{const t=document.querySelector('#eventDetails .tool-window').getBoundingClientRect(),
       n=document.getElementById('workbench').getBoundingClientRect();
