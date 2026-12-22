@@ -16,7 +16,22 @@ Without a VDR export of your own, practice on the [synthetic sample](https://git
 
 To continue on another computer or browser, load the same VDR folder first, then press "Open case" and choose the case file.
 
+### The parts of the screen
+
+![The "Transcribing" layout](https://newqqo.github.io/vdr-review/manual/typing.en.png)
+
+1. The playback bar, the timeline and the ship's state.
+2. The map with the own ship and the AIS targets.
+3. The radar and ECDIS screens.
+4. The tool tabs: waves, events, conning, AIS targets, curves and more. Click one to open it, and again to close it.
+5. The transcript in time order.
+6. Where you type; Enter finishes a line.
+7. Save case.
+8. Change the layout.
+
 ## Opening a recording
+
+![The start screen: with the folder chosen, check the range and time zone, then load](https://newqqo.github.io/vdr-review/manual/start.en.png)
 
 ### Which folder to choose
 
@@ -64,6 +79,21 @@ By default there is no basemap: the map draws latitude and longitude lines and m
 - If you chose the wrong folder or time range, save the case first, then press "Change folder / time range" at the top.
 
 ## Playback and timeline
+
+![The playback bar](https://newqqo.github.io/vdr-review/manual/playbar.en.png)
+
+1. Play or pause.
+2. The channel to hear.
+3. Volume, enhanced sound, and hearing several channels together.
+4. Playback speed.
+5. Playback mode: continuous, skip silence, or stop after each stretch.
+6. The time at the playback position.
+7. State of the time correction; click it to correct the clock.
+8. Back and forward.
+9. Mark this moment.
+10. Enter a time to go there.
+11. The timeline: lines, gaps and events.
+12. The ship's state at this moment.
 
 - The playback bar has play/pause, −10, −3, +3, +10, the channel, the speed (0.5×–8×) and the jump field. The speed is kept when you change channel or segment. 4× and 8× are for running quickly through the track, radar screens and curves; use 2× or slower to transcribe.
 - The menu to the right of the speed is the playback mode: "Continuous" plays on; "Skip silence" jumps over two seconds or more without sound; "Stop after each" stops when a stretch of speech ends, see "[Typing stretch by stretch](#typing-stretch-by-stretch)".
@@ -207,12 +237,16 @@ Sound activity on each channel. Click a channel to switch to it; click the wavef
 
 ### Events
 
+![The "Events" tab](https://newqqo.github.io/vdr-review/manual/events.en.png)
+
 - Lists transcript lines, telegraph and steering, alerts, the VDR event log, doors, messages, digital inputs and notes in time order. Click a time to go there. You can filter by type and export a CSV. 500 rows per page.
 - The search looks at the item, content and change in the table and ignores case and character width. Words separated by spaces must all be present. The numbers beside the types count the matching rows, and the exported CSV holds only what is listed.
 - Telegraph and steering mode rows are changes of state. Alerts (ALR, ALF, ALA, FIR, WAT) and doors (DOR) are listed when their state changes, and when first seen if already active. Alert lists (ALC) are listed when their contents change. General events (EVE) and text messages (TXT) are listed as sent, and repeats within 60 seconds are merged into one row. AIS safety messages (types 12 and 14) are listed with the sender's MMSI and the text, and with the addressee when there is one. If an event sentence carries an item number and name (such as `001_…`), they are listed too.
 - Times are when the VDR received them. The JCY-1900 event log also gives the original code.
 
 ### Conning
+
+![The "Conning" layout: conning data on the left, the curves below](https://newqqo.github.io/vdr-review/manual/conning.en.png)
 
 - Rudder angle, rudder order, telegraph, revolutions, wind, speed log, depth and other values at the playback position, with pictures. The ship shows the relative wind and the transverse speed of bow and stern (port red, starboard green); the wind arrow points where the wind blows to, and the transverse arrow where the ship moves. On the rudder bar, ▼ is the order. On the telegraph, the filled step is the answer and ◀ is the order.
 - What the recording does not contain is not listed. A value with no update for over 10 seconds (2 minutes for the telegraph and steering mode) says so and is faint.
@@ -320,6 +354,10 @@ VDR time has not been checked independently. Press "Clock not corrected" in the 
 1. Choose the channels to hear (several can be heard together) and the radar and ECDIS screens to show. To mark the other vessel on the plot, choose it under "Other vessel" first.
 2. Press "Export clip / Import SRT". Press "Now" beside the start when playback is at the beginning, and "Now" beside the end when it is at the end, or type the times.
 3. Press "Video (MP4)". It can be 10 minutes at most; "Cancel export" stops it.
+
+![Choosing the range and exporting](https://newqqo.github.io/vdr-review/manual/clip.en.png)
+
+![The finished video](https://newqqo.github.io/vdr-review/manual/video.en.png)
 
 | In the video | What it shows |
 | --- | --- |
@@ -431,6 +469,10 @@ One row per sentence in order of time; those of the same moment follow the order
 ## Layout and keyboard
 
 ### Layout
+
+![The "Layout" menu](https://newqqo.github.io/vdr-review/manual/layout.en.png)
+
+![The "Overview" layout](https://newqqo.github.io/vdr-review/manual/overview.en.png)
 
 The "Layout" menu at the top right switches between the layouts:
 

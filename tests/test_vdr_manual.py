@@ -33,7 +33,7 @@ def test_the_markdown_used_by_the_manual_becomes_html():
 
 
 @pytest.mark.parametrize("markdown", [
-    "> quote", "```\ncode\n```", "* star", "  - nested", "- a\n  more", "text\n- list", "- list\ntext", "![x](y.png)", "<b>x</b>",
+    "> quote", "```\ncode\n```", "* star", "![x](https://newqqo.github.io/vdr-review/manual/unknown.en.png)", "text\n![x](y.png)", "  - nested", "- a\n  more", "text\n- list", "- list\ntext", "![x](y.png)", "<b>x</b>",
     "| a |\n| b |", "| a | b |\n| --- | --- |\n| c |", "an `open code", "an **open bold", "## Same\n\n## Same", "##### deep", "#x", "---"])
 def test_other_markdown_stops_the_build(markdown):
     with pytest.raises(ValueError):
@@ -55,6 +55,19 @@ def test_the_page_is_self_contained_and_its_links_lead_somewhere(language):
     menu = page[page.index("<nav"):page.index("</nav>")]
     assert menu.count("<a ") == len(re.findall(r"<h[23] ", page)) and menu.count("<ul>") == menu.count("</ul>")
     assert menu.count("<li>") == menu.count("</li>")
+
+
+@pytest.mark.parametrize("language", MANUAL.LANGUAGES)
+def test_every_picture_has_its_place_on_the_site_and_none_inside_the_tool(language):
+    text = (HERE / MANUAL.GUIDES[language]).read_text(encoding="utf-8")
+    placed = MANUAL.PICTURE.findall(text)
+    assert sorted(name for _, name, _ in placed) == sorted(MANUAL.PICTURES) and {where for *_, where in placed} == {language}
+    assert text.count("![") == len(placed) and [name for _, name, _ in placed] == [
+        name for _, name, _ in MANUAL.PICTURE.findall((HERE / MANUAL.GUIDES["en"]).read_text(encoding="utf-8"))]
+    page, plain = MANUAL.page(language, "1.2.3", REPO, SITE, pictures=True), MANUAL.page(language, "1.2.3", REPO, SITE)
+    assert re.findall(r'<img src="([^"]+)"', page) == [f"manual/{name}.{language}.png" for _, name, _ in placed]
+    assert "img-src 'self'" in page and "default-src 'none'" in page
+    assert f'{SITE}{MANUAL.PAGES[language]}"' in plain and f'{SITE}{MANUAL.PAGES[language]}"' not in page
 
 
 def test_without_a_known_site_the_page_has_no_site_links():
@@ -108,7 +121,11 @@ def test_the_tool_and_the_site_carry_the_same_manual(tmp_path, monkeypatch):
     assert BUILD.main(["--site", str(site)]) == 0
     html = (site / "index.html").read_text(encoding="utf-8")
     embedded = json.loads(re.search(r"\nconst MANUAL=(\{.*?\});\n", html).group(1))
-    assert embedded == {"zh": (site / "manual.html").read_text(encoding="utf-8"), "en": (site / "manual.en.html").read_text(encoding="utf-8")}
+    def words(page):  # all but the pictures and the line with the links to the other editions
+        return re.sub(r"<figure>.*?</figure>\n|<p class=\"edition\">.*?</p>\n", "", page[page.index("<nav"):])
+    for language, file in (("zh", "manual.html"), ("en", "manual.en.html")):
+        shown = (site / file).read_text(encoding="utf-8")
+        assert words(embedded[language]) == words(shown) and shown.count("<img") == len(MANUAL.PICTURES) and "<img" not in embedded[language]
     published = {path.name for path in site.iterdir()}
     index = (site / "llms.txt").read_text(encoding="utf-8")
     assert re.match(r"# .+\n\n> .+\n", index) and BUILD.read_version() in index
@@ -117,6 +134,9 @@ def test_the_tool_and_the_site_carry_the_same_manual(tmp_path, monkeypatch):
             assert target.startswith(("https://", "#")), (name, target)
             if target.startswith(SITE):
                 file, _, part = target[len(SITE):].partition("#")
+                if file.startswith("manual/"):
+                    assert file in {f"manual/{MANUAL.picture_file(p, k)}" for p in MANUAL.PICTURES for k in MANUAL.LANGUAGES}, (name, target)
+                    continue
                 assert (file or "index.html") in published, (name, target)
                 if part:
                     headings = re.findall(r"^#+ (.+)$", (site / file).read_text(encoding="utf-8"), re.M)
