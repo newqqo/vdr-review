@@ -1367,12 +1367,22 @@ au.addEventListener('mixchange',()=>{
  hearing();if(active!=null&&!find(active)){active=null;composerSelected=false;}
  render();
 });
+// Playing one line stops at its end, or starts it again. The browser reports the position only about four times a
+// second, which is up to two seconds of sound at 8×, so the last stretch is timed.
+let endTimer=0;
+function stopAtCueEnd(){clearTimeout(endTimer);if(playUntil==null)return;
+ const left=(playUntil-au.currentTime)/(au.playbackRate||1);
+ if(left>0.005){if(left<0.5&&!au.paused)endTimer=setTimeout(stopAtCueEnd,left*1000);return;}
+ const c=$('edloop').checked&&find(boundedCueId);
+ if(c){playUntil=c.end;au.currentTime=Math.max(0,c.start-0.15);return true;}
+ au.pause();playUntil=null;boundedCueId=null;}
+for(const event of ['play','ratechange'])au.addEventListener(event,stopAtCueEnd);
 au.addEventListener('timeupdate',()=>{const t=au.currentTime;
  const entry=composeEntry;
  // The virtual player emits timeupdate before seeked for an in-chunk seek.
  // Defer only normal playback progress so seeked can commit the pre-seek end.
  if(entry&&!au.paused)Promise.resolve().then(()=>{if(composeEntry===entry){entry.last=Math.max(entry.last,t);renderComposer();}});
- if(playUntil!=null&&t>=playUntil){if($('edloop').checked){const c=find(boundedCueId);if(c){playUntil=c.end;au.currentTime=Math.max(0,c.start-0.15);return}}au.pause();playUntil=null;boundedCueId=null}
+ if(stopAtCueEnd())return;
  const here=currentCues(t),id=here[0]?.id??null;if(id!==lastCur){lastCur=id;
   if(id&&!au.paused&&$('edfollow').checked&&!followPaused&&!editingLine()){const r=renderedRows.get(id)?.row;if(r)scrollCueRow(r,true,true)}}
  playbackRows(false,null,here);queueBackToPlay();
