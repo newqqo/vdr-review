@@ -10,6 +10,7 @@ const VDRLayout = (() => {
   const GAP = 12, SIDES = /** @type {const} */ (['left', 'top', 'width', 'height']);
   /** The least size of an area in pixels, across and down, as far as the window has room for it. */
   const LEAST = { any: [180, 120], text: [340, 330] };
+  const size = (/** @type {string} */ id, /** @type {boolean} */ row) => (LEAST[id] || LEAST.any)[row ? 0 : 1];
   const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
   /** `trees`: layouts the user has changed, by name; `mine`: the layout saved as "my layout"; `full`: the enlarged panel. */
   const usual = () => ({ name: DEFAULT, lock: false, mine: /** @type {any} */ (null), trees: /** @type {Record<string, any>} */ ({}), active: '', full: '', composer: 0 });
@@ -109,7 +110,9 @@ const VDRLayout = (() => {
         const other = VDRAreas.leaves(now).find(id => id !== VDRAreas.FIXED);
         now = other ? VDRAreas.put(now, other, large) : VDRAreas.halve(now, VDRAreas.FIXED, 'row', large);
       }
-      placed = VDRAreas.place(now, id => large ? id === large || id === VDRAreas.FIXED : live(id), GAP, open ? {} : { tools: strip });
+      const shown = id => large ? id === large || id === VDRAreas.FIXED : live(id), still = open ? {} : { tools: strip };
+      if (work.clientWidth && work.clientHeight) now = VDRAreas.fit(now, shown, GAP, [work.clientWidth, work.clientHeight], size, still);
+      placed = VDRAreas.place(now, shown, GAP, still);
       // A row of tabs that cannot shrink to its own height always has one open.
       const at = placed.areas.find(a => a.id === 'tools');
       if (at && !at.still && !open) state.active = tabs().includes(recent) ? recent : tabs()[0];
@@ -180,7 +183,7 @@ const VDRLayout = (() => {
     const room = spot => (spot.row ? work.clientWidth : work.clientHeight) * spot.room[0] / 100 + spot.room[1];
     /** The least room of a part of the layout, in pixels. @returns {number} */
     function least(node, row) {
-      if (typeof node === 'string') return (LEAST[node] || LEAST.any)[row ? 0 : 1];
+      if (typeof node === 'string') return size(node, row);
       const kids = node.kids.map(kid => least(kid, row));
       return (node.dir === 'row') === row ? kids.reduce((a, b) => a + b, GAP * (kids.length - 1)) : Math.max(...kids);
     }
@@ -256,15 +259,15 @@ const VDRLayout = (() => {
     const GROW = icon('M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5'), SHRINK = icon('M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5');
     const DOTS = icon('M5 11v2M12 11v2M19 11v2');
     const TITLES = { map: 'layout.map', radar: 'ui.radarTitle', text: 'review.title' };
-    const buttons = /** @type {{ id: string, menu: HTMLDetailsElement, grow: HTMLButtonElement }[]} */ ([]);
+    const buttons = /** @type {Map<string, { id: string, menu: HTMLDetailsElement, grow: HTMLButtonElement }>} */ (new Map());
     /** An enlarged panel, or the layout again. @param {string} id */
     function enlarge(id) { state.full = full() === id ? '' : id; arrange(); save(); }
     function paintButtons() {
       const spots = narrow.matches ? [] : placed.areas, large = full();
-      spots.forEach((area, i) => {
-        const at = buttons[i] ||= areaButtons(), on = large === area.id, key = on ? 'layout.shrink' : 'layout.enlarge';
+      // Each area keeps its own two, so the button just pressed still has the focus when the areas change.
+      spots.forEach(area => {
+        const at = buttons.get(area.id) || areaButtons(area.id), on = large === area.id, key = on ? 'layout.shrink' : 'layout.enlarge';
         const { left, top, width } = area.box;
-        if (at.id !== area.id) { at.id = area.id; at.menu.open = false; at.menu.dataset.area = at.grow.dataset.area = area.id; }
         at.menu.hidden = !!large;
         at.grow.hidden = area.still || (spots.length < 2 && !on);
         if (at.grow.dataset.i18nTitle !== key) {
@@ -275,11 +278,13 @@ const VDRLayout = (() => {
           el.style.left = `calc(${left[0] + width[0]}% + ${left[1] + width[1] - (n || large ? 34 : 64)}px)`; el.style.top = `calc(${top[0]}% + ${top[1] + 5}px)`;
         });
       });
-      buttons.slice(spots.length).forEach(at => { at.menu.open = false; at.menu.hidden = at.grow.hidden = true; });
+      buttons.forEach(at => { if (!spots.some(area => area.id === at.id)) { at.menu.open = false; at.menu.hidden = at.grow.hidden = true; } });
     }
-    function areaButtons() {
+    /** @param {string} id */
+    function areaButtons(id) {
       const grow = document.createElement('button'), box = document.createElement('details'), heading = document.createElement('summary'), list = document.createElement('div');
-      const at = { id: '', menu: box, grow };
+      const at = { id, menu: box, grow };
+      buttons.set(id, at); box.dataset.area = grow.dataset.area = id;
       grow.type = 'button'; grow.className = 'area-full'; calm(grow);
       grow.onclick = () => enlarge(at.id);
       box.className = 'area-menu'; heading.innerHTML = DOTS; label(heading, 'layout.areaMenu', 'aria-label', 'title'); calm(heading);
@@ -420,8 +425,8 @@ const VDRLayout = (() => {
     }
 
     // In a narrow or short window the playback bar scrolls, so a list placed inside it would lengthen the bar and be cut off.
-    // The legend and the sound settings are placed against the window instead, under their buttons.
-    const legend = $('seekLegend'), sound = $('soundBox');
+    // The legend, the sound settings and the field of "Mark" are placed against the window instead, under their buttons.
+    const legend = $('seekLegend'), sound = $('soundBox'), field = $('markPop');
     function placeLegend() {
       const width = document.documentElement.clientWidth;
       for (const [d, side] of [[legend, 'right'], [sound, 'left']]) {
@@ -430,12 +435,16 @@ const VDRLayout = (() => {
         list.style.top = at.bottom + 'px';
         list.style[side] = Math.max(0, side === 'right' ? width - at.right : Math.min(at.left, width - list.offsetWidth)) + 'px';
       }
+      if (!field || field.hidden) return;
+      const at = $('mark').getBoundingClientRect();
+      field.style.top = at.bottom + 'px'; field.style.left = Math.max(0, Math.min(at.left, width - Math.ceil(field.getBoundingClientRect().width))) + 'px';
     }
     for (const d of [legend, sound]) d?.addEventListener('toggle', placeLegend);
     // Its state is written on the button, which can grow and move to the next line of the bar.
     if (sound) new ResizeObserver(placeLegend).observe(sound);
+    if (field) new ResizeObserver(placeLegend).observe(field);
     window.addEventListener('resize', placeLegend);
-    window.addEventListener('resize', () => { for (const at of buttons) at.menu.open = false; });
+    window.addEventListener('resize', () => { for (const at of buttons.values()) at.menu.open = false; });
     document.addEventListener('scroll', placeLegend, true);
     document.addEventListener('pointerdown', e => {
       for (const d of popovers) if (d.open && !d.contains(/** @type {Node} */ (e.target))) d.open = false;
@@ -456,7 +465,7 @@ const VDRLayout = (() => {
       const { name, mine, trees: { [state.name]: changed, ...trees } } = state;
       if (changed) remember(); else before = null;
       state = { ...usual(), name, mine, trees };
-      for (const id of ['edcompact', 'editmode']) {
+      for (const id of ['edcompact', 'editmode', 'mapDraw']) {
         if ($(id).resetDefault) $(id).resetDefault();
         else if ($(id).checked) { $(id).checked = false; $(id).onchange(); }
       }

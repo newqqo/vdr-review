@@ -198,6 +198,7 @@ function create(deps) {
     const noteKey = radarFrames.every((f) => f.legacy) ? 'screen.noteFile' : radarFrames.every((f) => f.noTime) ? 'screen.noteReceived' : 'screen.note';
     // FURUNO 分檔匯出的雷達檔只有 VDR 收到時間，說明與 JRC 無畫面時間的機型相同。
     html('radarNote', () => esc(['hldb', 'dm100'].includes(radarFrames[0].vendor) ? tr('screen.noteSystem') : radarFrames[0].vendor === 'vee' ? tr('screen.noteVee') : jrc || noteKey === 'screen.noteReceived' ? tr(noteKey) : VDRI18n.t('ui.radarNote')));
+    const source = f => [f.location, f.source].filter(Boolean).join(' · ');
     for (const member of [...by.keys()].sort()) {
       const frames = by.get(member).sort((a, b) => a.time - b.time || a.recv - b.recv);
       const fig = document.createElement('figure'), cap = document.createElement('figcaption'), img = document.createElement('img'), state = document.createElement('div');
@@ -207,8 +208,8 @@ function create(deps) {
       fig.append(cap, img, state); grid.append(fig);
       const unit = { member, frames, img, stateId: state.id, shown: undefined, key: '', token: 0, error: null };
       const real = frames.find((f) => !f.placeholder) || frames[0];
-      html(cap.id, () => '<b>' + esc(screenLabel(real)) + '</b> <span class="note">' + esc([real.location, real.source].filter(Boolean).join(' · ')) + '</span>'
-        + '<button type="button" class="linkbtn radar-save" data-save title="' + esc(VDRI18n.t('ui.savePictureHint')) + '">' + esc(VDRI18n.t('ui.savePicture')) + '</button>');
+      html(cap.id, () => '<b>' + esc(screenLabel(real)) + '</b> <span class="note" title="' + esc(source(real)) + '">' + esc(source(real)) + '</span>'
+        + '<button type="button" class="linkbtn radar-save" data-save title="' + esc(VDRI18n.t('ui.savePictureHint')) + '" aria-label="' + esc(VDRI18n.t('ui.savePicture').slice(2)) + '">⤓<span> ' + esc(VDRI18n.t('ui.savePicture').slice(2)) + '</span></button>');
       img.tabIndex = 0; img.setAttribute('role', 'button'); img.setAttribute('aria-labelledby', cap.id);
       img.onclick = () => { radarOpen = unit; resetZoom(); showRadarBig(); radarDialog.showModal(); radarTick(tNow()); };
       img.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); img.click(); } };

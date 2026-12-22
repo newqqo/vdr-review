@@ -79,7 +79,8 @@ def install_probe(page) -> None:
     page.evaluate("""() => {
       const d=__vdrReview,textarea=document.querySelector('#edlist .tx');
       window.__i18nProbe={player:d.player,store:d.store,map:d.map,ship:d.ship,
-        textarea,mapLayers:Object.values(d.map._layers),writes:[]};
+        // The latitude and longitude lines are drawn again whenever the map changes size.
+        textarea,mapLayers:Object.values(d.map._layers).filter(layer=>layer.options.pane!=='graticule'),writes:[]};
       const original=Storage.prototype.setItem;
       Storage.prototype.setItem=function(key,value){
         if(this===localStorage)__i18nProbe.writes.push({key,value});
@@ -161,8 +162,10 @@ def run(browser, html: Path, fixture: Path, out: Path) -> dict:
             after = snapshot(page)
             for key in ("samePlayer", "sameStore", "sameMap", "sameShip", "sameTextarea", "mapLayers"):
                 assert after[key], (locale, key, after)
-            for key in ("text", "selection", "position", "paused", "channel", "sourceWindow", "mapCenter", "mapZoom", "savedWrites", "pickerCalls"):
+            for key in ("text", "selection", "position", "paused", "channel", "sourceWindow", "mapZoom", "savedWrites", "pickerCalls"):
                 assert after[key] == before[key], (locale, key, before[key], after[key])
+            # Longer texts change the height of the map by some pixels; its center moves by less than one.
+            assert all(abs(after["mapCenter"][k] - before["mapCenter"][k]) < 4e-5 for k in ("lat", "lng")), (locale, before["mapCenter"], after["mapCenter"])
             assert not after["caseWrites"], (locale, after["caseWrites"])
             assert case_cache(page) == cache, "Language change rewrote case cache"
             assert after["savedStatus"] == page.evaluate("VDRI18n.t('editor.unsavedDot')"), after
