@@ -39,6 +39,12 @@ if (language) language.onchange = () => {
   try { localStorage.setItem('vdrreview:locale', language.value); } catch (_) { /* preferences may be unavailable */ }
 };
 $('sourceNotice').hidden = true;
+// 夜間配色：只換畫面顏色，偏好存在瀏覽器。Drawn views follow through the same refresh as a language change.
+if (typeof VDRNight !== 'undefined') { // from the page's head; absent where only this script runs, as in the build comparison
+  const button = $('nightMode'), show = () => button.setAttribute('aria-pressed', String(VDRNight.isOn()));
+  button.onclick = () => { VDRNight.set(!VDRNight.isOn()); show(); applyLanguage(); };
+  show();
+}
 // The manual is part of this file: it opens offline and always matches this version. It exists in Chinese and
 // English: Chinese for both Chinese interfaces, English otherwise. One tab is reused.
 const manualUrls = {};

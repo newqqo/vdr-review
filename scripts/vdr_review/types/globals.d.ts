@@ -25,6 +25,7 @@ declare const VDRViewUtil: typeof import('../src/view_util.js');
 declare const VDRListen: typeof import('../src/listen.js');
 declare const VDRTargets: typeof import('../src/view_targets.js');
 declare const VDRValues: typeof import('../src/view_values.js');
+declare const VDRNight: typeof import('../src/night.js');
 declare const VDRInputs: typeof import('../src/inputs.js');
 declare const VDRVesselsView: typeof import('../src/view_vessels.js');
 declare const VDRStreamsView: typeof import('../src/view_streams.js');

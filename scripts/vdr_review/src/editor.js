@@ -921,8 +921,10 @@ function unknownWave(g,ch,a,b,W,H){const known=KNOWN(ch),R=ENVD.rate;if(!known||
   if(x1>x0){g.fillStyle='rgba(145,158,153,.25)';g.fillRect(x0,0,x1-x0,H);
    if(!labeled&&x1-x0>150){g.font='20px sans-serif';g.fillStyle='#66756f';g.fillText(tr('notAnalyzed'),x0+6,H/2+7);labeled=true;}}
  }}
+// The strip keeps the speakers' own colours, so only what lies behind and around them changes at night.
+const tone=typeof VDRNight==='undefined'?c=>c:VDRNight.of;
 function drawStrip(){const W=cv.clientWidth*2,H=cv.clientHeight*2;cv.width=W;cv.height=H;cx.clearRect(0,0,W,H);const t=au.currentTime||0,a=t-30,b=t+30,X=v=>(v-a)/(b-a)*W;
- cx.fillStyle='#f1f4f3';cx.fillRect(0,0,W,H);for(const [s,e] of nearby(GAPS(sel.value),a,b)){if(e<a||s>b)continue;hatch(cx,X(s),X(e),H)}cx.font='20px sans-serif';cx.fillStyle='#8a9a97';
+ cx.fillStyle=tone('#f1f4f3','surface');cx.fillRect(0,0,W,H);for(const [s,e] of nearby(GAPS(sel.value),a,b)){if(e<a||s>b)continue;hatch(cx,X(s),X(e),H)}cx.font='20px sans-serif';cx.fillStyle='#8a9a97';
  for(let s=Math.ceil(a/10)*10;s<=b;s+=10){cx.fillRect(X(s),0,1,H);cx.fillText(fmtLT(s).slice(3),X(s)+3,H-6)}
  let activityBands=0;for(const [s,e] of nearby(VHF[sel.value]||[],a,b)){if(e<=a||s>=b)continue;const x0=Math.max(0,X(s)),x1=Math.min(W,X(e));if(x1<=x0)continue;
   cx.fillStyle='rgba(39,122,123,.18)';cx.fillRect(x0,0,x1-x0,H);activityBands++;}
@@ -930,7 +932,7 @@ function drawStrip(){const W=cv.clientWidth*2,H=cv.clientHeight*2;cv.width=W;cv.
  const lanes=[];stripHits=[];const LH=(H-30)/3;
  for(const c of indexFor(cues()).between(a,b)){let L=0;while(lanes[L]!=null&&lanes[L]>c.start)L++;lanes[L]=c.end;if(L>2)L=2;
   const x0=X(c.start),x1=Math.max(X(c.end),x0+4),y=4+L*LH;cx.fillStyle=color(c.spk);cx.globalAlpha=c.st===1?0.95:0.6;cx.fillRect(x0,y,x1-x0,LH-6);cx.globalAlpha=1;
-  if(c.id===active){cx.strokeStyle='#000';cx.lineWidth=3;cx.strokeRect(x0,y,x1-x0,LH-6)}
+  if(c.id===active){cx.strokeStyle=tone('#000','ink');cx.lineWidth=3;cx.strokeRect(x0,y,x1-x0,LH-6)}
   if(x1-x0>60){cx.fillStyle='#fff';cx.fillText((c.spk||'?')+' '+(c.text||'').slice(0,12),x0+4,y+LH-14)}stripHits.push([x0/W,x1/W,y/H,(y+LH-6)/H,c.id])}
  unknownWave(cx,sel.value,a,b,W,H);cx.fillStyle='#d0021b';cx.fillRect(W/2-1,0,3,H)}
 cv.addEventListener('click',e=>{const b=cv.getBoundingClientRect(),fx=(e.clientX-b.left)/b.width,fy=(e.clientY-b.top)/b.height;
@@ -1378,7 +1380,7 @@ recover.onclick=()=>{if(!previousProject)return;
  try{const d=prepareImport(previousProject);replaceProject(d,null,true);files.changed();status();flash(()=>tr('recovered'));}catch(e){alert(tr('recoverFailed',{message:errorText(e)}));}};
 // Import is a preview, never a replacement merely because a file was selected.
 const projectPanel=document.createElement('section');projectPanel.id='projectImportPanel';projectPanel.hidden=true;
-Object.assign(projectPanel.style,{padding:'12px',margin:'8px 12px',border:'1px solid #a9c6c4',borderRadius:'8px',background:'#f5faf9',maxHeight:'45%',overflow:'auto',flexShrink:'0'});
+projectPanel.className='panel-sheet';Object.assign(projectPanel.style,{margin:'8px 12px',maxHeight:'45%',overflow:'auto',flexShrink:'0'});
 $('edpanel').querySelector('.edhead').insertAdjacentElement('afterend',projectPanel);
 const projectNode=(tag,id,key,parent=projectPanel)=>{const n=document.createElement(tag);if(id)n.id=id;if(key)staticText(n,key);parent.appendChild(n);return n;};
 const projectTitle=projectNode('h3','','importTitle');projectTitle.style.margin='0 0 6px';
@@ -1506,7 +1508,7 @@ $('imJson').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)return
 // The importer is inline so colleagues can see the channel, complete date and
 // audio name together. A receipt stores raw source time: never apply OFS twice.
 const srtPanel=document.createElement('section');srtPanel.id='srtImportPanel';srtPanel.hidden=true;
-Object.assign(srtPanel.style,{flexBasis:'100%',width:'100%',boxSizing:'border-box',padding:'14px',margin:'8px 0',border:'1px solid #a9c6c4',borderRadius:'8px',background:'#f5faf9',textAlign:'left'});
+srtPanel.className='panel-sheet';Object.assign(srtPanel.style,{flexBasis:'100%',width:'100%'});
 const srtNode=(tag,id,text,parent=srtPanel)=>{const n=document.createElement(tag);if(id)n.id=id;if(text)n.textContent=text;parent.appendChild(n);return n;};
 const srtTitle=srtNode('h3','srtImportTitle','');ownText(srtTitle,()=>ui('srt.import'));srtTitle.style.margin='0 0 8px';
 staticText(srtNode('p','',''),'srtIntro');
@@ -1522,7 +1524,7 @@ const manualRow=srtNode('label','srtManualRow','');textSpan(manualRow,'srtManual
 const srtLocalStart=srtNode('input','srtLocalStart','',manualRow);srtLocalStart.type='datetime-local';srtLocalStart.step='0.001';
 const zoneText=srtNode('span','','',manualRow);ownText(zoneText,()=>tr('srtZone',{zone:'UTC'+(LT>=0?'+':'')+(LT/3600)}));
 const srtPreview=srtNode('p','srtImportPreview','');srtPreview.style.whiteSpace='pre-line';
-const srtError=srtNode('p','srtImportError','');srtError.style.color='#b42318';srtError.setAttribute&&srtError.setAttribute('role','alert');
+const srtError=srtNode('p','srtImportError','');srtError.setAttribute&&srtError.setAttribute('role','alert');
 const srtApply=srtNode('button','srtImportApply',''),srtCancel=srtNode('button','srtImportCancel','');staticText(srtApply,'srtApply');ownText(srtCancel,()=>ui('common.cancel'));
 srtApply.type=srtCancel.type='button';srtCancel.className='ghost';srtCancel.style.marginLeft='8px';
 $('imSrtBtn').insertAdjacentElement('afterend',srtPanel);

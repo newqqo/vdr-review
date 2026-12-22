@@ -213,7 +213,7 @@ function create(deps) {
   // not a vessel-size model; a missing heading is shown as a dot, not guessed.
   const ownMarker = L.marker([0, 0], { interactive: false, zIndexOffset: 500,
     icon: L.divIcon({ className: 'ownship-pin', iconSize: [24, 24], iconAnchor: [12, 12],
-      html: '<span style="display:block;text-align:center;line-height:24px;font-size:24px;color:#007c80;text-shadow:0 0 3px #fff,0 0 3px #fff">●</span>' }) });
+      html: '<span class="own-dot">●</span>' }) });
   const ghosts = L.layerGroup().addTo(map), trail = L.polyline([], { color: '#00e0e0', weight: 2, dashArray: '4 4' }).addTo(map);
   const ownLine = L.polyline([], { color: '#007c80', weight: 1, opacity: 0.5 }).addTo(map);
   function refreshOwnLine() {

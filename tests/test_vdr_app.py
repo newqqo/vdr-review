@@ -1289,7 +1289,7 @@ def _contrast(a, b):
 
 def test_status_text_speaker_numbers_and_own_ship_meet_contrast():
     # #79: WCAG 2.1 asks 4.5:1 for text and 3:1 for graphics.
-    html, view_map = source_of("app.html"), source_of("view_map.js")
+    html = source_of("app.html")
     oks = re.findall(r"\.ok\{color:(#[0-9a-f]{6})\}", html)
     assert oks and all(_contrast(c, "#ffffff") >= 4.5 for c in oks), oks
     # Status badges: the text against its own background.
@@ -1299,6 +1299,6 @@ def test_status_text_speaker_numbers_and_own_ship_meet_contrast():
     assert _contrast(grey, "#ffffff") >= 4.5
     # Speaker numbers: a dark digit on a light tint of the speaker colour, not the colour itself as text.
     assert ".chip b{" in html and "color:#1d2b2f" in html.split(".chip b{", 1)[1].split("}", 1)[0]
-    own = re.search(r"font-size:24px;color:(#[0-9a-f]{6})", view_map).group(1)
+    own = re.search(r"\.own-dot\{[^}]*font-size:24px;color:(#[0-9a-f]{6})", html).group(1)
     map_bg = re.search(r"#map\{[^}]*background:(#[0-9a-f]{6})", html).group(1)
     assert _contrast(own, map_bg) >= 3, (own, map_bg)
