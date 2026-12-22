@@ -58,6 +58,11 @@ TARGETS = ((200000101, "SYNTHETIC ALPHA", "SYN0101", 80, 1.6, 290, 10.0, 0, 120,
            (200000102, "SYNTHETIC BRAVO", "SYN0102", 40, 1.2, 45, 6.0, 0, 90, 15),
            (200000103, "SYNTHETIC CHARLIE", "SYN0103", 330, 1.4, 200, 0.0, 1, 180, 30))
 
+# Not vessels: a buoy and a base station (MMSI, bearing deg and range nm from own ship at T0), and one safety message.
+BUOY = (992000201, "SYNTHETIC BUOY 1", 10, 0.9)
+BASE_STATION = (2000202, 300, 1.8)
+SAFETY_TEXT = "SYNTHETIC SAFETY MESSAGE"
+
 # A 5x7 bitmap font for the labels on the generated screens.
 GLYPHS = {
     "A": "01110 10001 10001 11111 10001 10001 10001", "B": "11110 10001 10001 11110 10001 10001 11110",
@@ -179,6 +184,34 @@ def ais_static(target: tuple, seq: int) -> list[str]:
     return [FX.nmea(f"!AIVDM,2,1,{seq},A,{payload[:60]},0"), FX.nmea(f"!AIVDM,2,2,{seq},A,{payload[60:]},{fill}")]
 
 
+def ais_buoy() -> str:
+    """Message type 21: a floating special mark on its position."""
+    mmsi, name, bearing, rng = BUOY
+    lat, lon = _move(*START, bearing, rng)
+    bits = (_bits(21, 6) + _bits(0, 2) + _bits(mmsi, 30) + _bits(30, 5) + _text(name, 20) + _bits(1, 1) + _bits(round(lon * 600000), 28)
+            + _bits(round(lat * 600000), 27) + _bits(0, 30) + _bits(1, 4) + _bits(4, 6) + _bits(0, 13))
+    payload, fill = _armor(bits)
+    return FX.nmea(f"!AIVDM,1,1,,A,{payload},{fill}")
+
+
+def ais_base(s: float) -> str:
+    """Message type 4: a base station's position and UTC."""
+    mmsi, bearing, rng = BASE_STATION
+    lat, lon = _move(*START, bearing, rng)
+    d = datetime.fromtimestamp(T0 + s, timezone.utc)
+    bits = (_bits(4, 6) + _bits(0, 2) + _bits(mmsi, 30) + _bits(d.year, 14) + _bits(d.month, 4) + _bits(d.day, 5) + _bits(d.hour, 5)
+            + _bits(d.minute, 6) + _bits(d.second, 6) + _bits(1, 1) + _bits(round(lon * 600000), 28) + _bits(round(lat * 600000), 27)
+            + _bits(7, 4) + _bits(0, 30))
+    payload, fill = _armor(bits)
+    return FX.nmea(f"!AIVDM,1,1,,A,{payload},{fill}")
+
+
+def ais_safety() -> str:
+    """Message type 14: a safety message to all, from the base station."""
+    payload, fill = _armor(_bits(14, 6) + _bits(0, 2) + _bits(BASE_STATION[0], 30) + _bits(0, 2) + _text(SAFETY_TEXT, len(SAFETY_TEXT)))
+    return FX.nmea(f"!AIVDM,1,1,,A,{payload},{fill}")
+
+
 def serial(block: int, first_line: int) -> tuple[bytes, int]:
     """The serial member of one block: each line carries its UTC receive time, as in the real exports. Serial
     inputs are written as tags 0x40 + n, LAN sensors as their own number."""
@@ -212,6 +245,10 @@ def serial(block: int, first_line: int) -> tuple[bytes, int]:
             if sec in (3 + 4 * k, 63 + 4 * k):
                 for n, line in enumerate(ais_static(target, k + 1)):
                     add(ms + 600 + 10 * n, "c", 3, line)
+        if sec % 10 == 5:
+            add(ms + 700, "c", 3, ais_base(sec))
+    add((T0 + 4) * 1000 + 750, "c", 3, ais_buoy())
+    add((T0 + 112) * 1000 + 750, "c", 3, ais_safety())
     # The engine telegraph order at 45 s and its answer-back 1.5 s later; a CPA alarm raised, acknowledged, cleared.
     add((T0 + 45) * 1000 + 50, "d", 6, FX.nmea("$RCETL,,O,03,30,B,1"))
     add((T0 + 46) * 1000 + 550, "d", 6, FX.nmea("$RCETL,,A,03,30,B,1"))
@@ -499,7 +536,7 @@ To try it:
 The two minutes (08:00 to 08:02 UTC; the tool shows your computer's time zone) contain: a VHF channel and a
 bridge microphone channel; the own ship on autopilot at 045 deg, 12 kn, switching to hand steering and turning
 to starboard to 080 deg; the engine telegraph from full ahead to half ahead; a CPA/TCPA alarm raised,
-acknowledged and cleared; three AIS targets, one at anchor.
+acknowledged and cleared; three AIS targets, one at anchor; an AIS buoy, a base station and a safety message.
 
 
 VDR 核聽工具：合成範例
@@ -518,7 +555,7 @@ VDR 核聽工具：合成範例
 
 這兩分鐘（UTC 08:00～08:02，工具依電腦的時區顯示，臺灣是 16:00～16:02）包含：VHF 與駕駛台麥克風兩個聲道；
 本船以自動舵 045 度、12 節航行，改手操舵並右轉到 080 度；俥鐘由全速前進改為半速前進；CPA/TCPA 警報發生、
-認可、解除；三艘 AIS 目標，其中一艘錨泊。
+認可、解除；三艘 AIS 目標，其中一艘錨泊；一個 AIS 浮標、一座岸台與一則安全訊息。
 """
 
 

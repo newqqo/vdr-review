@@ -289,6 +289,13 @@ body:not(.editing) .adv{display:none!important}body.editing .simple-only{display
 .map-back[hidden]{display:none}
 .ais-pin span{display:block;text-align:center;line-height:16px;font-size:13px;color:#334155;text-shadow:0 0 2px #fff,0 0 2px #fff,0 0 2px #fff}
 .ais-pin.stale{opacity:.4}
+.ais-station svg{display:block;width:16px;height:16px;overflow:visible}
+.ais-station path{fill:none;stroke:#334155;stroke-width:1.8}
+.ais-station path.halo{stroke:#fff;stroke-width:4.5}
+.ais-station.aid path{stroke:#86198f}.ais-station.aid path.halo{stroke:#fff}
+.ais-station.virtual path:not(.halo){stroke-dasharray:3 2}
+.ais-station.off path:not(.halo){stroke:#c81e1e}
+.ais-station.stale{opacity:.45}
 .other-pin span{display:block;text-align:center;line-height:22px;font-size:21px;color:#c25e00;text-shadow:0 0 3px #fff,0 0 3px #fff}
 .other-pin.stale{opacity:.5}
 .leaflet-tooltip.other-label{padding:0 6px;font-size:12px;font-weight:600;color:#8a4300;border-color:#e07b00;box-shadow:none}

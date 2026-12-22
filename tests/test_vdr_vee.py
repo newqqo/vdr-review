@@ -175,14 +175,14 @@ def test_ais_type_inventory_counts_completed_groups_and_preserves_the_decoder_re
         return chr(48 + n + (8 if n >= 40 else 0))
 
     rows = [fragment(symbol(i) + symbol(0) * 27) for i in range(64)]
-    rows.extend(fragment((symbol(21) if j == 1 else symbol(0)) + symbol(0) * 8, 4, j) for j in range(1, 5))
+    rows.extend(fragment((symbol(17) if j == 1 else symbol(0)) + symbol(0) * 8, 4, j) for j in range(1, 5))
     bad = bytearray(rows[21])
     bad[-3] = ord("0") if bad[-3] != ord("0") else ord("1")
     rows += [bad, fragment(symbol(4) * 24, 2, 1), fragment(symbol(8) * 3), VX.sentence(VX.AIS, "!")]
-    expected = {str(i): 1 + int(i == 21) for i in range(64) if i not in (1, 2, 3, 5, 18, 19, 24)}
+    expected = {str(i): 1 + int(i == 17) for i in range(64) if i not in (1, 2, 3, 4, 5, 9, 12, 14, 18, 19, 21, 24)}
     data = VX.serial_section([(4, i, line) for i, line in enumerate(rows)])
     assert node("coverage", B=list(data)) == {
-        "coverage": {"total": 66, "raw": 58, "rawTypes": expected}, "failed": 1, "plotted": 1,
+        "coverage": {"total": 66, "raw": 53, "rawTypes": expected}, "failed": 1, "plotted": 1,
     }
 
 

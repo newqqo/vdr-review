@@ -1012,6 +1012,7 @@ $('loadbtn').onclick = async () => {
     const pause = VDRProject.yieldTask;
     const checks = new Uint8Array(recs.length);
     const nav = await VDR.navSeries(recs, pause, checks), ais = await VDR.decodeAis(recs, pause, checks, !!S.cls.vee);
+    S.aisTexts = ais.texts;
     // .vee 的設定要先讀：舵令的校正與舵機泵各欄位的意思，寫在錄音自帶的顯示版面裡。
     let veeConfig = null, veeConfigError = null;
     if (S.cls.veeSettings?.length) {
@@ -1214,7 +1215,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
 
   // ---- 地圖（view_map.js）----
   const mapView = VDRMapView.create({ ...view, ownM, own, ownMid, MLAT, MLON, ownHdgAt, BASEMAPS, rememberBasemap, chartName,
-    osel, names, aisSources, otherTrack: vessels.otherTrack, dims, samples: vessels.samples, hAt,
+    osel, names, aisSources, stations: ais.stations, otherTrack: vessels.otherTrack, dims, samples: vessels.samples, hAt,
     // Clicking a target on the map selects it as the other vessel, as the list in the navigation tab does.
     chooseOther: (m) => { if (osel.value !== m && vessels.choose(m)) osel.dispatchEvent(new Event('change')); } });
   const { map, ownMarker, drawMap, drawOtherStatic, refreshOwnLine, mapLabels, tileSt, resetGhosts } = mapView;

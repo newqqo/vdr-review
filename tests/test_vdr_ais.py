@@ -1,0 +1,48 @@
+"""AIS aids to navigation, base stations, rescue aircraft and safety messages on invented messages; the cases are in ais_cases.cjs."""
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+NODE = shutil.which("node")
+CASES = Path(__file__).with_name("ais_cases.cjs")
+pytestmark = pytest.mark.skipif(not NODE, reason="node is not installed")
+
+
+def case(name):
+    out = subprocess.run([NODE, str(CASES), name], check=True, capture_output=True, text=True, encoding="utf-8")
+    return json.loads(out.stdout)
+
+
+def test_buoys_base_stations_and_aircraft_are_kept_apart_from_vessels():
+    r = case("stations")
+    assert r["vessels"] == ["200000101"] and r["names"] == []
+    aids = r["stations"]["aid"]
+    # The off-position flag is per report, and unknown when the second says the position is not a timed fix.
+    assert aids["992000001"] == {"type": 30, "name": "SYNTHETIC BUOY 1", "virtual": False,
+                                 "track": [[0, -12.25, 100.5, False], [180000, -12.25, 100.5, True]]}
+    assert (aids["992000002"]["virtual"], aids["992000002"]["type"], aids["992000002"]["track"]) == (True, 9, [[1000, 1, -170.125, None]])
+    assert aids["992000002"]["name"] == "SYNTHETIC LONG NAME TWO"
+    assert aids["992000003"]["name"] == "SYNTHETIC NAME TWENTY MORE"
+    assert "992000004" not in aids                                       # position not available
+    assert r["stations"]["base"] == {"002000001": {"track": [[4000, 10.5, 20.25]]}}   # the MMSI keeps its leading zeros
+    assert r["stations"]["sar"] == {"111200001": {"track": [[5000, 5, 6, 300, 120, 45.5], [6000, 5.1, 6.1, None, None, None]]}}
+
+
+def test_a_message_closed_by_an_empty_sentence_is_read():
+    assert case("emptyPart") == {"length": 48, "closed": [["SYNTHETIC NAME TWENTYX", 1]], "open": [], "alone": []}
+
+
+def test_a_safety_message_heard_on_two_inputs_is_one_event():
+    assert case("texts") == [
+        [0, "ais", "VDM", "002000001", "SYNTHETIC NOTICE 1", 3, 30],
+        [40, "ais", "VDO", "200000101 → 200000102", "SYNTHETIC REPLY", 1, 40],
+        [200, "ais", "VDM", "002000001", "SYNTHETIC NOTICE 1", 1, 200]]
+
+
+def test_a_station_stays_on_the_map_longer_than_a_vessel():
+    assert case("age") == {"vessel": [False, True, None], "station": [False, False, True, None]}
