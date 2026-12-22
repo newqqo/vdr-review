@@ -486,6 +486,18 @@ LAPTOP_JS = """() => {
 }"""
 
 
+LEGEND_JS = """async()=>{const bar=document.querySelector('#playbackBar'),row=bar.querySelector('.shiprow'),legend=document.querySelector('#seekLegend');
+  const size=()=>[bar.clientWidth,bar.clientHeight,bar.scrollHeight,Math.round(row.getBoundingClientRect().width)];
+  const list=legend.querySelector('ul'),before=size();
+  legend.querySelector('summary').click();
+  await new Promise(done=>legend.addEventListener('toggle',()=>requestAnimationFrame(done),{once:true}));
+  const box=list.getBoundingClientRect(),button=legend.getBoundingClientRect(),after=size();
+  const seen=[...list.children].every(li=>{const r=li.getBoundingClientRect();return list.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))});
+  legend.open=false;
+  return {before,after,seen,scrolls:getComputedStyle(bar).overflowY,gap:Math.round(box.top-button.bottom),
+    inside:box.left>=0&&box.right<=innerWidth&&box.bottom<=innerHeight}}"""
+
+
 def laptop_sizes(browser, html: Path, sample: Path) -> dict:
     """#78, on the synthetic sample: in English at 1280x720 and Japanese at 1366x768, with a tool open, the tool tabs
     and their buttons stay on one row, the jump field stays on the first player row, the map title is not cut, every
@@ -513,6 +525,13 @@ def laptop_sizes(browser, html: Path, sample: Path) -> dict:
             assert all(h <= 52 for _, h in v["labels"]) and all("Synthetic" not in t for t, _ in v["labels"]), (locale, v)
             assert len(v["shortCaptions"]) == 2 and all(len(s) < len(tip) for s, tip in v["shortCaptions"]), (locale, v)
             result[f"{locale} {width}x{height}"] = {k: v[k] for k in ("titleMode", "labels", "shortCaptions")}
+            # #106: at this width the playback bar scrolls when its content is too tall. Opening the legend must not
+            # lengthen the bar or move its row, and every line of the legend can be seen.
+            page.set_viewport_size({"width": 980, "height": 900})
+            page.wait_for_function("getComputedStyle(document.querySelector('#playbackBar')).overflowY === 'auto'")
+            legend = page.evaluate(LEGEND_JS)
+            assert legend["before"] == legend["after"], (locale, legend)
+            assert legend["seen"] and legend["inside"] and 0 <= legend["gap"] <= 6, (locale, legend)
         finally:
             context.close()
     return result
