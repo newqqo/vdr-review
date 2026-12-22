@@ -72,7 +72,7 @@ function create(deps) {
     const h = shipItems(t).map(([key, label, value, report, shown]) => key === 'alerts'
       ? '<button type="button" class="sn alerts' + (!value.startsWith('0') ? ' on' : '') + '" title="' + esc(tr('now.alertsHint', { minutes: VDR.ALERT_STALE_MS / 60000 })) + '"><span class="k">' + esc(label) + '</span> <b>' + esc(value) + '</b></button>'
       : '<span class="sn" data-k="' + esc(key) + '" title="' + esc(reportInfo(report, t)) + '"><span class="k">' + esc(label) + '</span> <b>' + esc(shown || value) + '</b></span>').join('');
-    if (h !== shipLast) { shipLast = h; $('shipNow').innerHTML = h; height.grow(); }
+    if (h !== shipLast) { shipLast = h; VDRViewUtil.patch($('shipNow'), h); height.grow(); }
   }
   $('shipNow').onclick = (e) => {
     if (!e.target.closest('.alerts')) return;

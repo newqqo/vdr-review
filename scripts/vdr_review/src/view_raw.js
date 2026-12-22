@@ -116,7 +116,7 @@ function create(deps) {
   function rawTick(t) {
     if (!rawAll.length || !$('rawDetails').open) return;
     const h = rawBody(queryMs(t));
-    if (h !== rawLast) { rawLast = h; const b = $('rawBody'); if (b) b.innerHTML = h; }
+    if (h !== rawLast) { rawLast = h; const b = $('rawBody'); if (b) VDRViewUtil.patch(b, h); }
   }
   $('rawFilter').value = '';
   if (rawAll.length) {

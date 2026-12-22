@@ -36,7 +36,7 @@ data.push({t:10,port:3,s:'.()*\\+?^$[]{}|-'},{t:1,port:3,s:'A'.repeat(320)});
 const S={raw:V.sourceIndex(data)},nodes={},$=k=>nodes[k]??={};
 $('rawDetails').open=true;
 const tr=(k,p)=>k+JSON.stringify(p),esc=String,infoNote=String,sourceLabel=String,
-  html=(k,f)=>$(k).innerHTML=f(),tNow=()=>22,queryMs=x=>x,reviewStart=()=>0,reviewEnd=()=>50,
+  html=(k,f)=>$(k).innerHTML=f(),VDRViewUtil={patch:(b,h)=>{b.innerHTML=h}},tNow=()=>22,queryMs=x=>x,reviewStart=()=>0,reviewEnd=()=>50,
   fmtClock=String,fmtDT=String,clearTimeout=()=>{},setTimeout=(f,d)=>{assert.equal(d,200);return f};
 let clock=0,delay=false,release;
 const performance={now:()=>clock+=delay?10:0};
@@ -1126,7 +1126,7 @@ const frames=[0,1,2,3].map(i=>({vendor:'hldb',path:'only',member:'D',picture:i,t
 let now=0,pagehide;
 const image={parentElement:{hidden:false},removeAttribute(){this.src=''},decode:async()=>{}};
 const unit={frames,img:image,token:0,key:'',member:'D'};
-const radarUnits=[unit],tNow=()=>now,html=()=>{},$=()=>({open:true});
+const radarUnits=[unit],tNow=()=>now,html=()=>{},htmlBindings=new Map(),$=()=>({open:true});
 const lastAtOrBefore=(fs,ms,field)=>fs.findLastIndex(f=>f[field]<=ms);
 const hlvLane=()=>({pool:{warm(){}}}),hlvDecode=()=>{},sha256=()=>{};
 const window={addEventListener:(key,fn)=>pagehide=fn};

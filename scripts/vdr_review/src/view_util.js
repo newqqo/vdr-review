@@ -65,7 +65,32 @@
     };
   }
 
-  const api = { lastAtOrBefore, lastT, PAGE_ROWS, pageControls, pageStart, download, sizeText, signed, helm, steadyHeight };
+  /**
+   * Shows `html` in `el` by changing only what differs. What is redrawn while playing keeps its elements: a button
+   * pressed during a change still gets its click, the focus stays, and a tooltip being read stays up.
+   * @param {any} el @param {string} html
+   */
+  function patch(el, html) {
+    if (!el.firstChild) { el.innerHTML = html; return; }
+    const next = el.cloneNode(false); next.innerHTML = html;
+    const same = (/** @type {any} */ a, /** @type {any} */ b) => {
+      for (let i = 0; i < b.childNodes.length; i++) {
+        const now = a.childNodes[i], then = b.childNodes[i];
+        if (!now) { a.append(...[...b.childNodes].slice(i)); return; }   // the rest is new, and has left b
+        if (now.nodeName !== then.nodeName) now.replaceWith(then.cloneNode(true));
+        else if (now.nodeType !== 1) { if (now.data !== then.data) now.data = then.data; }
+        else {
+          for (const { name } of [...now.attributes]) if (!then.hasAttribute(name)) now.removeAttribute(name);
+          for (const { name, value } of then.attributes) if (now.getAttribute(name) !== value && !(name === 'title' && now.matches(':hover'))) now.setAttribute(name, value);
+          same(now, then);
+        }
+      }
+      while (a.childNodes.length > b.childNodes.length) a.lastChild.remove();
+    };
+    same(el, next);
+  }
+
+  const api = { patch, lastAtOrBefore, lastT, PAGE_ROWS, pageControls, pageStart, download, sizeText, signed, helm, steadyHeight };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.VDRViewUtil = api;
 })(typeof self !== 'undefined' ? self : this);
