@@ -1,5 +1,5 @@
 // @ts-check
-// 數位與類比輸入（FURUNO sporadic、HLD-B 的 $VRXDR、Danelec 的接點）：目前各輸入的狀態與數值、載入時段內的每次開關變化，名稱、狀態文字與換算取自錄音內的設定。
+// 數位與類比輸入（FURUNO sporadic、HLD-B 的 $VRXDR、Danelec 的接點、句子裡自帶名稱的開關）：目前各輸入的狀態與數值、載入時段內的每次開關變化，名稱、狀態文字與換算取自錄音內的設定。
 // Digital and analog inputs recorded by FURUNO, HLD-B and Danelec VDRs: state and value now, and every on/off change in the review window.
 const VDRDigitalView = (() => {
 'use strict';
@@ -26,15 +26,17 @@ function create(deps) {
     list.querySelector('tr.cur')?.classList.remove('cur');
     list.querySelector('tr[data-i="' + i + '"]')?.classList.add('cur');
   }
-  // HLD-B and Danelec contacts come from sentences (inputs.js); FURUNO states from its own records, with the settings of each block.
-  const contacts = S.extras ? null : S.inputs;
+  // Contacts come from sentences (inputs.js). FURUNO states come from its own records, with the settings of each block, and
+  // its recordings may have switches in sentences as well.
+  const contacts = S.extras ? null : S.inputs, sent = contacts || S.inputs?.switches;
+  const sentAt = id => sent?.digital.find(d => d.id === id);
   if (S.extras || contacts) {
-    const timeline = contacts ? contacts.timeline : VDRFuruno.digitalTimeline(S.extras.digital), fu = S.cls.furuno, analog = S.inputs?.analog || [];
+    const timeline = new Map([...(contacts ? [] : VDRFuruno.digitalTimeline(S.extras.digital)), ...(sent?.timeline || [])]), fu = S.cls.furuno, analog = S.inputs?.analog || [];
     const allRows = [], errors = contacts ? [] : S.extras.errors.filter(e => e.kind === 'sporadic');
     const configs = new Map(), emptyInputs = [];
     function namesAt(ms) {
-      const config = contacts ? contacts.digital : fu.digital_configs.length ? VDRFuruno.digitalConfigAt(fu, ms) : emptyInputs;
-      if (!configs.has(config)) configs.set(config, new Map(config.map(d => [d.id, d])));
+      const config = !contacts && fu.digital_configs.length ? VDRFuruno.digitalConfigAt(fu, ms) : emptyInputs;
+      if (!configs.has(config)) configs.set(config, new Map([...config, ...(sent?.digital || [])].map(d => [d.id, d])));
       return configs.get(config);
     }
     for (const [id, seq] of timeline) seq.forEach((r, k) => { if (!r.quiet) allRows.push({
@@ -50,14 +52,16 @@ function create(deps) {
       const d = namesAt(ms).get(id);
       return d ? [d.category, d.name].filter(Boolean).join('｜') : tr('digital.input', { id });
     };
+    // Many recordings give an input the same text as category and as name: the panel writes it once.
+    const inputLabel = (id, ms) => { const d = namesAt(ms).get(id); return d && d.category === d.name ? d.name : inputText(id, ms); };
     digitalText = r => [inputText(r.id, r.time), '', stateText(r.id, r.from, r.time) + ' → ', stateText(r.id, r.to, r.time, r.uncertain)];
     const sinceCell = ms => ms >= W0 + ofs() * 1000 && ms < W1 + ofs() * 1000
       ? '<button type="button" class="etime" data-t="' + ms + '">' + esc(fmtClock(ms / 1000).slice(0, 8)) + '</button>' : esc(fmtDT(ms).slice(0, 19));
     let lastIndex = '', lastNames = null, lastLanguage = '', offset = 0, only = /** @type {any} */ (null), counts = new Map();
-    const inputs = [...timeline], busy = new Set((contacts?.digital || []).filter(d => d.busy).map(d => d.id));
+    const inputs = [...timeline], busy = new Set((sent?.digital || []).filter(d => d.busy).map(d => d.id));
     const choose = () => { offset = 0; listed = only == null ? digitalRows : windowRows.filter(r => r.id === only); };
     // A contact that stopped reporting has no known state; a state recorded on change (FURUNO) holds until the next one.
-    const pauses = new Map((contacts?.digital || []).map(d => [d.id, d.pause]));
+    const pauses = new Map((sent?.digital || []).map(d => [d.id, d.pause]));
     const stopped = (id, r, ms) => r.until != null && ms - r.until > (pauses.get(id) || VDRInputs.PAUSE);
     digitalNowBody = ms => {
       const now = inputs.map(([id, seq]) => { const i = lastAtOrBefore(seq, ms); return i >= 0 && stopped(id, seq[i], ms) ? -2 - i : i; });
@@ -66,7 +70,7 @@ function create(deps) {
       lastIndex = index; lastNames = names; lastLanguage = language;
       return inputs.map(([id, seq], k) => {
         const r = seq[now[k]], gone = now[k] < -1 && seq[-2 - now[k]];
-        return '<tr data-id="' + id + '"><td>' + esc(inputText(id, ms)) + '</td><td>' + (r ? '<b>' + esc(stateText(id, r.state, ms, r.uncertain)) + '</b>' : '—') + '</td><td>'
+        return '<tr data-id="' + id + '"><td>' + esc(inputLabel(id, ms)) + '</td><td>' + (r ? '<b>' + esc(stateText(id, r.state, ms, r.uncertain)) + '</b>' : '—') + '</td><td>'
           + (r ? sinceCell(r.time) + (r.quiet ? ' <span class="note">' + esc(tr('digital.orEarlier')) + '</span>' : '')
             : gone ? '<span class="note">' + esc(tr('digital.stopped', { time: fmtClock(gone.until / 1000).slice(0, 8) })) + '</span>' : '') + '</td><td>'
           + (counts.has(id) ? '<button type="button" class="linkbtn" data-only="' + id + '" aria-pressed="' + (only === id) + '" title="' + esc(tr('digital.only')) + '">' + counts.get(id) + '</button>' : '') + '</td></tr>';
@@ -92,18 +96,18 @@ function create(deps) {
         + (timeline.size ? '<h3>' + esc(tr('digital.now')) + '</h3><table class="streams digital now"><thead><tr><th>' + [tr('digital.col.input'), tr('digital.col.state'), tr('digital.col.since'), tr('digital.col.count')].map(esc).join('</th><th>')
           + '</th></tr></thead><tbody id="digitalNow">' + digitalNowLast + '</tbody></table>' : '') + '</div><div>'
         + (timeline.size ? '<h3 class="changes-of">' + esc(tr('digital.changes'))
-          + (only == null ? '' : ' · ' + esc(inputText(only, tNow() * 1000)) + ' <button type="button" class="linkbtn" data-only="">' + esc(tr('digital.showAll')) + '</button>') + '</h3>' : '')
+          + (only == null ? '' : ' · ' + esc(inputLabel(only, tNow() * 1000)) + ' <button type="button" class="linkbtn" data-only="">' + esc(tr('digital.showAll')) + '</button>') + '</h3>' : '')
         + '<p class="note">' + esc(tr(timeline.size ? 'digital.summary' : 'digital.noRecords', { inputs: timeline.size, changed: counts.size, changes: windowRows.length })) + '</p>'
         + (digitalRows.length < windowRows.length ? '<p class="note">' + esc(tr('digital.busy', { count: [...counts.keys()].filter(id => busy.has(id)).length, changes: windowRows.length - digitalRows.length })) + '</p>' : '')
         + (errors.length ? '<p class="warn">' + esc(tr('digital.unreadable', { count: errors.length, message: errorText(errors[0].error) })) + '</p>' : '')
         + pageControls(offset, listed.length)
         + (listed.length ? '<table class="streams digital changes"><thead><tr><th>' + [tr('digital.col.time'), tr('digital.col.input'), tr('digital.col.change')].map(esc).join('</th><th>') + '</th></tr></thead><tbody>'
           + listed.slice(offset, offset + PAGE_ROWS).map((r, i) => {
-            const [label, , from, to] = digitalText(r);
+            const [, , from, to] = digitalText(r), label = inputLabel(r.id, r.time);
             return '<tr data-i="' + (i + offset) + '"><td>' + sinceCell(r.time) + '</td><td>' + esc(label)
               + '</td><td>' + esc(from) + '<b>' + esc(to) + '</b></td></tr>';
           }).join('') + '</tbody></table>' : '') + '</div></div>'
-        + infoNote(tr(contacts ? contacts.layout ? 'digital.layoutNote' : 'digital.contactNote' : 'digital.note'));
+        + infoNote([contacts?.named ? '' : tr(contacts ? contacts.layout ? 'digital.layoutNote' : 'digital.contactNote' : 'digital.note'), sent?.named ? tr('digital.namedNote') : ''].filter(Boolean).join(' '));
     }
     S.refreshDigitalWindow = (start, end) => {
       digitalNowLast = ''; // A clock change can invalidate a jump even if the state is unchanged.
@@ -146,9 +150,9 @@ function create(deps) {
     rows: () => digitalRows,
     /** Cells of a change [input, '', from, to], or null without digital inputs. */
     text: () => digitalText,
-    /** Where the event sequence says a change comes from; undefined for FURUNO's own records. */
-    origin: contacts ? 'contact' : undefined,
-    source: contacts ? r => { const d = contacts.digital.find(d => d.id === r.id); return d?.source || 'XDR ' + d?.input; } : undefined };
+    /** Where the event sequence says a change comes from. */
+    origin: r => sentAt(r.id) ? 'contact' : 'digital',
+    source: r => { const d = sentAt(r.id); return d ? d.source || 'XDR ' + d.input : 'Digital ' + r.id; } };
 }
 return { create };
 })();

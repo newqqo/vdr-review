@@ -788,6 +788,7 @@ def run(html: Path, executable: str, out: Path) -> dict:
         states = page.locator("#radarGrid .radar-state").all_text_contents()
         assert "使用中海圖：SY000001（第 43 版、更新 7）" in states[1] and "16 秒" not in states[1], states
         assert "與 JRC 播放程式核對" in page.locator("#radarNote").text_content()
+        page.locator("#radarAbout").evaluate("n => { n.open = true; }")
         page.locator("#radarClock").select_option("recv")
         assert page.locator("#radarGrid img:not([hidden])").count() == 0
         assert page.locator("#radarGrid img[src]").count() == 0

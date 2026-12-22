@@ -1054,6 +1054,9 @@ $('loadbtn').onclick = async () => {
     S.inputs = extras ? { analog: VDRInputs.voltages(extras.analog, S.cls.furuno.analog_configs) }
       : S.cls.hldb?.config ? await VDRInputs.transducers(recs, S.cls.hldb.config.sensors, VDR.checksumOk, pause)
         : veeConfig?.contacts ? await VDRInputs.points(recs, veeConfig.contacts, VDR.checksumOk, pause) : null;
+    // Switches that carry their name in the sentence; contacts named by HLD-B or Danelec settings are not listed a second time.
+    const switches = extras || !S.inputs ? await VDRInputs.switches(recs, VDR.checksumOk, VDR.isBellStep, pause) : null;
+    if (switches) S.inputs = extras ? { ...S.inputs, switches } : switches;
     if (S.inputs) VDRInputs.fill(S.conning.values, S.inputs.analog);
     // 資料流清單：實際收到的句子（只統計），FURUNO 另讀第一個區塊的設定列出各輸入。設定讀不出來只在清單註明，不影響核聽；雜湊不符照樣停止。
     // With ROR sentences in the recording the scaled input is not used, so it is not listed as used either.
@@ -1093,6 +1096,7 @@ $('loadbtn').onclick = async () => {
           ...nsk.map((x) => ({ key: String(x.port), port: x.port, name: x.equipment, off: x.enabled === false, equipment: [x.model, tr('streams.nsk', { channel: x.channel })].filter(Boolean).join(' ') }))] };
       } catch (e) { S.streams.configError = e; }
     }
+    for (const o of S.streams.nmea) if (switches?.ports.has(o.port) && !o.uses.includes('inputs')) o.uses.push('inputs');
     // JCY-1900 的 event/event###.evt：VDR 自己的事件紀錄。每檔最多 1 萬筆（約 400 kB），全部讀完才知道載入開始時哪些狀況仍在發生；
     // 讀不出來的檔只在資料流清單註明，不影響核聽。
     S.jrcEvents = null;

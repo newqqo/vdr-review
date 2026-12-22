@@ -179,7 +179,7 @@ label:has(>input[type=checkbox]){display:inline-flex;align-items:center;min-heig
 #tcpanel{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13.5px;background:#fff8e6;border:1px solid #f0d9a0;border-radius:6px;padding:6px 10px;margin:4px 0}#tcpanel[hidden]{display:none}#tcgps{flex-basis:100%}
 #radarGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px}.radar-unit{margin:0;min-width:0;container-type:inline-size}.rs-short{display:none}@container (width < 560px){.radar-unit .rs-full{display:none}.radar-unit .rs-short{display:inline}}@container (width < 340px){.radar-save>span,.one .radar-unit figcaption>:is(b,.note){display:none}}.radar-unit figcaption{font-size:13px}.radar-unit{display:grid;grid-template:minmax(0,1fr) auto/fit-content(50%) minmax(0,1fr);column-gap:8px}.radar-unit figcaption{grid-area:2/1;display:flex;align-items:baseline;gap:6px;min-width:0;white-space:nowrap}.radar-unit figcaption .note{overflow:hidden;text-overflow:ellipsis}.radar-unit img{grid-area:1/1/2/3;display:block;width:100%;height:100%;min-height:0;object-fit:contain;background:#0e1a1d;border-radius:4px;cursor:zoom-in}.radar-state{grid-area:2/2;align-self:center}.radar-unit img[hidden]~.radar-state{grid-area:1/1/2/3;place-self:center;text-align:center}.radar-unit:has(>img[hidden]) .radar-save{visibility:hidden}
 #archiveNotice[hidden],#radarBig[hidden],#exportCancel[hidden],#exportJob:has(#exportstatus:empty):has(#exportCancel[hidden]){display:none}
-.radar-top>.radar-tabs:not([hidden]){display:contents}.radar-top>.info{margin-left:auto}.radar-top>.info[open]{order:9;flex-basis:100%}
+.radar-top>.radar-tabs:not([hidden]){display:contents}.radar-top>.info{margin-left:auto;position:relative}
 .step-buttons,.page-steps{display:inline-flex;align-items:center;gap:5px}.page-steps{margin:5px 0;flex-wrap:wrap}
 #radarDialog{max-width:96vw;max-height:96vh;padding:8px;border:1px solid var(--grid);border-radius:8px}#radarDialog::backdrop{background:#000a}
 #radarStage{position:relative;overflow:hidden;display:grid;place-items:center;touch-action:none;cursor:zoom-in;background:#0b1a22;border-radius:5px}
@@ -337,7 +337,14 @@ body:not(.editing) .adv{display:none!important}body.editing .simple-only{display
 #radarGrid{flex:1 1 0;min-height:0;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));grid-auto-rows:minmax(110px,1fr)}
 #radarClock{max-width:100%}
 #radarGrid img:focus-visible{outline-offset:-3px}
-@container radar (width < 270px){.radar-top>.info{display:none}}
+/* One screen needs no row of buttons: the note's button goes to the end of the caption line. */
+.radar-body{position:relative}.radar-top:has(#radarTabs[hidden]){order:1}
+.radar-top:has(#radarTabs[hidden]):has(#radarClockNow:empty){position:absolute;right:10px;bottom:7px}
+/* The note lies over the pictures, which keep their place and size. */
+.radar-note{box-sizing:border-box;position:absolute;z-index:5;right:0;top:calc(100% + 4px);width:max-content;max-width:min(340px,calc(100cqw - 22px));padding:8px 10px;background:var(--paper);border:1px solid var(--line);border-radius:8px;box-shadow:0 10px 28px #132f4330}
+.radar-note>*{margin:0}.radar-note>label:not([hidden]){display:block;margin-top:6px}.radar-top:has(#radarTabs[hidden]) .radar-note{top:auto;bottom:calc(100% + 4px)}
+.radar-body:has(#radarTabs[hidden]) .radar-state{padding-right:84px}
+@container radar (width < 270px){.radar-top>.info{display:none}.radar-body .radar-state.radar-state{padding-right:0}}
 @container radar (height < 295px){
  .radar-body{padding:4px 6px;gap:4px}
  .radar-unit figcaption,.radar-state{font-size:12px}
@@ -406,6 +413,8 @@ table.targets tr.close .linkbtn{color:#05645e}
 .nav-top .card{flex:1 1 200px;margin:0}.nav-top .card:not([open]){border:0;padding:0}.nav-top .card[open]{flex-basis:100%}
 /* Wide enough: the changes stand beside the present states. */
 #digitalDetails .tool-scroll{container:inputs / inline-size}
+/* One line for each input: only a long name may take two. */
+table.digital.now :is(th,td:not(:first-child)){white-space:nowrap}
 @container inputs (width >= 720px){.inputs{display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 24px;align-items:start}}
 #eventList mark{background:#ffe08a;color:inherit;border-radius:2px}
 #eventList{display:flex;flex-direction:column;flex:1 0 auto;height:0;min-height:0;overflow:visible}
@@ -777,7 +786,7 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
 <div role="radiogroup" aria-labelledby="trailName" title="船影：過去 10 分鐘內每隔幾秒畫一次本船船形（需本船尺寸）" data-i18n-title="map.trailHint"><b id="trailName" data-i18n="map.trail">船影（秒）</b><label><input type="radio" name="ghost" value="0"> <span data-i18n="ui.hide">不顯示</span></label><label><input type="radio" name="ghost" value="10"> 10</label><label><input type="radio" name="ghost" value="20" checked> 20</label><label><input type="radio" name="ghost" value="30"> 30</label></div>
 </div><div class="map-notes"><span id="mapInterp" class="map-badge" role="note" hidden title="地圖上的船位為內插估算。核聽表採用當時已收到的船位。" data-i18n-title="map.interpolatedHint" aria-label="地圖上的船位為內插估算。核聽表採用當時已收到的船位。" data-i18n-aria-label="map.interpolatedHint"><span data-i18n="map.interpolated">內插</span></span><div id="mapstatus" role="status"></div><div class="note" id="tilest" hidden></div><span id="chartaddsum" class="note" role="status"></span><div id="aisNote" role="status" hidden></div></div><button type="button" id="otherHint" class="map-edge" hidden><span class="edge-arrow" aria-hidden="true">↑</span><span id="otherHintText"></span></button><button type="button" id="backToShip" class="map-back" hidden title="地圖回到本船並恢復跟隨" data-i18n-title="map.backToShipHint"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="3"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/></svg><span data-i18n="map.backToShip">回到本船</span></button></section>
 <div id="toolDock" role="group" aria-label="工具頁籤" data-i18n-aria-label="layout.tools"></div>
-<details id="radarDetails" class="tool" hidden><summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 12 20 4M12 7a5 5 0 1 0 5 5"/><circle cx="9" cy="12" r="1"/></svg><span data-i18n="ui.radarTitle">雷達／ECDIS 畫面</span><span class="tab-count" id="radarCount"></span></summary><div class="tool-window"><div class="tool-scroll radar-body"><div class="radar-top"><div id="radarTabs" class="radar-tabs" hidden></div><label id="radarClockLabel" class="note"><span data-i18n="ui.radar.clock">選圖依據</span> <select id="radarClock"><option value="time" data-i18n="ui.radar.byImage">畫面時間</option><option value="recv" data-i18n="ui.radar.byReceipt">VDR 收到時間</option></select></label><details class="info"><summary data-i18n="ui.noteToggle">ⓘ 說明</summary><div id="radarNote" class="note" data-i18n="ui.radarNote">時間是畫面時間；FURUNO Live Player 顯示的是 VDR 收到時間，最多晚約 2 秒。</div></details></div><div id="radarGrid"></div></div></div></details>
+<details id="radarDetails" class="tool" hidden><summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 12 20 4M12 7a5 5 0 1 0 5 5"/><circle cx="9" cy="12" r="1"/></svg><span data-i18n="ui.radarTitle">雷達／ECDIS 畫面</span><span class="tab-count" id="radarCount"></span></summary><div class="tool-window"><div class="tool-scroll radar-body"><div class="radar-top"><div id="radarTabs" class="radar-tabs" hidden></div><details id="radarAbout" class="info"><summary><span data-i18n="ui.noteToggle">ⓘ 說明</span><b id="radarClockNow"></b></summary><div class="radar-note"><div id="radarNote" class="note" data-i18n="ui.radarNote">時間是畫面時間；FURUNO Live Player 顯示的是 VDR 收到時間，最多晚約 2 秒。</div><label id="radarClockLabel" class="note"><span data-i18n="ui.radar.clock">選圖依據</span> <select id="radarClock"><option value="time" data-i18n="ui.radar.byImage">畫面時間</option><option value="recv" data-i18n="ui.radar.byReceipt">VDR 收到時間</option></select></label></div></details></div><div id="radarGrid"></div></div></div></details>
 <details id="waveDetails" class="tool">
  <summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 10v4m4-9v14m5-17v20m5-15v10m4-7v4"/></svg><span data-i18n="layout.wave">波形</span></summary>
  <div class="tool-window">

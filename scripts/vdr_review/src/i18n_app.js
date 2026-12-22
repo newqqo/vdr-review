@@ -533,6 +533,7 @@ const rows=[
  ['digital.analogInput','類比輸入 {id}','Analog input {id}','アナログ入力 {id}','模拟输入 {id}'],
  ['digital.analogNote','依錄音內的校正換算；正負照船上的設定，不分左右。','Converted with the calibration in the recording; plus and minus follow the settings on board, not starboard and port.','録音内の校正で換算しています。正負は船上の設定のままで、左右を示しません。','依录音内的校准换算；正负照船上的设置，不分左右。'],
  ['digital.contactNote','名稱與狀態文字取自錄音內的設定；超過 1 分鐘沒有回報就不顯示狀態。','Names and state labels come from the settings in the recording; after a minute without a report no state is shown.','名称と状態の文字は録音内の設定によります。1 分以上報告がないときは状態を表示しません。','名称与状态文字取自录音内的设置；超过 1 分钟没有回报就不显示状态。'],
+ ['digital.namedNote','句子裡自帶名稱的開關照原名列出；狀態碼的意思沒有錄到，照原值顯示。','Switches named in the sentence itself keep that name; what the state numbers mean is not recorded, so they are shown as they are.','文の中に名称があるスイッチはその名称で表示します。状態番号の意味は記録されていないため、そのまま表示します。','语句里自带名称的开关照原名列出；状态码的意思没有录到，照原值显示。'],
  ['digital.layoutNote','名稱與狀態文字取自錄音內的顯示版面，版面可能接錯或寫反；停止回報後就不顯示狀態。','Names and state labels come from the display layout in the recording, which can be wired wrongly or the wrong way round; once an input stops reporting, no state is shown.','名称と状態の文字は録音内の表示レイアウトによります。レイアウトの割り当てや状態が逆の場合があります。報告が途絶えたあとは状態を表示しません。','名称与状态文字取自录音内的显示版面，版面可能接错或写反；停止回报后就不显示状态。'],
  ['digital.state','狀態 {state}','state {state}','状態 {state}','状态 {state}'],
  ['digital.input','數位輸入 {id}','Digital input {id}','デジタル入力 {id}','数字输入 {id}'],

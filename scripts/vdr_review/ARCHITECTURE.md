@@ -44,7 +44,7 @@ English version below.
 | | `view_moves.js` | 「操船」分頁的「找」：俥鐘各檔位、推進指令的倒俥與停俥、大舵角、軸反轉，以及操作與聲音密集的時段。和曲線讀同一份資料，不匯出。可在 Node 測試。 |
 | | `view_radar.js` | 雷達與 ECDIS 畫面、放大檢視、選看哪幾個畫面。 |
 | | `view_gauges.js` | 操船面板的圖示：船形（相對風、橫移）、舵角條、俥鐘階梯。由 `view_conning.js` 使用。 |
-| | `inputs.js` | 類比輸入與感測器接點（FURUNO 電壓、HLD-B 的 `$VRXDR`）：依錄音自帶的設定命名、換算；沒有標準句子時補上操船資料的舵角、舵令、轉速。可在 Node 測試。 |
+| | `inputs.js` | 類比輸入與感測器接點（FURUNO 電壓、HLD-B 的 `$VRXDR`）：依錄音自帶的設定命名、換算；句子裡自帶名稱的開關照原名列出；沒有標準句子時補上操船資料的舵角、舵令、轉速。可在 Node 測試。 |
 | | `view_digital.js`、`view_conning.js`、`view_raw.js` | 輸入訊號（接點與類比輸入）、操船資料、原始句子三張表。 |
 | | `view_events.js` | 警報與事件、JCY-1900 事件紀錄與資料檢查、事件序列與其 CSV。 |
 | | `view_ship.js` | 播放列下方的當下船況；聽寫 CSV 每句附的船況欄。 |
@@ -142,7 +142,7 @@ the build and tests work, and where a new VDR format plugs in. See [GUIDE.md](GU
 | | `measure.js` | The ruler: distance and true bearing between two points on the map; on an enlarged radar or ECDIS screen a known distance sets the scale first. The calculations load in Node. |
 | | `view_trend.js` | Conning curves under the time plot: rudder and order, telegraph, propulsion order with engine and shaft speed, pitch, thrusters, rate of turn, depth, and the transcript on the same axis. Loads in Node. |
 | | `view_moves.js` | "Find" in the conning panel: telegraph steps, astern and stop among propulsion orders, large rudder angles, reversed shafts, and periods with many orders and much sound. Reads the same lanes as the curves; nothing is exported. Loads in Node. |
-| | `inputs.js` | Analog inputs and sensor contacts (FURUNO voltages, `$VRXDR` of HLD-B), named and scaled by the recording's own settings; stands in for rudder, order and speed where the recording has no sentence. Loads in Node. |
+| | `inputs.js` | Analog inputs and sensor contacts (FURUNO voltages, `$VRXDR` of HLD-B), named and scaled by the recording's own settings, and switches named in the sentence itself; stands in for rudder, order and speed where the recording has no sentence. Loads in Node. |
 | | `view_digital.js`, `view_conning.js`, `view_raw.js` | Inputs (contacts and analog), conning values, raw sentences. |
 | | `view_gauges.js` | Pictures in the Conning panel, used by `view_conning.js`: ship with relative wind and sideways speed, rudder bars, telegraph ladders. |
 | | `view_events.js`, `view_ship.js`, `view_streams.js` | Alarms, JRC logs and checks, the event sequence and its CSV; the ship-state strip and transcript CSV columns; the stream list and data status. |

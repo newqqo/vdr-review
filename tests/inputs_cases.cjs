@@ -114,6 +114,21 @@ const cases = {
     return { slow: [slow.digital[0].pause / 1000, slow.timeline.get(1).map(s => [s.time / 1000, s.state, s.until / 1000, s.quiet])], states: [...r.timeline].map(([n, seq]) => [n, seq.map(s => [s.time / 1000, s.state])]), sources: r.digital.map(d => d.source), ports: [...r.ports] };
   },
 
+  // Switches that carry their name: the sentence of a lamp panel and XDR. Telegraph steps, names without words and other sentences are left out.
+  async named() {
+    I18N.setLocale('zh-TW');
+    const lamps = (sec, a, b, port = '7') => rec(sec, port, `QLC,S,${a},,Test lamp A,S,${b},,Test lamp B`);
+    const records = [lamps(2, 1, 2), lamps(1, 1, 2), lamps(3, 1, 1), lamps(4, 1, 1), lamps(4, 2, 2, '8'), rec(3, '7', 'ZZXDR,S,1,,BR STOP,T,60.0,R,SHAFT,S,0,,ROOM CONTROL'), rec(5, '7', 'ZZXDR,S,1,,0101,S,1.0,,PART,S,1,V,UNIT'),
+      { ...lamps(6, 2, 2), s: '$QLC,S,2,,Test lamp A,S,2,,Test lamp B*00' }, rec(6, '7', 'GPGLL,2000.000,S,1,,Test lamp A'), rec(6, '7', 'QLC,S,2,,Test lamp A,9')];
+    const sw = await I.switches(records, V.checksumOk, V.isBellStep);
+    const furuno = { digital_configs: [{ start: 0, digital: [{ id: 1, name: 'ZONE 1', category: 'FIRE', on: 'Closed', off: 'Opened' }] }], analog_configs: [] };
+    const extras = { digital: [{ id: 1, state: 1, time: 1000, blockStart: 0, order: 0, snapshot: false }], errors: [] };
+    const alone = panels({ extras: null, inputs: sw }).digital(), beside = panels({ cls: { furuno }, extras, inputs: { analog: [], switches: sw } }).digital(), rows = beside.view.rows();
+    return { nothing: await I.switches([rec(1, '7', 'ZZXDR,S,1,,BR STOP')], V.checksumOk, V.isBellStep), ports: [...sw.ports], list: sw.digital.map(d => [d.id - I.NAMED_FROM, d.category, d.name]),
+      states: [...sw.timeline.values()].map(seq => seq.map(s => [s.time / 1000, s.state, s.until / 1000, s.quiet])), alone: alone.at(4).now, note: alone.all().split('(i ')[1], beside: beside.at(4).now, both: beside.all().split('(i ')[1],
+      rows: rows.map(beside.view.text()), from: [rows[1], { id: 1 }].map(r => [beside.view.origin(r), beside.view.source(r)]) };
+  },
+
   // Inputs only stand in where the recording has no sentence for the value.
   fill() {
     const inputs = I.voltages([volts(1, 1, 2), volts(2, 1, 3), volts(3, 1, 1), volts(4, 1, 5)], [{ start: 0, analog: [setting(1, 'RUDDER ANGLE', '', [[1, 0], [3, 20]]), setting(2, 'STEERING GEAR ORDER', '', [[1, 0], [3, 20]]),
@@ -158,7 +173,7 @@ const cases = {
     const x = (sec, nfu, raw) => rec(sec, 'c1', `VRXDR,S,${nfu},,0101,S,0,,0102,G,${raw},,0201,G,700,,0202`);
     const records = [...Array.from({ length: 30 }, (_, i) => x(i + 1, +(i >= 10), i < 20 ? 1500 : 4095))];
     const inputs = await I.transducers(records, sensors, V.checksumOk), shown = panels({ extras: null, inputs }).digital();
-    return { hidden: shown.hidden, all: shown.all(), start: shown.at(0), early: shown.at(5), late: shown.at(25), ended: shown.at(200), origin: shown.view.origin, source: shown.view.source({ id: 1 }),
+    return { hidden: shown.hidden, all: shown.all(), start: shown.at(0), early: shown.at(5), late: shown.at(25), ended: shown.at(200), origin: shown.view.origin({ id: 1 }), source: shown.view.source({ id: 1 }),
       rows: shown.view.rows().map(shown.view.text()), closed: panels({ extras: null, inputs: null }).digital().view.text() };
   },
 
@@ -169,7 +184,7 @@ const cases = {
     const state = (time, value) => ({ id: 1, state: value, time: time * 1000, blockStart: 0, order: 0, snapshot: false });
     const furuno = { digital_configs: [{ start: 0, digital }], analog_configs: [{ start: 0, analog }] }, voltages = [volts(2, 1, -2.5), volts(2, 30, 2.5)];
     const shown = panels({ cls: { furuno }, extras: { digital: [state(1, 1), state(20, 0)], errors: [] }, inputs: { analog: I.voltages(voltages, furuno.analog_configs) } }).digital();
-    return { all: shown.all(), early: shown.at(5), late: shown.at(500), origin: shown.view.origin ?? null, source: shown.view.source ?? null };
+    return { all: shown.all(), early: shown.at(5), late: shown.at(500), origin: shown.view.origin({ id: 1 }), source: shown.view.source({ id: 1 }) };
   },
 };
 

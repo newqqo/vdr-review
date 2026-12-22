@@ -335,10 +335,18 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         assert page.evaluate("__vdrReview.player.paused") == paused, "Esc in the enlarged view toggled playback"
         result["radar_view"] = radar_view(page, t0)
         # Its image time is 36.25 s. The receive timestamp has one-second precision and reads 37 s.
+        # The choice lies in the note, which covers the pictures without moving them.
+        height = "[...document.querySelectorAll('#radarGrid figure:not([hidden]) img')].map(i => i.getBoundingClientRect().height)"
+        before = page.evaluate(height)
+        page.locator("#radarAbout > summary").click()
         page.locator("#radarClock").select_option("recv")
+        assert page.evaluate(height) == before and len(before) == 2, before
+        assert page.locator("#radarAbout > summary").inner_text() == "ⓘ 說明 · VDR 收到時間"
         seek(page, t0 + 36500)
         assert "待機" not in radar_ready(page, 2)[0]["state"]
         page.locator("#radarClock").select_option("time")
+        page.locator("#radarAbout > summary").click()
+        assert page.locator("#radarClock").is_hidden() and page.locator("#radarAbout > summary").inner_text() == "ⓘ 說明"
         assert "待機" in radar_ready(page, 2)[0]["state"]
         seek(page, t0 + 37000)
         result["radar"] = [{"member": u["member"], "width": u["width"]} for u in units]

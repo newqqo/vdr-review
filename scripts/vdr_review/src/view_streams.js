@@ -194,7 +194,8 @@ function create(deps) {
   }
   function renderDataStatus() {
     const c = CHS[sel.value], q = c.qa, box = $('datast'), internal = q.internal_gaps || q.gaps;
-    const edges = q.start_gap_s || q.end_gap_s ? tr('edgeGaps', { start: Math.round((q.start_gap_s || 0) * 1000), end: Math.round((q.end_gap_s || 0) * 1000) }) : '';
+    // A few milliseconds at either end are the rounding of the chosen range, not a gap.
+    const edges = Math.max(q.start_gap_s || 0, q.end_gap_s || 0) >= 0.1 ? tr('edgeGaps', { start: Math.round((q.start_gap_s || 0) * 1000), end: Math.round((q.end_gap_s || 0) * 1000) }) : '';
     const alert = $('dataalert');
     if (alert) {
       const edgeAlert = Math.max(q.start_gap_s || 0, q.end_gap_s || 0) >= 1;
@@ -206,7 +207,7 @@ function create(deps) {
     const chips = arr => arr.slice(0, 6).map(([a, b]) => '<button class="chip ghost" data-t="' + a + '">' + fmtClock(T0 + a + ofs()).slice(0, 8) + '–' + fmtClock(T0 + b + ofs()).slice(0, 8) + ' (' + esc(fmtDur(b - a)) + ')</button>').join('') + (arr.length > 6 ? esc(tr('moreSegments', { count: arr.length })) : '');
     const omitted = (q.pending_records ? '<br><span class="note">' + esc(tr('pendingRecords', { count: q.pending_records })) + '</span>' : '')
       + (q.repeated_lead_records ? '<br><span class="note">' + esc(tr('repeatedLead', { count: q.repeated_lead_records })) + '</span>' : '') + (S.skippedChannels.length ? '<br><span class="warn">' + esc(tr('omittedChannels', { channels: S.skippedChannels.join(', ') })) + '</span>' : '');
-    if (!q.gaps.length && !q.overlaps.length && !q.bad.length) { box.innerHTML = '<span class="ok">' + esc(tr('noGaps', { count: c.sources.length, codec: codecName(c.codec) })) + '</span>' + omitted; return; }
+    if (!edges && !internal.length && !q.overlaps.length && !q.bad.length) { box.innerHTML = '<span class="ok">' + esc(tr('noGaps', { count: c.sources.length, codec: codecName(c.codec) })) + '</span>' + omitted; return; }
     box.innerHTML = '<span class="warn">' + esc(tr('dataChannel')) + '</span> ' +
       (edges ? '<span class="note">' + esc(edges) + '</span> ' : '') +
       (internal.length ? esc(tr('gapDetails', { count: internal.length })) + chips(internal) : '') +

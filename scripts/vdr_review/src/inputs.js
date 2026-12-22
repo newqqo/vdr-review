@@ -1,7 +1,9 @@
 // @ts-check
 // 感測器輸入：FURUNO 的類比輸入（電壓）、HLD-B 的 $VRXDR（接點與轉換器原始數值）與 Danelec 的 $PDAND、XDR 與逐位狀態（接點）。名稱、接點的意思與換算都取自錄音自帶的設定。
+// 另外，不論廠牌，句子裡自己寫著名稱的開關（例如航行燈控制盤、主機操縱位置）照句子裡的名稱列出。
 // Sensor inputs: the voltage inputs of FURUNO recorders, the contacts and converter counts that HLD-B recorders send as
 // $VRXDR, and the contacts in Danelec recordings. Names, contact states and scales come from the recording's own settings; without a scale only the raw reading is given.
+// Switches that carry their name in the sentence, such as those of a navigation light panel, are listed under that name for every make.
 (function (/** @type {any} */ root) {
   'use strict';
   /** Full scale of the converters. A reading at the limit is an open or overloaded input, not a value. */
@@ -12,6 +14,8 @@
   const PAUSE = 60000;
   /** A contact that changes this often is a control signal, such as the orders to a steering gear pump, and no event: 20 changes or more, on average one in three minutes or more. */
   const BUSY = 20, BUSY_EVERY = 180000;
+  /** Switches named in the sentence are numbered from here on, above the numbers in any settings; no more than MAX_NAMED are listed. */
+  const NAMED_FROM = 1000000, MAX_NAMED = 500;
 
   /**
    * @typedef {[number, number][]} Scale raw reading and value, in rising order of the raw reading
@@ -127,6 +131,20 @@
     };
   }
 
+  /**
+   * Once all reports are in: how long the state of each contact holds, and which contacts change all the time.
+   * @param {ReturnType<typeof stateLog>} log @param {(id: number) => any} input the entry of a contact @returns {Map<number, State[]>}
+   */
+  function settle(log, input) {
+    for (const id of log.timeline().keys()) input(id).pause = log.hold(id);
+    const timeline = log.timeline();
+    for (const [id, list] of timeline) {
+      const changes = list.filter(x => !x.quiet).length;
+      input(id).busy = changes >= BUSY && changes * BUSY_EVERY >= list[list.length - 1].until - list[0].time;
+    }
+    return timeline;
+  }
+
   /** Records in the order of their times. @template {{ t: number }} T @param {T[]} rows @returns {T[]} */
   const inOrder = rows => rows.some((r, i) => i && rows[i - 1].t > r.t) ? rows.sort((a, b) => a.t - b.t) : rows;
 
@@ -177,14 +195,45 @@
       ports.set(r.port, (ports.get(r.port) || 0) + 1);
       for (const [id, state] of states) log.note(id, state, r.t);
     }
-    for (const id of log.timeline().keys()) digital[id - 1].pause = log.hold(id);
-    const timeline = log.timeline();
-    if (!timeline.size) return null;
-    for (const [id, list] of timeline) {
-      const changes = list.filter(x => !x.quiet).length;
-      digital[id - 1].busy = changes >= BUSY && changes * BUSY_EVERY >= list[list.length - 1].until - list[0].time;
+    const timeline = settle(log, id => digital[id - 1]);
+    return timeline.size ? { timeline, digital, analog: [], ports, layout: true } : null;
+  }
+
+  /**
+   * Switches that name themselves: a sentence made of groups of type, reading, unit and name, as in XDR, with type S, one
+   * digit, no unit and a name in words. What the digits mean is not recorded, so they stay numbers. Null when there are none.
+   * @param {{ t: number, port: any, s: string }[]} records @param {(sentence: string) => boolean} valid checksum test
+   * @param {(name: string) => boolean} known names that are read elsewhere (the steps of a telegraph) @param {() => Promise<void>} [pause]
+   * @returns {Promise<{ timeline: Map<number, State[]>, digital: any[], analog: Analog[], ports: Map<string, number>, named: boolean } | null>}
+   */
+  async function switches(records, valid, known, pause) {
+    const log = stateLog(), by = new Map(), ports = new Map(), digital = /** @type {any[]} */ ([]);
+    let count = 0;
+    for (const r of inOrder(records.filter(r => r.s[0] === '$' && r.s.includes(',S,')))) {
+      if (pause && ++count % 4096 === 0) await pause();
+      const f = r.s.slice(0, r.s.lastIndexOf('*')).split(','), found = /** @type {[string, number][]} */ ([]);
+      if (f.length < 5 || f.length % 4 !== 1) continue;
+      for (let i = 1; i < f.length; i += 4) {
+        if (!/^[A-Z]$/.test(f[i])) { found.length = 0; break; }   // another kind of sentence
+        const name = f[i + 3].trim();
+        if (f[i] === 'S' && /^\d$/.test(f[i + 1]) && !f[i + 2] && /[A-Za-z]{2}/.test(name) && !known(name)) found.push([name, +f[i + 1]]);
+      }
+      if (!found.length || !valid(r.s)) continue;
+      ports.set(r.port, (ports.get(r.port) || 0) + 1);
+      for (const [name, state] of found) {
+        const word = f[0].slice(1), key = [r.port, word, name].join('|');
+        if (!by.has(key)) {
+          if (digital.length >= MAX_NAMED) continue;
+          by.set(key, NAMED_FROM + digital.length);
+          digital.push({ id: NAMED_FROM + digital.length, name, category: word, port: r.port, on: '', off: '', input: name, source: word + ' ' + name, busy: false, pause: PAUSE });
+        }
+        log.note(by.get(key), state, r.t);
+      }
     }
-    return { timeline, digital, analog: [], ports, layout: true };
+    // Two devices may use the same names.
+    for (const d of digital.filter(d => digital.some(x => x.port !== d.port && x.source === d.source))) d.name += ' [' + d.port + ']';
+    const timeline = settle(log, id => digital[id - NAMED_FROM]);
+    return timeline.size ? { timeline, digital, analog: [], ports, named: true } : null;
   }
 
   /**
@@ -235,7 +284,7 @@
     if (values.rpm.every(x => x.source === 'X')) values.rpm = values.rpm.concat(own('rpm', (x, port) => ({ t: x.t, port, talker: '', source: 'I', n: 0, rpm: x.value, pitch: null }))).sort((a, b) => a.t - b.t);
   }
 
-  const api = { PAUSE, kindOf, fromVolts, fromCounts, configAt, voltages, transducers, points, fill };
+  const api = { PAUSE, NAMED_FROM, kindOf, fromVolts, fromCounts, configAt, voltages, transducers, points, switches, fill };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.VDRInputs = api;
 })(typeof self !== 'undefined' ? self : this);

@@ -223,7 +223,7 @@ Lines you type yourself need no confirming. Lines imported from subtitles are ma
 - Click an image to enlarge it. Zoom with the wheel or +/−, move by dragging or with the arrow keys, and double-click or press 0 to fit the window. Below it you can play/pause, go back or forward 3 seconds, and switch source with ‹ ›.
 - Press "Measure" under an enlarged image to measure between two points on it. First measure a known distance, such as from the center to a range ring, and type its length in nautical miles; the lines after it are converted to nautical miles and meters, with the angle clockwise from the top of the image. The scale does not follow the range set on the radar; the row below tells which image it was taken from. After a range change, measure a known distance again to reset it. Each source has its own scale, which is not kept after the page is closed.
 - "Save picture" saves the image shown now as PNG. The picture itself is identical, dot for dot, to the one in the recording; a white strip below it gives the source, image time, VDR receive time (display time zone), recording file name and tool version.
-- "Select frames by" is "Image time" by default; an image without one uses the receive time. To compare with the JRC playback program, choose "VDR receive time". The difference between the two cannot be used directly as the recording's time correction.
+- "Select frames by", under "ⓘ About", is "Image time" by default; an image without one uses the receive time. To compare with the JRC playback program, choose "VDR receive time". The difference between the two cannot be used directly as the recording's time correction.
 - When playback has not reached a source's first image, the time of that image is shown; press "Go there".
 - Below an ECDIS screen are the charts in use at the time, when the recording has them. Where there is little room only their number is given; hover over it or enlarge the image for the list.
 - Enlarging a `.vee` screen lists the counter and delay fields in the file. They are not used to adjust the time.
@@ -294,11 +294,12 @@ Sound activity on each channel. Click a channel to switch to it; click the wavef
 
 ### Inputs
 
-The inputs recorded by FURUNO, HLD-B and Danelec `.vee`: the value or state at the playback position, and every on/off change in the range. Danelec has contacts only. Names and scales come from the settings in the recording; an input without a scale shows only its raw value. Angles are marked only + or −, because the sign was set on board and plus is not always starboard.
+The inputs recorded by FURUNO, HLD-B and Danelec `.vee`, and in recordings of any make the switches that are named in the sentence itself: the value or state at the playback position, and every on/off change in the range. Danelec has contacts only. Names and scales come from the settings in the recording; an input without a scale shows only its raw value. Angles are marked only + or −, because the sign was set on board and plus is not always starboard.
 
 - Inputs that changed in the range come first. Click a number under "Changes" to list only the changes of that input below, and "All" to go back.
 - Contacts that change very often, such as the port and starboard orders to a steering gear pump, are not listed under "[Events](#events)". The panel says how many there are and how often they changed; click the number to see them. The limit is 20 changes or more, with less than 3 minutes between them on average.
 - The names and state texts of Danelec contacts were typed in by whoever set up the playback layout, and they can be wired wrongly or the wrong way round. A fault contact that reads "Activated" throughout, for example, more likely has its texts swapped than a real fault; compare it with other data. Contacts with the same name are followed by their group and number, such as "[1F-5]". Once a contact stops reporting, its state shows "—".
+- Some equipment writes the name of each switch into the sentence, such as the lamps of a navigation light panel or the control positions of an engine remote control. They are listed under that name, after the code of the sentence. The state is the number in the sentence; the recording does not say which number means on. Compare it with something known, such as the sidelights during a passage at night. Telegraph steps sent this way are under "[Conning](#conning)" and are not repeated here.
 
 If the recording has no rudder, order or speed sentences, "Conning" and the curves use the matching input here and name it.
 
@@ -556,7 +557,7 @@ Only the few you use all the time. For everything else, press the buttons on scr
 | No sound for a while | Look for hatching on the timeline; if there is any, the audio is missing, which is not silence |
 | No other ships on the map | This recording has no AIS from other ships; press "Add AIS files" |
 | The telegraph or rudder shows "—" | The ship did not send this signal to the VDR, it has not updated within the limit, or the tool does not know its form yet; "Streams" lists the sentence types received |
-| A second or two off from the vendor's player | Check that "Select frames by" is "VDR receive time"; the vendor's screens may update in the order received |
+| A second or two off from the vendor's player | Set "Select frames by", under "ⓘ About" of the screens, to "VDR receive time"; the vendor's screens may update in the order received |
 | Opening a case is refused | The case belongs to another recording, or was saved by a newer version of the tool |
 | The file list does not match and loading stops | The files differ from when they were extracted. Keep the error message and go back to the original export; do not rename or convert files |
 | Out of memory or slow | Close other tabs and shorten the range. Background decoding uses at most 4 threads |

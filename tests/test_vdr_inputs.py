@@ -80,6 +80,20 @@ def test_switches_and_digit_fields_named_by_a_layout():
     assert r["sources"] == ["XDR 77", "XDR 78", "QQABC 2", "QQABC 9"] and r["ports"] == [["c9", 4]]
 
 
+def test_switches_that_carry_their_name_in_the_sentence():
+    r = case("named")
+    assert r["nothing"] is None and r["ports"] == [["7", 5], ["8", 1]]
+    assert r["list"] == [[0, "QLC", "Test lamp A [7]"], [1, "QLC", "Test lamp B [7]"], [2, "ZZXDR", "ROOM CONTROL"], [3, "QLC", "Test lamp A [8]"], [4, "QLC", "Test lamp B [8]"]]
+    assert r["states"] == [[[1, 1, 4, True]], [[1, 2, 2, True], [3, 1, 4, False]], [[3, 0, 3, True]], [[4, 2, 4, True]], [[4, 2, 4, True]]]
+    # The state numbers stay as they are; the one that changed comes first.
+    assert r["alone"].startswith("QLC｜Test lamp B [7]|狀態 1|00000003|1|\nQLC｜Test lamp A [7]|狀態 1|00000001 或更早||\n") and r["note"].startswith("句子裡自帶名稱的開關")
+    # Beside the states a FURUNO recorder keeps itself.
+    assert "FIRE｜ZONE 1|Closed|" in r["beside"] and r["beside"].count("QLC｜") == 4
+    assert r["both"].startswith("名稱與狀態文字取自錄音內的設定。 句子裡自帶名稱的開關")
+    assert r["rows"] == [["FIRE｜ZONE 1", "", "— → ", "Closed"], ["QLC｜Test lamp B [7]", "", "狀態 2 → ", "狀態 1"]]
+    assert r["from"] == [["contact", "QLC Test lamp B"], ["digital", "Digital 1"]]
+
+
 def test_inputs_stand_in_only_where_there_is_no_sentence():
     r = case("fill")
     assert r["none"] == {"rudder": [["a1", 10, True]], "order": [["a2", 20, True]], "rpm": [["a3", "I", 60]]}
@@ -118,4 +132,4 @@ def test_furuno_states_still_hold_until_the_next_record():
     r = case("furuno")
     assert r["early"] == {"now": "FIRE｜ZONE 1|Closed|00000001|2|\n", "analog": "RUDDER ANGLE|−12.5°|−2.50 V|\n"}
     assert r["late"]["now"] == "FIRE｜ZONE 1|Opened|00000020|2|\n" and "(470 s old)" in r["late"]["analog"]
-    assert "2 changes in total" in r["all"] and r["origin"] is None and r["source"] is None
+    assert "2 changes in total" in r["all"] and (r["origin"], r["source"]) == ("digital", "Digital 1")

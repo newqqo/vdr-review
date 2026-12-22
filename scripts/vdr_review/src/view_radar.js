@@ -196,6 +196,8 @@ function create(deps) {
       u.frames.sort((a, b) => a[field] - b[field] || a.recv - b.recv || a.time - b.time);
       u.key = '';
     }
+    // The choice is folded away with the note; when it is not the usual one, the button says so.
+    html('radarClockNow', () => field === 'recv' ? ' · ' + esc(VDRI18n.t('ui.radar.byReceipt')) : '');
     radarTick(tNow());
   }
   radarClock.onchange = () => { setRadarClock(radarClock.value); saveExtra(); };
