@@ -5,7 +5,7 @@
 module.exports=async function overview(n,{section,series,epoch,stamp,outputs,counts,measure}){
   const DUR=21600,T0=epoch/1000;
   const cues=series(n,i=>({start:i*4,end:i*4+2,st:i%4,text:'text'}));
-  const editor={state:()=>({A1:cues})};
+  const editor={state:()=>({A1:cues}),listed:()=>cues};
   const sel={value:'A1'};
   const CHS={A1:{qa:{gaps:series(100,i=>[i*180+5,i*180+15])}}};
   const S={digitalMarks:series(500,i=>epoch+i*21000),eventMarks:series(1000,i=>epoch+i*19000),
