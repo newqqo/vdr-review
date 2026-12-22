@@ -610,6 +610,27 @@ LEGEND_JS = """async()=>{const bar=document.querySelector('#playbackBar'),row=ba
     inside:box.left>=0&&box.right<=innerWidth&&box.bottom<=innerHeight}}"""
 
 
+def bar_fits(page) -> None:
+    """#182: a message beside the jump field and the field of "Mark" never make the play bar wider than the window."""
+    size = page.viewport_size
+    for width, height in ((1366, 768), (1280, 720), (1200, 700)):
+        page.set_viewport_size({"width": width, "height": height})
+        page.locator("#go").fill("2000-01-01 00:00:00")
+        page.locator("#gobtn").click()
+        page.locator("#mark").click()
+        page.wait_for_function("document.activeElement?.id==='markText'")
+        page.wait_for_timeout(100)
+        v = page.evaluate("""()=>{const r=s=>document.querySelector(s).getBoundingClientRect(),bar=document.querySelector('#playbackBar .bar'),note=document.querySelector('#playstatus');
+          return {page:document.documentElement.scrollWidth,bar:bar.scrollWidth-bar.clientWidth,rows:Math.round(bar.getBoundingClientRect().height),
+            note:r('#playstatus').width,tip:note.title===note.textContent&&note.textContent.length>10,
+            under:r('#markPop').top-r('#mark').bottom,left:r('#markPop').left,right:r('#markPop').right}}""")
+        page.locator("#markText").press("Escape")
+        assert v["page"] <= width and v["bar"] <= 1 and v["rows"] < 48, (width, v)
+        assert v["note"] >= 100 and v["tip"] and 0 <= v["under"] <= 6 and v["left"] >= 0 and v["right"] <= width, (width, v)
+    page.locator("#go").fill("")
+    page.set_viewport_size(size)
+
+
 def laptop_sizes(browser, html: Path, sample: Path) -> dict:
     """#78, on the synthetic sample: in English at 1280x720 and Japanese at 1366x768, with a tool open, the tool tabs
     and their buttons stay on one row, the jump field stays on the first player row, the map title is not cut, every
@@ -637,6 +658,7 @@ def laptop_sizes(browser, html: Path, sample: Path) -> dict:
             assert all(h <= 52 for _, h in v["labels"]) and all("Synthetic" not in t for t, _ in v["labels"]), (locale, v)
             assert len(v["shortCaptions"]) == 2 and all(len(s) < len(tip) for s, tip in v["shortCaptions"]), (locale, v)
             result[f"{locale} {width}x{height}"] = {k: v[k] for k in ("titleMode", "labels", "shortCaptions")}
+            bar_fits(page)
             # #106: at this width the playback bar scrolls when its content is too tall. Opening the legend must not
             # lengthen the bar or move its row, and every line of the legend can be seen.
             page.set_viewport_size({"width": 880, "height": 900})

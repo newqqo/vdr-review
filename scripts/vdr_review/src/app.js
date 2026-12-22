@@ -1496,10 +1496,11 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     go.setCustomValidity(''); seekReport(t);
   };
   $('events').oninput = () => { parseEvents(); saveExtra(); draw(tNow()); queueSeq(); };
-  // "Mark": a one-line field opens next to the button for what happened at this moment (it may stay empty).
+  // "Mark": a one-line field opens under the button (layout.js places it) for what happened at this moment (it may stay empty).
   // Enter writes "@time channel text" to the event notes, as before, and gives the focus back to where it was;
   // Esc cancels. No tab opens and the focus does not move to another panel (#79).
-  const markPop = $('markPop'), markText = $('markText');
+  const markPop = $('markPop'), markText = $('markText'), playNote = $('playstatus');
+  new MutationObserver(() => { playNote.title = playNote.textContent; }).observe(playNote, { childList: true, characterData: true, subtree: true });
   let markFrom = null, markMs = 0;
   $('mark').onmousedown = () => { markFrom = document.activeElement; };
   $('mark').onclick = () => {

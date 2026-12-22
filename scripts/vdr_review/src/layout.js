@@ -422,8 +422,8 @@ const VDRLayout = (() => {
     }
 
     // In a narrow or short window the playback bar scrolls, so a list placed inside it would lengthen the bar and be cut off.
-    // The legend and the sound settings are placed against the window instead, under their buttons.
-    const legend = $('seekLegend'), sound = $('soundBox');
+    // The legend, the sound settings and the field of "Mark" are placed against the window instead, under their buttons.
+    const legend = $('seekLegend'), sound = $('soundBox'), field = $('markPop');
     function placeLegend() {
       const width = document.documentElement.clientWidth;
       for (const [d, side] of [[legend, 'right'], [sound, 'left']]) {
@@ -432,10 +432,14 @@ const VDRLayout = (() => {
         list.style.top = at.bottom + 'px';
         list.style[side] = Math.max(0, side === 'right' ? width - at.right : Math.min(at.left, width - list.offsetWidth)) + 'px';
       }
+      if (!field || field.hidden) return;
+      const at = $('mark').getBoundingClientRect();
+      field.style.top = at.bottom + 'px'; field.style.left = Math.max(0, Math.min(at.left, width - field.offsetWidth)) + 'px';
     }
     for (const d of [legend, sound]) d?.addEventListener('toggle', placeLegend);
     // Its state is written on the button, which can grow and move to the next line of the bar.
     if (sound) new ResizeObserver(placeLegend).observe(sound);
+    if (field) new ResizeObserver(placeLegend).observe(field);
     window.addEventListener('resize', placeLegend);
     window.addEventListener('resize', () => { for (const at of buttons.values()) at.menu.open = false; });
     document.addEventListener('scroll', placeLegend, true);

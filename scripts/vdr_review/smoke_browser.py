@@ -777,6 +777,7 @@ def run(html: Path, executable: str, out: Path) -> dict:
         assert page.locator("#radarDetails").evaluate("e=>e.open"), "remember radar across recordings"
         titles = page.locator("#radarGrid figcaption").evaluate_all("es=>es.map(e=>[...e.children].filter(x=>x.tagName!=='BUTTON').map(x=>x.textContent).join(' '))")
         assert titles == ["雷達 1（X 波段） No.1 · Xband.1", "ECDIS 2 No.4 · ECDIS.2"] and page.locator("#radarGrid figcaption [data-save]").count() == 2, titles
+        page.locator("#radarTabs [data-k='all']").click()  # a narrow area starts with one screen
         page.wait_for_function("document.querySelector('#radarGrid img:not([hidden])')?.naturalWidth === 64", timeout=30000)
         states = page.locator("#radarGrid .radar-state").all_text_contents()
         # Before its first screen a source says when that screen comes and offers to go there (#75).

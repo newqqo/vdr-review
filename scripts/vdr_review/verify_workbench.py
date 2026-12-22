@@ -343,6 +343,8 @@ def run_transcript_layout(browser, html: Path, fixture: Path, out: Path) -> dict
 
 
 def start_playing(page) -> None:
+    """Play with no line being edited: a click in the line that has the focus only moves its caret."""
+    page.evaluate("document.activeElement?.blur()")
     page.locator("#playbtn").click()
     page.wait_for_function("!__vdrReview.player.paused&&!__vdrReview.player.seeking")
 
@@ -457,6 +459,7 @@ def run_cue_click(browser, html: Path, fixture: Path, out: Path) -> dict:
         assert page.evaluate("__cueSeeks.length") == start_count
         page.locator("#playbtn").click()
         page.wait_for_function("__vdrReview.player.paused")
+        page.evaluate("document.activeElement?.blur()")
         start_count = page.evaluate("__cueSeeks.length")
         advanced_text.click()
         page.wait_for_function("!__vdrReview.player.seeking&&Math.abs(__vdrReview.player.currentTime-17.85)<.05")
