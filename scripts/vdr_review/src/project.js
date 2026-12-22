@@ -540,7 +540,6 @@ function checkRepetitions(state, repair = false) {
         if (!repair) fail(parent ? 'project.repetitionCycle' : 'project.missingRepetition');
         cue.repetition_review = { previous_id: cue.repOf, reason: parent ? 'cycle' : 'missing' };
         delete cue.repOf;
-        cue.st = 0;
         count++;
         break;
       }

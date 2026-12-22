@@ -281,7 +281,7 @@ Object.defineProperty(Element.prototype,'innerHTML',{get:htmlProperty.get,set(va
  if(this.tx)this.tx.parentNode=null;delete this.tx;htmlProperty.set.call(this,value);
 }});
 """)
-    assert result == {"same": True, "selection": [2, 5], "text": "updated", "status": 0, "alerts": []}
+    assert result == {"same": True, "selection": [2, 5], "text": "updated", "status": 1, "alerts": []}
 
 
 def test_unchanged_case_skips_repeated_cache_writes_but_retries_after_failure():
@@ -522,20 +522,20 @@ def test_selecting_text_or_pointer_drag_does_not_start_subtitle_playback(selecte
     assert result == {"time": 50, "paused": True, "playCalls": 0, "same": True, "pauses": []}
 
 
-def test_next_review_cycles_in_time_order_ignoring_other_channels_and_only_skips_finished_cues():
+def test_next_to_confirm_cycles_in_time_order_over_imported_and_unresolved_cues_only():
     result = in_row_workbench(r"""
 (async()=>{
  const data=doc();data.state.A1=[
-  {...cue,id:1,start:600,end:601,st:0},{...cue,id:2,start:-2,end:0,st:0},
-  {...cue,id:3,start:5,end:8,st:1},{...cue,id:4,start:8,end:10,st:2},
-  {...cue,id:5,start:12,end:13,st:3},{...cue,id:6,start:-3,end:1,st:0},
+  {...cue,id:1,start:600,end:601,st:0,origNo:1},{...cue,id:2,start:-2,end:0,st:0,origNo:2},
+  {...cue,id:3,start:5,end:8,st:1,origNo:3},{...cue,id:4,start:8,end:10,st:0},
+  {...cue,id:5,start:12,end:13,st:3,origNo:4},{...cue,id:6,start:-3,end:1,st:0,origNo:5},
   {...cue,id:7,start:12,end:13,st:0,repetition_review:{reason:'missing',previous_id:41}},
   {...cue,id:8,start:9,end:9.1,st:0,timing_review:{reason:'srt_zero_duration',original_start:9,
       original_end:9,placeholder_seconds:0.1,origin_t0_utc:data.t0_utc}}];
- data.state.C1=[{...cue,id:9,start:11,end:12,st:0}];data.uid=10;
+ data.state.C1=[{...cue,id:9,start:11,end:12,st:0,origNo:6}];data.uid=10;
  await load(data);await settle();outerScrollCalls.length=0;au.currentTime=8.5;await au.play();
  const before=JSON.stringify(editor.state()),dirty=editor.dirty(),seen=[];
- for(let i=0;i<6;i++){
+ for(let i=0;i<4;i++){
   $('nextReview').onclick();const active=cueIndicators().find(c=>c.active);
   seen.push([active.id,au.currentTime,document.activeElement===subtitleText(active.id),$('edsave').textContent]);
  }
@@ -546,8 +546,8 @@ def test_next_review_cycles_in_time_order_ignoring_other_channels_and_only_skips
 const focusOptions=[];Element.prototype.focus=function(options){document.activeElement=this;focusOptions.push(options);};
 """)
     assert [row[:3] for row in result["seen"]] == [
-        [4, 8, True], [8, 9, True], [5, 12, True], [7, 12, True], [6, 0, True], [4, 8, True]]
-    assert "5" in result["seen"][0][3] and "回到" in result["seen"][4][3]
+        [8, 9, True], [7, 12, True], [6, 0, True], [8, 9, True]]
+    assert "3" in result["seen"][0][3] and "回到" in result["seen"][2][3]
     assert result["paused"] and result["playCalls"] == 1 and result["channel"] == "A1"
     assert result["unchanged"] and not result["alerts"] and not result["outerScrollCalls"]
     assert result["focusOptions"][-1]["preventScroll"]
@@ -557,9 +557,9 @@ def test_next_review_preserves_matching_filters_and_releases_only_blocking_filte
     result = in_row_workbench(r"""
 (async()=>{
  const data=doc();data.uid=4;data.state.A1=[
-  {...cue,id:1,text:'match',st:0},{...cue,id:2,start:4,end:6,text:'match',st:3},
-  {...cue,id:3,start:10,end:13,text:'different',st:3}];
- await load(data);$('edflt').value='0';$('edq').value='match';$('edq').oninput();
+  {...cue,id:1,text:'match',st:0,origNo:1},{...cue,id:2,start:4,end:6,text:'match',st:3,repetition_review:{reason:'missing',previous_id:41}},
+  {...cue,id:3,start:10,end:13,text:'different',st:3,repetition_review:{reason:'missing',previous_id:41}}];
+ await load(data);$('edflt').value='new';$('edq').value='match';$('edq').oninput();
  const first=subtitleText(1),seen=[];
  for(let i=0;i<3;i++){
   $('nextReview').onclick();const active=cueIndicators().find(c=>c.active);
@@ -569,7 +569,7 @@ def test_next_review_preserves_matching_filters_and_releases_only_blocking_filte
 })();
 """)
     assert [row[:4] for row in result["seen"]] == [
-        [1, "0", "match", True], [2, "all", "match", False], [3, "all", "", False]]
+        [1, "new", "match", True], [2, "all", "match", False], [3, "all", "", False]]
     assert all("篩選" in row[4] for row in result["seen"][1:])
     assert not result["playCalls"] and not result["alerts"]
 
@@ -583,6 +583,7 @@ def test_next_review_does_not_disturb_ime_or_move_playback_when_nothing_is_pendi
  $('nextReview').onclick();const draft=composer.value;composer.events.compositionend();key();
  const tx=subtitleText(1);rowEvent('compositionstart',tx);$('nextReview').onclick();
  const during=[au.currentTime,au.paused,pauses.length];rowEvent('compositionend',tx);
+ editor.state().A1.find(c=>c.id===4).origNo=7;editor.changed();
  $('nextReview').onclick();const messages=['en','ja','zh-CN','zh-TW'].map(locale=>{
   VDRI18n.setLocale(locale);return $('edsave').textContent;
  });
@@ -590,36 +591,36 @@ def test_next_review_does_not_disturb_ime_or_move_playback_when_nothing_is_pendi
   active:cueIndicators().find(c=>c.active)?.id,alerts}));
 })();
 """)
-    assert result["empty"] and result["done"] != result["empty"] and "已核" in result["done"]
+    assert result["empty"] and result["done"] != result["empty"] and "沒有待確認" in result["done"]
     assert result["draft"] == "句" and result["before"] == result["during"]
     assert result["before"][:2] == [14, False] and result["playCalls"] == 1
     assert result["paused"] and result["active"] == 4 and not result["alerts"]
     assert len(set(result["messages"])) == 4 and all("1" in m for m in result["messages"])
 
 
-def test_next_review_flags_an_unresolved_readback_even_if_imported_as_reviewed():
+def test_next_to_confirm_flags_an_unresolved_readback_until_it_is_confirmed():
     result = in_row_workbench(r"""
 (async()=>{
  const data=doc();data.state.A1[0].repetition_review={previous_id:82,reason:'missing'};
  await load(data);$('nextReview').onclick();
- const selected=cueIndicators().find(c=>c.active)?.id,before=$('edbar').style.width;
+ const selected=cueIndicators().find(c=>c.active)?.id,before=[$('edbar').style.width,$('edbarBox').hidden,$('nextReview').hidden];
  const pending=editor.state().A1[0].repetition_review;
- $('edtool').events.click({target:{closest:()=>({dataset:{st:'1'}})}});
+ $('edtool').events.click({target:{closest:()=>({dataset:{mark:'confirm'}})}});
  $('nextReview').onclick();const c=editor.state().A1[0];
- console.log(JSON.stringify({selected,before,pending,after:$('edbar').style.width,origin:c.repetition_origin,
+ console.log(JSON.stringify({selected,before,pending,after:[$('edbarBox').hidden,$('nextReview').hidden],origin:c.repetition_origin,
   cleared:!c.repetition_review,done:$('edsave').textContent,alerts}));
 })();
 """)
-    assert result["selected"] == 1 and result["before"] == "0%" and result["after"] == "100%"
+    assert result["selected"] == 1 and result["before"] == ["0%", False, False] and result["after"] == [True, True]
     assert result["origin"] == result["pending"] == {"previous_id": 82, "reason": "missing"}
-    assert result["cleared"] and "已核" in result["done"] and not result["alerts"]
+    assert result["cleared"] and "沒有待確認" in result["done"] and not result["alerts"]
 
 
 def test_next_review_cancels_an_active_bounded_loop_before_seeking_forward():
     result = in_row_workbench(r"""
 (async()=>{
  const data=doc();data.uid=3;data.state.A1=[
-  {...cue,id:1,start:4,end:7,st:0},{...cue,id:2,start:24,end:26,st:0}];await load(data);
+  {...cue,id:1,start:4,end:7,st:0,origNo:1},{...cue,id:2,start:24,end:26,st:0,origNo:2}];await load(data);
  $('edloop').checked=true;clickSubtitle(1,{kind:'[data-a=play]'});await settle();
  $('nextReview').onclick();await settle();audioEvent('timeupdate');
  console.log(JSON.stringify({time:au.currentTime,paused:au.paused,playCalls,
@@ -873,7 +874,7 @@ def test_playback_boundary_during_drag_refreshes_the_selected_inactive_cue():
     assert result["changed"] != result["old"] and result["changed"] == result["final"]
 
 
-def test_sentence_end_can_be_dragged_without_showing_advanced_tools_and_only_invalidates_that_cue():
+def test_sentence_end_can_be_dragged_without_showing_advanced_tools_and_changes_only_that_cue():
     result = in_workbench(r"""
 (async()=>{
  const data=doc();data.state.A1=[{...cue,start:10,end:14,text:'人工修正文',orig:'原始逐字稿'},
@@ -887,7 +888,7 @@ def test_sentence_end_can_be_dragged_without_showing_advanced_tools_and_only_inv
 """)
     assert result["before"] == [8, 16] and not result["advanced"]
     assert result["cue"] == {
-        "id": 1, "start": 10, "end": 13, "text": "人工修正文", "spk": "A", "st": 0,
+        "id": 1, "start": 10, "end": 13, "text": "人工修正文", "spk": "A", "st": 1,
         "orig": "原始逐字稿", "origNo": None, "ovl": False,
     }
     assert result["otherSame"] and result["dirty"] and result["time"] == 0 and result["paused"]
@@ -906,7 +907,7 @@ def test_alt_w_splits_from_known_waveform_without_enabling_advanced_tools():
 """, "known.A1.fill(1);ctx.pending=()=>0;ctx.ENV.A1.fill(180,44,48);ctx.ENV.A1.fill(180,64,68);")
     assert not result["advanced"] and result["dirty"] and result["otherSame"]
     split = [c for c in result["cues"] if c["id"] != 2]
-    assert len(split) == 2 and [(c["text"], c["st"]) for c in split] == [("第一句。", 0), ("第二句。", 0)]
+    assert len(split) == 2 and [(c["text"], c["st"]) for c in split] == [("第一句。", 1), ("第二句。", 1)]
     assert all(c["orig"] == "完整原始逐字稿" for c in split)
     assert [(c["start"], c["end"]) for c in split] == [(10.9, 12.15), (15.9, 17.15)]
     assert "依波形拆成 2 句" in result["message"]
@@ -924,7 +925,7 @@ def test_physical_alt_w_and_bracket_shortcuts_work_with_non_latin_key_values_wit
 """, "known.A1.fill(1);ctx.pending=()=>0;ctx.ENV.A1.fill(180,44,48);ctx.ENV.A1.fill(180,64,68);")
     assert result["prevented"] == 2 and not result["advanced"]
     assert len(result["split"]) == 2 and result["split"][0]["end"] == 12.15
-    assert result["cues"][0]["end"] == 11.5 and result["cues"][0]["st"] == 0
+    assert result["cues"][0]["end"] == 11.5 and result["cues"][0]["st"] == 1
     assert result["cues"][0]["orig"] == result["cues"][1]["orig"] == "原始全文"
     assert result["cues"][1] == result["split"][1]
 
@@ -961,7 +962,7 @@ def test_alt_delete_is_available_without_tools_mode_and_physical_alt_z_undo_rest
     assert result["same"] and result["prompts"] == ["刪除這一句？"] and result["prevented"] == 2 and not result["advanced"]
 
 
-def test_first_input_is_real_unreviewed_channel_bound_cue_without_advanced_mode():
+def test_first_input_is_a_real_channel_bound_cue_without_advanced_mode():
     result = in_workbench(r"""
 (async()=>{
  await settle();au.currentTime=12;type('左舵十度');
@@ -1078,7 +1079,7 @@ def test_save_without_enter_captures_current_cue_and_reopen_preserves_it():
     assert result["reopened"] == {**result["saved"], "text": "重開後"}
 
 
-def test_undo_removes_one_composer_cue_and_existing_row_edits_still_invalidate_review():
+def test_undo_removes_one_composer_cue_and_existing_row_edits_keep_their_state():
     result = in_workbench(r"""
 (async()=>{
  await settle();editor.state().A1.push({...cue,id:100,text:'既有',st:1});editor.changed();
@@ -1090,7 +1091,7 @@ def test_undo_removes_one_composer_cue_and_existing_row_edits_still_invalidate_r
 })();
 """)
     assert len(result["afterUndo"]) == 1 and result["afterUndo"][0]["text"] == "既有" and result["afterUndo"][0]["st"] == 1
-    assert result["edited"]["text"] == "既有修正" and result["edited"]["st"] == 0
+    assert result["edited"]["text"] == "既有修正" and result["edited"]["st"] == 1
     assert result["value"] == ""
 
 
@@ -1207,7 +1208,7 @@ def test_emptied_draft_leaves_no_line_and_no_undo_step():
     assert result["first"] == 0 and result["second"] == 0
 
 
-def test_speaker_and_status_are_chosen_from_a_menu_on_the_line():
+def test_speaker_menu_and_the_marks_on_a_line():
     result = in_workbench(r"""
 (async()=>{
  await load(doc());await settle();
@@ -1216,16 +1217,20 @@ def test_speaker_and_status_are_chosen_from_a_menu_on_the_line():
  const pick=v=>$('edRowMenu').events.click({target:{closest:()=>({dataset:{v}})}});
  $('edlist').events.click({target:target('spk')});const speakerMenu={hidden:$('edRowMenu').hidden,html:$('edRowMenu').innerHTML};
  pick('');const cleared=editor.state().A1[0].spk;
- $('edlist').events.click({target:target('st')});const statusMenu=$('edRowMenu').innerHTML;
- pick('2');
- console.log(JSON.stringify({speakerMenu,cleared,statusMenu,cue:editor.state().A1[0],hidden:$('edRowMenu').hidden}));
+ const hidden=$('edRowMenu').hidden,cueNow=()=>editor.state().A1[0],states=[cueNow().st];
+ const tag=a=>$('edlist').events.click({target:{closest:s=>s==='.er'?{dataset:{id:'1'}}:s.startsWith('.est')?{dataset:{a}}:null}});
+ const alt=(key,code)=>{listeners.keydown({target:{closest:()=>null},key,code,altKey:true,preventDefault(){}});states.push(cueNow().st);};
+ alt('h','KeyH');alt('h','KeyH');alt('h','KeyH');tag('unclear');states.push(cueNow().st);
+ Object.assign(cueNow(),{st:0,origNo:4});tag('new');states.push(cueNow().st);
+ cueNow().ovl=true;tag('ovl');
+ console.log(JSON.stringify({speakerMenu,cleared,states,cue:cueNow(),hidden}));
 })();
 """)
     assert not result["speakerMenu"]["hidden"] and 'aria-checked="true" data-v="A"' in result["speakerMenu"]["html"]
     assert result["cleared"] == "" and result["hidden"]
-    # Changing the speaker reopens a reviewed line, so the status menu now marks 未核.
-    assert result["statusMenu"].count('role="menuitemradio"') == 4 and 'aria-checked="true" data-v="0"' in result["statusMenu"]
-    assert result["cue"]["st"] == 2 and result["cue"]["text"] == "loaded"
+    # Unclear goes on and off by key and off again on its mark; a click on the import mark confirms the line.
+    assert result["states"] == [1, 2, 0, 2, 0, 1]
+    assert result["cue"]["text"] == "loaded" and not result["cue"]["ovl"]
 
 
 def test_auto_buffer_seek_events_leave_composer_text_and_channel_open():

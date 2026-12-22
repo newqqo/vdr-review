@@ -6,6 +6,7 @@ if(typeof module!=='undefined'&&module.exports){require('./i18n_editor.js');if(t
 const tr=(key,params)=>VDRI18n.t('editor.'+key,params);
 function editorError(key,params={},paramKeys={}){const error=new Error(tr(key,params));error.i18nKey='editor.'+key;error.i18nParams=params;error.i18nParamKeys=paramKeys;return error;}
 const errorText=error=>VDRI18n.errorText(error);
+const HEARD=typeof module!=='undefined'&&module.exports?require('./heard.js'):root.VDRHeard;
 // A speaker-suggestion file is outside input: check every entry before it replaces the current
 // suggestions, so accepting one can never write an invalid speaker that blocks saving.
 function checkSuggestions(d){
@@ -70,7 +71,8 @@ function cueIndex(arr){
  }
  return {positions,between,length:arr.length};
 }
-function invalidateReviewedChanges(previous,state){
+// A placeholder time is settled once the person moves it; until then the entry stays unconfirmed.
+function settleTimings(previous,state){
  const changed=[];
  for(const [ch,arr] of Object.entries(state)){
   const prior=previous[ch]||[];
@@ -83,11 +85,9 @@ function invalidateReviewedChanges(previous,state){
     if(!old)old=new Map(prior.map(item=>[item.id,item]));
     p=old.get(c.id);
    }
-   if(c.timing_review){
-    if(p&&(p.start!==c.start||p.end!==c.end)){c.timing_origin={...c.timing_review,resolution:'time_adjusted_in_editor'};delete c.timing_review;c.st=0;changed.push(c);}
-    else if(c.st!==0){c.st=0;changed.push(c);}
-   }else if(p&&p.st===1&&(p.text!==c.text||p.spk!==c.spk||p.start!==c.start||
-    p.end!==c.end||p.ovl!==c.ovl||p.repOf!==c.repOf)){c.st=0;changed.push(c);}
+   if(!c.timing_review)continue;
+   if(p&&(p.start!==c.start||p.end!==c.end)){c.timing_origin={...c.timing_review,resolution:'time_adjusted_in_editor'};delete c.timing_review;c.st=1;changed.push(c);}
+   else if(c.st!==0){c.st=0;changed.push(c);}
   }
  }
  return changed;
@@ -220,7 +220,8 @@ function activityWindow(segments,start,end,limit=40){
 function init(ctx){
 const {au,sel,T0,LT,ENV,KEY}=ctx,CH=ctx.channels,ENVD={rate:ctx.ENVR},VHF=ctx.VHF||{};
 const ui=VDRI18n.t;
-const STATUS=index=>ui(['review.unreviewed','review.reviewed','review.partial','review.unclear'][index]), STCLS=['s0','s1','s2','s3'];
+// A line shows a mark only when there is something to say: an imported line nobody has listened to, or one marked unclear.
+const MARKS={new:'review.new',unclear:'review.unclear'},markText=c=>{const m=HEARD.mark(c);return m?ui(MARKS[m]):'';};
 // Names in existing projects are data. Only a new blank case receives localized
 // starter roles, once; switching language never renames any stored speaker.
 const DEFAULT_SPK=['roleCaptain','rolePilot','roleChiefOfficer','roleSecondOfficer','roleThirdOfficer','roleHelmsman','roleBosun','roleEngine','roleVts','roleSignalStation','roleTug','roleOtherVessel','roleUnknown'].map(key=>tr(key));
@@ -298,12 +299,12 @@ function status(){
  if(Date.now()>=flashUntil)s.textContent=(files.dirty()?tr('unsavedDot'):fileMessage())+(cacheOff?tr('cacheOff'):cacheOK?'':tr('cacheFailed'));
  s.title=s.textContent+'\n'+help;
 }
-// Retain only fields consulted by invalidateReviewedChanges. Imported evidence
+// Retain only fields consulted by settleTimings. Imported evidence
 // and long, repeated SRT receipts need no extra deep copy on every autosave.
 function reviewSnapshot(){
  const snapshot={};
  for(const [ch,arr] of Object.entries(state)){
-  snapshot[ch]=arr.map(c=>({id:c.id,st:c.st,start:c.start,end:c.end,text:c.text,spk:c.spk,ovl:c.ovl,repOf:c.repOf}));
+  snapshot[ch]=arr.map(c=>({id:c.id,start:c.start,end:c.end}));
  }
  return snapshot;
 }
@@ -331,7 +332,7 @@ function save({restoring=false}={}){if(applying)return;
  indexes=new WeakMap();searching=false;
  unsynced=false;
  if(pendingWrite!==null){clearTimeout(pendingWrite);pendingWrite=null;}
- const reset=restoring?[]:invalidateReviewedChanges(lastState,state),now=content();
+ const reset=restoring?[]:settleTimings(lastState,state),now=content();
  if(now!==lastContent){files.changed();lastContent=now;lastState=reviewSnapshot();cacheWritten=false;}
  // Blur, explicit save and export may follow the same timer. A failed write
  // remains eligible for retry even when the transcript has not changed.
@@ -386,7 +387,9 @@ function renderSpk(){$('spkbar').innerHTML=spks.map((s,i)=>'<button class="chip"
  $('spkadd').onkeydown=e=>{if(e.key==='Enter'){const v=e.target.value.trim();if(v&&!spks.includes(v)){spks.push(v);color(v);save();renderSpk()}}}}
 $('spkbar').addEventListener('click',e=>{const b=e.target.closest('.chip');if(!b)return;setSpk(b.dataset.spk)});
 $('spkbar').addEventListener('contextmenu',e=>{const b=e.target.closest('.chip[data-spk]');if(!b||!b.dataset.spk)return;e.preventDefault();if(confirm(tr('removeSpeaker',{speaker:b.dataset.spk}))){spks=spks.filter(s=>s!==b.dataset.spk);save();renderSpk()}});
-function setSpk(s,c=find(active)){if(!c){flash(()=>ui('action.chooseCue'));return}if(c.spk===s)return;snapCue(c);c.spk=s;save();updRow(c);drawStrip();updTool();renderComposer()}
+// An imported line counts as listened to once a person changes it.
+function touched(c){if(HEARD.draft(c)&&!c.timing_review)c.st=1;}
+function setSpk(s,c=find(active)){if(!c){flash(()=>ui('action.chooseCue'));return}if(c.spk===s)return;snapCue(c);c.spk=s;touched(c);save();updRow(c);drawStrip();updTool();renderComposer()}
 // ---- 清單 ----
 // Keep navigation inside the transcript scroller; following speech must not
 // scroll the outer page and take the moving vessel off screen.
@@ -454,12 +457,13 @@ function playbackRows(force=false,changed=null,here=currentCues(au.currentTime||
   const button=row.querySelector('.etime');if(button&&c){button.textContent=(on?'⏸ ':'▶ ')+fmtLT(c.start);button.setAttribute('aria-label',ui(on?'playback.playingReplayLabel':'playback.playCueLabel',{time:fmtLT(c.start)}));}
  }
 }
+function markHTML(c){const m=HEARD.mark(c);if(!m)return '';const help=m==='new'?'confirmHint':'unclearOff';
+ return '<button type="button" class="est '+m+'" data-a="'+m+'" data-i18n="'+MARKS[m]+'" data-i18n-title="editor.'+help+'" title="'+esc(tr(help))+'">'+esc(ui(MARKS[m]))+'</button>';}
 function rowHTML(c,i){const showOrig=c.orig&&c.orig!==c.text;
  return '<div class="ehd"><button class="etime" data-a="play" title="'+esc(ui('action.playCue'))+'（Ctrl+Enter）">▶ '+fmtLT(c.start)+'</button><span class="elt" data-i18n-title="editor.elapsedHint" title="'+esc(tr('elapsedHint'))+'">'+fmtT(c.start)+'</span>'+
- '<button type="button" class="espk" data-a="spk" aria-haspopup="menu" style="--c:'+color(c.spk)+'"'+(c.spk?'':' data-i18n="review.unassignedSpeaker"')+' data-i18n-title="editor.chooseSpeaker" title="'+esc(tr('chooseSpeaker'))+'">'+esc(c.spk||ui('review.unassignedSpeaker'))+'</button><button type="button" class="est '+STCLS[c.st]+'" data-a="st" aria-haspopup="menu" data-i18n="'+['review.unreviewed','review.reviewed','review.partial','review.unclear'][c.st]+'" data-i18n-title="editor.chooseStatus" title="'+esc(tr('chooseStatus'))+'">'+esc(STATUS(c.st))+'</button><span class="cue-playstate" hidden></span>'+(c.timing_review?'<span class="eflag" data-i18n="review.timingPending" data-i18n-title="editor.'+timingHelpKey(c)+'" title="'+esc(tr(timingHelpKey(c)))+'">'+esc(ui('review.timingPending'))+'</span>':'')+(c.ovl?'<span class="eflag" data-i18n="editor.overlap">'+esc(tr('overlap'))+'</span>':'')+(c.repetition_review?'<span class="eflag" data-i18n="editor.readbackReview">'+esc(tr('readbackReview'))+'</span>':'')+(c.repOf?'<span class="eflag" data-i18n="editor.repeat">'+esc(tr('repeat'))+'</span>':'')+(()=>{const g=sugOf(c);if(!g||(c.spk&&!c.ovl)||g.spk===c.spk)return'';return '<button class="esug'+(g.confident?' hi':'')+'" data-a="acc" title="'+esc(tr('suggestionTitle',{score:g.score,margin:g.margin,caution:g.confident?'':tr('suggestionCaution')}))+'">'+esc(tr('suggestion',{speaker:g.spk,score:(+g.score).toFixed(2)}))+'</button>'})()+'<span class="eno">#'+(i+1)+'</span></div>'+
+ '<button type="button" class="espk" data-a="spk" aria-haspopup="menu" style="--c:'+color(c.spk)+'"'+(c.spk?'':' data-i18n="review.unassignedSpeaker"')+' data-i18n-title="editor.chooseSpeaker" title="'+esc(tr('chooseSpeaker'))+'">'+esc(c.spk||ui('review.unassignedSpeaker'))+'</button>'+markHTML(c)+'<span class="cue-playstate" hidden></span>'+(c.timing_review?'<span class="eflag" data-i18n="review.timingPending" data-i18n-title="editor.'+timingHelpKey(c)+'" title="'+esc(tr(timingHelpKey(c)))+'">'+esc(ui('review.timingPending'))+'</span>':'')+(c.ovl?'<button type="button" class="eflag" data-a="ovl" data-i18n="editor.overlap" data-i18n-title="editor.overlapOff" title="'+esc(tr('overlapOff'))+'">'+esc(tr('overlap'))+'</button>':'')+(c.repetition_review?'<span class="eflag" data-i18n="editor.readbackReview">'+esc(tr('readbackReview'))+'</span>':'')+(c.repOf?'<span class="eflag" data-i18n="editor.repeat">'+esc(tr('repeat'))+'</span>':'')+(()=>{const g=sugOf(c);if(!g||(c.spk&&!c.ovl)||g.spk===c.spk)return'';return '<button class="esug'+(g.confident?' hi':'')+'" data-a="acc" title="'+esc(tr('suggestionTitle',{score:g.score,margin:g.margin,caution:g.confident?'':tr('suggestionCaution')}))+'">'+esc(tr('suggestion',{speaker:g.spk,score:(+g.score).toFixed(2)}))+'</button>'})()+'<span class="eno">#'+(i+1)+'</span></div>'+
  '<textarea class="tx" rows="1" data-i18n-placeholder="workbench.inputPlaceholder" placeholder="'+esc(ui('workbench.inputPlaceholder'))+'" data-i18n-title="workbench.inputTitle" title="'+esc(ui('workbench.inputTitle'))+'"></textarea>'+(showOrig?'<div class="eorig"><span data-i18n="editor.original">'+esc(tr('original'))+'</span>'+esc(c.orig)+'</div>':'')}
 const inReviewWindow=c=>c.end>0&&c.start<(ctx.dur||Infinity);
-const needsReview=c=>c.st!==1||!!c.timing_review||!!c.repetition_review;
 const matchesQuery=(c,q)=>!q||((c.text||'')+(c.orig||'')+(c.spk||'')).includes(q);
 // A normal render resets native selection, input history and any transient
 // markup. Recreate controls which received interaction or changed in any
@@ -491,7 +495,7 @@ function render(force=false,query=false){
  let outside=0;
  arr.forEach((c,i)=>{
   if(!inReviewWindow(c)){outside++;return;}
-  if((f==='all'||String(c.st)===f)&&matchesQuery(c,q)){indices.push(i);visible.add(c.id);}
+  if((f==='all'||HEARD.mark(c)===f)&&matchesQuery(c,q)){indices.push(i);visible.add(c.id);}
  });
  const shown=indices.length,selection=document.getSelection?.();
  // While a filter or search hides lines, say how many are shown and offer a way back.
@@ -559,10 +563,13 @@ function updRow(c){invalidateRow(c.id);const r=renderedRows.get(c.id)?.row;if(!r
  r.className='er'+(c.ovl?' ovl':'')+(c.id===active?' act':'');r.style.setProperty('--c',color(c.spk));setRowHTML(r,rowHTML(c,i));const t2=r.querySelector('.tx');t2.value=v;autosize(t2);if(focused){t2.focus();t2.setSelectionRange(ss,ss)}playbackRows(false,c.id);updProg()}
 function autosize(ta){ta.style.height='auto';ta.style.height=(ta.scrollHeight+2)+'px'}
 function updProg(){
- let total=0,done=0,unk=0;
- for(const c of cues())if(inReviewWindow(c)){total++;if(!needsReview(c))done++;if(c.st>=2)unk++;}
- $('edprog').textContent=ui('review.progress',{channel:sel.value,done,total})+(unk?tr('unknownCount',{count:unk}):'');
- $('edbar').style.width=(total?done/total*100:0)+'%';
+ // The bar and the button to the next line are about imported lines; a transcript typed here has neither.
+ let total=0,imported=0,left=0,fresh=0,unk=0;
+ for(const c of cues())if(inReviewWindow(c)){total++;const open=HEARD.open(c);if(open)left++;if(open||c.srt_source||c.origNo!=null)imported++;
+  const m=HEARD.mark(c);if(m==='new')fresh++;else if(m)unk++;}
+ $('edprog').textContent=ui('review.progress',{channel:sel.value,total})+(fresh?tr('newCount',{count:fresh}):'')+(unk?tr('unknownCount',{count:unk}):'');
+ $('edbar').style.width=(imported?(imported-left)/imported*100:0)+'%';
+ $('edbarBox').hidden=!left;$('nextReview').hidden=!left;
 }
 function select(id,scroll){if(typingCue&&typingCue.id!==id)flushTyping();if(composeEntry&&id!==composeEntry.id)finishCompose();composerSelected=false;active=id;wvPage=null;setTimeout(drawWave,0);
  if(marked!==id)renderedRows.get(marked)?.row.classList.toggle('act',false);
@@ -585,7 +592,8 @@ function placeTool(){const c=find(active),r=c&&!composerSelected?renderedRows.ge
  tool.classList.toggle('off',target===toolHome);}
 function updTool(){const c=find(active);placeTool();
  $('ts').value=c?fmtT2(c.start):'';$('te').value=c?fmtT2(c.end):'';timingLabel();
- document.querySelectorAll('#edtool .stb').forEach(b=>b.classList.toggle('on',!!c&&+b.dataset.st===c.st))}
+ const unclear=!!c&&HEARD.mark(c)==='unclear',mark=$('edUnclear');mark.classList.toggle('on',unclear);mark.setAttribute?.('aria-pressed',String(unclear));
+ $('edConfirm').hidden=!c||!HEARD.open(c)||!!c.timing_review;}
 function playCue(c){finishCompose();if(c.id===boundedCueId&&!au.paused&&playUntil!=null){au.pause();return}select(c.id);boundedCueId=c.id;playUntil=c.end;au.currentTime=Math.max(0,c.start-0.15);au.play()}
 function moveToCue(c){finishCompose();playUntil=null;boundedCueId=null;au.currentTime=Math.max(0,c.start-0.15);}
 function playFromCue(c){finishCompose();select(c.id);playUntil=null;boundedCueId=null;au.currentTime=Math.max(0,c.start-0.15);
@@ -613,13 +621,14 @@ document.addEventListener('pointercancel',()=>{cuePointer=null;});
 list.addEventListener('click',e=>{const pointer=cuePointer;cuePointer=null;if(tool.contains?.(e.target))return;const r=e.target.closest('.er');if(!r)return;const c=find(+r.dataset.id);if(!c)return;
  if(+r.dataset.id!==active||composerSelected)select(c.id);
  if(e.target.closest('[data-a=play]')){playCue(c);return;}if(e.target.closest('[data-a=acc]')){acceptSug(c);return;}
- const pick=e.target.closest('[data-a=spk],[data-a=st]');if(pick){openRowMenu(pick.dataset.a,c,pick);return;}
+ const pick=e.target.closest('[data-a=spk]');if(pick){openRowMenu(pick.dataset.a,c,pick);return;}
+ const tag=e.target.closest('.est,.eflag[data-a]')?.dataset.a;if(tag){if(tag==='new')confirmCue(c);else if(tag==='unclear')toggleUnclear(c);else toggleOverlap(c);return;}
  const text=e.target.closest('.tx');
  if(e.target.closest('button,input,select,a')||pointer?.wasEditing||pointer?.dragged||e.detail>1||e.shiftKey||e.ctrlKey||e.metaKey||e.altKey||
   (text&&text.selectionStart!==text.selectionEnd))return;
  if(au.paused)moveToCue(c);else playFromCue(c);
 });
-// ---- 句子上的講者與核聽狀態選單 ----
+// ---- 句子上的講者選單 ----
 {const old=document.getElementById('edRowMenu');old?.parentNode?.removeChild(old);}
 const rowMenu=document.createElement('div');rowMenu.id='edRowMenu';rowMenu.className='row-menu';rowMenu.setAttribute('role','menu');rowMenu.hidden=true;document.body.appendChild(rowMenu);
 let rowMenuFor=null;
@@ -627,9 +636,8 @@ function closeRowMenu(refocus){if(rowMenu.hidden)return;const owner=rowMenuFor;r
  if(refocus&&owner)renderedRows.get(owner.id)?.row.querySelector('[data-a='+owner.kind+']')?.focus({preventScroll:true});}
 function openRowMenu(kind,c,anchor){
  if(rowMenuFor&&rowMenuFor.id===c.id&&rowMenuFor.kind===kind){closeRowMenu(true);return;}
- const items=kind==='spk'?spks.map((s,i)=>({v:s,label:(i<9?(i+1)+'　':'')+s,on:c.spk===s,color:color(s)})).concat([{v:'',label:tr('clearSpeaker'),on:!c.spk}])
-  :[0,1,2,3].map(v=>({v:String(v),label:STATUS(v),on:c.st===v}));
- rowMenu.setAttribute('aria-label',tr(kind==='spk'?'chooseSpeaker':'chooseStatus'));
+ const items=spks.map((s,i)=>({v:s,label:(i<9?(i+1)+'　':'')+s,on:c.spk===s,color:color(s)})).concat([{v:'',label:tr('clearSpeaker'),on:!c.spk}]);
+ rowMenu.setAttribute('aria-label',tr('chooseSpeaker'));
  rowMenu.innerHTML=items.map(it=>'<button type="button" role="menuitemradio" aria-checked="'+it.on+'" data-v="'+esc(it.v)+'"'+(it.color?' style="--c:'+it.color+'"':'')+'>'+esc(it.label)+'</button>').join('');
  rowMenuFor={id:c.id,kind};rowMenu.hidden=false;
  // Open below the label, or above it when that side has more room; scroll a long list.
@@ -644,18 +652,18 @@ function openRowMenu(kind,c,anchor){
 rowMenu.addEventListener('click',e=>{const b=e.target.closest('button[data-v]');if(!b||!rowMenuFor)return;
  const {id,kind}=rowMenuFor,c=find(id);closeRowMenu(false);if(!c)return;
  if(active!==id)select(id);
- if(kind==='spk')setSpk(b.dataset.v);else setReview(c,+b.dataset.v);
+ setSpk(b.dataset.v);
  renderedRows.get(id)?.row.querySelector('[data-a='+kind+']')?.focus({preventScroll:true});});
 rowMenu.addEventListener('keydown',e=>{
- if(rowMenuFor?.kind==='spk'&&/^[1-9]$/.test(e.key)&&!e.altKey&&!e.ctrlKey&&!e.metaKey){e.preventDefault();e.stopPropagation();
+ if(rowMenuFor&&/^[1-9]$/.test(e.key)&&!e.altKey&&!e.ctrlKey&&!e.metaKey){e.preventDefault();e.stopPropagation();
   if(+e.key<=spks.length)rowMenu.querySelectorAll('button[data-v]')[+e.key-1]?.click();return;}
  if(e.key==='Escape'||e.key==='Tab'){e.preventDefault();e.stopPropagation();closeRowMenu(true);return;}
  if(e.key==='ArrowDown'||e.key==='ArrowUp'||e.key==='Home'||e.key==='End'){e.preventDefault();e.stopPropagation();
   const all=[...rowMenu.querySelectorAll('button')],i=all.indexOf(document.activeElement);
   const next=e.key==='Home'?0:e.key==='End'?all.length-1:(i+(e.key==='ArrowDown'?1:-1)+all.length)%all.length;all[next]?.focus();}});
-document.addEventListener('pointerdown',e=>{if(!rowMenu.hidden&&!rowMenu.contains(e.target)&&!e.target.closest?.('[data-a=spk],[data-a=st]'))closeRowMenu(false);},true);
+document.addEventListener('pointerdown',e=>{if(!rowMenu.hidden&&!rowMenu.contains(e.target)&&!e.target.closest?.('[data-a=spk]'))closeRowMenu(false);},true);
 list.addEventListener('scroll',()=>closeRowMenu(false),{passive:true});
-function acceptSug(c){const g=sugOf(c);if(!g){flash(()=>tr('noSuggestion'));return}snapCue(c);c.spk=g.spk;save();updRow(c);drawStrip()}
+function acceptSug(c){const g=sugOf(c);if(!g){flash(()=>tr('noSuggestion'));return}snapCue(c);c.spk=g.spk;touched(c);save();updRow(c);drawStrip()}
 list.addEventListener('input',e=>{
  if(!e.target.classList.contains('tx'))return;
  invalidateRow(+e.target.closest('.er').dataset.id);
@@ -673,15 +681,9 @@ list.addEventListener('input',e=>{
   if(original)original.hidden=c.orig===c.text;
  }
  // Leave the active textarea (including an IME composition) in place.
- if(c.st===1){
-  c.st=0;
-  const badge=row.querySelector?.('.est');
-  if(badge){
-   badge.className='est s0';
-   badge.dataset.i18n=badge.dataset.i18nTitle='review.unreviewed';
-   badge.title=badge.textContent=STATUS(0);
-  }
-  updProg();updTool();
+ if(HEARD.draft(c)){
+  touched(c);
+  if(c.st){row.querySelector?.('.est')?.remove();updProg();updTool();}
  }
  autosize(e.target);
  queueTyping();
@@ -693,7 +695,7 @@ list.addEventListener('focusout',()=>{if(!writingIME)flushTyping();});
 const UNDO=[];
 function rememberEdit(edit){
  typingCue=null;
- UNDO.push({ch:sel.value,active,...edit});
+ UNDO.push({ch:sel.value,active,stretch:keepStretch(),...edit});
  if(UNDO.length>40)UNDO.shift();
 }
 function snapCue(c){if(typingCue)flushTyping();rememberEdit({cue:{...c}});}
@@ -712,8 +714,10 @@ function undo(){
   if(index>=0)cues()[index]=u.cue;
  }else if(u.added){
   state[u.ch]=cues().filter(c=>c.id!==u.added);
+  giveBack(u);
  }else state[u.ch]=u.data;
  for(const [ch,previous] of u.related||[])state[ch]=previous;
+ stretch=u.stretch;
  active=u.active;composerSelected=false;
  save({restoring:true});render();
  if(active)select(active,true);
@@ -740,7 +744,6 @@ function updateReadbacks(removed,replacement){
     if(!replacement)c.repetition_review={previous_id:c.repOf,reason:'deleted'};
     delete c.repOf;
    }
-   c.st=0;
   }
  }
 }
@@ -760,26 +763,32 @@ function sourceParts(c){
 }
 function mergeEntries(arr,first){
  const keep=arr[first],removed=arr[first+1];
+ const st=Math.max(keep.st,removed.st)>=2?2:HEARD.draft(keep)||HEARD.draft(removed)?0:1;
  const parts=sourceParts(keep).concat(sourceParts(removed));
  if(parts.length)keep.srt_parts=parts;
  if(!keep.srt_source&&removed.srt_source)keep.srt_source=removed.srt_source;
  keep.text=((keep.text||'')+' '+(removed.text||'')).trim();
  keep.end=Math.max(keep.end,removed.end);
+ keep.st=st;
  if(removed.orig&&removed.orig!==keep.orig)keep.orig=(keep.orig?keep.orig+' ｜ ':'')+removed.orig;
  arr.splice(first+1,1);
  updateReadbacks(new Set([removed.id]),keep);
  active=keep.id;
  render();select(active,true);
 }
-function setReview(c,status){
- if(c.timing_review&&status!==0){flash(()=>tr('adjustTiming'));return;}
- if(c.st===status&&!(status===1&&c.repetition_review))return;
+function showMark(c){save();updRow(c);updTool();drawStrip();renderComposer();}
+// The person has listened to this line and it is right.
+function confirmCue(c){
+ if(c.timing_review){flash(()=>tr('adjustTiming'));return;}
+ if(!HEARD.open(c))return;
  snapCue(c);
- if(c.repetition_review&&status===1){
-  c.repetition_origin=c.repetition_review;
-  delete c.repetition_review;
- }
- c.st=status;save();updRow(c);updTool();drawStrip();
+ if(c.repetition_review){c.repetition_origin=c.repetition_review;delete c.repetition_review;}
+ if(c.st===0)c.st=1;
+ showMark(c);
+}
+function toggleUnclear(c){
+ if(c.timing_review){flash(()=>tr('adjustTiming'));return;}
+ snapCue(c);c.st=c.st>=2?HEARD.draft({...c,st:0})?1:0:2;showMark(c);
 }
 const BRK=/[\s。．.，,、？?！!；;：:]/;
 function snapPos(txt,pos){if(pos<=0||pos>=txt.length)return pos;if(BRK.test(txt[pos-1])||BRK.test(txt[pos]))return pos;for(let d=1;d<=8;d++){if(pos+d<=txt.length&&BRK.test(txt[pos+d-1]))return pos+d;if(pos-d>0&&BRK.test(txt[pos-d-1]))return pos-d}return pos}
@@ -800,55 +809,130 @@ function act(a){finishCompose();flushTyping();const c=find(active);if(!c&&a!=='a
  if(a==='del'&&!confirm(ui('action.confirmDeleteCue')))return;
  if(['setS','setE','split','dup','merge','mergeP','del','add','auto','rep','trim','extract','wsplit'].includes(a))snap();
  if(a==='play')playCue(c);
+ if(a==='setS'||a==='setE')touched(c);
  if(a==='setS'){c.start=now;if(c.end<c.start+0.1)c.end=c.start+1;sortCues();render()}
  if(a==='setE'){c.end=Math.max(now,c.start+0.1);render()}
  setTimeout(drawWave,0);
- if(a==='split'){const ta=list.querySelector('.er[data-id="'+c.id+'"] .tx');const txt=c.text||'';let pos=ta?ta.selectionStart:null;if(pos==null)pos=Math.floor(txt.length/2);pos=snapPos(txt,pos);if(pos<=0||pos>=txt.length){UNDO.pop();flash(()=>tr('splitCaret'));return}const t=splitTime(c);if(t==null){UNDO.pop();au.pause();au.currentTime=c.start+(c.end-c.start)*(pos/txt.length);drawWave();flash(()=>tr('splitSuggested'));return}const n={id:uid++,start:t,end:c.end,spk:c.spk,text:txt.slice(pos).trim(),...sourceFields(c),orig:c.orig,origNo:c.origNo,st:0,ovl:c.ovl};c.text=txt.slice(0,pos).trim();c.end=t;arr.splice(i+1,0,n);render();select(n.id,true)}
- if(a==='auto'){const txt=c.text||'';const parts=txt.match(/[^。．？?！!]+[。．？?！!]*|[^。．？?！!]+$/g)||[];const ps=parts.map(x=>x.trim()).filter(Boolean);if(ps.length<2){UNDO.pop();flash(()=>tr('noPunctuation'));return}const tot=ps.reduce((a,x)=>a+x.length,0);let t=c.start;const news=ps.map((x,k)=>{const e=k===ps.length-1?c.end:t+(c.end-c.start)*x.length/tot;const o={id:k?uid++:c.id,...(!k&&c.repOf?{repOf:c.repOf}:{}),start:t,end:e,spk:k?'':c.spk,text:x,...sourceFields(c),orig:c.orig,origNo:c.origNo,st:0,ovl:c.ovl};t=e;return o});arr.splice(i,1,...news);render();select(c.id,true);flash(()=>tr('splitPunctuation',{count:ps.length}))}
+ if(a==='split'){const ta=list.querySelector('.er[data-id="'+c.id+'"] .tx');const txt=c.text||'';let pos=ta?ta.selectionStart:null;if(pos==null)pos=Math.floor(txt.length/2);pos=snapPos(txt,pos);if(pos<=0||pos>=txt.length){UNDO.pop();flash(()=>tr('splitCaret'));return}const t=splitTime(c);if(t==null){UNDO.pop();au.pause();au.currentTime=c.start+(c.end-c.start)*(pos/txt.length);drawWave();flash(()=>tr('splitSuggested'));return}const n={id:uid++,start:t,end:c.end,spk:c.spk,text:txt.slice(pos).trim(),...sourceFields(c),orig:c.orig,origNo:c.origNo,st:c.st,ovl:c.ovl};c.text=txt.slice(0,pos).trim();c.end=t;arr.splice(i+1,0,n);render();select(n.id,true)}
+ if(a==='auto'){const txt=c.text||'';const parts=txt.match(/[^。．？?！!]+[。．？?！!]*|[^。．？?！!]+$/g)||[];const ps=parts.map(x=>x.trim()).filter(Boolean);if(ps.length<2){UNDO.pop();flash(()=>tr('noPunctuation'));return}const tot=ps.reduce((a,x)=>a+x.length,0);let t=c.start;const news=ps.map((x,k)=>{const e=k===ps.length-1?c.end:t+(c.end-c.start)*x.length/tot;const o={id:k?uid++:c.id,...(!k&&c.repOf?{repOf:c.repOf}:{}),start:t,end:e,spk:k?'':c.spk,text:x,...sourceFields(c),orig:c.orig,origNo:c.origNo,st:c.st,ovl:c.ovl};t=e;return o});arr.splice(i,1,...news);render();select(c.id,true);flash(()=>tr('splitPunctuation',{count:ps.length}))}
  if(a==='rep'){const dur=Math.max(0.8,c.end-c.start);let t0;if(now>c.start+0.1&&now<c.end){t0=now;c.end=now}else if(now>=c.end&&now<=c.end+4){t0=now}else{t0=c.end}const n={id:uid++,start:t0,end:t0+dur,spk:'',text:c.text||'',orig:'',origNo:null,st:0,ovl:false,repOf:c.id};arr.splice(i+1,0,n);render();select(n.id,true);flash(()=>tr('readbackAdded'))}
  if(a==='trim'){if(!rangeKnown(sel.value,c.start,c.end)){UNDO.pop();flash(()=>tr('trimPending'));return}const env=ENV[sel.value],R=ENVD.rate;let f=-1,l=-1;for(let k=Math.floor(c.start*R);k<=Math.ceil(c.end*R);k++){if(env&&env[k]>64){if(f<0)f=k;l=k}}if(f<0){UNDO.pop();flash(()=>tr('trimNoActivity'));return}c.start=Math.max(c.start,f/R-0.15);c.end=Math.min(c.end,l/R+0.3);sortCues();render();select(c.id);flash(()=>tr('trimDone'))}
- if(a==='extract'){const ta=list.querySelector('.er[data-id="'+c.id+'"] .tx');const txt=c.text||'';let s0=ta?ta.selectionStart:0,s1=ta?ta.selectionEnd:0;if(s0===s1){s1=s0;s0=0}const piece=txt.slice(s0,s1).trim();if(!piece){UNDO.pop();flash(()=>tr('extractSelect'));return}let t0=now,t1;const nxt=arr.filter(o=>o!==c&&o.start>t0).map(o=>o.start);const lim=Math.min(...nxt.concat([t0+2.5]),c.start>t0?c.start:Infinity);t1=Math.max(t0+0.4,Math.min(t0+1.5,lim));c.text=(txt.slice(0,s0)+txt.slice(s1)).replace(/^[\s。，、]+/,'').trim();if(c.start<t1&&now<c.start+0.05&&s0===0)c.start=Math.min(c.end-0.1,Math.max(c.start,t1));const n={id:uid++,start:t0,end:t1,spk:'',text:piece,...sourceFields(c),orig:c.orig,origNo:c.origNo,st:0,ovl:false};arr.push(n);sortCues();render();select(n.id,true);flash(()=>tr('extractDone'))}
- if(a==='wsplit'){const env=ENV[sel.value],R=ENVD.rate;if(!env){UNDO.pop();return}const nb=arr.filter(o=>o!==c),prevEnd=nb.reduce((m,o)=>o.end<=c.start+0.05?Math.max(m,o.end):m,c.start-0.6),nextStart=nb.reduce((m,o)=>o.start>=c.end-0.05?Math.min(m,o.start):m,c.end+0.8);const k0=Math.max(0,Math.floor(prevEnd*R)),k1=Math.min(env.length-1,Math.ceil(nextStart*R)),TH=64,GAP=Math.round(0.15*R),MINL=Math.round(0.2*R);const segs=[];let st=-1,last=-1;for(let k=k0;k<=k1;k++){if(env[k]>TH){if(st<0)st=k;last=k}else if(st>=0&&k-last>GAP){if(last-st+1>=MINL)segs.push([st,last]);st=-1}}if(st>=0&&last-st+1>=MINL)segs.push([st,last]);if(segs.length<2){UNDO.pop();flash(()=>tr('waveNotSplit',{count:segs.length}));return}const parts=((c.text||'').match(/[^。．？?！!]+[。．？?！!]*/g)||[]).map(x=>x.trim()).filter(Boolean);const news=segs.map(([a0,b0],k)=>({id:k?uid++:c.id,...(!k&&c.repOf?{repOf:c.repOf}:{}),start:Math.max(0,a0/R-0.1),end:(b0+1)/R+0.15,spk:k?'':c.spk,text:'',...sourceFields(c),orig:c.orig,origNo:c.origNo,st:0,ovl:false}));parts.forEach((x,k)=>{const o=news[Math.min(k,news.length-1)];o.text=(o.text?o.text+' ':'')+x});const i0=arr.indexOf(c);arr.splice(i0,1,...news);sortCues();render();select(c.id,true);flash(()=>tr('waveSplitDone',{count:segs.length,parts:parts.length,warning:parts.length!==segs.length?tr('splitMismatch'):''}))}
+ if(a==='extract'){const ta=list.querySelector('.er[data-id="'+c.id+'"] .tx');const txt=c.text||'';let s0=ta?ta.selectionStart:0,s1=ta?ta.selectionEnd:0;if(s0===s1){s1=s0;s0=0}const piece=txt.slice(s0,s1).trim();if(!piece){UNDO.pop();flash(()=>tr('extractSelect'));return}let t0=now,t1;const nxt=arr.filter(o=>o!==c&&o.start>t0).map(o=>o.start);const lim=Math.min(...nxt.concat([t0+2.5]),c.start>t0?c.start:Infinity);t1=Math.max(t0+0.4,Math.min(t0+1.5,lim));c.text=(txt.slice(0,s0)+txt.slice(s1)).replace(/^[\s。，、]+/,'').trim();if(c.start<t1&&now<c.start+0.05&&s0===0)c.start=Math.min(c.end-0.1,Math.max(c.start,t1));const n={id:uid++,start:t0,end:t1,spk:'',text:piece,...sourceFields(c),orig:c.orig,origNo:c.origNo,st:c.st,ovl:false};arr.push(n);sortCues();render();select(n.id,true);flash(()=>tr('extractDone'))}
+ if(a==='wsplit'){const env=ENV[sel.value],R=ENVD.rate;if(!env){UNDO.pop();return}const nb=arr.filter(o=>o!==c),prevEnd=nb.reduce((m,o)=>o.end<=c.start+0.05?Math.max(m,o.end):m,c.start-0.6),nextStart=nb.reduce((m,o)=>o.start>=c.end-0.05?Math.min(m,o.start):m,c.end+0.8);const k0=Math.max(0,Math.floor(prevEnd*R)),k1=Math.min(env.length-1,Math.ceil(nextStart*R)),TH=64,GAP=Math.round(0.15*R),MINL=Math.round(0.2*R);const segs=[];let st=-1,last=-1;for(let k=k0;k<=k1;k++){if(env[k]>TH){if(st<0)st=k;last=k}else if(st>=0&&k-last>GAP){if(last-st+1>=MINL)segs.push([st,last]);st=-1}}if(st>=0&&last-st+1>=MINL)segs.push([st,last]);if(segs.length<2){UNDO.pop();flash(()=>tr('waveNotSplit',{count:segs.length}));return}const parts=((c.text||'').match(/[^。．？?！!]+[。．？?！!]*/g)||[]).map(x=>x.trim()).filter(Boolean);const news=segs.map(([a0,b0],k)=>({id:k?uid++:c.id,...(!k&&c.repOf?{repOf:c.repOf}:{}),start:Math.max(0,a0/R-0.1),end:(b0+1)/R+0.15,spk:k?'':c.spk,text:'',...sourceFields(c),orig:c.orig,origNo:c.origNo,st:c.st,ovl:false}));parts.forEach((x,k)=>{const o=news[Math.min(k,news.length-1)];o.text=(o.text?o.text+' ':'')+x});const i0=arr.indexOf(c);arr.splice(i0,1,...news);sortCues();render();select(c.id,true);flash(()=>tr('waveSplitDone',{count:segs.length,parts:parts.length,warning:parts.length!==segs.length?tr('splitMismatch'):''}))}
  if(a==='mergeP')mergeEntries(arr,i-1);
- if(a==='dup'){c.ovl=true;const n={id:uid++,start:c.start,end:c.end,spk:'',text:'',...sourceFields(c),orig:c.orig,origNo:c.origNo,st:0,ovl:true};arr.splice(i+1,0,n);render();select(n.id,true);const t=list.querySelector('.er[data-id="'+n.id+'"] .tx');if(t)t.focus()}
+ if(a==='dup'){c.ovl=true;const n={id:uid++,start:c.start,end:c.end,spk:'',text:'',...sourceFields(c),orig:c.orig,origNo:c.origNo,st:c.st===1?1:0,ovl:true};arr.splice(i+1,0,n);render();select(n.id,true);const t=list.querySelector('.er[data-id="'+n.id+'"] .tx');if(t)t.focus()}
  if(a==='merge')mergeEntries(arr,i);
  if(a==='del'){arr.splice(i,1);updateReadbacks(new Set([c.id]));active=null;render()}
  if(a==='add'){const t=au.currentTime||0;const n={id:uid++,start:t,end:t+2,spk:'',text:'',orig:'',origNo:null,st:0,ovl:false};arr.push(n);sortCues();render();select(n.id,true);const ta=list.querySelector('.er[data-id="'+n.id+'"] .tx');if(ta)ta.focus()}
  save()}
-$('edtool').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.st!=null){const c=find(active);if(c)setReview(c,+b.dataset.st);return}act(b.dataset.a)});
+$('edtool').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.mark){const c=find(active);if(c)(b.dataset.mark==='unclear'?toggleUnclear:confirmCue)(c);return}act(b.dataset.a)});
 $('edadd').onclick=()=>act('add');$('edundo').onclick=undo;$('edpp').onclick=togglePlay;
 // Direct entry is already a real, channel-bound cue while typing. There is no
 // separate unsaved draft that could be omitted by save/export or a channel jump.
 function composeCue(){return !composeEntry?null:composeEntry.ch===sel.value?find(composeEntry.id):(state[composeEntry.ch]||[]).find(c=>c.id===composeEntry.id);}
-function composeEnd(c){const end=composeEntry.last>c.start?composeEntry.last:c.start+2;
+function composeEnd(c){if(!composeEntry.free)return c.end;
+ const end=composeEntry.last>c.start?composeEntry.last:c.start+2;
  return Math.min(ctx.dur||Infinity,Math.max(c.start+0.1,end));}
-function renderComposer(){const c=composeCue(),ch=c?composeEntry.ch:sel.value,start=c?c.start:Math.max(0,au.currentTime||0),end=c?composeEnd(c):null;
+// ---- 剛聽到的那段話 ----
+// A new line takes the time of the speech just heard on its channel and not typed yet, not of the first keystroke.
+// Several lines typed for the same stretch share it (heard.js): in turns where a pause parts them, else side by side.
+// heardFrom: where this listening began (a jump starts anew). stretch: the speech the last line was typed for.
+let heardFrom=0,stretch=null,readbackOf=null;
+const linesOn=ch=>state[ch]||[],lineOn=(ch,id)=>linesOn(ch).find(c=>c.id===id),NEVER=-Infinity;
+const keepStretch=()=>stretch&&{...stretch,phrases:stretch.phrases.map(p=>p.slice()),items:stretch.items.map(i=>({...i})),before:stretch.before&&{...stretch.before}};
+const until=s=>s.phrases[s.phrases.length-1][1];
+/** The phrases a line typed now would be about, or the stretch it would share. */
+function listened(ch){
+ const t=au.currentTime||0,s=stretch?.ch===ch&&stretch.items.length?stretch:null,playing=!au.paused;
+ const list=HEARD.heard({env:ENV[ch],known:KNOWN(ch),rate:ENVD.rate,from:heardFrom,t,playing});
+ if(s){
+  const more=HEARD.without(list,[[NEVER,until(s)]]);
+  if(more.length)return {list:more};
+  // One long run of sound, and listening went on after the last line was finished: the rest of the run.
+  if(t<until(s)&&s.at!=null&&t-s.at>1.5)return {list:[[s.at,playing?until(s):t]],cut:s.at};
+  if(t>=s.phrases[0][0]&&t-until(s)<=6)return {again:s};
+ }
+ if(!list.length)return null;
+ const typed=nearby(linesOn(ch),list[0][0],until({phrases:list})).map(c=>[c.start,c.end]),free=HEARD.without(list,typed);
+ return {list:free.length?free:list};
+}
+const slots=s=>s.items.filter((i,k)=>!k||!i.over).length;
+function placeLines(){
+ const s=stretch;s.items=s.items.filter(i=>lineOn(s.ch,i.id));
+ const ranges=HEARD.share(s.phrases,slots(s));let k=-1;
+ for(const [n,item] of s.items.entries()){
+  if(!n||!item.over)k++;
+  const c=lineOn(s.ch,item.id);
+  // Times moved by hand since are left alone.
+  if(item.range&&(c.start!==item.range[0]||c.end!==item.range[1]))continue;
+  const [a,b]=ranges[k];item.range=[a,Math.max(a+0.1,Math.min(b,ctx.dur||Infinity))];[c.start,c.end]=item.range;
+ }
+ // Typed while the sound ran on: what the last line left over up to a real break was still that line.
+ const b=s.before,c=b&&lineOn(s.ch,b.id);
+ if(c&&c.start===b.range[0]&&c.end===b.now){
+  let end=b.range[1];
+  if(slots(s)===1)for(const [x,y] of s.phrases){if(x-end>HEARD.TURN||y>ranges[0][0]+0.2)break;end=y;}
+  c.end=b.now=end;
+ }
+ indexes.delete(state[s.ch]);
+}
+function startStretch(ch,got){
+ const old=stretch?.ch===ch?stretch:null,last=old?.items[old.items.length-1],c=last&&lineOn(ch,last.id);
+ if(got.cut!=null&&c&&last.range&&c.end===last.range[1]&&got.cut>c.start+0.1){c.end=last.range[1]=got.cut;}
+ stretch={ch,phrases:got.list,items:[],at:null,live:!au.paused,
+  before:old?.live&&got.cut==null&&c&&last.range?{id:c.id,range:last.range.slice(),now:last.range[1]}:null};
+}
+// The lines a new one can move, as they were: undo and an emptied draft put them back.
+function nearTimes(ch){const s=stretch?.ch===ch?stretch:null;
+ return (s?[...s.items.map(i=>i.id),s.before?.id]:[]).map(id=>lineOn(ch,id)).filter(Boolean).map(c=>[c.id,c.start,c.end,c.ovl]);}
+function giveBack(step){for(const [id,start,end,ovl] of step.times||[]){const c=lineOn(step.ch,id);if(c)Object.assign(c,{start,end,ovl});}
+ indexes.delete(state[step.ch]);}
+// Listening on with the line still open: what is said now belongs to it as well.
+function hearMore(){
+ const e=composeEntry,s=stretch;if(!e||e.free||!e.resumed||!s)return;
+ const list=HEARD.heard({env:ENV[s.ch],known:KNOWN(s.ch),rate:ENVD.rate,from:heardFrom,t:au.currentTime||0,playing:!au.paused});
+ const more=HEARD.without(list,[[NEVER,until(s)]]);
+ if(more.length){s.phrases[s.phrases.length-1][1]=more[more.length-1][1];placeLines();}
+}
+function renderComposer(){const c=composeCue(),ch=c?composeEntry.ch:sel.value,got=c?null:listened(ch);
+ // With nothing typed yet, show the time the next line would get.
+ const next=got&&(got.again?HEARD.share(got.again.phrases,slots(got.again)+1).pop():HEARD.share(got.list,1)[0]);
+ const start=c?c.start:next?next[0]:Math.max(0,au.currentTime||0),end=c?composeEnd(c):next?next[1]:null;
+ const target=composerTarget();
+ $('edcReadback').disabled=!(target?.text||'').trim();
+ for(const [id,on] of [['edcOverlap',!!target?.ovl],['edcUnclear',!!target&&HEARD.mark(target)==='unclear']]){const b=$(id);b.disabled=!target;b.classList.toggle('on',on);b.setAttribute?.('aria-pressed',String(on));}
  const box=$('edcomposer');box.dataset.channel=ch;box.dataset.start=String(start);box.dataset.end=end==null?'':String(end);
  $('edcomposeTime').textContent=ch+' · '+fmtLT(start)+(end==null?'':' → '+fmtLT(end))+(c&&c.spk?' · '+c.spk:'');
  $('edcomposeTime').title=tr(c?'composeRange':'composeAnchor')+fmtDate(start,OFS())+(end==null?'':' ～ '+fmtDate(end,OFS()));
  $('edcomposeAdd').disabled=!compose.value.trim()||composeIME;}
 function dropDraft(){const entry=composeEntry;if(!entry)return;composeEntry=null;nudgeAt=null;
  state[entry.ch]=(state[entry.ch]||[]).filter(c=>c.id!==entry.id);
- const step=UNDO.findLastIndex(u=>u.added===entry.id);if(step>=0)UNDO.splice(step,1);
+ const step=UNDO.findLastIndex(u=>u.added===entry.id);if(step>=0){const [u]=UNDO.splice(step,1);giveBack(u);stretch=u.stretch;}
  if(active===entry.id){active=null;composerSelected=false;}
  save();render();}
 function finishCompose(refresh=true){const c=composeCue();if(!composeEntry)return;
  if(c&&!(c.text||'').trim()){dropDraft();compose.value='';composeBlurred=false;renderComposer();return;}
  nudgeAt=null;
- if(c){c.end=composeEnd(c);lastComposed={ch:composeEntry.ch,id:c.id};}composeEntry=null;compose.value='';composeBlurred=false;
+ if(c){c.end=composeEnd(c);if(stretch)stretch.at=au.currentTime||0;lastComposed={ch:composeEntry.ch,id:c.id};}composeEntry=null;compose.value='';composeBlurred=false;
  save();if(refresh)render();else{
   const text=c&&list.querySelector('.er[data-id="'+c.id+'"] .tx');if(text&&text.value!==c.text){invalidateRow(c.id);text.value=c.text;autosize(text);}
   updProg();drawStrip();drawWave();renderComposer();}}
 function inputCompose(){let c=composeCue();
+ // A space in the empty box plays or pauses, full-width ones from an input method included.
+ if(!c&&!composeIME&&/^[ \u3000]$/.test(compose.value)){compose.value='';togglePlay();}
  if(!c){if(!compose.value.trim()){renderComposer();return;}
   const dur=ctx.dur||Infinity,t=Math.max(0,Math.min(Math.max(0,dur-0.1),au.currentTime||0));
-  rememberEdit({added:uid});c={id:uid++,start:t,end:Math.min(dur,t+2),spk:'',text:compose.value,orig:'',origNo:null,st:0,ovl:false};
-  const ch=sel.value;(state[ch]||(state[ch]=[])).push(c);sortCues();composeEntry={ch,id:c.id,last:au.currentTime||0};active=c.id;composerSelected=true;playUntil=null;
+  const ch=sel.value,got=listened(ch);
+  rememberEdit({added:uid,times:nearTimes(ch)});c={id:uid++,start:t,end:Math.min(dur,t+2),spk:'',text:compose.value,orig:'',origNo:null,st:0,ovl:false};
+  if(readbackOf)c.repOf=readbackOf;
+  (state[ch]||(state[ch]=[])).push(c);
+  if(got){if(!got.again)startStretch(ch,got);stretch.items.push({id:c.id,over:false});placeLines();}else stretch=null;
+  sortCues();composeEntry={ch,id:c.id,last:au.currentTime||0,free:!got,resumed:false};active=c.id;composerSelected=true;playUntil=null;
   if(!composeIME&&uid===2&&Object.values(state).every(arr=>arr.length<2))save();
   else queueTyping();
   render();
  }else if(!compose.value.trim()){dropDraft();
- }else{composeEntry.last=Math.max(composeEntry.last,c.start,au.currentTime||0);c.text=compose.value;c.end=composeEnd(c);indexes.delete(state[composeEntry.ch]);queueTyping();
+ }else{composeEntry.last=Math.max(composeEntry.last,c.start,au.currentTime||0);c.text=compose.value;hearMore();c.end=composeEnd(c);indexes.delete(state[composeEntry.ch]);queueTyping();
   // Keep native pointer/IME targets alive when composition ends on blur.
   const text=renderedRows.get(c.id)?.row.querySelector('.tx');if(text&&text.value!==c.text){invalidateRow(c.id);text.value=c.text;autosize(text);}renderComposer();}}
 compose.addEventListener('input',inputCompose);
@@ -856,10 +940,31 @@ compose.addEventListener('compositionstart',()=>{flushTyping();composeIME=true;c
 compose.addEventListener('compositionend',()=>{composeIME=false;inputCompose();if(composeBlurred)finishCompose(!cuePointer?.cueId);});
 compose.addEventListener('blur',()=>{if(composeIME){composeBlurred=true;return;}finishCompose(!cuePointer?.cueId);});
 compose.addEventListener('keydown',e=>{if(composeIME||e.isComposing||e.keyCode===229)return;
+ if(e.key===' '&&!compose.value&&!e.altKey&&!e.ctrlKey&&!e.metaKey){e.preventDefault();e.stopPropagation();if(!e.repeat)togglePlay();return;}
  if(e.key==='Enter'&&!e.shiftKey&&!e.altKey){e.preventDefault();e.stopPropagation();finishCompose();}});
 $('edcomposeAdd').onclick=()=>{if(!composeIME)finishCompose();compose.focus();};
+// An order is often repeated before it is finished. The readback starts as a copy of the line being typed or just
+// noted, still open for changes; overlap then puts the two side by side.
+function composeReadback(){const c=composerTarget();if(composeIME||!(c?.text||'').trim())return;
+ finishCompose();compose.value=c.text;readbackOf=c.id;inputCompose();readbackOf=null;
+ compose.focus({preventScroll:true});compose.setSelectionRange?.(compose.value.length,compose.value.length);}
+const meet=(a,b)=>a!==b&&a.start<b.end&&a.end>b.start;
+function toggleOverlap(c=composerTarget()){if(!c||composeIME)return;
+ const arr=cues(),on=!c.ovl;snap();
+ const s=stretch?.ch===sel.value?stretch:null,k=s?s.items.findIndex(i=>i.id===c.id):-1;
+ if(k>0){s.items[k].over=on;placeLines();
+  for(const [n,item] of s.items.entries())lineOn(s.ch,item.id).ovl=!!(n&&item.over||s.items[n+1]?.over);sortCues();
+ }else{c.ovl=on;for(const o of arr)if(meet(o,c)&&(on||!arr.some(x=>x!==c&&x.ovl&&meet(x,o))))o.ovl=on;}
+ save();render();}
+for(const [id,run] of [['edcReadback',composeReadback],['edcOverlap',()=>toggleOverlap()],['edcUnclear',()=>{const c=composerTarget();if(c)toggleUnclear(c);}]]){
+ $(id).addEventListener('mousedown',e=>e.preventDefault());$(id).onclick=()=>{if(!composeIME){run();compose.focus({preventScroll:true});}};}
+// What is heard is typed: playing puts the cursor in the typing box, unless a text field is in use.
+const inText=n=>!!n&&(n.isContentEditable||n.tagName==='TEXTAREA'||n.tagName==='INPUT'&&!/^(range|checkbox|radio|button)$/.test(n.type||''));
+function readyToType(){if(typeof matchMedia==='function'&&matchMedia('(pointer: coarse)').matches)return;
+ if(!inText(document.activeElement)&&!document.querySelector?.('dialog[open]'))compose.focus?.({preventScroll:true});}
+au.addEventListener('play',()=>{if(composeEntry)composeEntry.resumed=true;readyToType();});
 for(const id of ['ts','te'])$(id).addEventListener('change',e=>{const c=find(active);if(!c)return;const v=parseT(e.target.value);if(v==null||!Number.isFinite(v)||(id==='ts'?v>=c.end:v<=c.start)){flash(()=>tr('invalidRange'));updTool();return}
- snap();if(id==='ts')c.start=v;else c.end=v;sortCues();save();render()});
+ snap();if(id==='ts')c.start=v;else c.end=v;touched(c);sortCues();save();render()});
 function nextRow(d){const vis=[...list.querySelectorAll('.er')];if(!vis.length)return;let i=vis.findIndex(r=>+r.dataset.id===active);i=Math.max(0,Math.min(vis.length-1,(i<0?0:i+d)));const id=+vis[i].dataset.id;select(id,true);const c=find(id);au.currentTime=Math.max(0,c.start-0.15)}
 // Navigate a sorted view without reordering the case or committing an IME draft.
 // An explicit selection takes priority over the playhead, including simultaneous cues.
@@ -872,7 +977,7 @@ nextReview.onclick=e=>{
  const selected=ordered.findIndex(c=>c.id===active),time=au.currentTime||0;
  let first=null,target=null,index=0,count=0;
  for(let i=0;i<ordered.length;i++){
-  const cue=ordered[i];if(!needsReview(cue))continue;
+  const cue=ordered[i];if(!HEARD.open(cue))continue;
   count++;if(!first)first=cue;
   if(!target&&(selected>=0?i>selected:cue.end>time)){target=cue;index=count;}
  }
@@ -881,7 +986,7 @@ nextReview.onclick=e=>{
  if(wrapped){target=first;index=1;}
  playUntil=null;boundedCueId=null;cuePointer=null;au.pause();
  const filter=$('edflt'),query=$('edq');
- const resetStatus=filter.value!=='all'&&filter.value!==String(target.st);
+ const resetStatus=filter.value!=='all'&&filter.value!==HEARD.mark(target);
  const resetQuery=!matchesQuery(target,query.value.trim());
  if(resetStatus)filter.value='all';
  if(resetQuery)query.value='';
@@ -933,7 +1038,7 @@ function drawStrip(){const W=cv.clientWidth*2,H=cv.clientHeight*2;cv.width=W;cv.
  cv.dataset.activityChannel=sel.value;cv.dataset.activityCount=String(activityBands);cv.dataset.activityStart=String(a);cv.dataset.activityEnd=String(b);
  const lanes=[];stripHits=[];const LH=(H-30)/3;
  for(const c of indexFor(cues()).between(a,b)){let L=0;while(lanes[L]!=null&&lanes[L]>c.start)L++;lanes[L]=c.end;if(L>2)L=2;
-  const x0=X(c.start),x1=Math.max(X(c.end),x0+4),y=4+L*LH;cx.fillStyle=color(c.spk);cx.globalAlpha=c.st===1?0.95:0.6;cx.fillRect(x0,y,x1-x0,LH-6);cx.globalAlpha=1;
+  const x0=X(c.start),x1=Math.max(X(c.end),x0+4),y=4+L*LH;cx.fillStyle=color(c.spk);cx.globalAlpha=HEARD.open(c)?0.6:0.95;cx.fillRect(x0,y,x1-x0,LH-6);cx.globalAlpha=1;
   if(c.id===active){cx.strokeStyle=tone('#000','ink');cx.lineWidth=3;cx.strokeRect(x0,y,x1-x0,LH-6)}
   if(x1-x0>60){cx.fillStyle='#fff';cx.fillText((c.spk||'?')+' '+(c.text||'').slice(0,12),x0+4,y+LH-14)}stripHits.push([x0/W,x1/W,y/H,(y+LH-6)/H,c.id])}
  unknownWave(cx,sel.value,a,b,W,H);cx.fillStyle='#d0021b';cx.fillRect(W/2-1,0,3,H)}
@@ -1122,7 +1227,7 @@ window.addEventListener('mousemove',e=>{
 });
 window.addEventListener('mouseup',()=>{
  if(!wvDrag)return;const c=find(active);wvDrag=null;if(!wvMoved){UNDO.pop();return;}
- if(!c)return;sortCues();save();updRow(c);drawStrip();updTool();drawWave();flash(()=>tr('timingAdjusted'));
+ if(!c)return;touched(c);sortCues();save();updRow(c);drawStrip();updTool();drawWave();flash(()=>tr('timingAdjusted'));
 });
 waveScale.onchange=()=>{wvPage=waveWindow(au.currentTime||0,+waveScale.value,ctx.dur);drawWave();};
 // A collapsed details element has zero-size canvases; redraw after reopening.
@@ -1168,7 +1273,7 @@ function stepRate(d){const r=$('edrate'),n=r.options?.length||0,i=Math.max(0,Mat
  if(n&&i!==r.selectedIndex){r.selectedIndex=i;r.value=r.options[i].value;r.onchange({target:r});}
  flash(()=>tr('playbackRate',{rate:r.options?.[r.selectedIndex]?.textContent||r.value+'×'}));}
 au.addEventListener('loadedmetadata',()=>{au.playbackRate=+$('edrate').value});
-sel.addEventListener('change',()=>{finishCompose();flushTyping();active=null;composerSelected=false;playUntil=null;render()});
+sel.addEventListener('change',()=>{finishCompose();flushTyping();stretch=null;if(!au.mix?.extra?.length)heardFrom=au.currentTime||0;active=null;composerSelected=false;playUntil=null;render()});
 au.addEventListener('timeupdate',()=>{const t=au.currentTime;
  const entry=composeEntry;
  // The virtual player emits timeupdate before seeked for an in-chunk seek.
@@ -1184,8 +1289,13 @@ au.addEventListener('timeupdate',()=>{const t=au.currentTime;
 // is the media element finishing a seek already reported, possibly after the
 // person has started typing, so it must not complete the new line.
 function finishComposeOnSeek(e){if(e&&(e.reason==='buffer'||e.repeat))return;
- if(nudgeAt!=null&&Math.abs((au.currentTime||0)-nudgeAt)<0.25)return;
- nudgeAt=null;finishCompose();}
+ const t=au.currentTime||0;
+ if(nudgeAt!=null&&Math.abs(t-nudgeAt)<0.25){
+  if(composeEntry)composeEntry.resumed=true;
+  // Stepping back within the same speech is hearing it again; further back is listening to something else.
+  else if(t<(stretch?stretch.phrases[0][0]-3:heardFrom)){heardFrom=t;stretch=null;}
+  return;}
+ nudgeAt=null;finishCompose();heardFrom=t;stretch=null;}
 function nudge(seconds){const t=Math.max(0,Math.min(ctx.dur||Infinity,(au.currentTime||0)+seconds));nudgeAt=t;au.currentTime=t;}
 // From the typing box, Alt+1–9 and Alt+↑ act on the sentence being typed or,
 // with nothing typed, the one just recorded on this channel.
@@ -1210,9 +1320,12 @@ document.addEventListener('keydown',e=>{
  // While typing, only playback keys act: pause, listen again, and the jump back here.
  const rateKey=e.code==='Comma'||e.key===','?-1:e.code==='Period'||e.key==='.'?1:0;
  const digit=/^Digit[1-9]$/.test(e.code||'')?e.code.slice(5):e.key;
- if(e.target===compose&&!(e.altKey&&(shortcut==='p'||shortcut==='n'||shortcut==='u'||rateKey||e.key==='ArrowLeft'||e.key==='ArrowRight'||e.key==='ArrowUp'||e.key==='PageUp'||e.key==='PageDown'||/^[1-9]$/.test(digit))))return;
+ if(e.target===compose&&!(e.altKey&&(shortcut==='p'||shortcut==='n'||shortcut==='u'||shortcut==='r'||shortcut==='c'||shortcut==='h'||(shortcut==='z'&&!compose.value)||rateKey||e.key==='ArrowLeft'||e.key==='ArrowRight'||e.key==='ArrowUp'||e.key==='PageUp'||e.key==='PageDown'||/^[1-9]$/.test(digit))))return;
  if(e.ctrlKey&&e.key==='Enter'){e.preventDefault();const c=find(active);if(c)playCue(c);return}
- if(!e.altKey)return;
+ if(!e.altKey){
+  // Letters typed with no field in use are the transcript, not lost.
+  if(e.key?.length===1&&e.key!==' '&&!e.ctrlKey&&!e.metaKey&&typeof e.target?.closest==='function'&&!e.target.closest('input,textarea,select,dialog,[contenteditable],[role=menu],.leaflet-container'))compose.focus({preventScroll:true});
+  return;}
  if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();nudge(e.key==='ArrowLeft'?-3:3)}
  // The previous or next event: a jump like a click on the timeline, so a line being typed is recorded first.
  else if(e.key==='PageUp'||e.key==='PageDown'){e.preventDefault();const t=ctx.eventStep?.(au.currentTime||0,e.key==='PageUp'?-1:1);if(t!=null)au.currentTime=t}
@@ -1222,9 +1335,10 @@ document.addEventListener('keydown',e=>{
  else if(rateKey){e.preventDefault();stepRate(rateKey)}
  else if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();if(e.target===compose)toLastComposed();else nextRow(e.key==='ArrowUp'?-1:1)}
  else if(/^[1-9]$/.test(digit)){e.preventDefault();const s=spks[+digit-1];if(s!=null)setSpk(s,e.target===compose?composerTarget():find(active))}
- else if(e.key==='Enter'){e.preventDefault();const c=find(active);if(c){setReview(c,1);if(!c.timing_review)nextRow(1)}}
+ else if(e.key==='Enter'){e.preventDefault();const c=find(active);if(c){confirmCue(c);if(!c.timing_review){if($('nextReview').hidden)nextRow(1);else nextReview.onclick()}}}
  else if(shortcut==='x'){e.preventDefault();act('split')}
- else if(shortcut==='c'){e.preventDefault();act('dup')}
+ else if(shortcut==='c'){e.preventDefault();if(e.target===compose)toggleOverlap();else act('dup')}
+ else if(shortcut==='h'){e.preventDefault();const c=e.target===compose?composerTarget():find(active);if(c)toggleUnclear(c)}
  else if(shortcut==='a'){e.preventDefault();const c=find(active);if(c)acceptSug(c)}
  else if(shortcut==='z'){e.preventDefault();undo()}
  else if(shortcut==='m'){e.preventDefault();act('extract')}
@@ -1232,12 +1346,12 @@ document.addEventListener('keydown',e=>{
  else if(e.code==='BracketLeft'||e.key==='['){e.preventDefault();act('setS')}
  else if(e.code==='BracketRight'||e.key===']'){e.preventDefault();act('setE')}
  else if(shortcut==='p'){e.preventDefault();togglePlay()}
- else if(shortcut==='r'){e.preventDefault();act('rep')}
+ else if(shortcut==='r'){e.preventDefault();if(e.target===compose)composeReadback();else act('rep')}
  else if(e.key==='Delete'){e.preventDefault();act('del')}
  else if(shortcut==='s'){e.preventDefault();act(e.shiftKey?'clipE':'clip')}});
 function dlBlob(name,blob){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000)}
 const dl=(name,text,type)=>dlBlob(name,new Blob(['﻿'+text],{type}));
-function srtText(){return ReviewState.clipCues(cues(),ctx.dur||Infinity).map((c,i)=>(i+1)+'\n'+srtT(c.start)+' --> '+srtT(c.end)+'\n'+(c.spk?c.spk+'：':'')+(c.text||'')+(c.timing_review?'〔'+ui('review.timingPending')+'〕':'')+(c.st===2?'〔'+ui('review.partial')+'〕':c.st===3?'〔'+ui('review.unclear')+'〕':'')+'\n').join('\n');}
+function srtText(){return ReviewState.clipCues(cues(),ctx.dur||Infinity).map((c,i)=>(i+1)+'\n'+srtT(c.start)+' --> '+srtT(c.end)+'\n'+(c.spk?c.spk+'：':'')+(c.text||'')+(c.timing_review?'〔'+ui('review.timingPending')+'〕':'')+(HEARD.mark(c)==='unclear'?'〔'+ui('review.unclear')+'〕':'')+'\n').join('\n');}
 // Snapshot only primitive cue fields and the QA decision at the click. A
 // later wave decode, edit, language switch or clock correction must never
 // leak into an export that is still formatting the instrument columns.
@@ -1263,7 +1377,7 @@ function prepareCsv(bundle=false){
   (state[ch]||[]).forEach((c,i)=>{
    const absent=c.end<=0||c.start>=dur||!loaded;
    const qa=absent?tr('qaNotLoaded'):(overlaps(c)?gap:clear)+(c.start<0||c.end>dur?tr('qaOutside'):'');
-   rows.push({ch,index:i+1,start:c.start,end:c.end,spk:c.spk,text:c.text,status:STATUS(c.st),orig:c.orig,
+   rows.push({ch,index:i+1,start:c.start,end:c.end,spk:c.spk,text:c.text,status:markText(c),orig:c.orig,
     overlap:c.ovl?tr('yes'):'',qa:qa+(c.timing_review?tr(c.timing_review.reason==='srt_zero_duration'?'qaTimingSrt':'qaTiming'):'')});
   });
  }
@@ -1695,6 +1809,6 @@ function refreshLanguage(){
 const disposeI18n=VDRI18n.onChange(()=>{refreshLanguage();if(dialog.open)previewHandoff();});
  return {state:()=>state,render:()=>render(true),changed:save,dirty:files.dirty,disposeI18n,stopCache,caching:()=>!cacheOff&&cacheOK,leave(){finishCompose();flushTyping();leaving=true;},refreshMedia(){drawStrip();drawWave();renderVhf();},nudge};
 }
-const api={init,createFileSession,checkSuggestions,invalidateReviewedChanges,parseSrt,readSrtFile,validateTranscriptionReceipt,srtAlignment,countSrtOverlaps,waveWindow,waveTimeAt,activityWindow};
+const api={init,createFileSession,checkSuggestions,settleTimings,parseSrt,readSrtFile,validateTranscriptionReceipt,srtAlignment,countSrtOverlaps,waveWindow,waveTimeAt,activityWindow};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.Editor=api;
 })(typeof self!=='undefined'?self:this);

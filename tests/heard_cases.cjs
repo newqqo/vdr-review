@@ -1,0 +1,45 @@
+'use strict';
+// Fixed Node entry point for test_vdr_heard.py: where the speech just heard is (heard.js). Pure functions, invented sound.
+const path = require('node:path');
+const H = require(path.resolve(__dirname, '../scripts/vdr_review/src/heard.js'));
+const RATE = 20;
+/** An envelope with sound in the given ranges of seconds. */
+function sound(length, ...ranges) {
+  const env = new Uint8Array(length * RATE);
+  for (const [a, b] of ranges) env.fill(200, Math.round(a * RATE), Math.round(b * RATE));
+  return env;
+}
+const round = v => JSON.parse(JSON.stringify(v, (k, x) => typeof x === 'number' ? Math.round(x * 1000) / 1000 : x));
+
+const cases = {
+  phrases() {
+    const env = sound(20, [1, 2], [2.1, 3], [3.3, 4], [6, 6.1], [8, 10]), known = new Uint8Array(400).fill(1);
+    known.fill(0, 180, 184);
+    return round({
+      all: H.phrases(env, null, RATE, 0, 20), unread: H.phrases(env, known, RATE, 7, 20), clipped: H.phrases(env, null, RATE, 1.5, 3.6),
+      none: [H.phrases(null, null, RATE, 0, 20), H.phrases(env, null, RATE, 5, 5), H.phrases(env, null, RATE, 30, 40)],
+      without: H.without([[1, 3], [4, 6]], [[2, 4.5], [5.8, 9]]),
+    });
+  },
+  heard() {
+    const quiet = H.heard({ env: sound(60, [10, 12], [20, 21], [23, 24]), rate: RATE, from: 0, t: 24.5 });
+    const env = sound(60, [10, 12], [13, 14], [20, 30]), at = (t, more = {}) => H.heard({ env, rate: RATE, from: 0, t, ...more });
+    return round({ quiet,
+      stopped: at(14.5), later: at(19.5), forgotten: at(20.1), jumped: at(14.5, { from: 12.5 }), before: at(9),
+      // While it plays, the phrase going on counts to its end; one that has only just begun does not count yet.
+      playing: at(25, { playing: true }), paused: at(25), justBegun: at(20.2, { playing: true }), long: at(36, { from: 0 }),
+    });
+  },
+  share() {
+    // Two turns; the first has a short pause in it.
+    const list = [[10, 11], [11.3, 12], [13.5, 15]], one = [[20, 24]];
+    return round({ one: H.share(list, 1), two: H.share(list, 2), three: H.share(list, 3), four: H.share(list, 4),
+      together: H.share(one, 2), close: H.share([[1, 2], [2.16, 3]], 2), empty: [H.share([], 2), H.share(list, 0)], start: H.share([[0.05, 1]], 1) });
+  },
+  marks() {
+    const kinds = { typed: { st: 0, origNo: null }, imported: { st: 0, origNo: 3 }, source: { st: 0, srt_source: {} }, confirmed: { st: 1, origNo: 3 },
+      unclear: { st: 2, origNo: null }, older: { st: 3, origNo: 3 }, timing: { st: 0, origNo: null, timing_review: {} }, readback: { st: 1, repetition_review: {} } };
+    return Object.fromEntries(Object.entries(kinds).map(([name, c]) => [name, [H.mark(c), H.open(c)]]));
+  },
+};
+process.stdout.write(JSON.stringify(cases[process.argv[2]]()));

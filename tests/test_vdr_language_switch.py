@@ -98,7 +98,7 @@ def test_static_interface_has_four_autonym_options_and_no_unbound_chinese_copy()
     markup.feed((SRC / 'app.html').read_text(encoding='utf-8'))
     assert markup.locales == ['zh-TW', 'en', 'ja', 'zh-CN']
     assert markup.unbound == []
-    code = 'require(' + json.dumps((SRC / 'i18n_ui.js').as_posix()) + ');\n'
+    code = ''.join('require(' + json.dumps((SRC / name).as_posix()) + ');\n' for name in ('i18n_ui.js', 'i18n_editor.js'))
     code += 'console.log(JSON.stringify(' + json.dumps(sorted(markup.keys)) + '.filter(k=>!I.has(k))));'
     assert run_i18n(code) == []
 

@@ -164,7 +164,6 @@ function create(deps) {
   // A pump that starts or stops belongs to the conning changes, a pump alarm that comes or goes to the alarms.
   function seqGroup(e) { const kind = e.kind === 'pump' && String(e.alarms) === String(e.prev?.alarms || []) ? 'steer' : e.kind;
     return kind === 'etl' || kind === 'steer' ? 'conn' : kind === 'dor' ? 'door' : kind === 'eve' || kind === 'txt' || kind === 'ais' ? 'text' : 'alert'; }
-  const CUE_STATUS = ['unreviewed', 'reviewed', 'partial', 'unclear'];
   const seqOff = new Set((() => { try { return JSON.parse(localStorage.getItem('vdrreview:seqOff') || '[]'); } catch (e) { return []; } })().filter((g) => SEQ_GROUPS.includes(g)));
   let seqRows = [], seqShown = [], seqCur = -2, seqTimer = 0, seqUser = 0, seqAuto = 0;
   // Recorder and digital records only change on a new review window.
@@ -191,7 +190,7 @@ function create(deps) {
     for (const ch of Object.keys(cues).sort()) for (const c of cues[ch] || []) {
       if (!c.text && !c.spk) continue;
       rows.push({ t: Math.round(W0 + (ofs() + c.start) * 1000), recordingMs: Math.round(W0 + c.start * 1000),
-        group: 'cue', origin: 'cue', source: ch, cells: () => [[ch, c.spk].filter(Boolean).join(' '), c.text || '', '', VDRI18n.t('review.' + (CUE_STATUS[c.st] || CUE_STATUS[0]))] });
+        group: 'cue', origin: 'cue', source: ch, cells: () => [[ch, c.spk].filter(Boolean).join(' '), c.text || '', '', VDRHeard.mark(c) && VDRI18n.t('review.' + VDRHeard.mark(c))] });
     }
     for (const [, , label, note] of noteMarkers()) rows.push({ t: Math.round(note.t), recordingMs: note.recordingMs,
       group: 'note', origin: note.recordingMs == null ? 'fixedNote' : 'audioNote', line: note.line, cells: () => [tr('seq.noteItem'), label, ''] });

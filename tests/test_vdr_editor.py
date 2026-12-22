@@ -71,34 +71,34 @@ const E=require('{SRC}/editor.js');
 
 
 @pytest.mark.parametrize("field,value", [("text", "new"), ("spk", "B"), ("start", 1), ("end", 4)])
-def test_editing_reviewed_words_speaker_or_timing_requires_rechecking(field, value):
+def test_editing_words_speaker_or_timing_leaves_the_line_as_it_is(field, value):
     result = run_node(f"""
 const E=require('{SRC}/editor.js');
 const previous={{A1:[{{id:1,start:0,end:3,text:'old',spk:'A',st:1}}]}};
 const state=JSON.parse(JSON.stringify(previous));state.A1[0][{json.dumps(field)}]={json.dumps(value)};
-const changed=E.invalidateReviewedChanges(previous,state);
+const changed=E.settleTimings(previous,state);
 console.log(JSON.stringify({{status:state.A1[0].st,changed:changed.length,previous:previous.A1[0].st}}));
 """)
-    assert result == {"status": 0, "changed": 1, "previous": 1}
+    assert result == {"status": 1, "changed": 0, "previous": 1}
 
 
-def test_indexed_review_snapshot_detects_changes_after_reordering():
+def test_indexed_timing_snapshot_detects_changes_after_reordering():
     result = run_node(f"""
 const E=require('{SRC}/editor.js');
-const a={{id:10,start:0,end:1,text:'A',spk:'A',st:1}},b={{...a,id:20,start:2,end:3}};
-const prior={{A1:new Map([[10,a],[20,b]])}},state={{A1:[{{...b}},{{...a,ovl:true}}]}};
-const changed=E.invalidateReviewedChanges(prior,state);
+const a={{id:10,start:0,end:0.1,text:'A',spk:'A',st:0,timing_review:{{reason:'srt_zero_duration'}}}},b={{...a,id:20,start:2,end:2.1}};
+const prior={{A1:new Map([[10,a],[20,b]])}},state={{A1:[{{...b}},{{...a,end:1}}]}};
+const changed=E.settleTimings(prior,state);
 console.log(JSON.stringify([changed.map(c=>c.id),state.A1.map(c=>c.st),a.st,b.st]));
 """)
-    assert result == [[10], [1, 0], 1, 1]
+    assert result == [[10], [0, 1], 0, 0]
 
 
-def test_setting_review_status_without_content_edits_is_not_invalidated():
+def test_confirming_a_line_without_content_edits_is_kept():
     result = run_node(f"""
 const E=require('{SRC}/editor.js');
 const previous={{A1:[{{id:1,start:0,end:3,text:'old',spk:'A',st:0}}]}};
 const state=JSON.parse(JSON.stringify(previous));state.A1[0].st=1;
-E.invalidateReviewedChanges(previous,state);
+E.settleTimings(previous,state);
 console.log(JSON.stringify(state.A1[0].st));
 """)
     assert result == 1
@@ -111,7 +111,7 @@ const E=require('{SRC}/editor.js');
 const marker={{reason:'legacy_zero_duration',original_start:20,original_end:20,placeholder_seconds:0.1,origin_t0_utc:'2026-01-01T00:00:00.000Z'}};
 const previous={{A1:[{{id:1,start:20,end:20.1,text:'原文',spk:'A',st:0,timing_review:marker}}]}};
 const state=JSON.parse(JSON.stringify(previous));state.A1[0][{json.dumps(field)}]={json.dumps(value)};
-E.invalidateReviewedChanges(previous,state);
+E.settleTimings(previous,state);
 console.log(JSON.stringify({{cue:state.A1[0],markerSame:JSON.stringify(state.A1[0].timing_review)===JSON.stringify(marker)}}));
 """)
     assert result["markerSame"] and result["cue"]["st"] == 0
@@ -125,10 +125,10 @@ const E=require('{SRC}/editor.js');
 const marker={{reason:'legacy_zero_duration',original_start:20,original_end:20,placeholder_seconds:0.1,origin_t0_utc:'2026-01-01T00:00:00.000Z'}};
 const previous={{A1:[{{id:1,start:20,end:20.1,text:'原文',spk:'A',st:0,timing_review:marker}}]}};
 const state=JSON.parse(JSON.stringify(previous));state.A1[0][{json.dumps(field)}]={json.dumps(value)};
-const changed=E.invalidateReviewedChanges(previous,state);
+const changed=E.settleTimings(previous,state);
 console.log(JSON.stringify({{cue:state.A1[0],count:changed.length,marker}}));
 """)
-    assert result["count"] == 1 and result["cue"]["st"] == 0 and "timing_review" not in result["cue"]
+    assert result["count"] == 1 and result["cue"]["st"] == 1 and "timing_review" not in result["cue"]
     assert result["cue"]["timing_origin"] == {**result["marker"], "resolution": "time_adjusted_in_editor"}
 
 
@@ -240,7 +240,7 @@ def test_editor_real_save_handler_uses_same_file_and_never_marks_cancel_as_saved
 """)
     assert result == {
         "picks": 2, "writes": 2, "closes": 2, "cancelDirty": True,
-        "savedDirty": False, "dirty": False, "status": 0,
+        "savedDirty": False, "dirty": False, "status": 1,
     }
 
 
@@ -251,7 +251,7 @@ def test_large_transcript_csv_preserves_click_snapshot_while_yielding_and_packag
  const original=Array.from({length:771},(_,i)=>({...cue,id:i+1,start:i/20,end:(i+1)/20,
   text:i%128?'line '+i:'  +""長\n\u{1f6a2}',st:i%4,ovl:i%7===0}));
  const holes=[[8,12],[15,19]];let offset,pending,shifts=0,steps=0,blob,bundled;
- const cells=(time,o)=>[VDRI18n.t('review.reviewed')+' '+time+' '+o];
+ const cells=(time,o)=>[VDRI18n.t('review.unclear')+' '+time+' '+o];
  const ship={headers:()=>['description'],at:t=>cells(t,offset)};
  ctx.ofs=()=>offset;ctx.pending=()=>pending;ctx.gaps=()=>holes;ctx.shipState=ship;
  URL.createObjectURL=b=>{blob=b;return 'blob:export'};
@@ -441,7 +441,7 @@ ctx.legacy=[{key:'vdrreview:SYNTHETIC:old',t0:1767225600}];
 """
     result = run_node(code)
     assert result["alerts"] == [] and result["writes"] == 1 and not result["dirty"]
-    assert not result["repOf"] and result["st"] == 0
+    assert not result["repOf"] and result["st"] == 1
     assert result["review"] == {"previous_id": 99, "reason": "missing"}
 
 
@@ -501,7 +501,7 @@ console.log(JSON.stringify([narrowed,replaced,empty,list.children.map(row=>row.d
 
 def test_cue_index_matches_source_order_for_unsorted_overlaps_and_window_boundaries():
     source = Path(SRC, "editor.js").read_text(encoding="utf-8")
-    index = source[source.index("function cueIndex("):source.index("function invalidateReviewedChanges(")]
+    index = source[source.index("function cueIndex("):source.index("function settleTimings(")]
     result = run_node(index + r"""
 const assert=require('node:assert/strict');
 let seed=751,checked=0;

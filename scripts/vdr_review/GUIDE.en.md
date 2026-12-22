@@ -68,7 +68,7 @@ By default there is no basemap: the map draws latitude and longitude lines and m
 - The playback bar has play/pause, −10, −3, +3, +10, the channel, the speed (0.5×–8×) and the jump field. The speed is kept when you change channel or segment. 4× and 8× are for running quickly through the track, radar screens and curves, or past stretches where nobody speaks; use 2× or slower to transcribe.
 - In the jump field, enter "2026-01-01 00:10:00"; if the loaded range is within one day, the time alone is enough. "+1:20" means 1 minute 20 seconds from the start of the range.
 - When the progress bar has focus, the arrow keys move 1 second, PageUp/PageDown move 1 minute, and Home/End go to the start and end. Dragging with the mouse gives steps as fine as 0.1 second.
-- The timeline below the progress bar: the top row shows the lines on this channel (solid = reviewed, hollow = unreviewed, half-filled = partly unclear, dashed = unintelligible), and hatching marks missing audio. In the bottom row, vertical bars are digital input changes, purple triangles are telegraph and steering-mode changes, and red diamonds are alerts and other events. Hover to see which event a mark is; click to go there. "Legend" at the right end explains the marks.
+- The timeline below the progress bar: the top row shows the lines on this channel (solid = ordinary lines, hollow = not listened to yet, half-filled = unclear), and hatching marks missing audio. In the bottom row, vertical bars are digital input changes, purple triangles are telegraph and steering-mode changes, and red diamonds are alerts and other events. Hover to see which event a mark is; click to go there. "Legend" at the right end explains the marks.
 - Alt+PageUp / Alt+PageDown go to the previous / next event.
 - "Mark" opens a field for what happened at this moment (it may stay empty). Enter adds it to the event notes; Esc cancels.
 
@@ -95,32 +95,47 @@ Below the playback bar are the position, heading, speed, rudder angle, telegraph
 
 ### Typing
 
-- The start time is recorded when you begin typing. Enter finishes a line; Shift+Enter adds a line break. Enter while choosing characters in an input method does not finish the line. Write [unclear] for what you cannot hear; do not fill in words.
+- Press "Play" and the cursor is in the typing box. Type what you hear. Enter finishes a line; Shift+Enter adds a line break. Enter while choosing characters in an input method does not finish the line.
+- While the box is empty, the space bar plays or pauses.
+- A line takes its start and end from the speech you have just heard and not typed yet, not from when you began typing. The time it will get is shown above the box beforehand. If no sound is found, the line starts at the current position.
+- Times are best when you stop after a short stretch and type it. You can also hear several lines and then type them: the tool divides the time between them at the pauses. If the division is wrong, drag the start and end on the waveform.
 - To listen again while typing, press −3 or +3 in the playback bar, or Alt+←/→. The line you are typing stays open; dragging the progress bar, jumping or clicking another line finishes it first. If you delete everything halfway, no empty line is left.
 - Alt+N returns to the typing box at any time. Alt+↑ goes to the line you just finished.
 - Alt+1–9 sets the speaker: of the line being typed, or of the line just finished if you have not started a new one.
 
+### Readback, overlap and unclear
+
+Three buttons sit at the top right of the typing box, and their keys work while typing. They act on the line being typed, or on the line just finished while the box is empty.
+
+- "Readback" (Alt+R): enters the same words as another line, open for changes, and notes which line it repeats.
+- "Overlap" (Alt+C): this line was spoken at the same time as the last one. Both get the same time and the mark "Overlap". Press again to undo.
+- "Unclear" (Alt+H): mark a line only when you need to. Press again to undo. Write [unclear] for words you cannot hear; do not fill them in.
+
+When an urgent order is read back before it is finished: type the order, press Alt+R to bring up the same words, press Alt+C to mark the overlap, then Enter. The tool never decides by itself that speech overlaps.
+
 ### Selecting and editing
 
 - During playback, clicking a line plays from it. While paused, a click only moves to its start, so you can edit in silence.
-- When a line is selected, buttons such as pause/resume, loop sentence, split, merge, clip, review status and delete appear below it.
-- Click the speaker or the review status on a line to change it. While the speaker menu is open, press 1–9 to pick one.
-- "Filter & view" has search, the status filter, Compact and Follow playback. When a filter is active, a dot appears beside it, and "Showing 1 of 18" and "Clear filter" appear above the list.
+- When a line is selected, buttons such as pause/resume, loop sentence, split, merge, clip, unclear and delete appear below it.
+- Click the speaker on a line to change it. While the menu is open, press 1–9 to pick one. Click "Unclear" or "Overlap" on a line to remove the mark.
+- "Filter & view" has search, the filter by mark, Compact and Follow playback. When a filter is active, a dot appears beside it, and "Showing 1 of 18" and "Clear filter" appear above the list.
 - With "Follow playback" on, the list scrolls to the line at the playback position. It stops when you scroll away; "Back to playback position" resumes it.
 - With "Advanced" on, a waveform strip appears above the typing box, where you can drag the start and end of lines.
-- Splitting a line keeps its subtitle source; merging keeps all sources. Undo also restores the timing-review flag and the review status.
+- Splitting a line keeps its subtitle source; merging keeps all sources. Undo also restores the timing-review flag and the marks.
 
-### Reviewing
+### Confirming imported lines
 
-1. Choose a channel and press "Next unreviewed line". Playback pauses and the cursor moves to the next line that is unfinished, unclear, has timing that needs review, or has a readback source to confirm. At the end it starts again from the top.
-2. After listening and correcting, press Alt+Enter to mark the line reviewed and go to the next. Mark lines you cannot hear as "Partly unclear" or "Unintelligible".
+Lines you type yourself need no confirming. Lines imported from subtitles are marked "Not listened yet".
+
+1. Choose a channel and press "Next to confirm". Playback pauses and the cursor moves to the next line that has not been listened to, has timing that needs review, or has a readback source to confirm. At the end it starts again from the top. The button is hidden when there is nothing to confirm.
+2. After listening, correct the text or press Alt+Enter to confirm and go to the next. "Not listened yet" then disappears.
 3. Do the same for the other channels.
 
 ### Starting from a transcription tool
 
 1. Press "Export audio / Import SRT", choose the channel and range, and export the clip or the full recording. The ZIP holds a WAV, a time-alignment JSON and a source manifest.
 2. Transcribe that WAV with any tool that supports SRT.
-3. Press "Import SRT" and choose the SRT together with the time-alignment JSON from the same package. Imported lines are all unreviewed and must be checked by listening.
+3. Press "Import SRT" and choose the SRT together with the time-alignment JSON from the same package. Imported lines are marked "Not listened yet" and must be checked by listening.
 
 ### Saving the case
 
@@ -129,7 +144,7 @@ Below the playback bar are the position, heading, speed, rudder angle, telegraph
 - "Open case": when there are no lines yet, everything is loaded, including event notes and the time correction. When there is already content, the main button is "Merge", which only adds lines and does not replace what is there.
 - The case file is limited to 64 MiB. When handing over, both sides should use the same or a newer version of the tool. When several lines share a subtitle source, the file is saved as v5, which versions before 1.8.1 refuse to open.
 - Before handing over, press "Save case", keep the previous version, and reopen the new file to check it.
-- If a readback in an older file is missing its original line, its content is kept and marked unreviewed. Check it and save a new copy.
+- If a readback in an older file is missing its original line, its content is kept and listed to confirm. Check it and save a new copy.
 
 ## Map and AIS
 
@@ -240,7 +255,7 @@ VDR time has not been checked independently. Press "Clock not corrected" in the 
 
 ### Handover check
 
-"Handover check" lists, for each channel, the unreviewed lines, gaps, files not yet read and checked, and read errors, and the line numbers of notes that cannot be placed in time. For a paper copy, press "Download printable transcript", open the HTML offline, press Ctrl+P and choose A4 landscape.
+"Handover check" lists, for each channel, the lines to confirm and the unclear lines, gaps, files not yet read and checked, and read errors, and the line numbers of notes that cannot be placed in time. For a paper copy, press "Download printable transcript", open the HTML offline, press Ctrl+P and choose A4 landscape.
 
 ### What each export covers
 
@@ -303,11 +318,11 @@ File names, CSV headers and types follow the interface language; the names above
 | `state` | The list of lines of each channel |
 | `extra` | Event notes, time correction, other vessel, hull sizes and other settings |
 
-The fields of a line: `id`, `start`, `end`, `spk` (speaker), `text`, `st` (0 unreviewed, 1 reviewed, 2 partly unclear, 3 unintelligible), `ovl` (overlapping speech) and `orig` (the text of an imported subtitle). The start and end of a line with `timing_review` have not been confirmed.
+The fields of a line: `id`, `start`, `end`, `spk` (speaker), `text`, `st` (see below), `ovl` (overlapping speech), `orig` (the text of an imported subtitle) and `origNo` (its number). `st` 0: with `origNo`, imported and not listened to yet; without it, a line typed by hand. 1: listened to or changed. 2 and 3: unclear (3 only in older files). The start and end of a line with `timing_review` have not been confirmed.
 
 ### Review CSV
 
-The first 12 columns are, in order: channel, number, playback start, playback end, date and time inferred from the file name, corrected date and time, speaker, text, status, overlap, gap check, original subtitle. Dates and times use the "Display time zone". Then comes the ship state at the start of the line: one value column per item, followed by one column per item with the source, receive time in UTC and age in seconds.
+The first 12 columns are, in order: channel, number, playback start, playback end, date and time inferred from the file name, corrected date and time, speaker, text, marks, overlap, gap check, original subtitle. Dates and times use the "Display time zone". Then comes the ship state at the start of the line: one value column per item, followed by one column per item with the source, receive time in UTC and age in seconds.
 
 ### Event CSV
 
@@ -338,7 +353,7 @@ One row every chosen number of seconds from the start of the range. The first th
 ### Rules for processing
 
 - Recordings and transcripts are case data. Do not send them to online services, cloud AI included, without the consent of whoever has authority over them.
-- Lines that have not been reviewed (`st` is 0) are not confirmed content. Label machine transcription and rewritten text as such, and have a person check it by listening.
+- Imported lines nobody has listened to (`st` is 0 and there is an `origNo`) and unclear lines (`st` is 2 or 3) are not confirmed content. Label machine transcription and rewritten text as such, and have a person check it by listening.
 - A zero-filled stretch means there is no data, not that the scene was silent.
 - When citing, give the channel, the recording UTC, the correction and its basis, and rely on the original audio. Enhanced audio is only a listening aid.
 - Do not modify the original VDR data. Save what you produce separately, and keep `SHA256SUMS.txt`.
@@ -388,12 +403,13 @@ Anything without an area of its own stays in the tabs. Data the recording does n
 | Alt+↑ / Alt+↓ | Previous / next line |
 | Alt+1–9 | Speaker |
 | Alt+A | Accept the suggested speaker |
-| Alt+Enter | Reviewed, next line |
+| Alt+H | Mark or unmark "Unclear" |
+| Alt+Enter | Confirm, next line |
 | Alt+X | Split |
 | Alt+W | Split by waveform |
 | Alt+M | Extract to a new line |
 | Alt+[ / Alt+] | Set start / end at the playback position |
-| Alt+R / Alt+C | Readback / overlap |
+| Alt+R / Alt+C | Readback / overlap (also in the typing box) |
 | Alt+S / Alt+Shift+S | Original clip / enhanced clip |
 | Alt+Delete | Delete the line |
 | Alt+Z | Undo |

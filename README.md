@@ -35,11 +35,11 @@ This is a personal project. It does not represent any authority or VDR manufactu
   - filter by category, search the text and export CSV;
   - "Streams" shows the difference between the VDR clock and the UTC in GPS sentences, jumps in that difference and GPS week rollovers, to help you correct the time.
 - **Transcribe**
-  - Type the transcript line by line, mark speakers and review status, split, merge and undo.
+  - Type the transcript line by line, timed to the speech just heard; mark speakers, readbacks, overlapping and unclear speech; split, merge and undo.
   - Or export WAV clips and a time map for any transcription tool that writes SRT, then import the SRT.
 - **Hand over**
   - Save the case as one JSON master file, and merge someone else's progress without overwriting what is there.
-  - "Handover check" lists unreviewed lines and gaps.
+  - "Handover check" lists lines to confirm, unclear lines and gaps.
   - "Export investigation results" builds a delivery package with a SHA-256 list.
   - Save position, speed, rudder, telegraph and more as a values CSV, and radar/ECDIS screens as PNG with their source and time.
 - **Pick up later**: Chrome and Edge remember the folders you opened, so one click continues where you stopped.
@@ -88,7 +88,7 @@ You only need Chrome or Edge: nothing to install, no Python.
 1. Choose the folder shown in the table above, or any folder above it. If it holds several recordings (ships, exports or makers), the tool lists them and you pick one. You can also drag the folder onto the start screen. The browser calls this an "upload", but it only grants read access; the files never leave your computer.
 2. Press "Load recording". The default layout, "Transcribing", shows the track, the radar and ECDIS screens and the transcript side by side; type lines in "Type what you hear".
    - Enter finishes a line; Shift+Enter starts a new line inside it. While typing, press −3/+3 on the playback bar or Alt+←/→ to go back and listen again; the line you are typing stays open. Alt+, and Alt+. slow down and speed up (0.5×–8×).
-   - While typing, Alt+1–9 sets the speaker of this line (or of the line you just finished). You can also click the speaker or "Unreviewed" on a line to change it. All shortcuts are under "Keyboard shortcuts" below the typing box.
+   - While typing, Alt+1–9 sets the speaker of this line (or of the line you just finished). You can also click the speaker on a line to change it. All shortcuts are under "Keyboard shortcuts" below the typing box.
    - Drag the dividers to resize. Open "Events" or "Waves" below the map. "Layout" at the top switches to larger radar screens or to your own arrangement; "⋯" on each area chooses what it shows, splits it or removes it, and a layout can be saved to a file for another computer. Above the map you can turn "Follow" and "Trail" on or off and add "Charts". Dragging the map stops following; "Back to own ship" resumes it. Without a basemap the map draws a latitude/longitude grid, with a scale bar at the bottom left. "Reset layout" at the top restores the arrangement.
    - "Radar / ECDIS screens" can show one source or several side by side, and can be enlarged for a while. Click a picture to enlarge it; then zoom, drag, play/pause, or step back or forward 3 seconds.
    - If you chose the wrong folder or time range, press "Change folder / time range" at the top.

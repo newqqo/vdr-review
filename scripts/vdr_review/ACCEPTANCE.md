@@ -8,10 +8,10 @@ What each decoder and format has been compared with, and the numbers from the la
 
 ## Transcript review and handoff (1.8.0)
 
-- [ ] On a single channel, include a reviewed cue, an unclear cue, a timing flag, a readback flag and an out-of-window cue. Use Next pending cue with a conflicting filter. Check pause, focus, wrap and in-window totals. Confirm that neither cue text nor decisions change. Repeat with a second channel and during IME composition.
+- [ ] On a single channel, include a typed cue, an imported cue, an unclear cue, a timing flag, a readback flag and an out-of-window cue. Use Next to confirm with a conflicting filter. Check pause, focus, wrap and in-window totals. Confirm that neither cue text nor marks change, and that the button is gone once nothing is left. Repeat with a second channel and during IME composition.
 - [ ] Cross midnight with a nonzero correction. Compare the displayed date, zone and both UTC values with a separate calculation. Check all 12 CSV columns. Captions and recording-anchored notes move with correction. Instrument events and fixed observations keep their timestamps and blank recording fields.
 - [ ] Hide notes and paginate over 500 events. Only the screen export should respect the filter. Compare the bundled event table with all categories, including the last row. Find unresolved note lines in the case JSON. Verify the warning for excluded cues and confirm that a crossing cue retains full text.
-- [ ] Open Handover check in each language. Compare per-channel gaps, pending decode counts, rejected files, pending reviews and the selected audio channel. Print the standalone sheet offline at A4 landscape. Inspect long text, overlapping speech, speaker labels, repeated page headings and escaped markup.
+- [ ] Open Handover check in each language. Compare per-channel gaps, pending decode counts, rejected files, cues to confirm, unclear cues and the selected audio channel. Print the standalone sheet offline at A4 landscape. Inspect long text, overlapping speech, speaker labels, repeated page headings and escaped markup.
 - [ ] Verify the ZIP contains exactly ten unique files. Hash the nine payloads independently against a separately retained SHA256SUMS.txt. Compare WAV hash and zero-filled samples in the enclosed sheet with the manifest. Mutate a copy of one payload and confirm a mismatch. Check that cancellation or a failed download can be recovered without changing the source.
 
 ## VDR clock check against GPS sentences (1.10.0)
@@ -111,7 +111,7 @@ Do not reduce a 4-hour source to a short source and call that a 4-hour pass.
    alignment file, edit, split, merge, delete and undo without losing text.
 4. Merge another progress JSON while keeping current front/mid/later content.
 5. Save to the actual case file. Close the browser, reopen the tool and original
-   source, reopen that JSON and check text, speakers, times and reviewed status.
+   source, reopen that JSON and check text, speakers, times and marks.
 6. Export the investigation bundle. Verify WAV duration/sample count, source and
    output SHA values, SRT alignment and full case JSON.
 7. Separately check a 90/120-second enhanced clip with different audio levels on

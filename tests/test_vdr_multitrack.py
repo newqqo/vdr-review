@@ -115,7 +115,7 @@ def test_selecting_far_sentence_while_paused_frames_its_boundaries_without_seeki
     assert result["shared"] == [["188", "248"]] * 4
 
 
-def test_only_active_track_can_drag_selected_sentence_and_edit_resets_review_status():
+def test_only_active_track_can_drag_selected_sentence_and_the_edit_leaves_no_mark():
     result = in_multitrack(r"""
 (async()=>{
  await settle();editor.state().A1.push({...cue,start:100,end:104});editor.changed();selectCue(1);
@@ -127,7 +127,7 @@ def test_only_active_track_can_drag_selected_sentence_and_edit_resets_review_sta
   time:au.currentTime,selected:sel.value,range:range(),dirty:editor.dirty()}));
 })();
 """)
-    assert result == {"ignored": 100, "start": 100.5, "status": 0, "time": 0,
+    assert result == {"ignored": 100, "start": 100.5, "status": 1, "time": 0,
                       "selected": "A1", "range": [98, 106], "dirty": True}
 
 

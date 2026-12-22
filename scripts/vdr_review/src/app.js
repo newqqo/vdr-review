@@ -649,7 +649,7 @@ compactList.resetDefault = () => {
 shortWindow.addEventListener('change', compactDefault);
 showCompact();
 // 時間軸總覽：刻度依寬度選最小但仍放得下標籤（約 70 像素）的間隔，並對齊當地時鐘。
-const SEEK_INSET = 8, CUE_COLORS = ['#7b8a87', '#2f9e44', '#f08c00', '#e03131'];
+const SEEK_INSET = 8, CUE_COLORS = { '': '#2f9e44', new: '#7b8a87', unclear: '#f08c00' };
 function seekTicks(duration, width, localStart) {
   const steps = [60, 120, 300, 600, 900, 1800, 3600, 7200, 10800];
   const step = steps.find((s) => (width - 2 * SEEK_INSET) * s / duration >= 70) || steps[steps.length - 1], times = [];
@@ -1309,7 +1309,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     const v = last.values;
     let i = 0;
     for (const gap of gaps) if (gap[0] !== v[i++] || gap[1] !== v[i++]) return false;
-    for (const c of cues) if (c.start !== v[i++] || c.end !== v[i++] || c.st !== v[i++]) return false;
+    for (const c of cues) if (c.start !== v[i++] || c.end !== v[i++] || VDRHeard.mark(c) !== v[i++]) return false;
     for (const ms of digital) if (ms !== v[i++]) return false;
     for (let k = 0; k < events.length; k++) if (events[k] !== v[i++] || groups[k] !== v[i++]) return false;
     return true;
@@ -1347,15 +1347,15 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
       g.beginPath(); g.moveTo(x, 7); g.lineTo(x, 11); g.stroke(); if (x + 2 + g.measureText(label).width <= w) g.fillText(label, x + 2, h);
     }
     for (const c of cues) {
-      values.push(c.start, c.end, c.st);
+      const mark = VDRHeard.mark(c);
+      values.push(c.start, c.end, mark);
       if (c.end < 0 || c.start >= DUR) continue;
-      // Reviewed solid, unreviewed hollow, partly unclear half-filled, unintelligible dashed.
-      const x = X(c.start), cw = Math.max(3, X(c.end) - X(c.start)), colour = CUE_COLORS[c.st] || CUE_COLORS[0];
+      // Lines are solid, those not listened to yet hollow, unclear ones half-filled.
+      const x = X(c.start), cw = Math.max(3, X(c.end) - X(c.start)), colour = CUE_COLORS[mark];
       g.fillStyle = g.strokeStyle = colour; g.lineWidth = 1;
-      if (c.st === 1) g.fillRect(x, 0, cw, 6);
-      else if (c.st === 2) { g.strokeRect(x + 0.5, 0.5, cw - 1, 5); g.fillRect(x, 3, cw, 3); }
-      else if (c.st === 3) for (let s = x; s < x + cw; s += 5) g.fillRect(s, 0, Math.min(3, x + cw - s), 6);
-      else g.strokeRect(x + 0.5, 0.5, cw - 1, 5);
+      if (!mark) { g.fillRect(x, 0, cw, 6); continue; }
+      g.strokeRect(x + 0.5, 0.5, cw - 1, 5);
+      if (mark === 'unclear') g.fillRect(x, 3, cw, 3);
     }
     g.fillStyle = '#d9480f'; // 數位輸入變化（FURUNO）
     for (const ms of digital) {
