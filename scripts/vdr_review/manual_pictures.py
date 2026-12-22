@@ -24,12 +24,14 @@ SPOKEN = {
     "en": LINES,
     "zh": [(4, "合成範例：這些句子是虛構的。"), (8, "半速前進。"), (21, "半速前進，回覆。"), (33.5, "右舵十五。"), (41, "右舵十五，舵在右十五。")],
 }
-# What the numbers in a picture point at; the manual explains them in the same order.
-TYPING = ("#playbackBar", "#mapPanel", "#radarDetails", "#toolDock", "#edlist", "#edcompose", "#edsave", "#layoutMenu > summary")
-PLAYBAR = ("#playbtn", "#ch", "#soundBox > summary", "#edrate", "#playMode", "#clock", "#tcbtn", ".step-buttons", "#mark", "#go", "#seekmap", "#shipNow")
-BADGES_JS = """selectors => { selectors.forEach((selector, i) => { const r = document.querySelector(selector).getBoundingClientRect(), b = document.createElement('b');
+# What the numbers in a picture point at; the manual explains them in the same order. A number stands on the corner of
+# its part; "^" puts it above the part and "<" to the left, where the corner would hide a letter or a digit.
+TYPING = ("#playbackBar", "#mapPanel", "#radarDetails", "#toolDock", "#edlist", "#edcompose", "#saveP", "#layoutMenu > summary")
+PLAYBAR = ("^#playbtn", "^#ch", "^#soundBox > summary", "^#edrate", "^#playMode", "^#clock", "^#tcbtn", "^.step-buttons", "^#mark", "^#go", "<#seekmap", "<#shipNow")
+BADGES_JS = """selectors => { selectors.forEach((name, i) => { const at = /^[<^]/.exec(name)?.[0], r = document.querySelector(at ? name.slice(1) : name).getBoundingClientRect(), b = document.createElement('b');
+  const x = at === '^' ? r.left + r.width / 2 - 9 : at === '<' ? r.left - 18 : r.left - 9, y = at === '^' ? r.top - 20 : at === '<' ? r.top : r.top - 9;
   b.className = 'manual-badge'; b.textContent = i + 1;
-  b.style.cssText = `position:fixed;z-index:2147483647;width:22px;height:22px;border-radius:50%;background:#c92a2a;color:#fff;font:700 13px/22px sans-serif;text-align:center;box-shadow:0 0 0 2px #fff;left:${Math.max(2, r.left - 9)}px;top:${Math.max(2, r.top - 9)}px`;
+  b.style.cssText = `position:fixed;z-index:2147483647;width:18px;height:18px;border-radius:50%;background:#c92a2a;color:#fff;font:700 12px/18px sans-serif;text-align:center;box-shadow:0 0 0 1px #fff;left:${Math.max(1, x)}px;top:${Math.max(1, y)}px`;
   document.body.append(b); }); }"""
 FRAME_JS = """async data => { const bytes = Uint8Array.from(atob(data), c => c.charCodeAt(0)), video = document.createElement('video');
   video.muted = true; video.src = URL.createObjectURL(new Blob([bytes], { type: 'video/mp4' }));
@@ -95,20 +97,20 @@ def capture(browser, html: Path, folder: Path, out: Path, language: str) -> dict
             page.wait_for_timeout(600)  # let each zoom animation finish, or the next click is ignored
         radar_ready(page, 2)
         shot("typing", badges=TYPING)
-        shot("playbar", "#playbackBar", badges=PLAYBAR, margin=10)
+        shot("playbar", "#playbackBar", badges=PLAYBAR, margin=16)
         page.locator("#toolDock [data-tab=event]").click()
         shot("events", "#toolDock", "#eventDetails")
         page.locator("#toolDock [data-tab=event]").click()
-        # A clip: the sheet, and a picture of the video it makes.
+        # A clip: the sheet, and a picture of the video it makes. A click outside the sheet closes it.
+        page.locator("#radarTabs [data-k='0']").click()
         page.locator("#transcriptionFlow > summary").click()
         page.locator("#exportStart").fill("2030-01-01 16:00:30")
         page.locator("#exportEnd").fill("2030-01-01 16:00:45")
+        page.locator("#exportEnd").blur()
         shot("clip", "#transcriptionFlow > summary", "#transcriptionFlow > .sheet")
-        page.locator("#radarTabs [data-k='0']").click()
         with page.expect_download() as download:
             page.locator("#exportVideo").click()
         keep("video", base64.b64decode(page.evaluate(FRAME_JS, base64.b64encode(Path(download.value.path()).read_bytes()).decode())))
-        page.locator("#transcriptionFlow > summary").click()
         page.locator("#radarTabs [data-k='all']").click()
         layout("conning")
         at(75)
