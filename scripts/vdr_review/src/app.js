@@ -259,20 +259,20 @@ async function selectEntries(files, { selection = ++S.selection, folderId = null
     if (v.furuno || v.hldb || v.dm100 || v.vee || v.itu) return v;
     if (v.aac) return { ...v.aac, sha256: v.sha256 };
   } } : null;
-  const jobs = files.some(e => VDRFuruno.isFurunoPath(e.path)) ? blockJobs() : null;
   const dirbar = $('dirbar'), showProgress = (done, total) => {
     if (selection !== S.selection || (done % 10 && done !== total)) return;
     $('dirprog').hidden = false; dirbar.style.width = (done / total * 100).toFixed(1) + '%';
     text('dirsum', 'indexingProgress', { done, total, percent: Math.floor(done / total * 100) });
   };
-  try { const cls = await VDR.indexEntries(files, showProgress, { hash: sha256, known, run: jobs?.run }); if (selection !== S.selection) return; S.cls = cls; }
+  const jobs = blockJobs();
+  try { const cls = await VDR.indexEntries(files, showProgress, { hash: sha256, known, run: jobs.run }); if (selection !== S.selection) return; S.cls = cls; }
   catch (err) {
     if (selection !== S.selection) return;
     // Several record folders, none with audio: say what is there rather than "several recordings".
     if (found.length > 1 && !playable.length) { await showNoAudio(files, selection); return; }
     S.indexError = err; $('dirprog').hidden = true; box.removeAttribute('aria-busy'); html('dirsum', () => sourceLine() + esc(errorText(S.indexError)));
     return;
-  } finally { jobs?.close(); }
+  } finally { jobs.close(); }
   $('dirprog').hidden = true;
   if (cached && (!S.cls.vee || S.cls.vee.reused_index)) {
     for (const f of [...Object.values(S.cls.audio).flat(), ...S.cls.logs]) {
@@ -807,18 +807,19 @@ function framesByMember(frames) {
   return by;
 }
 
-// FURUNO blocks are unpacked, checked and read by background workers. A worker that
-// cannot run leaves its job to this thread, with the same result.
+// FURUNO blocks are unpacked, checked and read by background workers, started with the
+// first job. A worker that cannot run leaves its job to this thread, with the same result.
 function blockJobs() {
-  const url = URL.createObjectURL(new Blob([INTEGRITY_WORKER_SRC], { type: 'text/javascript' }));
-  const pool = VDRWorkers.createPool(url, workerLimit, message => new Error(message), { tagged: true });
+  let url, pool;
   return {
     async run(name, job) {
+      url ||= URL.createObjectURL(new Blob([INTEGRITY_WORKER_SRC], { type: 'text/javascript' }));
+      pool ||= VDRWorkers.createPool(url, workerLimit, message => new Error(message), { tagged: true });
       if (job.file instanceof Blob) try { return (await pool.run({ furuno: name, job, locale: VDRI18n.getLocale() })).r; }
       catch (e) { if (!e.workerFailure) throw e; }
       return VDRFuruno.JOBS[name](job, sha256);
     },
-    close() { pool.close(); URL.revokeObjectURL(url); }
+    close() { pool?.close(); if (url) URL.revokeObjectURL(url); }
   };
 }
 async function readScreenFile(f, pool) {
@@ -909,6 +910,7 @@ $('loadbtn').onclick = async () => {
   const locked = [...$('loadpane').querySelectorAll('input,select,button')].filter((n) => n.id !== 'loadcancel');
   for (const input of locked) input.disabled = true;
   $('loadcancel').hidden = false; // nothing is set up until loading finishes, so a reload cancels cleanly
+  const blocks = blockJobs();
   try {
     text('loadmsg', 'hashStart');
     if (!S.identity) S.identity = await recordingIdentity(S.cls, (n, total) => { text('loadmsg', 'hashProgress', { done: n, total }); bar.style.width = (n / total * 25).toFixed(0) + '%'; });
@@ -937,7 +939,6 @@ $('loadbtn').onclick = async () => {
       extras.serialSkipped += r.serialSkipped || 0;
       for (const e of r.errors) extras.errors.push({ ...e, path: l.path });
     };
-    const jobs = extras && sources.some(l => l.block) ? blockJobs() : null;
     const readLog = async l => {
       // FURUNO per-stream export: the block's serial, sporadic, alarmblock and radar files are each checked against their SHA-256.
       if (l.split) {
@@ -951,7 +952,7 @@ $('loadbtn').onclick = async () => {
       if (!sha) return null;
       if (l.block) {
         // FURUNO：NMEA is the "serial" member inside the 15-second block, one UTC receive time per line.
-        const { hash, bytes, r } = await jobs.run('readCheckedBlock', { file: l.block.file, path: l.path, blockId: l.blockId, start: l.start, sha256: sha });
+        const { hash, bytes, r } = await blocks.run('readCheckedBlock', { file: l.block.file, path: l.path, blockId: l.blockId, start: l.start, sha256: sha });
         if (!r) throw uiError('sourceChanged', { path: l.path });
         return { r, source: l.serial && { file: l.path, bytes, sha256: hash, member: 'serial', block_id: l.blockId,
           skipped_lines: r.serialSkipped, skipped_by_source: r.serialSkippedBySource } };
@@ -965,14 +966,12 @@ $('loadbtn').onclick = async () => {
     const readSize = l => l.split ? l.members.reduce((sum, m) => sum + m.file?.size, 0)
       : (l.block ? l.block.file : l.file)?.size + (l.format === 'vee' && l.prev?.sha256 ? l.prev.file?.size : 0);
     // Each pending log may also hold a parsed record list or a previous section.
-    try {
-      for await (const { item, result } of VDR.orderedReads(sources, readLog, readSize, jobs ? 8 : 4)) {
-        if (!result) { extras.unverified++; continue; }
-        if (extras) addFuruno(result.r, item);
-        else for (const x of result.r) recs.push(x);
-        if (result.source) S.logSources.push(result.source);
-      }
-    } finally { jobs?.close(); }
+    for await (const { item, result } of VDR.orderedReads(sources, readLog, readSize, extras ? 8 : 4)) {
+      if (!result) { extras.unverified++; continue; }
+      if (extras) addFuruno(result.r, item);
+      else for (const x of result.r) recs.push(x);
+      if (result.source) S.logSources.push(result.source);
+    }
     S.veeDiagnostics = [];
     for (const f of (S.cls.veeDiagnostics || []).filter(inScope)) {
       const bytes = await VDRVee.verifiedBytes(f, sha256);
@@ -1130,7 +1129,7 @@ $('loadbtn').onclick = async () => {
   } catch (err) {
     S.loading = false; S.identity = null; $('loadcancel').hidden = true;
     html('loadmsg', () => errHTML(tr('loadFailed')) + '<details><summary class="note">' + esc(tr('loadDetails')) + '</summary>' + esc(errorText(err)) + '</details>'); for (const input of locked) input.disabled = false; $('span').disabled = !$('evt').value.trim(); console.error(err);
-  }
+  } finally { blocks.close(); }
 };
 
 $('loadcancel').onclick = () => location.reload();

@@ -206,7 +206,7 @@ def test_folder_change_during_yield_cannot_publish_the_old_index_key_or_error():
     code = js + """
 const assert=require('node:assert/strict');
 const S={selection:0},box={setAttribute(){},removeAttribute(){},style:{}},$=()=>box;
-const text=()=>{},html=()=>{},BUILD_INFO={version:'test'},sha256=()=>{},warmAudio=()=>{};
+const text=()=>{},html=()=>{},BUILD_INFO={version:'test'},sha256=()=>{},warmAudio=()=>{},blockJobs=()=>({close(){}});
 const waiting=Promise.withResolvers(),read=Promise.withResolvers(),begun=Promise.withResolvers();
 const seen=[],VDRLocal={folderKey:async files=>files[0]==='slow'?waiting.promise:files[0],
   available:()=>true,getIndex:async key=>{seen.push(key);return null}};
