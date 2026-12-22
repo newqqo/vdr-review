@@ -252,13 +252,21 @@ const cases = {
     const x=await V.indexEntries([await entry(P)],null,{hash}),c=await X.readInventory(x.veeSettings,hash);
     const info=Object.fromEntries([1,2,3].map(n=>['A'+n,{kind:'Audio',number:n}]));
     X.nameChannels(info,c.audio);
-    // The label function of app.js, with the English text.
-    const i18n=require(SRC+'/i18n_app.js'),app=fs.readFileSync(SRC+'/app.js','utf8'),at=app.indexOf('const chLabel =');
+    // The label functions of app.js, with the English text.
+    const i18n=require(SRC+'/i18n_app.js'),app=fs.readFileSync(SRC+'/app.js','utf8'),at=app.indexOf('const infoPlace =');
     i18n.setLocale('en');
-    const chLabel=new Function('S','tr','chInputs','chPlaces',app.slice(at,app.indexOf('const chPlaces',at))+'return chLabel;')(
-      {cls:{channelInfo:info}},(k,p)=>i18n.t('appui.'+k,p));
+    const {chLabel,chPlaces}=new Function('S','tr',app.slice(at,app.indexOf('const fmtDur',at))+'return {chLabel,chPlaces};')(
+      {cls:{channelInfo:{...info,M1:{kind:'MIC',number:1,inputs:[1,2],mixed:true,position:'Port / Center'},V1:{kind:'VHF',number:1,position:''}}}},(k,p)=>i18n.t('appui.'+k,p));
     return {audio:c.audio.map(a=>[a.controller,a.input,a.off,a.name,a.equipment]),info,errors:c.errors,
-      labels:Object.keys(info).map(ch=>chLabel(ch,16000)),bare:chLabel('A1',0,false,true)};
+      labels:[...Object.keys(info),'M1','V1'].map(ch=>chLabel(ch,16000)),bare:['A1','M1'].map(ch=>chLabel(ch,0,false,true)),places:['A1','A2','A3','M1'].map(chPlaces)};
+  },
+
+  // The strip under the player: it grows with its text and shrinks only after a reset.
+  async steady() {
+    const el={offsetHeight:20,style:{minHeight:''}},row=require(SRC+'/view_util.js').steadyHeight(el),seen=[];
+    for(const h of [20,40,20,60]){el.offsetHeight=h;row.grow();seen.push(el.style.minHeight);}
+    row.reset();seen.push(el.style.minHeight);el.offsetHeight=20;row.grow();seen.push(el.style.minHeight);
+    return seen;
   },
 
   async metadata({ P }) {

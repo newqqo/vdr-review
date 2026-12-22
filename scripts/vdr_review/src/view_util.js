@@ -39,7 +39,20 @@
   const sizeText = (n) => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(n < 10240 ? 1 : 0) + ' KB'
     : (n / 1048576).toFixed(n < 10485760 ? 1 : 0) + ' MB';
 
-  const api = { lastAtOrBefore, lastT, PAGE_ROWS, pageControls, pageStart, download, sizeText };
+  /**
+   * Keeps a row at the greatest height its text has needed, so text that wraps now and then
+   * does not move everything below it. Reset when the width or the language changes.
+   * @param {HTMLElement} el
+   */
+  function steadyHeight(el) {
+    let least = 0;
+    return {
+      grow() { if (el.offsetHeight > least) { least = el.offsetHeight; el.style.minHeight = least + 'px'; } },
+      reset() { least = 0; el.style.minHeight = ''; }
+    };
+  }
+
+  const api = { lastAtOrBefore, lastT, PAGE_ROWS, pageControls, pageStart, download, sizeText, steadyHeight };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.VDRViewUtil = api;
 })(typeof self !== 'undefined' ? self : this);

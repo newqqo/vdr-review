@@ -1272,7 +1272,7 @@ def test_laptop_layout_shortens_before_it_wraps():
     assert 'data-i18n-title="layout.map"' in html and 'class="title-short" data-i18n="layout.chart"' in html
     assert "mapTitle.classList.add('short')" in layout and "mapTitle.classList.add('tiny')" in layout
     # Waveform names: the code and inputs on one line, the full name with positions in the tooltip.
-    assert "channelShort: ch => chLabel(ch, 0, false, true)" in app and "const place = info && !bare" in app
+    assert "channelShort: ch => chLabel(ch, 0, false, true)" in app and "const place = bare ? '' : infoPlace(info)" in app
     assert "label.title=full+" in editor and ".wave-name{display:block;white-space:nowrap" in html
 
 
