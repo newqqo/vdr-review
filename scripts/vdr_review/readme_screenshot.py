@@ -7,7 +7,6 @@ the script never takes a path to a recording.
 from __future__ import annotations
 
 import argparse
-import shutil
 import sys
 import tempfile
 from pathlib import Path
@@ -69,8 +68,7 @@ def main() -> int:
     from playwright.sync_api import sync_playwright
     with tempfile.TemporaryDirectory() as scratch, sync_playwright() as playwright:
         folder = SAMPLE.write_folder(Path(scratch))
-        executable = (shutil.which("google-chrome") if args.browser == "chrome" else None) or BROWSERS[args.browser]
-        browser = playwright.chromium.launch(executable_path=executable, headless=True, args=["--mute-audio"], timeout=30000)
+        browser = playwright.chromium.launch(executable_path=BROWSERS[args.browser], headless=True, args=["--mute-audio"], timeout=30000)
         try:
             print(capture(browser, args.html, folder, args.out), flush=True)
         finally:

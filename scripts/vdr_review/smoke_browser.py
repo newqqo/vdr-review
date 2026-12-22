@@ -21,7 +21,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 from synthetic_charts import chart_zip, sample_layers
-from verify_longform import TAIPEI
+from verify_longform import BROWSERS, TAIPEI
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -867,7 +867,7 @@ def run(html: Path, executable: str, out: Path) -> dict:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--html", type=Path, default=ROOT / "output" / "VDR核聽工具.html")
-    parser.add_argument("--browser", default=r"C:\Program Files\Google\Chrome\Application\chrome.exe")
+    parser.add_argument("--browser", default=BROWSERS["chrome"])
     parser.add_argument("--out", type=Path, default=ROOT / "output" / "playwright" / "vdr")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)

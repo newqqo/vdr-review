@@ -1,0 +1,62 @@
+name: vdr-browser
+
+# The browser checks that are not part of vdr-ci: Chrome on synthetic recordings, one job per group.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vdr-browser-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [formats, interface, workbench, layout, long, picture]
+    env:
+      PYTHONUTF8: "1"
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          package-manager-cache: false
+
+      - name: Install FFmpeg and Playwright
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends ffmpeg fonts-noto-cjk
+          python -m pip install playwright==1.61.0
+          google-chrome --version
+
+      - name: Build
+        run: python scripts/vdr_review/build.py --out output/VDR-review.html
+
+      - name: Browser checks
+        run: python scripts/vdr_review/browser_checks.py --html output/VDR-review.html ${{ matrix.group }}
+
+      # Results and pictures of the synthetic recordings, to see what a failed check saw.
+      - name: Keep the results
+        if: failure() || matrix.group == 'picture'
+        uses: actions/upload-artifact@v7
+        with:
+          name: browser-${{ matrix.group }}
+          retention-days: 5
+          path: |
+            output/playwright/**/*.png
+            output/playwright/**/*result.json
