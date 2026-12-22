@@ -266,7 +266,7 @@ def layouts(page, out: Path) -> dict:
     assert page.locator(".area-menu[open] [data-i18n='layout.splitCol']").is_disabled(), screens
     page.keyboard.press("Escape")
     # Up to eight areas, none over another, each of a usable size, then no more splits.
-    for of, side, panel in (("text", "Col", "wave"), ("radar", "Row", "event"), ("event", "Col", "conning"), ("radar", "Col", "stream")):
+    for of, side, panel in (("text", "Col", "wave"), ("radar", "Row", "event"), ("event", "Col", "navigation"), ("radar", "Col", "stream")):
         area(page, of, "layout.split" + side, "layout." + panel)
     eight = panels()
     assert eight["edpanel"][3] >= 329 and all(h >= 119 for _, _, _, h in eight.values()), eight
@@ -279,7 +279,7 @@ def layouts(page, out: Path) -> dict:
     page.locator(".area-menu[data-area=map] > summary").click()
     assert page.locator(".area-menu[open] [data-i18n='layout.splitRow']").count() == 0
     page.keyboard.press("Escape")
-    for panel in ("stream", "conning", "event"):
+    for panel in ("stream", "navigation", "event"):
         area(page, panel, "layout.removeArea")
     mine = panels()
     assert len(mine) == 5
@@ -691,10 +691,11 @@ def verify(browser, html: Path, folder: Path, out: Path):
     def prefs():
         return page.evaluate("JSON.parse(localStorage.getItem('vdrreview:layout'))")
 
-    def check_default():
+    def check_default(changed=False):
         assert page.locator("#layoutNames [data-layout=typing]").get_attribute("aria-pressed") == "true"
         assert page.locator("#toolDock [aria-expanded=true]").count() == 0 and page.locator("#workbench > .tool[open]").count() == 1
-        assert page.locator("#layoutUndo").is_hidden() and page.locator("#layoutLock").get_attribute("aria-pressed") == "false"
+        # Reset layout itself can be taken back when it changed something.
+        assert page.locator("#layoutUndo").is_visible() == changed and page.locator("#layoutLock").get_attribute("aria-pressed") == "false"
         assert page.locator("#edcompose").is_visible() and page.locator("#map").is_visible()
         # #48: the screens start open.
         assert page.locator("#radarDetails").is_visible() and page.locator("#radarDetails").evaluate("e=>e.open")
@@ -853,7 +854,7 @@ def verify(browser, html: Path, folder: Path, out: Path):
         assert page.locator("#edcompose").bounding_box()["height"] == box["height"]
         assert page.evaluate("document.activeElement===document.querySelector('#edcompose')")
         page.locator("#edcompose").press("Enter")
-        check_default()
+        check_default(changed=True)
         assert not prefs()
         assert page.locator("#basemap").input_value() == "blank"
         assert page.locator("#edlist .tx").count() == 19
