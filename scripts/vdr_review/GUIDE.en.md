@@ -152,7 +152,7 @@ Sound activity on each channel. Click a channel to switch to it; click the wavef
 ### Events
 
 - Lists transcript lines, telegraph and steering, alerts, the VDR event log, doors, messages, digital inputs and notes in time order. Click a time to go there. You can filter by type and export a CSV. 500 rows per page.
-- Telegraph and steering mode rows are changes of state. Alerts (ALR, ALF, ALA, FIR, WAT) and doors (DOR) are listed when their state changes, and when first seen if already active. Alert lists (ALC) are listed when their contents change. General events (EVE) and text messages (TXT) repeated within 60 seconds are merged into one row.
+- Telegraph and steering mode rows are changes of state. Alerts (ALR, ALF, ALA, FIR, WAT) and doors (DOR) are listed when their state changes, and when first seen if already active. Alert lists (ALC) are listed when their contents change. General events (EVE) and text messages (TXT) are listed as sent, and repeats within 60 seconds are merged into one row. If an event sentence carries an item number and name (such as `001_…`), they are listed too.
 - Times are when the VDR received them. The JCY-1900 event log also gives the original code.
 
 ### Conning
@@ -165,6 +165,7 @@ Sound activity on each channel. Click a channel to switch to it; click the wavef
 - "Find" goes to a chosen move: any astern, each telegraph step (such as Full astern), rudder angles of 30° or more, and a reversed shaft (against the way it mostly turned). Each place gives its time, the seconds from order to answer or the largest angle, and how long it lasted; ◀ ▶ go to the previous and next one.
 - "Many orders and much talk" picks the 5-minute periods with the most telegraph changes and rudder movements, then ranks them by how much sound they have. Entering and leaving port often looks the same, so listen before you judge.
 - If the display settings in a Danelec `.vee` explain the steering gear pumps, each pump's running state, port and starboard orders and alarms are listed.
+- Some Danelec recordings have no standard rudder sentence. The rudder angle is then converted with the display settings in the recording; "[Streams](#streams)" shows the scale used. Words in brackets beside the rudder order (such as an order from the autopilot only) come from those settings; orders given by hand are then not in this row.
 
 ### Speed & heading
 

@@ -340,30 +340,42 @@ function checksumSettings(xml, expected) {
 }
 
 // The steering values that only the recording's own display layout explains: the analogue input
-// that carries the rudder order, with its two-point scale, and the state fields of the steering
-// gear pumps. Scripts are compared with one exact form each and never run. A layout can be wired
-// wrongly, so items that contradict each other are dropped, and the sentences stay raw.
+// that carries the rudder order and the Modbus registers behind a rudder gauge, with their two-point
+// scales, and the state fields of the steering gear pumps. Scripts are compared with one exact form
+// each and never run. A layout can be wired wrongly, so items that contradict each other are dropped,
+// and the sentences stay raw.
 const ORDER_SCRIPT = /^Search for "PDANA" If #2 <> "(\d\d)" Break Endif Print #(\d{1,2}) Value #\2$/i;
 const PUMP_SCRIPT = /^Search for "PRMS" If #4 <> "([A-Z0-9])" (?:Break|Stop) Endif If #(\d{1,2}) = "0" Print "([A-Z]+)" Stop Endif If #\2 = "1" Print "([A-Z]+)" Stop Endif$/i;
 // An engine speed sent as XDR, with the name the display gives that field. The name was typed in on board; the identifier in the sentence stays beside it.
 const SPEED_SCRIPT = /^Search for "XDR" If #(\d{1,2}) <> "R" (?:Break|Stop) Endif (?:Value #(\d{1,2}) Print #\2|Print #(\d{1,2}) Value #\3)(?: "[^"]{0,12}")?$/i;
+// A rudder gauge that reads one signed Modbus register. Only the gauge type says that the scaled value is a rudder angle.
+// The status bits of the same devices are not read: the layout at hand gives one bit two or three different names.
+const REGISTER_SCRIPT = /^Search for "MTMRDRM" If #3 1:1 <> "A" Break Endif If Mreg \(#2,(\d{1,5})\) < 0 Break Endif Value Msreg \(#2,\1\) Print Msreg \(#2,\1\)$/i;
+const RUDDER_LABELS = { rudder: /^(?:RUDDER )?RESPON(?:DS?|SE)$/i, order: /^(?:RUDDER )?ORDER(?: [\x20-\x7e]{1,40})?$/i };
 const PUMP_STATES = { 'STOP/RUN': 'run', 'STOP/PORT': 'toPort', 'STOP/STBD': 'toStbd', 'NORMAL/ABNORMAL': 'alarm' };
 const ENTITIES = { quot: '"', lt: '<', gt: '>', amp: '&' };
 function steeringLayout(xml) {
-  const orders = new Set(), pumps = new Map(), speeds = new Map();
+  const orders = new Set(), pumps = new Map(), speeds = new Map(), registers = new Map();
   for (let at = xml.indexOf('<SUBITEM'), next; at >= 0; at = next) {
     next = xml.indexOf('<SUBITEM', at + 8);
     const end = xml.indexOf('</DATASOURCE>', at);
     if (end < 0 || (next >= 0 && end > next)) continue;
     const item = xml.slice(at, end); // the label and the first data source
-    if (!/PDANA|PRMS|XDR/.test(item)) continue;
+    if (!/PDANA|PRMS|XDR|MTMRDRM/.test(item)) continue;
     // A property that is missing or given twice counts as not given.
     const get = name => {
       const found = [...item.matchAll(new RegExp('<PROPERTY name="' + name.replace(/\./g, '\\.') + '">([^<]*)</PROPERTY>', 'g'))];
       return found.length === 1 ? found[0][1].replace(/&(quot|lt|gt|amp);/g, (_, k) => ENTITIES[k]).trim() : '';
     };
     const number = name => /^-?\d{1,9}(?:\.\d{1,9})?$/.test(get(name)) ? Number(get(name)) : NaN;
-    const script = get('DecoderScript').split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith('//')).join(' ').replace(/\s+/g, ' ');
+    const twoPoints = () => {
+      const scale = [1, 2].map(n => 'Data.CalibrationPoint' + n)
+        .map(p => get(p + 'Set') === 'True' ? [number(p + 'UncalibratedValue'), number(p + 'CalibratedValue')] : [NaN, NaN]);
+      return get('Data.UseCalibration') === 'True' && get('Data.CalibrationMethod') === 'TWO-POINT' &&
+        scale.flat().every(Number.isFinite) && scale[0][0] !== scale[1][0] && scale[0][1] !== scale[1][1] ? scale : null;
+    };
+    const source = get('DecoderScript'), modbus = source.includes('MTMRDRM'); // these scripts also have remarks after the code
+    const script = source.split(/\r?\n/).map(l => (modbus ? l.replace(/\/\/.*$/, '') : l).trim()).filter(l => l && !l.startsWith('//')).join(' ').replace(/\s+/g, ' ');
     const input = number('Serial.Channel'), label = get('Label') || get('Label.Name');
     if (get('Source Type') !== 'Serial' || !Number.isInteger(input) || input < 0 || input > 255) continue;
     const port = (input < 200 ? 'c' : 'd') + input; // network inputs are numbered from 200
@@ -383,19 +395,28 @@ function steeringLayout(xml) {
       if (field % 4 === 3 && +speed[1] === field + 1 && /^[\x20-\x7e]{1,40}$/.test(name)) speeds.set(port + '|' + field, speeds.has(port + '|' + field) && speeds.get(port + '|' + field) !== name ? '' : name);
       continue;
     }
+    if (modbus) {
+      const kind = Object.keys(RUDDER_LABELS).find(k => RUDDER_LABELS[k].test(label));
+      if (!kind || !/^<CONTROL type="Rudder"/.test(xml.slice(xml.lastIndexOf('<CONTROL', at), at))) continue;
+      const register = REGISTER_SCRIPT.exec(script), scale = twoPoints();
+      if (!registers.has(kind)) registers.set(kind, new Set());
+      registers.get(kind).add(register && scale ? JSON.stringify({ kind, port, register: +register[1], scale, name: label }) : '');
+      continue;
+    }
     if (!/^RUDDER ORDER$/i.test(label) || !/PDANA/.test(script)) continue;
-    const order = ORDER_SCRIPT.exec(script), scale = [1, 2].map(n => 'Data.CalibrationPoint' + n)
-      .map(p => get(p + 'Set') === 'True' ? [number(p + 'UncalibratedValue'), number(p + 'CalibratedValue')] : [NaN, NaN]);
-    const usable = order && +order[2] >= 5 && /^deg/i.test(get('Unit')) && get('Data.UseCalibration') === 'True' && get('Data.CalibrationMethod') === 'TWO-POINT' &&
-      scale.flat().every(Number.isFinite) && scale[0][0] !== scale[1][0] && scale[0][1] !== scale[1][1];
-    orders.add(usable ? JSON.stringify({ port, group: order[1], field: +order[2], scale }) : '');
+    const order = ORDER_SCRIPT.exec(script), scale = twoPoints();
+    orders.add(order && +order[2] >= 5 && /^deg/i.test(get('Unit')) && scale ? JSON.stringify({ port, group: order[1], field: +order[2], scale }) : '');
   }
   const order = orders.size === 1 ? [...orders][0] : '';
   const known = [...pumps.values()].filter(p => !p.conflict && p.names.has('run')).sort((a, b) => a.id < b.id ? -1 : 1)
     .map(({ port, id, names }) => ({ port, id, run: names.get('run'), toPort: names.get('toPort') ?? null, toStbd: names.get('toStbd') ?? null,
       alarms: [...names].filter(([name]) => name.startsWith('alarm ')).map(([name, field]) => [field, name.slice(6)]).sort((a, b) => a[0] - b[0]) }));
   const named = [...speeds].filter(([, name]) => name).sort((a, b) => a[0] < b[0] ? -1 : 1).map(([id, name]) => ({ port: id.split('|')[0], field: +id.split('|')[1], name }));
-  return order || known.length || named.length ? { order: order ? JSON.parse(order) : null, pumps: known, ...(named.length ? { speeds: named } : {}) } : null;
+  // Two gauges that disagree about a register or its scale leave that angle unread.
+  const held = [...registers.values()].filter(x => x.size === 1 && !x.has('')).map(x => JSON.parse([...x][0]))
+    .filter(x => x.kind !== 'order' || !order).sort((a, b) => a.register - b.register); // one source for the order is enough
+  return order || known.length || named.length || held.length ? { order: order ? JSON.parse(order) : null, pumps: known,
+    ...(named.length ? { speeds: named } : {}), ...(held.length ? { registers: held } : {}) } : null;
 }
 
 // Passive reading only: no DOM, external references or scripts. Apart from the steering and

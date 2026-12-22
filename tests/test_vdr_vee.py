@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import struct
 import subprocess
 import sys
 from pathlib import Path
@@ -364,6 +365,41 @@ def test_rudder_order_and_pumps_follow_the_layout_in_the_recording(made, tmp_pat
     assert r["shown"]["zh-TW"] == [["舵令", "右 15.0°"], ["舵機泵 P", "運轉 · 左舵令 · 警報：TEST ALARM TWO"], ["舵機泵 Q", "運轉"]]
     assert r["shown"]["en"][1] == ["Steering gear pump P", "Running · port order · Alarms: TEST ALARM TWO"]
     assert all(len(rows) == 3 for rows in r["shown"].values())
+
+
+def test_rudder_registers_follow_the_rudder_gauges_in_the_layout(made, tmp_path):
+    def frame(*registers, function=4, start=0, count=None, status="A", damage=False):
+        n = len(registers) if count is None else count
+        body = struct.pack(">BBHHB", 0, function, start, n, 2 * n) + struct.pack(f">{len(registers)}h", *registers)
+        crc = 0xFFFF
+        for byte in body:
+            crc ^= byte
+            for _ in range(8):
+                crc = crc >> 1 ^ 0xA001 if crc & 1 else crc >> 1
+        body += struct.pack("<H", crc ^ damage)
+        return VX.sentence(f"PMTMRDRM,{body.hex()},{status},1,1,07,0")
+
+    # Only complete answers to a read of registers from address 0 count. The last one holds an angle no rudder has.
+    network = [frame(20, 7, 100, 3), frame(20, 7, -300, 3), frame(20, 7, 200, 3, damage=True), frame(20, 7, 200, 3, status="E"), frame(20, 7, 200, 3, function=2),
+               frame(20, 7, 200, 3, start=1), frame(20, 7, 200, 3, count=5), frame(20, 7), frame(20, 7, 2000, 3)]
+    files = {}
+    for change in ("registers", "register_scale", "register_script", "register_control", "register_name"):
+        files[change] = str(tmp_path / f"{change}.vee")
+        (tmp_path / f"{change}.vee").write_bytes(VX.sector_file([VX.sector_period(made, 0, network=network)], layout=VX.steering_layout(change)))
+    r = node("registers", P=files)
+    scale = [[400, 20], [-400, -20]]
+    order = {"kind": "order", "port": "d200", "register": 1, "scale": scale}
+    assert r["layouts"]["registers"] == {"order": None, "pumps": [], "registers": [{**order, "name": "Order from test unit"},
+                                                                                  {**order, "kind": "rudder", "register": 3, "name": "Responds"}]}
+    # Two scales for one angle, an unknown script, another kind of gauge or another label: that angle is not read.
+    assert r["layouts"]["register_scale"] == {"order": None, "pumps": [], "registers": [{**order, "name": "Order"}]}
+    assert [r["layouts"][x] for x in ("register_script", "register_control", "register_name")] == [None] * 3
+    assert [x[1:4] for x in r["rudder"]] == [["d200", "PMTMRDRM", 5], ["d200", "PMTMRDRM", -15]]
+    # The words of the order gauge stay beside its value; a plain "order" adds nothing.
+    assert [x[3:] for x in r["order"]] == [[1, "Order from test unit"]] * 4
+    assert r["shown"] == [["舵角", "左 15.0°"], ["舵令", "右 1.0°（Order from test unit）"]]
+    # The standard sentence goes first, and without the layout the sentences stay raw.
+    assert r["withRsa"] == [["ZZ", 4]] and r["without"] == [0, 0] and r["uses"] == [[["steering"], 4]]
 
 
 def test_longterm_streams_in_four_languages_and_changed_input_detection(made, tmp_path):

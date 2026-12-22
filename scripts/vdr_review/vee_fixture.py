@@ -394,6 +394,19 @@ def steering_layout(change="") -> str:
 
     orders = {"disagree": order() + order(29), "one_point": order(second=False), "same_raw": order(raw=1000), "no_scale": order(use=False),
               "other_script": order(script='Search for "PDANA"\nIf #2 <> "02"\nBreak\nEndif\nPrint #6 * 2\nValue #6'), "pumps_only": ""}
+
+    def gauge(label, register, high=20, read="Msreg", control="Rudder"):
+        # A rudder gauge on a signed Modbus register: raw 400 is `high` degrees to starboard, raw -400 is 20 degrees to port.
+        return f'<CONTROL type="{control}">' + item(label, "Label", 200, 'Search for "MTMRDRM"\n// Decode the register to a signed value.\nIf #3 1:1 <> "A"\t//cancel decoder if error\n'
+                    f'Break\nEndif\nIf Mreg (#2,{register}) < 0\nBreak\t\t//cancel decoder if not addressed\nEndif\nValue {read} (#2,{register})\nPrint {read} (#2,{register})\n',
+                    Data__UseCalibration=True, Data__CalibrationMethod="TWO-POINT",
+                    Data__CalibrationPoint1Set=True, Data__CalibrationPoint1UncalibratedValue=400, Data__CalibrationPoint1CalibratedValue=high,
+                    Data__CalibrationPoint2Set=True, Data__CalibrationPoint2UncalibratedValue=-400, Data__CalibrationPoint2CalibratedValue=-20) + "</CONTROL>"
+
+    gauges = {"registers": gauge("Order from test unit", 1) * 2 + gauge("Responds", 3) * 2, "register_scale": gauge("Order", 1) + gauge("Responds", 3) + gauge("Responds", 3, 25),
+              "register_script": gauge("Responds", 3, read="Mreg"), "register_control": gauge("Responds", 3, control="Analog"), "register_name": gauge("Trim", 3)}
+    if change in gauges:
+        return "<TAB>" + gauges[change] + "</TAB>"
     pumps = "".join(state(p, "PUMP STATUS", 5, ("STOP", "RUN"), "STOP" if p == "Q" else "BREAK") + state(p, "PORT ORDER", 6, ("STOP", "PORT"))
                     + state(p, "STBD ORDER", 6 if change == "miswired" and p == "P" else 7, ("STOP", "STBD"))
                     + state(p, "TEST ALARM ONE", 8, ("NORMAL", "ABNORMAL")) + state(p, "TEST ALARM TWO", 9, ("NORMAL", "ABNORMAL")) for p in "QP")

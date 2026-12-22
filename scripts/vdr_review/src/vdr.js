@@ -1041,15 +1041,21 @@ function coreError(key, params = {}) {
   const ACTIVE_FIRST = { pump: (s) => s.alarms.length > 0, alr: (s) => s.cond === 'A', alf: (s) => s.state !== 'N', ala: (s) => /^[HJLKX]$/.test(s.cond),
     fir: (s) => /^[AX]$/.test(s.cond), wat: (s) => s.cond !== '' && !/^[NV]$/.test(s.cond), dor: (s) => /^[OX]$/.test(s.cond), alc: (s) => s.list.length > 0 };
   const CONNING_TYPES = new Set(['RSA', 'ROR', 'HTD', 'ETL', 'TRC', 'TRD', 'RPM', 'PRC', 'ROT', 'MWV', 'MWD', 'DPT', 'DBT', 'DBS', 'DBK', 'ALR', 'ALF', 'ALA', 'ALC', 'FIR', 'WAT', 'DOR', 'EVE', 'TXT', 'VBW', 'VHW', 'VLW']);
-  // 只有錄音自帶版面說明得了的兩種操舵句子（版面內容由 vee_directory.js 的 steeringLayout 讀出，沒有就不解讀）：
+  // 只有錄音自帶版面說明得了的操舵句子（版面內容由 vee_directory.js 的 steeringLayout 讀出，沒有就不解讀）：
   // $PDANA 是類比輸入的原始數值，其中一路是舵令，依版面的兩點校正換算成角度，正值為右；$PRMS 是一台舵機泵的狀態位元。
+  // $PMTMRDRM 是 VDR 向舵機控制箱讀來的 Modbus 暫存器，版面的舵角表寫明哪一個是舵角、哪一個是舵令。
   function steeringReport(s, port, layout) {
     const f = s.replace(/\*[0-9A-Fa-f]{2}$/, '').split(','), { order, pumps } = layout;
+    const scaled = ([[x1, y1], [x2, y2]], raw) => { const angle = y1 + (raw - x1) * (y2 - y1) / (x2 - x1); return Math.abs(angle) <= 90 ? angle : null; };
     if (f[0] === '$PDANA') {
       const raw = order && port === order.port && f[1] === order.group && f.length === 4 + Number(f[3]) ? f[order.field - 1] : '';
-      if (!/^-?\d{1,6}$/.test(raw || '')) return null;
-      const [[x1, y1], [x2, y2]] = order.scale, angle = y1 + (Number(raw) - x1) * (y2 - y1) / (x2 - x1);
-      return Math.abs(angle) <= 90 ? { order: angle } : null;
+      const angle = /^-?\d{1,6}$/.test(raw || '') ? scaled(order.scale, Number(raw)) : null;
+      return angle == null ? null : { order: angle };
+    }
+    if (f[0] === '$PMTMRDRM') {
+      const wanted = (layout.registers || []).filter(x => x.port === port), held = wanted.length && f[2] === 'A' ? modbusRegisters(f[1]) : null;
+      const angles = held ? wanted.filter(x => x.register <= held.length).map(x => ({ kind: x.kind, name: x.name, angle: scaled(x.scale, held[x.register - 1]) })).filter(x => x.angle != null) : [];
+      return angles.length ? { angles } : null;
     }
     const p = f[0] === '$PRMS' && pumps.find(x => x.port === port && x.id === f[3]);
     if (!p) return null;
@@ -1058,7 +1064,17 @@ function coreError(key, params = {}) {
     const on = n => n != null && f[n - 1] === '1';
     return { pump: { id: p.id, run: on(p.run), toPort: on(p.toPort), toStbd: on(p.toStbd), alarms: p.alarms.filter(a => on(a[0])).map(a => a[1]) } };
   }
-  const isSteeringReport = s => s.startsWith('$PDANA,') || s.startsWith('$PRMS,');
+  const isSteeringReport = s => s.startsWith('$PDANA,') || s.startsWith('$PRMS,') || s.startsWith('$PMTMRDRM,');
+  // Modbus RTU 的回覆，十六進位：站號、功能（3 或 4 是讀暫存器）、起始位址、個數、位元組數、各暫存器（高位在前）、CRC-16。
+  // 版面從 1 編號。實例的起始位址都是 0，其他起點沒有見過，不讀。
+  function modbusRegisters(hex) {
+    if (!/^(?:[0-9a-f]{2}){9,250}$/i.test(hex || '')) return null;
+    const b = Uint8Array.from(hex.match(/../g), x => parseInt(x, 16)), count = b[4] << 8 | b[5];
+    let crc = 0xffff;
+    for (const x of b) { crc ^= x; for (let i = 0; i < 8; i++) crc = crc & 1 ? crc >> 1 ^ 0xa001 : crc >> 1; }
+    if (crc || (b[1] !== 3 && b[1] !== 4) || b[2] || b[3] || !count || b[6] !== 2 * count || b.length !== 9 + 2 * count) return null;
+    return Array.from({ length: count }, (_, i) => (b[7 + 2 * i] << 8 | b[8 + 2 * i]) << 16 >> 16);
+  }
   // XDR：感測器量測，四欄一組（種類、數值、單位、代號）。只取兩種：種類 T、單位 R 是轉速（rpm），代號由設備自訂，照原樣列；
   // 種類 S 是開關，有一種主機遙控系統每個俥鐘檔位送一個，代號就是檔位（BR＝駕駛台俥令，RE＝回令），1 的那一個是當下的檔位。
   // 前進、後退各五檔和停俥，與 ETL 的代碼一一對應。
@@ -1114,7 +1130,7 @@ function coreError(key, params = {}) {
   function conningSeries(records, pause, checks, layout = null) { return collectSeries(conningSteps(records, checks, layout), pause); }
   function* conningSteps(records, checks, layout) {
     const values = { rudder: [], order: [], steer: [], telegraph: [], thruster: [], rpm: [], prc: [], rot: [], wind: [], depth: [] }, events = [];
-    const last = new Map(), alfExtra = new Map(), alcParts = new Map(), scaledOrder = [];
+    const last = new Map(), alfExtra = new Map(), alcParts = new Map(), scaledOrder = [], scaledRudder = [];
     // 有設備把數字補空格到固定寬度。
     const num = (v, min, max) => finiteField(typeof v === 'string' ? v.trim() : v, min, max);
     // 各儀器自己報的艏向（VHW、HTD 的本艏向），和地圖用的艏向、HTD 的設定艏向分開。
@@ -1154,6 +1170,9 @@ function coreError(key, params = {}) {
       const f = r.s.replace(/\*[0-9A-Fa-f]{2}$/, '').split(','), tag = f[0].slice(1);
       const steering = layout && tag[0] === 'P' ? steeringReport(r.s, r.port, layout) : null;
       if (steering?.order != null) scaledOrder.push({ t: r.t, port: r.port, talker: '', tag, stbd: steering.order, portSide: null, loc: '' });
+      // An order gauge that says more than "order" (one case: only from the autopilot) keeps those words beside the value.
+      else if (steering?.angles) for (const { kind, name, angle } of steering.angles)
+        (kind === 'order' ? scaledOrder : scaledRudder).push({ t: r.t, port: r.port, talker: '', tag, stbd: angle, portSide: null, loc: kind === 'order' && !/^(?:RUDDER )?ORDER$/i.test(name) ? name : '' });
       else if (steering?.pump) {
         const { id, run, alarms } = steering.pump, report = { t: r.t, port: r.port, talker: '', tag };
         (values.pump ||= []).push({ ...report, ...steering.pump });
@@ -1267,7 +1286,8 @@ function coreError(key, params = {}) {
         change(k(f[1] || '', ...middle), { cond: f[n - 3] || '', ack: f[n - 2] || '' },
           { ...base, kind, message: f[1] || '', where: middle.filter(Boolean).join(' '), text: f[n - 1] || '' }, ACTIVE_FIRST[kind]);
       } else if (type === 'EVE') {
-        events.push({ ...base, kind: 'eve', tag: f[2] || '', text: f[3] || '', prev: null });
+        // 有設備在後面多送項目編號與名稱（非隨動操舵的左右各一項）。照原文列出，名稱不同就是不同的事件。
+        events.push({ ...base, kind: 'eve', tag: f[2] || '', text: f.slice(3).filter(Boolean).join(' '), prev: null });
       } else if (type === 'TXT') {
         // 文字訊息（例如 AIS 的運作狀態）：每句單獨列，不併多句。
         events.push({ ...base, kind: 'txt', tag: f[3] || '', text: f[4] || '', prev: null });
@@ -1291,6 +1311,7 @@ function coreError(key, params = {}) {
     }
     // The standard sentence for a rudder order (ROR) goes first; the scaled input fills in only where there is none.
     if (!values.order.length) values.order = scaledOrder;
+    if (!values.rudder.length) values.rudder = scaledRudder;
     dropOverRange(values.rpm);
     // Every value and event carries its current (already sorted) report time.
     yield;

@@ -78,6 +78,12 @@ JRC JCY-1800／1850（一份匯出、12.5 小時，JCY-1800／1850 VDR Investiga
 - 半小時內 120 張雷達畫面都讀得出來；抽一張比對，影像與時間相同。
 - 聲音只比對了三個麥克風聲道，VHF 沒有比對。
 
+JRC JCY-1800／1850（另外兩份匯出，同一套原廠軟體的 CSV）：
+
+- 一份：艏向 56,401 筆、相對風 172,157 筆、轉速與轉速指令各 11,278 筆、船位 11,280 筆、計程儀 11,116 筆、水深 5,323 筆、舵角與操舵模式各 5,424 筆、俥鐘 214 筆全部相同。差別只有 233 筆原廠另列、記錄裡標為無效的對地航速，以及原廠 CSV 的自動舵舵令不分左右。
+- 事件（EVE）逐列比對內容時，發現本工具沒有列出項目編號與名稱（#137 起列出）。
+- 另一份：船位 2,419 筆相同；本工具另有 4,800 筆艏向與 9,600 筆對水航速，原廠 CSV 沒有列出。
+
 FURUNO VR-7000（一份 Live Player 抽取資料，Live Player V5）：
 
 - 四分鐘內抽看的相對風方向與速度、真風方向一致。真風速度兩邊不同：原廠把節數欄標成 m/s，本工具讀 m/s 欄。
@@ -100,6 +106,13 @@ Danelec `.vee`（另一份 LongTerm 下載檔、約 3 小時，同一版 VDR Exp
 - 其中一個時刻原始值是 1639，原廠畫成滿格前進，本工具列為無效。
 - 原廠版面把兩個轉速標為 RESPONSE 與 ORDERS，但標為 RESPONSE 的先變，標示可能對調；沒有船方文件可以確認。
 
+Danelec `.vee`（第三份下載檔、約 3 小時，同一版 VDR Explorer，使用錄音自帶的版面）：
+
+- 抽看的時刻，艏向、轉向率、對水與對地航速、軸轉速、螺距與兩者的指令一致。
+- 舵角由 Modbus 暫存器換算（#137）：六個時刻，換算值與原廠整數顯示在同一秒內一致（−10.3° 到 +14.4°）。全部 21,616 筆回覆的 CRC 都正確；和 10 秒後轉向率的方向一致，但相關係數只有 0.36（這段多在低速操船）。
+- 舵令表標明只來自自動操舵，全程停在約 0.8°（手動操舵），所以沒有驗到變化。
+- 同一批設備的開關狀態，版面把第 1–24 個位元各接到兩、三個不同的名稱，原廠的操舵與水密門頁不可能都對；本工具不解讀。
+
 其他格式的船況、事件與畫面只做到 B 層（讀得出來、結構一致），還沒有與原廠播放軟體比對。
 
 ## 5. 完整性
@@ -120,13 +133,13 @@ FURUNO 分檔匯出（一份 VR-3000 系列匯出，Live Player V4）：
 - 抽看的輸入編號（序列標籤換算後）、各輸入最新一句與時間（到 1 毫秒）、數位輸入狀態、雷達畫面時間都一致；聲音沒有比對。
 - 類比輸入的電壓和原廠顯示一致。換算後的舵角在兩份錄音裡和 RSA 句子走勢相同（相關 0.998、0.999，差距中位數約 1.2°）；這是兩套感測器各自的讀數，不是換算誤差。
 
-HLD-B（一份匯出，HLD-B2 Playback）：
+HLD-B（三份匯出，HLD-B2 Playback）：
 
-- 抽看的艏向、航向、航速、轉向率，各接點的名稱與狀態文字，以及畫面檔的影像內容都一致；聲音沒有比對。原廠畫面的顏色略亮，因為兩邊用的影像色階範圍不同，還沒確認哪一邊和船上顯示相同。
+- 抽看的艏向、航向、航速、轉向率，各接點的名稱與狀態文字，以及畫面檔的影像內容都一致；聲音沒有比對。另外兩份也抽看了對水航速、風與水深，一致。原廠畫面的顏色略亮，因為兩邊用的影像色階範圍不同，還沒確認哪一邊和船上顯示相同。
 
 ## 6. 還沒驗的
 
-- **原廠播放軟體比對（D 層）**：JCY-1900、JCY-1800／1850、FURUNO VR-7000、FURUNO 分檔匯出、HLD-B 與 `.vee` 各做過一份；`.vee` 的 AIS 目標與警報、JCY-1800／1850 的 AIS 目標與 VHF 聲音、FURUNO 分檔匯出與 HLD-B 的聲音沒有比對。DM100 命名（兩種）、每分鐘一個資料夾都還沒有。
+- **原廠播放軟體比對（D 層）**：JCY-1900、FURUNO VR-7000 與 FURUNO 分檔匯出各做過一份，JCY-1800／1850、HLD-B 與 `.vee` 各三份；`.vee` 的 AIS 目標與警報、JCY-1800／1850 的 AIS 目標與 VHF 聲音、FURUNO 分檔匯出與 HLD-B 的聲音沒有比對。DM100 命名（兩種）、每分鐘一個資料夾都還沒有。
 - **機型**：JCY-1950 沒有實檔；JCY-1800 與 1850 沒有分開核對；FURUNO VR-7000／7000S 的抽取方法、韌體、涵蓋範圍與播放時鐘還要獨立確認。
 - **機型驗收（E 層）**：都還沒做，包括在公司 8 GB 電腦上完整跑 4 小時的資料。
 - **獨立時間來源**：見第 3 節。
@@ -151,7 +164,7 @@ What this tool has been checked against, how much data was used, the results and
 
 **Timing.** The tool never shifts time by itself; the stream list shows VDR time minus sentence UTC per source and the reviewer applies a correction. Measured offsets per format are in section 3. None has been checked against an independent time source such as a VTS recording of the same call. JCY-1800/1850 log times agree with the vendor player's CSV within 5 ms over about 1.3 million rows; up to 1.27.0 the fraction was read in the wrong unit and times were up to 0.22 s early.
 
-**Ship state, events and screens.** Six formats have been compared with the vendor's playback software. JCY-1900: five moments; values, AIS targets, alert and telegraph times, the log reader line for line, and the undocumented event codes by time and meaning. JCY-1800/1850 (one 12.5-hour export, Investigative Software 2.0.0): all 141 readings at thirteen moments agree; every valid position, heading, wind, speed, rudder, engine, steering mode, depth and telegraph value in the player's full CSV export (about 1.3 million rows) is identical; alarm and event rows were compared by count only; one radar picture compared, same image and time; the player's CSV drops the side of the autopilot rudder order. FURUNO VR-7000 (one Live Player extract, Live Player V5): relative wind and true wind direction, the latest sentence of 23 input ports, 107 digital inputs and the alert history (within 1 ms) agree; the player labels true wind in knots as m/s, and its layout for that recording showed no telegraph or rudder. Danelec `.vee` (one LongTerm file of about an hour from a Sperry Marine VoyageMaster IV, VDR Explorer 5.24 with the recording's own layout): at five moments heading, rate of turn, both rudder inputs, heading control, engine speed, propulsion demand, thrusters, speed and distance logs and depths agree; relative wind agrees at three; the telegraph agrees at the two moments where the player showed it. The rudder order agrees with the player's whole degrees at four moments, and over all 3,615 values the rudder follows about 3 s later (correlation 0.97). Labels and states of both steering gear pumps agree with the player's alarm page; both ran all hour without an alarm, so stopping and alarms were tested on synthetic data only. In another LongTerm file (3 hours, same player) both engine speeds sent as XDR agree with the player's bars at nine moments and the thruster at one; at one of them the raw value is the over-range 1639, which the player draws as full ahead and the tool marks invalid. The layout names the two speeds RESPONSE and ORDERS, but the one named RESPONSE moves first, so the names may be the wrong way round; no ship document was available to settle it. AIS targets and alerts of `.vee` were not compared. FURUNO per-stream export (one VR-3000 series export, Live Player V4): the input numbers, latest sentences and times (to 1 ms), digital states, radar times and analog voltages looked at agree; the rudder angle converted from an analog input follows the RSA sentences in two recordings (correlation 0.998 and 0.999, median difference about 1.2° between two separate sensors). HLD-B (one export, HLD-B2 Playback): the heading, course, speed and rate of turn, contact names and state labels, and screen pictures looked at agree; the player shows the pictures slightly brighter because it uses another video range. Audio of these two was not compared. The other formats are read and consistent (level B) but not compared with a vendor player.
+**Ship state, events and screens.** Six formats have been compared with the vendor's playback software. JCY-1900: five moments; values, AIS targets, alert and telegraph times, the log reader line for line, and the undocumented event codes by time and meaning. JCY-1800/1850 (one 12.5-hour export, Investigative Software 2.0.0): all 141 readings at thirteen moments agree; every valid position, heading, wind, speed, rudder, engine, steering mode, depth and telegraph value in the player's full CSV export (about 1.3 million rows) is identical; alarm and event rows were compared by count only; one radar picture compared, same image and time; the player's CSV drops the side of the autopilot rudder order. In two more exports the player's CSV holds the same valid values as well (in one, 56,401 headings, 172,157 winds, 11,278 engine speeds and as many speed orders, 11,280 positions, 5,424 rudder angles and 214 telegraph values; in the other, 2,419 positions, while the CSV leaves out 4,800 headings and 9,600 water speeds that the tool lists). Comparing the event rows one by one showed that the tool left out the item number and name (listed since #137). FURUNO VR-7000 (one Live Player extract, Live Player V5): relative wind and true wind direction, the latest sentence of 23 input ports, 107 digital inputs and the alert history (within 1 ms) agree; the player labels true wind in knots as m/s, and its layout for that recording showed no telegraph or rudder. Danelec `.vee` (one LongTerm file of about an hour from a Sperry Marine VoyageMaster IV, VDR Explorer 5.24 with the recording's own layout): at five moments heading, rate of turn, both rudder inputs, heading control, engine speed, propulsion demand, thrusters, speed and distance logs and depths agree; relative wind agrees at three; the telegraph agrees at the two moments where the player showed it. The rudder order agrees with the player's whole degrees at four moments, and over all 3,615 values the rudder follows about 3 s later (correlation 0.97). Labels and states of both steering gear pumps agree with the player's alarm page; both ran all hour without an alarm, so stopping and alarms were tested on synthetic data only. In another LongTerm file (3 hours, same player) both engine speeds sent as XDR agree with the player's bars at nine moments and the thruster at one; at one of them the raw value is the over-range 1639, which the player draws as full ahead and the tool marks invalid. The layout names the two speeds RESPONSE and ORDERS, but the one named RESPONSE moves first, so the names may be the wrong way round; no ship document was available to settle it. In a third file (3 hours, same player) heading, rate of turn, water and ground speed, shaft speed, pitch and both orders agree at the moments looked at. Its rudder angle is converted from Modbus registers (#137): at six moments the converted value agrees with the player's whole degrees within the same second (−10.3° to +14.4°), and the CRC is right in all 21,616 answers; the angle and the rate of turn 10 seconds later go the same way, though the correlation is only 0.36, as much of the period is slow maneuvering. The order gauge says it shows the autopilot only and stayed at about 0.8° throughout, so changes in it were not checked. The layout gives each of the first 24 on/off states of the same devices two or three different names, so the player's steering and door pages cannot all be right and the tool leaves those states raw. AIS targets and alerts of `.vee` were not compared. FURUNO per-stream export (one VR-3000 series export, Live Player V4): the input numbers, latest sentences and times (to 1 ms), digital states, radar times and analog voltages looked at agree; the rudder angle converted from an analog input follows the RSA sentences in two recordings (correlation 0.998 and 0.999, median difference about 1.2° between two separate sensors). HLD-B (three exports, HLD-B2 Playback): the heading, course, speed and rate of turn, contact names and state labels, and screen pictures looked at agree, and in two of them water speed, wind and depth as well; the player shows the pictures slightly brighter because it uses another video range. Audio of these two was not compared. The other formats are read and consistent (level B) but not compared with a vendor player.
 
 **Unread parts of a .vee.** While indexing, every byte outside the sections read is counted as the rest of a period header or a known unread block, padding, outside the periods, or data in no known section, which the folder summary lists. On the three real files none is in no known section; with the tagged screens left unread (what was missed before #64) the same count flags about 42–64% of each file.
 
