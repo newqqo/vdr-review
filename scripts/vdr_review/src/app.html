@@ -381,6 +381,7 @@ body:not(.editing) .adv{display:none!important}body.editing .simple-only{display
 .paired .tool-window{width:calc(100% - var(--pairSplit,50%) - 6px);left:auto;right:0}
 .paired .pinned .tool-window{width:calc(var(--pairSplit,50%) - 6px);left:0;right:auto}
 #pairSplit{position:absolute;bottom:0;height:var(--tool-height);left:calc(var(--pairSplit,50%) - 6px);width:var(--gap);background:var(--bg)}
+table.targets tr.close .linkbtn{color:#05645e}
 #eventDetails .tool-scroll{container:events / inline-size;display:flex;flex-direction:column}#seqSearch{flex:none;margin:0 0 6px}#eventList mark{background:#ffe08a;color:inherit;border-radius:2px}
 #eventList{display:flex;flex-direction:column;flex:1 0 auto;height:0;min-height:0;overflow:visible}
 #eventList .seqwrap{flex:1 0 90px;min-height:90px;max-height:none;border-color:var(--grid)}
@@ -486,7 +487,7 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
 #edlist.compact .er{display:grid;grid-template-columns:minmax(0,max-content) minmax(100px,1fr);gap:2px 8px;align-items:start;padding:2px 6px;margin:3px 0}
 #edlist.compact .ehd{margin:0;padding-top:3px;overflow-wrap:anywhere}
 #edlist.compact .elt{display:none}#edlist.compact .er .tx{font-size:15px;line-height:1.45;padding:1px 4px}#edlist.compact .eorig{grid-column:2}
-#edlist .espk{overflow-wrap:anywhere;color:color-mix(in srgb,var(--c) 55%,#203947)}
+#edlist .espk{overflow-wrap:anywhere;color:color-mix(in srgb,var(--c) 40%,#203947)}
 #edlist button.espk{border:1px solid transparent;background:none;padding:0 4px;border-radius:4px;font-weight:700;min-height:22px;text-align:left;text-decoration:underline dotted;text-underline-offset:3px}
 #edlist button.est{padding:0 5px;border-radius:4px;min-height:22px;background:none}
 #edlist button.est:not(.s0){border-color:transparent}

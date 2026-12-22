@@ -564,10 +564,13 @@ CONTRAST_JS = """() => {
 def check_night(page) -> dict:
     """Night colours: a dark page whose texts stay readable, untouched radar pictures, and the same page again by day (#157)."""
     sheets = "[...document.querySelectorAll('head > style')].map(s => s.textContent).join('')"
+    settled = "document.getAnimations().every(a => a.playState !== 'running')"  # a row's background fades for 0.15 s
+    page.wait_for_function(settled)
     before, day = page.evaluate(sheets), page.evaluate(CONTRAST_JS)
     page.locator("#nightMode").click()
+    page.wait_for_function(settled)
     night = page.evaluate(CONTRAST_JS)
-    assert day["page"] > 0.7 and night["page"] < 0.03 and night["texts"] > 60 and not night["low"], (day, night)
+    assert day["page"] > 0.7 and night["page"] < 0.03 and night["texts"] > 60 and not day["low"] and not night["low"], (day, night)
     assert page.locator("#nightMode").get_attribute("aria-pressed") == "true" and page.evaluate("localStorage.getItem('vdrreview:night')") == "1"
     assert page.evaluate("(() => { for (let e = document.querySelector('.radar-unit img'); e; e = e.parentElement) if (getComputedStyle(e).filter !== 'none') return false; return true; })()")
     page.locator("#nightMode").click()
