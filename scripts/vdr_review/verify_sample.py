@@ -84,6 +84,7 @@ def verify(browser, html: Path, folder: Path) -> dict:
         result["sound"] = check_sound(page, t0)
         result["targets"] = check_targets(page, t0)
         result["values"] = check_values_and_picture(page, t0)
+        result["search"] = check_event_search(page)
         assert page.locator("#radarDetails").evaluate("e=>e.open"), "the screens start open (#48)"
         page.locator("#radarTabs [data-k='all']").click()
         seek(page, t0 + 2_000)
@@ -522,6 +523,24 @@ def check_values_and_picture(page, t0: int) -> dict:
     assert download.value.suggested_filename.endswith(".png") and "20300101-1600" in download.value.suggested_filename, download.value.suggested_filename
     page.locator("#eventDetails > summary").click()
     return {"rows": len(rows), "columns": len(at), "picture": download.value.suggested_filename}
+
+
+def check_event_search(page) -> dict:
+    """The search box of the Events tab: only matching rows, marked, and the export holds the same rows (#154)."""
+    if not page.locator("#eventDetails").evaluate("n => n.open"):
+        page.locator("#eventDetails > summary").click()
+    everything = page.locator("#eventList tbody tr").count()
+    page.locator("#seqSearch").fill("俥鐘 半速")
+    page.wait_for_function("n => { const r = document.querySelectorAll('#eventList tbody tr').length; return r > 0 && r < n; }", arg=everything)
+    rows = page.locator("#eventList tbody tr").all_inner_texts()
+    assert all("俥鐘" in row and "半速" in row for row in rows) and page.locator("#eventList mark").count() >= 2 * len(rows), rows
+    with page.expect_download() as download:
+        page.locator("#seqCsv").click()
+    exported = list(csv.reader(io.StringIO(Path(download.value.path()).read_text(encoding="utf-8-sig"))))
+    assert len(exported) == len(rows) + 1, (len(exported), len(rows))
+    page.locator("#seqSearch").fill("")
+    page.wait_for_function("n => document.querySelectorAll('#eventList tbody tr').length === n", arg=everything)
+    return {"all": everything, "found": len(rows)}
 
 
 def choose_among_two(browser, html: Path, folder: Path, scratch: Path) -> dict:

@@ -208,17 +208,39 @@ function create(deps) {
   }
   const seqCells = (r, zone) => { const c = r.cells(zone); return c.length > 3 ? c : [c[0], [c[1], c[2]].filter(Boolean).join(' '), '', '']; };
   const counts = new Map();
+  // Search: every word must be in the item, content or change as shown, whatever the case or character width.
+  // The type is left to the boxes: a search for the telegraph should not list every row of "Telegraph / steering".
+  let seqWords = [], found = counts;
+  const plain = text => text.normalize('NFKC').toLowerCase();
+  function searchSeq(query) { seqWords = plain(query).split(/\s+/).filter(Boolean); }
   function filterSeq() {
-    seqShown = seqOff.size ? seqRows.filter(r => !seqOff.has(r.group)) : seqRows;
+    let rows = seqRows;
+    found = counts;
+    if (seqWords.length) {
+      found = new Map();
+      rows = rows.filter(r => {
+        const text = plain(seqCells(r).join(' '));
+        if (!seqWords.every(word => text.includes(word))) return false;
+        found.set(r.group, (found.get(r.group) || 0) + 1);
+        return true;
+      });
+    }
+    seqShown = seqOff.size ? rows.filter(r => !seqOff.has(r.group)) : rows;
+  }
+  /** Escaped text with the searched words marked. */
+  function marked(text) {
+    if (!seqWords.length) return esc(text);
+    const words = new RegExp('(' + seqWords.map(word => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')', 'gi');
+    return text.split(words).map((part, i) => i % 2 ? '<mark>' + esc(part) + '</mark>' : esc(part)).join('');
   }
   function seqHTML() {
     seqCur = -2;
     const chips = SEQ_GROUPS.filter((g) => counts.get(g)).map((g) => '<label class="chip seqchip"><input type="checkbox" data-g="' + g + '"' + (seqOff.has(g) ? '' : ' checked') + '> '
-      + esc(tr(g === 'cue' ? 'seq.group.transcript' : 'seq.group.' + g)) + ' <span class="note">' + counts.get(g) + '</span></label>').join('');
+      + esc(tr(g === 'cue' ? 'seq.group.transcript' : 'seq.group.' + g)) + ' <span class="note">' + (found.get(g) || 0) + '</span></label>').join('');
     seqOffset = pageStart(seqOffset, seqShown.length);
     const body = seqShown.slice(seqOffset, seqOffset + PAGE_ROWS).map((r, pos) => { const c = seqCells(r), i = pos + seqOffset;
       return '<tr data-i="' + i + '" class="g-' + r.group + '"><td title="' + esc(tr('seq.origin.' + r.origin) + ' · ' + new Date(r.t).toISOString()) + '">' + timeLink(r.t, clockMs(r.t)) + '</td><td>' + esc(tr(r.group === 'cue' ? 'seq.group.transcript' : 'seq.group.' + r.group))
-        + '</td><td>' + esc(c[0]) + '</td><td>' + esc(c[1]) + '</td><td>' + (c[2] ? esc(c[2]) : '') + (c[3] ? '<b>' + esc(c[3]) + '</b>' : '') + '</td></tr>'; }).join('');
+        + '</td><td>' + marked(c[0]) + '</td><td>' + marked(c[1]) + '</td><td>' + (c[2] ? marked(c[2]) : '') + (c[3] ? '<b>' + marked(c[3]) + '</b>' : '') + '</td></tr>'; }).join('');
     return (S.extras?.alarmSkipped ? '<p class="warn">' + esc(tr('event.alarmSkipped', { count: S.extras.alarmSkipped })) + '</p>' : '')
       + '<div class="bar seqbar">' + chips + '<button type="button" id="seqCsv" class="chip ghost"' + (seqShown.length ? '' : ' disabled') + '>' + esc(tr('seq.csv')) + '</button></div>'
       + pageControls(seqOffset, seqShown.length)
@@ -344,14 +366,23 @@ function create(deps) {
     try { localStorage.setItem('vdrreview:seqOff', JSON.stringify([...seqOff])); } catch (err) { /* ignore */ }
     html('eventList', seqHTML); eventTick(tNow());
   };
+  const showFound = () => { filterSeq(); html('eventList', seqHTML); eventTick(tNow()); };
+  const search = $('seqSearch');
+  let searchTimer = 0;
+  search.value = '';
+  search.oninput = () => {
+    // The words count at once, so an export right after typing matches the box; the table follows when typing pauses.
+    searchSeq(search.value); seqOffset = 0; seqUser = Date.now();
+    clearTimeout(searchTimer); searchTimer = setTimeout(showFound, 150);
+  };
   $('eventList').addEventListener('scroll', (e) => { if (e.target.classList?.contains('seqwrap') && Date.now() - seqAuto > 300) seqUser = Date.now(); }, true);
   $('eventDetails').ontoggle = () => { seqCur = -2; eventTick(tNow()); };
   $('eventDetails').hidden = false;
   renderSeq();
   // The ship-state strip's alert count opens the sequence with alerts shown.
-  const showAlerts = () => { seqOff.delete('alert'); renderSeq(); };
-  // After a language change: mark the current row again.
-  const refreshLanguage = (t) => { seqCur = -2; eventTick(t); };
+  const showAlerts = () => { seqOff.delete('alert'); search.value = ''; searchSeq(''); renderSeq(); };
+  // After a language change: search the new wording, then mark the current row again.
+  const refreshLanguage = (t) => { if (seqWords.length) { filterSeq(); html('eventList', seqHTML); } seqCur = -2; eventTick(t); };
   return { refreshWindow: refreshEventWindow, renderSeq, queueSeq, tick: eventTick, refreshLanguage, showAlerts, investigationEventsCsv,
     named, inputConf, screenFrameInfo, checkSummary, checkItem, isOldEvent };
 }
