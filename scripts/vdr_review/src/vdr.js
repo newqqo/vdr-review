@@ -488,7 +488,7 @@ function coreError(key, params = {}) {
     return { rate: Math.round(r), exact: Number.isInteger(r), common: common.includes(Math.round(r)) };
   }
 
-  // Log（offset）：每筆 0xFFFF＋2 bytes 分鐘內位移（1/256 秒）＋2 bytes 埠號＋NMEA 句＋CRLF
+  // Log（offset）：每筆 0xFFFF＋1 byte 秒＋1 byte 秒內位移（5 毫秒為單位，0–199）＋2 bytes 埠號＋NMEA 句＋CRLF
   // Log（stamped）：見 parseStampedLog；兩者都回傳 [{t（毫秒）, port, s}]
   function parseLog(bytes, startMs, { format = 'offset', path = '' } = {}) {
     if (format === 'stamped') return parseStampedLog(bytes, path);
@@ -503,10 +503,9 @@ function coreError(key, params = {}) {
       let j = i + 6;
       while (j < bytes.length && bytes[j] !== 13 && bytes[j] !== 10 && j - i < 200) j++;
       if (j >= bytes.length || bytes[j] !== 13) continue;
-      const off = (bytes[i + 2] << 8) | bytes[i + 3];
       const port = (bytes[i + 4] << 8) | bytes[i + 5];
       const s = ascii(bytes, i + 6, j);
-      out.push({ t: startMs + off * 1000 / 256, port, s });
+      out.push({ t: startMs + bytes[i + 2] * 1000 + bytes[i + 3] * 5, port, s });
       i = j;
     }
     return out;

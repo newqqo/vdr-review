@@ -49,7 +49,7 @@
 | 格式 | 時間依據 | 量到的關係 |
 | --- | --- | --- |
 | JRC JCY-1900 | 每筆錄音的時間戳 | 去掉 AAC 第一個音框的編碼延遲後，與原廠轉檔程式的 WAV 沒有時間差（4 分鐘）；船況數值比原始句子晚約 1 秒顯示，與原廠播放軟體相同 |
-| JRC JCY-1800／1850 | 分鐘檔與記錄檔 | 雷達畫面沒有影像時間，依存放時間排列（存放的年份在 3,698 張畫面、跨三年上核對） |
+| JRC JCY-1800／1850 | 分鐘檔與記錄檔 | 記錄檔每筆的時間（秒＋5 毫秒的個數）與原廠播放軟體匯出的 CSV 相差 5 毫秒以內（1 份匯出、約 130 萬列；1.27.0 以前把單位當成 1/256 秒，最多早 0.22 秒）；雷達畫面沒有影像時間，依存放時間排列（存放的年份在 3,698 張畫面、跨三年上核對） |
 | FURUNO 分檔匯出 | 15 秒區塊 | 依樣本數接續後，與區塊時間相差 0.6 秒以內；一份匯出的 GPS 日期早 1024 週（週數翻轉），會標出並扣除 |
 | HLD-B | 檔名時間、NMEA 行首的 VDR 時間 | VDR 時間與 ZDA 相差 0.5 秒以內；音效卡漂移 14–114 ppm，因此每段連續錄音首尾相接、對齊檔名秒數（最大偏差 0.96 秒） |
 | DM100 命名（MPEG） | 檔名秒數、`Time :` 行 | 首尾相接 2 小時內與檔名秒數相差 0.1 秒以內；VDR 時間比 RMC 的 UTC 晚 0.9 秒 |
@@ -61,7 +61,7 @@
 
 ## 4. 船況、事件與畫面
 
-與原廠播放軟體比對過（D 層）的有兩種。JRC JCY-1900（一份匯出，JCY-1900 VDR Playback 1.00.0008）：
+與原廠播放軟體比對過（D 層）的有四種。JRC JCY-1900（一份匯出，JCY-1900 VDR Playback 1.00.0008）：
 
 - 五個時刻的船況列（船位、艏向、對水航速、舵角、車鐘、轉速、風、水深）一致；原廠數值比原始句子晚約 1 秒。
 - AIS 目標清單：艏向、SOG、COG 相同；方位差 0.2° 以內、距離差 0.5% 以內（原廠用麥卡托航法計算）。
@@ -69,7 +69,23 @@
 - 記錄檔讀取與原廠轉檔程式的文字輸出逐行相同（4 分鐘、5,625 句）。
 - 事件紀錄（event.evt）的代碼沒有公開：先依時間與 VDR 自己的警報句子對上（0.03 秒內），再依意義對照原廠使用說明書的警報與資訊清單。
 
-Danelec `.vee`（一份 LongTerm 下載檔、約 1 小時，VDR Explorer 5.24，使用錄音自帶的版面）：
+JRC JCY-1800／1850（一份匯出、12.5 小時，JCY-1800／1850 VDR Investigative Software 2.0.0）：
+
+- 十三個時刻、共 141 個畫面讀數（船位、艏向、相對風、對水與對地航速、船首橫向航速、舵角、轉速、水深、車鐘）全部一致；原廠畫面比記錄晚約 0–2 秒，水深最多晚 3.4 秒。
+- 原廠匯出的 CSV（每一筆都匯出，約 130 萬列）：船位、艏向、風、航速、舵角、轉速、轉速指令、操舵模式、水深、車鐘的有效數值逐筆相同，時間差在 5 毫秒以內（原廠只寫到百分之一秒）。差別只有兩種：匯出時勾了「包含無效」，所以原廠另列出記錄裡標為無效的值與空的水深句；原廠 CSV 的自動舵舵令不分左右。
+- 警報（ALA）與事件（EVE）的列數相同，沒有逐筆比對內容。
+- 半小時內 120 張雷達畫面都讀得出來；抽一張比對，影像與時間相同。
+- 聲音只比對了三個麥克風聲道，VHF 沒有比對。
+
+FURUNO VR-7000（一份 Live Player 抽取資料，Live Player V5）：
+
+- 四分鐘內抽看的相對風方向與速度、真風方向一致。真風速度兩邊不同：原廠把節數欄標成 m/s，本工具讀 m/s 欄。
+- 一個時刻的 23 個輸入埠（序列 8、網路 15），最新一句的時間、句首與檢查碼全部一致；107 個數位輸入的狀態與文字全部一致。
+- 警報歷史逐筆一致，時間差 1 毫秒以內。
+- 雷達畫面選到同一張；原廠標的是 VDR 收到的時間，比本工具標的雷達自身時間晚約 2 秒。
+- 這份錄音的原廠版面沒有顯示車鐘與舵角，無從比對。
+
+Danelec `.vee`（一份 Sperry Marine VoyageMaster IV 的 LongTerm 下載檔、約 1 小時，VDR Explorer 5.24，使用錄音自帶的版面）：
 
 - 五個時刻的艏向、轉向率、兩個來源的舵角、操舵系統、主機轉速、推進指令、推進器、速度計、航程計、對水與對地速度、水深都一致；艏向與轉向率在同一秒內各有對應的原始句子。
 - 三個時刻的相對風一致。車鐘在原廠有顯示的兩個時刻一致；另外三個時刻是跳轉後原廠空白，無從比對。
@@ -94,7 +110,7 @@ Danelec `.vee`（一份 LongTerm 下載檔、約 1 小時，VDR Explorer 5.24，
 
 ## 6. 還沒驗的
 
-- **原廠播放軟體比對（D 層）**：只有 JCY-1900 與一份 `.vee` 做過，`.vee` 的 AIS 目標與警報沒有比對。FURUNO（兩種）、HLD-B、DM100 命名（兩種）、每分鐘一個資料夾都還沒有。
+- **原廠播放軟體比對（D 層）**：只有 JCY-1900、JCY-1800／1850、FURUNO VR-7000 與 `.vee` 各做過一份；`.vee` 的 AIS 目標與警報、JCY-1800／1850 的 AIS 目標與 VHF 聲音沒有比對。FURUNO 分檔匯出、HLD-B、DM100 命名（兩種）、每分鐘一個資料夾都還沒有。
 - **機型**：JCY-1950 沒有實檔；JCY-1800 與 1850 沒有分開核對；FURUNO VR-7000／7000S 的抽取方法、韌體、涵蓋範圍與播放時鐘還要獨立確認。
 - **機型驗收（E 層）**：都還沒做，包括在公司 8 GB 電腦上完整跑 4 小時的資料。
 - **獨立時間來源**：見第 3 節。
@@ -117,12 +133,12 @@ What this tool has been checked against, how much data was used, the results and
 
 **Decoders.** Re-run on 1.17.0 on real exports (aggregates): G.726, all 4,052 minute files identical to FFmpeg; MPEG-2 Layer II, all 120 files, equal sample counts, float difference at most 7.1e-6 of full scale (2 steps at 16 bits, from asymmetric float-to-int scaling); Speex, all 332 non-empty files, equal sample counts, correlation at least 0.99992 with FFmpeg once FFmpeg's different low-band high-pass is matched (not yet compared with libspeex itself); MPEG Layer III, both `.vee` files (1,443 periods x 6 channels) within one 16-bit step of FFmpeg as the tool plays them; G.722.1, all 636 files identical to the ITU-T reference port and 24/24 vendor WAVs identical; H.264 profile 144, all 812 files and 12,856 pictures identical to JM 9.2; Ogg Vorbis (browser), decode length equals the last granule on all 3,591 files. On every compared file the WebAssembly decoders of 1.17.0 equal the pure JavaScript decoders of 1.13.0. AAC-LC (browser) was not re-run; the earlier 4-minute comparison with the vendor converter is in section 2.
 
-**Timing.** The tool never shifts time by itself; the stream list shows VDR time minus sentence UTC per source and the reviewer applies a correction. Measured offsets per format are in section 3. None has been checked against an independent time source such as a VTS recording of the same call.
+**Timing.** The tool never shifts time by itself; the stream list shows VDR time minus sentence UTC per source and the reviewer applies a correction. Measured offsets per format are in section 3. None has been checked against an independent time source such as a VTS recording of the same call. JCY-1800/1850 log times agree with the vendor player's CSV within 5 ms over about 1.3 million rows; up to 1.27.0 the fraction was read in the wrong unit and times were up to 0.22 s early.
 
-**Ship state, events and screens.** Two formats have been compared with the vendor's playback software. JCY-1900: five moments; values, AIS targets, alert and telegraph times, the log reader line for line, and the undocumented event codes by time and meaning. Danelec `.vee` (one LongTerm file of about an hour, VDR Explorer 5.24 with the recording's own layout): at five moments heading, rate of turn, both rudder inputs, heading control, engine speed, propulsion demand, thrusters, speed and distance logs and depths agree; relative wind agrees at three; the telegraph agrees at the two moments where the player showed it. The rudder order agrees with the player's whole degrees at four moments, and over all 3,615 values the rudder follows about 3 s later (correlation 0.97). Labels and states of both steering gear pumps agree with the player's alarm page; both ran all hour without an alarm, so stopping and alarms were tested on synthetic data only. AIS targets and alerts of `.vee` were not compared. The other formats are read and consistent (level B) but not compared with a vendor player.
+**Ship state, events and screens.** Four formats have been compared with the vendor's playback software. JCY-1900: five moments; values, AIS targets, alert and telegraph times, the log reader line for line, and the undocumented event codes by time and meaning. JCY-1800/1850 (one 12.5-hour export, Investigative Software 2.0.0): all 141 readings at thirteen moments agree; every valid position, heading, wind, speed, rudder, engine, steering mode, depth and telegraph value in the player's full CSV export (about 1.3 million rows) is identical; alarm and event rows were compared by count only; one radar picture compared, same image and time; the player's CSV drops the side of the autopilot rudder order. FURUNO VR-7000 (one Live Player extract, Live Player V5): relative wind and true wind direction, the latest sentence of 23 input ports, 107 digital inputs and the alert history (within 1 ms) agree; the player labels true wind in knots as m/s, and its layout for that recording showed no telegraph or rudder. Danelec `.vee` (one LongTerm file of about an hour from a Sperry Marine VoyageMaster IV, VDR Explorer 5.24 with the recording's own layout): at five moments heading, rate of turn, both rudder inputs, heading control, engine speed, propulsion demand, thrusters, speed and distance logs and depths agree; relative wind agrees at three; the telegraph agrees at the two moments where the player showed it. The rudder order agrees with the player's whole degrees at four moments, and over all 3,615 values the rudder follows about 3 s later (correlation 0.97). Labels and states of both steering gear pumps agree with the player's alarm page; both ran all hour without an alarm, so stopping and alarms were tested on synthetic data only. AIS targets and alerts of `.vee` were not compared. The other formats are read and consistent (level B) but not compared with a vendor player.
 
 **Unread parts of a .vee.** While indexing, every byte outside the sections read is counted as the rest of a period header or a known unread block, padding, outside the periods, or data in no known section, which the folder summary lists. On the three real files none is in no known section; with the tagged screens left unread (what was missed before #64) the same count flags about 42–64% of each file.
 
 **LongTerm checks.** Zero unrecognized bytes can coexist with a skipped inner stream or a truncated serial parse. Check the directory, independent index, lengths, non-audio CRCs, input counts, sentence checksums and cross-period joins separately. The synthetic cases in `test_vdr_vee.py` cover interleaved clocks, damaged inputs, cache invalidation and digest checks on reread. Measure clock offsets for each recording.
 
-**Not yet checked.** Vendor-player comparison for all formats except JCY-1900 and one `.vee` file; AAC re-run against the vendor WAVs; Speex against libspeex itself; JCY-1950 (no export seen); JCY-1800 vs 1850; the FURUNO VR-7000 extraction path; model acceptance including a 4-hour run on an 8 GB office computer; an independent time source; browsers other than Chrome for AAC and Vorbis; real IME typing and screen readers.
+**Not yet checked.** Vendor-player comparison for the FURUNO per-stream export, HLD-B, both DM100-named formats and the one-folder-per-minute format; AIS targets and VHF audio of the JCY-1800/1850; AAC re-run against the vendor WAVs; Speex against libspeex itself; JCY-1950 (no export seen); JCY-1800 vs 1850; the FURUNO VR-7000 extraction path; model acceptance including a 4-hour run on an 8 GB office computer; an independent time source; browsers other than Chrome for AAC and Vorbis; real IME typing and screen readers.
