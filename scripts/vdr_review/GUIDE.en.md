@@ -68,15 +68,15 @@ By default there is no basemap: the map draws latitude and longitude lines and m
 - The playback bar has play/pause, −10, −3, +3, +10, the channel, the speed (0.5×–8×) and the jump field. The speed is kept when you change channel or segment. 4× and 8× are for running quickly through the track, radar screens and curves, or past stretches where nobody speaks; use 2× or slower to transcribe.
 - In the jump field, enter "2026-01-01 00:10:00"; if the loaded range is within one day, the time alone is enough. "+1:20" means 1 minute 20 seconds from the start of the range.
 - When the progress bar has focus, the arrow keys move 1 second, PageUp/PageDown move 1 minute, and Home/End go to the start and end. Dragging with the mouse gives steps as fine as 0.1 second.
-- The timeline below the progress bar: the top row shows the lines on this channel (solid = ordinary lines, hollow = not listened to yet, half-filled = unclear), and hatching marks missing audio. In the bottom row, vertical bars are digital input changes, purple triangles are telegraph and steering-mode changes, and red diamonds are alerts and other events. Hover to see which event a mark is; click to go there. "Legend" at the right end explains the marks.
-- Alt+PageUp / Alt+PageDown go to the previous / next event.
+- The timeline below the progress bar: the top row shows the lines on this channel (solid = ordinary lines, hollow = not listened to yet, half-filled = unclear), and hatching marks missing audio. In the bottom row, vertical bars are digital input changes, purple triangles are telegraph and steering-mode changes, and red diamonds are alerts and other events. Hover to see which event a mark is. "Legend" at the right end explains the marks.
+- Click an event mark to go to that event; click anywhere else to go to that time. You can also click through the "Events" list.
 - "Mark" opens a field for what happened at this moment (it may stay empty). Enter adds it to the event notes; Esc cancels.
 
 ### Sound
 
 "Sound" in the playback bar changes only what you hear. The recording and all exports stay the same. The button shows the current state (muted, enhanced, more channels).
 
-- The volume is kept in this computer's browser for next time. Alt+U mutes and unmutes, also while typing.
+- The volume is kept in this computer's browser for next time. "Mute" mutes and unmutes.
 - "Enhanced sound" keeps the voice band (about 300–3400 Hz), brings quiet speech nearer to loud speech and removes low rumble. Background noise gets louder too; when speech is unclear, listen both ways before writing it down. It is processed differently from "Enhanced clip", and enhanced sound in exports is not affected by this setting.
 - Under "Heard together", tick other channels to play them with the current one. Each channel can go to both ears, the left or the right; for example, with headphones, the current channel on the left and VHF on the right.
 - The lines of the channels heard together are listed in one transcript in time order; see "[Several channels heard together](#several-channels-heard-together)". "Mark" still belongs to the channel chosen in the channel list (bold here). When you change to a channel that is already ticked, the two change places and you keep hearing the same channels.
@@ -100,31 +100,32 @@ Below the playback bar are the position, heading, speed, rudder angle, telegraph
 - A line takes its start and end from the speech you have just heard and not typed yet, not from when you began typing. The time it will get is shown above the box beforehand. If no sound is found, the line starts at the current position.
 - Times are best when you stop after a short stretch and type it. You can also hear several lines and then type them: the tool divides the time between them at the pauses. If the division is wrong, drag the start and end on the waveform.
 - To listen again while typing, press −3 or +3 in the playback bar, or Alt+←/→. The line you are typing stays open; dragging the progress bar, jumping or clicking another line finishes it first. If you delete everything halfway, no empty line is left.
-- Alt+N returns to the typing box at any time. Alt+↑ goes to the line you just finished.
-- Alt+1–9 sets the speaker: of the line being typed, or of the line just finished if you have not started a new one.
+- With the cursor outside any text field, just type: the cursor goes back to the typing box.
+- Press "Speaker" above the typing box to choose who is speaking: for the line being typed, or for the line just finished if you have not started a new one. The cursor then returns to the typing box.
 
 ### Readback, overlap and unclear
 
-Three buttons sit at the top right of the typing box, and their keys work while typing. They act on the line being typed, or on the line just finished while the box is empty.
+Three buttons sit at the top right of the typing box; the cursor stays in the box when you press them. They act on the line being typed, or on the line just finished while the box is empty.
 
-- "Readback" (Alt+R): enters the same words as another line, open for changes, and notes which line it repeats.
-- "Overlap" (Alt+C): this line was spoken at the same time as the last one. Both get the same time and the mark "Overlap". Press again to undo.
-- "Unclear" (Alt+H): mark a line only when you need to. Press again to undo. Write [unclear] for words you cannot hear; do not fill them in.
+- "Readback": enters the same words as another line, open for changes, and notes which line it repeats.
+- "Overlap": this line was spoken at the same time as the last one. Both get the same time and the mark "Overlap". Press again to undo.
+- "Unclear": mark a line only when you need to. Press again to undo. Write [unclear] for words you cannot hear; do not fill them in.
 
-When an urgent order is read back before it is finished: type the order, press Alt+R to bring up the same words, press Alt+C to mark the overlap, then Enter. The tool never decides by itself that speech overlaps.
+When an urgent order is read back before it is finished: type the order, press "Readback" to bring up the same words, press "Overlap", then Enter. The tool never decides by itself that speech overlaps.
 
 ### Several channels heard together
 
 - The lines of all these channels are listed together in time order. The small label at the start of a line (for example M1 or V1) is its channel. Lines keep the number they have in their own channel, as in the exports.
 - Channel buttons appear at the top left of the typing box. A new line goes to the channel chosen in the channel list. To put it on another one, press that channel's button. This holds for one line; the next goes to the chosen channel again.
 - When you change the channel, the line takes its start and end from what you have just heard on that channel. The tool does not guess which channel is speaking: the same words are often recorded by the bridge microphones and on VHF at once.
-- If a line is on the wrong channel, click its label and pick the right one. Alt+Z undoes it.
+- If a line is on the wrong channel, click its label and pick the right one. "Undo" takes it back.
 - Click any line to edit it; there is no need to change the channel first.
 - SRT and WAV exports are still of the chosen channel; the review sheet has every channel.
 
 ### Selecting and editing
 
 - During playback, clicking a line plays from it. While paused, a click only moves to its start, so you can edit in silence.
+- After correcting a line, press Enter: the cursor returns to the typing box. Shift+Enter adds a line break.
 - When a line is selected, buttons such as pause/resume, loop sentence, split, merge, clip, unclear and delete appear below it.
 - Click the speaker on a line to change it. While the menu is open, press 1–9 to pick one. Click "Unclear" or "Overlap" on a line to remove the mark.
 - "Filter & view" has search, the filter by mark, Compact and Follow playback. When a filter is active, a dot appears beside it, and "Showing 1 of 18" and "Clear filter" appear above the list.
@@ -137,7 +138,7 @@ When an urgent order is read back before it is finished: type the order, press A
 Lines you type yourself need no confirming. Lines imported from subtitles are marked "Not listened yet".
 
 1. Choose a channel and press "Next to confirm". Playback pauses and the cursor moves to the next line that has not been listened to, has timing that needs review, or has a readback source to confirm. At the end it starts again from the top. The button is hidden when there is nothing to confirm.
-2. After listening, correct the text or press Alt+Enter to confirm and go to the next. "Not listened yet" then disappears.
+2. After listening, correct the text if needed, then press Enter or "Confirm": the line is done, "Not listened yet" disappears and the next one opens. When all are confirmed, the cursor returns to the typing box.
 3. Do the same for the other channels. Channels heard together are checked together.
 
 ### Starting from a transcription tool
@@ -397,32 +398,16 @@ Anything without an area of its own stays in the tabs. Data the recording does n
 
 ### Keyboard shortcuts
 
+Only the few you use all the time. For everything else, press the buttons on screen.
+
 | Keys | Action |
 | --- | --- |
-| Esc, Ctrl+Space, Alt+P | Pause/resume; with a menu or panel open, Esc closes it first |
-| Space | Pause/resume (outside text fields and buttons) |
-| Alt+← / Alt+→ | Back / forward 3 seconds |
-| Alt+, / Alt+. | Slower / faster |
-| Alt+PageUp / Alt+PageDown | Previous / next event |
-| Alt+J / Alt+K | Previous / next channel (not in the typing box) |
-| Alt+U | Mute |
-| Ctrl+Enter | Play the line |
-| Alt+N | Go to the typing box |
-| Enter / Shift+Enter | Finish the line / line break |
-| Alt+↑ / Alt+↓ | Previous / next line |
-| Alt+1–9 | Speaker |
-| Alt+A | Accept the suggested speaker |
-| Alt+H | Mark or unmark "Unclear" |
-| Alt+Enter | Confirm, next line |
-| Alt+X | Split |
-| Alt+W | Split by waveform |
-| Alt+M | Extract to a new line |
-| Alt+[ / Alt+] | Set start / end at the playback position |
-| Alt+R / Alt+C | Readback / overlap (also in the typing box) |
-| Alt+S / Alt+Shift+S | Original clip / enhanced clip |
-| Alt+Delete | Delete the line |
-| Alt+Z | Undo |
+| Space | Play/pause (while the typing box is empty, or outside text fields and buttons) |
+| Esc | Play/pause, also while typing; with a menu or panel open, closes it first |
+| Enter / Shift+Enter | Record the line / line break |
+| Alt+← / Alt+→ | Back / forward 3 seconds, also while typing |
 | Ctrl+S | Save the case |
+| Ctrl+Z | Undo (outside text fields, or while the typing box is empty) |
 
 ## Updates and data safety
 

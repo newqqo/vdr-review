@@ -529,20 +529,24 @@ def run_cue_click(browser, html: Path, fixture: Path, out: Path) -> dict:
         page.wait_for_function("__vdrReview.player.paused")
         assert page.locator("#edtool [data-a='del']").is_visible()
         seek(page, 14.5)
-        page.keyboard.press("Alt+]")
+        page.locator("#advancedOptions > summary").click()
+        page.locator("#editmode").check()
+        page.keyboard.press("Escape")
+        page.locator("#edtool [data-a='setE']").click()
+        page.locator("#advancedOptions > summary").click()
+        page.locator("#editmode").uncheck()
+        page.keyboard.press("Escape")
         shortcut = current_project(page)
         adjusted = next(cue for cue in shortcut["state"]["A1"] if cue["id"] == 3)
         assert abs(adjusted["end"] - 14.5) < .1 and adjusted["st"] == 0, adjusted
-        result["delete_visible_and_end_shortcut_without_tools"] = True
+        result["delete_visible_without_tools_and_end_button"] = True
         page.locator("#edcompose").focus()
-        non_latin_alt_p = "e=>e.dispatchEvent(new KeyboardEvent('keydown',{key:'з',code:'KeyP',altKey:true,bubbles:true,cancelable:true}))"
-        page.locator("#edcompose").evaluate(non_latin_alt_p)
+        page.keyboard.press("Escape")
         page.wait_for_function("!__vdrReview.player.paused", timeout=5000)
-        page.locator("#edcompose").evaluate(non_latin_alt_p)
+        page.keyboard.press("Escape")
         page.wait_for_function("__vdrReview.player.paused", timeout=5000)
         assert page.locator("#edcompose").input_value() == ""
-        result["composer_non_latin_physical_alt_p_toggle"] = {
-            "played_and_paused": True, "boundary": "Synthetic key=з/code=KeyP event; actual OS keyboard layout not tested"}
+        result["escape_plays_and_pauses_from_the_typing_box"] = True
         # Synthetic IME order: composing input, pointer-down on its own mirrored
         # transcript, composer blur, composition-end, pointer-up/click. Browser
         # events are real; this is not certification of an installed OS IME.
@@ -681,9 +685,10 @@ def map_snapshot(page) -> dict:
 
 
 def assert_default_folds(page) -> dict:
-    folds = page.locator("#transcriptionFlow,#navigationDetails,#viewOptions,#speakerOptions,#advancedOptions,#deliveryOptions,#keyboardHelp,#dataDetails,#about").evaluate_all(
+    folds = page.locator("#transcriptionFlow,#navigationDetails,#viewOptions,#speakerOptions,#advancedOptions,#deliveryOptions,#dataDetails,#about").evaluate_all(
         "els=>Object.fromEntries(els.map(e=>[e.id,{tag:e.tagName,open:e.open}]))")
-    assert set(folds) == {"transcriptionFlow", "navigationDetails", "viewOptions", "speakerOptions", "advancedOptions", "deliveryOptions", "keyboardHelp", "dataDetails", "about"}
+    assert set(folds) == {"transcriptionFlow", "navigationDetails", "viewOptions", "speakerOptions", "advancedOptions", "deliveryOptions", "dataDetails", "about"}
+    assert page.locator("#keyHints kbd").all_text_contents() == ["Enter", "Esc", "Alt+←"]
     assert all(value["tag"] == "DETAILS" and not value["open"] for value in folds.values()), folds
     assert not page.locator("#editmode").is_checked()
     if page.locator("#tips").count():
@@ -832,41 +837,42 @@ def relisten_while_typing(page) -> dict:
     assert marked["st"] == 0 and marked["spk"] == speaker and row.locator(".est").count() == 0, marked
     # Unclear is a mark set and removed by hand.
     row.locator(".tx").focus()
-    page.keyboard.press("Alt+h")
+    page.locator("#edUnclear").click()
     assert row.locator(".est.unclear").inner_text() == "聽不清楚"
     row.locator(".est.unclear").click()
     assert row.locator(".est").count() == 0
-    # Alt+N returns to typing from anywhere; undo keeps the caret in the edited line.
-    page.keyboard.press("Alt+n")
+    # Enter in a finished line returns to typing; so does a letter typed with no field in use. Undo keeps the caret.
+    row.locator(".tx").focus()
+    page.keyboard.press("Enter")
     assert page.evaluate(at_compose)
+    page.evaluate("document.activeElement.blur()")
+    page.keyboard.type("q")
+    assert page.evaluate(at_compose) and compose.input_value() == "q"
+    page.keyboard.press("Backspace")
     text = row.locator(".tx")
     text.focus()
     page.keyboard.press("End")
     page.keyboard.type("X")
-    page.keyboard.press("Alt+z")
+    page.locator("#edundo").click()
     page.wait_for_function(f"document.activeElement===document.querySelector(\"#edlist .er[data-id='{cue['id']}'] .tx\")")
     assert text.input_value() == "合成重聽完成"
-    help_text = page.locator("#keyboardHelp .shortcut-list").text_content()
-    assert all(k in help_text for k in ("Alt+N", "Alt+←", "Ctrl+Space", "Alt+Shift+S", "Alt+A", "Alt+["))
     return {"step_buttons_and_alt_arrows_keep_draft": True, "emptied_draft_removed": True,
             "speaker_and_status_set_on_line": True, "escape_closes_menu_without_playing": True,
-            "alt_n_focuses_typing": True, "undo_keeps_focus": True, "shortcut_list_complete": True}
+            "enter_and_letters_return_to_typing": True, "undo_keeps_focus": True}
 
 
-def speed_shortcuts(page) -> dict:
-    """Alt+, and Alt+. change speed while typing; the speed survives a channel switch (#14)."""
+def speed_menu(page) -> dict:
+    """The speed list keeps the line being typed; the speed survives a channel switch (#14)."""
     page.evaluate("__vdrReview.player.pause()")
     seek(page, 20)  # room for 8x before the two-minute recording ends
     page.locator("#edcompose").click()
     page.keyboard.type("合成速度")
-    page.keyboard.press("Alt+Period")
-    page.keyboard.press("Alt+Period")
-    assert page.locator("#edrate").input_value() == "1.5"
+    page.locator("#edrate").select_option("1.5")
     assert page.evaluate("__vdrReview.player.playbackRate") == 1.5
-    assert page.locator("#edcompose").input_value() == "合成速度", "The shortcut typed into the draft"
-    for _ in range(4):
-        page.keyboard.press("Alt+Period")
-    assert page.locator("#edrate").input_value() == "8", "The fastest speed is the last step"
+    assert page.locator("#edlist .tx").evaluate_all("t=>t.filter(x=>x.value==='合成速度').length") == 1, "The line was lost or doubled"
+    page.locator("#edrate").select_option("8")
+    assert page.locator("#edrate option").last.get_attribute("value") == "8", "The fastest speed is the last step"
+    page.locator("#edcompose").click()
     page.keyboard.press("Escape")
     page.wait_for_function("!__vdrReview.player.paused")
     page.wait_for_timeout(600)
@@ -880,15 +886,14 @@ def speed_shortcuts(page) -> dict:
     page.wait_for_function("!__vdrReview.player.seeking && __vdrReview.player.readyState>0")
     assert page.evaluate("__vdrReview.player.playbackRate") == 8
     page.locator("#edcompose").click()
-    for _ in range(5):
-        page.keyboard.press("Alt+Comma")
-    assert page.locator("#edrate").input_value() == "1"
+    page.locator("#edrate").select_option("1")
+    assert page.evaluate("__vdrReview.player.playbackRate") == 1
     page.evaluate("document.activeElement?.blur?.()")
     return {"rates": ["1.5", "8", "1"], "kept_after_channel_switch": True}
 
 
 def speaker_keys(page) -> dict:
-    """Speakers are assigned from the keyboard while typing (#20)."""
+    """Speakers are set with the button above the typing box, without leaving it (#20, #166)."""
     page.evaluate("__vdrReview.player.pause()")
     seek(page, 112)
     speakers = page.evaluate("[...document.querySelectorAll('#spkbar .chip[data-spk]')].map(b=>b.dataset.spk)")
@@ -898,33 +903,31 @@ def speaker_keys(page) -> dict:
           return r?{id:+r.dataset.id,spk:r.querySelector('[data-a=spk]').textContent.trim()}:null}""", text)
     page.locator("#edcompose").click()
     page.keyboard.type("合成講者句")
-    # An IME composition keeps the key for the input method.
-    page.locator("#edcompose").evaluate("""e=>{e.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true,data:'句'}));
-      e.dispatchEvent(new KeyboardEvent('keydown',{key:'2',code:'Digit2',altKey:true,isComposing:true,bubbles:true,cancelable:true}));
-      e.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true,data:'句'}))}""")
-    assert row_of("合成講者句")["spk"] != speakers[1]
-    page.keyboard.press("Alt+Digit2")
-    assert page.locator("#edcompose").input_value() == "合成講者句", "The shortcut typed into the draft"
-    assert page.locator("#edcomposeTime").text_content().endswith(" · " + speakers[1])
+    button, menu = page.locator("#edcSpeaker"), page.locator("#edRowMenu")
+    # While the input method is composing, the button leaves the text alone.
+    page.locator("#edcompose").evaluate("e=>e.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true,data:'句'}))")
+    button.click()
+    assert menu.is_hidden() and row_of("合成講者句")["spk"] != speakers[1]
+    page.locator("#edcompose").evaluate("e=>e.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true,data:'句'}))")
+    button.click()
+    assert menu.is_visible()
+    menu.locator("button").nth(1).click()
+    assert page.locator("#edcompose").input_value() == "合成講者句" and page.evaluate("document.activeElement.id") == "edcompose"
+    assert button.text_content() == speakers[1]
     page.keyboard.press("Enter")
     first = row_of("合成講者句")
     assert first["spk"] == speakers[1], first
-    # With nothing typed, the key changes the sentence just recorded.
-    page.keyboard.press("Alt+Digit3")
+    # With nothing typed, the button changes the sentence just recorded; a digit picks from the open menu.
+    button.click()
+    page.keyboard.press("3")
     assert row_of("合成講者句")["spk"] == speakers[2]
     assert page.evaluate("document.activeElement.id") == "edcompose"
-    # Alt+Up moves to that sentence to correct it.
-    page.keyboard.press("Alt+ArrowUp")
-    focused = page.evaluate("(()=>{const e=document.activeElement;return {tx:e.classList.contains('tx'),id:+e.closest('.er')?.dataset.id}})()")
-    assert focused == {"tx": True, "id": first["id"]}, focused
     # Digit keys pick a speaker in the sentence's speaker menu.
     page.locator(f'#edlist .er[data-id="{first["id"]}"] [data-a=spk]').click()
     assert page.locator("#edRowMenu").is_visible()
     page.keyboard.press("1")
     assert page.locator("#edRowMenu").is_hidden()
     assert row_of("合成講者句")["spk"] == speakers[0]
-    page.keyboard.press("Alt+KeyN")
-    assert page.evaluate("document.activeElement.id") == "edcompose"
     page.evaluate("document.activeElement?.blur?.()")
     return {"draft": speakers[1], "last_recorded": speakers[2], "menu_digit": speakers[0], "ime_guarded": True}
 
@@ -937,7 +940,7 @@ def keyboard_conventions(page) -> dict:
     page.evaluate("document.activeElement?.blur?.()")
     # Esc closes whatever is open before it touches playback.
     for opener, shown in (("#viewOptions > summary", "#viewOptions[open]"), ("#about > summary", "#about[open]"),
-                          ("#tcbtn", "#tcpanel:not([hidden])"), ("#keyboardHelp > summary", "#keyboardHelp[open]")):
+                          ("#tcbtn", "#tcpanel:not([hidden])"), ("#deliveryOptions > summary", "#deliveryOptions[open]")):
         page.locator(opener).click()
         assert page.locator(shown).count() == 1, opener
         page.keyboard.press("Escape")
@@ -959,7 +962,11 @@ def keyboard_conventions(page) -> dict:
     page.wait_for_function(player + ".paused")
     page.locator("#edcompose").focus()
     page.keyboard.press("Space")
-    assert page.locator("#edcompose").input_value() == " " and paused(), "Space in the typing box must type"
+    page.wait_for_function("!" + player + ".paused")
+    page.keyboard.press("Space")
+    page.wait_for_function(player + ".paused")
+    page.keyboard.type("a b")
+    assert page.locator("#edcompose").input_value() == "a b" and paused(), "Space inside a line must type"
     page.locator("#edcompose").fill("")
     # Enter in the jump field jumps; +m:ss counts from the start of the window.
     page.locator("#go").fill("+0:30")
@@ -1185,8 +1192,8 @@ def run(browser, html: Path, fixture: Path, out: Path) -> dict:
         emit("safe_merge_passed", summary=result["merge"])
         result["relisten"] = relisten_while_typing(page)
         emit("relisten_while_typing_passed")
-        result["speed"] = speed_shortcuts(page)
-        emit("speed_shortcuts_passed")
+        result["speed"] = speed_menu(page)
+        emit("speed_menu_passed")
         result["speakers"] = speaker_keys(page)
         emit("speaker_keys_passed")
         result["keys"] = keyboard_conventions(page)

@@ -148,9 +148,12 @@ def test_primary_map_composer_and_save_are_visible_without_modes_or_consent():
         assert markup.nodes[identity]["details"] == []
         assert "hidden" not in markup.nodes[identity]["attrs"]
     for identity in ["transcriptionFlow", "navigationDetails", "viewOptions", "speakerOptions", "advancedOptions",
-                     "deliveryOptions", "keyboardHelp", "dataDetails", "about"]:
+                     "deliveryOptions", "dataDetails", "about"]:
         assert markup.nodes[identity]["tag"] == "details"
         assert "open" not in markup.nodes[identity]["attrs"]
+    # The few keys are on the page itself, not behind a button.
+    assert markup.nodes["keyHints"]["details"] == [] and "hidden" not in markup.nodes["keyHints"]["attrs"]
+    assert markup.nodes["edundo"]["details"] == []
     assert "navigationDetails" in markup.nodes["cv"]["details"]
     assert "navigationDetails" in markup.nodes["events"]["details"]
     assert "advancedOptions" in markup.nodes["editmode"]["details"]
@@ -335,7 +338,7 @@ def test_delete_button_is_a_direct_nonadvanced_selected_sentence_control():
     assert button["tag"] == "button" and button["parent"][1]["id"] == "edtool"
     assert "adv" not in button["attrs"].get("class", "").split() and "adv" not in button["ancestor_classes"]
     assert button["details"] == [] and "hidden" not in button["attrs"]
-    assert button["attrs"]["data-i18n"] == "action.delete" and "Alt+Delete" in button["attrs"]["title"]
+    assert button["attrs"]["data-i18n"] == "action.delete" and button["attrs"]["title"] == "刪除本句，可復原"
 
 
 def test_primary_runtime_transcription_labels_are_not_tied_to_a_specific_service():
@@ -364,7 +367,7 @@ def test_subtitle_list_fills_the_panel_between_header_and_composer_footer():
     assert "edhead" in markup.nodes["edtool"]["ancestor_classes"]
     assert "edfoot" not in markup.nodes["edtool"]["ancestor_classes"]
     order = list(markup.nodes)
-    assert order.index("edtool") < order.index("edlist") < order.index("edcomposer") < order.index("keyboardHelp")
+    assert order.index("edtool") < order.index("edlist") < order.index("edcomposer") < order.index("keyHints")
 
     def rules(selector):
         blocks = re.findall(r"(?<![\w>.#-])" + re.escape(selector) + r"\s*\{([^{}]*)\}", source)
@@ -833,18 +836,19 @@ def test_playback_highlight_and_visible_badge_are_distinct_from_selection_outlin
     assert 'data-i18n="workbench.showAdvanced">顯示進階工具</span></label>' in source
 
 
-def test_follow_playback_and_keyboard_next_scroll_only_subtitle_container():
+def test_follow_playback_and_next_to_confirm_scroll_only_subtitle_container():
     result = in_row_workbench(r"""
 (async()=>{
- await rowFixture();rowEvent('focusin',subtitleText(1));$('edfollow').checked=true;
+ await rowFixture();for(const c of editor.state().A1)Object.assign(c,{st:0,origNo:c.id});
+ rowEvent('focusin',subtitleText(1));$('edfollow').checked=true;
  document.activeElement={tagName:'BODY'};outerScrollCalls.length=0;scrollCalls.length=0;
  await au.play();audioTime=31;audioEvent('timeupdate');await settle();const following=scrollCalls.slice();
  scrollCalls.length=0;const before=JSON.stringify(editor.state());
- const order=$('edlist').children.filter(r=>r.dataset.id).map(r=>+r.dataset.id),nextId=order[order.indexOf(1)+1];
- listeners.keydown({target:{tagName:'BODY',closest:()=>null},key:'ArrowDown',altKey:true,preventDefault(){}});
+ const order=editor.state().A1.slice().sort((a,b)=>a.start-b.start).map(c=>c.id),nextId=order[order.indexOf(1)+1];
+ $('nextReview').onclick({});
  const next=editor.state().A1.find(c=>c.id===nextId);
  console.log(JSON.stringify({following,navigation:scrollCalls,outer:outerScrollCalls,scrollTop:$('edlist').scrollTop,
-  same:before===JSON.stringify(editor.state()),time:au.currentTime,expectedTime:next.start-0.15,
+  same:before===JSON.stringify(editor.state()),time:au.currentTime,expectedTime:next.start,
   active:cueIndicators().filter(c=>c.active).map(c=>c.id),nextId}));
 })();
 """)
@@ -894,13 +898,13 @@ def test_sentence_end_can_be_dragged_without_showing_advanced_tools_and_changes_
     assert result["otherSame"] and result["dirty"] and result["time"] == 0 and result["paused"]
 
 
-def test_alt_w_splits_from_known_waveform_without_enabling_advanced_tools():
+def test_wave_split_uses_the_known_waveform_without_enabling_advanced_tools():
     result = in_workbench(r"""
 (async()=>{
  const data=doc();data.state.A1=[{...cue,start:10,end:20,text:'第一句。第二句。',orig:'完整原始逐字稿'},
   {...cue,id:2,start:30,end:33,text:'其他已核句'}];data.uid=3;await load(data);selectCue(1);
  const other=JSON.stringify(editor.state().A1[1]);
- listeners.keydown({target:{tagName:'TEXTAREA',closest:()=>null},key:'w',altKey:true,preventDefault(){}});
+ $('edtool').events.click({target:{closest:()=>({dataset:{a:'wsplit'}})}});
  console.log(JSON.stringify({cues:editor.state().A1,otherSame:other===JSON.stringify(editor.state().A1.find(c=>c.id===2)),
   dirty:editor.dirty(),advanced:document.body.classList.contains('editing'),message:$('edsave').textContent}));
 })();
@@ -913,17 +917,17 @@ def test_alt_w_splits_from_known_waveform_without_enabling_advanced_tools():
     assert "依波形拆成 2 句" in result["message"]
 
 
-def test_physical_alt_w_and_bracket_shortcuts_work_with_non_latin_key_values_without_tools_mode():
+def test_wave_split_and_end_here_buttons_work_without_tools_mode():
     result = in_workbench(r"""
 (async()=>{
  const data=doc();data.state.A1=[{...cue,start:10,end:20,text:'第一句。第二句。',orig:'原始全文'}];await load(data);selectCue(1);
- let prevented=0;listeners.keydown({target:{tagName:'TEXTAREA',closest:()=>null},key:'ц',code:'KeyW',altKey:true,preventDefault(){prevented++;}});
+ $('edtool').events.click({target:{closest:()=>({dataset:{a:'wsplit'}})}});
  const split=editor.state().A1.map(c=>({...c}));au.currentTime=11.5;
- listeners.keydown({target:{tagName:'TEXTAREA',closest:()=>null},key:'」',code:'BracketRight',altKey:true,preventDefault(){prevented++;}});
- console.log(JSON.stringify({split,cues:editor.state().A1,prevented,advanced:document.body.classList.contains('editing')}));
+ $('edtool').events.click({target:{closest:()=>({dataset:{a:'setE'}})}});
+ console.log(JSON.stringify({split,cues:editor.state().A1,advanced:document.body.classList.contains('editing')}));
 })();
 """, "known.A1.fill(1);ctx.pending=()=>0;ctx.ENV.A1.fill(180,44,48);ctx.ENV.A1.fill(180,64,68);")
-    assert result["prevented"] == 2 and not result["advanced"]
+    assert not result["advanced"]
     assert len(result["split"]) == 2 and result["split"][0]["end"] == 12.15
     assert result["cues"][0]["end"] == 11.5 and result["cues"][0]["st"] == 1
     assert result["cues"][0]["orig"] == result["cues"][1]["orig"] == "原始全文"
@@ -931,13 +935,14 @@ def test_physical_alt_w_and_bracket_shortcuts_work_with_non_latin_key_values_wit
 
 
 @pytest.mark.parametrize("ime_event", [{"isComposing": True}, {"keyCode": 229}])
-def test_ime_key_events_never_trigger_physical_alt_actions(ime_event):
+def test_ime_key_events_never_trigger_a_shortcut(ime_event):
     result = in_workbench(r"""
 (async()=>{
  const data=doc();data.state.A1[0]={...cue,start:10,end:14,text:'第一句。第二句。'};await load(data);selectCue(1);au.currentTime=12;
  const before=JSON.stringify({state:editor.state(),cache:[...storage.entries()],dirty:editor.dirty()});let prevented=0;
- for(const [key,code] of [['ц','KeyW'],['」','BracketRight'],['Delete','Delete']])listeners.keydown({
-  target:{tagName:'TEXTAREA',closest:()=>null},key,code,altKey:true,preventDefault(){prevented++;},...IME});
+ selectCue(1);const row={tagName:'TEXTAREA',classList:{contains:k=>k==='tx'},closest:s=>s==='.er'?{dataset:{id:'1'}}:null},page={tagName:'BODY',closest:()=>null};
+ for(const [target,props] of [[row,{key:'Enter',code:'Enter'}],[row,{key:'Escape',code:'Escape'}],[page,{key:'я',code:'KeyZ',ctrlKey:true}],
+  [row,{key:'ArrowLeft',code:'ArrowLeft',altKey:true}],[page,{key:' ',code:'Space'}]])listeners.keydown({target,...props,preventDefault(){prevented++;},...IME});
  console.log(JSON.stringify({same:before===JSON.stringify({state:editor.state(),cache:[...storage.entries()],dirty:editor.dirty()}),prevented,
   advanced:document.body.classList.contains('editing')}));
 })();
@@ -945,21 +950,24 @@ def test_ime_key_events_never_trigger_physical_alt_actions(ime_event):
     assert result == {"same": True, "prevented": 0, "advanced": False}
 
 
-def test_alt_delete_is_available_without_tools_mode_and_physical_alt_z_undo_restores_exact_cue():
+def test_delete_is_available_without_tools_mode_and_physical_ctrl_z_undo_restores_exact_cue():
     result = in_workbench(r"""
 (async()=>{
  const data=doc();data.state.A1=[{...cue,start:10,end:14,text:'刪除後可復原',orig:'原始字幕'},
   {...cue,id:2,start:30,end:33,text:'保留句'}];data.uid=3;await load(data);selectCue(1);
  const before=JSON.stringify(editor.state()),prompts=[];global.confirm=message=>{prompts.push(message);return true;};let prevented=0;
- listeners.keydown({target:{tagName:'TEXTAREA',closest:()=>null},key:'Delete',code:'Delete',altKey:true,preventDefault(){prevented++;}});
+ $('edtool').events.click({target:{closest:()=>({dataset:{a:'del'}})}});
  const afterDelete=editor.state().A1.map(c=>({...c}));
- listeners.keydown({target:{tagName:'TEXTAREA',closest:()=>null},key:'я',code:'KeyZ',altKey:true,preventDefault(){prevented++;}});
- console.log(JSON.stringify({afterDelete,same:before===JSON.stringify(editor.state()),prompts,prevented,
+ // In a line's text, Ctrl+Z is the browser's own undo of what was typed there.
+ listeners.keydown({target:{tagName:'TEXTAREA',closest:()=>null},key:'z',code:'KeyZ',ctrlKey:true,preventDefault(){prevented++;}});
+ const still=editor.state().A1.length;
+ listeners.keydown({target:{tagName:'BODY',closest:()=>null},key:'я',code:'KeyZ',ctrlKey:true,preventDefault(){prevented++;}});
+ console.log(JSON.stringify({afterDelete,still,same:before===JSON.stringify(editor.state()),prompts,prevented,
   advanced:document.body.classList.contains('editing')}));
 })();
 """)
     assert [cue["text"] for cue in result["afterDelete"]] == ["保留句"]
-    assert result["same"] and result["prompts"] == ["刪除這一句？"] and result["prevented"] == 2 and not result["advanced"]
+    assert result["same"] and result["prompts"] == ["刪除這一句？"] and result["still"] == result["prevented"] == 1 and not result["advanced"]
 
 
 def test_first_input_is_a_real_channel_bound_cue_without_advanced_mode():
@@ -998,12 +1006,16 @@ def test_enter_completes_shift_enter_keeps_multiline_and_ime_enter_is_not_hijack
     assert result["text"] == "第一行\n第二行引" and result["enterPrevented"] and result["stopped"]
 
 
-def test_global_text_shortcuts_leave_composer_alone_but_escape_can_pause():
+def test_only_the_few_keys_act_and_escape_can_pause_while_typing():
     result = in_workbench(r"""
 (async()=>{
  await settle();type('核聽中');const enter=key({ctrlKey:true});
  listeners.keydown({target:composer,key:'Enter',altKey:true,preventDefault(){throw Error('hijacked Alt+Enter');}});
  listeners.keydown({target:composer,key:'w',altKey:true,preventDefault(){throw Error('hijacked Alt+W');}});
+ const state=JSON.stringify(editor.state()),row={tagName:'TEXTAREA',classList:{contains:()=>false},closest:()=>null};
+ for(const target of [composer,row])for(const code of [...'ACHJKMNPRSUWXZ'].map(k=>'Key'+k).concat('Delete','PageUp','PageDown','ArrowUp','ArrowDown','Comma','Period','BracketLeft','BracketRight','Digit1'))
+  listeners.keydown({target,key:code.replace(/^(Key|Digit)/,'').toLowerCase(),code,altKey:true,preventDefault(){throw Error('hijacked Alt+'+code);}});
+ if(state!==JSON.stringify(editor.state()))throw Error('a removed key changed the transcript');
  listeners.keydown({target:composer,key:'Escape',preventDefault(){}});
  const playing=!au.paused;listeners.keydown({target:composer,key:'Escape',preventDefault(){}});
  console.log(JSON.stringify({count:editor.state().A1.length,status:editor.state().A1[0].st,playing,paused:au.paused,pauses}));
@@ -1013,11 +1025,11 @@ def test_global_text_shortcuts_leave_composer_alone_but_escape_can_pause():
     assert result["playing"] and result["paused"] and result["pauses"] == [0]
 
 
-def test_physical_alt_p_toggles_playback_from_composer_with_non_latin_key_without_finishing_text():
+def test_escape_toggles_playback_from_composer_without_finishing_text():
     result = in_workbench(r"""
 (async()=>{
  await settle();au.currentTime=9;type('仍在輸入的聽打');const before=JSON.stringify(editor.state());let prevented=0;
- const event=()=>({target:composer,key:'з',code:'KeyP',altKey:true,preventDefault(){prevented++;}});
+ const event=()=>({target:composer,key:'Escape',code:'Escape',preventDefault(){prevented++;}});
  listeners.keydown(event());const playing=!au.paused;listeners.keydown(event());
  console.log(JSON.stringify({playing,paused:au.paused,prevented,text:composer.value,same:before===JSON.stringify(editor.state()),pauses}));
 })();
@@ -1170,26 +1182,24 @@ def test_step_nudge_and_alt_arrows_keep_the_draft_and_end_at_the_furthest_point(
     assert result["cue"]["text"] == "請備便左舵" and result["cue"]["start"] == 10 and result["cue"]["end"] == 15
 
 
-def test_speed_shortcuts_step_through_the_menu_while_typing_and_survive_a_new_chunk():
+def test_speed_menu_works_while_typing_and_survives_a_new_chunk():
     result = in_workbench(r"""
 (async()=>{
  await settle();
  const r=$('edrate');r.options=['0.5','0.75','1','1.25','1.5','2','4','8'].map(v=>({value:v,textContent:v+'×'}));r.selectedIndex=2;r.value='1';
- let prevented=0;
- const press=(code,key)=>listeners.keydown({target:composer,key,code,altKey:true,preventDefault(){prevented++;}});
+ const pick=v=>{r.value=v;r.onchange({target:r});};
  type('合成');
  const seen=[];
- for(let i=0;i<6;i++){press('Period','.');seen.push(au.playbackRate);}
- press('Comma',',');const slower=au.playbackRate;
+ for(const v of ['1.25','1.5','2','4','8']){pick(v);seen.push(au.playbackRate);}
+ pick('4');const slower=au.playbackRate;
  // A new chunk reloads the audio element at 1x; the editor puts the chosen speed back.
  au.playbackRate=1;audioEvent('loadedmetadata');
- console.log(JSON.stringify({seen,slower,restored:au.playbackRate,value:r.value,prevented,draft:composer.value,status:$('edsave').textContent}));
+ console.log(JSON.stringify({seen,slower,restored:au.playbackRate,value:r.value,draft:composer.value,count:editor.state().A1.length}));
 })();
 """)
-    assert result["seen"] == [1.25, 1.5, 2, 4, 8, 8]
+    assert result["seen"] == [1.25, 1.5, 2, 4, 8]
     assert result["slower"] == 4 and result["restored"] == 4 and result["value"] == "4"
-    assert result["prevented"] == 7 and result["draft"] == "合成"
-    assert "4×" in result["status"]
+    assert result["draft"] == "合成" and result["count"] == 1
 
 
 def test_emptied_draft_leaves_no_line_and_no_undo_step():
@@ -1198,7 +1208,7 @@ def test_emptied_draft_leaves_no_line_and_no_undo_step():
  await settle();au.currentTime=20;type('草稿');const created=editor.state().A1.length;
  type('');const dropped=editor.state().A1.length;
  au.currentTime=30;type('新句');key();const cue={...editor.state().A1[0]};
- const undo=()=>listeners.keydown({target:{},key:'z',code:'KeyZ',altKey:true,preventDefault(){}});
+ const undo=()=>listeners.keydown({target:composer,key:'z',code:'KeyZ',ctrlKey:true,preventDefault(){}});
  undo();const first=editor.state().A1.length;undo();
  console.log(JSON.stringify({created,dropped,cue,first,second:editor.state().A1.length}));
 })();
@@ -1219,8 +1229,8 @@ def test_speaker_menu_and_the_marks_on_a_line():
  pick('');const cleared=editor.state().A1[0].spk;
  const hidden=$('edRowMenu').hidden,cueNow=()=>editor.state().A1[0],states=[cueNow().st];
  const tag=a=>$('edlist').events.click({target:{closest:s=>s==='.er'?{dataset:{id:'1'}}:s.startsWith('.est')?{dataset:{a}}:null}});
- const alt=(key,code)=>{listeners.keydown({target:{closest:()=>null},key,code,altKey:true,preventDefault(){}});states.push(cueNow().st);};
- alt('h','KeyH');alt('h','KeyH');alt('h','KeyH');tag('unclear');states.push(cueNow().st);
+ const unclear=()=>{$('edtool').events.click({target:{closest:()=>({dataset:{mark:'unclear'}})}});states.push(cueNow().st);};
+ unclear();unclear();unclear();tag('unclear');states.push(cueNow().st);
  Object.assign(cueNow(),{st:0,origNo:4});tag('new');states.push(cueNow().st);
  cueNow().ovl=true;tag('ovl');
  console.log(JSON.stringify({speakerMenu,cleared,states,cue:cueNow(),hidden}));
@@ -1228,9 +1238,30 @@ def test_speaker_menu_and_the_marks_on_a_line():
 """)
     assert not result["speakerMenu"]["hidden"] and 'aria-checked="true" data-v="A"' in result["speakerMenu"]["html"]
     assert result["cleared"] == "" and result["hidden"]
-    # Unclear goes on and off by key and off again on its mark; a click on the import mark confirms the line.
+    # Unclear goes on and off by its button and off again on its mark; a click on the import mark confirms the line.
     assert result["states"] == [1, 2, 0, 2, 0, 1]
     assert result["cue"]["text"] == "loaded" and not result["cue"]["ovl"]
+
+
+def test_enter_finishes_a_line_an_imported_one_leads_to_the_next_to_confirm():
+    result = in_row_workbench(r"""
+(async()=>{
+ composer.focus=()=>{document.activeElement=composer;};await rowFixture();const at=id=>editor.state().A1.find(c=>c.id===id),order=[];
+ for(const id of [1,2])Object.assign(at(id),{st:0,origNo:id});editor.changed();
+ const enter=(id,props={})=>{let prevented=false;const target=subtitleText(id);
+  target.closest=s=>s==='.er'?subtitleRow(id):null;
+  listeners.keydown({target,key:'Enter',preventDefault(){prevented=true;},...props});
+  order.push([prevented,at(id).st,cueIndicators().find(c=>c.active)?.id,document.activeElement===composer]);};
+ rowEvent('focusin',subtitleText(1));enter(1,{shiftKey:true});enter(1);enter(2);
+ rowEvent('focusin',subtitleText(3));document.activeElement=subtitleText(3);enter(3);
+ console.log(JSON.stringify({order,count:editor.state().A1.length}));
+})();
+""")
+    # Shift+Enter is a new line; the first Enter confirms line 1 and goes to line 2; the last ones return to typing.
+    assert result["order"][0] == [False, 0, 1, False]
+    assert result["order"][1] == [True, 1, 2, False]
+    assert result["order"][2][:2] == [True, 1] and result["order"][2][3]
+    assert result["order"][3][0] and result["order"][3][3] and result["count"] == 3
 
 
 def test_auto_buffer_seek_events_leave_composer_text_and_channel_open():

@@ -87,13 +87,19 @@ def test_the_manual_names_the_files_columns_and_keys_the_tool_writes():
         assert "FULL ASTERN" in text or language
 
 
-def test_every_shortcut_in_the_help_is_in_the_manual():
-    help_text = re.search(r"'ui\.shortcutHelp':\['((?:[^'\\]|\\.)*)','((?:[^'\\]|\\.)*)'", (HERE / "src/i18n_ui.js").read_text(encoding="utf-8"))
-    for text, name in zip(help_text.groups(), ("GUIDE.md", "GUIDE.en.md")):
-        table = (HERE / name).read_text(encoding="utf-8")
-        table = table[table.index("| Esc, Ctrl+Space" if name == "GUIDE.en.md" else "| Esc、Ctrl+Space"):]
-        letters = set(re.findall(r"(?:Alt|Ctrl)\+(?:Shift\+)?[A-Z](?![a-z])", text))
-        assert len(letters) >= 13 and all(key in table for key in letters), (name, sorted(k for k in letters if k not in table))
+def test_the_few_keys_on_the_page_are_the_ones_in_the_manual():
+    page, editor = ((HERE / "src" / name).read_text(encoding="utf-8") for name in ("app.html", "editor.js"))
+    shown = re.findall(r"<kbd>([^<]+)</kbd>", page[page.index('<p id="keyHints">'):page.index("</p>", page.index('<p id="keyHints">'))])
+    assert shown == ["Enter", "Esc", "Alt+←"]
+    for name, heading in (("GUIDE.md", "### 快捷鍵\n"), ("GUIDE.en.md", "### Keyboard shortcuts\n")):
+        text = (HERE / name).read_text(encoding="utf-8")
+        chapter = text[text.index(heading) + len(heading):]
+        rows = re.findall(r"^\| ([^|]+) \| ", chapter[:chapter.index("\n## ")], re.M)[2:]
+        # A key added to the tool must be one of these: the tool is used every few months, so nobody learns more.
+        assert len(rows) == 6 and all(any(key in row for row in rows) for key in (*shown, "Ctrl+S", "Ctrl+Z")), (name, rows)
+        used = set(re.findall(r"(?:Alt|Ctrl)\+[^\s|，。,.、）)（(／/;；]+", text))
+        assert used == {"Alt+←", "Alt+→", "Ctrl+S", "Ctrl+Z", "Ctrl+P"}, (name, used)
+    assert not re.search(r"(?:Alt|Ctrl)\+", re.sub(r"Alt\+(?:←|Arrow|arrows)|Ctrl\+[SZ]", "", page + editor))
 
 
 def test_the_tool_and_the_site_carry_the_same_manual(tmp_path, monkeypatch):

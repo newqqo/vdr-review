@@ -277,7 +277,7 @@ function create(deps) {
     $('radarSwitch').hidden = radarUnits.length < 2;
     radarDialog.onkeydown = (e) => {
       if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); radarDialog.close(); return; }
-      // Alt and Ctrl shortcuts (Alt+←/→, Ctrl+Space, Alt+P) still reach the main handler.
+      // Alt+←/→ and Ctrl+S still reach the main handler.
       if (e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return;
       const onButton = e.target.closest?.('button, select');
       const keys = { '+': () => $('radarZoomIn').click(), '=': () => $('radarZoomIn').click(), '-': () => $('radarZoomOut').click(), '0': resetZoom };

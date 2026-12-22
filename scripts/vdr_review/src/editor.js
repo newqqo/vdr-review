@@ -406,7 +406,7 @@ const compose=$('edcompose');let lastComposed=null,composeEntry=null,composeIME=
 const SKEY=KEY+'_sugg';let SUG={};try{const cached=JSON.parse(localStorage.getItem(SKEY)||'null');if(cached){checkSuggestions(cached);SUG=cached;}}catch(e){}
 const sugOf=c=>{const m=SUG.suggestions&&SUG.suggestions[chOf(c.id)];return m?m[String(c.id)]:null};
 // ---- 講者列 ----
-function renderSpk(){$('spkbar').innerHTML=spks.map((s,i)=>'<button class="chip" data-spk="'+esc(s)+'" style="--c:'+color(s)+'" title="'+(i<9?'Alt+'+(i+1):'')+'">'+(i<9?'<b>'+(i+1)+'</b> ':'')+esc(s)+'</button>').join('')+
+function renderSpk(){$('spkbar').innerHTML=spks.map((s,i)=>'<button class="chip" data-spk="'+esc(s)+'" style="--c:'+color(s)+'">'+esc(s)+'</button>').join('')+
  '<button class="chip ghost" data-spk="" data-i18n="editor.clearSpeaker">'+esc(tr('clearSpeaker'))+'</button><input id="spkadd" data-i18n-placeholder="editor.newSpeaker" placeholder="'+esc(tr('newSpeaker'))+'" size="6" data-i18n-title="editor.newSpeakerHelp" title="'+esc(tr('newSpeakerHelp'))+'">';
  $('spkadd').onkeydown=e=>{if(e.key==='Enter'){const v=e.target.value.trim();if(v&&!spks.includes(v)){spks.push(v);color(v);save();renderSpk()}}}}
 $('spkbar').addEventListener('click',e=>{const b=e.target.closest('.chip');if(!b)return;setSpk(b.dataset.spk)});
@@ -484,7 +484,7 @@ function playbackRows(force=false,changed=null,here=currentCues(au.currentTime||
 function markHTML(c){const m=HEARD.mark(c);if(!m)return '';const help=m==='new'?'confirmHint':'unclearOff';
  return '<button type="button" class="est '+m+'" data-a="'+m+'" data-i18n="'+MARKS[m]+'" data-i18n-title="editor.'+help+'" title="'+esc(tr(help))+'">'+esc(ui(MARKS[m]))+'</button>';}
 function rowHTML(c,i){const showOrig=c.orig&&c.orig!==c.text,ch=rowChannel(c);
- return '<div class="ehd">'+(ch?'<button type="button" class="ech" data-a="ch" aria-haspopup="menu" title="'+esc(chName(ch))+'" aria-label="'+esc(tr('lineChannel',{channel:ch}))+'">'+esc(ch)+'</button>':'')+'<button class="etime" data-a="play" title="'+esc(ui('action.playCue'))+'（Ctrl+Enter）">▶ '+fmtLT(c.start)+'</button><span class="elt" data-i18n-title="editor.elapsedHint" title="'+esc(tr('elapsedHint'))+'">'+fmtT(c.start)+'</span>'+
+ return '<div class="ehd">'+(ch?'<button type="button" class="ech" data-a="ch" aria-haspopup="menu" title="'+esc(chName(ch))+'" aria-label="'+esc(tr('lineChannel',{channel:ch}))+'">'+esc(ch)+'</button>':'')+'<button class="etime" data-a="play" title="'+esc(ui('action.playCue'))+'">▶ '+fmtLT(c.start)+'</button><span class="elt" data-i18n-title="editor.elapsedHint" title="'+esc(tr('elapsedHint'))+'">'+fmtT(c.start)+'</span>'+
  '<button type="button" class="espk" data-a="spk" aria-haspopup="menu" style="--c:'+color(c.spk)+'"'+(c.spk?'':' data-i18n="review.unassignedSpeaker"')+' data-i18n-title="editor.chooseSpeaker" title="'+esc(tr('chooseSpeaker'))+'">'+esc(c.spk||ui('review.unassignedSpeaker'))+'</button>'+markHTML(c)+'<span class="cue-playstate" hidden></span>'+(c.timing_review?'<span class="eflag" data-i18n="review.timingPending" data-i18n-title="editor.'+timingHelpKey(c)+'" title="'+esc(tr(timingHelpKey(c)))+'">'+esc(ui('review.timingPending'))+'</span>':'')+(c.ovl?'<button type="button" class="eflag" data-a="ovl" data-i18n="editor.overlap" data-i18n-title="editor.overlapOff" title="'+esc(tr('overlapOff'))+'">'+esc(tr('overlap'))+'</button>':'')+(c.repetition_review?'<span class="eflag" data-i18n="editor.readbackReview">'+esc(tr('readbackReview'))+'</span>':'')+(c.repOf?'<span class="eflag" data-i18n="editor.repeat">'+esc(tr('repeat'))+'</span>':'')+(()=>{const g=sugOf(c);if(!g||(c.spk&&!c.ovl)||g.spk===c.spk)return'';return '<button class="esug'+(g.confident?' hi':'')+'" data-a="acc" title="'+esc(tr('suggestionTitle',{score:g.score,margin:g.margin,caution:g.confident?'':tr('suggestionCaution')}))+'">'+esc(tr('suggestion',{speaker:g.spk,score:(+g.score).toFixed(2)}))+'</button>'})()+'<span class="eno">#'+numberOf(c,i)+'</span></div>'+
  '<textarea class="tx" rows="1" data-i18n-placeholder="workbench.inputPlaceholder" placeholder="'+esc(ui('workbench.inputPlaceholder'))+'" data-i18n-title="workbench.inputTitle" title="'+esc(ui('workbench.inputTitle'))+'"></textarea>'+(showOrig?'<div class="eorig"><span data-i18n="editor.original">'+esc(tr('original'))+'</span>'+esc(c.orig)+'</div>':'')}
 const inReviewWindow=c=>c.end>0&&c.start<(ctx.dur||Infinity);
@@ -626,7 +626,7 @@ function playFromCue(c){finishCompose();select(c.id);playUntil=null;boundedCueId
  try{Promise.resolve(au.play()).catch(error=>flash(()=>ui('playback.error',{message:errorText(error)})));}catch(error){flash(()=>ui('playback.error',{message:errorText(error)}));}}
 function togglePlay(){if(au.paused){au.play()}else{au.pause()}}
 // Esc first closes an open menu, panel or help sheet; only then does it pause or resume.
-const OPEN_PANELS='details.popover[open],#layoutMenu[open],.area-menu[open],#seekLegend[open],#soundBox[open],#about[open],#keyboardHelp[open],#transcriptionFlow[open],#deliveryOptions[open]';
+const OPEN_PANELS='details.popover[open],#layoutMenu[open],.area-menu[open],#seekLegend[open],#soundBox[open],#about[open],#transcriptionFlow[open],#deliveryOptions[open]';
 function closeOpenPanels(){const focus=document.activeElement;let closed=false;
  for(const d of document.querySelectorAll?.(OPEN_PANELS)||[]){if(d.open!==true)continue;if(d.contains?.(focus))d.querySelector('summary')?.focus();d.open=false;closed=true;}
  const tc=$('tcpanel');if(tc?.hidden===false){if(tc.contains?.(focus))$('tcbtn')?.focus();$('tcbtn')?.click();closed=true;}
@@ -659,14 +659,16 @@ list.addEventListener('click',e=>{const pointer=cuePointer;cuePointer=null;if(to
 const rowMenu=document.createElement('div');rowMenu.id='edRowMenu';rowMenu.className='row-menu';rowMenu.setAttribute('role','menu');rowMenu.hidden=true;document.body.appendChild(rowMenu);
 let rowMenuFor=null;
 function closeRowMenu(refocus){if(rowMenu.hidden)return;const owner=rowMenuFor;rowMenu.hidden=true;rowMenu.innerHTML='';rowMenuFor=null;
- if(refocus&&owner)renderedRows.get(owner.id)?.row.querySelector('[data-a='+owner.kind+']')?.focus({preventScroll:true});}
-function openRowMenu(kind,c,anchor){
+ if(owner?.typing)compose.focus({preventScroll:true});
+ else if(refocus&&owner)renderedRows.get(owner.id)?.row.querySelector('[data-a='+owner.kind+']')?.focus({preventScroll:true});}
+// typing: opened from the typing box, which gets the cursor back and keeps its line open.
+function openRowMenu(kind,c,anchor,typing=false){
  if(rowMenuFor&&rowMenuFor.id===c.id&&rowMenuFor.kind===kind){closeRowMenu(true);return;}
  const items=kind==='ch'?heardOn().map(ch=>({v:ch,label:chName(ch),on:ch===chOf(c.id)})):
   spks.map((s,i)=>({v:s,label:(i<9?(i+1)+'　':'')+s,on:c.spk===s,color:color(s)})).concat([{v:'',label:tr('clearSpeaker'),on:!c.spk}]);
  rowMenu.setAttribute('aria-label',kind==='ch'?ui('ui.channel'):tr('chooseSpeaker'));
  rowMenu.innerHTML=items.map(it=>'<button type="button" role="menuitemradio" aria-checked="'+it.on+'" data-v="'+esc(it.v)+'"'+(it.color?' style="--c:'+it.color+'"':'')+'>'+esc(it.label)+'</button>').join('');
- rowMenuFor={id:c.id,kind};rowMenu.hidden=false;
+ rowMenuFor={id:c.id,kind,typing};rowMenu.hidden=false;
  // Open below the label, or above it when that side has more room; scroll a long list.
  rowMenu.style.maxHeight='';
  const box=anchor.getBoundingClientRect(),w=rowMenu.offsetWidth||0,vw=window.innerWidth||box.right||0,vh=window.innerHeight||Infinity;
@@ -675,9 +677,11 @@ function openRowMenu(kind,c,anchor){
  const fit=Math.min(h,Math.max(80,down?below:above));
  rowMenu.style.left=Math.max(4,Math.min(vw-w-4,box.left))+'px';
  rowMenu.style.top=(down?box.bottom+2:Math.max(4,box.top-fit-2))+'px';
- (rowMenu.querySelector('[aria-checked=true]')||rowMenu.querySelector('button'))?.focus({preventScroll:true});}
+ // With no speaker yet, start at the first one rather than at "Clear speaker".
+ (rowMenu.querySelector('[aria-checked=true][data-v]:not([data-v=""])')||rowMenu.querySelector('button'))?.focus({preventScroll:true});}
 rowMenu.addEventListener('click',e=>{const b=e.target.closest('button[data-v]');if(!b||!rowMenuFor)return;
- const {id,kind}=rowMenuFor,c=find(id);closeRowMenu(false);if(!c)return;
+ const {id,kind,typing}=rowMenuFor,c=find(id);closeRowMenu(false);if(!c)return;
+ if(typing){setSpk(b.dataset.v,c);return;}
  if(active!==id)select(id);
  if(kind==='ch')moveLine(c,b.dataset.v);else setSpk(b.dataset.v);
  renderedRows.get(id)?.row.querySelector('[data-a='+kind+']')?.focus({preventScroll:true});});
@@ -688,7 +692,7 @@ rowMenu.addEventListener('keydown',e=>{
  if(e.key==='ArrowDown'||e.key==='ArrowUp'||e.key==='Home'||e.key==='End'){e.preventDefault();e.stopPropagation();
   const all=[...rowMenu.querySelectorAll('button')],i=all.indexOf(document.activeElement);
   const next=e.key==='Home'?0:e.key==='End'?all.length-1:(i+(e.key==='ArrowDown'?1:-1)+all.length)%all.length;all[next]?.focus();}});
-document.addEventListener('pointerdown',e=>{if(!rowMenu.hidden&&!rowMenu.contains(e.target)&&!e.target.closest?.('[data-a=spk],[data-a=ch]'))closeRowMenu(false);},true);
+document.addEventListener('pointerdown',e=>{if(!rowMenu.hidden&&!rowMenu.contains(e.target)&&!e.target.closest?.('[data-a=spk],[data-a=ch],#edcSpeaker'))closeRowMenu(false);},true);
 list.addEventListener('scroll',()=>closeRowMenu(false),{passive:true});
 function acceptSug(c){const g=sugOf(c);if(!g){flash(()=>tr('noSuggestion'));return}snapCue(c);c.spk=g.spk;touched(c);save();updRow(c);drawStrip()}
 list.addEventListener('input',e=>{
@@ -853,7 +857,9 @@ function act(a){finishCompose();flushTyping();const c=find(active);if(!c&&a!=='a
  if(a==='del'){arr.splice(i,1);updateReadbacks(new Set([c.id]));active=null;render()}
  if(a==='add'){const t=au.currentTime||0;const n={id:uid++,start:t,end:t+2,spk:'',text:'',orig:'',origNo:null,st:0,ovl:false};arr.push(n);sortCues(ch);render();select(n.id,true);const ta=list.querySelector('.er[data-id="'+n.id+'"] .tx');if(ta)ta.focus()}
  save()}
-$('edtool').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.mark){const c=find(active);if(c)(b.dataset.mark==='unclear'?toggleUnclear:confirmCue)(c);return}act(b.dataset.a)});
+$('edtool').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.mark){const c=find(active);if(c)(b.dataset.mark==='unclear'?toggleUnclear:doneWith)(c);return}act(b.dataset.a)});
+// Undo leaves the cursor where it was, in a line or in the typing box.
+$('edundo').addEventListener('mousedown',e=>e.preventDefault());
 $('edadd').onclick=()=>act('add');$('edundo').onclick=undo;$('edpp').onclick=togglePlay;
 // Direct entry is already a real, channel-bound cue while typing. There is no
 // separate unsaved draft that could be omitted by save/export or a channel jump.
@@ -946,7 +952,8 @@ function renderComposer(){const c=composeCue(),ch=c?composeEntry.ch:lineChannel(
  $('edcReadback').disabled=!(target?.text||'').trim();
  for(const [id,on] of [['edcOverlap',!!target?.ovl],['edcUnclear',!!target&&HEARD.mark(target)==='unclear']]){const b=$(id);b.disabled=!target;b.classList.toggle('on',on);b.setAttribute?.('aria-pressed',String(on));}
  const box=$('edcomposer');box.dataset.channel=ch;box.dataset.start=String(start);box.dataset.end=end==null?'':String(end);
- $('edcomposeTime').textContent=(heardOn().length>1?'':ch+' · ')+fmtLT(start)+(end==null?'':' → '+fmtLT(end))+(c&&c.spk?' · '+c.spk:'');
+ $('edcomposeTime').textContent=(heardOn().length>1?'':ch+' · ')+fmtLT(start)+(end==null?'':' → '+fmtLT(end));
+ const speaker=$('edcSpeaker');speaker.disabled=!target;speaker.textContent=c?.spk||ui('ui.speaker');speaker.classList.toggle('on',!!c?.spk);
  $('edcomposeTime').title=tr(c?'composeRange':'composeAnchor')+fmtDate(start,OFS())+(end==null?'':' ～ '+fmtDate(end,OFS()));
  $('edcomposeAdd').disabled=!compose.value.trim()||composeIME;}
 function dropDraft(){const entry=composeEntry;if(!entry)return;composeEntry=null;nudgeAt=null;
@@ -1007,7 +1014,7 @@ function inputCompose(){let c=composeCue();
 compose.addEventListener('input',inputCompose);
 compose.addEventListener('compositionstart',()=>{flushTyping();composeIME=true;composeBlurred=false;renderComposer();});
 compose.addEventListener('compositionend',()=>{composeIME=false;inputCompose();if(composeBlurred)finishCompose(!cuePointer?.cueId);});
-compose.addEventListener('blur',()=>{if(composeIME){composeBlurred=true;return;}finishCompose(!cuePointer?.cueId);});
+compose.addEventListener('blur',()=>{if(rowMenuFor?.typing)return;if(composeIME){composeBlurred=true;return;}finishCompose(!cuePointer?.cueId);});
 compose.addEventListener('keydown',e=>{if(composeIME||e.isComposing||e.keyCode===229)return;
  if(e.key===' '&&!compose.value&&!e.altKey&&!e.ctrlKey&&!e.metaKey){e.preventDefault();e.stopPropagation();if(!e.repeat)togglePlay();return;}
  if(e.key==='Enter'&&!e.shiftKey&&!e.altKey){e.preventDefault();e.stopPropagation();finishCompose();}});
@@ -1028,6 +1035,8 @@ function toggleOverlap(c=composerTarget()){if(!c||composeIME)return;
 for(const [id,run] of [['edcReadback',composeReadback],['edcOverlap',()=>toggleOverlap()],['edcUnclear',()=>{const c=composerTarget();if(c)toggleUnclear(c);}]]){
  $(id).addEventListener('mousedown',e=>e.preventDefault());$(id).onclick=()=>{if(!composeIME){run();compose.focus({preventScroll:true});}};}
 $('edcomposeCh').addEventListener('mousedown',e=>e.preventDefault());
+$('edcSpeaker').addEventListener('mousedown',e=>e.preventDefault());
+$('edcSpeaker').onclick=()=>{const c=composerTarget();if(c&&!composeIME)openRowMenu('spk',c,$('edcSpeaker'),true);};
 $('edcomposeCh').addEventListener('click',e=>{const b=e.target.closest('[data-ch]');if(b){lineTo(b.dataset.ch);compose.focus({preventScroll:true});}});
 // What is heard is typed: playing puts the cursor in the typing box, unless a text field is in use.
 const inText=n=>!!n&&(n.isContentEditable||n.tagName==='TEXTAREA'||n.tagName==='INPUT'&&!/^(range|checkbox|radio|button)$/.test(n.type||''));
@@ -1036,7 +1045,14 @@ function readyToType(){if(typeof matchMedia==='function'&&matchMedia('(pointer: 
 au.addEventListener('play',()=>{if(composeEntry)composeEntry.resumed=true;readyToType();});
 for(const id of ['ts','te'])$(id).addEventListener('change',e=>{const c=find(active);if(!c)return;const v=parseT(e.target.value);if(v==null||!Number.isFinite(v)||(id==='ts'?v>=c.end:v<=c.start)){flash(()=>tr('invalidRange'));updTool();return}
  snap();if(id==='ts')c.start=v;else c.end=v;touched(c);sortCues();save();render()});
-function nextRow(d){const vis=[...list.querySelectorAll('.er')];if(!vis.length)return;let i=vis.findIndex(r=>+r.dataset.id===active);i=Math.max(0,Math.min(vis.length-1,(i<0?0:i+d)));const id=+vis[i].dataset.id;select(id,true);const c=find(id);au.currentTime=Math.max(0,c.start-0.15)}
+// Enter in a line, or its Confirm button: the line is right. An imported one leads on to the next to confirm;
+// otherwise, and with none left, back to typing.
+function doneWith(c){
+ const imported=HEARD.draft({...c,st:0});
+ flushTyping();confirmCue(c);if(c.timing_review)return;
+ if(!imported||$('nextReview').hidden){compose.focus({preventScroll:true});return;}
+ nextReview.onclick();
+}
 // Navigate a sorted view without reordering the case or committing an IME draft.
 // An explicit selection takes priority over the playhead, including simultaneous cues.
 const nextReview=$('nextReview');
@@ -1339,10 +1355,6 @@ $('edflt').onchange=render;$('edq').oninput=()=>render(false,true);$('edq').onbl
 // 「清除篩選」 shows every line again; focus goes back to the menu that holds the filters.
 $('edClearFilter').onclick=()=>{$('edflt').value='all';$('edq').value='';render(true);$('viewOptions')?.querySelector?.('summary')?.focus();};
 $('edrate').onchange=e=>{au.playbackRate=+e.target.value};
-// Alt+, and Alt+. step through the speed menu, so speed changes without leaving the keyboard.
-function stepRate(d){const r=$('edrate'),n=r.options?.length||0,i=Math.max(0,Math.min(n-1,r.selectedIndex+d));
- if(n&&i!==r.selectedIndex){r.selectedIndex=i;r.value=r.options[i].value;r.onchange({target:r});}
- flash(()=>tr('playbackRate',{rate:r.options?.[r.selectedIndex]?.textContent||r.value+'×'}));}
 au.addEventListener('loadedmetadata',()=>{au.playbackRate=+$('edrate').value});
 sel.addEventListener('change',()=>{finishCompose();flushTyping();hearing();active=null;composerSelected=false;playUntil=null;render()});
 // Another channel is heard as well, or no longer: its lines join the list or leave it.
@@ -1375,12 +1387,10 @@ function finishComposeOnSeek(e){if(e&&(e.reason==='buffer'||e.reason==='channel'
   return;}
  nudgeAt=null;finishCompose();listenAnew();}
 function nudge(seconds){const t=Math.max(0,Math.min(ctx.dur||Infinity,(au.currentTime||0)+seconds));nudgeAt=t;au.currentTime=t;}
-// From the typing box, Alt+1–9 and Alt+↑ act on the sentence being typed or,
-// with nothing typed, the one just recorded on a channel heard now.
+// The buttons above the typing box act on the line being typed or, with nothing typed, on the one just recorded
+// on a channel heard now.
 function composerTarget(){const c=composeCue();if(c)return c;
  return lastComposed&&heardOn().includes(lastComposed.ch)?find(lastComposed.id)||null:null;}
-function toLastComposed(){if(composeEntry)finishCompose();const c=composerTarget();if(!c)return;
- select(c.id,true);renderedRows.get(c.id)?.row.querySelector('.tx')?.focus({preventScroll:true});}
 au.addEventListener('seeking',finishComposeOnSeek);
 au.addEventListener('seeked',e=>{finishComposeOnSeek(e);playbackRows();if(!(e&&(e.reason==='buffer'||e.repeat)))followTo(au.currentTime||0);drawStrip();drawWave();renderComposer()});window.addEventListener('resize',()=>{drawStrip();drawWave();});
 document.addEventListener('keydown',e=>{
@@ -1390,43 +1400,15 @@ document.addEventListener('keydown',e=>{
  if((e.ctrlKey||e.metaKey)&&!e.altKey&&!e.shiftKey&&(e.code==='KeyS'||e.key==='s'||e.key==='S')){e.preventDefault();if(!e.repeat)$('saveP')?.click();return}
  if(e.target&&typeof e.target.closest==='function'&&e.target.closest('#srtImportPanel, #projectImportPanel'))return;
  if(e.key==='Escape'){if(document.querySelector?.('dialog[open]')?.open===true)return;e.preventDefault();if(!rowMenu.hidden)closeRowMenu(true);else if(!closeOpenPanels())togglePlay();return}
- if(e.ctrlKey&&e.code==='Space'){e.preventDefault();togglePlay();return}
  if(e.key===' '&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.shiftKey&&!onControl(e.target)){e.preventDefault();if(!e.repeat)togglePlay();return}
- // Physical shortcut keys stay stable across keyboard layouts. The fallback
- // keeps older browsers and synthetic/accessibility key events working.
- const shortcut=/^Key[A-Z]$/.test(e.code||'')?e.code.slice(3).toLowerCase():e.key.toLowerCase();
- // While typing, only playback keys act: pause, listen again, and the jump back here.
- const rateKey=e.code==='Comma'||e.key===','?-1:e.code==='Period'||e.key==='.'?1:0;
- const digit=/^Digit[1-9]$/.test(e.code||'')?e.code.slice(5):e.key;
- if(e.target===compose&&!(e.altKey&&(shortcut==='p'||shortcut==='n'||shortcut==='u'||shortcut==='r'||shortcut==='c'||shortcut==='h'||(shortcut==='z'&&!compose.value)||rateKey||e.key==='ArrowLeft'||e.key==='ArrowRight'||e.key==='ArrowUp'||e.key==='PageUp'||e.key==='PageDown'||/^[1-9]$/.test(digit))))return;
- if(e.ctrlKey&&e.key==='Enter'){e.preventDefault();const c=find(active);if(c)playCue(c);return}
- if(!e.altKey){
-  // Letters typed with no field in use are the transcript, not lost.
-  if(e.key?.length===1&&e.key!==' '&&!e.ctrlKey&&!e.metaKey&&typeof e.target?.closest==='function'&&!e.target.closest('input,textarea,select,dialog,[contenteditable],[role=menu],.leaflet-container'))compose.focus({preventScroll:true});
-  return;}
- if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();nudge(e.key==='ArrowLeft'?-3:3)}
- // The previous or next event: a jump like a click on the timeline, so a line being typed is recorded first.
- else if(e.key==='PageUp'||e.key==='PageDown'){e.preventDefault();const t=ctx.eventStep?.(au.currentTime||0,e.key==='PageUp'?-1:1);if(t!=null)au.currentTime=t}
- else if(shortcut==='n'){e.preventDefault();compose.focus()}
- else if(shortcut==='u'){e.preventDefault();ctx.toggleMute?.()}
- else if(shortcut==='j'||shortcut==='k'){e.preventDefault();ctx.stepChannel?.(shortcut==='j'?-1:1)}
- else if(rateKey){e.preventDefault();stepRate(rateKey)}
- else if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();if(e.target===compose)toLastComposed();else nextRow(e.key==='ArrowUp'?-1:1)}
- else if(/^[1-9]$/.test(digit)){e.preventDefault();const s=spks[+digit-1];if(s!=null)setSpk(s,e.target===compose?composerTarget():find(active))}
- else if(e.key==='Enter'){e.preventDefault();const c=find(active);if(c){confirmCue(c);if(!c.timing_review){if($('nextReview').hidden)nextRow(1);else nextReview.onclick()}}}
- else if(shortcut==='x'){e.preventDefault();act('split')}
- else if(shortcut==='c'){e.preventDefault();if(e.target===compose)toggleOverlap();else act('dup')}
- else if(shortcut==='h'){e.preventDefault();const c=e.target===compose?composerTarget():find(active);if(c)toggleUnclear(c)}
- else if(shortcut==='a'){e.preventDefault();const c=find(active);if(c)acceptSug(c)}
- else if(shortcut==='z'){e.preventDefault();undo()}
- else if(shortcut==='m'){e.preventDefault();act('extract')}
- else if(shortcut==='w'){e.preventDefault();act('wsplit')}
- else if(e.code==='BracketLeft'||e.key==='['){e.preventDefault();act('setS')}
- else if(e.code==='BracketRight'||e.key===']'){e.preventDefault();act('setE')}
- else if(shortcut==='p'){e.preventDefault();togglePlay()}
- else if(shortcut==='r'){e.preventDefault();if(e.target===compose)composeReadback();else act('rep')}
- else if(e.key==='Delete'){e.preventDefault();act('del')}
- else if(shortcut==='s'){e.preventDefault();act(e.shiftKey?'clipE':'clip')}});
+ // Ctrl+Z in a text field is the browser's own undo, except in the empty typing box.
+ if((e.ctrlKey||e.metaKey)&&!e.altKey&&!e.shiftKey&&(e.code==='KeyZ'||e.key==='z'||e.key==='Z')&&(e.target===compose?!compose.value:!inText(e.target))){e.preventDefault();undo();return}
+ if(e.altKey&&!e.ctrlKey&&!e.metaKey&&(e.key==='ArrowLeft'||e.key==='ArrowRight')){e.preventDefault();nudge(e.key==='ArrowLeft'?-3:3);return}
+ if(e.altKey||e.ctrlKey||e.metaKey||e.target===compose)return;
+ if(e.key==='Enter'&&!e.shiftKey&&e.target?.classList?.contains?.('tx')){e.preventDefault();const c=find(+e.target.closest('.er').dataset.id);if(c)doneWith(c);return}
+ // Letters typed with no field in use are the transcript, not lost.
+ if(e.key?.length===1&&e.key!==' '&&typeof e.target?.closest==='function'&&!e.target.closest('input,textarea,select,dialog,[contenteditable],[role=menu],.leaflet-container'))compose.focus({preventScroll:true});
+});
 function dlBlob(name,blob){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000)}
 const dl=(name,text,type)=>dlBlob(name,new Blob(['﻿'+text],{type}));
 function srtText(){return ReviewState.clipCues(linesOn(sel.value),ctx.dur||Infinity).map((c,i)=>(i+1)+'\n'+srtT(c.start)+' --> '+srtT(c.end)+'\n'+(c.spk?c.spk+'：':'')+(c.text||'')+(c.timing_review?'〔'+ui('review.timingPending')+'〕':'')+(HEARD.mark(c)==='unclear'?'〔'+ui('review.unclear')+'〕':'')+'\n').join('\n');}
@@ -1869,7 +1851,7 @@ function refreshLanguage(){
  VDRI18n.apply(list);VDRI18n.apply($('spkbar'));
  const byId=new Map(listed().map(c=>[c.id,c]));
  for(const row of list.children){const c=byId.get(+row.dataset?.id);if(!c)continue;
-  const play=row.querySelector('.etime');if(play)play.title=ui('action.playCue')+'（Ctrl+Enter）';
+  const play=row.querySelector('.etime');if(play)play.title=ui('action.playCue');
   const on=row.querySelector('.ech'),ch=on&&chOf(c.id);if(on){on.title=chName(ch);on.setAttribute('aria-label',tr('lineChannel',{channel:ch}));}
   const suggestion=row.querySelector('.esug'),g=sugOf(c);
   if(suggestion&&g){suggestion.textContent=tr('suggestion',{speaker:g.spk,score:(+g.score).toFixed(2)});
