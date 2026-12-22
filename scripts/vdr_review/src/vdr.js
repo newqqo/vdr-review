@@ -929,6 +929,45 @@ function coreError(key, params = {}) {
   const navMode = (mode) => !mode || /^[ADEFMPRS]+$/.test(mode);
   const NAV_TYPES = new Set(['GGA','GNS','RMC','VTG','HDT','THS','VBW','VHW','ZDA']);
 
+  // 同一種數值常有兩台設備在送（衛星定位與計程儀的對地航速、電羅經與衛星羅經的艏向、兩台衛星定位的船位），讀數差一點，
+  // 混在一起會每秒來回跳。所以每種數值只用一台：先看設備種類（發送端代碼），同類再依輸入埠順序；
+  // 用的那台超過 NAV_HOLD 沒有資料才換下一台，恢復後換回來。只看當時已收到的句子，不往後看。
+  const NAV_HOLD = 6000;
+  const satellite = (talker) => /^(?:G[ABILNPQ]|BD)$/.test(talker), speedLog = (talker) => /^V[DMW]$/.test(talker);
+  const overGround = (talker) => satellite(talker) ? 0 : speedLog(talker) ? 2 : 1;
+  const NAV_PREFER = { position: overGround, sog: overGround, cog: overGround, stw: (talker) => speedLog(talker) ? 0 : 1,
+    // 電羅經（HE、HN）；衛星羅經、計程儀、自動操舵儀（AG、AP）與磁羅經（HC）轉送的在最後。
+    hdg: (talker) => /^H[EN]$/.test(talker) ? 0 : satellite(talker) || speedLog(talker) || /^(?:A[GP]|HC)$/.test(talker) ? 2 : 1 };
+  /**
+   * Which reports to use when several devices send the same quantity: their places in `ts`, in time order. Null means all, already in order.
+   * @param {number[]} ts @param {number[]} from the device of each report, as a place in `devices`
+   * @param {{ port: any, talker: string }[]} devices @param {(talker: string) => number} prefer
+   * @returns {{ kept: number[] | null, first: number }}
+   */
+  function oneDevice(ts, from, devices, prefer) {
+    const sorted = !ts.some((x, i) => i && x < ts[i - 1]), alone = from.every(id => id === from[0]);
+    if (sorted && alone) return { kept: null, first: from[0] };
+    const order = ts.map((_, i) => i);
+    if (!sorted) order.sort((a, b) => ts[a] - ts[b] || a - b);
+    if (alone) return { kept: order, first: from[0] };
+    const times = new Map();
+    for (const i of order) { const list = times.get(from[i]); if (list) list.push(ts[i]); else times.set(from[i], [ts[i]]); }
+    // 平常就隔 NAV_HOLD 以上才送一次的設備排在後面，否則每次都要等它逾時，數值又會來回換。
+    const slow = (list) => { const gaps = Float64Array.from({ length: list.length - 1 }, (_, i) => list[i + 1] - list[i]).sort(); return !gaps.length || gaps[Math.floor(gaps.length * .75)] > NAV_HOLD; };
+    const ranked = [...times].map(([id, list]) => ({ id, slow: Number(slow(list)), kind: prefer(devices[id].talker) }))
+      .sort((a, b) => a.slow - b.slow || a.kind - b.kind || byPort(devices[a.id].port, devices[b.id].port) || a.id - b.id);
+    // 錄音開頭幾秒內就會收到的設備，不先用別台墊檔，免得第一秒就換一次。
+    const place = new Map(ranked.map((x, i) => [x.id, i])), start = ts[order[0]];
+    const last = Float64Array.from(ranked, x => times.get(x.id)[0] - start <= NAV_HOLD ? start : -Infinity);
+    const kept = order.filter(i => {
+      const own = place.get(from[i]);
+      last[own] = ts[i];
+      for (let k = 0; k < own; k++) if (ts[i] - last[k] <= NAV_HOLD) return false;
+      return true;
+    });
+    return { kept, first: ranked[0].id };
+  }
+
   // 逐秒航行資料：{utc（秒）, lat, lon, sog, cog, hdg, stw}；同秒多筆取最後一筆（畫圖與航跡用）。
   // points：艏向、對地航向、對地與對水速度的每一筆原值與收到時間（依時間排序），給「播放位置當下」的數字用（見 navAt）。
   // Standalone parsers are synchronous. The page can instead advance the
@@ -952,26 +991,30 @@ function coreError(key, params = {}) {
   function navSeries(records, pause, checks) { return collectSeries(navSteps(records, checks), pause); }
   function* navSteps(records, checks) {
     const by = new Map();
-    const zda = [], fixes = [];
-    const raw = { hdg: [[], [], []], cog: [[], [], []], sog: [[], [], []], stw: [[], [], []] };
+    const zda = [], devices = [];
+    // 每一筆的時間、數值、原句與設備。
+    const raw = { position: [[], [], [], []], hdg: [[], [], [], []], cog: [[], [], [], []], sog: [[], [], [], []], stw: [[], [], [], []] };
     const get = (t) => { const k = Math.floor(t / 1000); let o = by.get(k); if (!o) { o = { utc: k }; by.set(k, o); } return o; };
     let count = 0;
     for (const r of records) {
       if (++count % 2048 === 0) yield;
       if (!Number.isFinite(r.t) || typeof r.s !== 'string' || r.s[0] !== '$' || !NAV_TYPES.has(r.s.slice(3, 6)) || !recordChecksum(r.s, checks, count)) continue;
       const f = fields(r.s), type = f[0].slice(3);
-      const o = () => get(r.t);
+      const push = (key, value) => {
+        // 一台多系統接收機會用 GN、GP、GL 等代碼送不同句子，同一個埠上的算同一台。
+        const talker = satellite(f[0].slice(1, 3)) ? 'GN' : f[0].slice(1, 3);
+        let id = devices.findIndex(d => d.port === r.port && d.talker === talker);
+        if (id < 0) id = devices.push({ port: r.port, talker }) - 1;
+        const list = raw[key];
+        list[0].push(r.t); list[1].push(value); list[2].push(r); list[3].push(id);
+      };
       const assign = (key, value, min, max, exclusive = false) => {
         const n = finiteField(value, min, max, exclusive);
-        if (n == null) return;
-        o()[key] = n;
-        raw[key][0].push(r.t); raw[key][1].push(n); raw[key][2].push(r);
+        if (n != null) push(key, n);
       };
       const fix = (i) => {
         const lat = nmeaLatLon(f[i], f[i + 1], 'S'), lon = nmeaLatLon(f[i + 2], f[i + 3], 'W');
-        if (lat == null || lon == null) return;
-        Object.assign(o(), { lat, lon });
-        fixes.push({ t: r.t, lat, lon, port: r.port, tag: f[0].slice(1) });
+        if (lat != null && lon != null) push('position', { t: r.t, lat, lon, port: r.port, tag: f[0].slice(1) });
       };
       if (type === 'GGA' && /^[1-8]$/.test(f[6] || '')) fix(2);
       else if (type === 'GNS' && f[6] && navMode(f[6])) fix(2);
@@ -988,15 +1031,27 @@ function coreError(key, params = {}) {
         if (z != null) zda.push((r.t - z) / 1000);
       }
     }
-    const series = [...by.values()].sort((a, b) => a.utc - b.utc), points = {};
-    for (const [key, [ts, vs, reports]] of Object.entries(raw)) {
+    const points = {};
+    let fixes = [], otherHeadings = [];
+    for (const [key, [ts, vs, reports, from]] of Object.entries(raw)) {
       yield;
-      if (ts.some((x, i) => i && x < ts[i - 1])) {
-        const order = ts.map((_, i) => i).sort((a, b) => ts[a] - ts[b] || a - b);
-        points[key] = { t: Float64Array.from(order, i => ts[i]), v: Float64Array.from(order, i => vs[i]), reports: order.map(i => reports[i]) };
-      } else points[key] = { t: new Float64Array(ts), v: new Float64Array(vs), reports };
+      const { kept, first } = oneDevice(ts, from, devices, NAV_PREFER[key]), used = kept && kept.length < ts.length ? new Uint8Array(ts.length) : null;
+      if (used) for (const i of kept) used[i] = 1;
+      // 同秒多筆取輸入順序的最後一筆。
+      for (let i = 0; i < ts.length; i++) {
+        if (used && !used[i]) continue;
+        const o = get(ts[i]);
+        if (key === 'position') { o.lat = vs[i].lat; o.lon = vs[i].lon; } else o[key] = vs[i];
+      }
+      if (key === 'position') { fixes = kept ? kept.map(i => vs[i]) : vs; continue; }
+      points[key] = kept ? { t: Float64Array.from(kept, i => ts[i]), v: Float64Array.from(kept, i => vs[i]), reports: kept.map(i => reports[i]) }
+        : { t: new Float64Array(ts), v: new Float64Array(vs), reports };
+      // 沒被採用的艏向另外列在「操船」，兩台羅經的差別看得到。
+      if (key === 'hdg' && used) otherHeadings = ts.map((t, i) => ({ t, port: reports[i].port, talker: reports[i].s.slice(1, 3), type: reports[i].s.slice(3, 6), ref: 'T', heading: vs[i] }))
+        .filter((_, i) => from[i] !== first).sort((a, b) => a.t - b.t);
     }
-    return { series, zdaOffsets: zda, points, fixes: fixes.sort((a, b) => a.t - b.t) };
+    const series = [...by.values()].sort((a, b) => a.utc - b.utc);
+    return { series, zdaOffsets: zda, points, fixes, otherHeadings };
   }
 
   // Evidence queries only use reports already received at the requested instant.
@@ -1413,6 +1468,7 @@ function coreError(key, params = {}) {
   // Numeric ports are common. Map keeps them distinct from string keys.
   const groupKey = port => typeof port === 'number' ? port : port == null ? '' : typeof port + ':' + port;
   const portOrder = (p) => p == null ? ['~', 0] : typeof p === 'number' ? ['', p] : [String(p).replace(/\d+$/, ''), +(/\d+$/.exec(String(p)) || [0])[0]];
+  const byPort = (a, b) => { const x = portOrder(a), y = portOrder(b); return x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : x[1] - y[1]; };
   // 原始句子：依來源分組、依收到時間排序（同時間保留原順序），播放時查「當下或之前最近的一句」。只留時間與原文，不解讀。
   function sourceIndex(records, pause) { return collectSeries(sourceSteps(records), pause); }
   function* sourceSteps(records) {
@@ -1435,8 +1491,7 @@ function coreError(key, params = {}) {
       g.t = order.map(i => g.t[i]); g.s = order.map(i => g.s[i]);
       delete g.unsorted;
     }
-    return [...by.values()]
-      .sort((a, b) => { const x = portOrder(a.port), y = portOrder(b.port); return x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : x[1] - y[1]; });
+    return [...by.values()].sort((a, b) => byPort(a.port, b.port));
   }
   // JRC 設備自己送出的 $PJRCL,VR,1 句（實例中一個埠上的設備約每 5 分鐘一句）：機型與兩個程式版本。最後一欄是序號，不取、不顯示。
   function jrcVersionSentences(records) {
@@ -1562,7 +1617,7 @@ function coreError(key, params = {}) {
       uses: [...new Set([...[...o.types.keys()].flatMap(sentenceUses), ...(o.distance_logs ? ['distance'] : []), ...(o.layout_steering ? ['steering'] : []), ...(o.engine_uses || [])])],
       datum: o.datum ? { local: [...o.datum.local], reference: [...o.datum.reference], offset: o.datum.offset,
         wgs84: [...o.datum.local].every(x => x === 'W84') && [...o.datum.reference].every(x => x === 'W84' || x === '') && !o.datum.offset } : null }))
-      .sort((a, b) => { const x = portOrder(a.port), y = portOrder(b.port); return x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : x[1] - y[1]; });
+      .sort((a, b) => byPort(a.port, b.port));
   }
 
   // Count complete groups by the six-bit type before applying any field
