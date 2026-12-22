@@ -37,6 +37,41 @@ const cases = {
     return { north: round(T.ahead({ lat: 60, lon: 10, sog: 12, cog: 90 }, 300000), 6), over: round(T.ahead({ lat: 0, lon: 179.999, sog: 60, cog: 90 }, 60000), 6),
       unknown: T.ahead({ lat: 1, lon: 2, sog: null, cog: 90 }, 60000) };
   },
+  closest() {
+    const lat = 24, east = nm => nm / 60 / Math.cos(lat * Math.PI / 180), north = nm => nm / 60, min = 60000;
+    // Own ship: 12 kn north, a position every second for 20 minutes.
+    const own = [];
+    for (let s = 0; s <= 1200; s++) own.push([s * 1000, lat + north(12 * s / 3600), 121]);
+    const run = (track, { speed = () => 12, from = 0, to = 20 * min, mine = own } = {}) => { const r = T.closest(mine, speed, from, to)(track); return r && { ...round({ t: r.t, range: r.range, bearing: r.bearing }), row: r.row[0] }; };
+    // Another ship 2 NM ahead and 0.4 NM to the right, 8 kn south: abeam after 6 minutes. Reports every 10 s, 3 s off the full minute.
+    const meet = (dt, first = 3) => { const out = []; for (let s = first; s <= 1200; s += dt) out.push([s * 1000, lat + north(2 - 8 * s / 3600), 121 + east(0.4), 8, 180]); return out; };
+    const wrong = meet(10); wrong.splice(20, 0, [198 * 1000 + 500, lat + north(0.6), 121, 8, 180]);
+    const berth = [[0, lat, 121 + east(0.05), 0, null], [180000, lat, 121 + east(0.05), 0, null], [360000, lat, 121 + east(0.05), 0, null]], still = own.map(([t]) => [t, lat, 121]);
+    return {
+      meet: run(meet(10)),
+      // Heard only once every two minutes: nothing between is assumed, the closest report counts.
+      seldom: run(meet(120)),
+      // A window that ends before they meet.
+      early: run(meet(10), { to: 4 * min }), late: run(meet(10), { from: 8 * min }),
+      wrong: run(wrong),
+      // A ship on the next berth: not while both are stopped, but as soon as the own ship moves.
+      berthed: run(berth, { mine: still, speed: () => 0 }), leaving: run(berth, { mine: still, speed: t => t >= 200000 ? 1 : 0 }), unknown: run(berth, { mine: still, speed: () => null }),
+      nothing: [run([]), run(meet(10), { mine: [] }), run([[99 * min, lat, 121, 5, 0]])],
+      line: run([[0, 0, -179.99, 5, 0], [30000, 0, -179.99, 5, 0]], { mine: [[0, 0, 179.99], [30000, 0, 179.99]] }),
+    };
+  },
+  hulls() {
+    // The own ship, 200 m by 30 m with the antenna 20 m from the stern, makes 12 kn north past a ship at a berth, bow towards it, 0.1 NM to the east.
+    const lat = 24, east = nm => nm / 60 / Math.cos(lat * Math.PI / 180), north = nm => nm / 60, own = [], mine = { A: 180, B: 20, C: 15, D: 15 }, size = { A: 100, B: 50, C: 10, D: 10 };
+    for (let s = 0; s <= 1200; s++) own.push([s * 1000, lat + north(12 * s / 3600), 121]);
+    const berth = (heading, x = 0.1) => [0, 180, 360, 540].map(s => [s * 1000, lat + north(1), 121 + east(x), 0, null, heading]);
+    const run = (track, theirs = size, hull = { size: mine, heading: () => 0 }) => { const r = T.closest(own, () => 12, 0, 1200000, hull)(track, theirs); return { t: r.t, hull: r.hull == null ? null : +r.hull.toFixed(1), metres: Math.round(r.range * 1852) }; };
+    return { bow: run(berth(270)), away: run(berth(90)), noHeading: run(berth(null)), noSize: run(berth(270), null), noOwn: run(berth(270), size, null), silent: run(berth(270), size, { size: mine, heading: () => null }),
+      far: run(berth(270, 1.2)), through: run(berth(270, 0.05)),
+      // Without a heading the course serves, but only for a ship that is moving.
+      course: run([[290000, lat + north(1), 121 + east(0.1), 0.6, 270, null], [310000, lat + north(1), 121 + east(0.1), 0.6, 270, null]]),
+      order: T.sorted([['1', 30, 0.2], ['2', null, 0.01], ['3', null, 0.5], ['4', 0, 0.3]].map(([mmsi, hull, range]) => ({ mmsi, hull, range })), 'hull', false).map(r => r.mmsi).join('') };
+  },
   order() {
     const rows = [['1', 3, 0.4, 5, 'B'], ['2', 1, 2, -4, ''], ['3', 2, null, null, 'A'], ['4', 0.5, 0.1, -1, 'C']].map(([mmsi, range, cpa, tcpa, name]) => ({ mmsi, range, cpa, tcpa, name }));
     const order = (key, down = false) => T.sorted(rows, key, down).map(r => r.mmsi).join('');

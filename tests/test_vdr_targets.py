@@ -32,6 +32,36 @@ def test_closest_approach_of_known_situations():
     assert (r["dateLine"]["range"], r["dateLine"]["bearing"]) == (0.6, 90)
 
 
+def test_the_closest_moment_of_a_whole_period():
+    r = case("closest")
+    # Closing at 20 kn from 2 NM: abeam to starboard after 6 minutes, between two reports.
+    assert abs(r["meet"]["t"] - 360000) < 2 and (r["meet"]["range"], r["meet"]["bearing"], r["meet"]["row"]) == (0.4, 90, 353000)
+    # Heard every two minutes only: the nearest report, at 6:03, with the distance at that moment.
+    assert r["seldom"]["t"] == 363000 and abs(r["seldom"]["range"] - 0.4003) < 0.0011
+    assert r["early"]["t"] == 240000 and r["early"]["range"] > 0.7
+    assert r["late"]["t"] == 480000 and 90 < r["late"]["bearing"] < 180
+    assert r["wrong"] == r["meet"], "a position that jumps away and back is not a close pass"
+    assert r["berthed"] is None and (r["leaving"]["t"], r["leaving"]["range"]) == (199000, 0.05)
+    assert r["unknown"]["range"] == 0.05, "an unknown speed is not taken for a stopped ship"
+    assert r["nothing"] == [None, None, None]
+    assert (r["line"]["range"], r["line"]["bearing"]) == (1.2, 90)
+
+
+def test_the_hulls_decide_where_sizes_are_known():
+    r = case("hulls")
+    # Antennas 185.2 m apart abeam at 5:00; the other bow reaches 100 m, the own side 15 m. The own bow is there before the antenna.
+    assert abs(r["bow"]["hull"] - 70.2) < 0.3 and 270000 < r["bow"]["t"] < 304000
+    # Stern on, 50 m from its antenna.
+    assert abs(r["away"]["hull"] - 120.2) < 0.3
+    for name in ("noHeading", "noSize", "noOwn", "silent"):
+        assert r[name]["hull"] is None and abs(r[name]["t"] - 300000) < 2 and r[name]["metres"] == 185, name
+    assert r["far"]["hull"] is None, "only vessels that came within a mile"
+    assert r["through"]["hull"] == 0 and r["through"]["t"] < 290000
+    assert abs(r["course"]["hull"] - 70.2) < 0.3
+    # A vessel without a hull distance is placed by the distance between the antennas.
+    assert r["order"] == "4213"
+
+
 def test_positions_move_ahead_at_the_reported_speed_and_course():
     r = case("ahead")
     assert (r["north"]["lat"], r["north"]["lon"]) == (60, 10.033333)   # 1 mile east at 60 degrees north
