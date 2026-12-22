@@ -883,7 +883,9 @@ def check_video(page, t0: int) -> dict:
       video.muted = true; video.src = URL.createObjectURL(new Blob([bytes], { type: 'video/mp4' }));
       await new Promise((done, fail) => { video.onloadeddata = done; video.onerror = () => fail(Error(video.error.message)); });
       const canvas = new OffscreenCanvas(video.videoWidth, video.videoHeight), context = canvas.getContext('2d', { willReadFrequently: true });
-      const frame = async t => { await new Promise(done => { video.onseeked = done; video.currentTime = t; }); context.drawImage(video, 0, 0); return (x, y, w, h) => context.getImageData(x, y, w, h).data; };
+      // "seeked" can come before the picture does: wait for the picture itself, at most two seconds.
+      const frame = async t => { const shown = new Promise(done => { video.requestVideoFrameCallback(done); setTimeout(done, 2000); });
+        await new Promise(done => { video.onseeked = done; video.currentTime = t; }); await shown; context.drawImage(video, 0, 0); return (x, y, w, h) => context.getImageData(x, y, w, h).data; };
       const differ = (a, b) => { let n = 0; for (let i = 0; i < a.length; i += 4) n += Math.abs(a[i] - b[i]) > 60; return n; };
       const first = await frame(0.1), clock = [first(24, 10, 210, 60)], radar = first(24, 90, 700, 600);
       for (const t of [0.6, 3.1]) clock.push((await frame(t))(24, 10, 210, 60));
