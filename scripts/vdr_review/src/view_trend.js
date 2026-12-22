@@ -17,7 +17,7 @@
 
   /**
    * @typedef {[number, number]} Point UTC ms and value
-   * @typedef {{ label: () => string, points: Point[], order: boolean, step: boolean, limit: number, hold: boolean, demand?: boolean }} Series demand: an order to the engine (PRC)
+   * @typedef {{ label: () => string, points: Point[], order: boolean, step: boolean, limit: number, hold: boolean, demand?: boolean, ahead?: boolean }} Series demand: an order to the engine (PRC); ahead: the sign says ahead or astern, not the rotation
    * @typedef {{ key: string, title: () => string, min: number, max: number, sided: boolean, signed: boolean, levels: boolean,
    *   tick: (value: number) => string, text: (value: number) => string, series: Series[] }} Lane
    * @typedef {{ tr: (key: string, params?: object) => string, sourceLabel: (port: any) => string,
@@ -148,8 +148,8 @@
     const joined = sources.length === 1 ? speedOrders : [];
     for (const source of sources) {
       const groups = [...grouped(speeds.filter(x => x.source === source && x.rpm != null), rpmId)].sort(byId);
-      speedLane('rpm' + source, 'conn.row.rpm' + source, [...groups.map(([id, rows]) => line(joined.length && groups.length === 1 && 'ES'.includes(source) ? () => tr('trend.actual') : () => rowLabel('rpm' + id),
-        points(rows, x => x.rpm), rows[0].role === 'order')), ...joined]);
+      speedLane('rpm' + source, 'conn.row.rpm' + source, [...groups.map(([id, rows]) => ({ ...line(joined.length && groups.length === 1 && 'ES'.includes(source) ? () => tr('trend.actual') : () => rowLabel('rpm' + id),
+        points(rows, x => x.rpm), rows[0].role === 'order'), ahead: !!rows[0].ahead })), ...joined]);
     }
     if (!joined.length) speedLane('prcRpm', 'conn.row.prc', speedOrders);
     const pitches = [...grouped(speeds.filter(x => x.pitch != null), rpmId)].map(([id, rows]) => /** @type {[string, Point[]]} */ ([id, points(rows, x => x.pitch)])).filter(([, list]) => varies(list));

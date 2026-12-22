@@ -1174,6 +1174,11 @@ function coreError(key, params = {}) {
   const isBellStep = name => /^(?:BR|RE) /.test(name) && Object.hasOwn(BELL_STEPS, name.slice(3));
   // 有的警報監視系統用 $P?ALR，欄位和標準的 ALR 相同；P 開頭的其他句子是廠商自訂。
   const isAlarm = s => /^\$P.ALR,[^,]*,[^,]*,[AV],[AV],/.test(s);
+  // 設備自己的句子，依實例推定（FORMATS.md 有判斷依據）：
+  // $RYRCS 主機遙控：（像是轉速指令）、主機轉速、軸轉速、操作位置、狀態、狀態；0800＝離合器接進俥，1000＝接倒俥。檢查碼一律寫 00。
+  // $LDXA 舵角指示器：讀檔時已核對總和，只留文字部分；右為正。
+  const REMOTE = /^\$RYRCS, *\d{1,4}, *(\d{1,4}), *(\d{1,4}),\d,([0-9A-F]{4}),[0-9A-F]{4}\*00$/, INDICATOR = /^\$LDXA([+-]\d\d\.\d)$/;
+  const ownReport = s => s.startsWith('$RYRCS,') ? REMOTE.exec(s) : s.startsWith('$LDXA') ? INDICATOR.exec(s) : null;
   const isEngineReport = s => s.startsWith('XDR,', 3) && (s.includes(',T,') || s.startsWith('XDR,T,', 3) || s.includes(',BR ') || s.includes(',RE '));
   function engineReport(f) {
     const out = [];
@@ -1300,15 +1305,30 @@ function coreError(key, params = {}) {
     let scanned = 0, ordered = true;
     for (const r of records) {
       if (++scanned % 4096 === 0) yield;
-      if (Number.isFinite(r.t) && typeof r.s === 'string' && r.s[0] === '$' && (r.s[6] === ',' && CONNING_TYPES.has(r.s.slice(3, 6)) || layout && isSteeringReport(r.s) || isEngineReport(r.s) || bells?.has(r.port) && bellCodes(r.s)) && recordChecksum(r.s, checks, scanned)) {
+      if (Number.isFinite(r.t) && typeof r.s === 'string' && r.s[0] === '$' && (ownReport(r.s) || (r.s[6] === ',' && CONNING_TYPES.has(r.s.slice(3, 6)) || layout && isSteeringReport(r.s) || isEngineReport(r.s) || bells?.has(r.port) && bellCodes(r.s)) && recordChecksum(r.s, checks, scanned))) {
         if (sorted.length && sorted[sorted.length - 1].t > r.t) ordered = false;
         sorted.push(r);
       }
     }
     if (!ordered) sorted.sort((a, b) => a.t - b.t);
     const bellFirst = new Map([...bells || []].map(port => [port, bellOrder(sorted.filter(r => r.port === port).map(r => bellCodes(r.s)).filter(Boolean))]));
+    const shafts = new Map();
     for (const r of sorted) {
       if (++scanned % 2048 === 0) yield;
+      const own = ownReport(r.s);
+      if (own) {
+        const [, value, shaft, states] = own, base = { t: r.t, port: r.port ?? null, talker: r.s.slice(1, 3) };
+        if (!states) { if (Math.abs(+value) <= 90) values.rudder.push({ ...base, stbd: +value, portSide: null, loc: '' }); continue; }
+        values.rpm.push({ ...base, source: 'E', n: 0, rpm: +value, pitch: null });
+        // Here the sign is ahead or astern, not the direction of rotation: the shaft turns the way the clutch was last engaged, also while it runs down after the clutch lets go. Its speed is
+        // measured every few seconds: right after a clutch change the number is still the old one, with the old direction.
+        const seen = shafts.get(base.port) || { rpm: -1, way: 0, next: 0 }, clutch = parseInt(states, 16) & 0x1800;
+        shafts.set(base.port, seen);
+        if (clutch === 0x800) seen.next = 1; else if (clutch === 0x1000) seen.next = -1;
+        if (seen.rpm !== +shaft) { seen.rpm = +shaft; seen.way = seen.next; }
+        if (!seen.rpm || seen.way) values.rpm.push({ ...base, source: 'S', n: 0, rpm: seen.rpm && seen.rpm * seen.way, pitch: null, ahead: true });
+        continue;
+      }
       const f = r.s.replace(/\*[0-9A-Fa-f]{2}$/, '').split(','), tag = f[0].slice(1);
       const steering = layout && tag[0] === 'P' ? steeringReport(r.s, r.port, layout) : null;
       if (steering?.order != null) scaledOrder.push({ t: r.t, port: r.port, talker: '', tag, stbd: steering.order, portSide: null, loc: '' });
@@ -1521,7 +1541,7 @@ function coreError(key, params = {}) {
       if (i === 6) return s.slice(1, 6);
     }
     const m = /^[$!]([A-Z0-9]{1,8})(?=[,*]|$)/.exec(s);
-    return m ? m[1] : null;
+    return m ? m[1] : INDICATOR.test(s) ? 'LDXA' : null;
   }
   const sentenceUses = (type) => type.length !== 5 || type[0] === 'P' && !/^P.ALR$/.test(type) ? [] : USES[type.slice(2)] || [];
   // Numeric ports are common. Map keeps them distinct from string keys.
@@ -1642,6 +1662,7 @@ function coreError(key, params = {}) {
       const valid = known ? known === 1 : checksumOk(r.s);
       if (!valid) o.bad_checksum++;
       if (valid && type.length === 5 && type.endsWith('VLW') && distanceLog(r.s.replace(/\*[0-9A-Fa-f]{2}$/, '').split(','))) o.distance_logs = (o.distance_logs || 0) + 1;
+      if (ownReport(r.s)) (o.engine_uses ||= new Set()).add(type === 'LDXA' ? 'steering' : 'rpm');
       if (valid && isEngineReport(r.s)) {
         const found = engineReport(r.s.replace(/\*[0-9A-Fa-f]{2}$/, '').split(','));
         if (found.length) o.engine_reports = (o.engine_reports || 0) + 1;

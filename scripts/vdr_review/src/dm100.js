@@ -88,6 +88,16 @@ function isDm100Path(path) { return !!stampOf(path); }
 // NMEA：每段「Time : 年-月-日 時:分:秒.毫秒」或「TIME:年-月-日 時:分:秒 UTC」之後的「CH<輸入>:句子」或「COM<輸入>:句子」。
 // 不在任何一段裡的行不讀；以 CH／COM 開頭但看不懂的行略過並計數（「Recv Data!」那一行含二進位資料，不讀）。
 const TIME_RE = /(?:Time : |TIME:)(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})(?:\.(\d{3}))?(?: UTC)?\r?\n/g;
+// 舵角指示器自己的句子：$LDXA、有正負號的角度、逗號、2 個二進位位元組、*、總和（從 $ 之後加到 * 之前，16 位元，高位在前）。
+// 總和相符才收，而且只留文字部分。
+const INDICATOR_RE = /^(?:CH|COM)(\d{1,3}):(\$LDXA[+-]\d\d\.\d),[\s\S]{2}\*([\s\S])([\s\S])$/;
+function indicator(line) {
+  const x = INDICATOR_RE.exec(line);
+  if (!x) return null;
+  let sum = 0;
+  for (let i = line.indexOf('$') + 1; i < line.length - 3; i++) sum += line.charCodeAt(i);
+  return sum === x[3].charCodeAt(0) * 256 + x[4].charCodeAt(0) ? x : null;
+}
 function parseLog(bytes, start, path = '') {
   const text = latin1(bytes), out = [], heads = [];
   let skipped = 0, m;
@@ -98,7 +108,7 @@ function parseLog(bytes, start, path = '') {
     for (const line of seg.split(/\r?\n/)) {
       if (!line.startsWith('CH') && !line.startsWith('COM')) continue;
       // 8 位元字元（例：度數符號）照收；含控制字元的（實例：某輸入的自有句子帶二進位資料）略過。
-      const x = /^(?:CH|COM)(\d{1,3}):([$!][^\x00-\x1f\x7f]{5,})$/.exec(line);
+      const x = /^(?:CH|COM)(\d{1,3}):([$!][^\x00-\x1f\x7f]{5,})$/.exec(line) || indicator(line);
       if (!x || h.t == null) { skipped++; continue; }
       out.push({ t: h.t, port: 'c' + +x[1], s: x[2] });
     }

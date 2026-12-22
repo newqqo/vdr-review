@@ -51,7 +51,9 @@ function create(deps) {
     const xs = [...rudders].map(([port, reports]) => ({ port, v: rudderValue(reports)(ms) })).filter(x => x.v);
     if (!xs.length) return null;
     const reports = xs.map(x => x.v[0]);
-    return [reports.reduce((a, b) => (a.t > b.t ? a : b)), xs.map(({ port, v }) => agedValue(at(v[1], sourceLabel(port)), v[0], ms)).join(' · '), Infinity, reports];
+    // The strip under the player has room for the angles only: its tooltip and the panel name the sources.
+    return [reports.reduce((a, b) => (a.t > b.t ? a : b)), xs.map(({ port, v }) => agedValue(at(v[1], sourceLabel(port)), v[0], ms)).join(' · '), Infinity, reports,
+      xs.map(({ v }) => agedValue(v[1], v[0], ms)).join(' · ')];
   };
   if (rudders.size) conningRow('rudder', rudders.size < 2 ? fromInput('conn.row.rudder', CV.rudder) : () => tr('conn.row.rudder'), rudders.size < 2 ? rudderValue(CV.rudder) : everyRudder);
   if (CV.order?.length) conningRow('order', fromInput('conn.row.order', CV.order), (ms) => { const x = latest(CV.order, ms); return x && [x, at(rudderText(x), coded('loc', x.loc))]; });

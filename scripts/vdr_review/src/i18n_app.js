@@ -359,6 +359,7 @@ const rows=[
  ['now.alerts','作動中警報','Active alerts','発生中のアラート','当前警报'],
  ['now.alertsHint','載入時段前發出、之後沒再送出的不計。括號內：超過 {minutes} 分鐘沒再收到，不一定仍在發生。點一下看「事件」。','Alerts raised before the loaded period and not sent again are not counted. In brackets: not received again for over {minutes} minutes, so perhaps no longer active. Click to open Events.','読み込み範囲より前に発生し、その後送られていないものは数えません。括弧内は {minutes} 分以上再受信がなく、発生中とは限らないもの。クリックでイベント一覧を開きます。','载入时段前发出、之后没再送出的不计。括号内：超过 {minutes} 分钟没再收到，不一定仍在发生。点一下看「事件」。'],
  ['now.alertsStale','（{count} 個超過 {minutes} 分鐘未再收到）',' ({count} not received for over {minutes} min)','（{count} 件は {minutes} 分以上未受信）','（{count} 个超过 {minutes} 分钟未再收到）'],
+ ['now.alertsStaleShort','（{count} 個久未更新）',' ({count} stale)','（{count} 件は更新なし）','（{count} 个久未更新）'],
  ['now.csvHeader','{label}（句子開始時）','{label} at sentence start','{label}（文の開始時）','{label}（句子开始时）'],
  ['seq.group.transcript','逐字稿','Transcript','書き起こし','逐字稿'],
  ['seq.group.cue','聽寫','Transcript','聞き取り','听写'],

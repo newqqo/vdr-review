@@ -61,7 +61,10 @@ const cases = {
   // The sign of RPM is a direction of rotation: the shaft that always turns negative is not astern.
   shafts() {
     const r = find([...every((s, v) => rpm(s, v, 1), [0, 100, 90], [100, 130, 0], [130, 160, -60], [160, 170, 0]), ...every((s, v) => rpm(s, v, 2), [0, 100, -90], [100, 170, 0])]);
-    return { reverse: r.reverse, keys: Object.keys(r) };
+    // Where the clutch says which way is ahead, a ship that mostly went astern was still ahead for the rest.
+    const clutch = [[0, 100, 80, '1000'], [100, 130, 0, '0000'], [130, 160, 60, '0800'], [160, 170, 0, '0000']].flatMap(([a, b, v, state]) =>
+      Array.from({ length: b - a }, (_, i) => ({ t: (a + i) * 1000, port: 'c7', s: `$RYRCS, 300, 300, ${v},2,${state},0001*00` })));
+    return { reverse: r.reverse, keys: Object.keys(r), clutch: find(clutch).reverse };
   },
   // Rudder movements of 10 degrees or more: small corrections and a slow drift do not count, a turn back does.
   helm() {

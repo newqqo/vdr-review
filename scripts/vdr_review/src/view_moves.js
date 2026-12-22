@@ -26,7 +26,7 @@
 
   /**
    * @typedef {[number, number]} Point UTC ms and value
-   * @typedef {{ label: () => string, points: Point[], order: boolean, limit: number, hold: boolean, demand?: boolean }} Series
+   * @typedef {{ label: () => string, points: Point[], order: boolean, limit: number, hold: boolean, demand?: boolean, ahead?: boolean }} Series `ahead`: the sign says ahead or astern
    * @typedef {{ key: string, title: () => string, text: (value: number) => string, series: Series[], sided?: boolean, signed?: boolean, levels?: boolean }} Lane
    * @typedef {{ from: number, to: number, peak: number, already: boolean }} Run
    * @typedef {{ t: number, to: number, peak: number, already: boolean, order: number | null, answer: number | null, alone: boolean,
@@ -144,9 +144,9 @@
       for (const [key, sign] of /** @type {[string, number][]} */ (rudder.signed ? [['plus', 1], ['minus', -1]] : [['stbd', 1], ['port', -1]]))
         out.push({ key, group: 'rudder', hits: together(series.map(s => seen(rudder, s, v => v * sign >= LARGE, v => v * sign >= EASED))) });
     }
-    // The sign of RPM is the direction of rotation, not ahead or astern: reversed is against the way that shaft mostly turned.
+    // The sign of RPM is the direction of rotation, not ahead or astern: reversed is against the way that shaft mostly turned, unless the recording says which way is ahead.
     const engines = lanes.filter(l => l.key.startsWith('rpm') || l.key === 'pitch').flatMap(l => l.series.filter(s => !s.demand && !s.order).map(s => {
-      const way = l.key !== 'pitch' && s.points.reduce((n, [, v]) => n + (Math.abs(v) < REVERSED ? 0 : Math.sign(v)), 0) < 0 ? -1 : 1;
+      const way = l.key !== 'pitch' && !s.ahead && s.points.reduce((n, [, v]) => n + (Math.abs(v) < REVERSED ? 0 : Math.sign(v)), 0) < 0 ? -1 : 1;
       return seen(l, s, v => v * way <= -REVERSED, v => v * way < 0);
     }));
     if (engines.length) out.push({ key: 'reverse', group: 'engine', hits: together(engines) });

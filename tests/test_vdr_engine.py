@@ -69,6 +69,16 @@ def test_telegraph_steps_sent_as_named_switches_match_the_standard_codes():
     assert r["astern"] == [[20, 50, -4]]
 
 
+def test_sentences_of_the_equipments_own():
+    r = case("own")
+    assert r["engine"] == [[t, "c7", n] for t, n in ((1, 310), (2, 310), (3, 305), (4, 300), (5, 300), (6, 300), (7, 300), (8, 290), (9, 290), (10, 290), (11, 310))]
+    # Turning before any clutch was seen: the direction is not known. It holds while the shaft runs down, and right after
+    # the other clutch engages until the next reading. Another checksum, a short field or another talker: not this form.
+    assert r["shaft"] == [[2, 0], [3, 0], [4, 0], [5, 80], [6, 80], [7, 20], [8, 20], [9, -70], [10, -70], [11, 0]]
+    assert r["rudder"] == [[2, "c9", 5.5], [3, "c9", -12], [3, "c2", -11.5]]
+    assert r["streams"] == [["c2", ["steering"], ["AGRSA 1"]], ["c7", ["rpm"], ["RYRCS 13", "ZZRCS 1"]], ["c9", ["steering"], ["LDXA 3"]]]
+
+
 def test_telegraph_positions_sent_as_codes_are_read_from_the_input_named_so():
     r = case("codes")
     # An auxiliary telegraph and a telephone are something else.
