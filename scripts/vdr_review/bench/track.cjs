@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 'use strict';
+const assert=require('node:assert/strict');
 module.exports=async function(hours,{times,counts,outputs,epoch,measure,digest,stamp,section,series}){
   const duration=3600*hours;
   const start=epoch/1000;
@@ -17,35 +18,41 @@ module.exports=async function(hours,{times,counts,outputs,epoch,measure,digest,s
         DSP.wrapLon(lon(s)+0.006+i*0.001+Math.cos(j/80)*0.004),12,13,j%360];
     });
   }
-  const create=Function('ais','nav','own','T0','DUR',
-    section("function aisTrack(","// Times without a zone")+
-    'const S={},OFS=0,W0=T0*1000,W1=W0+DUR*1000,ownM=null,ownSt=ais.statics.track00;'+
-    'const nodes={other:{value:"",options:Array.from({length:26},()=>({}))},aisSource:{value:"vdr-first"},map:{dataset:{}},fixed:{checked:false},ghost:{value:0}};'+
-    'const $=id=>nodes[id]??={value:({A:71,B:22,C:7,D:7})[id[1]]},tr=(k,p)=>k+JSON.stringify(p),esc=x=>x;'+
-    section("const ownHdgAt =","  refreshCandidates();")+
-    section("  const setDims =","  // 事件標記與設定")+
-    section("  let H = [],","  function renderSetSummary(")+
-    'let min;function renderSetSummary(od,td,mn){min=mn} function drawOtherStatic(){} function tick(){}'+
-    'let lastTrail=null;const map={hasLayer:()=>true},ownMarker={setLatLng(){},getElement(){}},ownPoly={setLatLngs(){}},othPoly=ownPoly,'+
-    'ghosts={clearLayers(){}},trail={setLatLngs(line){lastTrail=line}},hullLL=(lat,lon,h,d)=>DSP.hullXY(lon,lat,h,d),queryMs=t=>Math.round(t*1e6)/1000;'+
-    section("  function hAt(","  // ---- 音訊")+
-    'return {refreshCandidates,cands,recalc,choose(m){osel.value=m; otherChanged()},get track(){return H},get min(){return min},drawMap,get trail(){return lastTrail},nodes};');
-  const m=create(ais,nav,own,start,duration);
+  const nodes={other:{value:'',options:Array.from({length:27},()=>({}))},aisSource:{value:'vdr-first'},map:{dataset:{}},
+    fixed:{checked:false},follow:{checked:false},ghost:{value:20}};
+  for(const p of ['o','t'])for(const k of 'ABCD')nodes[p+k]={value:''};
+  const queryMs=t=>Math.round(t*1e6)/1000,ownMid=own[own.length>>1],MLAT=111132,MLON=111320*Math.cos(ownMid[1]*Math.PI/180);
+  const view={$:id=>nodes[id]??null,tr:(k,p)=>k+JSON.stringify(p),esc:x=>x,rawText(){},fmtClock:String,S:{},T0:start,DUR:duration,queryMs,
+    ofs:()=>0,reviewStart:()=>epoch,reviewEnd:()=>epoch+duration*1000,
+    ais,own,ownM:null,ownSt:ais.statics.track00,ownMid,MLAT,MLON,ownHdgAt:s=>VDR.navNearestAt(nav,'hdg',s*1000,3000)?.value??null};
+  // The vessel module runs as built. The map module needs Leaflet, so only its position, hull and trail drawing is cut out.
+  const vessels=VDRVesselsView.create({...view,afterModel(){}});
+  const drawing=Function('deps',
+    'const {$,tr,esc,own,ownMid,MLAT,MLON,queryMs,ownHdgAt,dims,samples,hAt}=deps;let hulls=[],lastGhostKey="";'+
+    'const shape=()=>({at:null,setLatLngs(ll){this.at=ll},setLatLng(ll){this.at=ll},getElement(){},addTo(){}});'+
+    'const map={hasLayer:()=>true},ownMarker=shape(),ownPoly=shape(),othPoly=shape(),trail=shape(),ghosts={clearLayers(){hulls=[]}};'+
+    'const L={polygon:ll=>({addTo(){hulls.push(ll)}})},drawTargets=()=>{},drawOther=()=>{},showBackToShip=()=>{};'+
+    section('  const toLL = (xy)','  const ownPoly =')+
+    section('  function drawMap(t) {','  // After a language change:')+
+    'return t=>[drawMap(t),ownMarker.at,ownPoly.at,othPoly.at,trail.at,hulls];')({...view,...vessels});
+  const m={refreshCandidates:vessels.refreshCandidates,recalc:vessels.recalc,drawMap:drawing,nodes,
+    choose(k){vessels.osel.value=k;vessels.otherChanged()},get track(){return vessels.samples()}};
   await measure('candidates',()=>m.refreshCandidates());
-  outputs.candidates=stamp([m.cands,m.nodes.other]);
+  outputs.candidates=stamp(m.nodes.other);
   await measure('ownTrack',()=>m.recalc());
   m.choose('track03');
   await measure('hullTrack',()=>m.recalc());
+  assert.ok(m.track.every(r=>r[4]!=null));
   counts.trackSamples=m.track.length;
   const packed=new Float64Array(m.track.length*8);
   for(let i=0;i<m.track.length;i++){
     const r=m.track[i];packed.set(r.slice(0,5),i*8);
     if(r[5])packed.set(r[5],i*8+5);
   }
-  outputs.track=[digest(packed),m.min];
+  outputs.track=digest(packed);
   const trail=[];
   await measure('map120',()=>{
-    for(let i=0;i<120;i++)trail.push([m.drawMap(start+duration-121+i+.5),m.trail]);
+    for(let i=0;i<120;i++)trail.push(m.drawMap(start+duration-121+i+.5));
   });
   outputs.map=stamp(trail);
 };

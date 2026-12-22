@@ -112,3 +112,34 @@ def test_event_download_and_handoff_snapshot_survive_edits_and_clock_and_languag
     assert result["counts"]["events"] > 3000
     assert result["outputs"]["eventCsv"][1] == "text/csv"
     assert len(result["outputs"]["allEvents"]) == 64
+
+
+# Every workload that makes its own data, at a small size. The page code they cut out moves over time; a workload
+# that no longer runs would otherwise be noticed only when someone needs the comparison.
+SMALL = {
+    "media": ("media", "audio", "longWave"), "quiet": ("quiet",), "waves": ("waves=2",), "ranges": ("ranges=4", "coverage=4"),
+    "memory": ("memory=2",), "index": ("index=2",), "paths": ("paths=2",), "alignment": ("alignment=4",), "navigation": ("nav=1",),
+    "stamped": ("stamped=1",), "csv": ("csv=2000", "overlays=4"), "track": ("track=1",), "screens": ("screens=8", "screenIndex=200"),
+    "largeScreens": ("largeScreens",), "scrub": ("scrub",), "overview": ("overview=200",), "editor": ("editor=300",),
+    "partial": ("partial=300",), "typing": ("typing=200",), "gaps": ("gaps",), "export": ("export=4",),
+}
+TESTED_ABOVE = {"errors", "painting", "merge", "instruments", "workbench", "session", "sequence"}
+NEEDS_FILES = {"folders", "codecs", "prepared", "mixed", "formats", "vee"}  # generated with ffmpeg, about a minute
+
+
+@pytest.fixture(scope="module")
+def built_page(tmp_path_factory):
+    page = tmp_path_factory.mktemp("benchmark") / "page.html"
+    subprocess.run([sys.executable, str(bench.HERE / "build.py"), "--out", str(page)], check=True)
+    return page
+
+
+@pytest.mark.parametrize("name", SMALL)
+def test_workload_still_runs_on_the_built_page(name, built_page, tmp_path, monkeypatch):
+    assert [token.split("=")[0] for token in SMALL[name]] == [token.split("=")[0] for token in bench.CASES[name]]
+    monkeypatch.setitem(bench.CASES, name, SMALL[name])
+    assert bench.run(built_page, name, tmp_path)["outputs"]
+
+
+def test_every_workload_is_either_run_or_listed_as_needing_files():
+    assert set(bench.CASES) == set(SMALL) | TESTED_ABOVE | NEEDS_FILES
