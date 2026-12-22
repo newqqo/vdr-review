@@ -75,7 +75,7 @@ def test_voices_are_where_the_schedule_puts_them(files):
 
 
 def test_every_sentence_is_valid_and_every_identity_made_up(files):
-    seen, static = set(), {}
+    seen, static, stations = set(), {}, {}
     parts: dict[str, str] = {}
     for date, _, sentence in lines(files):
         assert date == "01/01/2030", date
@@ -89,8 +89,12 @@ def test_every_sentence_is_valid_and_every_identity_made_up(files):
             f = body.split(",")
             if f[1] == "1":
                 bits = unarmor(f[5], int(f[6]))
-                assert len(bits) == 168 and int(bits[:6], 2) in (1, 3)
-                assert str(int(bits[8:38], 2)).startswith("200")
+                kind, mmsi = int(bits[:6], 2), f"{int(bits[8:38], 2):09d}"
+                if kind in (1, 3):
+                    assert len(bits) == 168 and mmsi.startswith("200")
+                else:                                              # aids start with 99, base stations with 00, then the country code
+                    assert mmsi.startswith({4: "002000", 14: "002000", 21: "992000"}[kind]), (kind, mmsi)
+                    stations[kind] = sixbit(bits[43:163]) if kind == 21 else sixbit(bits[40:]) if kind == 14 else len(bits)
             else:
                 parts[f[3]] = parts.get(f[3], "") + f[5]       # fields: count, part, sequence id, channel, payload, fill
                 if f[2] == f[1]:
@@ -99,6 +103,7 @@ def test_every_sentence_is_valid_and_every_identity_made_up(files):
                     static[int(bits[8:38], 2)] = sixbit(bits[112:232])
     assert {"RMC", "ZDA", "HDT", "ROT", "RSA", "HTD", "RPM", "ETL", "DPT", "MWV", "ALR", "AIVDM"} <= seen, seen
     assert static == {t[0]: t[1] for t in SAMPLE.TARGETS}
+    assert stations == {4: 168, 14: SAMPLE.SAFETY_TEXT, 21: SAMPLE.BUOY[1]}
     assert all(name.startswith("SYNTHETIC ") for name in static.values())
 
 

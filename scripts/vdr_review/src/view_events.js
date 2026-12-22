@@ -22,7 +22,7 @@ function create(deps) {
     vdrAlarms.push({ ...a, kind: 'vdr', port: null, talker: '', prev: vdrPrev.get(key) || null });
     vdrPrev.set(key, { state: a.state });
   }
-  const rawEvents = [...(S.conning?.rawEvents || []), ...vdrAlarms].sort((a, b) => a.t - b.t);
+  const rawEvents = [...(S.conning?.rawEvents || []), ...(S.aisTexts || []), ...vdrAlarms].sort((a, b) => a.t - b.t);
   let eventRows = [], jrcRows = [];
   // ---- JCY-1900 VDR 事件紀錄（event.evt）：代碼沒有公開，意義依同一份錄音比對推定（見 vdr.js jrcEventMeaning），對不上的只列代碼。
   // 載入開始時仍在發生的列在開始時間；VDR 開機時會把沒接的輸入與畫面也記成中斷，所以只列設定中啟用的輸入、有錄到的畫面與麥克風。
@@ -136,6 +136,7 @@ function create(deps) {
   function eventCells(e, zone = tz()) {
     const join = (...xs) => xs.filter(Boolean).join(' ');
     if (e.kind === 'eve' || e.kind === 'txt') return [tr('event.kind.' + e.kind) + ' ' + sourceOf(e), join(e.tag, e.text), e.count > 1 ? tr('event.repeated', { count: e.count, until: fmtDTAt(e.last, zone) }) : ''];
+    if (e.kind === 'ais') return [tr('event.kind.ais') + ' ' + sourceOf(e), join('MMSI', e.tag, e.text), e.count > 1 ? tr('event.repeated', { count: e.count, until: fmtDTAt(e.last, zone) }) : ''];
     let item, content;
     if (e.kind === 'etl') { item = tr('conn.row.telegraph') + ' ' + sourceOf(e); content = [tr(e.order === 'O' ? 'event.order' : 'event.answer'), coded('loc', e.loc), e.engine ? tr('conn.engine', { number: e.engine }) : ''].filter(Boolean).join(tr('conn.sep')); }
     else if (e.kind === 'steer') { item = tr('conn.row.steer'); content = sourceOf(e); }
@@ -162,7 +163,7 @@ function create(deps) {
   // A function declaration, not a const: the event window (and the overview marks) are computed before this line runs.
   // A pump that starts or stops belongs to the conning changes, a pump alarm that comes or goes to the alarms.
   function seqGroup(e) { const kind = e.kind === 'pump' && String(e.alarms) === String(e.prev?.alarms || []) ? 'steer' : e.kind;
-    return kind === 'etl' || kind === 'steer' ? 'conn' : kind === 'dor' ? 'door' : kind === 'eve' || kind === 'txt' ? 'text' : 'alert'; }
+    return kind === 'etl' || kind === 'steer' ? 'conn' : kind === 'dor' ? 'door' : kind === 'eve' || kind === 'txt' || kind === 'ais' ? 'text' : 'alert'; }
   const CUE_STATUS = ['unreviewed', 'reviewed', 'partial', 'unclear'];
   const seqOff = new Set((() => { try { return JSON.parse(localStorage.getItem('vdrreview:seqOff') || '[]'); } catch (e) { return []; } })().filter((g) => SEQ_GROUPS.includes(g)));
   let seqRows = [], seqShown = [], seqCur = -2, seqTimer = 0, seqUser = 0, seqAuto = 0;
@@ -176,7 +177,7 @@ function create(deps) {
       const rows = eventRows.map(e => {
         const alarm = e.kind === 'vdr';
         const source = alarm ? ['FURUNO', e.id, e.instance].filter(Boolean).join(' ')
-          : sourceOf({ talker: (e.talker || '') + (e.kind === 'steer' ? 'HTD' : e.kind === 'pump' ? e.tag : e.kind.toUpperCase()), port: e.port });
+          : sourceOf({ talker: (e.talker || '') + (e.kind === 'steer' ? 'HTD' : e.kind === 'pump' ? e.tag : e.kind === 'ais' ? e.sentence : e.kind.toUpperCase()), port: e.port });
         return { t: e.t, group: seqGroup(e), origin: alarm ? 'furunoAlarm' : 'nmea', source, cells: zone => eventCells(e, zone) };
       });
       for (const r of jrcRows) rows.push({ ...r, group: 'vdrlog' });

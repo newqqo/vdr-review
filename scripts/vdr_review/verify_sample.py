@@ -86,7 +86,7 @@ def verify(browser, html: Path, folder: Path) -> dict:
         result["screens"] = [{"member": u["member"], "width": u["width"]} for u in units]
         page.locator("#eventDetails").evaluate("n => { n.open = true; }")
         events = page.locator("#eventList").inner_text()
-        for expected in ("SYNTHETIC CPA TCPA ALARM", "MIC M1 Threshold 10", "俥鐘 RC (d6)", "半速前進", "操舵模式"):
+        for expected in ("AIS 安全訊息", SAMPLE.SAFETY_TEXT, "SYNTHETIC CPA TCPA ALARM", "MIC M1 Threshold 10", "俥鐘 RC (d6)", "半速前進", "操舵模式"):
             assert expected in events, (expected, events[:1200])
         page.locator("#streamDetails").evaluate("n => { n.open = true; }")
         streams = page.locator("#streamList").inner_text()
@@ -145,7 +145,24 @@ def check_map_targets(page, t0: int) -> dict:
     page.evaluate(TOGGLE_JS, "AIS 目標")
     page.wait_for_function(f"n => ({PINS_JS})().length === n", arg=len(every) - 1)
     page.locator("#follow").check()
-    return {"pins": every, "selected": first, "hint": hint}
+    return {"pins": every, "selected": first, "hint": hint, "stations": check_stations(page)}
+
+
+def check_stations(page) -> dict:
+    """The buoy and the base station are drawn apart from the vessels, name themselves on hover and have their own layer."""
+    buoy, station = str(SAMPLE.BUOY[0]), f"{SAMPLE.BASE_STATION[0]:09d}"
+    drawn = page.evaluate("() => Object.fromEntries([...document.querySelectorAll('.ais-station')].map(e => [e.dataset.mmsi, e.getAttribute('aria-label')]))")
+    assert set(drawn) == {buoy, station} and SAMPLE.BUOY[1] in drawn[buoy] and "岸台" in drawn[station], drawn
+    assert not page.locator(f"#other option[value='{buoy}'], #other option[value='{station}']").count()
+    page.evaluate("m => { __vdrReview.map.eachLayer(l => { if (l.getElement?.()?.dataset?.mmsi === m) l.openTooltip(); }); }", buoy)
+    tip = page.locator(".leaflet-tooltip-pane .leaflet-tooltip", has_text=buoy).inner_text()
+    assert SAMPLE.BUOY[1] in tip and "特殊標（浮標）" in tip and "偏離位置" not in tip, tip
+    page.evaluate("m => { __vdrReview.map.eachLayer(l => { if (l.getElement?.()?.dataset?.mmsi === m) l.closeTooltip(); }); }", buoy)
+    page.evaluate(TOGGLE_JS, "航標與岸台")
+    page.wait_for_function("() => !document.querySelector('.ais-station')")
+    page.evaluate(TOGGLE_JS, "航標與岸台")
+    page.wait_for_function("() => document.querySelectorAll('.ais-station').length === 2")
+    return drawn
 
 
 MARK_X_JS = """t => { const c = document.querySelector('#seekmap'), r = c.getBoundingClientRect(), d = __vdrReview.player.duration;

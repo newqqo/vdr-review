@@ -17,13 +17,15 @@ const OTHER_MAX_GAP_MS = 60000;
 // AIS targets on the map show the last report received by then, never a guess between reports. A report older
 // than TARGET_FADE_MS is drawn faded, and one older than TARGET_HIDE_MS is not drawn.
 const TARGET_FADE_MS = 180000, TARGET_HIDE_MS = 600000;
-/** @param {number[][]} track @param {number} ms @returns {{ row: number[], age: number, faded: boolean } | null} */
-function targetAt(track, ms) {
+// Aids to navigation report every three minutes at most, and like base stations they do not travel: they stay longer.
+const STATION_FADE_MS = 600000, STATION_HIDE_MS = 1800000;
+/** @param {any[][]} track @param {number} ms @returns {{ row: any[], age: number, faded: boolean } | null} */
+function targetAt(track, ms, fade = TARGET_FADE_MS, hide = TARGET_HIDE_MS) {
   let lo = 0, hi = track.length - 1, k = -1;
   while (lo <= hi) { const m = (lo + hi) >> 1; if (track[m][0] <= ms) { k = m; lo = m + 1; } else hi = m - 1; }
   if (k < 0) return null;
   const row = track[k], age = ms - row[0];
-  return age > TARGET_HIDE_MS ? null : { row, age, faded: age > TARGET_FADE_MS };
+  return age > hide ? null : { row, age, faded: age > fade };
 }
 // A source has the vessel when it reports inside the review window, or just before and just after a short
 // window. The nearest report on each side is kept when it can bracket a time inside the window, so the hull
@@ -219,7 +221,7 @@ function create(deps) {
     otherTrack: () => otherTrack };
 }
 
-const api = { create, AIS_MODES, aisTrack, OTHER_MAX_GAP_MS, TARGET_FADE_MS, TARGET_HIDE_MS, targetAt, windowTrack, candidateDistance };
+const api = { create, AIS_MODES, aisTrack, OTHER_MAX_GAP_MS, TARGET_FADE_MS, TARGET_HIDE_MS, STATION_FADE_MS, STATION_HIDE_MS, targetAt, windowTrack, candidateDistance };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else root.VDRVesselsView = api;
 })(typeof self !== 'undefined' ? self : this);

@@ -8,12 +8,12 @@ const VDRMapView = (() => {
  * Builds the map and returns drawMap(t) and the language refresh.
  * @param {VDRViewContext & { ownM: string | null, own: number[][], ownMid: number[], MLAT: number, MLON: number,
  *   ownHdgAt: (sec: number) => number | null, BASEMAPS: string[], rememberBasemap: (key: string) => void, chartName: (layer: any) => string,
- *   osel: any, names: Record<string, string>, aisSources: any, otherTrack: () => any, dims: (p: string) => any,
+ *   osel: any, names: Record<string, string>, aisSources: any, stations: any, otherTrack: () => any, dims: (p: string) => any,
  *   samples: () => any[], hAt: (t: number) => any, chooseOther: (mmsi: string) => void }} deps
  */
 function create(deps) {
   const { $, tr, esc, fmtDT, seekReport, tz, S, W0, ownM, own, ownMid, MLAT, MLON, reviewStart, reviewEnd, queryMs, tNow, ownHdgAt,
-    BASEMAPS, rememberBasemap, chartName, osel, names, aisSources, otherTrack, dims, samples, hAt, chooseOther } = deps;
+    BASEMAPS, rememberBasemap, chartName, osel, names, aisSources, stations, otherTrack, dims, samples, hAt, chooseOther } = deps;
   let credit = '<a href="https://maps.nlsc.gov.tw/pro/use_clause.jsp" target="_blank" rel="noopener">' + esc(tr('map.credit')) + '</a>';
   const photo = L.tileLayer('https://wmts.nlsc.gov.tw/wmts/PHOTO2/default/GoogleMapsCompatible/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 19, attribution: credit });
   const emap = L.tileLayer('https://wmts.nlsc.gov.tw/wmts/EMAP/default/GoogleMapsCompatible/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 17, attribution: credit });
@@ -66,6 +66,8 @@ function create(deps) {
   // Every AIS target's last report received by the playhead. The selected vessel is drawn by its own locator instead.
   const targets = L.layerGroup();
   over[tr('map.aisTargets')] = targets; overlayLabels.push({ layer: targets, key: 'map.aisTargets' }); targets.addTo(map);
+  const stationLayer = L.layerGroup();
+  over[tr('map.aisStations')] = stationLayer; overlayLabels.push({ layer: stationLayer, key: 'map.aisStations' }); stationLayer.addTo(map);
   const layerControl = L.control.layers(BASES, over, { collapsed: true }).addTo(map);
   // CSV 中的本船航跡依日期分圖層（可比對歷史航次）
   const history = [];
@@ -285,6 +287,47 @@ function create(deps) {
       if (!entry.shown) { entry.shown = true; entry.marker.addTo(targets); } else pin(entry.marker.getElement(), headingOf(at.row), at.faded);
     }
   }
+  // ---- Aids to navigation (type 21), base stations (type 4) and search and rescue aircraft (type 9) ----
+  const STATION_SHAPES = { aid: 'M8 1.5 14.5 8 8 14.5 1.5 8Z', base: 'M3 3h10v10H3Z', sar: 'M8 1.5v13M1.5 7.5h13M5 14h6' };
+  /** @type {{ kind: string, mmsi: string, one: any, marker: any, row: any[] | null, faded: boolean, shown: boolean }[]} */
+  const stationMarks = Object.entries(stations || {}).flatMap(([kind, all]) => Object.entries(/** @type {any} */ (all)).map(([mmsi, one]) => {
+    const marker = L.marker([0, 0], { keyboard: false, zIndexOffset: -300,
+      icon: L.divIcon({ className: 'ais-station ' + kind + (one.virtual ? ' virtual' : ''), iconSize: [16, 16], iconAnchor: [8, 8],
+        html: '<svg viewBox="0 0 16 16" aria-hidden="true"><path class="halo" d="' + STATION_SHAPES[kind] + '"/><path d="' + STATION_SHAPES[kind] + '"/></svg>' }) });
+    const entry = { kind, mmsi, one, marker, row: null, faded: false, shown: false };
+    marker.bindTooltip(() => stationTip(entry), { direction: 'top', offset: [0, -8] });
+    marker.on('add', () => dressStation(entry));
+    return entry;
+  }));
+  const stationName = (e) => e.kind === 'aid' ? e.one.name || tr('map.station.aid') : tr('map.station.' + e.kind);
+  // Types 9 to 19 are the marks as fixed beacons and 20 to 30 the same marks afloat (ITU-R M.1371).
+  const aidType = (n) => n >= 9 && n <= 30 ? tr(n < 20 ? 'aton.beacon' : 'aton.floating', { mark: tr('aton.mark.m' + (n - 9) % 11) }) : tr('aton.type.t' + n);
+  function stationTip(e) {
+    if (!e.row) return '';
+    const lines = [tr('map.stationTip', { name: stationName(e), mmsi: e.mmsi })];
+    if (e.kind === 'aid') lines.push([aidType(e.one.type), e.one.virtual && tr('aton.virtual'), e.row[3] && tr('aton.offPosition')].filter(Boolean).join(tr('conn.sep')));
+    if (e.kind === 'sar') lines.push(tr('map.stationMotion', { altitude: fmtNum(e.row[3]), sog: fmtNum(e.row[4]), cog: fmtNum(e.row[5]) }));
+    lines.push(tr('map.stationReport', { time: fmtDT(e.row[0]).slice(11, 19), age: Math.max(0, Math.round((lastTargetMs - e.row[0]) / 1000)) }));
+    return lines.map(esc).join('<br>');
+  }
+  function dressStation(e) {
+    const el = e.marker.getElement();
+    if (!el || !e.row) return;
+    el.dataset.mmsi = e.mmsi; el.setAttribute('role', 'img'); el.setAttribute('aria-label', tr('map.stationTip', { name: stationName(e), mmsi: e.mmsi }));
+    el.classList.toggle('stale', e.faded); el.classList.toggle('off', e.kind === 'aid' && e.row[3] === true);
+  }
+  function drawStations(ms) {
+    if (!map.hasLayer(stationLayer)) return;
+    for (const e of stationMarks) {
+      const at = e.kind === 'sar' ? VDRVesselsView.targetAt(e.one.track, ms)
+        : VDRVesselsView.targetAt(e.one.track, ms, VDRVesselsView.STATION_FADE_MS, VDRVesselsView.STATION_HIDE_MS);
+      if (!at) { if (e.shown) { stationLayer.removeLayer(e.marker); e.shown = false; } continue; }
+      if (e.row === at.row && e.faded === at.faded && e.shown) continue;
+      e.row = at.row; e.faded = at.faded;
+      e.marker.setLatLng([at.row[1], at.row[2]]);
+      if (!e.shown) { e.shown = true; e.marker.addTo(stationLayer); } else dressStation(e);
+    }
+  }
   // ---- The selected vessel: a locator like the own ship's, a name label, and a hint at the map edge when it is off screen ----
   const otherMarker = L.marker([0, 0], { interactive: false, keyboard: false, zIndexOffset: 400,
     icon: L.divIcon({ className: 'other-pin', iconSize: [22, 22], iconAnchor: [11, 11], html: '<span>●</span>' }) });
@@ -365,6 +408,7 @@ function create(deps) {
   function drawMap(t) {
     const s = hAt(t), p = DSP.interp(own, t * 1000, 10000), od = dims('o'), td = dims('t'), box = $('map'), status = $('mapstatus');
     drawTargets(t * 1000);
+    drawStations(t * 1000);
     box.dataset.navState = p ? 'position' : 'missing';
     if (status) {
       const estimated = p && p[2][0] !== queryMs(t);
@@ -410,6 +454,7 @@ function create(deps) {
     const mapStatus = $('mapstatus');
     if (mapStatus && $('map').dataset.navState === 'missing') { mapStatus.dataset.key = ''; drawMap(tNow()); }
     hintKey = ''; updateOtherHint();
+    for (const e of stationMarks) dressStation(e);
     for (const [m, entry] of targetMarks) entry.marker.getElement()?.setAttribute('aria-label', tr('map.targetLabel', { name: names[m] || tr('unknownVessel'), mmsi: m }));
   }
   return { map, ownMarker, drawMap, drawOtherStatic, refreshOwnLine, ownHistory, mapLabels, tileSt, refreshStatus,

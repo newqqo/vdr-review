@@ -123,10 +123,11 @@ Below the playback bar are the position, heading, speed, rudder angle, telegraph
 
 ## Map and AIS
 
-- Above the map are "Follow", "Trail" and "+ Charts"; the scale bar is at the bottom left. "Layers" turns AIS targets, the latitude/longitude lines, charts and the basemap on and off.
+- Above the map are "Follow", "Trail" and "+ Charts"; the scale bar is at the bottom left. "Layers" turns AIS targets, aids and base stations, the latitude/longitude lines, charts and the basemap on and off.
 - Dragging the map or pressing the arrow keys turns "Follow" off. "Back to own ship" turns it on again.
 - The small dark-gray triangles are AIS targets, drawn at the last report received by the playback position; positions between reports are not guessed. A triangle points along the heading, or the COG when there is no heading, and is a dot when there is neither. A report older than 3 minutes is faded; one older than 10 minutes is not drawn.
 - Hover over a target for its name, MMSI, report time, SOG and COG; click it to make it the other vessel. The other vessel is orange, with its name. When it is off the map, the edge of the map gives its name, distance and direction; click that to fit both ships.
+- Aids to navigation, base stations and search and rescue aircraft are drawn separately. They cannot be made the other vessel and are left out of the distance between ships. A purple diamond is an aid to navigation (a buoy, a beacon and so on; dashed for a virtual aid, red when it reports being off position), a gray square is an AIS base station and a gray cross is a search and rescue aircraft. Hover for the name, type, MMSI and time of the last report. Aids and base stations are faded when the report is older than 10 minutes and not drawn after 30 minutes. Aids and base stations in GateHouse files are not included.
 - The own ship's position comes from the own-ship AIS the VDR recorded; if there are fewer than 10 records within 10 minutes before and after the range, GPS is used instead. When the position falls between two fixes, an "Interpolated" tag appears at the bottom left; it is only an estimate. The heading for the hull outline and the distance between ships is the nearest record within 3 seconds.
 - When there is no position at this moment, a note below the map gives the time of the next one; press "Go there".
 - "AIS source" is "VDR first" by default: the VDR shares the clock of the recording, and GateHouse is used only for ships the VDR did not receive. The two are never merged; on the map VDR is solid and GateHouse dashed.
@@ -152,7 +153,7 @@ Sound activity on each channel. Click a channel to switch to it; click the wavef
 ### Events
 
 - Lists transcript lines, telegraph and steering, alerts, the VDR event log, doors, messages, digital inputs and notes in time order. Click a time to go there. You can filter by type and export a CSV. 500 rows per page.
-- Telegraph and steering mode rows are changes of state. Alerts (ALR, ALF, ALA, FIR, WAT) and doors (DOR) are listed when their state changes, and when first seen if already active. Alert lists (ALC) are listed when their contents change. General events (EVE) and text messages (TXT) are listed as sent, and repeats within 60 seconds are merged into one row. If an event sentence carries an item number and name (such as `001_…`), they are listed too.
+- Telegraph and steering mode rows are changes of state. Alerts (ALR, ALF, ALA, FIR, WAT) and doors (DOR) are listed when their state changes, and when first seen if already active. Alert lists (ALC) are listed when their contents change. General events (EVE) and text messages (TXT) are listed as sent, and repeats within 60 seconds are merged into one row. AIS safety messages (types 12 and 14) are listed with the sender's MMSI and the text, and with the addressee when there is one. If an event sentence carries an item number and name (such as `001_…`), they are listed too.
 - Times are when the VDR received them. The JCY-1900 event log also gives the original code.
 
 ### Conning

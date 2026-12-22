@@ -1145,8 +1145,9 @@ function coreError(key, params = {}) {
     const rows = [], repeated = new Map();
     for (const e of events) {
       if (e.t < startMs || e.t > endMs) continue;
-      if (e.kind !== 'eve' && e.kind !== 'txt') { rows.push(e); continue; }
-      const key = JSON.stringify([e.kind, e.port, e.talker, e.tag, e.text]);
+      if (e.kind !== 'eve' && e.kind !== 'txt' && e.kind !== 'ais') { rows.push(e); continue; }
+      // One radio message often reaches the VDR on two inputs: an AIS text counts as the same one on any of them.
+      const key = JSON.stringify(e.kind === 'ais' ? [e.kind, e.tag, e.text] : [e.kind, e.port, e.talker, e.tag, e.text]);
       const prev = repeated.get(key);
       if (prev && e.t - prev.last <= 60000) { prev.count++; prev.last = e.t; continue; }
       const row = { ...e, count: 1, last: e.t };
@@ -1566,13 +1567,18 @@ function coreError(key, params = {}) {
 
   // Count complete groups by the six-bit type before applying any field
   // validity checks. One VDM/VDO line need not be one message or one fix.
-  const AIS_LAYOUT = { 1: 'A', 2: 'A', 3: 'A', 5: 'static', 18: 'B', 19: 'B', 24: 'parts' };
+  const AIS_LAYOUT = { 1: 'A', 2: 'A', 3: 'A', 4: 'base', 5: 'static', 9: 'sar', 12: 'text', 14: 'text', 18: 'B', 19: 'B', 21: 'aid', 24: 'parts' };
+  // Aids to navigation, base stations and search and rescue aircraft are not vessels: they are kept apart from
+  // `positions`, so they are never offered as the other vessel. Rows: aid [t, lat, lon, off position or null],
+  // base [t, lat, lon], sar [t, lat, lon, altitude m, SOG, COG]. `texts` are the safety messages (types 12 and 14).
+  const mmsi9 = (value) => String(value).padStart(9, '0');
   function decodeAis(records, pause, checks, inventory = false) {
     return collectSeries(aisSteps(records, checks, inventory), pause);
   }
   function* aisSteps(records, checks, inventory) {
     const coverage = inventory ? { total: 0, raw: 0, rawTypes: {} } : null;
     const pos = {}, st = {}, parts = new Map(), ownFixes = [];
+    const stations = { aid: {}, base: {}, sar: {} }, texts = [];
     const ownCount = {};
     let count = 0;
     for (const r of records) {
@@ -1584,7 +1590,8 @@ function coreError(key, params = {}) {
       const total = +f[1], num = +f[2], seq = f[3], payload = f[5], fill = +(f[6] || 0);
       if (!Number.isInteger(total) || total < 1 || total > 9 || !Number.isInteger(num) || num < 1 || num > total
           || !Number.isInteger(fill) || fill < 0 || fill > 5 || (num < total && fill !== 0)
-          || !payload || !/^[0-W`-w]+$/.test(payload)) continue;
+          // Some receivers close a message that fills its sentence with an empty last part.
+          || !payload && !(num > 1 && num === total) || !/^[0-W`-w]*$/.test(payload)) continue;
       let message = payload, padding = fill;
       if (total > 1) {
         const key = seq + '|' + f[4] + '|' + own + '|' + (r.port ?? '');
@@ -1628,6 +1635,25 @@ function coreError(key, params = {}) {
         const d = st[mmsi] ||= { own };
         if (U(b, 38, 2) === 0) d.name = T(b, 40, 120);
         else if (U(b, 38, 2) === 1 && b.length >= 168) Object.assign(d, { A: U(b, 132, 9), B: U(b, 141, 9), C: U(b, 150, 6), D: U(b, 156, 6) });
+      } else if (layout === 'text' && b.length >= (mt === 12 ? 72 : 40)) {
+        texts.push({ t: r.t, talker: r.s.slice(1, 3), port: r.port, kind: 'ais', sentence: r.s.slice(3, 6),
+          tag: mmsi9(mmsi) + (mt === 12 ? ' → ' + mmsi9(U(b, 40, 30)) : ''), text: T(b, mt === 12 ? 72 : 40, b.length), prev: null });
+      } else if (!own && (layout === 'base' || layout === 'sar') && b.length >= 134 || !own && layout === 'aid' && b.length >= 219) {
+        const at = layout === 'base' ? 79 : layout === 'sar' ? 61 : 164;
+        const lon = I(b, at, 28) / 600000, lat = I(b, at + 28, 27) / 600000;
+        if (Math.abs(lat) <= 90 && Math.abs(lon) <= 180) {
+          const one = stations[layout][mmsi9(mmsi)] ||= { track: [] };
+          if (layout === 'aid') {
+            // A name longer than 20 characters continues after the fixed part. The off-position flag counts only with a valid second.
+            const name = T(b, 43, 120), rest = T(b, 272, b.length - 272);
+            Object.assign(one, { type: U(b, 38, 5), name: rest ? name + (name.length < 20 ? ' ' : '') + rest : name, virtual: b.length >= 270 && U(b, 269, 1) === 1 });
+            one.track.push([r.t, lat, lon, b.length >= 260 && U(b, 253, 6) < 60 ? U(b, 259, 1) === 1 : null]);
+          } else if (layout === 'base') one.track.push([r.t, lat, lon]);
+          else {
+            const altitude = U(b, 38, 12), speed = U(b, 50, 10), course = U(b, 116, 12);
+            one.track.push([r.t, lat, lon, altitude === 4095 ? null : altitude, speed === 1023 ? null : speed, course >= 3600 ? null : course / 10]);
+          }
+        }
       }
       if (own && pos[mmsi]?.length > previousCount) {
         const point = pos[mmsi][previousCount];
@@ -1635,8 +1661,9 @@ function coreError(key, params = {}) {
       }
     }
     for (const k of Object.keys(pos)) pos[k].sort((a, c) => a[0] - c[0]);
+    for (const kind of Object.values(stations)) for (const one of Object.values(kind)) one.track.sort((a, c) => a[0] - c[0]);
     const ownMmsi = Object.entries(ownCount).sort((a, c) => c[1] - a[1])[0]?.[0] || null;
-    return { positions: pos, statics: st, ownMmsi, ownFixes: ownFixes.filter(r => r.mmsi === ownMmsi).sort((a, b) => a.t - b.t),
+    return { positions: pos, statics: st, stations, texts, ownMmsi, ownFixes: ownFixes.filter(r => r.mmsi === ownMmsi).sort((a, b) => a.t - b.t),
       ...(coverage ? { coverage } : {}) };
   }
 
