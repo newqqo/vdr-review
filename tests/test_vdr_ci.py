@@ -107,6 +107,43 @@ def test_runner_ignores_parent_config_plugins_and_addopts_then_restores_environm
     assert os.environ["PYTEST_PLUGINS"] == "not_an_installed_plugin"
 
 
+def test_jobs_run_every_file_once_and_any_file_that_does_not_pass_fails_the_run(tmp_path, monkeypatch, capsys):
+    root, calls = fixture_root(tmp_path), []
+    for size, name in enumerate(("test_vdr_a.py", "test_vdr_b.py", "test_vdr_c.py", "test_other.py")):
+        (root / "tests" / name).write_text("#" * size, encoding="utf-8")
+
+    def call(command):
+        calls.append(command)
+        # 5 is what pytest returns when a file holds no tests.
+        return (5, "long story\nno tests ran\n") if "test_vdr_b.py" in command else (0, "...\n3 passed\n")
+
+    paths = RUNNER.test_paths(root)
+    assert RUNNER.run_files(root, paths, 1, tmp_path / "tmp", call) == ["test_vdr_b.py"]
+    assert [c[c.index("--only") + 1] for c in calls] == ["test_vdr_c.py", "test_vdr_b.py", "test_vdr_a.py"]
+    assert all(Path(c[1]).name == "run_tests.py" and c[c.index("--root") + 1] == str(root) for c in calls)
+    assert len({c[c.index("--basetemp") + 1] for c in calls}) == 3
+    out = capsys.readouterr().out
+    assert "long story" in out and "test_vdr_a.py: 3 passed" in out and "2 of 3 test files passed: failed test_vdr_b.py" in out
+
+    monkeypatch.setattr(RUNNER, "check_tools", lambda: None)
+    for failed in ([], ["test_vdr_b.py"]):
+        monkeypatch.setattr(RUNNER, "run_files", lambda *args: failed)
+        assert RUNNER.main(["--root", str(root), "--jobs", "4"]) == len(failed)
+    for wrong in (["--only", "test_other.py"], ["--jobs", "0"]):
+        with pytest.raises(SystemExit):
+            RUNNER.main(["--root", str(root), *wrong])
+
+
+def test_one_file_can_be_run_alone(tmp_path, monkeypatch):
+    root, seen = fixture_root(tmp_path), []
+    for name in ("test_vdr_a.py", "test_vdr_b.py"):
+        (root / "tests" / name).touch()
+    monkeypatch.setattr(RUNNER, "check_tools", lambda: None)
+    monkeypatch.setattr(pytest, "main", lambda command, plugins: seen.append(command) or 0)
+    assert RUNNER.main(["--root", str(root), "--only", "test_vdr_b.py", "--jobs", "4"]) == 0
+    assert [arg for arg in seen[0] if arg.endswith(".py")] == [str(root / "tests/test_vdr_b.py")]
+
+
 def test_ci_checks_public_content_then_builds_and_tests_with_minimal_dependencies():
     workflow = (ROOT / ".github/workflows/vdr-ci.yml").read_text(encoding="utf-8")
     assert "requirements-test.txt" in workflow

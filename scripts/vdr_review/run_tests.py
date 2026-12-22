@@ -1,16 +1,20 @@
 """Run only portable VDR tests, with Node/FFmpeg and no skipped-test success.
 
-Use --root for a checkout or any copy of the source tree. This does not run
-opt-in browser harnesses or export a four-hour WAV.
+Use --root for a checkout or any copy of the source tree. --jobs N runs each
+test file in a process of its own, N at a time. This does not run opt-in
+browser harnesses or export a four-hour WAV.
 """
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
+import time
 
 
 DEFAULT_ROOT = Path(__file__).resolve().parents[2]
@@ -43,6 +47,37 @@ def check_tools() -> None:
         print(f"{name}: {lines[0]}", flush=True)
 
 
+def capture(command: list[str]) -> tuple[int, str]:
+    """Run one command; its exit code and everything it printed."""
+    result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
+    return result.returncode, result.stdout
+
+
+def run_files(root: Path, paths: list[Path], jobs: int, basetemp: Path | None, call=capture) -> list[str]:
+    """Run every file in a process of its own, the largest first; the names of the files that did not pass."""
+    def one(path: Path) -> tuple[str, int, str, float]:
+        command = [sys.executable, str(Path(__file__).resolve()), "--root", str(root), "--only", path.name]
+        if basetemp:
+            command += ["--basetemp", str(basetemp / path.stem)]
+        start = time.monotonic()
+        code, output = call(command)
+        return path.name, code, output, time.monotonic() - start
+
+    if basetemp:
+        basetemp.mkdir(parents=True, exist_ok=True)
+    failed = []
+    with ThreadPoolExecutor(jobs) as pool:
+        for done in as_completed([pool.submit(one, path) for path in sorted(paths, key=lambda path: -path.stat().st_size)]):
+            name, code, output, seconds = done.result()
+            lines = output.strip().splitlines()
+            print(f"{name}: {lines[-1] if lines else 'no output'} [{seconds:.0f} s]", flush=True)
+            if code:
+                failed.append(name)
+                print(output, flush=True)
+    print(f"{len(paths) - len(failed)} of {len(paths)} test files passed" + (": failed " + ", ".join(sorted(failed)) if failed else ""), flush=True)
+    return sorted(failed)
+
+
 class NoSkippedTests:
     """A green portable gate means every selected test actually ran."""
 
@@ -73,10 +108,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--root", type=Path, default=DEFAULT_ROOT,
                         help="checkout or extracted VDR source root")
     parser.add_argument("--basetemp", type=Path, help="pytest temporary directory")
+    parser.add_argument("--jobs", type=int, default=1, help="run the test files in this many processes at a time")
+    parser.add_argument("--only", metavar="FILE", help="run one test file, e.g. test_vdr_ci.py")
     args = parser.parse_args(argv)
     root = args.root.resolve()
     try:
         paths = test_paths(root)
+        if args.only:
+            paths = [path for path in paths if path.name == args.only]
+            if not paths:
+                raise ValueError(f"no such VDR test file: {args.only}")
+        if args.jobs < 1:
+            raise ValueError("--jobs must be 1 or more")
         check_tools()
     except ValueError as exc:
         parser.error(str(exc))
@@ -84,6 +127,9 @@ def main(argv: list[str] | None = None) -> int:
         import pytest
     except ImportError:
         parser.error("install scripts/vdr_review/requirements-test.txt with this Python first")
+
+    if args.jobs > 1 and len(paths) > 1:
+        return 1 if run_files(root, paths, args.jobs, args.basetemp and args.basetemp.resolve()) else 0
 
     # A parent repository's pytest config, plugins and addopts are not part of
     # this portable gate. The transient config is generated, not source input.

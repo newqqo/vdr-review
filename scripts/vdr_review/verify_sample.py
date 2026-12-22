@@ -508,11 +508,14 @@ def check_second_window(page, t0: int) -> dict:
         page.evaluate("() => { document.getElementById('edcompose').focus(); }")
         second.evaluate("() => { setTimeout(() => window.close(), 0); }")
     page.wait_for_function("document.querySelectorAll('#workbench > :is(#mapPanel,#radarDetails)').length === 2")
+    # Before the seek: a jump away writes the text down as a line.
+    typed = page.evaluate("[document.activeElement.id, document.getElementById('edcompose').value]")
+    assert typed == ["edcompose", "typed before"], typed
+    page.locator("#edcompose").fill("")
     seek(page, t0 + 60_000)
     after = page.evaluate(AREAS_JS)
     assert back_in_place(after), (before, after)
     assert page.locator("#layoutSecond").get_attribute("aria-pressed") == "false" and page.locator(".second-back").count() == 0
-    assert page.evaluate("document.activeElement.id") == "edcompose" and page.locator("#edcompose").input_value() == "typed before"
     # It opens again with what was there last, and the same button closes it.
     with page.expect_popup() as opened:
         press()
@@ -526,7 +529,6 @@ def check_second_window(page, t0: int) -> dict:
     press()
     assert page.locator("[data-i18n='layout.popupBlocked']").is_visible() and back_in_place(page.evaluate(AREAS_JS))
     page.evaluate("() => { window.open = window.realOpen; }")
-    page.locator("#edcompose").fill("")
     page.locator("#resetLayout").click()
     assert not trouble, trouble
     return {"second": boxes, "main": left}
