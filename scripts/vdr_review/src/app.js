@@ -1030,6 +1030,7 @@ $('loadbtn').onclick = async () => {
     }
     const steering = veeConfig?.steering || null;
     S.conning = await VDR.conningSeries(recs, pause, checks, steering); S.raw = await VDR.sourceIndex(recs, pause);
+    if (nav.otherHeadings.length) S.conning.values.instrumentHeading = [...(S.conning.values.instrumentHeading || []), ...nav.otherHeadings];
     // 類比輸入與 HLD-B 的接點；舵角、舵令、轉速只在錄音沒有標準句子時，才拿換算後的輸入補上。
     S.inputs = extras ? { analog: VDRInputs.voltages(extras.analog, S.cls.furuno.analog_configs) }
       : S.cls.hldb?.config ? await VDRInputs.transducers(recs, S.cls.hldb.config.sensors, VDR.checksumOk, pause) : null;

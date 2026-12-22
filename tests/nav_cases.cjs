@@ -1,0 +1,59 @@
+'use strict';
+// Fixed Node entry point for test_vdr_nav.py (one device per navigation value, vdr.js). All sentences are synthetic.
+const SRC = require('node:path').resolve(__dirname, '../scripts/vdr_review/src');
+global.DSP = require(SRC + '/dsp.js');
+const V = require(SRC + '/vdr.js');
+
+const nmea = body => '$' + body + '*' + [...body].reduce((x, c) => x ^ c.charCodeAt(0), 0).toString(16).toUpperCase().padStart(2, '0');
+const rec = (sec, port, body) => ({ t: Math.round(sec * 1000), port, s: nmea(body) });
+const every = (from, to, step, make) => Array.from({ length: Math.ceil((to - from) / step) }, (_, i) => make(from + i * step)).flat();
+const read = records => V.navSeries(records.sort((a, b) => a.t - b.t));
+const hdt = (port, talker, value) => sec => rec(sec, port, `${talker}HDT,${value},T`);
+const vtg = (port, talker, cog, sog) => sec => rec(sec, port, `${talker}VTG,${cog},T,,M,${sog},N,,K,A`);
+const gga = (port, talker, minutes) => sec => rec(sec, port, `${talker}GGA,000000,1000.${minutes},N,12000.0,E,1,08,1,0,M,0,M,,`);
+// Runs of one value: [first second, value].
+const runs = p => [...p.v].reduce((out, v, i) => { if (!out.length || out[out.length - 1][1] !== v) out.push([p.t[i] / 1000, v]); return out; }, []);
+
+const cases = {
+  // Satellite receiver before speed log, gyro before satellite compass, log and autopilot, whatever the input order.
+  kinds() {
+    const n = read([...every(0, 20, 1, vtg('c1', 'VD', 41, 4.3)), ...every(.5, 20, 1, vtg('c5', 'GP', 40, 4)),
+      ...every(0, 20, 1, hdt('c1', 'AG', 91.5)), ...every(.2, 20, 1, sec => rec(sec, 'c2', 'VDTHS,92.5,A')), ...every(.7, 20, 1, hdt('c9', 'HE', 90)),
+      ...every(0, 20, 1, sec => rec(sec, 'c3', 'IIVHW,,T,,M,6.0,N,,K')), ...every(.5, 20, 1, sec => rec(sec, 'c4', 'VDVBW,7.0,,A,,,V'))]);
+    return { sog: runs(n.points.sog), cog: runs(n.points.cog), hdg: runs(n.points.hdg), stw: runs(n.points.stw),
+      second: n.series[10], tag: V.navSampleAt(n, 'hdg', 15000).tag, near: V.navNearestAt(n, 'sog', 15000, 3000).tag,
+      others: [...new Set(n.otherHeadings.map(x => [x.port, x.talker, x.type, x.ref, x.heading].join(' ')))], count: n.otherHeadings.length };
+  },
+  // The next device only once the first has been silent for 6 s, and back again; no report from ahead decides.
+  fallback() {
+    const n = read([...every(0, 20, 1, hdt('c1', 'HE', 90)), ...every(40, 60, 1, hdt('c1', 'HE', 90)), ...every(.5, 60, 1, hdt('c2', 'GP', 95))]);
+    const at = sec => V.navSampleAt(n, 'hdg', sec * 1000)?.value ?? null;
+    return { runs: runs(n.points.hdg), at: [19, 25, 25.4, 26, 39.9, 40].map(at) };
+  },
+  // Two receivers: the first input, both for the track and for the position list. Numbers and letters sort as inputs do.
+  receivers() {
+    const one = (a, b) => { const n = read([...every(0, 10, 1, gga(a, 'GP', '1')), ...every(.5, 10, 1, gga(b, 'GP', '5')), ...every(.6, 10, 1, vtg(b, 'GP', 50, 5)), ...every(.1, 10, 1, vtg(a, 'GP', 10, 1))]);
+      return { ports: [...new Set(n.fixes.map(f => f.port))], n: n.fixes.length, lat: [...new Set(n.series.map(o => +(o.lat * 60).toFixed(3)))], sog: runs(n.points.sog) }; };
+    return { letters: one('c2', 'c10'), swapped: one('c10', 'c2'), numbers: one(12, 9) };
+  },
+  // One receiver of several satellite systems, and one device repeating itself, are one device.
+  single() {
+    const n = read([...every(0, 10, 1, gga('c1', 'GP', '1')), ...every(.2, 10, 1, vtg('c1', 'GN', 10, 1)), ...every(.4, 10, 1, sec => rec(sec, 'c1', 'GPVTG,20,T,,M,2,N,,K,A')),
+      ...every(0, 10, 1, sec => rec(sec, 'c2', 'HEHDT,90,T')), ...every(.5, 10, 1, sec => rec(sec, 'c2', 'HETHS,91,A'))]);
+    return { sog: n.points.sog.t.length, hdg: n.points.hdg.t.length, fixes: n.fixes.length, others: n.otherHeadings.length };
+  },
+  // A device that only reports every 10 s would let the other one in between its reports: the steady one is used.
+  slow() {
+    const n = read([...every(0, 120, 10, sec => [rec(sec, 'c1', 'GPRMC,000000,A,1000.0,N,12000.0,E,4.0,40,010126,,,A'), vtg('c1', 'GP', 40, 4)(sec + .3)]), ...every(.5, 120, 1, vtg('c2', 'VD', 41, 4.3))]);
+    return { sog: runs(n.points.sog), port: n.fixes[0].port, fixes: n.fixes.length };
+  },
+  // Records out of time order: the values come back in time order, from one device.
+  unsorted() {
+    const n = V.navSeries([...every(0, 10, 1, hdt('c1', 'HE', 90)), ...every(.5, 10, 1, hdt('c2', 'GP', 95)), ...every(-5, 0, 1, hdt('c1', 'HE', 89))]);
+    return { runs: runs(n.points.hdg), rising: n.points.hdg.t.every((t, i, a) => !i || t >= a[i - 1]), others: n.otherHeadings.length };
+  },
+};
+
+const name = process.argv[2];
+if (!Object.hasOwn(cases, name)) throw Error('Unknown navigation test');
+console.log(JSON.stringify(cases[name]()));
