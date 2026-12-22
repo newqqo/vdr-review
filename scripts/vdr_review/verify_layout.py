@@ -45,6 +45,12 @@ def divider(page, first: str, second: str):
     return page.locator("#areaTools .splitter").nth(at)
 
 
+def open_menu(page, name: str) -> None:
+    """The menu of an area is filled once it is open: wait for its entries before reading them."""
+    page.locator(f".area-menu[data-area={name}] > summary").click()
+    page.locator(".area-menu[open] button").first.wait_for()
+
+
 def area(page, name: str, *steps: str) -> None:
     """Choose in the menu of an area: a panel to show, or a split and then the panel for the new half."""
     page.locator(f".area-menu[data-area={name}] > summary").click()
@@ -254,7 +260,7 @@ def layouts(page, out: Path) -> dict:
     area(page, "text", "ui.radarTitle")
     swapped = panels()
     assert swapped["edpanel"] == screens["radarDetails"] and swapped["radarDetails"] == screens["edpanel"], (screens, swapped)
-    page.locator(".area-menu[data-area=text] > summary").click()
+    open_menu(page, "text")
     offered = page.locator(".area-menu[open] button").evaluate_all("bs=>bs.map(b=>b.dataset.i18n)")
     assert "layout.removeArea" not in offered and "layout.event" not in offered and "layout.splitRow" in offered, offered
     page.keyboard.press("Escape")
@@ -262,7 +268,7 @@ def layouts(page, out: Path) -> dict:
     page.locator("#layoutUndo").click()
     assert panels() == screens
     # An area too low for two cannot be split that way.
-    page.locator(".area-menu[data-area=map] > summary").click()
+    open_menu(page, "map")
     assert page.locator(".area-menu[open] [data-i18n='layout.splitCol']").is_disabled(), screens
     page.keyboard.press("Escape")
     # Up to eight areas, none over another, each of a usable size, then no more splits.
@@ -276,7 +282,7 @@ def layouts(page, out: Path) -> dict:
         assert x >= 0 and y >= 0 and w > 0 and h > 0, eight
         for X, Y, W, H in boxes[i + 1:]:
             assert x + w <= X + 1 or X + W <= x + 1 or y + h <= Y + 1 or Y + H <= y + 1, eight
-    page.locator(".area-menu[data-area=map] > summary").click()
+    open_menu(page, "map")
     assert page.locator(".area-menu[open] [data-i18n='layout.splitRow']").count() == 0
     page.keyboard.press("Escape")
     for panel in ("stream", "navigation", "event"):
@@ -288,7 +294,7 @@ def layouts(page, out: Path) -> dict:
     assert prefs()["name"] == "mine" and prefs()["lock"] is True and panels() == mine
     bar = page.locator("#areaTools .splitter:not([hidden])").first
     assert bar.get_attribute("aria-disabled") == "true" and bar.get_attribute("tabindex") == "-1"
-    page.locator(".area-menu[data-area=map] > summary").click()
+    open_menu(page, "map")
     assert page.locator(".area-menu[open] [data-i18n='layout.removeArea']").count() == 0
     page.keyboard.press("Escape")
     page.locator("#layoutMenu > summary").click()

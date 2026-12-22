@@ -209,7 +209,7 @@ function create(deps) {
       const unit = { member, frames, img, stateId: state.id, shown: undefined, key: '', token: 0, error: null };
       const real = frames.find((f) => !f.placeholder) || frames[0];
       html(cap.id, () => '<b>' + esc(screenLabel(real)) + '</b> <span class="note" title="' + esc(source(real)) + '">' + esc(source(real)) + '</span>'
-        + '<button type="button" class="linkbtn radar-save" data-save title="' + esc(VDRI18n.t('ui.savePictureHint')) + '">' + esc(VDRI18n.t('ui.savePicture')) + '</button>');
+        + '<button type="button" class="linkbtn radar-save" data-save title="' + esc(VDRI18n.t('ui.savePictureHint')) + '" aria-label="' + esc(VDRI18n.t('ui.savePicture').slice(2)) + '">⤓<span> ' + esc(VDRI18n.t('ui.savePicture').slice(2)) + '</span></button>');
       img.tabIndex = 0; img.setAttribute('role', 'button'); img.setAttribute('aria-labelledby', cap.id);
       img.onclick = () => { radarOpen = unit; resetZoom(); showRadarBig(); radarDialog.showModal(); radarTick(tNow()); };
       img.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); img.click(); } };
