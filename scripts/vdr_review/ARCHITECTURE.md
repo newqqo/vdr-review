@@ -39,7 +39,8 @@ English version below.
 | | `view_moves.js` | 「操船」分頁的「找」：車鐘各檔位、大舵角、軸反轉，以及操作與聲音密集的時段。和曲線讀同一份資料，不匯出。可在 Node 測試。 |
 | | `view_radar.js` | 雷達與 ECDIS 畫面、放大檢視、選看哪幾個畫面。 |
 | | `view_gauges.js` | 操船面板的圖示：船形（相對風、橫移）、舵角條、車鐘階梯。由 `view_conning.js` 使用。 |
-| | `view_digital.js`、`view_conning.js`、`view_raw.js` | 數位輸入、操船資料、原始句子三張表。 |
+| | `inputs.js` | 類比輸入與感測器接點（FURUNO 電壓、HLD-B 的 `$VRXDR`）：依錄音自帶的設定命名、換算；沒有標準句子時補上操船資料的舵角、舵令、轉速。可在 Node 測試。 |
+| | `view_digital.js`、`view_conning.js`、`view_raw.js` | 輸入訊號（接點與類比輸入）、操船資料、原始句子三張表。 |
 | | `view_events.js` | 警報與事件、JCY-1900 事件紀錄與資料檢查、事件序列與其 CSV。 |
 | | `view_ship.js` | 播放列下方的當下船況；聽寫 CSV 每句附的船況欄。 |
 | | `view_streams.js` | 資料流清單、時鐘核對、VDR 版本、本聲道資料狀況。 |
@@ -127,7 +128,8 @@ the build and tests work, and where a new VDR format plugs in. See [GUIDE.md](GU
 | | `view_map.js`, `view_plot.js`, `view_radar.js` | Map; time plot; radar and ECDIS screens. |
 | | `view_trend.js` | Conning curves under the time plot: rudder and order, telegraph, engine and shaft speed, pitch, rate of turn, depth, and the transcript on the same axis. Loads in Node. |
 | | `view_moves.js` | "Find" in the conning panel: telegraph steps, large rudder angles, reversed shafts, and periods with many orders and much sound. Reads the same lanes as the curves; nothing is exported. Loads in Node. |
-| | `view_digital.js`, `view_conning.js`, `view_raw.js` | Digital inputs, conning values, raw sentences. |
+| | `inputs.js` | Analog inputs and sensor contacts (FURUNO voltages, `$VRXDR` of HLD-B), named and scaled by the recording's own settings; stands in for rudder, order and speed where the recording has no sentence. Loads in Node. |
+| | `view_digital.js`, `view_conning.js`, `view_raw.js` | Inputs (contacts and analog), conning values, raw sentences. |
 | | `view_gauges.js` | Pictures in the Conning panel, used by `view_conning.js`: ship with relative wind and sideways speed, rudder bars, telegraph ladders. |
 | | `view_events.js`, `view_ship.js`, `view_streams.js` | Alarms, JRC logs and checks, the event sequence and its CSV; the ship-state strip and transcript CSV columns; the stream list and data status. |
 | | `export_wav.js` | Channel WAV export with the alignment file and the source receipt. |

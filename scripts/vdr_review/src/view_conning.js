@@ -1,7 +1,8 @@
 // @ts-check
 // 操船資料：舵角、操舵模式、車鐘、推進器、轉速、轉向率、風、水深，依 IEC 61162-1 解讀各儀器送給 VDR 的句子。
 // Conning values as the instruments sent them to the VDR (IEC 61162-1); nothing here is computed by the tool, except
-// that a rudder order recorded as a raw input is converted with the scale in the recording's own display layout (.vee).
+// raw inputs converted with the scale in the recording itself: the rudder order of a .vee display layout, and the
+// rudder, order and speed inputs of FURUNO and HLD-B (inputs.js), used where the recording has no RSA, ROR or RPM.
 const VDRConningView = (() => {
 'use strict';
 /**
@@ -10,7 +11,7 @@ const VDRConningView = (() => {
  */
 function create(deps) {
   const { $, tr, esc, html, sourceLabel, S, queryMs, tNow } = deps;
-  const { lastT } = VDRViewUtil;
+  const { lastT, signed } = VDRViewUtil;
   // ---- 操船資料（舵、車鐘、推進器、轉向率、風、水深）：各儀器送給 VDR 的數值，依 IEC 61162-1 解讀，不是本工具計算 ----
   // 顯示播放位置當下或之前最近的一筆；超過一段時間沒有新資料就註明幾秒前。
   const CV = S.conning?.values || {}, CODES = {
@@ -38,10 +39,11 @@ function create(deps) {
   const deg3 = (v) => String(Math.round(v) % 360).padStart(3, '0') + '°';
   const conningRows = [];
   const conningRow = (key, label, value) => conningRows.push({ key, label, value });
-  const rudderValue = reports => ms => {
-    const x = latest(reports, ms);
-    return x && [x, x.stbd != null && x.portSide != null ? tr('conn.twoRudders', { stbd: side(x.stbd, '°'), port: side(x.portSide, '°') }) : side(x.stbd ?? x.portSide, '°')];
-  };
+  // The sign of a calibrated input was set on board, so it is shown as recorded and named no side.
+  const rudderText = x => x.signed ? signed(x.stbd, '°') : x.stbd != null && x.portSide != null ? tr('conn.twoRudders', { stbd: side(x.stbd, '°'), port: side(x.portSide, '°') }) : side(x.stbd ?? x.portSide, '°');
+  const rudderValue = reports => ms => { const x = latest(reports, ms); return x && [x, rudderText(x)]; };
+  // A value from an input is named after it, also when it is the only one.
+  const fromInput = (key, list) => () => list?.[0]?.signed ? tr('conn.of', { label: tr(key), which: sourceLabel(list[0].port) }) : tr(key);
   // 兩個以上的輸入都送舵角時，船況列與逐字稿把各輸入都列出並註明來源，不替使用者挑一路。
   // 實例：自動舵那一路整段停在同一值，只有舵角感測器那一路在動；只顯示最新一筆會在兩者之間跳。
   const rudders = byInstrument(CV.rudder, x => x.port);
@@ -51,9 +53,8 @@ function create(deps) {
     const reports = xs.map(x => x.v[0]);
     return [reports.reduce((a, b) => (a.t > b.t ? a : b)), xs.map(({ port, v }) => agedValue(at(v[1], sourceLabel(port)), v[0], ms)).join(' · '), Infinity, reports];
   };
-  if (rudders.size) conningRow('rudder', () => tr('conn.row.rudder'), rudders.size < 2 ? rudderValue(CV.rudder) : everyRudder);
-  if (CV.order?.length) conningRow('order', () => tr('conn.row.order'), (ms) => { const x = latest(CV.order, ms);
-    return x && [x, at(x.stbd != null && x.portSide != null ? tr('conn.twoRudders', { stbd: side(x.stbd, '°'), port: side(x.portSide, '°') }) : side(x.stbd ?? x.portSide, '°'), coded('loc', x.loc))]; });
+  if (rudders.size) conningRow('rudder', rudders.size < 2 ? fromInput('conn.row.rudder', CV.rudder) : () => tr('conn.row.rudder'), rudders.size < 2 ? rudderValue(CV.rudder) : everyRudder);
+  if (CV.order?.length) conningRow('order', fromInput('conn.row.order', CV.order), (ms) => { const x = latest(CV.order, ms); return x && [x, at(rudderText(x), coded('loc', x.loc))]; });
   if (CV.steer?.length) conningRow('steer', () => tr('conn.row.steer'), (ms) => { const x = latest(CV.steer, ms);
     return x && [x, [coded('mode', x.mode), x.heading != null && /^[SH]$/.test(x.mode) ? tr('conn.setHeading', { value: x.heading.toFixed(1) + '°' }) : '',
       x.track != null && x.mode === 'T' ? tr('conn.setTrack', { value: x.track.toFixed(1) + '°' }) : ''].filter(Boolean).join(' · '), 120]; });
@@ -101,7 +102,7 @@ function create(deps) {
   for (const k of rpmKeys) {
     const reports = rpmIndex.get(rpmId(k)), label = () => tr('conn.row.rpm' + k.source);
     const numbered = k.n || rpmKeys.some(y => y !== k && y.port === k.port && y.source === k.source);
-    const which = () => [rpmPorts ? k.port : '', numbered ? tr(k.source === 'S' ? 'conn.shaft' : 'conn.engine', { number: k.n }) : ''].filter(Boolean).join(tr('conn.sep'));
+    const which = () => k.source === 'I' ? sourceLabel(k.port) : [rpmPorts ? k.port : '', numbered ? tr(k.source === 'S' ? 'conn.shaft' : 'conn.engine', { number: k.n }) : ''].filter(Boolean).join(tr('conn.sep'));
     conningRow('rpm' + k.port + '|' + k.source + '|' + k.n, () => which() ? tr('conn.of', { label: label(), which: which() }) : label(), (ms) => {
       const x = latest(reports, ms);
       return x && [x, [x.rpm != null ? x.rpm.toFixed(1) + ' rpm' : '', x.pitch != null ? tr('conn.pitch', { value: x.pitch.toFixed(1) + '%' }) : ''].filter(Boolean).join(' ')]; });

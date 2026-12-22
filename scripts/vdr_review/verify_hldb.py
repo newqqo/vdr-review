@@ -81,6 +81,19 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         seek(page, t0 + 6000)
         result["navigation"] = [page.locator(s).text_content() for s in ("#vsog", "#vhdg")]
         assert "8.0" in result["navigation"][0] and "45.0" in result["navigation"][1], result["navigation"]
+        # Contacts and converter counts ($VRXDR), named and scaled by the settings file.
+        page.locator("#digitalDetails").evaluate("n => { n.open = true; }")
+        page.wait_for_function("document.querySelector('#digitalNow')?.innerText.includes('RELEASED')", timeout=30000)
+        now = page.locator("#digitalNow tr").all_inner_texts()
+        assert len(now) == 2 and "Synthetic NFU port" in now[0] and "或更早" in now[0] and "狀態 0" in now[1], now
+        changes = page.locator("#digitalList table.changes tbody tr").all_inner_texts()
+        assert len(changes) == 2 and "RELEASED → PUSHED" in changes[0] and "PUSHED → RELEASED" in changes[1], changes
+        assert "50.0 R/MIN" in page.locator("#analogNow").inner_text() and "1500" in page.locator("#analogNow").inner_text()
+        seek(page, t0 + 35000)
+        page.wait_for_function("document.querySelector('#digitalNow').innerText.includes('PUSHED')", timeout=30000)
+        # Without RPM sentences the scaled input is the speed in the conning panel, under its own name.
+        page.locator("#conningDetails").evaluate("n => { n.open = true; }")
+        assert "轉速（Synthetic shaft rotation speed）" in page.locator("#conningList").inner_text(), page.locator("#conningList").inner_text()
         # Screens: the H.264 pictures are decoded in a background worker and shown by the time stored with each picture.
         page.locator("#radarDetails").evaluate("n => { n.open = true; }")
         seek(page, t0 + 6000)
@@ -106,7 +119,7 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         streams = page.locator("#streamList").inner_text()
         # The screen file whose MD5 differs from digest.txt is listed as unreadable.
         assert "有 1 張畫面讀不出來，不顯示：畫面檔（.hlv）的 MD5 和 digest.txt 記的不同" in streams, streams[:800]
-        for text in ("Synthetic GPS", "Synthetic gyro", "Synthetic AIS", "GPRMC", "HEHDT",
+        for text in ("Synthetic GPS", "Synthetic gyro", "Synthetic AIS", "GPRMC", "HEHDT", "VRXDR", "感測器輸入", "數位輸入（設定啟用 3 個）", "類比輸入（設定啟用 1 個）",
                      "設定檔裡的錄音輸入：Line1 Synthetic bridge mic 1", "Line4 Synthetic VHF 1"):
             assert text in streams, (text, streams[:800])
         assert "SYNTHETIC TEST VESSEL" not in page.content(), "vessel identity shown"

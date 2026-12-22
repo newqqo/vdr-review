@@ -37,6 +37,15 @@ H264 = Path(__file__).resolve().parents[2] / "tests" / "fixtures"
 HLV_STEP_MS = 2000
 SERIALS = ((1, "Synthetic GPS", "RMC,GGA"), (2, "Synthetic gyro", "HDT"), (3, "Synthetic AIS", "*"))
 LINES = ("Synthetic bridge mic 1", "Synthetic bridge mic 2", "Synthetic wing mic", "Synthetic VHF 1")
+# The sensor map: (channel, keys). Contacts and converter counts arrive in $VRXDR on S1; the last two are not used.
+SENSORS = (
+    (4, {"Name": "Synthetic NFU port", "Source": "S1_XDR0101", "Type": "DI", "Format": "PUSHED/RELEASED"}),
+    (5, {"Name": "Synthetic panel fault", "Source": "S1_XDR0102", "Type": "DI", "Format": ""}),
+    (6, {"Name": "Synthetic shaft rotation speed", "Source": "S1_XDR0201", "Type": "AI", "Unit": "R/MIN", "Curve": "1000,0;2000,100;3000,180;"}),
+    (7, {"Name": "Synthetic heading", "Source": "S2_HDT", "Type": "SR", "Unit": "DEG"}),
+    (8, {"Name": "Synthetic spare", "Source": "S1_XDR0109", "Type": "DI", "Format": "ON/OFF"}),
+)
+NFU_S = (30, 50)       # seconds after T0 between which the first contact is closed
 EMPTY_MD5 = hashlib.md5(b"").hexdigest()
 
 
@@ -65,7 +74,7 @@ def encode(ffmpeg: str, hz: int, samples: int, phase_s: float) -> bytes:
 
 
 def nmea(start: datetime, seconds: int) -> bytes:
-    """Every second: RMC and GGA on S1, HDT on S2; one AIS line on S3; one unreadable line. A file that starts
+    """Every second: RMC, GGA and the sensor readings (XDR) on S1, HDT on S2; one AIS line on S3; one unreadable line. A file that starts
     in minute 59 also holds a line from minute 00, which belongs to the next hour."""
     lines = []
     for k in range(seconds):
@@ -74,6 +83,8 @@ def nmea(start: datetime, seconds: int) -> bytes:
         lines.append(f"{mmss};S1;" + sentence(f"GPRMC,{hhmmss}.00,A,2500.000,N,12130.000,E,{SOG:.1f},{HDG:.1f},231026,,,A"))
         lines.append(f"{mmss};S1;" + sentence(f"GPGGA,{hhmmss}.00,2500.000,N,12130.000,E,1,08,1.0,10.0,M,,M,,"))
         lines.append(f"{mmss};S2;" + sentence(f"HEHDT,{HDG:.1f},T"))
+        nfu = int(NFU_S[0] <= (t - T0).total_seconds() < NFU_S[1])
+        lines.append(f"{mmss};S1;" + sentence(f"VRXDR,S,{nfu},,0101,S,0,,0102,G,1500,,0201"))
     ais = "AIVDM,1,1,,A,15M67FC000G?ufbE`FepT@3n00Sa,0"
     lines.append(start.strftime("%M:%S") + f".50;S3;!{ais}*{checksum(ais)}")
     lines.append("not a log line")
@@ -119,6 +130,8 @@ def settings() -> bytes:
     text += [f"Line{i}={name},0,4000,100" for i, name in enumerate(LINES, 1)]
     text += ["", "[Serials]"]
     text += [f"S{n}={name};4800,8N1;{sent};1.0" for n, name, sent in SERIALS]
+    for n, keys in SENSORS:
+        text += ["", f"[Channel-{n}]"] + [f"{k}={v}" for k, v in keys.items()]
     return ("\r\n".join(text) + "\r\n").encode("ascii")
 
 

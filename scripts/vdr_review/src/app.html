@@ -390,7 +390,7 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
 .gauge svg{display:block;width:100%;overflow:visible}.gauge.ship{width:172px}.gauge.rudder{width:200px;max-width:100%;margin-bottom:6px}.gauge.telegraph{width:170px}.gauge .keys{display:flex;flex-wrap:wrap;gap:0 10px}
 .gauge text{font-size:12px;fill:var(--fg)}.gauge .mid,.gauge .big{text-anchor:middle}.gauge .end{text-anchor:end}.gauge .big{font-size:19px;font-weight:600}
 .gauge.ship text{paint-order:stroke;stroke:#fff;stroke-width:3px}.gauge .ring{fill:none;stroke:#9db0bb}.gauge .zero{stroke:var(--fg)}.gauge .hull{fill:#fff;stroke:#5b6b6f;stroke-width:1.5}.gauge .track{fill:#fff;stroke:#9db0bb}
-.gauge .ink{fill:var(--fg)}.gauge .wind{fill:#1c6dd0}.gauge .port{fill:#c62828}.gauge .stbd{fill:#1b7f3b}.gauge .shaft{fill:none;stroke-width:3}
+.gauge .ink{fill:var(--fg)}.gauge .wind,.gauge .plain{fill:#1c6dd0}.gauge .port{fill:#c62828}.gauge .stbd{fill:#1b7f3b}.gauge .shaft{fill:none;stroke-width:3}
 .gauge .wind.shaft{stroke:#1c6dd0}.gauge .port.shaft{stroke:#c62828}.gauge .stbd.shaft{stroke:#1b7f3b}
 .gauge :is(.ahead,.astern,.stop){fill:#fff;stroke:#9db0bb}.gauge .ahead.on{fill:#1b7f3b}.gauge .astern.on{fill:#c62828}.gauge .stop.on{fill:#45565f}.gauge .lit{fill:#fff;font-weight:600}.gauge .now{font-weight:600}
 .gauge .old{opacity:.35}
@@ -614,7 +614,7 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
   <li data-i18n="ui.notice.scope">本機輔助核聽工具，不是原廠播放器或鑑定結果。原始檔唯讀；錄音、逐字稿與匯入的圖資只在本機處理，不會上傳，只有底圖圖磚會連網。正式引用前，請以原廠播放或獨立時鐘核對。</li>
   <li data-i18n="ui.notice.enhance">濾波放大只供聽辨，不能證明原本聽不清楚的字句；引用時以原音為準。</li>
   <li data-i18n="ui.notice.activity">聲音活動波形只供定位，不是音量、講者或確定發話的判定。灰底是尚未分析，斜線是缺段（沒有錄音資料）；兩者都不等於安靜。</li>
-  <li data-i18n="ui.notice.values">雷達、ECDIS 畫面上的數值是儀器當時的顯示；儀器數值依 IEC 61162-1（NMEA 0183）公開欄位定義解讀；數位輸入是 VDR 收到的接點開關。只有 .vee 的舵令由本工具依錄音自帶的校正換算，其他都不是本工具計算；也都不代表已確認現場狀況。</li>
+  <li data-i18n="ui.notice.values">雷達、ECDIS 畫面上的數值是儀器當時的顯示；儀器數值依 IEC 61162-1（NMEA 0183）公開欄位定義解讀；數位輸入是 VDR 收到的接點開關。由本工具依錄音自帶的校正換算的只有兩種：.vee 的舵令，以及 FURUNO 與 HLD-B 的類比輸入（舵角、轉速等）；其他都不是本工具計算，也都不代表已確認現場狀況。</li>
   <li data-i18n="ui.notice.config">聲道名稱與麥克風位置依廠商手冊或 VDR 設定檔，描述的是安裝或匯出當時的設定，不代表錄音當時一定如此，也未確認實際麥克風位置。</li>
   <li data-i18n="ui.notice.formats">多數格式與欄位依實際匯出推定，不是原廠文件，也不代表各廠牌、機型、韌體都已實機驗證。</li>
   <li data-i18n="ui.notice.charts">匯入的海圖圖層僅供參考，不是航行用海圖，圖資日期可能與事故日期不同。</li>
@@ -746,7 +746,7 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
  </div>
 </details>
 <details id="digitalDetails" class="tool" hidden>
- <summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2 18h5V6h5v12h5V6h5"/></svg><span data-i18n="layout.digital">數位輸入</span><span class="tab-count" id="digitalCount"></span></summary>
+ <summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2 18h5V6h5v12h5V6h5"/></svg><span data-i18n="layout.digital">輸入訊號</span><span class="tab-count" id="digitalCount"></span></summary>
  <div class="tool-window">
   <div class="tool-scroll"><div id="digitalList"></div></div>
  </div>

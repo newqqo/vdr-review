@@ -22,7 +22,7 @@
   /**
    * @typedef {[number, number]} Point UTC ms and value
    * @typedef {{ label: () => string, points: Point[], order: boolean, limit: number, hold: boolean }} Series
-   * @typedef {{ key: string, title: () => string, text: (value: number) => string, series: Series[] }} Lane
+   * @typedef {{ key: string, title: () => string, text: (value: number) => string, series: Series[], signed?: boolean }} Lane
    * @typedef {{ from: number, to: number, peak: number, already: boolean }} Run
    * @typedef {{ t: number, to: number, peak: number, already: boolean, order: number | null, answer: number | null, alone: boolean,
    *   text: (value: number) => string, who: (() => string)[] }} Hit
@@ -99,7 +99,7 @@
       runs(s, enter, stay, from, to).map(r => /** @type {Hit} */ ({ t: r.from, to: r.to, peak: r.peak, already: r.already, order: null, answer: null, alone: false, text: lane.text, who: [s.label] }));
     if (rudder) {
       const actual = rudder.series.filter(s => !s.order), series = actual.length ? actual : rudder.series;
-      for (const [key, sign] of /** @type {[string, number][]} */ ([['stbd', 1], ['port', -1]]))
+      for (const [key, sign] of /** @type {[string, number][]} */ (rudder.signed ? [['plus', 1], ['minus', -1]] : [['stbd', 1], ['port', -1]]))
         out.push({ key, group: 'rudder', hits: together(series.map(s => seen(rudder, s, v => v * sign >= LARGE, v => v * sign >= EASED))) });
     }
     // The sign of RPM is the direction of rotation, not ahead or astern: reversed is against the way that shaft mostly turned.

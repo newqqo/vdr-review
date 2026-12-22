@@ -4,8 +4,8 @@
 //   …_n.ogg：聲道 n（1–4；手冊稱 Audio 1–4，是 4 個混音器的輸出），每檔是完整獨立的 Ogg Vorbis（實例為單聲道 22.05 kHz）。
 //   ….dat：NMEA 文字，每行「分:秒.百分秒;S<串口>;句子」，時與日取自檔名（實例中與 ZDA 的 UTC 相差 0.5 秒內）。
 //   …_n.hlv：畫面 n，H.264（profile_idc 144，已自標準移除的舊 High 4:4:4；實例 1280×1024、每檔 15–20 張），瀏覽器與 FFmpeg 都無法解碼，
-//   由 h264.js 在背景解碼（hlv_worker.js）；結構見 parseHlv。….ini：設定；只讀 [Audio] 的 Line 名稱與 [Serials] 的串口名稱，
-//   其他區段（含船名、IMO、MMSI 等識別資料）不讀。digest.txt：同資料夾各檔的 MD5（md5sum 格式）。
+//   由 h264.js 在背景解碼（hlv_worker.js）；結構見 parseHlv。….ini：設定；只讀 [Audio] 的 Line 名稱、[Serials] 的串口名稱
+//   與 [Channel-N] 的感測器表，其他區段（含船名、IMO、MMSI 等識別資料）不讀。digest.txt：同資料夾各檔的 MD5（md5sum 格式）。
 // 錄音時間：檔名只到秒，且是 VDR 系統時鐘（NMEA 每行的時間也是；系統時鐘會依 GPS 校正，音效卡的取樣時鐘不跟著校正）。
 // 實例中相鄰兩檔的檔名差和前一檔長度相差 ±1.1 秒內，時鐘校正時可達數秒。所以同一聲道相鄰的檔依樣本數首尾相接
 // （錄音不留人為的空白或重疊），再整段平移到各切點和自己檔名那一秒的中間相差最小；相差會超過 1 秒時從那個檔斷開另起一段。
@@ -70,13 +70,43 @@ function parseDigest(bytes, path) {
   return map;
 }
 // 設定檔：只讀 [Audio] 的 LineN（第一欄＝輸入名稱）與 [Serials] 的 SN（第一欄＝設備名稱，第三欄＝接收句子）。
-// 其他區段不讀。名稱必須是可列印的 ASCII；不合的項目略過（只影響標示）。
+// [Channel-N] 是感測器表，只取接點（DI）與轉換器數值（AI），它們都來自 $VRXDR：Source「S1_XDR0101」＝串口 1、句子裡編號 0101 的那一項；
+// 接點的 Format「A/B」＝狀態 1 顯示 A、狀態 0 顯示 B（與原廠播放軟體顯示的相符）；AI 的 Curve 是「原始值,數值;…」的折線。
+// 其他區段不讀。名稱必須是可列印的 ASCII；不合的項目略過（只影響標示與換算）。
+const SENSOR_RE = /^S(\d{1,2})_XDR([A-Z0-9]{1,8})$/i, MAX_SENSORS = 999;
+function sensorOf(number, p) {
+  const source = SENSOR_RE.exec(p.source || ''), type = (p.type || '').toUpperCase(), text = (v) => /^[\x20-\x7e]{1,80}$/.test(v || '') ? v : '';
+  if (!source || (type !== 'DI' && type !== 'AI') || !text(p.name)) return null;
+  const states = type === 'DI' && /^([^/]{1,20})\/([^/]{1,20})$/.exec(text(p.format));
+  return { number, name: p.name, port: 'c' + +source[1], id: source[2], type, unit: text(p.unit), on: states ? states[1].trim() : '', off: states ? states[2].trim() : '',
+    curve: type === 'AI' ? curveOf(p.curve || '') : null };
+}
+// 實例中有一條曲線把一個分號寫成逗號，所以兩種符號都當分隔，依序兩個一組；數字不成對，或原始值不是遞增，就不換算。
+function curveOf(text) {
+  const n = text.split(/[;,]/).map(x => x.trim());
+  if (n[n.length - 1] === '') n.pop();
+  if (n.length < 4 || n.length % 2 || !n.every(x => /^[+-]?\d{1,7}(?:\.\d{1,6})?$/.test(x))) return null;
+  const points = [];
+  for (let i = 0; i < n.length; i += 2) points.push([+n[i], +n[i + 1]]);
+  return points.every((p, i) => !i || p[0] > points[i - 1][0]) ? points : null;
+}
 function parseIni(bytes) {
-  const lines = [], serials = [];
-  let section = '';
+  const lines = [], serials = [], channels = new Map();
+  let section = '', channel = null;
   for (const raw of latin1(bytes).split(/\r?\n/)) {
     const line = raw.trim(), head = /^\[([^\]]*)\]$/.exec(line);
-    if (head) { section = head[1].toLowerCase(); continue; }
+    if (head) {
+      section = head[1].toLowerCase();
+      const n = /^channel-(\d{1,3})$/.exec(section);
+      channel = n && !channels.has(+n[1]) && channels.size < MAX_SENSORS ? {} : null;
+      if (channel) channels.set(+n[1], channel);
+      continue;
+    }
+    if (channel) {
+      const p = /^(Name|Source|Type|Unit|Format|Curve)=(.*)$/i.exec(line);
+      if (p) channel[p[1].toLowerCase()] = p[2].trim();
+      continue;
+    }
     if (section !== 'audio' && section !== 'serials') continue;
     const kv = /^([A-Za-z]+)(\d{1,2})=(.*)$/.exec(line);
     if (!kv) continue;
@@ -88,7 +118,8 @@ function parseIni(bytes) {
       if (/^[\x20-\x7e]{1,40}$/.test(name)) serials.push({ port: 'c' + +kv[2], number: +kv[2], name, sentences });
     }
   }
-  return { lines: lines.sort((a, b) => a.line - b.line), serials: serials.sort((a, b) => a.number - b.number) };
+  return { lines: lines.sort((a, b) => a.line - b.line), serials: serials.sort((a, b) => a.number - b.number),
+    sensors: [...channels].map(([n, p]) => sensorOf(n, p)).filter(Boolean).sort((a, b) => a.number - b.number) };
 }
 // 一個 .ogg 檔：單一串流、第一頁 BOS、最後一頁 EOS、頁序連續、標頭頁 granule 為 0、Vorbis 單聲道；最後的 granule＝樣本數。
 function oggStream(bytes, path) {

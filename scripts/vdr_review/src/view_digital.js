@@ -1,41 +1,44 @@
 // @ts-check
-// 數位輸入（FURUNO sporadic）：目前各輸入的狀態與載入時段內的每次變化，狀態文字取自錄音內的設定。
-// Digital inputs recorded by FURUNO VDRs: state now, and every change in the review window.
+// 數位與類比輸入（FURUNO sporadic、HLD-B 的 $VRXDR）：目前各輸入的狀態與數值、載入時段內的每次開關變化，名稱、狀態文字與換算取自錄音內的設定。
+// Digital and analog inputs recorded by FURUNO and HLD-B VDRs: state and value now, and every on/off change in the review window.
 const VDRDigitalView = (() => {
 'use strict';
 /**
- * Builds the digital-input panel. S.refreshDigitalWindow(start, end) and S.digitalMarks are set here, as before the split.
+ * Builds the inputs panel. S.refreshDigitalWindow(start, end) and S.digitalMarks are set here, as before the split.
  * @param {VDRViewContext} deps
  */
 function create(deps) {
   const { $, tr, esc, html, errorText, infoNote, fmtDT, fmtClock, S, W0, W1, ofs, tNow, seekReport } = deps;
-  // ---- 數位輸入變化（FURUNO sporadic）：載入時段內每次開關變化，狀態文字取自錄音內的設定 ----
-  const { PAGE_ROWS, pageStart, lastAtOrBefore } = VDRViewUtil;
+  const { PAGE_ROWS, pageStart, lastAtOrBefore, lastT, signed } = VDRViewUtil;
   const pageControls = (offset, count) => VDRViewUtil.pageControls(offset, count, tr, esc);
-  let digitalRows = [], digitalCur = -2, digitalNowBody = null, digitalNowLast = '', digitalText = null;
+  let digitalRows = [], digitalCur = -2, digitalNowBody = null, digitalNowLast = '', digitalText = null, analogBody = null, analogLast = '';
   function digitalTick(t) {
     if (!digitalNowBody) return;
     const ms = Math.floor(t * 1000 + 0.0005), i = lastAtOrBefore(digitalRows, ms);
     const h = digitalNowBody(ms);
     if (h !== digitalNowLast) { digitalNowLast = h; const b = $('digitalNow'); if (b) b.innerHTML = h; }
+    const v = analogBody(ms);
+    if (v !== analogLast) { analogLast = v; const b = $('analogNow'); if (b) b.innerHTML = v; }
     if (i === digitalCur) return;
     digitalCur = i;
     const list = $('digitalList');
     list.querySelector('tr.cur')?.classList.remove('cur');
     list.querySelector('tr[data-i="' + i + '"]')?.classList.add('cur');
   }
-  if (S.extras) {
-    const ex = S.extras, timeline = VDRFuruno.digitalTimeline(ex.digital), fu = S.cls.furuno;
-    const allRows = [], errors = ex.errors.filter(e => e.kind === 'sporadic');
+  // HLD-B contacts come from sentences (inputs.js); FURUNO states from its own records, with the settings of each block.
+  const contacts = S.extras ? null : S.inputs;
+  if (S.extras || contacts) {
+    const timeline = contacts ? contacts.timeline : VDRFuruno.digitalTimeline(S.extras.digital), fu = S.cls.furuno, analog = S.inputs?.analog || [];
+    const allRows = [], errors = contacts ? [] : S.extras.errors.filter(e => e.kind === 'sporadic');
     const configs = new Map(), emptyInputs = [];
     function namesAt(ms) {
-      const config = fu.digital_configs.length ? VDRFuruno.digitalConfigAt(fu, ms) : emptyInputs;
+      const config = contacts ? contacts.digital : fu.digital_configs.length ? VDRFuruno.digitalConfigAt(fu, ms) : emptyInputs;
       if (!configs.has(config)) configs.set(config, new Map(config.map(d => [d.id, d])));
       return configs.get(config);
     }
-    for (const [id, seq] of timeline) seq.forEach((r, k) => allRows.push({
+    for (const [id, seq] of timeline) seq.forEach((r, k) => { if (!r.quiet) allRows.push({
       id, time: r.time, from: k ? seq[k - 1].state : null, to: r.state, uncertain: !!r.uncertain
-    }));
+    }); });
     allRows.sort((a, b) => a.time - b.time || a.id - b.id);
     const stateText = (id, state, ms, uncertain) => {
       if (state == null) return '—';
@@ -49,21 +52,39 @@ function create(deps) {
     digitalText = r => [inputText(r.id, r.time), '', stateText(r.id, r.from, r.time) + ' → ', stateText(r.id, r.to, r.time, r.uncertain)];
     const sinceCell = ms => ms >= W0 + ofs() * 1000 && ms < W1 + ofs() * 1000
       ? '<button type="button" class="etime" data-t="' + ms + '">' + esc(fmtClock(ms / 1000).slice(0, 8)) + '</button>' : esc(fmtDT(ms).slice(0, 19));
-    let lastIndex = -2, lastNames = null, lastLanguage = '', offset = 0, changed = 0;
+    let lastIndex = '', lastNames = null, lastLanguage = '', offset = 0, changed = 0;
+    const inputs = [...timeline];
+    // A contact that stopped reporting has no known state; a state recorded on change (FURUNO) holds until the next one.
+    const stopped = (r, ms) => r.until != null && ms - r.until > VDRInputs.PAUSE;
     digitalNowBody = ms => {
-      const index = lastAtOrBefore(allRows, ms), names = namesAt(ms), language = VDRI18n.getLocale();
+      const now = inputs.map(([, seq]) => { const i = lastAtOrBefore(seq, ms); return i >= 0 && stopped(seq[i], ms) ? -2 - i : i; });
+      const index = now.join(), names = namesAt(ms), language = VDRI18n.getLocale();
       if (index === lastIndex && names === lastNames && language === lastLanguage && digitalNowLast) return digitalNowLast;
       lastIndex = index; lastNames = names; lastLanguage = language;
-      return [...timeline].map(([id, seq]) => {
-        const r = seq[lastAtOrBefore(seq, ms)];
-        return '<tr data-id="' + id + '"><td>' + esc(inputText(id, ms)) + '</td><td>' + (r ? '<b>' + esc(stateText(id, r.state, ms, r.uncertain)) + '</b>' : '—') + '</td><td>' + (r ? sinceCell(r.time) : '') + '</td></tr>';
+      return inputs.map(([id, seq], k) => {
+        const r = seq[now[k]], gone = now[k] < -1 && seq[-2 - now[k]];
+        return '<tr data-id="' + id + '"><td>' + esc(inputText(id, ms)) + '</td><td>' + (r ? '<b>' + esc(stateText(id, r.state, ms, r.uncertain)) + '</b>' : '—') + '</td><td>'
+          + (r ? sinceCell(r.time) + (r.quiet ? ' <span class="note">' + esc(tr('digital.orEarlier')) + '</span>' : '')
+            : gone ? '<span class="note">' + esc(tr('digital.stopped', { time: fmtClock(gone.until / 1000).slice(0, 8) })) + '</span>' : '') + '</td></tr>';
       }).join('');
     };
+    // The latest reading of each analog input, with its age once that has to be said (the conning panel's 10 s).
+    const minus = text => text.replace('-', '−');
+    const analogValue = (a, x) => a.kind === 'rudder' || a.kind === 'order' ? signed(x.value, '°') : minus(x.value.toFixed(1)) + (a.unit ? ' ' + a.unit : '');
+    analogBody = ms => analog.map(a => {
+      const x = a.samples[lastT(a.samples, ms)], age = x ? Math.round((ms - x.t) / 1000) : 0;
+      return '<tr><td>' + esc([a.category, a.name || tr('digital.analogInput', { id: a.id })].filter(Boolean).join('｜')) + '</td><td>' + (!x ? '—' : x.value != null ? '<b>' + esc(analogValue(a, x)) + '</b>'
+        : '<span class="' + (a.scaled ? 'warn' : 'note') + '">' + esc(tr(a.scaled ? 'digital.outOfRange' : 'digital.noScale')) + '</span>') + '</td><td>'
+        + (x ? esc(a.rawUnit ? minus(x.raw.toFixed(2)) + ' ' + a.rawUnit : String(x.raw)) + (age > 10 ? ' <span class="note">' + esc(tr('conn.age', { seconds: age })) + '</span>' : '') : '') + '</td></tr>';
+    }).join('');
     function digitalHTML() {
       digitalCur = -2;
       digitalNowLast = digitalNowBody(Math.floor(tNow() * 1000 + 0.0005));
-      const changes = fu.digital_configs.length - 1;
+      analogLast = analogBody(Math.floor(tNow() * 1000 + 0.0005));
+      const changes = contacts ? 0 : fu.digital_configs.length - 1;
       return (changes > 0 ? '<p class="warn">' + esc(tr('digital.configChanges', { count: changes })) + '</p>' : '')
+        + (analog.length ? '<h3>' + esc(tr('digital.analog')) + '</h3><table class="streams digital now"><thead><tr><th>' + [tr('digital.col.name'), tr('digital.col.value'), tr('digital.col.raw')].map(esc).join('</th><th>')
+          + '</th></tr></thead><tbody id="analogNow">' + analogLast + '</tbody></table>' + infoNote(tr('digital.analogNote')) : '')
         + (timeline.size ? '<h3>' + esc(tr('digital.now')) + '</h3><table class="streams digital now"><thead><tr><th>' + [tr('digital.col.input'), tr('digital.col.state'), tr('digital.col.since')].map(esc).join('</th><th>')
           + '</th></tr></thead><tbody id="digitalNow">' + digitalNowLast + '</tbody></table><h3>' + esc(tr('digital.changes')) + '</h3>' : '')
         + '<p class="note">' + esc(tr(timeline.size ? 'digital.summary' : 'digital.noRecords', { inputs: timeline.size, changed, changes: digitalRows.length })) + '</p>'
@@ -75,7 +96,7 @@ function create(deps) {
             return '<tr data-i="' + (i + offset) + '"><td>' + sinceCell(r.time) + '</td><td>' + esc(label)
               + '</td><td>' + esc(from) + '<b>' + esc(to) + '</b></td></tr>';
           }).join('') + '</tbody></table>' : '')
-        + infoNote(tr('digital.note'));
+        + infoNote(tr(contacts ? 'digital.contactNote' : 'digital.note'));
     }
     S.refreshDigitalWindow = (start, end) => {
       digitalNowLast = ''; // A clock change can invalidate a jump even if the state is unchanged.
@@ -103,7 +124,10 @@ function create(deps) {
     /** Changes in the review window. */
     rows: () => digitalRows,
     /** Cells of a change [input, '', from, to], or null without digital inputs. */
-    text: () => digitalText };
+    text: () => digitalText,
+    /** Where the event sequence says a change comes from; undefined for FURUNO's own records. */
+    origin: contacts ? 'contact' : undefined,
+    source: contacts ? r => 'XDR ' + contacts.digital.find(d => d.id === r.id)?.input : undefined };
 }
 return { create };
 })();

@@ -332,6 +332,10 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         assert "Closed → Opened" in rows[0] and "Opened → Closed" in rows[1] and "Closed → Opened" in rows[2], rows
         assert "Safety: WATER-INGRESS｜Synthetic bilge" in rows[3] and "Normal → Alarm" in rows[3], rows
         assert "Synthetic fire zone 2" not in "\n".join(rows)
+        # Analog inputs: the calibrated one has a value with its sign and no side, the other only its voltage.
+        analog = page.locator("#analogNow tr").all_inner_texts()
+        assert len(analog) == 2 and "+12.5°" in analog[0] and "2.50 V" in analog[0], analog
+        assert "沒有換算設定" in analog[1] and "1.25 V" in analog[1], analog
         note = page.locator("#digitalList details.info")  # the explanation is collapsed under ⓘ
         assert not note.evaluate("n => n.open") and "Active Status" in note.text_content() and "VDR 記錄的變化時間" in note.text_content()
         page.locator("#digitalList tbody tr[data-i='3'] button").click()
@@ -419,7 +423,7 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         for text in ("序列埠 1", "Synthetic GPS｜SYNTHETIC SYN-SER1", "GPRMC 90", "船位、對地航速／航向", "網路感測器 5", "AGRSA 90",
                      "僅列出，尚未解讀", "網路感測器 9", "設定中找不到這個來源", "序列埠 3", "已設定，但載入範圍內沒有收到資料",
                      "數位輸入（設定啟用 3 個）", "Safety: FIRE 2", "雷達／影像輸入（設定啟用 2 個）", "Radar1", "Radar2",
-                     "radar0_0：6 個區塊", "radar1_1：6 個區塊", "已讀取：錄音", "已讀取：雷達畫面", "已讀取：數位輸入狀態", "尚未解讀",
+                     "類比輸入（設定啟用 2 個）", "radar0_0：6 個區塊", "radar1_1：6 個區塊", "已讀取：錄音", "已讀取：雷達畫面", "已讀取：數位輸入狀態", "尚未解讀",
                      "attachedinfo0：6 個區塊 已讀取：沒有使用中海圖（不是 ECDIS 輸入）", "attachedinfo1：6 個區塊 已讀取：使用中海圖"):
             assert text in streams, text
         assert FX.HIDDEN not in page.content(), "vessel identity shown"

@@ -301,6 +301,13 @@ function parseConfig(section, path) {
 // serial 每行標籤「<c…>」對應 Serial（序列埠）類別、「<d…>」對應 Sensor（網路感測器）類別：
 // 依實例中兩類啟用的編號與實際出現的標籤編號完全一致推定，不是原廠文件。
 const clean = (v) => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 200);
+// 類比輸入的兩點校正：[電壓, 工程值] 兩組。沒有啟用校正，或數字不完整、兩點電壓相同時回 null（只有電壓可用）。
+function calibration(p) {
+  if (p['Calibration Active'] !== 'true') return null;
+  const points = [1, 2].map(n => ['', ' Value'].map(what => (p['Calibration Point' + n + what] || '').trim()));
+  if (!points.flat().every(v => /^[+-]?\d{1,7}(?:\.\d{1,6})?$/.test(v)) || +points[0][0] === +points[1][0]) return null;
+  return points.map(x => x.map(Number));
+}
 function inventory(text) {
   const active = (cat) => channelsOf(categorySection(text, cat))
     .filter(c => c.attrs.validity === 'true' && c.params.Active === 'true' && /^\d{1,4}$/.test(c.attrs.id || ''))
@@ -312,7 +319,8 @@ function inventory(text) {
     nmea: [...nmea('Serial', 'c', 'serial'), ...nmea('Sensor', 'd', 'lan')],
     digital: active('Digital').map(({ id, p }) => ({ id, name: clean(p['Data Name']), category: clean(p['Equipment Category']), input: clean(p['Interface (JB or SA1-8)']),
       on: clean(p['Active Status(1)']), off: clean(p['Active Status(0)']) })),
-    analog: active('Analog').map(({ id, p }) => ({ id, name: clean(p['Data Name']), category: clean(p['Equipment Category']), unit: clean(p['Engineering Value Unit']) })),
+    analog: active('Analog').map(({ id, p }) => ({ id, name: [...new Set([clean(p['Type No.(Equipment Name)']), clean(p['Data Name'])].filter(Boolean))].join(' / '),
+      category: clean(p['Equipment Category']), unit: clean(p['Engineering Value Unit']), scale: calibration(p) })),
     image: active('ImageRecordSetting').map(({ id, p }) => ({ id, name: clean(p.No) || String(id) })),
   };
 }
@@ -518,8 +526,9 @@ function parseAttachedInfo(bytes) {
 // 同一區塊內的多次變化接成鏈）、u16 項目序號、u16 旗標（0x8000＝有效）、u32 打包時間、u32（意義未明）、u32 狀態；
 // 類型 500–503（VDR 本身的警報等）沒有狀態欄，16 bytes。紀錄時間是最後變化的時間，可能早於錄音開始。
 // 打包時間（UTC）：秒 6 位、分 6、時 5、日減 1 共 5、月減 1 共 4、年減 1990 共 6；實例 480 個區塊的區塊結束時間都等於檔案時間。
-// 這裡只取數位輸入：類型 111，位址低位＝設定中 Digital 的通道編號，狀態 0／1。
-const DIGITAL_TYPE = 111, VALID = 0x8000;
+// 這裡只取兩類。數位輸入：類型 111，位址低位＝設定中 Digital 的通道編號，狀態 0／1。類比輸入：類型 110，位址低位＝Analog 的通道編號，
+// 值的低 16 位是有號整數，滿刻度 10 V；每 0.5 秒一筆而時間只到秒，所以同一秒有兩筆（與原廠播放軟體顯示的電壓相符）。
+const DIGITAL_TYPE = 111, ANALOG_TYPE = 110, VALID = 0x8000;
 function packedTime(v) {
   return strictUtc(1990 + (v >>> 26), (v >>> 22 & 15) + 1, (v >>> 17 & 31) + 1, v >>> 12 & 31, v >>> 6 & 63, v & 63, 0);
 }
@@ -532,7 +541,7 @@ function parseSporadic(bytes, path, blockStart) {
   let sum = 0; for (let i = 0; i < 16; i++) sum += dv.getUint16(64 + 2 * i, true);
   const start = packedTime(dv.getUint32(8, true)), end = packedTime(dv.getUint32(16, true));
   if (sum !== n || start == null || end == null || end - start !== BLOCK_MS || Math.abs(start - blockStart) > 60000) bad();
-  const digital = [];
+  const digital = [], analog = [];
   for (let i = 0; i < n; i++) {
     const type = dv.getUint16(table + 8 * i, true), addr = dv.getUint32(table + 8 * i + 4, true), size = type >= 500 && type <= 503 ? 16 : 20;
     let o = dv.getUint32(offsets + 4 * i, true);
@@ -542,6 +551,10 @@ function parseSporadic(bytes, path, blockStart) {
         const time = packedTime(dv.getUint32(o + 8, true)), state = dv.getUint32(o + 16, true);
         if (time == null || state > 1) bad();
         digital.push({ id: addr - 0x100000, state, time, blockStart: start, order: hop, snapshot: time < start });
+      } else if (type === ANALOG_TYPE && dv.getUint16(o + 6, true) === VALID && addr > 0x100000 && addr < 0x110000) {
+        const time = packedTime(dv.getUint32(o + 8, true));
+        if (time == null) bad();
+        analog.push({ id: addr - 0x100000, time, volts: dv.getInt16(o + 16, true) * 10 / 32768, blockStart: start });
       }
       const next = dv.getUint32(o, true) & 0xffffff;
       if (!next) break;
@@ -549,7 +562,7 @@ function parseSporadic(bytes, path, blockStart) {
       o = next;
     }
   }
-  return { start, end, digital };
+  return { start, end, digital, analog };
 }
 // Same-second transitions follow block and linked-record order. Subsequent
 // snapshots repeat the last change and must not reorder that chain by state.
@@ -612,7 +625,7 @@ async function readBlockData(bytes, log) {
   const members = await readBlock(bytes, log.path, log.blockId), serial = members.get('serial');
   const parsed = serial && parseSerialText(latin1(serial), log.start, log.path);
   const out = { records: parsed?.records || [], serialSkipped: parsed?.skipped || 0, serialSkippedBySource: parsed?.skippedBySource || {},
-    radar: [], digital: null, alarms: [], alarmSkipped: 0, errors: [] };
+    radar: [], digital: null, analog: [], alarms: [], alarmSkipped: 0, errors: [] };
   const alarm = members.get('alarmblock');
   if (alarm && alarm.length) { const a = parseAlarmText(latin1(alarm), log.start); out.alarms = a.alarms; out.alarmSkipped = a.skipped; }
   for (const [name, data] of members) {
@@ -627,7 +640,7 @@ async function readBlockData(bytes, log) {
   }
   const sporadic = members.get('sporadic');
   if (sporadic) {
-    try { out.digital = parseSporadic(sporadic, log.path + ':sporadic', log.start).digital; }
+    try { const s = parseSporadic(sporadic, log.path + ':sporadic', log.start); out.digital = s.digital; out.analog = s.analog; }
     catch (e) { out.errors.push({ kind: 'sporadic', error: e }); }
   }
   return out;
@@ -635,15 +648,31 @@ async function readBlockData(bytes, log) {
 
 // ---- 索引 ----
 // 沿用先前完整讀過、大小與修改時間都沒變的區塊（呼叫端負責比對）。設定全文只存在第一個區塊，其餘只存指紋。
+const validAnalog = list => Array.isArray(list) && list.every(a => a && Number.isInteger(a.id) && ['name', 'category', 'unit'].every(key => typeof a[key] === 'string')
+  && (a.scale === null || Array.isArray(a.scale) && a.scale.length === 2 && a.scale.every(p => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite))));
 function validKnown(k, row, id, listHash) {
   const f = k && k.furuno;
   return !!f && /^[0-9a-f]{64}$/.test(k.sha256 || '') && f.id === id && f.track === row.track && f.time === row.time
     && f.checkListSha256 === listHash && Array.isArray(f.digital)
-    && f.digital.every(d => d && Number.isInteger(d.id) && ['name', 'category', 'on', 'off'].every(key => typeof d[key] === 'string'))
+    && f.digital.every(d => d && Number.isInteger(d.id) && ['name', 'category', 'on', 'off'].every(key => typeof d[key] === 'string')) && validAnalog(f.analog)
     && /^[0-9a-f]{32}$/.test(f.audioMd5 || '') && (f.audio == null || (typeof f.audio === 'string' && md5(utf8(f.audio)) === f.audioMd5))
     && f.granules && typeof f.granules === 'object' && typeof f.serial === 'boolean'
     && Array.isArray(f.members) && f.members.length <= 64 && f.members.every(n => typeof n === 'string' && /^[a-z0-9_]{1,40}$/i.test(n))
     && Object.values(f.granules).every(g => g === null || (Number.isSafeInteger(g) && g > 0));
+}
+// 索引裡只留數位與類比輸入的名稱、狀態文字與校正。
+function inputsOf(text) { const { digital, analog } = inventory(text); return { digital, analog }; }
+// 各區塊的設定依時間收成「從何時起是這一份」；和前一份相同的不列。
+function inputVersions(blocks, kind) {
+  const out = [];
+  let last = null;
+  for (const { start, info } of blocks) {
+    const list = info?.[kind];
+    if (!list || list === last || JSON.stringify(list) === JSON.stringify(last)) continue;
+    out.push({ start, [kind]: list });
+    last = list;
+  }
+  return out;
 }
 function digitalConfigAt(furuno, ms) {
   const versions = furuno?.digital_configs || [];
@@ -698,7 +727,7 @@ async function indexEntries(entries, onProgress, options = {}, orderedReads) {
   const check = await extractionChecks(metaBytes, blocks, rows, options.hash), list = check.list;
   blocks.sort((a, b) => a.track - b.track || a.id - b.id);
   let config = null, sectionMd5 = null, reused = 0, verified = 0;
-  const infos = [], digitalBySection = new Map();
+  const infos = [], inputsBySection = new Map();
   async function prepare(b) {
     const row = rows.get(b.id);
     const known = options.known?.get?.(b.path);
@@ -733,11 +762,11 @@ async function indexEntries(entries, onProgress, options = {}, orderedReads) {
       const conf = members.get('configure');
       const text = conf ? new TextDecoder('utf-8').decode(conf) : '', audio = audioSection(text);
       if (!audio) throw coreError('furuno.config', { path: b.path });
-      const digitalSection = categorySection(text, 'Digital') || '';
+      const inputSections = [categorySection(text, 'Digital') || '', categorySection(text, 'Analog') || ''];
       // Copy the key out of the full XML string and keep only public channel
       // labels; the complete configuration contains unrelated vessel details.
-      const digitalKey = md5(utf8(digitalSection));
-      if (!digitalBySection.has(digitalKey)) digitalBySection.set(digitalKey, inventory(text).digital);
+      const inputKey = inputSections.map(x => md5(utf8(x))).join();
+      if (!inputsBySection.has(inputKey)) inputsBySection.set(inputKey, inputsOf(text));
       const audioMd5 = md5(utf8(audio)), first = !config;
       if (first) { config = parseConfig(audio, b.path); sectionMd5 = audioMd5; }
       else if (audioMd5 !== sectionMd5) throw coreError('furuno.configChanged', { path: b.path });
@@ -750,7 +779,7 @@ async function indexEntries(entries, onProgress, options = {}, orderedReads) {
         granules[member] = o.granule;
       }
       info = { id: b.id, track: b.track, time: row.time, granules, serial: members.has('serial'), members: [...members.keys()].sort(),
-        checkListSha256: check.listHash, digital: digitalBySection.get(digitalKey), audioMd5, ...(first ? { audio } : {}) };
+        checkListSha256: check.listHash, ...inputsBySection.get(inputKey), audioMd5, ...(first ? { audio } : {}) };
     }
     const size = b.e.size ?? b.e.file?.size;
     b.ref = { path: b.path, file: b.e.file, size, sha256, id: b.id };
@@ -786,14 +815,7 @@ async function indexEntries(entries, onProgress, options = {}, orderedReads) {
   }
   const logs = infos.filter(b => b.serial).map(b => ({ start: b.time, duration: 15, name: b.name, folder: nameOf(folder), path: b.path, rel: b.name,
     file: b.e.file, size: b.ref.size, ...(b.ref.sha256 ? { sha256: b.ref.sha256 } : {}), format: 'furuno', blockId: b.id, block: b.ref, furunoBlock: b.info }));
-  const digitalConfigs = [];
-  let lastDigital = null;
-  for (const b of [...infos].sort((a, b) => a.time - b.time)) {
-    const digital = b.info.digital;
-    if (digital === lastDigital || JSON.stringify(digital) === JSON.stringify(lastDigital)) continue;
-    digitalConfigs.push({ start: b.time, digital });
-    lastDigital = digital;
-  }
+  const blockInputs = [...infos].sort((a, b) => a.time - b.time).map(b => ({ start: b.time, info: b.info }));
   const memberBlocks = {};
   for (const b of infos) for (const n of b.info.members) memberBlocks[n] = (memberBlocks[n] || 0) + 1;
   const channelInfo = Object.fromEntries(config.map(c => [c.id, { kind: c.kind, number: c.number, input: c.input, position: c.position, member: c.member, side: c.side }]));
@@ -802,7 +824,7 @@ async function indexEntries(entries, onProgress, options = {}, orderedReads) {
   const furunoBlocks = infos.map(b => ({ start: b.time, path: b.path, blockId: b.id, serial: b.serial, block: b.ref }));
   return { audio, logs, unsupportedLogs: [], skipped, reused, channelInfo, furunoBlocks,
     furuno: { blocks: infos.length, tracks: [...new Set(infos.map(b => b.track))], missing_blocks: rows.size - blockIds.size,
-      check_format: check.format, check_list_sha256: check.listHash, check_list_metadata: check.metadata, digital_configs: digitalConfigs,
+      check_format: check.format, check_list_sha256: check.listHash, check_list_metadata: check.metadata, digital_configs: inputVersions(blockInputs, 'digital'), analog_configs: inputVersions(blockInputs, 'analog'),
       check_file: check.file, check_list: list ? { blocks: list.size, verified_now: verified, reused_from_index: reused } : null,
       channels: config.map(({ id, input, position, member, side, rate }) => ({ id, input, position, member, side, rate })), alignment,
       members: memberBlocks, config_block: infos[0].ref } };
@@ -914,7 +936,7 @@ function validSplitKnown(k, f, row, listHash) {
       || !Number.isSafeInteger(i.covered) || i.covered < 0 || i.covered > i.size) return false;
   if (f.member !== 'configure') return true;
   return /^[0-9a-f]{32}$/.test(i.audioMd5 || '') && (i.audio == null || (typeof i.audio === 'string' && md5(utf8(i.audio)) === i.audioMd5))
-    && Array.isArray(i.digital) && i.digital.every(d => d && Number.isInteger(d.id) && ['name', 'category', 'on', 'off'].every(key => typeof d[key] === 'string'));
+    && Array.isArray(i.digital) && i.digital.every(d => d && Number.isInteger(d.id) && ['name', 'category', 'on', 'off'].every(key => typeof d[key] === 'string')) && validAnalog(i.analog);
 }
 async function indexSplit(entries, onProgress, options) {
   const files = [], folders = new Set(), meta = {}, skipped = [];
@@ -977,7 +999,7 @@ async function indexSplit(entries, onProgress, options) {
   // Track.txt 沒列的區塊不讀（時間不明）。其餘每個檔：比對清單的 MD5、算 SHA-256；configure 另取錄音設定與數位輸入名稱。
   const used = files.filter(f => rows.has(f.id)).sort((a, b) => a.track - b.track || a.id - b.id || a.member.localeCompare(b.member));
   for (const f of files) if (!rows.has(f.id)) skipped.push(f.path);
-  const audioText = new Map(), digitalBySection = new Map();
+  const audioText = new Map(), inputsBySection = new Map();
   let reused = 0, verified = 0;
   await inParallel(used, SPLIT_CONCURRENCY, async (f) => {
     const row = rows.get(f.id), known = options.known?.get?.(f.path);
@@ -999,9 +1021,9 @@ async function indexSplit(entries, onProgress, options) {
     if (f.member === 'configure') {
       const text = new TextDecoder('utf-8').decode(bytes), audio = audioSection(text);
       if (!audio) throw coreError('furuno.config', { path: f.path });
-      const digitalSection = categorySection(text, 'Digital') || '', digitalKey = md5(utf8(digitalSection));
-      if (!digitalBySection.has(digitalKey)) digitalBySection.set(digitalKey, inventory(text).digital);
-      info.audioMd5 = md5(utf8(audio)); info.digital = digitalBySection.get(digitalKey);
+      const inputKey = ['Digital', 'Analog'].map(x => md5(utf8(categorySection(text, x) || ''))).join();
+      if (!inputsBySection.has(inputKey)) inputsBySection.set(inputKey, inputsOf(text));
+      info.audioMd5 = md5(utf8(audio)); Object.assign(info, inputsBySection.get(inputKey));
       audioText.set(info.audioMd5, audio);
     } else if (/^audio\d+$/.test(f.member) && f.size % 2) throw coreError('furuno.pcmSize', { path: f.path });
     f.info = info;
@@ -1059,14 +1081,7 @@ async function indexSplit(entries, onProgress, options) {
       ...(f.sha256 ? { sha256: f.sha256 } : {}), format: 'furuno', blockId: b.id, split: true }; });
   const furunoBlocks = infos.map(b => ({ start: b.time, path: b.path, blockId: b.id, serial: b.members.has('serial'), split: true,
     members: [...b.members.values()].filter(f => f.member !== 'configure' && !/^audio\d+$/.test(f.member)).map(ref) }));
-  const digitalConfigs = [];
-  let lastDigital = null;
-  for (const b of infos) {
-    const digital = b.members.get('configure')?.info.digital;
-    if (!digital || digital === lastDigital || JSON.stringify(digital) === JSON.stringify(lastDigital)) continue;
-    digitalConfigs.push({ start: b.time, digital });
-    lastDigital = digital;
-  }
+  const blockInputs = infos.map(b => ({ start: b.time, info: b.members.get('configure')?.info }));
   const memberBlocks = {};
   for (const b of infos) for (const n of b.members.keys()) memberBlocks[n] = (memberBlocks[n] || 0) + 1;
   // 清單列出、但資料夾沒有（或不是認得的內容檔）的檔：依內容名稱計數。
@@ -1091,7 +1106,7 @@ async function indexSplit(entries, onProgress, options) {
   const furunoFiles = used.map(f => ({ path: f.path, sha256: f.sha256, info: f.info }));
   return { audio, logs, unsupportedLogs: [], skipped, reused, channelInfo, furunoBlocks, furunoFiles,
     furuno: { layout: 'split', serial_port_rule: SPLIT_PORT_RULE, blocks: infos.length, tracks: [...new Set(infos.map(b => b.track))], missing_blocks: [...rows.keys()].filter(id => !blocks.has(id)).length,
-      not_in_track: notInTrack.size, check_format: check.format, check_list_sha256: check.listHash, check_list_metadata: metadata, digital_configs: digitalConfigs,
+      not_in_track: notInTrack.size, check_format: check.format, check_list_sha256: check.listHash, check_list_metadata: metadata, digital_configs: inputVersions(blockInputs, 'digital'), analog_configs: inputVersions(blockInputs, 'analog'),
       check_file: check.file,
       check_list: check.list ? { files: listed.length, verified_now: verified, reused_from_index: reused, files_covered_in_part: partial.length,
         bytes: listed.reduce((s, f) => s + f.size, 0), bytes_covered: listed.reduce((s, f) => s + f.info.covered, 0), by_member: coverage,
@@ -1102,7 +1117,7 @@ async function indexSplit(entries, onProgress, options) {
 }
 // 分檔版一個區塊在載入時要讀的內容（serial、sporadic、alarmblock、雷達）：逐檔比對 SHA-256 後解析，回傳格式同 readBlockData，另附讀過的檔。
 async function readSplitBlock(block, digest) {
-  const out = { records: [], serialSkipped: 0, serialSkippedBySource: {}, radar: [], digital: null, alarms: [], alarmSkipped: 0, errors: [], sources: [] };
+  const out = { records: [], serialSkipped: 0, serialSkippedBySource: {}, radar: [], digital: null, analog: [], alarms: [], alarmSkipped: 0, errors: [], sources: [] };
   for (const r of block.members) {
     let buffer;
     try { buffer = await r.file.arrayBuffer(); } catch (e) { throw coreError('furuno.read', { path: r.path }); }
@@ -1116,7 +1131,7 @@ async function readSplitBlock(block, digest) {
     } else if (r.member === 'alarmblock') {
       if (bytes.length) { const a = parseAlarmText(latin1(bytes), block.start, true); out.alarms = a.alarms; out.alarmSkipped = a.skipped; }
     } else if (r.member === 'sporadic') {
-      try { out.digital = parseSporadic(bytes, r.path, block.start).digital; } catch (e) { out.errors.push({ kind: 'sporadic', error: e }); }
+      try { const s = parseSporadic(bytes, r.path, block.start); out.digital = s.digital; out.analog = s.analog; } catch (e) { out.errors.push({ kind: 'sporadic', error: e }); }
     } else if (/^radar\d+$/.test(r.member)) {
       try { out.radar.push({ member: r.member, ...parseSplitRadar(bytes, r.path, block.start), path: r.path, sha256: hash, ref: r }); }
       catch (e) { out.errors.push({ kind: 'radar', error: e }); }

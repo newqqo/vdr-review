@@ -1,0 +1,151 @@
+'use strict';
+// Fixed Node entry point for test_vdr_inputs.py (analog inputs and sensor contacts, inputs.js and view_digital.js).
+// All names, calibrations and curves are invented.
+const fs = require('node:fs');
+const SRC = require('node:path').resolve(__dirname, '../scripts/vdr_review/src');
+global.DSP = require(SRC + '/dsp.js');
+global.VDRViewUtil = require(SRC + '/view_util.js');
+global.VDRGauges = require(SRC + '/view_gauges.js');
+global.VDRInputs = require(SRC + '/inputs.js');
+global.VDRFuruno = require(SRC + '/furuno.js');
+global.VDRI18n = require(SRC + '/i18n.js');
+global.window ||= globalThis;
+const I = global.VDRInputs, V = require(SRC + '/vdr.js'), H = require(SRC + '/hldb.js'), T = require(SRC + '/view_trend.js'), M = require(SRC + '/view_moves.js');
+const I18N = require(SRC + '/i18n_app.js');
+const load = (file, name) => new Function(fs.readFileSync(SRC + '/' + file, 'utf8') + '\nreturn ' + name + ';')();
+const ConningView = load('view_conning.js', 'VDRConningView'), DigitalView = load('view_digital.js', 'VDRDigitalView');
+
+const nmea = body => '$' + body + '*' + [...body].reduce((x, c) => x ^ c.charCodeAt(0), 0).toString(16).toUpperCase().padStart(2, '0');
+const rec = (sec, port, body) => ({ t: sec * 1000, port, s: nmea(body) });
+const tr = (key, params) => I18N.t('appui.' + key, params);
+const round = v => v == null ? v : Math.round(v * 1000) / 1000;
+
+// The settings file of an HLD-B export, reduced to its sensor map.
+const ini = channels => H.parseIni(Buffer.from('[General]\r\nVesselName=SYNTHETIC\r\n' + channels.map(([n, ...lines]) => '[Channel-' + n + ']\r\n' + lines.join('\r\n')).join('\r\n') + '\r\n', 'latin1')).sensors;
+const contact = (n, id, name = 'Synthetic contact ' + n, format = 'PUSHED/RELEASED') => [n, 'Name=' + name, 'Source=S1_XDR' + id, 'Type=DI', 'Format=' + format];
+const counts = (n, id, name, unit, curve) => [n, 'Name=' + name, 'Source=S1_XDR' + id, 'Type=AI', 'Unit=' + unit, 'Curve=' + curve];
+
+const setting = (id, name, unit, scale) => ({ id, name, category: '', unit, scale });
+const volts = (id, sec, v, block = 0) => ({ id, time: sec * 1000, volts: v, blockStart: block * 1000 });
+const samples = input => input.samples.map(x => [x.t / 1000, round(x.raw), round(x.value)]);
+
+// The panels as the page builds them, for S as app.js leaves it.
+function panels(S, conning = { values: {} }) {
+  const shown = {}, nodes = {}, sourceLabel = p => S.inputs?.analog.find(a => a.key === p)?.name || 'in ' + p;
+  const node = id => nodes[id] ||= { open: true, querySelector: () => null };
+  let now = 0;
+  const context = { S: { cls: {}, conning, ...S }, $: node, tr, esc: String, errorText: String, infoNote: text => '(i ' + text + ')', sourceLabel, queryMs: t => t * 1000, tNow: () => now,
+    html: (id, render) => { shown[id] = render(); }, fmtDT: ms => 'day ' + ms / 1000, fmtClock: sec => String(sec).padStart(8, '0'), W0: 0, W1: 600e3, ofs: () => 0, seekReport() {} };
+  const plain = html => html.replace(/<\/t[dh]>/g, '|').replace(/<\/tr>/g, '\n').replace(/<[^>]*>/g, '');
+  return {
+    digital() {
+      const view = DigitalView.create(context);
+      return { view, all: () => plain(shown.digitalList), hidden: node('digitalDetails').hidden, at(sec) { now = sec; view.tick(sec); return { now: plain(nodes.digitalNow?.innerHTML || ''), analog: plain(nodes.analogNow?.innerHTML || '') }; } };
+    },
+    conning(sec) { const view = ConningView.create(context); now = sec; view.tick(sec); return { list: plain(shown.conningList.replace(/<\/div>/g, '|')), rudder: shown.conningRudder || '', rows: view.rows.map(r => r.key) }; },
+  };
+}
+const names = { tr: (key, p) => p ? key + '(' + Object.values(p).join('|') + ')' : key, sourceLabel: port => 'in ' + port, rowLabel: key => key, lever: code => 'c' + code };
+const empty = () => V.conningSeries([]).values;
+
+const cases = {
+  kinds() {
+    return Object.fromEntries([['RUDDER ANGLE', ''], ['Rudder response', 'DEG'], ['STEERING GEAR ORDER', ''], ['RUDDER COMMAND', 'deg'], ['RUDDER', 'V'], ['RUDDER PUMP PRESSURE', ''],
+      ['AUTOPILOT / ORDER', ''], ['ROTATE SPEED', 'R/MIN'], ['SHAFT TACHOMETER', 'rpm'], ['SHAFT TACHOMETER', ''], ['TACHOMETER', '%'], ['TURBOCHARGER RPM', 'rpm'], ['ENGINE SPEED ORDER', 'rpm'],
+      ['BOW THRUSTER RPM', 'rpm'], ['WIND SPEED', 'm/s']].map(([name, unit]) => [name + '|' + unit, I.kindOf(name, unit)]));
+  },
+
+  // Volts: extended past both points, no value at the limits; a renamed input is another entry; a new calibration from its own block on.
+  volts() {
+    const input = [setting(3, 'RUDDER ANGLE', '', [[1, -10], [3, 10]]), setting(5, 'TANK GAUGE', 'm', null)];
+    const list = I.voltages([volts(3, 1, 2), volts(3, 2, 4), volts(3, 3, 32767 * 10 / 32768), volts(3, 4, -10), volts(5, 1, 1.5), volts(9, 1, 1), volts(3, 21, 2, 20), volts(3, 41, 2, 40), volts(3, 21, 2.5, 20)],
+      [{ start: 0, analog: input }, { start: 20e3, analog: [setting(3, 'RUDDER ANGLE', '', [[1, 0], [3, 40]])] }, { start: 40e3, analog: [setting(3, 'STERN GAUGE', '', [[1, 0], [3, 40]])] }]);
+    return list.map(a => ({ key: a.key, name: a.name, kind: a.kind, scaled: a.scaled, samples: samples(a) }));
+  },
+
+  counts() {
+    const curve = [[1000, 0], [2000, 100], [3000, 180]];
+    return { values: Object.fromEntries([0, 1, 899, 900, 1000, 1500, 2500, 3000, 3100, 3101, 4095].map(x => [x, round(I.fromCounts(curve, x))])), none: I.fromCounts(null, 1500),
+      whole: [0, 1, 4094, 4095].map(x => round(I.fromCounts([[0, -35], [4094, 35]], x))) };
+  },
+
+  // A comma for a semicolon still gives the curve; anything else that does not add up gives no curve, not a guess.
+  settings() {
+    const curve = text => ini([counts(1, '0201', 'A', 'DEG', text)])[0].curve;
+    return { curves: [curve('100,0;200,10,300,30;'), curve('100,0;200,10'), curve('100,0;'), curve('100,0;200;'), curve('200,0;100,10;'), curve('100,x;200,10;'), curve('')],
+      list: ini([contact(2, '0102', 'B', ''), contact(1, '0101', 'A', 'OPEN/SHUT'), [3, 'Name=C', 'Source=S2_HDT', 'Type=SR'], [4, 'Name=D', 'Source=S2_XDR0104', 'Type=SR'], contact(5, '0105', ''),
+        contact(1, '0106', 'again'), [6, 'Name=caf\u00e9', 'Source=S1_XDR0107', 'Type=DI']]).map(x => [x.number, x.port, x.id, x.name, x.on, x.off]) };
+  },
+
+  // The first state and the same state after a pause are no changes; another state after a pause is one.
+  async contacts() {
+    const sensors = ini([contact(1, '0101'), contact(2, '0102'), counts(3, '0201', 'SHAFT SPEED', 'R/MIN', '1000,0;2000,100;')]);
+    const x = (sec, ...groups) => rec(sec, 'c1', 'VRXDR,' + groups.join(','));
+    const records = [x(1, 'S,0,,0101', 'G,1500,,0201'), x(2, 'S,0,,0101'), x(3, 'S,1,,0101'), x(100, 'S,1,,0101'), x(200, 'S,0,,0101'), x(260, 'S,0,,0101'),
+      rec(4, 'c1', 'VRXDR,S,0,,0101,S'), { ...x(5, 'S,0,,0101'), s: '$VRXDR,S,0,,0101*00' }, rec(6, 'c2', 'VRXDR,S,0,,0101'), x(7, 'S,2,,0101', 'G,0,,0101', 'S,5,,0201', 'G,1.5,,0201')];
+    const r = await I.transducers(records, sensors, V.checksumOk), nothing = await I.transducers([rec(1, 'c1', 'VRXDR,C,20,C,TEMP')], sensors, V.checksumOk);
+    return { nothing, states: [...r.timeline].map(([n, seq]) => [n, seq.map(s => [s.time / 1000, s.state, s.until / 1000, s.quiet])]), analog: r.analog.map(a => [a.key, a.kind, samples(a)]), ports: [...r.ports] };
+  },
+
+  // Inputs only stand in where the recording has no sentence for the value.
+  fill() {
+    const inputs = I.voltages([volts(1, 1, 2), volts(2, 1, 3), volts(3, 1, 1), volts(4, 1, 5)], [{ start: 0, analog: [setting(1, 'RUDDER ANGLE', '', [[1, 0], [3, 20]]), setting(2, 'STEERING GEAR ORDER', '', [[1, 0], [3, 20]]),
+      setting(3, 'SHAFT SPEED', 'rpm', [[1, 60], [3, 90]]), setting(4, 'RUDDER ANGLE AFT', '', [[1, 0], [2, 50]])] }]);
+    const brief = values => ({ rudder: values.rudder.map(x => [x.port, x.stbd, !!x.signed]), order: values.order.map(x => [x.port, x.stbd, !!x.signed]), rpm: values.rpm.map(x => [x.port, x.source, x.rpm]) });
+    const none = empty(), own = V.conningSeries([rec(1, 'd5', 'AGRSA,8.0,A,,V'), rec(1, 'd6', 'ERRPM,S,1,75.0,,A')]).values;
+    I.fill(none, inputs);
+    I.fill(own, inputs);
+    return { none: brief(none), own: brief(own) };
+  },
+
+  // The signed angle has no side in the text, the picture, the curve and the list of places.
+  views() {
+    I18N.setLocale('zh-TW');
+    const steady = (id, from, to, v) => Array.from({ length: to - from }, (_, i) => volts(id, from + i, v));
+    const analog = I.voltages([...steady(1, 0, 20, 2), ...steady(1, 20, 40, -2.5), ...steady(1, 40, 60, 3.5), ...steady(2, 0, 60, -2), ...steady(3, 0, 60, 2)],
+      [{ start: 0, analog: [setting(1, 'RUDDER RESPONSE', '', [[0, 0], [1, 10]]), setting(2, 'STEERING GEAR ORDER', '', [[0, 0], [1, 10]]), setting(3, 'SHAFT SPEED', 'rpm', [[1, 60], [3, 90]])] }]);
+    const conning = { values: empty() };
+    I.fill(conning.values, analog);
+    const lanes = T.lanes(conning.values, 0, 60e3, names), rudder = lanes.find(l => l.key === 'rudder'), shown = panels({ inputs: { analog } }, conning).conning(30);
+    const found = M.choices(lanes, 0, 60e3).map(c => [c.key, c.hits.map(h => [h.t / 1000, h.to / 1000, h.peak])]);
+    return { list: shown.list, bar: [...shown.rudder.matchAll(/<rect class="([a-z]+)[ "]/g)].map(m => m[1]), words: shown.rudder.replace(/<[^>]*>/g, ' ').replace(/ +/g, ' ').trim(), rows: shown.rows,
+      lane: { sided: rudder.sided, signed: rudder.signed, range: [rudder.min, rudder.max], ticks: [-20, 0, 20].map(rudder.tick), text: rudder.text(-4.25) }, lanes: lanes.map(l => [l.key, ...l.series.map(s => s.label())]), found };
+  },
+
+  // An order input beside RSA sentences: its value is in the text, but not in the pictures, where its sign would be read as a side.
+  mixed() {
+    I18N.setLocale('zh-TW');
+    const analog = I.voltages([volts(1, 1, 2), volts(1, 2, 2)], [{ start: 0, analog: [setting(1, 'STEERING GEAR ORDER', '', [[0, 0], [1, 10]])] }]);
+    const draw = records => {
+      const conning = V.conningSeries(records);
+      I.fill(conning.values, analog);
+      const lanes = T.lanes(conning.values, 0, 60e3, names), shown = panels({ inputs: { analog } }, conning).conning(3);
+      return { list: shown.list, bar: shown.rudder.replace(/<[^>]*>/g, ' ').replace(/ +/g, ' ').trim(), lane: [lanes[0].sided, lanes[0].signed, ...lanes[0].series.map(s => s.label())] };
+    };
+    return { sided: draw([rec(1, 'd5', 'AGRSA,-8.0,A,,V'), rec(2, 'd5', 'AGRSA,-9.0,A,,V')]), alone: draw([]) };
+  },
+
+  async panel() {
+    I18N.setLocale('zh-TW');
+    const sensors = ini([contact(1, '0101', 'NFU PORT'), contact(2, '0102', 'PANEL', ''), counts(3, '0201', 'SHAFT SPEED', 'R/MIN', '1000,0;2000,100;'), counts(4, '0202', 'TANK', '', '')]);
+    const x = (sec, nfu, raw) => rec(sec, 'c1', `VRXDR,S,${nfu},,0101,S,0,,0102,G,${raw},,0201,G,700,,0202`);
+    const records = [...Array.from({ length: 30 }, (_, i) => x(i + 1, +(i >= 10), i < 20 ? 1500 : 4095))];
+    const inputs = await I.transducers(records, sensors, V.checksumOk), shown = panels({ extras: null, inputs }).digital();
+    return { hidden: shown.hidden, all: shown.all(), start: shown.at(0), early: shown.at(5), late: shown.at(25), ended: shown.at(200), origin: shown.view.origin, source: shown.view.source({ id: 1 }),
+      rows: shown.view.rows().map(shown.view.text()), closed: panels({ extras: null, inputs: null }).digital().view.text() };
+  },
+
+  // FURUNO states hold until the next record, as before; its analog inputs are listed in the same panel.
+  furuno() {
+    I18N.setLocale('en');
+    const digital = [{ id: 1, name: 'ZONE 1', category: 'FIRE', on: 'Closed', off: 'Opened' }], analog = [setting(2, 'RUDDER ANGLE', '', [[0, 0], [4, 20]])];
+    const state = (time, value) => ({ id: 1, state: value, time: time * 1000, blockStart: 0, order: 0, snapshot: false });
+    const furuno = { digital_configs: [{ start: 0, digital }], analog_configs: [{ start: 0, analog }] }, voltages = [volts(2, 1, -2.5), volts(2, 30, 2.5)];
+    const shown = panels({ cls: { furuno }, extras: { digital: [state(1, 1), state(20, 0)], errors: [] }, inputs: { analog: I.voltages(voltages, furuno.analog_configs) } }).digital();
+    return { all: shown.all(), early: shown.at(5), late: shown.at(500), origin: shown.view.origin ?? null, source: shown.view.source ?? null };
+  },
+};
+
+const name = process.argv[2];
+if (!Object.hasOwn(cases, name)) throw Error('Unknown input test');
+Promise.resolve(cases[name]()).then(r => console.log(JSON.stringify(r)));

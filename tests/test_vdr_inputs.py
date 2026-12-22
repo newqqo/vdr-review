@@ -1,0 +1,99 @@
+"""Analog inputs and sensor contacts (src/inputs.js) and where they are shown, on invented settings; the cases are in inputs_cases.cjs."""
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+NODE = shutil.which("node")
+CASES = Path(__file__).with_name("inputs_cases.cjs")
+pytestmark = pytest.mark.skipif(not NODE, reason="node is not installed")
+
+
+def case(name):
+    out = subprocess.run([NODE, str(CASES), name], check=True, capture_output=True, text=True, encoding="utf-8")
+    return json.loads(out.stdout)
+
+
+def test_only_a_clear_name_and_unit_makes_an_input_a_rudder_an_order_or_a_speed():
+    r = case("kinds")
+    used = {name: kind for name, kind in r.items() if kind}
+    assert used == {"RUDDER ANGLE|": "rudder", "Rudder response|DEG": "rudder", "STEERING GEAR ORDER|": "order", "RUDDER COMMAND|deg": "order",
+                    "ROTATE SPEED|R/MIN": "rpm", "SHAFT TACHOMETER|rpm": "rpm"}
+    # Not a speed in revolutions, not the ship's own shaft, not an angle, or an order nobody can place.
+    assert {"SHAFT TACHOMETER|", "TACHOMETER|%", "BOW THRUSTER RPM|rpm", "RUDDER|V", "AUTOPILOT / ORDER|"} <= set(r) - set(used)
+
+
+def test_volts_follow_the_calibration_of_their_block_and_stop_at_the_limits():
+    rudder, renamed, tank = case("volts")
+    assert (rudder["key"], rudder["kind"], rudder["scaled"]) == ("a3", "rudder", True)
+    # Beyond the second point the line goes on; at full scale either way there is no value; from 20 s a new calibration applies.
+    assert [value for _, _, value in rudder["samples"]] == [0, 20, None, None, 20, 30]
+    assert (renamed["key"], renamed["name"], renamed["samples"]) == ("a3.2", "STERN GAUGE", [[41, 2, 20]])
+    assert tank["scaled"] is False and tank["samples"] == [[1, 1.5, None]]
+
+
+def test_counts_are_read_on_the_recorded_curve_only():
+    r = case("counts")
+    # A stopped shaft reads a little under its zero point; 5% beyond either end is the end value, further out is no value.
+    assert r["values"] == {"0": None, "1": None, "899": None, "900": 0, "1000": 0, "1500": 50, "2500": 140, "3000": 180, "3100": 180, "3101": None, "4095": None}
+    # A curve that covers the whole converter still gives no value at the converter's own limits.
+    assert r["none"] is None and r["whole"] == [None, -34.983, 35, None]
+
+
+def test_the_sensor_map_keeps_what_can_be_read_and_guesses_nothing():
+    r = case("settings")
+    assert r["curves"] == [[[100, 0], [200, 10], [300, 30]], [[100, 0], [200, 10]], None, None, None, None, None]
+    assert r["list"] == [[1, "c1", "0101", "A", "OPEN", "SHUT"], [2, "c1", "0102", "B", "", ""]]
+
+
+def test_a_first_state_and_a_pause_are_not_changes():
+    r = case("contacts")
+    # Off from 1 s, on at 3 s; the same state after a pause is no change, another one after a pause is.
+    assert r["states"] == [[1, [[1, 0, 2, True], [3, 1, 3, False], [100, 1, 100, True], [200, 0, 260, False]]]]
+    assert r["analog"] == [["a3", "rpm", [[1, 1500, 50]]]] and r["ports"] == ["c1"]
+    assert r["nothing"] is None  # transducers of another device
+
+
+def test_inputs_stand_in_only_where_there_is_no_sentence():
+    r = case("fill")
+    assert r["none"] == {"rudder": [["a1", 10, True]], "order": [["a2", 20, True]], "rpm": [["a3", "I", 60]]}
+    assert r["own"] == {"rudder": [["d5", 8, False]], "order": [["a2", 20, True]], "rpm": [["d6", "S", 75]]}
+
+
+def test_a_signed_angle_names_no_side_anywhere():
+    r = case("views")
+    assert r["list"] == "舵角（RUDDER RESPONSE）|−25.0°|舵令（STEERING GEAR ORDER）|−20.0°|轉速（SHAFT SPEED）|75.0 rpm|"
+    assert r["bar"] == ["track", "plain"] and r["words"] == "▼ 舵令 −20.0° 舵角 −25.0° · RUDDER RESPONSE −35° 0 +35°"
+    assert r["lane"] == {"sided": False, "signed": True, "range": [-35, 35], "ticks": ["−20°", "0", "+20°"], "text": "−4.3°"}
+    assert [x[0] for x in r["lanes"]] == ["rudder", "rpmI"]
+    assert r["found"] == [["plus", [[40, 59, 35]]], ["minus", []], ["reverse", []]]
+
+
+def test_a_sign_is_not_drawn_beside_a_side():
+    r = case("mixed")
+    assert r["sided"]["list"] == "舵角|左 9.0°|舵令（STEERING GEAR ORDER）|+20.0°|"
+    assert r["sided"]["bar"] == "舵角 左 9.0° 左 35° 0 右 35°" and r["sided"]["lane"] == [True, False, "trend.actual"]
+    assert r["alone"]["bar"] == "▼ 舵令 +20.0° −35° 0 +35°" and r["alone"]["lane"][:2] == [False, True]
+
+
+def test_the_panel_shows_state_value_and_what_is_not_known():
+    r = case("panel")
+    assert r["hidden"] is False and r["closed"] is None
+    assert r["early"] == {"now": "NFU PORT|RELEASED|00000001 或更早|\nPANEL|狀態 0|00000001 或更早|\n",
+                          "analog": "SHAFT SPEED|50.0 R/MIN|1500|\nTANK|沒有換算設定|700|\n"}
+    assert r["late"]["now"].startswith("NFU PORT|PUSHED|00000011|\n") and r["late"]["analog"].startswith("SHAFT SPEED|超出範圍|4095|\n")
+    # After a minute without a report the last state is not carried on.
+    assert r["ended"]["now"] == "NFU PORT|—|00000030 之後沒有回報|\nPANEL|—|00000030 之後沒有回報|\n" and "（170 秒前）" in r["ended"]["analog"]
+    assert "數位輸入 2 個；載入時段內 1 個有變化，共 1 次" in r["all"]
+    assert r["rows"] == [["NFU PORT", "", "RELEASED → ", "PUSHED"]] and (r["origin"], r["source"]) == ("contact", "XDR 0101")
+
+
+def test_furuno_states_still_hold_until_the_next_record():
+    r = case("furuno")
+    assert r["early"] == {"now": "FIRE｜ZONE 1|Closed|00000001|\n", "analog": "RUDDER ANGLE|−12.5°|−2.50 V|\n"}
+    assert r["late"]["now"] == "FIRE｜ZONE 1|Opened|00000020|\n" and "(470 s old)" in r["late"]["analog"]
+    assert "2 changes in total" in r["all"] and r["origin"] is None and r["source"] is None

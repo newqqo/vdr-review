@@ -45,11 +45,15 @@ INPUTS = (
     ("Digital", 3, True, "Synthetic bilge", "Safety: WATER-INGRESS"),
     ("Digital", 4, False, "Synthetic unused", "Safety: FIRE"),
     ("Analog", 1, False, "Synthetic analog", "Analog"),
+    ("Analog", 2, True, "Synthetic rudder indicator", "Analog"),
+    ("Analog", 3, True, "Synthetic tank gauge", "Analog"),
     ("ImageRecordSetting", 1, True, "Radar1", ""),
     ("ImageRecordSetting", 2, True, "Radar2", ""),
 )
 HIDDEN = "SYNTHETIC HIDDEN VESSEL NAME"   # in the Vessel category, which the tool must not show
 STATUS = {"Safety: FIRE": ("Closed", "Opened"), "Safety: WATER-INGRESS": ("Alarm", "Normal")}   # Active Status(1)/(0)
+# Analog inputs: id -> (unit, calibration ((volts, value), (volts, value)) or None, constant volts). Input 3 has no calibration.
+ANALOG = {2: ("deg", ((0, 0), (4, 20)), 2.5), 3: ("", None, 1.25)}
 # Synthetic history of the active digital inputs: id -> [(UTC ms of the change, state)]; the first entry is before
 # the recording. Input 1 changes twice inside the second block (a chained record) and once more later.
 MS0 = T0 * 1000
@@ -169,6 +173,11 @@ def configure(channels=CHANNELS, *, codec: str = "oggvorbis", delay: str = "0", 
                   ("Data Name", name), ("Equipment Category", category)] + ([("No", name)] if cat == "ImageRecordSetting" else [])
         if cat == "Digital" and category in STATUS:
             params += [("Active Status(1)", STATUS[category][0]), ("Active Status(0)", STATUS[category][1])]
+        if cat == "Analog" and cid in ANALOG:
+            unit, points, _ = ANALOG[cid]
+            params += [("Engineering Value Unit", unit), ("Calibration Active", "true" if points else "false")]
+            for i, (volts, value) in enumerate(points or ((1, 1), (2, 2)), 1):
+                params += [(f"Calibration Point{i}", volts), (f"Calibration Point{i} Value", value)]
         other.setdefault(cat, []).append(f'      <channel id="{cid}" validity="true">\n' + "".join(
             f'        <parameter id="{i + 1}" name="{n}" value="{v}"/>\n' for i, (n, v) in enumerate(params)) + "      </channel>\n")
 
@@ -330,6 +339,9 @@ def sporadic(block_ms: int, history: dict[int, list[tuple[int, int]]] = DIGITAL_
         entries.append((6, 111, 1, 0x100000 + cid, recs))
     entries.append((11, 500, 10, 0x100008, [(0x8000, block_ms - 600_000, None)]))
     entries.append((12, 112, 10, 0x100001, [(0x8000, block_ms + s * 1000, 0) for s in range(BLOCK_S)]))
+    for cid, (_, _, volts) in ANALOG.items():   # two readings a second, stamped in whole seconds
+        raw = round(volts * 32768 / 10) & 0xFFFF
+        entries.append((5, 110, 1, 0x100000 + cid, [(0x8000, block_ms + s * 500, raw) for s in range(2 * BLOCK_S)]))
     n = len(entries)
     counts = [0] * 16
     for cat, *_ in entries:
