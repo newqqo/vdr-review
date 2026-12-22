@@ -37,13 +37,13 @@ jobs:
           node-version: "22"
           package-manager-cache: false
 
-      # A package mirror sometimes stops answering: give up on it soon and ask again.
-      - name: Install FFmpeg and Playwright
-        timeout-minutes: 6
+      - name: Install FFmpeg and fonts
+        uses: ./.github/actions/packages
+        with:
+          packages: ffmpeg fonts-noto-cjk
+
+      - name: Install Playwright
         run: |
-          printf 'Acquire::Retries "5";\nAcquire::http::Timeout "15";\nAcquire::https::Timeout "15";\n' | sudo tee /etc/apt/apt.conf.d/99vdr
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends ffmpeg fonts-noto-cjk
           python -m pip install playwright==1.61.0
           google-chrome --version
 

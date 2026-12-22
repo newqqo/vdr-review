@@ -250,7 +250,11 @@ def test_release_uses_the_same_toolchain_as_ci_and_no_build_cache():
     workflow, _, _ = release_workflow()
     for pattern in (r'python-version: ".*"', r'node-version: ".*"', r"actions/checkout@\S+", r"actions/setup-python@\S+", r"actions/setup-node@\S+"):
         assert re.findall(pattern, ci) == re.findall(pattern, workflow), pattern
-    assert "sudo apt-get install --yes --no-install-recommends ffmpeg" in workflow
+    # Both install FFmpeg through the same step, which gives up on a mirror that stops answering.
+    step = "uses: ./.github/actions/packages\n        with:\n          packages: ffmpeg\n"
+    assert step in ci.replace("\r\n", "\n") and step in workflow.replace("\r\n", "\n")
+    action = (ROOT / ".github/actions/packages/action.yml").read_text(encoding="utf-8")
+    assert "timeout -k 5 150 apt-get install --yes --no-install-recommends $PACKAGES" in action and "exit 1" in action
     assert not re.search(r"^\s*cache:", workflow, flags=re.M)
 
 

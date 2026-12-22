@@ -1,0 +1,23 @@
+name: Install packages
+description: Install Ubuntu packages, giving up on a mirror that stops answering and asking another one.
+
+inputs:
+  packages:
+    description: Names of the packages, separated by spaces.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        PACKAGES: ${{ inputs.packages }}
+      run: |
+        for attempt in 1 2 3; do
+          if sudo timeout -k 5 60 apt-get update && sudo timeout -k 5 150 apt-get install --yes --no-install-recommends $PACKAGES; then exit 0; fi
+          echo "::warning::Attempt $attempt to install $PACKAGES failed"
+          sudo dpkg --configure -a || true
+          # The runner's own mirror is the one that stops answering now and then.
+          sudo sed -i 's/azure\.archive\.ubuntu\.com/archive.ubuntu.com/g' /etc/apt/apt-mirrors.txt || true
+        done
+        exit 1
