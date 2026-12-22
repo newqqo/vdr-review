@@ -1227,14 +1227,15 @@ function coreError(key, params = {}) {
         // 文字訊息（例如 AIS 的運作狀態）：每句單獨列，不併多句。
         events.push({ ...base, kind: 'txt', tag: f[3] || '', text: f[4] || '', prev: null });
       } else if (type === 'ALC') {
-        // 目前警報清單（定期送）：每筆是製造商代碼、警報代碼、序號、版次，可分數句。收齊才比對，清單內容變了才列。
+        // 目前警報清單（定期送）：每筆是製造商代碼、警報代碼、序號、版次，可分數句。收齊才比對，有警報增減才列；
+        // 版次不比對，因為有設備每秒加一（實例），清單裡的警報其實沒變。
         const total = +f[1], no = +f[2], count = +f[4], key = k(), items = [];
         // A single-part, explicitly empty list may retain one blank four-field slot.
         const emptySlot = total === 1 && no === 1 && /^0+$/.test(f[4]) && f.length === 9 &&
           f.slice(5).every(v => v === '') && r.s.indexOf('*') === r.s.length - 3;
         if (!(Number.isInteger(total) && Number.isInteger(no) && no >= 1 && no <= total && Number.isInteger(count) &&
               (f.length === 5 + 4 * count || emptySlot))) { alcParts.delete(key); continue; }
-        for (let i = 5; i < 5 + 4 * count; i += 4) items.push((f[i] ? f[i] + ' ' : '') + f[i + 1] + '/' + f[i + 2] + (f[i + 3] ? ' #' + f[i + 3] : ''));
+        for (let i = 5; i < 5 + 4 * count; i += 4) items.push((f[i] ? f[i] + ' ' : '') + f[i + 1] + '/' + f[i + 2]);
         const part = no === 1 ? { seq: f[3] || '', items: [] } : alcParts.get(key);
         if (!part || part.seq !== (f[3] || '') || part.next !== undefined && part.next !== no) { alcParts.delete(key); continue; }
         part.items.push(...items); part.next = no + 1;
