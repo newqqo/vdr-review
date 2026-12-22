@@ -467,7 +467,7 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         conning_en = page.locator("#conningList").inner_text()
         page.locator("#toolDock [data-tab=raw]").click()
         # Still at the telegraph change clicked above (44.6 s): the answer-back already reads full ahead, steering still manual.
-        assert "Raw sentences" in page.locator("#toolDock [data-tab=raw]").inner_text() and "Sentence (as received)" in page.locator("#rawList").inner_text()
+        assert page.locator("#toolDock [data-tab=raw]").evaluate("b => b.title || b.innerText").startswith("Raw sentences") and "Sentence (as received)" in page.locator("#rawList").inner_text()
         assert "Rudder angle" in conning_en and "Manual" in conning_en and "answer Full ahead, Full away (F/A) (bridge)" in conning_en, conning_en
         page.locator("#toolDock [data-tab=event]").click()
         assert "Events" in page.locator("#toolDock [data-tab=event]").inner_text() and "Manual → Autopilot (heading)" in page.locator("#eventList").inner_text()

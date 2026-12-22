@@ -1304,10 +1304,10 @@ def test_laptop_layout_shortens_before_it_wraps():
     assert "if (!chosen && width) { shown = width >= 320 * radarUnits.length ? every() : new Set([0]); render(); }" in radar
     assert "'<span class=\"rs-full\">' + esc(full) + '</span><span class=\"rs-short\" title=\"' + esc(full)" in radar
     assert "@container (width < 340px)" in html and "container-type:inline-size" in html
-    # Tool tabs: icons go first, then long names are shortened (the open tool never), and only then do they wrap.
+    # Tool tabs: icons go first, then the short names, then names are cut off (the open tool never), and only then do they wrap.
     fit = layout[layout.index("function fitTabs()"):layout.index("// In a narrow or short window the playback bar scrolls")]
     assert fit.index("'compact-tabs'") < fit.index("'tight-tabs'") and "open(t) || w <= keep ? '0'" in fit
-    assert "s.title = name.textContent" in fit
+    assert fit.index("add('compact-tabs')") < fit.index("tabName(id, true)") < fit.index("add('tight-tabs')") and "tabButtons[id].title = name.full" in fit
     # Shortened tabs are a single flex line, which align-content does not move: enlarged, they stay at the top (#98).
     assert "#toolDock{display:flex;align-items:flex-start;align-content:flex-start;flex-wrap:wrap" in html
     # The map title: full, then the view switch's word, then the icon alone, the full title as tooltip.

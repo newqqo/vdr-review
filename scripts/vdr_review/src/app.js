@@ -1565,10 +1565,15 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
       saveExtra(); renderDataStatus(); if (editor) editor.render(); renderSeq();
     }
   }
-  function offsetLabels() {
-    const b = $('tcbtn');
+  // Within one day the jump field asks for the time alone; a date is still accepted.
+  function timeHint() {
     const sameDay = fmtDT(reviewStart()).slice(0, 10) === fmtDT(reviewEnd() - 1).slice(0, 10), go = $('go');
     go.dataset.i18nPlaceholder = sameDay ? 'ui.timeOnly' : 'ui.dateTime'; go.placeholder = VDRI18n.t(go.dataset.i18nPlaceholder); go.classList.toggle('time-only', sameDay);
+  }
+  timeHint();
+  function offsetLabels() {
+    const b = $('tcbtn');
+    timeHint();
     text('tcbtn', OFS ? 'offsetCorrected' : 'offsetNone', { offset: (OFS > 0 ? '+' : '') + OFS.toFixed(1) });
     b.classList.toggle('ok', !!OFS);
     b.title = OFS ? tr('offsetBasis', { basis: OFS_BASIS || tr('notProvided'), sign: OFS > 0 ? '−' : '+', seconds: Math.abs(OFS).toFixed(1) }) : tr('offsetUncorrected');
