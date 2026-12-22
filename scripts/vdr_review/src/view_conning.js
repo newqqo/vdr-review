@@ -42,7 +42,16 @@ function create(deps) {
     const x = latest(reports, ms);
     return x && [x, x.stbd != null && x.portSide != null ? tr('conn.twoRudders', { stbd: side(x.stbd, '°'), port: side(x.portSide, '°') }) : side(x.stbd ?? x.portSide, '°')];
   };
-  if (CV.rudder?.length) conningRow('rudder', () => tr('conn.row.rudder'), rudderValue(CV.rudder));
+  // 兩個以上的輸入都送舵角時，船況列與逐字稿把各輸入都列出並註明來源，不替使用者挑一路。
+  // 實例：自動舵那一路整段停在同一值，只有舵角感測器那一路在動；只顯示最新一筆會在兩者之間跳。
+  const rudders = byInstrument(CV.rudder, x => x.port);
+  const everyRudder = ms => {
+    const xs = [...rudders].map(([port, reports]) => ({ port, v: rudderValue(reports)(ms) })).filter(x => x.v);
+    if (!xs.length) return null;
+    const reports = xs.map(x => x.v[0]);
+    return [reports.reduce((a, b) => (a.t > b.t ? a : b)), xs.map(({ port, v }) => agedValue(at(v[1], sourceLabel(port)), v[0], ms)).join(' · '), Infinity, reports];
+  };
+  if (rudders.size) conningRow('rudder', () => tr('conn.row.rudder'), rudders.size < 2 ? rudderValue(CV.rudder) : everyRudder);
   if (CV.order?.length) conningRow('order', () => tr('conn.row.order'), (ms) => { const x = latest(CV.order, ms);
     return x && [x, at(x.stbd != null && x.portSide != null ? tr('conn.twoRudders', { stbd: side(x.stbd, '°'), port: side(x.portSide, '°') }) : side(x.stbd ?? x.portSide, '°'), coded('loc', x.loc))]; });
   if (CV.steer?.length) conningRow('steer', () => tr('conn.row.steer'), (ms) => { const x = latest(CV.steer, ms);
@@ -146,8 +155,7 @@ function create(deps) {
     const age = Math.round((ms - v[0].t) / 1000);
     return { report: v[3] || v[0], text: v[1], age: age > (v[2] || 10) ? tr('conn.age', { seconds: age }) : '' };
   };
-  // 兩個來源同時送舵角時，面板各列一列；船況列與逐字稿仍用最新一筆（來源已在其中註明）。
-  const rudders = byInstrument(CV.rudder, x => x.port);
+  // 兩個來源同時送舵角時，面板各列一列。
   const panelRows = rudders.size < 2 ? conningRows : conningRows.flatMap(row => row.key === 'rudder'
     ? [...rudders].map(([port, reports]) => ({ ...row, label: () => tr('conn.of', { label: row.label(), which: sourceLabel(port) }),
         value: rudderValue(reports) })) : [row]);
