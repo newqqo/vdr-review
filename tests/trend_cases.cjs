@@ -52,6 +52,34 @@ const cases = {
     };
   },
 
+  // Propulsion orders lie over the value they order; without one, the lever; two engines and two possible lanes stay apart.
+  propulsion() {
+    const prc = (sec, body, port = 'd6') => rec(sec, port, 'ERPRC,' + body), rpm = (sec, source, n, v, pitch = '') => rec(sec, 'd7', `ERRPM,${source},${n},${v},${pitch},A`);
+    return {
+      over: show(lanes([rpm(1, 'E', 0, 50), rpm(2, 'E', 0, 20), prc(1, '40.0,A,55.0,R,,V,B,0'), prc(2, '-30.0,A,-35.0,R,,V,B,0')])),
+      two: show(lanes([rpm(1, 'S', 1, 50), rpm(1, 'S', 2, 51), prc(1, ',V,55.0,R,,V,B,1'), prc(1, ',V,56.0,R,,V,B,2')])),
+      apart: show(lanes([rpm(1, 'S', 1, 50), rpm(1, 'E', 1, 480), prc(1, ',V,55.0,R,,V,B,1')])).map(l => [l.key, l.range, l.series.length]),
+      alone: show(lanes([prc(1, ',V,55.0,R,,V,B,0')])),
+      pitch: show(lanes([rpm(1, 'S', 0, 100, 5), rpm(2, 'S', 0, 100, 20), prc(1, '10.0,A,100.0,P,10.0,P,B,0'), prc(2, '30.0,A,100.0,P,30.0,P,B,0')])),
+      blades: show(lanes([prc(1, '10.0,A,,V,2.0,D,B,0'), prc(2, '-10.0,A,,V,-3.0,D,B,0')])),
+      lever: show(lanes([prc(1, '10.0,A,,V,,V,B,0'), prc(2, '-60.0,A,,V,,V,B,0'), prc(1, '40.0,A,50.0,P,,V,B,1'), prc(2, '40.0,A,60.0,P,,V,B,1')])),
+      invalid: lanes([prc(1, '10.0,V,,V,,V,B,0')]).length,
+      before: show(lanes([prc(5, ',V,55.0,R,,V,B,0'), prc(15, ',V,60.0,R,,V,B,0')], 10, 30))[0].series[0][2],
+    };
+  },
+
+  // Thrusters: the quantity that moves, order and response; an idle one is left out, and two inputs for one number are named.
+  thruster() {
+    const trc = (sec, body, port = 'c4') => rec(sec, port, 'ERTRC,' + body), trd = (sec, body, port = 'c4', talker = 'ER') => rec(sec, port, talker + 'TRD,' + body);
+    const list = lanes([trc(1, '1,,V,0.0,D,,B,C'), trc(5, '1,,V,-15.0,D,,B,C'), trd(1, '1,,V,0.2,D,'), trd(6, '1,,V,-14.0,D,'), trc(1, '2,40.0,P,10.0,P,,B,C'), trc(5, '2,60.0,P,10.0,P,,B,C')]);
+    return {
+      lanes: show(list), readout: T.readout(list, 6000, names.tr),
+      bare: show(lanes([rec(1, 'c4', 'ERTRC,1,,0.0,A'), rec(2, 'c4', 'ERTRC,1,,-33.5,A'), rec(3, 'c4', 'ERTRD,1,,-30.0,A')])),
+      idle: lanes([trd(1, '1,,V,0.2,D,'), trd(2, '1,,V,0.4,D,'), trd(1, '2,,V,5.0,D,'), trd(2, '2,,V,5.0,D,')]).length,
+      inputs: show(lanes([trd(1, '1,0.0,R,,V,'), trd(2, '1,90.0,R,,V,'), trd(1, '1,3.0,R,,V,', 'c9', 'II')]))[0],
+    };
+  },
+
   // Depth: one line per reference and input, 0 m at the top; two sentences of one sounder for the same reference are one line.
   depth() {
     const list = lanes([rec(1, 'd4', 'SDDPT,12.0,2.5'), rec(2, 'd4', 'SDDBT,39.7,f,12.1,M,6.6,F'), rec(3, 'd4', 'SDDBK,16.4,f,5.0,M,2.7,F'), rec(4, 'd4', 'SDDPT,,'), rec(20, 'd4', 'SDDPT,8.0,2.5')]);

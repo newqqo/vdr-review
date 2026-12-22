@@ -42,6 +42,20 @@ def test_two_engines_are_one_place_and_one_engine_is_named():
     assert [h["who"] for h in r] == [[], ["telegraphd2|2"]]
 
 
+def test_propulsion_orders_are_found_without_a_telegraph():
+    r = case("demand")
+    one = r["one"]
+    assert one["keys"] == ["demandAstern", "demandStop", "reverse"]
+    assert times(one["astern"]) == [(90, 150)] and one["astern"][0]["peak"] == -60
+    # A few revolutions either side of zero are stop, so an order of -2 rpm ends the astern one; the engine itself is listed apart from its order.
+    assert times(one["stop"]) == [(60, 90), (150, 200)] and times(one["reverse"]) == [(110, 160)]
+    assert times(r["twin"]["astern"]) == [(60, 90)] and r["twin"]["astern"][0]["who"] == []
+    # A period with only astern orders is still astern, unlike a shaft that always turns that way.
+    assert times(r["astern"]) == [(0, 59)]
+    # Orders count towards the busy periods only where no telegraph was recorded.
+    assert r["busy"] == [[5, 0]] and r["withBells"] == [] and r["none"] == ["reverse"]
+
+
 def test_a_large_rudder_angle_is_one_place_until_it_eases():
     r = case("rudder")
     assert [(h["t"], h["to"], h["peak"]) for h in r["stbd"]] == [(20, 60, 35), (100, 109, 32), (200, 210, 32)]

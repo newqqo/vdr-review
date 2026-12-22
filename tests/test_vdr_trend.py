@@ -52,6 +52,33 @@ def test_telegraphs_shafts_engines_and_pitch_are_not_merged():
     assert series(r["rot"], "rot") == [["conn.row.rot", False, [[1, -12]]]] and r["none"] == [0, 0, 0]
 
 
+def test_propulsion_orders_lie_over_what_they_order():
+    r = case("propulsion")
+    assert series(r["over"], "rpmE") == [["trend.actual", False, [[1, 50], [2, 20]]], ["trend.telegraphOrder", True, [[1, 55], [2, -35]]]]
+    assert r["over"][0]["range"] == [-100, 100] and len(r["over"]) == 1
+    assert [s[0] for s in series(r["two"], "rpmS")] == ["rpmd7|S|1", "rpmd7|S|2", "prcd6|1", "prcd6|2"]
+    # Engine and shaft speed both recorded: the sentence does not say which of them it orders.
+    assert r["apart"] == [["rpmE", [0, 500], 1], ["rpmS", [0, 50], 1], ["prcRpm", [0, 100], 1]]
+    assert [lane["key"] for lane in r["alone"]] == ["prcRpm"]
+    # A constant speed order in percent says nothing where the pitch is what changes; the lever is drawn only without either.
+    assert [lane["key"] for lane in r["pitch"]] == ["rpmS", "pitch"] and series(r["pitch"], "pitch")[1] == ["trend.telegraphOrder", True, [[1, 10], [2, 30]]]
+    assert (r["blades"][0]["key"], r["blades"][0]["range"]) == ("prcPitch", [-3, 3])
+    assert series(r["lever"], "prc") == [["prcd6|1", True, [[1, 50], [2, 60]]], ["prcd6|0", True, [[1, 10], [2, -60]]]]
+    assert r["invalid"] == 0 and r["before"] == [[5, 55], [15, 60]]
+
+
+def test_thrusters_show_the_quantity_that_moves():
+    r = case("thruster")
+    first, second = r["lanes"]
+    assert (first["title"], first["range"]) == ("conn.of(thruster1|°)", [-15, 15])
+    assert first["series"] == [["trend.answer", False, [[1, 0.2], [6, -14]]], ["trend.telegraphOrder", True, [[1, 0], [5, -15]]]]
+    assert second["title"] == "conn.of(thruster2|%)" and second["series"] == [["trend.telegraphOrder", True, [[1, 40], [5, 60]]]]
+    assert r["readout"][0] == "conn.of(thruster1|°)　trend.answer −14.0°　trend.telegraphOrder −15.0°"
+    # The short form names no unit. A thruster that is not in use, or never changes, is left out.
+    assert r["bare"][0]["title"] == "thruster1" and r["idle"] == 0
+    assert [s[0] for s in r["inputs"]["series"]] == ["conn.of(trend.answer|in c4)", "conn.of(trend.answer|in c9)"]
+
+
 def test_depth_hangs_from_the_surface_and_keeps_its_references_apart():
     r = case("depth")
     assert r["lanes"] == [{"key": "depth", "title": "conn.of(conn.row.depth|m)", "range": [15, 0], "series": [

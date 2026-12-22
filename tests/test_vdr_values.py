@@ -35,6 +35,11 @@ def test_each_cell_is_the_last_report_by_then_and_empties_when_it_is_old():
     assert at[121][8] == '"L04 conn.age(121)"'
 
 
+def test_propulsion_orders_and_thrusters_have_columns():
+    assert case("orders") == [["conn.of(conn.row.rpmE|rpm) trend.actual", 50, 50, None], ["conn.of(conn.row.rpmE|rpm) trend.telegraphOrder", -35, -35, None],
+                              ["conn.of(thruster1|%) trend.telegraphOrder", 0, -80, None]]
+
+
 def test_row_counts_and_cell_text():
     assert case("steps") == {"1": 61, "2": 31, "5": 13, "10": 7, "30": 3, "60": 2}
     assert case("cells") == ["", "", "", "0", "-1.5", '"a""b"', '"\'=1+1"', '"\' -x"', '"−5"', '"a,b"']

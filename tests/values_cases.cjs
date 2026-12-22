@@ -22,6 +22,13 @@ const cases = {
     const text = parts.join(''), lines = text.split('\r\n');
     return { rows, first: text.charCodeAt(0), heads: lines[0].slice(1).split(','), at: Object.fromEntries([0, 1, 2, 7, 11, 13, 121, 180].map(i => [i, lines[i + 1].split(',')])), end: lines.at(-1), count: lines.length };
   },
+  // Propulsion orders and thrusters are lanes of the curves, so they are columns here.
+  async orders() {
+    const more = { rpm: [{ t: T, port: 3, source: 'E', n: 0, rpm: 50, pitch: null }], prc: [{ t: T, port: 3, n: 0, lever: null, rpm: -35, rpmUnit: 'R', pitch: null, pitchUnit: '', loc: 'B' }],
+      thruster: [{ t: T, port: 4, talker: 'ZZ', n: 1, kind: 'order', rpm: 0, rpmUnit: 'P', pitch: null, pitchUnit: '' }, { t: T + 1000, port: 4, talker: 'ZZ', n: 1, kind: 'order', rpm: -80, rpmUnit: 'P', pitch: null, pitchUnit: '' }] };
+    const list = VALUES.columns({ lanes: TREND.lanes(more, T, T + 60000, names), nav: { points: {} }, positions: [], wind: undefined, tr, sourceLabel: names.sourceLabel });
+    return list.map(c => [c.head, c.at(T), c.at(T + 2000), c.at(T + 60000)]);
+  },
   async steps() {
     const out = {};
     for (const step of VALUES.STEPS) out[step] = (await VALUES.table([], { from: T, to: T + 60000, step, local: String, heads: ['a'] })).rows;
