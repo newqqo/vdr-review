@@ -382,14 +382,23 @@ function create(deps) {
   const otherMarker = L.marker([0, 0], { interactive: false, keyboard: false, zIndexOffset: 400,
     icon: L.divIcon({ className: 'other-pin', iconSize: [22, 22], iconAnchor: [11, 11], html: '<span>●</span>' }) });
   otherMarker.bindTooltip('', { permanent: true, direction: 'right', offset: [10, 0], className: 'other-label' });
-  // The name stands on the right of the vessel, and on the left where only that side has room for it (#240).
-  let nameWidth = 0;   // measured once for a name
-  function sideOfName(x, wide) {
+  // The name stands where it is inside the map and does not cover the own ship: on the right, else above, below or on the left (#240).
+  // It stays on a side as long as that side will do.
+  const SIDES = { right: [1, 0], top: [0, -1], bottom: [0, 1], left: [-1, 0] };
+  let nameSize = /** @type {{ w: number, h: number } | null} */ (null);   // measured once for a name
+  function sideOfName(at, own, size) {
     const tip = otherMarker.getTooltip();
-    nameWidth ||= tip?.getElement()?.offsetWidth || 0;
-    const left = x + 14 + nameWidth > wide && x - 14 - nameWidth > 0;
-    if (!tip || (tip.options.direction === 'left') === left) return;
-    tip.options.direction = left ? 'left' : 'right'; tip.options.offset = L.point(left ? -10 : 10, 0); tip.update();
+    if (!nameSize) {
+      const el = tip?.getElement();
+      if (!el?.offsetWidth) return;
+      nameSize = { w: el.offsetWidth, h: el.offsetHeight };
+    }
+    const { w, h } = nameSize, now = tip.options.direction;
+    const box = side => { const [a, b] = SIDES[side], x = at.x + a * (10 + w / 2), y = at.y + b * (10 + h / 2); return { left: x - w / 2, right: x + w / 2, top: y - h / 2, bottom: y + h / 2 }; };
+    const fits = [now, ...Object.keys(SIDES)].filter(side => { const r = box(side); return r.left >= 0 && r.right <= size.x && r.top >= 0 && r.bottom <= size.y; });
+    const side = fits.find(s => { const r = box(s); return !own || own.x < r.left - 12 || own.x > r.right + 12 || own.y < r.top - 12 || own.y > r.bottom + 12; }) || fits[0] || 'right';
+    if (side === now) return;
+    tip.options.direction = side; tip.options.offset = L.point(SIDES[side][0] * 10, SIDES[side][1] * 10); tip.update();
   }
   otherMarker.on('add', () => pin(otherMarker.getElement(), otherShown?.h ?? null, !!otherShown?.faded));
   /** @type {{ ll: number[], h: number | null, faded: boolean, own: number[] | null } | null} */
@@ -408,7 +417,7 @@ function create(deps) {
     const spot = map.latLngToLayerPoint(otherShown.ll);
     if (!otherSpot || !spot.equals(otherSpot)) { otherSpot = spot; otherMarker.setLatLng(otherShown.ll); }
     const label = names[osel.value] || osel.value;
-    if (otherMarker.getTooltip()?.getContent() !== label) { otherMarker.setTooltipContent(label); nameWidth = 0; }
+    if (otherMarker.getTooltip()?.getContent() !== label) { otherMarker.setTooltipContent(label); nameSize = null; }
     if (!map.hasLayer(otherMarker)) otherMarker.addTo(map); else pin(otherMarker.getElement(), otherShown.h, otherShown.faded);
     updateOtherHint();
   }
@@ -422,7 +431,7 @@ function create(deps) {
     if (!btn) return;
     const o = otherShown, size = map.getSize();
     const spot = o && size.x && size.y ? map.latLngToContainerPoint(o.ll) : null, pt = o?.own ? spot : null;
-    if (spot) sideOfName(spot.x, size.x);
+    if (spot) sideOfName(spot, o.own ? map.latLngToContainerPoint(o.own) : null, size);
     if (!pt || (pt.x >= 0 && pt.x <= size.x && pt.y >= 0 && pt.y <= size.y)) { if (!btn.hidden) btn.hidden = true; hintKey = ''; return; }
     const name = names[osel.value] || osel.value, metres = map.distance(o.own, o.ll);
     const distance = fmtDistance(metres) + ' · ' + (metres / 1852).toFixed(metres < 18520 ? 1 : 0) + ' NM';
