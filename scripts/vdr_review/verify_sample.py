@@ -85,6 +85,7 @@ def verify(browser, html: Path, folder: Path) -> dict:
         result["targets"] = check_targets(page, t0)
         result["values"] = check_values_and_picture(page, t0)
         result["search"] = check_event_search(page)
+        result["night"] = check_night(page)
         assert page.locator("#radarDetails").evaluate("e=>e.open"), "the screens start open (#48)"
         page.locator("#radarTabs [data-k='all']").click()
         seek(page, t0 + 2_000)
@@ -541,6 +542,37 @@ def check_event_search(page) -> dict:
     page.locator("#seqSearch").fill("")
     page.wait_for_function("n => document.querySelectorAll('#eventList tbody tr').length === n", arg=everything)
     return {"all": everything, "found": len(rows)}
+
+
+CONTRAST_JS = """() => {
+  const px = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+  const rgba = c => { px.clearRect(0, 0, 1, 1); px.fillStyle = c; px.fillRect(0, 0, 1, 1); const d = px.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2], d[3] / 255]; };
+  const over = (a, b) => [0, 1, 2].map(i => a[i] * a[3] + b[i] * (1 - a[3])).concat(1);
+  const light = c => { const f = v => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); };
+  const behind = n => { const all = []; for (let e = n; e; e = e.parentElement) { const c = rgba(getComputedStyle(e).backgroundColor); if (c[3]) all.push(c); if (c[3] === 1) break; } return all.reverse().reduce((b, c) => over(c, b), [255, 255, 255, 1]); };
+  const low = [], walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); let texts = 0;
+  while (walk.nextNode()) {
+    const node = walk.currentNode, e = node.parentElement;
+    if (!node.data.trim() || e.closest('script,option,.leaflet-container,:disabled') || !e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue;
+    const b = behind(e), a = light(over(rgba(getComputedStyle(e).color), b)), z = light(b), ratio = (Math.max(a, z) + 0.05) / (Math.min(a, z) + 0.05);
+    texts++; if (ratio < 4.5) low.push(ratio.toFixed(2) + ' ' + node.data.trim().slice(0, 20));
+  }
+  return { texts, low, page: light(rgba(getComputedStyle(document.body).backgroundColor)) };
+}"""
+
+
+def check_night(page) -> dict:
+    """Night colours: a dark page whose texts stay readable, untouched radar pictures, and the same page again by day (#157)."""
+    sheets = "[...document.querySelectorAll('head > style')].map(s => s.textContent).join('')"
+    before, day = page.evaluate(sheets), page.evaluate(CONTRAST_JS)
+    page.locator("#nightMode").click()
+    night = page.evaluate(CONTRAST_JS)
+    assert day["page"] > 0.7 and night["page"] < 0.03 and night["texts"] > 60 and not night["low"], (day, night)
+    assert page.locator("#nightMode").get_attribute("aria-pressed") == "true" and page.evaluate("localStorage.getItem('vdrreview:night')") == "1"
+    assert page.evaluate("(() => { for (let e = document.querySelector('.radar-unit img'); e; e = e.parentElement) if (getComputedStyle(e).filter !== 'none') return false; return true; })()")
+    page.locator("#nightMode").click()
+    assert page.evaluate(sheets) == before and page.evaluate("localStorage.getItem('vdrreview:night')") is None
+    return {"texts": night["texts"], "background": round(night["page"], 4)}
 
 
 def choose_among_two(browser, html: Path, folder: Path, scratch: Path) -> dict:

@@ -350,6 +350,7 @@ One row every chosen number of seconds from the start of the range. The first th
 - At the top, switch between "Both", "Tracks" and "Transcript". In a narrow window the two areas stack.
 - Drag a divider to resize, or Tab to it and press the arrow keys. Shift takes larger steps, Home/End go to either end, and double-click or Enter resets it. The bottom-right corner of the typing box can be dragged to change its height.
 - The layout is kept only in the browser on this computer and is not written to the case file or exports. "Reset layout" restores the default and keeps the transcript, playback position and basemap choice.
+- The moon at the top right switches to night colors, and the choice is kept in the browser. The basemap gets darker and drawn lines lighter with the same hue; radar and ECDIS pictures do not change. Exports, the printable transcript and saved pictures are not affected.
 - When the window is 800 px high or less, the list uses "Compact" by default.
 
 ### Keyboard shortcuts

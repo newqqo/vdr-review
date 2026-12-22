@@ -40,6 +40,8 @@ MAIN_MODULES = ("i18n.js", "i18n_core.js", "i18n_ui.js", "i18n_editor.js", "i18n
                 # Views of the main screen (one create() each), wired together by app.js.
                 "view_util.js", "view_vessels.js", "view_map.js", "view_trend.js", "view_plot.js", "view_radar.js", "view_digital.js", "view_gauges.js", "view_conning.js", "view_moves.js",
                 "view_raw.js", "view_events.js", "view_ship.js", "view_sound.js", "view_targets.js", "view_values.js", "view_streams.js", "export_wav.js", "app.js")
+# Runs in the head, before the first paint.
+HEAD_MODULE = "night.js"
 WORKER_BOOT = ("i18n.js", "i18n_core.js", "g726.js", "dsp.js")
 WORKER_CODECS = {
     "mp2": ("mp2.js",),
@@ -93,7 +95,7 @@ def build_info() -> dict:
         when = datetime.fromtimestamp(int(epoch), timezone.utc)
     except (TypeError, ValueError, OverflowError, OSError):
         when = datetime.now(timezone.utc)
-    sources = (*main_modules(), *WORKER_MODULES, *HLV_WORKER_MODULES, *INTEGRITY_WORKER_MODULES, "app.html")
+    sources = (*main_modules(), *WORKER_MODULES, *HLV_WORKER_MODULES, *INTEGRITY_WORKER_MODULES, HEAD_MODULE, "app.html")
     source_digest = hashlib.sha256("\n".join(read(SRC / n) for n in sources).encode("utf-8")).hexdigest()[:12]
     info = {"version": read_version(), "commit": rev, "source_digest": source_digest,
             "built_at": when.strftime("%Y-%m-%dT%H:%M:%SZ")}
@@ -155,6 +157,7 @@ def build(info: dict | None = None, repo: str | None = None) -> str:
                   + script_safe(read(VENDOR / "leaflet.js")))
     html = read(SRC / "app.html")
     for marker, value in (("/*LEAFLET_CSS*/", read(VENDOR / "leaflet.css")),
+                          ("/*NIGHT_JS*/", script_safe(read(SRC / HEAD_MODULE))),
                           ("/*LEAFLET_JS*/", leaflet_js), ("/*APP_JS*/", app_js),
                           ("/*LICENSE_MIT*/", htmllib.escape(read(MIT))),
                           ("/*LICENSE_SPEEX*/", htmllib.escape(read(SPEEX_LICENSE))),
