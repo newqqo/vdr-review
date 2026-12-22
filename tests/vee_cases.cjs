@@ -453,7 +453,7 @@ const cases = {
     const layout = layouts.plain, conning = V.conningSeries(rows, null, null, layout), start = cls.logs[0].start;
     const body = 'ZZROR,4.0,A,,V,B', sum = Buffer.from(body).reduce((x, c) => x ^ c, 0).toString(16).toUpperCase().padStart(2, '0');
     const ror = {t:start + 100, port:'c17', s:'$' + body + '*' + sum}; // a rudder order in the standard sentence
-    const uses = l => V.streamSummary(rows, null, null, l).map(o => [o.port, o.uses.includes('steering'), o.layout_steering || 0]);
+    const uses = l => V.streamSummary(rows, null, null, l).map(o => [o.port, o.uses.filter(u => u === 'steering').length, o.layout_steering || 0]);
     global.VDRViewUtil = require(SRC + '/view_util.js');
     const i18n = require(SRC + '/i18n_app.js'), tr = (key, values) => i18n.t('appui.' + key, values), nodes = {conningDetails:{}};
     global.window ||= globalThis;

@@ -1449,7 +1449,7 @@ function coreError(key, params = {}) {
     }
     return [...by.values()].map(o => ({ ...o, types: [...o.types].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)),
       utc: clocks.get(o) || [],
-      uses: [...new Set([...o.types.keys()].flatMap(sentenceUses)), ...(o.distance_logs ? ['distance'] : []), ...(o.layout_steering ? ['steering'] : [])],
+      uses: [...new Set([...[...o.types.keys()].flatMap(sentenceUses), ...(o.distance_logs ? ['distance'] : []), ...(o.layout_steering ? ['steering'] : [])])],
       datum: o.datum ? { local: [...o.datum.local], reference: [...o.datum.reference], offset: o.datum.offset,
         wgs84: [...o.datum.local].every(x => x === 'W84') && [...o.datum.reference].every(x => x === 'W84' || x === '') && !o.datum.offset } : null }))
       .sort((a, b) => { const x = portOrder(a.port), y = portOrder(b.port); return x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : x[1] - y[1]; });

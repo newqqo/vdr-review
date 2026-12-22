@@ -324,7 +324,7 @@ def test_rudder_order_and_pumps_follow_the_layout_in_the_recording(made, tmp_pat
 
     damaged = order(900)[:-4] + b"00\r\n"  # the wrong checksum
     periods = [
-        VX.sector_period(made, 0, serial=pump("P", 1, 0, 1, 0, 0) + pump("Q", 0, 0, 0, 0, 0), network=[order(500), order(700, "01"), damaged]),
+        VX.sector_period(made, 0, serial=pump("P", 1, 0, 1, 0, 0) + pump("Q", 0, 0, 0, 0, 0) + VX.sentence("ZZRSA,3.0,A,,V"), network=[order(500), order(700, "01"), damaged]),
         VX.sector_period(made, 1, serial=pump("P", 1, 1, 0, 0, 1) + pump("Q", 1, 0, 0, 0, 0) + pump("P", 1, "", 0, 0, 0) + pump("R", 1, 0, 0, 0, 0),
                          network=[order(-250), order(9000), order("")]),
     ]
@@ -357,7 +357,8 @@ def test_rudder_order_and_pumps_follow_the_layout_in_the_recording(made, tmp_pat
     assert r["events"] == [[15800, "P", True, ["TEST ALARM TWO"], {"run": True, "alarms": []}], [15800, "Q", True, [], {"run": False, "alarms": []}]]
     assert r["alerts"] == [[15800, 1], [615800, 1]]  # the second entry: not repeated for ten minutes
     assert r["withRor"] == [[None, 4]] and r["raw"] == [0, False]
-    assert [u for u in r["uses"] if u[1]] == [["c17", True, 4], ["d200", True, 2]] and not any(u[1] for u in r["unread"])
+    # Input 17 also carries the rudder angle: "steering" is listed once, with or without the layout.
+    assert [u for u in r["uses"] if u[1]] == [["c17", 1, 4], ["d200", 1, 2]] and [u for u in r["unread"] if u[1]] == [["c17", 1, 0]]
     assert r["shown"]["zh-TW"] == [["舵令", "右 15.0°"], ["舵機泵 P", "運轉 · 左舵令 · 警報：TEST ALARM TWO"], ["舵機泵 Q", "運轉"]]
     assert r["shown"]["en"][1] == ["Steering gear pump P", "Running · port order · Alarms: TEST ALARM TWO"]
     assert all(len(rows) == 3 for rows in r["shown"].values())
