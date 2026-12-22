@@ -1,0 +1,37 @@
+'use strict';
+// Fixed Node entry point for test_vdr_values.py: the values table (view_values.js) and the caption lines of a saved
+// picture (view_radar.js). Every value is invented.
+const path = require('node:path'), fs = require('node:fs'), vm = require('node:vm');
+const SRC = path.resolve(__dirname, '../scripts/vdr_review/src');
+const VALUES = require(SRC + '/view_values.js'), TREND = require(SRC + '/view_trend.js');
+const T = Date.UTC(2030, 0, 1, 8);
+const tr = (key, p) => key + (p ? '(' + Object.values(p).join('|') + ')' : '');
+const names = { tr, sourceLabel: port => 'P' + port, rowLabel: key => key, lever: code => 'L' + code };
+const values = { rudder: [{ t: T, port: 3, stbd: -5, portSide: null }, { t: T + 1000, port: 3, stbd: 10.25, portSide: null }],
+  telegraph: [{ t: T, port: 3, engine: 1, order: 'A', lever: '04' }], depth: [{ t: T + 2000, port: 3, ref: 'T', m: 45.25 }],
+  wind: [{ t: T, port: 3, ref: 'R', angle: 30, speed: 10, unit: 'M' }, { t: T + 1000, port: 4, ref: 'T', angle: 200, speed: 12, unit: 'N' }, { t: T + 1000, port: 5, ref: 'T', angle: 210, speed: 18.52, unit: 'K' }] };
+const at = (ms, list) => ({ t: ms, v: list });
+const nav = { points: { sog: at([T, T + 1000], [12.3, 12.4]), hdg: at([T + 500], [45.5]), cog: at([], []) } };
+const source = (from, to) => ({ lanes: TREND.lanes(values, from, to, names), nav, positions: [{ t: T, lat: -1.5, lon: 170.1234567 }], wind: values.wind, tr, sourceLabel: names.sourceLabel });
+
+const cases = {
+  async table() {
+    const to = T + 180000, list = VALUES.columns(source(T, to));
+    let rests = 0;
+    const { parts, rows } = await VALUES.table(list, { from: T, to, step: 1, local: ms => 'local ' + (ms - T) / 1000, heads: ['=when', 'UTC', 'play'], rest: async () => { rests++; } });
+    const text = parts.join(''), lines = text.split('\r\n');
+    return { rows, first: text.charCodeAt(0), heads: lines[0].slice(1).split(','), at: Object.fromEntries([0, 1, 2, 7, 11, 13, 121, 180].map(i => [i, lines[i + 1].split(',')])), end: lines.at(-1), count: lines.length };
+  },
+  async steps() {
+    const out = {};
+    for (const step of VALUES.STEPS) out[step] = (await VALUES.table([], { from: T, to: T + 60000, step, local: String, heads: ['a'] })).rows;
+    return out;
+  },
+  cells() { return [null, undefined, NaN, 0, -1.5, 'a"b', '=1+1', ' -x', '−5', 'a,b'].map(VALUES.cell); },
+  caption() {
+    const box = {}; vm.createContext(box); vm.runInContext(fs.readFileSync(SRC + '/view_radar.js', 'utf8') + ';this.V=VDRRadarView', box);
+    const wrap = (text, width) => [...box.V.wrapText(text, width, s => s.length)];
+    return [wrap('one line', 20), wrap('two words here', 9), wrap('雷達一二三四五', 4), wrap('a verylongword b', 6), wrap('', 5)];
+  },
+};
+Promise.resolve(cases[process.argv[2]]()).then(r => process.stdout.write(JSON.stringify(r)));

@@ -10,6 +10,9 @@ generated folder. Synthetic data only.
 from __future__ import annotations
 
 import argparse
+import base64
+import csv
+import io
 import json
 import math
 import re
@@ -80,6 +83,7 @@ def verify(browser, html: Path, folder: Path) -> dict:
         result["fast_playback"] = check_fast_playback(page, t0)
         result["sound"] = check_sound(page, t0)
         result["targets"] = check_targets(page, t0)
+        result["values"] = check_values_and_picture(page, t0)
         assert page.locator("#radarDetails").evaluate("e=>e.open"), "the screens start open (#48)"
         page.locator("#radarTabs [data-k='all']").click()
         seek(page, t0 + 2_000)
@@ -490,6 +494,34 @@ def check_targets(page, t0: int) -> dict:
     page.locator("#other").evaluate("(e, v) => { e.value = v; e.dispatchEvent(new Event('change')); }", other)
     page.locator("#eventDetails > summary").click()
     return {mmsi: row[2:6] for mmsi, row in shown.items()}
+
+
+def check_values_and_picture(page, t0: int) -> dict:
+    """The values table against the generator's own numbers, and a saved radar picture against the one shown (#151)."""
+    seek(page, t0 + 60_000)
+    page.locator("#navigationDetails > summary").click()
+    page.locator("#valuesStep").select_option("5")
+    with page.expect_download() as download:
+        page.locator("#valuesCsv").click()
+    rows = list(csv.DictReader(io.StringIO(Path(download.value.path()).read_text(encoding="utf-8-sig"))))
+    assert download.value.suggested_filename.endswith("_數值_每5秒.csv") and len(rows) == SAMPLE.BLOCKS * SAMPLE.BLOCK_S // 5 + 1, (download.value.suggested_filename, len(rows))
+    at = rows[12]
+    own = SAMPLE.own_state(60)
+    assert at["播放位置（秒）"] == "60" and at["UTC"] == "2030-01-01T08:01:00.000Z", at
+    assert abs(float(at["緯度"]) - own["lat"]) < 1e-3 and abs(float(at["SOG (kn)"]) - own["sog"]) < 0.2 and abs(float(at["HDG (°)"]) - own["heading"]) < 1.5, (at, own)
+    assert float(next(v for k, v in at.items() if k.startswith("舵角 (°) 實際"))) == own["rudder"], at
+    assert "半速前進" in next(v for k, v in at.items() if k.startswith("俥鐘")), at
+    radar_ready(page, 2)
+    with page.expect_download() as download:
+        page.locator(".radar-unit .radar-save").first.click()
+    picture = base64.b64encode(Path(download.value.path()).read_bytes()).decode()
+    same = page.evaluate("""async data => { const shown = document.querySelector('.radar-unit img'), saved = new Image(); saved.src = 'data:image/png;base64,' + data; await saved.decode();
+      const w = shown.naturalWidth, h = shown.naturalHeight, pixels = image => { const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); x.drawImage(image, 0, 0); return x.getImageData(0, 0, w, h).data; };
+      const a = pixels(shown), b = pixels(saved); return { width: saved.naturalWidth === w, strip: saved.naturalHeight - h, differ: a.reduce((n, v, i) => n + (v !== b[i]), 0) }; }""", picture)
+    assert same["width"] and same["strip"] > 40 and same["differ"] == 0, same
+    assert download.value.suggested_filename.endswith(".png") and "20300101-1600" in download.value.suggested_filename, download.value.suggested_filename
+    page.locator("#eventDetails > summary").click()
+    return {"rows": len(rows), "columns": len(at), "picture": download.value.suggested_filename}
 
 
 def choose_among_two(browser, html: Path, folder: Path, scratch: Path) -> dict:

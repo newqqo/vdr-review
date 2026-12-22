@@ -9,7 +9,7 @@ const VDRRadarView = (() => {
  *   hlvLane: (unit: number, units: number) => any, hlvDecode: (...args: any[]) => Promise<any>, sha256: (data: any) => Promise<string> }} deps
  */
 function create(deps) {
-  const { $, tr, esc, html, errorText, uiError, fmtDT, screenLabel, S, tNow, saveExtra, au, htmlBindings, framesByMember, hlvLane, hlvDecode, sha256, seekReport, reviewEnd } = deps;
+  const { $, tr, esc, html, errorText, uiError, fmtDT, screenLabel, S, NAME, tz, tNow, saveExtra, au, htmlBindings, framesByMember, hlvLane, hlvDecode, sha256, seekReport, reviewEnd } = deps;
   const { lastAtOrBefore } = VDRViewUtil;
   // ---- 雷達畫面（FURUNO）：顯示播放位置當下或之前最近的一張；圖播放到才讀，最近用過的留著 ----
   // 與航行資料一樣用校正後時間選圖；畫面上的數值是雷達當時的顯示，不是本工具計算。
@@ -100,6 +100,26 @@ function create(deps) {
         + (tags ? '<br>' + esc(tr('streams.veeTags')) + ' · ' + esc(Object.entries(tags).map(([k, v]) => k + '=' + v).join(' · ')) : '');
     });
   }
+  // The picture as recorded, pixel for pixel, with a strip under it that says what it is. Nothing is drawn on the picture.
+  async function savePicture(u) {
+    const f = u?.shown, img = u?.img;
+    if (!f || img.hidden || !img.naturalWidth) return;
+    const w = img.naturalWidth, h = img.naturalHeight, size = Math.max(13, Math.round(Math.max(w, 640) / 64)), pad = Math.round(size * 0.8);
+    const lines = [screenLabel(f) + ' · ' + NAME,
+      (f.placeholder || f.noTime ? '' : tr('radar.saveImageTime', { time: fmtDT(f.time) }) + ' · ') + tr('radar.saveReceived', { time: fmtDT(f.recv) }) + ' (UTC' + (tz() >= 0 ? '+' : '') + tz() / 3600 + ')',
+      f.path.split(/[\\/]/).pop() + ' · ' + VDRI18n.t('app.title') + ' v' + BUILD_INFO.version];
+    const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d'), font = size + 'px system-ui, "Microsoft JhengHei", sans-serif';
+    ctx.font = font;
+    const rows = lines.flatMap(line => wrapText(line, w - 2 * pad, text => ctx.measureText(text).width));
+    canvas.width = w; canvas.height = h + 2 * pad + Math.round(rows.length * size * 1.5);
+    ctx.drawImage(img, 0, 0);
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, h, w, canvas.height - h);
+    ctx.fillStyle = '#132f43'; ctx.font = font; ctx.textBaseline = 'middle';
+    rows.forEach((text, i) => ctx.fillText(text, pad, h + pad + (i + 0.5) * size * 1.5));
+    const blob = await new Promise(done => canvas.toBlob(done, 'image/png'));
+    if (!blob) { u.error = uiError('radar.decode'); u.key = ''; radarTick(tNow()); return; }
+    VDRViewUtil.download(NAME + '_' + screenLabel(f).replace(/[\\/:*?"<>|\s]+/g, '_') + '_' + fmtDT(f.placeholder || f.noTime ? f.recv : f.time).replace(/[-:]/g, '').replace(' ', '-') + '.png', blob);
+  }
   function clearRadar(u) {
     ++u.token; u.key = '';
     clearImage(u.img);
@@ -187,7 +207,8 @@ function create(deps) {
       fig.append(cap, img, state); grid.append(fig);
       const unit = { member, frames, img, stateId: state.id, shown: undefined, key: '', token: 0, error: null };
       const real = frames.find((f) => !f.placeholder) || frames[0];
-      html(cap.id, () => '<b>' + esc(screenLabel(real)) + '</b> <span class="note">' + esc([real.location, real.source].filter(Boolean).join(' · ')) + '</span>');
+      html(cap.id, () => '<b>' + esc(screenLabel(real)) + '</b> <span class="note">' + esc([real.location, real.source].filter(Boolean).join(' · ')) + '</span>'
+        + '<button type="button" class="linkbtn radar-save" data-save title="' + esc(VDRI18n.t('ui.savePictureHint')) + '">' + esc(VDRI18n.t('ui.savePicture')) + '</button>');
       img.tabIndex = 0; img.setAttribute('role', 'button'); img.setAttribute('aria-labelledby', cap.id);
       img.onclick = () => { radarOpen = unit; resetZoom(); showRadarBig(); radarDialog.showModal(); radarTick(tNow()); };
       img.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); img.click(); } };
@@ -202,7 +223,9 @@ function create(deps) {
       seekReport(+b.dataset.jump); radarTick(tNow());
       holder?.focus();
     };
-    grid.onclick = jumpFrom; $('radarBigCap').onclick = jumpFrom;
+    grid.onclick = e => { const b = e.target.closest?.('[data-save]'); if (b) savePicture(radarUnits.find(u => u.member === b.closest('figure').dataset.member)); else jumpFrom(e); };
+    $('radarSave').onclick = () => savePicture(radarOpen);
+    $('radarBigCap').onclick = jumpFrom;
     $('radarClockLabel').hidden = radarFrames.every(f => f.noTime || f.placeholder);
     // Esc 在主畫面是暫停／繼續；對話框開著時只關閉對話框。
     // Enlarged view: zoom with the wheel, the buttons or + / − / 0; drag or arrow keys to move; double-click to fit or zoom.
@@ -305,5 +328,17 @@ function create(deps) {
   }
   return { tick: radarTick, setClock: setRadarClock, clock: radarClock, units: radarUnits, refreshLanguage };
 }
-return { create };
+/** Lines no wider than `width`, broken at spaces where there are any. */
+function wrapText(text, width, measure) {
+  const out = [];
+  let line = '';
+  for (const part of text.match(/\S+\s*|\s+/g) || []) {
+    if (measure(line + part.trimEnd()) <= width) { line += part; continue; }
+    if (line) { out.push(line.trimEnd()); line = ''; }
+    for (const ch of part) { if (line && measure(line + ch) > width) { out.push(line); line = ''; } line += ch; }
+  }
+  if (line.trim()) out.push(line.trimEnd());
+  return out;
+}
+return { create, wrapText };
 })();
