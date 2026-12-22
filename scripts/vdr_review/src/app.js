@@ -1223,6 +1223,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     aisNoteKey = key; $('aisNote').hidden = !none;
     if (none) html('aisNote', () => esc(tr('map.noAis')) + ' <button type="button" class="linkbtn">' + esc(tr('map.addAis')) + '</button>' + (S.csvReport ? '<br>' + S.csvReport() : ''));
   }
+  $('fcsv').disabled = false;   // loading locked it with the rest of the start screen
   $('aisNote').onclick = (e) => { if (e.target.closest('button')) $('fcsv').click(); };
   S.addAis = () => { vessels.importNames(); refreshCandidates(); otherChanged(true); recalc(); mapView.ownHistory(); };
 
