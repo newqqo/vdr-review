@@ -44,7 +44,7 @@ const VDRLayout = (() => {
   }
 
   /**
-   * @param {(id: string) => any} $ @param {(width: number) => void} onArrange after a new arrangement, with the width of the radar area
+   * @param {(id: string) => any} $ @param {() => void} onArrange after a new arrangement
    * @param {() => void} redraw draws the waveforms again
    */
   function init($, onArrange, redraw) {
@@ -370,7 +370,7 @@ const VDRLayout = (() => {
       $('layoutLock').setAttribute('aria-pressed', String(state.lock));
       undo.hidden = !before;
       VDRSecond.arrange();
-      onArrange(tools.radar.open ? tools.radar.clientWidth : 0);
+      onArrange();
     }
     /** Keep the arrangement as it is now, for one step back. */
     function remember() { before = structuredClone(state); }

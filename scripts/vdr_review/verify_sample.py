@@ -313,6 +313,10 @@ def check_first_screens(page) -> list[dict]:
       text: x.querySelector('.radar-state').innerText, at: +x.querySelector('[data-jump]').dataset.jump}))""")
     for s in states:
         assert "第一張在" in s["text"] and "秒後" in s["text"] and "跳到那裡" in s["text"] and s["at"] > w0 + 2000, s
+    # #238: the notice stands in the middle of the place for the picture, not beside the name.
+    middles = page.eval_on_selector_all("#radarGrid figure", """f => f.map(x => { const a = x.getBoundingClientRect(), b = x.querySelector('.radar-state').getBoundingClientRect();
+      return Math.abs(a.left + a.right - b.left - b.right) / 2; })""")
+    assert all(m <= 2 for m in middles), middles
     first = min(states, key=lambda s: s["at"])
     page.locator(f"#radarGrid figure[data-member='{first['member']}'] [data-jump]").click()
     page.wait_for_function("t => Math.abs(__vdrReview.player.currentTime - t) < 0.01", arg=(first["at"] - w0) / 1000)

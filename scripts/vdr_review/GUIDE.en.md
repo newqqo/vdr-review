@@ -219,13 +219,13 @@ Lines you type yourself need no confirming. Lines imported from subtitles are ma
 
 ## Radar and ECDIS screens
 
-- Shows the latest image at or before the playback position. The number beside the title is the number of screen sources. Click a source's name to see only that one, then click others to compare them side by side; "All" shows them all. With more than two, or on a very wide screen, only the first is shown at the start. The enlarge button beside the title gives the screens all the room except the transcript's.
+- Shows the latest image at or before the playback position. The number beside the title is the number of screen sources. Click a source's name to see only that one, then click others to compare them side by side; "All" shows them all. At the start as many are shown as have room, a radar and an ECDIS before a second of either; once you have chosen, your choice stays. The enlarge button beside the title gives the screens all the room except the transcript's.
 - Click an image to enlarge it. Zoom with the wheel or +/−, move by dragging or with the arrow keys, and double-click or press 0 to fit the window. Below it you can play/pause, go back or forward 3 seconds, and switch source with ‹ ›.
 - Press "Measure" under an enlarged image to measure between two points on it. First measure a known distance, such as from the center to a range ring, and type its length in nautical miles; the lines after it are converted to nautical miles and meters, with the angle clockwise from the top of the image. The scale does not follow the range set on the radar; the row below tells which image it was taken from. After a range change, measure a known distance again to reset it. Each source has its own scale, which is not kept after the page is closed.
 - "Save picture" saves the image shown now as PNG. The picture itself is identical, dot for dot, to the one in the recording; a white strip below it gives the source, image time, VDR receive time (display time zone), recording file name and tool version.
 - "Select frames by" is "Image time" by default; an image without one uses the receive time. To compare with the JRC playback program, choose "VDR receive time". The difference between the two cannot be used directly as the recording's time correction.
 - When playback has not reached a source's first image, the time of that image is shown; press "Go there".
-- Below an ECDIS screen are the charts in use at the time, when the recording has them.
+- Below an ECDIS screen are the charts in use at the time, when the recording has them. Where there is little room only their number is given; hover over it or enlarge the image for the list.
 - Enlarging a `.vee` screen lists the counter and delay fields in the file. They are not used to adjust the time.
 - Values on the screens are what the equipment displayed. Where the file does not say whether a source is radar or ECDIS, it is given a number.
 

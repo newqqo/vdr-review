@@ -101,7 +101,7 @@ body:not(.reviewing) :is(.layout-actions,.sessionbar){display:none}
 #playbackBar .step-buttons button+button{border-left:0}
 #playbackBar .step-buttons button:first-child{border-radius:5px 0 0 5px}
 #playbackBar .step-buttons button:last-child{border-radius:0 5px 5px 0}
-#seekmap{display:block;width:100%;height:20px;cursor:pointer}
+#seekmap{display:block;width:100%;height:23px;cursor:pointer}
 #playbackBar .shiprow{margin-top:2px}
 #playbackBar #shipNow{gap:2px 20px;padding:4px 0 5px;align-items:baseline;align-content:flex-start;box-sizing:border-box}
 #shipNow .k{margin-right:3px}
@@ -177,9 +177,9 @@ kbd{border:1px solid #cdd8d5;border-bottom-width:2px;border-radius:3px;padding:0
 input[type=checkbox]{width:16px;height:16px;margin:0 3px 0 0;vertical-align:-3px;accent-color:var(--acc)}
 label:has(>input[type=checkbox]){display:inline-flex;align-items:center;min-height:24px}.tc.ok{border-color:#2f9e44;background:#ebf8ee;color:#22753a}
 #tcpanel{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13.5px;background:#fff8e6;border:1px solid #f0d9a0;border-radius:6px;padding:6px 10px;margin:4px 0}#tcpanel[hidden]{display:none}#tcgps{flex-basis:100%}
-#radarGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px}.radar-unit{margin:0;min-width:0;container-type:inline-size}.rs-short{display:none}@container (width < 340px){.radar-unit .rs-full{display:none}.radar-unit .rs-short{display:inline}.radar-save>span{display:none}}.radar-unit figcaption{font-size:13px}.radar-unit{display:grid;grid-template:minmax(0,1fr) auto/fit-content(50%) minmax(0,1fr);column-gap:8px}.radar-unit figcaption{display:flex;align-items:baseline;gap:6px;min-width:0;white-space:nowrap}.radar-unit figcaption .note{overflow:hidden;text-overflow:ellipsis}.radar-unit img{grid-area:1/1/2/3;display:block;width:100%;height:100%;min-height:0;object-fit:contain;background:#0e1a1d;border-radius:4px;cursor:zoom-in}.radar-state{align-self:center}
+#radarGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px}.radar-unit{margin:0;min-width:0;container-type:inline-size}.rs-short{display:none}@container (width < 560px){.radar-unit .rs-full{display:none}.radar-unit .rs-short{display:inline}}@container (width < 340px){.radar-save>span,.one .radar-unit figcaption>:is(b,.note){display:none}}.radar-unit figcaption{font-size:13px}.radar-unit{display:grid;grid-template:minmax(0,1fr) auto/fit-content(50%) minmax(0,1fr);column-gap:8px}.radar-unit figcaption{grid-area:2/1;display:flex;align-items:baseline;gap:6px;min-width:0;white-space:nowrap}.radar-unit figcaption .note{overflow:hidden;text-overflow:ellipsis}.radar-unit img{grid-area:1/1/2/3;display:block;width:100%;height:100%;min-height:0;object-fit:contain;background:#0e1a1d;border-radius:4px;cursor:zoom-in}.radar-state{grid-area:2/2;align-self:center}.radar-unit img[hidden]~.radar-state{grid-area:1/1/2/3;place-self:center;text-align:center}.radar-unit:has(>img[hidden]) .radar-save{visibility:hidden}
 #archiveNotice[hidden],#radarBig[hidden],#exportCancel[hidden],#exportJob:has(#exportstatus:empty):has(#exportCancel[hidden]){display:none}
-.radar-top>.info{margin-left:auto}.radar-top>.info[open]{order:9;flex-basis:100%}
+.radar-top>.radar-tabs:not([hidden]){display:contents}.radar-top>.info{margin-left:auto}.radar-top>.info[open]{order:9;flex-basis:100%}
 .step-buttons,.page-steps{display:inline-flex;align-items:center;gap:5px}.page-steps{margin:5px 0;flex-wrap:wrap}
 #radarDialog{max-width:96vw;max-height:96vh;padding:8px;border:1px solid var(--grid);border-radius:8px}#radarDialog::backdrop{background:#000a}
 #radarStage{position:relative;overflow:hidden;display:grid;place-items:center;touch-action:none;cursor:zoom-in;background:#0b1a22;border-radius:5px}
@@ -341,7 +341,15 @@ body:not(.editing) .adv{display:none!important}body.editing .simple-only{display
 @container radar (height < 295px){
  .radar-body{padding:4px 6px;gap:4px}
  .radar-unit figcaption,.radar-state{font-size:12px}
- #radarGrid{grid-auto-rows:minmax(56px,1fr)}
+ #radarGrid{grid-template-columns:repeat(auto-fit,minmax(min(116px,100%),1fr));grid-auto-rows:minmax(56px,1fr);gap:6px}
+}
+/* Small pictures side by side: the name and the time have a line each. */
+@container (width < 200px){
+ #radarGrid .radar-unit>:is(figcaption,.radar-state){grid-column:1/-1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.3}
+ #radarGrid .radar-unit>img:not([hidden])~.radar-state{grid-row:3}
+ #radarGrid .radar-unit>.radar-state:has(.warn),#radarGrid .radar-unit>img[hidden]~.radar-state{white-space:normal}
+ .radar-state .charts{display:none}
+ #radarGrid .radar-unit>figcaption>:is(.note,.radar-save){display:none}
 }
 /* Hardly any room: the picture alone, with the tabs only when there is a choice. */
 @container radar (height < 120px){
@@ -393,7 +401,13 @@ body:not(.editing) .adv{display:none!important}body.editing .simple-only{display
 .tool-scroll{flex:1;min-height:0;padding:7px 10px;overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere;font-size:13.5px}
 .tool-scroll :where(input,select,button){max-width:100%}
 table.targets tr.close .linkbtn{color:#05645e}
-#eventDetails .tool-scroll{container:events / inline-size;display:flex;flex-direction:column}#seqSearch{flex:none;margin:0 0 6px}#eventList mark{background:#ffe08a;color:inherit;border-radius:2px}
+#eventDetails .tool-scroll{container:events / inline-size;display:flex;flex-direction:column}.finder{flex:none;margin:0 0 6px}.finder .rawfilter{margin:0}
+.nav-top{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 14px;margin:0 0 4px}.nav-top .vals{display:flex;flex-wrap:wrap;gap:0 12px}.nav-top .vals span{min-width:9ch}
+.nav-top .card{flex:1 1 200px;margin:0}.nav-top .card:not([open]){border:0;padding:0}.nav-top .card[open]{flex-basis:100%}
+/* Wide enough: the changes stand beside the present states. */
+#digitalDetails .tool-scroll{container:inputs / inline-size}
+@container inputs (width >= 720px){.inputs{display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 24px;align-items:start}}
+#eventList mark{background:#ffe08a;color:inherit;border-radius:2px}
 #eventList{display:flex;flex-direction:column;flex:1 0 auto;height:0;min-height:0;overflow:visible}
 #eventList .seqwrap{flex:1 0 90px;min-height:90px;max-height:none;border-color:var(--grid)}
 #eventList table{width:100%}
@@ -402,7 +416,7 @@ table.targets tr.close .linkbtn{color:#05645e}
 #eventList .info{flex:none}
 #eventList th{white-space:nowrap}
 #eventList td:nth-child(3){white-space:normal;min-width:6em;overflow-wrap:anywhere}
-#eventList td:nth-child(4){min-width:10em;overflow-wrap:anywhere}
+#eventList td:nth-child(4){overflow-wrap:anywhere}#eventList td:nth-child(4):not(:last-child){min-width:8em}
 .seg{display:inline-flex}.seg button{min-height:28px;padding:2px 10px;border:1px solid var(--line);background:var(--paper);color:var(--fg);font-size:13px;cursor:pointer}.seg button:first-child{border-radius:6px 0 0 6px}.seg button:last-child{border-radius:0 6px 6px 0;border-left:0}.seg button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
 .targets-bar{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin:0 0 6px;font-size:13px}.targets-bar input{width:4.6em;min-height:28px;padding:2px 6px}.targets-bar .sw{margin:0}.sw.close{background:#fbdcd8;border:1px solid #b3261e}
 .targets-scroll{width:max-content;min-width:100%}table.targets,table.targets :is(thead,tbody){display:block}table.targets tr{display:grid;grid-template-columns:var(--cols);height:28px}table.targets tbody tr{content-visibility:auto;contain-intrinsic-size:auto 28px}table.targets thead{position:sticky;top:0;z-index:1;background:var(--paper)}table.targets{font-size:13px;line-height:19px;white-space:nowrap}table.targets :is(th,td){padding:4px 8px;border-bottom:1px solid #eef1f0;text-align:right;font-variant-numeric:tabular-nums}table.targets :is(th,td):is(:first-child,[data-k=type],[data-k=callsign],[data-k=destination]),table.targets td:is(:nth-child(9),:nth-child(10),:nth-child(11)){text-align:left}
@@ -777,7 +791,7 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
 <details id="eventDetails" class="tool" hidden>
  <summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="5" cy="5" r="2"/><circle cx="5" cy="19" r="2"/><path d="M5 7v10M11 5h10M11 12h8m-8 7h10"/></svg><span data-i18n="layout.event">事件</span><span class="tab-count" id="eventCount"></span></summary>
  <div class="tool-window">
-  <div class="tool-scroll"><input id="seqSearch" type="search" class="rawfilter" data-i18n-placeholder="ui.seqSearch" placeholder="搜尋，例如 全速 或 MMSI" data-i18n-aria-label="ui.seqSearch" aria-label="搜尋，例如 全速 或 MMSI"><div id="eventList"></div></div>
+  <div class="tool-scroll"><div class="finder"><input id="seqSearch" type="search" class="rawfilter" data-i18n-placeholder="ui.seqSearch" placeholder="搜尋，例如 全速 或 MMSI" data-i18n-aria-label="ui.seqSearch" aria-label="搜尋，例如 全速 或 MMSI"> <button type="button" id="seqCsv" class="chip ghost" title="目前列出的事件" data-i18n-title="ui.seqCsvHint" data-i18n="ui.rawCsv">⤓ CSV</button></div><div id="eventList"></div></div>
  </div>
 </details>
 <details id="conningDetails" class="tool" hidden>
@@ -795,8 +809,7 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
 <details id="navigationDetails" class="tool">
  <summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 6h3m4 0h11M3 18h3m4 0h11M3 12h11m4 0h3"/><circle cx="8" cy="6" r="2"/><circle cx="8" cy="18" r="2"/><circle cx="16" cy="12" r="2"/></svg><span data-i18n="layout.navigation">航行曲線</span></summary>
  <div class="tool-window">
-  <div class="tool-scroll"><div class="legend"><span class="sw" style="background:#007c80"></span><span data-i18n="ui.ownVessel">本船</span><span class="sw" style="background:#e07b00"></span><span data-i18n="ui.otherVessel">對方船</span><span class="sw" style="background:#ffe066"></span>AIS</div><div class="vals"><span id="vsog"></span><span id="vstw"></span><span id="vhdg"></span><span id="dist"></span></div>
-
+  <div class="tool-scroll"><div class="nav-top"><div class="vals"><span id="vsog"></span><span id="vstw"></span><span id="vhdg"></span><span id="dist"></span></div>
 <details class="card" id="setcard"><summary><b data-i18n="ui.hullSettings">船體尺寸與對方船</b> <span class="note" id="setsum"></span></summary>
  <div class="set" style="margin-top:8px">
   <label><span data-i18n="ui.otherVessel">對方船</span> <select id="other"></select></label><label title="預設用 VDR；VDR 沒收到的船才用 GateHouse。地圖上 VDR 實線、GateHouse 虛線。" data-i18n-title="ui.aisSourceHint"><span data-i18n="ui.aisSource">AIS 來源</span> <select id="aisSource"><option value="vdr-first" selected data-i18n="ui.aisVdrFirst">VDR 優先</option><option value="vdr" data-i18n="ui.aisVdrOnly">只用 VDR</option><option value="gatehouse" data-i18n="ui.aisGatehouseOnly">只用 GateHouse</option></select></label><label><input type="checkbox" id="fixed"> <span data-i18n="ui.otherMoored">對方靠泊（固定於船位中位數）</span></label>
@@ -804,7 +817,7 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
  <div class="set" style="margin-top:6px"><span><span id="ownDims" data-i18n="ui.ownDimensions">本船 AIS 尺寸</span> <span id="oLA">A</span><input type="number" id="oA" aria-labelledby="ownDims oLA"> <span id="oLB">B</span><input type="number" id="oB" aria-labelledby="ownDims oLB"> <span id="oLC">C</span><input type="number" id="oC" aria-labelledby="ownDims oLC"> <span id="oLD">D</span><input type="number" id="oD" aria-labelledby="ownDims oLD"></span>
   <span><span id="otherDims" data-i18n="ui.otherDimensions">對方</span> <span id="tLA">A</span><input type="number" id="tA" aria-labelledby="otherDims tLA"> <span id="tLB">B</span><input type="number" id="tB" aria-labelledby="otherDims tLB"> <span id="tLC">C</span><input type="number" id="tC" aria-labelledby="otherDims tLC"> <span id="tLD">D</span><input type="number" id="tD" aria-labelledby="otherDims tLD"></span><button id="recalc" data-i18n="ui.recalculate">重新計算</button></div>
  <details class="info"><summary data-i18n="ui.noteToggle">ⓘ 說明</summary><div class="note" data-i18n="ui.dimensionsHint">A／B／C／D＝AIS 天線到船艏／船艉／左舷／右舷的距離（公尺）。</div></details>
-</details>
+</details></div>
 <div class="plot-top"><div id="plotLegend" class="plot-legend"></div><div class="plot-export"><span class="note" id="valuesNote" role="status"></span><select id="valuesStep" aria-label="取值間隔" data-i18n-aria-label="ui.valuesStep"></select><button type="button" id="valuesCsv" class="chip ghost" title="船位、航速、舵角、俥鐘等，每隔幾秒一列" data-i18n-title="ui.valuesHint" data-i18n="ui.valuesCsv">⤓ 數值 CSV</button></div></div>
 <div class="plot-wrap"><canvas id="cv" width="2400" height="600"></canvas><div id="cvHover" class="plot-hover" hidden></div><div id="cvRead" class="plot-read" role="status" hidden></div></div>
 <details class="info"><summary data-i18n="ui.noteToggle">ⓘ 說明</summary><div class="note" data-i18n="ui.chartHint">滑鼠移到圖上可讀該秒的數值，點圖跳到該秒。兩船船體距離由船體模型推估。</div><div class="note" id="trendHint" data-i18n="ui.trendHint" hidden>線斷開＝沒有新資料；俥鐘淡線＝超過 2 分鐘沒更新。水深 0 可能是測不到海底。</div></details>

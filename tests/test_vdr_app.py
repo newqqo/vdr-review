@@ -1159,7 +1159,11 @@ function seek(t){now=t;radarTick(t)}
  assert.equal(image.src,'pic1');assert(!image.hidden);
  drawing.reject(Error('late image error'));await step();
  assert.equal(unit.error,null);assert.equal(image.src,'pic1');
- au.paused=false;seek(2);reads.at(-1).resolve(2);await step();
+ // Playback reaches the next picture: the one on show stays with its own frame until the new one is ready.
+ au.paused=false;seek(2);
+ assert(!image.hidden);assert.equal(image.src,'pic1');assert.equal(unit.shown,frames[1]);
+ reads.at(-1).resolve(2);await step();
+ assert.equal(image.src,'pic2');assert.equal(unit.shown,frames[2]);assert.equal(unit.coming,null);
  const prefetched=reads.at(-1);
  assert.equal(prefetched.i,3);seek(3);assert.equal(reads.at(-1),prefetched);
  assert(!prefetched.signal.aborted);
@@ -1300,10 +1304,10 @@ def test_laptop_layout_shortens_before_it_wraps():
     # #78: what gives way on a laptop screen, in order, and what stays reachable as a tooltip.
     radar, layout, app, editor = (source_of(n) for n in ("view_radar.js", "layout.js", "app.js", "editor.js"))
     html = source_of("app.html")
-    # Every screen where each has 320 px, else the first, until the user picks.
-    assert "if (!chosen && width) { shown = width >= 320 * radarUnits.length ? every() : new Set([0]); render(); }" in radar
+    # As many screens as have room at 300 px each, a radar and an ECDIS before a second of either, until the user picks.
+    assert "if (chosen || !width) return;" in radar and "Math.floor((width + 8) / 308)" in radar and "order.slice(0, columns * rows)" in radar
     assert "'<span class=\"rs-full\">' + esc(full) + '</span><span class=\"rs-short\" title=\"' + esc(full)" in radar
-    assert "@container (width < 340px)" in html and "container-type:inline-size" in html
+    assert "@container (width < 560px)" in html and "container-type:inline-size" in html
     # Tool tabs: icons go first, then the short names, then names are cut off (the open tool never), and only then do they wrap.
     fit = layout[layout.index("function fitTabs()"):layout.index("// In a narrow or short window the playback bar scrolls")]
     assert fit.index("'compact-tabs'") < fit.index("'tight-tabs'") and "open(t) || w <= keep ? '0'" in fit

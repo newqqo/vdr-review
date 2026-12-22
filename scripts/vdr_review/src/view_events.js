@@ -239,9 +239,9 @@ function create(deps) {
     seqOffset = pageStart(seqOffset, seqShown.length);
     const body = seqShown.slice(seqOffset, seqOffset + PAGE_ROWS).map((r, pos) => { const c = seqCells(r), i = pos + seqOffset;
       return '<tr data-i="' + i + '" class="g-' + r.group + '"><td title="' + esc(tr('seq.origin.' + r.origin) + ' · ' + new Date(r.t).toISOString()) + '">' + timeLink(r.t, clockMs(r.t)) + '</td><td>' + esc(tr(r.group === 'cue' ? 'seq.group.transcript' : 'seq.group.' + r.group))
-        + '</td><td>' + marked(c[0]) + '</td><td>' + marked(c[1]) + '</td><td>' + (c[2] ? marked(c[2]) : '') + (c[3] ? '<b>' + marked(c[3]) + '</b>' : '') + '</td></tr>'; }).join('');
+        + '</td>' + (c[0] && !c[1] ? '<td colspan="2">' + marked(c[0]) : '<td>' + marked(c[0]) + '</td><td>' + marked(c[1])) + '</td><td>' + (c[2] ? marked(c[2]) : '') + (c[3] ? '<b>' + marked(c[3]) + '</b>' : '') + '</td></tr>'; }).join('');
     return (S.extras?.alarmSkipped ? '<p class="warn">' + esc(tr('event.alarmSkipped', { count: S.extras.alarmSkipped })) + '</p>' : '')
-      + '<div class="bar seqbar">' + chips + '<button type="button" id="seqCsv" class="chip ghost"' + (seqShown.length ? '' : ' disabled') + '>' + esc(tr('seq.csv')) + '</button></div>'
+      + '<div class="bar seqbar">' + chips + '</div>'
       + pageControls(seqOffset, seqShown.length)
       + (seqShown.length ? '<div class="seqwrap"><table class="streams digital events"><thead><tr><th>' + [tr('digital.col.time'), tr('seq.col.group'), tr('event.col.item'), tr('event.col.content'), tr('seq.col.change')].map(esc).join('</th><th>')
           + '</th></tr></thead><tbody>' + body + '</tbody></table></div>'
@@ -249,6 +249,7 @@ function create(deps) {
       + '<details class="info"><summary>' + esc(VDRI18n.t('ui.noteToggle')) + '</summary><p class="note">'
       + esc(tr('seq.note')) + ' ' + esc(tr('event.note')) + (jrcRows.length ? ' ' + esc(tr('event.noteJrcLog')) : '') + '</p></details>';
   }
+  function drawSeq() { $('seqCsv').disabled = !seqShown.length; html('eventList', seqHTML); }
   function renderSeq() {
     clearTimeout(seqTimer);
     seqRows = buildSeq();
@@ -256,7 +257,7 @@ function create(deps) {
     for (const r of seqRows) counts.set(r.group, (counts.get(r.group) || 0) + 1);
     filterSeq();
     html('eventCount', () => { $('eventCount').title = tr('event.count', { count: seqRows.length }); return esc(String(seqRows.length)); });
-    html('eventList', seqHTML); eventTick(tNow());
+    drawSeq(); eventTick(tNow());
   }
   function queueSeq() { clearTimeout(seqTimer); seqTimer = setTimeout(renderSeq, 300); }
   // 目前那一列標色，並在表內捲到看得到的位置；使用者剛自己捲過表或換了頁就先不動，除非是暫停中跳到別的時間。
@@ -267,7 +268,7 @@ function create(deps) {
     if (i === seqCur && (i < 0 || (i >= seqOffset && i < seqOffset + PAGE_ROWS))) return;
     if ((jumped || !au.paused) && i >= 0 && (i < seqOffset || i >= seqOffset + PAGE_ROWS) && follow) {
       seqOffset = pageStart(i, seqShown.length);
-      html('eventList', seqHTML);
+      drawSeq();
     }
     seqCur = i;
     const list = $('eventList'), row = list.querySelector('tr[data-i="' + i + '"]'), wrap = list.querySelector('.seqwrap');
@@ -354,23 +355,23 @@ function create(deps) {
     download(name, new Blob(['\uFEFF' + csv], { type: 'text/csv' }));
   }
   $('eventList').onclick = (e) => {
-    if (e.target.closest('#seqCsv')) { clearTimeout(seqTimer); renderSeq(); exportSeq(); return; }
     const step = e.target.closest('[data-step]');
     if (step) {
       seqOffset = pageStart(seqOffset + +step.dataset.step * PAGE_ROWS, seqShown.length);
-      seqUser = Date.now(); html('eventList', seqHTML); eventTick(tNow()); return;
+      seqUser = Date.now(); drawSeq(); eventTick(tNow()); return;
     }
     const b = e.target.closest('[data-t]'); if (b) seekReport(+b.dataset.t);
   };
+  $('seqCsv').onclick = () => { clearTimeout(seqTimer); renderSeq(); exportSeq(); };
   $('eventList').onchange = (e) => {
     const g = e.target.dataset?.g; if (!g) return;
     seqOffset = 0; seqUser = Date.now();
     if (e.target.checked) seqOff.delete(g); else seqOff.add(g);
     filterSeq();
     try { localStorage.setItem('vdrreview:seqOff', JSON.stringify([...seqOff])); } catch (err) { /* ignore */ }
-    html('eventList', seqHTML); eventTick(tNow());
+    drawSeq(); eventTick(tNow());
   };
-  const showFound = () => { filterSeq(); html('eventList', seqHTML); eventTick(tNow()); };
+  const showFound = () => { filterSeq(); drawSeq(); eventTick(tNow()); };
   const search = $('seqSearch');
   let searchTimer = 0;
   search.value = '';
@@ -386,7 +387,7 @@ function create(deps) {
   // The ship-state strip's alert count opens the sequence with alerts shown.
   const showAlerts = () => { seqOff.delete('alert'); search.value = ''; searchSeq(''); renderSeq(); };
   // After a language change: search the new wording, then mark the current row again.
-  const refreshLanguage = (t) => { if (seqWords.length) { filterSeq(); html('eventList', seqHTML); } seqCur = -2; eventTick(t); };
+  const refreshLanguage = (t) => { if (seqWords.length) { filterSeq(); drawSeq(); } seqCur = -2; eventTick(t); };
   return { refreshWindow: refreshEventWindow, renderSeq, queueSeq, tick: eventTick, refreshLanguage, showAlerts, investigationEventsCsv,
     named, inputConf, screenFrameInfo, checkSummary, checkItem, isOldEvent };
 }

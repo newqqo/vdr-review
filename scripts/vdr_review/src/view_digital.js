@@ -87,10 +87,11 @@ function create(deps) {
       analogLast = analogBody(Math.floor(tNow() * 1000 + 0.0005));
       const changes = contacts ? 0 : fu.digital_configs.length - 1;
       return (changes > 0 ? '<p class="warn">' + esc(tr('digital.configChanges', { count: changes })) + '</p>' : '')
-        + (analog.length ? '<h3>' + esc(tr('digital.analog')) + '</h3><table class="streams digital now"><thead><tr><th>' + [tr('digital.col.name'), tr('digital.col.value'), tr('digital.col.raw')].map(esc).join('</th><th>')
+        + '<div class="inputs"><div>' + (analog.length ? '<h3>' + esc(tr('digital.analog')) + '</h3><table class="streams digital now"><thead><tr><th>' + [tr('digital.col.name'), tr('digital.col.value'), tr('digital.col.raw')].map(esc).join('</th><th>')
           + '</th></tr></thead><tbody id="analogNow">' + analogLast + '</tbody></table>' + infoNote(tr('digital.analogNote')) : '')
         + (timeline.size ? '<h3>' + esc(tr('digital.now')) + '</h3><table class="streams digital now"><thead><tr><th>' + [tr('digital.col.input'), tr('digital.col.state'), tr('digital.col.since'), tr('digital.col.count')].map(esc).join('</th><th>')
-          + '</th></tr></thead><tbody id="digitalNow">' + digitalNowLast + '</tbody></table><h3 class="changes-of">' + esc(tr('digital.changes'))
+          + '</th></tr></thead><tbody id="digitalNow">' + digitalNowLast + '</tbody></table>' : '') + '</div><div>'
+        + (timeline.size ? '<h3 class="changes-of">' + esc(tr('digital.changes'))
           + (only == null ? '' : ' · ' + esc(inputText(only, tNow() * 1000)) + ' <button type="button" class="linkbtn" data-only="">' + esc(tr('digital.showAll')) + '</button>') + '</h3>' : '')
         + '<p class="note">' + esc(tr(timeline.size ? 'digital.summary' : 'digital.noRecords', { inputs: timeline.size, changed: counts.size, changes: windowRows.length })) + '</p>'
         + (digitalRows.length < windowRows.length ? '<p class="note">' + esc(tr('digital.busy', { count: [...counts.keys()].filter(id => busy.has(id)).length, changes: windowRows.length - digitalRows.length })) + '</p>' : '')
@@ -101,7 +102,7 @@ function create(deps) {
             const [label, , from, to] = digitalText(r);
             return '<tr data-i="' + (i + offset) + '"><td>' + sinceCell(r.time) + '</td><td>' + esc(label)
               + '</td><td>' + esc(from) + '<b>' + esc(to) + '</b></td></tr>';
-          }).join('') + '</tbody></table>' : '')
+          }).join('') + '</tbody></table>' : '') + '</div></div>'
         + infoNote(tr(contacts ? contacts.layout ? 'digital.layoutNote' : 'digital.contactNote' : 'digital.note'));
     }
     S.refreshDigitalWindow = (start, end) => {
