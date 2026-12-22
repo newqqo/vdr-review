@@ -79,6 +79,7 @@ def verify(browser, html: Path, folder: Path) -> dict:
         result["event_marks"] = check_event_marks(page, t0)
         result["plot"] = check_plot_readout(page, t0)
         result["find"] = check_find(page, t0)
+        result["coverage"] = check_coverage(page)
         result["mark_and_channel"] = check_mark_and_channel(page)
         result["fast_playback"] = check_fast_playback(page, t0)
         result["sound"] = check_sound(page, t0)
@@ -345,6 +346,26 @@ def check_plot_readout(page, t0: int) -> dict:
     page.wait_for_function("() => document.querySelector('#cvRead').hidden && document.querySelector('#cvHover').hidden")
     page.locator("#navigationDetails").evaluate("n => { n.open = false; }")
     return {"readout": read, "panel": panel, "red_scale_pixels": red}
+
+
+def check_coverage(page) -> list:
+    """#180: one row per source on top of "Streams", in every language; a click on a row goes to that time."""
+    page.locator("#toolDock [data-tab=stream]").click()
+    rows = page.locator("#coverage .cov-row:not(.cov-axis)")
+    rows.first.wait_for()
+    names = rows.evaluate_all("rs=>rs.map(r=>[r.children[0].textContent,r.children[2].textContent])")
+    assert len(names) == 13 and names[2] == ["船位", "100%"] and names[-1] == ["雷達 2", "100%"], names
+    assert all(share == "100%" for _, share in names) and page.locator("#coverage button").count() == 0, "the sample has no gap"
+    bar = rows.first.locator(".cov-bar").bounding_box()
+    page.mouse.click(bar["x"] + bar["width"] / 2, bar["y"] + bar["height"] / 2)
+    page.wait_for_function("!__vdrReview.player.seeking")
+    middle = page.evaluate("[__vdrReview.player.currentTime, +document.getElementById('seek').max]")
+    assert abs(middle[0] - middle[1] / 2) < 2, middle
+    page.locator("#uiLanguage").select_option("en")
+    assert rows.nth(2).locator(".cov-name").inner_text() == "Position"
+    page.locator("#uiLanguage").select_option("zh-TW")
+    page.locator("#toolDock [data-tab=stream]").click()
+    return names
 
 
 def check_find(page, t0: int) -> list:

@@ -45,6 +45,7 @@ English version below.
 | | `view_events.js` | 警報與事件、JCY-1900 事件紀錄與資料檢查、事件序列與其 CSV。 |
 | | `view_ship.js` | 播放列下方的當下船況；聽寫 CSV 每句附的船況欄。 |
 | | `view_streams.js` | 資料流清單、時鐘核對、VDR 版本、本聲道資料狀況。 |
+| | `view_coverage.js` | 「資料流」最上面的圖：各聲道、儀器數值、AIS 與畫面在哪些時段有資料；比平常間隔長得多才算缺口。可在 Node 載入。 |
 | | `export_wav.js` | 匯出聲道 WAV、轉錄時間對照與來源清單（ZIP）。 |
 
 ### 畫面模組怎麼接
@@ -135,6 +136,7 @@ the build and tests work, and where a new VDR format plugs in. See [GUIDE.md](GU
 | | `view_digital.js`, `view_conning.js`, `view_raw.js` | Inputs (contacts and analog), conning values, raw sentences. |
 | | `view_gauges.js` | Pictures in the Conning panel, used by `view_conning.js`: ship with relative wind and sideways speed, rudder bars, telegraph ladders. |
 | | `view_events.js`, `view_ship.js`, `view_streams.js` | Alarms, JRC logs and checks, the event sequence and its CSV; the ship-state strip and transcript CSV columns; the stream list and data status. |
+| | `view_coverage.js` | The chart on top of "Streams": when each sound channel, kind of value, AIS and screen was recorded. A silence is a gap only when it is long for that source. Loads in Node. |
 | | `export_wav.js` | Channel WAV export with the alignment file and the source receipt. |
 
 ### How the views are wired

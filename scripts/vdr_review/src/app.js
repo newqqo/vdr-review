@@ -1257,7 +1257,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   // cancels obsolete analysis instead of queuing the whole recording.
   let waveformRequest = null;
   let mediaFrame = null;
-  let statusChanged = false, gapsChanged = false;
+  let statusChanged = false, gapsChanged = false, coverChanged = false;
   // Combine paints for records finishing in the same frame and flush before
   // reporting that the waveform is ready.
   function flushMedia() {
@@ -1266,7 +1266,8 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     if (statusChanged) renderDataStatus();
     editor?.refreshMedia?.();
     if (gapsChanged) drawSeekmap();
-    statusChanged = gapsChanged = false;
+    if (coverChanged) coverage.render();
+    statusChanged = gapsChanged = coverChanged = false;
   }
   function requestWaveforms(channels, start, end) {
     const names = [...new Set(channels)].filter(ch => CHS[ch]).sort();
@@ -1535,7 +1536,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     refreshEventWindow();
     S.refreshDigitalWindow?.(reviewStart(), reviewEnd());
     refreshOwnLine();
-    offsetLabels(); drawSeekmap(); renderStreams();
+    offsetLabels(); drawSeekmap(); renderStreams(); coverage.render();
     $('tcofs').value = OFS || ''; $('tcbasis').value = OFS_BASIS;
     if (!quiet) {
       refreshCandidates(); otherChanged(true); parseEvents(); recalc();
@@ -1578,6 +1579,9 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   $('fixed').onchange = () => { saveExtra(); recalc(); };
   $('recalc').onclick = () => { saveExtra(); recalc(); };
   for (const p of ['o', 't']) for (const k of ['A', 'B', 'C', 'D']) $(p + k).onchange = () => saveExtra();
+
+  // ---- 各來源錄到的時段（view_coverage.js）----
+  const coverage = VDRCoverage.create({ ...view, au, nav, ais, radarUnits: radar.units, fmtDur, seekTicks });
 
   // ---- 匯出聲道 WAV ＋ 來源清單（export_wav.js）----
   const { downloadArchive, bundleEntries, exportWav, exportClip } = VDRExportWav.create({ ...view, au, decodeChannel, parseDT,
@@ -1624,9 +1628,11 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     // The status describes only the selected channel. Of the audio data,
     // only its gaps affect the overview. refreshQA replaces the gap array
     // when boundaries change. Selection and cue edits redraw independently.
+    const other = coverageInfo[ch].gaps_s !== CHS[ch].qa.gaps;
+    if (other) coverChanged = true;
     if (ch === sel.value) {
       statusChanged = true;
-      if (coverageInfo[ch].gaps_s !== CHS[ch].qa.gaps) gapsChanged = true;
+      if (other) gapsChanged = true;
     }
     updateCoverage(ch);
     if (changed) refreshActivity(ch, changed);

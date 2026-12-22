@@ -248,7 +248,13 @@ FURUNO 與 HLD-B 錄到的類比輸入與數位輸入：播放當下的數值或
 
 ### 資料流
 
-這份錄音裡有什麼、讀了什麼：各輸入的句型與句數、畫面、設定、版本、沒有讀的檔案，以及「VDR 時間 − 句內 UTC」。差超過 2 秒、時鐘跳動或 GPS 週數翻轉會提醒。JCY-1900 的資料檢查判定、`.vee` 的序列與網路輸入、診斷、畫面設定與完整性警示也列在這裡。輸入設定是錄製時的組態，實際接線請聽辨確認。
+最上面的圖是「各來源錄到的時段」：每個聲道、船位、航速、艏向、舵角、轉速、水深、風、AIS 與每台雷達或 ECDIS 畫面各一列。塗色是有資料，留白是沒有資料，右邊是有資料的比例。這份錄音完全沒有的來源不列。
+
+- 點缺口跳到缺口開始的時間，點塗色處跳到那個時間。
+- 兩筆資料相隔比這個來源平常的間隔長很多（3 倍以上，且超過 10 秒）才算缺口，所以更新慢的儀器不會看起來像壞掉。聲音則照錄音檔的實際缺段。
+- 留白只表示 VDR 沒有收到資料，不代表設備沒有動作。俥鐘等只在變動時送出的訊號不列。
+
+圖的下面是這份錄音裡有什麼、讀了什麼：各輸入的句型與句數、畫面、設定、版本、沒有讀的檔案，以及「VDR 時間 − 句內 UTC」。差超過 2 秒、時鐘跳動或 GPS 週數翻轉會提醒。JCY-1900 的資料檢查判定、`.vee` 的序列與網路輸入、診斷、畫面設定與完整性警示也列在這裡。輸入設定是錄製時的組態，實際接線請聽辨確認。
 
 ### 數值的來源
 
@@ -442,5 +448,5 @@ VDR 的時間沒有獨立校正過。按播放列的「時間未校正」開啟�
 ## 設計參考
 
 - 時刻與來源分列，參考 [IMO MSC.333(90) 第 5.1.2、5.5.1 節](https://wwwcdn.imo.org/localresources/en/KnowledgeCentre/IndexofIMOResolutions/MSCResolutions/MSC.333%2890%29.pdf)的事件關聯與 UTC 原則，以及[運安會水路調查報告第 1.8 節](https://www.ttsb.gov.tw/1243/22344/45889/post)交代時間基準的方式。
-- 聲道切換與核聽標記參考 [FURUNO Live Player V5 手冊第 3 章及第 6.4 節](https://www.furunousa.com/-/media/sites/furuno/document_library/documents/manuals/public_manuals/vr7000_vr7000s_live_player_v5_operators_manual.pdf)和 [NTSB 的 VDR 逐字稿圖例](https://data.ntsb.gov/Docket/Document/docBLOB?FileExtension=.PDF&FileName=Voyage+Data+Recorder+Audio+Transcript+-+Specialist%27s+Factual+Report-Master.PDF&ID=40480680#page=5)，保留聽不清與疊話等不確定性。
+- 聲道切換與核聽標記參考 [FURUNO Live Player V5 手冊第 3 章及第 6.4 節](https://www.furunousa.com/-/media/sites/furuno/document_library/documents/manuals/public_manuals/vr7000_vr7000s_live_player_v5_operators_manual.pdf)和 [NTSB 的 VDR 逐字稿圖例](https://maritimesafetyinnovationlab.org/wp-content/uploads/2016/12/ntsb-el-faro-vdr-transcript.pdf#page=11)（〈Voyage Data Recorder – Audio Transcript, Group Chairman’s Factual Report〉2016，第 11 頁；公開副本），保留聽不清與疊話等不確定性。
 - 交付前後比對檔案，參考[英國數位影像與多媒體處理程序](https://www.gov.uk/government/publications/digital-investigations-digital-imaging-and-multimedia-procedure/digital-imaging-and-multimedia-procedure-v30)。本工具未經型式認可或鑑定程序認證。
