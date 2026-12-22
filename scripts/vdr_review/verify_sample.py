@@ -389,8 +389,10 @@ def check_layouts(page) -> dict:
         page.locator("#layoutMenu > summary").click()
         page.locator(f"#layoutNames [data-layout={name}]").click()
         boxes = page.evaluate(AREAS_JS)
-        for i, (x, y, w, h) in enumerate(boxes.values()):
-            assert x >= 0 and y >= 0 and w >= 200 and h >= 119, (name, boxes)
+        # With no tab open the tools are one row of tabs.
+        row = not page.locator("#toolDock [aria-expanded=true]").count()
+        for i, (panel, (x, y, w, h)) in enumerate(boxes.items()):
+            assert x >= 0 and y >= 0 and w >= 200 and h >= (40 if row and panel == "toolDock" else 119), (name, boxes)
             for X, Y, W, H in list(boxes.values())[i + 1:]:
                 assert x + w <= X + 1 or X + W <= x + 1 or y + h <= Y + 1 or Y + H <= y + 1, (name, boxes)
         return boxes
@@ -399,6 +401,8 @@ def check_layouts(page) -> dict:
         for width, height in ((1366, 768), (1920, 1080)):
             page.set_viewport_size({"width": width, "height": height})
             choose("typing")
+            # A tab that came with the layout before, or opened only for lack of room, is closed again (#185).
+            assert not found or not page.locator("#toolDock [aria-expanded=true]").count()
             if page.locator("#toolDock [aria-expanded=true]").count():
                 page.locator("#toolDock [aria-expanded=true]").click()
             conning = choose("conning")
