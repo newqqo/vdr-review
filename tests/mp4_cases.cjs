@@ -1,0 +1,58 @@
+'use strict';
+// Fixed Node entry point for test_vdr_mp4.py: the MP4 file laid out by mp4.js, read back box by box.
+// Invented samples: every byte of a sample is its own number, so a wrong offset shows.
+const { write } = require(require('node:path').resolve(__dirname, '../scripts/vdr_review/src/mp4.js'));
+const FRAME = 250000, AVCC = Uint8Array.of(1, 100, 0, 40, 255, 225, 0, 0);
+/** Pictures a quarter of a second apart; `order` is the order they come out of the encoder. */
+const pictures = order => ({ width: 1920, height: 1080, config: AVCC,
+  samples: order.map((n, i) => ({ data: new Uint8Array(10 + n).fill(n), time: n * FRAME, duration: FRAME, key: i % 8 === 0 })) });
+/** Sound in packets of 1024 samples at 48 kHz, with times rounded to a microsecond as an encoder gives them. */
+const packets = (count, more) => ({ rate: 48000, channels: 2, ...more,
+  samples: Array.from({ length: count }, (_, i) => ({ data: new Uint8Array(5 + i % 3).fill(100 + i % 100), time: Math.round(i * 1024e6 / 48000), duration: Math.round(1024e6 / 48000), key: true })) });
+const HOLD = new Set(['moov', 'trak', 'mdia', 'minf', 'dinf', 'stbl']);
+function read(parts) {
+  const file = Buffer.concat(parts.map(p => Buffer.from(p))), top = [], tracks = [];
+  const walk = (from, to, track) => {
+    for (let at = from; at < to;) {
+      const size = file.readUInt32BE(at), type = file.toString('latin1', at + 4, at + 8), body = at + 8;
+      if (size < 8 || at + size > to) throw Error('box ' + type + ' does not fit');
+      if (from === 0) top.push([type, size]);
+      const mine = type === 'trak' ? {} : track;
+      if (type === 'trak') tracks.push(mine);
+      if (HOLD.has(type)) walk(body, at + size, mine); else if (mine) mine[type] = [body, at + size];
+      at += size;
+    }
+  };
+  walk(0, file.length, null);
+  const rows = ([at], width) => Array.from({ length: file.readUInt32BE(at + 4) }, (_, i) => Array.from({ length: width }, (_, k) => file.readInt32BE(at + 8 + 4 * (i * width + k))));
+  return { size: file.length, top, tracks: tracks.map(t => {
+    const sizes = Array.from({ length: file.readUInt32BE(t.stsz[0] + 8) }, (_, i) => file.readUInt32BE(t.stsz[0] + 12 + 4 * i)), groups = rows(t.stsc, 3), starts = rows(t.stco, 1).flat();
+    // Follow the tables the way a player does.
+    let k = 0, clean = true; const first = [];
+    starts.forEach((start, c) => {
+      const count = groups.filter(g => g[0] <= c + 1).pop()[1];
+      for (let i = 0, at = start; i < count; i++) { const d = file.subarray(at, at + sizes[k]); clean = clean && d.length === sizes[k] && d.every(b => b === d[0]); first.push(d[0]); at += sizes[k++]; }
+    });
+    const entry = t.stsd[0] + 8;
+    return { kind: file.toString('latin1', t.hdlr[0] + 8, t.hdlr[0] + 12), codec: file.toString('latin1', entry + 4, entry + 8), scale: file.readUInt32BE(t.mdhd[0] + 12), length: file.readUInt32BE(t.mdhd[0] + 16),
+      chunks: starts.length, used: k, count: sizes.length, clean, first, stts: rows(t.stts, 2), ctts: t.ctts ? rows(t.ctts, 2) : null, keys: t.stss ? rows(t.stss, 1).flat() : null,
+      entry: file.subarray(entry, t.stsd[1]).toString('hex') };
+  }) };
+}
+const inOrder = n => Array.from({ length: n }, (_, i) => i);
+const cases = {
+  both() {
+    const r = read(write({ video: pictures(inOrder(20)), audio: packets(235, { codec: 'aac', config: Uint8Array.of(0x11, 0x90) }) }));
+    const [v, a] = r.tracks;
+    return { size: r.size, top: r.top, video: v, audio: { ...a, first: a.first.slice(0, 3), total: a.stts.reduce((n, [c, d]) => n + c * d, 0), steps: a.stts.map(x => x[1]) } };
+  },
+  // The encoder may send a later picture first, when others are drawn from it.
+  reordered() { const { first, stts, ctts, keys, clean } = read(write({ video: pictures([0, 3, 1, 2, 6, 4, 5]) })).tracks[0]; return { first, stts, ctts, keys, clean }; },
+  opus() {
+    const head = Buffer.concat([Buffer.from('OpusHead'), Buffer.from([1, 2, 0x38, 0x01, 0x80, 0xbb, 0, 0, 0, 0, 0])]);
+    const entry = more => read(write({ video: pictures([0]), audio: packets(3, { codec: 'opus', ...more }) })).tracks[1];
+    return { codec: entry({}).codec, given: entry({ config: new Uint8Array(head) }).entry.slice(-22), none: entry({}).entry.slice(-22) };
+  },
+  silent() { return read(write({ video: pictures([0, 1]), audio: null })).tracks.length; },
+};
+process.stdout.write(JSON.stringify(cases[process.argv[2]]()));

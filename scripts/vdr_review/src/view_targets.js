@@ -162,7 +162,7 @@
     panel.ontoggle = () => { last = ''; tick(tNow()); };
     // After a language change.
     const refreshLanguage = (/** @type {number} */ t) => { built = false; tick(t); };
-    return { tick, refreshLanguage };
+    return { rows, tick, refreshLanguage };
   }
 
   const api = { create, velocity, ahead, approach, close, sorted, shipType, destinationAt, LIMITS };

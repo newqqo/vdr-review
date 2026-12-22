@@ -1592,6 +1592,9 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     radarClock, radarUnits: radar.units, osel, usedSource, versionInfo,
     exportHistory: () => exportHistory, setExportHistory: list => { exportHistory = list; } });
 
+  // ---- 匯出影片（export_video.js）----
+  VDRExportVideo.create({ ...view, au, store, radar, nav, ownReports, osel, targetRows: targets.rows, shipItems: ship.items, parseDT, downloadArchive });
+
   // ---- 逐字稿 ----
   // VHF is the editor's legacy map name; activity candidates now cover every
   // channel. Unknown/missing samples break candidates instead of implying quiet.

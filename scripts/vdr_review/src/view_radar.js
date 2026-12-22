@@ -319,7 +319,7 @@ function create(deps) {
     for (const u of radarUnits) u.img.title = tr('radar.enlarge');
     if (radarUnits.length) $('radarCount').title = tr('radar.sourceCount', { count: radarUnits.length });
   }
-  return { tick: radarTick, arrange: (/** @type {number} */ width) => arrange(width), setClock: setRadarClock, clock: radarClock, units: radarUnits, refreshLanguage };
+  return { tick: radarTick, blob: radarBlob, arrange: (/** @type {number} */ width) => arrange(width), setClock: setRadarClock, clock: radarClock, units: radarUnits, refreshLanguage };
 }
 /** Lines no wider than `width`, broken at spaces where there are any. */
 function wrapText(text, width, measure) {

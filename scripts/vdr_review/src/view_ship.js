@@ -95,7 +95,7 @@ function create(deps) {
   };
   // After a language change.
   const refreshLanguage = (t) => { shipLast = ''; height.reset(); shipTick(t); };
-  return { tick: shipTick, refreshLanguage, shipState };
+  return { tick: shipTick, refreshLanguage, shipState, items: shipItems };
 }
 return { create };
 })();

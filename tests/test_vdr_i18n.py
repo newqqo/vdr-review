@@ -28,7 +28,7 @@ console.log(JSON.stringify({locale:I.getLocale(),default:I.DEFAULT_LOCALE,fallba
  current:I.t('playback.currentPosition'),srt:I.t('srt.title'),unknown:I.t('unknown.key')}));
 """)
     assert result == {"locale": "zh-TW", "default": "zh-TW", "fallback": "en", "locales": ["en", "ja", "zh-CN", "zh-TW"],
-                      "play": "播放", "playing": "▶ 播放中", "current": "⏸ 目前位置", "srt": "匯出音檔／匯入 SRT", "unknown": "unknown.key"}
+                      "play": "播放", "playing": "▶ 播放中", "current": "⏸ 目前位置", "srt": "匯出片段／匯入 SRT", "unknown": "unknown.key"}
 
 
 @pytest.mark.parametrize("languages,expected", [
