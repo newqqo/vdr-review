@@ -345,7 +345,7 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         analog = page.locator("#analogNow tr").all_inner_texts()
         assert len(analog) == 2 and "+12.5°" in analog[0] and "2.50 V" in analog[0], analog
         assert "沒有換算設定" in analog[1] and "1.25 V" in analog[1], analog
-        note = page.locator("#digitalList details.info")  # the explanation is collapsed under ⓘ
+        note = page.locator("#digitalList details.info", has_text="名稱與狀態文字取自")  # collapsed under ⓘ; the analog inputs have their own
         assert not note.evaluate("n => n.open") and "名稱與狀態文字取自錄音內的設定" in note.text_content()
         page.locator("#digitalList tbody tr[data-i='3'] button").click()
         page.wait_for_function("document.querySelector('#digitalList tr.cur')?.dataset.i === '3'", timeout=30000)
@@ -389,12 +389,15 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         page.wait_for_function("document.querySelectorAll('#rawBody > tr[data-k]').length === 5", timeout=30000)
         page.locator("#rawDetails .tool-window").screenshot(path=str(out / "synthetic-raw.png"))
         result["raw_sources"] = 5
-        assert page.locator("#conningDetails").is_visible(), "conning panel hidden"
+        # The panels below the map are tabs: the raw sentences took the place of the conning panel, its tab brings it back.
+        assert page.locator("#conningDetails").is_hidden() and page.locator("#rawDetails").is_visible()
         page.locator("#toolDock [data-tab=conning]").click()
+        assert page.locator("#conningDetails").is_visible() and page.locator("#rawDetails").is_hidden()
         assert rows_at_20 == {"舵角": "右 5.0°", "舵令": "右 4.0°（駕駛台）", "操舵模式": "手動",
                               "俥鐘（d5）": "指令 —／回應 停俥・備俥（S/B）（駕駛台）",
                               "俥鐘（d9・主機 1）": "指令 海上全速前進（機側）／回應 半速前進・海上航行（F/A）（駕駛台）",
-                              "轉向率": "左 12.0°/分", "風": "相對風 045°・12.0 m/s · 真風 來自 120°・8.0 m/s", "水深": "換能器下 23.4 m · 龍骨下 15.2 m"}, rows_at_20
+                              "轉向率": "左 12.0°/分", "風": "相對風 045°・12.0 m/s · 真風 來自 120°・8.0 m/s", "水深": "換能器下 23.4 m · 龍骨下 15.2 m",
+                              "AGHTD 艏向（網路感測器 5）": "45.0° T"}, rows_at_20
         seek(page, t0 + 50000)
         page.wait_for_function("document.querySelector('#conningList').innerText.includes('自動（定向）')", timeout=30000)
         text_at_50 = page.locator("#conningList").inner_text()

@@ -528,6 +528,8 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
  #edpanel{container-type:size}
  #edcompose{max-height:clamp(58px,100cqh - 355px,160px)}
  body.editing #edcompose{max-height:clamp(48px,100cqh - 408px,160px)}
+ /* Too low for the waveform strip and everything below it: the reminder of the keys goes first. */
+ @container editor (max-height:470px){body.editing #keyHints{display:none}}
 }
 @media(min-width:901px) and (max-height:800px){
  #playbackBar{margin-bottom:7px;padding-top:6px}

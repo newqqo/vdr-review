@@ -553,7 +553,7 @@ def run_cue_click(browser, html: Path, fixture: Path, out: Path) -> dict:
         page.keyboard.press("Escape")
         shortcut = current_project(page)
         adjusted = next(cue for cue in shortcut["state"]["A1"] if cue["id"] == 3)
-        assert abs(adjusted["end"] - 14.5) < .1 and adjusted["st"] == 0, adjusted
+        assert abs(adjusted["end"] - 14.5) < .1 and adjusted["st"] == 1, adjusted  # a draft that was changed is no longer a draft
         result["delete_visible_without_tools_and_end_button"] = True
         page.locator("#edcompose").focus()
         page.keyboard.press("Escape")
