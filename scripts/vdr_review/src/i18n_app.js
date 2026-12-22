@@ -250,6 +250,8 @@ const rows=[
  ['conn.row.rpmI','轉速','Rotational speed','回転数','转速'],
  ['conn.row.rpmX','轉速','Rotational speed','回転数','转速'],
  ['conn.layoutName','{id}「{name}」','{id} “{name}”','{id}「{name}」','{id}“{name}”'],
+ ['conn.role.order','推定為指令','inferred order','指令と推定','推定为指令'],
+ ['conn.role.actual','推定為實際值','inferred actual','実際値と推定','推定为实际值'],
  ['conn.invalid','無效（{value}）','invalid ({value})','無効（{value}）','无效（{value}）'],
  ['conn.of','{label}（{which}）','{label} ({which})','{label}（{which}）','{label}（{which}）'],
  ['conn.shaft','軸 {number}','shaft {number}','{number} 号軸','轴 {number}'],

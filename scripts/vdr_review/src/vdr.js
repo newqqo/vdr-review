@@ -1102,6 +1102,35 @@ function coreError(key, params = {}) {
     for (const x of list) if (x.source === 'X' && !over(x)) most.set(key(x), Math.max(most.get(key(x)) || 0, Math.abs(x.rpm)));
     for (const x of list) if (x.source === 'X' && over(x) && most.get(key(x)) < RPM_LIMIT / 4) { x.invalid = x.rpm; x.rpm = null; }
   }
+  // 一句裡正好兩個轉速時，從數值看哪個是指令：指令先跳到新的值並停在那裡，實際轉速隨後跟上，而且有波動。
+  // 每次變動 10% 以上算一步。先到的一方占多數、又明顯比較穩定才標，其餘不標（兩個都是實際轉速、一直定速、變動太少）。
+  const ROLE = { step: 0.1, least: 10, gap: 3, followed: 3, leads: 5, ratio: 3, turning: 10 };
+  function speedRoles(pairs) {
+    const shared = new Map();
+    for (const [first] of pairs) for (const x of first) shared.set(x.port + '\u0001' + x.n, (shared.get(x.port + '\u0001' + x.n) || 0) + 1);
+    for (const all of pairs) {
+      const rows = all.filter(([a, b]) => a.rpm != null && b.rpm != null);
+      if (rows.length <= ROLE.turning || all[0].some(x => shared.get(x.port + '\u0001' + x.n) > 1)) continue;
+      const most = rows.reduce((m, [a, b]) => Math.max(m, Math.abs(a.rpm), Math.abs(b.rpm)), 0), step = most * ROLE.step;
+      if (most < ROLE.least) continue;
+      const waits = rows.slice(1).map((x, i) => x[0].t - rows[i][0].t).sort((a, b) => a - b), limit = ROLE.gap * waits[waits.length >> 1];
+      const lead = [0, 0], followed = [0, 0], moved = [0, 0], turning = [0, 0];
+      for (let i = 1; i < rows.length; i++) {
+        if (rows[i][0].t - rows[i - 1][0].t > limit) continue;
+        for (const a of [0, 1]) {
+          const b = 1 - a, from = rows[i - 1][a].rpm, to = rows[i][a].rpm, there = j => Math.abs(rows[j][b].rpm - to) < Math.abs(rows[j][b].rpm - from);
+          if (Math.abs(from) >= step && Math.abs(to) >= step) { turning[a]++; if (from !== to) moved[a]++; }
+          if (Math.abs(to - from) < step) continue;
+          if (there(i - 1) && there(i)) { lead[b]++; continue; }
+          if (there(i - 1) || there(i)) continue;
+          for (let j = i + 1; j < rows.length && Math.abs(rows[j][a].rpm - to) < step; j++) if (there(j)) { lead[a]++; followed[a]++; break; }
+        }
+      }
+      const order = [0, 1].find(a => followed[a] >= ROLE.followed && lead[a] >= ROLE.leads && lead[a] >= ROLE.ratio * lead[1 - a]
+        && turning[a] >= ROLE.turning && moved[a] * 2 <= turning[a] && moved[a] * 2 <= moved[1 - a]);
+      if (order != null) for (const pair of all) { pair[order].role = 'order'; pair[1 - order].role = 'actual'; }
+    }
+  }
   // 延伸格式的 VLW：對水、對地各有累計與歸零後兩個航程，單位都是海里。欄位數或單位不同的只留在原始句子。
   function distanceLog(f) {
     if (f.length !== 9 || ![2, 4, 6, 8].every(i => f[i] === 'N')) return null;
@@ -1130,7 +1159,7 @@ function coreError(key, params = {}) {
   function conningSeries(records, pause, checks, layout = null) { return collectSeries(conningSteps(records, checks, layout), pause); }
   function* conningSteps(records, checks, layout) {
     const values = { rudder: [], order: [], steer: [], telegraph: [], thruster: [], rpm: [], prc: [], rot: [], wind: [], depth: [] }, events = [];
-    const last = new Map(), alfExtra = new Map(), alcParts = new Map(), scaledOrder = [], scaledRudder = [];
+    const last = new Map(), alfExtra = new Map(), alcParts = new Map(), scaledOrder = [], scaledRudder = [], speedPairs = new Map();
     // 有設備把數字補空格到固定寬度。
     const num = (v, min, max) => finiteField(typeof v === 'string' ? v.trim() : v, min, max);
     // 各儀器自己報的艏向（VHW、HTD 的本艏向），和地圖用的艏向、HTD 的設定艏向分開。
@@ -1235,14 +1264,20 @@ function coreError(key, params = {}) {
         const short = f.length === 8 && /^\d{1,2}$/.test(f[7]), n = short ? +f[7] : /^\d{1,2}$/.test(f[8] || '') ? +f[8] : 0;
         if (lever != null || rpm != null || pitch != null) values.prc.push({ ...base, n, lever, rpm, rpmUnit: rpm == null ? '' : f[4], pitch, pitchUnit: pitch == null ? '' : f[6], loc: short ? '' : f[7] || '' });
       } else if (type === 'XDR') {
+        const speeds = [];
         for (const x of engineReport(f)) {
           if (x.kind === 'rpm') {
             const name = layout?.speeds?.find(s => s.port === src && s.field === x.field)?.name;
             values.rpm.push({ ...base, source: 'X', n: x.id, rpm: x.rpm, pitch: null, ...(name ? { name } : {}) });
+            speeds.push(values.rpm[values.rpm.length - 1]);
           } else {
             values.telegraph.push({ ...base, order: x.order, lever: x.lever, sub: '', loc: '', engine: 0 });
             change(k(x.order), { lever: x.lever, sub: '' }, { ...base, kind: 'etl', order: x.order, engine: 0, loc: '' });
           }
+        }
+        if (speeds.length === 2 && speeds[0].n !== speeds[1].n) {
+          const id = [src, speeds[0].n, speeds[1].n].join('\u0001'), pair = speedPairs.get(id);
+          if (pair) pair.push(speeds); else speedPairs.set(id, [speeds]);
         }
       } else if (type === 'ROT') {
         const v = f[2] === 'A' ? num(f[1], -10000, 10000) : null;
@@ -1313,6 +1348,7 @@ function coreError(key, params = {}) {
     if (!values.order.length) values.order = scaledOrder;
     if (!values.rudder.length) values.rudder = scaledRudder;
     dropOverRange(values.rpm);
+    speedRoles([...speedPairs.values()]);
     // Every value and event carries its current (already sorted) report time.
     yield;
     for (const seen of alertSeen.values()) alertDelta.push([seen + ALERT_STALE_MS, 0, 1]);
