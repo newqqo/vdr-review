@@ -1581,7 +1581,7 @@ console.log(JSON.stringify({speed:CV.speedLog.map(x=>[x.water,x.ground]),distanc
     assert "distance" in obj["uses"]
 
 
-def test_conning_panel_keeps_simultaneous_rudder_inputs_and_one_latest_summary():
+def test_conning_panel_and_summary_keep_simultaneous_rudder_inputs():
     code = """
 const {lastT}=require('""" + SRC + """/view_util.js');
 const sourceLabel=String, tr=(k,p)=>p?.which??p?.value??p?.port??k;
@@ -1593,7 +1593,9 @@ const S={conning:{values:{rudder:[
 """
     code += app_section("const CV = S.conning", "function conningHTML(", "view_conning.js")
     code += """
-const snapshot=(rows,ms)=>rows.map(r=>[r.label(),conningValue(r,ms)?.report?.t??null]);
-console.log(JSON.stringify([snapshot(panelRows,100),snapshot(panelRows,102),snapshot(conningRows,101)]));
+const times=v=>v?[v.report].flat().map(r=>r.t):null, snapshot=(rows,ms)=>rows.map(r=>[r.label(),times(conningValue(r,ms))]);
+console.log(JSON.stringify([snapshot(panelRows,100),snapshot(panelRows,102),snapshot(conningRows,100),snapshot(conningRows,101)]));
 """
-    assert run_node(code) == [[["8", 100], ["1", None]], [["8", 102], ["1", 101]], [["conn.row.rudder", 101]]]
+    # The panel has one row per input; the summary row holds the report of every input heard so far.
+    assert run_node(code) == [[["8", [100]], ["1", None]], [["8", [102]], ["1", [101]]],
+                              [["conn.row.rudder", [100]]], [["conn.row.rudder", [100, 101]]]]
