@@ -244,6 +244,8 @@ If the recording has no rudder, order or speed sentences, "Conning" and the curv
 
 Each source's latest sentence at or before the playback position, exactly as the VDR received it, checksum included, without corrections. Click ▸ for the 10 sentences before and 5 after; click a time to go there. The filter ignores case and matches anywhere in the sentence.
 
+"⤓ CSV" saves the sentences that pass the filter to a file; see "[Raw sentences CSV](#raw-sentences-csv)".
+
 ### Recording
 
 The files, gaps, overlaps and unreadable files of each channel. A gap is not evidence of silence.
@@ -287,6 +289,7 @@ VDR time has not been checked independently. Press "Clock not corrected" in the 
 | --- | --- |
 | Event CSV from the screen | All events that match the current type filter and search, including those on other pages |
 | Values CSV | Position, speed, course, rudder, telegraph, revolutions and more over the loaded range, one row every 1–60 seconds |
+| Raw sentences CSV | Every sentence in the loaded range that passes the filter of "Raw sentences" |
 | Saved radar / ECDIS picture | The image shown now, as PNG |
 | Export investigation results (ZIP) | Ten files, among them the case file, the review table of all channels, the WAV and SRT of the selected channel and the full event sequence; see [Contents of the exports](#contents-of-the-exports) |
 | Single files | The review CSV, the SRT of this channel, or the full WAV of this channel with its source manifest |
@@ -361,6 +364,14 @@ One row every chosen number of seconds from the start of the range. The first th
 - The telegraph is written as the name of the step; after 2 minutes without an update, its age in seconds is added.
 - Wind speed is always converted to knots. Relative and theoretical wind angles count from the bow; true wind is the direction it comes from.
 - After a time correction, the exported times are the corrected ones.
+
+### Raw sentences CSV
+
+One row per sentence in order of time; those of the same moment follow the order of the sources. The columns are date and time (display time zone), UTC to the millisecond, source and the sentence.
+
+- Only the loaded range. With a filter, only the sentences that match, and "_filtered" is added to the file name; without one, every sentence of every source.
+- The time is when the VDR received the sentence. The sentence is as received, checksum included, without corrections.
+- A whole range can give more than a million rows. Excel holds 1,048,576 on a sheet: filter or load a shorter range first.
 
 ### Source manifest (JSON)
 

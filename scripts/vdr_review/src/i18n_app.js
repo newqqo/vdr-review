@@ -512,6 +512,8 @@ const rows=[
  ['raw.expand','展開前後的句子','Show the sentences before and after','前後のセンテンスを表示','展开前后的语句'],
  ['raw.collapse','收合','Hide','閉じる','收起'],
  ['raw.noMatch','沒有含「{filter}」的句子','No sentence contains "{filter}"','「{filter}」を含むセンテンスはありません','没有含“{filter}”的语句'],
+ ['raw.file','_原始句子.csv','_raw_sentences.csv','_原文センテンス.csv','_原始语句.csv'],
+ ['raw.fileFiltered','_原始句子_篩選.csv','_raw_sentences_filtered.csv','_原文センテンス_絞り込み.csv','_原始语句_筛选.csv'],
  ['raw.note','照 VDR 收到的原文，不更正。','Shown exactly as the VDR received them, uncorrected.','VDR が受信したままの原文で、修正していません。','照 VDR 收到的原文，不更正。'],
  ['digital.analog','播放位置當下的類比輸入','Analog inputs at the playback position','再生位置でのアナログ入力','播放位置当下的模拟输入'],
  ['digital.col.name','輸入','Input','入力','输入'],
