@@ -31,6 +31,7 @@ English version below.
 | | `local.js`、`update.js` | 瀏覽器記住的資料夾與索引（IndexedDB）；檢查更新與離線下載。 |
 | 主畫面 | `app.js` | 選資料夾、選時段、載入，以及 `startMain`：建立各畫面、時間校正、播放與跳轉、事件筆記、把各部分接在一起。 |
 | | `areas.js`、`layout.js` | 版面的分區樹：分割、互換、移除、比例與版面檔（可在 Node 測試）；依樹放置各面板，管分隔線、頁籤、放大與偏好。面板只改位置，不搬動節點。 |
+| | `second.js` | 第二個視窗：把逐字稿以外的面板節點搬過去，同步樣式、語言與夜間配色，轉送按鍵與地圖拖曳；關閉時搬回原位。 |
 | | `editor.js` | 逐字稿編輯面板。 |
 | | `view_util.js` | 畫面共用小工具：依時間找最近一筆、長表分頁、下載檔案。可在 Node 測試。 |
 | | `view_vessels.js` | AIS 來源規則（VDR 與 GateHouse 不合併）、候選對方船、兩船尺寸、逐秒船體最近距離。來源規則可在 Node 測試。 |
@@ -127,6 +128,7 @@ the build and tests work, and where a new VDR format plugs in. See [GUIDE.md](GU
 | Case and hand-off | `project.js`, `review_state.js`, `report.js`, `local.js`, `update.js` | Case files, hand-off ZIPs, WAV writing and hashing; time and note rules; the review sheet; folders and indexes kept in IndexedDB; update check. |
 | Main screen | `app.js` | Folder, window and loading steps, and `startMain`: creates the views, owns the clock correction, playback and seeking, notes, and wires the parts together. |
 | | `areas.js`, `layout.js` | The tree of areas in a layout: split, swap, remove, proportions and the layout file (loads in Node); places the panels by that tree and handles dividers, tabs, enlarging and preferences. Panels change position only; their nodes are never moved. |
+| | `second.js` | The second window: moves the nodes of any panel but the transcript there, keeps styles, language and night colors the same, passes on keys and map drags, and puts the panels back when it closes. |
 | | `editor.js` | The transcript editor. |
 | | `view_util.js`, `view_vessels.js` | Shared helpers (time lookup, paging, download); AIS source rules, target list and hull model. Both load in Node. |
 | | `view_map.js`, `view_plot.js`, `view_radar.js` | Map; time plot; radar and ECDIS screens. |

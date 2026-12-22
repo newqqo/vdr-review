@@ -4,6 +4,7 @@
 // Every layout is a tree of areas (areas.js). The panels are placed over the workbench by position: the map and the
 // transcript are never moved in the page or rebuilt, so typing, input methods and the map go on through any change.
 // A panel without an area of its own is a tab in the "tools" area, shown there over the room under the tabs.
+// All but the transcript can be sent to a second window (second.js); the others then take their room.
 const VDRLayout = (() => {
   'use strict';
   const KEY = 'vdrreview:layout', MINE = 'mine', DEFAULT = Object.keys(VDRAreas.BUILT)[0];
@@ -12,8 +13,8 @@ const VDRLayout = (() => {
   const LEAST = { any: [180, 120], text: [340, 330] };
   const size = (/** @type {string} */ id, /** @type {boolean} */ row) => (LEAST[id] || LEAST.any)[row ? 0 : 1];
   const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
-  /** `trees`: layouts the user has changed, by name; `mine`: the layout saved as "my layout"; `full`: the enlarged panel. */
-  const usual = () => ({ name: DEFAULT, lock: false, mine: /** @type {any} */ (null), trees: /** @type {Record<string, any>} */ ({}), active: '', full: '', composer: 0 });
+  /** `trees`: layouts the user has changed, by name; `mine`: the layout saved as "my layout"; `full`: the enlarged panel; `second`: what the second window opens with. */
+  const usual = () => ({ name: DEFAULT, lock: false, mine: /** @type {any} */ (null), trees: /** @type {Record<string, any>} */ ({}), active: '', full: '', composer: 0, second: ['map', 'radar', 'conning'] });
 
   /** The stored choice; a damaged or unknown part counts as not set. @param {string[]} tools */
   function preferences(tools) {
@@ -31,6 +32,8 @@ const VDRLayout = (() => {
     if (names.includes(stored.name)) state.name = stored.name;
     if (tools.includes(stored.active)) state.active = stored.active;
     if (VDRAreas.PANELS.includes(stored.full)) state.full = stored.full;
+    const second = Array.isArray(stored.second) ? stored.second.filter(p => VDRAreas.PANELS.includes(p) && p !== 'tools' && p !== VDRAreas.FIXED) : [];
+    if (second.length) state.second = [...new Set(second)];
     if (Number.isFinite(stored.composer)) state.composer = clamp(stored.composer, 0, 160);
     return state;
   }
@@ -82,9 +85,10 @@ const VDRLayout = (() => {
     const owns = (/** @type {string} */ id) => VDRAreas.leaves(tree()).includes(id);
     const locked = () => state.lock && !narrow.matches;
     /** A tool without an area is a tab. The recording may have nothing for a tool: it is then hidden. */
-    const tabbed = (/** @type {string} */ id) => !tools[id].hidden && !owns(id);
+    const away = VDRSecond.has;
+    const tabbed = (/** @type {string} */ id) => !tools[id].hidden && !owns(id) && !away(id);
     const tabs = () => ids.filter(tabbed);
-    const live = (/** @type {string} */ id) => id === 'tools' ? tabs().length > 0 : !tools[id]?.hidden;
+    const live = (/** @type {string} */ id) => id === 'tools' ? tabs().length > 0 : !tools[id]?.hidden && !away(id);
     /** The enlarged panel. Only the transcript stays beside it, so typing goes on. */
     const full = () => !narrow.matches && state.full && live(state.full) ? state.full : '';
     /** The tabs: the icon, name and count of each tool's heading. */
@@ -101,10 +105,12 @@ const VDRLayout = (() => {
       copy(); calm(tab); dock.append(tabButtons[id] = tab);
       new MutationObserver(() => { copy(); if (!dock.hidden && tabbed(id)) fitTabs(); }).observe(heading, { childList: true, characterData: true, subtree: true });
     }
-    let strip = 41, recent = '';                           // height of the row of tabs, measured; the tab last open
+    let strip = 41, recent = '', itself = '';              // height of the row of tabs, measured; the tab last open; the one nobody opened
     let placed = VDRAreas.place('text', () => true, GAP);
     function locate() {
-      const large = full(), open = tabs().includes(state.active);
+      const large = full();
+      if (state.active !== itself) itself = '';
+      const open = !itself && tabs().includes(state.active);
       let now = tree();
       if (large && !owns(large)) {                         // opened from an alert, in a layout without tabs
         const other = VDRAreas.leaves(now).find(id => id !== VDRAreas.FIXED);
@@ -113,9 +119,9 @@ const VDRLayout = (() => {
       const shown = id => large ? id === large || id === VDRAreas.FIXED : live(id), still = open ? {} : { tools: strip };
       if (work.clientWidth && work.clientHeight) now = VDRAreas.fit(now, shown, GAP, [work.clientWidth, work.clientHeight], size, still);
       placed = VDRAreas.place(now, shown, GAP, still);
-      // A row of tabs that cannot shrink to its own height always has one open.
+      // A row of tabs that cannot shrink to its own height always has one open, and closes it when it can.
       const at = placed.areas.find(a => a.id === 'tools');
-      if (at && !at.still && !open) state.active = tabs().includes(recent) ? recent : tabs()[0];
+      if (at && !open && (itself || !at.still)) state.active = itself = at.still ? '' : tabs().includes(recent) ? recent : tabs()[0];
       recent = state.active || recent;
     }
 
@@ -125,14 +131,14 @@ const VDRLayout = (() => {
       locate();
       const spots = placed.areas.map(a => a.id), docked = spots.includes('tools');
       for (const id of ids) {
-        const tool = tools[id], own = spots.includes(id), tab = docked && !own && !tool.hidden && state.active === id;
-        want[id] = own || tab;
+        const tool = tools[id], own = spots.includes(id), tab = docked && tabbed(id) && state.active === id;
+        want[id] = own || tab || away(id);
         if (tool.open !== want[id]) tool.open = want[id];
         tool.classList.toggle('tabbed', tab);
         tabButtons[id].hidden = !tabbed(id);
         tabButtons[id].setAttribute('aria-expanded', String(tab));
       }
-      for (const id of ['map', 'text', 'tools']) panels[id].hidden = !spots.includes(id);
+      for (const id of ['map', 'text', 'tools']) panels[id].hidden = !spots.includes(id) && !away(id);
       work.classList.toggle('stacked', narrow.matches); work.classList.toggle('locked', locked());
       board.hidden = narrow.matches;
       position();
@@ -339,6 +345,9 @@ const VDRLayout = (() => {
           if (id !== VDRAreas.FIXED) parts.push(button('layout.removeArea', () => change(VDRAreas.remove(tree(), id))));
           if (parts.length) list.append(group('layout.areaMenu', ...parts));
         }
+        // The transcript stays: moving it would interrupt typing. Of the tabs, the open one goes.
+        const goes = id === 'tools' ? (tabs().includes(state.active) ? state.active : '') : id === VDRAreas.FIXED ? '' : id;
+        if (goes) list.append(group('layout.toSecond', button('layout.toSecond', () => { at.menu.open = false; send([goes]); })));
       }
       if (held) /** @type {HTMLElement} */ (list.querySelector('button')).focus({ preventScroll: true });
       placeMenu(at.menu, list);
@@ -371,8 +380,18 @@ const VDRLayout = (() => {
       return true;
     }
     const shut = () => { menu.open = false; };
+    /** Panels to the second window. @param {string[]} list */
+    function send(list) { for (const id of list) if (!VDRSecond.send(id, panels[id])) { notice('popupBlocked'); return; } }
+    // One button opens it with what was there last time, and closes it.
+    $('layoutSecond').onclick = () => { shut(); if (VDRSecond.list().length) VDRSecond.close(); else send(state.second.filter(live)); };
+    let given = '';                                        // the tab opened by the layout, closed with it
     /** The tab the chosen layout comes with, unless the user has one open. */
-    const openFirst = () => { const first = VDRAreas.OPENS[state.name]; if (first && !tabs().includes(state.active) && tabs().includes(first)) state.active = first; };
+    const openFirst = () => {
+      if (given && state.active === given) state.active = '';
+      given = '';
+      const first = VDRAreas.OPENS[state.name];
+      if (first && (itself || !tabs().includes(state.active)) && tabs().includes(first)) { state.active = given = first; itself = ''; }
+    };
     for (const b of $('layoutNames').children) b.onclick = () => { shut(); before = null; Object.assign(state, { name: b.dataset.layout, full: '' }); openFirst(); arrange(); save(); };
     $('layoutSave').onclick = () => { shut(); if (keep(tree(), state.lock)) notice('saved'); };
     $('layoutLock').onclick = () => { shut(); state.lock = !state.lock; arrange(); save(); };
@@ -389,6 +408,7 @@ const VDRLayout = (() => {
     // ---- Tools ----
     /** Open or close a tool: the one open tab, or enlarged where the layout has no tabs. A tool with an area is always open. */
     function choose(id, open) {
+      itself = given = '';
       if (state.full && !(open ? state.full === id || (state.full === 'tools' && tabbed(id)) : state.full !== id && state.full !== 'tools')) state.full = '';
       if (!owns(id)) {
         if (!owns('tools')) state.full = open ? id : '';
@@ -467,6 +487,7 @@ const VDRLayout = (() => {
       const { name, mine, trees: { [state.name]: changed, ...trees } } = state;
       if (changed) remember(); else before = null;
       state = { ...usual(), name, mine, trees }; openFirst();
+      VDRSecond.close();
       for (const id of ['edcompact', 'editmode', 'mapDraw']) {
         if ($(id).resetDefault) $(id).resetDefault();
         else if ($(id).checked) { $(id).checked = false; $(id).onchange(); }
@@ -490,6 +511,13 @@ const VDRLayout = (() => {
     new ResizeObserver(fitMapTitle).observe(mapTitle.parentElement);
     new MutationObserver(() => { paint(); fitMapTitle(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
     new ResizeObserver(paint).observe(work);
+    VDRSecond.onChange(() => {
+      const now = VDRSecond.list();
+      // What this recording has nothing for stays on the list for the next one.
+      if (now.length) { state.second = [...now, ...state.second.filter(p => !now.includes(p) && !live(p))]; save(); }
+      $('layoutSecond').setAttribute('aria-pressed', String(now.length > 0));
+      arrange();
+    });
     narrow.addEventListener('change', arrange);
     // A tool is hidden while the recording has nothing for it.
     const news = new MutationObserver(arrange);
@@ -500,6 +528,7 @@ const VDRLayout = (() => {
     for (const el of [$('edwaves'), $('edwaves').closest('.tool-scroll'), $('edstrip')]) media.observe(el);
     return { reveal(elementId) {
       const d = $(elementId), id = ids.find(k => tools[k] === d);
+      if (id && away(id)) { d.ownerDocument.defaultView.focus(); d.querySelector('summary').focus(); return; }
       if (id && (!d.open || (full() && full() !== id && !(full() === 'tools' && tabbed(id))))) choose(id, true);
       (id && tabbed(id) && !dock.hidden ? tabButtons[id] : d.querySelector('summary')).focus({ preventScroll: true });
       if (narrow.matches) d.scrollIntoView({ block: 'nearest' });

@@ -412,6 +412,17 @@ Anything without an area of its own stays in the tabs. Data the recording does n
 - The moon at the top right switches to night colors, and the choice is kept in the browser. The basemap gets darker and drawn lines lighter with the same hue; radar and ECDIS pictures do not change. Exports, the printable transcript and saved pictures are not affected.
 - When the window is 800 px high or less, the list uses "Compact" by default.
 
+### Second window
+
+With two screens, press "Second window" in the "Layout" menu: the map, the radar and ECDIS screens and the conning panel move to another window. Drag it to the other screen and maximize it. The main window keeps the transcript and the other panels, and its remaining areas take the free room.
+
+- To move another panel, choose "Move to a second window" in that area's "⋯". From the tabs, the open one moves. The transcript stays in the main window.
+- "Back" at the top right of a panel returns it to the main window. Pressing "Second window" again, or closing that window, brings everything back.
+- The next time, "Second window" opens with the panels that were there last.
+- Both windows show the same recording at the same playback position, and a time pressed in either one moves both. Space, Esc, Alt+←/→ and Ctrl+S work in both.
+- If "The browser blocked the new window" appears, press the icon at the right of the address bar, allow pop-ups for this page, and press the button again.
+- While the main window is minimized, the pictures in both windows slow down or stop. The sound goes on.
+
 ### Keyboard shortcuts
 
 Only the few you use all the time. For everything else, press the buttons on screen.
