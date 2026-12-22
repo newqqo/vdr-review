@@ -560,6 +560,7 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
  #playbackBar .bar>*{flex:none}
  #playbackBar .bar>:is(label:has(#ch),.jump-time){display:flex;align-items:center;gap:4px;flex:0 1 auto;min-width:0;white-space:nowrap}
  #ch{flex:0 1 auto;min-width:70px}
+ #playbackBar .bar>#playMode{flex:0 1 auto;min-width:56px}
  #go{flex:0 1 144px;min-width:60px}
  /* A message takes what is left of the row, never more; the whole text is its tooltip. */
  #playbackBar .bar>#playstatus{flex:1 1 0;min-width:110px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -567,7 +568,7 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
 /* No room beside the playback mode; the seek bar has the same text as its tooltip. */
 @media(min-width:1200px) and (max-width:1400px){#playelapsed{display:none}}
 @media(max-width:1300px){
- #playbackBar .bar:has(#playstatus:not(:empty)) #playelapsed{display:none}
+ #playbackBar .bar:has(#playstatus:not(:empty)) :is(#playelapsed,.mark-now span){display:none}
  #playbackBar .bar>#tcbtn{flex:0 4 auto;min-width:56px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
  .app-header{gap:7px;padding:6px 12px}
  .sessionbar{padding-left:8px;gap:3px}
