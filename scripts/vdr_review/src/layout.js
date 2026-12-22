@@ -234,6 +234,18 @@ const VDRLayout = (() => {
     for (const d of popovers) {
       d.addEventListener('toggle', () => { if (d.open) for (const o of popovers) if (o !== d) o.open = false; });
     }
+    // In a narrow or short window the playback bar scrolls, so a list placed inside it would lengthen the bar and be cut off.
+    // The legend is placed against the window instead, under its button.
+    const legend = $('seekLegend'), legendList = legend?.querySelector('.legend-pop');
+    function placeLegend() {
+      if (!legend?.open) return;
+      const at = legend.getBoundingClientRect();
+      legendList.style.top = at.bottom + 'px';
+      legendList.style.right = Math.max(0, document.documentElement.clientWidth - at.right) + 'px';
+    }
+    legend?.addEventListener('toggle', placeLegend);
+    window.addEventListener('resize', placeLegend);
+    document.addEventListener('scroll', placeLegend, true);
     document.addEventListener('pointerdown', e => {
       for (const d of popovers) if (d.open && !d.contains(e.target)) d.open = false;
     }, true);
