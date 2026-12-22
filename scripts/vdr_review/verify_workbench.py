@@ -45,7 +45,7 @@ def navigation_record(minute: int) -> bytes:
             "GPVTG,61.5,T,,M,4.6,N,8.5,K,A",
             "VRHDT,61.5,T",
         )
-        prefix = b"\xff\xff" + (second * 256).to_bytes(2, "big") + b"\x00\x01"
+        prefix = b"\xff\xff" + bytes([second, 0]) + b"\x00\x01"
         records.extend(prefix + nmea(sentence) for sentence in sentences)
     return b"".join(records)
 

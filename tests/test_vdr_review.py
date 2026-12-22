@@ -115,17 +115,18 @@ let bad='';try{{const b=rec.slice();b[29]^=1;V.parseAudioRecord(b)}}catch(e){{ba
 const cls=V.classify([{{path:'X/Audio/202601010800/A1195345.dat'}},{{path:'X/Log/202601010800/L0190000.log'}},{{path:'X/readme.txt'}}]);
 const s='$VRHDT,84.2,T*'+(()=>{{let x=0;for(const c of 'VRHDT,84.2,T')x^=c.charCodeAt(0);return x.toString(16).toUpperCase().padStart(2,'0')}})();
 const ais='!AIVDM,1,1,,A,1>pf7h@00o8VMOP<ovH2nRB00000,0*62';
-const mk=(off,str)=>[0xff,0xff,off>>8,off&255,0,1,...Buffer.from(str),13,10];
-const log=new Uint8Array([...mk(256,s),...mk(512,ais)]);
+const mk=(sec,fraction,str)=>[0xff,0xff,sec,fraction,0,1,...Buffer.from(str),13,10];
+const log=new Uint8Array([...mk(1,0,s),...mk(2,199,ais)]);
 const recs=V.parseLog(log,Date.UTC(2026,0,1,8,19,0));
 const nav=V.navSeries(recs);const dec=V.decodeAis(recs);
 console.log(JSON.stringify({{payload:a.payload.length,rate:V.inferRate(a.payload.length),bad,
  audio:cls.audio.A1[0].start,log:cls.logs[0].start,skipped:cls.skipped.length,recs:recs.length,hdg:nav.series[0].hdg,
- navUtc:nav.series[0].utc,ais:Object.keys(dec.positions)}}));""")
+ times:recs.map(r=>r.t-Date.UTC(2026,0,1,8,19,0)),navUtc:nav.series[0].utc,ais:Object.keys(dec.positions)}}));""")
     assert result["payload"] == 315000 and result["rate"] == {"rate": 14000, "exact": True, "common": True}
     assert "長度欄" in result["bad"]
     assert result["audio"] == 1767255593450 and result["log"] == 1767255540000 and result["skipped"] == 1
     assert result["recs"] == 2 and result["hdg"] == 84.2 and result["navUtc"] == 1767255541
+    assert result["times"] == [1000, 2995]  # a whole second and a count of 5 ms steps, 199 at most
     assert result["ais"] == ["999000001"]
 
 

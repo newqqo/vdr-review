@@ -512,7 +512,7 @@ console.log(JSON.stringify({n,d:out.statics[3]}));
 
 def test_log_bytes_are_not_transcoded_and_invalid_checksum_suffixes_stay_invalid():
     result = run_node(r"""
-const bytes=Uint8Array.from([255,255,0,64,0,8,36,128,131,159,255,13,10]);
+const bytes=Uint8Array.from([255,255,0,50,0,8,36,128,131,159,255,13,10]);
 const [{s,t,port}]=V.parseLog(bytes,1000);
 const inputs=['$AB*03','$AB*3','$AB*X3','$AB*03!','$AB*03\r','$Z*5a','$Z*5A','$X*58*42','$AB'];
 console.log(JSON.stringify({s:[...s].map(x=>x.charCodeAt(0)),t,port,valid:inputs.map(V.checksumOk)}));

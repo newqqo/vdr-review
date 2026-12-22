@@ -66,7 +66,7 @@ Choose one export at a time. Most of these layouts were inferred from real expor
 - the [acceptance checklist](scripts/vdr_review/ACCEPTANCE.md) is the blank list a model has to pass; no model has passed it yet.
 
 The main gaps, from the validation report:
-- only the JCY-1900 has been compared with the vendor's own playback software;
+- only the JCY-1900, the JCY-1800/1850, the FURUNO VR-7000 and one `.vee` download have been compared with the vendor's own playback software, one recording each;
 - there is no JCY-1950 export to test, and JCY-1800 and 1850 have not been checked separately;
 - the FURUNO VR-7000/7000S extraction method, firmware and playback clock still need independent confirmation;
 - AAC and Vorbis use the browser's own decoders and have been checked only in Chrome; Speex has been compared with FFmpeg but not yet with libspeex itself;
