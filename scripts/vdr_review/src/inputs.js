@@ -1,7 +1,7 @@
 // @ts-check
-// 感測器輸入：FURUNO 的類比輸入（電壓）與 HLD-B 的 $VRXDR（接點與轉換器原始數值）。名稱、接點的意思與換算都取自錄音自帶的設定。
-// Sensor inputs: the voltage inputs of FURUNO recorders, and the contacts and converter counts that HLD-B recorders send as
-// $VRXDR. Names, contact states and scales come from the recording's own settings; without a scale only the raw reading is given.
+// 感測器輸入：FURUNO 的類比輸入（電壓）、HLD-B 的 $VRXDR（接點與轉換器原始數值）與 Danelec 的 $PDAND、XDR 與逐位狀態（接點）。名稱、接點的意思與換算都取自錄音自帶的設定。
+// Sensor inputs: the voltage inputs of FURUNO recorders, the contacts and converter counts that HLD-B recorders send as
+// $VRXDR, and the contacts in Danelec recordings. Names, contact states and scales come from the recording's own settings; without a scale only the raw reading is given.
 (function (/** @type {any} */ root) {
   'use strict';
   /** Full scale of the converters. A reading at the limit is an open or overloaded input, not a value. */
@@ -10,6 +10,8 @@
   const EDGE = 0.05;
   /** Contacts are sent every second or so. After a minute without a report their state is no longer known. */
   const PAUSE = 60000;
+  /** A contact that changes this often is a control signal, such as the orders to a steering gear pump, and no event: 20 changes or more, on average one in three minutes or more. */
+  const BUSY = 20, BUSY_EVERY = 180000;
 
   /**
    * @typedef {[number, number][]} Scale raw reading and value, in rising order of the raw reading
@@ -92,13 +94,106 @@
   }
 
   /**
-   * Contacts and converter counts of an HLD-B recording. A contact's first state, and the same state after a pause, is
-   * where the reports begin, not a change. Null when none of the configured sensors reports.
+   * The states of contacts that report again and again. A contact's first state, and the same state after a pause, is where
+   * the reports begin, not a change.
+   */
+  function stateLog() {
+    const states = /** @type {Map<number, State[]>} */ (new Map()), reports = /** @type {Map<number, { count: number, waits: number[] }>} */ (new Map());
+    return {
+      note(/** @type {number} */ id, /** @type {number} */ state, /** @type {number} */ t) {
+        const list = states.get(id) || states.set(id, []).get(id), last = list[list.length - 1], report = reports.get(id) || reports.set(id, { count: 0, waits: [] }).get(id);
+        report.count++;
+        if (last && t - last.until > PAUSE) report.waits.push(t - last.until);
+        if (last && last.state === state && t - last.until <= PAUSE) last.until = t;
+        else list.push({ time: t, state, until: t, quiet: !last || last.state === state });
+      },
+      timeline: () => new Map([...states].sort((a, b) => a[0] - b[0])),
+      /**
+       * Some equipment reports a change at once and otherwise only every few minutes. Where at least a third of the waits
+       * between reports are long, the state holds for one and a half times such a wait; PAUSE applies to all others.
+       * Joins the states across those waits. @param {number} id
+       */
+      hold(id) {
+        const list = states.get(id), { count, waits } = reports.get(id);
+        if (!waits.length || waits.length * 3 < count - 1) return PAUSE;
+        const pause = 1.5 * waits.sort((a, b) => a - b)[Math.floor(waits.length * 0.75)];
+        states.set(id, list.reduce((/** @type {State[]} */ out, x) => {
+          const last = out[out.length - 1];
+          if (last && x.quiet && x.state === last.state && x.time - last.until <= pause) last.until = x.until; else out.push(x);
+          return out;
+        }, []));
+        return pause;
+      },
+    };
+  }
+
+  /** Records in the order of their times. @template {{ t: number }} T @param {T[]} rows @returns {T[]} */
+  const inOrder = rows => rows.some((r, i) => i && rows[i - 1].t > r.t) ? rows.sort((a, b) => a.t - b.t) : rows;
+
+  /**
+   * A contact named by the layout in a Danelec recording: `word` is the kind of sentence. In `PDAND` the key is the group and
+   * `at` the bit, counted from 1; in `XDR` the key is the identifier; elsewhere the key is the field (the address is 1) and `at` the digit in it.
+   * @typedef {{ port: string, word: string, key: string | number, at: number, name: string, off: string, on: string }} NamedContact
+   */
+
+  /** The state of a contact in a sentence, or null. @param {NamedContact} c @param {string[]} f fields, the address first @returns {number | null} */
+  function stateIn(c, f) {
+    if (c.word === 'PDAND') { // group, nothing, number of contacts, states in hexadecimal with contact 1 in the lowest bit
+      if (f.length !== 5 || f[1].toUpperCase() !== c.key || !/^\d{1,2}$/.test(f[3]) || !/^[0-9A-F]+$/i.test(f[4]) || f[4].length !== Math.ceil(+f[3] / 4) || c.at < 1 || c.at > +f[3]) return null;
+      return parseInt(f[4][f[4].length - 1 - (c.at - 1 >> 2)], 16) >> (c.at - 1 & 3) & 1;
+    }
+    if (c.word === 'XDR') { // groups of type, value, unit and identifier
+      for (let i = 1; i + 3 < f.length; i += 4) if (f[i] === 'S' && f[i + 3] === c.key) return /^[01]$/.test(f[i + 1]) ? +f[i + 1] : null;
+      return null;
+    }
+    const digits = f[+c.key - 1] || '';
+    return /^[01]+$/.test(digits) && c.at >= 1 && c.at <= digits.length ? +digits[c.at - 1] : null;
+  }
+
+  /**
+   * Contacts of a Danelec recording. `named` is what the layout in the recording says about them. Null when none reports.
+   * @param {{ t: number, port: any, s: string }[]} records @param {NamedContact[]} named
+   * @param {(sentence: string) => boolean} valid checksum test @param {() => Promise<void>} [pause]
+   * @returns {Promise<{ timeline: Map<number, State[]>, digital: any[], analog: Analog[], ports: Map<string, number>, layout: boolean } | null>}
+   */
+  async function points(records, named, valid, pause) {
+    const log = stateLog(), by = new Map(), ports = new Map(), inputOf = (/** @type {NamedContact} */ c) => c.word === 'PDAND' ? c.key + '-' + c.at : String(c.at || c.key);
+    const digital = named.map((c, i) => {
+      const input = inputOf(c), twins = named.filter(d => d !== c && d.name === c.name), key = c.port + '|' + c.word;
+      const which = (twins.some(d => inputOf(d) === input) ? c.port + ' ' : '') + input;
+      (by.get(key) || by.set(key, []).get(key)).push({ id: i + 1, c });
+      return { id: i + 1, name: twins.length ? c.name + ' [' + which + ']' : c.name, category: '', on: c.on, off: c.off, input, source: c.word + ' ' + input, busy: false, pause: PAUSE };
+    });
+    // The word of a sentence is its whole address, or the address after the talker.
+    const groupOf = (/** @type {{ port: any, s: string }} */ r) => {
+      const comma = r.s.indexOf(',');
+      return r.s[0] === '$' && comma > 0 ? by.get(r.port + '|' + r.s.slice(1, comma)) || by.get(r.port + '|' + r.s.slice(3, comma)) : null;
+    };
+    let count = 0;
+    for (const r of inOrder(records.filter(groupOf))) {
+      if (pause && ++count % 4096 === 0) await pause();
+      const f = r.s.slice(0, r.s.lastIndexOf('*')).split(','), states = groupOf(r).map((/** @type {any} */ x) => [x.id, stateIn(x.c, f)]).filter((/** @type {any[]} */ x) => x[1] != null);
+      if (!states.length || !valid(r.s)) continue;
+      ports.set(r.port, (ports.get(r.port) || 0) + 1);
+      for (const [id, state] of states) log.note(id, state, r.t);
+    }
+    for (const id of log.timeline().keys()) digital[id - 1].pause = log.hold(id);
+    const timeline = log.timeline();
+    if (!timeline.size) return null;
+    for (const [id, list] of timeline) {
+      const changes = list.filter(x => !x.quiet).length;
+      digital[id - 1].busy = changes >= BUSY && changes * BUSY_EVERY >= list[list.length - 1].until - list[0].time;
+    }
+    return { timeline, digital, analog: [], ports, layout: true };
+  }
+
+  /**
+   * Contacts and converter counts of an HLD-B recording. Null when none of the configured sensors reports.
    * @param {{ t: number, port: any, s: string }[]} records @param {Sensor[]} sensors @param {(sentence: string) => boolean} valid checksum test
    * @param {() => Promise<void>} [pause] @returns {Promise<{ timeline: Map<number, State[]>, digital: any[], analog: Analog[], ports: Set<string> } | null>}
    */
   async function transducers(records, sensors, valid, pause) {
-    const by = new Map(), states = /** @type {Map<number, State[]>} */ (new Map());
+    const by = new Map(), log = stateLog();
     const digital = sensors.filter(s => s.type === 'DI').map(s => ({ id: s.number, name: s.name, category: '', on: s.on, off: s.off, input: s.id }));
     const analog = sensors.filter(s => s.type === 'AI').map(s => /** @type {Analog} */ ({ key: 'a' + s.number, id: s.number, name: s.name, category: '', unit: s.unit,
       rawUnit: '', scaled: !!s.curve, kind: kindOf(s.name, s.unit), samples: [] }));
@@ -106,14 +201,9 @@
       const key = s.port + '|' + s.id;
       (by.get(key) || by.set(key, []).get(key)).push({ s, analog: analog.find(a => s.type === 'AI' && a.id === s.number) });
     }
-    const ports = new Set(sensors.map(s => s.port)), used = new Set(), rows = [];
-    let ordered = true, count = 0;
-    for (const r of records) if (ports.has(r.port) && r.s.slice(3, 7) === 'XDR,') {
-      if (rows.length && rows[rows.length - 1].t > r.t) ordered = false;
-      rows.push(r);
-    }
-    if (!ordered) rows.sort((a, b) => a.t - b.t);
-    for (const r of rows) {
+    const ports = new Set(sensors.map(s => s.port)), used = new Set();
+    let count = 0;
+    for (const r of inOrder(records.filter(r => ports.has(r.port) && r.s.slice(3, 7) === 'XDR,'))) {
       if (pause && ++count % 4096 === 0) await pause();
       if (!valid(r.s)) continue;
       // Type, reading, unit and name of each transducer; a sentence with another number of fields is left alone.
@@ -123,15 +213,12 @@
         used.add(r.port);
         if (input) {
           if (f[i] !== 'S' && /^\d{1,5}$/.test(f[i + 1])) input.samples.push({ t: r.t, raw: +f[i + 1], value: fromCounts(s.curve, +f[i + 1]) });
-        } else if (f[i] === 'S' && /^[01]$/.test(f[i + 1])) {
-          const list = states.get(s.number) || states.set(s.number, []).get(s.number), last = list[list.length - 1], state = +f[i + 1];
-          if (last && last.state === state && r.t - last.until <= PAUSE) last.until = r.t;
-          else list.push({ time: r.t, state, until: r.t, quiet: !last || last.state === state });
-        }
+        } else if (f[i] === 'S' && /^[01]$/.test(f[i + 1])) log.note(s.number, +f[i + 1], r.t);
       }
     }
-    if (!states.size && !analog.some(a => a.samples.length)) return null;
-    return { timeline: new Map([...states].sort((a, b) => a[0] - b[0])), digital, analog, ports: used };
+    const timeline = log.timeline();
+    if (!timeline.size && !analog.some(a => a.samples.length)) return null;
+    return { timeline, digital, analog, ports: used };
   }
 
   /**
@@ -148,7 +235,7 @@
     if (values.rpm.every(x => x.source === 'X')) values.rpm = values.rpm.concat(own('rpm', (x, port) => ({ t: x.t, port, talker: '', source: 'I', n: 0, rpm: x.value, pitch: null }))).sort((a, b) => a.t - b.t);
   }
 
-  const api = { PAUSE, kindOf, fromVolts, fromCounts, configAt, voltages, transducers, fill };
+  const api = { PAUSE, kindOf, fromVolts, fromCounts, configAt, voltages, transducers, points, fill };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.VDRInputs = api;
 })(typeof self !== 'undefined' ? self : this);

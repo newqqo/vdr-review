@@ -473,6 +473,21 @@ const cases = {
       uses:V.streamSummary(rows, null, null, layout).filter(o => o.port === 'd200').map(o => [o.uses, o.layout_steering]) };
   },
 
+  // Contacts named by the layout in the recording, and their use in the stream list.
+  async contacts({ P }) {
+    const read = async paths => {
+      const files=[];
+      for (const [i,p] of paths.entries()) files.push(...(await V.indexEntries([await entry(p,i+'.vee')],null,{hash})).veeSettings);
+      return (await X.readInventory(files,hash)).contacts;
+    };
+    const layouts={};
+    for (const [name,paths] of Object.entries(P)) layouts[name]=await read(paths);
+    const cls=await V.indexEntries([await entry(P.plain[0])],null,{hash}),rows=[];
+    for (const l of cls.logs) rows.push(...(await X.readLog(l,hash)).r);
+    const r=await require(SRC+'/inputs.js').points(rows,layouts.plain,V.checksumOk),start=cls.logs[0].start;
+    return {layouts,ports:[...r.ports],states:[...r.timeline].map(([id,seq])=>[r.digital[id-1].name,seq.map(s=>[s.time-start,s.state,s.quiet])])};
+  },
+
   // Rudder order and steering gear pumps, from the recording's own display layout to the panel, the events and the stream list.
   async steering({ P }) {
     const read = async paths => {

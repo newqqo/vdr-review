@@ -58,6 +58,28 @@ def test_a_first_state_and_a_pause_are_not_changes():
     assert r["nothing"] is None  # transducers of another device
 
 
+def test_contacts_of_a_danelec_recording_and_the_ones_that_change_all_the_time():
+    r = case("points")
+    assert r["nothing"] is None and r["ports"] == [["d9", 45]]
+    # Contacts with one name are told apart by group and number, and by input where those are the same too.
+    assert r["names"] == [["TEST DOOR", "0A-2", False], ["TEST ORDER", "0A-23", True], ["TEST PUMP [d9 0B-14]", "0B-14", False], ["TEST PUMP [c3 0B-14]", "0B-14", False], ["PAST THE END", "0A-30", False]]
+    # Records in the order of their times; damaged, short and other sentences are not read.
+    assert r["states"] == [[1, 2, [[1, 0, 2, True], [3, 1, 49, False]]], [2, 40, [[1, 0, 10, True], [11, 1, 11, False]]], [3, 1, [[1, 1, 1, True]]]]
+    # Those that changed come first, each with its number of changes.
+    assert r["now"] == "TEST DOOR|SHUT|00000003|1|\nTEST ORDER|OFF|00000020|39|\nTEST PUMP [d9 0B-14]|RUN|00000001 或更早||\n"
+    assert "共 40 次" in r["all"] and "其中 1 個變化頻繁（39 次），不列入事件" in r["all"]
+    assert r["events"] == [["TEST DOOR", "", "OPEN → ", "SHUT"]] and r["source"] == "PDAND 0A-23"
+    assert r["one"].startswith(" · TEST ORDER 全部") and r["one"].count("→") == 39
+    assert r["back"].count("→") == 1 and "TEST DOOR|OPEN → SHUT" in r["back"]
+
+
+def test_switches_and_digit_fields_named_by_a_layout():
+    r = case("switches")
+    assert r["states"] == [[1, [[1, 1], [2, 0]]], [3, [[1, 1], [2, 0]]]]
+    assert r["slow"] == [750, [[0, 0, 500, True], [700, 1, 700, False], [705, 0, 1705, False], [9000, 0, 9000, True]]]
+    assert r["sources"] == ["XDR 77", "XDR 78", "QQABC 2", "QQABC 9"] and r["ports"] == [["c9", 4]]
+
+
 def test_inputs_stand_in_only_where_there_is_no_sentence():
     r = case("fill")
     assert r["none"] == {"rudder": [["a1", 10, True]], "order": [["a2", 20, True]], "rpm": [["a3", "I", 60]]}
@@ -83,17 +105,17 @@ def test_a_sign_is_not_drawn_beside_a_side():
 def test_the_panel_shows_state_value_and_what_is_not_known():
     r = case("panel")
     assert r["hidden"] is False and r["closed"] is None
-    assert r["early"] == {"now": "NFU PORT|RELEASED|00000001 或更早|\nPANEL|狀態 0|00000001 或更早|\n",
+    assert r["early"] == {"now": "NFU PORT|RELEASED|00000001 或更早|1|\nPANEL|狀態 0|00000001 或更早||\n",
                           "analog": "SHAFT SPEED|50.0 R/MIN|1500|\nTANK|沒有換算設定|700|\n"}
-    assert r["late"]["now"].startswith("NFU PORT|PUSHED|00000011|\n") and r["late"]["analog"].startswith("SHAFT SPEED|超出範圍|4095|\n")
+    assert r["late"]["now"].startswith("NFU PORT|PUSHED|00000011|1|\n") and r["late"]["analog"].startswith("SHAFT SPEED|超出範圍|4095|\n")
     # After a minute without a report the last state is not carried on.
-    assert r["ended"]["now"] == "NFU PORT|—|00000030 之後沒有回報|\nPANEL|—|00000030 之後沒有回報|\n" and "（170 秒前）" in r["ended"]["analog"]
+    assert r["ended"]["now"] == "NFU PORT|—|00000030 之後沒有回報|1|\nPANEL|—|00000030 之後沒有回報||\n" and "（170 秒前）" in r["ended"]["analog"]
     assert "數位輸入 2 個；載入時段內 1 個有變化，共 1 次" in r["all"]
     assert r["rows"] == [["NFU PORT", "", "RELEASED → ", "PUSHED"]] and (r["origin"], r["source"]) == ("contact", "XDR 0101")
 
 
 def test_furuno_states_still_hold_until_the_next_record():
     r = case("furuno")
-    assert r["early"] == {"now": "FIRE｜ZONE 1|Closed|00000001|\n", "analog": "RUDDER ANGLE|−12.5°|−2.50 V|\n"}
-    assert r["late"]["now"] == "FIRE｜ZONE 1|Opened|00000020|\n" and "(470 s old)" in r["late"]["analog"]
+    assert r["early"] == {"now": "FIRE｜ZONE 1|Closed|00000001|2|\n", "analog": "RUDDER ANGLE|−12.5°|−2.50 V|\n"}
+    assert r["late"]["now"] == "FIRE｜ZONE 1|Opened|00000020|2|\n" and "(470 s old)" in r["late"]["analog"]
     assert "2 changes in total" in r["all"] and r["origin"] is None and r["source"] is None

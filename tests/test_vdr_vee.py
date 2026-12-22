@@ -261,6 +261,22 @@ def test_index_cross_check_and_filtered_settings_never_cache_labels(made, tmp_pa
                  "versions": {"system": "9.8.7", "config": "6.5.4"}, "kinds": ["recorder", "explorer"]}
 
 
+def test_long_term_files_have_the_settings_first_and_the_index_last(made, tmp_path):
+    periods = [VX.sector_period(made, i) for i in range(9)]
+    results = []
+    for long_term in (False, True):
+        f = tmp_path / f"{long_term}.vee"
+        f.write_bytes(VX.sector_file(periods, long_term=long_term))
+        results.append(node("catalog", P=str(f)))
+    download, long = results
+    # The same settings, versions and index as in a download; only the optional last directory of a download adds three checks.
+    assert long.pop("index") == {**download.pop("index"), "crc_checked": 12} and long == download
+    assert long["ports"] and long["versions"] and long["reuse"] == 0
+    # An index that is not where the footer says is an error, and the periods stay.
+    f.write_bytes(VX.sector_file(periods, "bounds", long_term=True))
+    assert node("metadata", P={"bounds": str(f)})["bounds"] == [18, 0, 0, 1, 0, 0, False]
+
+
 def test_recorder_settings_name_the_channels_of_the_first_audio_controller(made, tmp_path):
     f = tmp_path / "names.vee"
     plain = {f"A{n}": {"kind": "Audio", "number": n} for n in (1, 2, 3)}
@@ -366,6 +382,28 @@ def test_rudder_order_and_pumps_follow_the_layout_in_the_recording(made, tmp_pat
     assert r["shown"]["zh-TW"] == [["舵令", "右 15.0°"], ["舵機泵 P", "運轉 · 左舵令 · 警報：TEST ALARM TWO"], ["舵機泵 Q", "運轉"]]
     assert r["shown"]["en"][1] == ["Steering gear pump P", "Running · port order · Alarms: TEST ALARM TWO"]
     assert all(len(rows) == 3 for rows in r["shown"].values())
+
+
+def test_contacts_are_named_by_the_layout_in_the_recording(made, tmp_path):
+    periods = [VX.sector_period(made, k, serial=VX.contact_sentence("0B", 3) + VX.sentence(f"ZZXDR,S,{k},,77"), network=[VX.contact_sentence("0A", 2, 23), VX.contact_sentence("0A", 23)]) for k in range(2)]
+    paths = {}
+    for name, changes in {"plain": [""], "same_twice": ["", ""], "two_ships": ["", "renamed"]}.items():
+        paths[name] = []
+        for i, change in enumerate(changes):
+            f = tmp_path / f"{name}{i}.vee"
+            f.write_bytes(VX.sector_file(periods, layout=VX.contact_layout(change), long_term=i == 1))
+            paths[name].append(str(f))
+    (tmp_path / "none.vee").write_bytes(VX.sector_file(periods))
+    r = node("contacts", P={**paths, "none": [str(tmp_path / "none.vee")]})
+    contact = lambda port, key, at, name, off, on, word="PDAND": {"port": port, "word": word, "key": key, "at": at, "name": name, "off": off, "on": on}
+    plain = [contact("c17", "0B", 3, "TEST PUMP", "STOP", "RUN"), contact("d200", "0A", 2, "TEST DOOR", "OPEN", "SHUT"),
+             contact("d200", "0A", 23, "TEST ORDER", "ON", "OFF"), contact("d200", "0B", 14, "TEST PUMP", "STOP", "RUN")]
+    plain[1:1] = [contact("c17", 3, 2, "TEST HATCH", "OPEN", "SHUT", "QQABC"), contact("c17", "77", 0, "TEST SWITCH", "QUIET", "ALERT", "XDR")]
+    # A script that reads two contacts or gives one state twice, and a contact with two names, are not used; nor are layouts that differ.
+    assert r["layouts"] == {"plain": plain, "same_twice": plain, "two_ships": None, "none": None}
+    # Two sentences in each period, 15 s apart; the contact at 1 in both never changes.
+    assert r["ports"] == [["c17", 4], ["d200", 4]]
+    assert r["states"] == [["TEST PUMP [0B-3]", [[800, 1, True]]], ["TEST SWITCH", [[800, 0, True], [15800, 1, False]]], ["TEST DOOR", [[1400, 1, True], [1400, 0, False], [16400, 1, False], [16400, 0, False]]], ["TEST ORDER", [[1400, 1, True]]]]
 
 
 def test_rudder_registers_follow_the_rudder_gauges_in_the_layout(made, tmp_path):
