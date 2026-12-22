@@ -1243,6 +1243,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     if (meta?.key && meta.paramKeys) html('playstatus', () => esc(VDRI18n.errorText({ i18nKey: meta.key, i18nParams: meta.params, i18nParamKeys: meta.paramKeys })));
     else if (meta?.key) text('playstatus', meta.key, meta.params, true); else rawText('playstatus', value);
   } });
+  const sound = VDRSoundView.create({ ...view, au, sel });
   window.__vdrReview = { store, player: au, channels: CHS, W0, W1, map, ship: ownMarker };
   // Waveform look-ahead is limited to the visible rows/window. A new view
   // cancels obsolete analysis instead of queuing the whole recording.
@@ -1606,6 +1607,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     recordingId: S.identity, bundleEntries, downloadArchive, exportClip, wav: (ch) => CHS[ch], extra, defaultExtra, exportWav, exports: () => exportHistory, forgetLocal: async () => { await VDRLocal.forgetRecording(S.identity); await renderRecent(); }, ofs: () => OFS, legacy, dur: DUR, gaps: (ch) => (CHS[ch] ? CHS[ch].qa.gaps : []), pending: ch => CHS[ch]?.qa.pending_records || 0, envKnown: ch => CHS[ch]?.envKnown, coverage: coverageInfo,
     requestWaveforms, channelLabels: ch => chLabel(ch),
     // Alt+J / Alt+K: the previous / next channel, as if chosen in the channel list (#79).
+    toggleMute: sound.mute,
     stepChannel: (d) => { const n = sel.options.length; if (n < 2) return; sel.selectedIndex = (sel.selectedIndex + d + n) % n; sel.dispatchEvent(new Event('change')); }, shipState, eventStep, channelDetails: ch => [chPlaces(ch), CHS[ch]?.rate ? tr('channel.rateOnly', { rate: CHS[ch].rate / 1000 }) : ''].filter(Boolean).join(tr('channel.listSep')), onChange: () => { drawSeekmap(); queueSeq(); plot.transcriptChanged(); } });
   const layout = VDRLayout.init($, () => radarTick(tNow()), () => editor.refreshMedia());
   // Keep the activity bands and exportable coverage synchronous.
@@ -1631,6 +1633,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     const now = tNow(); navigationLabels(now, hAt(now)); digitalTick(now); conningTick(now); moves.tick(now); events.refreshLanguage(now); rawTick(now); ship.refreshLanguage(now);
     radar.refreshLanguage(); plot.refreshLanguage();
     mapView.refreshStatus();
+    sound.refreshLanguage();
   };
   if (activeLanguageRefresh) languageRefresh.delete(activeLanguageRefresh);
   activeLanguageRefresh = refreshMainLanguage; languageRefresh.add(refreshMainLanguage);
