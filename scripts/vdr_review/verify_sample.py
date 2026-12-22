@@ -155,7 +155,33 @@ def check_map_targets(page, t0: int) -> dict:
     page.evaluate(TOGGLE_JS, "AIS 目標")
     page.wait_for_function(f"n => ({PINS_JS})().length === n", arg=len(every) - 1)
     page.locator("#follow").check()
-    return {"pins": every, "selected": first, "hint": hint, "stations": check_stations(page)}
+    return {"pins": every, "selected": first, "hint": hint, "vectors": check_vectors(page), "stations": check_stations(page)}
+
+
+VECTORS_JS = """() => { const m = __vdrReview.map, out = {own: [], other: [], targets: []}, kind = {'#10242f': 'own', '#e07b00': 'other', '#33434c': 'targets'};
+  m.eachLayer(l => { const at = l.options.interactive === false && kind[l.options.color] && l.getLatLngs?.(); if (at?.length === 2 && at[0].lat != null) out[kind[l.options.color]].push(m.distance(...at) / 1852); });
+  return out; }"""
+
+
+def check_vectors(page) -> dict:
+    """#178: a line from each ship to where it will be in so many minutes; chosen in the layers panel and remembered."""
+    def choose(minutes: int) -> dict:
+        page.locator(".leaflet-control-layers").hover()
+        page.locator(f"input[name=vector][value='{minutes}']").check()
+        assert page.locator("input[name=vector]").first.is_visible(), "the panel stays open for the next choice"
+        page.locator("#edcompose").hover()
+        return page.evaluate(VECTORS_JS)
+    sog = float(re.search(r"SOG\s*([\d.]+)", page.locator("#shipNow").inner_text()).group(1))
+    first, long = page.evaluate(VECTORS_JS), choose(12)
+    assert len(first["own"]) == 1 and abs(first["own"][0] - sog * 3 / 60) < 0.005 + sog * 0.01, (sog, first)
+    assert abs(long["own"][0] - first["own"][0] * 4) < 0.01 and len(first["targets"]) and len(long["targets"]) == len(first["targets"]), (first, long)
+    assert page.evaluate("localStorage.getItem('vdrreview:vector')") == "12"
+    page.evaluate(TOGGLE_JS, "AIS 目標")
+    assert page.evaluate(VECTORS_JS)["targets"] == [], "switched off with their layer"
+    page.evaluate(TOGGLE_JS, "AIS 目標")
+    assert choose(0) == {"own": [], "other": [], "targets": []}
+    assert choose(3) == first
+    return {"own_nm": first["own"][0], "targets": len(first["targets"])}
 
 
 def check_stations(page) -> dict:

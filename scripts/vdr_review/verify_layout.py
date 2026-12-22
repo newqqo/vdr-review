@@ -825,7 +825,12 @@ def verify(browser, html: Path, folder: Path, out: Path):
         page.locator("#toolDock [data-tab=raw]").click()
         assert page.locator("#edcompose").input_value() == "Keep this draft"
         assert page.locator("#edwaves").is_visible()
+        # #178: the vectors and the trail on the map are restored with the layout.
+        drawn = lambda: page.evaluate("['vector','ghost'].map(n=>document.querySelector(`input[name=${n}]:checked`).value).concat(localStorage.getItem('vdrreview:vector'))")
+        page.evaluate("for (const [n,v] of [['vector',12],['ghost',0]]) document.querySelector(`input[name=${n}][value='${v}']`).click()")
+        assert drawn() == ["12", "0", "12"], drawn()
         page.locator("#resetLayout").click()
+        assert drawn() == ["3", "20", None], drawn()
         assert page.locator("#edcompose").input_value() == "Keep this draft"
         assert page.locator("#edcompose").bounding_box()["height"] == box["height"]
         assert page.evaluate("document.activeElement===document.querySelector('#edcompose')")

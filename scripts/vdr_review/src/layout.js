@@ -456,7 +456,7 @@ const VDRLayout = (() => {
       const { name, mine, trees: { [state.name]: changed, ...trees } } = state;
       if (changed) remember(); else before = null;
       state = { ...usual(), name, mine, trees };
-      for (const id of ['edcompact', 'editmode']) {
+      for (const id of ['edcompact', 'editmode', 'mapDraw']) {
         if ($(id).resetDefault) $(id).resetDefault();
         else if ($(id).checked) { $(id).checked = false; $(id).onchange(); }
       }
