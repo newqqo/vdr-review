@@ -1,5 +1,5 @@
 // @ts-check
-// 操船圖示：相對風與橫移（船形俯視圖）、舵角條、車鐘階梯。和操船面板的文字列是同一筆資料，不另外計算。
+// 操船圖示：相對風與橫移（船形俯視圖）、舵角條、俥鐘階梯。和操船面板的文字列是同一筆資料，不另外計算。
 // Pictures of the conning values: relative wind and sideways speed on a ship seen from above, rudder bars and telegraph
 // ladders. They show the same reports as the text rows. Only what the recording contains is drawn, every source on its own.
 (function (/** @type {any} */ root) {
@@ -115,7 +115,7 @@
         + esc(end(1)) + '</text></svg>');
     }
 
-    // ---- 車鐘階梯：每個來源、每部主機各一座；填滿的一格是回應，右側三角是指令 ----
+    // ---- 俥鐘階梯：每個來源、每部主機各一座；填滿的一格是回應，右側三角是指令 ----
     const telegraphs = [...grouped(values.telegraph, x => x.port + '|' + x.engine)].map(([id, rows]) => ({ id, port: rows[0].port, engine: rows[0].engine,
       orders: rows.filter(x => x.order === 'O'), answers: rows.filter(x => x.order === 'A'), lever: rows.some(x => STEPS.includes(x.lever)) }))
       .filter(x => x.lever).sort((a, b) => byName(a.port, b.port) || a.engine - b.engine);

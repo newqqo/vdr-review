@@ -1,5 +1,5 @@
 // @ts-check
-// 操船曲線：舵角與舵令、車鐘、轉速、螺距、轉向率、水深，畫在速度與艏向圖（view_plot.js）下方，共用時間軸。
+// 操船曲線：舵角與舵令、俥鐘、轉速、螺距、轉向率、水深，畫在速度與艏向圖（view_plot.js）下方，共用時間軸。
 // Conning curves under the speed and heading plot: rudder and order, engine telegraph, shaft speed, pitch, rate of turn, depth.
 // Only values the instruments sent; a line stops where reports stop, so a gap never looks like a steady value.
 (function (/** @type {any} */ root) {

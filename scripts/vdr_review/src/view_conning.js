@@ -1,5 +1,5 @@
 // @ts-check
-// 操船資料：舵角、操舵模式、車鐘、推進器、轉速、轉向率、風、水深，依 IEC 61162-1 解讀各儀器送給 VDR 的句子。
+// 操船資料：舵角、操舵模式、俥鐘、側推器、轉速、轉向率、風、水深，依 IEC 61162-1 解讀各儀器送給 VDR 的句子。
 // Conning values as the instruments sent them to the VDR (IEC 61162-1); nothing here is computed by the tool, except
 // raw inputs converted with the scale in the recording itself: the rudder order of a .vee display layout, and the
 // rudder, order and speed inputs of FURUNO and HLD-B (inputs.js), used where the recording has no RSA, ROR or RPM.
@@ -12,7 +12,7 @@ const VDRConningView = (() => {
 function create(deps) {
   const { $, tr, esc, html, sourceLabel, S, queryMs, tNow } = deps;
   const { lastT, signed } = VDRViewUtil;
-  // ---- 操船資料（舵、車鐘、推進器、轉向率、風、水深）：各儀器送給 VDR 的數值，依 IEC 61162-1 解讀，不是本工具計算 ----
+  // ---- 操船資料（舵、俥鐘、側推器、轉向率、風、水深）：各儀器送給 VDR 的數值，依 IEC 61162-1 解讀，不是本工具計算 ----
   // 顯示播放位置當下或之前最近的一筆；超過一段時間沒有新資料就註明幾秒前。
   const CV = S.conning?.values || {}, CODES = {
     lever: ['00', '01', '02', '03', '04', '05', '11', '12', '13', '14', '15'], sub: ['20', '30', '40'], loc: ['B', 'P', 'S', 'C', 'E', 'W'],
@@ -65,7 +65,7 @@ function create(deps) {
     conningRow('pump' + id, () => tr('conn.row.pump', { id: reports[0].id }), (ms) => { const x = latest(reports, ms); return x && [x, pumpText(x)]; });
   }
   const lever = (x) => x ? at([coded('lever', x.lever), coded('sub', x.sub)].filter(Boolean).join(tr('conn.sep')) || '—', coded('loc', x.loc)) : '—';
-  // 車鐘：每個來源、每部主機各一列。雙軸船常是兩個來源各自報「主機 0」，不能合在一起。
+  // 俥鐘：每個來源、每部主機各一列。雙軸船常是兩個來源各自報「主機 0」，不能合在一起。
   const telegraphKey = x => x.port + '|' + x.engine;
   const telegrams = byInstrument(CV.telegraph, telegraphKey);
   const telegraphs = [...telegrams.values()].map(rows => rows[0])
@@ -132,7 +132,7 @@ function create(deps) {
     const xs = [...depthIndex.values()].map(l => latest(l, ms)).filter(Boolean);
     if (!xs.length) return null;
     return [xs.reduce((a, b) => (a.t > b.t ? a : b)), xs.map((x) => agedValue(tr('conn.depth.' + x.ref, { value: x.m.toFixed(1) }), x, ms)).join(' · '), Infinity]; });
-  // 速度計（VBW）、航程計（VLW）與各儀器自己報的艏向：每個來源、每種基準各一列，不取代地圖上的船位、艏向或速度。
+  // 計程儀（VBW）、航程（VLW）與各儀器自己報的艏向：每個來源、每種基準各一列，不取代地圖上的船位、艏向或速度。
   function detailRows(key, reports, group, label, format) {
     for (const [id, rows] of byInstrument(reports, group)) {
       const first = rows[0], text = format(rows);
