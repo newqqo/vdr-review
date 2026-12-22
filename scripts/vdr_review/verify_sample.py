@@ -88,6 +88,7 @@ def verify(browser, html: Path, folder: Path) -> dict:
         result["search"] = check_event_search(page)
         result["night"] = check_night(page)
         result["layouts"] = check_layouts(page)
+        result["second_window"] = check_second_window(page, t0)
         assert page.locator("#radarDetails").evaluate("e=>e.open"), "the screens start open (#48)"
         page.locator("#radarTabs [data-k='all']").click()
         seek(page, t0 + 2_000)
@@ -412,6 +413,100 @@ def check_layouts(page) -> dict:
     finally:
         page.set_viewport_size(before)
     return found
+
+
+SECOND_JS = """() => Object.fromEntries([...document.querySelectorAll('.second > *')]
+  .map(e => { const r = e.getBoundingClientRect(); return [e.id, [r.left, r.top, r.right, r.bottom].map(Math.round)]; }))"""
+
+
+def check_second_window(page, t0: int) -> dict:
+    """#185: one button moves the map, the screens and conning to a real second window. They follow playback, keys and
+    the language there, the map can be dragged, and closing the window brings them back where they were."""
+    trouble = []
+    seek(page, t0 + 60_000)
+    page.locator("#edcompose").fill("typed before")
+    before = page.evaluate(AREAS_JS)
+
+    def press():
+        page.locator("#layoutMenu > summary").click()
+        page.locator("#layoutSecond").click()
+
+    def back_in_place(now):
+        return list(now) == list(before) and all(abs(a - b) <= 3 for k in now for a, b in zip(now[k], before[k]))
+
+    with page.expect_popup() as opened:
+        press()
+    second = opened.value
+    second.on("pageerror", lambda error: trouble.append(str(error)))
+    second.wait_for_function("document.querySelectorAll('.second > *').length === 3")
+    second.set_viewport_size({"width": 1400, "height": 900})
+    assert second.evaluate("document.compatMode") == "CSS1Compat"
+    second.wait_for_function("Math.abs(document.getElementById('map').clientWidth - 684) < 4")
+    page.wait_for_function("() => __vdrReview.map.getSize().x > 670")
+    boxes = second.evaluate(SECOND_JS)
+    assert list(boxes) == ["mapPanel", "radarDetails", "conningDetails"], boxes
+    for i, (left, top, right, bottom) in enumerate(boxes.values()):
+        assert left >= 0 and top >= 0 and right <= 1400 and bottom <= 900 and right - left > 600 and bottom - top > 400, boxes
+        for other in list(boxes.values())[i + 1:]:
+            assert right <= other[0] or bottom <= other[1] or other[2] <= left, boxes
+    left = page.evaluate(AREAS_JS)
+    assert set(left) == {"toolDock", "edpanel"}, left
+    # The same playback position and values, and the keys, also from there.
+    assert "15" in second.locator("#conningDetails").inner_text()
+    at = page.evaluate("__vdrReview.player.currentTime")
+    second.locator("#conningDetails > summary").press("Alt+ArrowLeft")
+    page.wait_for_function("at => Math.abs(__vdrReview.player.currentTime - (at - 3)) < 0.1", arg=at)
+    # The map follows the mouse.
+    second.locator("#follow").uncheck()
+    spot, here = second.locator("#map").bounding_box(), "() => { const p = __vdrReview.map.latLngToContainerPoint(window.dragFrom); return [p.x, p.y]; }"
+    page.evaluate("() => { window.dragFrom = __vdrReview.map.getCenter(); }")
+    start, (x, y) = page.evaluate(here), (spot["x"] + spot["width"] / 2, spot["y"] + spot["height"] * 0.75)
+    second.mouse.move(x, y)
+    second.mouse.down()
+    second.mouse.move(x + 40, y + 20, steps=4)
+    second.mouse.move(x + 80, y + 40, steps=4)
+    second.wait_for_timeout(200)                               # no throw at the end
+    second.mouse.up()
+    page.wait_for_function("([x, y]) => { const p = __vdrReview.map.latLngToContainerPoint(window.dragFrom); return Math.abs(p.x - x - 80) < 4 && Math.abs(p.y - y - 40) < 4; }", arg=start)
+    second.locator("#follow").check()
+    # An enlarged picture opens in the window it was pressed in.
+    second.locator("#radarDetails img:visible").first.click()
+    second.locator("#radarDialog").wait_for()
+    second.keyboard.press("Escape")
+    assert second.locator("#radarDialog:not([open])").count() == 1 and page.locator("#radarDialog").count() == 0
+    for locale, title in (("en", "Conning"), ("zh-TW", "操船")):
+        page.locator("#uiLanguage").select_option(locale)
+        assert second.locator("#conningDetails > summary [data-i18n]").first.inner_text() == title
+        assert second.evaluate("document.documentElement.lang") == page.evaluate("document.documentElement.lang")
+    # One panel back by its own button, the others with the window.
+    second.locator("#conningDetails .second-back").click()
+    assert page.locator("#workbench > #conningDetails").count() == 1 and set(second.evaluate(SECOND_JS)) == {"mapPanel", "radarDetails"}
+    with second.expect_event("close"):
+        page.evaluate("() => { document.getElementById('edcompose').focus(); }")
+        second.evaluate("() => { setTimeout(() => window.close(), 0); }")
+    page.wait_for_function("document.querySelectorAll('#workbench > :is(#mapPanel,#radarDetails)').length === 2")
+    seek(page, t0 + 60_000)
+    after = page.evaluate(AREAS_JS)
+    assert back_in_place(after), (before, after)
+    assert page.locator("#layoutSecond").get_attribute("aria-pressed") == "false" and page.locator(".second-back").count() == 0
+    assert page.evaluate("document.activeElement.id") == "edcompose" and page.locator("#edcompose").input_value() == "typed before"
+    # It opens again with what was there last, and the same button closes it.
+    with page.expect_popup() as opened:
+        press()
+    again = opened.value
+    again.wait_for_function("document.querySelectorAll('.second > *').length === 2")
+    with again.expect_event("close"):
+        press()
+    assert back_in_place(page.evaluate(AREAS_JS))
+    # A window the browser does not allow leaves everything in place and says what to do.
+    page.evaluate("() => { window.realOpen = window.open; window.open = () => null; }")
+    press()
+    assert page.locator("[data-i18n='layout.popupBlocked']").is_visible() and back_in_place(page.evaluate(AREAS_JS))
+    page.evaluate("() => { window.open = window.realOpen; }")
+    page.locator("#edcompose").fill("")
+    page.locator("#resetLayout").click()
+    assert not trouble, trouble
+    return {"second": boxes, "main": left}
 
 
 def check_coverage(page) -> list:
