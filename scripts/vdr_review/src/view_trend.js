@@ -192,6 +192,21 @@
   }
 
   /**
+   * Speed over ground and through the water from the merged navigation data: drawn above the lanes (view_plot.js), and values to look for.
+   * @param {any[]} series nav.series @param {number} from UTC ms @param {number} to @param {Names['tr']} tr
+   * @returns {Lane[]}
+   */
+  function speeds(series, from, to, tr) {
+    return ['sog', 'stw'].flatMap(key => {
+      const points = within(series.filter(o => o[key] != null).map(o => ({ t: o.utc * 1000, v: o[key] })), from, to).map(x => /** @type {Point} */ ([x.t, x.v]));
+      if (!points.length) return [];
+      const title = () => tr('conn.of', { label: tr('plot.key.' + key), which: 'kn' });
+      return [{ key, title, min: 0, max: roundUp(points.reduce((m, p) => Math.max(m, p[1]), 0)), sided: false, signed: false, levels: false, tick: String,
+        text: (/** @type {number} */ v) => v.toFixed(1) + ' kn', series: [{ label: title, points, order: false, step: false, limit: freshFor(points), hold: false }] }];
+    });
+  }
+
+  /**
    * Transcript lines with text, in time order, on the corrected clock.
    * @param {Record<string, any[]> | null | undefined} state the editor's lines per channel, in seconds from `start`
    * @param {number} start UTC ms of the start of the audio, clock correction included
@@ -374,7 +389,7 @@
   /** CSS pixels the lanes add under the plot, with the transcript strip where there are lines. @param {Lane[]} list @param {Cue[]} lines */
   const heightOf = (list, lines) => list.length ? (lines.length ? STRIP : 0) + list.length * LANE + FOOT : 0;
 
-  const api = { LANE, FOOT, STRIP, lanes, cues, valueAt, readout, trace, steps, paint, paintCues, heightOf, roundUp };
+  const api = { LANE, FOOT, STRIP, lanes, speeds, cues, valueAt, readout, trace, steps, paint, paintCues, heightOf, roundUp };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.VDRTrend = api;
 })(typeof self !== 'undefined' ? self : this);

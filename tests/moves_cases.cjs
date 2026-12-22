@@ -87,6 +87,21 @@ const cases = {
     const sea = [...every(rsa, [3600, 9000, 0]), ...every(rsa, [9000, 9030, 25], [9030, 9060, -25], [9060, 9090, 0])];
     return M.busy(lanes([...port, ...sea], 0, 9100), 0, 9100e3).map(p => [p.from / 1000, p.rudder]);
   },
+  // A condition of the person's own: a value that wavers around the number is one place, and the peak is on the side asked for.
+  own() {
+    const depth = every((s, v) => rec(s, 'd3', `SDDPT,${v.toFixed(1)},2.0,`), [0, 60, 30], [60, 80, 14], [80, 90, 16], [90, 120, 12], [120, 200, 40], [300, 320, 9]);
+    const helm = every(rsa, [0, 40, 5], [40, 60, 22], [60, 80, 0], [80, 100, -25], [100, 120, 0]);
+    const twin = [...every((s, v) => rpm(s, v, 1), [0, 100, 90], [100, 140, 40], [140, 200, 90]), ...every((s, v) => rpm(s, v, 2), [0, 100, 90], [100, 140, 45], [140, 300, 90], [300, 330, 20])];
+    const order = every((s, v) => rec(s, 'd4', `AGROR,${v.toFixed(1)},A,,V,B`), [0, 120, 30]);
+    const of = (records, key, side, number, from = 0) => { const all = lanes(records, from, 400), lane = all.find(l => l.key === key);
+      return M.meeting(lane, side, number, from * 1000, 400e3).map(h => [h.t / 1000, h.to / 1000, lane.text(h.peak), h.already, h.who.map(w => w())]); };
+    const nav = Array.from({ length: 120 }, (_, i) => ({ utc: i, sog: i < 60 ? 8 : 12.5, stw: null, hdg: 90 })), speed = T.speeds(nav, 30e3, 100e3, names.tr);
+    return { shallow: of(depth, 'depth', 'under', 15), deep: of(depth, 'depth', 'over', 30), late: of(depth, 'depth', 'under', 15, 100),
+      stbd: of([...helm, ...order], 'rudder', 'stbd', 20), port: of(helm, 'rudder', 'port', 20), either: of(helm, 'rudder', 'either', 20).map(x => x.slice(0, 3)), none: of(helm, 'rudder', 'either', 30),
+      ordersOnly: of(order, 'rudder', 'stbd', 20), engines: of(twin, 'rpmS', 'under', 50), sides: Object.fromEntries(lanes([...depth, ...helm], 0, 400).map(l => [l.key, M.sidesOf(l)])),
+      usual: Object.fromEntries([...lanes([...depth, ...helm, ...twin], 0, 400), ...speed].map(l => [l.key, M.usual(l)])), slow: M.usual(T.speeds([{ utc: 1, stw: 3.4 }], 0, 9e3, names.tr)[0]),
+      speeds: speed.map(l => [l.key, l.title(), l.series[0].points.length, l.max]), fast: M.meeting(speed[0], 'over', 12, 30e3, 100e3).map(h => [h.t / 1000, h.to / 1000, h.peak]) };
+  },
   covered() {
     return [M.covered([[0, 10], [5, 20], [30, 40]], 0, 100), M.covered([[0, 10], [2, 4]], 5, 8), M.covered([], 0, 5)];
   },

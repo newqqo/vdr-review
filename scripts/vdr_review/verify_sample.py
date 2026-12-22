@@ -357,6 +357,22 @@ def check_find(page, t0: int) -> list:
     assert "指令，2 秒後回應" in page.locator("#moveList li").inner_text() and not page.locator("#movesMissing").is_visible()
     page.locator("#moveList .etime").click()
     page.wait_for_function("document.querySelector('#clock').innerText.startsWith('16:00:45') && document.querySelector('#moveList li.cur')")
+    # A condition of one's own (#179): the value, a number and the side; remembered for the next recording.
+    page.locator("#movePick").select_option("own")
+    values = page.locator("#ownValue option").all_text_contents()
+    assert values[0] == "SOG 對地航速（kn）" and "舵角（°）" in values and not any("俥鐘" in v for v in values), values
+    assert page.locator("#moveList li").count(), "the first look finds something"
+    page.locator("#ownValue").select_option("rudder")
+    assert page.locator("#ownSide option").all_text_contents() == ["以上（右）", "以上（左）", "以上（左右）"]
+    page.locator("#ownLimit").fill("5")
+    page.locator("#ownSide").select_option("either")
+    places = page.locator("#moveList li").all_inner_texts()
+    assert places and all("最大" in p and "持續" in p for p in places) and page.locator("#moveStatus").inner_text() == f"{len(places)} 處", places
+    page.locator("#ownLimit").fill("80")
+    assert page.locator("#moveList").is_hidden() and page.locator("#moveStatus").inner_text() == "這段時間沒有"
+    assert json.loads(page.evaluate("localStorage.getItem('vdrreview:find')")) == {"value": "rudder", "at": {"rudder": ["either", 80]}}
+    page.locator("#movePick").select_option("step3")
+    assert page.locator("#moveOwn").is_hidden()
     seek(page, t0 + 20_000)
     page.locator("#conningDetails").evaluate("n => { n.open = false; }")
     return options

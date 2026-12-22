@@ -1,7 +1,7 @@
 // @ts-check
-// 找操船動作：倒俥令與各檔位、推進指令（或推定的指令轉速）的倒俥與停俥、大舵角、主機倒轉，以及操作與聲音都密集的時段。用曲線（view_trend.js）同一份資料，只供跳到時間點。
-// Finds conning moves: telegraph steps, astern and stop among propulsion orders (or an engine speed inferred to be the order), large rudder angles, an engine running astern, and periods with many orders and
-// much sound. It reads the same lanes as the curves and only takes the user to a time; nothing here is exported.
+// 找操船動作：倒俥令與各檔位、推進指令（或推定的指令轉速）的倒俥與停俥、大舵角、主機倒轉，操作與聲音都密集的時段，以及自己訂的數值條件。用曲線（view_trend.js）同一份資料，只供跳到時間點。
+// Finds conning moves: telegraph steps, astern and stop among propulsion orders (or an engine speed inferred to be the order), large rudder angles, an engine running astern, periods with many orders and
+// much sound, and values that meet a condition of the person's own. It reads the same lanes as the curves and only takes the user to a time; nothing here is exported.
 (function (/** @type {any} */ root) {
   'use strict';
   const TREND = typeof module !== 'undefined' && module.exports ? require('./view_trend.js') : root.VDRTrend;
@@ -15,6 +15,8 @@
   const PERIOD = 300000, LEAD = 30000, LEAST = 3, MOST = 10, NEAR = 1800000, FROM_ONE = 2;
   /** A rudder movement counts from 10 degrees; after 8 s within 3 degrees the next one starts from there. */
   const HELM = 10, STEADY = 3, REST = 8000;
+  /** Where the browser keeps the person's own condition. */
+  const OWN = 'vdrreview:find';
   /** Telegraph steps by level, with the words used on board. */
   const STEP = /** @type {Record<string, [string, string]>} */ ({ '-5': ['15', 'Crash astern'], '-4': ['14', 'Full astern'], '-3': ['13', 'Half astern'], '-2': ['12', 'Slow astern'],
     '-1': ['11', 'Dead slow astern'], '0': ['00', 'Stop'], '1': ['01', 'Dead slow ahead'], '2': ['02', 'Slow ahead'], '3': ['03', 'Half ahead'], '4': ['04', 'Full ahead'],
@@ -23,7 +25,7 @@
   /**
    * @typedef {[number, number]} Point UTC ms and value
    * @typedef {{ label: () => string, points: Point[], order: boolean, limit: number, hold: boolean, demand?: boolean }} Series
-   * @typedef {{ key: string, title: () => string, text: (value: number) => string, series: Series[], signed?: boolean }} Lane
+   * @typedef {{ key: string, title: () => string, text: (value: number) => string, series: Series[], sided?: boolean, signed?: boolean, levels?: boolean }} Lane
    * @typedef {{ from: number, to: number, peak: number, already: boolean }} Run
    * @typedef {{ t: number, to: number, peak: number, already: boolean, order: number | null, answer: number | null, alone: boolean,
    *   text: (value: number) => string, who: (() => string)[] }} Hit
@@ -33,18 +35,18 @@
 
   /**
    * Stretches where a value counts, from the first report that enters to the first that no longer stays.
-   * A lever holds until it is moved; any other value ends where reports stop.
-   * @param {Series} series @param {(v: number) => boolean} enter @param {(v: number) => boolean} stay @param {number} from @param {number} to
+   * A lever holds until it is moved; any other value ends where reports stop. The peak is the value that scores highest.
+   * @param {Series} series @param {(v: number) => boolean} enter @param {(v: number) => boolean} stay @param {number} from @param {number} to @param {(v: number) => number} [score]
    * @returns {Run[]}
    */
-  function runs(series, enter, stay, from, to) {
+  function runs(series, enter, stay, from, to, score = Math.abs) {
     const out = /** @type {Run[]} */ ([]);
     let run = /** @type {Run | null} */ (null), before = -Infinity;
     for (const [t, v] of series.points) {
       if (run && !series.hold && t - before > series.limit) run = null;
       if (run && !stay(v)) { run.to = t; run = null; }
       if (!run && enter(v)) out.push(run = { from: t, to: t, peak: v, already: false });
-      if (run) { run.to = t; if (Math.abs(v) > Math.abs(run.peak)) run.peak = v; }
+      if (run) { run.to = t; if (score(v) > score(run.peak)) run.peak = v; }
       before = t;
     }
     if (run && series.hold) run.to = to;
@@ -67,14 +69,14 @@
     return out;
   }
 
-  /** The same move of several engines, rudders or inputs is one place; it names them only when some did not move. @param {Hit[][]} lists @returns {Hit[]} */
-  function together(lists) {
+  /** The same move of several engines, rudders or inputs is one place; it names them only when some did not move. @param {Hit[][]} lists @param {(v: number) => number} [score] @returns {Hit[]} */
+  function together(lists, score = Math.abs) {
     const out = /** @type {Hit[]} */ ([]);
     for (const hit of lists.flat().sort((a, b) => a.t - b.t)) {
       const same = out.find(h => hit.t - h.t <= TOGETHER && !h.who.includes(hit.who[0]));
       if (!same) { out.push({ ...hit, who: [...hit.who] }); continue; }
       same.who.push(hit.who[0]); same.to = Math.max(same.to, hit.to); same.already ||= hit.already;
-      if (Math.abs(hit.peak) > Math.abs(same.peak)) { same.peak = hit.peak; same.text = hit.text; }
+      if (score(hit.peak) > score(same.peak)) { same.peak = hit.peak; same.text = hit.text; }
     }
     for (const h of out) if (h.who.length === lists.length) h.who = [];
     return out;
@@ -129,6 +131,45 @@
     const said = lanes.flatMap(lane => lane.series.filter(s => s.demand).map(series => ({ lane, series, inferred: false })));
     if (said.length || lanes.some(l => l.key.startsWith('telegraph'))) return said;
     return lanes.filter(l => l.key === 'rpmX').flatMap(lane => lane.series.filter(s => s.order).map(series => ({ lane, series, inferred: true })));
+  }
+
+  /** What a value can be asked for: to one side of zero or both for an angle or a rate of turn, over or under for the rest. @param {Lane} lane */
+  const sidesOf = lane => lane.sided ? ['stbd', 'port', 'either'] : lane.signed ? ['plus', 'minus', 'both'] : ['over', 'under'];
+  /** How far a value goes the way that was asked for. @type {Record<string, (v: number) => number>} */
+  const SCORE = { over: v => v, under: v => -v, stbd: v => v, port: v => -v, plus: v => v, minus: v => -v };
+
+  /**
+   * A condition to start from, near the highest value recorded (the lowest depth), so that the first look finds something.
+   * An angle or a rate of turn starts at 20 to either side. @param {Lane} lane @returns {[string, number]}
+   */
+  function usual(lane) {
+    const sides = sidesOf(lane), depth = lane.key === 'depth';
+    if (lane.key === 'rudder' || lane.key === 'rot') return [sides[2], 20];
+    let most = depth ? Infinity : 0;
+    for (const s of lane.series) if (!s.order || lane.series.every(x => x.order)) for (const [, v] of s.points) most = depth ? Math.min(most, v) : Math.max(most, sides.length === 3 ? Math.abs(v) : v);
+    const near = most * (depth ? 1.1 : .9), unit = most < 5 ? 10 : 1;
+    return [sides.length === 3 ? sides[2] : depth ? 'under' : 'over', depth ? Math.ceil(near * unit) / unit : Math.floor(near * unit) / unit];
+  }
+
+  /**
+   * Where a value meets a condition. A value that wavers around the number is one place until it stays away for 30 s.
+   * The actual values count; an order only where nothing else was recorded. Either side means two searches: a swing from one to the other is two places.
+   * @param {Lane} lane @param {string} side @param {number} limit @param {number} from @param {number} to @returns {Hit[]}
+   */
+  function meeting(lane, side, limit, from, to) {
+    if (side === 'either' || side === 'both') return (side === 'either' ? ['stbd', 'port'] : ['plus', 'minus']).flatMap(s => meeting(lane, s, limit, from, to)).sort((a, b) => a.t - b.t);
+    const score = SCORE[side], least = side === 'under' ? -limit : limit, test = (/** @type {number} */ v) => score(v) >= least;
+    const actual = lane.series.filter(s => !s.order), lists = (actual.length ? actual : lane.series).map(s => {
+      const hits = /** @type {Hit[]} */ ([]);
+      for (const r of runs(s, test, test, from, to, score)) {
+        const last = hits[hits.length - 1];
+        if (!last || r.from - last.to > TOGETHER) { hits.push({ t: r.from, to: r.to, peak: r.peak, already: r.already, order: null, answer: null, alone: false, text: lane.text, who: [s.label] }); continue; }
+        last.to = r.to;
+        if (score(r.peak) > score(last.peak)) last.peak = r.peak;
+      }
+      return hits;
+    });
+    return together(lists, score);
   }
 
   /** When the rudder, or an order to the engine, started each movement of 10 degrees, rpm or % or more, UTC ms. @param {Point[]} points @returns {number[]} */
@@ -196,15 +237,25 @@
 
   /**
    * The "Find" menu above the conning panel; tick(t) marks the place at the playhead.
-   * @param {VDRViewContext & { conningRows: any[], lever: (code: string) => string, timeLink: (ms: number, label: string) => string,
+   * @param {VDRViewContext & { nav: any, conningRows: any[], lever: (code: string) => string, timeLink: (ms: number, label: string) => string,
    *   activity: (ch: string) => [number, number][], analyse: (channels: string[], start: number, end: number, signal: AbortSignal) => Promise<any> }} deps
    */
   function create(deps) {
-    const { $, tr, esc, html, fmtClock, fmtDT, S, CHS, T0, DUR, tz, ofs, tNow, queryMs, seekReport, reviewStart, reviewEnd, editor, sourceLabel, conningRows, lever, timeLink, activity, analyse } = deps;
-    const panel = $('conningDetails'), pick = $('movePick'), list = $('moveList');
+    const { $, tr, esc, html, fmtClock, fmtDT, S, CHS, T0, DUR, tz, ofs, tNow, queryMs, seekReport, reviewStart, reviewEnd, editor, sourceLabel, nav, conningRows, lever, timeLink, activity, analyse } = deps;
+    const panel = $('conningDetails'), pick = $('movePick'), list = $('moveList'), own = $('moveOwn'), value = $('ownValue'), limit = $('ownLimit'), side = $('ownSide');
     const names = { tr, sourceLabel, lever, rowLabel: (/** @type {string} */ key) => conningRows.find(r => r.key === key)?.label() ?? key };
     let found = /** @type {Choice[]} */ ([]), periods = /** @type {Period[]} */ ([]), order = /** @type {Period[]} */ ([]), builtFor = '', chosen = '', current = -1, counted = 'moves.count';
     let scan = /** @type {AbortController | null} */ (null), done = 0;
+    // The person's own condition: the value looked at last, and the number and side last used for each value.
+    let values = /** @type {Lane[]} */ ([]), wanted = /** @type {{ value: string, at: Record<string, [string, number]> }} */ ({ value: '', at: {} });
+    try { const kept = JSON.parse(localStorage.getItem(OWN) || ''); if (kept && typeof kept.value === 'string' && typeof kept.at === 'object') wanted = { value: kept.value, at: { ...kept.at } }; } catch (e) { /* none yet */ }
+    const lane = () => values.find(l => l.key === wanted.value) || values[0];
+    /** The condition for one value: as last set by the person, or one to start from. @param {Lane} l @returns {[string, number]} */
+    const condition = l => {
+      const [kept, number] = wanted.at[l.key] || [];
+      return kept && sidesOf(l).includes(kept) && Number.isFinite(number) ? [kept, /** @type {number} */ (number)] : usual(l);
+    };
+    const keep = () => { try { localStorage.setItem(OWN, JSON.stringify(wanted)); } catch (e) { /* private window */ } };
     const step = (/** @type {number} */ level) => { const [code, english] = STEP[level], name = lever(code); return name === english ? name : name + ' ' + english.toUpperCase(); };
     const label = (/** @type {string} */ key) => key.startsWith('step') ? step(+key.slice(4)) : tr('moves.' + key);
     const lasting = (/** @type {number} */ ms) => { const s = Math.round(ms / 1000); return s < 60 ? tr('moves.seconds', { seconds: s }) : tr('moves.minutes', { minutes: Math.floor(s / 60), seconds: s % 60 }); };
@@ -216,15 +267,16 @@
       builtFor = from + '|' + tz(); stop();
       const lanes = V ? TREND.lanes({ rudder: V.rudder, order: V.order, telegraph: V.telegraph, rpm: V.rpm, prc: V.prc }, from, to, names) : [];
       found = choices(lanes, from, to); periods = busy(lanes, from, to); order = periods;
+      values = [...TREND.speeds(nav.series, from, to, tr), ...lanes.filter(l => !l.levels)];
       const orders = ordered(lanes);
       counted = !orders.length || found.some(c => c.group === 'telegraph') ? 'moves.count' : orders[0].inferred ? 'moves.countInferred' : 'moves.countDemand';
       // What was not recorded is said once, so that a missing picture or choice is not taken for a fault.
       const missing = [['rudder', 'rudder'], ['telegraph', 'telegraph'], ['rpm', 'rpmE']].filter(([kind]) => !V?.[kind]?.length).map(([, row]) => 'conn.row.' + row);
-      $('moves').hidden = !found.length && !missing.length;
-      $('movesBar').hidden = !found.length;
+      $('moves').hidden = !found.length && !values.length && !missing.length;
+      $('movesBar').hidden = !found.length && !values.length;
       html('movesMissing', () => missing.length ? esc(tr('moves.missing', { names: missing.map(k => tr(k)).join(tr('conn.sep')) })) : '');
-      if (chosen !== 'busy' && !found.some(c => c.key === chosen)) chosen = '';
-      html('movePick', options); show();
+      if (chosen === 'own' ? !values.length : chosen === 'busy' ? !found.length : !found.some(c => c.key === chosen)) chosen = '';
+      html('movePick', options); ask(); show();
       if (chosen === 'busy') listen();
     }
     function options() {
@@ -232,17 +284,35 @@
       return '<option value="">' + esc(tr('moves.pick')) + '</option>' + (['telegraph', 'demand', 'rudder', 'engine']).map(g => {
         const own = found.filter(c => c.group === g);
         return own.length ? '<optgroup label="' + esc(tr(g === 'engine' ? 'moves.engine' : 'conn.row.' + (g === 'demand' ? 'prc' : g))) + '">' + own.map(c => option(c.key, c.hits.length)).join('') + '</optgroup>' : '';
-      }).join('') + '<optgroup label="' + esc(tr('moves.periods')) + '">' + option('busy', periods.length) + '</optgroup>';
+      }).join('') + (found.length ? '<optgroup label="' + esc(tr('moves.periods')) + '">' + option('busy', periods.length) + '</optgroup>' : '')
+        + (values.length ? '<option value="own"' + (chosen === 'own' ? ' selected' : '') + '>' + esc(tr('moves.own')) + '</option>' : '');
+    }
+    /** The three fields of the own condition: the value, the number, and the side. */
+    function ask() {
+      own.hidden = chosen !== 'own';
+      if (own.hidden) return;
+      const l = lane(), [which, number] = condition(l);
+      html('ownValue', () => values.map(x => '<option value="' + esc(x.key) + '"' + (x === lane() ? ' selected' : '') + '>'
+        + esc(x.key === 'rudder' ? tr('conn.of', { label: x.title(), which: '°' }) : x.title()) + '</option>').join(''));
+      html('ownSide', () => sidesOf(lane()).map(s => '<option value="' + s + '"' + (s === condition(lane())[0] ? ' selected' : '') + '>' + esc(tr('moves.side.' + s)) + '</option>').join(''));
+      limit.value = String(number); side.value = which;
+    }
+    /** Takes over the fields, keeps them for the next recording and looks again. */
+    function changed() {
+      const l = lane(), number = limit.valueAsNumber;
+      if (Number.isFinite(number)) wanted.at[l.key] = [side.value, number];
+      wanted.value = l.key; keep(); show();
     }
     /** The rows shown, as [time, end, words]. @returns {[number, number, string][]} */
     function rows() {
       if (chosen === 'busy') return order.map(p => [p.from, p.to, tr(counted, { telegraph: p.telegraph, rudder: p.rudder }) + tr('conn.sep')
         + (p.sound == null ? tr('moves.soundUnknown') : tr('moves.sound', { time: lasting(p.sound) }))]);
-      const choice = found.find(c => c.key === chosen);
-      return (choice?.hits || []).map(h => [h.t, h.to, [
+      const choice = found.find(c => c.key === chosen), mine = chosen === 'own', [which, number] = mine ? condition(lane()) : ['', 0];
+      const hits = !mine ? choice?.hits || [] : limit.value === '' ? [] : meeting(lane(), which, number, reviewStart(), reviewEnd());
+      return hits.map(h => [h.t, h.to, [
         h.who.map(w => w()).join('＋'),
         h.already ? tr('moves.already') : '',
-        chosen === 'astern' ? step(h.peak) : choice?.group === 'telegraph' || chosen === 'demandStop' ? '' : tr('moves.most', { value: h.text(h.peak) }),
+        chosen === 'astern' ? step(h.peak) : choice?.group === 'telegraph' || chosen === 'demandStop' ? '' : tr(which === 'under' ? 'moves.least' : 'moves.most', { value: h.text(h.peak) }),
         choice?.group !== 'telegraph' || h.already ? '' : h.order != null && h.answer != null
           ? (h.answer - h.order >= 1000 ? tr('moves.answered', { seconds: Math.round((h.answer - h.order) / 1000) }) : tr('moves.both'))
           : tr(h.alone ? 'moves.unanswered' : h.order != null ? 'trend.telegraphOrder' : 'trend.answer'),
@@ -253,7 +323,7 @@
       current = -1;
       html('moveList', () => { shown = rows(); return shown.map(([t, to, words], i) => '<li data-i="' + i + '"' + (i === current ? ' class="cur"' : '') + ' title="' + esc(fmtDT(t)) + '">'
         + timeLink(t, chosen === 'busy' ? at(t) + '–' + at(to) : at(t)) + ' <span>' + esc(words) + '</span></li>').join(''); });
-      html('moveStatus', () => esc(!chosen ? '' : scan ? tr('moves.scanning', { done, count: periods.length }) : shown.length ? '' : tr('moves.none')));
+      html('moveStatus', () => esc(!chosen ? '' : scan ? tr('moves.scanning', { done, count: periods.length }) : chosen === 'own' && limit.value === '' ? '' : !shown.length ? tr('moves.none') : chosen === 'own' ? tr('moves.places', { count: shown.length }) : ''));
       list.hidden = !shown.length;
       $('movePrev').disabled = $('moveNext').disabled = !shown.length;
       tick(tNow());
@@ -307,7 +377,9 @@
       const t = way > 0 ? times.find(x => x > now + 500) : times.reverse().find(x => x < now - 1500);
       if (t != null) seekReport(t);
     };
-    pick.onchange = () => { chosen = pick.value; stop(); if (chosen === 'busy') listen(); else show(); };
+    pick.onchange = () => { chosen = pick.value; stop(); ask(); if (chosen === 'busy') listen(); else show(); };
+    value.onchange = () => { wanted.value = value.value; keep(); ask(); show(); };
+    limit.oninput = side.onchange = changed;
     $('movePrev').onclick = () => go(-1);
     $('moveNext').onclick = () => go(1);
     list.onclick = (/** @type {any} */ e) => { const b = e.target.closest('[data-t]'); if (b) seekReport(+b.dataset.t); };
@@ -316,7 +388,7 @@
     return { tick };
   }
 
-  const api = { create, runs, choices, helmMoves, busy, ranked, covered };
+  const api = { create, runs, choices, meeting, sidesOf, usual, helmMoves, busy, ranked, covered };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.VDRMoves = api;
 })(typeof self !== 'undefined' ? self : this);
