@@ -438,6 +438,34 @@ const cases = {
     return out;
   },
 
+  // Rudder angle and order held in Modbus registers, named and scaled by the rudder gauges of the recording's own display layout.
+  async registers({ P }) {
+    const layouts = {};
+    let cls;
+    for (const [name, path] of Object.entries(P)) {
+      const x = await V.indexEntries([await entry(path)], null, {hash});
+      layouts[name] = (await X.readInventory(x.veeSettings, hash)).steering;
+      if (name === 'registers') cls = x;
+    }
+    const rows = [], layout = layouts.registers;
+    for (const l of cls.logs) rows.push(...(await X.readLog(l, hash)).r);
+    const start = cls.logs[0].start, conning = V.conningSeries(rows, null, null, layout), body = 'ZZRSA,4.0,A,,V';
+    const rsa = {t:start + 100, port:'c17', s:'$' + body + '*' + Buffer.from(body).reduce((x, c) => x ^ c, 0).toString(16).toUpperCase().padStart(2, '0')};
+    global.VDRViewUtil = require(SRC + '/view_util.js');
+    global.VDRGauges = require(SRC + '/view_gauges.js');
+    const i18n = require(SRC + '/i18n_app.js'), tr = (key, values) => i18n.t('appui.' + key, values), nodes = {conningDetails:{}};
+    global.window ||= globalThis;
+    const view = new Function(fs.readFileSync(SRC + '/view_conning.js', 'utf8') + '\nreturn VDRConningView;')()
+      .create({S:{conning}, $:id => nodes[id], tr, esc:String, html(){}, sourceLabel:String, queryMs:t => t, tNow:() => 0});
+    i18n.setLocale('zh-TW');
+    const list = xs => xs.map(o => [o.t - start, o.port, o.tag, +o.stbd.toFixed(2), o.loc]);
+    return { layouts, rudder:list(conning.values.rudder), order:list(conning.values.order),
+      shown:view.rows.filter(r => /^(order|rudder)/.test(r.key)).map(r => [r.label(), view.value(r, start + 2000).text]),
+      withRsa:V.conningSeries([...rows, rsa], null, null, layout).values.rudder.map(o => [o.talker, o.stbd]),
+      without:[V.conningSeries(rows).values.rudder.length, V.conningSeries(rows).values.order.length],
+      uses:V.streamSummary(rows, null, null, layout).filter(o => o.port === 'd200').map(o => [o.uses, o.layout_steering]) };
+  },
+
   // Rudder order and steering gear pumps, from the recording's own display layout to the panel, the events and the stream list.
   async steering({ P }) {
     const read = async paths => {

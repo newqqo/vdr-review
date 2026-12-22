@@ -158,6 +158,8 @@ function create(deps) {
         + (tail && conf?.explorer ? '<p class="note">' + esc(tr('streams.veeExplorer', conf.explorer)) + '</p>' : '')
         + (st.steering?.order && st.nmea.some(o => o.layout_steering && o.port === st.steering.order.port) ? '<p class="note">' + esc(tr('streams.veeOrder', {
             source: sourceLabel(st.steering.order.port), points: st.steering.order.scale.map(([raw, deg]) => raw + ' = ' + deg + '°').join(tr('conn.sep')) })) + '</p>' : '')
+        + (st.steering?.registers || []).map(x => '<p class="note">' + esc(tr(x.kind === 'order' ? 'streams.veeOrder' : 'streams.veeRudder', { source: sourceLabel(x.port) + ' ' + tr('streams.veeRegister', { number: x.register }),
+            points: x.scale.map(([raw, deg]) => raw + ' = ' + deg + '°').join(tr('conn.sep')) })) + '</p>').join('')
         + (S.conning?.values.pump?.length ? '<p class="note">' + esc(tr('streams.veePumps', { list: st.steering.pumps.map(p => p.id).join(tr('conn.sep')) })) + '</p>' : '')
         + (policy ? '<details><summary>' + esc(tr('streams.veePolicy', policy)) + '</summary><ul>'
           + policy.inputs.map(p => '<li>' + esc('Serial.Channel=' + p.input + ' · true=' + p.enabled + ' · false=' + p.disabled)

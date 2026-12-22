@@ -687,7 +687,7 @@ const recs=[
  at(300,'$ERALA,,,,,,,,COMMUNICATION OK'), at(310,'$ERALA,,,,,,,,COMMUNICATION OK'), at(320,'$ERALA,010000,SG,PU,01,010,H,V,PUMP'),
  at(400,'$ERFIR,S,FD,99,,999,,V,A,'), at(410,'$ERFIR,E,010000,FD,01,,005,A,V,SMOKE'), at(420,'$ERWAT,S,BI,,07,,,V,'), at(430,'$ERWAT,S,BI,,07,,H,V,'),
  at(500,'$RAEVE,010000.00,RA0011,OPERATION'), at(40000,'$RAEVE,010040.00,RA0011,OPERATION'), at(101000,'$RAEVE,010141.00,RA0011,OPERATION'),
- at(101500,'$RAEVE,010141.00,RA0012,OPERATION'), at(97000,'$PFEC,GPxfr,1'), at(98000,'$VDALR,010003.00,011,A,V,LOST INPUT*00')];
+ at(101500,'$RAEVE,010141.00,RA0012,OPERATION'), at(97000,'$PFEC,GPxfr,1'), at(110000,'$VREVE,A,ZZZ,V,000,001_TEST_ITEM_-ONE-'), at(110010,'$VREVE,A,ZZZ,V,001,002_TEST_ITEM_-TWO-'), at(98000,'$VDALR,010003.00,011,A,V,LOST INPUT*00')];
 const ev=V.conningSeries(recs.reverse()).events.map(e=>{const o={t:e.t,kind:e.kind};
  for(const k of ['order','loc','lever','mode','cond','ack','state','text','more','count','where','prev','port','talker'])if(e[k]!==undefined)o[k]=e[k];return o;});
 console.log(JSON.stringify(ev));
@@ -707,7 +707,9 @@ console.log(JSON.stringify(ev));
     assert [(e["t"], e["cond"], e["ack"], e["where"], e["text"]) for e in by("fir")] == [(410, "A", "V", "FD 01 005", "SMOKE")]
     assert [(e["t"], e["prev"], e["cond"]) for e in by("wat")] == [(430, {"cond": "", "ack": "V"}, "H")]
     # EVE: repeats within 60 s of the previous one merge into one row with a count; a gap or another code starts a row.
-    assert [(e["t"], e["count"]) for e in by("eve")] == [(500, 2), (101000, 1), (101500, 1)]
+    # One device adds an item number and a name after the text: two items at the same moment are two events.
+    assert [(e["t"], e["count"]) for e in by("eve")] == [(500, 2), (101000, 1), (101500, 1), (110000, 1), (110010, 1)]
+    assert [e["text"] for e in by("eve")][2:] == ["OPERATION", "V 000 001_TEST_ITEM_-ONE-", "V 001 002_TEST_ITEM_-TWO-"]
     assert r == sorted(r, key=lambda e: e["t"]) and all(e["talker"] for e in r)
 
 

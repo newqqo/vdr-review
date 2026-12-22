@@ -1029,7 +1029,8 @@ $('loadbtn').onclick = async () => {
     if (S.inputs) VDRInputs.fill(S.conning.values, S.inputs.analog);
     // 資料流清單：實際收到的句子（只統計），FURUNO 另讀第一個區塊的設定列出各輸入。設定讀不出來只在清單註明，不影響核聽；雜湊不符照樣停止。
     // With ROR sentences in the recording the scaled input is not used, so it is not listed as used either.
-    const used = steering && { ...steering, order: S.conning.values.order[0]?.tag === 'PDANA' ? steering.order : null };
+    const used = steering && { ...steering, order: S.conning.values.order[0]?.tag === 'PDANA' ? steering.order : null,
+      registers: (steering.registers || []).filter(x => S.conning.values[x.kind][0]?.tag === 'PMTMRDRM') };
     S.streams = { nmea: await VDR.streamSummary(recs, pause, checks, used), steering: used, scope: [W0 - guard, W1 + guard], blocks: sources.length, config: null, configError: null,
       aisCoverage: ais.coverage, versions: S.cls.furuno ? [] : VDR.jrcVersionSentences(recs) };
     S.jrcConfig = null;
