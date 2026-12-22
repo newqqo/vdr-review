@@ -430,6 +430,9 @@ def check_second_window(page, t0: int) -> dict:
     the language there, the map can be dragged, and closing the window brings them back where they were."""
     trouble = []
     seek(page, t0 + 60_000)
+    # The ship-state strip keeps the greatest height it has needed until the language changes, which happens again below.
+    for locale in ("en", "zh-TW"):
+        page.locator("#uiLanguage").select_option(locale)
     page.locator("#edcompose").fill("typed before")
     before = page.evaluate(AREAS_JS)
 
