@@ -114,7 +114,7 @@ def test_stale_preview_recomputes_and_requires_second_merge_without_overwriting_
 """)
     assert result["first"]["same"] and result["first"]["count"] == 1 and not result["first"]["hidden"]
     assert "目前內容已更新，請再確認" in result["first"]["summary"]
-    assert [(c["text"], c["st"]) for c in result["cues"]] == [("前段最新修正", 0), ("公司後段", 0)]
+    assert [(c["text"], c["st"]) for c in result["cues"]] == [("前段最新修正", 1), ("公司後段", 0)]
     assert result["hidden"] and result["dirty"]
 
 
@@ -521,7 +521,7 @@ def test_removed_readback_sources_round_trip_and_structural_undo_restores_all_ch
     assert result["copy"] == result["reopened"]
     assert result["copy"]["A1"] == []
     child, grandchild = result["copy"]["C1"]
-    assert child["st"] == 0 and "repOf" not in child
+    assert child["st"] == 1 and "repOf" not in child
     assert child["repetition_review"] == {"previous_id": 1, "reason": "deleted"}
     assert grandchild["repOf"] == 2
     assert result["undone"]["A1"][0]["id"] == 1
@@ -564,7 +564,7 @@ def test_merge_keeps_source_parts_and_relinks_descendants_in_both_directions(act
 """.replace("SELECTED", str(selected)).replace("ACTION", json.dumps(action)))
     assert not result["alerts"] and result["valid"] == 0
     merged, child = result["stored"]
-    assert child["repOf"] == merged["id"] == 1 and child["st"] == 0
+    assert child["repOf"] == merged["id"] == 1 and child["st"] == 1
     assert [part["srt_source"]["file"] for part in merged["srt_parts"]] == ["s1", "s2"]
     assert [part["srt_range"] for part in merged["srt_parts"]] == [[1, 2], [2, 3]]
 

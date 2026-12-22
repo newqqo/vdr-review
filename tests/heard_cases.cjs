@@ -22,8 +22,9 @@ const cases = {
     });
   },
   heard() {
+    const quiet = H.heard({ env: sound(60, [10, 12], [20, 21], [23, 24]), rate: RATE, from: 0, t: 24.5 });
     const env = sound(60, [10, 12], [13, 14], [20, 30]), at = (t, more = {}) => H.heard({ env, rate: RATE, from: 0, t, ...more });
-    return round({
+    return round({ quiet,
       stopped: at(14.5), later: at(19.5), forgotten: at(20.1), jumped: at(14.5, { from: 12.5 }), before: at(9),
       // While it plays, the phrase going on counts to its end; one that has only just begun does not count yet.
       playing: at(25, { playing: true }), paused: at(25), justBegun: at(20.2, { playing: true }), long: at(36, { from: 0 }),

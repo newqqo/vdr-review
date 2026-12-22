@@ -710,7 +710,7 @@ const g={clearRect(){paints++;frame=[]},setTransform(...args){},fillText(...a){f
 const node={clientWidth:830,clientHeight:24,addEventListener(k,f){events[k]=f},getContext(){return g}};
 const $=()=>node,T0=0,DUR=4000,fmtClock=t=>String(t+TZ),S={digitalMarks:[1010],eventMarks:[2020]};
 const VDRHeard=require(HEARD);
-const CHS={A1:{qa:{gaps:[[4,8]]}}}, data=[{start:0,end:3,st:0},{start:1,end:4,st:2}];
+const CHS={A1:{qa:{gaps:[[4,8]]}}}, data=[{start:0,end:3,st:0},{start:2,end:4,st:2}];
 const editor={state:()=>({A1:data})};
 """ + draw + """
 drawSeekmap();
@@ -1295,11 +1295,11 @@ def test_status_text_speaker_numbers_and_own_ship_meet_contrast():
     html = source_of("app.html")
     oks = re.findall(r"\.ok\{color:(#[0-9a-f]{6})\}", html)
     assert oks and all(_contrast(c, "#ffffff") >= 4.5 for c in oks), oks
-    # Status badges: the text against its own background.
-    badge = dict(re.findall(r"\.est\.s(\d)\{background:(#[0-9a-f]{6});color:(?:#fff|#1d2b2f)\}", html))
-    assert _contrast("#ffffff", badge["1"]) >= 4.5 and _contrast("#1d2b2f", badge["2"]) >= 4.5 and _contrast("#ffffff", badge["3"]) >= 4.5
-    grey = re.search(r"\.est\.s0\{color:(#[0-9a-f]{6})", html).group(1)
-    assert _contrast(grey, "#ffffff") >= 4.5
+    # The marks on a line: the text against its own background.
+    ink, ground = re.search(r"\.est\.unclear\{color:(#[0-9a-f]{6});background:(#[0-9a-f]{6})", html).groups()
+    grey = re.search(r"\.est\.new\{color:(#[0-9a-f]{6});background:none", html).group(1)
+    overlap = re.search(r"button\.eflag\{background:none;[^}]*color:(#[0-9a-f]{6})", html).group(1)
+    assert _contrast(ink, ground) >= 4.5 and _contrast(grey, "#ffffff") >= 4.5 and _contrast(overlap, "#ffffff") >= 4.5
     # Speaker numbers: a dark digit on a light tint of the speaker colour, not the colour itself as text.
     assert ".chip b{" in html and "color:#1d2b2f" in html.split(".chip b{", 1)[1].split("}", 1)[0]
     own = re.search(r"\.own-dot\{[^}]*font-size:24px;color:(#[0-9a-f]{6})", html).group(1)

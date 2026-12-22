@@ -12,7 +12,7 @@ const SHORT = 0.2;       // a phrase shorter than this is a click
 const TURN = 0.8;        // a silence this long starts a new turn: a line typed for what was heard takes the last turn
 const BACK = 15;         // seconds of listening that a new line can still be about
 const AHEAD = 15;        // a phrase still going on is followed at most this far
-const RECENT = 6;        // speech that ended longer ago is not what is being typed
+const RECENT = 6;        // speech that ended longer ago, or before a silence this long, is not what is being typed
 const NOTICED = 0.3;     // a phrase heard for less than this is not what is being typed
 const LEAD = 0.1, TAIL = 0.15;
 /**
@@ -44,7 +44,8 @@ function without(list, taken) {
   return left;
 }
 /**
- * The phrases a line typed at time t can be about: heard since `from`, the newest not long over. While the sound is
+ * The phrases a line typed at time t can be about: heard since `from`, the newest not long over, and none from before
+ * a long silence. While the sound is
  * playing, a phrase still going on counts to its end; stopped, only what was heard counts.
  * @param {{ env: ArrayLike<number> | null | undefined, known?: ArrayLike<number> | null, rate: number, from: number, t: number, playing?: boolean }} at
  * @returns {Range[]}
@@ -53,7 +54,10 @@ function heard({ env, known, rate, from, t, playing = false }) {
   const start = Math.max(0, from, t - BACK), all = phrases(env, known, rate, start, playing ? t + AHEAD : t);
   const list = all.filter(([s]) => t - s >= Math.min(NOTICED, t - start));
   const last = list[list.length - 1];
-  return last && t - last[1] <= RECENT ? list : [];
+  if (!last || t - last[1] > RECENT) return [];
+  let first = list.length - 1;
+  while (first && list[first][0] - list[first - 1][1] <= RECENT) first--;
+  return list.slice(first);
 }
 /**
  * The phrases divided over so many lines, in the order they were typed. One line takes the last turn. More lines

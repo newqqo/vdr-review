@@ -33,6 +33,8 @@ def test_only_speech_heard_since_the_last_jump_and_not_long_over_counts():
     assert r["forgotten"] == [] and r["before"] == []
     assert r["jumped"] == [[13, 14]]
     assert r["playing"] == [[10, 12], [13, 14], [20, 30]] and r["paused"] == [[10, 12], [13, 14], [20, 25]]
+    # What was said before a long silence was passed over.
+    assert r["quiet"] == [[20, 21], [23, 24]]
     assert r["justBegun"] == [] and r["long"] == [[21, 30]]
 
 
