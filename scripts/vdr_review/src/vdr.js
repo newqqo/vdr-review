@@ -1571,6 +1571,8 @@ function coreError(key, params = {}) {
   // Aids to navigation, base stations and search and rescue aircraft are not vessels: they are kept apart from
   // `positions`, so they are never offered as the other vessel. Rows: aid [t, lat, lon, off position or null],
   // base [t, lat, lon], sar [t, lat, lon, altitude m, SOG, COG]. `texts` are the safety messages (types 12 and 14).
+  // `details` holds what a vessel says about itself besides its name and size: IMO number, ship type code, and every
+  // change of destination as [t, text].
   const mmsi9 = (value) => String(value).padStart(9, '0');
   function decodeAis(records, pause, checks, inventory = false) {
     return collectSeries(aisSteps(records, checks, inventory), pause);
@@ -1578,7 +1580,7 @@ function coreError(key, params = {}) {
   function* aisSteps(records, checks, inventory) {
     const coverage = inventory ? { total: 0, raw: 0, rawTypes: {} } : null;
     const pos = {}, st = {}, parts = new Map(), ownFixes = [];
-    const stations = { aid: {}, base: {}, sar: {} }, texts = [];
+    const stations = { aid: {}, base: {}, sar: {} }, texts = [], details = {};
     const ownCount = {};
     let count = 0;
     for (const r of records) {
@@ -1631,10 +1633,19 @@ function coreError(key, params = {}) {
         if (Math.abs(lat) <= 90 && Math.abs(lon) <= 180) (pos[mmsi] ||= []).push([r.t, lat, lon, speed === 1023 ? null : speed / 10, course >= 3600 ? null : course / 10, hd >= 360 ? null : hd, own]);
       } else if (layout === 'static' && b.length >= 420) {
         st[mmsi] = Object.assign(st[mmsi] || {}, { name: T(b, 112, 120), callsign: T(b, 70, 42), A: U(b, 240, 9), B: U(b, 249, 9), C: U(b, 258, 6), D: U(b, 264, 6), own });
+        const more = details[mmsi] ||= {}, imo = U(b, 40, 30), kind = U(b, 232, 8), destination = T(b, 302, 118);
+        if (imo) more.imo = imo;
+        if (kind) more.type = kind;
+        const said = more.destinations ||= [];
+        if (said.length ? said[said.length - 1][1] !== destination : destination) said.push([r.t, destination]);
       } else if (layout === 'parts' && b.length >= 160) {
         const d = st[mmsi] ||= { own };
         if (U(b, 38, 2) === 0) d.name = T(b, 40, 120);
-        else if (U(b, 38, 2) === 1 && b.length >= 168) Object.assign(d, { A: U(b, 132, 9), B: U(b, 141, 9), C: U(b, 150, 6), D: U(b, 156, 6) });
+        else if (U(b, 38, 2) === 1 && b.length >= 168) {
+          Object.assign(d, { A: U(b, 132, 9), B: U(b, 141, 9), C: U(b, 150, 6), D: U(b, 156, 6) });
+          const kind = U(b, 40, 8);
+          if (kind) (details[mmsi] ||= {}).type = kind;
+        }
       } else if (layout === 'text' && b.length >= (mt === 12 ? 72 : 40)) {
         texts.push({ t: r.t, talker: r.s.slice(1, 3), port: r.port, kind: 'ais', sentence: r.s.slice(3, 6),
           tag: mmsi9(mmsi) + (mt === 12 ? ' → ' + mmsi9(U(b, 40, 30)) : ''), text: T(b, mt === 12 ? 72 : 40, b.length), prev: null });
@@ -1663,7 +1674,7 @@ function coreError(key, params = {}) {
     for (const k of Object.keys(pos)) pos[k].sort((a, c) => a[0] - c[0]);
     for (const kind of Object.values(stations)) for (const one of Object.values(kind)) one.track.sort((a, c) => a[0] - c[0]);
     const ownMmsi = Object.entries(ownCount).sort((a, c) => c[1] - a[1])[0]?.[0] || null;
-    return { positions: pos, statics: st, stations, texts, ownMmsi, ownFixes: ownFixes.filter(r => r.mmsi === ownMmsi).sort((a, b) => a.t - b.t),
+    return { positions: pos, statics: st, details, stations, texts, ownMmsi, ownFixes: ownFixes.filter(r => r.mmsi === ownMmsi).sort((a, b) => a.t - b.t),
       ...(coverage ? { coverage } : {}) };
   }
 
