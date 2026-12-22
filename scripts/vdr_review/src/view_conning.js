@@ -83,7 +83,7 @@ function create(deps) {
       const order = agedValue(lever(o), o, ms, 120), answer = agedValue(lever(a), a, ms, 120);
       return [o && a ? (o.t > a.t ? o : a) : o || a, orderAnswer(order, answer), Infinity, { order: o, answer: a }, orderAnswerShown(order, answer)]; });
   }
-  const thrust = (x) => x ? [x.pitch != null ? tr('conn.pitch', { value: x.pitch.toFixed(1) + (x.pitchUnit === 'D' ? '°' : '%') }) : '',
+  const thrust = (x) => x ? [x.value != null ? signed(x.value, '') : '', x.pitch != null ? tr('conn.pitch', { value: x.pitch.toFixed(1) + (x.pitchUnit === 'D' ? '°' : '%') }) : '',
     x.rpm != null ? tr('conn.rpm', { value: x.rpmUnit === 'P' ? x.rpm.toFixed(0) + '%' : x.rpm.toFixed(0) + ' rpm' }) : '',
     x.az != null ? tr('conn.azimuth', { value: deg3(x.az) }) : ''].filter(Boolean).join(' ') || '—' : '—';
   const thrusters = byInstrument(CV.thruster, x => x.n);
@@ -103,10 +103,11 @@ function create(deps) {
   for (const k of rpmKeys) {
     const reports = rpmIndex.get(rpmId(k)), label = () => tr('conn.row.rpm' + k.source);
     const numbered = k.n || rpmKeys.some(y => y !== k && y.port === k.port && y.source === k.source);
-    const which = () => k.source === 'I' ? sourceLabel(k.port) : [rpmPorts ? k.port : '', numbered ? tr(k.source === 'S' ? 'conn.shaft' : 'conn.engine', { number: k.n }) : ''].filter(Boolean).join(tr('conn.sep'));
+    // XDR 的轉速：代號照句子，錄音自帶版面有標名稱的一併引用。
+    const which = () => k.source === 'I' ? sourceLabel(k.port) : k.source === 'X' ? [rpmPorts ? k.port : '', k.name ? tr('conn.layoutName', { id: k.n, name: k.name }) : k.n].filter(Boolean).join(tr('conn.sep')) : [rpmPorts ? k.port : '', numbered ? tr(k.source === 'S' ? 'conn.shaft' : 'conn.engine', { number: k.n }) : ''].filter(Boolean).join(tr('conn.sep'));
     conningRow('rpm' + k.port + '|' + k.source + '|' + k.n, () => which() ? tr('conn.of', { label: label(), which: which() }) : label(), (ms) => {
       const x = latest(reports, ms);
-      return x && [x, [x.rpm != null ? x.rpm.toFixed(1) + ' rpm' : '', x.pitch != null ? tr('conn.pitch', { value: x.pitch.toFixed(1) + '%' }) : ''].filter(Boolean).join(' ')]; });
+      return x && [x, x.invalid != null ? tr('conn.invalid', { value: x.invalid }) : [x.rpm != null ? x.rpm.toFixed(1) + ' rpm' : '', x.pitch != null ? tr('conn.pitch', { value: x.pitch.toFixed(1) + '%' }) : ''].filter(Boolean).join(' ')]; });
   }
   const prcId = x => x.port + '|' + x.n, prcIndex = byInstrument(CV.prc, prcId);
   const prcKeys = groups(prcIndex, prcId), prcPorts = new Set(prcKeys.map((x) => x.port)).size > 1;

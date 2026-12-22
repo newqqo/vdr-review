@@ -144,7 +144,8 @@
       .flatMap(a => a.samples.filter(x => x.value != null).map(x => report(x, a.key))).sort((a, b) => a.t - b.t);
     const angle = (/** @type {Sample} */ x, /** @type {string} */ port) => ({ t: x.t, port, talker: '', stbd: x.value, portSide: null, loc: '', signed: true });
     for (const kind of ['rudder', 'order']) if (!values[kind].length) values[kind] = own(kind, angle).filter(x => Math.abs(x.stbd) <= 90);
-    if (!values.rpm.length) values.rpm = own('rpm', (x, port) => ({ t: x.t, port, talker: '', source: 'I', n: 0, rpm: x.value, pitch: null }));
+    // A speed sent under an identifier (XDR) does not say which shaft it is, so a named input still stands beside it.
+    if (values.rpm.every(x => x.source === 'X')) values.rpm = values.rpm.concat(own('rpm', (x, port) => ({ t: x.t, port, talker: '', source: 'I', n: 0, rpm: x.value, pitch: null }))).sort((a, b) => a.t - b.t);
   }
 
   const api = { PAUSE, kindOf, fromVolts, fromCounts, configAt, voltages, transducers, fill };

@@ -159,6 +159,9 @@ Sound activity on each channel. Click a channel to switch to it; click the wavef
 
 - Rudder angle, rudder order, telegraph, revolutions, wind, speed log, depth and other values at the playback position, with pictures. The ship shows the relative wind and the transverse speed of bow and stern (port red, starboard green); the wind arrow points where the wind blows to, and the transverse arrow where the ship moves. On the rudder bar, ▼ is the order. On the telegraph, the filled step is the answer and ◀ is the order.
 - What the recording does not contain is not listed. A value with no update for over 10 seconds (2 minutes for the telegraph and steering mode) says so and is faint.
+- Some ships send the engine speed in sensor sentences (XDR). Each identifier has its own row, such as "Rotational speed (TT01)". The equipment chooses the identifiers, and they do not say which is the order and which the actual speed. If the vendor's layout in a Danelec `.vee` names it, the name follows the identifier, as in "Rotational speed (TT01 “RESPONSE”)". Someone typed that name in, and it can be the wrong way round. Look at the voyage curves: the one that moves first, in one step, is usually the order; the one that follows and varies a little is the actual speed.
+- "Invalid (1639)" is an over-range value from the equipment, not a speed, and is not drawn. A thruster row with a bare number means that the sentence does not say whether it is speed or pitch.
+- "Not read: …" means that the tool found nothing it can decode in this period. The ship may still have recorded it: see which sentences arrived under "[Streams](#streams)", or check with the vendor's player.
 - "Find" goes to a chosen move: any astern, each telegraph step (such as Full astern), rudder angles of 30° or more, and a reversed shaft (against the way it mostly turned). Each place gives its time, the seconds from order to answer or the largest angle, and how long it lasted; ◀ ▶ go to the previous and next one.
 - "Many orders and much talk" picks the 5-minute periods with the most telegraph changes and rudder movements, then ranks them by how much sound they have. Entering and leaving port often looks the same, so listen before you judge.
 - If the display settings in a Danelec `.vee` explain the steering gear pumps, each pump's running state, port and starboard orders and alarms are listed.
@@ -353,7 +356,7 @@ In order: date and time (display time zone), type, item, content, before, after 
 | Times differ by seconds to minutes | This is the error of the VDR clock; see [Time correction](#time-correction) |
 | No sound for a while | Look for hatching on the timeline; if there is any, the audio is missing, which is not silence |
 | No other ships on the map | This recording has no AIS from other ships; press "Add AIS files" |
-| The telegraph or rudder shows "—" | The ship did not send this signal to the VDR, or it has not updated within the limit; "Streams" lists the sentence types received |
+| The telegraph or rudder shows "—" | The ship did not send this signal to the VDR, it has not updated within the limit, or the tool does not know its form yet; "Streams" lists the sentence types received |
 | A second or two off from the vendor's player | Check that "Select frames by" is "VDR receive time"; the vendor's screens may update in the order received |
 | Opening a case is refused | The case belongs to another recording, or was saved by a newer version of the tool |
 | The file list does not match and loading stops | The files differ from when they were extracted. Keep the error message and go back to the original export; do not rename or convert files |
