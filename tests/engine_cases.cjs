@@ -96,6 +96,25 @@ const cases = {
       at: shown(c, 20), astern: found(c.values).astern };
   },
 
+  // Position codes in XDR, on an input that the settings of the recording call the telegraph.
+  async codes() {
+    const both = (sec, a, b, port = 'c4') => rec(sec, port, `ZZXDR,A,${a},,1,A,1,${b},,2,A,0,0,,3`), plain = (sec, a, b, port) => rec(sec, port, `ZZXDR,,${a},,1,,${b},,2`);
+    const names = [['c4', 'MAIN TELE'], ['c5', 'Test Telegraph 2'], ['c6', 'AUX TELE'], ['c7', 'TELEPHONE'], ['c8', 'E/M TELEGH'], ['c9', 'SUB-TELEGRAPH'], ['d1', 'DAU']].map(([port, name]) => ({ port, name }));
+    const records = [both(10, '00', '00'), both(20, '01', '00'), both(21, '02', '00'), both(23, '02', '02'), both(40, '13', '02'), both(44, '13', '13'), both(50, '09', '13'), rec(51, 'c4', 'ZZXDR,A,02,,1,A,1,02,,3'),
+      // The second identifier moves first: then it is the order.
+      plain(10, '03', '03', 'c5'), plain(20, '03', '05', 'c5'), plain(22, '05', '05', 'c5'), both(10, '01', '01', 'c6')];
+    const bells = V.bellPorts(names), c = V.conningSeries(records, null, null, null, bells), streams = await V.streamSummary(records, null, null, null, bells);
+    return { bells: [...bells], telegraph: ['c4', 'c5'].map(p => c.values.telegraph.filter(x => x.port === p).map(x => [x.t / 1000, x.order, x.lever])), events: c.events.map(e => [e.t / 1000, e.port, e.kind, e.order, e.lever, e.prev.lever]),
+      at: shown(c, 41), astern: found(c.values).astern, unnamed: V.conningSeries(records).values.telegraph.length, streams: streams.map(o => [o.port, o.uses, o.engine_reports || 0]) };
+  },
+
+  // An alarm system with an address that begins with P, though the fields are those of ALR.
+  async alarms() {
+    const records = [rec(1, 'c1', 'PZALR,010203.00,TA01,V,A,TEST PUMP'), rec(2, 'c1', 'PZALR,010203.00,TA02,A,V,TEST FAN'), rec(3, 'c1', 'PZALR,010203.00,TA01,A,V,TEST PUMP'), rec(4, 'c1', 'PZALR,1,2,3'), rec(5, 'c1', 'PZETL,010203.00,O,03,,B,1')];
+    const c = V.conningSeries(records);
+    return { events: c.events.map(e => [e.t / 1000, e.kind, e.talker, e.id, e.cond, e.ack, e.text]), telegraph: c.values.telegraph.length, uses: (await V.streamSummary(records))[0].uses };
+  },
+
   // Four fields for a thruster and six for the speed log, beside the complete sentences.
   short() {
     const c = V.conningSeries([rec(1, 'c4', 'ERTRC,1,,-33.5,A'), rec(1, 'c4', 'ERTRD,1,,-30.0,A'), rec(2, 'c4', 'ERTRC,1,,12.0,V'), rec(2, 'c4', 'ERTRD,1,,,A'),

@@ -97,7 +97,8 @@ def test_export_is_indexed_with_md5_check_alignment_and_settings(made):
     assert c["files"] == 5 and c["distinct"] == 1 and c["path"].endswith("2026102309/20261023095920.ini")
     assert [x["name"] for x in c["lines"]] == list(HX.LINES)
     assert [(x["port"], x["name"], x["sentences"]) for x in c["serials"]] == [
-        ("c1", "Synthetic GPS", ["RMC", "GGA"]), ("c2", "Synthetic gyro", ["HDT"]), ("c3", "Synthetic AIS", ["*"])]
+        ("c1", "Synthetic GPS", ["RMC", "GGA"]), ("c2", "Synthetic gyro", ["HDT"]), ("c3", "Synthetic AIS", ["*"]),
+        ("c4", "Synthetic TELEGRAPH", ["XDR"]), ("c5", "Synthetic watch alarm", ["*"])]
     # The sensor map: contacts and converter counts that come as $VRXDR, with the text for state 1 and 0 or the curve.
     assert [(x["number"], x["port"], x["id"], x["type"], x["unit"], x["on"], x["off"], x["curve"]) for x in c["sensors"]] == [
         (4, "c1", "0101", "DI", "", "PUSHED", "RELEASED", None), (5, "c1", "0102", "DI", "", "", "", None),
@@ -121,7 +122,7 @@ def test_nmea_lines_take_the_hour_from_the_file_name_and_roll_into_the_next_hour
 const x=V.parseLog(b,start,{format:'hldb',path:'p'});
 console.log(JSON.stringify({n:x.length,skipped:x.skipped,first:x[0],last:x[x.length-1],ports:[...new Set(x.map(y=>y.port))]}));""",
              F=str(folder / "20261023095940.dat"))
-    assert r["n"] == 20 * 4 + 1 + 1 and r["skipped"] == 1 and r["ports"] == ["c1", "c2", "c3"]
+    assert r["n"] == 20 * 6 + 1 + 1 and r["skipped"] == 1 and r["ports"] == ["c1", "c2", "c4", "c5", "c3"]
     assert r["first"]["t"] == 1792749580250 and r["first"]["s"].startswith("$GPRMC,095940.00")
     assert r["last"]["t"] == 1792749600750 and r["last"]["s"].startswith("$HEHDT")
 

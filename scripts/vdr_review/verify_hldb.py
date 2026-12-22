@@ -85,15 +85,21 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         page.locator("#digitalDetails").evaluate("n => { n.open = true; }")
         page.wait_for_function("document.querySelector('#digitalNow')?.innerText.includes('RELEASED')", timeout=30000)
         now = page.locator("#digitalNow tr").all_inner_texts()
-        assert len(now) == 2 and "Synthetic NFU port" in now[0] and "或更早" in now[0] and "狀態 0" in now[1], now
+        # The state of the watch alarm carries its name in the sentence and stands beside them.
+        assert len(now) == 3 and "Synthetic NFU port" in now[0] and "或更早" in now[0] and "Synthetic watch alarm｜TEST STANDBY" in now[1] and "狀態 0" in now[1] and "狀態 0" in now[2], now
         changes = page.locator("#digitalList table.changes tbody tr").all_inner_texts()
-        assert len(changes) == 2 and "RELEASED → PUSHED" in changes[0] and "PUSHED → RELEASED" in changes[1], changes
+        assert len(changes) == 3 and "RELEASED → PUSHED" in changes[0] and "狀態 0 → 狀態 1" in changes[1] and "PUSHED → RELEASED" in changes[2], changes
         assert "50.0 R/MIN" in page.locator("#analogNow").inner_text() and "1500" in page.locator("#analogNow").inner_text()
         seek(page, t0 + 35000)
         page.wait_for_function("document.querySelector('#digitalNow').innerText.includes('PUSHED')", timeout=30000)
         # Without RPM sentences the scaled input is the speed in the conning panel, under its own name.
         page.locator("#conningDetails").evaluate("n => { n.open = true; }")
         assert "轉速（Synthetic shaft rotation speed）" in page.locator("#conningList").inner_text(), page.locator("#conningList").inner_text()
+        # The telegraph comes as position codes, on the input that the settings call the telegraph; the answer follows later.
+        seek(page, t0 + 33500)
+        page.wait_for_function("document.querySelector('#conningList').innerText.includes('指令 半速後退／回應 停俥')", timeout=30000)
+        seek(page, t0 + 37000)
+        page.wait_for_function("document.querySelector('#conningList').innerText.includes('半速後退') && !document.querySelector('#conningList').innerText.includes('停俥')", timeout=30000)
         # Screens: the H.264 pictures are decoded in a background worker and shown by the time stored with each picture.
         page.locator("#radarDetails").evaluate("n => { n.open = true; }")
         seek(page, t0 + 6000)
@@ -123,7 +129,7 @@ def synthetic(browser, html: Path, out: Path) -> dict:
             assert text in streams, (text, streams[:800])
         assert "SYNTHETIC TEST VESSEL" not in page.content(), "vessel identity shown"
         result["stream_rows"] = page.locator("#streamList table.streams tbody tr").count()
-        assert result["stream_rows"] == 3, result["stream_rows"]
+        assert result["stream_rows"] == 5, result["stream_rows"]
         page.locator("#uiLanguage").select_option("en")
         english = page.locator("#dirsum").inner_text()
         assert "HLD-B export: 2 hour folders" in english and "differ from the MD5 in digest.txt" in english, english[:600]
@@ -142,7 +148,7 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         mismatched = manifest["hldb"]["digest_md5"]["mismatched"]
         assert len(mismatched) == 1 and mismatched[0].endswith("VDR/2026102310/20261023100020_3.ogg"), mismatched
         assert [r["files"] for r in manifest["hldb"]["audio_alignment"]] == [4, 1]
-        assert [x["name"] for x in manifest["hldb"]["configured_serials"]] == ["Synthetic GPS", "Synthetic gyro", "Synthetic AIS"]
+        assert [x["name"] for x in manifest["hldb"]["configured_serials"]] == ["Synthetic GPS", "Synthetic gyro", "Synthetic AIS", "Synthetic TELEGRAPH", "Synthetic watch alarm"]
         assert len(manifest["decoder_records"]) == 5, manifest["decoder_records"]
         assert all(r["decoder_samples"] == HX.FILE_SAMPLES for r in manifest["decoder_records"]), manifest["decoder_records"]
         assert "SYNTHETIC TEST VESSEL" not in json.dumps(receipts)

@@ -15,7 +15,16 @@
   /** A contact that changes this often is a control signal, such as the orders to a steering gear pump, and no event: 20 changes or more, on average one in three minutes or more. */
   const BUSY = 20, BUSY_EVERY = 180000;
   /** Switches named in the sentence are numbered from here on, above the numbers in any settings; no more than MAX_NAMED are listed. */
-  const NAMED_FROM = 1000000, MAX_NAMED = 500;
+  const NAMED_FROM = 1000000, MAX_NAMED = 500, STATED = /^\$..XDR,[A-Z],([^,]+),,(\d)(?:\*|$)/;
+  // A damaged sentence can still have the right checksum by chance, so a name is plain text.
+  // One watch alarm system writes only the last digit of the checksum, after a zero.
+  function lastDigitOk(/** @type {string} */ s) {
+    const star = s.length - 3;
+    let x = 0;
+    for (let i = 1; i < star; i++) x ^= s.charCodeAt(i);
+    return s.slice(star).toUpperCase() === '*0' + (x & 15).toString(16).toUpperCase();
+  }
+  const inWords = name => /^[ -#%-~]+$/.test(name) && /[A-Za-z]{2}/.test(name);
 
   /**
    * @typedef {[number, number][]} Scale raw reading and value, in rising order of the raw reading
@@ -201,7 +210,8 @@
 
   /**
    * Switches that name themselves: a sentence made of groups of type, reading, unit and name, as in XDR, with type S, one
-   * digit, no unit and a name in words. What the digits mean is not recorded, so they stay numbers. Null when there are none.
+   * digit, no unit and a name in words. A watch alarm system sends one state per XDR sentence, with the name in place of the
+   * reading and the digit last. What the digits mean is not recorded, so they stay numbers. Null when there are none.
    * @param {{ t: number, port: any, s: string }[]} records @param {(sentence: string) => boolean} valid checksum test
    * @param {(name: string) => boolean} known names that are read elsewhere (the steps of a telegraph) @param {() => Promise<void>} [pause]
    * @returns {Promise<{ timeline: Map<number, State[]>, digital: any[], analog: Analog[], ports: Map<string, number>, named: boolean } | null>}
@@ -209,16 +219,18 @@
   async function switches(records, valid, known, pause) {
     const log = stateLog(), by = new Map(), ports = new Map(), digital = /** @type {any[]} */ ([]);
     let count = 0;
-    for (const r of inOrder(records.filter(r => r.s[0] === '$' && r.s.includes(',S,')))) {
+    for (const r of inOrder(records.filter(r => r.s[0] === '$' && (r.s.includes(',S,') || STATED.test(r.s))))) {
       if (pause && ++count % 4096 === 0) await pause();
       const f = r.s.slice(0, r.s.lastIndexOf('*')).split(','), found = /** @type {[string, number][]} */ ([]);
+      const stated = STATED.exec(r.s), taken = name => inWords(name) && !known(name);
       if (f.length < 5 || f.length % 4 !== 1) continue;
-      for (let i = 1; i < f.length; i += 4) {
+      if (stated && taken(stated[1].trim())) found.push([stated[1].trim(), +stated[2]]);
+      else for (let i = 1; i < f.length; i += 4) {
         if (!/^[A-Z]$/.test(f[i])) { found.length = 0; break; }   // another kind of sentence
         const name = f[i + 3].trim();
-        if (f[i] === 'S' && /^\d$/.test(f[i + 1]) && !f[i + 2] && /[A-Za-z]{2}/.test(name) && !known(name)) found.push([name, +f[i + 1]]);
+        if (f[i] === 'S' && /^\d$/.test(f[i + 1]) && !f[i + 2] && taken(name)) found.push([name, +f[i + 1]]);
       }
-      if (!found.length || !valid(r.s)) continue;
+      if (!found.length || !valid(r.s) && !(stated && lastDigitOk(r.s))) continue;
       ports.set(r.port, (ports.get(r.port) || 0) + 1);
       for (const [name, state] of found) {
         const word = f[0].slice(1), key = [r.port, word, name].join('|');

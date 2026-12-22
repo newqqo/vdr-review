@@ -1172,6 +1172,8 @@ function coreError(key, params = {}) {
   // 前進、後退各五檔和停俥，與 ETL 的代碼一一對應。
   const BELL_STEPS = { STOP: '00', 'AH.D.S': '01', 'AH.S': '02', 'AH.H': '03', 'AH.F': '04', 'AH.NAV': '05', 'AS.D.S': '11', 'AS.S': '12', 'AS.H': '13', 'AS.F': '14', 'AS.MAX': '15' };
   const isBellStep = name => /^(?:BR|RE) /.test(name) && Object.hasOwn(BELL_STEPS, name.slice(3));
+  // 有的警報監視系統用 $P?ALR，欄位和標準的 ALR 相同；P 開頭的其他句子是廠商自訂。
+  const isAlarm = s => /^\$P.ALR,[^,]*,[^,]*,[AV],[AV],/.test(s);
   const isEngineReport = s => s.startsWith('XDR,', 3) && (s.includes(',T,') || s.startsWith('XDR,T,', 3) || s.includes(',BR ') || s.includes(',RE '));
   function engineReport(f) {
     const out = [];
@@ -1186,6 +1188,22 @@ function coreError(key, params = {}) {
       }
     }
     return out;
+  }
+  // 有的主機遙控把 ETL 的檔位代碼放進 XDR，編號 1、2 各一個。句子沒有寫這是俥鐘，所以只讀錄音設定裡名稱是俥鐘的埠；
+  // 副俥鐘的代碼沒有記載，不讀。
+  // Some engine remote controls put the position codes of ETL into XDR, under the identifiers 1 and 2. The sentence does not say
+  // that it is a telegraph: only inputs that the recording's settings call one are read, and no auxiliary telegraph.
+  const BELL_CODES = /^\$..XDR,A?,(\d\d),,1,A?,(?:\d,)?(\d\d),,2(?:,A?,(?:\d,)?\d{1,2},,3)?(?:\*|$)/, LEVERS = new Set(Object.values(BELL_STEPS));
+  const bellPorts = serials => new Set(serials.filter(x => /TELEG|\bTELE\b/i.test(x.name) && !/\b(?:AUX|SUB|EM)/i.test(x.name)).map(x => x.port));
+  const bellCodes = s => { const m = BELL_CODES.exec(s); return m && LEVERS.has(m[1]) && LEVERS.has(m[2]) ? [m[1], m[2]] : null; };
+  /** Which of the two is the order: the one that leaves a common position first. The first, unless the second does so more often. */
+  function bellOrder(rows) {
+    const lead = [0, 0];
+    for (let i = 1; i < rows.length; i++) {
+      const [a, b] = rows[i], [was, also] = rows[i - 1];
+      if (was === also && (a === was) !== (b === was)) lead[a === was ? 1 : 0]++;
+    }
+    return lead[1] > lead[0] ? 1 : 0;
   }
   // 實例：轉速指令一改變就先送一筆 1639（16 位元的上限 32768 乘 0.05，取整數），下一筆才是新的指令。它不是轉速。
   // 只在同一代號的其他數值都不到它的四分之一時才算無效，免得把真的高速軸也去掉。
@@ -1249,9 +1267,9 @@ function coreError(key, params = {}) {
     }
     return rows;
   }
-  // layout：錄音自帶版面說明的操舵資料（可省略）。
-  function conningSeries(records, pause, checks, layout = null) { return collectSeries(conningSteps(records, checks, layout), pause); }
-  function* conningSteps(records, checks, layout) {
+  // layout：錄音自帶版面說明的操舵資料（可省略）。bells：以代碼送俥鐘檔位的埠（bellPorts）。
+  function conningSeries(records, pause, checks, layout = null, bells = null) { return collectSeries(conningSteps(records, checks, layout, bells), pause); }
+  function* conningSteps(records, checks, layout, bells) {
     const values = { rudder: [], order: [], steer: [], telegraph: [], thruster: [], rpm: [], prc: [], rot: [], wind: [], depth: [] }, events = [];
     const last = new Map(), alfExtra = new Map(), alcParts = new Map(), scaledOrder = [], scaledRudder = [], speedPairs = new Map();
     // 有設備把數字補空格到固定寬度。
@@ -1282,12 +1300,13 @@ function coreError(key, params = {}) {
     let scanned = 0, ordered = true;
     for (const r of records) {
       if (++scanned % 4096 === 0) yield;
-      if (Number.isFinite(r.t) && typeof r.s === 'string' && r.s[0] === '$' && (r.s[6] === ',' && CONNING_TYPES.has(r.s.slice(3, 6)) || layout && isSteeringReport(r.s) || isEngineReport(r.s)) && recordChecksum(r.s, checks, scanned)) {
+      if (Number.isFinite(r.t) && typeof r.s === 'string' && r.s[0] === '$' && (r.s[6] === ',' && CONNING_TYPES.has(r.s.slice(3, 6)) || layout && isSteeringReport(r.s) || isEngineReport(r.s) || bells?.has(r.port) && bellCodes(r.s)) && recordChecksum(r.s, checks, scanned)) {
         if (sorted.length && sorted[sorted.length - 1].t > r.t) ordered = false;
         sorted.push(r);
       }
     }
     if (!ordered) sorted.sort((a, b) => a.t - b.t);
+    const bellFirst = new Map([...bells || []].map(port => [port, bellOrder(sorted.filter(r => r.port === port).map(r => bellCodes(r.s)).filter(Boolean))]));
     for (const r of sorted) {
       if (++scanned % 2048 === 0) yield;
       const f = r.s.replace(/\*[0-9A-Fa-f]{2}$/, '').split(','), tag = f[0].slice(1);
@@ -1301,7 +1320,7 @@ function coreError(key, params = {}) {
         (values.pump ||= []).push({ ...report, ...steering.pump });
         change([tag, r.port, id].join('\u0001'), { run, alarms }, { ...report, kind: 'pump', id }, ACTIVE_FIRST.pump);
       }
-      if (tag[0] === 'P' || tag.length !== 5) continue;
+      if (tag.length !== 5 || tag[0] === 'P' && !isAlarm(r.s)) continue;
       const talker = tag.slice(0, 2), type = tag.slice(2), src = r.port ?? null, base = { t: r.t, port: src, talker };
       const k = (...parts) => [type, src, talker, ...parts].join('\u0001');
       if (type === 'RSA' || type === 'ROR') {
@@ -1358,16 +1377,18 @@ function coreError(key, params = {}) {
         const short = f.length === 8 && /^\d{1,2}$/.test(f[7]), n = short ? +f[7] : /^\d{1,2}$/.test(f[8] || '') ? +f[8] : 0;
         if (lever != null || rpm != null || pitch != null) values.prc.push({ ...base, n, lever, rpm, rpmUnit: rpm == null ? '' : f[4], pitch, pitchUnit: pitch == null ? '' : f[6], loc: short ? '' : f[7] || '' });
       } else if (type === 'XDR') {
-        const speeds = [];
+        const speeds = [], codes = bellFirst.has(src) && bellCodes(r.s);
+        const bell = (order, lever) => {
+          values.telegraph.push({ ...base, order, lever, sub: '', loc: '', engine: 0 });
+          change(k(order), { lever, sub: '' }, { ...base, kind: 'etl', order, engine: 0, loc: '' });
+        };
+        if (codes) codes.forEach((lever, i) => bell(i === bellFirst.get(src) ? 'O' : 'A', lever));
         for (const x of engineReport(f)) {
           if (x.kind === 'rpm') {
             const name = layout?.speeds?.find(s => s.port === src && s.field === x.field)?.name;
             values.rpm.push({ ...base, source: 'X', n: x.id, rpm: x.rpm, pitch: null, ...(name ? { name } : {}) });
             speeds.push(values.rpm[values.rpm.length - 1]);
-          } else {
-            values.telegraph.push({ ...base, order: x.order, lever: x.lever, sub: '', loc: '', engine: 0 });
-            change(k(x.order), { lever: x.lever, sub: '' }, { ...base, kind: 'etl', order: x.order, engine: 0, loc: '' });
-          }
+          } else bell(x.order, x.lever);
         }
         if (speeds.length === 2 && speeds[0].n !== speeds[1].n) {
           const id = [src, speeds[0].n, speeds[1].n].join('\u0001'), pair = speedPairs.get(id);
@@ -1502,7 +1523,7 @@ function coreError(key, params = {}) {
     const m = /^[$!]([A-Z0-9]{1,8})(?=[,*]|$)/.exec(s);
     return m ? m[1] : null;
   }
-  const sentenceUses = (type) => type[0] === 'P' || type.length !== 5 ? [] : USES[type.slice(2)] || [];
+  const sentenceUses = (type) => type.length !== 5 || type[0] === 'P' && !/^P.ALR$/.test(type) ? [] : USES[type.slice(2)] || [];
   // Numeric ports are common. Map keeps them distinct from string keys.
   const groupKey = port => typeof port === 'number' ? port : port == null ? '' : typeof port + ':' + port;
   const portOrder = (p) => p == null ? ['~', 0] : typeof p === 'number' ? ['', p] : [String(p).replace(/\d+$/, ''), +(/\d+$/.exec(String(p)) || [0])[0]];
@@ -1603,8 +1624,8 @@ function coreError(key, params = {}) {
     if (k >= 1 && Math.abs(out.median_s - k * ROLLOVER_S) <= 86400) Object.assign(out, { rollover_weeks: 1024 * k, rest_s: +(out.median_s - k * ROLLOVER_S).toFixed(3) });
     return out;
   }
-  function streamSummary(records, pause, checks, layout = null) { return collectSeries(summarySteps(records, checks, layout), pause); }
-  function* summarySteps(records, checks, layout) {
+  function streamSummary(records, pause, checks, layout = null, bells = null) { return collectSeries(summarySteps(records, checks, layout, bells), pause); }
+  function* summarySteps(records, checks, layout, bells) {
     const by = new Map();
     let count = 0;
     for (const r of records) {
@@ -1626,6 +1647,7 @@ function coreError(key, params = {}) {
         if (found.length) o.engine_reports = (o.engine_reports || 0) + 1;
         for (const x of found) (o.engine_uses ||= new Set()).add(x.kind === 'rpm' ? 'rpm' : 'telegraph');
       }
+      if (valid && bells?.has(r.port) && bellCodes(r.s)) { o.engine_reports = (o.engine_reports || 0) + 1; (o.engine_uses ||= new Set()).add('telegraph'); }
       if (valid && layout && isSteeringReport(r.s) && steeringReport(r.s, r.port, layout)) o.layout_steering = (o.layout_steering || 0) + 1;
       if (type.length === 5 && TIME_TYPES.has(type.slice(2))) {
         const u = sentenceUtc(r.s, r.t, valid);
@@ -1771,7 +1793,7 @@ function coreError(key, params = {}) {
       ...(coverage ? { coverage } : {}) };
   }
 
-  const api = { READ_CONCURRENCY, mapLimit, orderedReads, classify, findSources, sourceEntries, explainNoAudio, indexEntries, recognizedPath, screenPath, configPath, listedPath, parseScreen, parseOldScreen, screenImage, parseJrcConfig, eventPath, parseJrcEvents, jrcEventMeaning, jrcEventLog, checkPath, parseJrcCheck, jrcVersionSentences, vrPort, readAudioRecord, parseAudioRecord, inferRate, parseLog, navSeries, navAt, navSampleAt, navNearestAt, ALERT_STALE_MS, conningSeries, eventsInWindow, decodeAis, stats, checksumOk, streamSummary, sourceIndex, sentenceUses, isBellStep };
+  const api = { READ_CONCURRENCY, mapLimit, orderedReads, classify, findSources, sourceEntries, explainNoAudio, indexEntries, recognizedPath, screenPath, configPath, listedPath, parseScreen, parseOldScreen, screenImage, parseJrcConfig, eventPath, parseJrcEvents, jrcEventMeaning, jrcEventLog, checkPath, parseJrcCheck, jrcVersionSentences, vrPort, readAudioRecord, parseAudioRecord, inferRate, parseLog, navSeries, navAt, navSampleAt, navNearestAt, ALERT_STALE_MS, bellPorts, conningSeries, eventsInWindow, decodeAis, stats, checksumOk, streamSummary, sourceIndex, sentenceUses, isBellStep };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.VDR = api;
 })(typeof self !== 'undefined' ? self : this);

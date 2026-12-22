@@ -69,6 +69,26 @@ def test_telegraph_steps_sent_as_named_switches_match_the_standard_codes():
     assert r["astern"] == [[20, 50, -4]]
 
 
+def test_telegraph_positions_sent_as_codes_are_read_from_the_input_named_so():
+    r = case("codes")
+    # An auxiliary telegraph and a telephone are something else.
+    assert r["bells"] == ["c4", "c5", "c8"] and r["unnamed"] == 0
+    # Not a code of a telegraph, or not the second identifier: no report.
+    assert r["telegraph"][0] == [[10, "O", "00"], [10, "A", "00"], [20, "O", "01"], [20, "A", "00"], [21, "O", "02"], [21, "A", "00"], [23, "O", "02"], [23, "A", "02"],
+                                 [40, "O", "13"], [40, "A", "02"], [44, "O", "13"], [44, "A", "13"]]
+    assert r["telegraph"][1] == [[10, "A", "03"], [10, "O", "03"], [20, "A", "03"], [20, "O", "05"], [22, "A", "05"], [22, "O", "05"]]
+    assert [e for e in r["events"] if e[1] == "c4"] == [[20, "c4", "etl", "O", "01", "00"], [21, "c4", "etl", "O", "02", "01"], [23, "c4", "etl", "A", "02", "00"],
+                                                       [40, "c4", "etl", "O", "13", "02"], [44, "c4", "etl", "A", "13", "02"]]
+    assert r["at"][0] == ["俥鐘（c4）", "指令 半速後退／回應 慢速前進"] and r["astern"][0][0] == 40
+    assert r["streams"] == [["c4", ["telegraph"], 6], ["c5", ["telegraph"], 3], ["c6", [], 0]]
+
+
+def test_alarms_with_the_fields_of_alr_are_read_whatever_the_address():
+    r = case("alarms")
+    assert r["events"] == [[2, "alr", "PZ", "TA02", "A", "V", "TEST FAN"], [3, "alr", "PZ", "TA01", "A", "V", "TEST PUMP"]]
+    assert r["telegraph"] == 0 and r["uses"] == ["alerts"]
+
+
 def test_short_thruster_and_speed_log_sentences():
     r = case("short")
     # Four fields say neither speed nor pitch and no unit: the value is shown as sent. Not valid or empty: no report.
