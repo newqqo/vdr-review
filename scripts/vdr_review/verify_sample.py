@@ -148,12 +148,21 @@ def check_map_targets(page, t0: int) -> dict:
     assert first not in page.evaluate(PINS_JS)
     label = page.locator(".leaflet-tooltip.other-label").inner_text()
     assert label == name, label
+    # #240: near the right edge of the map the name stands on the left of the vessel; in the middle on its right.
+    for from_right, side in ((40, "left"), (260, "right")):
+        spot = page.evaluate("""gap => { const box = q => document.querySelector(q).getBoundingClientRect(), map = box('#map'), pin = box('.other-pin');
+          __vdrReview.map.panBy([Math.round(pin.left + pin.width / 2 - map.right + gap), 0], {animate: false});
+          const at = box('.other-pin'), name = box('.leaflet-tooltip.other-label');
+          return {side: name.left > at.left ? 'right' : 'left', inside: name.left >= map.left && name.right <= map.right}; }""", from_right)
+        assert spot == {"side": side, "inside": True}, (from_right, spot)
     # Following the own ship close in puts the other vessel off the map: the hint names it and fits both ships.
     assert page.locator("#follow").is_checked()
     page.evaluate("() => __vdrReview.map.setZoom(18, {animate: false})")
     page.wait_for_selector("#otherHint:not([hidden])")
     hint = page.locator("#otherHint").inner_text()
     assert name in hint and " km" in hint and " NM" in hint, hint
+    assert page.evaluate("""() => { const a = document.querySelector('#otherHint').getBoundingClientRect(), b = document.querySelector('#map').getBoundingClientRect();
+      return a.left >= b.left && a.right <= b.right && a.top >= b.top && a.bottom <= b.bottom; }"""), "the hint stays inside the map"
     assert not page.evaluate(INSIDE_JS)
     page.locator("#otherHint").click()
     page.wait_for_selector("#otherHint", state="hidden")

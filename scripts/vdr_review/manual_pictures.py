@@ -111,6 +111,7 @@ def capture(browser, html: Path, folder: Path, out: Path, language: str) -> dict
         with page.expect_download() as download:
             page.locator("#exportVideo").click()
         keep("video", base64.b64decode(page.evaluate(FRAME_JS, base64.b64encode(Path(download.value.path()).read_bytes()).decode())))
+        page.wait_for_function("document.querySelector('#exportstatus').textContent === ''", timeout=30000)  # "Video downloaded" goes by itself
         page.locator("#radarTabs [data-k='all']").click()
         layout("conning")
         at(75)
