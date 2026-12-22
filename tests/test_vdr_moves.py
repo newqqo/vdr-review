@@ -119,5 +119,18 @@ def test_the_first_condition_is_near_what_was_recorded():
     assert r["slow"] == ["over", 3]  # 3.4 kn: one decimal below 5
 
 
+def test_losses_of_speed_are_listed_largest_first():
+    r = case("falls")
+    t, to, before, after = r["sharp"][0]
+    assert 299 <= t <= 301 and 303 <= to <= 305 and (before, after) == (8, 4.6), r["sharp"]
+    # A slow loss of 1.2 kn a minute is 0.4 kn within 20 s: listed after the sharp one, each place a minute from the others.
+    assert len(r["sharp"]) == 5 and all(600 <= x[0] < 900 and x[2] - x[3] < 0.6 for x in r["sharp"][1:])
+    assert r["late"] == [] and r["rest"] == []
+    assert r["wrong"] == [], "one wrong report"
+    assert r["gap"] == [] and len(r["slowReports"]) == 1, "a gap counts only for an instrument that reports slowly"
+    assert r["many"] == sorted(r["many"], reverse=True) and len(r["many"]) == 5, "the five largest"
+    assert r["choices"] == [[["slowing", "speed", 5]], [["slowing", "speed", 0]], []]
+
+
 def test_overlapping_sound_is_counted_once():
     assert case("covered") == [30, 3, 0]
