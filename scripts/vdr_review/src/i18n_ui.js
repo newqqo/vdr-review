@@ -20,6 +20,7 @@ const rows={
  'layout.event':["事件","Events","イベント","事件"],
  'layout.conning':["操船","Conning","コニング","操船"],
  'layout.digital':["輸入訊號","Inputs","入力信号","输入信号"],
+ 'layout.targets':['AIS 目標','AIS targets','AIS目標','AIS 目标'],
  'layout.raw':["原始句子","Raw sentences","受信文","原始语句"],
  'layout.navigation':["航行曲線","Speed & heading","航行グラフ","航行曲线"],
  'layout.data':["錄音檢核","Recording","録音確認","录音检查"],

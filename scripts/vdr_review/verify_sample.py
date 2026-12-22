@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import re
 import shutil
 import sys
@@ -78,6 +79,7 @@ def verify(browser, html: Path, folder: Path) -> dict:
         result["mark_and_channel"] = check_mark_and_channel(page)
         result["fast_playback"] = check_fast_playback(page, t0)
         result["sound"] = check_sound(page, t0)
+        result["targets"] = check_targets(page, t0)
         assert page.locator("#radarDetails").evaluate("e=>e.open"), "the screens start open (#48)"
         page.locator("#radarTabs [data-k='all']").click()
         seek(page, t0 + 2_000)
@@ -453,6 +455,41 @@ def check_sound(page, t0: int) -> dict:
     assert not page.locator("#soundBox").evaluate("d => d.open") and state() == ""
     page.wait_for_function("!__vdrReview.player.seeking")
     return {"state": text, "levels": [round(v, 3) for v in heard["levels"]]}
+
+
+def check_targets(page, t0: int) -> dict:
+    """The AIS target table: range against the generator's own geometry, sorting, the CPA limits and choosing a vessel (#150)."""
+    seek(page, t0 + 30_000)
+    page.locator("#targetDetails > summary").click()
+    lines = page.locator("table.targets tbody tr")
+    page.wait_for_function("document.querySelectorAll('table.targets tbody tr').length === 3")
+    table = lambda: {row[1]: row for row in lines.evaluate_all("rows => rows.map(r => [...r.cells].map(c => c.textContent))")}
+    shown, own = table(), SAMPLE._own_position(30)
+    for target in SAMPLE.TARGETS:
+        row, there = shown[str(target[0])], SAMPLE.target_state(target, 30)
+        y = (there[0] - own[0]) * 60
+        x = (there[1] - own[1]) * 60 * math.cos(math.radians(own[0]))
+        assert row[0] == target[1] and abs(float(row[2]) - math.hypot(x, y)) < 0.02, (row, math.hypot(x, y))
+        assert abs(float(row[3].rstrip("°")) - math.degrees(math.atan2(x, y)) % 360) < 1, row
+        assert float(row[6]) == target[6] and row[8] == "貨船" and row[10] == "SYNTHETIC PORT", row
+    ranges = lambda: [float(v) for v in lines.locator("td:nth-child(3)").all_text_contents()]
+    assert ranges() == sorted(ranges()), ranges()
+    page.locator("table.targets th[data-k=range] button").click()
+    assert ranges() == sorted(ranges(), reverse=True) and page.locator("table.targets th[data-k=range]").get_attribute("aria-sort") == "descending"
+    red = lambda: page.locator("table.targets tr.close").count()
+    before = red()
+    page.locator("#limit_cpa").fill("9")
+    page.locator("#limit_cpa").press("Enter")
+    assert before == 2 and red() == 3, (before, red())
+    page.locator("#limit_cpa").fill("0.5")
+    page.locator("#limit_cpa").press("Enter")
+    other = page.locator("#other").input_value()
+    pick = next(str(t[0]) for t in SAMPLE.TARGETS if str(t[0]) != other)
+    page.locator(f"table.targets tr[data-mmsi='{pick}'] button").click()
+    assert page.locator("#other").input_value() == pick and page.locator("table.targets tr.chosen").get_attribute("data-mmsi") == pick
+    page.locator("#other").evaluate("(e, v) => { e.value = v; e.dispatchEvent(new Event('change')); }", other)
+    page.locator("#eventDetails > summary").click()
+    return {mmsi: row[2:6] for mmsi, row in shown.items()}
 
 
 def choose_among_two(browser, html: Path, folder: Path, scratch: Path) -> dict:

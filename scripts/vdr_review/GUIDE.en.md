@@ -179,6 +179,17 @@ Sound activity on each channel. Click a channel to switch to it; click the wavef
 - If the display settings in a Danelec `.vee` explain the steering gear pumps, each pump's running state, port and starboard orders and alarms are listed.
 - Some Danelec recordings have no standard rudder sentence. The rudder angle is then converted with the display settings in the recording; "[Streams](#streams)" shows the scale used. Words in brackets beside the rudder order (such as an order from the autopilot only) come from those settings; orders given by hand are then not in this row.
 
+### AIS targets
+
+The vessels heard over AIS at the playback position, updated every second. Click a column name to sort, again to reverse. Click a row to make that vessel the other vessel (orange line on the left).
+
+- Each vessel is taken from the last position it sent. It is left out after 10 minutes without a new one and gray after 3 minutes. "Age" is how long before the playback position that report came.
+- Range and true bearing are measured from own position to the other vessel's position. Both are first moved forward to the playback time at their own speed and course; a vessel that sent no speed or course stays where it reported.
+- CPA and TCPA assume that both vessels keep their present speed and course. TCPA is minutes:seconds; a minus sign means the closest point is already past. "—" means that the speed or course of either vessel is missing.
+- A red row has a CPA within the limit and a TCPA still to come within the limit. The limits can be changed and are kept in this computer's browser.
+- The range is between the two AIS antennas, not between the hulls; for the hull distance see "[Speed & heading](#speed--heading)". The values are calculated by this tool and may differ from the CPA the ship's radar or ECDIS showed at the time.
+- Ship type, call sign, destination and IMO number are what the other vessel entered itself and may be out of date or wrong. Only a destination received before the playback position is shown.
+
 ### Speed & heading
 
 - At the top are the speed and heading of both ships and the distance between them; below are rudder angle and order, telegraph, engine or shaft speed, propeller pitch, rate of turn and depth. Hover to read the values at that second; click to go there.

@@ -1213,11 +1213,12 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   const defaultExtra = extra.get();
   // A nearby AIS target is not automatically the investigated vessel. User selects it.
 
+  // Clicking a target on the map or in the target table selects it as the other vessel, as the list in the navigation tab does.
+  const chooseOther = (m) => { if (osel.value !== m && vessels.choose(m)) osel.dispatchEvent(new Event('change')); };
+
   // ---- 地圖（view_map.js）----
   const mapView = VDRMapView.create({ ...view, ownM, own, ownMid, MLAT, MLON, ownHdgAt, BASEMAPS, rememberBasemap, chartName,
-    osel, names, aisSources, stations: ais.stations, otherTrack: vessels.otherTrack, dims, samples: vessels.samples, hAt,
-    // Clicking a target on the map selects it as the other vessel, as the list in the navigation tab does.
-    chooseOther: (m) => { if (osel.value !== m && vessels.choose(m)) osel.dispatchEvent(new Event('change')); } });
+    osel, names, aisSources, stations: ais.stations, otherTrack: vessels.otherTrack, dims, samples: vessels.samples, hAt, chooseOther });
   const { map, ownMarker, drawMap, drawOtherStatic, refreshOwnLine, mapLabels, tileSt, resetGhosts } = mapView;
 
   // A recording without other vessels' AIS (many VDRs were never connected to it) offers the import on the map.
@@ -1451,6 +1452,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   const { refreshWindow: refreshEventWindow, renderSeq, queueSeq, tick: eventTick, investigationEventsCsv } = events;
 
   // ---- 當下船況（view_ship.js）----
+  const targets = VDRTargets.create({ ...view, ais, nav, ownReports, names, aisSources, osel, chooseOther });
   const ship = VDRShipView.create({ ...view, nav, ownReports, conningRows: conning.rows, conningValue: conning.value, showAlerts: events.showAlerts });
   const { tick: shipTick, shipState } = ship;
 
@@ -1459,7 +1461,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     const t = tNow(), s = drawMap(t);
     navigationLabels(t, s);
     draw(t);
-    radarTick(t); digitalTick(t); conningTick(t); moves.tick(t); eventTick(t); rawTick(t); shipTick(t);
+    radarTick(t); digitalTick(t); conningTick(t); moves.tick(t); targets.tick(t); eventTick(t); rawTick(t); shipTick(t);
   }
   let lastUpdate = 0;
   const updatePlayback = () => { lastUpdate = performance.now(); tick(); };
@@ -1633,7 +1635,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     const now = tNow(); navigationLabels(now, hAt(now)); digitalTick(now); conningTick(now); moves.tick(now); events.refreshLanguage(now); rawTick(now); ship.refreshLanguage(now);
     radar.refreshLanguage(); plot.refreshLanguage();
     mapView.refreshStatus();
-    sound.refreshLanguage();
+    sound.refreshLanguage(); targets.refreshLanguage(now);
   };
   if (activeLanguageRefresh) languageRefresh.delete(activeLanguageRefresh);
   activeLanguageRefresh = refreshMainLanguage; languageRefresh.add(refreshMainLanguage);
