@@ -308,7 +308,8 @@ def test_every_panel_is_placed_by_the_layout_and_none_above_the_subtitle_list():
     markup.feed(source)
     wave = markup.nodes["waveDetails"]
     assert wave["tag"] == "details" and "open" not in wave["attrs"]
-    # The panels are children of the workbench and stay there: layout.js only gives them a place.
+    # The panels are children of the workbench and stay there: layout.js only gives them a place. The second window
+    # (second.js) takes panels over whole, on request, and never the transcript.
     panels = ["mapPanel", "toolDock", "edpanel"] + [name + "Details" for name in
               ("radar", "wave", "event", "conning", "target", "digital", "raw", "navigation", "data", "stream")]
     for identity in panels:
@@ -318,6 +319,7 @@ def test_every_panel_is_placed_by_the_layout_and_none_above_the_subtitle_list():
     layout = Path(SRC, "layout.js").read_text(encoding="utf-8")
     for move in ("moveBefore", "insertBefore", "replaceChildren", "before(", "after("):
         assert move not in layout, "moving a panel rebuilds it and interrupts typing"
+    assert "id === VDRAreas.FIXED ? '' : id;" in layout and "p !== 'tools' && p !== VDRAreas.FIXED" in layout
     assert "edpanel" not in wave["ancestor_ids"]
     for identity in ["edwaves", "edwaveRows", "edwave", "edwaveScale", "vhfseg"]:
         assert "workbench" in markup.nodes[identity]["ancestor_ids"]
@@ -420,7 +422,7 @@ def test_workspace_separators_are_keyboard_operable_and_outside_case_data():
         assert key in divider, key
     assert "'vdrreview:layout'" in layout and "localStorage.removeItem(KEY)" in layout
     # The layouts' names, the lock and the file are buttons in one menu; nothing of it reaches the case.
-    for identity in ("layoutSave", "layoutLock", "layoutExport", "layoutImport"):
+    for identity in ("layoutSave", "layoutLock", "layoutExport", "layoutImport", "layoutSecond"):
         assert markup.nodes[identity]["tag"] == "button" and markup.nodes[identity]["details"] == ["layoutMenu"]
     for name in ("editor.js", "project.js", "report.js", "stream.js"):
         assert "vdrreview:layout" not in Path(SRC, name).read_text(encoding="utf-8")

@@ -4,11 +4,39 @@
 const VDRRawView = (() => {
 'use strict';
 /**
+ * The sentences of several sources as one CSV file in order of time; those of one moment in the order of the sources.
+ * `rest` gives the page a turn between parts, because a window can hold millions of sentences.
+ * @param {{ source: string, count: number, at: (k: number) => number, text: (k: number) => string }[]} groups each in order of time
+ * @param {{ from: number, to: number, heads: string[], local: (ms: number) => string, cell: (v: string) => string, rest?: () => Promise<any> }} how
+ */
+async function csv(groups, { from, to, heads, local, cell, rest = async () => {} }) {
+  const list = groups.map(g => {
+    let lo = 0, hi = g.count;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (g.at(mid) < from) lo = mid + 1; else hi = mid; }
+    return { g, k: lo, t: lo < g.count ? g.at(lo) : Infinity, source: cell(g.source) };
+  });
+  const parts = [new Blob(['\uFEFF' + heads.map(cell).join(',') + '\r\n'])];
+  let lines = /** @type {string[]} */ ([]), rows = 0, due = Date.now() + 12, last = NaN, time = '';
+  const flush = () => { if (lines.length) parts.push(new Blob([lines.join('\r\n') + '\r\n'])); lines = []; };
+  for (;;) {
+    let next = list[0];
+    for (const row of list) if (row.t < next.t) next = row;
+    if (!next || !(next.t < to)) break;
+    const { g, t } = next;
+    if (t !== last) { last = t; time = cell(local(t)) + ',' + new Date(t).toISOString(); }
+    lines.push(time + ',' + next.source + ',' + cell(g.text(next.k)));
+    next.t = ++next.k < g.count ? g.at(next.k) : Infinity;
+    if (!(++rows & 255) && Date.now() >= due) { if (lines.length > 20000) flush(); await rest(); due = Date.now() + 12; }
+  }
+  flush();
+  return { parts, rows };
+}
+/**
  * Builds the raw-sentence panel; timeLink() and clockMs() are shared with the event sequence.
  * @param {VDRViewContext} deps
  */
 function create(deps) {
-  const { $, tr, esc, html, infoNote, fmtDT, fmtClock, sourceLabel, confText, S, reviewStart, reviewEnd, tNow, queryMs, seekReport } = deps;
+  const { $, tr, esc, html, infoNote, fmtDT, fmtClock, sourceLabel, confText, S, NAME, tz, errorText, reviewStart, reviewEnd, tNow, queryMs, seekReport } = deps;
   // ---- 原始句子：每個來源顯示播放位置當下或之前最近的一句，照 VDR 收到的原文，不解讀；點 ▸ 展開前 10 句與後 5 句 ----
   // 篩選不分大小寫、比對整句原文；有篩選時每個來源只看符合的句子。面板收起時不更新。
   const rawAll = S.raw || [], rawOpen = new Set(), rawConf = new Map((S.streams?.config?.nmea || []).map((c) => [c.key, c]));
@@ -102,14 +130,29 @@ function create(deps) {
       const b = e.target.closest('[data-t]'); if (b) seekReport(+b.dataset.t);
     };
     $('rawFilter').oninput = () => {
-      clearTimeout(rawTimer);
+      clearTimeout(rawTimer); $('rawCsvNote').textContent = '';
       const revision = ++rawRevision;
       rawTimer = setTimeout(() => searchRaw(revision), 200);
     };
     $('rawDetails').ontoggle = () => { rawLast = ''; rawTick(tNow()); };
+    // What the filter shows now, as a file.
+    const button = $('rawCsv'), note = $('rawCsvNote');
+    note.textContent = '';
+    button.onclick = async () => {
+      button.disabled = true; note.textContent = '';
+      try {
+        const groups = rawView.map((g) => ({ source: sourceLabel(g.port), count: rawCount(g), at: k => g.t[rawIndex(g, k)], text: k => g.s[rawIndex(g, k)] }));
+        const heads = [tr('seq.col.dateTime', { zone: (tz() >= 0 ? '+' : '') + tz() / 3600 }), 'UTC', tr('raw.col.source'), tr('raw.col.sentence')];
+        const name = NAME + tr(rawQuery ? 'raw.fileFiltered' : 'raw.file');
+        const { parts, rows } = await csv(groups, { from: reviewStart(), to: reviewEnd(), heads, local: fmtDT, cell: VDRValues.cell, rest: () => VDRProject.yieldTask() });
+        VDRViewUtil.download(name, new Blob(parts, { type: 'text/csv' }));
+        note.textContent = tr('values.done', { count: rows });
+      } catch (e) { note.textContent = tr('values.failed', { message: errorText(e) }); }
+      finally { button.disabled = false; }
+    };
   }
   $('rawDetails').hidden = !rawAll.length;
   return { tick: rawTick, timeLink, clockMs };
 }
-return { create };
+return { create, csv };
 })();

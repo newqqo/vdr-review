@@ -244,6 +244,8 @@ If the recording has no rudder, order or speed sentences, "Conning" and the curv
 
 Each source's latest sentence at or before the playback position, exactly as the VDR received it, checksum included, without corrections. Click ▸ for the 10 sentences before and 5 after; click a time to go there. The filter ignores case and matches anywhere in the sentence.
 
+"⤓ CSV" saves the sentences that pass the filter to a file; see "[Raw sentences CSV](#raw-sentences-csv)".
+
 ### Recording
 
 The files, gaps, overlaps and unreadable files of each channel. A gap is not evidence of silence.
@@ -287,6 +289,7 @@ VDR time has not been checked independently. Press "Clock not corrected" in the 
 | --- | --- |
 | Event CSV from the screen | All events that match the current type filter and search, including those on other pages |
 | Values CSV | Position, speed, course, rudder, telegraph, revolutions and more over the loaded range, one row every 1–60 seconds |
+| Raw sentences CSV | Every sentence in the loaded range that passes the filter of "Raw sentences" |
 | Saved radar / ECDIS picture | The image shown now, as PNG |
 | Export investigation results (ZIP) | Ten files, among them the case file, the review table of all channels, the WAV and SRT of the selected channel and the full event sequence; see [Contents of the exports](#contents-of-the-exports) |
 | Single files | The review CSV, the SRT of this channel, or the full WAV of this channel with its source manifest |
@@ -362,6 +365,14 @@ One row every chosen number of seconds from the start of the range. The first th
 - Wind speed is always converted to knots. Relative and theoretical wind angles count from the bow; true wind is the direction it comes from.
 - After a time correction, the exported times are the corrected ones.
 
+### Raw sentences CSV
+
+One row per sentence in order of time; those of the same moment follow the order of the sources. The columns are date and time (display time zone), UTC to the millisecond, source and the sentence.
+
+- Only the loaded range. With a filter, only the sentences that match, and "_filtered" is added to the file name; without one, every sentence of every source.
+- The time is when the VDR received the sentence. The sentence is as received, checksum included, without corrections.
+- A whole range can give more than a million rows. Excel holds 1,048,576 on a sheet: filter or load a shorter range first.
+
 ### Source manifest (JSON)
 
 | Key | Meaning |
@@ -411,6 +422,18 @@ Anything without an area of its own stays in the tabs. Data the recording does n
 - When the window is 900 px wide or less the areas stack, with the transcript first.
 - The moon at the top right switches to night colors, and the choice is kept in the browser. The basemap gets darker and drawn lines lighter with the same hue; radar and ECDIS pictures do not change. Exports, the printable transcript and saved pictures are not affected.
 - When the window is 800 px high or less, the list uses "Compact" by default.
+
+### Second window
+
+With two screens, press "Second window" in the "Layout" menu: the map, the radar and ECDIS screens and the conning panel move to another window. Drag it to the other screen and maximize it. The main window keeps the transcript and the other panels, and its remaining areas take the free room.
+
+- To move another panel, choose "Move to a second window" in that area's "⋯". From the tabs, the open one moves. The transcript stays in the main window.
+- "Back" at the top right of a panel returns it to the main window. Pressing "Second window" again, or closing that window, brings everything back.
+- Drag the dividers between the panels to resize them, or use the arrow keys; double-click for even sizes. "Lock sizes" holds for both windows.
+- The next time, "Second window" opens with the panels that were there last, in the same sizes. "Reset layout" clears this.
+- Both windows show the same recording at the same playback position, and a time pressed in either one moves both. Space, Esc, Alt+←/→ and Ctrl+S work in both.
+- If "The browser blocked the new window" appears, press the icon at the right of the address bar, allow pop-ups for this page, and press the button again.
+- While the main window is minimized, the pictures in both windows slow down or stop. The sound goes on.
 
 ### Keyboard shortcuts
 

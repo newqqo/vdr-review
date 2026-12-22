@@ -125,7 +125,7 @@
       };
     }
     function draw(/** @type {number} */ t) {
-      const list = sorted(rows(t), sort.key, sort.down), body = box.querySelector('tbody'), focus = document.activeElement, seen = new Set();
+      const list = sorted(rows(t), sort.key, sort.down), body = box.querySelector('tbody'), page = box.ownerDocument, focus = page.activeElement, seen = new Set();
       for (const th of box.querySelectorAll('th')) { if (th.dataset.k === sort.key) th.setAttribute('aria-sort', sort.down ? 'descending' : 'ascending'); else th.removeAttribute('aria-sort'); }
       list.forEach((r, i) => {
         seen.add(r.mmsi);
@@ -144,7 +144,7 @@
       });
       for (const [mmsi, line] of lines) if (!seen.has(mmsi)) { line.remove(); lines.delete(mmsi); }
       // Moving a row in the table takes the focus away from its button.
-      if (focus && focus !== document.activeElement && body.contains(focus)) /** @type {HTMLElement} */ (focus).focus({ preventScroll: true });
+      if (focus && focus !== page.activeElement && body.contains(focus)) /** @type {HTMLElement} */ (focus).focus({ preventScroll: true });
       const note = !list.length ? tr('targets.none') : list[0].range == null ? tr('targets.noOwn') : tr('targets.count', { count: list.length });
       if ($('targetNote').textContent !== note) $('targetNote').textContent = note;
     }

@@ -1087,6 +1087,8 @@ nextReview.onclick=e=>{
 };
 // ---- 時間軸（播放位置前後30秒） ----
 const cv=$('edstrip'),cx=cv.getContext('2d');let stripHits=[];
+// Held here, not looked up again: the waveforms may be moved to another window (second.js).
+const waveDetails=$('waveDetails'),waveBox=$('edwaves'),segmentBox=$('vhfseg');
 function hatch(g,x0,x1,H){
  if(x1<=x0)return;
  g.save();g.beginPath();g.rect(x0,0,x1-x0,H);g.clip();
@@ -1274,7 +1276,7 @@ function drawWaveTrack(track,a,b){
 // Tracks share the open panel's height, so a laptop shows every track and a large screen leaves no empty band.
 let waveFitKey='';
 function fitWaveHeight(){
- const wrap=$('edwaves'),box=wrap?.closest?.('.tool-scroll'),n=waveTracks.length;
+ const wrap=waveBox,box=wrap?.closest?.('.tool-scroll'),n=waveTracks.length;
  if(!box?.getBoundingClientRect||!n||!box.clientHeight||!waveRows.getBoundingClientRect)return;
  // Measured from the top of the panel's content, so scrolling a long channel list does not change it.
  const top=waveRows.getBoundingClientRect().top-box.getBoundingClientRect().top+box.scrollTop;
@@ -1321,11 +1323,11 @@ window.addEventListener('mouseup',()=>{
 });
 waveScale.onchange=()=>{wvPage=waveWindow(au.currentTime||0,+waveScale.value,ctx.dur);drawWave();};
 // A collapsed details element has zero-size canvases; redraw after reopening.
-$('waveDetails').addEventListener('toggle',()=>{if($('waveDetails').open)drawWave();});
+waveDetails.addEventListener('toggle',()=>{if(waveDetails.open)drawWave();});
 // ---- 目前聲道的聲音活動段（相對指標，不是確定發話或講者判定） ----
 let activityRenderKey='';
 function renderVhf(){
- const box=$('vhfseg'),ch=sel.value,pending=PENDING(ch),known=KNOWN(ch),R=ENVD.rate,
+ const box=segmentBox,ch=sel.value,pending=PENDING(ch),known=KNOWN(ch),R=ENVD.rate,
   [start,end]=wvRange||waveWindow(au.currentTime||0,+waveScale.value||60,ctx.dur),
   visible=activityWindow(nearby(VHF[ch],start,end),start,end,40),
   gaps=nearby(GAPS(ch),start,end).filter(([s,e])=>e>start&&s<end);
@@ -1348,7 +1350,7 @@ function renderVhf(){
   (unknown?'<span class="note" title="'+esc(tr('activityPendingHelp'))+'">'+esc(ui('wave.pending'))+'</span>':pending?'<span class="note" title="'+esc(tr('activityOtherPendingHelp'))+'">'+esc(tr('activityOtherPending'))+'</span>':'')+
   (gaps.length?'<span class="note warn" title="'+esc(tr('activityGapsHelp',{count:gaps.length}))+'">'+esc(tr('activityGaps',{count:gaps.length}))+'</span>':'');
 }
-$('vhfseg').addEventListener('click',async e=>{const b=e.target.closest('[data-t]');if(!b||(b.dataset.channel&&b.dataset.channel!==sel.value))return;
+segmentBox.addEventListener('click',async e=>{const b=e.target.closest('[data-t]');if(!b||(b.dataset.channel&&b.dataset.channel!==sel.value))return;
  const time=+b.dataset.t;if(!Number.isFinite(time))return;
  try{playUntil=null;au.currentTime=Math.max(0,time-0.5);await au.play();}
  catch(error){flash(()=>tr('activityPlayFailed',{message:errorText(error)}));}});

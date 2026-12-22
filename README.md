@@ -41,7 +41,8 @@ This is a personal project. It does not represent any authority or VDR manufactu
   - Save the case as one JSON master file, and merge someone else's progress without overwriting what is there.
   - "Handover check" lists lines to confirm, unclear lines and gaps.
   - "Export investigation results" builds a delivery package with a SHA-256 list.
-  - Save position, speed, rudder, telegraph and more as a values CSV, and radar/ECDIS screens as PNG with their source and time.
+  - Save position, speed, rudder, telegraph and more as a values CSV, filtered raw NMEA sentences as a file, and radar/ECDIS
+    screens as PNG with their source and time.
 - **Pick up later**: Chrome and Edge remember the folders you opened, so one click continues where you stopped.
 - **Languages**: English, Traditional Chinese, Japanese and Simplified Chinese. The tool opens in your browser's language (English if it is none of these) and remembers the language you pick. Switching the language never changes transcripts or case content.
 
@@ -89,7 +90,7 @@ You only need Chrome or Edge: nothing to install, no Python.
 2. Press "Load recording". The default layout, "Transcribing", shows the track, the radar and ECDIS screens and the transcript side by side; type lines in "Type what you hear".
    - Enter finishes a line; Shift+Enter starts a new line inside it. While typing, press −3/+3 on the playback bar or Alt+←/→ to go back and listen again; the line you are typing stays open. The speed menu goes from 0.5× to 8×.
    - While typing, press "Speaker" above the typing box to set who said this line (or the line you just finished). You can also click the speaker on a line to change it. Only a few keys matter, and they are shown below the typing box; everything else is a button.
-   - Drag the dividers to resize. Open "Events" or "Waves" below the map. "Layout" at the top switches to larger radar screens or to your own arrangement; "⋯" on each area chooses what it shows, splits it or removes it, and a layout can be saved to a file for another computer. Above the map you can turn "Follow" and "Trail" on or off and add "Charts". Dragging the map stops following; "Back to own ship" resumes it. Without a basemap the map draws a latitude/longitude grid, with a scale bar at the bottom left. "Reset layout" at the top restores the arrangement.
+   - Drag the dividers to resize. Open "Events" or "Waves" below the map. "Layout" at the top switches to larger radar screens or to your own arrangement; "⋯" on each area chooses what it shows, splits it or removes it, and a layout can be saved to a file for another computer. With two screens, "Second window" in the same menu puts the map, the radar and the conning panel on the other one. Above the map you can turn "Follow" on or off and add "Charts"; "Layers" holds the speed vectors and the trail. Dragging the map stops following; "Back to own ship" resumes it. Without a basemap the map draws a latitude/longitude grid, with a scale bar at the bottom left. "Reset layout" at the top restores the arrangement.
    - "Radar / ECDIS screens" can show one source or several side by side, and can be enlarged for a while. Click a picture to enlarge it; then zoom, drag, play/pause, or step back or forward 3 seconds.
    - If you chose the wrong folder or time range, press "Change folder / time range" at the top.
 3. Press "Save case" (or Ctrl+S) to save a JSON master file, and keep saving to that same file. A yellow dot on the button means there are unsaved changes. The browser's own copy is only for recovery after a crash; it is not a saved case.

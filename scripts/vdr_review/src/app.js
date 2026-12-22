@@ -1,7 +1,8 @@
 // VDR 核聽工具主程式：選資料夾 → 選時段 → 背景解碼 → 地圖／曲線／船體模擬／逐字稿編輯。
 (function () {
 'use strict';
-const $ = (id) => document.getElementById(id);
+// A panel may be in the second window (second.js).
+const $ = (id) => document.getElementById(id) || VDRSecond.find(id);
 // Only explicit UI leaves use language resources. Never traverse transcript
 // text, speaker names, filenames, imported JSON or evidence metadata.
 const tr = (key, params) => VDRI18n.t('appui.' + key, params);

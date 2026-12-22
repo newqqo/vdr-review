@@ -419,7 +419,7 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
 .gauge .wind.shaft{stroke:#1c6dd0}.gauge .port.shaft{stroke:#c62828}.gauge .stbd.shaft{stroke:#1b7f3b}
 .gauge :is(.ahead,.astern,.stop){fill:#fff;stroke:#9db0bb}.gauge .ahead.on{fill:#1b7f3b}.gauge .astern.on{fill:#c62828}.gauge .stop.on{fill:#45565f}.gauge .lit{fill:#fff;font-weight:600}.gauge .now{font-weight:600}
 .gauge .old{opacity:.35}
-.moves{margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid var(--line)}.moves-bar{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px}.moves-bar[hidden]{display:none}#movesMissing:empty{display:none}.moves-bar label{display:flex;align-items:center;gap:6px;min-width:0;flex:0 1 auto;max-width:calc(100% - 76px)}.moves-bar select{min-width:0;max-width:100%}#moveOwn{margin-top:4px}#ownLimit{width:74px}
+.moves{margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid var(--line)}.moves-bar{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px}.moves-bar[hidden]{display:none}#movesMissing:empty{display:none}.moves-bar label{display:flex;align-items:center;gap:6px;min-width:0;flex:0 1 auto;max-width:calc(100% - 76px)}.moves-bar label>span{flex:none}.moves-bar select{min-width:0;max-width:100%}#moveOwn{margin-top:4px}#ownLimit{width:74px}
 #moveList{max-height:132px;overflow:auto;list-style:none;margin:6px 0 0;padding:0;font-size:13px}#moveList li{padding:2px 4px;border-radius:5px}#moveList li.cur{background:#e3f1ef;box-shadow:inset 3px 0 var(--acc)}
 @container conning (max-width:429px){#conningGauges{max-width:100%}.conning-side{order:-1}}
 .tool-scroll .card{padding:6px}
@@ -639,6 +639,13 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
  #radarGrid{grid-template-columns:minmax(0,1fr)}
  .app-tools{gap:3px}.clock-pair{margin-left:0}
 }
+/* The second window (second.js): the same panels side by side, without the rest of the page. */
+.workbench.second{position:fixed;inset:0;display:grid;gap:10px;height:auto;min-height:0;padding:10px;background:var(--bg)}
+.workbench.second>:not(.splitter){position:relative;height:auto;min-height:0;margin:0}
+.workbench.second>.splitter{position:absolute;height:auto;min-height:0;z-index:2}
+.second>.mapcell>.map-title,.workbench.second>.tool>summary{padding-right:92px}.second #map{user-select:none}
+.second-back{position:absolute;top:5px;right:8px;display:flex;align-items:center;gap:4px;height:28px;padding:0 8px;font-size:12.5px;white-space:nowrap}
+.second-back .icon{width:15px;height:15px}
 </style><script>/*NIGHT_JS*/</script></head><body><main>
 <header class="app-header">
  <div class="brand"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 1v4m0 14v4M1 12h4m14 0h4M16 7l-2 7-6 3 2-7z"/><path fill="currentColor" d="m16 7-6 3 4 4z"/></svg><h1 data-i18n="app.title">VDR 核聽工具</h1></div>
@@ -646,7 +653,7 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
  <div class="layout-actions">
   <details id="layoutMenu"><summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 4h18v16H3zM12 4v16M12 12h9"/></svg><span data-i18n="layout.menu">版面</span></summary><div class="layout-pop">
    <div id="layoutNames" role="group" aria-label="版面" data-i18n-aria-label="layout.menu"><button type="button" data-layout="typing" aria-pressed="true" data-i18n="layout.set.typing">聽打</button><button type="button" data-layout="screens" aria-pressed="false" data-i18n="layout.set.screens">雷達畫面</button><button type="button" data-layout="conning" aria-pressed="false" data-i18n="layout.set.conning">操船</button><button type="button" data-layout="overview" aria-pressed="false" data-i18n="layout.set.overview">總覽</button><button type="button" data-layout="mine" aria-pressed="false" data-i18n="layout.set.mine" disabled>我的版面</button></div>
-   <div><button type="button" id="layoutSave" data-i18n="layout.save">存成我的版面</button><button type="button" id="layoutLock" aria-pressed="false" data-i18n="layout.lock">鎖定大小</button><button type="button" id="layoutExport" data-i18n="layout.export">匯出版面檔</button><button type="button" id="layoutImport" data-i18n="layout.import">匯入版面檔</button><input type="file" id="layoutFile" accept=".json" hidden></div>
+   <div><button type="button" id="layoutSave" data-i18n="layout.save">存成我的版面</button><button type="button" id="layoutLock" aria-pressed="false" data-i18n="layout.lock">鎖定大小</button><button type="button" id="layoutExport" data-i18n="layout.export">匯出版面檔</button><button type="button" id="layoutImport" data-i18n="layout.import">匯入版面檔</button><button type="button" id="layoutSecond" aria-pressed="false" data-i18n="layout.second">第二個視窗</button><input type="file" id="layoutFile" accept=".json" hidden></div>
   </div></details>
   <button type="button" id="layoutUndo" title="復原上次的版面變更" data-i18n-title="layout.undoHint" data-i18n="layout.undo" hidden>上一步</button>
   <button type="button" id="resetLayout"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 4v6h6M4 9a8.5 8.5 0 1 1 1.2 9"/></svg><span data-i18n="layout.reset">還原版面</span></button>
@@ -801,7 +808,7 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
 <details id="rawDetails" class="tool" hidden>
  <summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></svg><span data-i18n="layout.raw">原始句子</span><span class="tab-count" id="rawCount"></span></summary>
  <div class="tool-window">
-  <div class="tool-scroll"><input id="rawFilter" type="search" class="rawfilter" data-i18n-placeholder="ui.rawFilter" placeholder="篩選，例如 ETL、$RC 或 ALR" data-i18n-aria-label="ui.rawFilter" aria-label="篩選，例如 ETL、$RC 或 ALR"><div id="rawList"></div></div>
+  <div class="tool-scroll"><input id="rawFilter" type="search" class="rawfilter" data-i18n-placeholder="ui.rawFilter" placeholder="篩選，例如 ETL、$RC 或 ALR" data-i18n-aria-label="ui.rawFilter" aria-label="篩選，例如 ETL、$RC 或 ALR"> <button type="button" id="rawCsv" class="chip ghost" title="目前列出的句子，依時間" data-i18n-title="ui.rawCsvHint" data-i18n="ui.rawCsv">⤓ CSV</button> <span class="note" id="rawCsvNote" role="status"></span><div id="rawList"></div></div>
  </div>
 </details>
 <details id="dataDetails" class="tool">

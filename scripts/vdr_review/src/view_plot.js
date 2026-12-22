@@ -48,7 +48,7 @@ function create(deps) {
   function fitChart() {
     const r = cv.getBoundingClientRect();
     if (!r.width || !r.height) return false;
-    px = window.devicePixelRatio || 1;
+    px = (cv.ownerDocument?.defaultView || window).devicePixelRatio || 1;
     const w = Math.round(r.width * px), h = Math.round(r.height * px);
     if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; plot = null; cursorX = null; }
     Lp = 50 * px; Rp = w - (dist ? 84 : 40) * px; TOP = 8 * px;
