@@ -376,6 +376,17 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         page.wait_for_function("document.querySelectorAll('#rawBody > tr[data-k]').length === 2", timeout=30000)
         etl = page.locator("#rawBody > tr[data-k]").all_inner_texts()
         assert "$RCETL,,A,00,20,B,0*" in etl[0] and "$RCETL,,A,03,30,B,1*" in etl[1], etl
+        # The sentences the filter shows, as a file: by time, as received (#196).
+        with page.expect_download() as download:
+            page.locator("#rawCsv").click()
+        assert download.value.suggested_filename.endswith("_原始句子_篩選.csv"), download.value.suggested_filename
+        saved = Path(download.value.path()).read_text(encoding="utf-8-sig").splitlines()
+        body = [line.split(",", 3) for line in saved[1:]]
+        assert saved[0].endswith(',"UTC","來源","句子（原文）"') and len(body) >= 13, saved[:3]
+        assert all('"$RCETL,' in row[3] for row in body) and [row[1] for row in body] == sorted(row[1] for row in body), body
+        # Both times are of the same moment; the zone of this fixture is not a whole hour, so from the seconds on.
+        assert all(row[0].strip('"')[17:] == row[1][17:23].removesuffix(".000") for row in body), body
+        assert page.locator("#rawCsvNote").inner_text() == f"已匯出 {len(body)} 列"
         page.locator("#rawBody > tr[data-k='string:d9'] .rawtoggle").click()
         # d9 sends the order (O) and the answer-back (A) in every block: 12 ETL sentences, the current one is the second.
         lines = page.locator("#rawBody tr.rawctx li").all_inner_texts()

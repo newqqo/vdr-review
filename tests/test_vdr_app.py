@@ -77,6 +77,40 @@ function check(q) {
 
 
 @pytest.mark.skipif(not NODE, reason="node is not installed")
+def test_raw_sentences_of_all_sources_are_written_in_order_of_time():
+    code = "const assert=require('node:assert/strict');" + source_of("view_raw.js") + r"""
+const {cell}=require('./scripts/vdr_review/src/view_values.js');
+const T0=Date.UTC(2030,0,1,8),group=(source,rows)=>({source,count:rows.length,at:k=>T0+rows[k][0],text:k=>rows[k][1]});
+const a=group('Port 1',[[-5,'$A,early'],[0,'$A,1*00'],[1500,'$A,2'],[1500,'$A,3'],[3000,'$A,late']]);
+const b=group('LAN "x" 1',[[0,'!B,1'],[1499,'=SUM(1)'],[2999,'!B,2']]),empty=group('Port 9',[]);
+const how={from:T0,to:T0+3000,heads:['Time','UTC','Source','Sentence'],local:ms=>'L'+(ms-T0),cell};
+(async()=>{
+  const {parts,rows}=await VDRRawView.csv([a,b,empty],how);
+  const bytes=new Uint8Array(await new Blob(parts).arrayBuffer());
+  assert.deepEqual([...bytes.slice(0,3)],[0xef,0xbb,0xbf]);
+  assert.deepEqual(new TextDecoder().decode(bytes).split('\r\n'),[
+    '"Time","UTC","Source","Sentence"',
+    '"L0",2030-01-01T08:00:00.000Z,"Port 1","$A,1*00"',
+    '"L0",2030-01-01T08:00:00.000Z,"LAN ""x"" 1","!B,1"',
+    '"L1499",2030-01-01T08:00:01.499Z,"LAN ""x"" 1","\'=SUM(1)"',
+    '"L1500",2030-01-01T08:00:01.500Z,"Port 1","$A,2"',
+    '"L1500",2030-01-01T08:00:01.500Z,"Port 1","$A,3"',
+    '"L2999",2030-01-01T08:00:02.999Z,"LAN ""x"" 1","!B,2"','']);
+  assert.equal(rows,6);
+  for(const none of [[],[empty],[group('Port 1',[[-1,'$A']])]])assert.equal((await VDRRawView.csv(none,how)).rows,0);
+  // A long window: every sentence once, in order, and the page gets its turns.
+  let rests=0;
+  const long=[0,1,2].map(i=>group('P'+i,Array.from({length:70000},(_,k)=>[k*3+i,'$'+(k*3+i)])));
+  const all=await VDRRawView.csv(long,{...how,to:T0+300000,rest:async()=>{rests++}});
+  const text=(await new Blob(all.parts).text()).trimEnd().split('\r\n').slice(1);
+  assert.equal(all.rows,210000);assert.equal(text.length,210000);assert.ok(rests>1);
+  assert.ok(text.every((line,i)=>line.endsWith('"$'+i+'"')));
+})().catch(e=>{console.error(e);process.exitCode=1});
+"""
+    subprocess.run([NODE, "-e", code], check=True, cwd=ROOT)
+
+
+@pytest.mark.skipif(not NODE, reason="node is not installed")
 def test_prehashed_recording_identity_uses_original_full_path_order_for_collisions():
     source = (ROOT / "scripts/vdr_review/src/app.js").read_text(encoding="utf-8")
     snippet = source[source.index("async function recordingIdentity("):source.index("\n$('loadbtn').onclick")]

@@ -152,6 +152,8 @@ const rows={
  'ui.shipNow':['播放位置當下的船況','Ship state at the playback position','再生位置の船の状態','播放位置当下的船况'],
  'ui.seqSearch':['搜尋，例如 全速 或 MMSI','Search, e.g. full or an MMSI','検索（例：全速、MMSI）','搜索，例如 全速 或 MMSI'],
  'ui.night':['夜間配色','Night colors','夜間配色','夜间配色'],
+ 'ui.rawCsv':['⤓ CSV','⤓ CSV','⤓ CSV','⤓ CSV'],
+ 'ui.rawCsvHint':['目前列出的句子，依時間','The sentences listed now, by time','表示中のセンテンスを時刻順に','目前列出的语句，按时间'],
  'ui.rawFilter':['篩選，例如 ETL、$RC 或 ALR','Filter, e.g. ETL, $RC or ALR','絞り込み（例：ETL、$RC、ALR）','筛选，例如 ETL、$RC 或 ALR'],
  'ui.close':['關閉','Close','閉じる','关闭'],
  'ui.vesselTracks':['船舶航跡','Vessel tracks','船舶航跡','船舶航迹'],
