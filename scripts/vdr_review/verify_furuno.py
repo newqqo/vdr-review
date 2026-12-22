@@ -448,6 +448,8 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         assert page.locator("#radarCap_radar0_0").inner_text().startswith("Radar 1") and "received by the VDR" in page.locator("#radarState_radar0_0").text_content()
         page.locator("#toolDock [data-tab=digital]").click()
         assert "3 digital inputs have records" in page.locator("#digitalList").inner_text()
+        # The row is marked just after the panel opens. Kept after a language switch, and only one row.
+        page.locator("#digitalList tr.cur").first.wait_for()
         assert page.locator("#digitalList tr.cur").count() == 1, "highlight kept after a language switch"
         assert "State at the playback position" in page.locator("#digitalList").inner_text()
         page.locator("#toolDock [data-tab=conning]").click()
@@ -458,6 +460,7 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         assert "Rudder angle" in conning_en and "Manual" in conning_en and "answer Full ahead, Full away (F/A) (bridge)" in conning_en, conning_en
         page.locator("#toolDock [data-tab=event]").click()
         assert "Events" in page.locator("#toolDock [data-tab=event]").inner_text() and "Manual → Autopilot (heading)" in page.locator("#eventList").inner_text()
+        page.locator("#eventList tr.cur").first.wait_for()
         assert page.locator("#eventList tr.cur").count() == 1, "event highlight kept after a language switch"
         page.locator("#uiLanguage").select_option("zh-TW")
         visibility = result["radar_visibility"] = verify_radar_visibility(page, t0)
