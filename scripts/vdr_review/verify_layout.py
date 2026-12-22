@@ -229,7 +229,8 @@ def enlarge(page) -> dict:
     page.locator(".area-full[data-area=text]").click()
     assert page.locator("#map").is_hidden() and page.locator("#radarDetails").is_hidden() and page.locator("#edcompose").is_visible()
     page.locator(".area-full[data-area=text]").click()
-    assert rects(page, "toolDock", "radarDetails", "edpanel") == row
+    back = rects(page, "toolDock", "radarDetails", "edpanel")
+    assert back == row, (row, back)
     return {"radar_width": [round(row["radarDetails"][2]), round(large["radarDetails"][2])]}
 
 
