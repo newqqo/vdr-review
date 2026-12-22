@@ -31,14 +31,16 @@
     return ([1, 1.5, 2, 3, 5, 10].find(n => n * unit >= value - 1e-9) || 10) * unit;
   }
 
-  /** Reports inside the window, and the last one before it, which may still apply. @param {any[]} list @param {number} from @param {number} to */
-  function within(list, from, to) {
-    const rows = [];
+  /** Reports inside the window, and the last one before it (of each `key`), which may still apply.
+   * @param {any[]} list @param {number} from @param {number} to @param {(x: any) => string} [key] @returns {any[]} */
+  function within(list, from, to, key = () => '') {
+    const rows = [], before = new Map();
     for (const x of list || []) {
       if (x.t > to) break;
-      if (x.t < from) rows[0] = x; else rows.push(x);
+      if (x.t >= from) { rows.push(x); continue; }
+      const k = key(x); before.delete(k); before.set(k, x);
     }
-    return rows;
+    return [...before.values(), ...rows];
   }
 
   /** @param {any[]} rows @param {(x: any) => string} key @returns {Map<string, any[]>} */
@@ -113,7 +115,7 @@
     // Engine telegraph: a lane per engine and source, stepped, because a lever stays where it was put.
     const codeOf = /** @type {Record<string, string>} */ ({});
     for (const [code, level] of Object.entries(LEVEL)) codeOf[level] = code;
-    for (const [id, rows] of [...grouped(cut('telegraph').filter(x => x.lever in LEVEL), x => x.port + '|' + x.engine)].sort((a, b) => a[0].localeCompare(b[0], 'en', { numeric: true }))) {
+    for (const [id, rows] of [...grouped(within(V.telegraph, from, to, x => x.port + '|' + x.engine + '|' + x.order).filter(x => x.lever in LEVEL), x => x.port + '|' + x.engine)].sort((a, b) => a[0].localeCompare(b[0], 'en', { numeric: true }))) {
       const step = (/** @type {string} */ kind, /** @type {string} */ label, /** @type {boolean} */ order) => ({ label: () => tr(label),
         points: points(rows.filter(x => x.order === kind), x => LEVEL[/** @type {keyof typeof LEVEL} */ (x.lever)]), order, step: true, limit: HOLD, hold: true });
       const series = [step('A', 'trend.answer', false), step('O', 'trend.telegraphOrder', true)];

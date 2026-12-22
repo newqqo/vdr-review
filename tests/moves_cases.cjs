@@ -1,0 +1,76 @@
+'use strict';
+// Fixed Node entry point for test_vdr_moves.py (finding conning moves, view_moves.js). All sentences are synthetic.
+const SRC = require('node:path').resolve(__dirname, '../scripts/vdr_review/src');
+global.DSP = require(SRC + '/dsp.js');
+const V = require(SRC + '/vdr.js'), T = require(SRC + '/view_trend.js'), M = require(SRC + '/view_moves.js');
+
+const nmea = body => '$' + body + '*' + [...body].reduce((x, c) => x ^ c.charCodeAt(0), 0).toString(16).toUpperCase().padStart(2, '0');
+const rec = (sec, port, body) => ({ t: sec * 1000, port, s: nmea(body) });
+const names = { tr: (key, p) => p ? key + '(' + Object.values(p).join('|') + ')' : key, sourceLabel: port => 'in ' + port, rowLabel: key => key, lever: code => 'c' + code };
+const lanes = (records, from, to) => T.lanes(V.conningSeries(records.sort((a, b) => a.t - b.t)).values, from * 1000, to * 1000, names);
+const find = (records, from = 0, to = 600) => Object.fromEntries(M.choices(lanes(records, from, to), from * 1000, to * 1000).map(c => [c.key, c.hits.map(h => ({
+  t: h.t / 1000, to: h.to / 1000, peak: h.peak, already: h.already, order: h.order == null ? null : h.order / 1000, answer: h.answer == null ? null : h.answer / 1000,
+  alone: h.alone, who: h.who.map(w => w()) }))]));
+// Engine telegraph: order (O) or answer (A), lever step and engine.
+const etl = (sec, kind, step, engine = 1, port = 'd2') => rec(sec, port, `IIETL,000000,${kind},${step},20,B,${engine}`);
+const rsa = (sec, stbd) => rec(sec, 'd5', `AGRSA,${stbd.toFixed(1)},A,,V`);
+const rpm = (sec, value, n = 0) => rec(sec, 'd6', `IIRPM,S,${n},${value.toFixed(1)},,A`);
+// A value reported every second, given as [from, to, value] stretches.
+const every = (make, ...parts) => parts.flatMap(([a, b, v]) => Array.from({ length: b - a }, (_, i) => make(a + i, v)));
+
+const cases = {
+  // One place per order with its answer; an unanswered order and an answer alone are told apart.
+  telegraph() {
+    return find([etl(10, 'O', '04'), etl(12, 'A', '04'), etl(100, 'O', '14'), etl(103, 'A', '14'), etl(160, 'O', '00'), etl(161, 'A', '00'),
+      etl(300, 'O', '12'), etl(320, 'O', '00'), etl(500, 'A', '13'), etl(540, 'A', '00')]);
+  },
+  // An order given before the window still applies at its start.
+  before() {
+    return find([etl(40, 'O', '14', 1), etl(50, 'O', '14', 2), etl(52, 'A', '14', 2), etl(130, 'O', '00', 1), etl(130, 'O', '00', 2), etl(131, 'A', '00', 2)], 100, 600).astern;
+  },
+  // Both engines together are one place; one engine alone is named.
+  engines() {
+    return find([etl(5, 'O', '03', 1), etl(5, 'O', '03', 2), etl(100, 'O', '14', 1), etl(102, 'O', '14', 2), etl(140, 'O', '00', 1), etl(140, 'O', '00', 2), etl(300, 'O', '12', 2), etl(330, 'O', '00', 2)]).astern;
+  },
+  // Large angles: one place until the rudder is back inside 25 degrees, a new one after reports stopped.
+  rudder() {
+    const r = find(every(rsa, [0, 20, 0], [20, 40, 31], [40, 45, 27], [45, 60, 35], [60, 80, 10], [80, 90, -33], [90, 100, 0], [100, 110, 32], [200, 210, 32], [210, 220, 0]));
+    return { stbd: r.stbd, port: r.port, keys: Object.keys(r) };
+  },
+  // The sign of RPM is a direction of rotation: the shaft that always turns negative is not astern.
+  shafts() {
+    const r = find([...every((s, v) => rpm(s, v, 1), [0, 100, 90], [100, 130, 0], [130, 160, -60], [160, 170, 0]), ...every((s, v) => rpm(s, v, 2), [0, 100, -90], [100, 170, 0])]);
+    return { reverse: r.reverse, keys: Object.keys(r) };
+  },
+  // Rudder movements of 10 degrees or more: small corrections and a slow drift do not count, a turn back does.
+  helm() {
+    const moves = (...parts) => M.helmMoves(every((s, v) => [s * 1000, v], ...parts)).map(t => t / 1000);
+    return { still: moves([0, 60, 2]), small: moves([0, 20, 0], [20, 40, 5], [40, 60, -4]), there: moves([0, 20, 0], [20, 40, 15], [40, 60, 0]),
+      ramp: M.helmMoves(Array.from({ length: 40 }, (_, i) => [i * 1000, Math.min(20, Math.max(0, i - 10))])).map(t => t / 1000),
+      zigzag: moves([0, 20, 0], [20, 23, 20], [23, 26, -20], [26, 40, 20]) };
+  },
+  // Periods: many moves within 5 minutes, not overlapping, in time order; sound changes the ranking only.
+  busy() {
+    const quiet = every(rsa, [0, 3600, 0]).filter(r => !(r.t >= 1000e3 && r.t < 1200e3) && !(r.t >= 2400e3 && r.t < 2600e3));
+    const first = Array.from({ length: 4 }, (_, i) => every(rsa, [1000 + i * 40, 1020 + i * 40, 20], [1020 + i * 40, 1040 + i * 40, 0])).flat();
+    const second = every(rsa, [2400, 2430, 20], [2430, 2460, 0], [2460, 2600, 0]);
+    const bells = [etl(1, 'O', '04'), etl(1, 'A', '04'), etl(2400, 'A', '00'), etl(2430, 'A', '14'), etl(2500, 'A', '00'), etl(3400, 'A', '02')];  // orders are hardly recorded
+    const list = M.busy(lanes([...quiet, ...first, ...second, ...bells], 0, 3600), 0, 3600e3), show = p => [p.from / 1000, p.to / 1000, p.telegraph, p.rudder];
+    const plain = M.ranked(list).map(show);
+    const heard = M.ranked(list.map((p, i) => ({ ...p, sound: i ? 300e3 : 0 }))).map(show);
+    return { list: list.map(show), plain, heard };
+  },
+  // An hour of port manoeuvres does not push out a short event later on.
+  crowded() {
+    const port = Array.from({ length: 90 }, (_, i) => every(rsa, [i * 40, i * 40 + 20, 20], [i * 40 + 20, i * 40 + 40, -20])).flat();
+    const sea = [...every(rsa, [3600, 9000, 0]), ...every(rsa, [9000, 9030, 25], [9030, 9060, -25], [9060, 9090, 0])];
+    return M.busy(lanes([...port, ...sea], 0, 9100), 0, 9100e3).map(p => [p.from / 1000, p.rudder]);
+  },
+  covered() {
+    return [M.covered([[0, 10], [5, 20], [30, 40]], 0, 100), M.covered([[0, 10], [2, 4]], 5, 8), M.covered([], 0, 5)];
+  },
+};
+
+const name = process.argv[2];
+if (!Object.hasOwn(cases, name)) throw Error('Unknown moves test');
+console.log(JSON.stringify(cases[name]()));

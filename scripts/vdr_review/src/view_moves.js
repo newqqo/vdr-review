@@ -1,0 +1,299 @@
+// @ts-check
+// 找操船動作：倒車令與各檔位、大舵角、主機倒轉，以及操作與聲音都密集的時段。用曲線（view_trend.js）同一份資料，只供跳到時間點。
+// Finds conning moves: telegraph steps, large rudder angles, an engine running astern, and periods with many orders and
+// much sound. It reads the same lanes as the curves and only takes the user to a time; nothing here is exported.
+(function (/** @type {any} */ root) {
+  'use strict';
+  const TREND = typeof module !== 'undefined' && module.exports ? require('./view_trend.js') : root.VDRTrend;
+  /** A rudder is large from 30 degrees and stays one place until it is back inside 25; a shaft is reversed, or a pitch astern, from 10 rpm or %. */
+  const LARGE = 30, EASED = 25, REVERSED = 10;
+  /** An answer up to 2 minutes after an order (or 10 s before it, as inputs differ) belongs to it. Two engines moved within 30 s are one place. */
+  const ANSWER = 120000, EARLY = 10000, TOGETHER = 30000;
+  /** Busy periods: 5 minutes from 30 s before a first order, at least 3 moves, the 10 busiest that do not overlap.
+   * At most 2 from any half hour, or entering and leaving port would push out a short event at sea. */
+  const PERIOD = 300000, LEAD = 30000, LEAST = 3, MOST = 10, NEAR = 1800000, FROM_ONE = 2;
+  /** A rudder movement counts from 10 degrees; after 8 s within 3 degrees the next one starts from there. */
+  const HELM = 10, STEADY = 3, REST = 8000;
+  /** Telegraph steps by level, with the words used on board. */
+  const STEP = /** @type {Record<string, [string, string]>} */ ({ '-5': ['15', 'Crash astern'], '-4': ['14', 'Full astern'], '-3': ['13', 'Half astern'], '-2': ['12', 'Slow astern'],
+    '-1': ['11', 'Dead slow astern'], '0': ['00', 'Stop'], '1': ['01', 'Dead slow ahead'], '2': ['02', 'Slow ahead'], '3': ['03', 'Half ahead'], '4': ['04', 'Full ahead'],
+    '5': ['05', 'Navigation full ahead'] });
+
+  /**
+   * @typedef {[number, number]} Point UTC ms and value
+   * @typedef {{ label: () => string, points: Point[], order: boolean, limit: number, hold: boolean }} Series
+   * @typedef {{ key: string, title: () => string, text: (value: number) => string, series: Series[] }} Lane
+   * @typedef {{ from: number, to: number, peak: number, already: boolean }} Run
+   * @typedef {{ t: number, to: number, peak: number, already: boolean, order: number | null, answer: number | null, alone: boolean,
+   *   text: (value: number) => string, who: (() => string)[] }} Hit
+   * @typedef {{ key: string, group: 'telegraph' | 'rudder' | 'engine', hits: Hit[] }} Choice
+   * @typedef {{ from: number, to: number, telegraph: number, rudder: number, sound: number | null }} Period sound in ms, null while unknown
+   */
+
+  /**
+   * Stretches where a value counts, from the first report that enters to the first that no longer stays.
+   * A lever holds until it is moved; any other value ends where reports stop.
+   * @param {Series} series @param {(v: number) => boolean} enter @param {(v: number) => boolean} stay @param {number} from @param {number} to
+   * @returns {Run[]}
+   */
+  function runs(series, enter, stay, from, to) {
+    const out = /** @type {Run[]} */ ([]);
+    let run = /** @type {Run | null} */ (null), before = -Infinity;
+    for (const [t, v] of series.points) {
+      if (run && !series.hold && t - before > series.limit) run = null;
+      if (run && !stay(v)) { run.to = t; run = null; }
+      if (!run && enter(v)) out.push(run = { from: t, to: t, peak: v, already: false });
+      if (run) { run.to = t; if (Math.abs(v) > Math.abs(run.peak)) run.peak = v; }
+      before = t;
+    }
+    if (run && series.hold) run.to = to;
+    // The report before the window only tells what was already so when it begins.
+    return out.filter(r => r.to >= from).map(r => r.from < from ? { ...r, from, already: true } : r);
+  }
+
+  /** Orders with the answer that follows, then answers without an order. @param {Lane} lane @param {(v: number) => boolean} test @param {number} from @param {number} to @returns {Hit[]} */
+  function telegraphHits(lane, test, from, to) {
+    const read = (/** @type {boolean} */ order) => lane.series.filter(s => s.order === order).flatMap(s => runs(s, test, test, from, to));
+    const orders = read(true), answers = read(false), answered = lane.series.some(s => !s.order), out = /** @type {Hit[]} */ ([]);
+    const base = { text: lane.text, who: [lane.title] };
+    orders.forEach((o, i) => {
+      const until = Math.min(o.from + ANSWER, (orders[i + 1]?.from ?? Infinity) - EARLY);
+      const k = answers.findIndex(a => a.from >= o.from - EARLY && a.from <= until), a = k < 0 ? null : answers.splice(k, 1)[0];
+      out.push({ ...base, t: Math.min(o.from, a?.from ?? o.from), to: a ? a.to : o.to, peak: a && Math.abs(a.peak) > Math.abs(o.peak) ? a.peak : o.peak,
+        already: o.already, order: o.from, answer: a && a.from, alone: !a && answered });
+    });
+    for (const a of answers) out.push({ ...base, t: a.from, to: a.to, peak: a.peak, already: a.already, order: null, answer: a.from, alone: false });
+    return out;
+  }
+
+  /** The same move of several engines, rudders or inputs is one place; it names them only when some did not move. @param {Hit[][]} lists @returns {Hit[]} */
+  function together(lists) {
+    const out = /** @type {Hit[]} */ ([]);
+    for (const hit of lists.flat().sort((a, b) => a.t - b.t)) {
+      const same = out.find(h => hit.t - h.t <= TOGETHER && !h.who.includes(hit.who[0]));
+      if (!same) { out.push({ ...hit, who: [...hit.who] }); continue; }
+      same.who.push(hit.who[0]); same.to = Math.max(same.to, hit.to); same.already ||= hit.already;
+      if (Math.abs(hit.peak) > Math.abs(same.peak)) { same.peak = hit.peak; same.text = hit.text; }
+    }
+    for (const h of out) if (h.who.length === lists.length) h.who = [];
+    return out;
+  }
+
+  /**
+   * What can be found between two UTC ms, each with its places in time order. Astern, large rudder angles and running
+   * astern are listed even when there are none, so that "none" is an answer; other steps only where they occur.
+   * @param {Lane[]} lanes @param {number} from @param {number} to @returns {Choice[]}
+   */
+  function choices(lanes, from, to) {
+    const out = /** @type {Choice[]} */ ([]);
+    const telegraphs = lanes.filter(l => l.key.startsWith('telegraph')), rudder = lanes.find(l => l.key === 'rudder');
+    if (telegraphs.length) {
+      const at = (/** @type {(v: number) => boolean} */ test) => together(telegraphs.map(l => telegraphHits(l, test, from, to)));
+      out.push({ key: 'astern', group: 'telegraph', hits: at(v => v < 0) });
+      for (const level of [-5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5]) {
+        const hits = at(v => v === level);
+        if (hits.length) out.push({ key: 'step' + level, group: 'telegraph', hits });
+      }
+    }
+    const seen = (/** @type {Lane} */ lane, /** @type {Series} */ s, /** @type {(v: number) => boolean} */ enter, /** @type {(v: number) => boolean} */ stay) =>
+      runs(s, enter, stay, from, to).map(r => /** @type {Hit} */ ({ t: r.from, to: r.to, peak: r.peak, already: r.already, order: null, answer: null, alone: false, text: lane.text, who: [s.label] }));
+    if (rudder) {
+      const actual = rudder.series.filter(s => !s.order), series = actual.length ? actual : rudder.series;
+      for (const [key, sign] of /** @type {[string, number][]} */ ([['stbd', 1], ['port', -1]]))
+        out.push({ key, group: 'rudder', hits: together(series.map(s => seen(rudder, s, v => v * sign >= LARGE, v => v * sign >= EASED))) });
+    }
+    // The sign of RPM is the direction of rotation, not ahead or astern: reversed is against the way that shaft mostly turned.
+    const engines = lanes.filter(l => l.key.startsWith('rpm') || l.key === 'pitch').flatMap(l => l.series.map(s => {
+      const way = l.key !== 'pitch' && s.points.reduce((n, [, v]) => n + (Math.abs(v) < REVERSED ? 0 : Math.sign(v)), 0) < 0 ? -1 : 1;
+      return seen(l, s, v => v * way <= -REVERSED, v => v * way < 0);
+    }));
+    if (engines.length) out.push({ key: 'reverse', group: 'engine', hits: together(engines) });
+    return out;
+  }
+
+  /** When the rudder started each movement of 10 degrees or more, UTC ms. @param {Point[]} points @returns {number[]} */
+  function helmMoves(points) {
+    const out = [];
+    if (!points.length) return out;
+    // `pivot` is where the current movement began or turned; `rest` is where the rudder last came to a stop.
+    let pivot = points[0][1], way = 0, rest = pivot, since = points[0][0];
+    for (const [t, v] of points) {
+      if (Math.abs(v - rest) > STEADY) { rest = v; since = t; } else if (t - since >= REST) { pivot = rest; way = 0; }
+      if (way && (v - pivot) * way > 0) pivot = v;
+      else if (Math.abs(v - pivot) >= HELM) { way = Math.sign(v - pivot); pivot = v; out.push(t); }
+    }
+    return out;
+  }
+
+  /**
+   * The busiest periods by telegraph changes and rudder movements, in time order.
+   * @param {Lane[]} lanes @param {number} from @param {number} to @returns {Period[]}
+   */
+  function busy(lanes, from, to) {
+    const moves = /** @type {{ t: number, bell: number }[]} */ ([]);
+    const bells = lanes.filter(l => l.key.startsWith('telegraph')).flatMap(l => {
+      // Some recordings hold hardly any orders, others no answers: the line that moved most is counted.
+      const changes = l.series.map(({ points: p }) => p.filter(([, v], i) => i && v !== p[i - 1][1]).map(([t]) => t));
+      return changes.reduce((a, b) => b.length > a.length ? b : a);
+    }).sort((a, b) => a - b);
+    for (const t of bells) if (t >= from && !(moves.length && t - moves[moves.length - 1].t < 3000)) moves.push({ t, bell: 1 });
+    const rudder = lanes.find(l => l.key === 'rudder')?.series.find(s => !s.order);
+    for (const t of helmMoves(rudder?.points || [])) if (t >= from) moves.push({ t, bell: 0 });
+    moves.sort((a, b) => a.t - b.t);
+    const all = /** @type {Period[]} */ ([]);
+    let end = 0, bell = 0;
+    moves.forEach((m, i) => {
+      const start = Math.max(from, m.t - LEAD), until = Math.min(to, start + PERIOD);
+      while (end < moves.length && moves[end].t <= until) bell += moves[end++].bell;
+      if (end - i >= LEAST) all.push({ from: start, to: until, telegraph: bell, rudder: end - i - bell, sound: null });
+      bell -= m.bell;
+    });
+    const picked = /** @type {Period[]} */ ([]);
+    for (const p of all.sort((a, b) => count(b) - count(a) || a.from - b.from)) {
+      if (picked.length === MOST) break;
+      if (picked.every(q => p.to <= q.from || p.from >= q.to) && picked.filter(q => Math.abs(p.from - q.from) < NEAR).length < FROM_ONE) picked.push(p);
+    }
+    return picked.sort((a, b) => a.from - b.from);
+  }
+  const count = (/** @type {Period} */ p) => p.telegraph + p.rudder;
+  /** Busiest first: sound all the time doubles the weight of the moves; a period without known sound gets the average. @param {Period[]} periods @returns {Period[]} */
+  function ranked(periods) {
+    const share = (/** @type {Period} */ p) => p.sound == null ? null : p.sound / Math.max(1, p.to - p.from), known = periods.map(share).filter(x => x != null);
+    const usual = known.length ? known.reduce((a, b) => a + /** @type {number} */ (b), 0) / known.length : 0;
+    return [...periods].sort((a, b) => count(b) * (1 + (share(b) ?? usual)) - count(a) * (1 + (share(a) ?? usual)) || a.from - b.from);
+  }
+
+  /** Milliseconds covered by any of the intervals inside a period. @param {[number, number][]} intervals @param {number} from @param {number} to */
+  function covered(intervals, from, to) {
+    let sum = 0, until = from;
+    for (const [a, b] of [...intervals].sort((x, y) => x[0] - y[0])) {
+      const start = Math.max(a, until), end = Math.min(b, to);
+      if (end > start) { sum += end - start; until = end; }
+    }
+    return sum;
+  }
+
+  /**
+   * The "Find" menu above the conning panel; tick(t) marks the place at the playhead.
+   * @param {VDRViewContext & { conningRows: any[], lever: (code: string) => string, timeLink: (ms: number, label: string) => string,
+   *   activity: (ch: string) => [number, number][], analyse: (channels: string[], start: number, end: number, signal: AbortSignal) => Promise<any> }} deps
+   */
+  function create(deps) {
+    const { $, tr, esc, html, fmtClock, fmtDT, S, CHS, T0, DUR, tz, ofs, tNow, queryMs, seekReport, reviewStart, reviewEnd, editor, sourceLabel, conningRows, lever, timeLink, activity, analyse } = deps;
+    const panel = $('conningDetails'), pick = $('movePick'), list = $('moveList');
+    const names = { tr, sourceLabel, lever, rowLabel: (/** @type {string} */ key) => conningRows.find(r => r.key === key)?.label() ?? key };
+    let found = /** @type {Choice[]} */ ([]), periods = /** @type {Period[]} */ ([]), order = /** @type {Period[]} */ ([]), builtFor = '', chosen = '', current = -1;
+    let scan = /** @type {AbortController | null} */ (null), done = 0;
+    const step = (/** @type {number} */ level) => { const [code, english] = STEP[level], name = lever(code); return name === english ? name : name + ' ' + english.toUpperCase(); };
+    const label = (/** @type {string} */ key) => key.startsWith('step') ? step(+key.slice(4)) : tr('moves.' + key);
+    const lasting = (/** @type {number} */ ms) => { const s = Math.round(ms / 1000); return s < 60 ? tr('moves.seconds', { seconds: s }) : tr('moves.minutes', { minutes: Math.floor(s / 60), seconds: s % 60 }); };
+    const at = (/** @type {number} */ ms) => fmtClock(ms / 1000).slice(0, 8);
+
+    function build() {
+      const from = reviewStart(), to = reviewEnd(), V = S.conning?.values;
+      if (builtFor === from + '|' + tz()) return;
+      builtFor = from + '|' + tz(); stop();
+      const lanes = V ? TREND.lanes({ rudder: V.rudder, order: V.order, telegraph: V.telegraph, rpm: V.rpm }, from, to, names) : [];
+      found = choices(lanes, from, to); periods = busy(lanes, from, to); order = periods;
+      // What was not recorded is said once, so that a missing picture or choice is not taken for a fault.
+      const missing = [['rudder', 'rudder'], ['telegraph', 'telegraph'], ['rpm', 'rpmE']].filter(([kind]) => !V?.[kind]?.length).map(([, row]) => 'conn.row.' + row);
+      $('moves').hidden = !found.length && !missing.length;
+      $('movesBar').hidden = !found.length;
+      html('movesMissing', () => missing.length ? esc(tr('moves.missing', { names: missing.map(k => tr(k)).join(tr('conn.sep')) })) : '');
+      if (chosen !== 'busy' && !found.some(c => c.key === chosen)) chosen = '';
+      html('movePick', options); show();
+      if (chosen === 'busy') listen();
+    }
+    function options() {
+      const option = (/** @type {string} */ key, /** @type {number} */ n) => '<option value="' + key + '"' + (key === chosen ? ' selected' : '') + '>' + esc(tr('moves.option', { label: label(key), count: n })) + '</option>';
+      return '<option value="">' + esc(tr('moves.pick')) + '</option>' + (['telegraph', 'rudder', 'engine']).map(g => {
+        const own = found.filter(c => c.group === g);
+        return own.length ? '<optgroup label="' + esc(tr(g === 'engine' ? 'moves.engine' : 'conn.row.' + g)) + '">' + own.map(c => option(c.key, c.hits.length)).join('') + '</optgroup>' : '';
+      }).join('') + '<optgroup label="' + esc(tr('moves.periods')) + '">' + option('busy', periods.length) + '</optgroup>';
+    }
+    /** The rows shown, as [time, end, words]. @returns {[number, number, string][]} */
+    function rows() {
+      if (chosen === 'busy') return order.map(p => [p.from, p.to, tr('moves.count', { telegraph: p.telegraph, rudder: p.rudder }) + tr('conn.sep')
+        + (p.sound == null ? tr('moves.soundUnknown') : tr('moves.sound', { time: lasting(p.sound) }))]);
+      const choice = found.find(c => c.key === chosen);
+      return (choice?.hits || []).map(h => [h.t, h.to, [
+        h.who.map(w => w()).join('＋'),
+        h.already ? tr('moves.already') : '',
+        chosen === 'astern' ? step(h.peak) : choice?.group === 'telegraph' ? '' : tr('moves.most', { value: h.text(h.peak) }),
+        choice?.group !== 'telegraph' || h.already ? '' : h.order != null && h.answer != null
+          ? (h.answer - h.order >= 1000 ? tr('moves.answered', { seconds: Math.round((h.answer - h.order) / 1000) }) : tr('moves.both'))
+          : tr(h.alone ? 'moves.unanswered' : h.order != null ? 'trend.telegraphOrder' : 'trend.answer'),
+        tr('moves.held', { time: lasting(h.to - h.t) })].filter(Boolean).join(tr('conn.sep'))]);
+    }
+    let shown = /** @type {[number, number, string][]} */ ([]);
+    function show() {
+      current = -1;
+      html('moveList', () => { shown = rows(); return shown.map(([t, to, words], i) => '<li data-i="' + i + '"' + (i === current ? ' class="cur"' : '') + ' title="' + esc(fmtDT(t)) + '">'
+        + timeLink(t, chosen === 'busy' ? at(t) + '–' + at(to) : at(t)) + ' <span>' + esc(words) + '</span></li>').join(''); });
+      html('moveStatus', () => esc(!chosen ? '' : scan ? tr('moves.scanning', { done, count: periods.length }) : shown.length ? '' : tr('moves.none')));
+      list.hidden = !shown.length;
+      $('movePrev').disabled = $('moveNext').disabled = !shown.length;
+      tick(tNow());
+    }
+    /** Sound in a period on any channel, with the transcript; null unless one channel is analysed for most of it. @param {Period} p */
+    function soundIn(p) {
+      const start = T0 + ofs(), a = Math.max(0, p.from / 1000 - start), b = Math.min(DUR, p.to / 1000 - start), spans = /** @type {[number, number][]} */ ([]);
+      let known = false;
+      for (const ch of Object.keys(CHS)) {
+        const flags = CHS[ch].envKnown, size = Math.round(b - a);
+        let n = 0;
+        for (let k = 0; k < size; k++) if (!flags || flags[Math.floor((a + k) * DSP.ENV_RATE)]) n++;
+        if (n < size * .8) continue;
+        known = true;
+        for (const [x, y] of activity(ch)) if (y > a && x < b) spans.push([x * 1000, y * 1000]);
+      }
+      if (!known) return null;
+      for (const lines of Object.values(editor()?.state() || {})) for (const c of /** @type {any[]} */ (lines)) if (c.text && c.end > a && c.start < b) spans.push([c.start * 1000, c.end * 1000]);
+      return covered(spans, a * 1000, b * 1000);
+    }
+    function stop() { scan?.abort(); scan = null; }
+    /** Reads the sound of the candidate periods only, one after the other, and ranks them once all are known. */
+    async function listen() {
+      stop();
+      const own = scan = new AbortController(), channels = Object.keys(CHS), start = T0 + ofs();
+      done = 0; order = periods; show();
+      for (const p of periods) {
+        p.sound = soundIn(p);
+        if (p.sound == null && channels.length) {
+          try { await analyse(channels, p.from / 1000 - start, p.to / 1000 - start, own.signal); } catch { /* the period keeps "not analysed" */ }
+          if (own.signal.aborted) return;
+          p.sound = soundIn(p);
+        }
+        done++; show();
+      }
+      scan = null; order = ranked(periods); show();
+    }
+    function tick(/** @type {number} */ t) {
+      if (!panel.open) return;
+      build();
+      const ms = queryMs(t);
+      let now = -1;
+      shown.forEach(([from, to], i) => { if (from <= ms && ms <= Math.max(to, from + 1000)) now = i; });
+      if (now === current) return;
+      list.querySelector('li.cur')?.classList.remove('cur');
+      current = now;
+      list.querySelector('li[data-i="' + now + '"]')?.classList.add('cur');
+    }
+    const go = (/** @type {number} */ way) => {
+      const now = queryMs(tNow()), times = shown.map(r => r[0]).sort((a, b) => a - b);
+      const t = way > 0 ? times.find(x => x > now + 500) : times.reverse().find(x => x < now - 1500);
+      if (t != null) seekReport(t);
+    };
+    pick.onchange = () => { chosen = pick.value; stop(); if (chosen === 'busy') listen(); else show(); };
+    $('movePrev').onclick = () => go(-1);
+    $('moveNext').onclick = () => go(1);
+    list.onclick = (/** @type {any} */ e) => { const b = e.target.closest('[data-t]'); if (b) seekReport(+b.dataset.t); };
+    const opened = panel.ontoggle;
+    panel.ontoggle = (/** @type {any} */ e) => { opened?.call(panel, e); tick(tNow()); };
+    return { tick };
+  }
+
+  const api = { create, runs, choices, helmMoves, busy, ranked, covered };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.VDRMoves = api;
+})(typeof self !== 'undefined' ? self : this);

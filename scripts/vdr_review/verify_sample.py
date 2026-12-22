@@ -71,6 +71,7 @@ def verify(browser, html: Path, folder: Path) -> dict:
         result["map_targets"] = check_map_targets(page, t0)
         result["event_marks"] = check_event_marks(page, t0)
         result["plot"] = check_plot_readout(page, t0)
+        result["find"] = check_find(page, t0)
         result["mark_and_channel"] = check_mark_and_channel(page)
         assert page.locator("#radarDetails").evaluate("e=>e.open"), "the screens start open (#48)"
         page.locator("#radarTabs [data-k='all']").click()
@@ -286,6 +287,21 @@ def check_plot_readout(page, t0: int) -> dict:
     page.wait_for_function("() => document.querySelector('#cvRead').hidden && document.querySelector('#cvHover').hidden")
     page.locator("#navigationDetails").evaluate("n => { n.open = false; }")
     return {"readout": read, "panel": panel, "red_scale_pixels": red}
+
+
+def check_find(page, t0: int) -> list:
+    """"Find" in the conning panel: the telegraph order and its answer are one place, and a click goes there (#121)."""
+    page.locator("#conningDetails > summary").click()
+    page.locator("#movePick option[value=step3]").wait_for(state="attached")  # filled when the panel opens
+    options = page.locator("#movePick option").all_text_contents()
+    assert "任何倒車（0）" in options and "半速前進 HALF AHEAD（1）" in options and "右舵 30° 以上（0）" in options, options
+    page.locator("#movePick").select_option("step3")
+    assert "指令，2 秒後回應" in page.locator("#moveList li").inner_text() and not page.locator("#movesMissing").is_visible()
+    page.locator("#moveList .etime").click()
+    page.wait_for_function("document.querySelector('#clock').innerText.startsWith('16:00:45') && document.querySelector('#moveList li.cur')")
+    seek(page, t0 + 20_000)
+    page.locator("#conningDetails").evaluate("n => { n.open = false; }")
+    return options
 
 
 def check_mark_and_channel(page) -> dict:
