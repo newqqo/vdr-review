@@ -22,6 +22,15 @@ i{border-color:var(--c)}@media (width<9px){u{background:rgba(255,255,255,.5)}}`)
     return { white: same('#ffffff'), header: same('#132f43'), red: [hue('#c92a2a'), hue(NIGHT.tone('#c92a2a', 'ink'))], green: [hue('#22753a'), hue(NIGHT.tone('#22753a', 'ink'))],
       alpha: NIGHT.tone('#ffffff80', 'surface').slice(7), off: NIGHT.of('#fff', 'surface'), bad: ['#12345', 'red'].map(c => NIGHT.tone(c, 'ink')) };
   },
+  // Every rule that sets both a text colour and an area: how readable it is by day and at night.
+  rules() {
+    const values = css => { const root = Object.fromEntries([...css.matchAll(/(--[\w-]+):(#[0-9a-f]{3,8})/gi)].map(m => [m[1], m[2]]));
+      const solve = v => /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(v) ? v : v === 'white' ? '#ffffff' : root[(v.match(/^var\((--[\w-]+)/) || [])[1]];
+      return [...css.matchAll(/([^{};]+)\{([^{}]*)\}/g)].map(([, name, body]) => { const of = p => { const m = new RegExp('(?:^|;)\\s*' + p + '\\s*:\\s*([^;]+)').exec(body); return m && solve(m[1].trim()); };
+        const back = of('background(?:-color)?'), text = of('color'); return back && text ? [name.trim().slice(-60), contrast(text, back)] : null; }); };
+    const day = values(page), night = values(NIGHT.css(page));
+    return { pairs: day.filter(Boolean).length, lost: day.filter((d, i) => d && !night[i]).map(d => d[0]), worse: day.flatMap((d, i) => d && night[i] && night[i][1] < Math.min(4.5, d[1]) ? [[d[0], +d[1].toFixed(2), +night[i][1].toFixed(2)]] : []) };
+  },
   page() {
     const night = NIGHT.css(page), root = Object.fromEntries([...night.slice(0, night.indexOf('}')).matchAll(/(--[\w-]+):([^;}]+)/g)].map(m => [m[1], m[2]]));
     const areas = ['--bg-surface', '--paper-surface', '--soft-surface', '--pale-surface', '--navy-surface'], text = ['--fg', '--mut', '--acc'];

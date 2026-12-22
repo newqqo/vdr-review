@@ -42,6 +42,9 @@ def test_the_page_keeps_every_rule_and_its_text_stays_readable():
     r = case("page")
     assert r["same"] and r["braces"][0] == r["braces"][1] and not r["odd"] and r["colours"]
     assert r["lowest"] >= 4.5 and r["order"]
+    # Rules that set a text colour and an area together, such as the status badges: none reads worse than by day or 4.5.
+    rules = case("rules")
+    assert rules["pairs"] > 40 and rules["lost"] == rules["worse"] == [], rules
 
 
 def test_it_runs_before_the_first_paint_and_leaves_pictures_and_exports_alone():

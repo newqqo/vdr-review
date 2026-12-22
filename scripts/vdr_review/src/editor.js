@@ -1380,7 +1380,7 @@ recover.onclick=()=>{if(!previousProject)return;
  try{const d=prepareImport(previousProject);replaceProject(d,null,true);files.changed();status();flash(()=>tr('recovered'));}catch(e){alert(tr('recoverFailed',{message:errorText(e)}));}};
 // Import is a preview, never a replacement merely because a file was selected.
 const projectPanel=document.createElement('section');projectPanel.id='projectImportPanel';projectPanel.hidden=true;
-projectPanel.classList.add('panel-sheet');Object.assign(projectPanel.style,{margin:'8px 12px',maxHeight:'45%',overflow:'auto',flexShrink:'0'});
+projectPanel.className='panel-sheet';Object.assign(projectPanel.style,{margin:'8px 12px',maxHeight:'45%',overflow:'auto',flexShrink:'0'});
 $('edpanel').querySelector('.edhead').insertAdjacentElement('afterend',projectPanel);
 const projectNode=(tag,id,key,parent=projectPanel)=>{const n=document.createElement(tag);if(id)n.id=id;if(key)staticText(n,key);parent.appendChild(n);return n;};
 const projectTitle=projectNode('h3','','importTitle');projectTitle.style.margin='0 0 6px';
@@ -1508,7 +1508,7 @@ $('imJson').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)return
 // The importer is inline so colleagues can see the channel, complete date and
 // audio name together. A receipt stores raw source time: never apply OFS twice.
 const srtPanel=document.createElement('section');srtPanel.id='srtImportPanel';srtPanel.hidden=true;
-srtPanel.classList.add('panel-sheet');Object.assign(srtPanel.style,{flexBasis:'100%',width:'100%'});
+srtPanel.className='panel-sheet';Object.assign(srtPanel.style,{flexBasis:'100%',width:'100%'});
 const srtNode=(tag,id,text,parent=srtPanel)=>{const n=document.createElement(tag);if(id)n.id=id;if(text)n.textContent=text;parent.appendChild(n);return n;};
 const srtTitle=srtNode('h3','srtImportTitle','');ownText(srtTitle,()=>ui('srt.import'));srtTitle.style.margin='0 0 8px';
 staticText(srtNode('p','',''),'srtIntro');
