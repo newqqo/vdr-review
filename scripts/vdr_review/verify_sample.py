@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import shutil
 import sys
 import tempfile
@@ -454,7 +455,8 @@ def add_ais_on_the_map(browser, html: Path, scratch: Path) -> dict:
     # The generator keeps the files it made, so it needs an empty store as well as no targets.
     with mock.patch.multiple(SAMPLE, TARGETS=(), _FILES={}):
         folder = SAMPLE.write_folder(scratch / "no-ais")
-    assert not any(b"!AIVDM" in file.read_bytes() for file in folder.glob("serial*")), "the folder still has other ships"
+    # Position and static reports (types 1, 3 and 5) are gone; the buoy and the base station stay, and are not ships.
+    assert not any(re.search(rb"!AIVDM,\d,1,\d*,A,[135]", file.read_bytes()) for file in folder.glob("serial*")), "the folder still has other ships"
     rows = ["timestamp_utc,mmsi,name,latitude,longitude,sog,cog,heading"]
     rows += [f"2030-01-01T08:{s // 60:02d}:{s % 60:02d}Z,200000199,SYNTHETIC CSV ONE,{20.507 + s * 2e-5:.5f},{135.508 - s * 2e-5:.5f},9.5,300,301"
              for s in range(0, SAMPLE.BLOCKS * SAMPLE.BLOCK_S + 1, 10)]
