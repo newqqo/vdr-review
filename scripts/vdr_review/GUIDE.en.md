@@ -364,7 +364,7 @@ Anything without an area of its own stays in the tabs. Data the recording does n
 
 - Drag a divider to resize, or Tab to it and press the arrow keys. Shift takes larger steps, Home/End go to either end, and double-click or Enter resets it. The bottom-right corner of the typing box can be dragged to change its height.
 - With "Lock sizes" on, dividers do not move and areas cannot be split or removed, so nothing shifts by accident.
-- "Undo" takes back the last layout change. "Reset layout" restores the layout on screen and keeps the transcript, playback position and basemap choice.
+- "Undo" takes back the last change of content, split, removal, import or reset. "Reset layout" restores the layout on screen and keeps the transcript, playback position and basemap choice.
 - "Export layout file" saves the layout on screen as JSON. "Import layout file" loads it on another computer, where it becomes "My layout". The file holds only the layout and nothing from the case. Sizes are kept as proportions, so it also works on a screen of another resolution.
 - Changes to each layout are kept separately in the browser on this computer and are not written to the case file or exports.
 - When the window is 900 px wide or less the areas stack, with the transcript first.
