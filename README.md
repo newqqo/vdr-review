@@ -33,7 +33,7 @@ This is a personal project. It does not represent any authority or VDR manufactu
   - curves of the rudder angle, telegraph, engine orders and RPM, thrusters, rate of turn and depth for the whole period, on the same time axis as the transcript;
   - a search for conning moves, such as full astern or 30° of rudder, for sudden losses of speed, and for the periods with the most orders and talk.
 - **Arrange**: pick a layout for transcribing, conning or an overview, or make your own; put panels in a second window on another screen.
-- **Line up times**: "Events" lists transcript lines, engine telegraph and steering-mode changes, alarms from each device, digital inputs, the VDR event log and your notes in time order.
+- **Line up times**: "Events" lists transcript lines, engine telegraph and steering-mode changes, alarms from each device, digital inputs such as watertight doors and pumps under the names in the recording, the VDR event log and your notes in time order.
   - Click a time to jump there;
   - filter by category, search the text and export CSV;
   - "Streams" shows the difference between the VDR clock and the UTC in GPS sentences, jumps in that difference and GPS week rollovers, to help you correct the time. With several position devices on board, it also shows how far apart their positions are.
