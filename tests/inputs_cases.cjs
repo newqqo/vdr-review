@@ -121,10 +121,19 @@ const cases = {
     const records = [lamps(2, 1, 2), lamps(1, 1, 2), lamps(3, 1, 1), lamps(4, 1, 1), lamps(4, 2, 2, '8'), rec(3, '7', 'ZZXDR,S,1,,BR STOP,T,60.0,R,SHAFT,S,0,,ROOM CONTROL'), rec(5, '7', 'ZZXDR,S,1,,0101,S,1.0,,PART,S,1,V,UNIT'),
       { ...lamps(6, 2, 2), s: '$QLC,S,2,,Test lamp A,S,2,,Test lamp B*00' }, rec(6, '7', 'GPGLL,2000.000,S,1,,Test lamp A'), rec(6, '7', 'QLC,S,2,,Test lamp A,9')];
     const sw = await I.switches(records, V.checksumOk, V.isBellStep);
+    // One state to a sentence, the name in place of the reading; beside the contacts of an HLD-B recording.
+    const watch = await I.switches([rec(1, 'c5', 'ZZXDR,A,TEST AUTO,,1'), rec(2, 'c5', 'ZZXDR,A,TEST AUTO,,0'), rec(3, 'c5', 'ZZXDR,A,05,,1'), rec(4, 'c5', 'ZZXDR,C,30.0,,2'), rec(4, 'c5', 'ZZXDR,A,TEST\u00f0\u0009AUTO,,1'), rec(5, 'c5', 'GPXTE,A,TEST AUTO,,0')], V.checksumOk, V.isBellStep);
+    // The last digit of the checksum after a zero counts for this form only.
+    const cut = (sec, body, digit) => ({ t: sec * 1000, port: 'c5', s: '$' + body + '*0' + (digit ?? nmea(body).slice(-1)) });
+    const short = await I.switches([cut(1, 'ZZXDR,A,TEST CALLS,,1'), cut(2, 'ZZXDR,A,TEST CALLS,,0', '0'), cut(3, 'ZZXDR,S,1,,TEST PARTS')], V.checksumOk, V.isBellStep);
+    const contact = { digital: [{ id: 4, name: 'Test port', category: '', on: 'SHUT', off: 'OPEN', input: '0101' }], timeline: new Map([[4, [{ time: 1000, state: 1, until: 4000, quiet: true }]]]), analog: [], ports: new Set(['c1']) };
+    const hldb = panels({ extras: null, inputs: { ...contact, switches: watch } }).digital();
     const furuno = { digital_configs: [{ start: 0, digital: [{ id: 1, name: 'ZONE 1', category: 'FIRE', on: 'Closed', off: 'Opened' }] }], analog_configs: [] };
     const extras = { digital: [{ id: 1, state: 1, time: 1000, blockStart: 0, order: 0, snapshot: false }], errors: [] };
     const alone = panels({ extras: null, inputs: sw }).digital(), beside = panels({ cls: { furuno }, extras, inputs: { analog: [], switches: sw } }).digital(), rows = beside.view.rows();
     return { nothing: await I.switches([rec(1, '7', 'ZZXDR,S,1,,BR STOP')], V.checksumOk, V.isBellStep), ports: [...sw.ports], list: sw.digital.map(d => [d.id - I.NAMED_FROM, d.category, d.name]),
+      short: [nmea('ZZXDR,A,TEST CALLS,,1').slice(-2), nmea('ZZXDR,A,TEST CALLS,,0').slice(-2), nmea('ZZXDR,S,1,,TEST PARTS').slice(-2), short.digital.map(d => d.name), [...short.timeline.values()].map(seq => seq.map(s => s.state))],
+      watch: [watch.digital.map(d => d.source), hldb.at(3).now, hldb.all().split('(i ')[1], hldb.view.rows().map(hldb.view.text())],
       states: [...sw.timeline.values()].map(seq => seq.map(s => [s.time / 1000, s.state, s.until / 1000, s.quiet])), alone: alone.at(4).now, note: alone.all().split('(i ')[1], beside: beside.at(4).now, both: beside.all().split('(i ')[1],
       rows: rows.map(beside.view.text()), from: [rows[1], { id: 1 }].map(r => [beside.view.origin(r), beside.view.source(r)]) };
   },

@@ -28,7 +28,8 @@ function create(deps) {
   }
   // Contacts come from sentences (inputs.js). FURUNO states come from its own records, with the settings of each block, and
   // its recordings may have switches in sentences as well.
-  const contacts = S.extras ? null : S.inputs, sent = contacts || S.inputs?.switches;
+  const contacts = S.extras ? null : S.inputs, more = S.inputs?.switches, named = !!(contacts?.named || more);
+  const sent = contacts && more ? { digital: [...contacts.digital, ...more.digital], timeline: new Map([...contacts.timeline, ...more.timeline]) } : contacts || more;
   const sentAt = id => sent?.digital.find(d => d.id === id);
   if (S.extras || contacts) {
     const timeline = new Map([...(contacts ? [] : VDRFuruno.digitalTimeline(S.extras.digital)), ...(sent?.timeline || [])]), fu = S.cls.furuno, analog = S.inputs?.analog || [];
@@ -107,7 +108,7 @@ function create(deps) {
             return '<tr data-i="' + (i + offset) + '"><td>' + sinceCell(r.time) + '</td><td>' + esc(label)
               + '</td><td>' + esc(from) + '<b>' + esc(to) + '</b></td></tr>';
           }).join('') + '</tbody></table>' : '') + '</div></div>'
-        + infoNote([contacts?.named ? '' : tr(contacts ? contacts.layout ? 'digital.layoutNote' : 'digital.contactNote' : 'digital.note'), sent?.named ? tr('digital.namedNote') : ''].filter(Boolean).join(' '));
+        + infoNote([contacts?.named ? '' : tr(contacts ? contacts.layout ? 'digital.layoutNote' : 'digital.contactNote' : 'digital.note'), named ? tr('digital.namedNote') : ''].filter(Boolean).join(' '));
     }
     S.refreshDigitalWindow = (start, end) => {
       digitalNowLast = ''; // A clock change can invalidate a jump even if the state is unchanged.

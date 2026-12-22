@@ -35,7 +35,7 @@ SOG, HDG = 8.0, 45.0
 HLV_DAMAGED = (4, 2)   # this screen file's digest.txt entry is a different MD5
 H264 = Path(__file__).resolve().parents[2] / "tests" / "fixtures"
 HLV_STEP_MS = 2000
-SERIALS = ((1, "Synthetic GPS", "RMC,GGA"), (2, "Synthetic gyro", "HDT"), (3, "Synthetic AIS", "*"))
+SERIALS = ((1, "Synthetic GPS", "RMC,GGA"), (2, "Synthetic gyro", "HDT"), (3, "Synthetic AIS", "*"), (4, "Synthetic TELEGRAPH", "XDR"), (5, "Synthetic watch alarm", "*"))
 LINES = ("Synthetic bridge mic 1", "Synthetic bridge mic 2", "Synthetic wing mic", "Synthetic VHF 1")
 # The sensor map: (channel, keys). Contacts and converter counts arrive in $VRXDR on S1; the last two are not used.
 SENSORS = (
@@ -46,6 +46,8 @@ SENSORS = (
     (8, {"Name": "Synthetic spare", "Source": "S1_XDR0109", "Type": "DI", "Format": "ON/OFF"}),
 )
 NFU_S = (30, 50)       # seconds after T0 between which the first contact is closed
+BELL_S = (32, 35)      # seconds after T0 at which the order and then the answer go from stop to half astern
+WATCH_S = 40           # seconds after T0 at which the watch alarm goes into standby
 EMPTY_MD5 = hashlib.md5(b"").hexdigest()
 
 
@@ -74,7 +76,8 @@ def encode(ffmpeg: str, hz: int, samples: int, phase_s: float) -> bytes:
 
 
 def nmea(start: datetime, seconds: int) -> bytes:
-    """Every second: RMC, GGA and the sensor readings (XDR) on S1, HDT on S2; one AIS line on S3; one unreadable line. A file that starts
+    """Every second: RMC, GGA and the sensor readings (XDR) on S1, HDT on S2, the telegraph as position codes on S4 and one state of the
+    watch alarm on S5; one AIS line on S3; one unreadable line. A file that starts
     in minute 59 also holds a line from minute 00, which belongs to the next hour."""
     lines = []
     for k in range(seconds):
@@ -85,6 +88,10 @@ def nmea(start: datetime, seconds: int) -> bytes:
         lines.append(f"{mmss};S2;" + sentence(f"HEHDT,{HDG:.1f},T"))
         nfu = int(NFU_S[0] <= (t - T0).total_seconds() < NFU_S[1])
         lines.append(f"{mmss};S1;" + sentence(f"VRXDR,S,{nfu},,0101,S,0,,0102,G,1500,,0201"))
+        since = (t - T0).total_seconds()
+        order, answer = ("13" if since >= s else "00" for s in BELL_S)
+        lines.append(f"{mmss};S4;" + sentence(f"AYXDR,A,{order},,1,A,1,{answer},,2,A,0,0,,3"))
+        lines.append(f"{mmss};S5;" + sentence(f"AYXDR,A,TEST STANDBY,,{int(since >= WATCH_S)}"))
     ais = "AIVDM,1,1,,A,15M67FC000G?ufbE`FepT@3n00Sa,0"
     lines.append(start.strftime("%M:%S") + f".50;S3;!{ais}*{checksum(ais)}")
     lines.append("not a log line")

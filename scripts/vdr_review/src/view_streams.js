@@ -81,7 +81,7 @@ function create(deps) {
       const rows = st.nmea.map(o => {
         const c = configured.get(String(o.port)), types = typeList(o.types);
         // Counted one by one: VLW, used only in the form the conning panel reads, the steering sentences and contacts that the layout explains, and XDR with an engine speed or telegraph step.
-        const raw = S.cls.vee ? o.types.reduce((n, [t, count]) => n + (VDR.sentenceUses(t).length ? 0 : count), 0) - (o.distance_logs || 0) - (o.layout_steering || 0) - (o.engine_reports || 0) - (S.inputs?.layout ? S.inputs.ports.get(o.port) || 0 : 0) : 0;
+        const raw = S.cls.vee ? o.types.reduce((n, [t, count]) => n + (VDR.sentenceUses(t).length ? 0 : count), 0) - (o.distance_logs || 0) - (o.layout_steering || 0) - (o.engine_reports || 0) - (S.inputs?.layout ? S.inputs.ports.get(o.port) || 0 : 0) - ((S.inputs?.named ? S.inputs : S.inputs?.switches)?.ports.get(o.port) || 0) : 0;
         const uses = o.uses.length ? o.uses.map(u => tr(u === 'datum' && o.datum?.wgs84 ? 'streams.use.datumWgs84' : 'streams.use.' + u)).join('、') : tr('streams.use.none');
         return '<tr><td>' + esc(sourceLabel(o.port)) + '</td><td>' + (c ? esc(confText(c)) : fu && conf ? '<span class="warn">' + esc(tr('streams.notConfigured')) + '</span>' : '') + '</td>'
           + '<td>' + types + (o.unrecognized ? ' · <span class="note">' + esc(tr('streams.unrecognized', { count: o.unrecognized })) + '</span>' : '') + (o.bad_checksum ? ' · <span class="warn">' + esc(tr('streams.badChecksum', { count: o.bad_checksum })) + '</span>' : '') + '</td>'
