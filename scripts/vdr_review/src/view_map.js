@@ -1,5 +1,5 @@
 // @ts-check
-// 地圖（Leaflet）：底圖與圖磚狀態、CSV 本船歷史航跡、經緯線、比例尺、海圖圖層、AIS 目標、本船與對方船的船形、船影與跟隨。
+// 地圖（Leaflet）：底圖與圖磚狀態、CSV 本船歷史航跡、經緯線、比例尺、海圖圖層、AIS 目標、本船與對方船的船形、速度向量、船影與跟隨。
 // The map of one loaded window. Hull samples and the selected vessel come from view_vessels.js;
 // the nautical-chart layers themselves are read by charts.js.
 const VDRMapView = (() => {
@@ -7,12 +7,12 @@ const VDRMapView = (() => {
 /**
  * Builds the map and returns drawMap(t) and the language refresh.
  * @param {VDRViewContext & { ownM: string | null, own: number[][], ownMid: number[], MLAT: number, MLON: number,
- *   ownHdgAt: (sec: number) => number | null, BASEMAPS: string[], rememberBasemap: (key: string) => void, chartName: (layer: any) => string,
+ *   ownHdgAt: (sec: number) => number | null, ownMotion: (sec: number) => { sog: number | null, cog: number | null }, BASEMAPS: string[], rememberBasemap: (key: string) => void, chartName: (layer: any) => string,
  *   osel: any, names: Record<string, string>, aisSources: any, stations: any, otherTrack: () => any, dims: (p: string) => any,
  *   samples: () => any[], hAt: (t: number) => any, chooseOther: (mmsi: string) => void }} deps
  */
 function create(deps) {
-  const { $, tr, esc, fmtDT, seekReport, tz, S, W0, ownM, own, ownMid, MLAT, MLON, reviewStart, reviewEnd, queryMs, tNow, ownHdgAt,
+  const { $, tr, esc, fmtDT, seekReport, tz, S, W0, ownM, own, ownMid, MLAT, MLON, reviewStart, reviewEnd, queryMs, tNow, ownHdgAt, ownMotion,
     BASEMAPS, rememberBasemap, chartName, osel, names, aisSources, stations, otherTrack, dims, samples, hAt, chooseOther } = deps;
   let credit = '<a href="https://maps.nlsc.gov.tw/pro/use_clause.jsp" target="_blank" rel="noopener">' + esc(tr('map.credit')) + '</a>';
   const photo = L.tileLayer('https://wmts.nlsc.gov.tw/wmts/PHOTO2/default/GoogleMapsCompatible/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 19, attribution: credit });
@@ -179,6 +179,9 @@ function create(deps) {
     }
   };
   S.addCharts(S.charts);
+  // What is drawn along with the layers: speed vectors and the trail.
+  const drawn = $('mapDraw'), picked = name => +(/** @type {any} */ (drawn.querySelector('input[name=' + name + ']:checked'))?.value ?? 0);
+  layerControl.getContainer().querySelector('.leaflet-control-layers-list').append(drawn);
   const layerToggle = layerControl.getContainer().querySelector('.leaflet-control-layers-toggle');
   function mapLabels(rebuild = false) {
     if (rebuild) {
@@ -214,6 +217,40 @@ function create(deps) {
   const ownMarker = L.marker([0, 0], { interactive: false, zIndexOffset: 500,
     icon: L.divIcon({ className: 'ownship-pin', iconSize: [24, 24], iconAnchor: [12, 12],
       html: '<span class="own-dot">●</span>' }) });
+  // Speed vectors: from the ship to where it will be after that many minutes at its speed and course over ground.
+  // Without either there is none; the heading never stands in for the course.
+  const VECTOR_KEY = 'vdrreview:vector', VECTOR = 3;
+  let vectorMin = VECTOR;
+  try { const kept = localStorage.getItem(VECTOR_KEY); if (['0', '1', '3', '6', '12'].includes(String(kept))) vectorMin = +String(kept); } catch { /* the default */ }
+  /** A line with a light edge, to be seen on charts and on aerial pictures. @returns {any} */
+  function vectorLine(color, weight) {
+    const lines = [['#fff', weight + 2, 0.7], [color, weight, 1]].map(([c, w, opacity]) => L.polyline([], { color: c, weight: w, opacity, interactive: false }));
+    return Object.assign(L.layerGroup(lines), { setLatLngs: ll => { for (const line of lines) line.setLatLngs(ll); } });
+  }
+  const ownVector = vectorLine('#10242f', 2).addTo(map), otherVector = vectorLine('#e07b00', 2).addTo(map);
+  function vectorLL(lat, lon, sog, cog) {
+    if (!vectorMin || sog == null || cog == null || sog < 0.2) return [];
+    const to = VDRTargets.ahead({ lat, lon, sog, cog }, vectorMin * 60000);
+    return [[lat, lon], [to.lat, lon + DSP.wrapLon(to.lon - lon)]];
+  }
+  const pick = (name, value) => { drawn.querySelector('input[name=' + name + '][value="' + value + '"]').checked = true; };
+  pick('vector', vectorMin);
+  function setVector(minutes) {
+    vectorMin = minutes; pick('vector', minutes);
+    for (const entry of targetMarks.values()) aimTarget(entry);
+    drawMap(tNow());
+  }
+  drawn.onchange = e => {
+    if (e.target.name === 'ghost') { lastGhostKey = ''; drawMap(tNow()); return; }
+    setVector(+e.target.value);
+    try { localStorage.setItem(VECTOR_KEY, e.target.value); } catch { /* kept for this page only */ }
+  };
+  // Restoring the layout also restores these two.
+  drawn.resetDefault = () => {
+    try { localStorage.removeItem(VECTOR_KEY); } catch { /* nothing was kept */ }
+    pick('ghost', 20); lastGhostKey = '';
+    setVector(VECTOR);
+  };
   const ghosts = L.layerGroup().addTo(map), trail = L.polyline([], { color: '#00e0e0', weight: 2, dashArray: '4 4' }).addTo(map);
   const ownLine = L.polyline([], { color: '#007c80', weight: 1, opacity: 0.5 }).addTo(map);
   function refreshOwnLine() {
@@ -232,17 +269,22 @@ function create(deps) {
         .bindTooltip(() => esc(tr(key))).addTo(othTracks);
     }
   }
+  let lastGhostKey = '';
   // ---- AIS targets ----
-  /** @type {Map<string, { marker: any, row: number[] | null, faded: boolean, shown: boolean }>} */
+  /** @type {Map<string, { marker: any, vector: any, row: number[] | null, faded: boolean, shown: boolean }>} */
   const targetMarks = new Map();
   let targetList = [], targetFrom = null, lastTargetMs = 0;
   const targetTrack = (m) => VDRVesselsView.aisTrack(aisSources, m, $('aisSource').value);
   const headingOf = (row) => row[5] ?? row[4] ?? null;
   const fmtNum = (v, digits = 0) => v == null || !Number.isFinite(+v) ? '—' : (+v).toFixed(digits);
+  /** A ship symbol on its heading, or a dot without one. Narrower than the glyph: an even triangle looks the same every 120°. */
+  function aim(symbol, h) {
+    symbol.textContent = h == null ? '●' : '▲'; symbol.style.transform = h == null ? '' : 'rotate(' + h + 'deg) scale(.6,1.2)';
+  }
   function pin(el, h, faded) {
     const symbol = el?.firstElementChild;
     if (!symbol) return;
-    symbol.textContent = h == null ? '●' : '▲'; symbol.style.transform = h == null ? '' : 'rotate(' + h + 'deg)';
+    aim(symbol, h);
     el.classList.toggle('stale', faded);
   }
   function targetTip(m) {
@@ -266,25 +308,31 @@ function create(deps) {
     });
     return marker;
   }
+  /** Its vector starts at the last report, like its marker; a target not heard for a while has none. */
+  function aimTarget(entry) {
+    const row = entry.row;
+    entry.vector.setLatLngs(row && !entry.faded ? vectorLL(row[1], row[2], row[3], row[4]) : []);
+  }
   function drawTargets(ms) {
     lastTargetMs = ms;
     if (targetFrom?.[0] !== aisSources.vdr || targetFrom?.[1] !== aisSources.gatehouse) {
       // The window or the AIS source changed: start again from the vessels the sources now hold.
       targetFrom = [aisSources.vdr, aisSources.gatehouse];
       targetList = [...new Set([...Object.keys(aisSources.vdr), ...Object.keys(aisSources.gatehouse)])];
-      for (const [m, entry] of targetMarks) if (!targetList.includes(m)) { targets.removeLayer(entry.marker); targetMarks.delete(m); }
+      for (const [m, entry] of targetMarks) if (!targetList.includes(m)) { targets.removeLayer(entry.marker); targets.removeLayer(entry.vector); targetMarks.delete(m); }
     }
     if (!map.hasLayer(targets)) return;
     for (const m of targetList) {
       const track = m === osel.value ? null : targetTrack(m), at = track ? VDRVesselsView.targetAt(track, ms) : null;
       let entry = targetMarks.get(m);
-      if (!at) { if (entry?.shown) { targets.removeLayer(entry.marker); entry.shown = false; } continue; }
-      if (!entry) targetMarks.set(m, entry = { marker: makeTarget(m), row: null, faded: false, shown: false });
+      if (!at) { if (entry?.shown) { targets.removeLayer(entry.marker); targets.removeLayer(entry.vector); entry.shown = false; } continue; }
+      if (!entry) targetMarks.set(m, entry = { marker: makeTarget(m), vector: vectorLine('#33434c', 1), row: null, faded: false, shown: false });
       if (entry.row === at.row && entry.faded === at.faded && entry.shown) continue;
       const moved = entry.row !== at.row;
       entry.row = at.row; entry.faded = at.faded;
       if (moved) entry.marker.setLatLng([at.row[1], at.row[2]]);
-      if (!entry.shown) { entry.shown = true; entry.marker.addTo(targets); } else pin(entry.marker.getElement(), headingOf(at.row), at.faded);
+      aimTarget(entry);
+      if (!entry.shown) { entry.shown = true; entry.vector.addTo(targets); entry.marker.addTo(targets); } else pin(entry.marker.getElement(), headingOf(at.row), at.faded);
     }
   }
   // ---- Aids to navigation (type 21), base stations (type 4) and search and rescue aircraft (type 9) ----
@@ -341,6 +389,9 @@ function create(deps) {
     const next = fixedOrModel ? { ll: [fixedOrModel[0], fixedOrModel[1]], h: fixedOrModel[2] ?? null, faded: false, own }
       : at ? { ll: [at.row[1], at.row[2]], h: headingOf(at.row), faded: at.faded, own } : null;
     otherShown = osel.value ? next : null;
+    // The vector takes the speed and course last reported, also where the position is interpolated between reports.
+    const said = otherShown && !otherShown.faded && otherTrack() ? VDRVesselsView.targetAt(otherTrack(), ms)?.row : null;
+    otherVector.setLatLngs(said ? vectorLL(otherShown.ll[0], otherShown.ll[1], said[3], said[4]) : []);
     if (!otherShown) { if (map.hasLayer(otherMarker)) map.removeLayer(otherMarker); updateOtherHint(); return; }
     otherMarker.setLatLng(otherShown.ll);
     const label = names[osel.value] || osel.value;
@@ -384,7 +435,6 @@ function create(deps) {
     stopFollowing();
     map.fitBounds(L.latLngBounds([o.own, o.ll]), { padding: [48, 48], maxZoom: 16, animate: false });
   });
-  let lastGhostKey = '';
   // Moving the map by hand (drag, or arrow keys on the map) stops following; 「回到本船」 brings it back.
   function showBackToShip() { $('backToShip').hidden = $('follow').checked || $('map').dataset.navState !== 'position'; }
   function stopFollowing() { if ($('follow').checked) { $('follow').checked = false; showBackToShip(); } }
@@ -423,17 +473,19 @@ function create(deps) {
     if (!p) {
       if (map.hasLayer(ownMarker)) map.removeLayer(ownMarker);
       delete box.dataset.shipLat; delete box.dataset.shipLon;
-      ownPoly.setLatLngs([]); othPoly.setLatLngs([]); ghosts.clearLayers(); trail.setLatLngs([]); lastGhostKey = '';
+      ownPoly.setLatLngs([]); othPoly.setLatLngs([]); ownVector.setLatLngs([]); ghosts.clearLayers(); trail.setLatLngs([]); lastGhostKey = '';
       drawOther(t * 1000, s, null);
       return s;
     }
     ownMarker.setLatLng([p[0], p[1]]); if (!map.hasLayer(ownMarker)) ownMarker.addTo(map);
     const h = s ? s[3] : ownHdgAt(t), symbol = ownMarker.getElement()?.firstElementChild;
-    if (symbol) { symbol.textContent = h == null ? '●' : '▲'; symbol.style.transform = h == null ? '' : 'rotate(' + h + 'deg)'; }
+    if (symbol) aim(symbol, h);
+    const motion = vectorMin ? ownMotion(t) : null;
+    ownVector.setLatLngs(motion ? vectorLL(p[0], p[1], motion.sog, motion.cog) : []);
     box.dataset.shipLat = String(p[0]); box.dataset.shipLon = String(p[1]);
     ownPoly.setLatLngs(s && od ? hullLL(s[1], s[2], s[3], od) : []);
     othPoly.setLatLngs(s?.[5] && td ? hullLL(s[5][0], s[5][1], s[5][2], td) : []);
-    const gi = +$('ghost').value, key = gi + ':' + Math.floor(t / (gi || 1));
+    const gi = picked('ghost'), key = gi + ':' + Math.floor(t / (gi || 1));
     if (key !== lastGhostKey) {
       lastGhostKey = key; ghosts.clearLayers(); const tr = [], H = samples();
       let lo = 0, hi = H.length;

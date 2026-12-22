@@ -159,7 +159,9 @@ Lines you type yourself need no confirming. Lines imported from subtitles are ma
 
 ## Map and AIS
 
-- Above the map are "Follow", "Trail" and "+ Charts"; the scale bar is at the bottom left. "Layers" turns AIS targets, aids and base stations, the latitude/longitude lines, charts and the basemap on and off.
+- Above the map are "Follow" and "+ Charts"; the scale bar is at the bottom left. "Layers" turns AIS targets, aids and base stations, the latitude/longitude lines, charts and the basemap on and off, and sets the vectors and the trail.
+- A vector is a line from the ship to where it will be in so many minutes at its present speed and course over ground. Choose 1, 3, 6 or 12 minutes, or hide them; the default is 3 minutes and the browser remembers the choice. There is no vector without a speed or course, below 0.2 kn, or for an AIS target with no report for over 3 minutes.
+- The trail shows own ship's outline over the last 10 minutes, every 10, 20 or 30 seconds. It needs own ship's dimensions.
 - Dragging the map or pressing the arrow keys turns "Follow" off. "Back to own ship" turns it on again.
 - The small dark-gray triangles are AIS targets, drawn at the last report received by the playback position; positions between reports are not guessed. A triangle points along the heading, or the COG when there is no heading, and is a dot when there is neither. A report older than 3 minutes is faded; one older than 10 minutes is not drawn.
 - Hover over a target for its name, MMSI, report time, SOG and COG; click it to make it the other vessel. The other vessel is orange, with its name. When it is off the map, the edge of the map gives its name, distance and direction; click that to fit both ships.
