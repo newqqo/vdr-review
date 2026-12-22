@@ -661,8 +661,8 @@ def laptop_sizes(browser, html: Path, sample: Path) -> dict:
             assert v["tabRows"] == 1 and v["jumpRow"], (locale, v)
             assert not v["titleCut"] and v["titleTip"] == title, (locale, v)
             assert v["waves"] == 2 and v["wavesBottom"] <= v["height"], (locale, v)
-            # The channel name, and under it where the microphone is: one line each.
-            assert all(len(lines) == 2 and all(0 < h <= 22 for _, h in lines) and "Synthetic" not in lines[0][0] for _, *lines in v["labels"]), (locale, v)
+            # The channel name, and under it where the microphone is: one line each. Low rows show the name alone.
+            assert all(len(lines) == 2 and 0 < lines[0][1] <= 22 and lines[1][1] <= 22 and "Synthetic" not in lines[0][0] for _, *lines in v["labels"]), (locale, v)
             assert len(v["shortCaptions"]) == 2 and all(len(s) < len(tip) for s, tip in v["shortCaptions"]), (locale, v)
             result[f"{locale} {width}x{height}"] = {k: v[k] for k in ("titleMode", "labels", "shortCaptions")}
             bar_fits(page)
