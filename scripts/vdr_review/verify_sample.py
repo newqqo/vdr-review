@@ -75,6 +75,7 @@ def verify(browser, html: Path, folder: Path) -> dict:
         result["plot"] = check_plot_readout(page, t0)
         result["find"] = check_find(page, t0)
         result["mark_and_channel"] = check_mark_and_channel(page)
+        result["fast_playback"] = check_fast_playback(page, t0)
         assert page.locator("#radarDetails").evaluate("e=>e.open"), "the screens start open (#48)"
         page.locator("#radarTabs [data-k='all']").click()
         seek(page, t0 + 2_000)
@@ -365,6 +366,32 @@ def check_mark_and_channel(page) -> dict:
     page.keyboard.press("Alt+J")
     page.wait_for_function("c => document.querySelector('#ch').value === c", arg=first)
     return {"note": added.strip()[-40:], "channels": [first, second]}
+
+
+def check_fast_playback(page, t0: int) -> dict:
+    """Alt+. reaches 8x; the playhead keeps that pace and the speed across a buffer change (#145)."""
+    rate = lambda: page.evaluate("__vdrReview.player.playbackRate")
+    page.evaluate("__vdrReview.player.pause()")
+    seek(page, t0 + 30_000)
+    page.locator("#edcompose").click()
+    for _ in range(page.locator("#edrate option").count()):
+        page.keyboard.press("Alt+Period")
+    assert page.locator("#edrate").input_value() == "8" and rate() == 8, rate()
+    page.locator("#playbtn").click()
+    page.wait_for_function("!__vdrReview.player.paused && !__vdrReview.player.seeking && __vdrReview.player.currentTime > 31")
+    pace = page.evaluate("""async () => { const a = __vdrReview.player, t = a.currentTime, w = performance.now();
+      await new Promise(done => setTimeout(done, 1500)); return (a.currentTime - t) / ((performance.now() - w) / 1000); }""")
+    assert pace > 4, f"8x played at {pace:.1f}x, no faster than the next step down"
+    # Playback reads the recording in 60 s pieces; a new piece must not fall back to 1x.
+    page.wait_for_function("__vdrReview.player.currentTime > 62 && !__vdrReview.player.seeking")
+    assert rate() == 8, rate()
+    page.locator("#playbtn").click()
+    page.wait_for_function("__vdrReview.player.paused")
+    page.locator("#edcompose").click()
+    for _ in range(5):
+        page.keyboard.press("Alt+Comma")
+    assert page.locator("#edrate").input_value() == "1" and rate() == 1, rate()
+    return {"pace": round(pace, 1)}
 
 
 def choose_among_two(browser, html: Path, folder: Path, scratch: Path) -> dict:
