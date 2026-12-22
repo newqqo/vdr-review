@@ -20,8 +20,12 @@
   /** Built-in layouts; the first is the default. @type {Record<string, Tree>} */
   const BUILT = {
     typing: split('row', [48, 52], split('col', [56, 44], split('row', [54, 46], 'map', 'radar'), 'tools'), 'text'),
-    screens: split('row', [62, 38], split('col', [66, 34], 'radar', split('row', [44, 56], 'map', 'tools')), 'text')
+    screens: split('row', [62, 38], split('col', [66, 34], 'radar', split('row', [44, 56], 'map', 'tools')), 'text'),
+    conning: split('row', [62, 38], split('col', [52, 48], split('row', [50, 50], 'map', 'conning'), 'tools'), 'text'),
+    overview: split('row', [72, 28], split('col', [52, 48], split('row', [36, 36, 28], 'map', 'radar', 'conning'), split('row', [40, 34, 26], 'navigation', 'wave', 'tools')), 'text')
   };
+  /** The tab a layout opens when none is open: the curves belong with the conning panel. @type {Record<string, string>} */
+  const OPENS = { conning: 'navigation' };
 
   /** @param {Tree} tree @returns {string[]} */
   const leaves = tree => typeof tree === 'string' ? [tree] : tree.kids.flatMap(leaves);
@@ -205,7 +209,7 @@
     return tree && { tree, lock: value.lock === true };
   }
 
-  const api = { PANELS, FIXED, MAX, BUILT, split, leaves, check, alike, put, halve, remove, nodeAt, portion, resize, fit, place, write, read };
+  const api = { PANELS, FIXED, MAX, BUILT, OPENS, split, leaves, check, alike, put, halve, remove, nodeAt, portion, resize, fit, place, write, read };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.VDRAreas = api;
 })(typeof self !== 'undefined' ? self : this);

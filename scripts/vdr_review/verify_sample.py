@@ -87,6 +87,7 @@ def verify(browser, html: Path, folder: Path) -> dict:
         result["values"] = check_values_and_picture(page, t0)
         result["search"] = check_event_search(page)
         result["night"] = check_night(page)
+        result["layouts"] = check_layouts(page)
         assert page.locator("#radarDetails").evaluate("e=>e.open"), "the screens start open (#48)"
         page.locator("#radarTabs [data-k='all']").click()
         seek(page, t0 + 2_000)
@@ -372,6 +373,45 @@ def check_plot_readout(page, t0: int) -> dict:
     page.wait_for_function("() => document.querySelector('#cvRead').hidden && document.querySelector('#cvHover').hidden")
     page.locator("#navigationDetails").evaluate("n => { n.open = false; }")
     return {"readout": read, "panel": panel, "red_scale_pixels": red}
+
+
+AREAS_JS = """() => { const w = document.getElementById('workbench').getBoundingClientRect();
+  return Object.fromEntries([...document.querySelectorAll('#workbench > :is(section,aside,details,div):not(#areaTools,.tabbed)')].filter(e => e.checkVisibility())
+    .map(e => { const r = e.getBoundingClientRect(); return [e.id, [r.left - w.left, r.top - w.top, r.width, r.height].map(Math.round)]; })); }"""
+
+
+def check_layouts(page) -> dict:
+    """#184: "Conning" and "Overview" show their panels side by side, none over another, on a laptop and a large screen."""
+    before, found = page.viewport_size, {}
+
+    def choose(name):
+        page.locator("#layoutMenu > summary").click()
+        page.locator(f"#layoutNames [data-layout={name}]").click()
+        boxes = page.evaluate(AREAS_JS)
+        for i, (x, y, w, h) in enumerate(boxes.values()):
+            assert x >= 0 and y >= 0 and w >= 200 and h >= 119, (name, boxes)
+            for X, Y, W, H in list(boxes.values())[i + 1:]:
+                assert x + w <= X + 1 or X + W <= x + 1 or y + h <= Y + 1 or Y + H <= y + 1, (name, boxes)
+        return boxes
+
+    try:
+        for width, height in ((1366, 768), (1920, 1080)):
+            page.set_viewport_size({"width": width, "height": height})
+            choose("typing")
+            if page.locator("#toolDock [aria-expanded=true]").count():
+                page.locator("#toolDock [aria-expanded=true]").click()
+            conning = choose("conning")
+            assert set(conning) == {"mapPanel", "conningDetails", "toolDock", "edpanel"}, conning
+            assert page.locator("#toolDock [data-tab=navigation]").get_attribute("aria-expanded") == "true"
+            assert page.evaluate("document.getElementById('movePrev').getBoundingClientRect().top===document.getElementById('moveNext').getBoundingClientRect().top")
+            overview = choose("overview")
+            assert set(overview) == {"mapPanel", "radarDetails", "conningDetails", "navigationDetails", "waveDetails", "toolDock", "edpanel"}, overview
+            found[f"{width}x{height}"] = {"conning": conning, "overview": overview}
+        choose("typing")
+        page.locator("#resetLayout").click()
+    finally:
+        page.set_viewport_size(before)
+    return found
 
 
 def check_coverage(page) -> list:

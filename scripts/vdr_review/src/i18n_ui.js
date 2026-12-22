@@ -6,6 +6,8 @@ const rows={
  'layout.menu':["版面","Layout","レイアウト","布局"],
  'layout.set.typing':["聽打","Transcribing","聴取・入力","听打"],
  'layout.set.screens':["雷達畫面","Radar screens","レーダー画面","雷达画面"],
+ 'layout.set.conning':["操船","Conning","コニング","操船"],
+ 'layout.set.overview':["總覽","Overview","全体表示","总览"],
  'layout.set.mine':["我的版面","My layout","マイレイアウト","我的布局"],
  'layout.save':["存成我的版面","Save as my layout","マイレイアウトに保存","存为我的布局"],
  'layout.saved':["已存成我的版面","Saved as my layout","マイレイアウトに保存しました","已存为我的布局"],
