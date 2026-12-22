@@ -40,6 +40,25 @@ def test_speeds_sent_under_an_identifier_stay_apart_and_an_over_range_value_is_n
     assert r["reverse"] == [[40, 50, -32]]
 
 
+def test_the_order_among_two_speeds_is_inferred_from_what_moves_first_and_stays():
+    r = case("roles")
+    assert r["found"] == {"c3 TST1": "actual", "c3 TST2": "order"} and r["mixed"] == 1
+    assert r["first"] == {"c3 TST2": "order", "c3 TST1": "actual"} and r["invalid"] == r["found"]
+    # The name from the layout stays as written, even when the values show it is the wrong way round.
+    assert r["labels"] == ["轉速（TST1「TEST ORDER」・推定為實際值）", "轉速（TST2「TEST ANSWER」・推定為指令）"]
+    assert r["english"] == ["Rotational speed (TST1 “TEST ORDER”, inferred actual)", "Rotational speed (TST2 “TEST ANSWER”, inferred order)"]
+    # Only the order is drawn as a dashed step line.
+    assert r["drawn"] == [[False, False], [True, True]]
+    # Each input is judged by itself.
+    assert r["two_inputs"] == {"c3 TST1": "actual", "c3 TST2": "order", "c4 TST1": "", "c4 TST2": ""}
+
+
+def test_two_speeds_that_do_not_show_which_is_the_order_stay_without_a_role():
+    r = case("roles")["none"]
+    assert len(r) == 12
+    assert {name: roles for name, roles in r.items() if any(roles.values())} == {}
+
+
 def test_telegraph_steps_sent_as_named_switches_match_the_standard_codes():
     r = case("telegraph")
     assert r["each"] == ["15", "14", "13", "12", "11", "00", "01", "02", "03", "04", "05"]

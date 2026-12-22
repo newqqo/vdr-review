@@ -46,6 +46,46 @@ const cases = {
     return { rpm: rpm(c.values), at20: shown(c, 20), at30: shown(c, 30, 'en'), drawn: drawn.series.map(s => [s.label(), s.points.length]), max: drawn.max, reverse: found(c.values).reverse };
   },
 
+  // Which of two speeds in one sentence is the order: it jumps first and stays, the shaft follows and varies.
+  roles() {
+    const demand = [0, 40, 40, 70, 40, 0, -30, 0, 55, 30], every = 12, count = demand.length * every;
+    const order = i => demand[Math.floor(i / every)];
+    // The shaft closes half of the gap at each report, starting one report late, and never quite stands still while it turns.
+    const shaft = []; for (let i = 0, v = 0; i < count; i++) { if (i) v += (order(i - 1) - v) / 2; shaft.push(Math.abs(v) < 1 ? 0 : v + Math.sin(i * 1.7)); }
+    const send = (groups, port = 'c3', n = count, wait = 5) => Array.from({ length: n }, (_, i) => ({ ...xdr(i * wait, ...groups(i).flatMap(([id, v]) => ['T', v.toFixed(1), 'R', id])), port }));
+    const both = i => [['TST1', shaft[i]], ['TST2', order(i)]];
+    const read = (records, layout) => V.conningSeries(records, null, null, layout);
+    const roles = c => Object.fromEntries(c.values.rpm.map(x => [x.port + ' ' + x.n, x.role || '']));
+    // The layout names them the wrong way round.
+    const layout = { order: null, pumps: [], speeds: [{ port: 'c3', field: 3, name: 'TEST ORDER' }, { port: 'c3', field: 7, name: 'TEST ANSWER' }] };
+    const c = read(send(both), layout), lane = lanes(c.values).find(l => l.key === 'rpmX');
+    // Nothing recorded just before each change: what came first is not known.
+    const gap = send(both).filter((_, i) => i % every < every - 4);
+    return {
+      found: roles(c), mixed: new Set(c.values.rpm.filter(x => x.n === 'TST2').map(x => x.role)).size,
+      labels: shown(c, 300).map(r => r[0]), english: shown(c, 300, 'en').map(r => r[0]), drawn: lane.series.map(s => [s.order, s.step]),
+      first: roles(read(send(i => both(i).reverse()))),
+      // An order that sends the over-range value first.
+      invalid: roles(read(send(i => i && order(i) !== order(i - 1) ? [['TST1', shaft[i]], ['TST2', 1639]] : both(i)))),
+      none: {
+        both_measured: roles(read(send(i => [['TST1', shaft[i]], ['TST2', shaft[i] + Math.sin(i * 2.3)]]))),
+        same_value_rounded: roles(read(send(i => [['TST1', shaft[i]], ['TST2', Math.round(shaft[i] / 5) * 5]]))),
+        a_delayed_copy: roles(read(send(i => [['TST1', shaft[Math.max(0, i - 2)]], ['TST2', shaft[i]]]))),
+        // From the middle on, the value that stays put comes after the shaft.
+        not_always_first: roles(read(send(i => [['TST1', shaft[i]], ['TST2', order(i < count / 2 ? i : i - 5)]]))),
+        a_fixed_limit: roles(read(send(i => [['TST1', shaft[i]], ['TST2', 70]]))),
+        a_dead_input: roles(read(send(i => [['TST1', 0], ['TST2', order(i)]]))),
+        steady_passage: roles(read(send(i => [['TST1', 60 + Math.sin(i)], ['TST2', 60]]))),
+        too_short: roles(read(send(both, 'c3', 2 * every))),
+        nearly_stopped: roles(read(send(i => [['TST1', shaft[i] / 100], ['TST2', order(i) / 100]]))),
+        three_speeds: roles(read(send(i => [...both(i), ['TST3', shaft[i]]]))),
+        one_in_two_pairs: roles(read([...send(both), ...send(i => [['TST1', shaft[i]], ['TST3', order(i)]])])),
+        only_across_gaps: roles(read(gap)),
+      },
+      two_inputs: roles(read([...send(both), ...send(i => [['TST1', shaft[i]], ['TST2', shaft[i]]], 'c4')])),
+    };
+  },
+
   // One named switch per telegraph step, for the order (BR) and the answer (RE).
   telegraph() {
     const steps = ['AS.MAX', 'AS.F', 'AS.H', 'AS.S', 'AS.D.S', 'STOP', 'AH.D.S', 'AH.S', 'AH.H', 'AH.F', 'AH.NAV'];

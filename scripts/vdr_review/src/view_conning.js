@@ -103,8 +103,8 @@ function create(deps) {
   for (const k of rpmKeys) {
     const reports = rpmIndex.get(rpmId(k)), label = () => tr('conn.row.rpm' + k.source);
     const numbered = k.n || rpmKeys.some(y => y !== k && y.port === k.port && y.source === k.source);
-    // XDR 的轉速：代號照句子，錄音自帶版面有標名稱的一併引用。
-    const which = () => k.source === 'I' ? sourceLabel(k.port) : k.source === 'X' ? [rpmPorts ? k.port : '', k.name ? tr('conn.layoutName', { id: k.n, name: k.name }) : k.n].filter(Boolean).join(tr('conn.sep')) : [rpmPorts ? k.port : '', numbered ? tr(k.source === 'S' ? 'conn.shaft' : 'conn.engine', { number: k.n }) : ''].filter(Boolean).join(tr('conn.sep'));
+    // XDR 的轉速：代號照句子，錄音自帶版面有標名稱的一併引用；從數值看得出哪個是指令時註明是推定。
+    const which = () => k.source === 'I' ? sourceLabel(k.port) : k.source === 'X' ? [rpmPorts ? k.port : '', k.name ? tr('conn.layoutName', { id: k.n, name: k.name }) : k.n, k.role ? tr('conn.role.' + k.role) : ''].filter(Boolean).join(tr('conn.sep')) : [rpmPorts ? k.port : '', numbered ? tr(k.source === 'S' ? 'conn.shaft' : 'conn.engine', { number: k.n }) : ''].filter(Boolean).join(tr('conn.sep'));
     conningRow('rpm' + k.port + '|' + k.source + '|' + k.n, () => which() ? tr('conn.of', { label: label(), which: which() }) : label(), (ms) => {
       const x = latest(reports, ms);
       return x && [x, x.invalid != null ? tr('conn.invalid', { value: x.invalid }) : [x.rpm != null ? x.rpm.toFixed(1) + ' rpm' : '', x.pitch != null ? tr('conn.pitch', { value: x.pitch.toFixed(1) + '%' }) : ''].filter(Boolean).join(' ')]; });

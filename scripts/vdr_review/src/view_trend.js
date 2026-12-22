@@ -132,7 +132,7 @@
     const speeds = cut('rpm'), rpmId = (/** @type {any} */ x) => x.port + '|' + x.source + '|' + x.n;
     for (const source of ['E', 'S', 'X', 'I']) {
       const groups = [...grouped(speeds.filter(x => x.source === source && x.rpm != null), rpmId)].sort((a, b) => a[0].localeCompare(b[0], 'en', { numeric: true }));
-      const series = groups.map(([id, rows]) => line(() => rowLabel('rpm' + id), points(rows, x => x.rpm)));
+      const series = groups.map(([id, rows]) => line(() => rowLabel('rpm' + id), points(rows, x => x.rpm), rows[0].role === 'order'));
       const top = roundUp(largest(series));
       add('rpm' + source, () => tr('conn.of', { label: tr('conn.row.rpm' + source), which: 'rpm' }), series,
         { min: lowest(series) < 0 ? -top : 0, max: top, text: v => v.toFixed(1) + ' rpm' });
