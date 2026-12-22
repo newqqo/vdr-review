@@ -203,7 +203,7 @@ def check_measure(page) -> dict:
     on_screen = [page.locator("#radarLength").input_value(), page.locator("#radarReading").inner_text(), page.locator("#radarScaleFrom").inner_text()]
     assert abs(float(on_screen[0]) - 1.5) <= 0.03 and on_screen[1].endswith("000.0°") and "16:0" in on_screen[2], on_screen
     page.locator("#radarClose").click()
-    assert page.locator("#radarMeasure").get_attribute("aria-pressed") == "false"
+    page.wait_for_function("document.querySelector('#radarMeasure').getAttribute('aria-pressed') === 'false'")
     return {"map": on_map, "screen": on_screen}
 
 
