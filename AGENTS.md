@@ -31,7 +31,7 @@ py -3.13 -m venv .venv
 
 需要 Node.js 與 FFmpeg；缺少時測試必須失敗，不得靜默跳過。
 
-版本號的單一來源是 `scripts/vdr_review/VERSION`（`X.Y.Z`）。`build.py --site <目錄>` 產出 Pages 目錄（HTML、ZIP、`version.json`），目錄內有其他檔案就拒絕，避免一起被發布。
+版本號的單一來源是 `scripts/vdr_review/VERSION`（`X.Y.Z`）。`build.py --site <目錄>` 產出 Pages 目錄（HTML、ZIP、`version.json`、操作手冊與 `llms.txt`），目錄內有其他檔案就拒絕，避免一起被發布。
 
 ## 介面
 
@@ -39,6 +39,7 @@ py -3.13 -m venv .venv
 - 仍是單一 HTML，從 `file://` 離線開啟，在 Chrome 與 Edge 執行；不引入外部框架、CDN 或網路字型。
 - 版面偏好只存在瀏覽器的 `localStorage`，鍵名以 `vdrreview:` 開頭，並且要能還原預設；不得寫進案件主檔或匯出檔。
 - 改介面不得改變任何輸出：案件主檔、匯出 ZIP、WAV、CSV、SRT 須與改動前逐位元組相同（建置資訊除外）。
+- 操作手冊是 `scripts/vdr_review/GUIDE.md` 與 `GUIDE.en.md`，建置時內嵌進工具並發布到網站。改了操作方式、按鈕名稱、快捷鍵或匯出檔的檔名與欄位，兩份要一起改；詳細說明寫在手冊，不寫在介面上。`manual.py` 只認得標題、段落、清單、表格、連結、粗體與行內程式碼，其他語法會讓建置失敗。
 - 新字串四語系同步；鍵盤操作與快捷鍵（`#keyboardHelp`）維持可用，按鈕要有可讀的名稱。
 - 瀏覽器檢查在 `scripts/vdr_review` 執行（`python smoke_browser.py`、`python verify_i18n.py` 等，需 Playwright 與本機 Chrome），依元素 id 操作。改 id 或結構時同步更新檢查，檢查項目不能變少。`smoke_browser.py` 會用合成資料存截圖到 `output/playwright/vdr/`，可用來對照改動前後。
 

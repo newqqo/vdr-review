@@ -4,7 +4,7 @@ Checks that the folder is read as a FURUNO per-stream export with both channels,
 sample puts them, that the ship state, the three AIS targets (in the list and on the map, #73), both screens, the
 telegraph change and the alarm appear (named on the overview bar and reached with Alt+Page Down, #74), and that no request leaves the page except map tiles. A folder holding two copies of the sample lists
 both, and either can be chosen and switched (#57); folders without a recording say why (#58). A copy without AIS targets
-offers to add an AIS file on the map (#131). With --zip it checks a published ZIP instead of a freshly
+offers to add an AIS file on the map (#131). The manual opens from the page without a request (#133). With --zip it checks a published ZIP instead of a freshly
 generated folder. Synthetic data only.
 """
 from __future__ import annotations
@@ -240,6 +240,31 @@ def first_visit(browser, html: Path) -> dict:
             context.close()
     result["ok"] = True
     return result
+
+
+def manual_opens_offline(browser, html: Path) -> dict:
+    """"Manual" opens the page built into the tool: no request, the interface's language, one tab, working links (#133)."""
+    context, page, evidence = open_page(browser, html, True)
+    requests = []
+    context.on("request", lambda req: requests.append(req.url) if not req.url.startswith(("file:", "blob:")) else None)
+    try:
+        page.locator("#uiLanguage").select_option("zh-TW")
+        with page.expect_popup() as opened:
+            page.locator("#openManual").click()
+        manual = opened.value
+        assert manual.locator("h1").inner_text() == "操作手冊"
+        manual.locator("nav a", has_text="校時").first.click()
+        assert manual.locator("h2:target").inner_text() == "校時"
+        chapters = manual.locator("main h2").count()
+        page.locator("#uiLanguage").select_option("en")
+        page.locator("#openManual").click()
+        manual.locator("html[lang=en] h1", has_text="User manual").wait_for()
+        assert manual.locator("main h2").count() == chapters >= 14, chapters
+        assert len(context.pages) == 2, "the second click reuses the tab"
+        assert not requests and not evidence["page_errors"] and not evidence["console_errors"], (requests, evidence)
+    finally:
+        context.close()
+    return {"ok": True, "chapters": chapters}
 
 
 def check_plot_readout(page, t0: int) -> dict:
@@ -478,10 +503,11 @@ def main() -> int:
                 why = explain_no_recording(browser, args.html, Path(scratch))
                 first = first_visit(browser, args.html)
                 added = add_ais_on_the_map(browser, args.html, Path(scratch))
+                manual = manual_opens_offline(browser, args.html)
             finally:
                 browser.close()
-    emit("done", sample=result, choose=choice, why=why, first=first, added=added)
-    return 0 if result.get("ok") and choice.get("ok") and why.get("ok") and first.get("ok") and added.get("ok") else 1
+    emit("done", sample=result, choose=choice, why=why, first=first, added=added, manual=manual)
+    return 0 if result.get("ok") and choice.get("ok") and why.get("ok") and first.get("ok") and added.get("ok") and manual.get("ok") else 1
 
 
 if __name__ == "__main__":

@@ -117,7 +117,8 @@ def test_site_is_complete_and_version_json_matches_the_html(tmp_path, monkeypatc
     site = tmp_path / "_site"
     assert BUILD.main(["--site", str(site)]) == 0
     assert {path.name for path in site.iterdir()} == {"index.html", "vdr-review.html", "version.json", "VDR核聽工具_同事版.zip",
-                                                    "vdr-review-sample.zip"}
+                                                    "vdr-review-sample.zip",
+                                                    "manual.html", "manual.en.html", "manual.md", "manual.en.md", "formats.md", "formats.en.md", "llms.txt"}
     payload = (site / "index.html").read_bytes()
     assert payload == (site / "vdr-review.html").read_bytes()
     assert json.loads((site / "version.json").read_text(encoding="utf-8")) == {

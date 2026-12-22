@@ -1,107 +1,368 @@
-# User guide
+# User manual
 
 [繁體中文](GUIDE.md)
 
-For the basic workflow, see the [README](../../README.md#getting-started). This guide covers reviewing, time correction, handover and export in detail. Without a VDR export of your own, you can try most of it on the synthetic sample linked there.
+The chapters follow the screens of the tool. "Manual" at the top right of the tool opens this same text; it works offline and always matches your version.
 
-## Adjusting the review layout
+Without a VDR export of your own, practice on the [synthetic sample](https://github.com/newqqo/vdr-review/releases/latest/download/vdr-review-sample.zip): two minutes, voices without words, a made-up ship and made-up AIS targets. Extract it and choose the `SYNTHETIC_SAMPLE_FURUNO` folder.
 
-- At the top, switch between "Both", "Tracks" and "Transcript". On a normal screen, AIS and the tracks are on the left and the transcript you are checking is on the right. In a narrow window the two areas stack vertically, and the playback bar stays in view as you scroll.
-- When there is radar or ECDIS data, "Radar / ECDIS screens" opens next to the map; the number next to its title is the number of screen sources. Click the title to close the screens; that choice is remembered, and "Reset layout" opens them again. If there are several, click one name to see only that screen, then click others to compare them side by side; "All" shows all of them again. With more than two, or on a very wide screen, only the first is shown at the start. Under a narrow thumbnail only the time and how many seconds before are shown; hover for the full sentence. "Hide map" lets the screens fill the left side for a while.
-- Click an image, or select it with Tab and press Enter, to enlarge it. In the enlarged view, zoom with the scroll wheel or +/−, move with drag or the arrow keys, and double-click or press 0 to fit it to the window (even a very small image is enlarged to about 60% of the window height). Below it you can play/pause (Space) and go back or forward 3 seconds; with several screens, use ‹ › to switch.
-- The timeline overview below the progress bar: the top row shows the lines on this channel (solid = reviewed, hollow = unreviewed, half-filled = partly unclear, dashed = unintelligible), and hatching marks missing audio; in the bottom row, vertical bars are digital input changes, purple triangles are telegraph and steering-mode changes, and red diamonds are alarms and other events. "Legend" at the right end of the ship state row explains the marks. Hover over a mark and the tooltip names the event, in the words of the Events tab. Click the timeline to jump there. Alt+PageUp / Alt+PageDown jump to the previous / next event; they also work in the typing box, and like a click on the timeline they record the line being typed first.
-- In "Waveform", sound activity only helps you find places to listen. It does not show loudness, who is speaking, or that someone is certainly speaking. Gray has not been analyzed yet and hatching is a gap with no recording; neither means silence.
-- Each tool's legend and short notes are under "ⓘ About"; the details are in this guide and in the [format notes](FORMATS.en.md). In the jump field you can enter "2026-01-01 00:10:00"; if the review window is within one day, the time alone is enough. "+1:20" means 1 minute 20 seconds from the start of the review window. Then press Enter or "Jump".
-- Keyboard: Ctrl+S saves the case. When the focus is not in a text field or on a button, Space pauses/resumes. When a menu or panel (such as the filter menu, About, time correction or Keyboard shortcuts) is open, Esc closes it first; only when none is open does Esc pause/resume.
-- Below the map, press "Events" to see each kind of event in time order. To compare with the waveform as well, first press "Pin" (the pin icon) at the right end of the tool bar, then open "Waves". The event table scrolls on its own. Press the tool name again, or the ✕ at the right end, to close it. "Enlarge" (four corner arrows) at the right end of the tool bar lets the tool panel cover the map for a while; press it again or close the tool to bring the map back.
-- Above the map are "Follow", "Trail" and "+ Charts". The scale bar (nautical miles and meters) is at the bottom left. Without a basemap, faint latitude and longitude lines are drawn; turn them on or off in "Layers". Map status messages float below the map and do not change its size. When the loaded period has no AIS from other ships, a note at the bottom left says so; press "Add AIS files" to add it there (see [Adding other data](#adding-other-data)). When the ship's position falls between two fixes, a small "Interpolated" tag appears at the bottom left (hover over it for an explanation).
-- Dragging the map (or pressing the arrow keys on the map) turns off "Follow", so you can look at other vessels or the channel ahead. "Back to own ship" then appears above the map; press it to return to the own ship and follow it again.
-- The small dark-gray triangles on the map are AIS targets, drawn at the last report received by the playback position; positions between reports are not guessed. A triangle points along the heading, or the COG when there is no heading, and is a dot when there is neither. A report older than 3 minutes is drawn faded, and one older than 10 minutes is not drawn. The source follows "AIS source" under "Speed & heading". Hover over a target for its name, MMSI, report time, SOG and COG; click it to set it as the other vessel (also when it never came within 3 km). "AIS targets" can be turned off in "Layers".
-- "Conning" lists the rudder, rudder order, telegraph, wind, speed log and other values at the playback position, with pictures: the ship with the relative wind and the transverse speed of bow and stern (port red, starboard green), the rudder bar with ▼ at the order, and the telegraph with the answer filled in and ◀ at the order; when the two agree, the text gives the value once as "order = answer". The wind arrow points where the wind blows to, and only wind relative to the bow is drawn; the arrow for transverse speed points where the ship moves. The pictures show the same values as the text. What the recording does not contain is not drawn. A value with no update for over 10 seconds (2 minutes for the telegraph and steering mode) says so and is faint.
-- "Find" at the top of "Conning" goes to a chosen move: any astern, each telegraph step (such as Full astern), rudder angles of 30° or more, and a reversed shaft (against the way it mostly turned). The number after each choice says how often it occurs. Each place shows its time, the seconds from order to answer or the largest angle, and how long it lasted; ◀ ▶ go to the previous and next one. "Many orders and much talk" picks the 5-minute periods with the most telegraph changes and rudder movements, reads the sound of those periods only, and ranks them. Entering and leaving port often looks the same, so listen before you judge.
-- Under the chart in "Speed & heading" are the conning curves: rudder angle and order, engine telegraph (order and answer), engine or shaft speed, propeller pitch (only if it changes), rate of turn and depth (0 m at the top). All are values the instruments sent to the VDR; what the ship did not send is not listed. In a Danelec `.vee` the rudder order is converted from raw values with the display settings in the recording; Streams shows the scale. If there is a transcript, the top row marks when each line was spoken and its words, so you can compare when an order was heard, when the rudder moved and when the ship began to turn. Hover to read every value at that second; click to jump there. A line breaks where reports stop; values in between are not guessed. The telegraph stays at its last position and turns faint after 2 minutes. Depths are drawn apart by reference; some echo sounders send 0 when they lose the bottom. Enlarge the panel if it is too short.
-- The selected other vessel is an orange triangle with its name. When it is off the map, a hint at the edge of the map gives its name, its distance from the own ship and its direction; click it to fit both ships on the map, which also turns off "Follow".
-- When the progress bar has focus: the arrow keys move 1 second, PageUp/PageDown move 1 minute, and Home/End go to the start/end. Dragging with the mouse still gives steps as fine as 0.1 second.
-- Drag a divider to resize, or Tab to a divider and press the arrow keys. Hold Shift for larger steps; Home and End move it to either end. Double-click it or press Enter to reset that divider. You can also drag the bottom-right corner of the typing box to change its height.
-- Above the line list are three menus: "Filter & view" (search, status filter, Compact, Follow playback), "Speakers" and "Advanced". An open menu covers the list without squeezing it; click elsewhere to close it. When a filter or search is active, a dot appears next to "Filter & view", and "Showing 1 of 18" and "Clear filter" appear above the list.
-- With "Follow playback" checked, after a jump, a drag of the progress bar or a click on a time, the list scrolls to the line at that moment (or to the line before, if there is none). It also follows playback while the cursor is in the typing box. It does not scroll while you are editing a line in the list. If you scroll away yourself with the mouse wheel or the scroll bar, the list stops following and "Back to playback position" appears in the corner; press it to return.
-- When you select a line, buttons such as pause/resume, loop sentence, clip, review status and delete appear below it. The play button at the top left of a line shows the actual time; next to it is the elapsed recording time. When "Advanced" is on, the waveform strip appears above the typing box.
-- "Export and manage", "Export audio / Import SRT" and "Keyboard shortcuts" are below the typing box. "Export and manage" contains "Export investigation results" (ZIP), "⤓ Single files" and "⋯ Import and clear". "Mark" is in the playback bar: it opens a field next to the button for what happened at that moment (it may stay empty); Enter adds it to the event notes in "Speed & heading" and Esc cancels. No tab opens, and the focus goes back where it was.
-- To replay while typing: press −10, −3, +3 or +10 in the playback bar, or Alt+←/→ (3 seconds). The line you are typing stays open until you press Enter or "Finish sentence"; dragging the progress bar, jumping or clicking another line finishes it first. If you delete everything halfway through, no empty line is left. Press Alt+N anywhere to return to the typing box.
-- Playback speed: the speed menu in the playback bar goes from 0.5× to 2×. While typing you can also press Alt+, (slower) or Alt+. (faster). The speed is kept when you change channel or segment. Alt+J / Alt+K switch to the previous / next channel, the same as choosing it in the channel list (not in the typing box).
-- During playback, clicking a line plays from that line. While paused, clicking a line only moves to its start without playing, so you can edit text in silence. To listen, press that line's ▶ or the pause/resume key.
-- Click the speaker name or the review status (for example "Unreviewed") on a line to change it from a menu. You can also choose with the arrow keys, confirm with Enter and cancel with Esc. While the speaker menu is open, press a number key 1–9 to pick that speaker directly.
-- In the typing box, press Alt+1–9 to set the speaker: while you are typing, it applies to this line; before you start typing, it applies to the line you just finished. Alt+↑ moves to the line you just finished so you can edit it; Alt+N returns to the typing box.
-- The browser remembers the layout on this computer only. "Reset layout" at the top clears the layout preferences, closes panels and switches back to Both, keeping the transcript, playback position and basemap choice. Layout settings are not written to the master case file or to exports. When the window is 800 px high or less (for example a 1366×768 laptop), the list uses "Compact" by default; if you switch it yourself, your choice is kept, and "Reset layout" returns it to the default.
+## Quick start
 
-## Review and handover
+1. Open the tool in Chrome or Edge. There is nothing to install.
+2. Press "Choose VDR folder" and choose the top folder of one VDR export, or drag the folder in. The browser calls this an "upload", but it only grants read access; the files never leave your computer.
+3. Check that "Display time zone" is the zone of the ship's clock, choose the time range and press "Load recording".
+4. Press "Play", type what you hear in "Type what you hear", and press Enter to finish a line.
+5. Press "Save case" (Ctrl+S) to save a JSON case file, and keep updating that same file.
 
-1. Choose a channel and press "Next unreviewed line". Playback pauses and the cursor moves to the next line in this window that is unfinished, unclear, has timing that needs review, or has a readback source to confirm. At the end it searches again from the start; jumping does not change reviewed status. After changing channel, you can carry on checking for anything missed.
-2. Check the date and time zone in the playback bar, the original recording UTC and the corrected UTC against each other. Record the basis before you correct the time. The event CSV keeps its original six columns and adds event UTC, recording UTC, source category, source, correction in seconds and basis. Only the transcript and `@` notes move with the recording's time correction. Instrument events and external observations keep their own times, and their recording time-correction column is left empty.
-3. Press "Handover check" to see, for each channel, the number of unreviewed lines, missing segments, files not yet read and checked, and read errors. First deal with note line numbers that cannot be placed in time. For a paper copy, press "Download printable transcript", open the HTML offline, press Ctrl+P and choose A4 landscape. To hand over the audio and the case, confirm the channel, then press "Export investigation results".
+To continue on another computer or browser, load the same VDR folder first, then press "Open case" and choose the case file.
 
-| Output | What it covers |
+## Opening a recording
+
+### Which folder to choose
+
+| Source | Folder to choose |
 | --- | --- |
-| Event CSV from the screen | All events that match the current category filter, including those on other pages. |
-| Full event sequence CSV in the results package | Screen filters are not applied. Contains the case transcript, the loaded instrument events and the notes that can be placed within the window. Lines outside the window may also appear; the original text of notes that cannot be placed stays in the master file. |
-| Printable transcript | Lines from all loaded channels that overlap the window, in time order. Lines that cross a boundary keep their full text and their start and end times. A separate download reflects the state at the time of the check; the sheet in the results package also lists the SHA-256 and the zero-filled sample count of the actual WAV. |
-| WAV and SRT in the results package | The selected channel only. Check them together with the time-alignment JSON and the source manifest; zero fill must not be taken as silence at the scene. |
+| JRC JCY-1800/1850 | The raw folder that contains `Audio` and `Log` |
+| JRC JCY-1900 | The raw folder that contains `Internal_Storage` |
+| FURUNO VR-7000/7000S | The folder Live Player extracted in Furuno Format, with `block.*` and `Track.txt` |
+| FURUNO older models, per-stream export | The folder with `audio0.*`, `serial.*` and `Track.txt` |
+| HLD-B | The level that holds the hourly folders (10 digits) |
+| Per-file exports named `yymmdd,hhmmss,kind,sequence`, such as Danelec DM100 | The whole export, with the date folders and the settings folder |
+| Danelec download file | The folder with the `.vee` file, or drop the `.vee` file on its own |
+| Exports with one folder per minute | The level that holds the minute folders (year-month-day-hour-minute) and `sys.ini` |
 
-**Screen filters cannot hide data you hand over.** The results package also holds the master case file, the all-channel review CSV and the handover notes. Before handing it over, confirm that the recipient is entitled to receive the recordings, transcripts, notes, coordinates and source information. Keep the original VDR data separately, read-only.
+- Any folder above it also works. When it holds several recordings, the tool lists each one (format, folder, number of audio files and the dates its file names give) and reads only the one you choose; "Choose another" switches to a different one. Several folders dropped together are listed the same way.
+- Discs and USB sticks are slow. Copy the folder to the computer's drive first.
+- For JRC, the settings, event and check files are read only when they are inside the folder you choose, so choose the whole export and not just the audio level.
+- Extract archives first. When no recording is found, the screen says what it saw, with the file count and the most common extensions, and lists the folder to choose for each maker.
+- The [format notes](FORMATS.en.md) say what each format's reading is based on, and its limits.
 
-After extracting, use `SHA256SUMS.txt` to check each of the other nine files. Each line is the SHA-256, two spaces and the file name; the list does not include itself. In the extracted folder you can run `sha256sum -c SHA256SUMS.txt`; on Windows you can also compare with PowerShell's `Get-FileHash -Algorithm SHA256 -LiteralPath 'file name'`. Keep a trusted copy of the list elsewhere. Matching hashes only show that the file contents match; they cannot prove who made the files or that the time correction is right.
+After reading, the start screen lists the number of channels, the recording time, the result of checking the file list, and whether there is navigation data. "Details" gives each channel's files, codec and time basis.
 
-### Design references
+### Time range and time zone
 
-- Listing times and sources separately follows the event correlation and UTC principles of [IMO MSC.333(90) sections 5.1.2 and 5.5.1](https://wwwcdn.imo.org/localresources/en/KnowledgeCentre/IndexofIMOResolutions/MSCResolutions/MSC.333%2890%29.pdf), and the way [section 1.8 of a Taiwan Transportation Safety Board (TTSB) marine investigation report](https://www.ttsb.gov.tw/1243/22344/45889/post) states its time basis.
-- Channel switching and review marks draw on [chapter 3 and section 6.4 of the FURUNO Live Player V5 manual](https://www.furunousa.com/-/media/sites/furuno/document_library/documents/manuals/public_manuals/vr7000_vr7000s_live_player_v5_operators_manual.pdf) and the [NTSB's VDR transcript legend](https://data.ntsb.gov/Docket/Document/docBLOB?FileExtension=.PDF&FileName=Voyage+Data+Recorder+Audio+Transcript+-+Specialist%27s+Factual+Report-Master.PDF&ID=40480680#page=5), keeping uncertainty such as unclear and overlapping speech.
-- Comparing files before and after handover follows the [UK digital imaging and multimedia procedure](https://www.gov.uk/government/publications/digital-investigations-digital-imaging-and-multimedia-procedure/digital-imaging-and-multimedia-procedure-v30). These sources were used to design the review workflow; this tool has not been type-approved or certified under any forensic procedure.
+- Leave the time empty to load the whole recording. With an "Incident time", the tool loads a number of minutes before and after it. To set a start and end or a case name, open "Custom range / case name".
+- "Display time zone" starts at this computer's time zone. Change it to the zone of the ship's clock (for example +8 for Taiwan). When you reopen the same folder, the zone you entered last time is used.
 
-## Checking times and screens
+### Adding other data
 
-- On a first visit, "Display time zone" on the start screen starts at this computer's time zone, with its sign shown. Change it to the zone of the ship's clock (for example +8 for Taiwan); when you reopen the same folder later, the zone you entered then is used.
-- "Jump to date and time" works out the date from the corrected time. If the review window crosses midnight, enter the full date and time. Digital inputs, raw sentences and transcript events outside the window show their full date and time and cannot be jumped to. When the radar panel is collapsed or shows a single screen, the tool decodes only the visible screens; when you open it again, it catches up with the current playback position.
-- Telegraph orders and responses may be received at different times. Hover over the telegraph field in the playback bar, or look in the review CSV, to see both sources, their UTC times and how many seconds old the data was at that moment. When one device has not updated for a long time, do not take another device's report as its latest state.
-- Radar and ECDIS select images by "Image time" by default. If an image has no timestamp, the receive time is used. When comparing with the JRC playback program, choose "VDR receive time". The difference between the two times cannot be used directly as the recording's time correction. When there is no matching image, a file fails to read, or an image is loading, both the thumbnail and the enlarged view are cleared. Before a source's first image, the panel shows when that image arrives and how many seconds away it is; press "Go there" to jump to it. If the first image is after the review window, only its time is shown. The map does the same: with no position at the playhead, the note below the map gives the time of the next one, and "Go there" jumps to it.
-- The ship state and the review CSV use only data already received at that moment. Position looks back 10 seconds; heading, speed and similar values look back 6 seconds. If the data is older than that or has not arrived yet, "—" is shown. Instrument fields include the source, the receive time and the age in seconds at the start of the line. If more than one input sends a rudder angle, all are listed, each with its source. The map may use an interpolated position, which is only an estimate. The own ship's position comes from the own-ship AIS recorded by the VDR; if there are fewer than 10 records within 10 minutes before and after the review window, GPS is used instead. The own-ship heading for the hull outline and the ship-to-ship distance on the map is the nearest record within 3 seconds either side; for the other ship's track, the nearest record within 60 seconds before and after the window is kept, so the start and end of the window can be interpolated too.
-- "Mark" writes the full date, time, milliseconds and UTC offset with `@`, keeps the recording position, and moves with the time correction when displayed. For an external observation time you type yourself, you can use `YYYY-MM-DDThh:mm:ss.sss+08:00`, without `@`. If you enter only hours, minutes and seconds, the tool looks for the single matching date within the range. If more than one is possible, add the date as prompted; your original text is kept.
-- A time correction filters the events again, then merges messages of the same kind. Digital input changes and the event sequence show 500 rows per page. The event CSV contains every row that matches the filter. AIS targets are re-sorted by source and time window; across the International Date Line, the shortest longitude difference is used.
-- What "Events" lists: telegraph and steering mode rows are changes of state. Equipment alerts (ALR, ALF, ALA, FIR, WAT) and doors (DOR) are listed when their state changes, and when first seen if already active (for doors, open or faulty). Alert lists (ALC) are listed when their contents change. General events (EVE) and text messages (TXT) repeated within 60 seconds are merged into one row. Times are when the VDR received them.
-- "Active alerts" is worked out from the ALR, ALF, ALA, FIR and steering gear pump states each device sent. An alert raised before the loaded period and not sent again is not counted. The number in brackets is how many have not been received again for a long time; they may no longer be active.
-- "Raw sentences" shows each sentence exactly as the VDR received it, checksum included, without decoding or correcting it. Click ▸ to show the 10 sentences before and 5 after; click a time to jump there. The filter ignores case and matches anywhere in the sentence.
-- Instrument values are read with the public IEC 61162-1 (NMEA 0183) field definitions and are what the instruments sent to the VDR. The tool converts only two kinds of value, both with the scale stored in the recording: the rudder order in `.vee` files, and the analog inputs of FURUNO and HLD-B recordings (such as rudder angle and speed). Values on radar and ECDIS screens are what the equipment displayed.
-- "Inputs" lists the analog and digital inputs recorded by FURUNO and HLD-B: the value or state at the playback position, and every on/off change in the review window. Names and scales come from the settings in the recording; an input without a scale shows only its raw value. If the recording has no rudder, order or speed sentences, "Conning" and the curves use the matching input and name it. Such an angle has only + or −, because its sign was set on board and plus is not always starboard.
-- FURUNO digital input names and states are shown according to the configuration at that time. When there are several changes within the same second, check the order hint and compare with the original records.
+"Add other data (optional)" takes:
+
+- **AIS tracks**: GateHouse CSV or ZIP files. The time column should carry a time zone; times without one are read in the "Display time zone".
+- **Chart layers**: SHP ZIP files of fairways, depth contours, aids to navigation, wrecks and so on, in WGS84 latitude/longitude. After loading, "+ Charts" above the map adds them too. The layers are for reference only, not navigational charts, and their data date may differ from the accident date.
+
+Most VDRs record the AIS of other ships, so nothing needs to be added. Some models or exports do not have it; the bottom left of the map then says that the loaded period has no AIS from other ships, and "Add AIS files" adds it on the spot, without loading again.
+
+### Basemap
+
+By default there is no basemap: the map draws latitude and longitude lines and makes no requests. If you choose an NLSC basemap, tiles for the area are downloaded from Taiwan's National Land Surveying and Mapping Center; they cover Taiwan only. Tile addresses correspond to places, so that server can see which area you are looking at, and your IP address. The tool remembers the choice.
+
+### Picking up next time
+
+- Chrome and Edge remember the folders you have chosen, up to 5. When you open the tool again, press "Continue: folder name" on the start screen and choose "Allow"; it reopens with the last time range and time zone. "Remove from list" drops a folder from the list and deletes no files.
+- When the files have not changed, the last index is reused instead of reading everything again. The index only saves time; it does not prove that files have not been altered. Files used in playback and export are still read again and their SHA-256 checked. "Read everything again" skips the old index.
+- If you chose the wrong folder or time range, save the case first, then press "Change folder / time range" at the top.
+
+## Playback and timeline
+
+- The playback bar has play/pause, −10, −3, +3, +10, the channel, the speed (0.5×–2×) and the jump field. The speed is kept when you change channel or segment.
+- In the jump field, enter "2026-01-01 00:10:00"; if the loaded range is within one day, the time alone is enough. "+1:20" means 1 minute 20 seconds from the start of the range.
+- When the progress bar has focus, the arrow keys move 1 second, PageUp/PageDown move 1 minute, and Home/End go to the start and end. Dragging with the mouse gives steps as fine as 0.1 second.
+- The timeline below the progress bar: the top row shows the lines on this channel (solid = reviewed, hollow = unreviewed, half-filled = partly unclear, dashed = unintelligible), and hatching marks missing audio. In the bottom row, vertical bars are digital input changes, purple triangles are telegraph and steering-mode changes, and red diamonds are alerts and other events. Hover to see which event a mark is; click to go there. "Legend" at the right end explains the marks.
+- Alt+PageUp / Alt+PageDown go to the previous / next event.
+- "Mark" opens a field for what happened at this moment (it may stay empty). Enter adds it to the event notes; Esc cancels.
+
+### Ship state
+
+Below the playback bar are the position, heading, speed, rudder angle, telegraph and other values at the playback position. All come from what the instruments sent to the VDR.
+
+- Only data already received at that moment is used. Position looks back 10 seconds; heading, speed and similar values look back 6 seconds. Beyond that, "—" is shown.
+- Hover over a value for its source, receive time and age. If more than one input sends a rudder angle, all are listed, each with its source.
+- Telegraph orders and answers may arrive at different times; when they agree, the text is written once as "order = answer". When one device has not updated for a long time, do not take another device's report as its latest state.
+- "Active alerts" is worked out from the ALR, ALF, ALA, FIR and steering gear pump states each device sent. An alert raised before the loaded period and not sent again is not counted. The number in brackets is how many have not been received for over 10 minutes; they may no longer be active.
+
+## Transcript
+
+### Typing
+
+- The start time is recorded when you begin typing. Enter finishes a line; Shift+Enter adds a line break. Enter while choosing characters in an input method does not finish the line. Write [unclear] for what you cannot hear; do not fill in words.
+- To listen again while typing, press −3 or +3 in the playback bar, or Alt+←/→. The line you are typing stays open; dragging the progress bar, jumping or clicking another line finishes it first. If you delete everything halfway, no empty line is left.
+- Alt+N returns to the typing box at any time. Alt+↑ goes to the line you just finished.
+- Alt+1–9 sets the speaker: of the line being typed, or of the line just finished if you have not started a new one.
+
+### Selecting and editing
+
+- During playback, clicking a line plays from it. While paused, a click only moves to its start, so you can edit in silence.
+- When a line is selected, buttons such as pause/resume, loop sentence, split, merge, clip, review status and delete appear below it.
+- Click the speaker or the review status on a line to change it. While the speaker menu is open, press 1–9 to pick one.
+- "Filter & view" has search, the status filter, Compact and Follow playback. When a filter is active, a dot appears beside it, and "Showing 1 of 18" and "Clear filter" appear above the list.
+- With "Follow playback" on, the list scrolls to the line at the playback position. It stops when you scroll away; "Back to playback position" resumes it.
+- With "Advanced" on, a waveform strip appears above the typing box, where you can drag the start and end of lines.
+- Splitting a line keeps its subtitle source; merging keeps all sources. Undo also restores the timing-review flag and the review status.
+
+### Reviewing
+
+1. Choose a channel and press "Next unreviewed line". Playback pauses and the cursor moves to the next line that is unfinished, unclear, has timing that needs review, or has a readback source to confirm. At the end it starts again from the top.
+2. After listening and correcting, press Alt+Enter to mark the line reviewed and go to the next. Mark lines you cannot hear as "Partly unclear" or "Unintelligible".
+3. Do the same for the other channels.
+
+### Starting from a transcription tool
+
+1. Press "Export audio / Import SRT", choose the channel and range, and export the clip or the full recording. The ZIP holds a WAV, a time-alignment JSON and a source manifest.
+2. Transcribe that WAV with any tool that supports SRT.
+3. Press "Import SRT" and choose the SRT together with the time-alignment JSON from the same package. Imported lines are all unreviewed and must be checked by listening.
+
+### Saving the case
+
+- "Save case" writes one JSON case file and later updates the same file. A yellow dot on the button means unsaved changes. If the browser can only download a copy, the screen says the case is not saved yet; replace the existing case file with the download.
+- The browser's own copy is for recovery after a crash. It is not a saved case.
+- "Open case": when there are no lines yet, everything is loaded, including event notes and the time correction. When there is already content, the main button is "Merge", which only adds lines and does not replace what is there.
+- The case file is limited to 64 MiB. When handing over, both sides should use the same or a newer version of the tool. When several lines share a subtitle source, the file is saved as v5, which versions before 1.8.1 refuse to open.
+- Before handing over, press "Save case", keep the previous version, and reopen the new file to check it.
+- If a readback in an older file is missing its original line, its content is kept and marked unreviewed. Check it and save a new copy.
+
+## Map and AIS
+
+- Above the map are "Follow", "Trail" and "+ Charts"; the scale bar is at the bottom left. "Layers" turns AIS targets, the latitude/longitude lines, charts and the basemap on and off.
+- Dragging the map or pressing the arrow keys turns "Follow" off. "Back to own ship" turns it on again.
+- The small dark-gray triangles are AIS targets, drawn at the last report received by the playback position; positions between reports are not guessed. A triangle points along the heading, or the COG when there is no heading, and is a dot when there is neither. A report older than 3 minutes is faded; one older than 10 minutes is not drawn.
+- Hover over a target for its name, MMSI, report time, SOG and COG; click it to make it the other vessel. The other vessel is orange, with its name. When it is off the map, the edge of the map gives its name, distance and direction; click that to fit both ships.
+- The own ship's position comes from the own-ship AIS the VDR recorded; if there are fewer than 10 records within 10 minutes before and after the range, GPS is used instead. When the position falls between two fixes, an "Interpolated" tag appears at the bottom left; it is only an estimate. The heading for the hull outline and the distance between ships is the nearest record within 3 seconds.
+- When there is no position at this moment, a note below the map gives the time of the next one; press "Go there".
+- "AIS source" is "VDR first" by default: the VDR shares the clock of the recording, and GateHouse is used only for ships the VDR did not receive. The two are never merged; on the map VDR is solid and GateHouse dashed.
+
+## Radar and ECDIS screens
+
+- Shows the latest image at or before the playback position. The number beside the title is the number of screen sources. Click a source's name to see only that one, then click others to compare them side by side; "All" shows them all. With more than two, or on a very wide screen, only the first is shown at the start. "Hide map" lets the screens fill the left side.
+- Click an image to enlarge it. Zoom with the wheel or +/−, move by dragging or with the arrow keys, and double-click or press 0 to fit the window. Below it you can play/pause, go back or forward 3 seconds, and switch source with ‹ ›.
+- "Select frames by" is "Image time" by default; an image without one uses the receive time. To compare with the JRC playback program, choose "VDR receive time". The difference between the two cannot be used directly as the recording's time correction.
+- When playback has not reached a source's first image, the time of that image is shown; press "Go there".
+- Below an ECDIS screen are the charts in use at the time, when the recording has them.
+- Enlarging a `.vee` screen lists the counter and delay fields in the file. They are not used to adjust the time.
+- Values on the screens are what the equipment displayed. Where the file does not say whether a source is radar or ECDIS, it is given a number.
+
+## Tool panels
+
+The tabs below the map. Press the name again or ✕ to close one; "Pin" keeps two side by side; "Enlarge" covers the map for a while.
+
+### Waves
+
+Sound activity on each channel. Click a channel to switch to it; click the waveform to go to that time. Gray has not been analyzed yet and hatching is missing audio; neither means silence. The height only helps you find places to listen. It does not show loudness, who is speaking, or that someone is certainly speaking.
+
+### Events
+
+- Lists transcript lines, telegraph and steering, alerts, the VDR event log, doors, messages, digital inputs and notes in time order. Click a time to go there. You can filter by type and export a CSV. 500 rows per page.
+- Telegraph and steering mode rows are changes of state. Alerts (ALR, ALF, ALA, FIR, WAT) and doors (DOR) are listed when their state changes, and when first seen if already active. Alert lists (ALC) are listed when their contents change. General events (EVE) and text messages (TXT) repeated within 60 seconds are merged into one row.
+- Times are when the VDR received them. The JCY-1900 event log also gives the original code.
+
+### Conning
+
+- Rudder angle, rudder order, telegraph, revolutions, wind, speed log, depth and other values at the playback position, with pictures. The ship shows the relative wind and the transverse speed of bow and stern (port red, starboard green); the wind arrow points where the wind blows to, and the transverse arrow where the ship moves. On the rudder bar, ▼ is the order. On the telegraph, the filled step is the answer and ◀ is the order.
+- What the recording does not contain is not listed. A value with no update for over 10 seconds (2 minutes for the telegraph and steering mode) says so and is faint.
+- "Find" goes to a chosen move: any astern, each telegraph step (such as Full astern), rudder angles of 30° or more, and a reversed shaft (against the way it mostly turned). Each place gives its time, the seconds from order to answer or the largest angle, and how long it lasted; ◀ ▶ go to the previous and next one.
+- "Many orders and much talk" picks the 5-minute periods with the most telegraph changes and rudder movements, then ranks them by how much sound they have. Entering and leaving port often looks the same, so listen before you judge.
+- If the display settings in a Danelec `.vee` explain the steering gear pumps, each pump's running state, port and starboard orders and alarms are listed.
+
+### Speed & heading
+
+- At the top are the speed and heading of both ships and the distance between them; below are rudder angle and order, telegraph, engine or shaft speed, propeller pitch, rate of turn and depth. Hover to read the values at that second; click to go there.
+- If there is a transcript, the top row marks when each line was spoken and its words, so you can compare when an order was heard, when the rudder moved and when the ship began to turn.
+- A line breaks where there is no new data; values in between are not guessed. A telegraph line with no update for 2 minutes turns faint. Depths are drawn apart by the echo sounder's reference; some echo sounders send 0 when they lose the bottom.
+- The distance between ships is an estimate from hull models. Enter A/B/C/D for both ships first (the distances from the AIS antenna to bow, stern, port and starboard, in meters), then press "Recalculate".
+- Event notes are edited here; for the format see [Time correction](#time-correction).
+
+### Inputs
+
+The analog and digital inputs recorded by FURUNO and HLD-B: the value or state at the playback position, and every on/off change in the range. Names and scales come from the settings in the recording; an input without a scale shows only its raw value. Angles are marked only + or −, because the sign was set on board and plus is not always starboard.
+
+If the recording has no rudder, order or speed sentences, "Conning" and the curves use the matching input here and name it.
+
+### Raw sentences
+
+Each source's latest sentence at or before the playback position, exactly as the VDR received it, checksum included, without corrections. Click ▸ for the 10 sentences before and 5 after; click a time to go there. The filter ignores case and matches anywhere in the sentence.
+
+### Recording
+
+The files, gaps, overlaps and unreadable files of each channel. A gap is not evidence of silence.
+
+### Streams
+
+What this recording contains and what was read: the sentence types and counts of each input, screens, settings, versions, files not read, and "VDR time − UTC in the sentence". A difference over 2 seconds, a clock step or a GPS week rollover gives a warning. JCY-1900 data checks, and the serial and network inputs, diagnostics, display settings and integrity warnings of a `.vee`, are listed here too. Input settings describe how the recorder was configured; confirm the actual wiring by listening.
+
+### Where the values come from
+
+Instrument values are read with the public IEC 61162-1 (NMEA 0183) field definitions and are what the instruments sent to the VDR. The tool converts only two kinds of value, both with the scale stored in the recording: the rudder order in `.vee` files, and the analog inputs of FURUNO and HLD-B.
+
+## Time correction
+
+VDR time has not been checked independently. Press "Clock not corrected" in the playback bar to open "Recording time calibration".
+
+1. Find an event you can hear in the recording that also has an independent time, such as the same radio call in a VTS recording.
+2. Fill in "Recording time = filename time + … s" and the basis, then press "Apply".
+3. Compare the recording UTC with the corrected UTC. The panel also lists "VDR time − UTC in the sentence" for reference; it is never applied automatically.
+
+- A correction changes only the displayed time and the alignment, never the audio samples.
+- Only the transcript and `@` notes move with the correction. Instrument events and outside observations keep their own times.
+- "Mark" writes the full time with `@` and keeps the recording position. For an outside observation, type `YYYY-MM-DDThh:mm:ss.sss+08:00`, without `@`. If you enter only hours, minutes and seconds, the tool looks for the single matching date in the range; if several are possible, add the date.
+- When the corrected range crosses midnight, enter the full date and time to jump.
 
 ## Handover and export
 
-- If you switch master files before a save finishes, the tool aborts the pending temporary write to the old file. If the browser has already started committing the write, reopen the original file to check it. If you open several master files one after another, the last one you selected is used.
-- While exporting audio or investigation results, you can press "Cancel export". It stops after the current block finishes; neither a cancellation nor a packaging failure adds an export record. After the download is sent, still check in the browser that the file was saved.
-- The tool processes the WAV header and the audio blocks in order, computing the SHA-256 and the CRC-32 that ZIP needs at the same time. The decoding cache used only for export is limited to 4 MiB; the browser still needs space to hold the output file and other data.
-- Besides Choose VDR folder, you can drag the folder from the file manager onto the start screen. Several folders dropped together are listed so you can choose one recording. A Danelec .vee file can be dropped on its own. An archive or loose files get a note to drop the whole folder.
-- One recording is read at a time. When the chosen folder holds several, the start screen lists each one (format, folder, number of audio files, and the dates its file or folder names give) and reads only the one you choose; its paths start at that recording's folder, exactly as if you had chosen it directly. "Choose another" switches to a different one. When no recording is found, the start screen says what it saw (archives, only screens or logs, ordinary audio files), with the file count and the most common extensions, and lists the folder to choose for each maker. For JRC, settings, event and check files outside the root folder are excluded. Check the folder summary and the source manifest.
-- The master case file is limited to 64 MiB for both reading and writing, counted in actual UTF-8 bytes. If a readback in an older file is missing its original line, its content is kept and marked unreviewed; check it and save a new copy. When several lines share the same subtitle source, the master file is saved as v5 with a shared `srt_sources` source table; versions before 1.8.1 refuse to open v5, so that sources are not mismatched. If a v4 master file saved by 1.8.0 contains a shared source table, do not merge it using an older version. When handing over to a colleague, use the same or a newer version of the tool.
-- Splitting a line keeps its subtitle source; merging lines keeps all their sources. Undo also restores the timing-review flag and the review status. Changes are cached in a batch only about 250 milliseconds after typing stops, and caching waits while an input method is choosing characters. Before handover, press "Save case", keep the previous version, and reopen the new file to check it.
-- Export verifies the sources it uses again, including audio that FURUNO borrows from the previous block. WAV export stops if a source cannot be read or decoded, a hash does not match, or the whole range has no recording. If the range has only partial data, check `gaps_s`, `covered_samples` and `zero_filled_samples` in the source manifest to tell boundaries at the start and end, internal gaps and real silence apart.
-- When the ZIP reaches 64 MiB, the page keeps a local download link to the same file. If the browser cancels the automatic download, press "Download the last ZIP again". The link is kept for five minutes and is cleared when you close it, leave the page or start the next audio export.
-- `screen_selection` in the source manifest records the clock used to select images, the image source, both timestamps and their difference in milliseconds. It describes only the index that was read and does not include the screens. If a full export goes beyond the range of navigation data currently loaded, also check `navigation_read_scope_utc`.
+### Handover check
 
-For a Danelec `.vee` with a LongTerm directory, open **Streams** to check serial and network inputs, diagnostics, display settings, and any integrity warnings. Input settings describe the recorder configuration. After loading, the channel list also shows the configured names. Confirm the actual wiring by listening. Expand the additional sentence types on a busy input to see less frequent reports. The AIS count groups fragments into messages. If the display settings in the recording explain the steering gear pumps, the conning panel lists for each pump whether it runs, its port and starboard orders and its alarms; starts, stops and alarm changes are listed as events. Check the raw sentences and timestamps before relying on a signal. Enlarging a display shows the original counter and delay fields when present. These fields do not adjust playback time.
+"Handover check" lists, for each channel, the unreviewed lines, gaps, files not yet read and checked, and read errors, and the line numbers of notes that cannot be placed in time. For a paper copy, press "Download printable transcript", open the HTML offline, press Ctrl+P and choose A4 landscape.
 
-## Speed and memory
+### What each export covers
 
-Audio is decoded in the background, using at most 4 background threads at once and no more than the computer's number of logical processors minus 1. For long recording segments in HLD-B (Ogg Vorbis), MPEG-2 Layer II and Speex, up to 80 MiB of decoded data is also kept, so returning to an earlier position is faster; before that data is used, the original file is still read again and its SHA-256 checked. The integrity check of HLD-B screens and the SHA-256 of exported WAV files are also computed in the background. On a computer with less memory, close other tabs or shorten the review window.
+| Output | What it covers |
+| --- | --- |
+| Event CSV from the screen | All events that match the current type filter, including those on other pages |
+| Export investigation results (ZIP) | Ten files, among them the case file, the review table of all channels, the WAV and SRT of the selected channel and the full event sequence; see [Contents of the exports](#contents-of-the-exports) |
+| Single files | The review CSV, the SRT of this channel, or the full WAV of this channel with its source manifest |
+| Printable transcript | Lines of all loaded channels that overlap the range, in time order; lines that cross a boundary keep their full text and times |
 
-## Picking up next time
+**Screen filters do not hide data you hand over.** The results contain the transcript of all channels, notes, coordinates and source information. Before handing them over, confirm that the recipient is entitled to receive them. Keep the original VDR data separately, read-only.
 
-Chrome and Edge remember the folders you have chosen, and a folder dropped on its own. When you close the page and open it again, the start screen lists "Continue: folder name". Click it and choose "Allow" when the browser asks; the tool reopens with the last time range and time zone, without choosing the folder again and without the upload confirmation. If the folder holds several recordings, the one chosen last time opens. Up to 5 folders are remembered; press "Remove from list" for any you no longer need; no files are deleted.
+### While exporting
 
-The tool keeps the file list, times, formats and SHA-256 values in the browser. If the path, size or modified time of the recordings and logs changes, or the tool version changes, the index is rebuilt. For FURUNO, the contents of the extraction list are also checked. For JRC radar/ECDIS screens, the time, source and SHA-256 are also kept next to the index; each file's path, size and modified time are compared, and the entry is reused only if they are the same. When playback reaches a screen, it is still read again and its hash checked, and the Streams list shows how many images were reused. Files are read 8 at a time; on a real 6-hour JCY-1900 export, loading was measured at about 3 times faster. Press "Read everything again" to skip the old index. The index only speeds things up; it cannot guarantee that files have not been tampered with. Folders chosen with the ordinary folder picker can also reuse the index.
+- The source files used are checked again before export. Export stops if a source cannot be read or decoded, a hash does not match, or the range has no recording at all.
+- "Cancel export" works until the download is sent. When the ZIP reaches 64 MiB, "Download the last ZIP again" stays on the screen for five minutes.
+- After the download is sent, check in the browser that the file was saved.
 
-## Adding other data
+### Checking the hashes
 
-"Add other data (optional)" on the start screen takes GateHouse AIS CSV/ZIP files, and chart layers (SHP ZIP files of fairways, depth contours, aids to navigation, wrecks and so on; coordinates must be WGS84 latitude/longitude). After loading, you can also add charts with "+ Charts" above the map.
+After extracting, use `SHA256SUMS.txt` to check the other nine files. In the extracted folder run `sha256sum -c SHA256SUMS.txt`, or compare in Windows PowerShell with `Get-FileHash -Algorithm SHA256 -LiteralPath 'file name'`. Keep a separate copy of the list. Matching hashes only show that the file contents match; they do not prove who made the files or that the time correction is right.
 
-Most VDRs record the AIS of other ships, so their tracks are there from the start; some models or exports do not have them. In that case "Add AIS files" appears at the bottom left of the map, and the tracks show as soon as you choose the files, without loading again. VDR data shares the clock of the recording and is used first; GateHouse is used only for ships the VDR did not receive. The two are never merged; on the map VDR is solid and GateHouse dashed. The time column should carry a time zone; times without one are read in the "Display time zone" of the start screen.
+## Contents of the exports
 
- Charts are read only on your computer and are for reference only, not navigational charts; their data date may differ from the accident date.
+For anyone who processes the exports with a program or an AI agent. The tool has no command line or network interface; work on the exported files.
+
+### The ten files of the results package
+
+| File | Contents |
+| --- | --- |
+| `…_review_case.vdr.json` | The case file; "Open case" loads it again |
+| `all_channels_review.csv` | One row per line, with the ship state at the start of the line |
+| `<channel>_current_range.srt` | Subtitles of the selected channel |
+| `all_events.csv` | Events of every type, without the screen filter |
+| `review_sheet.html` | The printable transcript |
+| `handover_notes.txt` | Notes for the recipient |
+| `<case>_<channel>_<start>-<end>.wav` | Audio of the selected channel |
+| `…_轉錄時間對照.json` | How the WAV relates to UTC (time alignment) |
+| `…_來源清單.json` | Source files, decoding, gaps and hashes (source manifest) |
+| `SHA256SUMS.txt` | SHA-256 of the other nine files |
+
+File names, CSV headers and types follow the interface language; the names above are the English ones. The two JSON files from the audio export always keep their Chinese names, and the keys in every JSON file are fixed. CSV files are UTF-8 with a BOM and CRLF line ends, and every cell is quoted. Text that begins with `=`, `+`, `-` or `@` gets a leading `'`, so a spreadsheet does not run it as a formula.
+
+### Converting times
+
+- Second 0 of the SRT and the WAV is `source_start_utc` in the time-alignment JSON.
+- Recording UTC = `source_start_utc` + SRT seconds.
+- Corrected UTC = recording UTC + `time_correction.offset_s`. An `offset_s` of 0 means no correction.
+- `start` and `end` in the case file are seconds from `t0_utc`, uncorrected. The correction is in `extra.time_offset_s` and its basis in `extra.time_offset_basis`.
+
+### Case file (JSON)
+
+| Key | Meaning |
+| --- | --- |
+| `version` | 4, or 5 when lines share the subtitle source table `srt_sources` |
+| `recording_id` | Fingerprint of the recording; a case cannot be opened with a different recording |
+| `t0_utc`, `tz_hours` | Recording UTC at the start of the range, and the display time zone |
+| `state` | The list of lines of each channel |
+| `extra` | Event notes, time correction, other vessel, hull sizes and other settings |
+
+The fields of a line: `id`, `start`, `end`, `spk` (speaker), `text`, `st` (0 unreviewed, 1 reviewed, 2 partly unclear, 3 unintelligible), `ovl` (overlapping speech) and `orig` (the text of an imported subtitle). The start and end of a line with `timing_review` have not been confirmed.
+
+### Review CSV
+
+The first 12 columns are, in order: channel, number, playback start, playback end, date and time inferred from the file name, corrected date and time, speaker, text, status, overlap, gap check, original subtitle. Dates and times use the "Display time zone". Then comes the ship state at the start of the line: one value column per item, followed by one column per item with the source, receive time in UTC and age in seconds.
+
+### Event CSV
+
+In order: date and time (display time zone), type, item, content, before, after / status, timeline UTC, original audio UTC, time source, source / channel, audio correction in seconds, correction basis. Sort and compare by "Timeline UTC". For instrument events the original audio UTC and the last two columns are empty, because they do not move with the recording's correction.
+
+### Source manifest (JSON)
+
+| Key | Meaning |
+| --- | --- |
+| `sources` | Every audio file used, with its SHA-256 |
+| `decoder` | How the audio was decoded |
+| `gaps_s`, `overlaps_s` | Start and end seconds of gaps and overlaps |
+| `covered_samples`, `zero_filled_samples` | Samples with a recording, and samples filled with zeros |
+| `clock_check` | "VDR time − UTC in the sentence" for each source |
+| `screen_selection` | How images were selected, their source and both times; not the images themselves |
+| `navigation_read_scope_utc` | The range of navigation data that was read; it may be shorter than the exported audio |
+
+### Rules for processing
+
+- Recordings and transcripts are case data. Do not send them to online services, cloud AI included, without the consent of whoever has authority over them.
+- Lines that have not been reviewed (`st` is 0) are not confirmed content. Label machine transcription and rewritten text as such, and have a person check it by listening.
+- A zero-filled stretch means there is no data, not that the scene was silent.
+- When citing, give the channel, the recording UTC, the correction and its basis, and rely on the original audio. Enhanced audio is only a listening aid.
+- Do not modify the original VDR data. Save what you produce separately, and keep `SHA256SUMS.txt`.
+
+## Layout and keyboard
+
+### Layout
+
+- At the top, switch between "Both", "Tracks" and "Transcript". In a narrow window the two areas stack.
+- Drag a divider to resize, or Tab to it and press the arrow keys. Shift takes larger steps, Home/End go to either end, and double-click or Enter resets it. The bottom-right corner of the typing box can be dragged to change its height.
+- The layout is kept only in the browser on this computer and is not written to the case file or exports. "Reset layout" restores the default and keeps the transcript, playback position and basemap choice.
+- When the window is 800 px high or less, the list uses "Compact" by default.
+
+### Keyboard shortcuts
+
+| Keys | Action |
+| --- | --- |
+| Esc, Ctrl+Space, Alt+P | Pause/resume; with a menu or panel open, Esc closes it first |
+| Space | Pause/resume (outside text fields and buttons) |
+| Alt+← / Alt+→ | Back / forward 3 seconds |
+| Alt+, / Alt+. | Slower / faster |
+| Alt+PageUp / Alt+PageDown | Previous / next event |
+| Alt+J / Alt+K | Previous / next channel (not in the typing box) |
+| Ctrl+Enter | Play the line |
+| Alt+N | Go to the typing box |
+| Enter / Shift+Enter | Finish the line / line break |
+| Alt+↑ / Alt+↓ | Previous / next line |
+| Alt+1–9 | Speaker |
+| Alt+A | Accept the suggested speaker |
+| Alt+Enter | Reviewed, next line |
+| Alt+X | Split |
+| Alt+W | Split by waveform |
+| Alt+M | Extract to a new line |
+| Alt+[ / Alt+] | Set start / end at the playback position |
+| Alt+R / Alt+C | Readback / overlap |
+| Alt+S / Alt+Shift+S | Original clip / enhanced clip |
+| Alt+Delete | Delete the line |
+| Alt+Z | Undo |
+| Ctrl+S | Save the case |
+
+## Updates and data safety
+
+- Recordings, transcripts, AIS and cases are processed only in the browser on this computer. Only three things use the network, and you choose each: the NLSC basemap, "Check for updates" ("Download offline version" online), and web links you click.
+- When "Check for updates" finds a new version, press "Download new version". The tool checks its SHA-256 first; then press "Save file" and replace your current HTML file.
+- The browser keeps transcripts, settings, the folders you opened and the recording index, but no audio. On a shared computer, press "Clear all case copies in this browser" in "About" when you are done. To clear only this case, use "Export and manage" → "⋯ Import and clear".
+
+## Troubleshooting
+
+| Situation | What to do |
+| --- | --- |
+| No VDR recording found | Choose another level as in [Which folder to choose](#which-folder-to-choose); extract archives first |
+| Reading is slow | Copy the folder from the disc, USB stick or network drive to the computer's drive first |
+| Times differ from the ship's clock by hours | Change folder / time range, then change "Display time zone" |
+| Times differ by seconds to minutes | This is the error of the VDR clock; see [Time correction](#time-correction) |
+| No sound for a while | Look for hatching on the timeline; if there is any, the audio is missing, which is not silence |
+| No other ships on the map | This recording has no AIS from other ships; press "Add AIS files" |
+| The telegraph or rudder shows "—" | The ship did not send this signal to the VDR, or it has not updated within the limit; "Streams" lists the sentence types received |
+| A second or two off from the vendor's player | Check that "Select frames by" is "VDR receive time"; the vendor's screens may update in the order received |
+| Opening a case is refused | The case belongs to another recording, or was saved by a newer version of the tool |
+| The file list does not match and loading stops | The files differ from when they were extracted. Keep the error message and go back to the original export; do not rename or convert files |
+| Out of memory or slow | Close other tabs and shorten the range. Background decoding uses at most 4 threads |
+
+Report problems at [GitHub issues](https://github.com/newqqo/vdr-review/issues). Do not attach real recordings, transcripts, screens or ship names.
+
+## Design references
+
+- Listing times and sources separately follows the event correlation and UTC principles of [IMO MSC.333(90) sections 5.1.2 and 5.5.1](https://wwwcdn.imo.org/localresources/en/KnowledgeCentre/IndexofIMOResolutions/MSCResolutions/MSC.333%2890%29.pdf), and the way [section 1.8 of a Taiwan Transportation Safety Board (TTSB) marine investigation report](https://www.ttsb.gov.tw/1243/22344/45889/post) states its time basis.
+- Channel switching and review marks draw on [chapter 3 and section 6.4 of the FURUNO Live Player V5 manual](https://www.furunousa.com/-/media/sites/furuno/document_library/documents/manuals/public_manuals/vr7000_vr7000s_live_player_v5_operators_manual.pdf) and the [NTSB's VDR transcript legend](https://data.ntsb.gov/Docket/Document/docBLOB?FileExtension=.PDF&FileName=Voyage+Data+Recorder+Audio+Transcript+-+Specialist%27s+Factual+Report-Master.PDF&ID=40480680#page=5), keeping uncertainty such as unclear and overlapping speech.
+- Comparing files before and after handover follows the [UK digital imaging and multimedia procedure](https://www.gov.uk/government/publications/digital-investigations-digital-imaging-and-multimedia-procedure/digital-imaging-and-multimedia-procedure-v30). This tool has not been type-approved or certified under any forensic procedure.

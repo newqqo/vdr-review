@@ -95,7 +95,9 @@ You only need Chrome or Edge: nothing to install, no Python.
    - If there are no lines on screen yet, "Open case" loads everything, including event notes and the time offset.
    - If there is already content, the main button is "Merge", which adds lines only.
 
-Reviewing, time correction, handover and export are covered in detail in the [user guide](scripts/vdr_review/GUIDE.en.md).
+The [user manual](scripts/vdr_review/GUIDE.en.md) covers every screen, the keyboard shortcuts, the columns of the exports and troubleshooting. "Manual" at the top right of the tool opens the same text and works offline.
+
+For AI agents and scripts: [`llms.txt`](https://newqqo.github.io/vdr-review/llms.txt) on the site lists the Markdown versions of the manual and the format notes, the [contents of the exports](scripts/vdr_review/GUIDE.en.md#contents-of-the-exports), and the rules for processing them.
 
 ## Data and network
 
@@ -140,7 +142,7 @@ python scripts/vdr_review/check_public.py
 
 - The source is in `scripts/vdr_review/src/`. `build.py` embeds all modules and license texts into one HTML file, without minifying or obfuscating, and writes `output/VDR核聽工具.html` and `output/VDR核聽工具_同事版.zip`.
 - [ARCHITECTURE.md](scripts/vdr_review/ARCHITECTURE.md) (Traditional Chinese) describes the modules, data flow, build, tests and how to add a VDR format. `node scripts/vdr_review/check_types.js` type-checks the modules that start with `// @ts-check`. It needs TypeScript: `npm install --no-save --no-package-lock typescript@6.0.3`, or point the `VDR_TYPESCRIPT` environment variable at an existing TypeScript package folder.
-- `scripts/vdr_review/VERSION` is the only source of the version number. `build.py --site <folder>` writes the GitHub Pages folder: `index.html`, `vdr-review.html` (both byte for byte the same), the colleague ZIP and `version.json`.
+- `scripts/vdr_review/VERSION` is the only source of the version number. `build.py --site <folder>` writes the GitHub Pages folder: `index.html`, `vdr-review.html` (both byte for byte the same), the colleague ZIP, `version.json`, and the user manual made from `GUIDE*.md` and `FORMATS*.md` (`manual*.html`, the Markdown versions and `llms.txt`).
 - Changes go through issues and pull requests; see [CONTRIBUTING.md](CONTRIBUTING.md#contributing). Pushing to `main` only runs CI. A release happens only when a `vX.Y.Z` tag matching `VERSION` is pushed: `vdr-release.yml` runs the checks and tests, deploys Pages and creates the Release.
 - The tests use synthetic data, and ordinary tests need no browser. CI and tagged releases also run `verify_integrity.py` in Chrome, which checks deleting a readback, reopening across sessions, event paging, refusing a download when a source cannot be read, and that no network request is made while offline, and `verify_sample.py`, which loads the downloadable sample in the tool just built. The browser checks are listed in the [acceptance checklist](scripts/vdr_review/ACCEPTANCE.md).
 - `readme_screenshot.py` makes the picture at the top of this page (`docs/vdr-review.png`) from the synthetic sample in the tool just built; rerun it when the interface changes. `check_public.py` allows only PNG files in `docs/`, with pixel data and no text or metadata.

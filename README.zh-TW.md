@@ -88,7 +88,9 @@
    - 畫面上還沒有句子時，按「開啟案件」完整載入，包括事件筆記與校時。
    - 已有內容時，主要按鈕是「合併」，只加入句子。
 
-核聽、校時、交接與匯出的詳細操作見[操作說明](scripts/vdr_review/GUIDE.md)。
+[操作手冊](scripts/vdr_review/GUIDE.md)依畫面分章，說明所有功能、快捷鍵、匯出檔的欄位與疑難排解。工具右上角的「手冊」是同一份內容，離線可看。
+
+給 AI agent 與程式：網站上的 [`llms.txt`](https://newqqo.github.io/vdr-review/llms.txt) 列出手冊與格式說明的 Markdown 版，以及[匯出檔的內容](scripts/vdr_review/GUIDE.md#匯出檔的內容)與處理時要遵守的事。
 
 ## 資料與網路
 
@@ -127,7 +129,7 @@ python scripts/vdr_review/check_public.py
 
 - 原始碼在 `scripts/vdr_review/src/`。`build.py` 把各模組與授權全文內嵌成單一 HTML，不壓縮、不混淆，產出 `output/VDR核聽工具.html` 與 `output/VDR核聽工具_同事版.zip`。
 - 模組分工、資料流、建置、測試與新增 VDR 格式的步驟見[架構說明](scripts/vdr_review/ARCHITECTURE.md)。`node scripts/vdr_review/check_types.js` 對開頭標了 `// @ts-check` 的模組做型別檢查，需要 TypeScript：`npm install --no-save --no-package-lock typescript@6.0.3`，或以環境變數 `VDR_TYPESCRIPT` 指向已有的 TypeScript 套件資料夾。
-- 版本號的單一來源是 `scripts/vdr_review/VERSION`。`build.py --site <目錄>` 產出 GitHub Pages 目錄：`index.html`、`vdr-review.html`（兩者位元組相同）、同事版 ZIP 與 `version.json`。
+- 版本號的單一來源是 `scripts/vdr_review/VERSION`。`build.py --site <目錄>` 產出 GitHub Pages 目錄：`index.html`、`vdr-review.html`（兩者位元組相同）、同事版 ZIP、`version.json`，以及由 `GUIDE*.md` 與 `FORMATS*.md` 產生的操作手冊（`manual*.html`、Markdown 版與 `llms.txt`）。
 - 改動流程見 [CONTRIBUTING.md](CONTRIBUTING.md)：先開 issue，再以 PR 合併。推送 main 只跑 CI。推送與 `VERSION` 相同的 `vX.Y.Z` 標籤才發版：`vdr-release.yml` 通過檢查與測試後，部署 Pages 並建立 Release。
 - 測試使用合成資料。一般測試不需安裝瀏覽器。CI 與標籤發版另外用 Chrome 執行 `verify_integrity.py`，驗證覆誦刪除、跨工作階段重開、事件分頁、來源讀取失敗拒絕下載和離線期間無網路請求；並用 `verify_sample.py` 在剛建置的工具載入可下載的合成範例。瀏覽器測試項目見 [驗收清單](scripts/vdr_review/ACCEPTANCE.md)。
 - 本頁開頭的畫面（`docs/vdr-review.png`）由 `readme_screenshot.py` 用剛建置的工具開啟合成範例產生；介面改了就重新產生。`check_public.py` 只允許 `docs/` 裡的 PNG，而且只能有像素資料，不能有文字或中繼資料。

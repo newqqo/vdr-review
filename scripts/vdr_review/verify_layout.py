@@ -309,8 +309,8 @@ def wording(page) -> dict:
     about = page.evaluate("""()=>{const a=document.querySelector('#about'),lic=a.querySelector('details.licences');
       return {heads:[...a.querySelectorAll('h3')].map(h=>h.textContent),open:lic.open,shown:lic.querySelector('pre').checkVisibility(),
         links:[...a.querySelectorAll('a[href]')].map(x=>[x.getAttribute('href'),x.target,x.rel])}}""")
-    assert about["heads"] == ["使用須知", "操作說明", "授權與第三方元件"] and not about["open"] and not about["shown"], about
-    assert about["links"] == [["https://github.com/newqqo/vdr-review/blob/main/scripts/vdr_review/GUIDE.md", "_blank", "noopener noreferrer"]], about
+    assert about["heads"] == ["使用須知", "授權與第三方元件"] and not about["open"] and not about["shown"], about
+    assert not about["links"], about  # the manual has its own button (verify_sample.py opens it)
     page.locator("#about > summary").click()
 
     legend, seek = page.locator("#seekLegend"), page.locator("#seekmap")

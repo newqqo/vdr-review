@@ -19,10 +19,6 @@ const language = $('uiLanguage'), locales = ['zh-TW', 'en', 'ja', 'zh-CN'];
 function applyLanguage() {
   VDRI18n.apply(document);
   document.title = VDRI18n.t('app.title');
-  // The user guide exists in Chinese and English: Chinese for both Chinese interfaces, English otherwise.
-  const guide = $('aboutGuide');
-  const guideHref = guide?.getAttribute('href');
-  if (guideHref) guide.setAttribute('href', guideHref.replace(/GUIDE(?:\.en)?\.md$/, VDRI18n.getLocale().startsWith('zh') ? 'GUIDE.md' : 'GUIDE.en.md'));
   document.documentElement.lang = { 'zh-TW': 'zh-Hant', en: 'en', ja: 'ja', 'zh-CN': 'zh-Hans' }[VDRI18n.getLocale()] || 'zh-Hant';
   if (language) language.value = VDRI18n.getLocale();
   for (const [id, render] of htmlBindings) {
@@ -43,6 +39,14 @@ if (language) language.onchange = () => {
   try { localStorage.setItem('vdrreview:locale', language.value); } catch (_) { /* preferences may be unavailable */ }
 };
 $('sourceNotice').hidden = true;
+// The manual is part of this file: it opens offline and always matches this version. It exists in Chinese and
+// English: Chinese for both Chinese interfaces, English otherwise. One tab is reused.
+const manualUrls = {};
+$('openManual').onclick = () => {
+  const written = VDRI18n.getLocale().startsWith('zh') ? 'zh' : 'en';
+  manualUrls[written] ||= URL.createObjectURL(new Blob([MANUAL[written]], { type: 'text/html;charset=utf-8' }));
+  window.open(manualUrls[written], 'vdr-manual')?.focus();
+};
 // Lightweight sheets never replace the focused editing nodes underneath.
 const sheets = [...document.querySelectorAll('#about, .edfoot > details')];
 document.addEventListener('click', e => {
