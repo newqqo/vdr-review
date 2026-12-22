@@ -766,9 +766,9 @@ def verify(browser, html: Path, folder: Path, out: Path):
         page.locator(".area-full[data-area=map]").click()
         assert page.locator("#edcompose").is_visible() and page.locator("#map").is_visible() and page.locator("#toolDock").is_hidden()
         page.locator(".area-full[data-area=map]").click()
-        page.locator("#keyboardHelp > summary").press("Enter")
-        assert page.locator("#keyboardHelp .sheet").is_visible()
-        page.locator("#keyboardHelp > summary").press("Enter")
+        page.locator("#transcriptionFlow > summary").press("Enter")
+        assert page.locator("#transcriptionFlow > .sheet").is_visible() and page.locator("#keyHints").is_visible()
+        page.locator("#transcriptionFlow > summary").press("Enter")
         current_project(page)
         assert page.evaluate("__longformWrites.at(-1)") == saved, "Layout changed project bytes"
         # Playback decodes more audio and updates coverage, so this runs after the byte check.

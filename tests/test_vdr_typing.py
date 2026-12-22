@@ -8,7 +8,10 @@ const sound=(ch,...ranges)=>{for(const [a,b] of ranges)ctx.ENV[ch].fill(180,a*4,
 // Play from one second to another as the audio element reports it, then stop to type.
 async function listen(from,to){au.currentTime=from;await au.play();on(to);au.pause();await settle();}
 function on(to){while(audioTime<to){audioTime=Math.min(to,audioTime+.25);audioEvent('timeupdate');}}
-const alt=letter=>listeners.keydown({target:composer,key:letter,code:'Key'+letter.toUpperCase(),altKey:true,preventDefault(){},stopPropagation(){}});
+// The buttons above the typing box, and a speaker picked from the menu one of them opens.
+const press=id=>$(id).onclick();
+const pickSpeaker=v=>{$('edcSpeaker').getBoundingClientRect=()=>({left:0,top:0,right:60,bottom:20});press('edcSpeaker');
+ $('edRowMenu').events.click({target:{closest:()=>({dataset:{v}})}});};
 const say=text=>{type(text);key();};
 const round=v=>Math.round(v*100)/100;
 const lines=(ch='A1')=>editor.state()[ch].map(c=>[c.text,round(c.start),round(c.end),c.ovl]);
@@ -54,10 +57,10 @@ def test_typing_on_after_more_speech_starts_with_that_speech():
 def test_an_order_and_its_readback_spoken_at_once_share_one_time():
     result = typing(r"""
  sound('A1',[20,24]);await listen(19,24.5);
- type('Full astern');alt('r');const copied=composer.value;
- type('Full astern, sir');alt('c');const together=lines();
+ type('Full astern');press('edcReadback');const copied=composer.value;
+ type('Full astern, sir');press('edcOverlap');const together=lines();
  key();const cues=editor.state().A1.map(c=>[c.id,c.repOf??null]);
- alt('c');const apart=lines();
+ press('edcOverlap');const apart=lines();
  console.log(JSON.stringify({copied,together,cues,apart}));
 """)
     assert result["copied"] == "Full astern"
@@ -92,7 +95,7 @@ def test_space_in_the_empty_typing_box_plays_and_pauses_and_is_text_otherwise():
 def test_no_mark_unless_it_is_set_and_it_can_be_set_on_the_line_just_noted():
     result = typing(r"""
  sound('A1',[10,12]);await listen(9,13);say('Pilot on board');const st=()=>editor.state().A1[0].st,seen=[st()];
- alt('h');seen.push(st());alt('h');seen.push(st());
+ press('edcUnclear');seen.push(st());press('edcUnclear');seen.push(st());
  console.log(JSON.stringify({seen,next:$('nextReview').hidden}));
 """)
     assert result == {"seen": [0, 2, 0], "next": True}
@@ -127,7 +130,7 @@ def test_a_line_put_on_another_channel_takes_the_time_of_what_was_said_there():
  hear('C1');sound('A1',[10,12]);sound('C1',[13,15]);await listen(9,15.5);
  const here=()=>({A1:lines(),C1:lines('C1')}),next=()=>$('edcomposeCh').innerHTML.match(/data-ch="(\w+)" aria-pressed="true"/)[1];
  type('Harbor');const first=here();onto('C1');const moved=here();onto('A1');const back=here();onto('C1');
- alt('1');type('Harbor calling');const box=composer.value,during=next();key();const after=next();
+ pickSpeaker('A');type('Harbor calling');const box=composer.value,during=next();key();const after=next();
  say('Aye');const both=here(),speaker=editor.state().C1[0].spk;
  $('edundo').onclick();$('edundo').onclick();$('edundo').onclick();
  console.log(JSON.stringify({first,moved,back,box,during,after,both,speaker,left:here()}));
@@ -182,3 +185,20 @@ def test_a_channel_heard_later_counts_from_then_and_a_chosen_line_is_worked_on_i
     assert result["merged"]["C1"] == [["Harbor one Harbor two", 19.9, 32, False]]
     assert result["undone"] == 2
     assert result["swapped"] == [["C1", "Harbor one"], ["C1", "Harbor two"], ["A1", "Bridge"]]
+
+
+def test_the_speaker_button_sets_the_line_being_typed_or_just_noted_without_leaving_the_box():
+    result = typing(r"""
+ sound('A1',[10,12]);await listen(9,12.5);
+ const none=$('edcSpeaker').disabled,seen=()=>[editor.state().A1.length,editor.state().A1[0].spk,composer.value,$('edcSpeaker').textContent];
+ type('Dead slow');$('edcSpeaker').getBoundingClientRect=()=>({left:0,top:0,right:60,bottom:20});press('edcSpeaker');
+ // Opening the menu takes the focus from the box: the line stays open.
+ composer.events.blur();const open=[$('edRowMenu').hidden,composer.value];
+ $('edRowMenu').events.click({target:{closest:()=>({dataset:{v:'A'}})}});const during=seen();
+ type('Dead slow ahead');key();const noted=seen();pickSpeaker('B');const after=seen();
+ console.log(JSON.stringify({none,open,during,noted,after,lines:lines()}));
+""")
+    assert result["none"] and result["open"] == [False, "Dead slow"]
+    assert result["during"][:3] == [1, "A", "Dead slow"] and result["during"][3] == "A"
+    assert result["noted"][:3] == [1, "A", ""] and result["noted"][3] == "講者"
+    assert result["after"][1] == "B" and result["lines"] == [["Dead slow ahead", 9.9, 12.15, False]]

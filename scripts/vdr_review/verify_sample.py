@@ -2,7 +2,7 @@
 
 Checks that the folder is read as a FURUNO per-stream export with both channels, that the voices are where the
 sample puts them, that the ship state, the three AIS targets (in the list and on the map, #73), both screens, the
-telegraph change and the alarm appear (named on the overview bar and reached with Alt+Page Down, #74), and that no request leaves the page except map tiles. A folder holding two copies of the sample lists
+telegraph change and the alarm appear (named on the overview bar and reached by clicking their marks, #74), and that no request leaves the page except map tiles. A folder holding two copies of the sample lists
 both, and either can be chosen and switched (#57); folders without a recording say why (#58). A copy without AIS targets
 offers to add an AIS file on the map (#131). The manual opens from the page without a request (#133). With --zip it checks a published ZIP instead of a freshly
 generated folder. Synthetic data only.
@@ -187,7 +187,7 @@ MARK_COLOUR_JS = """t => { const c = document.querySelector('#seekmap'), r = c.g
 
 def check_event_marks(page, t0: int) -> dict:
     """Event marks on the overview bar name their event on hover; alarms and telegraph/steering changes differ in
-    colour and shape; Alt+Page Down / Page Up step between events and record a line being typed first (#74)."""
+    colour and shape; a click on a mark goes to the event itself and records a line being typed first (#74, #166)."""
     alarm_s, order_s = 34.7, 46.55  # the sample's CPA alarm and the telegraph answering half ahead (sample_export.py)
     where = page.evaluate(MARK_X_JS, alarm_s)
     page.mouse.move(where["x"], where["y"])
@@ -206,21 +206,24 @@ def check_event_marks(page, t0: int) -> dict:
     seek(page, t0 + 30_000)
     page.locator("#edcompose").click()
     page.keyboard.type("SYNTHETIC LINE BEFORE THE ALARM")
-    page.keyboard.press("Alt+PageDown")
+    click = lambda s: page.mouse.click(*page.evaluate("p => [p.x, p.y]", page.evaluate(MARK_X_JS, s)))
+    click(alarm_s)
     page.wait_for_function("t => Math.abs(__vdrReview.player.currentTime - t) < 0.05", arg=alarm_s)
     page.wait_for_function("() => document.querySelector('#edcompose').value === ''")
     lines = page.eval_on_selector_all("#edlist .tx", "t => t.map(x => x.value)")
     assert "SYNTHETIC LINE BEFORE THE ALARM" in lines, lines
     stops = []
-    for _ in range(3):
-        page.keyboard.press("Alt+PageDown")
+    for target in (order_s, 20.0, alarm_s):  # a mark, a quiet moment, and back to the first mark
+        click(target)
         page.wait_for_timeout(250)
         stops.append(round(page.evaluate("__vdrReview.player.currentTime"), 2))
-    assert stops[0] > alarm_s and stops[0] < stops[1] < stops[2], stops
-    page.keyboard.press("Alt+PageUp")
-    page.wait_for_timeout(250)
-    back = round(page.evaluate("__vdrReview.player.currentTime"), 2)
-    assert back == stops[1], (back, stops)
+    assert abs(stops[0] - order_s) < 0.05 and abs(stops[1] - 20) < 0.5 and abs(stops[2] - alarm_s) < 0.05, stops
+    # The list of events goes there as well.
+    seek(page, t0 + 30_000)
+    was_open = page.evaluate("() => { const d = document.querySelector('#eventDetails'), was = d.open; d.open = true; return was; }")
+    page.locator("#eventList tr[data-i]").filter(has_text="16:00:34").first.locator("[data-t]").click()
+    page.wait_for_function("t => Math.abs(__vdrReview.player.currentTime - t) < 0.5", arg=alarm_s)
+    page.evaluate("open => { document.querySelector('#eventDetails').open = open; }", was_open)
     return {"alarm_title": title.split("\n")[0], "stops": stops}
 
 
@@ -360,7 +363,7 @@ def check_find(page, t0: int) -> list:
 
 
 def check_mark_and_channel(page) -> dict:
-    """"Mark" opens a field next to the button and gives the focus back; Alt+J / Alt+K switch channels (#79)."""
+    """"Mark" opens a field next to the button and gives the focus back; the channel list switches channels (#79)."""
     notes = lambda: page.locator("#events").input_value()
     opened = lambda: page.locator("#navigationDetails").evaluate("n => n.open")
     was_open, paused = opened(), page.evaluate("__vdrReview.player.paused")
@@ -384,26 +387,22 @@ def check_mark_and_channel(page) -> dict:
     page.keyboard.press("Escape")
     page.wait_for_function("() => document.querySelector('#markPop').hidden && document.activeElement?.id === 'mark'")
     assert "NOT KEPT" not in notes() and page.evaluate("__vdrReview.player.paused") == paused
-    # Alt+K / Alt+J: next / previous channel, as if chosen in the list (two channels: K then J returns).
-    channel = lambda: page.locator("#ch").input_value()
-    first = channel()
-    page.keyboard.press("Alt+K")
-    page.wait_for_function("c => document.querySelector('#ch').value !== c", arg=first)
-    second = channel()
-    page.keyboard.press("Alt+J")
-    page.wait_for_function("c => document.querySelector('#ch').value === c", arg=first)
+    # The other channel and back, from the channel list.
+    first = page.locator("#ch").input_value()
+    second = next(c for c in page.locator("#ch option").evaluate_all("o => o.map(x => x.value)") if c != first)
+    for wanted in (second, first):
+        page.locator("#ch").select_option(wanted)
+        page.wait_for_function("c => __vdrReview.player.channel === c && !__vdrReview.player.seeking", arg=wanted)
     return {"note": added.strip()[-40:], "channels": [first, second]}
 
 
 def check_fast_playback(page, t0: int) -> dict:
-    """Alt+. reaches 8x; the playhead keeps that pace and the speed across a buffer change (#145)."""
+    """The speed list reaches 8x; the playhead keeps that pace and the speed across a buffer change (#145)."""
     rate = lambda: page.evaluate("__vdrReview.player.playbackRate")
     page.evaluate("__vdrReview.player.pause()")
     seek(page, t0 + 30_000)
-    page.locator("#edcompose").click()
-    for _ in range(page.locator("#edrate option").count()):
-        page.keyboard.press("Alt+Period")
-    assert page.locator("#edrate").input_value() == "8" and rate() == 8, rate()
+    page.locator("#edrate").select_option("8")
+    assert page.locator("#edrate option").last.get_attribute("value") == "8" and rate() == 8, rate()
     page.locator("#playbtn").click()
     page.wait_for_function("!__vdrReview.player.paused && !__vdrReview.player.seeking && __vdrReview.player.currentTime > 31")
     pace = page.evaluate("""async () => { const a = __vdrReview.player, t = a.currentTime, w = performance.now();
@@ -414,27 +413,25 @@ def check_fast_playback(page, t0: int) -> dict:
     assert rate() == 8, rate()
     page.locator("#playbtn").click()
     page.wait_for_function("__vdrReview.player.paused")
-    page.locator("#edcompose").click()
-    for _ in range(5):
-        page.keyboard.press("Alt+Comma")
-    assert page.locator("#edrate").input_value() == "1" and rate() == 1, rate()
+    page.locator("#edrate").select_option("1")
+    assert rate() == 1, rate()
     return {"pace": round(pace, 1)}
 
 
 def check_sound(page, t0: int) -> dict:
-    """The sound settings: volume kept, Alt+U while typing, two channels in separate ears, enhanced sound (#149)."""
+    """The sound settings: volume kept, mute, two channels in separate ears, enhanced sound (#149)."""
     state = lambda: page.locator("#soundState").inner_text()
     seek(page, t0 + 30_000)
     first, second = page.locator("#ch option").evaluate_all("options => options.slice(0, 2).map(o => o.value)")
     page.locator("#ch").select_option(first)
     page.wait_for_function("!__vdrReview.player.seeking")
     assert state() == "", state()
-    page.locator("#edcompose").click()
-    page.keyboard.press("Alt+KeyU")
-    assert page.evaluate("__vdrReview.player.muted") and state(), state()
-    page.keyboard.press("Alt+KeyU")
-    assert not page.evaluate("__vdrReview.player.muted") and page.evaluate("document.activeElement.id") == "edcompose"
     page.locator("#soundBox > summary").click()
+    mute = page.locator("#soundMute")
+    mute.click()
+    assert page.evaluate("__vdrReview.player.muted") and mute.get_attribute("aria-pressed") == "true" and state(), state()
+    mute.click()
+    assert not page.evaluate("__vdrReview.player.muted") and mute.get_attribute("aria-pressed") == "false" and state() == "", state()
     page.locator("#soundVolume").evaluate("e => { e.value = 60; e.dispatchEvent(new Event('input', { bubbles: true })); }")
     kept = page.evaluate("[__vdrReview.player.volume, localStorage.getItem('vdrreview:volume'), document.querySelector('#au').volume]")
     assert kept == [0.6, "0.6", 0.6], kept

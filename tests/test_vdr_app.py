@@ -1200,23 +1200,24 @@ async function load(sizes, fatal=false) {
     subprocess.run([NODE, "-e", code], check=True, cwd=ROOT)
 
 
-def test_overview_event_marks_are_named_split_by_kind_and_reachable_by_keyboard():
-    # #74: alarms and conning changes look different, the tooltip names the event, Alt+Page Up/Down step between them.
-    app, events, editor, html = source_of("app.js"), source_of("view_events.js"), source_of("editor.js"), source_of("app.html")
+def test_overview_event_marks_are_named_split_by_kind_and_one_click_away():
+    # #74, #166: alarms and conning changes look different, the tooltip names the event, a click on a mark goes to it.
+    app, events, html = source_of("app.js"), source_of("view_events.js"), source_of("app.html")
     assert "S.eventMarkGroups = eventRows.map(e => seqGroup(e) === 'conn' ? 'conn' : 'alert')" in events
     assert "S.eventMarkText = (i) => markText(eventRows[i])" in events
     assert "groups[k] === 'conn'" in app and "'#7048e8'" in app and "'#c92a2a'" in app
     assert "data-i18n=\"ui.legendEvent\"" in html and "data-i18n=\"ui.legendConning\"" in html
-    # The jump is a normal seek, so a line being typed is recorded first, as with a click on the timeline.
-    assert "e.key==='PageUp'||e.key==='PageDown'" in editor and "ctx.eventStep?.(au.currentTime||0" in editor
-    assert "shipState, eventStep," in app
-    step = app[app.index("function eventStep(from, dir)"):]
-    step = step[:step.index("\n  }\n") + 4]
-    code = "const S={eventMarks:[1000034700,1000045050,1000010000,1000200000]},T0=1000000,OFS=0,DUR=120;\n" + step + """
-const r=v=>v==null?null:Math.round(v*1000)/1000;
-console.log(JSON.stringify([eventStep(0,1),eventStep(10,1),eventStep(10.2,1),eventStep(34.7,1),eventStep(45.05,1),eventStep(45.05,-1),eventStep(10.4,-1),eventStep(5,-1)].map(r)));"""
+    part = app[app.index("  const SEEK_HIT_PX = 5"):app.index("  $('seek').addEventListener('mousemove'")]
+    code = """const S={eventMarks:[1000034700,1000045050,1000010000,1000200000,1000035000]},T0=1000000,OFS=0,DUR=120,SEEK_INSET=0,au={},playerControls=()=>{};
+const bar={getBoundingClientRect:()=>({left:100,width:1200})},$=()=>bar,seekAt=e=>(e.clientX-100)/10;
+""" + part + """
+const click=x=>{bar.onclick({clientX:100+x});return Math.round(au.currentTime*1000)/1000;};
+console.log(JSON.stringify({clicks:[347,349,352,451,446,100,440,200,1200].map(click),names:marksAt(348,1200).map(m=>m.k)}));"""
     proc = subprocess.run([NODE, "-e", code], check=True, capture_output=True, text=True, encoding="utf-8")
-    assert json.loads(proc.stdout) == [10, 34.7, 34.7, 45.05, None, 34.7, None, None]
+    result = json.loads(proc.stdout)
+    # On or beside a mark: the event nearest to the pointer. Elsewhere, and past the end of the recording: that time.
+    assert result["clicks"] == [34.7, 35, 35, 45.05, 45.05, 10, 44, 20, 120]
+    assert result["names"] == [0, 4]
 
 
 def test_screens_and_map_say_when_the_first_image_or_position_arrives():

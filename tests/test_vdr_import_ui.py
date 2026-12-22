@@ -267,7 +267,7 @@ def test_zero_duration_opt_in_is_hidden_for_normal_legacy_and_invalidates_previe
     assert result["normalHidden"] and not result["normalChecked"]
 
 
-def test_timing_review_survives_text_edit_and_blocks_marks_and_alt_enter():
+def test_timing_review_survives_text_edit_and_blocks_marks_and_enter():
     result = ui(r"""
 (async()=>{
  await importZero();const c=editor.state().A1[0],marker=JSON.stringify(c.timing_review);selectId(c.id);
@@ -276,7 +276,7 @@ def test_timing_review_survives_text_edit_and_blocks_marks_and_alt_enter():
   closest:()=>({dataset:{id:String(c.id)}})}});
  const afterText={text:c.text,markerSame:marker===JSON.stringify(c.timing_review),st:c.st};const blocked=[];
  for(const mark of ['confirm','unclear']){$('edtool').events.click({target:{closest:()=>({dataset:{mark}})}});blocked.push(c.st);}
- listeners.keydown({target:{tagName:'TEXTAREA',closest:()=>null},key:'Enter',altKey:true,preventDefault(){}});
+ listeners.keydown({target:{tagName:'TEXTAREA',classList:{contains:k=>k==='tx'},closest:s=>s==='.er'?{dataset:{id:String(c.id)}}:null},key:'Enter',preventDefault(){}});
  console.log(JSON.stringify({rowHasFlag,afterText,blocked,afterAlt:c.st,message:$('edsave').textContent,origin:c.timing_origin||null}));
 })();
 """)
@@ -371,7 +371,7 @@ def test_pending_timing_cannot_be_recreated_without_flag_then_confirmed(action):
  const before=snapshot();$('edtool').events.click({target:{closest:()=>({dataset:{a:ACTION}})}});
  const blocked={same:before===snapshot(),message:$('edsave').textContent};
  $('edtool').events.click({target:{closest:()=>({dataset:{mark:'confirm'}})}});
- listeners.keydown({target:{tagName:'TEXTAREA',closest:()=>null},key:'Enter',altKey:true,preventDefault(){}});
+ listeners.keydown({target:{tagName:'TEXTAREA',classList:{contains:k=>k==='tx'},closest:s=>s==='.er'?{dataset:{id:String(c.id)}}:null},key:'Enter',preventDefault(){}});
  console.log(JSON.stringify({blocked,cues:editor.state().A1,cached:JSON.parse(storage.get('bound-key')).state.A1,
   message:$('edsave').textContent}));
 })();
