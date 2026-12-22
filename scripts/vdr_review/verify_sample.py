@@ -257,7 +257,7 @@ def check_plot_readout(page, t0: int) -> dict:
     duration = page.evaluate("__vdrReview.player.duration")
     # About 20 s in: Lp = 50 px, and Rp is 40 or 84 px from the right edge.
     x = box["x"] + 50 + 20 / duration * (box["width"] - 112)
-    page.mouse.move(x, box["y"] + box["height"] / 2)
+    page.mouse.move(x, box["y"] + 60)  # near the top: with the conning curves the canvas is taller than its panel
     page.wait_for_function("() => !document.querySelector('#cvRead').hidden")
     read = page.locator("#cvRead").text_content()
     # The right margin depends on whether a distance scale is drawn, so read the second back from the readout and
@@ -266,6 +266,12 @@ def check_plot_readout(page, t0: int) -> dict:
     state = SAMPLE.own_state(second)
     assert 15 <= second <= 25 and f"SOG {state['sog']:.1f} 節" in read and f"HDG {state['heading']:.1f}°" in read, read
     assert "船體距離 約" in read and " m" in read, (panel, read)
+    # The conning curves under the plot (#97) read the same second, one line per instrument.
+    lines = read.split("\n")
+    assert lines[1] == f"舵角　實際 {state['rudder']:.1f}°　舵令（操舵系統） {state['rudder']:.1f}°", read
+    assert "回應 全速前進" in lines[2] and lines[3] == f"軸轉速（rpm）　{state['rpm']:.1f} rpm" and lines[4].startswith("轉向率"), read
+    trend = page.evaluate("getComputedStyle(document.getElementById('cv')).getPropertyValue('--trend')")
+    assert trend in ("276px", "314px") and page.locator("#trendHint").is_visible(), trend  # four lanes, with or without a transcript
     # The distance has its own red scale at the right of the plot.
     red = page.evaluate("""() => { const c = document.querySelector('#cv'), g = c.getContext('2d'), w = c.width, h = c.height;
       const d = g.getImageData(Math.round(w * 0.88), 0, w - Math.round(w * 0.88), h).data; let n = 0;

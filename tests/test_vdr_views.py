@@ -75,7 +75,7 @@ def test_every_view_module_is_built_before_app_and_checked_for_types():
         assert modules.index("layout.js") < modules.index(name) < modules.index("app.js"), name
         source = (SRC / name).read_text(encoding="utf-8")
         assert source.startswith("// @ts-check\n"), name
-        assert "function create(" in source or name == "view_util.js", name
+        assert "function create(" in source or name in ("view_util.js", "view_trend.js"), name
     # The clock correction and time zone change while reviewing; views read them through ofs(), ofsBasis() and tz().
     for name in VIEWS:
         assert not re.search(r"\b(?:OFS|OFS_BASIS|TZ)\b", (SRC / name).read_text(encoding="utf-8")), name

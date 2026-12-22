@@ -1,6 +1,8 @@
 // @ts-check
 // 曲線圖：SOG、STW、HDG 與船體模擬距離隨時間的變化，事件筆記畫成虛線，播放位置畫成游標；點圖即跳轉。
 // The time plot under the map (canvas #cv): speeds, heading, modelled hull distance and note markers.
+// 下方接操船曲線與逐字稿（view_trend.js），共用時間軸、游標、點選與讀值。
+// The conning curves and the transcript (view_trend.js) follow below on the same time axis, cursor, click and readout.
 const VDRPlotView = (() => {
 'use strict';
 // The modelled hull distance has its own scale (m, or km from 1 km up) in red at the right, after the heading
@@ -17,21 +19,38 @@ const distLabel = d => d >= 1000 ? (d % 1000 ? (d / 1000).toFixed(1) : String(d 
 /**
  * Draws the plot of one loaded window; draw(t) moves the cursor and repaints only when the data changed.
  * @param {VDRViewContext & { nav: any, au: any, noteMarkers: () => any[], samples: () => any[], tick: () => void,
- *   navNear: (t: number, key: string) => any, hAt: (t: number) => any }} deps
+ *   navNear: (t: number, key: string) => any, hAt: (t: number) => any,
+ *   conningRows: any[], lever: (code: string) => string }} deps
  */
 function create(deps) {
-  const { $, tr, fmtClock, T0, DUR, tz, ofs, tNow, nav, au, noteMarkers, samples, tick, navNear, hAt } = deps;
+  const { $, tr, fmtClock, T0, DUR, tz, ofs, tNow, nav, au, noteMarkers, samples, tick, navNear, hAt, S, sourceLabel, editor, conningRows, lever } = deps;
   const cv = $('cv'), ctx = cv.getContext('2d');
   let dist = null, distFor = null;
   // Drawn at the size it is shown (times the pixel ratio), so the axis labels stay 12 px at any width.
   let Lp = 70, Rp = 2330, TOP = 20, B = 540, px = 1;
+  // The conning lanes of this window, made when the plot is first shown and again after a clock correction.
+  let lanes = [], cues = [], trendFor = null, cuesFor = null, trendTop = 0, trendEnd = 0;
+  const trendNames = { tr, sourceLabel, lever, rowLabel: key => conningRows.find(r => r.key === key)?.label() ?? key };
+  function readTrend() {
+    const from = (T0 + ofs()) * 1000;
+    if (trendFor !== from) {
+      trendFor = from; cuesFor = null;
+      lanes = VDRTrend.lanes(S.conning?.values, from, from + DUR * 1000, trendNames);
+    }
+    // An edited transcript renews only its own row: a day of instrument data takes about half a second to read.
+    if (cuesFor === from) return;
+    cuesFor = from; plot = null;
+    cues = lanes.length ? VDRTrend.cues(editor()?.state(), from) : [];
+    cv.style.setProperty('--trend', VDRTrend.heightOf(lanes, cues) + 'px'); $('trendHint').hidden = !lanes.length;
+  }
   function fitChart() {
     const r = cv.getBoundingClientRect();
     if (!r.width || !r.height) return false;
     px = window.devicePixelRatio || 1;
     const w = Math.round(r.width * px), h = Math.round(r.height * px);
     if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; plot = null; cursorX = null; }
-    Lp = 50 * px; Rp = w - (dist ? 84 : 40) * px; TOP = 8 * px; B = h - 24 * px;
+    Lp = 50 * px; Rp = w - (dist ? 84 : 40) * px; TOP = 8 * px;
+    trendTop = h - VDRTrend.heightOf(lanes, cues) * px; trendEnd = h - VDRTrend.FOOT * px; B = trendTop - 24 * px;
     return true;
   }
   const X = t => Lp + (t - T0 - ofs()) / DUR * (Rp - Lp);
@@ -50,8 +69,9 @@ function create(deps) {
     for (let v = 0; v <= smax; v += 2) { ctx.beginPath(); ctx.moveTo(Lp, Ys(v)); ctx.lineTo(Rp, Ys(v)); ctx.stroke(); if (v % kstep === 0) ctx.fillText(v + 'kn', 4 * px, Ys(v) + 4 * px); }
     const room = Math.max(2, Math.floor((Rp - Lp) / (52 * px)));
     const step = [60, 120, 300, 600, 900, 1800, 3600, 7200, 14400, 21600, 43200].find(v => DUR / v < room) || 86400;
-    for (let t = Math.ceil((xmin + tz()) / step) * step - tz(); t <= xmax; t += step) { ctx.beginPath(); ctx.moveTo(X(t), TOP); ctx.lineTo(X(t), B); ctx.stroke(); ctx.fillText(fmtClock(t).slice(0, 5), X(t) - 15 * px, B + 17 * px); }
-    for (const [t, lab] of markers) { if (t < xmin || t > xmax) continue; ctx.strokeStyle = '#b03a2e'; ctx.setLineDash([4 * px, 4 * px]); ctx.beginPath(); ctx.moveTo(X(t), TOP); ctx.lineTo(X(t), B); ctx.stroke(); ctx.setLineDash([]); ctx.save(); ctx.translate(X(t) + 3 * px, TOP + 4 * px); ctx.rotate(Math.PI / 2); ctx.fillStyle = '#b03a2e'; ctx.fillText(lab.slice(0, 28), 0, 0); ctx.restore(); }
+    for (let t = Math.ceil((xmin + tz()) / step) * step - tz(); t <= xmax; t += step) { ctx.beginPath(); ctx.moveTo(X(t), TOP); ctx.lineTo(X(t), B); ctx.stroke(); ctx.fillText(fmtClock(t).slice(0, 5), X(t) - 15 * px, B + 17 * px);
+      if (lanes.length) { ctx.beginPath(); ctx.moveTo(X(t), trendTop); ctx.lineTo(X(t), trendEnd); ctx.stroke(); ctx.fillText(fmtClock(t).slice(0, 5), X(t) - 15 * px, trendEnd + 14 * px); } }
+    for (const [t, lab] of markers) { if (t < xmin || t > xmax) continue; ctx.strokeStyle = '#b03a2e'; ctx.setLineDash([4 * px, 4 * px]); ctx.beginPath(); ctx.moveTo(X(t), TOP); ctx.lineTo(X(t), B); if (lanes.length) { ctx.moveTo(X(t), trendTop); ctx.lineTo(X(t), trendEnd); } ctx.stroke(); ctx.setLineDash([]); ctx.save(); ctx.translate(X(t) + 3 * px, TOP + 4 * px); ctx.rotate(Math.PI / 2); ctx.fillStyle = '#b03a2e'; ctx.fillText(lab.slice(0, 28), 0, 0); ctx.restore(); }
     const line = (get, col, yf, w) => { ctx.strokeStyle = col; ctx.lineWidth = (w || 1.5) * px; ctx.beginPath(); let st = false, prev = null; for (const r of inWin) { const v = get(r); if (v == null) continue; const x = X(r.utc), y = yf(v); if (!st || r.utc - prev > 10) { ctx.moveTo(x, y); st = true; } else ctx.lineTo(x, y); prev = r.utc; } ctx.stroke(); };
     line((o) => o.sog, '#277a7b', Ys); line((o) => o.stw, '#9a6b3e', Ys); line((o) => o.hdg, '#6b4fa0', Yh);
     ctx.strokeStyle = '#d0021b'; ctx.lineWidth = 1.5 * px; ctx.beginPath(); let st = false; for (const r of H) { if (r[4] == null) { st = false; continue; } const x = X(r[0]), y = Yd(r[4]); if (!st) { ctx.moveTo(x, y); st = true; } else ctx.lineTo(x, y); } ctx.stroke();
@@ -61,11 +81,17 @@ function create(deps) {
       ctx.fillStyle = '#b3001b';
       for (let k = 0; k * dist.step <= dist.max; k += every) ctx.fillText(distLabel(k * dist.step), Rp + 42 * px, Yd(k * dist.step) + 4 * px);
     }
+    if (lanes.length) {
+      const at = { X, left: Lp, right: Rp, top: trendTop, px, end: xmax * 1000 };
+      if (cues.length) VDRTrend.paintCues(ctx, cues, tr('seq.group.transcript'), at);
+      VDRTrend.paint(ctx, lanes, { ...at, top: trendTop + (cues.length ? VDRTrend.STRIP * px : 0) });
+    }
   }
   function draw(cur) {
     if (!cv.getClientRects().length || document.hidden) return;
     const H = samples(), markers = noteMarkers();
     if (H !== distFor) { distFor = H; dist = distanceScale(H); }
+    readTrend();
     if (!fitChart()) return;
     if (!plot || plotTrack !== H || plotMarkers !== markers) {
       if (!plot) { plot = document.createElement('canvas'); plot.width = cv.width; plot.height = cv.height; }
@@ -83,8 +109,12 @@ function create(deps) {
       ctx.drawImage(plot, left, 0, 2 * half + 1, cv.height, left, 0, 2 * half + 1, cv.height);
     }
     cursorX = x;
-    if (x != null) { ctx.strokeStyle = '#000'; ctx.lineWidth = 1.5 * px; ctx.beginPath(); ctx.moveTo(x, TOP); ctx.lineTo(x, B); ctx.stroke(); }
+    if (x != null) { ctx.strokeStyle = '#000'; ctx.lineWidth = 1.5 * px; ctx.beginPath(); ctx.moveTo(x, TOP); ctx.lineTo(x, B); if (lanes.length) { ctx.moveTo(x, trendTop); ctx.lineTo(x, trendEnd); } ctx.stroke(); }
   }
+  // Labels are painted, not page text, so a language change paints again; so does an edited transcript, once typing pauses.
+  const repaint = () => { plot = null; draw(tNow()); };
+  let typing = 0;
+  const transcriptChanged = () => { clearTimeout(typing); typing = setTimeout(() => { cuesFor = null; repaint(); }, 300); };
   cv.closest('details')?.addEventListener('toggle', () => draw(tNow()));
   if (typeof ResizeObserver === 'function') new ResizeObserver(() => draw(tNow())).observe(cv);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) draw(tNow()); });
@@ -98,15 +128,21 @@ function create(deps) {
     const t = T0 + ofs() + (x - Lp) / (Rp - Lp) * DUR;
     const v = (k) => { const r = navNear(t, k); return r ? r[0].toFixed(1) : '—'; };
     const s = hAt(t), d = s && s[4] != null ? (s[4] <= 0.05 ? tr('hullOverlap') : tr('hullApprox', { distance: s[4].toFixed(0) })) : null;
-    read.textContent = tr(d ? 'plot.readoutDistance' : 'plot.readout', { time: fmtClock(t), sog: v('sog'), stw: v('stw'), hdg: v('hdg'), distance: d });
+    const near = DUR / (Rp - Lp) * 1000;
+    read.textContent = [tr(d ? 'plot.readoutDistance' : 'plot.readout', { time: fmtClock(t), sog: v('sog'), stw: v('stw'), hdg: v('hdg'), distance: d }),
+      ...VDRTrend.readout(lanes, t * 1000, tr),
+      ...cues.filter(c => c.from <= t * 1000 + near && c.to >= t * 1000 - near).slice(0, 3).map(c => c.who + '　' + (c.text.length > 40 ? c.text.slice(0, 40) + '…' : c.text))].join('\n');
     const left = cv.offsetLeft + (e.clientX - b.left);
     hover.style.left = left + 'px'; hover.style.top = cv.offsetTop + 'px'; hover.style.height = b.height + 'px';
     hover.hidden = read.hidden = false;
-    const room = cv.offsetLeft + b.width - read.offsetWidth - 4;
-    read.style.left = Math.max(cv.offsetLeft + 4, Math.min(room, left + 10)) + 'px'; read.style.top = cv.offsetTop + 4 + 'px';
+    // Beside the pointer on the side with room, at the end of the visible part that the pointer is not in.
+    const room = cv.offsetLeft + b.width - read.offsetWidth - 4, pane = cv.closest('.tool-scroll')?.getBoundingClientRect() ?? b;
+    const top = Math.max(b.top, pane.top), bottom = Math.min(b.bottom, pane.bottom), below = lanes.length > 0 && e.clientY < (top + bottom) / 2;
+    read.style.left = Math.max(cv.offsetLeft + 4, left + 10 <= room ? left + 10 : Math.min(room, left - 10 - read.offsetWidth)) + 'px';
+    read.style.top = cv.offsetTop - b.top + (below ? Math.max(top + 4, bottom - read.offsetHeight - 4) : top + 4) + 'px';
   });
   cv.addEventListener('mouseleave', hideHover);
-  return { draw };
+  return { draw, refreshLanguage: repaint, transcriptChanged };
 }
 return { create, distanceScale, distLabel };
 })();

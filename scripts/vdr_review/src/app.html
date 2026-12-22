@@ -106,9 +106,9 @@ body:not(.reviewing) :is(.layout-actions,.sessionbar){display:none}
 .clock{font:600 24px/1 ui-monospace,Consolas,monospace}
 .vals span{display:inline-block;min-width:150px;font:14px ui-monospace,Consolas,monospace}
 #dist{font-weight:700;color:#b03a2e}
-#cv{width:100%;height:300px;background:#fff;border:1px solid var(--grid);border-radius:6px;cursor:crosshair;margin-top:8px}
+#cv{width:100%;height:calc(300px + var(--trend,0px));background:#fff;border:1px solid var(--grid);border-radius:6px;cursor:crosshair;margin-top:8px}
 .plot-wrap{position:relative}.plot-hover{position:absolute;width:0;border-left:1px dashed #5b6b6f;pointer-events:none}
-.plot-read{position:absolute;pointer-events:none;background:rgba(255,255,255,.94);border:1px solid var(--grid);border-radius:4px;padding:2px 6px;font:12px ui-monospace,Consolas,monospace;color:var(--ink,#1f2a2c);white-space:nowrap;box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.plot-read{position:absolute;pointer-events:none;background:rgba(255,255,255,.94);border:1px solid var(--grid);border-radius:4px;padding:2px 6px;font:12px ui-monospace,Consolas,monospace;color:var(--ink,#1f2a2c);white-space:pre;box-shadow:0 1px 3px rgba(0,0,0,.12)}
 #events{width:100%;height:110px;font:13px ui-monospace,Consolas,monospace;box-sizing:border-box}
 .leaflet-control-layers-toggle{background-image:none!important;width:auto!important;height:auto!important;padding:3px 9px;line-height:24px;font-size:13px;text-align:center}.leaflet-control-layers-toggle:empty::after{content:'☰'}
 .card{background:#fff;border:1px solid var(--grid);border-radius:8px;padding:12px 16px;margin:10px 0}
@@ -349,7 +349,7 @@ body:not(.editing) .adv{display:none!important}body.editing .simple-only{display
 .dock-actions{display:flex;flex:none;gap:2px;visibility:hidden}
 #toolDock:has(>.tool[open]) .dock-actions{visibility:visible}
 #navigationPane.tools-expanded:has(#toolDock>.tool[open])>:is(#mapRow,#traySplit){display:none}
-#navigationPane.tools-expanded:has(#toolDock>.tool[open])>#toolDock{flex:1 1 0;min-height:0;align-content:flex-start}
+#navigationPane.tools-expanded:has(#toolDock>.tool[open])>#toolDock{flex:1 1 0;min-height:0;align-content:flex-start;align-items:flex-start}
 #dockExpand[aria-pressed=true]{background:var(--pale);color:#05645e}
 .dock-actions button{background:transparent;border-color:transparent;padding:5px 6px}
 .dock-actions .tool-pin[aria-pressed=true]{background:var(--acc);color:white}
@@ -385,7 +385,7 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
 #conningList{grid-template-columns:minmax(64px,max-content) minmax(80px,1fr)}
 .tool-scroll .card{padding:6px}
 .tool-scroll .card summary{cursor:pointer}
-.tool-scroll #cv{display:block;height:200px}
+.tool-scroll #cv{display:block;height:calc(200px + var(--trend,0px))}
 @container tracks (max-width:720px){
  .tool>summary{gap:4px;padding:4px 6px;font-size:12.5px}
  .tool>summary .icon{width:15px;height:15px}
@@ -725,6 +725,7 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
 </details>
 <div class="plot-wrap"><canvas id="cv" width="2400" height="600"></canvas><div id="cvHover" class="plot-hover" hidden></div><div id="cvRead" class="plot-read" role="status" hidden></div></div>
 <div class="note" data-i18n="ui.chartHint">曲線：綠＝SOG、棕＝STW（左軸，節）；紫＝艏向（右側紫色刻度）；紅實線＝兩船船體模型距離（右側紅色刻度，公尺或公里）；紅虛線＝下方事件標記。滑鼠移到圖上可讀該秒的數值；點圖跳至該秒。</div>
+<div class="note" id="trendHint" data-i18n="ui.trendHint" hidden>下方各列是操船儀器送給 VDR 的數值，有逐字稿時列在最上面。實線＝實際或回應，虛線＝舵令或車鐘指令；綠底＝右，紅底＝左。沒有新資料時線會斷開；車鐘停在最後的檔位，超過 2 分鐘改畫淡線。</div>
 <h2 style="font-size:15px;margin:10px 0 4px"><span id="eventNotesTitle" data-i18n="ui.eventNotes">事件筆記</span></h2>
 <textarea id="events" aria-labelledby="eventNotesTitle" placeholder="08:40:00 車鐘 STOP（印表時間，未校時）&#10;08:43:00 報告：接觸" data-i18n-placeholder="ui.eventExample"></textarea>
 <div class="bar"><span class="note" id="evst"></span></div></div>

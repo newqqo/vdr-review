@@ -1,0 +1,104 @@
+'use strict';
+// Fixed Node entry point for test_vdr_trend.py (the conning curves, view_trend.js). All sentences are synthetic.
+const SRC = require('node:path').resolve(__dirname, '../scripts/vdr_review/src');
+global.DSP = require(SRC + '/dsp.js');
+const V = require(SRC + '/vdr.js'), T = require(SRC + '/view_trend.js');
+
+const nmea = body => '$' + body + '*' + [...body].reduce((x, c) => x ^ c.charCodeAt(0), 0).toString(16).toUpperCase().padStart(2, '0');
+// Records at a second of the window, as every reader hands them over: receive time, input and sentence.
+const rec = (sec, port, body) => ({ t: sec * 1000, port, s: nmea(body) });
+const names = { tr: (key, p) => p ? key + '(' + Object.values(p).join('|') + ')' : key, sourceLabel: port => 'in ' + port, rowLabel: key => key, lever: code => 'c' + code };
+const values = records => V.conningSeries(records).values;
+const lanes = (records, from = 0, to = 60) => T.lanes(values(records), from * 1000, to * 1000, names);
+const show = list => list.map(l => ({ key: l.key, title: l.title(), range: [l.min, l.max],
+  series: l.series.map(s => [s.label(), s.order, s.points.map(p => [p[0] / 1000, p[1]])]) }));
+
+// A drawing surface that keeps the strokes and the words.
+function surface() {
+  const log = [];
+  let path = [], dash = [];
+  const ctx = { log, font: '', fillStyle: '', strokeStyle: '', lineWidth: 1, globalAlpha: 1,
+    measureText: t => ({ width: [...t].length * 7 }), setLineDash: d => { dash = d; },
+    beginPath: () => { path = []; }, moveTo: (x, y) => path.push(['M', x, y]), lineTo: (x, y) => path.push(['L', x, y]),
+    stroke: () => log.push({ kind: dash.length ? 'dashed' : 'solid', ink: ctx.strokeStyle, alpha: ctx.globalAlpha, path }),
+    fillText: (text, x, y) => log.push({ kind: 'text', text, x, y }), fillRect: (...r) => log.push({ kind: 'rect', ink: ctx.fillStyle, r }),
+    save() {}, restore() {}, rect() {}, clip() {} };
+  return ctx;
+}
+
+const cases = {
+  // Rudder orders: ROR first, HTD only without ROR and only when it moves; twin rudders and two inputs stay apart.
+  rudder() {
+    const rsa = (sec, stbd, port = 'd5') => rec(sec, port, `AGRSA,${stbd},A,,V`), htd = (sec, v, side) => rec(sec, 'd5', `AGHTD,V,${v},${side},M,N,,,,,,,,,,,,`);
+    return {
+      ror: show(lanes([rsa(1, 0), rsa(2, 5), rec(1, 'd5', 'AGROR,10.0,A,,V,B'), htd(1, 0, 'R'), htd(2, 9, 'R')])),
+      htd: show(lanes([rsa(1, -3), htd(1, 0, 'R'), htd(2, 9, 'L')])),
+      idleAutopilot: show(lanes([rsa(1, -3), htd(1, 0, 'R'), htd(2, 0, 'R')])),
+      twin: show(lanes([rec(1, 'd5', 'AGRSA,4.0,A,-6.0,A'), rec(1, 'd5', 'AGROR,5.0,A,5.0,A,B')])),
+      twinOrders: show(lanes([rec(1, 'd5', 'AGRSA,4.0,A,-6.0,A'), rec(1, 'd5', 'AGROR,5.0,A,-7.0,A,B')])),
+      inputs: show(lanes([rsa(1, 20), rsa(1, 21, 'c3')])),
+    };
+  },
+
+  // One lane per telegraph; engine and shaft speed apart; pitch only where it changes; nothing for absent instruments.
+  engine() {
+    const etl = (sec, port, order, lever, engine = 0) => rec(sec, port, `RCETL,,${order},${lever},30,B,${engine}`);
+    const rpm = (sec, source, n, v, pitch) => rec(sec, 'd6', `ERRPM,${source},${n},${v},${pitch},A`);
+    return {
+      telegraph: show(lanes([etl(1, 'c12', 'A', '04'), etl(5, 'c12', 'O', '13'), etl(7, 'c12', 'A', '13'), etl(1, 'c2', 'A', '02'), etl(9, 'c2', 'A', '')])),
+      speeds: show(lanes([rpm(1, 'E', 0, -480, ''), rpm(1, 'S', 1, 95, 100), rpm(2, 'S', 1, 90, 100), rpm(1, 'S', 2, 94, 40), rpm(2, 'S', 2, 94, 35)])),
+      rot: show(lanes([rec(1, 'c2', 'HEROT,-12.0,A'), rec(2, 'c2', 'HEROT,-13.0,V')])),
+      none: [lanes([]).length, T.lanes(undefined, 0, 1, names).length, T.heightOf([], [{}])],
+    };
+  },
+
+  // The window: reports outside it are left out, except the last one before it, which may still apply.
+  window() {
+    return show(lanes([1, 8, 12, 25, 31].map(s => rec(s, 'c2', `HEROT,${s}.0,A`)), 10, 30));
+  },
+
+  // A line stops where reports stop; a telegraph stays at its last position, faint after two minutes.
+  gaps() {
+    const x = t => t / 1000, y = v => -v;
+    const rot = lanes([1, 2, 3, 30, 31].map(s => rec(s, 'c2', `HEROT,${s}.0,A`)))[0].series[0];
+    const slow = lanes([0, 20, 40, 60, 200].map(s => rec(s, 'c2', `HEROT,${s}.0,A`)), 0, 300)[0].series[0];
+    const etl = lanes([rec(10, 'd6', 'RCETL,,A,04,30,B,0'), rec(300, 'd6', 'RCETL,,A,00,30,B,0')], 0, 400)[0];
+    const order = lanes([rec(1, 'd5', 'AGROR,5.0,A,,V,B'), rec(2, 'd5', 'AGROR,6.0,A,,V,B'), rec(30, 'd5', 'AGROR,7.0,A,,V,B')])[0].series[0];
+    const at = (s, sec) => T.valueAt(s, sec * 1000);
+    return {
+      starts: T.trace(rot.points, rot.limit, x, y).filter(p => p[2]).map(p => p[0]),
+      columns: T.trace([[0, 1], [100, 5], [200, -5], [300, 2]], 10000, () => 7, y),
+      slow: [slow.limit / 1000, T.trace(slow.points, slow.limit, x, y).filter(p => p[2]).map(p => p[0])],
+      telegraph: T.steps(etl.series[0], 400000).map(p => [p.from / 1000, p.to / 1000, p.value, p.faint, p.joined]),
+      order: T.steps(order, 60000).map(p => [p.from / 1000, p.to / 1000, p.value, p.faint, p.joined]),
+      values: [at(rot, 0.5), at(rot, 13), at(rot, 13.1), at(etl.series[0], 131), at(etl.series[0], 350)],
+      readout: T.readout([etl], 200000, names.tr),
+    };
+  },
+
+  cues() {
+    return T.cues({ A2: [{ start: 5, end: 6, spk: 'pilot', text: ' starboard\n ten ' }, { start: 1, end: 2, text: '  ' }], A1: [{ start: 2, text: 'midships' }] }, 1000);
+  },
+
+  // Painting: the order lies under the actual value, words fit their room, and nothing is drawn for an empty transcript.
+  paint() {
+    const list = lanes([rec(1, 'd5', 'AGRSA,4.0,A,,V'), rec(2, 'd5', 'AGRSA,5.0,A,,V'), rec(1, 'd5', 'AGROR,10.0,A,,V,B'), rec(1, 'd6', 'RCETL,,A,04,30,B,0')]);
+    const ctx = surface(), at = { X: t => 50 + t * 5, left: 50, right: 350, top: 100, px: 1, end: 60000 };
+    T.paint(ctx, list, at);
+    const strip = surface();
+    T.paintCues(strip, T.cues({ A1: [{ start: 1, end: 3, text: 'starboard ten and hold it' }, { start: 20, end: 21, text: 'midships' }] }, 0), 'words', at);
+    const drawn = ctx.log.filter(e => e.path?.length && (e.kind === 'dashed' || e.ink === '#1c6dd0'));
+    const inside = ctx.log.filter(e => e.path).flatMap(e => e.path).every(([, , y]) => y >= at.top && y <= at.top + T.heightOf(list, []));
+    return { lines: drawn.map(e => [e.kind, e.path.length]), inside, height: [T.heightOf(list, []), T.heightOf(list, [{}])],
+      words: ctx.log.filter(e => e.kind === 'text').map(e => e.text), strip: strip.log.filter(e => e.kind === 'text').map(e => e.text),
+      bars: strip.log.filter(e => e.kind === 'rect').map(e => [e.r[0], e.r[2]]) };
+  },
+
+  scale() {
+    return [0, 0.4, 9, 11, 16, 21, 95, 101, 480].map(T.roundUp);
+  },
+};
+
+const name = process.argv[2];
+if (!Object.hasOwn(cases, name)) throw Error('Unknown curve test');
+console.log(JSON.stringify(cases[name]()));
