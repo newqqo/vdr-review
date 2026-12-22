@@ -19,7 +19,7 @@ module.exports=async function(hours,{times,counts,outputs,epoch,measure,digest,s
     });
   }
   const nodes={other:{value:'',options:Array.from({length:27},()=>({}))},aisSource:{value:'vdr-first'},map:{dataset:{}},
-    fixed:{checked:false},follow:{checked:false},ghost:{value:20}};
+    fixed:{checked:false},follow:{checked:false}};
   for(const p of ['o','t'])for(const k of 'ABCD')nodes[p+k]={value:''};
   const queryMs=t=>Math.round(t*1e6)/1000,ownMid=own[own.length>>1],MLAT=111132,MLON=111320*Math.cos(ownMid[1]*Math.PI/180);
   const view={$:id=>nodes[id]??null,tr:(k,p)=>k+JSON.stringify(p),esc:x=>x,rawText(){},fmtClock:String,S:{},T0:start,DUR:duration,queryMs,
@@ -30,7 +30,7 @@ module.exports=async function(hours,{times,counts,outputs,epoch,measure,digest,s
   const drawing=Function('deps',
     'const {$,tr,esc,own,ownMid,MLAT,MLON,queryMs,ownHdgAt,dims,samples,hAt}=deps;let hulls=[],lastGhostKey="";'+
     'const shape=()=>({at:null,setLatLngs(ll){this.at=ll},setLatLng(ll){this.at=ll},getElement(){},addTo(){}});'+
-    'const map={hasLayer:()=>true},ownMarker=shape(),ownPoly=shape(),othPoly=shape(),trail=shape(),ghosts={clearLayers(){hulls=[]}};'+
+    'const map={hasLayer:()=>true},vectorMin=0,picked=()=>20,ownVector=shape(),ownMarker=shape(),ownPoly=shape(),othPoly=shape(),trail=shape(),ghosts={clearLayers(){hulls=[]}};'+
     'const L={polygon:ll=>({addTo(){hulls.push(ll)}})},drawTargets=()=>{},drawStations=()=>{},drawOther=()=>{},showBackToShip=()=>{};'+
     section('  const toLL = (xy)','  const ownPoly =')+
     section('  function drawMap(t) {','  // After a language change:')+
