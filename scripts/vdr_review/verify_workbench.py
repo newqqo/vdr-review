@@ -427,7 +427,7 @@ def run_cue_click(browser, html: Path, fixture: Path, out: Path) -> dict:
         # Card metadata is also a continuous-play target; controls are not.
         start_playing(page)
         start_count = page.evaluate("__cueSeeks.length")
-        page.locator("#edlist .er[data-id='1'] .elt").click()
+        page.locator("#edlist .er[data-id='1'] .eno").click()
         page.wait_for_function("!__vdrReview.player.paused&&!__vdrReview.player.seeking&&__vdrReview.player.currentTime<5")
         validate_click_seek(page.evaluate("n=>__cueSeeks.slice(n)", start_count), 2.85)
         page.locator("#playbtn").click()
@@ -492,7 +492,7 @@ def run_cue_click(browser, html: Path, fixture: Path, out: Path) -> dict:
         # Boundary handles are always available: no advanced-tools checkbox is
         # needed to shorten a selected sentence's end and save the correction.
         assert not page.locator("#editmode").is_checked()
-        page.locator("#edlist .er[data-id='2'] .elt").click()
+        page.locator("#edlist .er[data-id='2'] .eno").click()
         page.wait_for_function("__vdrReview.player.paused&&!__vdrReview.player.seeking&&Math.abs(__vdrReview.player.currentTime-7.85)<.05")
         canvas = page.locator("canvas.wave-canvas[data-channel='A1']")
         canvas.scroll_into_view_if_needed()
@@ -540,7 +540,7 @@ def run_cue_click(browser, html: Path, fixture: Path, out: Path) -> dict:
         assert abs(draft["start"] - 30) < .1 and abs(draft["end"] - 32) < .1
         result["composer_blur_kept_draft_and_first_click_moved"] = True
         assert not page.locator("#editmode").is_checked()
-        page.locator("#edlist .er[data-id='3'] .elt").click()
+        page.locator("#edlist .er[data-id='3'] .eno").click()
         page.wait_for_function("__vdrReview.player.paused&&!__vdrReview.player.seeking&&Math.abs(__vdrReview.player.currentTime-12.85)<.05")
         assert page.locator("#edtool [data-a='del']").is_visible()
         seek(page, 14.5)

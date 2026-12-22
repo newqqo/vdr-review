@@ -221,6 +221,7 @@ def check_privacy_controls(browser, html: Path, folder: Path, out: Path) -> dict
     page.goto(html.as_uri())
     assert page.locator("#basemap").input_value() == "blank", "a fresh profile starts without a basemap"
     page.locator("#basemap").select_option("blank")
+    page.locator("#extraData > summary").click()
     page.locator("#fchart").set_input_files(str(charts))
     page.wait_for_function("(()=>{const s=document.getElementById('chartsum');return !s.hidden&&!s.hasAttribute('aria-busy');})()")
     summary = page.locator("#chartsum").inner_text()

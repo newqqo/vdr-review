@@ -112,6 +112,50 @@
   }
 
   /**
+   * The same layout with shares that give every area on screen at least its least size in a workbench of this many
+   * pixels: a smaller window takes from the areas that have room to spare. Without room for all, each has a part of
+   * what its least size asks for. The layout itself is not changed, so a larger window shows it as it was chosen.
+   * @param {Tree} tree @param {(id: string) => boolean} shown @param {number} gap @param {[number, number]} size
+   * @param {(id: string, row: boolean) => number} least @param {Record<string, number>} [still] @returns {Tree}
+   */
+  function fit(tree, shown, gap, size, least, still = {}) {
+    /** @param {Tree} node @returns {boolean} */
+    const any = node => typeof node === 'string' ? shown(node) : node.kids.some(any);
+    /** @param {Tree} node @param {boolean} row @returns {number} */
+    const needs = (node, row) => {
+      if (typeof node === 'string') return least(node, row);
+      const kids = node.kids.filter(any).map(kid => needs(kid, row));
+      return (node.dir === 'row') === row ? kids.reduce((a, b) => a + b, gap * (kids.length - 1)) : Math.max(...kids);
+    };
+    /** @param {Tree} node @param {number} width @param {number} height @returns {Tree} */
+    function within(node, width, height) {
+      if (typeof node === 'string') return node;
+      const row = node.dir === 'row', fixed = node.kids.map(kid => !row && typeof kid === 'string' && still[kid] || 0);
+      const live = [...node.kids.keys()].filter(i => any(node.kids[i])), free = live.filter(i => !fixed[i]);
+      if (!free.length) return node;
+      const room = (row ? width : height) - gap * (live.length - 1) - live.reduce((n, i) => n + fixed[i], 0);
+      const need = new Map(free.map(i => [i, needs(node.kids[i], row)])), all = free.reduce((n, i) => n + node.sizes[i], 0);
+      const sum = [...need.values()].reduce((a, b) => a + b, 0), got = new Map(free.map(i => [i, node.sizes[i] * room / all]));
+      const under = () => free.filter(i => (got.get(i) || 0) < (need.get(i) || 0) - 0.01);
+      let sizes = node.sizes;
+      if (room > 0 && under().length) {
+        const held = new Set();
+        for (let short = under(); short.length; short = sum < room ? under() : []) {
+          for (const i of short) held.add(i);
+          const rest = free.filter(i => !held.has(i)), left = room - [...held].reduce((n, i) => n + (need.get(i) || 0), 0), shares = rest.reduce((n, i) => n + node.sizes[i], 0);
+          for (const i of free) got.set(i, sum >= room ? (need.get(i) || 0) * room / sum : held.has(i) ? need.get(i) || 0 : node.sizes[i] * left / shares);
+        }
+        sizes = node.sizes.map((n, i) => got.has(i) ? (got.get(i) || 0) * all / room : n);
+      }
+      return { ...node, sizes, kids: node.kids.map((kid, i) => {
+        const along = got.get(i) ?? fixed[i];
+        return any(kid) ? within(kid, row ? along : width, row ? height : along) : kid;
+      }) };
+    }
+    return within(tree, size[0], size[1]);
+  }
+
+  /**
    * Where each area and each divider goes. Panels the recording has nothing for take no room, but stay in the tree.
    * Lengths are a percentage and pixels, so the browser follows a change of the window's size by itself.
    * `still` gives a panel a height in pixels instead of its share, where it stands in a column with others: a row of tabs
@@ -161,7 +205,7 @@
     return tree && { tree, lock: value.lock === true };
   }
 
-  const api = { PANELS, FIXED, MAX, BUILT, split, leaves, check, alike, put, halve, remove, nodeAt, portion, resize, place, write, read };
+  const api = { PANELS, FIXED, MAX, BUILT, split, leaves, check, alike, put, halve, remove, nodeAt, portion, resize, fit, place, write, read };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.VDRAreas = api;
 })(typeof self !== 'undefined' ? self : this);

@@ -34,6 +34,17 @@ const cases = {
       // A row of tabs beside another area, or on its own, keeps its share.
       beside: boxes(S('row', [30, 70], 'tools', 'text'), all, { tools: 41 }).areas, alone: boxes('tools', all, { tools: 41 }).areas };
   },
+  /** Every area keeps its least size when the window gets smaller; the layout itself stays as it was chosen. */
+  fit() {
+    const least = (id, row) => id === 'text' ? row ? 340 : 330 : row ? 180 : 120, wide = S('row', [80, 20], S('row', [50, 50], 'map', 'radar'), 'text');
+    const show = (tree, w, h, shown = all, still = {}) => boxes(A.fit(tree, shown, 12, [w, h], least, still), shown, still, w, h).areas;
+    const typing = A.BUILT.typing, chosen = JSON.stringify(wide), three = S('row', [10, 10, 80], 'map', 'radar', 'text');
+    const out = { roomy: A.fit(typing, all, 12, [1600, 900], least).sizes, same: JSON.stringify(show(typing, 1600, 900)) === JSON.stringify(boxes(typing, all, {}, 1600, 900).areas),
+      wide: show(wide, 2012, 800), narrower: show(wide, 1000, 500), tight: show(wide, 500, 500), three: show(three, 1024, 500),
+      hidden: show(wide, 1000, 500, id => id !== 'radar'), column: show(S('col', [85, 15], 'text', 'tools'), 500, 512),
+      still: show(S('col', [85, 15], 'text', 'tools'), 500, 400, all, { tools: 41 }), none: A.fit(typing, () => false, 12, [100, 100], least).sizes };
+    return { ...out, chosen: JSON.stringify(wide) === chosen };
+  },
   change() {
     const typing = A.BUILT.typing, copy = JSON.stringify(typing), split = A.halve(typing, 'map', 'col', 'wave'), kept = A.halve(simple, 'text', 'col', 'wave', 70);
     const out = { swap: A.leaves(A.put(typing, 'map', 'radar')), swapText: A.leaves(A.put(typing, 'text', 'map')), other: A.leaves(A.put(typing, 'map', 'event')),

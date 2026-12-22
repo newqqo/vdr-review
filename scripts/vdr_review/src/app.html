@@ -176,7 +176,7 @@ kbd{border:1px solid #cdd8d5;border-bottom-width:2px;border-radius:3px;padding:0
 input[type=checkbox]{width:16px;height:16px;margin:0 3px 0 0;vertical-align:-3px;accent-color:var(--acc)}
 label:has(>input[type=checkbox]){display:inline-flex;align-items:center;min-height:24px}.tc.ok{border-color:#2f9e44;background:#ebf8ee;color:#22753a}
 #tcpanel{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13.5px;background:#fff8e6;border:1px solid #f0d9a0;border-radius:6px;padding:6px 10px;margin:4px 0}#tcpanel[hidden]{display:none}#tcgps{flex-basis:100%}
-#radarGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px}.radar-unit{margin:0;min-width:0;container-type:inline-size}.rs-short{display:none}@container (width < 340px){.radar-unit .rs-full{display:none}.radar-unit .rs-short{display:inline}}.radar-unit figcaption{font-size:13px}.radar-unit{display:grid;grid-template:minmax(0,1fr) auto/auto minmax(0,1fr);column-gap:8px}.radar-unit img{grid-area:1/1/2/3;display:block;width:100%;height:100%;min-height:0;object-fit:contain;background:#0e1a1d;border-radius:4px;cursor:zoom-in}.radar-state{align-self:center}
+#radarGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px}.radar-unit{margin:0;min-width:0;container-type:inline-size}.rs-short{display:none}@container (width < 340px){.radar-unit .rs-full{display:none}.radar-unit .rs-short{display:inline}}.radar-unit figcaption{font-size:13px}.radar-unit{display:grid;grid-template:minmax(0,1fr) auto/fit-content(50%) minmax(0,1fr);column-gap:8px}.radar-unit figcaption{display:flex;align-items:baseline;gap:6px;min-width:0;white-space:nowrap}.radar-unit figcaption .note{overflow:hidden;text-overflow:ellipsis}.radar-unit img{grid-area:1/1/2/3;display:block;width:100%;height:100%;min-height:0;object-fit:contain;background:#0e1a1d;border-radius:4px;cursor:zoom-in}.radar-state{align-self:center}
 #archiveNotice[hidden],#radarBig[hidden],#exportCancel[hidden],#exportJob:has(#exportstatus:empty):has(#exportCancel[hidden]){display:none}
 .radar-top>.info{margin-left:auto}.radar-top>.info[open]{order:9;flex-basis:100%}
 .step-buttons,.page-steps{display:inline-flex;align-items:center;gap:5px}.page-steps{margin:5px 0;flex-wrap:wrap}
@@ -325,6 +325,12 @@ body:not(.editing) .adv{display:none!important}body.editing .simple-only{display
 @container radar (height < 295px){
  .radar-body{padding:4px 6px;gap:4px}
  .radar-unit figcaption,.radar-state{font-size:12px}
+ #radarGrid{grid-auto-rows:minmax(56px,1fr)}
+}
+/* Hardly any room: the picture alone, with the tabs only when there is a choice. */
+@container radar (height < 120px){
+ .radar-unit figcaption,.radar-state,.radar-top:has(#radarTabs[hidden]){display:none}
+ #radarGrid{grid-auto-rows:minmax(28px,1fr)}
 }
 #areaTools{display:contents}#areaTools>*{position:absolute}
 .area-full,.area-menu{z-index:3}.area-menu[open]{z-index:1100}
@@ -521,6 +527,7 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
 @media(min-width:901px){
  #edpanel{container-type:size}
  #edcompose{max-height:clamp(58px,100cqh - 355px,160px)}
+ body.editing #edcompose{max-height:clamp(48px,100cqh - 408px,160px)}
 }
 @media(min-width:901px) and (max-height:800px){
  #playbackBar{margin-bottom:7px;padding-top:6px}

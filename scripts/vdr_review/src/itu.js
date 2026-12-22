@@ -212,10 +212,12 @@ async function indexEntries(entries, onProgress, options = {}) {
     try { config = { path: chosen.e.path, ...parseConfig(new Uint8Array(await chosen.e.file.arrayBuffer())) }; } catch (e) { config = null; }
   }
   for (const c of configs) if (!config || c.e.path !== config.path) skipped.push(c.e.path);
+  // The files were read side by side: list the channels in their own order, not in the order the reads ended.
+  const byChannel = o => Object.fromEntries(Object.entries(o).sort(([a], [b]) => a.localeCompare(b, 'en', { numeric: true })));
   const minutes = new Set(audioFiles.map(r => r.t).concat(logs.map(l => l.start))).size;
   return { audio, logs, screens: [], unsupportedLogs: [], skipped, reused, channelInfo, ituFiles,
     itu: { minutes, files: { audio: audioFiles.length, nmea: logs.length, pcm_copies: Object.values(pcm).reduce((a, b) => a + b, 0) },
-      alignment, config, not_audio_files: notAudio, partly_not_audio_files: partly, short_files: short,
+      alignment, config, not_audio_files: byChannel(notAudio), partly_not_audio_files: byChannel(partly), short_files: byChannel(short),
       erased_blocks: Object.values(audio).flat().reduce((n, f) => n + f.erasedBlocks, 0),
       frame_check: 'block header 00 7D 00 00 00 50' } };
 }

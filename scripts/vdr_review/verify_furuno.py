@@ -292,6 +292,11 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         seek(page, t0 + 20000)
         units = radar_ready(page, 2)
         assert [u["member"] for u in units] == ["radar0_0", "radar1_1"] and [u["width"] for u in units] == [96, 80], units
+        # #183: side by side in a narrow area, a long source name takes no more than half the row and each picture keeps its room.
+        rooms = page.evaluate("""() => [...document.querySelectorAll('#radarGrid figure:not([hidden])')].map(f => {
+          const at = s => f.querySelector(s).getBoundingClientRect();
+          return {width: f.clientWidth, image: at('img').height, caption: at('figcaption').width, state: at('.radar-state').width}; })""")
+        assert all(r["image"] >= 60 and r["caption"] <= r["width"] / 2 + 1 and r["state"] >= r["width"] / 3 for r in rooms), rooms
         assert units[0]["caption"].startswith("雷達 1") and "SYNTHETIC X-BAND · SYN-RADAR.1" in units[0]["caption"], units[0]
         # The radar's own image time and, as FURUNO Live Player labels it, the time the VDR received the image.
         assert re.search(r"畫面時間 \d{4}-\d\d-\d\d \d\d:\d\d:24\.250（VDR 收到 \d{4}-\d\d-\d\d \d\d:\d\d:25，播放位置前 16 秒）", units[0]["state"]) and "750 ms" in units[0]["state"] and "待機" not in units[0]["state"], units[0]

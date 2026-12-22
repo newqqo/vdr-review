@@ -10,6 +10,7 @@ const VDRLayout = (() => {
   const GAP = 12, SIDES = /** @type {const} */ (['left', 'top', 'width', 'height']);
   /** The least size of an area in pixels, across and down, as far as the window has room for it. */
   const LEAST = { any: [180, 120], text: [340, 330] };
+  const size = (/** @type {string} */ id, /** @type {boolean} */ row) => (LEAST[id] || LEAST.any)[row ? 0 : 1];
   const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
   /** `trees`: layouts the user has changed, by name; `mine`: the layout saved as "my layout"; `full`: the enlarged panel. */
   const usual = () => ({ name: DEFAULT, lock: false, mine: /** @type {any} */ (null), trees: /** @type {Record<string, any>} */ ({}), active: '', full: '', composer: 0 });
@@ -109,7 +110,9 @@ const VDRLayout = (() => {
         const other = VDRAreas.leaves(now).find(id => id !== VDRAreas.FIXED);
         now = other ? VDRAreas.put(now, other, large) : VDRAreas.halve(now, VDRAreas.FIXED, 'row', large);
       }
-      placed = VDRAreas.place(now, id => large ? id === large || id === VDRAreas.FIXED : live(id), GAP, open ? {} : { tools: strip });
+      const shown = id => large ? id === large || id === VDRAreas.FIXED : live(id), still = open ? {} : { tools: strip };
+      if (work.clientWidth && work.clientHeight) now = VDRAreas.fit(now, shown, GAP, [work.clientWidth, work.clientHeight], size, still);
+      placed = VDRAreas.place(now, shown, GAP, still);
       // A row of tabs that cannot shrink to its own height always has one open.
       const at = placed.areas.find(a => a.id === 'tools');
       if (at && !at.still && !open) state.active = tabs().includes(recent) ? recent : tabs()[0];
@@ -180,7 +183,7 @@ const VDRLayout = (() => {
     const room = spot => (spot.row ? work.clientWidth : work.clientHeight) * spot.room[0] / 100 + spot.room[1];
     /** The least room of a part of the layout, in pixels. @returns {number} */
     function least(node, row) {
-      if (typeof node === 'string') return (LEAST[node] || LEAST.any)[row ? 0 : 1];
+      if (typeof node === 'string') return size(node, row);
       const kids = node.kids.map(kid => least(kid, row));
       return (node.dir === 'row') === row ? kids.reduce((a, b) => a + b, GAP * (kids.length - 1)) : Math.max(...kids);
     }
