@@ -97,6 +97,10 @@ module.exports=async function workbench({app,html,epoch,series,digest,stamp,now,
   // Map extras (grid pane, scale bar) need only to be accepted here.
   global.L={control:{layers:layer},Control:{extend:()=>function(){this.addTo=()=>this}}};
   for(const k of ['polygon','polyline','map','tileLayer','layerGroup','marker','divIcon','circleMarker'])L[k]=layer;
+  // The map's own menu, and in it the choices for vectors and the trail.
+  const layerList=new El('section'),choice={checked:false,value:'3'};
+  get('map').querySelector=selector=>selector==='.leaflet-control-layers-list'?layerList:null;
+  get('mapDraw').querySelector=()=>choice;
   const au=get('au');
   Object.assign(au,{currentTime:0,paused:true,readyState:4,playbackRate:1,volume:1,
     load(){if(this.src)setImmediate(()=>this.fire('loadedmetadata'))},
