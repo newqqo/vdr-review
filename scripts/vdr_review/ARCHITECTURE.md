@@ -25,7 +25,7 @@ English version below.
 | | `gatehouse.js`、`charts.js` | 外部 AIS 航跡 CSV；使用者自選的海圖 Shapefile ZIP。 |
 | 解碼器 | `g726.js`、`mp2.js`、`mp3.js`、`speex.js`、`g7221.js`、`h264.js` | 音訊與 HLD-B 畫面的解碼。運算核心是內嵌的 WebAssembly，原始碼在 `wasm/`。 |
 | 音訊與背景工作 | `stream.js` | 錄音索引（不把整段展開成 PCM）、依需要解碼與快取、播放器、缺段與重疊的品質統計。 |
-| | `workers.js`、`worker.js`、`hlv_worker.js`、`integrity_worker.js` | Worker 池；音訊解碼、HLD-B 畫面解碼、畫面清單核對各在自己的 Worker 執行。 |
+| | `workers.js`、`worker.js`、`hlv_worker.js`、`integrity_worker.js` | Worker 池；音訊解碼、HLD-B 畫面解碼、畫面清單核對與 FURUNO 區塊的索引和讀取，各在自己的 Worker 執行。 |
 | | `dsp.js`、`media.js` | WAV 檔頭、音量包絡與有聲段、船體幾何；片段擷取與加強音處理。 |
 | 案件與交接 | `project.js`、`review_state.js`、`report.js` | 案件檔、ZIP 交接包、WAV 寫入與雜湊；時間與事件筆記的規則；核聽報表。 |
 | | `local.js`、`update.js` | 瀏覽器記住的資料夾與索引（IndexedDB）；檢查更新與離線下載。 |
@@ -72,7 +72,7 @@ English version below.
 - `python scripts/vdr_review/build.py` 產出 `output/VDR核聽工具.html` 與同事版 ZIP；`--site <目錄>` 產出 GitHub Pages 目錄。
 - 操作手冊只有一份來源：`GUIDE*.md`，以 `FORMATS*.md` 為附錄。`manual.py` 把它轉成不含程式碼、不載入外部資源的單頁 HTML，`build.py` 以 `MANUAL` 常數內嵌，右上角「手冊」用 Blob URL 開啟；`--site` 另外寫出同一頁、改好連結的 Markdown 版與 `llms.txt`。
 - `MAIN_MODULES` 是主頁面模組的順序：被用到的模組在前，`app.js` 最後。畫面模組放在 `layout.js` 之後、`app.js` 之前。
-- Worker 的程式另外組成字串常數放在主程式前面：`WORKER_SRC`（`WORKER_BOOT`、各解碼器 `WORKER_CODECS`、`worker.js`）、`HLV_WORKER_SRC`（`h264.js`、`hlv_worker.js`）、`INTEGRITY_WORKER_SRC`。執行時用 Blob URL 啟動。
+- Worker 的程式另外組成字串常數放在主程式前面：`WORKER_SRC`（`WORKER_BOOT`、各解碼器 `WORKER_CODECS`、`worker.js`）、`HLV_WORKER_SRC`（`h264.js`、`hlv_worker.js`）、`INTEGRITY_WORKER_SRC`。執行時用 Blob URL 啟動。`furuno.js` 的 `JOBS` 是可以交給 Worker 的逐檔工作；Worker 不能用時由主執行緒做同一件事，結果與錯誤相同（`tests/test_vdr_block_jobs.py`）。
 - `BUILD_INFO` 寫在最前面：版本（`VERSION`）、commit、所有原始檔的摘要（`source_digest`）與 commit 時間。同一個 commit 重建會得到位元組相同的檔案；建置後會讀回核對。
 
 ## 測試
@@ -182,7 +182,9 @@ Views are created in the same order as before the split, so event listeners are 
   right opens it from a Blob URL. `--site` also writes that page, Markdown versions with working links, and `llms.txt`.
 - `MAIN_MODULES` is the order of the page modules: dependencies first, `app.js` last, views after `layout.js`.
 - Worker code is embedded as string constants in front of the modules: `WORKER_SRC` (`WORKER_BOOT`, the decoders in
-  `WORKER_CODECS`, `worker.js`), `HLV_WORKER_SRC` and `INTEGRITY_WORKER_SRC`, started from Blob URLs.
+  `WORKER_CODECS`, `worker.js`), `HLV_WORKER_SRC` and `INTEGRITY_WORKER_SRC`, started from Blob URLs. `JOBS` in `furuno.js` is the per-file work that
+  a worker may do; without workers the page does the same itself, with the same results and errors
+  (`tests/test_vdr_block_jobs.py`).
 - `BUILD_INFO` comes first: version (`VERSION`), commit, a digest of all sources and the commit time. Rebuilding a
   commit gives byte-identical files, and every build reads its output back to check it.
 

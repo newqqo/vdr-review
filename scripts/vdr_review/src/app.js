@@ -259,19 +259,20 @@ async function selectEntries(files, { selection = ++S.selection, folderId = null
     if (v.furuno || v.hldb || v.dm100 || v.vee || v.itu) return v;
     if (v.aac) return { ...v.aac, sha256: v.sha256 };
   } } : null;
+  const jobs = files.some(e => VDRFuruno.isFurunoPath(e.path)) ? blockJobs() : null;
   const dirbar = $('dirbar'), showProgress = (done, total) => {
     if (selection !== S.selection || (done % 10 && done !== total)) return;
     $('dirprog').hidden = false; dirbar.style.width = (done / total * 100).toFixed(1) + '%';
     text('dirsum', 'indexingProgress', { done, total, percent: Math.floor(done / total * 100) });
   };
-  try { const cls = await VDR.indexEntries(files, showProgress, { hash: sha256, known }); if (selection !== S.selection) return; S.cls = cls; }
+  try { const cls = await VDR.indexEntries(files, showProgress, { hash: sha256, known, run: jobs?.run }); if (selection !== S.selection) return; S.cls = cls; }
   catch (err) {
     if (selection !== S.selection) return;
     // Several record folders, none with audio: say what is there rather than "several recordings".
     if (found.length > 1 && !playable.length) { await showNoAudio(files, selection); return; }
     S.indexError = err; $('dirprog').hidden = true; box.removeAttribute('aria-busy'); html('dirsum', () => sourceLine() + esc(errorText(S.indexError)));
     return;
-  }
+  } finally { jobs?.close(); }
   $('dirprog').hidden = true;
   if (cached && (!S.cls.vee || S.cls.vee.reused_index)) {
     for (const f of [...Object.values(S.cls.audio).flat(), ...S.cls.logs]) {
@@ -806,6 +807,20 @@ function framesByMember(frames) {
   return by;
 }
 
+// FURUNO blocks are unpacked, checked and read by background workers. A worker that
+// cannot run leaves its job to this thread, with the same result.
+function blockJobs() {
+  const url = URL.createObjectURL(new Blob([INTEGRITY_WORKER_SRC], { type: 'text/javascript' }));
+  const pool = VDRWorkers.createPool(url, workerLimit, message => new Error(message), { tagged: true });
+  return {
+    async run(name, job) {
+      if (job.file instanceof Blob) try { return (await pool.run({ furuno: name, job, locale: VDRI18n.getLocale() })).r; }
+      catch (e) { if (!e.workerFailure) throw e; }
+      return VDRFuruno.JOBS[name](job, sha256);
+    },
+    close() { pool.close(); URL.revokeObjectURL(url); }
+  };
+}
 async function readScreenFile(f, pool) {
   let buffer;
   if (f.hldb && pool) {
@@ -922,6 +937,7 @@ $('loadbtn').onclick = async () => {
       extras.serialSkipped += r.serialSkipped || 0;
       for (const e of r.errors) extras.errors.push({ ...e, path: l.path });
     };
+    const jobs = extras && sources.some(l => l.block) ? blockJobs() : null;
     const readLog = async l => {
       // FURUNO per-stream export: the block's serial, sporadic, alarmblock and radar files are each checked against their SHA-256.
       if (l.split) {
@@ -933,14 +949,15 @@ $('loadbtn').onclick = async () => {
       if (l.format === 'vee') return VDRVee.readLog(l, sha256);
       const sha = l.block ? l.block.sha256 : l.sha256;
       if (!sha) return null;
-      const buf = await (l.block ? l.block.file : l.file).arrayBuffer(), hash = await sha256(buf);
-      if (hash !== sha) throw uiError('sourceChanged', { path: l.path });
-      if (extras) {
+      if (l.block) {
         // FURUNO：NMEA is the "serial" member inside the 15-second block, one UTC receive time per line.
-        const r = await VDRFuruno.readBlockData(new Uint8Array(buf), l);
-        return { r, source: l.serial && { file: l.path, bytes: buf.byteLength, sha256: hash, member: 'serial', block_id: l.blockId,
+        const { hash, bytes, r } = await jobs.run('readCheckedBlock', { file: l.block.file, path: l.path, blockId: l.blockId, start: l.start, sha256: sha });
+        if (!r) throw uiError('sourceChanged', { path: l.path });
+        return { r, source: l.serial && { file: l.path, bytes, sha256: hash, member: 'serial', block_id: l.blockId,
           skipped_lines: r.serialSkipped, skipped_by_source: r.serialSkippedBySource } };
       } else {
+        const buf = await l.file.arrayBuffer(), hash = await sha256(buf);
+        if (hash !== sha) throw uiError('sourceChanged', { path: l.path });
         const r = VDR.parseLog(new Uint8Array(buf), l.start, { format: l.format, path: l.path });
         return { r, source: { file: l.path, bytes: buf.byteLength, sha256: hash, ...(l.format === 'hldb' ? { md5: l.md5, skipped_lines: r.skipped } : l.format === 'dm100' ? { skipped_lines: r.skipped } : {}) } };
       }
@@ -948,12 +965,14 @@ $('loadbtn').onclick = async () => {
     const readSize = l => l.split ? l.members.reduce((sum, m) => sum + m.file?.size, 0)
       : (l.block ? l.block.file : l.file)?.size + (l.format === 'vee' && l.prev?.sha256 ? l.prev.file?.size : 0);
     // Each pending log may also hold a parsed record list or a previous section.
-    for await (const { item, result } of VDR.orderedReads(sources, readLog, readSize, 4)) {
-      if (!result) { extras.unverified++; continue; }
-      if (extras) addFuruno(result.r, item);
-      else for (const x of result.r) recs.push(x);
-      if (result.source) S.logSources.push(result.source);
-    }
+    try {
+      for await (const { item, result } of VDR.orderedReads(sources, readLog, readSize, jobs ? 8 : 4)) {
+        if (!result) { extras.unverified++; continue; }
+        if (extras) addFuruno(result.r, item);
+        else for (const x of result.r) recs.push(x);
+        if (result.source) S.logSources.push(result.source);
+      }
+    } finally { jobs?.close(); }
     S.veeDiagnostics = [];
     for (const f of (S.cls.veeDiagnostics || []).filter(inScope)) {
       const bytes = await VDRVee.verifiedBytes(f, sha256);
