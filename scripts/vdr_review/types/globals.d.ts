@@ -24,6 +24,7 @@ declare const BUILD_INFO: { version: string, commit: string, built_at: string, [
 declare const VDRViewUtil: typeof import('../src/view_util.js');
 declare const VDRVesselsView: typeof import('../src/view_vessels.js');
 declare const VDRStreamsView: typeof import('../src/view_streams.js');
+declare const VDRTrend: typeof import('../src/view_trend.js');
 
 // RegExp.escape is new (2025); callers test for it first.
 interface RegExpConstructor { escape?: (text: string) => string }

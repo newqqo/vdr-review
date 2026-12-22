@@ -1358,6 +1358,11 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   $('exportStart').value = fmtDT(W0); $('exportEnd').value = fmtDT(W1);
   playerControls();
 
+  // ---- 操船資料（view_conning.js）----
+  for (const id of ['conningList', 'eventList', 'eventCount']) { htmlBindings.delete(id); $(id).textContent = ''; }
+  const conning = VDRConningView.create(view);
+  const { tick: conningTick } = conning;
+
   // ---- 事件筆記與曲線（曲線在 view_plot.js）----
   let markers = [];
   function noteWindow() {
@@ -1370,7 +1375,9 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     text('evst', notes.unresolved.length ? 'notes.unresolved' : 'notes.hint', { lines: notes.unresolved.join(', ') });
     $('evst').classList.toggle('warn', !!notes.unresolved.length);
   }
-  const { draw } = VDRPlotView.create({ ...view, nav, au, noteMarkers: () => markers, samples: vessels.samples, tick, navNear: (t, k) => near(t, k), hAt });
+  const plot = VDRPlotView.create({ ...view, nav, au, noteMarkers: () => markers, samples: vessels.samples, tick, navNear: (t, k) => near(t, k), hAt,
+    conningRows: conning.rows, lever: code => conning.coded('lever', code) });
+  const { draw } = plot;
   // Round only floating-point noise at the microsecond scale. Do not include future reports.
   function queryMs(t) { return Math.round(t * 1e6) / 1000; }
   function near(t, k) { return VDR.navAt(nav, k, queryMs(t)); }
@@ -1391,11 +1398,6 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   // ---- 數位輸入（view_digital.js）----
   const digital = VDRDigitalView.create(view);
   const { tick: digitalTick } = digital;
-
-  // ---- 操船資料（view_conning.js）----
-  for (const id of ['conningList', 'eventList', 'eventCount']) { htmlBindings.delete(id); $(id).textContent = ''; }
-  const conning = VDRConningView.create(view);
-  const { tick: conningTick } = conning;
 
   // ---- 原始句子（view_raw.js）----
   const raw = VDRRawView.create(view);
@@ -1562,7 +1564,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     recordingId: S.identity, bundleEntries, downloadArchive, exportClip, wav: (ch) => CHS[ch], extra, defaultExtra, exportWav, exports: () => exportHistory, forgetLocal: async () => { await VDRLocal.forgetRecording(S.identity); await renderRecent(); }, ofs: () => OFS, legacy, dur: DUR, gaps: (ch) => (CHS[ch] ? CHS[ch].qa.gaps : []), pending: ch => CHS[ch]?.qa.pending_records || 0, envKnown: ch => CHS[ch]?.envKnown, coverage: coverageInfo,
     requestWaveforms, channelLabels: ch => chLabel(ch),
     // Alt+J / Alt+K: the previous / next channel, as if chosen in the channel list (#79).
-    stepChannel: (d) => { const n = sel.options.length; if (n < 2) return; sel.selectedIndex = (sel.selectedIndex + d + n) % n; sel.dispatchEvent(new Event('change')); }, shipState, eventStep, channelDetails: ch => [chPlaces(ch), CHS[ch]?.rate ? tr('channel.rateOnly', { rate: CHS[ch].rate / 1000 }) : ''].filter(Boolean).join(tr('channel.listSep')), onChange: () => { drawSeekmap(); queueSeq(); } });
+    stepChannel: (d) => { const n = sel.options.length; if (n < 2) return; sel.selectedIndex = (sel.selectedIndex + d + n) % n; sel.dispatchEvent(new Event('change')); }, shipState, eventStep, channelDetails: ch => [chPlaces(ch), CHS[ch]?.rate ? tr('channel.rateOnly', { rate: CHS[ch].rate / 1000 }) : ''].filter(Boolean).join(tr('channel.listSep')), onChange: () => { drawSeekmap(); queueSeq(); plot.transcriptChanged(); } });
   const layout = VDRLayout.init($, () => radarTick(tNow()), () => editor.refreshMedia());
   // Keep the activity bands and exportable coverage synchronous.
   S.refresh = (ch, changed) => {
@@ -1585,7 +1587,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     selTitle();
     playerControls(); renderSetSummary(); renderDataStatus();
     const now = tNow(); navigationLabels(now, hAt(now)); digitalTick(now); conningTick(now); events.refreshLanguage(now); rawTick(now); ship.refreshLanguage(now);
-    radar.refreshLanguage();
+    radar.refreshLanguage(); plot.refreshLanguage();
     mapView.refreshStatus();
   };
   if (activeLanguageRefresh) languageRefresh.delete(activeLanguageRefresh);

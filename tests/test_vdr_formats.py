@@ -1319,7 +1319,7 @@ const cues=[{start:.558,spk:'-SYNTHETIC',text:' =SUM(1,2)\n"synthetic"',st:3}];
 const editor=()=>({state:()=>({A1:cues})});
 """
     script += app_section("function fmtDT(", "function parseDT(")
-    script += app_section("let markers =", "const { draw } = VDRPlotView")
+    script += app_section("let markers =", "const plot = VDRPlotView")
     script += app_section("const sourceOf =", "const STATE =", "view_events.js")
     script += app_section("const SEQ_GROUPS =", "function seqHTML(", "view_events.js")
     script += app_section("function sequenceCsv(", "function exportSeq(", "view_events.js")

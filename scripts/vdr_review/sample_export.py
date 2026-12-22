@@ -198,7 +198,7 @@ def serial(block: int, first_line: int) -> tuple[bytes, int]:
         add(ms + 160, "c", 2, FX.nmea(f"$HEHDT,{st['heading']:.1f},T"))
         add(ms + 170, "c", 2, FX.nmea(f"$HEROT,{st['rot']:.1f},A"))
         add(ms + 200, "d", 5, FX.nmea(f"$AGRSA,{st['rudder']:.1f},A,,V"))
-        add(ms + 210, "d", 5, FX.nmea(f"$AGHTD,V,{st['rudder']:.1f},{'R' if st['rudder'] >= 0 else 'L'},{st['mode']},N,35.0,10.0,,,"
+        add(ms + 210, "d", 5, FX.nmea(f"$AGHTD,V,{abs(st['rudder']):.1f},{'R' if st['rudder'] >= 0 else 'L'},{st['mode']},N,35.0,10.0,,,"
                                      f"45.0,,,T,A,A,,{st['heading']:.1f}"))
         add(ms + 220, "d", 6, FX.nmea(f"$ERRPM,S,1,{st['rpm']:.1f},100.0,A"))
         if sec % 5 == 0:

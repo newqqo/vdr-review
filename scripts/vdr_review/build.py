@@ -36,7 +36,7 @@ GITHUB_REMOTE = re.compile(r"(?:https://github\.com/|git@github\.com:|ssh://git@
 REPOSITORY = re.compile(r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+")
 MAIN_MODULES = ("i18n.js", "i18n_core.js", "i18n_ui.js", "i18n_editor.js", "i18n_app.js", "alignment.js", "furuno.js", "hldb.js", "mp2.js", "speex.js", "dm100.js", "mp3.js", "vee_directory.js", "vee.js", "g7221.js", "itu.js", "vdr.js", "gatehouse.js", "charts.js", "dsp.js", "review_state.js", "project.js", "media.js", "stream.js", "report.js", "editor.js", "update.js", "local.js", "workers.js", "layout.js",
                 # Views of the main screen (one create() each), wired together by app.js.
-                "view_util.js", "view_vessels.js", "view_map.js", "view_plot.js", "view_radar.js", "view_digital.js", "view_conning.js",
+                "view_util.js", "view_vessels.js", "view_map.js", "view_trend.js", "view_plot.js", "view_radar.js", "view_digital.js", "view_conning.js",
                 "view_raw.js", "view_events.js", "view_ship.js", "view_streams.js", "export_wav.js", "app.js")
 WORKER_BOOT = ("i18n.js", "i18n_core.js", "g726.js", "dsp.js")
 WORKER_CODECS = {

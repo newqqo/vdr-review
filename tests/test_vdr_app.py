@@ -1268,6 +1268,8 @@ def test_laptop_layout_shortens_before_it_wraps():
     fit = layout[layout.index("function fitTabs()"):layout.index("// 「放大」")]
     assert fit.index("'compact-tabs'") < fit.index("'tight-tabs'") and "t.open || w <= keep ? '0'" in fit
     assert "s.title = name.textContent" in fit
+    # Shortened tabs are a single flex line, which align-content does not move: enlarged, they stay at the top (#98).
+    assert ">#toolDock{flex:1 1 0;min-height:0;align-content:flex-start;align-items:flex-start}" in html
     # The map title: full, then the view switch's word, then the icon alone, the full title as tooltip.
     assert 'data-i18n-title="layout.map"' in html and 'class="title-short" data-i18n="layout.chart"' in html
     assert "mapTitle.classList.add('short')" in layout and "mapTitle.classList.add('tiny')" in layout
