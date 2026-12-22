@@ -36,6 +36,15 @@ const cases = {
       return { ports: [...new Set(n.fixes.map(f => f.port))], n: n.fixes.length, lat: [...new Set(n.series.map(o => +(o.lat * 60).toFixed(3)))], sog: runs(n.points.sog) }; };
     return { letters: one('c2', 'c10'), swapped: one('c10', 'c2'), numbers: one(12, 9) };
   },
+  // A second receiver 0.01' north (18.52 m), then 0.05' for one report, while the ship moves 0.002' a second; read between
+  // the reports of the first. A third one is alone in time: nothing to compare. Across 180 degrees the difference stays small.
+  positions() {
+    const at = (port, minutes, lon = '12000.0,E') => sec => rec(sec, port, `GPGGA,000000,1000.${String(Math.round(minutes(sec) * 1e4)).padStart(4, '0')},N,${lon},1,08,1,0,M,0,M,,`);
+    const n = read([...every(0, 60, 1, at('c1', sec => .1 + sec * .002)), ...every(.5, 59, 1, at('c2', sec => .1 + sec * .002 + (sec === 30.5 ? .05 : .01))), ...every(100, 110, 1, at('c3', () => .5))]);
+    const line = read([...every(0, 10, 1, at('c1', () => .1, '17959.999,W')), ...every(.5, 9, 1, at('c2', () => .1, '17959.999,E'))]);
+    return { found: n.positions.map(p => ({ ...p, median: +p.median.toFixed(2), high: +p.high.toFixed(2), max: +p.max.toFixed(1) })), dateline: +line.positions[0].max.toFixed(2),
+      one: read(every(0, 10, 1, at('c1', () => .1))).positions };
+  },
   // One receiver of several satellite systems, and one device repeating itself, are one device.
   single() {
     const n = read([...every(0, 10, 1, gga('c1', 'GP', '1')), ...every(.2, 10, 1, vtg('c1', 'GN', 10, 1)), ...every(.4, 10, 1, sec => rec(sec, 'c1', 'GPVTG,20,T,,M,2,N,,K,A')),

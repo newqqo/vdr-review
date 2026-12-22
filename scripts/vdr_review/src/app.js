@@ -1603,7 +1603,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   $('tcclr').onclick = () => { setOffset(0, ''); showCorrection(false); };
 
   // ---- 資料流清單與本聲道資料狀況（view_streams.js）----
-  const { renderStreams, renderDataStatus, versionInfo } = VDRStreamsView.create({ ...view, sel, codecName, fmtDur, fmtOffset, clockRest, CLOCK_WARN_S,
+  const { renderStreams, renderDataStatus, versionInfo } = VDRStreamsView.create({ ...view, nav, sel, codecName, fmtDur, fmtOffset, clockRest, CLOCK_WARN_S,
     named: events.named, inputConf: events.inputConf, screenFrameInfo: events.screenFrameInfo, isOldEvent: events.isOldEvent,
     checkSummary: events.checkSummary, checkItem: events.checkItem });
   $('datast').addEventListener('click', (e) => { const b = e.target.closest('[data-t]'); if (b) au.currentTime = Math.max(0, +b.dataset.t - 1); });

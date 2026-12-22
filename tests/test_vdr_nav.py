@@ -41,6 +41,13 @@ def test_two_receivers_do_not_alternate():
     assert r["numbers"] == {"ports": [9], "n": 10, "lat": [600.5], "sog": [[0.6, 5]]}
 
 
+def test_positions_of_the_other_devices_are_compared_with_the_one_in_use():
+    r = case("positions")
+    assert r["found"] == [{"port": "c2", "tag": "GPGGA", "main": {"port": "c1", "tag": "GPGGA"}, "n": 59, "median": 18.52, "high": 18.52, "max": 92.6, "at": 30500}]
+    assert 3.6 < r["dateline"] < 3.7  # 0.002' of longitude at 10 degrees north, not once around the world
+    assert r["one"] == []
+
+
 def test_one_device_keeps_all_its_sentences():
     assert case("single") == {"sog": 20, "hdg": 20, "fixes": 10, "others": 0}
 

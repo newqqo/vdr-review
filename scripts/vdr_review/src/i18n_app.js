@@ -168,6 +168,8 @@ const rows=[
  ['streams.firstItems','共 {total} 項，僅列前 {limit} 項。','Showing the first {limit} of {total} items.','全 {total} 件のうち先頭の {limit} 件を表示します。','共 {total} 项，仅列出前 {limit} 项。'],
  ['streams.scope','NMEA 統計讀取範圍含校時與警報所需的前後時段（{range}，讀取 {files} 個檔）。','NMEA counts include the margin for clock corrections and alert history ({range}, {files} files read).','NMEA 集計には時刻補正とアラート履歴のための前後の時間を含みます（{range}、{files} ファイル）。','NMEA 统计读取范围含校时与警报所需的前后时段（{range}，读取 {files} 个文件）。'],
  ['streams.audio','錄音聲道：{count} 個','Audio channels: {count}','録音チャンネル：{count}','录音声道：{count} 个'],
+ ['streams.positions','船位比對','Position comparison','船位の比較','船位比对'],
+ ['streams.positionLine','{other} 與採用的 {main} 相差：中位數 {median} m、95% 在 {high} m 內（{count} 筆）、最大 {max} m','{other} against {main}, which is used: median {median} m, 95% within {high} m ({count} fixes), greatest {max} m','{other} と採用中の {main} の差：中央値 {median} m、95% は {high} m 以内（{count} 件）、最大 {max} m','{other} 与采用的 {main} 相差：中位数 {median} m、95% 在 {high} m 内（{count} 笔）、最大 {max} m'],
  ['streams.nmea','NMEA 資料來源','NMEA sources','NMEA 送信元','NMEA 数据来源'],
  ['streams.col.source','來源','Source','送信元','来源'],
  ['streams.col.config','設定名稱｜設備','Configured name | equipment','設定名｜機器','设置名称｜设备'],
