@@ -851,6 +851,8 @@ def check_video(page, t0: int) -> dict:
     assert seen["clock"][0] < 20 < seen["clock"][1] and seen["bright"] > 1000, seen
     page.locator("#transcriptionFlow > summary").click()
     page.locator("#radarTabs [data-k='all']").click()
+    # The message gives its row back by itself (#210).
+    page.wait_for_function("document.querySelector('#exportstatus').textContent === '' && !document.querySelector('#exportJob').checkVisibility()", timeout=30000)
     return {**seen, "bytes": len(data) * 3 // 4}
 
 

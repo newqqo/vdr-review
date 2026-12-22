@@ -1565,8 +1565,15 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
       saveExtra(); renderDataStatus(); if (editor) editor.render(); renderSeq();
     }
   }
+  // Within one day the jump field asks for the time alone; a date is still accepted.
+  function timeHint() {
+    const sameDay = fmtDT(reviewStart()).slice(0, 10) === fmtDT(reviewEnd() - 1).slice(0, 10), go = $('go');
+    go.dataset.i18nPlaceholder = sameDay ? 'ui.timeOnly' : 'ui.dateTime'; go.placeholder = VDRI18n.t(go.dataset.i18nPlaceholder); go.classList.toggle('time-only', sameDay);
+  }
+  timeHint();
   function offsetLabels() {
     const b = $('tcbtn');
+    timeHint();
     text('tcbtn', OFS ? 'offsetCorrected' : 'offsetNone', { offset: (OFS > 0 ? '+' : '') + OFS.toFixed(1) });
     b.classList.toggle('ok', !!OFS);
     b.title = OFS ? tr('offsetBasis', { basis: OFS_BASIS || tr('notProvided'), sign: OFS > 0 ? '−' : '+', seconds: Math.abs(OFS).toFixed(1) }) : tr('offsetUncorrected');
@@ -1604,6 +1611,14 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
 
   // ---- 各來源錄到的時段（view_coverage.js）----
   const coverage = VDRCoverage.create({ ...view, au, nav, ais, radarUnits: radar.units, fmtDur, seekTicks });
+
+  // "Downloaded" says what just happened, then gives its row back to the panels. Progress and errors stay.
+  const exported = $('exportstatus');
+  let exportedTimer = 0;
+  new MutationObserver(() => {
+    clearTimeout(exportedTimer);
+    if (/\.(?:exportReady|videoReady)$/.test(exported.dataset.i18n || '')) exportedTimer = setTimeout(() => rawText('exportstatus', ''), 12000);
+  }).observe(exported, { childList: true, characterData: true, subtree: true });
 
   // ---- 匯出聲道 WAV ＋ 來源清單（export_wav.js）----
   const { downloadArchive, bundleEntries, exportWav, exportClip } = VDRExportWav.create({ ...view, au, decodeChannel, parseDT,

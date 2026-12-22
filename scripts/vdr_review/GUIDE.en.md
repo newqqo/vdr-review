@@ -317,7 +317,7 @@ Instrument values are read with the public IEC 61162-1 (NMEA 0183) field definit
 
 ## Time correction
 
-VDR time has not been checked independently. Press "Clock not corrected" in the playback bar to open "Recording time calibration".
+VDR time has not been checked independently. Press "Not corrected" in the playback bar to open "Recording time calibration".
 
 1. Find an event you can hear in the recording that also has an independent time, such as the same radio call in a VTS recording.
 2. Fill in "Recording time = filename time + … s" and the basis, then press "Apply".

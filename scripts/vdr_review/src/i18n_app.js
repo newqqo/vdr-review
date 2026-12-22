@@ -834,7 +834,7 @@ const rows=[
  ['hullDistance','船體距離 {distance}','Hull distance {distance}','船体間距離 {distance}','船体距离 {distance}'],
  ['hullOverlap','0（模型外框重疊）','0 (model outlines overlap)','0（モデル外形が重なる）','0（模型外框重叠）'],
  ['hullApprox','約{distance} m','approx. {distance} m','約{distance} m','约{distance} m'],
- ['offsetNone','時間未校正','Clock not corrected','時刻未補正','时间未校正'],
+ ['offsetNone','未校時','Not corrected','未補正','未校时'],
  ['offsetCorrected','時間已校正 {offset} 秒','Corrected {offset}s','{offset}秒補正済','时间已校正 {offset} 秒'],
  ['offsetBasis','依據：{basis}；檔名推定時間＝顯示時間 {sign} {seconds} 秒','Basis: {basis}; filename time = display time {sign} {seconds}s','根拠：{basis}。ファイル名時刻＝表示時刻 {sign} {seconds}秒','依据：{basis}；文件名推定时间＝显示时间 {sign} {seconds} 秒'],
  ['notProvided','（未填）','(not provided)','（未記入）','（未填）'],

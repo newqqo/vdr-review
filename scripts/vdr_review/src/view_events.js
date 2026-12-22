@@ -165,7 +165,7 @@ function create(deps) {
   function seqGroup(e) { const kind = e.kind === 'pump' && String(e.alarms) === String(e.prev?.alarms || []) ? 'steer' : e.kind;
     return kind === 'etl' || kind === 'steer' ? 'conn' : kind === 'dor' ? 'door' : kind === 'eve' || kind === 'txt' || kind === 'ais' ? 'text' : 'alert'; }
   const seqOff = new Set((() => { try { return JSON.parse(localStorage.getItem('vdrreview:seqOff') || '[]'); } catch (e) { return []; } })().filter((g) => SEQ_GROUPS.includes(g)));
-  let seqRows = [], seqShown = [], seqCur = -2, seqTimer = 0, seqUser = 0, seqAuto = 0;
+  let seqRows = [], seqShown = [], seqCur = -2, seqTimer = 0, seqUser = 0, seqAt = NaN;
   // Recorder and digital records only change on a new review window.
   // Their cells remain live so a language change still translates them.
   let recordingRows;
@@ -259,12 +259,13 @@ function create(deps) {
     html('eventList', seqHTML); eventTick(tNow());
   }
   function queueSeq() { clearTimeout(seqTimer); seqTimer = setTimeout(renderSeq, 300); }
-  // 播放時目前那一列標色，並在表內捲到看得到的位置；使用者剛自己捲過表就先不動。
+  // 目前那一列標色，並在表內捲到看得到的位置；使用者剛自己捲過表或換了頁就先不動，除非是暫停中跳到別的時間。
   function eventTick(t) {
     if (!seqShown.length || !$('eventDetails').open) return;
-    const i = lastT(seqShown, queryMs(t));
+    const i = lastT(seqShown, queryMs(t)), jumped = au.paused && t !== seqAt, follow = jumped || Date.now() - seqUser > 4000;
+    seqAt = t;
     if (i === seqCur && (i < 0 || (i >= seqOffset && i < seqOffset + PAGE_ROWS))) return;
-    if (!au.paused && i >= 0 && (i < seqOffset || i >= seqOffset + PAGE_ROWS) && Date.now() - seqUser > 4000) {
+    if ((jumped || !au.paused) && i >= 0 && (i < seqOffset || i >= seqOffset + PAGE_ROWS) && follow) {
       seqOffset = pageStart(i, seqShown.length);
       html('eventList', seqHTML);
     }
@@ -273,8 +274,12 @@ function create(deps) {
     list.querySelectorAll('tr.cur').forEach((x) => x.classList.remove('cur'));
     if (!row) return;
     row.classList.add('cur');
-    if (wrap && Date.now() - seqUser > 4000 && (row.offsetTop < wrap.scrollTop + 30 || row.offsetTop + row.offsetHeight > wrap.scrollTop + wrap.clientHeight)) {
-      seqAuto = Date.now(); wrap.scrollTop = Math.max(0, row.offsetTop - wrap.clientHeight / 3);
+    const head = wrap?.querySelector('thead')?.offsetHeight || 0;
+    if (wrap && follow && (row.offsetTop < wrap.scrollTop + head || row.offsetTop + row.offsetHeight > wrap.scrollTop + wrap.clientHeight)) {
+      // Start with a whole row right under the column names, and the current one no lower than a third of the way down.
+      let first = row;
+      while (first.previousElementSibling && row.offsetTop - first.previousElementSibling.offsetTop <= (wrap.clientHeight - head) / 3) first = first.previousElementSibling;
+      wrap.scrollTop = first.offsetTop - head;
     }
   }
   function sequenceCsv(rows, defer = false) {
@@ -374,7 +379,7 @@ function create(deps) {
     searchSeq(search.value); seqOffset = 0; seqUser = Date.now();
     clearTimeout(searchTimer); searchTimer = setTimeout(showFound, 150);
   };
-  $('eventList').addEventListener('scroll', (e) => { if (e.target.classList?.contains('seqwrap') && Date.now() - seqAuto > 300) seqUser = Date.now(); }, true);
+  for (const kind of ['wheel', 'pointerdown', 'touchmove', 'keydown']) $('eventList').addEventListener(kind, e => { if (e.target.closest?.('.seqwrap')) seqUser = Date.now(); }, { capture: true, passive: true });
   $('eventDetails').ontoggle = () => { seqCur = -2; eventTick(tNow()); };
   $('eventDetails').hidden = false;
   renderSeq();

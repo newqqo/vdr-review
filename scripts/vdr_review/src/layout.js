@@ -427,15 +427,25 @@ const VDRLayout = (() => {
       d.addEventListener('toggle', () => { if (!d.hidden && d.open !== want[id]) choose(id, d.open); });
       d.querySelector('summary').addEventListener('click', e => e.preventDefault());
     }
-    // Tool tabs stay on one row where they can: first without icons, then with the tab names shortened (full name in the
-    // tooltip, the open tool never shortened); only if that is still too narrow do they wrap (#78).
+    // Tool tabs stay on one row where they can: first without icons, then with the short names ('layout.short.*'), then with
+    // names cut off; only if that is still too narrow do they wrap (#78). The tooltip has the full name; the open tool is never cut.
+    /** @param {string} id @param {boolean} short */
+    function tabName(id, short) {
+      const el = /** @type {HTMLElement} */ (tabButtons[id].querySelector('[data-i18n]')), full = VDRI18n.t(String(el.dataset.i18n)), key = 'layout.short.' + id;
+      const name = short && VDRI18n.has(key) ? VDRI18n.t(key) : full;
+      if (el.textContent !== name) el.textContent = name;
+      return { el, cut: name !== full || el.scrollWidth > el.clientWidth + 1, full };
+    }
     function fitTabs() {
       const all = tabs().map(id => tabButtons[id]), open = t => t.getAttribute('aria-expanded') === 'true';
       if (!all.length) return;
       const rows = () => new Set(all.map(el => el.offsetTop)).size, over = () => dock.scrollWidth > dock.clientWidth + 1;
       dock.classList.remove('compact-tabs', 'tight-tabs');
       for (const t of all) t.style.flexShrink = '';
+      for (const id of tabs()) tabName(id, false);
       if (rows() > 1) dock.classList.add('compact-tabs');
+      const short = rows() > 1;
+      if (short) for (const id of tabs()) tabName(id, true);
       if (rows() > 1) {
         // Only names longer than about five characters give up room, each by how much longer it is, so short names
         // stay whole; if that is not enough every name may give, and if even that is not enough the tabs wrap.
@@ -446,9 +456,9 @@ const VDRLayout = (() => {
         if (over()) for (const t of all) t.style.flexShrink = open(t) ? '0' : '';
         if (over()) { dock.classList.remove('tight-tabs'); for (const t of all) t.style.flexShrink = ''; }
       }
-      for (const s of all) {
-        const name = /** @type {HTMLElement} */ (s.querySelector('[data-i18n]'));
-        if (name.scrollWidth > name.clientWidth + 1) s.title = name.textContent; else s.removeAttribute('title');
+      for (const id of tabs()) {
+        const name = tabName(id, short);
+        if (name.cut) tabButtons[id].title = name.full; else tabButtons[id].removeAttribute('title');
       }
     }
 
