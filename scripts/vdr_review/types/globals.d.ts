@@ -23,6 +23,7 @@ declare const BUILD_INFO: { version: string, commit: string, built_at: string, [
 // Checked modules that also load in Node (module.exports there), so TypeScript sees them as CommonJS, not as globals.
 declare const VDRViewUtil: typeof import('../src/view_util.js');
 declare const VDRListen: typeof import('../src/listen.js');
+declare const VDRHeard: typeof import('../src/heard.js');
 declare const VDRTargets: typeof import('../src/view_targets.js');
 declare const VDRValues: typeof import('../src/view_values.js');
 declare const VDRAreas: typeof import('../src/areas.js');

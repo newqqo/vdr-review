@@ -709,6 +709,7 @@ const g={clearRect(){paints++;frame=[]},setTransform(...args){},fillText(...a){f
   save(){},restore(){},rect(){},clip(){},closePath(){},fill(){frame.push(['fill',this.fillStyle])}};
 const node={clientWidth:830,clientHeight:24,addEventListener(k,f){events[k]=f},getContext(){return g}};
 const $=()=>node,T0=0,DUR=4000,fmtClock=t=>String(t+TZ),S={digitalMarks:[1010],eventMarks:[2020]};
+const VDRHeard=require(HEARD);
 const CHS={A1:{qa:{gaps:[[4,8]]}}}, data=[{start:0,end:3,st:0},{start:1,end:4,st:2}];
 const editor={state:()=>({A1:data})};
 """ + draw + """
@@ -718,7 +719,7 @@ CHS.A1.qa.pending_records=100;
 drawSeekmap();
 assert.equal(paints,1);
 for(const change of [
-  ()=>data[0].start++,()=>data[0].end++,()=>data[0].st++,()=>data.reverse(),
+  ()=>data[0].start++,()=>data[0].end++,()=>data[0].st=3,()=>data.reverse(),
   ()=>data.pop(),()=>CHS.A1.qa.gaps[0][1]++,()=>S.digitalMarks[0]++,()=>S.eventMarks[0]++,
   ()=>TZ+=60,()=>OFS+=1,()=>node.clientWidth++,()=>node.clientHeight++,()=>window.devicePixelRatio=2,
   ()=>node.width=0,()=>events.contextlost()
@@ -731,6 +732,7 @@ for(const change of [
   assert.deepEqual(visible,frame);
 }
 """
+    script = script.replace("HEARD", json.dumps((ROOT / "scripts/vdr_review/src/heard.js").as_posix()))
     subprocess.run([NODE, "-e", script], check=True, text=True, encoding="utf-8")
 
 

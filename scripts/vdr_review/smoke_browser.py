@@ -676,12 +676,15 @@ def run(html: Path, executable: str, out: Path) -> dict:
         # Add a sentence the way people do: type it in the composer and press Enter.
         page.locator("#edcompose").fill("SYNTHETIC 〔不明〕")
         page.locator("#edcompose").press("Enter")
-        # Select the sentence so its tools appear, then mark it reviewed.
+        # A typed sentence carries no mark. Select it so its tools appear, then mark it unclear.
         page.locator("#edlist .tx").first.click()
-        page.locator("#edtool button[data-st='1']").click()
-        assert page.locator("#edlist .est").first.inner_text() == "已核"
+        assert page.locator("#edlist .est").count() == 0 and page.locator("#nextReview").is_hidden()
+        page.locator("#edUnclear").click()
+        assert page.locator("#edlist .est").first.inner_text() == "聽不清楚"
         page.locator("#edlist .tx").first.fill("SYNTHETIC changed")
-        assert page.locator("#edlist .est").first.inner_text() == "未核"
+        assert page.locator("#edlist .est").first.inner_text() == "聽不清楚"
+        page.locator("#edlist .est").first.click()
+        assert page.locator("#edlist .est").count() == 0
         # Real browser JS integration, with a virtual OS picker/write boundary.
         page.evaluate("""() => {
           window.smokeWrites=[];window.smokePickerCalls=0;

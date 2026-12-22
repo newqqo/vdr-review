@@ -3,6 +3,7 @@
 (function (/** @type {any} */ root) {
 'use strict';
 const I = typeof module !== 'undefined' && module.exports ? require('./i18n_ui.js') : root.VDRI18n;
+const H = typeof module !== 'undefined' && module.exports ? require('./heard.js') : root.VDRHeard;
 const messages = {
   title: ['航行資料核聽表','Voyage audio review','航海音声確認表','航行数据核听表'],
   sheet: ['核聽表.html','review_sheet.html','音声確認表.html','核听表.html'],
@@ -21,7 +22,8 @@ const messages = {
   noClock: ['未套用校時，請獨立核對時鐘。','No correction applied. Check the clock independently.','時刻補正なし。時計を別途確認してください。','未应用校时，请独立核对时钟。'],
   checkClock: ['未填校時依據','Missing clock reference','補正根拠なし','未填校时依据'],
   total: ['時段內句數','Cues in range','区間内の発話','时段内句数'],
-  open: ['待核句數','Pending review','要確認','待核句数'],
+  open: ['待確認','To confirm','要確認','待确认'],
+  unclear: ['聽不清楚','Unclear','聞き取り困難','听不清楚'],
   timing: ['時間待校','Timing pending','要時刻確認','时间待校'],
   source: ['聲道','Channel','チャンネル','声道'],
   excluded: ['另有 {n} 句在時段外或聲道未載入，請查閱案件主檔。','The case file contains additional cues outside this window or on unloaded channels ({n}).','区間外または未読込の音声に属する発話が {n} 件あります。案件ファイルをご確認ください。','另有 {n} 句在时段外或声道未加载，请查阅案件主档。'],
@@ -33,13 +35,13 @@ const messages = {
   auditNote: ['表中為核聽時的讀取狀態。未解碼的區間仍待確認，補零無法證明現場靜音。','Playback status at review time. Undecoded intervals remain uncertain. Zero fill cannot establish silence.','確認時点の読込状況です。未復号区間は未確認です。ゼロ補完は無音の証明になりません。','表中是核听时的读取状态。未解码的区间仍待确认，补零无法证明现场静音。'],
   pickedTag: ['（字幕與 WAV 的聲道）','(channel of the SRT and WAV)','（字幕と WAV のチャンネル）','（字幕与 WAV 的声道）'],
   pack: ['成果包僅附 {ch} 的 WAV 和 SRT。案件主檔、全部聲道核聽表及完整事件序列可能含敏感資料，交付前請核對範圍。','Only {ch} is included as WAV and SRT. Check the case file, all-channel transcript and unfiltered events for sensitive content before sharing.','WAV・SRT は {ch} のみです。案件ファイル、全チャンネルの確認表と全イベントには機微情報が含まれ得ます。共有範囲をご確認ください。','成果包仅附 {ch} 的 WAV 和 SRT。案件主档、全部声道核听表及完整事件序列可能含敏感数据，交付前请核对范围。'],
-  reviewNote: ['本表供核聽與校稿，時間及講者仍需對照原始紀錄。未核、部分不明及無法辨識均列入待核。','Working transcript. Check times and speakers against the originals. Pending includes unreviewed, partly unclear and unintelligible cues.','確認作業用です。時刻と話者は原記録と照合してください。未確認・一部不明・聞取不能は要確認に含めます。','本表供核听与校稿，时间及说话人仍需对照原始记录。未核、部分不明及无法辨识均列入待核。'],
+  reviewNote: ['本表供核聽與校稿，時間及講者仍需對照原始紀錄。','Working transcript. Check times and speakers against the originals.','確認作業用です。時刻と話者は原記録と照合してください。','本表供核听与校稿，时间及说话人仍需对照原始记录。'],
   id: ['錄音識別碼','Recording ID','録音識別子','录音识别码'],
   speaker: ['聲道／講者','Channel / speaker','チャンネル・話者','声道／说话人'],
   cue: ['聽寫內容','Transcript','発話内容','听写内容'],
-  status: ['核聽狀態','Review status','確認状況','核听状态'],
+  status: ['標注','Marks','注記','标注'],
   overlap: ['疊話','Overlap','同時発話','叠话'],
-  repetition: ['覆誦來源待核','Readback source pending','復唱元を要確認','复诵来源待核'],
+  repetition: ['覆誦來源待確認','Readback source pending','復唱元を要確認','复诵来源待确认'],
   readback: ['覆誦 #{id}','Readback of #{id}','#{id} の復唱','复诵 #{id}'],
   gap: ['涉及缺段','Includes a gap','欠損あり','涉及缺段'],
   outside: ['跨出時段','Across boundary','区間をまたぐ','跨出时段'],
@@ -90,23 +92,24 @@ function summarize(project, options) {
   const correction = project.extra?.time_offset_s || 0, zone = project.tz_hours || 0;
   const shift = (zone * 3600 + correction) * 1000;
   const counts = [], rows = [];
-  let excluded = 0, pending = 0, timing = 0;
+  let excluded = 0, pending = 0, timing = 0, unclear = 0;
   const channels = new Set(options.channels);
   for (const [key, list] of Object.entries(project.state)) if (!channels.has(key)) excluded += list.length;
   for (const ch of channels) {
     const qa = project.coverage?.[ch] || {}, gaps = qa.gaps_s || [];
-    const info = { ch, total: 0, pending: 0, gaps: qa.gaps_s?.length, decode: qa.pending_records, errors: qa.rejected_files };
+    const info = { ch, total: 0, pending: 0, unclear: 0, gaps: qa.gaps_s?.length, decode: qa.pending_records, errors: qa.rejected_files };
     for (const c of project.state[ch] || []) {
       if (c.end <= 0 || c.start >= duration) { excluded++; continue; }
-      const open = c.st !== 1 || !!c.timing_review || !!c.repetition_review;
+      const open = H.open(c);
       info.total++;
       if (open) { info.pending++; pending++; }
       if (c.timing_review) timing++;
+      if (H.mark(c) === 'unclear') { info.unclear++; unclear++; }
       rows.push({ ch, c, open, gaps });
     }
     counts.push(info);
   }
-  return { project, options, locale, text, start, duration, correction, zone, shift, counts, rows, excluded, pending, timing };
+  return { project, options, locale, text, start, duration, correction, zone, shift, counts, rows, excluded, pending, timing, unclear };
 }
 function overview(s, interactive = false) {
   const { text: t, project, rows, counts, shift, correction, start, duration, zone, options } = s;
@@ -116,16 +119,16 @@ function overview(s, interactive = false) {
   const interval = (key, delta, zoneText = '') => '<div class="audit-range"><b>' + label(key) + '</b>'
     + '　<span class="audit-interval"><time>' + instant(start + delta) + '</time><span class="audit-dash"> – </span><time>'
     + instant(start + duration * 1000 + delta) + '</time></span>' + zoneText + '</div>';
-  return '<div class="audit-metrics">' + metric('total', rows.length) + metric('open', s.pending) + metric('timing', s.timing) + '</div>'
+  return '<div class="audit-metrics">' + metric('total', rows.length) + metric('open', s.pending) + metric('unclear', s.unclear) + metric('timing', s.timing) + '</div>'
     + '<div class="audit-info">' + interval('raw', 0) + interval('local', shift, ' ' + zoneName(zone))
     + line('offset', (correction > 0 ? '+' : '') + correction + ' s')
     + (correction ? line('basis', project.extra.time_offset_basis || t('checkClock')) : esc(t('noClock'))) + '</div>'
-    + '<div class="audit-scroll"><table class="audit-table"><thead><tr>' + ['source','total','open','gaps','pending','rejected']
+    + '<div class="audit-scroll"><table class="audit-table"><thead><tr>' + ['source','total','open','unclear','gaps','pending','rejected']
       .map(k => '<th scope="col">' + label(k) + '</th>').join('') + '</tr></thead><tbody>'
     // The bold row says in words why it is bold: on paper there is nothing else to explain it.
     + counts.map(r => '<tr' + (r.ch === options.selected ? ' class="picked"' : '') + '><th scope="row">' + esc(r.ch)
       + (r.ch === options.selected ? ' <span class="picked-tag">' + esc(t('pickedTag')) + '</span>' : '') + '</th>'
-      + [r.total,r.pending,r.gaps,r.decode,r.errors].map(n => '<td>' + esc(n ?? '—') + '</td>').join('') + '</tr>').join('')
+      + [r.total,r.pending,r.unclear,r.gaps,r.decode,r.errors].map(n => '<td>' + esc(n ?? '—') + '</td>').join('') + '</tr>').join('')
     + '</tbody></table></div><p class="audit-info">' + label('auditNote') + '</p>'
     + (s.excluded ? warn(t('excluded', { n: s.excluded })) : '')
     + (rows.some(({c}) => c.start < 0 || c.end > duration) ? warn(t('boundaries')) : '')
@@ -160,7 +163,7 @@ function printable(s, audio) {
   const ordered = rows.slice().sort((a,b) => a.c.start - b.c.start || a.c.end - b.c.end || a.c.id - b.c.id);
   const tests = new Map();
   const table = ordered.map(({ch,c,open,gaps}) => {
-    const flags = [I.t('review.' + (['unreviewed','reviewed','partial','unclear'][c.st] || 'unreviewed'), {}, locale)];
+    const flags = H.mark(c) ? [I.t('review.' + H.mark(c), {}, locale)] : [];
     if (c.timing_review) flags.push(t('timing'));
     if (c.repetition_review) flags.push(t('repetition'));
     if (c.repOf) flags.push(t('readback', { id: c.repOf }));

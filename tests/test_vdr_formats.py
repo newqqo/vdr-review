@@ -1304,7 +1304,7 @@ def app_section(start, stop, name="app.js"):
 
 def test_sequence_csv_distinguishes_audio_time_across_midnight_and_ignores_filters_for_handoff():
     script = "const SRC=" + json.dumps(SRC) + ";\n" + r"""
-const VDRI18n=require(SRC+'/i18n_app.js'), ReviewState=require(SRC+'/review_state.js');
+const VDRI18n=require(SRC+'/i18n_app.js'), ReviewState=require(SRC+'/review_state.js'), VDRHeard=require(SRC+'/heard.js');
 const tr=(k,p)=>VDRI18n.t('appui.'+k,p), pad=n=>String(n).padStart(2,'0');
 const TZ=0, W0=Date.parse('2026-01-02T00:00:01.657Z'), OFS=-2.3, OFS_BASIS='  =SYNTHETIC()';
 const tz=()=>TZ, ofs=()=>OFS, ofsBasis=()=>OFS_BASIS, noteMarkers=()=>markers;
@@ -1368,7 +1368,7 @@ console.log(JSON.stringify({all,visible,seqOffset,hidden:[...seqOff],n:seqShown.
 
 
 def test_event_sequence_reuses_instrument_rows_only_for_the_same_window():
-    code = """
+    code = "const VDRHeard=require(" + json.dumps(SRC + "/heard.js") + """);
 const assert=require('node:assert/strict'),localStorage={getItem:()=>null};
 let OFS=0,markers=[],digitalRows=[],jrcRows=[],eventRows=[];
 const tr=k=>k,VDRI18n={t:tr},eventCells=e=>[e.text,'','',''],digitalText=e=>[e.id,'','',''];

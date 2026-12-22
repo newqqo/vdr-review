@@ -155,7 +155,7 @@ body:not(.reviewing) :is(.layout-actions,.sessionbar){display:none}
 #edtool button:hover{background:#e9f2f0}#edtool .sep{width:1px;height:20px;background:var(--grid);margin:0 3px}
 #edtool input:not([type=checkbox]){width:76px;font:12.5px ui-monospace,Consolas,monospace;padding:2px 4px;border:1px solid var(--grid);border-radius:5px}
 #tlabel{font:12px ui-monospace,Consolas,monospace;color:var(--mut);margin-right:4px}
-#edtool .stb.on{color:#fff;font-weight:700}#edtool .stb[data-st="0"].on{background:#66736f}#edtool .stb[data-st="1"].on{background:#22753a}#edtool .stb[data-st="2"].on{background:#e8a317;color:#1d2b2f}#edtool .stb[data-st="3"].on{background:#c92a2a}
+#edtool #edUnclear.on,#edcomposer #edcUnclear.on{background:#ffeaba;border-color:#e8a317;color:#824700;font-weight:700}#edcomposer #edcOverlap.on{background:#eef4ff;border-color:#bac8ff;color:#3b5bdb;font-weight:700}
 details.files summary{cursor:pointer;color:var(--mut);font-size:13px}details.files .erow button{font-size:12.5px}
 .er{border:1px solid #e3e9e7;border-left:5px solid var(--c,#b8c2c0);border-radius:6px;padding:4px 8px 6px;margin:6px 0;background:#fff;transition:background .15s}
 .er:hover{border-color:#cdd8d5}.er.cur{background:#f0f7f5}.er.act{outline:2px solid var(--acc);outline-offset:1px}.er.ovl{background-image:linear-gradient(90deg,#eef4ff,#fff 60%)}
@@ -165,7 +165,7 @@ details.files summary{cursor:pointer;color:var(--mut);font-size:13px}details.fil
 .etime{border:0;background:#eef3f2;border-radius:5px;padding:1px 8px;min-height:24px;font:12.5px ui-monospace,Consolas,monospace;cursor:pointer}.etime:hover{background:#dbe9e6}
 .elt{font:12px ui-monospace,Consolas,monospace;color:var(--mut)}
 .espk{font-weight:700;color:var(--c)}.eno{margin-left:auto;color:#7d8b88;font:12px ui-monospace,Consolas,monospace}
-.est{font-size:12px;border-radius:4px;padding:0 5px}.est.s0{color:#66736f;border:1px solid #d6dedc}.est.s1{background:#22753a;color:#fff}.est.s2{background:#e8a317;color:#1d2b2f}.est.s3{background:#c92a2a;color:#fff}
+.est{font-size:12px;border-radius:4px;padding:0 5px}
 .esug{font-size:12px;border:1px dashed #9aa9a6;background:#fff;color:#5b6b6f;border-radius:4px;padding:0 6px;cursor:pointer}.esug.hi{border-style:solid;border-color:var(--acc);color:var(--acc)}.esug:hover{background:#e9f2f0}
 .eflag{font-size:12px;color:#3b5bdb;border:1px solid #bac8ff;border-radius:4px;padding:0 5px}
 .er .tx{width:100%;box-sizing:border-box;border:1px solid transparent;border-radius:5px;padding:3px 6px;font:17px/1.6 "Noto Sans TC","Microsoft JhengHei",sans-serif;resize:none;overflow:hidden;background:transparent}
@@ -462,10 +462,7 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
 @supports (field-sizing:content){.er .tx{field-sizing:content;height:auto!important}}
 #edlist .etime{color:#294e63;background:#e8f0f4;border:0;min-height:24px}
 #edlist .etime:hover{color:#075f5d;background:#c8eae4}
-#edlist .eno,#edlist .est.s0,#edlist .eorig{color:#526c76}
-#edlist .est.s1{color:#116543;background:#d9f3e5}
-#edlist .est.s2{color:#824700;background:#ffeaba}
-#edlist .est.s3{color:#9a2d29;background:#ffe3df}
+#edlist .eno,#edlist .eorig{color:#526c76}
 #edlist .er>#edtool{margin:6px 0 2px;background:#f6faf9;border-color:#cfe3df}
 #edlist.compact .er>#edtool{grid-column:1/-1}
 #edtool label.note{display:inline-flex;align-items:center;gap:3px;margin:0 4px}
@@ -477,9 +474,10 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
 #edlist.compact .elt{display:none}#edlist.compact .er .tx{font-size:15px;line-height:1.45;padding:1px 4px}#edlist.compact .eorig{grid-column:2}
 #edlist .espk{overflow-wrap:anywhere;color:color-mix(in srgb,var(--c) 40%,#203947)}
 #edlist button.espk{border:1px solid transparent;background:none;padding:0 4px;border-radius:4px;font-weight:700;min-height:22px;text-align:left;text-decoration:underline dotted;text-underline-offset:3px}
-#edlist button.est{padding:0 5px;border-radius:4px;min-height:22px;background:none}
-#edlist button.est:not(.s0){border-color:transparent}
-#edlist button.espk:hover,#edlist button.est:hover{text-decoration:underline;text-underline-offset:2px}
+#edlist button.est,#edlist button.eflag{padding:0 5px;border-radius:4px;min-height:22px}
+#edlist button.eflag{background:none;border:1px solid #bac8ff;color:#3b5bdb}
+#edlist .est.new{color:#526c76;background:none;border:1px dashed #9aa9a6}#edlist .est.unclear{color:#824700;background:#ffeaba;border:1px solid transparent}
+#edlist button.espk:hover,#edlist button.est:hover,#edlist button.eflag:hover{text-decoration:underline;text-underline-offset:2px}
 .row-menu{position:fixed;z-index:1000;display:flex;flex-direction:column;gap:2px;min-width:130px;overflow:auto;padding:4px;background:white;border:1px solid var(--line);border-radius:6px;box-shadow:0 6px 18px #0b2a3633}
 .row-menu[hidden]{display:none}
 .row-menu button{border:0;border-left:4px solid var(--c,transparent);text-align:left;padding:5px 10px;border-radius:4px;background:none;min-height:28px;white-space:nowrap}
@@ -491,7 +489,7 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
 #edcomposer{width:100%;min-width:0}
 #edcomposer .erow{font-size:14px;margin:0 0 5px;gap:5px 10px}
 #edcomposeTime{font:13px Consolas,monospace;color:#355769}
-#edcomposeAdd{margin-left:auto;padding:3px 12px}
+.edcmarks{display:inline-flex;gap:4px;margin-left:auto}.edcmarks button{padding:3px 8px}.edcmarks #edcomposeAdd{margin-left:4px;padding:3px 12px}
 #edcompose{display:block;width:100%;resize:vertical;min-height:54px;max-height:min(160px,20dvh);border:1px solid #91acbd;border-radius:6px;padding:6px 9px;font:16px/1.4 "Segoe UI","Microsoft JhengHei","Yu Gothic UI",sans-serif;background:white}
 #edcompose:focus{outline:none;box-shadow:0 0 0 2px #08797536;border-color:var(--acc)}
 .edfoot>details>summary{font-size:12.5px;font-weight:500;min-height:29px;padding:4px}
@@ -704,7 +702,7 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
  <span id="playelapsed" class="note">00:00 / 00:00</span><button type="button" id="mark" class="mark-now" title="在這一刻記一筆事件筆記：旁邊會開一個欄位寫說明，Enter 記下，Esc 取消（筆記在「航行曲線」）" data-i18n-title="ui.markNowHint"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 3h12v18l-6-4-6 4z"/></svg><span data-i18n="ui.markNow">記下此刻</span></button><span id="markPop" class="mark-pop" hidden><span id="markAt" class="note"></span><input id="markText" type="text" size="26" autocomplete="off" aria-label="這一刻的說明（可空白）；Enter 記下，Esc 取消" data-i18n-aria-label="ui.markTextLabel" placeholder="這一刻的說明（可空白）" data-i18n-placeholder="ui.markTextHint"></span><span id="playstatus" class="note" role="status"></span>
  <label class="jump-time"><input id="go" placeholder="YYYY-MM-DD hh:mm:ss" data-i18n-placeholder="ui.dateTime" size="18" title="輸入日期與時間，例如 2026-01-01 00:10:00；本次範圍在同一天內時，可只輸入時間（00:10 或 00:10:00）。輸入 +1:20 表示從本次範圍開始算 1 分 20 秒。按 Enter 跳轉。" data-i18n-title="ui.jumpHint" aria-label="跳至日期時間" data-i18n-aria-label="ui.jumpDateTime"><button id="gobtn" data-i18n="ui.jump">跳轉</button></label>
 </div>
-<input id="seek" type="range" min="0" max="1" step="0.1" value="0" aria-label="整段錄音播放位置" data-i18n-aria-label="ui.seek"><canvas id="seekmap" role="img" aria-label="時間軸概覽" data-i18n-aria-label="ui.seekCanvas" title="點選跳到該時間；滑鼠移到標記上，可看是哪一筆事件" data-i18n-title="ui.seekOverview"></canvas><div class="shiprow"><div id="shipNow" class="shipnow" aria-label="播放位置當下的船況" data-i18n-aria-label="ui.shipNow"></div><details id="seekLegend" class="seek-legend"><summary><span class="seek-sw" aria-hidden="true"><svg viewBox="0 0 14 8"><rect x="0" y="1" width="14" height="6" fill="#2f9e44"/></svg><svg viewBox="0 0 14 8"><rect x="1" y="1.5" width="12" height="5" fill="none" stroke="#7b8a87"/></svg><svg viewBox="0 0 14 8"><rect x="0" y="0" width="14" height="8" fill="#e9edec"/><path d="M-2 8 6 0M3 8l8-8M8 8l8-8" stroke="#8f9d9a"/></svg></span><span data-i18n="ui.seekLegend">圖例</span></summary><ul class="legend-pop"><li><svg viewBox="0 0 14 8" aria-hidden="true"><rect x="0" y="1" width="14" height="6" fill="#2f9e44"/></svg><span data-i18n="review.reviewed">已核</span></li><li><svg viewBox="0 0 14 8" aria-hidden="true"><rect x="1" y="1.5" width="12" height="5" fill="none" stroke="#7b8a87"/></svg><span data-i18n="review.unreviewed">未核</span></li><li><svg viewBox="0 0 14 8" aria-hidden="true"><rect x="1" y="1.5" width="12" height="5" fill="none" stroke="#f08c00"/><rect x="0.5" y="4" width="13" height="3" fill="#f08c00"/></svg><span data-i18n="review.partial">部分不明</span></li><li><svg viewBox="0 0 14 8" aria-hidden="true"><path d="M0 4h3M5 4h3M10 4h3" stroke="#e03131" stroke-width="6"/></svg><span data-i18n="review.unclear">無法辨識</span></li><li><svg viewBox="0 0 14 8" aria-hidden="true"><rect x="0" y="0" width="14" height="8" fill="#e9edec"/><path d="M-2 8 6 0M3 8l8-8M8 8l8-8" stroke="#8f9d9a"/></svg><span data-i18n="ui.legendGap">缺段</span></li><li><svg viewBox="0 0 14 8" aria-hidden="true"><rect x="6" y="0" width="2" height="8" fill="#d9480f"/></svg><span data-i18n="ui.legendDigital">數位輸入</span></li><li><svg viewBox="0 0 14 8" aria-hidden="true"><path d="M7 0 11 4 7 8 3 4z" fill="#c92a2a"/></svg><span data-i18n="ui.legendEvent">警報等事件</span></li><li><svg viewBox="0 0 14 8" aria-hidden="true"><path d="M3 1h8L7 7z" fill="#7048e8"/></svg><span data-i18n="ui.legendConning">俥鐘・操舵</span></li></ul></details></div>
+<input id="seek" type="range" min="0" max="1" step="0.1" value="0" aria-label="整段錄音播放位置" data-i18n-aria-label="ui.seek"><canvas id="seekmap" role="img" aria-label="時間軸概覽" data-i18n-aria-label="ui.seekCanvas" title="點選跳到該時間；滑鼠移到標記上，可看是哪一筆事件" data-i18n-title="ui.seekOverview"></canvas><div class="shiprow"><div id="shipNow" class="shipnow" aria-label="播放位置當下的船況" data-i18n-aria-label="ui.shipNow"></div><details id="seekLegend" class="seek-legend"><summary><span class="seek-sw" aria-hidden="true"><svg viewBox="0 0 14 8"><rect x="0" y="1" width="14" height="6" fill="#2f9e44"/></svg><svg viewBox="0 0 14 8"><rect x="1" y="1.5" width="12" height="5" fill="none" stroke="#7b8a87"/></svg><svg viewBox="0 0 14 8"><rect x="0" y="0" width="14" height="8" fill="#e9edec"/><path d="M-2 8 6 0M3 8l8-8M8 8l8-8" stroke="#8f9d9a"/></svg></span><span data-i18n="ui.seekLegend">圖例</span></summary><ul class="legend-pop"><li><svg viewBox="0 0 14 8" aria-hidden="true"><rect x="0" y="1" width="14" height="6" fill="#2f9e44"/></svg><span data-i18n="review.title">逐字稿</span></li><li><svg viewBox="0 0 14 8" aria-hidden="true"><rect x="1" y="1.5" width="12" height="5" fill="none" stroke="#7b8a87"/></svg><span data-i18n="review.new">還沒聽過</span></li><li><svg viewBox="0 0 14 8" aria-hidden="true"><rect x="1" y="1.5" width="12" height="5" fill="none" stroke="#f08c00"/><rect x="0.5" y="4" width="13" height="3" fill="#f08c00"/></svg><span data-i18n="review.unclear">聽不清楚</span></li><li><svg viewBox="0 0 14 8" aria-hidden="true"><rect x="0" y="0" width="14" height="8" fill="#e9edec"/><path d="M-2 8 6 0M3 8l8-8M8 8l8-8" stroke="#8f9d9a"/></svg><span data-i18n="ui.legendGap">缺段</span></li><li><svg viewBox="0 0 14 8" aria-hidden="true"><rect x="6" y="0" width="2" height="8" fill="#d9480f"/></svg><span data-i18n="ui.legendDigital">數位輸入</span></li><li><svg viewBox="0 0 14 8" aria-hidden="true"><path d="M7 0 11 4 7 8 3 4z" fill="#c92a2a"/></svg><span data-i18n="ui.legendEvent">警報等事件</span></li><li><svg viewBox="0 0 14 8" aria-hidden="true"><path d="M3 1h8L7 7z" fill="#7048e8"/></svg><span data-i18n="ui.legendConning">俥鐘・操舵</span></li></ul></details></div>
 </div>
 <div id="tcpanel" hidden><b data-i18n="ui.calibration">錄音時間校正</b> <span data-i18n="ui.clockEquation">錄音時間＝檔名推定時間 ＋</span> <input id="tcofs" type="number" step="0.1" style="width:72px"> <span data-i18n="ui.seconds">秒</span>
  <label><span data-i18n="ui.basis">依據</span> <input id="tcbasis" size="30" placeholder="例：VTS錄音 18:27:14 呼叫，兩邊對時" data-i18n-placeholder="ui.basisExample"></label><button id="tcok" data-i18n="ui.apply">套用</button><button id="tcclr" data-i18n="ui.clear">清除</button>
@@ -797,10 +795,10 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
 <aside id="edpanel" aria-label="逐字稿" data-i18n-aria-label="review.title">
  <div class="edhead">
   <div class="edtitle"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 5h14M4 10h8m-8 5h5m-5 5h4m4-4 7-7 3 3-7 7-4 1z"/></svg><h2 data-i18n="review.title">逐字稿</h2><span id="edprog"></span><div class="ed-actions"><button id="saveP" class="pbtn" aria-describedby="edsave" title="儲存到案件主檔" data-i18n="action.save" data-i18n-title="ui.saveHint">儲存案件</button><button id="loadP" class="pbtn" title="開啟同一份錄音的案件主檔（.vdr.json），可合併或取代目前內容" data-i18n="action.load" data-i18n-title="ui.loadHint">開啟案件</button><input type="file" id="imJson" accept=".json" hidden></div><div class="edstatus"><span class="note" id="edsave" role="status"></span></div></div>
-  <div class="prog"><div id="edbar"></div></div>
-  <div class="review-route"><button type="button" id="nextReview" data-i18n="ui.nextReview" data-i18n-title="ui.nextReviewHelp" title="暫停並跳到本聲道下一句未核的句子">下一句未核</button><details id="viewOptions" class="popover secondary"><summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 6h3m4 0h11M3 18h3m4 0h11M3 12h11m4 0h3"/><circle cx="8" cy="6" r="2"/><circle cx="8" cy="18" r="2"/><circle cx="16" cy="12" r="2"/></svg><span data-i18n="ui.filterView">篩選與顯示</span></summary><div class="options-body">
+  <div class="prog" id="edbarBox" hidden><div id="edbar"></div></div>
+  <div class="review-route"><button type="button" id="nextReview" hidden data-i18n="ui.nextReview" data-i18n-title="ui.nextReviewHelp" title="暫停並跳到本聲道下一句待確認的句子">下一句待確認</button><details id="viewOptions" class="popover secondary"><summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 6h3m4 0h11M3 18h3m4 0h11M3 12h11m4 0h3"/><circle cx="8" cy="6" r="2"/><circle cx="8" cy="18" r="2"/><circle cx="16" cy="12" r="2"/></svg><span data-i18n="ui.filterView">篩選與顯示</span></summary><div class="options-body">
    <div class="erow"><input id="edq" placeholder="搜尋內容／講者／原文" data-i18n-placeholder="workbench.searchPlaceholder" aria-label="搜尋內容／講者／原文" data-i18n-aria-label="workbench.searchPlaceholder">
-   <select id="edflt"><option value="all" data-i18n="workbench.filterAll">全部</option><option value="0" data-i18n="review.unreviewed">未核</option><option value="2" data-i18n="review.partial">部分不明</option><option value="3" data-i18n="review.unclear">無法辨識</option><option value="1" data-i18n="review.reviewed">已核</option></select></div>
+   <select id="edflt"><option value="all" data-i18n="workbench.filterAll">全部</option><option value="new" data-i18n="review.new">還沒聽過</option><option value="unclear" data-i18n="review.unclear">聽不清楚</option></select></div>
    <div class="erow"><label class="note edcompact" title="每句一行，一次看到更多句" data-i18n-title="ui.compactHint"><input type="checkbox" id="edcompact"> <span data-i18n="ui.compactList">精簡顯示</span></label><label class="note"><input type="checkbox" id="edfollow" checked> <span data-i18n="ui.followPlayback">跟隨播放</span></label></div>
   </div></details><details id="speakerOptions" class="popover secondary"><summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg><span data-i18n="ui.speakers">講者</span></summary><div class="options-body">
    <div class="erow" id="spkbar"></div>
@@ -820,7 +818,7 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
    </span><button data-a="clip" title="把本句（前後各多0.3秒）存成WAV，原音（Alt+S）" data-i18n="ui.clip" data-i18n-title="ui.clipHint">⤓ 摘錄原音</button>
    <button data-a="clipE" title="對照原音：Alt+Shift+S" data-i18n="ui.enhancedClip" data-i18n-title="ui.enhancedHint">⤓ 摘錄加強音</button>
    <span class="sep"></span>
-   <button class="stb adv" data-st="0" data-i18n="review.unreviewed">未核</button><button class="stb" data-st="1" title="Alt+Enter：標已核並跳下一句" data-i18n="review.reviewed" data-i18n-title="ui.reviewedHint">已核</button><button class="stb" data-st="2" title="有部分字聽不清楚" data-i18n="review.partial" data-i18n-title="ui.partialHint">部分不明</button><button class="stb" data-st="3" title="整句聽不出來" data-i18n="review.unclear" data-i18n-title="ui.unclearHint">無法辨識</button>
+   <button id="edConfirm" data-mark="confirm" title="聽過，內容無誤（Alt+Enter 確認並跳下一句）" data-i18n="review.confirm" data-i18n-title="ui.confirmHint">確認</button><button id="edUnclear" data-mark="unclear" aria-pressed="false" title="標注或取消（Alt+H）" data-i18n="review.unclear" data-i18n-title="ui.unclearHint">聽不清楚</button>
    <button data-a="del" class="danger" title="刪除本句（Alt+Delete）；Alt+Z 可復原" data-i18n="action.delete" data-i18n-title="ui.deleteHint">刪除</button>
   </div></div>
   <div id="legacyProgress" class="note" hidden><span data-i18n="ui.legacyFound">找到多份舊版暫存，請選要接續的時段：</span><select id="legacyChoice" aria-label="舊版核聽進度" data-i18n-aria-label="ui.legacyProgress"></select><button id="legacyApply" data-i18n="ui.legacyContinue">接續這份舊進度</button><span data-i18n="ui.othersRetained">（其他份保留未刪）</span></div>
@@ -831,8 +829,8 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
   <button id="edBackToPlay" type="button" hidden data-i18n="ui.backToPlayback">回到播放位置</button>
     <canvas id="edstrip" class="adv" title="播放位置前後30秒；綠色底帶＝目前聲道的聲音活動指標，不代表確定發話；彩色色帶＝各句（顏色＝講者，疊話分上下排）；點色帶選句，點空白跳轉" data-i18n-title="ui.stripHint"></canvas>
   <div id="edcomposer" aria-label="直接打字" data-i18n-aria-label="ui.directEntry">
-   <div class="erow"><b data-i18n="workbench.typeLabel">直接打字</b><span id="edcomposeTime"></span><button id="edcomposeAdd" class="pbtn" title="Enter 完成一句；Shift+Enter 換行" data-i18n="workbench.finishCue" data-i18n-title="ui.finishHint">記下一句 ↵</button></div>
-   <textarea id="edcompose" rows="2" placeholder="輸入聽到的內容…" data-i18n-placeholder="workbench.typePlaceholder" aria-label="輸入聽到的內容" data-i18n-aria-label="ui.typeAria" title="起點為開始輸入時的位置；Enter 完成一句，Shift+Enter 換行" data-i18n-title="ui.typeHint"></textarea>
+   <div class="erow"><b data-i18n="workbench.typeLabel">直接打字</b><span id="edcomposeTime"></span><span class="edcmarks"><button type="button" id="edcReadback" title="照上一句再記一句，可改字（Alt+R）" data-i18n="ui.readback" data-i18n-title="ui.readbackHint">覆誦</button><button type="button" id="edcOverlap" aria-pressed="false" title="和上一句同時講（Alt+C）" data-i18n="editor.overlap" data-i18n-title="ui.overlapNow">疊話</button><button type="button" id="edcUnclear" aria-pressed="false" title="標注或取消（Alt+H）" data-i18n="review.unclear" data-i18n-title="ui.unclearHint">聽不清楚</button><button id="edcomposeAdd" class="pbtn" title="Enter 完成一句；Shift+Enter 換行" data-i18n="workbench.finishCue" data-i18n-title="ui.finishHint">記下一句 ↵</button></span></div>
+   <textarea id="edcompose" rows="2" placeholder="輸入聽到的內容…" data-i18n-placeholder="workbench.typePlaceholder" aria-label="輸入聽到的內容" data-i18n-aria-label="ui.typeAria" title="時間取自剛聽到的那段話；Enter 完成一句，Shift+Enter 換行；空白鍵 播放／暫停（還沒打字時）" data-i18n-title="ui.typeHint"></textarea>
   </div>
   <details id="deliveryOptions" class="secondary"><summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg><span data-i18n="ui.exportOther">匯出與管理</span></summary><div class="erow sheet">
    <button id="exBundle" class="pbtn" title="一個 ZIP：案件主檔、核聽表格、字幕、本聲道音檔與來源清單" data-i18n="action.exportResults" data-i18n-title="ui.bundleHint">匯出調查成果</button>
@@ -846,8 +844,8 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
  <div class="bar"><button id="imSrtBtn" class="pbtn" data-i18n="srt.import">匯入 SRT</button><input type="file" id="imSrt" accept=".srt" hidden></div>
 </div></details>
   <details id="keyboardHelp" class="keys"><summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.5m3 0h.5m3 0h.5m3 0h.5M6 12h.5m3 0h.5m3 0h.5m3 0h.5M8 15h8"/></svg><span data-i18n="ui.shortcuts">快捷鍵</span></summary><div class="sheet"><span class="shortcut-list" data-i18n="ui.shortcutHelp">播放：Esc、Ctrl+Space 或 Alt+P 暫停／繼續 · Alt+←／→ 倒退／前進 3 秒 · Alt+,／Alt+. 減速／加速 · Ctrl+Enter 播本句
-打字：Alt+N 到直接打字 · Enter 記下一句 · Shift+Enter 換行 · Alt+1–9 正在打或剛記下那句的講者 · Alt+↑ 回到剛記下的句子
-選句與核聽：Alt+↑↓ 上下句 · Alt+1–9 講者 · Alt+A 採用建議講者 · Alt+Enter 已核並下一句
+打字：Alt+N 到直接打字 · Enter 記下一句 · Shift+Enter 換行 · 空白鍵 播放／暫停（還沒打字時） · Alt+1–9 講者 · Alt+R 覆誦 · Alt+C 疊話 · Alt+H 聽不清楚 · Alt+↑ 回到剛記下的句子
+選句：Alt+↑↓ 上下句 · Alt+1–9 講者 · Alt+A 採用建議講者 · Alt+H 聽不清楚 · Alt+Enter 確認並下一句
 編修：Alt+X 分割 · Alt+W 依波形拆句 · Alt+M 抽出新句 · Alt+[／Alt+] 起點／終點設在目前位置 · Alt+R 覆誦 · Alt+C 疊話 · Alt+S 摘錄原音 · Alt+Shift+S 摘錄加強音 · Alt+Delete 刪句 · Alt+Z 復原
 其他：Ctrl+S 儲存案件 · 空白鍵 暫停／繼續（不在文字框或按鈕上時） · 有選單或面板開著時，Esc 先關掉它
 打字框裡可用「播放」與「打字」各鍵；其他鍵作用在選取的句子。</span> <span data-i18n="layout.resizeHelp">拖曳或按方向鍵調整大小。按兩下或按 Enter 還原比例。</span></div></details>

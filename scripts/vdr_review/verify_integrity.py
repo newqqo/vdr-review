@@ -77,6 +77,7 @@ def exercise(browser, html: Path, source: Path) -> None:
         saved = save_project(page)
         cues = saved["state"]["A1"]
         assert len(cues) == 1 and cues[0]["id"] != 1 and not cues[0].get("repOf"), cues
+        cues[0].update(st=0, origNo=1)  # as from an imported subtitle, so there is a line to confirm
     finally:
         context.close()
 
@@ -87,11 +88,12 @@ def exercise(browser, html: Path, source: Path) -> None:
         page.locator("#projectImportReplace").click()
         page.locator("#projectImportPanel").wait_for(state="hidden")
         assert save_project(page)["state"]["A1"] == cues
-        # Navigation does not confer a review decision. The date and zone
+        # Going to a line does not confirm it. The date and zone
         # remain visible even with the clock correction panel closed.
         page.locator("#nextReview").click()
         page.wait_for_function("!__vdrReview.player.seeking")
         assert page.evaluate("__vdrReview.player.paused")
+        assert page.locator("#edlist .est.new").count() == 1 and page.locator("#nextReview").is_visible()
         assert "UTC+08:00" in page.locator("#clockDate").inner_text()
         page.locator("#tcbtn").click()
         assert page.locator("#sourceUtc").inner_text().endswith("Z")

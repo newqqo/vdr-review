@@ -96,11 +96,11 @@ def test_named_interpolation_is_literal_nonrecursive_and_keeps_missing_or_object
     result = run_i18n("""
 const T=I.create();T.addMessages('zh-TW',{'extension.line':'{name}/{name}/{count}/{flag}/{missing}/{cue}'});
 const text=T.t('extension.line',{name:'$&{count}<img>',count:0,flag:false,cue:{text:'not stringified'}});
-console.log(JSON.stringify({text,progress:T.t('review.progress',{channel:'A1',done:2,total:8}),
+console.log(JSON.stringify({text,progress:T.t('review.progress',{channel:'A1',total:8}),
  imported:T.t('srt.imported',{count:3,channel:'C1'},'en')}));
 """)
     assert result == {"text": "$&{count}<img>/$&{count}<img>/0/false/{missing}/{cue}",
-                      "progress": "A1　已核 2／8", "imported": "Imported 3 sentences into C1"}
+                      "progress": "A1　8 句", "imported": "Imported 3 sentences into C1"}
 
 
 def test_template_reuse_reads_each_value_again_and_respects_live_catalog_changes():
@@ -180,7 +180,7 @@ def test_core_language_keys_and_placeholders_match_and_do_not_embed_transcriptio
     assert all(set(values) == set(dictionaries["en"]) for values in dictionaries.values())
     required = {"action.confirmDeleteCue", "action.chooseCue", "action.playCue", "action.resume", "action.delete",
                 "playback.playing", "playback.currentPosition", "playback.playingReplayLabel", "playback.playCueLabel",
-                "review.reviewed", "review.unreviewed", "review.partial", "review.unclear", "review.unassignedSpeaker",
+                "review.new", "review.unclear", "review.confirm", "review.unassignedSpeaker",
                 "workbench.inputPlaceholder", "workbench.inputTitle", "srt.title", "srt.import", "srt.alignment"}
     assert required <= set(dictionaries["en"])
     for values in dictionaries.values():

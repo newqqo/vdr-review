@@ -267,7 +267,7 @@ def test_zero_duration_opt_in_is_hidden_for_normal_legacy_and_invalidates_previe
     assert result["normalHidden"] and not result["normalChecked"]
 
 
-def test_timing_review_survives_text_edit_and_blocks_status_buttons_and_alt_enter():
+def test_timing_review_survives_text_edit_and_blocks_marks_and_alt_enter():
     result = ui(r"""
 (async()=>{
  await importZero();const c=editor.state().A1[0],marker=JSON.stringify(c.timing_review);selectId(c.id);
@@ -275,29 +275,29 @@ def test_timing_review_survives_text_edit_and_blocks_status_buttons_and_alt_ente
  $('edlist').events.input({target:{value:'原文人工修正',classList:{contains:()=>true},style:{},scrollHeight:20,
   closest:()=>({dataset:{id:String(c.id)}})}});
  const afterText={text:c.text,markerSame:marker===JSON.stringify(c.timing_review),st:c.st};const blocked=[];
- for(const st of [1,2,3]){$('edtool').events.click({target:{closest:()=>({dataset:{st:String(st)}})}});blocked.push(c.st);}
+ for(const mark of ['confirm','unclear']){$('edtool').events.click({target:{closest:()=>({dataset:{mark}})}});blocked.push(c.st);}
  listeners.keydown({target:{tagName:'TEXTAREA',closest:()=>null},key:'Enter',altKey:true,preventDefault(){}});
  console.log(JSON.stringify({rowHasFlag,afterText,blocked,afterAlt:c.st,message:$('edsave').textContent,origin:c.timing_origin||null}));
 })();
 """)
     assert result["rowHasFlag"]
     assert result["afterText"] == {"text": "原文人工修正", "markerSame": True, "st": 0}
-    assert result["blocked"] == [0, 0, 0] and result["afterAlt"] == 0 and result["origin"] is None
+    assert result["blocked"] == [0, 0] and result["afterAlt"] == 0 and result["origin"] is None
     assert "先調整本句起迄時間" in result["message"]
 
 
-def test_adjusting_time_clears_pending_flag_preserves_origin_then_allows_review():
+def test_adjusting_time_clears_pending_flag_preserves_origin_and_settles_the_line():
     result = ui(r"""
 (async()=>{
  await importZero();const c=editor.state().A1[0],marker=JSON.parse(JSON.stringify(c.timing_review));selectId(c.id);
  $('te').value='00:22.00';$('te').events.change({target:$('te')});
  const adjusted={start:c.start,end:c.end,st:c.st,hasPending:Object.hasOwn(c,'timing_review'),origin:c.timing_origin};
- $('edtool').events.click({target:{closest:()=>({dataset:{st:'1'}})}});
+ $('edtool').events.click({target:{closest:()=>({dataset:{mark:'confirm'}})}});
  console.log(JSON.stringify({marker,adjusted,reviewed:c.st,cached:JSON.parse(storage.get('bound-key')).state.A1[0]}));
 })();
 """)
     assert result["adjusted"] == {
-        "start": 20, "end": 22, "st": 0, "hasPending": False,
+        "start": 20, "end": 22, "st": 1, "hasPending": False,
         "origin": {**result["marker"], "resolution": "time_adjusted_in_editor"},
     }
     assert result["reviewed"] == 1 and result["cached"]["st"] == 1
@@ -364,13 +364,13 @@ def test_v2_merge_history_keeps_confirmed_source_day_and_nonzero_utc_day_seconds
 
 
 @pytest.mark.parametrize("action", ["dup", "auto"])
-def test_pending_timing_cannot_be_recreated_without_flag_then_marked_reviewed(action):
+def test_pending_timing_cannot_be_recreated_without_flag_then_confirmed(action):
     result = ui(r"""
 (async()=>{
  await importZero();const c=editor.state().A1[0];c.text='第一句。第二句。';editor.changed();selectId(c.id);
  const before=snapshot();$('edtool').events.click({target:{closest:()=>({dataset:{a:ACTION}})}});
  const blocked={same:before===snapshot(),message:$('edsave').textContent};
- $('edtool').events.click({target:{closest:()=>({dataset:{st:'1'}})}});
+ $('edtool').events.click({target:{closest:()=>({dataset:{mark:'confirm'}})}});
  listeners.keydown({target:{tagName:'TEXTAREA',closest:()=>null},key:'Enter',altKey:true,preventDefault(){}});
  console.log(JSON.stringify({blocked,cues:editor.state().A1,cached:JSON.parse(storage.get('bound-key')).state.A1,
   message:$('edsave').textContent}));
@@ -392,7 +392,7 @@ def test_merging_normal_neighbor_cannot_absorb_pending_timing_and_drop_its_flag(
  const before=snapshot();$('edtool').events.click({target:{closest:()=>({dataset:{a:ACTION}})}});
  const blocked={same:before===snapshot(),message:$('edsave').textContent};
  const pending=editor.state().A1.find(c=>c.timing_review);selectId(pending.id);
- $('edtool').events.click({target:{closest:()=>({dataset:{st:'1'}})}});
+ $('edtool').events.click({target:{closest:()=>({dataset:{mark:'confirm'}})}});
  console.log(JSON.stringify({blocked,cues:editor.state().A1,cached:JSON.parse(storage.get('bound-key')).state.A1,
   message:$('edsave').textContent}));
 })();
@@ -546,7 +546,7 @@ def test_older_broken_readbacks_recover_text_with_warning_and_save_to_new_file()
 """)
     assert not result["alerts"] and result["dirty"] and "覆誦" in result["preview"]
     assert result["picks"] == 1 and result["writes"] == 0
-    assert result["cue"]["text"] == "前段已核" and result["cue"]["st"] == 0
+    assert result["cue"]["text"] == "前段已核" and result["cue"]["st"] == 1
     assert result["cue"]["repetition_review"] == {"previous_id": 88, "reason": "missing"}
 
 
@@ -594,7 +594,7 @@ def test_undo_timing_fix_restores_pending_flag_and_blocks_review():
  $('edtool').events.click({target:{closest:()=>({dataset:{a:'setE'}})}});
  const resolved=JSON.parse(JSON.stringify(editor.state().A1[0]));
  $('edundo').onclick();
- $('edtool').events.click({target:{closest:()=>({dataset:{st:'1'}})}});
+ $('edtool').events.click({target:{closest:()=>({dataset:{mark:'confirm'}})}});
  console.log(JSON.stringify({original,resolved,restored:editor.state().A1[0],
   cached:JSON.parse(storage.get('bound-key')).state.A1[0],alerts}));
 })();
@@ -622,7 +622,7 @@ def test_typing_is_debounced_and_undo_keeps_each_independent_edit():
 })();
 """)
     assert not result["alerts"]
-    assert result["before"] == {"writes": 0, "dirty": True, "text": "中文輸入", "st": 0}
+    assert result["before"] == {"writes": 0, "dirty": True, "text": "中文輸入", "st": 1}
     assert result["after"]["writes"] == 1 and result["after"]["cached"][0]["text"] == "中文輸入"
     assert len(result["undo1"]) == 2 and len(result["undo2"]) == 1
     assert result["undo1"][0] == result["undo2"][0]

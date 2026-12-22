@@ -44,11 +44,11 @@ const preview = R.overview(s,true);
 const words = ['gap','outside','offset','repetition','timing','overlap'].map(k=>s.text(k));
 I.setLocale(I.getLocale()==='en'?'zh-TW':'en');
 const html=R.printable(s,{channel:'A1',zero_filled_samples:350,output_wav_sha256:'b'.repeat(64)});
-console.log(JSON.stringify({html,preview,words,pending:s.pending,timing:s.timing,total:s.rows.length,
+console.log(JSON.stringify({html,preview,words,pending:s.pending,unclear:s.unclear,timing:s.timing,total:s.rows.length,
  excluded:s.excluded,unchanged:before===JSON.stringify(project)}));
 """)
     assert result["unchanged"]
-    assert [result[k] for k in ("total", "pending", "timing", "excluded")] == [4, 3, 1, 3]
+    assert [result[k] for k in ("total", "pending", "unclear", "timing", "excluded")] == [4, 2, 1, 1, 3]
     html = result["html"]
     assert word in html and unknown in html
     assert all(w in html for w in result["words"])
@@ -120,7 +120,7 @@ def test_bundle_snapshots_report_time_language_and_events_before_audio_decoding(
     assert result["events"]["data"] == "\ufeffbefore-packing"
     html = result["sheet"]["data"]
     assert "before-packing" in html and "after-packing" not in html and "未套用校時" in html
-    assert "航行資料核聽表" in html and "已核" in html and "c" * 64 in html
+    assert "航行資料核聽表" in html and "c" * 64 in html
     assert result["names"][-1] == "SHA256SUMS.txt"
 
 

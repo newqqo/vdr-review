@@ -44,7 +44,7 @@ const rows=[
  ['project.dimensions','船舶尺寸設定無效','Invalid vessel dimensions','船舶寸法の設定が無効です','船舶尺寸设置无效'],
  ['project.timingFlag','時間待校標記格式無效','Invalid timing-review flag','時刻要確認フラグの形式が無効です','时间待校标记格式无效'],
  ['project.timingMismatch','時間待校標記與暫置時間不符','Timing-review flag does not match the placeholder timing','時刻要確認フラグと仮の時刻が一致しません','时间待校标记与暂置时间不符'],
- ['project.timingUnreviewed','時間待校句子必須保持未核聽，請先修正起訖時間','Cues with pending timing must remain unreviewed; correct their start and end first','時刻要確認の字幕は未確認のままにし、先に開始・終了時刻を修正してください','时间待校句子必须保持未核听，请先修正起止时间'],
+ ['project.timingUnreviewed','時間待校的句子不能有其他標注，請先修正起訖時間','A line with pending timing cannot carry another mark; correct its start and end first','時刻要確認の文にはほかの印を付けられません。先に開始・終了時刻を修正してください','时间待校的句子不能有其他标注，请先修正起止时间'],
  ['project.unverifiedImport','尚未驗證目前錄音來源，不能載入案件主檔','Verify the current recording source before loading a case project','現在の録音ソースを検証してから案件プロジェクトを読み込んでください','尚未验证当前录音来源，不能加载案件主文件'],
  ['project.legacyConfirmation','這是未綁定錄音來源的舊版進度；須先確認來源後明確轉換，不能直接載入','This legacy progress is not bound to a recording; confirm its source and explicitly convert it before loading','この旧版の進捗には録音ソースが紐付いていません。ソースを確認して明示的に変換してください','这是未绑定录音来源的旧版进度；须先确认来源后明确转换，不能直接加载'],
  ['project.version','不支援這個案件主檔版本，請勿載入其他檔案','Unsupported case project version; do not load unrelated files','この案件プロジェクトのバージョンには対応していません。別の種類のファイルを読み込まないでください','不支持这个案件主文件版本，请勿加载其他文件'],

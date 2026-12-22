@@ -8,7 +8,7 @@ const rows = [
   row('conn', 'Telegraph (engine 1)', 'Order', 'Half ahead → ', 'Full astern'),
   row('conn', 'Telegraph (engine 1)', 'Answer', 'Half ahead → ', 'Full astern'),
   row('alert', 'Autopilot', 'OFF COURSE (a+b)', 'normal → ', 'active'),
-  row('cue', 'M1 Pilot', 'ＦＵＬＬ astern <now>', '', 'reviewed'),
+  row('cue', 'M1 Pilot', 'ＦＵＬＬ astern <now>', '', 'unclear'),
   row('text', 'AIS', '992000001 “buoy”', ''),
 ];
 const build = new Function('rows', `

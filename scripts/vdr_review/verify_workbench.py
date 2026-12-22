@@ -121,7 +121,7 @@ def layout_project(base: dict, count: int = 18) -> dict:
 
 
 def cue_click_project(base: dict) -> dict:
-    """Known reviewed cues, with real gaps, make accidental edits detectable."""
+    """Known cues, with real gaps, make accidental edits detectable."""
     result = layout_project(base)
     for values in result["state"].values():
         for cue in values:
@@ -381,7 +381,7 @@ def run_cue_click(browser, html: Path, fixture: Path, out: Path) -> dict:
         page.screenshot(path=str(out / "cue-click-playing-1366x768.png"))
         emit("cue_click_playing_passed", time=diagnostic(page)["currentTime"])
         # The first click leaves a normal editable textarea. Another click only
-        # moves the caret, without seeking or losing reviewed status.
+        # moves the caret, without seeking or changing the sentence.
         page.wait_for_timeout(250)
         before = diagnostic(page)["currentTime"]
         start_count = page.evaluate("__cueSeeks.length")
@@ -454,7 +454,7 @@ def run_cue_click(browser, html: Path, fixture: Path, out: Path) -> dict:
         page.wait_for_function("__vdrReview.player.paused", timeout=10000)
         assert 5.9 <= diagnostic(page)["currentTime"] <= 6.5
         result["tiny_triangle_bounded_without_double_fire"] = True
-        assert current_project(page)["state"] == expected["state"], "Click or selection changed text/reviewed state"
+        assert current_project(page)["state"] == expected["state"], "Click or selection changed a sentence"
         # Follow a late cue from the list top: only the list may scroll.
         seek(page, 72.8)
         page.locator("#edlist").evaluate("e=>{e.scrollTop=0;e.scrollIntoView({block:'center'})}")
@@ -488,19 +488,19 @@ def run_cue_click(browser, html: Path, fixture: Path, out: Path) -> dict:
         page.mouse.up()
         after_drag = current_project(page)
         shortened = next(cue for cue in after_drag["state"]["A1"] if cue["id"] == 2)
-        assert abs(shortened["end"] - 10) < .15 and shortened["start"] == 8 and shortened["st"] == 0, shortened
+        assert abs(shortened["end"] - 10) < .15 and shortened["start"] == 8 and shortened["st"] == 1, shortened
         for channel, cues in expected["state"].items():
             for cue in cues:
                 if channel != "A1" or cue["id"] != 2:
                     assert cue in after_drag["state"][channel], "Boundary drag changed another sentence"
         result["boundary_drag_without_tools"] = {"start": shortened["start"], "end": shortened["end"],
-            "reviewed_cleared": True, "all_other_cues_unchanged": True, "saved": True}
-        # Real editing invalidates only that cue's reviewed flag.
+            "all_other_cues_unchanged": True, "saved": True}
+        # Real editing changes only that cue.
         set_editmode(page, True)
         changed = page.locator("#edlist .er[data-id='1'] .tx")
         changed.fill(expected["state"]["A1"][0]["text"] + "（真實輸入測試）")
         saved = current_project(page)
-        assert saved["state"]["A1"][0]["st"] == 0
+        assert saved["state"]["A1"][0]["st"] == 1
         assert saved["state"]["A1"][0]["text"].endswith("（真實輸入測試）")
         for channel, cues in after_drag["state"].items():
             for cue in cues:
@@ -806,7 +806,7 @@ def relisten_while_typing(page) -> dict:
     page.wait_for_function("!__vdrReview.player.seeking")
     page.keyboard.press("Enter")
     assert count() == before + 1, "An emptied draft left a line behind"
-    # Speaker and review status are chosen on the line itself.
+    # The speaker is chosen on the line itself.
     row = page.locator(f"#edlist .er[data-id='{cue['id']}']")
     row.locator("[data-a=spk]").click()
     menu = page.locator("#edRowMenu")
@@ -816,18 +816,26 @@ def relisten_while_typing(page) -> dict:
     first.click()
     assert menu.is_hidden()
     assert next(c for c in current_project(page)["state"]["A1"] if c["id"] == cue["id"])["spk"] == speaker
-    row.locator("[data-a=st]").click()
+    row.locator("[data-a=spk]").focus()
+    page.keyboard.press("Enter")
     assert page.evaluate("(()=>{const e=document.activeElement;return e.closest('#edRowMenu')?e.getAttribute('aria-checked'):null})()") == "true"
     page.keyboard.press("ArrowDown")
+    page.keyboard.press("ArrowUp")
     page.keyboard.press("Enter")
     focused = "(()=>{const e=document.activeElement;return [e.tagName,e.className,e.closest('.er')?.dataset.id||'',e.dataset?.a||''].join('|')})()"
-    assert page.evaluate(focused) == f"BUTTON|est s1|{cue['id']}|st", page.evaluate(focused)
+    assert page.evaluate(focused) == f"BUTTON|espk|{cue['id']}|spk", page.evaluate(focused)
     page.keyboard.press("Enter")
     assert menu.is_visible()
     page.keyboard.press("Escape")
     assert menu.is_hidden() and page.evaluate("__vdrReview.player.paused"), "Escape in the menu must not start playback"
-    reviewed = next(c for c in current_project(page)["state"]["A1"] if c["id"] == cue["id"])
-    assert reviewed["st"] == 1 and reviewed["spk"] == speaker, reviewed
+    marked = next(c for c in current_project(page)["state"]["A1"] if c["id"] == cue["id"])
+    assert marked["st"] == 0 and marked["spk"] == speaker and row.locator(".est").count() == 0, marked
+    # Unclear is a mark set and removed by hand.
+    row.locator(".tx").focus()
+    page.keyboard.press("Alt+h")
+    assert row.locator(".est.unclear").inner_text() == "聽不清楚"
+    row.locator(".est.unclear").click()
+    assert row.locator(".est").count() == 0
     # Alt+N returns to typing from anywhere; undo keeps the caret in the edited line.
     page.keyboard.press("Alt+n")
     assert page.evaluate(at_compose)
