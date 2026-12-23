@@ -260,7 +260,7 @@ function makeExport(minutes){
     "return audioEntries;"
   ].join('\n'));
   const audio=create(args);
-  return {files,args,run:(delivery,enhanced=false)=>audio(channel,W0,W1,enhanced,delivery)};
+  return {files,args,run:(delivery,enhanced=false)=>audio([channel],W0,W1,enhanced,delivery)};
 }
 async function archive(minutes){
   const job=makeExport(minutes),intervals=[];

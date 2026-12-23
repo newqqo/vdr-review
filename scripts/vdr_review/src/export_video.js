@@ -40,16 +40,16 @@ const radiusFor = miles => RADII.find(r => r >= miles) || RADII[RADII.length - 1
 const linesAt = (lines, t) => lines.filter(l => l.from <= t && l.to + STAY > t).slice(-LINES);
 
 /**
- * @param {VDRViewContext & { au: any, store: any, radar: any, nav: any, ownReports: any[], osel: any, targetRows: (t: number) => any[], shipItems: (t: number) => any[], parseDT: (text: string) => number | null,
+ * @param {VDRViewContext & { au: any, store: any, radar: any, nav: any, ownReports: any[], osel: any, targetRows: (t: number) => any[], shipItems: (t: number) => any[], range: any,
  *   downloadArchive: (name: string, blob: Blob) => void }} deps
  */
 function create(deps) {
-  const { $, tr, esc, html, text, errorText, uiError, fmtDT, fmtClock, chLabel, screenLabel, CHS, W0, T0, DUR, NAME, tz, ofs, tNow, editor, queryMs, au, store, radar, nav, ownReports, osel, targetRows, shipItems, parseDT, downloadArchive } = deps;
+  const { $, tr, esc, html, text, errorText, uiError, fmtDT, fmtClock, chLabel, screenLabel, CHS, T0, DUR, NAME, tz, ofs, editor, queryMs, au, store, radar, nav, ownReports, osel, targetRows, shipItems, range, downloadArchive } = deps;
   const { lastAtOrBefore, lastT } = VDRViewUtil, buttons = ['exportVideo', 'exportRange', 'exportWhole', 'exWav', 'exBundle', 'packNow'].map($);
 
-  /** The sound being heard, on every channel ticked under "Sound", without the enhancement. @param {number} from @param {number} to @param {() => void} check */
-  async function sound(from, to, check) {
-    const { extra, sides } = au.mix, names = [au.channel, ...extra], pieces = /** @type {Int16Array[]} */ ([]);
+  /** The sound of the channels, each in its ear as set under "Sound", without the enhancement. @param {string[]} names @param {number} from @param {number} to @param {() => void} check */
+  async function sound(names, from, to, check) {
+    const { sides } = au.mix, pieces = /** @type {Int16Array[]} */ ([]);
     let rate = 0, channels = 1;
     for (let a = from; a < to; a += PIECE) {
       const b = Math.min(to, a + PIECE), read = await Promise.all(names.map(name => store.readRange(name, a, b)));
@@ -62,8 +62,8 @@ function create(deps) {
     return new OfflineAudioContext(channels, 1, RATE).decodeAudioData(wav);  // also brings the sound to 48 kHz
   }
 
-  /** @param {number} from seconds from the start of the loaded range @param {number} to @param {() => void} check */
-  async function make(from, to, check) {
+  /** @param {string[]} names the channels @param {number} from seconds from the start of the loaded range @param {number} to @param {() => void} check */
+  async function make(names, from, to, check) {
     let failure = /** @type {any} */ (null);
     const error = (/** @type {any} */ e) => { failure ||= e; }, ok = () => { check(); if (failure) throw failure; };
     /** Lets the encoder catch up. @param {VideoEncoder | AudioEncoder} encoder */
@@ -71,7 +71,7 @@ function create(deps) {
     const bytes = (/** @type {any} */ chunk) => { const data = new Uint8Array(chunk.byteLength); chunk.copyTo(data); return data; };
     const plain = (/** @type {any} */ d) => d && new Uint8Array(ArrayBuffer.isView(d) ? d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength) : d.slice(0));
 
-    const pcm = await sound(from, to, ok);
+    const pcm = await sound(names, from, to, ok);
     const audio = /** @type {{ codec: 'aac' | 'opus', rate: number, channels: number, config?: Uint8Array, samples: any[] }} */ ({ codec: 'aac', rate: RATE, channels: pcm.numberOfChannels, samples: [] });
     let audioConfig = /** @type {AudioEncoderConfig | null} */ (null), videoConfig = /** @type {VideoEncoderConfig | null} */ (null);
     for (const [kind, codec] of SOUND) {
@@ -98,7 +98,7 @@ function create(deps) {
 
     const canvas = document.createElement('canvas'), ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d', { alpha: false }));
     canvas.width = WIDTH; canvas.height = HEIGHT;
-    const paint = painter(ctx, from, to), video = { width: WIDTH, height: HEIGHT, config: /** @type {any} */ (null), samples: /** @type {any[]} */ ([]) };
+    const paint = painter(ctx, names, from, to), video = { width: WIDTH, height: HEIGHT, config: /** @type {any} */ (null), samples: /** @type {any[]} */ ([]) };
     const camera = new VideoEncoder({ error, output: (chunk, meta) => {
       video.config ||= plain(meta?.decoderConfig?.description);
       video.samples.push({ data: bytes(chunk), time: chunk.timestamp, duration: chunk.duration || 1e6 / FPS, key: chunk.type === 'key' });
@@ -117,10 +117,10 @@ function create(deps) {
     return new Blob(/** @type {any[]} */ (VDRMp4.write({ video, audio })), { type: 'video/mp4' });
   }
 
-  /** Draws the page for a time, only when something on it changed. @param {CanvasRenderingContext2D} ctx @param {number} from @param {number} to */
-  function painter(ctx, from, to) {
+  /** Draws the page for a time, only when something on it changed. @param {CanvasRenderingContext2D} ctx @param {string[]} heard @param {number} from @param {number} to */
+  function painter(ctx, heard, from, to) {
     const units = radar.units.filter((/** @type {any} */ u) => !u.img.parentElement.hidden).map((/** @type {any} */ u) => ({ unit: u, frame: undefined, bitmap: /** @type {ImageBitmap | null} */ (null) }));
-    const { extra } = au.mix, heard = [au.channel, ...extra], state = editor()?.state() || {}, field = radar.clock.value;
+    const state = editor()?.state() || {}, field = radar.clock.value;
     const lines = heard.flatMap(ch => (state[ch] || []).filter((/** @type {any} */ c) => c.text?.trim() && c.end > from - STAY && c.start < to)
       .map((/** @type {any} */ c) => ({ from: c.start, to: Math.max(c.end, c.start), who: c.spk || (heard.length > 1 ? ch : ''), text: c.text.replace(/\s+/g, ' ').trim() }))).sort((a, b) => a.from - b.from);
     const words = lines.some(l => l.who) ? 400 : 160;  // where the words start: after the time and, when there is one, the speaker
@@ -251,19 +251,18 @@ function create(deps) {
   }
 
   async function run() {
-    const a = parseDT($('exportStart').value), b = parseDT($('exportEnd').value), cancel = $('exportCancel');
-    const from = a == null ? NaN : (a - ofs() * 1000 - W0) / 1000, to = b == null ? NaN : (b - ofs() * 1000 - W0) / 1000;
+    const [from, to] = range.seconds(), cancel = $('exportCancel');
     let stopped = false, started = false;
     try {
       if (typeof VideoEncoder === 'undefined' || typeof AudioEncoder === 'undefined') throw uiError('videoUnsupported');
       if (!cancel.hidden) throw uiError('exportBusy');
       if (!(from >= -1 && to <= DUR + 1 && to > from)) throw uiError('videoRange');
       if (to - from > LONGEST) throw uiError('videoLimit', { minutes: LONGEST / 60 });
-      const start = Math.max(0, from), end = Math.min(DUR, to);
+      const start = Math.max(0, from), end = Math.min(DUR, to), names = [...range.channels()];
       au.pause(); started = true; cancel.hidden = false; buttons.forEach(b => { b.disabled = true; });
       cancel.onclick = () => { stopped = true; cancel.disabled = true; text('exportstatus', 'exportCancelling'); };
       text('exportstatus', 'videoProgress', { percent: 0 });
-      const blob = await make(start, end, () => { if (stopped) throw uiError('exportCancelled'); });
+      const blob = await make(names, start, end, () => { if (stopped) throw uiError('exportCancelled'); });
       const stamp = (/** @type {number} */ x) => fmtDT(Math.round((T0 + ofs() + x) * 1000)).slice(0, 19).replace(/[-:]/g, '').replace(' ', '-');
       downloadArchive(NAME + '_' + stamp(start) + '-' + stamp(end).slice(9) + '.mp4', blob);
       text('exportstatus', 'videoReady', { megabytes: (blob.size / 1e6).toFixed(1) });
@@ -275,7 +274,6 @@ function create(deps) {
     }
   }
   buttons[0].onclick = run;
-  for (const b of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('[data-playhead]'))) b.onclick = () => { $(b.dataset.playhead || '').value = fmtDT(Math.round(tNow() * 1000)); };
 }
 return { create };
 })();

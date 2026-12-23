@@ -1278,10 +1278,10 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   S.addAis = () => { vessels.importNames(); refreshCandidates(); otherChanged(true); recalc(); mapView.ownHistory(); };
 
   // ---- 音訊 ----
-  const sel = $('ch'); sel.innerHTML = ''; $('exportChannel').innerHTML = '';
+  const sel = $('ch'); sel.innerHTML = '';
   const optionText = (o) => { o.textContent = chLabel(o.value, CHS[o.value]?.rate); o.title = chLabel(o.value, CHS[o.value]?.rate, true); };
   const selTitle = () => { sel.title = sel.selectedOptions[0]?.title || ''; };
-  for (const k of Object.keys(CHS)) { const o = document.createElement('option'); o.value = k; optionText(o); sel.appendChild(o); $('exportChannel').appendChild(o.cloneNode(true)); }
+  for (const k of Object.keys(CHS)) { const o = document.createElement('option'); o.value = k; optionText(o); sel.appendChild(o); }
   selTitle();
   // The enhancement is worked out in the background, so that typing never waits for it.
   const mix = async (parts, options) => {
@@ -1324,7 +1324,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     return promise;
   }
   window.addEventListener('pagehide', () => { waveformRequest?.controller.abort(); });
-  function setCh() { $('exportChannel').value = sel.value; au.setChannel(sel.value).catch(e => { html('playstatus', () => esc(tr('switchFailed', { message: errorText(e) }))); }); }
+  function setCh() { au.setChannel(sel.value).catch(e => { html('playstatus', () => esc(tr('switchFailed', { message: errorText(e) }))); }); }
   sel.addEventListener('change', setCh); sel.addEventListener('change', selTitle);
   const elapsed = s => { s = Math.max(0, s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), sec = Math.floor(s % 60); return (h ? pad(h) + ':' : '') + pad(m) + ':' + pad(sec); };
   function playerControls() { rawText('playbtn', (au.paused ? '▶ ' : '⏸ ') + VDRI18n.t(au.paused ? 'action.play' : 'action.pause')); $('radarPlay').textContent = au.paused ? '▶' : '⏸'; $('seek').value = au.currentTime; $('playelapsed').textContent = $('seek').title = elapsed(au.currentTime) + ' / ' + elapsed(DUR); }
@@ -1642,13 +1642,16 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     if (/\.(?:exportReady|videoReady)$/.test(exported.dataset.i18n || '')) exportedTimer = setTimeout(() => rawText('exportstatus', ''), 12000);
   }).observe(exported, { childList: true, characterData: true, subtree: true });
 
+  // ---- 匯出片段的起訖與聲道（export_range.js）----
+  const exportRange = VDRExportRange.create({ ...view, au, sel, parseDT });
+
   // ---- 匯出聲道 WAV ＋ 來源清單（export_wav.js）----
-  const { downloadArchive, bundleEntries, exportWav, exportClip } = VDRExportWav.create({ ...view, au, decodeChannel, parseDT,
+  const { downloadArchive, bundleEntries, exportWav, exportClip } = VDRExportWav.create({ ...view, au, decodeChannel, range: exportRange,
     radarClock, radarUnits: radar.units, osel, usedSource, versionInfo,
     exportHistory: () => exportHistory, setExportHistory: list => { exportHistory = list; } });
 
   // ---- 匯出影片（export_video.js）----
-  VDRExportVideo.create({ ...view, au, store, radar, nav, ownReports, osel, targetRows: targets.rows, shipItems: ship.items, parseDT, downloadArchive });
+  VDRExportVideo.create({ ...view, au, store, radar, nav, ownReports, osel, targetRows: targets.rows, shipItems: ship.items, range: exportRange, downloadArchive });
 
   // ---- 逐字稿 ----
   // VHF is the editor's legacy map name; activity candidates now cover every
@@ -1681,7 +1684,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   activeEditor = editor = Editor.init({ au, sel, channels: Object.keys(CHS), T0, LT: TZ, ENV, ENVR: DSP.ENV_RATE, VHF, KEY, NAME, orderedIntervals: true,
     channelShort: ch => chLabel(ch, 0, false, true),
     investigationEventsCsv, unresolvedNotes: () => noteWindow().unresolved,
-    recordingId: S.identity, bundleEntries, downloadArchive, exportClip, wav: (ch) => CHS[ch], extra, defaultExtra, exportWav, exports: () => exportHistory, forgetLocal: async () => { await VDRLocal.forgetRecording(S.identity); await renderRecent(); }, ofs: () => OFS, legacy, dur: DUR, gaps: (ch) => (CHS[ch] ? CHS[ch].qa.gaps : []), pending: ch => CHS[ch]?.qa.pending_records || 0, envKnown: ch => CHS[ch]?.envKnown, coverage: coverageInfo,
+    recordingId: S.identity, bundleEntries, downloadArchive, exportClip, exportRange, wav: (ch) => CHS[ch], extra, defaultExtra, exportWav, exports: () => exportHistory, forgetLocal: async () => { await VDRLocal.forgetRecording(S.identity); await renderRecent(); }, ofs: () => OFS, legacy, dur: DUR, gaps: (ch) => (CHS[ch] ? CHS[ch].qa.gaps : []), pending: ch => CHS[ch]?.qa.pending_records || 0, envKnown: ch => CHS[ch]?.envKnown, coverage: coverageInfo,
     requestWaveforms, analyse, channelLabels: ch => chLabel(ch),
     shipState, channelDetails: ch => [chPlaces(ch), CHS[ch]?.rate ? tr('channel.rateOnly', { rate: CHS[ch].rate / 1000 }) : ''].filter(Boolean).join(tr('channel.listSep')), onChange: () => { drawSeekmap(); queueSeq(); plot.transcriptChanged(); } });
   const layout = VDRLayout.init($, () => { radar.arrange(); radarTick(tNow()); }, () => editor.refreshMedia());
@@ -1704,8 +1707,8 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   renderDataStatus(); tick(); drawSeekmap(); queueSeq();
   const refreshMainLanguage = () => {
     sessionTitle(); candidateLabels(); mapLabels(true); tileSt(); offsetLabels();
-    for (const option of [...sel.options, ...$('exportChannel').options]) optionText(option);
-    selTitle();
+    for (const option of sel.options) optionText(option);
+    selTitle(); exportRange.refreshLanguage();
     playerControls(); renderSetSummary(); renderDataStatus();
     const now = tNow(); navigationLabels(now, hAt(now)); digitalTick(now); conningTick(now); moves.tick(now); events.refreshLanguage(now); rawTick(now); ship.refreshLanguage(now);
     radar.refreshLanguage(); plot.refreshLanguage();

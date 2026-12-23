@@ -1,0 +1,41 @@
+"""Several channels exported at once; the cases are in export_cases.cjs."""
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+NODE = shutil.which("node")
+CASES = Path(__file__).with_name("export_cases.cjs")
+pytestmark = pytest.mark.skipif(not NODE, reason="node is not installed")
+
+
+def case(name):
+    out = subprocess.run([NODE, str(CASES), name], check=True, capture_output=True, text=True, encoding="utf-8")
+    return json.loads(out.stdout)
+
+
+def test_each_channel_has_its_own_files_in_one_delivery():
+    r = case("several")
+    base = "SYNTHETIC_{}_20300101000000-20300101000003"
+    assert r["files"] == [[base.format(ch) + end, value] for ch, size in (("A1", 48044), ("A2", 96044))
+                          for end, value in ((".wav", size), ("fileAlignment", ch), ("fileManifest", ch))]
+    assert r["times"] == 1 and r["error"] is None and r["history"] == ["before", "A1", "A2"]
+    assert r["stores"] == {"made": 2, "closed": 2} and r["free"]
+    assert case("one")["files"] == r["files"][3:]
+
+
+def test_a_channel_without_recording_stops_the_export_and_is_named():
+    r = case("silent")
+    assert r["error"] == ["exportNoAudio", "A3"] and r["times"] == 0 and r["history"] == ["before"]
+    assert r["stores"] == {"made": 2, "closed": 2} and r["free"]
+    # With one channel the message is as before.
+    assert case("silentAlone")["error"] == ["exportNoAudio", ""]
+
+
+def test_more_than_a_zip_can_hold_is_refused_before_decoding():
+    r = case("large")
+    assert r["error"] == ["exportZipLimit", ""] and r["stores"]["made"] == 0 and r["said"] == []

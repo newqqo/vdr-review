@@ -17,7 +17,7 @@ import traceback
 
 from verify_longform import (BROWSERS, ROOT, START, TAIPEI, diagnostic, emit,
                              enable_virtual_project_file, minute_path,
-                             reveal_control, set_editmode, save_project, seek, wait_until)
+                             reveal_control, set_editmode, save_project, seek, wait_until, ticked_channels)
 from verify_multitrack import label_click, load, synthetic_record, wait_waves, wave_click
 
 
@@ -319,7 +319,7 @@ def run_transcript_layout(browser, html: Path, fixture: Path, out: Path) -> dict
         page.wait_for_function("__vdrReview.player.paused")
         page.locator("#ch").select_option("C1")
         page.wait_for_function("__vdrReview.player.channel==='C1'&&!__vdrReview.player.seeking")
-        assert page.locator("#exportChannel").input_value() == "C1"
+        assert ticked_channels(page) == ["C1"]
         seek(page, 45)
         result["sticky_player_controls_operable"] = True
         page.screenshot(path=str(out / "layout-sticky-player.png"))

@@ -68,7 +68,7 @@ function replay(processing){
 (async()=>{
  try{
   let entries;
-  await audioEntries('A1',sourceStart,sourceStart+duration*1000,ENHANCED,async(items,check)=>{await check();entries=items;});
+  await audioEntries(['A1'],sourceStart,sourceStart+duration*1000,ENHANCED,async(items,check)=>{await check();entries=items;});
   const actual=Buffer.from(await entries[0].data.arrayBuffer());
   const alignment=JSON.parse(entries[1].data),receipt=JSON.parse(entries[2].data);
   const oldParts=[Buffer.from(DSP.wavHeader(total,rate))];

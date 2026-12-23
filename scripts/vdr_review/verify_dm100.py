@@ -30,7 +30,7 @@ import zipfile
 import dm100_fixture as DX
 import hldb_fixture as HX
 from verify_furuno import RADAR_JS, emit, finish_load, radar_ready, seek, wait_until
-from verify_longform import BROWSERS, ROOT, assert_bounded, assert_map_only_network, diagnostic, open_page, reveal_control
+from verify_longform import BROWSERS, ROOT, assert_bounded, assert_map_only_network, diagnostic, open_page, reveal_control, tick_channels
 
 COMPARE_JS = """async ({plan}) => {
   const d = window.__vdrReview, out = {};
@@ -133,7 +133,7 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         page.locator("#uiLanguage").select_option("zh-TW")
         reveal_control(page, "#exportWhole")
         with page.expect_download(timeout=120000) as download:
-            page.locator("#exportChannel").select_option("A2")
+            tick_channels(page, "A2")
             page.locator("#exportWhole").click()
         saved = out / "synthetic-dm100-A2.zip"
         download.value.save_as(saved)
@@ -241,7 +241,7 @@ def synthetic_speex(browser, html: Path, out: Path) -> dict:
         page.locator("#uiLanguage").select_option("zh-TW")
         reveal_control(page, "#exportWhole")
         with page.expect_download(timeout=120000) as download:
-            page.locator("#exportChannel").select_option("A2")
+            tick_channels(page, "A2")
             page.locator("#exportWhole").click()
         saved = out / "synthetic-dm100-speex-A2.zip"
         download.value.save_as(saved)

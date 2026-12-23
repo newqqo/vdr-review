@@ -1557,7 +1557,7 @@ function prepareCsv(bundle=false){
 }
 const projectName=()=>ctx.NAME+tr('projectSuffix');
 const report=typeof module!=='undefined'&&module.exports?require('./report.js'):root.VDRReport;
-const reviewSheet=data=>report.summarize(data,{channels:CH,selected:sel.value,name:ctx.NAME,
+const reviewSheet=(data,channels=CH)=>report.summarize(data,{channels,selected:sel.value,name:ctx.NAME,
  duration:ctx.dur,unresolved:ctx.unresolvedNotes?.()||[]});
 const dialog=$('handoffDialog');
 function previewHandoff(){
@@ -1576,13 +1576,20 @@ $('exReport').onclick=()=>{
  const sheet=reviewSheet(projectPayload());
  dl(ctx.NAME+'_'+sheet.text('sheet'),report.printable(sheet),'text/html;charset=utf-8');
 };
-$('exCopy').onclick=async()=>{
- finishCompose();flushTyping();
- const table=report.table(reviewSheet(projectPayload())),count=table.count;
+async function copyLines(sheet){
+ const table=report.table(sheet),count=table.count;
  if(!count){flash(()=>tr('copyNone'));return;}
- try{await VDRViewUtil.toClipboard(table,$('exCopy').ownerDocument);flash(()=>tr('copied',{count}));}
- catch(e){flash(()=>tr('copyFailed',{message:errorText(e)}));}
-};
+ await VDRViewUtil.toClipboard(table,$('exCopy').ownerDocument);flash(()=>tr('copied',{count}));
+}
+const copying=job=>async()=>{finishCompose();flushTyping();try{await copyLines(job());}catch(e){flash(()=>tr('copyFailed',{message:errorText(e)}));}};
+$('exCopy').onclick=copying(()=>reviewSheet(projectPayload()));
+// "Export clip": the lines of the channels ticked there that are spoken in its range, whole.
+$('exportCopy').onclick=copying(()=>{
+ const sheet=reviewSheet(projectPayload(),ctx.exportRange.channels()),[from,to]=ctx.exportRange.seconds();
+ if(!(to>from))throw editorError('copyRange');
+ sheet.rows=sheet.rows.filter(({c})=>c.end>from&&c.start<to);
+ return sheet;
+});
 $('exSrt').onclick=()=>{finishCompose();flushTyping();dl(ctx.NAME+'_'+sel.value+tr('srtSuffix'),srtText(),'text/plain');};
 $('exCsv').onclick=()=>{
  finishCompose();flushTyping();

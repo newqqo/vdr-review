@@ -27,7 +27,7 @@ from urllib.parse import quote, unquote
 
 import furuno_fixture as FX
 from verify_longform import (BROWSERS, ROOT, assert_bounded, assert_map_only_network, diagnostic,
-                             enable_virtual_project_file, open_page, reveal_control, save_project)
+                             enable_virtual_project_file, open_page, reveal_control, save_project, tick_channels)
 
 MEMORY_HOST = "https://furuno-extract.invalid/"
 READ_JS = """async ({ch, start, end}) => {
@@ -527,7 +527,7 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         result["project_saved"] = True
         reveal_control(page, "#exportWhole")
         with page.expect_download(timeout=120000) as download:
-            page.locator("#exportChannel").select_option("M1")
+            tick_channels(page, "M1")
             page.locator("#exportWhole").click()
         saved = out / "synthetic-furuno-M1.zip"
         download.value.save_as(saved)
@@ -636,7 +636,7 @@ def synthetic_split(browser, html: Path, out: Path) -> dict:
         assert "序列埠 1" in streams and "Synthetic GPS" in streams and "序列埠 65" not in streams, streams[:800]
         reveal_control(page, "#exportWhole")
         with page.expect_download(timeout=120000) as download:
-            page.locator("#exportChannel").select_option("M1")
+            tick_channels(page, "M1")
             page.locator("#exportWhole").click()
         saved = out / "synthetic-furuno-split-M1.zip"
         download.value.save_as(saved)
