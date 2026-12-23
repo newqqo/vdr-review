@@ -16,7 +16,7 @@
 
 - **[聽](scripts/vdr_review/GUIDE.md#播放與時間軸)**：隨時切到同一時刻的另一個聲道，也可以幾個聲道一起聽，各自放左耳或右耳。可略過靜音，或每說完一段就停；聽不清楚的那段，按一下就一直重播。「加強音」壓低主機聲與風聲，並放大小聲的話。
 - **看本船與周圍的船**：[地圖](scripts/vdr_review/GUIDE.md#地圖與-ais)上的本船與 AIS 目標、[雷達／ECDIS 畫面](scripts/vdr_review/GUIDE.md#雷達ecdis-畫面)跟著播放位置走，同時列出艏向、航速、舵角、俥鐘、轉速、風、水深與作動中警報。[AIS 目標表](scripts/vdr_review/GUIDE.md#ais-目標)列出距離、方位、CPA、TCPA，以及每艘船最接近的時刻。
-- **找關鍵時刻**：[逐字稿、俥鐘變化、警報與開關](scripts/vdr_review/GUIDE.md#事件)依時間排在同一份清單，也可改成每種警報一列，看響過幾次、持續多久、多久才確認；各廠共用的警報代碼附上意義；[曲線](scripts/vdr_review/GUIDE.md#航行曲線)涵蓋整段錄音；可[搜尋](scripts/vdr_review/GUIDE.md#操船)倒俥、大舵角與航速驟降。
+- **找關鍵時刻**：[逐字稿、俥鐘變化、警報與開關](scripts/vdr_review/GUIDE.md#事件)依時間排在同一份清單，也可改成每種警報一列，看響過幾次、持續多久、多久才確認；各廠共用的警報代碼與 JRC 錄音機自己的事件紀錄附上意義；[曲線](scripts/vdr_review/GUIDE.md#航行曲線)涵蓋整段錄音；可[搜尋](scripts/vdr_review/GUIDE.md#操船)倒俥、大舵角與航速驟降。
 - **[寫逐字稿](scripts/vdr_review/GUIDE.md#逐字稿)**：每句的起訖取自剛聽到的聲音。可標記講者、覆誦、疊話與聽不清楚。也可以匯出 WAV 給支援 SRT 的轉錄工具，再把 SRT 匯入。
 - **[校時](scripts/vdr_review/GUIDE.md#校時)**：用 AIS 岸台廣播的時間（船外來源）和 GPS 句子核對 VDR 時鐘，列出時鐘跳動與 GPS 週數翻轉。校正量由你填，工具不會自己改時間。
 - **[交接](scripts/vdr_review/GUIDE.md#交接與匯出)**：案件存成一個 JSON 主檔，同事可以合併進自己的案件；成果包含聲音、逐字稿、事件與 SHA-256 清單；逐字稿可複製成表格貼到 Word 或 Excel；船況與原始 NMEA 句子可存成 CSV，雷達／ECDIS 畫面可存成 PNG；也可把一段時間（最長 10 分鐘）做成 MP4 影片。
