@@ -432,7 +432,7 @@ function create(deps) {
     const o = otherShown, size = map.getSize();
     const spot = o && size.x && size.y ? map.latLngToContainerPoint(o.ll) : null, pt = o?.own ? spot : null;
     if (spot) sideOfName(spot, o.own ? map.latLngToContainerPoint(o.own) : null, size);
-    if (!pt || (pt.x >= 0 && pt.x <= size.x && pt.y >= 0 && pt.y <= size.y)) { if (!btn.hidden) btn.hidden = true; hintKey = ''; return; }
+    if (!pt || (pt.x >= 0 && pt.x <= size.x && pt.y >= 0 && pt.y <= size.y)) { if (!btn.hidden) { btn.hidden = true; btn.title = ''; btn.removeAttribute('aria-label'); } hintKey = ''; return; }
     const name = names[osel.value] || osel.value, metres = map.distance(o.own, o.ll);
     const distance = fmtDistance(metres) + ' · ' + (metres / 1852).toFixed(metres < 18520 ? 1 : 0) + ' NM';
     // Pointing from the map centre to the vessel; the hint sits on the edge it lies beyond, clear of the map controls.

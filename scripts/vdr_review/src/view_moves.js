@@ -346,7 +346,7 @@
       const choice = found.find(c => c.key === chosen), mine = chosen === 'own', [which, number] = mine ? condition(lane()) : ['', 0];
       const hits = !mine ? choice?.hits || [] : limit.value === '' ? [] : meeting(lane(), which, number, reviewStart(), reviewEnd());
       return hits.map(h => [h.t, h.to, h.fell ? tr('moves.fell', { from: h.fell[0].toFixed(1), to: h.text(h.fell[1]), time: lasting(h.to - h.t) }) : [
-        h.who.map(w => w()).join('＋'),
+        h.who.map(w => w()).join(tr('sep.and')),
         h.already ? tr('moves.already') : '',
         chosen === 'astern' ? step(h.peak) : choice?.group === 'telegraph' || chosen === 'demandStop' ? '' : tr(which === 'under' ? 'moves.least' : 'moves.most', { value: h.text(h.peak) }),
         choice?.group !== 'telegraph' || h.already ? '' : h.order != null && h.answer != null

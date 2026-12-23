@@ -40,7 +40,7 @@ function create(deps) {
     const full = f.placeholder || f.noTime ? tr('radar.receivedTime', { time: clock(f.recv), seconds: age })
       : tr('radar.frameTime', { time: clock(f.time), received: clock(f.recv), seconds: age });
     const short = tr('radar.shortAge', { time: clock(f.placeholder || f.noTime ? f.recv : f.time).slice(11), seconds: age });
-    const charts = f.charts?.length ? tr('screen.charts', { list: f.charts.map((c) => tr('screen.chart', { id: c.id, edition: c.edition || '—', update: c.update || '—' })).join('、') }) : '';
+    const charts = f.charts?.length ? tr('screen.charts', { list: f.charts.map((c) => tr('screen.chart', { id: c.id, edition: c.edition || '—', update: c.update || '—' })).join(tr('sep.list')) }) : '';
     return '<span class="rs-full">' + esc(full) + '</span><span class="rs-short" title="' + esc(full) + '">' + esc(short) + '</span>'
       // ECDIS 畫面附帶的使用中海圖（錄音內記錄，不是本工具判斷）。
       + (charts ? '<span class="rs-full"><br>' + esc(charts) + '</span><span class="rs-short charts" title="' + esc(charts) + '"> · ' + esc(tr('screen.chartCount', { count: f.charts.length })) + '</span>' : '')

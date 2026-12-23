@@ -131,17 +131,17 @@ function create(deps) {
   cv.addEventListener('click', (e) => { const b = cv.getBoundingClientRect(); const x = (e.clientX - b.left) / b.width * cv.width; au.currentTime = Math.max(0, Math.min(DUR, (x - Lp) / (Rp - Lp) * DUR)); tick(); });
   // Hover: a thin line and the values at that second, the same ones the ship state would show there (#77).
   const hover = $('cvHover'), read = $('cvRead');
-  const hideHover = () => { hover.hidden = read.hidden = true; };
+  const hideHover = () => { hover.hidden = read.hidden = true; read.textContent = ''; };
   cv.addEventListener('mousemove', (e) => {
     const b = cv.getBoundingClientRect(), x = (e.clientX - b.left) / b.width * cv.width;
     if (x < Lp || x > Rp) { hideHover(); return; }
     const t = T0 + ofs() + (x - Lp) / (Rp - Lp) * DUR;
     const v = (k) => { const r = navNear(t, k); return r ? r[0].toFixed(1) : '—'; };
     const s = hAt(t), d = s && s[4] != null ? (s[4] <= 0.05 ? tr('hullOverlap') : tr('hullApprox', { distance: s[4].toFixed(0) })) : null;
-    const near = DUR / (Rp - Lp) * 1000;
+    const near = DUR / (Rp - Lp) * 1000, gap = VDRI18n.getLocale() === 'en' ? '  ' : '　';
     read.textContent = [tr(d ? 'plot.readoutDistance' : 'plot.readout', { time: fmtClock(t), sog: v('sog'), stw: v('stw'), hdg: v('hdg'), distance: d }),
-      ...VDRTrend.readout(lanes, t * 1000, tr),
-      ...cues.filter(c => c.from <= t * 1000 + near && c.to >= t * 1000 - near).slice(0, 3).map(c => c.who + '　' + (c.text.length > 40 ? c.text.slice(0, 40) + '…' : c.text))].join('\n');
+      ...VDRTrend.readout(lanes, t * 1000, tr, gap),
+      ...cues.filter(c => c.from <= t * 1000 + near && c.to >= t * 1000 - near).slice(0, 3).map(c => c.who + gap + (c.text.length > 40 ? c.text.slice(0, 40) + '…' : c.text))].join('\n');
     const left = cv.offsetLeft + (e.clientX - b.left);
     hover.style.left = left + 'px'; hover.style.top = cv.offsetTop + 'px'; hover.style.height = b.height + 'px';
     hover.hidden = read.hidden = false;

@@ -18,7 +18,7 @@ const VDRSecond = (() => {
   function dress() {
     if (!other) return;
     const doc = other.document;
-    doc.title = VDRI18n.t('layout.second') + '｜' + document.title;
+    doc.title = VDRI18n.t('layout.second') + ' | ' + document.title;
     doc.documentElement.lang = document.documentElement.lang;
     doc.body.className = document.body.className;
   }
