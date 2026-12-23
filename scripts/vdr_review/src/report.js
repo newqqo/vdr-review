@@ -150,30 +150,39 @@ const styles = [
 ].join('\n');
 // Stable order for simultaneous speakers. Do not reorder the editor's cue arrays.
 const inOrder = rows => rows.slice().sort((a,b) => a.c.start - b.c.start || a.c.end - b.c.end || a.c.id - b.c.id);
-// The transcript as a table to paste into a document: time, who said what, remarks. HTML for Word and Excel, tabs for anything else.
-function table(s) {
-  const { text: t, locale, start, shift } = s, colon = locale === 'en' ? [' (', ')'] : ['（', '）'];
-  const lines = inOrder(s.rows.filter(({ c }) => c.text?.trim() || H.mark(c))), many = new Set(lines.map(r => r.ch)).size > 1;
-  // Whole seconds as the player shows them, so cut off, not rounded. The date is in the heading unless there are two.
-  const at = c => new Date(Math.floor((start + c.start * 1000 + shift) / 1000) * 1000).toISOString().slice(0, 19).replace('T', ' ');
-  const days = new Set(lines.map(({ c }) => at(c).slice(0, 10))), day = days.size === 1 ? [...days][0] + ' ' : '';
-  const tests = new Map();
-  const rows = lines.map(({ ch, c, gaps }) => {
-    if (!tests.has(gaps)) tests.set(gaps, gapTest(gaps));
-    const notes = [many && ch, H.mark(c) && I.t('review.' + H.mark(c), {}, locale), (c.repOf || c.repetition_review) && I.t('ui.readback', {}, locale), c.ovl && t('overlap'),
-      c.timing_review && t('timing'), tests.get(gaps)(c) && t('gap')].filter(Boolean);
-    const said = (c.text || '').trim();
-    return [day ? at(c).slice(11) : at(c), c.spk ? t('said', { speaker: c.spk, text: said }) : said, notes.join(locale === 'en' ? ', ' : '、')];
-  });
-  const head = [t('when') + colon[0] + day + zoneName(s.zone) + colon[1], t('words'), t('remarks')];
+// Times for the first column of a pasted table. Whole seconds as the player shows them, so cut off, not rounded.
+// The date is in the heading unless there are two.
+function stamps(/** @type {number[]} */ times, /** @type {number} */ zone) {
+  const locale = I.getLocale(), colon = locale === 'en' ? [' (', ')'] : ['（', '）'];
+  const all = times.map(ms => new Date(Math.floor(ms / 1000) * 1000).toISOString().slice(0, 19).replace('T', ' '));
+  const day = all.every(v => v.slice(0, 10) === all[0].slice(0, 10)) && all.length ? all[0].slice(0, 10) + ' ' : '';
+  return { head: I.t('report.when', {}, locale) + colon[0] + day + zoneName(zone) + colon[1], at: day ? all.map(v => v.slice(11)) : all };
+}
+// A table to paste into a document: HTML for Word and Excel, tabs for anything else. The first column stays on one line.
+function grid(/** @type {string[]} */ head, /** @type {string[][]} */ rows) {
   // As text, so that Excel neither turns the times into dates nor takes a line that begins with = for a formula.
-  const cell = (tag, value, more = '') => '<' + tag + ' style="border:1px solid #000;padding:2px 6px;vertical-align:top;text-align:left;mso-number-format:\'\\@\';' + more + '">'
+  const cell = (/** @type {string} */ tag, /** @type {string} */ value, more = '') => '<' + tag + ' style="border:1px solid #000;padding:2px 6px;vertical-align:top;text-align:left;mso-number-format:\'\\@\';' + more + '">'
     + esc(value).replace(/\r?\n/g, '<br style="mso-data-placement:same-cell">') + '</' + tag + '>';
   const html = '<meta charset="utf-8"><table style="border-collapse:collapse"><thead><tr>' + head.map(v => cell('th', v)).join('') + '</tr></thead><tbody>'
     + rows.map(r => '<tr>' + r.map((v, i) => cell('td', v, i ? '' : 'white-space:nowrap')).join('') + '</tr>').join('') + '</tbody></table>';
   // Pasted without the formatting, only a leading apostrophe keeps a cell text; the review CSV does the same.
-  const plain = v => /^\s*[=+@-]/.test(v) ? plain("'" + v) : /["\t\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+  const plain = (/** @type {string} */ v) => /^\s*[=+@-]/.test(v) ? plain("'" + v) : /["\t\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
   return { count: rows.length, html, text: [head, ...rows].map(r => r.map(plain).join('\t')).join('\r\n') + '\r\n' };
+}
+// The transcript as a table to paste: time, who said what, remarks.
+function table(s) {
+  const { text: t, locale, start, shift } = s;
+  const lines = inOrder(s.rows.filter(({ c }) => c.text?.trim() || H.mark(c))), many = new Set(lines.map(r => r.ch)).size > 1;
+  const times = stamps(lines.map(({ c }) => start + c.start * 1000 + shift), s.zone);
+  const tests = new Map();
+  const rows = lines.map(({ ch, c, gaps }, i) => {
+    if (!tests.has(gaps)) tests.set(gaps, gapTest(gaps));
+    const notes = [many && ch, H.mark(c) && I.t('review.' + H.mark(c), {}, locale), (c.repOf || c.repetition_review) && I.t('ui.readback', {}, locale), c.ovl && t('overlap'),
+      c.timing_review && t('timing'), tests.get(gaps)(c) && t('gap')].filter(Boolean);
+    const said = (c.text || '').trim();
+    return [times.at[i], c.spk ? t('said', { speaker: c.spk, text: said }) : said, notes.join(locale === 'en' ? ', ' : '、')];
+  });
+  return grid([times.head, t('words'), t('remarks')], rows);
 }
 function printable(s, audio) {
   const { project, text: t, locale, rows, start, shift, duration, options } = s;
@@ -207,6 +216,6 @@ function printable(s, audio) {
   }).join('');
   return header + '<table class="cues"><thead><tr>' + columns + '</tr></thead><tbody>' + body + '</tbody></table></body></html>';
 }
-const api = { summarize, overview, printable, table, zoneName, gapTest };
+const api = { summarize, overview, printable, table, grid, stamps, zoneName, gapTest };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.VDRReport = api;
 })(typeof self !== 'undefined' ? self : this);

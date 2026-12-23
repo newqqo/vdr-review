@@ -35,6 +35,23 @@
   /** Save a Blob under `name` through a temporary link. @param {string} name @param {Blob} blob */
   const download = (name, blob) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000); };
 
+  /**
+   * Puts a table on the clipboard as HTML and as text. The older command needs no permission and also works from the second window.
+   * @param {{ html: string, text: string }} table @param {any} page the document of the button that was pressed
+   */
+  async function toClipboard({ html, text }, page) {
+    let done = false;
+    const put = (/** @type {ClipboardEvent} */ e) => {
+      e.clipboardData?.setData('text/html', html); e.clipboardData?.setData('text/plain', text);
+      e.preventDefault(); e.stopImmediatePropagation(); done = true;
+    };
+    page.addEventListener('copy', put, true);
+    try { page.execCommand('copy'); } finally { page.removeEventListener('copy', put, true); }
+    if (done) return;
+    const view = page.defaultView, part = (/** @type {string} */ type, /** @type {string} */ value) => new view.Blob([value], { type });
+    await view.navigator.clipboard.write([new view.ClipboardItem({ 'text/html': part('text/html', html), 'text/plain': part('text/plain', text) })]);
+  }
+
   /** A byte count as B, KB or MB (1024-based; KB and MB with one decimal under 10). @param {number} n */
   const sizeText = (n) => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(n < 10240 ? 1 : 0) + ' KB'
     : (n / 1048576).toFixed(n < 10485760 ? 1 : 0) + ' MB';
@@ -90,7 +107,7 @@
     same(el, next);
   }
 
-  const api = { patch, lastAtOrBefore, lastT, PAGE_ROWS, pageControls, pageStart, download, sizeText, signed, helm, steadyHeight };
+  const api = { patch, lastAtOrBefore, lastT, PAGE_ROWS, pageControls, pageStart, download, toClipboard, sizeText, signed, helm, steadyHeight };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.VDRViewUtil = api;
 })(typeof self !== 'undefined' ? self : this);

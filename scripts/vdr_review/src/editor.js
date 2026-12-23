@@ -1576,21 +1576,11 @@ $('exReport').onclick=()=>{
  const sheet=reviewSheet(projectPayload());
  dl(ctx.NAME+'_'+sheet.text('sheet'),report.printable(sheet),'text/html;charset=utf-8');
 };
-// Puts both forms on the clipboard. The older command needs no permission and also works from the second window.
-async function toClipboard({html,text},page){
- let done=false;
- const put=e=>{e.clipboardData.setData('text/html',html);e.clipboardData.setData('text/plain',text);e.preventDefault();e.stopImmediatePropagation();done=true;};
- page.addEventListener('copy',put,true);
- try{page.execCommand('copy');}finally{page.removeEventListener('copy',put,true);}
- if(done)return;
- const view=page.defaultView,part=(type,value)=>new view.Blob([value],{type});
- await view.navigator.clipboard.write([new view.ClipboardItem({'text/html':part('text/html',html),'text/plain':part('text/plain',text)})]);
-}
 $('exCopy').onclick=async()=>{
  finishCompose();flushTyping();
  const table=report.table(reviewSheet(projectPayload())),count=table.count;
  if(!count){flash(()=>tr('copyNone'));return;}
- try{await toClipboard(table,$('exCopy').ownerDocument);flash(()=>tr('copied',{count}));}
+ try{await VDRViewUtil.toClipboard(table,$('exCopy').ownerDocument);flash(()=>tr('copied',{count}));}
  catch(e){flash(()=>tr('copyFailed',{message:errorText(e)}));}
 };
 $('exSrt').onclick=()=>{finishCompose();flushTyping();dl(ctx.NAME+'_'+sel.value+tr('srtSuffix'),srtText(),'text/plain');};

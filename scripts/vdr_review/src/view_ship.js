@@ -96,9 +96,14 @@ function create(deps) {
       return values;
     }
   };
+  // For the table copied from the event list: heading, course, speed, rudder and telegraph (the rpm where there is no telegraph).
+  const engine = shipConning.some(row => row.key.startsWith('telegraph')) ? /^telegraph/ : /^rpm/;
+  /** @param {number} ms corrected UTC ms @returns {{ label: string, value: string }[]} the same items for every moment */
+  const briefAt = ms => shipItems(ms / 1000).filter(([key]) => /^(hdg|cog|sog|rudder)$/.test(key) || engine.test(key))
+    .map(([key, label, value, , shown]) => ({ label, value: key.startsWith('telegraph') ? shown || value : value }));
   // After a language change.
   const refreshLanguage = (t) => { shipLast = ''; height.reset(); shipTick(t); height.grow(); };
-  return { tick: shipTick, refreshLanguage, shipState, items: shipItems };
+  return { tick: shipTick, refreshLanguage, shipState, items: shipItems, briefAt };
 }
 return { create };
 })();

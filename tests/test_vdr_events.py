@@ -98,6 +98,19 @@ def test_every_word_must_be_in_the_row_as_shown():
     assert r["hidden"] == {"rows": [0, 1], "counts": {"conn": 2, "cue": 1}}
 
 
+def test_the_list_as_a_table_has_the_ship_state_of_each_row():
+    r = case("table")
+    rows = lambda text: [line.split("\t") for line in text.removesuffix("\r\n").split("\r\n")]
+    # Whole seconds, cut off; the date is in the heading. Nothing is known of the speed in any row: no column for it.
+    assert rows(r["day"])[0] == ["Time (2031-05-06 UTC+08:00)", "event.col.item", "event.col.content", "HDG", "Rudder angle"]
+    assert [[c.replace('""', '"').strip('"') for c in row] for row in rows(r["day"])[1:]] == [
+        ["15:08:09", "M1 Pilot", 'Hard to portseq.markChange {"change":"unclear"}', "—", "stbd 5.0°"],
+        ["15:08:12", "Telegraph", 'Orderseq.markChange {"change":"Half ahead → Full astern"}', "—", "stbd 5.0°"],
+        ["15:08:18", "Steering", "Manual", "12.3°", "stbd 5.0°"],
+        ["15:08:21", "Note", "'=1+1", "12.3°", "stbd 5.0°"]]
+    assert [row[0] for row in rows(r["days"])] == ["Time (UTC+08:00)", "2031-05-06 15:08:09", "2031-05-07 15:08:09"]
+
+
 def test_marks_stay_escaped():
     assert case("marks") == ["a &lt;b>", "<mark>Full</mark> astern", "OFF COURSE (<mark>a+b</mark>)", "&lt;<mark>full</mark>>", "none"]
 

@@ -7,12 +7,12 @@ const VDREventsView = (() => {
 /**
  * Builds the event panel for the review window; refreshWindow() after a clock correction, renderSeq() after edits.
  * @param {VDRViewContext & { au: any, coded: (group: string, code: string) => string, pumpText: (state: any) => string, digital: { rows: () => any[], text: () => any, origin?: (row: any) => string, source?: (row: any) => string },
- *   timeLink: (ms: number, label: string) => string, clockMs: (ms: number) => string, noteMarkers: () => any[] }} deps
+ *   timeLink: (ms: number, label: string) => string, clockMs: (ms: number) => string, noteMarkers: () => any[], shipAt: (ms: number) => { label: string, value: string }[] }} deps
  */
 function create(deps) {
-  const { $, tr, esc, html, fmtDT, fmtDTAt, sourceLabel, screenLabel, confText, chInputs, S, W0, NAME, tz, ofs, ofsBasis,
-    reviewStart, reviewEnd, tNow, queryMs, seekReport, editor, au, coded, pumpText, digital, timeLink, clockMs, noteMarkers } = deps;
-  const { PAGE_ROWS, pageStart, lastT, download } = VDRViewUtil;
+  const { $, tr, esc, html, text, errorText, fmtDT, fmtDTAt, sourceLabel, screenLabel, confText, chInputs, S, W0, NAME, tz, ofs, ofsBasis,
+    reviewStart, reviewEnd, tNow, queryMs, seekReport, editor, au, coded, pumpText, digital, timeLink, clockMs, noteMarkers, shipAt } = deps;
+  const { PAGE_ROWS, pageStart, lastT, download, toClipboard } = VDRViewUtil;
   const pageControls = (offset, count) => VDRViewUtil.pageControls(offset, count, tr, esc);
   // ---- 警報與事件：俥鐘與操舵模式的變化、各設備的警報（ALR、ALF、ALA、FIR、WAT）、一般事件（EVE）、FURUNO VDR 自身警報 ----
   // 只列載入時段內的變化；點時間跳過去。
@@ -192,10 +192,12 @@ function create(deps) {
     const to = STATE[e.kind] ? STATE[e.kind](e, e) : '—';
     return [item, content || '—', (e.prev ? STATE[e.kind](e.prev, e) : '—') + ' → ', to];
   }
+  /** What changed, without a state before that is not known. @param {any[]} c cells of a row */
+  function changeText(c) { return c.length > 3 && c[3] && c[3] !== '—' ? (c[2] && !c[2].startsWith('—') ? c[2] : '') + c[3] : c.length === 3 ? c[2] : ''; }
   /** One line for a mark on the overview bar, in the words of the Events tab: item, content and change. */
   function markText(e) {
     if (!e) return '';
-    const c = eventCells(e), change = c.length > 3 && c[3] && c[3] !== '—' ? (c[2] && !c[2].startsWith('—') ? c[2] : '') + c[3] : c.length === 3 ? c[2] : '';
+    const c = eventCells(e), change = changeText(c);
     return [c[0], c[1] && c[1] !== '—' ? c[1] : ''].filter(Boolean).join(tr('seq.markSep')) + (change ? tr('seq.markChange', { change }) : '');
   }
   // ---- 事件序列：上面的警報與事件，加上聽寫句子、數位輸入變化與事件筆記，依時間排成一張表 ----
@@ -292,7 +294,7 @@ function create(deps) {
           + '</th></tr></thead><tbody>' + body + '</tbody></table></div>'
         : '<p class="note">' + esc(tr('seq.empty')) + '</p>');
   }
-  function drawSeq() { $('seqCsv').disabled = !byAlarm && !seqShown.length; html('eventList', seqHTML); if (byAlarm) alarms.render(); }
+  function drawSeq() { $('seqCsv').disabled = $('seqCopy').disabled = !byAlarm && !seqShown.length; html('eventList', seqHTML); if (byAlarm) alarms.render(); }
   function renderSeq() {
     clearTimeout(seqTimer);
     seqRows = buildSeq();
@@ -411,6 +413,27 @@ function create(deps) {
     if (typeof csv === 'function') return csv(VDRProject.yieldTask, true).then(file => download(name, /** @type {Blob} */ (file)));
     download(name, new Blob(['\uFEFF' + csv], { type: 'text/csv' }));
   }
+  // ---- 複製表格：目前列出的列，每列附當時的船況（和播放列下方同一份），貼進報告 ----
+  // The rows listed now, each with the ship's state at that time, to paste into a report. A longer list is better as a CSV.
+  const COPY_ROWS = 2000;
+  /** @param {any[]} rows */
+  function sequenceTable(rows) {
+    const times = VDRReport.stamps(rows.map(r => r.t + tz() * 1000), tz() / 3600);
+    const ship = rows.map(r => shipAt(r.t)), known = (ship[0] || []).map((x, i) => i).filter(i => ship.some(s => s[i].value !== '—'));
+    return VDRReport.grid([times.head, tr('event.col.item'), tr('event.col.content'), ...known.map(i => ship[0][i].label)], rows.map((r, k) => {
+      const c = r.cells(), what = c[1] && c[1] !== '—' ? c[1] : '', change = changeText(c);
+      return [times.at[k], c[0], what && change ? what + tr('seq.markChange', { change }) : what || change || '', ...known.map(i => ship[k][i].value)];
+    }));
+  }
+  $('seqCopy').onclick = async () => {
+    clearTimeout(seqTimer); renderSeq();
+    if (!byAlarm && seqShown.length > COPY_ROWS) { text('playstatus', 'seq.copyLong', { count: seqShown.length, max: COPY_ROWS }); return; }
+    try {
+      const table = byAlarm ? alarms.copy() : sequenceTable(seqShown);
+      await toClipboard(table, $('seqCopy').ownerDocument);
+      text('playstatus', 'seq.copied', { count: table.count });
+    } catch (e) { text('playstatus', 'seq.copyFailed', { message: errorText(e) }); }
+  };
   $('eventList').onclick = (e) => {
     const step = e.target.closest('[data-step]');
     if (step) {

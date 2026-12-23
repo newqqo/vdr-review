@@ -72,6 +72,13 @@ function create(deps) {
     return [head, ...listed().map(({ alarm: a, text }) => [...text, a.count, a.acks, a.spans[0].before ? 1 : 0, at(a.first), at(a.last), utc(a.first), utc(a.last), seconds(a.total), seconds(a.waited), a.spans[a.spans.length - 1].open ? 1 : 0])]
       .map(row => row.map(q).join(',')).join('\r\n');
   }
+  /** The table as listed now, to paste into a document: the times with their date, the zone in the headings. */
+  function copy() {
+    const zone = tz(), at = (/** @type {number} */ t) => fmtDTAt(t, zone).slice(0, 19), local = { zone: (zone >= 0 ? '+' : '') + zone / 3600 };
+    const rows = listed().map(({ alarm: a, text }) => [text[1] || text[0], text[1] ? text[0] : '', String(a.count), String(a.acks ?? '—'), (a.spans[0].before ? '≤ ' : '') + at(a.first), at(a.last),
+      lasting(a.total), a.waited == null ? '—' : lasting(a.waited)]);
+    return VDRReport.grid([tr('seq.group.alert'), tr('event.col.item'), tr('alarms.col.count'), tr('alarms.col.acks'), tr('alarms.csv.first', local), tr('alarms.csv.last', local), tr('alarms.col.total'), tr('alarms.col.waited')], rows);
+  }
   /** What every sentence of this alarm has in common, to find them in the list by time: a text may carry a value that changes. @param {Alarm} a */
   function wordsOf(a) {
     const texts = a.seen.map(e => eventCells(e).join(' '));
@@ -84,7 +91,7 @@ function create(deps) {
     else if (find) showEvents(wordsOf(alarms[+find.closest('tr').dataset.key]));
   };
   $('alarmNow').onchange = () => { nowOnly = $('alarmNow').checked; render(); };
-  return { refreshWindow, render, tick, csv, name: () => NAME + tr('alarms.csvSuffix'), any: () => alarms.length > 0,
+  return { refreshWindow, render, tick, csv, copy, name: () => NAME + tr('alarms.csvSuffix'), any: () => alarms.length > 0,
     /** List just the alarms that are active now, or all of them when none is. */
     showActive: () => { nowOnly = activeAt(queryMs(tNow())).length > 0; } };
 }

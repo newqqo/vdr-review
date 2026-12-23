@@ -1501,7 +1501,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     activity: ch => VHF[ch] || [], analyse });
 
   // ---- 警報與事件、事件序列（view_events.js）----
-  const events = VDREventsView.create({ ...view, au, coded: conning.coded, pumpText: conning.pumpText, digital, timeLink: raw.timeLink, clockMs: raw.clockMs, noteMarkers: () => markers });
+  const events = VDREventsView.create({ ...view, au, coded: conning.coded, pumpText: conning.pumpText, digital, timeLink: raw.timeLink, clockMs: raw.clockMs, noteMarkers: () => markers, shipAt: ms => ship.briefAt(ms) });
   const { refreshWindow: refreshEventWindow, renderSeq, queueSeq, tick: eventTick, investigationEventsCsv } = events;
 
   // ---- 當下船況（view_ship.js）----
