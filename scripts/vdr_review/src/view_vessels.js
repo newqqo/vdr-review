@@ -23,7 +23,7 @@ const hullSize = ({ A, B, C, D }) => [A, B, C, D].every(x => x >= 0) && A + B > 
 /** The way a ship points: her heading, or her course over the ground while she is under way. @param {any[]} row */
 const pointing = row => row[5] ?? (row[3] == null || row[3] >= UNDER_WAY ? row[4] ?? null : null);
 // Between two reports up to a minute apart a vessel is taken to move in a straight line; one that hardly moved (30 m, or less than
-// half a knot as when she swings) may be silent longer, as vessels at anchor report every 3 minutes. Over 0.05 NM at more than 100 kn is a wrong position.
+// half a knot as when she swings) and reported no speed may be silent longer, as vessels at anchor report every 3 minutes. Over 0.05 NM at more than 100 kn is a wrong position.
 const JOIN = 60000, STILL_JOIN = 400000, STILL = 30 / 1852, JUMP = 0.05, FASTEST = 100;
 // The hulls are laid out second by second for a vessel that came within a mile.
 const MILE = 1852, HULLS = 1;
@@ -40,7 +40,7 @@ function apart(a, b) { const x = wrap(b[2] - a[2]) * Math.cos((a[1] + b[1]) / 2 
 function link(a, b, miles) {
   const ms = b[0] - a[0];
   if (miles > JUMP && miles > FASTEST * ms / 3600000) return 'jump';
-  return ms <= JOIN || ms <= STILL_JOIN && miles <= Math.max(STILL, UNDER_WAY * ms / 3600000) ? 'line' : 'gap';
+  return ms <= JOIN || ms <= STILL_JOIN && miles <= Math.max(STILL, UNDER_WAY * ms / 3600000) && !(a[3] >= UNDER_WAY || b[3] >= UNDER_WAY) ? 'line' : 'gap';
 }
 /** Whether a vessel's place is known all the way between two reports. @param {any[]} a @param {any[]} b */
 const joins = (a, b) => link(a, b, apart(a, b)) === 'line';
@@ -52,12 +52,46 @@ function placeAt(track, ms) {
   if (a?.[0] === ms) return [a[1], a[2], a];
   return a && b && joins(a, b) ? DSP.interp([a, b], ms, STILL_JOIN) : null;
 }
-const cleaned = new WeakMap();
+const hours = (/** @type {any[]} */ a, /** @type {any[]} */ b) => (b[0] - a[0]) / 3600000;
+/** Whether the speeds two reports give are enough to go from one to the other. @param {any[]} a @param {any[]} b */
+const agree = (a, b) => a[3] != null && b[3] != null && apart(a, b) <= STILL + 1.5 * Math.max(a[3], b[3]) * hours(a, b);
+/** Whether the reports on both sides rule one out: they agree, and to be there in between takes 25 kn more than three times the speed reported. @param {any[]} a @param {any[]} r @param {any[]} b */
+function stray(a, r, b) {
+  const far = (/** @type {any[]} */ p, /** @type {any[]} */ q) => { const miles = apart(p, q); return miles > JUMP && miles > (3 * Math.max(a[3], r[3], b[3]) + 25) * hours(p, q); };
+  return r[3] != null && far(a, r) && far(r, b) && agree(a, b);
+}
+const cleaned = new WeakMap(), parted = new WeakMap();
 /** The reports that can be one vessel's way, for distances: a single wrong position would make a collision. The map shows all that was received. @param {any[][]} track @returns {any[][]} */
 function plausible(track) {
   let kept = cleaned.get(track);
-  if (!kept) cleaned.set(track, kept = AISCSV.dropOutliers(track));
+  if (!kept) {
+    const chain = AISCSV.dropOutliers(track);
+    kept = [];
+    // Within 60 kn a vessel that reports every 3 minutes could be anywhere within 5 km.
+    for (let i = 0; i < chain.length; i++) if (!i || i === chain.length - 1 || !stray(kept[kept.length - 1], chain[i], chain[i + 1])) kept.push(chain[i]);
+    cleaned.set(track, kept);
+  }
   return kept;
+}
+/**
+ * The ways in the reports of one MMSI. There is a second one when the reports left out of the first make a way of their own, at the speeds
+ * they give, while the first goes on elsewhere: two ships that send the same number.
+ * @param {any[][]} track @returns {any[][][]}
+ */
+function ways(track) {
+  let found = parted.get(track);
+  if (!found) {
+    const main = plausible(track), used = new Set(main), rest = track.length - main.length < 5 ? [] : plausible(track.filter(r => !used.has(r)));
+    const at = new Map(rest.length < 5 ? [] : track.map((r, i) => [r, i])), share = (/** @type {(a: any[], b: any[]) => unknown} */ test) => rest.filter((r, i) => i && test(rest[i - 1], r)).length / (rest.length - 1);
+    const away = (/** @type {any[]} */ _, /** @type {any[]} */ r) => { const p = placeAt(main, r[0]); return p && apart([0, p[0], p[1]], r) > JUMP; };
+    parted.set(track, found = rest.length >= 5 && share(agree) > .8 && share((a, b) => at.get(b) - at.get(a) > 1) > .3 && share(away) > .5 ? [main, rest] : [main]);
+  }
+  return found;
+}
+/** When a vessel was closest, and the way it was on: of two ships with one MMSI the nearer. @param {(track: any[][], size?: Size | null) => Pass | null} find @param {any[][]} track @param {Size | null} [size] */
+function nearestPass(find, track, size = null) {
+  const passes = ways(track).flatMap(way => { const pass = find(way, size); return pass ? [{ ...pass, way }] : []; });
+  return passes.length > 1 && passes[1].range < passes[0].range ? passes[1] : passes[0] || null;
 }
 /** The middle one of some headings, taken from their mean direction: 359° and 1° lie on either side of north. @param {(number | null)[]} all @returns {number | null} */
 function middleHeading(all) {
@@ -74,7 +108,8 @@ function between(a, b, ms) {
  * For the own ship's track: when another vessel was closest between two times, both moved to the same moment. Moments with both of them
  * stopped do not count, or the ship on the next berth would always come first. Null when the two were never known together.
  * With the size of both ships and their headings it is the moment when the hulls were closest: on a large ship the antenna can be 250 m from the bow.
- * Without the headings of a moment when the antennas were closer than then, that is not known, and it is the moment when the antennas were closest.
+ * Where they could have been closer at a moment without the headings, that is not known, and it is the moment when the antennas were closest.
+ * A position alone, of either ship, counts at its own time.
  * @param {number[][]} own [ms, lat, lon] in time order @param {(ms: number) => number | null} speed of the own ship, kn @param {number} from @param {number} to
  * @param {{ size: Size, heading: (ms: number) => number | null } | null} [hull] of the own ship
  * @param {number} [limit] miles; a vessel that stayed farther away than this need not be placed exactly, which saves time in a long list
@@ -83,11 +118,14 @@ function between(a, b, ms) {
 function closest(own, speed, from, to, hull = null, limit = Infinity) {
   const legs = (/** @type {any[][]} */ t) => t.map((p, i) => i ? apart(t[i - 1], p) : 0), joined = (/** @type {any[][]} */ t, /** @type {number[]} */ leg) => t.map((p, i) => i ? link(t[i - 1], p, leg[i]) : 'gap');
   const ownLegs = legs(own), links = joined(own, ownLegs), moving = own.map(p => { const v = speed(p[0]); return v == null || v >= UNDER_WAY; });
+  const alone = links.map((link, j) => link === 'gap' && (links[j + 1] ?? 'gap') === 'gap'), some = alone.includes(true);
   // Miles the own ship has made up to each of its positions.
   let made = 0;
   const way = ownLegs.map(leg => made += leg);
   const after = (/** @type {number} */ ms) => { let lo = 0, hi = own.length; while (lo < hi) { const m = (lo + hi) >> 1; if (own[m][0] <= ms) lo = m + 1; else hi = m; } return lo; };
   const under = (/** @type {any[]} */ r) => r[3] == null || r[3] >= UNDER_WAY, corner = (/** @type {Size} */ s) => Math.hypot(Math.max(s.A, s.B), Math.max(s.C, s.D));
+  /** The own positions that stand alone from one time to another. @param {number} start @param {number} end */
+  const single = (start, end) => { const found = []; if (some) for (let j = after(start - 1); j < own.length && own[j][0] <= end; j++) if (alone[j] && own[j][0] >= start) found.push(j); return found; };
   /** @typedef {{ least: number, i: number, on: boolean, start: number, end: number, first: number }} Leg of the other vessel; `least`: miles it cannot have come closer than */
   /** When the hulls were closest, or null without a heading. @param {any[][]} track @param {Leg[]} near nearest first @param {Size} size @param {Size} mine @returns {Pass | null} */
   function hulls(track, near, size, mine) {
@@ -95,22 +133,23 @@ function closest(own, speed, from, to, hull = null, limit = Infinity) {
     let best = /** @type {Pass | null} */ (null), blind = Infinity;
     for (const { least, i, on, start, end } of near) {
       if (best && least * MILE - reach > /** @type {number} */ (best.hull)) break;
-      const r = track[i], next = track[i + 1];
+      const r = track[i], next = track[i + 1], theirs = under(r) || on && under(next);
+      const at = (/** @type {number} */ ms, /** @type {number[]} */ a) => {
+        const b = on ? between(r, next, ms) : r, range = apart(a, b);
+        if (range * MILE - reach >= (best ? /** @type {number} */ (best.hull) : Infinity)) return;
+        const said = on && next[0] - ms < ms - r[0] ? next : r, heading = hull?.heading(ms) ?? null, other = pointing(said);
+        if (heading == null || other == null) { blind = Math.min(blind, range); return; }
+        const [x, y] = offset(a, b), gap = DSP.polyDist(DSP.hullXY(0, 0, heading, mine), DSP.hullXY(x * MILE, y * MILE, other, size));
+        if (!best || gap < /** @type {number} */ (best.hull) || gap === best.hull && ms < best.t) best = { t: Math.round(ms), range, bearing: turn(Math.atan2(x, y) / rad), row: r, hull: gap };
+      };
       for (let ms = start; ; ms = Math.min(end, ms + 1000)) {
-        const j = Math.min(after(ms), own.length - 1), known = j && links[j] === 'line' && own[j - 1][0] <= ms && ms <= own[j][0] && (moving[j - 1] || moving[j] || under(r) || on && under(next));
-        const a = known ? between(own[j - 1], own[j], ms) : null, b = on ? between(r, next, ms) : r, range = a ? apart(a, b) : Infinity;
-        if (a && range * MILE - reach < (best ? /** @type {number} */ (best.hull) : Infinity)) {
-          const said = on && next[0] - ms < ms - r[0] ? next : r, heading = hull?.heading(ms) ?? null, other = said[5] ?? (said[3] >= UNDER_WAY ? said[4] : null);
-          if (heading == null || other == null) blind = Math.min(blind, range);
-          else {
-            const [x, y] = offset(a, b), gap = DSP.polyDist(DSP.hullXY(0, 0, heading, mine), DSP.hullXY(x * MILE, y * MILE, other, size));
-            if (!best || gap < /** @type {number} */ (best.hull) || gap === best.hull && ms < best.t) best = { t: Math.round(ms), range, bearing: turn(Math.atan2(x, y) / rad), row: r, hull: gap };
-          }
-        }
+        const j = Math.min(after(ms), own.length - 1);
+        if (links[j] === 'line' && own[j - 1][0] <= ms && ms <= own[j][0] && (theirs || moving[j - 1] || moving[j])) at(ms, between(own[j - 1], own[j], ms));
         if (ms >= end) break;
       }
+      for (const j of single(start, end)) if (theirs || moving[j]) at(own[j][0], own[j]);
     }
-    return best && best.range <= blind ? best : null;
+    return best && blind * MILE - reach >= /** @type {number} */ (/** @type {Pass} */ (best).hull) ? best : null;
   }
   return (track, size = null) => {
     let best = /** @type {Pass | null} */ (null);
@@ -134,9 +173,10 @@ function closest(own, speed, from, to, hull = null, limit = Infinity) {
     });
     for (const { least, i, on, start, end, first } of near.sort((a, b) => a.least - b.least)) {
       if (best && least > best.range) break;
-      const r = track[i], next = track[i + 1];
+      const r = track[i], next = track[i + 1], theirs = under(r) || on && under(next);
+      for (const j of single(start, end)) if (theirs || moving[j]) look(own[j], on ? between(r, next, own[j][0]) : r, r);
       for (let j = first; j < own.length; j++) {
-        if (j && links[j] === 'line' && (moving[j - 1] || moving[j] || under(r) || on && under(next))) {
+        if (links[j] === 'line' && (theirs || moving[j - 1] || moving[j])) {
           const u = Math.max(start, own[j - 1][0]), v = Math.min(end, own[j][0]);
           if (u <= v) {
             const at = (/** @type {number} */ ms) => /** @type {[number[], number[]]} */ ([between(own[j - 1], own[j], ms), on ? between(r, next, ms) : r]);
@@ -205,29 +245,33 @@ function create(deps) {
     }
     cands.length = 0;
     // As "closest in the period" of the AIS targets, but a ship on the next berth counts too.
-    const nearest = closest(own, () => null, start, end, null, LISTED / MILE), distance = track => (nearest(plausible(track))?.range ?? Infinity) * MILE;
+    const nearest = closest(plausible(own), () => null, start, end, null, LISTED / MILE);
     for (const m of new Set([...Object.keys(aisSources.vdr), ...Object.keys(aisSources.gatehouse)])) {
       const track = aisTrack(aisSources, m, $('aisSource').value);
       if (!track) continue;
-      const best = distance(track);
-      if (best < LISTED) cands.push([m, best]);
+      const best = (nearestPass(nearest, track)?.range ?? Infinity) * MILE;
+      if (best < LISTED) cands.push([m, best, 'candidate']);
     }
     cands.sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0]));
     cands.length = Math.min(cands.length, 25);
     // A vessel chosen on the map (or saved earlier) stays selectable when it is outside the nearest 25 or over 3 km away.
     const chosen = selected && !cands.some(([m]) => m === selected) ? aisTrack(aisSources, selected, $('aisSource').value) : null;
-    if (chosen) cands.push([selected, distance(chosen)]);
+    if (chosen) {
+      // Unknown, where the two were never known together, is not the same as farther away.
+      const pass = nearestPass(closest(plausible(own), () => null, start, end), chosen), d = pass && pass.range * MILE;
+      cands.push([selected, d, d === null ? 'candidateUnknown' : d < LISTED ? 'candidate' : 'candidateFar']);
+    }
     // So does one without positions here: its AIS file may be added later, or its reports lie outside this period.
-    else if (selected && !cands.some(([m]) => m === selected)) cands.push([selected, null]);
+    else if (selected && !cands.some(([m]) => m === selected)) cands.push([selected, null, 'candidateNone']);
     osel.innerHTML = '<option value=""></option>' + cands.map(([m]) => '<option value="' + esc(m) + '"></option>').join('');
     osel.value = cands.some(([m]) => m === selected) ? selected : '';
     candidateLabels();
   }
   function candidateLabels() {
     osel.options[0].textContent = tr('otherNone');
-    cands.forEach(([m, d], i) => {
+    cands.forEach(([m, d, key], i) => {
       const about = { name: names[m] || tr('unknownVessel'), mmsi: m, distance: Math.round(d) };
-      osel.options[i + 1].textContent = d === null ? tr('candidateNone', about) : tr(d < LISTED ? 'candidate' : 'candidateFar', about) + ' · ' + sourceTag(m);
+      osel.options[i + 1].textContent = tr(key, about) + (key === 'candidateNone' ? '' : ' · ' + sourceTag(m));
     });
   }
   refreshCandidates();
@@ -235,16 +279,17 @@ function create(deps) {
   setDims('o', ownSt);
 
   // ---- 船體模擬（逐秒）----
-  let H = [], otherFixed = null, otherTrack = null, otherSt = null;
+  let H = [], otherFixed = null, otherTrack = null, otherWay = null, otherSt = null;   // otherWay: the reports the distances use
   let modelStart, modelEnd, closestHull = null;
   function otherChanged(keepSettings = false) {
     const m = osel.value;
     otherTrack = m ? aisTrack(aisSources, m, $('aisSource').value) : null;
+    otherWay = otherTrack && (ways(otherTrack).length > 1 && nearestPass(closest(plausible(own), () => null, reviewStart(), reviewEnd()), otherTrack)?.way || plausible(otherTrack));
     otherSt = m ? ais.statics[m] : null;
     if (!keepSettings) setDims('t', otherSt);
     if (otherTrack && otherTrack.length) {
       const med = (a) => { const s = a.filter((v) => v != null).sort((x, y) => x - y); return s.length ? s[Math.floor(s.length / 2)] : null; };
-      const track = plausible(otherTrack), origin = track[0][2], lat = med(track.map((r) => r[1]));
+      const track = otherWay, origin = track[0][2], lat = med(track.map((r) => r[1]));
       const lon = DSP.wrapLon(origin + med(track.map(r => DSP.wrapLon(r[2] - origin))));
       const sd = Math.sqrt(track.reduce((a, r) => a + ((r[1] - lat) * MLAT) ** 2 + (DSP.wrapLon(r[2] - lon) * DSP.lonScale(lat)) ** 2, 0) / track.length);
       const sog = med(track.map((r) => r[3]));
@@ -254,9 +299,9 @@ function create(deps) {
   }
   function dims(p) { const [A, B, C, D] = ['A', 'B', 'C', 'D'].map((k) => +$(p + k).value); return hullSize({ A, B, C, D }); }
   function otherAt(tMs, fixed) {
-    if (!otherTrack) return null;
+    if (!otherWay) return null;
     if (fixed) return otherFixed && otherFixed.hdg != null ? [otherFixed.lat, otherFixed.lon, otherFixed.hdg] : null;
-    const p = placeAt(plausible(otherTrack), tMs);
+    const p = placeAt(otherWay, tMs);
     if (!p) return null;
     const h = pointing(p[2]);
     return h == null ? null : [p[0], p[1], h];
@@ -279,14 +324,15 @@ function create(deps) {
         d = DSP.polyDist(P, Q);
       }
       const row = [s, lat, lon, h, d, o];
-      if (d != null && (!mn || d < mn[4])) mn = row;
+      // With a clock correction of a part of a second the first one lies before the period: it is drawn, and does not count.
+      if (d != null && s >= T0 + ofs() && (!mn || d < mn[4])) mn = row;
       rows.push(row);
     }
     if (previous) {
       for (const r of previous) add(r[0], r[1], r[2], r[3]);
     } else {
       for (let s = start; s <= end; s++) {
-        const p = DSP.interp(own, s * 1000, 10000), h = ownHdgAt(s);
+        const p = placeAt(plausible(own), s * 1000), h = ownHdgAt(s);
         if (p && h != null) add(s, p[0], p[1], h);
       }
     }
@@ -321,7 +367,7 @@ function create(deps) {
     otherTrack: () => otherTrack };
 }
 
-const api = { create, AIS_MODES, aisTrack, hullSize, pointing, closest, plausible, placeAt, middleHeading, MILE, TARGET_FADE_MS, TARGET_HIDE_MS, STATION_FADE_MS, STATION_HIDE_MS, targetAt, windowTrack };
+const api = { create, AIS_MODES, aisTrack, hullSize, pointing, closest, plausible, nearestPass, placeAt, middleHeading, MILE, TARGET_FADE_MS, TARGET_HIDE_MS, STATION_FADE_MS, STATION_HIDE_MS, targetAt, windowTrack };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else root.VDRVesselsView = api;
 })(typeof self !== 'undefined' ? self : this);

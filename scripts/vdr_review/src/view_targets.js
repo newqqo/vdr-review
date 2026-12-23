@@ -113,9 +113,15 @@
       const s = Math.round(Math.abs(min) * 60);
       return s > 359999 ? '—' : (min < 0 && s ? '−' : '') + (s >= 3600 ? Math.floor(s / 3600) + ':' : '') + String(Math.floor(s / 60) % 60).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
     };
+    let sound = /** @type {any[] | null} */ (null);
+    /** The own positions without wrong ones: one of them would make a collision. */
+    function ownSound() {
+      if (!sound) { const places = ownReports.map(r => [r.t, r.lat, r.lon]), kept = new Set(V.plausible(places)); sound = ownReports.filter((_, i) => kept.has(places[i])); }
+      return sound;
+    }
     /** @param {number} t @returns {any[]} */
     function rows(t) {
-      const ms = queryMs(t), point = ownReports[lastT(ownReports, ms)], near = point && ms - point.t <= 10000 && !(point.lost <= ms) ? point : null;
+      const ms = queryMs(t), point = ownSound()[lastT(ownSound(), ms)], near = point && ms - point.t <= 10000 && !(point.lost <= ms) ? point : null;
       const value = (/** @type {string} */ k) => root.VDR.navSampleAt(nav, k, ms)?.value ?? null;
       const own = near && ahead({ lat: near.lat, lon: near.lon, sog: value('sog'), cog: value('cog') }, ms - near.t), out = [];
       for (const mmsi of all) {
@@ -134,9 +140,9 @@
     function periodRows() {
       const key = period(), source = $('aisSource').value, size = dims('o');
       if (passes.key !== key || passes.tracks !== S.csv?.tracks) {
-        const nearest = V.closest(ownReports.map(r => [r.t, r.lat, r.lon]), ms => root.VDR.navSampleAt(nav, 'sog', ms)?.value ?? null, reviewStart(), reviewEnd(), size && { size, heading: ms => ownHdgAt(ms / 1000) });
+        const nearest = V.closest(ownSound().map(r => [r.t, r.lat, r.lon]), ms => root.VDR.navSampleAt(nav, 'sog', ms)?.value ?? null, reviewStart(), reviewEnd(), size && { size, heading: ms => ownHdgAt(ms / 1000) });
         const sized = (/** @type {any} */ s) => s ? V.hullSize(s) : null;
-        passes = { key, tracks: S.csv?.tracks, rows: all.flatMap(mmsi => { const track = V.aisTrack(aisSources, mmsi, source), pass = track && nearest(V.plausible(track), sized(ais.statics[mmsi])); return pass ? [{ mmsi, ...pass }] : []; }) };
+        passes = { key, tracks: S.csv?.tracks, rows: all.flatMap(mmsi => { const track = V.aisTrack(aisSources, mmsi, source), pass = track && V.nearestPass(nearest, track, sized(ais.statics[mmsi])); return pass ? [{ mmsi, ...pass }] : []; }) };
       }
       return passes.rows.map(({ mmsi, t, range, bearing, row, hull }) => {
         const type = shipType(ais.details?.[mmsi]?.type);

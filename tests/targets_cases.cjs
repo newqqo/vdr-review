@@ -18,7 +18,86 @@ function sentences(body, sec, seq = 1) {
 const voyage = (mmsi, { imo = 0, type = 0, destination = '' }) => bits(5, 6) + '00' + bits(mmsi, 30) + '00' + bits(imo, 30) + text('SYN01', 7) + text('SYNTHETIC ONE', 20) + bits(type, 8)
   + bits(50, 9) + bits(30, 9) + bits(8, 6) + bits(7, 6) + bits(1, 4) + bits(0, 20) + bits(85, 8) + text(destination, 20) + '00';
 
+// Metres north and east of one place, for the cases on distances. An own position has no speed, course and heading.
+const spot = (sec, north, east, ...said) => [Math.round(sec * 1000), 24 + north / 111132, 121 + east / D.lonScale(24), ...said];
+const each = (step, to, make, from = 0) => { const out = []; for (let s = from; s <= to; s += step) out.push(make(s)); return out; };
+const LARGE = { A: 130, B: 20, C: 12, D: 12 }, SMALL = { A: 60, B: 20, C: 8, D: 8 };
+/** The vessel part of the page with one vessel received: how many are offered unasked, and what the list and the model say once it is chosen. */
+function page(own, other, { to = 600, heading = () => 0, theirs = SMALL } = {}) {
+  const els = {}; let summary = '';
+  const $ = id => els[id] ||= { value: '', checked: false, options: [], set innerHTML(v) { this.options = [...v.matchAll(/<option/g)].map(() => ({})); } };
+  const tr = (key, p) => key + (p?.distance == null ? '' : ' ' + p.distance) + (p?.time ? ' at ' + p.time : '');
+  $('aisSource').value = 'vdr-first';
+  const v = W.create({ $, tr, esc: x => x, rawText: (_, t) => { summary = t; }, fmtClock: s => String(s).padEnd(8), S: {}, T0: 0, DUR: to, ais: { positions: { 9: other }, statics: { 9: theirs } }, ownM: '1', ownSt: LARGE, own,
+    ownHdgAt: heading, MLAT: 111132, reviewStart: () => 0, reviewEnd: () => to * 1000, ofs: () => 0, afterModel() {} });
+  const offered = $('other').options.length - 1;
+  v.choose('9'); v.otherChanged(); v.recalc();
+  const pass = W.nearestPass(W.closest(W.plausible(own), () => 10, 0, to * 1000, { size: LARGE, heading: ms => heading(ms / 1000) }), W.windowTrack(other, 0, to * 1000) || [], theirs);
+  return { offered, label: $('other').options[1].textContent.split(' · ')[0], model: summary.match(/modelClosest (.*?) *$/)?.[1] ?? null,
+    table: pass && [Math.round(pass.t / 1000), Math.round(pass.range * 1852), pass.hull == null ? null : Math.round(pass.hull)] };
+}
+/** Repeatable numbers between two limits. @param {number} seed */
+function chance(seed) {
+  const next = () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  return (a, b) => a + next() * (b - a);
+}
+
 const cases = {
+  /** Own positions that are wrong, one and two in a row, at the place of the other ship: she passed at 1500 m. */
+  ownWrong() {
+    const own = wrong => each(1, 600, s => spot(s, s * 5 - 1500, wrong.includes(s) ? 1500 : 0)), other = each(10, 600, s => spot(s, 0, 1500, 0, null, 0), 3);
+    return { right: page(own([]), other), one: page(own([200]), other), two: page(own([200, 201]), other), few: page(each(10, 600, s => spot(s, s * 5 - 1500, s === 200 || s === 210 ? 1500 : 0)), other) };
+  },
+  /** What the list says of a vessel that is chosen, and whether it offers her unasked. */
+  labels() {
+    const own = step => each(step, 600, s => spot(s, s * 5 - 1500, 0)), near = each(10, 600, s => spot(s, 0, 200, 0, null, 0)), say = (mine, other) => { const r = page(mine, other); return [r.offered, r.label]; };
+    return { near: say(own(1), near), far: say(own(1), each(10, 600, s => spot(s, 0, 9000, 0, null, 0))), noOwn: say([], near), none: say(own(1), [spot(9000, 0, 200, 0, null, 0)]),
+      // Both heard seldom and never at one time: not known, which is not the same as far away.
+      apart: say(own(90), each(90, 600, s => spot(s, s * 4 - 1200, 200, 8, 0, 0), 45)) };
+  },
+  /** Positions of the own ship more than a minute apart count one by one, for the hulls too. */
+  ownSeldom() {
+    const other = each(10, 600, s => spot(s, 0, 200, 0, null, 0));
+    return { seldom: page(each(90, 600, s => spot(s, s * 5 - 1350, 0)), other), once: page([spot(300, 0, 0)], other), lost: page([spot(300, 0, 0), spot(301, 0, 900)], other).table };
+  },
+  /** One wrong position between two that agree, of a ship heard every 3 minutes and of a small craft heard every 30 seconds; and true movements, of which none may be lost. */
+  strays() {
+    const kept = track => track.length - W.plausible(track).length, moored = far => each(180, 1080, s => spot(s, s === 540 ? far : 0, 0, 0, null, 0));
+    const small = (far, sog = 4) => each(30, 600, s => spot(s, s * 2, s === 300 ? far : 0, sog, 0, null)), u = chance(7); let reports = 0, lost = 0;
+    for (let k = 0; k < 240; k++) {
+      // Goes for a while, stops, turns round or not and goes on: from a ship to a craft of 45 kn, heard as often as her speed asks, with losses.
+      const top = k % 3 ? u(20, 45) : u(6, 20), rise = k % 3 ? u(.5, 2.5) : u(.03, .1), loss = [0, .4, .8][k % 5 % 3], late = k % 2 ? 2 : 0, track = [];
+      let v = 0, goal = 0, change = 0, course = u(0, 360), y = 0, x = 0, next = 0;
+      for (let s = 0; s < 2400; s++) {
+        if (s >= change) { goal = goal && u(0, 1) < .6 ? 0 : u(top / 3, top); change = s + u(20, 400); if (v < 1 && u(0, 1) < .6) course = (course + 180) % 360; }
+        v += Math.max(-rise, Math.min(rise, goal - v)); y += v * .5144 * Math.cos(course * Math.PI / 180); x += v * .5144 * Math.sin(course * Math.PI / 180);
+        const every = k % 2 ? v < 2 ? 180 : 30 : v < .3 ? 180 : v > 23 ? 2 : v > 14 ? 6 : 10;
+        if (s < next + every) continue;
+        next = s;
+        if (u(0, 1) >= loss) track.push(spot(s + u(0, late), y + u(-8, 8), x + u(-8, 8), Math.round(v * 10) / 10, course, null));
+      }
+      track.sort((a, b) => a[0] - b[0]); reports += track.length; lost += require(SRC + '/gatehouse.js').dropOutliers(track).length - W.plausible(track).length;
+    }
+    return { moored: [0, 4000].map(far => kept(moored(far))), small: [0, 900].map(far => kept(small(far))), noSpeed: kept(small(900, null)), reports: reports > 5000, lost,
+      // The wrong one lay beside the own ship.
+      passed: page(each(1, 1080, s => spot(s, s * 5 + 1300, 0)), moored(4000), { to: 1080 }).table };
+  },
+  /** Two ships that send one MMSI: the nearer counts, though it is the one heard less. A run of wrong positions is no second ship, and neither are some of them all over the place. */
+  sameNumber() {
+    const own = each(1, 600, s => spot(s, s * 5 - 1500, 0)), near = each(30, 600, s => spot(s, 0, 150, 0, null, 0), 7), far = each(6, 600, s => spot(s, 9000 - s, 0, 2, 180, 180));
+    const both = [...near, ...far].sort((a, b) => a[0] - b[0]), run = far.map(r => r[0] > 200000 && r[0] < 290000 ? spot(r[0] / 1000, 0, 150, 2, 180, 180) : r), u = chance(3), some = far.map((r, i) => i % 9 === 4 ? spot(r[0] / 1000, u(-900, 900), u(-900, 900), 2, 180, 180) : r);
+    return { near: page(own, near), both: page(own, both), run: page(own, run).offered, some: page(own, some).offered };
+  },
+  /** The own heading is missing while the ships pass, and the bow could have swung towards the other then; and it is missing long before. */
+  blind() {
+    const own = each(1, 600, s => spot(s, s * 2 - 600, 0)), other = each(10, 600, s => spot(s, 0, 300, 0, null, 0)), run = heading => page(own, other, { heading }).table;
+    return { known: run(() => 0), swing: run(s => s > 310 && s < 350 ? 90 : 0), missing: run(s => s > 310 && s < 350 ? null : 0), before: run(s => s < 60 ? null : 0) };
+  },
+  /** Five minutes without a report at one place: she lay there, unless she reported a speed. A course without a speed points the ship in the table as in the model. */
+  silent() {
+    const place = sog => W.placeAt([spot(0, 0, 0, sog, 0, 0), spot(300, 0, 0, sog, 0, 0)], 150000) !== null, own = each(1, 600, s => spot(s, s * 5 - 1500, 0));
+    return { place: [0, 0.4, null, 0.5, 8].map(place), course: page(own, each(10, 600, s => spot(s, 0, 300, null, 90, null))) };
+  },
   approach() {
     const own = { lat: 0, lon: 0, sog: 10, cog: 0 };
     return {

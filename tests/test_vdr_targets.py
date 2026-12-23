@@ -71,6 +71,61 @@ def test_without_a_heading_at_the_closest_moment_the_hull_distance_is_not_known(
     assert r["far"] == r["known"], "a heading missing far away does not matter"
 
 
+def test_wrong_own_positions_make_no_collision():
+    r = case("ownWrong")
+    assert (r["right"]["offered"], r["right"]["label"]) == (1, "candidate 1497") and r["right"]["model"].startswith("148")
+    # List, model and table alike, for one wrong position and for two in a row.
+    for name in ("one", "two"):
+        assert r[name] == r["right"], name
+    assert (r["few"]["label"], r["few"]["model"], r["few"]["table"]) == (r["right"]["label"], r["right"]["model"], r["right"]["table"])
+    # The targets now, and those of the whole period, use the same positions.
+    targets = CASES.parent.parent.joinpath("scripts/vdr_review/src/view_targets.js").read_text(encoding="utf-8")
+    assert "point = ownSound()[lastT(ownSound(), ms)]" in targets and "V.closest(ownSound().map(" in targets and "V.nearestPass(nearest, track, " in targets
+
+
+def test_a_distance_that_is_not_known_is_not_called_far():
+    r = case("labels")
+    assert r["near"] == [1, "candidate 200"] and r["far"] == [0, "candidateFar 8984"]
+    # Not offered unasked, and a dash instead of a distance when she is chosen.
+    for name in ("noOwn", "apart"):
+        assert r[name] == [0, "candidateUnknown 0"], name
+    assert r["none"] == [0, "candidateNone 0"]
+
+
+def test_a_position_of_the_own_ship_alone_counts_at_its_own_time():
+    r = case("ownSeldom")
+    for name in ("seldom", "once"):
+        assert (r[name]["offered"], r[name]["label"]) == (1, "candidate 200") and r[name]["table"][:2] == [270 if name == "seldom" else 300, 200], name
+        assert abs(r[name]["table"][2] - int(r[name]["model"].split()[0])) <= 1, name
+    assert r["lost"] is None, "two that contradict each other are both unknown"
+
+
+def test_a_wrong_position_of_a_ship_seldom_heard_is_left_out_and_no_true_one():
+    r = case("strays")
+    assert r["moored"] == [0, 1] and r["small"] == [0, 1]
+    assert r["noSpeed"] == 0, "without a reported speed nothing says that it is wrong"
+    assert r["reports"] and r["lost"] == 0
+    assert r["passed"][1] == 1300, "not the 0 m of the wrong position"
+
+
+def test_two_ships_with_one_number_are_measured_apart():
+    r = case("sameNumber")
+    assert r["near"]["label"] == "candidate 150" and r["both"] == r["near"]
+    assert (r["run"], r["some"]) == (0, 0)
+
+
+def test_the_hull_distance_is_not_given_where_it_could_have_been_less():
+    r = case("blind")
+    assert r["swing"][2] < r["known"][2] - 50, "the bow towards the other ship"
+    assert r["missing"] == [300, 299, None] and r["before"] == r["known"]
+
+
+def test_a_silent_ship_lay_still_only_when_she_reported_no_speed():
+    r = case("silent")
+    assert r["place"] == [True, True, True, False, False]
+    assert abs(r["course"]["table"][2] - int(r["course"]["model"].split()[0])) <= 1
+
+
 def test_vessels_are_listed_by_their_true_distance():
     r = case("vessels")
     # A ship at anchor reports every three minutes: it is there from the first second to the last, also between its reports.

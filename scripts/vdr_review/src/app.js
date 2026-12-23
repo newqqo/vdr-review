@@ -1241,11 +1241,11 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   document.body.classList.toggle('editing', em.checked);
   em.onchange = () => { document.body.classList.toggle('editing', em.checked); try { localStorage.setItem('vdrreview:editmode', em.checked ? '1' : '0'); } catch (e) { /* ignore */ } };
 
-  // 本船位置：VDR 所錄本船 AIS（VDO，天線位置）；核聽時段前後 10 分鐘內，相隔 10 秒以內的 GPS（GGA/RMC）明顯涵蓋較久時改用 GPS，例如錨泊時每 3 分鐘才一筆 VDO。
-  // The navigation read range is about an hour wider than the window; VDO from that hour alone must not decide.
-  const nearWindow = r => r.t >= W0 - 600000 && r.t <= W1 + 600000;
-  const covered = fixes => { let ms = 0, last = -Infinity; for (const r of fixes) if (nearWindow(r)) { if (r.t - last <= 10000) ms += r.t - last; last = r.t; } return ms; };
-  const ownReports = covered(ais.ownFixes) < 0.9 * covered(nav.fixes) || !ais.ownFixes.some(nearWindow) && nav.fixes.some(nearWindow) ? nav.fixes : ais.ownFixes;
+  // 本船位置：VDR 所錄本船 AIS（VDO，天線位置）；時段內 GPS（GGA/RMC）明顯涵蓋較久時改用 GPS，例如錨泊時每 3 分鐘才一筆 VDO。相隔 1 分鐘以內的船位算連續，單獨一筆算 1 ms。
+  // The navigation read range is about an hour wider than the window; VDO from that hour alone must not decide. Ten minutes around it count only where the window has neither.
+  const covered = (fixes, from, to) => { let ms = 0, last = -Infinity; for (const { t } of fixes) { if (t >= from && t <= to) ms++; if (t - last <= 60000) ms += Math.max(0, Math.min(t, to) - Math.max(last, from)); last = t; } return ms; };
+  const around = covered(ais.ownFixes, W0, W1) || covered(nav.fixes, W0, W1) ? 0 : 600000;
+  const ownReports = covered(ais.ownFixes, W0 - around, W1 + around) < 0.9 * covered(nav.fixes, W0 - around, W1 + around) ? nav.fixes : ais.ownFixes;
   VDR.markLost(ownReports, S.fixChanges);
   const own = ownReports.map(r => [r.t, r.lat, r.lon]);
   // The hull model interpolates positions on both sides of a second, so its heading may come from the nearest
