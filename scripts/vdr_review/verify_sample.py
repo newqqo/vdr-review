@@ -1041,15 +1041,20 @@ def check_alarm_table(page) -> dict:
     # Received from 34.7 s on (in the first minute, so it may have begun earlier), acknowledged at 41.7 s, cleared at 104.7 s.
     assert "SYNTHETIC CPA TCPA ALARM" in cells[0] and cells[1:3] == ["1", "1"] and cells[3].startswith("≤") and cells[3].endswith(":34") and cells[4:] == ["", "0:01:10", "0:00:07"], cells
     marked = {}
-    for second in (20, 60, 110):
+    for second in (20, 110, 60):
         page.evaluate("t => { __vdrReview.player.currentTime = t; }", second)
         page.wait_for_function("t => Math.abs(__vdrReview.player.currentTime - t) < 0.5 && !__vdrReview.player.seeking", arg=second)
         page.wait_for_function("() => document.querySelector('#alarmNowCount').textContent === (document.querySelector('#shipNow .alerts b').textContent.match(/\\d+/) || [''])[0]")
         marked[second] = [page.locator("#alarmNowCount").inner_text(), page.locator("#alarmList tr.on").count()]
     assert marked == {20: ["0", 0], 60: ["1", 1], 110: ["0", 0]}, marked
-    page.locator("#alarmNow").check()
-    assert row.count() == 0
+    # From the ship-state strip: just the alarms that are active now, and the list follows the playback position.
+    page.locator("#eventBy [data-by=time]").click()
+    page.locator("#shipNow .alerts").click()
+    assert page.locator("#alarmNow").is_checked() and page.locator("#alarmList tr.on").count() == 1 == row.count()
+    page.evaluate("__vdrReview.player.currentTime = 110")
+    page.wait_for_function("() => !document.querySelector('#alarmList tbody tr')")
     page.locator("#alarmNow").uncheck()
+    assert row.count() == 1
     with page.expect_download() as download:
         page.locator("#seqCsv").click()
     exported = list(csv.reader(io.StringIO(Path(download.value.path()).read_text(encoding="utf-8-sig"))))
@@ -1121,9 +1126,8 @@ def check_steady(page, t0: int) -> dict:
     assert alerts.bounding_box() == place, (place, alerts.bounding_box())  # only the position changes in this stretch
     page.mouse.up()
     page.wait_for_function("document.getElementById('eventDetails').open")
-    # The count opens the alarms that are active at this moment.
-    assert page.locator("#alarmList").is_visible() and page.locator("#alarmNow").is_checked() and page.locator("#alarmList tr.on").count() == 1
-    page.locator("#alarmNow").uncheck()
+    # No alarm is active at this moment: the count opens the table with all of them.
+    assert page.locator("#alarmList").is_visible() and not page.locator("#alarmNow").is_checked() and page.locator("#alarmList tbody tr").count() == 1
     page.locator("#eventBy [data-by=time]").click()
     kept = page.evaluate("[__kept.filter(e => e.isConnected).length, __kept.length]")
     assert kept[0] == kept[1] > 3, kept
