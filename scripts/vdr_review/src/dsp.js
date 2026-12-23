@@ -167,6 +167,71 @@
       ? powers(pcm, rate, hop, new Float32Array(n)) : scalarPowers(pcm, rate, hop, n);
     return levels(db);
   }
+  /** The tables of a transform of `size` points over a window of `n` samples. @type {Map<string, { window: Float64Array, cos: Float64Array, sin: Float64Array, order: Uint16Array }>} */
+  const transforms = new Map();
+  function transform(size, n) {
+    const key = size + ':' + n;
+    let t = transforms.get(key);
+    if (!t) {
+      t = { window: Float64Array.from({ length: n }, (_, i) => 0.5 - 0.5 * Math.cos(2 * Math.PI * i / n)), cos: new Float64Array(size / 2), sin: new Float64Array(size / 2), order: new Uint16Array(size) };
+      for (let i = 0; i < size / 2; i++) { t.cos[i] = Math.cos(2 * Math.PI * i / size); t.sin[i] = -Math.sin(2 * Math.PI * i / size); }
+      for (let i = 1, j = 0; i < size; i++) { let b = size >> 1; for (; j & b; b >>= 1) j ^= b; j ^= b; t.order[i] = j; }
+      transforms.set(key, t);
+    }
+    return t;
+  }
+  const TONE_STEP = 15; // Hz
+  /**
+   * The bins of an envelope in which nearly all of the sound is one frequency, as in the beep of an alarm: that
+   * frequency in steps of TONE_STEP, 0 for any other sound and for bins not above `level`. Speech has several
+   * harmonics that move; whether a tone is held or repeated is for the caller to see. The level is that of a low voice.
+   * @param {Int16Array} pcm @param {number} rate @param {ArrayLike<number>} env the envelope of the same samples
+   */
+  function tones(pcm, rate, env, level = 48) {
+    // About 8,000 samples a second are enough up to 3,400 Hz.
+    const hop = Math.round(rate / ENV_RATE), every = Math.max(1, Math.floor(rate / 7300)), n = Math.floor(hop / every);
+    const size = n <= 512 ? 512 : n <= 1024 ? 1024 : 2048, { window, cos, sin, order } = transform(size, n);
+    const re = new Float64Array(size), im = new Float64Array(size), half = size / 2, hz = rate / every / size;
+    const low = Math.ceil(300 / hz), high = Math.min(half - 1, Math.floor(3400 / hz)), wide = Math.ceil(2.2 * size / n);
+    const out = new Uint8Array(env.length), power = new Float64Array(half);
+    if (n < 100) return out;
+    for (let k = 0; k < env.length;) {
+      // Two bins at a time, one as the real and one as the imaginary part.
+      while (k < env.length && env[k] <= level) k++;
+      const a = k++;
+      while (k < env.length && env[k] <= level) k++;
+      const b = k++;
+      if (a >= env.length) break;
+      re.fill(0); im.fill(0);
+      for (const [bin, part] of /** @type {[number, Float64Array][]} */ ([[a, re], [b, im]])) {
+        if (bin >= env.length) continue;
+        for (let i = 0, p = bin * hop; i < n; i++) {
+          let v = 0;
+          for (let j = 0; j < every; j++) v += pcm[p++];
+          part[order[i]] = v * window[i];
+        }
+      }
+      for (let len = 2; len <= size; len <<= 1) {
+        const h = len >> 1, stride = size / len;
+        for (let i = 0; i < size; i += len) for (let j = 0, w = 0; j < h; j++, w += stride) {
+          const x = i + j, y = x + h, r = re[y] * cos[w] - im[y] * sin[w], s = re[y] * sin[w] + im[y] * cos[w];
+          re[y] = re[x] - r; im[y] = im[x] - s; re[x] += r; im[x] += s;
+        }
+      }
+      for (const bin of [a, b]) {
+        if (bin >= env.length) continue;
+        let top = low, all = 0, near = 0;
+        for (let i = low; i <= high; i++) {
+          const j = size - i, x = bin === a ? re[i] + re[j] : im[i] + im[j], y = bin === a ? im[i] - im[j] : re[j] - re[i];
+          power[i] = x * x + y * y; all += power[i];
+          if (power[i] > power[top]) top = i;
+        }
+        for (let i = Math.max(low, top - wide); i <= Math.min(high, top + wide); i++) near += power[i];
+        if (near >= 0.8 * all && all > 0) out[bin] = Math.max(1, Math.round(top * hz / TONE_STEP));
+      }
+    }
+    return out;
+  }
   // Native audio decoders return whole records to the page, sometimes
   // several minutes long. Yield only between complete bins. Save the exact
   // filter state and coefficients across each yield as another clip/export
@@ -325,7 +390,7 @@
     return [a[1] + w * (b[1] - a[1]), wrapLon(a[2] + w * wrapLon(b[2] - a[2])), w < 0.5 ? a : b];
   }
 
-  const api = { ENV_RATE, wavHeader, envelope, envelopeAsync, voiceBand, writePCM, segments, hullXY, polyDist, interp, wrapLon, lonNear, trackLines };
+  const api = { ENV_RATE, TONE_STEP, wavHeader, envelope, envelopeAsync, tones, voiceBand, writePCM, segments, hullXY, polyDist, interp, wrapLon, lonNear, trackLines };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.DSP = api;
 })(typeof self !== 'undefined' ? self : this);

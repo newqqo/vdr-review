@@ -171,7 +171,7 @@ function* buildStore({ audio, W0, W1, decodeAudio, decodeG726 = decodeAudio, onU
     records[ch] = list;
     bounds[ch] = rangeIndex(list);
     channels[ch] = { rate, codec, env: new Uint8Array(envLength),
-      envKnown: new Uint8Array(envLength), sources, decoder: [],
+      envKnown: new Uint8Array(envLength), tones: new Uint8Array(envLength), sources, decoder: [],
       qa: { gaps: [], overlaps: [], bad: [], indexedOnly: true, pending_records: list.length } };
     // Zero denotes an unclaimed bin. The largest possible owner is the
     // last one-based rank in this channel's selected window.
@@ -287,7 +287,7 @@ function* buildStore({ audio, W0, W1, decodeAudio, decodeG726 = decodeAudio, onU
     if (missingDelta) qa.undecodable_lead_records += missingDelta;
     return true;
   }
-  function updateEnvelope(ch, r, decoded, readyEnvelope) {
+  function updateEnvelope(ch, r, decoded, readyEnvelope, readyTones) {
     // Export stores only need the PCM. A playback store keeps waveform bins
     // after PCM eviction, but must recalculate if a lead or boundary changed.
     if (!collectEnvelopes) return;
@@ -295,6 +295,7 @@ function* buildStore({ audio, W0, W1, decodeAudio, decodeG726 = decodeAudio, onU
     if (r.envLead === lead && r.envSamples === decoded.length) return;
     const env = readyEnvelope ? new Uint8Array(readyEnvelope)
       : root.DSP.envelope(decoded.subarray(lead), c.rate);
+    const tones = readyEnvelope && readyTones ? new Uint8Array(readyTones) : root.DSP.tones(decoded.subarray(lead), c.rate, env);
     r.envLead = lead; r.envSamples = decoded.length;
     // Seeks can decode records out of order. Index rank preserves the same
     // last-record-wins overlap rule even after an earlier record is re-decoded.
@@ -311,8 +312,8 @@ function* buildStore({ audio, W0, W1, decodeAudio, decodeG726 = decodeAudio, onU
       changedBins[ch] = prior ? [Math.min(prior[0], lo), Math.max(prior[1], hi)] : [lo, hi];
     }
     for (let p = lo; p < hi; p++) if (r.rank >= envOwners[ch][p]) {
-      const k = Math.ceil((p * step - from) / hop - 0.5);
-      c.env[p] = env[Math.max(0, Math.min(env.length - 1, k))]; c.envKnown[p] = 1; envOwners[ch][p] = r.rank;
+      const k = Math.max(0, Math.min(env.length - 1, Math.ceil((p * step - from) / hop - 0.5)));
+      c.env[p] = env[k]; c.tones[p] = tones[k]; c.envKnown[p] = 1; envOwners[ch][p] = r.rank;
     }
   }
   function keep(key, pcm) {
@@ -341,14 +342,19 @@ function* buildStore({ audio, W0, W1, decodeAudio, decodeG726 = decodeAudio, onU
   // Straight-through export visits every record in order. Rebuild the full
   // coverage only if decoding changed a boundary. Re-decoding after eviction
   // does not count the same record twice.
-  async function decodedRecord(ch, r, pcm, boundaryChanged, wholeEnvelope, missingDelta = 0) {
+  async function decodedRecord(ch, r, pcm, boundaryChanged, wholeEnvelope, missingDelta = 0, wholeTones = null) {
     const c = channels[ch], first = r.status === 'pending';
     const lead = leadOf(ch, r);
     const binCount = Math.floor(r.samples / Math.round(c.rate / envRate));
-    let env = !lead && wholeEnvelope?.byteLength === binCount ? wholeEnvelope : null;
+    let env = !lead && wholeEnvelope?.byteLength === binCount ? wholeEnvelope : null, tones = env && wholeTones?.byteLength === binCount ? wholeTones : null;
     if (collectEnvelopes && !env && r.samples - lead > 524288 && root.VDRProject?.yieldTask &&
         (r.envLead !== lead || r.envSamples !== r.samples)) {
       env = await root.DSP.envelopeAsync(pcm.subarray(lead, r.samples), c.rate, root.VDRProject.yieldTask);
+      tones = new Uint8Array(env.length);
+      for (let k = 0, hop = Math.round(c.rate / envRate); k < env.length; k += 1200) {
+        await root.VDRProject.yieldTask();
+        tones.set(root.DSP.tones(pcm.subarray(lead + k * hop, r.samples), c.rate, env.subarray(k, k + 1200)), k);
+      }
       assertAlive();
     }
     r.status = 'decoded'; decodedRecords++;
@@ -356,7 +362,7 @@ function* buildStore({ audio, W0, W1, decodeAudio, decodeG726 = decodeAudio, onU
     r.source.decoded = true;
     r.source.decoded_samples = r.samples - (r.gap || 0);
     if (first) insertReceipt(c.decoder, r.receipt);
-    updateEnvelope(ch, r, pcm.subarray(0, r.samples), env);
+    updateEnvelope(ch, r, pcm.subarray(0, r.samples), env, tones);
     if (boundaryChanged && !updateBoundary(ch, r, missingDelta)) refreshQA(ch);
     else if (first) {
       c.qa.pending_records--;
@@ -580,7 +586,7 @@ function* buildStore({ audio, W0, W1, decodeAudio, decodeG726 = decodeAudio, onU
       r.receipt ||= receipt;
     }
     const whole = pcm.length === r.samples && (result.declared == null || result.declared === r.samples);
-    return decodedRecord(ch, r, pcm, changed, whole ? result.env : null);
+    return decodedRecord(ch, r, pcm, changed, whole ? result.env : null, 0, whole ? result.tones : null);
   }
   // FURUNO: one block holds both inputs of a pair; furuno.js re-hashes every block it reads (and the previous
   // block it borrows the last packet from) and returns PCM aligned to the record's own sample count.

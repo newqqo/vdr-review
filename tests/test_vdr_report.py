@@ -80,6 +80,15 @@ console.log(JSON.stringify({html,preview,words,pending:s.pending,unclear:s.uncle
     assert all(v not in html for v in ("excluded-start", "excluded-end", "excluded-channel", "report."))
 
 
+def test_slivers_at_the_ends_of_the_recording_are_not_counted_as_gaps():
+    result = run_js(r"""
+const count=gaps=>R.summarize({t0_utc:new Date(0).toISOString(),state:{A1:[]},coverage:{A1:gaps===null?{}:{gaps_s:gaps}}},{selected:'A1',duration:100,channels:['A1']}).counts[0].gaps;
+console.log(JSON.stringify([count([[0,0.04],[99.95,100]]),count([[0,0.04],[50,50.05],[99,100]]),count([]),count(null)??null]));
+""")
+    # A short hole in the middle counts, as does a second at the end; without the check there is no number.
+    assert result == [0, 2, 0, None]
+
+
 def test_gap_lookup_matches_scan_including_touches_and_unordered_project_gaps():
     result = run_js(r"""
 const assert=require('node:assert/strict');

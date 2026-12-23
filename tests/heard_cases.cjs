@@ -29,6 +29,23 @@ const cases = {
       playing: at(25, { playing: true }), paused: at(25), justBegun: at(20.2, { playing: true }), long: at(36, { from: 0 }), near: at(36, { back: 10 }),
     });
   },
+  beeps() {
+    // Three beeps of 0.8 s, words, one beep more; one whistle of 0.3 s among other words; and one long tone.
+    const env = sound(60, [10, 10.8], [11, 11.8], [12, 12.8], [15, 16], [17, 17.8], [30, 31], [31.3, 31.6], [32, 33], [50, 54]);
+    const tones = new Uint8Array(env.length), tone = (a, b, code) => tones.fill(code, Math.round(a * RATE), Math.round(b * RATE));
+    for (const a of [10, 11, 12, 17]) tone(a, a + .8, a === 11 ? 161 : 159);
+    tone(31.3, 31.6, 90); tone(50, 54, 60); tones[15 * RATE + 4] = 159;
+    // The instants in which a beep swells and dies away are not clean tones.
+    env[10 * RATE - 1] = 100; env[10 * RATE - 2] = 50; env[Math.round(10.8 * RATE)] = 120;
+    const at = (t, more) => H.heard({ env, tones, rate: RATE, from: 0, t, ...more });
+    return round({ plain: at(19, { tones: null }), words: at(19), playing: at(15.5, { playing: true }), whistle: at(34, { from: 29 }), tone: at(55, { from: 49 }),
+      // Stopped 0.35 s after a word of 0.2 s began, and in the middle of it.
+      short: [5.35, 5.15].map(t => H.heard({ env: sound(20, [3, 4.3], [5, 5.2]), rate: RATE, from: 0, t })) });
+  },
+  ahead() {
+    const list = [[10, 11], [11.4, 12], [15, 19], [25, 26]];
+    return round({ unknown: H.share(list, [0], { ahead: true }), next: H.share(list, [4], { ahead: true }), stopped: H.share(list, [4]), long: H.share(list, [20], { ahead: true }) });
+  },
   share() {
     // Two turns; the first has a short pause in it.
     const list = [[10, 11], [11.3, 12], [13.5, 15]], one = [[20, 24]];
@@ -44,6 +61,8 @@ const cases = {
       stopped: H.share([[10, 12], [16, 17]], [6]), playing: H.share([[10, 12], [16, 17]], [6], { playing: true }),
       typed: H.share([[10, 11], [11.5, 13]], [7]), others: H.share([[10, 11], [11.5, 13]], [7], { others: [[10, 11.1]] }),
       crowded: H.share([[10, 10.4]], [3, 3, 3, 3, 3]),
+      // The second call of an order is short; nothing that short is another line.
+      twice: H.share([[10, 11], [11.8, 12.05]], [5]),
       spoken: ['Midships', 'Hard to port', '右滿舵', '舵角 20', 'はい', '네', '...', ''].map(H.spoken) });
   },
   marks() {

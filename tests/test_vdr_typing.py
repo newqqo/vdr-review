@@ -55,6 +55,69 @@ def test_typing_on_after_more_speech_starts_with_that_speech():
     assert result == [["Steady", 9.9, 12.15, False], ["Midships", 19.9, 21.15, False], ["Quiet", 40, 42, False]]
 
 
+def test_going_back_and_typing_before_the_words_come_again_gives_the_line_those_words():
+    result = typing(r"""
+ const back=async(text,go,from,to)=>{sound('A1',[from+10,from+12],[from+20,from+21]);await listen(from+9,from+21.5);go();await settle();if(to){await au.play();on(to);}say(text);au.pause();
+  return lines().find(c=>c[0]===text).slice(1,3).map(t=>round(t-from));};
+ const got={};
+ got.jump=await back('jump',()=>{au.currentTime=18},0,19);
+ got.step=await back('step',()=>editor.nudge(-3.5),25,44);
+ got.stopped=await back('stopped',()=>editor.nudge(-3.5),50);
+ console.log(JSON.stringify(got));
+""")
+    assert result == {"jump": [19.9, 21.15], "step": [19.9, 21.15], "stopped": [19.9, 21.15]}
+
+
+def test_going_back_over_two_turns_types_both_and_speech_not_heard_yet_is_never_guessed():
+    result = typing(r"""
+ sound('A1',[10,12],[20,21],[60,64],[80,82]);await listen(9,21.5);editor.nudge(-13.5);
+ const shown=$('edcomposeTime').textContent;
+ await au.play();on(9);say('Steady');on(19);say('Midships');au.pause();const both=lines();
+ // The same words once more: the same time.
+ au.currentTime=18;await settle();await au.play();on(19);say('Midships, sir');au.pause();const again=lines()[2];
+ // Back into the middle of what was said: all of it.
+ await listen(59,64.5);editor.nudge(-2.5);say('Two five nine');const middle=lines().at(-1);
+ // Never heard: where the typing began.
+ await listen(66,67);au.currentTime=78;await settle();await au.play();on(79);say('Early');au.pause();
+ console.log(JSON.stringify({shown,both,again,middle,early:lines().at(-1)}));
+""")
+    assert result["shown"] == "A1 · 08:00:09 → 08:00:12"
+    assert result["both"] == [["Steady", 9.9, 12.15, False], ["Midships", 19.9, 21.15, False]]
+    assert result["again"][1:3] == [19.9, 21.15] and result["middle"][1:3] == [59.9, 64.15]
+    assert result["early"] == ["Early", 79, 81, False]
+
+
+def test_words_after_the_beeps_of_an_alarm_do_not_get_the_time_of_the_beeps():
+    result = typing(r"""
+ const tones=new Uint8Array(960);ctx.tones=ch=>ch==='A1'?tones:null;
+ // Four values a second here: beeps from 10 to 14 s, then two words.
+ sound('A1',[10,14],[15,16]);tones.fill(159,40,56);await listen(9,17);
+ const shown=$('edcomposeTime').textContent;say('Rudder is midships now, sir');const words=lines();
+ // Nothing but beeps: the line is about them.
+ sound('A1',[40,44]);tones.fill(159,160,176);await listen(39,45);say('(alarm)');
+ console.log(JSON.stringify({shown,words,alarm:lines()[1]}));
+""")
+    assert result["shown"] == "A1 · 08:00:14 → 08:00:16"
+    assert result["words"] == [["Rudder is midships now, sir", 14.9, 16.15, False]]
+    assert result["alarm"] == ["(alarm)", 39.9, 44.15, False]
+
+
+def test_the_mark_buttons_say_which_lines_they_have_marked():
+    result = typing(r"""
+ hear('A2');sound('A1',[10,12]);sound('A2',[12.5,14]);await listen(9,14.5);
+ say('Full ahead');onto('A2');type('Stop engine');const typed=$('edcUnclear').title;key();
+ const after=$('edcUnclear').title;
+ press('edcOverlap');const both=$('edsave').textContent;press('edcOverlap');const off=$('edsave').textContent;
+ press('edcUnclear');const one=$('edsave').textContent;
+ console.log(JSON.stringify({typed,after,both,off,one}));
+""")
+    # While a line is typed the buttons are about that one; with the box empty the hint names the line.
+    assert result["typed"] == "標注或取消" and result["after"] == "標注或取消：08:00:12 Stop engine"
+    assert result["both"] == "已標「疊話」：08:00:09 Full ahead、08:00:12 Stop engine"
+    assert result["off"] == "已取消「疊話」：08:00:09 Full ahead、08:00:12 Stop engine"
+    assert result["one"] == "已標「聽不清楚」：08:00:12 Stop engine"
+
+
 def test_a_question_typed_alone_after_the_answer_or_a_long_silence_has_its_own_sound():
     result = typing(r"""
  const heard={};

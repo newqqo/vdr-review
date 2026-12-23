@@ -27,6 +27,16 @@ def test_the_waveform_keeps_to_the_sound_and_has_no_hole_between_files():
             assert abs(start - (5 * i + 2)) <= 0.051 and abs(end - (5 * i + 3)) <= 0.051, (name, i, start, end)
 
 
+def test_one_frequency_is_told_from_a_voice_and_kept_beside_the_waveform():
+    r = case("tones")
+    for loud, tones, hertz in r["beep"]:
+        # Two seconds at 20 bins a second; the bin in which it begins or ends may be no clean tone.
+        assert 39 <= loud <= 42 and loud - 2 <= tones <= loud and all(abs(x - 2400) <= 15 for x in hertz)
+    assert r["voice"][0] >= 39 and r["voice"][1] <= 2 and r["quiet"][1] == 0
+    assert r["length"] == 241 and abs(r["first"] - 2) <= 0.1 and abs(r["last"] - 9.45) <= 0.1 and 46 <= r["some"] <= 52
+    assert abs(r["code"] - 1000) <= 15
+
+
 def test_playing_on_from_where_a_minute_of_sound_ends_does_not_go_back():
     assert case("border") == [[59.5, 59.5, False], [60, 60, False]]
 

@@ -24,6 +24,10 @@ const cases = {
     return { one: run('2030-01-01 08:00:00', '2030-01-01 09:00:00', '08:30'), night: [run(...night, '20:00'), run(...night, '03:00'), run(...night, '17:30')],
       long: [run(...long, '12:00'), run(...long, '20:00'), run(...long, '03:00'), run(...long, '2030-01-02 03:00')], west: run(...long, '12:00', -12600) };
   },
+  digits() {
+    const read = Function(cut('const withColons = ', "\n$('evt').addEventListener('change'") + '\nreturn withColons;')();
+    return ['1159', ' 115930 ', '11:59', '0010', '123', '12345', '2030-01-01 1159', '+90', ''].map(read);
+  },
   zone() {
     const typed = value => Function('$', cut('function typedZone()', '\n}\n') + '\n}\n' + 'return typedZone();')(() => ({ value }));
     return ['8', '-3.5', '0', '', ' ', '15', '-13', 'x'].map(typed);

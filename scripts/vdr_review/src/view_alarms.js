@@ -44,7 +44,7 @@ function create(deps) {
     const time = (/** @type {number} */ t, /** @type {string} */ before = '') => before + timeLink(t, clockMs(t).slice(0, 8));
     $('alarmNow').checked = nowOnly; $('alarmNowCount').textContent = String(on.size);
     return (rows.length ? '<div class="seqwrap"><table class="alarms"><thead><tr>' + COLUMNS.map(key => '<th data-k="' + key + '"' + (key === sort.key ? ' aria-sort="' + (sort.down ? 'descending' : 'ascending') + '"' : '')
-          + '><button type="button">' + esc(tr(key === 'name' ? 'seq.group.alert' : 'alarms.col.' + key)) + '</button></th>').join('') + '</tr></thead><tbody>'
+          + '><button type="button"' + (key === 'count' ? ' title="' + esc(tr('alarms.countHint')) + '"' : '') + '>' + esc(tr(key === 'name' ? 'seq.group.alert' : 'alarms.col.' + key)) + '</button></th>').join('') + '</tr></thead><tbody>'
         + rows.map(({ alarm: a, text }) => '<tr data-key="' + alarms.indexOf(a) + '"' + (on.has(a) ? ' class="' + on.get(a) + '"' : '') + '><td>' + (text[1] ? marked(text[1]) + ' <span class="note">' + marked(text[0]) + '</span>' : marked(text[0]))
           + '</td><td><button type="button" class="linkbtn" data-find title="' + esc(tr('alarms.show')) + '" aria-label="' + a.count + ' · ' + esc(tr('alarms.show')) + '">' + a.count + '</button></td><td>' + (a.acks ?? '—') + '</td><td>' + time(a.first, a.spans[0].before ? '≤ ' : '') + '</td><td>' + (a.count > 1 ? time(a.last) : '')
           + '</td><td>' + lasting(a.total) + '</td><td>' + (a.waited == null ? '—' : lasting(a.waited)) + '</td></tr>').join('') + '</tbody></table></div>'
