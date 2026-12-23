@@ -32,6 +32,12 @@ def test_the_file_name_has_the_corrected_time_with_milliseconds_where_it_is_no_w
     assert [name for name, _ in case("corrected")["files"]][0] == "SYNTHETIC_A2_20300101000037250-20300101000040250.wav"
 
 
+def test_the_file_name_and_the_alignment_give_the_same_millisecond():
+    r = case("fraction")
+    assert r["files"][0][0] == "SYNTHETIC_A2_20300101000000251-20300101000003251.wav"
+    assert r["facts"] == [["2030-01-01T00:00:00.001Z", "2030-01-01T00:00:03.001Z", "2030-01-01T00:00:00.251Z"]]
+
+
 def test_a_channel_without_recording_stops_the_export_and_is_named():
     r = case("silent")
     assert r["error"] == ["exportNoAudio", "A3"] and r["times"] == 0 and r["history"] == ["before"]

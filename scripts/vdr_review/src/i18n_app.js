@@ -369,6 +369,7 @@ const rows=[
  ['event.count','（{count} 筆）','({count})','（{count} 件）','（{count} 条）'],
  ['outsideRoot','已排除不屬於本錄音資料夾的設定、事件或檢查檔共 {count} 個。','Skipped {count} settings, event or check files outside the recording folder.','録音フォルダー外の設定・イベント・チェックファイル {count} 件を除外しました。','已排除不属于本录音文件夹的设置、事件或检查文件共 {count} 个。'],
  ['notes.hint','@ 表示錄音原始時間，跟著校時移動。手動筆記使用當地時間，跨日請加完整日期與時區。','@ marks are anchored to source audio and follow clock corrections. For manual local times spanning days, include the date and time zone.','@ は録音原時刻で、時刻補正に追従します。日をまたぐ手入力では日付とタイムゾーンを指定してください。','@ 表示录音原始时间，跟随校时移动。手动笔记使用当地时间，跨日请加完整日期与时区。'],
+ ['notes.outside','第 {lines} 行不在載入的時段，未列入事件。','Lines {lines} are outside the loaded period and not listed as events.','行 {lines} は読み込んだ時間帯の外のため、イベントに含めていません。','第 {lines} 行不在载入的时段，未列入事件。'],
  ['notes.unresolved','第 {lines} 行的日期或時間無法確認，未列入事件。請輸入 YYYY-MM-DDThh:mm:ss±hh:mm。','Unresolved date or time on lines {lines}. Excluded from events. Enter YYYY-MM-DDThh:mm:ss±hh:mm.','行 {lines} の日時を確認できないためイベントから除外しました。YYYY-MM-DDThh:mm:ss±hh:mm で入力してください。','第 {lines} 行的日期或时间无法确认，未列入事件。请输入 YYYY-MM-DDThh:mm:ss±hh:mm。'],
  ['now.csvSource','{label}（來源、收到時間 UTC、資料距句首秒數）','{label} (source, UTC receipt, age in seconds at sentence start)','{label}（入力元、UTC 受信時刻、文頭での経過秒数）','{label}（来源、收到时间 UTC、数据距句首秒数）'],
  ['now.position','船位','Position','船位','船位'],

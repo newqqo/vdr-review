@@ -10,7 +10,7 @@ const LEVEL = 64;        // envelope level that counts as sound, as for the acti
 const PAUSE = 0.15;      // a silence longer than this parts two phrases
 const SHORT = 0.2;       // a phrase shorter than this is a click
 const TURN = 0.8;        // a silence this long starts a new turn: with nothing typed yet, the last one is what was heard
-const BACK = 30;         // seconds of listening that a new line can still be about
+const BACK = 60;         // seconds of listening that a new line can still be about: a few sentences with long silences between them
 const AHEAD = 15;        // a phrase still going on is followed at most this far
 const NOTICED = 0.3;     // a phrase heard for less than this is not what is being typed
 const LEAD = 0.1, TAIL = 0.15;

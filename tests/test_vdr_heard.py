@@ -81,6 +81,14 @@ def test_lines_share_a_stretch_by_the_length_of_their_text_from_pause_to_pause()
     assert len(r["crowded"]) == 5 and all(a[1] == b[0] and a[0] < a[1] for a, b in zip(r["crowded"], r["crowded"][1:]))
 
 
+def test_sentences_with_long_silences_can_be_typed_after_hearing_all_of_them():
+    r = case("lookback")
+    assert r["list"] == [[4, 9], [24, 26], [41, 48]]
+    assert r["lines"] == [[3.9, 9.15], [23.9, 26.15], [40.9, 48.15]] and r["last"] == [[40.9, 48.15]]
+    # Not without end: what was heard more than a minute ago is no longer meant.
+    assert r["older"] == [[24, 26], [41, 48]]
+
+
 def test_only_imported_and_unclear_lines_carry_a_mark():
     assert case("marks") == {
         "typed": ["", False], "imported": ["new", True], "source": ["new", True], "confirmed": ["", False],

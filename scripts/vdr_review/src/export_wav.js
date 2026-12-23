@@ -224,8 +224,8 @@ function create(deps) {
         const { blob, hash } = wav.finish(), suffix = enhanced ? tr('fileEnhanced') : '';
         const base = clipName(ch, startUTC, endUTC, offset) + suffix;
         const alignment = { kind: 'vdr-transcription-export', version: 1, recording_id: S.identity, channel: ch,
-          source_start_utc: new Date(startUTC).toISOString(), source_end_utc: new Date(endUTC).toISOString(),
-          corrected_start_utc: new Date(startUTC + offset * 1000).toISOString(), display_tz_hours: tz() / 3600,
+          source_start_utc: new Date(Math.round(startUTC)).toISOString(), source_end_utc: new Date(Math.round(endUTC)).toISOString(),
+          corrected_start_utc: new Date(Math.round(startUTC + offset * 1000)).toISOString(), display_tz_hours: tz() / 3600,
           time_correction: { offset_s: offset, basis }, audio_file: base + '.wav', audio_sha256: hash,
           subtitle_zero: 'SRT 0 s = first sample of audio_file = source_start_utc; SRT times are not a clock', processing,
           note: 'Machine transcripts must be checked by ear, line by line. Nothing is uploaded by this tool. Zero-filled gaps are not evidence of silence.' };
@@ -256,11 +256,12 @@ function create(deps) {
   async function bundleEntries(ch, deliver) { return downloadAudio([ch], W0, W1, false, deliver); }
   async function downloadAudio(channels, start, end, enhanced = false, deliver) {
     if (exportBusy) throw uiError('exportBusy');
+    const offset = ofs(); // as in the names of the sound files inside
     try {
       await audioEntries(channels, start, end, enhanced, deliver || (async (entries, check) => {
         const zip = await VDRProject.zipEntries(entries);
         await check();
-        downloadArchive(clipName(channels.join('-'), start, end) + tr('fileAudioZip'), zip);
+        downloadArchive(clipName(channels.join('-'), start, end, offset) + tr('fileAudioZip'), zip);
       }));
     } catch (e) {
       if (e.uiKey === 'exportCancelled') text('exportstatus', 'exportCancelled');
