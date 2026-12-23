@@ -170,6 +170,13 @@ const cases = {
     const message = await p.load();
     return { message, start: !p.$('loadpane').hidden, main: !p.$('mainpane').hidden, stop: !p.$('loadcancel').hidden };
   },
+  // The VHF channel and the heading had stopped before the chosen period: both are named, not left out.
+  async silent() {
+    const p = open(), turn = Array.from({ length: 60 }, () => 'HEHDT,45.0,T');
+    await p.pick(minutes(12, (ms, k) => [g726('A1', ms), ...(k < 5 ? [g726('C1', ms)] : []), g726log(ms, k < 5 ? turn : undefined)]));
+    const message = await p.load('08:08:00', '08:12:00'), rows = p.$('coverage').innerHTML.split('class="cov-row"').slice(1).map(r => [/title="([^"]*)"/.exec(r)[1], /cov-share">([^<]*)/.exec(r)[1]]);
+    return { message, channels: Object.keys(p.page.__vdrReview.channels), omitted: p.S.skippedChannels, status: p.$('datast').textContent, alert: p.said('dataalert'), rows };
+  },
 };
 module.exports = { open, MemFile, g726, g726log, aac, minutes, cut, T, MIN };
 if (require.main === module) cases[process.argv[2]](process.argv[3]).then(r => { process.stdout.write(JSON.stringify(r)); process.exit(0); }, e => { console.error(e); process.exit(1); });

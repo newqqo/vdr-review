@@ -49,3 +49,10 @@ def test_a_failure_of_the_main_screen_brings_the_start_page_back_with_the_reason
     r = case("mainScreen")
     assert r["message"].startswith("載入失敗。") and "invented fault" in r["message"]
     assert r["start"] and not r["main"] and not r["stop"]
+
+
+def test_a_channel_and_an_instrument_silent_for_the_whole_period_are_named():
+    r = case("silent")
+    assert r["message"] == "完成" and r["channels"] == ["A1"] and r["omitted"] == ["C1"]
+    assert "這段時間沒有錄音的聲道：C1（VHF 1–3）" in r["status"] and r["alert"] == "沒有錄音的聲道 1"
+    assert r["rows"] == [["A1（MIC 1–3）", "100%"], ["C1（VHF 1–3）", "0.0%"], ["艏向", "0.0%"]]

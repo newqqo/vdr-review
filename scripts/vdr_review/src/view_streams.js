@@ -225,7 +225,7 @@ function create(deps) {
     }
     const chips = arr => arr.slice(0, 6).map(([a, b]) => '<button class="chip ghost" data-t="' + a + '">' + fmtClock(T0 + a + ofs()).slice(0, 8) + '–' + fmtClock(T0 + b + ofs()).slice(0, 8) + ' (' + esc(fmtDur(b - a)) + ')</button>').join('') + (arr.length > 6 ? esc(tr('moreSegments', { count: arr.length })) : '');
     const omitted = (q.pending_records ? '<br><span class="note">' + esc(tr('pendingRecords', { count: q.pending_records })) + '</span>' : '')
-      + (q.repeated_lead_records ? '<br><span class="note">' + esc(tr('repeatedLead', { count: q.repeated_lead_records })) + '</span>' : '') + (S.skippedChannels.length ? '<br><span class="warn">' + esc(tr('omittedChannels', { channels: S.skippedChannels.join(', ') })) + '</span>' : '');
+      + (q.repeated_lead_records ? '<br><span class="note">' + esc(tr('repeatedLead', { count: q.repeated_lead_records })) + '</span>' : '') + (S.skippedChannels.length ? '<br><span class="warn">' + esc(tr('omittedChannels', { channels: S.skippedChannels.map(ch => chLabel(ch, 0, false, true)).join(tr('sep.list')) })) + '</span>' : '');
     if (!edges && !internal.length && !q.overlaps.length && !q.bad.length) { box.innerHTML = '<span class="ok">' + esc(tr('noGaps', { count: c.sources.length, codec: codecName(c.codec) })) + '</span>' + omitted; return; }
     box.innerHTML = '<span class="warn">' + esc(tr('dataChannel')) + '</span> ' +
       (edges ? '<span class="note">' + esc(edges) + '</span> ' : '') +

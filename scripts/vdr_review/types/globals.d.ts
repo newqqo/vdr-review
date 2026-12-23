@@ -70,7 +70,7 @@ interface VDRViewContext {
   sourceLabel: (port: any) => string;
   screenLabel: (frame: any) => string;
   confText: (config: any) => string;
-  chLabel: (channel: string, rate?: number, full?: boolean) => string;
+  chLabel: (channel: string, rate?: number, full?: boolean, bare?: boolean) => string;
   chInputs: (channel: string) => number[];
   /** State of the loaded folder (classified files, streams, screens, CSV ...). */
   S: any;

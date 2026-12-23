@@ -26,7 +26,9 @@ def test_a_gap_is_a_silence_longer_than_usual_for_the_source():
     assert r["late"] == [[0, 60]] and r["early"] == [[539, 600]]
     assert r["outside"] == [[0, 30]]
     assert r["one"] == [[0, 300], [300, 600]]
-    assert r["none"] is None and r["empty"] is None, "a source that sent nothing in the window has no row"
+    assert r["none"] == [[0, 600]], "a source that sent something only outside the window is silent all through it"
+    assert r["before"] == [[0, 600]] and r["between"] == [[0, 60]] and r["rare"] == r["rarer"] == []
+    assert r["empty"] is None, "a source that sent nothing at all has no row"
 
 
 def test_only_a_row_without_a_gap_says_100_percent():
@@ -42,5 +44,5 @@ def test_rows_for_what_the_recording_has():
     assert rows["rpm"] == [[49, 120]]
     # AIS: other ships and shore stations together.
     assert rows["ais"] == [[24, 120]]
-    assert r["none"] == []
+    assert dict(r["none"]) == dict.fromkeys(["position", "sog", "heading"], [[0, 100]]), "silent for the whole window"
     assert dict(r["own"]) == {"position": [], "ais": []}, "the position from the ship's own AIS reports when no GPS sentence is there"

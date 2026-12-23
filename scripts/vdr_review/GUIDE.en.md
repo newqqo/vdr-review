@@ -329,11 +329,11 @@ Each source's latest sentence at or before the playback position, exactly as the
 
 ### Recording
 
-The files, gaps, overlaps and unreadable files of each channel. A gap is not evidence of silence.
+The files, gaps, overlaps and unreadable files of each channel, and the channels not recorded at all in the loaded period. A gap is not evidence of silence.
 
 ### Streams
 
-The chart at the top, "Recorded periods by source", has one row for each channel, position, speed, heading, rudder angle, engine or shaft speed, depth, wind, AIS and each radar or ECDIS screen. Colored means data, white means no data, and the share with data is on the right. A source that this recording does not have at all is not listed.
+The chart at the top, "Recorded periods by source", has one row for each channel, position, speed, heading, rudder angle, engine or shaft speed, depth, wind, AIS and each radar or ECDIS screen. Colored means data, white means no data, and the share with data is on the right. A source that the recording has but that gave nothing in the loaded period is listed with 0.0%; for instruments and screens, only data within 70 minutes of the period counts. A source with no data at all is not listed.
 
 - The red line is the playback position. Click a gap to go to its start, or a colored part to go to that time.
 - Two reports are a gap apart only when they are much further apart than usual for that source (more than 3 times, and over 10 seconds), so a slow instrument does not look broken. For sound, the actual missing parts of the files are shown.

@@ -15,15 +15,16 @@
    */
 
   /**
-   * Where a source is silent for longer than usual, in ms from `from`; null when it sent nothing in the window.
-   * Reports outside the window tell whether the silence at its edges is a usual one.
+   * Where a source is silent for longer than usual, in ms from `from`; null when it sent nothing at all.
+   * Reports outside the window tell whether the silence at its edges, or all through it, is a usual one.
    * @param {ArrayLike<number>} reports UTC ms, in any order @param {number} from @param {number} to @returns {Span[] | null}
    */
   function silences(reports, from, to) {
-    const all = Float64Array.from(reports).sort(), first = all.findIndex(t => t >= from), end = all.findIndex(t => t >= to), stop = end < 0 ? all.length : end;
-    if (first < 0 || first >= stop) return null;
-    const inside = all.subarray(first, stop), steps = Float64Array.from({ length: inside.length - 1 }, (_, i) => inside[i + 1] - inside[i]).sort();
+    const all = Float64Array.from(reports).sort(), at = (/** @type {number} */ time) => { const i = all.findIndex(t => t >= time); return i < 0 ? all.length : i; }, first = at(from), stop = at(to);
+    if (!all.length) return null;
+    const inside = all.subarray(first, stop), known = inside.length > 1 ? inside : all, steps = Float64Array.from({ length: known.length - 1 }, (_, i) => known[i + 1] - known[i]).sort();
     const usual = Math.max(LEAST, steps.length ? TIMES * steps[(steps.length - 1) >> 1] : 0), out = /** @type {Span[]} */ ([]);
+    if (!inside.length) return (stop < all.length ? all[stop] : to) - (first ? all[first - 1] : from) > usual ? [[0, to - from]] : [];
     const last = inside[inside.length - 1];
     if (inside[0] - (first ? all[first - 1] : from) > usual) out.push([0, inside[0] - from]);
     for (let i = 1; i < inside.length; i++) if (inside[i] - inside[i - 1] > usual) out.push([inside[i - 1] - from, inside[i] - from]);
@@ -39,7 +40,8 @@
   }
 
   /**
-   * The rows for everything but the sound: only what this recording has.
+   * The rows for everything but the sound: only what was read of this recording, an hour around the window included. A source that was
+   * silent for the whole window keeps its row.
    * @param {any} nav VDR.navSeries @param {any} values S.conning.values @param {any} ais VDR.decodeAis
    * @param {number} from UTC ms @param {number} to @returns {{ key: string, gaps: Span[] }[]}
    */
@@ -80,7 +82,7 @@
         + '</div><span class="cov-share">' + share(gaps, end) + '</span></div>';
     }
     const render = () => html('coverage', () => {
-      const sound = Object.keys(CHS).map(ch => ({ key: 'sound', label: () => chLabel(ch, 0, false, true), gaps: (CHS[ch].qa?.gaps || []).map((/** @type {Span} */ [a, b]) => /** @type {Span} */ ([a * 1000, b * 1000])) }));
+      const sound = Object.keys(S.cls.audio).sort().map(ch => ({ key: 'sound', label: () => chLabel(ch, 0, false, true), gaps: (CHS[ch] ? CHS[ch].qa?.gaps || [] : [[0, DUR]]).map((/** @type {Span} */ [a, b]) => /** @type {Span} */ ([a * 1000, b * 1000])) }));
       return '<div class="cov-head"><h3>' + esc(tr('cover.title')) + '</h3><span class="cov-key"><i></i>' + esc(tr('cover.recorded')) + '<i class="none"></i>' + esc(tr('cover.missing')) + '</span></div>'
         + '<div class="cov-row cov-axis" aria-hidden="true"><span></span><div>' + seekTicks(DUR, 520, T0 + ofs() + tz()).times.filter((/** @type {number} */ t) => t <= DUR * .94)
           .map((/** @type {number} */ t) => '<span style="left:' + left(t * 1000) + '">' + at(t * 1000).slice(0, 5) + '</span>').join('') + '</div></div>'

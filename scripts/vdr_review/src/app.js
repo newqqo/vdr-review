@@ -1138,7 +1138,7 @@ $('loadbtn').onclick = async () => {
       decoderLimit: workerLimit, cacheLongRecords: true,
       onUpdate: (ch, c, range) => S.refresh?.(ch, range) });
     if (!Object.keys(store.channels).length) throw uiError('noReadableAudio');
-    S.skippedChannels = [];
+    S.skippedChannels = Object.keys(S.cls.audio).sort().filter(ch => !store.channels[ch]); // recorded, but not in this period
     await startMain({ W0, W1, nav, ais, CHS: store.channels, store });
     bar.style.width = '100%'; text('loadmsg', 'complete');
   } catch (err) {
