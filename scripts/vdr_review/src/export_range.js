@@ -18,7 +18,7 @@ function create(deps) {
   }
   function build() {
     box.innerHTML = names.map(ch => '<label title="' + esc(chLabel(ch, 0, true)) + '"><input type="checkbox" value="' + esc(ch) + '"> <span>' + esc(chLabel(ch)) + '</span></label>').join('');
-    box.parentElement.hidden = names.length < 2;
+    $('exportChannelRow').hidden = names.length < 2;
     paint();
   }
   box.addEventListener('change', () => { ticked = ticks().filter(tick => tick.checked).map(tick => tick.value); });
