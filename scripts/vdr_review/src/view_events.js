@@ -35,13 +35,17 @@ function create(deps) {
     return 'MIC ' + n + named([ch, x && x.enabled !== false ? [x.location, x.comment].filter(Boolean).join(' ') : ''].filter(Boolean).join('・'));
   };
   const inputConf = (n) => (S.streams?.config?.nmea || []).find((c) => c.port === n) || null;
-  // VR-3000: panel codes 301-372 are serial ports 1-72 without data (operator's manual OME-44370, 3.2). Name the port and its equipment.
+  // An alert of a FURUNO recorder about an input without data: name the port and the equipment in the settings.
+  // VR-3000 (operator's manual OME-44370, 3.2): 300 + serial port 1-72. VR-7000 (OME-44850-X, 3.4): 412300 + n, or 3003 with
+  // instance n + 1; n 1-16 are serial ports, 17-80 LAN sensors 1-64. The titles of 412800 + n hold the equipment already.
   const lostInput = (a) => {
-    const n = a.split && /^Alarm\b/i.test(a.category) && /^3\d\d$/.test(a.value) ? +a.value - 300 : 0;
-    if (n < 1 || n > 72) return '';
-    const port = 'c' + n, conf = (S.streams?.config?.nmea || []).find((c) => c.key === port);
-    return named([sourceLabel(port), conf ? confText(conf) : ''].filter(Boolean).join(tr('conn.sep')));
+    let port = '';
+    if (a.split) { if (/^Alarm\b/i.test(a.category) && /^3\d\d$/.test(a.value)) port = lostPort(+a.value - 300, 72); }
+    else if (a.kind === 'vdr' || (S.cls.furuno && a.talker === 'VR')) port = lostPort(+a.id === 3003 ? +a.instance - 1 : +a.id - 412300, 16);
+    const conf = port && (S.streams?.config?.nmea || []).find((c) => c.key === port);
+    return port && named([sourceLabel(port), conf ? confText(conf) : ''].filter(Boolean).join(tr('conn.sep')));
   };
+  const lostPort = (n, serial) => n >= 1 && n <= serial ? 'c' + n : serial === 16 && n > 16 && n <= 80 ? 'd' + (n - 16) : '';
   // The event captions and stream list use the first frame in input order,
   // independent of the time/receive sort chosen in the screen viewer.
   const screenFrameInfo = new Map();
@@ -179,8 +183,8 @@ function create(deps) {
     if (e.kind === 'etl') { item = tr('conn.row.telegraph') + ' ' + sourceOf(e); content = [tr(e.order === 'O' ? 'event.order' : 'event.answer'), coded('loc', e.loc), e.engine ? tr('conn.engine', { number: e.engine }) : ''].filter(Boolean).join(tr('conn.sep')); }
     else if (e.kind === 'steer') { item = tr('conn.row.steer'); content = sourceOf(e); }
     else if (e.kind === 'pump') { item = tr('conn.row.pump', { id: e.id }); content = sourceOf(e); }
-    else if (e.kind === 'vdr') { item = tr('event.kind.vdr'); content = join(e.split ? e.category + '｜' + e.text + lostInput(e) : e.text, e.priority && '[' + e.priority + ']'); }
-    else if (e.kind === 'alf') { item = tr('event.kind.alert') + ' ' + sourceOf(e); content = join(e.text, '[' + pair(pick('event.priority.', e.priority, ['E', 'A', 'W', 'C']), e.category && tr('event.category', { category: e.category }), alertCode(e)) + ']', e.more && '— ' + e.more); }
+    else if (e.kind === 'vdr') { item = tr('event.kind.vdr'); content = join((e.split ? e.category + '｜' : '') + e.text + lostInput(e), e.priority && '[' + e.priority + ']'); }
+    else if (e.kind === 'alf') { item = tr('event.kind.alert') + ' ' + sourceOf(e); content = join(e.text + lostInput(e), '[' + pair(pick('event.priority.', e.priority, ['E', 'A', 'W', 'C']), e.category && tr('event.category', { category: e.category }), alertCode(e)) + ']', e.more && '— ' + e.more); }
     else if (e.kind === 'ala') { item = tr('event.kind.alert') + ' ' + sourceOf(e); content = join(e.system + e.sub, e.instance, e.alarm, e.text); }
     else if (e.kind === 'alc') { item = tr('event.kind.alc') + ' ' + sourceOf(e); content = tr('event.alcFormat'); }
     else if (e.kind === 'fir' || e.kind === 'wat' || e.kind === 'dor') { item = tr('event.kind.' + e.kind) + ' ' + sourceOf(e); content = join(e.where, e.text); }
