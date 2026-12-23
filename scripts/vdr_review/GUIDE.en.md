@@ -247,7 +247,7 @@ Sound activity on each channel. Click a channel to switch to it; click the wavef
 - The search looks at the item, content and change in the table and ignores case and character width. Words separated by spaces must all be present. The numbers beside the types count the matching rows, and the exported CSV holds only what is listed.
 - Telegraph and steering mode rows are changes of state. Alerts (ALR, ALF, ALA, FIR, WAT) and doors (DOR) are listed when their state changes, and when first seen if already active. Alert lists (ALC) are listed when their contents change. General events (EVE) and text messages (TXT) are listed as sent. Repeats within 60 seconds are merged into one row, and so are those one source sends again at a fixed interval, with the interval and the count (one row for each message when it repeats several in turn). AIS safety messages (types 12 and 14) are listed with the sender's MMSI and the text, and with the addressee when there is one. If an event sentence carries an item number and name (such as `001_…`), they are listed too.
 - Alert sentences (ALF) and alert lists (ALC) are shown with their alert numbers. The list carries numbers only; the name in brackets is added by the tool: the title from the same device's alert sentence where there is one, otherwise, for the numbers every maker shares (IEC 62923-2, 3002 to 3123), the standard meaning and priority. Several of the same alert share one name.
-- A maker's own numbers have no common meaning; look them up in the alert table of that equipment's manual. They are 10000 or higher, or follow the maker's three letters (such as `FEC` for FURUNO). For the VDR's own alerts, see [Codes on the VDR's panel](#codes-on-the-vdrs-panel) for the Danelec DM100, Sperry VoyageMaster IV, FURUNO VR-3000 and VR-7000 and JRC JCY-1800/1850, and section 6.3 of the instruction manual 7ZPNA4384K for the JRC JCY-1900.
+- A maker's own numbers have no common meaning; look them up in the alert table of that equipment's manual. They are 10000 or higher, or follow the maker's three letters (such as `FEC` for FURUNO). For the VDR's own alerts, see [Codes on the VDR's panel](#codes-on-the-vdrs-panel) for the Danelec DM100, Sperry VoyageMaster IV, FURUNO VR-3000 and VR-7000, Highlander HLD-B2/S2 and JRC JCY-1800/1850, and section 6.3 of the instruction manual 7ZPNA4384K for the JRC JCY-1900.
 - The numbers in ALR and ALA are set by each device or ship. Where the sentence has no text, see that equipment's manual or the ship's alarm list.
 - Times are when the VDR received them. The event logs of JRC recorders also give the original code.
 - The event log of the JCY-1800/1850 lists when inputs, radar pictures and the external power were lost and restored, microphone self-tests, starts and stops, and the error codes of the operation panel with their meaning. An input is recorded as lost about 15 seconds after its last sentence. "Panel code" is the time when somebody pressed ALARM ACK (inferred), not when the alarm sounded.
@@ -582,7 +582,7 @@ Report problems at [GitHub issues](https://github.com/newqqo/vdr-review/issues).
 
 ## Codes on the VDR's panel
 
-When the panel of a VDR shows a code, on board or in a photo of the panel, look it up here. The meanings are reworded from the manuals; see the manual itself for what to do.
+When the panel of a VDR shows a code or an alarm text, on board or in a photo of the panel, look it up here. The meanings are reworded from the manuals; see the manual itself for what to do.
 
 ### Danelec DM100 and Sperry VoyageMaster IV
 
@@ -726,6 +726,27 @@ With bridge alert management (BAM mode), these alerts use "code/instance" instea
 | 412218/1, 412218/2 | Microphone self-test failed; audio interface board disconnected |
 | 412511/1, 412511/2, 412511/3 | Fixed capsule cannot be written to; float-free capsule; long-term disk |
 | 412511/4 | Main unit too hot, recording stopped |
+
+### Highlander HLD-B2/HLD-S2
+
+- Source: sections 1.1 and 2.3 and chapter 4 of the user guide HLD16 SS3 V1.3 (February 2008).
+- The panel shows texts, not codes. The first line tells how many messages there are and which one is shown; the last line is the system date (month-day) and time. The warning for a serial port may show the name of the equipment, such as `GYRO inactive`.
+- A warning also comes up when somebody switches off a radar, speed log or other equipment.
+- Interruptions of the recording are written to log files in the main unit, which are not erased after 12 hours. None of three real exports has these files; ask the ship or the maker for them when needed.
+
+| Message | Level | Meaning |
+| --- | --- | --- |
+| Power Failure | Alarm | AC and DC power are both lost |
+| Mic XX Error | Alarm | Microphone self-test failed (runs every 12 hours, with a short beep from each microphone) |
+| Frame Grabber Fail | Alarm | Picture capture card did not start properly |
+| PDU Disconnected | Alarm | Capsule disconnected |
+| PDU Bit Error | Alarm | Bit errors in the data of the capsule |
+| Video #N Sync Lost | Warning | No signal on picture input N: radar switched off, or wiring fault |
+| Serial #N Inactive | Warning | No data on serial port N, or not connected properly |
+| AC Failure, DC Failure | Warning | No AC power; no DC power |
+| Battery Break, Battery Low | Warning | Battery not connected; battery voltage too low |
+| Back up ERROR No Disk | Warning | No USB stick, poor contact, or still being recognized |
+| Back up ERROR Disk Full | Warning | Not enough space on the USB stick |
 
 ### JRC JCY-1800/1850
 
