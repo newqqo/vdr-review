@@ -1,7 +1,7 @@
 'use strict';
-// Fixed Node entry point for test_vdr_areas.py: how a layout is divided (areas.js). Pure functions, no page.
-const path = require('node:path');
-const A = require(path.resolve(__dirname, '../scripts/vdr_review/src/areas.js'));
+// Fixed Node entry point for test_vdr_areas.py: how a layout is divided (areas.js), and the few steps of layout.js that need no real page.
+const path = require('node:path'), fs = require('node:fs');
+const SRC = path.resolve(__dirname, '../scripts/vdr_review/src'), A = require(SRC + '/areas.js');
 const all = () => true;
 /** A box in pixels in a workbench of that size. */
 const px = (box, w, h) => ['left', 'top', 'width', 'height'].map((side, i) => Math.round((box[side][0] / 100 * (i % 2 ? h : w) + box[side][1]) * 100) / 100);
@@ -19,6 +19,39 @@ function cover(tree, shown = all, still = {}, w = 640, h = 420) {
     n[hits ? hits > 1 ? 'more' : 'one' : 'none']++;
   }
   return { outside, more: n.more, filled: n.one / (n.none + n.one + n.more) };
+}
+/** An element of the stand-in page: it keeps what layout.js sets and calls its listeners. */
+class El {
+  constructor(tag = 'div', id = '') { Object.assign(this, { tagName: tag.toUpperCase(), id, dataset: {}, style: {}, kids: [], on: {}, attrs: {}, hidden: false, isOpen: false, textContent: '', innerHTML: '', className: '',
+    offsetTop: 4, offsetHeight: 30, offsetWidth: 90, clientWidth: 1500, clientHeight: 850, scrollWidth: 0, scrollTop: 0, classList: { add() {}, remove() {}, toggle() {}, contains: () => false } }); }
+  get open() { return this.isOpen; }
+  set open(value) { if (this.isOpen === !!value) return; this.isOpen = !!value; for (const f of this.on.toggle || []) f({ target: this }); this.ontoggle?.({ target: this }); }
+  get children() { return this.kids; }
+  get firstElementChild() { return this.kids[0] ||= new El('i'); }
+  append(...kids) { for (const kid of kids) if (kid instanceof El) kid.parentElement = this; this.kids.push(...kids); }
+  addEventListener(type, f) { (this.on[type] ||= []).push(f); }
+  setAttribute(name, value) { this.attrs[name] = String(value); }
+  getAttribute(name) { return this.attrs[name] ?? null; }
+  removeAttribute(name) { delete this.attrs[name]; }
+  querySelector() { return this.found ||= Object.assign(new El('summary'), { dataset: { i18n: 'layout.x' } }); }
+  querySelectorAll() { return []; }
+  closest() { return this; }
+  getBoundingClientRect() { return { left: 0, top: 0, right: 90, bottom: 30, width: 90, height: 30 }; }
+  matches() { return false; } contains() { return false; } focus() {} scrollIntoView() {} remove() {}
+}
+/** layout.js as a page with these stored choices runs it. */
+function page(stored, hidden = []) {
+  const els = {}, resized = [], away = new Set(), $ = id => els[id] ||= new El('div', id);
+  let kept = JSON.stringify(stored), host = { changed() {} };
+  $('mapHead').append($('mapTitle'));
+  for (const id of ['radar', 'wave', 'event', 'conning', 'navigation', 'digital', 'raw', 'data', 'stream', 'target']) { $(id + 'Details').append(new El('summary')); $(id + 'Details').hidden = hidden.includes(id); }
+  $('layoutNames').kids = [...Object.keys(A.BUILT), 'mine'].map(name => Object.assign(new El('button'), { dataset: { layout: name } }));
+  const second = { has: id => away.has(id), list: () => [...away], arrange() {}, use(h) { host = h; }, send(id) { away.add(id); host.changed(); return true; }, bring(id) { away.delete(id); host.changed(); }, close() { away.clear(); host.changed(); } };
+  const given = { VDRAreas: A, VDRSecond: second, VDRI18n: { t: key => key, has: () => false }, VDRViewUtil: { byKey: () => false, download() {} }, window: { addEventListener() {} }, matchMedia: () => ({ matches: false, addEventListener() {} }),
+    document: { activeElement: null, documentElement: new El('html'), createElement: tag => new El(tag), addEventListener() {}, querySelectorAll: () => [] }, confirm: () => true, getComputedStyle: () => ({ fontSize: '13px' }), setTimeout: () => 0, clearTimeout() {},
+    localStorage: { getItem: () => kept, setItem: (_, value) => { kept = value; }, removeItem: () => { kept = null; } }, MutationObserver: class { observe() {} }, ResizeObserver: class { constructor(f) { resized.push(f); } observe() {} } };
+  const layout = new Function(...Object.keys(given), fs.readFileSync(SRC + '/layout.js', 'utf8') + '\nreturn VDRLayout;')(...Object.values(given)).init($, () => {}, () => {});
+  return { $, layout, away, resize: () => resized.forEach(f => f([])), bars: () => $('areaTools').kids.filter(e => e.className === 'splitter' && !e.hidden).length };
 }
 const S = A.split, simple = S('row', [50, 50], 'map', 'text');
 
@@ -61,11 +94,23 @@ const cases = {
     const three = S('row', [20, 30, 50], 'map', 'radar', 'text'), made = A.resize(three, [], 0, 1, 75), deep = A.resize(A.BUILT.typing, [0, 0], 0, 1, 25);
     return { sizes: made.sizes, portion: A.portion(made, 0, 1), deep: A.nodeAt(deep, [0, 0]).sizes, rest: A.nodeAt(deep, [0]).sizes, bars: boxes(three).bars.map(b => [b.value, b.limits]) };
   },
+  /** The transcript alone, everything else on a second screen, and an alert that opens its panel: it is shown beside the transcript, and the window can still be resized. */
+  alone() {
+    const p = page({ name: 'typing', trees: { typing: 'text' } }), before = p.bars();
+    p.layout.reveal('eventDetails'); p.resize();
+    const beside = page({ name: 'typing', trees: { typing: simple } }); beside.layout.reveal('eventDetails'); beside.resize();
+    return { before, open: p.$('eventDetails').open, bars: p.bars(), others: page({ name: 'typing', trees: { typing: simple } }).bars(), width: p.$('edpanel').style.width };
+  },
+  /** The button of the second window: what was there last, and the usual panels when this recording has none of those. */
+  second() {
+    const press = (second, hidden) => { const p = page({ name: 'typing', second }, hidden); p.$('layoutSecond').onclick(); return [...p.away]; };
+    return { last: press(['event', 'radar'], ['radar']), usual: press(['radar'], ['radar']), none: press([], []) };
+  },
   file() {
     const tree = A.BUILT.screens, text = A.write(tree, true), of = value => A.read(JSON.stringify({ type: 'vdr-review-layout', version: 1, ...value }));
     const bad = [S('row', [50, 50], 'map', 'radar'), S('row', [50, 50], 'text', 'text'), S('row', [50, 50], 'text', 'conning2'), S('row', [50], 'text'), S('row', [50, 0], 'text', 'map'),
       S('row', [50, null], 'text', 'map'), S('row', ['50', 50], 'text', 'map'), { dir: 'x', sizes: [1, 1], kids: ['text', 'map'] }, { dir: 'row', sizes: [1, 1, 1], kids: ['text', 'map'] },
-      S('row', Array(9).fill(1), ...A.PANELS.slice(0, 9)), 'map', null, 7, []];
+      S('row', Array(9).fill(1), ...A.PANELS.slice(0, 9)), 'map', null, 7, [], S('row', [1e308, 1e308], 'text', 'map'), S('col', [1e7, 50], 'text', 'map')];
     return { text, back: A.read(text), bom: !!A.read('\uFEFF' + text), bad: bad.map(tree => of({ tree })), unlocked: of({ tree, lock: 1 }).lock,
       other: [A.read('{'), A.read('null'), A.read(JSON.stringify({ type: 'other', version: 1, tree })), A.read(JSON.stringify({ type: 'vdr-review-layout', version: 2, tree }))],
       extra: of({ tree: { ...simple, note: 'SYNTHETIC', sizes: [1, 999] } }).tree };

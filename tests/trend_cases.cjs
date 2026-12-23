@@ -47,7 +47,7 @@ const cases = {
     return {
       telegraph: show(lanes([etl(1, 'c12', 'A', '04'), etl(5, 'c12', 'O', '13'), etl(7, 'c12', 'A', '13'), etl(1, 'c2', 'A', '02'), etl(9, 'c2', 'A', '')])),
       // A ship going astern reaches below the zero line; a log at rest that reads −0.1 does not move it.
-      astern: [-0.1, -3.4].map(v => T.speeds([[0, 8], [1, 2], [2, v]].map(([utc, stw]) => ({ utc, sog: null, stw })), 0, 3000, names.tr).map(l => [l.key, l.min, l.max])),
+      astern: [-0.1, -3.4].map(v => T.speeds({ points: { stw: { t: [0, 1000, 2000], v: [8, 2, v] } } }, 0, 3000, names.tr).map(l => [l.key, l.min, l.max])),
       speeds: show(lanes([rpm(1, 'E', 0, -480, ''), rpm(1, 'S', 1, 95, 100), rpm(2, 'S', 1, 90, 100), rpm(1, 'S', 2, 94, 40), rpm(2, 'S', 2, 94, 35)])),
       rot: show(lanes([rec(1, 'c2', 'HEROT,-12.0,A'), rec(2, 'c2', 'HEROT,-13.0,V')])),
       none: [lanes([]).length, T.lanes(undefined, 0, 1, names).length, T.heightOf([], [{}])],
@@ -90,6 +90,28 @@ const cases = {
     T.paint(ctx, list, at);
     return { lanes: show(list), two: show(two)[0].series.map(s => s[0]), readout: T.readout(list, 3000, names.tr),
       drawn: ctx.log.filter(e => e.ink === '#1c6dd0' && e.path.length > 2).map(e => e.path), words: ctx.log.filter(e => e.kind === 'text').map(e => [e.text, e.y]) };
+  },
+
+  // Two instruments on one input are two lines with their talkers; one input each is named by the input alone.
+  sources() {
+    const at = (make, a, b) => lanes([[1, a], [2, b]].flatMap(([i, talker]) => [0, 1, 2].map(s => rec(s + i / 10, 'c1', talker + make(i * 10 + s)))).sort((x, y) => x.t - y.t));
+    const labels = list => show(list).map(l => [l.key, l.series.map(s => [s[0], s[2].length])]);
+    return { rudder: labels(at(v => `RSA,${v}.0,A,,V`, 'AG', 'II')), order: labels(at(v => `ROR,${v}.0,A,,V,B`, 'AG', 'II')), steer: labels(at(v => `HTD,V,${v}.0,R,M,N,,,,,,,,,,,,`, 'AG', 'AP')),
+      depth: labels(at(v => `DPT,${v}.0,0.5`, 'SD', 'VD')), rot: labels(at(v => `ROT,${v}.0,A`, 'HE', 'TI')),
+      // An order and its answer from two talkers are one telegraph; two answers for one engine are two.
+      pair: labels(lanes([rec(1, 'e1', 'IIETL,,O,04,30,B,0'), rec(2, 'e1', 'RCETL,,A,04,30,B,0')])),
+      telegraphs: labels(lanes([rec(1, 'e1', 'IIETL,,A,04,30,B,0'), rec(2, 'e1', 'RCETL,,A,11,30,B,0')])) };
+  },
+  // The first moment of the window has the last value of every instrument, not only of the one that reported last.
+  before() {
+    const rpm = (sec, n, v) => rec(sec, 'd6', `ERRPM,E,${n},${v},,A`), list = lanes([rpm(60, 1, 90), rpm(75, 2, 95), rpm(90, 1, 91), rpm(105, 2, 96), rpm(120, 1, 92)], 80, 140);
+    const old = lanes([rec(1, 'c1', 'HEROT,5.0,A'), rec(300, 'c2', 'TIROT,6.0,A')], 290, 320), etl = lanes([rec(1, 'd5', 'RCETL,,A,04,30,B,0')], 900, 960);
+    return { values: list[0].series.map(s => T.valueAt(s, 80000)), old: show(old).map(l => l.series.length), etl: show(etl)[0].series[0][2] };
+  },
+  // Speeds change when they were received, not at the start of that second; of several in one second the last one counts.
+  speeds() {
+    const nav = { points: { sog: { t: [200, 950, 1950, 2950], v: [8, 8.1, 6, 5] }, stw: { t: [], v: [] } } }, list = T.speeds(nav, 0, 5000, names.tr);
+    return { lanes: list.map(l => [l.key, l.series[0].points]), at: [1000, 1949, 1950].map(ms => T.valueAt(list[0].series[0], ms).value), none: T.speeds({ points: {} }, 0, 1, names.tr).length };
   },
 
   // The window: reports outside it are left out, except the last one before it, which may still apply.

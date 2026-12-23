@@ -71,12 +71,12 @@ def test_propulsion_orders_lie_over_what_they_order():
 def test_thrusters_show_the_quantity_that_moves():
     r = case("thruster")
     first, second = r["lanes"]
-    assert (first["title"], first["range"], first["sided"]) == ("conn.of(thruster1|°)", [-15, 15], True)
+    assert (first["title"], first["range"], first["sided"]) == ("conn.of(conn.row.thruster(1)|°)", [-15, 15], True)
     assert first["series"] == [["trend.answer", False, [[1, 0.2], [6, -14]]], ["trend.telegraphOrder", True, [[1, 0], [5, -15]]]]
-    assert (second["title"], second["sided"]) == ("conn.of(thruster2|%)", False) and second["series"] == [["trend.telegraphOrder", True, [[1, 40], [5, 60]]]]
-    assert r["readout"][0] == "conn.of(thruster1|°)　trend.answer conn.portSide(14.0°)　trend.telegraphOrder conn.portSide(15.0°)"
+    assert (second["title"], second["sided"]) == ("conn.of(conn.row.thruster(2)|%)", False) and second["series"] == [["trend.telegraphOrder", True, [[1, 40], [5, 60]]]]
+    assert r["readout"][0] == "conn.of(conn.row.thruster(1)|°)　trend.answer conn.portSide(14.0°)　trend.telegraphOrder conn.portSide(15.0°)"
     # The short form names no unit. A thruster that is not in use, or never changes, is left out.
-    assert (r["bare"][0]["title"], r["bare"][0]["sided"]) == ("thruster1", False) and r["idle"] == 0
+    assert (r["bare"][0]["title"], r["bare"][0]["sided"]) == ("conn.row.thruster(1)", False) and r["idle"] == 0
     assert [s[0] for s in r["inputs"]["series"]] == ["conn.of(trend.answer|in c4)", "conn.of(trend.answer|in c9)"]
 
 
@@ -95,6 +95,26 @@ def test_depth_hangs_from_the_surface_and_keeps_its_references_apart():
 
 def test_window_keeps_the_last_report_before_it():
     assert series(case("window"), "rot")[0][2] == [[8, 8], [12, 12], [25, 25]]
+    r = case("before")
+    assert r["values"] == [{"value": 90, "age": 0}, {"value": 95, "age": 0}]
+    # An instrument that stopped minutes ago has no line, but a lever stays where it was put.
+    assert r["old"] == [1] and r["etl"] == [[1, 4]]
+
+
+def test_two_instruments_on_one_input_are_two_lines():
+    r = case("sources")
+    two = lambda label, *talkers: [[f"conn.of({label}|in c1 {t})", 3] for t in talkers]
+    assert r["rudder"] == [["rudder", two("trend.actual", "AG", "II")]]
+    assert r["order"] == [["rudder", two("trend.order", "AG", "II")]]
+    assert r["steer"] == [["rudder", two("trend.orderHtd", "AG", "AP")]]
+    assert r["depth"] == [["depth", two("trend.depth.T", "SD", "VD")]]
+    assert r["rot"] == [["rot", two("conn.row.rot", "HE", "TI")]]
+    assert r["pair"] == [["telegraphe1|0", [["trend.answer", 1], ["trend.telegraphOrder", 1]]]]
+    assert [key for key, _ in r["telegraphs"]] == ["telegraphe1|0|II", "telegraphe1|0|RC"]
+
+
+def test_speeds_change_when_they_were_received():
+    assert case("speeds") == {"lanes": [["sog", [[950, 8.1], [1950, 6], [2950, 5]]]], "at": [8.1, 8.1, 6], "none": 0}
 
 
 def test_lines_break_where_reports_stop():

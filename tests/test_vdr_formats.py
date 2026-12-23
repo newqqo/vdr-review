@@ -1386,7 +1386,7 @@ console.log('ok');
 
 def test_sentence_ship_state_and_csv_use_exact_receipt_cutoff_with_sources():
     script = """
-const VDR=V, T0=0, OFS=0, ofs=()=>OFS, {lastT}=require('""" + SRC + """/view_util.js');
+const VDR=V, T0=0, OFS=0, ofs=()=>OFS, {lastT,sourceNames,paired,telegraphKey}=require('""" + SRC + """/view_util.js');
 const tr=(k,p)=>p?.value??p?.label??k, sourceLabel=p=>'input'+p;
 const records=[
  {t:0,port:11,s:'$HEHDT,120,T'}, {t:0,port:12,s:'$IIRSA,1,A,,V'},
@@ -1433,7 +1433,7 @@ console.log(true);
 def test_conning_preserves_quiet_inputs_and_independent_order_answer_times():
     script = """
 const tr=(k,p)=>k==='conn.orderAnswer'?p.order+' / '+p.answer:k==='conn.age'?p.seconds+'s':p?.value??k;
-const sourceLabel=p=>'input'+p, queryMs=t=>t*1000, {lastT}=require('""" + SRC + """/view_util.js');
+const sourceLabel=p=>'input'+p, queryMs=t=>t*1000, {lastT,sourceNames,paired,telegraphKey}=require('""" + SRC + """/view_util.js');
 const base={t:0,port:1,engine:0,n:1,source:'S',order:'O',lever:'01',kind:'order',rpm:19,rpmUnit:'R'};
 const busy=Array.from({length:2200},(_,i)=>({...base,t:1+i,port:2,n:2,rpm:44}));
 const S={conning:{values:{
@@ -1465,7 +1465,7 @@ console.log(JSON.stringify({prior:atTime('telegraph1|0',when-1).text,current:pai
 def test_an_order_equal_to_its_answer_stands_once_on_screen_and_in_full_in_the_export():
     script = """
 const tr=(k,p)=>k==='conn.orderAnswer'?p.order+' / '+p.answer:k==='conn.orderAnswerSame'?'both '+p.value:p?.value??k;
-const sourceLabel=p=>'input'+p, queryMs=t=>t*1000, {lastT}=require('""" + SRC + """/view_util.js');
+const sourceLabel=p=>'input'+p, queryMs=t=>t*1000, {lastT,sourceNames,paired,telegraphKey}=require('""" + SRC + """/view_util.js');
 const base={t:0,port:1,engine:0,order:'O',lever:'01'};
 const S={conning:{values:{telegraph:[base,{...base,t:2000,order:'A',lever:'02'},{...base,t:4000,order:'A'}]}}};
 """
@@ -1482,7 +1482,7 @@ console.log(JSON.stringify([1000,2500,4500].map(ms=>{const v=conningValue(connin
 def test_two_rudder_inputs_are_both_shown_with_their_source_and_never_alternate():
     script = """
 const tr=(k,p)=>k==='conn.at'?p.value+' @'+p.place:k==='conn.age'?p.seconds+'s':p?.value??k;
-const sourceLabel=p=>'input'+p, queryMs=t=>t*1000, {lastT}=require('""" + SRC + """/view_util.js');
+const sourceLabel=p=>'input'+p, queryMs=t=>t*1000, {lastT,sourceNames,paired,telegraphKey}=require('""" + SRC + """/view_util.js');
 // Input 3 repeats the same value; input 22 follows the rudder and stops after 4 s. Their reports interleave.
 const rudder=[];
 for(let i=0;i<40;i++){rudder.push({t:i*1000,port:3,tag:'AGRSA',stbd:-0.4,portSide:null});if(i<5)rudder.push({t:i*1000+500,port:22,tag:'YXRSA',stbd:-5*i,portSide:null});}
@@ -1507,9 +1507,8 @@ console.log(JSON.stringify({before:text(-1)??null,first:text(400),both:[3400,360
 
 def test_ais_candidates_respect_selected_source_and_recompute_after_clock_shift():
     script = """
-const DSP=require('""" + SRC + """/dsp.js'), ownM=null, MLON=111320, MLAT=111132;
-const {aisTrack,windowTrack,candidateDistance}=require('""" + SRC + """/view_vessels.js');
-const own=[[1000,0,179.9998]], aisSources={}, osel={value:''}, cands=[];
+const ownM=null, LISTED=3000, {aisTrack,windowTrack,closest,plausible,nearestPass,MILE}=require('""" + SRC + """/view_vessels.js');
+const own=[[1000,0,179.9998],[2000,0,179.9998]], aisSources={}, osel={value:''}, cands=[];
 const ais={positions:{A:[[12000,0,20]],B:[[1100,0,20]]}};
 const S={csv:{tracks:{A:[[1000,0,-179.99927]],B:[[1100,0,-179.99927]]}}};
 let mode='vdr-first', clock=0;
@@ -1526,8 +1525,8 @@ osel.value='B';S.csv=null;const waiting=choose('vdr-first'),kept=osel.value;
 console.log(JSON.stringify([auto,vdr,csv,shifted,waiting,cands[0][1],kept]));
 """
     auto, vdr, csv, shifted, waiting, distance, kept = run_node(script)
-    assert auto == [["A", 104]] and vdr == []
-    assert csv == [["A", 104], ["B", 104]] and shifted == []
+    assert auto == [["A", 103]] and vdr == []
+    assert csv == [["A", 103], ["B", 103]] and shifted == []
     assert waiting == [["B", 0]] and distance is None and kept == "B"
 
 
@@ -1549,7 +1548,7 @@ def test_prefetch_does_not_let_a_size_hint_override_the_read_or_an_earlier_error
 
 def test_conning_lists_speed_log_components_distance_logs_and_instrument_headings():
     code = """
-const {lastT}=require('""" + SRC + """/view_util.js');
+const {lastT,sourceNames,paired,telegraphKey}=require('""" + SRC + """/view_util.js');
 const sourceLabel=String, tr=(k,p)=>JSON.stringify(p);
 const input=[];
 function add(type,f,valid=true) {
@@ -1591,7 +1590,7 @@ console.log(JSON.stringify({speed:CV.speedLog.map(x=>[x.water,x.ground]),distanc
 
 def test_conning_panel_and_summary_keep_simultaneous_rudder_inputs():
     code = """
-const {lastT}=require('""" + SRC + """/view_util.js');
+const {lastT,sourceNames,paired,telegraphKey}=require('""" + SRC + """/view_util.js');
 const sourceLabel=String, tr=(k,p)=>p?.which??p?.value??p?.port??k;
 const S={conning:{values:{rudder:[
  {port:8,t:100,stbd:4,portSide:null},

@@ -89,11 +89,21 @@ def test_a_divider_moves_only_its_two_neighbours():
     assert r["bars"] == [[40, [16, 84]], [37.5, [10, 90]]]
 
 
+def test_a_panel_opened_beside_the_transcript_alone_leaves_nothing_to_divide():
+    r = case("alone")
+    assert (r["before"], r["open"], r["bars"], r["others"]) == (0, True, 0, 1), r
+
+
+def test_the_second_window_always_opens_with_something():
+    r = case("second")
+    assert r["last"] == ["event"] and r["usual"] == ["map", "conning"] and r["none"] == ["map", "radar", "conning"]
+
+
 def test_a_layout_file_comes_back_and_anything_else_is_refused():
     r = case("file")
     written = json.loads(r["text"])
     assert set(written) == {"type", "version", "lock", "tree"} and written["type"] == "vdr-review-layout"
     assert r["back"] == {"tree": written["tree"], "lock": True} and r["bom"] and r["unlocked"] is False
-    assert r["bad"] == [None] * 14 and r["other"] == [None] * 4
+    assert r["bad"] == [None] * 16 and r["other"] == [None] * 4
     # Only what a layout is made of is read, and no area is smaller than its least share.
     assert r["extra"] == {"dir": "row", "sizes": [7.41, 92.59], "kids": ["map", "text"]}

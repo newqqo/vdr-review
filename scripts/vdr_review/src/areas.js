@@ -47,7 +47,7 @@
       }
       if (!node || (node.dir !== 'row' && node.dir !== 'col') || !Array.isArray(node.kids) || !Array.isArray(node.sizes)
         || node.kids.length < 2 || node.kids.length > MAX || node.kids.length !== node.sizes.length
-        || !node.sizes.every((/** @type {any} */ n) => typeof n === 'number' && Number.isFinite(n) && n > 0)) return null;
+        || !node.sizes.every((/** @type {any} */ n) => typeof n === 'number' && n > 0 && n <= 1e6)) return null;
       const kids = [];
       for (const kid of node.kids) {
         const good = read(kid);

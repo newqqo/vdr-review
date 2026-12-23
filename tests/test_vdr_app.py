@@ -526,15 +526,16 @@ console.log(JSON.stringify(Object.fromEntries(['1','2','3','4'].map(m=>[m,['vdr-
 
 @pytest.mark.skipif(not NODE, reason="node is not installed")
 def test_other_vessel_track_keeps_the_report_on_each_side_of_the_window_for_interpolation():
-    # Clipping to the window left the first and last seconds without a hull distance.
+    # Clipping to the window left the first and last seconds without a hull distance, and a ship at anchor away for minutes.
     source = source_of("app.js")
-    dsp = (ROOT / "scripts/vdr_review/src/dsp.js").as_posix()
-    code = "const DSP=require(" + json.dumps(dsp) + "),{OTHER_MAX_GAP_MS,windowTrack}=require(" + json.dumps(VESSELS) + ");\n" + """
+    code = "const {placeAt,windowTrack}=require(" + json.dumps(VESSELS) + ");\n" + """
 const W0=100000,W1=W0+600000,track=[];for(let t=W0-65000;t<=W1+65000;t+=10000)track.push([t,22+t/1e9,120,0,0,0]);
-const kept=windowTrack(track,W0,W1),edge=t=>!!DSP.interp(kept,t,OTHER_MAX_GAP_MS);
+const kept=windowTrack(track,W0,W1),edge=t=>!!placeAt(kept,t);
 const sparse=[[W0-120000,22,120],[W0+5000,22,120],[W1+200000,22,120]];
+// Every three minutes from 100 s before the window: at anchor, swinging there (44 m), and one that moved 100 m each time.
+const slow=step=>windowTrack([0,1,2,3,4,5].map(i=>[W0-100000+i*180000,22+i*step,120]),W0,W1),known=t=>[W0,W0+79999,W1].map(ms=>!!placeAt(t,ms));
 console.log(JSON.stringify({first:kept[0][0]-W0,last:kept.at(-1)[0]-W1,start:edge(W0),end:edge(W1),
- sparse:windowTrack(sparse,W0,W1).map(r=>r[0]-W0),before:windowTrack([[W0-1000,0,0]],W0,W1),
+ sparse:windowTrack(sparse,W0,W1).map(r=>r[0]-W0),anchored:known(slow(0)),swinging:known(slow(.0004)),drifting:known(slow(.0009)),old:windowTrack([[W0-601000,22,120],[W0+5000,22,120]],W0,W1).length,before:windowTrack([[W0-1000,0,0]],W0,W1),
  apart:windowTrack([[W0-30000,0,0],[W1+30000,0,0]],W0,W1),
  short:windowTrack([[W0-10000,0,0],[W0+30000,0,0]],W0,W0+20000)?.length}));
 """
@@ -542,7 +543,9 @@ console.log(JSON.stringify({first:kept[0][0]-W0,last:kept.at(-1)[0]-W1,start:edg
     result = json.loads(proc.stdout)
     assert result["first"] == -5000 and result["last"] == 5000   # one report on each side, no more
     assert result["start"] and result["end"]
-    assert result["sparse"] == [5000]                            # reports over 60 s away cannot bracket the window
+    # The last report before the window is kept as long as the map shows it, ten minutes; one long after tells nothing more.
+    assert result["sparse"] == [-120000, 5000] and result["old"] == 1
+    assert result["anchored"] == result["swinging"] == [True] * 3 and result["drifting"] == [False] * 3
     # A lone report outside the window is not data for that source; a close pair around a short window is.
     assert result["before"] is None and result["apart"] is None and result["short"] == 2
     assert "VDR.navNearestAt(nav, 'hdg'" in source and "navSampleAt(nav, 'hdg', sec * 1000, 2000)" not in source
@@ -566,7 +569,7 @@ console.log(JSON.stringify({fade:TARGET_FADE_MS,hide:TARGET_HIDE_MS,before:at(99
     assert r["last"] == [7000, 600000, True] and r["gone"] is None
     vessels, view_map, app = source_of("view_vessels.js"), source_of("view_map.js"), source_of("app.js")
     # A vessel chosen on the map stays in the list even when it never came within 3 km, and says so.
-    assert "if (chosen) cands.push([selected, distance(chosen)]);" in vessels and "d < 3000 ? 'candidate' : 'candidateFar'" in vessels
+    assert "cands.push([selected, d, d === null ? 'candidateUnknown' : d < LISTED ? 'candidate' : 'candidateFar']);" in vessels and "const LISTED = 3000;" in vessels
     assert "marker.on('click', () => chooseOther(m));" in view_map and "vessels.choose(m)" in app
 
 
@@ -609,32 +612,23 @@ console.log(JSON.stringify([
 
 def test_ais_groups_preserve_open_time_bounds_and_exact_distances_across_the_dateline():
     dsp = (ROOT / "scripts/vdr_review/src/dsp.js").as_posix()
-    code = "const DSP=require(" + json.dumps(dsp) + "),{candidateDistance}=require(" + json.dumps(VESSELS) + ");\n" + """
-const assert=require('node:assert/strict');
-const scale=111320;
-for(const time of [-30000,-29999.999,0,29999.999,30000]){
- const got=candidateDistance([[0,0,0]],scale,scale)([[time,0,0]]);
- assert.equal(got,Math.abs(time)===30000?3000:0);
-}
-for(const origin of [0,-179.99,179.99,90]){
- const own=Array.from({length:501},(_,k)=>[k*1001,Math.sin(k/19)*.05,DSP.wrapLon(origin+k*.0003-.06)]);
- const distance=candidateDistance(own,111132,scale);
- for(let j=0;j<40;j++){
-   const targets=Array.from({length:55},(_,i)=>[i*10000,.02*Math.cos(i),DSP.wrapLon(origin+j*.008-.15)]);
-   let nearest=3000;
-   for(const p of targets)for(const q of own)if(Math.abs(p[0]-q[0])<30000)
-     nearest=Math.min(nearest,Math.hypot((p[1]-q[1])*111132,DSP.wrapLon(p[2]-q[2])*scale));
-   assert.equal(distance(targets),nearest);
+    code = "const DSP=require(" + json.dumps(dsp) + "),{closest,placeAt}=require(" + json.dumps(VESSELS) + ");\n" + """
+const assert=require('node:assert/strict'),any=()=>null,miles=(own,track,from,to)=>closest(own,any,from,to)(track)?.range;
+// The bounds belong to the window; a millisecond outside does not. One report counts at its own time.
+const still=[[0,0,0],[30000,0,0],[60000,0,0]];
+for(const time of [-1,0,30000,60000,60001])
+ assert.equal(miles(still,[[time,0,0]],0,60000),time<0||time>60000?undefined:0);
+// Against both ships placed every 50 ms: never farther than the nearest of those moments, and not nearer than the time between them allows.
+for(const latitude of [0,60])for(const origin of [0,-179.99,179.99,90]){
+ const own=Array.from({length:301},(_,k)=>[k*1001,latitude+Math.sin(k/19)*.01,DSP.wrapLon(origin+k*.0001-.015)]);
+ const flat=(p,q)=>Math.hypot((p[1]-q[1])*60,DSP.wrapLon(p[2]-q[2])*60*Math.cos((p[1]+q[1])/2*Math.PI/180));
+ for(let j=0;j<8;j++){
+   const track=Array.from({length:31},(_,i)=>[i*10000,latitude+.002*Math.cos(i/3),DSP.wrapLon(origin+j*.004-.015)]);
+   let nearest=Infinity;
+   for(let ms=0;ms<=300000;ms+=50){const p=placeAt(track,ms),q=placeAt(own,ms);nearest=Math.min(nearest,flat([0,...p],[0,...q]));}
+   const got=miles(own,track,0,300000);
+   assert.ok(got<=nearest+1e-9&&got>nearest-.002,[latitude,origin,j,got,nearest].join());
  }
-}
-// Tight diagonal ties still use Math.hypot, including values whose
-// squares underflow and points near the 3 km cutoff.
-for (const step of [1e-170,1e-70,0.001,0.015,0.024]){
- const own=Array.from({length:97},(_,i)=>[i*11,0,0]);
- const track=Array.from({length:200},(_,i)=>[i*3,step*(1-i*1e-7),step*(1+i*1e-7)]);
- track.push([800,step,step*(1-1e-15)]);
- const exact=Math.min(3000,...track.map(p=>Math.hypot(p[1]*scale,p[2]*scale)));
- assert.equal(candidateDistance(own,scale,scale)(track),exact);
 }
 """
     subprocess.run(["node", "-e", code], check=True, text=True, encoding="utf-8")
@@ -644,23 +638,28 @@ def test_target_changes_reuse_own_positions_with_gaps_only_in_the_same_time_wind
     source = source_of("view_vessels.js")
     dsp = (ROOT / "scripts/vdr_review/src/dsp.js").as_posix()
     part = source[source.index("  let H = [],"):source.index("  function renderSetSummary(")]
-    code = "const DSP=require(" + json.dumps(dsp) + "),{hullSize,pointing}=require(" + json.dumps((SRC / "view_vessels.js").as_posix()) + ");\n" + """
-const assert=require('node:assert/strict'),T0=0,DUR=20,MLON=111320,MLAT=111132,OTHER_MAX_GAP_MS=60000;
+    code = "const DSP=require(" + json.dumps(dsp) + "),{hullSize,pointing,placeAt,plausible,nearestPass,middleHeading}=require(" + json.dumps((SRC / "view_vessels.js").as_posix()) + ");\n" + """
+const assert=require('node:assert/strict'),T0=0,DUR=82,MLAT=111132;
 let OFS=0,calls=0,summary;const ofs=()=>OFS;
-const own=[[0,1,179.999],[2000,1,179.999],[18000,1,179.999],[21000,1,179.999]];
+// Unknown for more than a minute, in which the ship moved.
+const own=[[0,1,179.999],[2000,1,179.999],[80000,1.001,179.999],[83000,1.001,179.999]];
 function ownHdgAt(t){calls++;return t===1?null:90}
 const fixed={checked:false},$=k=>k==='fixed'?fixed:{value:4};
 function afterModel(){}function renderSetSummary(od,td,mn){summary=mn}
 """ + part + """
-recalc();assert.equal(closestHull,null);assert.equal(calls,21);
-assert.deepEqual(H.map(row=>row[0]),[0,2,18,19,20]);
-otherTrack=[[0,1,-179.999,3,90,90],[22000,1,-179.999,3,90,90]];
-recalc();assert.equal(calls,21);assert.equal(summary,H[0]);assert.equal(closestHull,H[0]);
+recalc();assert.equal(closestHull,null);assert.equal(calls,83);
+assert.deepEqual(H.map(row=>row[0]),[0,2,80,81,82]);
+otherWay=[0,42000,84000].map(t=>[t,1,-179.999,3,90,90]);
+recalc();assert.equal(calls,83);assert.equal(summary,H[0]);assert.equal(closestHull,H[0]);
 assert.ok(summary[4]>200 && summary[4]<230);
 otherFixed={lat:1,lon:179.999,hdg:90};fixed.checked=true;OFS=0.9;
-recalc();assert.equal(calls,21);assert.equal(summary[4],0);
-OFS=1;recalc();assert.equal(calls,42);assert.deepEqual(H.map(row=>row[0]),[2,18,19,20,21]);
-otherTrack=null;recalc();assert.equal(summary,null);assert.equal(closestHull,null);
+// The second before a period that starts at 0.9 s is drawn, and is not the closest moment.
+recalc();assert.equal(calls,83);assert.equal(summary[4],0);assert.equal(summary,H[1]);
+OFS=1;recalc();assert.equal(calls,166);assert.deepEqual(H.map(row=>row[0]),[2,80,81,82,83]);
+// A degree of longitude is half as long at 60 degrees north.
+for(const p of own)p[1]=60;OFS=0;fixed.checked=false;otherWay=[0,42000,84000].map(t=>[t,60,-179.999,3,90,90]);
+recalc();assert.ok(summary[4]>100 && summary[4]<115);
+otherWay=null;recalc();assert.equal(summary,null);assert.equal(closestHull,null);
 """
     subprocess.run(["node", "-e", code], check=True, text=True, encoding="utf-8")
 
@@ -945,7 +944,7 @@ def test_kept_screen_entries_are_checked_before_reuse_and_own_position_is_chosen
     source = (ROOT / "scripts/vdr_review/src/app.js").read_text(encoding="utf-8")
     start = source.index("const MAX_INDEXED_SCREENS")
     end = source.index(chr(10) + "}" + chr(10), source.index("function validScreenEntry(")) + 3
-    own_start = source.index("  const nearWindow = r =>")
+    own_start = source.index("  const covered = (fixes, from, to) =>")
     own_end = source.index(chr(10), source.index("  const ownReports =", own_start)) + 1
     code = source[start:end] + """
 const good={size:100,modified:1,sha256:'a'.repeat(64),frame:{recv:5,time:null,unit:'D1',source:'',location:'',charts:[],image:{offset:44,length:50}}};
@@ -954,14 +953,26 @@ const bad=[null,{...good,sha256:'x'},{...good,modified:NaN},{...good,frame:{...g
 function choose(vdo,gps){const W0=3600000,W1=W0+600000,ais={ownFixes:vdo},nav={fixes:gps};
 """ + source[own_start:own_end] + """
  return ownReports===nav.fixes?'gps':'ais';}
-const at=(from,n,step=1000)=>Array.from({length:n},(_,i)=>({t:from+i*step}));
+const at=(from,n,step=1000)=>Array.from({length:n},(_,i)=>({t:from+i*step})),gps=at(3000000,2000);
 console.log(JSON.stringify({good:validScreenEntry(good),bad:bad.map(validScreenEntry),
- hourBefore:choose(at(0,30,10000),at(3000000,2000)),near:choose(at(3300000,30,10000),at(3000000,2000)),noGps:choose(at(0,30),[])}));
+ hourBefore:choose(at(0,30,10000),gps),near:choose(at(3300000,30,10000),gps),noGps:choose(at(0,30),[]),
+ all:choose(at(3000000,181,10000),gps),most:choose(at(3600000,57,10000),gps),less:choose(at(3600000,50,10000),gps),
+ holes:choose(at(3000000,600,2000).filter(r=>r.t%300000>=30000),gps),off:choose(at(3000000,600,2000).filter(r=>r.t<3700000||r.t>3800000),gps),
+ alone:choose(at(3600000,4,180000),at(4300000,300)),outside:choose(at(3300000,4,60000),at(4300000,300)),
+ anchored:choose(at(3000000,11,180000),gps),anchoredNoGps:choose(at(3000000,11,180000),[]),
+ lateGps:choose(at(3000000,181,10000),at(4000000,300)),slowGps:choose(at(3000000,11,180000),at(3000000,60,30000)),onlyGps:choose(at(0,30),at(3000000,60,30000))}));
 """
     result = json.loads(subprocess.run([NODE, "-e", code], check=True, capture_output=True, text=True, encoding="utf-8").stdout)
     assert result["good"] is True and result["bad"] == [False] * 7
-    # VDO only an hour before the window must not replace GPS that covers it.
-    assert result["hourBefore"] == "gps" and result["near"] == "ais" and result["noGps"] == "ais"
+    # VDO only an hour before the window, or for five minutes of it, must not replace GPS that covers it.
+    assert result["hourBefore"] == "gps" and result["near"] == "gps" and result["noGps"] == "ais"
+    # The positions of the own AIS stay in use while they cover nearly as much of the window as GPS; at anchor they come every three minutes.
+    assert [result[k] for k in ("all", "most", "less", "lateGps")] == ["ais", "ais", "gps", "ais"]
+    assert [result[k] for k in ("anchored", "anchoredNoGps", "slowGps", "onlyGps")] == ["gps", "ais", "gps", "gps"]
+    # Half a minute without a report is no gap; without any for part of the window GPS is better, however well AIS covers the time around it.
+    assert (result["holes"], result["off"]) == ("ais", "gps")
+    # What lies around the window counts only where neither has a position in it.
+    assert (result["alone"], result["outside"]) == ("ais", "gps")
     assert "windowRows = allRows.filter(r => r.time >= start && r.time <= end);" in source_of("view_digital.js")
 
 

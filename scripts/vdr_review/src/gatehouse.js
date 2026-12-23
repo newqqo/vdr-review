@@ -214,7 +214,7 @@ function coreError(key, params = {}) {
     return out.reverse();
   }
 
-  const api = { parseCsvText, csvSteps, parseTime, unzipEntries, unzipCsvs, merge, splitCsv };
+  const api = { parseCsvText, csvSteps, parseTime, unzipEntries, unzipCsvs, merge, splitCsv, dropOutliers };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.AISCSV = api;
 })(typeof self !== 'undefined' ? self : this);

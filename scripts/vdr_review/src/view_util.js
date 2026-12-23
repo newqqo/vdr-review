@@ -69,6 +69,24 @@
     return { rudder: mixed && rudder[0].signed ? [] : rudder, order: mixed && order[0].signed ? [] : order };
   }
 
+  /** Names the instrument a report came from: its input, and its talker too where that input has two. @param {any[] | undefined} rows @param {(port: any) => string} sourceLabel @returns {(x: any) => string} */
+  function sourceNames(rows, sourceLabel) {
+    const talkers = /** @type {Map<any, Set<any>>} */ (new Map());
+    for (const x of rows || []) { const known = talkers.get(x.port); if (known) known.add(x.talker); else talkers.set(x.port, new Set([x.talker])); }
+    return x => sourceLabel(x.port) + ((talkers.get(x.port)?.size || 0) > 1 ? ' ' + x.talker : '');
+  }
+  /**
+   * Which reports stand in one row: an order and its answer often come from two devices and belong together by their number.
+   * They are told apart by their source only where one of the two comes from more than one.
+   * @param {any[] | undefined} rows @param {(x: any) => string} number @param {(x: any) => string} part order or answer @param {(x: any) => string} source @returns {(x: any) => string}
+   */
+  function paired(rows, number, part, source) {
+    const first = new Map(), several = new Set();
+    for (const x of rows || []) { const k = number(x) + '\n' + part(x), from = source(x); if (!first.has(k)) first.set(k, from); else if (first.get(k) !== from) several.add(number(x)); }
+    return x => number(x) + (several.has(number(x)) ? '|' + source(x) : '');
+  }
+  const telegraphKey = (/** @type {any[] | undefined} */ rows) => paired(rows, x => x.port + '|' + x.engine, x => x.order, x => x.talker);
+
   /**
    * Keeps a row at the greatest height its text has needed, so text that wraps now and then
    * does not move everything below it. Reset when the width or the language changes.
@@ -129,7 +147,7 @@
   /** From this speed (kn) a vessel is under way; below it the course reported is that of the errors of the position. */
   const UNDER_WAY = 0.5;
 
-  const api = { patch, lastAtOrBefore, lastT, PAGE_ROWS, pageControls, pageStart, download, toClipboard, sizeText, signed, helm, steadyHeight, byKey, keepFocus, UNDER_WAY };
+  const api = { patch, sourceNames, paired, telegraphKey, lastAtOrBefore, lastT, PAGE_ROWS, pageControls, pageStart, download, toClipboard, sizeText, signed, helm, steadyHeight, byKey, keepFocus, UNDER_WAY };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.VDRViewUtil = api;
 })(typeof self !== 'undefined' ? self : this);

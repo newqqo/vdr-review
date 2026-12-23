@@ -6,7 +6,7 @@
   'use strict';
   const node = typeof module !== 'undefined' && module.exports;
   const VDR = node ? require('./vdr.js') : root.VDR, VDRTrend = node ? require('./view_trend.js') : root.VDRTrend;
-  const { lastT } = node ? require('./view_util.js') : root.VDRViewUtil;
+  const { lastT, sourceNames } = node ? require('./view_util.js') : root.VDRViewUtil;
   const STEPS = [1, 2, 5, 10, 30, 60], POSITION_MS = 10000, WIND_MS = 10000;
   /** To knots, by the MWV and MWD unit letter. */
   const KNOTS = /** @type {Record<string, number>} */ ({ N: 1, M: 3600 / 1852, K: 1 / 1.852, S: 1609.344 / 1852 });
@@ -39,10 +39,10 @@
         return lane.levels ? lane.text(v.value) + (v.age ? ' ' + tr('conn.age', { seconds: Math.round(v.age / 1000) }) : '') : fixed(v.value, 3);
       } });
     }
-    const winds = new Map();
-    for (const x of wind || []) { const k = x.ref + '|' + x.port; if (winds.has(k)) winds.get(k).push(x); else winds.set(k, [x]); }
+    const winds = new Map(), source = sourceNames(wind, sourceLabel);
+    for (const x of wind || []) { const k = x.ref + '|' + x.port + '|' + x.talker; if (winds.has(k)) winds.get(k).push(x); else winds.set(k, [x]); }
     for (const [k, rows] of [...winds].sort((a, b) => 'RTN'.indexOf(a[0][0]) - 'RTN'.indexOf(b[0][0]))) {
-      const many = [...winds.keys()].filter(other => other[0] === k[0]).length > 1, which = tr('values.wind.' + k[0]) + (many ? ' ' + sourceLabel(rows[0].port) : '');
+      const many = [...winds.keys()].filter(other => other[0] === k[0]).length > 1, which = tr('values.wind.' + k[0]) + (many ? ' ' + source(rows[0]) : '');
       const last = (/** @type {number} */ ms) => { const x = rows[lastT(rows, ms)]; return x && ms - x.t <= WIND_MS ? x : null; };
       out.push({ head: which + ' (°)', at: ms => fixed(last(ms)?.angle, 1) },
         { head: which + ' (kn)', at: ms => { const x = last(ms); return x ? fixed(x.speed * (KNOTS[x.unit] ?? NaN), 1) : null; } });

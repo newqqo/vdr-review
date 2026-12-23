@@ -736,7 +736,7 @@ function typedZone() {
 }
 
 // ---------- 3. AIS CSV ----------
-// AIS source rules (AIS_MODES, aisTrack, windowTrack, candidateDistance) are in view_vessels.js.
+// AIS source rules (AIS_MODES, aisTrack, windowTrack, closest) are in view_vessels.js.
 // Times without a zone use the zone field, so keep the text and parse it again when the zone changes.
 function parseAis(zone, parsed) {
   if (!S.csvTexts || (S.csv && S.csvZone === zone)) return;
@@ -1241,10 +1241,11 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   document.body.classList.toggle('editing', em.checked);
   em.onchange = () => { document.body.classList.toggle('editing', em.checked); try { localStorage.setItem('vdrreview:editmode', em.checked ? '1' : '0'); } catch (e) { /* ignore */ } };
 
-  // 本船位置：VDR 所錄本船 AIS（VDO，天線位置）；核聽時段前後 10 分鐘內不到 10 筆就用 GPS（GGA/RMC）。
-  // The navigation read range is about an hour wider than the window; VDO from that hour alone must not decide.
-  const nearWindow = r => r.t >= W0 - 600000 && r.t <= W1 + 600000;
-  const ownReports = ais.ownFixes.filter(nearWindow).length < 10 && nav.fixes.some(nearWindow) ? nav.fixes : ais.ownFixes;
+  // 本船位置：VDR 所錄本船 AIS（VDO，天線位置）；時段內 GPS（GGA/RMC）明顯涵蓋較久時改用 GPS，例如錨泊時每 3 分鐘才一筆 VDO。相隔 1 分鐘以內的船位算連續，單獨一筆算 1 ms。
+  // The navigation read range is about an hour wider than the window; VDO from that hour alone must not decide. Ten minutes around it count only where the window has neither.
+  const covered = (fixes, from, to) => { let ms = 0, last = -Infinity; for (const { t } of fixes) { if (t >= from && t <= to) ms++; if (t - last <= 60000) ms += Math.max(0, Math.min(t, to) - Math.max(last, from)); last = t; } return ms; };
+  const around = covered(ais.ownFixes, W0, W1) || covered(nav.fixes, W0, W1) ? 0 : 600000;
+  const ownReports = covered(ais.ownFixes, W0 - around, W1 + around) < 0.9 * covered(nav.fixes, W0 - around, W1 + around) ? nav.fixes : ais.ownFixes;
   VDR.markLost(ownReports, S.fixChanges);
   const own = ownReports.map(r => [r.t, r.lat, r.lon]);
   // The hull model interpolates positions on both sides of a second, so its heading may come from the nearest
@@ -1261,9 +1262,8 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
 
   const MLAT = 111132;
   const ownMid = own.length ? own[Math.floor(own.length / 2)] : [0, 22.6, 120.3];
-  const MLON = 111320 * Math.cos(ownMid[1] * Math.PI / 180);
   // ---- 候選對方船與船體模擬（view_vessels.js）----
-  const vessels = VDRVesselsView.create({ ...view, ais, ownM, ownSt, own, ownHdgAt, MLAT, MLON,
+  const vessels = VDRVesselsView.create({ ...view, ais, ownM, ownSt, own, ownHdgAt, MLAT,
     afterModel: () => { resetGhosts(); drawOtherStatic(); tick(); aisNote(); } });
   const { osel, names, aisSources, usedSource, refreshCandidates, candidateLabels, otherChanged, dims, recalc, renderSetSummary, hAt } = vessels;
 
@@ -1304,7 +1304,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   const chooseOther = (m) => { if (osel.value !== m && vessels.choose(m)) osel.dispatchEvent(new Event('change')); };
 
   // ---- 地圖（view_map.js）----
-  const mapView = VDRMapView.create({ ...view, ownM, own, ownMid, MLAT, MLON, ownHdgAt, ownMotion, BASEMAPS, rememberBasemap, chartName, chartFrames,
+  const mapView = VDRMapView.create({ ...view, ownM, own, ownMid, MLAT, ownHdgAt, ownMotion, BASEMAPS, rememberBasemap, chartName, chartFrames,
     osel, names, aisSources, stations: ais.stations, otherTrack: vessels.otherTrack, dims, samples: vessels.samples, hAt, chooseOther });
   const { map, ownMarker, drawMap, drawOtherStatic, refreshOwnLine, mapLabels, tileSt, resetGhosts } = mapView;
 

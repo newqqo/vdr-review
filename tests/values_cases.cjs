@@ -35,6 +35,11 @@ const cases = {
     return { plain: list([{ t: T, lat: 1, lon: 2 }]).length, marked: list([{ t: T, lat: 1, lon: 2 }, { t: T + 5000, lat: 1, lon: 2, fix: 'estimated' }])[2],
       lost: list([{ t: T, lat: 1, lon: 2, lost: T + 4000 }]) };
   },
+  // Two wind gauges on one input have columns of their own, named by their talkers; one gauge needs no name.
+  winds() {
+    const wind = (talker, angle) => ({ t: T, port: 3, talker, ref: 'R', angle, speed: 10, unit: 'N' }), of = list => VALUES.columns({ lanes: [], nav: { points: {} }, positions: [], wind: list, tr, sourceLabel: names.sourceLabel }).map(c => [c.head, c.at(T)]);
+    return { two: of([wind('II', 30), wind('WI', 200)]), one: of([wind('II', 30)]) };
+  },
   async steps() {
     const out = {};
     for (const step of VALUES.STEPS) out[step] = (await VALUES.table([], { from: T, to: T + 60000, step, local: String, heads: ['a'] })).rows;
