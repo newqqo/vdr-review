@@ -7,13 +7,13 @@ const VDRMapView = (() => {
 /**
  * Builds the map and returns drawMap(t) and the language refresh.
  * @param {VDRViewContext & { ownM: string | null, own: number[][], ownMid: number[], MLAT: number, MLON: number,
- *   ownHdgAt: (sec: number) => number | null, ownMotion: (sec: number) => { sog: number | null, cog: number | null }, BASEMAPS: string[], rememberBasemap: (key: string) => void, chartName: (layer: any) => string,
+ *   ownHdgAt: (sec: number) => number | null, ownMotion: (sec: number) => { sog: number | null, cog: number | null }, BASEMAPS: string[], rememberBasemap: (key: string) => void, chartName: (layer: any) => string, chartFrames: (layer: any) => boolean,
  *   osel: any, names: Record<string, string>, aisSources: any, stations: any, otherTrack: () => any, dims: (p: string) => any,
  *   samples: () => any[], hAt: (t: number) => any, chooseOther: (mmsi: string) => void }} deps
  */
 function create(deps) {
   const { $, tr, esc, fmtDT, seekReport, tz, S, W0, ownM, own, ownMid, MLAT, MLON, reviewStart, reviewEnd, queryMs, tNow, ownHdgAt, ownMotion,
-    BASEMAPS, rememberBasemap, chartName, osel, names, aisSources, stations, otherTrack, dims, samples, hAt, chooseOther } = deps;
+    BASEMAPS, rememberBasemap, chartName, chartFrames, osel, names, aisSources, stations, otherTrack, dims, samples, hAt, chooseOther } = deps;
   let credit = '<a href="https://maps.nlsc.gov.tw/pro/use_clause.jsp" target="_blank" rel="noopener">' + esc(tr('map.credit')) + '</a>';
   const photo = L.tileLayer('https://wmts.nlsc.gov.tw/wmts/PHOTO2/default/GoogleMapsCompatible/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 19, attribution: credit });
   const emap = L.tileLayer('https://wmts.nlsc.gov.tw/wmts/EMAP/default/GoogleMapsCompatible/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 17, attribution: credit });
@@ -154,8 +154,8 @@ function create(deps) {
     lines.push(tr('chart.dataDate', { date: layer.date || tr('chart.dateUnknown') }));
     return lines.map(esc).join('<br>');
   }
-  function chartLayer(layer) {
-    const g = L.layerGroup(), color = CHART_COLOR[layer.kind] || CHART_COLOR.other, dashed = layer.kind === 'channels' || layer.kind === 'lights';
+  function drawChart(layer, g) {
+    const color = CHART_COLOR[layer.kind] || CHART_COLOR.other, dashed = layer.kind === 'channels' || layer.kind === 'lights';
     for (const f of layer.features) {
       let shape;
       if (layer.geometry === 'point') {
@@ -167,17 +167,31 @@ function create(deps) {
       else shape = L.polygon(f.g, { color, weight: 1, opacity: 0.8, fillOpacity: 0.04, dashArray: layer.kind === 'channels' ? '6 4' : null });
       shape.bindTooltip(() => chartTip(layer, f.p), { sticky: true }).addTo(g);
     }
-    return g;
   }
-  const chartGroups = new Set();
-  map.on('overlayadd', (e) => { if (chartGroups.has(e.layer)) e.layer.eachLayer((l) => l.bringToBack()); });
+  // One entry in the layer list for each kind of data, and for each date when a kind is loaded with several.
+  /** @type {Map<string, { layer: any, chart: any, text: () => string }>} */
+  const chartGroups = new Map();
+  // Charts lie under the tracks: areas at the bottom, then lines, then points, so that pointing at a light gives its name and not that of the area around it.
+  function chartsToBack() {
+    const drawn = [...chartGroups.values()].filter((c) => map.hasLayer(c.layer)).flatMap((c) => c.layer.getLayers());
+    const rank = (l) => l instanceof L.CircleMarker ? 0 : l instanceof L.Polygon ? 2 : 1;
+    for (const r of [0, 1, 2]) for (const l of drawn) if (rank(l) === r) l.bringToBack();
+  }
+  map.on('overlayadd', (e) => { if ([...chartGroups.values()].some((c) => c.layer === e.layer)) chartsToBack(); });
   S.addCharts = (layers) => {
     for (const layer of layers) {
-      const g = chartLayer(layer);
-      chartGroups.add(g); g.addTo(map); g.eachLayer((l) => l.bringToBack());
-      const entry = { layer: g, text: () => chartName(layer) };
-      overlayLabels.push(entry); layerControl.addOverlay(g, entry.text());
+      const key = [chartName(layer), layer.date].join('/');
+      let entry = chartGroups.get(key);
+      if (!entry) {
+        const several = () => [...chartGroups.values()].some((c) => c.chart !== layer && chartName(c.chart) === chartName(layer));
+        entry = { layer: L.layerGroup(), chart: layer, text: () => tr('chart.layer', { kind: chartName(layer) }) + (several() ? ' ' + (layer.date || tr('chart.dateUnknown')) : '') };
+        chartGroups.set(key, entry); overlayLabels.push(entry);
+        if (!chartFrames(layer)) entry.layer.addTo(map);
+      }
+      drawChart(layer, entry.layer);
     }
+    for (const entry of chartGroups.values()) { layerControl.removeLayer(entry.layer); layerControl.addOverlay(entry.layer, entry.text()); }
+    chartsToBack();
   };
   S.addCharts(S.charts);
   // What is drawn along with the layers: speed vectors and the trail.

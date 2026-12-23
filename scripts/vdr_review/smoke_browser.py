@@ -20,7 +20,7 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
-from synthetic_charts import chart_zip, sample_layers
+from synthetic_charts import POLYGON, WGS84, chart_zip, dbf, sample_layers, shp
 from verify_longform import BROWSERS, TAIPEI
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -220,7 +220,10 @@ def check_privacy_controls(browser, html: Path, folder: Path, out: Path) -> dict
     charts = out / "SYNTHETIC_CHARTS_SHP.zip"
     charts.write_bytes(chart_zip({k: v for k, v in layers.items() if not k.startswith("channel")}))
     more = out / "SYNTHETIC_FAIRWAYS_SHP.zip"
-    more.write_bytes(chart_zip({k: v for k, v in layers.items() if k.startswith("channel")}))
+    # An area without a name around the first light, as in the packages of aids to navigation.
+    frame = {"shp": shp(POLYGON, [[[(120.25, 22.50), (120.25, 22.56), (120.35, 22.56), (120.35, 22.50), (120.25, 22.50)]]]),
+             "dbf": dbf([("HEIGHT", "N", 8)], [("0",)]), "cpg": "UTF-8", "prj": WGS84}
+    more.write_bytes(chart_zip({"light_A_1150918": frame, **{k: v for k, v in layers.items() if k.startswith("channel")}}))
     context = browser.new_context(timezone_id=TAIPEI, locale="zh-TW", viewport={"width": 1440, "height": 1080})
     network, errors = [], []
     context.route("http://**/*", lambda route: (network.append(route.request.url), route.abort()))
@@ -235,7 +238,7 @@ def check_privacy_controls(browser, html: Path, folder: Path, out: Path) -> dict
     page.locator("#fchart").set_input_files(str(charts))
     page.wait_for_function("(()=>{const s=document.getElementById('chartsum');return !s.hidden&&!s.hasAttribute('aria-busy');})()")
     summary = page.locator("#chartsum").inner_text()
-    assert "已讀取 海圖：助導航設施（點）：2 筆" in summary and "已讀取 海圖：等深線（線）：2 筆" in summary, summary
+    assert "已讀取 助導航設施：2 筆" in summary and "已讀取 等深線：2 筆" in summary, summary
     assert "圖資日期（依檔名）：2026-09-18" in summary, summary
     load_folder(page, folder)
     page.wait_for_timeout(1500)
@@ -243,12 +246,39 @@ def check_privacy_controls(browser, html: Path, folder: Path, out: Path) -> dict
     assert not network, network
     assert page.locator("#map").get_attribute("data-basemap") == "不載入底圖（不連網）"
     overlays = page.locator(".leaflet-control-layers-overlays").inner_text()
-    assert "海圖：助導航設施（點）" in overlays and "海圖：等深線（線）" in overlays, overlays
+    assert "海圖：助導航設施" in overlays and "海圖：等深線" in overlays, overlays
     # More layers can be added after loading, from the navigation section.
     page.locator("#toolDock [data-tab=navigation]").click()
-    page.locator("#fchartAdd").set_input_files(str(more))
+    with page.expect_file_chooser() as chooser:
+        page.locator("#fchartAddBtn").click()
+    chooser.value.set_files(str(more))
     page.wait_for_function("document.getElementById('chartaddsum').textContent.includes('航道')")
-    assert "海圖：航道（區）" in page.locator(".leaflet-control-layers-overlays").inner_text()
+    listed = lambda: page.evaluate("""Object.fromEntries([...document.querySelectorAll('.leaflet-control-layers-overlays label')]
+      .map(l=>[l.textContent.trim(),l.querySelector('input').checked]).filter(([name])=>name.startsWith('海圖')))""")
+    names = listed()
+    assert names == {"海圖：助導航設施": True, "海圖：等深線": True, "海圖：航道": True, "海圖：助導航設施（區）": False}, names
+    # The same file again, now from the layer list: nothing is drawn or listed twice.
+    drawn = "(()=>{let n=0;__vdrReview.map.eachLayer(()=>n++);return n})()"
+    page.locator("#follow").uncheck()
+    page.evaluate("__vdrReview.map.setView([22.53,120.30],13,{animate:false})")
+    page.wait_for_timeout(300)
+    before = page.evaluate(drawn)
+    page.locator("#chartaddsum").evaluate("n=>{n.textContent=''}")
+    page.locator(".leaflet-control-layers-toggle").hover()
+    with page.expect_file_chooser() as chooser:
+        page.locator("#layerChartsBtn").click()
+    chooser.value.set_files(str(more))
+    page.wait_for_function("document.getElementById('chartaddsum').textContent.includes('航道')")
+    assert (listed(), page.evaluate(drawn)) == (names, before), "a file chosen again is drawn once"
+    # With the areas shown, the pointer still finds the light inside one.
+    page.locator(".leaflet-control-layers-overlays label", has_text="助導航設施（區）").locator("input").check()
+    box, at = page.locator("#map").bounding_box(), page.evaluate("(()=>{const p=__vdrReview.map.latLngToContainerPoint([22.53,120.30]);return [p.x,p.y]})()")
+    for dx in (60, 0):
+        page.mouse.move(box["x"] + at[0] + dx, box["y"] + at[1] + dx / 2)
+        page.wait_for_timeout(150)
+    tip = page.locator("#map .leaflet-tooltip").all_inner_texts()
+    assert len(tip) == 1 and "合成燈塔甲" in tip[0], tip
+    page.locator("#follow").check()
     page.locator("#toolDock [data-tab=navigation]").click()
     page.locator("#edcompose").fill("SYNTHETIC kept in the browser copy")
     page.locator("#edcompose").press("Enter")
