@@ -279,6 +279,25 @@ run(async()=>{
     assert result == [True, True, 3]
 
 
+def test_the_last_case_file_is_kept_beside_the_index_and_forgotten_with_its_recording():
+    result = node(LOCAL + """
+run(async()=>{
+  const files={p:{sha256:'c'.repeat(64)}},file={name:'case.json'};
+  await L.rememberCase('R1',{identity:'I1',handle:file,mark:'m1'},1);await L.rememberCase('R2',{identity:'I2',handle:file,mark:'m2'},2);
+  for(const bad of [{identity:'',handle:file,mark:'m'},{identity:'I',handle:null,mark:'m'},{identity:'I',handle:file,mark:''}])await L.rememberCase('R3',bad,3);
+  // Indexes and case files do not push each other out.
+  for(let i=0;i<L.MAX_INDEXES+2;i++)await L.saveIndex('K'+i,{identity:'X',files},100+i);
+  const kept=[(await L.caseFile('R1')).mark,(await L.caseFile('R2')).handle.name,await L.caseFile('R3'),await L.caseFile('K5')];
+  const indexes=[...stores.indexes.values()].filter(r=>!r.handle).length;
+  await L.forgetRecording('I1');const one=[await L.caseFile('R1'),!!await L.caseFile('R2')];
+  for(let i=0;i<L.MAX_INDEXES+2;i++)await L.rememberCase('C'+i,{identity:'I',handle:file,mark:'m'},200+i);
+  const cases=[...stores.indexes.values()].filter(r=>r.handle).length;await L.clearAll();
+  console.log(JSON.stringify({kept,indexes,one,cases,gone:await L.caseFile('C9'),max:L.MAX_INDEXES}));
+});""")
+    assert result["kept"] == ["m1", "case.json", None, None] and result["indexes"] == result["max"]
+    assert result["one"] == [None, True] and result["cases"] == result["max"] and result["gone"] is None
+
+
 def test_clear_waits_for_pending_storage_writes_and_verifies_deletion():
     result = node(LOCAL + """
 run(async()=>{

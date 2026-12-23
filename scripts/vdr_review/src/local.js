@@ -107,9 +107,22 @@ async function saveIndex(key, { identity, files, screens }, now) {
   // values back only when there are enough entries to require eviction.
   const db = backend();
   if (db.count && await db.count('indexes') <= MAX_INDEXES) return true;
-  const extra = (await db.all('indexes')).sort(byUse).slice(MAX_INDEXES);
+  const extra = (await db.all('indexes')).filter(r => !r.handle).sort(byUse).slice(MAX_INDEXES);
   for (const record of extra) await backend().delete('indexes', record.key);
   return true;
+}
+
+// The case file last opened or saved into, so that the next visit goes on with it. It lies beside the index of its recording and
+// is forgotten with it. mark: which contents of the file were on screen then.
+async function rememberCase(key, { identity, handle, mark }, now) {
+  if (!key || !identity || !handle || !mark) return;
+  await backend().put('indexes', { key: 'case:' + key, identity, handle, mark, usedAt: now });
+  const old = (await backend().all('indexes')).filter(r => r.handle).sort(byUse).slice(MAX_INDEXES);
+  for (const record of old) await backend().delete('indexes', record.key);
+}
+async function caseFile(key) {
+  const record = available() ? await backend().get('indexes', 'case:' + key) : null;
+  return record && record.handle && record.mark ? record : null;
 }
 
 async function listFolders() { return (await backend().all('folders')).filter(f => f && f.handle).sort(byUse); }
@@ -233,7 +246,7 @@ function ordered(work) {
   };
 }
 const api = { FORMAT, MAX_FOLDERS, MAX_INDEXES, idbBackend, available, canRemember, folderKey, walkFolder, entryHandle,
-  getIndex: ordered(getIndex), saveIndex: ordered(saveIndex), listFolders: ordered(listFolders),
+  getIndex: ordered(getIndex), saveIndex: ordered(saveIndex), rememberCase: ordered(rememberCase), caseFile: ordered(caseFile), listFolders: ordered(listFolders),
   rememberFolder: ordered(rememberFolder), updateFolder: ordered(updateFolder), forgetFolder: ordered(forgetFolder),
   forgetRecording: ordered(forgetRecording), counts: ordered(counts), clearAll: ordered(clearAll) };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.VDRLocal = api;
