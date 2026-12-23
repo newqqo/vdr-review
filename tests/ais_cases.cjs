@@ -45,7 +45,7 @@ const cases = {
     return { stations: d.stations, vessels: Object.keys(d.positions), names: Object.keys(d.statics) };
   },
   // VDR time against the UTC of base stations: one steady with a 3 s step, one that does not take UTC directly and is a
-  // day out, one with both kinds; repeated messages, messages without a time and the ship's own (VDO) do not count.
+  // day out, one with both kinds, one whose date is 1024 weeks early; repeated messages, messages without a time and the ship's own (VDO) do not count.
   shoreTimes() {
     const T0 = Date.UTC(2030, 0, 1, 8, 0, 0), all = [];
     for (let i = 0; i < 80; i++) {
@@ -53,6 +53,7 @@ const cases = {
       all.push(...recs(t - 0.1, clock(2000001, (t + (i < 40 ? 0 : 3)) * 1000)));
       all.push(...recs(t + 0.9 + i % 50, clock(2000002, (t - 86400) * 1000, { sync: 1 })));
       if (i < 5) all.push(...recs(t + 0.2, clock(2000003, t * 1000)), ...recs(t + 7, clock(2000003, t * 1000, { sync: 2 })));
+      if (i < 20) all.push(...recs(t + 0.3, clock(2000006, (t - 1024 * 7 * 86400) * 1000)));
       if (i < 9) all.push(...recs(t + 40, clock(2000001, t * 1000, { repeat: 1 })), ...recs(t, clock(2000004, t * 1000), 'VDO'));
     }
     for (const fields of [{ y: 0 }, { mo: 0 }, { d: 0 }, { h: 24 }, { mi: 60 }, { s: 60 }]) all.push(...recs(T0 / 1000, clock(2000005, T0, { fields })));

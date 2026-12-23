@@ -1891,7 +1891,8 @@ function coreError(key, params = {}) {
     for (const kind of Object.values(stations)) for (const one of Object.values(kind)) one.track.sort((a, c) => a[0] - c[0]);
     const shoreTimes = [];
     for (const [mmsi, { direct, other }] of shore) shoreTimes.push({ mmsi, direct: direct.length > 0, ...(yield* timeCheck(direct.length ? direct : other)) });
-    shoreTimes.sort((a, b) => +b.direct - +a.direct || b.n - a.n || (a.mmsi < b.mmsi ? -1 : 1));
+    // The reference is the first one: direct, a right date before one with a GPS week rollover, then the most messages.
+    shoreTimes.sort((a, b) => +b.direct - +a.direct || +!!a.rollover_weeks - +!!b.rollover_weeks || b.n - a.n || (a.mmsi < b.mmsi ? -1 : 1));
     const ownMmsi = Object.entries(ownCount).sort((a, c) => c[1] - a[1])[0]?.[0] || null;
     return { positions: pos, statics: st, details, stations, shoreTimes, texts, ownMmsi, ownFixes: ownFixes.filter(r => r.mmsi === ownMmsi).sort((a, b) => a.t - b.t),
       ...(coverage ? { coverage } : {}) };

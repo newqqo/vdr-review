@@ -36,10 +36,13 @@ def test_buoys_base_stations_and_aircraft_are_kept_apart_from_vessels():
 def test_the_time_that_base_stations_broadcast_is_compared_with_vdr_time():
     # A clock outside the ship. Stations that take UTC directly come first and are the only reference.
     r = case("shoreTimes")
-    steady, mixed, indirect = r["times"]
+    steady, mixed, early, indirect = r["times"]
     assert steady == {"mmsi": "002000001", "direct": True, "n": 80, "median_s": -0.1, "p05_s": -3.1, "p95_s": -0.1, "steps": [[399.9, -3]]}
     # Of a station with both kinds of message only the direct ones count.
     assert mixed == {"mmsi": "002000003", "direct": True, "n": 5, "median_s": 0.2, "p05_s": 0.2, "p95_s": 0.2, "steps": []}
+    # A station whose own GPS receiver has a week rollover: the time of day is right, so it can serve, after the others.
+    weeks = 1024 * 7 * 86400
+    assert (early["mmsi"], early["n"], early["rollover_weeks"], early["rest_s"], early["median_s"]) == ("002000006", 20, 1024, 0.3, pytest.approx(weeks + 0.3))
     assert (indirect["mmsi"], indirect["direct"], indirect["n"]) == ("002000002", False, 80) and 86400 < indirect["median_s"] < 86460
     assert r["none"] == []
 
