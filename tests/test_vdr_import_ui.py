@@ -62,8 +62,9 @@ def test_primary_merge_keeps_front_review_and_current_file_handle_not_incoming_h
     ]
     assert len({c["id"] for c in result["cues"]}) == 2
     assert result["picks"] == 1 and result["writes"] == 2 and result["foreignWrites"] == 0
-    # Its notes come along; the time correction here stays, and the preview says that they differ.
-    assert result["extra"]["events"] == "只在公司副檔" and result["extra"]["time_offset_s"] == 0 and "校時不同" in result["summary"]
+    # Its notes and its time correction come along, as neither was touched here, and the preview says so.
+    assert result["extra"]["events"] == "只在公司副檔" and result["extra"]["time_offset_s"] == 30
+    assert "事件筆記 1 行 · 校時或設定有更新" in result["summary"]
 
 
 @pytest.mark.parametrize("version,expected_picks,expected_opened_writes", [(2, 1, 0), (3, 1, 0), (4, 0, 1)])
@@ -333,7 +334,8 @@ def test_v4_merge_history_preserves_source_t0_and_fractional_time_shift_not_disp
 })();
 """)
     assert result["previewUnchanged"] and result["alerts"] == []
-    assert result["t0"] == "2026-01-01T00:00:00.000Z" and result["offset"] == 0
+    # The correction is that of the file, as none was set here; the lines are placed by the source clock.
+    assert result["t0"] == "2026-01-01T00:00:00.000Z" and result["offset"] == 600
     assert [(c["start"], c["end"]) for c in result["cues"]] == [(0, 2), (11.25, 13.25)]
     assert result["history"] == [{
         "t0_utc": "2026-01-01T00:00:10.250Z", "timeShiftSeconds": 10.25,
@@ -437,7 +439,7 @@ def test_blank_session_opens_the_whole_case_and_merge_says_what_it_keeps():
 """)
     assert result["blank"] == {
         "first": True, "primary": "pbtn", "label": "開啟案件（含事件筆記與校時）", "mergeIn": "DETAILS",
-        "scope": "「合併」加入檔案多出來的，更新那邊改過的；兩邊都改過的，兩份都保留。",
+        "scope": "「合併」加入檔案多出來的，更新那邊改過的；兩邊把同一句改成不同字句時，兩份都保留。",
     }
     # Nothing to protect in a blank session, so no confirmation; notes and the time offset come back.
     assert result["opened"] == {"prompts": 0, "events": "SYNTHETIC saved event", "offset": 30,
@@ -836,6 +838,63 @@ def test_taking_turns_with_one_file_brings_nothing_old_back():
     assert not result["after"]["dirty"]
 
 
+def test_a_setting_changed_on_both_sides_is_shown_with_both_values_and_the_one_on_screen_stays():
+    result = on_disk(OTHERS + r"""
+(async()=>{
+ const out={},clock=s=>(l,f)=>{f.extra.time_offset_s=s;f.extra.time_offset_basis='對過 AIS';};
+ const d=onDisk(three());await openDisk(d);$('projectImportReplace').onclick();
+ // Only there: taken over, and it is said.
+ colleague(d,clock(12));await $('saveP').onclick();out.there=[asked(),extra.time_offset_s,said()];
+ // Both: the panel shows the two values. A line dragged on both sides is told in the same way.
+ extra.time_offset_s=5;extra.time_offset_basis='甲';editor.state().A1[0].end=1.5;editor.changed();colleague(d,(l,f)=>{clock(7)(l,f);l[0].start=0.4;});
+ await $('saveP').onclick();out.both=[asked(),$('projectImportSummary').textContent,$('projectImportConflictList').children.map(x=>x.textContent)];
+ $('projectImportMerge').onclick();await settled();const f=JSON.parse(d.text);out.after=[f.extra.time_offset_s,f.state.A1[0].start,f.state.A1[0].end,editor.dirty()];
+ // Nothing new on either side: the file stays as it is, but for the time it was saved.
+ const body=()=>d.text.replace(/"saved_at":"[^"]*"/,''),before=body();await $('saveP').onclick();out.same=body()===before;out.history=(f.import_history||[]).length;
+ console.log(JSON.stringify(out));
+})();
+""")
+    assert result["there"] == [False, 12, "案件檔已在別處更新，已載入新的內容 · 校時或設定有更新"]
+    assert result["both"][0] and "2 項兩邊不同，保留畫面上的" in result["both"][1]
+    assert any("+5 s 甲" in x and "+7 s 對過 AIS" in x for x in result["both"][2]) and any("左舵十" in x and "00.400" in x for x in result["both"][2])
+    assert result["after"] == [5, 0, 1.5, False] and result["same"] and result["history"] == 0
+
+
+def test_an_older_version_that_saved_a_setting_is_followed_too():
+    result = on_disk(OTHERS + r"""
+(async()=>{
+ const d=onDisk(three());await openDisk(d);$('projectImportReplace').onclick();typed('我的一句');await $('saveP').onclick();
+ // Saved by version 1.50.0: without a word about what was replaced.
+ const f=JSON.parse(d.text);delete f.replaced;Object.assign(f.extra,{time_offset_s:12,time_offset_basis:'對過 AIS'});d.text=JSON.stringify(f);
+ await $('saveP').onclick();console.log(JSON.stringify([asked(),extra.time_offset_s,JSON.parse(d.text).extra.time_offset_s,texts().length]));
+})();
+""")
+    assert result == [False, 12, 12, 4]
+
+
+def test_exports_noted_there_are_kept_when_there_is_nothing_else_new():
+    result = on_disk(OTHERS + r"""
+(async()=>{
+ ctx.exports=list=>{if(list)extra.transcription_exports=list;return extra.transcription_exports||[];};
+ const d=onDisk(three());await openDisk(d);$('projectImportReplace').onclick();
+ colleague(d,(l,f)=>{f.extra.transcription_exports=[{file:'b.wav'}];f.import_history=[{batch:1}];});typed('我的一句');
+ await $('saveP').onclick();const f=JSON.parse(d.text);console.log(JSON.stringify([asked(),f.extra.transcription_exports,f.import_history,f.state.A1.length,editor.dirty()]));
+})();
+""")
+    assert result == [False, [{"file": "b.wav"}], [{"batch": 1}], 4, False]
+
+
+def test_an_order_taken_out_there_with_its_readback_takes_no_question_here():
+    result = on_disk(OTHERS + r"""
+(async()=>{
+ const f=three();f.state.A1[1].repOf=1;const d=onDisk(f);await openDisk(d);$('projectImportReplace').onclick();
+ colleague(d,l=>{l.shift();delete l[0].repOf;l[0].repetition_review={previous_id:1,reason:'deleted'};});
+ await $('saveP').onclick();console.log(JSON.stringify([asked(),texts(),editor.dirty()]));
+})();
+""")
+    assert result == [False, ["右滿舵", "雜音"], False]
+
+
 def test_speakers_given_here_while_a_line_was_added_there_double_nothing():
     result = on_disk(OTHERS + r"""
 (async()=>{
@@ -890,25 +949,56 @@ def test_back_to_before_loading_has_its_file_and_suggestions_and_saves_over_noth
  $('edsave').adjacent.onclick();out.back=[suggested(),texts(),editor.dirty()];
  colleague(d,(l,f)=>{l.push({...cue,id:f.uid++,start:50,end:51,text:'同事的一句'});});typed('我的一句');
  await $('saveP').onclick();out.saved=[asked(),d.writes,e.writes];
+ // Taken up without a question, and then not wanted: the next save asks, though nothing was typed since.
+ $('projectImportCancel').onclick();const f=onDisk({...three(),state:{A1:[{...cue,id:1,text:'左舵五'}]}});await openDisk(f);$('projectImportReplace').onclick();colleague(f,l=>{l[0].text='左舵二十';});await $('saveP').onclick();out.taken=[asked(),texts()[0]];
+ $('edsave').adjacent.onclick();await $('saveP').onclick();out.again=[asked(),texts()[0],f.writes];
  console.log(JSON.stringify(out));
 })();
 """)
     lines = ["左舵十", "右滿舵", "雜音"]
     assert result["before"] and result["other"] == [False, ["別的內容"]]
     assert result["back"] == [True, lines, True] and result["saved"] == [True, 0, 0]
+    assert result["taken"] == [False, "左舵二十"] and result["again"] == [True, "左舵五", 0]
 
 
-def test_a_file_that_may_not_be_written_is_given_up_and_another_asked_for():
+def test_a_file_that_may_not_be_written_stays_the_case_file_and_is_asked_for_again():
     result = on_disk(OTHERS + r"""
 (async()=>{
+ // The picker of a browser empties a file that is there as soon as it is chosen: it must not be the way out.
  const d=onDisk(three());let answer='denied',picks=0;d.handle.requestPermission=async()=>answer;await openDisk(d);$('projectImportReplace').onclick();typed('我的一句');
- await $('saveP').onclick();const refused=[d.writes,said(),editor.dirty()];
- const e=onDisk('');global.showSaveFilePicker=async()=>{picks++;return e.handle;};await $('saveP').onclick();
- console.log(JSON.stringify({refused,picks,lines:e.lines(),dirty:editor.dirty()}));
+ global.showSaveFilePicker=async()=>{picks++;return null;};
+ await $('saveP').onclick();await $('saveP').onclick();const refused=[d.writes,said(),editor.dirty()];
+ colleague(d,(l,f)=>{l.push({...cue,id:f.uid++,start:50,end:51,text:'同事的一句'});});
+ answer='granted';await $('saveP').onclick();const found=[asked(),d.writes];$('projectImportMerge').onclick();await settled();
+ console.log(JSON.stringify({refused,found,picks,lines:d.lines().sort(),dirty:editor.dirty()}));
 })();
 """)
-    assert result["refused"][0] == 0 and "無法寫入 case.json" in result["refused"][1] and result["refused"][2]
-    assert result["picks"] == 1 and result["lines"][-1] == "我的一句" and not result["dirty"]
+    assert result["refused"][0] == 0 and "還沒允許寫入 case.json" in result["refused"][1] and result["refused"][2]
+    assert result["found"] == [True, 0] and result["picks"] == 0 and not result["dirty"]
+    assert result["lines"] == sorted(["左舵十", "右滿舵", "雜音", "我的一句", "同事的一句"])
+
+
+def test_a_case_file_that_is_gone_is_followed_by_one_of_another_name():
+    result = on_disk(OTHERS + r"""
+(async()=>{
+ const names=[],e=onDisk('');global.showSaveFilePicker=async o=>{names.push(o.suggestedName);e.handle.name=o.suggestedName;return e.handle;};
+ typed('第一句');await $('saveP').onclick();
+ const {getFile,createWritable}=e.handle,gone=async()=>{throw Object.assign(new Error('gone'),{name:'NotFoundError'});};Object.assign(e.handle,{getFile:gone,createWritable:gone});
+ typed('第二句');await $('saveP').onclick();const told=[said(),editor.dirty(),names.length];Object.assign(e.handle,{getFile,createWritable});
+ await $('saveP').onclick();const lines=e.lines();
+ // Gone once more, and opened from its new place, where a colleague has saved: merged, and saving goes on in it without a picker.
+ Object.assign(e.handle,{getFile:gone,createWritable:gone});typed('第三句');await $('saveP').onclick();
+ const moved=onDisk(JSON.parse(e.text),'moved.json');colleague(moved,(l,f)=>{l.push({...cue,id:f.uid++,start:50,end:51,text:'同事的一句'});});
+ await openDisk(moved);const there=asked();$('projectImportMerge').onclick();typed('第四句');await $('saveP').onclick();
+ console.log(JSON.stringify({told,names,lines,moved:[there,moved.lines().sort(),asked(),said()],dirty:editor.dirty()}));
+})();
+""")
+    first, second = result["names"]
+    assert "找不到 " + first in result["told"][0] and "選既有的檔案會取代它" in result["told"][0] and result["told"][1:] == [True, 1]
+    # Choosing a file that is there empties it: the name offered is not that of the case file.
+    assert second == first.replace(".json", "_2.json").replace(".vdr_2.json", "_2.vdr.json")
+    assert result["lines"] == ["第一句", "第二句"] and not result["dirty"] and len(result["names"]) == 2
+    assert result["moved"][:3] == [True, sorted(["第一句", "第二句", "第三句", "第四句", "同事的一句"]), False] and "moved.json" in result["moved"][3]
 
 
 def test_a_browser_copy_that_cannot_be_read_is_put_aside_and_offered_later():
