@@ -594,7 +594,7 @@ function updProg(){
  let total=0,imported=0,left=0,fresh=0,unk=0;
  for(const c of listed())if(inReviewWindow(c)){total++;const open=HEARD.open(c);if(open)left++;if(open||c.srt_source||c.origNo!=null)imported++;
   const m=HEARD.mark(c);if(m==='new')fresh++;else if(m)unk++;}
- $('edprog').textContent=ui('review.progress',{channel:heardOn().join('＋'),total})+(fresh?tr('newCount',{count:fresh}):'')+(unk?tr('unknownCount',{count:unk}):'');
+ $('edprog').textContent=ui('review.progress',{channel:heardOn().join(tr('channelAnd')),total})+(fresh?tr('newCount',{count:fresh}):'')+(unk?tr('unknownCount',{count:unk}):'');
  $('edbar').style.width=(imported?(imported-left)/imported*100:0)+'%';
  $('edbarBox').hidden=!left;$('nextReview').hidden=!left;
 }
@@ -602,7 +602,7 @@ function select(id,scroll){if(typingCue&&typingCue.id!==id)flushTyping();if(comp
  if(marked!==id)renderedRows.get(marked)?.row.classList.toggle('act',false);
  const r=renderedRows.get(id)?.row;marked=id;r?.classList.toggle('act',true);updTool();drawStrip();
  if(scroll&&r)scrollCueRow(r,true);else if(r&&tool.parentNode===r)scrollCueRow(r)}
-function timingLabel(){const c=find(active);$('tlabel').textContent=c?(fmtLT(c.start)+'～'+fmtLT(c.end)+'　'+tr('seconds',{seconds:(c.end-c.start).toFixed(1)})):'';}
+function timingLabel(){const c=find(active);$('tlabel').textContent=c?(tr('timeRange',{start:fmtLT(c.start),end:fmtLT(c.end)})+'　'+tr('seconds',{seconds:(c.end-c.start).toFixed(1)})):'';}
 // The selected line's actions sit inside that line, so selecting never pushes the list down.
 // Without a shown selection the toolbar waits, hidden, in the panel header.
 const tool=$('edtool'),toolHome=$('edtoolHome');
@@ -968,7 +968,7 @@ function renderComposer(){
  const box=$('edcomposer');box.dataset.channel=ch;box.dataset.start=String(start);box.dataset.end=end==null?'':String(end);
  $('edcomposeTime').textContent=(heardOn().length>1?'':ch+' · ')+fmtLT(start)+(end==null?'':' → '+fmtLT(end));
  const speaker=$('edcSpeaker');speaker.disabled=!target;speaker.textContent=c?.spk||ui('ui.speaker');speaker.classList.toggle('on',!!c?.spk);
- $('edcomposeTime').title=tr(c?'composeRange':'composeAnchor')+fmtDate(start,OFS())+(end==null?'':' ～ '+fmtDate(end,OFS()));
+ $('edcomposeTime').title=tr(c?'composeRange':'composeAnchor')+(end==null?fmtDate(start,OFS()):tr('timeRangeLong',{start:fmtDate(start,OFS()),end:fmtDate(end,OFS())}));
  $('edcomposeAdd').disabled=!compose.value.trim()||composeIME;}
 function dropDraft(){const entry=composeEntry;if(!entry)return;composeEntry=null;nudgeAt=null;
  // The steps after its first letter are about this line only (its speaker, mark or overlap), so they go with it.
@@ -1203,7 +1203,7 @@ function updateWaveWindow(){
   if(!(playUntil!=null&&c&&t>=c.start-0.2&&t<=c.end+0.2))wvPage=waveWindow(t,span,ctx.dur);
  }
  if(wvPage[1]<=wvPage[0])wvPage=waveWindow(t,span,ctx.dur);
- wvRange=wvPage.slice();waveLastTime=t;waveRangeLabel.textContent=fmtDate(wvRange[0],OFS())+' ～ '+fmtDate(wvRange[1],OFS());
+ wvRange=wvPage.slice();waveLastTime=t;waveRangeLabel.textContent=tr('timeRangeLong',{start:fmtDate(wvRange[0],OFS()),end:fmtDate(wvRange[1],OFS())});
  waveRows.dataset.start=String(wvRange[0]);waveRows.dataset.end=String(wvRange[1]);
 }
 // The envelope and known mask change in place, sometimes between notifications.
@@ -1358,7 +1358,7 @@ function renderVhf(){
  if(key===activityRenderKey)return;activityRenderKey=key;box.style.display='';
  box.dataset.channel=ch;box.dataset.start=String(start);box.dataset.end=String(end);box.dataset.total=String(visible.total);
  box.dataset.shown=String(visible.segments.length);box.dataset.pending=String(pending);box.dataset.unknown=String(unknown);box.dataset.analyzed=String(analyzed);box.dataset.gaps=String(gaps.length);
- const chips=visible.segments.map(s=>'<button class="chip ghost" data-channel="'+esc(ch)+'" data-t="'+s.visibleStart+'" data-start="'+s.start+'" data-end="'+s.end+'" title="'+esc(tr('activityChipHelp'))+'">'+fmtLT(s.visibleStart)+'（'+esc(tr('seconds',{seconds:Math.max(1,Math.round(s.visibleEnd-s.visibleStart))}))+'）</button>').join('');
+ const chips=visible.segments.map(s=>'<button class="chip ghost" data-channel="'+esc(ch)+'" data-t="'+s.visibleStart+'" data-start="'+s.start+'" data-end="'+s.end+'" title="'+esc(tr('activityChipHelp'))+'">'+esc(tr('activityPart',{time:fmtLT(s.visibleStart),length:tr('seconds',{seconds:Math.max(1,Math.round(s.visibleEnd-s.visibleStart))})}))+'</button>').join('');
  box.innerHTML='<span class="activity-scope" title="'+esc(tr('activityTitle',{channel:ch,start:fmtLT(start),end:fmtLT(end)}))+'">'+esc(tr('activityLabel',{channel:ch}))+'</span>'+
   (chips||'<span class="note" title="'+esc(tr(analyzed?'activityNoThresholdHelp':unknown?'activityUnknownHelp':'activityEmptyHelp'))+'">'+esc(tr(analyzed?'activityBelow':unknown?'activityWaiting':'activityEmpty'))+'</span>')+
   (visible.omitted?'<span class="note" title="'+esc(tr('activityOmittedHelp',{count:visible.omitted}))+'">'+esc(tr('activityOmitted',{count:visible.omitted}))+'</span>':'')+
@@ -1914,7 +1914,7 @@ function refreshLanguage(){
  for(const option of srtOrigin.children){const m=/^receipt:(\d+)$/.exec(option.value);
   if(option.value==='manual')option.textContent=tr('manualOrigin');else if(m&&srtChoices[+m[1]])option.textContent=receiptLabelText(srtChoices[+m[1]]);}
  timingLabel();updProg();renderComposer();playIcons();drawStrip();drawWave();status();
- if(Date.now()<flashUntil&&flashContent)$('edsave').textContent=flashContent();
+ if(Date.now()<flashUntil&&flashContent)$('edsave').textContent=$('edsave').title=flashContent();
 }
 const disposeI18n=VDRI18n.onChange(()=>{refreshLanguage();if(dialog.open)previewHandoff();});
  return {state:()=>state,listed,render:()=>render(true),changed:save,dirty:files.dirty,disposeI18n,stopCache,caching:()=>!cacheOff&&cacheOK,leave(){finishCompose();flushTyping();leaving=true;},refreshMedia(){drawStrip();drawWave();renderVhf();},nudge};

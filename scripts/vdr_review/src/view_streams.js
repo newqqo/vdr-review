@@ -62,9 +62,9 @@ function create(deps) {
     const ref = st.nmea.flatMap((o) => o.utc.map((u) => ({ port: o.port, ...u })))
       .sort((a, b) => (a.rollover_weeks ? 1 : 0) - (b.rollover_weeks ? 1 : 0) || order.indexOf(a.type) - order.indexOf(b.type) || b.n - a.n)[0];
     $('tcgps').hidden = !ref;
-    $('tcgps').textContent = ref ? tr('streams.gpsRef', { source: sourceLabel(ref.port), type: ref.type, offset: fmtOffset(clockRest(ref, ref.median_s)), count: ref.n })
+    html('tcgps', () => esc(ref ? tr('streams.gpsRef', { source: sourceLabel(ref.port), type: ref.type, offset: fmtOffset(clockRest(ref, ref.median_s)), count: ref.n })
       + (ref.rollover_weeks ? tr('streams.gpsRefRollover', { weeks: ref.rollover_weeks }) : '')
-      + (st.nmea.some((o) => o.utc.some((u) => u.steps.length)) ? tr('streams.gpsRefSteps') : '') : '';
+      + (st.nmea.some((o) => o.utc.some((u) => u.steps.length)) ? tr('streams.gpsRefSteps') : '') : ''));
     html('streamList', () => {
       const range = (a, b) => { const x = fmtDT(a).slice(0, 19), y = fmtDT(b).slice(0, 19); return x.slice(0, 10) === y.slice(0, 10) ? x + '–' + y.slice(11) : x + '–' + y; };
       const configured = new Map((conf?.nmea || []).map(c => [c.key, c])), seen = new Set(st.nmea.map(o => String(o.port)));
@@ -82,7 +82,7 @@ function create(deps) {
         const c = configured.get(String(o.port)), types = typeList(o.types);
         // Counted one by one: VLW, used only in the form the conning panel reads, the steering sentences and contacts that the layout explains, and XDR with an engine speed or telegraph step.
         const raw = S.cls.vee ? o.types.reduce((n, [t, count]) => n + (VDR.sentenceUses(t).length ? 0 : count), 0) - (o.distance_logs || 0) - (o.layout_steering || 0) - (o.engine_reports || 0) - (S.inputs?.layout ? S.inputs.ports.get(o.port) || 0 : 0) - ((S.inputs?.named ? S.inputs : S.inputs?.switches)?.ports.get(o.port) || 0) : 0;
-        const uses = o.uses.length ? o.uses.map(u => tr(u === 'datum' && o.datum?.wgs84 ? 'streams.use.datumWgs84' : 'streams.use.' + u)).join('、') : tr('streams.use.none');
+        const uses = o.uses.length ? o.uses.map(u => tr(u === 'datum' && o.datum?.wgs84 ? 'streams.use.datumWgs84' : 'streams.use.' + u)).join(tr('sep.list')) : tr('streams.use.none');
         return '<tr><td>' + esc(sourceLabel(o.port)) + '</td><td>' + (c ? esc(confText(c)) : fu && conf ? '<span class="warn">' + esc(tr('streams.notConfigured')) + '</span>' : '') + '</td>'
           + '<td>' + types + (o.unrecognized ? ' · <span class="note">' + esc(tr('streams.unrecognized', { count: o.unrecognized })) + '</span>' : '') + (o.bad_checksum ? ' · <span class="warn">' + esc(tr('streams.badChecksum', { count: o.bad_checksum })) + '</span>' : '') + '</td>'
           + '<td>' + esc(range(o.first, o.last)) + o.utc.map((u) => '<br><small class="note">' + esc(tr('streams.clock', { type: u.type, offset: fmtOffset(clockRest(u, u.median_s)),
@@ -92,9 +92,9 @@ function create(deps) {
       for (const c of conf?.nmea || []) if (!seen.has(c.key)) rows.push('<tr><td>' + esc(sourceLabel(c.port ?? c.key)) + '</td><td>' + esc(confText(c)) + '</td><td colspan="3" class="note">' + esc(tr('streams.noData')) + '</td></tr>');
       // 船位大地基準不是 WGS84 或有偏移量時，地圖上的船位可能偏移，列出來提醒。
       const datumWarn = st.nmea.filter(o => o.datum && !o.datum.wgs84).map(o => '<p class="warn">' + esc(tr('streams.datumWarn', { source: sourceLabel(o.port),
-        datum: [...new Set([...o.datum.local, ...o.datum.reference])].filter(Boolean).join('／') || '?', offset: o.datum.offset ? tr('streams.datumOffset') : '' })) + '</p>').join('')
+        datum: [...new Set([...o.datum.local, ...o.datum.reference])].filter(Boolean).join(tr('sep.slash')) || '?', offset: o.datum.offset ? tr('streams.datumOffset') : '' })) + '</p>').join('')
         + st.nmea.map(clockWarnings).join('');
-      const count = (items) => { const by = new Map(); for (const i of items) by.set(i.category || '—', (by.get(i.category || '—') || 0) + 1); return [...by].map(([k, n]) => esc(k) + ' ' + n).join('、'); };
+      const count = (items) => { const by = new Map(); for (const i of items) by.set(i.category || '—', (by.get(i.category || '—') || 0) + 1); return [...by].map(([k, n]) => esc(k) + ' ' + n).join(tr('sep.list')); };
       const list = (items, line) => items.length ? '<details><summary class="note">' + esc(tr('streams.showItems', { count: items.length })) + '</summary><ul>' + items.slice(0, 500).map(i => '<li>' + line(i) + '</li>').join('') + '</ul></details>' : '';
       // Contacts and analog inputs named in the settings (FURUNO, HLD-B); an analog input without a scale has only its raw reading.
       const inputLists = () => '<h3>' + esc(tr('streams.digital', { count: conf.digital.length })) + '</h3><p>' + (conf.digital.length ? (fu ? count(conf.digital) + ' ' : '') + '<span class="note">' + esc(tr('streams.digitalNote')) + '</span>' : '') + '</p>'
@@ -124,7 +124,7 @@ function create(deps) {
       for (const path of S.cls.skipped || []) { const parts = String(path).split(/[\\/]/), k = parts.length >= 3 && /^\d{8,16}$/.test(parts[parts.length - 2]) ? parts[parts.length - 3] : (parts[parts.length - 2] || '.'); other.set(k, (other.get(k) || 0) + 1); }
       const scope = infoNote(tr('streams.scope', { range: range(st.scope[0], st.scope[1]), files: st.blocks }));
       return ''
-        + '<h3>' + esc(tr('streams.audio', { count: Object.keys(CHS).length })) + '</h3><p>' + Object.keys(CHS).map(k => esc(chLabel(k, CHS[k].rate, true))).join('、') + '</p>'
+        + '<h3>' + esc(tr('streams.audio', { count: Object.keys(CHS).length })) + '</h3><p>' + Object.keys(CHS).map(k => esc(chLabel(k, CHS[k].rate, true))).join(tr('sep.list')) + '</p>'
         + '<h3>' + esc(tr('streams.nmea')) + '</h3>' + (rows.length ? '<table class="streams"><thead><tr><th>' + [tr('streams.col.source'), tr('streams.col.config'), tr('streams.col.sentences'), tr('streams.col.time'), tr('streams.col.use')].map(esc).join('</th><th>') + '</th></tr></thead><tbody>' + rows.join('') + '</tbody></table>' + datumWarn : '<p class="note">' + esc(tr('streams.noNmea')) + '</p>')
         + positionLines()
         + (st.aisCoverage?.raw ? '<details><summary>' + esc(tr('streams.aisRaw', st.aisCoverage)) + '</summary><p>'
@@ -148,15 +148,15 @@ function create(deps) {
           + S.jrcEvents.errors.filter((e) => !isOldEvent(e)).map((e) => '<p class="warn">' + esc(tr('streams.jrcEventsError', { message: errorText(e.error) })) + '</p>').join('') : '')
         + (S.cls.hldb && conf?.digital?.length + conf?.analog?.length ? inputLists() : '')
         + (fu ? (st.configError ? '<p class="warn">' + esc(tr('streams.configError', { message: errorText(st.configError) })) + '</p>' : conf ? (
-          inputLists() + '<h3>' + esc(tr('streams.image', { count: conf.image.length })) + '</h3><p>' + (conf.image.length ? esc(conf.image.map(i => i.name).join('、')) + ' <span class="note">' + esc(tr('streams.imageNote')) + '</span>' : '') + '</p>'
+          inputLists() + '<h3>' + esc(tr('streams.image', { count: conf.image.length })) + '</h3><p>' + (conf.image.length ? esc(conf.image.map(i => i.name).join(tr('sep.list'))) + ' <span class="note">' + esc(tr('streams.imageNote')) + '</span>' : '') + '</p>'
           ) : '')
-          + '<h3>' + esc(tr('streams.members')) + '</h3><ul>' + members.map(([n, k]) => { const u = usedMember(n); return '<li>' + esc(n) + '：' + esc(tr('streams.memberBlocks', { count: k })) + ' <span class="' + (u && u !== 'inactive' ? 'ok' : 'note') + '">' + esc(tr('streams.member.' + (u || 'notRead'))) + '</span></li>'; }).join('') + '</ul>'
+          + '<h3>' + esc(tr('streams.members')) + '</h3><ul>' + members.map(([n, k]) => { const u = usedMember(n); return '<li>' + esc(n) + tr('sep.colon') + esc(tr('streams.memberBlocks', { count: k })) + ' <span class="' + (u && u !== 'inactive' ? 'ok' : 'note') + '">' + esc(tr('streams.member.' + (u || 'notRead'))) + '</span></li>'; }).join('') + '</ul>'
           + (ex.serialSkipped ? '<p class="warn">' + esc(tr('streams.serialSkipped', { count: ex.serialSkipped })) + '</p>' : '')
           + (radarErrors.length ? '<p class="warn">' + esc(tr('streams.radarErrors', { count: radarErrors.length, message: errorText(radarErrors[0].error) })) + '</p>' : '')
           + (ex?.unverified ? '<p class="warn">' + esc(tr('streams.unverified', { count: ex.unverified })) + '</p>' : '')
           : '')
         + (sc ? '<h3>' + esc(tr('streams.screens', { count: screenUnits.length })) + '</h3><p>' + screenUnits.map(([member, { first, count }]) => esc(tr('streams.screenUnit',
-            { label: screenLabel(first), source: [member, first.source].filter(Boolean).join('・'), count }))).join('、') + '</p>'
+            { label: screenLabel(first), source: [member, first.source].filter(Boolean).join('・'), count }))).join(tr('sep.list')) + '</p>'
           + (sc.reused ? '<p class="note">' + esc(tr('streams.screensReused', { count: sc.reused, total: sc.files })) + '</p>' : '')
           + (sc.errors.length ? '<p class="warn">' + esc(tr('streams.radarErrors', { count: sc.errors.length, message: errorText(sc.errors[0].error) })) + '</p>' : '') : '')
         + (layout ? '<p>' + esc(tr('veeDirectory', layout)) + '</p>' : '')

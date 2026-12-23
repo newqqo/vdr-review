@@ -336,10 +336,10 @@ async function selectEntries(files, { selection = ++S.selection, folderId = null
   // DM100-style export: periods and files; screens are not read.
   const dm = S.cls.dm100;
   const dm100Lines = () => !dm ? '' : '<br><span class="ok">' + esc(tr('dm100Found', { periods: dm.periods, audio: dm.files.audio, nmea: dm.files.nmea,
-      codec: dm.codecs.map((c) => c === 'mp2' ? 'MPEG Layer II' : 'Speex').join('／') || '—' })) + '</span>'
+      codec: dm.codecs.map((c) => c === 'mp2' ? 'MPEG Layer II' : 'Speex').join(tr('sep.slash')) || '—' })) + '</span>'
     + (Object.keys(dm.empty_audio).length ? '<br><span class="warn">' + esc(tr('dm100Empty', { count: Object.values(dm.empty_audio).reduce((a, b) => a + b, 0),
       list: Object.entries(dm.empty_audio).sort((a, b) => a[0].localeCompare(b[0])).map(([k, n]) => k + ' ' + n).join(tr('conn.sep')) })) + '</span>' : '')
-    + (dm.files.screens ? '<br><span class="ok">' + esc(tr('dm100Screens', { count: dm.files.screens, units: [...new Set(S.cls.screens.map((f) => f.unit))].sort().join('、') })) + '</span>' : '');
+    + (dm.files.screens ? '<br><span class="ok">' + esc(tr('dm100Screens', { count: dm.files.screens, units: [...new Set(S.cls.screens.map((f) => f.unit))].sort().join(tr('sep.list')) })) + '</span>' : '');
   // Danelec .vee: periods, channels, screens; damaged periods or sections are counted.
   const vx = S.cls.vee;
   const veeLines = () => !vx ? '' : '<br><span class="ok">' + esc(tr('veeFound', { periods: vx.periods_used, channels: vx.channels.length, screens: vx.screens,
@@ -571,8 +571,8 @@ async function readCharts(files) {
 function chartSummary(layers, failed) {
   const dates = [...new Set(layers.map((l) => l.date).filter(Boolean))].sort();
   return layers.map((l) => '<span class="ok">' + esc(tr('chart.loaded', { layer: chartName(l), count: l.features.length.toLocaleString() })) + '</span>').join('<br>')
-    + (dates.length ? '<br>' + esc(tr('chart.dates', { dates: dates.join('、') })) : '')
-    + failed.map((x) => { const m = errorText(x.err); return '<br>' + errHTML(m.includes(x.name) ? m : x.name + '：' + m); }).join('');
+    + (dates.length ? '<br>' + esc(tr('chart.dates', { dates: dates.join(tr('sep.list')) })) : '')
+    + failed.map((x) => { const m = errorText(x.err); return '<br>' + errHTML(m.includes(x.name) ? m : x.name + tr('sep.colon') + m); }).join('');
 }
 $('fchart').onchange = async (e) => {
   const files = [...e.target.files]; e.target.value = '';

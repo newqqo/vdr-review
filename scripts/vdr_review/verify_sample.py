@@ -619,9 +619,26 @@ def check_coverage(page) -> list:
     page.wait_for_function(f"w => Math.abs(parseFloat({line}) - w / 2) < 3", arg=bar["width"])
     page.locator("#uiLanguage").select_option("en")
     assert rows.nth(2).locator(".cov-name").inner_text() == "Position"
+    # English shows no Chinese and no full-width punctuation on any tab, apart from names in the recording and speakers.
+    for tab in page.locator("#toolDock [data-tab]").all():
+        tab.click()
+        page.wait_for_timeout(200)
+        left = page.evaluate(FULL_WIDTH_JS)
+        assert not left, (tab.get_attribute("data-tab"), left[:10])
     page.locator("#uiLanguage").select_option("zh-TW")
     page.locator("#toolDock [data-tab=stream]").click()
     return names
+
+
+# Texts and tooltips with Chinese characters or full-width punctuation. "source｜equipment" joins names of the recording.
+FULL_WIDTH_JS = r"""() => {
+  const bad = /[\u3000-\u303f\uff01-\uff5e\u4e00-\u9fff]/, skip = '#about, #spkbar, #edlist, #uiLanguage, script, style, template', out = new Set();
+  const look = (el, s) => { const t = (s || '').trim().replace(/｜|^＋/g, ' '); if (bad.test(t) && !el.closest(skip)) out.add((el.closest('[id]')?.id || '') + ': ' + t.slice(0, 80)); };
+  const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  while (walk.nextNode()) look(walk.currentNode.parentElement, walk.currentNode.data);
+  for (const el of document.querySelectorAll('[title], [aria-label], [placeholder]')) for (const k of ['title', 'aria-label', 'placeholder']) look(el, el.getAttribute(k));
+  return [...out];
+}"""
 
 
 def check_find(page, t0: int) -> list:

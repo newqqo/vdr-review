@@ -51,7 +51,7 @@ const MESSAGES=Object.freeze({
   'playback.playCueLabel':'Play sentence: {time}',
   'review.title':'Transcript','review.new':'Not listened yet','review.unclear':'Unclear','review.confirm':'Confirm',
   'review.unsaved':'Unsaved','review.saved':'Saved','review.unassignedSpeaker':'Unassigned speaker',
-  'review.timingPending':'Timing needs review','review.progress':'{channel}　{total} lines',
+  'review.timingPending':'Timing needs review','review.progress':'{channel} · {total} lines',
   'workbench.title':'Review workbench','workbench.typeLabel':'Type what you hear',
   'workbench.typePlaceholder':'Type what you hear…','workbench.finishCue':'Add line ↵',
   'workbench.inputPlaceholder':'Enter transcript',
