@@ -57,6 +57,17 @@ const cases = {
     return { sog: runs(n.points.sog), port: n.fixes[0].port, fixes: n.fixes.length };
   },
   // Records out of time order: the values come back in time order, from one device.
+  // What each receiver says of its own position. Differential or not makes no change; one sentence decides for one receiver.
+  states() {
+    const pos = '1000.1,N,12000.0,E', ggas = (from, codes) => [...codes].map((q, i) => rec(from + i, 'c1', `GPGGA,000000,${pos},${q},08,1,0,M,0,M,,`));
+    const rmc = (sec, port, talker, status, mode) => rec(sec, port, `${talker}RMC,000000,${status},${pos},5.0,90.0,010130,,${mode === undefined ? '' : ',' + mode}`);
+    const gns = (sec, mode) => rec(sec, 'c3', `GNGNS,000000,${pos},${mode},12,1,0,0,,`);
+    const n = read([...ggas(0, '1210061789x1'), rmc(.5, 'c1', 'GP', 'V', 'N'), rmc(1.5, 'c1', 'GP', 'A', 'A'),
+      rmc(0, 'c2', 'GP', 'V'), rmc(1, 'c2', 'GP', 'A'), rmc(2, 'c2', 'GP', 'V', 'E'), rmc(3, 'c2', 'GP', 'V', 'S'), rmc(4, 'c2', 'GP', 'A', 'D'),
+      gns(0, 'AN'), gns(1, 'NN'), gns(2, 'EN'), gns(3, ''), gns(4, 'NA')]);
+    return { changes: n.fixChanges.map(e => [e.t / 1000, e.kind, e.port, e.talker, e.sentence, e.prev?.state ?? null, e.state]),
+      fixes: n.fixes.map(f => [f.t / 1000, f.fix ?? null]), plain: Object.keys(read(ggas(0, '1')).fixes[0]) };
+  },
   unsorted() {
     const n = V.navSeries([...every(0, 10, 1, hdt('c1', 'HE', 90)), ...every(.5, 10, 1, hdt('c2', 'GP', 95)), ...every(-5, 0, 1, hdt('c1', 'HE', 89))]);
     return { runs: runs(n.points.hdg), rising: n.points.hdg.t.every((t, i, a) => !i || t >= a[i - 1]), others: n.otherHeadings.length };

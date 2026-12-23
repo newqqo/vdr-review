@@ -58,5 +58,12 @@ def test_a_safety_message_heard_on_two_inputs_is_one_event():
         [200, "ais", "VDM", "002000001", "SYNTHETIC NOTICE 1", 1, 200]]
 
 
+def test_the_own_position_says_when_it_is_no_satellite_fix():
+    r = case("own")
+    told = lambda t, before, now: [t, "fix", "AI", 3, "VDO", before, now]
+    assert r["changes"] == [told(20, "ok", "manual"), told(30, "manual", "estimated"), told(40, "estimated", "none"), told(50, "none", "ok"), told(60, "ok", "none"), told(70, "none", "ok")]
+    assert r["fixes"] == [[0, None], [10, None], [20, "manual"], [30, "estimated"], [40, "none"], [50, None], [70, None]]
+
+
 def test_a_station_stays_on_the_map_longer_than_a_vessel():
     assert case("age") == {"vessel": [False, True, None], "station": [False, False, True, None]}

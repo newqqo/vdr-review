@@ -968,6 +968,34 @@ function coreError(key, params = {}) {
     return Number.isFinite(n) && n >= min && (exclusive ? n < max : n <= max) ? n : null;
   }
   const navMode = (mode) => !mode || /^[ADEFMPRS]+$/.test(mode);
+  // 定位設備自己報的狀態：ok 衛星定位、none 無定位、estimated 推算、manual 手動輸入、simulator 模擬。沒有寫的回 null。
+  const MODE_STATE = { N: 'none', E: 'estimated', M: 'manual', S: 'simulator' };
+  function fixState(type, f) {
+    if (type === 'GGA') return { 0: 'none', 1: 'ok', 2: 'ok', 3: 'ok', 4: 'ok', 5: 'ok', 6: 'estimated', 7: 'manual', 8: 'simulator' }[f[6]] ?? null;
+    // GNS 每個衛星系統一個字母，有一個在定位就算定位；RMC 的狀態欄 V 是資料無效。
+    if (type === 'GNS') return !/^[ADEFMNPRS]+$/.test(f[6] || '') ? null : /[ADFPR]/.test(f[6]) ? 'ok' : MODE_STATE[/[EMS]/.exec(f[6])?.[0] || 'N'];
+    if (type === 'RMC') return MODE_STATE[f[12]] || (f[2] === 'A' ? 'ok' : f[2] === 'V' ? 'none' : null);
+    return null;
+  }
+  /**
+   * The changes in what each positioning device says of its own position, in time order. The first one only when it is no satellite fix.
+   * A device that sends several sentences is judged by one of them, so that a difference between two is not taken for a change.
+   * @param {{ t: number, port: any, talker: string, sentence: string, state: string }[]} reports
+   */
+  function fixChanges(reports) {
+    const kinds = new Map(), out = [];
+    for (const r of [...reports].sort((a, b) => a.t - b.t)) {
+      const source = JSON.stringify([r.port, satellite(r.talker) ? 'GN' : r.talker]), own = kinds.get(source) || new Map();
+      kinds.set(source, own);
+      const list = own.get(r.sentence), last = list?.[list.length - 1];
+      if (!list) own.set(r.sentence, [r]); else if (last.state !== r.state) list.push(r);
+    }
+    for (const own of kinds.values()) {
+      const list = own.get('GGA') || own.get('GNS') || [...own.values()][0];
+      list.forEach((r, i) => { if (i || r.state !== 'ok') out.push({ ...r, kind: 'fix', prev: i ? { state: list[i - 1].state } : null }); });
+    }
+    return out.sort((a, b) => a.t - b.t);
+  }
   const NAV_TYPES = new Set(['GGA','GNS','RMC','VTG','HDT','THS','VBW','VHW','ZDA']);
 
   // 同一種數值常有兩台設備在送（衛星定位與計程儀的對地航速、電羅經與衛星羅經的艏向、兩台衛星定位的船位），讀數差一點，
@@ -1068,6 +1096,7 @@ function coreError(key, params = {}) {
     const zda = [], devices = [];
     // 每一筆的時間、數值、原句與設備。
     const raw = { position: [[], [], [], []], hdg: [[], [], [], []], cog: [[], [], [], []], sog: [[], [], [], []], stw: [[], [], [], []] };
+    const states = [];
     const get = (t) => { const k = Math.floor(t / 1000); let o = by.get(k); if (!o) { o = { utc: k }; by.set(k, o); } return o; };
     let count = 0;
     for (const r of records) {
@@ -1088,8 +1117,10 @@ function coreError(key, params = {}) {
       };
       const fix = (i) => {
         const lat = nmeaLatLon(f[i], f[i + 1], 'S'), lon = nmeaLatLon(f[i + 2], f[i + 3], 'W');
-        if (lat != null && lon != null) push('position', { t: r.t, lat, lon, port: r.port, tag: f[0].slice(1) });
+        if (lat != null && lon != null) push('position', { t: r.t, lat, lon, port: r.port, tag: f[0].slice(1), ...(state && state !== 'ok' ? { fix: state } : {}) });
       };
+      const state = fixState(type, f);
+      if (state) states.push({ t: r.t, port: r.port, talker: f[0].slice(1, 3), sentence: type, state });
       if (type === 'GGA' && /^[1-8]$/.test(f[6] || '')) fix(2);
       else if (type === 'GNS' && f[6] && navMode(f[6])) fix(2);
       else if (type === 'RMC' && f[2] === 'A' && navMode(f[12])) { fix(3); assign('sog', f[7], 0, 200); assign('cog', f[8], 0, 360, true); }
@@ -1129,7 +1160,7 @@ function coreError(key, params = {}) {
         .filter((_, i) => from[i] !== first).sort((a, b) => a.t - b.t);
     }
     const series = [...by.values()].sort((a, b) => a.utc - b.utc);
-    return { series, zdaOffsets: zda, points, fixes, otherHeadings, positions };
+    return { series, zdaOffsets: zda, points, fixes, fixChanges: fixChanges(states), otherHeadings, positions };
   }
 
   // Evidence queries only use reports already received at the requested instant.
@@ -1849,7 +1880,7 @@ function coreError(key, params = {}) {
   }
   function* aisSteps(records, checks, inventory) {
     const coverage = inventory ? { total: 0, raw: 0, rawTypes: {} } : null;
-    const pos = {}, st = {}, parts = new Map(), ownFixes = [];
+    const pos = {}, st = {}, parts = new Map(), ownFixes = [], ownStates = [];
     const stations = { aid: {}, base: {}, sar: {} }, texts = [], details = {};
     const shore = new Map();
     const ownCount = {};
@@ -1945,9 +1976,15 @@ function coreError(key, params = {}) {
           }
         }
       }
-      if (own && pos[mmsi]?.length > previousCount) {
-        const point = pos[mmsi][previousCount];
-        ownFixes.push({ mmsi, t: r.t, lat: point[1], lon: point[2], port: r.port, tag: r.s.slice(1, 6) });
+      if (own && (layout === 'A' || layout === 'B') && b.length >= 168) {
+        // 時間欄 61 手動輸入、62 推算、63 定位設備不可用；沒有船位（經緯度 181／91）就是無定位。
+        const second = U(b, layout === 'A' ? 137 : 133, 6), known = pos[mmsi]?.length > previousCount;
+        const state = !known ? 'none' : { 61: 'manual', 62: 'estimated', 63: 'none' }[second] || 'ok';
+        ownStates.push({ mmsi, t: r.t, port: r.port, talker: r.s.slice(1, 3), sentence: 'VDO', state });
+        if (known) {
+          const point = pos[mmsi][previousCount];
+          ownFixes.push({ mmsi, t: r.t, lat: point[1], lon: point[2], port: r.port, tag: r.s.slice(1, 6), ...(state !== 'ok' ? { fix: state } : {}) });
+        }
       }
     }
     for (const k of Object.keys(pos)) pos[k].sort((a, c) => a[0] - c[0]);
@@ -1958,6 +1995,7 @@ function coreError(key, params = {}) {
     shoreTimes.sort((a, b) => +b.direct - +a.direct || +!!a.rollover_weeks - +!!b.rollover_weeks || b.n - a.n || (a.mmsi < b.mmsi ? -1 : 1));
     const ownMmsi = Object.entries(ownCount).sort((a, c) => c[1] - a[1])[0]?.[0] || null;
     return { positions: pos, statics: st, details, stations, shoreTimes, texts, ownMmsi, ownFixes: ownFixes.filter(r => r.mmsi === ownMmsi).sort((a, b) => a.t - b.t),
+      fixChanges: fixChanges(ownStates.filter(r => r.mmsi === ownMmsi).map(({ mmsi, ...r }) => r)),
       ...(coverage ? { coverage } : {}) };
   }
 

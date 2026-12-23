@@ -29,7 +29,7 @@ const clock = (mmsi, utc, { sync = 0, repeat = 0, fields = {} } = {}) => {
     + bits(at(181), 28) + bits(at(91), 27) + bits(7, 4) + bits(0, 11) + bits(sync, 2) + bits(0, 17);
 };
 const plane = (mmsi, { lat, lon, altitude = 300, speed = 120, course = 455 }) => head(9, mmsi) + bits(altitude, 12) + bits(speed, 10) + '1' + bits(at(lon), 28) + bits(at(lat), 27) + bits(course, 12) + bits(0, 40);
-const ship = (mmsi, lat, lon) => head(1, mmsi) + bits(0, 4) + bits(0, 8) + bits(100, 10) + '1' + bits(at(lon), 28) + bits(at(lat), 27) + bits(900, 12) + bits(90, 9) + bits(0, 31);
+const ship = (mmsi, lat, lon, second = 0) => head(1, mmsi) + bits(0, 4) + bits(0, 8) + bits(100, 10) + '1' + bits(at(lon), 28) + bits(at(lat), 27) + bits(900, 12) + bits(90, 9) + bits(second, 6) + bits(0, 25);
 const broadcast = (mmsi, words) => head(14, mmsi) + '00' + text(words);
 const addressed = (mmsi, to, words) => head(12, mmsi) + '00' + bits(to, 30) + '00' + text(words);
 
@@ -72,6 +72,12 @@ const cases = {
       ...recs(30, broadcast(2000001, 'SYNTHETIC NOTICE 1')), ...recs(200, broadcast(2000001, 'SYNTHETIC NOTICE 1')),
       ...recs(40, addressed(200000101, 200000102, 'SYNTHETIC REPLY'), 'VDO')]);
     return V.eventsInWindow(d.texts.sort((a, b) => a.t - b.t), 0, 300000).map(e => [e.t / 1000, e.kind, e.sentence, e.tag, e.text, e.count, e.last / 1000]);
+  },
+  // The own ship's messages say when the position was typed in, estimated or is not there; those of others are left out.
+  own() {
+    const seconds = [10, 60, 61, 62, 63, 20], d = V.decodeAis([...seconds.flatMap((s, i) => recs(i * 10, ship(200000101, 7, 8, s), 'VDO')), ...recs(60, ship(200000101, 91, 181, 60), 'VDO'),
+      ...recs(15, ship(200000102, 7, 8, 62)), ...recs(70, ship(200000101, 7, 8, 5), 'VDO')]);
+    return { changes: d.fixChanges.map(e => [e.t / 1000, e.kind, e.talker, e.port, e.sentence, e.prev?.state ?? null, e.state]), fixes: d.ownFixes.map(f => [f.t / 1000, f.fix ?? null]) };
   },
   // How long the last report stays on the map: a vessel, then a station.
   age() {

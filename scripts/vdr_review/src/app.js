@@ -1042,7 +1042,7 @@ $('loadbtn').onclick = async () => {
     const pause = VDRProject.yieldTask;
     const checks = new Uint8Array(recs.length);
     const nav = await VDR.navSeries(recs, pause, checks), ais = await VDR.decodeAis(recs, pause, checks, !!S.cls.vee);
-    S.aisTexts = ais.texts;
+    S.aisTexts = ais.texts; S.fixChanges = [...nav.fixChanges, ...ais.fixChanges];
     // .vee 的設定要先讀：舵令的校正與舵機泵各欄位的意思，寫在錄音自帶的顯示版面裡。
     let veeConfig = null, veeConfigError = null;
     if (S.cls.veeSettings?.length) {

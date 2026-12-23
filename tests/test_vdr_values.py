@@ -18,6 +18,10 @@ def case(name):
     return json.loads(out.stdout)
 
 
+def test_a_position_that_is_no_satellite_fix_is_told_in_its_own_column():
+    assert case("fix") == {"plain": 2, "marked": ["event.kind.fix", "fix.ok", "fix.estimated", None]}
+
+
 def test_each_cell_is_the_last_report_by_then_and_empties_when_it_is_old():
     r = case("table")
     assert r["rows"] == 181 and r["first"] == 0xFEFF and r["end"] == ""
