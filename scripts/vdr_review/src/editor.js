@@ -417,9 +417,9 @@ function renderSpk(){$('spkbar').innerHTML=spks.map((s,i)=>'<button class="chip"
  $('spkadd').onkeydown=e=>{if(e.key==='Enter'){const v=e.target.value.trim();if(v&&!spks.includes(v)){spks.push(v);color(v);save();renderSpk()}}}}
 $('spkbar').addEventListener('click',e=>{const b=e.target.closest('.chip');if(!b)return;setSpk(b.dataset.spk)});
 $('spkbar').addEventListener('contextmenu',e=>{const b=e.target.closest('.chip[data-spk]');if(!b||!b.dataset.spk)return;e.preventDefault();if(confirm(tr('removeSpeaker',{speaker:b.dataset.spk}))){spks=spks.filter(s=>s!==b.dataset.spk);save();renderSpk()}});
-// An imported line counts as listened to once a person changes it.
+// An imported line counts as listened to once a person changes its words or times. Who speaks does not tell that.
 function touched(c){if(HEARD.draft(c)&&!c.timing_review)c.st=1;}
-function setSpk(s,c=find(active)){if(!c){flash(()=>ui('action.chooseCue'));return}if(c.spk===s)return;snapCue(c);c.spk=s;touched(c);save();updRow(c);drawStrip();updTool();renderComposer()}
+function setSpk(s,c=find(active)){if(!c){flash(()=>ui('action.chooseCue'));return}if(c.spk===s)return;snapCue(c);c.spk=s;save();updRow(c);drawStrip();updTool();renderComposer()}
 // ---- 清單 ----
 // Keep navigation inside the transcript scroller; following speech must not
 // scroll the outer page and take the moving vessel off screen.
@@ -731,7 +731,7 @@ rowMenu.addEventListener('keydown',e=>{
   const next=e.key==='Home'?0:e.key==='End'?all.length-1:(i+(e.key==='ArrowDown'?1:-1)+all.length)%all.length;all[next]?.focus();}});
 document.addEventListener('pointerdown',e=>{if(!rowMenu.hidden&&!rowMenu.contains(e.target)&&!e.target.closest?.('[data-a=spk],[data-a=ch],#edcSpeaker'))closeRowMenu(false);},true);
 list.addEventListener('scroll',()=>closeRowMenu(false),{passive:true});
-function acceptSug(c){const g=sugOf(c);if(!g){flash(()=>tr('noSuggestion'));return}snapCue(c);c.spk=g.spk;touched(c);save();updRow(c);drawStrip()}
+function acceptSug(c){const g=sugOf(c);if(!g){flash(()=>tr('noSuggestion'));return}snapCue(c);c.spk=g.spk;save();updRow(c);drawStrip()}
 list.addEventListener('input',e=>{
  if(!e.target.classList.contains('tx'))return;
  invalidateRow(+e.target.closest('.er').dataset.id);

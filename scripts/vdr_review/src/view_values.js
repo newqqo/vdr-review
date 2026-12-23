@@ -17,12 +17,13 @@
   /** One column per value that this window holds. @param {Source} source @returns {Column[]} */
   function columns({ lanes, nav, positions, wind, tr, sourceLabel }) {
     const out = /** @type {Column[]} */ ([]);
-    const point = (/** @type {number} */ ms) => { const p = positions[lastT(positions, ms)]; return p && ms - p.t <= POSITION_MS ? p : null; };
+    const lost = (/** @type {number} */ ms) => positions[lastT(positions, ms)]?.lost <= ms;
+    const point = (/** @type {number} */ ms) => { const p = positions[lastT(positions, ms)]; return p && ms - p.t <= POSITION_MS && !lost(ms) ? p : null; };
     const fixed = (/** @type {number | null | undefined} */ v, /** @type {number} */ digits) => v == null ? null : +v.toFixed(digits);
     if (positions.length) {
       out.push({ head: tr('values.lat'), at: ms => fixed(point(ms)?.lat, 6) }, { head: tr('values.lon'), at: ms => fixed(point(ms)?.lon, 6) });
-      // Only where some position is no satellite fix.
-      if (positions.some(p => p.fix)) out.push({ head: tr('event.kind.fix'), at: ms => { const p = point(ms); return p && tr('fix.' + (p.fix || 'ok')); } });
+      // Only where some position is no satellite fix, or the fix was lost.
+      if (positions.some(p => p.fix || p.lost)) out.push({ head: tr('event.kind.fix'), at: ms => { const p = point(ms); return p ? tr('fix.' + (p.fix || 'ok')) : lost(ms) ? tr('fix.none') : null; } });
     }
     for (const [key, unit] of [['sog', 'kn'], ['cog', '°'], ['hdg', '°'], ['stw', 'kn']]) {
       if (nav.points?.[key]?.t.length) out.push({ head: key.toUpperCase() + ' (' + unit + ')', at: ms => fixed(VDR.navSampleAt(nav, key, ms)?.value, 3) });

@@ -51,6 +51,12 @@ def test_a_changed_position_fix_is_an_event():
     assert all(len(set(rows)) == 5 and "fix." not in "".join(rows) for rows in r.values())
 
 
+def test_the_first_telegraph_sentence_says_that_nothing_is_known_before_it():
+    r = case("first")
+    assert {locale: rows[1] for locale, rows in r.items()} == dict.fromkeys(r, "04 → 03")
+    assert {locale: rows[0] for locale, rows in r.items()} == {"zh-TW": "首次收到 → 03", "en": "First received → 03", "ja": "初回受信 → 03", "zh-CN": "首次收到 → 03"}
+
+
 def test_the_event_log_of_the_older_jrc_recorder_is_listed_with_its_meaning():
     r = case("jrcOld")
     # Times carry 5 ms steps; a record that breaks the layout refuses the file.

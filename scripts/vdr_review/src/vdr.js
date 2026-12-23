@@ -996,6 +996,22 @@ function coreError(key, params = {}) {
     }
     return out.sort((a, b) => a.t - b.t);
   }
+  /**
+   * A position is held for some seconds when nothing newer comes, but not once its own device reports no fix: `lost` on the last
+   * position before gives that time.
+   * @param {any[]} reports own positions in time order @param {any[]} changes of the positioning devices (fixChanges)
+   */
+  function markLost(reports, changes) {
+    const device = (port, talker) => JSON.stringify([port, satellite(talker) ? 'GN' : talker]);
+    for (const c of changes) {
+      if (c.state !== 'none') continue;
+      let lo = 0, hi = reports.length;
+      while (lo < hi) { const m = (lo + hi) >> 1; if (reports[m].t <= c.t) lo = m + 1; else hi = m; }
+      const p = reports[lo - 1];
+      if (p && p.t < c.t && !(p.lost <= c.t) && device(p.port, p.tag.slice(0, 2)) === device(c.port, c.talker)) p.lost = c.t;
+    }
+    return reports;
+  }
   const NAV_TYPES = new Set(['GGA','GNS','RMC','VTG','HDT','THS','VBW','VHW','ZDA']);
 
   // 同一種數值常有兩台設備在送（衛星定位與計程儀的對地航速、電羅經與衛星羅經的艏向、兩台衛星定位的船位），讀數差一點，
@@ -1122,7 +1138,7 @@ function coreError(key, params = {}) {
       const state = fixState(type, f);
       if (state) states.push({ t: r.t, port: r.port, talker: f[0].slice(1, 3), sentence: type, state });
       if (type === 'GGA' && /^[1-8]$/.test(f[6] || '')) fix(2);
-      else if (type === 'GNS' && f[6] && navMode(f[6])) fix(2);
+      else if (type === 'GNS' && state && state !== 'none') fix(2);
       else if (type === 'RMC' && f[2] === 'A' && navMode(f[12])) { fix(3); assign('sog', f[7], 0, 200); assign('cog', f[8], 0, 360, true); }
       else if (type === 'VTG' && navMode(f[9])) { if (f[2] === 'T') assign('cog', f[1], 0, 360, true); if (f[6] === 'N') assign('sog', f[5], 0, 200); }
       else if (type === 'HDT' && f[2] === 'T') assign('hdg', f[1], 0, 360, true);
@@ -1195,7 +1211,7 @@ function coreError(key, params = {}) {
 
   // ---- 操船資料與警報 ----
   // 依公開的 IEC 61162-1（NMEA 0183）欄位定義解讀，不用原廠設定或程式。每筆保留 VDR 收到時間（t）與來源（port）。
-  // 數值只取狀態有效（A）的；俥鐘、操舵模式與各種警報只在狀態變化時列為事件（第一次出現的警報若正在發生也列）。
+  // 數值只取狀態有效（A）的；俥鐘、操舵模式與各種警報只在狀態變化時列為事件（俥鐘第一次收到的、警報第一次出現時正在發生的也列）。
   // 回傳 { values: { rudder, order, steer, telegraph, thruster, rpm, prc, rot, wind, depth }（各依時間排序）, events }。
   // 代碼保留原值（例如俥鐘 '05'），文字由介面依語言對照。
   // alerts：作動中警報數隨時間的變化 [{t, n, stale}]，依每一句 ALR、ALF、ALA、FIR（含重送）推算；
@@ -1491,7 +1507,8 @@ function coreError(key, params = {}) {
         if (!order || (!lever && !sub)) continue;
         const engine = /^\d{1,2}$/.test(f[6] || '') ? +f[6] : 0, loc = f[5] || '';
         values.telegraph.push({ ...base, order, lever, sub, loc, engine });
-        change(k(order, engine, loc), { lever, sub }, { ...base, kind: 'etl', order, engine, loc });
+        // 有些俥鐘只在操作時才送，第一次收到的就是第一個動作，所以也列。
+        change(k(order, engine, loc), { lever, sub }, { ...base, kind: 'etl', order, engine, loc }, () => true);
       } else if (type === 'TRC' || type === 'TRD') {
         const n = /^\d{1,2}$/.test(f[1] || '') ? +f[1] : null;
         if (n == null) continue;
@@ -1999,7 +2016,7 @@ function coreError(key, params = {}) {
       ...(coverage ? { coverage } : {}) };
   }
 
-  const api = { READ_CONCURRENCY, mapLimit, orderedReads, classify, findSources, sourceEntries, explainNoAudio, indexEntries, recognizedPath, screenPath, configPath, listedPath, parseScreen, parseOldScreen, screenImage, parseJrcConfig, eventPath, parseJrcEvents, jrcEventMeaning, jrcOldEventMeaning, jrcPanelCode, jrcEventLog, checkPath, parseJrcCheck, jrcVersionSentences, vrPort, readAudioRecord, parseAudioRecord, inferRate, parseLog, navSeries, navAt, navSampleAt, navNearestAt, ALERT_STALE_MS, bellPorts, conningSeries, eventsInWindow, alarmTable, alarmSpanAt, standardAlert, alertTitleKey, decodeAis, stats, checksumOk, streamSummary, sourceIndex, sentenceUses, isBellStep };
+  const api = { READ_CONCURRENCY, mapLimit, orderedReads, classify, findSources, sourceEntries, explainNoAudio, indexEntries, recognizedPath, screenPath, configPath, listedPath, parseScreen, parseOldScreen, screenImage, parseJrcConfig, eventPath, parseJrcEvents, jrcEventMeaning, jrcOldEventMeaning, jrcPanelCode, jrcEventLog, checkPath, parseJrcCheck, jrcVersionSentences, vrPort, readAudioRecord, parseAudioRecord, inferRate, parseLog, navSeries, markLost, navAt, navSampleAt, navNearestAt, ALERT_STALE_MS, bellPorts, conningSeries, eventsInWindow, alarmTable, alarmSpanAt, standardAlert, alertTitleKey, decodeAis, stats, checksumOk, streamSummary, sourceIndex, sentenceUses, isBellStep };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.VDR = api;
 })(typeof self !== 'undefined' ? self : this);

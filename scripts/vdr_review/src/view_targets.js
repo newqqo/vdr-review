@@ -217,7 +217,7 @@
     };
     /** @param {number} t @returns {any[]} */
     function rows(t) {
-      const ms = queryMs(t), point = ownReports[lastT(ownReports, ms)], near = point && ms - point.t <= 10000 ? point : null;
+      const ms = queryMs(t), point = ownReports[lastT(ownReports, ms)], near = point && ms - point.t <= 10000 && !(point.lost <= ms) ? point : null;
       const value = (/** @type {string} */ k) => root.VDR.navSampleAt(nav, k, ms)?.value ?? null;
       const own = near && ahead({ lat: near.lat, lon: near.lon, sog: value('sog'), cog: value('cog') }, ms - near.t), out = [];
       for (const mmsi of all) {

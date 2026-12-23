@@ -72,5 +72,18 @@ def test_a_lost_fix_and_a_position_that_is_no_satellite_fix_are_told():
     assert r["plain"] == ["t", "lat", "lon", "port", "tag"]
 
 
+def test_one_satellite_system_with_a_fix_gives_the_position_of_a_gns_sentence():
+    # `N` says that one system has no fix, or takes no part. Unknown letters and an empty field say nothing.
+    assert case("mixed") == {"AN": ["ok"], "NA": ["ok"], "AAN": ["ok"], "NNR": ["ok"], "EN": ["estimated"], "NM": ["manual"],
+                             "NN": [], "N": [], "": [], "A?": []}
+
+
+def test_a_position_is_no_longer_held_once_its_own_device_reports_no_fix():
+    r = case("held")
+    assert r["own"] == [[0, 4], [6, 9]]
+    assert r["other"] == [[0, None], [5, None]]     # c1 is in use and goes on
+    assert r["twice"] == 4 and r["first"] == [[2, None]]
+
+
 def test_values_stay_in_time_order_when_the_records_are_not():
     assert case("unsorted") == {"runs": [[-5, 89], [0, 90]], "rising": True, "others": 10}

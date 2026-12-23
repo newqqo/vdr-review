@@ -91,6 +91,13 @@ const cases = {
     const states = ['none', 'estimated', 'manual', 'simulator', 'ok'], base = { t: 0, kind: 'fix', port: 'c1', talker: 'GP', sentence: 'GGA' };
     return Object.fromEntries(['zh-TW', 'en', 'ja', 'zh-CN'].map(l => { I.setLocale(l); return [l, states.map((state, i) => write({ ...base, state, prev: i ? { state: states[i - 1] } : null }, 0).join(' | '))]; }));
   },
+  /** The first telegraph sentence has no state before it; a mode of steering is only listed when it changes. */
+  first() {
+    const src = '../scripts/vdr_review/src/', I = require(src + 'i18n_app.js');
+    const write = new Function('S', 'VDR', 'tr', 'lostInput', 'coded', `${section('const pick =', '/** One line for a mark')} return [eventCells, changeText];`)({}, {}, (key, params) => I.t('appui.' + key, params), () => '', (kind, code) => code);
+    const event = { t: 0, kind: 'etl', port: 'c1', talker: 'RC', order: 'O', engine: 0, loc: 'B', lever: '03', sub: '' };
+    return Object.fromEntries(['zh-TW', 'en', 'ja', 'zh-CN'].map(l => { I.setLocale(l); return [l, [null, { lever: '04', sub: '' }].map(prev => write[1](write[0]({ ...event, prev }, 0)))]; }));
+  },
   /** The input an alert of a FURUNO recorder is about. Port names are invented. */
   lost() {
     const S = { cls: { furuno: {} }, streams: { config: { nmea: ['c2', 'c3', 'd5'].map(key => ({ key })) } } };

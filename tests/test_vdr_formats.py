@@ -693,8 +693,10 @@ const ev=V.conningSeries(recs.reverse()).events.map(e=>{const o={t:e.t,kind:e.ki
 console.log(JSON.stringify(ev));
 """)
     by = lambda kind: [e for e in r if e["kind"] == kind]
-    # Telegraph: one change per order/answer stream and location; repeats and first readings are not events.
-    assert [(e["t"], e["loc"], e["prev"]["lever"], e["lever"]) for e in by("etl")] == [(30, "B", "03", "04")]
+    # Telegraph: the first reading and each change per order/answer stream and location; repeats are not events.
+    # Some telegraphs send only when operated, so the first reading can be the first order.
+    assert [(e["t"], e["order"], e["loc"], (e["prev"] or {}).get("lever"), e["lever"]) for e in by("etl")] == [
+        (0, "A", "B", None, "03"), (20, "A", "C", None, "03"), (30, "A", "B", "03", "04"), (40, "O", "B", None, "04")]
     assert [(e["t"], e["prev"]["mode"], e["mode"]) for e in by("steer")] == [(70, "M", "S")]
     # ALR: a quiet alert is not listed when first seen; an active one is; then each change, per source.
     assert [(e["t"], e["port"], e["prev"], e["cond"] + e["ack"]) for e in by("alr")] == [
