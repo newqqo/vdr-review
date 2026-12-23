@@ -39,7 +39,7 @@ def test_only_speech_heard_since_the_last_jump_and_not_too_far_back_counts():
 
 def test_the_beeps_of_an_alarm_are_no_speech_but_a_whistle_or_a_word_is():
     r = case("beeps")
-    assert len(r["plain"]) == 5 and r["words"] == [[15, 16]] == r["playing"]
+    assert r["plain"] == [[9.95, 11.8], [12, 12.8], [15, 16], [17, 17.8]] and r["words"] == [[15, 16]] == r["playing"]
     # Too short to be an alarm, so it may be speech; a tone held for seconds is not.
     assert r["whistle"] == [[30, 31], [31.3, 31.6], [32, 33]] and r["tone"] == []
 
@@ -76,6 +76,7 @@ def test_lines_share_a_stretch_by_the_length_of_their_text_from_pause_to_pause()
     assert r["stopped"] == [[9.9, 12.15]] and r["playing"] == [[15.9, 17.15]]
     assert r["typed"] == [[9.9, 13.15]] and r["others"] == [[11.4, 13.15]]
     assert r["twice"] == [[9.9, 12.2]]
+    assert r["starting"] == [[9.9, 12.15]] and r["answered"] == [[9.9, 13.55]]
     # Five lines for half a second of sound still follow one another.
     assert len(r["crowded"]) == 5 and all(a[1] == b[0] and a[0] < a[1] for a, b in zip(r["crowded"], r["crowded"][1:]))
 

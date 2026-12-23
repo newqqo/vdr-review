@@ -180,10 +180,10 @@
     }
     return t;
   }
-  const TONE_STEP = 15; // Hz
+  const TONE_STEP = 15, TONE_FROM = 800; // Hz: below, one overtone of a voice can be nearly all of its sound
   /**
    * The bins of an envelope in which nearly all of the sound is one frequency, as in the beep of an alarm: that
-   * frequency in steps of TONE_STEP, 0 for any other sound and for bins not above `level`. Speech has several
+   * frequency in steps of TONE_STEP, 0 for any other sound, one below TONE_FROM and bins not above `level`. Speech has several
    * harmonics that move; whether a tone is held or repeated is for the caller to see. The level is that of a low voice.
    * @param {Int16Array} pcm @param {number} rate @param {ArrayLike<number>} env the envelope of the same samples
    */
@@ -227,7 +227,7 @@
           if (power[i] > power[top]) top = i;
         }
         for (let i = Math.max(low, top - wide); i <= Math.min(high, top + wide); i++) near += power[i];
-        if (near >= 0.8 * all && all > 0) out[bin] = Math.max(1, Math.round(top * hz / TONE_STEP));
+        if (near >= 0.8 * all && all > 0 && top * hz >= TONE_FROM) out[bin] = Math.max(1, Math.round(top * hz / TONE_STEP));
       }
     }
     return out;

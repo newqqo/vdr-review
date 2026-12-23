@@ -457,7 +457,7 @@ For anyone who processes the exports with a program or an AI agent. The tool has
 | `all_events.csv` | Events of every type, without the screen filter |
 | `review_sheet.html` | The printable transcript |
 | `handover_notes.txt` | Notes for the recipient: the range, the correction and its basis, and the time at second 0 of the subtitles and the WAV |
-| `<case>_<channel>_<start>-<end>.wav` | Audio of the selected channel; start and end are the displayed time, with the correction |
+| `<case>_<channel>_<start>-<end>.wav` | Audio of the selected channel; start and end are the displayed time, with the correction, and with three more digits (milliseconds) when not a whole second |
 | `…_time_alignment.json` | How the WAV relates to UTC (time alignment) |
 | `…_source_manifest.json` | Source files, decoding, gaps and hashes (source manifest) |
 | `SHA256SUMS.txt` | SHA-256 of the other nine files |

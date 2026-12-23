@@ -27,7 +27,7 @@ const BETWEEN = 0.3;     // sound left out between two lines
 const STOPPED = { before: 1.2, most: 1.1, after: 1.6, last: 2 }, LIVE = { before: 0.03, most: Infinity, after: 1.3, last: Infinity };
 // Going back to hear something again, one starts just before it: the next speech, with little against leaving out the rest.
 const AGAIN = { before: 1.2, most: 1.1, after: 0.1, last: 0.3 };
-const REST = 0.5;        // less sound than this after the last line is no line of its own: 1 more for leaving it out
+const REST = 0.5;        // less sound than this after the last line is no line of its own, unless it was only starting: 1 more for leaving it out
 const TYPED = 0.5;       // the part of the sound that a line on another channel has
 // A beep is one frequency held for HELD s that sounds for BEEPING s altogether, with its repeats within NEAR s of it.
 const HELD = 0.15, BEEPING = 0.6, NEAR = 2, SAME = 3; // SAME: steps of DSP.tones
@@ -122,11 +122,12 @@ function turn(list, ahead) {
  * pause where there are any: people who answer at once leave none. Sound that nobody typed is left out, and of two
  * places that fit the later one is taken only while the sound is playing, when the typing follows it.
  * @param {Range[] | number[][]} list @param {number[]} sizes
- * @param {{ playing?: boolean, ahead?: boolean, others?: number[][] }} [more] ahead: the sound is still to come, heard
- * once before; others: the times of lines on the other channels heard
+ * @param {{ playing?: boolean, ahead?: boolean, cut?: boolean, others?: number[][] }} [more] ahead: the sound is still to
+ * come, heard once before; cut: it was stopped in the middle of the last phrase; others: the times of lines on the other
+ * channels heard
  * @returns {Range[]}
  */
-function share(list, sizes, { playing = false, ahead = false, others = [] } = {}) {
+function share(list, sizes, { playing = false, ahead = false, cut = false, others = [] } = {}) {
   const lines = sizes.length;
   if (!list.length || !lines) return [];
   if (lines === 1 && !sizes[0]) return [turn(list, ahead)];
@@ -174,8 +175,8 @@ function share(list, sizes, { playing = false, ahead = false, others = [] } = {}
     });
   }
   const total = (/** @type {Place} */ p) => {
-    const rest = sound - p.to.x;
-    return p.cost + Math.min(left.last, left.after * rest) + (rest > 0.01 && rest < REST ? 1 : 0);
+    const rest = sound - p.to.x, next = cut && !p.to.cut && p.to.k === list.length - 2; // someone else starting to speak
+    return p.cost + Math.min(left.last, left.after * rest) + (rest > 0.01 && rest < REST && !next ? 1 : 0);
   };
   let last = /** @type {Place | null} */ (null);
   for (const p of ends) if (p && (!last || total(p) < total(last))) last = p;

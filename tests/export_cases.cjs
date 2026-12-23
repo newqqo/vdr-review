@@ -17,7 +17,7 @@ async function run(channels, { seconds = 3, silent = '', fails = false, offset =
     S: { identity: 'a'.repeat(64), cls: { audio: { A1: [], A2: [], A3: [] } }, cover: [start, start + seconds * 1000] },
     $: id => elements[id] ||= { disabled: false }, au: { pause() {} }, clearArchive() {}, decodeChannel() {}, saveExtra() {}, tz: () => 0, ofs: () => offset, ofsBasis: () => '',
     text: (id, key, params) => said.push(key + (params ? ' ' + params.channel + ' ' + params.percent : '')), tr: key => key,
-    uiError: key => Object.assign(new Error(key), { uiKey: key }), fmtDT: t => new Date(t).toISOString().slice(0, 19).replace('T', ' '),
+    uiError: key => Object.assign(new Error(key), { uiKey: key }), fmtDT: t => new Date(t).toISOString().slice(0, 23).replace('T', ' ').replace('.000', ''),
     exportHistory: () => history, setExportHistory: list => { history = list; }, manifest: ch => ({ channel: ch }),
     VDRStream: { createStore: ({ audio }) => {
       const ch = Object.keys(audio)[0], rate = rates[ch]; stores.made++;

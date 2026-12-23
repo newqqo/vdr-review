@@ -28,8 +28,8 @@ def test_each_channel_has_its_own_files_in_one_delivery():
     assert case("one")["files"] == r["files"][3:]
 
 
-def test_the_file_name_has_the_corrected_time_as_the_page_and_the_video_do():
-    assert [name for name, _ in case("corrected")["files"]][0] == "SYNTHETIC_A2_20300101000037-20300101000040.wav"
+def test_the_file_name_has_the_corrected_time_with_milliseconds_where_it_is_no_whole_second():
+    assert [name for name, _ in case("corrected")["files"]][0] == "SYNTHETIC_A2_20300101000037250-20300101000040250.wav"
 
 
 def test_a_channel_without_recording_stops_the_export_and_is_named():
