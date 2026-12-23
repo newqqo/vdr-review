@@ -587,7 +587,7 @@ When the panel of a VDR shows a code, on board or in a photo of the panel, look 
 ### Danelec DM100 and Sperry VoyageMaster IV
 
 - Source: chapter 8 of Danelec's operator's manual DBS11011 (version 2.0) and chapter 8 of Sperry's operator's manual DBS11140-12. Both use the same codes, except where the table says otherwise.
-- With a code, the DM100 only lights a yellow lamp. It makes no sound and needs no acknowledgment, and the code goes away when the cause is gone.
+- With a code, the DM100 only lights a yellow lamp. It makes no sound and needs no acknowledgment, and the code goes away when the cause is gone. Codes 062 and 063 can also be cleared by accepting the GPS time in the panel's menu.
 - None of the recordings read so far holds these codes, so Events does not list them. Alarms of other equipment, such as the engine room, use the same numbers; do not look those up here.
 
 | Code | Meaning |
@@ -601,7 +601,7 @@ When the panel of a VDR shows a code, on board or in a photo of the panel, look 
 | 128, 146 | Audio module 2 (remote audio unit): not found; did not start |
 | 170 | Somebody stopped the audio recording (DM100 only) |
 | 060 | No UTC time from the GPS |
-| 062 | GPS time jumped by 2 hours or more and was not used (DM100 only) |
+| 062 | GPS time jumped by 2 hours or more and was not used; the times of the recording may be wrong (DM100 only) |
 | 063 | VDR time differs from the GPS by more than 2 seconds; below 2 hours it is corrected within 2 minutes (DM100 only) |
 | 300–307, 400–431 | Serial port SIxx does not receive required data (up to 423 on the Sperry) |
 | 320–335 | Network port NI2xx does not receive required data |
