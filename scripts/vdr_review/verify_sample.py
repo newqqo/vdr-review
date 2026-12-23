@@ -1045,6 +1045,18 @@ def check_video(page, t0: int) -> dict:
     return {**seen, "bytes": len(data) * 3 // 4}
 
 
+def pasted(page) -> tuple:
+    """What a real paste carries: the cells of the table and the same as text."""
+    page.evaluate("""() => { window.__pasted = null; document.addEventListener('paste', e => {
+      e.preventDefault(); e.stopImmediatePropagation(); window.__pasted = ['text/html', 'text/plain'].map(t => e.clipboardData.getData(t)); }, { capture: true, once: true }); }""")
+    page.locator("#edcompose").focus()
+    page.keyboard.press("Control+V")
+    page.wait_for_function("() => window.__pasted")
+    cells = page.evaluate("() => [...new DOMParser().parseFromString(window.__pasted[0], 'text/html').querySelectorAll('tr')].map(r => [...r.cells].map(c => c.innerText))")
+    plain = [line.split("\t") for line in page.evaluate("window.__pasted[1]").replace("\r\n", "\n").rstrip("\n").split("\n")]
+    return cells, plain
+
+
 def check_event_search(page) -> dict:
     """The search box of the Events tab: only matching rows, marked, and the export holds the same rows (#154)."""
     if not page.locator("#eventDetails").evaluate("n => n.open"):
@@ -1058,6 +1070,16 @@ def check_event_search(page) -> dict:
         page.locator("#seqCsv").click()
     exported = list(csv.reader(io.StringIO(Path(download.value.path()).read_text(encoding="utf-8-sig"))))
     assert len(exported) == len(rows) + 1, (len(exported), len(rows))
+    # Copy table: the rows listed now, each with the ship's state at that time as the strip under the player shows it (#307).
+    page.locator("#seqCopy").click()
+    page.wait_for_function("() => document.querySelector('#playstatus').textContent.startsWith('已複製 ')")
+    cells, plain = pasted(page)
+    assert cells == plain and len(cells) == len(rows) + 1, (cells, plain)
+    assert cells[0][0].startswith("時間（") and cells[0][1:] == ["項目", "內容", "HDG", "COG", "SOG", "舵角", "俥鐘（主機 1）"], cells[0]
+    page.locator("#eventList tbody tr [data-t]").first.click()
+    page.wait_for_function("v => [...document.querySelectorAll('#shipNow .sn b')].some(e => e.textContent === v)", arg=cells[1][5])
+    strip = page.locator("#shipNow .sn b").all_inner_texts()
+    assert "半速前進" in cells[1][2] and all(value in strip for value in cells[1][3:]), (cells[1], strip)
     page.locator("#seqSearch").fill("")
     page.wait_for_function("n => document.querySelectorAll('#eventList tbody tr').length === n", arg=everything)
     return {"all": everything, "found": len(rows), "alarms": check_alarm_table(page)}
@@ -1090,6 +1112,11 @@ def check_alarm_table(page) -> dict:
         page.locator("#seqCsv").click()
     exported = list(csv.reader(io.StringIO(Path(download.value.path()).read_text(encoding="utf-8-sig"))))
     assert len(exported) == 2 and exported[1][2:5] == ["1", "1", "1"] and exported[1][9:] == ["70.000", "7.000", "0"], exported
+    page.locator("#seqCopy").click()
+    page.wait_for_function("() => document.querySelector('#playstatus').textContent.startsWith('已複製 1 ')")
+    cells, plain = pasted(page)
+    assert cells == plain and len(cells) == 2 and cells[1][0] == "031 SYNTHETIC CPA TCPA ALARM" and cells[1][2:4] == ["1", "1"], cells
+    assert re.fullmatch(r"≤ \d{4}-\d\d-\d\d \d\d:\d\d:34", cells[1][4]) and cells[1][6:] == ["0:01:10", "0:00:07"], cells
     row.locator("[data-find]").click()
     listed = page.locator("#eventList tbody tr").all_inner_texts()
     assert len(listed) == 3 and all("SYNTHETIC CPA TCPA ALARM" in text for text in listed), listed
@@ -1127,13 +1154,7 @@ def check_copied_table(page) -> dict:
     page.locator("#exCopy").click()
     page.wait_for_function("() => document.querySelector('#edsave').textContent.startsWith('已複製 ')")
     count = int(re.search(r"\d+", page.locator("#edsave").inner_text()).group())
-    page.evaluate("""() => { window.__pasted = null; document.addEventListener('paste', e => {
-      e.preventDefault(); e.stopImmediatePropagation(); window.__pasted = ['text/html', 'text/plain'].map(t => e.clipboardData.getData(t)); }, { capture: true, once: true }); }""")
-    page.locator("#edcompose").focus()
-    page.keyboard.press("Control+V")
-    page.wait_for_function("() => window.__pasted")
-    cells = page.evaluate("() => [...new DOMParser().parseFromString(window.__pasted[0], 'text/html').querySelectorAll('tr')].map(r => [...r.cells].map(c => c.innerText))")
-    plain = [line.split("\t") for line in page.evaluate("window.__pasted[1]").replace("\r\n", "\n").rstrip("\n").split("\n")]
+    cells, plain = pasted(page)
     assert len(cells) == len(plain) == count + 1 and all(len(row) == 3 for row in cells) and cells == plain, (count, cells, plain)
     said = [row[1] for row in cells]
     assert any(v.endswith("Synthetic order") for v in said) and any(v.endswith("Synthetic order, sir") for v in said), said

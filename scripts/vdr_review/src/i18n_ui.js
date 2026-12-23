@@ -157,6 +157,7 @@ const rows={
  'ui.noteToggle':['ⓘ 說明','ⓘ About','ⓘ 説明','ⓘ 说明'],
  'ui.shipNow':['播放位置當下的船況','Ship state at the playback position','再生位置の船の状態','播放位置当下的船况'],
  'ui.seqCsvHint':['目前列出的事件','The events listed now','現在表示中のイベント','目前列出的事件'],
+ 'ui.seqCopyHint':['目前列出的事件，每列附當時的航速、艏向、舵角與俥鐘，貼到 Word 或 Excel','The events listed now, each with the speed, heading, rudder and telegraph at that time, to paste into Word or Excel','現在表示中のイベント。各行にその時の速力・船首方位・舵角・テレグラフを付けて Word や Excel に貼り付けます','目前列出的事件，每行附当时的航速、艏向、舵角与车钟，粘贴到 Word 或 Excel'],
  'ui.byTime':['依時間','By time','時刻順','按时间'],
  'ui.alarmNow':['此刻發生中','Active now','現在発生中','此刻发生中'],
  'ui.byAlarm':['依警報','By alarm','アラート別','按警报'],

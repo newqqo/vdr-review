@@ -19,6 +19,22 @@ const build = new Function('rows', `
   return { search(query, off = []) { searchSeq(query); seqOff.clear(); off.forEach(g => seqOff.add(g)); filterSeq(); return { rows: seqShown.map(r => rows.indexOf(r)), counts: Object.fromEntries(found) }; }, marked };`);
 
 const cases = {
+  /** The list as a table to paste, with the ship's state at the time of each row; `state` gives what was known then. */
+  table() {
+    const make = new Function('tr', 'tz', 'shipAt', 'VDRReport', `
+      ${section('function changeText(', '/** One line for a mark')}
+      ${section('function sequenceTable(', "$('seqCopy').onclick")}
+      return sequenceTable;`);
+    const I = require('../scripts/vdr_review/src/i18n_ui.js'), R = require('../scripts/vdr_review/src/report.js');
+    I.setLocale('en');
+    const T = Date.UTC(2031, 4, 6, 7, 8, 9, 900), at = (second, ...cells) => ({ t: T + second * 1000, cells: () => cells });
+    const state = ms => [{ label: 'HDG', value: ms < T + 5000 ? '—' : '12.3°' }, { label: 'SOG', value: '—' }, { label: 'Rudder angle', value: 'stbd 5.0°' }];
+    const table = make((key, p) => p ? key + ' ' + JSON.stringify(p) : key, () => 28800, state, R);
+    return {
+      day: table([at(0, 'M1 Pilot', 'Hard to port', '', 'unclear'), at(3, 'Telegraph', 'Order', 'Half ahead → ', 'Full astern'), at(9, 'Steering', '', '— → ', 'Manual'), at(12, 'Note', '=1+1')]).text,
+      days: table([at(0, 'A', 'x'), at(86400, 'A', 'y')]).text,
+    };
+  },
   search() {
     const ui = build(rows), out = {};
     for (const q of ['', '  ', 'full ASTERN', 'order astern', 'pilot astern', 'a+b', '.*', '992000001', 'alert', 'nothing']) out[q] = ui.search(q);
