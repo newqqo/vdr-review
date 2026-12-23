@@ -24,7 +24,7 @@ const cases = {
   heard() {
     const env = sound(60, [10, 12], [13, 14], [20, 30]), at = (t, more = {}) => H.heard({ env, rate: RATE, from: 0, t, ...more });
     return round({
-      stopped: at(14.5), later: at(19.5), waited: at(43), passed: at(45), jumped: at(14.5, { from: 12.5 }), before: at(9),
+      stopped: at(14.5), later: at(19.5), waited: at(73), passed: at(75), jumped: at(14.5, { from: 12.5 }), before: at(9),
       // While it plays, the phrase going on counts to its end; one that has only just begun does not count yet.
       playing: at(25, { playing: true }), paused: at(25), justBegun: at(20.2, { playing: true }), long: at(36, { from: 0 }), near: at(36, { back: 10 }),
     });
@@ -41,6 +41,11 @@ const cases = {
     return round({ plain: at(19, { tones: null }), words: at(19), playing: at(15.5, { playing: true }), whistle: at(34, { from: 29 }), tone: at(55, { from: 49 }),
       // Stopped 0.35 s after a word of 0.2 s began, and in the middle of it.
       short: [5.35, 5.15].map(t => H.heard({ env: sound(20, [3, 4.3], [5, 5.2]), rate: RATE, from: 0, t })) });
+  },
+  lookback() {
+    // Whole sentences with long silences, typed only after all of them were heard.
+    const env = sound(90, [4, 9], [24, 26], [41, 48]), at = (t, more) => H.heard({ env, rate: RATE, from: 0, t, ...more });
+    return round({ list: at(49), lines: H.share(at(49), [24, 8, 34]), older: at(75), last: H.share(at(49), [34]) });
   },
   ahead() {
     const list = [[10, 11], [11.4, 12], [15, 19], [25, 26]];

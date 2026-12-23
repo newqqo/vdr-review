@@ -289,7 +289,7 @@ const recovery=VDRProject.createRecoveryWriter();
 // opened: the case file, by its contents, that what is on screen came from. Kept with the browser copy, for the time after a crash.
 let opened='';
 // replaced: what earlier versions of the case held and this one does not; leftAs: what it held when it last left the page (see project.js).
-// filed: the settings of the case file as last opened or saved; unsure: that file is known, and what it held is not until it is read again.
+// filed: the contents of the case file as last opened or saved; unsure: that file is known, and what it held is not until it is read again.
 let replaced=[],leftAs=[],filed=[],unsure=false,wentBack=false;
 const settingsOf=data=>VDRProject.contents({...data,state:{},spks:[]}).filter(key=>key.startsWith('s-'));
 let lastState={},lastContent='',cacheWritten=false,fileMessage=()=>ui('review.unsaved'),flashContent=null;
@@ -343,7 +343,7 @@ function asSaved(){
 }
 // Whether or not the file arrives where it is meant to: from here on somebody may have it.
 function handOver(){const data=asSaved();replaced=data.replaced||[];leftAs=VDRProject.contents(data);keepLeft();return data;}
-function keepLeft(){if(!cacheOff)try{localStorage.setItem(LEFT,JSON.stringify({replaced,leftAs,filed}));}catch(_){try{localStorage.removeItem(LEFT);}catch(_){}}}
+function keepLeft(){if(!cacheOff)try{localStorage.setItem(LEFT,JSON.stringify({replaced,leftAs,filed:filed.join()===leftAs.join()?null:filed}));}catch(_){try{localStorage.removeItem(LEFT);}catch(_){}}}
 /** The case file is found again after the page was reloaded. */
 function recallLater(){if(!cacheOff&&files.handle()&&opened)ctx.caseFile?.keep(files.handle(),opened);}
 function project(){return VDRProject.createProject(projectPayload());}
@@ -400,7 +400,7 @@ try{const text=localStorage.getItem(REFUSED);
 try{const cached=JSON.parse(localStorage.getItem(KEY)||'null');
  if(cached){const d=VDRProject.validateImport(cached,ctx.recordingId),t0=Date.parse(d.t0_utc)/1000;
   opened=/^[0-9a-f]{64}$/.test(cached.opened_file)?cached.opened_file:'';
-  try{const left=JSON.parse(localStorage.getItem(LEFT)||'null');if([left?.replaced,left?.leftAs,left?.filed].every(Array.isArray))({replaced,leftAs,filed}=left);}catch(_){}
+  try{const left=JSON.parse(localStorage.getItem(LEFT)||'null');if([left?.replaced,left?.leftAs,left?.filed||[]].every(Array.isArray)){({replaced,leftAs}=left);filed=left.filed||leftAs;}}catch(_){}
   unsure=!!opened&&!leftAs.length;
   state=alignValidated(d.state,t0-T0);spks=d.spks||spks;uid=d.uid;spkColor=d.spkColor||{};migrationInfo=d.migration||null;importHistory=d.import_history||[];
   const repaired=VDRProject.checkRepetitions(state,true);
@@ -1666,7 +1666,7 @@ function dlBlob(name,blob){const a=document.createElement('a');a.href=URL.create
 const dl=(name,text,type)=>dlBlob(name,new Blob(['﻿'+text],{type}));
 // Who said what, and what is still open about it: the subtitles are read without the case.
 function subtitle(c){const text=(c.text||'').replace(/^\s*\n|\n\s*(?=\n|$)/g,'');return (c.spk?ui('report.said',{speaker:c.spk,text}):text)+report.marks(c);}
-function srtText(){return ReviewState.clipCues(linesOn(sel.value),ctx.dur||Infinity).map((c,i)=>(i+1)+'\n'+srtT(c.start)+' --> '+srtT(c.end)+'\n'+subtitle(c)+'\n').join('\n');}
+function srtText(){return ReviewState.clipCues(linesOn(sel.value),ctx.dur||Infinity).filter(c=>subtitle(c).trim()).map((c,i)=>(i+1)+'\n'+srtT(c.start)+' --> '+srtT(c.end)+'\n'+subtitle(c)+'\n').join('\n');}
 // Named as the WAV of the same channel and window: a player and the import find one by the other.
 // Named as the sound file of the same range (clipName in export_wav.js).
 const srtName=()=>{const at=s=>fmtDate(s,OFS()).slice(0,23).replace(/\.000$/,'').replace(/[-: .]/g,'');return ctx.NAME+'_'+sel.value+'_'+at(0)+'-'+at(ctx.dur||0)+'.srt';};
@@ -1684,12 +1684,13 @@ function prepareCsv(bundle=false){
   }
   return '"'+values.join('","')+'"';
  };
+ const asTyped=v=>report.changes(v||'')?"'"+v:v;
  const o=OFS(),ship=ctx.shipState,dur=ctx.dur||Infinity;
  const headers=tr('csvHeaders').split('|');
  headers.splice(5,0,o?tr('correctedHeader',{offset:(o>0?'+':'')+o}):tr('uncorrectedHeader'));
  const locale=VDRI18n.getLocale(),places=report.numbered(state),head='\uFEFF'+line(ship?headers.concat(ship.headers()):headers),rows=[];
  for(const ch of Object.keys(state).sort()){
-  const loaded=CH.includes(ch),pending=PENDING(ch),overlaps=report.gapTest(GAPS(ch));
+  const loaded=CH.includes(ch),pending=PENDING(ch),overlaps=report.gapTest(report.realGaps(GAPS(ch),dur));
   const gap=pending?tr('qaIndexGap')+tr('qaPending'):tr('qaGap');
   const clear=pending?tr('qaIndexClear')+tr('qaPending'):tr('qaClear');
   (state[ch]||[]).forEach((c,i)=>{
@@ -1703,7 +1704,7 @@ function prepareCsv(bundle=false){
   const lines=[];
   for(let i=from;i<to;i++){
    const c=rows[i],row=[c.ch,c.index,fmtT2(c.start),fmtT2(c.end),fmtDate(c.start),o?fmtDate(c.start,o):'',
-    c.spk,c.text,c.status,c.overlap,c.qa,c.orig];
+    asTyped(c.spk),asTyped(c.text),c.status,c.overlap,c.qa,asTyped(c.orig)];
    lines.push(line(ship?row.concat(ship.atOffset?ship.atOffset(c.start,o):ship.at(c.start)):row));
   }
   return lines.length?'\r\n'+lines.join('\r\n'):'';
@@ -1785,7 +1786,7 @@ async function saveCase(){finishCompose();save();
   else if(result.cancelled)flash(()=>tr('saveCancelled'));
   else if(result.downloaded)flash(()=>tr('saveDownload'));
   else if(result.busy)flash(()=>tr('saveBusy'));
-  if(result.mark&&(result.saved||result.downloaded)&&!result.superseded){opened=result.mark;filed=settingsOf(data);wentBack=unsure=false;keepLeft();cacheWritten=false;save();recallLater();}
+  if(result.mark&&(result.saved||result.downloaded)&&!result.superseded){opened=result.mark;filed=VDRProject.contents(data);wentBack=unsure=false;keepLeft();cacheWritten=false;save();recallLater();}
  }catch(e){if(e?.name==='NotFoundError'&&files.handle())lostFile();else flash(()=>tr('saveFailed',{message:errorText(e)}));}
  status();}
 // Moved away or deleted: the next save asks for a file.
@@ -1819,7 +1820,7 @@ function prepareImport(d,allowLegacy=false){const valid=VDRProject.validateImpor
 const recover=document.createElement('button');staticText(recover,'recover');recover.hidden=true;recover.type='button';
 $('edsave').insertAdjacentElement('afterend',recover);
 // mark: what tells the contents of the file it comes from; adding: lines were merged into what is on screen, so the case file stays;
-// whole: after the merge it is what that file holds, so that file is the case file; seen: the settings of the case file, when that was merged.
+// whole: after the merge it is what that file holds, so that file is the case file; seen: the contents of the case file, when that was merged.
 function replaceProject(d,handle=null,keepPrevious=true,source=d,{mark='',adding=false,whole=false,seen=null}={}){
  finishCompose();flushTyping();composerSelected=false;
  const before=project(),kept={replaced,leftAs,filed,opened,suggestions:SUG,file:files.keep()};applying=true;
@@ -1832,7 +1833,7 @@ function replaceProject(d,handle=null,keepPrevious=true,source=d,{mark='',adding
  active=null;UNDO.length=0;stretches={};lastComposed=picked=null;
  if(!adding)setSuggestions({});
  const payload=projectPayload();
- if(adding&&!whole){files.merged(mark);if(seen)filed=seen;}else{files.replace(handle,mark);opened=mark;filed=settingsOf(payload);}
+ if(adding&&!whole){files.merged(mark);if(seen)filed=seen;}else{files.replace(handle,mark);opened=mark;filed=VDRProject.contents(payload);}
  wentBack=unsure=false;replaced=d.replaced||[];leftAs=VDRProject.contents(payload);keepLeft();
  fileMessage=()=>tr('loadedFile');
  recovery.clear();renderSpk();render();lastState=reviewSnapshot();lastContent=content();cacheWritten=false;save();recallLater();
@@ -1908,7 +1909,7 @@ const mergeWith=(data,own,same=own)=>VDRProject.mergeProjects(asSaved(),data,{pl
 const anyNews=s=>!!(s.added||s.updated||s.removed||s.marked||s.notes||s.settings||s.kept);
 /** What the case file holds now is known, and what the merge with it found out. */
 function looked({mark,data},merged){
- files.saw(mark);filed=settingsOf(data);
+ files.saw(mark);filed=VDRProject.contents(data);
  if(merged){
   const p=merged.project,lists=[p.import_history||[],p.extra?.transcription_exports||[]];
   replaced=p.replaced||[];leftAs=VDRProject.contents(projectPayload());
@@ -1919,9 +1920,9 @@ function looked({mark,data},merged){
  keepLeft();
 }
 const sameEntry=async(a,b)=>a===b||!!a&&!!b&&typeof a.isSameEntry==='function'&&a.isSameEntry(b).catch(()=>false);
-/** What is on screen goes on, and is saved into this file, unless it already has one. */
+/** What is on screen goes on, and is saved into the file that was opened last. */
 function carryOn({handle,mark,data},merged,whole=false){
- files.replace(files.handle()&&(!files.earlier()||!handle)?files.handle():handle,mark);
+ files.replace(handle||files.handle(),mark);
  if(!whole)files.changed();
  looked({mark,data},merged);opened=mark;wentBack=false;cacheWritten=false;save();recallLater();
  fileMessage=()=>tr('loadedFile');closeProjectImport();status();flash(()=>tr('sameFile'));
@@ -1935,11 +1936,13 @@ async function takenUp({raw,data,handle,mark,saving,own},current){
  const news=anyNews(merged.stats);
  if(news&&!merged.ahead&&!wentBack){
   VDRProject.serializeProject(merged.project);
-  replaceProject(merged.project,handle,true,merged.project,{mark,adding:true,whole:true});
+  replaceProject(merged.project,handle,true,merged.project,{mark,adding:true,whole:true});if(merged.more)files.changed();
   closeProjectImport();status();flash(()=>tr(saving?'fileReloaded':'progressLoaded')+(merged.stats.settings?tr('importSettings'):''));return true;
  }
- if(news||!saving&&merged.ahead&&mark!==opened)return false;
- if(!saving){carryOn({handle,mark,data},merged,!merged.ahead);return true;}
+ // Lines are gone from the file, and it does not say that somebody took them out: shown, not put back without a word.
+ if(!news&&saving&&merged.dropped)files.changed();
+ if(news||(saving?merged.dropped:merged.ahead&&mark!==opened))return false;
+ if(!saving){carryOn({handle,mark,data},merged,!merged.ahead&&!merged.more);return true;}
  looked({mark,data},merged);
  closeProjectImport();await saveCase();return true;
 }
@@ -2012,7 +2015,7 @@ projectMerge.onclick=()=>{
  try{finishCompose();if(pendingProject.current!==content()){previewAgain();return;}
   const {data,handle,mark,saving,own,kept}=pendingProject,merged=mergeWith(data,own),{added,updated=0,removed=0,marked,conflicts}=merged.stats,count=added+updated+removed,news=anyNews(merged.stats);
   if(own&&files.lost()){files.found(handle);opened=mark;}
-  if(news){VDRProject.serializeProject(merged.project);replaceProject(merged.project,null,true,merged.project,{mark,adding:true,seen:own?settingsOf(data):null});status();}
+  if(news){VDRProject.serializeProject(merged.project);replaceProject(merged.project,null,true,merged.project,{mark,adding:true,seen:own?VDRProject.contents(data):null});status();}
   else if(own)looked(pendingProject,merged);else files.saw(mark);
   if(kept)forgetRefused();
   closeProjectImport();flash(()=>count?tr('mergeDone',{count,overlaps:conflicts?tr('mergeBoth'):''}):marked?tr('mergeMarked',{count:marked}):tr(news?'mergeNotes':'mergeNoNew'));
@@ -2046,7 +2049,7 @@ async function importFile(f,handle=null,generation=null,saving=false){
   const d=raw.version===2?null:VDRProject.validateImport(raw,ctx.recordingId,{allowLegacy});
   if(d?.extra&&ctx.extra.notes)d.extra.events=ctx.extra.notes(d.extra,d);
   // The browser had no room for what was replaced since the file was last opened or saved here: seen from the file itself.
-  if(d&&unsure&&mark===opened){leftAs=VDRProject.contents(d);replaced=d.replaced||[];filed=settingsOf(d);unsure=false;}
+  if(d&&unsure&&mark===opened){filed=leftAs=VDRProject.contents(d);replaced=d.replaced||[];unsure=false;}
   const own=saving||!!mark&&mark===opened||files.lost()&&(raw.version===4||raw.version===5)||!!files.handle()&&await sameEntry(files.handle(),handle);
   if(!current())return;
   if(d&&await takenUp({raw,data:d,handle,mark,saving,own},current))return true;

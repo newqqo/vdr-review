@@ -65,6 +65,8 @@ const esc = value => {
   const s = String(value ?? '');
   return /[&<>"']/.test(s) ? s.replace(/[&<>"']/g, c => entities[c]) : s;
 };
+// Less than 0.1 s missing at either end is the rounding of the chosen period, as in the check of the recording.
+const realGaps = (/** @type {number[][]} */ gaps, /** @type {number} */ duration) => gaps.filter(([a, b]) => b - a >= 0.1 || a > 0 && b < duration);
 // Coverage gaps from a store are ordered and non-overlapping. Test the
 // first gap ending strictly after the cue starts. A handoff can also be
 // built from a saved project, whose gap list may lack those properties.
@@ -122,8 +124,7 @@ function summarize(project, options) {
   const places = numbered(project.state);
   for (const ch of channels) {
     const qa = project.coverage?.[ch] || {}, gaps = qa.gaps_s || [];
-    // Less than 0.1 s missing at either end is the rounding of the chosen period, as in the check of the recording.
-    const missing = gaps.filter(([a, b]) => b - a >= 0.1 || a > 0 && b < duration);
+    const missing = realGaps(gaps, duration);
     const info = { ch, total: 0, pending: 0, unclear: 0, gaps: qa.gaps_s && missing.length, decode: qa.pending_records, errors: qa.rejected_files };
     for (const c of project.state[ch] || []) {
       if (c.end <= 0 || c.start >= duration) { excluded++; continue; }
@@ -188,10 +189,12 @@ const inOrder = rows => rows.slice().sort((a,b) => a.c.start - b.c.start || a.c.
 // The date is in the heading unless there are two.
 function stamps(/** @type {number[]} */ times, /** @type {number} */ zone) {
   const locale = I.getLocale(), colon = locale === 'en' ? [' (', ')'] : ['（', '）'];
-  const all = times.map(ms => new Date(Math.floor(ms / 1000) * 1000).toISOString().slice(0, 19).replace('T', ' '));
+  const all = times.map(ms => new Date(Math.floor(Math.round(ms) / 1000) * 1000).toISOString().slice(0, 19).replace('T', ' '));
   const day = all.every(v => v.slice(0, 10) === all[0].slice(0, 10)) && all.length ? all[0].slice(0, 10) + ' ' : '';
   return { head: I.t('report.when', {}, locale) + colon[0] + day + zoneName(zone) + colon[1], at: day ? all.map(v => v.slice(11)) : all };
 }
+/** What a spreadsheet would not leave as it is written: a formula, 005 (a course), 1-2 or 10:30 (a date, a time), a long number. @param {string} v */
+const changes = v => /^\s*(?:[=+@-]|(?:0\d[\d.]*|\d+(?:[-/:]\d+)+|\d{12,})\s*$)/.test(v);
 // A table to paste into a document: HTML for Word and Excel, tabs for anything else. The first column stays on one line.
 function grid(/** @type {string[]} */ head, /** @type {string[][]} */ rows) {
   // As text, so that Excel neither turns the times into dates nor takes a line that begins with = for a formula.
@@ -247,6 +250,6 @@ function printable(s, audio) {
   }).join('');
   return header + '<table class="cues"><thead><tr>' + columns + '</tr></thead><tbody>' + body + '</tbody></table></body></html>';
 }
-const api = { summarize, facts, overview, printable, table, grid, stamps, zoneName, gapTest, numbered, readbackOf, flags, marks };
+const api = { summarize, facts, overview, printable, table, grid, changes, stamps, zoneName, realGaps, gapTest, numbered, readbackOf, flags, marks };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.VDRReport = api;
 })(typeof self !== 'undefined' ? self : this);

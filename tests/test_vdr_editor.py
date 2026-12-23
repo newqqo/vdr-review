@@ -396,7 +396,10 @@ def test_srt_import_requires_full_date_and_has_no_nearest_day_guess():
 def test_csv_has_full_dates_and_escapes_spreadsheet_formulas_without_altering_main_file():
     result = in_editor(r"""
 (async()=>{
- editor.state().A1.push({...cue,text:'=HYPERLINK("x")',start:86400,end:86402});editor.changed();
+ editor.state().A1.push({...cue,text:'=HYPERLINK("x")',start:86400,end:86402});
+ // A course, a range and a time, which a spreadsheet would turn into 5, a date and a time; and what it leaves alone.
+ for(const [i,text] of ['005','1-2','10:30','270','005 度','3.5'].entries())editor.state().A1.push({...cue,id:50+i,text,start:86410+i,end:86410.5+i});
+ editor.changed();
  let entries;const original=VDRProject.zipEntries;VDRProject.zipEntries=async e=>{entries=e;return original(e);};
  await $('exBundle').onclick();
  console.log(JSON.stringify({csv:entries[1].data,original:JSON.parse(entries[0].data).state.A1[0].text}));
@@ -405,6 +408,8 @@ def test_csv_has_full_dates_and_escapes_spreadsheet_formulas_without_altering_ma
     assert "2026-01-02 08:00:00.000 UTC+8" in result["csv"]
     assert "未載入此時段，未檢查" in result["csv"]
     assert '"\'=HYPERLINK(""x"")"' in result["csv"]
+    for text in ("'005", "'1-2", "'10:30", "270", "005 度", "3.5"):
+        assert f',"{text}",' in result["csv"]
     assert result["original"] == '=HYPERLINK("x")'
 
 

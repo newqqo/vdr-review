@@ -292,11 +292,13 @@ function digest(text, length) {
   return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36).padStart(11, '0').slice(-length);
 }
 // Words, time, speaker and marks of a line apart from each other: one of them may be changed here and another one there.
-// Marks: 2 or 3 could not be made out, 4 spoken over another, 8 reads another line back.
+// Marks, in hexadecimal: 2 or 3 could not be made out, 4 spoken over another, 8 reads another line back, 16 what it read back is gone
+// and nobody has looked at it since.
 const lineKey = (ch, cue, t0) => digest(cue.text || '', 8) + '-' +
   digest(ch + ' ' + Math.round(t0 + cue.start * 1000) + ' ' + Math.round(t0 + cue.end * 1000), 7) + '-' + digest(cue.spk || '', 4) +
-  '-' + ((cue.st > 1 ? cue.st : 0) + (cue.ovl ? 4 : 0) + (cue.repOf ? 8 : 0)).toString(16);
-const keyParts = key => { const [words, when, who, marks] = key.split('-'), m = parseInt(marks, 16); return [words, when, who, m & 3, m & 4, m & 8]; };
+  '-' + ((cue.st > 1 ? cue.st : 0) + (cue.ovl ? 4 : 0) + (cue.repOf ? 8 : 0) + (cue.repetition_review ? 16 : 0)).toString(16);
+const keyParts = key => { const [words, when, who, marks] = key.split('-'), m = parseInt(marks, 16); return [words, when, who, m & 3, m & 4, m & 8, m & 16]; };
+const apartFromMarks = key => key.slice(0, key.lastIndexOf('-'));
 const speakerKey = name => 'p-' + digest(name, 10);
 const holds = (extra, name) => SETTINGS[name].some(k => own(extra, k));
 const settingKey = (name, extra) => 's-' + name + '-' + digest(JSON.stringify(SETTINGS[name].map(k => extra[k] ?? null)), 10);
@@ -384,8 +386,8 @@ function joinNotes(mine, theirs) {
 /**
  * What is on screen and what a file holds, together. Work of either side stays; what one of them changed or took out later counts.
  * @param {any} current @param {any} incoming
- * @param {{since?: string[], plain?: string[], same?: boolean}} [known] since: the settings (contents) of the page's own case file
- *   when it was last opened or saved, for merging that same file; plain: those of a case nobody has worked on;
+ * @param {{since?: string[], plain?: string[], same?: boolean}} [known] since: the contents of the page's own case file when it was
+ *   last opened or saved, for merging that same file; plain: the settings of a case nobody has worked on;
  *   same: the file is the case file from here on, so that this is no import to be recorded
  */
 function mergeProjects(current, incoming, { since, plain = [], same = !!since } = {}) {
@@ -410,7 +412,8 @@ function mergeProjects(current, incoming, { since, plain = [], same = !!since } 
   // A line taken out on one side stays out when all that happened to it on the other is that the line it read back went.
   const step = new Map([[known, past], [theirs, theirPast]].map(([side, all]) => [side, new Map(all.map(e => [e.id, e]))]));
   const unlinked = (key, id, by, at, lines) => {
-    const linked = key.slice(0, -1) + (parseInt(key.slice(-1), 16) | 8).toString(16), gone = by.get(linked), went = step.get(at).get(id);
+    const marks = parseInt(key.slice(key.lastIndexOf('-') + 1), 16), linked = apartFromMarks(key) + '-' + (marks & ~16 | 8).toString(16),
+      gone = by.get(linked), went = step.get(at).get(id);
     return linked !== key && !by.has(key) && !at.has(key) && !!gone && gone.n % 2 === 1 && !lines.has(gone.id) && went?.key === linked && went.n <= gone.n;
   };
   // ahead: something on screen that the other file does not hold as it is.
@@ -459,7 +462,7 @@ function mergeProjects(current, incoming, { since, plain = [], same = !!since } 
         Object.assign(mine.cue, next.cue, { id });
         heard(mine.cue, st);
         if (next.cue.repOf) links.push([mine.cue, next.cue.repOf, repOf]);
-        settle(next, mine); changed(mine, text, mine.key.slice(0, -2) === next.key.slice(0, -2));
+        settle(next, mine); changed(mine, text, apartFromMarks(mine.key) === apartFromMarks(next.key));
       } else {
         mine.gone = true; removed++;
         changes.push({ channel: mine.ch, start: mine.cue.start, current: mine.cue.text, incoming: null });
@@ -495,12 +498,10 @@ function mergeProjects(current, incoming, { since, plain = [], same = !!since } 
       cue.st = unclear;
       heard(cue, st);
       if (side(4)) cue.ovl = !!next.ovl;
-      if (side(5)) {
-        if (next.repOf) links.push([cue, next.repOf]);
-        else for (const k of ['repOf', 'repetition_review', 'repetition_origin']) if (own(next, k)) cue[k] = next[k]; else delete cue[k];
-      }
+      if (side(5) || side(6)) for (const k of ['repetition_review', 'repetition_origin']) if (own(next, k)) cue[k] = next[k]; else delete cue[k];
+      if (side(5)) { if (next.repOf) links.push([cue, next.repOf]); else delete cue.repOf; }
       settle(node, mine);
-      if (words || who || when === 1) changed(mine, text); else if (side(3) || side(4) || side(5)) marked++;
+      if (words || who || when === 1) changed(mine, text); else if (side(3) || side(4) || side(5) || side(6)) marked++;
     }
   }
   // The validated base is independent of current. Only channel arrays change during the merge.
@@ -582,7 +583,10 @@ function mergeProjects(current, incoming, { since, plain = [], same = !!since } 
     if (previous) {
       // What either has listened to is listened to, and what either could not make out stays marked. Nobody is known to have taken it off.
       const st = Math.max(previous.st, cue.st);
-      if (st !== previous.st) { previous.st = st; marked++; }
+      // Its readback was looked at there, and that file does not say so in its list: saved by a version up to 1.50.
+      const seen = previous.repetition_review && !previous.repetition_origin && cue.repetition_origin && !cue.repetition_review;
+      if (seen) { previous.repetition_origin = cue.repetition_origin; delete previous.repetition_review; }
+      if (st !== previous.st || seen) { previous.st = st; marked++; }
       if (st !== cue.st) ahead = true;
       const mine = here.get(previous.id);
       if (mine && mine.cue === previous) { mine.taken = true; mine.there = cue; }
@@ -610,7 +614,9 @@ function mergeProjects(current, incoming, { since, plain = [], same = !!since } 
     if (target && target !== cue.id) cue.repOf = target;
   }
   if (links.length || relinked || removed) checkRepetitions(project.state, true);
-  const only = [...here.values()].filter(mine => !mine.gone && !mine.taken).length;
+  const alone = [...here.values()].filter(mine => !mine.gone && !mine.taken), only = alone.length;
+  // The page's own file held these when it was last opened or saved here, and does not say that it was taken out.
+  const before = new Set((since || plain).map(item => readEntry(item)?.key)), dropped = since ? alone.filter(mine => before.has(mine.key)).length : 0;
   // A max-end interval tree avoids scanning a six-hour current transcript for
   // every incoming cue. Report cross-file overlaps only, not incoming's own
   // deliberate overlapping speech. Excessive conflicts reject atomically.
@@ -659,7 +665,7 @@ function mergeProjects(current, incoming, { since, plain = [], same = !!since } 
   let notes = 0;
   const settings = [];
   if (base.extra && other.extra) {
-    const extra = project.extra = { ...base.extra }, untouched = new Set(since || plain);
+    const extra = project.extra = { ...base.extra };
     if (same && Array.isArray(other.extra.transcription_exports)) extra.transcription_exports = together(extra.transcription_exports, other.extra.transcription_exports, 100);
     for (const name of Object.keys(SETTINGS)) {
       if (!holds(other.extra, name)) continue;
@@ -668,7 +674,7 @@ function mergeProjects(current, incoming, { since, plain = [], same = !!since } 
       // Up to version 1.50 a file does not say what it replaced: what was not touched here since the case file was last opened or
       // saved was changed there, perhaps back to what it had been before.
       const old = replacedHere(their), there = replacedThere(mine);
-      const idle = !theirs.has(mine) && untouched.has(mine) && (!!since || ![...known.keys()].some(key => key.startsWith('s-' + name + '-')));
+      const idle = !theirs.has(mine) && before.has(mine) && (!!since || ![...known.keys()].some(key => key.startsWith('s-' + name + '-')));
       const take = !old && (there || idle), clash = !take && (!old || there || !!since && idle);
       if (name === 'notes') {
         if (take) extra.events = other.extra.events;
@@ -694,6 +700,9 @@ function mergeProjects(current, incoming, { since, plain = [], same = !!since } 
       notes = Math.max(1, missing(now, was), missing(was, now));
     }
   }
+  // Exports made and files merged here that the file does not know of.
+  const unknown = (mine = [], there = []) => { const seen = new Set(there.map(x => JSON.stringify(x))); return mine.some(x => !seen.has(JSON.stringify(x))); };
+  const more = same && (unknown(base.extra?.transcription_exports, other.extra?.transcription_exports) || unknown(base.import_history, other.import_history));
   if (same) { const history = together(project.import_history, other.import_history, 1000); if (history.length) project.import_history = history; }
   else if (added.length || updated || removed) {
     const entry = { t0_utc: other.t0_utc, timeShiftSeconds, added: added.length,
@@ -719,7 +728,7 @@ function mergeProjects(current, incoming, { since, plain = [], same = !!since } 
   const taken = settings.filter(x => !x.kept).length;
   for (const [name, count] of Object.entries({ marked, updated, removed, notes, settings: taken, kept: settings.length - taken + clashes.length })) if (count) stats[name] = count;
   return { project: createProject(project), stats, conflicts, duplicates, idMap, timeShiftSeconds,
-    changes, settings, clashes, only, ahead };
+    changes, settings, clashes, only, dropped, ahead, more };
 }
 const STREAM_THRESHOLD = 16 * 1024 * 1024;
 // Yield a whole task (not just a microtask) for input and cancellation.

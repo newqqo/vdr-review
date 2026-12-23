@@ -99,6 +99,15 @@ console.log(JSON.stringify([R.table(s).text.split('\r\n').slice(1,4).map(row=>ro
     assert [bool(x) for x in result[0]] == result[1] == [False, True, False]
 
 
+def test_times_and_gaps_follow_the_same_rounding_everywhere():
+    result = run_js(r"""
+const at=ms=>R.stamps([ms],0).at[0];
+console.log(JSON.stringify({times:[at(11999.9999998),at(12000),at(12999.4)],gaps:R.realGaps([[0,.05],[3,3.02],[59.95,60]],60)}));
+""")
+    # A start that is 0.0000002 ms short of the second is that second; everything else is cut to it.
+    assert result == {"times": ["00:00:12", "00:00:12", "00:00:12"], "gaps": [[3, 3.02]]}
+
+
 def test_gap_lookup_matches_scan_including_touches_and_unordered_project_gaps():
     result = run_js(r"""
 const assert=require('node:assert/strict');

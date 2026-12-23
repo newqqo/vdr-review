@@ -1527,9 +1527,10 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   }
   function parseEvents() {
     const notes = noteWindow();
-    markers = notes.rows.filter(r => r.t >= reviewStart() && r.t <= reviewEnd())
-      .map(r => [r.t / 1000, fmtDT(r.t).slice(11) + ' ' + r.label, r.label, r]);
-    text('evst', notes.unresolved.length ? 'notes.unresolved' : 'notes.hint', { lines: notes.unresolved.join(', ') });
+    const inside = notes.rows.filter(r => r.t >= reviewStart() && r.t <= reviewEnd()), outside = notes.rows.filter(r => !inside.includes(r)).map(r => r.line);
+    markers = inside.map(r => [r.t / 1000, fmtDT(r.t).slice(11) + ' ' + r.label, r.label, r]);
+    const lines = notes.unresolved.length ? notes.unresolved : outside;
+    text('evst', notes.unresolved.length ? 'notes.unresolved' : outside.length ? 'notes.outside' : 'notes.hint', { lines: lines.join(', ') });
     $('evst').classList.toggle('warn', !!notes.unresolved.length);
   }
   const plot = VDRPlotView.create({ ...view, nav, au, noteMarkers: () => markers, samples: vessels.samples, tick, navNear: (t, k) => near(t, k), hAt,
