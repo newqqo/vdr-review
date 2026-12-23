@@ -1,4 +1,5 @@
 'use strict';
+process.env.TZ = 'Asia/Taipei'; // the page shows times in the zone of the computer until another is chosen
 // From choosing a folder to the main screen: every module of the page, app.js included, on a stand-in page without a
 // browser. node load_cases.cjs <case> [folder]. All recordings are synthetic.
 const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
@@ -172,7 +173,8 @@ const cases = {
     for (const f of files) f.lost = () => away && !p.$('mainpane').hidden;
     await p.pick(files);
     const message = await p.load(), status = p.$('playstatus').textContent, shown = !p.$('mainpane').hidden;
-    away = false; await p.$('playbtn').onclick(); await wait(50);
+    away = false; await p.$('playbtn').onclick();
+    for (let i = 0; i < 1000 && p.$('playstatus').textContent; i++) await wait(10);
     p.page.VDRI18n.setLocale('en');
     return { message, shown, status, after: p.$('playstatus').textContent, playing: !p.page.__vdrReview.player.paused, identity: p.S.identity, language: p.$('datast').textContent };
   },
