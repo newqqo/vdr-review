@@ -294,7 +294,7 @@ function create(deps) {
       + pageControls(seqOffset, seqShown.length)
       + (seqShown.length ? '<div class="seqwrap"><table class="streams digital events"><thead><tr><th>' + [tr('digital.col.time'), tr('seq.col.group'), tr('event.col.item'), tr('event.col.content'), tr('seq.col.change')].map(esc).join('</th><th>')
           + '</th></tr></thead><tbody>' + body + '</tbody></table></div>'
-        : '<p class="note">' + esc(tr('seq.empty')) + '</p>');
+        : '<p class="note">' + esc(tr(alarmWords && search.value === alarmWords && !seqOff.has('alert') ? 'alarms.earlier' : 'seq.empty')) + '</p>');
   }
   function drawSeq() { $('seqCsv').disabled = $('seqCopy').disabled = !byAlarm && !seqShown.length; html('eventList', seqHTML); if (byAlarm) alarms.render(); }
   function renderSeq() {

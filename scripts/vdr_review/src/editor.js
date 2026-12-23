@@ -654,7 +654,7 @@ const replay=()=>repeat&&replayed&&playUntil!=null?{from:pieceFrom()??partFrom,t
 function justHeard(){
  const c=composeCue()||(editingLine()?find(active):null);if(c)return [c.start,c===composeCue()?composeEnd(c):c.end];
  const got=listened(lineChannel()),t=au.currentTime||0;
- return got?HEARD.share(got.again?got.again.phrases:got.list,[1])[0]:[Math.max(0,t-5),Math.max(t,2)];
+ return got?HEARD.share(got.again?got.again.phrases:got.list,[0])[0]:[Math.max(0,t-5),Math.max(t,2)];
 }
 function toggleRepeat(){
  const t=au.currentTime||0,l=lastPiece;
@@ -942,7 +942,7 @@ const steps=STRETCH.create({au,rate:ENVD.rate,end:ctx.dur||au.duration||0,tracks
  typing:()=>!!composeEntry,over:()=>flash(()=>tr('nothingMore')),changed:()=>renderComposer()});
 // ---- 剛聽到的那段話 ----
 // A new line takes the time of the speech just heard on its channel and not typed yet, not of the first keystroke.
-// Several lines typed for the same stretch share it (heard.js): in turns, or by the length of their text.
+// Several lines typed for the same stretch share it by the length of their text (heard.js).
 // since: where listening to each channel heard now began (a jump starts anew). stretches: the speech the last line of
 // each was typed for.
 let since={},stretches={},readbackOf=null;
@@ -980,27 +980,30 @@ function listened(ch,{t,playing}=moment()){
   // One long run of sound, and listening went on after the last line was finished: the rest of the run.
   if(t<until(s)&&s.at!=null&&t-s.at>1.5)return {list:[[s.at,playing?until(s):t]],cut:s.at};
   if(s.at!=null&&t-s.at>0.5){const said=low(Math.max(until(s),s.at));if(said.length)return {list:said};}
-  if(t>=s.phrases[0][0]&&t-until(s)<=6)return {again:s};
+  // Nothing new since: another line for the same speech, or, listening on for longer, one for no speech at all.
+  if(t>=s.phrases[0][0]){if(t-Math.max(until(s),s.at??0)<=6)return {again:s};if(!p)return null;}
  }
  if(!list.length)list=low(0);
  if(!list.length)return null;
  const free=HEARD.without(list,taken(ch,list[0][0],until({phrases:list})));
- return {list:free.length?free:list};
+ return free.length||t-until({phrases:list})<=6?{list:free.length?free:list}:null;
 }
+// How lines share a stretch: what is typed on the other channels heard is less likely to be on this one as well.
+const sharing=(ch,list,playing)=>({playing,others:heardOn().filter(x=>x!==ch).flatMap(x=>taken(x,list[0][0],until({phrases:list})))});
 // How much is said in each place of a stretch; lines spoken at once share one. A line still being typed, or the next
-// one, counts as at least an average one: its text is not known yet.
+// one, counts as at least an average one: its text is not known yet. Alone, it counts as 0, unknown.
 function sizes(s,typing=composeEntry?.id,next=false){const out=[];let open=-1;
  for(const [n,i] of s.items.entries()){const size=HEARD.spoken(lineOn(s.ch,i.id)?.text||'');
   if(n&&i.over)out[out.length-1]=Math.max(out[out.length-1],size);else out.push(size);
   if(i.id===typing)open=out.length-1;}
  if(next)open=out.push(0)-1;
  const others=out.filter((x,k)=>k!==open);
- if(open>=0&&others.length)out[open]=Math.max(out[open],others.reduce((a,b)=>a+b,0)/others.length);
+ if(open>=0)out[open]=others.length?Math.max(out[open],others.reduce((a,b)=>a+b,0)/others.length):0;
  return out;
 }
 function placeLines(ch,typing){
  const s=stretches[ch];s.items=s.items.filter(i=>lineOn(s.ch,i.id));
- const ranges=HEARD.share(s.phrases,sizes(s,typing));let k=-1;
+ const ranges=HEARD.share(s.phrases,sizes(s,typing),sharing(ch,s.phrases,!!s.live));let k=-1;
  for(const [n,item] of s.items.entries()){
   if(!n||!item.over)k++;
   const c=lineOn(s.ch,item.id);
@@ -1044,7 +1047,7 @@ function renderComposer(){
  if(compose.dataset.i18nPlaceholder!==hint){compose.dataset.i18nPlaceholder=hint;compose.placeholder=ui(hint);}
  const c=composeCue(),ch=c?composeEntry.ch:lineChannel(),got=c?null:listened(ch);renderChannels(ch);
  // With nothing typed yet, show the time the next line would get.
- const next=got&&(got.again?HEARD.share(got.again.phrases,sizes(got.again,null,true)).pop():HEARD.share(got.list,[1])[0]);
+ const next=got&&(got.again?HEARD.share(got.again.phrases,sizes(got.again,null,true),sharing(ch,got.again.phrases,got.again.live)).pop():HEARD.share(got.list,[0])[0]);
  const start=c?c.start:next?next[0]:Math.max(0,au.currentTime||0),end=c?composeEnd(c):next?next[1]:null;
  const target=composerTarget();
  $('edcReadback').disabled=!(target?.text||'').trim();
@@ -1098,7 +1101,7 @@ function moveLine(c,ch){
  const last=lastComposed?.id===c.id?lastComposed:null,got=last&&last.range[0]===c.start&&last.range[1]===c.end?listened(ch,last.at):null;
  rememberEdit({ch:from,data:snapshotCues(linesOn(from)),related:[[ch,snapshotCues(linesOn(ch))]]});
  state[from]=linesOn(from).filter(x=>x!==c);linesOn(ch).push(c);
- if(got&&!got.again)[c.start,c.end]=HEARD.share(got.list,[1])[0];
+ if(got&&!got.again)[c.start,c.end]=HEARD.share(got.list,[HEARD.spoken(c.text)],sharing(ch,got.list,last.at.playing))[0];
  if(last)Object.assign(last,{ch,range:[c.start,c.end]});
  stale(from);sortCues(ch);save();render();select(c.id,true);
 }
@@ -1506,7 +1509,7 @@ function stopAtCueEnd(){clearTimeout(endTimer);if(playUntil==null)return;
  if(from!=null){if(!ownPiece())playUntil=Math.min(find(boundedCueId).end,lastTime());replayed=true;nudgeTo(from);return true;}
  au.pause();lastPiece={id:boundedCueId,from:partFrom,to:playUntil};freePlay();}
 for(const event of ['play','ratechange'])au.addEventListener(event,stopAtCueEnd);
-au.addEventListener('timeupdate',e=>{const t=au.currentTime;
+au.addEventListener('timeupdate',e=>{const t=au.currentTime;if(e?.reason!=='jump')playedTo=t||0;
  const entry=composeEntry;
  // The virtual player emits timeupdate before seeked for an in-chunk seek.
  // Defer only normal playback progress so seeked can commit the pre-seek end.
@@ -1525,6 +1528,7 @@ const ownSeek=e=>!!e&&(e.reason==='buffer'||e.reason==='channel'||e.repeat); // 
 // A jump away ends the piece and its repeating; a step back before it makes the piece begin there.
 function leavePiece(e){const t=au.currentTime||0;if(ownSeek(e)||playUntil==null||!ownPiece()&&!repeat)return;
  const stepped=nudgeAt!=null&&Math.abs(t-nudgeAt)<0.25;if(t>=playUntil||!stepped&&t<(pieceFrom()??0)-0.3)freePlay();else if(stepped&&ownPiece())partFrom=Math.min(partFrom,t);}
+let playedTo=0; // the last time reached by playing
 function finishComposeOnSeek(e){if(ownSeek(e))return;
  const t=au.currentTime||0;
  if(nudgeAt!=null&&Math.abs(t-nudgeAt)<0.25){
@@ -1532,7 +1536,9 @@ function finishComposeOnSeek(e){if(ownSeek(e))return;
   // Stepping back within the same speech is hearing it again; further back is listening to something else.
   else for(const ch of heardOn())if(t<(stretches[ch]?stretches[ch].phrases[0][0]-3:since[ch]??0)){since[ch]=t;delete stretches[ch];}
   return;}
- nudgeAt=null;finishCompose();listenAnew();}
+ nudgeAt=null;finishCompose();
+ // A jump to where playback stands hears nothing anew.
+ if(Math.abs(t-playedTo)>0.3)listenAnew();}
 function nudgeTo(t){nudgeAt=t;au.currentTime=t;}
 function nudge(seconds){nudgeTo(Math.max(0,Math.min(ctx.dur||Infinity,(au.currentTime||0)+seconds)));}
 // The buttons above the typing box act on the line being typed or, with nothing typed, on the one just recorded

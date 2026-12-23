@@ -38,7 +38,8 @@ def test_lines_typed_after_listening_take_the_time_of_each_turn_and_undo_gives_i
 """)
     # The time is shown before anything is typed: the last turn heard.
     assert result["shown"] == "A1 · 08:00:13 → 08:00:14"
-    assert result["first"] == [["Hard to port", 13.4, 14.65, False]]
+    # Alone it may be either turn, so it has both; the next line leaves it the first one.
+    assert result["first"] == [["Hard to port", 9.9, 14.65, False]]
     assert result["both"] == [["Hard to port", 9.9, 12.15, False], ["Hard to port, sir", 13.4, 14.65, False]]
     assert result["undone"] == result["first"] and result["saved"] == 1
 
@@ -52,6 +53,40 @@ def test_typing_on_after_more_speech_starts_with_that_speech():
  console.log(JSON.stringify(lines()));
 """)
     assert result == [["Steady", 9.9, 12.15, False], ["Midships", 19.9, 21.15, False], ["Quiet", 40, 42, False]]
+
+
+def test_a_question_typed_alone_after_the_answer_or_a_long_silence_has_its_own_sound():
+    result = typing(r"""
+ const heard={};
+ sound('A1',[10,12],[13,18]);await listen(9,18.5);say('Which berth?');heard.question=lines();say('The south side of the coal berth, please');heard.answer=lines();
+ // Waiting to be sure that nothing more is said.
+ sound('A1',[50,54],[54.5,56]);await listen(49,70);say('Keep close to the bank and watch the tanker leaving');say('Thank you, all received');heard.waited=lines().slice(2);
+ // Set to the same place again, still for what was heard there.
+ sound('A1',[80,82]);await listen(79,83);au.currentTime=83;say('Stand by');heard.again=lines().slice(4);
+ // Listening on for long after a line, the next one is for no speech.
+ await au.play();on(95);au.pause();say('Quiet');heard.quiet=lines().slice(5);
+ console.log(JSON.stringify(heard));
+""")
+    # From where the question begins; once the answer is typed, each has its own.
+    assert [line[1:3] for line in result["question"]] == [[9.9, 18.15]]
+    assert [line[1:3] for line in result["answer"]] == [[9.9, 12.15], [12.9, 18.15]]
+    assert [line[1:3] for line in result["waited"]] == [[49.9, 54.15], [54.4, 56.15]]
+    assert result["again"] == [["Stand by", 79.9, 82.15, False]]
+    assert result["quiet"] == [["Quiet", 95, 97, False]]
+
+
+def test_an_answer_on_another_channel_does_not_begin_with_the_question_typed_before():
+    result = typing(r"""
+ // The microphone of the second channel hears both.
+ sound('A1',[10,11]);sound('C1',[10,11],[11.5,13]);await listen(9,13.5);hear('C1');au.currentTime=9;await listen(9,13.5);
+ say('How fast?');onto('C1');say('Two point eight astern');const parted=lines('C1');
+ // Said at the same time: each line has the sound of its own channel.
+ sound('A1',[30,32]);sound('C1',[30,32]);await listen(29,32.5);say('Hard to port');onto('C1');say('Full astern');
+ console.log(JSON.stringify({parted,question:lines(),both:lines('C1').slice(1)}));
+""")
+    assert result["parted"] == [["Two point eight astern", 11.4, 13.15, False]]
+    assert result["question"] == [["How fast?", 9.9, 11.15, False], ["Hard to port", 29.9, 32.15, False]]
+    assert result["both"] == [["Full astern", 29.9, 32.15, False]]
 
 
 def test_repeat_plays_the_sound_just_heard_over_and_over_while_it_is_typed():
@@ -99,9 +134,9 @@ def test_lines_for_speech_without_a_pause_are_divided_by_the_length_of_their_tex
     assert result["alone"] == [["Full astern, both engines", 19.9, 24.15, False]]
     # The line being typed counts as an average one until it is finished.
     assert [line[1:3] for line in result["open"]] == [[19.9, 22], [22, 24.15]]
-    assert [line[1:3] for line in result["both"]] == [[19.9, 23.5], [23.5, 24.15]]
-    assert [line[1:3] for line in result["three"]] == [[19.9, 22.5], [23, 23.43], [23.43, 24.15]]
-    assert [line[1:3] for line in result["undone"]] == [[19.9, 22.5], [23.5, 24.15]]
+    assert [line[1:3] for line in result["both"]] == [[19.9, 23.1], [23.1, 24.15]]
+    assert [line[1:3] for line in result["three"]] == [[19.9, 22.5], [22.4, 23.2], [23.2, 24.15]]
+    assert [line[1:3] for line in result["undone"]] == [[19.9, 22.5], [23.1, 24.15]]
 
 
 def test_overlap_means_the_line_typed_last_also_on_another_channel():
@@ -266,7 +301,7 @@ def test_undoing_a_mark_set_while_typing_keeps_the_finished_line():
  au.currentTime=40;type('Hard');press('edcUnclear');audioTime=45;type('Hard to port');key();$('edundo').onclick();out.silent=lines();
  console.log(JSON.stringify(out));
 """)
-    alone = [["Midships", 12.9, 14.15, False], ["Hard to port and full astern", 15.9, 17.15, False]]
+    alone = [["Midships", 9.9, 11.15, False], ["Hard to port and full astern", 15.9, 17.15, False]]
     assert result["speaker"]["done"] == ["A", 0, False] and result["unclear"]["done"] == ["", 2, False] and result["overlap"]["done"] == ["", 0, True]
     for name in ("speaker", "unclear", "overlap"):
         assert result[name]["undone"] == ["", 0, False] and result[name]["lines"] == alone, name
