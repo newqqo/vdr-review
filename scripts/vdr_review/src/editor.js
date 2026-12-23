@@ -596,12 +596,21 @@ function finishRender(rebuilt,changed){
 function updRow(c){invalidateRow(c.id);const r=renderedRows.get(c.id)?.row;if(!r)return;const i=indexFor(listed()).positions.get(c.id);const ta=r.querySelector('.tx'),v=ta.value,focused=document.activeElement===ta,ss=ta.selectionStart;
  r.className='er'+(c.ovl?' ovl':'')+(c.id===active?' act':'');r.style.setProperty('--c',color(c.spk));setRowHTML(r,rowHTML(c,i));const t2=r.querySelector('.tx');t2.value=v;autosize(t2);if(focused){t2.focus();t2.setSelectionRange(ss,ss)}playbackRows(false,c.id);updProg()}
 function autosize(ta){ta.style.height='auto';ta.style.height=(ta.scrollHeight+2)+'px'}
+function unheard(){
+ const on=heardOn(),channels=[];let count=0;
+ for(const ch of CH)if(!on.includes(ch)){const n=linesOn(ch).filter(inReviewWindow).length;if(n){channels.push(ch);count+=n;}}
+ return {channels,count};
+}
+$('edOthers').onclick=()=>au.setMix({extra:[...(au.mix?.extra||[]),...unheard().channels]}).catch(e=>flash(()=>errorText(e)));
 function updProg(){
  // The bar and the button to the next line are about imported lines; a transcript typed here has neither.
  let total=0,imported=0,left=0,fresh=0,unk=0;
  for(const c of listed())if(inReviewWindow(c)){total++;const open=HEARD.open(c);if(open)left++;if(open||c.srt_source||c.origNo!=null)imported++;
   const m=HEARD.mark(c);if(m==='new')fresh++;else if(m)unk++;}
  $('edprog').textContent=ui('review.progress',{channel:heardOn().join(tr('channelAnd')),total})+(fresh?tr('newCount',{count:fresh}):'')+(unk?tr('unknownCount',{count:unk}):'');
+ // Lines on channels not heard now are not in the list: say so, and offer to hear and list them too.
+ const others=unheard();$('edOthers').hidden=!others.channels.length;
+ if(others.channels.length){$('edOthers').textContent=tr('otherLines',{channels:others.channels.join('・'),count:others.count});$('edOthers').title=tr('otherLinesHelp');}
  $('edbar').style.width=(imported?(imported-left)/imported*100:0)+'%';
  $('edbarBox').hidden=!left;$('nextReview').hidden=!left;
 }
@@ -723,7 +732,8 @@ rowMenu.addEventListener('click',e=>{const b=e.target.closest('button[data-v]');
  if(typing){setSpk(b.dataset.v,c);return;}
  if(active!==id)select(id);
  if(kind==='ch')moveLine(c,b.dataset.v);else setSpk(b.dataset.v);
- renderedRows.get(id)?.row.querySelector('[data-a='+kind+']')?.focus({preventScroll:true});});
+ // Chosen with the mouse, the next key plays or types; with the keyboard, the focus stays on the line.
+ if(e.detail)compose.focus({preventScroll:true});else renderedRows.get(id)?.row.querySelector('[data-a='+kind+']')?.focus({preventScroll:true});});
 rowMenu.addEventListener('keydown',e=>{
  if(rowMenuFor&&/^[1-9]$/.test(e.key)&&!e.altKey&&!e.ctrlKey&&!e.metaKey){e.preventDefault();e.stopPropagation();
   if(rowMenuFor.kind==='ch'||+e.key<=spks.length)rowMenu.querySelectorAll('button[data-v]')[+e.key-1]?.click();return;}
@@ -867,6 +877,8 @@ function toggleUnclear(c){
 }
 const BRK=/[\s。．.，,、？?！!；;：:]/;
 function snapPos(txt,pos){if(pos<=0||pos>=txt.length)return pos;if(BRK.test(txt[pos-1])||BRK.test(txt[pos]))return pos;for(let d=1;d<=8;d++){if(pos+d<=txt.length&&BRK.test(txt[pos+d-1]))return pos+d;if(pos-d>0&&BRK.test(txt[pos-d-1]))return pos-d}return pos}
+// Where the text is to be split, while the time is looked for: a click on the waveform draws the line anew and loses the caret.
+let splitAt=null;
 function splitTime(c){const now=au.currentTime;if(now>c.start+0.05&&now<c.end-0.05)return now;return null}
 // 摘錄與整段匯出共用來源／時間／處理參數清單，不產生無來源的音檔。
 // Where people answer at once a line's start and end are estimated: enough room to hold all of it.
@@ -890,7 +902,7 @@ function act(a){finishCompose();flushTyping();const c=find(active);if(!c&&a!=='a
  if(a==='setS'){c.start=now;if(c.end<c.start+0.1)c.end=c.start+1;sortCues();render()}
  if(a==='setE'){c.end=Math.max(now,c.start+0.1);render()}
  setTimeout(drawWave,0);
- if(a==='split'){const ta=list.querySelector('.er[data-id="'+c.id+'"] .tx');const txt=c.text||'';let pos=ta?ta.selectionStart:null;if(pos==null)pos=Math.floor(txt.length/2);pos=snapPos(txt,pos);if(pos<=0||pos>=txt.length){UNDO.pop();flash(()=>tr('splitCaret'));return}const t=splitTime(c);if(t==null){UNDO.pop();au.pause();au.currentTime=c.start+(c.end-c.start)*(pos/txt.length);drawWave();flash(()=>tr('splitSuggested'));return}const n={id:uid++,start:t,end:c.end,spk:c.spk,text:txt.slice(pos).trim(),...sourceFields(c),orig:c.orig,origNo:c.origNo,st:c.st,ovl:c.ovl};c.text=txt.slice(0,pos).trim();c.end=t;arr.splice(i+1,0,n);render();select(n.id,true)}
+ if(a==='split'){const ta=list.querySelector('.er[data-id="'+c.id+'"] .tx');const txt=c.text||'';let pos=ta?ta.selectionStart:null;if(pos==null)pos=Math.floor(txt.length/2);if((pos<=0||pos>=txt.length)&&splitAt?.id===c.id)pos=splitAt.pos;pos=snapPos(txt,pos);if(pos<=0||pos>=txt.length){UNDO.pop();flash(()=>tr('splitCaret'));return}const t=splitTime(c);if(t==null){UNDO.pop();splitAt={id:c.id,pos};au.pause();au.currentTime=c.start+(c.end-c.start)*(pos/txt.length);drawWave();flash(()=>tr('splitSuggested'));return}const n={id:uid++,start:t,end:c.end,spk:c.spk,text:txt.slice(pos).trim(),...sourceFields(c),orig:c.orig,origNo:c.origNo,st:c.st,ovl:c.ovl};c.text=txt.slice(0,pos).trim();c.end=t;arr.splice(i+1,0,n);render();select(n.id,true)}
  if(a==='auto'){const txt=c.text||'';const parts=txt.match(/[^。．？?！!]+[。．？?！!]*|[^。．？?！!]+$/g)||[];const ps=parts.map(x=>x.trim()).filter(Boolean);if(ps.length<2){UNDO.pop();flash(()=>tr('noPunctuation'));return}const tot=ps.reduce((a,x)=>a+x.length,0);let t=c.start;const news=ps.map((x,k)=>{const e=k===ps.length-1?c.end:t+(c.end-c.start)*x.length/tot;const o={id:k?uid++:c.id,...(!k&&c.repOf?{repOf:c.repOf}:{}),start:t,end:e,spk:k?'':c.spk,text:x,...sourceFields(c),orig:c.orig,origNo:c.origNo,st:c.st,ovl:c.ovl};t=e;return o});arr.splice(i,1,...news);render();select(c.id,true);flash(()=>tr('splitPunctuation',{count:ps.length}))}
  if(a==='rep'){const dur=Math.max(0.8,c.end-c.start);let t0;if(now>c.start+0.1&&now<c.end){t0=now;c.end=now}else if(now>=c.end&&now<=c.end+4){t0=now}else{t0=c.end}t0=Math.min(t0,(ctx.dur||Infinity)-0.1);const n={id:uid++,start:t0,end:Math.min(ctx.dur||Infinity,t0+dur),spk:'',text:c.text||'',orig:'',origNo:null,st:0,ovl:false,repOf:c.id};arr.splice(i+1,0,n);render();select(n.id,true);flash(()=>tr('readbackAdded'))}
  if(a==='trim'){if(!rangeKnown(ch,c.start,c.end)){UNDO.pop();flash(()=>tr('trimPending'));return}const env=ENV[ch],R=ENVD.rate;let f=-1,l=-1;for(let k=Math.floor(c.start*R);k<=Math.ceil(c.end*R);k++){if(env&&env[k]>64){if(f<0)f=k;l=k}}if(f<0){UNDO.pop();flash(()=>tr('trimNoActivity'));return}c.start=Math.max(c.start,f/R-0.15);c.end=Math.min(c.end,l/R+0.3);sortCues();render();select(c.id);flash(()=>tr('trimDone'))}
@@ -1464,10 +1476,16 @@ function flash(m){flashContent=typeof m==='function'?m:()=>m;flashUntil=Date.now
 $('edflt').onchange=render;$('edq').oninput=()=>render(false,true);$('edq').onblur=()=>{searching=false;};
 // 「清除篩選」 shows every line again; focus goes back to the menu that holds the filters.
 $('edClearFilter').onclick=()=>{$('edflt').value='all';$('edq').value='';render(true);$('viewOptions')?.querySelector?.('summary')?.focus();};
+// A menu used with the mouse gives the focus back, so that Space plays instead of opening the menu again.
+for(const id of ['ch','edrate','playMode']){const menu=$(id);let mouse=false;
+ menu.addEventListener('pointerdown',()=>{mouse=true;});menu.addEventListener('keydown',()=>{mouse=false;});menu.addEventListener('blur',()=>{mouse=false;});
+ menu.addEventListener('change',()=>{if(mouse){mouse=false;compose.focus({preventScroll:true});}});}
 $('edrate').onchange=e=>{au.playbackRate=+e.target.value};
 $('playMode').onchange=e=>steps.set(e.target.value);
 au.addEventListener('loadedmetadata',()=>{au.playbackRate=+$('edrate').value});
-sel.addEventListener('change',()=>{finishCompose();flushTyping();hearing();active=null;composerSelected=false;
+sel.addEventListener('change',()=>{finishCompose();flushTyping();hearing();composerSelected=false;
+ // A click on the waveform of a channel that was heard already keeps its line, for splitting it there.
+ if(active!=null&&chOf(active)!==sel.value)active=null;
  // The piece being repeated is heard on the new channel as well.
  if(!repeat||!ownPiece())freePlay();render()});
 // Another channel is heard as well, or no longer: its lines join the list or leave it.
@@ -1634,7 +1652,6 @@ $('exCopy').onclick=copying(()=>reviewSheet(projectPayload()));
 // "Export clip": the lines of the channels ticked there that are spoken in its range, whole.
 $('exportCopy').onclick=copying(()=>{
  const sheet=reviewSheet(projectPayload(),ctx.exportRange.channels()),[from,to]=ctx.exportRange.seconds();
- if(!(to>from))throw editorError('copyRange');
  sheet.rows=sheet.rows.filter(({c})=>c.end>from&&c.start<to);
  return sheet;
 });
@@ -1738,6 +1755,16 @@ function projectButtons(blank){
 }
 function closeProjectImport(){projectImportGeneration++;pendingProject=null;projectPanel.hidden=true;}
 projectCancel.onclick=closeProjectImport;
+// The file of the case on screen, opened again after the page was reloaded: nothing to decide, only where to save.
+// Lines with the same numbers tell it from a colleague's file whose lines were merged in, which must not become the case file.
+function openedAgain({raw,data,handle}){
+ if((raw.version!==4&&raw.version!==5)||Date.parse(data.t0_utc)/1000!==T0||files.handle()||blankSession())return false;
+ const count=lines=>Object.values(lines).reduce((n,arr)=>n+arr.length,0),plain=extra=>JSON.stringify({...ctx.defaultExtra,...extra});
+ if(plain(data.extra)!==plain(ctx.extra.get())||(data.spks||[]).some(s=>!spks.includes(s)))return false;
+ let merged;try{merged=VDRProject.mergeProjects(projectPayload(),data);}catch{return false;}
+ if(merged.stats.added||merged.stats.conflicts||merged.duplicates.some(d=>d.incomingId!==d.currentId))return false;
+ files.replace(handle);if(count(state)!==count(data.state)||spks.length!==data.spks?.length)files.changed();
+ fileMessage=()=>tr('loadedFile');closeProjectImport();status();flash(()=>tr('sameFile'));return true;}
 function showProjectPreview(){
  const pending=pendingProject;if(!pending||!pending.data)return;
  pending.repaired=(pending.repaired||0)+VDRProject.checkRepetitions(pending.data.state,true);
@@ -1803,6 +1830,7 @@ async function importFile(f,handle=null,generation=null){
   const raw=JSON.parse(text.replace(/^\uFEFF/,''));let allowLegacy=false;
   if(raw.version===3){if(!confirm(tr('legacyV3Confirm')))return;allowLegacy=true;}
   const d=raw.version===2?null:VDRProject.validateImport(raw,ctx.recordingId,{allowLegacy});
+  if(d&&openedAgain({raw,data:d,handle}))return;
   pendingProject={raw,data:d,handle};projectFilename.textContent=f.name;projectLegacy.hidden=raw.version!==2;projectCheck.checked=false;
   projectMerge.disabled=true;projectReplace.disabled=true;projectConflicts.hidden=true;projectOther.open=false;ownText(projectSummary,'');
   if(raw.version===2){const zeroCount=Object.values(raw.state||{}).reduce((n,arr)=>n+(Array.isArray(arr)?arr.filter(c=>c&&Number.isFinite(c.start)&&c.start===c.end).length:0),0);

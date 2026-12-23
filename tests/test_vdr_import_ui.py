@@ -672,3 +672,30 @@ def test_composition_defers_persistence_but_keeps_edit_and_updates_on_commit():
 """)
     assert result == {"during": {"timers": 0, "same": True, "dirty": True},
                       "words": "組字完成", "count": 0, "edit": "甲"}
+
+
+def test_the_case_on_screen_opened_again_only_becomes_the_file_to_save_to():
+    result = ui(r"""
+(async()=>{
+ let picks=0;const written=[];
+ global.showSaveFilePicker=async()=>{picks++;return null;};
+ const opening=async(name,data)=>{window.showOpenFilePicker=async()=>[{name,getFile:async()=>({name,text:async()=>JSON.stringify(data)}),
+  createWritable:async()=>({write:async()=>written.push(name),close:async()=>{}})}];await $('loadP').onclick();
+  const asked=!$('projectImportPanel').hidden;$('projectImportCancel').onclick();return [asked,editor.dirty()];};
+ // The page as it is after a reload: the lines are there, no file is known. Lines 1 and 2; the second came from a colleague.
+ await load(front());await openImport(back());merge();
+ const own=()=>{const d=front();d.state.A1=editor.state().A1.map(c=>({...c}));d.uid=3;return d;};
+ const full=own(),first=own();first.state.A1.pop();
+ const notes=await opening('notes',{...full,extra:{...extra,events:'another note'}}),colleague=await opening('colleague',back());
+ const changed=own();changed.state.A1[0].text='另一種聽法';const text=await opening('text',changed);
+ const earlier=await opening('earlier',first);await $('saveP').onclick();const saved=editor.dirty();
+ // Now there is a file to save to, so another one is asked about as before.
+ const later=await opening('later',full);
+ console.log(JSON.stringify({notes,colleague,text,earlier,saved,later,picks,written,count:editor.state().A1.length}));
+})();
+""")
+    # Other notes, another text, or a colleague's part that was merged in: the choice stays with the person.
+    assert [result[k][0] for k in ("notes", "colleague", "text", "later")] == [True] * 4
+    # The file saved earlier, with one line less: nothing to ask, and the rest is still to be saved.
+    assert result["earlier"] == [False, True] and not result["saved"]
+    assert result["picks"] == 0 and result["written"] == ["earlier"] and result["count"] == 2

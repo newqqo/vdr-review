@@ -320,3 +320,41 @@ def test_a_recording_open_in_two_tabs_says_so_in_both():
     assert "另一個分頁" not in result["alone"] and "另一個分頁" not in result["still"] and "另一個分頁" in result["both"]
     # One answer, so that two tabs do not go on answering each other.
     assert (result["answered"], result["after"]) == (1, 1)
+
+
+def test_lines_on_a_channel_not_heard_are_counted_and_listed_on_request():
+    result = typing(r"""
+ const seen=()=>[$('edOthers').hidden,$('edOthers').textContent];
+ sound('A1',[10,12]);sound('C1',[20,22]);await listen(9,12.5);const alone=seen();say('Midships');
+ sel.value='C1';sel.events.change();await listen(19,22.5);say('Tug standing by');
+ const other=seen(),before=editor.listed().length;
+ au.setMix=async({extra})=>hear(...extra);await $('edOthers').onclick();
+ console.log(JSON.stringify({alone:alone[0],other,before,after:editor.listed().map(c=>c.text),gone:seen()[0]}));
+""")
+    assert result == {"alone": True, "other": [False, "＋A1 1 句"], "before": 1, "after": ["Midships", "Tug standing by"], "gone": True}
+
+
+def test_the_chosen_line_stays_chosen_when_its_own_channel_becomes_the_main_one():
+    result = typing(r"""
+ const choose=c=>$('edlist').events.focusin({target:{closest:()=>({dataset:{id:String(c.id)}})}}),split=()=>$('edtool').events.click({target:{closest:()=>({dataset:{a:'split'}})}});
+ sound('C1',[20,24]);hear('C1');await listen(19,24.5);onto('C1');say('Pushing full, holding there');
+ choose(editor.state().C1[0]);
+ // Its waveform was clicked: C1 is the main channel now and A1 is still heard.
+ au.mix={extra:['A1']};sel.value='C1';sel.events.change();audioTime=22;split();const cut=lines('C1').length;
+ // Another channel chosen from the menu lets go of it.
+ choose(editor.state().C1[0]);au.mix={extra:[]};sel.value='A1';sel.events.change();audioTime=20.5;split();
+ console.log(JSON.stringify({cut,after:lines('C1').length}));
+""")
+    assert result == {"cut": 2, "after": 2}
+
+
+def test_a_menu_used_with_the_mouse_gives_the_focus_back_to_the_typing_box():
+    result = typing(r"""
+ let given=0;composer.focus=()=>{given++;};const out=[];
+ for(const id of ['edrate','playMode']){const menu=$(id),value=id==='edrate'?'2':'skip';
+  const use=(...before)=>{const was=given;for(const name of before)menu.events[name]?.({target:menu});menu.value=value;menu.events.change({target:menu});return given-was;};
+  out.push([use('pointerdown'),use('keydown'),use('pointerdown','keydown'),use('pointerdown','blur')]);}
+ console.log(JSON.stringify(out));
+""")
+    # With the keyboard the menu keeps the focus: each arrow key is a choice there.
+    assert result == [[1, 0, 0, 0], [1, 0, 0, 0]]

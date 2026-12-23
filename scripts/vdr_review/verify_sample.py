@@ -26,7 +26,8 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import sample_export as SAMPLE  # noqa: E402
 from verify_furuno import finish_load, radar_ready, seek, wait_until  # noqa: E402
-from verify_longform import BROWSERS, ROOT, assert_map_only_network, diagnostic, open_page, tick_channels, ticked_channels  # noqa: E402
+from verify_longform import (BROWSERS, ROOT, assert_map_only_network, diagnostic, enable_virtual_project_file, open_page,  # noqa: E402
+                             save_project, set_editmode, tick_channels, ticked_channels)
 
 LEVEL_JS = """async ({ch, start, end}) => {
   const r = await window.__vdrReview.store.readRange(ch, start, end);
@@ -874,6 +875,15 @@ def check_sound(page, t0: int) -> dict:
     assert abs(heard["at"] - 30) < 0.01, heard
     text = state()
     page.locator("#soundEnhance").uncheck()
+    # Another channel chosen by hand: the two change places in the list as well. select_option() runs in a script, where
+    # the browser handles what listeners put off in another order.
+    page.locator("#ch").focus()
+    for key, main, other in (("ArrowDown", 1, 0), ("ArrowUp", 0, 1)):
+        page.keyboard.press(key)
+        page.wait_for_function("ch => __vdrReview.player.channel === ch && !__vdrReview.player.seeking", arg=(first, second)[main])
+        ticks = [rows.nth(n).locator("input") for n in (main, other)]
+        assert all(t.is_checked() for t in ticks) and ticks[0].is_disabled() and ticks[1].is_enabled(), key
+        assert ticked_channels(page) == [first, second], ticked_channels(page)
     rows.nth(1).locator("input").uncheck()
     rows.nth(0).locator("select").select_option("both")
     page.locator("#soundVolume").evaluate("e => { e.value = 100; e.dispatchEvent(new Event('input', { bubbles: true })); }")
@@ -1347,6 +1357,101 @@ def choose_among_two(browser, html: Path, folder: Path, scratch: Path) -> dict:
     return result
 
 
+CASE_FILE_JS = """text => {
+  window.asked = 0; window.written = [];
+  const file = {name: 'SYNTHETIC.vdr.json', getFile: async () => new File([text], 'SYNTHETIC.vdr.json'),
+    createWritable: async () => ({write: async blob => { written.push(await blob.text()); }, close: async () => {}})};
+  window.showOpenFilePicker = async () => [file];
+  window.showSaveFilePicker = async () => { asked++; return file; };
+}"""
+
+
+def carry_on(browser, html: Path, folder: Path) -> dict:
+    """#330: typing goes on after a jump, lines of a channel not heard are announced, a line on a second channel can be
+    split on its waveform, a clip takes times without a date, and after a reload the case file is simply gone on with."""
+    context, page, evidence = open_page(browser, html, True)
+    result = {"ok": False}
+    rows, others = page.locator("#edlist .tx"), page.locator("#edOthers")
+    texts = lambda: rows.evaluate_all("list => list.map(e => e.value)")
+    focused = "document.activeElement?.id"
+
+    def line(channel, clock, words):
+        page.locator("#ch").select_option(channel)
+        page.locator("#go").fill(clock)
+        page.locator("#go").press("Enter")
+        page.wait_for_function("t => document.getElementById('clock').textContent.startsWith(t)", arg=clock)
+        assert page.evaluate(focused) == "edcompose", page.evaluate(focused)
+        page.keyboard.type(words)
+        page.keyboard.press("Enter")
+
+    try:
+        page.set_viewport_size({"width": 1366, "height": 768})
+        page.locator("#fdir").set_input_files(str(folder))
+        finish_load(page)
+        enable_virtual_project_file(page)
+        line("M1", "16:00:17", "Midships")
+        line("V1", "16:00:51", "Pushing full holding there")
+        assert texts() == ["Pushing full holding there"] and others.inner_text() == "＋M1 1 句", (texts(), others.inner_text())
+        page.locator("#ch").select_option("M1")
+        others.click()
+        page.wait_for_function("document.querySelectorAll('#edlist .tx').length === 2")
+        assert others.is_hidden() and texts() == ["Midships", "Pushing full holding there"], texts()
+        assert page.locator("#soundState").inner_text() == "＋1 聲道" and page.locator("#soundChannels input:checked").count() == 2
+
+        # The line belongs to V1 while M1 is the channel chosen; a click on the waveform of V1 says where to split.
+        set_editmode(page, True)
+        page.locator("#toolDock [data-tab=wave]").click()
+        rows.nth(1).click()
+        rows.nth(1).evaluate("e => e.setSelectionRange(12, 12)")
+        page.locator("#edtool [data-a=split]").click()
+        page.wait_for_function("document.getElementById('edsave').textContent.includes('建議切點')")
+        start, end = (float(m) * 60 + float(s) for m, s in (page.locator(i).input_value().split(":") for i in ("#ts", "#te")))
+        shown = [int(m) * 60 + float(s) for m, s in re.findall(r"16:(\d\d):(\d\d\.\d+)", page.locator("#edwaveRange").inner_text())]
+        assert len(shown) == 2 and shown[0] <= start < end <= shown[1], (start, end, shown)
+        wave = page.locator(".wave-canvas[data-channel=V1]")
+        cut = start + (end - start) * 0.7
+        wave.click(position={"x": wave.bounding_box()["width"] * (cut - shown[0]) / (shown[1] - shown[0]), "y": 20})
+        page.wait_for_function("document.getElementById('ch').value === 'V1'")
+        page.locator("#edtool [data-a=split]").click()
+        page.wait_for_function("document.querySelectorAll('#edlist .tx').length === 3")
+        assert texts() == ["Midships", "Pushing full", "holding there"], texts()
+
+        # A clip: times without a date, and the reason when they will not do.
+        page.locator("#transcriptionFlow > summary").click()
+        told = "text => document.getElementById('exportstatus').textContent.includes(text)"
+        for begin, reason in (("16:00:40", "結束晚於開始"), ("soon", "看不懂這個時間")):
+            page.locator("#exportStart").fill(begin)
+            page.locator("#exportEnd").fill("16:00:30")
+            page.locator("#exportRange").click()
+            page.wait_for_function(told, arg=reason)
+        assert page.evaluate(focused) == "exportStart", page.evaluate(focused)
+        page.locator("#transcriptionFlow > summary").click()
+
+        # After a reload the lines come from the browser's own copy. Opening the case file asks nothing, and saving goes to it.
+        saved = save_project(page)
+        page.reload()
+        page.locator("#fdir").set_input_files(str(folder))
+        finish_load(page)
+        assert others.is_visible() and texts() + [others.inner_text()] == ["Midships", "＋V1 2 句"], (texts(), others.inner_text())
+        page.evaluate(CASE_FILE_JS, json.dumps(saved, ensure_ascii=False))
+        page.locator("#loadP").click()
+        page.wait_for_function("document.getElementById('edsave').textContent.includes('已開啟主檔')")
+        dirty = "document.getElementById('saveP').classList.contains('dirty')"
+        assert page.locator("#projectImportPanel").is_hidden() and not page.evaluate(dirty)
+        line("M1", "16:01:00", "Stop engine")
+        assert page.evaluate(dirty)
+        page.locator("#saveP").click()
+        page.wait_for_function("written.length === 1")
+        assert page.evaluate("asked") == 0 and page.evaluate("JSON.parse(written[0]).state.M1.map(c => c.text)") == ["Midships", "Stop engine"]
+        assert not evidence["page_errors"], evidence["page_errors"]
+        assert not evidence["console_errors"], evidence["console_errors"]
+        result["lines"], result["ok"] = texts(), True
+    finally:
+        result["page_errors"] = evidence["page_errors"]
+        context.close()
+    return result
+
+
 def add_ais_on_the_map(browser, html: Path, scratch: Path) -> dict:
     """A recording without other ships says so on the map and takes an AIS file there, without loading again (#131)."""
     # The generator keeps the files it made, so it needs an empty store as well as no targets.
@@ -1441,14 +1546,15 @@ def main() -> int:
             try:
                 result = verify(browser, args.html, folder)
                 choice = choose_among_two(browser, args.html, folder, Path(scratch))
+                carried = carry_on(browser, args.html, folder)
                 why = explain_no_recording(browser, args.html, Path(scratch))
                 first = first_visit(browser, args.html)
                 added = add_ais_on_the_map(browser, args.html, Path(scratch))
                 manual = manual_opens_offline(browser, args.html)
             finally:
                 browser.close()
-    emit("done", sample=result, choose=choice, why=why, first=first, added=added, manual=manual)
-    return 0 if result.get("ok") and choice.get("ok") and why.get("ok") and first.get("ok") and added.get("ok") and manual.get("ok") else 1
+    emit("done", sample=result, choose=choice, carried=carried, why=why, first=first, added=added, manual=manual)
+    return 0 if result.get("ok") and choice.get("ok") and carried.get("ok") and why.get("ok") and first.get("ok") and added.get("ok") and manual.get("ok") else 1
 
 
 if __name__ == "__main__":

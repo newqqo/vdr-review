@@ -97,7 +97,7 @@ By default there is no basemap: the map draws latitude and longitude lines and m
 
 - The playback bar has play/pause, −10, −3, +3, +10, the channel, the speed (0.5×–8×) and the jump field. The speed is kept when you change channel or segment. 4× and 8× are for running quickly through the track, radar screens and curves; use 2× or slower to transcribe.
 - The menu to the right of the speed is the playback mode: "Continuous" plays on; "Skip silence" jumps over two seconds or more without sound; "Stop after each" stops when a stretch of speech ends, see "[Typing stretch by stretch](#typing-stretch-by-stretch)".
-- In the jump field, enter "2026-01-01 00:10:00"; if the loaded range is within one day, the time alone is enough. "+1:20" means 1 minute 20 seconds from the start of the range.
+- In the jump field, enter "2026-01-01 00:10:00", or the time alone. "+1:20" means 1 minute 20 seconds from the start of the range. After the jump the cursor is in the typing box, so Space plays.
 - When the progress bar has focus, the arrow keys move 1 second, PageUp/PageDown move 1 minute, and Home/End go to the start and end. Dragging with the mouse gives steps as fine as 0.1 second.
 - The timeline below the progress bar: the top row shows the lines on this channel (solid = ordinary lines, hollow = not listened to yet, half-filled = unclear), and hatching marks missing audio. In the bottom row, vertical bars are digital input changes, purple triangles are telegraph and steering-mode changes, and red diamonds are alerts and other events. Hover to see which event a mark is. "Legend" at the right end explains the marks.
 - Click an event mark to go to that event; click anywhere else to go to that time. You can also click through the "Events" list.
@@ -170,17 +170,20 @@ When an urgent order is read back before it is finished: type the order, press "
 - When you change the channel, the line takes its start and end from what you have just heard on that channel. The tool does not guess which channel is speaking: the same words are often recorded by the bridge microphones and on VHF at once.
 - If a line is on the wrong channel, click its label and pick the right one. "Undo" takes it back.
 - Click any line to edit it; there is no need to change the channel first.
+- When there are lines on a channel you are not listening to, a button such as "+ V1: 8" appears beside the title "Transcript". Press it to hear that channel and list its lines as well.
 - "Export clip" starts with the channels being heard ticked; see [Exporting part of a recording](#exporting-part-of-a-recording). The SRT under "Export and manage" and the WAV in the results package are of the channel in the channel list; the review sheet has every channel.
 
 ### Selecting and editing
 
 - During playback, clicking a line plays from it. While paused, a click only moves to its start, so you can edit in silence.
 - After correcting a line, press Enter: the cursor returns to the typing box. Shift+Enter adds a line break.
-- When a line is selected, buttons such as pause/resume, split, merge, clip, unclear and delete appear below it.
+- When a line is selected, buttons such as pause/resume, clip, unclear and delete appear below it.
+- The buttons to split, to merge and to change the start and end appear after you tick "Show advanced tools" under "Advanced". The choice is remembered.
+- To split a line, put the text cursor where the text is to be cut and press "Split"; listen, or click on the waveform where the second person begins, and press "Split" again.
 - Click the speaker on a line to change it. While the menu is open, press 1–9 to pick one. Click "Unclear" or "Overlap" on a line to remove the mark.
 - "Filter & view" has search, the filter by mark, Compact and Follow playback. When a filter is active, a dot appears beside it, and "Showing 1 of 18" and "Clear filter" appear above the list.
 - With "Follow playback" on, the list scrolls to the line at the playback position. It stops when you scroll away; "Back to playback position" resumes it.
-- With "Advanced" on, a waveform strip appears above the typing box, where you can drag the start and end of lines.
+- With the advanced tools shown, a waveform strip lies above the typing box; click in it to go there. Drag the start and end of a line in the "Waves" tab.
 - Splitting a line keeps its subtitle source; merging keeps all sources. Undo also restores the timing-review flag and the marks.
 
 ### Confirming imported lines
@@ -195,13 +198,13 @@ Lines you type yourself need no confirming. Lines imported from subtitles are ma
 
 1. Press "Export clip / Import SRT", choose the range, tick the channels, and press "Audio (WAV)", or "Whole recording (WAV)" for all of it. For each channel the ZIP holds a WAV, a time-alignment JSON and a source manifest.
 2. Transcribe that WAV with any tool that supports SRT.
-3. Press "Import SRT" and choose the SRT together with the time-alignment JSON of the same channel. Imported lines are marked "Not listened yet" and must be checked by listening.
+3. Press "Import SRT" and choose the SRT file, then the channel and the time-alignment JSON of the same channel, and press "Confirm alignment and import". Imported lines are marked "Not listened yet" and must be checked by listening.
 
 ### Saving the case
 
 - "Save case" writes one JSON case file and later updates the same file. A yellow dot on the button means unsaved changes. If the browser can only download a copy, the screen says the case is not saved yet; replace the existing case file with the download.
 - The browser's own copy is for recovery after a crash. It is not a saved case. Type a recording in one tab only; with two tabs open, a warning shows beside the save status.
-- "Open case": when there are no lines yet, everything is loaded, including event notes and the time correction. When there is already content, the main button is "Merge", which only adds lines and does not replace what is there.
+- "Open case": when there are no lines yet, everything is loaded, including event notes and the time correction. When there is already content, the main button is "Merge", which only adds lines and does not replace what is there. When the page was reloaded and the content of the case file is still on screen, opening the file just goes on with it, and saving goes to the same file.
 - The case file is limited to 64 MiB. When handing over, both sides should use the same or a newer version of the tool. When several lines share a subtitle source, the file is saved as v5, which versions before 1.8.1 refuse to open.
 - Before handing over, press "Save case", keep the previous version, and reopen the new file to check it.
 - If a readback in an older file is missing its original line, its content is kept and listed to confirm. Check it and save a new copy.
@@ -361,7 +364,7 @@ The VDR clock may be wrong. Press "Not corrected" in the playback bar to open "R
 - A correction changes only the displayed time and the alignment, never the audio samples.
 - Only the transcript and `@` notes move with the correction. Instrument events and outside observations keep their own times.
 - "Mark" writes the full time with `@` and keeps the recording position. For an outside observation, type `YYYY-MM-DDThh:mm:ss.sss+08:00`, without `@`. If you enter only hours, minutes and seconds, the tool looks for the single matching date in the range; if several are possible, add the date.
-- When the corrected range crosses midnight, enter the full date and time to jump.
+- When the range is longer than a day and a time falls on two dates, enter the date as well, for a jump and for the start and end of an export.
 
 ## Handover and export
 
@@ -394,7 +397,7 @@ The VDR clock may be wrong. Press "Not corrected" in the playback bar to open "R
 
 For example ten minutes of two microphones and one VHF:
 
-1. Press "Export clip / Import SRT". Press "Now" beside the start when playback is at the beginning, and "Now" beside the end when it is at the end, or type the times.
+1. Press "Export clip / Import SRT". Press "Now" beside the start when playback is at the beginning, and "Now" beside the end when it is at the end, or type the times; the time of day alone is enough.
 2. Tick the channels. Those being heard are ticked at first, and again whenever you listen to other channels.
 3. Press what you need: "Audio (WAV)", "Copy transcript" or "Video (MP4)".
 

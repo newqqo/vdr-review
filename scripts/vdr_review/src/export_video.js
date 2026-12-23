@@ -251,11 +251,12 @@ function create(deps) {
   }
 
   async function run() {
-    const [from, to] = range.seconds(), cancel = $('exportCancel');
+    const cancel = $('exportCancel');
     let stopped = false, started = false;
     try {
       if (typeof VideoEncoder === 'undefined' || typeof AudioEncoder === 'undefined') throw uiError('videoUnsupported');
       if (!cancel.hidden) throw uiError('exportBusy');
+      const [from, to] = range.seconds();
       if (!(from >= -1 && to <= DUR + 1 && to > from)) throw uiError('videoRange');
       if (to - from > LONGEST) throw uiError('videoLimit', { minutes: LONGEST / 60 });
       const start = Math.max(0, from), end = Math.min(DUR, to), names = [...range.channels()];

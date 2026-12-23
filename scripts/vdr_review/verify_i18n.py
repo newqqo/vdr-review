@@ -138,7 +138,7 @@ def run(browser, html: Path, fixture: Path, out: Path) -> dict:
         reveal_control(page, "#exportRange")
         page.locator("#exportStart").fill("invalid")
         page.locator("#exportRange").click()
-        page.wait_for_function("document.querySelector('#exportstatus').textContent.includes(VDRI18n.t('appui.exportInvalidRange'))")
+        page.wait_for_function("document.querySelector('#exportstatus').textContent.includes(VDRI18n.t('appui.exportTimeUnread'))")
         first = page.locator("#edlist .tx").first
         first.click()  # while paused this selects the line without playing (#22)
         page.wait_for_timeout(200)
@@ -173,7 +173,7 @@ def run(browser, html: Path, fixture: Path, out: Path) -> dict:
             assert after["basemap"] == page.evaluate("VDRI18n.t('appui.map.blank')"), after  # no basemap by default
             assert after["pref"] == locale
             assert page.locator("#openManual").get_attribute("title") == page.evaluate("VDRI18n.t('ui.manual')"), locale
-            expected_error = page.evaluate("VDRI18n.t('appui.exportFailed',{message:VDRI18n.t('appui.exportInvalidRange')})")
+            expected_error = page.evaluate("VDRI18n.t('appui.exportFailed',{message:VDRI18n.t('appui.exportTimeUnread')})")
             assert page.locator("#exportstatus").inner_text() == expected_error
             after["controls"] = assert_controls(page)
             assert page.evaluate("__i18nProbe.textarea===document.querySelector('#edlist .tx')")

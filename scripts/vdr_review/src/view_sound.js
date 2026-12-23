@@ -45,7 +45,9 @@ function create(deps) {
   $('soundMute').onclick = mute;
   $('soundEnhance').onchange = (e) => change({ enhanced: e.target.checked });
   // The current channel changed: the player may have swapped it with one that was already heard.
-  sel.addEventListener('change', () => Promise.resolve().then(paint));
+  sel.addEventListener('change', paint);
+  // Channels are also added from the transcript.
+  au.addEventListener('mixchange', paint);
   build();
   return { mute, refreshLanguage: build };
 }

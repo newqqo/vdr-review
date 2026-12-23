@@ -222,8 +222,10 @@ const cue={id:1,start:0,end:2,text:'existing',spk:'A',st:1,orig:'',origNo:null,o
 function doc(){return {version:4,recording_id:'a'.repeat(64),t0_utc:'2026-01-01T00:00:00.000Z',tz_hours:8,
  state:{A1:[{...cue,text:'loaded'}]},spks:['A'],spkColor:{A:'#123456'},uid:2,extra};}
 function openImport(data,name='案件.json'){return $('imJson').onchange({target:{files:[{name,text:async()=>JSON.stringify(data)}],value:'x'}});}
-async function load(data){$('projectImportCancel').onclick();const failures=alerts.length;await openImport(data);
- if(alerts.length===failures&&!$('projectImportPanel').hidden&&!$('projectImportReplace').disabled)$('projectImportReplace').onclick();}
+// With another note on screen even the case that is there already is opened anew, not only taken as the file to save to.
+async function load(data){$('projectImportCancel').onclick();const failures=alerts.length,own=extra;
+ if(Object.values(editor.state()).some(lines=>lines.length))extra={...extra,events:(extra.events||'')+' '};await openImport(data);
+ if(alerts.length===failures&&!$('projectImportPanel').hidden&&!$('projectImportReplace').disabled)$('projectImportReplace').onclick();else extra=own;}
 """
 
 
