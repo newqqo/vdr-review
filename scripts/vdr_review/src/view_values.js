@@ -21,6 +21,8 @@
     const fixed = (/** @type {number | null | undefined} */ v, /** @type {number} */ digits) => v == null ? null : +v.toFixed(digits);
     if (positions.length) {
       out.push({ head: tr('values.lat'), at: ms => fixed(point(ms)?.lat, 6) }, { head: tr('values.lon'), at: ms => fixed(point(ms)?.lon, 6) });
+      // Only where some position is no satellite fix.
+      if (positions.some(p => p.fix)) out.push({ head: tr('event.kind.fix'), at: ms => { const p = point(ms); return p && tr('fix.' + (p.fix || 'ok')); } });
     }
     for (const [key, unit] of [['sog', 'kn'], ['cog', '°'], ['hdg', '°'], ['stw', 'kn']]) {
       if (nav.points?.[key]?.t.length) out.push({ head: key.toUpperCase() + ' (' + unit + ')', at: ms => fixed(VDR.navSampleAt(nav, key, ms)?.value, 3) });

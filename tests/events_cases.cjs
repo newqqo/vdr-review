@@ -84,6 +84,13 @@ const cases = {
     return { zh: lines('zh-TW'), en: lines('en'), numbers: texts, missing: ['zh-TW', 'en', 'ja', 'zh-CN'].flatMap(l => texts.filter(x => !I.has('appui.event.std.n' + x[1], l)).map(x => [l, x[0]])),
       none: [V.standardAlert('ABC', '3022'), V.standardAlert('', '3020'), V.standardAlert('', '12345'), V.standardAlert('', '4', 'W'), V.standardAlert('', '')] };
   },
+  /** A changed state of a positioning device, in every language. */
+  fix() {
+    const src = '../scripts/vdr_review/src/', I = require(src + 'i18n_app.js');
+    const write = new Function('S', 'VDR', 'tr', 'lostInput', `${section('const pick =', '/** What changed,')} return eventCells;`)({}, {}, (key, params) => I.t('appui.' + key, params), () => '');
+    const states = ['none', 'estimated', 'manual', 'simulator', 'ok'], base = { t: 0, kind: 'fix', port: 'c1', talker: 'GP', sentence: 'GGA' };
+    return Object.fromEntries(['zh-TW', 'en', 'ja', 'zh-CN'].map(l => { I.setLocale(l); return [l, states.map((state, i) => write({ ...base, state, prev: i ? { state: states[i - 1] } : null }, 0).join(' | '))]; }));
+  },
   /** The input an alert of a FURUNO recorder is about. Port names are invented. */
   lost() {
     const S = { cls: { furuno: {} }, streams: { config: { nmea: ['c2', 'c3', 'd5'].map(key => ({ key })) } } };

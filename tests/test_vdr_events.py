@@ -43,6 +43,14 @@ def test_an_alert_about_a_lost_input_names_its_port_and_equipment():
     assert r["sent"] == ["d5 MADE UP d5", "d5 MADE UP d5", "", ""] and r["other"] == ""
 
 
+def test_a_changed_position_fix_is_an_event():
+    r = case("fix")
+    assert r["zh-TW"] == ["定位狀態 | GP (c1) GGA | — →  | 無定位", "定位狀態 | GP (c1) GGA | 無定位 →  | 推算", "定位狀態 | GP (c1) GGA | 推算 →  | 手動輸入",
+                          "定位狀態 | GP (c1) GGA | 手動輸入 →  | 模擬", "定位狀態 | GP (c1) GGA | 模擬 →  | 衛星定位"]
+    assert r["en"][:2] == ["Position fix | GP (c1) GGA | — →  | no fix", "Position fix | GP (c1) GGA | no fix →  | estimated"]
+    assert all(len(set(rows)) == 5 and "fix." not in "".join(rows) for rows in r.values())
+
+
 def test_the_event_log_of_the_older_jrc_recorder_is_listed_with_its_meaning():
     r = case("jrcOld")
     # Times carry 5 ms steps; a record that breaks the layout refuses the file.

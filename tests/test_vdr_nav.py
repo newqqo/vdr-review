@@ -56,5 +56,21 @@ def test_a_device_with_long_pauses_goes_after_a_steady_one():
     assert case("slow") == {"sog": [[0.5, 4.3]], "port": "c1", "fixes": 12}
 
 
+def test_a_lost_fix_and_a_position_that_is_no_satellite_fix_are_told():
+    r = case("states")
+    assert r["changes"] == [
+        [0, "fix", "c2", "GP", "RMC", None, "none"],        # the first one is listed when it is no satellite fix
+        [1, "fix", "c2", "GP", "RMC", "none", "ok"], [1, "fix", "c3", "GN", "GNS", "ok", "none"],
+        [2, "fix", "c2", "GP", "RMC", "ok", "estimated"], [2, "fix", "c3", "GN", "GNS", "none", "estimated"],
+        [3, "fix", "c1", "GP", "GGA", "ok", "none"], [3, "fix", "c2", "GP", "RMC", "estimated", "simulator"],
+        [4, "fix", "c2", "GP", "RMC", "simulator", "ok"], [4, "fix", "c3", "GN", "GNS", "estimated", "ok"],
+        [5, "fix", "c1", "GP", "GGA", "none", "estimated"], [6, "fix", "c1", "GP", "GGA", "estimated", "ok"],
+        [7, "fix", "c1", "GP", "GGA", "ok", "manual"], [8, "fix", "c1", "GP", "GGA", "manual", "simulator"],
+        [11, "fix", "c1", "GP", "GGA", "simulator", "ok"]]  # qualities 9 and "x" have no meaning and change nothing
+    # No position while there is no fix; the others are marked, ordinary ones carry nothing extra.
+    assert r["fixes"] == [[0, None], [1, None], [1.5, None], [2, None], [5, "estimated"], [6, None], [7, "manual"], [8, "simulator"], [11, None]]
+    assert r["plain"] == ["t", "lat", "lon", "port", "tag"]
+
+
 def test_values_stay_in_time_order_when_the_records_are_not():
     assert case("unsorted") == {"runs": [[-5, 89], [0, 90]], "rising": True, "others": 10}

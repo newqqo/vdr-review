@@ -29,6 +29,11 @@ const cases = {
     const list = VALUES.columns({ lanes: TREND.lanes(more, T, T + 60000, names), nav: { points: {} }, positions: [], wind: undefined, tr, sourceLabel: names.sourceLabel });
     return list.map(c => [c.head, c.at(T), c.at(T + 2000), c.at(T + 60000)]);
   },
+  // The state of the fix is a column only where some position is no satellite fix.
+  async fix() {
+    const list = positions => VALUES.columns({ lanes: [], nav: { points: {} }, positions, wind: undefined, tr, sourceLabel: names.sourceLabel }).map(c => [c.head, c.at(T), c.at(T + 5000), c.at(T + 30000)]);
+    return { plain: list([{ t: T, lat: 1, lon: 2 }]).length, marked: list([{ t: T, lat: 1, lon: 2 }, { t: T + 5000, lat: 1, lon: 2, fix: 'estimated' }])[2] };
+  },
   async steps() {
     const out = {};
     for (const step of VALUES.STEPS) out[step] = (await VALUES.table([], { from: T, to: T + 60000, step, local: String, heads: ['a'] })).rows;

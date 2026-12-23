@@ -22,7 +22,7 @@ function create(deps) {
     vdrAlarms.push({ ...a, kind: 'vdr', port: null, talker: '', prev: vdrPrev.get(key) || null });
     vdrPrev.set(key, { state: a.state });
   }
-  const rawEvents = [...(S.conning?.rawEvents || []), ...(S.aisTexts || []), ...vdrAlarms].sort((a, b) => a.t - b.t);
+  const rawEvents = [...(S.conning?.rawEvents || []), ...(S.aisTexts || []), ...(S.fixChanges || []), ...vdrAlarms].sort((a, b) => a.t - b.t);
   let eventRows = [], jrcRows = [];
   // ---- JRC 的 VDR 事件紀錄（event.evt）：代碼沒有公開，意義依同一份錄音比對推定（見 vdr.js jrcEventMeaning、jrcOldEventMeaning）。JCY-1900 對不上的只列代碼，JCY-1800／1850 對不上的不列。
   // 載入開始時仍在發生的列在開始時間；VDR 開機時會把沒接的輸入與畫面也記成中斷，所以只列設定中啟用的輸入、有錄到的畫面與麥克風。
@@ -173,6 +173,7 @@ function create(deps) {
     steer: (s) => coded('mode', s.mode) || '—',
     pump: (s) => pumpText(s),
     etl: (s) => [coded('lever', s.lever), coded('sub', s.sub)].filter(Boolean).join(tr('conn.sep')) || '—',
+    fix: (s) => tr('fix.' + s.state),
     vdr: (s) => s.state || '—' };
   function eventCells(e, zone = tz()) {
     const join = (...xs) => xs.filter(Boolean).join(' ');
@@ -182,6 +183,7 @@ function create(deps) {
     let item, content;
     if (e.kind === 'etl') { item = tr('conn.row.telegraph') + ' ' + sourceOf(e); content = [tr(e.order === 'O' ? 'event.order' : 'event.answer'), coded('loc', e.loc), e.engine ? tr('conn.engine', { number: e.engine }) : ''].filter(Boolean).join(tr('conn.sep')); }
     else if (e.kind === 'steer') { item = tr('conn.row.steer'); content = sourceOf(e); }
+    else if (e.kind === 'fix') { item = tr('event.kind.fix'); content = join(sourceOf(e), e.sentence); }
     else if (e.kind === 'pump') { item = tr('conn.row.pump', { id: e.id }); content = sourceOf(e); }
     else if (e.kind === 'vdr') { item = tr('event.kind.vdr'); content = join((e.split ? e.category + '｜' : '') + e.text + lostInput(e), e.priority && '[' + e.priority + ']'); }
     else if (e.kind === 'alf') { item = tr('event.kind.alert') + ' ' + sourceOf(e); content = join(e.text + lostInput(e), '[' + pair(pick('event.priority.', e.priority, ['E', 'A', 'W', 'C']), e.category && tr('event.category', { category: e.category }), alertCode(e)) + ']', e.more && '— ' + e.more); }
@@ -220,7 +222,7 @@ function create(deps) {
       const rows = eventRows.map(e => {
         const alarm = e.kind === 'vdr';
         const source = alarm ? ['FURUNO', e.id, e.instance].filter(Boolean).join(' ')
-          : sourceOf({ talker: (e.talker || '') + (e.kind === 'steer' ? 'HTD' : e.kind === 'pump' ? e.tag : e.kind === 'ais' ? e.sentence : e.kind.toUpperCase()), port: e.port });
+          : sourceOf({ talker: (e.talker || '') + (e.kind === 'steer' ? 'HTD' : e.kind === 'pump' ? e.tag : e.kind === 'ais' || e.kind === 'fix' ? e.sentence : e.kind.toUpperCase()), port: e.port });
         return { t: e.t, group: seqGroup(e), origin: alarm ? 'furunoAlarm' : 'nmea', source, cells: zone => eventCells(e, zone) };
       });
       for (const r of jrcRows) rows.push({ ...r, group: 'vdrlog' });
