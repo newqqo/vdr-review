@@ -225,7 +225,8 @@ function mapLimit(items, limit, fn, onDone) {
   const worker = async () => {
     while (!failed && next < items.length) {
       const i = next++;
-      try { out[i] = await fn(items[i], i); } catch (error) { failed = true; throw error; }
+      try { out[i] = await fn(items[i], i); } catch (error) { failed = true; throw I18N.lostFile(error, items[i].e?.path); }
+      if (failed) return;
       onDone?.(++done, items.length);
     }
   };
@@ -263,7 +264,7 @@ async function indexEntries(entries, onProgress, options = {}) {
     if (!r.e.file?.arrayBuffer) throw coreError('hldb.read', { path: r.e.path });
     const buffer = await r.e.file.arrayBuffer(), bytes = new Uint8Array(buffer);
     const info = { kind: r.kind, md5: furuno().md5(bytes) };
-    // 0 byte 的錄音檔：列出、不使用。看不懂的錄音檔先記下，和 digest.txt 比對後再決定（MD5 不符的只列出，相符或沒有清單的就停止）。
+    // 0 byte 或讀不出（例如最後一檔沒有寫完）的錄音檔：列出、不使用。
     let invalid = null;
     if (r.kind === 'ogg') {
       if (!bytes.length) info.empty = true;
@@ -284,7 +285,6 @@ async function indexEntries(entries, onProgress, options = {}) {
     check.files++; read[i].reused ? check.reused_from_index++ : check.verified_now++;
     return true;
   });
-  records.forEach((r, i) => { if (usable[i] && read[i].invalid) throw read[i].invalid; });
   // 畫面檔：同資料夾有 digest.txt 卻沒列的不用；其他的在載入時（只讀校時範圍內的）核對 MD5、讀出各張時間。
   const screens = [];
   for (const h of hlv.sort((a, b) => a.t - b.t || a.e.path.localeCompare(b.e.path))) {
@@ -295,10 +295,12 @@ async function indexEntries(entries, onProgress, options = {}) {
   const present = new Set(entries.map(e => partsOf(e.path).join('/').toLowerCase()));
   for (const [key, list] of lists) for (const name of list.map.keys()) if (!present.has((key + '/' + name).toLowerCase())) check.listed_absent++;
   // 錄音：聲道 1–4 → A1–A4。同一聲道取樣率必須一致。
-  const audio = {}, channelInfo = {}, alignment = {}, logs = [], hldbFiles = [], empty = [];
+  const audio = {}, channelInfo = {}, alignment = {}, logs = [], hldbFiles = [], empty = [], unread = [];
   records.forEach((r, i) => {
     if (!usable[i]) return;
-    const x = read[i], info = { kind: x.kind, md5: x.md5, ...(x.empty ? { empty: true } : x.kind === 'ogg' ? { rate: x.rate, samples: x.samples } : {}) };
+    const x = read[i];
+    if (x.invalid) { unread.push({ path: r.e.path, start: r.t, until: r.t + 300000, error: x.invalid }); return; }
+    const info = { kind: x.kind, md5: x.md5, ...(x.empty ? { empty: true } : x.kind === 'ogg' ? { rate: x.rate, samples: x.samples } : {}) };
     hldbFiles.push({ path: r.e.path, sha256: x.sha256, info });
     const base = { name: r.name, folder: r.folder, path: r.e.path, file: r.e.file, size: r.e.size ?? r.e.file?.size, ...(x.sha256 ? { sha256: x.sha256 } : {}), md5: x.md5 };
     if (r.kind === 'dat') { logs.push({ ...base, start: r.t, format: 'hldb' }); return; }
@@ -321,7 +323,7 @@ async function indexEntries(entries, onProgress, options = {}) {
     config = { path: inis[0].e.path, files: inis.length, distinct: new Set(texts).size, ...parseIni(new Uint8Array(await inis[0].e.file.arrayBuffer())) };
   }
   for (const x of inis) if (!config || x.e.path !== config.path) skipped.push(x.e.path);
-  return { audio, logs, screens, unsupportedLogs: [], skipped, reused, channelInfo, hldbFiles,
+  return { audio, logs, screens, unsupportedLogs: [], skipped, reused, channelInfo, hldbFiles, unread,
     hldb: { folders: check.folders, files: { audio: records.length - logs.length, nmea: logs.length, screens: hlv.length, settings: inis.length },
       digest: check, alignment, config, empty_audio: empty } };
 }

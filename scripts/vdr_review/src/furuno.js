@@ -954,6 +954,7 @@ async function inParallel(items, limit, fn, onDone) {
     while (!failed && next < items.length) {
       const i = next++;
       try { out[i] = await fn(items[i], i); } catch (error) { failed = true; throw error; }
+      if (failed) return;
       onDone?.(++done, items.length);
     }
   };

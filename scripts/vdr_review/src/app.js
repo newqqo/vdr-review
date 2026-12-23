@@ -16,6 +16,16 @@ function rawText(id, value) { const node = $(id); delete node.dataset.i18n; dele
 function html(id, render) { const node = $(id); delete node.dataset.i18n; delete node.dataset.i18nParams; htmlBindings.set(id, render); node.innerHTML = render(); }
 function uiError(key, params = {}) { const error = new Error(tr(key, params)); error.uiKey = key; error.uiParams = params; error.i18nKey = 'appui.' + key; error.i18nParams = params; return error; }
 const errorText = error => error?.uiKey ? tr(error.uiKey, error.uiParams) : VDRI18n.errorText(error);
+// A reason with the file it is about, which not every reason names.
+const fileError = (path, error) => { const m = errorText(error); return !path || m.includes(path) ? m : path + tr('sep.colon') + m; };
+// Where no channel has a file for more than half a minute, in order of time, in ms. (A second lost between two files is no news here.)
+function silentSpans(audio) {
+  const iv = Object.values(audio).flat().map(f => [f.start, f.start + f.duration * 1000]).sort((a, b) => a[0] - b[0]), spans = [];
+  let end = iv.length ? iv[0][0] : 0;
+  for (const [a, b] of iv) { if (a - end > 30000) spans.push([end, a]); end = Math.max(end, b); }
+  return spans;
+}
+const firstFiles = files => files.slice(0, 3).map(f => f.path).join(tr('conn.sep')) + (files.length > 3 ? '…' : '');
 const language = $('uiLanguage'), locales = ['zh-TW', 'en', 'ja', 'zh-CN'];
 function applyLanguage() {
   VDRI18n.apply(document);
@@ -203,7 +213,7 @@ function validScreenEntry(v) {
 }
 async function selectEntries(files, { selection = ++S.selection, folderId = null, restore = null, fresh = false, fromInput = false, source = null } = {}) {
   S.cls = null; S.cover = null; S.identity = null; S.canLoad = false; S.jrcConfig = null; S.sources = null; $('loadbtn').disabled = true;
-  S.entries = fromInput ? (files.length ? null : []) : files; S.folderId = folderId; S.indexKey = null; S.indexReuse = null; S.indexScreens = null;
+  S.entries = fromInput ? (files.length ? null : []) : files; S.folderId = folderId; S.indexKey = null; S.indexReuse = null; S.indexScreens = null; S.indexError = null;
   const box = $('dirsum'); box.hidden = false;
   if (!files.length) { box.removeAttribute('aria-busy'); text('dirsum', 'noFiles'); return; }
   box.setAttribute('aria-busy', 'true'); // until the summary below is final
@@ -260,7 +270,7 @@ async function selectEntries(files, { selection = ++S.selection, folderId = null
     if (v.aac) return { ...v.aac, sha256: v.sha256 };
   } } : null;
   const dirbar = $('dirbar'), showProgress = (done, total) => {
-    if (selection !== S.selection || (done % 10 && done !== total)) return;
+    if (selection !== S.selection || S.indexError || (done % 10 && done !== total)) return;
     $('dirprog').hidden = false; dirbar.style.width = (done / total * 100).toFixed(1) + '%';
     text('dirsum', 'indexingProgress', { done, total, percent: Math.floor(done / total * 100) });
   };
@@ -270,7 +280,7 @@ async function selectEntries(files, { selection = ++S.selection, folderId = null
     if (selection !== S.selection) return;
     // Several record folders, none with audio: say what is there rather than "several recordings".
     if (found.length > 1 && !playable.length) { await showNoAudio(files, selection); return; }
-    S.indexError = err; $('dirprog').hidden = true; box.removeAttribute('aria-busy'); html('dirsum', () => sourceLine() + esc(errorText(S.indexError)));
+    S.indexError = err; $('dirprog').hidden = true; box.removeAttribute('aria-busy'); html('dirsum', () => sourceLine() + esc(fileError(S.indexError.path, S.indexError)));
     return;
   } finally { jobs.close(); }
   $('dirprog').hidden = true;
@@ -308,6 +318,14 @@ async function selectEntries(files, { selection = ++S.selection, folderId = null
   S.cover = [Math.floor(first), Math.ceil(last)];
   const ok = bad < ch.length;
   const logsCount = S.cls.logs.length, unsupportedCount = S.cls.unsupportedLogs.length, fu = S.cls.furuno;
+  // Files that are empty or cut short: named here, and their time shows as a gap.
+  const unread = S.cls.unread || [], unreadLine = () => unread.length ? '<br><span class="warn">' + esc(tr('unreadFiles', { count: unread.length, list: firstFiles(unread) })) + '</span>' : '';
+  for (const f of unread.slice(0, 20)) lines.push(() => esc(fileError(f.path, f.error)));
+  // The three longest stretches without sound, in order of time: what to know before a period is chosen.
+  const silent = silentSpans(S.cls.audio), longest = [...silent].sort((a, b) => (b[1] - b[0]) - (a[1] - a[0])).slice(0, 3).sort((a, b) => a[0] - b[0]);
+  const second = t => fmtDT(Math.round(t / 1000) * 1000), until = (a, b) => second(b).slice(second(a).slice(0, 10) === second(b).slice(0, 10) ? 11 : 0);
+  const silentLine = () => silent.length ? '<br><span class="warn">' + esc(tr(silent.length > 3 ? 'silentSpansLongest' : 'silentSpans', { count: silent.length,
+    list: longest.map(([a, b]) => tr('sourceDays', { start: second(a), end: until(a, b) })).join(tr('conn.sep')) })) + '</span>' : '';
   // FURUNO: which source this is, and whether its own extraction check files matched.
   const split = fu?.layout === 'split', cl = fu?.check_list;
   const furunoLines = () => !fu ? '' : '<br><span class="ok">' + esc(tr(split ? 'furunoSplitFound' : 'furunoFound', { blocks: fu.blocks })) + '</span>'
@@ -364,7 +382,7 @@ async function selectEntries(files, { selection = ++S.selection, folderId = null
     : fu ? tr('recordTimingFuruno', { zone: zone(), shift: Math.max(...Object.values(fu.alignment).flat().map(r => -r.shift_s), 0).toFixed(2) })
     : tr('recordTiming', { zone: zone() });
   html('dirsum', () => sourceLine() + (ok ? '<span class="ok">' + esc(tr('audioFound', { count: ch.length - bad, start: fmtDT(first), end: fmtDT(last) })) + '</span>' : errHTML(tr('audioUnreadable')))
-    + furunoLines() + hldbLines() + dm100Lines() + veeLines() + ituLines()
+    + unreadLine() + silentLine() + furunoLines() + hldbLines() + dm100Lines() + veeLines() + ituLines()
     + (S.cls.outsideRoot?.length ? '<br><span class="warn">' + esc(tr('outsideRoot', { count: S.cls.outsideRoot.length })) + '</span>' : '')
     + '<br>' + (logsCount ? '<span class="ok">' + esc(tr('logsFound')) + '</span>' : '<span class="warn">' + esc(tr(unsupportedCount ? 'logsUnsupported' : 'logsAbsent', { count: unsupportedCount })) + '</span>')
     + (probs.length ? '<br><span class="warn">⚠ ' + esc(probs.map(read => read()).join('; ')) + '</span>' : '')
@@ -576,7 +594,7 @@ function chartSummary(layers, failed) {
   for (const l of layers) counts.set(chartName(l), (counts.get(chartName(l)) || 0) + l.features.length);
   return [...counts].map(([layer, count]) => '<span class="ok">' + esc(tr('chart.loaded', { layer, count: count.toLocaleString() })) + '</span>').join('<br>')
     + (dates.length ? '<br>' + esc(tr('chart.dates', { dates: dates.join(tr('sep.list')) })) : '')
-    + failed.map((x) => { const m = errorText(x.err); return '<br>' + errHTML(m.includes(x.name) ? m : x.name + tr('sep.colon') + m); }).join('');
+    + failed.map((x) => '<br>' + errHTML(fileError(x.name, x.err))).join('');
 }
 $('fchart').onchange = async (e) => {
   const files = [...e.target.files]; e.target.value = '';
@@ -908,7 +926,8 @@ $('loadbtn').onclick = async () => {
   const W0 = parseDT($('wstart').value), W1 = parseDT($('wend').value);
   if (W0 == null || W1 == null) { html('loadmsg', () => errHTML(tr('invalidDate'))); return; }
   if (W1 <= W0) { html('loadmsg', () => errHTML(tr('endAfterStart'))); return; }
-  if (W1 <= S.cover[0] || W0 >= S.cover[1]) { html('loadmsg', () => errHTML(tr('noAudio'))); return; }
+  // Tested against the files themselves: a period inside a break has nothing to load, and says so before anything is read.
+  if (!Object.values(S.cls.audio).some(list => list.some(f => f.start < W1 && f.start + f.duration * 1000 > W0))) { html('loadmsg', () => errHTML(tr('noAudio'))); return; }
   if (W0 < S.cover[0] - 1000 || W1 > S.cover[1] + 1000) { html('loadmsg', () => errHTML(tr('outsideRecording'))); return; }
   S.loading = true; S.picker = null;
   $('loadbtn').disabled = true;
@@ -918,7 +937,7 @@ $('loadbtn').onclick = async () => {
   const blocks = blockJobs();
   try {
     text('loadmsg', 'hashStart');
-    if (!S.identity) S.identity = await recordingIdentity(S.cls, (n, total) => { text('loadmsg', 'hashProgress', { done: n, total }); bar.style.width = (n / total * 25).toFixed(0) + '%'; });
+    if (!S.identity) S.identity = await recordingIdentity(S.cls, (n, total) => { if (!S.loading) return; text('loadmsg', 'hashProgress', { done: n, total }); bar.style.width = (n / total * 25).toFixed(0) + '%'; });
     // Keep the index and the window for next time. Failure to remember never stops the review.
     // The screen pass adds only the optional screen table to this same
     // inventory. Build the path entries once, without delaying input.
@@ -927,6 +946,7 @@ $('loadbtn').onclick = async () => {
     if (S.folderId) VDRLocal.updateFolder(S.folderId, { identity: S.identity, inputs: windowInputs(), cover: S.cover }).catch(() => {});
     text('loadmsg', 'readNavigation');
     const recs = []; S.logSources = [];
+    const unreadLogs = [];
     // Include the entire allowed clock adjustment, plus 10 min of alert history.
     const guard = 70 * 60000;
     const inScope = (l) => l.start < W1 + guard && l.start + 60000 > W0 - guard;
@@ -964,7 +984,9 @@ $('loadbtn').onclick = async () => {
       } else {
         const buf = await l.file.arrayBuffer(), hash = await sha256(buf);
         if (hash !== sha) throw uiError('sourceChanged', { path: l.path });
-        const r = VDR.parseLog(new Uint8Array(buf), l.start, { format: l.format, path: l.path });
+        let r;
+        try { r = VDR.parseLog(new Uint8Array(buf), l.start, { format: l.format, path: l.path }); }
+        catch (error) { if (!error.i18nKey) throw error; return { r: [], unread: { path: l.path, start: l.start, until: l.start + 60000, error } }; } // cut short: named below, the sound is not affected
         return { r, source: { file: l.path, bytes: buf.byteLength, sha256: hash, ...(l.format === 'hldb' ? { md5: l.md5, skipped_lines: r.skipped } : l.format === 'dm100' ? { skipped_lines: r.skipped } : {}) } };
       }
     };
@@ -976,7 +998,10 @@ $('loadbtn').onclick = async () => {
       if (extras) addFuruno(result.r, item);
       else for (const x of result.r) recs.push(x);
       if (result.source) S.logSources.push(result.source);
+      if (result.unread) unreadLogs.push(result.unread);
     }
+    // What could not be read within the period, each file once: an empty log is known since the folder was read.
+    S.unread = [...new Map([...(S.cls.unread || []), ...unreadLogs].map(f => [f.path, f])).values()].filter(f => f.start < W1 && f.until > W0);
     S.veeDiagnostics = [];
     for (const f of (S.cls.veeDiagnostics || []).filter(inScope)) {
       const bytes = await VDRVee.verifiedBytes(f, sha256);
@@ -1138,12 +1163,15 @@ $('loadbtn').onclick = async () => {
       decoderLimit: workerLimit, cacheLongRecords: true,
       onUpdate: (ch, c, range) => S.refresh?.(ch, range) });
     if (!Object.keys(store.channels).length) throw uiError('noReadableAudio');
-    S.skippedChannels = [];
+    S.skippedChannels = Object.keys(S.cls.audio).sort().filter(ch => !store.channels[ch]); // recorded, but not in this period
     await startMain({ W0, W1, nav, ais, CHS: store.channels, store });
     bar.style.width = '100%'; text('loadmsg', 'complete');
   } catch (err) {
     S.loading = false; S.identity = null; $('loadcancel').hidden = true;
-    html('loadmsg', () => errHTML(tr('loadFailed')) + '<details><summary class="note">' + esc(tr('loadDetails')) + '</summary>' + esc(errorText(err)) + '</details>'); for (const input of locked) input.disabled = false; $('span').disabled = !$('evt').value.trim(); console.error(err);
+    $('mainpane').hidden = true; $('loadpane').hidden = false; document.body.classList.remove('reviewing'); // the reason stands on the start page
+    // The tool's own reason stands beside it; what only the browser says is folded.
+    html('loadmsg', () => VDRI18n.has(err?.i18nKey) ? errHTML(tr('loadFailedWith', { message: fileError(err.path, err) }))
+      : errHTML(tr('loadFailed')) + '<details><summary class="note">' + esc(tr('loadDetails')) + '</summary>' + esc(errorText(err)) + '</details>'); for (const input of locked) input.disabled = false; $('span').disabled = !$('evt').value.trim(); console.error(err);
   } finally { blocks.close(); }
 };
 
@@ -1175,7 +1203,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   document.title = tr('documentTitle', { name: NAME });
   // 無本船 MMSI 時以來源分鐘檔雜湊區分，避免不同船都叫 VDR 而接上同一份進度。
   const SHIP = ownM || NAME, DAY = fmtDT(W0).slice(0, 10);
-  const KEY = ReviewState.copyKey(localStorage, S.identity, DAY);
+  const KEY = ReviewState.copyKey(() => localStorage, S.identity, DAY);
   let editor = null;
   let exportHistory = [];
   $('sessioninfo').textContent = NAME + ' · ' + fmtDT(W0).slice(0, 10);
@@ -1215,7 +1243,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   const reviewStart = () => W0 + OFS * 1000, reviewEnd = () => W1 + OFS * 1000;
 
   // What every view module (view_*.js, export_wav.js) receives. Values that change while reviewing are functions.
-  const view = { $, tr, esc, html, text, rawText, errorText, uiError, infoNote, fmtDT, fmtDTAt, fmtClock, sourceLabel, screenLabel, confText, chLabel, chInputs,
+  const view = { $, tr, esc, html, text, rawText, errorText, fileError, firstFiles, uiError, infoNote, fmtDT, fmtDTAt, fmtClock, sourceLabel, screenLabel, confText, chLabel, chInputs,
     S, CHS, W0, W1, T0, DUR, NAME, tz: () => TZ, ofs: () => OFS, ofsBasis: () => OFS_BASIS, reviewStart, reviewEnd, tNow, queryMs, seekReport,
     editor: () => editor, saveExtra, reveal: id => layout.reveal(id) };
 
@@ -1721,7 +1749,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     if (changed) refreshActivity(ch, changed);
     if (mediaFrame === null) mediaFrame = requestAnimationFrame(flushMedia);
   };
-  await au.ready;
+  await au.ready.catch(() => {}); // the player says why it cannot read the first minute, and playing tries again
   renderDataStatus(); tick(); drawSeekmap(); queueSeq();
   const refreshMainLanguage = () => {
     sessionTitle(); candidateLabels(); mapLabels(true); tileSt(); offsetLabels();

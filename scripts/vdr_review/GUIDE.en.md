@@ -54,6 +54,10 @@ To continue on another computer or browser, load the same VDR folder first, then
 
 After reading, the start screen lists the number of channels, the recording time, the result of checking the file list, and whether there is navigation data. "Details" gives each channel's files, codec and time basis.
 
+Empty or incomplete files, for example after an interrupted copy, are not used: the summary names them and "Details" gives the reason. The time of a missing audio file is a gap; a missing navigation data file does not affect the sound. Reading stops only when no audio file can be read.
+
+The summary also gives the start and end of each period of more than 30 seconds without audio on any channel; when there are more than 3, it gives the 3 longest.
+
 ### Time range and time zone
 
 - Leave the time empty to load the whole recording. With an "Incident time", the tool loads a number of minutes before and after it. To set a start and end or a case name, open "Custom range / case name".
@@ -329,11 +333,11 @@ Each source's latest sentence at or before the playback position, exactly as the
 
 ### Recording
 
-The files, gaps, overlaps and unreadable files of each channel. A gap is not evidence of silence.
+The files, gaps, overlaps and unreadable files of each channel, and the channels not recorded at all in the loaded period. A gap is not evidence of silence.
 
 ### Streams
 
-The chart at the top, "Recorded periods by source", has one row for each channel, position, speed, heading, rudder angle, engine or shaft speed, depth, wind, AIS and each radar or ECDIS screen. Colored means data, white means no data, and the share with data is on the right. A source that this recording does not have at all is not listed.
+The chart at the top, "Recorded periods by source", has one row for each channel, position, speed, heading, rudder angle, engine or shaft speed, depth, wind, AIS and each radar or ECDIS screen. Colored means data, white means no data, and the share with data is on the right. A source that the recording has but that gave nothing in the loaded period is listed with 0.0%; for instruments and screens, only data within 70 minutes of the period counts. A source with no data at all is not listed.
 
 - The red line is the playback position. Click a gap to go to its start, or a colored part to go to that time.
 - Two reports are a gap apart only when they are much further apart than usual for that source (more than 3 times, and over 10 seconds), so a slow instrument does not look broken. For sound, the actual missing parts of the files are shown.
@@ -595,6 +599,7 @@ Only the few you use all the time. For everything else, press the buttons on scr
 | --- | --- |
 | No VDR recording found | Choose another level as in [Which folder to choose](#which-folder-to-choose); extract archives first |
 | Reading is slow | Copy the folder from the disc, USB stick or network drive to the computer's drive first |
+| "Cannot read the file" is shown | The disk or USB stick is disconnected, or the file was moved or changed. Reconnect it and try again; if that does not help, choose the folder again |
 | Times differ from the ship's clock by hours | Change folder / time range, then change "Display time zone" |
 | Times differ by seconds to minutes | This is the error of the VDR clock; see [Time correction](#time-correction) |
 | No sound for a while | Look for hatching on the timeline; if there is any, the audio is missing, which is not silence |

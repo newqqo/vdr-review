@@ -9,7 +9,7 @@ N.wav PCM copy, and <root>/sys.ini.
 
 Features exercised: channels 1, 2 and 4; channel 4's file of minute 2 is one second short (the next file starts a new
 run); minute 4's files are counting numbers from the first byte (not audio, not used); channel 2's file of minute 1
-has 10 blocks with another header (played as silence). Frames come from tests/g7221_encoder.js (the test-only
+has 10 blocks with another header (no sound: a gap). Frames come from tests/g7221_encoder.js (the test-only
 encoder written with src/g7221.js), which needs node.
 """
 from __future__ import annotations

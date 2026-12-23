@@ -944,7 +944,7 @@ def test_batched_waveform_redraw_keeps_coverage_immediate_and_flushes_on_complet
     start = source.index("  let waveformRequest = null;")
     end = source.index("  function setCh()", start)
     notify = source.index("  S.refresh = (ch, changed)")
-    ready = source.index("  await au.ready;", notify)
+    ready = source.index("  await au.ready", notify)
     code = """
 const sel={value:'A1'},CHS={A1:{qa:{gaps:[]}},A2:{qa:{gaps:[]}}},DUR=120,S={},updates=[],paints=[];
 const coverageInfo={A1:{gaps_s:CHS.A1.qa.gaps},A2:{gaps_s:CHS.A2.qa.gaps}},coverage={render:()=>paints.push('coverage')};

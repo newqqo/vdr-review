@@ -50,7 +50,7 @@ def index(folder):
     return node("""run(async()=>{const r=await V.indexEntries(listed(DIR),null,{hash});
       return {itu:r.itu,skipped:r.skipped,channelInfo:r.channelInfo,files:r.ituFiles.length,
         audio:Object.fromEntries(Object.entries(r.audio).map(([k,v])=>[k,v.map(f=>({name:f.path.split('/').slice(-2).join('/'),start:f.start,stamp:f.stamp,
-          codec:f.codec,rate:f.rate,samples:f.samples,frames:f.frames,erased:f.erasedBlocks,sha:!!f.sha256,prev:!!f.prev}))])),
+          codec:f.codec,rate:f.rate,samples:f.samples,frames:f.frames,erased:f.erasedBlocks,lost:f.lost||null,sha:!!f.sha256,prev:!!f.prev}))])),
         logs:r.logs.map(l=>[l.path.split('/').slice(-2).join('/'),l.start,l.format])};});""", DIR=made_folder(folder))
 
 
@@ -73,6 +73,7 @@ def test_export_is_indexed_by_minute_with_channels_settings_and_layout(made):
         assert [f["frames"] for f in files] == [IX.blocks_of(int(ch[1]), m) for m in range(4)]
         assert [f["samples"] for f in files] == [f["frames"] * 320 for f in files]
     assert [f["erased"] for f in r["audio"]["A2"]] == [0, 10, 0, 0]
+    assert [f["lost"] for f in r["audio"]["A2"]] == [None, [[500 * 320, 510 * 320]], None, None], "samples without sound: a gap"
     # The file one second short ends a run; the next file starts a new run on its own minute.
     assert [a["files"] for a in x["alignment"]["A4"]] == [3, 1] and [a["files"] for a in x["alignment"]["A1"]] == [4]
     assert all(a["max_off_s"] == 0 for runs in x["alignment"].values() for a in runs)
@@ -108,11 +109,14 @@ def test_kept_index_is_reused_and_a_changed_entry_is_read_again(made):
       const known=new Map(first.ituFiles.map(f=>[f.path,{sha256:f.sha256,itu:f.info}]));
       reads=0; const again=await V.indexEntries(listed(DIR),null,{hash,known}); const kept=reads;
       const bad=new Map([...known].map(([p,v])=>[p,{...v,itu:{...v.itu,good:-1}}]));
-      reads=0; await V.indexEntries(listed(DIR),null,{hash,known:bad});
-      return {reused:again.reused,kept,reread:reads,same:JSON.stringify(again.itu.alignment)===JSON.stringify(first.itu.alignment)};});""", DIR=made["folder"])
+      reads=0; await V.indexEntries(listed(DIR),null,{hash,known:bad}); const reread=reads;
+      const runs=new Map([...known].map(([p,v])=>[p,{...v,itu:v.itu.lost?{...v.itu,lost:[[4,2]]}:v.itu}]));
+      reads=0; const checked=await V.indexEntries(listed(DIR),null,{hash,known:runs});
+      return {reused:again.reused,kept,reread,lost:again.audio.A2[1].lost,runs:[reads,checked.audio.A2[1].lost],same:JSON.stringify(again.itu.alignment)===JSON.stringify(first.itu.alignment)};});""", DIR=made["folder"])
     # Only the settings file is read again; a changed kept entry makes every file be read in full.
     # Entries of files that are not audio hold nothing to change, so those three stay reused.
-    assert r == {"reused": 15, "kept": 1, "reread": 13, "same": True}
+    lost = [[500 * 320, 510 * 320]]
+    assert r == {"reused": 15, "kept": 1, "reread": 13, "lost": lost, "runs": [2, lost], "same": True}
 
 
 def test_wave_form_and_mixed_roots_are_checked(made, tmp_path):
@@ -140,6 +144,19 @@ def test_each_file_decodes_on_its_own_to_14_bits_with_odd_blocks_as_lost_frames(
              DIR=made["folder"], SRC=SRC)
     assert r["frames"] == 3000 and r["erased"] == 10 and r["errors"] == 0
     assert r["differ"] == 0 and r["low"] == 0 and r["rms"] > 1000 and r["silent"]
+
+
+def test_blocks_without_sound_are_a_gap_when_they_are_three_or_more(made):
+    r = node("""const G=require(SRC+'/g7221.js');global.VDRG7221=G;
+      run(async()=>{const x=await V.indexEntries(listed(DIR),null,{hash}),files=x.audio.A2,W0=files[0].start;
+        const store=S.createStore({audio:{A2:files},W0,W1:W0+240000}),before=store.channels.A2.qa.gaps,r=await store.readRange('A2',60,120),i=10*16000;
+        const own=I.decode(new Uint8Array(await files[1].file.arrayBuffer()),'x').pcm;
+        return {before,after:store.channels.A2.qa.gaps,read:r.qa.gaps,zero:r.pcm.subarray(i,i+3200).every(v=>v===0),
+          rest:r.pcm.every((v,k)=>k>=i&&k<i+3200||v===own[k]),covered:store.exportCoverage('A2'),
+          runs:[[1,0,0,1],[0,0,0],[1,0,0,0,1,0,0,0,0],[1,1]].map(a=>I.lostRuns(Uint8Array.from(a)))};});""", DIR=made["folder"], SRC=SRC)
+    assert r["before"] == r["after"] == [[70, 70.2]] and r["read"] == [[10, 10.2]] and r["zero"] and r["rest"]
+    assert r["covered"]["covered_samples"] == 60 * 16000 - 3200     # the minute read so far
+    assert r["runs"] == [[], [[0, 3]], [[1, 4], [5, 9]], []]
 
 
 def test_store_plays_minutes_and_lists_short_runs(made):

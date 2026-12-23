@@ -39,7 +39,7 @@ ALLOWED = (
     "scripts/vdr_review/vendor/speex/NOTICE.md",
     "scripts/vdr_review/vendor/leaflet/leaflet.css",
     "scripts/vdr_review/vendor/leaflet/leaflet.js",
-    "tests/test_vdr_*.py", "tests/g7221_encoder.js", "tests/g726_ref.js", "tests/vee_cases.cjs", "tests/trend_cases.cjs", "tests/nav_cases.cjs", "tests/heard_cases.cjs", "tests/moves_cases.cjs", "tests/alarms_cases.cjs", "tests/coverage_cases.cjs", "tests/gauge_cases.cjs", "tests/inputs_cases.cjs", "tests/engine_cases.cjs", "tests/ais_cases.cjs", "tests/listen_cases.cjs", "tests/stretch_cases.cjs", "tests/mp4_cases.cjs", "tests/block_jobs_cases.cjs", "tests/targets_cases.cjs", "tests/report_cases.cjs", "tests/measure_cases.cjs", "tests/values_cases.cjs", "tests/events_cases.cjs", "tests/export_cases.cjs", "tests/night_cases.cjs", "tests/areas_cases.cjs",
+    "tests/test_vdr_*.py", "tests/g7221_encoder.js", "tests/g726_ref.js", "tests/vee_cases.cjs", "tests/trend_cases.cjs", "tests/nav_cases.cjs", "tests/heard_cases.cjs", "tests/moves_cases.cjs", "tests/alarms_cases.cjs", "tests/coverage_cases.cjs", "tests/gauge_cases.cjs", "tests/inputs_cases.cjs", "tests/engine_cases.cjs", "tests/ais_cases.cjs", "tests/listen_cases.cjs", "tests/stretch_cases.cjs", "tests/mp4_cases.cjs", "tests/block_jobs_cases.cjs", "tests/targets_cases.cjs", "tests/report_cases.cjs", "tests/measure_cases.cjs", "tests/values_cases.cjs", "tests/events_cases.cjs", "tests/export_cases.cjs", "tests/night_cases.cjs", "tests/areas_cases.cjs", "tests/load_cases.cjs",
     "tests/fixtures/h264_*.h264.b64", "tests/fixtures/h264_jm92_md5.json",
     "docs/*.png",
 )
