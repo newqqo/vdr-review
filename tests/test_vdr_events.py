@@ -18,6 +18,28 @@ def case(name):
     return json.loads(out.stdout)
 
 
+def test_an_alert_number_is_followed_by_what_it_means():
+    r = case("alerts")
+    content = lambda lines: [x.split(" | ")[1] for x in lines]
+    # ALF: the title as sent, then the number; a standard number (IEC 62923-2) also gets its meaning, a maker's own does not.
+    assert content(r["zh"])[:6] == [
+        "MADE UP SUPPLY [警告・類別 B・代碼 3022：電源故障]", "MADE UP INPUT [警告・類別 B・代碼 ABC 12345]", "OTHER DEVICE [警告・類別 B・代碼 3015：感測器輸入中斷]",
+        "MADE UP FIRE [緊急警報・類別 B・代碼 0004：火災]", "MADE UP NUMBER FOUR [警告・類別 B・代碼 4]", "NO NUMBER [警告・類別 B]"]
+    # ALC has numbers only: the title from the same device's ALF, else the standard meaning with its priority; instances of one alert share a name.
+    named = "3015/7＋3015/8（警告：感測器輸入中斷）・3022/1（警告：電源故障）・3022/2（MADE UP SUPPLY）・3999/1・4/5・ABC 12345/1（MADE UP INPUT）・ABC 3022/1・ABC 54321/1"
+    assert [x.split(" | ")[2:] for x in r["zh"][6:]] == [["— → ", named], [named + " → ", "無"]]
+    assert r["en"][6].endswith("3015/7 + 3015/8 (warning: sensor input lost), 3022/1 (warning: power failure), 3022/2 (MADE UP SUPPLY), 3999/1, 4/5, ABC 12345/1 (MADE UP INPUT), ABC 3022/1, ABC 54321/1")
+
+
+def test_standard_alert_numbers_have_a_priority_and_a_text_in_every_language():
+    r = case("alerts")
+    assert len(r["numbers"]) == 62 and r["missing"] == []
+    # The last digit gives the priority; below 100 only emergency alarms.
+    assert all(p == ("E" if n < 100 else {1: "A", 4: "A", 7: "A", 2: "W", 5: "W", 8: "W", 3: "C", 6: "C", 9: "C"}[n % 10]) for n, _, p in r["numbers"])
+    # A maker's own number, one that is not in the table, one from 10000 up, a low number that is no emergency alarm, and none at all.
+    assert r["none"] == [None] * 5
+
+
 def test_every_word_must_be_in_the_row_as_shown():
     r = case("search")
     everything = {"rows": [0, 1, 2, 3, 4], "counts": {"conn": 2, "alert": 1, "cue": 1, "text": 1}}
