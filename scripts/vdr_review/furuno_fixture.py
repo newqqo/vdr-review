@@ -246,13 +246,15 @@ def serial(block_ms: int, *, n: int = 1, split: bool = False) -> bytes:
     if i == 5:
         line(block_ms + 3200, "d", 9, nmea(f"$RAALF,2,1,1,{hms}.00,B,C,V,,3002,1,1,0,SYNTHETIC CAUTION"))
         line(block_ms + 3201, "d", 9, nmea("$RAALF,2,2,1,,,,,,3002,1,1,0,Check the synthetic sensor"))
+        # The recorder itself in BAM mode: instance 22 is LAN sensor 5.
+        line(block_ms + 3250, "d", 9, nmea(f"$VRALF,1,1,2,{hms}.00,B,C,V,,3003,22,1,0,SYNTHETIC LOST LAN"))
         # The list has numbers only: one alert that ALF names, one standard number, one of the maker's own.
         line(block_ms + 3300, "d", 9, nmea("$RAALC,01,01,01,3,,3002,1,1,,3022,1,1,SYN,900001,1,1"))
     return ("\n".join(lines) + "\n").encode("latin1")
 
 
 def alarmblock(block_ms: int) -> bytes:
-    """The VDR's own alert log: one state change per line. An input is lost in the third block and back in the fifth."""
+    """The VDR's own alert log: one state change per line. LAN sensor 5 is lost in the third block and back in the fifth."""
     from datetime import datetime, timezone
     i = (block_ms - T0 * 1000) // (BLOCK_S * 1000)
     state = {2: "I:active (Indication)", 4: "N:normal"}.get(i)
@@ -261,7 +263,7 @@ def alarmblock(block_ms: int) -> bytes:
     t = block_ms + 5000
     d = datetime.fromtimestamp(t / 1000, timezone.utc)
     return (f"026/10/01/{d:%H/%M/%S}/{t % 1000:03d}/{900 + i}:<1f4,1000d9,67>:10:0x8000:0x0:0x0"
-            f"|Alert|SYNTHETIC VDR INPUT|900001,1|{state}|Indication|\n").encode("latin1")
+            f"|Alert|SYNTHETIC VDR INPUT|412321|{state}|Indication|\n").encode("latin1")
 
 
 def jpeg(ffmpeg: str, color: str, size: str = "96x60") -> bytes:

@@ -247,7 +247,7 @@ Sound activity on each channel. Click a channel to switch to it; click the wavef
 - The search looks at the item, content and change in the table and ignores case and character width. Words separated by spaces must all be present. The numbers beside the types count the matching rows, and the exported CSV holds only what is listed.
 - Telegraph and steering mode rows are changes of state. Alerts (ALR, ALF, ALA, FIR, WAT) and doors (DOR) are listed when their state changes, and when first seen if already active. Alert lists (ALC) are listed when their contents change. General events (EVE) and text messages (TXT) are listed as sent. Repeats within 60 seconds are merged into one row, and so are those one source sends again at a fixed interval, with the interval and the count (one row for each message when it repeats several in turn). AIS safety messages (types 12 and 14) are listed with the sender's MMSI and the text, and with the addressee when there is one. If an event sentence carries an item number and name (such as `001_…`), they are listed too.
 - Alert sentences (ALF) and alert lists (ALC) are shown with their alert numbers. The list carries numbers only; the name in brackets is added by the tool: the title from the same device's alert sentence where there is one, otherwise, for the numbers every maker shares (IEC 62923-2, 3002 to 3123), the standard meaning and priority. Several of the same alert share one name.
-- A maker's own numbers have no common meaning; look them up in the alert table of that equipment's manual. They are 10000 or higher, or follow the maker's three letters (such as `FEC` for FURUNO). For the VDR's own alerts, see [Codes on the VDR's panel](#codes-on-the-vdrs-panel) for the Danelec DM100, Sperry VoyageMaster IV, FURUNO VR-3000 and JRC JCY-1800/1850, section 3.2 of the operator's manual OME-44850 for the FURUNO VR-7000, and section 6.3 of the instruction manual 7ZPNA4384K for the JRC JCY-1900.
+- A maker's own numbers have no common meaning; look them up in the alert table of that equipment's manual. They are 10000 or higher, or follow the maker's three letters (such as `FEC` for FURUNO). For the VDR's own alerts, see [Codes on the VDR's panel](#codes-on-the-vdrs-panel) for the Danelec DM100, Sperry VoyageMaster IV, FURUNO VR-3000 and VR-7000 and JRC JCY-1800/1850, and section 6.3 of the instruction manual 7ZPNA4384K for the JRC JCY-1900.
 - The numbers in ALR and ALA are set by each device or ship. Where the sentence has no text, see that equipment's manual or the ship's alarm list.
 - Times are when the VDR received them. The event logs of JRC recorders also give the original code.
 - The event log of the JCY-1800/1850 lists when inputs, radar pictures and the external power were lost and restored, microphone self-tests, starts and stops, and the error codes of the operation panel with their meaning. An input is recorded as lost about 15 seconds after its last sentence. "Panel code" is the time when somebody pressed ALARM ACK (inferred), not when the alarm sounded.
@@ -667,6 +667,56 @@ When the panel of a VDR shows a code, on board or in a photo of the panel, look 
 | 406, 407 | Capsule replaced; backup hard disk replaced |
 | 411, 412, 413 | Radar interface board not recognized; audio interface board; serial interface board |
 | 431, 432 | Data of the main unit's serial ports 1–8 not recorded correctly; data of the junction boxes not recorded correctly |
+
+### FURUNO VR-7000/VR-7000S
+
+- Source: section 3.4 of the operator's manual OME-44850-X (September 2026). Earlier editions have it in section 3.2, without BAM mode.
+- The panel and Events both show the name of the alert. For an input without data, Events adds the serial port or LAN sensor and the equipment named in the settings.
+- Alerts about an input without data come up some time after the data stopped (about 2 minutes in one real recording); take the time it stopped from the navigation data.
+- 412439 is a warning; all others are cautions.
+
+| Code | Meaning |
+| --- | --- |
+| 412026, 412234 | VDR time and UTC differ by more than 10 seconds; no UTC time received |
+| 412082, 412083, 412085, 412088 | Remote alarm panel (RAP) disconnected; alert management system (AMS) 1, 2 disconnected; junction box disconnected |
+| 412170, 412171 | Wrong VDR settings, nothing can be recorded; picture exceeds the buffer memory |
+| 412173, 412437, 412438 | Serious system error, restarted by itself; serious system error, cannot restart by itself; system information cannot be read |
+| 412439 | System too hot, long-term disk switched off |
+| 412175, 412176, 412177 | Nothing recorded for more than 10 minutes on the long-term disk; fixed capsule; float-free capsule |
+| 412181, 412182 | Settings of the fixed, float-free capsule incomplete |
+| 412185, 412186, 412187 | SAVE settings differ between VDR and panel; panel software not compatible; module software not compatible |
+| 412214, 412401 | AC power lost, running on battery; no battery voltage or too low |
+| 412218 | Microphone self-test failed (runs every 12 hours) |
+| 412246, 412254 | Wiring fault to the power board (PDU) inside the main unit; self-test failed |
+| 412301–412316, 412801–412816 | No data on serial ports 1–16 |
+| 412317–412380, 412817–412880 | No data from LAN sensors 1–64 |
+| 412431, 412432, 412525, 412527 | Data not recorded correctly, in this order: the main unit's serial ports 1–8, junction box, sensor adapter, network pictures |
+| 412451–412463 | Temperature, voltage, battery or fan fault of the main board |
+| 412501–412504 | Disconnected for more than 10 minutes, in this order: fixed capsule, float-free capsule, long-term disk, user disk |
+| 412511–412514 | Cannot be written to, in the same order |
+| 412515, 412516, 412517 | Fixed capsule replaced; float-free capsule; long-term disk |
+| 412518, 412519 | Long-term disk 1, 2 failed |
+| 412521–412524 | Not enough space, in the order of 412501–412504 |
+| 412531–412538 | Sensor adapters 1–8 disconnected |
+| 412541, 412542, 412545 | Video converter 1, 2 disconnected; audio interface board disconnected |
+| 412551–412554, 412555–412557 | No picture from radars 1–4; no picture from ECDIS 1–3 |
+| 412581–412583 | ECDIS 1–3 does not send its attached information |
+| 412601–412606 | Wrong picture input set, in this order: radar 1, radar 2, ECDIS, additional equipment, general 1, general 2 |
+| 412611–412614, 412615–412617 | Picture format of radars 1–4 not supported; picture format of ECDIS 1–3 not supported |
+| 412901, 412903, 412906 | Remote playback running, no live play; audit log cannot be written; too much network traffic |
+
+With bridge alert management (BAM mode), these alerts use "code/instance" instead:
+
+| Code/instance | Meaning |
+| --- | --- |
+| 3003/1 | Main unit and remote alarm panel (RAP) disconnected |
+| 3003/2–17, 3003/18–81 | No data on serial ports 1–16; no data from LAN sensors 1–64 |
+| 3016/1 | No UTC time received |
+| 3016/2–5, 3016/6–8 | No picture from radars 1–4; no picture from ECDIS 1–3 |
+| 3023/1, 3023/2 | AC power lost, running on battery; no battery voltage or too low |
+| 412218/1, 412218/2 | Microphone self-test failed; audio interface board disconnected |
+| 412511/1, 412511/2, 412511/3 | Fixed capsule cannot be written to; float-free capsule; long-term disk |
+| 412511/4 | Main unit too hot, recording stopped |
 
 ### JRC JCY-1800/1850
 

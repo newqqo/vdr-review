@@ -432,7 +432,7 @@ def test_block_data_carries_the_alarm_log_and_conning_sentences(made):
                            # HTD field 17, the vessel heading the autopilot reports
                            "instrumentHeading": 6}
     assert r["events"] == [["eve", t[0] + 2040], ["alr", t[1] + 3000], ["alf", t[2] + 3100], ["etl", t[2] + 14600], ["steer", t[3] + 600],
-                           ["alr", t[3] + 3000], ["alr", t[4] + 3000], ["alf", t[4] + 3100], ["etl", t[4] + 14700], ["alf", t[5] + 3200], ["alc", t[5] + 3300]]
+                           ["alr", t[3] + 3000], ["alr", t[4] + 3000], ["alf", t[4] + 3100], ["etl", t[4] + 14700], ["alf", t[5] + 3200], ["alf", t[5] + 3250], ["alc", t[5] + 3300]]
 
 def test_stream_summary_counts_checksums_unrecognized_lines_and_jrc_port_numbers():
     r = node("""console.log(JSON.stringify(V.streamSummary([
