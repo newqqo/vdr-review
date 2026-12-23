@@ -956,7 +956,12 @@ function createPlayer({ element, store, channel, status = () => {}, onUpdate = (
         else if (!current) await prepare(globalTime());
         if (desiredPlaying && !loading) await element.play();
         preload();
-      } catch (e) { fail(e); throw e; }
+      } catch (e) {
+        // A pause or a jump before the browser has started the sound ends this request; it is not a failure,
+        // and what was asked for since then goes on.
+        if (e.name === 'AbortError') return;
+        fail(e); throw e;
+      }
     },
     pause() {
       anchor = globalTime(); const changed = desiredPlaying; desiredPlaying = false; element.pause();

@@ -291,6 +291,41 @@ console.log(JSON.stringify({failed,retry}));p.destroy();
     assert result["retry"] == {"time": 75.25, "paused": True, "error": None}
 
 
+def test_a_pause_or_a_jump_before_the_sound_starts_is_not_a_playback_error():
+    result = run_node("""
+// Like a browser: the request to play is open for a moment, and a pause or a new source ends it.
+class SlowAudio extends FakeAudio{
+ interrupt(error){const no=this.starting;this.starting=null;if(no)no(error||Object.assign(new Error('interrupted'),{name:'AbortError'}))}
+ load(){this.interrupt();super.load()}
+ play(){this.paused=false;this.plays++;return new Promise((ok,no)=>{this.starting=no;setTimeout(()=>{if(this.starting===no){this.starting=null;ok()}},5)})}
+ pause(){super.pause();this.interrupt()}
+}
+async function run(act){
+ const st=store([record(0),record(1),record(2)],180),native=new SlowAudio(),messages=[],errors=[];
+ const p=S.createPlayer({element:native,store:st,channel:'C1',status:m=>{if(m)messages.push(m)}});
+ p.addEventListener('error',()=>errors.push(p.error.message));
+ await p.ready;messages.length=0;
+ const rejected=await act(p,native);await new Promise(r=>setTimeout(r,60));
+ const out={rejected,errors,shown:messages.filter(m=>/interrupted|denied/.test(m)),playing:!p.paused&&!native.paused,time:p.currentTime,decoded:st.stats().decodedRecords};
+ p.destroy();return out;
+}
+const name=promise=>promise.then(()=>null,e=>e.name);
+const paused=await run(async p=>{const a=name(p.play());p.pause();return a});
+const again=await run(async p=>{const a=name(p.play());p.pause();const b=name(p.play());return await a||await b});
+const jumped=await run(async p=>{const a=name(p.play());p.currentTime=75;return a});
+const refused=await run(async(p,native)=>{const a=name(p.play());native.interrupt(Object.assign(new Error('denied'),{name:'NotAllowedError'}));return a});
+console.log(JSON.stringify({paused,again,jumped,refused}));
+""")
+    quiet = {"rejected": None, "errors": [], "shown": []}
+    assert {k: result["paused"][k] for k in quiet} == quiet and not result["paused"]["playing"]
+    for key, time in (("again", 0), ("jumped", 75)):
+        assert {k: result[key][k] for k in quiet} == quiet, result
+        assert result[key]["playing"] and result[key]["time"] == time, result
+    # A real refusal is still told.
+    assert result["refused"]["rejected"] == "NotAllowedError" and not result["refused"]["playing"]
+    assert result["refused"]["errors"] == ["denied"] and result["refused"]["shown"] == ["denied"]
+
+
 def test_six_visible_tracks_get_envelopes_without_allocating_a_range_pcm():
     result = run_node("""
 const names=['A1','A2','A3','A4','C1','C2'],audio={};
