@@ -25,21 +25,54 @@ const BETWEEN = 0.3;     // sound left out between two lines
 // Sound passed over before the first line and left out after the last one, up to a limit. While the sound is playing
 // the typing follows it, so that a line is about the latest.
 const STOPPED = { before: 1.2, most: 1.1, after: 1.6, last: 2 }, LIVE = { before: 0.03, most: Infinity, after: 1.3, last: Infinity };
+// Going back to hear something again, one starts just before it: the next speech, with little against leaving out the rest.
+const AGAIN = { before: 1.2, most: 1.1, after: 0.1, last: 0.3 };
+const REST = 0.5;        // less sound than this after the last line is no line of its own, unless it was only starting: 1 more for leaving it out
 const TYPED = 0.5;       // the part of the sound that a line on another channel has
+// A beep is one frequency held for HELD s that sounds for BEEPING s altogether, with its repeats within NEAR s of it.
+const HELD = 0.15, BEEPING = 0.6, NEAR = 2, SAME = 3; // SAME: steps of DSP.tones
 /**
- * The sound between two times, parted at every pause and at every bin that has not been read.
- * @param {ArrayLike<number> | null | undefined} env @param {ArrayLike<number> | null | undefined} known
- * @param {number} rate bins per second @param {number} from @param {number} to @param {number} [level] @returns {Range[]}
+ * The bins from first to end that are the beep of an alarm and not speech.
+ * @param {ArrayLike<number> | null | undefined} tones DSP.tones @param {ArrayLike<number>} env @param {number} rate
+ * @param {number} first @param {number} end
  */
-function phrases(env, known, rate, from, to, level = LEVEL) {
+function beeps(tones, env, rate, first, end) {
+  const out = new Set();
+  if (!tones) return out;
+  const reach = Math.ceil(NEAR * rate), last = Math.min(tones.length, end + reach), runs = [];
+  for (let k = Math.max(0, first - reach) + 1, a = k - 1; k <= last; k++) {
+    if (k < last && tones[k] && tones[a] && Math.abs(tones[k] - tones[a]) <= SAME) continue;
+    if (tones[a] && k - a >= HELD * rate) runs.push([a, k]);
+    a = k;
+  }
+  for (const [a, b] of runs) {
+    let sum = 0;
+    for (const [c, d] of runs) if (Math.abs(tones[a] - tones[c]) <= SAME && d > a - reach && c < b + reach) sum += d - c;
+    if (sum < BEEPING * rate) continue;
+    // Its first and last instant are less than a whole bin of the tone.
+    let from = a, to = b;
+    for (let n = 0; n < 2 && from > 0 && env[from - 1] < env[from]; n++) from--;
+    for (let n = 0; n < 2 && to < env.length && env[to] < env[to - 1]; n++) to++;
+    for (let k = Math.max(from, first); k < Math.min(to, end); k++) out.add(k);
+  }
+  return out;
+}
+/**
+ * The sound between two times, parted at every pause and at every bin that has not been read. With tones, beeps are
+ * no sound.
+ * @param {ArrayLike<number> | null | undefined} env @param {ArrayLike<number> | null | undefined} known
+ * @param {number} rate bins per second @param {number} from @param {number} to @param {number} [level]
+ * @param {ArrayLike<number> | null} [tones] @returns {Range[]}
+ */
+function phrases(env, known, rate, from, to, level = LEVEL, tones) {
   /** @type {Range[]} */
   const out = [];
   if (!env || !(to > from)) return out;
-  const first = Math.max(0, Math.floor(from * rate)), end = Math.min(env.length, Math.ceil(to * rate));
+  const first = Math.max(0, Math.floor(from * rate)), end = Math.min(env.length, Math.ceil(to * rate)), beep = beeps(tones, env, rate, first, end);
   let start = -1, last = -1;
   for (let k = first; k <= end; k++) {
     const read = k < end && (!known || !!known[k]);
-    if (read && env[k] > level) { if (start < 0) start = k; last = k; }
+    if (read && env[k] > level && !beep.has(k)) { if (start < 0) start = k; last = k; }
     else if (start >= 0 && (!read || (k - last) / rate > PAUSE)) {
       if ((last + 1 - start) / rate >= SHORT) out.push([Math.max(from, start / rate), Math.min(to, (last + 1) / rate)]);
       start = -1;
@@ -57,12 +90,14 @@ function without(list, taken) {
 /**
  * The phrases a line typed at time t can be about: heard since `from`, however long the silence since. While the sound
  * is playing, a phrase still going on counts to its end; stopped, only what was heard counts.
- * @param {{ env: ArrayLike<number> | null | undefined, known?: ArrayLike<number> | null, rate: number, from: number, t: number, playing?: boolean, back?: number, level?: number }} at
+ * @param {{ env: ArrayLike<number> | null | undefined, known?: ArrayLike<number> | null, tones?: ArrayLike<number> | null, rate: number, from: number, t: number, playing?: boolean, back?: number, level?: number }} at
  * @returns {Range[]}
  */
-function heard({ env, known, rate, from, t, playing = false, back = BACK, level }) {
+function heard({ env, known, tones, rate, from, t, playing = false, back = BACK, level }) {
   const start = Math.max(0, from, t - back);
-  return phrases(env, known, rate, start, playing ? t + AHEAD : t, level).filter(([s]) => t - s >= Math.min(NOTICED, t - start));
+  // A short word that ended before t was heard as a whole.
+  return phrases(env, known, rate, start, playing ? t + AHEAD : t, level, tones)
+    .filter(([s, e]) => t - s >= Math.min(NOTICED, t - start) || e <= t - 1 / rate);
 }
 /**
  * About how long a text takes to say, in syllables: one for a digit and for each Chinese, Japanese or Korean character,
@@ -75,11 +110,11 @@ function spoken(text) {
 }
 // A little room before and after a phrase, never past the middle of the pause to the next one.
 const opens = (/** @type {number} */ s, before = -Infinity) => Math.max(0, s - LEAD, (before + s) / 2), closes = (/** @type {number} */ e, after = Infinity) => Math.min(e + TAIL, (e + after) / 2);
-/** The last turn, for a line of which nothing is typed yet. @param {Range[] | number[][]} list @returns {Range} */
-function newest(list) {
-  let k = list.length - 1;
-  while (k && list[k][0] - list[k - 1][1] < TURN) k--;
-  return [opens(list[k][0], list[k - 1]?.[1]), closes(list[list.length - 1][1])];
+/** The last turn, or the next one ahead, for a line of which nothing is typed yet. @param {Range[] | number[][]} list @param {boolean} [ahead] @returns {Range} */
+function turn(list, ahead) {
+  let k = ahead ? 0 : list.length - 1, n = ahead ? 0 : k;
+  while (ahead ? n + 1 < list.length && list[n + 1][0] - list[n][1] < TURN : k && list[k][0] - list[k - 1][1] < TURN) ahead ? n++ : k--;
+  return [opens(list[k][0], list[k - 1]?.[1]), closes(list[n][1], list[n + 1]?.[0])];
 }
 /**
  * The phrases given to the lines typed for them, in that order; sizes says how much each line has to say (spoken), 0
@@ -87,13 +122,15 @@ function newest(list) {
  * pause where there are any: people who answer at once leave none. Sound that nobody typed is left out, and of two
  * places that fit the later one is taken only while the sound is playing, when the typing follows it.
  * @param {Range[] | number[][]} list @param {number[]} sizes
- * @param {{ playing?: boolean, others?: number[][] }} [more] others: the times of lines on the other channels heard
+ * @param {{ playing?: boolean, ahead?: boolean, cut?: boolean, others?: number[][] }} [more] ahead: the sound is still to
+ * come, heard once before; cut: it was stopped in the middle of the last phrase; others: the times of lines on the other
+ * channels heard
  * @returns {Range[]}
  */
-function share(list, sizes, { playing = false, others = [] } = {}) {
+function share(list, sizes, { playing = false, ahead = false, cut = false, others = [] } = {}) {
   const lines = sizes.length;
   if (!list.length || !lines) return [];
-  if (lines === 1 && !sizes[0]) return [newest(list)];
+  if (lines === 1 && !sizes[0]) return [turn(list, ahead)];
   /** @typedef {{ t: number, k: number, x: number, open: boolean, close: boolean, cut: boolean }} Edge t in phrase k, x seconds of sound before it */
   /** @typedef {{ cost: number, from: Edge, to: Edge, before: Place | null }} Place */
   const typed = (/** @type {number} */ a, /** @type {number} */ b) => others.reduce((n, [s, e]) => n + Math.max(0, Math.min(b, e) - Math.max(a, s)), 0);
@@ -109,7 +146,7 @@ function share(list, sizes, { playing = false, others = [] } = {}) {
   }
   // More sound than the texts take: spoken slowly, up to half as slowly again.
   const takes = sizes.map(n => BREATH + SYLLABLE * n), pace = Math.max(1, Math.min(1.5, sound / takes.reduce((a, b) => a + b, 0)));
-  const left = playing ? LIVE : STOPPED;
+  const left = ahead ? AGAIN : playing ? LIVE : STOPPED;
   // Line by line, the cheapest way to have it end at each edge.
   let ends = /** @type {(Place | null)[]} */ ([]);
   for (const [i, long] of takes.entries()) {
@@ -137,7 +174,10 @@ function share(list, sizes, { playing = false, others = [] } = {}) {
       return best;
     });
   }
-  const total = (/** @type {Place} */ p) => p.cost + Math.min(left.last, left.after * (sound - p.to.x));
+  const total = (/** @type {Place} */ p) => {
+    const rest = sound - p.to.x, next = cut && !p.to.cut && p.to.k === list.length - 2; // someone else starting to speak
+    return p.cost + Math.min(left.last, left.after * rest) + (rest > 0.01 && rest < REST && !next ? 1 : 0);
+  };
   let last = /** @type {Place | null} */ (null);
   for (const p of ends) if (p && (!last || total(p) < total(last))) last = p;
   const out = /** @type {Range[]} */ ([]);
@@ -151,7 +191,7 @@ const draft = c => c.st === 0 && (!!c.srt_source || c.origNo != null);
 const mark = c => c.st >= 2 ? 'unclear' : draft(c) ? 'new' : '';
 /** A line that still asks something of the reviewer. @param {Mark} c */
 const open = c => draft(c) || !!c.timing_review || !!c.repetition_review;
-const api = { phrases, without, heard, spoken, share, draft, mark, open, TURN };
+const api = { phrases, beeps, without, heard, spoken, share, draft, mark, open, TURN, AHEAD };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else root.VDRHeard = api;
 })(typeof self !== 'undefined' ? self : this);

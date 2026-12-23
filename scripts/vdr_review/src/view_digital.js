@@ -82,7 +82,7 @@ function create(deps) {
     const analogValue = (a, x) => a.kind === 'rudder' || a.kind === 'order' ? signed(x.value, '°') : minus(x.value.toFixed(1)) + (a.unit ? ' ' + a.unit : '');
     analogBody = ms => analog.map(a => {
       const x = a.samples[lastT(a.samples, ms)], age = x ? Math.round((ms - x.t) / 1000) : 0;
-      return '<tr><td>' + esc([a.category, a.name || tr('digital.analogInput', { id: a.id })].filter(Boolean).join('｜')) + '</td><td>' + (!x ? '—' : x.value != null ? '<b>' + esc(analogValue(a, x)) + '</b>'
+      return '<tr' + (x ? ' title="' + esc(tr('digital.analogAt', { id: a.id, time: fmtClock(x.t / 1000 + ofs()) })) + '"' : '') + '><td>' + esc([a.category, a.name || tr('digital.analogInput', { id: a.id })].filter(Boolean).join('｜')) + '</td><td>' + (!x ? '—' : x.value != null ? '<b>' + esc(analogValue(a, x)) + '</b>'
         : '<span class="' + (a.scaled ? 'warn' : 'note') + '">' + esc(tr(a.scaled ? 'digital.outOfRange' : 'digital.noScale')) + '</span>') + '</td><td>'
         + (x ? esc(a.rawUnit ? minus(x.raw.toFixed(2)) + ' ' + a.rawUnit : String(x.raw)) + (age > 10 ? ' <span class="note">' + esc(tr('conn.age', { seconds: age })) + '</span>' : '') : '') + '</td></tr>';
     }).join('');

@@ -707,6 +707,9 @@ function setWindowFromEvent() {
     text('winsum', 'loadWindowMinutes', { start: fmtDT(a), end: fmtDT(b), zone: (TZ >= 0 ? '+' : '') + TZ / 3600, minutes: Math.round((b - a) / 60000) });
   } catch (err) { S.eventError = err; html('winsum', () => errHTML(errorText(err))); }
 }
+// 1159 is how a time is noted by hand.
+const withColons = (/** @type {string} */ value) => value.trim().replace(/^(\d\d)(\d\d)(\d\d)?$/, (_, h, m, s) => h + ':' + m + (s ? ':' + s : ''));
+$('evt').addEventListener('change', () => { const typed = $('evt').value, clock = withColons(typed); if (clock !== typed) { $('evt').value = clock; setWindowFromEvent(); } });
 $('evt').addEventListener('input', setWindowFromEvent); $('evtdate').addEventListener('input', setWindowFromEvent); $('span').addEventListener('change', setWindowFromEvent);
 $('allRecording').onclick = () => { if (!S.cover) return; $('evt').value = ''; $('wstart').value = fmtDT(S.cover[0]); $('wend').value = fmtDT(S.cover[1]); setWindowFromEvent(); };
 for (const id of ['wstart', 'wend']) $(id).addEventListener('input', () => { $('evt').value = ''; setWindowFromEvent(); });
@@ -1579,7 +1582,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   };
   $('gobtn').onclick = () => {
     // "+1:20" counts from the start of the review window.
-    const go = $('go'), value = go.value.trim(), elapsed = /^\+\s*(\d+(?::\d{1,2}){0,2}(?:\.\d+)?)$/.exec(value);
+    const go = $('go'), value = withColons(go.value), elapsed = /^\+\s*(\d+(?::\d{1,2}){0,2}(?:\.\d+)?)$/.exec(value);
     const t = elapsed ? reviewStart() + elapsed[1].split(':').reduce((s, part) => s * 60 + Number(part), 0) * 1000 : timeHere(value);
     // The reason shows beside the field as well as in the status line.
     const fail = (key, params) => { text('playstatus', key, params); go.setCustomValidity(tr(key, params)); go.reportValidity(); };
@@ -1748,7 +1751,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   activeEditor = editor = Editor.init({ au, sel, channels: Object.keys(CHS), T0, LT: TZ, ENV, ENVR: DSP.ENV_RATE, VHF, KEY, NAME, orderedIntervals: true,
     channelShort: ch => chLabel(ch, 0, false, true),
     investigationEventsCsv, unresolvedNotes: () => noteWindow().unresolved,
-    recordingId: S.identity, bundleEntries, downloadArchive, exportClip, exportRange, wav: (ch) => CHS[ch], extra, defaultExtra, exports: () => exportHistory, forgetLocal: async () => { await VDRLocal.forgetRecording(S.identity); await renderRecent(); }, ofs: () => OFS, legacy, dur: DUR, gaps: (ch) => (CHS[ch] ? CHS[ch].qa.gaps : []), pending: ch => CHS[ch]?.qa.pending_records || 0, envKnown: ch => CHS[ch]?.envKnown, coverage: coverageInfo,
+    recordingId: S.identity, bundleEntries, downloadArchive, exportClip, exportRange, wav: (ch) => CHS[ch], extra, defaultExtra, exports: () => exportHistory, forgetLocal: async () => { await VDRLocal.forgetRecording(S.identity); await renderRecent(); }, ofs: () => OFS, legacy, dur: DUR, gaps: (ch) => (CHS[ch] ? CHS[ch].qa.gaps : []), pending: ch => CHS[ch]?.qa.pending_records || 0, envKnown: ch => CHS[ch]?.envKnown, tones: ch => CHS[ch]?.tones, coverage: coverageInfo,
     requestWaveforms, analyse, channelLabels: ch => chLabel(ch),
     shipState, channelDetails: ch => [chPlaces(ch), CHS[ch]?.rate ? tr('channel.rateOnly', { rate: CHS[ch].rate / 1000 }) : ''].filter(Boolean).join(tr('channel.listSep')), onChange: () => { drawSeekmap(); queueSeq(); plot.transcriptChanged(); } });
   const layout = VDRLayout.init($, () => { radar.arrange(); radarTick(tNow()); }, () => editor.refreshMedia());

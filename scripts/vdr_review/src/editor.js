@@ -491,8 +491,10 @@ function playbackRows(force=false,changed=null,here=currentCues(au.currentTime||
 }
 function markHTML(c){const m=HEARD.mark(c);if(!m)return '';const help=m==='new'?'confirmHint':'unclearOff';
  return '<button type="button" class="est '+m+'" data-a="'+m+'" data-i18n="'+MARKS[m]+'" data-i18n-title="editor.'+help+'" title="'+esc(tr(help))+'">'+esc(ui(MARKS[m]))+'</button>';}
+// Two lines can begin in the same second.
+const playHint=c=>ui('action.playCue')+' · '+fmtDate(c.start,OFS()).slice(11,21);
 function rowHTML(c,i){const showOrig=c.orig&&c.orig!==c.text,ch=rowChannel(c);
- return '<div class="ehd">'+(ch?'<button type="button" class="ech" data-a="ch" aria-haspopup="menu" title="'+esc(chName(ch))+'" aria-label="'+esc(tr('lineChannel',{channel:ch}))+'">'+esc(ch)+'</button>':'')+'<button class="etime" data-a="play" title="'+esc(ui('action.playCue'))+'">▶ '+fmtLT(c.start)+'</button><span class="elt" data-i18n-title="editor.elapsedHint" title="'+esc(tr('elapsedHint'))+'">'+fmtT(c.start)+'</span>'+
+ return '<div class="ehd">'+(ch?'<button type="button" class="ech" data-a="ch" aria-haspopup="menu" title="'+esc(chName(ch))+'" aria-label="'+esc(tr('lineChannel',{channel:ch}))+'">'+esc(ch)+'</button>':'')+'<button class="etime" data-a="play" title="'+esc(playHint(c))+'">▶ '+fmtLT(c.start)+'</button><span class="elt" data-i18n-title="editor.elapsedHint" title="'+esc(tr('elapsedHint'))+'">'+fmtT(c.start)+'</span>'+
  '<button type="button" class="espk" data-a="spk" aria-haspopup="menu" style="--c:'+color(c.spk)+'"'+(c.spk?'':' data-i18n="review.unassignedSpeaker"')+' data-i18n-title="editor.chooseSpeaker" title="'+esc(tr('chooseSpeaker'))+'">'+esc(c.spk||ui('review.unassignedSpeaker'))+'</button>'+markHTML(c)+'<span class="cue-playstate" hidden></span>'+(c.timing_review?'<span class="eflag" data-i18n="review.timingPending" data-i18n-title="editor.'+timingHelpKey(c)+'" title="'+esc(tr(timingHelpKey(c)))+'">'+esc(ui('review.timingPending'))+'</span>':'')+(c.ovl?'<button type="button" class="eflag" data-a="ovl" data-i18n="editor.overlap" data-i18n-title="editor.overlapOff" title="'+esc(tr('overlapOff'))+'">'+esc(tr('overlap'))+'</button>':'')+(c.repetition_review?'<span class="eflag" data-i18n="editor.readbackReview">'+esc(tr('readbackReview'))+'</span>':'')+(c.repOf?'<span class="eflag" data-i18n="editor.repeat">'+esc(tr('repeat'))+'</span>':'')+(()=>{const g=sugOf(c);if(!g||(c.spk&&!c.ovl)||g.spk===c.spk)return'';return '<button class="esug'+(g.confident?' hi':'')+'" data-a="acc" title="'+esc(tr('suggestionTitle',{score:g.score,margin:g.margin,caution:g.confident?'':tr('suggestionCaution')}))+'">'+esc(tr('suggestion',{speaker:g.spk,score:(+g.score).toFixed(2)}))+'</button>'})()+'<span class="eno">#'+numberOf(c,i)+'</span></div>'+
  '<textarea class="tx" rows="1" data-i18n-placeholder="workbench.inputPlaceholder" placeholder="'+esc(ui('workbench.inputPlaceholder'))+'" data-i18n-title="workbench.inputTitle" title="'+esc(ui('workbench.inputTitle'))+'"></textarea>'+(showOrig?'<div class="eorig"><span data-i18n="editor.original">'+esc(tr('original'))+'</span>'+esc(c.orig)+'</div>':'')}
 const inReviewWindow=c=>c.end>0&&c.start<(ctx.dur||Infinity);
@@ -873,8 +875,10 @@ function confirmCue(c){
 }
 function toggleUnclear(c){
  if(c.timing_review){flash(()=>tr('adjustTiming'));return;}
- snapCue(c);c.st=c.st>=2?HEARD.draft({...c,st:0})?1:0:2;showMark(c);
+ snapCue(c);c.st=c.st>=2?HEARD.draft({...c,st:0})?1:0:2;showMark(c);sayMarked('review.unclear',c.st>=2,[c]);
 }
+// Which lines a button above the typing box has just marked: it can be more than the one looked at.
+function sayMarked(mark,on,lines){flash(()=>tr(on?'markedLines':'unmarkedLines',{mark:ui(mark),lines:lines.map(c=>brief(c,12)).join(tr('listSep'))}));}
 const BRK=/[\s。．.，,、？?！!；;：:]/;
 function snapPos(txt,pos){if(pos<=0||pos>=txt.length)return pos;if(BRK.test(txt[pos-1])||BRK.test(txt[pos]))return pos;for(let d=1;d<=8;d++){if(pos+d<=txt.length&&BRK.test(txt[pos+d-1]))return pos+d;if(pos-d>0&&BRK.test(txt[pos-d-1]))return pos-d}return pos}
 // Where the text is to be split, while the time is looked for: a click on the waveform draws the line anew and loses the caret.
@@ -945,11 +949,21 @@ const steps=STRETCH.create({au,rate:ENVD.rate,end:ctx.dur||au.duration||0,tracks
 // Several lines typed for the same stretch share it by the length of their text (heard.js).
 // since: where listening to each channel heard now began (a jump starts anew). stretches: the speech the last line of
 // each was typed for.
-let since={},stretches={},readbackOf=null;
+// run: where playing went on from after the last jump or step; reach: how far it got; parts: the last part of each channel
+// heard without a break. back: the last move back, as it was then: where it went to, those parts, the number of the next line.
+let since={},stretches={},run={},parts={},reach=0,back=null,readbackOf=null;
 function hearing(){
  const t=au.currentTime||0,on=heardOn();
  since=Object.fromEntries(on.map(ch=>[ch,since[ch]??t]));
+ run=Object.fromEntries(on.map(ch=>[ch,run[ch]??t]));
+ parts=Object.fromEntries(Object.entries(parts).filter(([ch])=>on.includes(ch)));if(back)back={...back,parts};
  for(const ch of Object.keys(stretches))if(!on.includes(ch))delete stretches[ch];
+}
+function wentTo(t){
+ for(const ch of heardOn()){const had=parts[ch],from=run[ch]??reach;if(reach<=from)continue;
+  parts={...parts,[ch]:had&&from<=had[1]+0.3&&reach>=had[0]-0.3?[Math.min(from,had[0]),Math.max(reach,had[1])]:[from,reach]};}
+ if(t<reach-0.3)back={at:t,parts,uid};
+ run=Object.fromEntries(heardOn().map(ch=>[ch,t]));reach=t;
 }
 const listenAnew=()=>{since={};stretches={};hearing();};
 hearing();
@@ -960,14 +974,27 @@ let picked=null;
 const lineChannel=()=>picked&&heardOn().includes(picked)?picked:sel.value;
 const until=s=>s.phrases[s.phrases.length-1][1];
 /** The phrases a line typed now would be about, or the stretch it would share. */
-const moment=()=>{const p=replay();if(p)return {t:p.to,playing:false};const t=steps.before();return t==null?{t:au.currentTime||0,playing:!au.paused}:{t,playing:false};};
+const moment=()=>{const p=replay();if(p)return {t:p.to,playing:false,back:null};const t=steps.before();return t==null?{t:au.currentTime||0,playing:!au.paused,back:steps.mode==='parts'?null:back}:{t,playing:false,back:null};};
 function hears(ch,{t,playing},more={}){
  const p=replay(),part=p||(steps.mode==='parts'?steps.at():null);
- return HEARD.heard({env:ENV[ch],known:KNOWN(ch),rate:ENVD.rate,t,playing,...(part?{back:Infinity}:{}),...more,
+ return HEARD.heard({env:ENV[ch],known:KNOWN(ch),tones:ctx.tones?.(ch),rate:ENVD.rate,t,playing,...(part?{back:Infinity}:{}),...more,
   from:Math.max(p?p.from:Math.max(since[ch]??0,part?.from??0),more.from??0)});
 }
 const taken=(ch,from,to)=>linesOn(ch).filter(c=>c.end>=from&&c.start<=to).map(c=>[c.start,c.end]);
-function listened(ch,{t,playing}=moment()){
+// Gone back to hear something again and typing before it comes: the speech ahead, when it was heard before. Not once
+// anything has sounded since that no line typed since is about: then that is what is being typed.
+function ahead(ch,{t,back}){
+ const had=back?.parts[ch];if(!had||t<back.at-0.3||t>=had[1])return null;
+ const list=hears(ch,{t:Math.min(had[1],t+HEARD.AHEAD),playing:true}),middle=list.filter(([s,e])=>s<back.at&&e>t);
+ const typed=linesOn(ch).filter(c=>c.id>=back.uid).map(c=>[c.start,c.end]),noted=0.3;
+ if(t-back.at>noted&&HEARD.without(hears(ch,{t,playing:false},{from:back.at,tones:null,level:STRETCH.QUIET}),[...middle,...typed]).length)return null;
+ const next=list.filter(([s,e])=>e>t&&(s>t-noted||s<back.at)),strange=next.findIndex(([s,e])=>Math.min(e,had[1])-Math.max(s,had[0])<Math.min(noted,e-s)-0.01);
+ const known=strange<0?next:next.slice(0,strange),free=known.length?HEARD.without(known,taken(ch,known[0][0],until({phrases:known}))):[];
+ // Another line for speech that has one takes the same time, if it comes at once.
+ return free.length?free:known.length&&known[0][0]-t<3?known:null;
+}
+function listened(ch,at=moment()){
+ const {t,playing}=at,next=ahead(ch,at);if(next)return {list:next,ahead:true};
  const s=stretches[ch]?.items.length?stretches[ch]:null,part=steps.at();let list=hears(ch,{t,playing});
  // With nothing at the level of speech, a low voice.
  const low=from=>HEARD.without(hears(ch,{t,playing},{level:STRETCH.QUIET,from}),taken(ch,from,t));
@@ -981,15 +1008,18 @@ function listened(ch,{t,playing}=moment()){
   if(t<until(s)&&s.at!=null&&t-s.at>1.5)return {list:[[s.at,playing?until(s):t]],cut:s.at};
   if(s.at!=null&&t-s.at>0.5){const said=low(Math.max(until(s),s.at));if(said.length)return {list:said};}
   // Nothing new since: another line for the same speech, or, listening on for longer, one for no speech at all.
-  if(t>=s.phrases[0][0]){if(t-Math.max(until(s),s.at??0)<=6)return {again:s};if(!p)return null;}
+  if(t>=s.phrases[0][0]){if(t-Math.max(until(s),s.at??0)<=6)return {again:s};
+   if(!p){const beeps=HEARD.without(hears(ch,{t,playing},{tones:null}),[[NEVER,until(s)]]);return beeps.length?{list:beeps}:null;}}
  }
  if(!list.length)list=low(0);
+ // Nothing but the beeps of an alarm: then the line is about them.
+ if(!list.length)list=hears(ch,{t,playing},{tones:null});
  if(!list.length)return null;
  const free=HEARD.without(list,taken(ch,list[0][0],until({phrases:list})));
  return free.length||t-until({phrases:list})<=6?{list:free.length?free:list}:null;
 }
 // How lines share a stretch: what is typed on the other channels heard is less likely to be on this one as well.
-const sharing=(ch,list,playing)=>({playing,others:heardOn().filter(x=>x!==ch).flatMap(x=>taken(x,list[0][0],until({phrases:list})))});
+const sharing=(ch,list,playing,ahead,cut)=>({playing,ahead,cut,others:heardOn().filter(x=>x!==ch).flatMap(x=>taken(x,list[0][0],until({phrases:list})))});
 // How much is said in each place of a stretch; lines spoken at once share one. A line still being typed, or the next
 // one, counts as at least an average one: its text is not known yet. Alone, it counts as 0, unknown.
 function sizes(s,typing=composeEntry?.id,next=false){const out=[];let open=-1;
@@ -1003,7 +1033,7 @@ function sizes(s,typing=composeEntry?.id,next=false){const out=[];let open=-1;
 }
 function placeLines(ch,typing){
  const s=stretches[ch];s.items=s.items.filter(i=>lineOn(s.ch,i.id));
- const ranges=HEARD.share(s.phrases,sizes(s,typing),sharing(ch,s.phrases,!!s.live));let k=-1;
+ const ranges=HEARD.share(s.phrases,sizes(s,typing),sharing(ch,s.phrases,!!s.live,!!s.ahead,s.stopped===until(s)));let k=-1;
  for(const [n,item] of s.items.entries()){
   if(!n||!item.over)k++;
   const c=lineOn(s.ch,item.id);
@@ -1020,12 +1050,14 @@ function placeLines(ch,typing){
  }
  stale(ch);
 }
-function startStretch(ch,got,playing){
+function startStretch(ch,got,at){
  const old=stretches[ch],last=old?.items[old.items.length-1],c=last&&lineOn(ch,last.id);
  if(got.cut!=null&&c&&last.range&&c.end===last.range[1]&&got.cut>c.start+0.1){c.end=last.range[1]=got.cut;}
- stretches[ch]={ch,phrases:got.list,items:[],at:null,live:playing,
-  before:old?.live&&got.cut==null&&c&&last.range?{id:c.id,range:last.range.slice(),now:last.range[1]}:null};
+ stretches[ch]={ch,phrases:got.list,items:[],at:null,live:at.playing&&!got.ahead,
+  ahead:!!got.ahead,stopped:stoppedIn(got.list,at),before:old?.live&&got.cut==null&&c&&last.range?{id:c.id,range:last.range.slice(),now:last.range[1]}:null};
 }
+// The end of the last phrase when the sound was stopped in the middle of it.
+const stoppedIn=(list,{t,playing})=>{const end=until({phrases:list});return !playing&&t-end<1.5/ENVD.rate?end:null;};
 // The lines a new one can move, as they were: undo and an emptied draft put them back.
 function nearTimes(ch){const s=stretches[ch];
  return (s?[...s.items.map(i=>i.id),s.before?.id]:[]).map(id=>lineOn(ch,id)).filter(Boolean).map(c=>[c.id,c.start,c.end,c.ovl]);}
@@ -1042,17 +1074,19 @@ function renderChannels(ch){const box=$('edcomposeCh'),on=heardOn(),many=on.leng
  if((box.dataset.key||'')===key)return;
  box.dataset.key=key;box.hidden=!many;
  box.innerHTML=many?on.map(x=>'<button type="button" data-ch="'+esc(x)+'" aria-pressed="'+(x===ch)+'" title="'+esc(chName(x))+'">'+esc(x)+'</button>').join(''):'';}
+const brief=(c,max=40)=>{const said=(c.text||'').trim();return fmtLT(c.start)+' '+(said.length>max?said.slice(0,max)+'…':said);};
 function renderComposer(){
  const hint=steps.stopped?'ui.typeNext':'workbench.typePlaceholder';
  if(compose.dataset.i18nPlaceholder!==hint){compose.dataset.i18nPlaceholder=hint;compose.placeholder=ui(hint);}
  const c=composeCue(),ch=c?composeEntry.ch:lineChannel(),got=c?null:listened(ch);renderChannels(ch);
  // With nothing typed yet, show the time the next line would get.
- const next=got&&(got.again?HEARD.share(got.again.phrases,sizes(got.again,null,true),sharing(ch,got.again.phrases,got.again.live)).pop():HEARD.share(got.list,[0])[0]);
+ const next=got&&(got.again?HEARD.share(got.again.phrases,sizes(got.again,null,true),sharing(ch,got.again.phrases,got.again.live,got.again.ahead)).pop():HEARD.share(got.list,[0],{ahead:got.ahead})[0]);
  const start=c?c.start:next?next[0]:Math.max(0,au.currentTime||0),end=c?composeEnd(c):next?next[1]:null;
  const target=composerTarget();
  const said=(target?.text||'').trim(),back=$('edcReadback');back.disabled=!said;
- back.title=said?tr('readbackOf',{line:fmtLT(target.start)+' '+(said.length>40?said.slice(0,40)+'…':said)}):ui('ui.readbackHint');
- for(const [id,on] of [['edcOverlap',!!target?.ovl],['edcUnclear',!!target&&HEARD.mark(target)==='unclear']]){const b=$(id);b.disabled=!target;b.classList.toggle('on',!!on);b.setAttribute?.('aria-pressed',String(on));}
+ back.title=said?tr('readbackOf',{line:brief(target)}):ui('ui.readbackHint');
+ for(const [id,on] of [['edcOverlap',!!target?.ovl],['edcUnclear',!!target&&HEARD.mark(target)==='unclear']]){const b=$(id);b.disabled=!target;b.classList.toggle('on',!!on);b.setAttribute?.('aria-pressed',String(on));
+  const hint=ui(id==='edcOverlap'?'ui.overlapNow':'ui.unclearHint');b.title=target&&!c&&said?tr('markLine',{hint,line:brief(target)}):hint;}
  const box=$('edcomposer');box.dataset.channel=ch;box.dataset.start=String(start);box.dataset.end=end==null?'':String(end);
  $('edcomposeTime').textContent=(heardOn().length>1?'':ch+' · ')+fmtLT(start)+(end==null?'':' → '+fmtLT(end));
  const speaker=$('edcSpeaker');speaker.disabled=!target;speaker.textContent=c?.spk||ui('ui.speaker');speaker.classList.toggle('on',!!c?.spk);
@@ -1072,7 +1106,9 @@ function finishCompose(refresh=true){const c=composeCue();if(!composeEntry)retur
  if(c){const {ch,at}=composeEntry,s=stretches[ch];c.end=composeEnd(c);finishSteps(c,ch,composeEntry.loose);composeEntry=null;
   // Now that its text is known, the lines typed for this stretch take their parts of it.
   if(s?.items.some(i=>i.id===c.id)){placeLines(ch);sortCues(ch);if(!refresh)for(const i of s.items){const b=renderedRows.get(i.id)?.row.querySelector('.etime');if(b)b.textContent='▶ '+fmtLT(lineOn(ch,i.id).start);}}
-  if(s)s.at=au.currentTime||0;
+  if(s){s.at=au.currentTime||0;
+   // Of the speech ahead, only what this line took is done with.
+   if(s.ahead){s.ahead=false;s.phrases=s.phrases.filter((p,k)=>!k||p[0]<c.end);}}
   lastComposed={ch,id:c.id,at,range:[c.start,c.end],after:lastComposed&&{ch:lastComposed.ch,id:lastComposed.id}};picked=null;}composeEntry=null;compose.value='';composeBlurred=false;
  save();if(refresh)render();else{
   const text=c&&list.querySelector('.er[data-id="'+c.id+'"] .tx');if(text&&text.value!==c.text){invalidateRow(c.id);text.value=c.text;autosize(text);}
@@ -1083,7 +1119,7 @@ function openLine(ch,text,at,more={}){
  rememberEdit({ch,added:uid,times:nearTimes(ch)});
  const c={id:uid++,start:t,end:Math.min(dur,t+2),spk:'',text,orig:'',origNo:null,st:0,ovl:false,...more};
  linesOn(ch).push(c);
- if(got){if(!got.again)startStretch(ch,got,at.playing);stretches[ch].items.push({id:c.id,over:false});placeLines(ch,c.id);}else delete stretches[ch];
+ if(got){if(!got.again)startStretch(ch,got,at);stretches[ch].items.push({id:c.id,over:false});placeLines(ch,c.id);}else delete stretches[ch];
  sortCues(ch);composeEntry={ch,id:c.id,last:au.currentTime||0,free:!got,loose:!got,resumed:false,at};active=c.id;composerSelected=true;
  if(!ownPiece()&&!repeat)playUntil=null; // a line being played goes on, one part of the sound still ends
 }
@@ -1102,7 +1138,7 @@ function moveLine(c,ch){
  const last=lastComposed?.id===c.id?lastComposed:null,got=last&&last.range[0]===c.start&&last.range[1]===c.end?listened(ch,last.at):null;
  rememberEdit({ch:from,data:snapshotCues(linesOn(from)),related:[[ch,snapshotCues(linesOn(ch))]]});
  state[from]=linesOn(from).filter(x=>x!==c);linesOn(ch).push(c);
- if(got&&!got.again)[c.start,c.end]=HEARD.share(got.list,[HEARD.spoken(c.text)],sharing(ch,got.list,last.at.playing))[0];
+ if(got&&!got.again)[c.start,c.end]=HEARD.share(got.list,[HEARD.spoken(c.text)],sharing(ch,got.list,last.at.playing,got.ahead,stoppedIn(got.list,last.at)!=null))[0];
  if(last)Object.assign(last,{ch,range:[c.start,c.end]});
  stale(from);sortCues(ch);save();render();select(c.id,true);
 }
@@ -1138,16 +1174,17 @@ function elsewhere(c){const w=composeEntry?.id===c.id?lastComposed:lastComposed?
  if(!w||w.ch===chOf(c.id))return null;
  const o=lineOn(w.ch,w.id);return o&&o.start<c.end+6&&o.end>c.start-6?{ch:w.ch,line:o}:null;}
 function toggleOverlap(c=composerTarget()){if(!c||composeIME)return;
+ const were=new Set(listed().filter(x=>x.ovl).map(x=>x.id)),said=()=>sayMarked('editor.overlap',on,listed().filter(x=>!!x.ovl!==were.has(x.id)));
  const ch=chOf(c.id),arr=linesOn(ch),on=!c.ovl,s=stretches[ch],k=s?s.items.findIndex(i=>i.id===c.id):-1,other=k>0&&s.items[k].over?null:elsewhere(c);
  // Two channels: both lines are marked, and each keeps the time of what was said on its own.
  if(other){const there=linesOn(other.ch);rememberEdit({ch,data:snapshotCues(arr),related:[[other.ch,snapshotCues(there)]]});
   c.ovl=on;if(on||!there.some(x=>x.ovl&&meet(x,other.line)))other.line.ovl=on;
-  save();render();return;}
+  save();render();said();return;}
  snap(ch);
  if(k>0){s.items[k].over=on;placeLines(ch);
   for(const [n,item] of s.items.entries())lineOn(s.ch,item.id).ovl=!!(n&&item.over||s.items[n+1]?.over);sortCues(ch);
  }else{c.ovl=on;for(const o of arr)if(meet(o,c)&&(on||!arr.some(x=>x!==c&&x.ovl&&meet(x,o))))o.ovl=on;}
- save();render();}
+ save();render();said();}
 for(const [id,run] of [['edcReadback',composeReadback],['edcOverlap',()=>toggleOverlap()],['edcUnclear',()=>{const c=composerTarget();if(c)toggleUnclear(c);}]]){
  $(id).addEventListener('mousedown',e=>e.preventDefault());$(id).onclick=()=>{if(!composeIME){run();compose.focus({preventScroll:true});}};}
 $('edcomposeCh').addEventListener('mousedown',e=>e.preventDefault());
@@ -1510,7 +1547,7 @@ function stopAtCueEnd(){clearTimeout(endTimer);if(playUntil==null)return;
  if(from!=null){if(!ownPiece())playUntil=Math.min(find(boundedCueId).end,lastTime());replayed=true;nudgeTo(from);return true;}
  au.pause();lastPiece={id:boundedCueId,from:partFrom,to:playUntil};freePlay();}
 for(const event of ['play','ratechange'])au.addEventListener(event,stopAtCueEnd);
-au.addEventListener('timeupdate',e=>{const t=au.currentTime;if(e?.reason!=='jump')playedTo=t||0;
+au.addEventListener('timeupdate',e=>{const t=au.currentTime;if(e?.reason!=='jump')playedTo=reach=t||0;
  const entry=composeEntry;
  // The virtual player emits timeupdate before seeked for an in-chunk seek.
  // Defer only normal playback progress so seeked can commit the pre-seek end.
@@ -1531,7 +1568,7 @@ function leavePiece(e){const t=au.currentTime||0;if(ownSeek(e)||playUntil==null|
  const stepped=nudgeAt!=null&&Math.abs(t-nudgeAt)<0.25;if(t>=playUntil||!stepped&&t<(pieceFrom()??0)-0.3)freePlay();else if(stepped&&ownPiece())partFrom=Math.min(partFrom,t);}
 let playedTo=0; // the last time reached by playing
 function finishComposeOnSeek(e){if(ownSeek(e))return;
- const t=au.currentTime||0;
+ const t=au.currentTime||0;wentTo(t);
  if(nudgeAt!=null&&Math.abs(t-nudgeAt)<0.25){
   if(composeEntry)composeEntry.resumed=true;
   // Stepping back within the same speech is hearing it again; further back is listening to something else.
@@ -1570,7 +1607,8 @@ const dl=(name,text,type)=>dlBlob(name,new Blob(['﻿'+text],{type}));
 function subtitle(c){const text=(c.text||'').replace(/^\s*\n|\n\s*(?=\n|$)/g,'');return (c.spk?ui('report.said',{speaker:c.spk,text}):text)+report.marks(c);}
 function srtText(){return ReviewState.clipCues(linesOn(sel.value),ctx.dur||Infinity).map((c,i)=>(i+1)+'\n'+srtT(c.start)+' --> '+srtT(c.end)+'\n'+subtitle(c)+'\n').join('\n');}
 // Named as the WAV of the same channel and window: a player and the import find one by the other.
-const srtName=()=>{const at=s=>fmtDate(s,OFS()).slice(0,19).replace(/[-: ]/g,'');return ctx.NAME+'_'+sel.value+'_'+at(0)+'-'+at(ctx.dur||0)+'.srt';};
+// Named as the sound file of the same range (clipName in export_wav.js).
+const srtName=()=>{const at=s=>fmtDate(s,OFS()).slice(0,23).replace(/\.000$/,'').replace(/[-: .]/g,'');return ctx.NAME+'_'+sel.value+'_'+at(0)+'-'+at(ctx.dur||0)+'.srt';};
 // Snapshot only primitive cue fields and the QA decision at the click. A
 // later wave decode, edit, language switch or clock correction must never
 // leak into an export that is still formatting the instrument columns.
@@ -1897,11 +1935,13 @@ function alignment(){if(!pendingSrt)throw editorError('srtSelectFirst');
 function previewSrt(){ownText(srtError,'');manualRow.hidden=srtOrigin.value!=='manual';manualRow.style.display=manualRow.hidden?'none':'block';srtLocalStart.disabled=manualRow.hidden;
  try{const a=alignment(),r=a.receipt,existing=state[srtChannel.value]||[],overlaps=countSrtOverlaps(pendingSrt.got,existing,a.shift),
    outside=pendingSrt.got.filter(c=>c.s+a.shift<0||c.e+a.shift>(ctx.dur||Infinity)).length,zero=pendingSrt.got.filter(c=>c.e===c.s).length;
+  // As the subtitles of this tool end: 〔聽不清楚〕, [Unclear].
+  const note=pendingSrt.got.map(c=>/(?:〔[^〔〕]+〕|\[[^\[\]]+\])\s*$/.exec(c.text)?.[0].trim()).find(Boolean),channel=srtChannel.value,had=existing.length;
   const subtitleFile=pendingSrt.file,subtitleCount=pendingSrt.got.length,targetChannel=srtChannel.value;
   ownText(srtPreview,()=>tr('srtPreviewFile',{file:subtitleFile,count:subtitleCount,channel:targetChannel})+
    (r?tr('srtPreviewReceipt',{file:r.audio_file,hash:r.audio_sha256}):tr('srtManualWarning'))+
    tr('srtPreviewRange',{zero:fmtDate(a.shift,OFS()),start:fmtDate(a.start,OFS()),end:fmtDate(a.end,OFS())})+
-   (existing.length?tr('srtExisting',{count:existing.length,overlaps}):'')+(outside?tr('srtOutside',{count:outside}):'')+(zero?tr('srtPreviewZero',{count:zero}):'')+tr('srtVerify'));
+   (had?tr('srtExisting',{channel,count:had,overlaps}):'')+(outside?tr('srtOutside',{count:outside}):'')+(zero?tr('srtPreviewZero',{count:zero}):'')+(note?tr('srtMarks',{mark:note}):'')+tr('srtVerify'));
   srtApply.disabled=false;
  }catch(e){ownText(srtPreview,'');ownText(srtError,()=>errorText(e));srtApply.disabled=true;}}
 function refreshSrtOrigins(preferred=null){
@@ -2041,7 +2081,7 @@ function refreshLanguage(){
  VDRI18n.apply(list);VDRI18n.apply($('spkbar'));
  const byId=new Map(listed().map(c=>[c.id,c]));
  for(const row of list.children){const c=byId.get(+row.dataset?.id);if(!c)continue;
-  const play=row.querySelector('.etime');if(play)play.title=ui('action.playCue');
+  const play=row.querySelector('.etime');if(play)play.title=playHint(c);
   const on=row.querySelector('.ech'),ch=on&&chOf(c.id);if(on){on.title=chName(ch);on.setAttribute('aria-label',tr('lineChannel',{channel:ch}));}
   const suggestion=row.querySelector('.esug'),g=sugOf(c);
   if(suggestion&&g){suggestion.textContent=tr('suggestion',{speaker:g.spk,score:(+g.score).toFixed(2)});

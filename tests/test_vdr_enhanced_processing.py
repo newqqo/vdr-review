@@ -33,7 +33,7 @@ const clearArchive=()=>{},au={pause(){pauses++}},text=()=>{},decodeChannel=()=>{
 const uiError=key=>new Error(key),NAME='SYNTHETIC',BUILD_INFO='synthetic-test',tz=()=>0,ofs=()=>0,ofsBasis=()=>'';
 const S={identity:'a'.repeat(64),cls:{audio:{A1:[]}},cover:[sourceStart,sourceStart+duration*1000]};
 let history=[];const exportHistory=()=>history,setExportHistory=list=>{history=list;};
-const saveExtra=()=>{},fmtDT=t=>new Date(t).toISOString();
+const saveExtra=()=>{},fmtDT=t=>new Date(t).toISOString().slice(0,23).replace('T',' ').replace('.000','');
 const manifest=()=>({recording_id:S.identity});
 const VDRStream={createStore(){return {
  channels:{A1:{rate,sources:[],decoder:[],qa:{gaps:[],overlaps:[],bad:[],indexedOnly:false,pending_records:0}}},
@@ -160,7 +160,9 @@ def test_exported_file_names_follow_the_interface_language():
     """#254: only the names; what is in the files is the same in every language."""
     chinese, english = run_export(1), run_export(1, locale="en")
     base = chinese["alignment"]["audio_file"].removesuffix(".wav")
-    assert base.endswith("_加強音_僅供核聽") and chinese["names"] == [base + ".wav", base + "_轉錄時間對照.json", base + "_來源清單.json"]
+    # Two cuts of one line that begin in the same second have different names: subtitles are matched to the sound by them.
+    assert base == "SYNTHETIC_A1_20260101235930125-20260101235931125_加強音_僅供核聽"
+    assert chinese["names"] == [base + ".wav", base + "_轉錄時間對照.json", base + "_來源清單.json"]
     base = english["alignment"]["audio_file"].removesuffix(".wav")
     assert base.endswith("_enhanced_for_listening_only") and english["names"] == [base + ".wav", base + "_time_alignment.json", base + "_source_manifest.json"]
     assert all(name.isascii() for name in english["names"])

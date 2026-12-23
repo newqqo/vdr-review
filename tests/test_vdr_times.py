@@ -40,6 +40,10 @@ def test_a_time_without_its_date_goes_to_the_only_day_it_fits():
     assert r["west"] == "2030-01-02 12:00:00"
 
 
+def test_four_or_six_digits_are_a_time_of_day():
+    assert case("digits") == ["11:59", "11:59:30", "11:59", "00:10", "123", "12345", "2030-01-01 1159", "+90", ""]
+
+
 def test_an_empty_time_zone_is_not_utc():
     assert case("zone") == [8, -3.5, 0, None, None, None, None, None]
 

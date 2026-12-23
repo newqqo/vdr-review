@@ -101,7 +101,7 @@ By default there is no basemap: the map draws latitude and longitude lines and m
 
 - The playback bar has play/pause, −10, −3, +3, +10, the channel, the speed (0.5×–8×) and the jump field. The speed is kept when you change channel or segment. 4× and 8× are for running quickly through the track, radar screens and curves; use 2× or slower to transcribe.
 - The menu to the right of the speed is the playback mode: "Continuous" plays on; "Skip silence" jumps over two seconds or more without sound; "Stop after each" stops when a stretch of speech ends, see "[Typing stretch by stretch](#typing-stretch-by-stretch)".
-- In the jump field, enter "2026-01-01 00:10:00", or the time alone. "+1:20" means 1 minute 20 seconds from the start of the range. After the jump the cursor is in the typing box, so Space plays.
+- In the jump field, enter "2026-01-01 00:10:00", or the time alone ("0010" and "001000" work too). "+1:20" means 1 minute 20 seconds from the start of the range. After the jump the cursor is in the typing box, so Space plays.
 - When the progress bar has focus, the arrow keys move 1 second, PageUp/PageDown move 1 minute, and Home/End go to the start and end. Dragging with the mouse gives steps as fine as 0.1 second.
 - The timeline below the progress bar: the top row shows the lines of the channels being heard (solid = ordinary lines, hollow = not listened to yet, half-filled = unclear), and hatching marks missing audio on the channel in the channel list. In the bottom row, vertical bars are digital input changes, purple triangles are telegraph and steering-mode changes, and red diamonds are alerts and other events. Hover to see which event a mark is. "Legend" at the right end explains the marks.
 - Click an event mark to go to that event; click anywhere else to go to that time. You can also click through the "Events" list.
@@ -134,8 +134,9 @@ Below the playback bar are the position, heading, speed, rudder angle, telegraph
 
 - Press "Play" and the cursor is in the typing box. Type what you hear. Enter finishes a line; Shift+Enter adds a line break. Enter while choosing characters in an input method does not finish the line.
 - While the box is empty, the space bar plays or pauses. It does so after a mouse click on a button as well; on a button reached with Tab it presses that button.
-- A line takes its start and end from the speech you have just heard and not typed yet, not from when you began typing; waiting a few seconds to be sure that nobody says more is fine. The box first shows the time of the last words heard; when the line is finished, it gets the piece of sound that is about as long as its text. An answer in a low voice, too faint for the activity bands, is looked for as well. If no sound is found, the line starts at the current position.
+- A line takes its start and end from the speech you have just heard and not typed yet, not from when you began typing; waiting a few seconds to be sure that nobody says more is fine. The box first shows the time of the last words heard; when the line is finished, it gets the piece of sound that is about as long as its text. An answer in a low voice, too faint for the activity bands, is looked for as well. If no sound is found, the line starts at the current position. The beeps of an alarm do not count as speech; a line gets their time only when nothing else was heard.
 - Times are best when you stop after a short stretch and type it; the playback mode "Stop after each" does that for you. You can also hear several lines and then type them in order: the tool divides the time by the length of each text and the pauses, and leaves out sound you did not type. With only a question typed, the range may at first include the answer; the two are parted once the answer is typed. If the division is wrong, drag the start and end on the waveform.
+- You can also go back to hear something again and start typing before it is said: the line gets the time of the speech you had heard that comes next after the point you went back to. If that speech has a line already, the new line gets the same time.
 - To listen again while typing, press −3 or +3 in the playback bar, or Alt+←/→. The line you are typing stays open; dragging the progress bar, jumping or clicking another line finishes it first. If you delete everything halfway, no empty line is left.
 - When something is hard to make out, press "Repeat" beside the time: the sound just heard plays over and over while you type. Press it again to stop repeating and play on. While an activity part or a line is playing, that part or line is what repeats; after you press again it plays to its end and stops.
 - While repeating, −3 makes the piece begin earlier; another channel repeats the same time on that channel; a jump elsewhere stops repeating.
@@ -159,7 +160,7 @@ With the playback mode on "Stop after each", your hands stay on the typing box:
 
 ### Readback, overlap and unclear
 
-Three buttons sit at the top right of the typing box; the cursor stays in the box when you press them. They act on the line being typed, or on the line just finished while the box is empty.
+Three buttons sit at the top right of the typing box; the cursor stays in the box when you press them. They act on the line being typed, or on the line just finished while the box is empty; the tooltip of the button then says which line that is. After you press one, the lines that were marked are named beside the title "Transcript".
 
 - "Readback": enters the same words as another line, open for changes, and notes which line it repeats.
 - "Overlap": this line was spoken at the same time as the one typed just before. Both get the mark "Overlap". Two lines on one channel get the same time; if the one before is on another channel, each keeps its own time. Press again to undo.
@@ -202,7 +203,7 @@ Lines you type yourself need no confirming. Lines imported from subtitles are ma
 
 1. Press "Export clip / Import SRT", choose the range, tick the channels, and press "Audio (WAV)", or "Whole recording (WAV)" for all of it. For each channel the ZIP holds a WAV, a time-alignment JSON and a source manifest.
 2. Transcribe that WAV with any tool that supports SRT.
-3. Press "Import SRT", choose the SRT file, check the channel and "Time alignment", and press "Confirm alignment and import". "Time alignment" lists the WAV files exported in this case, and the one with the same name is already chosen; if yours is missing, choose the time-alignment JSON of that channel, or "Enter audio start manually". Lines already on the channel are kept. Imported lines are marked "Not listened yet" and must be checked by listening.
+3. Press "Import SRT", choose the SRT file, check the channel and "Time alignment", and press "Confirm alignment and import". "Time alignment" lists the WAV files exported in this case, and the one with the same name is already chosen; if yours is missing, choose the time-alignment JSON of that channel, or "Enter audio start manually". Lines already on the channel are kept. Imported lines are marked "Not listened yet" and must be checked by listening. A subtitle file holds text only: notes such as [Unclear] stay in the text and do not become marks. To keep marks and speakers, open the case file instead.
 
 ### Saving the case
 
@@ -311,7 +312,7 @@ Sound activity on each channel. Click a channel to switch to it; click the wavef
 - Each thruster has a lane with the quantity that changes (pitch, speed or a bare number), starboard above and port below. Azimuth thrusters, the speed of a thruster that also reports a pitch, and values without a quantity keep the + and − of the equipment, which do not mean port or starboard. A thruster that did nothing in the range is not drawn.
 - If there is a transcript, the top row marks when each line was spoken and its words, so you can compare when an order was heard, when the rudder moved and when the ship began to turn.
 - A line breaks where there is no new data; values in between are not guessed. A telegraph line with no update for 2 minutes turns faint. Depths are drawn apart by the echo sounder's reference; some echo sounders send 0 when they lose the bottom.
-- The distance between ships is an estimate from hull models. Under "Vessel sizes and other vessel", A/B/C/D of both ships (the distances from the AIS antenna to bow, stern, port and starboard, in meters) come from AIS; if they are missing or wrong, correct them and press "Recalculate". A and C both 0 mean that the place of the antenna is not known: no hull is drawn and no distance worked out. Another vessel without a heading is given her course instead, but not below 0.5 knots. For another ship lying still the middle position of the whole range is used ("Other vessel moored" is ticked for you and can be changed), otherwise its AIS track is interpolated; the tooltip of "Hull distance" at the top says which. "Closest in the period" under "AIS targets" always follows the track, so the two may differ by a few meters.
+- The distance between ships is an estimate from hull models. Under "Vessel sizes and other vessel", A/B/C/D of both ships (the distances from the AIS antenna to bow, stern, port and starboard, in meters) come from AIS; if they are missing or wrong, correct them and press "Recalculate". A and C both 0 mean that the place of the antenna is not known: no hull is drawn and no distance worked out. Another vessel without a heading is given her course instead, but not below 0.5 knots. For another ship lying still the middle position of the whole range is used ("Other vessel moored" is ticked for you and can be changed), otherwise its AIS track is interpolated; the tooltip of "Hull distance" at the top says which. "Closest in the period" under "AIS targets" always follows the track, so the two may differ by a few meters, and the closest moment by a few seconds. Where the distance stays at 0, the first such moment is listed.
 - "Values CSV" saves the plotted values, with position, COG and wind, as a table; see "[Values CSV](#values-csv)".
 - Event notes are edited here; for the format see [Time correction](#time-correction).
 
@@ -376,7 +377,7 @@ The VDR clock may be wrong. Press "Not corrected" in the playback bar to open "R
 
 ### Handover check
 
-"Handover check" lists, for each channel, the lines to confirm and the unclear lines, gaps, files not yet read and checked, and read errors, and the line numbers of notes that cannot be placed in time. For a paper copy, press "Download printable transcript", open the HTML offline, press Ctrl+P and choose A4 landscape.
+"Handover check" lists, for each channel, the lines to confirm and the unclear lines, gaps (less than 0.1 seconds at either end of the recording is not counted), files not yet read and checked, and read errors, and the line numbers of notes that cannot be placed in time. For a paper copy, press "Download printable transcript", open the HTML offline, press Ctrl+P and choose A4 landscape.
 
 ### What each export covers
 
@@ -456,7 +457,7 @@ For anyone who processes the exports with a program or an AI agent. The tool has
 | `all_events.csv` | Events of every type, without the screen filter |
 | `review_sheet.html` | The printable transcript |
 | `handover_notes.txt` | Notes for the recipient: the range, the correction and its basis, and the time at second 0 of the subtitles and the WAV |
-| `<case>_<channel>_<start>-<end>.wav` | Audio of the selected channel; start and end are the displayed time, with the correction |
+| `<case>_<channel>_<start>-<end>.wav` | Audio of the selected channel; start and end are the displayed time, with the correction, and with three more digits (milliseconds) when not a whole second |
 | `…_time_alignment.json` | How the WAV relates to UTC (time alignment) |
 | `…_source_manifest.json` | Source files, decoding, gaps and hashes (source manifest) |
 | `SHA256SUMS.txt` | SHA-256 of the other nine files |

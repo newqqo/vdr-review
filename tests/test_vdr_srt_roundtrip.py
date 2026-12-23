@@ -104,6 +104,20 @@ def test_srt_hash_failure_keeps_existing_case_and_cache_without_opening_import_p
     assert len(result["alerts"]) == 1 and "synthetic hash failure" in result["alerts"][0]
 
 
+def test_the_preview_counts_the_whole_case_and_says_that_notes_stay_text():
+    result = ui(r"""
+(async()=>{
+ const preview=()=>field('srtImportPreview').textContent;
+ await openSrt('1\n00:00:01,000 --> 00:00:02,000\nplain [port] words');const plain=preview();
+ editor.state().A1.push({...cue});editor.changed();
+ await openSrt('1\n00:00:01,000 --> 00:00:02,000\nfirst\n\n2\n00:00:03,000 --> 00:00:04,000\nsecond 〔聽不清楚〕');const marked=preview();
+ console.log(JSON.stringify({plain,marked}));
+})();
+""")
+    assert "全案" not in result["plain"] and "註記" not in result["plain"]
+    assert "全案 A1 已有 1 句" in result["marked"] and "〔聽不清楚〕等註記會留在文字裡" in result["marked"]
+
+
 def test_cancelling_during_srt_hashing_cannot_reopen_preview_or_import_anything():
     result = ui(r"""
 (async()=>{

@@ -122,7 +122,9 @@ function summarize(project, options) {
   const places = numbered(project.state);
   for (const ch of channels) {
     const qa = project.coverage?.[ch] || {}, gaps = qa.gaps_s || [];
-    const info = { ch, total: 0, pending: 0, unclear: 0, gaps: qa.gaps_s?.length, decode: qa.pending_records, errors: qa.rejected_files };
+    // Less than 0.1 s missing at either end is the rounding of the chosen period, as in the check of the recording.
+    const missing = gaps.filter(([a, b]) => b - a >= 0.1 || a > 0 && b < duration);
+    const info = { ch, total: 0, pending: 0, unclear: 0, gaps: qa.gaps_s && missing.length, decode: qa.pending_records, errors: qa.rejected_files };
     for (const c of project.state[ch] || []) {
       if (c.end <= 0 || c.start >= duration) { excluded++; continue; }
       const open = H.open(c);

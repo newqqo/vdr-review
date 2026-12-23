@@ -175,7 +175,7 @@ def test_worker_accepts_locale_without_changing_decode_messages_or_breaking_on_b
     result = run_core("""
 const fs=require('node:fs'),vm=require('node:vm'),sent=[],context={};
 context.self=context;context.postMessage=value=>sent.push(value);
-context.G726={decode:()=>new Int16Array(2)};context.DSP={envelope:()=>new Uint8Array(1)};
+context.G726={decode:()=>new Int16Array(2)};context.DSP={envelope:()=>new Uint8Array(1),tones:()=>new Uint8Array(1)};
 vm.createContext(context);
 for(const file of ['i18n','i18n_core','worker'])vm.runInContext(fs.readFileSync(SRC+'/'+file+'.js','utf8'),context);
 const call=locale=>context.onmessage({data:{ch:'C1',rate:8000,codeSize:3,total:2,parts:[],locale}});
