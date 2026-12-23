@@ -49,5 +49,34 @@ def test_an_alarm_not_received_any_more_counts_until_it_was_last_received():
     assert r["quiet"] == [[60, 1500], [1500, None], [120, None]] and r["counts"] == []
 
 
+def test_an_alarm_heard_again_after_a_long_silence_is_another_one():
+    r = case("again")
+    assert by_id(r["sent"]) == {"A1": (2, 60, 7200, 10, 0, 5, False, False)}
+    assert r["spans"] == [[60, 65], [7200, 7205]] and r["counts"] == []
+    # Nothing at all was recorded in between: that says nothing about the alarm.
+    assert by_id(r["hole"]) == {"A1": (1, 60, 60, 7145, 0, 7145, False, False)}
+
+
+def test_what_stood_before_the_period_is_known_and_a_new_alarm_is_not_taken_for_an_old_one():
+    r = case("before")
+    # B2 began in the recording; A1 and the telegraph stood when it began. C3 had cleared, D4 was not received for 40 minutes, E5 was never active.
+    assert r["standing"] == [["A1", False, 0], ["etl", False, 0], ["B2", True, 600]] and r["first"] == 0
+    assert dict(r["rows"])["A1"] is True and dict(r["rows"])["F6"] is False
+
+
+def test_another_text_under_the_same_number_is_another_alarm():
+    r = case("texts")
+    assert r["rows"] == [["MADE UP PUMP 1.5 BAR", 1, 8, 1], ["MADE UP FIRE", 1, 11, 2]]
+    assert r["listed"] == [[1, "MADE UP PUMP 1.5 BAR", "A"], [9, "MADE UP FIRE", "A"], [20, "MADE UP FIRE", "V"]] and r["counts"] == []
+
+
+def test_alarms_that_share_a_number_and_are_sent_in_turn_are_kept_apart():
+    # Not a change with every sentence. Cleared without a text means all of them, with a text only that one.
+    both, one = case("turns")
+    first = [[2, "MADE UP FIRE", "AV"], [4, "MADE UP PUMP 2", "AV"], [22, "MADE UP FIRE", "AA"]]
+    assert both["listed"] == first + [[50, "MADE UP FIRE", "VV"], [50, "MADE UP PUMP 38", "VV"]] and one["listed"] == first + [[50, "MADE UP FIRE", "VV"]]
+    assert [row[1:] for row in both["rows"]] == [[1, 48, 1], [1, 46, 0]] and [row[1:] for row in one["rows"]] == [[1, 48, 1], [1, 56, 0]]
+
+
 def test_a_pump_alarm_has_nothing_to_acknowledge():
     assert by_id(case("pump")) == {"P1": (1, 10, 10, 6, None, None, False, False)}

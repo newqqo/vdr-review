@@ -31,7 +31,7 @@
    * @typedef {{ t: number, raw: number, value: number | null }} Sample UTC ms, raw reading, and the value where the scale applies
    * @typedef {{ key: string, id: number, name: string, category: string, unit: string, rawUnit: string, scaled: boolean,
    *   kind: 'rudder' | 'order' | 'rpm' | null, samples: Sample[] }} Analog
-   * @typedef {{ time: number, state: number, until: number, quiet: boolean }} State from `time`, last confirmed at `until`; quiet = not a change
+   * @typedef {{ time: number, state: number, until: number, quiet: boolean, late?: boolean }} State from `time`, last confirmed at `until`; quiet = not a change; late = changed at some time in a silence before `time`
    * @typedef {{ number: number, name: string, port: string, id: string, type: 'DI' | 'AI', unit: string, on: string, off: string, curve: Scale | null }} Sensor
    */
 
@@ -140,6 +140,9 @@
     };
   }
 
+  /** Does a contact change all the time? @param {number} changes @param {number} span the time they took, in ms */
+  const often = (changes, span) => changes >= BUSY && changes * BUSY_EVERY >= span;
+
   /**
    * Once all reports are in: how long the state of each contact holds, and which contacts change all the time.
    * @param {ReturnType<typeof stateLog>} log @param {(id: number) => any} input the entry of a contact @returns {Map<number, State[]>}
@@ -148,8 +151,9 @@
     for (const id of log.timeline().keys()) input(id).pause = log.hold(id);
     const timeline = log.timeline();
     for (const [id, list] of timeline) {
-      const changes = list.filter(x => !x.quiet).length;
-      input(id).busy = changes >= BUSY && changes * BUSY_EVERY >= list[list.length - 1].until - list[0].time;
+      // A state first seen after reports had stopped may have come at any time since the last one.
+      list.forEach((x, i) => { if (i && !x.quiet && x.time - list[i - 1].until > input(id).pause) x.late = true; });
+      input(id).busy = often(list.filter(x => !x.quiet).length, list[list.length - 1].until - list[0].time);
     }
     return timeline;
   }
@@ -255,7 +259,7 @@
    */
   async function transducers(records, sensors, valid, pause) {
     const by = new Map(), log = stateLog();
-    const digital = sensors.filter(s => s.type === 'DI').map(s => ({ id: s.number, name: s.name, category: '', on: s.on, off: s.off, input: s.id }));
+    const digital = sensors.filter(s => s.type === 'DI').map(s => ({ id: s.number, name: s.name, category: '', on: s.on, off: s.off, input: s.id, busy: false, pause: PAUSE }));
     const analog = sensors.filter(s => s.type === 'AI').map(s => /** @type {Analog} */ ({ key: 'a' + s.number, id: s.number, name: s.name, category: '', unit: s.unit,
       rawUnit: '', scaled: !!s.curve, kind: kindOf(s.name, s.unit), samples: [] }));
     for (const s of sensors) {
@@ -277,7 +281,7 @@
         } else if (f[i] === 'S' && /^[01]$/.test(f[i + 1])) log.note(s.number, +f[i + 1], r.t);
       }
     }
-    const timeline = log.timeline();
+    const timeline = settle(log, id => digital.find(d => d.id === id));
     if (!timeline.size && !analog.some(a => a.samples.length)) return null;
     return { timeline, digital, analog, ports: used };
   }
@@ -296,7 +300,7 @@
     if (values.rpm.every(x => x.source === 'X')) values.rpm = values.rpm.concat(own('rpm', (x, port) => ({ t: x.t, port, talker: '', source: 'I', n: 0, rpm: x.value, pitch: null }))).sort((a, b) => a.t - b.t);
   }
 
-  const api = { PAUSE, NAMED_FROM, kindOf, fromVolts, fromCounts, configAt, voltages, transducers, points, switches, fill };
+  const api = { PAUSE, NAMED_FROM, often, kindOf, fromVolts, fromCounts, configAt, voltages, transducers, points, switches, fill };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.VDRInputs = api;
 })(typeof self !== 'undefined' ? self : this);

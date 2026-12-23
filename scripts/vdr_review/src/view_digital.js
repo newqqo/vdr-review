@@ -41,7 +41,7 @@ function create(deps) {
       return configs.get(config);
     }
     for (const [id, seq] of timeline) seq.forEach((r, k) => { if (!r.quiet) allRows.push({
-      id, time: r.time, from: k ? seq[k - 1].state : null, to: r.state, uncertain: !!r.uncertain
+      id, time: r.time, from: k ? seq[k - 1].state : null, to: r.state, uncertain: !!r.uncertain, late: !!r.late
     }); });
     allRows.sort((a, b) => a.time - b.time || a.id - b.id);
     const stateText = (id, state, ms, uncertain) => {
@@ -55,11 +55,13 @@ function create(deps) {
     };
     // Many recordings give an input the same text as category and as name: the panel writes it once.
     const inputLabel = (id, ms) => { const d = namesAt(ms).get(id); return d && d.category === d.name ? d.name : inputText(id, ms); };
-    digitalText = r => [inputText(r.id, r.time), '', stateText(r.id, r.from, r.time) + ' → ', stateText(r.id, r.to, r.time, r.uncertain)];
+    digitalText = r => [inputText(r.id, r.time), '', stateText(r.id, r.from, r.time) + ' → ', stateText(r.id, r.to, r.time, r.uncertain) + (r.late ? ' (' + tr('digital.orEarlier') + ')' : '')];
     const sinceCell = ms => ms >= W0 + ofs() * 1000 && ms < W1 + ofs() * 1000
       ? '<button type="button" class="etime" data-t="' + ms + '">' + esc(fmtClock(ms / 1000).slice(0, 8)) + '</button>' : esc(fmtDT(ms).slice(0, 19));
     let lastIndex = '', lastNames = null, lastLanguage = '', offset = 0, only = /** @type {any} */ (null), counts = new Map();
     const inputs = [...timeline], busy = new Set((sent?.digital || []).filter(d => d.busy).map(d => d.id));
+    // FURUNO records a contact only when it changes: the loaded period is the time to go by.
+    if (!contacts) for (const [id, seq] of timeline) if (!sentAt(id) && VDRInputs.often(seq.length - 1, W1 - W0)) busy.add(id);
     const choose = () => { offset = 0; listed = only == null ? digitalRows : windowRows.filter(r => r.id === only); };
     // A contact that stopped reporting has no known state; a state recorded on change (FURUNO) holds until the next one.
     const pauses = new Map((sent?.digital || []).map(d => [d.id, d.pause]));
@@ -72,7 +74,7 @@ function create(deps) {
       return inputs.map(([id, seq], k) => {
         const r = seq[now[k]], gone = now[k] < -1 && seq[-2 - now[k]];
         return '<tr data-id="' + id + '"><td>' + esc(inputLabel(id, ms)) + '</td><td>' + (r ? '<b>' + esc(stateText(id, r.state, ms, r.uncertain)) + '</b>' : '—') + '</td><td>'
-          + (r ? sinceCell(r.time) + (r.quiet ? ' <span class="note">' + esc(tr('digital.orEarlier')) + '</span>' : '')
+          + (r ? sinceCell(r.time) + (r.quiet || r.late ? ' <span class="note">' + esc(tr('digital.orEarlier')) + '</span>' : '')
             : gone ? '<span class="note">' + esc(tr('digital.stopped', { time: fmtClock(gone.until / 1000).slice(0, 8) })) + '</span>' : '') + '</td><td>'
           + (counts.has(id) ? '<button type="button" class="linkbtn" data-only="' + id + '" aria-pressed="' + (only === id) + '" title="' + esc(tr('digital.only')) + '">' + counts.get(id) + '</button>' : '') + '</td></tr>';
       }).join('');

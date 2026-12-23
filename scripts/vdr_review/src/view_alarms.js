@@ -3,14 +3,14 @@
 // The Events tab by alarm: one row for each alarm with how often it came up, when, for how long, and how long it stood unacknowledged.
 const VDRAlarmsView = (() => {
 'use strict';
-/** @typedef {{ from: number, to: number, open: boolean, before: boolean, ack: number | null, event: any }} Span */
-/** @typedef {{ key: string, spans: Span[], count: number, first: number, last: number, total: number, acks: number | null, waited: number | null, event: any, seen: any[] }} Alarm */
+/** @typedef {{ from: number, to: number, lasts?: number, open: boolean, before: boolean, again: boolean, ack: number | null, event: any }} Span */
+/** @typedef {{ name: string, key: string, spans: Span[], count: number, first: number, last: number, total: number, acks: number | null, waited: number | null, event: any, seen: any[] }} Alarm */
 const COLUMNS = ['name', 'count', 'acks', 'first', 'last', 'total', 'waited'];
 /** Hours, minutes and seconds, always all three: 0:07 could be minutes or hours. @param {number} ms */
 const lasting = ms => { const s = Math.round(ms / 1000); return Math.floor(s / 3600) + ':' + String(Math.floor(s / 60) % 60).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); };
 /**
  * @param {VDRViewContext & { events: any[], eventCells: (e: any, zone?: number) => string[], timeLink: (ms: number, label: string) => string, clockMs: (ms: number) => string,
- *   matches: (text: string) => boolean, marked: (text: string) => string, showEvents: (words: string) => void }} deps
+ *   matches: (text: string) => boolean, marked: (text: string) => string, showEvents: (words: string, events: Set<any>) => void }} deps
  */
 function create(deps) {
   const { $, tr, esc, html, fmtDTAt, S, NAME, tz, tNow, queryMs, reviewStart, reviewEnd, seekReport, events, eventCells, timeLink, clockMs, matches, marked, showEvents } = deps;
@@ -23,7 +23,7 @@ function create(deps) {
   /** Active, but not received for over ALERT_STALE_MS: the ones the ship-state strip counts in brackets. @param {Alarm} a @param {number} t */
   const isStale = (a, t) => (S.conning?.alertQuiet?.get(a.key) || []).some((/** @type {number[]} */ q) => q[0] + VDR.ALERT_STALE_MS <= t && t < q[1]);
   const marks = (/** @type {number} */ t) => new Map(activeAt(t).map(a => [a, isStale(a, t) ? 'on stale' : 'on']));
-  const signature = (/** @type {Map<Alarm, string>} */ on) => [...on].map(([a, mark]) => a.key + ' ' + mark).join('\n');
+  const signature = (/** @type {Map<Alarm, string>} */ on) => [...on].map(([a, mark]) => a.name + ' ' + mark).join('\n');
   /** @param {Alarm} a */
   const cells = (a, zone = tz()) => { const c = eventCells(a.event, zone); return [c[0], a.event.kind === 'pump' ? a.event.alarms.join(tr('conn.sep')) : c[1] === '—' ? '' : c[1]]; };
   /** @returns {{ alarm: Alarm, text: string[] }[]} */
@@ -52,7 +52,7 @@ function create(deps) {
   }
   function render() { html('alarmList', table); }
   /** The alarms of the review window, again after a clock correction. */
-  function refreshWindow() { alarms = VDR.alarmTable(events, S.conning?.alertQuiet, reviewStart(), reviewEnd()); }
+  function refreshWindow() { alarms = VDR.alarmTable(events, S.conning?.alertQuiet, reviewStart(), reviewEnd(), S.conning?.first); }
   /** While playing: mark the alarms that are active now; the table is drawn again only when it lists just those. @param {number} t */
   function tick(t) {
     const on = marks(queryMs(t)), keys = signature(on);
@@ -88,7 +88,7 @@ function create(deps) {
     const time = e.target.closest('[data-t]'), head = e.target.closest('th'), find = e.target.closest('[data-find]');
     if (time) seekReport(+time.dataset.t);
     else if (head) { sort = { key: head.dataset.k, down: head.dataset.k === sort.key ? !sort.down : head.dataset.k !== 'name' && head.dataset.k !== 'first' }; render(); }
-    else if (find) showEvents(wordsOf(alarms[+find.closest('tr').dataset.key]));
+    else if (find) { const a = alarms[+find.closest('tr').dataset.key]; showEvents(wordsOf(a), new Set(a.seen)); }
   };
   $('alarmNow').onchange = () => { nowOnly = $('alarmNow').checked; render(); };
   return { refreshWindow, render, tick, csv, copy, name: () => NAME + tr('alarms.csvSuffix'), any: () => alarms.length > 0,

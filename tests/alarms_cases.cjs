@@ -46,6 +46,34 @@ const cases = {
     const t = await table([alr(0, 'A1', 'V', 'V'), alr(60, 'A1', 'A', 'V'), alr(120, 'A1', 'A', 'V'), alr(0, 'B2', 'V', 'V'), alr(60, 'B2', 'A', 'V'), alr(1500, 'B2', 'A', 'V')], 2000);
     return { rows: brief(t.rows), quiet: [...t.c.alertQuiet.values()].flat().map(([a, b]) => [(a - T) / 1000, b === Infinity ? null : (b - T) / 1000]), counts: counts(t, 2000) };
   },
+  /** Sent only while active, two hours apart: another alarm while the recording went on, the same one across a hole in the recording. */
+  async again() {
+    const other = Array.from({ length: 170 }, (_, i) => at(i * 50, 'ZZMTW,20,C')), twice = [alr(60, 'A1', 'A', 'V'), alr(65, 'A1', 'A', 'V'), alr(7200, 'A1', 'A', 'V'), alr(7205, 'A1', 'V', 'V')];
+    const sent = await table([...other, ...twice].sort((a, b) => a.t - b.t), 8000), hole = await table(twice, 8000);
+    return { sent: brief(sent.rows), spans: sent.rows[0].spans.map(s => [(s.from - T) / 1000, (s.to - T) / 1000]), counts: counts(sent, 8000), hole: brief(hole.rows) };
+  },
+  /** The recording begins an hour before the period: what stood then, and an alarm raised in the first minute of the period. */
+  async before() {
+    const bell = (second, code) => at(second, `ZZETL,,O,${code},20,B,1`), records = [];
+    for (let s = 0; s <= 3600; s += 30) records.push(alr(s, 'A1', 'A', 'V'), alr(s, 'B2', s < 600 ? 'V' : 'A', 'V'), alr(s, 'C3', s < 900 ? 'A' : 'V', 'V'), bell(s, '05'));
+    records.push(alr(1200, 'D4', 'A', 'V'), alr(3580, 'E5', 'V', 'V'));
+    for (let s = 3630; s <= 4200; s += 30) records.push(alr(s, 'A1', 'A', 'V'), alr(s, 'F6', 'A', 'V'));
+    const t = await table(records, 4200, 3600), standing = V.standingAt(t.c.rawEvents, t.c.alertQuiet, T + 3600e3, t.c.first);
+    return { standing: standing.map(({ event, known }) => [event.id || event.kind, known, (event.t - T) / 1000]), first: V.standingAt(t.c.rawEvents, t.c.alertQuiet, T, t.c.first).length,
+      rows: V.alarmTable(t.c.rawEvents, t.c.alertQuiet, T + 3600e3, T + 4200e3, t.c.first).map(a => [a.event.id, a.spans[0].before]) };
+  },
+  /** One number for two alarms: a row each. Only a reading that changes makes no new alarm. */
+  async texts() {
+    const t = await table([alr(1, '1', 'A', 'V', 'MADE UP PUMP 1.5 BAR'), alr(5, '1', 'A', 'V', 'MADE UP PUMP 1.4 BAR'), alr(9, '1', 'A', 'V', 'MADE UP FIRE'), alr(20, '1', 'V', 'V', 'MADE UP FIRE')], 60);
+    return { rows: t.rows.map(a => [a.event.text, a.count, a.total / 1000, a.seen.length]), listed: t.c.rawEvents.map(e => [(e.t - T) / 1000, e.text, e.cond]), counts: counts(t, 60) };
+  },
+  /** One number that stands for several alarms at once, sent in turn: each has its own states. */
+  async turns() {
+    const records = [];
+    for (let s = 2; s < 40; s += 4) records.push(alr(s, '1', 'A', s < 20 ? 'V' : 'A', 'MADE UP FIRE'), alr(s + 2, '1', 'A', 'V', 'MADE UP PUMP ' + s));
+    const all = await table([...records, alr(50, '1', 'V', 'V', '')], 60), one = await table([...records, alr(50, '1', 'V', 'V', 'MADE UP FIRE')], 60);
+    return [all, one].map(t => ({ rows: t.rows.map(a => [a.event.text, a.count, a.total / 1000, a.acks]), listed: t.c.rawEvents.map(e => [(e.t - T) / 1000, e.text, e.cond + e.ack]) }));
+  },
   pump() {
     const e = (second, alarms, prev) => ({ t: T + second * 1000, kind: 'pump', key: 'p1', id: 'P1', text: '', run: true, alarms, prev });
     const rows = V.alarmTable([e(5, [], null), e(10, ['MADE UP LOW LEVEL'], { alarms: [] }), e(16, [], { alarms: ['MADE UP LOW LEVEL'] })], null, T, T + 60000);

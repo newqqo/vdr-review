@@ -1301,7 +1301,7 @@ const eventRows=[{t:start+633,kind:'steer',port:'d5',talker:'HE'},
                  {t:start+664,kind:'vdr',id:'01',instance:'02'}];
 const eventCells=e=>[e.kind,'synthetic','left → ','right'],digitalText=()=>['synthetic','','closed → ','open'];
 const digitalRows=[{time:start+710,id:5}], digital={rows:()=>digitalRows,text:()=>digitalText};
-const jrcRows=[{t:start,origin:'jrcPrior',source:'@event.evt',cells:()=>['prior','','','old']}];
+const standing=[], jrcRows=[{t:start,origin:'jrcPrior',source:'@event.evt',cells:()=>['prior','','','old']}];
 const cues=[{start:.558,spk:'-SYNTHETIC',text:' =SUM(1,2)\n"synthetic"',st:3}];
 const editor=()=>({state:()=>({A1:cues})});
 """
@@ -1355,6 +1355,7 @@ def test_event_sequence_reuses_instrument_rows_only_for_the_same_window():
     code = "const VDRHeard=require(" + json.dumps(SRC + "/heard.js") + """);
 const assert=require('node:assert/strict'),localStorage={getItem:()=>null};
 let OFS=0,markers=[],digitalRows=[],jrcRows=[],eventRows=[];
+const standing=[],reviewStart=()=>W0;
 const tr=k=>k,VDRI18n={t:tr},eventCells=e=>[e.text,'','',''],digitalText=e=>[e.id,'','',''];
 const sourceOf=e=>e.talker,W0=10000,cues={},editor=()=>({state:()=>cues});
 const ofs=()=>OFS,noteMarkers=()=>markers,digital={rows:()=>digitalRows,text:()=>digitalText};

@@ -468,13 +468,13 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         expect = [("事件 RA (d9)", "RA0001 SYNTHETIC OPERATION", "6 次"),
                   ("俥鐘 RC (d9)", "指令・機側・主機 1", "首次收到 → 海上全速前進"), ("俥鐘 RC (d9)", "回應・駕駛台・主機 1", "首次收到 → 半速前進・海上航行（F/A）"),
                   ("俥鐘 RC (d5)", "回應・駕駛台", "首次收到 → 停俥・備俥（S/B）"), ("警報 VD (d9)", "011 SYNTHETIC SENSOR LOST", "— → 發生・未確認"),
-                  ("警報 RA (d9)", "SYNTHETIC TARGET LOST [警告・類別 A・代碼 3001]", "— → 發生・未確認"), ("VDR 自身警報", "SYNTHETIC VDR INPUT（網路感測器 5・Synthetic steering", "[Indication]", "— → active (Indication)"),
+                  ("警報 RA (d9)", "SYNTHETIC TARGET LOST [警告・類別 A・代碼 3001/1]", "— → 發生・未確認"), ("VDR 自身警報", "SYNTHETIC VDR INPUT（網路感測器 5・Synthetic steering", "[Indication]", "— → active (Indication)"),
                   ("俥鐘 RC (d9)", "回應・駕駛台・主機 1", "半速前進・海上航行（F/A） → 全速前進・海上航行（F/A）"), ("操舵模式", "(d5)", "手動 → 自動（定向）"),
                   ("警報 VD (d9)", "SYNTHETIC SENSOR LOST", "發生・未確認 → 發生・已確認"), ("警報 VD (d9)", "SYNTHETIC SENSOR LOST", "發生・已確認 → 正常・已確認"),
                   ("警報 RA (d9)", "SYNTHETIC TARGET LOST", "發生・未確認 → 發生・已確認"), ("VDR 自身警報", "SYNTHETIC VDR INPUT", "active (Indication) → normal"),
                   ("俥鐘 RC (d5)", "回應・駕駛台", "停俥・備俥（S/B） → 慢速後退・備俥（S/B）"),
-                  ("警報 RA (d9)", "SYNTHETIC CAUTION [注意・類別 B・代碼 3002：與連接設備的通訊中斷] — Check the synthetic sensor", "— → 發生・未確認"),
-                  ("警報 VR (d9)", "SYNTHETIC LOST LAN（網路感測器 5・Synthetic steering", "[注意・類別 B・代碼 3003", "— → 發生・未確認"),
+                  ("警報 RA (d9)", "SYNTHETIC CAUTION [注意・類別 B・代碼 3002/1：與連接設備的通訊中斷] — Check the synthetic sensor", "— → 發生・未確認"),
+                  ("警報 VR (d9)", "SYNTHETIC LOST LAN（網路感測器 5・Synthetic steering", "[注意・類別 B・代碼 3003/22", "— → 發生・未確認"),
                   ("警報清單 RA (d9)", "3002/1（SYNTHETIC CAUTION）・3022/1（警告：電源故障）・SYN 900001/1")]
         assert len(events) == len(expect), events
         for row, parts in zip(events, expect):

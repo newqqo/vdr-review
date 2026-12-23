@@ -82,10 +82,12 @@ const cases = {
   async contacts() {
     const sensors = ini([contact(1, '0101'), contact(2, '0102'), counts(3, '0201', 'SHAFT SPEED', 'R/MIN', '1000,0;2000,100;')]);
     const x = (sec, ...groups) => rec(sec, 'c1', 'VRXDR,' + groups.join(','));
-    const records = [x(1, 'S,0,,0101', 'G,1500,,0201'), x(2, 'S,0,,0101'), x(3, 'S,1,,0101'), x(100, 'S,1,,0101'), x(200, 'S,0,,0101'), x(260, 'S,0,,0101'),
+    const records = [x(1, 'S,0,,0101', 'G,1500,,0201'), x(2, 'S,0,,0101'), x(3, 'S,1,,0101'), x(100, 'S,1,,0101'), ...[200, 201, 202, 203, 204, 260].map(t => x(t, 'S,0,,0101')),
       rec(4, 'c1', 'VRXDR,S,0,,0101,S'), { ...x(5, 'S,0,,0101'), s: '$VRXDR,S,0,,0101*00' }, rec(6, 'c2', 'VRXDR,S,0,,0101'), x(7, 'S,2,,0101', 'G,0,,0101', 'S,5,,0201', 'G,1.5,,0201')];
     const r = await I.transducers(records, sensors, V.checksumOk), nothing = await I.transducers([rec(1, 'c1', 'VRXDR,C,20,C,TEMP')], sensors, V.checksumOk);
-    return { nothing, states: [...r.timeline].map(([n, seq]) => [n, seq.map(s => [s.time / 1000, s.state, s.until / 1000, s.quiet])]), analog: r.analog.map(a => [a.key, a.kind, samples(a)]), ports: [...r.ports] };
+    const often = await I.transducers(Array.from({ length: 40 }, (_, i) => x(i * 10, 'S,' + i % 2 + ',,0101', 'S,0,,0102')), sensors, V.checksumOk);
+    return { nothing, late: [...r.timeline.values()].map(seq => seq.filter(s => s.late).map(s => s.time / 1000)), busy: often.digital.map(d => [d.id, d.busy]),
+      states: [...r.timeline].map(([n, seq]) => [n, seq.map(s => [s.time / 1000, s.state, s.until / 1000, s.quiet])]), analog: r.analog.map(a => [a.key, a.kind, samples(a)]), ports: [...r.ports] };
   },
 
   // Contacts named by a layout. In $PDAND contact 1 is the lowest bit. A contact that changes all the time is listed on request only and is no event.

@@ -1240,6 +1240,8 @@ function coreError(key, params = {}) {
   // alerts：作動中警報數隨時間的變化 [{t, n, stale}]，依每一句 ALR、ALF、ALA、FIR（含重送）推算；
   // stale＝其中超過 ALERT_STALE_MS 沒再收到同一則警報的數目（設備可能已不再送出，不一定仍在發生）。
   const ALERT_STALE_MS = 600000;
+  /** The text of an alarm without its readings. @param {string | undefined} text */
+  const alarmWords = text => (text || '').replace(/[^\p{L}]+/gu, ' ').trim();
   // 分區訊息（S）附動作中的數目：數目是 0 就沒有動作，不論狀態欄寫什麼（實例：火警系統定時送「動作、0 處」）。
   const some = (s) => s.count == null || s.count > 0;
   const ALERT_ON = { pump: (s) => s.alarms.length > 0, alr: (s) => s.cond === 'A', alf: (s) => /^[VSAO]$/.test(s.state), ala: (s) => /^[HJLKX]$/.test(s.cond), fir: (s) => s.cond === 'A' && some(s) };
@@ -1384,19 +1386,38 @@ function coreError(key, params = {}) {
     const [water, waterReset, ground, groundReset] = values;
     return { water, waterReset, ground, groundReset };
   }
+  /**
+   * What already stood when the period began, from the records before it: alarms and other states that are listed when first
+   * seen active, and the last position of each telegraph. `known` says that the time it began is in the recording (first: its first record).
+   * @param {any[]} events in time order @param {Map<string, number[][]> | null | undefined} quiet when no report came
+   * @param {number} startMs @param {number} [first] @returns {{ event: any, known: boolean }[]}
+   */
+  function standingAt(events, quiet, startMs, first = startMs) {
+    const last = new Map();
+    for (const e of events) {
+      if (e.t >= startMs) break;
+      if (e.kind === 'etl' || e.kind === 'fix' || ACTIVE_FIRST[e.kind]) last.set(e.key ?? JSON.stringify([e.kind, e.port, satellite(e.talker) ? 'GN' : e.talker, e.sentence]), e);
+    }
+    return [...last.values()].filter(e => (e.kind === 'etl' || (e.kind === 'fix' ? e.state !== 'ok' : ACTIVE_FIRST[e.kind](e)))
+      && !(quiet?.get(e.key) || []).some(([from, to]) => startMs - from > ALERT_STALE_MS && startMs < to))
+      .map(event => ({ event, known: !!event.prev || !!event.renamed || event.t - first >= 60000 }));
+  }
   // Keep raw repetitions so moving the audio clock can change which reports
   // belong to the visible window without losing first/last timestamps.
   function eventsInWindow(events, startMs, endMs) {
-    const rows = [], repeated = new Map();
+    const rows = [], repeated = new Map(), latest = new Map();
     for (const e of events) {
       if (e.t < startMs || e.t > endMs) continue;
       if (e.kind !== 'eve' && e.kind !== 'txt' && e.kind !== 'ais') { rows.push(e); continue; }
       // One radio message often reaches the VDR on two inputs: an AIS text counts as the same one on any of them.
       const key = JSON.stringify(e.kind === 'ais' ? [e.kind, e.tag, e.text] : [e.kind, e.port, e.talker, e.tag, e.text]);
+      // "Open", "closed" and "open" again within a minute are three messages: only a message its item sent last is a repetition.
+      const item = e.kind === 'ais' ? '' : JSON.stringify([e.kind, e.port, e.talker, e.tag, e.part || '']);
       const prev = repeated.get(key);
-      if (prev && e.t - prev.last <= 60000) { prev.count++; prev.last = e.t; continue; }
+      if (prev && e.t - prev.last <= 60000 && (!item || latest.get(item) === prev)) { prev.count++; prev.last = e.t; continue; }
       const row = { ...e, count: 1, last: e.t };
       repeated.set(key, row);
+      if (item) latest.set(item, row);
       rows.push(row);
     }
     return mergeRegular(rows);
@@ -1448,32 +1469,51 @@ function coreError(key, params = {}) {
     const alertSeen = new Map(), alertDelta = [];
     // Per alarm: the stretches over ALERT_STALE_MS in which it was active but not received; until Infinity when nothing came after.
     const alertQuiet = new Map(), quiet = (key, from, to) => { if (!alertQuiet.has(key)) alertQuiet.set(key, []); alertQuiet.get(key).push([from, to]); };
+    /** @type {number[][]} */
+    const holes = [];   // where the recording itself has no sentence for over a minute
+    /** When an active alarm was last received, if it comes again after a longer silence than ALERT_STALE_MS. A silence of the whole recording says nothing about the alarm. */
     const report = (key, kind, state, t) => {
-      const seen = alertSeen.get(key), on = ALERT_ON[kind](state);
-      if (seen != null && t - seen > ALERT_STALE_MS) { alertDelta.push([seen + ALERT_STALE_MS, 0, 1], [t, 0, -1]); quiet(key, seen, t); }
+      const seen = alertSeen.get(key), on = ALERT_ON[kind](state), silent = seen != null && t - seen > ALERT_STALE_MS;
+      if (silent) { alertDelta.push([seen + ALERT_STALE_MS, 0, 1], [t, 0, -1]); quiet(key, seen, t); }
       if (on) { if (seen == null) alertDelta.push([t, 1, 0]); alertSeen.set(key, t); }
       else if (seen != null) { alertDelta.push([t, -1, 0]); alertSeen.delete(key); }
+      return silent && on && t - seen - holes.reduce((sum, [from, to]) => sum + Math.max(0, Math.min(to, t) - Math.max(from, seen)), 0) > ALERT_STALE_MS ? seen : null;
     };
-    const change = (key, state, ev, first) => {
-      if (ALERT_ON[ev.kind]) report(key, ev.kind, state, ev.t);
-      const sig = JSON.stringify(state), prev = last.get(key);
-      last.set(key, { sig, state });
-      if (prev ? prev.sig === sig : !(first && first(state))) return null;
-      const e = { ...ev, ...state, key, prev: prev ? prev.state : null };
+    // words：警報的說法（不含數值）。同一編號換了說法是另一則警報（renamed），前一則的狀態不算它的。
+    const change = (key, state, ev, first, words = '') => {
+      const heard = ALERT_ON[ev.kind] && report(key, ev.kind, state, ev.t);
+      const sig = JSON.stringify(state), prev = last.get(key), renamed = !!prev?.words && !!words && prev.words !== words;
+      last.set(key, { sig, state, words: words || prev?.words });
+      if (prev ? prev.sig === sig && !heard && !renamed : !(first && first(state))) return null;
+      const e = { ...ev, ...state, key, prev: prev && !renamed ? prev.state : null, ...(heard ? { heard } : {}), ...(words ? { words } : {}), ...(renamed ? { renamed } : {}) };
       events.push(e); return e;
     };
     const telegraphId = (r, f) => [r.port, f[0], f[2], f[6]].join('\u0001');
-    const sorted = [], orders = [];
-    let scanned = 0, ordered = true;
+    const sorted = [], orders = [], alarms = [];
+    let scanned = 0, ordered = true, first = Infinity, latest = -Infinity;
     for (const r of records) {
       if (++scanned % 4096 === 0) yield;
+      if (r.t < first) first = r.t;
+      if (r.t > latest) { if (r.t - latest > 60000 && latest > -Infinity) holes.push([latest, r.t]); latest = r.t; }
       if (Number.isFinite(r.t) && typeof r.s === 'string' && r.s[0] === '$' && (ownReport(r.s) || (r.s[6] === ',' && CONNING_TYPES.has(r.s.slice(3, 6)) || layout && isSteeringReport(r.s) || isEngineReport(r.s) || bells?.has(r.port) && bellCodes(r.s)) && recordChecksum(r.s, checks, scanned))) {
         if (sorted.length && sorted[sorted.length - 1].t > r.t) ordered = false;
         sorted.push(r);
         if (r.s.startsWith('ETL,', 3)) orders.push(r);
+        else if (r.s.startsWith('ALR,', 3)) alarms.push(r);
       }
     }
-    if (!ordered) for (const list of [sorted, orders]) list.sort((a, b) => a.t - b.t);
+    if (!ordered) for (const list of [sorted, orders, alarms]) list.sort((a, b) => a.t - b.t);
+    // 同一編號輪流送幾種說法：幾則警報共用一個編號，各記各的狀態。
+    const spoken = new Map(), sharedNumbers = new Set();
+    for (const r of alarms) {
+      const f = r.s.replace(/\*[0-9A-Fa-f]{2}$/, '').split(','), id = JSON.stringify([r.port ?? null, r.s.slice(1, 3), f[2]]), words = alarmWords(f[5]);
+      const texts = spoken.get(id) || { now: '', seen: new Map() };
+      spoken.set(id, texts);
+      if (f[3] !== 'A') { texts.now = ''; texts.seen.clear(); continue; }
+      if (!f[2] || !words) continue;
+      if (texts.now !== words && r.t - texts.seen.get(words) <= ALERT_STALE_MS) sharedNumbers.add(id);
+      texts.now = words; texts.seen.set(words, r.t);
+    }
     const bellFirst = new Map([...bells || []].map(port => [port, bellOrder(sorted.filter(r => r.port === port).map(r => bellCodes(r.s)).filter(Boolean))]));
     // 輪流替幾個操作位置各送一筆的俥鐘：十筆以上，每三筆換一次位置以上。
     const levers = new Map();
@@ -1605,19 +1645,28 @@ function coreError(key, params = {}) {
         if (m != null) values.depth.push({ ...base, m, offset: null, ref: type === 'DBT' ? 'T' : type[2] });
       } else if (type === 'ALR') {
         // 沒有編號的警報只能靠文字分辨。
-        change(f[2] ? k(f[2]) : k('', f[5] || ''), { cond: f[3] || '', ack: f[4] || '' }, { ...base, kind: 'alr', id: f[2] || '', text: f[5] || '' }, ACTIVE_FIRST.alr);
+        const state = { cond: f[3] || '', ack: f[4] || '' }, event = { ...base, kind: 'alr', id: f[2] || '', text: f[5] || '' }, words = alarmWords(f[5]);
+        if (f[2] && sharedNumbers.has(JSON.stringify([src, talker, f[2]]))) {
+          // Cleared without one of the texts of this number: that goes for all of them.
+          const texts = spoken.get(k(f[2])) || new Map();
+          spoken.set(k(f[2]), texts);
+          if (f[3] === 'A') texts.set(words, event.text);
+          for (const [x, text] of texts.has(words) ? [[words, event.text]] : texts) change(k(f[2], x), state, { ...event, text }, ACTIVE_FIRST.alr);
+        } else change(f[2] ? k(f[2]) : k('', f[5] || ''), state, event, ACTIVE_FIRST.alr, f[2] && f[3] === 'A' ? words : '');
       } else if (type === 'ALF') {
         // 一則警報可分兩句：第 1 句有狀態，第 2 句只有補充說明。兩句用同一序號、收到時間相差 1 秒內配對（先後都可）。
         const id = k(f[8] || '', f[9] || '', f[10] || ''), seq = k('seq', f[3] || ''), pair = alfExtra.get(seq);
         const near = pair && Math.abs(pair.t - r.t) <= 1000;
         if (f[2] === '1') {
           if (!/^[VSAOUN]$/.test(f[7] || '')) continue;
+          // The description belongs to this occurrence: one that is raised anew does not take over that of the last.
           if (near && pair.text) alfExtra.set(id, pair.text);
+          else if (ALERT_ON.alf({ state: f[7] }) && !(last.has(id) && ALERT_ON.alf(last.get(id).state))) alfExtra.delete(id);
           if (f[13]) alertTitles.set(alertTitleKey(base, alertItem(f[8] || '', f[9] || '', f[10] || '')), f[13]);
           const e = change(id, { state: f[7], priority: f[6] || '' }, { ...base, kind: 'alf', category: f[5] || '', maker: f[8] || '', id: f[9] || '', instance: f[10] || '', text: f[13] || '', more: alfExtra.get(id) || '' }, ACTIVE_FIRST.alf);
           alfExtra.set(seq, { t: r.t, id, e });
         } else if (f[13]) {
-          if (near && pair.id) { alfExtra.set(pair.id, f[13]); if (pair.e && !pair.e.more) pair.e.more = f[13]; }
+          if (near && pair.id) { alfExtra.set(pair.id, f[13]); if (pair.e) pair.e.more = f[13]; }
           else alfExtra.set(seq, { t: r.t, text: f[13] });
         }
       } else if (type === 'ALA') {
@@ -1639,7 +1688,7 @@ function coreError(key, params = {}) {
         events.push({ ...base, kind: 'eve', tag: f[2] || '', text: f.slice(3).filter(Boolean).join(' '), prev: null });
       } else if (type === 'TXT') {
         // 文字訊息（例如 AIS 的運作狀態）：每句單獨列，不併多句。
-        events.push({ ...base, kind: 'txt', tag: f[3] || '', text: f[4] || '', prev: null });
+        events.push({ ...base, kind: 'txt', part: f[2] || '', tag: f[3] || '', text: f[4] || '', prev: null });
       } else if (type === 'ALC') {
         // 目前警報清單（定期送）：每筆是製造商代碼、警報代碼、序號、版次，可分數句。收齊才比對，有警報增減才列；
         // 版次不比對，因為有設備每秒加一（實例），清單裡的警報其實沒變。
@@ -1674,35 +1723,40 @@ function coreError(key, params = {}) {
       if (alerts.length && alerts[alerts.length - 1].t === t) Object.assign(alerts[alerts.length - 1], { n, stale });
       else alerts.push({ t, n, stale });
     }
-    return { values, events: eventsInWindow(events, -Infinity, Infinity), rawEvents: events, alerts, alertQuiet, alertTitles };
+    return { values, events: eventsInWindow(events, -Infinity, Infinity), rawEvents: events, alerts, alertQuiet, alertTitles, first };
   }
-  // 每種警報一筆：從發生到解除算一次。視窗前就在發生的（before：視窗開始後一分鐘內第一次收到時就已在發生也算）從視窗開始或收到時算起，
+  // 每種警報一筆：從發生到解除算一次。視窗前就在發生的（before：開始有資料 first 之後一分鐘內第一次收到時就已在發生也算）從視窗開始或收到時算起，
   // 更晚才第一次收到的當作那時發生，因為有設備只在有警報時才送。解除前錄音就結束的算到視窗結束；
-  // 結束前已超過 ALERT_STALE_MS 沒再收到的，只算到最後一次收到為止（設備可能已不再送出）。
+  // 超過 ALERT_STALE_MS 沒再收到的，只算到最後一次收到為止（設備可能已不再送出），之後又收到算另一次。這段時間仍可能在發生：lasts 是到何時才確定沒有。
   // waited：最久多久沒有確認，沒確認就解除的算到解除；第一次收到時就已確認的不知道等了多久，不算；沒有確認欄位的警報（舵機泵）為 null。
-  function alarmTable(events, quiet, startMs, endMs) {
-    const alarms = new Map();
+  function alarmTable(events, quiet, startMs, endMs, first = startMs) {
+    const alarms = new Map(), current = new Map();
     for (const e of events) {
       if (!ALERT_ON[e.kind] || e.t > endMs) continue;
-      let alarm = alarms.get(e.key);
-      if (!alarm) alarms.set(e.key, alarm = { key: e.key, spans: [], seen: [] });
+      // Another text under the same number is another alarm; it takes the place of the former.
+      const former = current.get(e.key), name = e.words ? e.key + '\u0002' + e.words : former?.name ?? e.key;
+      let alarm = alarms.get(name);
+      if (!alarm) alarms.set(name, alarm = { name, key: e.key, spans: [], seen: [] });
+      if (former && former !== alarm) { const open = former.spans[former.spans.length - 1]; if (open?.open) { open.open = false; open.to = e.t; } }
+      current.set(e.key, alarm);
       alarm.seen.push(e);
       const on = ALERT_ON[e.kind](e), acknowledged = e.kind === 'alf' ? /^[AO]$/.test(e.state) : e.ack === 'A';
       let span = alarm.spans[alarm.spans.length - 1];
-      if (on && !span?.open) alarm.spans.push(span = { from: e.t, to: endMs, open: true, before: !e.prev && e.t - startMs < 60000, ack: null, event: e });
+      if (on && e.heard != null && span?.open) { span.open = false; span.to = e.heard; span.lasts = e.t; }
+      if (on && !span?.open) alarm.spans.push(span = { from: e.t, to: endMs, open: true, before: !e.prev && !e.renamed && e.t - Math.min(first, startMs) < 60000, again: e.heard != null, ack: null, event: e });
       if (span && acknowledged && span.ack == null) span.ack = e.t;
       if (span?.open && !on) { span.open = false; span.to = e.t; }
     }
     const rows = [];
     for (const alarm of alarms.values()) {
       const silent = (quiet?.get(alarm.key) || []).find(x => x[1] === Infinity);
-      const spans = alarm.spans.filter(x => x.open || x.to >= startMs).map(x => {
-        const from = Math.max(x.from, startMs), to = x.open && silent && endMs - silent[0] > ALERT_STALE_MS ? Math.max(from, silent[0]) : x.to;
+      const spans = alarm.spans.filter(x => x.open || (x.lasts ?? x.to) >= startMs).map(x => {
+        const from = Math.max(x.from, startMs), to = x.open && silent && endMs - silent[0] > ALERT_STALE_MS ? Math.max(from, silent[0]) : Math.max(from, x.to);
         return { ...x, from, to, before: x.before || x.from < startMs };
       });
       if (!spans.length) continue;
       const last = spans[spans.length - 1], none = last.event.kind === 'pump';
-      const waits = none ? [] : spans.filter(x => !(x.before && x.ack != null && x.ack <= x.from)).map(x => (x.ack == null ? x.to : x.ack) - x.from);
+      const waits = none ? [] : spans.filter(x => !((x.before || x.again) && x.ack != null && x.ack <= x.from)).map(x => (x.ack == null ? x.to : x.ack) - x.from);
       rows.push({ ...alarm, spans, event: last.event, count: spans.length, first: spans[0].from, last: last.from, total: spans.reduce((sum, x) => sum + x.to - x.from, 0),
         acks: none ? null : spans.filter(x => x.ack != null).length,
         waited: waits.length ? Math.max(...waits) : null });
@@ -1714,7 +1768,7 @@ function coreError(key, params = {}) {
     let lo = 0, hi = spans.length;
     while (lo < hi) { const mid = (lo + hi) >> 1; if (spans[mid].from <= ms) lo = mid + 1; else hi = mid; }
     const span = spans[lo - 1];
-    return !!span && (span.open || ms < span.to);
+    return !!span && (span.open || ms < (span.lasts ?? span.to));
   }
 
   function stats(arr) {
@@ -2058,7 +2112,7 @@ function coreError(key, params = {}) {
       ...(coverage ? { coverage } : {}) };
   }
 
-  const api = { READ_CONCURRENCY, mapLimit, orderedReads, classify, findSources, sourceEntries, explainNoAudio, indexEntries, recognizedPath, screenPath, configPath, listedPath, parseScreen, parseOldScreen, screenImage, parseJrcConfig, eventPath, parseJrcEvents, jrcEventMeaning, jrcOldEventMeaning, jrcPanelCode, jrcEventLog, checkPath, parseJrcCheck, jrcVersionSentences, vrPort, readAudioRecord, parseAudioRecord, inferRate, parseLog, navSeries, markLost, navAt, navSampleAt, navNearestAt, ALERT_STALE_MS, bellPorts, conningSeries, eventsInWindow, alarmTable, alarmSpanAt, standardAlert, alertTitleKey, decodeAis, stats, checksumOk, streamSummary, sourceIndex, sentenceUses, isBellStep };
+  const api = { READ_CONCURRENCY, mapLimit, orderedReads, classify, findSources, sourceEntries, explainNoAudio, indexEntries, recognizedPath, screenPath, configPath, listedPath, parseScreen, parseOldScreen, screenImage, parseJrcConfig, eventPath, parseJrcEvents, jrcEventMeaning, jrcOldEventMeaning, jrcPanelCode, jrcEventLog, checkPath, parseJrcCheck, jrcVersionSentences, vrPort, readAudioRecord, parseAudioRecord, inferRate, parseLog, navSeries, markLost, navAt, navSampleAt, navNearestAt, ALERT_STALE_MS, bellPorts, conningSeries, eventsInWindow, standingAt, alarmTable, alarmSpanAt, standardAlert, alertTitleKey, alertItem, decodeAis, stats, checksumOk, streamSummary, sourceIndex, sentenceUses, isBellStep };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.VDR = api;
 })(typeof self !== 'undefined' ? self : this);

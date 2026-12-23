@@ -56,6 +56,8 @@ def test_a_first_state_and_a_pause_are_not_changes():
     assert r["states"] == [[1, [[1, 0, 2, True], [3, 1, 3, False], [100, 1, 100, True], [200, 0, 260, False]]]]
     assert r["analog"] == [["a3", "rpm", [[1, 1500, 50]]]] and r["ports"] == ["c1"]
     assert r["nothing"] is None  # transducers of another device
+    # The change at 200 s was seen only when the reports came back. A contact that changes all the time is marked.
+    assert r["late"] == [[200]] and r["busy"] == [[1, True], [2, False]]
 
 
 def test_contacts_of_a_danelec_recording_and_the_ones_that_change_all_the_time():
