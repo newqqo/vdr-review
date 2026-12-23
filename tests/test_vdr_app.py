@@ -532,10 +532,10 @@ def test_other_vessel_track_keeps_the_report_on_each_side_of_the_window_for_inte
 const W0=100000,W1=W0+600000,track=[];for(let t=W0-65000;t<=W1+65000;t+=10000)track.push([t,22+t/1e9,120,0,0,0]);
 const kept=windowTrack(track,W0,W1),edge=t=>!!placeAt(kept,t);
 const sparse=[[W0-120000,22,120],[W0+5000,22,120],[W1+200000,22,120]];
-// Every three minutes from 100 s before the window: at anchor, and one that moved 100 m each time.
+// Every three minutes from 100 s before the window: at anchor, swinging there (44 m), and one that moved 100 m each time.
 const slow=step=>windowTrack([0,1,2,3,4,5].map(i=>[W0-100000+i*180000,22+i*step,120]),W0,W1),known=t=>[W0,W0+79999,W1].map(ms=>!!placeAt(t,ms));
 console.log(JSON.stringify({first:kept[0][0]-W0,last:kept.at(-1)[0]-W1,start:edge(W0),end:edge(W1),
- sparse:windowTrack(sparse,W0,W1).map(r=>r[0]-W0),anchored:known(slow(0)),drifting:known(slow(.0009)),old:windowTrack([[W0-601000,22,120],[W0+5000,22,120]],W0,W1).length,before:windowTrack([[W0-1000,0,0]],W0,W1),
+ sparse:windowTrack(sparse,W0,W1).map(r=>r[0]-W0),anchored:known(slow(0)),swinging:known(slow(.0004)),drifting:known(slow(.0009)),old:windowTrack([[W0-601000,22,120],[W0+5000,22,120]],W0,W1).length,before:windowTrack([[W0-1000,0,0]],W0,W1),
  apart:windowTrack([[W0-30000,0,0],[W1+30000,0,0]],W0,W1),
  short:windowTrack([[W0-10000,0,0],[W0+30000,0,0]],W0,W0+20000)?.length}));
 """
@@ -545,7 +545,7 @@ console.log(JSON.stringify({first:kept[0][0]-W0,last:kept.at(-1)[0]-W1,start:edg
     assert result["start"] and result["end"]
     # The last report before the window is kept as long as the map shows it, ten minutes; one long after tells nothing more.
     assert result["sparse"] == [-120000, 5000] and result["old"] == 1
-    assert result["anchored"] == [True] * 3 and result["drifting"] == [False] * 3
+    assert result["anchored"] == result["swinging"] == [True] * 3 and result["drifting"] == [False] * 3
     # A lone report outside the window is not data for that source; a close pair around a short window is.
     assert result["before"] is None and result["apart"] is None and result["short"] == 2
     assert "VDR.navNearestAt(nav, 'hdg'" in source and "navSampleAt(nav, 'hdg', sec * 1000, 2000)" not in source

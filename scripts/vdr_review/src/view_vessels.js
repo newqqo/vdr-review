@@ -22,8 +22,8 @@ function aisTrack(sources, mmsi, mode) {
 const hullSize = ({ A, B, C, D }) => [A, B, C, D].every(x => x >= 0) && A + B > 0 && C + D > 0 && A + C > 0 ? { A, B, C, D } : null;
 /** The way a ship points: her heading, or her course over the ground while she is under way. @param {any[]} row */
 const pointing = row => row[5] ?? (row[3] == null || row[3] >= UNDER_WAY ? row[4] ?? null : null);
-// Between two reports up to a minute apart a vessel is taken to move in a straight line; one that hardly moved (30 m) may be
-// silent longer, as vessels at anchor report every 3 minutes. Over 0.05 NM at more than 100 kn is a wrong position.
+// Between two reports up to a minute apart a vessel is taken to move in a straight line; one that hardly moved (30 m, or less than
+// half a knot as when she swings) may be silent longer, as vessels at anchor report every 3 minutes. Over 0.05 NM at more than 100 kn is a wrong position.
 const JOIN = 60000, STILL_JOIN = 400000, STILL = 30 / 1852, JUMP = 0.05, FASTEST = 100;
 // The hulls are laid out second by second for a vessel that came within a mile.
 const MILE = 1852, HULLS = 1;
@@ -40,7 +40,7 @@ function apart(a, b) { const x = wrap(b[2] - a[2]) * Math.cos((a[1] + b[1]) / 2 
 function link(a, b, miles) {
   const ms = b[0] - a[0];
   if (miles > JUMP && miles > FASTEST * ms / 3600000) return 'jump';
-  return ms <= JOIN || miles <= STILL && ms <= STILL_JOIN ? 'line' : 'gap';
+  return ms <= JOIN || ms <= STILL_JOIN && miles <= Math.max(STILL, UNDER_WAY * ms / 3600000) ? 'line' : 'gap';
 }
 /** Whether a vessel's place is known all the way between two reports. @param {any[]} a @param {any[]} b */
 const joins = (a, b) => link(a, b, apart(a, b)) === 'line';
