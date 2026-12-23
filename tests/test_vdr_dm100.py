@@ -150,7 +150,7 @@ def export(made, tmp_path):
 
 def index(folder):
     return node("""run(async()=>{const r=await V.indexEntries(listed(DIR),null,{hash});
-  return {dm100:r.dm100,skipped:r.skipped,channelInfo:r.channelInfo,files:r.dm100Files.length,screens:r.screens.map(s=>[s.unit,s.start]),
+  return {dm100:r.dm100,skipped:r.skipped,unread:(r.unread||[]).map(f=>[f.path.split('/').pop(),f.error.i18nKey]),channelInfo:r.channelInfo,files:r.dm100Files.length,screens:r.screens.map(s=>[s.unit,s.start]),
     audio:Object.fromEntries(Object.entries(r.audio).map(([k,v])=>[k,v.map(f=>({name:f.name,start:f.start,codec:f.codec,rate:f.rate,samples:f.samples,
       prev:f.prev?f.prev.name:null,lastFrame:f.lastFrame,frameSize:f.frameSize,trailing:f.trailing,sha:!!f.sha256}))])),
     logs:r.logs.map(l=>({name:l.name,start:l.start,format:l.format}))};});""", DIR=str(folder))
@@ -282,16 +282,18 @@ def test_other_makers_roots_and_codecs_are_refused(export, tmp_path):
     (hl / "20261023095920_1.ogg").write_bytes(b"OggS")
     assert index_error(export) == "core.vdr.multipleRoots"
     shutil.rmtree(hl)
-    # A recording that is neither MPEG nor whole Speex frames in one mode.
+    # A recording that is neither MPEG nor whole Speex frames in one mode: named and left out, the others are used.
     spx = next(vdr.rglob("*,A2,6.spx"))
     original = spx.read_bytes()
     spx.write_bytes(b"\x1e\x87\x05" + bytes(500))
-    assert index_error(export) == "core.dm100.codec"
+    r = index(export)
+    assert r["unread"] == [[spx.name, "core.dm100.codec"]] and spx.name not in [f["name"] for f in r["audio"]["A2"]]
     # One file at another sample rate.
     spx.write_bytes(mp2(tmp_path, "r22.mp2", 22050, "32k", 1.0).read_bytes())
     assert index_error(export) == "core.dm100.mixedRate"
     spx.write_bytes(original)
-    assert index(export)["dm100"]["periods"] == 5
+    r = index(export)
+    assert r["dm100"]["periods"] == 5 and r["unread"] == []
 
 
 def test_kept_index_is_reused_and_records_still_hash_on_decode(made):
@@ -382,18 +384,25 @@ def test_speex_export_data_lines_take_the_whole_second_time_line_above_them(made
     assert r["first"] == [[t0, "c3", "$GPRMC"], [t0, "c3", "$GPZDA"], [t0, "c5", "$HEHDT"]]
 
 
-def test_speex_recordings_that_are_not_whole_frames_in_one_mode_are_refused(made_speex, tmp_path):
+def test_speex_recordings_that_are_not_whole_frames_in_one_mode_are_named_and_left_out(made_speex, tmp_path):
     folder = tmp_path / "copy"
     shutil.copytree(made_speex["folder"], folder)
-    spx = next((folder / "VDR").rglob("*,A2,*.spx"))
+    spx = sorted((folder / "VDR").rglob("*,A2,*.spx"))[1]
     original = spx.read_bytes()
     for bad in (original[:-7],                                    # cut inside the last frame
                 original[:520] + bytes(52) + original[572:],     # one frame of another mode
                 bytes(range(256)) * 200):                         # not Speex frames at all
         spx.write_bytes(bad)
-        assert index_error(folder) == "core.dm100.codec"
+        r = index(folder)
+        assert r["unread"] == [[spx.name, "core.dm100.codec"]] and [len(r["audio"][ch]) for ch in ("A1", "A2", "A3")] == [5, 4, 5]
+        # The file after the gap does not go on from the one before it.
+        assert [f["prev"] is not None for f in r["audio"]["A2"]] == [False, False, True, False]
     spx.write_bytes(original)
-    assert index(folder)["dm100"]["periods"] == 5
+    r = index(folder)
+    assert r["dm100"]["periods"] == 5 and r["unread"] == []
+    for path in (folder / "VDR").rglob("*.spx"):
+        path.write_bytes(path.read_bytes()[:11])
+    assert index_error(folder) == "core.dm100.codec", "nothing but unreadable files is refused"
 
 
 def test_speex_kept_index_is_reused(made_speex):

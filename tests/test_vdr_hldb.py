@@ -52,7 +52,7 @@ def export(made, tmp_path):
 
 def index(folder, extra=""):
     return node("""run(async()=>{const r=await V.indexEntries(walk(DIR,'Case/'),null,{hash});""" + extra + """
-  return {hldb:r.hldb,skipped:r.skipped,channelInfo:r.channelInfo,screens:r.screens.map(({file,...x})=>x),
+  return {hldb:r.hldb,unread:(r.unread||[]).map(f=>[f.path.split('/').pop(),f.error.i18nKey]),skipped:r.skipped,channelInfo:r.channelInfo,screens:r.screens.map(({file,...x})=>x),
     audio:Object.fromEntries(Object.entries(r.audio).map(([k,v])=>[k,v.map(f=>({name:f.name,start:f.start,codec:f.codec,rate:f.rate,samples:f.samples,md5:f.md5,sha:!!f.sha256}))])),
     logs:r.logs.map(l=>({name:l.name,start:l.start,format:l.format})),files:r.hldbFiles.length};});""", DIR=str(folder))
 
@@ -152,7 +152,7 @@ console.log(JSON.stringify([t(()=>H.oggStream(b,'a')),t(()=>H.oggStream(s,'s')),
     assert r[1] == "core.hldb.oggFormat" and r[2:] == ["core.hldb.ogg"] * 3
 
 
-def test_damaged_files_are_left_out_but_an_unreadable_file_that_matches_its_md5_stops(export):
+def test_damaged_and_unreadable_files_are_left_out_and_named(export):
     vdr = export / "VDR"
     bad = vdr / "2026102310" / "20261023100045_4.ogg"
     bad.write_bytes(bad.read_bytes()[:-300])
@@ -160,11 +160,19 @@ def test_damaged_files_are_left_out_but_an_unreadable_file_that_matches_its_md5_
     r = index(export)
     assert r["hldb"]["digest"]["mismatched"] == ["Case/VDR/2026102310/20261023100020_3.ogg", "Case/VDR/2026102310/20261023100045_4.ogg"]
     assert [g["name"] for g in r["audio"]["A4"]][-1] == "20261023100020_4.ogg"
-    # The same unreadable file listed with its own MD5 (or in a folder without digest.txt) stops the export.
+    # The same unreadable file listed with its own MD5 (or in a folder without digest.txt) is named as unreadable.
     rewrite_digest(export, lambda folder, rows: [
         (f"{hashlib.md5(bad.read_bytes()).hexdigest()}  {bad.name}" if r.endswith(bad.name) else r) for r in rows])
-    assert index_error(export) == "core.hldb.ogg"
+    r = index(export)
+    assert r["unread"] == [[bad.name, "core.hldb.ogg"]] and r["hldb"]["digest"]["mismatched"] == ["Case/VDR/2026102310/20261023100020_3.ogg"]
+    assert [g["name"] for g in r["audio"]["A4"]][-1] == "20261023100020_4.ogg"
     (vdr / "2026102310" / "digest.txt").unlink()
+    assert index(export)["unread"] == [[bad.name, "core.hldb.ogg"]]
+    # Nothing but unreadable files is refused.
+    for path in vdr.rglob("*.ogg"):
+        path.write_bytes(path.read_bytes()[:-300] or b"x")
+    for path in vdr.rglob("digest.txt"):
+        path.unlink()
     assert index_error(export) == "core.hldb.ogg"
 
 

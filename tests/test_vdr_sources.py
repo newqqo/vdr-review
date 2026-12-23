@@ -140,12 +140,15 @@ def test_why_no_recording_names_what_the_folder_holds():
         "audio": ["Bridge/mic1.wav", "Bridge/mic2.WAV", "Bridge/vhf.mp3", "Bridge/list.csv"],
         "unknown": ["Docs/a.pdf", "Docs/b.pdf", "Docs/c.docx", "Docs/Makefile", "Docs/.hidden"],
         "mixed": ["Case/x.rar", "Case/a.wav", "Case/Log/202601010800/L0000000.log"],
+        # A folder inside a per-file export was chosen: the recorder's own files, without the date and hour above them.
+        "inside": ["A1/300101,080000,A1,00000001.spx", "A1/300101,080500,A1,00000002.spx", "A1/300101,080000,DD,00000001.dat", "A1/list,1.ogg"],
     }
     r = node(WHY, CASES=cases)
     assert r["archive"]["reasons"] == [{"key": "archive", "count": 2}]
     assert r["partial"]["reasons"][0]["key"] == "partial" and r["partial"]["reasons"][0]["count"] >= 2
     assert r["audio"]["reasons"] == [{"key": "audioFiles", "count": 3}]
     assert r["unknown"]["reasons"] == [{"key": "unknown", "count": 0}]
+    assert r["inside"]["reasons"] == [{"key": "inside", "count": 2}, {"key": "audioFiles", "count": 1}]
     # Every kind found is named, archives first.
     assert [x["key"] for x in r["mixed"]["reasons"]] == ["archive", "partial", "audioFiles"]
     # File count and the most common extensions; a name alone or a dot file has none.

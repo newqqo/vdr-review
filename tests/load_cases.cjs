@@ -1,0 +1,250 @@
+'use strict';
+process.env.TZ = 'Asia/Taipei'; // the page shows times in the zone of the computer until another is chosen
+// From choosing a folder to the main screen: every module of the page, app.js included, on a stand-in page without a
+// browser. node load_cases.cjs <case> [folder]. All recordings are synthetic.
+const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
+const SRC = path.resolve(__dirname, '../scripts/vdr_review/src');
+const G726 = require(SRC + '/g726.js'), DSP = require(SRC + '/dsp.js');
+const MODULES = /MAIN_MODULES = \(([\s\S]*?"app\.js")\)/.exec(fs.readFileSync(SRC + '/../build.py', 'utf8'))[1].match(/\w+\.js/g);
+const wait = ms => new Promise(done => setTimeout(done, ms));
+
+// ---------- the stand-in page ----------
+/** Accepts any call and any property: the map library, a canvas context and the like. */
+function anything() {
+  const own = {};
+  return new Proxy(function () {}, {
+    get: (_, k) => k === Symbol.toPrimitive ? () => 0 : k === 'then' ? undefined : k === Symbol.iterator ? function* () {} : k in own ? own[k] : k === 'length' ? 0 : own[k] = anything(),
+    set: (_, k, v) => { own[k] = v; return true; }, apply: () => anything(), construct: () => anything(),
+  });
+}
+const plain = html => String(html).replace(/<br>/g, '\n').replace(/<[^>]*>/g, '').replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
+function node(tag) {
+  const listeners = {}, found = {}, classes = new Set(), attrs = {}, own = [];
+  let html = '';
+  const n = {
+    tag, value: '', textContent: '', hidden: false, disabled: false, checked: false, title: '', dataset: {}, files: [], own, attrs, isConnected: true,
+    clientWidth: 0, clientHeight: 0, offsetHeight: 0, scrollTop: 0, style: { setProperty() {} },
+    classList: { add: (...c) => c.forEach(x => classes.add(x)), remove: (...c) => c.forEach(x => classes.delete(x)), contains: c => classes.has(c),
+      toggle: (c, on = !classes.has(c)) => { if (on) classes.add(c); else classes.delete(c); return on; } },
+    get innerHTML() { return html; }, set innerHTML(v) { html = String(v); n.textContent = plain(v); own.length = 0; },
+    get children() { return own; }, get childNodes() { return own; }, get parentElement() { return found['..'] ||= node('parent'); }, get parentNode() { return n.parentElement; },
+    get firstElementChild() { return own[0] || (found.first ||= node('first')); }, get lastElementChild() { return own.at(-1) || (found.last ||= node('last')); }, get nextElementSibling() { return found.next ||= node('next'); },
+    get options() { return new Proxy(own, { get: (t, k) => typeof k === 'string' && /^\d+$/.test(k) ? t[k] ||= node('option') : t[k] }); },
+    get selectedOptions() { return own.filter(x => x.value === n.value).slice(0, 1); },
+    setAttribute: (k, v) => { attrs[k] = v; }, removeAttribute: k => { delete attrs[k]; }, getAttribute: k => attrs[k] ?? null, hasAttribute: k => k in attrs,
+    addEventListener: (type, f) => (listeners[type] ||= []).push(f), dispatchEvent: e => { for (const f of listeners[e.type] || []) f(e); return true; },
+    querySelector: q => found[q] ||= node(q), querySelectorAll: () => [], closest: q => found['^' + q] ||= node(q), contains: () => false, matches: () => false, getContext: anything,
+    appendChild: c => { own.push(c); if (own.length === 1 && !n.value) n.value = c.value; return c; }, append: (...c) => c.forEach(n.appendChild), add: c => n.appendChild(c),
+    replaceChildren: (...c) => { own.length = 0; own.push(...c); }, cloneNode: () => node(tag), getBoundingClientRect: () => ({ left: 0, top: 0, width: 0, height: 0 }), getClientRects: () => [],
+    load: () => { if (n.src) setTimeout(() => n.dispatchEvent({ type: 'loadedmetadata' }), 0); }, play: async () => {}, addTextTrack: () => ({}), reportValidity: () => true, canPlayType: () => '',
+  };
+  for (const name of 'removeEventListener,prepend,insertBefore,remove,focus,blur,insertAdjacentHTML,insertAdjacentElement,setCustomValidity,pause,select,setSelectionRange,scrollIntoView,showModal,close,removeChild,after,before,replaceWith,toggleAttribute'.split(',')) n[name] = () => {};
+  return n;
+}
+/** The audio worker: decodes G.726 as the real one does. */
+class AudioWorker {
+  postMessage(job) {
+    queueMicrotask(() => {
+      if (!job.parts || job.codec) { this.onerror?.({ message: 'no worker here', preventDefault() {} }); return; }
+      const pcm = G726.decode(new Uint8Array(job.parts[0].payload), 3);
+      this.onmessage({ data: { type: 'done', id: job.id, pcm: pcm.buffer, env: DSP.envelope(pcm, job.rate).buffer } });
+    });
+  }
+  terminate() {}
+}
+/** Opens the page. With `blocked`, the browser refuses its storage, as it does when site data is blocked. */
+function open({ blocked = false } = {}) {
+  const nodes = {}, saved = new Map(), hook = {}, $ = id => nodes[id] ||= node(id);
+  const observer = class { observe() {} unobserve() {} disconnect() {} };
+  const page = {
+    console: { log() {}, warn() {}, info() {}, error: e => { hook.logged = e; } }, performance, setTimeout, clearTimeout, setInterval: () => 0, clearInterval() {}, queueMicrotask, structuredClone, crypto: globalThis.crypto,
+    Blob, File, Response, TextDecoder, TextEncoder, DecompressionStream, CompressionStream, ReadableStream, WritableStream, AbortController, MessageChannel, Intl, atob, btoa,
+    ArrayBuffer, Uint8Array, Int8Array, Uint16Array, Int16Array, Uint32Array, Int32Array, Float32Array, Float64Array, Uint8ClampedArray, BigInt64Array, BigUint64Array, DataView,
+    URL: Object.assign(function (...a) { return new URL(...a); }, { createObjectURL: () => 'blob:x', revokeObjectURL() {} }), Worker: AudioWorker, MutationObserver: observer, ResizeObserver: observer, IntersectionObserver: observer,
+    HTMLElement: class {}, Element: class {}, Node: class {}, Image: class {}, Path2D: class {}, FileReader: class {}, Event: class { constructor(type) { this.type = type; } }, CustomEvent: class { constructor(type) { this.type = type; } },
+    Option: function (text, value) { return Object.assign(node('option'), { textContent: text, value }); },
+    document: { title: '', activeElement: null, body: node('body'), head: node('head'), documentElement: node('html'), getElementById: $, createElement: node, createElementNS: (_, t) => node(t), createTextNode: t => ({ textContent: t }), createDocumentFragment: () => node('fragment'),
+      querySelector: q => $('?' + q), querySelectorAll: () => [], addEventListener() {}, removeEventListener() {} },
+    localStorage: { getItem: k => saved.get(k) ?? null, setItem: (k, v) => { saved.set(k, String(v)); }, removeItem: k => { saved.delete(k); }, key: i => [...saved.keys()][i] ?? null, get length() { return saved.size; } },
+    navigator: { languages: ['zh-TW'], language: 'zh-TW', hardwareConcurrency: 4 }, location: { reload() {}, href: 'file:///x', protocol: 'file:', search: '', hash: '' }, history: { replaceState() {} }, screen: {}, devicePixelRatio: 1, innerWidth: 1200, innerHeight: 900,
+    confirm: () => true, alert() {}, open: () => null, requestAnimationFrame: f => setTimeout(f, 0), cancelAnimationFrame: clearTimeout, requestIdleCallback: f => setTimeout(f, 0), scheduler: { yield: async () => {} }, addEventListener() {}, removeEventListener() {}, dispatchEvent: () => true,
+    matchMedia: () => ({ matches: false, addEventListener() {} }), getComputedStyle: () => ({ getPropertyValue: () => '' }), getSelection: () => null, CSS: { escape: String, supports: () => false }, L: anything(),
+    MANUAL: { zh: '', en: '' }, BUILD_INFO: { version: '0.0.0', commit: 'test', built_at: '2030-01-01T00:00:00Z' }, UPDATE_MANIFEST: null, WORKER_SRC: '', HLV_WORKER_SRC: '', INTEGRITY_WORKER_SRC: '', hook,
+  };
+  page.window = page.self = page.globalThis = page.top = page.parent = page;
+  if (blocked) Object.defineProperty(page, 'localStorage', { get() { throw Object.assign(new Error('Access is denied for this document.'), { name: 'SecurityError' }); } });
+  $('tz').value = '8'; $('span').value = '30'; $('basemap').value = 'blank'; $('loadpane').hidden = false; $('mainpane').hidden = true; $('loadcancel').hidden = true;
+  vm.createContext(page);
+  for (const name of MODULES) {
+    let source = fs.readFileSync(SRC + '/' + name, 'utf8');
+    if (name === 'app.js') source = source.replace('const S = {', 'const S = hook.S = {');
+    vm.runInContext(source, page, { filename: name });
+  }
+  const summary = $('dirsum');
+  return {
+    $, page, saved, hook, S: hook.S,
+    said: id => $(id).hidden || $(id).parentHidden ? '' : $(id).textContent,
+    async pick(files) {
+      summary.attrs['aria-busy'] = 'true';
+      $('fdir').onchange({ target: { files } });
+      while ('aria-busy' in summary.attrs) await wait(2);
+      return summary.textContent;
+    },
+    async load(from, to) {
+      if (from) { $('evt').value = ''; $('wstart').value = '2030-01-01 ' + from; $('wend').value = '2030-01-01 ' + to; }
+      await $('loadbtn').onclick();
+      return $('loadmsg').textContent;
+    },
+  };
+}
+
+// ---------- synthetic recordings ----------
+const T = Date.UTC(2030, 0, 1), MIN = 60000;   // 08:00 on the page (UTC+8)
+class MemFile {
+  constructor(rel, bytes) { this.webkitRelativePath = rel; this.name = rel.split('/').pop(); this.bytes = bytes; this.size = bytes.length; this.lastModified = T; }
+  async arrayBuffer() {
+    await this.delay?.();
+    if (this.lost?.()) throw Object.assign(new Error('The requested file could not be read, typically due to permission problems that have occurred after a reference to a file was acquired.'), { name: 'NotReadableError' });
+    return this.bytes.buffer.slice(this.bytes.byteOffset, this.bytes.byteOffset + this.bytes.length);
+  }
+  slice(from, to) { const part = new MemFile(this.webkitRelativePath, this.bytes.subarray(from, to)); part.delay = this.delay; part.lost = this.lost; return part; }
+}
+const cut = (file, bytes) => new MemFile(file.webkitRelativePath, file.bytes.slice(0, bytes));
+const stamp = ms => new Date(ms).toISOString().replace(/\D/g, '').slice(0, 14);
+/** JCY-1800: one G.726 file a minute, Audio/YYYYMMDDhh00/A1mmss00.dat. */
+function g726(ch, ms) {
+  const rate = ch[0] === 'A' ? 14000 : 8000, n = rate * 60 * 3 / 8 + 34, b = Buffer.alloc(n), t = stamp(ms);
+  for (let i = 32; i < n - 2; i++) b[i] = i * 37 + ms / 1000;
+  b.write('VoyageDtRec ', 'latin1'); b.writeUInt32BE(n - 32, 26); b.write('\r\n', 30); b.write('\r\n', n - 2);
+  return new MemFile('EXPORT/Audio/' + t.slice(0, 10) + '00/' + ch + t.slice(10) + '00.dat', new Uint8Array(b));
+}
+const nmea = body => '$' + body + '*' + [...body].reduce((a, c) => a ^ c.charCodeAt(0), 0).toString(16).toUpperCase().padStart(2, '0') + '\r\n';
+function g726log(ms, bodies = ['GPZDA,000000.00,01,01,2030,00,00']) {
+  const parts = bodies.flatMap((body, k) => [Buffer.from([255, 255, k % 60, 0, 0, 1]), Buffer.from(nmea(body), 'latin1')]), t = stamp(ms);
+  return new MemFile('EXPORT/Log/' + t.slice(0, 10) + '00/L0' + t.slice(10) + '00.log', new Uint8Array(Buffer.concat(parts)));
+}
+/** JCY-1900: one AAC record a minute, Internal_Storage/audio/YYYYMMDDhhmm/A1_mmss.dat. The frames are valid, their payload is no sound. */
+function aac(ch, ms) {
+  const rate = ch[0] === 'A' ? 16000 : 8000, size = 40, frame = Buffer.alloc(size, 0x21), t = stamp(ms) + '00';
+  Buffer.from([0xff, 0xf1, 1 << 6 | (rate === 16000 ? 8 : 11) << 2, 1 << 6 | size >> 11, size >> 3 & 255, (size & 7) << 5 | 31, 0xfc]).copy(frame);
+  const payload = Buffer.concat(Array(Math.ceil(rate * 60 / 1024) + 1).fill(frame)), n = payload.length + 80, b = Buffer.alloc(n);
+  b.write('VoyageDtRec ' + t, 'latin1'); b.writeUInt32BE(0x0d0affff, 42); b[46] = ch[0] === 'A' ? 1 : 2; b.writeUInt32BE(n - 80, 48); b.write(t + ch, 52, 'latin1');
+  payload.copy(b, 72); b.write('\r\n', n - 6); b.write('\r\n', n - 2);
+  return new MemFile('EXPORT/Internal_Storage/audio/' + t.slice(0, 12) + '/' + ch + '_' + t.slice(10, 14) + '.dat', new Uint8Array(b));
+}
+/** JCY-1900: one stamped log a minute, Internal_Storage/log/YYYYMMDDhhmm/L_mmss00.log. */
+function stampedLog(ms, bodies) {
+  const parts = bodies.flatMap((body, k) => { const s = Buffer.from(nmea(body), 'latin1'), head = Buffer.alloc(32); head.writeUInt32BE(0xffff0100, 0); head.writeUInt32BE(s.length, 4); head.write(stamp(ms + k * 1000) + '00', 8, 'latin1'); head[25] = 1; return [head, s, Buffer.from([0, 0, 13, 10])]; });
+  const body = Buffer.concat(parts), head = Buffer.alloc(44), t = stamp(ms);
+  head.write('VoyageDtRec ' + t + '00', 'latin1'); head[28] = 1; head.writeUInt32BE(body.length, 32); head.write('\r\n', 42);
+  return new MemFile('EXPORT/Internal_Storage/log/' + t.slice(0, 12) + '/L_' + t.slice(10) + '00.log', new Uint8Array(Buffer.concat([head, body, Buffer.from([0, 0, 13, 10])])));
+}
+/** One folder a minute with a .itu file (G.722.1 frames of invented bits); the blocks from `lost[0]` up to `lost[1]` are none. */
+function itu(ms, lost = [0, 0]) {
+  const n = 3000, b = Buffer.alloc(44 + n * 86, 0x5a), t = new Date(ms).toISOString().slice(0, 16).replace(/[T:]/g, '-');
+  b.write('RIFF', 0); b.writeUInt32LE(b.length - 8, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(0x7221, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(16000, 24); b.writeUInt32LE(4000, 28); b.writeUInt16LE(86, 32); b.write('data', 36); b.writeUInt32LE(n * 86, 40);
+  for (let k = 0; k < n; k++) if (k < lost[0] || k >= lost[1]) Buffer.from([0, 0x7d, 0, 0, 0, 0x50]).copy(b, 44 + k * 86);
+  return new MemFile('EXPORT/' + t + '/1.itu', new Uint8Array(b));
+}
+const minutes = (n, make) => Array.from({ length: n }, (_, k) => make(T + k * MIN, k)).flat();
+
+const cases = {
+  // Browser storage refused by a setting or a policy: the main screen opens and the sound plays, nothing is kept.
+  async storage() {
+    const p = open({ blocked: true });
+    await p.pick(minutes(3, ms => [g726('A1', ms), g726log(ms)]));
+    return { message: await p.load(), main: !p.$('mainpane').hidden, play: typeof p.$('playbtn').onclick, coverage: p.$('coverage').textContent };
+  },
+  // The ninth file cannot be read while seven others are still on their way: the reason stays, no progress is written over it.
+  async progress() {
+    const slow = (files, lost) => { files.forEach((f, k) => { f.delay = () => wait(k < 8 ? 1 : k === 8 ? 20 : 60); f.lost = () => lost && k === 8; }); return files; };
+    const reading = open(), first = await reading.pick(slow(minutes(30, ms => aac('A1', ms)), true));
+    await wait(150);
+    const hashing = open(), files = slow(minutes(20, ms => g726('A1', ms)));
+    await hashing.pick(files); files[8].lost = () => true;
+    const second = await hashing.load();
+    await wait(150);
+    return { reading: first, later: reading.$('dirsum').textContent, bar: !reading.$('dirprog').hidden, hashing: second, still: hashing.$('loadmsg').textContent };
+  },
+  // The first minute cannot be read at the moment the main screen opens (a disk that woke up late), and can be a moment later.
+  async firstMinute() {
+    const p = open(), files = minutes(3, ms => [g726('A1', ms), g726log(ms)]);
+    let away = true;
+    for (const f of files) f.lost = () => away && !p.$('mainpane').hidden;
+    await p.pick(files);
+    const message = await p.load(), status = p.$('playstatus').textContent, shown = !p.$('mainpane').hidden;
+    away = false; await p.$('playbtn').onclick();
+    for (let i = 0; i < 1000 && p.$('playstatus').textContent; i++) await wait(10);
+    p.page.VDRI18n.setLocale('en');
+    return { message, shown, status, after: p.$('playstatus').textContent, playing: !p.page.__vdrReview.player.paused, identity: p.S.identity, language: p.$('datast').textContent };
+  },
+  // The main screen itself fails: the start page is shown again with the reason.
+  async mainScreen() {
+    const p = open();
+    await p.pick(minutes(2, ms => g726('A1', ms)));
+    p.page.L.map = () => { throw new Error('invented fault'); };
+    const message = await p.load();
+    return { message, start: !p.$('loadpane').hidden, main: !p.$('mainpane').hidden, stop: !p.$('loadcancel').hidden };
+  },
+  // The VHF channel and the heading had stopped before the chosen period: both are named, not left out.
+  async silent() {
+    const p = open(), turn = Array.from({ length: 60 }, () => 'HEHDT,45.0,T');
+    await p.pick(minutes(12, (ms, k) => [g726('A1', ms), ...(k < 5 ? [g726('C1', ms)] : []), g726log(ms, k < 5 ? turn : undefined)]));
+    const message = await p.load('08:08:00', '08:12:00'), rows = p.$('coverage').innerHTML.split('class="cov-row"').slice(1).map(r => [/title="([^"]*)"/.exec(r)[1], /cov-share">([^<]*)/.exec(r)[1]]);
+    return { message, channels: Object.keys(p.page.__vdrReview.channels), omitted: p.S.skippedChannels, status: p.$('datast').textContent, alert: p.said('dataalert'), rows };
+  },
+  // Interrupted copies: the last minute of a channel cut short and an empty file in the middle, both G.726.
+  async damaged() {
+    const p = open(), files = minutes(6, ms => [g726('A1', ms), g726('C1', ms), g726log(ms)]);
+    files[15] = cut(files[15], 200000); files[7] = cut(files[7], 0);
+    const summary = await p.pick(files), message = await p.load(), player = p.page.__vdrReview;
+    const gaps = Object.fromEntries(Object.entries(player.channels).map(([ch, c]) => [ch, c.qa.gaps]));
+    return { summary, message, gaps, status: p.$('datast').textContent, alert: p.said('dataalert') };
+  },
+  // JCY-1900: one sound file cut short, one empty log and one log cut short; all the rest is whole.
+  async damagedStamped() {
+    const p = open(), turn = Array.from({ length: 60 }, () => 'HEHDT,45.0,T'), files = minutes(6, ms => [aac('A1', ms), stampedLog(ms, turn)]);
+    files[4] = cut(files[4], 1000); files[5] = cut(files[5], 0); files[9] = cut(files[9], 999);
+    const summary = await p.pick(files), message = await p.load();
+    return { summary, message, unread: p.S.unread.map(f => [f.path, f.error.i18nKey]), logs: p.S.logSources.length, alert: p.said('dataalert'), status: p.$('datast').textContent, coverage: p.$('coverage').textContent };
+  },
+  // Nothing but damaged files: refused with the reason and the name of the first one.
+  async allDamaged() {
+    const p = open(), q = open();
+    return [await p.pick([cut(aac('A1', T), 1000)]), await q.pick([cut(g726('A1', T), 1000)]), p.$('loadbtn').disabled];
+  },
+  // 40 s of the second minute of an .itu export are no sound, and two blocks of the third: the first is a gap, zero-filled.
+  async lostBlocks() {
+    const p = open(), summary = await p.pick([itu(T), itu(T + MIN, [500, 2500]), itu(T + 2 * MIN, [100, 102])]), message = await p.load();
+    const { store, channels } = p.page.__vdrReview, r = await store.readRange('A1', 60, 120), whole = await store.readRange('A1', 120, 180);
+    const peak = (pcm, from, to) => pcm.subarray(from * 16000, to * 16000).reduce((most, x) => Math.max(most, Math.abs(x)), 0);
+    return { summary, message, gaps: channels.A1.qa.gaps, alert: p.said('dataalert'), coverage: p.$('coverage').textContent, read: r.qa.gaps, peaks: [peak(r.pcm, 0, 10), peak(r.pcm, 10, 50), peak(r.pcm, 50, 60)], sound: peak(whole.pcm, 0, 60) > 0, complete: whole.qa.gaps };
+  },
+  // Two voyages a month apart in one export: the break is named before loading, and a period inside it is refused before a file is read.
+  async silentPeriod() {
+    const p = open(), day = 1440 * MIN, files = minutes(3, ms => [g726('A1', ms), g726('A1', ms + 30 * day), g726log(ms)]);
+    const summary = await p.pick(files), set = (id, value) => { p.$(id).value = value; p.$(id).dispatchEvent({ type: 'input' }); };
+    let reads = 0; for (const f of files) f.delay = () => { reads++; };
+    p.$('wstart').value = '2030-01-10 08:00:00'; p.$('wend').value = '2030-01-10 09:00:00';
+    const chosen = await p.load();
+    set('evtdate', '2030-01-12'); set('evt', '12:00:00');
+    const incident = await p.load(), before = reads;
+    set('evtdate', '2030-01-31'); set('evt', '08:01:00');
+    return { summary, chosen, incident, before, after: await p.load(), start: p.page.__vdrReview.W0 - T };
+  },
+  // Many breaks: how many, and the three longest in order of time. A file one second short is none.
+  async silentMany() {
+    const p = open(), gaps = [0, 5, 6, 9, 10, 30, 32, 33, 34, 35, 36, 60];
+    return p.pick(gaps.map(k => g726('A1', T + k * MIN)));
+  },
+  // A file changed after it was opened: the reason stands beside the failure, not behind a fold.
+  async changed() {
+    const p = open(), files = minutes(2, ms => [g726('A1', ms), g726log(ms)]);
+    await p.pick(files);
+    let reads = 0; const log = files[1], bytes = log.bytes;
+    log.delay = () => { if (++reads > 1) log.bytes = Uint8Array.from(bytes, (b, i) => i === 10 ? b ^ 1 : b); };
+    return { message: await p.load(), html: p.$('loadmsg').innerHTML };
+  },
+};
+module.exports = { open, MemFile, g726, g726log, aac, stampedLog, itu, minutes, cut, T, MIN };
+if (require.main === module) cases[process.argv[2]](process.argv[3]).then(r => { process.stdout.write(JSON.stringify(r)); process.exit(0); }, e => { console.error(e); process.exit(1); });

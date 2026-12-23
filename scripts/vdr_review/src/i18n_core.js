@@ -194,6 +194,7 @@ const rows=[
  ['stream.longRecord','{channel} 含超過120秒的單筆錄音，尚不支援此記錄格式','{channel} contains a record longer than 120 seconds; this record format is not supported yet','{channel} に120秒を超える録音レコードがあります。この記録形式にはまだ対応していません','{channel} 含超过120秒的单条录音，尚不支持此记录格式'],
  ['stream.noAudio','這段時間沒有錄音','No audio in this time range','この時間範囲に録音がありません','这段时间没有录音'],
  ['stream.closed','錄音資料已關閉','Recording data is closed','録音データは閉じられています','录音数据已关闭'],
+ ['fileLost','讀不到檔案{path}：請確認磁碟仍接著，再試一次或重新選擇資料夾','Cannot read the file{path}: check that the drive is still connected, then try again or choose the folder again','ファイルを読み取れません{path}：ドライブの接続を確認し、もう一度試すか、フォルダーを選び直してください','读不到文件{path}：请确认磁盘仍连接，再试一次或重新选择文件夹'],
  ['stream.hashMismatch','來源檔 SHA-256 不符，請重新選取資料夾：{path}','Source SHA-256 mismatch; select the folder again: {path}','ソースファイルの SHA-256 が一致しません。フォルダーを選択し直してください：{path}','来源文件 SHA-256 不符，请重新选择文件夹：{path}'],
  ['stream.indexMismatch','錄音格式或時間與索引不符','Recording format or time does not match the index','録音の形式または時刻がインデックスと一致しません','录音格式或时间与索引不符'],
  ['stream.decoder','G.726 解碼器未就緒','G.726 decoder is not ready','G.726 デコーダーの準備ができていません','G.726 解码器未就绪'],

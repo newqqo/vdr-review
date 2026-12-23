@@ -19,7 +19,9 @@ const cases = {
     late: gaps(every(1, 60, 600), 0, 600), early: gaps(every(1, 0, 540), 0, 600),
     // The reports just outside the window say that the silence at its edges is a usual one.
     edges: gaps(every(60, -40, 700), 0, 600), outside: gaps([...every(1, -100, -50), ...every(1, 30, 600)], 0, 600),
-    none: gaps(every(1, 700, 800), 0, 600), empty: gaps([], 0, 600), unsorted: gaps([...every(1, 160, 600), ...every(1, 0, 100)], 0, 600), one: gaps([300000], 0, 600),
+    none: gaps(every(1, 700, 800), 0, 600), before: gaps(every(1, -500, -100), 0, 600), between: gaps([...every(1, -100, -5), ...every(1, 65, 100)], 0, 60),
+    // Every 100 s: one report in the window, or none, is usual.
+    rare: gaps(every(100, -270, 400), 0, 60), rarer: gaps(every(100, -250, 400), 0, 40), empty: gaps([], 0, 600), unsorted: gaps([...every(1, 160, 600), ...every(1, 0, 100)], 0, 600), one: gaps([300000], 0, 600),
   }),
   share: () => [C.share([], 600), C.share([[0, 60]], 600), C.share([[0, 0.1]], 600), C.share([[0, 600]], 600), C.share([], 0)],
   instruments: () => {
