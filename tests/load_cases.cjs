@@ -1,0 +1,136 @@
+'use strict';
+// From choosing a folder to the main screen: every module of the page, app.js included, on a stand-in page without a
+// browser. node load_cases.cjs <case> [folder]. All recordings are synthetic.
+const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
+const SRC = path.resolve(__dirname, '../scripts/vdr_review/src');
+const G726 = require(SRC + '/g726.js'), DSP = require(SRC + '/dsp.js');
+const MODULES = /MAIN_MODULES = \(([\s\S]*?"app\.js")\)/.exec(fs.readFileSync(SRC + '/../build.py', 'utf8'))[1].match(/\w+\.js/g);
+const wait = ms => new Promise(done => setTimeout(done, ms));
+
+// ---------- the stand-in page ----------
+/** Accepts any call and any property: the map library, a canvas context and the like. */
+function anything() {
+  const own = {};
+  return new Proxy(function () {}, {
+    get: (_, k) => k === Symbol.toPrimitive ? () => 0 : k === 'then' ? undefined : k === Symbol.iterator ? function* () {} : k in own ? own[k] : k === 'length' ? 0 : own[k] = anything(),
+    set: (_, k, v) => { own[k] = v; return true; }, apply: () => anything(), construct: () => anything(),
+  });
+}
+const plain = html => String(html).replace(/<br>/g, '\n').replace(/<[^>]*>/g, '').replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
+function node(tag) {
+  const listeners = {}, found = {}, classes = new Set(), attrs = {}, own = [];
+  let html = '';
+  const n = {
+    tag, value: '', textContent: '', hidden: false, disabled: false, checked: false, title: '', dataset: {}, files: [], own, attrs, isConnected: true,
+    clientWidth: 0, clientHeight: 0, offsetHeight: 0, scrollTop: 0, style: { setProperty() {} },
+    classList: { add: (...c) => c.forEach(x => classes.add(x)), remove: (...c) => c.forEach(x => classes.delete(x)), contains: c => classes.has(c),
+      toggle: (c, on = !classes.has(c)) => { if (on) classes.add(c); else classes.delete(c); return on; } },
+    get innerHTML() { return html; }, set innerHTML(v) { html = String(v); n.textContent = plain(v); own.length = 0; },
+    get children() { return own; }, get childNodes() { return own; }, get parentElement() { return found['..'] ||= node('parent'); }, get parentNode() { return n.parentElement; },
+    get firstElementChild() { return own[0] || (found.first ||= node('first')); }, get lastElementChild() { return own.at(-1) || (found.last ||= node('last')); }, get nextElementSibling() { return found.next ||= node('next'); },
+    get options() { return new Proxy(own, { get: (t, k) => typeof k === 'string' && /^\d+$/.test(k) ? t[k] ||= node('option') : t[k] }); },
+    get selectedOptions() { return own.filter(x => x.value === n.value).slice(0, 1); },
+    setAttribute: (k, v) => { attrs[k] = v; }, removeAttribute: k => { delete attrs[k]; }, getAttribute: k => attrs[k] ?? null, hasAttribute: k => k in attrs,
+    addEventListener: (type, f) => (listeners[type] ||= []).push(f), dispatchEvent: e => { for (const f of listeners[e.type] || []) f(e); return true; },
+    querySelector: q => found[q] ||= node(q), querySelectorAll: () => [], closest: q => found['^' + q] ||= node(q), contains: () => false, matches: () => false, getContext: anything,
+    appendChild: c => { own.push(c); if (own.length === 1 && !n.value) n.value = c.value; return c; }, append: (...c) => c.forEach(n.appendChild), add: c => n.appendChild(c),
+    replaceChildren: (...c) => { own.length = 0; own.push(...c); }, cloneNode: () => node(tag), getBoundingClientRect: () => ({ left: 0, top: 0, width: 0, height: 0 }), getClientRects: () => [],
+    load: () => { if (n.src) setTimeout(() => n.dispatchEvent({ type: 'loadedmetadata' }), 0); }, play: async () => {}, addTextTrack: () => ({}), reportValidity: () => true, canPlayType: () => '',
+  };
+  for (const name of 'removeEventListener,prepend,insertBefore,remove,focus,blur,insertAdjacentHTML,insertAdjacentElement,setCustomValidity,pause,select,setSelectionRange,scrollIntoView,showModal,close,removeChild,after,before,replaceWith,toggleAttribute'.split(',')) n[name] = () => {};
+  return n;
+}
+/** The audio worker: decodes G.726 as the real one does. */
+class AudioWorker {
+  postMessage(job) {
+    queueMicrotask(() => {
+      if (!job.parts || job.codec) { this.onerror?.({ message: 'no worker here', preventDefault() {} }); return; }
+      const pcm = G726.decode(new Uint8Array(job.parts[0].payload), 3);
+      this.onmessage({ data: { type: 'done', id: job.id, pcm: pcm.buffer, env: DSP.envelope(pcm, job.rate).buffer } });
+    });
+  }
+  terminate() {}
+}
+/** Opens the page. With `blocked`, the browser refuses its storage, as it does when site data is blocked. */
+function open({ blocked = false } = {}) {
+  const nodes = {}, saved = new Map(), hook = {}, $ = id => nodes[id] ||= node(id);
+  const observer = class { observe() {} unobserve() {} disconnect() {} };
+  const page = {
+    console: { log() {}, warn() {}, info() {}, error: e => { hook.logged = e; } }, performance, setTimeout, clearTimeout, setInterval: () => 0, clearInterval() {}, queueMicrotask, structuredClone, crypto: globalThis.crypto,
+    Blob, File, Response, TextDecoder, TextEncoder, DecompressionStream, CompressionStream, ReadableStream, WritableStream, AbortController, MessageChannel, Intl, atob, btoa,
+    ArrayBuffer, Uint8Array, Int8Array, Uint16Array, Int16Array, Uint32Array, Int32Array, Float32Array, Float64Array, Uint8ClampedArray, BigInt64Array, BigUint64Array, DataView,
+    URL: Object.assign(function (...a) { return new URL(...a); }, { createObjectURL: () => 'blob:x', revokeObjectURL() {} }), Worker: AudioWorker, MutationObserver: observer, ResizeObserver: observer, IntersectionObserver: observer,
+    HTMLElement: class {}, Element: class {}, Node: class {}, Image: class {}, Path2D: class {}, FileReader: class {}, Event: class { constructor(type) { this.type = type; } }, CustomEvent: class { constructor(type) { this.type = type; } },
+    Option: function (text, value) { return Object.assign(node('option'), { textContent: text, value }); },
+    document: { title: '', activeElement: null, body: node('body'), head: node('head'), documentElement: node('html'), getElementById: $, createElement: node, createElementNS: (_, t) => node(t), createTextNode: t => ({ textContent: t }), createDocumentFragment: () => node('fragment'),
+      querySelector: q => $('?' + q), querySelectorAll: () => [], addEventListener() {}, removeEventListener() {} },
+    localStorage: { getItem: k => saved.get(k) ?? null, setItem: (k, v) => { saved.set(k, String(v)); }, removeItem: k => { saved.delete(k); }, key: i => [...saved.keys()][i] ?? null, get length() { return saved.size; } },
+    navigator: { languages: ['zh-TW'], language: 'zh-TW', hardwareConcurrency: 4 }, location: { reload() {}, href: 'file:///x', protocol: 'file:', search: '', hash: '' }, history: { replaceState() {} }, screen: {}, devicePixelRatio: 1, innerWidth: 1200, innerHeight: 900,
+    confirm: () => true, alert() {}, open: () => null, requestAnimationFrame: f => setTimeout(f, 0), cancelAnimationFrame: clearTimeout, requestIdleCallback: f => setTimeout(f, 0), scheduler: { yield: async () => {} }, addEventListener() {}, removeEventListener() {}, dispatchEvent: () => true,
+    matchMedia: () => ({ matches: false, addEventListener() {} }), getComputedStyle: () => ({ getPropertyValue: () => '' }), getSelection: () => null, CSS: { escape: String, supports: () => false }, L: anything(),
+    MANUAL: { zh: '', en: '' }, BUILD_INFO: { version: '0.0.0', commit: 'test', built_at: '2030-01-01T00:00:00Z' }, UPDATE_MANIFEST: null, WORKER_SRC: '', HLV_WORKER_SRC: '', INTEGRITY_WORKER_SRC: '', hook,
+  };
+  page.window = page.self = page.globalThis = page.top = page.parent = page;
+  if (blocked) Object.defineProperty(page, 'localStorage', { get() { throw Object.assign(new Error('Access is denied for this document.'), { name: 'SecurityError' }); } });
+  $('tz').value = '8'; $('span').value = '30'; $('basemap').value = 'blank'; $('loadpane').hidden = false; $('mainpane').hidden = true; $('loadcancel').hidden = true;
+  vm.createContext(page);
+  for (const name of MODULES) {
+    let source = fs.readFileSync(SRC + '/' + name, 'utf8');
+    if (name === 'app.js') source = source.replace('const S = {', 'const S = hook.S = {');
+    vm.runInContext(source, page, { filename: name });
+  }
+  const summary = $('dirsum');
+  return {
+    $, page, saved, hook, S: hook.S,
+    said: id => $(id).hidden || $(id).parentHidden ? '' : $(id).textContent,
+    async pick(files) {
+      summary.attrs['aria-busy'] = 'true';
+      $('fdir').onchange({ target: { files } });
+      while ('aria-busy' in summary.attrs) await wait(2);
+      return summary.textContent;
+    },
+    async load(from, to) {
+      if (from) { $('evt').value = ''; $('wstart').value = '2030-01-01 ' + from; $('wend').value = '2030-01-01 ' + to; }
+      await $('loadbtn').onclick();
+      return $('loadmsg').textContent;
+    },
+  };
+}
+
+// ---------- synthetic recordings ----------
+const T = Date.UTC(2030, 0, 1), MIN = 60000;   // 08:00 on the page (UTC+8)
+class MemFile {
+  constructor(rel, bytes) { this.webkitRelativePath = rel; this.name = rel.split('/').pop(); this.bytes = bytes; this.size = bytes.length; this.lastModified = T; }
+  async arrayBuffer() {
+    await this.delay?.();
+    if (this.lost?.()) throw Object.assign(new Error('The requested file could not be read, typically due to permission problems that have occurred after a reference to a file was acquired.'), { name: 'NotReadableError' });
+    return this.bytes.buffer.slice(this.bytes.byteOffset, this.bytes.byteOffset + this.bytes.length);
+  }
+  slice(from, to) { const part = new MemFile(this.webkitRelativePath, this.bytes.subarray(from, to)); part.delay = this.delay; part.lost = this.lost; return part; }
+}
+const cut = (file, bytes) => new MemFile(file.webkitRelativePath, file.bytes.slice(0, bytes));
+const stamp = ms => new Date(ms).toISOString().replace(/\D/g, '').slice(0, 14);
+/** JCY-1800: one G.726 file a minute, Audio/YYYYMMDDhh00/A1mmss00.dat. */
+function g726(ch, ms) {
+  const rate = ch[0] === 'A' ? 14000 : 8000, n = rate * 60 * 3 / 8 + 34, b = Buffer.alloc(n), t = stamp(ms);
+  for (let i = 32; i < n - 2; i++) b[i] = i * 37 + ms / 1000;
+  b.write('VoyageDtRec ', 'latin1'); b.writeUInt32BE(n - 32, 26); b.write('\r\n', 30); b.write('\r\n', n - 2);
+  return new MemFile('EXPORT/Audio/' + t.slice(0, 10) + '00/' + ch + t.slice(10) + '00.dat', new Uint8Array(b));
+}
+const nmea = body => '$' + body + '*' + [...body].reduce((a, c) => a ^ c.charCodeAt(0), 0).toString(16).toUpperCase().padStart(2, '0') + '\r\n';
+function g726log(ms, bodies = ['GPZDA,000000.00,01,01,2030,00,00']) {
+  const parts = bodies.flatMap((body, k) => [Buffer.from([255, 255, k % 60, 0, 0, 1]), Buffer.from(nmea(body), 'latin1')]), t = stamp(ms);
+  return new MemFile('EXPORT/Log/' + t.slice(0, 10) + '00/L0' + t.slice(10) + '00.log', new Uint8Array(Buffer.concat(parts)));
+}
+const minutes = (n, make) => Array.from({ length: n }, (_, k) => make(T + k * MIN, k)).flat();
+
+const cases = {
+  // Browser storage refused by a setting or a policy: the main screen opens and the sound plays, nothing is kept.
+  async storage() {
+    const p = open({ blocked: true });
+    await p.pick(minutes(3, ms => [g726('A1', ms), g726log(ms)]));
+    return { message: await p.load(), main: !p.$('mainpane').hidden, play: typeof p.$('playbtn').onclick, coverage: p.$('coverage').textContent };
+  },
+};
+module.exports = { open, MemFile, g726, g726log, minutes, cut, T, MIN };
+if (require.main === module) cases[process.argv[2]](process.argv[3]).then(r => { process.stdout.write(JSON.stringify(r)); process.exit(0); }, e => { console.error(e); process.exit(1); });

@@ -1175,7 +1175,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   document.title = tr('documentTitle', { name: NAME });
   // 無本船 MMSI 時以來源分鐘檔雜湊區分，避免不同船都叫 VDR 而接上同一份進度。
   const SHIP = ownM || NAME, DAY = fmtDT(W0).slice(0, 10);
-  const KEY = ReviewState.copyKey(localStorage, S.identity, DAY);
+  const KEY = ReviewState.copyKey(() => localStorage, S.identity, DAY);
   let editor = null;
   let exportHistory = [];
   $('sessioninfo').textContent = NAME + ' · ' + fmtDT(W0).slice(0, 10);
