@@ -264,7 +264,7 @@ def check_privacy_controls(browser, html: Path, folder: Path, out: Path) -> dict
     page.wait_for_timeout(300)
     before = page.evaluate(drawn)
     page.locator("#chartaddsum").evaluate("n=>{n.textContent=''}")
-    page.locator(".leaflet-control-layers-toggle").hover()
+    page.locator(".leaflet-control-layers").hover()
     with page.expect_file_chooser() as chooser:
         page.locator("#layerChartsBtn").click()
     chooser.value.set_files(str(more))
