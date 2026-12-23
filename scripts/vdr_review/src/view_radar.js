@@ -45,6 +45,7 @@ function create(deps) {
       // ECDIS 畫面附帶的使用中海圖（錄音內記錄，不是本工具判斷）。
       + (charts ? '<span class="rs-full"><br>' + esc(charts) + '</span><span class="rs-short charts" title="' + esc(charts) + '"> · ' + esc(tr('screen.chartCount', { count: f.charts.length })) + '</span>' : '')
       + (warn.length ? ' · <span class="warn">' + esc(warn.join(' · ')) + '</span>' : '')
+      + (f.ownTime != null ? '<span class="rs-full"> · ' + esc(tr('radar.ownTime', { time: clock(f.ownTime) })) + '</span>' : '')
       + (!f.placeholder && !f.noTime ? '<span class="rs-full"> · ' + esc(tr('radar.delay', { ms: Math.round(f.recv - f.time) })) + '</span>' : '');
   }
   // Cache blobs rather than display URLs. An evicted URL must never invalidate a visible frame.
@@ -134,9 +135,13 @@ function create(deps) {
     u.error = error;
     radarTick(tNow());
   }
+  /** So many pictures may pass while one is read; further on, playback has been moved. */
+  const NEAR_PICTURES = 8;
   async function showRadar(u, f, index) {
     // When playback reaches the next picture, the one on show stays, with its own time, until the new one can replace it.
-    if (f && !au.paused && index > 0 && !u.img.hidden && !u.coming && u.frames[index - 1] === u.shown) { ++u.token; u.coming = f; }
+    // Where reading takes longer than playback needs from one picture to the next, the one being read is still shown, and then the latest.
+    const passed = f && !au.paused && !u.img.hidden && u.shown ? index - u.frames.lastIndexOf(u.shown, index) : 0;
+    if (passed > 0 && passed <= NEAR_PICTURES) { if (u.coming) return; ++u.token; u.coming = f; }
     else { clearRadar(u); u.shown = f; u.error = null; }
     const next = f && !au.paused ? u.frames[index + 1] : null;
     cancelStaleScreens(u, f, next);

@@ -49,6 +49,7 @@ function create(deps) {
           const f = u.frames[i], timed = !f.placeholder && !f.noTime;
           frames.push({ file: f.path, ...(f.picture != null ? { picture_index: f.picture } : {}), source_sha256: f.sha256 || f.block?.sha256,
             image_utc: timed ? new Date(f.time).toISOString() : null, received_utc: new Date(f.recv).toISOString(),
+            ...(f.ownTime != null ? { image_clock_not_used_utc: new Date(f.ownTime).toISOString() } : {}),
             delay_ms: timed ? f.recv - f.time : null, no_input: !!f.placeholder });
         }
         return { member: u.member, frame_count: frames.length, frames };

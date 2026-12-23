@@ -229,6 +229,7 @@ const rows=[
  ['radar.frameTime','畫面時間 {time}（VDR 收到 {received}，播放位置前 {seconds} 秒）','Image time {time} (received by the VDR {received}, {seconds} s before the playback position)','画面時刻 {time}（VDR 受信 {received}、再生位置の {seconds} 秒前）','画面时间 {time}（VDR 收到 {received}，播放位置前 {seconds} 秒）'],
  ['radar.shortAge','{time} · 前 {seconds} 秒','{time} · {seconds} s before','{time}・{seconds} 秒前','{time} · 前 {seconds} 秒'],
  ['radar.receivedTime','VDR 收到時間 {time}（播放位置前 {seconds} 秒）','Received by the VDR {time} ({seconds} s before the playback position)','VDR 受信時刻 {time}（再生位置の {seconds} 秒前）','VDR 收到时间 {time}（播放位置前 {seconds} 秒）'],
+ ['radar.ownTime','畫面自己的時鐘 {time}，差太多，不採用','The clock of the image, {time}, is too far off and not used','画面自体の時計 {time} は差が大きいため不使用','画面自己的时钟 {time}，差太多，不采用'],
  ['radar.none','這個時間之前沒有畫面','No image at or before this time','この時刻以前の画面はありません','这个时间之前没有画面'],
  ['radar.firstAt','這個時間之前沒有畫面；這個來源的第一張在 {time}（{seconds} 秒後）','No image yet: this source’s first image is at {time} ({seconds} s from now)','この時刻以前の画面はありません。このソースの最初の画面は {time}（{seconds} 秒後）','这个时间之前没有画面；这个来源的第一张在 {time}（{seconds} 秒后）'],
  ['radar.jumpFirst','跳到那裡','Go there','そこへ移動','跳到那里'],

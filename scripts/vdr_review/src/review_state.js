@@ -21,9 +21,9 @@ function noteStamp(ms, tz) {
 function eventNotes(text, start, end, tz, correctionMs) {
  const rows = [], unresolved = [], day = 86400000;
  const lines = text.split(/\r?\n/).map((line, index) => {
-  const m = /^\s*(@)?(?:(\d{4}-\d{2}-\d{2})[T ])?(\d{1,2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?)(Z|[+-]\d{2}:\d{2}(?::\d{2})?)?(?:\s+(.*))?$/.exec(line);
+  const m = /^\s*(@)?(?:(\d{4}[-/]\d{1,2}[-/]\d{1,2})[T ])?(\d{1,2}[:：]\d{2}(?:[:：]\d{2}(?:\.\d{1,3})?)?)(Z|[+-]\d{2}:\d{2}(?::\d{2})?)?(?:\s+(.*))?$/.exec(line);
   const reject = () => { unresolved.push(index + 1); return line; };
-  if (!m) return /^\s*(?:@|\d{1,2}:|\d{4}-\d{2}-\d{2})/.test(line) ? reject() : line;
+  if (!m) return /^\s*(?:@|\d{1,2}[:：]|\d{4}[-/]\d{1,2}[-/]\d{1,2})/.test(line) ? reject() : line;
   const [, anchor, date, clock, zone, label = ''] = m;
   let offset = tz;
   if (zone === 'Z') offset = 0;
@@ -32,7 +32,7 @@ function eventNotes(text, start, end, tz, correctionMs) {
    if (h > 14 || min > 59 || sec > 59 || h === 14 && (min || sec)) return reject();
    offset = (zone[0] === '-' ? -1 : 1) * (h * 3600 + min * 60 + sec);
   }
-  let stamp = parseDateTime((date || '1970-01-01') + ' ' + clock, offset);
+  let stamp = parseDateTime((date || '1970-01-01') + ' ' + clock.replaceAll('：', ':'), offset);
   if (stamp == null) return reject();
   const correction = anchor ? correctionMs : 0;
   if (!date) {

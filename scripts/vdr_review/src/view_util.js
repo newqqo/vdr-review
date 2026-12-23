@@ -107,10 +107,29 @@
     same(el, next);
   }
 
+  /** The control was reached with the keyboard, or is typed in. @param {any} el */
+  const byKey = el => !!el?.matches?.(':focus-visible');
+  /**
+   * Draws the contents of `node` anew. A control in it that was reached with the keyboard has the focus again afterwards:
+   * otherwise the next Space would go to playback. After a click with the mouse Space is playback, and nothing is done.
+   * @param {any} node @param {() => void} draw
+   */
+  function keepFocus(node, draw) {
+    const page = node.ownerDocument, held = page?.activeElement;
+    if (!held || held === node || !node.contains(held) || !byKey(held)) { draw(); return; }
+    const controls = () => /** @type {any[]} */ ([...node.querySelectorAll('button,input,select,textarea,summary,a[href],[tabindex]')]);
+    const name = (/** @type {any} */ el) => el.tagName + '#' + el.id + JSON.stringify({ ...el.dataset });
+    const place = controls().indexOf(held), mark = name(held);
+    draw();
+    const now = controls(), like = now.filter(el => name(el) === mark && !el.disabled), same = like.includes(now[place]) ? now[place] : like[0];
+    // Gone or no longer possible (the last page): the nearest one before it.
+    (same || now.slice(0, place + 1).reverse().find(el => !el.disabled) || now[0])?.focus({ preventScroll: true });
+  }
+
   /** From this speed (kn) a vessel is under way; below it the course reported is that of the errors of the position. */
   const UNDER_WAY = 0.5;
 
-  const api = { patch, lastAtOrBefore, lastT, PAGE_ROWS, pageControls, pageStart, download, toClipboard, sizeText, signed, helm, steadyHeight, UNDER_WAY };
+  const api = { patch, lastAtOrBefore, lastT, PAGE_ROWS, pageControls, pageStart, download, toClipboard, sizeText, signed, helm, steadyHeight, byKey, keepFocus, UNDER_WAY };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.VDRViewUtil = api;
 })(typeof self !== 'undefined' ? self : this);

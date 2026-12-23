@@ -13,7 +13,7 @@ function text(id, key, params = {}, fullKey = false) {
   node.textContent = VDRI18n.t(node.dataset.i18n, params);
 }
 function rawText(id, value) { const node = $(id); delete node.dataset.i18n; delete node.dataset.i18nParams; htmlBindings.delete(id); node.textContent = value; }
-function html(id, render) { const node = $(id); delete node.dataset.i18n; delete node.dataset.i18nParams; htmlBindings.set(id, render); node.innerHTML = render(); }
+function html(id, render) { const node = $(id); delete node.dataset.i18n; delete node.dataset.i18nParams; htmlBindings.set(id, render); VDRViewUtil.keepFocus(node, () => { node.innerHTML = render(); }); }
 function uiError(key, params = {}) { const error = new Error(tr(key, params)); error.uiKey = key; error.uiParams = params; error.i18nKey = 'appui.' + key; error.i18nParams = params; return error; }
 const errorText = error => error?.uiKey ? tr(error.uiKey, error.uiParams) : VDRI18n.errorText(error);
 // A reason with the file it is about, which not every reason names.
@@ -720,12 +720,17 @@ $('tz').addEventListener('input', zoneSign); // typing and the spinner both send
   zoneSign();
 }
 $('tz').addEventListener('change', () => {
-  const z = +$('tz').value; if (!Number.isFinite(z) || z < -12 || z > 14) return;
+  const z = typedZone(); if (z == null) return;
   const a = parseDT($('wstart').value), b = parseDT($('wend').value);
   TZ = Math.round(z * 3600); parseAis(z);
   if (!$('evt').value.trim()) { if (a != null) $('wstart').value = fmtDT(a); if (b != null) $('wend').value = fmtDT(b); if (S.cover) $('evtdate').value = fmtDT(S.cover[0]).slice(0, 10) === fmtDT(S.cover[1] - 1).slice(0, 10) ? fmtDT(S.cover[0]).slice(0, 10) : ''; }
   setWindowFromEvent();
 });
+/** The time zone in its field, or null: an empty field is not UTC+0. */
+function typedZone() {
+  const value = $('tz').value, zone = +value;
+  return String(value).trim() && zone >= -12 && zone <= 14 ? zone : null;
+}
 
 // ---------- 3. AIS CSV ----------
 // AIS source rules (AIS_MODES, aisTrack, windowTrack, candidateDistance) are in view_vessels.js.
@@ -751,7 +756,7 @@ $('fcsv').onchange = async (e) => {
       else texts.push({ name: f.name, text: new TextDecoder().decode(buf) });
     }
     if (selection !== S.csvSelection) return;
-    const zone = +$('tz').value, parsed = [];
+    const zone = typedZone() ?? TZ / 3600, parsed = [];
     let due = performance.now() + 8;
     for (const c of texts) {
       const steps = AISCSV.csvSteps(c.text, zone);
@@ -765,7 +770,7 @@ $('fcsv').onchange = async (e) => {
       }
     }
     S.csv = null; S.csvTexts = texts; S.csvNames = texts.map(c => c.name); S.csvSources = csvSources;
-    const now = +$('tz').value;
+    const now = typedZone() ?? TZ / 3600;
     parseAis(now, zone === now ? parsed : null);
   } catch (err) { if (selection !== S.csvSelection) return; S.csv = null; S.csvTexts = null; S.csvSources = []; S.csvReport = () => errHTML(tr('csvUnreadable')) + '<details><summary class="note">' + esc(tr('details')) + '</summary>' + esc(errorText(err)) + '</details>'; html('csvsum', S.csvReport); }
   finally { if (selection === S.csvSelection) { S.csvReading = false; $('loadbtn').disabled = !S.canLoad; } }
@@ -918,9 +923,10 @@ async function recordingIdentity(cls, onProgress) {
 
 $('loadbtn').onclick = async () => {
   const msg = $('loadmsg'), bar = $('loadbar');
-  TZ = Math.round(+$('tz').value * 3600);
-  if (!Number.isFinite(TZ) || TZ < -43200 || TZ > 50400) { text('loadmsg', 'invalidZone'); return; }
-  parseAis(+$('tz').value);
+  const zone = typedZone();
+  if (zone == null) { text('loadmsg', 'invalidZone'); return; }
+  TZ = Math.round(zone * 3600);
+  parseAis(zone);
   if (!S.cls || !S.cover) { text('loadmsg', 'selectSource'); return; }
   if ($('evt').value.trim()) { setWindowFromEvent(); if (S.eventError) { const error = S.eventError; html('loadmsg', () => errHTML(errorText(error))); return; } }
   const W0 = parseDT($('wstart').value), W1 = parseDT($('wend').value);
@@ -1039,7 +1045,10 @@ $('loadbtn').onclick = async () => {
         if (x.error) { screens.errors.push({ kind: 'radar', error: x.error, path: f.path }); continue; }
         // An HLD-B file gives one frame per picture; those are not kept in the folder index.
         for (const r of Array.isArray(x.r) ? x.r : [x.r]) {
-          screens.frames.push({ ...r, vendor: f.hldb ? 'hldb' : f.vee ? 'vee' : f.dm100 ? 'dm100' : 'jrc', member: f.unit, band: f.band, legacy: !!f.legacy, time: r.time ?? r.recv, noTime: r.time == null, path: f.path, file: f.file, sha256: x.hash });
+          const vendor = f.hldb ? 'hldb' : f.vee ? 'vee' : f.dm100 ? 'dm100' : 'jrc';
+          // The clock of a radar or an ECDIS can be wrong by minutes or a zone: then the picture has the time of its receipt, as in the other formats.
+          const time = vendor === 'jrc' && r.time != null && Math.abs(r.time - r.recv) > 60000 ? null : r.time;
+          screens.frames.push({ ...r, vendor, member: f.unit, band: f.band, legacy: !!f.legacy, time: time ?? r.recv, noTime: time == null, ...(time !== r.time ? { ownTime: r.time } : {}), path: f.path, file: f.file, sha256: x.hash });
         }
         if (!f.vee && !Array.isArray(x.r) && Number.isFinite(x.size) && Number.isFinite(x.modified)) read[f.path] = { size: x.size, modified: x.modified, sha256: x.hash, frame: x.r };
       }
@@ -1559,10 +1568,11 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   });
   $('go').addEventListener('input', () => $('go').setCustomValidity(''));
   $('go').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); $('gobtn').click(); } });
-  // A time without its date belongs to the day of the review window; over two days, to the one where it falls inside.
+  // A time without its date belongs to the day of the review window; over several days, to the only one where it falls inside.
   const timeHere = (value) => {
     const whole = parseDT(value); if (whole != null) return whole;
-    const days = [...new Set([reviewStart(), reviewEnd() - 1].map((ms) => fmtDT(ms).slice(0, 10)))];
+    const days = [], last = fmtDT(reviewEnd() - 1).slice(0, 10);
+    for (let ms = reviewStart(); days.at(-1) !== last && ms < reviewEnd() + 86400000; ms += 86400000) days.push(fmtDT(ms).slice(0, 10));
     const times = days.map((day) => parseDT(day + ' ' + value.trim())).filter((t) => t != null);
     const inside = times.filter((t) => t >= reviewStart() && t <= reviewEnd());
     return inside.length === 1 ? inside[0] : inside.length ? null : times[0] ?? null;
@@ -1639,9 +1649,11 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   function offsetLabels() {
     const b = $('tcbtn');
     timeHint();
-    text('tcbtn', OFS ? 'offsetCorrected' : 'offsetNone', { offset: (OFS > 0 ? '+' : '') + OFS.toFixed(1) });
+    // As it was typed: one decimal, more only where they say something.
+    const exact = (/** @type {number} */ v) => v.toFixed(3).replace(/0{1,2}$/, '');
+    text('tcbtn', OFS ? 'offsetCorrected' : 'offsetNone', { offset: (OFS > 0 ? '+' : '') + exact(OFS) });
     b.classList.toggle('ok', !!OFS);
-    b.title = OFS ? tr('offsetBasis', { basis: OFS_BASIS || tr('notProvided'), sign: OFS > 0 ? '−' : '+', seconds: Math.abs(OFS).toFixed(1) }) : tr('offsetUncorrected');
+    b.title = OFS ? tr('offsetBasis', { basis: OFS_BASIS || tr('notProvided'), sign: OFS > 0 ? '−' : '+', seconds: exact(Math.abs(OFS)) }) : tr('offsetUncorrected');
   }
   function updateUtc(t) {
     $('sourceUtc').textContent = new Date(Math.round((t - OFS) * 1000)).toISOString();
@@ -1653,13 +1665,19 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     if (open) updateUtc(tNow());
   }
   $('tcbtn').onclick = () => showCorrection($('tcpanel').hidden);
+  /** The panel closes; with the keyboard the focus goes back to the button that opened it. @param {number} seconds @param {string} basis */
+  function applied(seconds, basis) {
+    const keyed = VDRViewUtil.byKey(document.activeElement);
+    setOffset(seconds, basis); showCorrection(false);
+    if (keyed) $('tcbtn').focus();
+  }
   $('tcok').onclick = () => {
     const v = +$('tcofs').value;
     if (!Number.isFinite(v) || Math.abs(v) > 3600) { alert(tr('offsetInvalid')); return; }
     if (v && !$('tcbasis').value.trim()) { alert(tr('offsetBasisRequired')); return; }
-    setOffset(v, $('tcbasis').value.trim()); showCorrection(false);
+    applied(v, $('tcbasis').value.trim());
   };
-  $('tcclr').onclick = () => { setOffset(0, ''); showCorrection(false); };
+  $('tcclr').onclick = () => applied(0, '');
 
   // ---- 資料流清單與本聲道資料狀況（view_streams.js）----
   const { renderStreams, renderDataStatus, versionInfo } = VDRStreamsView.create({ ...view, nav, sel, codecName, fmtDur, fmtOffset, clockRest, CLOCK_WARN_S,

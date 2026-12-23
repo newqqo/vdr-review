@@ -1,0 +1,63 @@
+"""Times and dates as they are typed, the time of a picture, and the focus after a redraw; the cases are in times_cases.cjs."""
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+NODE = shutil.which("node")
+CASES = Path(__file__).with_name("times_cases.cjs")
+pytestmark = pytest.mark.skipif(not NODE, reason="node is not installed")
+
+
+def case(name):
+    out = subprocess.run([NODE, str(CASES), name], check=True, capture_output=True, text=True, encoding="utf-8")
+    return json.loads(out.stdout)
+
+
+def test_notes_take_the_dates_people_type_and_name_the_lines_they_cannot_read():
+    r = case("notes")
+    for line in ("08:40 x", "2030/01/02 08:40:00 x", "2030/1/2 08:40 x", "2030-1-2 08:40 x", "@2030/01/02 08:40 x"):
+        assert r[line][:2] == [[["2030-01-02 08:40:00", "x"]], []], line
+        assert r[line][2] == ("@" if line[0] == "@" else "") + "2030-01-02T08:40:00.000+08:00 x"
+    # The colon of a Chinese or Japanese keyboard.
+    assert r["08：40：05 x"][:2] == [[["2030-01-02 08:40:05", "x"]], []]
+    # Meant as a time but not readable: the line is named and stays as it is.
+    for line in ("2030/1/3 08:4 x", "08：4 x"):
+        assert r[line] == [[], [1], line]
+    assert r["only words"] == [[], [], "only words"]
+
+
+def test_a_time_without_its_date_goes_to_the_only_day_it_fits():
+    r = case("jump")
+    assert r["one"] == "2030-01-01 08:30:00"
+    assert r["night"][:2] == ["2030-01-01 20:00:00", "2030-01-02 03:00:00"]
+    # Over three dates: the day in the middle counts too, and where two fit the date is asked for.
+    assert r["long"] == ["2030-01-02 12:00:00", None, None, "2030-01-02 03:00:00"]
+    assert r["west"] == "2030-01-02 12:00:00"
+
+
+def test_an_empty_time_zone_is_not_utc():
+    assert case("zone") == [8, -3.5, 0, None, None, None, None, None]
+
+
+def test_a_picture_with_a_wrong_clock_has_the_time_of_its_receipt():
+    r = case("pictures")
+    assert r["right"] == [-1500, False, "jrc"]
+    # What the picture's own clock said is kept, to be shown beside it.
+    assert r["slow"] == [0, True, "jrc", -600000] and r["local"] == [0, True, "jrc", 28800000]
+    assert r["none"] == [0, True, "jrc"]
+    assert r["other"] == [-600000, False, "dm100"]
+
+
+def test_the_correction_is_shown_as_it_was_typed():
+    said = case("correction")
+    assert [x.strip() for x in said[1::2]] == ["+2.0", "-12.25", "+0.04", "+37.125"]
+    assert said[2::2] == ["−2.0", "+12.25", "−0.04", "−37.125"]
+
+
+def test_the_focus_stays_where_the_keyboard_put_it():
+    assert case("focus") == {"same": "b", "clicked": None, "off": "b", "gone": "a"}
