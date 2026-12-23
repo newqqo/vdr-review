@@ -675,7 +675,7 @@ def run(html: Path, executable: str, out: Path) -> dict:
         # The event log of the JCY-1800/1850: records with a known meaning are listed, the others counted.
         page.locator("#toolDock [data-tab=event]").click()
         events = page.locator("#eventList").inner_text()
-        assert "序列埠輸入 CH 1（埠 0・Synthetic GPS｜GP-1）" in events and "中斷（載入開始時已是如此，自 2026-10-23 16:59:00.000 起）" in events, events
+        assert "序列埠輸入 CH 1（埠 0・Synthetic GPS｜GP-1）" in events and "中斷（載入開始時已是如此，自 2026-10-23 16:59:00 起）" in events, events
         assert "雷達畫面 CH 1 收圖" in events and "面板代碼 7000（雷達 CH 1 沒有畫面訊號）" in events and "按下確認（推定）" in events and "1B-06" not in events, events
         page.locator("#streamDetails").evaluate("n => { n.open = true; }")
         page.wait_for_function("document.getElementById('streamList').innerText.includes('共 5 筆，載入時段內 3 筆（列在「事件」）。另有 1 筆意義不明，未列出。')")
