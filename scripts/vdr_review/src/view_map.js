@@ -82,6 +82,9 @@ function create(deps) {
       overlayLabels.splice(overlayLabels.indexOf(entry), 1);
     }
     if (!S.csv || !ownM || !S.csv.tracks[ownM]) return;
+    // A position off the ship's way is only a point: a line to it and back would cross the map.
+    const ways = VDRVesselsView.ways(S.csv.tracks[ownM]), wayOf = new Map();
+    ways.forEach((way, i) => { for (const r of way) wayOf.set(r, i); });
     const byDay = {};
     // AIS CSV timestamps are integral milliseconds. Reuse the displayed
     // day for each run, leaving pre-epoch dates to the original formatter.
@@ -100,13 +103,30 @@ function create(deps) {
     // turn all of the position arrays into strings on every comparison.
     for (const [day, pts] of Object.entries(byDay).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) {
       const cur = day === winDay, col = cur ? '#ffe066' : colors[ci++ % colors.length], g = L.layerGroup();
-      L.polyline(DSP.trackLines(pts.map(here)), { color: col, weight: cur ? 3 : 2, opacity: 0.9 }).addTo(g);
-      for (const p of pts) L.circleMarker(here(p), { radius: 2, color: col, weight: 1 }).bindTooltip(() => esc(tr('map.positionTooltip', { time: day + ' ' + fmtDT(p[0]).slice(11), speed: p[3] ?? '—', heading: p[5] ?? '—' })).replace(/\n/g, '<br>')).addTo(g);
+      ways.forEach((_, i) => L.polyline(DSP.trackLines(pts.filter((p) => wayOf.get(p) === i).map(here)), { color: col, weight: cur ? 3 : 2, opacity: 0.9 }).addTo(g));
+      const marks = L.layerGroup().addTo(g), lists = [pts.filter((p) => wayOf.has(p)), pts.filter((p) => !wayOf.has(p))];
+      let marked = '';
+      const mark = (/** @type {number} */ most) => {
+        const every = lists.map((list) => Math.ceil(list.length / most));
+        if (String(every) === marked) return;
+        marked = String(every); marks.clearLayers();
+        if (most) lists.forEach((list, k) => list.forEach((p, i) => {
+          if (i % every[k] === 0) L.circleMarker(here(p), { radius: 2, color: col, weight: 1 }).bindTooltip(() => esc(tr('map.positionTooltip', { time: day + ' ' + fmtDT(p[0]).slice(11), speed: p[3] ?? '—', heading: p[5] ?? '—' })).replace(/\n/g, '<br>')).addTo(marks);
+        }));
+      };
       const key = cur ? 'map.currentDay' : 'map.otherDay';
-      const entry = { layer: g, key, day };
-      history.push(entry); overlayLabels.push(entry); layerControl.addOverlay(g, tr(key, { day })); g.addTo(map);
+      const entry = { layer: g, key, day, mark };
+      g.addTo(map); history.push(entry); overlayLabels.push(entry); layerControl.addOverlay(g, tr(key, { day }));
     }
+    markHistory();
   }
+  /** The lines hold every position. Points, with their time, are drawn for the days shown and evenly fewer where there are too many. */
+  function markHistory() {
+    const POINTS = 20000;
+    const shown = history.filter((entry) => map.hasLayer(entry.layer));
+    for (const entry of history) entry.mark(shown.includes(entry) ? Math.ceil(POINTS / shown.length) : 0);
+  }
+  map.on('overlayadd overlayremove', (e) => { if (history.some((entry) => entry.layer === e.layer)) markHistory(); });
   ownHistory();
   // The grid follows the basemap (on without one) until the person switches it themselves.
   let gridChosen = false, gridAuto = false;
@@ -160,20 +180,22 @@ function create(deps) {
   }
   function drawChart(layer, g) {
     const color = CHART_COLOR[layer.kind] || CHART_COLOR.other, dashed = layer.kind === 'channels' || layer.kind === 'lights';
+    // Longitudes are taken nearest to the ship, each part of a feature as a whole.
+    const beside = (/** @type {number[][]} */ line) => { const by = line.length ? near(line[0][0], line[0][1])[1] - line[0][1] : 0; return by ? line.map(([lat, lon]) => [lat, lon + by]) : line; };
     for (const f of layer.features) {
       let shape;
       if (layer.geometry === 'point') {
         const opts = { radius: layer.kind === 'wrecks' ? 4 : 3, color, weight: 1, fillColor: layer.kind === 'lights' ? '#facc15' : color, fillOpacity: 0.9 };
-        for (const at of Array.isArray(f.g[0]) ? f.g : [f.g]) L.circleMarker(at, opts).bindTooltip(() => chartTip(layer, f.p)).addTo(g);
+        for (const at of Array.isArray(f.g[0]) ? f.g : [f.g]) L.circleMarker(near(at[0], at[1]), opts).bindTooltip(() => chartTip(layer, f.p)).addTo(g);
         continue;
       }
-      if (layer.geometry === 'line') shape = L.polyline(f.g, { color, weight: layer.kind === 'depth' ? 1 : 1.5, opacity: layer.kind === 'depth' ? 0.55 : 0.9, dashArray: dashed ? '6 4' : null });
-      else shape = L.polygon(f.g, { color, weight: 1, opacity: 0.8, fillOpacity: 0.04, dashArray: layer.kind === 'channels' ? '6 4' : null });
+      if (layer.geometry === 'line') shape = L.polyline(f.g.map(beside), { color, weight: layer.kind === 'depth' ? 1 : 1.5, opacity: layer.kind === 'depth' ? 0.55 : 0.9, dashArray: dashed ? '6 4' : null });
+      else shape = L.polygon(f.g.map(beside), { color, weight: 1, opacity: 0.8, fillOpacity: 0.04, dashArray: layer.kind === 'channels' ? '6 4' : null });
       shape.bindTooltip(() => chartTip(layer, f.p), { sticky: true }).addTo(g);
     }
   }
   // One entry in the layer list for each kind of data, and for each date when a kind is loaded with several.
-  /** @type {Map<string, { layer: any, chart: any, text: () => string }>} */
+  /** @type {Map<string, { layer: any, chart: any, text: () => string, shapes: Map<any, any[]> }>} */
   const chartGroups = new Map();
   // Charts lie under the tracks: areas at the bottom, then lines, then points, so that pointing at a light gives its name and not that of the area around it.
   function chartsToBack() {
@@ -182,18 +204,23 @@ function create(deps) {
     for (const r of [0, 1, 2]) for (const l of drawn) if (rank(l) === r) l.bringToBack();
   }
   map.on('overlayadd', (e) => { if ([...chartGroups.values()].some((c) => c.layer === e.layer)) chartsToBack(); });
-  S.addCharts = (layers) => {
+  /** Draws layers; those they take the place of, from a file chosen again after a change, are taken off. */
+  S.addCharts = (layers, replaced = []) => {
+    for (const old of replaced) for (const entry of chartGroups.values()) { for (const shape of entry.shapes.get(old) || []) entry.layer.removeLayer(shape); entry.shapes.delete(old); }
     for (const layer of layers) {
       const key = [chartName(layer), layer.date].join('/');
       let entry = chartGroups.get(key);
       if (!entry) {
         const several = () => [...chartGroups.values()].some((c) => c.chart !== layer && chartName(c.chart) === chartName(layer));
-        entry = { layer: L.layerGroup(), chart: layer, text: () => tr('chart.layer', { kind: chartName(layer) }) + (several() ? ' ' + (layer.date || tr('chart.dateUnknown')) : '') };
+        entry = { layer: L.layerGroup(), chart: layer, text: () => tr('chart.layer', { kind: chartName(layer) }) + (several() ? ' ' + (layer.date || tr('chart.dateUnknown')) : ''), shapes: new Map() };
         chartGroups.set(key, entry); overlayLabels.push(entry);
         if (!chartFrames(layer)) entry.layer.addTo(map);
       }
+      const before = entry.layer.getLayers().length;
       drawChart(layer, entry.layer);
+      entry.shapes.set(layer, entry.layer.getLayers().slice(before));
     }
+    for (const [key, entry] of chartGroups) if (!entry.shapes.size) { chartGroups.delete(key); overlayLabels.splice(overlayLabels.indexOf(entry), 1); layerControl.removeLayer(entry.layer); map.removeLayer(entry.layer); }
     for (const entry of chartGroups.values()) { layerControl.removeLayer(entry.layer); layerControl.addOverlay(entry.layer, entry.text()); }
     chartsToBack();
   };
@@ -283,8 +310,8 @@ function create(deps) {
     othPoly.bindTooltip(() => esc(names[osel.value] || osel.value) + ($('fixed').checked ? esc(tr('map.fixedMedian')) : ''));
     for (const [source, key, dashArray] of [['vdr', 'aisVdr', null], ['gatehouse', 'aisGatehouse', '6 6']]) {
       const arr = aisSources[source][osel.value], inUse = arr === otherTrack();
-      if (!arr) continue;
-      L.polyline(DSP.trackLines(arr.map(here)), { color: '#e07b00', weight: inUse ? 3 : 2, opacity: inUse ? 0.95 : 0.6, dashArray })
+      // Two ships with one MMSI get a line each, and a wrong position none.
+      for (const way of arr ? VDRVesselsView.ways(arr) : []) L.polyline(DSP.trackLines(way.map(here)), { color: '#e07b00', weight: inUse ? 3 : 2, opacity: inUse ? 0.95 : 0.6, dashArray })
         .bindTooltip(() => esc(tr(key))).addTo(othTracks);
     }
   }
@@ -550,8 +577,9 @@ function create(deps) {
       while (lo < hi) { const m = (lo + hi) >> 1; if (H[m][0] < t - 900) lo = m + 1; else hi = m; }
       for (let i = lo; i < H.length && H[i][0] <= t; i++) {
         const r = H[i];
+        if (r[1] == null) continue;
         tr.push(here(r));
-        if (od && gi && r[0] >= t - 600 && r[0] % gi === 0) L.polygon(hullLL(r[1], r[2], r[3], od), { color: '#7fd6d6', weight: 1, fill: false, opacity: 0.8 }).addTo(ghosts);
+        if (od && r[3] != null && gi && r[0] >= t - 600 && r[0] % gi === 0) L.polygon(hullLL(r[1], r[2], r[3], od), { color: '#7fd6d6', weight: 1, fill: false, opacity: 0.8 }).addTo(ghosts);
       }
       trail.setLatLngs(DSP.trackLines(tr)); trailEnd = t;
     }

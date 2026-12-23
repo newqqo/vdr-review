@@ -678,7 +678,7 @@ def _radar_variants(members):
     at = far.index(b"Time: ") + 6
     far[at:at + 3] = b"Thu"                                                   # weekday is not checked …
     year = far.index(b" 20", at) + 1
-    far[year:year + 4] = b"2031"                                              # … but a year off is refused
+    far[year:year + 4] = b"2031"                                              # … and a year off is no time of the picture
     members["radar1_1.5001"] = bytes(far)
     sp = bytearray(members["sporadic.5001"])
     struct.pack_into("<H", sp, 64 + 2, struct.unpack_from("<H", sp, 64 + 2)[0] + 1)   # counts no longer add up to N
@@ -695,11 +695,12 @@ def test_damaged_radar_or_input_records_are_reported_and_the_rest_still_reads(ex
         members["sporadic.5003"] = bytes(sp)
     rewrite_block(extract, "block.1.5003", chain_backwards)
     r = node("""run(async()=>{""" + READ_ALL + """
-  return out.map(o=>({id:o.b.blockId,records:o.records.length,radar:o.radar.map(f=>f.member),digital:o.digital&&o.digital.length,
+  return out.map(o=>({id:o.b.blockId,records:o.records.length,radar:o.radar.map(f=>f.member),clock:o.radar.map(f=>f.noTime?[f.time-f.recv,f.ownTime-f.recv>300*86400000]:null),digital:o.digital&&o.digital.length,
     errors:o.errors.map(e=>[e.kind,e.error.i18nKey])}));
 });""", DIR=str(extract))
     by = {o["id"]: o for o in r}
-    assert by[5001]["records"] == 58 and by[5001]["radar"] == [] and by[5001]["digital"] is None
-    assert sorted(by[5001]["errors"]) == [["radar", "core.furuno.radar"], ["radar", "core.furuno.radarTime"], ["sporadic", "core.furuno.sporadic"]]
+    assert by[5001]["records"] == 58 and by[5001]["radar"] == ["radar1_1"] and by[5001]["digital"] is None
+    assert by[5001]["clock"] == [[0, True]]                                    # shown at the time of receipt, with its own beside it
+    assert sorted(by[5001]["errors"]) == [["radar", "core.furuno.radar"], ["sporadic", "core.furuno.sporadic"]]
     assert by[5003]["errors"] == [["sporadic", "core.furuno.sporadic"]] and by[5003]["radar"] == ["radar0_0", "radar1_1"]
     assert all(by[b]["errors"] == [] for b in (5000, 5002, 5004, 5005))

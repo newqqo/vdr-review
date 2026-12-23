@@ -38,6 +38,27 @@ const cases = {
     const one = (time, f = {}) => { const screens = { frames: [] }; Function('screens', 'f', 'r', 'x', body)(screens, { unit: 'E1', ...f }, { time, recv }, {}); const g = screens.frames[0]; return [g.time - recv, g.noTime, g.vendor, ...(g.ownTime != null ? [g.ownTime - recv] : [])]; };
     return { right: one(recv - 1500), slow: one(recv - 600000), local: one(recv + 28800000), none: one(null), other: one(recv - 600000, { dm100: true }) };
   },
+  // A FURUNO radar whose own clock is off: beyond a minute the time of receipt counts; only one received outside the block is not used.
+  radarClock() {
+    const F = require(src('furuno.js')), jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xc0, 0, 11, 8, 0, 100, 0, 100, 1, 1, 0x11, 0, 0xff, 0xda, 0, 2, 1, 2, 3, 0xff, 0xd9]), T = Date.UTC(2030, 0, 15, 12);
+    const picture = (received, own) => {
+      const said = new Date(own).toUTCString().replace(' GMT', ''), body = Buffer.concat([Buffer.from([10]), Buffer.from('image/jpegVDRI/1.0\r\nTime: ' + said + '\r\nTime-ms: 0\r\nSource: SYN\r\n\0'), jpeg]), head = Buffer.alloc(20);
+      head.writeUInt32LE(received / 1000, 0); head.writeUInt32LE(12 + body.length - jpeg.length, 8); head.writeUInt32LE(jpeg.length, 12);
+      return new Uint8Array(Buffer.concat([head, body]));
+    };
+    const read = (off, late = 5000) => { try { const r = F.parseRadar(picture(T + late, T + late + off * 1000), 'x', T); return [(r.time - r.recv) / 1000, !!r.noTime, r.ownTime == null ? null : (r.ownTime - r.recv) / 1000, r.placeholder]; } catch (e) { return e.i18nKey; } };
+    return { right: read(-2), minute: read(60), more: read(70), slow: read(-300), local: read(28800), received: read(0, 90000), both: read(-90, 90000) };
+  },
+  // While playing, a jump back to one of the first pictures: the later one does not stay on show until that is read; the next one in turn does.
+  jumpBack() {
+    const view = fs.readFileSync(src('view_radar.js'), 'utf8'), a = view.indexOf('  const NEAR_PICTURES'), body = view.slice(a, view.indexOf('  function radarTick(t)', a));
+    const run = (from, to) => {
+      const frames = Array.from({ length: 40 }, (_, i) => ({ i })), u = { frames, img: { hidden: false }, shown: frames[from], coming: null, token: 0 };
+      Function('au', 'clearRadar', 'cancelStaleScreens', 'radarBlob', 'URL', 'radarFailed', 'uiError', 'radarTick', 'tNow', body + 'return showRadar;')({ paused: false }, x => { x.img.hidden = true; x.coming = null; }, () => {}, () => new Promise(() => {}))(u, frames[to], to);
+      return u.img.hidden ? null : u.shown.i;
+    };
+    return { next: run(6, 7), few: run(1, 8), back: run(6, 2), first: run(30, 0), far: run(3, 30) };
+  },
   correction() {
     const said = [], node = { classList: { toggle() {} } };
     for (const OFS of [0, 2, -12.25, 0.04, 37.125]) Function('$', 'timeHint', 'text', 'tr', 'OFS', 'OFS_BASIS', cut('  function offsetLabels() {', '  function updateUtc(t)') + 'offsetLabels();')(

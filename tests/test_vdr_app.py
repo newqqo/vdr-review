@@ -569,7 +569,7 @@ console.log(JSON.stringify({fade:TARGET_FADE_MS,hide:TARGET_HIDE_MS,before:at(99
     assert r["last"] == [7000, 600000, True] and r["gone"] is None
     vessels, view_map, app = source_of("view_vessels.js"), source_of("view_map.js"), source_of("app.js")
     # A vessel chosen on the map stays in the list even when it never came within 3 km, and says so.
-    assert "cands.push([selected, d, d === null ? 'candidateUnknown' : d < LISTED ? 'candidate' : 'candidateFar']);" in vessels and "const LISTED = 3000;" in vessels
+    assert "d === null ? 'candidateUnknown' : d < LISTED ? 'candidate' : 'candidateFar'" in vessels and "if (chosen) add(selected, chosen, null);" in vessels and "const LISTED = 3000;" in vessels
     assert "marker.on('click', () => chooseOther(m));" in view_map and "vessels.choose(m)" in app
 
 
@@ -640,26 +640,30 @@ def test_target_changes_reuse_own_positions_with_gaps_only_in_the_same_time_wind
     part = source[source.index("  let H = [],"):source.index("  function renderSetSummary(")]
     code = "const DSP=require(" + json.dumps(dsp) + "),{hullSize,pointing,placeAt,plausible,nearestPass,middleHeading}=require(" + json.dumps((SRC / "view_vessels.js").as_posix()) + ");\n" + """
 const assert=require('node:assert/strict'),T0=0,DUR=82,MLAT=111132;
-let OFS=0,calls=0,summary;const ofs=()=>OFS;
+const corner=s=>Math.hypot(Math.max(s.A,s.B),Math.max(s.C,s.D));
+let OFS=0,calls=0;const ofs=()=>OFS;
 // Unknown for more than a minute, in which the ship moved.
 const own=[[0,1,179.999],[2000,1,179.999],[80000,1.001,179.999],[83000,1.001,179.999]];
-function ownHdgAt(t){calls++;return t===1?null:90}
+function ownHdgAt(t){calls++;return t===2?null:90}
 const fixed={checked:false},$=k=>k==='fixed'?fixed:{value:4};
-function afterModel(){}function renderSetSummary(od,td,mn){summary=mn}
+function afterModel(){}function renderSetSummary(){}
 """ + part + """
-recalc();assert.equal(closestHull,null);assert.equal(calls,83);
-assert.deepEqual(H.map(row=>row[0]),[0,2,80,81,82]);
-otherWay=[0,42000,84000].map(t=>[t,1,-179.999,3,90,90]);
-recalc();assert.equal(calls,83);assert.equal(summary,H[0]);assert.equal(closestHull,H[0]);
-assert.ok(summary[4]>200 && summary[4]<230);
+recalc();assert.equal(closestModel,null);assert.equal(calls,6);
+// Every second has its row, and what is not known in it is null.
+assert.deepEqual(H.map(row=>row[0]),Array.from({length:83},(_,s)=>s));
+assert.deepEqual(H.filter(row=>row[1]!=null).map(row=>row[0]),[0,1,2,80,81,82]);assert.equal(H[2][3],null);
+// She goes away at 2 m/s.
+otherWay=[0,42000,84000].map(t=>[t,1,-179.999+t*2e-8,3,90,90]);
+recalc();assert.equal(calls,6);assert.equal(closestModel.t,0);assert.equal(H[0][4],closestModel.metres);assert.equal(H[2][4],null);
+assert.ok(closestModel.metres>200 && closestModel.metres<230);
 otherFixed={lat:1,lon:179.999,hdg:90};fixed.checked=true;OFS=0.9;
 // The second before a period that starts at 0.9 s is drawn, and is not the closest moment.
-recalc();assert.equal(calls,83);assert.equal(summary[4],0);assert.equal(summary,H[1]);
-OFS=1;recalc();assert.equal(calls,166);assert.deepEqual(H.map(row=>row[0]),[2,80,81,82,83]);
+recalc();assert.equal(calls,6);assert.equal(H[0][4],0);assert.deepEqual(closestModel,{t:1,metres:0,hulls:true});
+OFS=1;recalc();assert.equal(calls,12);assert.deepEqual([H[0][0],H.at(-1)[0]],[1,83]);
 // A degree of longitude is half as long at 60 degrees north.
-for(const p of own)p[1]=60;OFS=0;fixed.checked=false;otherWay=[0,42000,84000].map(t=>[t,60,-179.999,3,90,90]);
-recalc();assert.ok(summary[4]>100 && summary[4]<115);
-otherWay=null;recalc();assert.equal(summary,null);assert.equal(closestHull,null);
+for(const p of own)p[1]=60;OFS=0;fixed.checked=false;otherWay=[0,42000,84000].map(t=>[t,60,-179.999+t*4e-8,3,90,90]);
+recalc();assert.ok(closestModel.metres>100 && closestModel.metres<115);
+otherWay=null;recalc();assert.equal(closestModel,null);
 """
     subprocess.run(["node", "-e", code], check=True, text=True, encoding="utf-8")
 

@@ -489,10 +489,11 @@ function parseRadar(bytes, path, blockStart) {
     time = m && /^\d{1,3}$/.test(ms) ? strictUtc(+m[3], MONTHS.indexOf(m[2].toLowerCase()) + 1, +m[1], +m[4], +m[5], +m[6], +ms) : null;
     if (time == null || mime !== 'image/jpeg' || declared !== jpeg.length) bad();
   }
-  const at = time ?? recv;
-  // 畫面時間必須在本區塊附近；離很遠代表時間欄理解錯了，這張不用。
-  if (!(at >= blockStart - 60000 && at <= blockStart + BLOCK_MS + 60000)) throw coreError('furuno.radarTime', { path });
-  return { time: at, recv, placeholder: time == null, active: clean(f.active).toLowerCase(), source: clean(f.source), location: clean(f.location),
+  // 收到的時間必須在本區塊附近；離很遠代表時間欄理解錯了，這張不用。
+  if (!(recv >= blockStart - 60000 && recv <= blockStart + BLOCK_MS + 60000)) throw coreError('furuno.radarTime', { path });
+  // As for the other formats: a display clock more than a minute off is no time of the picture.
+  const wrong = time != null && Math.abs(time - recv) > 60000;
+  return { time: wrong ? recv : time ?? recv, recv, ...(wrong ? { noTime: true, ownTime: time } : {}), placeholder: time == null, active: clean(f.active).toLowerCase(), source: clean(f.source), location: clean(f.location),
     width: size.width, height: size.height, start, length: jpeg.length };
 }
 

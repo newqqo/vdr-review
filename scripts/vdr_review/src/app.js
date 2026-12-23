@@ -583,7 +583,7 @@ function chartName(layer) {
 async function readCharts(files) {
   const layers = [], failed = [];
   for (const f of files) {
-    try { for (const layer of await VDRCharts.parseChartZip(new Uint8Array(await f.arrayBuffer()), f.name)) layers.push(layer); }
+    try { for (const layer of await VDRCharts.parseChartZip(new Uint8Array(await f.arrayBuffer()), f.name, failed)) layers.push(layer); }
     catch (err) { failed.push({ name: f.name, err }); }
   }
   return { layers: layers.sort((a, b) => Number(chartFrames(a)) - Number(chartFrames(b))), failed };
@@ -601,8 +601,9 @@ $('fchart').onchange = async (e) => {
   if (!files.length) return;
   const box = $('chartsum'); box.hidden = false; box.setAttribute('aria-busy', 'true'); text('chartsum', 'chart.reading');
   const { layers, failed } = await readCharts(files);
-  S.charts = layers; box.removeAttribute('aria-busy');
-  html('chartsum', () => chartSummary(layers, failed));
+  if (layers.length) S.charts = layers;   // when none could be read, those chosen before stay
+  box.removeAttribute('aria-busy');
+  html('chartsum', () => chartSummary(S.charts, failed));
 };
 $('fchartAdd').onchange = async (e) => {
   const files = [...e.target.files]; e.target.value = '';
@@ -610,8 +611,11 @@ $('fchartAdd').onchange = async (e) => {
   clearTimeout(chartNoteTimer);
   text('chartaddsum', 'chart.reading');
   const { layers, failed } = await readCharts(files);
-  const added = layers.filter((l) => !S.charts.some((c) => c.id === l.id)); // the same file chosen again is drawn once
-  S.charts.push(...added); S.addCharts?.(added);
+  // The same file chosen again is drawn once; one of the same name with other content takes the place of all its layers.
+  const of = (all, file) => all.filter((l) => l.file === file), content = (all) => all.map((l) => l.id + l.content).sort().join();
+  const changed = [...new Set(layers.map((l) => l.file))].filter((file) => content(of(S.charts, file)) !== content(of(layers, file)));
+  const added = layers.filter((l) => changed.includes(l.file)), replaced = S.charts.filter((c) => changed.includes(c.file));
+  S.charts = S.charts.filter((c) => !replaced.includes(c)).concat(added); S.addCharts?.(added, replaced);
   html('chartaddsum', () => chartSummary(layers, failed));
   if (!failed?.length) chartNoteTimer = setTimeout(() => { htmlBindings.delete('chartaddsum'); $('chartaddsum').textContent = ''; }, 10000);
 };
@@ -740,43 +744,59 @@ function typedZone() {
 // Times without a zone use the zone field, so keep the text and parse it again when the zone changes.
 function parseAis(zone, parsed) {
   if (!S.csvTexts || (S.csv && S.csvZone === zone)) return;
-  const csv = S.csv = AISCSV.merge(parsed || S.csvTexts.map(c => AISCSV.parseCsvText(c.text, zone))); S.csvZone = zone;
-  const n = Object.keys(csv.tracks).length, files = S.csvNames.length;
-  S.csvReport = () => esc((n ? '✓ ' : tr('csvNoPosition')) + tr('csvSummary', { files, rows: csv.rows, ships: n }) + (csv.skipped ? tr('csvSkipped', { count: csv.skipped }) : '') + (csv.outliers ? tr('csvOutliers', { count: csv.outliers }) : ''));
+  S.csv = AISCSV.merge(parsed || S.csvTexts.map(c => AISCSV.parseCsvText(c.text, zone))); S.csvZone = zone;
+  aisReport();
+}
+/** The files in use, and those of the last selection that could not be read. */
+function aisReport() {
+  const csv = S.csv, failed = S.csvFailed, files = S.csvNames.length;
+  const span = (a, b) => tr('csvSpan', { start: a.slice(0, 16), end: b.slice(a.slice(0, 10) === b.slice(0, 10) ? 11 : 0, 16) });
+  S.csvReport = () => [csv ? esc('✓ ' + tr('csvSummary', { files, rows: csv.rows, ships: Object.keys(csv.tracks).length }) + span(fmtDT(csv.first), fmtDT(csv.last))
+    + (csv.skipped ? tr('csvSkipped', { count: csv.skipped }) : '') + (csv.missing.length ? tr('csvNoColumn', { fields: csv.missing.join(tr('sep.list')).toUpperCase() }) : '')) : errHTML(tr('csvUnreadable')), ...failed.map((x) => errHTML(fileError(x.name, x.err)))].join('<br>');
   html('csvsum', S.csvReport);
 }
 $('fcsv').onchange = async (e) => {
+  const files = [...e.target.files]; e.target.value = '';   // so that a file corrected in the meantime can be chosen again
+  if (!files.length) return;
   const selection = S.csvSelection = (S.csvSelection || 0) + 1;
   S.csvReading = true; $('loadbtn').disabled = true;
   const box = $('csvsum'); box.hidden = false; text('csvsum', 'reading');
-  const texts = [], csvSources = [];
+  const texts = [], csvSources = [], parsed = [], failed = [], zone = typedZone() ?? TZ / 3600;
+  let due = performance.now() + 8;
   try {
-    for (const f of e.target.files) {
-      // One read per file: the recorded hash describes exactly the bytes that are parsed.
-      const buf = await f.arrayBuffer();
-      csvSources.push({ file: f.name, bytes: buf.byteLength, sha256: await sha256(buf) });
-      if (/\.zip$/i.test(f.name)) { for (const c of await AISCSV.unzipCsvs(new Uint8Array(buf))) texts.push({ name: f.name + '／' + c.name, text: c.text }); }
-      else texts.push({ name: f.name, text: new TextDecoder().decode(buf) });
-    }
-    if (selection !== S.csvSelection) return;
-    const zone = typedZone() ?? TZ / 3600, parsed = [];
-    let due = performance.now() + 8;
-    for (const c of texts) {
-      const steps = AISCSV.csvSteps(c.text, zone);
-      for (;;) {
-        const result = steps.next();
-        if (result.done) { parsed.push(result.value); break; }
-        if (performance.now() < due) continue;
-        await VDRProject.yieldTask();
-        if (selection !== S.csvSelection) return;
-        due = performance.now() + 8;
+    for (const f of files) {
+      let tables = [], source = null;
+      try {
+        // One read per file: the recorded hash describes exactly the bytes that are parsed.
+        const buf = new Uint8Array(await f.arrayBuffer());
+        source = { file: f.name, bytes: buf.byteLength, sha256: await sha256(buf) };
+        tables = /\.zip$/i.test(f.name) ? (await AISCSV.unzipCsvs(buf, failed)).map(c => ({ name: f.name + '／' + c.name, text: c.text })) : [{ name: f.name, text: AISCSV.decodeText(buf) }];
+      } catch (err) { failed.push({ name: f.name, err }); }
+      if (selection !== S.csvSelection) return;
+      for (const c of tables) {
+        try {
+          const steps = AISCSV.csvSteps(c.text, zone);
+          let result = steps.next();
+          for (; !result.done; result = steps.next()) {
+            if (performance.now() < due) continue;
+            await VDRProject.yieldTask();
+            if (selection !== S.csvSelection) return;
+            due = performance.now() + 8;
+          }
+          if (!result.value.rows) throw uiError('csvNoPosition', { count: result.value.skipped });
+          parsed.push(result.value); texts.push(c);
+          if (!csvSources.includes(source)) csvSources.push(source);
+        } catch (err) { failed.push({ name: c.name, err }); }
       }
     }
-    S.csv = null; S.csvTexts = texts; S.csvNames = texts.map(c => c.name); S.csvSources = csvSources;
-    const now = typedZone() ?? TZ / 3600;
-    parseAis(now, zone === now ? parsed : null);
-  } catch (err) { if (selection !== S.csvSelection) return; S.csv = null; S.csvTexts = null; S.csvSources = []; S.csvReport = () => errHTML(tr('csvUnreadable')) + '<details><summary class="note">' + esc(tr('details')) + '</summary>' + esc(errorText(err)) + '</details>'; html('csvsum', S.csvReport); }
-  finally { if (selection === S.csvSelection) { S.csvReading = false; $('loadbtn').disabled = !S.canLoad; } }
+    S.csvFailed = failed;
+    // When none could be read, the tracks loaded before stay.
+    if (texts.length) {
+      S.csv = null; S.csvTexts = texts; S.csvNames = texts.map(c => c.name); S.csvSources = csvSources;
+      const now = typedZone() ?? TZ / 3600;
+      parseAis(now, zone === now ? parsed : null);
+    } else aisReport();
+  } finally { if (selection === S.csvSelection) { S.csvReading = false; $('loadbtn').disabled = !S.canLoad; } }
   // Chosen from the map of a loaded recording: put the new tracks on it.
   if ($('loadpane').hidden) S.addAis?.();
 };

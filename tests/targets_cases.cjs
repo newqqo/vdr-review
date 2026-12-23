@@ -33,8 +33,10 @@ function page(own, other, { to = 600, heading = () => 0, theirs = SMALL } = {}) 
   const offered = $('other').options.length - 1;
   v.choose('9'); v.otherChanged(); v.recalc();
   const pass = W.nearestPass(W.closest(W.plausible(own), () => 10, 0, to * 1000, { size: LARGE, heading: ms => heading(ms / 1000) }), W.windowTrack(other, 0, to * 1000) || [], theirs);
-  return { offered, label: $('other').options[1].textContent.split(' · ')[0], model: summary.match(/modelClosest (.*?) *$/)?.[1] ?? null,
-    table: pass && [Math.round(pass.t / 1000), Math.round(pass.range * 1852), pass.hull == null ? null : Math.round(pass.hull)] };
+  const [label, , mark] = $('other').options[1].textContent.split(' · ');
+  return { offered, label, marked: mark === 'notContinuous', model: summary.match(/modelClosest (.*?) *$/)?.[1] ?? null,
+    table: pass && [Math.round(pass.t / 1000), Math.round(pass.range * 1852), pass.hull == null ? null : Math.round(pass.hull)], gap: pass && pass.gap / 1000,
+    broken: pass?.broken && [pass.broken.count, pass.broken.left && Math.round(pass.broken.left.range * 1852)], samples: v.samples, hAt: v.hAt };
 }
 /** Repeatable numbers between two limits. @param {number} seed */
 function chance(seed) {
@@ -76,17 +78,68 @@ const cases = {
         next = s;
         if (u(0, 1) >= loss) track.push(spot(s + u(0, late), y + u(-8, 8), x + u(-8, 8), Math.round(v * 10) / 10, course, null));
       }
-      track.sort((a, b) => a[0] - b[0]); reports += track.length; lost += require(SRC + '/gatehouse.js').dropOutliers(track).length - W.plausible(track).length;
+      track.sort((a, b) => a[0] - b[0]); reports += track.length; lost += track.length - W.onWays(track).length;
     }
     return { moored: [0, 4000].map(far => kept(moored(far))), small: [0, 900].map(far => kept(small(far))), noSpeed: kept(small(900, null)), reports: reports > 5000, lost,
       // The wrong one lay beside the own ship.
-      passed: page(each(1, 1080, s => spot(s, s * 5 + 1300, 0)), moored(4000), { to: 1080 }).table };
+      passed: page(each(1, 1080, s => spot(s, s * 5 + 1300, 0)), moored(4000), { to: 1080 }).table,
+      // How far off one wrong report has to be to be left out: a report every 10 s at 10 kn, one every 30 s at 5 kn, and a ship that says 0 kn at 10 kn.
+      off: [[10, 10, 10], [30, 5, 5], [10, 10, 0]].map(([step, v, said]) => { for (let far = 20; ; far += 20) if (kept(each(step, 1200, s => spot(s, s * v * .5144, s === 600 ? far : 0, said, 0, 0)))) return far; }),
+      // The last report of the period is a wrong one, and the next one shows it.
+      end: page(each(1, 600, s => spot(s, 0, 0)), each(10, 700, s => spot(s, s === 600 ? 5 : 4000, 0, 0, null, 0)), { to: 600 }).table[1] };
   },
-  /** Two ships that send one MMSI: the nearer counts, though it is the one heard less. A run of wrong positions is no second ship, and neither are some of them all over the place. */
+  /** Two ships and more that send one MMSI: the nearer counts, however seldom she is heard, and it is said. */
   sameNumber() {
     const own = each(1, 600, s => spot(s, s * 5 - 1500, 0)), near = each(30, 600, s => spot(s, 0, 150, 0, null, 0), 7), far = each(6, 600, s => spot(s, 9000 - s, 0, 2, 180, 180));
-    const both = [...near, ...far].sort((a, b) => a[0] - b[0]), run = far.map(r => r[0] > 200000 && r[0] < 290000 ? spot(r[0] / 1000, 0, 150, 2, 180, 180) : r), u = chance(3), some = far.map((r, i) => i % 9 === 4 ? spot(r[0] / 1000, u(-900, 900), u(-900, 900), 2, 180, 180) : r);
-    return { near: page(own, near), both: page(own, both), run: page(own, run).offered, some: page(own, some).offered };
+    const mix = (...all) => all.flat().sort((a, b) => a[0] - b[0]), say = track => { const { offered, label, marked, model, table, broken } = page(own, track); return { offered, label, marked, model, table, broken }; };
+    const silent = track => track.map(r => [r[0], r[1], r[2], null, null, r[5]]), part = (track, a, b) => track.filter(r => r[0] >= a * 1000 && r[0] <= b * 1000), passing = each(10, 600, s => spot(s, (s - 300) * 4, 150, 8, 0, 0));
+    const run = far.map(r => r[0] > 200000 && r[0] < 290000 ? spot(r[0] / 1000, 0, 150, 2, 180, 180) : r), u = chance(3), some = far.map((r, i) => i % 9 === 4 ? spot(r[0] / 1000, u(-900, 900), u(-900, 900), 2, 180, 180) : r);
+    // Without a speed column; heard only while the other one is silent; heard four times; a third ship; and a speed of 0 kn all the way.
+    const others = { noSpeeds: silent(mix(near, far)), alone: mix(part(passing, 250, 350), far.filter(r => r[0] < 245000 || r[0] > 355000)), four: mix(part(near, 217, 307), far),
+      three: mix(near, far, each(7, 600, s => spot(s, -8000 - s, 0, 2, 180, 180), 2)), stuck: mix(passing.filter((_, i) => i % 3 === 0).map(r => [r[0], r[1], r[2], 0, 0, 0]), far) };
+    return { near: say(near), both: say(mix(near, far)), twice: say(mix(part(near, 277, 307), far)), run: say(run), some: say(some),
+      others: Object.fromEntries(Object.entries(others).map(([kind, track]) => { const r = say(track); return [kind, [r.offered, r.marked, r.table[1], r.broken && r.broken[0]]]; })) };
+  },
+  /** A file from ashore keeps every report: of two ships with one number, of a craft at 62 knots, and a wrong position beside the own ship. */
+  ashore() {
+    const G = require(SRC + '/gatehouse.js'), own = each(1, 600, s => spot(s, s * 5 - 1500, 0)), seen = track => { const pass = W.nearestPass(W.closest(own, () => 10, 0, 600000), track); return pass && [Math.round(pass.t / 1000), Math.round(pass.range * 1852)]; };
+    const file = track => G.merge([G.parseCsvText('timestamp_utc,mmsi,latitude,longitude,sog,cog,heading\n' + track.map(([t, ...r]) => [new Date(t).toISOString(), 200000109, ...r].join(',')).join('\n'))]).tracks[200000109];
+    const both = [...each(30, 600, s => spot(s, 0, 150, 0, null, 0), 7), ...each(6, 600, s => spot(s, 9000 - s, 0, 2, 180, 180))].sort((a, b) => a[0] - b[0]);
+    const fast = each(10, 600, s => spot(s, s * 32 - 9600, 900, 62, 0, 0)), wrong = each(10, 600, s => spot(s, s === 200 ? -480 : 3000, 0, 2, 90, 90));
+    // The table at one moment, of the same reports received by the VDR and in a file.
+    const root = { VDRVesselsView: W, VDRViewUtil: require(SRC + '/view_util.js'), VDR: { navSampleAt: () => null }, DSP: D };
+    Function('self', 'document', 'localStorage', require('node:fs').readFileSync(SRC + '/view_targets.js', 'utf8'))(root, { createElement: () => ({}) }, { getItem: () => null });
+    const now = (source, sec) => {
+      const aisSources = { vdr: {}, gatehouse: {} }, el = { value: 'vdr-first', hidden: false, open: false }; aisSources[source][200000109] = file(wrong);
+      const table = root.VDRTargets.create({ $: () => el, tr: String, queryMs: t => t * 1000, ais: { statics: {} }, nav: {}, ownReports: own.map(([t, lat, lon]) => ({ t, lat, lon })), names: {}, aisSources, osel: el });
+      table.tick(sec); return table.rows(sec).map(r => Math.round(r.range * 1852));
+    };
+    return { both: [file(both).length - both.length, seen(file(both))], fast: [file(fast).length - fast.length, seen(file(fast))], wrong: [file(wrong).length - wrong.length, seen(file(wrong))], now: [now('vdr', 203), now('gatehouse', 203), now('gatehouse', 213)] };
+  },
+  /** What the table of the whole period says beside the name and the time, and in the tooltips. */
+  table() {
+    const own = each(1, 600, s => spot(s, s * 5 - 1500, 0)), far = each(6, 600, s => spot(s, 9000 - s, 0, 2, 180, 180)), mix = (...all) => all.flat().sort((a, b) => a[0] - b[0]);
+    const root = { VDRVesselsView: W, VDRViewUtil: require(SRC + '/view_util.js'), VDR: { navSampleAt: () => ({ value: 10 }) }, DSP: D }, lines = [], blank = () => ({ textContent: '', title: '', dataset: {}, style: {}, setAttribute() {} });
+    const make = () => ({ ...blank(), set innerHTML(html) { this.cells = [...html.matchAll(/<td/g)].map(() => ({ ...blank(), firstChild: blank() })); } });
+    const body = { firstChild: null, insertBefore(line) { lines.push(line); }, contains: () => false }, period = blank(), table = { style: { setProperty() {} }, focus() {} }; period.dataset.mode = 'period';
+    const box = { ownerDocument: { activeElement: null }, querySelector: s => s === 'tbody' ? body : table, querySelectorAll: s => s === '[data-mode]' ? [period] : [] }, els = { targetList: box, targetDetails: { open: true } };
+    Function('self', 'document', 'localStorage', require('node:fs').readFileSync(SRC + '/view_targets.js', 'utf8'))(root, { createElement: make }, { getItem: () => null });
+    const tracks = { 1: mix(each(30, 600, s => spot(s, 0, 150, 0, null, 0), 7), far), 2: mix([spot(301, 0, 200, 2, 180, 180)], far), 3: each(180, 600, s => spot(s, s * 2 - 600, 400, 4, 0, 0), 120), 4: each(10, 600, s => spot(s, 0, 500, 0, null, 0)) };
+    const aisSources = { vdr: Object.fromEntries(Object.entries(tracks).map(([m, t]) => [m, W.windowTrack(t, 0, 600000)])), gatehouse: {} };
+    const targets = root.VDRTargets.create({ $: id => els[id] ||= { value: 'vdr-first' }, tr: (k, p) => k + (p ? ' ' + Object.values(p).join('/') : ''), esc: String, fmtClock: s => String(s).padEnd(8), fmtDT: ms => 'at ' + ms / 1000, S: {}, tz: () => 0, queryMs: t => t * 1000, tNow: () => 0,
+      reviewStart: () => 0, reviewEnd: () => 600000, ais: { statics: {} }, nav: {}, ownReports: own.map(([t, lat, lon]) => ({ t, lat, lon })), ownHdgAt: () => 0, dims: () => null, names: { 1: 'ONE', 2: 'TWO', 3: 'THREE', 4: 'FOUR' }, aisSources, osel: { value: '' } });
+    targets.tick(0); period.onclick();
+    return Object.fromEntries(lines.map(l => [l.dataset.mmsi, [l.cells[0].firstChild.textContent, l.cells[4].textContent.replace(/ +/g, ' ').trim(), l.title.split('\n').slice(1), l.cells[0].firstChild.title.split('\n').length]]));
+  },
+  /** The heading of the other ship between two reports: the short way round, and over 90° that of the nearer report. */
+  heading() {
+    const at = (a, b, ms) => { const h = W.placeAt([spot(0, 0, 0, 5, 10, a), spot(60, 100, 0, 5, 10, b)], ms)[2]; return h == null ? null : Math.round(h); };
+    return [at(350, 20, 30000), at(80, 170, 20000), at(80, 175, 20000), at(80, 175, 40000), at(null, 100, 1000)];
+  },
+  /** Nothing is known of the own ship, or of her heading, from 200 to 400 s: neither the curve nor the hulls go on there. */
+  missing() {
+    const all = each(1, 600, s => spot(s, s * 5 - 1500, 0)), other = each(10, 600, s => spot(s, 0, 300, 0, null, 0)), say = r => ({ rows: r.samples().length, known: r.samples().filter(x => x[4] != null).length, between: r.hAt(300), after: r.hAt(400.5) !== null, model: r.model });
+    return { positions: say(page(all.filter(r => r[0] <= 200000 || r[0] >= 400000), other)), heading: say(page(all, other, { heading: s => s > 200 && s < 400 ? null : 0 })) };
   },
   /** The own heading is missing while the ships pass, and the bow could have swung towards the other then; and it is missing long before. */
   blind() {
@@ -125,6 +178,8 @@ const cases = {
     // Another ship 2 NM ahead and 0.4 NM to the right, 8 kn south: abeam after 6 minutes. Reports every 10 s, 3 s off the full minute.
     const meet = (dt, first = 3) => { const out = []; for (let s = first; s <= 1200; s += dt) out.push([s * 1000, lat + north(2 - 8 * s / 3600), 121 + east(0.4), 8, 180]); return out; };
     const wrong = meet(10); wrong.splice(20, 0, [198 * 1000 + 500, lat + north(0.6), 121, 8, 180]);
+    // She comes straight at the own ship, which lies still, and turns away at the report of 60 s.
+    const turned = [[0, lat, 121 + east(.4), 12, 270], [60000, lat, 121 + east(.2), 2, 90], [120000, lat, 121 + east(.3), 8, 90]], gap = track => W.closest(own, () => 12, 0, 20 * min)(track)?.gap;
     const berth = [[0, lat, 121 + east(0.05), 0, null], [180000, lat, 121 + east(0.05), 0, null], [360000, lat, 121 + east(0.05), 0, null]], still = own.map(([t]) => [t, lat, 121]);
     return {
       meet: run(meet(10)),
@@ -132,7 +187,8 @@ const cases = {
       seldom: run(meet(120)),
       // A window that ends before they meet.
       early: run(meet(10), { to: 4 * min }), late: run(meet(10), { from: 8 * min }),
-      wrong: run(wrong),
+      wrong: run(W.plausible(wrong)), turned: W.closest(own.map(([t]) => [t, lat, 121]), () => null, 0, 20 * min)(turned).row.slice(3),
+      gaps: [gap(meet(10)), gap(meet(120)), gap(meet(120).slice(0, 4))],
       // A ship on the next berth: not while both are stopped, but as soon as the own ship moves.
       berthed: run(berth, { mine: still, speed: () => 0 }), leaving: run(berth, { mine: still, speed: t => t >= 200000 ? 1 : 0 }), unknown: run(berth, { mine: still, speed: () => null }),
       nothing: [run([]), run(meet(10), { mine: [] }), run([[99 * min, lat, 121, 5, 0]])],

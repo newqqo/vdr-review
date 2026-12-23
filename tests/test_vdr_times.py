@@ -65,3 +65,15 @@ def test_the_correction_is_shown_as_it_was_typed():
 
 def test_the_focus_stays_where_the_keyboard_put_it():
     assert case("focus") == {"same": "b", "clicked": None, "off": "b", "gone": "a"}
+
+
+def test_a_furuno_radar_with_a_wrong_clock_is_shown_at_the_time_of_receipt():
+    r = case("radarClock")
+    assert r["right"] == [-2, False, None, False] and r["minute"] == [60, False, None, False]
+    assert (r["more"], r["slow"], r["local"]) == ([0, True, 70, False], [0, True, -300, False], [0, True, 28800, False])
+    # Received outside its block: the time field is not understood.
+    assert r["received"] == r["both"] == "core.furuno.radarTime"
+
+
+def test_after_a_jump_back_the_later_picture_does_not_stay_on_show():
+    assert case("jumpBack") == {"next": 6, "few": 1, "back": None, "first": None, "far": None}
