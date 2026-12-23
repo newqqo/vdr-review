@@ -33,6 +33,8 @@ def test_one_frequency_is_told_from_a_voice_and_kept_beside_the_waveform():
         # Two seconds at 20 bins a second; the bin in which it begins or ends may be no clean tone.
         assert 39 <= loud <= 42 and loud - 2 <= tones <= loud and all(abs(x - 2400) <= 15 for x in hertz)
     assert r["voice"][0] >= 39 and r["voice"][1] <= 2 and r["quiet"][1] == 0
+    # One strong overtone of a high voice, 520 Hz here, is no beep.
+    assert r["high"][0] >= 39 and r["high"][1] == 0
     assert r["length"] == 241 and abs(r["first"] - 2) <= 0.1 and abs(r["last"] - 9.45) <= 0.1 and 46 <= r["some"] <= 52
     assert abs(r["code"] - 1000) <= 15
 

@@ -63,6 +63,8 @@ const cases = {
       crowded: H.share([[10, 10.4]], [3, 3, 3, 3, 3]),
       // The second call of an order is short; nothing that short is another line.
       twice: H.share([[10, 11], [11.8, 12.05]], [5]),
+      // The same little sound is the next speaker when it was going on where the sound was stopped.
+      starting: H.share([[10, 12], [13, 13.4]], [5], { cut: true }), answered: H.share([[10, 12], [13, 13.4]], [5]),
       spoken: ['Midships', 'Hard to port', '右滿舵', '舵角 20', 'はい', '네', '...', ''].map(H.spoken) });
   },
   marks() {

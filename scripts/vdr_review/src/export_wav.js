@@ -159,9 +159,9 @@ function create(deps) {
       ais_filter: 'invalid/unavailable values removed; GateHouse obvious outliers filtered; model distances are estimates, not survey measurements' };
   }
   let exportBusy = false;
-  /** The name of a sound file or of a ZIP of them: channels, first and last second in the displayed time, as the video has it. */
+  /** The name of a sound file or of a ZIP of them: channels, start and end in the displayed time, with milliseconds where they are no whole second. A subtitle file is matched to its sound by this name. */
   const clipName = (/** @type {string} */ who, /** @type {number} */ start, /** @type {number} */ end, offset = ofs()) => NAME + '_' + who + '_'
-    + [start, end].map(t => fmtDT(Math.round(t + offset * 1000)).slice(0, 19).replace(/[-: ]/g, '')).join('-');
+    + [start, end].map(t => fmtDT(Math.round(t + offset * 1000)).replace(/[-: .]/g, '')).join('-');
   /** Decodes the range of each channel to a WAV with its alignment and manifest, and hands all of them to `deliver` at once. */
   async function audioEntries(channels, startUTC, endUTC, enhanced, deliver) {
     // The button to cancel is there while anything is being exported, the video too.

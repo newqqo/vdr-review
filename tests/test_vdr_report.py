@@ -167,7 +167,7 @@ def test_what_is_open_about_a_line_is_in_every_file_and_the_notes_name_both_cloc
 })();
 """)
     chinese, english = result["said"]
-    assert [r["name"] for r in result["said"]] + [result["single"]] == ["SYNTHETIC_A1_20260101080037-20260101080137.srt"] * 3
+    assert [r["name"] for r in result["said"]] + [result["single"]] == ["SYNTHETIC_A1_20260101080037250-20260101080137250.srt"] * 3
     words = [[block.split("\n", 2)[2].strip() for block in r["srt"].split("\n\n")] for r in result["said"]]
     assert words[0] == ["Pilot：port easy", "Helm：port easy", "draft〔還沒聽過〕", "noise〔聽不清楚〕"]
     assert words[1] == ["Pilot: port easy", "Helm: port easy", "draft [Not listened yet]", "noise [Unclear]"]

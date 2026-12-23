@@ -73,16 +73,17 @@ const cases = {
   async tones() {
     // Ten seconds of hiss with 2,400 Hz or a voice (harmonics of a pitch that moves) from 4 to 6 s, at several sampling rates.
     const parts = [t => 0.5 * Math.sin(2 * Math.PI * 2400 * t),
+      t => Math.sin(2 * Math.PI * 260 * t) * 0.02 + 0.5 * Math.sin(2 * Math.PI * 520 * t), // a high voice with one strong overtone
       t => { const p = 2 * Math.PI * (130 * t + 8 * Math.sin(5 * t)); let v = 0; for (let k = 1; k < 20; k++) v += Math.sin(k * p) / k; return 0.25 * v; }];
     const make = (part, rate) => { let seed = 1; return Int16Array.from({ length: rate * 10 }, (_, i) => { seed = seed * 48271 % 2147483647; const t = i / rate; return (t >= 4 && t < 6 ? 32000 * part(t) : 0) + (seed / 1073741824 - 1) * 60; }); };
     const count = (part, rate) => { const pcm = make(part, rate), env = DSP.envelope(pcm, rate), tones = DSP.tones(pcm, rate, env);
       return [env.filter(x => x > 64).length, tones.filter(Boolean).length, [...new Set(tones)].filter(Boolean).map(x => x * DSP.TONE_STEP)]; };
-    const beep = [8000, 11025, 14000, 16000, 22050, 24000].map(rate => count(parts[0], rate)), voice = count(parts[1], 14000), quiet = count(() => 0, 8000);
+    const beep = [8000, 11025, 14000, 16000, 22050, 24000].map(rate => count(parts[0], rate)), voice = count(parts[2], 14000), high = count(parts[1], 16000), quiet = count(() => 0, 8000);
     // In a store: read whole by a worker, in the page, and again at the place it has in the recording.
     const rate = 8000, tone = t => t >= 2 && t < 4 || t >= 9 && t < 9.5, player = await store(rate, [5.02 * rate, 7 * rate], tone);
     await player.readRange('A', 0, 12);
     const codes = player.channels.A.tones, at = Array.from(codes, (x, k) => x ? k / 20 : null).filter(x => x != null);
-    return { beep, voice, quiet, length: codes.length, first: at[0], last: at.at(-1), some: at.length, code: codes[60] * DSP.TONE_STEP };
+    return { beep, voice, high, quiet, length: codes.length, first: at[0], last: at.at(-1), some: at.length, code: codes[60] * DSP.TONE_STEP };
   },
   async border() {
     const element = new Media(), quiet = { duration: 180, channels: { A: { rate: 8000 } }, readRange: async (ch, a, b) => ({ pcm: new Int16Array(Math.round((b - a) * 8000)), rate: 8000, start: a, end: b }) };

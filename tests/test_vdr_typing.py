@@ -87,6 +87,37 @@ def test_going_back_over_two_turns_types_both_and_speech_not_heard_yet_is_never_
     assert result["early"] == ["Early", 79, 81, False]
 
 
+def test_after_going_back_what_was_played_since_is_what_is_typed():
+    """Each a recording of its own: what was heard before going back is meant only while nothing has been heard since."""
+    start = "sound('A1',[10,12],[20,21]);await listen(9,21.5);au.currentTime=9;await settle();await au.play();on(12.5);au.pause();"
+    lines = "console.log(JSON.stringify(lines()));"
+    # Speech before the part heard, played now for the first time.
+    assert typing("sound('A1',[20.5,22],[31,33]);await listen(30,35);await listen(20,22.5);say('Hard port');" + lines) == [["Hard port", 20.4, 22.15, False]]
+    # The first of two, played again; then a step or the skipping of silence went on to just before the second.
+    assert typing(start + "editor.nudge(3);say('Hard port');" + lines) == [["Hard port", 9.9, 12.15, False]]
+    # Beeps heard again.
+    assert typing("const tones=new Uint8Array(960);ctx.tones=ch=>ch==='A1'?tones:null;sound('A1',[10,13],[15,16]);tones.fill(159,40,52);"
+                  "await listen(9,21.5);await listen(9,13.5);say('(alarm)');" + lines) == [["(alarm)", 9.9, 13.15, False]]
+    # Another line for one that has been typed and played again, and that one again with Repeat.
+    typed = "sound('A1',[10,12],[20,21]);await listen(9,12.5);say('Steady');await au.play();on(21.5);au.pause();await listen(9,12.5);"
+    assert typing(typed + "say('Aye');" + lines) == [["Steady", 9.9, 12.15, False], ["Aye", 9.9, 12.15, False]]
+    assert typing(typed + "press('edcRepeat');await settle();console.log(JSON.stringify(Math.round(audioTime*10)/10));") == 9.6
+    # A step forward leaves speech out: that has not been heard.
+    assert typing("sound('A1',[10,11],[13,14.5]);await listen(9,12);editor.nudge(3);await au.play();on(16);au.pause();editor.nudge(-3.5);say('Hard port');" + lines) == [["Hard port", 9.9, 11.15, False]]
+    # Heard only in part before: all of it.
+    assert typing("sound('A1',[20,23],[24,25]);await listen(18,21.5);editor.nudge(-3);await au.play();on(19);type('Hard');on(23.5);type('Hard to port');key();" + lines) == [["Hard to port", 19.9, 23.15, False]]
+    # Speech some way ahead that has its line already is not typed once more.
+    assert typing("sound('A1',[10,12],[20,21]);await listen(9,21.5);say('Midships');au.currentTime=13;await settle();say('Nothing here');" + lines) == [["Nothing here", 13, 15, False], ["Midships", 19.9, 21.15, False]]
+
+
+def test_a_line_moved_after_a_step_back_keeps_to_what_was_heard_when_it_was_typed():
+    result = typing(r"""
+ hear('A2');sound('A2',[10,12],[20,21]);await listen(9,12.5);type('Steady');await au.play();on(21.5);au.pause();editor.nudge(-3.5);
+ onto('A2');key();console.log(JSON.stringify([lines(),lines('A2')]));
+""")
+    assert result == [[], [["Steady", 9.9, 12.15, False]]]
+
+
 def test_words_after_the_beeps_of_an_alarm_do_not_get_the_time_of_the_beeps():
     result = typing(r"""
  const tones=new Uint8Array(960);ctx.tones=ch=>ch==='A1'?tones:null;
