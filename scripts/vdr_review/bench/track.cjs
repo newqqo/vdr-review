@@ -19,7 +19,7 @@ module.exports=async function(hours,{times,counts,outputs,epoch,measure,digest,s
     });
   }
   const nodes={other:{value:'',options:Array.from({length:27},()=>({}))},aisSource:{value:'vdr-first'},map:{dataset:{}},
-    fixed:{checked:false},follow:{checked:false}};
+    fixed:{checked:false},follow:{checked:false},dist:{}};
   for(const p of ['o','t'])for(const k of 'ABCD')nodes[p+k]={value:''};
   const queryMs=t=>Math.round(t*1e6)/1000,ownMid=own[own.length>>1],MLAT=111132,MLON=111320*Math.cos(ownMid[1]*Math.PI/180);
   const view={$:id=>nodes[id]??null,tr:(k,p)=>k+JSON.stringify(p),esc:x=>x,rawText(){},fmtClock:String,S:{},T0:start,DUR:duration,queryMs,
