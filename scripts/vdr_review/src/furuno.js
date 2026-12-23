@@ -594,7 +594,7 @@ function digitalTimeline(records) {
 // 這一段沒有年月日：時間取前段的時分秒，日期取離區塊時間最近的那一天，且須落在區塊前後 60 秒內，否則略過並計數。
 const ALARM_RE = /^\d{1,4}\/\d{1,2}\/\d{1,2}\/(\d{2})\/(\d{2})\/(\d{2})\/(\d{3})\/\d+:<[^>]*>[^|]*\|(.*)$/;
 // 分檔版（split）的欄位不同（依實例推定）：類別|項目|值|結果|，例如 Alarm|<輸入> No Connection|<編號>|Occurrence|。
-// 依「類別＋項目」追蹤狀態變化；內容列出類別、項目與值，結果當成狀態。
+// 依「類別＋項目」追蹤狀態變化；內容列出類別、項目與值，結果當成狀態。類別 Alarm、Alarm ACK 的值是面板代碼（操作手冊 OME-44370 第 3.2 節）。
 function parseAlarmText(text, blockStart, split = false) {
   const alarms = []; let skipped = 0;
   for (const raw of text.split('\n')) {
@@ -608,7 +608,7 @@ function parseAlarmText(text, blockStart, split = false) {
     const fields = m[5].split('|').map((x) => x.trim());
     if (split) {
       const [category = '', item = '', value = '', result = ''] = fields;
-      alarms.push({ t, category, text: [item, value].filter(Boolean).join(' — '), id: category, instance: item, code: '', state: result, priority: '', split: true });
+      alarms.push({ t, category, text: [item, value].filter(Boolean).join(' — '), id: category, instance: item, value, code: '', state: result, priority: '', split: true });
       continue;
     }
     const [category = '', message = '', ref = '', state = '', priority = ''] = fields;

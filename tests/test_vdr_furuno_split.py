@@ -244,9 +244,9 @@ def test_block_contents_are_checked_against_their_hash_and_parsed(export, made):
     assert r["png"] == made["images"]["radar0"].hex() and r["blobType"] == "image/png"
     assert r["sources"] == ["alarmblock", "radar0", "radar1", "serial", "sporadic"]
     # category | item | value | result; the next block's lines are 15 s later.
-    assert r["alarms"] == [["Alarm", "Serial 03CH No Connection", "Serial 03CH No Connection — 003", "Occurrence", 5000],
-                           ["Alarm ACK", "Alarm Ack", "Alarm Ack — 003", "RAP", 20000],
-                           ["Alarm", "Serial 03CH No Connection", "Serial 03CH No Connection — 003", "Occurrence (ACK done)", 20100]]
+    assert r["alarms"] == [["Alarm", "Serial 03CH No Connection", "Serial 03CH No Connection — 303", "Occurrence", 5000],
+                           ["Alarm ACK", "Alarm Ack", "Alarm Ack — 303", "RAP", 20000],
+                           ["Alarm", "Serial 03CH No Connection", "Serial 03CH No Connection — 303", "Occurrence (ACK done)", 20100]]
     assert r["inv"] == {"digital": 3, "nmea": 4, "versions": []}   # serial 1-3 and LAN sensor 5
     assert r["err"] == "core.stream.hashMismatch"
 

@@ -247,7 +247,7 @@ Sound activity on each channel. Click a channel to switch to it; click the wavef
 - The search looks at the item, content and change in the table and ignores case and character width. Words separated by spaces must all be present. The numbers beside the types count the matching rows, and the exported CSV holds only what is listed.
 - Telegraph and steering mode rows are changes of state. Alerts (ALR, ALF, ALA, FIR, WAT) and doors (DOR) are listed when their state changes, and when first seen if already active. Alert lists (ALC) are listed when their contents change. General events (EVE) and text messages (TXT) are listed as sent. Repeats within 60 seconds are merged into one row, and so are those one source sends again at a fixed interval, with the interval and the count (one row for each message when it repeats several in turn). AIS safety messages (types 12 and 14) are listed with the sender's MMSI and the text, and with the addressee when there is one. If an event sentence carries an item number and name (such as `001_…`), they are listed too.
 - Alert sentences (ALF) and alert lists (ALC) are shown with their alert numbers. The list carries numbers only; the name in brackets is added by the tool: the title from the same device's alert sentence where there is one, otherwise, for the numbers every maker shares (IEC 62923-2, 3002 to 3123), the standard meaning and priority. Several of the same alert share one name.
-- A maker's own numbers have no common meaning; look them up in the alert table of that equipment's manual. They are 10000 or higher, or follow the maker's three letters (such as `FEC` for FURUNO). For the VDR's own alerts, see [Codes on the VDR's panel](#codes-on-the-vdrs-panel) for the Danelec DM100, Sperry VoyageMaster IV and JRC JCY-1800/1850, section 3.2 of the operator's manual OME-44850 for the FURUNO VR-7000, and section 6.3 of the instruction manual 7ZPNA4384K for the JRC JCY-1900.
+- A maker's own numbers have no common meaning; look them up in the alert table of that equipment's manual. They are 10000 or higher, or follow the maker's three letters (such as `FEC` for FURUNO). For the VDR's own alerts, see [Codes on the VDR's panel](#codes-on-the-vdrs-panel) for the Danelec DM100, Sperry VoyageMaster IV, FURUNO VR-3000 and JRC JCY-1800/1850, section 3.2 of the operator's manual OME-44850 for the FURUNO VR-7000, and section 6.3 of the instruction manual 7ZPNA4384K for the JRC JCY-1900.
 - The numbers in ALR and ALA are set by each device or ship. Where the sentence has no text, see that equipment's manual or the ship's alarm list.
 - Times are when the VDR received them. The event logs of JRC recorders also give the original code.
 - The event log of the JCY-1800/1850 lists when inputs, radar pictures and the external power were lost and restored, microphone self-tests, starts and stops, and the error codes of the operation panel with their meaning. An input is recorded as lost about 15 seconds after its last sentence. "Panel code" is the time when somebody pressed ALARM ACK (inferred), not when the alarm sounded.
@@ -636,6 +636,37 @@ When the panel of a VDR shows a code, on board or in a photo of the panel, look 
 | 190, 191 | Main fan, backup fan failed |
 | 901–933 | Software fault |
 | 970, 971, 972 | Self-test: not enough memory; not enough network interfaces; display circuit did not start |
+
+### FURUNO VR-3000/VR-3000S
+
+- Source: sections 1.3 and 3.2 of the operator's manual OME-44370.
+- The panel normally shows `--4` to `--1`: how many areas of the backup hard disk are left to record on. Each press of SAVE uses one. `---` means the recorder has just started or is looking for the disk.
+- Alarms and acknowledgments are written into the recording. Events lists their name, code and state: `Occurrence` when the alarm came up, `Occurrence (ACK done)` once somebody pressed ACK. For 301–372 it adds the serial port and the equipment named in the settings.
+- Codes 301–372 come up some time after the data stopped; take the time it stopped from the navigation data.
+
+| Code | Meaning |
+| --- | --- |
+| HDD | Backup hard disk not connected, or no area left on it |
+| 018, 094 | Backup hard disk disconnected for more than 120 seconds; no data written to it |
+| 022, 098 | Capsule disconnected for more than 120 seconds; no data written to it |
+| 026, 234 | VDR time and UTC differ too much; no UTC time received |
+| 042 | No radar picture: radar switched off, or wrong settings |
+| 082, 084 | Remote alarm panel (RAP) disconnected; alarm panel (AP) disconnected |
+| 088, 422–428 | Junction box 1 disconnected; junction boxes 2–8 disconnected |
+| 170 | VDR settings damaged; nothing can be recorded |
+| 171, 186 | Radar pictures exceed the buffer memory; capsule too small for 12 hours |
+| 173, 174 | Serious system error, restarted by itself; the bus to the capsule and the backup hard disk cannot be recovered |
+| 214 | AC and DC power are both lost; running on battery |
+| 218 | Microphone self-test failed (runs every 12 hours) |
+| 226 | Number of memory devices in the capsule does not match the settings |
+| 246 | Wiring fault to the power board (PDU) inside the main unit |
+| 254 | Self-test failed |
+| 301–372 | No data on serial ports 1–72 within the set time |
+| 401, 403 | No battery voltage or too low; battery voltage dropping |
+| 402 | Terminal board fault |
+| 406, 407 | Capsule replaced; backup hard disk replaced |
+| 411, 412, 413 | Radar interface board not recognized; audio interface board; serial interface board |
+| 431, 432 | Data of the main unit's serial ports 1–8 not recorded correctly; data of the junction boxes not recorded correctly |
 
 ### JRC JCY-1800/1850
 

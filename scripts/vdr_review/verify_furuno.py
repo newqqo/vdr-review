@@ -625,8 +625,9 @@ def synthetic_split(browser, html: Path, out: Path) -> dict:
         result["radar"] = [{"member": u["member"], "width": u["width"]} for u in units]
         page.locator("#eventDetails").evaluate("n => { n.open = true; }")
         events = page.locator("#eventList").inner_text()
-        assert "Alarm｜Serial 03CH No Connection — 003" in events and "Occurrence → Occurrence (ACK done)" in events, events[:600]
+        assert "Alarm｜Serial 03CH No Connection — 303（序列埠 3・Synthetic echo sounder" in events and "Occurrence → Occurrence (ACK done)" in events, events[:600]
         assert "MIC｜MIC M1 Threshold 10 — Value 300" in events, events[:600]
+        assert "Alarm ACK｜Alarm Ack — 303（序列埠 3・" in events, events[:600]
         result["alarm_rows"] = events.count("Serial 03CH No Connection")
         # The fixture writes main-board serial 1 and 2 as tags 65 and 66, as the real per-stream exports do.
         page.locator("#streamDetails").evaluate("n => { n.open = true; }")

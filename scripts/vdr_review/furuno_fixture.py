@@ -506,8 +506,8 @@ def split_alarmblock(block_ms: int) -> bytes:
     """The per-stream export's alert log, fields category|item|value|result: a serial input is lost in the third block
     and acknowledged in the fourth; a microphone test passes in the second. Other blocks have an empty file."""
     i = (block_ms - T0 * 1000) // (BLOCK_S * 1000)
-    rows = {1: ["MIC|MIC M1 Threshold 10|Value 300|Result OK|"], 2: ["Alarm|Serial 03CH No Connection|003|Occurrence|"],
-            3: ["Alarm ACK|Alarm Ack|003|RAP|", "Alarm|Serial 03CH No Connection|003|Occurrence (ACK done)|"]}.get(i, [])
+    rows = {1: ["MIC|MIC M1 Threshold 10|Value 300|Result OK|"], 2: ["Alarm|Serial 03CH No Connection|303|Occurrence|"],
+            3: ["Alarm ACK|Alarm Ack|303|RAP|", "Alarm|Serial 03CH No Connection|303|Occurrence (ACK done)|"]}.get(i, [])
     lines = []
     for k, row in enumerate(rows):
         t = block_ms + 5000 + 100 * k
