@@ -672,6 +672,8 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
  #edpanel>#edlist{flex:none;height:clamp(300px,45dvh,640px)}
  #edpanel>.edhead{flex:none;max-height:none;overflow:visible}
  #playbackBar{max-height:40dvh;overflow:auto}
+ /* What hangs below a bar that scrolls is cut off. */
+ #playbackBar>#exportJob{position:static;translate:none;max-width:none;margin:0;padding:0 0 7px;border:0;box-shadow:none}
 }
 @media(max-width:600px){
  :root{--gap:8px}
