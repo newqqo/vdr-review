@@ -77,8 +77,9 @@
     return [Math.abs(late) < 1000 ? 'moves.both' : late > 0 ? 'moves.answered' : 'moves.early', { seconds: Math.round(Math.abs(late) / 1000) }];
   }
 
-  /** Two engines were ordered the same, and both orders were answered or neither. @param {Hit} a @param {Hit} b */
-  const alike = (a, b) => a.first === b.first && a.peak === b.peak && (a.order == null) === (b.order == null) && (a.answer == null) === (b.answer == null);
+  /** Two engines were ordered the same, and both orders were answered or neither; moved before the window, nothing is said about the answer. @param {Hit} a @param {Hit} b */
+  const alike = (a, b) => a.first === b.first && a.peak === b.peak && a.already === b.already
+    && (a.already || (a.order == null) === (b.order == null) && (a.answer == null) === (b.answer == null));
   /** The same move of several engines, rudders or inputs is one place; it names them only when some did not move. @param {Hit[][]} lists @param {(v: number) => number} [score] @param {(a: Hit, b: Hit) => boolean} [same] @returns {Hit[]} */
   function together(lists, score = Math.abs, same = () => true) {
     const out = /** @type {Hit[]} */ ([]);
