@@ -1329,29 +1329,34 @@ function coreError(key, params = {}) {
     }
     return mergeRegular(rows);
   }
-  // 有設備每隔固定時間送一次同樣的一般事件或文字訊息，只表示還在運作：同一來源連續四次以上、間隔相差不到兩秒的併成一列，
-  // every 是間隔（毫秒）。中間同一來源送了別的內容，或間隔變了，就分開。
+  // 有設備每隔固定時間送一次同樣的一般事件或文字訊息，只表示還在運作：同一則連續四次以上、間隔相差不到兩秒的併成一列，
+  // every 是間隔（毫秒）。各則分開算，所以輪流重送的兩則（例如左、右舷各一則）各成一列；中間同一來源送了不是固定重送的內容，或間隔變了，就分開。
   const REGULAR_MIN = 4, REGULAR_JITTER_MS = 2000;
   function mergeRegular(rows) {
     /** @type {Map<string, any[]>} */
-    const runs = new Map(), gone = new Set();
-    const close = run => {
-      if (run.length < REGULAR_MIN) return;
-      const first = run[0], last = run[run.length - 1];
-      first.every = (last.t - first.t) / (run.length - 1);
-      first.last = last.last;
-      for (const row of run.slice(1)) { first.count += row.count; gone.add(row); }
-    };
+    const open = new Map(), runs = [], steady = new Set(), gone = new Set(), others = new Map();
+    const mine = row => row.kind === 'eve' || row.kind === 'txt', source = row => [row.kind, row.port, row.talker].join('\u0001');
     for (const row of rows) {
-      if (row.kind !== 'eve' && row.kind !== 'txt') continue;
-      const source = [row.kind, row.port, row.talker].join('\u0001'), run = runs.get(source), last = run?.[run.length - 1];
-      const same = last && last.tag === row.tag && last.text === row.text;
-      if (same && (run.length < 2 || Math.abs(row.t - last.t - (run[1].t - run[0].t)) < REGULAR_JITTER_MS)) { run.push(row); continue; }
-      if (run) close(run);
-      // Where only the interval changed, the last one may begin the next stretch, unless the stretch it ends was merged.
-      runs.set(source, same && run.length < REGULAR_MIN ? [last, row] : [row]);
+      if (!mine(row)) continue;
+      const key = [source(row), row.tag, row.text].join('\u0001'), run = open.get(key), last = run?.[run.length - 1];
+      if (run && (run.length < 2 || Math.abs(row.t - last.t - (run[1].t - run[0].t)) < REGULAR_JITTER_MS)) { run.push(row); continue; }
+      // Where the interval changed, the last one may begin the next stretch, unless the stretch it ends is long enough to be merged.
+      const next = run && run.length < REGULAR_MIN ? [last, row] : [row];
+      open.set(key, next); runs.push(next);
     }
-    for (const run of runs.values()) close(run);
+    const long = runs.filter(run => run.length >= REGULAR_MIN);
+    for (const run of long) for (const row of run) steady.add(row);
+    // How many messages outside every steady stretch the same source had sent before each row: a stretch is cut where that number changes.
+    const before = new Map();
+    for (const row of rows) if (mine(row)) { const n = others.get(source(row)) || 0; if (steady.has(row)) before.set(row, n); else others.set(source(row), n + 1); }
+    for (const run of long) for (let i = 0, j; i < run.length; i = j) {
+      for (j = i + 1; j < run.length && before.get(run[j]) === before.get(run[i]);) j++;
+      if (j - i < REGULAR_MIN) continue;
+      const first = run[i], last = run[j - 1];
+      first.every = (last.t - first.t) / (j - i - 1);
+      first.last = last.last;
+      for (const row of run.slice(i + 1, j)) { first.count += row.count; gone.add(row); }
+    }
     return gone.size ? rows.filter(row => !gone.has(row)) : rows;
   }
   // layout：錄音自帶版面說明的操舵資料（可省略）。bells：以代碼送俥鐘檔位的埠（bellPorts）。

@@ -98,6 +98,9 @@ def test_messages_repeated_at_a_fixed_interval_are_one_row():
     assert r["three"] == [[10, alive, 1, 10, None], [190.4, alive, 1, 190.4, None], [370, alive, 1, 370, None]]
     assert r["between"] == [[0, alive, 5, 720, 180], [50, alive, 4, 350.4, 100], [800, "MADE UP DOOR", 1, 800, None], [900, alive, 4, 1440.4, 180]]
     assert r["missed"] == [[0, alive, 4, 540.4, 180], [900, alive, 1, 900, None], [1080.4, alive, 1, 1080.4, None]]
+    port, starboard = "MADE UP PORT", "MADE UP STARBOARD"
+    assert r["pair"] == [[0, port, 9, 2400, 300], [0.1, starboard, 9, 2400.1, 300]]
+    assert r["cut"] == [[0, port, 5, 1200, 300], [0.1, starboard, 5, 1200.1, 300], [1300, "MADE UP DOOR", 1, 1300, None], [1500.4, port, 4, 2400, 300], [1500.5, starboard, 4, 2400.1, 300]]
     # Not at a fixed interval: each one stays. A steady stretch may begin after a single one.
     assert [x[0] for x in r["uneven"]] == [0, 100, 250, 330, 600] and all(x[2] == 1 for x in r["uneven"])
     assert r["later"] == [[0, alive, 1, 0, None], [500, alive, 4, 770.4, 90]]
