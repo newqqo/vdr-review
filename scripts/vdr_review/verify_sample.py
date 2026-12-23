@@ -1038,8 +1038,8 @@ def check_alarm_table(page) -> dict:
     row = page.locator("#alarmList tbody tr")
     assert not page.locator("#eventList").is_visible() and row.count() == 1, row.count()
     cells = row.locator("td").all_inner_texts()
-    # Raised at 34.7 s, acknowledged at 41.7 s, cleared at 104.7 s.
-    assert "SYNTHETIC CPA TCPA ALARM" in cells[0] and cells[1:3] == ["1", "1"] and cells[3].endswith(":34") and cells[4:] == ["", "0:01:10", "0:00:07"], cells
+    # Received from 34.7 s on (in the first minute, so it may have begun earlier), acknowledged at 41.7 s, cleared at 104.7 s.
+    assert "SYNTHETIC CPA TCPA ALARM" in cells[0] and cells[1:3] == ["1", "1"] and cells[3].startswith("≤") and cells[3].endswith(":34") and cells[4:] == ["", "0:01:10", "0:00:07"], cells
     marked = {}
     for second in (20, 60, 110):
         page.evaluate("t => { __vdrReview.player.currentTime = t; }", second)
@@ -1053,7 +1053,7 @@ def check_alarm_table(page) -> dict:
     with page.expect_download() as download:
         page.locator("#seqCsv").click()
     exported = list(csv.reader(io.StringIO(Path(download.value.path()).read_text(encoding="utf-8-sig"))))
-    assert len(exported) == 2 and exported[1][2:5] == ["1", "1", "0"] and exported[1][9:] == ["70.000", "7.000", "0"], exported
+    assert len(exported) == 2 and exported[1][2:5] == ["1", "1", "1"] and exported[1][9:] == ["70.000", "7.000", "0"], exported
     row.locator("[data-find]").click()
     listed = page.locator("#eventList tbody tr").all_inner_texts()
     assert len(listed) == 3 and all("SYNTHETIC CPA TCPA ALARM" in text for text in listed), listed

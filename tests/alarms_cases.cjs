@@ -30,7 +30,7 @@ const cases = {
     const records = [
       alr(1, 'A1', 'V', 'V'), alr(10, 'A1', 'A', 'V'), alr(15, 'A1', 'A', 'V'), alr(20, 'A1', 'V', 'V'),
       alr(30, 'A1', 'A', 'V'), alr(34, 'A1', 'A', 'A'), alr(40, 'A1', 'V', 'V'), alr(50, 'A1', 'A', 'V'), alr(52, 'A1', 'V', 'V'), alr(70, 'A1', 'V', 'A'),
-      alr(5, 'B2', 'A', 'A'), alr(25, 'B2', 'V', 'V'), alr(6, 'C3', 'A', 'V'), alr(90, 'C3', 'A', 'V'),
+      alr(5, 'B2', 'A', 'A'), alr(25, 'B2', 'V', 'V'), alr(6, 'C3', 'A', 'V'), alr(90, 'C3', 'A', 'V'), alr(80, 'D4', 'A', 'A'),
       at(12, 'ZZDOR,E,,CC,003,000,O,O,MADE UP HATCH'), at(13, 'ZZWAT,E,,HL,CC,003,000,001,H,V,MADE UP WATER'),
     ];
     const t = await table(records, 100);

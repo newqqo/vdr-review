@@ -441,7 +441,8 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         # Event sequence: alert and event changes in time order, with the VDR's own alert log, plus the 4 digital input changes.
         page.locator("#eventDetails").evaluate("n => { n.open = true; }")
         assert tab_count(page, "eventCount") == ("16", "（16 筆）"), tab_count(page, "eventCount")
-        assert sum("數位輸入" in row for row in page.locator("#eventList tbody tr").all_inner_texts()) == 4
+        # The type stands in the page also where the area is too narrow to show it (#252).
+        assert page.locator("#eventList tbody td:nth-child(2)").all_text_contents().count("數位輸入") == 4
         page.locator("#eventList input[data-g='digital']").uncheck()
         events = page.locator("#eventList tbody tr").all_inner_texts()
         expect = [("事件 RA (d9)", "RA0001 SYNTHETIC OPERATION", "6 次"), ("警報 VD (d9)", "011 SYNTHETIC SENSOR LOST", "— → 發生・未確認"),

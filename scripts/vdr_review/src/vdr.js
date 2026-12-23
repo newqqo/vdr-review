@@ -1499,7 +1499,8 @@ function coreError(key, params = {}) {
     }
     return { values, events: eventsInWindow(events, -Infinity, Infinity), rawEvents: events, alerts, alertQuiet };
   }
-  // 每種警報一筆：從發生到解除算一次。視窗前就在發生的從視窗開始算，解除前錄音就結束的算到視窗結束；
+  // 每種警報一筆：從發生到解除算一次。視窗前就在發生的（before：視窗開始後一分鐘內第一次收到時就已在發生也算）從視窗開始或收到時算起，
+  // 更晚才第一次收到的當作那時發生，因為有設備只在有警報時才送。解除前錄音就結束的算到視窗結束；
   // 結束前已超過 ALERT_STALE_MS 沒再收到的，只算到最後一次收到為止（設備可能已不再送出）。
   // waited：最久多久沒有確認，沒確認就解除的算到解除；第一次收到時就已確認的不知道等了多久，不算；沒有確認欄位的警報（舵機泵）為 null。
   function alarmTable(events, quiet, startMs, endMs) {
@@ -1511,7 +1512,7 @@ function coreError(key, params = {}) {
       alarm.seen.push(e);
       const on = ALERT_ON[e.kind](e), acknowledged = e.kind === 'alf' ? /^[AO]$/.test(e.state) : e.ack === 'A';
       let span = alarm.spans[alarm.spans.length - 1];
-      if (on && !span?.open) alarm.spans.push(span = { from: e.t, to: endMs, open: true, before: !e.prev, ack: null, event: e });
+      if (on && !span?.open) alarm.spans.push(span = { from: e.t, to: endMs, open: true, before: !e.prev && e.t - startMs < 60000, ack: null, event: e });
       if (span && acknowledged && span.ack == null) span.ack = e.t;
       if (span?.open && !on) { span.open = false; span.to = e.t; }
     }

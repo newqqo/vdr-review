@@ -29,6 +29,7 @@ def test_an_alarm_that_comes_and_goes_is_one_row():
     assert by_id(r["rows"]) == {
         "A1": (3, 10, 50, 22, 2, 20, False, False),
         "B2": (1, 5, 5, 20, 1, None, True, False),      # already acknowledged when first received: the wait is not known
+        "D4": (1, 80, 80, 20, 1, 0, False, True),       # first received long after the start: taken as raised then
         "C3": (1, 6, 6, 94, 0, 94, True, True)}         # neither cleared nor acknowledged; doors and water levels are not in the table
     # At every second as many as the ship-state strip counts.
     assert r["counts"] == []
