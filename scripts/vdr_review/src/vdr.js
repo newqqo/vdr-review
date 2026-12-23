@@ -1147,7 +1147,7 @@ function coreError(key, params = {}) {
     return { text, priority: n < 100 ? 'E' : 'CAW'[n % 10 % 3] };
   }
   /** An alert in a list, and the key of its title: one device (port and talker) gives an alert the same number in ALF and ALC. */
-  const alertItem = (maker, id, instance) => (maker ? maker + ' ' : '') + id + '/' + instance;
+  const alertItem = (maker, id, instance) => (maker ? maker + ' ' : '') + id + (instance ? '/' + instance : '');
   const alertTitleKey = (e, item) => (e.port ?? '') + '|' + e.talker + '|' + item;
   // 只有錄音自帶版面說明得了的操舵句子（版面內容由 vee_directory.js 的 steeringLayout 讀出，沒有就不解讀）：
   // $PDANA 是類比輸入的原始數值，其中一路是舵令，依版面的兩點校正換算成角度，正值為右；$PRMS 是一台舵機泵的狀態位元。

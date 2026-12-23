@@ -56,7 +56,8 @@ const cases = {
     const conning = await V.conningSeries([
       alf(1, '', '3022', 2, 'MADE UP SUPPLY'), alf(2, 'ABC', '12345', 1, 'MADE UP INPUT'), alf(3, '', '3015', 7, 'OTHER DEVICE', 'W', 2),
       alf(4, '', '0004', 1, 'MADE UP FIRE', 'E'), alf(5, '', '4', 9, 'MADE UP NUMBER FOUR'), alf(6, '', '', 1, 'NO NUMBER'),
-      at(10, 'ZZALC,01,01,00,9,,3022,1,1,,3022,2,1,ABC,12345,1,1,ABC,54321,1,1,,3015,7,1,,3015,8,1,,4,5,1,,3999,1,1,ABC,3022,1,1'), at(20, 'ZZALC,01,01,01,0'),
+      alf(7, '', '3048', '', 'NO INSTANCE'),
+      at(10, 'ZZALC,01,01,00,11,,3022,1,1,,3022,2,1,ABC,12345,1,1,ABC,54321,1,1,,3015,7,1,,3015,8,1,,4,5,1,,3999,1,1,ABC,3022,1,1,,3048,,1,,3052,,1'), at(20, 'ZZALC,01,01,01,0'),
     ]);
     const write = new Function('S', 'VDR', 'tr', `${section('const pick =', '/** One line for a mark')} return eventCells;`)({ conning }, V, (key, params) => I.t('appui.' + key, params));
     const lines = locale => { I.setLocale(locale); return conning.rawEvents.map(e => write(e, 0).join(' | ')); };
