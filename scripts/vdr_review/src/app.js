@@ -203,7 +203,7 @@ function validScreenEntry(v) {
 }
 async function selectEntries(files, { selection = ++S.selection, folderId = null, restore = null, fresh = false, fromInput = false, source = null } = {}) {
   S.cls = null; S.cover = null; S.identity = null; S.canLoad = false; S.jrcConfig = null; S.sources = null; $('loadbtn').disabled = true;
-  S.entries = fromInput ? (files.length ? null : []) : files; S.folderId = folderId; S.indexKey = null; S.indexReuse = null; S.indexScreens = null;
+  S.entries = fromInput ? (files.length ? null : []) : files; S.folderId = folderId; S.indexKey = null; S.indexReuse = null; S.indexScreens = null; S.indexError = null;
   const box = $('dirsum'); box.hidden = false;
   if (!files.length) { box.removeAttribute('aria-busy'); text('dirsum', 'noFiles'); return; }
   box.setAttribute('aria-busy', 'true'); // until the summary below is final
@@ -260,7 +260,7 @@ async function selectEntries(files, { selection = ++S.selection, folderId = null
     if (v.aac) return { ...v.aac, sha256: v.sha256 };
   } } : null;
   const dirbar = $('dirbar'), showProgress = (done, total) => {
-    if (selection !== S.selection || (done % 10 && done !== total)) return;
+    if (selection !== S.selection || S.indexError || (done % 10 && done !== total)) return;
     $('dirprog').hidden = false; dirbar.style.width = (done / total * 100).toFixed(1) + '%';
     text('dirsum', 'indexingProgress', { done, total, percent: Math.floor(done / total * 100) });
   };
@@ -918,7 +918,7 @@ $('loadbtn').onclick = async () => {
   const blocks = blockJobs();
   try {
     text('loadmsg', 'hashStart');
-    if (!S.identity) S.identity = await recordingIdentity(S.cls, (n, total) => { text('loadmsg', 'hashProgress', { done: n, total }); bar.style.width = (n / total * 25).toFixed(0) + '%'; });
+    if (!S.identity) S.identity = await recordingIdentity(S.cls, (n, total) => { if (!S.loading) return; text('loadmsg', 'hashProgress', { done: n, total }); bar.style.width = (n / total * 25).toFixed(0) + '%'; });
     // Keep the index and the window for next time. Failure to remember never stops the review.
     // The screen pass adds only the optional screen table to this same
     // inventory. Build the path entries once, without delaying input.

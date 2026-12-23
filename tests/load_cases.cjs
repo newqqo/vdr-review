@@ -122,6 +122,15 @@ function g726log(ms, bodies = ['GPZDA,000000.00,01,01,2030,00,00']) {
   const parts = bodies.flatMap((body, k) => [Buffer.from([255, 255, k % 60, 0, 0, 1]), Buffer.from(nmea(body), 'latin1')]), t = stamp(ms);
   return new MemFile('EXPORT/Log/' + t.slice(0, 10) + '00/L0' + t.slice(10) + '00.log', new Uint8Array(Buffer.concat(parts)));
 }
+/** JCY-1900: one AAC record a minute, Internal_Storage/audio/YYYYMMDDhhmm/A1_mmss.dat. The frames are valid, their payload is no sound. */
+function aac(ch, ms) {
+  const rate = ch[0] === 'A' ? 16000 : 8000, size = 40, frame = Buffer.alloc(size, 0x21), t = stamp(ms) + '00';
+  Buffer.from([0xff, 0xf1, 1 << 6 | (rate === 16000 ? 8 : 11) << 2, 1 << 6 | size >> 11, size >> 3 & 255, (size & 7) << 5 | 31, 0xfc]).copy(frame);
+  const payload = Buffer.concat(Array(Math.ceil(rate * 60 / 1024) + 1).fill(frame)), n = payload.length + 80, b = Buffer.alloc(n);
+  b.write('VoyageDtRec ' + t, 'latin1'); b.writeUInt32BE(0x0d0affff, 42); b[46] = ch[0] === 'A' ? 1 : 2; b.writeUInt32BE(n - 80, 48); b.write(t + ch, 52, 'latin1');
+  payload.copy(b, 72); b.write('\r\n', n - 6); b.write('\r\n', n - 2);
+  return new MemFile('EXPORT/Internal_Storage/audio/' + t.slice(0, 12) + '/' + ch + '_' + t.slice(10, 14) + '.dat', new Uint8Array(b));
+}
 const minutes = (n, make) => Array.from({ length: n }, (_, k) => make(T + k * MIN, k)).flat();
 
 const cases = {
@@ -131,6 +140,17 @@ const cases = {
     await p.pick(minutes(3, ms => [g726('A1', ms), g726log(ms)]));
     return { message: await p.load(), main: !p.$('mainpane').hidden, play: typeof p.$('playbtn').onclick, coverage: p.$('coverage').textContent };
   },
+  // The ninth file cannot be read while seven others are still on their way: the reason stays, no progress is written over it.
+  async progress() {
+    const slow = (files, lost) => { files.forEach((f, k) => { f.delay = () => wait(k < 8 ? 1 : k === 8 ? 20 : 60); f.lost = () => lost && k === 8; }); return files; };
+    const reading = open(), first = await reading.pick(slow(minutes(30, ms => aac('A1', ms)), true));
+    await wait(150);
+    const hashing = open(), files = slow(minutes(20, ms => g726('A1', ms)));
+    await hashing.pick(files); files[8].lost = () => true;
+    const second = await hashing.load();
+    await wait(150);
+    return { reading: first, later: reading.$('dirsum').textContent, bar: !reading.$('dirprog').hidden, hashing: second, still: hashing.$('loadmsg').textContent };
+  },
 };
-module.exports = { open, MemFile, g726, g726log, minutes, cut, T, MIN };
+module.exports = { open, MemFile, g726, g726log, aac, minutes, cut, T, MIN };
 if (require.main === module) cases[process.argv[2]](process.argv[3]).then(r => { process.stdout.write(JSON.stringify(r)); process.exit(0); }, e => { console.error(e); process.exit(1); });

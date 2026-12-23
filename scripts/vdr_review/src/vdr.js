@@ -195,6 +195,7 @@ function coreError(key, params = {}) {
       while (!failed && next < items.length) {
         const i = next++;
         try { out[i] = await fn(items[i], i); } catch (error) { failed = true; throw error; }
+        if (failed) return; // a read still under way must not write its progress over the reason of the stop
         onDone?.(++done, items.length);
         const wait = pause?.(); if (wait) await wait;
       }

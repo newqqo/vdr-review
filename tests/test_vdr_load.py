@@ -22,3 +22,16 @@ def test_the_main_screen_opens_when_the_browser_refuses_its_storage():
     r = case("storage")
     assert r["message"] == "完成" and r["main"] and r["play"] == "function"
     assert "100%" in r["coverage"]
+
+
+def test_progress_of_files_still_being_read_never_replaces_the_reason_of_a_stop():
+    r = case("progress")
+    assert r["reading"] == r["later"] and "讀取錄音檔" not in r["later"] and not r["bar"]
+    assert r["hashing"] == r["still"] and r["still"].startswith("載入失敗。")
+
+
+@pytest.mark.parametrize("name", ["vdr", "hldb", "dm100", "itu", "furuno", "vee"])
+def test_every_reader_stops_reporting_progress_after_a_failure(name):
+    source = (Path(__file__).resolve().parents[1] / "scripts/vdr_review/src" / f"{name}.js").read_text(encoding="utf-8")
+    before = [part.splitlines()[-2:] for part in source.split("onDone?.(++done")[:-1]]
+    assert len(before) == 1 and "if (failed) return;" in before[0][0]
