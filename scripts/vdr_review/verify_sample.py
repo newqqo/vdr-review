@@ -620,7 +620,7 @@ def check_coverage(page) -> list:
     page.locator("#uiLanguage").select_option("en")
     assert rows.nth(2).locator(".cov-name").inner_text() == "Position"
     # English shows no Chinese and no full-width punctuation on any tab, apart from names in the recording and speakers.
-    for tab in page.locator("#toolDock [data-tab]").all():
+    for tab in page.locator("#toolDock [data-tab]:not([hidden])").all():
         tab.click()
         page.wait_for_timeout(200)
         left = page.evaluate(FULL_WIDTH_JS)
