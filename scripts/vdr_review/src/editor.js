@@ -402,6 +402,11 @@ function find(id){
  const arr=listed(),shown=renderedRows.get(id);
  return shown&&arr[shown.index]===shown.c?shown.c:arr.find(c=>c.id===id);
 }
+// One piece of the sound is played by itself: a line of the transcript (its id is in boundedCueId), a part picked above
+// the waveforms (PART) or the sound just heard (JUST). At playUntil it stops or, with 「重複」 on, starts again from
+// partFrom. replayed: it has been heard to its end once.
+const PART='part',JUST='just';
+let partFrom=0,repeat=false,replayed=false,lastPiece=null;
 let active=null,playUntil=null,boundedCueId=null,lastCur=null,composerSelected=false,playbackRowKey='';
 const compose=$('edcompose');let lastComposed=null,composeEntry=null,composeIME=false,composeBlurred=false,nudgeAt=null;
 const SKEY=KEY+'_sugg';let SUG={};try{const cached=JSON.parse(localStorage.getItem(SKEY)||'null');if(cached){checkSuggestions(cached);SUG=cached;}}catch(e){}
@@ -621,10 +626,36 @@ function updTool(){const c=find(active);placeTool();
  $('ts').value=c?fmtT2(c.start):'';$('te').value=c?fmtT2(c.end):'';timingLabel();
  const unclear=!!c&&HEARD.mark(c)==='unclear',mark=$('edUnclear');mark.classList.toggle('on',unclear);mark.setAttribute?.('aria-pressed',String(unclear));
  $('edConfirm').hidden=!c||!HEARD.open(c)||!!c.timing_review;}
-function playCue(c){finishCompose();if(c.id===boundedCueId&&!au.paused&&playUntil!=null){au.pause();return}select(c.id);boundedCueId=c.id;playUntil=c.end;au.currentTime=Math.max(0,c.start-0.15);au.play()}
-function moveToCue(c){finishCompose();playUntil=null;boundedCueId=null;au.currentTime=Math.max(0,c.start-0.15);}
-function playFromCue(c){finishCompose();select(c.id);playUntil=null;boundedCueId=null;au.currentTime=Math.max(0,c.start-0.15);
+function playCue(c){finishCompose();if(c.id===boundedCueId&&!au.paused&&playUntil!=null){au.pause();return}select(c.id);startPiece(c.id,Math.max(0,c.start-0.15),c.end);au.play()}
+function moveToCue(c){finishCompose();freePlay();au.currentTime=Math.max(0,c.start-0.15);}
+function playFromCue(c){finishCompose();select(c.id);freePlay();au.currentTime=Math.max(0,c.start-0.15);startPlaying();}
+function startPlaying(){
  try{Promise.resolve(au.play()).catch(error=>flash(()=>ui('playback.error',{message:errorText(error)})));}catch(error){flash(()=>ui('playback.error',{message:errorText(error)}));}}
+const lastTime=()=>(ctx.dur||Infinity)-0.05;
+function startPiece(id,from,to){boundedCueId=id;partFrom=from;playUntil=Math.min(to,lastTime());replayed=false;au.currentTime=from;}
+const ownPiece=()=>typeof boundedCueId==='string';
+function pieceFrom(){const c=ownPiece()?null:find(boundedCueId);return ownPiece()?partFrom:c?Math.max(0,c.start-0.15):null;}
+function freePlay(){playUntil=null;boundedCueId=null;replayed=false;if(repeat){repeat=false;showRepeat();}}
+function showRepeat(){const b=$('edcRepeat');b.classList.toggle('on',repeat);b.setAttribute?.('aria-pressed',String(repeat));}
+/** The piece being repeated, once it has been heard: what is typed is about all of it. */
+const replay=()=>repeat&&replayed&&playUntil!=null?{from:pieceFrom()??partFrom,to:playUntil}:null;
+// What to hear again when no piece is being played: the line being typed or changed, or the sound just heard.
+function justHeard(){
+ const c=composeCue()||(editingLine()?find(active):null);if(c)return [c.start,c===composeCue()?composeEnd(c):c.end];
+ const got=listened(lineChannel()),t=au.currentTime||0;
+ return got?HEARD.share(got.again?got.again.phrases:got.list,1)[0]:[Math.max(0,t-5),Math.max(t,2)];
+}
+function toggleRepeat(){
+ const t=au.currentTime||0,l=lastPiece;
+ // Switched off, listening goes on where it was going on before; a part or a line still ends at its end.
+ if(repeat){repeat=false;if(au.paused||boundedCueId===JUST)freePlay();showRepeat();return;}
+ if(playUntil==null){
+  if(l&&Math.abs(t-l.to)<0.6&&(typeof l.id==='string'||find(l.id))){boundedCueId=l.id;partFrom=l.from;playUntil=l.to;}
+  else{const [a,b]=justHeard();boundedCueId=JUST;partFrom=Math.max(0,a-0.3);playUntil=Math.min(b+0.3,lastTime());}
+  replayed=true;nudgeTo(pieceFrom());
+ }
+ repeat=true;showRepeat();if(au.paused)startPlaying();
+}
 function togglePlay(){if(au.paused){au.play()}else{au.pause()}}
 // Esc first closes an open menu, panel or help sheet; only then does it pause or resume.
 const OPEN_PANELS='details.popover[open],#layoutMenu[open],.area-menu[open],#seekLegend[open],#soundBox[open],#radarAbout[open],#about[open],#transcriptionFlow[open],#deliveryOptions[open]';
@@ -634,6 +665,11 @@ function closeOpenPanels(){const focus=document.activeElement;let closed=false;
  return closed;}
 // Space plays or pauses unless a field, button, link or menu would use it.
 function onControl(t){return typeof t?.closest==='function'&&!!t.closest('input,textarea,select,button,summary,a[href],[contenteditable],[role=menu],[role=menuitem],[role=menuitemradio],[role=slider],[role=button],[role=tab],[role=checkbox],dialog');}
+// A button clicked with the mouse keeps the focus and would take the next Space for itself, so there Space is playback too.
+// A button reached with the keyboard gets its Space.
+let clicked=null;
+document.addEventListener('pointerdown',e=>{clicked=e.target?.closest?.('button,summary')||null;},true);
+const spacePlays=t=>!onControl(t)||!!clicked&&clicked===t.closest('button,summary')&&!t.closest('dialog,[role=menu]');
 function playIcons(){playbackRows(false,[]);const t=$('edpp');if(t){t.dataset.i18n=au.paused?'ui.resume':'ui.pause';t.textContent=ui(t.dataset.i18n);}}
 au.addEventListener('play',playIcons);au.addEventListener('pause',playIcons);
 let cuePointer=null;
@@ -893,14 +929,15 @@ let picked=null;
 const lineChannel=()=>picked&&heardOn().includes(picked)?picked:sel.value;
 const until=s=>s.phrases[s.phrases.length-1][1];
 /** The phrases a line typed now would be about, or the stretch it would share. */
-const moment=()=>{const t=steps.before();return t==null?{t:au.currentTime||0,playing:!au.paused}:{t,playing:false};};
+const moment=()=>{const p=replay();if(p)return {t:p.to,playing:false};const t=steps.before();return t==null?{t:au.currentTime||0,playing:!au.paused}:{t,playing:false};};
 function hears(ch,{t,playing}){
- const part=steps.mode==='parts'?steps.at():null;
- return HEARD.heard({env:ENV[ch],known:KNOWN(ch),rate:ENVD.rate,from:Math.max(since[ch]??0,part?.from??0),t,playing,...(part?{back:Infinity}:{})});
+ const p=replay(),part=p||(steps.mode==='parts'?steps.at():null);
+ return HEARD.heard({env:ENV[ch],known:KNOWN(ch),rate:ENVD.rate,from:p?p.from:Math.max(since[ch]??0,part?.from??0),t,playing,...(part?{back:Infinity}:{})});
 }
 function listened(ch,{t,playing}=moment()){
  const s=stretches[ch]?.items.length?stretches[ch]:null,list=hears(ch,{t,playing}),part=steps.at();
  // Too quiet to count as speech, but what was played.
+ const p=replay();if(!list.length&&p)list.push([Math.min(p.from+0.3,p.to),Math.max(p.from+0.4,p.to-0.3)]);
  if(!list.length&&part&&t-part.first>0.3)list.push([part.first,playing?part.last:Math.min(t,part.last)]);
  if(s){
   const more=HEARD.without(list,[[NEVER,until(s)]]);
@@ -992,7 +1029,8 @@ function openLine(ch,text,at,more={}){
  const c={id:uid++,start:t,end:Math.min(dur,t+2),spk:'',text,orig:'',origNo:null,st:0,ovl:false,...more};
  linesOn(ch).push(c);
  if(got){if(!got.again)startStretch(ch,got,at.playing);stretches[ch].items.push({id:c.id,over:false});placeLines(ch);}else delete stretches[ch];
- sortCues(ch);composeEntry={ch,id:c.id,last:au.currentTime||0,free:!got,resumed:false,at};active=c.id;composerSelected=true;playUntil=null;
+ sortCues(ch);composeEntry={ch,id:c.id,last:au.currentTime||0,free:!got,resumed:false,at};active=c.id;composerSelected=true;
+ if(!ownPiece()&&!repeat)playUntil=null; // a line being played goes on, one part of the sound still ends
 }
 // Puts the line being typed on another channel heard now; with nothing typed yet, the next line.
 function lineTo(ch){
@@ -1051,6 +1089,8 @@ for(const [id,run] of [['edcReadback',composeReadback],['edcOverlap',()=>toggleO
  $(id).addEventListener('mousedown',e=>e.preventDefault());$(id).onclick=()=>{if(!composeIME){run();compose.focus({preventScroll:true});}};}
 $('edcomposeCh').addEventListener('mousedown',e=>e.preventDefault());
 $('edcSpeaker').addEventListener('mousedown',e=>e.preventDefault());
+$('edcRepeat').addEventListener('mousedown',e=>e.preventDefault());
+$('edcRepeat').onclick=()=>{if(composeIME)return;toggleRepeat();if(!inText(document.activeElement))compose.focus({preventScroll:true});};
 $('edcSpeaker').onclick=()=>{const c=composerTarget();if(c&&!composeIME)openRowMenu('spk',c,$('edcSpeaker'),true);};
 $('edcomposeCh').addEventListener('click',e=>{const b=e.target.closest('[data-ch]');if(b){lineTo(b.dataset.ch);compose.focus({preventScroll:true});}});
 // What is heard is typed: playing puts the cursor in the typing box, unless a text field is in use.
@@ -1086,7 +1126,7 @@ nextReview.onclick=e=>{
  if(!first){const key=ordered.length?'reviewComplete':'reviewEmpty';flash(()=>tr(key));return;}
  const wrapped=!target;
  if(wrapped){target=first;index=1;}
- playUntil=null;boundedCueId=null;cuePointer=null;au.pause();
+ freePlay();cuePointer=null;au.pause();
  const filter=$('edflt'),query=$('edq');
  const resetStatus=filter.value!=='all'&&filter.value!==HEARD.mark(target);
  const resetQuery=!matchesQuery(target,query.value.trim());
@@ -1313,7 +1353,7 @@ function nearWaveBoundary(track,e){
 function switchWaveChannel(track,target=null){
  // The player's channel setter and seek are generation-guarded. Dispatch the
  // canonical change before seeking, so rapid clicks cannot restore an old time.
- if(wvRange)wvPage=wvRange.slice();playUntil=null;
+ if(wvRange)wvPage=wvRange.slice();if(target!=null||!repeat)freePlay();
  if(track.ch!==sel.value){sel.value=track.ch;sel.dispatchEvent(new Event('change'));}
  if(target!=null)au.currentTime=target;
  drawStrip();drawWave();
@@ -1367,7 +1407,10 @@ function renderVhf(){
 }
 segmentBox.addEventListener('click',async e=>{const b=e.target.closest('[data-t]');if(!b||(b.dataset.channel&&b.dataset.channel!==sel.value))return;
  const time=+b.dataset.t;if(!Number.isFinite(time))return;
- try{playUntil=null;au.currentTime=Math.max(0,time-0.5);await au.play();}
+ // Only this part: it stops at the end, and another click plays it again.
+ try{const end=+b.dataset.end;
+  if(end>time)startPiece(PART,Math.max(0,time-0.5),end+0.3);else{freePlay();au.currentTime=Math.max(0,time-0.5);}
+  await au.play();stopAtCueEnd();}
  catch(error){flash(()=>tr('activityPlayFailed',{message:errorText(error)}));}});
 // ---- 其他 ----
 function flash(m){flashContent=typeof m==='function'?m:()=>m;flashUntil=Date.now()+6000;$('edsave').textContent=$('edsave').title=flashContent();setTimeout(status,6100)}
@@ -1377,7 +1420,9 @@ $('edClearFilter').onclick=()=>{$('edflt').value='all';$('edq').value='';render(
 $('edrate').onchange=e=>{au.playbackRate=+e.target.value};
 $('playMode').onchange=e=>steps.set(e.target.value);
 au.addEventListener('loadedmetadata',()=>{au.playbackRate=+$('edrate').value});
-sel.addEventListener('change',()=>{finishCompose();flushTyping();hearing();active=null;composerSelected=false;playUntil=null;render()});
+sel.addEventListener('change',()=>{finishCompose();flushTyping();hearing();active=null;composerSelected=false;
+ // The piece being repeated is heard on the new channel as well.
+ if(!repeat||!ownPiece())freePlay();render()});
 // Another channel is heard as well, or no longer: its lines join the list or leave it.
 au.addEventListener('mixchange',()=>{
  const on=heardOn();if(on.join()===Object.keys(since).join())return;
@@ -1391,16 +1436,18 @@ let endTimer=0;
 function stopAtCueEnd(){clearTimeout(endTimer);if(playUntil==null)return;
  const left=(playUntil-au.currentTime)/(au.playbackRate||1);
  if(left>0.005){if(left<0.5&&!au.paused)endTimer=setTimeout(stopAtCueEnd,left*1000);return;}
- const c=$('edloop').checked&&find(boundedCueId);
- if(c){playUntil=c.end;au.currentTime=Math.max(0,c.start-0.15);return true;}
- au.pause();playUntil=null;boundedCueId=null;}
+ const from=repeat?pieceFrom():null;
+ // Going back is a step, which leaves the line being typed open.
+ if(from!=null){if(!ownPiece())playUntil=Math.min(find(boundedCueId).end,lastTime());replayed=true;nudgeTo(from);return true;}
+ au.pause();lastPiece={id:boundedCueId,from:partFrom,to:playUntil};freePlay();}
 for(const event of ['play','ratechange'])au.addEventListener(event,stopAtCueEnd);
-au.addEventListener('timeupdate',()=>{const t=au.currentTime;
+au.addEventListener('timeupdate',e=>{const t=au.currentTime;
  const entry=composeEntry;
  // The virtual player emits timeupdate before seeked for an in-chunk seek.
  // Defer only normal playback progress so seeked can commit the pre-seek end.
  if(entry&&!au.paused)Promise.resolve().then(()=>{if(composeEntry===entry){entry.last=Math.max(entry.last,t);renderComposer();}});
- if(stopAtCueEnd())return;
+ // The time moved by a jump, not by playing: seeking or seeked decides about the piece being played.
+ if(e?.reason!=='jump'&&stopAtCueEnd())return;
  const here=currentCues(t),id=here[0]?.id??null;if(id!==lastCur){lastCur=id;
   if(id&&!au.paused&&$('edfollow').checked&&!followPaused&&!editingLine()){const r=renderedRows.get(id)?.row;if(r)scrollCueRow(r,true,true)}}
  playbackRows(false,null,here);queueBackToPlay();
@@ -1409,7 +1456,11 @@ au.addEventListener('timeupdate',()=>{const t=au.currentTime;
 // the line being typed open; any other seek still completes it first. A repeat
 // is the media element finishing a seek already reported, possibly after the
 // person has started typing, so it must not complete the new line.
-function finishComposeOnSeek(e){if(e&&(e.reason==='buffer'||e.reason==='channel'||e.repeat))return;
+const ownSeek=e=>!!e&&(e.reason==='buffer'||e.reason==='channel'||e.repeat); // the player's own, not a jump
+// A jump away ends the piece and its repeating; a step back before it makes the piece begin there.
+function leavePiece(e){const t=au.currentTime||0;if(ownSeek(e)||playUntil==null||!ownPiece()&&!repeat)return;
+ const stepped=nudgeAt!=null&&Math.abs(t-nudgeAt)<0.25;if(t>=playUntil||!stepped&&t<(pieceFrom()??0)-0.3)freePlay();else if(stepped&&ownPiece())partFrom=Math.min(partFrom,t);}
+function finishComposeOnSeek(e){if(ownSeek(e))return;
  const t=au.currentTime||0;
  if(nudgeAt!=null&&Math.abs(t-nudgeAt)<0.25){
   if(composeEntry)composeEntry.resumed=true;
@@ -1423,16 +1474,16 @@ function nudge(seconds){nudgeTo(Math.max(0,Math.min(ctx.dur||Infinity,(au.curren
 // on a channel heard now.
 function composerTarget(){const c=composeCue();if(c)return c;
  return lastComposed&&heardOn().includes(lastComposed.ch)?find(lastComposed.id)||null:null;}
-au.addEventListener('seeking',finishComposeOnSeek);
-au.addEventListener('seeked',e=>{finishComposeOnSeek(e);playbackRows();if(!(e&&(e.reason==='buffer'||e.repeat)))followTo(au.currentTime||0);drawStrip();drawWave();renderComposer()});window.addEventListener('resize',()=>{drawStrip();drawWave();});
+au.addEventListener('seeking',e=>{leavePiece(e);finishComposeOnSeek(e);});
+au.addEventListener('seeked',e=>{leavePiece(e);finishComposeOnSeek(e);playbackRows();if(!(e&&(e.reason==='buffer'||e.repeat)))followTo(au.currentTime||0);drawStrip();drawWave();renderComposer()});window.addEventListener('resize',()=>{drawStrip();drawWave();});
 document.addEventListener('keydown',e=>{
- cuePointer=null;
+ cuePointer=null;if(e.key==='Tab')clicked=null;
  if(e.isComposing||e.keyCode===229||composeIME||writingIME)return;
  // Ctrl+S saves the case instead of the browser's "Save page".
  if((e.ctrlKey||e.metaKey)&&!e.altKey&&!e.shiftKey&&(e.code==='KeyS'||e.key==='s'||e.key==='S')){e.preventDefault();if(!e.repeat)$('saveP')?.click();return}
  if(e.target&&typeof e.target.closest==='function'&&e.target.closest('#srtImportPanel, #projectImportPanel'))return;
  if(e.key==='Escape'){if(document.querySelector?.('dialog[open]')?.open===true)return;e.preventDefault();if(!rowMenu.hidden)closeRowMenu(true);else if(!closeOpenPanels())togglePlay();return}
- if(e.key===' '&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.shiftKey&&!onControl(e.target)){e.preventDefault();if(!e.repeat)togglePlay();return}
+ if(e.key===' '&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.shiftKey&&spacePlays(e.target)){e.preventDefault();if(!e.repeat)togglePlay();return}
  // Ctrl+Z in a text field is the browser's own undo, except in the empty typing box.
  if((e.ctrlKey||e.metaKey)&&!e.altKey&&!e.shiftKey&&(e.code==='KeyZ'||e.key==='z'||e.key==='Z')&&(e.target===compose?!compose.value:!inText(e.target))){e.preventDefault();undo();return}
  if(e.altKey&&!e.ctrlKey&&!e.metaKey&&(e.key==='ArrowLeft'||e.key==='ArrowRight')){e.preventDefault();nudge(e.key==='ArrowLeft'?-3:3);return}

@@ -264,6 +264,25 @@ def strip_pixels(page, channel: str) -> dict:
     }""", BAND_SAMPLES[channel])
 
 
+def repeat_check(page, end: float) -> None:
+    """"Repeat": the part starts again by itself, the button stays where it is, and pressed again the part ends at its end."""
+    button = page.locator("#edcRepeat")
+    page.locator("#vhfseg button[data-t]").first.click()
+    page.wait_for_function("!__vdrReview.player.paused&&!__vdrReview.player.seeking")
+    at = button.bounding_box()
+    button.click()
+    assert button.get_attribute("aria-pressed") == "true"
+    turns = page.evaluate("""async () => { const p = __vdrReview.player, until = performance.now() + 40000; let turns = 0, last = p.currentTime;
+      while (turns < 2 && performance.now() < until) { await new Promise(done => setTimeout(done, 40)); if (p.currentTime < last - .5) turns++; last = p.currentTime; }
+      return turns; }""")
+    assert turns == 2 and not diagnostic(page)["paused"], turns
+    now = button.bounding_box()
+    assert abs(now["x"] - at["x"]) < 1 and now["y"] == at["y"], (at, now)
+    button.click()
+    page.wait_for_function("__vdrReview.player.paused", timeout=30000)
+    assert button.get_attribute("aria-pressed") == "false" and abs(diagnostic(page)["currentTime"] - end - .3) < .3, (diagnostic(page)["currentTime"], end)
+
+
 def activity_checks(page, out: Path, *, synthetic: bool, expected: int) -> dict:
     """Inspect all channel chips before any playback, then exercise A1/C1 chips."""
     snapshots, pixels, clicks = {}, {}, []
@@ -298,8 +317,22 @@ def activity_checks(page, out: Path, *, synthetic: bool, expected: int) -> dict:
         assert page.locator("#ch").input_value() == channel
         assert page.locator("#exportChannel").input_value() == channel
         assert target - .1 <= after["currentTime"] <= target + 2, (target, after["currentTime"])
-        page.locator("#playbtn").click()
-        page.wait_for_function("__vdrReview.player.paused")
+        # Only that part is played. Space is playback although the mouse left the focus on the button.
+        if synthetic:
+            page.wait_for_function("__vdrReview.player.paused", timeout=30000)
+            ended = diagnostic(page)["currentTime"]
+            assert abs(ended - snapshot["chips"][0]["end"] - .3) < .3, (ended, snapshot["chips"][0])
+            page.locator("#vhfseg button[data-t]").first.click()
+            page.wait_for_function("!__vdrReview.player.paused&&!__vdrReview.player.seeking")
+            page.locator("#vhfseg button[data-t]").first.click()
+            page.wait_for_function("!__vdrReview.player.paused&&!__vdrReview.player.seeking")
+            page.keyboard.press("Space")
+            page.wait_for_function("__vdrReview.player.paused")
+            if not clicks:
+                repeat_check(page, snapshot["chips"][0]["end"])
+        else:
+            page.locator("#playbtn").click()
+            page.wait_for_function("__vdrReview.player.paused")
         clicks.append({"channel": channel, "target": target, "actual": after["currentTime"], "started_playing": True})
         seek(page, 0)
     overflow = None

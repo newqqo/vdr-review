@@ -52,7 +52,7 @@ You need Chrome or Edge.
 
 1. Press "Choose VDR folder" and choose the folder in the table above, or drag it in. The browser calls this an "upload", but it only lets the tool read the files.
 2. Set "Display time zone" to the zone of the ship's clock, choose the time range (leave it empty for the whole recording) and press "Load recording".
-3. Press "Play" and type in "Type what you hear". Enter finishes a line.
+3. Press "Play" and type what you hear in the typing box. Enter finishes a line.
 4. Press "Save case" to save one JSON case file, and keep updating that file. To continue later or on another computer, load the same VDR folder first, then press "Open case".
 
 The [user manual](scripts/vdr_review/GUIDE.en.md) covers every screen, the exports and [troubleshooting](scripts/vdr_review/GUIDE.en.md#troubleshooting). "Manual" at the top right of the tool opens the same text offline.

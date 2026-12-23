@@ -889,12 +889,12 @@ function createPlayer({ element, store, channel, status = () => {}, onUpdate = (
     if (dead) throw coreError('stream.playerClosed');
     const target = clamp(time), ch = currentChannel;
     if (!force && !loading && current?.channel === ch && target >= current.start && target < current.end) {
-      anchor = target; nativeSeekReason = reason; element.currentTime = target - current.start; emit('timeupdate'); emit('seeked', reason); return;
+      anchor = target; nativeSeekReason = reason; element.currentTime = target - current.start; emit('timeupdate', 'jump'); emit('seeked', reason); return;
     }
     const token = ++generation; loadController?.abort(); loadController = new root.AbortController();
     const signal = loadController.signal;
     anchor = target; loading = true; error = null; nativeSeekReason = reason;
-    element.pause(); emit('seeking', reason); emit('timeupdate'); status(ui('stream.preparing'), { key: 'core.stream.preparing', params: {} });
+    element.pause(); emit('seeking', reason); emit('timeupdate', 'jump'); status(ui('stream.preparing'), { key: 'core.stream.preparing', params: {} });
     const rate = store.channels[ch].rate;
     const start = Math.round(target * rate) >= Math.round(store.duration * rate) ? Math.max(0, store.duration - chunkSeconds)
       : reason === 'buffer' ? target : Math.floor(target / chunkSeconds) * chunkSeconds;
