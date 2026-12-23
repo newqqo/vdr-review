@@ -413,6 +413,18 @@ function create(deps) {
     if (typeof csv === 'function') return csv(VDRProject.yieldTask, true).then(file => download(name, /** @type {Blob} */ (file)));
     download(name, new Blob(['\uFEFF' + csv], { type: 'text/csv' }));
   }
+  $('eventList').onclick = (e) => {
+    const step = e.target.closest('[data-step]');
+    if (step) {
+      seqOffset = pageStart(seqOffset + +step.dataset.step * PAGE_ROWS, seqShown.length);
+      seqUser = Date.now(); drawSeq(); eventTick(tNow()); return;
+    }
+    const b = e.target.closest('[data-t]'); if (b) seekReport(+b.dataset.t);
+  };
+  $('seqCsv').onclick = () => {
+    clearTimeout(seqTimer); renderSeq();
+    if (byAlarm) download(alarms.name(), new Blob(['\uFEFF' + alarms.csv()], { type: 'text/csv' })); else exportSeq();
+  };
   // ---- 複製表格：目前列出的列，每列附當時的船況（和播放列下方同一份），貼進報告 ----
   // The rows listed now, each with the ship's state at that time, to paste into a report. A longer list is better as a CSV.
   const COPY_ROWS = 2000;
@@ -433,18 +445,6 @@ function create(deps) {
       await toClipboard(table, $('seqCopy').ownerDocument);
       text('playstatus', 'seq.copied', { count: table.count });
     } catch (e) { text('playstatus', 'seq.copyFailed', { message: errorText(e) }); }
-  };
-  $('eventList').onclick = (e) => {
-    const step = e.target.closest('[data-step]');
-    if (step) {
-      seqOffset = pageStart(seqOffset + +step.dataset.step * PAGE_ROWS, seqShown.length);
-      seqUser = Date.now(); drawSeq(); eventTick(tNow()); return;
-    }
-    const b = e.target.closest('[data-t]'); if (b) seekReport(+b.dataset.t);
-  };
-  $('seqCsv').onclick = () => {
-    clearTimeout(seqTimer); renderSeq();
-    if (byAlarm) download(alarms.name(), new Blob(['\uFEFF' + alarms.csv()], { type: 'text/csv' })); else exportSeq();
   };
   $('eventBy').onclick = (e) => { const b = e.target.closest('[data-by]'); if (b) showBy(b.dataset.by === 'alarm'); };
   $('eventList').onchange = (e) => {
