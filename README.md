@@ -10,7 +10,7 @@ A single HTML file that runs offline in Chrome or Edge, for reviewing the record
 
 Recordings and case files are processed on your computer and are never uploaded.
 
-**[Open the online version](https://newqqo.github.io/vdr-review/)**　·　**[Download the offline version](https://github.com/newqqo/vdr-review/releases/latest)**
+**[Open the online version](https://newqqo.github.io/vdr-review/)** · **[Download the offline version](https://github.com/newqqo/vdr-review/releases/latest)**
 
 ![The tool with the synthetic sample open: the own ship and another vessel on the map, a radar and an ECDIS screen, the waveforms of two channels and the transcript editor](docs/vdr-review.png)
 
@@ -148,7 +148,7 @@ python scripts/vdr_review/run_tests.py --root .
 python scripts/vdr_review/check_public.py
 ```
 
-- The source is in `scripts/vdr_review/src/`. `build.py` embeds all modules and license texts into one HTML file, without minifying or obfuscating, and writes `output/VDR核聽工具.html` and `output/VDR核聽工具_同事版.zip`.
+- The source is in `scripts/vdr_review/src/`. `build.py` embeds all modules and license texts into one HTML file, without minifying or obfuscating, and writes `output/vdr-review.html` and `output/vdr-review-colleague.zip`.
 - [ARCHITECTURE.md](scripts/vdr_review/ARCHITECTURE.md) (Traditional Chinese) describes the modules, data flow, build, tests and how to add a VDR format. `node scripts/vdr_review/check_types.js` type-checks the modules that start with `// @ts-check`. It needs TypeScript: `npm install --no-save --no-package-lock typescript@6.0.3`, or point the `VDR_TYPESCRIPT` environment variable at an existing TypeScript package folder.
 - `scripts/vdr_review/VERSION` is the only source of the version number. `build.py --site <folder>` writes the GitHub Pages folder: `index.html`, `vdr-review.html` (both byte for byte the same), the colleague ZIP, `version.json`, and the user manual made from `GUIDE*.md` and `FORMATS*.md` (`manual*.html`, the Markdown versions and `llms.txt`).
 - Changes go through issues and pull requests; see [CONTRIBUTING.md](CONTRIBUTING.md#contributing). Pushing to `main` only runs CI. A release happens only when a `vX.Y.Z` tag matching `VERSION` is pushed: `vdr-release.yml` runs the checks and tests, deploys Pages and creates the Release.

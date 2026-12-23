@@ -109,7 +109,7 @@
 
 ## 更新
 
-離線版按右上角「檢查更新」，有新版時會顯示版號、日期與更新內容連結。按「下載新版」後，工具會先驗證 SHA-256，不符就拒絕；通過後再按「儲存檔案」，存檔視窗預設的檔名就是目前開著的這個檔（例如同事包裡的「開啟VDR核聽工具.html」）；存到它所在的資料夾並選擇取代，下次開同一個檔就是新版。另存成別的名稱的話，舊檔還是舊版。工具不會自動覆蓋檔案，取代與否由你在存檔視窗確認。如果有尚未儲存的核聽內容，下載前會先提醒。
+離線版按右上角「檢查更新」，有新版時會顯示版號、日期與更新內容連結。按「下載新版」後，工具會先驗證 SHA-256，不符就拒絕；通過後再按「儲存檔案」，存檔視窗預設的檔名就是目前開著的這個檔；存到它所在的資料夾並選擇取代，下次開同一個檔就是新版。另存成別的名稱的話，舊檔還是舊版。工具不會自動覆蓋檔案，取代與否由你在存檔視窗確認。如果有尚未儲存的核聽內容，下載前會先提醒。
 
 線上版的同一個按鈕是「下載離線版」，走相同的下載與驗證流程。
 
@@ -134,7 +134,7 @@ python scripts/vdr_review/run_tests.py --root .
 python scripts/vdr_review/check_public.py
 ```
 
-- 原始碼在 `scripts/vdr_review/src/`。`build.py` 把各模組與授權全文內嵌成單一 HTML，不壓縮、不混淆，產出 `output/VDR核聽工具.html` 與 `output/VDR核聽工具_同事版.zip`。
+- 原始碼在 `scripts/vdr_review/src/`。`build.py` 把各模組與授權全文內嵌成單一 HTML，不壓縮、不混淆，產出 `output/vdr-review.html` 與 `output/vdr-review-colleague.zip`。
 - 模組分工、資料流、建置、測試與新增 VDR 格式的步驟見[架構說明](scripts/vdr_review/ARCHITECTURE.md)。`node scripts/vdr_review/check_types.js` 對開頭標了 `// @ts-check` 的模組做型別檢查，需要 TypeScript：`npm install --no-save --no-package-lock typescript@6.0.3`，或以環境變數 `VDR_TYPESCRIPT` 指向已有的 TypeScript 套件資料夾。
 - 版本號的單一來源是 `scripts/vdr_review/VERSION`。`build.py --site <目錄>` 產出 GitHub Pages 目錄：`index.html`、`vdr-review.html`（兩者位元組相同）、同事版 ZIP、`version.json`，以及由 `GUIDE*.md` 與 `FORMATS*.md` 產生的操作手冊（`manual*.html`、Markdown 版與 `llms.txt`）。
 - 改動流程見 [CONTRIBUTING.md](CONTRIBUTING.md)：先開 issue，再以 PR 合併。推送 main 只跑 CI。推送與 `VERSION` 相同的 `vX.Y.Z` 標籤才發版：`vdr-release.yml` 通過檢查與測試後，部署 Pages 並建立 Release。
