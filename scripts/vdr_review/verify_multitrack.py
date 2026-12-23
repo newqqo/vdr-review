@@ -283,6 +283,15 @@ def repeat_check(page, end: float) -> None:
     assert button.get_attribute("aria-pressed") == "false" and abs(diagnostic(page)["currentTime"] - end - .3) < .3, (diagnostic(page)["currentTime"], end)
 
 
+def interrupted_start_check(page) -> None:
+    """Play, pause and play again right after a jump, before the browser has the sound: no error, and the last request counts."""
+    state = page.evaluate("""async () => { const p = __vdrReview.player, names = [];
+      const ask = () => { p.play().catch(error => names.push(error.name)); };
+      p.pause(); await p.prepare(5); p.currentTime = 12; ask(); p.pause(); ask(); await new Promise(done => setTimeout(done, 400));
+      const playing = !p.paused, error = p.error && p.error.message; p.pause(); return { names, playing, error }; }""")
+    assert state == {"names": [], "playing": True, "error": None}, state
+
+
 def activity_checks(page, out: Path, *, synthetic: bool, expected: int) -> dict:
     """Inspect all channel chips before any playback, then exercise A1/C1 chips."""
     snapshots, pixels, clicks = {}, {}, []
@@ -330,6 +339,7 @@ def activity_checks(page, out: Path, *, synthetic: bool, expected: int) -> dict:
             page.wait_for_function("__vdrReview.player.paused")
             if not clicks:
                 repeat_check(page, snapshot["chips"][0]["end"])
+                interrupted_start_check(page)
         else:
             page.locator("#playbtn").click()
             page.wait_for_function("__vdrReview.player.paused")
