@@ -6,13 +6,13 @@ const VDRMapView = (() => {
 'use strict';
 /**
  * Builds the map and returns drawMap(t) and the language refresh.
- * @param {VDRViewContext & { ownM: string | null, own: number[][], ownMid: number[], MLAT: number, MLON: number,
+ * @param {VDRViewContext & { ownM: string | null, own: number[][], ownMid: number[], MLAT: number,
  *   ownHdgAt: (sec: number) => number | null, ownMotion: (sec: number) => { sog: number | null, cog: number | null }, BASEMAPS: string[], rememberBasemap: (key: string) => void, chartName: (layer: any) => string, chartFrames: (layer: any) => boolean,
  *   osel: any, names: Record<string, string>, aisSources: any, stations: any, otherTrack: () => any, dims: (p: string) => any,
  *   samples: () => any[], hAt: (t: number) => any, chooseOther: (mmsi: string) => void }} deps
  */
 function create(deps) {
-  const { $, tr, esc, fmtDT, seekReport, tz, S, W0, ownM, own, ownMid, MLAT, MLON, reviewStart, reviewEnd, queryMs, tNow, ownHdgAt, ownMotion,
+  const { $, tr, esc, fmtDT, seekReport, tz, S, W0, ownM, own, ownMid, MLAT, reviewStart, reviewEnd, queryMs, tNow, ownHdgAt, ownMotion,
     BASEMAPS, rememberBasemap, chartName, chartFrames, osel, names, aisSources, stations, otherTrack, dims, samples, hAt, chooseOther } = deps;
   let credit = '<a href="https://maps.nlsc.gov.tw/pro/use_clause.jsp" target="_blank" rel="noopener">' + esc(tr('map.credit')) + '</a>';
   const photo = L.tileLayer('https://wmts.nlsc.gov.tw/wmts/PHOTO2/default/GoogleMapsCompatible/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 19, attribution: credit });
@@ -226,8 +226,7 @@ function create(deps) {
   }) : null;
   mapResize?.observe($('map'));
   window.addEventListener('pagehide', () => mapResize?.disconnect());
-  const toLL = (xy) => [ownMid[1] + xy[1] / MLAT, ownMid[2] + xy[0] / MLON];
-  const hullLL = (lat, lon, hdg, st) => DSP.hullXY(DSP.wrapLon(lon - ownMid[2]) * MLON, (lat - ownMid[1]) * MLAT, hdg, st).map(toLL);
+  const hullLL = (lat, lon, hdg, st) => { const [y, x] = near(lat, lon), scale = DSP.lonScale(lat); return DSP.hullXY(0, 0, hdg, st).map(p => [y + p[1] / MLAT, x + p[0] / scale]); };
   const ownPoly = L.polygon([], { color: '#007c80', weight: 3, fillOpacity: 0.45 }).addTo(map);
   const othPoly = L.polygon([], { color: '#e07b00', weight: 2, fillOpacity: 0.35 }).addTo(map);
   // Both sources of the selected vessel stay visible (VDR solid, GateHouse dashed); the one in use is drawn bolder.
@@ -289,7 +288,7 @@ function create(deps) {
         .bindTooltip(() => esc(tr(key))).addTo(othTracks);
     }
   }
-  let lastGhostKey = '';
+  let lastGhostKey = '', trailEnd = 0;
   // ---- AIS targets ----
   /** @type {Map<string, { marker: any, vector: any, row: number[] | null, faded: boolean, shown: boolean }>} */
   const targetMarks = new Map();
@@ -545,7 +544,7 @@ function create(deps) {
     ownPoly.setLatLngs(s && od ? hullLL(s[1], s[2], s[3], od) : []);
     othPoly.setLatLngs(s?.[5] && td ? hullLL(s[5][0], s[5][1], s[5][2], td) : []);
     const gi = picked('ghost'), key = gi + ':' + Math.floor(t / (gi || 1));
-    if (key !== lastGhostKey) {
+    if (key !== lastGhostKey || t < trailEnd) {   // also after going back within one step
       lastGhostKey = key; ghosts.clearLayers(); const tr = [], H = samples();
       let lo = 0, hi = H.length;
       while (lo < hi) { const m = (lo + hi) >> 1; if (H[m][0] < t - 900) lo = m + 1; else hi = m; }
@@ -554,7 +553,7 @@ function create(deps) {
         tr.push(here(r));
         if (od && gi && r[0] >= t - 600 && r[0] % gi === 0) L.polygon(hullLL(r[1], r[2], r[3], od), { color: '#7fd6d6', weight: 1, fill: false, opacity: 0.8 }).addTo(ghosts);
       }
-      trail.setLatLngs(DSP.trackLines(tr));
+      trail.setLatLngs(DSP.trackLines(tr)); trailEnd = t;
     }
     if ($('follow').checked) follow(place);
     drawOther(t * 1000, s, place);

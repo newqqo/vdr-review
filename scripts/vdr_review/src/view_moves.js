@@ -310,7 +310,7 @@
       if (builtFor === from + '|' + tz()) return;
       builtFor = from + '|' + tz(); stop();
       const lanes = V ? TREND.lanes({ rudder: V.rudder, order: V.order, telegraph: V.telegraph, rpm: V.rpm, prc: V.prc }, from, to, names) : [];
-      const speeds = TREND.speeds(nav.series, from, to, tr);
+      const speeds = TREND.speeds(nav, from, to, tr);
       found = choices([...lanes, ...speeds], from, to); periods = busy(lanes, from, to); order = periods;
       values = [...speeds, ...lanes.filter(l => !l.levels)];
       const orders = ordered(lanes);

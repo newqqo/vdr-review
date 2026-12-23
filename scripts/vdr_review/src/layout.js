@@ -124,6 +124,7 @@ const VDRLayout = (() => {
       const shown = id => large ? id === large || id === VDRAreas.FIXED : live(id), still = open ? {} : { tools: strip };
       if (work.clientWidth && work.clientHeight) now = VDRAreas.fit(now, shown, GAP, [work.clientWidth, work.clientHeight], size, still);
       placed = VDRAreas.place(now, shown, GAP, still);
+      if (typeof tree() === 'string') placed.bars = [];     // the transcript alone, and a panel opened beside it: nothing of the layout to divide
       // A row of tabs that cannot shrink to its own height always has one open, and closes it when it can.
       const at = placed.areas.find(a => a.id === 'tools');
       if (at && !open && (itself || !at.still)) state.active = itself = at.still ? '' : tabs().includes(recent) ? recent : tabs()[0];
@@ -393,7 +394,7 @@ const VDRLayout = (() => {
     /** Panels to the second window. @param {string[]} list */
     function send(list) { for (const id of list) if (!VDRSecond.send(id, panels[id])) { notice('popupBlocked'); return; } }
     // One button opens it with what was there last time, and closes it.
-    $('layoutSecond').onclick = () => { shut(); if (VDRSecond.list().length) VDRSecond.close(); else send(state.second.filter(live)); };
+    $('layoutSecond').onclick = () => { shut(); if (VDRSecond.list().length) VDRSecond.close(); else { const last = state.second.filter(live); send(last.length ? last : usual().second.filter(live)); } };
     let given = '';                                        // the tab opened by the layout, closed with it
     /** The tab the chosen layout comes with, unless the user has one open. */
     const openFirst = () => {

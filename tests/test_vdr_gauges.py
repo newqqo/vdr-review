@@ -78,6 +78,18 @@ def test_closed_panel_draws_nothing_and_opening_it_draws_the_current_moment():
     assert list(r["none"]) == ["conningList"]
 
 
+def test_rudders_telegraphs_and_thrusters_with_one_name_have_a_row_each():
+    r = case("pairs")
+    assert r["rudder"] == ["舵角（in c1 AG）: 右 10.0°", "舵角（in c1 II）: 左 20.0°"] and r["one"] == ["舵角: 右 10.0°"]
+    assert r["bars"] == ["舵角 右 10.0° · in c1 AG", "舵角 左 20.0° · in c1 II"]
+    assert [row.split(":")[0] for row in r["telegraph"]] == ["俥鐘（II）", "俥鐘（RC）"]
+    # An order from one device and its answer from another belong together, on one input or on two.
+    assert len(r["answered"]) == 1 and "指令＝回應" in r["answered"][0]
+    assert r["apart"] == ["側推器 1: 指令 螺距 右 50.0%（駕駛台）／回應 螺距 右 48.0%"]
+    assert r["thrusters"] == ["側推器 1（in c4）: 指令 —／回應 螺距 右 50.0%", "側推器 1（in c9）: 指令 螺距 左 45.0%（駕駛台）／回應 螺距 左 40.0%"]
+    assert r["talkers"] == ["側推器 1（in c4 ER）: 指令 —／回應 螺距 右 50.0%", "側推器 1（in c4 II）: 指令 —／回應 螺距 左 40.0%"]
+
+
 def test_two_instruments_of_one_kind_have_a_row_each():
     r = case("instruments")
     assert r["both"] == ["轉向率（in c1）: 右 5.0°/分", "轉向率（in c2）: 左 2.0°/分", "風（in c1）: 相對風 090°・10.0 kn", "風（in c2）: 相對風 100°・12.0 kn",

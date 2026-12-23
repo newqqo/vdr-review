@@ -42,7 +42,13 @@ def test_each_cell_is_the_last_report_by_then_and_empties_when_it_is_old():
 
 def test_propulsion_orders_and_thrusters_have_columns():
     assert case("orders") == [["conn.of(conn.row.rpmE|rpm) trend.actual", 50, 50, None], ["conn.of(conn.row.rpmE|rpm) trend.telegraphOrder", -35, -35, None],
-                              ["conn.of(thruster1|%) trend.telegraphOrdervalues.sided", 0, -80, None]]
+                              ["conn.of(conn.row.thruster(1)|%) trend.telegraphOrdervalues.sided", 0, -80, None]]
+
+
+def test_two_wind_gauges_on_one_input_have_their_own_columns():
+    r = case("winds")
+    assert r["two"] == [["values.wind.R P3 II (°)", 30], ["values.wind.R P3 II (kn)", 10], ["values.wind.R P3 WI (°)", 200], ["values.wind.R P3 WI (kn)", 10]]
+    assert r["one"] == [["values.wind.R (°)", 30], ["values.wind.R (kn)", 10]]
 
 
 def test_row_counts_and_cell_text():

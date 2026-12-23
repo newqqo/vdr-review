@@ -62,6 +62,26 @@ def test_the_hulls_decide_where_sizes_are_known():
     assert r["order"] == "4213"
 
 
+def test_without_a_heading_at_the_closest_moment_the_hull_distance_is_not_known():
+    r = case("headings")
+    assert r["known"][2] is not None and abs(r["known"][0] - 300) <= 25
+    # Both ships known to the second, but not which way they pointed: the closest moment stays right and has no hull distance.
+    for name in ("before", "after", "theirs"):
+        assert r[name] == [300, 185, None], name
+    assert r["far"] == r["known"], "a heading missing far away does not matter"
+
+
+def test_vessels_are_listed_by_their_true_distance():
+    r = case("vessels")
+    # A ship at anchor reports every three minutes: it is there from the first second to the last, also between its reports.
+    assert r["known"] == 3601 and r["passing"] == 100
+    assert r["berth"] == 40, "a ship on the next berth is listed while both lie still"
+    assert abs(r["wrong"] - 4000) < 10 and (r["dropped"], r["same"]) == (1, True), "one wrong position is no close pass"
+    assert r["few"] == [0, 1, 2] and r["limited"] == [True] * 5
+    # Headings on both sides of north have their middle there.
+    assert r["headings"] == [0, 350, 90, 180, None, None]
+
+
 def test_positions_move_ahead_at_the_reported_speed_and_course():
     r = case("ahead")
     assert (r["north"]["lat"], r["north"]["lon"]) == (60, 10.033333)   # 1 mile east at 60 degrees north

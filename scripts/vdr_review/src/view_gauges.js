@@ -6,7 +6,7 @@
   'use strict';
   /** The text rows state the age of a value after 10 s, and of a telegraph after 2 minutes. The pictures use the same limits. */
   const FRESH = 10000, HOLD = 120000;
-  const { signed, helm } = typeof module !== 'undefined' && module.exports ? require('./view_util.js') : root.VDRViewUtil;
+  const { signed, helm, sourceNames, telegraphKey } = typeof module !== 'undefined' && module.exports ? require('./view_util.js') : root.VDRViewUtil;
   /** Telegraph lever codes of ETL (IEC 61162-1), from the top of the ladder to the bottom. */
   const STEPS = ['05', '04', '03', '02', '01', '00', '11', '12', '13', '14', '15'];
   /** Full scale of a rudder bar in degrees: the smallest that holds every angle of the recording. */
@@ -87,7 +87,7 @@
 
     // ---- 舵角條：每個來源一條；左右雙舵各一條；舵令標在同一條的上緣 ----
     let widest = 0;
-    const { rudder: angles, order } = helm(values), rudders = [...grouped(angles, x => String(x.port))].sort((a, b) => byName(a[0], b[0]));
+    const { rudder: angles, order } = helm(values), rudderName = sourceNames(angles, sourceLabel), rudders = [...grouped(angles, x => x.port + '|' + x.talker)].sort((a, b) => byName(a[0], b[0])).map(x => x[1]);
     for (const list of [order, angles]) for (const x of list) widest = Math.max(widest, Math.abs(x.stbd ?? 0), Math.abs(x.portSide ?? 0));
     const full = SCALES.find(n => n >= widest) || 90;
     /** Which of the two angles of a report are used in a series. @param {any[]} rows */
@@ -98,12 +98,12 @@
     const angleText = (/** @type {any} */ x, /** @type {number} */ v) => x.signed ? signed(v, '°') : sided(v, '°');
     const end = (/** @type {number} */ way) => plain ? signed(way * full, '°', 0) : tr(way < 0 ? 'conn.portSide' : 'conn.stbdSide', { value: full + '°' });
     function rudder(/** @type {number} */ ms) {
-      const o = now(order, ms), bars = rudders.flatMap(([port, rows]) => blades(rows).map(blade => ({ port, blade, r: now(rows, ms) })));
+      const o = now(order, ms), bars = rudders.flatMap(rows => blades(rows).map(blade => ({ source: rows[0], blade, r: now(rows, ms) })));
       const scale = 88 / full, orderAt = (/** @type {string} */ blade) => o ? angle(o.x, blade) ?? angle(o.x, '') : null;
       let body = order.length ? '<div class="order">' + esc('▼ ' + tr('conn.row.order') + ' ' + (o ? blades([o.x]).map(b => angleText(o.x, angle(o.x, b))).join(' / ') + o.age : '—')) + '</div>' : '';
-      for (const { port, blade, r } of bars.length ? bars : [{ port: '', blade: '', r: null }]) {
+      for (const { source, blade, r } of bars.length ? bars : [{ source: null, blade: '', r: null }]) {
         const v = r ? angle(r.x, blade) : null, mark = orderAt(blade);
-        if (bars.length) body += line((blade ? tr('conn.gauge.' + blade) : tr('conn.row.rudder')) + ' ' + (v == null ? '—' : angleText(r?.x, v)) + (r?.age || '') + (rudders.length > 1 || r?.x.signed ? ' · ' + sourceLabel(port) : ''));
+        if (bars.length) body += line((blade ? tr('conn.gauge.' + blade) : tr('conn.row.rudder')) + ' ' + (v == null ? '—' : angleText(r?.x, v)) + (r?.age || '') + (rudders.length > 1 || r?.x.signed ? ' · ' + rudderName(source) : ''));
         let art = '<rect class="track" x="12" y="9" width="176" height="11"/>';
         if (v) art += '<rect class="' + (r?.x.signed ? 'plain' : side(v)) + (r?.old ? ' old' : '') + '" x="' + px(100 + Math.min(0, v * scale)) + '" y="9" width="' + px(Math.abs(v * scale)) + '" height="11"/>';
         for (let n = 10; n < full; n += 10) art += '<path class="ring" d="M' + px(100 - n * scale) + ' 16v4M' + px(100 + n * scale) + ' 16v4"/>';
@@ -116,7 +116,7 @@
     }
 
     // ---- 俥鐘階梯：每個來源、每部主機各一座；填滿的一格是回應，右側三角是指令 ----
-    const telegraphs = [...grouped(values.telegraph, x => x.port + '|' + x.engine)].map(([id, rows]) => ({ id, port: rows[0].port, engine: rows[0].engine,
+    const telegraphs = [...grouped(values.telegraph, telegraphKey(values.telegraph))].map(([id, rows]) => ({ id, port: rows[0].port, engine: rows[0].engine,
       orders: rows.filter(x => x.order === 'O'), answers: rows.filter(x => x.order === 'A'), lever: rows.some(x => STEPS.includes(x.lever)) }))
       .filter(x => x.lever).sort((a, b) => byName(a.port, b.port) || a.engine - b.engine);
     function telegraph(/** @type {typeof telegraphs[number]} */ t, /** @type {number} */ ms) {

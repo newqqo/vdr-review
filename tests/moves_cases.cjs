@@ -18,6 +18,9 @@ const rpm = (sec, value, n = 0) => rec(sec, 'd6', `IIRPM,S,${n},${value.toFixed(
 // A value reported every second, given as [from, to, value] stretches.
 const every = (make, ...parts) => parts.flatMap(([a, b, v]) => Array.from({ length: b - a }, (_, i) => make(a + i, v)));
 
+/** Merged navigation data (vdr.js navSeries) with one report a second. */
+const navOf = rows => ({ points: Object.fromEntries(['sog', 'stw'].map(key => { const some = rows.filter(o => o[key] != null); return [key, { t: some.map(o => o.utc * 1000), v: some.map(o => o[key]) }]; })) });
+
 const cases = {
   // One place per order with its answer; an unanswered order and an answer alone are told apart.
   telegraph() {
@@ -112,11 +115,11 @@ const cases = {
     const order = every((s, v) => rec(s, 'd4', `AGROR,${v.toFixed(1)},A,,V,B`), [0, 120, 30]);
     const of = (records, key, side, number, from = 0) => { const all = lanes(records, from, 400), lane = all.find(l => l.key === key);
       return M.meeting(lane, side, number, from * 1000, 400e3).map(h => [h.t / 1000, h.to / 1000, lane.text(h.peak), h.already, h.who.map(w => w())]); };
-    const nav = Array.from({ length: 120 }, (_, i) => ({ utc: i, sog: i < 60 ? 8 : 12.5, stw: null, hdg: 90 })), speed = T.speeds(nav, 30e3, 100e3, names.tr);
+    const nav = Array.from({ length: 120 }, (_, i) => ({ utc: i, sog: i < 60 ? 8 : 12.5, stw: null, hdg: 90 })), speed = T.speeds(navOf(nav), 30e3, 100e3, names.tr);
     return { shallow: of(depth, 'depth', 'under', 15), deep: of(depth, 'depth', 'over', 30), late: of(depth, 'depth', 'under', 15, 100),
       stbd: of([...helm, ...order], 'rudder', 'stbd', 20), port: of(helm, 'rudder', 'port', 20), either: of(helm, 'rudder', 'either', 20).map(x => x.slice(0, 3)), none: of(helm, 'rudder', 'either', 30),
       ordersOnly: of(order, 'rudder', 'stbd', 20), engines: of(twin, 'rpmS', 'under', 50), sides: Object.fromEntries(lanes([...depth, ...helm], 0, 400).map(l => [l.key, M.sidesOf(l)])),
-      usual: Object.fromEntries([...lanes([...depth, ...helm, ...twin], 0, 400), ...speed].map(l => [l.key, M.usual(l)])), slow: M.usual(T.speeds([{ utc: 1, stw: 3.4 }], 0, 9e3, names.tr)[0]),
+      usual: Object.fromEntries([...lanes([...depth, ...helm, ...twin], 0, 400), ...speed].map(l => [l.key, M.usual(l)])), slow: M.usual(T.speeds(navOf([{ utc: 1, stw: 3.4 }]), 0, 9e3, names.tr)[0]),
       speeds: speed.map(l => [l.key, l.title(), l.series[0].points.length, l.max]), fast: M.meeting(speed[0], 'over', 12, 30e3, 100e3).map(h => [h.t / 1000, h.to / 1000, h.peak]) };
   },
   // Losses of speed, largest first: a sharp one, a slow one, one wrong report, a gap in the reports, and the scatter of a ship at rest.
@@ -129,7 +132,7 @@ const cases = {
     const rest = Array.from({ length: 600 }, (_, i) => [i, i % 7 < 3 ? .2 : 0]), many = Array.from({ length: 8 }, (_, i) => [...line(i * 200, i * 200 + 100, 5, 5), ...line(i * 200 + 100, i * 200 + 105, 5, 4 - i * .1), ...line(i * 200 + 105, i * 200 + 200, 4 - i * .1, 4 - i * .1)]).flat();
     const nav = sharp.map(([t, v]) => ({ utc: t, sog: v, stw: 3, hdg: 0 })), found = l => M.choices(l, 0, 1200e3).map(c => [c.key, c.group, c.hits.length]);
     return { sharp: of(sharp), late: of(sharp, 400, 500), wrong: of(wrong), gap: of(gap), slowReports: of(gap, 0, 4000, 30000), rest: of(rest), many: of(many).map(x => x[0]),
-      choices: [found(T.speeds(nav, 0, 1200e3, names.tr)), found(T.speeds(nav.map(o => ({ ...o, sog: null })), 0, 1200e3, names.tr)), found([])] };
+      choices: [found(T.speeds(navOf(nav), 0, 1200e3, names.tr)), found(T.speeds(navOf(nav.map(o => ({ ...o, sog: null }))), 0, 1200e3, names.tr)), found([])] };
   },
   covered() {
     return [M.covered([[0, 10], [5, 20], [30, 40]], 0, 100), M.covered([[0, 10], [2, 4]], 5, 8), M.covered([], 0, 5)];
