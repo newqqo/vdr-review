@@ -88,7 +88,7 @@ def test_what_a_vessel_says_about_itself_keeps_every_change_of_destination():
 
 
 def test_a_hull_needs_the_place_of_the_antenna_and_a_direction():
-    r = case("hulls")
+    r = case("sizes")
     # AIS: a length and a width with A = C = 0 mean that the antenna's place is not known (ITU-R M.1371).
     assert r["sizes"] == [True, True, False, False, False, False]
     # A course below half a knot is that of the position errors.

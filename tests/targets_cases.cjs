@@ -79,7 +79,7 @@ const cases = {
       close: [[0.4, 5], [0.4, 13], [0.6, 5], [0.4, -1], [0.4, null], [null, null]].map(([cpa, tcpa]) => T.close({ cpa, tcpa }, { cpa: 0.5, tcpa: 12 })) };
   },
   /** What the hull model may use: sizes with a known antenna, and a heading or the course of a vessel under way. */
-  hulls() {
+  sizes() {
     const size = (A, B, C, D) => W.hullSize({ A, B, C, D }) !== null, row = (sog, cog, hdg) => W.pointing([0, 0, 0, sog, cog, hdg]);
     // Part B of the static data of a craft that belongs to a ship (98...) names the ship where others send their size.
     const part = mmsi => bits(24, 6) + '00' + bits(mmsi, 30) + '01' + bits(37, 8) + bits(0, 42) + text('SYN04', 7) + bits(200000103, 30) + bits(0, 6);

@@ -644,7 +644,7 @@ def test_target_changes_reuse_own_positions_with_gaps_only_in_the_same_time_wind
     source = source_of("view_vessels.js")
     dsp = (ROOT / "scripts/vdr_review/src/dsp.js").as_posix()
     part = source[source.index("  let H = [],"):source.index("  function renderSetSummary(")]
-    code = "const DSP=require(" + json.dumps(dsp) + ");\n" + """
+    code = "const DSP=require(" + json.dumps(dsp) + "),{hullSize,pointing}=require(" + json.dumps((SRC / "view_vessels.js").as_posix()) + ");\n" + """
 const assert=require('node:assert/strict'),T0=0,DUR=20,MLON=111320,MLAT=111132,OTHER_MAX_GAP_MS=60000;
 let OFS=0,calls=0,summary;const ofs=()=>OFS;
 const own=[[0,1,179.999],[2000,1,179.999],[18000,1,179.999],[21000,1,179.999]];
