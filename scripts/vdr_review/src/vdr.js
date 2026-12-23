@@ -1270,7 +1270,32 @@ function coreError(key, params = {}) {
       repeated.set(key, row);
       rows.push(row);
     }
-    return rows;
+    return mergeRegular(rows);
+  }
+  // 有設備每隔固定時間送一次同樣的一般事件或文字訊息，只表示還在運作：同一來源連續四次以上、間隔相差不到兩秒的併成一列，
+  // every 是間隔（毫秒）。中間同一來源送了別的內容，或間隔變了，就分開。
+  const REGULAR_MIN = 4, REGULAR_JITTER_MS = 2000;
+  function mergeRegular(rows) {
+    /** @type {Map<string, any[]>} */
+    const runs = new Map(), gone = new Set();
+    const close = run => {
+      if (run.length < REGULAR_MIN) return;
+      const first = run[0], last = run[run.length - 1];
+      first.every = (last.t - first.t) / (run.length - 1);
+      first.last = last.last;
+      for (const row of run.slice(1)) { first.count += row.count; gone.add(row); }
+    };
+    for (const row of rows) {
+      if (row.kind !== 'eve' && row.kind !== 'txt') continue;
+      const source = [row.kind, row.port, row.talker].join('\u0001'), run = runs.get(source), last = run?.[run.length - 1];
+      const same = last && last.tag === row.tag && last.text === row.text;
+      if (same && (run.length < 2 || Math.abs(row.t - last.t - (run[1].t - run[0].t)) < REGULAR_JITTER_MS)) { run.push(row); continue; }
+      if (run) close(run);
+      // Where only the interval changed, the last one may begin the next stretch, unless the stretch it ends was merged.
+      runs.set(source, same && run.length < REGULAR_MIN ? [last, row] : [row]);
+    }
+    for (const run of runs.values()) close(run);
+    return gone.size ? rows.filter(row => !gone.has(row)) : rows;
   }
   // layout：錄音自帶版面說明的操舵資料（可省略）。bells：以代碼送俥鐘檔位的埠（bellPorts）。
   function conningSeries(records, pause, checks, layout = null, bells = null) { return collectSeries(conningSteps(records, checks, layout, bells), pause); }

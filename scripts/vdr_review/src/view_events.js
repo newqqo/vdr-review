@@ -135,7 +135,8 @@ function create(deps) {
     vdr: (s) => s.state || '—' };
   function eventCells(e, zone = tz()) {
     const join = (...xs) => xs.filter(Boolean).join(' ');
-    if (e.kind === 'eve' || e.kind === 'txt') return [tr('event.kind.' + e.kind) + ' ' + sourceOf(e), join(e.tag, e.text), e.count > 1 ? tr('event.repeated', { count: e.count, until: fmtDTAt(e.last, zone) }) : ''];
+    if (e.kind === 'eve' || e.kind === 'txt') return [tr('event.kind.' + e.kind) + ' ' + sourceOf(e), join(e.tag, e.text), e.every ? tr('event.regular', { seconds: Math.round(e.every / 1000), count: e.count, until: fmtDTAt(e.last, zone) })
+      : e.count > 1 ? tr('event.repeated', { count: e.count, until: fmtDTAt(e.last, zone) }) : ''];
     if (e.kind === 'ais') return [tr('event.kind.ais') + ' ' + sourceOf(e), join('MMSI', e.tag, e.text), e.count > 1 ? tr('event.repeated', { count: e.count, until: fmtDTAt(e.last, zone) }) : ''];
     let item, content;
     if (e.kind === 'etl') { item = tr('conn.row.telegraph') + ' ' + sourceOf(e); content = [tr(e.order === 'O' ? 'event.order' : 'event.answer'), coded('loc', e.loc), e.engine ? tr('conn.engine', { number: e.engine }) : ''].filter(Boolean).join(tr('conn.sep')); }

@@ -517,6 +517,7 @@ const rows=[
  ['event.dorSwitch.C','航行模式（應關）','sea mode (to be closed)','航海モード（閉鎖）','航行模式（应关）'],
  ['event.alcNone','無','none','なし','无'],
  ['event.alcFormat','目前發生的警報：警報代碼/序號','Alerts currently active: alert id/instance','現在発生中のアラート：アラート ID/インスタンス','当前发生的警报：警报代码/序号'],
+ ['event.regular','每 {seconds} 秒一次，共 {count} 次（至 {until}）','every {seconds} s, {count} times (until {until})','{seconds} 秒ごとに {count} 回（{until} まで）','每 {seconds} 秒一次，共 {count} 次（至 {until}）'],
  ['event.repeated','{count} 次（至 {until}）','{count} times (until {until})','{count} 回（{until} まで）','{count} 次（至 {until}）'],
  ['event.alarmSkipped','VDR 自身警報有 {count} 行讀不出時間，已略過。','{count} VDR alert lines had no readable time and were skipped.','VDR 自身のアラートのうち {count} 行は時刻を読み取れず、スキップしました。','VDR 自身警报有 {count} 行读不出时间，已略过。'],
  ['event.note','只列狀態變化；60 秒內重複的併成一列。','Only changes of state are listed; repeats within 60 s are merged.','状態の変化だけを表示し、60 秒以内の重複は 1 行にまとめます。','只列状态变化；60 秒内重复的并成一行。'],
