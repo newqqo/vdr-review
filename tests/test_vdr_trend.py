@@ -70,12 +70,12 @@ def test_propulsion_orders_lie_over_what_they_order():
 def test_thrusters_show_the_quantity_that_moves():
     r = case("thruster")
     first, second = r["lanes"]
-    assert (first["title"], first["range"]) == ("conn.of(thruster1|°)", [-15, 15])
+    assert (first["title"], first["range"], first["sided"]) == ("conn.of(thruster1|°)", [-15, 15], True)
     assert first["series"] == [["trend.answer", False, [[1, 0.2], [6, -14]]], ["trend.telegraphOrder", True, [[1, 0], [5, -15]]]]
-    assert second["title"] == "conn.of(thruster2|%)" and second["series"] == [["trend.telegraphOrder", True, [[1, 40], [5, 60]]]]
-    assert r["readout"][0] == "conn.of(thruster1|°)　trend.answer −14.0°　trend.telegraphOrder −15.0°"
+    assert (second["title"], second["sided"]) == ("conn.of(thruster2|%)", False) and second["series"] == [["trend.telegraphOrder", True, [[1, 40], [5, 60]]]]
+    assert r["readout"][0] == "conn.of(thruster1|°)　trend.answer conn.portSide(14.0°)　trend.telegraphOrder conn.portSide(15.0°)"
     # The short form names no unit. A thruster that is not in use, or never changes, is left out.
-    assert r["bare"][0]["title"] == "thruster1" and r["idle"] == 0
+    assert (r["bare"][0]["title"], r["bare"][0]["sided"]) == ("thruster1", False) and r["idle"] == 0
     assert [s[0] for s in r["inputs"]["series"]] == ["conn.of(trend.answer|in c4)", "conn.of(trend.answer|in c9)"]
 
 

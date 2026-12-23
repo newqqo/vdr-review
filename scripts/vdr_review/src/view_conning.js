@@ -85,8 +85,11 @@ function create(deps) {
       const order = agedValue(lever(o), o, ms, 120), answer = agedValue(lever(a), a, ms, 120);
       return [o && a ? (o.t > a.t ? o : a) : o || a, orderAnswer(order, answer), Infinity, { order: o, answer: a }, orderAnswerShown(order, answer)]; });
   }
-  const thrust = (x) => x ? [x.value != null ? signed(x.value, '') : '', x.pitch != null ? tr('conn.pitch', { value: x.pitch.toFixed(1) + (x.pitchUnit === 'D' ? '°' : '%') }) : '',
-    x.rpm != null ? tr('conn.rpm', { value: x.rpmUnit === 'P' ? x.rpm.toFixed(0) + '%' : x.rpm.toFixed(0) + ' rpm' }) : '',
+  // A side thruster's pitch, or its speed where it has no pitch: negative is port, positive starboard, as in the maker's player.
+  // The direction of an azimuth thruster is its angle, so there the sign stays a sign.
+  const push = (x, v, digits, unit) => x.az != null || !+v.toFixed(digits) ? v.toFixed(digits) + unit : tr(v < 0 ? 'conn.portSide' : 'conn.stbdSide', { value: Math.abs(v).toFixed(digits) + unit });
+  const thrust = (x) => x ? [x.value != null ? signed(x.value, '') : '', x.pitch != null ? tr('conn.pitch', { value: push(x, x.pitch, 1, x.pitchUnit === 'D' ? '°' : '%') }) : '',
+    x.rpm != null ? tr('conn.rpm', { value: (x.pitch == null ? push(x, x.rpm, 0, x.rpmUnit === 'P' ? '%' : ' rpm') : x.rpm.toFixed(0) + (x.rpmUnit === 'P' ? '%' : ' rpm')) }) : '',
     x.az != null ? tr('conn.azimuth', { value: deg3(x.az) }) : ''].filter(Boolean).join(' ') || '—' : '—';
   const thrusters = byInstrument(CV.thruster, x => x.n);
   for (const n of [...thrusters.keys()].sort((a, b) => a - b)) {
@@ -174,7 +177,7 @@ function create(deps) {
   function conningHTML(ms) {
     return panelRows.map((row) => {
       const v = conningValue(row, ms);
-      return '<div class="k">' + esc(row.label()) + '</div><div>' + (v ? esc(v.shown) + (v.age ? ' <span class="note">' + esc(v.age) + '</span>' : '') : '—') + '</div>';
+      return '<div class="row"><div class="k">' + esc(row.label()) + '</div><div>' + (v ? esc(v.shown) + (v.age ? ' <span class="note">' + esc(v.age) + '</span>' : '') : '—') + '</div></div>';
     }).join('');
   }
   // 圖示（view_gauges.js）和文字列同一筆資料；面板打開時才畫。

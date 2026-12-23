@@ -446,10 +446,11 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
  #eventList tr td:empty{display:none}
  #eventList .etime{padding:1px 3px;white-space:normal}
 }
-#conningList{grid-template-columns:fit-content(42%) minmax(80px,1fr)}
+#conningList{grid-template-columns:fit-content(42%) minmax(80px,1fr)}#conningList .row{display:contents}
 #conningDetails .tool-scroll{container:conning / inline-size}
-.conning{display:flex;flex-wrap:wrap;gap:6px 18px}.conning-side{flex:1 1 240px;min-width:0}
-#conningGauges{display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px 14px;max-width:calc(100% - 258px)}#conningGauges:empty{display:none}.gauge{font-size:12px;line-height:1.45}
+/* The pictures on the left, one or two in a row, and the values beside them. */
+.conning{display:flex;flex-wrap:wrap;align-items:flex-start;gap:6px 18px}#conningList{flex:1 1 240px;min-width:0}
+.conning-pics{display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px 14px;width:172px}#conningGauges{display:contents}#conningRudder{max-width:100%}#conningRudder:empty{display:none}.gauge{font-size:12px;line-height:1.45}
 .gauge svg{display:block;width:100%;overflow:visible}.gauge.ship{width:172px}.gauge.rudder{width:200px;max-width:100%;margin-bottom:6px}.gauge.telegraph{width:170px}.gauge .keys{display:flex;flex-wrap:wrap;gap:0 10px}
 .gauge text{font-size:12px;fill:var(--fg)}.gauge .mid,.gauge .big{text-anchor:middle}.gauge .end{text-anchor:end}.gauge .big{font-size:19px;font-weight:600}
 .gauge.ship text{paint-order:stroke;stroke:#fff;stroke-width:3px}.gauge .ring{fill:none;stroke:#9db0bb}.gauge .zero{stroke:var(--fg)}.gauge .hull{fill:#fff;stroke:#5b6b6f;stroke-width:1.5}.gauge .track{fill:#fff;stroke:#9db0bb}
@@ -459,7 +460,12 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
 .gauge .old{opacity:.35}
 .moves{margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid var(--line)}.moves-bar{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px}.moves-bar[hidden]{display:none}#movesMissing:empty{display:none}.moves-bar label{display:flex;align-items:center;gap:6px;min-width:0;flex:0 1 auto;max-width:calc(100% - 76px)}.moves-bar label>span{flex:none}.moves-bar select{min-width:0;max-width:100%}#moveOwn{margin-top:4px}#ownLimit{width:74px}
 #moveList{max-height:132px;overflow:auto;list-style:none;margin:6px 0 0;padding:0;font-size:13px}#moveList li{padding:2px 4px;border-radius:5px}#moveList li.cur{background:#e3f1ef;box-shadow:inset 3px 0 var(--acc)}
-@container conning (max-width:429px){#conningGauges{max-width:100%}.conning-side{order:-1}}
+@container conning (min-width:720px){.conning-pics{width:356px}}
+@container conning (max-width:449px){.conning-pics{display:contents}#conningRudder{order:-2;flex:1 1 100%}#conningList{order:-1;flex-basis:100%}}
+/* Room to spare: the values run in columns, and at last all pictures stand in one row. */
+@container conning (min-width:1400px){.conning-pics{width:auto}}
+@container conning (min-width:1180px){#conningList{display:block;columns:380px;column-gap:24px}
+ #conningList .row{display:grid;grid-template-columns:minmax(0,12em) minmax(0,1fr);gap:0 12px;padding:1px 0;break-inside:avoid}}
 .tool-scroll .card{padding:6px}
 .tool-scroll .card summary{cursor:pointer}
 .tool-scroll #cv{display:block;height:calc(200px + var(--trend,0px))}
@@ -811,7 +817,7 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
 <details id="conningDetails" class="tool" hidden>
  <summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2"/><path d="M12 2v8m0 4v8M3 7l7 4m4 2 7 4M3 17l7-4m4-2 7-4"/></svg><span data-i18n="layout.conning">操船</span></summary>
  <div class="tool-window">
-  <div class="tool-scroll"><div id="moves" class="moves" hidden><div class="moves-bar" id="movesBar"><label><span data-i18n="ui.movesFind">找</span> <select id="movePick"></select></label><button type="button" id="movePrev" aria-label="上一處" data-i18n-aria-label="ui.movesPrev" title="上一處" data-i18n-title="ui.movesPrev">◀</button><button type="button" id="moveNext" aria-label="下一處" data-i18n-aria-label="ui.movesNext" title="下一處" data-i18n-title="ui.movesNext">▶</button><span id="moveStatus" class="note" role="status"></span></div><div class="moves-bar" id="moveOwn" hidden><select id="ownValue" aria-label="數值" data-i18n-aria-label="ui.ownValue"></select><input type="number" id="ownLimit" step="any" inputmode="decimal" aria-label="界限" data-i18n-aria-label="ui.ownLimit"><select id="ownSide" aria-label="條件" data-i18n-aria-label="ui.ownSide"></select></div><ul id="moveList" aria-label="找到的時間點" data-i18n-aria-label="ui.movesList" hidden></ul><div id="movesMissing" class="note"></div></div><div class="conning"><div id="conningGauges" aria-hidden="true"></div><div class="conning-side"><div id="conningRudder" aria-hidden="true"></div><div id="conningList"></div></div></div><details class="info"><summary data-i18n="ui.noteToggle">ⓘ 說明</summary><div class="note" data-i18n="ui.conningNote">▼ 是舵令；箭頭指向風吹去、船移動的方向。淡色：超過 10 秒沒更新（俥鐘、操舵模式 2 分鐘）。類比輸入的 +／− 依船上設定，不分左右。</div></details></div>
+  <div class="tool-scroll"><div id="moves" class="moves" hidden><div class="moves-bar" id="movesBar"><label><span data-i18n="ui.movesFind">找</span> <select id="movePick"></select></label><button type="button" id="movePrev" aria-label="上一處" data-i18n-aria-label="ui.movesPrev" title="上一處" data-i18n-title="ui.movesPrev">◀</button><button type="button" id="moveNext" aria-label="下一處" data-i18n-aria-label="ui.movesNext" title="下一處" data-i18n-title="ui.movesNext">▶</button><span id="moveStatus" class="note" role="status"></span></div><div class="moves-bar" id="moveOwn" hidden><select id="ownValue" aria-label="數值" data-i18n-aria-label="ui.ownValue"></select><input type="number" id="ownLimit" step="any" inputmode="decimal" aria-label="界限" data-i18n-aria-label="ui.ownLimit"><select id="ownSide" aria-label="條件" data-i18n-aria-label="ui.ownSide"></select></div><ul id="moveList" aria-label="找到的時間點" data-i18n-aria-label="ui.movesList" hidden></ul><div id="movesMissing" class="note"></div></div><div class="conning"><div class="conning-pics" aria-hidden="true"><div id="conningGauges"></div><div id="conningRudder"></div></div><div id="conningList"></div></div><details class="info"><summary data-i18n="ui.noteToggle">ⓘ 說明</summary><div class="note" data-i18n="ui.conningNote">▼ 是舵令；箭頭指向風吹去、船移動的方向。淡色：超過 10 秒沒更新（俥鐘、操舵模式 2 分鐘）。類比輸入的 +／− 依船上設定，不分左右。</div></details></div>
  </div>
 </details>
 <details id="targetDetails" class="tool" hidden>

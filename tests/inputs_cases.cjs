@@ -43,7 +43,7 @@ function panels(S, conning = { values: {} }) {
       return { view, all: () => plain(shown.digitalList), hidden: node('digitalDetails').hidden,
         click(selector, dataset) { node('digitalList').onclick({ target: { closest: s => s === selector ? { dataset } : null } }); return plain(shown.digitalList).split('\n載入時段內的變化')[1]; }, at(sec) { now = sec; view.tick(sec); return { now: plain(nodes.digitalNow?.innerHTML || ''), analog: plain(nodes.analogNow?.innerHTML || '') }; } };
     },
-    conning(sec) { const view = ConningView.create(context); now = sec; view.tick(sec); return { list: plain(shown.conningList.replace(/<\/div>/g, '|')), rudder: shown.conningRudder || '', rows: view.rows.map(r => r.key) }; },
+    conning(sec) { const view = ConningView.create(context); now = sec; view.tick(sec); return { list: plain(shown.conningList.replace(/<\/div>(?=<\/div>)/g, '').replace(/<\/div>/g, '|')), rudder: shown.conningRudder || '', rows: view.rows.map(r => r.key) }; },
   };
 }
 const names = { tr: (key, p) => p ? key + '(' + Object.values(p).join('|') + ')' : key, sourceLabel: port => 'in ' + port, rowLabel: key => key, lever: code => 'c' + code };
