@@ -120,6 +120,26 @@ def test_activity_chip_seeks_current_channel_and_cancels_old_sentence_stop_bound
     assert result["ignoredTime"] == 23.6
 
 
+def test_activity_chip_plays_only_its_part_and_another_click_plays_it_again():
+    result = in_multitrack(r"""
+(async()=>{
+ await settle();const click=()=>$('vhfseg').events.click({target:{closest:()=>({dataset:{t:'23.5',end:'25',channel:'A1'}})}});
+ const see=()=>({time:au.currentTime,paused:au.paused}),reach=t=>{audioTime=t;audioEvent('timeupdate');},out={};
+ await click();out.start=see();reach(25);out.inside=see();reach(25.31);out.end=see();
+ await au.play();reach(40);out.goesOn=see();                    // after the stop playback simply continues
+ await click();out.again=see();
+ $('edcompose').value='Port ten';$('edcompose').events.input();reach(25.31);out.typing=see();
+ await click();au.currentTime=60;reach(61);out.jumped=see();    // a jump away leaves the part
+ console.log(JSON.stringify(out));
+})();
+""", KNOWN + "ctx.VHF.A1=[[23.5,25]];")
+    assert result["start"] == {"time": 23, "paused": False} and result["inside"] == {"time": 25, "paused": False}
+    assert result["end"]["paused"] and result["goesOn"] == {"time": 40, "paused": False}
+    assert result["again"] == {"time": 23, "paused": False}
+    assert result["typing"]["paused"], "Typing must not let the part play on"
+    assert result["jumped"] == {"time": 61, "paused": False}
+
+
 def test_activity_chip_play_rejection_is_shown_instead_of_unhandled():
     result = in_multitrack(r"""
 (async()=>{

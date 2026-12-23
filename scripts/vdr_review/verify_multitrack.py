@@ -298,8 +298,20 @@ def activity_checks(page, out: Path, *, synthetic: bool, expected: int) -> dict:
         assert page.locator("#ch").input_value() == channel
         assert page.locator("#exportChannel").input_value() == channel
         assert target - .1 <= after["currentTime"] <= target + 2, (target, after["currentTime"])
-        page.locator("#playbtn").click()
-        page.wait_for_function("__vdrReview.player.paused")
+        # Only that part is played. Space is playback although the mouse left the focus on the button.
+        if synthetic:
+            page.wait_for_function("__vdrReview.player.paused", timeout=30000)
+            ended = diagnostic(page)["currentTime"]
+            assert abs(ended - snapshot["chips"][0]["end"] - .3) < .3, (ended, snapshot["chips"][0])
+            page.locator("#vhfseg button[data-t]").first.click()
+            page.wait_for_function("!__vdrReview.player.paused&&!__vdrReview.player.seeking")
+            page.locator("#vhfseg button[data-t]").first.click()
+            page.wait_for_function("!__vdrReview.player.paused&&!__vdrReview.player.seeking")
+            page.keyboard.press("Space")
+            page.wait_for_function("__vdrReview.player.paused")
+        else:
+            page.locator("#playbtn").click()
+            page.wait_for_function("__vdrReview.player.paused")
         clicks.append({"channel": channel, "target": target, "actual": after["currentTime"], "started_playing": True})
         seek(page, 0)
     overflow = None

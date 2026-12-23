@@ -402,6 +402,8 @@ function find(id){
  const arr=listed(),shown=renderedRows.get(id);
  return shown&&arr[shown.index]===shown.c?shown.c:arr.find(c=>c.id===id);
 }
+const PART='part'; // stands in boundedCueId for a part of the sound picked above the waveforms
+let partFrom=0;
 let active=null,playUntil=null,boundedCueId=null,lastCur=null,composerSelected=false,playbackRowKey='';
 const compose=$('edcompose');let lastComposed=null,composeEntry=null,composeIME=false,composeBlurred=false,nudgeAt=null;
 const SKEY=KEY+'_sugg';let SUG={};try{const cached=JSON.parse(localStorage.getItem(SKEY)||'null');if(cached){checkSuggestions(cached);SUG=cached;}}catch(e){}
@@ -634,6 +636,11 @@ function closeOpenPanels(){const focus=document.activeElement;let closed=false;
  return closed;}
 // Space plays or pauses unless a field, button, link or menu would use it.
 function onControl(t){return typeof t?.closest==='function'&&!!t.closest('input,textarea,select,button,summary,a[href],[contenteditable],[role=menu],[role=menuitem],[role=menuitemradio],[role=slider],[role=button],[role=tab],[role=checkbox],dialog');}
+// A button clicked with the mouse keeps the focus and would take the next Space for itself, so there Space is playback too.
+// A button reached with the keyboard gets its Space.
+let clicked=null;
+document.addEventListener('pointerdown',e=>{clicked=e.target?.closest?.('button,summary')||null;},true);
+const spacePlays=t=>!onControl(t)||!!clicked&&clicked===t.closest('button,summary')&&!t.closest('dialog,[role=menu]');
 function playIcons(){playbackRows(false,[]);const t=$('edpp');if(t){t.dataset.i18n=au.paused?'ui.resume':'ui.pause';t.textContent=ui(t.dataset.i18n);}}
 au.addEventListener('play',playIcons);au.addEventListener('pause',playIcons);
 let cuePointer=null;
@@ -992,7 +999,8 @@ function openLine(ch,text,at,more={}){
  const c={id:uid++,start:t,end:Math.min(dur,t+2),spk:'',text,orig:'',origNo:null,st:0,ovl:false,...more};
  linesOn(ch).push(c);
  if(got){if(!got.again)startStretch(ch,got,at.playing);stretches[ch].items.push({id:c.id,over:false});placeLines(ch);}else delete stretches[ch];
- sortCues(ch);composeEntry={ch,id:c.id,last:au.currentTime||0,free:!got,resumed:false,at};active=c.id;composerSelected=true;playUntil=null;
+ sortCues(ch);composeEntry={ch,id:c.id,last:au.currentTime||0,free:!got,resumed:false,at};active=c.id;composerSelected=true;
+ if(boundedCueId!==PART)playUntil=null; // a line being played goes on, one part of the sound still ends
 }
 // Puts the line being typed on another channel heard now; with nothing typed yet, the next line.
 function lineTo(ch){
@@ -1367,7 +1375,10 @@ function renderVhf(){
 }
 segmentBox.addEventListener('click',async e=>{const b=e.target.closest('[data-t]');if(!b||(b.dataset.channel&&b.dataset.channel!==sel.value))return;
  const time=+b.dataset.t;if(!Number.isFinite(time))return;
- try{playUntil=null;au.currentTime=Math.max(0,time-0.5);await au.play();}
+ // Only this part: it stops at the end, and another click plays it again.
+ try{playUntil=null;au.currentTime=partFrom=Math.max(0,time-0.5);
+  if(+b.dataset.end>time){boundedCueId=PART;playUntil=+b.dataset.end+0.3;}
+  await au.play();stopAtCueEnd();}
  catch(error){flash(()=>tr('activityPlayFailed',{message:errorText(error)}));}});
 // ---- 其他 ----
 function flash(m){flashContent=typeof m==='function'?m:()=>m;flashUntil=Date.now()+6000;$('edsave').textContent=$('edsave').title=flashContent();setTimeout(status,6100)}
@@ -1409,7 +1420,9 @@ au.addEventListener('timeupdate',()=>{const t=au.currentTime;
 // the line being typed open; any other seek still completes it first. A repeat
 // is the media element finishing a seek already reported, possibly after the
 // person has started typing, so it must not complete the new line.
-function finishComposeOnSeek(e){if(e&&(e.reason==='buffer'||e.reason==='channel'||e.repeat))return;
+const ownSeek=e=>!!e&&(e.reason==='buffer'||e.reason==='channel'||e.repeat); // the player's own, not a jump
+function leavePart(e){const t=au.currentTime||0;if(!ownSeek(e)&&boundedCueId===PART&&playUntil!=null&&(t<partFrom-0.3||t>=playUntil))playUntil=null;}
+function finishComposeOnSeek(e){if(ownSeek(e))return;
  const t=au.currentTime||0;
  if(nudgeAt!=null&&Math.abs(t-nudgeAt)<0.25){
   if(composeEntry)composeEntry.resumed=true;
@@ -1423,16 +1436,16 @@ function nudge(seconds){nudgeTo(Math.max(0,Math.min(ctx.dur||Infinity,(au.curren
 // on a channel heard now.
 function composerTarget(){const c=composeCue();if(c)return c;
  return lastComposed&&heardOn().includes(lastComposed.ch)?find(lastComposed.id)||null:null;}
-au.addEventListener('seeking',finishComposeOnSeek);
-au.addEventListener('seeked',e=>{finishComposeOnSeek(e);playbackRows();if(!(e&&(e.reason==='buffer'||e.repeat)))followTo(au.currentTime||0);drawStrip();drawWave();renderComposer()});window.addEventListener('resize',()=>{drawStrip();drawWave();});
+au.addEventListener('seeking',e=>{leavePart(e);finishComposeOnSeek(e);});
+au.addEventListener('seeked',e=>{leavePart(e);finishComposeOnSeek(e);playbackRows();if(!(e&&(e.reason==='buffer'||e.repeat)))followTo(au.currentTime||0);drawStrip();drawWave();renderComposer()});window.addEventListener('resize',()=>{drawStrip();drawWave();});
 document.addEventListener('keydown',e=>{
- cuePointer=null;
+ cuePointer=null;if(e.key==='Tab')clicked=null;
  if(e.isComposing||e.keyCode===229||composeIME||writingIME)return;
  // Ctrl+S saves the case instead of the browser's "Save page".
  if((e.ctrlKey||e.metaKey)&&!e.altKey&&!e.shiftKey&&(e.code==='KeyS'||e.key==='s'||e.key==='S')){e.preventDefault();if(!e.repeat)$('saveP')?.click();return}
  if(e.target&&typeof e.target.closest==='function'&&e.target.closest('#srtImportPanel, #projectImportPanel'))return;
  if(e.key==='Escape'){if(document.querySelector?.('dialog[open]')?.open===true)return;e.preventDefault();if(!rowMenu.hidden)closeRowMenu(true);else if(!closeOpenPanels())togglePlay();return}
- if(e.key===' '&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.shiftKey&&!onControl(e.target)){e.preventDefault();if(!e.repeat)togglePlay();return}
+ if(e.key===' '&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.shiftKey&&spacePlays(e.target)){e.preventDefault();if(!e.repeat)togglePlay();return}
  // Ctrl+Z in a text field is the browser's own undo, except in the empty typing box.
  if((e.ctrlKey||e.metaKey)&&!e.altKey&&!e.shiftKey&&(e.code==='KeyZ'||e.key==='z'||e.key==='Z')&&(e.target===compose?!compose.value:!inText(e.target))){e.preventDefault();undo();return}
  if(e.altKey&&!e.ctrlKey&&!e.metaKey&&(e.key==='ArrowLeft'||e.key==='ArrowRight')){e.preventDefault();nudge(e.key==='ArrowLeft'?-3:3);return}

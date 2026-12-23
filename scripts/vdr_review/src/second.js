@@ -109,6 +109,9 @@ const VDRSecond = (() => {
     return bar;
   }
   const onControl = (/** @type {any} */ target) => !!target?.closest?.('button,input,select,textarea,summary,a,[contenteditable]');
+  /** The button last clicked with the mouse: Space is playback there, as in the main window. @type {Element | null} */
+  let clicked = null;
+  const spacePlays = (/** @type {any} */ target) => !onControl(target) || !!clicked && clicked === target.closest('button,summary');
 
   /** @returns {boolean} false when the browser did not allow the window */
   function open() {
@@ -132,8 +135,10 @@ const VDRSecond = (() => {
     made.addEventListener('pagehide', () => { if (other === made) { closed(); made.close(); } });
     made.addEventListener('resize', () => { arrange(); host.changed(); });
     // The keys of playback, saving and undo work here as well.
+    doc.addEventListener('pointerdown', e => { clicked = /** @type {any} */ (e.target)?.closest?.('button,summary') || null; }, true);
     doc.addEventListener('keydown', e => {
-      const command = e.ctrlKey || e.metaKey, wanted = e.key === 'Escape' || (e.key === ' ' && !onControl(e.target)) || (e.altKey && /^Arrow(Left|Right)$/.test(e.key)) || (command && /^[sz]$/i.test(e.key));
+      if (e.key === 'Tab') clicked = null;
+      const command = e.ctrlKey || e.metaKey, wanted = e.key === 'Escape' || (e.key === ' ' && spacePlays(e.target)) || (e.altKey && /^Arrow(Left|Right)$/.test(e.key)) || (command && /^[sz]$/i.test(e.key));
       if (!wanted) return;
       const { key, code, altKey, ctrlKey, metaKey, shiftKey, repeat } = e;
       if (!document.body.dispatchEvent(new KeyboardEvent('keydown', { key, code, altKey, ctrlKey, metaKey, shiftKey, repeat, bubbles: true, cancelable: true }))) e.preventDefault();

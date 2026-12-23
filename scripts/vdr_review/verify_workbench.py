@@ -973,6 +973,17 @@ def keyboard_conventions(page) -> dict:
     page.wait_for_function("!" + player + ".paused")
     page.keyboard.press("Space")
     page.wait_for_function(player + ".paused")
+    # A button clicked with the mouse does not keep Space for itself; one reached with Tab does.
+    page.locator("#toolDock [data-tab=wave]").click()
+    page.evaluate("document.querySelector('#toolDock [data-tab=wave]').focus()")
+    page.keyboard.press("Space")
+    page.wait_for_function("!" + player + ".paused")
+    page.evaluate(player + ".pause()")
+    page.evaluate("document.querySelector('#toolDock [data-tab=wave]').focus()")
+    page.keyboard.press("Tab")
+    page.evaluate("document.querySelector('#toolDock [data-tab=wave]').focus()")
+    page.keyboard.press("Space")
+    assert paused(), "Space on a button reached with the keyboard must press it"
     page.locator("#edcompose").focus()
     page.keyboard.press("Space")
     page.wait_for_function("!" + player + ".paused")

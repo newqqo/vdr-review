@@ -128,7 +128,7 @@ Below the playback bar are the position, heading, speed, rudder angle, telegraph
 ### Typing
 
 - Press "Play" and the cursor is in the typing box. Type what you hear. Enter finishes a line; Shift+Enter adds a line break. Enter while choosing characters in an input method does not finish the line.
-- While the box is empty, the space bar plays or pauses.
+- While the box is empty, the space bar plays or pauses. It does so after a mouse click on a button as well; on a button reached with Tab it presses that button.
 - A line takes its start and end from the speech you have just heard and not typed yet, not from when you began typing. The time it will get is shown above the box beforehand. If no sound is found, the line starts at the current position.
 - Times are best when you stop after a short stretch and type it; the playback mode "Stop after each" does that for you. You can also hear several lines and then type them: the tool divides the time between them at the pauses. If the division is wrong, drag the start and end on the waveform.
 - To listen again while typing, press −3 or +3 in the playback bar, or Alt+←/→. The line you are typing stays open; dragging the progress bar, jumping or clicking another line finishes it first. If you delete everything halfway, no empty line is left.
@@ -235,7 +235,7 @@ In the Transcribing layout these are the tabs below the map. Press a name to ope
 
 ### Waves
 
-Sound activity on each channel. Click a channel to switch to it; click the waveform to go to that time. Gray has not been analyzed yet and hatching is missing audio; neither means silence. The height only helps you find places to listen. It does not show loudness, who is speaking, or that someone is certainly speaking.
+Sound activity on each channel. Click a channel to switch to it; click the waveform to go to that time. A click on an activity part above plays only that part and stops; click it again to hear it from the start, or press the space bar to go on from where it stopped. Gray has not been analyzed yet and hatching is missing audio; neither means silence. The height only helps you find places to listen. It does not show loudness, who is speaking, or that someone is certainly speaking.
 
 ### Events
 
@@ -537,7 +537,7 @@ Only the few you use all the time. For everything else, press the buttons on scr
 
 | Keys | Action |
 | --- | --- |
-| Space | Play/pause (while the typing box is empty, or outside text fields and buttons) |
+| Space | Play/pause (while the typing box is empty, or outside text fields; on a button reached with Tab it presses the button) |
 | Esc | Play/pause, also while typing; with a menu or panel open, closes it first |
 | Enter / Shift+Enter | Record the line / line break |
 | Alt+← / Alt+→ | Back / forward 3 seconds, also while typing |
