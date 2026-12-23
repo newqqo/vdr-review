@@ -648,8 +648,19 @@ LEGEND_JS = """async()=>{const bar=document.querySelector('#playbackBar'),row=ba
 def bar_fits(page) -> None:
     """#182: a message beside the jump field and the field of "Mark" never make the play bar wider than the window."""
     size = page.viewport_size
+    steps = "()=>[...document.querySelectorAll('#playbackBar .bar :is(button,select,input)')].filter(e=>e.checkVisibility()).map(e=>Math.round(e.getBoundingClientRect().x))"
     for width, height in ((1366, 768), (1280, 720), (1200, 700)):
         page.set_viewport_size({"width": width, "height": height})
+        # In English the row is full: a message must not push the buttons along (#330).
+        page.locator("#uiLanguage").select_option("en")
+        page.locator("#go").fill("00:00:00")
+        page.locator("#gobtn").click()
+        page.evaluate("document.querySelector('#playstatus').textContent=''")
+        still = page.evaluate(steps)
+        page.locator("#go").fill("2000-01-01 00:00:00")
+        page.locator("#gobtn").click()
+        assert page.locator("#playstatus").inner_text() and page.evaluate(steps) == still, (width, still, page.evaluate(steps))
+        page.locator("#uiLanguage").select_option("zh-TW")
         page.locator("#go").fill("2000-01-01 00:00:00")
         page.locator("#gobtn").click()
         page.locator("#mark").click()

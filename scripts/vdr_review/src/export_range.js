@@ -22,14 +22,21 @@ function create(deps) {
     paint();
   }
   box.addEventListener('change', () => { ticked = ticks().filter(tick => tick.checked).map(tick => tick.value); });
-  // The player may swap the current channel with one that was already heard: look after it has.
-  sel.addEventListener('change', () => Promise.resolve().then(follow));
+  sel.addEventListener('change', follow);
   au.addEventListener('mixchange', follow);
   for (const b of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('[data-playhead]'))) b.onclick = () => { $(b.dataset.playhead || '').value = fmtDT(Math.round(tNow() * 1000)); };
   build(); follow();
   const channels = () => { if (!ticked.length) throw uiError('exportNoChannel'); return ticked; };
-  /** Start and end in the unmodified time of the recording, ms; NaN where the text is no time. The fields show corrected local time. */
-  const times = () => ['exportStart', 'exportEnd'].map(id => { const t = parseDT($(id).value); return t == null ? NaN : t - ofs() * 1000; });
+  /** Start and end in the unmodified time of the recording, ms. The fields show corrected local time. */
+  const times = () => {
+    const [start, end] = ['exportStart', 'exportEnd'].map(id => {
+      const t = parseDT($(id).value);
+      if (t == null) { $(id).focus(); throw uiError('exportTimeUnread'); }
+      return t - ofs() * 1000;
+    });
+    if (end <= start) throw uiError('videoRange');
+    return [start, end];
+  };
   /** The same in seconds from the start of the loaded range. */
   const seconds = () => times().map(t => (t - W0) / 1000);
   return { channels, times, seconds, refreshLanguage: build };

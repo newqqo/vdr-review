@@ -262,15 +262,15 @@ function create(deps) {
       throw e;
     }
   }
-  // Nothing ticked is told where the other messages of an export are.
-  const picked = (job) => {
-    let channels;
-    try { channels = range.channels(); }
+  // Nothing ticked, or a time that cannot be read, is told where the other messages of an export are.
+  const picked = (times) => {
+    let channels, part;
+    try { channels = range.channels(); part = times(); }
     catch (e) { html('exportstatus', () => esc(tr('exportFailed', { message: errorText(e) }))); return undefined; }
-    return job(channels).catch(() => {});
+    return downloadAudio(channels, part[0], part[1]).catch(() => {});
   };
-  $('exportRange').onclick = () => picked(channels => { const [start, end] = range.times(); return downloadAudio(channels, start, end); });
-  $('exportWhole').onclick = () => picked(channels => downloadAudio(channels, S.cover[0], S.cover[1]));
+  $('exportRange').onclick = () => picked(range.times);
+  $('exportWhole').onclick = () => picked(() => S.cover);
   async function exportClip(ch, start, end, enhanced) {
     return downloadAudio([ch], W0 + Math.max(0, start) * 1000, W0 + Math.min(DUR, end) * 1000, enhanced);
   }

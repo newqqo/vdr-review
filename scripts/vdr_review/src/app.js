@@ -1294,6 +1294,9 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     if (meta?.key && meta.paramKeys) html('playstatus', () => esc(VDRI18n.errorText({ i18nKey: meta.key, i18nParams: meta.params, i18nParamKeys: meta.paramKeys })));
     else if (meta?.key) text('playstatus', meta.key, meta.params, true); else rawText('playstatus', value);
   } });
+  // The player changes first: between two listeners of a choice made by hand the browser runs what was put off, so whatever
+  // shows the channels heard has to come after it.
+  sel.addEventListener('change', setCh);
   const sound = VDRSoundView.create({ ...view, au, sel });
   window.__vdrReview = { store, player: au, channels: CHS, W0, W1, map, ship: ownMarker };
   // Waveform look-ahead is limited to the visible rows/window. A new view
@@ -1326,7 +1329,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   }
   window.addEventListener('pagehide', () => { waveformRequest?.controller.abort(); });
   function setCh() { au.setChannel(sel.value).catch(e => { html('playstatus', () => esc(tr('switchFailed', { message: errorText(e) }))); }); }
-  sel.addEventListener('change', setCh); sel.addEventListener('change', selTitle);
+  sel.addEventListener('change', selTitle);
   const elapsed = s => { s = Math.max(0, s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), sec = Math.floor(s % 60); return (h ? pad(h) + ':' : '') + pad(m) + ':' + pad(sec); };
   function playerControls() { rawText('playbtn', (au.paused ? '▶ ' : '⏸ ') + VDRI18n.t(au.paused ? 'action.play' : 'action.pause')); $('radarPlay').textContent = au.paused ? '▶' : '⏸'; $('seek').value = au.currentTime; $('playelapsed').textContent = $('seek').title = elapsed(au.currentTime) + ' / ' + elapsed(DUR); }
   $('seek').max = DUR;
@@ -1528,24 +1531,35 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   });
   $('go').addEventListener('input', () => $('go').setCustomValidity(''));
   $('go').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); $('gobtn').click(); } });
+  // A time without its date belongs to the day of the review window; over two days, to the one where it falls inside.
+  const timeHere = (value) => {
+    const whole = parseDT(value); if (whole != null) return whole;
+    const days = [...new Set([reviewStart(), reviewEnd() - 1].map((ms) => fmtDT(ms).slice(0, 10)))];
+    const times = days.map((day) => parseDT(day + ' ' + value.trim())).filter((t) => t != null);
+    const inside = times.filter((t) => t >= reviewStart() && t <= reviewEnd());
+    return inside.length === 1 ? inside[0] : inside.length ? null : times[0] ?? null;
+  };
   $('gobtn').onclick = () => {
     // "+1:20" counts from the start of the review window.
     const go = $('go'), value = go.value.trim(), elapsed = /^\+\s*(\d+(?::\d{1,2}){0,2}(?:\.\d+)?)$/.exec(value);
-    let t = elapsed ? reviewStart() + elapsed[1].split(':').reduce((s, part) => s * 60 + Number(part), 0) * 1000 : parseDT(value);
-    const day = fmtDT(reviewStart()).slice(0, 10);
-    if (t == null && !elapsed && day === fmtDT(reviewEnd() - 1).slice(0, 10)) t = parseDT(day + ' ' + value);
+    const t = elapsed ? reviewStart() + elapsed[1].split(':').reduce((s, part) => s * 60 + Number(part), 0) * 1000 : timeHere(value);
     // The reason shows beside the field as well as in the status line.
     const fail = (key, params) => { text('playstatus', key, params); go.setCustomValidity(tr(key, params)); go.reportValidity(); };
     if (t == null) return fail('gotoDate');
     if (t < reviewStart() || t >= reviewEnd()) return fail('gotoOutside', { start: fmtDT(reviewStart()), end: fmtDT(reviewEnd() - 1) });
-    go.setCustomValidity(''); seekReport(t);
+    // The next key plays or types.
+    go.setCustomValidity(''); rawText('playstatus', ''); seekReport(t); $('edcompose').focus({ preventScroll: true });
   };
   $('events').oninput = () => { parseEvents(); saveExtra(); draw(tNow()); queueSeq(); };
   // "Mark": a one-line field opens under the button (layout.js places it) for what happened at this moment (it may stay empty).
   // Enter writes "@time channel text" to the event notes, as before, and gives the focus back to where it was;
   // Esc cancels. No tab opens and the focus does not move to another panel (#79).
   const markPop = $('markPop'), markText = $('markText'), playNote = $('playstatus');
-  new MutationObserver(() => { playNote.title = playNote.textContent; }).observe(playNote, { childList: true, characterData: true, subtree: true });
+  let noteTimer = 0;
+  new MutationObserver(() => {
+    playNote.title = playNote.textContent; playNote.classList.remove('past');
+    clearTimeout(noteTimer); noteTimer = setTimeout(() => playNote.classList.add('past'), 8000);
+  }).observe(playNote, { childList: true, characterData: true, subtree: true });
   let markFrom = null, markMs = 0;
   $('mark').onmousedown = () => { markFrom = document.activeElement; };
   $('mark').onclick = () => {
@@ -1637,6 +1651,8 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
 
   // "Downloaded" says what just happened, then gives its row back to the panels. Progress and errors stay.
   const exported = $('exportstatus');
+  // The answer to copying is in the transcript panel: an earlier failure must not seem to be about it.
+  $('exportCopy').addEventListener('click', () => { if ($('exportCancel').hidden) rawText('exportstatus', ''); });
   let exportedTimer = 0;
   new MutationObserver(() => {
     clearTimeout(exportedTimer);
@@ -1644,7 +1660,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   }).observe(exported, { childList: true, characterData: true, subtree: true });
 
   // ---- 匯出片段的起訖與聲道（export_range.js）----
-  const exportRange = VDRExportRange.create({ ...view, au, sel, parseDT });
+  const exportRange = VDRExportRange.create({ ...view, au, sel, parseDT: timeHere });
 
   // ---- 匯出聲道 WAV ＋ 來源清單（export_wav.js）----
   const { downloadArchive, bundleEntries, exportClip } = VDRExportWav.create({ ...view, au, decodeChannel, range: exportRange,
