@@ -60,8 +60,8 @@ def test_the_event_log_of_the_older_jrc_recorder_is_listed_with_its_meaning():
 
 def test_panel_codes_of_the_older_jrc_recorder_have_a_text_in_every_language():
     r = case("jrcOld")
-    # 26 plain codes, 9 microphones, 2 radars, and 32 channels plus 34 devices for each of 60 and 61.
-    assert r["codes"] == 26 + 9 + 2 + 2 * (32 + 34) and r["missing"] == [] and r["unknown"] == [None] * 9
+    # 27 plain codes, 9 microphones, 2 radars, and 32 channels plus 34 devices for each of 60 and 61.
+    assert r["codes"] == 27 + 9 + 2 + 2 * (32 + 34) and r["missing"] == [] and r["unknown"] == [None] * 9
 
 
 def test_standard_alert_numbers_have_a_priority_and_a_text_in_every_language():
