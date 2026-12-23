@@ -24,6 +24,7 @@ function create(deps) {
   }
   const rawEvents = [...(S.conning?.rawEvents || []), ...(S.aisTexts || []), ...(S.fixChanges || []), ...vdrAlarms].sort((a, b) => a.t - b.t);
   let eventRows = [], jrcRows = [];
+  let standing = /** @type {{ event: any, known: boolean }[]} */ ([]);
   // ---- JRC 的 VDR 事件紀錄（event.evt）：代碼沒有公開，意義依同一份錄音比對推定（見 vdr.js jrcEventMeaning、jrcOldEventMeaning）。JCY-1900 對不上的只列代碼，JCY-1800／1850 對不上的不列。
   // 載入開始時仍在發生的列在開始時間；VDR 開機時會把沒接的輸入與畫面也記成中斷，所以只列設定中啟用的輸入、有錄到的畫面與麥克風。
   const jrcLog = S.jrcEvents, jrcConf = S.jrcConfig, clockSet = Date.UTC(2001, 0, 1);
@@ -123,6 +124,7 @@ function create(deps) {
   function refreshEventWindow() {
     const start = reviewStart(), end = reviewEnd();
     eventRows = VDR.eventsInWindow(rawEvents, start, end);
+    standing = VDR.standingAt(rawEvents, S.conning, start, end);
     S.eventMarks = eventRows.map(e => e.t);
     // The overview bar draws telegraph and steering changes apart from alarms and other events, and names each mark.
     S.eventMarkGroups = eventRows.map(e => seqGroup(e) === 'conn' ? 'conn' : 'alert');
@@ -159,7 +161,7 @@ function create(deps) {
     return groups.map((g) => g.name ? tr('event.alertNamed', { items: g.items.join(tr('sep.and')), name: g.name }) : g.items.join(tr('conn.sep'))).join(tr('conn.sep'));
   }
   function alertCode(e) {
-    const std = VDR.standardAlert(e.maker, e.id, e.priority), code = [e.maker, e.id].filter(Boolean).join(' ');
+    const std = VDR.standardAlert(e.maker, e.id, e.priority), code = VDR.alertItem(e.maker, e.id, e.instance);
     return !e.id ? '' : std ? tr('event.alertMeaning', { code, name: standardText(std) }) : tr('event.alertCode', { code });
   }
   const priority = (code) => pick('event.priority.', code, ['E', 'A', 'W', 'C']);
@@ -196,8 +198,10 @@ function create(deps) {
     else if (e.kind === 'alc') { item = tr('event.kind.alc') + ' ' + sourceOf(e); content = tr('event.alcFormat'); }
     else if (e.kind === 'fir' || e.kind === 'wat' || e.kind === 'dor') { item = tr('event.kind.' + e.kind) + ' ' + sourceOf(e); content = join(e.where, e.text); }
     else { item = tr('event.kind.alert') + ' ' + sourceOf(e); content = join(e.id, e.text); }
-    const to = STATE[e.kind] ? STATE[e.kind](e, e) : '—';
-    return [item, content || '—', (e.prev ? STATE[e.kind](e.prev, e) : e.kind === 'etl' ? tr('event.first') : '—') + ' → ', to];
+    const to = (STATE[e.kind] ? STATE[e.kind](e, e) : '—') + (e.late ? ' (' + tr('digital.orEarlier') + ')' : '');
+    // An alarm that stopped coming and comes again: when it was last received.
+    const from = e.heard ? tr('event.silent', { time: fmtDTAt(e.heard, zone) }) : e.prev ? STATE[e.kind](e.prev, e) : e.kind === 'etl' ? tr('event.first') : '—';
+    return [item, content || '—', from + ' → ', to];
   }
   /** What changed, without a state before that is not known. @param {any[]} c cells of a row */
   function changeText(c) { return c.length > 3 && c[3] && c[3] !== '—' ? (c[2] && !c[2].startsWith('—') ? c[2] : '') + c[3] : c.length === 3 ? c[2] : ''; }
@@ -212,8 +216,8 @@ function create(deps) {
   const SEQ_GROUPS = ['cue', 'conn', 'alert', 'vdrlog', 'door', 'text', 'digital', 'note'];
   let seqOffset = 0;
   // A function declaration, not a const: the event window (and the overview marks) are computed before this line runs.
-  // A pump that starts or stops belongs to the conning changes, a pump alarm that comes or goes to the alarms.
-  function seqGroup(e) { const kind = e.kind === 'pump' && String(e.alarms) === String(e.prev?.alarms || []) ? 'steer' : e.kind;
+  // A pump that starts or stops belongs to the conning changes, unless it has an alarm or had one.
+  function seqGroup(e) { const kind = e.kind === 'pump' && !e.alarms.length && !e.prev?.alarms.length ? 'steer' : e.kind;
     return kind === 'etl' || kind === 'steer' ? 'conn' : kind === 'dor' ? 'door' : kind === 'eve' || kind === 'txt' || kind === 'ais' ? 'text' : 'alert'; }
   const seqOff = new Set((() => { try { return JSON.parse(localStorage.getItem('vdrreview:seqOff') || '[]'); } catch (e) { return []; } })().filter((g) => SEQ_GROUPS.includes(g)));
   let seqRows = [], seqShown = [], seqCur = -2, seqTimer = 0, seqUser = 0, seqAt = NaN;
@@ -224,12 +228,17 @@ function create(deps) {
     const digitalRows = digital.rows(), digitalText = digital.text();
     if (!recordingRows || recordingRows.events !== eventRows || recordingRows.jrc !== jrcRows ||
         recordingRows.digital !== digitalRows || recordingRows.digitalText !== digitalText) {
-      const rows = eventRows.map(e => {
+      const rowOf = e => {
         const alarm = e.kind === 'vdr';
         const source = alarm ? ['FURUNO', e.id, e.instance].filter(Boolean).join(' ')
           : sourceOf({ talker: (e.talker || '') + (e.kind === 'steer' ? 'HTD' : e.kind === 'pump' ? e.tag : e.kind === 'ais' || e.kind === 'fix' ? e.sentence : e.kind.toUpperCase()), port: e.port });
-        return { t: e.t, group: seqGroup(e), origin: alarm ? 'furunoAlarm' : 'nmea', source, cells: zone => eventCells(e, zone) };
-      });
+        return { t: e.t, group: seqGroup(e), event: e, origin: alarm ? 'furunoAlarm' : 'nmea', source, cells: zone => eventCells(e, zone) };
+      };
+      // What already stood when the period began is a state, not a new event: it has the time of the start and says so.
+      const rows = /** @type {any[]} */ ([...standing.map(({ event, known }) => ({ ...rowOf(event), t: reviewStart(), origin: 'prior', cells: zone => {
+        const c = eventCells(event, zone);
+        return [c[0], c[1], '— → ', known ? tr('jrclog.since', { state: c[3], since: fmtDTAt(event.t, zone ?? tz()) }) : tr('event.standing', { state: c[3] })];
+      } })), ...eventRows.map(rowOf)]);
       for (const r of jrcRows) rows.push({ ...r, group: 'vdrlog' });
       if (digitalText) for (const r of digitalRows) rows.push({ t: r.time, group: 'digital', origin: digital.origin?.(r) ?? 'digital',
         source: digital.source?.(r) ?? 'Digital ' + r.id, cells: () => digitalText(r) });
@@ -239,7 +248,7 @@ function create(deps) {
     const rows = [];
     const cues = editor()?.state() || {};
     for (const ch of Object.keys(cues).sort()) for (const c of cues[ch] || []) {
-      if (!c.text && !c.spk) continue;
+      if (!c.text && !c.spk && !VDRHeard.mark(c)) continue;
       rows.push({ t: Math.round(W0 + (ofs() + c.start) * 1000), recordingMs: Math.round(W0 + c.start * 1000),
         group: 'cue', origin: 'cue', source: ch, cells: () => [[ch, c.spk].filter(Boolean).join(' '), c.text || '', '', VDRHeard.mark(c) && VDRI18n.t('review.' + VDRHeard.mark(c))] });
     }
@@ -260,17 +269,18 @@ function create(deps) {
   const counts = new Map();
   // Search: every word must be in the item, content or change as shown, whatever the case or character width.
   // The type is left to the boxes: a search for the telegraph should not list every row of "Telegraph / steering".
-  let seqWords = [], found = counts;
+  // `seqAlarm`: only these events, as the count of an alarm in the table by alarm asks for; the words of alarm 1 are in those of 11 as well.
+  let seqWords = [], seqAlarm = /** @type {Set<any> | null} */ (null), found = counts;
   const plain = text => text.normalize('NFKC').toLowerCase();
   function matches(text) { const found = plain(text); return seqWords.every(word => found.includes(word)); }
-  function searchSeq(query) { seqWords = plain(query).split(/\s+/).filter(Boolean); }
+  function searchSeq(query, alarm = null) { seqWords = plain(query).split(/\s+/).filter(Boolean); seqAlarm = alarm; }
   function filterSeq() {
     let rows = seqRows;
     found = counts;
     if (seqWords.length) {
       found = new Map();
       rows = rows.filter(r => {
-        if (!matches(seqCells(r).join(' '))) return false;
+        if (seqAlarm ? !seqAlarm.has(r.event) : !matches(seqCells(r).join(' '))) return false;
         found.set(r.group, (found.get(r.group) || 0) + 1);
         return true;
       });
@@ -480,7 +490,7 @@ function create(deps) {
   $('eventDetails').ontoggle = () => { seqCur = -2; eventTick(tNow()); };
   // ---- 依警報：每種警報一列（view_alarms.js）----
   const alarms = VDRAlarmsView.create({ ...deps, events: rawEvents, eventCells, matches, marked,
-    showEvents: words => { search.value = alarmWords = words; searchSeq(words); seqOff.delete('alert'); showBy(false); } });
+    showEvents: (words, events) => { search.value = alarmWords = words; searchSeq(words, events); seqOff.delete('alert'); showBy(false); } });
   // The words that a count in the table by alarm put into the search box: back at the table, all alarms are listed again.
   let byAlarm = false, alarmWords = '';
   $('eventDetails').hidden = false;

@@ -21,10 +21,10 @@ def case(name):
 def test_an_alert_number_is_followed_by_what_it_means():
     r = case("alerts")
     content = lambda lines: [x.split(" | ")[1] for x in lines]
-    # ALF: the title as sent, then the number; a standard number (IEC 62923-2) also gets its meaning, a maker's own does not.
+    # ALF: the title as sent, then the number and instance; a standard number (IEC 62923-2) also gets its meaning, a maker's own does not.
     assert content(r["zh"])[:7] == [
-        "MADE UP SUPPLY [警告・類別 B・代碼 3022：電源故障]", "MADE UP INPUT [警告・類別 B・代碼 ABC 12345]", "OTHER DEVICE [警告・類別 B・代碼 3015：感測器輸入中斷]",
-        "MADE UP FIRE [緊急警報・類別 B・代碼 0004：火災]", "MADE UP NUMBER FOUR [警告・類別 B・代碼 4]", "NO NUMBER [警告・類別 B]",
+        "MADE UP SUPPLY [警告・類別 B・代碼 3022/2：電源故障]", "MADE UP INPUT [警告・類別 B・代碼 ABC 12345/1]", "OTHER DEVICE [警告・類別 B・代碼 3015/7：感測器輸入中斷]",
+        "MADE UP FIRE [緊急警報・類別 B・代碼 0004/1：火災]", "MADE UP NUMBER FOUR [警告・類別 B・代碼 4/9]", "NO NUMBER [警告・類別 B]",
         "NO INSTANCE [警告・類別 B・代碼 3048：出現新目標]"]
     # ALC has numbers only: the title from the same device's ALF, else the standard meaning with its priority; instances of one alert share a name.
     named = "3015/7＋3015/8（警告：感測器輸入中斷）・3022/1（警告：電源故障）・3022/2（MADE UP SUPPLY）・3048（NO INSTANCE）・3052（警告：目標丟失）・3999/1・4/5・ABC 12345/1（MADE UP INPUT）・ABC 3022/1・ABC 54321/1"

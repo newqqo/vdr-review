@@ -16,7 +16,7 @@ module.exports=async function sequence(hours,{epoch,section,series,outputs,count
     cells:()=>['Check',String(i)+(data.note||""),'','A']}));
   data.markers=series(10,i=>[null,null,'Test '+i,{t:epoch+i*360000,recordingMs:i%2?null:epoch+i*360000,line:i+1}]);
   const code=[
-    'const {W0,S,markers}=data;let {TZ,OFS,OFS_BASIS,eventRows,digitalRows,jrcRows}=data;',
+    'const {W0,S,markers}=data,standing=[];let {TZ,OFS,OFS_BASIS,eventRows,digitalRows,jrcRows}=data;',
     "const NAME='test',files=[],download=(name,blob)=>files.push([name,blob]);",
     "const tr=(k,p)=>VDRI18n.t('appui.'+k,p),pad=n=>String(n).padStart(2,'0');",
     "const editor=()=>({state:()=>data.cues}),digitalText=r=>['Input '+r.id,'','off → ','on'];",

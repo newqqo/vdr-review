@@ -74,11 +74,13 @@ const cases = {
     const src = '../scripts/vdr_review/src/', I = require(src + 'i18n_app.js'), V = (global.VDRI18n = require(src + 'i18n.js'), require(src + 'vdr.js'));
     const tr = (key, params) => I.t('appui.' + key, params), coded = (group, code) => code === '' ? '' : tr('conn.' + group + '.' + (/^\d/.test(code) ? 'c' : '') + code);
     const read = async (...rows) => {
-      const conning = await V.conningSeries(rows.map(([second, body]) => ({ t: second * 1000, port: 'c1', s: '$' + body })));
+      // Beside a water temperature every 50 s, as a recording holds something all the time.
+      const water = Array.from({ length: 5 }, (_, i) => [i * 50, 'XXMTW,20,C']);
+      const conning = await V.conningSeries([...rows, ...water].sort((a, b) => a[0] - b[0]).map(([second, body]) => ({ t: second * 1000, port: 'c1', s: '$' + body })));
       const write = new Function('S', 'VDR', 'tr', 'lostInput', 'coded', `${section('const pick =', '/** One line for a mark')} return [eventCells, changeText];`)({ conning }, V, tr, () => '', coded);
       I.setLocale('en');
       const cells = conning.rawEvents.map(e => { const c = write[0](e, 0); return e.t / 1000 + ' ' + c[1] + ' | ' + write[1](c); });
-      return { cells, alerts: conning.alerts.map(a => [a.t / 1000, a.n]), spans: V.alarmTable(conning.rawEvents, conning.alertQuiet, 0, 1e6).map(a => [a.event.kind, a.count, a.first / 1000, a.last / 1000, a.total / 1000]) };
+      return { cells, alerts: conning.alerts.map(a => [a.t / 1000, a.n]), spans: V.alarmTable(conning.rawEvents, conning, 0, 1e6).map(a => [a.event.kind, a.count, a.first / 1000, a.last / 1000, a.total / 1000]) };
     };
     const fir = (second, count, cond, ack) => [second, `XXFIR,S,010000,FD,01,002,${count},${cond},${ack},MADE UP DECK`], etl = (second, order, lever, loc) => [second, `XXETL,010000,${order},${lever},20,${loc},1`];
     const alf = (second, priority, state) => [second, `XXALF,1,1,0,010000,B,${priority},${state},,3015,1,1,0,MADE UP INPUT`], alr = (second, cond, text, id = '') => [second, `XXALR,010000,${id},${cond},V,${text}`];

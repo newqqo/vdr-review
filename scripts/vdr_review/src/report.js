@@ -132,7 +132,7 @@ function summarize(project, options) {
       if (open) { info.pending++; pending++; }
       if (c.timing_review) timing++;
       if (H.mark(c) === 'unclear') { info.unclear++; unclear++; }
-      rows.push({ ch, c, open, gaps, n: places.get(c.id).n, readback: readbackOf(c, ch, places) });
+      rows.push({ ch, c, open, gaps: missing, n: places.get(c.id).n, readback: readbackOf(c, ch, places) });
     }
     counts.push(info);
   }

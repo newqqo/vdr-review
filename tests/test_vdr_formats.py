@@ -1168,6 +1168,8 @@ const recs=[at(5000,'$IIALA,000000,SG,PU,01,001,N,,Power fail',3),
  at(100000,'$BNALR,,001,A,V,Setmode',12), at(110000,'$BNALR,,000,V,V,C1=OFF',12), at(1500000,'$BNALR,,000,V,V,C1=OFF',12),
  at(200000,'$VRALF,1,1,0,,B,W,V,,3016,4,2,0,Lost ECDIS',65535), at(900000,'$VRALF,1,1,1,,B,W,N,,3016,4,2,0,Lost ECDIS',65535)];
 for(const t of [0,300000,600000,900000,1200000])recs.push(at(t,'$VRALA,000000,PC,PC,13,999,H,,ECC',19));
+// The recording goes on all the time: a silence is one of the alert.
+for(let t=0;t<1500000;t+=50000)recs.push(at(t,'$ZZMTW,20,C',1));
 const c=V.conningSeries(recs);
 console.log(JSON.stringify({alerts:c.alerts.map(a=>[a.t,a.n,a.stale]),minutes:V.ALERT_STALE_MS/60000}));
 """)
@@ -1301,7 +1303,7 @@ const eventRows=[{t:start+633,kind:'steer',port:'d5',talker:'HE'},
                  {t:start+664,kind:'vdr',id:'01',instance:'02'}];
 const eventCells=e=>[e.kind,'synthetic','left → ','right'],digitalText=()=>['synthetic','','closed → ','open'];
 const digitalRows=[{time:start+710,id:5}], digital={rows:()=>digitalRows,text:()=>digitalText};
-const jrcRows=[{t:start,origin:'jrcPrior',source:'@event.evt',cells:()=>['prior','','','old']}];
+const standing=[], jrcRows=[{t:start,origin:'jrcPrior',source:'@event.evt',cells:()=>['prior','','','old']}];
 const cues=[{start:.558,spk:'-SYNTHETIC',text:' =SUM(1,2)\n"synthetic"',st:3}];
 const editor=()=>({state:()=>({A1:cues})});
 """
@@ -1355,6 +1357,7 @@ def test_event_sequence_reuses_instrument_rows_only_for_the_same_window():
     code = "const VDRHeard=require(" + json.dumps(SRC + "/heard.js") + """);
 const assert=require('node:assert/strict'),localStorage={getItem:()=>null};
 let OFS=0,markers=[],digitalRows=[],jrcRows=[],eventRows=[];
+const standing=[],reviewStart=()=>W0;
 const tr=k=>k,VDRI18n={t:tr},eventCells=e=>[e.text,'','',''],digitalText=e=>[e.id,'','',''];
 const sourceOf=e=>e.talker,W0=10000,cues={},editor=()=>({state:()=>cues});
 const ofs=()=>OFS,noteMarkers=()=>markers,digital={rows:()=>digitalRows,text:()=>digitalText};

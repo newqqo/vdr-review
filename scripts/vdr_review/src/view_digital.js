@@ -41,7 +41,7 @@ function create(deps) {
       return configs.get(config);
     }
     for (const [id, seq] of timeline) seq.forEach((r, k) => { if (!r.quiet) allRows.push({
-      id, time: r.time, from: k ? seq[k - 1].state : null, to: r.state, uncertain: !!r.uncertain
+      id, time: r.time, from: k ? seq[k - 1].state : null, to: r.state, uncertain: !!r.uncertain, late: !!r.late
     }); });
     allRows.sort((a, b) => a.time - b.time || a.id - b.id);
     const stateText = (id, state, ms, uncertain) => {
@@ -55,11 +55,12 @@ function create(deps) {
     };
     // Many recordings give an input the same text as category and as name: the panel writes it once.
     const inputLabel = (id, ms) => { const d = namesAt(ms).get(id); return d && d.category === d.name ? d.name : inputText(id, ms); };
-    digitalText = r => [inputText(r.id, r.time), '', stateText(r.id, r.from, r.time) + ' → ', stateText(r.id, r.to, r.time, r.uncertain)];
+    digitalText = r => [inputText(r.id, r.time), '', stateText(r.id, r.from, r.time) + ' → ', stateText(r.id, r.to, r.time, r.uncertain) + (r.late ? ' (' + tr('digital.orEarlier') + ')' : '')];
     const sinceCell = ms => ms >= W0 + ofs() * 1000 && ms < W1 + ofs() * 1000
       ? '<button type="button" class="etime" data-t="' + ms + '">' + esc(fmtClock(ms / 1000).slice(0, 8)) + '</button>' : esc(fmtDT(ms).slice(0, 19));
     let lastIndex = '', lastNames = null, lastLanguage = '', offset = 0, only = /** @type {any} */ (null), counts = new Map();
-    const inputs = [...timeline], busy = new Set((sent?.digital || []).filter(d => d.busy).map(d => d.id));
+    const inputs = [...timeline];
+    let busy = /** @type {Set<any>} */ (new Set());   // those that change all the time in the period
     const choose = () => { offset = 0; listed = only == null ? digitalRows : windowRows.filter(r => r.id === only); };
     // A contact that stopped reporting has no known state; a state recorded on change (FURUNO) holds until the next one.
     const pauses = new Map((sent?.digital || []).map(d => [d.id, d.pause]));
@@ -72,7 +73,7 @@ function create(deps) {
       return inputs.map(([id, seq], k) => {
         const r = seq[now[k]], gone = now[k] < -1 && seq[-2 - now[k]];
         return '<tr data-id="' + id + '"><td>' + esc(inputLabel(id, ms)) + '</td><td>' + (r ? '<b>' + esc(stateText(id, r.state, ms, r.uncertain)) + '</b>' : '—') + '</td><td>'
-          + (r ? sinceCell(r.time) + (r.quiet ? ' <span class="note">' + esc(tr('digital.orEarlier')) + '</span>' : '')
+          + (r ? sinceCell(r.time) + (r.quiet || r.late ? ' <span class="note">' + esc(tr('digital.orEarlier')) + '</span>' : '')
             : gone ? '<span class="note">' + esc(tr('digital.stopped', { time: fmtClock(gone.until / 1000).slice(0, 8) })) + '</span>' : '') + '</td><td>'
           + (counts.has(id) ? '<button type="button" class="linkbtn" data-only="' + id + '" aria-pressed="' + (only === id) + '" title="' + esc(tr('digital.only')) + '">' + counts.get(id) + '</button>' : '') + '</td></tr>';
       }).join('');
@@ -114,10 +115,11 @@ function create(deps) {
       digitalNowLast = ''; // A clock change can invalidate a jump even if the state is unchanged.
       // The window end is included, as for the event sequence and the JRC event log.
       windowRows = allRows.filter(r => r.time >= start && r.time <= end);
-      digitalRows = busy.size ? windowRows.filter(r => !busy.has(r.id)) : windowRows;
-      S.digitalMarks = digitalRows.map(r => r.time);
       counts = new Map();
       for (const r of windowRows) counts.set(r.id, (counts.get(r.id) || 0) + 1);
+      busy = new Set([...counts.keys()].filter(id => VDRInputs.often(counts.get(id), end - start)));
+      digitalRows = busy.size ? windowRows.filter(r => !busy.has(r.id)) : windowRows;
+      S.digitalMarks = digitalRows.map(r => r.time);
       inputs.sort((a, b) => +counts.has(b[0]) - +counts.has(a[0]) || a[0] - b[0]);   // those that changed come first
       if (!counts.has(only)) only = null;
       choose();
