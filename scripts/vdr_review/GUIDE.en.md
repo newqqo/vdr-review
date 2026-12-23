@@ -639,10 +639,11 @@ When the panel of a VDR shows a code, on board or in a photo of the panel, look 
 
 ### FURUNO VR-3000/VR-3000S
 
-- Source: sections 1.3 and 3.2 of the operator's manual OME-44370.
+- Source: sections 1.3 and 3.2 of the operator's manual OME-44370-L (October 2013). Earlier editions do not have 404, 405, 433–438 and 451–459.
 - The panel normally shows `--4` to `--1`: how many areas of the backup hard disk are left to record on. Each press of SAVE uses one. `---` means the recorder has just started or is looking for the disk.
 - Alarms and acknowledgments are written into the recording. Events lists their name, code and state: `Occurrence` when the alarm came up, `Occurrence (ACK done)` once somebody pressed ACK. For 301–372 it adds the serial port and the equipment named in the settings.
 - Codes 301–372 come up some time after the data stopped; take the time it stopped from the navigation data.
+- Unplugging the capsule can bring up 018 and 022 together.
 
 | Code | Meaning |
 | --- | --- |
@@ -652,6 +653,7 @@ When the panel of a VDR shows a code, on board or in a photo of the panel, look 
 | 026, 234 | VDR time and UTC differ too much; no UTC time received |
 | 042 | No radar picture: radar switched off, or wrong settings |
 | 082, 084 | Remote alarm panel (RAP) disconnected; alarm panel (AP) disconnected |
+| 082 + 084 | RAP shows 082 while AP shows 084: serious system error, cannot restart by itself. It can also come up on battery power (214) and goes away once power is back |
 | 088, 422–428 | Junction box 1 disconnected; junction boxes 2–8 disconnected |
 | 170 | VDR settings damaged; nothing can be recorded |
 | 171, 186 | Radar pictures exceed the buffer memory; capsule too small for 12 hours |
@@ -664,9 +666,16 @@ When the panel of a VDR shows a code, on board or in a photo of the panel, look 
 | 301–372 | No data on serial ports 1–72 within the set time |
 | 401, 403 | No battery voltage or too low; battery voltage dropping |
 | 402 | Terminal board fault |
+| 404, 405 | Memory fault in the capsule; backup hard disk fault |
 | 406, 407 | Capsule replaced; backup hard disk replaced |
 | 411, 412, 413 | Radar interface board not recognized; audio interface board; serial interface board |
 | 431, 432 | Data of the main unit's serial ports 1–8 not recorded correctly; data of the junction boxes not recorded correctly |
+| 433, 434 | Not formatted properly, recording time may be shorter: capsule; backup hard disk |
+| 435, 436 | Format damaged, data not recorded correctly: capsule; backup hard disk |
+| 437, 438 | Serious system error, cannot restart by itself; system information cannot be read, usually recovers by itself |
+| 451, 452 | Processor too hot; main board too hot |
+| 453–457 | Voltage fault on the main board, in this order: 3.3 V, 5 V, 12 V, processor voltage, main board battery low |
+| 458, 459 | Processor fan too slow; fan stopped |
 
 ### FURUNO VR-7000/VR-7000S
 
