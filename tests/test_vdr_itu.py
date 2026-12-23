@@ -99,7 +99,7 @@ def test_nmea_lines_take_their_own_time_and_skip_other_data(made):
     assert r["m05.txt"] == {"n": 180, "skipped": 1, "first": [0, "c5", "$GPRMC", True], "last": 59000}
     assert r["m06.txt"]["n"] == 60 and r["m06.txt"]["skipped"] == 0 and r["m06.txt"]["first"][1] == "c6"
     assert r["m07.txt"]["n"] == 1 and r["m07.txt"]["first"][0] == 30000
-    assert r["m08.txt"]["n"] == 6 and r["m08.txt"]["first"][2] == "!AIVDM"
+    assert r["m08.txt"]["n"] == 8 and r["m08.txt"]["first"][2] == "!AIVDM"
 
 
 def test_kept_index_is_reused_and_a_changed_entry_is_read_again(made):

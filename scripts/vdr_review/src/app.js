@@ -1067,7 +1067,7 @@ $('loadbtn').onclick = async () => {
     const used = steering && { ...steering, order: S.conning.values.order[0]?.tag === 'PDANA' ? steering.order : null,
       registers: (steering.registers || []).filter(x => S.conning.values[x.kind][0]?.tag === 'PMTMRDRM') };
     S.streams = { nmea: await VDR.streamSummary(recs, pause, checks, used, bells), steering: used, scope: [W0 - guard, W1 + guard], blocks: sources.length, config: null, configError: null,
-      aisCoverage: ais.coverage, versions: S.cls.furuno ? [] : VDR.jrcVersionSentences(recs) };
+      aisCoverage: ais.coverage, shoreTimes: ais.shoreTimes, versions: S.cls.furuno ? [] : VDR.jrcVersionSentences(recs) };
     S.jrcConfig = null;
     if (S.cls.furuno) {
       try { S.streams.config = await VDRFuruno.readInventory(S.cls.furuno.config_block, sha256); }

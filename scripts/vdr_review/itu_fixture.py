@@ -34,6 +34,8 @@ PATTERN_MINUTE = 4             # every channel's file is counting numbers
 ODD_BLOCKS = (2, 1, range(500, 510))   # (channel, minute, blocks) with another header
 PCM_COPY = (1, 0)
 CLOCK_BEHIND_S = 5
+SHORE_BEHIND_S = 1             # against the shore station the recorder is only 1 s behind: the GPS sentences are off
+STATION = 2000301
 SOG, HDG = 8.0, 45.0
 VESSEL, PASSWORD = "SYNTHETIC TEST VESSEL", "synthetic-secret"
 POSITIONS = {1: "Bridge centre", 2: "Port wing", 3: "Stbd wing", 4: "Chart table", 5: "Bridge aft", 6: "Conning", 10: "VHF 1", 11: "VHF 2", 12: "VHF 3"}
@@ -82,6 +84,15 @@ def pattern(size: int, start: int) -> bytes:
     return b"".join(struct.pack("<H", (start + i) & 0xFFFF) for i in range(size // 2))
 
 
+def station(utc: datetime) -> str:
+    """AIS message 4: a base station's UTC, taken directly (synchronization state 0), without a position."""
+    parts = ((4, 6), (0, 2), (STATION, 30), (utc.year, 14), (utc.month, 4), (utc.day, 5), (utc.hour, 5), (utc.minute, 6), (utc.second, 6),
+             (0, 1), (181 * 600000, 28), (91 * 600000, 27), (7, 4), (0, 30))
+    bits = "".join(f"{value:0{width}b}" for value, width in parts)
+    codes = (int(bits[i:i + 6], 2) for i in range(0, len(bits), 6))
+    return sentence("AIVDM,1,1,,A," + "".join(chr(c + (48 if c < 40 else 56)) for c in codes) + ",0", "!")
+
+
 def nmea(minute: datetime, port: int) -> bytes:
     lines = []
     for s in range(60):
@@ -98,6 +109,8 @@ def nmea(minute: datetime, port: int) -> bytes:
             lines.append(sentence(f"BNALR,{hhmmss},001,A,V,Synthetic alarm"))
         elif port == 8 and s % 10 == 3:
             lines.append(sentence(AIS, "!"))
+        elif port == 8 and s % 30 == 5:
+            lines.append(station(t + timedelta(seconds=SHORE_BEHIND_S)))
         out = [f'"{t:%Y-%m-%d-%H-%M-%S} {x}"' for x in lines]
         lines = []
         yield from out

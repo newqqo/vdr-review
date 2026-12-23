@@ -329,6 +329,8 @@ The chart at the top, "Recorded periods by source", has one row for each channel
 
 Below the chart is what this recording contains and what was read: the sentence types and counts of each input, screens, settings, versions, files not read, and "VDR time − UTC in the sentence". A difference over 2 seconds, a clock step or a GPS week rollover gives a warning. JCY-1900 data checks, and the serial and network inputs, diagnostics, display settings and integrity warnings of a `.vee`, are listed here too. Input settings describe how the recorder was configured; confirm the actual wiring by listening.
 
+"Shore station time" lists the difference between VDR time and the UTC that each AIS base station broadcasts; see "[Time correction](#time-correction)" for its use.
+
 When the ship has two or more positioning devices, "Position comparison" lists how far the others are from the one in use; click the time to go to the greatest difference. Antennas stand in different places, so a difference of a few meters to a few tens of meters is normal; look into it when the difference suddenly grows. The map draws only the device in use.
 
 ### Where the values come from
@@ -337,12 +339,16 @@ Instrument values are read with the public IEC 61162-1 (NMEA 0183) field definit
 
 ## Time correction
 
-VDR time has not been checked independently. Press "Not corrected" in the playback bar to open "Recording time calibration".
+The VDR clock may be wrong. Press "Not corrected" in the playback bar to open "Recording time calibration".
 
 1. Find an event you can hear in the recording that also has an independent time, such as the same radio call in a VTS recording.
 2. Fill in "Recording time = filename time + … s" and the basis, then press "Apply".
-3. Compare the recording UTC with the corrected UTC. The panel also lists "VDR time − UTC in the sentence" for reference; it is never applied automatically.
+3. Compare the recording UTC with the corrected UTC. The panel also lists the GPS reference and the shore reference; neither is applied automatically.
 
+- When the two references are far apart, go by the shore station. GPS sentences can already be several seconds late on board, and correcting by them would make the time wrong; a warning says so.
+- "GPS reference" is VDR time minus the UTC in the ship's own GPS sentences. It includes the output and transmission delay of the equipment.
+- "Shore reference" is VDR time minus the UTC broadcast by an AIS base station. This time comes from outside the ship, so it shows whether the VDR clock is right. A station reports whole seconds: a difference of up to about 1 second counts as agreement.
+- Only a station with "UTC direct" is used as the shore reference. The time of a station marked "Not direct, not a reference" can be a day out. Too far from the coast to receive a station, the line is absent.
 - A correction changes only the displayed time and the alignment, never the audio samples.
 - Only the transcript and `@` notes move with the correction. Instrument events and outside observations keep their own times.
 - "Mark" writes the full time with `@` and keeps the recording position. For an outside observation, type `YYYY-MM-DDThh:mm:ss.sss+08:00`, without `@`. If you enter only hours, minutes and seconds, the tool looks for the single matching date in the range; if several are possible, add the date.
@@ -475,7 +481,7 @@ One row per sentence in order of time; those of the same moment follow the order
 | `decoder` | How the audio was decoded |
 | `gaps_s`, `overlaps_s` | Start and end seconds of gaps and overlaps |
 | `covered_samples`, `zero_filled_samples` | Samples with a recording, and samples filled with zeros |
-| `clock_check` | "VDR time − UTC in the sentence" for each source |
+| `clock_check` | "VDR time − UTC in the sentence" for each source; `shore_stations` has "VDR time − station UTC" for each AIS base station, and only one with `direct` set to `true` is a reference |
 | `screen_selection` | How images were selected, their source and both times; not the images themselves |
 | `navigation_read_scope_utc` | The range of navigation data that was read; it may be shorter than the exported audio |
 
