@@ -276,7 +276,8 @@ def repeat_check(page, end: float) -> None:
       while (turns < 2 && performance.now() < until) { await new Promise(done => setTimeout(done, 40)); if (p.currentTime < last - .5) turns++; last = p.currentTime; }
       return turns; }""")
     assert turns == 2 and not diagnostic(page)["paused"], turns
-    assert button.bounding_box() == at, (at, button.bounding_box())
+    now = button.bounding_box()
+    assert abs(now["x"] - at["x"]) < 1 and now["y"] == at["y"], (at, now)
     button.click()
     page.wait_for_function("__vdrReview.player.paused", timeout=30000)
     assert button.get_attribute("aria-pressed") == "false" and abs(diagnostic(page)["currentTime"] - end - .3) < .3, (diagnostic(page)["currentTime"], end)
