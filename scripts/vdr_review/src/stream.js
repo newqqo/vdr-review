@@ -206,6 +206,15 @@ function* buildStore({ audio, W0, W1, decodeAudio, decodeG726 = decodeAudio, onU
   // a real gap, not silence.
   function leadUsed(ch, r) { return r.lead > 0 && records[ch][r.rank - 2]?.status !== 'bad'; }
   function leadOf(ch, r) { if (r.gap) return r.gap; return leadUsed(ch, r) ? r.lead : r.prime; }
+  // The samples of a record that hold sound, on the time line of the channel: without its lead and, in an .itu file, without the
+  // runs of blocks that are no sound (f.lost). Those stay a gap, zero-filled like any other.
+  function pieces(r, lead) {
+    const out = [], end = r.offset + r.samples;
+    let at = r.offset + lead;
+    for (const [x, y] of r.f.lost) { if (r.offset + x > at) out.push([at, r.offset + x]); at = Math.max(at, r.offset + y); }
+    if (end > at) out.push([at, end]);
+    return out;
+  }
   function gapEdges(qa) {
     // Keep even sub-frame boundary padding in the receipt. UI warnings can
     // distinguish this from a dropout in the middle of a recording.
@@ -226,6 +235,14 @@ function* buildStore({ audio, W0, W1, decodeAudio, decodeG726 = decodeAudio, onU
       if (r.gap) missing++;
       if (r.status === 'bad') continue;
       const lead = r.gap || (usesLead ? r.lead : r.prime);
+      if (r.f.lost) {
+        separate = false;
+        for (const [x, y] of pieces(r, lead)) {
+          const a = Math.max(0, x / c.rate), b = Math.min(duration, y / c.rate);
+          if (b > a) { if (a < start) ordered = false; iv.push([a, b]); start = a; }
+        }
+        continue;
+      }
       const a = Math.max(0, (r.offset + lead) / c.rate), b = Math.min(duration, (r.offset + r.samples) / c.rate);
       if (!(b > a)) continue;
       if (a < start) ordered = false;
@@ -614,12 +631,17 @@ function* buildStore({ audio, W0, W1, decodeAudio, decodeG726 = decodeAudio, onU
       }
       checkSignal(signal);
       if (!decoded) continue;
-      const from = Math.max(a, r.offset + leadOf(ch, r)), to = Math.min(b, r.offset + r.samples);
-      if (to <= from) continue;
-      pcm.set(decoded.subarray(from - r.offset, to - r.offset), from - a);
-      copies.push([r, from, to]);
-      intervals.push([(from - a) / c.rate, (to - a) / c.rate]);
-      receipts.push(r.receipt); sources.push(r.source);
+      const lead = leadOf(ch, r);
+      let used = false;
+      for (const [x, y] of r.f.lost ? pieces(r, lead) : [[r.offset + lead, r.offset + r.samples]]) {
+        const from = Math.max(a, x), to = Math.min(b, y);
+        if (to <= from) continue;
+        pcm.set(decoded.subarray(from - r.offset, to - r.offset), from - a);
+        copies.push([r, from, to]);
+        intervals.push([(from - a) / c.rate, (to - a) / c.rate]);
+        used = true;
+      }
+      if (used) { receipts.push(r.receipt); sources.push(r.source); }
     }
     // This range returns a snapshot of bad files. A prior same-channel
     // header can still add a warning even when playback finished first.

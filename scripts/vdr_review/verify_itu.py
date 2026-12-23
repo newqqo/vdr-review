@@ -30,7 +30,11 @@ SRC = ROOT / "scripts" / "vdr_review" / "src"
 DECODE_JS = """
 const fs = require('fs'); global.VDRG7221 = require(process.argv[1] + '/g7221.js');
 const I = require(process.argv[1] + '/itu.js'), out = {};
-for (const p of JSON.parse(fs.readFileSync(0, 'utf8'))) out[p] = Buffer.from(I.decode(new Uint8Array(fs.readFileSync(p)), p).pcm.buffer).toString('base64');
+for (const p of JSON.parse(fs.readFileSync(0, 'utf8'))) {
+  const bytes = new Uint8Array(fs.readFileSync(p)), pcm = I.decode(bytes, p).pcm;
+  for (const [a, b] of I.lostRuns(I.parseWave(bytes, p).good)) pcm.fill(0, a * 320, b * 320);   // a gap, zero-filled
+  out[p] = Buffer.from(pcm.buffer).toString('base64');
+}
 console.log(JSON.stringify(out));
 """
 COMPARE_JS = """async ({plan}) => {
@@ -124,6 +128,8 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         recs = manifest["decoder_records"]
         assert len(recs) == 4 and [r["blocks_not_g7221"] for r in recs] == [0, 10, 0, 0], recs
         assert all(r["frames_failing_checks"] == 0 for r in recs), recs
+        # The ten odd blocks hold no sound: a gap of 0.2 s in the second minute.
+        assert [70.0, 70.2] in [[round(x, 3) for x in g] for g in manifest["gaps_s"]], manifest["gaps_s"]
         assert manifest["itu"]["minutes"] == 5 and manifest["itu"]["files_not_audio"] == {"A1": 1, "A2": 1, "A4": 1}
         assert [m["input"] for m in manifest["itu"]["configured_microphones"]] == [4, 5, 6]
         text = json.dumps(receipts, ensure_ascii=False)

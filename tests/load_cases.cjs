@@ -138,6 +138,13 @@ function stampedLog(ms, bodies) {
   head.write('VoyageDtRec ' + t + '00', 'latin1'); head[28] = 1; head.writeUInt32BE(body.length, 32); head.write('\r\n', 42);
   return new MemFile('EXPORT/Internal_Storage/log/' + t.slice(0, 12) + '/L_' + t.slice(10) + '00.log', new Uint8Array(Buffer.concat([head, body, Buffer.from([0, 0, 13, 10])])));
 }
+/** One folder a minute with a .itu file (G.722.1 frames of invented bits); the blocks from `lost[0]` up to `lost[1]` are none. */
+function itu(ms, lost = [0, 0]) {
+  const n = 3000, b = Buffer.alloc(44 + n * 86, 0x5a), t = new Date(ms).toISOString().slice(0, 16).replace(/[T:]/g, '-');
+  b.write('RIFF', 0); b.writeUInt32LE(b.length - 8, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(0x7221, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(16000, 24); b.writeUInt32LE(4000, 28); b.writeUInt16LE(86, 32); b.write('data', 36); b.writeUInt32LE(n * 86, 40);
+  for (let k = 0; k < n; k++) if (k < lost[0] || k >= lost[1]) Buffer.from([0, 0x7d, 0, 0, 0, 0x50]).copy(b, 44 + k * 86);
+  return new MemFile('EXPORT/' + t + '/1.itu', new Uint8Array(b));
+}
 const minutes = (n, make) => Array.from({ length: n }, (_, k) => make(T + k * MIN, k)).flat();
 
 const cases = {
@@ -204,6 +211,13 @@ const cases = {
     const p = open(), q = open();
     return [await p.pick([cut(aac('A1', T), 1000)]), await q.pick([cut(g726('A1', T), 1000)]), p.$('loadbtn').disabled];
   },
+  // 40 s of the second minute of an .itu export are no sound, and two blocks of the third: the first is a gap, zero-filled.
+  async lostBlocks() {
+    const p = open(), summary = await p.pick([itu(T), itu(T + MIN, [500, 2500]), itu(T + 2 * MIN, [100, 102])]), message = await p.load();
+    const { store, channels } = p.page.__vdrReview, r = await store.readRange('A1', 60, 120), whole = await store.readRange('A1', 120, 180);
+    const peak = (pcm, from, to) => pcm.subarray(from * 16000, to * 16000).reduce((most, x) => Math.max(most, Math.abs(x)), 0);
+    return { summary, message, gaps: channels.A1.qa.gaps, alert: p.said('dataalert'), coverage: p.$('coverage').textContent, read: r.qa.gaps, peaks: [peak(r.pcm, 0, 10), peak(r.pcm, 10, 50), peak(r.pcm, 50, 60)], sound: peak(whole.pcm, 0, 60) > 0, complete: whole.qa.gaps };
+  },
 };
-module.exports = { open, MemFile, g726, g726log, aac, minutes, cut, T, MIN };
+module.exports = { open, MemFile, g726, g726log, aac, stampedLog, itu, minutes, cut, T, MIN };
 if (require.main === module) cases[process.argv[2]](process.argv[3]).then(r => { process.stdout.write(JSON.stringify(r)); process.exit(0); }, e => { console.error(e); process.exit(1); });

@@ -80,3 +80,11 @@ def test_nothing_but_damaged_files_is_refused_with_the_reason_and_the_file():
     aac, g726, locked = case("allDamaged")
     assert aac.startswith("EXPORT/Internal_Storage/audio/") and "AAC 容器長度或檔尾不符" in aac
     assert "60 秒" in g726 and "A1000000.dat" in g726 and locked
+
+
+def test_blocks_without_sound_inside_a_file_are_shown_as_a_gap():
+    r = case("lostBlocks")
+    assert "2 個 .itu 檔有部分區塊不是 G.722.1 音框（共 2002 個區塊）" in r["summary"]
+    assert r["message"] == "完成" and r["gaps"] == [[70, 110]] and r["read"] == [[10, 50]] and r["alert"] == "缺段 1"
+    assert "77.7%" in r["coverage"] and r["peaks"][0] > 0 and r["peaks"][1] == 0 and r["peaks"][2] > 0
+    assert r["sound"] and r["complete"] == [], "two blocks, 0.04 s, are no gap"

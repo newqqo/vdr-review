@@ -76,6 +76,12 @@ function parseWave(bytes, path = '') {
   }
   return { dataAt: data.at, blocks, good, goodCount, trailing: bytes.length - data.at - data.len };
 }
+// 連續 3 個以上（超過 0.05 秒）不是音框的區塊：這段沒有錄到聲音，列為缺段。回傳 [起, 迄) 的區塊編號。
+function lostRuns(good) {
+  const runs = [];
+  for (let k = 0, from = 0; k <= good.length; k++) if (k === good.length || good[k]) { if (k - from >= 3) runs.push([from, k]); from = k + 1; }
+  return runs;
+}
 // 一檔解碼：G.722.1 音框依序解；不是音框的區塊當作遺失（G.722.1 建議書 4.6 的補法：重用前一框的係數一次，連續遺失則用全零係數，近乎靜音）。輸出清除最低 2 位元（14 位元）。
 function decode(bytes, path = '') {
   const w = parseWave(bytes, path), dec = g7221().decoder({ bitRate: BIT_RATE, wordOrder: 'le' });
@@ -163,7 +169,8 @@ function validKnown(v) {
   const x = v?.itu;
   if (!x || !/^[0-9a-f]{64}$/.test(v.sha256 || '')) return false;
   if (x.not_wave === true) return true;
-  return Number.isSafeInteger(x.blocks) && x.blocks >= 0 && Number.isSafeInteger(x.good) && x.good >= 0 && x.good <= x.blocks && Number.isInteger(x.data_at) && x.data_at > 0;
+  return Number.isSafeInteger(x.blocks) && x.blocks >= 0 && Number.isSafeInteger(x.good) && x.good >= 0 && x.good <= x.blocks && Number.isInteger(x.data_at) && x.data_at > 0
+    && (x.lost === undefined || Array.isArray(x.lost) && x.lost.every((r, i) => Array.isArray(r) && Number.isInteger(r[0]) && Number.isInteger(r[1]) && r[0] >= (i ? x.lost[i - 1][1] : 0) && r[1] > r[0] && r[1] <= x.blocks));
 }
 
 async function indexEntries(entries, onProgress, options = {}) {
@@ -187,16 +194,17 @@ async function indexEntries(entries, onProgress, options = {}) {
     let w;
     try { w = parseWave(new Uint8Array(buffer), r.e.path); }
     catch (err) { if (err.i18nKey !== 'core.itu.format') throw err; return { sha256, not_wave: true, blocks: 0, good: 0 }; }
-    return { sha256, blocks: w.blocks, good: w.goodCount, data_at: w.dataAt };
+    const lost = lostRuns(w.good);
+    return { sha256, blocks: w.blocks, good: w.goodCount, data_at: w.dataAt, ...(lost.length ? { lost } : {}) };
   }, onProgress);
   const audio = {}, channelInfo = {}, alignment = {}, ituFiles = [], notAudio = {}, partly = {}, short = {};
   audioFiles.forEach((r, i) => {
     const x = read[i], ch = 'A' + r.channel;
-    ituFiles.push({ path: r.e.path, sha256: x.sha256, info: x.not_wave ? { not_wave: true } : { blocks: x.blocks, good: x.good, data_at: x.data_at } });
+    ituFiles.push({ path: r.e.path, sha256: x.sha256, info: x.not_wave ? { not_wave: true } : { blocks: x.blocks, good: x.good, data_at: x.data_at, ...(x.lost ? { lost: x.lost } : {}) } });
     if (x.not_wave || !x.good) { notAudio[ch] = (notAudio[ch] || 0) + 1; return; }
     if (x.good < x.blocks) partly[ch] = (partly[ch] || 0) + 1;
     (audio[ch] ||= []).push({ name: parts(r.e.path).pop(), path: r.e.path, file: r.e.file, size: r.e.size ?? r.e.file?.size, ...(x.sha256 ? { sha256: x.sha256 } : {}),
-      codec: 'g7221', rate: RATE, samples: x.blocks * SAMPLES, duration: x.blocks * SAMPLES / RATE, frames: x.blocks, erasedBlocks: x.blocks - x.good,
+      codec: 'g7221', rate: RATE, samples: x.blocks * SAMPLES, duration: x.blocks * SAMPLES / RATE, frames: x.blocks, erasedBlocks: x.blocks - x.good, ...(x.lost ? { lost: x.lost.map(([a, b]) => [a * SAMPLES, b * SAMPLES]) } : {}),
       stamp: r.t, nameT: r.t, start: r.t, channelNumber: r.channel });
   });
   for (const ch of Object.keys(audio).sort((a, b) => +a.slice(1) - +b.slice(1))) {
@@ -223,7 +231,7 @@ async function indexEntries(entries, onProgress, options = {}) {
       frame_check: 'block header 00 7D 00 00 00 50' } };
 }
 
-const api = { isItuPath, isRecordPath, stampOf, parseWave, decode, parseLog, parseConfig, layoutChannel, indexEntries, MAX_SPREAD_S };
+const api = { isItuPath, isRecordPath, stampOf, parseWave, lostRuns, decode, parseLog, parseConfig, layoutChannel, indexEntries, MAX_SPREAD_S };
 root.VDRItu = api;
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
