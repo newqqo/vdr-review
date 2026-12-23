@@ -53,7 +53,7 @@ Use a separate, empty temporary directory for each test run. Build the standalon
 
 ```sh
 python -m pip install playwright==1.61.0
-python scripts/vdr_review/browser_checks.py --html output/VDR核聽工具.html
+python scripts/vdr_review/browser_checks.py --html output/vdr-review.html
 ```
 
 - [ ] At laptop and desktop sizes, resize with the mouse and the keyboard. Give Waves an area of its own, open Events and scroll the event table. Swap, split and remove areas, lock the sizes, and export and import a layout file. Check that tracks, radar, playback and the typing area stay in place. Reopen and reset the layout, then verify case bytes with a fixed clock.

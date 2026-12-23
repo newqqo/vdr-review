@@ -207,7 +207,7 @@ function create(deps) {
       if (!actual.covered_samples) throw uiError('exportNoAudio');
       if (actual.covered_samples + actual.zero_filled_samples !== total) throw uiError('exportSampleMismatch');
       if (enhanced) processing = VDRMedia.enhancedProcessing(rate, startUTC, total, processingChunks);
-      const { blob, hash } = wav.finish(), suffix = enhanced ? '_加強音_僅供核聽' : '';
+      const { blob, hash } = wav.finish(), suffix = enhanced ? tr('fileEnhanced') : '';
       const base = NAME + '_' + ch + '_' + fmtDT(startUTC).replace(/[-: ]/g, '') + '-' + fmtDT(endUTC).replace(/[-: ]/g, '') + suffix;
       const alignment = { kind: 'vdr-transcription-export', version: 1, recording_id: S.identity, channel: ch,
         source_start_utc: new Date(startUTC).toISOString(), source_end_utc: new Date(endUTC).toISOString(),
@@ -219,7 +219,7 @@ function create(deps) {
         sources: c.sources, decoder_records: c.decoder, gaps_s: actual.gaps, overlaps_s: actual.overlaps, rejected_files: c.qa.bad,
         covered_samples: actual.covered_samples, zero_filled_samples: actual.zero_filled_samples, verified_blocks: actual.verified_blocks,
         processing, output_wav_sha256: hash, decoded_samples: total, indexed_only: c.qa.indexedOnly, pending_records: c.qa.pending_records, cache_verification: outStore.stats() };
-      const entries = [{ name: base + '.wav', data: blob }, { name: base + '_轉錄時間對照.json', data: JSON.stringify(alignment, null, 2) }, { name: base + '_來源清單.json', data: JSON.stringify(receipt, null, 2) }];
+      const entries = [{ name: base + '.wav', data: blob }, { name: base + tr('fileAlignment'), data: JSON.stringify(alignment, null, 2) }, { name: base + tr('fileManifest'), data: JSON.stringify(receipt, null, 2) }];
       text('exportstatus', 'exportPacking');
       // Give the browser a chance to dispatch a pending cancel click before
       // a synchronous ZIP assembly hands the file to the download manager.
@@ -243,7 +243,7 @@ function create(deps) {
       await audioEntries(ch, start, end, enhanced, deliver || (async (entries, check) => {
         const zip = await VDRProject.zipEntries(entries);
         await check();
-        downloadArchive(NAME + '_' + ch + '_音檔與時間對照.zip', zip);
+        downloadArchive(NAME + '_' + ch + tr('fileAudioZip'), zip);
       }));
     } catch (e) {
       if (e.uiKey === 'exportCancelled') text('exportstatus', 'exportCancelled');

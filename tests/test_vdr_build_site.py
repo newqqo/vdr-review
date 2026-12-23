@@ -116,7 +116,7 @@ def test_site_is_complete_and_version_json_matches_the_html(tmp_path, monkeypatc
     monkeypatch.setattr(BUILD, "DEFAULT_OUT", default)
     site = tmp_path / "_site"
     assert BUILD.main(["--site", str(site)]) == 0
-    assert {path.name for path in site.iterdir()} == {"index.html", "vdr-review.html", "version.json", "VDR核聽工具_同事版.zip",
+    assert {path.name for path in site.iterdir()} == {"index.html", "vdr-review.html", "version.json", "vdr-review-colleague.zip",
                                                     "vdr-review-sample.zip",
                                                     "manual.html", "manual.en.html", "manual.md", "manual.en.md", "formats.md", "formats.en.md", "llms.txt"}
     payload = (site / "index.html").read_bytes()
@@ -125,9 +125,9 @@ def test_site_is_complete_and_version_json_matches_the_html(tmp_path, monkeypatc
         "version": VERSION, "released": embedded_build_info(payload.decode("utf-8"))["built_at"][:10],
         "html": "vdr-review.html", "sha256": hashlib.sha256(payload).hexdigest(), "bytes": len(payload),
         "notes_url": f"https://github.com/{BUILD.repository()}/releases/tag/v{VERSION}"}
-    with zipfile.ZipFile(site / "VDR核聽工具_同事版.zip") as archive:
+    with zipfile.ZipFile(site / "vdr-review-colleague.zip") as archive:
         assert archive.testzip() is None
-        assert archive.read("開啟VDR核聽工具.html") == payload
+        assert archive.read("vdr-review.html") == payload
     # The sample never depends on the build: the same bytes in every release unless the generator changes.
     with zipfile.ZipFile(site / "vdr-review-sample.zip") as archive:
         assert archive.testzip() is None and "vdr-review-sample/README.txt" in archive.namelist()
@@ -179,13 +179,13 @@ def test_the_same_commit_builds_byte_identical_files(tmp_path, monkeypatch, site
         assert path.read_bytes() == (second / path.name).read_bytes(), path.name
     html = (first / "vdr-review.html").read_text(encoding="utf-8")
     assert embedded_build_info(html)["built_at"] == "2026-01-01T00:00:00Z"
-    with zipfile.ZipFile(first / "VDR核聽工具_同事版.zip") as archive:
+    with zipfile.ZipFile(first / "vdr-review-colleague.zip") as archive:
         assert {info.date_time for info in archive.infolist()} == {(2026, 1, 1, 0, 0, 0)}
         # The "made by" system byte is fixed too, or a Windows build differs from the Linux release build.
         assert {info.create_system for info in archive.infolist()} == {3}
     monkeypatch.setenv("SOURCE_DATE_EPOCH", "86400")  # before 1980, which ZIP cannot store
     assert BUILD.main(["--site", str(tmp_path / "old")]) == 0
-    with zipfile.ZipFile(tmp_path / "old" / "VDR核聽工具_同事版.zip") as archive:
+    with zipfile.ZipFile(tmp_path / "old" / "vdr-review-colleague.zip") as archive:
         assert {info.date_time[0] for info in archive.infolist()} == {1980}
 
 

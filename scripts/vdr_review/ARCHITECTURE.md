@@ -72,7 +72,7 @@ English version below.
 
 ## 建置
 
-- `python scripts/vdr_review/build.py` 產出 `output/VDR核聽工具.html` 與同事版 ZIP；`--site <目錄>` 產出 GitHub Pages 目錄。
+- `python scripts/vdr_review/build.py` 產出 `output/vdr-review.html` 與同事版 ZIP；`--site <目錄>` 產出 GitHub Pages 目錄。
 - 操作手冊只有一份來源：`GUIDE*.md`，以 `FORMATS*.md` 為附錄。`manual.py` 把它轉成不含程式碼、不載入外部資源的單頁 HTML，`build.py` 以 `MANUAL` 常數內嵌，右上角「手冊」用 Blob URL 開啟；`--site` 另外寫出同一頁、改好連結的 Markdown 版與 `llms.txt`。
 - `MAIN_MODULES` 是主頁面模組的順序：被用到的模組在前，`app.js` 最後。畫面模組放在 `layout.js` 之後、`app.js` 之前。
 - Worker 的程式另外組成字串常數放在主程式前面：`WORKER_SRC`（`WORKER_BOOT`、各解碼器 `WORKER_CODECS`、`worker.js`）、`HLV_WORKER_SRC`（`h264.js`、`hlv_worker.js`）、`INTEGRITY_WORKER_SRC`。執行時用 Blob URL 啟動。`furuno.js` 的 `JOBS` 是可以交給 Worker 的逐檔工作；Worker 不能用時由主執行緒做同一件事，結果與錯誤相同（`tests/test_vdr_block_jobs.py`）。
@@ -182,7 +182,7 @@ Views are created in the same order as before the split, so event listeners are 
 
 ## Build
 
-- `build.py` writes `output/VDR核聽工具.html` and the colleague ZIP; `--site <dir>` writes the GitHub Pages directory.
+- `build.py` writes `output/vdr-review.html` and the colleague ZIP; `--site <dir>` writes the GitHub Pages directory.
 - The user manual has one source, `GUIDE*.md`, with `FORMATS*.md` as its appendix. `manual.py` turns it into a single
   HTML page without scripts or outside resources; `build.py` embeds it as the constant `MANUAL`, and "Manual" at the top
   right opens it from a Blob URL. `--site` also writes that page, Markdown versions with working links, and `llms.txt`.

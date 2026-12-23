@@ -414,11 +414,11 @@ For anyone who processes the exports with a program or an AI agent. The tool has
 | `review_sheet.html` | The printable transcript |
 | `handover_notes.txt` | Notes for the recipient |
 | `<case>_<channel>_<start>-<end>.wav` | Audio of the selected channel |
-| `…_轉錄時間對照.json` | How the WAV relates to UTC (time alignment) |
-| `…_來源清單.json` | Source files, decoding, gaps and hashes (source manifest) |
+| `…_time_alignment.json` | How the WAV relates to UTC (time alignment) |
+| `…_source_manifest.json` | Source files, decoding, gaps and hashes (source manifest) |
 | `SHA256SUMS.txt` | SHA-256 of the other nine files |
 
-File names, CSV headers and types follow the interface language; the names above are the English ones. The two JSON files from the audio export always keep their Chinese names, and the keys in every JSON file are fixed. CSV files are UTF-8 with a BOM and CRLF line ends, and every cell is quoted. Text that begins with `=`, `+`, `-` or `@` gets a leading `'`, so a spreadsheet does not run it as a formula.
+File names, CSV headers and types follow the interface language; the names above are the English ones. The keys in every JSON file are fixed. CSV files are UTF-8 with a BOM and CRLF line ends, and every cell is quoted. Text that begins with `=`, `+`, `-` or `@` gets a leading `'`, so a spreadsheet does not run it as a formula.
 
 ### Converting times
 

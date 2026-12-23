@@ -1274,7 +1274,7 @@ def main() -> int:
     sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--browser", choices=BROWSERS, default="chrome")
-    parser.add_argument("--html", type=Path, default=ROOT / "output" / "VDR核聽工具.html")
+    parser.add_argument("--html", type=Path, default=ROOT / "output" / "vdr-review.html")
     parser.add_argument("--zip", type=Path, help="check this published sample ZIP instead of a freshly generated folder")
     parser.add_argument("--out", type=Path, default=ROOT / "output" / "playwright" / "vdr-sample")
     args = parser.parse_args()
