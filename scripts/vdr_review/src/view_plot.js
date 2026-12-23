@@ -138,7 +138,7 @@ function create(deps) {
     const t = T0 + ofs() + (x - Lp) / (Rp - Lp) * DUR;
     const v = (k) => { const r = navNear(t, k); return r ? r[0].toFixed(1) : '—'; };
     const s = hAt(t), d = s && s[4] != null ? (s[4] <= 0.05 ? tr('hullOverlap') : tr('hullApprox', { distance: s[4].toFixed(0) })) : null;
-    const near = DUR / (Rp - Lp) * 1000, gap = tr('sep.gap');
+    const near = DUR / (Rp - Lp) * 1000, gap = VDRI18n.getLocale() === 'en' ? '  ' : '　';
     read.textContent = [tr(d ? 'plot.readoutDistance' : 'plot.readout', { time: fmtClock(t), sog: v('sog'), stw: v('stw'), hdg: v('hdg'), distance: d }),
       ...VDRTrend.readout(lanes, t * 1000, tr, gap),
       ...cues.filter(c => c.from <= t * 1000 + near && c.to >= t * 1000 - near).slice(0, 3).map(c => c.who + gap + (c.text.length > 40 ? c.text.slice(0, 40) + '…' : c.text))].join('\n');
