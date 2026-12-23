@@ -247,7 +247,7 @@ Sound activity on each channel. Click a channel to switch to it; click the wavef
 - The search looks at the item, content and change in the table and ignores case and character width. Words separated by spaces must all be present. The numbers beside the types count the matching rows, and the exported CSV holds only what is listed.
 - Telegraph and steering mode rows are changes of state. Alerts (ALR, ALF, ALA, FIR, WAT) and doors (DOR) are listed when their state changes, and when first seen if already active. Alert lists (ALC) are listed when their contents change. General events (EVE) and text messages (TXT) are listed as sent. Repeats within 60 seconds are merged into one row, and so are those one source sends again at a fixed interval, with the interval and the count (one row for each message when it repeats several in turn). AIS safety messages (types 12 and 14) are listed with the sender's MMSI and the text, and with the addressee when there is one. If an event sentence carries an item number and name (such as `001_…`), they are listed too.
 - Alert sentences (ALF) and alert lists (ALC) are shown with their alert numbers. The list carries numbers only; the name in brackets is added by the tool: the title from the same device's alert sentence where there is one, otherwise, for the numbers every maker shares (IEC 62923-2, 3002 to 3123), the standard meaning and priority. Several of the same alert share one name.
-- A maker's own numbers have no common meaning; look them up in the alert table of that equipment's manual. They are 10000 or higher, or follow the maker's three letters (such as `FEC` for FURUNO). For the VDR's own alerts, see [Codes on the VDR's panel](#codes-on-the-vdrs-panel) for the Danelec DM100–DM500, Sperry VoyageMaster II and IV, FURUNO VR-3000 and VR-7000, Highlander HLD-B2/S2 and JRC JCY-1800/1850, and section 6.3 of the instruction manual 7ZPNA4384K for the JRC JCY-1900.
+- A maker's own numbers have no common meaning; look them up in the alert table of that equipment's manual. They are 10000 or higher, or follow the maker's three letters (such as `FEC` for FURUNO). For the VDR's own alerts, see [Codes on the VDR's panel](#codes-on-the-vdrs-panel) for the Danelec DM100–DM500, Sperry VoyageMaster II–IV, FURUNO VR-3000 and VR-7000, Highlander HLD-B2/S2 and JRC JCY-1800/1850, and section 6.3 of the instruction manual 7ZPNA4384K for the JRC JCY-1900.
 - The numbers in ALR and ALA are set by each device or ship. Where the sentence has no text, see that equipment's manual or the ship's alarm list.
 - Times are when the VDR received them. The event logs of JRC recorders also give the original code.
 - The event log of the JCY-1800/1850 lists when inputs, radar pictures and the external power were lost and restored, microphone self-tests, starts and stops, and the error codes of the operation panel with their meaning. An input is recorded as lost about 15 seconds after its last sentence. "Panel code" is the time when somebody pressed ALARM ACK (inferred), not when the alarm sounded.
@@ -637,13 +637,14 @@ When the panel of a VDR shows a code or an alarm text, on board or in a photo of
 | 901–933 | Software fault |
 | 970, 971, 972 | Self-test: not enough memory; not enough network interfaces; display circuit did not start |
 
-### Earlier panel: Danelec DM100 S-VDR and DM200–DM500, Sperry VoyageMaster II
+### Earlier panel: Danelec DM100 S-VDR and DM200–DM500, Sperry VoyageMaster II and III
 
 - Source: chapter 7 of Danelec's operator's manual DBS10912 (DM100 S-VDR, version 1.0, October 2014), chapter 8 of Danelec's 9200328 (DM200/DM300 S-VDR and DM400/DM500 VDR, version 3.1, August 2012) and chapter 7 of Sperry's 9200317 (VoyageMaster II S-VDR and VDR, version 1.2, March 2007).
 - With a code, the earlier panel (Bridge Alarm Unit) lights a red ERROR lamp and sounds; ACK silences it, and PURGE LIST removes codes whose cause is gone. The panel of the section above (Bridge Control Panel) only lights a yellow lamp. Check which panel it is before looking up a code: 062, 090, 092 and 711 mean different things in the two tables.
 - An R beside the code means that the same item failed 3 times within 12 hours. It no longer sounds, and the VDR keeps trying to record. The DM200–DM500 also use W for warnings in the first 24 hours after a restart, to help service staff judge the installation.
 - These models are only sure to keep 12 hours. Holding both SAVE buttons down together keeps a copy on the backup disk, up to 3 times. After 30 days it can be overwritten, so export it early.
 - "Danelec" in the Models column means the DM100 S-VDR and the DM200–DM500.
+- For the VoyageMaster III, use the codes of the VoyageMaster II: section 1.1 of Sperry's installation manual DBS11020 (version 1.1, August 2014) lists 9200317 as the operator's manual of both. The version checked here, 1.2, names only the II; a later one may hold more codes.
 
 | Code | Meaning | Models |
 | --- | --- | --- |
