@@ -49,3 +49,10 @@ def test_buttons_are_off_while_exporting_and_a_failure_is_no_success():
 def test_more_than_a_zip_can_hold_is_refused_before_decoding():
     r = case("large")
     assert r["error"] == ["exportZipLimit", ""] and r["stores"]["made"] == 0 and r["said"] == []
+
+
+def test_nothing_starts_while_a_video_is_being_made():
+    r = case("video")
+    assert r["error"] == ["exportBusy", ""] and r["stores"]["made"] == 0
+    # The video keeps its own button to cancel.
+    assert r["cancel"] == {"disabled": False, "hidden": False, "onclick": "video"}
