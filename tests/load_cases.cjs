@@ -218,6 +218,31 @@ const cases = {
     const peak = (pcm, from, to) => pcm.subarray(from * 16000, to * 16000).reduce((most, x) => Math.max(most, Math.abs(x)), 0);
     return { summary, message, gaps: channels.A1.qa.gaps, alert: p.said('dataalert'), coverage: p.$('coverage').textContent, read: r.qa.gaps, peaks: [peak(r.pcm, 0, 10), peak(r.pcm, 10, 50), peak(r.pcm, 50, 60)], sound: peak(whole.pcm, 0, 60) > 0, complete: whole.qa.gaps };
   },
+  // Two voyages a month apart in one export: the break is named before loading, and a period inside it is refused before a file is read.
+  async silentPeriod() {
+    const p = open(), day = 1440 * MIN, files = minutes(3, ms => [g726('A1', ms), g726('A1', ms + 30 * day), g726log(ms)]);
+    const summary = await p.pick(files), set = (id, value) => { p.$(id).value = value; p.$(id).dispatchEvent({ type: 'input' }); };
+    let reads = 0; for (const f of files) f.delay = () => { reads++; };
+    p.$('wstart').value = '2030-01-10 08:00:00'; p.$('wend').value = '2030-01-10 09:00:00';
+    const chosen = await p.load();
+    set('evtdate', '2030-01-12'); set('evt', '12:00:00');
+    const incident = await p.load(), before = reads;
+    set('evtdate', '2030-01-31'); set('evt', '08:01:00');
+    return { summary, chosen, incident, before, after: await p.load(), start: p.page.__vdrReview.W0 - T };
+  },
+  // Many breaks: how many, and the three longest in order of time. A file one second short is none.
+  async silentMany() {
+    const p = open(), gaps = [0, 5, 6, 9, 10, 30, 32, 33, 34, 35, 36, 60];
+    return p.pick(gaps.map(k => g726('A1', T + k * MIN)));
+  },
+  // A file changed after it was opened: the reason stands beside the failure, not behind a fold.
+  async changed() {
+    const p = open(), files = minutes(2, ms => [g726('A1', ms), g726log(ms)]);
+    await p.pick(files);
+    let reads = 0; const log = files[1], bytes = log.bytes;
+    log.delay = () => { if (++reads > 1) log.bytes = Uint8Array.from(bytes, (b, i) => i === 10 ? b ^ 1 : b); };
+    return { message: await p.load(), html: p.$('loadmsg').innerHTML };
+  },
 };
 module.exports = { open, MemFile, g726, g726log, aac, stampedLog, itu, minutes, cut, T, MIN };
 if (require.main === module) cases[process.argv[2]](process.argv[3]).then(r => { process.stdout.write(JSON.stringify(r)); process.exit(0); }, e => { console.error(e); process.exit(1); });

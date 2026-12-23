@@ -56,6 +56,8 @@ After reading, the start screen lists the number of channels, the recording time
 
 Empty or incomplete files, for example after an interrupted copy, are not used: the summary names them and "Details" gives the reason. The time of a missing audio file is a gap; a missing navigation data file does not affect the sound. Reading stops only when no audio file can be read.
 
+The summary also gives the start and end of each period of more than 30 seconds without audio on any channel; when there are more than 3, it gives the 3 longest.
+
 ### Time range and time zone
 
 - Leave the time empty to load the whole recording. With an "Incident time", the tool loads a number of minutes before and after it. To set a start and end or a case name, open "Custom range / case name".

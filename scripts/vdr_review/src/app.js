@@ -18,6 +18,13 @@ function uiError(key, params = {}) { const error = new Error(tr(key, params)); e
 const errorText = error => error?.uiKey ? tr(error.uiKey, error.uiParams) : VDRI18n.errorText(error);
 // A reason with the file it is about, which not every reason names.
 const fileError = (path, error) => { const m = errorText(error); return !path || m.includes(path) ? m : path + tr('sep.colon') + m; };
+// Where no channel has a file for more than half a minute, in order of time, in ms. (A second lost between two files is no news here.)
+function silentSpans(audio) {
+  const iv = Object.values(audio).flat().map(f => [f.start, f.start + f.duration * 1000]).sort((a, b) => a[0] - b[0]), spans = [];
+  let end = iv.length ? iv[0][0] : 0;
+  for (const [a, b] of iv) { if (a - end > 30000) spans.push([end, a]); end = Math.max(end, b); }
+  return spans;
+}
 const firstFiles = files => files.slice(0, 3).map(f => f.path).join(tr('conn.sep')) + (files.length > 3 ? '…' : '');
 const language = $('uiLanguage'), locales = ['zh-TW', 'en', 'ja', 'zh-CN'];
 function applyLanguage() {
@@ -314,6 +321,11 @@ async function selectEntries(files, { selection = ++S.selection, folderId = null
   // Files that are empty or cut short: named here, and their time shows as a gap.
   const unread = S.cls.unread || [], unreadLine = () => unread.length ? '<br><span class="warn">' + esc(tr('unreadFiles', { count: unread.length, list: firstFiles(unread) })) + '</span>' : '';
   for (const f of unread.slice(0, 20)) lines.push(() => esc(fileError(f.path, f.error)));
+  // The three longest stretches without sound, in order of time: what to know before a period is chosen.
+  const silent = silentSpans(S.cls.audio), longest = [...silent].sort((a, b) => (b[1] - b[0]) - (a[1] - a[0])).slice(0, 3).sort((a, b) => a[0] - b[0]);
+  const second = t => fmtDT(Math.round(t / 1000) * 1000), until = (a, b) => second(b).slice(second(a).slice(0, 10) === second(b).slice(0, 10) ? 11 : 0);
+  const silentLine = () => silent.length ? '<br><span class="warn">' + esc(tr(silent.length > 3 ? 'silentSpansLongest' : 'silentSpans', { count: silent.length,
+    list: longest.map(([a, b]) => tr('sourceDays', { start: second(a), end: until(a, b) })).join(tr('conn.sep')) })) + '</span>' : '';
   // FURUNO: which source this is, and whether its own extraction check files matched.
   const split = fu?.layout === 'split', cl = fu?.check_list;
   const furunoLines = () => !fu ? '' : '<br><span class="ok">' + esc(tr(split ? 'furunoSplitFound' : 'furunoFound', { blocks: fu.blocks })) + '</span>'
@@ -370,7 +382,7 @@ async function selectEntries(files, { selection = ++S.selection, folderId = null
     : fu ? tr('recordTimingFuruno', { zone: zone(), shift: Math.max(...Object.values(fu.alignment).flat().map(r => -r.shift_s), 0).toFixed(2) })
     : tr('recordTiming', { zone: zone() });
   html('dirsum', () => sourceLine() + (ok ? '<span class="ok">' + esc(tr('audioFound', { count: ch.length - bad, start: fmtDT(first), end: fmtDT(last) })) + '</span>' : errHTML(tr('audioUnreadable')))
-    + unreadLine() + furunoLines() + hldbLines() + dm100Lines() + veeLines() + ituLines()
+    + unreadLine() + silentLine() + furunoLines() + hldbLines() + dm100Lines() + veeLines() + ituLines()
     + (S.cls.outsideRoot?.length ? '<br><span class="warn">' + esc(tr('outsideRoot', { count: S.cls.outsideRoot.length })) + '</span>' : '')
     + '<br>' + (logsCount ? '<span class="ok">' + esc(tr('logsFound')) + '</span>' : '<span class="warn">' + esc(tr(unsupportedCount ? 'logsUnsupported' : 'logsAbsent', { count: unsupportedCount })) + '</span>')
     + (probs.length ? '<br><span class="warn">⚠ ' + esc(probs.map(read => read()).join('; ')) + '</span>' : '')
@@ -914,7 +926,8 @@ $('loadbtn').onclick = async () => {
   const W0 = parseDT($('wstart').value), W1 = parseDT($('wend').value);
   if (W0 == null || W1 == null) { html('loadmsg', () => errHTML(tr('invalidDate'))); return; }
   if (W1 <= W0) { html('loadmsg', () => errHTML(tr('endAfterStart'))); return; }
-  if (W1 <= S.cover[0] || W0 >= S.cover[1]) { html('loadmsg', () => errHTML(tr('noAudio'))); return; }
+  // Tested against the files themselves: a period inside a break has nothing to load, and says so before anything is read.
+  if (!Object.values(S.cls.audio).some(list => list.some(f => f.start < W1 && f.start + f.duration * 1000 > W0))) { html('loadmsg', () => errHTML(tr('noAudio'))); return; }
   if (W0 < S.cover[0] - 1000 || W1 > S.cover[1] + 1000) { html('loadmsg', () => errHTML(tr('outsideRecording'))); return; }
   S.loading = true; S.picker = null;
   $('loadbtn').disabled = true;
@@ -1156,7 +1169,9 @@ $('loadbtn').onclick = async () => {
   } catch (err) {
     S.loading = false; S.identity = null; $('loadcancel').hidden = true;
     $('mainpane').hidden = true; $('loadpane').hidden = false; document.body.classList.remove('reviewing'); // the reason stands on the start page
-    html('loadmsg', () => errHTML(tr('loadFailed')) + '<details><summary class="note">' + esc(tr('loadDetails')) + '</summary>' + esc(errorText(err)) + '</details>'); for (const input of locked) input.disabled = false; $('span').disabled = !$('evt').value.trim(); console.error(err);
+    // The tool's own reason stands beside it; what only the browser says is folded.
+    html('loadmsg', () => VDRI18n.has(err?.i18nKey) ? errHTML(tr('loadFailedWith', { message: fileError(err.path, err) }))
+      : errHTML(tr('loadFailed')) + '<details><summary class="note">' + esc(tr('loadDetails')) + '</summary>' + esc(errorText(err)) + '</details>'); for (const input of locked) input.disabled = false; $('span').disabled = !$('evt').value.trim(); console.error(err);
   } finally { blocks.close(); }
 };
 

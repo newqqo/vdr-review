@@ -88,3 +88,21 @@ def test_blocks_without_sound_inside_a_file_are_shown_as_a_gap():
     assert r["message"] == "完成" and r["gaps"] == [[70, 110]] and r["read"] == [[10, 50]] and r["alert"] == "缺段 1"
     assert "77.7%" in r["coverage"] and r["peaks"][0] > 0 and r["peaks"][1] == 0 and r["peaks"][2] > 0
     assert r["sound"] and r["complete"] == [], "two blocks, 0.04 s, are no gap"
+
+
+def test_breaks_are_named_before_loading_and_a_period_inside_one_reads_nothing():
+    r = case("silentPeriod")
+    assert "⚠ 沒有錄音的時間 1 段：2030-01-01 08:03:00 ～ 2030-01-31 08:00:00" in r["summary"]
+    assert r["chosen"] == r["incident"] == "這段時間沒有錄音" and r["before"] == 0
+    assert r["after"] == "完成" and r["start"] == (30 * 1440 - 29) * 60000
+
+
+def test_more_than_three_breaks_give_the_longest_in_order_of_time():
+    summary = case("silentMany")
+    assert "⚠ 沒有錄音的時間 5 段，最長的 3 段：2030-01-01 08:01:00 ～ 08:05:00・2030-01-01 08:11:00 ～ 08:30:00・2030-01-01 08:37:00 ～ 09:00:00" in summary
+
+
+def test_the_reason_of_the_tool_stands_beside_the_failure():
+    r = case("changed")
+    assert r["message"] == "載入失敗。來源在載入期間已改變，請重新選取資料夾：EXPORT/Log/203001010000/L0000000.log"
+    assert "<details>" not in r["html"]
