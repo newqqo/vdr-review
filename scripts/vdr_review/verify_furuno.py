@@ -237,7 +237,9 @@ def verify_corrected_window(page, t0: int) -> dict:
     # The two changes are now outside the window, even though no new state arrived.
     assert tab_count(page, "digitalCount") == ("0", "（0 次）")
     buttons = page.locator("#digitalNow button.etime").count()
-    rejected = jump("23:59:50")  # Corrected window spans two dates; a date is required.
+    # The corrected window spans two dates. A time alone goes to the one where it lies in the window; elsewhere nothing moves.
+    before, after, outside = jump("23:59:50"), jump("00:00:10"), jump("12:00:00")
+    assert "不在本次載入範圍內" in page.locator("#playstatus").inner_text(), page.locator("#playstatus").inner_text()
     correct(120)
     accepted = jump("00:00:32")  # The whole window now belongs to the next day.
     # Historical sentences remain visible with a date, but cannot jump to an unrelated recording edge.
@@ -248,7 +250,7 @@ def verify_corrected_window(page, t0: int) -> dict:
     page.locator("#layoutUndo").click()
     assert page.locator("#radarDetails").is_visible()
     return {"outside_buttons": buttons, "raw_outside_buttons": raw_buttons, "dated_raw": dated,
-            "cross_day_position_ms": rejected, "next_day_position_ms": accepted}
+            "cross_day_position_ms": [before, after, outside], "next_day_position_ms": accepted}
 
 
 def synthetic(browser, html: Path, out: Path) -> dict:
@@ -521,7 +523,7 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         assert visibility == {"single_decodes": [1, 0], "collapsed_decodes": [0, 0]}, (visibility, window)
         assert window["outside_buttons"] == 0, window
         assert window["raw_outside_buttons"] == 0 and window["dated_raw"], window
-        assert abs(window["cross_day_position_ms"] - 65000) < 2, window
+        assert all(abs(got - want) < 2 for got, want in zip(window["cross_day_position_ms"], (20000, 40000, 40000))), window
         assert abs(window["next_day_position_ms"] - 12000) < 2, window
         enable_virtual_project_file(page)
         project = save_project(page)
