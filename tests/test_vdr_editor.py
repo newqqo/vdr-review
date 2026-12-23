@@ -216,7 +216,7 @@ const ctx={au,sel,T0:1767225600,LT:28800,ENV:{},ENVR:4,VHF:{},KEY:'bound-key',NA
  recordingId:'a'.repeat(64),dur:60,extra:{get:()=>extra,set:x=>{extra=x}},defaultExtra:extra,
  investigationEventsCsv:()=>'"Time","Event"\r\n"00:01","Synthetic entry"',
  bundleEntries:async(ch,deliver)=>deliver([{name:'A1_原音.wav',data:new Uint8Array([1,2])},{name:'A1_來源清單.json',data:'{}'}],()=>{}),
- exportClip:async()=>{},exportWav:async()=>{}};
+ exportClip:async()=>{}};
 const editor=Editor.init(ctx);
 const cue={id:1,start:0,end:2,text:'existing',spk:'A',st:1,orig:'',origNo:null,ovl:false};
 function doc(){return {version:4,recording_id:'a'.repeat(64),t0_utc:'2026-01-01T00:00:00.000Z',tz_hours:8,

@@ -1,5 +1,5 @@
 // 逐字稿核聽編輯面板：播放時間＝本次時段開始後的秒數（與匯出的 WAV 同基準）。
-// ctx：{au, sel, channels:[...], T0（UTC秒）, LT（時區秒）, ENV:{ch:Uint8Array}, ENVR, VHF:{ch:[[s,e]]}, KEY, NAME, wav(ch)->{blob,rate}, extra:{get,set}, exportWav(ch)}
+// ctx：{au, sel, channels:[...], T0（UTC秒）, LT（時區秒）, ENV:{ch:Uint8Array}, ENVR, VHF:{ch:[[s,e]]}, KEY, NAME, wav(ch)->{blob,rate}, extra:{get,set}}
 (function (root) {
 'use strict';
 if(typeof module!=='undefined'&&module.exports){require('./i18n_editor.js');if(typeof globalThis.VDRI18n==='undefined')globalThis.VDRI18n=require('./i18n.js');}
@@ -1913,9 +1913,6 @@ $('edreset').onclick=()=>{
  const removed=new Set(linesOn(sel.value).map(c=>c.id));
  state[sel.value]=[];updateReadbacks(removed);active=null;render();save();
 };
-$('exWav').onclick=async()=>{finishCompose();flushTyping();const button=$('exWav');button.disabled=true;flash(()=>tr('audioBusy'));
- try{await ctx.exportWav(sel.value);flash(()=>tr('audioDone'));}
- catch(error){flash(()=>error.uiKey==='exportCancelled'?errorText(error):tr('audioFailed',{message:errorText(error)}));}finally{button.disabled=false;}};
 renderSpk();render();lastState=reviewSnapshot();lastContent=content();status();if(resumed)flash(resumed);
 window.addEventListener('beforeunload',e=>{finishCompose();flushTyping();if(!leaving&&files.dirty()){e.preventDefault();e.returnValue=tr('unloadUnsaved');}});
 window.addEventListener('pagehide',flushTyping);

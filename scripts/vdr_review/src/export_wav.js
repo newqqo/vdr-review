@@ -5,7 +5,7 @@
 const VDRExportWav = (() => {
 'use strict';
 /**
- * Wires the export buttons; returns what the transcript editor calls (bundle, clip, whole channel, large-file download).
+ * Wires the export buttons; returns what the transcript editor calls (bundle, clip, large-file download).
  * @param {VDRViewContext & { au: any, decodeChannel: (...args: any[]) => any, parseDT: (text: string) => number | null, radarClock: any, radarUnits: any[],
  *   range: any, osel: any, usedSource: () => string | null, versionInfo: () => any, exportHistory: () => any[], setExportHistory: (list: any[]) => void }} deps
  */
@@ -170,7 +170,7 @@ function create(deps) {
     const check = () => { if (cancelled) throw uiError('exportCancelled'); };
     cancel.hidden = false;
     cancel.onclick = () => { cancelled = true; wav?.close(); cancel.disabled = true; text('exportstatus', 'exportCancelling'); };
-    const buttons = [$('exportRange'), $('exportWhole'), $('exWav'), $('exBundle'), $('packNow'), $('exportVideo')];
+    const buttons = [$('exportRange'), $('exportWhole'), $('exBundle'), $('packNow'), $('exportVideo')];
     buttons.forEach(b => { b.disabled = true; });
     try {
       // A long export may outlive a change to the displayed clock or the AIS selection.
@@ -262,7 +262,6 @@ function create(deps) {
       throw e;
     }
   }
-  async function exportWav(ch) { return downloadAudio([ch], W0, W1); }
   // Nothing ticked is told where the other messages of an export are.
   const picked = (job) => {
     let channels;
@@ -275,7 +274,7 @@ function create(deps) {
   async function exportClip(ch, start, end, enhanced) {
     return downloadAudio([ch], W0 + Math.max(0, start) * 1000, W0 + Math.min(DUR, end) * 1000, enhanced);
   }
-  return { downloadArchive, bundleEntries, exportWav, exportClip };
+  return { downloadArchive, bundleEntries, exportClip };
 }
 return { create };
 })();

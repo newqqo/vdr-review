@@ -45,7 +45,7 @@ const linesAt = (lines, t) => lines.filter(l => l.from <= t && l.to + STAY > t).
  */
 function create(deps) {
   const { $, tr, esc, html, text, errorText, uiError, fmtDT, fmtClock, chLabel, screenLabel, CHS, T0, DUR, NAME, tz, ofs, editor, queryMs, au, store, radar, nav, ownReports, osel, targetRows, shipItems, range, downloadArchive } = deps;
-  const { lastAtOrBefore, lastT } = VDRViewUtil, buttons = ['exportVideo', 'exportRange', 'exportWhole', 'exWav', 'exBundle', 'packNow'].map($);
+  const { lastAtOrBefore, lastT } = VDRViewUtil, buttons = ['exportVideo', 'exportRange', 'exportWhole', 'exBundle', 'packNow'].map($);
 
   /** The sound of the channels, each in its ear as set under "Sound", without the enhancement. @param {string[]} names @param {number} from @param {number} to @param {() => void} check */
   async function sound(names, from, to, check) {

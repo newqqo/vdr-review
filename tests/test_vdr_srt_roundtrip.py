@@ -341,19 +341,6 @@ def test_uploaded_receipt_rejects_foreign_then_allows_valid_segment_and_save_reo
     assert result["reopened"] == "synthetic words" and not result["dirty"]
 
 
-def test_full_channel_export_awaits_failure_and_reenables_button_without_false_success():
-    result = ui(r"""
-(async()=>{
- let finish;ctx.exportWav=()=>new Promise((resolve,reject)=>{finish=reject;});
- const operation=$('exWav').onclick();const disabledWhileWriting=$('exWav').disabled;
- finish(Error('synthetic disk failure'));await operation;
- console.log(JSON.stringify({disabledWhileWriting,enabled:!$('exWav').disabled,status:$('edsave').textContent}));
-})();
-""")
-    assert result["disabledWhileWriting"] and result["enabled"]
-    assert "未完成" in result["status"] and "synthetic disk failure" in result["status"]
-
-
 def test_overlap_count_handles_unordered_overlapping_old_cues_without_counting_touching_edges():
     result = pure(r"""
 const old=[{start:10,end:20},{start:0,end:2},{start:15,end:30},{start:2,end:4}];
