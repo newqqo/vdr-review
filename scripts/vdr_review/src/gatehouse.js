@@ -2,7 +2,8 @@
 // 依欄名辨識，回傳 {tracks:{mmsi:[[tMs,lat,lon,sog,cog,hdg|null]]}, names:{mmsi:name}, rows, skipped}
 (function (root) {
   'use strict';
-  const I18N = typeof module !== 'undefined' && module.exports ? require('./i18n_core.js') : root.VDRI18n;
+  const node = typeof module !== 'undefined' && module.exports;
+  const I18N = node ? require('./i18n_core.js') : root.VDRI18n;
   const ui = (key, params) => I18N.t('core.' + key, params);
 function coreError(key, params = {}) {
   const error = new Error(ui(key, params));
@@ -22,29 +23,40 @@ function coreError(key, params = {}) {
   const TZ = { UTC: 0, GMT: 0, Z: 0, CST: 8, TST: 8, TWT: 8, HKT: 8, SGT: 8, JST: 9, KST: 9 };
   const MON = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
 
-  // Emit a row at a time. Slice whole spans, joining only at quote
-  // boundaries. Keep embedded CR/LF and the permissive EOF behaviour.
-  function* csvRows(text) {
-    let row = [], f = '', q = false, start = 0;
-    for (let i = 0; i < text.length; i++) {
-      const ch = text.charCodeAt(i);
-      if (ch === 34) {
-        f += text.slice(start, i);
-        if (q && text.charCodeAt(i + 1) === 34) { f += '"'; i++; }
-        else q = !q;
-        start = i + 1;
-      } else if (!q && (ch === 44 || ch === 10 || ch === 13)) {
-        row.push(f + text.slice(start, i)); f = '';
-        if (ch !== 44) {
-          if (ch === 13 && text.charCodeAt(i + 1) === 10) i++;
-          if (row.length > 1 || row[0] !== '') yield row;
-          row = [];
-        }
-        start = i + 1;
-      }
+  /** Where the quoted field that opens at `open` ends, or -1 when that quote is only text, as in a ship name: a closing quote stands
+   * before a comma, a line end or the end of the file, and a quote inside a quoted field is written twice. */
+  function quoteEnd(text, open, before, width) {
+    for (let i = text.indexOf('"', open + 1); i >= 0; i = text.indexOf('"', i + 1)) {
+      if (text.charCodeAt(i + 1) === 34) { i++; continue; }
+      let p = i + 1;
+      while (text.charCodeAt(p) === 32 || text.charCodeAt(p) === 9) p++;
+      const c = text.charCodeAt(p);
+      if (p < text.length && c !== 44 && c !== 10 && c !== 13) return -1;
+      const inside = text.slice(open + 1, i);
+      if (width < 5 || !/[\r\n]/.test(inside)) return i;
+      // One odd quote in each of two rows: the lines at both ends have all their columns without them.
+      const lines = inside.split(/\r\n?|\n/), commas = (line) => line.split(',').length - 1;
+      return commas(lines[0]) === width - 1 - before && commas(lines.at(-1)) === before ? -1 : i;
     }
-    f += text.slice(start);
-    if (f !== '' || row.length) { row.push(f); yield row; }
+    return -1;
+  }
+  // Emit a row at a time, each field cut out whole. A quote opens a field only at its start.
+  function* csvRows(text) {
+    const n = text.length;
+    let row = [], width = 0;
+    for (let i = 0; i <= n;) {
+      let at = i, field = '', c = 0;
+      while (text.charCodeAt(at) === 32 || text.charCodeAt(at) === 9) at++;
+      const end = text.charCodeAt(at) === 34 ? quoteEnd(text, at, row.length, width) : -1;
+      if (end >= 0) { field = text.slice(i, at) + text.slice(at + 1, end).replaceAll('""', '"'); i = at = end + 1; }
+      for (; at < n; at++) { c = text.charCodeAt(at); if (c === 44 || c === 10 || c === 13) break; }
+      row.push(field + text.slice(i, at));
+      i = at + 1;
+      if (at < n && c === 44) continue;
+      if (at < n && c === 13 && text.charCodeAt(i) === 10) i++;
+      if (row.length > 1 || row[0] !== '') { width ||= row.length; yield row; }
+      row = [];
+    }
   }
   function splitCsv(text) { return Array.from(csvRows(text)); }
 
@@ -69,12 +81,12 @@ function coreError(key, params = {}) {
       if (tz == null || MON[m[2].toLowerCase()] == null) return null;
       return calendarTime(+m[3], MON[m[2].toLowerCase()], +m[1], +m[4], +m[5], +m[6], m[7], tz * 60);
     }
-    m = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})[T ](\d{1,2}):(\d{2}):(\d{2})(?:\.(\d+))?(Z|[+-]\d{2}:?\d{2})?$/.exec(s);
+    m = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})[T ](\d{1,2}):(\d{2}):(\d{2})(?:\.(\d+))?(Z|[+-]\d{2}(?::?\d{2})?)?$/.exec(s);
     if (m) {
       let tz = defaultTzHours * 60;
       if (m[8] === 'Z') tz = 0;
       else if (m[8]) {
-        const g = /([+-])(\d{2}):?(\d{2})/.exec(m[8]);
+        const g = /([+-])(\d{2}):?(\d{2})?/.exec(m[8] + '00');   // hours alone, as in +08, are whole hours
         if (+g[3] > 59 || +g[2] > 14 || (+g[2] === 14 && +g[3] !== 0)) return null;
         tz = (g[1] === '-' ? -1 : 1) * (+g[2] * 60 + +g[3]);
       }
@@ -126,9 +138,16 @@ function coreError(key, params = {}) {
     return { tracks, names, rows: n, skipped };
   }
 
+  /** Text of a file or a name in a ZIP: UTF-8 where the bytes are valid UTF-8 or say so, otherwise Big5, as older Windows programs in Taiwan write. */
+  function decodeText(bytes, utf8 = bytes[0] === 0xEF && bytes[1] === 0xBB && bytes[2] === 0xBF) {
+    try { return new TextDecoder('utf-8', { fatal: !utf8 }).decode(bytes); } catch (_) { return new TextDecoder('big5').decode(bytes); }
+  }
+  const crc32 = (bytes) => (node ? require('./project.js') : root.VDRProject).crc32(bytes);
+
   // 最小 ZIP 讀取（stored／deflate），取出名稱符合 keep 的檔案。
   // The view starts at the array's own offset, so a slice of a larger buffer reads correctly.
-  async function unzipEntries(buf, keep = () => true) {
+  // A damaged file stops the reading, or is listed in `failed` when that is given. The files macOS adds to a ZIP are left out.
+  async function unzipEntries(buf, keep = () => true, failed = null) {
     const u8 = buf instanceof Uint8Array ? buf : new Uint8Array(buf), dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
     let eocd = -1;
     for (let i = u8.length - 22; i >= Math.max(0, u8.length - 65557); i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
@@ -138,26 +157,30 @@ function coreError(key, params = {}) {
     const out = [];
     for (let k = 0; k < count; k++) {
       if (p + 46 > u8.length || dv.getUint32(p, true) !== 0x02014b50) throw coreError('gatehouse.directory');
-      const method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true);
+      const method = dv.getUint16(p + 10, true), crc = dv.getUint32(p + 16, true), csize = dv.getUint32(p + 20, true);
       const nlen = dv.getUint16(p + 28, true), xlen = dv.getUint16(p + 30, true), clen = dv.getUint16(p + 32, true);
       const lho = dv.getUint32(p + 42, true);
-      const name = new TextDecoder().decode(u8.subarray(p + 46, p + 46 + nlen));
+      const name = decodeText(u8.subarray(p + 46, p + 46 + nlen), !!(dv.getUint16(p + 8, true) & 0x800));
       p += 46 + nlen + xlen + clen;
-      if (name.endsWith('/') || !keep(name)) continue;
-      if (lho + 30 > u8.length || dv.getUint32(lho, true) !== 0x04034b50) throw coreError('gatehouse.directory');
-      const start = lho + 30 + dv.getUint16(lho + 26, true) + dv.getUint16(lho + 28, true);
-      if (start + csize > u8.length) throw coreError('gatehouse.directory');
-      const data = u8.subarray(start, start + csize);
-      let bytes;
-      if (method === 0) bytes = data;
-      else if (method === 8) bytes = new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
-      else throw coreError('gatehouse.compression', { method });
-      out.push({ name, bytes });
+      if (name.endsWith('/') || /(^|\/)(__MACOSX\/|\._)/.test(name) || !keep(name)) continue;
+      try {
+        if (lho + 30 > u8.length || dv.getUint32(lho, true) !== 0x04034b50) throw coreError('gatehouse.directory');
+        const start = lho + 30 + dv.getUint16(lho + 26, true) + dv.getUint16(lho + 28, true);
+        if (start + csize > u8.length) throw coreError('gatehouse.directory');
+        if (method !== 0 && method !== 8) throw coreError('gatehouse.compression', { method });
+        const data = u8.subarray(start, start + csize);
+        const bytes = method === 0 ? data : await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()
+          .then((b) => new Uint8Array(b), () => null);
+        if (!bytes || crc32(bytes) !== crc) throw coreError('gatehouse.damaged', { name });
+        out.push({ name, bytes, crc });
+      } catch (err) { if (!failed) throw err; failed.push({ name, err }); }
     }
     return out;
   }
-  async function unzipCsvs(buf) {
-    return (await unzipEntries(buf, (name) => /\.csv$/i.test(name))).map((e) => ({ name: e.name, text: new TextDecoder().decode(e.bytes) }));
+  async function unzipCsvs(buf, failed = null) {
+    const before = failed?.length, files = await unzipEntries(buf, (name) => /\.csv$/i.test(name), failed);
+    if (!files.length && failed?.length === before) throw coreError('gatehouse.noCsv');
+    return files.map((e) => ({ name: e.name, text: decodeText(e.bytes) }));
   }
 
   function merge(results) {
@@ -169,17 +192,17 @@ function coreError(key, params = {}) {
       // Append one at a time: spreading a long export into push() exceeds the engine's argument limit.
       for (const [m, arr] of Object.entries(r.tracks)) { const track = (tracks[m] ||= []); for (const p of arr) track.push(p); }
     }
-    let outliers = 0;
+    // Every report stays: two ships can send one MMSI and a fast craft can do more than 60 knots, so what a track holds is judged where it is used.
+    let first = Infinity, last = -Infinity;
     for (const k of Object.keys(tracks)) {
       tracks[k].sort((a, b) => a[0] - b[0]);
-      const arr = tracks[k].filter((x, i, a) => !i || x[0] !== a[i - 1][0] || x[1] !== a[i - 1][1] || x[2] !== a[i - 1][2]);
-      tracks[k] = dropOutliers(arr);
-      outliers += arr.length - tracks[k].length;
+      const track = tracks[k] = tracks[k].filter((x, i, a) => !i || x[0] !== a[i - 1][0] || x[1] !== a[i - 1][1] || x[2] !== a[i - 1][2]);
+      first = Math.min(first, track[0][0]); last = Math.max(last, track.at(-1)[0]);
     }
-    return { tracks, names, rows, skipped, outliers };
+    return { tracks, names, rows, skipped, first, last };
   }
 
-  // 剔除明顯錯誤船位：保留能串成合理航跡（相鄰保留點隱含速度不超過60節）的最多船位。
+  // 剔除明顯錯誤船位：保留能串成合理航跡（相鄰保留點隱含速度不超過60節，自報更快的船依其航速）的最多船位。
   // 不以離整體中心多遠判斷：長航程的頭尾本來就離中心很遠。也不只和前一個保留點比，
   // 否則一個保留下來的錯誤點會連帶刪掉其後的正確航跡。
   function dropOutliers(arr) {
@@ -189,7 +212,8 @@ function coreError(key, params = {}) {
       const dlon = ((a[2] - b[2] + 540) % 360) - 180; // across the 180° meridian too
       return Math.hypot((a[1] - b[1]) * 111132, dlon * 111320 * Math.cos((a[1] + b[1]) / 2 * rad));
     };
-    const fits = (p, r) => dist(r, p) / Math.max(1, (r[0] - p[0]) / 1000) <= 31;
+    // 60 knots, or a fifth more than both reports say themselves: some craft are faster.
+    const fits = (p, r) => dist(r, p) / Math.max(1, (r[0] - p[0]) / 1000) <= Math.max(31, 0.62 * Math.min(p[3] || 0, r[3] || 0));
     // count[j]：以 j 結尾的最長合理航跡點數。逐一檢查前 CHECKED 個點；更早的點只需記住
     // 點數最多的一個（best），接上前同樣要符合速度，例如航跡中斷很久後重新出現。
     const CHECKED = 200, count = [], from = [];
@@ -214,7 +238,7 @@ function coreError(key, params = {}) {
     return out.reverse();
   }
 
-  const api = { parseCsvText, csvSteps, parseTime, unzipEntries, unzipCsvs, merge, splitCsv, dropOutliers };
-  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  const api = { parseCsvText, csvSteps, parseTime, unzipEntries, unzipCsvs, decodeText, merge, splitCsv, dropOutliers };
+  if (node) module.exports = api;
   else root.AISCSV = api;
 })(typeof self !== 'undefined' ? self : this);

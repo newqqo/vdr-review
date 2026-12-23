@@ -65,7 +65,7 @@ def test_helpers_and_vessel_rules_are_page_globals_in_the_browser():
     util, vessels = run_node(code)
     assert util == ["PAGE_ROWS", "UNDER_WAY", "byKey", "download", "helm", "keepFocus", "lastAtOrBefore", "lastT", "pageControls", "pageStart", "paired", "patch", "signed", "sizeText", "sourceNames", "steadyHeight", "telegraphKey", "toClipboard"]
     assert vessels == ["AIS_MODES", "MILE", "STATION_FADE_MS", "STATION_HIDE_MS", "TARGET_FADE_MS", "TARGET_HIDE_MS", "aisTrack", "closest",
-                       "create", "hullSize", "middleHeading", "nearestPass", "placeAt", "plausible", "pointing", "targetAt", "windowTrack"]
+                       "create", "hullSize", "middleHeading", "nearestPass", "onWays", "placeAt", "plausible", "pointing", "targetAt", "ways", "windowTrack"]
 
 
 def test_every_view_module_is_built_before_app_and_checked_for_types():

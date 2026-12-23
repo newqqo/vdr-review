@@ -88,6 +88,22 @@ const cases = {
     const both = [...near, ...far].sort((a, b) => a[0] - b[0]), run = far.map(r => r[0] > 200000 && r[0] < 290000 ? spot(r[0] / 1000, 0, 150, 2, 180, 180) : r), u = chance(3), some = far.map((r, i) => i % 9 === 4 ? spot(r[0] / 1000, u(-900, 900), u(-900, 900), 2, 180, 180) : r);
     return { near: page(own, near), both: page(own, both), run: page(own, run).offered, some: page(own, some).offered };
   },
+  /** A file from ashore keeps every report: of two ships with one number, of a craft at 62 knots, and a wrong position beside the own ship. */
+  ashore() {
+    const G = require(SRC + '/gatehouse.js'), own = each(1, 600, s => spot(s, s * 5 - 1500, 0)), seen = track => { const pass = W.nearestPass(W.closest(own, () => 10, 0, 600000), track); return pass && [Math.round(pass.t / 1000), Math.round(pass.range * 1852)]; };
+    const file = track => G.merge([G.parseCsvText('timestamp_utc,mmsi,latitude,longitude,sog,cog,heading\n' + track.map(([t, ...r]) => [new Date(t).toISOString(), 200000109, ...r].join(',')).join('\n'))]).tracks[200000109];
+    const both = [...each(30, 600, s => spot(s, 0, 150, 0, null, 0), 7), ...each(6, 600, s => spot(s, 9000 - s, 0, 2, 180, 180))].sort((a, b) => a[0] - b[0]);
+    const fast = each(10, 600, s => spot(s, s * 32 - 9600, 900, 62, 0, 0)), wrong = each(10, 600, s => spot(s, s === 200 ? -480 : 3000, 0, 2, 90, 90));
+    // The table at one moment, of the same reports received by the VDR and in a file.
+    const root = { VDRVesselsView: W, VDRViewUtil: require(SRC + '/view_util.js'), VDR: { navSampleAt: () => null }, DSP: D };
+    Function('self', 'document', 'localStorage', require('node:fs').readFileSync(SRC + '/view_targets.js', 'utf8'))(root, { createElement: () => ({}) }, { getItem: () => null });
+    const now = (source, sec) => {
+      const aisSources = { vdr: {}, gatehouse: {} }, el = { value: 'vdr-first', hidden: false, open: false }; aisSources[source][200000109] = file(wrong);
+      const table = root.VDRTargets.create({ $: () => el, tr: String, queryMs: t => t * 1000, ais: { statics: {} }, nav: {}, ownReports: own.map(([t, lat, lon]) => ({ t, lat, lon })), names: {}, aisSources, osel: el });
+      table.tick(sec); return table.rows(sec).map(r => Math.round(r.range * 1852));
+    };
+    return { both: [file(both).length - both.length, seen(file(both))], fast: [file(fast).length - fast.length, seen(file(fast))], wrong: [file(wrong).length - wrong.length, seen(file(wrong))], now: [now('vdr', 203), now('gatehouse', 203), now('gatehouse', 213)] };
+  },
   /** The own heading is missing while the ships pass, and the bow could have swung towards the other then; and it is missing long before. */
   blind() {
     const own = each(1, 600, s => spot(s, s * 2 - 600, 0)), other = each(10, 600, s => spot(s, 0, 300, 0, null, 0)), run = heading => page(own, other, { heading }).table;

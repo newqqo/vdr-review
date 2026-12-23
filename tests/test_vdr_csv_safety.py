@@ -78,12 +78,12 @@ console.log(JSON.stringify({n,identical:JSON.stringify(sync)===JSON.stringify(x.
  rows:sync.rows,name:sync.names.S,first:G.splitCsv(row)[0][4],last:G.splitCsv('z,ab"c,d"e,"f')}));
 ''')
     assert result == {"n": 2, "identical": True, "rows": 2, "name": "x\r\ny",
-                      "first": 'one,\r\ntwo "quoted"', "last": [["z", "abc,de", "f"]]}
+                      "first": 'one,\r\ntwo "quoted"', "last": [["z", 'ab"c', 'd"e', '"f']]}
 
 
 def test_speed_filter_keeps_latest_equal_length_chain_and_can_rejoin_an_older_one():
     result = run_js(r"""
-const filter=points=>G.merge([{tracks:{S:points},names:{},rows:points.length,skipped:0}]).tracks.S.map(x=>x[0]);
+const filter=points=>G.dropOutliers(points).map(x=>x[0]);
 const tie=[[0,0,0],[1000,.001,0],[3000,.0005,0]];
 const gap=[[0,1,0],[1000,1,0],...Array.from({length:200},(_,i)=>[2000+i*1000,2+i/100,0]),[202000,1,0]];
 console.log(JSON.stringify([filter(tie),filter(gap)]));

@@ -125,7 +125,9 @@
       const value = (/** @type {string} */ k) => root.VDR.navSampleAt(nav, k, ms)?.value ?? null;
       const own = near && ahead({ lat: near.lat, lon: near.lon, sog: value('sog'), cog: value('cog') }, ms - near.t), out = [];
       for (const mmsi of all) {
-        const track = V.aisTrack(aisSources, mmsi, $('aisSource').value), at = track && V.targetAt(track, ms);
+        const track = V.aisTrack(aisSources, mmsi, $('aisSource').value);
+        // A wrong position in a file from ashore would pass for a close approach.
+        const at = track && V.targetAt(track === aisSources.vdr[mmsi] ? track : V.onWays(track), ms);
         if (!at) continue;
         const [, lat, lon, sog, cog] = at.row, more = ais.details?.[mmsi] || {}, type = shipType(more.type);
         const place = own ? approach(own, ahead({ lat, lon, sog, cog }, at.age)) : { range: null, bearing: null, cpa: null, tcpa: null };

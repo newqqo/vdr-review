@@ -85,6 +85,45 @@ const cases = {
     const plain = '2031-05-06 08:00:00';
     return { utc: at('timestamp_utc', plain), cst: at('Timestamp_CST', plain), chosen: at('timestamp', plain), said: at('timestamp_cst', '2031-05-06T08:00:00Z') };
   },
+  // A quote inside a ship name, one that is never closed, and two of them hundreds of rows apart: every row stays a row.
+  quotes() {
+    const G = require(SRC + '/gatehouse.js'), row = (i, name) => [new Date(Date.UTC(2030, 0, 1) + i * 1000).toISOString(), 200000101 + i % 3, name, 1 + i / 1e4, 2, 5].join(',');
+    const read = odd => { const r = G.parseCsvText(['timestamp,mmsi,name,latitude,longitude,sog', ...Array.from({ length: 600 }, (_, i) => row(i, odd[i] ?? 'SYNTHETIC'))].join('\r\n')); return [r.rows, r.skipped, r.names[200000101]]; };
+    return { inside: read({ 300: 'SYN "A' }), open: read({ 300: '"SYN' }), end: read({ 597: 'SYN "A"' }), two: read({ 3: '"SYN', 402: 'SYN"' }), proper: read({ 597: '"SYN ""A"", B"' }), lines: G.splitCsv('a,b,c\n1,"x,\r\ny",3\n4, "5, 6" ,7'),
+      hours: ['2030-01-01 08:00:00+00', '2030-01-01T08:00:00+08', '2030-01-01 08:00:00.5-0330'].map(s => (G.parseTime(s, 9) - Date.UTC(2030, 0, 1)) / 3600000) };
+  },
+  // The own ship's track in a file from ashore, by day: points for the days shown and up to a number, lines for all, and none to a wrong position.
+  history() {
+    const read = name => require('node:fs').readFileSync(SRC + '/' + name, 'utf8'), view = read('view_map.js'), D = require(SRC + '/dsp.js');
+    const part = (from, to) => { const a = view.indexOf(from), b = view.indexOf(to, a); if (a < 0 || b < 0) throw Error('not found: ' + from); return view.slice(a, b); };
+    const shown = new Set(), heard = [], flat = g => g.items.flatMap(x => x.items ? flat(x) : [x]);
+    const L = { layerGroup: () => ({ items: [], addTo(to) { if (to === map) shown.add(this); else to.items.push(this); return this; }, clearLayers() { this.items.length = 0; } }),
+      polyline: line => ({ line, addTo(g) { g.items.push(this); return this; }, bindTooltip() { return this; }, setLatLngs() {} }), circleMarker: point => ({ point, bindTooltip() { return this; }, addTo(g) { g.items.push(this); } }) };
+    const map = { hasLayer: g => shown.has(g), removeLayer: g => shown.delete(g), on: (types, f) => heard.push(f) }, day = 86400000, T0 = Date.UTC(2030, 0, 1);
+    const run = (days, step) => {
+      const track = Array.from({ length: Math.floor(days * day / step) }, (_, i) => [T0 + i * step, 1 + Math.sin(i * step / 1e7) / 10, 2, 5, 0, 0]);
+      track[7] = [track[7][0], 40, 50, 5, 0, 0]; shown.clear(); heard.length = 0;
+      const S = { csv: { tracks: { own: track } } }, box = Function('L', 'map', 'S', 'ownM', 'DSP', 'VDRVesselsView', 'tz', 'fmtDT', 'W0', 'here', 'esc', 'tr', 'overlayLabels', 'layerControl', part('  const history = [];\n  function ownHistory()', '  // The grid follows') + 'return history;')(
+        L, map, S, 'own', D, W, () => 0, ms => new Date(ms).toISOString().slice(0, 19).replace('T', ' '), T0, r => [r[1], r[2]], String, String, [], { addOverlay() {}, removeLayer() {} });
+      const count = () => { const all = box.flatMap(e => flat(e.layer)); return { points: all.filter(x => x.point).length, wrong: all.filter(x => x.point?.[0] === 40).length, joined: all.filter(x => x.line).reduce((n, x) => n + x.line.flat().length, 0), across: all.some(x => x.line?.flat().some(p => p[0] === 40)) }; };
+      const first = count(); for (const e of box.slice(1)) { shown.delete(e.layer); for (const f of heard) f({ layer: e.layer }); }
+      return { positions: track.length, days: box.length, all: first, one: count() };
+    };
+    return { short: run(2, 60000), long: run(30, 10000) };
+  },
+  // The selected ship's track in a file from ashore: two ships with one number are two lines, a wrong position none. What the VDR received is joined as it came.
+  otherLines() {
+    const view = require('node:fs').readFileSync(SRC + '/view_map.js', 'utf8'), D = require(SRC + '/dsp.js'), a = view.indexOf('  function drawOtherStatic() {'), code = view.slice(a, view.indexOf('\n  }\n', a) + 5);
+    const near = Array.from({ length: 20 }, (_, i) => [i * 30000 + 7000, 1, 2, 0, null, 0]), far = Array.from({ length: 100 }, (_, i) => [i * 6000, 1.2 - i / 20000, 2, 1.8, 180, 180]), wrong = far.map((r, i) => i === 50 ? [r[0], 5, 5, 2, 180, 180] : r);
+    const run = (source, track) => {
+      const lines = [], el = { value: 'x', checked: false }, poly = { setLatLngs() {}, unbindTooltip() {}, bindTooltip() {} }, sources = { vdr: {}, gatehouse: {} }; sources[source].x = track;
+      Function('othPoly', 'othTracks', 'osel', '$', 'esc', 'names', 'tr', 'aisSources', 'otherTrack', 'L', 'DSP', 'VDRVesselsView', 'here', code + 'drawOtherStatic();')(poly, { clearLayers() {} }, el, () => el, String, {}, String, sources, () => track,
+        { polyline: line => ({ bindTooltip() { return this; }, addTo() { lines.push(line.flat().length); } }) }, D, W, r => [r[1], r[2]]);
+      return lines;
+    };
+    const both = [...near, ...far].sort((p, q) => p[0] - q[0]);
+    return { both: run('gatehouse', both).sort((p, q) => p - q), wrong: run('gatehouse', wrong), vdr: run('vdr', both) };
+  },
   // How long the last report stays on the map: a vessel, then a station.
   age() {
     const track = [[0, 1, 2]], of = (minutes, ...limits) => { const r = W.targetAt(track, minutes * 60000, ...limits); return r ? r.faded : null; };

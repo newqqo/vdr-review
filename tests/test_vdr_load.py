@@ -109,3 +109,40 @@ def test_the_reason_of_the_tool_stands_beside_the_failure():
     r = case("changed")
     assert r["message"] == "載入失敗。來源在載入期間已改變，請重新選取資料夾：EXPORT/Log/203001010000/L0000000.log"
     assert "<details>" not in r["html"]
+
+
+def test_ais_files_stand_alone_and_those_that_cannot_be_read_are_named():
+    r = case("aisFiles")
+    plan = "plan.csv：找不到欄位：base station time stamp（標題列：nothing, here）"
+    alone, several, none, taiwan = r["seen"]
+    assert alone["said"] == ["讀不出船位資料，請確認是 GateHouse 下載的 CSV 或 ZIP。", plan] and alone["ships"] == {}
+    loaded = "✓ 2 個檔案、3 筆船位（2 艘船），2030-01-01 08:00 ～ 09:30"
+    assert several["said"] == [loaded, "empty.csv：CSV 是空的", plan, "later.csv：沒有可用船位（1 筆資料不完整）", "cut.csv 的內容損壞",
+                               "all.zip／voyage.csv：找不到欄位：base station time stamp（標題列：mmsi, port）"]
+    assert several["ships"] == {"200000101": 2, "200000102": 1} and several["sources"] == ["one.csv", "all.zip"]
+    # Nothing readable among the files chosen next: the tracks stay.
+    assert none["said"] == [loaded, plan, "no.zip：ZIP 裡沒有 CSV 檔"] and none["ships"] == several["ships"] and none["sources"] == several["sources"]
+    # Headings and names in Big5; the last day is named when it is another one.
+    assert taiwan["said"] == ["✓ 1 個檔案、2 筆船位（1 艘船），2030-01-02 07:20 ～ 08:10"] and r["name"] == "合成船"
+    assert r["english"] == "✓ 2 files, 3 positions (2 vessels), 2030-01-01 08:00 – 09:30"
+    # The browser offers a corrected file of the same name again only when the field was emptied.
+    assert all(s["value"] == "" for s in r["seen"])
+
+
+def test_chart_layers_stand_alone_and_other_datums_are_refused():
+    r = case("chartFiles")
+    assert r["some"] == {"said": ["已讀取 助導航設施：2 筆", "channel_P_1.shp 的內容損壞", "wrecks_P_1 的 .shp 檔損壞或不完整"], "layers": [["light_P_1", 2, None]]}
+    assert r["kept"] == {"said": ["已讀取 助導航設施：2 筆", "wrecks_P_1 的 .shp 檔損壞或不完整"], "layers": [["light_P_1", 2, None]]}
+    # Names in Big5 in the ZIP and far down in the table; a last character cut by the width of the field.
+    assert r["big"] == ["沉船_P_1", "燈塔_P_1", "航道_P_1"] and r["late"] == "合成燈塔" and r["short"] == ["合成", "沉船"]
+    assert r["empty"] == [["rocks_P_1", 0]]
+    # TWD67, Tokyo, Beijing 1954 and Xian 1980 lie hundreds of meters away; TWD97 and the like do not.
+    assert r["other"] == [0] * 5 and r["same"] == [1] * 7
+
+
+def test_a_corrected_chart_file_takes_the_place_of_the_earlier_one():
+    lights, wrecks = "chart.layerchart.lights", "chart.layerchart.wrecks"
+    r = case("chartAgain")
+    assert r["first"] == r["again"] == [[lights, 1], [wrecks, 1]]
+    assert r["corrected"] == [[lights, 3], [wrecks, 1]] and r["beside"] == [[lights, 4], [wrecks, 1]]
+    assert sorted(r["held"]) == [1, 1, 3]

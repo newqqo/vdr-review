@@ -56,19 +56,24 @@
       }
       points += n;
       if (points > MAX_POINTS) throw coreError('charts.tooLarge', { name });
-      shapes.push(g);
+      shapes.push(g?.length ? g : null);   // a shape without points has nothing to draw
       p = end;
     }
     return { geometry: geometry || 'point', shapes, points };
   }
 
-  function decoderFor(cpg, sample) {
+  /** `table` holds the bytes of all rows and `texts()` those of each text in them. */
+  function decoderFor(cpg, table, texts) {
     const label = String(cpg || '').trim().toLowerCase().replace(/^cp/, '');
     const name = { 'utf-8': 'utf-8', utf8: 'utf-8', 65001: 'utf-8', 950: 'big5', big5: 'big5', 936: 'gbk', gbk: 'gbk', gb2312: 'gbk', 932: 'shift_jis' }[label];
     if (name) return new TextDecoder(name);
     if (label) { try { return new TextDecoder(label); } catch (_) { /* unknown label: guess below */ } }
     // No code page: use UTF-8 when the text is valid UTF-8, otherwise Big5 (common in older Taiwanese exports).
-    try { new TextDecoder('utf-8', { fatal: true }).decode(sample); return new TextDecoder('utf-8'); } catch (_) { return new TextDecoder('big5'); }
+    // The width of a field can cut its last character in two; `stream` accepts such an end.
+    const utf8 = (bytes, stream = false) => { try { new TextDecoder('utf-8', { fatal: true }).decode(bytes, { stream }); return true; } catch (_) { return false; } };
+    if (utf8(table)) return new TextDecoder('utf-8');
+    for (const bytes of texts()) if (bytes.some((b) => b > 127) && !utf8(bytes, true)) return new TextDecoder('big5');
+    return new TextDecoder('utf-8');
   }
 
   // dBASE table: one row per shape, in the same order. Deleted rows stay as null so the order still matches.
@@ -81,14 +86,17 @@
       fields.push({ name: new TextDecoder('ascii').decode(u8.subarray(p, p + 11)).replace(/\0.*$/, ''), type: String.fromCharCode(u8[p + 11]), length: u8[p + 16] });
     }
     if (header + count * size > u8.length + 1 || fields.reduce((a, f) => a + f.length, 1) > size) throw coreError('charts.dbf', { name });
-    const decode = decoderFor(cpg, u8.subarray(header, Math.min(u8.length, header + size * 50))), rows = [];
+    const texts = function* () {
+      for (let r = 0; r < count; r++) { let q = header + r * size + 1; for (const f of fields) { if (f.type === 'C') yield u8.subarray(q, q + f.length); q += f.length; } }
+    };
+    const decode = decoderFor(cpg, u8.subarray(header, header + size * count), texts), rows = [];
     for (let r = 0; r < count; r++) {
       const at = header + r * size;
       if (u8[at] === 0x2A) { rows.push(null); continue; }
       const row = Object.create(null);
       let q = at + 1;
       for (const f of fields) {
-        const text = decode.decode(u8.subarray(q, q + f.length)).replace(/\0/g, '').trim(); q += f.length;
+        const text = decode.decode(u8.subarray(q, q + f.length)).replace(/\uFFFD$/, '').replace(/\0/g, '').trim(); q += f.length;
         if (!text) continue;
         if (f.type === 'N' || f.type === 'F') { const v = Number(text); row[f.name] = Number.isFinite(v) ? v : text; }
         else row[f.name] = text;
@@ -112,26 +120,41 @@
     return KINDS[base] || 'other';
   }
 
-  async function parseChartZip(buf, fileName = '') {
-    const entries = await ZIP.unzipEntries(buf, (n) => /\.(shp|dbf|cpg|prj|kml|kmz)$/i.test(n));
-    const byStem = new Map();
+  /** Whether a .prj names longitude and latitude on another datum, such as TWD67 or Tokyo: hundreds of meters away.
+   * Its ellipsoid tells: WGS84 and the datums that agree with it (TWD97, CGCS2000, ETRS89, NAD83) all have 6378137 m. */
+  function otherDatum(prj) {
+    const m = /(?:SPHEROID|ELLIPSOID)\s*\[\s*"[^"]*"\s*,\s*([\d.]+(?:e[+-]?\d+)?)/i.exec(prj);
+    return !!m && Math.abs(Number(m[1]) - 6378137) > 2;
+  }
+
+  /** The layers of a ZIP. A layer that cannot be read stops the reading, or is listed in `failed` when that is given. */
+  async function parseChartZip(buf, fileName = '', failed = /** @type {{ name: string, err: any }[] | null} */ (null)) {
+    const before = failed?.length;
+    const entries = await ZIP.unzipEntries(buf, (n) => /\.(shp|dbf|cpg|prj|kml|kmz)$/i.test(n), failed);
+    const byStem = new Map(), damaged = new Set(failed?.slice(before).map((x) => x.name.replace(/\.[a-z]+$/i, '').toLowerCase()));
     for (const e of entries) {
       const m = /^(.*)\.([a-z]+)$/i.exec(e.name), key = m[1].toLowerCase();
-      if (!byStem.has(key)) byStem.set(key, { stem: m[1] });
+      if (damaged.has(key)) continue;   // named already
+      if (!byStem.has(key)) byStem.set(key, { stem: m[1], content: [] });
       byStem.get(key)[m[2].toLowerCase()] = e.bytes;
+      byStem.get(key).content.push(m[2].toLowerCase() + e.bytes.length + '-' + e.crc);
     }
     const groups = [...byStem.values()].filter((g) => g.shp);
+    if (!groups.length && failed && failed.length > before) return [];
     if (!groups.length) throw coreError([...byStem.values()].some((g) => g.kml || g.kmz) ? 'charts.useShp' : 'charts.noShapefile', { name: fileName });
     const layers = [];
     for (const g of groups.sort((a, b) => a.stem.localeCompare(b.stem))) {
       const name = g.stem.split('/').pop();
-      if (g.prj && /PROJCS\[/i.test(new TextDecoder().decode(g.prj))) throw coreError('charts.projection', { name });
-      const shp = readShp(g.shp, name);
-      const rows = g.dbf ? readDbf(g.dbf, g.cpg && new TextDecoder().decode(g.cpg), name) : [];
-      const features = [];
-      shp.shapes.forEach((shape, i) => { if (shape && rows[i] !== null) features.push({ g: shape, p: rows[i] || {} }); });
-      layers.push({ id: fileName + '/' + g.stem, name, kind: kindOf(g.stem), geometry: shp.geometry,
-                    features, points: shp.points, date: dataDate(name) });
+      try {
+        const prj = g.prj ? new TextDecoder().decode(g.prj) : '';
+        if (/PROJCS\[/i.test(prj) || otherDatum(prj)) throw coreError('charts.projection', { name });
+        const shp = readShp(g.shp, name);
+        const rows = g.dbf ? readDbf(g.dbf, g.cpg && new TextDecoder().decode(g.cpg), name) : [];
+        const features = [];
+        shp.shapes.forEach((shape, i) => { if (shape && rows[i] !== null) features.push({ g: shape, p: rows[i] || {} }); });
+        layers.push({ id: fileName + '/' + g.stem, content: g.content.sort().join(), name, kind: kindOf(g.stem), geometry: shp.geometry,
+                      features, points: shp.points, date: dataDate(name) });
+      } catch (err) { if (!failed) throw err; failed.push({ name, err }); }
     }
     return layers;
   }

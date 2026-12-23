@@ -144,7 +144,7 @@ console.log(JSON.stringify({{payload:a.payload.length,rate:V.inferRate(a.payload
 
 
 @needs_node
-def test_gatehouse_csv_dedupes_converts_time_and_drops_outliers():
+def test_gatehouse_csv_dedupes_converts_time_and_keeps_every_position():
     result = run_node(f"""
 const G=require('{SRC}/gatehouse.js');
 const head='Base station time stamp,MMSI,Ship name,Latitude,Longitude,Course over ground,Speed over ground,AIS message ID,IMO,Callsign,Heading,Position accuracy';
@@ -156,9 +156,10 @@ const rows=[head,
  '01 Jan 2026 16:07:32 CST,999000001,,23.53660,120.25080,73.0,5.5,1,,,70,0',
  'bad,999000001,,,,,,,,,,'].join('\\r\\n');
 const r=G.merge([G.parseCsvText(rows)]);const t=r.tracks['999000001'];
-console.log(JSON.stringify({{n:t.length,first:t[0][0],hdg:t[1][5],skipped:r.skipped,outliers:r.outliers,
+console.log(JSON.stringify({{n:t.length,first:t[0][0],hdg:t[1][5],skipped:r.skipped,kept:G.dropOutliers(t).length,span:[r.first,r.last-r.first],
  iso:G.parseTime('2026-01-01T16:07:02+08:00',8)}}));""")
-    assert result == {"n": 3, "first": 1767254822000, "hdg": None, "skipped": 1, "outliers": 1, "iso": 1767254822000}
+    # What cannot be one ship's way is judged where the track is used.
+    assert result == {"n": 4, "first": 1767254822000, "hdg": None, "skipped": 1, "kept": 3, "span": [1767254822000, 30000], "iso": 1767254822000}
 
 
 @needs_node
@@ -167,8 +168,7 @@ def test_outlier_filter_keeps_the_track_after_a_bad_first_fix_or_a_bad_pair():
 const G=require('{SRC}/gatehouse.js');
 const t0=Date.UTC(2026,0,1,8,0,0),good=i=>[t0+i*10000,22.5+i*0.0001,120.25,5,0,null];
 const track=bad=>{{const a=Array.from({{length:12}},(_,i)=>good(i));for(const i of bad)a[i]=[a[i][0],22.68,120.25,5,0,null];return a;}};
-const run=bad=>{{const r=G.merge([{{tracks:{{'999000001':track(bad)}},names:{{}},rows:12,skipped:0}}]);
- return {{kept:r.tracks['999000001'].map(p=>Math.round((p[0]-t0)/10000)),outliers:r.outliers}};}};
+const run=bad=>{{const kept=G.dropOutliers(track(bad)).map(p=>Math.round((p[0]-t0)/10000));return {{kept,outliers:12-kept.length}};}};
 console.log(JSON.stringify({{first:run([0]),pair:run([5,6]),spike:run([7]),last:run([11])}}));""")
     # A fix about 20 km off passes the 50 km median test; it must not take the real track with it.
     assert result["first"] == {"kept": list(range(1, 12)), "outliers": 1}
@@ -182,7 +182,7 @@ def test_outlier_filter_keeps_long_voyages_and_checks_speed_across_long_gaps():
     result = run_node(f"""
 const G=require('{SRC}/gatehouse.js');
 const t0=Date.UTC(2026,0,1),run=pts=>{{const r=G.merge([{{tracks:{{'999000001':pts}},names:{{}},rows:pts.length,skipped:0}}]);
- const kept=r.tracks['999000001'];return {{kept:kept.length,outliers:r.outliers,first:kept[0][0]-t0,last:kept.at(-1)[0]-t0}};}};
+ const kept=G.dropOutliers(r.tracks['999000001']);return {{kept:kept.length,outliers:pts.length-kept.length,first:kept[0][0]-t0,last:kept.at(-1)[0]-t0}};}};
 // Four hours at about 17 kn: 124 km end to end, so both ends lie far from the middle of the track.
 const voyage=Array.from({{length:121}},(_,i)=>[t0+i*120000,22,120+1.2*i/120,17,90,null]);
 // A track that crosses the 180 degree meridian.

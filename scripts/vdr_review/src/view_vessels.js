@@ -60,7 +60,7 @@ function stray(a, r, b) {
   const far = (/** @type {any[]} */ p, /** @type {any[]} */ q) => { const miles = apart(p, q); return miles > JUMP && miles > (3 * Math.max(a[3], r[3], b[3]) + 25) * hours(p, q); };
   return r[3] != null && far(a, r) && far(r, b) && agree(a, b);
 }
-const cleaned = new WeakMap(), parted = new WeakMap();
+const cleaned = new WeakMap(), parted = new WeakMap(), joined = new WeakMap();
 /** The reports that can be one vessel's way, for distances: a single wrong position would make a collision. The map shows all that was received. @param {any[][]} track @returns {any[][]} */
 function plausible(track) {
   let kept = cleaned.get(track);
@@ -86,6 +86,12 @@ function ways(track) {
     const away = (/** @type {any[]} */ _, /** @type {any[]} */ r) => { const p = placeAt(main, r[0]); return p && apart([0, p[0], p[1]], r) > JUMP; };
     parted.set(track, found = rest.length >= 5 && share(agree) > .8 && share((a, b) => at.get(b) - at.get(a) > 1) > .3 && share(away) > .5 ? [main, rest] : [main]);
   }
+  return found;
+}
+/** The reports on those ways, in order of time. @param {any[][]} track @returns {any[][]} */
+function onWays(track) {
+  let found = joined.get(track);
+  if (!found) joined.set(track, found = ways(track).length < 2 ? plausible(track) : ways(track).flat().sort((a, b) => a[0] - b[0]));
   return found;
 }
 /** When a vessel was closest, and the way it was on: of two ships with one MMSI the nearer. @param {(track: any[][], size?: Size | null) => Pass | null} find @param {any[][]} track @param {Size | null} [size] */
@@ -367,7 +373,7 @@ function create(deps) {
     otherTrack: () => otherTrack };
 }
 
-const api = { create, AIS_MODES, aisTrack, hullSize, pointing, closest, plausible, nearestPass, placeAt, middleHeading, MILE, TARGET_FADE_MS, TARGET_HIDE_MS, STATION_FADE_MS, STATION_HIDE_MS, targetAt, windowTrack };
+const api = { create, AIS_MODES, aisTrack, hullSize, pointing, closest, plausible, ways, onWays, nearestPass, placeAt, middleHeading, MILE, TARGET_FADE_MS, TARGET_HIDE_MS, STATION_FADE_MS, STATION_HIDE_MS, targetAt, windowTrack };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else root.VDRVesselsView = api;
 })(typeof self !== 'undefined' ? self : this);

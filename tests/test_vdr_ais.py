@@ -72,3 +72,27 @@ def test_a_station_stays_on_the_map_longer_than_a_vessel():
 def test_the_heading_of_a_shore_export_may_name_the_zone_of_its_times():
     # The chosen zone here is +9.
     assert case("shoreZone") == {"utc": "08:00", "cst": "00:00", "chosen": "23:00", "said": "08:00"}
+
+
+def test_a_quote_in_a_ship_name_does_not_take_the_rows_after_it():
+    r = case("quotes")
+    for odd in ("inside", "open", "two"):
+        assert r[odd] == [600, 0, "SYNTHETIC"], odd
+    assert r["end"] == [600, 0, 'SYN "A"'] and r["proper"] == [600, 0, 'SYN "A", B']
+    assert r["lines"] == [["a", "b", "c"], ["1", "x,\r\ny", "3"], ["4", " 5, 6 ", "7"]]
+    # A zone of whole hours may stand without minutes.
+    assert r["hours"][:2] == [8, 0] and 11.5 < r["hours"][2] < 11.501
+
+
+def test_the_own_track_of_a_file_keeps_its_lines_and_limits_its_points():
+    r = case("history")
+    short, long = r["short"], r["long"]
+    # The wrong position is a point, and no line goes there.
+    assert short["all"] == {"points": 2880, "wrong": 1, "joined": 2879, "across": False}
+    assert long["positions"] == 259200 and long["all"]["joined"] == 259199 and 10000 < long["all"]["points"] <= 20000
+    # With one day left on the map, that day has all its points and the others have none.
+    assert short["one"]["points"] == 1440 and long["one"]["points"] == 8640
+
+
+def test_two_ships_with_one_number_in_a_file_are_drawn_as_two_lines():
+    assert case("otherLines") == {"both": [20, 100], "wrong": [99], "vdr": [120]}

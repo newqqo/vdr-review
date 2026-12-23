@@ -140,7 +140,7 @@ function create(deps) {
   async function showRadar(u, f, index) {
     // When playback reaches the next picture, the one on show stays, with its own time, until the new one can replace it.
     // Where reading takes longer than playback needs from one picture to the next, the one being read is still shown, and then the latest.
-    const passed = f && !au.paused && !u.img.hidden && u.shown ? index - u.frames.lastIndexOf(u.shown, index) : 0;
+    const from = f && !au.paused && !u.img.hidden && u.shown ? u.frames.lastIndexOf(u.shown, index) : -1, passed = from < 0 ? 0 : index - from;   // −1 also after a jump back
     if (passed > 0 && passed <= NEAR_PICTURES) { if (u.coming) return; ++u.token; u.coming = f; }
     else { clearRadar(u); u.shown = f; u.error = null; }
     const next = f && !au.paused ? u.frames[index + 1] : null;

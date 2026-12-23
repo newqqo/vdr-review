@@ -114,6 +114,14 @@ def test_two_ships_with_one_number_are_measured_apart():
     assert (r["run"], r["some"]) == (0, 0)
 
 
+def test_every_report_of_a_file_from_ashore_counts_and_a_wrong_position_makes_no_close_pass():
+    r = case("ashore")
+    # The nearer of two ships with one number, and a craft faster than 60 knots.
+    assert r["both"] == [0, [300, 150]] and r["fast"] == [0, [300, 898]]
+    # A wrong position is kept too, but is no distance of the period and no row of the table; the VDR's own reports are shown as received.
+    assert r["wrong"] == [0, [600, 1500]] and r["now"] == [[6], [3485], [3435]]
+
+
 def test_the_hull_distance_is_not_given_where_it_could_have_been_less():
     r = case("blind")
     assert r["swing"][2] < r["known"][2] - 50, "the bow towards the other ship"
