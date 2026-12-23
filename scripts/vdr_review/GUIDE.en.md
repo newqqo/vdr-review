@@ -247,7 +247,7 @@ Sound activity on each channel. Click a channel to switch to it; click the wavef
 - The search looks at the item, content and change in the table and ignores case and character width. Words separated by spaces must all be present. The numbers beside the types count the matching rows, and the exported CSV holds only what is listed.
 - Telegraph and steering mode rows are changes of state. Alerts (ALR, ALF, ALA, FIR, WAT) and doors (DOR) are listed when their state changes, and when first seen if already active. Alert lists (ALC) are listed when their contents change. General events (EVE) and text messages (TXT) are listed as sent. Repeats within 60 seconds are merged into one row, and so are those one source sends again at a fixed interval, with the interval and the count (one row for each message when it repeats several in turn). AIS safety messages (types 12 and 14) are listed with the sender's MMSI and the text, and with the addressee when there is one. If an event sentence carries an item number and name (such as `001_…`), they are listed too.
 - Alert sentences (ALF) and alert lists (ALC) are shown with their alert numbers. The list carries numbers only; the name in brackets is added by the tool: the title from the same device's alert sentence where there is one, otherwise, for the numbers every maker shares (IEC 62923-2, 3002 to 3123), the standard meaning and priority. Several of the same alert share one name.
-- A maker's own numbers have no common meaning; look them up in the alert table of that equipment's manual. They are 10000 or higher, or follow the maker's three letters (such as `FEC` for FURUNO). For the VDR's own alerts, see section 3.2 of the operator's manual OME-44850 for the FURUNO VR-7000 section 6.3 of the instruction manual 7ZPNA4384K for the JRC JCY-1900, and chapter 7 of the installation guide 7ZPJD0387C for the JCY-1800/1850.
+- A maker's own numbers have no common meaning; look them up in the alert table of that equipment's manual. They are 10000 or higher, or follow the maker's three letters (such as `FEC` for FURUNO). For the VDR's own alerts, see [Codes on the VDR's panel](#codes-on-the-vdrs-panel) for the Danelec DM100, Sperry VoyageMaster IV and JRC JCY-1800/1850, section 3.2 of the operator's manual OME-44850 for the FURUNO VR-7000, and section 6.3 of the instruction manual 7ZPNA4384K for the JRC JCY-1900.
 - The numbers in ALR and ALA are set by each device or ship. Where the sentence has no text, see that equipment's manual or the ship's alarm list.
 - Times are when the VDR received them. The event logs of JRC recorders also give the original code.
 - The event log of the JCY-1800/1850 lists when inputs, radar pictures and the external power were lost and restored, microphone self-tests, starts and stops, and the error codes of the operation panel with their meaning. An input is recorded as lost about 15 seconds after its last sentence. "Panel code" is the time when somebody pressed ALARM ACK (inferred), not when the alarm sounded.
@@ -579,6 +579,97 @@ Only the few you use all the time. For everything else, press the buttons on scr
 | Out of memory or slow | Close other tabs and shorten the range. Background decoding uses at most 4 threads |
 
 Report problems at [GitHub issues](https://github.com/newqqo/vdr-review/issues). Do not attach real recordings, transcripts, screens or ship names.
+
+## Codes on the VDR's panel
+
+When the panel of a VDR shows a code, on board or in a photo of the panel, look it up here. The meanings are reworded from the manuals; see the manual itself for what to do.
+
+### Danelec DM100 and Sperry VoyageMaster IV
+
+- Source: chapter 8 of Danelec's operator's manual DBS11011 (version 2.0) and chapter 8 of Sperry's operator's manual DBS11140-12. Both use the same codes, except where the table says otherwise.
+- With a code, the DM100 only lights a yellow lamp. It makes no sound and needs no acknowledgment, and the code goes away when the cause is gone.
+- None of the recordings read so far holds these codes, so Events does not list them. Alarms of other equipment, such as the engine room, use the same numbers; do not look those up here.
+
+| Code | Meaning |
+| --- | --- |
+| 054 | Main and emergency power are both lost; running on battery |
+| 070 | No communication between the power circuit and the main processor |
+| 117, 118, 120 | Battery switch is OFF; battery not found; battery cannot be charged fully |
+| 124 | Battery voltage too low, almost empty |
+| 056, 058 | Microphone self-test failed; microphones use too much power |
+| 078, 110 | Audio module 1: not found; did not start |
+| 128, 146 | Audio module 2 (remote audio unit): not found; did not start |
+| 170 | Somebody stopped the audio recording (DM100 only) |
+| 060 | No UTC time from the GPS |
+| 062 | GPS time jumped by 2 hours or more and was not used (DM100 only) |
+| 063 | VDR time differs from the GPS by more than 2 seconds; below 2 hours it is corrected within 2 minutes (DM100 only) |
+| 300–307, 400–431 | Serial port SIxx does not receive required data (up to 423 on the Sperry) |
+| 320–335 | Network port NI2xx does not receive required data |
+| 360–375, 172 | Too much data on network port NI2xx; too much network data in total |
+| 074, 112 | Serial module 1: not found; did not start |
+| 441, 505–507 | Serial modules 2 and 3–5 not found (507 on the DM100 only) |
+| 442, 500 | Analog modules 1 and 2 not found |
+| 443–446, 501–504 | Digital modules 1–4 and 5–8 not found |
+| 076, 482, 486, 488 | Video modules 1–4 not found (486 and 488 on the DM100 only) |
+| 108 | Video module 1 did not start |
+| 081, 083 | Two network pictures use the same location number; a source has no location number yet |
+| 087 | The pictures together exceed the space in one record |
+| 480 | Set not to record the radar picture in the capsule |
+| 540, 541, 542 | No picture at all from the radars, the ECDIS, other displays (DM100 only) |
+| 571–578 | The size of a radar picture does not match the settings (089, 091, 093 and 095 on the Sperry) |
+| 580 | Network picture processor not found |
+| 581–588, 591–598 | No picture on VDxx; picture too large |
+| 550 | One or more kinds of data were not recorded |
+| 701–711 | Fixed capsule, in this order: not recording, not found, no access, too many write errors (two codes), too many read errors (two codes), verification failed, one record too large, too much data, too much data lost (711 on the DM100 only) |
+| 721–731 | Float-free capsule, in the same order (731 on the DM100 only) |
+| 741–751 | Long-term disk inside the recorder, in the same order (751 on the DM100 only) |
+| 090, 092 | Fixed capsule, float-free capsule on the wrong connector (DM100 only) |
+| 160, 162 | External backup disk (NAS): not recording; not found |
+| 004 | Serious system error that cannot be recovered |
+| 036, 042, 096 | Settings cannot be saved; settings not found; still on the default settings |
+| 130–134, 136–144, 148–152 (even numbers only) | Two modules at one location; module in the wrong rack; module in the wrong slot |
+| 450–452, 460–462, 470–472 | Modules of the sensor interface unit (SIU): wrong slot; wrong address; address used twice |
+| 484 | Wrong address of the video unit (RVI) |
+| 180 | Service mode |
+| 182, 983, 984 | Communication error between recorder and panel; the panel never reached the recorder; the connection was lost later |
+| 184 | No communication with the bridge alert management system (BAM) |
+| 190, 191 | Main fan, backup fan failed |
+| 901–933 | Software fault |
+| 970, 971, 972 | Self-test: not enough memory; not enough network interfaces; display circuit did not start |
+
+### JRC JCY-1800/1850
+
+- Source: chapters 7 and 8 of the installation guide 7ZPJD0387C.
+- The panel shows four digits. The first two are the error; with 60 and 61, the last two are the equipment.
+- When somebody presses ALARM ACK, the code is written to the recording, and Events lists it with its meaning.
+
+| First two digits | Meaning |
+| --- | --- |
+| 00, 01 | Settings of the capsule and the recording unit differ; initial heading not entered |
+| 10, 11, 12 | Power failure, running on battery; power supply fan fault; power supply cable disconnected |
+| 20, 21, 22 | No connection with the capsule; bit error rate of the capsule too high; recording stopped with the REC STOP switch |
+| 30, 35–38 | Main control board fault |
+| 31, 32 | CF card out for 10 minutes or more; CF card not recording correctly |
+| 33, 34 | No GPS time, clock not adjusted; clock battery used up |
+| 40, 41, 42 | Audio board fault |
+| 51–59 | MIC 1–9 self-test failed |
+| 60, 61 | No valid data from the equipment; wrong serial settings |
+| 70, 71 | No picture signal on radar CH 1, CH 2 |
+| 72, 73, 74, 76 | Frame grabber fault |
+| 75 | Radar interface unit fan fault |
+| 80, 81 | Remote maintenance board fault |
+
+| Last two digits | Equipment |
+| --- | --- |
+| 01–32 | Equipment without a name below; the number is the CH it is connected to |
+| 33, 34 | NSK heading, NSK speed |
+| 41, 42, 43, 44, 45 | GPS, AIS, speed log, gyrocompass, autopilot |
+| 46, 47, 48, 49, 50 | Rudder angle indicator, echo sounder (bow), anemometer, engine telegraph, main engine remote control |
+| 51, 57, 58, 59 | ECDIS, hull stress monitor, radar, echo sounder (stern) |
+| 52, 53, 54, 55, 56 | Thruster, bow thrusters 1 and 2, stern thrusters 1 and 2 |
+| 60–63, 64–67 | Digital signal converters 1–4, A/D signal converters 1–4 |
+| 68, 70 | NAV-I/F unit, NSK unit |
+| 71, 72, 73 | Main and sub GPS (switcher), sub GPS, magnetic compass |
 
 ## Design references
 
