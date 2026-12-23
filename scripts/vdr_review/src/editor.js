@@ -35,16 +35,20 @@ function checkSuggestions(d){
 }
 // File writes are explicit. Browser recovery never counts as a saved case file.
 function createFileSession(writer){
- let revision=0,savedRevision=0,handle=null,busy=false,generation=0;
+ let revision=0,savedRevision=0,handle=null,busy=false,generation=0,seen=new Set();
+ // seen: the contents of the case file that are on screen or were looked at. Anything else in it was saved there by somebody else.
  return {
   changed(){revision++;},dirty:()=>revision!==savedRevision,handle:()=>handle,
-  replace(h=null){revision++;savedRevision=revision;handle=h;generation++;},
+  replace(h=null,mark=''){revision++;savedRevision=revision;handle=h;generation++;seen=new Set(mark?[mark]:[]);},
+  saw(mark){if(mark)seen.add(mark);},
+  // Lines of another file were added: the case file stays the same, and what was in the other one is on screen now.
+  merged(mark){revision++;generation++;if(mark)seen.add(mark);},
   async save(name,data){
    if(busy)return {saved:false,busy:true};
    busy=true;const at=revision,started=generation;
-   try{const result=await writer({name,data,handle,isCurrent:()=>started===generation});
+   try{const result=await writer({name,data,handle,seen,isCurrent:()=>started===generation});
     if(started!==generation)return {...result,superseded:true};
-    if(result.saved){handle=result.handle;if(revision===at)savedRevision=at;}
+    if(result.saved){handle=result.handle;if(result.mark)seen.add(result.mark);if(revision===at)savedRevision=at;}
     return result;
    }finally{busy=false;}
   }
@@ -115,7 +119,8 @@ function parseSrt(text){
   const reason=g[1]>59||g[2]>59||g[5]>59||g[6]>59?'srtReasonSixty':!Number.isFinite(s)||!Number.isFinite(e)||e>3155760000?'srtReasonRange':e<s?'srtReasonReversed':null;
   if(reason)throw editorError('srtTimeInvalid',{number:i+1,line:lines[k].trim().slice(0,80),reason:tr(reason)},{reason:'editor.'+reason});
   const body=lines.slice(k+1).join('\n').trim();
-  if(body.includes('-->')||body.length>1000000)throw editorError('srtBodyInvalid',{number:i+1});
+  // An arrow inside a text ("270 --> 280") is text; a line that begins like a time is the next entry, without the empty line before it.
+  if(/^\s*\d+:\d{2}:\d{2}.*-->/m.test(body)||body.length>1000000)throw editorError('srtBodyInvalid',{number:i+1});
   got.push({s,e,text:body,no:k===1?lines[0].trim():null});
  }
  return got;
@@ -272,6 +277,8 @@ let uid=1,state={},spks=DEFAULT_SPK.slice(),spkColor={};
 let wvPage=null,flashUntil=0,applying=false,previousProject=null,cacheOK=true,cacheOff=false,shared=false,leaving=false,migrationInfo=null,importHistory=[];
 const files=createFileSession(args=>VDRProject.saveProject(args));
 const recovery=VDRProject.createRecoveryWriter();
+// opened: the case file, by its contents, that what is on screen came from. Kept with the browser copy, for the time after a crash.
+let opened='';
 let lastState={},lastContent='',cacheWritten=false,fileMessage=()=>ui('review.unsaved'),flashContent=null;
 // Bind only editor-owned UI leaves. Updating a locale must never replace a cue
 // textarea, commit a composer draft, or touch its selection/IME target.
@@ -339,7 +346,7 @@ function save({restoring=false}={}){if(applying)return;
  if(now!==lastContent){files.changed();lastContent=now;lastState=reviewSnapshot();cacheWritten=false;}
  // Blur, explicit save and export may follow the same timer. A failed write
  // remains eligible for retry even when the transcript has not changed.
- if(!cacheOff&&!cacheWritten)try{localStorage.setItem(KEY,recovery.serialize(projectPayload()));cacheWritten=cacheOK=true;}catch(e){cacheOK=false;}
+ if(!cacheOff&&!cacheWritten)try{const text=recovery.serialize(projectPayload());localStorage.setItem(KEY,opened?'{"opened_file":"'+opened+'",'+text.slice(1):text);cacheWritten=cacheOK=true;}catch(e){cacheOK=false;}
  // The input handler already updated the badge. Replacing innerHTML here
  // would destroy the active textarea, selection and its native undo stack.
  for(const c of reset)if(c!==typingCue)updRow(c);if(reset.length){updTool();drawStrip();}
@@ -358,13 +365,26 @@ function alignValidated(state,shift){
 }
 let resumed=null;const oldProgress=[];
 for(const L of(ctx.legacy||[])){try{const d=JSON.parse(localStorage.getItem(L.key)||'null');if(ReviewState.validProgress(d))oldProgress.push({...L,data:d})}catch(e){}}
+// A copy this version cannot read is put aside before anything is written over it, and offered again when it can be read.
+const REFUSED=KEY+'_refused';
+let refused=null;
+try{const text=localStorage.getItem(REFUSED);
+ if(text!==null){const raw=JSON.parse(text);refused={raw,data:VDRProject.validateImport(raw,ctx.recordingId)};
+  if(localStorage.getItem(KEY)===null){localStorage.removeItem(REFUSED);refused=null;localStorage.setItem(KEY,text);}}
+}catch(e){refused=null;}
 try{const cached=JSON.parse(localStorage.getItem(KEY)||'null');
  if(cached){const d=VDRProject.validateImport(cached,ctx.recordingId),t0=Date.parse(d.t0_utc)/1000;
+  opened=/^[0-9a-f]{64}$/.test(cached.opened_file)?cached.opened_file:'';
   state=alignValidated(d.state,t0-T0);spks=d.spks||spks;uid=d.uid;spkColor=d.spkColor||{};migrationInfo=d.migration||null;importHistory=d.import_history||[];
   const repaired=VDRProject.checkRepetitions(state,true);
   if(d.extra)ctx.extra.set(d.extra,{tz_hours:d.tz_hours,t0_utc:d.t0_utc});files.changed();
   const n=Object.values(state).reduce((a,v)=>a+v.length,0);resumed=()=>tr('recoveredCache',{count:n})+(repaired?tr('repairedReadbacks',{count:repaired}):'');}
-}catch(e){resumed=()=>tr('rejectedCache');}
+}catch(e){
+ resumed=()=>tr('rejectedCache');
+ try{const raw=localStorage.getItem(KEY);
+  if(raw!==null){localStorage.removeItem(KEY);try{localStorage.setItem(REFUSED,raw);}catch(_){localStorage.setItem(KEY,raw);cacheOff=true;}}
+ }catch(_){}
+}
 for(const ch of CH)if(!state[ch])state[ch]=[];
 const color=s=>{if(!s)return'#b8c2c0';if(['__proto__','constructor','prototype'].includes(s))return'#7f7f7f';if(!/^#[0-9a-f]{3,8}$/i.test(spkColor[s]||'')){spkColor[s]=PALETTE[Object.keys(spkColor).length%PALETTE.length]}return spkColor[s]};
 let indexes=new WeakMap();
@@ -770,7 +790,8 @@ list.addEventListener('input',e=>{
  autosize(e.target);
  queueTyping();
 });
-list.addEventListener('compositionstart',()=>{flushTyping();writingIME=true;});
+// The words put together one after the other with an input method are one edit of the line, as typing without one is.
+list.addEventListener('compositionstart',()=>{if(unsynced)save();writingIME=true;});
 list.addEventListener('compositionend',()=>{writingIME=false;if(unsynced)queueTyping();});
 list.addEventListener('focusout',()=>{if(!writingIME)flushTyping();});
 // ---- 工具列 ----
@@ -847,6 +868,13 @@ function sourceParts(c){
   source_start_utc:new Date((T0+c.start)*1000).toISOString(),
   source_end_utc:new Date((T0+c.end)*1000).toISOString()}];
 }
+/** Whether a line is, or reads back over any number of lines, another. */
+function readsBack(id,other){
+ const parents=new Map(),seen=new Set();
+ for(const arr of Object.values(state))for(const c of arr)if(c.repOf)parents.set(c.id,c.repOf);
+ for(;id&&!seen.has(id);id=parents.get(id)){if(id===other)return true;seen.add(id);}
+ return false;
+}
 function mergeEntries(arr,first){
  const keep=arr[first],removed=arr[first+1];
  const st=Math.max(keep.st,removed.st)>=2?2:HEARD.draft(keep)||HEARD.draft(removed)?0:1;
@@ -857,6 +885,8 @@ function mergeEntries(arr,first){
  keep.end=Math.max(keep.end,removed.end);
  keep.st=st;
  keep.spk||=removed.spk;
+ if(removed.ovl)keep.ovl=true;
+ if(!keep.repOf&&removed.repOf&&!readsBack(removed.repOf,keep.id))keep.repOf=removed.repOf;
  if(removed.orig&&removed.orig!==keep.orig)keep.orig=(keep.orig?keep.orig+' ｜ ':'')+removed.orig;
  arr.splice(first+1,1);
  updateReadbacks(new Set([removed.id]),keep);
@@ -879,6 +909,8 @@ function toggleUnclear(c){
 }
 // Which lines a button above the typing box has just marked: it can be more than the one looked at.
 function sayMarked(mark,on,lines){flash(()=>tr(on?'markedLines':'unmarkedLines',{mark:ui(mark),lines:lines.map(c=>brief(c,12)).join(tr('listSep'))}));}
+// The sentences of a text, each with the marks after it; marks before the first word belong to it, so nothing is lost.
+const sentences=text=>(text.match(/^[。．？?！!]*[^。．？?！!]*[。．？?！!]*|[^。．？?！!]+[。．？?！!]*/g)||[]).map(x=>x.trim()).filter(Boolean);
 const BRK=/[\s。．.，,、？?！!；;：:]/;
 function snapPos(txt,pos){if(pos<=0||pos>=txt.length)return pos;if(BRK.test(txt[pos-1])||BRK.test(txt[pos]))return pos;for(let d=1;d<=8;d++){if(pos+d<=txt.length&&BRK.test(txt[pos+d-1]))return pos+d;if(pos-d>0&&BRK.test(txt[pos-d-1]))return pos-d}return pos}
 // Where the text is to be split, while the time is looked for: a click on the waveform draws the line anew and loses the caret.
@@ -907,11 +939,11 @@ function act(a){finishCompose();flushTyping();const c=find(active);if(!c&&a!=='a
  if(a==='setE'){c.end=Math.max(now,c.start+0.1);render()}
  setTimeout(drawWave,0);
  if(a==='split'){const ta=list.querySelector('.er[data-id="'+c.id+'"] .tx');const txt=c.text||'';let pos=ta?ta.selectionStart:null;if(pos==null)pos=Math.floor(txt.length/2);if((pos<=0||pos>=txt.length)&&splitAt?.id===c.id)pos=splitAt.pos;pos=snapPos(txt,pos);if(pos<=0||pos>=txt.length){UNDO.pop();flash(()=>tr('splitCaret'));return}const t=splitTime(c);if(t==null){UNDO.pop();splitAt={id:c.id,pos};au.pause();au.currentTime=c.start+(c.end-c.start)*(pos/txt.length);drawWave();flash(()=>tr('splitSuggested'));return}const n={id:uid++,start:t,end:c.end,spk:c.spk,text:txt.slice(pos).trim(),...sourceFields(c),orig:c.orig,origNo:c.origNo,st:c.st,ovl:c.ovl};c.text=txt.slice(0,pos).trim();c.end=t;arr.splice(i+1,0,n);render();select(n.id,true)}
- if(a==='auto'){const txt=c.text||'';const parts=txt.match(/[^。．？?！!]+[。．？?！!]*|[^。．？?！!]+$/g)||[];const ps=parts.map(x=>x.trim()).filter(Boolean);if(ps.length<2){UNDO.pop();flash(()=>tr('noPunctuation'));return}const tot=ps.reduce((a,x)=>a+x.length,0);let t=c.start;const news=ps.map((x,k)=>{const e=k===ps.length-1?c.end:t+(c.end-c.start)*x.length/tot;const o={id:k?uid++:c.id,...(!k&&c.repOf?{repOf:c.repOf}:{}),start:t,end:e,spk:k?'':c.spk,text:x,...sourceFields(c),orig:c.orig,origNo:c.origNo,st:c.st,ovl:c.ovl};t=e;return o});arr.splice(i,1,...news);render();select(c.id,true);flash(()=>tr('splitPunctuation',{count:ps.length}))}
+ if(a==='auto'){const txt=c.text||'';const ps=sentences(txt);if(ps.length<2){UNDO.pop();flash(()=>tr('noPunctuation'));return}const tot=ps.reduce((a,x)=>a+x.length,0);let t=c.start;const news=ps.map((x,k)=>{const e=k===ps.length-1?c.end:t+(c.end-c.start)*x.length/tot;const o={id:k?uid++:c.id,...(!k&&c.repOf?{repOf:c.repOf}:{}),start:t,end:e,spk:k?'':c.spk,text:x,...sourceFields(c),orig:c.orig,origNo:c.origNo,st:c.st,ovl:c.ovl};t=e;return o});arr.splice(i,1,...news);render();select(c.id,true);flash(()=>tr('splitPunctuation',{count:ps.length}))}
  if(a==='rep'){const dur=Math.max(0.8,c.end-c.start);let t0;if(now>c.start+0.1&&now<c.end){t0=now;c.end=now}else if(now>=c.end&&now<=c.end+4){t0=now}else{t0=c.end}t0=Math.min(t0,(ctx.dur||Infinity)-0.1);const n={id:uid++,start:t0,end:Math.min(ctx.dur||Infinity,t0+dur),spk:'',text:c.text||'',orig:'',origNo:null,st:0,ovl:false,repOf:c.id};arr.splice(i+1,0,n);render();select(n.id,true);flash(()=>tr('readbackAdded'))}
  if(a==='trim'){if(!rangeKnown(ch,c.start,c.end)){UNDO.pop();flash(()=>tr('trimPending'));return}const env=ENV[ch],R=ENVD.rate;let f=-1,l=-1;for(let k=Math.floor(c.start*R);k<=Math.ceil(c.end*R);k++){if(env&&env[k]>64){if(f<0)f=k;l=k}}if(f<0){UNDO.pop();flash(()=>tr('trimNoActivity'));return}c.start=Math.max(c.start,f/R-0.15);c.end=Math.min(c.end,l/R+0.3);sortCues();render();select(c.id);flash(()=>tr('trimDone'))}
  if(a==='extract'){const ta=list.querySelector('.er[data-id="'+c.id+'"] .tx');const txt=c.text||'';let s0=ta?ta.selectionStart:0,s1=ta?ta.selectionEnd:0;if(s0===s1){s1=s0;s0=0}const piece=txt.slice(s0,s1).trim();if(!piece){UNDO.pop();flash(()=>tr('extractSelect'));return}let t0=now,t1;const nxt=arr.filter(o=>o!==c&&o.start>t0).map(o=>o.start);const lim=Math.min(...nxt.concat([t0+2.5]),c.start>t0?c.start:Infinity);t1=Math.max(t0+0.4,Math.min(t0+1.5,lim));c.text=(txt.slice(0,s0)+txt.slice(s1)).replace(/^[\s。，、]+/,'').trim();if(c.start<t1&&now<c.start+0.05&&s0===0)c.start=Math.min(c.end-0.1,Math.max(c.start,t1));const n={id:uid++,start:t0,end:t1,spk:'',text:piece,...sourceFields(c),orig:c.orig,origNo:c.origNo,st:c.st,ovl:false};arr.push(n);sortCues();render();select(n.id,true);flash(()=>tr('extractDone'))}
- if(a==='wsplit'){const env=ENV[ch],R=ENVD.rate;if(!env){UNDO.pop();return}const nb=arr.filter(o=>o!==c),prevEnd=nb.reduce((m,o)=>o.end<=c.start+0.05?Math.max(m,o.end):m,c.start-0.6),nextStart=nb.reduce((m,o)=>o.start>=c.end-0.05?Math.min(m,o.start):m,c.end+0.8);const k0=Math.max(0,Math.floor(prevEnd*R)),k1=Math.min(env.length-1,Math.ceil(nextStart*R)),TH=64,GAP=Math.round(0.15*R),MINL=Math.round(0.2*R);const segs=[];let st=-1,last=-1;for(let k=k0;k<=k1;k++){if(env[k]>TH){if(st<0)st=k;last=k}else if(st>=0&&k-last>GAP){if(last-st+1>=MINL)segs.push([st,last]);st=-1}}if(st>=0&&last-st+1>=MINL)segs.push([st,last]);if(segs.length<2){UNDO.pop();flash(()=>tr('waveNotSplit',{count:segs.length}));return}const parts=((c.text||'').match(/[^。．？?！!]+[。．？?！!]*/g)||[]).map(x=>x.trim()).filter(Boolean);const news=segs.map(([a0,b0],k)=>({id:k?uid++:c.id,...(!k&&c.repOf?{repOf:c.repOf}:{}),start:Math.max(0,a0/R-0.1),end:(b0+1)/R+0.15,spk:k?'':c.spk,text:'',...sourceFields(c),orig:c.orig,origNo:c.origNo,st:c.st,ovl:false}));parts.forEach((x,k)=>{const o=news[Math.min(k,news.length-1)];o.text=(o.text?o.text+' ':'')+x});const i0=arr.indexOf(c);arr.splice(i0,1,...news);sortCues();render();select(c.id,true);flash(()=>tr('waveSplitDone',{count:segs.length,parts:parts.length,warning:parts.length!==segs.length?tr('splitMismatch'):''}))}
+ if(a==='wsplit'){const env=ENV[ch],R=ENVD.rate;if(!env){UNDO.pop();return}const nb=arr.filter(o=>o!==c),prevEnd=nb.reduce((m,o)=>o.end<=c.start+0.05?Math.max(m,o.end):m,c.start-0.6),nextStart=nb.reduce((m,o)=>o.start>=c.end-0.05?Math.min(m,o.start):m,c.end+0.8);const k0=Math.max(0,Math.floor(prevEnd*R)),k1=Math.min(env.length-1,Math.ceil(nextStart*R)),TH=64,GAP=Math.round(0.15*R),MINL=Math.round(0.2*R);const segs=[];let st=-1,last=-1;for(let k=k0;k<=k1;k++){if(env[k]>TH){if(st<0)st=k;last=k}else if(st>=0&&k-last>GAP){if(last-st+1>=MINL)segs.push([st,last]);st=-1}}if(st>=0&&last-st+1>=MINL)segs.push([st,last]);if(segs.length<2){UNDO.pop();flash(()=>tr('waveNotSplit',{count:segs.length}));return}const parts=sentences(c.text||'');const news=segs.map(([a0,b0],k)=>({id:k?uid++:c.id,...(!k&&c.repOf?{repOf:c.repOf}:{}),start:Math.max(0,a0/R-0.1),end:(b0+1)/R+0.15,spk:k?'':c.spk,text:'',...sourceFields(c),orig:c.orig,origNo:c.origNo,st:c.st,ovl:false}));parts.forEach((x,k)=>{const o=news[Math.min(k,news.length-1)];o.text=(o.text?o.text+' ':'')+x});const i0=arr.indexOf(c);arr.splice(i0,1,...news);sortCues();render();select(c.id,true);flash(()=>tr('waveSplitDone',{count:segs.length,parts:parts.length,warning:parts.length!==segs.length?tr('splitMismatch'):''}))}
  if(a==='mergeP')mergeEntries(arr,i-1);
  if(a==='dup'){c.ovl=true;const n={id:uid++,start:c.start,end:c.end,spk:'',text:'',...sourceFields(c),orig:c.orig,origNo:c.origNo,st:c.st===1?1:0,ovl:true};arr.splice(i+1,0,n);render();select(n.id,true);const t=list.querySelector('.er[data-id="'+n.id+'"] .tx');if(t)t.focus()}
  if(a==='merge')mergeEntries(arr,i);
@@ -1715,10 +1747,12 @@ $('saveP').onclick=async()=>{finishCompose();save();
  try{const result=await files.save(projectName(),projectPayload());
   if(result.interrupted)flash(()=>tr('saveInterrupted',{recover:tr('recover')}));
   else if(result.superseded)flash(()=>tr('saveSuperseded'));
+  else if(result.changed)await fileChanged(result.handle);
   else if(result.saved){const name=result.handle.name||projectName();fileMessage=()=>tr('savedFile',{name});flash(()=>files.dirty()?tr('savedEarlier'):tr('savedSameFile',{message:fileMessage()}));}
   else if(result.cancelled)flash(()=>tr('saveCancelled'));
   else if(result.downloaded)flash(()=>tr('saveDownload'));
   else if(result.busy)flash(()=>tr('saveBusy'));
+  if(result.mark&&!result.superseded){opened=result.mark;cacheWritten=false;save();}
  }catch(e){flash(()=>tr('saveFailed',{message:errorText(e)}));}
  status();};
 $('exBundle').onclick=async()=>{finishCompose();save();const button=$('exBundle');button.disabled=true;flash(()=>tr('bundleBusy'));
@@ -1749,7 +1783,8 @@ function prepareImport(d,allowLegacy=false){const valid=VDRProject.validateImpor
   t0_utc:new Date(T0*1000).toISOString()};}
 const recover=document.createElement('button');staticText(recover,'recover');recover.hidden=true;recover.type='button';
 $('edsave').insertAdjacentElement('afterend',recover);
-function replaceProject(d,handle=null,keepPrevious=true,source=d){
+// mark: what tells the contents of the file it comes from; adding: lines were merged into what is on screen, so the case file stays.
+function replaceProject(d,handle=null,keepPrevious=true,source=d,{mark='',adding=false}={}){
  finishCompose();flushTyping();composerSelected=false;
  const before=project();applying=true;
  try{state=d.state;spks=d.spks;uid=d.uid;spkColor=d.spkColor;migrationInfo=d.migration||null;importHistory=d.import_history||[];ctx.extra.set(d.extra||ctx.defaultExtra,{tz_hours:source.tz_hours,t0_utc:source.t0_utc});}
@@ -1758,7 +1793,10 @@ function replaceProject(d,handle=null,keepPrevious=true,source=d){
  }finally{applying=false;}
  if(keepPrevious){previousProject=before;recover.hidden=false;}
  for(const ch of CH)if(!state[ch])state[ch]=[];
- active=null;UNDO.length=0;stretches={};lastComposed=picked=null;SUG={};files.replace(handle);fileMessage=()=>tr('loadedFile');
+ active=null;UNDO.length=0;stretches={};lastComposed=picked=null;
+ if(adding)files.merged(mark);
+ else{SUG={};try{localStorage.removeItem(SKEY);}catch(_){}files.replace(handle,mark);opened=mark;}
+ fileMessage=()=>tr('loadedFile');
  recovery.clear();renderSpk();render();lastState=reviewSnapshot();lastContent=content();cacheWritten=false;save();
 }
 recover.onclick=()=>{if(!previousProject)return;
@@ -1789,6 +1827,7 @@ projectNode('summary','','conflictsTitle',projectConflicts);
 const projectConflictList=projectNode('div','projectImportConflictList','',projectConflicts);Object.assign(projectConflictList.style,{maxHeight:'200px',overflow:'auto',whiteSpace:'pre-wrap'});
 const projectActions=projectNode('div','','');projectActions.className='bar';
 const projectMerge=projectNode('button','projectImportMerge','mergeKeep',projectActions);projectMerge.type='button';projectMerge.className='pbtn';
+const projectKeep=projectNode('button','projectImportKeep','keepScreen',projectActions);projectKeep.type='button';projectKeep.hidden=true;
 const projectCancel=projectNode('button','projectImportCancel','',projectActions);ownText(projectCancel,()=>ui('common.cancel'));projectCancel.type='button';
 const projectOther=projectNode('details','',''),projectOtherSummary=projectNode('summary','','otherMethods',projectOther);
 projectOtherSummary.className='note';
@@ -1797,28 +1836,50 @@ let pendingProject=null,projectImportGeneration=0;
 // A blank session has nothing to protect, so opening a saved case brings back all of it: merging adds
 // entries only and leaves event notes, the time offset and other settings at their current values.
 function blankSession(){return Object.values(state).every(arr=>!arr.length)&&JSON.stringify(ctx.extra.get())===JSON.stringify(ctx.defaultExtra);}
-function projectButtons(blank){
- const [first,other]=blank?[projectReplace,projectMerge]:[projectMerge,projectReplace];
- projectActions.prepend(first);projectOther.appendChild(other);first.className='pbtn';other.className='';
- staticText(projectReplace,blank?'openWhole':'replace');
+function projectButtons(blank,{mine,saving}){
+ const [first,...others]=blank?[projectReplace,projectMerge]:mine?[projectKeep,projectReplace,projectMerge]:[projectMerge,projectReplace];
+ projectActions.prepend(first);first.className='pbtn';for(const button of others){projectOther.appendChild(button);button.className='';}
+ projectKeep.hidden=first!==projectKeep;projectScope.hidden=first===projectKeep;
+ staticText(projectReplace,blank?'openWhole':'replace');staticText(projectMerge,saving?'mergeSave':'mergeKeep');
+ staticText(projectTitle,saving?'fileChanged':'importTitle');
 }
 function closeProjectImport(){projectImportGeneration++;pendingProject=null;projectPanel.hidden=true;}
-projectCancel.onclick=closeProjectImport;
+projectCancel.onclick=()=>{
+ const pending=pendingProject;closeProjectImport();
+ // Looked at and left alone: saving once more is then meant to write over it.
+ if(pending?.saving){files.saw(pending.mark);flash(()=>tr('notSaved'));}
+};
+// Somebody else has saved into the case file since it was last opened or saved here. Their lines are shown before anything is written over.
+async function fileChanged(handle){
+ let file=null;try{file=await handle.getFile();}catch(e){}
+ if(file)await importFile(file,handle,null,true);
+ if(pendingProject?.saving)flash(()=>tr('fileChanged'));
+ else if(files.handle()===handle){files.replace();files.changed();flash(()=>tr('fileNotCase'));}
+}
+const lineCount=lines=>Object.values(lines).reduce((n,arr)=>n+arr.length,0);
+/** What is on screen goes on, and is saved into this file. */
+function carryOn({handle,mark},whole=false){
+ files.replace(handle,mark);if(!whole)files.changed();
+ opened=mark;cacheWritten=false;save();
+ fileMessage=()=>tr('loadedFile');closeProjectImport();status();flash(()=>tr('sameFile'));
+}
 // The file of the case on screen, opened again after the page was reloaded: nothing to decide, only where to save.
-// Lines with the same numbers tell it from a colleague's file whose lines were merged in, which must not become the case file.
-function openedAgain({raw,data,handle}){
- if((raw.version!==4&&raw.version!==5)||Date.parse(data.t0_utc)/1000!==T0||files.handle()||blankSession())return false;
- const count=lines=>Object.values(lines).reduce((n,arr)=>n+arr.length,0),plain=extra=>JSON.stringify({...ctx.defaultExtra,...extra});
- if(plain(data.extra)!==plain(ctx.extra.get())||(data.spks||[]).some(s=>!spks.includes(s)))return false;
+// mine: exactly what was last opened or saved here, so everything on screen came after it. Any other file has to hold the same lines
+// under the same numbers, neither more nor fewer: a colleague's file with lines added or taken out must not become the case file unseen.
+function openedAgain({raw,data,handle,mark,mine}){
+ if((raw.version!==4&&raw.version!==5)||files.handle()||blankSession())return false;
+ const plain=extra=>JSON.stringify({...ctx.defaultExtra,...extra});
  let merged;try{merged=VDRProject.mergeProjects(projectPayload(),data);}catch{return false;}
- if(merged.stats.added||merged.stats.conflicts||merged.duplicates.some(d=>d.incomingId!==d.currentId))return false;
- files.replace(handle);if(count(state)!==count(data.state)||spks.length!==data.spks?.length)files.changed();
- fileMessage=()=>tr('loadedFile');closeProjectImport();status();flash(()=>tr('sameFile'));return true;}
+ const {added,conflicts,marked}=merged.stats,settings=plain(data.extra)===plain(ctx.extra.get()),all=lineCount(state)===lineCount(data.state);
+ if(added||!mine&&(!all||!settings||marked||conflicts||Date.parse(data.t0_utc)/1000!==T0||(data.spks||[]).some(s=>!spks.includes(s))
+  ||merged.duplicates.some(d=>d.incomingId!==d.currentId)))return false;
+ carryOn({handle,mark},all&&settings&&!marked&&spks.length===data.spks?.length);return true;}
+projectKeep.onclick=()=>{if(pendingProject)carryOn(pendingProject);};
 function showProjectPreview(){
  const pending=pendingProject;if(!pending||!pending.data)return;
  pending.repaired=(pending.repaired||0)+VDRProject.checkRepetitions(pending.data.state,true);
  const warning=()=>pending.repaired?tr('repairedReadbacks',{count:pending.repaired}):'';
- pending.current=content();projectButtons(blankSession());projectReplace.disabled=false;
+ pending.current=content();projectButtons(blankSession(),pending);projectReplace.disabled=false;
  let merged;
  try{merged=VDRProject.mergeProjects(projectPayload(),pending.data);}
  catch(e){
@@ -1827,8 +1888,12 @@ function showProjectPreview(){
   ownText(projectSummary,()=>tr('mergeFailed',{message:errorText(e)})+warning());
   return;
  }
- const s=merged.stats;ownText(projectSummary,()=>tr('importStats',{added:s.added,duplicates:s.duplicates,conflicts:s.conflicts?tr('importConflicts',{count:s.conflicts}):''})+warning());
- projectMerge.disabled=false;projectReplace.disabled=false;projectConflicts.hidden=!s.conflicts;projectConflicts.open=false;for(const node of projectConflictList.children)localizedText.delete(node);projectConflictList.replaceChildren();
+ // Lines the file does not hold: typed here, or taken out by the person who sends it.
+ const s=merged.stats,only=lineCount(state)-new Set(merged.duplicates.map(d=>d.currentId)).size,own=pending.mine&&!blankSession();
+ if(own)ownText(projectSummary,()=>tr('ownFile')+warning());
+ else ownText(projectSummary,()=>tr('importStats',{added:s.added,duplicates:s.duplicates,marked:s.marked?tr('importMarked',{count:s.marked}):'',
+  conflicts:s.conflicts?tr('importConflicts',{count:s.conflicts}):'',only:only>0?tr('importOnly',{count:only}):''})+warning());
+ projectMerge.disabled=false;projectReplace.disabled=false;projectConflicts.hidden=own||!s.conflicts;projectConflicts.open=false;for(const node of projectConflictList.children)localizedText.delete(node);projectConflictList.replaceChildren();
  for(const conflict of merged.conflicts.slice(0,100)){
   const arr=merged.project.state[conflict.channel]||[],current=arr.find(c=>c.id===conflict.currentId),incoming=arr.find(c=>c.id===conflict.incomingId);
   const row=document.createElement('div');row.style.margin='6px 0';
@@ -1852,9 +1917,12 @@ projectPrepare.onclick=()=>{
 projectMerge.onclick=()=>{
  if(!pendingProject?.data)return;
  try{finishCompose();if(pendingProject.current!==content()){showProjectPreview();const previousSummary=localizedText.get(projectSummary);ownText(projectSummary,()=>previousSummary()+tr('previewChanged'));return;}
-  const merged=VDRProject.mergeProjects(projectPayload(),pendingProject.data);
-  if(merged.stats.added){VDRProject.serializeProject(merged.project);const currentHandle=files.handle();replaceProject(merged.project,currentHandle,true);files.changed();status();}
-  closeProjectImport();flash(()=>merged.stats.added?tr('mergeDone',{count:merged.stats.added,overlaps:merged.stats.conflicts?tr('mergeBoth'):''}):tr('mergeNoNew'));
+  const {data,mark,saving,kept}=pendingProject,merged=VDRProject.mergeProjects(projectPayload(),data),{added,marked,conflicts}=merged.stats;
+  if(added||marked){VDRProject.serializeProject(merged.project);replaceProject(merged.project,null,true,merged.project,{mark,adding:true});status();}
+  else files.saw(mark);
+  if(kept)forgetRefused();
+  closeProjectImport();flash(()=>added?tr('mergeDone',{count:added,overlaps:conflicts?tr('mergeBoth'):''}):marked?tr('mergeMarked',{count:marked}):tr('mergeNoNew'));
+  if(saving)$('saveP').onclick();
  }catch(e){ownText(projectSummary,()=>tr('mergeFailed',{message:errorText(e)}));}
 };
 projectReplace.onclick=()=>{
@@ -1863,24 +1931,26 @@ projectReplace.onclick=()=>{
  // A converted v2/v3 file must not become the save target; saving asks for a new master file.
  try{
   const pending=pendingProject,saveAs=(pending.raw.version!==4&&pending.raw.version!==5)||pending.repaired>0;
-  replaceProject(prepareImport(pending.data),saveAs?null:pending.handle,true,pending.data);
-  if(saveAs)files.changed();
+  replaceProject(prepareImport(pending.data),saveAs?null:pending.handle,true,pending.data,{mark:saveAs?'':pending.mark});
+  if(saveAs||pending.kept)files.changed();
+  if(pending.kept)forgetRefused();
   closeProjectImport();status();
   flash(()=>tr('progressLoaded')+(pending.repaired?tr('repairedReadbacks',{count:pending.repaired}):''));
  }
  catch(e){ownText(projectSummary,()=>tr('loadFailed',{message:errorText(e)}));}
 };
-async function importFile(f,handle=null,generation=null){
+async function importFile(f,handle=null,generation=null,saving=false){
  if(generation===null){closeProjectImport();generation=projectImportGeneration;}
  if(generation!==projectImportGeneration)return;
  try{if(f.size>VDRProject.MAX_PROJECT_BYTES)throw editorError('projectTooLarge');
   const text=await f.text();if(generation!==projectImportGeneration)return;
   if(new Blob([text]).size>VDRProject.MAX_PROJECT_BYTES)throw editorError('projectTooLarge');
-  const raw=JSON.parse(text.replace(/^\uFEFF/,''));let allowLegacy=false;
+  const raw=JSON.parse(text.replace(/^\uFEFF/,'')),mark=await VDRProject.fileMark(text),mine=!!mark&&mark===opened;let allowLegacy=false;
+  if(generation!==projectImportGeneration)return;
   if(raw.version===3){if(!confirm(tr('legacyV3Confirm')))return;allowLegacy=true;}
   const d=raw.version===2?null:VDRProject.validateImport(raw,ctx.recordingId,{allowLegacy});
-  if(d&&openedAgain({raw,data:d,handle}))return;
-  pendingProject={raw,data:d,handle};projectFilename.textContent=f.name;projectLegacy.hidden=raw.version!==2;projectCheck.checked=false;
+  if(d&&openedAgain({raw,data:d,handle,mark,mine}))return;
+  pendingProject={raw,data:d,handle,mark,mine,saving};projectFilename.textContent=f.name;projectLegacy.hidden=raw.version!==2;projectCheck.checked=false;
   projectMerge.disabled=true;projectReplace.disabled=true;projectConflicts.hidden=true;projectOther.open=false;ownText(projectSummary,'');
   if(raw.version===2){const zeroCount=Object.values(raw.state||{}).reduce((n,arr)=>n+(Array.isArray(arr)?arr.filter(c=>c&&Number.isFinite(c.start)&&c.start===c.end).length:0),0);
    projectZero.checked=false;projectZeroLabel.hidden=!zeroCount;projectZeroLabel.style.display=zeroCount?'block':'none';ownText(projectZeroText,()=>tr('legacyZeroCount',{count:zeroCount}));
@@ -1888,6 +1958,12 @@ async function importFile(f,handle=null,generation=null){
   else showProjectPreview();
   projectPanel.hidden=false;projectPanel.scrollIntoView({block:'nearest'});
  }catch(e){if(generation===projectImportGeneration)alert(tr('masterNotLoaded',{message:errorText(e)}));}
+}
+// The browser copy an earlier start could not read and this one can.
+function forgetRefused(){try{localStorage.removeItem(REFUSED);}catch(_){}}
+if(refused){
+ pendingProject={...refused,handle:null,mark:'',kept:true};staticText(projectFilename,'refusedCopy');
+ projectOther.open=false;showProjectPreview();projectPanel.hidden=false;
 }
 $('loadP').onclick=async()=>{
  finishCompose();

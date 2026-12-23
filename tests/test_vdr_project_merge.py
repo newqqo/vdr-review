@@ -86,7 +86,7 @@ console.log(JSON.stringify({first,again,same:JSON.stringify(first.project)===JSO
     assert result["first"]["idMap"] == {"1": 9, "2": 10}
 
 
-@pytest.mark.parametrize("field,value", [("text", "different"), ("spk", "B"), ("st", 1),
+@pytest.mark.parametrize("field,value", [("text", "different"), ("spk", "B"),
                                          ("orig", "different original"), ("ovl", True),
                                          ("origNo", 7)])
 def test_differences_in_any_investigation_content_are_preserved_not_deduplicated(field, value):
@@ -96,6 +96,33 @@ console.log(JSON.stringify(P.mergeProjects(a,b)));
 """)
     assert result["stats"] == {"added": 1, "duplicates": 0, "conflicts": 1}
     assert len(result["project"]["state"]["A1"]) == 2
+
+
+def test_a_line_only_listened_to_or_marked_stays_one_line_with_the_further_mark():
+    result = run_js("""
+const a=project([cue(1,0,2),cue(2,3,5,'reply',{st:2}),cue(3,6,8,'third')]);
+const b=project([cue(1,0,2,'synthetic',{st:1}),cue(2,3,5,'reply'),cue(3,6,8,'third')]);
+const first=P.mergeProjects(a,b),again=P.mergeProjects(first.project,b);
+console.log(JSON.stringify({stats:first.stats,st:first.project.state.A1.map(c=>c.st),kept:a.state.A1[0].st,again:again.stats,back:P.mergeProjects(b,a).project.state.A1.map(c=>c.st)}));
+""")
+    assert result["stats"] == {"added": 0, "duplicates": 3, "conflicts": 0, "marked": 1}
+    assert result["st"] == [1, 2, 0] == result["back"] and result["kept"] == 0
+    assert result["again"] == {"added": 0, "duplicates": 3, "conflicts": 0}
+
+
+def test_a_readback_of_a_line_changed_here_is_not_doubled():
+    result = run_js("""
+const lines=[cue(1,0,2,'ten to port'),cue(2,3,5,'ten to port, sir',{repOf:1}),cue(3,6,8,'steady',{repOf:2})];
+const a=project(JSON.parse(JSON.stringify(lines))),b=project(lines);a.state.A1[0].text='twenty to port';
+const r=P.mergeProjects(a,b);
+// The same numbers in another file, by chance: another text or time is another line.
+const other=P.mergeProjects(project([cue(1,0,2,'x'),cue(2,3,5,'reply',{repOf:1})]),project([cue(1,20,22,'y'),cue(2,3,5,'answer',{repOf:1})]));
+console.log(JSON.stringify({stats:r.stats,lines:r.project.state.A1.map(c=>[c.id,c.text,c.repOf??null]),other:other.stats}));
+""")
+    assert result["stats"]["added"] == 1 and result["stats"]["duplicates"] == 2
+    assert result["lines"] == [[1, "twenty to port", None], [4, "ten to port", None], [2, "ten to port, sir", 1], [3, "steady", 2]] \
+        or sorted(result["lines"], key=lambda x: x[0]) == [[1, "twenty to port", None], [2, "ten to port, sir", 1], [3, "steady", 2], [4, "ten to port", None]]
+    assert result["other"]["added"] == 2
 
 
 def test_id_collisions_and_forward_repetition_references_are_remapped_globally():

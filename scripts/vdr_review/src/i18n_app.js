@@ -735,6 +735,7 @@ const rows=[
  ['unknownVessel','未知船名','Unknown vessel','船名不明','未知船名'],
  ['candidate','{name}（{mmsi}，最近約 {distance} m）','{name} ({mmsi}, closest approx. {distance} m)','{name}（{mmsi}、最接近約{distance} m）','{name}（{mmsi}，最近约 {distance} m）'],
  ['candidateFar','{name}（{mmsi}，最近超過 3 km）','{name} ({mmsi}, never within 3 km)','{name}（{mmsi}、最接近でも 3 km 超）','{name}（{mmsi}，最近超过 3 km）'],
+ ['candidateNone','{name}（{mmsi}，沒有船位）','{name} ({mmsi}, no positions)','{name}（{mmsi}、船位なし）','{name}（{mmsi}，没有船位）'],
  ['otherSelected','對方：{name}','Other vessel: {name}','相手船：{name}','对方：{name}'],
  ['fixedPosition','（固定位置，船位標準差約 {distance} m）',' (fixed position, position SD approx. {distance} m)','（固定位置、船位標準偏差約{distance} m）','（固定位置，船位标准差约 {distance} m）'],
  ['interpolated','（依 AIS 航跡內插）',' (interpolated AIS track)','（AIS航跡から補間）','（按 AIS 航迹插值）'],

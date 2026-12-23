@@ -903,6 +903,17 @@ console.log(JSON.stringify({left:[...storage.keys()].sort(),prompts,shown,stoppe
 
 
 @pytest.mark.skipif(not NODE, reason="node is not installed")
+def test_a_ship_size_that_cannot_be_one_is_left_out_of_the_case():
+    source = source_of("app.js")
+    part = source[source.index("  const sizes = who"):source.index("  const extra = {")]
+    code = "const page={oA:'100',oB:'-1',oC:'0',oD:'',tA:'10000.5',tB:'1e9',tC:'x',tD:'12.5'},$=id=>({value:page[id]});" + part
+    proc = subprocess.run([NODE, "-e", code + "console.log(JSON.stringify([sizes('o'),sizes('t')]))"], check=True, capture_output=True, text=True)
+    assert json.loads(proc.stdout) == [[100, None, None, None], [None, None, None, 12.5]]
+    inputs = re.findall(r'<input type="number"([^>]*) id="[ot][ABCD]"', source_of("app.html"))
+    assert len(inputs) == 8 and all('min="0"' in i and 'max="10000"' in i for i in inputs)
+
+
+@pytest.mark.skipif(not NODE, reason="node is not installed")
 def test_change_source_reloads_only_after_unsaved_work_is_acknowledged():
     source = (ROOT / "scripts/vdr_review/src/app.js").read_text(encoding="utf-8")
     start = source.index("  $('changeSource').onclick = () => {")

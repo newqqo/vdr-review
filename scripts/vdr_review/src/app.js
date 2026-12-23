@@ -638,7 +638,7 @@ $('clearCaches').onclick = async () => {
     }
   } catch { failed = true; }
   try { local = await VDRLocal.counts(); } catch { failed = true; }
-  const count = keys.length ? keys.filter((k) => !/(_sugg|:extra)$/.test(k)).length || keys.length : 0, folders = local.folders;
+  const count = keys.length ? keys.filter((k) => !/(_sugg|_refused|:extra)$/.test(k)).length || keys.length : 0, folders = local.folders;
   if (!keys.length && !local.folders && !local.indexes) { text('cachemsg', failed ? 'clearFailed' : 'clearAllNone'); return; }
   if (!confirm(tr('clearAllConfirm', { count, folders }))) return;
   if (activeEditor?.stopCache() === false) failed = true;
@@ -1269,9 +1269,11 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
 
   // 事件標記與設定（存瀏覽器；也隨編輯檔匯出）
   const radarClock = $('radarClock');
+  // A size that cannot be one is left out: it must never stand in the way of saving the transcript.
+  const sizes = who => ['A', 'B', 'C', 'D'].map(k => { const v = +$(who + k).value; return v > 0 && v <= 10000 ? v : null; });
   const extra = {
     get: () => ({ radar_clock: radarClock.value, events: noteWindow().text, note_duration_ms: W1 - W0, other: osel.value, ais_source: $('aisSource').value, fixed: $('fixed').checked, time_offset_s: OFS, time_offset_basis: OFS_BASIS,
-                  own_dims: ['A', 'B', 'C', 'D'].map((k) => +$('o' + k).value || null), other_dims: ['A', 'B', 'C', 'D'].map((k) => +$('t' + k).value || null), transcription_exports: exportHistory }),
+                  own_dims: sizes('o'), other_dims: sizes('t'), transcription_exports: exportHistory }),
     set: (input, origin = {}) => {
       const x = { ...defaultExtra, ...input };
       setRadarClock(x.radar_clock);

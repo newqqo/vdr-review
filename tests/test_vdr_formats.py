@@ -1519,11 +1519,15 @@ const $=id=>({value:mode}), esc=x=>x, candidateLabels=()=>{}, reviewStart=()=>cl
 function choose(value){mode=value;refreshCandidates();return cands.map(([k,d])=>[k,Math.round(d)]);}
 const auto=choose('vdr-first'), vdr=choose('vdr'), csv=choose('gatehouse');
 clock=2000;
-console.log(JSON.stringify([auto,vdr,csv,choose('gatehouse')]));
+const shifted=choose('gatehouse');
+// A vessel saved with the case stays chosen until its AIS file is added again.
+osel.value='B';S.csv=null;const waiting=choose('vdr-first'),kept=osel.value;
+console.log(JSON.stringify([auto,vdr,csv,shifted,waiting,cands[0][1],kept]));
 """
-    auto, vdr, csv, shifted = run_node(script)
+    auto, vdr, csv, shifted, waiting, distance, kept = run_node(script)
     assert auto == [["A", 103]] and vdr == []
     assert csv == [["A", 103], ["B", 103]] and shifted == []
+    assert waiting == [["B", 0]] and distance is None and kept == "B"
 
 
 def test_prefetch_does_not_let_a_size_hint_override_the_read_or_an_earlier_error():

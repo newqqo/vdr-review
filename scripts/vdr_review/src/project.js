@@ -281,8 +281,15 @@ function mergeProjects(current, incoming) {
   // The validated base is independent of current. Only channel arrays change during the merge.
   const state = Object.fromEntries(Object.entries(base.state).map(([ch, cues]) => [ch, cues.slice()]));
   const project = { ...base, state }, idMap = {}, duplicates = [], conflicts = [], added = [];
-  const starts = new Map(), nodes = new Map(), dependants = new Map(), ready = [];
+  const starts = new Map(), nodes = new Map(), dependants = new Map(), ready = [], here = new Map();
   const cueSignature = signatureForMerge();
+  // The same line in both files: it has the same number, and says and reads back the same. Looked at before anything else, because
+  // the line it reads back may have been corrected in one of them. A line that was only confirmed or marked since is the same too.
+  function twin(channel, cue, start, end) {
+    const mine = here.get(cue.id);
+    if (!mine || mine.ch !== channel || mine.cue.text !== cue.text || cueTick(mine.cue.start) !== cueTick(start)) return;
+    return cueSignature({ ...cue, start, end, st: mine.cue.st }) === cueSignature(mine.cue) ? mine.cue : undefined;
+  }
   // A duplicate requires the same channel and rounded start. Store the
   // first cue directly. Only build complete keys for possible matches.
   function match(channel, cue) {
@@ -299,9 +306,10 @@ function mergeProjects(current, incoming) {
     if (!other) group.set(signature, cue);
     return other;
   }
-  let nextId = base.uid, existingCount = 0;
+  let nextId = base.uid, existingCount = 0, marked = 0;
   for (const [ch, cues] of Object.entries(base.state)) for (const cue of cues) {
     existingCount++;
+    here.set(cue.id, { ch, cue });
     match(ch, cue);
   }
   for (const [ch, cues] of Object.entries(other.state)) {
@@ -325,9 +333,13 @@ function mergeProjects(current, incoming) {
     if (!Number.isFinite(shifted.start) || !Number.isFinite(shifted.end) || shifted.end <= shifted.start
         || Math.abs(shifted.start) > 3155760000 || Math.abs(shifted.end) > 3155760000)
       fail('project.mergedTime');
+    const same = twin(ch, cue, shifted.start, shifted.end);
     if (own(cue, 'repOf')) shifted.repOf = idMap[cue.repOf];
-    const previous = match(ch, shifted);
+    const previous = same || match(ch, shifted);
     if (previous) {
+      // What either has listened to is listened to, and what either could not make out stays marked.
+      const st = Math.max(previous.st, cue.st);
+      if (st !== previous.st) { previous.st = st; marked++; }
       idMap[cue.id] = previous.id;
       duplicates.push({ channel: ch, incomingId: cue.id, currentId: idMap[cue.id] });
     } else {
@@ -387,7 +399,7 @@ function mergeProjects(current, incoming) {
     if (own(other, 'migration')) entry.migration = jsonCopy(other.migration, 0);
     project.import_history = [...history, entry];
   }
-  return { project: createProject(project), stats: { added: added.length, duplicates: duplicates.length, conflicts: conflicts.length },
+  return { project: createProject(project), stats: { added: added.length, duplicates: duplicates.length, conflicts: conflicts.length, ...(marked ? { marked } : {}) },
     conflicts, duplicates, idMap, timeShiftSeconds };
 }
 const STREAM_THRESHOLD = 16 * 1024 * 1024;
@@ -662,6 +674,19 @@ function serialize(payload, stringify) {
   }
   return text;
 }
+/** What tells the contents of one case file from another; empty where the browser cannot work it out. @param {string} text */
+async function fileMark(text) {
+  try { return await sha256(text.replace(/^\uFEFF/, '')); } catch { return ''; }
+}
+/** Whether the file holds something that was never on screen here: somebody else saved into it. @param {any} handle @param {Set<string>} [seen] */
+async function changedElsewhere(handle, seen) {
+  if (!seen?.size || typeof handle.getFile !== 'function') return false;
+  let text;
+  try { text = await (await handle.getFile()).text(); } catch { return false; }   // moved or deleted: written anew, as before
+  if (!text.trim()) return false;
+  const mark = await fileMark(text);
+  return !!mark && !seen.has(mark);
+}
 async function saveProject(options) {
   const text = serializeProject(options.data), name = safeDownloadName(options.name);
   // No awaits before the picker: browser activation belongs to the user's click.
@@ -682,13 +707,18 @@ async function saveProject(options) {
     let writer;
     try {
       writer = await handle.createWritable();
+      // Only for the file saved into before: one just picked was confirmed in the browser's own window.
+      if (options.handle && await changedElsewhere(handle, options.seen)) {
+        if (typeof writer.abort === 'function') await writer.abort();
+        return superseded() ? interrupted : { saved: false, changed: true, handle };
+      }
       if (!superseded()) await writer.write(blob);
       if (superseded()) {
         if (typeof writer.abort === 'function') await writer.abort();
         return interrupted;
       }
       await writer.close();
-      return { saved: true, handle, mode: 'file' };
+      return { saved: true, handle, mode: 'file', mark: await fileMark(text) };
     } catch (e) {
       if (writer && typeof writer.abort === 'function') { try { await writer.abort(); } catch (_) { /* retain the original write error */ } }
       throw e;
@@ -698,7 +728,7 @@ async function saveProject(options) {
   const a = root.document.createElement('a'), url = root.URL.createObjectURL(blob);
   a.href = url; a.download = name;
   try { a.click(); } finally { root.setTimeout(() => root.URL.revokeObjectURL(url), 10000); }
-  return { saved: false, downloaded: true, mode: 'download', handle: null,
+  return { saved: false, downloaded: true, mode: 'download', handle: null, mark: await fileMark(text),
     message: ui('project.downloadSent') };
 }
 async function bytesOf(data) {
@@ -1002,7 +1032,7 @@ async function zipEntries(entries) {
   v.setUint32(12, centralSize, true); v.setUint32(16, offset, true);
   return new Blob([...locals, ...central, end], { type: 'application/zip' });
 }
-const api = { validateImport, createProject, migrateLegacyV2, mergeProjects, saveProject, serializeProject, createRecoveryWriter, checkRepetitions,
+const api = { validateImport, createProject, migrateLegacyV2, mergeProjects, saveProject, fileMark, serializeProject, createRecoveryWriter, checkRepetitions,
   MAX_PROJECT_BYTES, sha256, withChecksums, zipEntries, crc32, extendCrc32, Sha256, createChecksums, createWavBuilder, yieldTask, createYieldPoint, sortIndexRows, encodeIndex };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.VDRProject = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
