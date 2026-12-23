@@ -20,7 +20,7 @@ import traceback
 
 from verify_longform import (BROWSERS, ROOT, START, assert_bounded, assert_map_only_network, diagnostic,
                              datetime_local_value, emit, enable_virtual_project_file,
-                             minute_path, open_page, reveal_control, set_editmode, save_project, seek, wait_until)
+                             minute_path, open_page, reveal_control, set_editmode, save_project, seek, wait_until, ticked_channels)
 
 CHANNELS = {"A1": 14000, "A2": 14000, "A3": 14000, "C1": 8000}
 SAMPLES = {"A1": (5, 25), "A2": (15, 35), "A3": (25.25, 46.25), "C1": (10, 25)}
@@ -177,7 +177,7 @@ def label_click(page, channel: str, *, playing: bool) -> dict:
         state = {key: value for key, value in diagnostic(page).items() if key not in ("channels", "W0", "W1")}
         raise AssertionError(f"Channel label {channel} did not settle (playing={playing}): {state}") from error
     after = diagnostic(page)
-    assert page.locator("#exportChannel").input_value() == channel
+    assert ticked_channels(page) == [channel]
     assert after["paused"] != playing
     delta = after["currentTime"] - before["currentTime"]
     assert abs(delta) < (2 if playing else 0.25), f"Label changed playback time: {delta}"
@@ -193,7 +193,7 @@ def wave_click(page, channel: str, fraction: float, *, playing: bool) -> dict:
     canvas.click(position={"x": box["width"] * fraction, "y": box["height"] / 2})
     page.wait_for_function("o=>!__vdrReview.player.seeking&&__vdrReview.player.channel===o.ch&&__vdrReview.player.paused!==o.playing", arg={"ch": channel, "playing": playing})
     after = diagnostic(page)
-    assert page.locator("#exportChannel").input_value() == channel
+    assert ticked_channels(page) == [channel]
     assert after["paused"] != playing
     assert abs(after["currentTime"] - expected) < (2 if playing else 0.25), (expected, after["currentTime"])
     assert_bounded(after["stats"], page=page)
@@ -324,7 +324,7 @@ def activity_checks(page, out: Path, *, synthetic: bool, expected: int) -> dict:
         page.wait_for_function("ch=>!__vdrReview.player.seeking&&__vdrReview.player.channel===ch&&!__vdrReview.player.paused", arg=channel)
         after = diagnostic(page)
         assert page.locator("#ch").input_value() == channel
-        assert page.locator("#exportChannel").input_value() == channel
+        assert ticked_channels(page) == [channel]
         assert target - .1 <= after["currentTime"] <= target + 2, (target, after["currentTime"])
         # Only that part is played. Space is playback although the mouse left the focus on the button.
         if synthetic:

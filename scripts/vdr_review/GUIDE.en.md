@@ -170,7 +170,7 @@ When an urgent order is read back before it is finished: type the order, press "
 - When you change the channel, the line takes its start and end from what you have just heard on that channel. The tool does not guess which channel is speaking: the same words are often recorded by the bridge microphones and on VHF at once.
 - If a line is on the wrong channel, click its label and pick the right one. "Undo" takes it back.
 - Click any line to edit it; there is no need to change the channel first.
-- SRT and WAV exports are still of the chosen channel; the review sheet has every channel.
+- "Export clip" starts with the channels being heard ticked; see [Exporting part of a recording](#exporting-part-of-a-recording). The SRT under "Export and manage" and the WAV in the results package are of the channel in the channel list; the review sheet has every channel.
 
 ### Selecting and editing
 
@@ -193,9 +193,9 @@ Lines you type yourself need no confirming. Lines imported from subtitles are ma
 
 ### Starting from a transcription tool
 
-1. Press "Export clip / Import SRT", choose the channel and range, and press "Audio (WAV)" or "Whole recording (WAV)". "Now" beside a time fills in the playback position. The ZIP holds a WAV, a time-alignment JSON and a source manifest.
+1. Press "Export clip / Import SRT", choose the range, tick the channels, and press "Audio (WAV)", or "Whole recording (WAV)" for all of it. For each channel the ZIP holds a WAV, a time-alignment JSON and a source manifest.
 2. Transcribe that WAV with any tool that supports SRT.
-3. Press "Import SRT" and choose the SRT together with the time-alignment JSON from the same package. Imported lines are marked "Not listened yet" and must be checked by listening.
+3. Press "Import SRT" and choose the SRT together with the time-alignment JSON of the same channel. Imported lines are marked "Not listened yet" and must be checked by listening.
 
 ### Saving the case
 
@@ -375,22 +375,38 @@ The VDR clock may be wrong. Press "Not corrected" in the playback bar to open "R
 | Values CSV | Position, speed, course, rudder, telegraph, revolutions and more over the loaded range, one row every 1–60 seconds |
 | Raw sentences CSV | Every sentence in the loaded range that passes the filter of "Raw sentences" |
 | Saved radar / ECDIS picture | The image shown now, as PNG |
-| Video (MP4) | Screens, ship's state, transcript and sound of the chosen range; see [Making a video](#making-a-video) |
+| "Audio (WAV)" in Export clip | The chosen range on the channels ticked; see [Exporting part of a recording](#exporting-part-of-a-recording) |
+| "Copy transcript" in Export clip | The lines in the chosen range on the channels ticked, with the same columns as "Copy transcript" below |
+| "Video (MP4)" in Export clip | Screens and ship's state of the chosen range, with the transcript and sound of the channels ticked; see [Making a video](#making-a-video) |
 | Export investigation results (ZIP) | Ten files, among them the case file, the review table of all channels, the WAV and SRT of the selected channel and the full event sequence; see [Contents of the exports](#contents-of-the-exports) |
 | "Copy table" in Events | The events listed now, each with the ship's state at that time. Nothing is saved; paste it into Word or Excel. See [Events](#events) |
-| "Copy table" in Export and manage | The lines of all channels in the loaded range in time order, as three columns: time, recorded speech, remarks. Nothing is saved; paste it into Word or Excel |
-| Single files | The review CSV, the SRT of this channel, or the full WAV of this channel with its source manifest |
+| "Copy transcript" in Export and manage | The lines of all channels in the loaded range in time order, as three columns: time, recorded speech, remarks. Nothing is saved; paste it into Word or Excel |
+| Single files | The review CSV, or the SRT of this channel |
 | Printable transcript | Lines of all loaded channels that overlap the range, in time order; lines that cross a boundary keep their full text and times |
+
+"Copy" puts the whole table on the clipboard with one click; nothing has to be selected first. Pasted into Word or Excel it is a table.
 
 **Screen filters do not hide data you hand over.** The results contain the transcript of all channels, notes, coordinates and source information. Before handing them over, confirm that the recipient is entitled to receive them. Keep the original VDR data separately, read-only.
 
-### Making a video
+### Exporting part of a recording
 
-1. Choose the channels to hear (several can be heard together) and the radar and ECDIS screens to show. To mark the other vessel on the plot, choose it under "Other vessel" first.
-2. Press "Export clip / Import SRT". Press "Now" beside the start when playback is at the beginning, and "Now" beside the end when it is at the end, or type the times.
-3. Press "Video (MP4)". It can be 10 minutes at most; "Cancel export" stops it.
+For example ten minutes of two microphones and one VHF:
+
+1. Press "Export clip / Import SRT". Press "Now" beside the start when playback is at the beginning, and "Now" beside the end when it is at the end, or type the times.
+2. Tick the channels. Those being heard are ticked at first, and again whenever you listen to other channels.
+3. Press what you need: "Audio (WAV)", "Copy transcript" or "Video (MP4)".
 
 ![Choosing the range and exporting](https://newqqo.github.io/vdr-review/manual/clip.en.png)
+
+- The audio is one ZIP; each channel has its own WAV, time alignment and source manifest. If one of the channels has no recording in the range, the export stops and names it.
+- The transcript has the lines that overlap the range; no line is cut.
+- "Whole recording (WAV)" ignores the range and exports the channels ticked from beginning to end.
+
+### Making a video
+
+1. Choose the radar and ECDIS screens to show. To mark the other vessel on the plot, choose it under "Other vessel" first.
+2. Choose the range and tick the channels as in [Exporting part of a recording](#exporting-part-of-a-recording).
+3. Press "Video (MP4)". It can be 10 minutes at most; "Cancel export" stops it.
 
 ![The finished video](https://newqqo.github.io/vdr-review/manual/video.en.png)
 
@@ -400,8 +416,8 @@ The VDR clock may be wrong. Press "Not corrected" in the playback bar to open "R
 | Radar / ECDIS | The screens in view, with the time of capture below each |
 | AIS plot | Only with a single screen, or where the screens leave a place empty. North up with the own ship in the middle; the radius of the outer ring is written below, vectors are 6 minutes, and the line is the own track of the last half hour |
 | Ship's state | The same as below the play bar |
-| Transcript | The channels being heard; each line stays for 15 seconds after it ends |
-| Sound | The channels being heard, with the ears they are set to; without enhanced sound and volume |
+| Transcript | The channels ticked; each line stays for 15 seconds after it ends |
+| Sound | The channels ticked, with the ears set for them under "Sound"; without enhanced sound and volume |
 
 The video is drawn anew and compressed, to explain what happened. As evidence use the original files, the WAV and the saved radar / ECDIS pictures. It needs Chrome or Edge.
 

@@ -343,6 +343,19 @@ def reveal_control(page, selector: str) -> None:
     }""")
 
 
+def ticked_channels(page) -> list[str]:
+    """The channels ticked in "Export clip"."""
+    return page.locator("#exportChannels input").evaluate_all("list => list.filter(e => e.checked).map(e => e.value)")
+
+
+def tick_channels(page, *channels: str) -> None:
+    """Tick these channels in "Export clip" and no other."""
+    for tick in page.locator("#exportChannels input").all():
+        if tick.is_checked() != (tick.get_attribute("value") in channels):
+            tick.click()
+    assert ticked_channels(page) == list(channels), (ticked_channels(page), channels)
+
+
 def set_editmode(page, on: bool) -> None:
     """Switch the advanced tools, then close the option popover that holds the switch."""
     reveal_control(page, "#editmode")
@@ -376,8 +389,8 @@ def synthetic_roundtrip(page, out: Path, time_offset: float = 0) -> dict:
     raw_start = first["W0"] / 1000
     offset, length = 3658, 6
     local = datetime.fromtimestamp(raw_start + 8 * 3600, timezone.utc)
-    reveal_control(page, "#exportChannel")
-    page.locator("#exportChannel").select_option("A1")
+    reveal_control(page, "#exportChannels")
+    tick_channels(page, "A1")
     page.locator("#exportStart").fill((local + timedelta(seconds=offset)).strftime("%Y-%m-%d %H:%M:%S"))
     page.locator("#exportEnd").fill((local + timedelta(seconds=offset + length)).strftime("%Y-%m-%d %H:%M:%S"))
     if time_offset:
@@ -454,7 +467,7 @@ def run_one(browser, html: Path, source: Path, out: Path, *, synthetic: bool,
                 emit("whole_export_started", synthetic_hours=4, expected_wav_bytes=403200044)
                 reveal_control(page, "#exportWhole")
                 with page.expect_download(timeout=600000) as download:
-                    page.locator("#exportChannel").select_option("A1")
+                    tick_channels(page, "A1")
                     page.locator("#exportWhole").click()
                 whole = out / "synthetic-whole-4h.zip"
                 retry = page.locator("#archiveRetry")

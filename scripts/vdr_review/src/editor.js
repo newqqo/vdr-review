@@ -1,5 +1,5 @@
 // 逐字稿核聽編輯面板：播放時間＝本次時段開始後的秒數（與匯出的 WAV 同基準）。
-// ctx：{au, sel, channels:[...], T0（UTC秒）, LT（時區秒）, ENV:{ch:Uint8Array}, ENVR, VHF:{ch:[[s,e]]}, KEY, NAME, wav(ch)->{blob,rate}, extra:{get,set}, exportWav(ch)}
+// ctx：{au, sel, channels:[...], T0（UTC秒）, LT（時區秒）, ENV:{ch:Uint8Array}, ENVR, VHF:{ch:[[s,e]]}, KEY, NAME, wav(ch)->{blob,rate}, extra:{get,set}}
 (function (root) {
 'use strict';
 if(typeof module!=='undefined'&&module.exports){require('./i18n_editor.js');if(typeof globalThis.VDRI18n==='undefined')globalThis.VDRI18n=require('./i18n.js');}
@@ -1557,7 +1557,7 @@ function prepareCsv(bundle=false){
 }
 const projectName=()=>ctx.NAME+tr('projectSuffix');
 const report=typeof module!=='undefined'&&module.exports?require('./report.js'):root.VDRReport;
-const reviewSheet=data=>report.summarize(data,{channels:CH,selected:sel.value,name:ctx.NAME,
+const reviewSheet=(data,channels=CH)=>report.summarize(data,{channels,selected:sel.value,name:ctx.NAME,
  duration:ctx.dur,unresolved:ctx.unresolvedNotes?.()||[]});
 const dialog=$('handoffDialog');
 function previewHandoff(){
@@ -1576,13 +1576,20 @@ $('exReport').onclick=()=>{
  const sheet=reviewSheet(projectPayload());
  dl(ctx.NAME+'_'+sheet.text('sheet'),report.printable(sheet),'text/html;charset=utf-8');
 };
-$('exCopy').onclick=async()=>{
- finishCompose();flushTyping();
- const table=report.table(reviewSheet(projectPayload())),count=table.count;
+async function copyLines(sheet){
+ const table=report.table(sheet),count=table.count;
  if(!count){flash(()=>tr('copyNone'));return;}
- try{await VDRViewUtil.toClipboard(table,$('exCopy').ownerDocument);flash(()=>tr('copied',{count}));}
- catch(e){flash(()=>tr('copyFailed',{message:errorText(e)}));}
-};
+ await VDRViewUtil.toClipboard(table,$('exCopy').ownerDocument);flash(()=>tr('copied',{count}));
+}
+const copying=job=>async()=>{finishCompose();flushTyping();try{await copyLines(job());}catch(e){flash(()=>tr('copyFailed',{message:errorText(e)}));}};
+$('exCopy').onclick=copying(()=>reviewSheet(projectPayload()));
+// "Export clip": the lines of the channels ticked there that are spoken in its range, whole.
+$('exportCopy').onclick=copying(()=>{
+ const sheet=reviewSheet(projectPayload(),ctx.exportRange.channels()),[from,to]=ctx.exportRange.seconds();
+ if(!(to>from))throw editorError('copyRange');
+ sheet.rows=sheet.rows.filter(({c})=>c.end>from&&c.start<to);
+ return sheet;
+});
 $('exSrt').onclick=()=>{finishCompose();flushTyping();dl(ctx.NAME+'_'+sel.value+tr('srtSuffix'),srtText(),'text/plain');};
 $('exCsv').onclick=()=>{
  finishCompose();flushTyping();
@@ -1906,9 +1913,6 @@ $('edreset').onclick=()=>{
  const removed=new Set(linesOn(sel.value).map(c=>c.id));
  state[sel.value]=[];updateReadbacks(removed);active=null;render();save();
 };
-$('exWav').onclick=async()=>{finishCompose();flushTyping();const button=$('exWav');button.disabled=true;flash(()=>tr('audioBusy'));
- try{await ctx.exportWav(sel.value);flash(()=>tr('audioDone'));}
- catch(error){flash(()=>error.uiKey==='exportCancelled'?errorText(error):tr('audioFailed',{message:errorText(error)}));}finally{button.disabled=false;}};
 renderSpk();render();lastState=reviewSnapshot();lastContent=content();status();if(resumed)flash(resumed);
 window.addEventListener('beforeunload',e=>{finishCompose();flushTyping();if(!leaving&&files.dirty()){e.preventDefault();e.returnValue=tr('unloadUnsaved');}});
 window.addEventListener('pagehide',flushTyping);

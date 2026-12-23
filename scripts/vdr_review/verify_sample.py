@@ -26,7 +26,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import sample_export as SAMPLE  # noqa: E402
 from verify_furuno import finish_load, radar_ready, seek, wait_until  # noqa: E402
-from verify_longform import BROWSERS, ROOT, assert_map_only_network, diagnostic, open_page  # noqa: E402
+from verify_longform import BROWSERS, ROOT, assert_map_only_network, diagnostic, open_page, tick_channels, ticked_channels  # noqa: E402
 
 LEVEL_JS = """async ({ch, start, end}) => {
   const r = await window.__vdrReview.store.readRange(ch, start, end);
@@ -91,6 +91,7 @@ def verify(browser, html: Path, folder: Path) -> dict:
         result["search"] = check_event_search(page)
         result["measure"] = check_measure(page)
         result["copied"] = check_copied_table(page)
+        result["clip"] = check_clip(page)
         result["steady"] = check_steady(page, t0)
         result["night"] = check_night(page)
         result["layouts"] = check_layouts(page)
@@ -1160,6 +1161,53 @@ def check_copied_table(page) -> dict:
     assert any(v.endswith("Synthetic order") for v in said) and any(v.endswith("Synthetic order, sir") for v in said), said
     assert [row[0] for row in cells[1:]] == sorted(row[0] for row in cells[1:]) and page.locator("#edcompose").input_value() == "", cells
     return {"lines": count, "head": cells[0]}
+
+
+def check_clip(page) -> dict:
+    """Part of the recording on several channels: one ZIP, and the transcript of that part as a table (#311)."""
+    names = page.locator("#ch option").evaluate_all("list => list.map(e => e.value)")
+    current = page.locator("#ch").input_value()
+    pair = [n for n in names if n in (current, next(n for n in names if n != current))]
+    page.locator("#transcriptionFlow > summary").click()
+    assert ticked_channels(page) == [current], ticked_channels(page)
+    page.locator("#exportStart").fill("2030-01-01 16:00:10")
+    page.locator("#exportEnd").fill("2030-01-01 16:00:13")
+    tick_channels(page, *pair)
+    with page.expect_download() as download:
+        page.locator("#exportRange").click()
+    with zipfile.ZipFile(download.value.path()) as archive:
+        members = archive.namelist()
+        audio = [archive.getinfo(n).file_size for n in members if n.endswith(".wav")]
+        assert archive.testzip() is None and len(members) == 6 and len(audio) == 2, members
+        manifests = [json.loads(archive.read(n)) for n in members if n.endswith("_來源清單.json")]
+    assert [m["channel"] for m in manifests] == pair, [m["channel"] for m in manifests]
+    assert audio == [44 + 3 * 2 * m["sample_rate"] for m in manifests], audio
+    # Nothing ticked: both exports say so, and nothing is sent.
+    tick_channels(page)
+    page.locator("#exportRange").click()
+    page.wait_for_function("document.querySelector('#exportstatus').textContent.includes('請勾選聲道')")
+    page.locator("#exportCopy").click()
+    page.wait_for_function("document.querySelector('#edsave').textContent.includes('請勾選聲道')")
+    # The whole range on every channel is the table of "Export and manage"; up to the first line there is nothing.
+    tick_channels(page, *names)
+    page.locator("#exportStart").fill("2030-01-01 16:00:00")
+    page.locator("#exportEnd").fill("2030-01-01 16:02:00")
+    page.locator("#exportCopy").click()
+    page.wait_for_function("document.querySelector('#edsave').textContent.startsWith('已複製 ')")
+    cells, _ = pasted(page)
+    first = re.search(r"\d\d:\d\d:\d\d", cells[1][0]).group()
+    assert len(cells) > 2 and first > "16:00:00", cells
+    page.locator("#exportEnd").fill("2030-01-01 " + first)
+    page.locator("#exportCopy").click()
+    page.wait_for_function("document.querySelector('#edsave').textContent.includes('尚無逐字稿')")
+    tick_channels(page, current)
+    page.locator("#transcriptionFlow > summary").click()
+    page.locator("#deliveryOptions > summary").click()
+    page.locator("#exCopy").click()
+    page.wait_for_function("document.querySelector('#edsave').textContent.startsWith('已複製 ')")
+    assert pasted(page)[0] == cells
+    page.locator("#deliveryOptions > summary").click()
+    return {"members": members, "lines": len(cells) - 1}
 
 
 def check_steady(page, t0: int) -> dict:

@@ -11,7 +11,7 @@ import tempfile
 import zipfile
 
 from verify_furuno import finish_load
-from verify_longform import BROWSERS, enable_virtual_project_file, reveal_control, set_editmode, save_project, TAIPEI
+from verify_longform import BROWSERS, enable_virtual_project_file, reveal_control, set_editmode, save_project, TAIPEI, tick_channels
 from verify_workbench import create_workbench_fixture, upload_project
 
 
@@ -119,7 +119,7 @@ def exercise(browser, html: Path, source: Path) -> None:
         # Hold the archive open after decoding to exercise both cancellation
         # and a packaging failure without depending on a fast real-time click.
         reveal_control(page, "#exportWhole")
-        page.locator("#exportChannel").select_option("A1")
+        tick_channels(page, "A1")
         page.evaluate("""() => {
             window.packOriginal = VDRProject.zipEntries;
             VDRProject.zipEntries = entries => new Promise(resolve => {
@@ -128,7 +128,7 @@ def exercise(browser, html: Path, source: Path) -> None:
         }""")
         page.locator("#exportWhole").click()
         page.wait_for_function("typeof window.resumePacking === 'function'")
-        for selector in ("#exportRange", "#exportWhole", "#exWav", "#exBundle"):
+        for selector in ("#exportRange", "#exportWhole", "#exportVideo", "#exBundle"):
             assert page.locator(selector).is_disabled(), selector
         page.locator("#exportCancel").click()
         page.evaluate("window.resumePacking()")
@@ -156,7 +156,7 @@ def exercise(browser, html: Path, source: Path) -> None:
             };
         }""")
         reveal_control(page, "#exportWhole")
-        page.locator("#exportChannel").select_option("A1")
+        tick_channels(page, "A1")
         page.locator("#exportWhole").click()
         page.wait_for_function("document.querySelector('#exportstatus').textContent.includes('synthetic read failure')")
         assert not downloads and not requests and not errors, (downloads, requests, errors)

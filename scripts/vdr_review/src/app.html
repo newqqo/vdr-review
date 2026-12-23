@@ -558,6 +558,8 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
 .sheet{position:absolute;bottom:42px;left:8px;right:8px;z-index:5;max-height:55dvh;overflow:auto;padding:14px;background:white;border:1px solid var(--line);border-radius:8px;box-shadow:0 4px 24px #0e30402b;overflow-wrap:anywhere;font-size:14px}
 .sheet :where(select,input,button){max-width:100%}
 .sheet details.menu{align-self:flex-start}
+.clip-channels{display:flex;gap:10px;align-items:baseline;font-size:13.5px;margin:9px 0}.clip-channels[hidden]{display:none}.clip-channels>span{flex:none}#exportChannels{display:flex;flex-wrap:wrap;gap:4px 14px;min-width:0}
+#transcriptionFlow .bar{margin:12px 0 0;border-top:1px solid var(--grid);padding-top:10px}
 .sheet details.menu>div{display:flex;flex-direction:column;gap:4px;margin-top:5px;padding:4px;background:var(--soft);border:1px solid var(--grid);border-radius:5px}
 @container editor (max-width:600px){
  #edpanel>.edhead,.edfoot{padding:6px 8px}
@@ -913,15 +915,17 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
   </div>
   <details id="deliveryOptions" class="secondary"><summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg><span data-i18n="ui.exportOther">匯出與管理</span></summary><div class="erow sheet">
    <button id="exBundle" class="pbtn" title="一個 ZIP：案件主檔、核聽表格、字幕、本聲道音檔與來源清單" data-i18n="action.exportResults" data-i18n-title="ui.bundleHint">匯出調查成果</button>
-   <button type="button" id="exCopy" title="本時段各聲道的句子，依時間排成「時間、內容、備註」三欄，貼到 Word 或 Excel" data-i18n="ui.copyTable" data-i18n-title="ui.copyTableHint">複製表格</button>
+   <button type="button" id="exCopy" title="本時段各聲道的句子，依時間排成「時間、內容、備註」三欄，貼到 Word 或 Excel" data-i18n="ui.copyTranscript" data-i18n-title="ui.copyTableHint">複製逐字稿</button>
    <details class="menu"><summary data-i18n="ui.exportForOthers">⤓ 單一檔案</summary><div>
-    <button id="exCsv" data-i18n="ui.csvExport">表格（Excel 可開，全部聲道）</button><button id="exSrt" data-i18n="ui.srtExport">字幕檔 SRT（本聲道、本次時段）</button><button id="exWav" data-i18n="ui.wavExport">整段音檔 WAV＋來源清單（本聲道）</button></div></details>
+    <button id="exCsv" data-i18n="ui.csvExport">表格（Excel 可開，全部聲道）</button><button id="exSrt" data-i18n="ui.srtExport">字幕檔 SRT（本聲道、本次時段）</button></div></details>
    <details class="menu"><summary data-i18n="ui.other">⋯ 匯入與清除</summary><div>
     <button id="imSugBtn" data-i18n="ui.importSpeakerSuggestions">匯入講者建議（聲紋）</button><input type="file" id="imSug" accept=".json" hidden>
     <button id="edreset" data-i18n="ui.clearChannel">清空本聲道全部句子</button><button id="edclearcache" data-i18n="ui.clearThisCache">清除本案的瀏覽器暫存</button></div></details></div></details>
 <details id="transcriptionFlow"><summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 12h5m3 0h4M6 16h2m3 0h7"/></svg><span data-i18n="srt.title">匯出片段／匯入 SRT</span></summary><div class="sheet">
- <div class="set"><label><span data-i18n="ui.begin">開始</span> <input id="exportStart" size="19" aria-label="匯出開始日期時間" data-i18n-aria-label="ui.exportStartAria"><button type="button" class="chip ghost" data-playhead="exportStart" title="填入播放位置的時間" data-i18n="ui.playheadHere" data-i18n-title="ui.playheadHint">此刻</button></label><label><span data-i18n="ui.end">結束</span> <input id="exportEnd" size="19" aria-label="匯出結束日期時間" data-i18n-aria-label="ui.exportEndAria"><button type="button" class="chip ghost" data-playhead="exportEnd" title="填入播放位置的時間" data-i18n="ui.playheadHere" data-i18n-title="ui.playheadHint">此刻</button></label><button id="exportVideo" class="pbtn" title="正在顯示的雷達／ECDIS 畫面、船況、逐字稿和聽到的聲音，最長 10 分鐘" data-i18n="ui.exportVideo" data-i18n-title="ui.exportVideoHint">影片 MP4</button><label><span data-i18n="ui.channel">聲道</span> <select id="exportChannel"></select></label><button id="exportRange" class="pbtn" data-i18n="srt.exportSegment">音檔 WAV</button><button id="exportWhole" class="pbtn" data-i18n="srt.exportWhole">整份錄音 WAV</button></div>
- <div class="bar"><button id="imSrtBtn" class="pbtn" data-i18n="srt.import">匯入 SRT</button><input type="file" id="imSrt" accept=".srt" hidden></div>
+ <div class="set"><label><span data-i18n="ui.begin">開始</span> <input id="exportStart" size="19" aria-label="匯出開始日期時間" data-i18n-aria-label="ui.exportStartAria"><button type="button" class="chip ghost" data-playhead="exportStart" title="填入播放位置的時間" data-i18n="ui.playheadHere" data-i18n-title="ui.playheadHint">此刻</button></label><label><span data-i18n="ui.end">結束</span> <input id="exportEnd" size="19" aria-label="匯出結束日期時間" data-i18n-aria-label="ui.exportEndAria"><button type="button" class="chip ghost" data-playhead="exportEnd" title="填入播放位置的時間" data-i18n="ui.playheadHere" data-i18n-title="ui.playheadHint">此刻</button></label></div>
+ <div class="clip-channels" id="exportChannelRow"><span data-i18n="ui.channel">聲道</span><div id="exportChannels" role="group" aria-label="聲道" data-i18n-aria-label="ui.channel"></div></div>
+ <div class="set"><button id="exportRange" class="pbtn" data-i18n="srt.exportSegment">音檔 WAV</button><button type="button" id="exportCopy" class="pbtn" title="起訖之間、勾選聲道的句子，貼到 Word 或 Excel 是表格" data-i18n="ui.copyTranscript" data-i18n-title="ui.copyClipHint">複製逐字稿</button><button id="exportVideo" class="pbtn" title="正在顯示的雷達／ECDIS 畫面、船況，以及勾選聲道的逐字稿和聲音，最長 10 分鐘" data-i18n="ui.exportVideo" data-i18n-title="ui.exportVideoHint">影片 MP4</button></div>
+ <div class="bar"><button id="exportWhole" class="pbtn" data-i18n="srt.exportWhole">整份錄音 WAV</button><button id="imSrtBtn" class="pbtn" data-i18n="srt.import">匯入 SRT</button><input type="file" id="imSrt" accept=".srt" hidden></div>
 </div></details>
   <p id="keyHints"><span><kbd>Enter</kbd> <span data-i18n="ui.keyNote">記下</span></span><span><kbd>Esc</kbd> <span data-i18n="ui.keyPlay">播放／暫停</span></span><span><kbd>Alt+←</kbd> <span data-i18n="ui.keyBack">倒回 3 秒</span></span></p>
  </div>

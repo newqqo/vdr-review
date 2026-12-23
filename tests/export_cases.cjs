@@ -1,0 +1,46 @@
+// Several channels in one export: the function from export_wav.js with an invented recording. node export_cases.cjs <case>
+const fs = require('node:fs'), path = require('node:path'), SRC = path.join(__dirname, '../scripts/vdr_review/src');
+const source = fs.readFileSync(path.join(SRC, 'export_wav.js'), 'utf8');
+const body = source.slice(source.indexOf('  let exportBusy = false;'), source.indexOf('  async function bundleEntries('));
+const DSP = require(SRC + '/dsp.js'), VDRProject = require(SRC + '/project.js'), start = Date.UTC(2030, 0, 1), rates = { A1: 8000, A2: 16000, A3: 8000 };
+
+const BUTTONS = ['exportRange', 'exportWhole', 'exBundle', 'packNow', 'exportVideo'];
+
+/** Exports `seconds` of the channels; `silent` has no recording there, `fails` breaks the delivery. */
+async function run(channels, { seconds = 3, silent = '', fails = false } = {}) {
+  const said = [], delivered = [], busy = [], stores = { made: 0, closed: 0 }, elements = {};
+  let history = ['before'], error = null;
+  const env = {
+    DSP, VDRProject, VDRMedia: {}, NAME: 'SYNTHETIC', BUILD_INFO: {}, CHS: Object.fromEntries(Object.entries(rates).map(([ch, rate]) => [ch, { rate }])),
+    S: { identity: 'a'.repeat(64), cls: { audio: { A1: [], A2: [], A3: [] } }, cover: [start, start + seconds * 1000] },
+    $: id => elements[id] ||= { disabled: false }, au: { pause() {} }, clearArchive() {}, decodeChannel() {}, saveExtra() {}, tz: () => 0, ofs: () => 0, ofsBasis: () => '',
+    text: (id, key, params) => said.push(key + (params ? ' ' + params.channel + ' ' + params.percent : '')), tr: key => key,
+    uiError: key => Object.assign(new Error(key), { uiKey: key }), fmtDT: t => new Date(t).toISOString().slice(0, 19).replace('T', ' '),
+    exportHistory: () => history, setExportHistory: list => { history = list; }, manifest: ch => ({ channel: ch }),
+    VDRStream: { createStore: ({ audio }) => {
+      const ch = Object.keys(audio)[0], rate = rates[ch]; stores.made++;
+      return { channels: { [ch]: { rate, sources: [], decoder: [], qa: { gaps: [], overlaps: [], bad: [], indexedOnly: false, pending_records: 0 } } },
+        readRange: async (_, a, b) => ({ pcm: new Int16Array(Math.round((b - a) * rate)).fill(+ch.slice(1)) }), stats: () => ({}), destroy: () => { stores.closed++; },
+        exportCoverage: () => ({ gaps: [], overlaps: [], covered_samples: ch === silent ? 0 : seconds * rate, zero_filled_samples: 0, verified_blocks: [] }) };
+    } },
+  };
+  const audioEntries = new Function(...Object.keys(env), body + '\nreturn audioEntries;')(...Object.values(env));
+  try { await audioEntries(channels, start, start + seconds * 1000, false, async (entries, check) => {
+    busy.push(BUTTONS.every(id => elements[id].disabled)); await check();
+    if (fails) throw new Error('synthetic disk failure');
+    delivered.push(entries); }); }
+  catch (e) { error = [e.uiKey || e.message, e.exportChannel || '']; }
+  const files = await Promise.all((delivered[0] || []).map(async e => [e.name, e.name.endsWith('.wav') ? e.data.size : JSON.parse(e.data).channel]));
+  return { files, times: delivered.length, busy, error, said, stores, history: history.map(h => h.channel || h), free: Object.values(elements).every(e => !e.disabled) };
+}
+const cases = {
+  several: () => run(['A1', 'A2']),
+  one: () => run(['A2']),
+  /** One of the channels has no recording in the range. */
+  silent: () => run(['A1', 'A3'], { silent: 'A3' }),
+  silentAlone: () => run(['A3'], { silent: 'A3' }),
+  failed: () => run(['A1'], { fails: true }),
+  /** 30 hours of three channels: refused before anything is decoded. */
+  large: () => run(['A1', 'A2', 'A3'], { seconds: 108000 }),
+};
+cases[process.argv[2]]().then(r => console.log(JSON.stringify(r)));
