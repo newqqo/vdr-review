@@ -63,7 +63,7 @@ The [user manual](scripts/vdr_review/GUIDE.en.md) covers every screen, the expor
 
 - This is a personal project. It does not represent any authority or VDR maker, and it is not a certified forensic tool. Before formal use, check the result against the maker's player and an independent clock.
 - Most formats were worked out from real exports, not from the makers' documents. No model has passed the [acceptance checklist](scripts/vdr_review/ACCEPTANCE.md) yet.
-- Parts of these recordings have been compared with the maker's playback software: one each from the JCY-1900 and VR-7000, and three each from the JCY-1800/1850, the older FURUNO models, HLD-B and `.vee`. Exports with the DM100 file names or one folder per minute have not been compared with that software, and no JCY-1950 export has been available. The [validation report](scripts/vdr_review/VALIDATION.md#validation-report-english) lists what was compared, the results and what is still open.
+- Parts of these recordings have been compared with the maker's playback software: one from the JCY-1900, two from the VR-7000, and three each from the JCY-1800/1850, the older FURUNO models, HLD-B and `.vee`. Exports with the DM100 file names or one folder per minute have not been compared with that software, and no JCY-1950 export has been available. The [validation report](scripts/vdr_review/VALIDATION.md#validation-report-english) lists what was compared, the results and what is still open.
 - No format has been checked against an independent time source, such as a VTS recording of the same call.
 - AAC (JCY-1900) and Ogg Vorbis (VR-7000, HLD-B) are decoded by the browser and have been checked only in Chrome.
 - Enhanced sound is a listening aid. It cannot prove unclear words or who was speaking.
