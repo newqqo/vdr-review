@@ -147,9 +147,9 @@ def test_project_preview_retranslates_without_importing_or_staling_then_merge_ke
 })();
 """)
     assert result["same"] and all(not item["disabled"] for item in result["values"])
-    assert result["values"][0]["summary"] == "1 new · 0 duplicates"
-    assert result["values"][1]["summary"] == "追加 1 件 · 重複 0 件"
-    assert result["values"][2]["summary"] == "新增 1 句 · 重复 0 句"
+    assert result["values"][0]["summary"] == "1 new · 0 duplicates · 1 only on screen"
+    assert result["values"][1]["summary"] == "追加 1 件 · 重複 0 件 · 画面のみ 1 件"
+    assert result["values"][2]["summary"] == "新增 1 句 · 重复 0 句 · 只在画面上 1 句"
     assert result["texts"] == ["前半已核", "後半公司進度"] and result["speakers"] == ["船長", "操船者"]
     assert result["panelHidden"] and result["dirty"]
 

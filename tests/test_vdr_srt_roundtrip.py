@@ -162,7 +162,9 @@ def test_srt_provenance_is_retained_through_save_reopen_and_project_merge():
  let saved;global.showSaveFilePicker=async()=>({name:'case.json',createWritable:async()=>({
   write:async b=>{saved=JSON.parse(await b.text());},close:async()=>{}})});
  await $('saveP').onclick();const savedSource=saved.state.A1[0].srt_source;
- editor.state().A1[0].text='temporary edit';editor.changed();await load(saved);
+ editor.state().A1[0].text='temporary edit';editor.changed();
+ // With a note of somebody else, so that it is not simply the file last saved here.
+ await load({...saved,extra:{...saved.extra,events:'00:01 synthetic note'}});
  const reopened=editor.state().A1[0];
  const empty=doc();empty.state.A1=[];empty.uid=1;
  const merged=VDRProject.mergeProjects(empty,saved).project.state.A1[0];
@@ -361,7 +363,8 @@ def test_uploaded_receipt_rejects_foreign_then_allows_valid_segment_and_save_reo
  let saved;global.showSaveFilePicker=async()=>({name:'case.json',createWritable:async()=>({
   write:async b=>{saved=JSON.parse(await b.text());},close:async()=>{}})});
  await $('saveP').onclick();const savedImport=saved.state.A1[1];
- editor.state().A1[1].text='unsaved change';editor.changed();await load(saved);
+ editor.state().A1[1].text='unsaved change';editor.changed();
+ await load({...saved,extra:{...saved.extra,events:'00:01 synthetic note'}});
  console.log(JSON.stringify({foreignRejected,start:savedImport.start,provenance:savedImport.srt_source,
   reopened:editor.state().A1[1].text,dirty:editor.dirty()}));
 })();
