@@ -88,6 +88,36 @@ def test_an_order_and_its_readback_spoken_at_once_share_one_time():
     assert [line[3] for line in result["apart"]] == [False, False]
 
 
+def test_lines_for_speech_without_a_pause_are_divided_by_the_length_of_their_text():
+    result = typing(r"""
+ sound('A1',[20,24]);await listen(19,24.5);
+ say('Full astern, both engines');const alone=lines();type('A');const open=lines();type('Aye');key();const both=lines();
+ // Times set by hand stay when another line is typed for the same speech.
+ editor.state().A1[0].end=22.5;say('Stop');const three=lines();$('edundo').onclick();
+ console.log(JSON.stringify({alone,open,both,three,undone:lines()}));
+""")
+    assert result["alone"] == [["Full astern, both engines", 19.9, 24.15, False]]
+    # The line being typed counts as an average one until it is finished.
+    assert [line[1:3] for line in result["open"]] == [[19.9, 22], [22, 24.15]]
+    assert [line[1:3] for line in result["both"]] == [[19.9, 23.5], [23.5, 24.15]]
+    assert [line[1:3] for line in result["three"]] == [[19.9, 22.5], [23, 23.43], [23.43, 24.15]]
+    assert [line[1:3] for line in result["undone"]] == [[19.9, 22.5], [23.5, 24.15]]
+
+
+def test_overlap_means_the_line_typed_last_also_on_another_channel():
+    result = typing(r"""
+ hear('C1');sound('A1',[10,11],[14,15]);sound('C1',[13.5,15.5]);await listen(9,16);
+ const here=()=>({A1:lines(),C1:lines('C1')});
+ say('Steady');type('Tug ready');onto('C1');key();say('Stop her');press('edcOverlap');const on=here();
+ press('edcOverlap');const off=here();
+ press('edcOverlap');$('edundo').onclick();
+ console.log(JSON.stringify({on,off,undone:here()}));
+""")
+    assert result["on"] == {"A1": [["Steady", 9.9, 11.15, False], ["Stop her", 13.9, 15.15, True]], "C1": [["Tug ready", 13.4, 15.65, True]]}
+    assert result["off"]["A1"][1][3] is False and result["off"]["C1"][0][3] is False
+    assert result["undone"] == result["off"]
+
+
 def test_playing_puts_the_cursor_in_the_typing_box_but_not_out_of_a_field_in_use():
     result = typing(r"""
  const taken=[];composer.focus=()=>{taken.push(document.activeElement.tagName);};

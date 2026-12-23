@@ -28,9 +28,9 @@
    * @typedef {[number, number]} Point UTC ms and value
    * @typedef {{ label: () => string, points: Point[], order: boolean, limit: number, hold: boolean, demand?: boolean, ahead?: boolean }} Series `ahead`: the sign says ahead or astern
    * @typedef {{ key: string, title: () => string, text: (value: number) => string, series: Series[], sided?: boolean, signed?: boolean, levels?: boolean }} Lane
-   * @typedef {{ from: number, to: number, peak: number, already: boolean }} Run
+   * @typedef {{ from: number, to: number, first: number, peak: number, at: number, already: boolean }} Run `first`: the value it began with; `at`: when the peak was reached
    * @typedef {{ t: number, to: number, peak: number, already: boolean, order: number | null, answer: number | null, alone: boolean,
-   *   text: (value: number) => string, who: (() => string)[], fell?: [number, number] }} Hit `fell`: the speeds before and after a loss of speed
+   *   text: (value: number) => string, who: (() => string)[], fell?: [number, number], first?: number, at?: number }} Hit `fell`: the speeds before and after a loss of speed; `first`, `at`: as in a run, for a telegraph
    * @typedef {{ key: string, group: 'telegraph' | 'demand' | 'rudder' | 'engine' | 'speed', hits: Hit[] }} Choice
    * @typedef {{ from: number, to: number, telegraph: number, rudder: number, sound: number | null }} Period sound in ms, null while unknown
    */
@@ -47,13 +47,13 @@
     for (const [t, v] of series.points) {
       if (run && !series.hold && t - before > series.limit) run = null;
       if (run && !stay(v)) { run.to = t; run = null; }
-      if (!run && enter(v)) out.push(run = { from: t, to: t, peak: v, already: false });
-      if (run) { run.to = t; if (score(v) > score(run.peak)) run.peak = v; }
+      if (!run && enter(v)) out.push(run = { from: t, to: t, first: v, peak: v, at: t, already: false });
+      if (run) { run.to = t; if (t <= from) run.first = v; if (score(v) > score(run.peak)) { run.peak = v; run.at = t; } }
       before = t;
     }
     if (run && series.hold) run.to = to;
     // The report before the window only tells what was already so when it begins.
-    return out.filter(r => r.to >= from).map(r => r.from < from ? { ...r, from, already: true } : r);
+    return out.filter(r => r.to >= from).map(r => r.from < from ? { ...r, from, at: Math.max(r.at, from), already: true } : r);
   }
 
   /** Orders with the answer that follows, then answers without an order. @param {Lane} lane @param {(v: number) => boolean} test @param {number} from @param {number} to @returns {Hit[]} */
@@ -63,12 +63,18 @@
     const base = { text: lane.text, who: [lane.title] };
     orders.forEach((o, i) => {
       const until = Math.min(o.from + ANSWER, (orders[i + 1]?.from ?? Infinity) - EARLY);
-      const k = answers.findIndex(a => a.from >= o.from - EARLY && a.from <= until), a = k < 0 ? null : answers.splice(k, 1)[0];
-      out.push({ ...base, t: Math.min(o.from, a?.from ?? o.from), to: a ? a.to : o.to, peak: a && Math.abs(a.peak) > Math.abs(o.peak) ? a.peak : o.peak,
+      const k = answers.findIndex(a => a.from >= o.from - EARLY && a.from <= until), a = k < 0 ? null : answers.splice(k, 1)[0], most = a && Math.abs(a.peak) > Math.abs(o.peak) ? a : o;
+      out.push({ ...base, t: Math.min(o.from, a?.from ?? o.from), to: a ? a.to : o.to, first: o.first, peak: most.peak, at: most.at,
         already: o.already, order: o.from, answer: a && a.from, alone: !a && answered });
     });
-    for (const a of answers) out.push({ ...base, t: a.from, to: a.to, peak: a.peak, already: a.already, order: null, answer: a.from, alone: false });
+    for (const a of answers) out.push({ ...base, t: a.from, to: a.to, first: a.first, peak: a.peak, at: a.at, already: a.already, order: null, answer: a.from, alone: false });
     return out;
+  }
+
+  /** How an order and its answer were recorded, as a text and its values. Some equipment sends the two in turns, so either may come first. @param {number} order @param {number} answer @returns {[string, { seconds: number }]} */
+  function replied(order, answer) {
+    const late = answer - order;
+    return [Math.abs(late) < 1000 ? 'moves.both' : late > 0 ? 'moves.answered' : 'moves.early', { seconds: Math.round(Math.abs(late) / 1000) }];
   }
 
   /** The same move of several engines, rudders or inputs is one place; it names them only when some did not move. @param {Hit[][]} lists @param {(v: number) => number} [score] @returns {Hit[]} */
@@ -78,7 +84,7 @@
       const same = out.find(h => hit.t - h.t <= TOGETHER && !h.who.includes(hit.who[0]));
       if (!same) { out.push({ ...hit, who: [...hit.who] }); continue; }
       same.who.push(hit.who[0]); same.to = Math.max(same.to, hit.to); same.already ||= hit.already;
-      if (score(hit.peak) > score(same.peak)) { same.peak = hit.peak; same.text = hit.text; }
+      if (score(hit.peak) > score(same.peak)) { same.peak = hit.peak; same.at = hit.at; same.text = hit.text; }
     }
     for (const h of out) if (h.who.length === lists.length) h.who = [];
     return out;
@@ -339,6 +345,8 @@
       if (Number.isFinite(number)) wanted.at[l.key] = [side.value, number];
       wanted.value = l.key; keep(); show();
     }
+    /** Astern begins with one step and may go on to a higher one. @param {Hit} h */
+    const astern = h => h.first == null || h.first === h.peak ? step(h.peak) : tr('moves.upTo', { first: step(h.first), most: step(h.peak), time: at(h.at ?? h.t) });
     /** The rows shown, as [time, end, words]. @returns {[number, number, string][]} */
     function rows() {
       if (chosen === 'busy') return order.map(p => [p.from, p.to, tr(counted, { telegraph: p.telegraph, rudder: p.rudder }) + tr('conn.sep')
@@ -348,9 +356,9 @@
       return hits.map(h => [h.t, h.to, h.fell ? tr('moves.fell', { from: h.fell[0].toFixed(1), to: h.text(h.fell[1]), time: lasting(h.to - h.t) }) : [
         h.who.map(w => w()).join(tr('sep.and')),
         h.already ? tr('moves.already') : '',
-        chosen === 'astern' ? step(h.peak) : choice?.group === 'telegraph' || chosen === 'demandStop' ? '' : tr(which === 'under' ? 'moves.least' : 'moves.most', { value: h.text(h.peak) }),
+        chosen === 'astern' ? astern(h) : choice?.group === 'telegraph' || chosen === 'demandStop' ? '' : tr(which === 'under' ? 'moves.least' : 'moves.most', { value: h.text(h.peak) }),
         choice?.group !== 'telegraph' || h.already ? '' : h.order != null && h.answer != null
-          ? (h.answer - h.order >= 1000 ? tr('moves.answered', { seconds: Math.round((h.answer - h.order) / 1000) }) : tr('moves.both'))
+          ? tr(...replied(h.order, h.answer))
           : tr(h.alone ? 'moves.unanswered' : h.order != null ? 'trend.telegraphOrder' : 'trend.answer'),
         tr('moves.held', { time: lasting(h.to - h.t) })].filter(Boolean).join(tr('conn.sep'))]);
     }
@@ -424,7 +432,7 @@
     return { tick };
   }
 
-  const api = { create, runs, choices, falls, meeting, sidesOf, usual, helmMoves, busy, ranked, covered };
+  const api = { create, runs, replied, choices, falls, meeting, sidesOf, usual, helmMoves, busy, ranked, covered };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.VDRMoves = api;
 })(typeof self !== 'undefined' ? self : this);

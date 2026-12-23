@@ -32,6 +32,17 @@ def test_an_order_and_its_answer_are_one_place():
     assert r["step-4"] == [full] and not any(h["who"] for h in r["astern"])
 
 
+def test_astern_in_steps_names_the_first_step_and_when_the_highest_came():
+    r = case("steps")
+    [hit] = r["astern"]
+    assert (hit["t"], hit["order"], hit["answer"]) == (99, 100, 99) and (hit["first"], hit["peak"], hit["at"]) == (-1, -3, 240)
+    [late] = r["late"]  # already astern when the window begins
+    assert (late["t"], late["already"], late["first"], late["peak"], late["at"]) == (100, True, -1, -3, 150)
+    # An answer recorded before its order is not called simultaneous.
+    assert [key for key, _ in r["replied"]] == ["moves.answered", "moves.early", "moves.both", "moves.both", "moves.answered"]
+    assert [values["seconds"] for _, values in r["replied"]][:2] == [1, 1] and r["replied"][4][1]["seconds"] == 3
+
+
 def test_a_lever_moved_before_the_window_still_applies_at_its_start():
     assert [(h["t"], h["to"], h["already"], h["who"]) for h in case("before")] == [(100, 131, True, [])]
 

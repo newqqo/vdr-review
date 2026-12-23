@@ -431,7 +431,7 @@ def test_zero_length_srt_entries_import_flagged_for_timing_review():
                                      "placeholder_seconds": 0.1, "origin_t0_utc": "2026-01-01T00:00:00.000Z"}
     # The flagged entry passes the case-file check, so the browser copy and saving keep working.
     assert result["cached"]["timing_review"]["reason"] == "srt_zero_duration"
-    assert "其中 1 句時間待校" in result["message"] and result["others"] == [None, None]
+    assert "其中 1 句起訖待確認" in result["message"] and result["others"] == [None, None]
 
 
 @pytest.mark.parametrize("line,reason", [("00:00:01,000 --> 00:00:00,500", "結束早於開始"),

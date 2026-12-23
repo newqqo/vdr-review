@@ -15,6 +15,7 @@ const AHEAD = 15;        // a phrase still going on is followed at most this far
 const RECENT = 6;        // speech that ended longer ago, or before a silence this long, is not what is being typed
 const NOTICED = 0.3;     // a phrase heard for less than this is not what is being typed
 const LEAD = 0.1, TAIL = 0.15;
+const NEAR = 0.5;        // a pause this close to where the text lengths part two lines is where they are parted; a longer one as far as it is long
 /**
  * The sound between two times, parted at every pause and at every bin that has not been read.
  * @param {ArrayLike<number> | null | undefined} env @param {ArrayLike<number> | null | undefined} known
@@ -60,23 +61,39 @@ function heard({ env, known, rate, from, t, playing = false, back = BACK }) {
   return list.slice(first);
 }
 /**
- * The phrases divided over so many lines, in the order they were typed. One line takes the last turn. More lines
- * are parted at the turns, then at the longest pauses; where nothing parts them they share the same time.
- * @param {Range[]} list @param {number} lines @returns {Range[]}
+ * About how long a text takes to say, in syllables: one for a digit and for each Chinese, Japanese or Korean character,
+ * one for three letters of any other script. @param {string} text
  */
-function share(list, lines) {
-  if (!list.length || lines < 1) return [];
-  const gaps = list.slice(1).map((p, i) => ({ at: i + 1, gap: p[0] - list[i][1] })), turns = gaps.filter(g => g.gap >= TURN);
-  let first = 0, cuts = turns;
-  if (turns.length >= lines) { cuts = turns.slice(turns.length - lines); first = cuts[0].at; cuts = cuts.slice(1); }
-  else if (turns.length < lines - 1) cuts = turns.concat(gaps.filter(g => g.gap < TURN).sort((a, b) => b.gap - a.gap || a.at - b.at).slice(0, lines - 1 - turns.length));
-  const starts = [first, ...cuts.map(c => c.at).sort((a, b) => a - b)];
-  const out = starts.map((s, i) => {
-    const e = (starts[i + 1] ?? list.length) - 1, before = s ? list[s - 1][1] : -Infinity, after = e + 1 < list.length ? list[e + 1][0] : Infinity;
-    // A little room before and after, never past the middle of the pause to the next phrase.
-    return /** @type {Range} */ ([Math.max(0, list[s][0] - LEAD, (before + list[s][0]) / 2), Math.min(list[e][1] + TAIL, (list[e][1] + after) / 2)]);
-  });
-  while (out.length < lines) out.push(/** @type {Range} */ (out[out.length - 1].slice()));
+function spoken(text) {
+  let n = 0;
+  for (const c of text) n += /[\d\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(c) ? 1 : /\p{L}/u.test(c) ? 1 / 3 : 0;
+  return Math.max(1, n);
+}
+// A little room before and after a phrase, never past the middle of the pause to the next one.
+const opens = (/** @type {number} */ s, before = -Infinity) => Math.max(0, s - LEAD, (before + s) / 2), closes = (/** @type {number} */ e, after = Infinity) => Math.min(e + TAIL, (e + after) / 2);
+/**
+ * The phrases divided over the lines typed for them, in that order; sizes says how much each line has to say (spoken).
+ * With as many turns as lines or more, each line takes one of the last turns. Otherwise the sound is divided by size,
+ * at the nearest pause where there is one: people who answer at once leave none.
+ * @param {Range[]} list @param {number[]} sizes @returns {Range[]}
+ */
+function share(list, sizes) {
+  const lines = sizes.length, out = /** @type {Range[]} */ ([]);
+  if (!list.length || !lines) return out;
+  const turns = list.flatMap((p, i) => i && p[0] - list[i - 1][1] >= TURN ? [i] : []);
+  if (turns.length >= lines) return turns.slice(-lines).map((s, i, all) => [opens(list[s][0], list[s - 1][1]), closes(list[(all[i + 1] ?? list.length) - 1][1], list[all[i + 1]]?.[0])]);
+  let at = list[0][0], from = opens(at), left = sizes.reduce((a, b) => a + b, 0);
+  for (const size of sizes.slice(0, -1)) {
+    const rest = list.filter(p => p[1] > at).map(([s, e]) => /** @type {Range} */ ([Math.max(s, at), e]));
+    let sound = rest.reduce((n, [s, e]) => n + e - s, 0) * size / left, i = 0;
+    while (i < rest.length - 1 && sound > rest[i][1] - rest[i][0]) { sound -= rest[i][1] - rest[i][0]; i++; }
+    const t = rest[i][0] + sound, pauses = rest.slice(1).map(([s], k) => ({ e: rest[k][1], s, away: Math.max(0, rest[k][1] - t, t - s) })).filter(p => p.away <= Math.max(NEAR, p.s - p.e));
+    // Of the pauses near it, one twice as long may lie farther away.
+    const pause = pauses.sort((a, b) => a.away - b.away - (Math.min(a.s - a.e, 1) - Math.min(b.s - b.e, 1)) / 2)[0];
+    out.push([from, pause ? closes(pause.e, pause.s) : t]);
+    from = pause ? opens(pause.s, pause.e) : t; at = pause ? pause.s : t; left -= size;
+  }
+  out.push([from, closes(list[list.length - 1][1])]);
   return out;
 }
 /** A line from an imported subtitle that nobody has edited or confirmed yet. @param {Mark} c */
@@ -85,7 +102,7 @@ const draft = c => c.st === 0 && (!!c.srt_source || c.origNo != null);
 const mark = c => c.st >= 2 ? 'unclear' : draft(c) ? 'new' : '';
 /** A line that still asks something of the reviewer. @param {Mark} c */
 const open = c => draft(c) || !!c.timing_review || !!c.repetition_review;
-const api = { phrases, without, heard, share, draft, mark, open, TURN };
+const api = { phrases, without, heard, spoken, share, draft, mark, open, TURN };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else root.VDRHeard = api;
 })(typeof self !== 'undefined' ? self : this);

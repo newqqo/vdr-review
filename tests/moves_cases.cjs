@@ -10,7 +10,7 @@ const names = { tr: (key, p) => p ? key + '(' + Object.values(p).join('|') + ')'
 const lanes = (records, from, to) => T.lanes(V.conningSeries(records.sort((a, b) => a.t - b.t)).values, from * 1000, to * 1000, names);
 const find = (records, from = 0, to = 600) => Object.fromEntries(M.choices(lanes(records, from, to), from * 1000, to * 1000).map(c => [c.key, c.hits.map(h => ({
   t: h.t / 1000, to: h.to / 1000, peak: h.peak, already: h.already, order: h.order == null ? null : h.order / 1000, answer: h.answer == null ? null : h.answer / 1000,
-  alone: h.alone, who: h.who.map(w => w()) }))]));
+  alone: h.alone, who: h.who.map(w => w()), first: h.first, at: h.at / 1000 }))]));
 // Engine telegraph: order (O) or answer (A), lever step and engine.
 const etl = (sec, kind, step, engine = 1, port = 'd2') => rec(sec, port, `IIETL,000000,${kind},${step},20,B,${engine}`);
 const rsa = (sec, stbd) => rec(sec, 'd5', `AGRSA,${stbd.toFixed(1)},A,,V`);
@@ -23,6 +23,12 @@ const cases = {
   telegraph() {
     return find([etl(10, 'O', '04'), etl(12, 'A', '04'), etl(100, 'O', '14'), etl(103, 'A', '14'), etl(160, 'O', '00'), etl(161, 'A', '00'),
       etl(300, 'O', '12'), etl(320, 'O', '00'), etl(500, 'A', '13'), etl(540, 'A', '00')]);
+  },
+  // Astern in steps: the first step is what was ordered at the start, the highest came later. The answer may be recorded first.
+  steps() {
+    const r = find([etl(99, 'A', '11'), etl(100, 'O', '11'), etl(102, 'O', '12'), etl(103, 'A', '12'), etl(240, 'O', '13'), etl(241, 'A', '13'), etl(400, 'O', '12'), etl(401, 'A', '12'), etl(500, 'O', '00')]);
+    const late = find([etl(40, 'O', '11'), etl(41, 'A', '11'), etl(150, 'O', '13'), etl(152, 'A', '13')], 100, 600).astern;
+    return { astern: r.astern, late, replied: [[0, 1011], [1011, 0], [0, 400], [400, 0], [0, 2600]].map(([order, answer]) => M.replied(order, answer)) };
   },
   // An order given before the window still applies at its start.
   before() {
