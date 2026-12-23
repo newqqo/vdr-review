@@ -51,9 +51,9 @@ def test_primary_merge_keeps_front_review_and_current_file_handle_not_incoming_h
  const incoming=back();incoming.extra={...extra,events:'只在公司副檔',time_offset_s:30,time_offset_basis:'公司校時'};
  const incomingHandle={name:'公司後段.json',getFile:async()=>({name:'公司後段.json',text:async()=>JSON.stringify(incoming)}),
   createWritable:async()=>({write:async()=>foreignWrites++,close:async()=>{}})};
- window.showOpenFilePicker=async()=>[incomingHandle];await $('loadP').onclick();const beforeCount=editor.state().A1.length;
+ window.showOpenFilePicker=async()=>[incomingHandle];await $('loadP').onclick();const beforeCount=editor.state().A1.length,summary=$('projectImportSummary').textContent;
  merge();const dirtyAfterMerge=editor.dirty();await $('saveP').onclick();
- console.log(JSON.stringify({beforeCount,cues:editor.state().A1,picks,writes,foreignWrites,dirtyAfterMerge,dirty:editor.dirty(),extra}));
+ console.log(JSON.stringify({beforeCount,cues:editor.state().A1,picks,writes,foreignWrites,dirtyAfterMerge,dirty:editor.dirty(),extra,summary}));
 })();
 """)
     assert result["beforeCount"] == 1 and result["dirtyAfterMerge"] and not result["dirty"]
@@ -62,7 +62,8 @@ def test_primary_merge_keeps_front_review_and_current_file_handle_not_incoming_h
     ]
     assert len({c["id"] for c in result["cues"]}) == 2
     assert result["picks"] == 1 and result["writes"] == 2 and result["foreignWrites"] == 0
-    assert result["extra"]["events"] == "" and result["extra"]["time_offset_s"] == 0
+    # Its notes come along; the time correction here stays, and the preview says that they differ.
+    assert result["extra"]["events"] == "只在公司副檔" and result["extra"]["time_offset_s"] == 0 and "校時不同" in result["summary"]
 
 
 @pytest.mark.parametrize("version,expected_picks,expected_opened_writes", [(2, 1, 0), (3, 1, 0), (4, 0, 1)])
@@ -436,7 +437,7 @@ def test_blank_session_opens_the_whole_case_and_merge_says_what_it_keeps():
 """)
     assert result["blank"] == {
         "first": True, "primary": "pbtn", "label": "開啟案件（含事件筆記與校時）", "mergeIn": "DETAILS",
-        "scope": "「合併」只加入句子；事件筆記、校時與其他設定維持目前的值。",
+        "scope": "「合併」加入檔案多出來的，更新那邊改過的；兩邊都改過的，兩份都保留。",
     }
     # Nothing to protect in a blank session, so no confirmation; notes and the time offset come back.
     assert result["opened"] == {"prompts": 0, "events": "SYNTHETIC saved event", "offset": 30,
@@ -686,17 +687,17 @@ def test_the_case_on_screen_opened_again_only_becomes_the_file_to_save_to():
  await load(front());await openImport(back());merge();
  const own=()=>{const d=front();d.state.A1=editor.state().A1.map(c=>({...c}));d.uid=3;return d;};
  const full=own(),first=own();first.state.A1.pop();
- const notes=await opening('notes',{...full,extra:{...extra,events:'another note'}}),colleague=await opening('colleague',back());
+ const colleague=await opening('colleague',back());
  const changed=own();changed.state.A1[0].text='另一種聽法';const text=await opening('text',changed);
  const fewer=await opening('fewer',first),same=await opening('same',full);
  editor.state().A1[0].text='改過';editor.changed();await $('saveP').onclick();const saved=editor.dirty();
  // Now there is a file to save to, so another one is asked about as before.
  const later=await opening('later',full);
- console.log(JSON.stringify({notes,colleague,text,fewer,same,saved,later,picks,written,count:editor.state().A1.length}));
+ console.log(JSON.stringify({colleague,text,fewer,same,saved,later,picks,written,count:editor.state().A1.length}));
 })();
 """)
-    # Other notes, another text, a colleague's part that was merged in, or one line less: the choice stays with the person.
-    assert [result[k][0] for k in ("notes", "colleague", "text", "fewer", "later")] == [True] * 5
+    # Another text, a colleague's part that was merged in, or one line less: the choice stays with the person.
+    assert [result[k][0] for k in ("colleague", "text", "fewer", "later")] == [True] * 4
     # The same lines, notes and all: nothing to ask, and saving goes to that file.
     assert result["same"][0] is False and not result["saved"]
     assert result["picks"] == 0 and result["written"] == ["same"] and result["count"] == 2
@@ -706,7 +707,7 @@ def test_the_case_on_screen_opened_again_only_becomes_the_file_to_save_to():
 DISK = r'''
 function onDisk(data,name='case.json'){const d={text:typeof data==='string'?data:JSON.stringify(data),writes:0};
  d.lines=()=>JSON.parse(d.text).state.A1.map(c=>c.text);
- d.handle={name,getFile:async()=>{if(d.gone)throw new Error('gone');const text=d.text;return {name,text:async()=>text};},
+ d.handle={name,getFile:async()=>{if(d.error)throw Object.assign(new Error(d.error),{name:d.error});const text=d.text;return {name,text:async()=>text};},
   createWritable:async()=>{let next;return {write:async b=>{next=await b.text();},close:async()=>{d.text=next;d.writes++;},abort:async()=>{d.aborted=(d.aborted||0)+1;}};}};
  return d;}
 async function openDisk(d){window.showOpenFilePicker=async()=>[d.handle];await $('loadP').onclick();}
@@ -734,8 +735,11 @@ def test_a_case_file_saved_by_somebody_else_is_shown_before_it_is_written_over()
  // Left alone: said so, and saving once more is then meant.
  others('同事的第二句');typed('丁');await $('saveP').onclick();$('projectImportCancel').onclick();out.left={writes:d.writes,said:said(),dirty:editor.dirty()};
  await $('saveP').onclick();out.again={writes:d.writes,lines:d.lines()};
- // Emptied by a sync program, or moved away: written anew.
- d.text='';typed('戊');await $('saveP').onclick();d.gone=true;typed('己');await $('saveP').onclick();out.anew=[d.writes,d.lines().slice(-2)];d.gone=false;
+ // Emptied by a sync program, or moved away: written anew. Not to be read for the moment: nothing is written.
+ d.text='';typed('戊');await $('saveP').onclick();d.error='NotFoundError';typed('己');await $('saveP').onclick();out.anew=[d.writes,d.lines().slice(-2)];
+ d.error='NotReadableError';typed('辛');await $('saveP').onclick();out.unread=[d.writes,editor.dirty(),said()];d.error='';
+ // Half of it is there yet: the next save looks again.
+ const whole=d.text;d.text=whole.slice(0,200);await $('saveP').onclick();out.half=[d.writes,said()];d.text=whole;await $('saveP').onclick();out.whole=[d.writes,d.lines().slice(-1)];
  // No longer this case: it is not touched, and the next save asks for a file.
  d.text='{"note":"SYNTHETIC other file"}';typed('庚');await $('saveP').onclick();out.other={text:d.text,said:said(),dirty:editor.dirty()};
  let picked=0;const e=onDisk('');global.showSaveFilePicker=async()=>{picked++;return e.handle;};await $('saveP').onclick();out.next=[picked,e.lines().length,d.text.length];
@@ -753,6 +757,8 @@ def test_a_case_file_saved_by_somebody_else_is_shown_before_it_is_written_over()
     assert result["left"]["writes"] == 3 and result["left"]["dirty"] and "會蓋掉" in result["left"]["said"]
     assert result["again"]["writes"] == 4 and "同事的第二句" not in result["again"]["lines"]
     assert result["anew"] == [6, ["戊", "己"]]
+    assert result["unread"][:2] == [6, True] and "儲存失敗" in result["unread"][2]
+    assert result["half"][0] == 6 and "讀不完整" in result["half"][1] and result["whole"] == [7, ["辛"]]
     assert result["other"]["text"] == '{"note":"SYNTHETIC other file"}' and result["other"]["dirty"] and "已不是這個案件" in result["other"]["said"]
     assert result["next"][0] == 1 and result["next"][1] > 5
 
@@ -769,20 +775,19 @@ def test_after_a_crash_the_file_last_saved_does_not_bring_old_lines_back():
     assert first["first"] == '{"opened_file":"'
     setup = "for(const [k,v] of " + json.dumps(first["storage"]) + ")storage.set(k,v);"
     # The browser copy is taken up again, and the case file opened as the page advises.
-    result = on_disk("const FILE=" + json.dumps(first["file"]) + r""";
+    again = "const FILE=" + json.dumps(first["file"]) + r""";
 (async()=>{
  const was=texts(),d=onDisk(FILE);await openDisk(d);
- const panel={asked:asked(),summary:$('projectImportSummary').textContent,first:$('projectImportKeep').className,keep:$('projectImportKeep').textContent,
-  shown:!$('projectImportKeep').hidden,merge:$('projectImportMerge').parentNode.tagName};
- $('projectImportKeep').onclick();const kept={now:texts(),asked:asked(),dirty:editor.dirty()};await $('saveP').onclick();
- console.log(JSON.stringify({was,panel,kept,lines:d.lines(),dirty:editor.dirty()}));
+ const kept={now:texts(),asked:asked(),dirty:editor.dirty(),said:said()};await $('saveP').onclick();
+ console.log(JSON.stringify({was,kept,lines:d.lines(),dirty:editor.dirty(),replaced:JSON.parse(d.text).replaced}));
 })();
-""", setup)
+"""
+    result = on_disk(again, setup)
+    # The same when only the copy of the lines was left: what was changed since the last save is seen from the file itself.
+    short = on_disk(again, "for(const [k,v] of " + json.dumps([x for x in first["storage"] if not x[0].endswith("_left")]) + ")storage.set(k,v);")
+    assert short == result and len(result["replaced"]) == 2
     assert result["was"] == ["左舵二十", "右滿舵", "存檔前", "新打的"]
-    panel = result["panel"]
-    assert panel["asked"] and panel["shown"] and panel["first"] == "pbtn" and panel["merge"] == "DETAILS"
-    assert panel["keep"] == "接著用畫面上的內容" and "上次開啟或儲存時的內容" in panel["summary"]
-    assert result["kept"] == {"now": result["was"], "asked": False, "dirty": True}
+    assert result["kept"] == {"now": result["was"], "asked": False, "dirty": True, "said": "已開啟主檔，內容都在畫面上"}
     assert result["lines"] == result["was"] and not result["dirty"]
     # A colleague's file with one line taken out is not that file: nothing is taken over unseen.
     fewer = json.loads(first["file"])
@@ -794,6 +799,116 @@ def test_after_a_crash_the_file_last_saved_does_not_bring_old_lines_back():
 })();
 """, setup)
     assert result["asked"] and result["keep"] and "只在畫面上" in result["summary"]
+
+
+OTHERS = r"""
+// A colleague takes up the case file, changes it and saves it.
+const colleague=(d,change)=>{const was=JSON.parse(d.text),now=JSON.parse(d.text);delete now.replaced;change(now.state.A1,now);
+ const list=VDRProject.replacedSince(was.replaced||[],VDRProject.contents(was),VDRProject.contents(now));if(list.length)now.replaced=list;d.text=JSON.stringify(now);};
+const three=()=>{const f=front();f.state.A1=[{...cue,id:1,text:'左舵十'},{...cue,id:2,start:10,end:12,text:'右滿舵'},{...cue,id:3,start:20,end:22,text:'雜音'}];f.uid=4;return f;};
+const settled=async()=>{for(let i=0;i<300;i++)await new Promise(r=>setImmediate(r));};
+"""
+
+
+def test_taking_turns_with_one_file_brings_nothing_old_back():
+    result = on_disk(OTHERS + r"""
+(async()=>{
+ const d=onDisk(three()),out={};await openDisk(d);$('projectImportReplace').onclick();typed('我的一句');await $('saveP').onclick();
+ colleague(d,(l,f)=>{l[0].text='左舵二十';l.splice(2,1);l.push({...cue,id:f.uid++,start:50,end:51,text:'同事的一句'});f.extra.events='00:01 同事的筆記';});
+ // Nothing here since the last save: the file is simply what counts.
+ await openDisk(d);out.opened={asked:asked(),lines:texts(),events:extra.events,dirty:editor.dirty(),said:said()};
+ colleague(d,(l,f)=>{l.push({...cue,id:f.uid++,start:60,end:61,text:'再一句'});});
+ await $('saveP').onclick();out.saved={asked:asked(),lines:texts(),said:said(),writes:d.writes};
+ // Work here and there: asked, and what was changed there follows.
+ typed('我的第二句');colleague(d,l=>{l[1].text='右滿舵！';});await $('saveP').onclick();
+ out.both={asked:asked(),summary:$('projectImportSummary').textContent,details:$('projectImportConflictList').children.map(x=>x.textContent)};
+ $('projectImportMerge').onclick();await settled();out.after={lines:d.lines().sort(),screen:texts().sort(),dirty:editor.dirty()};
+ console.log(JSON.stringify(out));
+})();
+""")
+    lines = ["左舵二十", "右滿舵", "我的一句", "同事的一句"]
+    assert result["opened"]["lines"] == lines and not result["opened"]["asked"] and not result["opened"]["dirty"]
+    assert result["opened"]["events"] == "00:01 同事的筆記"
+    assert result["saved"] == {"asked": False, "lines": lines + ["再一句"], "said": "案件檔已在別處更新，已載入新的內容", "writes": 1}
+    assert result["both"]["asked"] and "更新 1 句" in result["both"]["summary"] and "只在畫面上 1 句" in result["both"]["summary"]
+    assert any("右滿舵" in x and "右滿舵！" in x for x in result["both"]["details"])
+    assert result["after"]["lines"] == sorted(["左舵二十", "右滿舵！", "我的一句", "同事的一句", "再一句", "我的第二句"]) == result["after"]["screen"]
+    assert not result["after"]["dirty"]
+
+
+def test_speakers_given_here_while_a_line_was_added_there_double_nothing():
+    result = on_disk(OTHERS + r"""
+(async()=>{
+ const f=three();for(const c of f.state.A1)c.spk='';const d=onDisk(f);await openDisk(d);$('projectImportReplace').onclick();
+ for(const c of editor.state().A1)c.spk='A';editor.state().A1[1].ovl=true;editor.changed();
+ colleague(d,(l,x)=>{l.push({...cue,id:x.uid++,start:50,end:51,text:'同事的一句'});});
+ await $('saveP').onclick();$('projectImportMerge').onclick();await settled();
+ console.log(JSON.stringify({lines:d.lines(),speakers:JSON.parse(d.text).state.A1.map(c=>c.spk),dirty:editor.dirty()}));
+})();
+""")
+    assert result["lines"] == ["左舵十", "右滿舵", "雜音", "同事的一句"] and result["speakers"] == ["A"] * 4 and not result["dirty"]
+
+
+def test_the_day_after_saving_goes_to_the_same_file_and_looks_at_it_first():
+    first = on_disk(OTHERS + r"""
+(async()=>{
+ const d=onDisk(three());await openDisk(d);$('projectImportReplace').onclick();typed('我的一句');await $('saveP').onclick();
+ colleague(d,(l,f)=>{l.push({...cue,id:f.uid++,start:50,end:51,text:'同事的一句'});});
+ console.log(JSON.stringify({file:d.text,mark:kept.at(-1),count:kept.length,storage:[...storage]}));
+})();
+""", "const kept=[];ctx.caseFile={get:async()=>null,keep:(h,mark)=>{kept.push([h.name,mark]);}};")
+    assert first["mark"][0] == "case.json" and first["count"] == 2
+    setup = ("for(const [k,v] of " + json.dumps(first["storage"]) + ")storage.set(k,v);let last;"
+             "ctx.caseFile={get:async()=>({mark:MARK,handle:{name:'case.json',getFile:()=>last.getFile(),createWritable:()=>last.createWritable()}}),keep(){}};")
+    code = OTHERS + "const FILE=" + json.dumps(first["file"]) + r""";
+(async()=>{
+ let picks=0;global.showSaveFilePicker=async()=>{picks++;return null;};const d=onDisk(FILE);last=d.handle;await settled();
+ const told=said();if(MORE)typed('今天的一句');
+ await $('saveP').onclick();const found={asked:asked(),picks,writes:d.writes};if(found.asked){$('projectImportMerge').onclick();await settled();}
+ console.log(JSON.stringify({told,found,screen:texts(),lines:d.lines(),picks}));
+})();
+"""
+    lines = ["左舵十", "右滿舵", "雜音", "我的一句", "同事的一句"]
+    result = on_disk("const MORE=true;" + code, setup.replace("MARK", json.dumps(first["mark"][1])))
+    assert result["found"] == {"asked": True, "picks": 0, "writes": 0} and result["picks"] == 0
+    assert sorted(result["lines"]) == sorted(lines + ["今天的一句"]) and "還沒存檔；「儲存案件」會存回 case.json" in result["told"]
+    # Nothing typed since: what is in the file is taken up without a question.
+    plain = on_disk("const MORE=false;" + code, setup.replace("MARK", json.dumps(first["mark"][1])))
+    assert plain["found"] == {"asked": False, "picks": 0, "writes": 0} and sorted(plain["screen"]) == sorted(lines)
+    # Not known what of it was on screen: then a file is asked for, as ever.
+    other = on_disk("const MORE=false;" + code, setup.replace("MARK", json.dumps("0" * 64)))
+    assert other["found"] == {"asked": False, "picks": 1, "writes": 0} and "存回" not in other["told"]
+
+
+def test_back_to_before_loading_has_its_file_and_suggestions_and_saves_over_nothing_unseen():
+    result = on_disk(OTHERS + r"""
+(async()=>{
+ const out={};global.confirm=()=>true;const d=onDisk(three());await openDisk(d);$('projectImportReplace').onclick();
+ await $('imSug').onchange({target:{files:[{size:100,text:async()=>JSON.stringify({method:'synthetic',suggestions:{A1:{1:{spk:'引水人',score:0.9,margin:0.4,confident:true}}}})}],value:'x'}});
+ const suggested=()=>storage.has('bound-key_sugg');out.before=suggested();
+ const e=onDisk({...three(),state:{A1:[{...cue,id:1,text:'別的內容'}]}},'other.json');await openDisk(e);$('projectImportReplace').onclick();out.other=[suggested(),texts()];
+ $('edsave').adjacent.onclick();out.back=[suggested(),texts(),editor.dirty()];
+ colleague(d,(l,f)=>{l.push({...cue,id:f.uid++,start:50,end:51,text:'同事的一句'});});typed('我的一句');
+ await $('saveP').onclick();out.saved=[asked(),d.writes,e.writes];
+ console.log(JSON.stringify(out));
+})();
+""")
+    lines = ["左舵十", "右滿舵", "雜音"]
+    assert result["before"] and result["other"] == [False, ["別的內容"]]
+    assert result["back"] == [True, lines, True] and result["saved"] == [True, 0, 0]
+
+
+def test_a_file_that_may_not_be_written_is_given_up_and_another_asked_for():
+    result = on_disk(OTHERS + r"""
+(async()=>{
+ const d=onDisk(three());let answer='denied',picks=0;d.handle.requestPermission=async()=>answer;await openDisk(d);$('projectImportReplace').onclick();typed('我的一句');
+ await $('saveP').onclick();const refused=[d.writes,said(),editor.dirty()];
+ const e=onDisk('');global.showSaveFilePicker=async()=>{picks++;return e.handle;};await $('saveP').onclick();
+ console.log(JSON.stringify({refused,picks,lines:e.lines(),dirty:editor.dirty()}));
+})();
+""")
+    assert result["refused"][0] == 0 and "無法寫入 case.json" in result["refused"][1] and result["refused"][2]
+    assert result["picks"] == 1 and result["lines"][-1] == "我的一句" and not result["dirty"]
 
 
 def test_a_browser_copy_that_cannot_be_read_is_put_aside_and_offered_later():

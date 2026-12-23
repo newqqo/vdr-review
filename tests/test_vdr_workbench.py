@@ -291,7 +291,8 @@ def test_unchanged_case_skips_repeated_cache_writes_but_retries_after_failure():
     result = in_workbench(r"""
 (async()=>{
  let writes=0;
- localStorage.setItem=(key,value)=>{if(++writes===2)throw Error('quota');storage.set(key,value);};
+ // The second change finds no room, not even with the notes of the last save out of the way.
+ localStorage.setItem=(key,value)=>{if(key==='bound-key'&&(++writes===2||writes===3))throw Error('quota');storage.set(key,value);};
  await load(doc());editor.changed();const initial=writes;
  editor.state().A1[0].text='updated';editor.changed();const failed=!editor.caching();
  editor.changed();editor.changed();
@@ -299,7 +300,19 @@ def test_unchanged_case_skips_repeated_cache_writes_but_retries_after_failure():
  console.log(JSON.stringify({initial,writes,failed,ok:editor.caching(),cached,alerts}));
 })();
 """)
-    assert result == {"initial": 1, "writes": 3, "failed": True, "ok": True, "cached": "updated", "alerts": []}
+    assert result == {"initial": 1, "writes": 4, "failed": True, "ok": True, "cached": "updated", "alerts": []}
+
+
+def test_the_copy_of_the_lines_comes_before_the_notes_of_the_last_save_when_room_is_short():
+    result = in_workbench(r"""
+(async()=>{
+ await load(doc());const noted=storage.has('bound-key_left');
+ localStorage.setItem=(key,value)=>{if(key==='bound-key'&&storage.has('bound-key_left'))throw Error('quota');storage.set(key,value);};
+ editor.state().A1[0].text='updated';editor.changed();
+ console.log(JSON.stringify({noted,left:storage.has('bound-key_left'),ok:editor.caching(),cached:JSON.parse(storage.get('bound-key')).state.A1[0].text}));
+})();
+""")
+    assert result == {"noted": True, "left": False, "ok": True, "cached": "updated"}
 
 
 def test_every_panel_is_placed_by_the_layout_and_none_above_the_subtitle_list():

@@ -35,20 +35,25 @@ function checkSuggestions(d){
 }
 // File writes are explicit. Browser recovery never counts as a saved case file.
 function createFileSession(writer){
- let revision=0,savedRevision=0,handle=null,busy=false,generation=0,seen=new Set();
+ let revision=0,savedRevision=0,handle=null,busy=false,generation=0,seen=new Set(),earlier=false;
  // seen: the contents of the case file that are on screen or were looked at. Anything else in it was saved there by somebody else.
+ // earlier: the file is known from before the page was loaded again, and was not opened or saved into since.
  return {
-  changed(){revision++;},dirty:()=>revision!==savedRevision,handle:()=>handle,
-  replace(h=null,mark=''){revision++;savedRevision=revision;handle=h;generation++;seen=new Set(mark?[mark]:[]);},
+  changed(){revision++;},dirty:()=>revision!==savedRevision,handle:()=>handle,earlier:()=>earlier,
+  replace(h=null,mark=''){revision++;savedRevision=revision;handle=h;generation++;earlier=false;seen=new Set(mark?[mark]:[]);},
   saw(mark){if(mark)seen.add(mark);},
   // Lines of another file were added: the case file stays the same, and what was in the other one is on screen now.
   merged(mark){revision++;generation++;if(mark)seen.add(mark);},
+  recall(h,mark){handle=h;earlier=true;seen=new Set([mark]);},
+  drop(){handle=null;earlier=false;},
+  keep:()=>({handle,earlier,seen:new Set(seen)}),
+  restore(kept){revision++;generation++;handle=kept.handle;earlier=kept.earlier;seen=new Set(kept.seen);},
   async save(name,data){
    if(busy)return {saved:false,busy:true};
    busy=true;const at=revision,started=generation;
-   try{const result=await writer({name,data,handle,seen,isCurrent:()=>started===generation});
+   try{const result=await writer({name,data,handle,seen,isCurrent:()=>started===generation,writing:mark=>{if(mark&&started===generation)seen.add(mark);}});
     if(started!==generation)return {...result,superseded:true};
-    if(result.saved){handle=result.handle;if(result.mark)seen.add(result.mark);if(revision===at)savedRevision=at;}
+    if(result.saved){handle=result.handle;earlier=false;if(result.mark)seen.add(result.mark);if(revision===at)savedRevision=at;}
     return result;
    }finally{busy=false;}
   }
@@ -279,6 +284,8 @@ const files=createFileSession(args=>VDRProject.saveProject(args));
 const recovery=VDRProject.createRecoveryWriter();
 // opened: the case file, by its contents, that what is on screen came from. Kept with the browser copy, for the time after a crash.
 let opened='';
+// replaced: what earlier versions of the case held and this one does not; leftAs: what it held when it last left the page (see project.js).
+let replaced=[],leftAs=[];
 let lastState={},lastContent='',cacheWritten=false,fileMessage=()=>ui('review.unsaved'),flashContent=null;
 // Bind only editor-owned UI leaves. Updating a locale must never replace a cue
 // textarea, commit a composer draft, or touch its selection/IME target.
@@ -323,6 +330,16 @@ function projectPayload(){return {version:4,tool:'VDR核聽工具',
  t0_utc:new Date(T0*1000).toISOString(),tz_hours:LT/3600,coverage:ctx.coverage||null,
  saved_at:new Date().toISOString(),note:'播放時間＝本次時段開始後秒數；VDR檔名時間未經獨立校時',
  state,spks,uid,spkColor,extra:ctx.extra.get(),migration:migrationInfo,import_history:importHistory};}
+/** The case as a file would hold it now. */
+function asSaved(){
+ const data=projectPayload(),list=VDRProject.replacedSince(replaced,leftAs,VDRProject.contents(data));
+ return list.length?{...data,replaced:list}:data;
+}
+// Whether or not the file arrives where it is meant to: from here on somebody may have it.
+function handOver(){const data=asSaved();replaced=data.replaced||[];leftAs=VDRProject.contents(data);keepLeft();return data;}
+function keepLeft(){if(!cacheOff)try{localStorage.setItem(LEFT,JSON.stringify({replaced,leftAs}));}catch(_){try{localStorage.removeItem(LEFT);}catch(_){}}}
+/** The case file is found again after the page was reloaded. */
+function recallLater(){if(!cacheOff&&files.handle()&&opened)ctx.caseFile?.keep(files.handle(),opened);}
 function project(){return VDRProject.createProject(projectPayload());}
 let pendingWrite=null,typingCue=null,writingIME=false,unsynced=false,searching=false;
 function flushTyping(){
@@ -346,7 +363,9 @@ function save({restoring=false}={}){if(applying)return;
  if(now!==lastContent){files.changed();lastContent=now;lastState=reviewSnapshot();cacheWritten=false;}
  // Blur, explicit save and export may follow the same timer. A failed write
  // remains eligible for retry even when the transcript has not changed.
- if(!cacheOff&&!cacheWritten)try{const text=recovery.serialize(projectPayload());localStorage.setItem(KEY,opened?'{"opened_file":"'+opened+'",'+text.slice(1):text);cacheWritten=cacheOK=true;}catch(e){cacheOK=false;}
+ if(!cacheOff&&!cacheWritten)try{let text=recovery.serialize(projectPayload());if(opened)text='{"opened_file":"'+opened+'",'+text.slice(1);
+  // The copy of the lines comes first when there is no room for both.
+  try{localStorage.setItem(KEY,text);}catch(_){localStorage.removeItem(LEFT);localStorage.setItem(KEY,text);}cacheWritten=cacheOK=true;}catch(e){cacheOK=false;}
  // The input handler already updated the badge. Replacing innerHTML here
  // would destroy the active textarea, selection and its native undo stack.
  for(const c of reset)if(c!==typingCue)updRow(c);if(reset.length){updTool();drawStrip();}
@@ -366,7 +385,7 @@ function alignValidated(state,shift){
 let resumed=null;const oldProgress=[];
 for(const L of(ctx.legacy||[])){try{const d=JSON.parse(localStorage.getItem(L.key)||'null');if(ReviewState.validProgress(d))oldProgress.push({...L,data:d})}catch(e){}}
 // A copy this version cannot read is put aside before anything is written over it, and offered again when it can be read.
-const REFUSED=KEY+'_refused';
+const REFUSED=KEY+'_refused',LEFT=KEY+'_left';
 let refused=null;
 try{const text=localStorage.getItem(REFUSED);
  if(text!==null){const raw=JSON.parse(text);refused={raw,data:VDRProject.validateImport(raw,ctx.recordingId)};
@@ -375,6 +394,7 @@ try{const text=localStorage.getItem(REFUSED);
 try{const cached=JSON.parse(localStorage.getItem(KEY)||'null');
  if(cached){const d=VDRProject.validateImport(cached,ctx.recordingId),t0=Date.parse(d.t0_utc)/1000;
   opened=/^[0-9a-f]{64}$/.test(cached.opened_file)?cached.opened_file:'';
+  try{const left=JSON.parse(localStorage.getItem(LEFT)||'null');if(Array.isArray(left?.replaced)&&Array.isArray(left.leftAs))({replaced,leftAs}=left);}catch(_){}
   state=alignValidated(d.state,t0-T0);spks=d.spks||spks;uid=d.uid;spkColor=d.spkColor||{};migrationInfo=d.migration||null;importHistory=d.import_history||[];
   const repaired=VDRProject.checkRepetitions(state,true);
   if(d.extra)ctx.extra.set(d.extra,{tz_hours:d.tz_hours,t0_utc:d.t0_utc});files.changed();
@@ -382,7 +402,9 @@ try{const cached=JSON.parse(localStorage.getItem(KEY)||'null');
 }catch(e){
  resumed=()=>tr('rejectedCache');
  try{const raw=localStorage.getItem(KEY);
-  if(raw!==null){localStorage.removeItem(KEY);try{localStorage.setItem(REFUSED,raw);}catch(_){localStorage.setItem(KEY,raw);cacheOff=true;}}
+  // One put aside before stays: then this one is left where it is, and nothing is cached this time.
+  if(raw!==null&&localStorage.getItem(REFUSED)!==null)cacheOff=true;
+  else if(raw!==null){localStorage.removeItem(KEY);try{localStorage.setItem(REFUSED,raw);}catch(_){localStorage.setItem(KEY,raw);cacheOff=true;}}
  }catch(_){}
 }
 for(const ch of CH)if(!state[ch])state[ch]=[];
@@ -1743,20 +1765,26 @@ $('exCsv').onclick=()=>{
  if(file instanceof Blob)dlBlob(name,file);
  else return file.then(blob=>dlBlob(name,blob));
 };
-$('saveP').onclick=async()=>{finishCompose();save();
- try{const result=await files.save(projectName(),projectPayload());
+// looking: a case file somebody else saved into is being read; nothing is saved until that is settled.
+let looking=false;
+$('saveP').onclick=()=>{if(looking){flash(()=>tr('saveBusy'));return;}return saveCase();};
+async function saveCase(){finishCompose();save();
+ try{const result=await files.save(projectName(),handOver());
   if(result.interrupted)flash(()=>tr('saveInterrupted',{recover:tr('recover')}));
   else if(result.superseded)flash(()=>tr('saveSuperseded'));
-  else if(result.changed)await fileChanged(result.handle);
+  else if(result.changed){looking=true;try{await fileChanged(result);}finally{looking=false;}}
+  else if(result.refused)lostFile();
   else if(result.saved){const name=result.handle.name||projectName();fileMessage=()=>tr('savedFile',{name});flash(()=>files.dirty()?tr('savedEarlier'):tr('savedSameFile',{message:fileMessage()}));}
   else if(result.cancelled)flash(()=>tr('saveCancelled'));
   else if(result.downloaded)flash(()=>tr('saveDownload'));
   else if(result.busy)flash(()=>tr('saveBusy'));
-  if(result.mark&&!result.superseded){opened=result.mark;cacheWritten=false;save();}
- }catch(e){flash(()=>tr('saveFailed',{message:errorText(e)}));}
- status();};
+  if(result.mark&&(result.saved||result.downloaded)&&!result.superseded){opened=result.mark;cacheWritten=false;save();recallLater();}
+ }catch(e){if(e?.name==='NotFoundError'&&files.handle())lostFile();else flash(()=>tr('saveFailed',{message:errorText(e)}));}
+ status();}
+// Moved away, or the browser may not write into it: the next save asks for a file.
+function lostFile(){const name=files.handle().name||projectName();files.drop();flash(()=>tr('fileLost',{name}));}
 $('exBundle').onclick=async()=>{finishCompose();save();const button=$('exBundle');button.disabled=true;flash(()=>tr('bundleBusy'));
- try{const d=VDRProject.serializeProject(projectPayload()),ch=sel.value,csv=prepareCsv(true),srt=srtText();
+ try{const d=VDRProject.serializeProject(handOver()),ch=sel.value,csv=prepareCsv(true),srt=srtText();
   // Use the serialized project as a frozen snapshot. Later edits, locale
   // changes and clock corrections must not leak into a long-running export.
   const sheet=reviewSheet(JSON.parse(d));
@@ -1779,29 +1807,35 @@ $('exBundle').onclick=async()=>{finishCompose();save();const button=$('exBundle'
 // Validate every field and the source binding before touching the current case.
 function prepareImport(d,allowLegacy=false){const valid=VDRProject.validateImport(d,ctx.recordingId,{allowLegacy});
  const shift=Date.parse(valid.t0_utc)/1000-T0;
- return {...valid,state:alignValidated(valid.state,shift),spks:valid.spks||DEFAULT_SPK.slice(),spkColor:valid.spkColor||{},
+ return {...valid,replaced:Array.isArray(valid.replaced)?valid.replaced:[],state:alignValidated(valid.state,shift),spks:valid.spks||DEFAULT_SPK.slice(),spkColor:valid.spkColor||{},
   t0_utc:new Date(T0*1000).toISOString()};}
 const recover=document.createElement('button');staticText(recover,'recover');recover.hidden=true;recover.type='button';
 $('edsave').insertAdjacentElement('afterend',recover);
-// mark: what tells the contents of the file it comes from; adding: lines were merged into what is on screen, so the case file stays.
-function replaceProject(d,handle=null,keepPrevious=true,source=d,{mark='',adding=false}={}){
+// mark: what tells the contents of the file it comes from; adding: lines were merged into what is on screen, so the case file stays;
+// whole: after the merge it is what that file holds, so that file is the case file.
+function replaceProject(d,handle=null,keepPrevious=true,source=d,{mark='',adding=false,whole=false}={}){
  finishCompose();flushTyping();composerSelected=false;
- const before=project();applying=true;
+ const before=project(),kept={replaced,leftAs,opened,suggestions:SUG,file:files.keep()};applying=true;
  try{state=d.state;spks=d.spks;uid=d.uid;spkColor=d.spkColor;migrationInfo=d.migration||null;importHistory=d.import_history||[];ctx.extra.set(d.extra||ctx.defaultExtra,{tz_hours:source.tz_hours,t0_utc:source.t0_utc});}
  catch(e){state=before.state;spks=before.spks;uid=before.uid;spkColor=before.spkColor;migrationInfo=before.migration||null;importHistory=before.import_history||[];
   try{ctx.extra.set(before.extra);}catch(_){}throw e;
  }finally{applying=false;}
- if(keepPrevious){previousProject=before;recover.hidden=false;}
+ if(keepPrevious){previousProject={...kept,project:before};recover.hidden=false;}
  for(const ch of CH)if(!state[ch])state[ch]=[];
  active=null;UNDO.length=0;stretches={};lastComposed=picked=null;
- if(adding)files.merged(mark);
- else{SUG={};try{localStorage.removeItem(SKEY);}catch(_){}files.replace(handle,mark);opened=mark;}
+ if(!adding)setSuggestions({});
+ if(adding&&!whole)files.merged(mark);else{files.replace(handle,mark);opened=mark;}
+ replaced=d.replaced||[];leftAs=VDRProject.contents(projectPayload());keepLeft();
  fileMessage=()=>tr('loadedFile');
- recovery.clear();renderSpk();render();lastState=reviewSnapshot();lastContent=content();cacheWritten=false;save();
+ recovery.clear();renderSpk();render();lastState=reviewSnapshot();lastContent=content();cacheWritten=false;save();recallLater();
 }
+function setSuggestions(value){SUG=value;try{if(value.suggestions&&!cacheOff)localStorage.setItem(SKEY,JSON.stringify(value));else localStorage.removeItem(SKEY);}catch(_){}}
 recover.onclick=()=>{if(!previousProject)return;
  if(!confirm(tr('recoverConfirm')))return;
- try{const d=prepareImport(previousProject);replaceProject(d,null,true);files.changed();status();flash(()=>tr('recovered'));}catch(e){alert(tr('recoverFailed',{message:errorText(e)}));}};
+ try{const back=previousProject;replaceProject(prepareImport(back.project),null,true);
+  // The case file and what was known of it are those of that time: what was saved into it since is shown before it is written over.
+  ({replaced,leftAs,opened}=back);setSuggestions(back.suggestions);files.restore(back.file);keepLeft();cacheWritten=false;save();render();
+  status();flash(()=>tr('recovered'));}catch(e){alert(tr('recoverFailed',{message:errorText(e)}));}};
 // Import is a preview, never a replacement merely because a file was selected.
 const projectPanel=document.createElement('section');projectPanel.id='projectImportPanel';projectPanel.hidden=true;
 projectPanel.className='panel-sheet';Object.assign(projectPanel.style,{margin:'8px 12px',maxHeight:'45%',overflow:'auto',flexShrink:'0'});
@@ -1849,57 +1883,82 @@ projectCancel.onclick=()=>{
  // Looked at and left alone: saving once more is then meant to write over it.
  if(pending?.saving){files.saw(pending.mark);flash(()=>tr('notSaved'));}
 };
-// Somebody else has saved into the case file since it was last opened or saved here. Their lines are shown before anything is written over.
-async function fileChanged(handle){
- let file=null;try{file=await handle.getFile();}catch(e){}
- if(file)await importFile(file,handle,null,true);
+// Somebody else has saved into the case file since it was last opened or saved here: shown before anything is written over.
+let unread='';
+async function fileChanged({handle,text,mark}){
+ let raw;try{raw=JSON.parse(text.replace(/^\uFEFF/,''));}catch(_){}
+ // Half a file, as a sync program may leave it for a moment: the next save looks again before it gives up on it.
+ if(raw===undefined&&unread!==mark){unread=mark;flash(()=>tr('fileUnread'));return;}
+ unread='';
+ const taken=raw!==undefined&&await importFile({name:handle.name,size:text.length,text:async()=>text},handle,null,true);
  if(pendingProject?.saving)flash(()=>tr('fileChanged'));
- else if(files.handle()===handle){files.replace();files.changed();flash(()=>tr('fileNotCase'));}
+ else if((raw===undefined||taken===false)&&files.handle()===handle){files.drop();flash(()=>tr('fileNotCase'));}
 }
-const lineCount=lines=>Object.values(lines).reduce((n,arr)=>n+arr.length,0);
-/** What is on screen goes on, and is saved into this file. */
-function carryOn({handle,mark},whole=false){
- files.replace(handle,mark);if(!whole)files.changed();
- opened=mark;cacheWritten=false;save();
+const mergeWith=data=>VDRProject.mergeProjects(asSaved(),data);
+const anyNews=s=>!!(s.added||s.updated||s.removed||s.marked||s.notes||s.settings);
+const sameEntry=async(a,b)=>a===b||!!a&&!!b&&typeof a.isSameEntry==='function'&&a.isSameEntry(b).catch(()=>false);
+/** What is on screen goes on, and is saved into this file, unless it already has one. */
+function carryOn({handle,mark},merged,whole=false){
+ files.replace(files.handle()&&(!files.earlier()||!handle)?files.handle():handle,mark);
+ if(!whole)files.changed();
+ if(merged.project.replaced)replaced=merged.project.replaced;
+ opened=mark;cacheWritten=false;save();recallLater();
  fileMessage=()=>tr('loadedFile');closeProjectImport();status();flash(()=>tr('sameFile'));
 }
-// The file of the case on screen, opened again after the page was reloaded: nothing to decide, only where to save.
-// mine: exactly what was last opened or saved here, so everything on screen came after it. Any other file has to hold the same lines
-// under the same numbers, neither more nor fewer: a colleague's file with lines added or taken out must not become the case file unseen.
-function openedAgain({raw,data,handle,mark,mine}){
- if((raw.version!==4&&raw.version!==5)||files.handle()||blankSession())return false;
- const plain=extra=>JSON.stringify({...ctx.defaultExtra,...extra});
- let merged;try{merged=VDRProject.mergeProjects(projectPayload(),data);}catch{return false;}
- const {added,conflicts,marked}=merged.stats,settings=plain(data.extra)===plain(ctx.extra.get()),all=lineCount(state)===lineCount(data.state);
- if(added||!mine&&(!all||!settings||marked||conflicts||Date.parse(data.t0_utc)/1000!==T0||(data.spks||[]).some(s=>!spks.includes(s))
-  ||merged.duplicates.some(d=>d.incomingId!==d.currentId)))return false;
- carryOn({handle,mark},all&&settings&&!marked&&spks.length===data.spks?.length);return true;}
-projectKeep.onclick=()=>{if(pendingProject)carryOn(pendingProject);};
+// Nothing to decide: the file holds what is on screen, or what was on screen before, or only later work of somebody else.
+async function takenUp({raw,data,handle,mark,saving},current){
+ if((raw.version!==4&&raw.version!==5)||blankSession())return false;
+ // A second file beside the case file: some of it may be wanted, and saving goes on where it did.
+ if(!saving&&files.handle()&&!await sameEntry(files.handle(),handle))return false;
+ if(!current())return false;
+ finishCompose();let merged;try{merged=mergeWith(data);}catch(_){return false;}
+ const news=anyNews(merged.stats);
+ if(news&&!merged.ahead&&!(saving&&files.dirty()&&!files.earlier())){
+  VDRProject.serializeProject(merged.project);
+  replaceProject(merged.project,handle,true,merged.project,{mark,adding:true,whole:true});
+  closeProjectImport();status();flash(()=>tr(saving?'fileReloaded':'progressLoaded'));return true;
+ }
+ if(news||!saving&&merged.ahead&&mark!==opened)return false;
+ if(!saving){carryOn({handle,mark},merged,!merged.ahead);return true;}
+ files.saw(mark);if(merged.project.replaced)replaced=merged.project.replaced;
+ closeProjectImport();await saveCase();return true;
+}
+projectKeep.onclick=()=>{
+ const pending=pendingProject;if(!pending?.data)return;finishCompose();
+ if(pending.current!==content()||pending.mark!==opened){previewAgain();return;}
+ try{carryOn(pending,mergeWith(pending.data));}catch(e){ownText(projectSummary,()=>tr('mergeFailed',{message:errorText(e)}));}
+};
+function previewAgain(){showProjectPreview();const summary=localizedText.get(projectSummary);ownText(projectSummary,()=>summary()+tr('previewChanged'));}
 function showProjectPreview(){
  const pending=pendingProject;if(!pending||!pending.data)return;
  pending.repaired=(pending.repaired||0)+VDRProject.checkRepetitions(pending.data.state,true);
+ pending.mine=!!pending.mark&&pending.mark===opened;
  const warning=()=>pending.repaired?tr('repairedReadbacks',{count:pending.repaired}):'';
- pending.current=content();projectButtons(blankSession(),pending);projectReplace.disabled=false;
+ pending.current=content();projectButtons(blankSession()&&!pending.saving,pending);projectReplace.disabled=false;
  let merged;
- try{merged=VDRProject.mergeProjects(projectPayload(),pending.data);}
+ try{merged=mergeWith(pending.data);}
  catch(e){
   // Merge limits (for example conflict count) do not invalidate a separately validated master.
   projectMerge.disabled=true;projectConflicts.hidden=true;
   ownText(projectSummary,()=>tr('mergeFailed',{message:errorText(e)})+warning());
   return;
  }
- // Lines the file does not hold: typed here, or taken out by the person who sends it.
- const s=merged.stats,only=lineCount(state)-new Set(merged.duplicates.map(d=>d.currentId)).size,own=pending.mine&&!blankSession();
+ // Only on screen: typed here, or taken out by the person who sends the file with a version that does not say so.
+ const s=merged.stats,own=pending.mine&&!blankSession(),part=(key,count)=>count>0?tr(key,{count}):'';
  if(own)ownText(projectSummary,()=>tr('ownFile')+warning());
- else ownText(projectSummary,()=>tr('importStats',{added:s.added,duplicates:s.duplicates,marked:s.marked?tr('importMarked',{count:s.marked}):'',
-  conflicts:s.conflicts?tr('importConflicts',{count:s.conflicts}):'',only:only>0?tr('importOnly',{count:only}):''})+warning());
- projectMerge.disabled=false;projectReplace.disabled=false;projectConflicts.hidden=own||!s.conflicts;projectConflicts.open=false;for(const node of projectConflictList.children)localizedText.delete(node);projectConflictList.replaceChildren();
+ else ownText(projectSummary,()=>tr('importStats',{added:s.added,duplicates:s.duplicates,updated:part('importUpdated',s.updated)+part('importRemoved',s.removed),
+  marked:part('importMarked',s.marked),conflicts:part('importConflicts',s.conflicts),only:part('importOnly',merged.only)})
+  +part('importNotes',s.notes)+(s.settings?tr('importSettings'):'')+(merged.differs?tr('importDiffers'):'')+warning());
+ projectMerge.disabled=false;projectReplace.disabled=false;projectConflicts.hidden=own||!s.conflicts&&!merged.changes.length;projectConflicts.open=false;for(const node of projectConflictList.children)localizedText.delete(node);projectConflictList.replaceChildren();
+ const row=get=>{const node=document.createElement('div');node.style.margin='6px 0';ownText(node,get);projectConflictList.appendChild(node);};
+ for(const {channel,start,current,incoming} of merged.changes.slice(0,100))
+  row(()=>tr('changeRow',{channel,time:fmtDate(start,OFS()),current,incoming:incoming??tr('takenOut')}));
  for(const conflict of merged.conflicts.slice(0,100)){
   const arr=merged.project.state[conflict.channel]||[],current=arr.find(c=>c.id===conflict.currentId),incoming=arr.find(c=>c.id===conflict.incomingId);
-  const row=document.createElement('div');row.style.margin='6px 0';
-  ownText(row,()=>tr('conflictRow',{channel:conflict.channel,time:fmtDate(conflict.start,OFS()),current:current?.text||'',incoming:incoming?.text||''}));projectConflictList.appendChild(row);
+  row(()=>tr('conflictRow',{channel:conflict.channel,time:fmtDate(conflict.start,OFS()),current:current?.text||'',incoming:incoming?.text||''}));
  }
- if(merged.conflicts.length>100)ownText(projectNode('div','','',projectConflictList),()=>tr('moreConflicts',{count:merged.conflicts.length-100}));
+ const more=Math.max(0,merged.conflicts.length-100)+Math.max(0,merged.changes.length-100);
+ if(more)ownText(projectNode('div','','',projectConflictList),()=>tr('moreConflicts',{count:more}));
 }
 function legacyTimePreview(){
  if(!pendingProject||pendingProject.raw.version!==2)return;
@@ -1916,12 +1975,12 @@ projectPrepare.onclick=()=>{
 };
 projectMerge.onclick=()=>{
  if(!pendingProject?.data)return;
- try{finishCompose();if(pendingProject.current!==content()){showProjectPreview();const previousSummary=localizedText.get(projectSummary);ownText(projectSummary,()=>previousSummary()+tr('previewChanged'));return;}
-  const {data,mark,saving,kept}=pendingProject,merged=VDRProject.mergeProjects(projectPayload(),data),{added,marked,conflicts}=merged.stats;
-  if(added||marked){VDRProject.serializeProject(merged.project);replaceProject(merged.project,null,true,merged.project,{mark,adding:true});status();}
+ try{finishCompose();if(pendingProject.current!==content()){previewAgain();return;}
+  const {data,mark,saving,kept}=pendingProject,merged=mergeWith(data),{added,updated=0,removed=0,marked,notes,settings,conflicts}=merged.stats,count=added+updated+removed;
+  if(anyNews(merged.stats)){VDRProject.serializeProject(merged.project);replaceProject(merged.project,null,true,merged.project,{mark,adding:true});status();}
   else files.saw(mark);
   if(kept)forgetRefused();
-  closeProjectImport();flash(()=>added?tr('mergeDone',{count:added,overlaps:conflicts?tr('mergeBoth'):''}):marked?tr('mergeMarked',{count:marked}):tr('mergeNoNew'));
+  closeProjectImport();flash(()=>count?tr('mergeDone',{count,overlaps:conflicts?tr('mergeBoth'):''}):marked?tr('mergeMarked',{count:marked}):notes||settings?tr('mergeNotes'):tr('mergeNoNew'));
   if(saving)$('saveP').onclick();
  }catch(e){ownText(projectSummary,()=>tr('mergeFailed',{message:errorText(e)}));}
 };
@@ -1941,23 +2000,28 @@ projectReplace.onclick=()=>{
 };
 async function importFile(f,handle=null,generation=null,saving=false){
  if(generation===null){closeProjectImport();generation=projectImportGeneration;}
+ const current=()=>generation===projectImportGeneration;
  if(generation!==projectImportGeneration)return;
  try{if(f.size>VDRProject.MAX_PROJECT_BYTES)throw editorError('projectTooLarge');
   const text=await f.text();if(generation!==projectImportGeneration)return;
   if(new Blob([text]).size>VDRProject.MAX_PROJECT_BYTES)throw editorError('projectTooLarge');
-  const raw=JSON.parse(text.replace(/^\uFEFF/,'')),mark=await VDRProject.fileMark(text),mine=!!mark&&mark===opened;let allowLegacy=false;
+  const raw=JSON.parse(text.replace(/^\uFEFF/,'')),mark=await VDRProject.fileMark(text);let allowLegacy=false;
   if(generation!==projectImportGeneration)return;
   if(raw.version===3){if(!confirm(tr('legacyV3Confirm')))return;allowLegacy=true;}
   const d=raw.version===2?null:VDRProject.validateImport(raw,ctx.recordingId,{allowLegacy});
-  if(d&&openedAgain({raw,data:d,handle,mark,mine}))return;
-  pendingProject={raw,data:d,handle,mark,mine,saving};projectFilename.textContent=f.name;projectLegacy.hidden=raw.version!==2;projectCheck.checked=false;
+  if(d?.extra&&ctx.extra.notes)d.extra.events=ctx.extra.notes(d.extra,d);
+  // The file as it was last opened or saved here: what is not in it as it stands on screen was changed since.
+  if(d&&mark&&mark===opened)leftAs=VDRProject.contents(d);
+  if(d&&await takenUp({raw,data:d,handle,mark,saving},current))return true;
+  if(!current())return;
+  pendingProject={raw,data:d,handle,mark,saving};ownText(projectFilename,()=>f.name);projectLegacy.hidden=raw.version!==2;projectCheck.checked=false;
   projectMerge.disabled=true;projectReplace.disabled=true;projectConflicts.hidden=true;projectOther.open=false;ownText(projectSummary,'');
   if(raw.version===2){const zeroCount=Object.values(raw.state||{}).reduce((n,arr)=>n+(Array.isArray(arr)?arr.filter(c=>c&&Number.isFinite(c.start)&&c.start===c.end).length:0),0);
    projectZero.checked=false;projectZeroLabel.hidden=!zeroCount;projectZeroLabel.style.display=zeroCount?'block':'none';ownText(projectZeroText,()=>tr('legacyZeroCount',{count:zeroCount}));
    projectDate.value=new Date(T0*1000).toISOString().slice(0,10);legacyTimePreview();}
   else showProjectPreview();
-  projectPanel.hidden=false;projectPanel.scrollIntoView({block:'nearest'});
- }catch(e){if(generation===projectImportGeneration)alert(tr('masterNotLoaded',{message:errorText(e)}));}
+  projectPanel.hidden=false;projectPanel.scrollIntoView({block:'nearest'});return true;
+ }catch(e){if(current()){alert(tr('masterNotLoaded',{message:errorText(e)}));return false;}}
 }
 // The browser copy an earlier start could not read and this one can.
 function forgetRefused(){try{localStorage.removeItem(REFUSED);}catch(_){}}
@@ -2086,7 +2150,7 @@ window.addEventListener('storage',e=>{if(shared||e.newValue===null||e.key!==HAIL
 hail();
 // Removes this recording's browser copies and stops writing new ones until the page is reloaded.
 function caseKeys(){
- const keys=new Set([KEY,SKEY,...(ctx.legacy||[]).flatMap(L=>[L.key,L.key+':extra'])]);
+ const keys=new Set([KEY,SKEY,LEFT,...(ctx.legacy||[]).flatMap(L=>[L.key,L.key+':extra'])]);
  const prefix='vdrreview4:'+ctx.recordingId+':';
  for(let i=0;i<localStorage.length;i++){
   const key=localStorage.key(i);
@@ -2126,6 +2190,9 @@ $('edreset').onclick=()=>{
  state[sel.value]=[];updateReadbacks(removed);active=null;render();save();
 };
 renderSpk();render();lastState=reviewSnapshot();lastContent=content();status();if(resumed)flash(resumed);
+// The case file of the last visit is the one to save into, as long as it is known which contents of it are on screen.
+if(opened)ctx.caseFile?.get().then(last=>{if(last?.mark!==opened||files.handle())return;files.recall(last.handle,opened);
+ if(resumed&&flashContent===resumed)flash(()=>resumed()+tr('savesTo',{name:last.handle.name}));}).catch(()=>{});
 window.addEventListener('beforeunload',e=>{finishCompose();flushTyping();if(!leaving&&files.dirty()){e.preventDefault();e.returnValue=tr('unloadUnsaved');}});
 window.addEventListener('pagehide',flushTyping);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)flushTyping();});

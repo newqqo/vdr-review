@@ -273,22 +273,171 @@ function signatureForMerge() {
     return simple ? JSON.stringify(fields) : stable(fields);
   };
 }
+// Two people work on copies of one case. For a merge to tell an older wording from a line the other one typed, the case file keeps
+// short fingerprints of what an earlier version of it held and this one does not: lines changed or taken out, speakers, notes, settings.
+// KEY is something taken out, KEY.id a line that is now line id, KEY!mark a mark taken off again, +KEY something that was put back.
+const MAX_REPLACED = 20000, ENTRY = /^(\+?)([0-9a-z]+(?:-[0-9a-z]+)+)(?:\.([1-9]\d{0,15}))?(?:!([1-3]))?$/;
+const SETTINGS = { time: ['time_offset_s', 'time_offset_basis'], other: ['other'], ais: ['ais_source'], fixed: ['fixed'],
+  clock: ['radar_clock'], own: ['own_dims'], ship: ['other_dims'] };
+function digest(text, length) {
+  let a = 0xdeadbeef, b = 0x41c6ce57;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677);
+  }
+  a = Math.imul(a ^ a >>> 16, 2246822507) ^ Math.imul(b ^ b >>> 13, 3266489909);
+  b = Math.imul(b ^ b >>> 16, 2246822507) ^ Math.imul(a ^ a >>> 13, 3266489909);
+  return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36).padStart(11, '0').slice(-length);
+}
+// Words, time and speaker of a line apart from each other: one of them may be changed here and another one there.
+const lineKey = (ch, cue, t0) => digest(cue.text || '', 8) + '-' +
+  digest(ch + ' ' + Math.round(t0 + cue.start * 1000) + ' ' + Math.round(t0 + cue.end * 1000), 7) + '-' + digest(cue.spk || '', 4);
+const speakerKey = name => 'p-' + digest(name, 10), noteKey = line => 'n-' + digest(line.trim(), 10);
+const settingKey = (name, extra) => 's-' + name + '-' + digest(JSON.stringify(SETTINGS[name].map(k => extra[k] ?? null)), 10);
+const noteLines = extra => typeof extra?.events === 'string' ? extra.events.split(/\r?\n/).filter(line => line.trim()) : [];
+function readEntry(entry) {
+  const m = typeof entry === 'string' ? ENTRY.exec(entry) : null;
+  return m && { back: !!m[1], key: m[2], id: +m[3] || 0, mark: +m[4] || 0 };
+}
+/** Everything in a case that a later version of it may replace. @param {any} project @returns {string[]} */
+function contents(project) {
+  const t0 = Date.parse(project.t0_utc), out = [];
+  for (const [ch, cues] of Object.entries(project.state)) for (const c of cues) out.push(lineKey(ch, c, t0) + '.' + c.id + (c.st > 1 ? '!' + c.st : ''));
+  for (const name of project.spks || []) out.push(speakerKey(name));
+  for (const line of noteLines(project.extra)) out.push(noteKey(line));
+  if (project.extra) for (const name of Object.keys(SETTINGS)) out.push(settingKey(name, project.extra));
+  return out;
+}
+/** The entries for a case that held `before` when it last left the page and holds `now`. @param {string[]} list @param {string[]} before @param {string[]} now */
+function replacedSince(list, before, now) {
+  const out = new Map(), here = new Map(), lines = new Set();
+  const put = (key, entry) => { out.delete(key); out.set(key, entry); };
+  for (const entry of list) { const e = readEntry(entry); if (e) put(e.key + (e.mark ? '!' + e.mark : ''), entry); }
+  for (const item of now) {
+    const e = readEntry(item);
+    if (!e) continue;
+    here.set(e.key, Math.max(here.get(e.key) || 0, e.mark));
+    if (e.id) lines.add(e.id);
+  }
+  for (const item of before) {
+    const e = readEntry(item);
+    if (!e) continue;
+    if (!here.has(e.key)) put(e.key, e.key + (lines.has(e.id) ? '.' + e.id : ''));
+    else if (here.get(e.key) < e.mark) put(e.key + '!' + e.mark, e.key + '!' + e.mark);
+  }
+  for (const [key, mark] of here) {
+    if (out.has(key) && out.get(key)[0] !== '+') put(key, '+' + key);
+    if (mark) out.delete(key + '!' + mark);
+  }
+  return [...out.values()].slice(-MAX_REPLACED);
+}
 function mergeProjects(current, incoming) {
   if (!current || current.version !== 4 || !incoming || (incoming.version !== 4 && incoming.version !== 5))
     fail('project.mergeVersion');
   const base = createProject(current), other = validateImport(incoming, base.recording_id);
-  const timeShiftSeconds = (Date.parse(other.t0_utc) - Date.parse(base.t0_utc)) / 1000;
-  // The validated base is independent of current. Only channel arrays change during the merge.
-  const state = Object.fromEntries(Object.entries(base.state).map(([ch, cues]) => [ch, cues.slice()]));
-  const project = { ...base, state }, idMap = {}, duplicates = [], conflicts = [], added = [];
+  const t0 = Date.parse(base.t0_utc), theirT0 = Date.parse(other.t0_utc), timeShiftSeconds = (theirT0 - t0) / 1000;
+  const idMap = {}, duplicates = [], conflicts = [], added = [], changes = [];
   const starts = new Map(), nodes = new Map(), dependants = new Map(), ready = [], here = new Map();
   const cueSignature = signatureForMerge();
+  const entries = list => {
+    const out = new Map();
+    for (const entry of Array.isArray(list) ? list : []) { const e = readEntry(entry); if (e) out.set(e.key + (e.mark ? '!' + e.mark : ''), e); }
+    return out;
+  };
+  const known = entries(base.replaced), theirs = entries(other.replaced);
+  // Replaced on one side; what the other side put back after that stays.
+  const replacedHere = key => known.has(key) && !known.get(key).back && !theirs.get(key)?.back;
+  const replacedThere = key => theirs.has(key) && !theirs.get(key).back && !known.get(key)?.back;
+  // ahead: something on screen that the other file does not hold as it is.
+  let nextId = base.uid, existingCount = 0, marked = 0, updated = 0, removed = 0, ahead = false, relinked = false;
+  for (const [ch, cues] of Object.entries(base.state)) for (const cue of cues) {
+    existingCount++;
+    here.set(cue.id, { ch, cue, key: lineKey(ch, cue, t0), taken: false, gone: false });
+  }
+  for (const [ch, cues] of Object.entries(other.state)) for (const cue of cues) {
+    const start = cue.start + timeShiftSeconds, end = cue.end + timeShiftSeconds;
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start || Math.abs(start) > 3155760000 || Math.abs(end) > 3155760000)
+      fail('project.mergedTime');
+    nodes.set(cue.id, { ch, cue: { ...cue, start, end }, key: lineKey(ch, cue, theirT0), done: false });
+  }
+  for (const node of nodes.values()) {
+    const source = node.cue.repOf;
+    if (source == null) ready.push(node);
+    else {
+      if (!nodes.has(source)) fail('project.missingRepetition');
+      if (!dependants.has(source)) dependants.set(source, []);
+      dependants.get(source).push(node);
+    }
+  }
+  const links = [];
+  function settle(node, mine) {
+    node.done = true;
+    if (mine) { mine.taken = true; idMap[node.cue.id] = mine.cue.id; duplicates.push({ channel: node.ch, incomingId: node.cue.id, currentId: mine.cue.id }); }
+  }
+  function changed(mine, text) {
+    updated++;
+    if (text !== mine.cue.text) changes.push({ channel: mine.ch, start: mine.cue.start, current: text, incoming: mine.cue.text });
+  }
+  if (theirs.size) {
+    const present = new Set([...here.values()].map(mine => mine.key));
+    // Changed or taken out there and left alone here.
+    for (const mine of here.values()) {
+      if (!replacedThere(mine.key)) continue;
+      const next = nodes.get(theirs.get(mine.key).id);
+      if (next && replacedHere(next.key)) continue;   // each replaced what the other one holds: the line on screen stays
+      if (next && !next.done && next.ch === mine.ch && !present.has(next.key)) {
+        const { id, repOf } = mine.cue, text = mine.cue.text;
+        for (const k of Object.keys(mine.cue)) if (k !== 'id' && !own(next.cue, k)) delete mine.cue[k];
+        Object.assign(mine.cue, next.cue, { id });
+        if (next.cue.repOf != null) links.push([mine.cue, next.cue.repOf, repOf]); else if (repOf != null) mine.cue.repOf = repOf;
+        settle(next, mine); changed(mine, text);
+      } else {
+        mine.gone = true; removed++;
+        changes.push({ channel: mine.ch, start: mine.cue.start, current: mine.cue.text, incoming: null });
+      }
+    }
+  }
+  if (known.size) {
+    // The other file still holds what was changed or taken out here.
+    for (const node of nodes.values()) if (!node.done && replacedHere(node.key)) {
+      const mine = here.get(known.get(node.key).id);
+      ahead = true; settle(node, mine && !mine.gone ? mine : null);
+    }
+    // Both changed the same line: together, when it was not the same part of it.
+    const pairs = new Map();
+    for (const [key, e] of known) {
+      const f = theirs.get(key), mine = here.get(e.id), node = f && nodes.get(f.id);
+      if (mine && node && !mine.gone && !node.done && mine.ch === node.ch && mine.key !== node.key) pairs.set(mine, [node, key]);
+    }
+    for (const [mine, [node, key]] of pairs) {
+      if (node.done || mine.taken) continue;
+      const [was, a, b] = [key, mine.key, node.key].map(k => k.split('-')), { cue } = mine, next = node.cue, text = cue.text;
+      // 0 mine, 1 theirs, 2 each their own way
+      const side = i => a[i] === b[i] || b[i] === was[i] ? 0 : a[i] === was[i] ? 1 : 2;
+      const words = side(0) === 2 ? !text.trim() ? 1 : !next.text.trim() ? 0 : 2 : side(0);
+      const who = side(2) === 2 ? !cue.spk ? 1 : !next.spk ? 0 : 2 : side(2);
+      const when = side(1) === 2 && cue.start < next.end && next.start < cue.end ? 0 : side(1);
+      if (words === 2 || who === 2 || when === 2) continue;
+      if (words) cue.text = next.text;
+      if (who) cue.spk = next.spk;
+      if (when) for (const k of ['start', 'end', 'timing_review', 'timing_origin']) if (own(next, k)) cue[k] = next[k]; else delete cue[k];
+      cue.st = cue.timing_review ? 0 : Math.max(cue.st, next.st);
+      ahead = true; settle(node, mine);
+      if (words || who || when) changed(mine, text);
+      for (const k of [mine.key, node.key]) known.set(k, { back: false, key: k, id: cue.id, mark: 0 });
+    }
+  }
+  // The validated base is independent of current. Only channel arrays change during the merge.
+  for (const [ch, cues] of Object.entries(base.state)) base.state[ch] = cues.filter(c => !here.get(c.id).gone);
+  const state = Object.fromEntries(Object.entries(base.state).map(([ch, cues]) => [ch, cues.slice()]));
+  const project = { ...base, state };
+  for (const ch of Object.keys(other.state)) if (!own(project.state, ch)) project.state[ch] = [];
   // The same line in both files: it has the same number, and says and reads back the same. Looked at before anything else, because
   // the line it reads back may have been corrected in one of them. A line that was only confirmed or marked since is the same too.
-  function twin(channel, cue, start, end) {
+  function twin(channel, cue) {
     const mine = here.get(cue.id);
-    if (!mine || mine.ch !== channel || mine.cue.text !== cue.text || cueTick(mine.cue.start) !== cueTick(start)) return;
-    return cueSignature({ ...cue, start, end, st: mine.cue.st }) === cueSignature(mine.cue) ? mine.cue : undefined;
+    if (!mine || mine.gone || mine.ch !== channel || mine.cue.text !== cue.text || cueTick(mine.cue.start) !== cueTick(cue.start)) return;
+    return cueSignature({ ...cue, st: mine.cue.st }) === cueSignature(mine.cue) ? mine.cue : undefined;
   }
   // A duplicate requires the same channel and rounded start. Store the
   // first cue directly. Only build complete keys for possible matches.
@@ -306,40 +455,56 @@ function mergeProjects(current, incoming) {
     if (!other) group.set(signature, cue);
     return other;
   }
-  let nextId = base.uid, existingCount = 0, marked = 0;
-  for (const [ch, cues] of Object.entries(base.state)) for (const cue of cues) {
-    existingCount++;
-    here.set(cue.id, { ch, cue });
-    match(ch, cue);
-  }
-  for (const [ch, cues] of Object.entries(other.state)) {
-    if (!own(project.state, ch)) project.state[ch] = [];
-    for (const cue of cues) nodes.set(cue.id, { ch, cue });
-  }
-  for (const node of nodes.values()) {
-    const source = node.cue.repOf;
-    if (source == null) ready.push(node);
-    else {
-      if (!nodes.has(source)) fail('project.missingRepetition');
-      if (!dependants.has(source)) dependants.set(source, []);
-      dependants.get(source).push(node);
+  for (const [ch, cues] of Object.entries(base.state)) for (const cue of cues) match(ch, cue);
+  // The same words at the same time, once in each file: one line, though only one of them names the speaker, marks it as spoken over
+  // another or links it, and though the same subtitles were read in twice.
+  let alike;
+  const subtitles = new WeakMap();
+  const readIn = source => {
+    if (!subtitles.has(source)) subtitles.set(source, { ...source, imported_at_utc: null });
+    return subtitles.get(source);
+  };
+  const words = (ch, c) => ch + ' ' + cueTick(c.start) + ' ' + cueTick(c.end) + ' ' + c.text;
+  const rest = c => cueSignature({ ...c, start: 0, end: 0, text: '', spk: '', st: 0, ovl: false, repOf: undefined, repetition_review: undefined,
+    srt_source: c.srt_source && typeof c.srt_source === 'object' ? readIn(c.srt_source) : undefined });
+  function likely(channel, cue) {
+    if (!alike) {
+      alike = new Map();
+      const count = (side, ch, c) => {
+        const key = words(ch, c), found = alike.get(key) || [null, 0, 0];
+        if (side) found[2]++; else { found[0] = c; found[1]++; }
+        alike.set(key, found);
+      };
+      for (const [ch, cues] of Object.entries(base.state)) for (const c of cues) count(0, ch, c);
+      for (const node of nodes.values()) count(1, node.ch, node.cue);
     }
+    const [mine, inHere, inOther] = alike.get(words(channel, cue)) || [];
+    if (inHere !== 1 || inOther !== 1 || here.get(mine.id).taken || mine.spk && cue.spk && mine.spk !== cue.spk || rest(mine) !== rest(cue)) return;
+    return mine;
   }
   // Resolve targets before their repetitions, without a recursive stack whose
   // depth would depend on an untrusted JSON file. Self/cyclic chains reject.
   for (let index = 0; index < ready.length; index++) {
-    const { ch, cue } = ready[index], shifted = { ...cue,
-      start: cue.start + timeShiftSeconds, end: cue.end + timeShiftSeconds };
-    if (!Number.isFinite(shifted.start) || !Number.isFinite(shifted.end) || shifted.end <= shifted.start
-        || Math.abs(shifted.start) > 3155760000 || Math.abs(shifted.end) > 3155760000)
-      fail('project.mergedTime');
-    const same = twin(ch, cue, shifted.start, shifted.end);
-    if (own(cue, 'repOf')) shifted.repOf = idMap[cue.repOf];
-    const previous = same || match(ch, shifted);
+    const node = ready[index], { ch, cue } = node;
+    for (const child of dependants.get(cue.id) || []) ready.push(child);
+    if (node.done) continue;
+    const shifted = { ...cue }, same = twin(ch, cue);
+    if (own(cue, 'repOf')) { if (idMap[cue.repOf]) shifted.repOf = idMap[cue.repOf]; else delete shifted.repOf; }
+    let previous = same || match(ch, shifted);
+    if (!previous && (previous = likely(ch, cue))) {
+      const more = [!previous.spk && cue.spk && (previous.spk = cue.spk), !previous.ovl && cue.ovl && (previous.ovl = true),
+        previous.repOf == null && shifted.repOf && shifted.repOf !== previous.id && (relinked = true, previous.repOf = shifted.repOf)].some(Boolean);
+      if (more) updated++;
+      if (previous.spk !== cue.spk || !!previous.ovl !== !!cue.ovl || (previous.repOf ?? null) !== (shifted.repOf ?? null)) ahead = true;
+    }
     if (previous) {
-      // What either has listened to is listened to, and what either could not make out stays marked.
-      const st = Math.max(previous.st, cue.st);
+      // What either has listened to is listened to, and what either could not make out stays marked, unless the mark was taken off since.
+      const cleared = (list, st) => list.has(node.key + '!' + st);
+      const st = cue.st > previous.st && cleared(known, cue.st) ? previous.st : previous.st > cue.st && cleared(theirs, previous.st) ? cue.st : Math.max(previous.st, cue.st);
       if (st !== previous.st) { previous.st = st; marked++; }
+      if (st !== cue.st) ahead = true;
+      const mine = here.get(previous.id);
+      if (mine && mine.cue === previous) mine.taken = true;
       idMap[cue.id] = previous.id;
       duplicates.push({ channel: ch, incomingId: cue.id, currentId: idMap[cue.id] });
     } else {
@@ -349,9 +514,14 @@ function mergeProjects(current, incoming) {
       project.state[ch].push(shifted);
       added.push({ channel: ch, cue: shifted, sourceIncomingId: cue.id });
     }
-    for (const child of dependants.get(cue.id) || []) ready.push(child);
   }
   if (ready.length !== nodes.size) fail('project.repetitionCycle');
+  for (const [cue, source, before] of links) {
+    const target = idMap[source] || before;
+    if (target && target !== cue.id) cue.repOf = target; else delete cue.repOf;
+  }
+  if (links.length || relinked || removed) checkRepetitions(project.state, true);
+  const only = [...here.values()].filter(mine => !mine.gone && !mine.taken).length;
   // A max-end interval tree avoids scanning a six-hour current transcript for
   // every incoming cue. Report cross-file overlaps only, not incoming's own
   // deliberate overlapping speech. Excessive conflicts reject atomically.
@@ -385,22 +555,49 @@ function mergeProjects(current, incoming) {
   }
   project.uid = nextId;
   for (const cues of Object.values(project.state)) cues.sort((a, b) => a.start - b.start || a.end - b.end || a.id - b.id);
-  if (own(base, 'spks') || own(other, 'spks')) project.spks = [...new Set([...(base.spks || []), ...(other.spks || [])])];
+  // Speakers and notes: those of both, without what either took out.
+  const both = (mine, others, key) => {
+    const kept = mine.filter(x => !replacedThere(key(x))), have = new Set(kept.map(key));
+    const more = others.filter(x => !have.has(key(x)) && !replacedHere(key(x)));
+    if (new Set([...have, ...more.map(key)]).size !== new Set(others.map(key)).size) ahead = true;
+    return { list: [...kept, ...more], count: mine.length - kept.length + more.length };
+  };
+  if (own(base, 'spks') || own(other, 'spks')) project.spks = [...new Set(both(base.spks || [], other.spks || [], speakerKey).list)];
   if (own(base, 'spkColor') || own(other, 'spkColor')) {
     project.spkColor = { ...(base.spkColor || {}) };
     for (const [speaker, color] of Object.entries(other.spkColor || {})) if (!own(project.spkColor, speaker)) project.spkColor[speaker] = color;
   }
+  let notes = 0, settings = 0, differs = false;
+  if (base.extra && other.extra) {
+    const extra = { ...base.extra }, found = both(noteLines(base.extra), noteLines(other.extra), noteKey);
+    notes = found.count;
+    if (notes) extra.events = found.list.join('\n');
+    for (const name of Object.keys(SETTINGS)) {
+      if (!SETTINGS[name].some(k => own(other.extra, k))) continue;
+      const mine = settingKey(name, base.extra), their = settingKey(name, other.extra);
+      if (mine === their) continue;
+      if (replacedThere(mine) && !replacedHere(their)) {
+        for (const k of SETTINGS[name]) if (own(other.extra, k)) extra[k] = other.extra[k];
+        settings++;
+      } else { ahead = true; if (name === 'time' && !replacedHere(their)) differs = true; }
+    }
+    project.extra = extra;
+  } else if (base.extra) ahead = true;
+  for (const [key, e] of theirs) if (!known.has(key) || e.back && !known.get(key).back) known.set(key, { ...e, id: idMap[e.id] || 0 });
+  if (known.size) project.replaced = [...known].map(([key, e]) => (e.back ? '+' : '') + key.replace(/!.$/, '') + (e.id ? '.' + e.id : '') + (e.mark ? '!' + e.mark : '')).slice(-MAX_REPLACED);
   conflicts.sort((a, b) => a.channel.localeCompare(b.channel) || a.start - b.start || a.currentId - b.currentId || a.incomingId - b.incomingId);
-  if (added.length) {
+  if (added.length || updated || removed) {
     const history = project.import_history || [];
     if (history.length >= 1000) fail('project.historyLimit');
     const entry = { t0_utc: other.t0_utc, timeShiftSeconds, added: added.length,
-      duplicates: duplicates.length, conflicts: conflicts.length };
+      duplicates: duplicates.length, conflicts: conflicts.length, ...(updated ? { updated } : {}), ...(removed ? { removed } : {}) };
     if (own(other, 'migration')) entry.migration = jsonCopy(other.migration, 0);
     project.import_history = [...history, entry];
   }
-  return { project: createProject(project), stats: { added: added.length, duplicates: duplicates.length, conflicts: conflicts.length, ...(marked ? { marked } : {}) },
-    conflicts, duplicates, idMap, timeShiftSeconds };
+  const stats = { added: added.length, duplicates: duplicates.length, conflicts: conflicts.length };
+  for (const [name, count] of Object.entries({ marked, updated, removed, notes, settings })) if (count) stats[name] = count;
+  return { project: createProject(project), stats, conflicts, duplicates, idMap, timeShiftSeconds,
+    changes, only, ahead: ahead || only > 0, differs };
 }
 const STREAM_THRESHOLD = 16 * 1024 * 1024;
 // Yield a whole task (not just a microtask) for input and cancellation.
@@ -678,14 +875,15 @@ function serialize(payload, stringify) {
 async function fileMark(text) {
   try { return await sha256(text.replace(/^\uFEFF/, '')); } catch { return ''; }
 }
-/** Whether the file holds something that was never on screen here: somebody else saved into it. @param {any} handle @param {Set<string>} [seen] */
+/** What the file holds when it was never on screen here: somebody else saved into it. @param {any} handle @param {Set<string>} [seen] */
 async function changedElsewhere(handle, seen) {
-  if (!seen?.size || typeof handle.getFile !== 'function') return false;
+  if (!seen?.size || typeof handle.getFile !== 'function') return null;
   let text;
-  try { text = await (await handle.getFile()).text(); } catch { return false; }   // moved or deleted: written anew, as before
-  if (!text.trim()) return false;
+  // Moved or deleted: written anew, as before. A file that is there and cannot be read is not written over.
+  try { text = await (await handle.getFile()).text(); } catch (e) { if (e?.name === 'NotFoundError') return null; throw e; }
+  if (!text.trim()) return null;
   const mark = await fileMark(text);
-  return !!mark && !seen.has(mark);
+  return mark && !seen.has(mark) ? { text, mark } : null;
 }
 async function saveProject(options) {
   const text = serializeProject(options.data), name = safeDownloadName(options.name);
@@ -705,20 +903,27 @@ async function saveProject(options) {
   if (handle) {
     if (typeof handle.createWritable !== 'function') fail('project.notWritable');
     let writer;
+    // A file from an earlier visit: the browser asks once more before it lets the page write into it.
+    if (options.handle && typeof handle.requestPermission === 'function' && await handle.requestPermission({ mode: 'readwrite' }) !== 'granted')
+      return { saved: false, refused: true, handle };
     try {
       writer = await handle.createWritable();
       // Only for the file saved into before: one just picked was confirmed in the browser's own window.
-      if (options.handle && await changedElsewhere(handle, options.seen)) {
+      const found = options.handle ? await changedElsewhere(handle, options.seen) : null;
+      if (found) {
         if (typeof writer.abort === 'function') await writer.abort();
-        return superseded() ? interrupted : { saved: false, changed: true, handle };
+        return superseded() ? interrupted : { saved: false, changed: true, handle, ...found };
       }
       if (!superseded()) await writer.write(blob);
       if (superseded()) {
         if (typeof writer.abort === 'function') await writer.abort();
         return interrupted;
       }
+      // Known before it is written: a disk may report an error after all of it arrived.
+      const mark = await fileMark(text);
+      options.writing?.(mark);
       await writer.close();
-      return { saved: true, handle, mode: 'file', mark: await fileMark(text) };
+      return { saved: true, handle, mode: 'file', mark };
     } catch (e) {
       if (writer && typeof writer.abort === 'function') { try { await writer.abort(); } catch (_) { /* retain the original write error */ } }
       throw e;
@@ -1032,7 +1237,7 @@ async function zipEntries(entries) {
   v.setUint32(12, centralSize, true); v.setUint32(16, offset, true);
   return new Blob([...locals, ...central, end], { type: 'application/zip' });
 }
-const api = { validateImport, createProject, migrateLegacyV2, mergeProjects, saveProject, fileMark, serializeProject, createRecoveryWriter, checkRepetitions,
+const api = { validateImport, createProject, migrateLegacyV2, mergeProjects, contents, replacedSince, saveProject, fileMark, serializeProject, createRecoveryWriter, checkRepetitions,
   MAX_PROJECT_BYTES, sha256, withChecksums, zipEntries, crc32, extendCrc32, Sha256, createChecksums, createWavBuilder, yieldTask, createYieldPoint, sortIndexRows, encodeIndex };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.VDRProject = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

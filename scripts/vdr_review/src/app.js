@@ -638,7 +638,7 @@ $('clearCaches').onclick = async () => {
     }
   } catch { failed = true; }
   try { local = await VDRLocal.counts(); } catch { failed = true; }
-  const count = keys.length ? keys.filter((k) => !/(_sugg|_refused|:extra)$/.test(k)).length || keys.length : 0, folders = local.folders;
+  const count = keys.length ? keys.filter((k) => !/(_sugg|_refused|_left|:extra)$/.test(k)).length || keys.length : 0, folders = local.folders;
   if (!keys.length && !local.folders && !local.indexes) { text('cachemsg', failed ? 'clearFailed' : 'clearAllNone'); return; }
   if (!confirm(tr('clearAllConfirm', { count, folders }))) return;
   if (activeEditor?.stopCache() === false) failed = true;
@@ -1272,6 +1272,13 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   // A size that cannot be one is left out: it must never stand in the way of saving the transcript.
   const sizes = who => ['A', 'B', 'C', 'D'].map(k => { const v = +$(who + k).value; return v > 0 && v <= 10000 ? v : null; });
   const extra = {
+    // Legacy clock-only notes belong to the offset, the window and the time zone they were saved in.
+    notes: (x, origin = {}) => {
+      const ofs = +(x.time_offset_s ?? OFS) || 0, zone = Number.isFinite(origin.tz_hours) ? Math.round(origin.tz_hours * 3600) : TZ;
+      const start = Date.parse(origin.t0_utc), from = Number.isFinite(start) ? start : W0;
+      const duration = Number.isFinite(x.note_duration_ms) && x.note_duration_ms > 0 ? x.note_duration_ms : W1 - W0;
+      return ReviewState.eventNotes(x.events || '', from + ofs * 1000, from + duration + ofs * 1000, zone, ofs * 1000).text;
+    },
     get: () => ({ radar_clock: radarClock.value, events: noteWindow().text, note_duration_ms: W1 - W0, other: osel.value, ais_source: $('aisSource').value, fixed: $('fixed').checked, time_offset_s: OFS, time_offset_basis: OFS_BASIS,
                   own_dims: sizes('o'), other_dims: sizes('t'), transcription_exports: exportHistory }),
     set: (input, origin = {}) => {
@@ -1280,13 +1287,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
       exportHistory = Array.isArray(x.transcription_exports) ? x.transcription_exports.slice(-100) : [];
       $('aisSource').value = VDRVesselsView.AIS_MODES.includes(x.ais_source) ? x.ais_source : 'vdr-first';
       if (x.time_offset_s != null) setOffset(+x.time_offset_s || 0, x.time_offset_basis || '', true);
-      // Resolve legacy clock-only notes in the saved offset and window, before changing time zone.
-      if (x.events != null) {
-        const zone = Number.isFinite(origin.tz_hours) ? Math.round(origin.tz_hours * 3600) : TZ;
-        const start = Date.parse(origin.t0_utc), from = Number.isFinite(start) ? start : W0;
-        const duration = Number.isFinite(x.note_duration_ms) && x.note_duration_ms > 0 ? x.note_duration_ms : W1 - W0;
-        $('events').value = ReviewState.eventNotes(x.events, from + OFS * 1000, from + duration + OFS * 1000, zone, OFS * 1000).text;
-      }
+      if (x.events != null) $('events').value = extra.notes(x, origin);
       refreshCandidates(x.other);
       otherChanged();
       if (x.fixed != null) $('fixed').checked = x.fixed;
@@ -1753,7 +1754,8 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   activeEditor = editor = Editor.init({ au, sel, channels: Object.keys(CHS), T0, LT: TZ, ENV, ENVR: DSP.ENV_RATE, VHF, KEY, NAME, orderedIntervals: true,
     channelShort: ch => chLabel(ch, 0, false, true),
     investigationEventsCsv, unresolvedNotes: () => noteWindow().unresolved,
-    recordingId: S.identity, bundleEntries, downloadArchive, exportClip, exportRange, wav: (ch) => CHS[ch], extra, defaultExtra, exports: () => exportHistory, forgetLocal: async () => { await VDRLocal.forgetRecording(S.identity); await renderRecent(); }, ofs: () => OFS, legacy, dur: DUR, gaps: (ch) => (CHS[ch] ? CHS[ch].qa.gaps : []), pending: ch => CHS[ch]?.qa.pending_records || 0, envKnown: ch => CHS[ch]?.envKnown, tones: ch => CHS[ch]?.tones, coverage: coverageInfo,
+    recordingId: S.identity, bundleEntries, downloadArchive, exportClip, exportRange, wav: (ch) => CHS[ch], extra, defaultExtra, exports: () => exportHistory, forgetLocal: async () => { await VDRLocal.forgetRecording(S.identity); await renderRecent(); },
+    caseFile: { get: () => VDRLocal.caseFile(KEY), keep: (handle, mark) => VDRLocal.rememberCase(KEY, { identity: S.identity, handle, mark }, Date.now()).catch(() => {}) }, ofs: () => OFS, legacy, dur: DUR, gaps: (ch) => (CHS[ch] ? CHS[ch].qa.gaps : []), pending: ch => CHS[ch]?.qa.pending_records || 0, envKnown: ch => CHS[ch]?.envKnown, tones: ch => CHS[ch]?.tones, coverage: coverageInfo,
     requestWaveforms, analyse, channelLabels: ch => chLabel(ch),
     shipState, channelDetails: ch => [chPlaces(ch), CHS[ch]?.rate ? tr('channel.rateOnly', { rate: CHS[ch].rate / 1000 }) : ''].filter(Boolean).join(tr('channel.listSep')), onChange: () => { drawSeekmap(); queueSeq(); plot.transcriptChanged(); } });
   const layout = VDRLayout.init($, () => { radar.arrange(); radarTick(tNow()); }, () => editor.refreshMedia());
