@@ -76,7 +76,7 @@ The [user manual](scripts/vdr_review/GUIDE.en.md) covers every screen, the expor
   - **Basemap**: none by default. If you choose an NLSC basemap (Taiwan only), the map downloads tiles from Taiwan's National Land Surveying and Mapping Center, which can then see the area you are looking at and your IP address. The tool remembers the choice.
   - **"Check for updates" or "Download offline version"**: connects to `newqqo.github.io` and sends no case data.
   - **Web links** you click.
-- For recovery after a crash, the browser keeps transcripts and settings. It also remembers the folders you opened and an index of the files, but no audio. On a shared computer, press "Clear all case copies in this browser" under "About" when you are done. Case files you saved are not affected.
+- For recovery after a crash, the browser keeps transcripts and settings. It also remembers the folders you opened, where the last case file is and an index of the files, but no audio. On a shared computer, press "Clear all case copies in this browser" under "About" when you are done. Case files you saved are not affected.
 
 ## Feedback
 
