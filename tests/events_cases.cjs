@@ -42,6 +42,9 @@ const cases = {
       // Something else from the same source, a repeat that did not come, and another device with the same words.
       between: shown([...every(0, 180, 5, 'MADE UP ALIVE'), at(800, 'MADE UP DOOR'), ...every(900, 180, 4, 'MADE UP ALIVE'), ...every(50, 100, 4, 'MADE UP ALIVE', { port: 2 })]),
       missed: shown([...every(0, 180, 4, 'MADE UP ALIVE'), ...every(900, 180, 2, 'MADE UP ALIVE')]),
+      // Two messages in turn, as sent for port and starboard; a third one that is not repeated cuts both.
+      pair: shown([...every(0, 300, 9, 'MADE UP PORT'), ...every(0.1, 300, 9, 'MADE UP STARBOARD')]),
+      cut: shown([...every(0, 300, 9, 'MADE UP PORT'), ...every(0.1, 300, 9, 'MADE UP STARBOARD'), at(1300, 'MADE UP DOOR')]),
       uneven: shown([0, 100, 250, 330, 600].map(s => at(s, 'MADE UP CALL'))),
       later: shown([at(0, 'MADE UP ALIVE'), ...every(500, 90, 4, 'MADE UP ALIVE')]),
       ais: shown(every(0, 180, 5, 'MADE UP NOTICE', { kind: 'ais', tag: '992000001' })),
