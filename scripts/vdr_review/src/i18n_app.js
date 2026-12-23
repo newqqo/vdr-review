@@ -166,6 +166,7 @@ const rows=[
  ['streams.shore','岸台時間','Shore station time','基地局の時刻','岸台时间'],
  ['streams.shoreDiff','VDR 時間 − 岸台 UTC','VDR time − station UTC','VDR時刻 − 基地局UTC','VDR 时间 − 岸台 UTC'],
  ['streams.shoreMiddle','中間 90%','Middle 90%','中央90%','中间 90%'],
+ ['streams.shoreRange','{low}～{high}','{low} to {high}','{low}～{high}','{low}～{high}'],
  ['streams.shoreCount','筆數','Messages','件数','条数'],
  ['streams.shoreSync','時間來源','Time source','時刻源','时间来源'],
  ['streams.shoreDirect','直接取得 UTC','UTC direct','UTC直接','直接取得 UTC'],

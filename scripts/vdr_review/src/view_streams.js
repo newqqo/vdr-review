@@ -33,7 +33,7 @@ function create(deps) {
       + '</th></tr></thead><tbody>' + list.slice(0, 100).map((/** @type {any} */ u) => '<tr' + (u.direct ? '' : ' class="note"') + '><td>' + esc(u.mmsi) + '</td><td>'
         + (u.direct && Math.abs(clockRest(u, u.median_s)) > CLOCK_WARN_S ? '<span class="warn">' + esc(fmtOffset(clockRest(u, u.median_s))) + '</span>' : esc(fmtOffset(clockRest(u, u.median_s))))
         + (u.rollover_weeks ? '<small class="note">' + esc(tr('streams.clockRolloverShort', { weeks: u.rollover_weeks })) + '</small>' : '') + '</td><td>'
-        + esc(fmtOffset(clockRest(u, u.p05_s)) + '～' + fmtOffset(clockRest(u, u.p95_s))) + '</td><td>' + u.n + '</td><td>' + esc(tr(u.direct ? 'streams.shoreDirect' : 'streams.shoreIndirect')) + '</td></tr>').join('') + '</tbody></table>';
+        + esc(tr('streams.shoreRange', { low: fmtOffset(clockRest(u, u.p05_s)), high: fmtOffset(clockRest(u, u.p95_s)) })) + '</td><td>' + u.n + '</td><td>' + esc(tr(u.direct ? 'streams.shoreDirect' : 'streams.shoreIndirect')) + '</td></tr>').join('') + '</tbody></table>';
   };
   $('streamList').onclick = (/** @type {any} */ e) => { const b = e.target.closest('[data-jump]'); if (b) seekReport(+b.dataset.jump); };
   // ---- VDR 機型與軟體版本：JCY-1900 設定檔的各單元軟體日期、JRC 設備自己送出的 $PJRCL 版本句（序號不取）、FURUNO 第一個區塊的版本檔。
