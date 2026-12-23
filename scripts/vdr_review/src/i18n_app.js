@@ -436,6 +436,7 @@ const rows=[
  ['event.col.item','項目','Item','項目','项目'],
  ['event.col.content','內容','Details','内容','内容'],
  ['event.col.change','變化','Change','変化','变化'],
+ ['event.first','首次收到','First received','初回受信','首次收到'],
  ['event.order','指令','order','指令','指令'],
  ['event.answer','回應','answer','応答','回应'],
  ['event.kind.alert','警報','Alert','アラート','警报'],

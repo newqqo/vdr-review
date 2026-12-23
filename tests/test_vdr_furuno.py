@@ -431,7 +431,9 @@ def test_block_data_carries_the_alarm_log_and_conning_sentences(made):
     assert r["values"] == {"rudder": 90, "order": 6, "steer": 6, "telegraph": 18, "thruster": 0, "rpm": 0, "prc": 0, "rot": 6, "wind": 12, "depth": 12,
                            # HTD field 17, the vessel heading the autopilot reports
                            "instrumentHeading": 6}
-    assert r["events"] == [["eve", t[0] + 2040], ["alr", t[1] + 3000], ["alf", t[2] + 3100], ["etl", t[2] + 14600], ["steer", t[3] + 600],
+    # The first order and the first answers of the two telegraphs are events as well (#316).
+    assert r["events"] == [["eve", t[0] + 2040], ["etl", t[0] + 14500], ["etl", t[0] + 14600], ["etl", t[0] + 14700],
+                           ["alr", t[1] + 3000], ["alf", t[2] + 3100], ["etl", t[2] + 14600], ["steer", t[3] + 600],
                            ["alr", t[3] + 3000], ["alr", t[4] + 3000], ["alf", t[4] + 3100], ["etl", t[4] + 14700], ["alf", t[5] + 3200], ["alf", t[5] + 3250], ["alc", t[5] + 3300]]
 
 def test_stream_summary_counts_checksums_unrecognized_lines_and_jrc_port_numbers():

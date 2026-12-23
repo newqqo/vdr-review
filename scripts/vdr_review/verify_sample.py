@@ -489,12 +489,21 @@ def check_layouts(page) -> dict:
             assert page.evaluate("document.getElementById('movePrev').getBoundingClientRect().top===document.getElementById('moveNext').getBoundingClientRect().top")
             overview = choose("overview")
             assert set(overview) == {"mapPanel", "radarDetails", "conningDetails", "navigationDetails", "waveDetails", "toolDock", "edpanel"}, overview
-            found[f"{width}x{height}"] = {"conning": conning, "overview": overview}
+            # The events there: some of the list shows without scrolling, and nothing is cut off at the side (#317).
+            assert page.locator("#toolDock [data-tab=event]").get_attribute("aria-expanded") == "true"
+            page.locator("#eventList .seqwrap").wait_for()
+            listed = page.evaluate(LIST_ROOM_JS)
+            assert listed[0] >= 45 and listed[1] <= 0, (width, height, listed)
+            found[f"{width}x{height}"] = {"conning": conning, "overview": overview, "event list": listed}
         choose("typing")
         page.locator("#resetLayout").click()
     finally:
         page.set_viewport_size(before)
     return found
+
+
+LIST_ROOM_JS = """() => { const wrap = document.querySelector('#eventList .seqwrap'), a = wrap.getBoundingClientRect(), b = wrap.closest('.tool-scroll').getBoundingClientRect();
+  return [Math.round(Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top)), wrap.scrollWidth - wrap.clientWidth]; }"""
 
 
 SECOND_JS = """() => Object.fromEntries([...document.querySelectorAll('.second > :not(.splitter)')]
@@ -541,6 +550,12 @@ def check_second_window(page, t0: int) -> dict:
     at = page.evaluate("__vdrReview.player.currentTime")
     second.locator("#conningDetails > summary").press("Alt+ArrowLeft")
     page.wait_for_function("at => Math.abs(__vdrReview.player.currentTime - (at - 3)) < 0.1", arg=at)
+    # On top the time, its date, whether the clock was corrected, and the channel, as in the main window (#317).
+    told = "() => [...document.querySelector('.second-clock').children].map(e => e.textContent)"
+    shown = "() => ['clock', 'clockDate', 'tcbtn'].map(id => document.getElementById(id).textContent).concat(document.getElementById('ch').selectedOptions[0].textContent)"
+    page.wait_for_function("() => document.getElementById('clock').textContent.startsWith('16:00:57')")
+    second.wait_for_function("() => document.querySelector('.second-clock .clock').textContent.startsWith('16:00:57')")
+    assert second.evaluate(told) == page.evaluate(shown) and all(page.evaluate(shown)), (second.evaluate(told), page.evaluate(shown))
     # The map follows the mouse.
     second.locator("#follow").uncheck()
     spot, here = second.locator("#map").bounding_box(), "() => { const p = __vdrReview.map.latLngToContainerPoint(window.dragFrom); return [p.x, p.y]; }"
@@ -582,6 +597,7 @@ def check_second_window(page, t0: int) -> dict:
         page.locator("#uiLanguage").select_option(locale)
         assert second.locator("#conningDetails > summary [data-i18n]").first.inner_text() == title
         assert second.evaluate("document.documentElement.lang") == page.evaluate("document.documentElement.lang")
+        assert second.evaluate(told) == page.evaluate(shown), (locale, second.evaluate(told))
     # One panel back by its own button, the others with the window.
     second.locator("#conningDetails .second-back").click()
     assert page.locator("#workbench > #conningDetails").count() == 1 and set(second.evaluate(SECOND_JS)) == {"mapPanel", "radarDetails"}
@@ -602,6 +618,11 @@ def check_second_window(page, t0: int) -> dict:
         press()
     again = opened.value
     again.wait_for_function("document.querySelectorAll('.second > :not(.splitter)').length === 2")
+    # The channel on top follows the main window. Not while a line is being typed: another channel writes it down.
+    heard = page.locator("#ch").input_value()
+    for channel in ("V1" if heard != "V1" else "M1", heard):
+        page.locator("#ch").select_option(channel)
+        again.wait_for_function("name => document.querySelector('.second-clock').lastElementChild.textContent === name", arg=page.evaluate(shown)[3])
     with again.expect_event("close"):
         press()
     assert back_in_place(page.evaluate(AREAS_JS))
@@ -1078,9 +1099,18 @@ def check_event_search(page) -> dict:
     assert cells == plain and len(cells) == len(rows) + 1, (cells, plain)
     assert cells[0][0].startswith("時間（") and cells[0][1:] == ["項目", "內容", "HDG", "COG", "SOG", "舵角", "俥鐘（主機 1）"], cells[0]
     page.locator("#eventList tbody tr [data-t]").first.click()
-    page.wait_for_function("v => [...document.querySelectorAll('#shipNow .sn b')].some(e => e.textContent === v)", arg=cells[1][5])
+    page.wait_for_function("vs => { const now = [...document.querySelectorAll('#shipNow .sn b')].map(e => e.textContent); return vs.every(v => now.includes(v)); }", arg=cells[1][3:])
     strip = page.locator("#shipNow .sn b").all_inner_texts()
     assert "半速前進" in cells[1][2] and all(value in strip for value in cells[1][3:]), (cells[1], strip)
+    # The first order received is a row; a telegraph sent only when operated would otherwise lose it (#316).
+    assert len(rows) == 2 and "指令" in rows[0] and "首次收到" in rows[0] and "首次收到" not in rows[1], rows
+    # A line of the transcript is heard on its own channel (#317).
+    page.locator("#seqSearch").fill("SYNTHETIC LINE BEFORE")
+    page.wait_for_function("() => document.querySelectorAll('#eventList tbody tr').length === 1")
+    assert page.locator("#ch").input_value() == "M1"
+    page.locator("#ch").select_option("V1")
+    page.locator("#eventList tbody tr [data-t]").click()
+    page.wait_for_function("() => document.querySelector('#ch').value === 'M1'")
     page.locator("#seqSearch").fill("")
     page.wait_for_function("n => document.querySelectorAll('#eventList tbody tr').length === n", arg=everything)
     return {"all": everything, "found": len(rows), "alarms": check_alarm_table(page)}

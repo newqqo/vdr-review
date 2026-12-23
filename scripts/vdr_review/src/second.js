@@ -5,7 +5,7 @@
 // window brings the panels back.
 const VDRSecond = (() => {
   'use strict';
-  let other = /** @type {Window | null} */ (null), stage = /** @type {HTMLElement | null} */ (null);
+  let other = /** @type {Window | null} */ (null), stage = /** @type {HTMLElement | null} */ (null), clock = /** @type {HTMLElement | null} */ (null);
   const moved = /** @type {Map<string, { el: HTMLElement, place: Comment, button: HTMLElement }>} */ (new Map());
   /** Of the layout: what to do after a panel has moved or come back, the sizes chosen before by "columns x rows", and the lock.
    * @type {{ changed: () => void, save: () => void, locked: () => boolean, shares: () => Record<string, { x: number[], y: number[] }> }} */
@@ -31,6 +31,14 @@ const VDRSecond = (() => {
       copy.textContent = sheet.textContent;
       doc.head.append(copy);
     }
+  }
+  /** The playback time, whether the clock was corrected and the channel, as the main window shows them. Only told here: the controls stay in one place. */
+  function tell() {
+    if (!clock) return;
+    const at = (/** @type {string} */ id) => document.getElementById(id), fixed = at('tcbtn'), channel = /** @type {HTMLSelectElement | null} */ (at('ch'));
+    const words = [at('clock')?.textContent, at('clockDate')?.textContent, fixed?.textContent, channel?.selectedOptions[0]?.textContent];
+    words.forEach((text, i) => { const part = clock?.children[i]; if (part && part.textContent !== (text || '')) part.textContent = text || ''; });
+    clock.children[2].className = fixed?.className || 'tc';
   }
   const even = (/** @type {number} */ n) => /** @type {number[]} */ (Array(n).fill(100 / n));
   /** Side by side in a wide window, one above the other in a high one; the sizes in percent of the room without gaps. */
@@ -120,15 +128,18 @@ const VDRSecond = (() => {
     if (!made) return false;
     const doc = made.document;
     // An empty window follows the rules of very old pages unless it is given a document type.
-    doc.open(); doc.write('<!doctype html><html><head></head><body><div class="workbench second"></div></body></html>'); doc.close();
-    other = made; stage = /** @type {HTMLElement} */ (doc.querySelector('.second'));
-    paint(); dress();
+    doc.open(); doc.write('<!doctype html><html><head></head><body><div class="second-clock"><b class="clock"></b><small></small><span class="tc"></span><span></span></div><div class="workbench second"></div></body></html>'); doc.close();
+    other = made; stage = /** @type {HTMLElement} */ (doc.querySelector('.second')); clock = /** @type {HTMLElement} */ (doc.querySelector('.second-clock'));
+    paint(); dress(); tell();
     const on = (/** @type {Node} */ node, /** @type {() => void} */ act, /** @type {MutationObserverInit} */ what) => {
       const observer = new MutationObserver(act); observer.observe(node, what); ends.push(() => observer.disconnect());
     };
     on(document.head, () => { paint(); dress(); }, { childList: true, subtree: true, characterData: true });
     on(document.body, dress, { attributes: true, attributeFilter: ['class'] });
-    ends.push(VDRI18n.onChange(() => { VDRI18n.apply(doc); dress(); }));
+    ends.push(VDRI18n.onChange(() => { VDRI18n.apply(doc); dress(); tell(); }));
+    const channel = document.getElementById('ch');
+    for (const id of ['clock', 'clockDate', 'tcbtn', 'ch']) { const el = document.getElementById(id); if (el) on(el, tell, { childList: true, characterData: true, subtree: true }); }
+    channel?.addEventListener('change', tell); ends.push(() => channel?.removeEventListener('change', tell));
     const leave = () => made.close();                      // it goes with the page
     window.addEventListener('pagehide', leave); ends.push(() => window.removeEventListener('pagehide', leave));
     // Also when it is reloaded: it would only show the start of the tool.
@@ -165,9 +176,9 @@ const VDRSecond = (() => {
   function closed() {
     if (!other) return;
     for (const id of [...moved.keys()]) home(id);
-    for (const el of [...other.document.body.children]) if (el !== stage) { /** @type {any} */ (el).close?.(); document.body.append(el); }
+    for (const el of [...other.document.body.children]) if (el !== stage && el !== clock) { /** @type {any} */ (el).close?.(); document.body.append(el); }
     for (const end of ends.splice(0)) end();
-    other = stage = null; bars.length = 0;
+    other = stage = clock = null; bars.length = 0;
     host.changed();
   }
   const ARROW = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 7 4 12l5 5M4 12h16"/></svg>';

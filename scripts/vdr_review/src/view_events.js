@@ -192,7 +192,7 @@ function create(deps) {
     else if (e.kind === 'fir' || e.kind === 'wat' || e.kind === 'dor') { item = tr('event.kind.' + e.kind) + ' ' + sourceOf(e); content = join(e.where, e.text); }
     else { item = tr('event.kind.alert') + ' ' + sourceOf(e); content = join(e.id, e.text); }
     const to = STATE[e.kind] ? STATE[e.kind](e, e) : '—';
-    return [item, content || '—', (e.prev ? STATE[e.kind](e.prev, e) : '—') + ' → ', to];
+    return [item, content || '—', (e.prev ? STATE[e.kind](e.prev, e) : e.kind === 'etl' ? tr('event.first') : '—') + ' → ', to];
   }
   /** What changed, without a state before that is not known. @param {any[]} c cells of a row */
   function changeText(c) { return c.length > 3 && c[3] && c[3] !== '—' ? (c[2] && !c[2].startsWith('—') ? c[2] : '') + c[3] : c.length === 3 ? c[2] : ''; }
@@ -421,7 +421,11 @@ function create(deps) {
       seqOffset = pageStart(seqOffset + +step.dataset.step * PAGE_ROWS, seqShown.length);
       seqUser = Date.now(); drawSeq(); eventTick(tNow()); return;
     }
-    const b = e.target.closest('[data-t]'); if (b) seekReport(+b.dataset.t);
+    const b = e.target.closest('[data-t]'); if (!b) return;
+    // A line of the transcript is gone to in order to hear it: on its own channel, unless that is already heard.
+    const row = seqShown[+b.closest('tr')?.dataset.i], channel = $('ch');
+    if (row?.group === 'cue' && channel.value !== row.source && !au.mix?.extra?.includes(row.source)) { channel.value = row.source; channel.dispatchEvent(new Event('change')); }
+    seekReport(+b.dataset.t);
   };
   $('seqCsv').onclick = () => {
     clearTimeout(seqTimer); renderSeq();

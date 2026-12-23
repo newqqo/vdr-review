@@ -20,9 +20,9 @@ function create(deps) {
   function shipItems(t, labels = true) {
     const ms = queryMs(t);
     const point = ownReports[lastT(ownReports, ms)];
-    const p = point && ms - point.t <= 10000 ? point : null;
+    const lost = point?.lost <= ms, p = point && ms - point.t <= 10000 && !lost ? point : null, fix = lost ? 'none' : p?.fix;
     const place = p ? dm(p.lat, 'N', 'S', 2) + ' ' + dm(p.lon, 'E', 'W', 3) : '—';
-    const items = [['pos', labels && tr('now.position'), p?.fix ? tr('conn.at', { value: place, place: tr('fix.' + p.fix) }) : place, p]];
+    const items = [['pos', labels && tr('now.position'), fix ? tr('conn.at', { value: place, place: tr('fix.' + fix) }) : place, p]];
     for (const k of ['hdg', 'cog', 'sog', ...(hasStw ? ['stw'] : [])]) {
       const r = VDR.navSampleAt(nav, k, ms);
       items.push([k, labels && k.toUpperCase(), r ? r.value.toFixed(1) + (k === 'hdg' || k === 'cog' ? '°' : ' kn') : '—', r]);

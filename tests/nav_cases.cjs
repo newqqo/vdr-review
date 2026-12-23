@@ -68,6 +68,20 @@ const cases = {
     return { changes: n.fixChanges.map(e => [e.t / 1000, e.kind, e.port, e.talker, e.sentence, e.prev?.state ?? null, e.state]),
       fixes: n.fixes.map(f => [f.t / 1000, f.fix ?? null]), plain: Object.keys(read(ggas(0, '1')).fixes[0]) };
   },
+  /** A GNS mode has a letter for each satellite system: one with a fix is enough. */
+  mixed() {
+    const modes = ['AN', 'NA', 'AAN', 'NNR', 'EN', 'NM', 'NN', 'N', '', 'A?'];
+    return Object.fromEntries(modes.map(mode => { const n = read([rec(0, 'c3', `GNGNS,000000,1000.1,N,12000.0,E,${mode},12,1,0,0,,`)]); return [mode, n.fixes.map(f => f.fix ?? 'ok')]; }));
+  },
+  /** The last position is no longer held once its own device reports no fix; another device does not decide that. */
+  held() {
+    const gga = (sec, port, talker, q) => rec(sec, port, `${talker}GGA,000000,${q ? '1000.1,N,12000.0,E' : ',,,'},${q},08,1,0,M,0,M,,`);
+    const lost = list => { const n = read(list); return V.markLost(n.fixes, n.fixChanges).map(f => [f.t / 1000, (f.lost ?? null) && f.lost / 1000]); };
+    const again = read([gga(0, 'c1', 'GP', 1), gga(4, 'c1', 'GP', 0)]);
+    V.markLost(V.markLost(again.fixes, again.fixChanges), again.fixChanges);
+    return { own: lost([gga(0, 'c1', 'GP', 1), gga(4, 'c1', 'GP', 0), gga(5, 'c1', 'GP', 0), gga(6, 'c1', 'GN', 1), gga(9, 'c1', 'GP', 0)]),
+      other: lost([gga(0, 'c1', 'GP', 1), gga(1, 'c2', 'GP', 1), gga(4, 'c2', 'GP', 0), gga(5, 'c1', 'GP', 1)]), twice: again.fixes[0].lost / 1000, first: lost([gga(0, 'c1', 'GP', 0), gga(2, 'c1', 'GP', 1)]) };
+  },
   unsorted() {
     const n = V.navSeries([...every(0, 10, 1, hdt('c1', 'HE', 90)), ...every(.5, 10, 1, hdt('c2', 'GP', 95)), ...every(-5, 0, 1, hdt('c1', 'HE', 89))]);
     return { runs: runs(n.points.hdg), rising: n.points.hdg.t.every((t, i, a) => !i || t >= a[i - 1]), others: n.otherHeadings.length };

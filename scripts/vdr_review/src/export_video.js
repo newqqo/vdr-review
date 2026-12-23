@@ -153,7 +153,7 @@ function create(deps) {
       for (const r of [reach / 2, reach]) { ctx.beginPath(); ctx.arc(cx, cy, r * scale, 0, 2 * Math.PI); ctx.stroke(); }
       font(20, true); write('N', cx - 7, top + 14, COLOR.faint);
       const k = lastT(ownReports, ms), here = ownReports[k];
-      if (here && ms - here.t <= 10000) {
+      if (here && ms - here.t <= 10000 && !(here.lost <= ms)) {
         const lat = here.lat, east = 60 * Math.cos(lat * rad) * scale, value = (/** @type {string} */ key) => VDR.navSampleAt(nav, key, ms)?.value ?? null;
         ctx.strokeStyle = COLOR.accent; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(cx, cy);
         for (let i = k; i >= 0 && ownReports[i].t > ms - TRACK; i--) ctx.lineTo(cx + (((ownReports[i].lon - here.lon + 540) % 360 + 360) % 360 - 180) * east, cy - (ownReports[i].lat - lat) * 60 * scale);

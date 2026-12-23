@@ -1205,6 +1205,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   // The navigation read range is about an hour wider than the window; VDO from that hour alone must not decide.
   const nearWindow = r => r.t >= W0 - 600000 && r.t <= W1 + 600000;
   const ownReports = ais.ownFixes.filter(nearWindow).length < 10 && nav.fixes.some(nearWindow) ? nav.fixes : ais.ownFixes;
+  VDR.markLost(ownReports, S.fixChanges);
   const own = ownReports.map(r => [r.t, r.lat, r.lon]);
   // The hull model interpolates positions on both sides of a second, so its heading may come from the nearest
   // report up to 3 s either way (1.6.0 used ±2 whole seconds). The ship-state panel still uses past reports only.

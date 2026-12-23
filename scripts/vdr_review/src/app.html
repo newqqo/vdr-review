@@ -438,6 +438,10 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
 /* Between the two: the item says what it is, so the type column gives its room to the text. */
 @container events (505px <= width < 700px){#eventList :is(th,td):nth-child(2){display:none}}
 @container events (width < 505px){
+ /* The search and the kinds take one line each, so that a small area still shows the list. */
+ #eventBy{order:-2}#seqCsv{order:-1}
+ #eventList .seqbar:not(:has(.info[open])){flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}#eventList .seqbar>*{flex:none}
+ #eventList .seqwrap{flex-basis:60px;min-height:60px}
  #eventList :is(table,tbody){display:block}
  #eventList thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
  #eventList tr{display:grid;grid-template-columns:auto auto minmax(0,1fr);align-items:baseline;gap:1px 6px;padding:4px 5px;border-bottom:1px solid var(--grid)}
@@ -446,6 +450,7 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
  #eventList tr td:empty{display:none}
  #eventList .etime{padding:1px 3px;white-space:normal}
 }
+@container events (width < 300px){#eventList tr td:nth-child(2){display:none}#eventList tr td.brief{white-space:normal}}
 #conningList{grid-template-columns:fit-content(42%) minmax(80px,1fr)}#conningList .row{display:contents}
 #conningDetails .tool-scroll{container:conning / inline-size}
 /* The pictures on the left, one or two in a row, and the values beside them. */
@@ -689,7 +694,8 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
  .app-tools{gap:3px}.clock-pair{margin-left:0}
 }
 /* The second window (second.js): the same panels side by side, without the rest of the page. */
-.workbench.second{position:fixed;inset:0;display:grid;gap:10px;height:auto;min-height:0;padding:10px;background:var(--bg)}
+.second-clock{position:fixed;inset:0 0 auto;height:34px;display:flex;align-items:center;gap:10px;padding:0 14px;background:var(--paper);border-bottom:1px solid var(--grid);font-size:13px;white-space:nowrap;overflow:hidden}.second-clock .clock{font-size:20px;font-variant-numeric:tabular-nums}.second-clock small{font:12px/1 Consolas,monospace;color:var(--mut)}.second-clock .tc{display:inline-flex;align-items:center;cursor:default}
+.workbench.second{position:fixed;inset:34px 0 0;display:grid;gap:10px;height:auto;min-height:0;padding:10px;background:var(--bg)}
 .workbench.second>:not(.splitter){position:relative;height:auto;min-height:0;margin:0}
 .workbench.second>.splitter{position:absolute;height:auto;min-height:0;z-index:2}
 .second>.mapcell>.map-title,.workbench.second>.tool>summary{padding-right:92px}.second #map{user-select:none}
