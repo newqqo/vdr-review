@@ -808,7 +808,8 @@ OTHERS = r"""
 const colleague=(d,change)=>{const was=JSON.parse(d.text),now=JSON.parse(d.text);delete now.replaced;change(now.state.A1,now);
  const list=VDRProject.replacedSince(was.replaced||[],VDRProject.contents(was),VDRProject.contents(now));if(list.length)now.replaced=list;d.text=JSON.stringify(now);};
 const three=()=>{const f=front();f.state.A1=[{...cue,id:1,text:'左舵十'},{...cue,id:2,start:10,end:12,text:'右滿舵'},{...cue,id:3,start:20,end:22,text:'雜音'}];f.uid=4;return f;};
-const settled=async()=>{for(let i=0;i<300;i++)await new Promise(r=>setImmediate(r));};
+// Reading, checking and writing take their time, and longer on a busy machine.
+const settled=async()=>{for(let i=0;i<300||i<100000&&editor.dirty();i++)await new Promise(r=>setImmediate(r));};
 """
 
 
