@@ -54,6 +54,25 @@ def test_typing_on_after_more_speech_starts_with_that_speech():
     assert result == [["Steady", 9.9, 12.15, False], ["Midships", 19.9, 21.15, False], ["Quiet", 40, 42, False]]
 
 
+def test_repeat_plays_the_sound_just_heard_over_and_over_while_it_is_typed():
+    result = typing(r"""
+ const tick=n=>{const at=[];for(let i=0;i<n;i++){audioTime+=.25;audioEvent('timeupdate');at.push(round(audioTime));}return at;};
+ const on1=()=>$('edcRepeat').attrs['aria-pressed'];
+ sound('A1',[10,12],[20,22]);au.currentTime=18;await au.play();on(23);
+ press('edcRepeat');const start=round(audioTime),round1=tick(12);
+ type('Mid');tick(12);type('Midships');tick(3);const open=composer.value;key();
+ const state=[on1(),au.paused],noted=lines(),more=tick(12);
+ press('edcRepeat');const off=on1(),after=tick(20);
+ console.log(JSON.stringify({start,round1,open,state,noted,more,off,after,paused:au.paused}));
+""")
+    assert result["start"] == 19.6 and result["round1"][-2:] == [22.35, 19.6]
+    # Going back to the start leaves the line being typed open, and the line gets the time of the whole piece.
+    assert result["open"] == "Midships" and result["noted"] == [["Midships", 19.9, 22.15, False]]
+    assert result["state"] == ["true", False] and max(result["more"]) < 22.5
+    # Switched off, playback goes on.
+    assert result["off"] == "false" and result["after"][-1] > 23 and not result["paused"]
+
+
 def test_an_order_and_its_readback_spoken_at_once_share_one_time():
     result = typing(r"""
  sound('A1',[20,24]);await listen(19,24.5);

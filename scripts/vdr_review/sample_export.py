@@ -531,7 +531,7 @@ To try it:
 2. Open the tool in Chrome or Edge: https://newqqo.github.io/vdr-review/ or the offline HTML file.
 3. Press "Choose VDR folder", choose the folder SYNTHETIC_SAMPLE_FURUNO, then press "Load recording".
    The browser calls this an upload, but the files never leave your computer.
-4. Play, open "Radar / ECDIS screens", "Events" and "Streams", and type a few lines in "Type what you hear".
+4. Play, open "Radar / ECDIS screens", "Events" and "Streams", and type a few lines in the typing box.
 
 The two minutes (08:00 to 08:02 UTC; the tool shows your computer's time zone) contain: a VHF channel and a
 bridge microphone channel; the own ship on autopilot at 045 deg, 12 kn, switching to hand steering and turning
@@ -551,7 +551,7 @@ VDR 核聽工具：合成範例
 2. 用 Chrome 或 Edge 開啟工具：https://newqqo.github.io/vdr-review/ 或離線版 HTML。
 3. 按「選擇 VDR 資料夾」，選 SYNTHETIC_SAMPLE_FURUNO 資料夾，再按「開始載入」。瀏覽器顯示的「上傳」只是
    授權讀取，檔案不會離開電腦。
-4. 播放，開啟「雷達／ECDIS 畫面」、「事件」與「資料流」，並在「直接打字」輸入幾句試試。
+4. 播放，開啟「雷達／ECDIS 畫面」、「事件」與「資料流」，並在打字框輸入幾句試試。
 
 這兩分鐘（UTC 08:00～08:02，工具依電腦的時區顯示，臺灣是 16:00～16:02）包含：VHF 與駕駛台麥克風兩個聲道；
 本船以自動舵 045 度、12 節航行，改手操舵並右轉到 080 度；俥鐘由全速前進改為半速前進；CPA/TCPA 警報發生、

@@ -140,6 +140,33 @@ def test_activity_chip_plays_only_its_part_and_another_click_plays_it_again():
     assert result["jumped"] == {"time": 61, "paused": False}
 
 
+def test_repeat_plays_a_part_again_and_again_and_a_step_back_makes_it_begin_earlier():
+    result = in_multitrack(r"""
+(async()=>{
+ await settle();const click=()=>$('vhfseg').events.click({target:{closest:()=>({dataset:{t:'23.5',end:'25',channel:'A1'}})}});
+ const see=()=>({time:au.currentTime,paused:au.paused,on:$('edcRepeat').attrs?.['aria-pressed']}),reach=t=>{audioTime=t;audioEvent('timeupdate');},out={};
+ const repeat=()=>$('edcRepeat').onclick();
+ await click();repeat();reach(25.31);out.again=see();reach(25.31);out.third=see();
+ editor.nudge(-3);out.back=see();reach(25.31);out.earlier=see();
+ repeat();reach(24);out.lastRound=see();reach(25.31);out.off=see();
+ repeat();out.afterTheEnd=see();reach(25.31);out.goesRound=see();
+ await click();out.otherPart=see();
+ au.currentTime=60;out.jumped=see();reach(61);out.playsOn=see();
+ console.log(JSON.stringify(out));
+})();
+""", KNOWN + "ctx.VHF.A1=[[23.5,25]];")
+    looping = {"time": 23, "paused": False, "on": "true"}
+    assert result["again"] == result["third"] == looping
+    assert result["back"] == result["earlier"] == {**looping, "time": 20}
+    assert result["lastRound"] == {"time": 24, "paused": False, "on": "false"}
+    assert result["off"] == {"time": 25.31, "paused": True, "on": "false"}
+    # Pressed when the part has just ended, it is that part again.
+    assert result["afterTheEnd"] == result["goesRound"] == {**looping, "time": 20}
+    assert result["otherPart"] == looping
+    assert result["jumped"] == {"time": 60, "paused": False, "on": "false"}
+    assert result["playsOn"] == {"time": 61, "paused": False, "on": "false"}
+
+
 def test_activity_chip_play_rejection_is_shown_instead_of_unhandled():
     result = in_multitrack(r"""
 (async()=>{

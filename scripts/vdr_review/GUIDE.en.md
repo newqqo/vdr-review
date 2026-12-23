@@ -11,7 +11,7 @@ Without a VDR export of your own, practice on the [synthetic sample](https://git
 1. Open the tool in Chrome or Edge. There is nothing to install. The language follows the browser at first; change it at the top right, and it is remembered.
 2. Press "Choose VDR folder" and choose the top folder of one VDR export, or drag the folder in. The browser calls this an "upload", but it only grants read access; the files never leave your computer.
 3. Check that "Display time zone" is the zone of the ship's clock, choose the time range and press "Load recording".
-4. Press "Play", type what you hear in "Type what you hear", and press Enter to finish a line.
+4. Press "Play", type what you hear in the typing box, and press Enter to finish a line.
 5. Press "Save case" (Ctrl+S) to save a JSON case file, and keep updating that same file.
 
 To continue on another computer or browser, load the same VDR folder first, then press "Open case" and choose the case file.
@@ -132,6 +132,8 @@ Below the playback bar are the position, heading, speed, rudder angle, telegraph
 - A line takes its start and end from the speech you have just heard and not typed yet, not from when you began typing. The time it will get is shown above the box beforehand. If no sound is found, the line starts at the current position.
 - Times are best when you stop after a short stretch and type it; the playback mode "Stop after each" does that for you. You can also hear several lines and then type them: the tool divides the time between them at the pauses. If the division is wrong, drag the start and end on the waveform.
 - To listen again while typing, press −3 or +3 in the playback bar, or Alt+←/→. The line you are typing stays open; dragging the progress bar, jumping or clicking another line finishes it first. If you delete everything halfway, no empty line is left.
+- When something is hard to make out, press "Repeat" beside the time: the sound just heard plays over and over while you type. Press it again to stop repeating and play on. While an activity part or a line is playing, that part or line is what repeats; after you press again it plays to its end and stops.
+- While repeating, −3 makes the piece begin earlier; another channel repeats the same time on that channel; a jump elsewhere stops repeating.
 - With the cursor outside any text field, just type: the cursor goes back to the typing box.
 - Press "Speaker" above the typing box to choose who is speaking: for the line being typed, or for the line just finished if you have not started a new one. The cursor then returns to the typing box.
 
@@ -173,7 +175,7 @@ When an urgent order is read back before it is finished: type the order, press "
 
 - During playback, clicking a line plays from it. While paused, a click only moves to its start, so you can edit in silence.
 - After correcting a line, press Enter: the cursor returns to the typing box. Shift+Enter adds a line break.
-- When a line is selected, buttons such as pause/resume, loop sentence, split, merge, clip, unclear and delete appear below it.
+- When a line is selected, buttons such as pause/resume, split, merge, clip, unclear and delete appear below it.
 - Click the speaker on a line to change it. While the menu is open, press 1–9 to pick one. Click "Unclear" or "Overlap" on a line to remove the mark.
 - "Filter & view" has search, the filter by mark, Compact and Follow playback. When a filter is active, a dot appears beside it, and "Showing 1 of 18" and "Clear filter" appear above the list.
 - With "Follow playback" on, the list scrolls to the line at the playback position. It stops when you scroll away; "Back to playback position" resumes it.
@@ -235,7 +237,7 @@ In the Transcribing layout these are the tabs below the map. Press a name to ope
 
 ### Waves
 
-Sound activity on each channel. Click a channel to switch to it; click the waveform to go to that time. A click on an activity part above plays only that part and stops; click it again to hear it from the start, or press the space bar to go on from where it stopped. Gray has not been analyzed yet and hatching is missing audio; neither means silence. The height only helps you find places to listen. It does not show loudness, who is speaking, or that someone is certainly speaking.
+Sound activity on each channel. Click a channel to switch to it; click the waveform to go to that time. A click on an activity part above plays only that part and stops; click it again to hear it from the start, or press the space bar to go on from where it stopped. To hear it over and over, press "Repeat" above the typing box. Gray has not been analyzed yet and hatching is missing audio; neither means silence. The height only helps you find places to listen. It does not show loudness, who is speaking, or that someone is certainly speaking.
 
 ### Events
 

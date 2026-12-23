@@ -626,13 +626,13 @@ def test_next_review_cancels_an_active_bounded_loop_before_seeking_forward():
 (async()=>{
  const data=doc();data.uid=3;data.state.A1=[
   {...cue,id:1,start:4,end:7,st:0,origNo:1},{...cue,id:2,start:24,end:26,st:0,origNo:2}];await load(data);
- $('edloop').checked=true;clickSubtitle(1,{kind:'[data-a=play]'});await settle();
+ clickSubtitle(1,{kind:'[data-a=play]'});await settle();$('edcRepeat').onclick();
  $('nextReview').onclick();await settle();audioEvent('timeupdate');
  console.log(JSON.stringify({time:au.currentTime,paused:au.paused,playCalls,
-  selected:cueIndicators().find(c=>c.active)?.id,loop:$('edloop').checked}));
+  selected:cueIndicators().find(c=>c.active)?.id,loop:$('edcRepeat').attrs['aria-pressed']}));
 })();
 """)
-    assert result == {"time": 24, "paused": True, "playCalls": 1, "selected": 2, "loop": True}
+    assert result == {"time": 24, "paused": True, "playCalls": 1, "selected": 2, "loop": "false"}
 
 
 def test_tab_style_focusin_selects_a_subtitle_without_playing():
@@ -672,7 +672,7 @@ def test_sentence_play_button_runs_once_and_keeps_its_bounded_end_in_advanced_mo
 def test_bounded_loop_remains_bound_to_played_cue_after_focusing_a_different_row():
     result = in_row_workbench(r"""
 (async()=>{
- await rowFixture();$('edloop').checked=true;clickSubtitle(1,{kind:'[data-a=play]'});await settle();
+ await rowFixture();clickSubtitle(1,{kind:'[data-a=play]'});await settle();$('edcRepeat').onclick();
  rowEvent('focusin',subtitleText(2));const stateBefore=JSON.stringify(editor.state());
  audioTime=12.1;audioEvent('timeupdate');await settle();
  const first={time:au.currentTime,paused:au.paused,active:cueIndicators().filter(c=>c.active).map(c=>c.id)};
