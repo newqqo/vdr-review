@@ -53,6 +53,18 @@ def test_two_engines_are_one_place_and_one_engine_is_named():
     assert [h["who"] for h in r] == [[], ["telegraphd2|2"]]
 
 
+def test_engines_ordered_or_answered_differently_are_not_one_place():
+    r = case("apart")
+    seen = lambda hits: [(h["t"], h["who"], h["first"], h["peak"], h["answer"], h["alone"]) for h in hits]
+    # One answers, the other never does, in either order.
+    assert seen(r["silent"]) == [(100, ["telegraphd2|1"], -3, -3, 103, False), (105, ["telegraphd2|2"], -3, -3, None, True)]
+    assert seen(r["silentFirst"]) == [(95, ["telegraphd2|2"], -3, -3, None, True), (100, ["telegraphd2|1"], -3, -3, 103, False)]
+    # Dead slow astern on one and full astern on the other is not one lever moved up.
+    assert seen(r["steps"]) == [(100, ["telegraphd2|1"], -1, -1, 103, False), (105, ["telegraphd2|2"], -4, -4, 107, False)]
+    # The same order on both, answered at different times: the later answer counts.
+    assert seen(r["same"]) == [(100, [], -3, -3, 110, False)] and r["same"][0]["order"] == 101
+
+
 def test_propulsion_orders_are_found_without_a_telegraph():
     r = case("demand")
     one = r["one"]

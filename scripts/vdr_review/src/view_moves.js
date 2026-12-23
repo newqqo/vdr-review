@@ -77,14 +77,19 @@
     return [Math.abs(late) < 1000 ? 'moves.both' : late > 0 ? 'moves.answered' : 'moves.early', { seconds: Math.round(Math.abs(late) / 1000) }];
   }
 
-  /** The same move of several engines, rudders or inputs is one place; it names them only when some did not move. @param {Hit[][]} lists @param {(v: number) => number} [score] @returns {Hit[]} */
-  function together(lists, score = Math.abs) {
+  /** Two engines were ordered the same, and both orders were answered or neither; moved before the window, nothing is said about the answer. @param {Hit} a @param {Hit} b */
+  const alike = (a, b) => a.first === b.first && a.peak === b.peak && a.already === b.already
+    && (a.already || (a.order == null) === (b.order == null) && (a.answer == null) === (b.answer == null));
+  /** The same move of several engines, rudders or inputs is one place; it names them only when some did not move. @param {Hit[][]} lists @param {(v: number) => number} [score] @param {(a: Hit, b: Hit) => boolean} [same] @returns {Hit[]} */
+  function together(lists, score = Math.abs, same = () => true) {
     const out = /** @type {Hit[]} */ ([]);
     for (const hit of lists.flat().sort((a, b) => a.t - b.t)) {
-      const same = out.find(h => hit.t - h.t <= TOGETHER && !h.who.includes(hit.who[0]));
-      if (!same) { out.push({ ...hit, who: [...hit.who] }); continue; }
-      same.who.push(hit.who[0]); same.to = Math.max(same.to, hit.to); same.already ||= hit.already;
-      if (score(hit.peak) > score(same.peak)) { same.peak = hit.peak; same.at = hit.at; same.text = hit.text; }
+      const place = out.find(h => hit.t - h.t <= TOGETHER && !h.who.includes(hit.who[0]) && same(h, hit));
+      if (!place) { out.push({ ...hit, who: [...hit.who] }); continue; }
+      place.who.push(hit.who[0]); place.to = Math.max(place.to, hit.to); place.already ||= hit.already;
+      if (score(hit.peak) > score(place.peak)) { place.peak = hit.peak; place.at = hit.at; place.text = hit.text; }
+      // Answered: the later of the two answers.
+      if (hit.order != null && hit.answer != null && place.order != null && place.answer != null && hit.answer - hit.order > place.answer - place.order) { place.order = hit.order; place.answer = hit.answer; }
     }
     for (const h of out) if (h.who.length === lists.length) h.who = [];
     return out;
@@ -128,7 +133,7 @@
     const out = /** @type {Choice[]} */ ([]);
     const telegraphs = lanes.filter(l => l.key.startsWith('telegraph')), rudder = lanes.find(l => l.key === 'rudder');
     if (telegraphs.length) {
-      const at = (/** @type {(v: number) => boolean} */ test) => together(telegraphs.map(l => telegraphHits(l, test, from, to)));
+      const at = (/** @type {(v: number) => boolean} */ test) => together(telegraphs.map(l => telegraphHits(l, test, from, to)), Math.abs, alike);
       out.push({ key: 'astern', group: 'telegraph', hits: at(v => v < 0) });
       for (const level of [-5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5]) {
         const hits = at(v => v === level);

@@ -45,6 +45,19 @@ console.log(JSON.stringify({{clipped,unchanged:original===JSON.stringify(cues),s
 
 
 @needs_node
+def test_a_period_on_another_date_goes_on_with_the_browser_copy_of_the_recording():
+    result = run_node(f"""
+const R=require('{SRC}/review_state.js');
+const store=entries=>{{const m=new Map(Object.entries(entries));return {{get length(){{return m.size;}},key:i=>[...m.keys()][i]??null,getItem:k=>m.get(k)??null}};}};
+const at=saved_at=>JSON.stringify({{saved_at}}),id='vdrreview4:rec:',key=(entries,day='2026-03-02')=>R.copyKey(store(entries),'rec',day);
+console.log(JSON.stringify([key({{}}),key({{[id+'2026-03-01']:at('2026-05-01'),[id+'2026-03-02']:at('2026-04-01')}}),
+ key({{[id+'2026-02-28']:at('2026-05-01'),[id+'2026-03-01']:at('2026-05-02'),[id+'2026-03-01_sugg']:at('2026-06-01'),'vdrreview4:other:2026-03-01':at('2026-07-01')}}),
+ key({{[id+'2026-03-01']:'{{broken'}}),R.copyKey({{getItem(){{throw Error('blocked');}}}},'rec','2026-03-02')]));""")
+    own = "vdrreview4:rec:2026-03-02"
+    assert result == [own, own, "vdrreview4:rec:2026-03-01", own, own]
+
+
+@needs_node
 def test_review_dates_and_legacy_ambiguity_fail_closed():
     result = run_node(f"""
 const R=require('{SRC}/review_state.js');

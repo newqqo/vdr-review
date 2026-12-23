@@ -16,6 +16,14 @@ const path = require('path');
 const HERE = __dirname;
 const SRC = path.join(HERE, 'src');
 const GLOBALS = path.join(HERE, 'types', 'globals.d.ts');
+// The two large files that hold the page together are checked for one thing only: calls with wrong arguments, so that
+// a changed function in a checked module is not left with an old call.
+const CALLERS = ['app.js', 'editor.js'].map(name => path.join(SRC, name));
+const CALL_CODES = new Set([2345, 2554, 2555, 2769]);
+// An event's target is a node in all these handlers, and a handler called by the code itself needs no event; the DOM
+// types say neither.
+const isCallError = (d, text) => CALL_CODES.has(d.code) && !/^Argument of type '(EventTarget|Element)'/.test(text)
+  && !/\.on[a-z]+$/.test(d.file.text.slice(Math.max(0, d.start - 20), d.start + d.length));
 
 function loadTypeScript() {
   const tried = [];
@@ -48,7 +56,7 @@ function main() {
   if (!files.length) { console.error('no source file opts in with // @ts-check'); return 2; }
   const options = {
     allowJs: true,
-    checkJs: false, // only files with // @ts-check; required modules (for example dsp.js) are read for their types only
+    checkJs: true, // reported below only for files with // @ts-check and, for calls, CALLERS; other required modules are read for their types
     noEmit: true,
     target: ts.ScriptTarget.ES2022,
     lib: ['lib.es2022.d.ts', 'lib.dom.d.ts', 'lib.dom.iterable.d.ts'],
@@ -58,10 +66,11 @@ function main() {
     skipLibCheck: true,
     maxNodeModuleJsDepth: 0,
   };
-  const program = ts.createProgram([GLOBALS, ...files], options);
-  const checked = new Set([GLOBALS, ...files].map(f => path.resolve(f)));
+  const program = ts.createProgram([GLOBALS, ...files, ...CALLERS], options);
+  const checked = new Set([GLOBALS, ...files].map(f => path.resolve(f))), callers = new Set(CALLERS.map(f => path.resolve(f)));
   const diagnostics = ts.getPreEmitDiagnostics(program)
-    .filter(d => !d.file || checked.has(path.resolve(d.file.fileName)));
+    .filter(d => !d.file || checked.has(path.resolve(d.file.fileName))
+      || callers.has(path.resolve(d.file.fileName)) && isCallError(d, ts.flattenDiagnosticMessageText(d.messageText, ' ')));
   const host = {
     getCanonicalFileName: f => f,
     getCurrentDirectory: () => process.cwd(),
@@ -73,7 +82,7 @@ function main() {
     console.log(diagnostics.length + ' type error(s) in ' + files.length + ' checked file(s), TypeScript ' + ts.version);
     return 1;
   }
-  console.log('type check passed: ' + files.length + ' file(s), TypeScript ' + ts.version);
+  console.log('type check passed: ' + files.length + ' file(s), and the calls in ' + CALLERS.length + ' more, TypeScript ' + ts.version);
   return 0;
 }
 

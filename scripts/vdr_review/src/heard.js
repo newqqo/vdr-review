@@ -19,9 +19,9 @@ const NEAR = 0.5;        // a pause this close to where the text lengths part tw
 /**
  * The sound between two times, parted at every pause and at every bin that has not been read.
  * @param {ArrayLike<number> | null | undefined} env @param {ArrayLike<number> | null | undefined} known
- * @param {number} rate bins per second @param {number} from @param {number} to @returns {Range[]}
+ * @param {number} rate bins per second @param {number} from @param {number} to @param {number} [level] @returns {Range[]}
  */
-function phrases(env, known, rate, from, to) {
+function phrases(env, known, rate, from, to, level = LEVEL) {
   /** @type {Range[]} */
   const out = [];
   if (!env || !(to > from)) return out;
@@ -29,7 +29,7 @@ function phrases(env, known, rate, from, to) {
   let start = -1, last = -1;
   for (let k = first; k <= end; k++) {
     const read = k < end && (!known || !!known[k]);
-    if (read && env[k] > LEVEL) { if (start < 0) start = k; last = k; }
+    if (read && env[k] > level) { if (start < 0) start = k; last = k; }
     else if (start >= 0 && (!read || (k - last) / rate > PAUSE)) {
       if ((last + 1 - start) / rate >= SHORT) out.push([Math.max(from, start / rate), Math.min(to, (last + 1) / rate)]);
       start = -1;
@@ -37,7 +37,7 @@ function phrases(env, known, rate, from, to) {
   }
   return out;
 }
-/** What is left of the phrases outside the ranges. @param {Range[]} list @param {Range[]} taken @returns {Range[]} */
+/** What is left of the phrases outside the ranges. @param {Range[]} list @param {Range[] | number[][]} taken @returns {Range[]} */
 function without(list, taken) {
   let left = list;
   for (const [a, b] of taken) left = left.flatMap(([s, e]) => b <= s || a >= e ? [/** @type {Range} */ ([s, e])]
@@ -48,11 +48,11 @@ function without(list, taken) {
  * The phrases a line typed at time t can be about: heard since `from`, the newest not long over, and none from before
  * a long silence. While the sound is
  * playing, a phrase still going on counts to its end; stopped, only what was heard counts.
- * @param {{ env: ArrayLike<number> | null | undefined, known?: ArrayLike<number> | null, rate: number, from: number, t: number, playing?: boolean, back?: number }} at
+ * @param {{ env: ArrayLike<number> | null | undefined, known?: ArrayLike<number> | null, rate: number, from: number, t: number, playing?: boolean, back?: number, level?: number }} at
  * @returns {Range[]}
  */
-function heard({ env, known, rate, from, t, playing = false, back = BACK }) {
-  const start = Math.max(0, from, t - back), all = phrases(env, known, rate, start, playing ? t + AHEAD : t);
+function heard({ env, known, rate, from, t, playing = false, back = BACK, level }) {
+  const start = Math.max(0, from, t - back), all = phrases(env, known, rate, start, playing ? t + AHEAD : t, level);
   const list = all.filter(([s]) => t - s >= Math.min(NOTICED, t - start));
   const last = list[list.length - 1];
   if (!last || t - last[1] > RECENT) return [];
@@ -75,7 +75,7 @@ const opens = (/** @type {number} */ s, before = -Infinity) => Math.max(0, s - L
  * The phrases divided over the lines typed for them, in that order; sizes says how much each line has to say (spoken).
  * With as many turns as lines or more, each line takes one of the last turns. Otherwise the sound is divided by size,
  * at the nearest pause where there is one: people who answer at once leave none.
- * @param {Range[]} list @param {number[]} sizes @returns {Range[]}
+ * @param {Range[] | number[][]} list @param {number[]} sizes @returns {Range[]}
  */
 function share(list, sizes) {
   const lines = sizes.length, out = /** @type {Range[]} */ ([]);

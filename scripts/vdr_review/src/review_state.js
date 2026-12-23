@@ -61,6 +61,23 @@ function shiftState(state,shift){
  const out={};for(const [ch,arr] of Object.entries(state||{}))out[ch]=arr.map(c=>({...c,start:c.start+shift,end:c.end+shift}));
  return out;
 }
-const api={parseDateTime,noteStamp,eventNotes,clipCues,validProgress,autoLegacy,shiftState};
+/**
+ * The browser copy a period goes on with: the one of its first day or, with none, the newest of another day of the same
+ * recording, so that a period that begins on another date keeps what was typed.
+ * @param {Storage} storage @param {string} recording @param {string} day
+ */
+function copyKey(storage,recording,day){
+ const prefix='vdrreview4:'+recording+':',own=prefix+day;let best=own,newest='';
+ try{
+  if(storage.getItem(own)!==null)return own;
+  for(let i=0;i<storage.length;i++){
+   const key=storage.key(i)||'';if(!key.startsWith(prefix)||!/^\d{4}-\d\d-\d\d$/.test(key.slice(prefix.length)))continue;
+   let saved;try{saved=JSON.parse(storage.getItem(key)||'null')?.saved_at;}catch(_){continue;}
+   if(typeof saved==='string'&&saved>newest){newest=saved;best=key;}
+  }
+ }catch(_){return own;}
+ return best;
+}
+const api={copyKey,parseDateTime,noteStamp,eventNotes,clipCues,validProgress,autoLegacy,shiftState};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.ReviewState=api;
 })(typeof self!=='undefined'?self:this);

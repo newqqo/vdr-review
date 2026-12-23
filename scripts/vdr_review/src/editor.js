@@ -6,7 +6,9 @@ if(typeof module!=='undefined'&&module.exports){require('./i18n_editor.js');if(t
 const tr=(key,params)=>VDRI18n.t('editor.'+key,params);
 function editorError(key,params={},paramKeys={}){const error=new Error(tr(key,params));error.i18nKey='editor.'+key;error.i18nParams=params;error.i18nParamKeys=paramKeys;return error;}
 const errorText=error=>VDRI18n.errorText(error);
+/** @type {typeof import('./heard.js')} */
 const HEARD=typeof module!=='undefined'&&module.exports?require('./heard.js'):root.VDRHeard;
+/** @type {typeof import('./stretch.js')} */
 const STRETCH=typeof module!=='undefined'&&module.exports?require('./stretch.js'):root.VDRStretch;
 // A speaker-suggestion file is outside input: check every entry before it replaces the current
 // suggestions, so accepting one can never write an invalid speaker that blocks saving.
@@ -267,7 +269,7 @@ function parseT(value){
 const srtT=s=>{const ms=Math.max(0,Math.round(s*1000)),h=Math.floor(ms/3600000),m=Math.floor(ms%3600000/60000),x=Math.floor(ms%60000/1000),r=ms%1000;return [h,m,x].map(n=>String(n).padStart(2,'0')).join(':')+','+String(r).padStart(3,'0')};
 const esc=s=>String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
 let uid=1,state={},spks=DEFAULT_SPK.slice(),spkColor={};
-let wvPage=null,flashUntil=0,applying=false,previousProject=null,cacheOK=true,cacheOff=false,leaving=false,migrationInfo=null,importHistory=[];
+let wvPage=null,flashUntil=0,applying=false,previousProject=null,cacheOK=true,cacheOff=false,shared=false,leaving=false,migrationInfo=null,importHistory=[];
 const files=createFileSession(args=>VDRProject.saveProject(args));
 const recovery=VDRProject.createRecoveryWriter();
 let lastState={},lastContent='',cacheWritten=false,fileMessage=()=>ui('review.unsaved'),flashContent=null;
@@ -297,7 +299,7 @@ function status(){
  // The status line is one line; its tooltip keeps the whole message.
  const s=$('edsave'),help=tr(cacheOff?'cacheOffHelp':cacheOK?'cacheHelp':'cacheFailureHelp');
  $('saveP')?.classList.toggle('dirty',files.dirty());
- if(Date.now()>=flashUntil)s.textContent=(files.dirty()?tr('unsavedDot'):fileMessage())+(cacheOff?tr('cacheOff'):cacheOK?'':tr('cacheFailed'));
+ if(Date.now()>=flashUntil)s.textContent=(files.dirty()?tr('unsavedDot'):fileMessage())+(cacheOff?tr('cacheOff'):!cacheOK?tr('cacheFailed'):shared?tr('cacheShared'):'');
  s.title=s.textContent+'\n'+help;
 }
 // Retain only fields consulted by settleTimings. Imported evidence
@@ -418,7 +420,7 @@ function renderSpk(){$('spkbar').innerHTML=spks.map((s,i)=>'<button class="chip"
 $('spkbar').addEventListener('click',e=>{const b=e.target.closest('.chip');if(!b)return;setSpk(b.dataset.spk)});
 $('spkbar').addEventListener('contextmenu',e=>{const b=e.target.closest('.chip[data-spk]');if(!b||!b.dataset.spk)return;e.preventDefault();if(confirm(tr('removeSpeaker',{speaker:b.dataset.spk}))){spks=spks.filter(s=>s!==b.dataset.spk);save();renderSpk()}});
 // An imported line counts as listened to once a person changes its words or times. Who speaks does not tell that.
-function touched(c){if(HEARD.draft(c)&&!c.timing_review)c.st=1;}
+function touched(c){if(composeEntry?.id===c.id)composeEntry.free=false;if(HEARD.draft(c)&&!c.timing_review)c.st=1;}
 function setSpk(s,c=find(active)){if(!c){flash(()=>ui('action.chooseCue'));return}if(c.spk===s)return;snapCue(c);c.spk=s;save();updRow(c);drawStrip();updTool();renderComposer()}
 // ---- 清單 ----
 // Keep navigation inside the transcript scroller; following speech must not
@@ -702,7 +704,7 @@ function closeRowMenu(refocus){if(rowMenu.hidden)return;const owner=rowMenuFor;r
 function openRowMenu(kind,c,anchor,typing=false){
  if(rowMenuFor&&rowMenuFor.id===c.id&&rowMenuFor.kind===kind){closeRowMenu(true);return;}
  const items=kind==='ch'?heardOn().map(ch=>({v:ch,label:chName(ch),on:ch===chOf(c.id)})):
-  spks.map((s,i)=>({v:s,label:(i<9?(i+1)+'　':'')+s,on:c.spk===s,color:color(s)})).concat([{v:'',label:tr('clearSpeaker'),on:!c.spk}]);
+  spks.map((s,i)=>({v:s,label:(i<9?(i+1)+'　':'')+s,on:c.spk===s,color:color(s)})).concat([{v:'',label:tr('clearSpeaker'),on:!c.spk,color:''}]);
  rowMenu.setAttribute('aria-label',kind==='ch'?ui('ui.channel'):tr('chooseSpeaker'));
  rowMenu.innerHTML=items.map(it=>'<button type="button" role="menuitemradio" aria-checked="'+it.on+'" data-v="'+esc(it.v)+'"'+(it.color?' style="--c:'+it.color+'"':'')+'>'+esc(it.label)+'</button>').join('');
  rowMenuFor={id:c.id,kind,typing};rowMenu.hidden=false;
@@ -779,14 +781,17 @@ function undo(){
  if(!u){flash(()=>tr('nothingUndo'));return;}
  if(!heardOn().includes(u.ch)){sel.value=u.ch;sel.dispatchEvent(new Event('change'));}
  if(u.cue){
+  // Text, speaker or mark: the times are not part of the step.
   const arr=linesOn(u.ch),index=arr.findIndex(c=>c.id===u.cue.id);
-  if(index>=0)arr[index]=u.cue;
+  if(index>=0)arr[index]={...u.cue,start:arr[index].start,end:arr[index].end};
  }else if(u.added){
   state[u.ch]=linesOn(u.ch).filter(c=>c.id!==u.added);
   giveBack(u);
  }else state[u.ch]=u.data;
  for(const [ch,previous] of u.related||[])state[ch]=previous;
- stretches[u.ch]=u.stretch;together=null;
+ if(!u.cue)stretches[u.ch]=u.stretch;
+ together=null;
+ if(u.typing&&u.stretch)placeLines(u.ch);
  active=u.active;composerSelected=false;
  save({restoring:true});render();
  if(active)select(active,true);
@@ -839,6 +844,7 @@ function mergeEntries(arr,first){
  keep.text=((keep.text||'')+' '+(removed.text||'')).trim();
  keep.end=Math.max(keep.end,removed.end);
  keep.st=st;
+ keep.spk||=removed.spk;
  if(removed.orig&&removed.orig!==keep.orig)keep.orig=(keep.orig?keep.orig+' ｜ ':'')+removed.orig;
  arr.splice(first+1,1);
  updateReadbacks(new Set([removed.id]),keep);
@@ -886,7 +892,7 @@ function act(a){finishCompose();flushTyping();const c=find(active);if(!c&&a!=='a
  setTimeout(drawWave,0);
  if(a==='split'){const ta=list.querySelector('.er[data-id="'+c.id+'"] .tx');const txt=c.text||'';let pos=ta?ta.selectionStart:null;if(pos==null)pos=Math.floor(txt.length/2);pos=snapPos(txt,pos);if(pos<=0||pos>=txt.length){UNDO.pop();flash(()=>tr('splitCaret'));return}const t=splitTime(c);if(t==null){UNDO.pop();au.pause();au.currentTime=c.start+(c.end-c.start)*(pos/txt.length);drawWave();flash(()=>tr('splitSuggested'));return}const n={id:uid++,start:t,end:c.end,spk:c.spk,text:txt.slice(pos).trim(),...sourceFields(c),orig:c.orig,origNo:c.origNo,st:c.st,ovl:c.ovl};c.text=txt.slice(0,pos).trim();c.end=t;arr.splice(i+1,0,n);render();select(n.id,true)}
  if(a==='auto'){const txt=c.text||'';const parts=txt.match(/[^。．？?！!]+[。．？?！!]*|[^。．？?！!]+$/g)||[];const ps=parts.map(x=>x.trim()).filter(Boolean);if(ps.length<2){UNDO.pop();flash(()=>tr('noPunctuation'));return}const tot=ps.reduce((a,x)=>a+x.length,0);let t=c.start;const news=ps.map((x,k)=>{const e=k===ps.length-1?c.end:t+(c.end-c.start)*x.length/tot;const o={id:k?uid++:c.id,...(!k&&c.repOf?{repOf:c.repOf}:{}),start:t,end:e,spk:k?'':c.spk,text:x,...sourceFields(c),orig:c.orig,origNo:c.origNo,st:c.st,ovl:c.ovl};t=e;return o});arr.splice(i,1,...news);render();select(c.id,true);flash(()=>tr('splitPunctuation',{count:ps.length}))}
- if(a==='rep'){const dur=Math.max(0.8,c.end-c.start);let t0;if(now>c.start+0.1&&now<c.end){t0=now;c.end=now}else if(now>=c.end&&now<=c.end+4){t0=now}else{t0=c.end}const n={id:uid++,start:t0,end:t0+dur,spk:'',text:c.text||'',orig:'',origNo:null,st:0,ovl:false,repOf:c.id};arr.splice(i+1,0,n);render();select(n.id,true);flash(()=>tr('readbackAdded'))}
+ if(a==='rep'){const dur=Math.max(0.8,c.end-c.start);let t0;if(now>c.start+0.1&&now<c.end){t0=now;c.end=now}else if(now>=c.end&&now<=c.end+4){t0=now}else{t0=c.end}t0=Math.min(t0,(ctx.dur||Infinity)-0.1);const n={id:uid++,start:t0,end:Math.min(ctx.dur||Infinity,t0+dur),spk:'',text:c.text||'',orig:'',origNo:null,st:0,ovl:false,repOf:c.id};arr.splice(i+1,0,n);render();select(n.id,true);flash(()=>tr('readbackAdded'))}
  if(a==='trim'){if(!rangeKnown(ch,c.start,c.end)){UNDO.pop();flash(()=>tr('trimPending'));return}const env=ENV[ch],R=ENVD.rate;let f=-1,l=-1;for(let k=Math.floor(c.start*R);k<=Math.ceil(c.end*R);k++){if(env&&env[k]>64){if(f<0)f=k;l=k}}if(f<0){UNDO.pop();flash(()=>tr('trimNoActivity'));return}c.start=Math.max(c.start,f/R-0.15);c.end=Math.min(c.end,l/R+0.3);sortCues();render();select(c.id);flash(()=>tr('trimDone'))}
  if(a==='extract'){const ta=list.querySelector('.er[data-id="'+c.id+'"] .tx');const txt=c.text||'';let s0=ta?ta.selectionStart:0,s1=ta?ta.selectionEnd:0;if(s0===s1){s1=s0;s0=0}const piece=txt.slice(s0,s1).trim();if(!piece){UNDO.pop();flash(()=>tr('extractSelect'));return}let t0=now,t1;const nxt=arr.filter(o=>o!==c&&o.start>t0).map(o=>o.start);const lim=Math.min(...nxt.concat([t0+2.5]),c.start>t0?c.start:Infinity);t1=Math.max(t0+0.4,Math.min(t0+1.5,lim));c.text=(txt.slice(0,s0)+txt.slice(s1)).replace(/^[\s。，、]+/,'').trim();if(c.start<t1&&now<c.start+0.05&&s0===0)c.start=Math.min(c.end-0.1,Math.max(c.start,t1));const n={id:uid++,start:t0,end:t1,spk:'',text:piece,...sourceFields(c),orig:c.orig,origNo:c.origNo,st:c.st,ovl:false};arr.push(n);sortCues();render();select(n.id,true);flash(()=>tr('extractDone'))}
  if(a==='wsplit'){const env=ENV[ch],R=ENVD.rate;if(!env){UNDO.pop();return}const nb=arr.filter(o=>o!==c),prevEnd=nb.reduce((m,o)=>o.end<=c.start+0.05?Math.max(m,o.end):m,c.start-0.6),nextStart=nb.reduce((m,o)=>o.start>=c.end-0.05?Math.min(m,o.start):m,c.end+0.8);const k0=Math.max(0,Math.floor(prevEnd*R)),k1=Math.min(env.length-1,Math.ceil(nextStart*R)),TH=64,GAP=Math.round(0.15*R),MINL=Math.round(0.2*R);const segs=[];let st=-1,last=-1;for(let k=k0;k<=k1;k++){if(env[k]>TH){if(st<0)st=k;last=k}else if(st>=0&&k-last>GAP){if(last-st+1>=MINL)segs.push([st,last]);st=-1}}if(st>=0&&last-st+1>=MINL)segs.push([st,last]);if(segs.length<2){UNDO.pop();flash(()=>tr('waveNotSplit',{count:segs.length}));return}const parts=((c.text||'').match(/[^。．？?！!]+[。．？?！!]*/g)||[]).map(x=>x.trim()).filter(Boolean);const news=segs.map(([a0,b0],k)=>({id:k?uid++:c.id,...(!k&&c.repOf?{repOf:c.repOf}:{}),start:Math.max(0,a0/R-0.1),end:(b0+1)/R+0.15,spk:k?'':c.spk,text:'',...sourceFields(c),orig:c.orig,origNo:c.origNo,st:c.st,ovl:false}));parts.forEach((x,k)=>{const o=news[Math.min(k,news.length-1)];o.text=(o.text?o.text+' ':'')+x});const i0=arr.indexOf(c);arr.splice(i0,1,...news);sortCues();render();select(c.id,true);flash(()=>tr('waveSplitDone',{count:segs.length,parts:parts.length,warning:parts.length!==segs.length?tr('splitMismatch'):''}))}
@@ -904,8 +910,19 @@ $('edadd').onclick=()=>act('add');$('edundo').onclick=undo;$('edpp').onclick=tog
 // separate unsaved draft that could be omitted by save/export or a channel jump.
 function composeCue(){return !composeEntry?null:heardOn().includes(composeEntry.ch)?find(composeEntry.id):lineOn(composeEntry.ch,composeEntry.id);}
 function composeEnd(c){if(!composeEntry.free)return c.end;
- const end=composeEntry.last>c.start?composeEntry.last:c.start+2;
+ return looseEnd(c);}
+function looseEnd(c){const end=composeEntry.last>c.start?composeEntry.last:c.start+2;
  return Math.min(ctx.dur||Infinity,Math.max(c.start+0.1,end));}
+// What was set while the line was still being typed is undone by itself later: those steps get the finished text.
+function finishSteps(c,ch,free){
+ const s=stretches[ch],from=UNDO.findLastIndex(u=>u.added===c.id);
+ if(from>=0)for(const u of UNDO.slice(from+1)){
+  if(u.cue?.id===c.id){u.cue.text=c.text;continue;}
+  const old=u.data?.find(x=>x.id===c.id);if(!old)continue;
+  old.text=c.text;
+  if(free)old.end=looseEnd(old);
+  else if(s&&u.stretch){u.stretch.phrases=s.phrases.map(p=>p.slice());u.stretch.before=s.before&&{...s.before};u.typing=true;}
+ }}
 // ---- 略過靜音與逐段播放（stretch.js） ----
 // Its jumps leave the line being typed open, as the step buttons do.
 const steps=STRETCH.create({au,rate:ENVD.rate,end:ctx.dur||au.duration||0,tracks:()=>heardOn().map(ch=>({env:ENV[ch]||[],known:KNOWN(ch)})),
@@ -932,12 +949,16 @@ const lineChannel=()=>picked&&heardOn().includes(picked)?picked:sel.value;
 const until=s=>s.phrases[s.phrases.length-1][1];
 /** The phrases a line typed now would be about, or the stretch it would share. */
 const moment=()=>{const p=replay();if(p)return {t:p.to,playing:false};const t=steps.before();return t==null?{t:au.currentTime||0,playing:!au.paused}:{t,playing:false};};
-function hears(ch,{t,playing}){
+function hears(ch,{t,playing},more={}){
  const p=replay(),part=p||(steps.mode==='parts'?steps.at():null);
- return HEARD.heard({env:ENV[ch],known:KNOWN(ch),rate:ENVD.rate,from:p?p.from:Math.max(since[ch]??0,part?.from??0),t,playing,...(part?{back:Infinity}:{})});
+ return HEARD.heard({env:ENV[ch],known:KNOWN(ch),rate:ENVD.rate,t,playing,...(part?{back:Infinity}:{}),...more,
+  from:Math.max(p?p.from:Math.max(since[ch]??0,part?.from??0),more.from??0)});
 }
+const taken=(ch,from,to)=>linesOn(ch).filter(c=>c.end>=from&&c.start<=to).map(c=>[c.start,c.end]);
 function listened(ch,{t,playing}=moment()){
- const s=stretches[ch]?.items.length?stretches[ch]:null,list=hears(ch,{t,playing}),part=steps.at();
+ const s=stretches[ch]?.items.length?stretches[ch]:null,part=steps.at();let list=hears(ch,{t,playing});
+ // With nothing at the level of speech, a low voice.
+ const low=from=>HEARD.without(hears(ch,{t,playing},{level:STRETCH.QUIET,from}),taken(ch,from,t));
  // Too quiet to count as speech, but what was played.
  const p=replay();if(!list.length&&p)list.push([Math.min(p.from+0.3,p.to),Math.max(p.from+0.4,p.to-0.3)]);
  if(!list.length&&part&&t-part.first>0.3)list.push([part.first,playing?part.last:Math.min(t,part.last)]);
@@ -946,10 +967,12 @@ function listened(ch,{t,playing}=moment()){
   if(more.length)return {list:more};
   // One long run of sound, and listening went on after the last line was finished: the rest of the run.
   if(t<until(s)&&s.at!=null&&t-s.at>1.5)return {list:[[s.at,playing?until(s):t]],cut:s.at};
+  if(s.at!=null&&t-s.at>0.5){const said=low(Math.max(until(s),s.at));if(said.length)return {list:said};}
   if(t>=s.phrases[0][0]&&t-until(s)<=6)return {again:s};
  }
+ if(!list.length)list=low(0);
  if(!list.length)return null;
- const typed=nearby(linesOn(ch),list[0][0],until({phrases:list})).map(c=>[c.start,c.end]),free=HEARD.without(list,typed);
+ const free=HEARD.without(list,taken(ch,list[0][0],until({phrases:list})));
  return {list:free.length?free:list};
 }
 // How much is said in each place of a stretch; lines spoken at once share one. A line still being typed, or the next
@@ -1013,7 +1036,7 @@ function renderComposer(){
  const start=c?c.start:next?next[0]:Math.max(0,au.currentTime||0),end=c?composeEnd(c):next?next[1]:null;
  const target=composerTarget();
  $('edcReadback').disabled=!(target?.text||'').trim();
- for(const [id,on] of [['edcOverlap',!!target?.ovl],['edcUnclear',!!target&&HEARD.mark(target)==='unclear']]){const b=$(id);b.disabled=!target;b.classList.toggle('on',on);b.setAttribute?.('aria-pressed',String(on));}
+ for(const [id,on] of [['edcOverlap',!!target?.ovl],['edcUnclear',!!target&&HEARD.mark(target)==='unclear']]){const b=$(id);b.disabled=!target;b.classList.toggle('on',!!on);b.setAttribute?.('aria-pressed',String(on));}
  const box=$('edcomposer');box.dataset.channel=ch;box.dataset.start=String(start);box.dataset.end=end==null?'':String(end);
  $('edcomposeTime').textContent=(heardOn().length>1?'':ch+' · ')+fmtLT(start)+(end==null?'':' → '+fmtLT(end));
  const speaker=$('edcSpeaker');speaker.disabled=!target;speaker.textContent=c?.spk||ui('ui.speaker');speaker.classList.toggle('on',!!c?.spk);
@@ -1030,7 +1053,7 @@ function dropDraft(){const entry=composeEntry;if(!entry)return;composeEntry=null
 function finishCompose(refresh=true){const c=composeCue();if(!composeEntry)return;
  if(c&&!(c.text||'').trim()){dropDraft();compose.value='';composeBlurred=false;renderComposer();return;}
  nudgeAt=null;
- if(c){const {ch,at}=composeEntry,s=stretches[ch];c.end=composeEnd(c);composeEntry=null;
+ if(c){const {ch,at}=composeEntry,s=stretches[ch];c.end=composeEnd(c);finishSteps(c,ch,composeEntry.loose);composeEntry=null;
   // Now that its text is known, the lines typed for this stretch take their parts of it.
   if(s?.items.some(i=>i.id===c.id)){placeLines(ch);sortCues(ch);if(!refresh)for(const i of s.items){const b=renderedRows.get(i.id)?.row.querySelector('.etime');if(b)b.textContent='▶ '+fmtLT(lineOn(ch,i.id).start);}}
   if(s)s.at=au.currentTime||0;
@@ -1045,7 +1068,7 @@ function openLine(ch,text,at,more={}){
  const c={id:uid++,start:t,end:Math.min(dur,t+2),spk:'',text,orig:'',origNo:null,st:0,ovl:false,...more};
  linesOn(ch).push(c);
  if(got){if(!got.again)startStretch(ch,got,at.playing);stretches[ch].items.push({id:c.id,over:false});placeLines(ch,c.id);}else delete stretches[ch];
- sortCues(ch);composeEntry={ch,id:c.id,last:au.currentTime||0,free:!got,resumed:false,at};active=c.id;composerSelected=true;
+ sortCues(ch);composeEntry={ch,id:c.id,last:au.currentTime||0,free:!got,loose:!got,resumed:false,at};active=c.id;composerSelected=true;
  if(!ownPiece()&&!repeat)playUntil=null; // a line being played goes on, one part of the sound still ends
 }
 // Puts the line being typed on another channel heard now; with nothing typed yet, the next line.
@@ -1518,7 +1541,7 @@ document.addEventListener('keydown',e=>{
 });
 function dlBlob(name,blob){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000)}
 const dl=(name,text,type)=>dlBlob(name,new Blob(['﻿'+text],{type}));
-function srtText(){return ReviewState.clipCues(linesOn(sel.value),ctx.dur||Infinity).map((c,i)=>(i+1)+'\n'+srtT(c.start)+' --> '+srtT(c.end)+'\n'+(c.spk?c.spk+'：':'')+(c.text||'')+(c.timing_review?'〔'+ui('review.timingPending')+'〕':'')+(HEARD.mark(c)==='unclear'?'〔'+ui('review.unclear')+'〕':'')+'\n').join('\n');}
+function srtText(){return ReviewState.clipCues(linesOn(sel.value),ctx.dur||Infinity).map((c,i)=>(i+1)+'\n'+srtT(c.start)+' --> '+srtT(c.end)+'\n'+(c.spk?c.spk+'：':'')+(c.text||'').replace(/^\s*\n|\n\s*(?=\n|$)/g,'')+(c.timing_review?'〔'+ui('review.timingPending')+'〕':'')+(HEARD.mark(c)==='unclear'?'〔'+ui('review.unclear')+'〕':'')+'\n').join('\n');}
 // Snapshot only primitive cue fields and the QA decision at the click. A
 // later wave decode, edit, language switch or clock correction must never
 // leak into an export that is still formatting the instrument columns.
@@ -1580,6 +1603,7 @@ function prepareCsv(bundle=false){
  };
 }
 const projectName=()=>ctx.NAME+tr('projectSuffix');
+/** @type {typeof import('./report.js')} */
 const report=typeof module!=='undefined'&&module.exports?require('./report.js'):root.VDRReport;
 const reviewSheet=(data,channels=CH)=>report.summarize(data,{channels,selected:sel.value,name:ctx.NAME,
  duration:ctx.dur,unresolved:ctx.unresolvedNotes?.()||[]});
@@ -1668,7 +1692,7 @@ function replaceProject(d,handle=null,keepPrevious=true,source=d){
  }finally{applying=false;}
  if(keepPrevious){previousProject=before;recover.hidden=false;}
  for(const ch of CH)if(!state[ch])state[ch]=[];
- active=null;UNDO.length=0;SUG={};files.replace(handle);fileMessage=()=>tr('loadedFile');
+ active=null;UNDO.length=0;stretches={};lastComposed=picked=null;SUG={};files.replace(handle);fileMessage=()=>tr('loadedFile');
  recovery.clear();renderSpk();render();lastState=reviewSnapshot();lastContent=content();cacheWritten=false;save();
 }
 recover.onclick=()=>{if(!previousProject)return;
@@ -1896,6 +1920,12 @@ $('imSug').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)
   if(!d||typeof d!=='object'||!('suggestions' in d)){alert(tr('notSuggestions'));return}n=checkSuggestions(d);}
  catch(err){alert(err?.i18nKey?errorText(err):tr('suggestionsInvalid',{detail:errorText(err)}));return}
  SUG=d;if(!cacheOff)try{localStorage.setItem(SKEY,JSON.stringify(d))}catch(_){}flash(()=>tr('suggestionsImported',{count:n,method:d.method||''}));render()};
+// The same recording open in two tabs: each would write its lines over the browser copy of the other. A tab that opens
+// says so, and one already open answers.
+const HAIL=KEY+'_open';
+function hail(){if(!cacheOff)try{localStorage.setItem(HAIL,String(Date.now()));localStorage.removeItem(HAIL);}catch(_){}}
+window.addEventListener('storage',e=>{if(shared||e.newValue===null||e.key!==HAIL&&e.key!==KEY)return;shared=true;hail();status();});
+hail();
 // Removes this recording's browser copies and stops writing new ones until the page is reloaded.
 function caseKeys(){
  const keys=new Set([KEY,SKEY,...(ctx.legacy||[]).flatMap(L=>[L.key,L.key+':extra'])]);
