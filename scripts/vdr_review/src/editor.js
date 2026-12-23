@@ -6,7 +6,9 @@ if(typeof module!=='undefined'&&module.exports){require('./i18n_editor.js');if(t
 const tr=(key,params)=>VDRI18n.t('editor.'+key,params);
 function editorError(key,params={},paramKeys={}){const error=new Error(tr(key,params));error.i18nKey='editor.'+key;error.i18nParams=params;error.i18nParamKeys=paramKeys;return error;}
 const errorText=error=>VDRI18n.errorText(error);
+/** @type {typeof import('./heard.js')} */
 const HEARD=typeof module!=='undefined'&&module.exports?require('./heard.js'):root.VDRHeard;
+/** @type {typeof import('./stretch.js')} */
 const STRETCH=typeof module!=='undefined'&&module.exports?require('./stretch.js'):root.VDRStretch;
 // A speaker-suggestion file is outside input: check every entry before it replaces the current
 // suggestions, so accepting one can never write an invalid speaker that blocks saving.
@@ -702,7 +704,7 @@ function closeRowMenu(refocus){if(rowMenu.hidden)return;const owner=rowMenuFor;r
 function openRowMenu(kind,c,anchor,typing=false){
  if(rowMenuFor&&rowMenuFor.id===c.id&&rowMenuFor.kind===kind){closeRowMenu(true);return;}
  const items=kind==='ch'?heardOn().map(ch=>({v:ch,label:chName(ch),on:ch===chOf(c.id)})):
-  spks.map((s,i)=>({v:s,label:(i<9?(i+1)+'　':'')+s,on:c.spk===s,color:color(s)})).concat([{v:'',label:tr('clearSpeaker'),on:!c.spk}]);
+  spks.map((s,i)=>({v:s,label:(i<9?(i+1)+'　':'')+s,on:c.spk===s,color:color(s)})).concat([{v:'',label:tr('clearSpeaker'),on:!c.spk,color:''}]);
  rowMenu.setAttribute('aria-label',kind==='ch'?ui('ui.channel'):tr('chooseSpeaker'));
  rowMenu.innerHTML=items.map(it=>'<button type="button" role="menuitemradio" aria-checked="'+it.on+'" data-v="'+esc(it.v)+'"'+(it.color?' style="--c:'+it.color+'"':'')+'>'+esc(it.label)+'</button>').join('');
  rowMenuFor={id:c.id,kind,typing};rowMenu.hidden=false;
@@ -1013,7 +1015,7 @@ function renderComposer(){
  const start=c?c.start:next?next[0]:Math.max(0,au.currentTime||0),end=c?composeEnd(c):next?next[1]:null;
  const target=composerTarget();
  $('edcReadback').disabled=!(target?.text||'').trim();
- for(const [id,on] of [['edcOverlap',!!target?.ovl],['edcUnclear',!!target&&HEARD.mark(target)==='unclear']]){const b=$(id);b.disabled=!target;b.classList.toggle('on',on);b.setAttribute?.('aria-pressed',String(on));}
+ for(const [id,on] of [['edcOverlap',!!target?.ovl],['edcUnclear',!!target&&HEARD.mark(target)==='unclear']]){const b=$(id);b.disabled=!target;b.classList.toggle('on',!!on);b.setAttribute?.('aria-pressed',String(on));}
  const box=$('edcomposer');box.dataset.channel=ch;box.dataset.start=String(start);box.dataset.end=end==null?'':String(end);
  $('edcomposeTime').textContent=(heardOn().length>1?'':ch+' · ')+fmtLT(start)+(end==null?'':' → '+fmtLT(end));
  const speaker=$('edcSpeaker');speaker.disabled=!target;speaker.textContent=c?.spk||ui('ui.speaker');speaker.classList.toggle('on',!!c?.spk);
@@ -1580,6 +1582,7 @@ function prepareCsv(bundle=false){
  };
 }
 const projectName=()=>ctx.NAME+tr('projectSuffix');
+/** @type {typeof import('./report.js')} */
 const report=typeof module!=='undefined'&&module.exports?require('./report.js'):root.VDRReport;
 const reviewSheet=(data,channels=CH)=>report.summarize(data,{channels,selected:sel.value,name:ctx.NAME,
  duration:ctx.dur,unresolved:ctx.unresolvedNotes?.()||[]});

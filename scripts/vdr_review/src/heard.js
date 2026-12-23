@@ -37,7 +37,7 @@ function phrases(env, known, rate, from, to) {
   }
   return out;
 }
-/** What is left of the phrases outside the ranges. @param {Range[]} list @param {Range[]} taken @returns {Range[]} */
+/** What is left of the phrases outside the ranges. @param {Range[]} list @param {Range[] | number[][]} taken @returns {Range[]} */
 function without(list, taken) {
   let left = list;
   for (const [a, b] of taken) left = left.flatMap(([s, e]) => b <= s || a >= e ? [/** @type {Range} */ ([s, e])]
@@ -75,7 +75,7 @@ const opens = (/** @type {number} */ s, before = -Infinity) => Math.max(0, s - L
  * The phrases divided over the lines typed for them, in that order; sizes says how much each line has to say (spoken).
  * With as many turns as lines or more, each line takes one of the last turns. Otherwise the sound is divided by size,
  * at the nearest pause where there is one: people who answer at once leave none.
- * @param {Range[]} list @param {number[]} sizes @returns {Range[]}
+ * @param {Range[] | number[][]} list @param {number[]} sizes @returns {Range[]}
  */
 function share(list, sizes) {
   const lines = sizes.length, out = /** @type {Range[]} */ ([]);

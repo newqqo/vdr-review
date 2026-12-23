@@ -6,7 +6,7 @@ const VDRExportWav = (() => {
 'use strict';
 /**
  * Wires the export buttons; returns what the transcript editor calls (bundle, clip, large-file download).
- * @param {VDRViewContext & { au: any, decodeChannel: (...args: any[]) => any, parseDT: (text: string) => number | null, radarClock: any, radarUnits: any[],
+ * @param {VDRViewContext & { au: any, decodeChannel: (...args: any[]) => any, radarClock: any, radarUnits: any[],
  *   range: any, osel: any, usedSource: () => string | null, versionInfo: () => any, exportHistory: () => any[], setExportHistory: (list: any[]) => void }} deps
  */
 function create(deps) {
