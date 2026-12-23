@@ -36,7 +36,9 @@ const cases = {
     return round({ one: H.share(list, [1]), two: H.share(list, [1, 1]), three: H.share(list, [1, 1, 1]), four: H.share(list, [1, 1, 1, 1]),
       even: H.share(one, [5, 5]), answer: H.share(one, [30, 2]), close: H.share([[1, 2], [2.16, 3]], [4, 3]),
       // The pause inside the second line is not where the two lines part.
-      pause: H.share([[0, 2], [2.6, 3], [3.3, 6]], [2, 8]), empty: [H.share([], [1, 1]), H.share(list, [])], start: H.share([[0.05, 1]], [1]),
+      pause: H.share([[0, 2], [2.6, 3], [3.3, 6]], [2, 8]),
+      // A long pause parts two lines also farther from where their lengths put it.
+      clear: H.share([[10, 12], [13.5, 14.5]], [3, 4]), empty: [H.share([], [1, 1]), H.share(list, [])], start: H.share([[0.05, 1]], [1]),
       spoken: ['Midships', 'Hard to port', '右滿舵', '舵角 20', 'はい', '네', '...', ''].map(H.spoken) });
   },
   marks() {
