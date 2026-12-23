@@ -273,11 +273,15 @@ def check_privacy_controls(browser, html: Path, folder: Path, out: Path) -> dict
     # With the areas shown, the pointer still finds the light inside one.
     page.locator(".leaflet-control-layers-overlays label", has_text="助導航設施（區）").locator("input").check()
     box, at = page.locator("#map").bounding_box(), page.evaluate("(()=>{const p=__vdrReview.map.latLngToContainerPoint([22.53,120.30]);return [p.x,p.y]})()")
-    for dx in (60, 0):
-        page.mouse.move(box["x"] + at[0] + dx, box["y"] + at[1] + dx / 2)
-        page.wait_for_timeout(150)
+    # The open list covers the light in a narrow map: leave the map first, so that it closes.
+    page.mouse.move(2, 2)
+    page.wait_for_function("!document.querySelector('.leaflet-control-layers').classList.contains('leaflet-control-layers-expanded')")
+    for dx in (20, 0):
+        page.mouse.move(box["x"] + at[0] + dx, box["y"] + at[1] + dx)
+        page.wait_for_timeout(200)
+    over = page.evaluate("([x,y])=>document.elementFromPoint(x,y).className", [box["x"] + at[0], box["y"] + at[1]])
     tip = page.locator("#map .leaflet-tooltip").all_inner_texts()
-    assert len(tip) == 1 and "合成燈塔甲" in tip[0], tip
+    assert len(tip) == 1 and "合成燈塔甲" in tip[0], (tip, over, at, box)
     page.locator("#follow").check()
     page.locator("#toolDock [data-tab=navigation]").click()
     page.locator("#edcompose").fill("SYNTHETIC kept in the browser copy")
