@@ -146,9 +146,118 @@ function itu(ms, lost = [0, 0]) {
   for (let k = 0; k < n; k++) if (k < lost[0] || k >= lost[1]) Buffer.from([0, 0x7d, 0, 0, 0, 0x50]).copy(b, 44 + k * 86);
   return new MemFile('EXPORT/' + t + '/1.itu', new Uint8Array(b));
 }
+// ---------- files chosen besides the recording ----------
+const little = (...parts) => Buffer.concat(parts.map(([n, size]) => { const b = Buffer.alloc(size); if (size === 8) b.writeDoubleLE(n); else b.writeUIntLE(n, 0, size); return b; }));
+/** Text in Big5, looked up in the decoder's own table. */
+const BIG5 = new Map();
+function big5(text) {
+  if (!BIG5.size) for (let a = 0xa4; a < 0xfa; a++) for (let b = 0x40; b < 0xff; b++) { const t = new TextDecoder('big5').decode(Uint8Array.of(a, b)); if (t.length === 1 && !BIG5.has(t)) BIG5.set(t, Buffer.from([a, b])); }
+  return Buffer.concat([...text].map(c => c < '\x80' ? Buffer.from(c) : BIG5.get(c)));
+}
+/** A ZIP of [name, content] pairs, deflated; a third member is the checksum to write instead of the right one. */
+function zip(...files) {
+  const { crc32 } = require(SRC + '/project.js'), body = [], list = []; let at = 0;
+  for (const [title, content, wrong] of files) {
+    const name = Buffer.from(title), data = Buffer.from(content), packed = require('node:zlib').deflateRawSync(data), sizes = [[wrong ?? crc32(data), 4], [packed.length, 4], [data.length, 4], [name.length, 2], [0, 2]];
+    list.push(little([0x02014b50, 4], [20, 2], [20, 2], [0, 2], [8, 2], [0, 4], ...sizes, [0, 6], [0, 4], [at, 4]), name);
+    const one = Buffer.concat([little([0x04034b50, 4], [20, 2], [0, 2], [8, 2], [0, 4], ...sizes), name, packed]);
+    body.push(one); at += one.length;
+  }
+  const names = Buffer.concat(list);
+  return Buffer.concat([...body, names, little([0x06054b50, 4], [0, 4], [files.length, 2], [files.length, 2], [names.length, 4], [at, 4], [0, 2])]);
+}
+const chosen = (name, content) => new MemFile(name, new Uint8Array(Buffer.from(content)));
+/** A shapefile of points [lon, lat]; null is a multipoint record without points. */
+function points(...all) {
+  const records = all.map((p, i) => { const body = p ? little([1, 4], [p[0], 8], [p[1], 8]) : Buffer.concat([little([8, 4]), Buffer.alloc(36)]), head = Buffer.alloc(8); head.writeInt32BE(i + 1, 0); head.writeInt32BE(body.length / 2, 4); return Buffer.concat([head, body]); });
+  const head = Buffer.alloc(100); head.writeInt32BE(9994, 0); head.writeInt32LE(1000, 28); head.writeInt32LE(all[0] ? 1 : 8, 32);
+  return Buffer.concat([head, ...records]);
+}
+/** Its table with one text field, NOBJNM. */
+function names(width, ...rows) {
+  const field = Buffer.alloc(32); field.write('NOBJNM'); field[11] = 67; field[16] = width;
+  return Buffer.concat([little([3, 1], [0, 3], [rows.length, 4], [65, 2], [width + 1, 2]), Buffer.alloc(20), field, Buffer.from([13]), ...rows.map(r => Buffer.concat([Buffer.from(' '), Buffer.from(r).subarray(0, width), Buffer.alloc(Math.max(0, width - Buffer.from(r).length), 32)]))]);
+}
+const geographic = (name, axis, kind = 'SPHEROID') => `GEOGCS["${name}",DATUM["${name}",${kind}["${name}",${axis},298.25]],PRIMEM["Greenwich",0.0],UNIT["Degree",0.0174532925199433]]`;
+
 const minutes = (n, make) => Array.from({ length: n }, (_, k) => make(T + k * MIN, k)).flat();
 
 const cases = {
+  // AIS files from ashore: each stands alone, those that cannot be read are named, and what was loaded stays when none can.
+  async aisFiles() {
+    const p = open(), seen = [], head = 'timestamp,mmsi,name,latitude,longitude,sog\n', row = (minute, mmsi, name = 'SYNTHETIC') => new Date(T + minute * MIN).toISOString() + ',' + mmsi + ',' + name + ',1,' + (2 + minute / 1000) + ',5\n';
+    const choose = async (...files) => {
+      const target = { files, value: 'C:\\fakepath\\x' }; await p.$('fcsv').onchange({ target });
+      seen.push({ said: p.$('csvsum').textContent.split('\n'), ships: Object.fromEntries(Object.entries(p.S.csv?.tracks || {}).map(([m, t]) => [m, t.length])), sources: p.S.csvSources.map(s => s.file), value: target.value });
+    };
+    await choose(chosen('plan.csv', 'nothing,here\n1,2\n'));
+    await choose(chosen('one.csv', head + row(0, 200000101) + row(90, 200000101)), chosen('empty.csv', ''), chosen('plan.csv', 'nothing,here\n1,2\n'), chosen('later.csv', head + 'x,200000109,,1,2,3\n'),
+      chosen('all.zip', zip(['ais.csv', head + row(5, 200000102)], ['__MACOSX/._ais.csv', '\0\x05\x16'], ['._ais.csv', 'x'], ['cut.csv', head + row(5, 200000103), 1], ['voyage.csv', 'mmsi,port\n1,SYN\n'])));
+    await choose(chosen('plan.csv', 'nothing,here\n1,2\n'), chosen('no.zip', zip(['readme.txt', 'x'])));
+    p.page.VDRI18n.setLocale('en'); const english = p.$('csvsum').textContent.split('\n')[0]; p.page.VDRI18n.setLocale('zh-TW');
+    const taiwan = head.replace('timestamp', '時間').replace('name', '船名').replace('latitude', '緯度').replace('longitude', '經度') + row(1400, 200000104, '合成船') + row(1450, 200000104, '合成船');
+    await choose(chosen('taiwan.csv', big5(taiwan)));
+    return { seen, english, name: p.S.csv?.names[200000104] };
+  },
+  // Chart layers: one that cannot be read does not take the others with it, and names and texts in Big5 are read.
+  // Units, zones and letters of files that other programs write; reports in two files; a ZIP in a ZIP.
+  async aisKinds() {
+    const p = open(), choose = async (...files) => { await p.$('fcsv').onchange({ target: { files, value: 'x' } }); return { said: p.$('csvsum').textContent.split('\n'), tracks: p.S.csv?.tracks, names: p.S.csv?.names }; };
+    const file = (name, sog, ...rows) => chosen(name, 'timestamp,mmsi,name,latitude (°),longitude [deg],' + sog + ',cog (deg),heading (度)\n' + rows.map(([at, mmsi, title, lat, value]) => [at, mmsi, title, lat, 2, value, 90, 91].join(',')).join('\n'));
+    const at = minute => new Date(T + minute * MIN).toISOString(), row = (minute, mmsi = 200000101, title = 'ONE') => [at(minute), mmsi, title, 1 + minute / 1000, 5], speeds = {};
+    for (const unit of ['sog', 'sog (kn)', 'speed over ground [m/s]', 'speed (km/h)', 'sog (mph)']) speeds[unit] = Object.values((await choose(file('a.csv', unit, row(0)))).tracks)[0][0].slice(3);
+    const zones = await choose(file('z.csv', 'sog', ...['2030-01-01 08:00:00 +08:00', '2030-01-01 00:01:00 UTC', '2030-01-01T00:02:00Z', '01 Jan 2030 08:03:00 +0800', '2030-01-01 08:04:00', '2030-01-01 08:05:00 PM'].map((time, i) => [time, 200000101, 'ONE', 1 + i / 1000, 5])));
+    const odd = Buffer.from('timestamp,mmsi,name,latitude,longitude,heading\n' + at(0) + ',200000101,合成船,1,2,3\n' + at(1) + ',200000102,SYNTHETIC ?,1,2,3\n'); odd[odd.indexOf('?')] = 0xff;
+    const same = chosen('one.csv', 'timestamp,mmsi,name,latitude,longitude\n' + [0, 1].map(m => at(m) + ',200000101,ONE,1,2').join('\n')), again = chosen('two.csv', 'timestamp,mmsi,name,latitude,longitude\n' + [1, 2].map(m => at(m) + ',200000101, ,1,2').join('\n'));
+    const table = 'timestamp,mmsi,latitude,longitude,sog,cog,heading\n' + at(0) + ',200000101,1,2,3,4,5\n';
+    const nested = await choose(chosen('all.zip', zip(['a.csv', table], ['report.xlsx', 'x'], ['picture.png', 'x'], ['inner.zip', zip(['b.csv', table.replace('200000101', '200000102')], ['deeper.zip', zip(['c.csv', table])], ['notes.txt', 'x'])])));
+    return { speeds, zones: [zones.said[0], zones.tracks[200000101].map(r => (r[0] - T) / MIN)], odd: (await choose(chosen('odd.csv', odd))).names[200000101], overlap: await choose(same, again).then(r => [r.said[0], r.names[200000101]]), nested: [nested.said, Object.keys(nested.tracks)] };
+  },
+  async chartFiles() {
+    const p = open(), light = points([120.3, 22.5], [120.4, 22.6]), wgs = geographic('GCS_WGS_1984', '6378137.0');
+    const choose = async (...files) => { await p.$('fchart').onchange({ target: { files, value: 'x' } }); return { said: p.$('chartsum').textContent.split('\n'), layers: p.S.charts.map(l => [l.name, l.features.length, ...l.features.slice(0, 1).map(f => f.p.NOBJNM ?? null)]) }; };
+    const datum = async prj => (p.S.charts = [], await choose(chosen('c.zip', zip(['light_P_1.shp', light], ['light_P_1.prj', prj])))).layers.length;
+    const rows = Array.from({ length: 60 }, (_, i) => i === 55 ? big5('合成燈塔') : 'SYNTHETIC ' + i), all = points(...rows.map((_, i) => [120 + i / 100, 22]));
+    const late = await p.page.VDRCharts.parseChartZip(zip(['light_P_1.shp', all], ['light_P_1.dbf', names(20, ...rows)]));
+    const short = await p.page.VDRCharts.parseChartZip(zip(['light_P_1.shp', light], ['light_P_1.dbf', names(8, '合成燈塔', '沉船')]));
+    const big = await choose(chosen('b.zip', zip([big5('燈塔_P_1.shp'), light], [big5('沉船_P_1.shp'), light], [big5('航道_P_1.shp'), points([120, 22])])));
+    return { some: await choose(chosen('a.zip', zip(['light_P_1.shp', light], ['light_P_1.prj', wgs], ['__MACOSX/._light_P_1.shp', 'x'], ['._light_P_1.shp', 'x'], ['wrecks_P_1.shp', light.subarray(0, 120)], ['channel_P_1.shp', light, 7]))),
+      kept: await choose(chosen('w.zip', zip(['wrecks_P_1.shp', light.subarray(0, 120)]))), big: big.layers.map(l => l[0]).sort(), late: late[0].features[55].p.NOBJNM, short: short[0].features.map(f => f.p.NOBJNM), empty: (await choose(chosen('e.zip', zip(['rocks_P_1.shp', points(null)])))).layers,
+      other: [await datum(geographic('GCS_TWD_1967', 6378160)), await datum(geographic('GCS_Tokyo', 6377397.155)), await datum(geographic('GCS_Beijing_1954', 6378245)), await datum(geographic('GCS_Xian_1980', 6378140)), await datum(geographic('TWD67', '6378160', 'ELLIPSOID').replace('GEOGCS', 'GEOGCRS'))],
+      same: [await datum(wgs), await datum(geographic('GCS_TWD_1997', 6378137)), await datum(geographic('GCS_China_Geodetic_Coordinate_System_2000', 6378137)), await datum(geographic('GCS_ETRS_1989', 6378137)), await datum(geographic('GCS_North_American_1983', 6378137)), await datum(geographic('unknown', '6.378137E6')), await datum('')] };
+  },
+  // The same chart file chosen again is drawn once; a corrected one of the same name takes its place on the map and in the list.
+  // A file that was cut off, tables that are short, missing or written with small letters, a ZIP in a ZIP, other files beside the layers.
+  async chartKinds() {
+    const p = open(), at = [[120.3, 22.5], [120.4, 22.6], [120.5, 22.7]], shp = points(...at), whole = shp.length; shp.writeInt32BE(whole / 2, 24);
+    const table = names(10, 'ONE', 'TWO', 'THREE'), small = Buffer.from(table); small.write('nobjnm', 32);
+    const choose = async (...files) => { p.S.charts = []; await p.$('fchart').onchange({ target: { files: [chosen('c.zip', zip(...files))], value: 'x' } }); return { said: p.$('chartsum').textContent.split('\n').slice(1), layers: p.S.charts.map(l => [l.name, ...l.features.map(f => f.p.NOBJNM ?? null)]) }; };
+    return { right: await choose(['light_P_1.shp', shp], ['light_P_1.dbf', table]), cut: await choose(['light_P_1.shp', shp.subarray(0, whole - 28)], ['light_P_1.dbf', table]), small: await choose(['light_P_1.shp', shp], ['light_P_1.dbf', small]),
+      short: await choose(['light_P_1.shp', shp], ['light_P_1.dbf', table.subarray(0, table.length - 5)]), none: await choose(['light_P_1.shp', shp]),
+      beside: await choose(['light_P_1.shp', shp], ['light_P_1.dbf', table], ['light_P_1.shx', 'x'], ['light_P_1.shp.xml', 'x'], ['wrecks.kml', 'x']),
+      nested: await choose(['inner.zip', zip(['light_P_1.shp', shp], ['light_P_1.dbf', table])], ['area.gpkg', 'x']), kml: await choose(['wrecks.kml', 'x']) };
+  },
+  // On both sides of 180°: every point, line and area stands at the longitude nearest to the ship.
+  async chartSides() {
+    const view = fs.readFileSync(SRC + '/view_map.js', 'utf8'), part = (from, to) => view.slice(view.indexOf(from), view.indexOf(to, view.indexOf(from)));
+    const seen = [], shape = at => ({ bindTooltip() { return this; }, addTo() { seen.push(at); return this; }, bringToBack() {} }), L = { CircleMarker: class {}, Polygon: class {}, circleMarker: shape, polyline: shape, polygon: shape, layerGroup: () => ({ items: [], addTo() { return this; }, getLayers: () => [] }) };
+    const draw = east => { seen.length = 0; const S = { charts: [{ kind: 'lights', geometry: 'point', features: [{ g: [10, -179.9], p: {} }, { g: [10, 179.8], p: {} }] }, { kind: 'depth', geometry: 'line', features: [{ g: [[[10, -179.9], [10, -179.8]], [[10, 179.9], [10, 180]]], p: {} }] }] };
+      Function('L', 'S', 'map', 'layerControl', 'overlayLabels', 'tr', 'esc', 'chartName', 'chartFrames', 'DSP', 'ownMid', 'const near = (lat, lon) => [lat, DSP.lonNear(lon, ownMid[2])];' + part('  const CHART_COLOR = ', '  S.addCharts(S.charts);') + 'S.addCharts(S.charts);')(L, S, { on() {}, hasLayer: () => true, removeLayer() {} }, { removeLayer() {}, addOverlay() {} }, [], String, String, l => l.kind, () => false, DSP, [0, 10, east]);
+      return seen.map(at => typeof at[0] === 'number' ? +at[1].toFixed(6) : at.map(line => line.map(q => +q[1].toFixed(6)))); };
+    return { west: draw(179.99), east: draw(-179.99) };
+  },
+  async chartAgain() {
+    const p = open(), view = fs.readFileSync(SRC + '/view_map.js', 'utf8'), app = fs.readFileSync(SRC + '/app.js', 'utf8'), part = (text, from, to) => text.slice(text.indexOf(from), text.indexOf(to, text.indexOf(from)));
+    class CircleMarker { constructor(at) { this.at = at; } bindTooltip() { return this; } addTo(g) { g.items.push(this); return this; } bringToBack() {} }
+    const listed = new Map(), L = { CircleMarker, Polygon: class {}, circleMarker: at => new CircleMarker(at), layerGroup: () => ({ items: [], addTo() { return this; }, getLayers() { return this.items.slice(); }, removeLayer(x) { this.items.splice(this.items.indexOf(x), 1); } }) };
+    Function('L', 'S', 'map', 'layerControl', 'overlayLabels', 'tr', 'esc', 'near', part(app, 'const chartFrames = (layer)', 'async function readCharts') + part(view, '  const CHART_COLOR = ', '  S.addCharts(S.charts);'))(
+      L, p.S, { on() {}, hasLayer: () => true, removeLayer() {} }, { removeLayer: g => listed.delete(g), addOverlay: (g, name) => listed.set(g, name) }, [], (key, params) => key + (params?.kind ?? ''), String, (lat, lon) => [lat, lon < 0 ? lon + 360 : lon]);
+    const drawn = () => [...listed].map(([g, name]) => [name, g.items.length]), add = async (name, ...files) => { await p.$('fchartAdd').onchange({ target: { files: [chosen(name, zip(...files))], value: 'x' } }); return drawn(); };
+    const one = ['light_P_1.shp', points([120.3, 22.5])], three = ['light_P_1.shp', points([120.3, 22.5], [120.4, 22.6], [120.5, 22.7])], wreck = ['wrecks_P_1.shp', points([120.1, 22.1])];
+    return { first: await add('a.zip', one, wreck), again: await add('a.zip', one, wreck), corrected: await add('a.zip', three, wreck), beside: await add('b.zip', one), held: p.S.charts.map(l => l.features.length),
+      // The names inside carry the date of the data: a later file has other ones, or fewer.
+      later: await add('a.zip', ['light_P_2.shp', points([120.3, 22.5], [120.4, 22.6])]), unread: await add('a.zip', ['light_P_3.shp', 'x']), names: p.S.charts.map(l => l.id).sort() };
+  },
   // Browser storage refused by a setting or a policy: the main screen opens and the sound plays, nothing is kept.
   async storage() {
     const p = open({ blocked: true });

@@ -169,7 +169,7 @@ const rows=[
  ['furuno.audioDrift','FURUNO 錄音 {member} 的長度與區塊時間相差 {seconds} 秒，超出已觀察的範圍，已停止讀取：{path}','FURUNO audio {member} drifts {seconds} s from the block times, beyond the observed range; reading stopped: {path}','FURUNO 録音 {member} の長さがブロック時刻と {seconds} 秒ずれており、確認済みの範囲を超えています。読み込みを中止しました：{path}','FURUNO 录音 {member} 的长度与区块时间相差 {seconds} 秒，超出已观察的范围，已停止读取：{path}'],
  ['furuno.serialTime','FURUNO NMEA 時間與區塊時間相差過大，已停止讀取：{path}（第 {line} 行）','FURUNO NMEA time is too far from the block time; reading stopped: {path} (line {line})','FURUNO の NMEA 時刻がブロック時刻から離れすぎています。読み込みを中止しました：{path}（{line} 行目）','FURUNO NMEA 时间与区块时间相差过大，已停止读取：{path}（第 {line} 行）'],
  ['furuno.radar','FURUNO 雷達畫面的格式和已觀察的不同，這張不顯示：{path}','A FURUNO radar image differs from the observed format and is not shown: {path}','FURUNO のレーダー画面が確認済みの形式と異なるため表示しません：{path}','FURUNO 雷达画面的格式和已观察的不同，这张不显示：{path}'],
- ['furuno.radarTime','FURUNO 雷達畫面時間與區塊時間相差過大，這張不顯示：{path}','A FURUNO radar image time is too far from the block time and is not shown: {path}','FURUNO のレーダー画面の時刻がブロック時刻から離れすぎているため表示しません：{path}','FURUNO 雷达画面时间与区块时间相差过大，这张不显示：{path}'],
+ ['furuno.radarTime','FURUNO 雷達畫面的接收時間與區塊時間相差過大，這張不顯示：{path}','The receive time of a FURUNO radar image is too far from the block time; it is not shown: {path}','FURUNO のレーダー画面の受信時刻がブロック時刻から離れすぎているため表示しません：{path}','FURUNO 雷达画面的接收时间与区块时间相差过大，这张不显示：{path}'],
  ['furuno.sporadic','FURUNO 輸入狀態資料（sporadic）的格式和已觀察的不同，這個區塊的數位與類比輸入不讀：{path}','FURUNO input-state data (sporadic) differs from the observed format; digital and analog inputs in this block are not read: {path}','FURUNO の入力状態データ（sporadic）が確認済みの形式と異なるため、このブロックのデジタル入力とアナログ入力は読み込みません：{path}','FURUNO 输入状态数据（sporadic）的格式和已观察的不同，这个区块的数字与模拟输入不读：{path}'],
  ['furuno.decode','瀏覽器無法解碼 FURUNO 錄音：{path}','The browser cannot decode FURUNO audio: {path}','ブラウザーで FURUNO 録音をデコードできません：{path}','浏览器无法解码 FURUNO 录音：{path}'],
  ['furuno.mixedLayout','同一資料夾同時有 FURUNO 區塊檔（block.*）與分檔版內容檔，請只選其中一份匯出','The folder has both FURUNO block files (block.*) and per-stream files; select only one export','同じフォルダーに FURUNO のブロックファイル（block.*）と分割形式のファイルが両方あります。どちらか一方のエクスポートだけを選んでください','同一文件夹同时有 FURUNO 区块文件（block.*）与分文件版内容文件，请只选其中一份导出'],
@@ -217,13 +217,16 @@ const rows=[
  ['gatehouse.column','找不到欄位：{field}（標題列：{headers}）','Column not found: {field} (header row: {headers})','列が見つかりません：{field}（ヘッダー行：{headers}）','找不到字段：{field}（标题行：{headers}）'],
  ['gatehouse.zip','不是有效的 ZIP 檔','Not a valid ZIP file','有効な ZIP ファイルではありません','不是有效的 ZIP 文件'],
  ['gatehouse.directory','ZIP 目錄損壞','ZIP directory is damaged','ZIP のディレクトリーが破損しています','ZIP 目录损坏'],
+ ['gatehouse.damaged','{name} 的內容損壞','{name} is damaged','{name} の内容が破損しています','{name} 的内容损坏'],
+ ['gatehouse.noCsv','ZIP 裡沒有 CSV 檔','The ZIP contains no CSV file','ZIP に CSV ファイルがありません','ZIP 里没有 CSV 文件'],
+ ['gatehouse.notRead','{name} 沒有讀取','{name} was not read','{name} は読み込んでいません','{name} 没有读取'],
  ['gatehouse.compression','不支援的壓縮方式：{method}','Unsupported compression method: {method}','未対応の圧縮方式：{method}','不支持的压缩方式：{method}'],
  ['charts.noShapefile','{name} 裡沒有 Shapefile（.shp）','{name} contains no shapefile (.shp)','{name} にシェープファイル（.shp）がありません','{name} 里没有 Shapefile（.shp）'],
  ['charts.useShp','{name} 是 KML 版本；請改選同一份圖資的 SHP 版本 ZIP','{name} is the KML version; choose the SHP version of the same data instead','{name} は KML 版です。同じ地図データの SHP 版 ZIP を選んでください','{name} 是 KML 版本；请改选同一份图资的 SHP 版本 ZIP'],
  ['charts.shp','{name} 的 .shp 檔損壞或不完整','{name}: the .shp file is damaged or incomplete','{name} の .shp ファイルが破損しているか不完全です','{name} 的 .shp 文件损坏或不完整'],
- ['charts.dbf','{name} 的 .dbf 屬性表損壞','{name}: the .dbf attribute table is damaged','{name} の .dbf 属性表が破損しています','{name} 的 .dbf 属性表损坏'],
+ ['charts.noNames','{name} 的屬性表（.dbf）不在或不完整，缺少名稱','{name}: the attribute table (.dbf) is missing or incomplete, so names are missing','{name} の属性表（.dbf）がないか不完全なため、名称が欠けています','{name} 的属性表（.dbf）不在或不完整，缺少名称'],
  ['charts.shapeType','{name} 的圖形類型 {type} 不支援','{name}: shape type {type} is not supported','{name} の図形タイプ {type} には対応していません','{name} 的图形类型 {type} 不支持'],
- ['charts.projection','{name} 不是經緯度座標（例如 TWD97 平面座標）；請選 WGS84 經緯度的圖資','{name} is not in longitude/latitude (for example TWD97 grid meters); choose WGS84 longitude/latitude data','{name} は経緯度座標ではありません（例：TWD97 平面座標）。WGS84 経緯度のデータを選んでください','{name} 不是经纬度坐标（例如 TWD97 平面坐标）；请选 WGS84 经纬度的图资'],
+ ['charts.projection','{name} 不是 WGS84 經緯度（例如 TWD97 平面座標或 TWD67）；請選 WGS84 經緯度的圖資','{name} is not in WGS84 longitude/latitude (for example TWD97 grid meters or TWD67); choose WGS84 longitude/latitude data','{name} は WGS84 経緯度ではありません（例：TWD97 平面座標、TWD67）。WGS84 経緯度のデータを選んでください','{name} 不是 WGS84 经纬度（例如 TWD97 平面坐标或 TWD67）；请选 WGS84 经纬度的图资'],
  ['charts.tooLarge','{name} 的點數太多，無法在瀏覽器中顯示','{name} has too many points to draw in the browser','{name} は点が多すぎてブラウザーで表示できません','{name} 的点数太多，无法在浏览器中显示']
 ];
 for(const [index,locale] of ['zh-TW','en','ja','zh-CN'].entries()){

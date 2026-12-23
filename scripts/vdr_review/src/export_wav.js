@@ -156,7 +156,7 @@ function create(deps) {
       ...(S.unread?.length ? { unreadable_files_not_used: S.unread.map((/** @type {any} */ f) => ({ file: f.path, reason: f.error.message })) } : {}),
       sources: c.sources, navigation_sources: S.logSources, external_ais_sources: S.csvSources,
       ais_source: { mode: $('aisSource').value, other_mmsi: osel.value || null, used: usedSource(), note: 'VDR-received AIS and GateHouse tracks are kept separate and never merged; vdr-first uses GateHouse only for vessels the VDR did not receive' },
-      ais_filter: 'invalid/unavailable values removed; GateHouse obvious outliers filtered; model distances are estimates, not survey measurements' };
+      ais_filter: 'invalid/unavailable values removed; every position of the external files is kept, positions that cannot be one ship\'s way are left out of distances; model distances are estimates, not survey measurements' };
   }
   let exportBusy = false;
   /** The name of a sound file or of a ZIP of them: channels, start and end in the displayed time, with milliseconds where they are no whole second. A subtitle file is matched to its sound by this name. */
