@@ -556,10 +556,6 @@ def check_second_window(page, t0: int) -> dict:
     page.wait_for_function("() => document.getElementById('clock').textContent.startsWith('16:00:57')")
     second.wait_for_function("() => document.querySelector('.second-clock .clock').textContent.startsWith('16:00:57')")
     assert second.evaluate(told) == page.evaluate(shown) and all(page.evaluate(shown)), (second.evaluate(told), page.evaluate(shown))
-    heard = page.locator("#ch").input_value()
-    page.locator("#ch").select_option("V1" if heard != "V1" else "M1")
-    second.wait_for_function("name => document.querySelector('.second-clock').lastElementChild.textContent === name", arg=page.evaluate(shown)[3])
-    page.locator("#ch").select_option(heard)
     # The map follows the mouse.
     second.locator("#follow").uncheck()
     spot, here = second.locator("#map").bounding_box(), "() => { const p = __vdrReview.map.latLngToContainerPoint(window.dragFrom); return [p.x, p.y]; }"
@@ -622,6 +618,11 @@ def check_second_window(page, t0: int) -> dict:
         press()
     again = opened.value
     again.wait_for_function("document.querySelectorAll('.second > :not(.splitter)').length === 2")
+    # The channel on top follows the main window. Not while a line is being typed: another channel writes it down.
+    heard = page.locator("#ch").input_value()
+    for channel in ("V1" if heard != "V1" else "M1", heard):
+        page.locator("#ch").select_option(channel)
+        again.wait_for_function("name => document.querySelector('.second-clock').lastElementChild.textContent === name", arg=page.evaluate(shown)[3])
     with again.expect_event("close"):
         press()
     assert back_in_place(page.evaluate(AREAS_JS))
