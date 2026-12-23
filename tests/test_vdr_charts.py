@@ -100,5 +100,7 @@ def test_chart_layers_are_built_in_and_offered_before_and_after_loading():
     assert '"gatehouse.js", "charts.js"' in build
     loadpane = html[html.index('<section id="loadpane"'):html.index("</section>")]
     assert 'id="fchart"' in loadpane and 'id="fchartAdd"' in html and 'id="fchartAdd"' not in loadpane
+    # After loading, both the button above the map and the one in the layer list open the file dialog.
+    assert 'id="fchartAddBtn"' in html and 'id="layerChartsBtn"' in html
     # Charts sit under the tracks on the shared canvas and are listed in the layer control.
-    assert "S.addCharts(S.charts);" in view and "l.bringToBack()" in view and "layerControl.addOverlay(g, entry.text())" in view
+    assert "S.addCharts(S.charts);" in view and "l.bringToBack()" in view and "layerControl.addOverlay(entry.layer, entry.text())" in view

@@ -153,7 +153,7 @@ const confText = (c) => [[c.name, c.off ? tr('channel.off') : ''].filter(Boolean
 $('fdirBtn').onclick = () => { if (VDRLocal.canRemember()) pickFolder(); else $('fdir').click(); };
 $('fcsvBtn').onclick = () => $('fcsv').click();
 $('fchartBtn').onclick = () => $('fchart').click();
-$('fchartAddBtn').onclick = () => $('fchartAdd').click();
+$('fchartAddBtn').onclick = $('layerChartsBtn').onclick = () => $('fchartAdd').click();
 $('fdir').onchange = (e) => selectEntries(e.target.files, { fromInput: true });
 // Inputs of step 2, kept with a remembered folder so continuing restores the same window.
 const WINDOW_INPUTS = ['tz', 'evtdate', 'evt', 'span', 'wstart', 'wend', 'cname'];
@@ -557,8 +557,10 @@ renderRecent();
 
 // 海圖圖層：使用者自選的 SHP 版 ZIP，只在本機解析；僅供參考，不是航行用海圖。
 const CHART_KINDS = ['lights', 'wrecks', 'depth', 'channels', 'other'];
+// The areas in the package of aids to navigation have no names and many follow the frames of the charts, so they are listed apart, last, and start switched off.
+const chartFrames = (layer) => layer.kind === 'lights' && layer.geometry === 'polygon';
 function chartName(layer) {
-  return tr('chart.layer', { kind: layer.kind === 'other' ? layer.name : tr('chart.' + layer.kind), geometry: tr('chart.' + layer.geometry) });
+  return layer.kind === 'other' ? layer.name : tr(chartFrames(layer) ? 'chart.frames' : 'chart.' + layer.kind);
 }
 async function readCharts(files) {
   const layers = [], failed = [];
@@ -566,11 +568,13 @@ async function readCharts(files) {
     try { for (const layer of await VDRCharts.parseChartZip(new Uint8Array(await f.arrayBuffer()), f.name)) layers.push(layer); }
     catch (err) { failed.push({ name: f.name, err }); }
   }
-  return { layers, failed };
+  return { layers: layers.sort((a, b) => Number(chartFrames(a)) - Number(chartFrames(b))), failed };
 }
 function chartSummary(layers, failed) {
   const dates = [...new Set(layers.map((l) => l.date).filter(Boolean))].sort();
-  return layers.map((l) => '<span class="ok">' + esc(tr('chart.loaded', { layer: chartName(l), count: l.features.length.toLocaleString() })) + '</span>').join('<br>')
+  const counts = new Map();
+  for (const l of layers) counts.set(chartName(l), (counts.get(chartName(l)) || 0) + l.features.length);
+  return [...counts].map(([layer, count]) => '<span class="ok">' + esc(tr('chart.loaded', { layer, count: count.toLocaleString() })) + '</span>').join('<br>')
     + (dates.length ? '<br>' + esc(tr('chart.dates', { dates: dates.join(tr('sep.list')) })) : '')
     + failed.map((x) => { const m = errorText(x.err); return '<br>' + errHTML(m.includes(x.name) ? m : x.name + tr('sep.colon') + m); }).join('');
 }
@@ -588,7 +592,8 @@ $('fchartAdd').onchange = async (e) => {
   clearTimeout(chartNoteTimer);
   text('chartaddsum', 'chart.reading');
   const { layers, failed } = await readCharts(files);
-  S.charts.push(...layers); S.addCharts?.(layers);
+  const added = layers.filter((l) => !S.charts.some((c) => c.id === l.id)); // the same file chosen again is drawn once
+  S.charts.push(...added); S.addCharts?.(added);
   html('chartaddsum', () => chartSummary(layers, failed));
   if (!failed?.length) chartNoteTimer = setTimeout(() => { htmlBindings.delete('chartaddsum'); $('chartaddsum').textContent = ''; }, 10000);
 };
@@ -1255,7 +1260,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   const chooseOther = (m) => { if (osel.value !== m && vessels.choose(m)) osel.dispatchEvent(new Event('change')); };
 
   // ---- 地圖（view_map.js）----
-  const mapView = VDRMapView.create({ ...view, ownM, own, ownMid, MLAT, MLON, ownHdgAt, ownMotion, BASEMAPS, rememberBasemap, chartName,
+  const mapView = VDRMapView.create({ ...view, ownM, own, ownMid, MLAT, MLON, ownHdgAt, ownMotion, BASEMAPS, rememberBasemap, chartName, chartFrames,
     osel, names, aisSources, stations: ais.stations, otherTrack: vessels.otherTrack, dims, samples: vessels.samples, hAt, chooseOther });
   const { map, ownMarker, drawMap, drawOtherStatic, refreshOwnLine, mapLabels, tileSt, resetGhosts } = mapView;
 

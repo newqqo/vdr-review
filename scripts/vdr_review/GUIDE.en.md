@@ -64,7 +64,7 @@ After reading, the start screen lists the number of channels, the recording time
 "Add other data (optional)" takes:
 
 - **AIS tracks**: GateHouse CSV or ZIP files. The time column should carry a time zone; times without one are read in the "Display time zone".
-- **Chart layers**: SHP ZIP files of fairways, depth contours, aids to navigation, wrecks and so on, in WGS84 latitude/longitude. After loading, "+ Charts" above the map adds them too. The layers are for reference only, not navigational charts, and their data date may differ from the accident date.
+- **Chart layers**: SHP ZIP files of fairways, depth contours, aids to navigation, wrecks and so on, in WGS84 latitude/longitude. After loading, "+ Charts" above the map adds them too, and so does "Add chart layers (SHP ZIP)" in "Layers". The same file chosen again is not drawn twice. Files for Taiwan can be applied for at the Ministry of the Interior's marine information platform (ocean.moi.gov.tw). The layers are for reference only, not navigational charts, and their data date may differ from the accident date.
 
 Most VDRs record the AIS of other ships, so nothing needs to be added. Some models or exports do not have it; the bottom left of the map then says that the loaded period has no AIS from other ships, and "Add AIS files" adds it on the spot, without loading again.
 
@@ -207,7 +207,7 @@ Lines you type yourself need no confirming. Lines imported from subtitles are ma
 
 ## Map and AIS
 
-- Above the map are "Follow" and "+ Charts"; the scale bar is at the bottom left. "Layers" turns AIS targets, aids and base stations, the latitude/longitude lines, charts and the basemap on and off, and sets the vectors and the trail.
+- Above the map are "Follow" and "+ Charts"; the scale bar is at the bottom left. "Layers" turns AIS targets, aids and base stations, the latitude/longitude lines, charts and the basemap on and off, and sets the vectors and the trail. "Aids to navigation (areas)" have no names, some follow the frames of the charts, and they are off by default.
 - A vector is a line from the ship to where it will be in so many minutes at its present speed and course over ground. Choose 1, 3, 6 or 12 minutes, or hide them; the default is 3 minutes and the browser remembers the choice. There is no vector without a speed or course, below 0.2 kn, or for an AIS target with no report for over 3 minutes.
 - The trail shows own ship's outline over the last 10 minutes, every 10, 20 or 30 seconds. It needs own ship's dimensions.
 - Dragging the map or pressing the arrow keys turns "Follow" off. "Back to own ship" turns it on again.
