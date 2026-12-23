@@ -245,6 +245,10 @@ Sound activity on each channel. Click a channel to switch to it; click the wavef
 - The search looks at the item, content and change in the table and ignores case and character width. Words separated by spaces must all be present. The numbers beside the types count the matching rows, and the exported CSV holds only what is listed.
 - Telegraph and steering mode rows are changes of state. Alerts (ALR, ALF, ALA, FIR, WAT) and doors (DOR) are listed when their state changes, and when first seen if already active. Alert lists (ALC) are listed when their contents change. General events (EVE) and text messages (TXT) are listed as sent, and repeats within 60 seconds are merged into one row. AIS safety messages (types 12 and 14) are listed with the sender's MMSI and the text, and with the addressee when there is one. If an event sentence carries an item number and name (such as `001_…`), they are listed too.
 - Times are when the VDR received them. The JCY-1900 event log also gives the original code.
+- "By alarm" gives each ALR, ALF, ALA, FIR and steering gear pump alarm one row: how often it came up, how often it was acknowledged ("Ack."), the first and last time, the total time and the longest time unacknowledged ("Longest unack."). Click a column name to sort, a time to go there, or the count to go back to "By time" with only that alarm listed. The CSV holds the table as listed.
+- Alarms with a red line on the left are active at the playback position; tick "Active now" to list only those. Gray ones have not been received for over 10 minutes, so they are perhaps no longer active. Clicking "Active alerts" under the player opens this list.
+- "≤" means that the alarm was already active when first received: it really began earlier, and its time counts from then on. One that had not cleared by the end counts until the end of the loaded period; if it was not received for the last 10 minutes or more, it counts until it was last received.
+- "Longest unack." is the longest wait from the alarm to its acknowledgment; one that cleared without being acknowledged counts until it cleared. For an alarm already acknowledged when first received the wait is not known, shown as "—".
 
 ### Conning
 
@@ -352,7 +356,7 @@ VDR time has not been checked independently. Press "Not corrected" in the playba
 
 | Output | What it covers |
 | --- | --- |
-| Event CSV from the screen | All events that match the current type filter and search, including those on other pages |
+| Event CSV from the screen | All events that match the current type filter and search, including those on other pages; under "By alarm", the alarm table as listed |
 | Values CSV | Position, speed, course, rudder, telegraph, revolutions and more over the loaded range, one row every 1–60 seconds |
 | Raw sentences CSV | Every sentence in the loaded range that passes the filter of "Raw sentences" |
 | Saved radar / ECDIS picture | The image shown now, as PNG |

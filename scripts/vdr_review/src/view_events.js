@@ -150,6 +150,12 @@ function create(deps) {
     const to = STATE[e.kind] ? STATE[e.kind](e) : '—';
     return [item, content || '—', (e.prev ? STATE[e.kind](e.prev) : '—') + ' → ', to];
   }
+  // ---- 依警報：每種警報一列（view_alarms.js）----
+  const alarms = VDRAlarmsView.create({ ...deps, events: rawEvents, eventCells, timeLink, clockMs, matches: text => matches(text), marked: text => marked(text),
+    showEvents: words => { search.value = alarmWords = words; searchSeq(words); seqOff.delete('alert'); showBy(false); } });
+  alarms.refreshWindow();
+  // The words that a count in the table by alarm put into the search box: back at the table, all alarms are listed again.
+  let byAlarm = false, alarmWords = '';
   /** One line for a mark on the overview bar, in the words of the Events tab: item, content and change. */
   function markText(e) {
     if (!e) return '';
@@ -211,6 +217,7 @@ function create(deps) {
   // The type is left to the boxes: a search for the telegraph should not list every row of "Telegraph / steering".
   let seqWords = [], found = counts;
   const plain = text => text.normalize('NFKC').toLowerCase();
+  function matches(text) { const found = plain(text); return seqWords.every(word => found.includes(word)); }
   function searchSeq(query) { seqWords = plain(query).split(/\s+/).filter(Boolean); }
   function filterSeq() {
     let rows = seqRows;
@@ -218,8 +225,7 @@ function create(deps) {
     if (seqWords.length) {
       found = new Map();
       rows = rows.filter(r => {
-        const text = plain(seqCells(r).join(' '));
-        if (!seqWords.every(word => text.includes(word))) return false;
+        if (!matches(seqCells(r).join(' '))) return false;
         found.set(r.group, (found.get(r.group) || 0) + 1);
         return true;
       });
@@ -249,7 +255,7 @@ function create(deps) {
       + '<details class="info"><summary>' + esc(VDRI18n.t('ui.noteToggle')) + '</summary><p class="note">'
       + esc(tr('seq.note')) + ' ' + esc(tr('event.note')) + (jrcRows.length ? ' ' + esc(tr('event.noteJrcLog')) : '') + '</p></details>';
   }
-  function drawSeq() { $('seqCsv').disabled = !seqShown.length; html('eventList', seqHTML); }
+  function drawSeq() { $('seqCsv').disabled = !byAlarm && !seqShown.length; html('eventList', seqHTML); if (byAlarm) alarms.render(); }
   function renderSeq() {
     clearTimeout(seqTimer);
     seqRows = buildSeq();
@@ -257,12 +263,26 @@ function create(deps) {
     for (const r of seqRows) counts.set(r.group, (counts.get(r.group) || 0) + 1);
     filterSeq();
     html('eventCount', () => { $('eventCount').title = tr('event.count', { count: seqRows.length }); return esc(String(seqRows.length)); });
-    drawSeq(); eventTick(tNow());
+    alarms.refreshWindow();
+    $('eventBy').hidden = !alarms.any();
+    if (byAlarm && !alarms.any()) showBy(false); else drawSeq();
+    eventTick(tNow());
+  }
+  /** The list by time, or one row for each alarm. */
+  function showBy(alarm) {
+    byAlarm = alarm;
+    if (alarm && alarmWords && search.value === alarmWords) { search.value = ''; searchSeq(''); }
+    for (const b of $('eventBy').querySelectorAll('button')) b.setAttribute('aria-pressed', String((b.dataset.by === 'alarm') === alarm));
+    $('eventList').hidden = alarm; $('alarmList').hidden = $('alarmNowChip').hidden = !alarm;
+    seqCur = -2;
+    filterSeq(); drawSeq(); eventTick(tNow());
   }
   function queueSeq() { clearTimeout(seqTimer); seqTimer = setTimeout(renderSeq, 300); }
   // 目前那一列標色，並在表內捲到看得到的位置；使用者剛自己捲過表或換了頁就先不動，除非是暫停中跳到別的時間。
   function eventTick(t) {
-    if (!seqShown.length || !$('eventDetails').open) return;
+    if (!$('eventDetails').open) return;
+    if (byAlarm) { alarms.tick(t); return; }
+    if (!seqShown.length) return;
     const i = lastT(seqShown, queryMs(t)), jumped = au.paused && t !== seqAt, follow = jumped || Date.now() - seqUser > 4000;
     seqAt = t;
     if (i === seqCur && (i < 0 || (i >= seqOffset && i < seqOffset + PAGE_ROWS))) return;
@@ -362,7 +382,11 @@ function create(deps) {
     }
     const b = e.target.closest('[data-t]'); if (b) seekReport(+b.dataset.t);
   };
-  $('seqCsv').onclick = () => { clearTimeout(seqTimer); renderSeq(); exportSeq(); };
+  $('seqCsv').onclick = () => {
+    clearTimeout(seqTimer); renderSeq();
+    if (byAlarm) download(alarms.name(), new Blob(['\uFEFF' + alarms.csv()], { type: 'text/csv' })); else exportSeq();
+  };
+  $('eventBy').onclick = (e) => { const b = e.target.closest('[data-by]'); if (b) showBy(b.dataset.by === 'alarm'); };
   $('eventList').onchange = (e) => {
     const g = e.target.dataset?.g; if (!g) return;
     seqOffset = 0; seqUser = Date.now();
@@ -384,8 +408,8 @@ function create(deps) {
   $('eventDetails').ontoggle = () => { seqCur = -2; eventTick(tNow()); };
   $('eventDetails').hidden = false;
   renderSeq();
-  // The ship-state strip's alert count opens the sequence with alerts shown.
-  const showAlerts = () => { seqOff.delete('alert'); search.value = ''; searchSeq(''); renderSeq(); };
+  // The ship-state strip's alert count opens the alarms that are active now.
+  const showAlerts = () => { seqOff.delete('alert'); search.value = ''; searchSeq(''); alarms.showActive(); renderSeq(); if (alarms.any()) showBy(true); };
   // After a language change: search the new wording, then mark the current row again.
   const refreshLanguage = (t) => { if (seqWords.length) { filterSeq(); drawSeq(); } seqCur = -2; eventTick(t); };
   return { refreshWindow: refreshEventWindow, renderSeq, queueSeq, tick: eventTick, refreshLanguage, showAlerts, investigationEventsCsv,

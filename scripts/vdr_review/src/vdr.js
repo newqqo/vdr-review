@@ -1287,9 +1287,11 @@ function coreError(key, params = {}) {
     const signed = (v, side) => { const n = num(v, 0, 180); return n == null ? null : side === 'L' ? -n : side === 'R' ? n : null; };
     // 同一個 key 的狀態變了才記；state 相同（含只是重送）不記。第一次出現：first(state) 為真才記，沒有前一個狀態。
     const alertSeen = new Map(), alertDelta = [];
+    // Per alarm: the stretches over ALERT_STALE_MS in which it was active but not received; until Infinity when nothing came after.
+    const alertQuiet = new Map(), quiet = (key, from, to) => { if (!alertQuiet.has(key)) alertQuiet.set(key, []); alertQuiet.get(key).push([from, to]); };
     const report = (key, kind, state, t) => {
       const seen = alertSeen.get(key), on = ALERT_ON[kind](state);
-      if (seen != null && t - seen > ALERT_STALE_MS) alertDelta.push([seen + ALERT_STALE_MS, 0, 1], [t, 0, -1]);
+      if (seen != null && t - seen > ALERT_STALE_MS) { alertDelta.push([seen + ALERT_STALE_MS, 0, 1], [t, 0, -1]); quiet(key, seen, t); }
       if (on) { if (seen == null) alertDelta.push([t, 1, 0]); alertSeen.set(key, t); }
       else if (seen != null) { alertDelta.push([t, -1, 0]); alertSeen.delete(key); }
     };
@@ -1298,7 +1300,7 @@ function coreError(key, params = {}) {
       const sig = JSON.stringify(state), prev = last.get(key);
       last.set(key, { sig, state });
       if (prev ? prev.sig === sig : !(first && first(state))) return null;
-      const e = { ...ev, ...state, prev: prev ? prev.state : null };
+      const e = { ...ev, ...state, key, prev: prev ? prev.state : null };
       events.push(e); return e;
     };
     const sorted = [];
@@ -1486,7 +1488,7 @@ function coreError(key, params = {}) {
     speedRoles([...speedPairs.values()]);
     // Every value and event carries its current (already sorted) report time.
     yield;
-    for (const seen of alertSeen.values()) alertDelta.push([seen + ALERT_STALE_MS, 0, 1]);
+    for (const [key, seen] of alertSeen) { alertDelta.push([seen + ALERT_STALE_MS, 0, 1]); quiet(key, seen, Infinity); }
     alertDelta.sort((a, b) => a[0] - b[0]);
     const alerts = [];
     let n = 0, stale = 0;
@@ -1495,7 +1497,46 @@ function coreError(key, params = {}) {
       if (alerts.length && alerts[alerts.length - 1].t === t) Object.assign(alerts[alerts.length - 1], { n, stale });
       else alerts.push({ t, n, stale });
     }
-    return { values, events: eventsInWindow(events, -Infinity, Infinity), rawEvents: events, alerts };
+    return { values, events: eventsInWindow(events, -Infinity, Infinity), rawEvents: events, alerts, alertQuiet };
+  }
+  // 每種警報一筆：從發生到解除算一次。視窗前就在發生的從視窗開始算，解除前錄音就結束的算到視窗結束；
+  // 結束前已超過 ALERT_STALE_MS 沒再收到的，只算到最後一次收到為止（設備可能已不再送出）。
+  // waited：最久多久沒有確認，沒確認就解除的算到解除；第一次收到時就已確認的不知道等了多久，不算；沒有確認欄位的警報（舵機泵）為 null。
+  function alarmTable(events, quiet, startMs, endMs) {
+    const alarms = new Map();
+    for (const e of events) {
+      if (!ALERT_ON[e.kind] || e.t > endMs) continue;
+      let alarm = alarms.get(e.key);
+      if (!alarm) alarms.set(e.key, alarm = { key: e.key, spans: [], seen: [] });
+      alarm.seen.push(e);
+      const on = ALERT_ON[e.kind](e), acknowledged = e.kind === 'alf' ? /^[AO]$/.test(e.state) : e.ack === 'A';
+      let span = alarm.spans[alarm.spans.length - 1];
+      if (on && !span?.open) alarm.spans.push(span = { from: e.t, to: endMs, open: true, before: !e.prev, ack: null, event: e });
+      if (span && acknowledged && span.ack == null) span.ack = e.t;
+      if (span?.open && !on) { span.open = false; span.to = e.t; }
+    }
+    const rows = [];
+    for (const alarm of alarms.values()) {
+      const silent = (quiet?.get(alarm.key) || []).find(x => x[1] === Infinity);
+      const spans = alarm.spans.filter(x => x.open || x.to >= startMs).map(x => {
+        const from = Math.max(x.from, startMs), to = x.open && silent && endMs - silent[0] > ALERT_STALE_MS ? Math.max(from, silent[0]) : x.to;
+        return { ...x, from, to, before: x.before || x.from < startMs };
+      });
+      if (!spans.length) continue;
+      const last = spans[spans.length - 1], none = last.event.kind === 'pump';
+      const waits = none ? [] : spans.filter(x => !(x.before && x.ack != null && x.ack <= x.from)).map(x => (x.ack == null ? x.to : x.ack) - x.from);
+      rows.push({ ...alarm, spans, event: last.event, count: spans.length, first: spans[0].from, last: last.from, total: spans.reduce((sum, x) => sum + x.to - x.from, 0),
+        acks: none ? null : spans.filter(x => x.ack != null).length,
+        waited: waits.length ? Math.max(...waits) : null });
+    }
+    return rows;
+  }
+  /** Is the alarm active at ms? One that never cleared stays so. */
+  function alarmSpanAt(spans, ms) {
+    let lo = 0, hi = spans.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (spans[mid].from <= ms) lo = mid + 1; else hi = mid; }
+    const span = spans[lo - 1];
+    return !!span && (span.open || ms < span.to);
   }
 
   function stats(arr) {
@@ -1814,7 +1855,7 @@ function coreError(key, params = {}) {
       ...(coverage ? { coverage } : {}) };
   }
 
-  const api = { READ_CONCURRENCY, mapLimit, orderedReads, classify, findSources, sourceEntries, explainNoAudio, indexEntries, recognizedPath, screenPath, configPath, listedPath, parseScreen, parseOldScreen, screenImage, parseJrcConfig, eventPath, parseJrcEvents, jrcEventMeaning, jrcEventLog, checkPath, parseJrcCheck, jrcVersionSentences, vrPort, readAudioRecord, parseAudioRecord, inferRate, parseLog, navSeries, navAt, navSampleAt, navNearestAt, ALERT_STALE_MS, bellPorts, conningSeries, eventsInWindow, decodeAis, stats, checksumOk, streamSummary, sourceIndex, sentenceUses, isBellStep };
+  const api = { READ_CONCURRENCY, mapLimit, orderedReads, classify, findSources, sourceEntries, explainNoAudio, indexEntries, recognizedPath, screenPath, configPath, listedPath, parseScreen, parseOldScreen, screenImage, parseJrcConfig, eventPath, parseJrcEvents, jrcEventMeaning, jrcEventLog, checkPath, parseJrcCheck, jrcVersionSentences, vrPort, readAudioRecord, parseAudioRecord, inferRate, parseLog, navSeries, navAt, navSampleAt, navNearestAt, ALERT_STALE_MS, bellPorts, conningSeries, eventsInWindow, alarmTable, alarmSpanAt, decodeAis, stats, checksumOk, streamSummary, sourceIndex, sentenceUses, isBellStep };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.VDR = api;
 })(typeof self !== 'undefined' ? self : this);
