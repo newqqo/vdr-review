@@ -1913,7 +1913,7 @@ async function takenUp({raw,data,handle,mark,saving},current){
  if(!current())return false;
  finishCompose();let merged;try{merged=mergeWith(data);}catch(_){return false;}
  const news=anyNews(merged.stats);
- if(news&&!merged.ahead&&!(saving&&files.dirty())){
+ if(news&&!merged.ahead&&!(saving&&files.dirty()&&!files.earlier())){
   VDRProject.serializeProject(merged.project);
   replaceProject(merged.project,handle,true,merged.project,{mark,adding:true,whole:true});
   closeProjectImport();status();flash(()=>tr(saving?'fileReloaded':'progressLoaded'));return true;
@@ -2191,7 +2191,8 @@ $('edreset').onclick=()=>{
 };
 renderSpk();render();lastState=reviewSnapshot();lastContent=content();status();if(resumed)flash(resumed);
 // The case file of the last visit is the one to save into, as long as it is known which contents of it are on screen.
-if(opened)ctx.caseFile?.get().then(last=>{if(last?.mark===opened&&!files.handle())files.recall(last.handle,opened);}).catch(()=>{});
+if(opened)ctx.caseFile?.get().then(last=>{if(last?.mark!==opened||files.handle())return;files.recall(last.handle,opened);
+ if(resumed&&flashContent===resumed)flash(()=>resumed()+tr('savesTo',{name:last.handle.name}));}).catch(()=>{});
 window.addEventListener('beforeunload',e=>{finishCompose();flushTyping();if(!leaving&&files.dirty()){e.preventDefault();e.returnValue=tr('unloadUnsaved');}});
 window.addEventListener('pagehide',flushTyping);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)flushTyping();});

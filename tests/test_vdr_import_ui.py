@@ -437,7 +437,7 @@ def test_blank_session_opens_the_whole_case_and_merge_says_what_it_keeps():
 """)
     assert result["blank"] == {
         "first": True, "primary": "pbtn", "label": "開啟案件（含事件筆記與校時）", "mergeIn": "DETAILS",
-        "scope": "「合併」加入檔案裡多出來的句子與事件筆記；那邊改過或刪掉、這裡沒有動過的，跟著更新。兩邊都改過的，兩份都保留。",
+        "scope": "「合併」加入檔案多出來的，更新那邊改過的；兩邊都改過的，兩份都保留。",
     }
     # Nothing to protect in a blank session, so no confirmation; notes and the time offset come back.
     assert result["opened"] == {"prompts": 0, "events": "SYNTHETIC saved event", "offset": 30,
@@ -863,16 +863,21 @@ def test_the_day_after_saving_goes_to_the_same_file_and_looks_at_it_first():
     code = OTHERS + "const FILE=" + json.dumps(first["file"]) + r""";
 (async()=>{
  let picks=0;global.showSaveFilePicker=async()=>{picks++;return null;};const d=onDisk(FILE);last=d.handle;await settled();
+ const told=said();if(MORE)typed('今天的一句');
  await $('saveP').onclick();const found={asked:asked(),picks,writes:d.writes};if(found.asked){$('projectImportMerge').onclick();await settled();}
- console.log(JSON.stringify({found,lines:d.lines(),picks}));
+ console.log(JSON.stringify({told,found,screen:texts(),lines:d.lines(),picks}));
 })();
 """
-    result = on_disk(code, setup.replace("MARK", json.dumps(first["mark"][1])))
+    lines = ["左舵十", "右滿舵", "雜音", "我的一句", "同事的一句"]
+    result = on_disk("const MORE=true;" + code, setup.replace("MARK", json.dumps(first["mark"][1])))
     assert result["found"] == {"asked": True, "picks": 0, "writes": 0} and result["picks"] == 0
-    assert sorted(result["lines"]) == sorted(["左舵十", "右滿舵", "雜音", "我的一句", "同事的一句"])
+    assert sorted(result["lines"]) == sorted(lines + ["今天的一句"]) and "還沒存檔；「儲存案件」會存回 case.json" in result["told"]
+    # Nothing typed since: what is in the file is taken up without a question.
+    plain = on_disk("const MORE=false;" + code, setup.replace("MARK", json.dumps(first["mark"][1])))
+    assert plain["found"] == {"asked": False, "picks": 0, "writes": 0} and sorted(plain["screen"]) == sorted(lines)
     # Not known what of it was on screen: then a file is asked for, as ever.
-    other = on_disk(code, setup.replace("MARK", json.dumps("0" * 64)))
-    assert other["found"] == {"asked": False, "picks": 1, "writes": 0}
+    other = on_disk("const MORE=false;" + code, setup.replace("MARK", json.dumps("0" * 64)))
+    assert other["found"] == {"asked": False, "picks": 1, "writes": 0} and "存回" not in other["told"]
 
 
 def test_back_to_before_loading_has_its_file_and_suggestions_and_saves_over_nothing_unseen():
