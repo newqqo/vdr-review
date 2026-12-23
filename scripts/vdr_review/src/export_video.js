@@ -53,9 +53,12 @@ function create(deps) {
   async function sound(names, from, to, check) {
     const { sides } = au.mix, pieces = /** @type {Int16Array[]} */ ([]);
     let rate = 0, channels = 1;
-    for (let a = from; a < to; a += PIECE) {
-      const b = Math.min(to, a + PIECE), read = await Promise.all(names.map(name => store.readRange(name, a, b)));
+    // Seconds are fractions: a last piece of less than a sample is none.
+    for (let i = 0, count = Math.max(1, Math.ceil((to - from) / PIECE - 1e-6)); i < count; i++) {
+      const a = from + i * PIECE, b = i < count - 1 ? a + PIECE : to, read = await Promise.all(names.map(name => store.readRange(name, a, b)));
       check();
+      // As the sound files do: a file that cannot be decoded is not passed off as silence.
+      for (const r of read) if (r.unread.length) throw uiError('exportReadError', { file: r.unread[0], reason: r.qa.bad.find((/** @type {any} */ x) => x.file === r.unread[0])?.reason || '' });
       const alone = names.length === 1 && (sides[names[0]] || 'both') === 'both';
       const piece = alone ? { pcm: read[0].pcm, rate: read[0].rate, channels: 1 } : VDRListen.mix(read.map((r, i) => ({ pcm: r.pcm, rate: r.rate, side: sides[names[i]] || 'both' })), { seconds: b - a });
       pieces.push(piece.pcm); rate = piece.rate; channels = piece.channels;
@@ -260,7 +263,7 @@ function create(deps) {
       if (!cancel.hidden) throw uiError('exportBusy');
       const [from, to] = range.seconds();
       if (!(from >= -1 && to <= DUR + 1 && to > from)) throw uiError('videoRange');
-      if (to - from > LONGEST) throw uiError('videoLimit', { minutes: LONGEST / 60 });
+      if (to - from > LONGEST + 1e-3) throw uiError('videoLimit', { minutes: LONGEST / 60 });
       const start = Math.max(0, from), end = Math.min(DUR, to), names = [...range.channels()];
       au.pause(); started = true; cancel.hidden = false; buttons.forEach(b => { b.disabled = true; });
       cancel.onclick = () => { stopped = true; cancel.disabled = true; text('exportstatus', 'exportCancelling'); };

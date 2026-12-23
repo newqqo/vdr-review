@@ -89,7 +89,7 @@ function create({ au, rate, end, tracks, analyse, jump, busy, typing, over, chan
   async function arrange(t = now()) {
     halt(); plan = null;
     const mine = search = new AbortController(), { signal } = mine;
-    let until = known(t), step = 30;
+    let until = known(t), step = 30, failed = false;
     for (;;) {
       const got = next({ tracks: tracks(), rate, t, until, end, parts: mode === 'parts' });
       if (got) {
@@ -103,8 +103,10 @@ function create({ au, rate, end, tracks, analyse, jump, busy, typing, over, chan
         if (known(got.to) < Math.min(end, got.to + 30)) analyse(got.to, Math.min(end, got.to + 60), signal).catch(() => {});
         return;
       }
+      // A file that cannot be read says nothing about the sound in it or after it: playback goes on and reports the file.
+      if (failed) { search = null; return; }
       const to = Math.min(end, Math.max(until, t) + step);
-      try { await analyse(t, to, signal); } catch (e) { if (signal.aborted) return; }
+      try { await analyse(t, to, signal); } catch (e) { if (signal.aborted) return; failed = true; until = Math.max(until, known(t)); continue; }
       if (signal.aborted) return;
       until = Math.max(to, known(to)); step = Math.min(240, step * 2);
     }

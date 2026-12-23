@@ -298,19 +298,21 @@ function* buildStore({ audio, W0, W1, decodeAudio, decodeG726 = decodeAudio, onU
     r.envLead = lead; r.envSamples = decoded.length;
     // Seeks can decode records out of order. Index rank preserves the same
     // last-record-wins overlap rule even after an earlier record is re-decoded.
-    const start = Math.round((r.offset + lead) / c.rate * envRate);
-    const lo = Math.max(0, start), hi = Math.min(c.env.length, start + env.length);
+    // A bin of the page is a twentieth of a second of the recording; a level covers a whole number of samples (1103 at
+    // 22.05 kHz) counted from the start of its file. Each bin takes the level at its place, so that the picture keeps
+    // to the sound over a long file and a file whose length is no multiple of a bin leaves no unread bin at its end.
+    const step = c.rate / envRate, hop = Math.round(step), from = r.offset + lead;
+    const lo = Math.max(0, Math.round(from / step));
+    const hi = env.length ? Math.min(c.env.length, Math.round((r.offset + decoded.length) / step)) : lo;
     if (hi > lo) {
       // A lead can change during a re-decode that has no notification of
       // its own. Accumulate until the same update as the original full scan.
       const prior = changedBins[ch];
       changedBins[ch] = prior ? [Math.min(prior[0], lo), Math.max(prior[1], hi)] : [lo, hi];
     }
-    for (let k = 0; k < env.length; k++) {
-      const p = start + k;
-      if (p >= 0 && p < c.env.length && r.rank >= envOwners[ch][p]) {
-        c.env[p] = env[k]; c.envKnown[p] = 1; envOwners[ch][p] = r.rank;
-      }
+    for (let p = lo; p < hi; p++) if (r.rank >= envOwners[ch][p]) {
+      const k = Math.ceil((p * step - from) / hop - 0.5);
+      c.env[p] = env[Math.max(0, Math.min(env.length - 1, k))]; c.envKnown[p] = 1; envOwners[ch][p] = r.rank;
     }
   }
   function keep(key, pcm) {
@@ -618,7 +620,7 @@ function* buildStore({ audio, W0, W1, decodeAudio, decodeG726 = decodeAudio, onU
     const a = Math.round(start * c.rate), b = Math.round(end * c.rate);
     if (b <= a) throw coreError('media.emptyClip');
     maxReadSeconds = Math.max(maxReadSeconds, (b - a) / c.rate);
-    const pcm = new Int16Array(b - a), intervals = [], receipts = [], sources = [], copies = [];
+    const pcm = new Int16Array(b - a), intervals = [], receipts = [], sources = [], copies = [], unread = [];
     const [first, limit] = bounds[ch](a, b);
     for (let i = first; i < limit; i++) {
       const r = records[ch][i];
@@ -632,7 +634,7 @@ function* buildStore({ audio, W0, W1, decodeAudio, decodeG726 = decodeAudio, onU
         head.touched.delete(r.key); head.touched.add(r.key);
       }
       checkSignal(signal);
-      if (!decoded) continue;
+      if (!decoded) { unread.push(r.f.path); continue; }
       const lead = leadOf(ch, r);
       let used = false;
       for (const [x, y] of r.f.lost ? pieces(r, lead) : [[r.offset + lead, r.offset + r.samples]]) {
@@ -666,7 +668,7 @@ function* buildStore({ audio, W0, W1, decodeAudio, decodeG726 = decodeAudio, onU
       used.push([lo, hi]);
     }
     return { pcm, rate: c.rate, start: a / c.rate, end: b / c.rate,
-      qa: { ...coverage(intervals, pcm.length / c.rate), bad: c.qa.bad.slice() }, decoder: receipts, sources };
+      qa: { ...coverage(intervals, pcm.length / c.rate), bad: c.qa.bad.slice() }, decoder: receipts, sources, unread };
   }
   function exportCoverage(ch) {
     const c = channels[ch];
@@ -974,6 +976,8 @@ function createPlayer({ element, store, channel, status = () => {}, onUpdate = (
     async play() {
       if (dead) throw coreError('stream.playerClosed');
       if (globalTime() >= store.duration) await prepare(0);
+      // Stopped just where one piece of sound ends: the browser would start that piece again.
+      else if (!loading && current && globalTime() >= current.end) await prepare(current.end, true, 'buffer');
       if (!desiredPlaying) { desiredPlaying = true; emit('play'); }
       try {
         if (loading) await pending;

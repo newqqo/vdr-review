@@ -131,6 +131,17 @@ def test_only_active_track_can_drag_selected_sentence_and_the_edit_leaves_no_mar
                       "selected": "A1", "range": [98, 106], "dirty": True}
 
 
+def test_a_folded_panel_asks_for_the_channels_heard_only():
+    result = in_multitrack(r"""
+(async()=>{
+ await settle();const folded=requests.map(r=>r.channels);
+ $('waveDetails').open=true;$('waveDetails').events.toggle();await settle();
+ console.log(JSON.stringify({folded,open:requests.at(-1).channels}));
+})();
+""", "$('waveDetails').open=false;")
+    assert result == {"folded": [["A1"]], "open": ["A1", "A2", "A3", "C1"]}
+
+
 def test_visible_range_requests_are_deduplicated_and_obsolete_completion_cannot_clear_new_status():
     result = in_multitrack(r"""
 (async()=>{

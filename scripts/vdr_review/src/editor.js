@@ -1281,11 +1281,12 @@ function waveStatusText(){
  waveStatus.title=tr('waveScope',{count:CH.length});
 }
 function requestVisibleWaveforms(a,b){
- const key=CH.join(',')+':'+a.toFixed(3)+':'+b.toFixed(3);
+ // Folded, the panel shows no wave: only the channels heard are read, for the bands of the strip and the times of typed lines.
+ const names=waveDetails.open===false?heardOn():CH,key=names.join(',')+':'+a.toFixed(3)+':'+b.toFixed(3);
  if(key===waveRequestKey)return;waveRequestKey=key;
  if(typeof ctx.requestWaveforms!=='function'){waveStatusText();return;}
  const request=++waveRequestId;waveRequestBusy=true;waveRequestError='';waveStatusText();
- let operation;try{operation=ctx.requestWaveforms(CH.slice(),a,b);}catch(error){operation=Promise.reject(error);}
+ let operation;try{operation=ctx.requestWaveforms(names.slice(),a,b);}catch(error){operation=Promise.reject(error);}
  Promise.resolve(operation).then(()=>{
   if(request!==waveRequestId)return;waveRequestBusy=false;waveRequestError='';waveStatusText();drawWave();
  },error=>{

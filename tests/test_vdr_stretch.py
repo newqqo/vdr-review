@@ -67,3 +67,8 @@ def test_sound_is_analyzed_before_silence_is_skipped():
     assert r["early"] == 0.05 and 150 <= r["found"] < 151
     assert r["asked"] == [[0, 30], [0, 90], [0, 210]]
     assert r["given_up"] == [["play", 0], ["pause", 0.05]]
+
+
+def test_a_file_that_cannot_be_read_is_not_called_silence():
+    # Playing goes on from where it is, and nobody says that nothing more is heard.
+    assert case("unreadable") == {"skip": [False, True, 0], "parts": [False, True, 0]}
