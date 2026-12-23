@@ -15,7 +15,7 @@ const AHEAD = 15;        // a phrase still going on is followed at most this far
 const RECENT = 6;        // speech that ended longer ago, or before a silence this long, is not what is being typed
 const NOTICED = 0.3;     // a phrase heard for less than this is not what is being typed
 const LEAD = 0.1, TAIL = 0.15;
-const NEAR = 0.5;        // a pause this close to where the text lengths part two lines is where they are parted
+const NEAR = 0.5;        // a pause this close to where the text lengths part two lines is where they are parted; a longer one as far as it is long
 /**
  * The sound between two times, parted at every pause and at every bin that has not been read.
  * @param {ArrayLike<number> | null | undefined} env @param {ArrayLike<number> | null | undefined} known
@@ -87,7 +87,7 @@ function share(list, sizes) {
     const rest = list.filter(p => p[1] > at).map(([s, e]) => /** @type {Range} */ ([Math.max(s, at), e]));
     let sound = rest.reduce((n, [s, e]) => n + e - s, 0) * size / left, i = 0;
     while (i < rest.length - 1 && sound > rest[i][1] - rest[i][0]) { sound -= rest[i][1] - rest[i][0]; i++; }
-    const t = rest[i][0] + sound, pauses = rest.slice(1).map(([s], k) => ({ e: rest[k][1], s, away: Math.max(0, rest[k][1] - t, t - s) })).filter(p => p.away <= NEAR);
+    const t = rest[i][0] + sound, pauses = rest.slice(1).map(([s], k) => ({ e: rest[k][1], s, away: Math.max(0, rest[k][1] - t, t - s) })).filter(p => p.away <= Math.max(NEAR, p.s - p.e));
     // Of the pauses near it, one twice as long may lie farther away.
     const pause = pauses.sort((a, b) => a.away - b.away - (Math.min(a.s - a.e, 1) - Math.min(b.s - b.e, 1)) / 2)[0];
     out.push([from, pause ? closes(pause.e, pause.s) : t]);

@@ -643,7 +643,7 @@ const replay=()=>repeat&&replayed&&playUntil!=null?{from:pieceFrom()??partFrom,t
 function justHeard(){
  const c=composeCue()||(editingLine()?find(active):null);if(c)return [c.start,c===composeCue()?composeEnd(c):c.end];
  const got=listened(lineChannel()),t=au.currentTime||0;
- return got?HEARD.share(got.again?got.again.phrases:got.list,1)[0]:[Math.max(0,t-5),Math.max(t,2)];
+ return got?HEARD.share(got.again?got.again.phrases:got.list,[1])[0]:[Math.max(0,t-5),Math.max(t,2)];
 }
 function toggleRepeat(){
  const t=au.currentTime||0,l=lastPiece;
