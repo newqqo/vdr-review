@@ -598,6 +598,12 @@ def check_second_window(page, t0: int) -> dict:
         assert second.locator("#conningDetails > summary [data-i18n]").first.inner_text() == title
         assert second.evaluate("document.documentElement.lang") == page.evaluate("document.documentElement.lang")
         assert second.evaluate(told) == page.evaluate(shown), (locale, second.evaluate(told))
+    # Ctrl+Z in a text field there is about that field; it used to undo the transcript (#325).
+    second.evaluate("() => document.getElementById('conningDetails').append(Object.assign(document.createElement('textarea'), { id: 'trial' }))")
+    second.locator("#trial").press_sequentially("note")
+    second.locator("#trial").press("Control+z")
+    assert page.locator("#edcompose").input_value() == "typed before"
+    second.evaluate("() => document.getElementById('trial').remove()")
     # One panel back by its own button, the others with the window.
     second.locator("#conningDetails .second-back").click()
     assert page.locator("#workbench > #conningDetails").count() == 1 and set(second.evaluate(SECOND_JS)) == {"mapPanel", "radarDetails"}

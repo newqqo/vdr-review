@@ -151,7 +151,9 @@ const VDRSecond = (() => {
     doc.addEventListener('keydown', e => {
       if (e.key === 'Tab') clicked = null;
       const command = e.ctrlKey || e.metaKey, wanted = e.key === 'Escape' || (e.key === ' ' && spacePlays(e.target)) || (e.altKey && /^Arrow(Left|Right)$/.test(e.key)) || (command && /^[sz]$/i.test(e.key));
-      if (!wanted) return;
+      // Ctrl+Z in a text field is the browser's own undo, except in the empty typing box.
+      const field = /** @type {any} */ (e.target)?.closest?.('textarea,[contenteditable],input:not([type=range],[type=checkbox],[type=radio],[type=button])');
+      if (!wanted || /^z$/i.test(e.key) && field && !(field.id === 'edcompose' && !field.value)) return;
       const { key, code, altKey, ctrlKey, metaKey, shiftKey, repeat } = e;
       if (!document.body.dispatchEvent(new KeyboardEvent('keydown', { key, code, altKey, ctrlKey, metaKey, shiftKey, repeat, bubbles: true, cancelable: true }))) e.preventDefault();
     });

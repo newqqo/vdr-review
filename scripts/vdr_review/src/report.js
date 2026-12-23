@@ -42,7 +42,7 @@ const messages = {
   status: ['標注','Marks','注記','标注'],
   overlap: ['疊話','Overlap','同時発話','叠话'],
   repetition: ['覆誦來源待確認','Readback source pending','復唱元を要確認','复诵来源待确认'],
-  readback: ['覆誦 #{id}','Readback of #{id}','#{id} の復唱','复诵 #{id}'],
+  readback: ['覆誦 {line}','Readback of {line}','{line} の復唱','复诵 {line}'],
   gap: ['涉及缺段','Includes a gap','欠損あり','涉及缺段'],
   outside: ['跨出時段','Across boundary','区間をまたぐ','跨出时段'],
   unknown: ['講者未註記','Speaker unassigned','話者未指定','说话人未标注'],
@@ -99,6 +99,8 @@ function summarize(project, options) {
   let excluded = 0, pending = 0, timing = 0, unclear = 0;
   const channels = new Set(options.channels);
   for (const [key, list] of Object.entries(project.state)) if (!channels.has(key)) excluded += list.length;
+  // A line's number is its place in its channel, as on the screen and in the CSV.
+  const places = new Map(Object.entries(project.state).flatMap(([ch, list]) => list.map((c, i) => [c.id, { ch, n: i + 1 }])));
   for (const ch of channels) {
     const qa = project.coverage?.[ch] || {}, gaps = qa.gaps_s || [];
     const info = { ch, total: 0, pending: 0, unclear: 0, gaps: qa.gaps_s?.length, decode: qa.pending_records, errors: qa.rejected_files };
@@ -109,7 +111,8 @@ function summarize(project, options) {
       if (open) { info.pending++; pending++; }
       if (c.timing_review) timing++;
       if (H.mark(c) === 'unclear') { info.unclear++; unclear++; }
-      rows.push({ ch, c, open, gaps });
+      const source = c.repOf && places.get(c.repOf);
+      rows.push({ ch, c, open, gaps, n: places.get(c.id).n, readback: source ? (source.ch === ch ? '' : source.ch + ' ') + '#' + source.n : '' });
     }
     counts.push(info);
   }
@@ -201,16 +204,16 @@ function printable(s, audio) {
   const columns = ['raw','local','speaker','cue','status'].map(k => '<th scope="col">' + label(k) + '</th>').join('');
   const ordered = inOrder(rows);
   const tests = new Map();
-  const body = ordered.map(({ch,c,open,gaps}) => {
+  const body = ordered.map(({ch,c,open,gaps,n,readback}) => {
     const flags = H.mark(c) ? [I.t('review.' + H.mark(c), {}, locale)] : [];
     if (c.timing_review) flags.push(t('timing'));
     if (c.repetition_review) flags.push(t('repetition'));
-    if (c.repOf) flags.push(t('readback', { id: c.repOf }));
+    if (c.repOf) flags.push(t('readback', { line: readback }));
     if (c.ovl) flags.push(t('overlap'));
     if (c.start < 0 || c.end > duration) flags.push(t('outside'));
     if (!tests.has(gaps)) tests.set(gaps, gapTest(gaps));
     if (tests.get(gaps)(c)) flags.push(t('gap'));
-    return '<tr><td>' + range(c, 0) + '</td><td>' + range(c, shift) + '</td><td><b>' + esc(ch) + '</b> · #' + esc(c.id)
+    return '<tr><td>' + range(c, 0) + '</td><td>' + range(c, shift) + '</td><td><b>' + esc(ch) + '</b> · #' + esc(n)
       + '<br>' + esc(c.spk || t('unknown')) + '</td><td class="speech">' + esc(c.text) + '</td><td' + (open ? ' class="pending"' : '') + '>'
       + flags.map(esc).join('<br>') + '</td></tr>';
   }).join('');

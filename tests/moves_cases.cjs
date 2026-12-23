@@ -38,6 +38,14 @@ const cases = {
   engines() {
     return find([etl(5, 'O', '03', 1), etl(5, 'O', '03', 2), etl(100, 'O', '14', 1), etl(102, 'O', '14', 2), etl(140, 'O', '00', 1), etl(140, 'O', '00', 2), etl(300, 'O', '12', 2), etl(330, 'O', '00', 2)]).astern;
   },
+  // Two engines moved within the same half minute, but not alike.
+  apart() {
+    const one = [etl(100, 'O', '13'), etl(103, 'A', '13'), etl(300, 'O', '00'), etl(302, 'A', '00')], other = (t, step = '13', answer = null) =>
+      [etl(20, 'A', '03', 2), etl(t, 'O', step, 2), ...(answer ? [etl(answer, 'A', step, 2)] : []), etl(300, 'O', '00', 2), etl(302, 'A', '00', 2)];
+    const astern = (...records) => find(records.flat().sort((a, b) => a.t - b.t)).astern;
+    return { silent: astern(one, other(105)), silentFirst: astern(one, other(95)), same: astern(one, other(101, '13', 110)),
+      steps: astern([etl(100, 'O', '11'), etl(103, 'A', '11'), etl(300, 'O', '00'), etl(302, 'A', '00')], other(105, '14', 107)) };
+  },
   // Propulsion orders of a ship without a telegraph: astern and stop, one place each; the engine that follows is listed apart.
   demand() {
     const prc = (sec, v, n = 0) => rec(sec, 'd8', `ERPRC,,V,${v.toFixed(1)},R,,V,B,${n}`), both = (s, v) => [prc(s, v, 1), prc(s, v, 2)].flat();

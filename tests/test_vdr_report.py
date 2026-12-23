@@ -177,3 +177,18 @@ def test_deferred_event_table_uses_the_handoff_cancel_check_and_allows_retry():
 """)
     assert result == {"stopped": [False, 0, 0, 1], "events": "\ufeffretry", "packed": 1,
                       "captured": 2, "checks": 2, "ready": True, "files": 1}
+
+
+def test_the_sheet_numbers_lines_within_their_channel_as_the_screen_does():
+    result = run_js(r"""
+const cue=(id,start,text,more)=>({id,start,end:start+1,st:0,text,...more});
+const project={t0_utc:'2026-03-01T00:00:00.000Z',recording_id:'a'.repeat(64),saved_at:'2026-03-01T01:00:00.000Z',
+ state:{A1:[cue(1,1,'one'),cue(4,3,'two'),cue(9,5,'three',{repOf:4})],C1:[cue(3,2,'tug'),cue(7,6,'tug again',{repOf:9})],D1:[]}};
+const html=R.printable(R.summarize(project,{name:'x',selected:'A1',duration:4.5+3,channels:['A1','C1'],unresolved:[]}));
+const only=R.printable(R.summarize({...project,state:{...project.state}},{name:'x',selected:'C1',duration:60,channels:['C1'],unresolved:[]}));
+const rows=h=>[...h.matchAll(/<b>(\w+)<\/b> · (#\d+)<br>.*?class="speech">(.*?)<\/td><td[^>]*>(.*?)<\/td>/g)].map(m=>[m[1]+' '+m[2],m[3],m[4].split('<br>').filter(x=>x.includes('#')).join()]);
+console.log(JSON.stringify([rows(html),rows(only)]));
+""")
+    assert result[0] == [["A1 #1", "one", ""], ["C1 #1", "tug", ""], ["A1 #2", "two", ""], ["A1 #3", "three", "覆誦 #2"], ["C1 #2", "tug again", "覆誦 A1 #3"]]
+    # The line read back is named although its channel is not on the sheet.
+    assert result[1] == [["C1 #1", "tug", ""], ["C1 #2", "tug again", "覆誦 A1 #3"]]

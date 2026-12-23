@@ -251,3 +251,72 @@ def test_the_speaker_button_sets_the_line_being_typed_or_just_noted_without_leav
     assert result["during"][:3] == [1, "A", "Dead slow"] and result["during"][3] == "A"
     assert result["noted"][:3] == [1, "A", ""] and result["noted"][3] == "講者"
     assert result["after"][1] == "B" and result["lines"] == [["Dead slow ahead", 9.9, 12.15, False]]
+
+
+def test_undoing_a_mark_set_while_typing_keeps_the_finished_line():
+    result = typing(r"""
+ sound('A1',[10,11],[13,14],[16,17]);const out={};
+ for(const [name,mark] of [['speaker',()=>pickSpeaker('A')],['unclear',()=>press('edcUnclear')],['overlap',()=>press('edcOverlap')]]){
+  await listen(9,17.5);say('Midships');type('Hard');mark();type('Hard to port and full astern');key();
+  const c=()=>editor.state().A1.at(-1),marks=()=>[c().spk,c().st,c().ovl];
+  const done=marks();$('edundo').onclick();out[name]={done,undone:marks(),lines:lines()};
+  $('edundo').onclick();out[name].first=lines();$('edundo').onclick();
+ }
+ // Without speech found the end is where the finished line ended.
+ au.currentTime=40;type('Hard');press('edcUnclear');audioTime=45;type('Hard to port');key();$('edundo').onclick();out.silent=lines();
+ console.log(JSON.stringify(out));
+""")
+    alone = [["Midships", 12.9, 14.15, False], ["Hard to port and full astern", 15.9, 17.15, False]]
+    assert result["speaker"]["done"] == ["A", 0, False] and result["unclear"]["done"] == ["", 2, False] and result["overlap"]["done"] == ["", 0, True]
+    for name in ("speaker", "unclear", "overlap"):
+        assert result[name]["undone"] == ["", 0, False] and result[name]["lines"] == alone, name
+        assert result[name]["first"] == [["Midships", 15.9, 17.15, False]], name
+    assert result["silent"] == [["Hard to port", 40, 45, False]]
+
+
+def test_a_low_voice_is_found_when_nothing_was_said_at_the_usual_level():
+    result = typing(r"""
+ const low=(a,b)=>ctx.ENV.A1.fill(40,a*4,b*4);
+ low(5,6);await listen(3,7);say('Aye');
+ sound('A1',[20,22]);low(24,25);await listen(19,22.5);say('Port ten');await au.play();on(25.5);au.pause();await settle();say('Port ten, sir');
+ // With speech at the usual level the low sound around it does not count.
+ low(40,41);sound('A1',[43,44]);await listen(39,44.5);say('Midships');
+ console.log(JSON.stringify(lines()));
+""")
+    assert result == [["Aye", 4.9, 6.15, False], ["Port ten", 19.9, 22.15, False], ["Port ten, sir", 23.9, 25.15, False], ["Midships", 42.9, 44.15, False]]
+
+
+def test_an_opened_case_has_nothing_to_do_with_the_lines_typed_before():
+    result = typing(r"""
+ sound('A1',[20,24]);await listen(19,24.5);say('test');const before=$('edcUnclear').disabled;
+ const d=doc();d.state.A1=[{...cue,id:1,start:100,end:102,text:'Opened line, much longer than the other'}];d.uid=2;await load(d);
+ const after=['edcUnclear','edcOverlap','edcSpeaker','edcReadback'].map(id=>$(id).disabled);say('Aye');
+ console.log(JSON.stringify({before,after,lines:lines()}));
+""")
+    assert result["before"] is False and result["after"] == [True] * 4
+    assert [line[:3] for line in result["lines"]] == [["Aye", 19.9, 24.15], ["Opened line, much longer than the other", 100, 102]]
+
+
+def test_an_empty_line_inside_a_text_does_not_break_the_subtitle_file():
+    result = typing(r"""
+ const blobs=[];URL.createObjectURL=b=>{blobs.push(b);return 'blob:x';};
+ au.currentTime=10;say('Port ten\n\n \nStarboard five\n');au.currentTime=20;say('Steady\nas she goes');
+ $('exSrt').onclick();const srt=await blobs[0].text();
+ console.log(JSON.stringify({back:Editor.parseSrt(srt).map(x=>x.text),kept:editor.state().A1.map(c=>c.text)}));
+""")
+    assert result["back"] == ["Port ten\nStarboard five", "Steady\nas she goes"]
+    assert result["kept"][0].startswith("Port ten\n\n")
+
+
+def test_a_recording_open_in_two_tabs_says_so_in_both():
+    result = typing(r"""
+ const hails=[],set=localStorage.setItem;localStorage.setItem=(k,v)=>{if(k.endsWith('_open'))hails.push(k);set.call(localStorage,k,v);};
+ const status=()=>$('edsave').textContent;say('Port ten');const alone=status();
+ listeners.storage({key:'another',newValue:'1'});listeners.storage({key:hails[0]||'bound-key_open',newValue:null});const still=status();
+ listeners.storage({key:'bound-key_open',newValue:'1'});const both=status(),answered=hails.length;
+ listeners.storage({key:'bound-key_open',newValue:'2'});
+ console.log(JSON.stringify({alone,still,both,answered,after:hails.length}));
+""")
+    assert "另一個分頁" not in result["alone"] and "另一個分頁" not in result["still"] and "另一個分頁" in result["both"]
+    # One answer, so that two tabs do not go on answering each other.
+    assert (result["answered"], result["after"]) == (1, 1)
