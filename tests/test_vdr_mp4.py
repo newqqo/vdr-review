@@ -40,6 +40,14 @@ def test_pictures_sent_out_of_order_keep_their_own_time():
     assert r["ctts"] == [[1, 0], [1, 45000], [2, -22500], [1, 45000], [2, -22500]] and r["keys"] == [1]
 
 
+def test_only_lines_heard_in_the_piece_are_on_the_page():
+    code = "const s=require('fs').readFileSync(process.argv[1],'utf8'),f=eval(/const within = ([^;]+);/.exec(s)[1]),c=(start,end)=>f({start,end},10,20);" \
+        "console.log(JSON.stringify([c(8,10.05),c(9,10.5),c(12,13),c(19.9,22),c(19.5,22),c(9.9,10.1),c(21,22),c(15,15)]))"
+    out = subprocess.run([NODE, "-e", code, str(CASES.parents[1] / "scripts" / "vdr_review" / "src" / "export_video.js")], check=True, capture_output=True, text=True, encoding="utf-8")
+    # The padding of a line before or after the piece does not bring it in.
+    assert json.loads(out.stdout) == [False, True, True, False, True, False, False, False]
+
+
 def test_opus_sound_and_no_sound():
     r = case("opus")
     # Version 0, two channels, 312 samples to skip, 48000 Hz, no gain, one stream.

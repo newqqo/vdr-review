@@ -1067,6 +1067,7 @@ def check_video(page, t0: int) -> dict:
     with page.expect_download() as download:
         page.locator("#exportVideo").click()
     assert download.value.suggested_filename.endswith("_20300101-160016-160024.mp4"), download.value.suggested_filename
+    told = page.evaluate("() => ({ top: document.querySelector('.workbench').getBoundingClientRect().top, over: getComputedStyle(document.querySelector('#exportJob')).position, text: document.querySelector('#exportstatus').textContent })")
     data = base64.b64encode(Path(download.value.path()).read_bytes()).decode()
     # The first channel is silent up to 18.5 s, 2.5 s into the video, and speaks for 2.8 s.
     seen = page.evaluate("""async data => {
@@ -1092,6 +1093,8 @@ def check_video(page, t0: int) -> dict:
     page.locator("#radarTabs [data-k='all']").click()
     # The message gives its row back by itself (#210).
     page.wait_for_function("document.querySelector('#exportstatus').textContent === '' && !document.querySelector('#exportJob').checkVisibility()", timeout=30000)
+    # The message lay over the panels: nothing below it moved, neither when it came nor when it went.
+    assert told["top"] == page.evaluate("document.querySelector('.workbench').getBoundingClientRect().top") and told["over"] == "absolute", told
     return {**seen, "bytes": len(data) * 3 // 4}
 
 

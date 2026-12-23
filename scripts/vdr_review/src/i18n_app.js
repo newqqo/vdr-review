@@ -390,6 +390,7 @@ const rows=[
  ['seq.group.digital','數位輸入','Digital inputs','デジタル入力','数字输入'],
  ['seq.group.note','筆記','Notes','メモ','笔记'],
  ['alarms.show','依時間列出這個警報','List this alarm by time','このアラートを時刻順に表示','按时间列出此警报'],
+ ['alarms.earlier','這個警報在時段開始前就已發生，時段內沒有新的紀錄。','This alarm was already active before the period; nothing new was recorded in it.','このアラートは期間の前から発生中で、期間内に新しい記録はありません。','此警报在时段开始前就已发生，时段内没有新的记录。'],
  ['alarms.col.count','次數','Count','回数','次数'],
  ['alarms.col.acks','已確認','Ack.','確認済み','已确认'],
  ['alarms.csv.acks','已確認','Acknowledged','確認済み','已确认'],

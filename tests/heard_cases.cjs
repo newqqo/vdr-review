@@ -22,23 +22,28 @@ const cases = {
     });
   },
   heard() {
-    const quiet = H.heard({ env: sound(60, [10, 12], [20, 21], [23, 24]), rate: RATE, from: 0, t: 24.5 });
     const env = sound(60, [10, 12], [13, 14], [20, 30]), at = (t, more = {}) => H.heard({ env, rate: RATE, from: 0, t, ...more });
-    return round({ quiet,
-      stopped: at(14.5), later: at(19.5), forgotten: at(20.1), jumped: at(14.5, { from: 12.5 }), before: at(9),
+    return round({
+      stopped: at(14.5), later: at(19.5), waited: at(43), passed: at(45), jumped: at(14.5, { from: 12.5 }), before: at(9),
       // While it plays, the phrase going on counts to its end; one that has only just begun does not count yet.
-      playing: at(25, { playing: true }), paused: at(25), justBegun: at(20.2, { playing: true }), long: at(36, { from: 0 }),
+      playing: at(25, { playing: true }), paused: at(25), justBegun: at(20.2, { playing: true }), long: at(36, { from: 0 }), near: at(36, { back: 10 }),
     });
   },
   share() {
     // Two turns; the first has a short pause in it.
     const list = [[10, 11], [11.3, 12], [13.5, 15]], one = [[20, 24]];
-    return round({ one: H.share(list, [1]), two: H.share(list, [1, 1]), three: H.share(list, [1, 1, 1]), four: H.share(list, [1, 1, 1, 1]),
+    return round({ one: H.share(list, [1]), unknown: H.share(list, [0]), two: H.share(list, [1, 1]), three: H.share(list, [1, 1, 1]), four: H.share(list, [1, 1, 1, 1]),
       even: H.share(one, [5, 5]), answer: H.share(one, [30, 2]), close: H.share([[1, 2], [2.16, 3]], [4, 3]),
       // The pause inside the second line is not where the two lines part.
       pause: H.share([[0, 2], [2.6, 3], [3.3, 6]], [2, 8]),
       // A long pause parts two lines also farther from where their lengths put it.
       clear: H.share([[10, 12], [13.5, 14.5]], [3, 4]), empty: [H.share([], [1, 1]), H.share(list, [])], start: H.share([[0.05, 1]], [1]),
+      // One text after hearing three pieces: the one that takes about as long.
+      fits: H.share([[10, 11], [14, 18], [21, 22]], [16]), left: H.share([[10, 13], [15, 15.8], [18, 22]], [12, 16]),
+      // While the sound is playing the typing follows it; and what is typed on another channel is less likely here.
+      stopped: H.share([[10, 12], [16, 17]], [6]), playing: H.share([[10, 12], [16, 17]], [6], { playing: true }),
+      typed: H.share([[10, 11], [11.5, 13]], [7]), others: H.share([[10, 11], [11.5, 13]], [7], { others: [[10, 11.1]] }),
+      crowded: H.share([[10, 10.4]], [3, 3, 3, 3, 3]),
       spoken: ['Midships', 'Hard to port', '右滿舵', '舵角 20', 'はい', '네', '...', ''].map(H.spoken) });
   },
   marks() {
