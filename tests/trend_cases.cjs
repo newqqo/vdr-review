@@ -71,10 +71,11 @@ const cases = {
   // Thrusters: the quantity that moves, order and response; an idle one is left out, and two inputs for one number are named.
   thruster() {
     const trc = (sec, body, port = 'c4') => rec(sec, port, 'ERTRC,' + body), trd = (sec, body, port = 'c4', talker = 'ER') => rec(sec, port, talker + 'TRD,' + body);
+    const sides = list => show(list).map((l, i) => ({ ...l, sided: list[i].sided }));
     const list = lanes([trc(1, '1,,V,0.0,D,,B,C'), trc(5, '1,,V,-15.0,D,,B,C'), trd(1, '1,,V,0.2,D,'), trd(6, '1,,V,-14.0,D,'), trc(1, '2,40.0,P,10.0,P,,B,C'), trc(5, '2,60.0,P,10.0,P,,B,C')]);
     return {
-      lanes: show(list), readout: T.readout(list, 6000, names.tr),
-      bare: show(lanes([rec(1, 'c4', 'ERTRC,1,,0.0,A'), rec(2, 'c4', 'ERTRC,1,,-33.5,A'), rec(3, 'c4', 'ERTRD,1,,-30.0,A')])),
+      lanes: sides(list), readout: T.readout(list, 6000, names.tr),
+      bare: sides(lanes([rec(1, 'c4', 'ERTRC,1,,0.0,A'), rec(2, 'c4', 'ERTRC,1,,-33.5,A'), rec(3, 'c4', 'ERTRD,1,,-30.0,A')])),
       idle: lanes([trd(1, '1,,V,0.2,D,'), trd(2, '1,,V,0.4,D,'), trd(1, '2,,V,5.0,D,'), trd(2, '2,,V,5.0,D,')]).length,
       inputs: show(lanes([trd(1, '1,0.0,R,,V,'), trd(2, '1,90.0,R,,V,'), trd(1, '1,3.0,R,,V,', 'c9', 'II')]))[0],
     };

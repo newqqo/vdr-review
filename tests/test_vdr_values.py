@@ -37,7 +37,7 @@ def test_each_cell_is_the_last_report_by_then_and_empties_when_it_is_old():
 
 def test_propulsion_orders_and_thrusters_have_columns():
     assert case("orders") == [["conn.of(conn.row.rpmE|rpm) trend.actual", 50, 50, None], ["conn.of(conn.row.rpmE|rpm) trend.telegraphOrder", -35, -35, None],
-                              ["conn.of(thruster1|%) trend.telegraphOrder", 0, -80, None]]
+                              ["conn.of(thruster1|%) trend.telegraphOrdervalues.sided", 0, -80, None]]
 
 
 def test_row_counts_and_cell_text():

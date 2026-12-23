@@ -164,7 +164,8 @@
     const levers = [...share, ...demand(x => x.lever, (_, id) => !shown.has(id))];
     add('prc', () => tr('conn.of', { label: tr('conn.row.prc'), which: '%' }), levers, { min: lowest(levers) < 0 ? -100 : 0, max: Math.max(100, roundUp(largest(levers))), text: v => v.toFixed(1) + '%' });
 
-    // Thrusters: a lane each, order and response in the one quantity that moves. The sign is what the equipment sent and names no side.
+    // Thrusters: a lane each, order and response in the one quantity that moves. Negative is port and positive starboard, as in the
+    // maker's player. The sign stays a sign for an azimuth thruster, a speed beside a pitch and a value without a quantity.
     for (const [n, rows] of [...grouped(within(V.thruster, from, to, x => x.port + '|' + x.talker + '|' + x.n + '|' + x.kind), x => String(x.n))].sort(byId)) {
       const units = /** @type {[string, string, string][]} */ ([['pitch', 'P', '%'], ['pitch', 'D', '°'], ['rpm', 'P', '%'], ['rpm', 'R', ' rpm'], ['value', '', '']]);
       for (const [field, letter, unit] of units) {
@@ -174,7 +175,9 @@
         // Below one unit it is the noise of a thruster that is not in use.
         if (largest(series) < 1 || !series.some(s => varies(s.points))) continue;
         const top = roundUp(largest(series)), title = () => rowLabel('thruster' + n);
-        add('thruster' + n, unit ? () => tr('conn.of', { label: title(), which: unit.trim() }) : title, series, { min: -top, max: top, signed: true, tick: v => signed(v, '', 0), text: v => signed(v, unit) });
+        const sides = field !== 'value' && !rows.some(x => x.az != null || field === 'rpm' && x.pitch != null);
+        add('thruster' + n, unit ? () => tr('conn.of', { label: title(), which: unit.trim() }) : title, series, { min: -top, max: top,
+          ...(sides ? { sided: true, tick: sideTick, text: v => side(v, unit) } : { signed: true, tick: v => signed(v, '', 0), text: v => signed(v, unit) }) });
         break;
       }
     }

@@ -135,7 +135,7 @@
         + (t.answers.length ? '<span>' + esc('■ ' + tr('conn.gauge.answer') + (a ? a.age : ' —')) + '</span>' : '') + '</div>');
     }
 
-    // At one moment; '' for a recording with none of these values. The rudder is on its own because the panel puts it above the text rows.
+    // At one moment; '' for a recording with none of these values. The rudder is on its own because a narrow panel puts it above the text rows.
     return {
       /** Ship and telegraphs. @param {number} ms */
       main: ms => (wind.length || logs.length ? ship(ms) : '') + telegraphs.map(t => telegraph(t, ms)).join(''),

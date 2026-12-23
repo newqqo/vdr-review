@@ -92,5 +92,6 @@ Besides the standard sentences (RPM, ETL, PRC, TRC, TRD, VBW), real exports cont
 - `$P?ALR`: some engine room alarm systems use an address that begins with P, though the fields are exactly those of ALR (time, number, `A` or `V`, `A` or `V`, text). They are listed with the alarms.
 - Padded numbers: some equipment pads the numbers in RPM and PRC with spaces to a fixed width; the spaces are removed.
 - PRC with seven fields: the operating location is left out, and the last field is the engine number.
+- The sign in TRC and TRD: negative is port, positive starboard. This follows the rules of Live Player V5; in one recording the rate of turn moved to the same side in 8 of the 9 large changes of thrust after leaving the berth. It does not apply to azimuth thrusters.
 - TRC and TRD with four fields: number, empty, value, status `A`. They say neither speed nor pitch and give no unit, so the value is shown as sent; the vendor's layout shows it on a bar from −100 to 100.
 - VBW with six fields: the older form, without the transverse speed at the stern.

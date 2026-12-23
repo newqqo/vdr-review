@@ -74,6 +74,19 @@ def wait_until(page, predicate, stage: str, timeout: float = 300) -> None:
     raise TimeoutError(stage)
 
 
+# Copies of the conning panel at several widths: its height, what sticks out of the panel or its column and the values under a picture.
+CONNING_WIDTHS_JS = """widths => widths.map(width => {
+  const copy = document.getElementById('conningDetails').cloneNode(true), box = n => n.getBoundingClientRect();
+  copy.open = true; copy.style.cssText = `position:fixed;left:0;top:0;width:${width}px;height:300px;display:block`;
+  document.body.append(copy);
+  try {
+    const all = box(copy.querySelector('.conning')), cells = [...copy.querySelectorAll('#conningList .row > div')].map(n => [n.innerText, box(n)]).filter(([, r]) => r.width);
+    const pictures = [...copy.querySelectorAll('.gauge')].map(box), column = box(copy.querySelector('.conning-pics')), edge = column.width ? column.right : all.right;
+    return { width, height: Math.round(all.height), rows: copy.querySelectorAll('#conningList .row').length,
+      outside: [...cells.filter(([, r]) => r.left < all.left - 1 || r.right > all.right + 1).map(([text]) => text), ...pictures.filter(p => p.right > edge + 1).map(p => p.width)],
+      covered: cells.filter(([, r]) => pictures.some(p => r.left < p.right - 1 && r.right > p.left + 1 && r.top < p.bottom - 1 && r.bottom > p.top + 1)).map(([text]) => text) };
+  } finally { copy.remove(); }
+})"""
 SEEK_JS = """ms => { const d = window.__vdrReview; d.player.currentTime = (ms - d.W0) / 1000; }"""
 RADAR_JS = """() => [...document.querySelectorAll('#radarGrid figure')].map(f => {
   const img = f.querySelector('img');
@@ -385,7 +398,7 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         page.locator("#toolDock [data-tab=conning]").click()
         seek(page, t0 + 20000)
         page.wait_for_function("document.querySelector('#conningList').innerText.includes('手動')", timeout=30000)
-        rows_at_20 = dict(zip(page.locator("#conningList > div.k").all_inner_texts(), page.locator("#conningList > div:not(.k)").all_inner_texts()))
+        rows_at_20 = dict(zip(page.locator("#conningList .k").all_inner_texts(), page.locator("#conningList .k + div").all_inner_texts()))
         # Raw sentences: the latest one per source as received; a filter narrows each source to matching sentences.
         page.locator("#rawDetails").evaluate("n => { n.open = true; }")
         page.wait_for_function("document.querySelectorAll('#rawBody > tr[data-k]').length === 5", timeout=30000)
@@ -438,6 +451,10 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         assert "全速 FULL" in page.locator("#conningGauges .on + text").all_text_contents(), page.locator("#conningGauges").inner_text()
         assert "舵令 右 4.0°" in page.locator("#conningRudder").inner_text(), page.locator("#conningRudder").inner_text()
         page.locator("#conningDetails .tool-window").screenshot(path=str(out / "synthetic-conning.png"))
+        result["conning_widths"] = widths = page.evaluate(CONNING_WIDTHS_JS, [340, 460, 620, 900, 1250, 1880])
+        assert all(not w["outside"] and not w["covered"] for w in widths), widths
+        heights = [w["height"] for w in widths]
+        assert heights == sorted(heights, reverse=True) and heights[-1] < heights[2] * .6, widths  # more width, less to scroll (#256)
         # Event sequence: alert and event changes in time order, with the VDR's own alert log, plus the 4 digital input changes.
         page.locator("#eventDetails").evaluate("n => { n.open = true; }")
         assert tab_count(page, "eventCount") == ("16", "（16 筆）"), tab_count(page, "eventCount")
@@ -708,8 +725,8 @@ def real(browser, html: Path, source: Path) -> dict:
         result["raw"] = {"sources": page.locator("#rawBody > tr[data-k]").count(),
                          "with_sentence_at_middle": page.locator("#rawBody td.raw").evaluate_all("cells => cells.filter(c => c.innerText !== '—').length")}
         page.locator("#eventDetails").evaluate("n => { n.open = true; }")
-        result["conning"] = {"rows": page.locator("#conningList > div.k").count(),
-                             "rows_with_value_at_middle": page.locator("#conningList > div:not(.k)").evaluate_all("cells => cells.filter(c => c.innerText.trim() !== '—').length")}
+        result["conning"] = {"rows": page.locator("#conningList .k").count(),
+                             "rows_with_value_at_middle": page.locator("#conningList .k + div").evaluate_all("cells => cells.filter(c => c.innerText.trim() !== '—').length")}
         kinds = page.locator("#eventList tbody td:nth-child(2)").evaluate_all(
             "cells => cells.map(c => c.innerText.split(' ')[0])")
         result["events"] = {"rows": len(kinds), "by_item": {k: kinds.count(k) for k in sorted(set(kinds))},

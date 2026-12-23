@@ -104,7 +104,7 @@ def test_short_thruster_and_speed_log_sentences():
     # Four fields say neither speed nor pitch and no unit: the value is shown as sent. Not valid or empty: no report.
     assert r["thruster"] == [[1, 1, "order", -33.5, None, None], [1, 1, "response", -30, None, None], [1, 2, "order", None, 40, 10]]
     assert r["log"] == [[[7.5, None, None], [None, None, None]], [[-1.5, 0.3, None], [6, None, None]]]
-    assert r["at"] == [["側推器 1", "指令 −33.5／回應 −30.0"], ["側推器 2", "指令 螺距 10.0° 轉速 40%（駕駛台）／回應 —"],
+    assert r["at"] == [["側推器 1", "指令 −33.5／回應 −30.0"], ["側推器 2", "指令 螺距 右 10.0° 轉速 40%（駕駛台）／回應 —"],
                        ["計程儀（in c5）", "對水 後退 1.5・橫移 右 0.3 節 · 對地 前進 6.0 節"]]
 
 
