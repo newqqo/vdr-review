@@ -162,17 +162,22 @@ function create(deps) {
     const std = VDR.standardAlert(e.maker, e.id, e.priority), code = [e.maker, e.id].filter(Boolean).join(' ');
     return !e.id ? '' : std ? tr('event.alertMeaning', { code, name: standardText(std) }) : tr('event.alertCode', { code });
   }
+  const priority = (code) => pick('event.priority.', code, ['E', 'A', 'W', 'C']);
+  /** How many detectors, points or doors a section message counts. */
+  const places = (s) => s.count == null ? '' : tr('event.places', { count: s.count });
   const STATE = {
     alr: (s) => pair(pick('event.alr.', s.cond, ['A', 'V']), pick('event.ack.', s.ack, ['A', 'V'])),
-    alf: (s) => pick('event.alf.', s.state, ['V', 'S', 'A', 'O', 'U', 'N']),
+    // The priority stands beside the text; it is said here when it changed, as when a warning nobody acknowledged became an alarm.
+    alf: (s, e) => pair(pick('event.alf.', s.state, ['V', 'S', 'A', 'O', 'U', 'N']), e.prev && e.prev.priority !== e.priority && priority(s.priority)),
     ala: (s) => pair(pick('event.ala.', s.cond, ['N', 'H', 'J', 'L', 'K', 'X']), pick('event.ack.', s.ack, ['A', 'V'])),
-    fir: (s) => pair(pick('event.fir.', s.cond, ['A', 'V', 'X']), pick('event.ack.', s.ack, ['A', 'V'])),
-    wat: (s) => pair(s.cond && tr('event.code', { code: s.cond }), s.ack && tr('event.code', { code: s.ack })),
-    dor: (s) => pair(pick('event.dor.', s.cond, ['O', 'C', 'S', 'F', 'X']), s.ack === '' ? '' : pick('event.dorSwitch.', s.ack, ['O', 'C'])),
+    fir: (s) => pair(pick('event.fir.', s.cond, ['A', 'V', 'X']), places(s), pick('event.ack.', s.ack, ['A', 'V'])),
+    wat: (s) => pair(s.cond && tr('event.code', { code: s.cond }), places(s), s.ack && tr('event.code', { code: s.ack })),
+    dor: (s) => pair(pick('event.dor.', s.cond, ['O', 'C', 'S', 'F', 'X']), places(s), s.ack === '' ? '' : pick('event.dorSwitch.', s.ack, ['O', 'C'])),
     alc: (s, e) => s.list.length ? alertList(s.list, e) : tr('event.alcNone'),
     steer: (s) => coded('mode', s.mode) || '—',
     pump: (s) => pumpText(s),
-    etl: (s) => [coded('lever', s.lever), coded('sub', s.sub)].filter(Boolean).join(tr('conn.sep')) || '—',
+    // The position in control stands beside the order; it is said here when it changed.
+    etl: (s, e) => { const lever = [coded('lever', s.lever), coded('sub', s.sub)].filter(Boolean).join(tr('conn.sep')) || '—'; return e.prev && (e.prev.loc ?? e.loc) !== e.loc && s.loc ? tr('conn.at', { value: lever, place: coded('loc', s.loc) }) : lever; },
     fix: (s) => tr('fix.' + s.state),
     vdr: (s) => s.state || '—' };
   function eventCells(e, zone = tz()) {
@@ -186,7 +191,7 @@ function create(deps) {
     else if (e.kind === 'fix') { item = tr('event.kind.fix'); content = join(sourceOf(e), e.sentence); }
     else if (e.kind === 'pump') { item = tr('conn.row.pump', { id: e.id }); content = sourceOf(e); }
     else if (e.kind === 'vdr') { item = tr('event.kind.vdr'); content = join((e.split ? e.category + '｜' : '') + e.text + lostInput(e), e.priority && '[' + e.priority + ']'); }
-    else if (e.kind === 'alf') { item = tr('event.kind.alert') + ' ' + sourceOf(e); content = join(e.text + lostInput(e), '[' + pair(pick('event.priority.', e.priority, ['E', 'A', 'W', 'C']), e.category && tr('event.category', { category: e.category }), alertCode(e)) + ']', e.more && '— ' + e.more); }
+    else if (e.kind === 'alf') { item = tr('event.kind.alert') + ' ' + sourceOf(e); content = join(e.text + lostInput(e), '[' + pair(priority(e.priority), e.category && tr('event.category', { category: e.category }), alertCode(e)) + ']', e.more && '— ' + e.more); }
     else if (e.kind === 'ala') { item = tr('event.kind.alert') + ' ' + sourceOf(e); content = join(e.system + e.sub, e.instance, e.alarm, e.text); }
     else if (e.kind === 'alc') { item = tr('event.kind.alc') + ' ' + sourceOf(e); content = tr('event.alcFormat'); }
     else if (e.kind === 'fir' || e.kind === 'wat' || e.kind === 'dor') { item = tr('event.kind.' + e.kind) + ' ' + sourceOf(e); content = join(e.where, e.text); }

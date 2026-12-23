@@ -82,6 +82,11 @@ const cases = {
     return { own: lost([gga(0, 'c1', 'GP', 1), gga(4, 'c1', 'GP', 0), gga(5, 'c1', 'GP', 0), gga(6, 'c1', 'GN', 1), gga(9, 'c1', 'GP', 0)]),
       other: lost([gga(0, 'c1', 'GP', 1), gga(1, 'c2', 'GP', 1), gga(4, 'c2', 'GP', 0), gga(5, 'c1', 'GP', 1)]), twice: again.fixes[0].lost / 1000, first: lost([gga(0, 'c1', 'GP', 0), gga(2, 'c1', 'GP', 1)]) };
   },
+  // North is written as 0 or as 360; AIS uses 360 for a course that is not available (test_vdr_ais.py).
+  north() {
+    const n = read([rec(0, 'c1', 'HEHDT,359.9,T'), rec(1, 'c1', 'HEHDT,360.0,T'), rec(2, 'c1', 'HEHDT,0.1,T'), rec(3, 'c1', 'HEHDT,360.1,T'), rec(0, 'c2', 'GPVTG,360.0,T,,M,5.0,N,,K,A')]);
+    return { hdg: runs(n.points.hdg), cog: runs(n.points.cog) };
+  },
   unsorted() {
     const n = V.navSeries([...every(0, 10, 1, hdt('c1', 'HE', 90)), ...every(.5, 10, 1, hdt('c2', 'GP', 95)), ...every(-5, 0, 1, hdt('c1', 'HE', 89))]);
     return { runs: runs(n.points.hdg), rising: n.points.hdg.t.every((t, i, a) => !i || t >= a[i - 1]), others: n.otherHeadings.length };

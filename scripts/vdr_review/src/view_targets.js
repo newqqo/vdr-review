@@ -4,7 +4,7 @@
 // themselves, or for the whole period when each was closest. Choosing a row makes it the other vessel. The calculation at the top is pure and loads in Node for tests.
 (function (/** @type {any} */ root) {
   'use strict';
-  const DSP = typeof module !== 'undefined' && module.exports ? require('./dsp.js') : root.DSP;
+  const node = typeof module !== 'undefined' && module.exports, DSP = node ? require('./dsp.js') : root.DSP, { UNDER_WAY } = node ? require('./view_util.js') : root.VDRViewUtil;
   /** @typedef {{ A: number, B: number, C: number, D: number }} Size metres from the antenna to bow, stern, port and starboard side */
   /** @typedef {{ t: number, range: number, bearing: number, row: any[], hull: number | null }} Pass `row`: the vessel's last report by then; `hull` in metres */
   /** @typedef {{ lat: number, lon: number, sog: number | null, cog: number | null }} Mover */
@@ -12,8 +12,8 @@
   const STOPPED = 0.2;
   const LIMITS = { cpa: 0.5, tcpa: 12 }, LIMIT_KEY = 'vdrreview:cpaLimits';
   // Closest in the period. Between two reports up to a minute apart a vessel is taken to move in a straight line; one that hardly moved (30 m) may be
-  // silent longer, as vessels at anchor report every 3 minutes. Over 0.05 NM at more than 100 kn is a wrong position. From 0.5 kn a vessel is under way.
-  const JOIN = 60000, STILL_JOIN = 400000, STILL = 30 / 1852, JUMP = 0.05, FASTEST = 100, UNDER_WAY = 0.5;
+  // silent longer, as vessels at anchor report every 3 minutes. Over 0.05 NM at more than 100 kn is a wrong position.
+  const JOIN = 60000, STILL_JOIN = 400000, STILL = 30 / 1852, JUMP = 0.05, FASTEST = 100;
   // The hulls are laid out second by second for a vessel that came within a mile.
   const MILE = 1852, HULLS = 1;
   const rad = Math.PI / 180, turn = (/** @type {number} */ d) => ((d % 360) + 360) % 360;
@@ -237,7 +237,7 @@
       const key = period(), source = $('aisSource').value, size = dims('o');
       if (passes.key !== key || passes.tracks !== S.csv?.tracks) {
         const nearest = closest(ownReports.map(r => [r.t, r.lat, r.lon]), ms => root.VDR.navSampleAt(nav, 'sog', ms)?.value ?? null, reviewStart(), reviewEnd(), size && { size, heading: ms => ownHdgAt(ms / 1000) });
-        const sized = (/** @type {any} */ s) => s && s.A + s.B > 0 && s.C + s.D > 0 ? s : null;
+        const sized = (/** @type {any} */ s) => s ? V.hullSize(s) : null;
         passes = { key, tracks: S.csv?.tracks, rows: all.flatMap(mmsi => { const track = V.aisTrack(aisSources, mmsi, source), pass = track && nearest(track, sized(ais.statics[mmsi])); return pass ? [{ mmsi, ...pass }] : []; }) };
       }
       return passes.rows.map(({ mmsi, t, range, bearing, row, hull }) => {

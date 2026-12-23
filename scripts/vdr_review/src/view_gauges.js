@@ -50,8 +50,8 @@
     const figure = (/** @type {string} */ name, /** @type {string} */ body) => '<div class="gauge ' + name + '">' + body + '</div>';
 
     // ---- 船形俯視圖：相對風的箭頭由風來的方向指向船；橫移箭頭指向船移動的方向 ----
-    const wind = (values.wind || []).filter((/** @type {any} */ x) => x.ref === 'R');
-    // A speed log with sideways speed, over the ground where it measures that. With several, the first is drawn and named.
+    // With several wind gauges or speed logs the first is drawn and named. A log counts with sideways speed, over the ground where it measures that.
+    const winds = [...grouped((values.wind || []).filter((/** @type {any} */ x) => x.ref === 'R'), x => x.port + '|' + x.talker)].sort((a, b) => byName(a[0], b[0])).map(x => x[1]), wind = winds[0] || [];
     const logs = [...grouped(values.speedLog, x => x.port + '|' + x.talker).values()].sort((a, b) => byName(a[0].port, b[0].port)).map(rows => {
       const basis = ['ground', 'water'].find(k => rows.some(x => x[k][1] != null || x[k][2] != null));
       return basis ? { basis, rows, stern: rows.some(x => x[basis][2] != null) } : null;
@@ -80,7 +80,7 @@
         art += '<text class="' + (v < 0 ? 'end' : 'start') + faded + '" x="' + (100 + 21 * to) + '" y="' + (y - 7) + '">' + esc(sided(v, '')) + '</text>';
       }
       const notes = (wind.length ? line(w ? tr('conn.wind.R', { angle: String(Math.round(w.x.angle) % 360).padStart(3, '0') + '°',
-        speed: w.x.speed.toFixed(1) + ' ' + tr('conn.unit.' + w.x.unit) }) + w.age : tr('conn.row.wind') + ' —') : '')
+        speed: w.x.speed.toFixed(1) + ' ' + tr('conn.unit.' + w.x.unit) }) + (winds.length > 1 ? ' ' + sourceLabel(w.x.port) : '') + w.age : tr('conn.row.wind') + ' —') : '')
         + (log ? line(tr('conn.gauge.' + log.basis) + (logs.length > 1 ? ' ' + sourceLabel(log.rows[0].port) : '') + (speeds.some((/** @type {any} */ v) => v != null) ? s?.age : ' —')) : '');
       return figure('ship', '<svg viewBox="14 14 172 172">' + art + '</svg>' + notes);
     }

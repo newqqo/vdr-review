@@ -260,7 +260,7 @@ const rows={
  'ui.playAgainHint':['一直重播同一段：正在播的活動段或句子，平常播放時是剛聽到的那段；再按一次取消','Plays the same piece over and over: the activity part or line being played, otherwise the sound just heard. Press again to stop repeating.','同じ所を繰り返し再生します。再生中の区間または文、通常の再生中はいま聞いた所です。もう一度押すと解除します','一直重播同一段：正在播的活动段或句子，平常播放时是刚听到的那段；再按一次取消'],
  'ui.followPlayback':['跟隨播放','Follow playback','再生に追従','跟随播放'],
  'ui.backToPlayback':['回到播放位置','Back to playback position','再生位置に戻る','回到播放位置'],
- 'ui.advancedHint':['只顯示或收起拆句、合併等按鈕；波形起迄線隨時可拖','Only shows or hides split/merge buttons. Waveform boundaries and shortcuts are always available.','分割・結合などのボタンの表示だけを切り替えます。波形の境界とショートカットは常に使用できます。','仅显示或收起拆句、合并等按钮；波形起止线和快捷键始终可用'],
+ 'ui.advancedHint':['只顯示或收起拆句、合併等按鈕；波形起迄線隨時可拖','Only shows or hides buttons such as split and merge. The boundaries on the waveform can always be dragged.','分割・結合などのボタンの表示だけを切り替えます。波形の境界は常にドラッグできます。','仅显示或收起拆句、合并等按钮；波形起止线随时可拖'],
  'ui.blankCue':['＋ 空白句','＋ Blank sentence','＋ 空の文','＋ 空白句'],
  'ui.undo':['↶ 復原','↶ Undo','↶ 元に戻す','↶ 撤销'],
  'ui.stripHint':['播放位置前後30秒；綠色＝聲音活動指標，彩色＝句子（依講者）；點句子選取，點空白跳轉','30 seconds around the playhead. Green: audio activity; colors: lines by speaker. Click a line to select it, or empty space to seek.','再生位置の前後30秒。緑は音声活動、色帯は話者別の文。帯をクリックして文を選択、空白で時刻移動。','播放位置前后30秒；绿为声音活动，彩色为句子（依说话人）；点击句子选取，点击空白跳转'],

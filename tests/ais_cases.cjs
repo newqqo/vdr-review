@@ -79,6 +79,12 @@ const cases = {
       ...recs(15, ship(200000102, 7, 8, 62)), ...recs(70, ship(200000101, 7, 8, 5), 'VDO')]);
     return { changes: d.fixChanges.map(e => [e.t / 1000, e.kind, e.talker, e.port, e.sentence, e.prev?.state ?? null, e.state]), fixes: d.ownFixes.map(f => [f.t / 1000, f.fix ?? null]) };
   },
+  // Times of a shore export that say no zone themselves: the heading of the column may name it, else the chosen zone counts.
+  shoreZone() {
+    const G = require(SRC + '/gatehouse.js'), at = (heading, time) => { const t = G.parseCsvText(heading + ',mmsi,lat,lon\n' + time + ',200000101,1,2\n', 9).tracks['200000101'][0][0]; return new Date(t).toISOString().slice(11, 16); };
+    const plain = '2031-05-06 08:00:00';
+    return { utc: at('timestamp_utc', plain), cst: at('Timestamp_CST', plain), chosen: at('timestamp', plain), said: at('timestamp_cst', '2031-05-06T08:00:00Z') };
+  },
   // How long the last report stays on the map: a vessel, then a station.
   age() {
     const track = [[0, 1, 2]], of = (minutes, ...limits) => { const r = W.targetAt(track, minutes * 60000, ...limits); return r ? r.faded : null; };

@@ -76,3 +76,14 @@ def test_closed_panel_draws_nothing_and_opening_it_draws_the_current_moment():
     assert r["before"] == {"conningGauges": 0, "conningRudder": 0, "conningList": 0}
     assert r["opened"] == r["after"] == {"conningGauges": 1, "conningRudder": 1, "conningList": 1}
     assert list(r["none"]) == ["conningList"]
+
+
+def test_two_instruments_of_one_kind_have_a_row_each():
+    r = case("instruments")
+    assert r["both"] == ["轉向率（in c1）: 右 5.0°/分", "轉向率（in c2）: 左 2.0°/分", "風（in c1）: 相對風 090°・10.0 kn", "風（in c2）: 相對風 100°・12.0 kn",
+                         "水深（in c1 SD）: 換能器下 20.0 m", "水深（in c1 VD）: 換能器下 30.0 m"]
+    # The arrow is that of the first one, which is named.
+    assert r["picture"] == ["相對風 090°・10.0 kn in c1"]
+    # Relative wind from one input and true wind from another, or two references of depth, are not two of a kind.
+    assert r["one"] == ["轉向率: 右 5.0°/分", "風: 相對風 090°・10.0 kn · 理論風（相對船艏）080°・12.0 kn", "水深: 換能器下 20.0 m · 水面下 28.6 m"]
+    assert [x.split(" · ")[1] for x in r["heading"]] == ["設定航向 10.0°", "設定航向 10.0° M"]

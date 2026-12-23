@@ -87,3 +87,7 @@ def test_a_position_is_no_longer_held_once_its_own_device_reports_no_fix():
 
 def test_values_stay_in_time_order_when_the_records_are_not():
     assert case("unsorted") == {"runs": [[-5, 89], [0, 90]], "rising": True, "others": 10}
+
+
+def test_north_sent_as_360_is_north():
+    assert case("north") == {"hdg": [[0, 359.9], [1, 0], [2, 0.1]], "cog": [[0, 0]]}

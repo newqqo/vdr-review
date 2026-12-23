@@ -46,6 +46,8 @@ const cases = {
     const rpm = (sec, source, n, v, pitch) => rec(sec, 'd6', `ERRPM,${source},${n},${v},${pitch},A`);
     return {
       telegraph: show(lanes([etl(1, 'c12', 'A', '04'), etl(5, 'c12', 'O', '13'), etl(7, 'c12', 'A', '13'), etl(1, 'c2', 'A', '02'), etl(9, 'c2', 'A', '')])),
+      // A ship going astern reaches below the zero line; a log at rest that reads −0.1 does not move it.
+      astern: [-0.1, -3.4].map(v => T.speeds([[0, 8], [1, 2], [2, v]].map(([utc, stw]) => ({ utc, sog: null, stw })), 0, 3000, names.tr).map(l => [l.key, l.min, l.max])),
       speeds: show(lanes([rpm(1, 'E', 0, -480, ''), rpm(1, 'S', 1, 95, 100), rpm(2, 'S', 1, 90, 100), rpm(1, 'S', 2, 94, 40), rpm(2, 'S', 2, 94, 35)])),
       rot: show(lanes([rec(1, 'c2', 'HEROT,-12.0,A'), rec(2, 'c2', 'HEROT,-13.0,V')])),
       none: [lanes([]).length, T.lanes(undefined, 0, 1, names).length, T.heightOf([], [{}])],

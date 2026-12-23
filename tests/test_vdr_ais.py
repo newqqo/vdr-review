@@ -67,3 +67,8 @@ def test_the_own_position_says_when_it_is_no_satellite_fix():
 
 def test_a_station_stays_on_the_map_longer_than_a_vessel():
     assert case("age") == {"vessel": [False, True, None], "station": [False, False, True, None]}
+
+
+def test_the_heading_of_a_shore_export_may_name_the_zone_of_its_times():
+    # The chosen zone here is +9.
+    assert case("shoreZone") == {"utc": "08:00", "cst": "00:00", "chosen": "23:00", "said": "08:00"}

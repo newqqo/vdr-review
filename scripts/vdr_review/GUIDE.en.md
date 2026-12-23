@@ -40,10 +40,10 @@ To continue on another computer or browser, load the same VDR folder first, then
 | JRC JCY-1800/1850 | The raw folder that contains `Audio` and `Log` |
 | JRC JCY-1900 | The raw folder that contains `Internal_Storage` |
 | FURUNO VR-7000/7000S | The folder Live Player extracted in Furuno Format, with `block.*` and `Track.txt` |
-| FURUNO older models, per-stream export | The folder with `audio0.*`, `serial.*` and `Track.txt` |
-| HLD-B | The level that holds the hourly folders (10 digits) |
+| FURUNO older models such as the VR-3000 series, per-stream export | The folder with `audio0.*`, `serial.*` and `Track.txt` |
+| Highlander HLD-B2 and HLD-S2 (HLD-B export) | The level that holds the hourly folders (10 digits) |
 | Per-file exports named `yymmdd,hhmmss,kind,sequence`, such as Danelec DM100 | The whole export, with the date folders and the settings folder |
-| Danelec download file | The folder with the `.vee` file, or drop the `.vee` file on its own |
+| Danelec download file, also from the Sperry Marine VoyageMaster IV | The folder with the `.vee` file, or drop the `.vee` file on its own |
 | Exports with one folder per minute | The level that holds the minute folders (year-month-day-hour-minute) and `sys.ini` |
 
 - Any folder above it also works. When it holds several recordings, the tool lists each one (format, folder, number of audio files and the dates its file names give) and reads only the one you choose; "Choose another" switches to a different one. Several folders dropped together are listed the same way.
@@ -52,22 +52,22 @@ To continue on another computer or browser, load the same VDR folder first, then
 - Extract archives first. When no recording is found, the screen says what it saw, with the file count and the most common extensions, and lists the folder to choose for each maker.
 - The [format notes](FORMATS.en.md) say what each format's reading is based on, and its limits.
 
-After reading, the start screen lists the number of channels, the recording time, the result of checking the file list, and whether there is navigation data. "Details" gives each channel's files, codec and time basis.
+After reading, the start screen lists the number of channels, the recording time, the result of checking the file list, and whether there is navigation data. "Details" gives each channel's number of files, codec and time basis.
 
-Empty or incomplete files, for example after an interrupted copy, are not used: the summary names them and "Details" gives the reason. The time of a missing audio file is a gap; a missing navigation data file does not affect the sound. Reading stops only when no audio file can be read.
+Empty or incomplete files, for example after an interrupted copy, are not used: the summary names them and "Details" gives the reason. The time of a missing audio file is a gap; a missing navigation data file does not affect the sound. Reading stops only when no audio file can be read; a FURUNO export stops at the first file that is damaged or does not match the check list.
 
 The summary also gives the start and end of each period of more than 30 seconds without audio on any channel; when there are more than 3, it gives the 3 longest.
 
 ### Time range and time zone
 
-- Leave the time empty to load the whole recording. With an "Incident time", the tool loads a number of minutes before and after it. To set a start and end or a case name, open "Custom range / case name".
-- "Display time zone" starts at this computer's time zone. Change it to the zone of the ship's clock (for example +8 for Taiwan). When you reopen the same folder, the zone you entered last time is used.
+- Leave the time empty to load the whole recording. With an "Incident time", the tool loads a number of minutes before and after it. To set a start and end or a case name, open "Custom range / case name". "Filename prefix" there begins the name of every exported file; left empty, it is the ship's name.
+- "Display time zone" starts at this computer's time zone. Change it to the zone of the ship's clock (for example +8 for Taiwan). When you reopen a folder with "Continue: folder name", the zone you entered last time is used; when you choose the folder again, check the zone again.
 
 ### Adding other data
 
 "Add other data (optional)" takes:
 
-- **AIS tracks**: GateHouse CSV or ZIP files. The time column should carry a time zone; times without one are read in the "Display time zone".
+- **AIS tracks**: GateHouse CSV or ZIP files. Times without a time zone are read as UTC in a column named `timestamp_utc`, as +8 in `timestamp_cst`, and otherwise in the "Display time zone".
 - **Chart layers**: SHP ZIP files of fairways, depth contours, aids to navigation, wrecks and so on, in WGS84 latitude/longitude. After loading, "+ Charts" above the map adds them too, and so does "Add chart layers (SHP ZIP)" in "Layers". The same file chosen again is not drawn twice. Files for Taiwan can be applied for at the Ministry of the Interior's marine information platform (ocean.moi.gov.tw). The layers are for reference only, not navigational charts, and their data date may differ from the accident date.
 
 Most VDRs record the AIS of other ships, so nothing needs to be added. Some models or exports do not have it; the bottom left of the map then says that the loaded period has no AIS from other ships, and "Add AIS files" adds it on the spot, without loading again.
@@ -103,7 +103,7 @@ By default there is no basemap: the map draws latitude and longitude lines and m
 - The menu to the right of the speed is the playback mode: "Continuous" plays on; "Skip silence" jumps over two seconds or more without sound; "Stop after each" stops when a stretch of speech ends, see "[Typing stretch by stretch](#typing-stretch-by-stretch)".
 - In the jump field, enter "2026-01-01 00:10:00", or the time alone. "+1:20" means 1 minute 20 seconds from the start of the range. After the jump the cursor is in the typing box, so Space plays.
 - When the progress bar has focus, the arrow keys move 1 second, PageUp/PageDown move 1 minute, and Home/End go to the start and end. Dragging with the mouse gives steps as fine as 0.1 second.
-- The timeline below the progress bar: the top row shows the lines on this channel (solid = ordinary lines, hollow = not listened to yet, half-filled = unclear), and hatching marks missing audio. In the bottom row, vertical bars are digital input changes, purple triangles are telegraph and steering-mode changes, and red diamonds are alerts and other events. Hover to see which event a mark is. "Legend" at the right end explains the marks.
+- The timeline below the progress bar: the top row shows the lines of the channels being heard (solid = ordinary lines, hollow = not listened to yet, half-filled = unclear), and hatching marks missing audio on the channel in the channel list. In the bottom row, vertical bars are digital input changes, purple triangles are telegraph and steering-mode changes, and red diamonds are alerts and other events. Hover to see which event a mark is. "Legend" at the right end explains the marks.
 - Click an event mark to go to that event; click anywhere else to go to that time. You can also click through the "Events" list.
 - "Mark" opens a field for what happened at this moment (it may stay empty). Enter adds it to the event notes; Esc cancels.
 
@@ -121,7 +121,7 @@ By default there is no basemap: the map draws latitude and longitude lines and m
 
 Below the playback bar are the position, heading, speed, rudder angle, telegraph and other values at the playback position. All come from what the instruments sent to the VDR.
 
-- Only data already received at that moment is used. Position looks back 10 seconds; heading, speed and similar values look back 6 seconds. Beyond that, "—" is shown.
+- Only data already received at that moment is used. Position looks back 10 seconds; heading, speed and similar values look back 6 seconds. Beyond that, "—" is shown. Rudder angle, steering mode, telegraph and revolutions keep the last value and give its age once it is over 10 seconds old (2 minutes for the steering mode and the telegraph).
 - Hover over a value for its source, receive time and age. If more than one input sends a rudder angle, all are listed, each with its source.
 - Position, SOG, COG, heading and STW each come from one device, because two devices read slightly differently and a mix of them would jump back and forth. Position, SOG and COG come from the satellite receiver, or from the speed log if there is none; heading from the gyro, or else from the satellite compass, speed log or autopilot; STW from the speed log. Of two devices of the same kind, the first in the order of the input ports is used. The next device takes over only when the one in use has sent nothing for 6 seconds, until it is back. The hull on the map, the curves and the exports use the same values.
 - Words in brackets after the position mean that it is no satellite fix: "estimated" was worked out by the device from course and speed, "manual input" and "simulator" are what the device says of itself, and "no fix" means that the ship's own AIS reports its positioning device as not working. Once a device itself reports that it has lost its fix, the earlier position is no longer shown: the row reads "— (no fix)". When this began and ended is listed as "Position fix" in [Events](#events).
@@ -140,7 +140,7 @@ Below the playback bar are the position, heading, speed, rudder angle, telegraph
 - When something is hard to make out, press "Repeat" beside the time: the sound just heard plays over and over while you type. Press it again to stop repeating and play on. While an activity part or a line is playing, that part or line is what repeats; after you press again it plays to its end and stops.
 - While repeating, −3 makes the piece begin earlier; another channel repeats the same time on that channel; a jump elsewhere stops repeating.
 - With the cursor outside any text field, just type: the cursor goes back to the typing box.
-- Press "Speaker" above the typing box to choose who is speaking: for the line being typed, or for the line just finished if you have not started a new one. The cursor then returns to the typing box.
+- Press "Speaker" above the typing box to choose who is speaking: for the line being typed, or for the line just finished if you have not started a new one. The cursor then returns to the typing box. To add one to the list, type the name in "+ New speaker" and press Enter; right-click a speaker to remove it.
 
 ### Typing stretch by stretch
 
@@ -181,9 +181,9 @@ When an urgent order is read back before it is finished: type the order, press "
 
 - During playback, clicking a line plays from it. While paused, a click only moves to its start, so you can edit in silence.
 - After correcting a line, press Enter: the cursor returns to the typing box. Shift+Enter adds a line break.
-- When a line is selected, buttons such as pause/resume, clip, unclear and delete appear below it.
-- The buttons to split, to merge and to change the start and end appear after you tick "Show advanced tools" under "Advanced". The choice is remembered.
-- To split a line, put the text cursor where the text is to be cut and press "Split"; listen, or click on the waveform where the second person begins, and press "Split" again.
+- When a line is selected, buttons such as pause/resume, clip, unclear and delete appear below it. A clip has 0.5 seconds more before and after the line.
+- The buttons to split, to merge and to change the start and end appear after you tick "Show advanced tools" under "Advanced". The choice is remembered. Ticked, it also shows "Start = now" and "End = now", which set the times to the playback position; "Trim silence", which takes off the ends without sound; "Split by waveform" and "Split by punctuation", which make several lines at once; and "Extract sentence", which moves the selected words to a line of their own at the playback position.
+- To split a line, put the text cursor where the text is to be cut and press "Split"; listen, or click on the waveform where the second person begins, and press "Split" again. When the playback position is already inside the line, it is split there at once.
 - Click the speaker on a line to change it. While the menu is open, press 1–9 to pick one. Click "Unclear" or "Overlap" on a line to remove the mark.
 - "Filter & view" has search, the filter by mark, Compact and Follow playback. When a filter is active, a dot appears beside it, and "Showing 1 of 18" and "Clear filter" appear above the list.
 - With "Follow playback" on, the list scrolls to the line at the playback position. It stops when you scroll away; "Back to playback position" resumes it.
@@ -202,13 +202,13 @@ Lines you type yourself need no confirming. Lines imported from subtitles are ma
 
 1. Press "Export clip / Import SRT", choose the range, tick the channels, and press "Audio (WAV)", or "Whole recording (WAV)" for all of it. For each channel the ZIP holds a WAV, a time-alignment JSON and a source manifest.
 2. Transcribe that WAV with any tool that supports SRT.
-3. Press "Import SRT" and choose the SRT file, then the channel and the time-alignment JSON of the same channel, and press "Confirm alignment and import". Imported lines are marked "Not listened yet" and must be checked by listening.
+3. Press "Import SRT", choose the SRT file, check the channel and "Time alignment", and press "Confirm alignment and import". "Time alignment" lists the WAV files exported in this case, and the one with the same name is already chosen; if yours is missing, choose the time-alignment JSON of that channel, or "Enter audio start manually". Lines already on the channel are kept. Imported lines are marked "Not listened yet" and must be checked by listening.
 
 ### Saving the case
 
 - "Save case" writes one JSON case file and later updates the same file. A yellow dot on the button means unsaved changes. If the browser can only download a copy, the screen says the case is not saved yet; replace the existing case file with the download.
 - The browser's own copy is for recovery after a crash. It is not a saved case. Type a recording in one tab only; with two tabs open, a warning shows beside the save status.
-- "Open case": when there are no lines yet, everything is loaded, including event notes and the time correction. When there is already content, the main button is "Merge", which only adds lines and does not replace what is there. When the page was reloaded and the content of the case file is still on screen, opening the file just goes on with it, and saving goes to the same file.
+- "Open case": when there are no lines yet, everything is loaded, including event notes and the time correction. When there is already content, the main button is "Merge; keep current content", which only adds lines, keeps both where they overlap, and leaves event notes and the time correction as they are; to replace everything, use "Replace current content" under "Other options". "Back to before the case was loaded" takes a load back. When the page was reloaded and the content of the case file is still on screen, opening the file just goes on with it, and saving goes to the same file.
 - The case file is limited to 64 MiB. When handing over, both sides should use the same or a newer version of the tool. When several lines share a subtitle source, the file is saved as v5, which versions before 1.8.1 refuse to open.
 - Before handing over, press "Save case", keep the previous version, and reopen the new file to check it.
 - If a readback in an older file is missing its original line, its content is kept and listed to confirm. Check it and save a new copy.
@@ -221,11 +221,11 @@ Lines you type yourself need no confirming. Lines imported from subtitles are ma
 - Dragging the map or pressing the arrow keys turns "Follow" off. "Back to own ship" turns it on again.
 - The ruler under the zoom buttons is "Measure". Press it and click two points on the map: the end of the line gives the distance, in nautical miles and meters, and the true bearing from the first point to the second. The next click starts another line; press the ruler again to turn it off. It measures the points you click: a ship's symbol marks where its position was fixed, not its hull.
 - The small dark-gray triangles are AIS targets, drawn at the last report received by the playback position; positions between reports are not guessed. A triangle points along the heading, or the COG when there is no heading, and is a dot when there is neither. A report older than 3 minutes is faded; one older than 10 minutes is not drawn.
-- Hover over a target for its name, MMSI, report time, SOG and COG; click it to make it the other vessel. The other vessel is orange, with its name. When it is off the map, the edge of the map gives its name, distance and direction; click that to fit both ships.
+- Hover over a target for its name, MMSI, report time, SOG and COG; click it to make it the other vessel. You can also choose it under "Vessel sizes and other vessel" in "[Speed & heading](#speed--heading)", which lists the 25 nearest of those that came within 3 km. The other vessel is orange, with its name. When it is off the map, the edge of the map gives its name, distance and direction; click that to fit both ships.
 - Aids to navigation, base stations and search and rescue aircraft are drawn separately. They cannot be made the other vessel and are left out of the distance between ships. A purple diamond is an aid to navigation (a buoy, a beacon and so on; dashed for a virtual aid, red when it reports being off position), a gray square is an AIS base station and a gray cross is a search and rescue aircraft. Hover for the name, type, MMSI and time of the last report. Aids and base stations are faded when the report is older than 10 minutes and not drawn after 30 minutes. Aids and base stations in GateHouse files are not included.
 - The own ship's position comes from the own-ship AIS the VDR recorded; if there are fewer than 10 records within 10 minutes before and after the range, GPS is used instead. When the position falls between two fixes, an "Interpolated" tag appears at the bottom left; it is only an estimate. The heading for the hull outline and the distance between ships is the nearest record within 3 seconds.
 - When there is no position at this moment, a note below the map gives the time of the next one; press "Go there".
-- "AIS source" is "VDR first" by default: the VDR shares the clock of the recording, and GateHouse is used only for ships the VDR did not receive. The two are never merged; on the map VDR is solid and GateHouse dashed.
+- "AIS source", under "Vessel sizes and other vessel", is "VDR first" by default: the VDR shares the clock of the recording, and GateHouse is used only for ships the VDR did not receive. The two are never merged; on the map VDR is solid and GateHouse dashed.
 
 ## Radar and ECDIS screens
 
@@ -233,8 +233,8 @@ Lines you type yourself need no confirming. Lines imported from subtitles are ma
 - Click an image to enlarge it. Zoom with the wheel or +/−, move by dragging or with the arrow keys, and double-click or press 0 to fit the window. Below it you can play/pause, go back or forward 3 seconds, and switch source with ‹ ›.
 - Press "Measure" under an enlarged image to measure between two points on it. First measure a known distance, such as from the center to a range ring, and type its length in nautical miles; the lines after it are converted to nautical miles and meters, with the angle clockwise from the top of the image. The scale does not follow the range set on the radar; the row below tells which image it was taken from. After a range change, measure a known distance again to reset it. Each source has its own scale, which is not kept after the page is closed.
 - "Save picture" saves the image shown now as PNG. The picture itself is identical, dot for dot, to the one in the recording; a white strip below it gives the source, image time, VDR receive time (display time zone), recording file name and tool version.
-- "Select frames by", under "ⓘ About", is "Image time" by default; an image without one uses the receive time. To compare with the JRC playback program, choose "VDR receive time". The difference between the two cannot be used directly as the recording's time correction.
-- When playback has not reached a source's first image, the time of that image is shown; press "Go there".
+- "Select frames by", under "ⓘ About", is "Image time" by default; an image without one uses the receive time. To compare with the JRC playback program or FURUNO Live Player, choose "VDR receive time". The difference between the two cannot be used directly as the recording's time correction.
+- When playback has not reached a source's first image, the time of that image is shown; press "Go there". The line below an image says when it is more than 30 seconds old, when the radar is on standby and when there is no image input.
 - Below an ECDIS screen are the charts in use at the time, when the recording has them. Where there is little room only their number is given; hover over it or enlarge the image for the list.
 - Enlarging a `.vee` screen lists the counter and delay fields in the file. They are not used to adjust the time.
 - Values on the screens are what the equipment displayed. Where the file does not say whether a source is radar or ECDIS, it is given a number.
@@ -251,11 +251,11 @@ Sound activity on each channel. Click a channel to switch to it; click the wavef
 
 ![The "Events" tab](https://newqqo.github.io/vdr-review/manual/events.en.png)
 
-- Lists transcript lines, telegraph and steering, alerts, the VDR event log, doors, messages, [digital inputs](#inputs) and notes in time order. Click a time to go there; for a transcript line this also switches to its channel. You can filter by type and export a CSV. 500 rows per page. The "Type" column is left out where the area is not wide enough.
+- Lists transcript lines, telegraph and steering, alerts, the VDR event log, doors, messages, [digital inputs](#inputs) and notes in time order. Click a time to go there; for a transcript line this also switches to its channel. You can filter by type and export a CSV; the browser remembers the types you turned off. 500 rows per page. The "Type" column is left out where the area is not wide enough.
 - The search looks at the item, content and change in the table and ignores case and character width. Words separated by spaces must all be present. The numbers beside the types count the matching rows, and the exported CSV holds only what is listed.
 - "Copy table" puts the events listed now, including those on other pages, on the clipboard. Pasted into Word or Excel they are a table: time, item and content, then the heading, course, speed, rudder and telegraph at that time, or the revolutions where a recording has no telegraph. The values are those of the ship-state row under the player: the last ones received by then. An item with no value in any row gets no column. For more than 2,000 rows, filter first or use the CSV. Under "By alarm" it copies the alarm table.
 - "Position fix" rows tell when each positioning device lost or regained its satellite fix, and when it changed to an estimated, manual or simulated position. They belong to the type "Alerts". They come from what the device itself sends (GGA, GNS, RMC and the ship's own AIS, VDO); a change between an ordinary and a differential fix is not listed. A device that stops sending has no state to list; see the periods recorded per source in [Streams](#streams).
-- Telegraph and steering mode rows are changes of state. The first order and the first answer received from each telegraph are listed too, as "First received": from a telegraph that sends only when operated, that is an operation; from one that repeats its state all the time, it is only the position at the start of the loaded period. Alerts (ALR, ALF, ALA, FIR, WAT) and doors (DOR) are listed when their state changes, and when first seen if already active. Alert lists (ALC) are listed when their contents change. General events (EVE) and text messages (TXT) are listed as sent. Repeats within 60 seconds are merged into one row, and so are those one source sends again at a fixed interval, with the interval and the count (one row for each message when it repeats several in turn). AIS safety messages (types 12 and 14) are listed with the sender's MMSI and the text, and with the addressee when there is one. If an event sentence carries an item number and name (such as `001_…`), they are listed too.
+- Telegraph and steering mode rows are changes of state. The first order and the first answer received from each telegraph are listed too, as "First received": from a telegraph that sends only when operated, that is an operation; from one that repeats its state all the time, it is only the position at the start of the loaded period. When control passes to another place, the place is given after the position. Alerts (ALR, ALF, ALA, FIR, WAT) and doors (DOR) are listed when their state changes, and when first seen if already active; another priority of an alert is a change too. A section message about fire, water level or doors gives the count of active points, and a count of 0 is not active. Alert lists (ALC) are listed when their contents change. General events (EVE) and text messages (TXT) are listed as sent. Repeats within 60 seconds are merged into one row, and so are those one source sends again at a fixed interval, with the interval and the count (one row for each message when it repeats several in turn). AIS safety messages (types 12 and 14) are listed with the sender's MMSI and the text, and with the addressee when there is one. If an event sentence carries an item number and name (such as `001_…`), they are listed too.
 - Alert sentences (ALF) and alert lists (ALC) are shown with their alert numbers. The list carries numbers only; the name in brackets is added by the tool: the title from the same device's alert sentence where there is one, otherwise, for the numbers every maker shares (IEC 62923-2, 3002 to 3123), the standard meaning and priority. Several of the same alert share one name.
 - A maker's own numbers have no common meaning; look them up in the alert table of that equipment's manual. They are 10000 or higher, or follow the maker's three letters (such as `FEC` for FURUNO). For the VDR's own alerts, see [Codes on the VDR's panel](#codes-on-the-vdrs-panel) for the Danelec DM100–DM500, Sperry VoyageMaster II–IV, FURUNO VR-3000 and VR-7000, Highlander HLD-B2/S2 and JRC JCY-1800/1850, and section 6.3 of the instruction manual 7ZPNA4384K for the JRC JCY-1900.
 - The numbers in ALR and ALA are set by each device or ship. Where the sentence has no text, see that equipment's manual or the ship's alarm list.
@@ -273,16 +273,17 @@ Sound activity on each channel. Click a channel to switch to it; click the wavef
 - Rudder angle, rudder order, telegraph, revolutions, wind, speed log, depth and other values at the playback position, with pictures. The ship shows the relative wind and the transverse speed of bow and stern (port red, starboard green); the wind arrow points where the wind blows to, and the transverse arrow where the ship moves. On the rudder bar, ▼ is the order. On the telegraph, the filled step is the answer and ◀ is the order.
 - What the recording does not contain is not listed. A value with no update for over 10 seconds (2 minutes for the telegraph and steering mode) says so and is faint.
 - When two or more devices send a heading, each one that the [ship state](#ship-state) does not use has a row of its own, such as "VDTHS heading", so you can see how far they differ.
+- When two instruments send the same thing (rudder angle, rudder order, rate of turn, wind or depth), each has a row with its source; the wind on the ship is that of the first source. A set heading from magnetic north is followed by "M".
 - Some ships send the engine speed in sensor sentences (XDR). Each identifier has its own row, such as "Rotational speed (TT01)". The equipment chooses the identifiers, and they do not say which is the order and which the actual speed. If the vendor's layout in a Danelec `.vee` names it, the name follows the identifier, as in "Rotational speed (TT01 “RESPONSE”)". Someone typed that name in, and it can be the wrong way round.
 - When a sentence holds exactly two speeds, the tool works it out from the values: the one that moves first and then stays put is the order, and the one that follows and varies is the actual speed. Where this is clear, the name ends with "inferred order" or "inferred actual", and the curves draw the order as a dashed line. This is inferred, not stated by the equipment; the ship's documents for the engine remote control system can confirm it. At a constant speed, or with too few changes, nothing is added; look at the curves yourself.
 - "Invalid (1639)" is an over-range value from the equipment, not a speed, and is not drawn. The side of a thruster follows the sign, negative for port and positive for starboard, as in the maker's player. A bare number with + or − means that the sentence does not say whether it is speed or pitch.
 - "Not read: …" means that the tool found nothing it can decode in this period. The ship may still have recorded it: see which sentences arrived under "[Streams](#streams)", or check with the vendor's player.
 - "Propulsion demand" comes from the `PRC` sentences: the lever position, the ordered speed or the ordered pitch. On some ships the telegraph was not recorded and the engine orders are only here.
-- "Find" goes to a chosen move: any astern, each telegraph step (such as Full astern), astern and stop among the propulsion demands, rudder angles of 30° or more, and a reversed shaft (against the way it mostly turned; where the recording has the state of an ahead and astern clutch, astern). A propulsion demand that reaches −10 (rpm or %) counts as astern and one within ±5 as stop; some equipment still sends a revolution or two when stopped. A ship with neither a telegraph nor propulsion demands, but with an engine speed inferred to be the order, gets "Ordered astern (inferred)" and "Ordered stop (inferred)" instead. Each place gives its time, the seconds between order and answer or the largest angle, and how long it lasted; if astern went on to a higher step, that step and its time are given too. ◀ ▶ go to the previous and next one.
+- "Find" goes to a chosen move: any astern, each telegraph step (such as Full astern), astern and stop among the propulsion demands, rudder angles of 30° or more, and a shaft reversed or a pitch astern (against the way the shaft mostly turned, or a pitch of −10% or beyond; where the recording has the state of an ahead and astern clutch, astern). A propulsion demand that reaches −10 (rpm or %) counts as astern and one within ±5 as stop; some equipment still sends a revolution or two when stopped. A ship with neither a telegraph nor propulsion demands, but with an engine speed inferred to be the order, gets "Ordered astern (inferred)" and "Ordered stop (inferred)" instead. Each place gives its time, the seconds between order and answer or the largest angle, and how long it lasted; if astern went on to a higher step, that step and its time are given too. ◀ ▶ go to the previous and next one.
 - Some equipment sends the telegraph order and its answer in turns, about 1 second apart, so an answer can be listed before its order. A difference of about 1 second does not tell which came first.
 - Two telegraphs given the same order within half a minute are one place. When the orders differ, or only one of them was answered, each is listed by name.
 - "Sudden loss of speed" lists the 5 places where the ship lost most speed within 20 seconds, the largest first, for example "7.9 → 4.6 kn in 9 s". A collision, a contact or a grounding is often among the first, but so is a crash stop: listen and look at the screens before you decide. A contact at low speed takes off less and may come further down; losses under 0.2 knots, and those of a ship making less than 0.5 knots, are not listed. Without speed over ground, speed through the water is used.
-- "Many orders and much talk" picks the 5-minute periods with the most telegraph changes and rudder movements, then ranks them by how much sound they have. Without a telegraph, propulsion demands or the inferred ordered speed are counted instead. Entering and leaving port often looks the same, so listen before you judge.
+- "Many orders and much talk" picks up to 10 periods of 5 minutes with the most telegraph changes and rudder movements of 10° or more. Those with the most movements come first, and much sound moves a period further up. Without a telegraph, propulsion demands or the inferred ordered speed are counted instead. Entering and leaving port often looks the same, so listen before you judge.
 - "Own condition…" finds a number of your own, such as "Depth 15 or less" or "Rudder angle 20 or more, either side". It offers the speeds and the values drawn under "[Speed & heading](#speed--heading)". Each place gives its start, the highest or lowest value and how long it lasted. A value that wavers around the limit is one place unless it stays away for more than 30 seconds. Orders are left out where the actual value was recorded. The first number is near the highest value in the recording (the lowest for depth); once you change it, it is remembered and ready for the next recording.
 - If the display settings in a Danelec `.vee` explain the steering gear pumps, each pump's running state, port and starboard orders and alarms are listed.
 - Some Danelec recordings have no standard rudder sentence. The rudder angle is then converted with the display settings in the recording; "[Streams](#streams)" shows the scale used. Words in brackets beside the rudder order (such as an order from the autopilot only) come from those settings; orders given by hand are then not in this row.
@@ -296,7 +297,7 @@ Sound activity on each channel. Click a channel to switch to it; click the wavef
 - Each vessel is taken from the last position it sent. It is left out after 10 minutes without a new one and gray after 3 minutes. "Age" is how long before the playback position that report came.
 - Range and true bearing are measured from own position to the other vessel's position. Both are first moved forward to the playback time at their own speed and course; a vessel that sent no speed or course stays where it reported.
 - CPA and TCPA assume that both vessels keep their present speed and course. TCPA is minutes:seconds; a minus sign means the closest point is already past. "—" means that the speed or course of either vessel is missing.
-- A red row has a CPA within the limit and a TCPA still to come within the limit. The limits can be changed and are kept in this computer's browser.
+- A red row has a CPA within the limit and a TCPA still to come within the limit. The limits start at 0.5 nautical miles and 12 minutes; they can be changed and are kept in this computer's browser.
 - The range is between the two AIS antennas, not between the hulls; for the hull distance see "[Speed & heading](#speed--heading)". The values are calculated by this tool and may differ from the CPA the ship's radar or ECDIS showed at the time.
 - In "Closest in the period", the distance between the hulls is estimated from the antenna position, length, beam and heading of both ships as sent over AIS, for vessels whose antenna came within 1 nautical mile. "—" means that a size or heading is missing; the antenna distance is then used for sorting. Positions and sizes have errors: 0 does not prove contact. The size of own ship can be corrected under "Vessel sizes and other vessel".
 - "Closest in the period" moves both vessels to the same moment before measuring. Between two positions more than 1 minute apart nothing is assumed (except for a vessel that hardly moved); only the moment a position arrived counts.
@@ -305,12 +306,12 @@ Sound activity on each channel. Click a channel to switch to it; click the wavef
 
 ### Speed & heading
 
-- At the top are the speed and heading of both ships and the distance between them; below are rudder angle and order, telegraph, engine or shaft speed, propeller pitch, thrusters, rate of turn and depth. Hover to read the values at that second; click to go there.
+- At the top are own ship's SOG, STW and heading and, when another vessel is chosen, the distance between the ships; vertical dashed lines are event notes. Below are rudder angle and order, telegraph, engine or shaft speed, propeller pitch, thrusters, rate of turn and depth. Hover to read the values at that second; click to go there.
 - A solid line is the actual value or the answer, a dashed line the order. A propulsion demand lies over the speed or pitch it orders. When both engine and shaft speed were recorded, the sentence does not say which one it means, so it has a lane of its own. A ship with neither shows the lever position.
 - Each thruster has a lane with the quantity that changes (pitch, speed or a bare number), starboard above and port below. Azimuth thrusters, the speed of a thruster that also reports a pitch, and values without a quantity keep the + and − of the equipment, which do not mean port or starboard. A thruster that did nothing in the range is not drawn.
 - If there is a transcript, the top row marks when each line was spoken and its words, so you can compare when an order was heard, when the rudder moved and when the ship began to turn.
 - A line breaks where there is no new data; values in between are not guessed. A telegraph line with no update for 2 minutes turns faint. Depths are drawn apart by the echo sounder's reference; some echo sounders send 0 when they lose the bottom.
-- The distance between ships is an estimate from hull models. Enter A/B/C/D for both ships first (the distances from the AIS antenna to bow, stern, port and starboard, in meters), then press "Recalculate". For another ship lying still the middle position of the whole range is used, otherwise its AIS track is interpolated; the tooltip of "Hull distance" at the top says which. "Closest in the period" under "AIS targets" always follows the track, so the two may differ by a few meters.
+- The distance between ships is an estimate from hull models. Under "Vessel sizes and other vessel", A/B/C/D of both ships (the distances from the AIS antenna to bow, stern, port and starboard, in meters) come from AIS; if they are missing or wrong, correct them and press "Recalculate". A and C both 0 mean that the place of the antenna is not known: no hull is drawn and no distance worked out. Another vessel without a heading is given her course instead, but not below 0.5 knots. For another ship lying still the middle position of the whole range is used ("Other vessel moored" is ticked for you and can be changed), otherwise its AIS track is interpolated; the tooltip of "Hull distance" at the top says which. "Closest in the period" under "AIS targets" always follows the track, so the two may differ by a few meters.
 - "Values CSV" saves the plotted values, with position, COG and wind, as a table; see "[Values CSV](#values-csv)".
 - Event notes are edited here; for the format see [Time correction](#time-correction).
 
@@ -351,14 +352,14 @@ When the ship has two or more positioning devices, "Position comparison" lists h
 
 ### Where the values come from
 
-Instrument values are read with the public IEC 61162-1 (NMEA 0183) field definitions and are what the instruments sent to the VDR. The tool converts only two kinds of value, both with the scale stored in the recording: the rudder order in `.vee` files, and the analog inputs of FURUNO and HLD-B.
+Instrument values are read with the public IEC 61162-1 (NMEA 0183) field definitions and are what the instruments sent to the VDR. The tool converts only two kinds of value, both with the scale stored in the recording: the rudder order and, on some ships, the rudder angle in `.vee` files, and the analog inputs of FURUNO and HLD-B.
 
 ## Time correction
 
 The VDR clock may be wrong. Press "Not corrected" in the playback bar to open "Recording time calibration".
 
 1. Find an event you can hear in the recording that also has an independent time, such as the same radio call in a VTS recording.
-2. Fill in "Recording time = filename time + … s" and the basis, then press "Apply".
+2. Fill in "Recording time = filename time + … s" and the basis, then press "Apply". It can be up to 3,600 seconds either way and needs a basis; "Clear" removes the correction.
 3. Compare the recording UTC with the corrected UTC. The panel also lists the GPS reference and the shore reference; neither is applied automatically.
 
 - When the two references are far apart, go by the shore station. GPS sentences can already be several seconds late on board, and correcting by them would make the time wrong; a warning says so.
@@ -459,7 +460,7 @@ For anyone who processes the exports with a program or an AI agent. The tool has
 | `…_source_manifest.json` | Source files, decoding, gaps and hashes (source manifest) |
 | `SHA256SUMS.txt` | SHA-256 of the other nine files |
 
-File names, CSV headers and types follow the interface language; the names above are the English ones. The keys in every JSON file are fixed. CSV files are UTF-8 with a BOM and CRLF line ends, and every cell is quoted. Text that begins with `=`, `+`, `-` or `@` gets a leading `'`, so a spreadsheet does not run it as a formula. Except in the values CSV, every date and time ends with its zone, for example `UTC+8`: a spreadsheet then keeps it as text instead of showing only minutes and seconds.
+File names, CSV headers and types follow the interface language; the names above are the English ones. The keys in every JSON file are fixed. CSV files are UTF-8 with a BOM and CRLF line ends, and every cell is quoted, except numbers and the UTC column in the values CSV and the raw sentences CSV. Text that begins with `=`, `+`, `-` or `@` gets a leading `'`, so a spreadsheet does not run it as a formula. Except in the values CSV, every date and time ends with its zone, for example `UTC+8`: a spreadsheet then keeps it as text instead of showing only minutes and seconds.
 
 ### Converting times
 
@@ -478,11 +479,11 @@ File names, CSV headers and types follow the interface language; the names above
 | `state` | The list of lines of each channel |
 | `extra` | Event notes, time correction, other vessel, hull sizes and other settings |
 
-The fields of a line: `id`, `start`, `end`, `spk` (speaker), `text`, `st` (see below), `ovl` (overlapping speech), `orig` (the text of an imported subtitle) and `origNo` (its number). `st` 0: with `origNo`, imported and not listened to yet; without it, a line typed by hand. 1: listened to, or its text or time changed. 2 and 3: unclear (3 only in older files). The start and end of a line with `timing_review` have not been confirmed.
+The fields of a line: `id`, `start`, `end`, `spk` (speaker), `text`, `st` (see below), `ovl` (overlapping speech), `orig` (the text of an imported subtitle), `origNo` (its number) and `repOf` (the `id` of the line it reads back). `st` 0: with `origNo`, imported and not listened to yet; without it, a line typed by hand. 1: listened to, or its text or time changed. 2 and 3: unclear (3 only in older files). The start and end of a line with `timing_review` have not been confirmed.
 
 ### Review CSV
 
-The first 12 columns are, in order: channel, number, playback start, playback end, date and time inferred from the file name, corrected date and time, speaker, text, status (the mark, timing to confirm, which line it reads back), overlap, gap checks for the loaded range, original subtitle. Dates and times use the "Display time zone". Then comes the ship state at the start of the line: one value column per item, followed by one column per item with the source, receive time in UTC and age in seconds.
+The first 12 columns are, in order: channel, number, playback start, playback end, date and time inferred from the file name, corrected date and time, speaker, text, status (the mark, timing to confirm, which line it reads back), overlap, gap checks for the loaded range, original subtitle. Dates and times use the "Display time zone"; "Corrected date/time" is empty when the clock was not corrected. Then comes the ship state at the start of the line: one value column per item, followed by one column per item with the source, receive time in UTC and age in seconds.
 
 ### Event CSV
 
@@ -570,7 +571,7 @@ With two screens, press "Second window" in the "Layout" menu: the map, the radar
 - "Back" at the top right of a panel returns it to the main window. Pressing "Second window" again, or closing that window, brings everything back.
 - Drag the dividers between the panels to resize them, or use the arrow keys; double-click for even sizes. "Lock sizes" holds for both windows.
 - The next time, "Second window" opens with the panels that were there last, in the same sizes. "Reset layout" clears this.
-- Both windows show the same recording at the same playback position, and a time pressed in either one moves both. Space, Esc, Alt+←/→ and Ctrl+S work in both.
+- Both windows show the same recording at the same playback position, and a time pressed in either one moves both. Space, Esc, Alt+←/→, Ctrl+S and Ctrl+Z work in both.
 - If "The browser blocked the new window" appears, press the icon at the right of the address bar, allow pop-ups for this page, and press the button again.
 - While the main window is minimized, the pictures in both windows slow down or stop. The sound goes on.
 
@@ -604,10 +605,10 @@ Only the few you use all the time. For everything else, press the buttons on scr
 | Times differ by seconds to minutes | This is the error of the VDR clock; see [Time correction](#time-correction) |
 | No sound for a while | Look for hatching on the timeline; if there is any, the audio is missing, which is not silence |
 | No other ships on the map | This recording has no AIS from other ships; press "Add AIS files" |
-| The telegraph or rudder shows "—" | The ship did not send this signal to the VDR, it has not updated within the limit, or the tool does not know its form yet; "Streams" lists the sentence types received |
+| The telegraph or rudder is not listed or shows "—" | Not listed: the ship did not send this signal to the VDR, or the tool does not know its form yet; "Streams" lists the sentence types received. "—": nothing had been received by that moment |
 | A second or two off from the vendor's player | Set "Select frames by", under "ⓘ About" of the screens, to "VDR receive time"; the vendor's screens may update in the order received |
 | Opening a case is refused | The case belongs to another recording, or was saved by a newer version of the tool |
-| The file list does not match and loading stops | The files differ from when they were extracted. Keep the error message and go back to the original export; do not rename or convert files |
+| The file list does not match and loading stops | The files of the FURUNO export differ from when they were extracted, or some are missing or damaged. Keep the error message and go back to the original export; do not rename or convert files |
 | Out of memory or slow | Close other tabs and shorten the range. Background decoding uses at most 4 threads |
 
 Report problems at [GitHub issues](https://github.com/newqqo/vdr-review/issues). Do not attach real recordings, transcripts, screens or ship names.

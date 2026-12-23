@@ -69,13 +69,15 @@ function create(deps) {
     const xmin = T0 + ofs(), xmax = xmin + DUR;
     const inWin = nav.series.filter(o => o.utc >= xmin && o.utc <= xmax);
     const smax = Math.max(10, Math.ceil(inWin.reduce((m, o) => Math.max(m, o.sog || 0, o.stw || 0), 0) / 2) * 2);
+    // A ship going astern has a negative speed through the water; less than half a knot is a log at rest.
+    const slowest = inWin.reduce((m, o) => Math.min(m, o.sog || 0, o.stw || 0), 0), smin = slowest < -0.5 ? Math.floor(slowest / 2) * 2 : 0;
     const hs = inWin.map(o => o.hdg).filter(v => v != null);
     const hmin = hs.length ? Math.floor(hs.reduce((m, v) => Math.min(m, v)) / 20) * 20 : 0;
     const hmax = Math.max(hmin + 40, hs.length ? Math.ceil(hs.reduce((m, v) => Math.max(m, v)) / 20) * 20 : 360);
-    const Ys = v => B - (v / smax) * (B - TOP), Yh = v => B - (v - hmin) / (hmax - hmin) * (B - TOP), Yd = d => B - (dist ? d / dist.max : 0) * (B - TOP);
+    const Ys = v => B - (v - smin) / (smax - smin) * (B - TOP), Yh = v => B - (v - hmin) / (hmax - hmin) * (B - TOP), Yd = d => B - (dist ? d / dist.max : 0) * (B - TOP);
     ctx.clearRect(0, 0, cv.width, cv.height); ctx.font = 12 * px + 'px sans-serif'; ctx.lineWidth = px; ctx.strokeStyle = '#d9e0de'; ctx.fillStyle = '#5b6b6f';
-    const kstep = (B - TOP) / (smax / 2) >= 15 * px ? 2 : 4;
-    for (let v = 0; v <= smax; v += 2) { ctx.beginPath(); ctx.moveTo(Lp, Ys(v)); ctx.lineTo(Rp, Ys(v)); ctx.stroke(); if (v % kstep === 0) ctx.fillText(v + 'kn', 4 * px, Ys(v) + 4 * px); }
+    const kstep = (B - TOP) / ((smax - smin) / 2) >= 15 * px ? 2 : 4;
+    for (let v = smin; v <= smax; v += 2) { ctx.beginPath(); ctx.moveTo(Lp, Ys(v)); ctx.lineTo(Rp, Ys(v)); ctx.stroke(); if (v % kstep === 0) ctx.fillText(v + 'kn', 4 * px, Ys(v) + 4 * px); }
     const room = Math.max(2, Math.floor((Rp - Lp) / (52 * px)));
     const step = [60, 120, 300, 600, 900, 1800, 3600, 7200, 14400, 21600, 43200].find(v => DUR / v < room) || 86400;
     for (let t = Math.ceil((xmin + tz()) / step) * step - tz(); t <= xmax; t += step) { ctx.beginPath(); ctx.moveTo(X(t), TOP); ctx.lineTo(X(t), B); ctx.stroke(); ctx.fillText(fmtClock(t).slice(0, 5), X(t) - 15 * px, B + 17 * px);

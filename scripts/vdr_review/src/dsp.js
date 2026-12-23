@@ -296,6 +296,8 @@
     if (lon >= -180 && lon <= 180) return lon;
     return ((lon + 180) % 360 + 360) % 360 - 180;
   }
+  /** The longitude that is nearest to `ref`, outside ±180° where the two lie on either side of it: a map draws them together. @param {number} lon @param {number} ref */
+  const lonNear = (lon, ref) => Math.abs(lon - ref) <= 180 ? lon : lon + (lon < ref ? 360 : -360);
   function trackLines(points) {
     const lines = [];
     let line;
@@ -323,7 +325,7 @@
     return [a[1] + w * (b[1] - a[1]), wrapLon(a[2] + w * wrapLon(b[2] - a[2])), w < 0.5 ? a : b];
   }
 
-  const api = { ENV_RATE, wavHeader, envelope, envelopeAsync, voiceBand, writePCM, segments, hullXY, polyDist, interp, wrapLon, trackLines };
+  const api = { ENV_RATE, wavHeader, envelope, envelopeAsync, voiceBand, writePCM, segments, hullXY, polyDist, interp, wrapLon, lonNear, trackLines };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.DSP = api;
 })(typeof self !== 'undefined' ? self : this);

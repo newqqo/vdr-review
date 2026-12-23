@@ -2,7 +2,7 @@
 // Fixed Node entry point for test_vdr_targets.py: range, bearing, CPA and TCPA of AIS targets, their order and what
 // they said about themselves (view_targets.js, vdr.js decodeAis). Every identity, position and text is invented.
 const SRC = require('node:path').resolve(__dirname, '../scripts/vdr_review/src');
-const T = require(SRC + '/view_targets.js'), V = require(SRC + '/vdr.js');
+const T = require(SRC + '/view_targets.js'), V = require(SRC + '/vdr.js'), W = require(SRC + '/view_vessels.js'), D = require(SRC + '/dsp.js');
 const round = (o, n = 3) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, typeof v === 'number' ? +v.toFixed(n) + 0 : v]));
 const mile = 1 / 60;
 
@@ -77,6 +77,17 @@ const cases = {
     const order = (key, down = false) => T.sorted(rows, key, down).map(r => r.mmsi).join('');
     return { range: order('range'), far: order('range', true), cpa: order('cpa'), cpaDown: order('cpa', true), tcpa: order('tcpa'), name: order('name'),
       close: [[0.4, 5], [0.4, 13], [0.6, 5], [0.4, -1], [0.4, null], [null, null]].map(([cpa, tcpa]) => T.close({ cpa, tcpa }, { cpa: 0.5, tcpa: 12 })) };
+  },
+  /** What the hull model may use: sizes with a known antenna, and a heading or the course of a vessel under way. */
+  sizes() {
+    const size = (A, B, C, D) => W.hullSize({ A, B, C, D }) !== null, row = (sog, cog, hdg) => W.pointing([0, 0, 0, sog, cog, hdg]);
+    // Part B of the static data of a craft that belongs to a ship (98...) names the ship where others send their size.
+    const part = mmsi => bits(24, 6) + '00' + bits(mmsi, 30) + '01' + bits(37, 8) + bits(0, 42) + text('SYN04', 7) + bits(200000103, 30) + bits(0, 6);
+    const { statics } = V.decodeAis([...sentences(part(982000001), 0), ...sentences(part(200000104), 1)]);
+    return { sizes: [size(100, 20, 10, 10), size(0, 120, 10, 10), size(0, 120, 0, 20), size(0, 0, 10, 10), size(NaN, 20, 10, 10), size(-1, 20, 10, 10)],
+      pointing: [row(5, 90, 80), row(5, 90, null), row(0.4, 90, 80), row(0.4, 90, null), row(null, 90, null), row(5, null, null)],
+      craft: statics[982000001], other: Object.keys(statics[200000104]).sort(),
+      lon: [[179.9, -179.95], [-179.95, 179.9], [10, 20], [-90, 90], [120.5, 120.25]].map(([lon, ref]) => +D.lonNear(lon, ref).toFixed(6)) };
   },
   statements() {
     const m = 200000101, d = V.decodeAis([...sentences(voyage(m, { imo: 9000001, type: 71, destination: 'PORT ONE' }), 0), ...sentences(voyage(m, { imo: 9000001, type: 71, destination: 'PORT ONE' }), 360),

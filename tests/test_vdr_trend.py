@@ -48,6 +48,7 @@ def test_telegraphs_shafts_engines_and_pitch_are_not_merged():
     assert [(lane["key"], lane["range"]) for lane in r["speeds"]] == [("rpmE", [-500, 500]), ("rpmS", [0, 100]), ("pitch", [0, 100])]
     # Shaft 1 has a fixed pitch, so only shaft 2 is listed there.
     assert [s[0] for s in series(r["speeds"], "pitch")] == ["rpmd6|S|2"]
+    assert r["astern"] == [[["stw", 0, 10]], [["stw", -5, 10]]]
     # An invalid rate of turn (status V) is no value, and a ship without these instruments gets no lanes.
     assert series(r["rot"], "rot") == [["conn.row.rot", False, [[1, -12]]]] and r["none"] == [0, 0, 0]
 

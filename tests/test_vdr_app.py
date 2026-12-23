@@ -644,7 +644,7 @@ def test_target_changes_reuse_own_positions_with_gaps_only_in_the_same_time_wind
     source = source_of("view_vessels.js")
     dsp = (ROOT / "scripts/vdr_review/src/dsp.js").as_posix()
     part = source[source.index("  let H = [],"):source.index("  function renderSetSummary(")]
-    code = "const DSP=require(" + json.dumps(dsp) + ");\n" + """
+    code = "const DSP=require(" + json.dumps(dsp) + "),{hullSize,pointing}=require(" + json.dumps((SRC / "view_vessels.js").as_posix()) + ");\n" + """
 const assert=require('node:assert/strict'),T0=0,DUR=20,MLON=111320,MLAT=111132,OTHER_MAX_GAP_MS=60000;
 let OFS=0,calls=0,summary;const ofs=()=>OFS;
 const own=[[0,1,179.999],[2000,1,179.999],[18000,1,179.999],[21000,1,179.999]];
@@ -836,6 +836,22 @@ console.log(JSON.stringify({first,stored:storage.get('vdrreview:basemap')}));
     options = re.findall(r'<option value="(\w+)"( selected)?', loadpane[loadpane.index('<select id="basemap">'):])[:3]
     assert options == [("blank", " selected"), ("photo", ""), ("emap", "")], options
     assert ": 'blank', BY_KEY" in view
+
+
+@pytest.mark.skipif(not NODE, reason="node is not installed")
+def test_a_track_over_180_degrees_is_one_line_on_the_map():
+    view = source_of("view_map.js")
+    places = view[view.index("  const near = (lat, lon)"):view.index("  const map = L.map(")]
+    line = view[view.index("  function refreshOwnLine() {"):view.index("  refreshOwnLine();")]
+    code = f"const DSP=require({json.dumps((SRC / 'dsp.js').as_posix())});" + """
+const run=(own,ownMid)=>{let drawn;const reviewStart=()=>0,reviewEnd=()=>9,ownLine={setLatLngs(x){drawn=x}};PLACES LINE refreshOwnLine();return drawn;};
+console.log(JSON.stringify([run([[0,20,179.75],[1,20,179.875],[2,20,-179.875],[3,20,-179.75]],[0,20,179.75]),
+  run([[0,20,-179.75],[1,20,179.75]],[0,20,-179.75]),run([[0,24,120.5],[1,24.5,121,9.9]],[0,24,120.5]),run([],[0,24,120.5])]));
+""".replace("PLACES", places).replace("LINE", line)
+    result = subprocess.run([NODE, "-e", code], check=True, capture_output=True, text=True, encoding="utf-8")
+    east, west, plain, none = json.loads(result.stdout)
+    assert east == [[[20, 179.75], [20, 179.875], [20, 180.125], [20, 180.25]]], east
+    assert west == [[[20, -179.75], [20, -180.25]]] and plain == [[[24, 120.5], [24.5, 121]]] and none == [], (west, plain, none)
 
 
 @pytest.mark.skipif(not NODE, reason="node is not installed")
