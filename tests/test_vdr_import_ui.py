@@ -36,7 +36,7 @@ def test_dynamic_panel_is_real_registered_dom_and_preview_cancel_are_read_only()
 })();
 """)
     assert result["preview"] == {
-        "same": True, "hidden": False, "name": "公司後段.json", "summary": "新增 1 句 · 重複 0 句",
+        "same": True, "hidden": False, "name": "公司後段.json", "summary": "新增 1 句 · 重複 0 句 · 只在畫面上 1 句",
         "mergeDisabled": False, "replaceTag": "DETAILS", "replaceMenuOpen": False, "realPanel": True,
     }
     assert result["cancelSame"] and result["hidden"] and result["alerts"] == []
@@ -100,7 +100,7 @@ def test_repeated_merge_deduplicates_without_changing_already_saved_case():
  merge();console.log(JSON.stringify({preview,same:before===snapshot(),count:editor.state().A1.length,dirty:editor.dirty(),hidden:$('projectImportPanel').hidden}));
 })();
 """)
-    assert result == {"preview": "新增 0 句 · 重複 1 句", "same": True, "count": 2, "dirty": False, "hidden": True}
+    assert result == {"preview": "新增 0 句 · 重複 1 句 · 只在畫面上 1 句", "same": True, "count": 2, "dirty": False, "hidden": True}
 
 
 def test_stale_preview_recomputes_and_requires_second_merge_without_overwriting_new_edits():
@@ -146,7 +146,7 @@ def test_overlapping_progress_is_previewed_as_plain_text_and_both_versions_survi
 })();
 """)
     assert result["before"] == "前段已核"
-    assert result["preview"]["summary"] == "新增 1 句 · 重複 0 句 · 重疊 1 處"
+    assert result["preview"]["summary"] == "新增 1 句 · 重複 0 句 · 重疊 1 處 · 只在畫面上 1 句"
     assert not result["preview"]["hidden"] and result["preview"]["closed"]
     assert "<img onerror=alert(1)>" in result["preview"]["text"] and result["preview"]["html"] == ""
     assert [c["text"] for c in result["cues"]] == ["前段已核", "<img onerror=alert(1)>"]
@@ -688,14 +688,201 @@ def test_the_case_on_screen_opened_again_only_becomes_the_file_to_save_to():
  const full=own(),first=own();first.state.A1.pop();
  const notes=await opening('notes',{...full,extra:{...extra,events:'another note'}}),colleague=await opening('colleague',back());
  const changed=own();changed.state.A1[0].text='另一種聽法';const text=await opening('text',changed);
- const earlier=await opening('earlier',first);await $('saveP').onclick();const saved=editor.dirty();
+ const fewer=await opening('fewer',first),same=await opening('same',full);
+ editor.state().A1[0].text='改過';editor.changed();await $('saveP').onclick();const saved=editor.dirty();
  // Now there is a file to save to, so another one is asked about as before.
  const later=await opening('later',full);
- console.log(JSON.stringify({notes,colleague,text,earlier,saved,later,picks,written,count:editor.state().A1.length}));
+ console.log(JSON.stringify({notes,colleague,text,fewer,same,saved,later,picks,written,count:editor.state().A1.length}));
 })();
 """)
-    # Other notes, another text, or a colleague's part that was merged in: the choice stays with the person.
-    assert [result[k][0] for k in ("notes", "colleague", "text", "later")] == [True] * 4
-    # The file saved earlier, with one line less: nothing to ask, and the rest is still to be saved.
-    assert result["earlier"] == [False, True] and not result["saved"]
-    assert result["picks"] == 0 and result["written"] == ["earlier"] and result["count"] == 2
+    # Other notes, another text, a colleague's part that was merged in, or one line less: the choice stays with the person.
+    assert [result[k][0] for k in ("notes", "colleague", "text", "fewer", "later")] == [True] * 5
+    # The same lines, notes and all: nothing to ask, and saving goes to that file.
+    assert result["same"][0] is False and not result["saved"]
+    assert result["picks"] == 0 and result["written"] == ["same"] and result["count"] == 2
+
+
+# A file as the browser hands it out: what is written can be read again, and somebody else can write into it.
+DISK = r'''
+function onDisk(data,name='case.json'){const d={text:typeof data==='string'?data:JSON.stringify(data),writes:0};
+ d.lines=()=>JSON.parse(d.text).state.A1.map(c=>c.text);
+ d.handle={name,getFile:async()=>{if(d.gone)throw new Error('gone');const text=d.text;return {name,text:async()=>text};},
+  createWritable:async()=>{let next;return {write:async b=>{next=await b.text();},close:async()=>{d.text=next;d.writes++;},abort:async()=>{d.aborted=(d.aborted||0)+1;}};}};
+ return d;}
+async function openDisk(d){window.showOpenFilePicker=async()=>[d.handle];await $('loadP').onclick();}
+const typed=text=>{const line={...cue,id:Math.max(0,...editor.state().A1.map(c=>c.id))+1,start:40,end:41,st:0,text};editor.state().A1.push(line);editor.changed();};
+const texts=()=>editor.state().A1.map(c=>c.text),said=()=>$('edsave').textContent,asked=()=>!$('projectImportPanel').hidden;
+'''
+
+
+def on_disk(code, setup=""):
+    return ui(DISK + code, setup)
+
+
+def test_a_case_file_saved_by_somebody_else_is_shown_before_it_is_written_over():
+    result = on_disk(r"""
+(async()=>{
+ const d=onDisk(front()),out={};await openDisk(d);$('projectImportReplace').onclick();
+ // Twice in a row, with nobody else in between: written as ever.
+ typed('甲');await $('saveP').onclick();typed('乙');await $('saveP').onclick();out.plain=[d.writes,asked(),editor.dirty()];
+ const others=text=>{const f=JSON.parse(d.text);f.state.A1.push({...cue,id:f.uid++,start:50,end:51,st:0,text});d.text=JSON.stringify(f);};
+ others('同事的一句');typed('丙');await $('saveP').onclick();
+ out.found={writes:d.writes,aborted:d.aborted,asked:asked(),main:$('projectImportMerge').textContent,first:$('projectImportMerge').className,
+  summary:$('projectImportSummary').textContent,said:said(),dirty:editor.dirty(),lines:d.lines()};
+ $('projectImportMerge').onclick();for(let i=0;i<100000&&editor.dirty();i++)await new Promise(r=>setImmediate(r));
+ out.merged={writes:d.writes,asked:asked(),lines:d.lines(),screen:texts(),dirty:editor.dirty()};
+ // Left alone: said so, and saving once more is then meant.
+ others('同事的第二句');typed('丁');await $('saveP').onclick();$('projectImportCancel').onclick();out.left={writes:d.writes,said:said(),dirty:editor.dirty()};
+ await $('saveP').onclick();out.again={writes:d.writes,lines:d.lines()};
+ // Emptied by a sync program, or moved away: written anew.
+ d.text='';typed('戊');await $('saveP').onclick();d.gone=true;typed('己');await $('saveP').onclick();out.anew=[d.writes,d.lines().slice(-2)];d.gone=false;
+ // No longer this case: it is not touched, and the next save asks for a file.
+ d.text='{"note":"SYNTHETIC other file"}';typed('庚');await $('saveP').onclick();out.other={text:d.text,said:said(),dirty:editor.dirty()};
+ let picked=0;const e=onDisk('');global.showSaveFilePicker=async()=>{picked++;return e.handle;};await $('saveP').onclick();out.next=[picked,e.lines().length,d.text.length];
+ console.log(JSON.stringify(out));
+})();
+""")
+    assert result["plain"] == [2, False, False]
+    found = result["found"]
+    assert found["writes"] == 2 and found["aborted"] == 1 and found["asked"] and found["dirty"]
+    assert found["main"] == "合併並儲存" and found["first"] == "pbtn" and found["lines"][-1] == "同事的一句"
+    assert found["summary"].startswith("新增 1 句") and "只在畫面上 1 句" in found["summary"] and "在別處更新" in found["said"]
+    merged = result["merged"]
+    assert merged["writes"] == 3 and not merged["asked"] and not merged["dirty"]
+    assert sorted(merged["lines"]) == sorted(["前段已核", "甲", "乙", "丙", "同事的一句"]) == sorted(merged["screen"])
+    assert result["left"]["writes"] == 3 and result["left"]["dirty"] and "會蓋掉" in result["left"]["said"]
+    assert result["again"]["writes"] == 4 and "同事的第二句" not in result["again"]["lines"]
+    assert result["anew"] == [6, ["戊", "己"]]
+    assert result["other"]["text"] == '{"note":"SYNTHETIC other file"}' and result["other"]["dirty"] and "已不是這個案件" in result["other"]["said"]
+    assert result["next"][0] == 1 and result["next"][1] > 5
+
+
+def test_after_a_crash_the_file_last_saved_does_not_bring_old_lines_back():
+    first = on_disk(r"""
+(async()=>{
+ const f=front();f.state.A1=[{...cue,id:1,text:'左舵十'},{...cue,id:2,start:10,end:12,text:'右滿舵'},{...cue,id:3,start:20,end:22,text:'雜音'}];f.uid=4;
+ const d=onDisk(f);await openDisk(d);$('projectImportReplace').onclick();typed('存檔前');await $('saveP').onclick();
+ const lines=editor.state().A1;lines[0].text='左舵二十';lines.splice(2,1);editor.changed();typed('新打的');
+ console.log(JSON.stringify({file:d.text,storage:[...storage],first:storage.get('bound-key').slice(0,16)}));
+})();
+""")
+    assert first["first"] == '{"opened_file":"'
+    setup = "for(const [k,v] of " + json.dumps(first["storage"]) + ")storage.set(k,v);"
+    # The browser copy is taken up again, and the case file opened as the page advises.
+    result = on_disk("const FILE=" + json.dumps(first["file"]) + r""";
+(async()=>{
+ const was=texts(),d=onDisk(FILE);await openDisk(d);
+ const panel={asked:asked(),summary:$('projectImportSummary').textContent,first:$('projectImportKeep').className,keep:$('projectImportKeep').textContent,
+  shown:!$('projectImportKeep').hidden,merge:$('projectImportMerge').parentNode.tagName};
+ $('projectImportKeep').onclick();const kept={now:texts(),asked:asked(),dirty:editor.dirty()};await $('saveP').onclick();
+ console.log(JSON.stringify({was,panel,kept,lines:d.lines(),dirty:editor.dirty()}));
+})();
+""", setup)
+    assert result["was"] == ["左舵二十", "右滿舵", "存檔前", "新打的"]
+    panel = result["panel"]
+    assert panel["asked"] and panel["shown"] and panel["first"] == "pbtn" and panel["merge"] == "DETAILS"
+    assert panel["keep"] == "接著用畫面上的內容" and "上次開啟或儲存時的內容" in panel["summary"]
+    assert result["kept"] == {"now": result["was"], "asked": False, "dirty": True}
+    assert result["lines"] == result["was"] and not result["dirty"]
+    # A colleague's file with one line taken out is not that file: nothing is taken over unseen.
+    fewer = json.loads(first["file"])
+    fewer["state"]["A1"] = fewer["state"]["A1"][:2]
+    result = on_disk("const FILE=" + json.dumps(json.dumps(fewer)) + r""";
+(async()=>{
+ const d=onDisk(FILE);await openDisk(d);
+ console.log(JSON.stringify({asked:asked(),keep:$('projectImportKeep').hidden,summary:$('projectImportSummary').textContent}));
+})();
+""", setup)
+    assert result["asked"] and result["keep"] and "只在畫面上" in result["summary"]
+
+
+def test_a_browser_copy_that_cannot_be_read_is_put_aside_and_offered_later():
+    copy = {"version": 4, "recording_id": "a" * 64, "t0_utc": "2026-01-01T00:00:00.000Z", "tz_hours": 8, "spks": [], "uid": 2, "extra": {},
+            "state": {"A1": [{"id": 1, "start": 1, "end": 2, "text": "先前的一句", "spk": "", "st": 0, "orig": "", "origNo": None, "ovl": False}]}}
+    newer = json.dumps({**copy, "version": 99})
+    code = r"""
+(async()=>{
+ const start={texts:texts(),said:said(),asked:asked(),name:$('projectImportFilename').textContent};
+ if(start.asked)$('projectImportMerge').onclick();typed('新的一句');
+ console.log(JSON.stringify({start,now:texts(),kept:storage.get('bound-key_refused')??null,own:JSON.parse(storage.get('bound-key')).state.A1.map(c=>c.text)}));
+})();
+"""
+    refused = on_disk(code, "storage.set('bound-key'," + json.dumps(newer) + ");")
+    assert "原暫存保留" in refused["start"]["said"] and refused["start"]["texts"] == []
+    assert refused["kept"] == newer and refused["own"] == ["新的一句"]
+    # A version that can read it: with nothing else there it is simply taken up; beside later work it is offered.
+    alone = on_disk(code, "storage.set('bound-key_refused'," + json.dumps(json.dumps(copy)) + ");")
+    assert alone["start"]["texts"] == ["先前的一句"] and not alone["start"]["asked"] and alone["kept"] is None
+    later = {**copy, "state": {"A1": [{**copy["state"]["A1"][0], "start": 5, "end": 6, "text": "後來的一句"}]}}
+    both = on_disk(code, "storage.set('bound-key'," + json.dumps(json.dumps(later)) + ");storage.set('bound-key_refused',"
+                   + json.dumps(json.dumps(copy)) + ");")
+    assert both["start"]["asked"] and both["start"]["name"] == "先前未能載入的暫存" and both["start"]["texts"] == ["後來的一句"]
+    assert sorted(both["now"]) == sorted(["先前的一句", "後來的一句", "新的一句"]) and both["kept"] is None
+
+
+def test_suggestions_go_with_the_case_they_were_made_for():
+    result = ui(r"""
+(async()=>{
+ await load(front());
+ await $('imSug').onchange({target:{files:[{size:100,text:async()=>JSON.stringify({method:'synthetic',suggestions:{A1:{1:{spk:'引水人',score:0.9,margin:0.4,confident:true}}}})}],value:'x'}});
+ const imported=storage.has('bound-key_sugg');await openImport(back());merge();const merged=storage.has('bound-key_sugg');
+ const other=front();other.state.A1[0].text='別案';await load(other);
+ console.log(JSON.stringify({imported,merged,replaced:storage.has('bound-key_sugg')}));
+})();
+""")
+    assert result == {"imported": True, "merged": True, "replaced": False}
+
+
+def test_words_typed_with_an_input_method_are_one_step_of_undo():
+    result = ui(r"""
+(async()=>{
+ const d=front();d.state.A1.push({...cue,id:2,start:10,end:12,text:'重要的一句'});d.uid=3;await load(d);selectId(2);
+ $('edtool').events.click({target:{closest:()=>({dataset:{a:'del'}})}});const deleted=editor.state().A1.length;
+ selectId(1);const list=$('edlist'),t={value:'前段已核',style:{},classList:{contains:()=>true},closest:()=>({dataset:{id:'1'}})};
+ for(let i=0;i<45;i++){list.events.compositionstart();t.value+='字';list.events.input({target:t});list.events.compositionend();}
+ list.events.focusout({target:t});const typed=editor.state().A1[0].text.length;
+ $('edundo').onclick();const text=editor.state().A1[0].text;$('edundo').onclick();
+ console.log(JSON.stringify({deleted,typed,text,back:editor.state().A1.map(c=>c.text)}));
+})();
+""")
+    assert result == {"deleted": 1, "typed": 49, "text": "前段已核", "back": ["前段已核", "重要的一句"]}
+
+
+@pytest.mark.parametrize("text,parts", [
+    ("？？左舵十。穩住。", ["？？左舵十。", "穩住。"]), ("左舵十？！是。", ["左舵十？！", "是。"]), ("好。。。再來", ["好。。。", "再來"])])
+def test_splitting_at_the_marks_keeps_every_character(text, parts):
+    result = ui("const TEXT=" + json.dumps(text) + r""";
+(async()=>{
+ const d=front();d.state.A1[0].text=TEXT;await load(d);selectId(1);$('edtool').events.click({target:{closest:()=>({dataset:{a:'auto'}})}});
+ console.log(JSON.stringify(editor.state().A1.map(c=>c.text)));
+})();
+""")
+    assert result == parts
+
+
+def test_joining_lines_keeps_the_overlap_mark_and_the_readback_of_the_second():
+    result = ui(r"""
+(async()=>{
+ const out=[],act=a=>$('edtool').events.click({target:{closest:()=>({dataset:{a}})}});
+ const line=(id,start,text,more)=>({...cue,id,start,end:start+2,text,spk:'',...more});
+ const join=async(lines,id)=>{const d=front();d.state.A1=lines;d.uid=9;await load(d);selectId(id);act('merge');out.push(editor.state().A1.map(c=>[c.text,c.repOf??null,c.ovl]));};
+ await join([line(1,0,'左舵十'),line(2,3,'是'),line(3,6,'左舵十',{repOf:1,ovl:true})],2);
+ // The line it reads back is the one it is joined with, or reads back over the other: no line reads back itself.
+ await join([line(1,0,'左舵十'),line(2,3,'左舵十 是',{repOf:1})],1);
+ await join([line(1,0,'甲',{repOf:3}),line(2,3,'乙'),line(3,6,'丙',{repOf:2})],2);
+ console.log(JSON.stringify(out));
+})();
+""")
+    assert result[0] == [["左舵十", None, False], ["是 左舵十", 1, True]]
+    assert result[1] == [["左舵十 左舵十 是", None, False]]
+    assert result[2][1][0] == "乙 丙" and result[2][1][1] is None and result[2][0][1] == 2
+
+
+def test_an_arrow_inside_a_subtitle_is_text_and_a_missing_empty_line_is_still_refused():
+    result = ui(r"""
+const good='1\n00:00:01,000 --> 00:00:02,000\n航向 270 --> 280\n\n2\n00:00:03,000 --> 00:00:04,000\n穩住\n';
+const bad='1\n00:00:01,000 --> 00:00:02,000\n航向\n2\n00:00:03,000 --> 00:00:04,000\n穩住\n';
+let refused='';try{Editor.parseSrt(bad);}catch(e){refused=e.message;}
+console.log(JSON.stringify({texts:Editor.parseSrt(good).map(c=>c.text),refused:!!refused}));
+""")
+    assert result == {"texts": ["航向 270 --> 280", "穩住"], "refused": True}

@@ -189,7 +189,7 @@ When an urgent order is read back before it is finished: type the order, press "
 - "Filter & view" has search, the filter by mark, Compact and Follow playback. When a filter is active, a dot appears beside it, and "Showing 1 of 18" and "Clear filter" appear above the list.
 - With "Follow playback" on, the list scrolls to the line at the playback position. It stops when you scroll away; "Back to playback position" resumes it.
 - With the advanced tools shown, a waveform strip lies above the typing box; click in it to go there. Drag the start and end of a line in the "Waves" tab.
-- Splitting a line keeps its subtitle source; merging keeps all sources. Undo also restores the timing-review flag and the marks.
+- Splitting a line keeps its subtitle source; merging keeps all sources, the readback and the overlap mark. Undo also restores the timing-review flag and the marks.
 
 ### Confirming imported lines
 
@@ -208,8 +208,9 @@ Lines you type yourself need no confirming. Lines imported from subtitles are ma
 ### Saving the case
 
 - "Save case" writes one JSON case file and later updates the same file. A yellow dot on the button means unsaved changes. If the browser can only download a copy, the screen says the case is not saved yet; replace the existing case file with the download.
-- The browser's own copy is for recovery after a crash. It is not a saved case. Type a recording in one tab only; with two tabs open, a warning shows beside the save status.
-- "Open case": when there are no lines yet, everything is loaded, including event notes and the time correction. When there is already content, the main button is "Merge; keep current content", which only adds lines, keeps both where they overlap, and leaves event notes and the time correction as they are; to replace everything, use "Replace current content" under "Other options". "Back to before the case was loaded" takes a load back. When the page was reloaded and the content of the case file is still on screen, opening the file just goes on with it, and saving goes to the same file.
+- The browser's own copy is for recovery after a crash. It is not a saved case. Type a recording in one tab only; with two tabs open, a warning shows beside the save status. A copy this version cannot read is kept aside, not written over, and comes back in a version that can read it.
+- When the case file is in a shared folder and somebody has saved into it since you opened it, "Save case" does not write over it: the lines added there are shown first. "Merge and save" keeps both; after "Cancel", saving once more replaces the file with what is on screen. Event notes and the time correction are those on screen.
+- "Open case": when there are no lines yet, everything is loaded, including event notes and the time correction. When there is already content, the main button is "Merge; keep current content", which only adds lines, keeps both where they overlap, and leaves event notes and the time correction as they are. Lines that differ only in having been listened to or in being unclear count as the same line, and the mark is updated. "Only on screen" counts the lines the file does not hold. To replace everything, use "Replace current content" under "Other options". "Back to before the case was loaded" takes a load back. When the page was reloaded and the case file is opened again, the same content is simply gone on with; if something was changed after the last save, press "Continue with what is on screen". Either way, saving goes to the same file.
 - The case file is limited to 64 MiB. When handing over, both sides should use the same or a newer version of the tool. When several lines share a subtitle source, the file is saved as v5, which versions before 1.8.1 refuse to open.
 - Before handing over, press "Save case", keep the previous version, and reopen the new file to check it.
 - If a readback in an older file is missing its original line, its content is kept and listed to confirm. Check it and save a new copy.

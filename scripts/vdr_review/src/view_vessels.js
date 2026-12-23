@@ -132,13 +132,18 @@ function create(deps) {
     // A vessel chosen on the map (or saved earlier) stays selectable when it is outside the nearest 25 or over 3 km away.
     const chosen = selected && !cands.some(([m]) => m === selected) ? aisTrack(aisSources, selected, $('aisSource').value) : null;
     if (chosen) cands.push([selected, distance(chosen)]);
+    // So does one without positions here: its AIS file may be added later, or its reports lie outside this period.
+    else if (selected && !cands.some(([m]) => m === selected)) cands.push([selected, null]);
     osel.innerHTML = '<option value=""></option>' + cands.map(([m]) => '<option value="' + esc(m) + '"></option>').join('');
     osel.value = cands.some(([m]) => m === selected) ? selected : '';
     candidateLabels();
   }
   function candidateLabels() {
     osel.options[0].textContent = tr('otherNone');
-    cands.forEach(([m, d], i) => { osel.options[i + 1].textContent = tr(d < 3000 ? 'candidate' : 'candidateFar', { name: names[m] || tr('unknownVessel'), mmsi: m, distance: Math.round(d) }) + ' · ' + sourceTag(m); });
+    cands.forEach(([m, d], i) => {
+      const about = { name: names[m] || tr('unknownVessel'), mmsi: m, distance: Math.round(d) };
+      osel.options[i + 1].textContent = d === null ? tr('candidateNone', about) : tr(d < 3000 ? 'candidate' : 'candidateFar', about) + ' · ' + sourceTag(m);
+    });
   }
   refreshCandidates();
   const setDims = (p, st) => { for (const k of ['A', 'B', 'C', 'D']) $(p + k).value = st && st[k] ? st[k] : ''; };
