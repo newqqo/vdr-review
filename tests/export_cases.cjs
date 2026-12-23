@@ -7,9 +7,11 @@ const DSP = require(SRC + '/dsp.js'), VDRProject = require(SRC + '/project.js'),
 const BUTTONS = ['exportRange', 'exportWhole', 'exBundle', 'packNow', 'exportVideo'];
 
 /** Exports `seconds` of the channels; `silent` has no recording there, `fails` breaks the delivery, `offset` corrects the clock. */
-async function run(channels, { seconds = 3, silent = '', fails = false, offset = 0 } = {}) {
+async function run(channels, { seconds = 3, silent = '', fails = false, offset = 0, video = false } = {}) {
   const said = [], delivered = [], busy = [], stores = { made: 0, closed: 0 }, elements = {};
   let history = ['before'], error = null;
+  // While a video is being made its button to cancel is there, with its own action.
+  if (video) elements.exportCancel = { disabled: false, hidden: false, onclick: 'video' };
   const env = {
     DSP, VDRProject, VDRMedia: {}, NAME: 'SYNTHETIC', BUILD_INFO: {}, CHS: Object.fromEntries(Object.entries(rates).map(([ch, rate]) => [ch, { rate }])),
     S: { identity: 'a'.repeat(64), cls: { audio: { A1: [], A2: [], A3: [] } }, cover: [start, start + seconds * 1000] },
@@ -31,7 +33,7 @@ async function run(channels, { seconds = 3, silent = '', fails = false, offset =
     delivered.push(entries); }); }
   catch (e) { error = [e.uiKey || e.message, e.exportChannel || '']; }
   const files = await Promise.all((delivered[0] || []).map(async e => [e.name, e.name.endsWith('.wav') ? e.data.size : JSON.parse(e.data).channel]));
-  return { files, times: delivered.length, busy, error, said, stores, history: history.map(h => h.channel || h), free: Object.values(elements).every(e => !e.disabled) };
+  return { files, times: delivered.length, busy, error, said, stores, history: history.map(h => h.channel || h), free: Object.values(elements).every(e => !e.disabled), ...(video ? { cancel: elements.exportCancel } : {}) };
 }
 const cases = {
   several: () => run(['A1', 'A2']),
@@ -40,6 +42,7 @@ const cases = {
   /** One of the channels has no recording in the range. */
   silent: () => run(['A1', 'A3'], { silent: 'A3' }),
   silentAlone: () => run(['A3'], { silent: 'A3' }),
+  video: () => run(['A1'], { video: true }),
   failed: () => run(['A1'], { fails: true }),
   /** 30 hours of three channels: refused before anything is decoded. */
   large: () => run(['A1', 'A2', 'A3'], { seconds: 108000 }),

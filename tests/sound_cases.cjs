@@ -1,0 +1,108 @@
+'use strict';
+// Fixed Node entry point for test_vdr_sound.py: the sound of a recording in the waveform, the player and the video. Every sound is made here.
+const fs = require('node:fs'), path = require('node:path'), { createHash } = require('node:crypto');
+const src = name => path.resolve(__dirname, '../scripts/vdr_review/src', name), read = name => fs.readFileSync(src(name), 'utf8');
+const sha256 = async b => createHash('sha256').update(Buffer.from(b)).digest('hex');
+global.DSP = require(src('dsp.js')); global.VDRListen = require(src('listen.js')); global.VDRProject = { sha256 };
+const S = require(src('stream.js')), W0 = Date.UTC(2031, 0, 1);
+const pause = () => new Promise(done => setTimeout(done, 0));
+
+/** Files laid end to end, each of so many samples: hiss, and a tone where `tone` says so. */
+async function store(rate, lengths, tone, codec = 'pcm') {
+  const files = [], sounds = new Map();
+  let at = 0, seed = 1;
+  // Records of several minutes exist in one format only; its decoder is replaced by the sound made here.
+  global.VDRHldb = { decodeOgg: async bytes => sounds.get(new Uint8Array(bytes.buffer || bytes)[0]).slice() };
+  for (const [i, samples] of lengths.entries()) {
+    const pcm = Int16Array.from({ length: samples }, (_, k) => {
+      seed = seed * 48271 % 2147483647;
+      const t = (at + k) / rate;
+      return (seed / 1073741824 - 1) * 60 + (tone(t) ? 9000 * Math.sin(2 * Math.PI * 1000 * t) : 0);
+    });
+    sounds.set(i, pcm);
+    const bytes = codec === 'pcm' ? pcm.buffer : new Uint8Array([i]).buffer;
+    files.push({ path: 'f' + i, start: W0 + at / rate * 1000, nameT: W0, duration: samples / rate, rate, codec, md5: '', member: 'm', blockId: i, sha256: await sha256(bytes), size: bytes.byteLength,
+      file: { size: bytes.byteLength, arrayBuffer: async () => bytes.slice(0) } });
+    at += samples;
+  }
+  return S.createStore({ audio: { A: files }, W0, W1: W0 + at / rate * 1000, decodeAudio: null });
+}
+/** Runs of bins with sound, in seconds, and the number of bins that were never read. */
+async function bands(s, seconds) {
+  await s.ensureEnvelopes(['A'], 0, seconds);
+  const { env, envKnown } = s.channels.A, out = [];
+  let from = -1, unread = 0;
+  for (let k = 0; k <= env.length; k++) {
+    if (k < env.length && !envKnown[k]) unread++;
+    const on = k < env.length && envKnown[k] && env[k] > 120;
+    if (on && from < 0) from = k;
+    if (!on && from >= 0) { out.push([from / DSP.ENV_RATE, k / DSP.ENV_RATE]); from = -1; }
+  }
+  return { bands: out, unread };
+}
+/** An element that behaves as the standard says: at its end it stops by itself, and playing on starts it again from 0. */
+class Media extends EventTarget {
+  constructor() { super(); Object.assign(this, { src: '', volume: 1, muted: false, playbackRate: 1, paused: true, readyState: 0, currentTime: 0, seconds: 60 }); }
+  get ended() { return this.currentTime >= this.seconds; }
+  load() { this.currentTime = 0; this.paused = true; if (this.src) setTimeout(() => { this.readyState = 4; this.dispatchEvent(new Event('loadedmetadata')); }, 0); }
+  async play() { if (this.ended) this.currentTime = 0; this.paused = false; }
+  pause() { this.paused = true; }
+  removeAttribute() { this.src = ''; }
+}
+/** The sound part and the start of the video export, with a store of its own. */
+function video({ seconds, readRange, cancel = { hidden: true }, made = [] }) {
+  const nodes = { exportCancel: cancel }, $ = id => nodes[id] ||= { disabled: false }, said = [];
+  global.VideoEncoder ||= class {}; global.AudioEncoder ||= class {};
+  const text = read('export_video.js').replace('const pcm = await sound(names, from, to, ok);', 'made.push(await sound(names, from, to, ok)); return new Blob([]);');
+  const uiError = (key, params) => Object.assign(new Error(key), { uiKey: key, params });
+  class Offline { async decodeAudioData(wav) { return (wav.byteLength - 44) / 2; } }
+  Function('VDRViewUtil', 'OfflineAudioContext', 'made', text + ';return VDRExportVideo')({}, Offline, made).create({ $, tr: (k, p) => JSON.stringify([k, p]), esc: x => x, html: (id, f) => { said.push(f()); }, text: (id, k) => { said.push(k); },
+    errorText: e => e.uiKey + (e.params?.file ? ' ' + e.params.file : ''), uiError, fmtDT: () => '2031-01-01 00:00:00', CHS: {}, T0: W0 / 1000, DUR: 3600, NAME: 'X', ofs: () => 0,
+    au: { mix: { sides: {} }, pause() {} }, store: { readRange }, range: { seconds: () => seconds, channels: () => ['A'] }, downloadArchive() {} });
+  return { run: nodes.exportVideo.onclick, said, made };
+}
+
+const cases = {
+  // One second of tone every five, over files that are no whole number of bins long, and over long files at a rate where a bin is no whole number of samples.
+  async bins() {
+    const tone = t => t % 5 >= 2 && t % 5 < 3;
+    const short = await store(16000, [240300, 239700, 240500, 239500], tone), long = await store(22050, [22050 * 300], tone, 'ogg');
+    return { short: await bands(short, 60), long: await bands(long, 300) };
+  },
+  // Stopped exactly where a minute of sound ends, then played on.
+  async border() {
+    const element = new Media(), quiet = { duration: 180, channels: { A: { rate: 8000 } }, readRange: async (ch, a, b) => ({ pcm: new Int16Array(Math.round((b - a) * 8000)), rate: 8000, start: a, end: b }) };
+    global.URL.createObjectURL = () => 'blob:x'; global.URL.revokeObjectURL = () => {};
+    const player = S.createPlayer({ element, store: quiet, channel: 'A' });
+    await player.ready;
+    const out = [];
+    for (const at of [59.5, 60]) {
+      player.currentTime = 57; await pause(); await pause();
+      await player.play();
+      element.currentTime = at - Math.floor(57 / 60) * 60; player.pause();
+      const stopped = player.currentTime;
+      await player.play(); await pause();
+      out.push([stopped, player.currentTime, player.paused]); player.pause();
+    }
+    player.destroy();
+    return out;
+  },
+  async video() {
+    const asked = [], readRange = async (name, a, b) => {
+      const n = Math.round(b * 8000) - Math.round(a * 8000);
+      if (n <= 0 || b - a > 60 + 1e-8) throw Error('range ' + a + ' ' + b);
+      asked.push(b - a); return { pcm: new Int16Array(n), rate: 8000, unread: a <= 1000 && b > 1000 ? ['f7'] : [], qa: { bad: [{ file: 'f7', reason: 'broken' }] } };
+    };
+    const out = {};
+    // A window that starts at a fraction of a second: the length is whole, its sum in floating point is not.
+    const run = async (name, from, to, more = {}) => { asked.length = 0; const v = video({ seconds: [from, to], readRange, ...more }); await v.run(); out[name] = [v.said.at(-1), v.made[0] ?? null, asked.length]; };
+    await run('minute', 253.665, 253.665 + 60.00000000000003);
+    await run('ten', 447.842 - 400, 447.842 - 400 + 600.0000000000001);
+    await run('longer', 0, 601);
+    await run('part', 10.5, 85.25);
+    await run('damaged', 990, 1010);
+    await run('busy', 0, 60, { cancel: { hidden: false } });
+    return out;
+  },
+};
+cases[process.argv[2]]().then(r => { process.stdout.write(JSON.stringify(r)); process.exit(0); }, e => { console.error(e); process.exit(1); });

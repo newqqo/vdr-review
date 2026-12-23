@@ -34,9 +34,9 @@ function world(tracks, end, known = tracks.map(() => null)) {
     seek(t, reason = 'user') { base = t; since = clock; log.push(['seek', t]); emit('timeupdate'); emit('seeked', { reason }); },
     play() { if (!this.paused) return; since = clock; this.paused = false; log.push(['play', base]); emit('play'); },
     pause() { if (this.paused) return; base = this.currentTime; this.paused = true; log.push(['pause', base]); emit('pause'); } };
-  const w = { au, log, asked, emit, line: false, bounded: false, ended: 0, tracks, slow: 0 };
+  const w = { au, log, asked, emit, line: false, bounded: false, ended: 0, tracks, slow: 0, lost: Infinity };
   w.steps = S.create({ au, rate: RATE, end, tracks: () => w.tracks.map((env, i) => ({ env, known: known[i] })), jump: t => { au.currentTime = t; },
-    analyse: async (from, to, signal) => { asked.push([from, to]); if (w.slow) await new Promise(done => setTimeout(done, w.slow)); if (signal.aborted) throw Error('aborted'); for (const k of known) k?.fill(1, Math.floor(from * RATE), Math.ceil(to * RATE)); },
+    analyse: async (from, to, signal) => { asked.push([from, to]); if (w.slow) await new Promise(done => setTimeout(done, w.slow)); if (signal.aborted) throw Error('aborted'); if (to > w.lost) throw Error('cannot be read'); for (const k of known) k?.fill(1, Math.floor(from * RATE), Math.ceil(to * RATE)); },
     busy: () => w.bounded, typing: () => w.line, over: () => { w.ended++; } });
   const settle = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
   w.run = async seconds => {
@@ -106,6 +106,16 @@ const cases = {
     const found = w.au.currentTime, asked = w.asked.slice(), other = world([sound(300, [150, 152])], 300, [new Uint8Array(6000)]);
     other.slow = 100; other.steps.set('skip'); other.au.play(); await other.run(0.05); other.au.pause(); await other.run(2);
     return round({ early, found, asked, given_up: other.log });
+  },
+  // A file from 90 s on cannot be read: nothing is said about the sound in it, and the player reaches it and reports it.
+  async unreadable() {
+    const out = {};
+    for (const mode of ['skip', 'parts']) {
+      const w = world([sound(300, [10, 12], [150, 152])], 300, [new Uint8Array(6000)]);
+      w.lost = 90; w.steps.set(mode); w.au.play(); await w.run(4); if (w.au.paused) w.au.play(); await w.run(20);
+      out[mode] = [w.au.paused, w.au.currentTime < 60, w.ended];
+    }
+    return out;
   },
 };
 (async () => { process.stdout.write(JSON.stringify(await cases[process.argv[2]]())); })();

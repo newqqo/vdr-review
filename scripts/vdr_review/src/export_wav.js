@@ -163,7 +163,8 @@ function create(deps) {
     + [start, end].map(t => fmtDT(Math.round(t + offset * 1000)).slice(0, 19).replace(/[-: ]/g, '')).join('-');
   /** Decodes the range of each channel to a WAV with its alignment and manifest, and hands all of them to `deliver` at once. */
   async function audioEntries(channels, startUTC, endUTC, enhanced, deliver) {
-    if (exportBusy) throw uiError('exportBusy');
+    // The button to cancel is there while anything is being exported, the video too.
+    if (exportBusy || $('exportCancel').hidden === false) throw uiError('exportBusy');
     if (channels.some(ch => !S.cls.audio[ch]) || !Number.isFinite(startUTC) || !Number.isFinite(endUTC) || endUTC <= startUTC || startUTC < S.cover[0] - 1000 || endUTC > S.cover[1] + 1000) throw uiError('exportInvalidRange');
     if (enhanced && endUTC - startUTC > 120000) throw uiError('exportEnhancedLimit');
     // Several channels share one ZIP: say that it is too much before minutes of decoding.
