@@ -178,12 +178,12 @@ def test_english_handover_has_localized_notes_and_headers_but_exact_original_dat
   text:saved.state.A1[0].text,orig:saved.state.A1[0].orig,speaker:saved.state.A1[0].spk,spks:saved.spks,recording:saved.recording_id,t0:saved.t0_utc}));
 })();
 """)
-    assert result["names"][:4] == ["SYNTHETIC_review_case.vdr.json", "all_channels_review.csv", "A1_current_range.srt", "handover_notes.txt"]
+    assert result["names"][:4] == ["SYNTHETIC_review_case.vdr.json", "all_channels_review.csv", "SYNTHETIC_A1_20260101080000-20260101080100.srt", "handover_notes.txt"]
     assert result["names"][4:6] == ["review_sheet.html", "all_events.csv"]
     assert result["names"][-1] == "SHA256SUMS.txt"
     assert "Maritime audio-review handover" in result["readme"] and "Original VDR evidence is not included" in result["readme"]
     assert '"Channel","No.","Playback start"' in result["csv"] and '"\'=原文 / 面舵 / 左满舵"' in result["csv"]
     assert result["text"] == "=原文 / 面舵 / 左满舵" and result["orig"] == "原音文言"
     assert result["speaker"] == "船長／Captain" and result["spks"] == ["船長／Captain"]
-    assert "船長／Captain：=原文 / 面舵 / 左满舵" in result["srt"]
+    assert "船長／Captain: =原文 / 面舵 / 左满舵" in result["srt"]
     assert result["recording"] == "a" * 64 and result["t0"] == "2026-01-01T00:00:00.000Z"

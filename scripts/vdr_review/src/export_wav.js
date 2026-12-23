@@ -157,6 +157,9 @@ function create(deps) {
       ais_filter: 'invalid/unavailable values removed; GateHouse obvious outliers filtered; model distances are estimates, not survey measurements' };
   }
   let exportBusy = false;
+  /** The name of a sound file or of a ZIP of them: channels, first and last second in the displayed time, as the video has it. */
+  const clipName = (/** @type {string} */ who, /** @type {number} */ start, /** @type {number} */ end, offset = ofs()) => NAME + '_' + who + '_'
+    + [start, end].map(t => fmtDT(Math.round(t + offset * 1000)).slice(0, 19).replace(/[-: ]/g, '')).join('-');
   /** Decodes the range of each channel to a WAV with its alignment and manifest, and hands all of them to `deliver` at once. */
   async function audioEntries(channels, startUTC, endUTC, enhanced, deliver) {
     if (exportBusy) throw uiError('exportBusy');
@@ -216,13 +219,13 @@ function create(deps) {
         if (actual.covered_samples + actual.zero_filled_samples !== total) throw uiError('exportSampleMismatch');
         if (enhanced) processing = VDRMedia.enhancedProcessing(rate, startUTC, total, processingChunks);
         const { blob, hash } = wav.finish(), suffix = enhanced ? tr('fileEnhanced') : '';
-        const base = NAME + '_' + ch + '_' + fmtDT(startUTC).replace(/[-: ]/g, '') + '-' + fmtDT(endUTC).replace(/[-: ]/g, '') + suffix;
+        const base = clipName(ch, startUTC, endUTC, offset) + suffix;
         const alignment = { kind: 'vdr-transcription-export', version: 1, recording_id: S.identity, channel: ch,
           source_start_utc: new Date(startUTC).toISOString(), source_end_utc: new Date(endUTC).toISOString(),
           corrected_start_utc: new Date(startUTC + offset * 1000).toISOString(), display_tz_hours: tz() / 3600,
           time_correction: { offset_s: offset, basis }, audio_file: base + '.wav', audio_sha256: hash,
-          subtitle_zero: 'SRT 0 秒 = source_start_utc 的解碼音檔起點；SRT 不是 UTC 時鐘', processing,
-          note: 'SRT 機器轉錄須逐句核聽；本工具不自動上傳。缺段零填補不是靜音證據。' };
+          subtitle_zero: 'SRT 0 s = first sample of audio_file = source_start_utc; SRT times are not a clock', processing,
+          note: 'Machine transcripts must be checked by ear, line by line. Nothing is uploaded by this tool. Zero-filled gaps are not evidence of silence.' };
         receipt = { ...snapshots[index], window_utc: [alignment.source_start_utc, alignment.source_end_utc],
           sources: c.sources, decoder_records: c.decoder, gaps_s: actual.gaps, overlaps_s: actual.overlaps, rejected_files: c.qa.bad,
           covered_samples: actual.covered_samples, zero_filled_samples: actual.zero_filled_samples, verified_blocks: actual.verified_blocks,
@@ -254,7 +257,7 @@ function create(deps) {
       await audioEntries(channels, start, end, enhanced, deliver || (async (entries, check) => {
         const zip = await VDRProject.zipEntries(entries);
         await check();
-        downloadArchive(NAME + '_' + channels.join('-') + tr('fileAudioZip'), zip);
+        downloadArchive(clipName(channels.join('-'), start, end) + tr('fileAudioZip'), zip);
       }));
     } catch (e) {
       if (e.uiKey === 'exportCancelled') text('exportstatus', 'exportCancelled');

@@ -6,14 +6,14 @@ const DSP = require(SRC + '/dsp.js'), VDRProject = require(SRC + '/project.js'),
 
 const BUTTONS = ['exportRange', 'exportWhole', 'exBundle', 'packNow', 'exportVideo'];
 
-/** Exports `seconds` of the channels; `silent` has no recording there, `fails` breaks the delivery. */
-async function run(channels, { seconds = 3, silent = '', fails = false } = {}) {
+/** Exports `seconds` of the channels; `silent` has no recording there, `fails` breaks the delivery, `offset` corrects the clock. */
+async function run(channels, { seconds = 3, silent = '', fails = false, offset = 0 } = {}) {
   const said = [], delivered = [], busy = [], stores = { made: 0, closed: 0 }, elements = {};
   let history = ['before'], error = null;
   const env = {
     DSP, VDRProject, VDRMedia: {}, NAME: 'SYNTHETIC', BUILD_INFO: {}, CHS: Object.fromEntries(Object.entries(rates).map(([ch, rate]) => [ch, { rate }])),
     S: { identity: 'a'.repeat(64), cls: { audio: { A1: [], A2: [], A3: [] } }, cover: [start, start + seconds * 1000] },
-    $: id => elements[id] ||= { disabled: false }, au: { pause() {} }, clearArchive() {}, decodeChannel() {}, saveExtra() {}, tz: () => 0, ofs: () => 0, ofsBasis: () => '',
+    $: id => elements[id] ||= { disabled: false }, au: { pause() {} }, clearArchive() {}, decodeChannel() {}, saveExtra() {}, tz: () => 0, ofs: () => offset, ofsBasis: () => '',
     text: (id, key, params) => said.push(key + (params ? ' ' + params.channel + ' ' + params.percent : '')), tr: key => key,
     uiError: key => Object.assign(new Error(key), { uiKey: key }), fmtDT: t => new Date(t).toISOString().slice(0, 19).replace('T', ' '),
     exportHistory: () => history, setExportHistory: list => { history = list; }, manifest: ch => ({ channel: ch }),
@@ -36,6 +36,7 @@ async function run(channels, { seconds = 3, silent = '', fails = false } = {}) {
 const cases = {
   several: () => run(['A1', 'A2']),
   one: () => run(['A2']),
+  corrected: () => run(['A2'], { offset: 37.25 }),
   /** One of the channels has no recording in the range. */
   silent: () => run(['A1', 'A3'], { silent: 'A3' }),
   silentAlone: () => run(['A3'], { silent: 'A3' }),

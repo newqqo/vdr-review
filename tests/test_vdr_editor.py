@@ -343,7 +343,7 @@ def test_editor_bundle_collects_one_archive_without_clearing_unsaved_changes():
 })();
 """)
     assert result["names"] == [
-        "SYNTHETIC_核聽案件.vdr.json", "全部聲道核聽表.csv", "A1_本時段字幕.srt",
+        "SYNTHETIC_核聽案件.vdr.json", "全部聲道核聽表.csv", "SYNTHETIC_A1_20260101080000-20260101080100.srt",
         "交接說明.txt", "核聽表.html", "完整事件序列.csv", "A1_原音.wav", "A1_來源清單.json", "SHA256SUMS.txt",
     ]
     assert result["downloads"] == ["SYNTHETIC_核聽交接成果.zip"]

@@ -142,9 +142,10 @@ function create(deps) {
       button.disabled = true; note.textContent = '';
       try {
         const groups = rawView.map((g) => ({ source: sourceLabel(g.port), count: rawCount(g), at: k => g.t[rawIndex(g, k)], text: k => g.s[rawIndex(g, k)] }));
-        const heads = [tr('seq.col.dateTime', { zone: (tz() >= 0 ? '+' : '') + tz() / 3600 }), 'UTC', tr('raw.col.source'), tr('raw.col.sentence')];
+        const zone = (tz() >= 0 ? '+' : '') + tz() / 3600, local = (/** @type {number} */ ms) => fmtDT(ms) + ' UTC' + zone;
+        const heads = [tr('seq.col.dateTime', { zone }), 'UTC', tr('raw.col.source'), tr('raw.col.sentence')];
         const name = NAME + tr(rawQuery ? 'raw.fileFiltered' : 'raw.file');
-        const { parts, rows } = await csv(groups, { from: reviewStart(), to: reviewEnd(), heads, local: fmtDT, cell: VDRValues.cell, rest: () => VDRProject.yieldTask() });
+        const { parts, rows } = await csv(groups, { from: reviewStart(), to: reviewEnd(), heads, local, cell: VDRValues.cell, rest: () => VDRProject.yieldTask() });
         VDRViewUtil.download(name, new Blob(parts, { type: 'text/csv' }));
         note.textContent = tr('values.done', { count: rows });
       } catch (e) { note.textContent = tr('values.failed', { message: errorText(e) }); }

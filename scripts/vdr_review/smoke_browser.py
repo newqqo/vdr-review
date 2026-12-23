@@ -900,6 +900,8 @@ def run(html: Path, executable: str, out: Path) -> dict:
             page.locator("#seqCsv").click()
         sequence = download.value.path().read_bytes().decode("utf-8-sig").splitlines()
         assert sequence[0].startswith('"日期時間（UTC+8）","類別"') and any('"聽寫"' in r and "SYNTHETIC AAC" in r for r in sequence), sequence
+        # The zone behind the time keeps a spreadsheet from showing it as minutes and seconds only.
+        assert all(r.split('","')[0].endswith(" UTC+8") for r in sequence[1:]), sequence
         result["event_sequence_rows"] = len(sequence) - 1
         page.evaluate("window.showSaveFilePicker=undefined")
         with page.expect_download() as download:

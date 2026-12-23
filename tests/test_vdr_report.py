@@ -141,6 +141,38 @@ def test_bundle_snapshots_report_time_language_and_events_before_audio_decoding(
     assert result["names"][-1] == "SHA256SUMS.txt"
 
 
+
+def test_what_is_open_about_a_line_is_in_every_file_and_the_notes_name_both_clocks():
+    from test_vdr_editor import in_editor
+    result = in_editor(r"""
+(async()=>{
+  editor.state().A1.push({...cue,id:1,text:'port easy',spk:'Pilot'},{...cue,id:2,start:2.0004,end:3,text:'port easy',spk:'Helm',repOf:1},
+    {...cue,id:3,start:4,end:5,text:'draft',spk:'',st:0,orig:'draft',origNo:4},{...cue,id:4,start:6,end:7,text:'noise',spk:'',st:2},
+    {...cue,id:5,start:70,end:72,text:'after the window'});
+  extra={...extra,time_offset_s:37.25,time_offset_basis:'port log'};ctx.ofs=()=>extra.time_offset_s;
+  const zip=VDRProject.zipEntries,said=[];
+  VDRProject.zipEntries=async list=>{const of=end=>list.find(e=>e.name.endsWith(end));
+    said.push({name:of('.srt').name,srt:of('.srt').data,notes:of('.txt').data,csv:list[1].data.split('\r\n').map(row=>row.slice(1,-1).split('","'))});return zip(list);};
+  await $('exBundle').onclick();VDRI18n.setLocale('en');await $('exBundle').onclick();$('exSrt').onclick();
+  console.log(JSON.stringify({said,single:downloads[downloads.length-1]}));
+})();
+""")
+    chinese, english = result["said"]
+    assert [r["name"] for r in result["said"]] + [result["single"]] == ["SYNTHETIC_A1_20260101080037-20260101080137.srt"] * 3
+    words = [[block.split("\n", 2)[2].strip() for block in r["srt"].split("\n\n")] for r in result["said"]]
+    assert words[0] == ["Pilot：port easy", "Helm：port easy", "draft〔還沒聽過〕", "noise〔聽不清楚〕"]
+    assert words[1] == ["Pilot: port easy", "Helm: port easy", "draft [Not listened yet]", "noise [Unclear]"]
+    # The CSV has the line after the window too, and says which line is read back.
+    assert [row[8] for row in chinese["csv"][1:]] == ["", "覆誦 #1", "還沒聽過", "聽不清楚", ""]
+    assert [row[8] for row in english["csv"][1:]] == ["", "Readback of #1", "Not listened yet", "Unclear", ""]
+    assert chinese["csv"][0][5] == "校正後日期時間（+37.25秒）" and chinese["csv"][1][4:6] == ["2026-01-01 08:00:00.000 UTC+8", "2026-01-01 08:00:37.250 UTC+8"]
+    assert chinese["notes"].startswith("\ufeff海事核聽交接成果\r\n\r\n錄音識別碼：" + "a" * 64 + "\r\n")
+    for line in ("錄音時間 UTC：2026-01-01 00:00:00.000 – 2026-01-01 00:01:00.000", "顯示時間：2026-01-01 08:00:37.250 – 2026-01-01 08:01:37.250 UTC+08:00",
+                 "校正量：+37.25 s", "校時依據：port log", "WAV 與字幕：聲道 A1，0 秒＝顯示時間 2026-01-01 08:00:37.250 UTC+08:00"):
+        assert "\r\n" + line + "\r\n" in chinese["notes"], line
+    assert "\r\nWAV and subtitles: channel A1, 0 s = display time 2026-01-01 08:00:37.250 UTC+08:00\r\n" in english["notes"]
+
+
 def test_deferred_event_table_uses_the_handoff_cancel_check_and_allows_retry():
     from test_vdr_editor import in_editor
     result = in_editor(r"""
