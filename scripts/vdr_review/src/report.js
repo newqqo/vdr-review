@@ -52,6 +52,9 @@ const messages = {
   words: ['錄音內容','Recorded speech','録音内容','录音内容'],
   remarks: ['備註','Remarks','備考','备注'],
   said: ['{speaker}：{text}','{speaker}: {text}','{speaker}：{text}','{speaker}：{text}'],
+  mark: ['〔{mark}〕',' [{mark}]','〔{mark}〕','〔{mark}〕'],
+  audio: ['WAV 與字幕：聲道 {ch}，0 秒＝顯示時間 {time}','WAV and subtitles: channel {ch}, 0 s = display time {time}','WAV と字幕：チャンネル {ch}、0 秒＝表示時刻 {time}','WAV 与字幕：声道 {ch}，0 秒＝显示时间 {time}'],
+  clocks: ['顯示時間已加校正量。核聽表 CSV 的「檔名推定日期時間」未加，「校正後日期時間」已加。','Display time includes the offset. In the transcript CSV, "Date/time inferred from filename" does not include it and "Corrected date/time" does.','表示時刻は補正量を含みます。聴取表 CSV の「ファイル名から推定した日時」は含まず、「補正後の日時」は含みます。','显示时间已加校正量。核听表 CSV 的「文件名推定日期时间」未加，「校正后日期时间」已加。'],
   zero: ['補零樣本數','Zero-filled samples','ゼロ補完サンプル数','补零样本数']
 };
 for (const [i, locale] of ['zh-TW','en','ja','zh-CN'].entries()) {
@@ -84,6 +87,23 @@ function gapTest(gaps) {
     return lo < gaps.length && c.start < gaps[lo][1] && c.end > gaps[lo][0];
   };
 }
+// The number of each line within its channel, as on the screen, and how a line names the one it reads back.
+const numbered = state => new Map(Object.entries(state).flatMap(([ch, list]) => list.map((c, i) => [c.id, { ch, n: i + 1 }])));
+function readbackOf(c, ch, places) {
+  const source = c.repOf && places.get(c.repOf);
+  return source ? (source.ch === ch ? '' : source.ch + ' ') + '#' + source.n : '';
+}
+/** What a line still asks or is, in words: the sheet and the CSV say the same. @param {any} c @param {string} readback */
+function flags(c, readback, locale = I.getLocale()) {
+  const text = (key, params) => I.t('report.' + key, params, locale), list = H.mark(c) ? [I.t('review.' + H.mark(c), {}, locale)] : [];
+  if (c.timing_review) list.push(text('timing'));
+  if (c.repetition_review) list.push(text('repetition'));
+  if (c.repOf) list.push(text('readback', { line: readback }));
+  return list;
+}
+/** The marks behind the words where there is only text: subtitles and the video. @param {any} c */
+const marks = c => [c.timing_review && I.t('review.timingPending'), H.mark(c) && I.t('review.' + H.mark(c))]
+  .map(mark => mark ? I.t('report.mark', { mark }) : '').join('');
 const instant = ms => new Date(Math.round(ms)).toISOString().slice(0, 23).replace('T', ' ');
 function zoneName(hours) {
   const value = Math.round(Math.abs(hours) * 3600), pad = x => String(x).padStart(2, '0');
@@ -99,8 +119,7 @@ function summarize(project, options) {
   let excluded = 0, pending = 0, timing = 0, unclear = 0;
   const channels = new Set(options.channels);
   for (const [key, list] of Object.entries(project.state)) if (!channels.has(key)) excluded += list.length;
-  // A line's number is its place in its channel, as on the screen and in the CSV.
-  const places = new Map(Object.entries(project.state).flatMap(([ch, list]) => list.map((c, i) => [c.id, { ch, n: i + 1 }])));
+  const places = numbered(project.state);
   for (const ch of channels) {
     const qa = project.coverage?.[ch] || {}, gaps = qa.gaps_s || [];
     const info = { ch, total: 0, pending: 0, unclear: 0, gaps: qa.gaps_s?.length, decode: qa.pending_records, errors: qa.rejected_files };
@@ -111,12 +130,21 @@ function summarize(project, options) {
       if (open) { info.pending++; pending++; }
       if (c.timing_review) timing++;
       if (H.mark(c) === 'unclear') { info.unclear++; unclear++; }
-      const source = c.repOf && places.get(c.repOf);
-      rows.push({ ch, c, open, gaps, n: places.get(c.id).n, readback: source ? (source.ch === ch ? '' : source.ch + ' ') + '#' + source.n : '' });
+      rows.push({ ch, c, open, gaps, n: places.get(c.id).n, readback: readbackOf(c, ch, places) });
     }
     counts.push(info);
   }
   return { project, options, locale, text, start, duration, correction, zone, shift, counts, rows, excluded, pending, timing, unclear };
+}
+/** What the reader of the package needs first, as text: the window in both clocks, the correction, and where the sound begins. */
+function facts(s) {
+  const { text: t, project, start, duration, shift, correction, zone, options } = s, zoned = zoneName(zone);
+  const span = delta => instant(start + delta) + ' – ' + instant(start + duration * 1000 + delta);
+  const line = (key, value) => t('said', { speaker: t(key), text: value });
+  return [line('id', project.recording_id), line('raw', span(0)), line('local', span(shift) + ' ' + zoned),
+    line('offset', (correction > 0 ? '+' : '') + correction + ' s'),
+    ...correction ? [line('basis', project.extra.time_offset_basis || t('checkClock')), t('clocks')] : [t('noClock')],
+    t('audio', { ch: options.selected, time: instant(start + shift) + ' ' + zoned })].join('\r\n') + '\r\n';
 }
 function overview(s, interactive = false) {
   const { text: t, project, rows, counts, shift, correction, start, duration, zone, options } = s;
@@ -205,20 +233,17 @@ function printable(s, audio) {
   const ordered = inOrder(rows);
   const tests = new Map();
   const body = ordered.map(({ch,c,open,gaps,n,readback}) => {
-    const flags = H.mark(c) ? [I.t('review.' + H.mark(c), {}, locale)] : [];
-    if (c.timing_review) flags.push(t('timing'));
-    if (c.repetition_review) flags.push(t('repetition'));
-    if (c.repOf) flags.push(t('readback', { line: readback }));
-    if (c.ovl) flags.push(t('overlap'));
-    if (c.start < 0 || c.end > duration) flags.push(t('outside'));
+    const said = flags(c, readback, locale);
+    if (c.ovl) said.push(t('overlap'));
+    if (c.start < 0 || c.end > duration) said.push(t('outside'));
     if (!tests.has(gaps)) tests.set(gaps, gapTest(gaps));
-    if (tests.get(gaps)(c)) flags.push(t('gap'));
+    if (tests.get(gaps)(c)) said.push(t('gap'));
     return '<tr><td>' + range(c, 0) + '</td><td>' + range(c, shift) + '</td><td><b>' + esc(ch) + '</b> · #' + esc(n)
       + '<br>' + esc(c.spk || t('unknown')) + '</td><td class="speech">' + esc(c.text) + '</td><td' + (open ? ' class="pending"' : '') + '>'
-      + flags.map(esc).join('<br>') + '</td></tr>';
+      + said.map(esc).join('<br>') + '</td></tr>';
   }).join('');
   return header + '<table class="cues"><thead><tr>' + columns + '</tr></thead><tbody>' + body + '</tbody></table></body></html>';
 }
-const api = { summarize, overview, printable, table, grid, stamps, zoneName, gapTest };
+const api = { summarize, facts, overview, printable, table, grid, stamps, zoneName, gapTest, numbered, readbackOf, flags, marks };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.VDRReport = api;
 })(typeof self !== 'undefined' ? self : this);

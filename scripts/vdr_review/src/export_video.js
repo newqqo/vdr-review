@@ -122,7 +122,7 @@ function create(deps) {
     const units = radar.units.filter((/** @type {any} */ u) => !u.img.parentElement.hidden).map((/** @type {any} */ u) => ({ unit: u, frame: undefined, bitmap: /** @type {ImageBitmap | null} */ (null) }));
     const state = editor()?.state() || {}, field = radar.clock.value;
     const lines = heard.flatMap(ch => (state[ch] || []).filter((/** @type {any} */ c) => c.text?.trim() && c.end > from - STAY && c.start < to)
-      .map((/** @type {any} */ c) => ({ from: c.start, to: Math.max(c.end, c.start), who: c.spk || (heard.length > 1 ? ch : ''), text: c.text.replace(/\s+/g, ' ').trim() }))).sort((a, b) => a.from - b.from);
+      .map((/** @type {any} */ c) => ({ from: c.start, to: Math.max(c.end, c.start), who: c.spk || (heard.length > 1 ? ch : ''), text: c.text.replace(/\s+/g, ' ').trim() + VDRReport.marks(c) }))).sort((a, b) => a.from - b.from);
     const words = lines.some(l => l.who) ? 400 : 160;  // where the words start: after the time and, when there is one, the speaker
     const band = lines.length ? 236 : 0, start = queryMs(T0 + ofs() + from), end = queryMs(T0 + ofs() + to), plotted = ownReports.some(r => r.t >= start && r.t <= end);
     const beside = units.length || plotted, area = { x: PAD, y: HEAD + 12, w: WIDTH - 2 * PAD - (beside ? SIDE + PAD : 0), h: HEIGHT - HEAD - FOOT - band - 20 };

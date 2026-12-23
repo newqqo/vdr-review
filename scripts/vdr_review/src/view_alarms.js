@@ -65,7 +65,7 @@ function create(deps) {
   function csv() {
     // Texts may start with a sign a spreadsheet would take for a formula.
     const q = (/** @type {any} */ v) => { let x = String(v ?? ''); if (typeof v === 'string' && /^\s*[=+@-]/.test(x)) x = "'" + x; return '"' + x.replace(/"/g, '""') + '"'; };
-    const zone = tz(), utc = (/** @type {number} */ t) => new Date(t).toISOString(), at = (/** @type {number} */ t) => fmtDTAt(t, zone), seconds = (/** @type {number | null} */ ms) => ms == null ? '' : (ms / 1000).toFixed(3);
+    const zone = tz(), utc = (/** @type {number} */ t) => new Date(t).toISOString(), at = (/** @type {number} */ t) => fmtDTAt(t, zone) + ' UTC' + local.zone, seconds = (/** @type {number | null} */ ms) => ms == null ? '' : (ms / 1000).toFixed(3);
     const local = { zone: (zone >= 0 ? '+' : '') + zone / 3600 };
     const head = [tr('event.col.item'), tr('event.col.content'), tr('alarms.col.count'), tr('alarms.csv.acks'), tr('alarms.csv.before'), tr('alarms.csv.first', local), tr('alarms.csv.last', local),
       tr('alarms.csv.firstUtc'), tr('alarms.csv.lastUtc'), tr('alarms.csv.total'), tr('alarms.csv.waited'), tr('alarms.csv.open')];

@@ -224,7 +224,7 @@ function init(ctx){
 const {au,sel,T0,LT,ENV,KEY}=ctx,CH=ctx.channels,ENVD={rate:ctx.ENVR},VHF=ctx.VHF||{};
 const ui=VDRI18n.t;
 // A line shows a mark only when there is something to say: an imported line nobody has listened to, or one marked unclear.
-const MARKS={new:'review.new',unclear:'review.unclear'},markText=c=>{const m=HEARD.mark(c);return m?ui(MARKS[m]):'';};
+const MARKS={new:'review.new',unclear:'review.unclear'};
 // Names in existing projects are data. Only a new blank case receives localized
 // starter roles, once; switching language never renames any stored speaker.
 const DEFAULT_SPK=['roleCaptain','rolePilot','roleChiefOfficer','roleSecondOfficer','roleThirdOfficer','roleHelmsman','roleBosun','roleEngine','roleVts','roleSignalStation','roleTug','roleOtherVessel','roleUnknown'].map(key=>tr(key));
@@ -240,7 +240,7 @@ function elapsed(s,digits){
 }
 const fmtT=s=>elapsed(s,1);
 const fmtFile=s=>{s=T0+s+LT;s=((s%86400)+86400)%86400;const h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=Math.floor(s%60);return String(h).padStart(2,'0')+':'+String(m).padStart(2,'0')+':'+String(x).padStart(2,'0')};
-const fmtDate=(s,offset=0)=>new Date((T0+s+LT+offset)*1000).toISOString().replace('T',' ').slice(0,23)+' UTC'+(LT>=0?'+':'')+(LT/3600);
+const fmtDate=(s,offset=0)=>new Date(Math.round((T0+s+LT+offset)*1000)).toISOString().replace('T',' ').slice(0,23)+' UTC'+(LT>=0?'+':'')+(LT/3600);
 const fmtT2=s=>elapsed(s,2);
 const OFS=()=>(ctx.ofs?ctx.ofs():0),GAPS=ch=>(ctx.gaps?ctx.gaps(ch):[]);
 // The store supplies disjoint intervals sorted by both endpoints. Include
@@ -1559,7 +1559,11 @@ document.addEventListener('keydown',e=>{
 });
 function dlBlob(name,blob){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000)}
 const dl=(name,text,type)=>dlBlob(name,new Blob(['﻿'+text],{type}));
-function srtText(){return ReviewState.clipCues(linesOn(sel.value),ctx.dur||Infinity).map((c,i)=>(i+1)+'\n'+srtT(c.start)+' --> '+srtT(c.end)+'\n'+(c.spk?c.spk+'：':'')+(c.text||'').replace(/^\s*\n|\n\s*(?=\n|$)/g,'')+(c.timing_review?'〔'+ui('review.timingPending')+'〕':'')+(HEARD.mark(c)==='unclear'?'〔'+ui('review.unclear')+'〕':'')+'\n').join('\n');}
+// Who said what, and what is still open about it: the subtitles are read without the case.
+function subtitle(c){const text=(c.text||'').replace(/^\s*\n|\n\s*(?=\n|$)/g,'');return (c.spk?ui('report.said',{speaker:c.spk,text}):text)+report.marks(c);}
+function srtText(){return ReviewState.clipCues(linesOn(sel.value),ctx.dur||Infinity).map((c,i)=>(i+1)+'\n'+srtT(c.start)+' --> '+srtT(c.end)+'\n'+subtitle(c)+'\n').join('\n');}
+// Named as the WAV of the same channel and window: a player and the import find one by the other.
+const srtName=()=>{const at=s=>fmtDate(s,OFS()).slice(0,19).replace(/[-: ]/g,'');return ctx.NAME+'_'+sel.value+'_'+at(0)+'-'+at(ctx.dur||0)+'.srt';};
 // Snapshot only primitive cue fields and the QA decision at the click. A
 // later wave decode, edit, language switch or clock correction must never
 // leak into an export that is still formatting the instrument columns.
@@ -1576,8 +1580,8 @@ function prepareCsv(bundle=false){
  };
  const o=OFS(),ship=ctx.shipState,dur=ctx.dur||Infinity;
  const headers=tr('csvHeaders').split('|');
- headers.splice(5,0,o?tr('correctedHeader',{offset:(o>0?'+':'')+o.toFixed(1)}):tr('uncorrectedHeader'));
- const locale=VDRI18n.getLocale(),head='\uFEFF'+line(ship?headers.concat(ship.headers()):headers),rows=[];
+ headers.splice(5,0,o?tr('correctedHeader',{offset:(o>0?'+':'')+o}):tr('uncorrectedHeader'));
+ const locale=VDRI18n.getLocale(),places=report.numbered(state),head='\uFEFF'+line(ship?headers.concat(ship.headers()):headers),rows=[];
  for(const ch of Object.keys(state).sort()){
   const loaded=CH.includes(ch),pending=PENDING(ch),overlaps=report.gapTest(GAPS(ch));
   const gap=pending?tr('qaIndexGap')+tr('qaPending'):tr('qaGap');
@@ -1585,7 +1589,7 @@ function prepareCsv(bundle=false){
   (state[ch]||[]).forEach((c,i)=>{
    const absent=c.end<=0||c.start>=dur||!loaded;
    const qa=absent?tr('qaNotLoaded'):(overlaps(c)?gap:clear)+(c.start<0||c.end>dur?tr('qaOutside'):'');
-   rows.push({ch,index:i+1,start:c.start,end:c.end,spk:c.spk,text:c.text,status:markText(c),orig:c.orig,
+   rows.push({ch,index:i+1,start:c.start,end:c.end,spk:c.spk,text:c.text,status:report.flags(c,report.readbackOf(c,ch,places)).join(locale==='en'?', ':'、'),orig:c.orig,
     overlap:c.ovl?tr('yes'):'',qa:qa+(c.timing_review?tr(c.timing_review.reason==='srt_zero_duration'?'qaTimingSrt':'qaTiming'):'')});
   });
  }
@@ -1655,7 +1659,7 @@ $('exportCopy').onclick=copying(()=>{
  sheet.rows=sheet.rows.filter(({c})=>c.end>from&&c.start<to);
  return sheet;
 });
-$('exSrt').onclick=()=>{finishCompose();flushTyping();dl(ctx.NAME+'_'+sel.value+tr('srtSuffix'),srtText(),'text/plain');};
+$('exSrt').onclick=()=>{finishCompose();flushTyping();dl(srtName(),srtText(),'text/plain');};
 $('exCsv').onclick=()=>{
  finishCompose();flushTyping();
  const name=ctx.NAME+tr('csvSuffix'),build=prepareCsv(),file=build();
@@ -1677,11 +1681,11 @@ $('exBundle').onclick=async()=>{finishCompose();save();const button=$('exBundle'
   // Use the serialized project as a frozen snapshot. Later edits, locale
   // changes and clock corrections must not leak into a long-running export.
   const sheet=reviewSheet(JSON.parse(d));
-  const readme=tr('bundleNotes')+'\r\n'+sheet.text('handoff')+'\r\n';
-  const name=ctx.NAME+tr('bundleSuffix'),table={name:tr('bundleCsv')},filesToSend=[
+  const readme=tr('bundleTitle')+'\r\n\r\n'+report.facts(sheet)+'\r\n'+tr('bundleNotes')+'\r\n'+sheet.text('handoff')+'\r\n';
+  const name=ctx.NAME+tr('bundleSuffix'),table={name:tr('bundleCsv')},words={name:srtName(),data:'\uFEFF'+srt},filesToSend=[
    {name:projectName(),data:d},
    table,
-   {name:ch+tr('srtSuffix'),data:'\uFEFF'+srt},
+   words,
    {name:tr('bundleReadme'),data:'\uFEFF'+readme}];
   const events=ctx.investigationEventsCsv(true);
   await ctx.bundleEntries(ch,async(entries,check,receipt)=>{

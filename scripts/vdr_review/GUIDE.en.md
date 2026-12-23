@@ -446,16 +446,16 @@ For anyone who processes the exports with a program or an AI agent. The tool has
 | --- | --- |
 | `…_review_case.vdr.json` | The case file; "Open case" loads it again |
 | `all_channels_review.csv` | One row per line, with the ship state at the start of the line |
-| `<channel>_current_range.srt` | Subtitles of the selected channel |
+| `<case>_<channel>_<start>-<end>.srt` | Subtitles of the selected channel, named as the WAV; a line not listened to yet, unclear or with its timing to confirm has a [mark] at its end |
 | `all_events.csv` | Events of every type, without the screen filter |
 | `review_sheet.html` | The printable transcript |
-| `handover_notes.txt` | Notes for the recipient |
-| `<case>_<channel>_<start>-<end>.wav` | Audio of the selected channel |
+| `handover_notes.txt` | Notes for the recipient: the range, the correction and its basis, and the time at second 0 of the subtitles and the WAV |
+| `<case>_<channel>_<start>-<end>.wav` | Audio of the selected channel; start and end are the displayed time, with the correction |
 | `…_time_alignment.json` | How the WAV relates to UTC (time alignment) |
 | `…_source_manifest.json` | Source files, decoding, gaps and hashes (source manifest) |
 | `SHA256SUMS.txt` | SHA-256 of the other nine files |
 
-File names, CSV headers and types follow the interface language; the names above are the English ones. The keys in every JSON file are fixed. CSV files are UTF-8 with a BOM and CRLF line ends, and every cell is quoted. Text that begins with `=`, `+`, `-` or `@` gets a leading `'`, so a spreadsheet does not run it as a formula.
+File names, CSV headers and types follow the interface language; the names above are the English ones. The keys in every JSON file are fixed. CSV files are UTF-8 with a BOM and CRLF line ends, and every cell is quoted. Text that begins with `=`, `+`, `-` or `@` gets a leading `'`, so a spreadsheet does not run it as a formula. Except in the values CSV, every date and time ends with its zone, for example `UTC+8`: a spreadsheet then keeps it as text instead of showing only minutes and seconds.
 
 ### Converting times
 
@@ -478,7 +478,7 @@ The fields of a line: `id`, `start`, `end`, `spk` (speaker), `text`, `st` (see b
 
 ### Review CSV
 
-The first 12 columns are, in order: channel, number, playback start, playback end, date and time inferred from the file name, corrected date and time, speaker, text, marks, overlap, gap check, original subtitle. Dates and times use the "Display time zone". Then comes the ship state at the start of the line: one value column per item, followed by one column per item with the source, receive time in UTC and age in seconds.
+The first 12 columns are, in order: channel, number, playback start, playback end, date and time inferred from the file name, corrected date and time, speaker, text, status (the mark, timing to confirm, which line it reads back), overlap, gap checks for the loaded range, original subtitle. Dates and times use the "Display time zone". Then comes the ship state at the start of the line: one value column per item, followed by one column per item with the source, receive time in UTC and age in seconds.
 
 ### Event CSV
 

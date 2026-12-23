@@ -94,7 +94,7 @@ def test_the_manual_names_the_files_columns_and_keys_the_tool_writes():
         assert len(files) == 10
         for file in files:
             ending = re.sub(r"^…|<[^>]+>(?:-<[^>]+>)?", "", file).lstrip("_")
-            assert ending in source or ending == ".wav", (name, file)
+            assert ending in source or ending in (".wav", ".srt"), (name, file)
         keys = set(re.findall(r"`([a-z0-9]+(?:_[a-z0-9]+)+)`", chapter))
         assert len(keys) >= 12 and all(re.search(r"\b" + key + r"\b", source) for key in keys), (name, keys)
         assert "FULL ASTERN" in text or language

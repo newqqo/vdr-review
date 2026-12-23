@@ -373,13 +373,14 @@ function create(deps) {
     const split = defer && rows.length >= 1024 && !rows.some(r =>
       Math.abs(r.t) > 8640000000000000 || (Number.isFinite(r.recordingMs) && Math.abs(r.recordingMs) > 8640000000000000));
     const fixed = split && rows.map(r => r.group === 'cue' || r.group === 'vdrlog' ? seqCells(r) : null);
-    const zone = tz();
+    // With its zone the time stays text: a spreadsheet shows a time with milliseconds as minutes and seconds only.
+    const zone = tz(), named = ' UTC' + (zone >= 0 ? '+' : '') + zone / 3600;
     let time = NaN, utc, local;
     function append(from, end) {
       for (let i = from; i < end; i++) {
         const r = rows[i], c = (fixed && fixed[i]) || seqCells(r, zone), anchored = Number.isFinite(r.recordingMs);
         if (r.t !== time) {
-          time = r.t; utc = new Date(time).toISOString(); local = q(split ? fmtDTAt(time, zone) : fmtDT(time));
+          time = r.t; utc = new Date(time).toISOString(); local = q((split ? fmtDTAt(time, zone) : fmtDT(time)) + named);
         }
         const audio = !anchored ? '' : r.t === r.recordingMs ? utc : new Date(r.recordingMs).toISOString();
         lines.push([local, label(groups, 'seq.group.', r.group), q(c[0]), q(c[1]), q(c[2].replace(/\s*→\s*$/, '')), q(c[3]),
