@@ -27,7 +27,9 @@ def test_the_main_screen_opens_when_the_browser_refuses_its_storage():
 def test_progress_of_files_still_being_read_never_replaces_the_reason_of_a_stop():
     r = case("progress")
     assert r["reading"] == r["later"] and "讀取錄音檔" not in r["later"] and not r["bar"]
-    assert r["hashing"] == r["still"] and r["still"].startswith("載入失敗。")
+    lost = "讀不到檔案 {}：請確認磁碟仍接著，再試一次或重新選擇資料夾".format
+    assert r["reading"] == lost("EXPORT/Internal_Storage/audio/203001010008/A1_0800.dat")
+    assert r["hashing"] == r["still"] == "載入失敗。" + lost("EXPORT/Audio/203001010000/A1080000.dat")
 
 
 @pytest.mark.parametrize("name", ["vdr", "hldb", "dm100", "itu", "furuno", "vee"])
@@ -39,7 +41,8 @@ def test_every_reader_stops_reporting_progress_after_a_failure(name):
 
 def test_a_first_minute_that_cannot_be_read_keeps_the_recording_id_and_the_language_switch():
     r = case("firstMinute")
-    assert r["message"] == "完成" and r["shown"] and r["status"]   # the player says why
+    assert r["message"] == "完成" and r["shown"]
+    assert r["status"].startswith("讀不到檔案 EXPORT/Audio/203001010000/A1000000.dat：")   # the player says why
     assert r["after"] == "" and r["playing"]                      # playing tried again, now with the disk back
     assert len(r["identity"]) == 64
     assert "No indexed gaps" in r["language"]

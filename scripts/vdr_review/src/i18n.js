@@ -222,7 +222,15 @@ function create(options={}){
   },
   t(key,params={},requested=messageLocale??locale){if(typeof key!=='string')throw new TypeError('UI message key must be a string');
    const text=lookup(key,requested);return text===undefined?key:text.includes('{')?interpolate(text,params):text;},
+  // A file the browser can no longer read: its disk was taken out, or it was moved or changed. The browser says so in
+  // English and without the file; this is the tool's own reason, with the path where it is known. Any other error is returned as it is.
+  lostFile(error,path){
+   if(!/^Not(?:Readable|Found)Error$/.test(error?.name)||!api.has('core.fileLost'))return error;
+   const i18nParams={path:path?' '+path:''};
+   return Object.assign(new Error(api.t('core.fileLost',i18nParams)),{i18nKey:'core.fileLost',i18nParams});
+  },
   errorText(error){
+   error=api.lostFile(error);
    if(error&&typeof error.i18nKey==='string'&&api.has(error.i18nKey)){
     const params={...(error.i18nParams||{})};
     for(const [name,key] of Object.entries(error.i18nParamKeys||{}))if(typeof key==='string'&&api.has(key))params[name]=api.t(key,params);

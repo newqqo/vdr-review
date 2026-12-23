@@ -56,6 +56,8 @@ function stampOf(path) {
   }
   return { type, kind, t, seq: +m[9], name, root: null };
 }
+// An audio file by its name alone, wherever it lies.
+function isAudioName(path) { const m = NAME_RE.exec(partsOf(path).pop() || ''); return !!m && /^A\d{1,2}$/i.test(m[7] + m[8]) && m[10].toLowerCase() === 'spx'; }
 function isRecordPath(path) { const s = stampOf(path); return !!s && (s.type === 'audio' || s.type === 'nmea'); }
 
 // 畫面檔：檢查 gzip 檔頭與檔尾，時間＝檔名的秒＋檔尾的毫秒（VDR 系統時間）。圖本身顯示時才解開（screenImage）。
@@ -150,7 +152,7 @@ function mapLimit(items, limit, fn, onDone) {
   const worker = async () => {
     while (!failed && next < items.length) {
       const i = next++;
-      try { out[i] = await fn(items[i], i); } catch (error) { failed = true; throw error; }
+      try { out[i] = await fn(items[i], i); } catch (error) { failed = true; throw I18N.lostFile(error, items[i].e?.path); }
       if (failed) return;
       onDone?.(++done, items.length);
     }
@@ -248,7 +250,7 @@ async function indexEntries(entries, onProgress, options = {}) {
       trailing_bytes: [...new Set(Object.values(audio).flat().filter(f => f.codec === 'mp2').map(f => f.trailing))].sort((a, b) => a - b) } };
 }
 
-const api = { isDm100Path, isRecordPath, stampOf, parseLog, parseConfig, parseScreen, screenImage, indexEntries };
+const api = { isDm100Path, isRecordPath, isAudioName, stampOf, parseLog, parseConfig, parseScreen, screenImage, indexEntries };
 root.VDRDm100 = api;
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

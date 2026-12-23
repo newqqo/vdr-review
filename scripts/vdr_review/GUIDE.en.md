@@ -599,6 +599,7 @@ Only the few you use all the time. For everything else, press the buttons on scr
 | --- | --- |
 | No VDR recording found | Choose another level as in [Which folder to choose](#which-folder-to-choose); extract archives first |
 | Reading is slow | Copy the folder from the disc, USB stick or network drive to the computer's drive first |
+| "Cannot read the file" is shown | The disk or USB stick is disconnected, or the file was moved or changed. Reconnect it and try again; if that does not help, choose the folder again |
 | Times differ from the ship's clock by hours | Change folder / time range, then change "Display time zone" |
 | Times differ by seconds to minutes | This is the error of the VDR clock; see [Time correction](#time-correction) |
 | No sound for a while | Look for hatching on the timeline; if there is any, the audio is missing, which is not silence |

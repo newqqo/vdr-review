@@ -203,7 +203,7 @@ function coreError(key, params = {}) {
     const worker = async () => {
       while (!failed && next < items.length) {
         const i = next++;
-        try { out[i] = await fn(items[i], i); } catch (error) { failed = true; throw error; }
+        try { out[i] = await fn(items[i], i); } catch (error) { failed = true; throw I18N.lostFile(error, items[i]?.e?.path ?? items[i]?.path); }
         if (failed) return; // a read still under way must not write its progress over the reason of the stop
         onDone?.(++done, items.length);
         const wait = pause?.(); if (wait) await wait;
@@ -220,7 +220,7 @@ function coreError(key, params = {}) {
     let next = 0, bytes = 0, failed = false;
     async function start(item) {
       try { return { item, result: await read(item) }; }
-      catch (error) { failed = true; return { error }; }
+      catch (error) { failed = true; return { error: I18N.lostFile(error, item?.e?.path ?? item?.path) }; }
     }
     while (next < items.length || pending.length) {
       while (!failed && next < items.length && pending.length < limit) {
@@ -315,16 +315,17 @@ function coreError(key, params = {}) {
   async function explainNoAudio(entries) {
     const pause = root.VDRProject?.createYieldPoint?.();
     const types = new Map();
-    let archive = 0, partial = 0, audioFiles = 0;
+    let archive = 0, partial = 0, inside = 0, audioFiles = 0;
     for (const e of entries) {
       const path = String(e.path), ext = extensionOf(path);
       types.set(ext, (types.get(ext) || 0) + 1);
       if (ARCHIVE_RE.test(path)) archive++;
       else if (listedPath(path)) partial++;
+      else if (dm100()?.isAudioName(path)) inside++; // a folder within the export was chosen
       else if (AUDIO_FILE_RE.test(path)) audioFiles++;
       const wait = pause?.(); if (wait) await wait;
     }
-    const reasons = Object.entries({ archive, partial, audioFiles }).filter(([, count]) => count).map(([key, count]) => ({ key, count }));
+    const reasons = Object.entries({ archive, partial, inside, audioFiles }).filter(([, count]) => count).map(([key, count]) => ({ key, count }));
     return {
       files: entries.length,
       reasons: reasons.length ? reasons : [{ key: 'unknown', count: 0 }],

@@ -431,7 +431,9 @@ function* buildStore({ audio, W0, W1, decodeAudio, decodeG726 = decodeAudio, onU
     return acceptRecord(ch, r, result);
   }
   async function verifiedFile(f) {
-    const buffer = await f.file.arrayBuffer(); assertAlive();
+    let buffer;
+    try { buffer = await f.file.arrayBuffer(); } catch (error) { throw I18N.lostFile(error, f.path); }
+    assertAlive();
     const hash = await digest(buffer); assertAlive();
     if (!f.sha256 || hash.toLowerCase() !== f.sha256.toLowerCase())
       throw coreError('stream.hashMismatch', { path: f.path });
@@ -527,7 +529,7 @@ function* buildStore({ audio, W0, W1, decodeAudio, decodeG726 = decodeAudio, onU
       }
       return { ...out, primedBy };
     } catch (error) {
-      if (rec || error.i18nKey === 'core.stream.hashMismatch') throw error;
+      if (rec || error.i18nKey === 'core.stream.hashMismatch' || error.i18nKey === 'core.fileLost') throw error;
       // A failed worker start/transfer is not a damaged recording. Re-read
       // and verify detached input before trying the original local codec.
       assertAlive();

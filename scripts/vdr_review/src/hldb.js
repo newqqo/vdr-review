@@ -225,7 +225,7 @@ function mapLimit(items, limit, fn, onDone) {
   const worker = async () => {
     while (!failed && next < items.length) {
       const i = next++;
-      try { out[i] = await fn(items[i], i); } catch (error) { failed = true; throw error; }
+      try { out[i] = await fn(items[i], i); } catch (error) { failed = true; throw I18N.lostFile(error, items[i].e?.path); }
       if (failed) return;
       onDone?.(++done, items.length);
     }
