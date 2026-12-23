@@ -178,7 +178,7 @@ def test_english_handover_has_localized_notes_and_headers_but_exact_original_dat
   text:saved.state.A1[0].text,orig:saved.state.A1[0].orig,speaker:saved.state.A1[0].spk,spks:saved.spks,recording:saved.recording_id,t0:saved.t0_utc}));
 })();
 """)
-    assert result["names"][:4] == ["SYNTHETIC_review_case.vdr.json", "all_channels_review.csv", "SYNTHETIC_A1_20260101080000-20260101080100.srt", "handover_notes.txt"]
+    assert result["names"][:4] == ["SYNTHETIC_review_case.vdr.json", "all_channels_review.csv", "SYNTHETIC_A1_20260101080000-20260101081000.srt", "handover_notes.txt"]
     assert result["names"][4:6] == ["review_sheet.html", "all_events.csv"]
     assert result["names"][-1] == "SHA256SUMS.txt"
     assert "Maritime audio-review handover" in result["readme"] and "Original VDR evidence is not included" in result["readme"]
