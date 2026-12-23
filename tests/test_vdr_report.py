@@ -89,6 +89,16 @@ console.log(JSON.stringify([count([[0,0.04],[99.95,100]]),count([[0,0.04],[50,50
     assert result == [0, 2, 0, None]
 
 
+def test_a_sliver_at_the_end_of_the_recording_marks_no_line():
+    result = run_js(r"""
+const line=(id,start,end)=>({id,start,end,text:'MADE UP '+id,spk:'',st:1});
+const s=R.summarize({t0_utc:new Date(0).toISOString(),state:{A1:[line(1,0,3),line(2,10,12),line(3,98,100)]},coverage:{A1:{gaps_s:[[0,0.05],[11,11.05],[99.95,100]]}}},{selected:'A1',duration:100,channels:['A1'],unresolved:[]});
+console.log(JSON.stringify([R.table(s).text.split('\r\n').slice(1,4).map(row=>row.split('\t')[2]),R.printable(s).split('MADE UP ').slice(1).map(x=>/缺段|gap/i.test(x.split('</tr>')[0]))]));
+""")
+    # The same rule as the number of gaps: a hole within the recording counts however short, one of 0.05 s at its ends does not.
+    assert [bool(x) for x in result[0]] == result[1] == [False, True, False]
+
+
 def test_gap_lookup_matches_scan_including_touches_and_unordered_project_gaps():
     result = run_js(r"""
 const assert=require('node:assert/strict');

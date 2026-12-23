@@ -56,13 +56,15 @@ def test_a_first_state_and_a_pause_are_not_changes():
     assert r["states"] == [[1, [[1, 0, 2, True], [3, 1, 3, False], [100, 1, 100, True], [200, 0, 260, False]]]]
     assert r["analog"] == [["a3", "rpm", [[1, 1500, 50]]]] and r["ports"] == ["c1"]
     assert r["nothing"] is None  # transducers of another device
+    # The change at 200 s was seen only when the reports came back. All the time: 20 changes, less than three minutes apart on average.
+    assert r["late"] == [[200]] and r["busy"] == [False, True, False]
 
 
 def test_contacts_of_a_danelec_recording_and_the_ones_that_change_all_the_time():
     r = case("points")
     assert r["nothing"] is None and r["ports"] == [["d9", 45]]
     # Contacts with one name are told apart by group and number, and by input where those are the same too.
-    assert r["names"] == [["TEST DOOR", "0A-2", False], ["TEST ORDER", "0A-23", True], ["TEST PUMP [d9 0B-14]", "0B-14", False], ["TEST PUMP [c3 0B-14]", "0B-14", False], ["PAST THE END", "0A-30", False]]
+    assert r["names"] == [["TEST DOOR", "0A-2"], ["TEST ORDER", "0A-23"], ["TEST PUMP [d9 0B-14]", "0B-14"], ["TEST PUMP [c3 0B-14]", "0B-14"], ["PAST THE END", "0A-30"]]
     # Records in the order of their times; damaged, short and other sentences are not read.
     assert r["states"] == [[1, 2, [[1, 0, 2, True], [3, 1, 49, False]]], [2, 40, [[1, 0, 10, True], [11, 1, 11, False]]], [3, 1, [[1, 1, 1, True]]]]
     # Those that changed come first, each with its number of changes.

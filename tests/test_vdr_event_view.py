@@ -1,0 +1,108 @@
+"""The event list, the table by alarm and the contacts as the page shows them; the cases are in event_view_cases.cjs. Every sentence is invented."""
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+NODE = shutil.which("node")
+CASES = Path(__file__).with_name("event_view_cases.cjs")
+
+pytestmark = pytest.mark.skipif(not NODE, reason="node is needed")
+
+
+def case(name):
+    out = subprocess.run([NODE, str(CASES), name], check=True, capture_output=True, text=True, encoding="utf-8")
+    return json.loads(out.stdout)
+
+
+def test_a_description_belongs_to_its_own_alert_and_an_instance_is_named():
+    r = case("alerts")
+    said = [row.split("]", 1)[1] for row in r["twice"]]
+    assert said == [" — TARGET 111 | — → active, unacknowledged", " — TARGET 111 | active, unacknowledged → normal", " — TARGET 222 | normal → active, unacknowledged",
+                    " — TARGET 222 | active, unacknowledged → active, acknowledged", " — TARGET 222 | active, acknowledged → normal", " | normal → active, unacknowledged"]
+    # Only the first of two alerts with one name cleared.
+    assert [("3035/1" in row, row.endswith("normal")) for row in r["two"]] == [(True, False), (False, False), (True, True)]
+    assert len(r["rows"]) == 2 and len(r["second"]) == 1 and "3035/2" in r["second"][0]
+
+
+def test_a_description_sent_first_belongs_to_the_alert_after_it():
+    rows = case("descriptions")
+    assert [("3035/1" in row, "TARGET 111" in row, "TARGET 222" in row) for row in rows] == [(True, True, False), (False, False, True)]
+
+
+def test_the_list_by_alarm_gives_the_present_priority():
+    rows = case("priority")
+    assert len(rows) == 1 and "[alarm, category B" in rows[0]
+
+
+def test_a_change_found_after_a_hole_in_the_recording_may_be_older():
+    assert [row.rsplit(" | ", 1)[1] for row in case("hole")] == ["First received → Navigation full ahead, Stand-by (S/B)", "normal, unacknowledged → active, unacknowledged (or earlier)", "closed, harbor mode (may open) → open, harbor mode (may open) (or earlier)",
+                                                                 "Navigation full ahead, Stand-by (S/B) → Stop, Stand-by (S/B) (or earlier)", "active, unacknowledged → normal, unacknowledged"]
+
+
+def test_an_alarm_that_had_stopped_before_the_period_is_only_marked_as_perhaps_active():
+    r = case("silent")
+    assert [row[:8] for row in r["list"]] == ["07:01:40"] and [row.split(" Alert")[0] for row in r["alarms"]] == ["B2 MADE UP PUMP"]
+    # As many as under the player.
+    assert sorted(row.split(" Alert")[0] for row in r["active"]) == ["A1 MADE UP FIRE", "B2 MADE UP PUMP"] and any("| 0 | 0 | 0:00:00 | —" in row for row in r["active"])
+
+
+def test_a_row_with_a_pump_alarm_belongs_to_the_alerts_and_each_alarm_has_its_own_line():
+    r = case("pumps")
+    # The pump started; then its alarms came, it stopped with them, and one of them cleared.
+    assert r["list"] == [["07:00:10", "Telegraph / steering"], ["07:01:40", "Alerts"], ["07:03:20", "Alerts"], ["07:05:00", "Alerts"]]
+    assert r["alarms"] == ["MADE UP LOW LEVEL Steering gear pump P | 1 | — | 07:01:40 | 0:03:20 | —", "MADE UP NO POWER Steering gear pump P | 1 | — | 07:01:40 | 0:08:20 | —"]
+
+
+def test_a_notice_of_one_station_is_repeated_only_until_it_sends_another():
+    assert [row.split(" | ")[3] for row in case("notices")] == ["MMSI 992000001 MADE UP ONE 2 times (until 2031-04-06 07:00:01)", "MMSI 992000002 MADE UP ONE 2 times (until 2031-04-06 07:00:45)",
+                                                               "MMSI 992000001 MADE UP TWO", "MMSI 992000001 MADE UP ONE 2 times (until 2031-04-06 07:00:41)"]
+
+
+def test_a_repeated_message_does_not_hide_the_one_in_between():
+    assert [row.split(" | ")[3] for row in case("messages")] == ["H1 MADE UP HATCH OPEN 2 times (until 2031-04-06 07:00:05)", "H1 MADE UP HATCH CLOSED",
+                                                                "H1 MADE UP HATCH OPEN 2 times (until 2031-04-06 07:00:45)", "H2 MADE UP DOOR"]
+
+
+def test_an_alarm_that_comes_again_after_a_long_silence_is_listed_again():
+    r = case("again")
+    assert [row.split(" | ")[4] for row in r["list"]] == ["— → active, unacknowledged", "not received since 2031-04-06 07:01:05 → active, unacknowledged"]
+    assert r["alarms"] == ["A1 MADE UP BILGE Alert ZZ (c1) | 2 | 0 | 07:01:00 | 09:00:00 | 0:00:05 | 0:00:05"]
+
+
+def test_what_stood_before_the_period_comes_first_and_says_so():
+    r = case("before")
+    for locale, unknown, known in (("zh-TW", "（載入開始時已是如此）", "（載入開始時已是如此，自 2031-04-06 06:50:00 起）"), ("en", " (already so when the window starts)", " (already so when the window starts; since 2031-04-06 06:50:00)"),
+                                   ("ja", "（読み込み開始時点で既にこの状態）", "（読み込み開始時点で既にこの状態、2031-04-06 06:50:00 から）"), ("zh-CN", "（载入开始时已是如此）", "（载入开始时已是如此，自 2031-04-06 06:50:00 起）")):
+        rows = r[locale]
+        assert len(rows) == 3 and all(row.startswith("07:00:00 | ") for row in rows)
+        assert [row.endswith(end) for row, end in zip(rows, (unknown, unknown, known))] == [True] * 3
+    # In the table file too, with its own source of time; no mark on the overview bar, since nothing happened then.
+    assert len(r["csv"]) == 3 and all("时段开始时已存在的状态" in line for line in r["csv"]) and r["marks"] == 0
+
+
+def test_the_count_of_an_alarm_lists_that_alarm_only():
+    r = case("counts")
+    assert len(r["same"]) == 1 and "| 1 MADE UP LEVEL |" in r["same"][0]
+    assert [row.split(" | ")[4] for row in r["texts"]] == ["— → active, unacknowledged"] * 2 + ["active, unacknowledged → normal, unacknowledged"]
+    assert [row.split(" Alert")[0] for row in r["alarms"]] == ["1 MADE UP PUMP", "1 MADE UP FIRE"]
+    assert len(r["fire"]) == 2 and all("MADE UP FIRE" in row for row in r["fire"])
+
+
+def test_contacts_that_change_all_the_time_are_left_out_and_a_late_change_says_so():
+    r = case("contacts")
+    assert r["often"] == ["07:16:40 | Digital inputs | MADE UP S02 | OFF → ON (or earlier)"]
+    # Only the period counts, and less than three minutes apart on average.
+    assert [row[:8] for row in r["early"]] == ["07:03:20", "07:13:40"] and r["slow"] == 35
+    # Reported every five minutes: it may have changed at any time since the last report.
+    assert r["rare"] == ["07:20:00 | Digital inputs | MADE UP S05 | OFF → ON (or earlier)"]
+
+
+def test_a_furuno_contact_that_changed_often_before_the_period_is_listed():
+    assert case("furuno") == 4
+
+
+def test_a_line_marked_unclear_is_listed_without_words():
+    assert case("unclear") == ["07:00:05 | Transcript | M1 | Unclear"]
