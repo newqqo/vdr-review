@@ -25,35 +25,65 @@ const alf = (second, parts, sequence, state, instance = 1) => rec(second, `ZZALF
 const more = (second, sequence, text) => rec(second, `ZZALF,2,2,${sequence},,,,,,,,,,${text}`);
 const tr = (key, params) => I.t('appui.' + key, params), clock = (ms, digits) => new Date(ms).toISOString().slice(11, digits);
 /** The views on these sentences, for the period of `to` seconds from T0. */
-async function open(records, { to = 600, cues = {}, inputs = null } = {}) {
-  const S = { conning: await V.conningSeries(records), aisTexts: [], fixChanges: [], inputs, extras: null, cls: { audio: {} }, streams: { config: null }, screens: null };
+async function open(records, { to = 600, cues = {}, inputs = null, extras = null, ais = [], layout = null, now = 0 } = {}) {
+  const S = { conning: await V.conningSeries(records, null, null, layout), aisTexts: ais, fixChanges: [], inputs, extras, cls: { audio: {}, furuno: { digital_configs: [], analog_configs: [] } }, streams: { config: null }, screens: null };
   const nodes = {}, shown = {}, saved = {}, W0 = T0, W1 = T0 + to * 1000;
   const node = id => nodes[id] ||= { value: '', open: true, dataset: {}, classList: { toggle() {}, add() {}, remove() {} }, querySelector: () => null, querySelectorAll: () => [], closest: () => null, addEventListener() {}, setAttribute() {} };
   VDRViewUtil.download = (name, blob) => { saved.blob = blob; };
   const fmtDTAt = (ms, zone) => new Date(ms + zone * 1000).toISOString().slice(0, 19).replace('T', ' ');
   const page = { $: node, tr, esc: VDRReport.esc || (s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;')), html: (id, draw) => { shown[id] = draw(); }, text() {}, errorText: String,
     fmtDT: ms => fmtDTAt(ms, 0), fmtDTAt, fmtClock: seconds => clock(seconds * 1000, 21), sourceLabel: String, screenLabel: String, confText: c => c.name || '', chInputs: () => [], infoNote: () => '',
-    S, W0, W1, NAME: 'case', tz: () => 0, ofs: () => 0, ofsBasis: () => '', reviewStart: () => W0, reviewEnd: () => W1, tNow: () => W0 / 1000, queryMs: t => t * 1000, seekReport() {},
+    S, W0, W1, NAME: 'case', tz: () => 0, ofs: () => 0, ofsBasis: () => '', reviewStart: () => W0, reviewEnd: () => W1, tNow: () => W0 / 1000 + now, queryMs: t => t * 1000, seekReport() {},
     editor: () => ({ state: () => cues }), au: { paused: true }, coded: (group, code) => code === '' || code == null ? '' : tr('conn.' + group + '.' + (/^\d/.test(code) ? 'c' : '') + code),
-    pumpText: String, timeLink: (ms, label) => label, clockMs: ms => clock(ms, 19), noteMarkers: () => [], shipAt: () => [] };
+    pumpText: s => [s.run ? 'Running' : 'Stopped', ...s.alarms].join(' · '), timeLink: (ms, label) => label, clockMs: ms => clock(ms, 19), noteMarkers: () => [], shipAt: () => [] };
   const digital = DigitalView.create(page);
   S.refreshDigitalWindow?.(W0, W1);
   const view = EventsView.create({ ...page, digital });
   const rows = id => (shown[id].match(/<tr data-.*?<\/tr>/gs) || []).map(row => [...row.matchAll(/<td[^>]*>(.*?)<\/td>/gs)].map(cell => cell[1].replace(/<[^>]*>/g, '')).filter(Boolean).join(' | '));
   const by = which => node('eventBy').onclick({ target: { closest: () => ({ dataset: { by: which } }) } });
   view.renderSeq();
-  return { list: () => rows('eventList'), alarms: () => { by('alarm'); return rows('alarmList'); },
+  return { list: () => rows('eventList'), alarms: () => { by('alarm'); return rows('alarmList'); }, active: () => { by('alarm'); node('alarmNow').checked = true; node('alarmNow').onchange(); return rows('alarmList'); },
     pressCount(i) { node('alarmList').onclick({ target: { closest: s => s === '[data-find]' ? { closest: () => ({ dataset: { key: String(i) } }) } : null } }); return rows('eventList'); },
     async csv() { await node('seqCsv').onclick(); return (await saved.blob.text()).split('\r\n').slice(1); }, marks: S.eventMarks.length };
 }
 const traffic = to => Array.from({ length: Math.ceil(to / 50) }, (_, i) => rec(i * 50, 'ZZMTW,20,C'));
+/** The sentences in a recording of ten minutes that holds something else all the time. */
+const among = (...records) => [...traffic(600), ...records].sort((a, b) => a.t - b.t);
 
 const cases = {
   /** The description that comes in a second sentence belongs to one occurrence; two alerts of one kind are told apart by their instance. */
   async alerts() {
-    const twice = await open([alf(10, 2, 1, 'V'), more(10.1, 1, 'TARGET 111'), alf(60, 1, 2, 'N'), alf(300, 2, 3, 'V'), more(300.1, 3, 'TARGET 222'), alf(330, 1, 4, 'A'), alf(400, 1, 5, 'N'), alf(500, 1, 6, 'V')]);
+    const twice = await open(among(alf(10, 2, 1, 'V'), more(10.1, 1, 'TARGET 111'), alf(60, 1, 2, 'N'), alf(300, 2, 3, 'V'), more(300.1, 3, 'TARGET 222'), alf(330, 1, 4, 'A'), alf(400, 1, 5, 'N'), alf(500, 1, 6, 'V')));
     const two = await open([alf(10, 1, 1, 'V'), alf(20, 1, 2, 'V', 2), alf(60, 1, 3, 'N')]);
     return { twice: twice.list(), two: two.list(), rows: two.alarms(), second: two.pressCount(1) };
+  },
+  /** Two descriptions with one sequence number within a second, each before its own alert. */
+  async descriptions() { return (await open(among(more(10, 1, 'TARGET 111'), alf(10.1, 2, 1, 'V'), more(10.4, 1, 'TARGET 222'), alf(10.5, 2, 1, 'V', 2)))).list(); },
+  /** Raised as a warning, an alarm after five minutes: the list by alarm says what it is now. */
+  async priority() {
+    const alert = (second, priority) => rec(second, `ZZALF,1,1,0,,B,${priority},V,,3035,1,1,0,MADE UP CPA`);
+    return (await open(among(alert(60, 'W'), alert(360, 'A')))).alarms();
+  },
+  /** Found changed when the recording went on after 15 minutes: at some time in between. One that changed later in the period has its own time. */
+  async hole() {
+    const door = (second, state) => rec(second, `ZZDOR,E,,WT,CC,001,002,${state},O,MADE UP DOOR`), bell = (second, lever) => rec(second, `ZZETL,,O,${lever},20,B,1`);
+    return (await open([alr(0, 'A1', 'V', 'MADE UP FIRE'), door(0, 'C'), bell(0, '05'), ...traffic(100), rec(1000, 'ZZMTW,20,C'), alr(1010, 'A1', 'A', 'MADE UP FIRE'), door(1010, 'O'), bell(1010, '00'), rec(1060, 'ZZMTW,20,C'), alr(1080, 'A1', 'V', 'MADE UP FIRE')], { to: 1200 })).list();
+  },
+  /** Sent again and again until eleven minutes before the end of the hour before: no occurrence in the period, perhaps still active. */
+  async silent() {
+    const records = [...Array.from({ length: 160 }, (_, i) => rec(-7200 + i * 50, 'ZZMTW,20,C'))]; for (let s = -7200; s < -1200; s += 30) records.push(alr(s, 'A1', 'A', 'MADE UP FIRE'));
+    const view = await open([...records, alr(100, 'B2', 'A', 'MADE UP PUMP')].sort((a, b) => a.t - b.t), { now: 200 });
+    return { list: view.list(), alarms: view.alarms(), active: view.active() };
+  },
+  async pumps() {
+    const layout = { order: null, pumps: [{ port: 'c1', id: 'P', run: 5, toPort: 6, toStbd: 7, alarms: [[8, 'MADE UP LOW LEVEL'], [9, 'MADE UP NO POWER']] }] }, pump = (second, run, low, power) => rec(second, `PRMS,01,02,P,${run},0,0,${low},${power}`);
+    const view = await open(among(pump(0, 0, 0, 0), pump(10, 1, 0, 0), pump(100, 1, 1, 1), pump(200, 0, 1, 1), pump(300, 0, 0, 1)), { layout });
+    return { list: view.list().map(row => row.split(' | ').slice(0, 2)), alarms: view.alarms() };
+  },
+  /** Two senders, each heard on two inputs. "One", "two" and "one" again are three messages. */
+  async notices() {
+    const said = [[0, 1, 'ONE'], [1, 1, 'ONE'], [5, 2, 'ONE'], [20, 1, 'TWO'], [40, 1, 'ONE'], [41, 1, 'ONE'], [45, 2, 'ONE']].map(([second, n, text], i) => ({ t: T0 + second * 1000, kind: 'ais', port: i % 2 ? 'c2' : 'c1', talker: 'AI', sentence: 'VDM', tag: '99200000' + n, text: 'MADE UP ' + text, prev: null }));
+    return (await open(traffic(600), { ais: said })).list();
   },
   async messages() {
     const hatch = (second, text) => rec(second, 'ZZEVE,,H1,MADE UP HATCH ' + text);
@@ -74,14 +104,23 @@ const cases = {
   /** Alarm 1 of 1, 11 and 21 with the same words; one number with two texts. */
   async counts() {
     const same = await open(['1', '11', '21'].map((id, i) => alr(i * 10 + 60, id, 'A', 'MADE UP LEVEL')));
-    const texts = await open([alr(60, '1', 'A', 'MADE UP PUMP'), alr(100, '1', 'A', 'MADE UP FIRE'), alr(200, '1', 'V', 'MADE UP FIRE')]);
+    const texts = await open(among(alr(60, '1', 'A', 'MADE UP PUMP'), alr(100, '1', 'A', 'MADE UP FIRE'), alr(200, '1', 'V', 'MADE UP FIRE')));
     same.alarms();
     return { same: same.pressCount(0), texts: texts.list(), alarms: texts.alarms(), fire: texts.pressCount(1) };
   },
   async contacts() {
     const x = (second, id, state) => rec(second, `VRXDR,S,${state},,${id}`, 1), sensor = (number, id) => ({ number, name: 'MADE UP ' + id, port: 1, id, type: 'DI', unit: '', on: 'ON', off: 'OFF', curve: null });
     const records = [...Array.from({ length: 120 }, (_, i) => x(i * 10, 'S01', i % 2)), ...Array.from({ length: 40 }, (_, i) => x(i < 20 ? i * 5 : 900 + i * 5, 'S02', i < 20 ? 0 : 1))];
-    return (await open(records, { to: 1200, inputs: await VDRInputs.transducers(records, [sensor(1, 'S01'), sensor(2, 'S02')], V.checksumOk) })).list();
+    const list = async (sent, to, sensors) => (await open(sent, { to, inputs: await VDRInputs.transducers(sent, sensors, V.checksumOk) })).list();
+    // S03 changed all the time an hour before and three times in the period; S04 changes every 200 s for two hours. S05 reports every five minutes.
+    const early = Array.from({ length: 200 }, (_, i) => x(-4000 + i * 10, 'S03', i % 2)), few = Array.from({ length: 60 }, (_, i) => x(i * 20, 'S03', i < 10 || i > 40 ? 1 : 0)), slow = Array.from({ length: 360 }, (_, i) => x(i * 20, 'S04', Math.floor(i / 10) % 2));
+    const rare = Array.from({ length: 12 }, (_, i) => x(i * 300, 'S05', +(i > 3)));
+    return { often: await list(records, 1200, [sensor(1, 'S01'), sensor(2, 'S02')]), early: await list([...early, ...few], 1200, [sensor(1, 'S03')]), slow: (await list(slow, 7200, [sensor(1, 'S04')])).length, rare: await list(rare, 3600, [sensor(1, 'S05')]) };
+  },
+  /** FURUNO records a contact when it changes: 25 times before the period and four times in it. */
+  async furuno() {
+    const digital = Array.from({ length: 29 }, (_, i) => ({ id: 1, state: i % 2, time: T0 + (i < 25 ? -3000 + i * 100 : (i - 24) * 100) * 1000, blockStart: 0, order: i, snapshot: false }));
+    return (await open(traffic(600), { extras: { digital, errors: [], alarms: [] } })).list().length;
   },
   async unclear() { return (await open([], { cues: { M1: [{ id: 1, start: 5, end: 7, text: '', spk: '', st: 2 }, { id: 2, start: 8, end: 9, text: '', spk: '', st: 1 }] } })).list(); },
 };

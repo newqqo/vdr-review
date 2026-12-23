@@ -27,6 +27,40 @@ def test_a_description_belongs_to_its_own_alert_and_an_instance_is_named():
     assert len(r["rows"]) == 2 and len(r["second"]) == 1 and "3035/2" in r["second"][0]
 
 
+def test_a_description_sent_first_belongs_to_the_alert_after_it():
+    rows = case("descriptions")
+    assert [("3035/1" in row, "TARGET 111" in row, "TARGET 222" in row) for row in rows] == [(True, True, False), (False, False, True)]
+
+
+def test_the_list_by_alarm_gives_the_present_priority():
+    rows = case("priority")
+    assert len(rows) == 1 and "[alarm, category B" in rows[0]
+
+
+def test_a_change_found_after_a_hole_in_the_recording_may_be_older():
+    assert [row.rsplit(" | ", 1)[1] for row in case("hole")] == ["First received → Navigation full ahead, Stand-by (S/B)", "normal, unacknowledged → active, unacknowledged (or earlier)", "closed, harbor mode (may open) → open, harbor mode (may open) (or earlier)",
+                                                                 "Navigation full ahead, Stand-by (S/B) → Stop, Stand-by (S/B) (or earlier)", "active, unacknowledged → normal, unacknowledged"]
+
+
+def test_an_alarm_that_had_stopped_before_the_period_is_only_marked_as_perhaps_active():
+    r = case("silent")
+    assert [row[:8] for row in r["list"]] == ["07:01:40"] and [row.split(" Alert")[0] for row in r["alarms"]] == ["B2 MADE UP PUMP"]
+    # As many as under the player.
+    assert sorted(row.split(" Alert")[0] for row in r["active"]) == ["A1 MADE UP FIRE", "B2 MADE UP PUMP"] and any("| 0 | 0 | 0:00:00 | —" in row for row in r["active"])
+
+
+def test_a_row_with_a_pump_alarm_belongs_to_the_alerts_and_each_alarm_has_its_own_line():
+    r = case("pumps")
+    # The pump started; then its alarms came, it stopped with them, and one of them cleared.
+    assert r["list"] == [["07:00:10", "Telegraph / steering"], ["07:01:40", "Alerts"], ["07:03:20", "Alerts"], ["07:05:00", "Alerts"]]
+    assert r["alarms"] == ["MADE UP LOW LEVEL Steering gear pump P | 1 | — | 07:01:40 | 0:03:20 | —", "MADE UP NO POWER Steering gear pump P | 1 | — | 07:01:40 | 0:08:20 | —"]
+
+
+def test_a_notice_of_one_station_is_repeated_only_until_it_sends_another():
+    assert [row.split(" | ")[3] for row in case("notices")] == ["MMSI 992000001 MADE UP ONE 2 times (until 2031-04-06 07:00:01)", "MMSI 992000002 MADE UP ONE 2 times (until 2031-04-06 07:00:45)",
+                                                               "MMSI 992000001 MADE UP TWO", "MMSI 992000001 MADE UP ONE 2 times (until 2031-04-06 07:00:41)"]
+
+
 def test_a_repeated_message_does_not_hide_the_one_in_between():
     assert [row.split(" | ")[3] for row in case("messages")] == ["H1 MADE UP HATCH OPEN 2 times (until 2031-04-06 07:00:05)", "H1 MADE UP HATCH CLOSED",
                                                                 "H1 MADE UP HATCH OPEN 2 times (until 2031-04-06 07:00:45)", "H2 MADE UP DOOR"]
@@ -58,7 +92,16 @@ def test_the_count_of_an_alarm_lists_that_alarm_only():
 
 
 def test_contacts_that_change_all_the_time_are_left_out_and_a_late_change_says_so():
-    assert case("contacts") == ["07:16:40 | Digital inputs | MADE UP S02 | OFF → ON (or earlier)"]
+    r = case("contacts")
+    assert r["often"] == ["07:16:40 | Digital inputs | MADE UP S02 | OFF → ON (or earlier)"]
+    # Only the period counts, and less than three minutes apart on average.
+    assert [row[:8] for row in r["early"]] == ["07:03:20", "07:13:40"] and r["slow"] == 35
+    # Reported every five minutes: it may have changed at any time since the last report.
+    assert r["rare"] == ["07:20:00 | Digital inputs | MADE UP S05 | OFF → ON (or earlier)"]
+
+
+def test_a_furuno_contact_that_changed_often_before_the_period_is_listed():
+    assert case("furuno") == 4
 
 
 def test_a_line_marked_unclear_is_listed_without_words():

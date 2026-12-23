@@ -124,7 +124,7 @@ function create(deps) {
   function refreshEventWindow() {
     const start = reviewStart(), end = reviewEnd();
     eventRows = VDR.eventsInWindow(rawEvents, start, end);
-    standing = VDR.standingAt(rawEvents, S.conning?.alertQuiet, start, S.conning?.first);
+    standing = VDR.standingAt(rawEvents, S.conning, start, end);
     S.eventMarks = eventRows.map(e => e.t);
     // The overview bar draws telegraph and steering changes apart from alarms and other events, and names each mark.
     S.eventMarkGroups = eventRows.map(e => seqGroup(e) === 'conn' ? 'conn' : 'alert');
@@ -198,9 +198,9 @@ function create(deps) {
     else if (e.kind === 'alc') { item = tr('event.kind.alc') + ' ' + sourceOf(e); content = tr('event.alcFormat'); }
     else if (e.kind === 'fir' || e.kind === 'wat' || e.kind === 'dor') { item = tr('event.kind.' + e.kind) + ' ' + sourceOf(e); content = join(e.where, e.text); }
     else { item = tr('event.kind.alert') + ' ' + sourceOf(e); content = join(e.id, e.text); }
-    const to = STATE[e.kind] ? STATE[e.kind](e, e) : '—';
+    const to = (STATE[e.kind] ? STATE[e.kind](e, e) : '—') + (e.late ? ' (' + tr('digital.orEarlier') + ')' : '');
     // An alarm that stopped coming and comes again: when it was last received.
-    const from = e.heard && !e.renamed ? tr('event.silent', { time: fmtDTAt(e.heard, zone) }) : e.prev ? STATE[e.kind](e.prev, e) : e.kind === 'etl' ? tr('event.first') : '—';
+    const from = e.heard ? tr('event.silent', { time: fmtDTAt(e.heard, zone) }) : e.prev ? STATE[e.kind](e.prev, e) : e.kind === 'etl' ? tr('event.first') : '—';
     return [item, content || '—', from + ' → ', to];
   }
   /** What changed, without a state before that is not known. @param {any[]} c cells of a row */
@@ -216,8 +216,8 @@ function create(deps) {
   const SEQ_GROUPS = ['cue', 'conn', 'alert', 'vdrlog', 'door', 'text', 'digital', 'note'];
   let seqOffset = 0;
   // A function declaration, not a const: the event window (and the overview marks) are computed before this line runs.
-  // A pump that starts or stops belongs to the conning changes, a pump alarm that comes or goes to the alarms.
-  function seqGroup(e) { const kind = e.kind === 'pump' && String(e.alarms) === String(e.prev?.alarms || []) ? 'steer' : e.kind;
+  // A pump that starts or stops belongs to the conning changes, unless it has an alarm or had one.
+  function seqGroup(e) { const kind = e.kind === 'pump' && !e.alarms.length && !e.prev?.alarms.length ? 'steer' : e.kind;
     return kind === 'etl' || kind === 'steer' ? 'conn' : kind === 'dor' ? 'door' : kind === 'eve' || kind === 'txt' || kind === 'ais' ? 'text' : 'alert'; }
   const seqOff = new Set((() => { try { return JSON.parse(localStorage.getItem('vdrreview:seqOff') || '[]'); } catch (e) { return []; } })().filter((g) => SEQ_GROUPS.includes(g)));
   let seqRows = [], seqShown = [], seqCur = -2, seqTimer = 0, seqUser = 0, seqAt = NaN;

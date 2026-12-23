@@ -85,8 +85,7 @@ const cases = {
     const records = [x(1, 'S,0,,0101', 'G,1500,,0201'), x(2, 'S,0,,0101'), x(3, 'S,1,,0101'), x(100, 'S,1,,0101'), ...[200, 201, 202, 203, 204, 260].map(t => x(t, 'S,0,,0101')),
       rec(4, 'c1', 'VRXDR,S,0,,0101,S'), { ...x(5, 'S,0,,0101'), s: '$VRXDR,S,0,,0101*00' }, rec(6, 'c2', 'VRXDR,S,0,,0101'), x(7, 'S,2,,0101', 'G,0,,0101', 'S,5,,0201', 'G,1.5,,0201')];
     const r = await I.transducers(records, sensors, V.checksumOk), nothing = await I.transducers([rec(1, 'c1', 'VRXDR,C,20,C,TEMP')], sensors, V.checksumOk);
-    const often = await I.transducers(Array.from({ length: 40 }, (_, i) => x(i * 10, 'S,' + i % 2 + ',,0101', 'S,0,,0102')), sensors, V.checksumOk);
-    return { nothing, late: [...r.timeline.values()].map(seq => seq.filter(s => s.late).map(s => s.time / 1000)), busy: often.digital.map(d => [d.id, d.busy]),
+    return { nothing, late: [...r.timeline.values()].map(seq => seq.filter(s => s.late).map(s => s.time / 1000)), busy: [[20, 3600e3], [20, 3600e3 - 1], [19, 1000]].map(x => I.often(...x)),
       states: [...r.timeline].map(([n, seq]) => [n, seq.map(s => [s.time / 1000, s.state, s.until / 1000, s.quiet])]), analog: r.analog.map(a => [a.key, a.kind, samples(a)]), ports: [...r.ports] };
   },
 
@@ -100,7 +99,7 @@ const cases = {
       { ...x(5, '0A'), s: '$PDAND,0A,,24,000000*00' }, rec(5, 'd9', 'PDAND,0A,,24,0000'), rec(5, 'd9', 'PDAND,0A,,24,00000G'), rec(5, 'd8', 'PDAND,0A,,24,000000'), rec(5, 'd9', 'PDAND,0C,,24,000000')];
     const inputs = await I.points(records, named, V.checksumOk), shown = panels({ extras: null, inputs }).digital();
     const click = only => shown.click('[data-only]', { only });
-    return { nothing: await I.points([x(1, '0C')], named, V.checksumOk), names: inputs.digital.map(d => [d.name, d.input, d.busy]), ports: [...inputs.ports],
+    return { nothing: await I.points([x(1, '0C')], named, V.checksumOk), names: inputs.digital.map(d => [d.name, d.input]), ports: [...inputs.ports],
       states: [...inputs.timeline].map(([n, seq]) => [n, seq.length, seq.slice(0, 2).map(s => [s.time / 1000, s.state, s.until / 1000, s.quiet])]),
       now: shown.at(20).now, all: shown.all(), events: shown.view.rows().map(shown.view.text()), source: shown.view.source({ id: 2 }), one: click('2'), back: click('') };
   },

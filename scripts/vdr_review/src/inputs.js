@@ -140,20 +140,19 @@
     };
   }
 
-  /** Does a contact change all the time? @param {number} changes @param {number} span the time they took, in ms */
-  const often = (changes, span) => changes >= BUSY && changes * BUSY_EVERY >= span;
+  /** Does a contact change all the time? @param {number} changes in the period @param {number} span the period, in ms */
+  const often = (changes, span) => changes >= BUSY && changes * BUSY_EVERY > span;
 
   /**
-   * Once all reports are in: how long the state of each contact holds, and which contacts change all the time.
+   * Once all reports are in: how long the state of each contact holds, and which changes may have come earlier.
    * @param {ReturnType<typeof stateLog>} log @param {(id: number) => any} input the entry of a contact @returns {Map<number, State[]>}
    */
   function settle(log, input) {
     for (const id of log.timeline().keys()) input(id).pause = log.hold(id);
     const timeline = log.timeline();
     for (const [id, list] of timeline) {
-      // A state first seen after reports had stopped may have come at any time since the last one.
-      list.forEach((x, i) => { if (i && !x.quiet && x.time - list[i - 1].until > input(id).pause) x.late = true; });
-      input(id).busy = often(list.filter(x => !x.quiet).length, list[list.length - 1].until - list[0].time);
+      // A state first seen more than a minute after the last report may have come at any time since then.
+      list.forEach((x, i) => { if (i && !x.quiet && x.time - list[i - 1].until > PAUSE) x.late = true; });
     }
     return timeline;
   }
@@ -193,7 +192,7 @@
       const input = inputOf(c), twins = named.filter(d => d !== c && d.name === c.name), key = c.port + '|' + c.word;
       const which = (twins.some(d => inputOf(d) === input) ? c.port + ' ' : '') + input;
       (by.get(key) || by.set(key, []).get(key)).push({ id: i + 1, c });
-      return { id: i + 1, name: twins.length ? c.name + ' [' + which + ']' : c.name, category: '', on: c.on, off: c.off, input, source: c.word + ' ' + input, busy: false, pause: PAUSE };
+      return { id: i + 1, name: twins.length ? c.name + ' [' + which + ']' : c.name, category: '', on: c.on, off: c.off, input, source: c.word + ' ' + input, pause: PAUSE };
     });
     // The word of a sentence is its whole address, or the address after the talker.
     const groupOf = (/** @type {{ port: any, s: string }} */ r) => {
@@ -241,7 +240,7 @@
         if (!by.has(key)) {
           if (digital.length >= MAX_NAMED) continue;
           by.set(key, NAMED_FROM + digital.length);
-          digital.push({ id: NAMED_FROM + digital.length, name, category: word, port: r.port, on: '', off: '', input: name, source: word + ' ' + name, busy: false, pause: PAUSE });
+          digital.push({ id: NAMED_FROM + digital.length, name, category: word, port: r.port, on: '', off: '', input: name, source: word + ' ' + name, pause: PAUSE });
         }
         log.note(by.get(key), state, r.t);
       }
@@ -259,7 +258,7 @@
    */
   async function transducers(records, sensors, valid, pause) {
     const by = new Map(), log = stateLog();
-    const digital = sensors.filter(s => s.type === 'DI').map(s => ({ id: s.number, name: s.name, category: '', on: s.on, off: s.off, input: s.id, busy: false, pause: PAUSE }));
+    const digital = sensors.filter(s => s.type === 'DI').map(s => ({ id: s.number, name: s.name, category: '', on: s.on, off: s.off, input: s.id, pause: PAUSE }));
     const analog = sensors.filter(s => s.type === 'AI').map(s => /** @type {Analog} */ ({ key: 'a' + s.number, id: s.number, name: s.name, category: '', unit: s.unit,
       rawUnit: '', scaled: !!s.curve, kind: kindOf(s.name, s.unit), samples: [] }));
     for (const s of sensors) {

@@ -59,9 +59,8 @@ function create(deps) {
     const sinceCell = ms => ms >= W0 + ofs() * 1000 && ms < W1 + ofs() * 1000
       ? '<button type="button" class="etime" data-t="' + ms + '">' + esc(fmtClock(ms / 1000).slice(0, 8)) + '</button>' : esc(fmtDT(ms).slice(0, 19));
     let lastIndex = '', lastNames = null, lastLanguage = '', offset = 0, only = /** @type {any} */ (null), counts = new Map();
-    const inputs = [...timeline], busy = new Set((sent?.digital || []).filter(d => d.busy).map(d => d.id));
-    // FURUNO records a contact only when it changes: the loaded period is the time to go by.
-    if (!contacts) for (const [id, seq] of timeline) if (!sentAt(id) && VDRInputs.often(seq.length - 1, W1 - W0)) busy.add(id);
+    const inputs = [...timeline];
+    let busy = /** @type {Set<any>} */ (new Set());   // those that change all the time in the period
     const choose = () => { offset = 0; listed = only == null ? digitalRows : windowRows.filter(r => r.id === only); };
     // A contact that stopped reporting has no known state; a state recorded on change (FURUNO) holds until the next one.
     const pauses = new Map((sent?.digital || []).map(d => [d.id, d.pause]));
@@ -116,10 +115,11 @@ function create(deps) {
       digitalNowLast = ''; // A clock change can invalidate a jump even if the state is unchanged.
       // The window end is included, as for the event sequence and the JRC event log.
       windowRows = allRows.filter(r => r.time >= start && r.time <= end);
-      digitalRows = busy.size ? windowRows.filter(r => !busy.has(r.id)) : windowRows;
-      S.digitalMarks = digitalRows.map(r => r.time);
       counts = new Map();
       for (const r of windowRows) counts.set(r.id, (counts.get(r.id) || 0) + 1);
+      busy = new Set([...counts.keys()].filter(id => VDRInputs.often(counts.get(id), end - start)));
+      digitalRows = busy.size ? windowRows.filter(r => !busy.has(r.id)) : windowRows;
+      S.digitalMarks = digitalRows.map(r => r.time);
       inputs.sort((a, b) => +counts.has(b[0]) - +counts.has(a[0]) || a[0] - b[0]);   // those that changed come first
       if (!counts.has(only)) only = null;
       choose();

@@ -1168,6 +1168,8 @@ const recs=[at(5000,'$IIALA,000000,SG,PU,01,001,N,,Power fail',3),
  at(100000,'$BNALR,,001,A,V,Setmode',12), at(110000,'$BNALR,,000,V,V,C1=OFF',12), at(1500000,'$BNALR,,000,V,V,C1=OFF',12),
  at(200000,'$VRALF,1,1,0,,B,W,V,,3016,4,2,0,Lost ECDIS',65535), at(900000,'$VRALF,1,1,1,,B,W,N,,3016,4,2,0,Lost ECDIS',65535)];
 for(const t of [0,300000,600000,900000,1200000])recs.push(at(t,'$VRALA,000000,PC,PC,13,999,H,,ECC',19));
+// The recording goes on all the time: a silence is one of the alert.
+for(let t=0;t<1500000;t+=50000)recs.push(at(t,'$ZZMTW,20,C',1));
 const c=V.conningSeries(recs);
 console.log(JSON.stringify({alerts:c.alerts.map(a=>[a.t,a.n,a.stale]),minutes:V.ALERT_STALE_MS/60000}));
 """)
