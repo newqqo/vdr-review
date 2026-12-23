@@ -38,13 +38,18 @@ def test_only_speech_heard_since_the_last_jump_and_not_long_over_counts():
     assert r["justBegun"] == [] and r["long"] == [[21, 30]]
 
 
-def test_lines_share_a_stretch_by_turns_then_by_the_longest_pause_then_side_by_side():
+def test_lines_share_a_stretch_by_turns_or_by_the_length_of_their_text():
     r = case("share")
     assert r["one"] == [[13.4, 15.15]]
     assert r["two"] == [[9.9, 12.15], [13.4, 15.15]]
     assert r["three"] == [[9.9, 11.15], [11.2, 12.15], [13.4, 15.15]]
-    assert r["four"] == r["three"] + [r["three"][-1]]
-    assert r["together"] == [[19.9, 24.15]] * 2
+    # More lines than pauses: no two lines have the same time, and they meet where nothing parts them.
+    assert r["four"][:2] == [[9.9, 11.15], [11.2, 12.15]] and r["four"][2][0] == 13.4 and r["four"][3][1] == 15.15
+    assert r["four"][2][1] == r["four"][3][0] == 14.25
+    assert r["even"] == [[19.9, 22], [22, 24.15]] and r["answer"] == [[19.9, 23.75], [23.75, 24.15]]
+    assert r["pause"] == [[0, 1.02], [1.02, 6.15]]
+    # Three letters of a Latin script are about one syllable; marks are not spoken.
+    assert r["spoken"] == [2.667, 3.333, 3, 4, 2, 1, 1, 1]
     assert r["close"] == [[0.9, 2.08], [2.08, 3.15]]
     assert r["empty"] == [[], []] and r["start"] == [[0, 1.15]]
 

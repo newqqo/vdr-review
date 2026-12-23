@@ -32,11 +32,12 @@ const VDRSecond = (() => {
       doc.head.append(copy);
     }
   }
-  /** The playback time, whether the clock was corrected and the channel, as the main window shows them. Only told here: the controls stay in one place. */
+  /** The playback time, whether the clock was corrected and the channels heard, as the main window shows them. Only told here: the controls stay in one place. */
   function tell() {
     if (!clock) return;
     const at = (/** @type {string} */ id) => document.getElementById(id), fixed = at('tcbtn'), channel = /** @type {HTMLSelectElement | null} */ (at('ch'));
-    const words = [at('clock')?.textContent, at('clockDate')?.textContent, fixed?.textContent, channel?.selectedOptions[0]?.textContent];
+    const more = [...document.querySelectorAll('#soundChannels .sound-row:not(.main) input:checked')].map(x => '＋' + /** @type {HTMLElement} */ (x.closest('.sound-row'))?.dataset.ch).join('');
+    const words = [at('clock')?.textContent, at('clockDate')?.textContent, fixed?.textContent, (channel?.selectedOptions[0]?.textContent || '') + more];
     words.forEach((text, i) => { const part = clock?.children[i]; if (part && part.textContent !== (text || '')) part.textContent = text || ''; });
     clock.children[2].className = fixed?.className || 'tc';
   }
@@ -138,7 +139,7 @@ const VDRSecond = (() => {
     on(document.body, dress, { attributes: true, attributeFilter: ['class'] });
     ends.push(VDRI18n.onChange(() => { VDRI18n.apply(doc); dress(); tell(); }));
     const channel = document.getElementById('ch');
-    for (const id of ['clock', 'clockDate', 'tcbtn', 'ch']) { const el = document.getElementById(id); if (el) on(el, tell, { childList: true, characterData: true, subtree: true }); }
+    for (const id of ['clock', 'clockDate', 'tcbtn', 'ch', 'soundState']) { const el = document.getElementById(id); if (el) on(el, tell, { childList: true, characterData: true, subtree: true }); }
     channel?.addEventListener('change', tell); ends.push(() => channel?.removeEventListener('change', tell));
     const leave = () => made.close();                      // it goes with the page
     window.addEventListener('pagehide', leave); ends.push(() => window.removeEventListener('pagehide', leave));

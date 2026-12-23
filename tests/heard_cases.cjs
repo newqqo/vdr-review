@@ -33,8 +33,11 @@ const cases = {
   share() {
     // Two turns; the first has a short pause in it.
     const list = [[10, 11], [11.3, 12], [13.5, 15]], one = [[20, 24]];
-    return round({ one: H.share(list, 1), two: H.share(list, 2), three: H.share(list, 3), four: H.share(list, 4),
-      together: H.share(one, 2), close: H.share([[1, 2], [2.16, 3]], 2), empty: [H.share([], 2), H.share(list, 0)], start: H.share([[0.05, 1]], 1) });
+    return round({ one: H.share(list, [1]), two: H.share(list, [1, 1]), three: H.share(list, [1, 1, 1]), four: H.share(list, [1, 1, 1, 1]),
+      even: H.share(one, [5, 5]), answer: H.share(one, [30, 2]), close: H.share([[1, 2], [2.16, 3]], [4, 3]),
+      // The pause inside the second line is not where the two lines part.
+      pause: H.share([[0, 2], [2.6, 3], [3.3, 6]], [2, 8]), empty: [H.share([], [1, 1]), H.share(list, [])], start: H.share([[0.05, 1]], [1]),
+      spoken: ['Midships', 'Hard to port', '右滿舵', '舵角 20', 'はい', '네', '...', ''].map(H.spoken) });
   },
   marks() {
     const kinds = { typed: { st: 0, origNo: null }, imported: { st: 0, origNo: 3 }, source: { st: 0, srt_source: {} }, confirmed: { st: 1, origNo: 3 },

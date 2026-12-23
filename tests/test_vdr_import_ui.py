@@ -271,7 +271,7 @@ def test_timing_review_survives_text_edit_and_blocks_marks_and_enter():
     result = ui(r"""
 (async()=>{
  await importZero();const c=editor.state().A1[0],marker=JSON.stringify(c.timing_review);selectId(c.id);
- const row=$('edlist').children.find(r=>+r.dataset.id===c.id),rowHasFlag=row.innerHTML.includes('>時間待校</span>');
+ const row=$('edlist').children.find(r=>+r.dataset.id===c.id),rowHasFlag=row.innerHTML.includes('>起訖待確認</span>');
  $('edlist').events.input({target:{value:'原文人工修正',classList:{contains:()=>true},style:{},scrollHeight:20,
   closest:()=>({dataset:{id:String(c.id)}})}});
  const afterText={text:c.text,markerSame:marker===JSON.stringify(c.timing_review),st:c.st};const blocked=[];
@@ -312,8 +312,8 @@ def test_pending_timing_is_explicit_in_srt_csv_and_case_export_not_a_fake_review
  console.log(JSON.stringify({srt:entries[2].data,csv:entries[1].data,cue:saved.state.A1[0],dirty:editor.dirty()}));
 })();
 """)
-    assert "零長度原文0〔時間待校〕" in result["srt"] and "00:00:20,000 --> 00:00:20,100" in result["srt"]
-    assert "時間待校（舊檔零長度，0.1秒暫置）" in result["csv"]
+    assert "零長度原文0〔起訖待確認〕" in result["srt"] and "00:00:20,000 --> 00:00:20,100" in result["srt"]
+    assert "起訖待確認（舊檔零長度，0.1秒暫置）" in result["csv"]
     assert result["cue"]["text"] == "零長度原文0" and result["cue"]["st"] == 0 and result["cue"]["timing_review"]
     assert result["dirty"]
 
@@ -376,7 +376,7 @@ def test_pending_timing_cannot_be_recreated_without_flag_then_confirmed(action):
   message:$('edsave').textContent}));
 })();
 """.replace("ACTION", json.dumps(action)), setup="document.body.classList.contains=k=>k==='editing';")
-    assert result["blocked"]["same"] and "先調整時間待校句子的起迄" in result["blocked"]["message"]
+    assert result["blocked"]["same"] and "先調整起訖待確認的句子" in result["blocked"]["message"]
     assert len(result["cues"]) == 1 and result["cached"] == result["cues"]
     assert result["cues"][0]["text"] == "第一句。第二句。" and result["cues"][0]["st"] == 0
     assert result["cues"][0]["timing_review"]["reason"] == "legacy_zero_duration"
@@ -398,7 +398,7 @@ def test_merging_normal_neighbor_cannot_absorb_pending_timing_and_drop_its_flag(
 })();
 """.replace("ACTION", json.dumps(action)).replace("SELECTED", str(selected)),
                 setup="document.body.classList.contains=k=>k==='editing';")
-    assert result["blocked"]["same"] and "先調整時間待校句子的起迄" in result["blocked"]["message"]
+    assert result["blocked"]["same"] and "先調整起訖待確認的句子" in result["blocked"]["message"]
     assert result["cached"] == result["cues"] and len(result["cues"]) == 3
     assert [(c["text"], c["st"]) for c in result["cues"]] == [
         ("前段已核", 1), ("零長度原文0", 0), ("右側正常句", 1),

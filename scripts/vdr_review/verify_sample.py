@@ -623,6 +623,18 @@ def check_second_window(page, t0: int) -> dict:
     for channel in ("V1" if heard != "V1" else "M1", heard):
         page.locator("#ch").select_option(channel)
         again.wait_for_function("name => document.querySelector('.second-clock').lastElementChild.textContent === name", arg=page.evaluate(shown)[3])
+    # Channels heard together are all named there, and with two or three of them the buttons of the typing box stay in place (#322).
+    places = "() => ['edcRepeat', 'edcSpeaker', 'edcReadback', 'edcomposeAdd'].map(id => { const r = document.getElementById(id).getBoundingClientRect(); return [r.left, r.top].map(Math.round); })"
+    alone, name = page.evaluate(places), page.evaluate(shown)[3]
+    extra = page.locator("#soundChannels .sound-row:not(.main)")
+    for i in range(extra.count()):
+        extra.nth(i).locator("input").evaluate("e => e.click()")
+        also = [extra.nth(k).get_attribute("data-ch") for k in range(i + 1)]
+        again.wait_for_function("name => document.querySelector('.second-clock').lastElementChild.textContent === name", arg=name + "".join("＋" + ch for ch in also))
+        assert page.evaluate(places) == alone, (also, page.evaluate(places), alone)
+    for i in range(extra.count()):
+        extra.nth(i).locator("input").evaluate("e => e.click()")
+    again.wait_for_function("name => document.querySelector('.second-clock').lastElementChild.textContent === name", arg=name)
     with again.expect_event("close"):
         press()
     assert back_in_place(page.evaluate(AREAS_JS))

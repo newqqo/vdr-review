@@ -24,7 +24,7 @@ const messages = {
   total: ['時段內句數','Cues in range','区間内の発話','时段内句数'],
   open: ['待確認','To confirm','要確認','待确认'],
   unclear: ['聽不清楚','Unclear','聞き取り困難','听不清楚'],
-  timing: ['時間待校','Timing pending','要時刻確認','时间待校'],
+  timing: ['起訖待確認','Timing pending','開始・終了要確認','起止待确认'],
   source: ['聲道','Channel','チャンネル','声道'],
   excluded: ['另有 {n} 句在時段外或聲道未載入，請查閱案件主檔。','The case file contains additional cues outside this window or on unloaded channels ({n}).','区間外または未読込の音声に属する発話が {n} 件あります。案件ファイルをご確認ください。','另有 {n} 句在时段外或声道未加载，请查阅案件主档。'],
   boundaries: ['跨界句保留完整原文及起訖，音訊只含所選時段。','Boundary cues keep their full text and times. Audio covers only the selected window.','区間をまたぐ発話は全文と元の時刻を表示します。音声は選択区間のみです。','跨界句保留完整原文及起止，音频只含所选时段。'],
