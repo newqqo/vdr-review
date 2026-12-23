@@ -107,7 +107,10 @@
     same(el, next);
   }
 
-  const api = { patch, lastAtOrBefore, lastT, PAGE_ROWS, pageControls, pageStart, download, toClipboard, sizeText, signed, helm, steadyHeight };
+  /** From this speed (kn) a vessel is under way; below it the course reported is that of the errors of the position. */
+  const UNDER_WAY = 0.5;
+
+  const api = { patch, lastAtOrBefore, lastT, PAGE_ROWS, pageControls, pageStart, download, toClipboard, sizeText, signed, helm, steadyHeight, UNDER_WAY };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.VDRViewUtil = api;
 })(typeof self !== 'undefined' ? self : this);

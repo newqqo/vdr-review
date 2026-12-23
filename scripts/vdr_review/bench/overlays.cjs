@@ -9,7 +9,8 @@ module.exports=async function overlays(hours,{series,section,measure,stamp,outpu
   let history='';
   try{history=section('const history = [];\n  function ownHistory()','// The grid follows the basemap');}catch{}
   const create=Function('track','TZ','W0',[
-    'const S={csv:{tracks:{own:track}}},ownM="own",tz=()=>TZ,pad=n=>String(n).padStart(2,"0"),map=[];',
+    'const S={csv:{tracks:{own:track}}},ownM="own",tz=()=>TZ,pad=n=>String(n).padStart(2,"0"),map=[],ownMid=[0,0,180];',
+    section('  const near = (lat, lon)','  const map = L.map('),
     'const layerControl={addOverlay(g,name){over[name]=g}};',
     "const tr=(k,p)=>VDRI18n.t('appui.'+k,p);",
     section('function fmtDT(ms)', 'function parseDT(s)'),

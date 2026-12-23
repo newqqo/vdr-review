@@ -204,7 +204,8 @@
       const points = within(series.filter(o => o[key] != null).map(o => ({ t: o.utc * 1000, v: o[key] })), from, to).map(x => /** @type {Point} */ ([x.t, x.v]));
       if (!points.length) return [];
       const title = () => tr('conn.of', { label: tr('plot.key.' + key), which: 'kn' });
-      return [{ key, title, min: 0, max: roundUp(points.reduce((m, p) => Math.max(m, p[1]), 0)), sided: false, signed: false, levels: false, tick: String,
+      const astern = points.reduce((m, p) => Math.min(m, p[1]), 0);
+      return [{ key, title, min: astern < -0.5 ? -roundUp(-astern) : 0, max: roundUp(points.reduce((m, p) => Math.max(m, p[1]), 0)), sided: false, signed: false, levels: false, tick: String,
         text: (/** @type {number} */ v) => v.toFixed(1) + ' kn', series: [{ label: title, points, order: false, step: false, limit: freshFor(points), hold: false }] }];
     });
   }

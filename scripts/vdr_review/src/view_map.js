@@ -27,6 +27,10 @@ function create(deps) {
   }
   const blank = L.layerGroup(), BASES = { [tr('map.photo')]: photo, [tr('map.emap')]: emap, [tr('map.blank')]: blank };
   const baseKey = BASEMAPS.includes($('basemap').value) ? $('basemap').value : 'blank', BY_KEY = { photo, emap, blank };
+  /** A place for the map: a voyage over 180° stays in one piece. @param {number} lat @param {number} lon @returns {[number, number]} */
+  const near = (lat, lon) => [lat, DSP.lonNear(lon, ownMid[2])];
+  /** The place of a report. @param {number[]} row time, latitude, longitude… */
+  const here = row => near(row[1], row[2]);
   const map = L.map('map', { preferCanvas: true, layers: [BY_KEY[baseKey]] }).setView([ownMid[1], ownMid[2]], 15);
   $('map').dataset.basemap = tr('map.' + baseKey);
   map.on('baselayerchange', e => { $('map').dataset.basemap = e.name; rememberBasemap(e.layer === photo ? 'photo' : e.layer === emap ? 'emap' : 'blank'); if (e.layer === blank) { $('tilest').hidden = true; $('tilest').textContent = ''; } else tileSt(); });
@@ -57,7 +61,7 @@ function create(deps) {
     for (let i = Math.ceil(b.getWest() / sLon); i * sLon <= b.getEast(); i++) {
       const lon = i * sLon;
       L.polyline([[b.getSouth(), lon], [b.getNorth(), lon]], line).addTo(grid);
-      if (lon > view.getWest() && lon < view.getEast() && clearX(at([view.getNorth(), lon]).x)) L.marker([view.getNorth(), lon], { ...mark, icon: gridLabel(gridDM(lon, 'E', 'W'), 'lon') }).addTo(grid);
+      if (lon > view.getWest() && lon < view.getEast() && clearX(at([view.getNorth(), lon]).x)) L.marker([view.getNorth(), lon], { ...mark, icon: gridLabel(gridDM(DSP.wrapLon(lon), 'E', 'W'), 'lon') }).addTo(grid);
     }
   }
   grid.on('add', drawGrid);
@@ -96,8 +100,8 @@ function create(deps) {
     // turn all of the position arrays into strings on every comparison.
     for (const [day, pts] of Object.entries(byDay).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) {
       const cur = day === winDay, col = cur ? '#ffe066' : colors[ci++ % colors.length], g = L.layerGroup();
-      L.polyline(DSP.trackLines(pts.map((p) => [p[1], p[2]])), { color: col, weight: cur ? 3 : 2, opacity: 0.9 }).addTo(g);
-      for (const p of pts) L.circleMarker([p[1], p[2]], { radius: 2, color: col, weight: 1 }).bindTooltip(() => esc(tr('map.positionTooltip', { time: day + ' ' + fmtDT(p[0]).slice(11), speed: p[3] ?? '—', heading: p[5] ?? '—' })).replace(/\n/g, '<br>')).addTo(g);
+      L.polyline(DSP.trackLines(pts.map(here)), { color: col, weight: cur ? 3 : 2, opacity: 0.9 }).addTo(g);
+      for (const p of pts) L.circleMarker(here(p), { radius: 2, color: col, weight: 1 }).bindTooltip(() => esc(tr('map.positionTooltip', { time: day + ' ' + fmtDT(p[0]).slice(11), speed: p[3] ?? '—', heading: p[5] ?? '—' })).replace(/\n/g, '<br>')).addTo(g);
       const key = cur ? 'map.currentDay' : 'map.otherDay';
       const entry = { layer: g, key, day };
       history.push(entry); overlayLabels.push(entry); layerControl.addOverlay(g, tr(key, { day })); g.addTo(map);
@@ -271,7 +275,7 @@ function create(deps) {
   const ownLine = L.polyline([], { color: '#007c80', weight: 1, opacity: 0.5 }).addTo(map);
   function refreshOwnLine() {
     const points = own.filter(r => r[0] >= reviewStart() && r[0] <= reviewEnd());
-    ownLine.setLatLngs(DSP.trackLines(points.map(r => [r[1], r[2]])));
+    ownLine.setLatLngs(DSP.trackLines(points.map(here)));
   }
   refreshOwnLine();
   function drawOtherStatic() {
@@ -281,7 +285,7 @@ function create(deps) {
     for (const [source, key, dashArray] of [['vdr', 'aisVdr', null], ['gatehouse', 'aisGatehouse', '6 6']]) {
       const arr = aisSources[source][osel.value], inUse = arr === otherTrack();
       if (!arr) continue;
-      L.polyline(DSP.trackLines(arr.map((r) => [r[1], r[2]])), { color: '#e07b00', weight: inUse ? 3 : 2, opacity: inUse ? 0.95 : 0.6, dashArray })
+      L.polyline(DSP.trackLines(arr.map(here)), { color: '#e07b00', weight: inUse ? 3 : 2, opacity: inUse ? 0.95 : 0.6, dashArray })
         .bindTooltip(() => esc(tr(key))).addTo(othTracks);
     }
   }
@@ -327,7 +331,7 @@ function create(deps) {
   /** Its vector starts at the last report, like its marker; a target not heard for a while has none. */
   function aimTarget(entry) {
     const row = entry.row;
-    entry.vector.setLatLngs(row && !entry.faded ? vectorLL(row[1], row[2], row[3], row[4]) : []);
+    entry.vector.setLatLngs(row && !entry.faded ? vectorLL(...here(row), row[3], row[4]) : []);
   }
   function drawTargets(ms) {
     lastTargetMs = ms;
@@ -346,7 +350,7 @@ function create(deps) {
       if (entry.row === at.row && entry.faded === at.faded && entry.shown) continue;
       const moved = entry.row !== at.row;
       entry.row = at.row; entry.faded = at.faded;
-      if (moved) entry.marker.setLatLng([at.row[1], at.row[2]]);
+      if (moved) entry.marker.setLatLng(here(at.row));
       aimTarget(entry);
       if (!entry.shown) { entry.shown = true; entry.vector.addTo(targets); entry.marker.addTo(targets); } else pin(entry.marker.getElement(), headingOf(at.row), at.faded);
     }
@@ -388,7 +392,7 @@ function create(deps) {
       if (!at) { if (e.shown) { stationLayer.removeLayer(e.marker); e.shown = false; } continue; }
       if (e.row === at.row && e.faded === at.faded && e.shown) continue;
       e.row = at.row; e.faded = at.faded;
-      e.marker.setLatLng([at.row[1], at.row[2]]);
+      e.marker.setLatLng(here(at.row));
       if (!e.shown) { e.shown = true; e.marker.addTo(stationLayer); } else dressStation(e);
     }
   }
@@ -421,8 +425,8 @@ function create(deps) {
   let otherSpot = /** @type {any} */ (null);   // the pixel the marker was last put on; its label is measured whenever it is put somewhere
   function drawOther(ms, s, own) {
     const fixedOrModel = s?.[5], at = !fixedOrModel && otherTrack() ? VDRVesselsView.targetAt(otherTrack(), ms) : null;
-    const next = fixedOrModel ? { ll: [fixedOrModel[0], fixedOrModel[1]], h: fixedOrModel[2] ?? null, faded: false, own }
-      : at ? { ll: [at.row[1], at.row[2]], h: headingOf(at.row), faded: at.faded, own } : null;
+    const next = fixedOrModel ? { ll: near(fixedOrModel[0], fixedOrModel[1]), h: fixedOrModel[2] ?? null, faded: false, own }
+      : at ? { ll: here(at.row), h: headingOf(at.row), faded: at.faded, own } : null;
     otherShown = osel.value ? next : null;
     // The vector takes the speed and course last reported, also where the position is interpolated between reports.
     const said = otherShown && !otherShown.faded && otherTrack() ? VDRVesselsView.targetAt(otherTrack(), ms)?.row : null;
@@ -531,11 +535,12 @@ function create(deps) {
       drawOther(t * 1000, s, null);
       return s;
     }
-    ownMarker.setLatLng([p[0], p[1]]); if (!map.hasLayer(ownMarker)) ownMarker.addTo(map);
+    const place = near(p[0], p[1]);
+    ownMarker.setLatLng(place); if (!map.hasLayer(ownMarker)) ownMarker.addTo(map);
     const h = s ? s[3] : ownHdgAt(t), symbol = ownMarker.getElement()?.firstElementChild;
     if (symbol) aim(symbol, h);
     const motion = vectorMin ? ownMotion(t) : null;
-    ownVector.setLatLngs(motion ? vectorLL(p[0], p[1], motion.sog, motion.cog) : []);
+    ownVector.setLatLngs(motion ? vectorLL(place[0], place[1], motion.sog, motion.cog) : []);
     box.dataset.shipLat = String(p[0]); box.dataset.shipLon = String(p[1]);
     ownPoly.setLatLngs(s && od ? hullLL(s[1], s[2], s[3], od) : []);
     othPoly.setLatLngs(s?.[5] && td ? hullLL(s[5][0], s[5][1], s[5][2], td) : []);
@@ -546,13 +551,13 @@ function create(deps) {
       while (lo < hi) { const m = (lo + hi) >> 1; if (H[m][0] < t - 900) lo = m + 1; else hi = m; }
       for (let i = lo; i < H.length && H[i][0] <= t; i++) {
         const r = H[i];
-        tr.push([r[1], r[2]]);
+        tr.push(here(r));
         if (od && gi && r[0] >= t - 600 && r[0] % gi === 0) L.polygon(hullLL(r[1], r[2], r[3], od), { color: '#7fd6d6', weight: 1, fill: false, opacity: 0.8 }).addTo(ghosts);
       }
       trail.setLatLngs(DSP.trackLines(tr));
     }
-    if ($('follow').checked) follow([p[0], p[1]]);
-    drawOther(t * 1000, s, [p[0], p[1]]);
+    if ($('follow').checked) follow(place);
+    drawOther(t * 1000, s, place);
     return s;
   }
   // After a language change: a missing position keeps its message in the new language.

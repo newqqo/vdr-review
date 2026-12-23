@@ -66,6 +66,39 @@ const cases = {
       ais: shown(every(0, 180, 5, 'MADE UP NOTICE', { kind: 'ais', tag: '992000001' })),
     };
   },
+  /**
+   * States that used to be missed or listed twice: the count of a section message, a telegraph whose control moves to another
+   * position and back, a warning that becomes an alarm, alarms without a number. Every text and place is invented.
+   */
+  async changes() {
+    const src = '../scripts/vdr_review/src/', I = require(src + 'i18n_app.js'), V = (global.VDRI18n = require(src + 'i18n.js'), require(src + 'vdr.js'));
+    const tr = (key, params) => I.t('appui.' + key, params), coded = (group, code) => code === '' ? '' : tr('conn.' + group + '.' + (/^\d/.test(code) ? 'c' : '') + code);
+    const read = async (...rows) => {
+      const conning = await V.conningSeries(rows.map(([second, body]) => ({ t: second * 1000, port: 'c1', s: '$' + body })));
+      const write = new Function('S', 'VDR', 'tr', 'lostInput', 'coded', `${section('const pick =', '/** One line for a mark')} return [eventCells, changeText];`)({ conning }, V, tr, () => '', coded);
+      I.setLocale('en');
+      const cells = conning.rawEvents.map(e => { const c = write[0](e, 0); return e.t / 1000 + ' ' + c[1] + ' | ' + write[1](c); });
+      return { cells, alerts: conning.alerts.map(a => [a.t / 1000, a.n]), spans: V.alarmTable(conning.rawEvents, conning.alertQuiet, 0, 1e6).map(a => [a.event.kind, a.count, a.first / 1000, a.last / 1000, a.total / 1000]) };
+    };
+    const fir = (second, count, cond, ack) => [second, `XXFIR,S,010000,FD,01,002,${count},${cond},${ack},MADE UP DECK`], etl = (second, order, lever, loc) => [second, `XXETL,010000,${order},${lever},20,${loc},1`];
+    const alf = (second, priority, state) => [second, `XXALF,1,1,0,010000,B,${priority},${state},,3015,1,1,0,MADE UP INPUT`], alr = (second, cond, text, id = '') => [second, `XXALR,010000,${id},${cond},V,${text}`];
+    return {
+      fire: await read(fir(0, '001', 'A', 'V'), fir(10, '002', 'A', 'V'), fir(20, '002', 'A', 'V'), fir(30, '000', 'V', 'V')),
+      // A system that says "activated" with nothing activated is quiet.
+      quiet: await read(...[0, 60, 120].map(s => fir(s, '000', 'A', 'A'))),
+      doors: await read([0, 'XXDOR,S,010000,WT,01,002,000,C,O,MADE UP DOORS'], [10, 'XXDOR,S,010100,WT,01,002,002,O,O,MADE UP DOORS'], [20, 'XXDOR,S,010200,WT,01,002,000,C,O,MADE UP DOORS']),
+      // The count without a condition says nothing about the state; it stays part of the place as before.
+      bare: await read([0, 'XXDOR,S,,WT,,,005,,,'], [10, 'XXDOR,S,,WT,,,004,,,']),
+      // Forms of single devices: fields left out or added before the text.
+      forms: await read([0, 'XXWAT,S,,BI,22,,,H,MADE UP WELL,'], [5, 'XXWAT,S,,BI,22,,,V,MADE UP WELL,'], [10, 'XXFIR,S,,FD,99,999,,A,V,,MADE UP FIRE,']),
+      telegraph: await read(etl(0, 'O', '05', 'B'), etl(1, 'A', '05', 'B'), etl(100, 'O', '00', 'C'), etl(101, 'A', '00', 'C'), etl(200, 'O', '05', 'B'), etl(201, 'A', '05', 'B'), etl(230, 'O', '05', 'B')),
+      // A device that reports two positions in turn has a state for each.
+      turns: await read(...Array.from({ length: 24 }, (_, i) => etl(i * 5, 'O', i === 23 ? '01' : i % 2 ? '00' : '05', i % 2 ? 'C' : 'B'))),
+      escalated: await read(alf(0, 'W', 'V'), alf(60, 'W', 'V'), alf(120, 'A', 'V'), alf(180, 'A', 'N')),
+      unnumbered: await read(alr(0, 'A', 'MADE UP PUMP'), alr(10, 'A', 'MADE UP TANK'), alr(20, 'V', 'MADE UP PUMP'), alr(30, 'V', 'MADE UP TANK')),
+      numbered: await read(alr(0, 'A', 'MADE UP PUMP 20.1', '021'), alr(10, 'A', 'MADE UP PUMP 20.2', '021'), alr(20, 'V', 'MADE UP PUMP', '021')),
+    };
+  },
   /** The numbers of alerts as Events writes them, with real texts. Titles, makers and instances are invented. */
   async alerts() {
     const src = '../scripts/vdr_review/src/', I = require(src + 'i18n_app.js'), V = (global.VDRI18n = require(src + 'i18n.js'), require(src + 'vdr.js'));

@@ -839,6 +839,22 @@ console.log(JSON.stringify({first,stored:storage.get('vdrreview:basemap')}));
 
 
 @pytest.mark.skipif(not NODE, reason="node is not installed")
+def test_a_track_over_180_degrees_is_one_line_on_the_map():
+    view = source_of("view_map.js")
+    places = view[view.index("  const near = (lat, lon)"):view.index("  const map = L.map(")]
+    line = view[view.index("  function refreshOwnLine() {"):view.index("  refreshOwnLine();")]
+    code = f"const DSP=require({json.dumps((SRC / 'dsp.js').as_posix())});" + """
+const run=(own,ownMid)=>{let drawn;const reviewStart=()=>0,reviewEnd=()=>9,ownLine={setLatLngs(x){drawn=x}};PLACES LINE refreshOwnLine();return drawn;};
+console.log(JSON.stringify([run([[0,20,179.75],[1,20,179.875],[2,20,-179.875],[3,20,-179.75]],[0,20,179.75]),
+  run([[0,20,-179.75],[1,20,179.75]],[0,20,-179.75]),run([[0,24,120.5],[1,24.5,121,9.9]],[0,24,120.5]),run([],[0,24,120.5])]));
+""".replace("PLACES", places).replace("LINE", line)
+    result = subprocess.run([NODE, "-e", code], check=True, capture_output=True, text=True, encoding="utf-8")
+    east, west, plain, none = json.loads(result.stdout)
+    assert east == [[[20, 179.75], [20, 179.875], [20, 180.125], [20, 180.25]]], east
+    assert west == [[[20, -179.75], [20, -180.25]]] and plain == [[[24, 120.5], [24.5, 121]]] and none == [], (west, plain, none)
+
+
+@pytest.mark.skipif(not NODE, reason="node is not installed")
 @pytest.mark.parametrize("failure", ["blockedStore", "refusedKey", "indexError", "editorError"])
 def test_failed_cache_removal_never_reports_success(failure):
     source = (ROOT / "scripts/vdr_review/src/app.js").read_text(encoding="utf-8")

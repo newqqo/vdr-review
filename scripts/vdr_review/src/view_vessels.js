@@ -4,7 +4,7 @@
 // create() wires them to the page (target list, dimensions, settings summary) for one loaded window.
 (function (/** @type {any} */ root) {
 'use strict';
-const DSP = typeof module !== 'undefined' && module.exports ? require('./dsp.js') : root.DSP;
+const node = typeof module !== 'undefined' && module.exports, DSP = node ? require('./dsp.js') : root.DSP, { UNDER_WAY } = node ? require('./view_util.js') : root.VDRViewUtil;
 // VDR and GateHouse tracks are never merged: their clocks and receivers differ. VDR shares
 // the recording's clock, so it wins by default; GateHouse fills vessels the VDR did not receive.
 const AIS_MODES = ['vdr-first', 'vdr', 'gatehouse'];
@@ -12,6 +12,14 @@ function aisTrack(sources, mmsi, mode) {
   const vdr = sources.vdr[mmsi] || null, gatehouse = sources.gatehouse[mmsi] || null;
   return mode === 'vdr' ? vdr : mode === 'gatehouse' ? gatehouse : vdr || gatehouse;
 }
+/**
+ * The size of a hull around its antenna, or null when it is not known. AIS sends A = C = 0 with a length and a width
+ * for a ship that gave no position of the antenna (ITU-R M.1371): then the hull cannot be placed.
+ * @param {{ A: number, B: number, C: number, D: number }} s
+ */
+const hullSize = ({ A, B, C, D }) => [A, B, C, D].every(x => x >= 0) && A + B > 0 && C + D > 0 && A + C > 0 ? { A, B, C, D } : null;
+/** The way a ship points: her heading, or her course over the ground while she is under way. @param {any[]} row */
+const pointing = row => row[5] ?? (row[3] == null || row[3] >= UNDER_WAY ? row[4] ?? null : null);
 // The other vessel's position is interpolated only between reports at most this far apart.
 const OTHER_MAX_GAP_MS = 60000;
 // AIS targets on the map show the last report received by then, never a guess between reports. A report older
@@ -150,18 +158,17 @@ function create(deps) {
       const lon = DSP.wrapLon(origin + med(otherTrack.map(r => DSP.wrapLon(r[2] - origin))));
       const sd = Math.sqrt(otherTrack.reduce((a, r) => a + ((r[1] - lat) * MLAT) ** 2 + (DSP.wrapLon(r[2] - lon) * MLON) ** 2, 0) / otherTrack.length);
       const sog = med(otherTrack.map((r) => r[3]));
-      otherFixed = { lat, lon, hdg: med(otherTrack.map((r) => r[5])) ?? med(otherTrack.map((r) => r[4])), sd, n: otherTrack.length };
+      otherFixed = { lat, lon, hdg: med(otherTrack.map((r) => r[5])) ?? med(otherTrack.map(pointing)), sd, n: otherTrack.length };
       if (!keepSettings) $('fixed').checked = sd < 20 && (sog == null || sog < 0.5);
     } else { otherFixed = null; $('fixed').checked = false; }
   }
-  function dims(p) { const v = ['A', 'B', 'C', 'D'].map((k) => +$(p + k).value); return v.every((x) => x > 0 || x === 0) && v[0] + v[1] > 0 && v[2] + v[3] > 0 ? { A: v[0], B: v[1], C: v[2], D: v[3] } : null; }
+  function dims(p) { const [A, B, C, D] = ['A', 'B', 'C', 'D'].map((k) => +$(p + k).value); return hullSize({ A, B, C, D }); }
   function otherAt(tMs, fixed) {
     if (!otherTrack) return null;
     if (fixed) return otherFixed && otherFixed.hdg != null ? [otherFixed.lat, otherFixed.lon, otherFixed.hdg] : null;
     const p = DSP.interp(otherTrack, tMs, OTHER_MAX_GAP_MS);
     if (!p) return null;
-    const near = p[2];
-    const h = near[5] != null ? near[5] : near[4];
+    const h = pointing(p[2]);
     return h == null ? null : [p[0], p[1], h];
   }
   function recalc() {
@@ -203,6 +210,7 @@ function create(deps) {
     $('dist').title = other; // the position the distance is taken to
     rawText('setsum', other +
       (osel.value && !od ? ' · ' + tr('missingOwnDimensions') : '') + (osel.value && !td ? ' · ' + tr('missingOtherDimensions') : '') +
+      (td && $('fixed').checked && otherFixed && otherFixed.hdg == null ? ' · ' + tr('missingOtherHeading') : '') +
       (mn ? ' · ' + tr('modelClosest', { distance: mn[4] < 0.05 ? tr('modelOverlap') : mn[4].toFixed(0) + ' m', time: fmtClock(mn[0]).slice(0, 8) }) : ''));
   }
   function hAt(t) {
@@ -223,7 +231,7 @@ function create(deps) {
     otherTrack: () => otherTrack };
 }
 
-const api = { create, AIS_MODES, aisTrack, OTHER_MAX_GAP_MS, TARGET_FADE_MS, TARGET_HIDE_MS, STATION_FADE_MS, STATION_HIDE_MS, targetAt, windowTrack, candidateDistance };
+const api = { create, AIS_MODES, aisTrack, hullSize, pointing, OTHER_MAX_GAP_MS, TARGET_FADE_MS, TARGET_HIDE_MS, STATION_FADE_MS, STATION_HIDE_MS, targetAt, windowTrack, candidateDistance };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else root.VDRVesselsView = api;
 })(typeof self !== 'undefined' ? self : this);

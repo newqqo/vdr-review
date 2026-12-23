@@ -693,17 +693,17 @@ const ev=V.conningSeries(recs.reverse()).events.map(e=>{const o={t:e.t,kind:e.ki
 console.log(JSON.stringify(ev));
 """)
     by = lambda kind: [e for e in r if e["kind"] == kind]
-    # Telegraph: the first reading and each change per order/answer stream and location; repeats are not events.
+    # Telegraph: the first reading and each change per order/answer stream, the position in control included; repeats are not events.
     # Some telegraphs send only when operated, so the first reading can be the first order.
     assert [(e["t"], e["order"], e["loc"], (e["prev"] or {}).get("lever"), e["lever"]) for e in by("etl")] == [
-        (0, "A", "B", None, "03"), (20, "A", "C", None, "03"), (30, "A", "B", "03", "04"), (40, "O", "B", None, "04")]
+        (0, "A", "B", None, "03"), (20, "A", "C", "03", "03"), (30, "A", "B", "03", "04"), (40, "O", "B", None, "04")]
     assert [(e["t"], e["prev"]["mode"], e["mode"]) for e in by("steer")] == [(70, "M", "S")]
     # ALR: a quiet alert is not listed when first seen; an active one is; then each change, per source.
     assert [(e["t"], e["port"], e["prev"], e["cond"] + e["ack"]) for e in by("alr")] == [
         (110, "d9", None, "AV"), (130, "d9", {"cond": "A", "ack": "V"}, "AA"), (140, "d9", {"cond": "A", "ack": "A"}, "VA")]
     # ALF: normal when first seen is not listed; the second sentence's text is attached to its alert.
     assert [(e["t"], e["prev"], e["state"], e["text"], e["more"]) for e in by("alf")] == [
-        (210, {"state": "N"}, "V", "TARGET LOST", ""), (220, None, "A", "SENSOR CAUTION", "Check the sensor")]
+        (210, {"state": "N", "priority": "W"}, "V", "TARGET LOST", ""), (220, None, "A", "SENSOR CAUTION", "Check the sensor")]
     assert [(e["t"], e["cond"], e["text"]) for e in by("ala")] == [(320, "H", "PUMP")]
     # FIR/WAT: condition, acknowledgement and text are the last three fields, with or without the time field.
     assert [(e["t"], e["cond"], e["ack"], e["where"], e["text"]) for e in by("fir")] == [(410, "A", "V", "FD 01 005", "SMOKE")]

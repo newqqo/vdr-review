@@ -144,3 +144,31 @@ def test_messages_repeated_at_a_fixed_interval_are_one_row():
     assert r["later"] == [[0, alive, 1, 0, None], [500, alive, 4, 770.4, 90]]
     # AIS safety messages are never merged this way.
     assert len(r["ais"]) == 5
+
+
+def test_the_state_of_a_section_a_telegraph_and_an_alert_changes_as_it_was_sent():
+    r = case("changes")
+    lines = lambda name: r[name]["cells"]
+    # Section messages: the number of detectors or doors belongs to the state, so the alarm ends when the section is quiet again.
+    place = "FD 01 002 MADE UP DECK | "
+    assert lines("fire") == [
+        f"0 {place}activated, count 1, unacknowledged", f"10 {place}activated, count 1, unacknowledged → activated, count 2, unacknowledged",
+        f"30 {place}activated, count 2, unacknowledged → not activated, count 0, unacknowledged"]
+    assert r["fire"]["alerts"] == [[0, 1], [30, 0]] and r["fire"]["spans"] == [["fir", 1, 0, 0, 30]]
+    assert r["quiet"] == {"cells": [], "alerts": [], "spans": []}
+    assert [x.split(" | ")[1] for x in lines("doors")] == [
+        "closed, count 0, harbor mode (may open) → open, count 2, harbor mode (may open)", "open, count 2, harbor mode (may open) → closed, count 0, harbor mode (may open)"]
+    assert r["bare"]["cells"] == []
+    # A text one field early is no acknowledgement; a field more before the text moves nothing.
+    assert lines("forms") == ["0 BI 22 MADE UP WELL | code H", "5 BI 22 MADE UP WELL | code H → code V", "10 FD 99 999 MADE UP FIRE | activated, unacknowledged"]
+    # Control goes to the engine control room and comes back: every order is listed, with the position where it changed.
+    bridge, room = "Navigation full ahead, Stand-by (S/B) (bridge)", "Stop, Stand-by (S/B) (engine control room)"
+    orders = [x.split(" | ")[1] for x in lines("telegraph") if " order, " in x]
+    assert orders == ["First received → Navigation full ahead, Stand-by (S/B)", f"{bridge} → {room}", f"{room} → {bridge}"] and len(lines("telegraph")) == 6
+    assert [x.split(" ")[0] for x in lines("turns")] == ["0", "5", "115"]
+    # A warning nobody acknowledged becomes an alarm: the same state, another priority.
+    assert [x.split(" | ")[1] for x in lines("escalated")] == ["active, unacknowledged", "active, unacknowledged, warning → active, unacknowledged, alarm", "active, unacknowledged → normal"]
+    assert r["escalated"]["spans"] == [["alf", 1, 0, 0, 180]]
+    # Without a number the text tells two alarms apart; with one a changing text is the same alarm.
+    assert r["unnumbered"]["alerts"] == [[0, 1], [10, 2], [20, 1], [30, 0]] and len(lines("unnumbered")) == 4
+    assert [x.split(" ")[0] for x in lines("numbered")] == ["0", "20"]

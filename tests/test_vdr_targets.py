@@ -85,3 +85,14 @@ def test_what_a_vessel_says_about_itself_keeps_every_change_of_destination():
     assert r["statics"] == {"name": "SYNTHETIC ONE", "callsign": "SYN01", "A": 50, "B": 30, "C": 8, "D": 7, "own": False}
     assert r["at"] == ["", "PORT ONE", "PORT ONE", "PORT TWO"]
     assert r["types"] == ["fishing", "towing", "tug", "cargo", "tanker", "other", None, None, None]
+
+
+def test_a_hull_needs_the_place_of_the_antenna_and_a_direction():
+    r = case("hulls")
+    # AIS: a length and a width with A = C = 0 mean that the antenna's place is not known (ITU-R M.1371).
+    assert r["sizes"] == [True, True, False, False, False, False]
+    # A course below half a knot is that of the position errors.
+    assert r["pointing"] == [80, 90, 80, None, 90, None]
+    assert r["craft"] == {"own": False} and r["other"] == ["A", "B", "C", "D", "own"]
+    # The map keeps a voyage over 180° in one piece.
+    assert r["lon"] == [-180.1, 180.05, 10, -90, 120.5]

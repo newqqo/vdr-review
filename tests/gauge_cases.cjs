@@ -63,6 +63,17 @@ const cases = {
       subOnly: panel([rec(1, 'e', 'RCETL,,A,,20,B,1')]).at(2).conningGauges || '' };
   },
 
+  // Two instruments that send the same thing have a row each; what only one of them sends does not split a row.
+  instruments() {
+    const both = [rec(1, 'c1', 'TIROT,5.0,A'), rec(1.2, 'c2', 'HEROT,-2.0,A'), rec(1, 'c1', 'WIMWV,90.0,R,10.0,N,A'), rec(1.5, 'c2', 'WIMWV,100.0,R,12.0,N,A'),
+      rec(1, 'c1', 'SDDPT,20.0,0.5,'), rec(1.5, 'c1', 'VDDPT,30.0,0.5,')];
+    const one = [rec(1, 'c1', 'TIROT,5.0,A'), rec(1, 'c1', 'WIMWV,90.0,R,10.0,N,A'), rec(1.5, 'c2', 'WIMWV,80.0,T,12.0,N,A'), rec(1, 'c1', 'SDDPT,20.0,0.5,'), rec(1, 'c2', 'SDDBS,,f,28.6,M,,F')];
+    const rows = html => [...html.matchAll(/<div class="k">([^<]*)<\/div><div>([^<]*)/g)].map(m => m.slice(1).join(': '));
+    const shown = panel(both).at(2);
+    return { both: rows(shown.conningList), picture: words(shown.conningGauges), one: rows(panel(one).at(2).conningList),
+      heading: ['T', 'M'].map(ref => rows(panel([rec(1, 'a', `AGHTD,V,2.0,R,S,N,,,,,10.0,,,${ref},A,A,,11.0`)]).at(2).conningList)[0]) };
+  },
+
   // A closed panel draws nothing; opening it draws the current moment, and an unchanged picture is not written again.
   closed() {
     const p = panel([rec(1, 'a', 'AGRSA,5.0,A,,V'), rec(1, 'e', 'RCETL,,A,03,30,B,1')], false);

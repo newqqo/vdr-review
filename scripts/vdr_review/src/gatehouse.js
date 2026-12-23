@@ -95,6 +95,8 @@ function coreError(key, params = {}) {
     for (const [k, names] of Object.entries(COLS)) idx[k] = head.findIndex((h) => names.includes(h));
     for (const k of ['time', 'mmsi', 'lat', 'lon'])
       if (idx[k] < 0) throw coreError('gatehouse.column', { field: COLS[k][0], headers: first.join(', ') });
+    // These two headings name the zone of times that carry none themselves.
+    const zone = { timestamp_utc: 0, timestamp_cst: 8 }[head[idx.time]] ?? defaultTzHours;
     const tracks = Object.create(null), names = Object.create(null), seen = new Set();
     let skipped = 0, n = 0;
     const num = (r, k) => {
@@ -106,7 +108,7 @@ function coreError(key, params = {}) {
     let count = 0;
     for (const r of rows) {
       if (++count % 2048 === 0) yield;
-      const t = parseTime(r[idx.time], defaultTzHours), mmsi = String(r[idx.mmsi] || '').trim();
+      const t = parseTime(r[idx.time], zone), mmsi = String(r[idx.mmsi] || '').trim();
       const lat = num(r, 'lat'), lon = num(r, 'lon');
       if (!Number.isFinite(t) || !mmsi || lat == null || lon == null || Math.abs(lat) > 90 || Math.abs(lon) > 180) { skipped++; continue; }
       let hdg = num(r, 'hdg'), sog = num(r, 'sog'), cog = num(r, 'cog');

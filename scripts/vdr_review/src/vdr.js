@@ -983,10 +983,10 @@ function coreError(key, params = {}) {
     if (h === negative) x = -x;
     return Number.isFinite(x) ? x : null;
   }
-  function finiteField(value, min, max, exclusive = false) {
+  function finiteField(value, min, max) {
     if (typeof value !== 'string' || !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(value)) return null;
     const n = +value;
-    return Number.isFinite(n) && n >= min && (exclusive ? n < max : n <= max) ? n : null;
+    return Number.isFinite(n) && n >= min && n <= max ? n : null;
   }
   const navMode = (mode) => !mode || /^[ADEFMPRS]+$/.test(mode);
   // 定位設備自己報的狀態：ok 衛星定位、none 無定位、estimated 推算、manual 手動輸入、simulator 模擬。沒有寫的回 null。
@@ -1148,10 +1148,12 @@ function coreError(key, params = {}) {
         const list = raw[key];
         list[0].push(r.t); list[1].push(value); list[2].push(r); list[3].push(id);
       };
-      const assign = (key, value, min, max, exclusive = false) => {
-        const n = finiteField(value, min, max, exclusive);
+      const assign = (key, value, min, max) => {
+        const n = finiteField(value, min, max);
         if (n != null) push(key, n);
       };
+      // 有設備把正北寫成 360.0。
+      const direction = (key, value) => { const n = finiteField(value, 0, 360); if (n != null) push(key, n % 360); };
       const fix = (i) => {
         const lat = nmeaLatLon(f[i], f[i + 1], 'S'), lon = nmeaLatLon(f[i + 2], f[i + 3], 'W');
         if (lat != null && lon != null) push('position', { t: r.t, lat, lon, port: r.port, tag: f[0].slice(1), ...(state && state !== 'ok' ? { fix: state } : {}) });
@@ -1160,10 +1162,10 @@ function coreError(key, params = {}) {
       if (state) states.push({ t: r.t, port: r.port, talker: f[0].slice(1, 3), sentence: type, state });
       if (type === 'GGA' && /^[1-8]$/.test(f[6] || '')) fix(2);
       else if (type === 'GNS' && state && state !== 'none') fix(2);
-      else if (type === 'RMC' && f[2] === 'A' && navMode(f[12])) { fix(3); assign('sog', f[7], 0, 200); assign('cog', f[8], 0, 360, true); }
-      else if (type === 'VTG' && navMode(f[9])) { if (f[2] === 'T') assign('cog', f[1], 0, 360, true); if (f[6] === 'N') assign('sog', f[5], 0, 200); }
-      else if (type === 'HDT' && f[2] === 'T') assign('hdg', f[1], 0, 360, true);
-      else if (type === 'THS' && f[2] === 'A') assign('hdg', f[1], 0, 360, true);
+      else if (type === 'RMC' && f[2] === 'A' && navMode(f[12])) { fix(3); assign('sog', f[7], 0, 200); direction('cog', f[8]); }
+      else if (type === 'VTG' && navMode(f[9])) { if (f[2] === 'T') direction('cog', f[1]); if (f[6] === 'N') assign('sog', f[5], 0, 200); }
+      else if (type === 'HDT' && f[2] === 'T') direction('hdg', f[1]);
+      else if (type === 'THS' && f[2] === 'A') direction('hdg', f[1]);
       else if (type === 'VBW' && f[3] === 'A') assign('stw', f[1], -200, 200);
       else if (type === 'VHW' && f[6] === 'N') assign('stw', f[5], 0, 200);
       else if (type === 'ZDA' && f[1] && f[4]) {
@@ -1238,9 +1240,11 @@ function coreError(key, params = {}) {
   // alerts：作動中警報數隨時間的變化 [{t, n, stale}]，依每一句 ALR、ALF、ALA、FIR（含重送）推算；
   // stale＝其中超過 ALERT_STALE_MS 沒再收到同一則警報的數目（設備可能已不再送出，不一定仍在發生）。
   const ALERT_STALE_MS = 600000;
-  const ALERT_ON = { pump: (s) => s.alarms.length > 0, alr: (s) => s.cond === 'A', alf: (s) => /^[VSAO]$/.test(s.state), ala: (s) => /^[HJLKX]$/.test(s.cond), fir: (s) => s.cond === 'A' };
+  // 分區訊息（S）附動作中的數目：數目是 0 就沒有動作，不論狀態欄寫什麼（實例：火警系統定時送「動作、0 處」）。
+  const some = (s) => s.count == null || s.count > 0;
+  const ALERT_ON = { pump: (s) => s.alarms.length > 0, alr: (s) => s.cond === 'A', alf: (s) => /^[VSAO]$/.test(s.state), ala: (s) => /^[HJLKX]$/.test(s.cond), fir: (s) => s.cond === 'A' && some(s) };
   const ACTIVE_FIRST = { pump: (s) => s.alarms.length > 0, alr: (s) => s.cond === 'A', alf: (s) => s.state !== 'N', ala: (s) => /^[HJLKX]$/.test(s.cond),
-    fir: (s) => /^[AX]$/.test(s.cond), wat: (s) => s.cond !== '' && !/^[NV]$/.test(s.cond), dor: (s) => /^[OX]$/.test(s.cond), alc: (s) => s.list.length > 0 };
+    fir: (s) => /^[AX]$/.test(s.cond) && some(s), wat: (s) => s.cond !== '' && !/^[NV]$/.test(s.cond) && some(s), dor: (s) => /^[OX]$/.test(s.cond) && some(s), alc: (s) => s.list.length > 0 };
   const CONNING_TYPES = new Set(['RSA', 'ROR', 'HTD', 'ETL', 'TRC', 'TRD', 'RPM', 'PRC', 'ROT', 'MWV', 'MWD', 'DPT', 'DBT', 'DBS', 'DBK', 'ALR', 'ALF', 'ALA', 'ALC', 'FIR', 'WAT', 'DOR', 'EVE', 'TXT', 'VBW', 'VHW', 'VLW']);
   // Alert identifiers that every maker shares: IEC 62923-2:2018, Annex A, table A.1. Numbers in one group are the same alert at different
   // priorities, which the last digit gives. From 10000 up a number belongs to its maker; so does any number behind a maker's code.
@@ -1458,17 +1462,26 @@ function coreError(key, params = {}) {
       const e = { ...ev, ...state, key, prev: prev ? prev.state : null };
       events.push(e); return e;
     };
-    const sorted = [];
+    const telegraphId = (r, f) => [r.port, f[0], f[2], f[6]].join('\u0001');
+    const sorted = [], orders = [];
     let scanned = 0, ordered = true;
     for (const r of records) {
       if (++scanned % 4096 === 0) yield;
       if (Number.isFinite(r.t) && typeof r.s === 'string' && r.s[0] === '$' && (ownReport(r.s) || (r.s[6] === ',' && CONNING_TYPES.has(r.s.slice(3, 6)) || layout && isSteeringReport(r.s) || isEngineReport(r.s) || bells?.has(r.port) && bellCodes(r.s)) && recordChecksum(r.s, checks, scanned))) {
         if (sorted.length && sorted[sorted.length - 1].t > r.t) ordered = false;
         sorted.push(r);
+        if (r.s.startsWith('ETL,', 3)) orders.push(r);
       }
     }
-    if (!ordered) sorted.sort((a, b) => a.t - b.t);
+    if (!ordered) for (const list of [sorted, orders]) list.sort((a, b) => a.t - b.t);
     const bellFirst = new Map([...bells || []].map(port => [port, bellOrder(sorted.filter(r => r.port === port).map(r => bellCodes(r.s)).filter(Boolean))]));
+    // 輪流替幾個操作位置各送一筆的俥鐘：十筆以上，每三筆換一次位置以上。
+    const levers = new Map();
+    for (const r of orders) {
+      const f = r.s.replace(/\*[0-9A-Fa-f]{2}$/, '').split(','), id = telegraphId(r, f), seen = levers.get(id);
+      if (!seen) levers.set(id, { loc: f[5] || '', reports: 1, moves: 0 });
+      else { seen.reports++; if (seen.loc !== (f[5] || '')) { seen.loc = f[5] || ''; seen.moves++; } }
+    }
     const shafts = new Map();
     for (const r of sorted) {
       if (++scanned % 2048 === 0) yield;
@@ -1507,7 +1520,7 @@ function coreError(key, params = {}) {
         if (f.length === 18) reportHeading(base, type, f[17], f[13]);
         const mode = /^[MSHTR]$/.test(f[4] || '') ? f[4] : null;
         if (!mode) continue;
-        values.steer.push({ ...base, mode, rudder: signed(f[2], f[3]), heading: num(f[10], 0, 360), track: num(f[12], 0, 360) });
+        values.steer.push({ ...base, mode, rudder: signed(f[2], f[3]), heading: num(f[10], 0, 360), track: num(f[12], 0, 360), ...(f[13] === 'M' ? { ref: 'M' } : {}) });
         change(k(), { mode }, { ...base, kind: 'steer' });
       } else if (type === 'VHW') {
         if (f.length !== 9) continue;
@@ -1529,7 +1542,9 @@ function coreError(key, params = {}) {
         const engine = /^\d{1,2}$/.test(f[6] || '') ? +f[6] : 0, loc = f[5] || '';
         values.telegraph.push({ ...base, order, lever, sub, loc, engine });
         // 有些俥鐘只在操作時才送，第一次收到的就是第一個動作，所以也列。
-        change(k(order, engine, loc), { lever, sub }, { ...base, kind: 'etl', order, engine, loc }, () => true);
+        // 操作權換到別的位置再換回來，仍是同一具俥鐘的下一個動作；只有幾個位置輪流送的設備才各看各的。
+        const x = levers.get(telegraphId(r, f)), inTurn = x.reports >= 10 && x.moves * 3 > x.reports;
+        change(inTurn ? k(order, engine, loc) : k(order, engine), { lever, sub, loc }, { ...base, kind: 'etl', order, engine }, () => true);
       } else if (type === 'TRC' || type === 'TRD') {
         const n = /^\d{1,2}$/.test(f[1] || '') ? +f[1] : null;
         if (n == null) continue;
@@ -1589,7 +1604,8 @@ function coreError(key, params = {}) {
         const m = f[4] === 'M' ? num(f[3], 0, 12000) : null;
         if (m != null) values.depth.push({ ...base, m, offset: null, ref: type === 'DBT' ? 'T' : type[2] });
       } else if (type === 'ALR') {
-        change(k(f[2] || ''), { cond: f[3] || '', ack: f[4] || '' }, { ...base, kind: 'alr', id: f[2] || '', text: f[5] || '' }, ACTIVE_FIRST.alr);
+        // 沒有編號的警報只能靠文字分辨。
+        change(f[2] ? k(f[2]) : k('', f[5] || ''), { cond: f[3] || '', ack: f[4] || '' }, { ...base, kind: 'alr', id: f[2] || '', text: f[5] || '' }, ACTIVE_FIRST.alr);
       } else if (type === 'ALF') {
         // 一則警報可分兩句：第 1 句有狀態，第 2 句只有補充說明。兩句用同一序號、收到時間相差 1 秒內配對（先後都可）。
         const id = k(f[8] || '', f[9] || '', f[10] || ''), seq = k('seq', f[3] || ''), pair = alfExtra.get(seq);
@@ -1598,7 +1614,7 @@ function coreError(key, params = {}) {
           if (!/^[VSAOUN]$/.test(f[7] || '')) continue;
           if (near && pair.text) alfExtra.set(id, pair.text);
           if (f[13]) alertTitles.set(alertTitleKey(base, alertItem(f[8] || '', f[9] || '', f[10] || '')), f[13]);
-          const e = change(id, { state: f[7] }, { ...base, kind: 'alf', category: f[5] || '', priority: f[6] || '', maker: f[8] || '', id: f[9] || '', instance: f[10] || '', text: f[13] || '', more: alfExtra.get(id) || '' }, ACTIVE_FIRST.alf);
+          const e = change(id, { state: f[7], priority: f[6] || '' }, { ...base, kind: 'alf', category: f[5] || '', maker: f[8] || '', id: f[9] || '', instance: f[10] || '', text: f[13] || '', more: alfExtra.get(id) || '' }, ACTIVE_FIRST.alf);
           alfExtra.set(seq, { t: r.t, id, e });
         } else if (f[13]) {
           if (near && pair.id) { alfExtra.set(pair.id, f[13]); if (pair.e && !pair.e.more) pair.e.more = f[13]; }
@@ -1608,12 +1624,16 @@ function coreError(key, params = {}) {
         change(k(f[2] || '', f[3] || '', f[4] || '', f[5] || ''), { cond: f[6] || '', ack: f[7] || '', text: f[8] || '' },
           { ...base, kind: 'ala', system: f[2] || '', sub: f[3] || '', instance: f[4] || '', alarm: f[5] || '' }, ACTIVE_FIRST.ala);
       } else if (type === 'FIR' || type === 'WAT' || type === 'DOR') {
-        // 狀態、確認（門是水密門開關模式）、說明固定是最後三欄；有些設備省略時間欄，中間的位置欄照原樣列出。
-        const n = f.length, middle = f.slice(2, n - 3).filter((x, i) => !(i === 0 && /^\d{6}(?:\.\d*)?$/.test(x)));
+        // 狀態、確認（門是水密門開關模式）、說明是最後三欄；有些設備省略時間欄，中間的位置欄照原樣列出。
+        // 後面多送幾欄的，時間欄在就照標準的位置讀，多的都是說明。
+        const timed = /^\d{6}(?:\.\d*)?$/.test(f[2] || ''), n = f.length > 10 && (timed || !f[2]) ? 10 : f.length, middle = f.slice(timed ? 3 : 2, n - 3);
         if (n < 5) continue;
-        const kind = type.toLowerCase();
-        change(k(f[1] || '', ...middle), { cond: f[n - 3] || '', ack: f[n - 2] || '' },
-          { ...base, kind, message: f[1] || '', where: middle.filter(Boolean).join(' '), text: f[n - 1] || '' }, ACTIVE_FIRST[kind]);
+        // 分區訊息（S）的最後一個位置欄是動作中的探測器、水位點或開著的門的數目，是狀態，不是位置。
+        const kind = type.toLowerCase(), cond = f[n - 3] || '', section = f[1] === 'S' && cond !== '' && /^\d+$/.test(middle[middle.length - 1] || ''), count = section ? +middle.pop() : undefined;
+        // 省略確認欄的設備把說明往前送一欄。
+        const words = f.slice(n - 1), early = (f[n - 2] || '').length > 1;
+        change(k(f[1] || '', ...middle), { cond, ack: early ? '' : f[n - 2] || '', ...(section ? { count } : {}) },
+          { ...base, kind, message: f[1] || '', where: middle.filter(Boolean).join(' '), text: [early ? f[n - 2] : '', ...words].filter(Boolean).join(' ') }, ACTIVE_FIRST[kind]);
       } else if (type === 'EVE') {
         // 有設備在後面多送項目編號與名稱（非隨動操舵的左右各一項）。照原文列出，名稱不同就是不同的事件。
         events.push({ ...base, kind: 'eve', tag: f[2] || '', text: f.slice(3).filter(Boolean).join(' '), prev: null });
@@ -1981,7 +2001,7 @@ function coreError(key, params = {}) {
         if (Math.abs(lat) <= 90 && Math.abs(lon) <= 180) (pos[mmsi] ||= []).push([r.t, lat, lon, speed === 1023 ? null : speed / 10, course >= 3600 ? null : course / 10, hd >= 360 ? null : hd, own]);
       } else if (layout === 'static' && b.length >= 420) {
         st[mmsi] = Object.assign(st[mmsi] || {}, { name: T(b, 112, 120), callsign: T(b, 70, 42), A: U(b, 240, 9), B: U(b, 249, 9), C: U(b, 258, 6), D: U(b, 264, 6), own });
-        const more = details[mmsi] ||= {}, imo = U(b, 40, 30), kind = U(b, 232, 8), destination = T(b, 302, 118);
+        const more = details[mmsi] ||= {}, imo = U(b, 40, 30), kind = U(b, 232, 8), destination = T(b, 302, 120);
         if (imo) more.imo = imo;
         if (kind) more.type = kind;
         const said = more.destinations ||= [];
@@ -1990,7 +2010,8 @@ function coreError(key, params = {}) {
         const d = st[mmsi] ||= { own };
         if (U(b, 38, 2) === 0) d.name = T(b, 40, 120);
         else if (U(b, 38, 2) === 1 && b.length >= 168) {
-          Object.assign(d, { A: U(b, 132, 9), B: U(b, 141, 9), C: U(b, 150, 6), D: U(b, 156, 6) });
+          // 母船的附屬艇（MMSI 98 開頭）在這一段送的是母船的 MMSI，不是尺寸。
+          if (!/^98/.test(mmsi9(mmsi))) Object.assign(d, { A: U(b, 132, 9), B: U(b, 141, 9), C: U(b, 150, 6), D: U(b, 156, 6) });
           const kind = U(b, 40, 8);
           if (kind) (details[mmsi] ||= {}).type = kind;
         }
