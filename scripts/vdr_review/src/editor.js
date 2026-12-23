@@ -602,7 +602,7 @@ function select(id,scroll){if(typingCue&&typingCue.id!==id)flushTyping();if(comp
  if(marked!==id)renderedRows.get(marked)?.row.classList.toggle('act',false);
  const r=renderedRows.get(id)?.row;marked=id;r?.classList.toggle('act',true);updTool();drawStrip();
  if(scroll&&r)scrollCueRow(r,true);else if(r&&tool.parentNode===r)scrollCueRow(r)}
-function timingLabel(){const c=find(active);$('tlabel').textContent=c?(tr('timeRange',{start:fmtLT(c.start),end:fmtLT(c.end)})+'　'+tr('seconds',{seconds:(c.end-c.start).toFixed(1)})):'';}
+function timingLabel(){const c=find(active);$('tlabel').textContent=c?(tr('timeRange',{start:fmtLT(c.start),end:fmtLT(c.end)})+' · '+tr('seconds',{seconds:(c.end-c.start).toFixed(1)})):'';}
 // The selected line's actions sit inside that line, so selecting never pushes the list down.
 // Without a shown selection the toolbar waits, hidden, in the panel header.
 const tool=$('edtool'),toolHome=$('edtoolHome');

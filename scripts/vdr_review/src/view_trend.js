@@ -234,13 +234,13 @@
     return age <= series.limit ? { value, age: 0 } : series.hold ? { value, age } : null;
   }
 
-  /** One line of text per lane for the hover readout. @param {Lane[]} list @param {number} ms @param {Names['tr']} tr */
-  function readout(list, ms, tr) {
-    return list.map(lane => lane.title() + '　' + lane.series.map(s => {
+  /** One line of text per lane for the hover readout; gap: between the values. @param {Lane[]} list @param {number} ms @param {Names['tr']} tr */
+  function readout(list, ms, tr, gap = '　') {
+    return list.map(lane => lane.title() + gap + lane.series.map(s => {
       const at = valueAt(s, ms);
       const text = at ? lane.text(at.value) + (at.age ? ' ' + tr('conn.age', { seconds: Math.round(at.age / 1000) }) : '') : '—';
       return lane.series.length > 1 || s.order || lane.key === 'depth' ? s.label() + ' ' + text : text;
-    }).join('　'));
+    }).join(gap));
   }
 
   /**

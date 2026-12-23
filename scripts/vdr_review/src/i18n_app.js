@@ -4,7 +4,7 @@
 const i18n=typeof module!=='undefined'&&module.exports?require('./i18n.js'):root.VDRI18n;
 const rows=[
  // Between items shown on screen. What goes into the CSV files is not joined with these.
- ['sep.list','、',', ','、','、'],['sep.colon','：',': ','：','：'],['sep.slash','／',' / ','／','／'],['sep.and','＋',' + ','＋','＋'],
+ ['sep.list','、',', ','、','、'],['sep.colon','：',': ','：','：'],['sep.gap','　','  ','　','　'],['sep.slash','／',' / ','／','／'],['sep.and','＋',' + ','＋','＋'],
  ['checkStructure','檢查格式 {type}，清單另含 {count} 個設定或索引檔','Check format {type}. The list includes {count} metadata files.','検証形式 {type}。リスト内のメタデータは {count} 件。','检查格式 {type}，清单另含 {count} 个设置或索引文件'],
  ['checkListOnly','僅清單','list only','リストのみ','仅清单'],
  ['radar.delay','收到時間差 {ms} ms','Receive delay {ms} ms','受信時刻差 {ms} ms','收到时间差 {ms} ms'],
