@@ -836,6 +836,7 @@ def check_targets(page, t0: int) -> dict:
     page.locator("#toolDock [data-tab=targets]").click()
     lines = page.locator("table.targets tbody tr")
     page.wait_for_function("document.querySelectorAll('table.targets tbody tr').length === 3")
+    page.wait_for_timeout(200)  # opened before: the rows of that moment stay until the panel's toggle event
     table = lambda: {row[1]: row for row in lines.evaluate_all("rows => rows.map(r => [...r.cells].map(c => c.textContent))")}
     shown, own = table(), SAMPLE._own_position(30)
     for target in SAMPLE.TARGETS:
