@@ -247,7 +247,7 @@ Sound activity on each channel. Click a channel to switch to it; click the wavef
 - The search looks at the item, content and change in the table and ignores case and character width. Words separated by spaces must all be present. The numbers beside the types count the matching rows, and the exported CSV holds only what is listed.
 - Telegraph and steering mode rows are changes of state. Alerts (ALR, ALF, ALA, FIR, WAT) and doors (DOR) are listed when their state changes, and when first seen if already active. Alert lists (ALC) are listed when their contents change. General events (EVE) and text messages (TXT) are listed as sent. Repeats within 60 seconds are merged into one row, and so are those one source sends again at a fixed interval, with the interval and the count (one row for each message when it repeats several in turn). AIS safety messages (types 12 and 14) are listed with the sender's MMSI and the text, and with the addressee when there is one. If an event sentence carries an item number and name (such as `001_…`), they are listed too.
 - Alert sentences (ALF) and alert lists (ALC) are shown with their alert numbers. The list carries numbers only; the name in brackets is added by the tool: the title from the same device's alert sentence where there is one, otherwise, for the numbers every maker shares (IEC 62923-2, 3002 to 3123), the standard meaning and priority. Several of the same alert share one name.
-- A maker's own numbers have no common meaning; look them up in the alert table of that equipment's manual. They are 10000 or higher, or follow the maker's three letters (such as `FEC` for FURUNO). For the VDR's own alerts, see [Codes on the VDR's panel](#codes-on-the-vdrs-panel) for the Danelec DM100, Sperry VoyageMaster IV, FURUNO VR-3000 and VR-7000, Highlander HLD-B2/S2 and JRC JCY-1800/1850, and section 6.3 of the instruction manual 7ZPNA4384K for the JRC JCY-1900.
+- A maker's own numbers have no common meaning; look them up in the alert table of that equipment's manual. They are 10000 or higher, or follow the maker's three letters (such as `FEC` for FURUNO). For the VDR's own alerts, see [Codes on the VDR's panel](#codes-on-the-vdrs-panel) for the Danelec DM100–DM500, Sperry VoyageMaster IV, FURUNO VR-3000 and VR-7000, Highlander HLD-B2/S2 and JRC JCY-1800/1850, and section 6.3 of the instruction manual 7ZPNA4384K for the JRC JCY-1900.
 - The numbers in ALR and ALA are set by each device or ship. Where the sentence has no text, see that equipment's manual or the ship's alarm list.
 - Times are when the VDR received them. The event logs of JRC recorders also give the original code.
 - The event log of the JCY-1800/1850 lists when inputs, radar pictures and the external power were lost and restored, microphone self-tests, starts and stops, and the error codes of the operation panel with their meaning. An input is recorded as lost about 15 seconds after its last sentence. "Panel code" is the time when somebody pressed ALARM ACK (inferred), not when the alarm sounded.
@@ -584,7 +584,7 @@ Report problems at [GitHub issues](https://github.com/newqqo/vdr-review/issues).
 
 When the panel of a VDR shows a code or an alarm text, on board or in a photo of the panel, look it up here. The meanings are reworded from the manuals; see the manual itself for what to do.
 
-### Danelec DM100 and Sperry VoyageMaster IV
+### Danelec DM100 VDR, DM100 S-VDR G2 and Sperry VoyageMaster IV
 
 - Source: chapter 8 of Danelec's operator's manual DBS11011 (version 2.0) and chapter 8 of Sperry's operator's manual DBS11140-12. Both use the same codes, except where the table says otherwise.
 - With a code, the DM100 only lights a yellow lamp. It makes no sound and needs no acknowledgment, and the code goes away when the cause is gone. Codes 062 and 063 can also be cleared by accepting the GPS time in the panel's menu.
@@ -636,6 +636,77 @@ When the panel of a VDR shows a code or an alarm text, on board or in a photo of
 | 190, 191 | Main fan, backup fan failed |
 | 901–933 | Software fault |
 | 970, 971, 972 | Self-test: not enough memory; not enough network interfaces; display circuit did not start |
+
+### Danelec, earlier panel (DM100 S-VDR, DM200–DM500)
+
+- Source: chapter 7 of the operator's manual DBS10912 for the DM100 S-VDR (version 1.0, October 2014) and chapter 8 of the operator's manual 9200328 for the DM200/DM300 S-VDR and DM400/DM500 VDR (version 3.1, August 2012).
+- With a code, the earlier panel (Bridge Alarm Unit) lights a red ERROR lamp and sounds; ACK silences it, and PURGE LIST removes codes whose cause is gone. The panel of the section above (Bridge Control Panel) only lights a yellow lamp. Check which panel it is before looking up a code: 062, 090, 092 and 711 mean different things in the two tables.
+- An R after the code means that the same item failed 3 times within 12 hours. It no longer sounds, and the VDR keeps trying to record. The DM200–DM500 also use W for warnings in the first 24 hours after a restart, to help service staff judge the installation.
+- These models are only sure to keep 12 hours. Pressing both SAVE buttons together keeps a copy on the backup disk, up to 3 times. After 30 days it can be overwritten, so export it early.
+
+| Code | Meaning | Models |
+| --- | --- | --- |
+| 616, 636, 656 | Too many write errors; the storage was taken out of use and data is not recorded for the time being (capsule, backup disk, extended backup on the backup disk, in this order) | DM200–DM500 |
+| 611, 612, 613 | Capsule: nothing is written; not found; no access | DM200–DM500 |
+| 614, 615 | Capsule: too many write errors, but data is still recorded | DM200–DM500 |
+| 617, 618 | Capsule: the log cannot be written; more data than it can hold | DM200–DM500 |
+| 622, 623 | Capsule: too many read errors; too many verification errors | DM200–DM500 |
+| 701, 702, 703 | Capsule: nothing is written; not found; no access | DM100 S-VDR |
+| 704–708 | Capsule, in this order: too many write errors (two codes), too many read errors (two codes), verification failed | DM100 S-VDR |
+| 709, 710 | Capsule: one record too large; too much data | DM100 S-VDR |
+| 711, 712 | Fixed capsule, float-free capsule on the wrong connector | DM100 S-VDR |
+| 174 | The capsule connected is not the kind that was set (fixed or float-free) | DM100 S-VDR |
+| 631, 632, 633 | Backup disk: nothing is written; not found; no access | All |
+| 634, 635 | Backup disk: too many write errors, but data is still recorded | All |
+| 637, 638 | Backup disk: the log cannot be written; more data than it can hold | All |
+| 651, 652, 653 | Extended backup: nothing is written; backup disk not found; no access | All |
+| 654, 655 | Extended backup: too many write errors, but data is still recorded | All |
+| 619–621, 639–641, 659–661 | Warning: write error (capsule, backup disk, extended backup); the third of each group was not solved by retrying | DM200–DM500 |
+| 624, 625 | Warning: capsule read error; verification error | DM200–DM500 |
+| 608 | Warning: capsule or backup disk was disconnected or reconnected | DM200–DM500 |
+| 609 | Capsule or backup disk was disconnected or reconnected too many times | All |
+| 550 | One or more kinds of data were not recorded | All |
+| 560, 561, 562 | Backup disk too small for the incident size that was set; incident size too small for the data in the capsule; backup disk too small for the extended backup | All |
+| 160, 162 | External backup disk (NAS): not recording; not found | All |
+| 018 | Internal error of the storage software | All |
+| 054 | Main and emergency power are both lost; running on battery | All |
+| 117 | Battery switch is OFF | DM100 S-VDR |
+| 118, 120 | Battery not found; battery cannot be charged fully | All |
+| 122 | Battery temperature sensor disconnected | DM200–DM500 |
+| 124 | Power output voltage too low, battery almost empty | All |
+| 126 | Power unit failed | All |
+| 070 | No communication between the power unit and the main processor | DM100 S-VDR, DM300 |
+| 056 | Microphone test failed | All |
+| 058 | Microphones use too much power | DM100 S-VDR |
+| 078, 128 | Audio modules 1 and 2 not found | All |
+| 104, 105, 110, 146 | Audio modules 1 and 2 use too much power; audio modules 1 and 2 did not start | DM200–DM500 |
+| 080, 082, 084, 086 | No input on radar picture VD01–VD04 | All |
+| 088, 090, 092, 094 | Radar picture VD01–VD04 too large for 12 hours in the capsule | All |
+| 089, 091, 093, 095 | The size of radar picture VD01–VD04 does not match the settings | All |
+| 076 | Video module 1 not found | All |
+| 102, 108 | Video module 1: uses too much power; did not start | DM200–DM500 |
+| 482, 484 | Video module 2 not found; wrong address of the video unit (RVI) | DM100 S-VDR, DM400, DM500 |
+| 480 | Set not to record the radar picture in the capsule | DM400, DM500 |
+| 060 | No UTC time from the GPS | All |
+| 300–307 | Serial port SIxx does not receive required data | All |
+| 400–423 | Serial port SIxx does not receive required data | DM100 S-VDR, DM400, DM500 |
+| 074 | Serial module 1 not found | All |
+| 106, 112 | Serial module 1: uses too much power; did not start | DM200–DM500 |
+| 441, 505, 506 | Serial modules 2, 3 and 4 not found | DM100 S-VDR, DM400, DM500 |
+| 442, 500 | Analog modules 1 and 2 not found | DM100 S-VDR, DM400, DM500 |
+| 443–446, 501–504 | Digital modules 1–4 and 5–8 not found | DM100 S-VDR, DM400, DM500 |
+| 450–452, 460–462, 470–472 | Modules of the sensor interface unit (SIU): wrong slot; wrong address; address used twice | DM100 S-VDR, DM400, DM500 |
+| 130–134, 136–144, 148–152 (even numbers only) | Two modules at one location; module in the wrong rack; module in the wrong slot | All |
+| 030, 031, 032 | No communication between recorder and panel; with two panels, 031 is the first and 032 the second | All |
+| 980, 981, 982 | Software of panel and recorder do not match; the panel never reached the recorder; the connection was lost later and the recorder may have stopped | All |
+| 190, 191 | Main fan, backup fan failed | DM100 S-VDR |
+| 180 | Service mode | DM100 S-VDR |
+| 004 | Serious system error that cannot be recovered | All |
+| 901–933 | Software fault (up to 923 on the DM200–DM500) | All |
+| 036, 042, 096 | Settings cannot be saved; settings not found; still on the default settings | All |
+| 062 | The status display is switched on; it should be off once installation is finished | DM200–DM500 |
+| 970, 972 | Self-test: not enough memory; display circuit did not start | DM100 S-VDR |
+| 072, 123, 999 | Shown on the recorder only: self-test failed; alarm system starting; program loading | DM200–DM500 |
 
 ### FURUNO VR-3000/VR-3000S
 
