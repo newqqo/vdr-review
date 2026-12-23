@@ -131,6 +131,13 @@ function aac(ch, ms) {
   payload.copy(b, 72); b.write('\r\n', n - 6); b.write('\r\n', n - 2);
   return new MemFile('EXPORT/Internal_Storage/audio/' + t.slice(0, 12) + '/' + ch + '_' + t.slice(10, 14) + '.dat', new Uint8Array(b));
 }
+/** JCY-1900: one stamped log a minute, Internal_Storage/log/YYYYMMDDhhmm/L_mmss00.log. */
+function stampedLog(ms, bodies) {
+  const parts = bodies.flatMap((body, k) => { const s = Buffer.from(nmea(body), 'latin1'), head = Buffer.alloc(32); head.writeUInt32BE(0xffff0100, 0); head.writeUInt32BE(s.length, 4); head.write(stamp(ms + k * 1000) + '00', 8, 'latin1'); head[25] = 1; return [head, s, Buffer.from([0, 0, 13, 10])]; });
+  const body = Buffer.concat(parts), head = Buffer.alloc(44), t = stamp(ms);
+  head.write('VoyageDtRec ' + t + '00', 'latin1'); head[28] = 1; head.writeUInt32BE(body.length, 32); head.write('\r\n', 42);
+  return new MemFile('EXPORT/Internal_Storage/log/' + t.slice(0, 12) + '/L_' + t.slice(10) + '00.log', new Uint8Array(Buffer.concat([head, body, Buffer.from([0, 0, 13, 10])])));
+}
 const minutes = (n, make) => Array.from({ length: n }, (_, k) => make(T + k * MIN, k)).flat();
 
 const cases = {
@@ -176,6 +183,26 @@ const cases = {
     await p.pick(minutes(12, (ms, k) => [g726('A1', ms), ...(k < 5 ? [g726('C1', ms)] : []), g726log(ms, k < 5 ? turn : undefined)]));
     const message = await p.load('08:08:00', '08:12:00'), rows = p.$('coverage').innerHTML.split('class="cov-row"').slice(1).map(r => [/title="([^"]*)"/.exec(r)[1], /cov-share">([^<]*)/.exec(r)[1]]);
     return { message, channels: Object.keys(p.page.__vdrReview.channels), omitted: p.S.skippedChannels, status: p.$('datast').textContent, alert: p.said('dataalert'), rows };
+  },
+  // Interrupted copies: the last minute of a channel cut short and an empty file in the middle, both G.726.
+  async damaged() {
+    const p = open(), files = minutes(6, ms => [g726('A1', ms), g726('C1', ms), g726log(ms)]);
+    files[15] = cut(files[15], 200000); files[7] = cut(files[7], 0);
+    const summary = await p.pick(files), message = await p.load(), player = p.page.__vdrReview;
+    const gaps = Object.fromEntries(Object.entries(player.channels).map(([ch, c]) => [ch, c.qa.gaps]));
+    return { summary, message, gaps, status: p.$('datast').textContent, alert: p.said('dataalert') };
+  },
+  // JCY-1900: one sound file cut short, one empty log and one log cut short; all the rest is whole.
+  async damagedStamped() {
+    const p = open(), turn = Array.from({ length: 60 }, () => 'HEHDT,45.0,T'), files = minutes(6, ms => [aac('A1', ms), stampedLog(ms, turn)]);
+    files[4] = cut(files[4], 1000); files[5] = cut(files[5], 0); files[9] = cut(files[9], 999);
+    const summary = await p.pick(files), message = await p.load();
+    return { summary, message, unread: p.S.unread.map(f => [f.path, f.error.i18nKey]), logs: p.S.logSources.length, alert: p.said('dataalert'), status: p.$('datast').textContent, coverage: p.$('coverage').textContent };
+  },
+  // Nothing but damaged files: refused with the reason and the name of the first one.
+  async allDamaged() {
+    const p = open(), q = open();
+    return [await p.pick([cut(aac('A1', T), 1000)]), await q.pick([cut(g726('A1', T), 1000)]), p.$('loadbtn').disabled];
   },
 };
 module.exports = { open, MemFile, g726, g726log, aac, minutes, cut, T, MIN };

@@ -56,3 +56,27 @@ def test_a_channel_and_an_instrument_silent_for_the_whole_period_are_named():
     assert r["message"] == "完成" and r["channels"] == ["A1"] and r["omitted"] == ["C1"]
     assert "這段時間沒有錄音的聲道：C1（VHF 1–3）" in r["status"] and r["alert"] == "沒有錄音的聲道 1"
     assert r["rows"] == [["A1（MIC 1–3）", "100%"], ["C1（VHF 1–3）", "0.0%"], ["艏向", "0.0%"]]
+
+
+def test_a_damaged_sound_file_is_named_and_its_minute_is_a_gap():
+    r = case("damaged")
+    # A1 lost its last minute, C1 the third; both files are named, the first three of a longer list.
+    assert "2 個檔案讀不出，沒有使用：" in r["summary"] and "A1050000.dat" in r["summary"] and "C1020000.dat" in r["summary"]
+    assert r["message"] == "完成" and r["gaps"] == {"A1": [[300, 360]], "C1": [[120, 180]]}
+    assert "2 個檔案讀不出" in r["status"] and "異常檔 2" in r["alert"]
+
+
+def test_a_damaged_log_leaves_the_sound_usable():
+    r = case("damagedStamped")
+    assert "2 個檔案讀不出，沒有使用：" in r["summary"] and "✓ 有航行資料" in r["summary"]   # one sound file and the empty log
+    assert "A1_0200.dat：AAC 容器長度或檔尾不符" in r["summary"], "the reason names its file"
+    assert r["message"] == "完成" and r["logs"] == 4
+    assert [key for _, key in r["unread"]] == ["core.vdr.aacLength", "core.vdr.logFormat", "core.vdr.logFormat"]
+    assert "異常檔 3" in r["alert"] and "3 個檔案讀不出" in r["status"]
+    assert "艏向66.1%" in r["coverage"], "the two minutes without a readable log are a gap"
+
+
+def test_nothing_but_damaged_files_is_refused_with_the_reason_and_the_file():
+    aac, g726, locked = case("allDamaged")
+    assert aac.startswith("EXPORT/Internal_Storage/audio/") and "AAC 容器長度或檔尾不符" in aac
+    assert "60 秒" in g726 and "A1000000.dat" in g726 and locked

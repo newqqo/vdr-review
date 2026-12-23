@@ -16,6 +16,9 @@ function rawText(id, value) { const node = $(id); delete node.dataset.i18n; dele
 function html(id, render) { const node = $(id); delete node.dataset.i18n; delete node.dataset.i18nParams; htmlBindings.set(id, render); node.innerHTML = render(); }
 function uiError(key, params = {}) { const error = new Error(tr(key, params)); error.uiKey = key; error.uiParams = params; error.i18nKey = 'appui.' + key; error.i18nParams = params; return error; }
 const errorText = error => error?.uiKey ? tr(error.uiKey, error.uiParams) : VDRI18n.errorText(error);
+// A reason with the file it is about, which not every reason names.
+const fileError = (path, error) => { const m = errorText(error); return !path || m.includes(path) ? m : path + tr('sep.colon') + m; };
+const firstFiles = files => files.slice(0, 3).map(f => f.path).join(tr('conn.sep')) + (files.length > 3 ? '…' : '');
 const language = $('uiLanguage'), locales = ['zh-TW', 'en', 'ja', 'zh-CN'];
 function applyLanguage() {
   VDRI18n.apply(document);
@@ -270,7 +273,7 @@ async function selectEntries(files, { selection = ++S.selection, folderId = null
     if (selection !== S.selection) return;
     // Several record folders, none with audio: say what is there rather than "several recordings".
     if (found.length > 1 && !playable.length) { await showNoAudio(files, selection); return; }
-    S.indexError = err; $('dirprog').hidden = true; box.removeAttribute('aria-busy'); html('dirsum', () => sourceLine() + esc(errorText(S.indexError)));
+    S.indexError = err; $('dirprog').hidden = true; box.removeAttribute('aria-busy'); html('dirsum', () => sourceLine() + esc(fileError(S.indexError.path, S.indexError)));
     return;
   } finally { jobs.close(); }
   $('dirprog').hidden = true;
@@ -308,6 +311,9 @@ async function selectEntries(files, { selection = ++S.selection, folderId = null
   S.cover = [Math.floor(first), Math.ceil(last)];
   const ok = bad < ch.length;
   const logsCount = S.cls.logs.length, unsupportedCount = S.cls.unsupportedLogs.length, fu = S.cls.furuno;
+  // Files that are empty or cut short: named here, and their time shows as a gap.
+  const unread = S.cls.unread || [], unreadLine = () => unread.length ? '<br><span class="warn">' + esc(tr('unreadFiles', { count: unread.length, list: firstFiles(unread) })) + '</span>' : '';
+  for (const f of unread.slice(0, 20)) lines.push(() => esc(fileError(f.path, f.error)));
   // FURUNO: which source this is, and whether its own extraction check files matched.
   const split = fu?.layout === 'split', cl = fu?.check_list;
   const furunoLines = () => !fu ? '' : '<br><span class="ok">' + esc(tr(split ? 'furunoSplitFound' : 'furunoFound', { blocks: fu.blocks })) + '</span>'
@@ -364,7 +370,7 @@ async function selectEntries(files, { selection = ++S.selection, folderId = null
     : fu ? tr('recordTimingFuruno', { zone: zone(), shift: Math.max(...Object.values(fu.alignment).flat().map(r => -r.shift_s), 0).toFixed(2) })
     : tr('recordTiming', { zone: zone() });
   html('dirsum', () => sourceLine() + (ok ? '<span class="ok">' + esc(tr('audioFound', { count: ch.length - bad, start: fmtDT(first), end: fmtDT(last) })) + '</span>' : errHTML(tr('audioUnreadable')))
-    + furunoLines() + hldbLines() + dm100Lines() + veeLines() + ituLines()
+    + unreadLine() + furunoLines() + hldbLines() + dm100Lines() + veeLines() + ituLines()
     + (S.cls.outsideRoot?.length ? '<br><span class="warn">' + esc(tr('outsideRoot', { count: S.cls.outsideRoot.length })) + '</span>' : '')
     + '<br>' + (logsCount ? '<span class="ok">' + esc(tr('logsFound')) + '</span>' : '<span class="warn">' + esc(tr(unsupportedCount ? 'logsUnsupported' : 'logsAbsent', { count: unsupportedCount })) + '</span>')
     + (probs.length ? '<br><span class="warn">⚠ ' + esc(probs.map(read => read()).join('; ')) + '</span>' : '')
@@ -576,7 +582,7 @@ function chartSummary(layers, failed) {
   for (const l of layers) counts.set(chartName(l), (counts.get(chartName(l)) || 0) + l.features.length);
   return [...counts].map(([layer, count]) => '<span class="ok">' + esc(tr('chart.loaded', { layer, count: count.toLocaleString() })) + '</span>').join('<br>')
     + (dates.length ? '<br>' + esc(tr('chart.dates', { dates: dates.join(tr('sep.list')) })) : '')
-    + failed.map((x) => { const m = errorText(x.err); return '<br>' + errHTML(m.includes(x.name) ? m : x.name + tr('sep.colon') + m); }).join('');
+    + failed.map((x) => '<br>' + errHTML(fileError(x.name, x.err))).join('');
 }
 $('fchart').onchange = async (e) => {
   const files = [...e.target.files]; e.target.value = '';
@@ -927,6 +933,7 @@ $('loadbtn').onclick = async () => {
     if (S.folderId) VDRLocal.updateFolder(S.folderId, { identity: S.identity, inputs: windowInputs(), cover: S.cover }).catch(() => {});
     text('loadmsg', 'readNavigation');
     const recs = []; S.logSources = [];
+    const unreadLogs = [];
     // Include the entire allowed clock adjustment, plus 10 min of alert history.
     const guard = 70 * 60000;
     const inScope = (l) => l.start < W1 + guard && l.start + 60000 > W0 - guard;
@@ -964,7 +971,9 @@ $('loadbtn').onclick = async () => {
       } else {
         const buf = await l.file.arrayBuffer(), hash = await sha256(buf);
         if (hash !== sha) throw uiError('sourceChanged', { path: l.path });
-        const r = VDR.parseLog(new Uint8Array(buf), l.start, { format: l.format, path: l.path });
+        let r;
+        try { r = VDR.parseLog(new Uint8Array(buf), l.start, { format: l.format, path: l.path }); }
+        catch (error) { if (!error.i18nKey) throw error; return { r: [], unread: { path: l.path, start: l.start, until: l.start + 60000, error } }; } // cut short: named below, the sound is not affected
         return { r, source: { file: l.path, bytes: buf.byteLength, sha256: hash, ...(l.format === 'hldb' ? { md5: l.md5, skipped_lines: r.skipped } : l.format === 'dm100' ? { skipped_lines: r.skipped } : {}) } };
       }
     };
@@ -976,7 +985,10 @@ $('loadbtn').onclick = async () => {
       if (extras) addFuruno(result.r, item);
       else for (const x of result.r) recs.push(x);
       if (result.source) S.logSources.push(result.source);
+      if (result.unread) unreadLogs.push(result.unread);
     }
+    // What could not be read within the period, each file once: an empty log is known since the folder was read.
+    S.unread = [...new Map([...(S.cls.unread || []), ...unreadLogs].map(f => [f.path, f])).values()].filter(f => f.start < W1 && f.until > W0);
     S.veeDiagnostics = [];
     for (const f of (S.cls.veeDiagnostics || []).filter(inScope)) {
       const bytes = await VDRVee.verifiedBytes(f, sha256);
@@ -1216,7 +1228,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   const reviewStart = () => W0 + OFS * 1000, reviewEnd = () => W1 + OFS * 1000;
 
   // What every view module (view_*.js, export_wav.js) receives. Values that change while reviewing are functions.
-  const view = { $, tr, esc, html, text, rawText, errorText, uiError, infoNote, fmtDT, fmtDTAt, fmtClock, sourceLabel, screenLabel, confText, chLabel, chInputs,
+  const view = { $, tr, esc, html, text, rawText, errorText, fileError, firstFiles, uiError, infoNote, fmtDT, fmtDTAt, fmtClock, sourceLabel, screenLabel, confText, chLabel, chInputs,
     S, CHS, W0, W1, T0, DUR, NAME, tz: () => TZ, ofs: () => OFS, ofsBasis: () => OFS_BASIS, reviewStart, reviewEnd, tNow, queryMs, seekReport,
     editor: () => editor, saveExtra, reveal: id => layout.reveal(id) };
 

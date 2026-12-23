@@ -196,16 +196,20 @@ async function indexEntries(entries, onProgress, options = {}) {
     if (!r.e.file?.arrayBuffer) throw coreError('dm100.read', { path: r.e.path });
     const buffer = await r.e.file.arrayBuffer(), bytes = new Uint8Array(buffer), info = { type: r.type };
     if (r.type === 'audio' && !bytes.length) info.empty = true;
-    else if (r.type === 'audio' && M.header(bytes, 0)) {
-      const s = M.scan(bytes, r.e.path);
-      Object.assign(info, { codec: 'mp2', rate: s.rate, samples: s.samples, frames: s.frames, last_frame: s.offsets[s.offsets.length - 1],
-        frame_size: bytes.length - s.trailing - s.offsets[s.offsets.length - 1], trailing: s.trailing });
-    } else if (r.type === 'audio') Object.assign(info, speexInfo(bytes, r.e.path));
+    else if (r.type === 'audio') try {
+      if (M.header(bytes, 0)) {
+        const s = M.scan(bytes, r.e.path);
+        Object.assign(info, { codec: 'mp2', rate: s.rate, samples: s.samples, frames: s.frames, last_frame: s.offsets[s.offsets.length - 1],
+          frame_size: bytes.length - s.trailing - s.offsets[s.offsets.length - 1], trailing: s.trailing });
+      } else Object.assign(info, speexInfo(bytes, r.e.path));
+    } catch (error) { if (!error.i18nKey) throw error; return { error }; } // a file cut short: named and not used
     return { sha256: options.hash ? await options.hash(buffer) : null, ...info, reused: false };
   }, onProgress);
-  const audio = {}, channelInfo = {}, alignment = {}, logs = [], dm100Files = [], emptyAudio = {};
+  const audio = {}, channelInfo = {}, alignment = {}, logs = [], dm100Files = [], emptyAudio = {}, unread = [];
   records.forEach((r, i) => {
-    const x = read[i], info = { type: x.type, ...(x.type === 'audio' ? audioFields(x) : {}) };
+    const x = read[i];
+    if (x.error) { unread.push({ path: r.e.path, start: r.t, until: r.t + 300000, error: x.error }); return; }
+    const info = { type: x.type, ...(x.type === 'audio' ? audioFields(x) : {}) };
     dm100Files.push({ path: r.e.path, sha256: x.sha256, info });
     const base = { name: r.name, path: r.e.path, file: r.e.file, size: r.e.size ?? r.e.file?.size, ...(x.sha256 ? { sha256: x.sha256 } : {}) };
     if (r.type === 'nmea') { logs.push({ ...base, start: r.t, format: 'dm100' }); return; }
@@ -237,7 +241,7 @@ async function indexEntries(entries, onProgress, options = {}) {
   for (const x of configs) if (!config || x.e.path !== config.path) skipped.push(x.e.path);
   const periods = new Set(records.map(r => r.t)).size;
   screens.sort((a, b) => a.start - b.start || a.path.localeCompare(b.path));
-  return { audio, logs, screens, unsupportedLogs: [], skipped, reused, channelInfo, dm100Files,
+  return { audio, logs, screens, unsupportedLogs: [], skipped, reused, channelInfo, dm100Files, unread,
     dm100: { periods, files: { audio: records.length - logs.length, nmea: logs.length, screens: screens.length, settings: configs.length },
       alignment, config, empty_audio: emptyAudio, codecs: [...new Set(Object.values(audio).flat().map(f => f.codec))].sort(),
       speex_modes: [...new Set(Object.values(audio).flat().filter(f => f.codec === 'speex').map(f => f.mode + ' ' + f.frameBytes + ' bytes'))].sort(),

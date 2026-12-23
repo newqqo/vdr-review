@@ -42,6 +42,7 @@ const rows=[
  ['audioRow','{channel}：{count} 個錄音檔，{codec}','{channel}: {count} audio files, {codec}','{channel}：録音{count}ファイル、{codec}','{channel}：{count} 个录音文件，{codec}'],
  ['audioFound','✓ 找到 VDR 錄音：{count} 個聲道，錄音時間 {start} ～ {end}','✓ VDR audio found: {count} channels, {start} – {end}','✓ VDR録音：{count}チャンネル、{start} ～ {end}','✓ 找到 VDR 录音：{count} 个声道，录音时间 {start} ～ {end}'],
  ['audioUnreadable','找到錄音檔，但都無法載入','Audio files found, but none can be loaded','録音ファイルはありますが、読み込めません','找到录音文件，但均无法加载'],
+ ['unreadFiles','⚠ {count} 個檔案讀不出，沒有使用：{list}','⚠ {count} files cannot be read and are not used: {list}','⚠ 読み取れないファイル {count} 個は使用しません：{list}','⚠ {count} 个文件读不出，没有使用：{list}'],
  ['logsFound','✓ 有航行資料','✓ Navigation data found','✓ 航海データあり','✓ 有航行数据'],
  ['furunoFound','✓ FURUNO Live Player 抽取資料：{blocks} 個 15 秒區塊','✓ FURUNO Live Player extract: {blocks} 15-second blocks','✓ FURUNO Live Player 抽出データ：15秒ブロック {blocks} 個','✓ FURUNO Live Player 提取数据：{blocks} 个 15 秒区块'],
  ['furunoCheck','✓ 抽取時的檢查檔相符：{blocks} 個區塊的 MD5 與 VdrCheckList.dat 一致','✓ Extraction check files match: the MD5 of {blocks} blocks agrees with VdrCheckList.dat','✓ 抽出時のチェックファイルと一致：{blocks} 個のブロックの MD5 が VdrCheckList.dat と一致','✓ 提取时的检查文件相符：{blocks} 个区块的 MD5 与 VdrCheckList.dat 一致'],

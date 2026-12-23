@@ -54,6 +54,8 @@ To continue on another computer or browser, load the same VDR folder first, then
 
 After reading, the start screen lists the number of channels, the recording time, the result of checking the file list, and whether there is navigation data. "Details" gives each channel's files, codec and time basis.
 
+Empty or incomplete files, for example after an interrupted copy, are not used: the summary names them and "Details" gives the reason. The time of a missing audio file is a gap; a missing navigation data file does not affect the sound. Reading stops only when no audio file can be read.
+
 ### Time range and time zone
 
 - Leave the time empty to load the whole recording. With an "Incident time", the tool loads a number of minutes before and after it. To set a start and end or a case name, open "Custom range / case name".

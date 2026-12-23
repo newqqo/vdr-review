@@ -69,6 +69,15 @@ function coreError(key, params = {}) {
   function oneRoot(roots) {
     if (roots.size > 1) throw coreError('vdr.multipleRoots');
   }
+  // result.unread: the files left out because they cannot be read, each with its path, the time its folder and name give and the
+  // reason. A recording without any readable audio is refused with the first reason instead, as a kind this tool does not read.
+  function checkUnread(result) {
+    const files = result.unread;
+    if (!files?.length) { delete result.unread; return result; }
+    if (!Object.keys(result.audio).length) throw Object.assign(files[0].error, { path: files[0].path });
+    files.sort((a, b) => a.path.localeCompare(b.path));
+    return result;
+  }
   function sortIndex(result) {
     for (const k of Object.keys(result.audio)) result.audio[k].sort((a, b) => a.start - b.start || a.path.localeCompare(b.path));
     result.logs.sort((a, b) => a.start - b.start);
@@ -353,12 +362,12 @@ function coreError(key, params = {}) {
     const hl = hldb();
     if (hl && candidates.some(e => hl.isRecordPath(e.path))) {
       if (entries.some(e => jrcPath(e.path) || fur?.isFurunoPath(e.path) || dm100()?.isRecordPath(e.path))) throw coreError('vdr.multipleRoots');
-      return hl.indexEntries(entries, onProgress, options);
+      return checkUnread(await hl.indexEntries(entries, onProgress, options));
     }
     const dm = dm100();
     if (dm && candidates.some(e => dm.isRecordPath(e.path))) {
       if (entries.some(e => jrcPath(e.path) || fur?.isFurunoPath(e.path))) throw coreError('vdr.multipleRoots');
-      return dm.indexEntries(entries, onProgress, options);
+      return checkUnread(await dm.indexEntries(entries, onProgress, options));
     }
     const legacy = [], modern = [], roots = new Set();
     let validFolder, lastPrefix;
@@ -387,13 +396,17 @@ function coreError(key, params = {}) {
     oneRoot(roots);
     // AAC records were split out above. Their root still constrains every auxiliary file.
     const result = classify(legacy, roots);
-    for (const arr of Object.values(result.audio)) {
-      for (const f of arr) {
+    // A file cut short, empty or of another kind is left out and named, so that its minute shows as a gap; the others are used.
+    const unread = [];
+    for (const [ch, arr] of Object.entries(result.audio)) {
+      const whole = arr.filter(f => {
         const rate = f.name[0].toUpperCase() === 'A' ? 14000 : 8000;
         // 檔頭於載入時再驗證；先依已驗證格式的固定長度拒絕截斷或不同取樣率。
-        if (f.size != null && f.size !== rate * 60 * 3 / 8 + 34) throw coreError('vdr.minuteFile', { path: f.path });
+        if (f.size != null && f.size !== rate * 60 * 3 / 8 + 34) { unread.push({ path: f.path, start: f.start, until: f.start + 60000, error: coreError('vdr.minuteFile', { path: f.path }) }); return false; }
         Object.assign(f, { codec: 'g726', rate, duration: 60 });
-      }
+        return true;
+      });
+      if (whole.length) result.audio[ch] = whole; else delete result.audio[ch];
     }
     let reused = 0;
     const records = await mapLimit(modern, READ_CONCURRENCY, async ({ e, channel }) => {
@@ -402,8 +415,10 @@ function coreError(key, params = {}) {
       else {
         if (!e.file?.arrayBuffer) throw coreError('vdr.aacRead', { path: e.path });
         const buffer = await e.file.arrayBuffer();
-        rec = readAudioRecord(new Uint8Array(buffer), channel, false);
-        if (rec.codec !== 'aac') throw coreError('vdr.aacName', { path: e.path });
+        try {
+          rec = readAudioRecord(new Uint8Array(buffer), channel, false);
+          if (rec.codec !== 'aac') throw coreError('vdr.aacName', { path: e.path });
+        } catch (error) { if (!error.i18nKey) throw error; return { error }; }
         if (options.hash) hash = await options.hash(buffer);
       }
       return { rec, hash };
@@ -411,13 +426,17 @@ function coreError(key, params = {}) {
     for (let k = 0; k < modern.length; k++) {
       const wait = pause?.(); if (wait) await wait;
       const { e, name, folder } = modern[k];
-      const { rec, hash } = records[k];
+      const { rec, hash, error } = records[k];
+      if (error) { const start = folderUtc(FOLDER_RE.exec(folder)); unread.push({ path: e.path, start, until: start + 3600000, error }); continue; }
       (result.audio[rec.channel] ||= []).push({ start: rec.start, name, folder,
         path: e.path, file: e.file, size: e.size ?? e.file?.size, codec: 'aac', rate: rec.rate,
         duration: rec.duration, frames: rec.frames, recordedTimestamp: rec.recordedTimestamp, ...(hash ? { sha256: hash } : {}) });
     }
     result.reused = reused;
-    return sortIndex(result);
+    result.unread = unread;
+    // A stamped log always has a header. An empty one stays in the inventory (the recording id counts it) and is named.
+    if (Object.keys(result.audio).length) for (const l of result.logs) if (l.format === 'stamped' && l.size === 0) unread.push({ path: l.path, start: l.start, until: l.start + 60000, error: coreError('vdr.logFormat', { path: l.path, position: 0 }) });
+    return checkUnread(sortIndex(result));
   }
 
   // 音訊分鐘檔：32 bytes 檔頭（"VoyageDtRec "…、第26–29 byte 為 big-endian 長度＝檔長−32、第30–31 byte 為 CRLF），

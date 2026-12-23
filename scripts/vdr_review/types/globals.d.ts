@@ -59,6 +59,9 @@ interface VDRViewContext {
   /** Set literal text. */
   rawText: (id: string, value: string) => void;
   errorText: (error: any) => string;
+  /** The reason with the file it is about; the first three of a list of files. */
+  fileError: (path: string, error: any) => string;
+  firstFiles: (files: { path: string }[]) => string;
   uiError: (key: string, params?: object) => Error;
   /** Collapsed ⓘ note. */
   infoNote: (text: string) => string;
