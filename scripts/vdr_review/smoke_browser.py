@@ -679,9 +679,9 @@ def run(html: Path, executable: str, out: Path) -> dict:
         assert "雷達畫面 CH 1 收圖" in events and "面板代碼 7000（雷達 CH 1 沒有畫面訊號）" in events and "按下確認（推定）" in events and "1B-06" not in events, events
         page.locator("#streamDetails").evaluate("n => { n.open = true; }")
         page.wait_for_function("document.getElementById('streamList').innerText.includes('共 5 筆，載入時段內 3 筆（列在「事件」）。另有 1 筆意義不明，未列出。')")
+        # Opening the streams closed the events; closing them leaves no tab open, as before.
         page.locator("#streamDetails").evaluate("n => { n.open = false; }")
-        page.locator("#toolDock [data-tab=event]").click()
-        assert not page.locator("#eventDetails").evaluate("e=>e.open")
+        page.wait_for_function("!document.getElementById('eventDetails').open && !document.getElementById('streamDetails').open")
         result["jcy1800_event_log"] = True
         page.locator("#toolDock [data-tab=wave]").click()
         wave = page.locator(".wave-label").first
