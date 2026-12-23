@@ -32,6 +32,17 @@ def test_an_alert_number_is_followed_by_what_it_means():
     assert r["en"][7].endswith("3015/7 + 3015/8 (warning: sensor input lost), 3022/1 (warning: power failure), 3022/2 (MADE UP SUPPLY), 3048 (NO INSTANCE), 3052 (warning: lost target), 3999/1, 4/5, ABC 12345/1 (MADE UP INPUT), ABC 3022/1, ABC 54321/1")
 
 
+def test_an_alert_about_a_lost_input_names_its_port_and_equipment():
+    r = case("lost")
+    # VR-3000: 300 + serial port, only in the alarm categories. A port that is not in the settings has no equipment.
+    assert r["split"] == ["c3 MADE UP c3", "c72", "", "", ""]
+    # VR-7000: 412300 + n, or 3003 with instance n + 1; from n = 17 on it is a LAN sensor.
+    assert r["log"] == ["", "c1", "c2 MADE UP c2", "c16", "d1", "d5 MADE UP d5", "d64", "", "", "", ""]
+    assert r["bam"] == ["", "c1", "c2 MADE UP c2", "c16", "d1", "d5 MADE UP d5", "d64", "", ""]
+    # Sent as ALF: only from the recorder itself, and only in a FURUNO recording.
+    assert r["sent"] == ["d5 MADE UP d5", "d5 MADE UP d5", "", ""] and r["other"] == ""
+
+
 def test_the_event_log_of_the_older_jrc_recorder_is_listed_with_its_meaning():
     r = case("jrcOld")
     # Times carry 5 ms steps; a record that breaks the layout refuses the file.

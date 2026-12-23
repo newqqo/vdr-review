@@ -62,11 +62,22 @@ const cases = {
       alf(7, '', '3048', '', 'NO INSTANCE'),
       at(10, 'ZZALC,01,01,00,11,,3022,1,1,,3022,2,1,ABC,12345,1,1,ABC,54321,1,1,,3015,7,1,,3015,8,1,,4,5,1,,3999,1,1,ABC,3022,1,1,,3048,,1,,3052,,1'), at(20, 'ZZALC,01,01,01,0'),
     ]);
-    const write = new Function('S', 'VDR', 'tr', `${section('const pick =', '/** One line for a mark')} return eventCells;`)({ conning }, V, (key, params) => I.t('appui.' + key, params));
+    const write = new Function('S', 'VDR', 'tr', 'lostInput', `${section('const pick =', '/** One line for a mark')} return eventCells;`)({ conning }, V, (key, params) => I.t('appui.' + key, params), () => '');
     const lines = locale => { I.setLocale(locale); return conning.rawEvents.map(e => write(e, 0).join(' | ')); };
     const texts = [...Array(4000).keys()].flatMap(n => { const s = V.standardAlert('', String(n), 'E'); return s ? [[n, s.text, s.priority]] : []; });
     return { zh: lines('zh-TW'), en: lines('en'), numbers: texts, missing: ['zh-TW', 'en', 'ja', 'zh-CN'].flatMap(l => texts.filter(x => !I.has('appui.event.std.n' + x[1], l)).map(x => [l, x[0]])),
       none: [V.standardAlert('ABC', '3022'), V.standardAlert('', '3020'), V.standardAlert('', '12345'), V.standardAlert('', '4', 'W'), V.standardAlert('', '')] };
+  },
+  /** The input an alert of a FURUNO recorder is about. Port names are invented. */
+  lost() {
+    const S = { cls: { furuno: {} }, streams: { config: { nmea: ['c2', 'c3', 'd5'].map(key => ({ key })) } } };
+    const lost = new Function('S', 'tr', 'named', 'sourceLabel', 'confText', `${section('const lostInput =', '// The event captions and stream list')} return lostInput;`)(S, () => ' ', x => x, x => x, c => 'MADE UP ' + c.key);
+    const split = (category, value) => lost({ kind: 'vdr', split: true, category, value }), log = (id, instance = '') => lost({ kind: 'vdr', id, instance }), alf = (talker, id, instance) => lost({ kind: 'alf', talker, id, instance });
+    const out = { split: [split('Alarm', '303'), split('Alarm ACK', '372'), split('Alarm', '373'), split('Alarm', '300'), split('MIC', '303')],
+      log: ['412300', '412301', '412302', '412316', '412317', '412321', '412380', '412381', '412802', '412026', ''].map(n => log(n)),
+      bam: [1, 2, 3, 17, 18, 22, 81, 82, ''].map(n => log('3003', String(n))), sent: [alf('VR', '3003', '22'), alf('VR', '412321', ''), alf('RA', '3003', '22'), alf('VR', '3016', '3')] };
+    S.cls.furuno = null;
+    return { ...out, other: alf('VR', '3003', '22') };
   },
   /** The event log of the JCY-1800/1850, in the observed layout: 16 bytes a record, no header. Times, inputs and names are invented. */
   jrcOld() {
