@@ -150,12 +150,6 @@ function create(deps) {
     const to = STATE[e.kind] ? STATE[e.kind](e) : '—';
     return [item, content || '—', (e.prev ? STATE[e.kind](e.prev) : '—') + ' → ', to];
   }
-  // ---- 依警報：每種警報一列（view_alarms.js）----
-  const alarms = VDRAlarmsView.create({ ...deps, events: rawEvents, eventCells, timeLink, clockMs, matches: text => matches(text), marked: text => marked(text),
-    showEvents: words => { search.value = alarmWords = words; searchSeq(words); seqOff.delete('alert'); showBy(false); } });
-  alarms.refreshWindow();
-  // The words that a count in the table by alarm put into the search box: back at the table, all alarms are listed again.
-  let byAlarm = false, alarmWords = '';
   /** One line for a mark on the overview bar, in the words of the Events tab: item, content and change. */
   function markText(e) {
     if (!e) return '';
@@ -238,6 +232,8 @@ function create(deps) {
     const words = new RegExp('(' + seqWords.map(word => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')', 'gi');
     return text.split(words).map((part, i) => i % 2 ? '<mark>' + esc(part) + '</mark>' : esc(part)).join('');
   }
+  /** Short enough to stay on one line: the column takes the room it needs, and rows stay one line high. */
+  const brief = text => { let n = 0; for (const c of text) n += c > '\u2e7f' ? 2 : 1; return n <= 30; };
   function seqHTML() {
     seqCur = -2;
     const chips = SEQ_GROUPS.filter((g) => counts.get(g)).map((g) => '<label class="chip seqchip"><input type="checkbox" data-g="' + g + '"' + (seqOff.has(g) ? '' : ' checked') + '> '
@@ -245,15 +241,14 @@ function create(deps) {
     seqOffset = pageStart(seqOffset, seqShown.length);
     const body = seqShown.slice(seqOffset, seqOffset + PAGE_ROWS).map((r, pos) => { const c = seqCells(r), i = pos + seqOffset;
       return '<tr data-i="' + i + '" class="g-' + r.group + '"><td title="' + esc(tr('seq.origin.' + r.origin) + ' · ' + new Date(r.t).toISOString()) + '">' + timeLink(r.t, clockMs(r.t)) + '</td><td>' + esc(tr(r.group === 'cue' ? 'seq.group.transcript' : 'seq.group.' + r.group))
-        + '</td>' + (c[0] && !c[1] ? '<td colspan="2">' + marked(c[0]) : '<td>' + marked(c[0]) + '</td><td>' + marked(c[1])) + '</td><td>' + (c[2] ? marked(c[2]) : '') + (c[3] ? '<b>' + marked(c[3]) + '</b>' : '') + '</td></tr>'; }).join('');
+        + '</td>' + (c[0] && !c[1] ? '<td colspan="2">' + marked(c[0]) : '<td>' + marked(c[0]) + '</td><td>' + marked(c[1])) + '</td><td' + (brief((c[2] || '') + (c[3] || '')) ? ' class="brief"' : '') + '>' + (c[2] ? marked(c[2]) : '') + (c[3] ? '<b>' + marked(c[3]) + '</b>' : '') + '</td></tr>'; }).join('');
     return (S.extras?.alarmSkipped ? '<p class="warn">' + esc(tr('event.alarmSkipped', { count: S.extras.alarmSkipped })) + '</p>' : '')
-      + '<div class="bar seqbar">' + chips + '</div>'
+      + '<div class="bar seqbar">' + chips + '<details class="info"><summary>' + esc(VDRI18n.t('ui.noteToggle')) + '</summary><p class="note">'
+        + esc(tr('seq.note')) + ' ' + esc(tr('event.note')) + (jrcRows.length ? ' ' + esc(tr('event.noteJrcLog')) : '') + '</p></details></div>'
       + pageControls(seqOffset, seqShown.length)
       + (seqShown.length ? '<div class="seqwrap"><table class="streams digital events"><thead><tr><th>' + [tr('digital.col.time'), tr('seq.col.group'), tr('event.col.item'), tr('event.col.content'), tr('seq.col.change')].map(esc).join('</th><th>')
           + '</th></tr></thead><tbody>' + body + '</tbody></table></div>'
-        : '<p class="note">' + esc(tr('seq.empty')) + '</p>')
-      + '<details class="info"><summary>' + esc(VDRI18n.t('ui.noteToggle')) + '</summary><p class="note">'
-      + esc(tr('seq.note')) + ' ' + esc(tr('event.note')) + (jrcRows.length ? ' ' + esc(tr('event.noteJrcLog')) : '') + '</p></details>';
+        : '<p class="note">' + esc(tr('seq.empty')) + '</p>');
   }
   function drawSeq() { $('seqCsv').disabled = !byAlarm && !seqShown.length; html('eventList', seqHTML); if (byAlarm) alarms.render(); }
   function renderSeq() {
@@ -406,6 +401,11 @@ function create(deps) {
   };
   for (const kind of ['wheel', 'pointerdown', 'touchmove', 'keydown']) $('eventList').addEventListener(kind, e => { if (e.target.closest?.('.seqwrap')) seqUser = Date.now(); }, { capture: true, passive: true });
   $('eventDetails').ontoggle = () => { seqCur = -2; eventTick(tNow()); };
+  // ---- 依警報：每種警報一列（view_alarms.js）----
+  const alarms = VDRAlarmsView.create({ ...deps, events: rawEvents, eventCells, matches, marked,
+    showEvents: words => { search.value = alarmWords = words; searchSeq(words); seqOff.delete('alert'); showBy(false); } });
+  // The words that a count in the table by alarm put into the search box: back at the table, all alarms are listed again.
+  let byAlarm = false, alarmWords = '';
   $('eventDetails').hidden = false;
   renderSeq();
   // The ship-state strip's alert count opens the alarms that are active now.

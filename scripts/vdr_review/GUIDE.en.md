@@ -241,7 +241,7 @@ Sound activity on each channel. Click a channel to switch to it; click the wavef
 
 ![The "Events" tab](https://newqqo.github.io/vdr-review/manual/events.en.png)
 
-- Lists transcript lines, telegraph and steering, alerts, the VDR event log, doors, messages, [digital inputs](#inputs) and notes in time order. Click a time to go there. You can filter by type and export a CSV. 500 rows per page.
+- Lists transcript lines, telegraph and steering, alerts, the VDR event log, doors, messages, [digital inputs](#inputs) and notes in time order. Click a time to go there. You can filter by type and export a CSV. 500 rows per page. The "Type" column is left out where the area is not wide enough.
 - The search looks at the item, content and change in the table and ignores case and character width. Words separated by spaces must all be present. The numbers beside the types count the matching rows, and the exported CSV holds only what is listed.
 - Telegraph and steering mode rows are changes of state. Alerts (ALR, ALF, ALA, FIR, WAT) and doors (DOR) are listed when their state changes, and when first seen if already active. Alert lists (ALC) are listed when their contents change. General events (EVE) and text messages (TXT) are listed as sent, and repeats within 60 seconds are merged into one row. AIS safety messages (types 12 and 14) are listed with the sender's MMSI and the text, and with the addressee when there is one. If an event sentence carries an item number and name (such as `001_…`), they are listed too.
 - Times are when the VDR received them. The JCY-1900 event log also gives the original code.
