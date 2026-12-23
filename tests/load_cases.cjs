@@ -151,6 +151,25 @@ const cases = {
     await wait(150);
     return { reading: first, later: reading.$('dirsum').textContent, bar: !reading.$('dirprog').hidden, hashing: second, still: hashing.$('loadmsg').textContent };
   },
+  // The first minute cannot be read at the moment the main screen opens (a disk that woke up late), and can be a moment later.
+  async firstMinute() {
+    const p = open(), files = minutes(3, ms => [g726('A1', ms), g726log(ms)]);
+    let away = true;
+    for (const f of files) f.lost = () => away && !p.$('mainpane').hidden;
+    await p.pick(files);
+    const message = await p.load(), status = p.$('playstatus').textContent, shown = !p.$('mainpane').hidden;
+    away = false; await p.$('playbtn').onclick(); await wait(50);
+    p.page.VDRI18n.setLocale('en');
+    return { message, shown, status, after: p.$('playstatus').textContent, playing: !p.page.__vdrReview.player.paused, identity: p.S.identity, language: p.$('datast').textContent };
+  },
+  // The main screen itself fails: the start page is shown again with the reason.
+  async mainScreen() {
+    const p = open();
+    await p.pick(minutes(2, ms => g726('A1', ms)));
+    p.page.L.map = () => { throw new Error('invented fault'); };
+    const message = await p.load();
+    return { message, start: !p.$('loadpane').hidden, main: !p.$('mainpane').hidden, stop: !p.$('loadcancel').hidden };
+  },
 };
 module.exports = { open, MemFile, g726, g726log, aac, minutes, cut, T, MIN };
 if (require.main === module) cases[process.argv[2]](process.argv[3]).then(r => { process.stdout.write(JSON.stringify(r)); process.exit(0); }, e => { console.error(e); process.exit(1); });

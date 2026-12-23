@@ -1143,6 +1143,7 @@ $('loadbtn').onclick = async () => {
     bar.style.width = '100%'; text('loadmsg', 'complete');
   } catch (err) {
     S.loading = false; S.identity = null; $('loadcancel').hidden = true;
+    $('mainpane').hidden = true; $('loadpane').hidden = false; document.body.classList.remove('reviewing'); // the reason stands on the start page
     html('loadmsg', () => errHTML(tr('loadFailed')) + '<details><summary class="note">' + esc(tr('loadDetails')) + '</summary>' + esc(errorText(err)) + '</details>'); for (const input of locked) input.disabled = false; $('span').disabled = !$('evt').value.trim(); console.error(err);
   } finally { blocks.close(); }
 };
@@ -1720,7 +1721,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     if (changed) refreshActivity(ch, changed);
     if (mediaFrame === null) mediaFrame = requestAnimationFrame(flushMedia);
   };
-  await au.ready;
+  await au.ready.catch(() => {}); // the player says why it cannot read the first minute, and playing tries again
   renderDataStatus(); tick(); drawSeekmap(); queueSeq();
   const refreshMainLanguage = () => {
     sessionTitle(); candidateLabels(); mapLabels(true); tileSt(); offsetLabels();

@@ -35,3 +35,17 @@ def test_every_reader_stops_reporting_progress_after_a_failure(name):
     source = (Path(__file__).resolve().parents[1] / "scripts/vdr_review/src" / f"{name}.js").read_text(encoding="utf-8")
     before = [part.splitlines()[-2:] for part in source.split("onDone?.(++done")[:-1]]
     assert len(before) == 1 and "if (failed) return;" in before[0][0]
+
+
+def test_a_first_minute_that_cannot_be_read_keeps_the_recording_id_and_the_language_switch():
+    r = case("firstMinute")
+    assert r["message"] == "完成" and r["shown"] and r["status"]   # the player says why
+    assert r["after"] == "" and r["playing"]                      # playing tried again, now with the disk back
+    assert len(r["identity"]) == 64
+    assert "No indexed gaps" in r["language"]
+
+
+def test_a_failure_of_the_main_screen_brings_the_start_page_back_with_the_reason():
+    r = case("mainScreen")
+    assert r["message"].startswith("載入失敗。") and "invented fault" in r["message"]
+    assert r["start"] and not r["main"] and not r["stop"]
