@@ -24,11 +24,11 @@ function create(deps) {
   }
   const rawEvents = [...(S.conning?.rawEvents || []), ...(S.aisTexts || []), ...vdrAlarms].sort((a, b) => a.t - b.t);
   let eventRows = [], jrcRows = [];
-  // ---- JCY-1900 VDR 事件紀錄（event.evt）：代碼沒有公開，意義依同一份錄音比對推定（見 vdr.js jrcEventMeaning），對不上的只列代碼。
+  // ---- JRC 的 VDR 事件紀錄（event.evt）：代碼沒有公開，意義依同一份錄音比對推定（見 vdr.js jrcEventMeaning、jrcOldEventMeaning）。JCY-1900 對不上的只列代碼，JCY-1800／1850 對不上的不列。
   // 載入開始時仍在發生的列在開始時間；VDR 開機時會把沒接的輸入與畫面也記成中斷，所以只列設定中啟用的輸入、有錄到的畫面與麥克風。
   const jrcLog = S.jrcEvents, jrcConf = S.jrcConfig, clockSet = Date.UTC(2001, 0, 1);
   const hex = (v, n) => v.toString(16).toUpperCase().padStart(n, '0');
-  const jrcCode = (r) => tr('jrclog.code', { code: r.cat + '-' + hex(r.code, 2) + '-' + hex(r.param, r.param > 0xffff ? 8 : 4) });
+  const jrcCode = (r) => tr('jrclog.code', { code: hex(r.cat, 1) + '-' + hex(r.code, 2) + '-' + hex(r.param, r.param > 0xffff ? 8 : 4) });
   const named = (name) => name ? tr('jrclog.name', { name }) : '';
   const micName = (n) => {
     const ch = Object.keys(S.cls.audio).find((c) => c[0] === 'A' && chInputs(c).includes(n)) || '', x = jrcConf?.inputs?.['M' + n];
@@ -44,7 +44,20 @@ function create(deps) {
     else screenFrameInfo.set(f.member, { first: f, count: 1 });
   }
   const screenFrame = unit => screenFrameInfo.get(unit)?.first || null;
+  // JCY-1800／1850：手冊的 CH 1–32 是 Log 的埠 0–31；CH 33、34 是 NSK 的艏向與航速，不在埠號表裡。
+  const nskConf = (n) => (jrcConf?.nsk || []).find((x) => x.channel === n) || null;
+  const channelName = (n) => n > 32 ? tr('jrclog.input.' + (n === 33 ? 'heading' : 'speed'), { name: named([nskConf(n)?.equipment, nskConf(n)?.model].filter(Boolean).join('｜')) })
+    : tr('jrclog.input.serial', { number: n, name: named([sourceLabel(n - 1), inputConf(n - 1) ? confText(inputConf(n - 1)) : ''].filter(Boolean).join(tr('conn.sep'))) });
+  const PLAIN_SOURCE = { 41: 'GPS', 42: 'AIS', 51: 'ECDIS', 68: 'NAV-I/F', 70: 'NSK NCT-27' };
+  const panelSource = (p) => p.channel ? ['CH ' + p.channel, inputConf(p.channel - 1)?.name].filter(Boolean).join(' ')
+    : PLAIN_SOURCE[p.source] || (p.source >= 60 && p.source <= 63 ? tr('jrclog.source.dsc', { number: p.source - 59 })
+      : p.source >= 64 && p.source <= 67 ? tr('jrclog.source.adc', { number: p.source - 63 }) : tr('jrclog.source.s' + p.source));
+  const panelText = (p) => p ? tr('jrclog.err.' + p.error, { number: p.number, source: p.channel || p.source ? panelSource(p) : '' }) : '';
   const jrcSubject = (m) => m.kind === 'micTest' ? tr('jrclog.micTest', { mic: micName(m.number) })
+    : m.kind === 'input' ? channelName(m.number)
+    : m.kind === 'radar' ? tr('jrclog.radar', { number: m.number })
+    : m.kind === 'mains' ? tr('jrclog.mains')
+    : m.kind === 'panel' ? tr('jrclog.panel', { code: m.code4, name: named(panelText(m.panel)) })
     : m.kind === 'screen' ? tr('jrclog.screen', { unit: m.unit, name: named(screenFrame(m.unit) ? screenLabel(screenFrame(m.unit)) : '') })
     : m.kind === 'alert' ? (m.subject === 'mic' ? tr('jrclog.alert.mic', { mic: micName(m.number) })
       : m.subject === 'input' ? tr('jrclog.alert.input', { number: m.number, name: named(inputConf(m.number) ? confText(inputConf(m.number)) : '') })
@@ -54,6 +67,9 @@ function create(deps) {
     : tr('jrclog.unknown');
   const jrcState = (st) => st ? tr('jrclog.state.' + st) : '—';
   const openShown = (o) => {
+    if (o.kind === 'input') return !jrcConf ? o.since >= clockSet : o.number > 32 ? !!nskConf(o.number)?.enabled : !!inputConf(o.number - 1) && !inputConf(o.number - 1).off;
+    if (o.kind === 'radar') return S.screens ? !!screenFrame('R1') : o.since >= clockSet;
+    if (o.kind === 'mains') return o.since >= clockSet;
     if (o.kind === 'micTest' || (o.kind === 'alert' && o.subject === 'mic')) return jrcConf?.inputs ? !!jrcConf.inputs['M' + o.number] && jrcConf.inputs['M' + o.number].enabled !== false : o.since >= clockSet;
     if (o.kind === 'alert' && o.subject === 'input') return jrcConf ? !!inputConf(o.number) && !inputConf(o.number).off : o.since >= clockSet;
     if (o.kind === 'screen') return S.screens ? !!screenFrame(o.unit) : o.since >= clockSet;
@@ -65,12 +81,11 @@ function create(deps) {
   const bootCount = new Map();
   const powerOn = (r) => {
     const off = r.prev === 'off' && r.prevSince >= clockSet && r.t >= r.prevSince ? (r.t - r.prevSince) / 60000 : null;
-    return [jrcState('on'), off == null ? (r.prev === 'on' ? tr('jrclog.noStop') : '') : off < 120 ? tr('jrclog.offForMin', { minutes: Math.round(off) }) : tr('jrclog.offForHours', { hours: (off / 60).toFixed(1) }),
+    return [jrcState('on'), off == null ? (r.prev === 'on' && !r.old ? tr('jrclog.noStop') : '') : off < 120 ? tr('jrclog.offForMin', { minutes: Math.round(off) }) : tr('jrclog.offForHours', { hours: (off / 60).toFixed(1) }),
       bootCount.get(r.t) ? tr('jrclog.bootHidden', { count: bootCount.get(r.t) }) : ''].filter(Boolean).join('');
   };
   // ---- JCY-1900 資料檢查（test/…/OP_….dat）：總表 1＝全部良好、3＝有未判定項目（手冊 4.6 的黃色；實例只在有項目沒判定時出現），其他照原數字；各項 1＝良好。
   const CHECK_RESULT = { 0: 'none', 1: 'good', 3: 'partial' };
-  const isOldEvent = (e) => e.error?.i18nKey === 'core.vdr.eventOld';
   const checkResult = (v) => CHECK_RESULT[v] ? tr('jrccheck.result.' + CHECK_RESULT[v]) : tr('jrccheck.code', { code: v });
   const MEDIUM = { 0x101: 'fixed', 0x201: 'float', 0x301: 'long' };
   const mediumName = (id) => tr('jrccheck.medium.' + (MEDIUM[id] || 'other'), { id: id.toString(16).padStart(4, '0') });
@@ -113,8 +128,8 @@ function create(deps) {
     }
     for (const r of jrcLog.rows) {
       if (bootHidden(r)) { bootCount.set(r.boot, (bootCount.get(r.boot) || 0) + 1); continue; }
-      jrcRows.push({ t: r.t, origin: 'jrcLog', source: r.file, cells: () => [jrcSubject(r), jrcCode(r), (r.key ? jrcState(r.prev) : '—') + ' → ',
-        r.kind === 'power' && r.state === 'on' ? powerOn(r) : r.key ? jrcState(r.state) : '—'] });
+      jrcRows.push({ t: r.t, origin: 'jrcLog', source: r.file, cells: () => [jrcSubject(r), jrcCode(r), (r.key && !(r.old && r.kind === 'power' && r.prev === r.state) ? jrcState(r.prev) : '—') + ' → ',
+        r.kind === 'power' && r.state === 'on' ? powerOn(r) : jrcState(r.state) + (r.old && r.state === 'off' ? tr('jrclog.batteryEnd') : '')] });
     }
   }
   refreshEventWindow();
@@ -429,7 +444,7 @@ function create(deps) {
   // After a language change: search the new wording, then mark the current row again.
   const refreshLanguage = (t) => { if (seqWords.length) { filterSeq(); drawSeq(); } seqCur = -2; eventTick(t); };
   return { refreshWindow: refreshEventWindow, renderSeq, queueSeq, tick: eventTick, refreshLanguage, showAlerts, investigationEventsCsv,
-    named, inputConf, screenFrameInfo, checkSummary, checkItem, isOldEvent };
+    named, inputConf, screenFrameInfo, checkSummary, checkItem };
 }
 return { create };
 })();

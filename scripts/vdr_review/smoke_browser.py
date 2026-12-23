@@ -91,6 +91,12 @@ def jrc_check(stamp: str, records: list[tuple[int, bytes, bytes]]) -> bytes:
             + body + b"\0\0\r\n")
 
 
+def jcy1800_events(records: list[tuple[tuple[int, int, int], int, int, int]]) -> bytes:
+    """A JCY-1800 Event/event###.evt in the observed layout: 16-byte records without a header (year - 1900, month, day, hour, minute,
+    second, 5 ms steps, 0, category, code, parameter), then unused zero bytes."""
+    return b"".join(bytes([2026 - 1900, 10, 23, *clock, 0, 0]) + struct.pack(">HHI", cat, code, param) for clock, cat, code, param in records) + bytes(32)
+
+
 def jcy1800_settings() -> bytes:
     """A JCY-1800 Init/SysInfo.dat with synthetic content in the observed layout; only the parts the tool reads are filled."""
     b = bytearray(b"\xff" * 199936)
@@ -124,7 +130,8 @@ def fixtures(out: Path) -> tuple[Path, Path]:
         header[26:30] = (len(payload) + 2).to_bytes(4, "big")
         header[30:32] = b"\r\n"
         (old / f"{ch}000000.dat").write_bytes(header + payload + b"\r\n")
-    # JCY-1800 layout around the same minute files: a radar image stored at 09:00:15, and settings with MIC 1-2 placed, MIC 3 not fitted.
+    # JCY-1800 layout around the same minute files: a radar image stored at 09:00:15, settings with MIC 1-2 placed, MIC 3 not fitted,
+    # and an event log: input 1 lost before the window and back in it, the radar picture lost and acknowledged, and a record of unknown meaning.
     visual = old.parents[1] / "Visual" / "202610230900"
     visual.mkdir(parents=True, exist_ok=True)
     image = png(64, 48, (40, 90, 20))
@@ -136,6 +143,9 @@ def fixtures(out: Path) -> tuple[Path, Path]:
     (visual / "R_001500.dat").write_bytes(bytes(head) + image + b"\r\n")
     (old.parents[1] / "Init").mkdir(exist_ok=True)
     (old.parents[1] / "Init" / "SysInfo.dat").write_bytes(jcy1800_settings())
+    (old.parents[1] / "Event").mkdir(exist_ok=True)
+    (old.parents[1] / "Event" / "event000.evt").write_bytes(jcy1800_events([
+        ((8, 59, 0), 0x18, 1, 0), ((9, 0, 10), 0x18, 0, 0), ((9, 0, 30), 0x15, 8, 0x12), ((9, 0, 34), 2, 1, 0x7000), ((9, 0, 40), 0x1B, 6, 0)]))
     modern = out / "SYNTHETIC_AAC" / "Internal_Storage" / "audio" / "202610230900"
     modern.mkdir(parents=True, exist_ok=True)
     ffmpeg = shutil.which("ffmpeg")
@@ -662,6 +672,17 @@ def run(html: Path, executable: str, out: Path) -> dict:
         for tool in ("wave", "event", "conning"):
             assert not page.locator(f"#{tool}Details").evaluate("e=>e.open")
         assert page.locator("#radarDetails").evaluate("e=>e.open"), "#48: the screens start open"
+        # The event log of the JCY-1800/1850: records with a known meaning are listed, the others counted.
+        page.locator("#toolDock [data-tab=event]").click()
+        events = page.locator("#eventList").inner_text()
+        assert "序列埠輸入 CH 1（埠 0・Synthetic GPS｜GP-1）" in events and "中斷（載入開始時已是如此，自 2026-10-23 16:59:00.000 起）" in events, events
+        assert "雷達畫面 CH 1 收圖" in events and "面板代碼 7000（雷達 CH 1 沒有畫面訊號）" in events and "按下確認（推定）" in events and "1B-06" not in events, events
+        page.locator("#streamDetails").evaluate("n => { n.open = true; }")
+        page.wait_for_function("document.getElementById('streamList').innerText.includes('共 5 筆，載入時段內 3 筆（列在「事件」）。另有 1 筆意義不明，未列出。')")
+        page.locator("#streamDetails").evaluate("n => { n.open = false; }")
+        page.locator("#toolDock [data-tab=event]").click()
+        assert not page.locator("#eventDetails").evaluate("e=>e.open")
+        result["jcy1800_event_log"] = True
         page.locator("#toolDock [data-tab=wave]").click()
         wave = page.locator(".wave-label").first
         assert wave.locator(".wave-place").inner_text().startswith("MIC 1 Synthetic console") and "A1（MIC 1–3）" in wave.inner_text(), wave.inner_text()

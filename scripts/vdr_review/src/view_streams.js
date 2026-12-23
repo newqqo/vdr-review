@@ -7,11 +7,11 @@ const VDRStreamsView = (() => {
  * Returns renderStreams() and renderDataStatus(), and versionInfo() for the export receipt.
  * @param {VDRViewContext & { nav: any, sel: any, codecName: (codec: string) => string, fmtDur: (s: number) => string, fmtOffset: (s: number) => string,
  *   clockRest: (u: any, s: number) => number, CLOCK_WARN_S: number, named: (name: string) => string, inputConf: (port: any) => any,
- *   screenFrameInfo: Map<string, { first: any, count: number }>, isOldEvent: (e: any) => boolean, checkSummary: (c: any) => string, checkItem: (i: any) => string }} deps
+ *   screenFrameInfo: Map<string, { first: any, count: number }>, checkSummary: (c: any) => string, checkItem: (i: any) => string }} deps
  */
 function create(deps) {
   const { $, tr, esc, html, errorText, infoNote, fmtDT, fmtClock, sourceLabel, screenLabel, confText, chLabel, S, CHS, T0, ofs, reveal, nav, seekReport, reviewStart, reviewEnd,
-    sel, codecName, fmtDur, fmtOffset, clockRest, CLOCK_WARN_S, named, inputConf, screenFrameInfo, isOldEvent, checkSummary, checkItem } = deps;
+    sel, codecName, fmtDur, fmtOffset, clockRest, CLOCK_WARN_S, named, inputConf, screenFrameInfo, checkSummary, checkItem } = deps;
   // Positions of the other devices against the one in use; the time of the greatest difference is a jump.
   const positionLines = () => {
     if (!nav.positions?.length) return '';
@@ -163,9 +163,8 @@ function create(deps) {
             + (c.items.length ? '<details><summary class="note">' + esc(tr('streams.showItems', { count: c.items.length })) + '</summary><p>' + esc(c.items.map(checkItem).join(tr('jrccheck.sep'))) + '</p></details>' : '') + '</li>').join('') + '</ul>'
             + '<p class="note">' + esc(tr('streams.jrcChecksNote')) + '</p>' : '')
           + S.jrcChecks.errors.map((e) => '<p class="warn">' + esc(tr('streams.jrcChecksError', { message: errorText(e.error) })) + '</p>').join('') : '')
-        + (!fu && S.jrcEvents ? (S.jrcEvents.files.length ? '<p class="note">' + esc(tr('streams.jrcEvents', { files: S.jrcEvents.files.length, records: S.jrcEvents.records, rows: S.jrcEvents.rows.length })) + '</p>' : '')
-          + (S.jrcEvents.errors.some(isOldEvent) ? '<p class="note">' + esc(tr('streams.jrcEventsOld', { files: S.jrcEvents.errors.filter(isOldEvent).length })) + '</p>' : '')
-          + S.jrcEvents.errors.filter((e) => !isOldEvent(e)).map((e) => '<p class="warn">' + esc(tr('streams.jrcEventsError', { message: errorText(e.error) })) + '</p>').join('') : '')
+        + (!fu && S.jrcEvents ? (S.jrcEvents.files.length ? '<p class="note">' + esc(tr('streams.jrcEvents', { files: S.jrcEvents.files.length, records: S.jrcEvents.records, rows: S.jrcEvents.rows.length }) + (S.jrcEvents.other ? tr('streams.jrcEventsOther', { count: S.jrcEvents.other }) : '')) + '</p>' : '')
+          + S.jrcEvents.errors.map((e) => '<p class="warn">' + esc(tr('streams.jrcEventsError', { message: errorText(e.error) })) + '</p>').join('') : '')
         + (S.cls.hldb && conf?.digital?.length + conf?.analog?.length ? inputLists() : '')
         + (fu ? (st.configError ? '<p class="warn">' + esc(tr('streams.configError', { message: errorText(st.configError) })) + '</p>' : conf ? (
           inputLists() + '<h3>' + esc(tr('streams.image', { count: conf.image.length })) + '</h3><p>' + (conf.image.length ? esc(conf.image.map(i => i.name).join(tr('sep.list'))) + ' <span class="note">' + esc(tr('streams.imageNote')) + '</span>' : '') + '</p>'

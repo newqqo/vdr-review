@@ -908,24 +908,6 @@ console.log(JSON.stringify({r,open:V.parseJrcEvents(jrcEvents(recs),'x').records
     assert [result[k] for k in ("kind", "head", "cut", "marker", "size", "time", "tail")] == [bad] * 7
 
 
-def test_jcy_1800_event_log_is_recognised_but_not_interpreted():
-    # Layout observed on JCY-1800 Event/event###.evt (synthetic content): no header; 16-byte records of year - 1900, month, day, hour,
-    # minute, second, milliseconds (little-endian) and 8 bytes of code and parameter; unused space is zero.
-    result = run_node(SCREEN + """
-const rec=(when,ms,code)=>Buffer.from([...when,ms&255,ms>>8,...code]);
-const old=(...rs)=>new Uint8Array(Buffer.concat([...rs,Buffer.alloc(32)]));
-const ok=old(rec([126,10,23,9,0,0],20,[0,0x12,0,3,0,0,0,1]),rec([126,10,23,9,0,15],999,[1,1,0,2,0,1,0,4]));
-console.log(JSON.stringify({
-  old:key(()=>V.parseJrcEvents(ok,'x')),
-  badMonth:key(()=>V.parseJrcEvents(old(rec([126,13,23,9,0,0],0,[0,0,0,0,0,0,0,0])),'x')),
-  badMs:key(()=>V.parseJrcEvents(old(rec([126,10,23,9,0,0],1000,[0,0,0,0,0,0,0,0])),'x')),
-  notMultiple:key(()=>V.parseJrcEvents(ok.subarray(0,ok.length-1),'x')),
-  allZero:key(()=>V.parseJrcEvents(new Uint8Array(64),'x'))}));""")
-    # Recognised as the older layout (shown as one note, not one warning per file); anything else is the ordinary format refusal.
-    assert result == {"old": "core.vdr.eventOld", "badMonth": "core.vdr.eventFormat", "badMs": "core.vdr.eventFormat",
-                      "notMultiple": "core.vdr.eventFormat", "allZero": "core.vdr.eventFormat"}
-
-
 def test_jrc_event_log_meanings_follow_writing_order_and_report_what_was_already_failing_at_the_start():
     result = run_node(JRC_EVENTS + """
 // Older file: the VDR starts with its clock unset (an unconfigured input is marked lost), then MIC 3 passes and later fails its self-test.

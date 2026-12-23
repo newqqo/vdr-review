@@ -155,7 +155,7 @@ function coreError(key, params = {}) {
   function configPath(path) {
     return /(?:^|[\\/])init[\\/](?:vdrinfo|sysinfo)\.dat$/i.test(String(path));
   }
-  // Internal_Storage/event/event###.evt（JCY-1900）：VDR 自己的事件紀錄。同樣要開檔但不算進錄音識別碼。
+  // Internal_Storage/event/event###.evt（JCY-1900）、Event/event###.evt（JCY-1800／1850）：VDR 自己的事件紀錄。同樣要開檔但不算進錄音識別碼。
   function eventPath(path) {
     return /(?:^|[\\/])event[\\/]event\d{3}\.evt$/i.test(String(path));
   }
@@ -623,23 +623,24 @@ function coreError(key, params = {}) {
   // event/event###.evt（依已觀察的 JCY-1900 匯出）：44 bytes 檔頭（"VoyageDtRec "＋16 位數時間＝第一筆的時間、第 28 byte 為 09、第 42–43 byte 為 CRLF），
   // 之後每筆 40 bytes：FF FF 01 00、00 00 00 08、16 位數 UTC 時間、4 個 0、類別（2 bytes）、代碼（2 bytes）、參數（4 bytes）、00 00 0D 0A；
   // 寫滿的檔最後多 00 00 0D 0A。檔案輪流寫，紀錄依寫入順序排列；VDR 開機時鐘還沒設定的紀錄是 2000 年。框架不符就整個不用，不猜測。
-  // JCY-1800／1850 的 Event/event###.evt（依已觀察的 3 份匯出、23 個檔）：沒有檔頭，每筆 16 bytes：西元年−1900、月、日、時、分、秒（各 1 byte）、
-  // 毫秒（2 bytes 小端序）、之後 8 bytes 是代碼與參數。實例有七十多種代碼，手冊（維護軟體 7ZPNA4014）只列分類、沒有代碼表，所以只認出這個格式、不解讀。
-  function oldEventLayout(bytes) {
-    if (!(bytes instanceof Uint8Array) || !bytes.length || bytes.length % 16 || ascii(bytes, 0, 11) === 'VoyageDtRec') return false;
-    let records = 0;
+  // JCY-1800／1850 的 Event/event###.evt（依已觀察的匯出）：沒有檔頭，每筆 16 bytes：西元年−1900、月、日、時、分、秒（各 1 byte）、
+  // 秒內位移（1 byte，5 毫秒為單位，0–199，與 L…0000.log 相同）、0、類別（2 bytes）、代碼（2 bytes）、參數（4 bytes），都是大端序；沒寫到的地方是 0。
+  function readOldEvents(bytes) {
+    if (!(bytes instanceof Uint8Array) || !bytes.length || bytes.length % 16 || ascii(bytes, 0, 11) === 'VoyageDtRec') return null;
+    const records = [];
     for (let o = 0; o < bytes.length; o += 16) {
       if (bytes.subarray(o, o + 16).every((x) => x === 0)) continue;
-      const t = strictUtc(1900 + bytes[o], bytes[o + 1], bytes[o + 2], bytes[o + 3], bytes[o + 4], bytes[o + 5], bytes[o + 6] | (bytes[o + 7] << 8));
-      if (t == null) return false;
-      records++;
+      const t = bytes[o + 6] > 199 || bytes[o + 7] ? null : strictUtc(1900 + bytes[o], bytes[o + 1], bytes[o + 2], bytes[o + 3], bytes[o + 4], bytes[o + 5], bytes[o + 6] * 5);
+      if (t == null) return null;
+      records.push({ t, cat: (bytes[o + 8] << 8) | bytes[o + 9], code: (bytes[o + 10] << 8) | bytes[o + 11], param: be32(bytes, o + 12) });
     }
-    return records > 0;
+    return records.length ? records : null;
   }
   function parseJrcEvents(bytes, path) {
     const bad = (position) => { throw coreError('vdr.eventFormat', { path, position }); };
     const tail = (o) => bytes[o] === 0 && bytes[o + 1] === 0 && bytes[o + 2] === 13 && bytes[o + 3] === 10;
-    if (oldEventLayout(bytes)) throw coreError('vdr.eventOld', { path });
+    const old = readOldEvents(bytes);
+    if (old) return { records: old, old: true };
     if (!(bytes instanceof Uint8Array) || bytes.length < 44 || ascii(bytes, 0, 12) !== 'VoyageDtRec ' || stampUtc(ascii(bytes, 12, 28)) == null
         || bytes[28] !== 9 || bytes[42] !== 13 || bytes[43] !== 10) bad(0);
     const rest = (bytes.length - 44) % 40, n = (bytes.length - 44 - rest) / 40;
@@ -686,22 +687,62 @@ function coreError(key, params = {}) {
     if (r.cat === 5 && r.code === 1 && (test === 3 || test === 4) && mic) return { kind: 'micTest', key: 'm' + mic, number: mic, state: test === 3 ? 'pass' : 'fail' };
     return { kind: 'unknown', key: null, state: null };
   }
+  // JCY-1800／1850：檔案的編號同樣沒有公開。以下意義由兩份錄音（約 2 萬筆）與同一份錄音的句子、雷達畫面比對，再對照安裝指南（7ZPJD0387C）第 7 章：
+  // 類別 18（十六進位，下同）代碼 1／0＝序列埠輸入中斷／恢復，參數＝Log 的埠號（CH 編號減 1），20／21＝NSK 艏向／航速（CH 33／34）。
+  //   恢復與該埠第一句同一秒；中斷在最後一句之後約 15 秒。參數高半部是 1 的（實例總與同一埠的紀錄成對）意義未定，不解讀。
+  // 類別 15 代碼 8 參數 12／11＝雷達畫面 CH1 中斷／恢復：最後一張畫面後 15 秒、第一張畫面後 1 秒內。CH2 沒有實例，不猜。
+  // 類別 12 代碼 2（開機時）、3（每 12 小時）參數 0001NNNN／0002NNNN＝麥克風 NN 自檢通過／失敗。
+  // 類別 1 代碼 B／C＝外部電源中斷／恢復；代碼 D＝停電後電池供電結束而停止（實例 6 次都在停電後 121 分鐘，手冊 5.2.2 為 2 小時）；代碼 1＝啟動。
+  // 類別 2 代碼 1 參數以十六進位寫出的四位數＝操作面板的錯誤代碼。實例 457 筆中有 455 筆接在同一輸入的中斷之後，間隔不到 1 秒到數小時，
+  //   所以推定是按 ALARM ACK 的紀錄（手冊 5.2.2：每個錯誤按一次），不是發出警報的時刻。
+  // 其他代碼不解讀也不列出（多半是例行紀錄），只計筆數。
+  function jrcOldEventMeaning(r) {
+    const hi = r.param >>> 16, lo = r.param & 0xffff;
+    if (r.cat === 0x18 && r.code <= 1 && hi === 0 && lo <= 0x21) return { kind: 'input', key: 'n' + lo, number: lo + 1, state: r.code ? 'stopped' : 'resumed' };
+    if (r.cat === 0x15 && r.code === 8 && (r.param === 0x11 || r.param === 0x12)) return { kind: 'radar', key: 'r1', number: 1, state: r.param === 0x12 ? 'stopped' : 'resumed' };
+    if (r.cat === 0x12 && (r.code === 2 || r.code === 3) && (hi === 1 || hi === 2) && lo >= 1 && lo <= 9) return { kind: 'micTest', key: 'm' + lo, number: lo, state: hi === 1 ? 'pass' : 'fail' };
+    if (r.cat === 1 && r.param === 0) {
+      if (r.code === 0xb || r.code === 0xc) return { kind: 'mains', key: 'e', state: r.code === 0xb ? 'stopped' : 'resumed' };
+      if (r.code === 0xd || r.code === 1) return { kind: 'power', key: 'p', state: r.code === 1 ? 'on' : 'off' };
+    }
+    if (r.cat === 2 && r.code === 1 && hi === 0) return { kind: 'panel', key: null, panel: jrcPanelCode(lo), code4: r.param.toString(16).padStart(4, '0'), state: 'acked' };
+    return { kind: 'unknown', key: null, state: null };
+  }
+  // 操作面板的四位數錯誤代碼（安裝指南 7ZPJD0387C 表 7-1、7-2）：前兩位是錯誤，後兩位只有 60／61 用來表示輸入。表上沒有的回傳 null。
+  // e50 的 number＝麥克風（51–59）、e70 的 number＝雷達 CH（70、71）；60／61 的 channel＝序列埠 CH 1–32，source＝表 7-2 的設備編號。
+  const PANEL_ERRORS = new Set([0, 1, 10, 11, 12, 20, 21, 22, 30, 31, 32, 33, 34, 35, 36, 37, 38, 40, 41, 42, 72, 73, 74, 75, 76, 80]);
+  function jrcPanelCode(value) {
+    const s = value.toString(16).padStart(4, '0');
+    if (!/^\d{4}$/.test(s)) return null;
+    const error = +s.slice(0, 2), part = +s.slice(2);
+    if (error === 60 || error === 61) {
+      if (part >= 1 && part <= 32) return { error: 'e' + error, channel: part };
+      return part === 33 || part === 34 || (part >= 41 && part <= 73 && part !== 69) ? { error: 'e' + error, source: part } : null;
+    }
+    if (part) return null;
+    if (error >= 51 && error <= 59) return { error: 'e50', number: error - 50 };
+    if (error === 70 || error === 71) return { error: 'e70', number: error - 69 };
+    return PANEL_ERRORS.has(error) ? { error: 'e' + s.slice(0, 2) } : null;
+  }
   const EVENT_OPEN = new Set(['raised', 'stopped', 'fail']);
   // files：各檔 parseJrcEvents 的結果。依各檔第一筆有設定時鐘的紀錄排先後，逐筆依寫入順序追蹤狀態（開機時的解除也算進去）。
   // 回傳時段內的紀錄（附意義、前一個狀態與其開始時間）與載入開始時仍在發生的警報、畫面中斷、自檢失敗（附開始時間）。
   // 啟動紀錄前後相鄰不超過 BOOT_GAP_MS 的一串紀錄是開機時的狀態重整，標 boot（實例每次 46–110 筆、前後幾秒內），值為該啟動紀錄的時間。
+  // JCY-1800／1850（f.old）啟動後只重報仍中斷的，不報正常的，所以啟動時清掉輸入、畫面與外部電源的狀態；沒解讀的不列，只計入 other。
   const BOOT_GAP_MS = 15000;
   function jrcEventLog(files, W0, W1) {
     const clock = Date.UTC(2001, 0, 1), firstReal = (f) => f.records.find((r) => r.t >= clock)?.t ?? Infinity;
     const ordered = [...files].sort((a, b) => firstReal(a) - firstReal(b));
     const state = new Map(), rows = [];
-    let open = null, total = 0;
+    let open = null, total = 0, other = 0;
     const snapshot = () => [...state.values()].filter((x) => EVENT_OPEN.has(x.state)).sort((a, b) => a.since - b.since);
     for (const f of ordered) for (const r of f.records) {
       total++;
       if (open == null && r.t >= W0) open = snapshot();
-      const m = jrcEventMeaning(r), prev = m.key ? state.get(m.key) || null : null;
+      const m = f.old ? { ...jrcOldEventMeaning(r), old: true } : jrcEventMeaning(r), prev = m.key ? state.get(m.key) || null : null;
+      if (f.old && m.kind === 'unknown') { if (r.t >= W0 && r.t <= W1) other++; continue; }
       if (r.t >= W0 && r.t <= W1) rows.push({ ...r, ...m, prev: prev ? prev.state : null, prevSince: prev ? prev.since : null });
+      if (f.old && m.kind === 'power' && m.state === 'on') for (const [k, x] of state) if (x.kind === 'input' || x.kind === 'radar' || x.kind === 'mains') state.delete(k);
       if (m.key && (open == null || r.t <= W1)) state.set(m.key, prev && prev.state === m.state ? prev : { ...r, ...m, since: r.t });
     }
     rows.sort((a, b) => a.t - b.t);
@@ -710,7 +751,7 @@ function coreError(key, params = {}) {
       for (let j = i - 1; j >= 0 && rows[j + 1].t - rows[j].t <= BOOT_GAP_MS && rows[j].kind !== 'power'; j--) rows[j].boot = r.t;
       for (let j = i + 1; j < rows.length && rows[j].t - rows[j - 1].t <= BOOT_GAP_MS && rows[j].kind !== 'power'; j++) rows[j].boot = r.t;
     });
-    return { rows, open: open ?? snapshot(), records: total };
+    return { rows, open: open ?? snapshot(), records: total, other };
   }
 
   // test/<時間>/OP_<時間>.dat（依已觀察的 JCY-1900 匯出 8 個檔；欄位對照使用說明書 7ZPNA4384K 4.6「DATA CHECK」）：
@@ -1915,7 +1956,7 @@ function coreError(key, params = {}) {
       ...(coverage ? { coverage } : {}) };
   }
 
-  const api = { READ_CONCURRENCY, mapLimit, orderedReads, classify, findSources, sourceEntries, explainNoAudio, indexEntries, recognizedPath, screenPath, configPath, listedPath, parseScreen, parseOldScreen, screenImage, parseJrcConfig, eventPath, parseJrcEvents, jrcEventMeaning, jrcEventLog, checkPath, parseJrcCheck, jrcVersionSentences, vrPort, readAudioRecord, parseAudioRecord, inferRate, parseLog, navSeries, navAt, navSampleAt, navNearestAt, ALERT_STALE_MS, bellPorts, conningSeries, eventsInWindow, alarmTable, alarmSpanAt, standardAlert, alertTitleKey, decodeAis, stats, checksumOk, streamSummary, sourceIndex, sentenceUses, isBellStep };
+  const api = { READ_CONCURRENCY, mapLimit, orderedReads, classify, findSources, sourceEntries, explainNoAudio, indexEntries, recognizedPath, screenPath, configPath, listedPath, parseScreen, parseOldScreen, screenImage, parseJrcConfig, eventPath, parseJrcEvents, jrcEventMeaning, jrcOldEventMeaning, jrcPanelCode, jrcEventLog, checkPath, parseJrcCheck, jrcVersionSentences, vrPort, readAudioRecord, parseAudioRecord, inferRate, parseLog, navSeries, navAt, navSampleAt, navNearestAt, ALERT_STALE_MS, bellPorts, conningSeries, eventsInWindow, alarmTable, alarmSpanAt, standardAlert, alertTitleKey, decodeAis, stats, checksumOk, streamSummary, sourceIndex, sentenceUses, isBellStep };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.VDR = api;
 })(typeof self !== 'undefined' ? self : this);

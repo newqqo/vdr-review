@@ -1101,7 +1101,7 @@ $('loadbtn').onclick = async () => {
       } catch (e) { S.streams.configError = e; }
     }
     for (const o of S.streams.nmea) if (switches?.ports.has(o.port) && !o.uses.includes('inputs')) o.uses.push('inputs');
-    // JCY-1900 的 event/event###.evt：VDR 自己的事件紀錄。每檔最多 1 萬筆（約 400 kB），全部讀完才知道載入開始時哪些狀況仍在發生；
+    // JRC 的 event/event###.evt：VDR 自己的事件紀錄。每檔最多 1 萬筆（約 400 kB），全部讀完才知道載入開始時哪些狀況仍在發生；
     // 讀不出來的檔只在資料流清單註明，不影響核聽。
     S.jrcEvents = null;
     if (!S.cls.furuno && S.cls.events?.length) {
@@ -1615,7 +1615,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
 
   // ---- 資料流清單與本聲道資料狀況（view_streams.js）----
   const { renderStreams, renderDataStatus, versionInfo } = VDRStreamsView.create({ ...view, nav, sel, codecName, fmtDur, fmtOffset, clockRest, CLOCK_WARN_S,
-    named: events.named, inputConf: events.inputConf, screenFrameInfo: events.screenFrameInfo, isOldEvent: events.isOldEvent,
+    named: events.named, inputConf: events.inputConf, screenFrameInfo: events.screenFrameInfo,
     checkSummary: events.checkSummary, checkItem: events.checkItem });
   $('datast').addEventListener('click', (e) => { const b = e.target.closest('[data-t]'); if (b) au.currentTime = Math.max(0, +b.dataset.t - 1); });
   sel.addEventListener('change', renderDataStatus); sel.addEventListener('change', () => drawSeekmap());
