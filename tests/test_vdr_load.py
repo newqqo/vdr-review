@@ -116,22 +116,52 @@ def test_ais_files_stand_alone_and_those_that_cannot_be_read_are_named():
     plan = "plan.csv：找不到欄位：base station time stamp（標題列：nothing, here）"
     alone, several, none, taiwan = r["seen"]
     assert alone["said"] == ["讀不出船位資料，請確認是 GateHouse 下載的 CSV 或 ZIP。", plan] and alone["ships"] == {}
-    loaded = "✓ 2 個檔案、3 筆船位（2 艘船），2030-01-01 08:00 ～ 09:30"
+    loaded = "✓ 2 個檔案、3 筆船位（2 艘船），2030-01-01 08:00 ～ 09:30，沒有 COG、HDG 欄位"
     assert several["said"] == [loaded, "empty.csv：CSV 是空的", plan, "later.csv：沒有可用船位（1 筆資料不完整）", "cut.csv 的內容損壞",
                                "all.zip／voyage.csv：找不到欄位：base station time stamp（標題列：mmsi, port）"]
     assert several["ships"] == {"200000101": 2, "200000102": 1} and several["sources"] == ["one.csv", "all.zip"]
     # Nothing readable among the files chosen next: the tracks stay.
-    assert none["said"] == [loaded, plan, "no.zip：ZIP 裡沒有 CSV 檔"] and none["ships"] == several["ships"] and none["sources"] == several["sources"]
+    assert none["said"] == [loaded, plan, "readme.txt 沒有讀取", "no.zip：ZIP 裡沒有 CSV 檔"] and none["ships"] == several["ships"] and none["sources"] == several["sources"]
     # Headings and names in Big5; the last day is named when it is another one.
-    assert taiwan["said"] == ["✓ 1 個檔案、2 筆船位（1 艘船），2030-01-02 07:20 ～ 08:10"] and r["name"] == "合成船"
-    assert r["english"] == "✓ 2 files, 3 positions (2 vessels), 2030-01-01 08:00 – 09:30"
+    assert taiwan["said"] == ["✓ 1 個檔案、2 筆船位（1 艘船），2030-01-02 07:20 ～ 08:10，沒有 COG、HDG 欄位"] and r["name"] == "合成船"
+    assert r["english"] == "✓ 2 files, 3 positions (2 vessels), 2030-01-01 08:00 – 09:30, no COG, HDG column"
     # The browser offers a corrected file of the same name again only when the field was emptied.
     assert all(s["value"] == "" for s in r["seen"])
 
 
+def test_files_of_other_programs_are_read_or_named():
+    r = case("aisKinds")
+    # Knots as they are, m/s and km/h turned into knots; miles per hour are not known.
+    assert r["speeds"] == {"sog": [5, 90, 91], "sog (kn)": [5, 90, 91], "speed over ground [m/s]": [9.72, 90, 91], "speed (km/h)": [2.7, 90, 91], "sog (mph)": [None, 90, 91]}
+    assert r["zones"] == ["✓ 1 個檔案、5 筆船位（1 艘船），2030-01-01 08:00 ～ 08:04，略過 1 筆不完整資料", [0, 1, 2, 3, 4]]
+    assert r["odd"] == "合成船", "one odd byte does not change the letters of the others"
+    # The report in both files counts once, and the blank name in the second one is no name.
+    assert r["overlap"] == ["✓ 2 個檔案、3 筆船位（1 艘船），2030-01-01 08:00 ～ 08:02，沒有 SOG、COG、HDG 欄位", "ONE"]
+    said, ships = r["nested"]
+    assert ships == ["200000101", "200000102"] and said[0].startswith("✓ 2 個檔案、2 筆船位（2 艘船）")
+    assert said[1:] == ["report.xlsx 沒有讀取", "inner.zip/deeper.zip 沒有讀取", "inner.zip/notes.txt 沒有讀取"]
+
+
+def test_chart_files_that_are_cut_off_or_have_no_names_say_so():
+    r = case("chartKinds")
+    named, no_names = [["light_P_1", "ONE", "TWO", "THREE"]], "light_P_1 的屬性表（.dbf）不在或不完整，缺少名稱"
+    assert r["right"] == r["small"] == {"said": [], "layers": named}
+    assert r["cut"] == {"said": ["light_P_1 的 .shp 檔損壞或不完整"], "layers": []}, "cut between two records"
+    assert r["short"] == {"said": [no_names], "layers": [["light_P_1", "ONE", "TWO", None]]} and r["none"] == {"said": [no_names], "layers": [["light_P_1", None, None, None]]}
+    # The other parts of a shapefile are not named.
+    assert r["beside"] == {"said": ["wrecks.kml 沒有讀取"], "layers": named} and r["nested"] == {"said": ["area.gpkg 沒有讀取"], "layers": named}
+    assert r["kml"]["layers"] == [] and len(r["kml"]["said"]) == 1 and "SHP" in r["kml"]["said"][0]
+
+
+def test_chart_layers_lie_on_the_ships_side_of_180_degrees():
+    r = case("chartSides")
+    assert r["west"] == [180.1, 179.8, [[180.1, 180.2], [179.9, 180]]]
+    assert r["east"] == [-179.9, -180.2, [[-179.9, -179.8], [-180.1, -180]]]
+
+
 def test_chart_layers_stand_alone_and_other_datums_are_refused():
     r = case("chartFiles")
-    assert r["some"] == {"said": ["已讀取 助導航設施：2 筆", "channel_P_1.shp 的內容損壞", "wrecks_P_1 的 .shp 檔損壞或不完整"], "layers": [["light_P_1", 2, None]]}
+    assert r["some"] == {"said": ["已讀取 助導航設施：2 筆", "channel_P_1.shp 的內容損壞", "light_P_1 的屬性表（.dbf）不在或不完整，缺少名稱", "wrecks_P_1 的 .shp 檔損壞或不完整"], "layers": [["light_P_1", 2, None]]}
     assert r["kept"] == {"said": ["已讀取 助導航設施：2 筆", "wrecks_P_1 的 .shp 檔損壞或不完整"], "layers": [["light_P_1", 2, None]]}
     # Names in Big5 in the ZIP and far down in the table; a last character cut by the width of the field.
     assert r["big"] == ["沉船_P_1", "燈塔_P_1", "航道_P_1"] and r["late"] == "合成燈塔" and r["short"] == ["合成", "沉船"]
@@ -146,3 +176,5 @@ def test_a_corrected_chart_file_takes_the_place_of_the_earlier_one():
     assert r["first"] == r["again"] == [[lights, 1], [wrecks, 1]]
     assert r["corrected"] == [[lights, 3], [wrecks, 1]] and r["beside"] == [[lights, 4], [wrecks, 1]]
     assert sorted(r["held"]) == [1, 1, 3]
+    # All layers of the earlier file go, also those the later one has under another name or not at all; a file that cannot be read replaces nothing.
+    assert r["later"] == r["unread"] == [[lights, 3]] and r["names"] == ["a.zip/light_P_2", "b.zip/light_P_1"]

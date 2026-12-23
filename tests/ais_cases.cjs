@@ -111,7 +111,7 @@ const cases = {
     };
     return { short: run(2, 60000), long: run(30, 10000) };
   },
-  // The selected ship's track in a file from ashore: two ships with one number are two lines, a wrong position none. What the VDR received is joined as it came.
+  // The selected ship's track: two ships with one number are two lines, a wrong position none, whoever received them.
   otherLines() {
     const view = require('node:fs').readFileSync(SRC + '/view_map.js', 'utf8'), D = require(SRC + '/dsp.js'), a = view.indexOf('  function drawOtherStatic() {'), code = view.slice(a, view.indexOf('\n  }\n', a) + 5);
     const near = Array.from({ length: 20 }, (_, i) => [i * 30000 + 7000, 1, 2, 0, null, 0]), far = Array.from({ length: 100 }, (_, i) => [i * 6000, 1.2 - i / 20000, 2, 1.8, 180, 180]), wrong = far.map((r, i) => i === 50 ? [r[0], 5, 5, 2, 180, 180] : r);
@@ -122,7 +122,7 @@ const cases = {
       return lines;
     };
     const both = [...near, ...far].sort((p, q) => p[0] - q[0]);
-    return { both: run('gatehouse', both).sort((p, q) => p - q), wrong: run('gatehouse', wrong), vdr: run('vdr', both) };
+    return { both: run('gatehouse', both).sort((p, q) => p - q), wrong: run('gatehouse', wrong), vdr: run('vdr', both).sort((p, q) => p - q) };
   },
   // How long the last report stays on the map: a vessel, then a station.
   age() {

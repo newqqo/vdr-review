@@ -180,15 +180,17 @@ function create(deps) {
   }
   function drawChart(layer, g) {
     const color = CHART_COLOR[layer.kind] || CHART_COLOR.other, dashed = layer.kind === 'channels' || layer.kind === 'lights';
+    // Longitudes are taken nearest to the ship, each part of a feature as a whole.
+    const beside = (/** @type {number[][]} */ line) => { const by = line.length ? near(line[0][0], line[0][1])[1] - line[0][1] : 0; return by ? line.map(([lat, lon]) => [lat, lon + by]) : line; };
     for (const f of layer.features) {
       let shape;
       if (layer.geometry === 'point') {
         const opts = { radius: layer.kind === 'wrecks' ? 4 : 3, color, weight: 1, fillColor: layer.kind === 'lights' ? '#facc15' : color, fillOpacity: 0.9 };
-        for (const at of Array.isArray(f.g[0]) ? f.g : [f.g]) L.circleMarker(at, opts).bindTooltip(() => chartTip(layer, f.p)).addTo(g);
+        for (const at of Array.isArray(f.g[0]) ? f.g : [f.g]) L.circleMarker(near(at[0], at[1]), opts).bindTooltip(() => chartTip(layer, f.p)).addTo(g);
         continue;
       }
-      if (layer.geometry === 'line') shape = L.polyline(f.g, { color, weight: layer.kind === 'depth' ? 1 : 1.5, opacity: layer.kind === 'depth' ? 0.55 : 0.9, dashArray: dashed ? '6 4' : null });
-      else shape = L.polygon(f.g, { color, weight: 1, opacity: 0.8, fillOpacity: 0.04, dashArray: layer.kind === 'channels' ? '6 4' : null });
+      if (layer.geometry === 'line') shape = L.polyline(f.g.map(beside), { color, weight: layer.kind === 'depth' ? 1 : 1.5, opacity: layer.kind === 'depth' ? 0.55 : 0.9, dashArray: dashed ? '6 4' : null });
+      else shape = L.polygon(f.g.map(beside), { color, weight: 1, opacity: 0.8, fillOpacity: 0.04, dashArray: layer.kind === 'channels' ? '6 4' : null });
       shape.bindTooltip(() => chartTip(layer, f.p), { sticky: true }).addTo(g);
     }
   }
@@ -308,8 +310,8 @@ function create(deps) {
     othPoly.bindTooltip(() => esc(names[osel.value] || osel.value) + ($('fixed').checked ? esc(tr('map.fixedMedian')) : ''));
     for (const [source, key, dashArray] of [['vdr', 'aisVdr', null], ['gatehouse', 'aisGatehouse', '6 6']]) {
       const arr = aisSources[source][osel.value], inUse = arr === otherTrack();
-      // The VDR's reports are joined as received; in a file from ashore, two ships with one MMSI get a line each, and a wrong position none.
-      for (const way of !arr ? [] : source === 'vdr' ? [arr] : VDRVesselsView.ways(arr)) L.polyline(DSP.trackLines(way.map(here)), { color: '#e07b00', weight: inUse ? 3 : 2, opacity: inUse ? 0.95 : 0.6, dashArray })
+      // Two ships with one MMSI get a line each, and a wrong position none.
+      for (const way of arr ? VDRVesselsView.ways(arr) : []) L.polyline(DSP.trackLines(way.map(here)), { color: '#e07b00', weight: inUse ? 3 : 2, opacity: inUse ? 0.95 : 0.6, dashArray })
         .bindTooltip(() => esc(tr(key))).addTo(othTracks);
     }
   }
@@ -575,8 +577,9 @@ function create(deps) {
       while (lo < hi) { const m = (lo + hi) >> 1; if (H[m][0] < t - 900) lo = m + 1; else hi = m; }
       for (let i = lo; i < H.length && H[i][0] <= t; i++) {
         const r = H[i];
+        if (r[1] == null) continue;
         tr.push(here(r));
-        if (od && gi && r[0] >= t - 600 && r[0] % gi === 0) L.polygon(hullLL(r[1], r[2], r[3], od), { color: '#7fd6d6', weight: 1, fill: false, opacity: 0.8 }).addTo(ghosts);
+        if (od && r[3] != null && gi && r[0] >= t - 600 && r[0] % gi === 0) L.polygon(hullLL(r[1], r[2], r[3], od), { color: '#7fd6d6', weight: 1, fill: false, opacity: 0.8 }).addTo(ghosts);
       }
       trail.setLatLngs(DSP.trackLines(tr)); trailEnd = t;
     }

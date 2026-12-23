@@ -1,5 +1,5 @@
 // 讀取 AIS 航跡 CSV（GateHouse aisWeb「CSV Raw Data Export」或本系統分析CSV），亦可直接讀其下載的 ZIP。
-// 依欄名辨識，回傳 {tracks:{mmsi:[[tMs,lat,lon,sog,cog,hdg|null]]}, names:{mmsi:name}, rows, skipped}
+// 依欄名辨識，回傳 {tracks:{mmsi:[[tMs,lat,lon,sog,cog,hdg|null]]}, names:{mmsi:name}, rows, skipped, missing}
 (function (root) {
   'use strict';
   const node = typeof module !== 'undefined' && module.exports;
@@ -20,6 +20,19 @@ function coreError(key, params = {}) {
     cog: ['course over ground', 'cog_deg', 'cog', 'course'],
     hdg: ['heading', 'heading_deg', 'hdg', 'true heading'],
   };
+  // The unit in brackets after a name. Knots and degrees are what is read; other speeds are turned into knots, and a column in any other unit is not known.
+  const KNOTS = { kn: 1, kt: 1, kts: 1, knot: 1, knots: 1, '節': 1, '节': 1, 'ノット': 1, 'm/s': 3.6 / 1.852, mps: 3.6 / 1.852, 'km/h': 1 / 1.852, kmh: 1 / 1.852, kph: 1 / 1.852 };
+  const DEGREES = { deg: 1, degree: 1, degrees: 1, '°': 1, '度': 1 };
+  /** Where a column stands and what its values are multiplied by. */
+  function column(head, k) {
+    const units = k === 'sog' ? KNOTS : ['lat', 'lon', 'cog', 'hdg'].includes(k) ? DEGREES : {};
+    for (let i = 0; i < head.length; i++) {
+      const m = /^(.*?)\s*[([（]\s*([^)\]）]*?)\s*[)\]）]$/.exec(head[i]);
+      if (COLS[k].includes(head[i])) return [i, 1];
+      if (m && COLS[k].includes(m[1]) && Object.hasOwn(units, m[2])) return [i, units[m[2]]];
+    }
+    return [-1, 1];
+  }
   const TZ = { UTC: 0, GMT: 0, Z: 0, CST: 8, TST: 8, TWT: 8, HKT: 8, SGT: 8, JST: 9, KST: 9 };
   const MON = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
 
@@ -73,38 +86,37 @@ function coreError(key, params = {}) {
     const result = local - tzMinutes * 60000;
     return Number.isFinite(result) ? result : null;
   }
+  /** Minutes east of UTC of a name, or of an offset as in +08, +0800 and UTC+08:00; null when it is neither. */
+  function zoneMinutes(text) {
+    const named = TZ[text.toUpperCase()];
+    if (named !== undefined) return named * 60;
+    const m = /^(?:UTC|GMT)?([+-])(\d{1,2})(?::?(\d{2}))?$/i.exec(text), minutes = m ? +m[2] * 60 + +(m[3] || 0) : 0;
+    return !m || +(m[3] || 0) > 59 || minutes > 840 ? null : m[1] === '-' ? -minutes : minutes;
+  }
   function parseTime(s, defaultTzHours) {
     s = String(s || '').trim();
-    let m = /^(\d{1,2}) ([A-Za-z]{3}) (\d{4}) (\d{1,2}):(\d{2}):(\d{2})(?:\.(\d+))? ?([A-Za-z]{1,4})?$/.exec(s);
+    const zone = (text) => text ? zoneMinutes(text) : defaultTzHours * 60;
+    let m = /^(\d{1,2}) ([A-Za-z]{3}) (\d{4}) (\d{1,2}):(\d{2}):(\d{2})(?:\.(\d+))? ?([A-Za-z+-][A-Za-z\d:+-]*)?$/.exec(s);
     if (m) {
-      const tz = m[8] ? TZ[m[8].toUpperCase()] : defaultTzHours;
-      if (tz == null || MON[m[2].toLowerCase()] == null) return null;
-      return calendarTime(+m[3], MON[m[2].toLowerCase()], +m[1], +m[4], +m[5], +m[6], m[7], tz * 60);
+      const tz = zone(m[8]), month = MON[m[2].toLowerCase()];
+      return tz == null || month == null ? null : calendarTime(+m[3], month, +m[1], +m[4], +m[5], +m[6], m[7], tz);
     }
-    m = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})[T ](\d{1,2}):(\d{2}):(\d{2})(?:\.(\d+))?(Z|[+-]\d{2}(?::?\d{2})?)?$/.exec(s);
-    if (m) {
-      let tz = defaultTzHours * 60;
-      if (m[8] === 'Z') tz = 0;
-      else if (m[8]) {
-        const g = /([+-])(\d{2}):?(\d{2})?/.exec(m[8] + '00');   // hours alone, as in +08, are whole hours
-        if (+g[3] > 59 || +g[2] > 14 || (+g[2] === 14 && +g[3] !== 0)) return null;
-        tz = (g[1] === '-' ? -1 : 1) * (+g[2] * 60 + +g[3]);
-      }
-      return calendarTime(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6], m[7], tz);
-    }
-    return null;
+    m = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})[T ](\d{1,2}):(\d{2}):(\d{2})(?:\.(\d+))? ?([A-Za-z+-][A-Za-z\d:+-]*)?$/.exec(s);
+    const tz = m && zone(m[8]);
+    return tz == null ? null : calendarTime(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6], m[7], tz);
   }
 
   function parseCsvText(text, defaultTzHours = 8) {
     const steps = csvSteps(text, defaultTzHours);
     for (;;) { const row = steps.next(); if (row.done) return row.value; }
   }
+  const MOTION = ['sog', 'cog', 'hdg'];
   function* csvSteps(text, defaultTzHours) {
     const rows = csvRows(text.replace(/^﻿/, '')), first = rows.next().value;
     if (!first) throw coreError('gatehouse.empty');
     const head = first.map((h) => h.trim().toLowerCase());
-    const idx = {};
-    for (const [k, names] of Object.entries(COLS)) idx[k] = head.findIndex((h) => names.includes(h));
+    const idx = {}, unit = {};
+    for (const k of Object.keys(COLS)) [idx[k], unit[k]] = column(head, k);
     for (const k of ['time', 'mmsi', 'lat', 'lon'])
       if (idx[k] < 0) throw coreError('gatehouse.column', { field: COLS[k][0], headers: first.join(', ') });
     // These two headings name the zone of times that carry none themselves.
@@ -124,6 +136,7 @@ function coreError(key, params = {}) {
       const lat = num(r, 'lat'), lon = num(r, 'lon');
       if (!Number.isFinite(t) || !mmsi || lat == null || lon == null || Math.abs(lat) > 90 || Math.abs(lon) > 180) { skipped++; continue; }
       let hdg = num(r, 'hdg'), sog = num(r, 'sog'), cog = num(r, 'cog');
+      if (sog != null && unit.sog !== 1) sog = Math.round(sog * unit.sog * 100) / 100;
       if (hdg != null && (hdg < 0 || hdg >= 360)) hdg = null;
       if (sog != null && (sog < 0 || sog >= 102.3)) sog = null; // AIS 102.3 = speed unavailable.
       if (cog != null && (cog < 0 || cog >= 360)) cog = null;
@@ -131,16 +144,23 @@ function coreError(key, params = {}) {
       if (seen.has(key)) continue; // GateHouse 同一則訊息常由多個基地臺重複收錄
       seen.add(key);
       (tracks[mmsi] ||= []).push([t, lat, lon, sog, cog, hdg]);
-      if (idx.name >= 0 && r[idx.name]) names[mmsi] = r[idx.name].trim();
+      const name = r[idx.name]?.trim();
+      if (name) names[mmsi] = name;
       n++;
     }
     for (const k of Object.keys(tracks)) tracks[k].sort((a, b) => a[0] - b[0]);
-    return { tracks, names, rows: n, skipped };
+    return { tracks, names, rows: n, skipped, missing: MOTION.filter((k) => idx[k] < 0) };
   }
 
-  /** Text of a file or a name in a ZIP: UTF-8 where the bytes are valid UTF-8 or say so, otherwise Big5, as older Windows programs in Taiwan write. */
+  /** Whether bytes are UTF-8 rather than Big5: a few odd bytes do not change the reading of the rest, so the one with fewer errors is taken. */
+  function isUtf8(bytes) {
+    try { new TextDecoder('utf-8', { fatal: true }).decode(bytes); return true; } catch (_) { /* counted below */ }
+    const errors = (label) => new TextDecoder(label).decode(bytes).split('\uFFFD').length;
+    return errors('utf-8') <= errors('big5');
+  }
+  /** Text of a file or a name in a ZIP: UTF-8, otherwise Big5, as older Windows programs in Taiwan write. */
   function decodeText(bytes, utf8 = bytes[0] === 0xEF && bytes[1] === 0xBB && bytes[2] === 0xBF) {
-    try { return new TextDecoder('utf-8', { fatal: !utf8 }).decode(bytes); } catch (_) { return new TextDecoder('big5').decode(bytes); }
+    return new TextDecoder(utf8 || isUtf8(bytes) ? 'utf-8' : 'big5').decode(bytes);
   }
   const crc32 = (bytes) => (node ? require('./project.js') : root.VDRProject).crc32(bytes);
 
@@ -177,9 +197,27 @@ function coreError(key, params = {}) {
     }
     return out;
   }
+  /** As unzipEntries, also from a ZIP inside the ZIP, one level deep. Files that can hold data and are not read are listed in `failed`. */
+  async function unzipNested(buf, keep, failed = null) {
+    const others = [], wanted = (path, deeper) => (name) => {
+      if (keep(name) || deeper && /\.zip$/i.test(name)) return true;
+      if (/\.(txt|xlsx?|km[lz]|geojson|gpkg|zip)$/i.test(name)) others.push(path + name);
+      return false;
+    };
+    const files = [];
+    for (const e of await unzipEntries(buf, wanted('', true), failed)) {
+      if (keep(e.name)) { files.push(e); continue; }
+      const inside = [];
+      try { for (const x of await unzipEntries(e.bytes, wanted(e.name + '/', false), failed && inside)) files.push({ ...x, name: e.name + '/' + x.name }); }
+      catch (err) { if (!failed) throw err; failed.push({ name: e.name, err }); }
+      for (const x of inside) failed.push({ ...x, name: e.name + '/' + x.name });
+    }
+    return { files, others: others.map((name) => ({ name, err: coreError('gatehouse.notRead', { name }) })) };
+  }
   async function unzipCsvs(buf, failed = null) {
-    const before = failed?.length, files = await unzipEntries(buf, (name) => /\.csv$/i.test(name), failed);
-    if (!files.length && failed?.length === before) throw coreError('gatehouse.noCsv');
+    const before = failed?.length, { files, others } = await unzipNested(buf, (name) => /\.csv$/i.test(name), failed), none = !files.length && failed?.length === before;
+    failed?.push(...others);
+    if (none) throw coreError('gatehouse.noCsv');
     return files.map((e) => ({ name: e.name, text: decodeText(e.bytes) }));
   }
 
@@ -187,7 +225,7 @@ function coreError(key, params = {}) {
     const tracks = Object.create(null), names = Object.create(null);
     let rows = 0, skipped = 0;
     for (const r of results) {
-      rows += r.rows; skipped += r.skipped;
+      skipped += r.skipped;
       Object.assign(names, r.names);
       // Append one at a time: spreading a long export into push() exceeds the engine's argument limit.
       for (const [m, arr] of Object.entries(r.tracks)) { const track = (tracks[m] ||= []); for (const p of arr) track.push(p); }
@@ -196,49 +234,15 @@ function coreError(key, params = {}) {
     let first = Infinity, last = -Infinity;
     for (const k of Object.keys(tracks)) {
       tracks[k].sort((a, b) => a[0] - b[0]);
-      const track = tracks[k] = tracks[k].filter((x, i, a) => !i || x[0] !== a[i - 1][0] || x[1] !== a[i - 1][1] || x[2] !== a[i - 1][2]);
+      // The same report in two files counts once.
+      const track = tracks[k] = tracks[k].filter((x, i, a) => { for (let j = i - 1; j >= 0 && a[j][0] === x[0]; j--) if (a[j][1] === x[1] && a[j][2] === x[2]) return false; return true; });
+      rows += track.length;
       first = Math.min(first, track[0][0]); last = Math.max(last, track.at(-1)[0]);
     }
-    return { tracks, names, rows, skipped, first, last };
+    return { tracks, names, rows, skipped, first, last, missing: MOTION.filter((k) => results.some((r) => r.missing?.includes(k))) };
   }
 
-  // 剔除明顯錯誤船位：保留能串成合理航跡（相鄰保留點隱含速度不超過60節，自報更快的船依其航速）的最多船位。
-  // 不以離整體中心多遠判斷：長航程的頭尾本來就離中心很遠。也不只和前一個保留點比，
-  // 否則一個保留下來的錯誤點會連帶刪掉其後的正確航跡。
-  function dropOutliers(arr) {
-    if (arr.length < 3) return arr;
-    const rad = Math.PI / 180;
-    const dist = (a, b) => {
-      const dlon = ((a[2] - b[2] + 540) % 360) - 180; // across the 180° meridian too
-      return Math.hypot((a[1] - b[1]) * 111132, dlon * 111320 * Math.cos((a[1] + b[1]) / 2 * rad));
-    };
-    // 60 knots, or a fifth more than both reports say themselves: some craft are faster.
-    const fits = (p, r) => dist(r, p) / Math.max(1, (r[0] - p[0]) / 1000) <= Math.max(31, 0.62 * Math.min(p[3] || 0, r[3] || 0));
-    // count[j]：以 j 結尾的最長合理航跡點數。逐一檢查前 CHECKED 個點；更早的點只需記住
-    // 點數最多的一個（best），接上前同樣要符合速度，例如航跡中斷很久後重新出現。
-    const CHECKED = 200, count = [], from = [];
-    let best = -1, end = -1;
-    for (let j = 0; j < arr.length; j++) {
-      const lo = Math.max(0, j - CHECKED);
-      if (lo > 0 && (best < 0 || count[lo - 1] >= count[best])) best = lo - 1;
-      count[j] = 1; from[j] = -1;
-      // Ties prefer the latest predecessor. Search backwards, replacing
-      // only for a strictly longer chain. Once the global maximum fits,
-      // no earlier point can improve it (usually the previous point fits).
-      for (let i = j - 1; i >= lo; i--) {
-        if (count[i] + 1 <= count[j] || !fits(arr[i], arr[j])) continue;
-        count[j] = count[i] + 1; from[j] = i;
-        if (count[i] === count[end]) break;
-      }
-      if (best >= 0 && count[best] + 1 > count[j] && fits(arr[best], arr[j])) { count[j] = count[best] + 1; from[j] = best; }
-      if (end < 0 || count[j] >= count[end]) end = j;
-    }
-    const out = [];
-    for (let j = end; j >= 0; j = from[j]) out.push(arr[j]);
-    return out.reverse();
-  }
-
-  const api = { parseCsvText, csvSteps, parseTime, unzipEntries, unzipCsvs, decodeText, merge, splitCsv, dropOutliers };
+  const api = { parseCsvText, csvSteps, parseTime, unzipEntries, unzipNested, unzipCsvs, isUtf8, decodeText, merge, splitCsv };
   if (node) module.exports = api;
   else root.AISCSV = api;
 })(typeof self !== 'undefined' ? self : this);

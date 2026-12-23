@@ -13,7 +13,7 @@ pytestmark = pytest.mark.skipif(not NODE, reason="node is not installed")
 
 
 def run_js(code):
-    prefix = "const G=require(" + json.dumps(GATEHOUSE) + ");\n"
+    prefix = "const G=require(" + json.dumps(GATEHOUSE) + "),V=require(" + json.dumps(GATEHOUSE.replace("gatehouse", "view_vessels")) + ");\n"
     result = subprocess.run([NODE, "-e", prefix + code], check=True, capture_output=True,
                             text=True, encoding="utf-8")
     return json.loads(result.stdout)
@@ -81,12 +81,12 @@ console.log(JSON.stringify({n,identical:JSON.stringify(sync)===JSON.stringify(x.
                       "first": 'one,\r\ntwo "quoted"', "last": [["z", 'ab"c', 'd"e', '"f']]}
 
 
-def test_speed_filter_keeps_latest_equal_length_chain_and_can_rejoin_an_older_one():
+def test_the_way_with_the_most_reports_can_rejoin_an_older_part():
     result = run_js(r"""
-const filter=points=>G.dropOutliers(points).map(x=>x[0]);
+const main=points=>V.plausible(points).map(x=>x[0]);
 const tie=[[0,0,0],[1000,.001,0],[3000,.0005,0]];
 const gap=[[0,1,0],[1000,1,0],...Array.from({length:200},(_,i)=>[2000+i*1000,2+i/100,0]),[202000,1,0]];
-console.log(JSON.stringify([filter(tie),filter(gap)]));
+console.log(JSON.stringify([main(tie),main(gap)]));
 """)
     assert result == [[1000, 3000], [0, 1000, 202000]]
 

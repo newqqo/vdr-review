@@ -41,6 +41,10 @@ def test_the_closest_moment_of_a_whole_period():
     assert r["early"]["t"] == 240000 and r["early"]["range"] > 0.7
     assert r["late"]["t"] == 480000 and 90 < r["late"]["bearing"] < 180
     assert r["wrong"] == r["meet"], "a position that jumps away and back is not a close pass"
+    # Speed and course are those of the last report by then, also when the ships were closest at a report.
+    assert r["turned"] == [2, 90]
+    # Heard every two minutes: where the ship was in between is not known, and she may have been closer.
+    assert r["gaps"] == [0, 120000, 120000]
     assert r["berthed"] is None and (r["leaving"]["t"], r["leaving"]["range"]) == (199000, 0.05)
     assert r["unknown"]["range"] == 0.05, "an unknown speed is not taken for a stopped ship"
     assert r["nothing"] == [None, None, None]
@@ -97,29 +101,64 @@ def test_a_position_of_the_own_ship_alone_counts_at_its_own_time():
     for name in ("seldom", "once"):
         assert (r[name]["offered"], r[name]["label"]) == (1, "candidate 200") and r[name]["table"][:2] == [270 if name == "seldom" else 300, 200], name
         assert abs(r[name]["table"][2] - int(r[name]["model"].split()[0])) <= 1, name
-    assert r["lost"] is None, "two that contradict each other are both unknown"
+    assert r["seldom"]["gap"] == 90 and r["once"]["gap"] == 0
+    assert r["lost"] == [300, 200, 180], "of two that contradict each other the nearer one"
+
+
+def test_what_is_not_known_breaks_the_curve_and_the_model_follows_the_rule_of_the_table():
+    r = case("missing")
+    for name in ("positions", "heading"):
+        assert (r[name]["rows"], r[name]["known"], r[name]["between"], r[name]["after"]) == (601, 402, None, True), name
+    # The hulls are known up to 200 s; without a heading the antennas came closer after that.
+    assert r["positions"]["model"] == "456 m at 200" and r["heading"]["model"] == "modelAntennas 300 at 300"
+
+
+def test_a_ship_turns_the_short_way_round_between_two_reports():
+    assert case("heading") == [5, 110, 80, 175, 12]
 
 
 def test_a_wrong_position_of_a_ship_seldom_heard_is_left_out_and_no_true_one():
     r = case("strays")
     assert r["moored"] == [0, 1] and r["small"] == [0, 1]
-    assert r["noSpeed"] == 0, "without a reported speed nothing says that it is wrong"
+    assert r["noSpeed"] == 0, "without a reported speed a ship may have done 60 kn"
     assert r["reports"] and r["lost"] == 0
     assert r["passed"][1] == 1300, "not the 0 m of the wrong position"
+    # Meters off the track from which a single wrong position does not count; a speed of 0 kn that cannot be true is not used.
+    assert r["off"] == [180, 200, 320]
+    # The report after the period shows that the last one in it is wrong.
+    assert r["end"] == 4000
 
 
 def test_two_ships_with_one_number_are_measured_apart():
     r = case("sameNumber")
-    assert r["near"]["label"] == "candidate 150" and r["both"] == r["near"]
-    assert (r["run"], r["some"]) == (0, 0)
+    assert r["near"]["label"] == "candidate 150" and not r["near"]["marked"] and r["near"]["broken"] is None
+    # Offered in the list, with the same distances, and marked.
+    assert r["both"] == {**r["near"], "marked": True, "broken": [2, None]}
+    # Without speeds, heard only while the other one is silent, heard four times, a third ship, a speed of 0 kn all the way.
+    others = r["others"]
+    assert [others[k] for k in ("noSpeeds", "alone", "four", "three", "stuck")] == [[1, True, 165, 2], [1, True, 158, 2], [1, True, 154, 2], [1, True, 165, 3], [1, True, 165, 2]]
+    # Fifteen reports in a row at another place, or eleven scattered ones: two readings, of which the nearer one counts.
+    assert (r["run"]["label"], r["run"]["marked"], r["some"]["offered"], r["some"]["marked"]) == ("candidate 161", True, 1, True)
+    # Two reports are no ship, but the distance of the nearer one is told.
+    assert (r["twice"]["marked"], r["twice"]["table"][1], r["twice"]["broken"]) == (True, 6899, [1, 154])
+
+
+def test_the_closest_row_says_what_its_distance_rests_on():
+    r = case("table")
+    assert r["1"][0] == "ONE · notContinuous" and r["1"][2] == ["targets.tracks 2"]
+    assert r["2"][0] == "TWO · notContinuous" and r["2"][2][0] == "targets.tracks 1" and r["2"][2][1].startswith("targets.leftOut 0.11/301")
+    assert r["3"][0] == "THREE" and r["3"][1].endswith("targets.apart 180")
+    # Nothing is added where the positions are continuous. The name says it to those who cannot see the row's tooltip.
+    assert r["4"][0] == "FOUR" and "·" not in r["4"][1] and r["4"][2] == []
+    assert [r[k][3] for k in "1234"] == [2, 3, 1, 1]
 
 
 def test_every_report_of_a_file_from_ashore_counts_and_a_wrong_position_makes_no_close_pass():
     r = case("ashore")
     # The nearer of two ships with one number, and a craft faster than 60 knots.
     assert r["both"] == [0, [300, 150]] and r["fast"] == [0, [300, 898]]
-    # A wrong position is kept too, but is no distance of the period and no row of the table; the VDR's own reports are shown as received.
-    assert r["wrong"] == [0, [600, 1500]] and r["now"] == [[6], [3485], [3435]]
+    # A wrong position is kept too, but is no distance of the period and no row of the table, whoever received it.
+    assert r["wrong"] == [0, [600, 1500]] and r["now"] == [[3485], [3485], [3435]]
 
 
 def test_the_hull_distance_is_not_given_where_it_could_have_been_less():
@@ -140,7 +179,7 @@ def test_vessels_are_listed_by_their_true_distance():
     assert r["known"] == 3601 and r["passing"] == 100
     assert r["berth"] == 40, "a ship on the next berth is listed while both lie still"
     assert abs(r["wrong"] - 4000) < 10 and (r["dropped"], r["same"]) == (1, True), "one wrong position is no close pass"
-    assert r["few"] == [0, 1, 2] and r["limited"] == [True] * 5
+    assert r["few"] == [0, 1, 1] and r["limited"] == [True] * 5
     # Headings on both sides of north have their middle there.
     assert r["headings"] == [0, 350, 90, 180, None, None]
 

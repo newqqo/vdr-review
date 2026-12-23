@@ -611,8 +611,10 @@ $('fchartAdd').onchange = async (e) => {
   clearTimeout(chartNoteTimer);
   text('chartaddsum', 'chart.reading');
   const { layers, failed } = await readCharts(files);
-  // The same file chosen again is drawn once; one of the same name with other content takes its place.
-  const added = layers.filter((l) => !S.charts.some((c) => c.id === l.id && c.content === l.content)), replaced = S.charts.filter((c) => added.some((l) => l.id === c.id));
+  // The same file chosen again is drawn once; one of the same name with other content takes the place of all its layers.
+  const of = (all, file) => all.filter((l) => l.file === file), content = (all) => all.map((l) => l.id + l.content).sort().join();
+  const changed = [...new Set(layers.map((l) => l.file))].filter((file) => content(of(S.charts, file)) !== content(of(layers, file)));
+  const added = layers.filter((l) => changed.includes(l.file)), replaced = S.charts.filter((c) => changed.includes(c.file));
   S.charts = S.charts.filter((c) => !replaced.includes(c)).concat(added); S.addCharts?.(added, replaced);
   html('chartaddsum', () => chartSummary(layers, failed));
   if (!failed?.length) chartNoteTimer = setTimeout(() => { htmlBindings.delete('chartaddsum'); $('chartaddsum').textContent = ''; }, 10000);
@@ -750,7 +752,7 @@ function aisReport() {
   const csv = S.csv, failed = S.csvFailed, files = S.csvNames.length;
   const span = (a, b) => tr('csvSpan', { start: a.slice(0, 16), end: b.slice(a.slice(0, 10) === b.slice(0, 10) ? 11 : 0, 16) });
   S.csvReport = () => [csv ? esc('✓ ' + tr('csvSummary', { files, rows: csv.rows, ships: Object.keys(csv.tracks).length }) + span(fmtDT(csv.first), fmtDT(csv.last))
-    + (csv.skipped ? tr('csvSkipped', { count: csv.skipped }) : '')) : errHTML(tr('csvUnreadable')), ...failed.map((x) => errHTML(fileError(x.name, x.err)))].join('<br>');
+    + (csv.skipped ? tr('csvSkipped', { count: csv.skipped }) : '') + (csv.missing.length ? tr('csvNoColumn', { fields: csv.missing.join(tr('sep.list')).toUpperCase() }) : '')) : errHTML(tr('csvUnreadable')), ...failed.map((x) => errHTML(fileError(x.name, x.err)))].join('<br>');
   html('csvsum', S.csvReport);
 }
 $('fcsv').onchange = async (e) => {

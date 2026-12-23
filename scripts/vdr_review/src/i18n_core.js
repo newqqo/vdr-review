@@ -220,11 +220,12 @@ const rows=[
  ['gatehouse.directory','ZIP 目錄損壞','ZIP directory is damaged','ZIP のディレクトリーが破損しています','ZIP 目录损坏'],
  ['gatehouse.damaged','{name} 的內容損壞','{name} is damaged','{name} の内容が破損しています','{name} 的内容损坏'],
  ['gatehouse.noCsv','ZIP 裡沒有 CSV 檔','The ZIP contains no CSV file','ZIP に CSV ファイルがありません','ZIP 里没有 CSV 文件'],
+ ['gatehouse.notRead','{name} 沒有讀取','{name} was not read','{name} は読み込んでいません','{name} 没有读取'],
  ['gatehouse.compression','不支援的壓縮方式：{method}','Unsupported compression method: {method}','未対応の圧縮方式：{method}','不支持的压缩方式：{method}'],
  ['charts.noShapefile','{name} 裡沒有 Shapefile（.shp）','{name} contains no shapefile (.shp)','{name} にシェープファイル（.shp）がありません','{name} 里没有 Shapefile（.shp）'],
  ['charts.useShp','{name} 是 KML 版本；請改選同一份圖資的 SHP 版本 ZIP','{name} is the KML version; choose the SHP version of the same data instead','{name} は KML 版です。同じ地図データの SHP 版 ZIP を選んでください','{name} 是 KML 版本；请改选同一份图资的 SHP 版本 ZIP'],
  ['charts.shp','{name} 的 .shp 檔損壞或不完整','{name}: the .shp file is damaged or incomplete','{name} の .shp ファイルが破損しているか不完全です','{name} 的 .shp 文件损坏或不完整'],
- ['charts.dbf','{name} 的 .dbf 屬性表損壞','{name}: the .dbf attribute table is damaged','{name} の .dbf 属性表が破損しています','{name} 的 .dbf 属性表损坏'],
+ ['charts.noNames','{name} 的屬性表（.dbf）不在或不完整，缺少名稱','{name}: the attribute table (.dbf) is missing or incomplete, so names are missing','{name} の属性表（.dbf）がないか不完全なため、名称が欠けています','{name} 的属性表（.dbf）不在或不完整，缺少名称'],
  ['charts.shapeType','{name} 的圖形類型 {type} 不支援','{name}: shape type {type} is not supported','{name} の図形タイプ {type} には対応していません','{name} 的图形类型 {type} 不支持'],
  ['charts.projection','{name} 不是 WGS84 經緯度（例如 TWD97 平面座標或 TWD67）；請選 WGS84 經緯度的圖資','{name} is not in WGS84 longitude/latitude (for example TWD97 grid meters or TWD67); choose WGS84 longitude/latitude data','{name} は WGS84 経緯度ではありません（例：TWD97 平面座標、TWD67）。WGS84 経緯度のデータを選んでください','{name} 不是 WGS84 经纬度（例如 TWD97 平面坐标或 TWD67）；请选 WGS84 经纬度的图资'],
  ['charts.tooLarge','{name} 的點數太多，無法在瀏覽器中顯示','{name} has too many points to draw in the browser','{name} は点が多すぎてブラウザーで表示できません','{name} 的点数太多，无法在浏览器中显示']

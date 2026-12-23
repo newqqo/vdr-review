@@ -94,5 +94,5 @@ def test_the_own_track_of_a_file_keeps_its_lines_and_limits_its_points():
     assert short["one"]["points"] == 1440 and long["one"]["points"] == 8640
 
 
-def test_two_ships_with_one_number_in_a_file_are_drawn_as_two_lines():
-    assert case("otherLines") == {"both": [20, 100], "wrong": [99], "vdr": [120]}
+def test_two_ships_with_one_number_are_drawn_as_two_lines():
+    assert case("otherLines") == {"both": [20, 100], "wrong": [99], "vdr": [20, 100]}

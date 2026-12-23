@@ -126,8 +126,8 @@
       const own = near && ahead({ lat: near.lat, lon: near.lon, sog: value('sog'), cog: value('cog') }, ms - near.t), out = [];
       for (const mmsi of all) {
         const track = V.aisTrack(aisSources, mmsi, $('aisSource').value);
-        // A wrong position in a file from ashore would pass for a close approach.
-        const at = track && V.targetAt(track === aisSources.vdr[mmsi] ? track : V.onWays(track), ms);
+        // A wrong position would pass for a close approach.
+        const at = track && V.targetAt(V.onWays(track), ms);
         if (!at) continue;
         const [, lat, lon, sog, cog] = at.row, more = ais.details?.[mmsi] || {}, type = shipType(more.type);
         const place = own ? approach(own, ahead({ lat, lon, sog, cog }, at.age)) : { range: null, bearing: null, cpa: null, tcpa: null };
@@ -146,13 +146,16 @@
         const sized = (/** @type {any} */ s) => s ? V.hullSize(s) : null;
         passes = { key, tracks: S.csv?.tracks, rows: all.flatMap(mmsi => { const track = V.aisTrack(aisSources, mmsi, source), pass = track && V.nearestPass(nearest, track, sized(ais.statics[mmsi])); return pass ? [{ mmsi, ...pass }] : []; }) };
       }
-      return passes.rows.map(({ mmsi, t, range, bearing, row, hull }) => {
+      return passes.rows.map(({ mmsi, t, range, bearing, row, hull, gap, broken }) => {
         const type = shipType(ais.details?.[mmsi]?.type);
-        return { mmsi, name: names[mmsi] || '', range, hull, at: t, bearing, sog: row[3], cog: row[4], type: type ? tr('targets.ship.' + type) : '', callsign: ais.statics[mmsi]?.callsign || '' };
+        return { mmsi, name: names[mmsi] || '', range, hull, at: t, gap, broken, bearing, sog: row[3], cog: row[4], type: type ? tr('targets.ship.' + type) : '', callsign: ais.statics[mmsi]?.callsign || '' };
       });
     }
-    const cell = /** @type {Record<string, (r: any) => string>} */ ({ hull: r => num(r.hull, 0), at: r => fmtClock(r.at / 1000).slice(0, 8), name: r => r.name || tr('unknownVessel'), mmsi: r => r.mmsi, range: r => miles(r.range), bearing: r => deg(r.bearing), cpa: r => miles(r.cpa), tcpa: r => clock(r.tcpa),
+    const cell = /** @type {Record<string, (r: any) => string>} */ ({ hull: r => num(r.hull, 0), at: r => fmtClock(r.at / 1000).slice(0, 8) + (r.gap ? ' · ' + tr('targets.apart', { seconds: Math.round(r.gap / 1000) }) : ''),
+      name: r => (r.name || tr('unknownVessel')) + (r.broken ? ' · ' + tr('notContinuous') : ''), mmsi: r => r.mmsi, range: r => miles(r.range), bearing: r => deg(r.bearing), cpa: r => miles(r.cpa), tcpa: r => clock(r.tcpa),
       sog: r => num(r.sog), cog: r => deg(r.cog), type: r => r.type || '—', callsign: r => r.callsign || '—', destination: r => r.destination || '—', imo: r => r.imo || '—', age: r => Math.round(r.age) + ' s' });
+    /** Why the positions of a vessel are not continuous: her tracks, and the report left out that would have been nearer. @param {any} r */
+    const reason = r => !r.broken ? '' : '\n' + tr('targets.tracks', { count: r.broken.count }) + (r.broken.left ? '\n' + tr('targets.leftOut', { range: miles(r.broken.left.range), time: fmtClock(r.broken.left.t / 1000).slice(0, 8) }) : '');
     function build() {
       built = true; lines.clear(); last = ''; settled = ''; shownWidths = ''; textWidths.clear();
       if (pen) pen.font = '700 13px ' + getComputedStyle(box).fontFamily;
@@ -201,11 +204,11 @@
         if (place === line || place?.nextSibling === line) place = line.nextSibling;   // the row passed over is put in its place when its turn comes
         else body.insertBefore(line, place);
         if (!write) return;
-        if (mode === 'period') { line.dataset.at = r.at; line.title = fmtDT(r.at); }
+        if (mode === 'period') { line.dataset.at = r.at; line.title = fmtDT(r.at) + reason(r); }
         columns.forEach((k, c) => { const at = /** @type {any} */ (line).cells[c], text = cell[k](r), node = k === 'name' ? at.firstChild : at; if (node.textContent !== text) { node.textContent = text; wide[c] = Math.max(wide[c], widthOf(text)); } });
         const chosen = osel.value === r.mmsi, button = /** @type {any} */ (line).cells[0].firstChild;
         line.className = [mode === 'now' && close(r, limits) && 'close', r.faded && 'stale', chosen && 'chosen'].filter(Boolean).join(' ');
-        button.setAttribute('aria-pressed', String(chosen)); button.title = tr(mode === 'now' ? 'targets.choose' : 'targets.go');
+        button.setAttribute('aria-pressed', String(chosen)); button.title = tr(mode === 'now' ? 'targets.choose' : 'targets.go') + reason(r);
       });
       const widths = wide.map(w => w + 16 + 'px').join(' ');
       if (widths !== shownWidths) { shownWidths = widths; box.querySelector('table').style.setProperty('--cols', widths); }
