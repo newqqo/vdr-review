@@ -105,7 +105,9 @@ body:not(.reviewing) :is(.layout-actions,.sessionbar){display:none}
 #playbackBar .shiprow{margin-top:2px}
 #playbackBar #shipNow{gap:2px 20px;padding:4px 0 5px;align-items:baseline;align-content:flex-start;box-sizing:border-box}
 #shipNow .k{margin-right:3px}
-#archiveNotice,#exportJob,#dataalert,#tcpanel{align-self:flex-start;margin:0 0 7px;overflow-wrap:anywhere}
+#archiveNotice,#dataalert,#tcpanel{align-self:flex-start;margin:0 0 7px;overflow-wrap:anywhere}
+#exportJob{display:flex;align-items:center;gap:10px;padding:0 0 7px;overflow-wrap:anywhere}
+#exportJob:has(#exportstatus[data-i18n]){position:absolute;left:50%;top:100%;z-index:1050;width:max-content;max-width:min(560px,60%);translate:-50% 0;margin-top:4px;padding:7px 12px;background:var(--paper);border:1px solid var(--grid);border-radius:6px;box-shadow:0 3px 10px #132f432b}
 #dataalert{border-color:#dbbd8b;color:#8d5000;background:#fff9ef;text-align:left}
 #tcpanel{align-self:stretch}
 #archiveNotice{background:#fff;border:1px solid var(--grid);border-radius:6px;padding:4px 8px}
@@ -247,7 +249,7 @@ body:not(.editing) .adv{display:none!important}body.editing .simple-only{display
 #handoffDialog #packNow{color:#fff;background:#176766;border-color:#176766}
 #handoffDialog #packNow:hover{background:#105454}
 #handoffPreview{padding:16px 18px 8px;overflow-wrap:anywhere}
-.audit-metrics{display:grid;grid-template-columns:repeat(3,1fr);border:1px solid #c6d9d5;border-radius:6px;overflow:hidden;background:#f6faf9}
+.audit-metrics{display:grid;grid-template-columns:repeat(4,1fr);border:1px solid #c6d9d5;border-radius:6px;overflow:hidden;background:#f6faf9}
 .audit-metrics>div{padding:10px 14px;font-size:13px;color:#435b5d}
 .audit-metrics>div+div{border-left:1px solid #d7e4e1}
 .audit-metrics strong{display:block;font:600 25px/1.3 Consolas,monospace;color:#135255}
@@ -787,6 +789,7 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
  <label class="jump-time"><input id="go" placeholder="YYYY-MM-DD hh:mm:ss" data-i18n-placeholder="ui.dateTime" size="18" title="輸入日期與時間，例如 2026-01-01 00:10:00，或只輸入時間（00:10 或 00:10:00）。輸入 +1:20 表示從本次範圍開始算 1 分 20 秒。按 Enter 跳轉。" data-i18n-title="ui.jumpHint" aria-label="跳至日期時間" data-i18n-aria-label="ui.jumpDateTime"><button id="gobtn" data-i18n="ui.jump">跳轉</button></label>
 </div>
 <input id="seek" type="range" min="0" max="1" step="0.1" value="0" aria-label="整段錄音播放位置" data-i18n-aria-label="ui.seek"><canvas id="seekmap" role="img" aria-label="時間軸概覽" data-i18n-aria-label="ui.seekCanvas" title="點選跳到該時間；滑鼠移到標記上，可看是哪一筆事件" data-i18n-title="ui.seekOverview"></canvas><div class="shiprow"><div id="shipNow" class="shipnow" aria-label="播放位置當下的船況" data-i18n-aria-label="ui.shipNow"></div><details id="seekLegend" class="seek-legend"><summary><span class="seek-sw" aria-hidden="true"><svg viewBox="0 0 14 8"><rect x="0" y="1" width="14" height="6" fill="#2f9e44"/></svg><svg viewBox="0 0 14 8"><rect x="1" y="1.5" width="12" height="5" fill="none" stroke="#7b8a87"/></svg><svg viewBox="0 0 14 8"><rect x="0" y="0" width="14" height="8" fill="#e9edec"/><path d="M-2 8 6 0M3 8l8-8M8 8l8-8" stroke="#8f9d9a"/></svg></span><span data-i18n="ui.seekLegend">圖例</span></summary><ul class="legend-pop"><li><svg viewBox="0 0 14 8" aria-hidden="true"><rect x="0" y="1" width="14" height="6" fill="#2f9e44"/></svg><span data-i18n="review.title">逐字稿</span></li><li><svg viewBox="0 0 14 8" aria-hidden="true"><rect x="1" y="1.5" width="12" height="5" fill="none" stroke="#7b8a87"/></svg><span data-i18n="review.new">還沒聽過</span></li><li><svg viewBox="0 0 14 8" aria-hidden="true"><rect x="1" y="1.5" width="12" height="5" fill="none" stroke="#f08c00"/><rect x="0.5" y="4" width="13" height="3" fill="#f08c00"/></svg><span data-i18n="review.unclear">聽不清楚</span></li><li><svg viewBox="0 0 14 8" aria-hidden="true"><rect x="0" y="0" width="14" height="8" fill="#e9edec"/><path d="M-2 8 6 0M3 8l8-8M8 8l8-8" stroke="#8f9d9a"/></svg><span data-i18n="ui.legendGap">缺段</span></li><li><svg viewBox="0 0 14 8" aria-hidden="true"><rect x="6" y="0" width="2" height="8" fill="#d9480f"/></svg><span data-i18n="ui.legendDigital">數位輸入</span></li><li><svg viewBox="0 0 14 8" aria-hidden="true"><path d="M7 0 11 4 7 8 3 4z" fill="#c92a2a"/></svg><span data-i18n="ui.legendEvent">警報等事件</span></li><li><svg viewBox="0 0 14 8" aria-hidden="true"><path d="M3 1h8L7 7z" fill="#7048e8"/></svg><span data-i18n="ui.legendConning">俥鐘・操舵</span></li></ul></details></div>
+<div id="exportJob"><span id="exportstatus" class="note" role="status"></span><button type="button" id="exportCancel" class="chip ghost" data-i18n="ui.exportCancel" hidden>取消匯出</button></div>
 </div>
 <div id="tcpanel" hidden><b data-i18n="ui.calibration">錄音時間校正</b> <span data-i18n="ui.clockEquation">錄音時間＝檔名推定時間 ＋</span> <input id="tcofs" type="number" step="0.1" style="width:72px"> <span data-i18n="ui.seconds">秒</span>
  <label><span data-i18n="ui.basis">依據</span> <input id="tcbasis" size="30" placeholder="例：VTS錄音 18:27:14 呼叫，兩邊對時" data-i18n-placeholder="ui.basisExample"></label><button id="tcok" data-i18n="ui.apply">套用</button><button id="tcclr" data-i18n="ui.clear">清除</button>
@@ -794,7 +797,6 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
  <div class="utc-pair"><span><span data-i18n="ui.utcSource">錄音 UTC</span>　<time id="sourceUtc"></time></span><span><span data-i18n="ui.utcApplied">套用校時後 UTC</span>　<time id="correctedUtc"></time></span></div>
  </div>
 <audio id="au" preload="auto" hidden></audio>
-<div class="bar" id="exportJob"><span id="exportstatus" class="note" role="status"></span><button type="button" id="exportCancel" class="chip ghost" data-i18n="ui.exportCancel" hidden>取消匯出</button></div>
 <div id="archiveNotice" class="bar" hidden><a id="archiveRetry" class="chip" data-i18n="ui.archiveRetry">重新下載剛才的檔案</a><span class="note" data-i18n="ui.archiveExpiry">連結保留五分鐘，開始下一次匯出時清除。</span><button type="button" id="archiveClose" class="chip ghost" data-i18n="ui.close">關閉</button></div>
 <button id="dataalert" class="pbtn warn" hidden></button>
 <div class="wrap workbench" id="workbench">

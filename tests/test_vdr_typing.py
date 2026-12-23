@@ -111,13 +111,13 @@ def test_repeat_plays_the_sound_just_heard_over_and_over_while_it_is_typed():
 def test_an_order_and_its_readback_spoken_at_once_share_one_time():
     result = typing(r"""
  sound('A1',[20,24]);await listen(19,24.5);
- type('Full astern');press('edcReadback');const copied=composer.value;
+ type('Full astern');const says=$('edcReadback').title;press('edcReadback');const copied=composer.value;
  type('Full astern, sir');press('edcOverlap');const together=lines();
  key();const cues=editor.state().A1.map(c=>[c.id,c.repOf??null]);
  press('edcOverlap');const apart=lines();
- console.log(JSON.stringify({copied,together,cues,apart}));
+ console.log(JSON.stringify({says,copied,together,cues,apart}));
 """)
-    assert result["copied"] == "Full astern"
+    assert result["copied"] == "Full astern" and result["says"].endswith("Full astern")
     assert result["together"] == [["Full astern", 19.9, 24.15, True], ["Full astern, sir", 19.9, 24.15, True]]
     assert result["cues"][1][1] == result["cues"][0][0]
     assert [line[3] for line in result["apart"]] == [False, False]

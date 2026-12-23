@@ -305,6 +305,22 @@ def test_inline_import_prefers_matching_audio_receipt_preserves_existing_and_sto
     assert result["dirty"] and result["hidden"]
 
 
+def test_an_export_too_short_for_the_subtitles_is_not_offered_first():
+    line = {**RECEIPT, "source_start_utc": "2026-01-01T00:20:00.000Z", "source_end_utc": "2026-01-01T00:20:01.500Z",
+            "corrected_start_utc": "2026-01-01T00:20:30.000Z", "audio_file": "A1_one_line.wav", "audio_sha256": "c" * 64}
+    result = ui(r"""
+(async()=>{
+ const chosen=async(...file)=>{await openSrt(...file);return [field('srtImportOrigin').value,field('srtImportPreview').textContent.includes('A1_synthetic_excerpt.wav'),field('srtImportApply').disabled];};
+ const ends=t=>'1\n00:00:00,100 --> 00:00:0'+t+'\nHard to port';
+ // The latest export is one line of 1.5 s.
+ console.log(JSON.stringify({long:await chosen(ends('2,250'),'returned.srt'),short:await chosen(ends('1,250'),'returned.srt'),
+  named:await chosen(ends('1,250'),'A1_synthetic_excerpt.srt')}));
+})();
+""", "ctx.ofs=()=>30;ctx.exports=()=>" + json.dumps([RECEIPT, line]) + ";")
+    assert result["long"] == ["receipt:1", True, False]
+    assert result["short"] == ["receipt:0", False, False] and result["named"] == ["receipt:1", True, False]
+
+
 def test_inline_cancel_and_malformed_srt_never_mutate_existing_cues():
     result = ui(r"""
 (async()=>{

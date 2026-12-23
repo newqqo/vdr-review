@@ -1050,7 +1050,8 @@ function renderComposer(){
  const next=got&&(got.again?HEARD.share(got.again.phrases,sizes(got.again,null,true),sharing(ch,got.again.phrases,got.again.live)).pop():HEARD.share(got.list,[0])[0]);
  const start=c?c.start:next?next[0]:Math.max(0,au.currentTime||0),end=c?composeEnd(c):next?next[1]:null;
  const target=composerTarget();
- $('edcReadback').disabled=!(target?.text||'').trim();
+ const said=(target?.text||'').trim(),back=$('edcReadback');back.disabled=!said;
+ back.title=said?tr('readbackOf',{line:fmtLT(target.start)+' '+(said.length>40?said.slice(0,40)+'…':said)}):ui('ui.readbackHint');
  for(const [id,on] of [['edcOverlap',!!target?.ovl],['edcUnclear',!!target&&HEARD.mark(target)==='unclear']]){const b=$(id);b.disabled=!target;b.classList.toggle('on',!!on);b.setAttribute?.('aria-pressed',String(on));}
  const box=$('edcomposer');box.dataset.channel=ch;box.dataset.start=String(start);box.dataset.end=end==null?'':String(end);
  $('edcomposeTime').textContent=(heardOn().length>1?'':ch+' · ')+fmtLT(start)+(end==null?'':' → '+fmtLT(end));
@@ -1913,7 +1914,10 @@ function refreshSrtOrigins(preferred=null){
  srtChoices.forEach((r,i)=>{const item=srtNode('option','',receiptLabelText(r),srtOrigin);item.value='receipt:'+i;});
  let index=preferred?srtChoices.findIndex(r=>r.audio_sha256===preferred.audio_sha256&&r.source_start_utc===preferred.source_start_utc):-1;
  if(index<0&&pendingSrt){const stem=s=>String(s).replace(/^.*[\\/]/,'').replace(/\.[^.]+$/,'').toLowerCase(),wanted=stem(pendingSrt.file);
-  index=srtChoices.findIndex(r=>stem(r.audio_file)===wanted);}
+  index=srtChoices.findIndex(r=>stem(r.audio_file)===wanted);
+  // Not one of these names: the latest that is long enough for the subtitles.
+  const end=pendingSrt.got.reduce((n,c)=>Math.max(n,c.e),0);
+  if(index<0)index=srtChoices.findIndex(r=>(Date.parse(r.source_end_utc)-Date.parse(r.source_start_utc))/1000>=end-0.01);}
  srtOrigin.value=index>=0?'receipt:'+index:srtChoices.length?'receipt:0':'manual';previewSrt();
 }
 srtChannel.onchange=()=>refreshSrtOrigins();srtOrigin.onchange=previewSrt;srtLocalStart.oninput=previewSrt;srtLocalStart.onchange=previewSrt;

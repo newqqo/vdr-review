@@ -154,21 +154,22 @@ function overview(s, interactive = false) {
   const interval = (key, delta, zoneText = '') => '<div class="audit-range"><b>' + label(key) + '</b>'
     + '　<span class="audit-interval"><time>' + instant(start + delta) + '</time><span class="audit-dash"> – </span><time>'
     + instant(start + duration * 1000 + delta) + '</time></span>' + zoneText + '</div>';
+  const notes = (s.excluded ? warn(t('excluded', { n: s.excluded })) : '')
+    + (rows.some(({c}) => c.start < 0 || c.end > duration) ? warn(t('boundaries')) : '')
+    + (options.unresolved?.length ? warn(t('unresolved', { lines: options.unresolved.slice(0, 24).join(', ') + (options.unresolved.length > 24 ? ' …' : '') })) : '')
+    + (interactive ? warn(t('pack', { ch: options.selected })) : '');
   return '<div class="audit-metrics">' + metric('total', rows.length) + metric('open', s.pending) + metric('unclear', s.unclear) + metric('timing', s.timing) + '</div>'
     + '<div class="audit-info">' + interval('raw', 0) + interval('local', shift, ' ' + zoneName(zone))
     + line('offset', (correction > 0 ? '+' : '') + correction + ' s')
     + (correction ? line('basis', project.extra.time_offset_basis || t('checkClock')) : esc(t('noClock'))) + '</div>'
+    + (interactive ? notes : '') // in the dialog before the channels: ten of them fill the screen
     + '<div class="audit-scroll"><table class="audit-table"><thead><tr>' + ['source','total','open','unclear','gaps','pending','rejected']
       .map(k => '<th scope="col">' + label(k) + '</th>').join('') + '</tr></thead><tbody>'
     // The bold row says in words why it is bold: on paper there is nothing else to explain it.
     + counts.map(r => '<tr' + (r.ch === options.selected ? ' class="picked"' : '') + '><th scope="row">' + esc(r.ch)
       + (r.ch === options.selected ? ' <span class="picked-tag">' + esc(t('pickedTag')) + '</span>' : '') + '</th>'
       + [r.total,r.pending,r.unclear,r.gaps,r.decode,r.errors].map(n => '<td>' + esc(n ?? '—') + '</td>').join('') + '</tr>').join('')
-    + '</tbody></table></div><p class="audit-info">' + label('auditNote') + '</p>'
-    + (s.excluded ? warn(t('excluded', { n: s.excluded })) : '')
-    + (rows.some(({c}) => c.start < 0 || c.end > duration) ? warn(t('boundaries')) : '')
-    + (options.unresolved?.length ? warn(t('unresolved', { lines: options.unresolved.slice(0, 24).join(', ') + (options.unresolved.length > 24 ? ' …' : '') })) : '')
-    + (interactive ? warn(t('pack', { ch: options.selected })) : '');
+    + '</tbody></table></div><p class="audit-info">' + label('auditNote') + '</p>' + (interactive ? '' : notes);
 }
 
 const styles = [

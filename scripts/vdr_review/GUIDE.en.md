@@ -306,7 +306,7 @@ Sound activity on each channel. Click a channel to switch to it; click the wavef
 - Each thruster has a lane with the quantity that changes (pitch, speed or a bare number), starboard above and port below. Azimuth thrusters, the speed of a thruster that also reports a pitch, and values without a quantity keep the + and − of the equipment, which do not mean port or starboard. A thruster that did nothing in the range is not drawn.
 - If there is a transcript, the top row marks when each line was spoken and its words, so you can compare when an order was heard, when the rudder moved and when the ship began to turn.
 - A line breaks where there is no new data; values in between are not guessed. A telegraph line with no update for 2 minutes turns faint. Depths are drawn apart by the echo sounder's reference; some echo sounders send 0 when they lose the bottom.
-- The distance between ships is an estimate from hull models. Enter A/B/C/D for both ships first (the distances from the AIS antenna to bow, stern, port and starboard, in meters), then press "Recalculate".
+- The distance between ships is an estimate from hull models. Enter A/B/C/D for both ships first (the distances from the AIS antenna to bow, stern, port and starboard, in meters), then press "Recalculate". For another ship lying still the middle position of the whole range is used, otherwise its AIS track is interpolated; the tooltip of "Hull distance" at the top says which. "Closest in the period" under "AIS targets" always follows the track, so the two may differ by a few meters.
 - "Values CSV" saves the plotted values, with position, COG and wind, as a table; see "[Values CSV](#values-csv)".
 - Event notes are edited here; for the format see [Time correction](#time-correction).
 
@@ -486,7 +486,7 @@ In order: date and time (display time zone), type, item, content, before, after 
 
 ### Values CSV
 
-One row every chosen number of seconds from the start of the range. The first three columns are date and time (display time zone), UTC and playback position in seconds. Then come position, SOG, COG, HDG and STW, the items on the curves (rudder and order, telegraph, revolutions, pitch and propulsion demand, thrusters, rate of turn, depth) and wind. A heading with "(starboard +, port −)" has positive values for starboard and negative ones for port. Items the recording does not have get no column.
+One row every chosen number of seconds from the start of the range. The first three columns are date and time (display time zone), UTC and playback position in seconds. Then come position, SOG, COG, HDG and STW, the items on the curves (rudder and order, telegraph, revolutions, pitch and propulsion demand, thrusters, rate of turn, depth) and wind. The distance between ships is an estimate and is not in the table. A heading with "(starboard +, port −)" has positive values for starboard and negative ones for port. Items the recording does not have get no column.
 
 - Each cell is the last report received by that moment, never interpolated. Position and wind are left empty after 10 seconds without new data, and speed and course after 6 seconds; the other items follow the same rule as the breaks in the curves.
 - Where some position in the range is no satellite fix, or a device reports that it has lost its fix, a column "Position fix" follows the position. While the fix is lost the position is left empty and this column says "no fix".

@@ -1649,14 +1649,15 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   // ---- 各來源錄到的時段（view_coverage.js）----
   const coverage = VDRCoverage.create({ ...view, au, nav, ais, radarUnits: radar.units, fmtDur, seekTicks });
 
-  // "Downloaded" says what just happened, then gives its row back to the panels. Progress and errors stay.
+  // Progress, "downloaded" and "canceled" lie over the panels below the player, so that no button moves; the last two go after
+  // a while. Errors stay and have a row of their own.
   const exported = $('exportstatus');
   // The answer to copying is in the transcript panel: an earlier failure must not seem to be about it.
   $('exportCopy').addEventListener('click', () => { if ($('exportCancel').hidden) rawText('exportstatus', ''); });
   let exportedTimer = 0;
   new MutationObserver(() => {
     clearTimeout(exportedTimer);
-    if (/\.(?:exportReady|videoReady)$/.test(exported.dataset.i18n || '')) exportedTimer = setTimeout(() => rawText('exportstatus', ''), 12000);
+    if (/\.(?:exportReady|videoReady|exportCancelled)$/.test(exported.dataset.i18n || '')) exportedTimer = setTimeout(() => rawText('exportstatus', ''), 12000);
   }).observe(exported, { childList: true, characterData: true, subtree: true });
 
   // ---- 匯出片段的起訖與聲道（export_range.js）----
