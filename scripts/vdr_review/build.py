@@ -26,11 +26,10 @@ SPEEX_LICENSE = ROOT / "scripts" / "vdr_review" / "vendor" / "speex" / "COPYING"
 MIT = ROOT / "LICENSE"
 VERSION_FILE = ROOT / "scripts" / "vdr_review" / "VERSION"
 SEMVER = re.compile(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}")
-DEFAULT_OUT = ROOT / "output" / "VDR核聽工具.html"
-# The HTML name inside the colleague ZIP. An update offers to save over the file that is open, so this name stays.
-BUNDLE_HTML = "開啟VDR核聽工具.html"
-PACKAGE_NAME = "VDR核聽工具_同事版.zip"
+# English names, the same on the site, in the releases and inside the colleague ZIP: readers of any language get them.
 SITE_HTML = "vdr-review.html"
+DEFAULT_OUT = ROOT / "output" / SITE_HTML
+PACKAGE_NAME, PACKAGE_NOTE = "vdr-review-colleague.zip", "README.txt"
 SAMPLE_ZIP = "vdr-review-sample.zip"   # the synthetic export to try the tool with (sample_export.py)
 SITE_FILES = {"index.html", SITE_HTML, PACKAGE_NAME, "version.json", SAMPLE_ZIP, *manual.SITE_FILES}
 RELEASE_URL = "https://github.com/{repository}/releases/tag/v{version}"
@@ -171,16 +170,18 @@ def build(info: dict | None = None, repo: str | None = None) -> str:
 
 def write_package(package: Path, payload: bytes, built_at: str) -> None:
     package.parent.mkdir(parents=True, exist_ok=True)
-    instructions = """VDR 核聽工具｜同事版
+    instructions = """VDR 核聽工具 / VDR Audio Review
+English, 日本語, 简体中文: see below.
 
+繁體中文
 1. 將 ZIP 完整解壓縮，不要在壓縮檔內直接執行。
-2. 用 Chrome 或 Edge 開啟「開啟VDR核聽工具.html」。不需安裝、不需 Python。
+2. 用 Chrome 或 Edge 開啟「vdr-review.html」。不需安裝、不需 Python。
 3. 選 VDR 匯出的最上層資料夾，按「開始載入」。瀏覽器寫「上傳」只是讀取授權，檔案不會傳到網路。
 4. 關閉前按「儲存案件」，把進度存成 JSON 主檔。
 
 操作手冊在工具右上角的「手冊」，離線可看：各廠牌要選的資料夾、核聽、校時、交接與疑難排解都在裡面。
 
-更新：按右上角「檢查更新」，有新版時按「下載新版」→「儲存檔案」，存到這個資料夾並取代「開啟VDR核聽工具.html」。
+更新：按右上角「檢查更新」，有新版時按「下載新版」→「儲存檔案」，存到這個資料夾並取代「vdr-review.html」。
 共用電腦用完後，按「關於」裡的「清除此瀏覽器的所有案件暫存」。
 原始 VDR 請另行保管。本工具不是經認證的鑑定結果，正式引用前請獨立校時並核對原廠播放。
 
@@ -217,7 +218,7 @@ VDR 原本は別途保管してください。認証済みの鑑定結果では�
     # Fixed entry times and modes keep the ZIP identical for the same build.
     stamp = tuple(max(1980, v) if i == 0 else v for i, v in enumerate(datetime.strptime(built_at, "%Y-%m-%dT%H:%M:%SZ").timetuple()[:6]))
     with zipfile.ZipFile(package, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        for name, data in ((BUNDLE_HTML, payload), ("使用說明.txt", instructions.encode("utf-8-sig"))):
+        for name, data in ((SITE_HTML, payload), (PACKAGE_NOTE, instructions.encode("utf-8-sig"))):
             entry = zipfile.ZipInfo(name, date_time=stamp)
             entry.compress_type, entry.external_attr = zipfile.ZIP_DEFLATED, 0o644 << 16
             entry.create_system = 3  # Unix on every platform, or Windows builds differ from CI in this byte
@@ -232,8 +233,8 @@ def verify_delivery(html: Path, package: Path, info: dict, payload: bytes) -> No
             or info["version"] != read_version()):
         raise ValueError("HTML build identity does not match VERSION and the current build")
     with zipfile.ZipFile(package) as archive:
-        if (sorted(archive.namelist()) != sorted([BUNDLE_HTML, "使用說明.txt"])
-                or archive.testzip() is not None or archive.read(BUNDLE_HTML) != actual):
+        if (sorted(archive.namelist()) != sorted([SITE_HTML, PACKAGE_NOTE])
+                or archive.testzip() is not None or archive.read(SITE_HTML) != actual):
             raise ValueError("ZIP does not contain the matching HTML and instructions")
 
 
@@ -263,7 +264,7 @@ def write_site(site: Path, payload: bytes, info: dict, repo: str) -> dict:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--out", type=Path, help="output HTML path (default: output/VDR核聽工具.html)")
+    parser.add_argument("--out", type=Path, help="output HTML path (default: output/vdr-review.html)")
     parser.add_argument("--package", type=Path, help="colleague ZIP path (default: alongside HTML)")
     parser.add_argument("--site", type=Path, help="write only the Pages directory: HTML, colleague ZIP, sample ZIP, manual and version.json")
     parser.add_argument("--check-tag", metavar="TAG", help="only check that a release tag matches VERSION, then exit")

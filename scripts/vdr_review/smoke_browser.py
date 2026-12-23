@@ -872,7 +872,7 @@ def run(html: Path, executable: str, out: Path) -> dict:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--html", type=Path, default=ROOT / "output" / "VDR核聽工具.html")
+    parser.add_argument("--html", type=Path, default=ROOT / "output" / "vdr-review.html")
     parser.add_argument("--browser", default=BROWSERS["chrome"])
     parser.add_argument("--out", type=Path, default=ROOT / "output" / "playwright" / "vdr")
     args = parser.parse_args()

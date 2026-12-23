@@ -24,7 +24,7 @@ VDR 核聽工具：瀏覽器內單一 HTML，離線讀取 VDR 錄音、AIS 航�
 ```sh
 py -3.13 -m venv .venv
 .venv/Scripts/python.exe -m pip install -r scripts/vdr_review/requirements-test.txt
-.venv/Scripts/python.exe scripts/vdr_review/build.py          # 產出 output/VDR核聽工具.html 與同事版 ZIP
+.venv/Scripts/python.exe scripts/vdr_review/build.py          # 產出 output/vdr-review.html 與同事版 ZIP
 .venv/Scripts/python.exe scripts/vdr_review/run_tests.py --root .
 .venv/Scripts/python.exe scripts/vdr_review/check_public.py     # 白名單與敏感字掃描；推送前必跑
 ```

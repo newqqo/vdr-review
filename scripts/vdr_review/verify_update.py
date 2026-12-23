@@ -15,12 +15,13 @@ import shutil
 import sys
 import traceback
 
-from build import BUNDLE_HTML
 from verify_longform import BROWSERS, ROOT, diagnostic, emit, TAIPEI
 from verify_multitrack import load
 from verify_workbench import create_layout_fixture
 
 SOURCE = "https://newqqo.github.io/vdr-review/"
+# An offline copy under another name, as in the colleague ZIP up to 1.40.0: an update must keep it.
+OWN_NAME = "開啟VDR核聽工具.html"
 MANIFEST_URL, PAGE_URL = SOURCE + "version.json", SOURCE + "vdr-review.html"
 PAGE = b"<!doctype html><title>synthetic</title><script>window.__executed=1</script>"
 LOCALES = ("en", "ja", "zh-CN", "zh-TW")
@@ -123,9 +124,9 @@ def check_file_page(context, html: Path, source: dict, requests: list, fixture: 
     assert PAGE_URL not in page.evaluate("window.__fetches"), "The page may only be fetched on request"
     result["languages"] = languages(page)
 
-    # Opened as the colleague bundle's file: the panel names it and the picker suggests it, so saving replaces it.
+    # Opened from a file with its own name: the panel names it and the picker suggests it, so saving replaces it.
     result["verified"] = press(page, "#updateDownload", "update.verifiedReplace")
-    assert BUNDLE_HTML in result["verified"]["text"], result["verified"]
+    assert OWN_NAME in result["verified"]["text"], result["verified"]
     assert page.evaluate("window.__pickerCalls.length") == 0 and controls(page)["save"]
     page.evaluate("window.__pickerMode='cancel'")
     result["cancelled"] = press(page, "#updateSave", "update.saveCancelled")
@@ -134,7 +135,7 @@ def check_file_page(context, html: Path, source: dict, requests: list, fixture: 
     result["saved"] = press(page, "#updateSave", "update.saved")
     assert page.evaluate("window.__saved") == [sha256(PAGE)]
     calls = page.evaluate("window.__pickerCalls")
-    assert all(call["suggestedName"] == BUNDLE_HTML and call["activated"] for call in calls), calls
+    assert all(call["suggestedName"] == OWN_NAME and call["activated"] for call in calls), calls
     assert page.evaluate("window.__executed") is None, "A downloaded page must never run here"
 
     # A real Blob download from a file:// page, for browsers without the picker.
@@ -144,7 +145,7 @@ def check_file_page(context, html: Path, source: dict, requests: list, fixture: 
     with page.expect_download() as download:
         page.locator("#updateSave").click()
     page.wait_for_function("document.querySelector('#updateStatus').dataset.i18n==='update.downloaded'")
-    assert download.value.suggested_filename == BUNDLE_HTML
+    assert download.value.suggested_filename == OWN_NAME
     assert sha256(Path(download.value.path()).read_bytes()) == sha256(PAGE)
     result["blob_download"] = status(page)
 
@@ -219,7 +220,7 @@ def check_online_page(context, html: Path, source: dict, requests: list) -> dict
     result["saved"] = press(page, "#updateSave", "update.saved")
     assert page.evaluate("window.__saved") == [sha256(built)]
     # The online page has no file of its own to replace, so it keeps the generic name.
-    assert page.evaluate("window.__pickerCalls.map(c=>c.suggestedName)") == ["VDR核聽工具.html"]
+    assert page.evaluate("window.__pickerCalls.map(c=>c.suggestedName)") == ["vdr-review.html"]
     page.close()
     return result
 
@@ -263,14 +264,14 @@ def main() -> int:
     sys.stderr.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--browser", choices=BROWSERS, default="chrome")
-    parser.add_argument("--html", type=Path, default=ROOT / "output" / "VDR核聽工具.html")
+    parser.add_argument("--html", type=Path, default=ROOT / "output" / "vdr-review.html")
     parser.add_argument("--out", type=Path)
     parser.add_argument("--fixture", type=Path, default=ROOT / "output" / "playwright" / "vdr-workbench" / "SYNTHETIC_LAYOUT_4CH_2M")
     args = parser.parse_args()
     out = args.out or ROOT / "output" / "playwright" / "vdr-update" / args.browser
     out.mkdir(parents=True, exist_ok=True)
-    # Open the page under the colleague bundle's name, as colleagues do.
-    bundle = out / BUNDLE_HTML
+    # Open the page under the name colleagues have it.
+    bundle = out / OWN_NAME
     shutil.copyfile(args.html, bundle)
     result = {"browser": args.browser, "html_sha256": sha256(args.html.read_bytes()),
               "fixture": create_layout_fixture(args.fixture), "real_evidence_opened": False, "network_reached": False}

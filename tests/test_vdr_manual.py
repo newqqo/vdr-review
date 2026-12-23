@@ -100,6 +100,12 @@ def test_the_manual_names_the_files_columns_and_keys_the_tool_writes():
         assert "FULL ASTERN" in text or language
 
 
+def test_english_pages_have_no_chinese_but_the_link_to_the_chinese_one():
+    for path in (ROOT / "README.md", HERE / "GUIDE.en.md", HERE / "FORMATS.en.md"):
+        text = path.read_text(encoding="utf-8")
+        assert text.count("繁體中文") == 1 and not re.search(r"[\u3000-\u9fff\uff01-\uffee]", text.replace("繁體中文", "")), path.name
+
+
 def test_the_few_keys_on_the_page_are_the_ones_in_the_manual():
     page, editor = ((HERE / "src" / name).read_text(encoding="utf-8") for name in ("app.html", "editor.js"))
     shown = re.findall(r"<kbd>([^<]+)</kbd>", page[page.index('<p id="keyHints">'):page.index("</p>", page.index('<p id="keyHints">'))])

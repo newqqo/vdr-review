@@ -524,7 +524,7 @@ def main() -> int:
     sys.stderr.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--browser", choices=BROWSERS, default="chrome")
-    parser.add_argument("--html", type=Path, default=ROOT / "output" / "VDR核聽工具.html")
+    parser.add_argument("--html", type=Path, default=ROOT / "output" / "vdr-review.html")
     parser.add_argument("--out", type=Path, default=ROOT / "output" / "playwright" / "vdr-longform")
     parser.add_argument("--fixture", type=Path, help="Reuse an exact synthetic fixture between browser output folders")
     parser.add_argument("--real-source", type=Path, help="Explicitly authorized real source; read-only, never exported")

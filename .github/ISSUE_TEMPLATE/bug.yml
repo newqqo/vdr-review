@@ -11,7 +11,7 @@ body:
     id: version
     attributes:
       label: 工具版本 / Tool version
-      description: 頁尾「關於本工具」顯示的版本 / Shown under "About" at the bottom of the page
+      description: 右上角「關於」顯示的版本 / Shown under "About" at the top right
       placeholder: "1.15.0"
     validations:
       required: true

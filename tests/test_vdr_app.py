@@ -344,12 +344,12 @@ def test_colleague_package_only_contains_local_html_and_instructions(tmp_path):
     assert main(["--out", str(html), "--package", str(package)]) == 0
     with zipfile.ZipFile(package) as zf:
         assert zf.testzip() is None
-        assert set(zf.namelist()) == {"開啟VDR核聽工具.html", "使用說明.txt"}
-        assert zf.read("開啟VDR核聽工具.html") == html.read_bytes()
-        guide = zf.read("使用說明.txt").decode("utf-8-sig")
+        assert set(zf.namelist()) == {"vdr-review.html", "README.txt"}
+        assert zf.read("vdr-review.html") == html.read_bytes()
+        guide = zf.read("README.txt").decode("utf-8-sig")
         assert "不需 Python" in guide and "「手冊」" in guide
         # Updating means saving over this same file; a copy under another name stays the old version.
-        assert "取代「開啟VDR核聽工具.html」" in guide and guide.count("save the new version over this HTML file") == 1
+        assert "取代「vdr-review.html」" in guide and guide.count("save the new version over this HTML file") == 1
     text = html.read_text(encoding="utf-8")
     assert "VDRProject" in text and "VDRMedia" in text
     assert "evtdate" in text and "exBundle" in text

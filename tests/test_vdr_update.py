@@ -137,7 +137,7 @@ console.log(JSON.stringify({verified,saved:h.view(),log,page:PAGE.toString()}));
     assert result["verified"]["key"] == "update.verified" and result["verified"]["save"] is True
     assert result["verified"]["download"] is False and result["verified"]["opened"] == 0
     log = result["log"]
-    assert log["options"]["suggestedName"] == "VDR核聽工具.html"
+    assert log["options"]["suggestedName"] == "vdr-review.html"
     assert log["bytes"] == result["page"] and log["closed"] is True and log["type"] == "text/html"
     assert result["saved"]["key"] == "update.saved" and result["saved"]["params"] == {"name": "VDR-old.html"}
     assert result["saved"]["save"] is False and result["saved"]["error"] is False
@@ -145,7 +145,7 @@ console.log(JSON.stringify({verified,saved:h.view(),log,page:PAGE.toString()}));
 
 
 def test_offline_copy_suggests_its_own_file_name_so_saving_replaces_it():
-    # The colleague bundle opens as 開啟VDR核聽工具.html. Suggesting any other name left a new file beside the
+    # Up to 1.40.0 the colleague bundle opened as 開啟VDR核聽工具.html. Suggesting any other name left a new file beside the
     # old one, and people kept opening the old version.
     result = scenario("""
 const log={};
@@ -198,7 +198,7 @@ def test_without_a_file_picker_the_verified_page_goes_to_a_blob_download():
 const h=harness({routes:{[U.MANIFEST_URL]:ok(manifest()),[HTML_URL]:ok(PAGE)}});
 await h.press('updateAction');await h.press('updateDownload');await h.press('updateSave');
 console.log(JSON.stringify({view:h.view(),anchors:h.anchors,blob:Buffer.from(await h.blobs[0].arrayBuffer()).toString(),page:PAGE.toString()}));""")
-    assert result["anchors"] == [{"href": "blob:synthetic", "download": "VDR核聽工具.html"}]
+    assert result["anchors"] == [{"href": "blob:synthetic", "download": "vdr-review.html"}]
     assert result["blob"] == result["page"]
     assert result["view"]["key"] == "update.downloaded" and result["view"]["save"] is False
 
@@ -342,7 +342,7 @@ console.log(JSON.stringify({label,expected:I.t('update.downloadOffline'),verifie
     assert result["verified"]["fetched"] == ["https://newqqo.github.io/vdr-review/version.json",
                                              "https://newqqo.github.io/vdr-review/vdr-review.html"]
     assert result["saved"] == "update.saved" and result["log"]["bytes"] == result["page"]
-    assert result["log"]["options"]["suggestedName"] == "VDR核聽工具.html"
+    assert result["log"]["options"]["suggestedName"] == "vdr-review.html"
 
 
 def test_online_page_rejects_a_tampered_download():

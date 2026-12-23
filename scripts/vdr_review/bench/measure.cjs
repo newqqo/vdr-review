@@ -253,6 +253,7 @@ function makeExport(minutes){
     "const versionInfo=()=>null,reviewStart=()=>W0,reviewEnd=()=>W1,usedSource=()=>null;",
     "const text=(id,key,params)=>progress.push([id,key,params]),clearArchive=()=>{},saveExtra=()=>{};",
     "const uiError=(key,params)=>Object.assign(Error(key),{uiKey:key,params}),tz=()=>TZ,ofs=()=>OFS,ofsBasis=()=>OFS_BASIS;",
+    "const tr=(k,p)=>VDRI18n.t('appui.'+k,p);",
     "let history=[];const exportHistory=()=>history,setExportHistory=list=>{history=list};",
     section('function fmtDT(', '\nfunction parseDT('),
     section('function screenSelection(', 'async function bundleEntries('),

@@ -6,7 +6,7 @@ const I = typeof module !== 'undefined' && module.exports ? require('./i18n.js')
 // The build sets UPDATE_MANIFEST to the Pages site of the repository it publishes from, so a fork
 // checks its own site; '' means the build has no update source and the button stays disabled.
 const MANIFEST_URL = typeof UPDATE_MANIFEST === 'string' ? UPDATE_MANIFEST : 'https://newqqo.github.io/vdr-review/version.json';
-const SAVE_NAME = 'VDR核聽工具.html';
+const SAVE_NAME = 'vdr-review.html';
 const MAX_BYTES = 64 * 1024 * 1024;
 const TIMEOUT_MS = 120000;
 const SEMVER = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/;
@@ -65,7 +65,7 @@ async function downloadVerified(manifest) {
   return new Uint8Array(buffer);
 }
 // An offline copy is replaced by saving over itself, so the picker suggests the name of the file that is open
-// now (the colleague bundle calls it 開啟VDR核聽工具.html). Suggesting another name left a new file beside the
+// now, whatever it is called (up to 1.40.0 the colleague ZIP held 開啟VDR核聽工具.html). Suggesting another name left a new file beside the
 // old one, which people kept opening. Null for the online page or a name that cannot be read back.
 function ownFileName() {
   const where = root.location;

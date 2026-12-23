@@ -265,7 +265,7 @@ def test_release_attaches_the_deployed_files_under_ascii_names():
     assert workflow.isascii()
     assert "name: release-files" in jobs["build"] and "name: release-files" in jobs["release"]
     assert "cp site/vdr-review.html site/version.json site/vdr-review-sample.zip assets/" in jobs["release"]
-    # Two ZIPs in the site: the colleague one (non-ASCII name) is the one that is not the sample.
+    # Two ZIPs in the site: the colleague one is the one that is not the sample (tags up to v1.40.0 name it in Chinese).
     pick = "colleague=\"$(ls site/*.zip | grep -v '/vdr-review-sample.zip$')\""
     assert pick in jobs["release"] and 'cp "$colleague" assets/vdr-review-colleague.zip' in jobs["release"]
     assert pick.replace("site/", "_site/") in jobs["build"] and "vdr-review-colleague.zip vdr-review-sample.zip; do" in jobs["build"]

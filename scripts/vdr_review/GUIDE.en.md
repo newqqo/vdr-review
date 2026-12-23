@@ -8,7 +8,7 @@ Without a VDR export of your own, practice on the [synthetic sample](https://git
 
 ## Quick start
 
-1. Open the tool in Chrome or Edge. There is nothing to install.
+1. Open the tool in Chrome or Edge. There is nothing to install. The language follows the browser at first; change it at the top right, and it is remembered.
 2. Press "Choose VDR folder" and choose the top folder of one VDR export, or drag the folder in. The browser calls this an "upload", but it only grants read access; the files never leave your computer.
 3. Check that "Display time zone" is the zone of the ship's clock, choose the time range and press "Load recording".
 4. Press "Play", type what you hear in "Type what you hear", and press Enter to finish a line.
@@ -414,11 +414,11 @@ For anyone who processes the exports with a program or an AI agent. The tool has
 | `review_sheet.html` | The printable transcript |
 | `handover_notes.txt` | Notes for the recipient |
 | `<case>_<channel>_<start>-<end>.wav` | Audio of the selected channel |
-| `…_轉錄時間對照.json` | How the WAV relates to UTC (time alignment) |
-| `…_來源清單.json` | Source files, decoding, gaps and hashes (source manifest) |
+| `…_time_alignment.json` | How the WAV relates to UTC (time alignment) |
+| `…_source_manifest.json` | Source files, decoding, gaps and hashes (source manifest) |
 | `SHA256SUMS.txt` | SHA-256 of the other nine files |
 
-File names, CSV headers and types follow the interface language; the names above are the English ones. The two JSON files from the audio export always keep their Chinese names, and the keys in every JSON file are fixed. CSV files are UTF-8 with a BOM and CRLF line ends, and every cell is quoted. Text that begins with `=`, `+`, `-` or `@` gets a leading `'`, so a spreadsheet does not run it as a formula.
+File names, CSV headers and types follow the interface language; the names above are the English ones. The keys in every JSON file are fixed. CSV files are UTF-8 with a BOM and CRLF line ends, and every cell is quoted. Text that begins with `=`, `+`, `-` or `@` gets a leading `'`, so a spreadsheet does not run it as a formula.
 
 ### Converting times
 
@@ -547,7 +547,7 @@ Only the few you use all the time. For everything else, press the buttons on scr
 ## Updates and data safety
 
 - Recordings, transcripts, AIS and cases are processed only in the browser on this computer. Only three things use the network, and you choose each: the NLSC basemap, "Check for updates" ("Download offline version" online), and web links you click.
-- When "Check for updates" finds a new version, press "Download new version". The tool checks its SHA-256 first; then press "Save file" and replace your current HTML file.
+- When "Check for updates" finds a new version, press "Download new version". The tool checks its SHA-256 first; then press "Save file" and replace your current HTML file. The save window suggests the name of the file you have open; under another name, the old version stays where it is.
 - The browser keeps transcripts, settings, the folders you opened and the recording index, but no audio. On a shared computer, press "Clear all case copies in this browser" in "About" when you are done. To clear only this case, use "Export and manage" → "⋯ Import and clear".
 
 ## Troubleshooting

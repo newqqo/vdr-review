@@ -519,8 +519,8 @@ async function sha256(data) {
   return value.join('');
 }
 function safeDownloadName(value) {
-  const name = typeof value === 'string' && value ? value : 'VDR案件主檔.vdr.json';
-  return name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').replace(/[. ]+$/, '') || 'VDR案件主檔.vdr.json';
+  const plain = ui('project.defaultName'), name = typeof value === 'string' && value ? value : plain;
+  return name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').replace(/[. ]+$/, '') || plain;
 }
 // Each readback has at most one parent. Walk chains iteratively to handle long projects.
 // The editor can recover older files without discarding the text or the ID of a missing parent.
