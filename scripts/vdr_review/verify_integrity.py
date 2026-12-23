@@ -128,7 +128,7 @@ def exercise(browser, html: Path, source: Path) -> None:
         }""")
         page.locator("#exportWhole").click()
         page.wait_for_function("typeof window.resumePacking === 'function'")
-        for selector in ("#exportRange", "#exportWhole", "#exWav", "#exBundle"):
+        for selector in ("#exportRange", "#exportWhole", "#exportVideo", "#exBundle"):
             assert page.locator(selector).is_disabled(), selector
         page.locator("#exportCancel").click()
         page.evaluate("window.resumePacking()")

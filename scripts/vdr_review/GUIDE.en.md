@@ -170,7 +170,7 @@ When an urgent order is read back before it is finished: type the order, press "
 - When you change the channel, the line takes its start and end from what you have just heard on that channel. The tool does not guess which channel is speaking: the same words are often recorded by the bridge microphones and on VHF at once.
 - If a line is on the wrong channel, click its label and pick the right one. "Undo" takes it back.
 - Click any line to edit it; there is no need to change the channel first.
-- "Export clip" starts with the channels being heard ticked; see [Exporting part of a recording](#exporting-part-of-a-recording). The SRT and WAV under "Export and manage" are of the channel in the channel list; the review sheet has every channel.
+- "Export clip" starts with the channels being heard ticked; see [Exporting part of a recording](#exporting-part-of-a-recording). The SRT under "Export and manage" and the WAV in the results package are of the channel in the channel list; the review sheet has every channel.
 
 ### Selecting and editing
 
@@ -381,7 +381,7 @@ The VDR clock may be wrong. Press "Not corrected" in the playback bar to open "R
 | Export investigation results (ZIP) | Ten files, among them the case file, the review table of all channels, the WAV and SRT of the selected channel and the full event sequence; see [Contents of the exports](#contents-of-the-exports) |
 | "Copy table" in Events | The events listed now, each with the ship's state at that time. Nothing is saved; paste it into Word or Excel. See [Events](#events) |
 | "Copy transcript" in Export and manage | The lines of all channels in the loaded range in time order, as three columns: time, recorded speech, remarks. Nothing is saved; paste it into Word or Excel |
-| Single files | The review CSV, the SRT of this channel, or the full WAV of this channel with its source manifest |
+| Single files | The review CSV, or the SRT of this channel |
 | Printable transcript | Lines of all loaded channels that overlap the range, in time order; lines that cross a boundary keep their full text and times |
 
 "Copy" puts the whole table on the clipboard with one click; nothing has to be selected first. Pasted into Word or Excel it is a table.

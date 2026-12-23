@@ -317,7 +317,6 @@ const rows={
  'ui.exportForOthers':['⤓ 單一檔案','⤓ Single files','⤓ 個別ファイル','⤓ 单个文件'],
  'ui.csvExport':['表格（Excel 可開，全部聲道）','Table (Excel, all channels)','表（Excel、全チャンネル）','表格（Excel 可开，全部声道）'],
  'ui.srtExport':['字幕 SRT（本聲道、本次時段）','SRT subtitles (current channel/range)','SRT 字幕（現在のチャンネル・範囲）','SRT 字幕（本声道、本时段）'],
- 'ui.wavExport':['整段 WAV＋來源清單（本聲道）','Full WAV + sources (current channel)','全区間 WAV＋出典（現在のチャンネル）','整段 WAV＋来源清单（本声道）'],
  'ui.other':['⋯ 匯入與清除','⋯ Import and clear','⋯ 読み込みと消去','⋯ 导入与清除'],
  'ui.importSpeakerSuggestions':['匯入講者建議（聲紋）','Import speaker suggestions (voiceprint)','話者候補を読み込む（声紋）','导入说话人建议（声纹）'],
  'ui.clearChannel':['清空本聲道全部句子','Clear all sentences in this channel','このチャンネルの文をすべて削除','清空本声道全部句子'],

@@ -36,6 +36,12 @@ def test_a_channel_without_recording_stops_the_export_and_is_named():
     assert case("silentAlone")["error"] == ["exportNoAudio", ""]
 
 
+def test_buttons_are_off_while_exporting_and_a_failure_is_no_success():
+    r = case("failed")
+    assert r["busy"] == [True] and r["free"]
+    assert r["error"] == ["synthetic disk failure", ""] and "exportReady" not in r["said"] and r["history"] == ["before"]
+
+
 def test_more_than_a_zip_can_hold_is_refused_before_decoding():
     r = case("large")
     assert r["error"] == ["exportZipLimit", ""] and r["stores"]["made"] == 0 and r["said"] == []
