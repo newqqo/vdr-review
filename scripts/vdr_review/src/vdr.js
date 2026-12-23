@@ -1133,6 +1133,22 @@ function coreError(key, params = {}) {
   const ACTIVE_FIRST = { pump: (s) => s.alarms.length > 0, alr: (s) => s.cond === 'A', alf: (s) => s.state !== 'N', ala: (s) => /^[HJLKX]$/.test(s.cond),
     fir: (s) => /^[AX]$/.test(s.cond), wat: (s) => s.cond !== '' && !/^[NV]$/.test(s.cond), dor: (s) => /^[OX]$/.test(s.cond), alc: (s) => s.list.length > 0 };
   const CONNING_TYPES = new Set(['RSA', 'ROR', 'HTD', 'ETL', 'TRC', 'TRD', 'RPM', 'PRC', 'ROT', 'MWV', 'MWD', 'DPT', 'DBT', 'DBS', 'DBK', 'ALR', 'ALF', 'ALA', 'ALC', 'FIR', 'WAT', 'DOR', 'EVE', 'TXT', 'VBW', 'VHW', 'VLW']);
+  // Alert identifiers that every maker shares: IEC 62923-2:2018, Annex A, table A.1. Numbers in one group are the same alert at different
+  // priorities, which the last digit gives. From 10000 up a number belongs to its maker; so does any number behind a maker's code.
+  const STANDARD_ALERTS = new Map([[1], [4], [7], [11], [14], [3002, 3003], [3005, 3006], [3007, 3008, 3009], [3012, 3013], [3014, 3015, 3016], [3019],
+    [3021, 3022, 3023], [3024, 3025, 3026], [3027, 3028], [3031, 3032], [3035, 3036], [3038], [3042, 3043], [3044], [3048], [3052], [3055, 3056],
+    [3061, 3062], [3065], [3067], [3071], [3074], [3077, 3078, 3079], [3081], [3084], [3087], [3091], [3094], [3097], [3101], [3104], [3108], [3113],
+    [3115, 3116], [3119], [3122, 3123]].flatMap(ids => ids.map(id => [id, ids[0]])));
+  /** What a standard alert identifier stands for: the number its text goes by and the priority; null when the number says nothing by itself.
+   *  Emergency alarms (below 100) count only when the sentence also gives that priority: older equipment numbered its own alerts from 1. */
+  function standardAlert(maker, id, priority) {
+    const n = /^\d{1,7}$/.test(id) ? +id : 0, text = maker ? undefined : STANDARD_ALERTS.get(n);
+    if (text === undefined || n < 100 && priority !== 'E') return null;
+    return { text, priority: n < 100 ? 'E' : 'CAW'[n % 10 % 3] };
+  }
+  /** An alert in a list, and the key of its title: one device (port and talker) gives an alert the same number in ALF and ALC. */
+  const alertItem = (maker, id, instance) => (maker ? maker + ' ' : '') + id + '/' + instance;
+  const alertTitleKey = (e, item) => (e.port ?? '') + '|' + e.talker + '|' + item;
   // 只有錄音自帶版面說明得了的操舵句子（版面內容由 vee_directory.js 的 steeringLayout 讀出，沒有就不解讀）：
   // $PDANA 是類比輸入的原始數值，其中一路是舵令，依版面的兩點校正換算成角度，正值為右；$PRMS 是一台舵機泵的狀態位元。
   // $PMTMRDRM 是 VDR 向舵機控制箱讀來的 Modbus 暫存器，版面的舵角表寫明哪一個是舵角、哪一個是舵令。
@@ -1301,7 +1317,7 @@ function coreError(key, params = {}) {
   function conningSeries(records, pause, checks, layout = null, bells = null) { return collectSeries(conningSteps(records, checks, layout, bells), pause); }
   function* conningSteps(records, checks, layout, bells) {
     const values = { rudder: [], order: [], steer: [], telegraph: [], thruster: [], rpm: [], prc: [], rot: [], wind: [], depth: [] }, events = [];
-    const last = new Map(), alfExtra = new Map(), alcParts = new Map(), scaledOrder = [], scaledRudder = [], speedPairs = new Map();
+    const last = new Map(), alfExtra = new Map(), alcParts = new Map(), alertTitles = new Map(), scaledOrder = [], scaledRudder = [], speedPairs = new Map();
     // 有設備把數字補空格到固定寬度。
     const num = (v, min, max) => finiteField(typeof v === 'string' ? v.trim() : v, min, max);
     // 各儀器自己報的艏向（VHW、HTD 的本艏向），和地圖用的艏向、HTD 的設定艏向分開。
@@ -1466,7 +1482,8 @@ function coreError(key, params = {}) {
         if (f[2] === '1') {
           if (!/^[VSAOUN]$/.test(f[7] || '')) continue;
           if (near && pair.text) alfExtra.set(id, pair.text);
-          const e = change(id, { state: f[7] }, { ...base, kind: 'alf', category: f[5] || '', priority: f[6] || '', id: f[9] || '', instance: f[10] || '', text: f[13] || '', more: alfExtra.get(id) || '' }, ACTIVE_FIRST.alf);
+          if (f[13]) alertTitles.set(alertTitleKey(base, alertItem(f[8] || '', f[9] || '', f[10] || '')), f[13]);
+          const e = change(id, { state: f[7] }, { ...base, kind: 'alf', category: f[5] || '', priority: f[6] || '', maker: f[8] || '', id: f[9] || '', instance: f[10] || '', text: f[13] || '', more: alfExtra.get(id) || '' }, ACTIVE_FIRST.alf);
           alfExtra.set(seq, { t: r.t, id, e });
         } else if (f[13]) {
           if (near && pair.id) { alfExtra.set(pair.id, f[13]); if (pair.e && !pair.e.more) pair.e.more = f[13]; }
@@ -1497,7 +1514,7 @@ function coreError(key, params = {}) {
           f.slice(5).every(v => v === '') && r.s.indexOf('*') === r.s.length - 3;
         if (!(Number.isInteger(total) && Number.isInteger(no) && no >= 1 && no <= total && Number.isInteger(count) &&
               (f.length === 5 + 4 * count || emptySlot))) { alcParts.delete(key); continue; }
-        for (let i = 5; i < 5 + 4 * count; i += 4) items.push((f[i] ? f[i] + ' ' : '') + f[i + 1] + '/' + f[i + 2]);
+        for (let i = 5; i < 5 + 4 * count; i += 4) items.push(alertItem(f[i], f[i + 1], f[i + 2]));
         const part = no === 1 ? { seq: f[3] || '', items: [] } : alcParts.get(key);
         if (!part || part.seq !== (f[3] || '') || part.next !== undefined && part.next !== no) { alcParts.delete(key); continue; }
         part.items.push(...items); part.next = no + 1;
@@ -1522,7 +1539,7 @@ function coreError(key, params = {}) {
       if (alerts.length && alerts[alerts.length - 1].t === t) Object.assign(alerts[alerts.length - 1], { n, stale });
       else alerts.push({ t, n, stale });
     }
-    return { values, events: eventsInWindow(events, -Infinity, Infinity), rawEvents: events, alerts, alertQuiet };
+    return { values, events: eventsInWindow(events, -Infinity, Infinity), rawEvents: events, alerts, alertQuiet, alertTitles };
   }
   // 每種警報一筆：從發生到解除算一次。視窗前就在發生的（before：視窗開始後一分鐘內第一次收到時就已在發生也算）從視窗開始或收到時算起，
   // 更晚才第一次收到的當作那時發生，因為有設備只在有警報時才送。解除前錄音就結束的算到視窗結束；
@@ -1898,7 +1915,7 @@ function coreError(key, params = {}) {
       ...(coverage ? { coverage } : {}) };
   }
 
-  const api = { READ_CONCURRENCY, mapLimit, orderedReads, classify, findSources, sourceEntries, explainNoAudio, indexEntries, recognizedPath, screenPath, configPath, listedPath, parseScreen, parseOldScreen, screenImage, parseJrcConfig, eventPath, parseJrcEvents, jrcEventMeaning, jrcEventLog, checkPath, parseJrcCheck, jrcVersionSentences, vrPort, readAudioRecord, parseAudioRecord, inferRate, parseLog, navSeries, navAt, navSampleAt, navNearestAt, ALERT_STALE_MS, bellPorts, conningSeries, eventsInWindow, alarmTable, alarmSpanAt, decodeAis, stats, checksumOk, streamSummary, sourceIndex, sentenceUses, isBellStep };
+  const api = { READ_CONCURRENCY, mapLimit, orderedReads, classify, findSources, sourceEntries, explainNoAudio, indexEntries, recognizedPath, screenPath, configPath, listedPath, parseScreen, parseOldScreen, screenImage, parseJrcConfig, eventPath, parseJrcEvents, jrcEventMeaning, jrcEventLog, checkPath, parseJrcCheck, jrcVersionSentences, vrPort, readAudioRecord, parseAudioRecord, inferRate, parseLog, navSeries, navAt, navSampleAt, navNearestAt, ALERT_STALE_MS, bellPorts, conningSeries, eventsInWindow, alarmTable, alarmSpanAt, standardAlert, alertTitleKey, decodeAis, stats, checksumOk, streamSummary, sourceIndex, sentenceUses, isBellStep };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.VDR = api;
 })(typeof self !== 'undefined' ? self : this);

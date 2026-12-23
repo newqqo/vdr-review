@@ -119,8 +119,23 @@ function create(deps) {
   }
   refreshEventWindow();
   const pick = (prefix, code, known) => code === '' ? '—' : known.includes(code) ? tr(prefix + code) : code;
-  const pair = (a, b) => [a, b].filter((x) => x && x !== '—').join(tr('conn.sep')) || '—';
+  const pair = (...parts) => parts.filter((x) => x && x !== '—').join(tr('conn.sep')) || '—';
   const sourceOf = (e) => [e.talker, e.port != null ? '(' + e.port + ')' : ''].filter(Boolean).join(' ');
+  const standardText = (std) => tr('event.std.n' + std.text);
+  /** The alerts of a list, each with the title its device gave it in ALF, or else the meaning of a standard number. One name for the same alert at several instances. */
+  function alertList(list, e) {
+    const groups = [];
+    for (const item of list) {
+      const [, maker, id] = /^(?:(\S+) )?([^/]*)/.exec(item), std = VDR.standardAlert(maker, id), last = groups[groups.length - 1];
+      const name = S.conning?.alertTitles?.get(VDR.alertTitleKey(e, item)) || (std ? tr('event.alertStandard', { priority: tr('event.priority.' + std.priority), name: standardText(std) }) : '');
+      if (last && last.name === name) last.items.push(item); else groups.push({ name, items: [item] });
+    }
+    return groups.map((g) => g.name ? tr('event.alertNamed', { items: g.items.join(tr('sep.and')), name: g.name }) : g.items.join(tr('conn.sep'))).join(tr('conn.sep'));
+  }
+  function alertCode(e) {
+    const std = VDR.standardAlert(e.maker, e.id, e.priority), code = [e.maker, e.id].filter(Boolean).join(' ');
+    return !e.id ? '' : std ? tr('event.alertMeaning', { code, name: standardText(std) }) : tr('event.alertCode', { code });
+  }
   const STATE = {
     alr: (s) => pair(pick('event.alr.', s.cond, ['A', 'V']), pick('event.ack.', s.ack, ['A', 'V'])),
     alf: (s) => pick('event.alf.', s.state, ['V', 'S', 'A', 'O', 'U', 'N']),
@@ -128,7 +143,7 @@ function create(deps) {
     fir: (s) => pair(pick('event.fir.', s.cond, ['A', 'V', 'X']), pick('event.ack.', s.ack, ['A', 'V'])),
     wat: (s) => pair(s.cond && tr('event.code', { code: s.cond }), s.ack && tr('event.code', { code: s.ack })),
     dor: (s) => pair(pick('event.dor.', s.cond, ['O', 'C', 'S', 'F', 'X']), s.ack === '' ? '' : pick('event.dorSwitch.', s.ack, ['O', 'C'])),
-    alc: (s) => s.list.length ? s.list.join(tr('conn.sep')) : tr('event.alcNone'),
+    alc: (s, e) => s.list.length ? alertList(s.list, e) : tr('event.alcNone'),
     steer: (s) => coded('mode', s.mode) || '—',
     pump: (s) => pumpText(s),
     etl: (s) => [coded('lever', s.lever), coded('sub', s.sub)].filter(Boolean).join(tr('conn.sep')) || '—',
@@ -143,13 +158,13 @@ function create(deps) {
     else if (e.kind === 'steer') { item = tr('conn.row.steer'); content = sourceOf(e); }
     else if (e.kind === 'pump') { item = tr('conn.row.pump', { id: e.id }); content = sourceOf(e); }
     else if (e.kind === 'vdr') { item = tr('event.kind.vdr'); content = join(e.split ? e.category + '｜' + e.text : e.text, e.priority && '[' + e.priority + ']'); }
-    else if (e.kind === 'alf') { item = tr('event.kind.alert') + ' ' + sourceOf(e); content = join(e.text, '[' + pair(pick('event.priority.', e.priority, ['E', 'A', 'W', 'C']), e.category && tr('event.category', { category: e.category })) + ']', e.more && '— ' + e.more); }
+    else if (e.kind === 'alf') { item = tr('event.kind.alert') + ' ' + sourceOf(e); content = join(e.text, '[' + pair(pick('event.priority.', e.priority, ['E', 'A', 'W', 'C']), e.category && tr('event.category', { category: e.category }), alertCode(e)) + ']', e.more && '— ' + e.more); }
     else if (e.kind === 'ala') { item = tr('event.kind.alert') + ' ' + sourceOf(e); content = join(e.system + e.sub, e.instance, e.alarm, e.text); }
     else if (e.kind === 'alc') { item = tr('event.kind.alc') + ' ' + sourceOf(e); content = tr('event.alcFormat'); }
     else if (e.kind === 'fir' || e.kind === 'wat' || e.kind === 'dor') { item = tr('event.kind.' + e.kind) + ' ' + sourceOf(e); content = join(e.where, e.text); }
     else { item = tr('event.kind.alert') + ' ' + sourceOf(e); content = join(e.id, e.text); }
-    const to = STATE[e.kind] ? STATE[e.kind](e) : '—';
-    return [item, content || '—', (e.prev ? STATE[e.kind](e.prev) : '—') + ' → ', to];
+    const to = STATE[e.kind] ? STATE[e.kind](e, e) : '—';
+    return [item, content || '—', (e.prev ? STATE[e.kind](e.prev, e) : '—') + ' → ', to];
   }
   /** One line for a mark on the overview bar, in the words of the Events tab: item, content and change. */
   function markText(e) {

@@ -47,10 +47,27 @@ const cases = {
       ais: shown(every(0, 180, 5, 'MADE UP NOTICE', { kind: 'ais', tag: '992000001' })),
     };
   },
+  /** The numbers of alerts as Events writes them, with real texts. Titles, makers and instances are invented. */
+  async alerts() {
+    const src = '../scripts/vdr_review/src/', I = require(src + 'i18n_app.js'), V = (global.VDRI18n = require(src + 'i18n.js'), require(src + 'vdr.js'));
+    const seal = s => { let c = 0; for (const x of s.slice(1)) c ^= x.charCodeAt(0); return s + '*' + c.toString(16).toUpperCase().padStart(2, '0'); };
+    const at = (second, body, port = 1) => ({ t: 1.9e12 + second * 1000, port, s: seal('$' + body) });
+    const alf = (second, maker, id, instance, title, priority = 'W', port = 1) => at(second, `ZZALF,1,1,0,,B,${priority},V,${maker},${id},${instance},1,0,${title}`, port);
+    const conning = await V.conningSeries([
+      alf(1, '', '3022', 2, 'MADE UP SUPPLY'), alf(2, 'ABC', '12345', 1, 'MADE UP INPUT'), alf(3, '', '3015', 7, 'OTHER DEVICE', 'W', 2),
+      alf(4, '', '0004', 1, 'MADE UP FIRE', 'E'), alf(5, '', '4', 9, 'MADE UP NUMBER FOUR'), alf(6, '', '', 1, 'NO NUMBER'),
+      at(10, 'ZZALC,01,01,00,9,,3022,1,1,,3022,2,1,ABC,12345,1,1,ABC,54321,1,1,,3015,7,1,,3015,8,1,,4,5,1,,3999,1,1,ABC,3022,1,1'), at(20, 'ZZALC,01,01,01,0'),
+    ]);
+    const write = new Function('S', 'VDR', 'tr', `${section('const pick =', '/** One line for a mark')} return eventCells;`)({ conning }, V, (key, params) => I.t('appui.' + key, params));
+    const lines = locale => { I.setLocale(locale); return conning.rawEvents.map(e => write(e, 0).join(' | ')); };
+    const texts = [...Array(4000).keys()].flatMap(n => { const s = V.standardAlert('', String(n), 'E'); return s ? [[n, s.text, s.priority]] : []; });
+    return { zh: lines('zh-TW'), en: lines('en'), numbers: texts, missing: ['zh-TW', 'en', 'ja', 'zh-CN'].flatMap(l => texts.filter(x => !I.has('appui.event.std.n' + x[1], l)).map(x => [l, x[0]])),
+      none: [V.standardAlert('ABC', '3022'), V.standardAlert('', '3020'), V.standardAlert('', '12345'), V.standardAlert('', '4', 'W'), V.standardAlert('', '')] };
+  },
   speed() {
     const many = Array.from({ length: 100000 }, (_, i) => rows[i % rows.length]), ui = build(many), t = performance.now();
     ui.search('full astern');
     return Math.round(performance.now() - t);
   },
 };
-process.stdout.write(JSON.stringify(cases[process.argv[2]]()));
+(async () => process.stdout.write(JSON.stringify(await cases[process.argv[2]]())))();

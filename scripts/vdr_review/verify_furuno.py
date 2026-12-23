@@ -457,18 +457,19 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         assert heights == sorted(heights, reverse=True) and heights[-1] < heights[2] * .6, widths  # more width, less to scroll (#256)
         # Event sequence: alert and event changes in time order, with the VDR's own alert log, plus the 4 digital input changes.
         page.locator("#eventDetails").evaluate("n => { n.open = true; }")
-        assert tab_count(page, "eventCount") == ("16", "（16 筆）"), tab_count(page, "eventCount")
+        assert tab_count(page, "eventCount") == ("17", "（17 筆）"), tab_count(page, "eventCount")
         # The type stands in the page also where the area is too narrow to show it (#252).
         assert page.locator("#eventList tbody td:nth-child(2)").all_text_contents().count("數位輸入") == 4
         page.locator("#eventList input[data-g='digital']").uncheck()
         events = page.locator("#eventList tbody tr").all_inner_texts()
         expect = [("事件 RA (d9)", "RA0001 SYNTHETIC OPERATION", "6 次"), ("警報 VD (d9)", "011 SYNTHETIC SENSOR LOST", "— → 發生・未確認"),
-                  ("警報 RA (d9)", "SYNTHETIC TARGET LOST [警告・類別 A]", "— → 發生・未確認"), ("VDR 自身警報", "SYNTHETIC VDR INPUT [Indication]", "— → active (Indication)"),
+                  ("警報 RA (d9)", "SYNTHETIC TARGET LOST [警告・類別 A・代碼 3001]", "— → 發生・未確認"), ("VDR 自身警報", "SYNTHETIC VDR INPUT [Indication]", "— → active (Indication)"),
                   ("俥鐘 RC (d9)", "回應・駕駛台・主機 1", "半速前進・海上航行（F/A） → 全速前進・海上航行（F/A）"), ("操舵模式", "(d5)", "手動 → 自動（定向）"),
                   ("警報 VD (d9)", "SYNTHETIC SENSOR LOST", "發生・未確認 → 發生・已確認"), ("警報 VD (d9)", "SYNTHETIC SENSOR LOST", "發生・已確認 → 正常・已確認"),
                   ("警報 RA (d9)", "SYNTHETIC TARGET LOST", "發生・未確認 → 發生・已確認"), ("VDR 自身警報", "SYNTHETIC VDR INPUT", "active (Indication) → normal"),
                   ("俥鐘 RC (d5)", "回應・駕駛台", "停俥・備俥（S/B） → 慢速後退・備俥（S/B）"),
-                  ("警報 RA (d9)", "SYNTHETIC CAUTION [注意・類別 B] — Check the synthetic sensor", "— → 發生・未確認")]
+                  ("警報 RA (d9)", "SYNTHETIC CAUTION [注意・類別 B・代碼 3002：與連接設備的通訊中斷] — Check the synthetic sensor", "— → 發生・未確認"),
+                  ("警報清單 RA (d9)", "3002/1（SYNTHETIC CAUTION）・3022/1（警告：電源故障）・SYN 900001/1")]
         assert len(events) == len(expect), events
         for row, parts in zip(events, expect):
             assert all(x in row for x in parts), (row, parts)

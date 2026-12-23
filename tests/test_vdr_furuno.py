@@ -432,7 +432,7 @@ def test_block_data_carries_the_alarm_log_and_conning_sentences(made):
                            # HTD field 17, the vessel heading the autopilot reports
                            "instrumentHeading": 6}
     assert r["events"] == [["eve", t[0] + 2040], ["alr", t[1] + 3000], ["alf", t[2] + 3100], ["etl", t[2] + 14600], ["steer", t[3] + 600],
-                           ["alr", t[3] + 3000], ["alr", t[4] + 3000], ["alf", t[4] + 3100], ["etl", t[4] + 14700], ["alf", t[5] + 3200]]
+                           ["alr", t[3] + 3000], ["alr", t[4] + 3000], ["alf", t[4] + 3100], ["etl", t[4] + 14700], ["alf", t[5] + 3200], ["alc", t[5] + 3300]]
 
 def test_stream_summary_counts_checksums_unrecognized_lines_and_jrc_port_numbers():
     r = node("""console.log(JSON.stringify(V.streamSummary([
@@ -565,7 +565,7 @@ def test_radar_frames_and_digital_states_are_read_from_every_block(made):
 });""", DIR=made["folder"])
     t = made["block_times_ms"]
     assert r["blocks"] == [[b, s, True] for b, s in zip(made["block_ids"], t)]
-    assert r["errors"] == [] and r["records"] == [57, 58, 58, 58, 59, 59]   # alerts in blocks 2-6 (see furuno_fixture.serial)
+    assert r["errors"] == [] and r["records"] == [57, 58, 58, 58, 59, 60]   # alerts in blocks 2-6 (see furuno_fixture.serial)
     first, third = r["frames"][0], r["frames"][2]
     assert first[0] == {"member": "radar0_0", "at": 4250, "recv": 5000, "placeholder": False, "active": "yes", "size": [96, 60],
                         "source": "SYN-RADAR.1", "location": "SYNTHETIC X-BAND", "length": len(made["images"]["radar0_0"])}

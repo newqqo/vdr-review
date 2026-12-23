@@ -246,6 +246,8 @@ def serial(block_ms: int, *, n: int = 1, split: bool = False) -> bytes:
     if i == 5:
         line(block_ms + 3200, "d", 9, nmea(f"$RAALF,2,1,1,{hms}.00,B,C,V,,3002,1,1,0,SYNTHETIC CAUTION"))
         line(block_ms + 3201, "d", 9, nmea("$RAALF,2,2,1,,,,,,3002,1,1,0,Check the synthetic sensor"))
+        # The list has numbers only: one alert that ALF names, one standard number, one of the maker's own.
+        line(block_ms + 3300, "d", 9, nmea("$RAALC,01,01,01,3,,3002,1,1,,3022,1,1,SYN,900001,1,1"))
     return ("\n".join(lines) + "\n").encode("latin1")
 
 
