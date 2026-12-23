@@ -85,7 +85,7 @@ English version below.
   - `test_vdr_benchmark.py` 在 Node 的簡化 DOM 裡跑建好的整頁（沒有 `matchMedia`、`requestAnimationFrame` 等），所以瀏覽器 API 要先確認存在再用。
 - `verify_*.py`、`smoke_browser.py`：用 Playwright 開 Chrome／Edge 的瀏覽器檢查（各格式用 `*_fixture.py` 產生的合成資料夾），由 `browser_checks.py` 分組執行。每個 PR 由 `.github/workflows/vdr-browser.yml` 同時跑各組；CI 主流程與發版另跑 `verify_integrity.py` 與 `verify_sample.py`（載入 `sample_export.py` 產生、隨發版附上的合成範例）。
 - `node scripts/vdr_review/check_types.js`：用 TypeScript 編譯器檢查開頭寫了 `// @ts-check` 的模組（目前是畫面模組、`export_wav.js`、`alignment.js`、`areas.js`、`charts.js`、`layout.js`、`report.js`、`review_state.js` 與 `workers.js`），不輸出檔案。TypeScript 由環境變數 `VDR_TYPESCRIPT`（套件資料夾）或 `require.resolve('typescript')` 取得；CI 以 `npm install --no-save --no-package-lock typescript@6.0.3` 安裝。其他模組的全域名稱宣告在 `types/globals.d.ts`。
-- `check_public.py`：公開內容檢查（白名單與敏感字樣），見 README。
+- `check_public.py`：公開內容檢查（白名單與敏感字樣），見 [CONTRIBUTING](../../CONTRIBUTING.md#公開內容檢查)。
 - `readme_screenshot.py`：用合成範例產生 README 的畫面 `docs/vdr-review.png`。
 - `manual_pictures.py`：用合成範例產生手冊的圖，中英文各一套，名稱列在 `manual.py` 的 `PICTURES`。每次發布重新產生並放到網站的 `manual/`，不進版本庫；工具內的手冊不含圖。圖上的號碼要和手冊的編號清單順序相同。
 
@@ -105,8 +105,8 @@ English version below.
 # Architecture (English)
 
 For people maintaining or extending the tool: what each module owns, how data goes from a folder to the screen, how
-the build and tests work, and where a new VDR format plugs in. See [GUIDE.md](GUIDE.md) for operation,
-[FORMATS.md](FORMATS.md) for format notes and [ACCEPTANCE.md](ACCEPTANCE.md) for acceptance status (all in Traditional Chinese).
+the build and tests work, and where a new VDR format plugs in. See [GUIDE.en.md](GUIDE.en.md) for operation,
+[FORMATS.en.md](FORMATS.en.md) for format notes and [ACCEPTANCE.md](ACCEPTANCE.md) for acceptance status.
 
 ## Overview
 
@@ -213,7 +213,7 @@ Views are created in the same order as before the split, so event listeners are 
   `export_wav.js`, `alignment.js`, `areas.js`, `charts.js`, `layout.js`, `report.js`, `review_state.js` and `workers.js`) with the TypeScript compiler API, writing nothing. TypeScript comes from `VDR_TYPESCRIPT` (a
   package folder) or `require.resolve('typescript')`; CI installs `typescript@6.0.3` with npm `--no-save`. Globals of
   the other modules are declared in `types/globals.d.ts`.
-- `check_public.py` is the public-content check described in the README.
+- `check_public.py` is the public-content check described in [CONTRIBUTING](../../CONTRIBUTING.md#public-content-check).
 
 ## Adding a VDR format
 
