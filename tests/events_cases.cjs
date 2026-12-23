@@ -68,6 +68,35 @@ const cases = {
     return { zh: lines('zh-TW'), en: lines('en'), numbers: texts, missing: ['zh-TW', 'en', 'ja', 'zh-CN'].flatMap(l => texts.filter(x => !I.has('appui.event.std.n' + x[1], l)).map(x => [l, x[0]])),
       none: [V.standardAlert('ABC', '3022'), V.standardAlert('', '3020'), V.standardAlert('', '12345'), V.standardAlert('', '4', 'W'), V.standardAlert('', '')] };
   },
+  /** The event log of the JCY-1800/1850, in the observed layout: 16 bytes a record, no header. Times, inputs and names are invented. */
+  jrcOld() {
+    const src = '../scripts/vdr_review/src/', I = require(src + 'i18n_app.js'), V = (global.VDRI18n = require(src + 'i18n.js'), require(src + 'vdr.js'));
+    const rec = ([day, clock, ticks, cat, code, param]) => { const b = Buffer.alloc(16), [h, m, s] = clock.split(':').map(Number);
+      b.set([126, 10, day, h, m, s, ticks, 0]); b.writeUInt16BE(cat, 8); b.writeUInt16BE(code, 10); b.writeUInt32BE(param, 12); return b; };
+    const file = (...records) => new Uint8Array(Buffer.concat([...records.map(rec), Buffer.alloc(32)]));
+    const refuse = (bytes) => { try { return V.parseJrcEvents(bytes, 'x').records.length; } catch (e) { return e.i18nKey; } };
+    const one = file([23, '09:00:00', 199, 0x18, 1, 3]), patched = (at, value) => { const b = one.slice(); b[at] = value; return b; };
+    // Older file: inputs 2 (not in the settings) and 3 lost, microphone 2 fails. The start at 08:00 begins afresh, and only input 1 is reported lost after it.
+    const older = file([22, '06:00:00', 0, 0x18, 1, 1], [22, '06:00:01', 0, 0x18, 1, 2], [22, '12:00:00', 0, 0x12, 3, 0x20002],
+      [23, '05:00:00', 0, 1, 0xb, 0], [23, '07:01:12', 40, 1, 0xd, 0], [23, '08:00:00', 0, 1, 1, 0], [23, '08:00:05', 0, 0x18, 1, 0], [23, '08:00:06', 0, 0x20, 1, 0]);
+    const newer = file([23, '09:00:10', 0, 0x18, 0, 0], [23, '09:00:20', 0, 0x18, 1, 0x20], [23, '09:00:20', 0, 0x18, 1, 0x10000], [23, '09:01:00', 1, 0x15, 8, 0x12],
+      [23, '09:01:08', 0, 2, 1, 0x7000], [23, '09:01:09', 0, 2, 1, 0x6003], [23, '09:01:10', 0, 2, 1, 0x6046], [23, '09:01:11', 0, 2, 1, 0x0300], [23, '09:02:00', 0, 0x15, 8, 0x11],
+      [23, '09:03:00', 0, 0x12, 3, 0x10002], [23, '09:04:00', 0, 1, 0xb, 0], [23, '09:04:20', 0, 1, 0xc, 0], [23, '09:05:00', 0, 0x1b, 6, 0],
+      [23, '09:10:00', 0, 1, 1, 0], [23, '09:10:05', 0, 0x18, 1, 1], [23, '09:10:06', 0, 0x18, 1, 2]);
+    const S = { conning: null, jrcConfig: { inputs: { M2: { enabled: true, location: 'Made-up desk', comment: '' } }, nsk: [{ channel: 33, enabled: true, equipment: 'MADE UP GYRO', model: '' }] }, cls: { audio: { A1: 1 } },
+      streams: { config: { nmea: [{ port: 0, name: 'MADE UP GPS', equipment: 'G-1' }, { port: 2, name: 'MADE UP LOG', equipment: '' }] } }, screens: { frames: [{ member: 'R1', legacy: true }] },
+      jrcEvents: { parsed: [newer, older].map(b => V.parseJrcEvents(b, 'x')), files: [], errors: [] } };
+    const W0 = Date.UTC(2026, 9, 23, 9), W1 = Date.UTC(2026, 9, 23, 10), tr = (key, params) => I.t('appui.' + key, params), clock = t => new Date(t).toISOString().slice(8, 21).replace('T', ' ');
+    const list = new Function('S', 'VDR', 'tr', 'fmtDT', 'sourceLabel', 'confText', 'screenLabel', 'chInputs', 'reviewStart', 'reviewEnd', 'rawEvents', 'seqGroup', 'markText',
+      `${section('let eventRows = [], jrcRows = [];', 'const pick =')} return jrcRows;`)(S, V, tr, clock, p => tr('streams.port', { number: p }), c => [c.name, c.equipment].filter(Boolean).join('｜'),
+      () => tr('screen.radarLegacy'), () => [1, 2, 3], () => W0, () => W1, [], () => '', () => '');
+    const lines = locale => { I.setLocale(locale); return list.map(r => clock(r.t) + ' ' + r.origin + ' | ' + r.cells().join(' | ')); };
+    const codes = [...Array(0x10000).keys()].map(n => V.jrcPanelCode(n)).filter(Boolean), keys = new Set(codes.flatMap(p => ['err.' + p.error, ...(p.source > 59 && p.source < 68 || [41, 42, 51, 68, 70].includes(p.source) || !p.source ? [] : ['source.s' + p.source])]));
+    return { zh: lines('zh-TW'), en: lines('en'), records: S.jrcEvents.records, other: S.jrcEvents.other, open: S.jrcEvents.open.map(o => [o.key, clock(o.since)]),
+      refused: { ticks: refuse(patched(6, 200)), byte7: refuse(patched(7, 1)), month: refuse(patched(1, 13)), cut: refuse(one.subarray(0, 47)), empty: refuse(new Uint8Array(64)), read: refuse(one) },
+      ms: V.parseJrcEvents(one, 'x').records[0].t % 1000, codes: codes.length, missing: ['zh-TW', 'en', 'ja', 'zh-CN'].flatMap(l => [...keys].filter(k => !I.has('appui.jrclog.' + k, l)).map(k => [l, k])),
+      unknown: [0x0300, 0x6000, 0x6035, 0x6069, 0x6074, 0x7001, 0x7700, 0x9900, 0x60ab].map(n => V.jrcPanelCode(n)) };
+  },
   speed() {
     const many = Array.from({ length: 100000 }, (_, i) => rows[i % rows.length]), ui = build(many), t = performance.now();
     ui.search('full astern');

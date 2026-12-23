@@ -32,6 +32,38 @@ def test_an_alert_number_is_followed_by_what_it_means():
     assert r["en"][7].endswith("3015/7 + 3015/8 (warning: sensor input lost), 3022/1 (warning: power failure), 3022/2 (MADE UP SUPPLY), 3048 (NO INSTANCE), 3052 (warning: lost target), 3999/1, 4/5, ABC 12345/1 (MADE UP INPUT), ABC 3022/1, ABC 54321/1")
 
 
+def test_the_event_log_of_the_older_jrc_recorder_is_listed_with_its_meaning():
+    r = case("jrcOld")
+    # Times carry 5 ms steps; a record that breaks the layout refuses the file.
+    assert r["ms"] == 995 and r["refused"] == {**dict.fromkeys(["ticks", "byte7", "month", "cut", "empty"], "core.vdr.eventFormat"), "read": 1}
+    # A start begins afresh: what was lost before it and is not reported again is no longer open. The second part of input 1 and the unknown record are only counted.
+    assert r["open"] == [["m2", "22 12:00:00.0"], ["n0", "23 08:00:05.0"]] and [r["records"], r["other"]] == [24, 2]
+    assert r["zh"] == [
+        "23 09:00:00.0 jrcPrior | MIC 2（A1・Made-up desk） 自檢 | 〔代碼 12-03-00020002〕 | — →  | 失敗（載入開始時已是如此，自 22 12:00:00.0 起）",
+        "23 09:00:00.0 jrcPrior | 序列埠輸入 CH 1（埠 0・MADE UP GPS｜G-1） | 〔代碼 18-01-0000〕 | — →  | 中斷（載入開始時已是如此，自 23 08:00:05.0 起）",
+        "23 09:00:10.0 jrcLog | 序列埠輸入 CH 1（埠 0・MADE UP GPS｜G-1） | 〔代碼 18-00-0000〕 | 中斷 →  | 恢復",
+        "23 09:00:20.0 jrcLog | NSK 艏向輸入 CH 33（MADE UP GYRO） | 〔代碼 18-01-0020〕 | — →  | 中斷",
+        "23 09:01:00.0 jrcLog | 雷達畫面 CH 1 收圖 | 〔代碼 15-08-0012〕 | — →  | 中斷",
+        "23 09:01:08.0 jrcLog | 面板代碼 7000（雷達 CH 1 沒有畫面訊號） | 〔代碼 2-01-7000〕 | — →  | 按下確認（推定）",
+        "23 09:01:09.0 jrcLog | 面板代碼 6003（CH 3 MADE UP LOG：沒有有效資料） | 〔代碼 2-01-6003〕 | — →  | 按下確認（推定）",
+        "23 09:01:10.0 jrcLog | 面板代碼 6046（舵角指示器：沒有有效資料） | 〔代碼 2-01-6046〕 | — →  | 按下確認（推定）",
+        "23 09:01:11.0 jrcLog | 面板代碼 0300 | 〔代碼 2-01-0300〕 | — →  | 按下確認（推定）",
+        "23 09:02:00.0 jrcLog | 雷達畫面 CH 1 收圖 | 〔代碼 15-08-0011〕 | 中斷 →  | 恢復",
+        "23 09:03:00.0 jrcLog | MIC 2（A1・Made-up desk） 自檢 | 〔代碼 12-03-00010002〕 | 失敗 →  | 通過",
+        "23 09:04:00.0 jrcLog | VDR 外部電源 | 〔代碼 1-0B-0000〕 | — →  | 中斷",
+        "23 09:04:20.0 jrcLog | VDR 外部電源 | 〔代碼 1-0C-0000〕 | 中斷 →  | 恢復",
+        # Input 2 is not in the settings: counted with the start instead of listed. No guess at why the recorder started.
+        "23 09:10:00.0 jrcLog | VDR 開關機（推定） | 〔代碼 1-01-0000〕 | — →  | 啟動（開機時另有 1 筆紀錄沒有變化或與設定無關，未列出）",
+        "23 09:10:06.0 jrcLog | 序列埠輸入 CH 3（埠 2・MADE UP LOG） | 〔代碼 18-01-0002〕 | — →  | 中斷"]
+    assert "panel code 6046" in r["en"][7].lower() and "(rudder angle indicator: no valid data)" in r["en"][7] and r["en"][7].endswith("| acknowledged (inferred)")
+
+
+def test_panel_codes_of_the_older_jrc_recorder_have_a_text_in_every_language():
+    r = case("jrcOld")
+    # 27 plain codes, 9 microphones, 2 radars, and 32 channels plus 34 devices for each of 60 and 61.
+    assert r["codes"] == 27 + 9 + 2 + 2 * (32 + 34) and r["missing"] == [] and r["unknown"] == [None] * 9
+
+
 def test_standard_alert_numbers_have_a_priority_and_a_text_in_every_language():
     r = case("alerts")
     assert len(r["numbers"]) == 62 and r["missing"] == []
