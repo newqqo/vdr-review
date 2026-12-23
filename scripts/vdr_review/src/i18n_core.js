@@ -73,7 +73,6 @@ const rows=[
  ['project.tooManyCues','合併後句子數量過多','Too many cues after merging','統合後の字幕数が多すぎます','合并后句子数量过多'],
  ['project.repetitionCycle','匯入主檔的覆誦引用形成循環','The imported project contains circular repetition references','インポートしたプロジェクトの復唱参照が循環しています','导入主文件的复诵引用形成循环'],
  ['project.tooManyConflicts','重疊衝突過多，請分段合併','Too many overlap conflicts; merge in smaller sections','重複の競合が多すぎます。区間を分けて統合してください','重叠冲突过多，请分段合并'],
- ['project.historyLimit','進度匯入紀錄超過1000筆，請先整理主檔','Import history exceeds 1000 entries; organize the project first','インポート履歴が1000件を超えています。先にプロジェクトを整理してください','进度导入记录超过1000条，请先整理主文件'],
  ['project.shaUnavailable','瀏覽器無法驗證 SHA-256，請使用最新版 Edge 或 Chrome；未驗證前不會綁定案件','This browser cannot verify SHA-256. Use current Edge or Chrome; the case will not be bound without verification','このブラウザーでは SHA-256 を検証できません。最新版の Edge または Chrome を使用してください。検証前に案件を紐付けることはありません','浏览器无法验证 SHA-256，请使用最新版 Edge 或 Chrome；未验证前不会绑定案件'],
  ['project.shaFailed','SHA-256 驗證失敗','SHA-256 verification failed','SHA-256 の検証に失敗しました','SHA-256 验证失败'],
  ['project.defaultName','VDR案件主檔.vdr.json','VDR_case.vdr.json','VDR案件プロジェクト.vdr.json','VDR案件主文件.vdr.json'],
