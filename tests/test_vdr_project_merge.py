@@ -36,7 +36,7 @@ const a=project([cue(7,0,2,'front'),cue(2,7000,7002,'middle')],{uid:90,tool:'cur
  saved_at:'keep this stamp',custom:{keep:['all','values']}});
 const b=project([cue(7,14000,14002,'late')],{uid:1000,tz_hours:-4,tool:'incoming',extra:{events:'replace?'}});
 const aBefore=JSON.stringify(a),bBefore=JSON.stringify(b),r=P.mergeProjects(a,b);
-const settings=({state,uid,spks,spkColor,import_history,extra:{events,...extra},...rest})=>({...rest,extra});
+const settings=({state,uid,spks,spkColor,import_history,replaced,extra:{events,...extra},...rest})=>({...rest,extra});
 console.log(JSON.stringify({r,unchanged:aBefore===JSON.stringify(a)&&bBefore===JSON.stringify(b),
  settings:JSON.stringify(settings(a))===JSON.stringify(settings(r.project))}));
 """)
@@ -44,7 +44,9 @@ console.log(JSON.stringify({r,unchanged:aBefore===JSON.stringify(a)&&bBefore===J
     merged = result["r"]
     # The notes of both; the time correction and the other settings stay.
     assert merged["stats"] == {"added": 1, "duplicates": 0, "conflicts": 0, "notes": 1}
-    assert merged["project"]["extra"]["events"] == "current settings\nreplace?" and "replaced" not in merged["project"]
+    assert merged["project"]["extra"]["events"] == "current settings\nreplace?"
+    # Neither text of the notes is the present one any more.
+    assert [x.split("-")[:2] for x in merged["project"]["replaced"]] == [["s", "notes"]] * 2
     assert [(c["id"], c["text"]) for c in merged["project"]["state"]["A1"]] == [(7, "front"), (2, "middle"), (90, "late")]
     assert merged["project"]["uid"] == 91 and merged["idMap"] == {"7": 90}
 
@@ -146,11 +148,11 @@ console.log(JSON.stringify({same:P.replacedSince([],P.contents(a),P.contents(cop
  valid:!!P.validateImport(b,hash),odd:P.replacedSince(['<b>','x'.repeat(5000),7,null],P.contents(a),P.contents(a))}));
 """)
     assert result["same"] == [] and result["odd"] == [] and result["valid"] and result["held"] > 6
-    # A line that is now another one names it; one that is gone, and a note, do not.
-    assert len(result["list"]) == 3 and sum(".1" in x for x in result["list"]) == 1
+    # Two lines with their numbers, the note, and the notes as a whole.
+    assert len(result["list"]) == 4 and [x[-2:] for x in result["list"][:2]] == [".1", ".3"]
     assert not any("port" in x or "noise" in x or "settings" in x for x in result["list"])
-    # Put back: said so, and the rest stays.
-    assert len(result["again"]) == 3 and sum(x.startswith("+") for x in result["again"]) == 1
+    # Put back: counted on, and the rest stays.
+    assert result["again"][:4] == result["list"] and result["again"][4:] == [result["list"][1].replace(".3", ":2")]
 
 
 def test_what_the_other_side_changed_and_nobody_touched_here_follows():
@@ -200,6 +202,137 @@ console.log(JSON.stringify({first:texts(first),mark:first.project.state.A1[0].st
 """)
     assert result["first"] == ["steady", "noise"] and result["mark"] == 1 and result["here"] == [1, 0]
     assert result["second"] == ["ten to port", "steady", "noise"] == result["old"]
+
+
+def test_of_putting_back_and_taking_out_the_later_one_counts():
+    result = run_js(REPLACED + """
+const a=start(),out=work(a,(d,l)=>{l.splice(0,1);}),back=work(out,(d,l)=>{l.unshift(cue(7,0,2,'ten to port'));}),gone=work(back,(d,l)=>{l.shift();});
+const r=[P.mergeProjects(a,out),P.mergeProjects(out,back),P.mergeProjects(back,out),P.mergeProjects(back,gone),P.mergeProjects(gone,back),P.mergeProjects(gone,a)];
+// Nothing that is there is noted as taken out: the count of it is even.
+const odd=r.map(({project})=>{const n={};for(const x of project.replaced||[]){const [,key,count]=/^([^:.]+)(?::(\\d+))?/.exec(x);n[key]=Math.max(n[key]||0,+count||1);}
+ return P.contents(project).filter(x=>n[x.split('.')[0]]%2).length;});
+console.log(JSON.stringify({lines:r.map(x=>texts(x).length),odd}));
+""")
+    assert result == {"lines": [2, 3, 3, 2, 2, 2], "odd": [0] * 6}
+
+
+def test_a_line_put_back_after_the_one_it_read_back_was_taken_out_stays():
+    result = run_js(REPLACED + """
+const a=start();a.state.A1[1].repOf=1;
+const loose=l=>{delete l.repOf;l.repetition_review={previous_id:1,reason:'deleted'};return l;};
+// An order and its readback are taken out and saved; then the readback is put back by undo.
+const out=work(a,(d,l)=>{l.splice(0,2);}),undone=work(out,(d,l)=>{l.unshift(loose(copy(a.state.A1[1])));});
+// Only the order was taken out here, and the readback too there: it stays out, without a question.
+const order=work(a,(d,l)=>{l.shift();loose(l[0]);}),there=P.mergeProjects(order,out);
+// Put back here, and only then cut loose from the order; there it was cut loose first and is out since.
+const back=work(work(a,(d,l)=>{l.splice(1,1);}),(d,l)=>{l.splice(1,0,copy(a.state.A1[1]));}),free=work(back,(d,l)=>{loose(l[1]);});
+const other=P.mergeProjects(work(a,(d,l)=>{loose(l[1]);}),work(a,(d,l)=>{l.splice(1,1);})).project;
+console.log(JSON.stringify({other:texts(other),free:texts(P.mergeProjects(free,other)),undone:texts(P.mergeProjects(undone,P.mergeProjects(a,out).project)),there:texts(there),only:there.only,stats:there.stats}));
+""")
+    assert result["undone"] == ["steady", "noise"]
+    assert result["other"] == ["ten to port", "noise"] and result["free"] == ["ten to port", "steady", "noise"]
+    assert result["there"] == ["noise"] and result["only"] == 0 and "added" in result["stats"] and result["stats"]["added"] == 0
+
+
+def test_settings_follow_the_side_that_changed_them_and_two_changes_are_told():
+    result = run_js(REPLACED + """
+const a=start(),clock=(s,basis='synthetic')=>d=>{d.extra.time_offset_s=s;d.extra.time_offset_basis=basis;};
+const show=(r)=>({value:r.project.extra.time_offset_s,told:r.settings.map(x=>[x.name,x.current.time_offset_s,x.incoming.time_offset_s,x.kept]),kept:r.stats.kept||0,ahead:r.ahead});
+const five=work(a,clock(5)),seven=work(a,clock(7)),fixed=work(a,d=>{d.extra.fixed=true;});
+const settings=P.contents(a).filter(x=>x.startsWith('s-')),own={since:settings};
+// Saved by version 1.50.0 or older: the file does not say what it replaced.
+const older=copy(five);delete older.replaced;
+console.log(JSON.stringify({there:show(P.mergeProjects(a,five)),here:show(P.mergeProjects(five,a)),both:show(P.mergeProjects(five,seven)),
+ back:show(P.mergeProjects(five,work(five,clock(2.3)))),apart:[P.mergeProjects(fixed,five).project.extra.fixed,P.mergeProjects(fixed,five).project.extra.time_offset_s],
+ old:show(P.mergeProjects(a,older,own)),oldBoth:show(P.mergeProjects(seven,older,own)),same:show(P.mergeProjects(five,older,own)),
+ blank:show(P.mergeProjects(a,older,{plain:settings}))}));
+""")
+    assert result["there"] == {"value": 5, "told": [["time", 2.3, 5, False]], "kept": 0, "ahead": False}
+    assert result["here"] == {"value": 5, "told": [], "kept": 0, "ahead": True}
+    assert result["both"] == {"value": 5, "told": [["time", 5, 7, True]], "kept": 1, "ahead": True}
+    assert result["back"]["value"] == 2.3 and result["apart"] == [True, 5]
+    assert result["old"] == result["there"] == result["blank"] and result["oldBoth"] == {"value": 7, "told": [["time", 7, 5, True]], "kept": 1, "ahead": True}
+    assert result["same"] == {"value": 5, "told": [], "kept": 0, "ahead": False}
+
+
+def test_notes_changed_on_one_side_are_taken_word_for_word_and_two_changes_are_joined_by_event():
+    result = run_js(REPLACED + """
+const a=start();a.extra.events='08:00:01 pilot on board\\nport side\\n08:00:09 pilot off';
+const notes=text=>work(a,d=>{d.extra.events=text;});
+const free='08:00:09 pilot off\\n\\nTo check:\\n  1. time\\n\\n08:00:01 pilot on board\\nport side\\nport side';
+const equal=notes('08:00:01 pilot on board\\nmaster agreed\\n08:00:09 pilot off\\nmaster agreed');
+const mine=notes('08:00:01 pilot on board\\nport side\\nladder checked\\n08:00:09 pilot off'),theirs=notes('08:00:01 pilot on board\\nport side\\n08:00:05 anchor up\\n08:00:09 pilot off\\nby launch');
+const show=r=>[r.project.extra.events,r.stats.notes||0];
+console.log(JSON.stringify({free,there:show(P.mergeProjects(a,notes(free))),here:show(P.mergeProjects(notes(free),a)),equal:show(P.mergeProjects(a,equal)),
+ both:show(P.mergeProjects(mine,theirs)),again:show(P.mergeProjects(P.mergeProjects(mine,theirs).project,theirs)),gone:show(P.mergeProjects(mine,notes('08:00:09 pilot off')))}));
+""")
+    assert result["there"][0] == result["free"] == result["here"][0] and result["there"][1] > 0 and result["here"][1] == 0
+    assert result["equal"][0].count("master agreed") == 2
+    joined = "08:00:01 pilot on board\nport side\nladder checked\n08:00:05 anchor up\n08:00:09 pilot off\nby launch"
+    assert result["both"] == [joined, 2] and result["again"] == [joined, 0]
+    # Explained further here, taken out there: what was typed here stays.
+    assert "ladder checked" in result["gone"][0]
+
+
+def test_marks_times_speaker_and_words_of_one_line_are_combined():
+    result = run_js(REPLACED + """
+const a=start();a.state.A1[0].st=2;a.state.A1[0].ovl=true;
+const line=change=>work(a,(d,l)=>change(l[0])),show=r=>{const c=r.project.state.A1[0];return [r.project.state.A1.length,c.text,c.spk,c.st,c.ovl,c.start,c.end];};
+const words=line(c=>{c.text='twenty to port';}),clear=line(c=>{c.st=1;c.ovl=false;}),speaker=line(c=>{c.spk='Pilot';}),mark=line(c=>{c.st=3;});
+const early=line(c=>{c.start=0.3;}),late=line(c=>{c.end=1.5;}),r=P.mergeProjects(early,late),far=line(c=>{c.start=8;c.end=9;});
+console.log(JSON.stringify({marks:[show(P.mergeProjects(words,clear)),show(P.mergeProjects(clear,words))],speaker:show(P.mergeProjects(speaker,mark)),time:show(P.mergeProjects(words,early)),
+ both:show(r),clashes:r.clashes,kept:r.stats.kept,far:P.mergeProjects(early,far).project.state.A1.length}));
+""")
+    assert result["marks"] == [[3, "twenty to port", "A", 1, False, 0, 2]] * 2
+    assert result["speaker"] == [3, "ten to port", "Pilot", 3, True, 0, 2] and result["time"] == [3, "twenty to port", "A", 2, True, 0.3, 2]
+    # Both dragged the line: the times on screen stay, and it is told; too far apart, both are kept.
+    assert result["both"] == [3, "ten to port", "A", 2, True, 0.3, 2] and result["kept"] == 1 and result["far"] == 4
+    assert result["clashes"] == [{"channel": "A1", "text": "ten to port", "current": [0.3, 2], "incoming": [0, 1.5]}]
+
+
+def test_the_latest_version_both_have_had_tells_who_changed_what():
+    result = run_js(REPLACED + """
+const a=start(),one=work(a,(d,l)=>{l[0].text='twenty to port';}),word=(b,text,more={})=>work(b,(d,l)=>{Object.assign(l[0],{text,...more});});
+// Put back here since, marked there: the mark comes, the correction does not.
+const back=word(word(word(one,'thirty to port'),'twenty to port'),'ten to port'),marked=word(one,'twenty to port',{ovl:true});
+const show=r=>r.project.state.A1.map(c=>[c.text,c.ovl]).slice(0,2);
+// Two lines alike in the file, one of them changed here to what the other one is.
+const twice=copy(a);twice.state.A1.push(cue(4,0,2,'ten to port',{ovl:true}));const plain=work(twice,(d,l)=>{l.shift();l[2].ovl=false;});
+console.log(JSON.stringify({r:show(P.mergeProjects(back,marked)),b:show(P.mergeProjects(marked,back)),twice:texts(P.mergeProjects(plain,twice))}));
+""")
+    assert result["r"] == [["ten to port", True], ["steady", False]] == result["b"]
+    assert sorted(result["twice"]) == ["noise", "steady", "ten to port"]
+
+
+def test_a_readback_follows_the_line_its_order_was_joined_into():
+    result = run_js(REPLACED + """
+const a=project([cue(1,0,2,'please'),cue(2,2,4,'ten to port'),cue(3,5,7,'ten to port, sir',{repOf:2}),cue(4,9,11,'steady')]);
+const joined=work(a,(d,l)=>{l[0].text='please ten to port';l[0].end=4;l.splice(1,1);l[1].repOf=1;});
+const show=r=>[r.project.state.A1.map(c=>[c.id,c.text,c.repOf??null]),r.stats.added];
+console.log(JSON.stringify({there:show(P.mergeProjects(a,joined)),marked:show(P.mergeProjects(work(a,(d,l)=>{l[2].spk='Helm';}),joined)),here:show(P.mergeProjects(joined,a))}));
+""")
+    lines = [[1, "please ten to port", None], [3, "ten to port, sir", 1], [4, "steady", None]]
+    assert result["there"] == [lines, 0] == result["marked"] == result["here"]
+
+
+def test_the_same_line_with_other_bookkeeping_is_one_line():
+    result = run_js("""
+const note=id=>({repetition_origin:{previous_id:id,reason:'split'}});
+const a=project([cue(1,0,2,'ten to port',{spk:'',...note(8)})]),b=project([cue(5,0,2,'ten to port',{...note(9),timing_origin:{start:0,end:3}})]);
+console.log(JSON.stringify(P.mergeProjects(a,b).project.state.A1.map(c=>[c.text,c.spk])));
+""")
+    assert result == [["ten to port", "A"]]
+
+
+def test_the_own_case_file_makes_no_import_entry_and_its_lists_are_joined():
+    result = run_js(REPLACED + """
+const a=start(),b=work(a,(d,l)=>{l.push(cue(4,30,32,'later'));d.extra.transcription_exports=[{file:'b.wav'}];d.import_history=[{batch:1}];});
+a.extra.transcription_exports=[{file:'a.wav'}];
+const own=P.mergeProjects(a,b,{since:[]}).project,other=P.mergeProjects(a,b).project;
+console.log(JSON.stringify({own:[own.import_history,own.extra.transcription_exports],other:[other.import_history.length,other.import_history[0].added,other.extra.transcription_exports]}));
+""")
+    assert result["own"] == [[{"batch": 1}], [{"file": "a.wav"}, {"file": "b.wav"}]]
+    assert result["other"] == [1, 1, [{"file": "a.wav"}]]
 
 
 def test_readbacks_of_lines_that_went_or_changed_stay_valid():
@@ -380,16 +513,17 @@ console.log(JSON.stringify({r,again,detached:before===JSON.stringify(a.import_hi
     assert result["again"]["stats"] == {"added": 0, "duplicates": 2, "conflicts": 0}
 
 
-def test_history_limit_and_invalid_history_reject_atomically_but_duplicate_only_at_limit_is_allowed():
+def test_history_keeps_the_last_thousand_entries_and_an_invalid_one_rejects_atomically():
     result = run_js("""
 const a=project([cue(1,0,2)],{import_history:Array.from({length:1000},(_,i)=>({batch:i}))});
-const before=JSON.stringify(a),error=errorOf(()=>P.mergeProjects(a,project([cue(1,3,4,'new')])));
+const before=JSON.stringify(a),more=P.mergeProjects(a,project([cue(1,3,4,'new')])).project.import_history;
 const same=P.mergeProjects(a,project([cue(9,0,2)]));
 const invalid=[{},'history',[null],Array.from({length:1001},()=>({}))].map(h=>
  errorOf(()=>P.mergeProjects({...a,import_history:h},project())));
-console.log(JSON.stringify({error,unchanged:before===JSON.stringify(a),same,invalid}));
+console.log(JSON.stringify({more:[more.length,more[0],more.at(-1).added],unchanged:before===JSON.stringify(a),same,invalid}));
 """)
-    assert "1000" in result["error"] and result["unchanged"]
+    # The oldest entry goes; a full history is no reason to refuse a merge.
+    assert result["more"] == [1000, {"batch": 1}, 1] and result["unchanged"]
     assert all(result["invalid"])
     assert result["same"]["stats"] == {"added": 0, "duplicates": 1, "conflicts": 0}
     assert len(result["same"]["project"]["import_history"]) == 1000
