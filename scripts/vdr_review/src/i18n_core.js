@@ -226,7 +226,7 @@ const rows=[
  ['charts.shp','{name} 的 .shp 檔損壞或不完整','{name}: the .shp file is damaged or incomplete','{name} の .shp ファイルが破損しているか不完全です','{name} 的 .shp 文件损坏或不完整'],
  ['charts.dbf','{name} 的 .dbf 屬性表損壞','{name}: the .dbf attribute table is damaged','{name} の .dbf 属性表が破損しています','{name} 的 .dbf 属性表损坏'],
  ['charts.shapeType','{name} 的圖形類型 {type} 不支援','{name}: shape type {type} is not supported','{name} の図形タイプ {type} には対応していません','{name} 的图形类型 {type} 不支持'],
- ['charts.projection','{name} 不是經緯度座標（例如 TWD97 平面座標）；請選 WGS84 經緯度的圖資','{name} is not in longitude/latitude (for example TWD97 grid meters); choose WGS84 longitude/latitude data','{name} は経緯度座標ではありません（例：TWD97 平面座標）。WGS84 経緯度のデータを選んでください','{name} 不是经纬度坐标（例如 TWD97 平面坐标）；请选 WGS84 经纬度的图资'],
+ ['charts.projection','{name} 不是 WGS84 經緯度（例如 TWD97 平面座標或 TWD67）；請選 WGS84 經緯度的圖資','{name} is not in WGS84 longitude/latitude (for example TWD97 grid meters or TWD67); choose WGS84 longitude/latitude data','{name} は WGS84 経緯度ではありません（例：TWD97 平面座標、TWD67）。WGS84 経緯度のデータを選んでください','{name} 不是 WGS84 经纬度（例如 TWD97 平面坐标或 TWD67）；请选 WGS84 经纬度的图资'],
  ['charts.tooLarge','{name} 的點數太多，無法在瀏覽器中顯示','{name} has too many points to draw in the browser','{name} は点が多すぎてブラウザーで表示できません','{name} 的点数太多，无法在浏览器中显示']
 ];
 for(const [index,locale] of ['zh-TW','en','ja','zh-CN'].entries()){
