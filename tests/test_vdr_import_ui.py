@@ -909,6 +909,68 @@ def test_speakers_given_here_while_a_line_was_added_there_double_nothing():
     assert result["lines"] == ["左舵十", "右滿舵", "雜音", "同事的一句"] and result["speakers"] == ["A"] * 4 and not result["dirty"]
 
 
+def test_a_readback_looked_at_there_does_not_wait_again():
+    result = on_disk(OTHERS + r"""
+(async()=>{
+ const line=c=>[!!c.repetition_review,!!c.repetition_origin],out=[],look=c=>{c.repetition_origin=c.repetition_review;delete c.repetition_review;};
+ const waiting=()=>{const f=three();f.state.A1[1].repetition_review={previous_id:9,reason:'deleted'};return f;};
+ // Looked at there, saved by this version and by 1.50.0, which does not say what it replaced. Nothing new here.
+ for(const older of [false,true]){
+  const d=onDisk(waiting());await openDisk(d);$('projectImportReplace').onclick();
+  colleague(d,l=>look(l[1]));if(older){const x=JSON.parse(d.text);delete x.replaced;d.text=JSON.stringify(x);}
+  await $('saveP').onclick();out.push([asked(),line(editor.state().A1[1]),line(JSON.parse(d.text).state.A1[1]),editor.dirty()]);
+ }
+ // Looked at here, while its words were changed there.
+ const d=onDisk(waiting());await openDisk(d);$('projectImportReplace').onclick();look(editor.state().A1[1]);editor.changed();colleague(d,l=>{l[1].text='右滿舵！';});
+ await $('saveP').onclick();if(asked()){$('projectImportMerge').onclick();await settled();}
+ const both=JSON.parse(d.text).state.A1;out.push([both.length,both[1].text,...line(both[1])]);console.log(JSON.stringify(out));
+})();
+""")
+    assert result[0] == result[1] == [False, [False, True], [False, True], False]
+    assert result[2] == [3, "右滿舵！", False, True]
+
+
+def test_a_copy_opened_from_elsewhere_is_where_saving_goes_on():
+    result = on_disk(OTHERS + r"""
+(async()=>{
+ const d=onDisk(three());await openDisk(d);$('projectImportReplace').onclick();
+ const copy=onDisk(JSON.parse(d.text));copy.text=d.text;await openDisk(copy);const opened=[asked(),editor.dirty()];
+ typed('我的一句');await $('saveP').onclick();console.log(JSON.stringify({opened,asked:asked(),copy:copy.lines().length,first:d.lines().length,dirty:editor.dirty()}));
+})();
+""")
+    assert result == {"opened": [False, False], "asked": False, "copy": 4, "first": 3, "dirty": False}
+
+
+def test_what_the_file_does_not_know_stays_unsaved_when_it_is_opened_again():
+    result = on_disk(OTHERS + r"""
+(async()=>{
+ ctx.exports=list=>{if(list)extra.transcription_exports=list;return extra.transcription_exports||[];};
+ const f=three();f.state.A1[1].repetition_review={previous_id:9,reason:'deleted'};const d=onDisk(f);await openDisk(d);$('projectImportReplace').onclick();const out=[editor.dirty()];
+ extra.transcription_exports=[{file:'a.wav'}];editor.changed();await openDisk(d);out.push(asked(),editor.dirty());
+ await $('saveP').onclick();out.push(JSON.parse(d.text).extra.transcription_exports.length,editor.dirty());
+ const c=editor.state().A1[1];c.repetition_origin=c.repetition_review;delete c.repetition_review;editor.changed();await openDisk(d);out.push(asked(),editor.dirty());
+ console.log(JSON.stringify(out));
+})();
+""")
+    assert result == [False, False, True, 1, False, False, True]
+
+
+def test_a_line_taken_out_by_an_older_version_is_not_put_back_without_a_word():
+    result = on_disk(OTHERS + r"""
+(async()=>{
+ const d=onDisk(three());await openDisk(d);$('projectImportReplace').onclick();
+ // Saved by version 1.50.0: without a word about what was taken out.
+ const f=JSON.parse(d.text);f.state.A1.splice(2,1);d.text=JSON.stringify(f);
+ await $('saveP').onclick();const found={asked:asked(),writes:d.writes,dirty:editor.dirty(),summary:$('projectImportSummary').textContent};
+ $('projectImportCancel').onclick();const left=[d.lines().length,editor.dirty()];await $('saveP').onclick();
+ console.log(JSON.stringify({found,left,again:[asked(),d.lines().length,editor.dirty()]}));
+})();
+""")
+    assert result["found"]["asked"] and result["found"]["writes"] == 0 and result["found"]["dirty"]
+    assert "只在畫面上 1 句" in result["found"]["summary"]
+    assert result["left"] == [2, True] and result["again"] == [False, 3, False]
+
+
 def test_the_day_after_saving_goes_to_the_same_file_and_looks_at_it_first():
     first = on_disk(OTHERS + r"""
 (async()=>{

@@ -6,15 +6,15 @@ const DSP = require(SRC + '/dsp.js'), VDRProject = require(SRC + '/project.js'),
 
 const BUTTONS = ['exportRange', 'exportWhole', 'exBundle', 'packNow', 'exportVideo'];
 
-/** Exports `seconds` of the channels; `silent` has no recording there, `fails` breaks the delivery, `offset` corrects the clock. */
-async function run(channels, { seconds = 3, silent = '', fails = false, offset = 0, video = false } = {}) {
+/** Exports `seconds` of the channels; `silent` has no recording there, `fails` breaks the delivery, `offset` corrects the clock, `at` is where it begins (ms). */
+async function run(channels, { seconds = 3, silent = '', fails = false, offset = 0, at = 0, video = false } = {}) {
   const said = [], delivered = [], busy = [], stores = { made: 0, closed: 0 }, elements = {};
   let history = ['before'], error = null;
   // While a video is being made its button to cancel is there, with its own action.
   if (video) elements.exportCancel = { disabled: false, hidden: false, onclick: 'video' };
   const env = {
     DSP, VDRProject, VDRMedia: {}, NAME: 'SYNTHETIC', BUILD_INFO: {}, CHS: Object.fromEntries(Object.entries(rates).map(([ch, rate]) => [ch, { rate }])),
-    S: { identity: 'a'.repeat(64), cls: { audio: { A1: [], A2: [], A3: [] } }, cover: [start, start + seconds * 1000] },
+    S: { identity: 'a'.repeat(64), cls: { audio: { A1: [], A2: [], A3: [] } }, cover: [start, start + at + seconds * 1000] },
     $: id => elements[id] ||= { disabled: false }, au: { pause() {} }, clearArchive() {}, decodeChannel() {}, saveExtra() {}, tz: () => 0, ofs: () => offset, ofsBasis: () => '',
     text: (id, key, params) => said.push(key + (params ? ' ' + params.channel + ' ' + params.percent : '')), tr: key => key,
     uiError: key => Object.assign(new Error(key), { uiKey: key }), fmtDT: t => new Date(t).toISOString().slice(0, 23).replace('T', ' ').replace('.000', ''),
@@ -27,18 +27,21 @@ async function run(channels, { seconds = 3, silent = '', fails = false, offset =
     } },
   };
   const audioEntries = new Function(...Object.keys(env), body + '\nreturn audioEntries;')(...Object.values(env));
-  try { await audioEntries(channels, start, start + seconds * 1000, false, async (entries, check) => {
+  try { await audioEntries(channels, start + at, start + at + seconds * 1000, false, async (entries, check) => {
     busy.push(BUTTONS.every(id => elements[id].disabled)); await check();
     if (fails) throw new Error('synthetic disk failure');
     delivered.push(entries); }); }
   catch (e) { error = [e.uiKey || e.message, e.exportChannel || '']; }
   const files = await Promise.all((delivered[0] || []).map(async e => [e.name, e.name.endsWith('.wav') ? e.data.size : JSON.parse(e.data).channel]));
-  return { files, times: delivered.length, busy, error, said, stores, history: history.map(h => h.channel || h), free: Object.values(elements).every(e => !e.disabled), ...(video ? { cancel: elements.exportCancel } : {}) };
+  const facts = (delivered[0] || []).filter(e => e.name.endsWith('fileAlignment')).map(e => JSON.parse(e.data)).map(a => [a.source_start_utc, a.source_end_utc, a.corrected_start_utc]);
+  return { files, facts, times: delivered.length, busy, error, said, stores, history: history.map(h => h.channel || h), free: Object.values(elements).every(e => !e.disabled), ...(video ? { cancel: elements.exportCancel } : {}) };
 }
 const cases = {
   several: () => run(['A1', 'A2']),
   one: () => run(['A2']),
   corrected: () => run(['A2'], { offset: 37.25 }),
+  /** From a fraction of a millisecond, as the first record of a recording can begin. */
+  fraction: () => run(['A2'], { offset: 0.25, at: 0.6 }),
   /** One of the channels has no recording in the range. */
   silent: () => run(['A1', 'A3'], { silent: 'A3' }),
   silentAlone: () => run(['A3'], { silent: 'A3' }),
