@@ -625,6 +625,11 @@ def event_table_follows(page, locale: str) -> None:
         page.wait_for_timeout(150)
         v = page.evaluate(EVENT_JS)
         assert v["cur"][0] >= -1 and v["cur"][1] > 10 and v["whole"] and v["line"] != "none", (locale, seconds, v)
+    # #252: nothing to scroll sideways, a short change on one line, and the note in the row of types.
+    room = page.evaluate("""() => { const w = document.querySelector('#eventList .seqwrap'), brief = [...w.querySelectorAll('td.brief:not(:empty)')];
+      return [w.scrollWidth - w.clientWidth, brief.length, Math.max(...brief.map(c => { const r = document.createRange(); r.selectNodeContents(c); const tops = [...r.getClientRects()].map(x => x.top); return Math.max(...tops) - Math.min(...tops); })),
+        document.querySelector('#eventList .info').parentElement.className]; }""")
+    assert room[0] <= 0 and room[1] > 0 and room[2] < 10 and "seqbar" in room[3], (locale, room)
     page.locator("#toolDock [data-tab=wave]").click()
 
 

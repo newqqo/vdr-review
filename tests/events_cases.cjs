@@ -1,5 +1,5 @@
 'use strict';
-// Fixed Node entry point for test_vdr_events.py: the search in the Events tab (view_events.js). Every row is invented.
+// Fixed Node entry point for test_vdr_events.py: the search in the Events tab (view_events.js) and the repeated messages (vdr.js). Every row is invented.
 const path = require('node:path'), fs = require('node:fs');
 const source = fs.readFileSync(path.resolve(__dirname, '../scripts/vdr_review/src/view_events.js'), 'utf8');
 const section = (from, to) => { const a = source.indexOf(from), b = source.indexOf(to, a); if (a < 0 || b < 0) throw new Error(from); return source.slice(a, b); };
@@ -29,6 +29,23 @@ const cases = {
     const ui = build(rows), out = [ui.marked('a <b>')];
     ui.search('full a+b');
     return out.concat(['Full astern', 'OFF COURSE (a+b)', '<full>', 'none'].map(ui.marked));
+  },
+  regular() {
+    global.VDRI18n = require('../scripts/vdr_review/src/i18n.js');
+    const V = require('../scripts/vdr_review/src/vdr.js');
+    const at = (second, text, more = {}) => ({ t: second * 1000, kind: 'eve', port: 1, talker: 'ZZ', tag: '', text, ...more });
+    const every = (from, step, n, text, more) => Array.from({ length: n }, (_, i) => at(from + i * step + (i % 2 ? 0.4 : 0), text, more));
+    const shown = events => V.eventsInWindow(events.sort((a, b) => a.t - b.t), 0, 1e9).map(e => [e.t / 1000, e.text, e.count, e.last / 1000, e.every ? Math.round(e.every / 1000) : null]);
+    return {
+      steady: shown(every(10, 180, 6, 'MADE UP ALIVE')),
+      three: shown(every(10, 180, 3, 'MADE UP ALIVE')),
+      // Something else from the same source, a repeat that did not come, and another device with the same words.
+      between: shown([...every(0, 180, 5, 'MADE UP ALIVE'), at(800, 'MADE UP DOOR'), ...every(900, 180, 4, 'MADE UP ALIVE'), ...every(50, 100, 4, 'MADE UP ALIVE', { port: 2 })]),
+      missed: shown([...every(0, 180, 4, 'MADE UP ALIVE'), ...every(900, 180, 2, 'MADE UP ALIVE')]),
+      uneven: shown([0, 100, 250, 330, 600].map(s => at(s, 'MADE UP CALL'))),
+      later: shown([at(0, 'MADE UP ALIVE'), ...every(500, 90, 4, 'MADE UP ALIVE')]),
+      ais: shown(every(0, 180, 5, 'MADE UP NOTICE', { kind: 'ais', tag: '992000001' })),
+    };
   },
   speed() {
     const many = Array.from({ length: 100000 }, (_, i) => rows[i % rows.length]), ui = build(many), t = performance.now();

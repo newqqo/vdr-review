@@ -824,6 +824,8 @@ def run(html: Path, executable: str, out: Path) -> dict:
         assert not page.locator("#eventDetails").evaluate("n => n.open")
         page.locator("#shipNow .alerts").click()
         assert page.locator("#eventDetails").evaluate("n => n.open")
+        assert page.locator("#alarmList").is_visible() and "SYNTHETIC alarm" in page.locator("#alarmList").inner_text()
+        page.locator("#eventBy [data-by=time]").click()
         page.locator("#streamDetails").evaluate("n => { n.open = true; }")
         streams = page.locator("#streamList").inner_text()
         assert "Engine Control｜EC-1" in streams and "設定名稱與聲道位置取自 VDR 設定檔" in streams and "推進指令" in streams, streams
