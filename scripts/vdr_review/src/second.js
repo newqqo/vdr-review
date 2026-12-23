@@ -117,7 +117,7 @@ const VDRSecond = (() => {
     /** @type {HTMLElement} */ (stage).append(el);
     return bar;
   }
-  const onControl = (/** @type {any} */ target) => !!target?.closest?.('button,input,select,textarea,summary,a,[contenteditable]');
+  const onControl = (/** @type {any} */ target) => !!target?.closest?.('button,input,select,textarea,summary,a,[contenteditable],[role=button]');
   /** The button last clicked with the mouse: Space is playback there, as in the main window. @type {Element | null} */
   let clicked = null;
   const spacePlays = (/** @type {any} */ target) => !onControl(target) || !!clicked && clicked === target.closest('button,summary');
@@ -150,6 +150,14 @@ const VDRSecond = (() => {
     doc.addEventListener('pointerdown', e => { clicked = /** @type {any} */ (e.target)?.closest?.('button,summary') || null; }, true);
     doc.addEventListener('keydown', e => {
       if (e.key === 'Tab') clicked = null;
+      if (e.defaultPrevented) return;
+      // As in the main window, Esc closes what is open before it stops playback.
+      const notes = e.key === 'Escape' ? /** @type {HTMLDetailsElement[]} */ ([...doc.querySelectorAll('details.popover[open],.area-menu[open],#radarAbout[open]')]) : [];
+      if (notes.length) {
+        e.preventDefault();
+        for (const d of notes) { if (d.contains(doc.activeElement)) d.querySelector('summary')?.focus(); d.open = false; }
+        return;
+      }
       const command = e.ctrlKey || e.metaKey, wanted = e.key === 'Escape' || (e.key === ' ' && spacePlays(e.target)) || (e.altKey && /^Arrow(Left|Right)$/.test(e.key)) || (command && /^[sz]$/i.test(e.key));
       // Ctrl+Z in a text field is the browser's own undo, except in the empty typing box.
       const field = /** @type {any} */ (e.target)?.closest?.('textarea,[contenteditable],input:not([type=range],[type=checkbox],[type=radio],[type=button])');
@@ -193,7 +201,15 @@ const VDRSecond = (() => {
     button.type = 'button'; button.className = 'second-back'; button.innerHTML = ARROW;
     words.dataset.i18n = 'layout.fromSecond'; words.textContent = VDRI18n.t('layout.fromSecond');
     button.append(words);
-    button.onclick = () => bring(id);
+    button.onclick = () => {
+      const keyed = VDRViewUtil.byKey(button);
+      bring(id);
+      if (!keyed) return;
+      // The button is gone: on to the next panel here or, with the window closed, to the panel in the page.
+      const next = /** @type {HTMLElement | null | undefined} */ (stage?.querySelector('.second-back'));
+      if (next) next.focus();
+      else for (const at of /** @type {NodeListOf<HTMLElement>} */ (el.querySelectorAll('summary,button,select,input'))) { at.focus(); if (document.activeElement === at) break; }
+    };
     el.before(place);
     moved.set(id, { el, place, button });
     el.append(button);

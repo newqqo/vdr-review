@@ -5,7 +5,7 @@ process.env.TZ = 'Asia/Taipei'; // the page shows times in the zone of the compu
 const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
 const SRC = path.resolve(__dirname, '../scripts/vdr_review/src');
 const G726 = require(SRC + '/g726.js'), DSP = require(SRC + '/dsp.js');
-const MODULES = /MAIN_MODULES = \(([\s\S]*?"app\.js")\)/.exec(fs.readFileSync(SRC + '/../build.py', 'utf8'))[1].match(/\w+\.js/g);
+const MODULES = /MAIN_MODULES = \(([\s\S]*?"app\.js")\)/.exec(fs.readFileSync(SRC + '/../build.py', 'utf8'))[1].match(/(?<=")\w+\.js(?=")/g);
 const wait = ms => new Promise(done => setTimeout(done, ms));
 
 // ---------- the stand-in page ----------

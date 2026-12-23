@@ -1178,6 +1178,10 @@ function seek(t){now=t;radarTick(t)}
  // Playback reaches the next picture: the one on show stays with its own frame until the new one is ready.
  au.paused=false;seek(2);
  assert(!image.hidden);assert.equal(image.src,'pic1');assert.equal(unit.shown,frames[1]);
+ // It takes longer than playback needs to the one after it: it is still read to its end, and nothing is blank meanwhile.
+ const reading=reads.length;seek(3);
+ assert(!image.hidden);assert.equal(image.src,'pic1');assert.equal(unit.coming,frames[2]);assert.equal(reads.length,reading);
+ seek(2);
  reads.at(-1).resolve(2);await step();
  assert.equal(image.src,'pic2');assert.equal(unit.shown,frames[2]);assert.equal(unit.coming,null);
  const prefetched=reads.at(-1);

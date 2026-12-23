@@ -374,7 +374,11 @@ const VDRLayout = (() => {
     }
     /** Keep the arrangement as it is now, for one step back. */
     function remember() { before = structuredClone(state); }
-    undo.onclick = () => { state = { ...before, composer: state.composer }; before = null; arrange(); save(); };
+    undo.onclick = () => {
+      const keyed = VDRViewUtil.byKey(undo);
+      state = { ...before, composer: state.composer }; before = null; arrange(); save();
+      if (keyed) menu.querySelector('summary')?.focus();   // the button is gone
+    };
     /** Only one layout is kept as "my layout"; ask before another takes its place. */
     const replaces = next => !state.mine || JSON.stringify(state.mine) === JSON.stringify(next) || confirm(VDRI18n.t('layout.replaceMine'));
     function keep(next, lock) {
