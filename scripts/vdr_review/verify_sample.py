@@ -110,6 +110,7 @@ def verify(browser, html: Path, folder: Path) -> dict:
         page.locator("#streamDetails").evaluate("n => { n.open = true; }")
         streams = page.locator("#streamList").inner_text()
         assert "Synthetic GPS" in streams and "Synthetic AIS" in streams, streams[:800]
+        result["shore_time"] = check_shore_time(page, streams)
         assert not evidence["page_errors"], evidence["page_errors"]
         assert not evidence["console_errors"], evidence["console_errors"]
         assert_map_only_network(evidence)
@@ -245,6 +246,18 @@ def check_vectors(page) -> dict:
     assert choose(0) == {"own": [], "other": [], "targets": []}
     assert choose(3) == first
     return {"own_nm": first["own"][0], "targets": len(first["targets"])}
+
+
+def check_shore_time(page, streams: str) -> str:
+    """The base station broadcasts its UTC; Data streams lists VDR time minus that time, and the calibration panel names it."""
+    station = f"{SAMPLE.BASE_STATION[0]:09d}"
+    row = page.locator("#streamList table.streams tr", has_text=station)
+    assert row.count() == 1 and "岸台時間" in streams, streams[:1200]
+    cells = row.locator("td").all_inner_texts()
+    assert cells[0] == station and cells[1] == "+0.70秒" and int(cells[3]) >= 6 and cells[4] == "直接取得 UTC", cells
+    panel = page.locator("#tcgps div").all_text_contents()
+    assert len(panel) == 2 and panel[0].startswith("岸台參考：") and station in panel[0] and "+0.70秒" in panel[0] and panel[1].startswith("GPS 參考："), panel
+    return cells[1]
 
 
 def check_stations(page) -> dict:

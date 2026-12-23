@@ -22,6 +22,12 @@ const head = (type, mmsi) => bits(type, 6) + '00' + bits(mmsi, 30);
 const aid = (mmsi, { type = 30, name, lat, lon, second = 20, off = 0, virtual = 0, extra = '' }) => head(21, mmsi) + bits(type, 5) + text(name.slice(0, 20), 20) + '1'
   + bits(at(lon), 28) + bits(at(lat), 27) + bits(0, 30) + bits(1, 4) + bits(second, 6) + bits(off, 1) + bits(0, 8) + '0' + bits(virtual, 1) + '00' + text(extra);
 const base = (mmsi, lat, lon) => head(4, mmsi) + bits(2030, 14) + bits(1, 4) + bits(1, 5) + bits(8, 5) + bits(0, 6) + bits(0, 6) + '1' + bits(at(lon), 28) + bits(at(lat), 27) + bits(1, 4) + bits(0, 30);
+// A base station's report with the UTC it broadcasts; `fields` replaces date and time parts.
+const clock = (mmsi, utc, { sync = 0, repeat = 0, fields = {} } = {}) => {
+  const d = new Date(utc), f = { y: d.getUTCFullYear(), mo: d.getUTCMonth() + 1, d: d.getUTCDate(), h: d.getUTCHours(), mi: d.getUTCMinutes(), s: d.getUTCSeconds(), ...fields };
+  return bits(4, 6) + bits(repeat, 2) + bits(mmsi, 30) + bits(f.y, 14) + bits(f.mo, 4) + bits(f.d, 5) + bits(f.h, 5) + bits(f.mi, 6) + bits(f.s, 6) + '1'
+    + bits(at(181), 28) + bits(at(91), 27) + bits(7, 4) + bits(0, 11) + bits(sync, 2) + bits(0, 17);
+};
 const plane = (mmsi, { lat, lon, altitude = 300, speed = 120, course = 455 }) => head(9, mmsi) + bits(altitude, 12) + bits(speed, 10) + '1' + bits(at(lon), 28) + bits(at(lat), 27) + bits(course, 12) + bits(0, 40);
 const ship = (mmsi, lat, lon) => head(1, mmsi) + bits(0, 4) + bits(0, 8) + bits(100, 10) + '1' + bits(at(lon), 28) + bits(at(lat), 27) + bits(900, 12) + bits(90, 9) + bits(0, 31);
 const broadcast = (mmsi, words) => head(14, mmsi) + '00' + text(words);
@@ -37,6 +43,22 @@ const cases = {
       ...recs(4, base(2000001, 10.5, 20.25)), ...recs(5, plane(111200001, { lat: 5, lon: 6 })),
       ...recs(6, plane(111200001, { lat: 5.1, lon: 6.1, altitude: 4095, speed: 1023, course: 3600 })), ...recs(7, ship(200000101, 7, 8))]);
     return { stations: d.stations, vessels: Object.keys(d.positions), names: Object.keys(d.statics) };
+  },
+  // VDR time against the UTC of base stations: one steady with a 3 s step, one that does not take UTC directly and is a
+  // day out, one with both kinds, one whose date is 1024 weeks early; repeated messages, messages without a time and the ship's own (VDO) do not count.
+  shoreTimes() {
+    const T0 = Date.UTC(2030, 0, 1, 8, 0, 0), all = [];
+    for (let i = 0; i < 80; i++) {
+      const t = T0 / 1000 + i * 10;
+      all.push(...recs(t - 0.1, clock(2000001, (t + (i < 40 ? 0 : 3)) * 1000)));
+      all.push(...recs(t + 0.9 + i % 50, clock(2000002, (t - 86400) * 1000, { sync: 1 })));
+      if (i < 5) all.push(...recs(t + 0.2, clock(2000003, t * 1000)), ...recs(t + 7, clock(2000003, t * 1000, { sync: 2 })));
+      if (i < 20) all.push(...recs(t + 0.3, clock(2000006, (t - 1024 * 7 * 86400) * 1000)));
+      if (i < 9) all.push(...recs(t + 40, clock(2000001, t * 1000, { repeat: 1 })), ...recs(t, clock(2000004, t * 1000), 'VDO'));
+    }
+    for (const fields of [{ y: 0 }, { mo: 0 }, { d: 0 }, { h: 24 }, { mi: 60 }, { s: 60 }]) all.push(...recs(T0 / 1000, clock(2000005, T0, { fields })));
+    const d = V.decodeAis(all);
+    return { times: d.shoreTimes.map(({ steps, ...x }) => ({ ...x, steps: x.direct ? steps.map(s => [(s.t - T0) / 1000, s.delta_s]) : null })), none: V.decodeAis(recs(0, ship(200000101, 7, 8))).shoreTimes };
   },
   // A 48-character message closed by an empty second sentence, and an empty part that closes nothing.
   emptyPart() {

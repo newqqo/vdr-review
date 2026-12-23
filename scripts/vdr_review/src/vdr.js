@@ -1776,6 +1776,10 @@ function coreError(key, params = {}) {
   // base [t, lat, lon], sar [t, lat, lon, altitude m, SOG, COG]. `texts` are the safety messages (types 12 and 14).
   // `details` holds what a vessel says about itself besides its name and size: IMO number, ship type code, and every
   // change of destination as [t, text].
+  // `shoreTimes` compares VDR time with the UTC that each base station broadcasts, a clock outside the ship: the same
+  // figures as timeCheck, and `direct` when the station says it takes UTC directly (synchronization state 0 of
+  // ITU-R M.1371). Without that its time may be anything (in one export: a day out, spread over a minute). The message
+  // carries whole seconds. A repeated message (repeat indicator above 0) is late and does not count.
   const mmsi9 = (value) => String(value).padStart(9, '0');
   function decodeAis(records, pause, checks, inventory = false) {
     return collectSeries(aisSteps(records, checks, inventory), pause);
@@ -1784,6 +1788,7 @@ function coreError(key, params = {}) {
     const coverage = inventory ? { total: 0, raw: 0, rawTypes: {} } : null;
     const pos = {}, st = {}, parts = new Map(), ownFixes = [];
     const stations = { aid: {}, base: {}, sar: {} }, texts = [], details = {};
+    const shore = new Map();
     const ownCount = {};
     let count = 0;
     for (const r of records) {
@@ -1826,6 +1831,14 @@ function coreError(key, params = {}) {
       if (+mmsi < 1 || +mmsi > 999999999) continue;
       if (own) ownCount[mmsi] = (ownCount[mmsi] || 0) + 1;
       const previousCount = pos[mmsi]?.length || 0;
+      if (mt === 4 && !own && b.length >= 168 && U(b, 6, 2) === 0) {
+        const utc = strictUtc(U(b, 38, 14), U(b, 52, 4), U(b, 56, 5), U(b, 61, 5), U(b, 66, 6), U(b, 72, 6));
+        if (utc != null) {
+          const id = mmsi9(mmsi), one = shore.get(id) || { direct: [], other: [] };
+          shore.set(id, one);
+          one[U(b, 149, 2) === 0 ? 'direct' : 'other'].push([r.t, r.t - utc]);
+        }
+      }
       if (layout === 'A' && b.length >= 168) {
         const lon = I(b, 61, 28) / 600000, lat = I(b, 89, 27) / 600000, hd = U(b, 128, 9);
         const speed = U(b, 50, 10), course = U(b, 116, 12);
@@ -1876,8 +1889,12 @@ function coreError(key, params = {}) {
     }
     for (const k of Object.keys(pos)) pos[k].sort((a, c) => a[0] - c[0]);
     for (const kind of Object.values(stations)) for (const one of Object.values(kind)) one.track.sort((a, c) => a[0] - c[0]);
+    const shoreTimes = [];
+    for (const [mmsi, { direct, other }] of shore) shoreTimes.push({ mmsi, direct: direct.length > 0, ...(yield* timeCheck(direct.length ? direct : other)) });
+    // The reference is the first one: direct, a right date before one with a GPS week rollover, then the most messages.
+    shoreTimes.sort((a, b) => +b.direct - +a.direct || +!!a.rollover_weeks - +!!b.rollover_weeks || b.n - a.n || (a.mmsi < b.mmsi ? -1 : 1));
     const ownMmsi = Object.entries(ownCount).sort((a, c) => c[1] - a[1])[0]?.[0] || null;
-    return { positions: pos, statics: st, details, stations, texts, ownMmsi, ownFixes: ownFixes.filter(r => r.mmsi === ownMmsi).sort((a, b) => a.t - b.t),
+    return { positions: pos, statics: st, details, stations, shoreTimes, texts, ownMmsi, ownFixes: ownFixes.filter(r => r.mmsi === ownMmsi).sort((a, b) => a.t - b.t),
       ...(coverage ? { coverage } : {}) };
   }
 

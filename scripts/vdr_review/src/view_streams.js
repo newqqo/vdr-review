@@ -20,6 +20,21 @@ function create(deps) {
       + esc(tr('streams.positionLine', { other: name(p), main: name(p.main), median: m(p.median), high: m(p.high), max: m(p.max), count: p.n })) + ' '
       + (p.at >= reviewStart() && p.at < reviewEnd() ? '<button type="button" class="etime" data-jump="' + p.at + '">' + esc(fmtDT(p.at).slice(11, 19)) + '</button>' : esc(fmtDT(p.at).slice(0, 19))) + '</li>').join('') + '</ul>';
   };
+  // ---- 岸台時間：AIS 岸台廣播自己的 UTC（第 4 型），是船外的時間。不是直接取得 UTC 的岸台只列出，不作參考。----
+  // 岸台參考是清單的第一座直接取得 UTC 的岸台（vdr.js 已排好）。岸台的日期也可能早 1024 週，和 GPS 句子一樣扣除後再比。
+  const shoreRef = () => S.streams?.shoreTimes?.find((/** @type {any} */ u) => u.direct);
+  const shoreRest = () => { const u = shoreRef(); return u ? clockRest(u, u.median_s) : null; };
+  // GPS 句子差很多，岸台卻差不多：不準的是那個 GPS 來源，不是 VDR 時鐘（實例：一份 DM100 匯出的 GPS 句子晚了 8 秒，岸台只差 1 秒）。
+  const shoreAgrees = (/** @type {number} */ rest) => { const shore = shoreRest(); return shore != null && Math.abs(shore) <= CLOCK_WARN_S && Math.abs(rest) > CLOCK_WARN_S; };
+  const shoreLines = () => {
+    const list = S.streams?.shoreTimes || [];
+    if (!list.length) return '';
+    return '<h3>' + esc(tr('streams.shore')) + '</h3><table class="streams"><thead><tr><th>' + [tr('map.station.base'), tr('streams.shoreDiff'), tr('streams.shoreMiddle'), tr('streams.shoreCount'), tr('streams.shoreSync')].map(esc).join('</th><th>')
+      + '</th></tr></thead><tbody>' + list.slice(0, 100).map((/** @type {any} */ u) => '<tr' + (u.direct ? '' : ' class="note"') + '><td>' + esc(u.mmsi) + '</td><td>'
+        + (u.direct && Math.abs(clockRest(u, u.median_s)) > CLOCK_WARN_S ? '<span class="warn">' + esc(fmtOffset(clockRest(u, u.median_s))) + '</span>' : esc(fmtOffset(clockRest(u, u.median_s))))
+        + (u.rollover_weeks ? '<small class="note">' + esc(tr('streams.clockRolloverShort', { weeks: u.rollover_weeks })) + '</small>' : '') + '</td><td>'
+        + esc(tr('streams.shoreRange', { low: fmtOffset(clockRest(u, u.p05_s)), high: fmtOffset(clockRest(u, u.p95_s)) })) + '</td><td>' + u.n + '</td><td>' + esc(tr(u.direct ? 'streams.shoreDirect' : 'streams.shoreIndirect')) + '</td></tr>').join('') + '</tbody></table>';
+  };
   $('streamList').onclick = (/** @type {any} */ e) => { const b = e.target.closest('[data-jump]'); if (b) seekReport(+b.dataset.jump); };
   // ---- VDR 機型與軟體版本：JCY-1900 設定檔的各單元軟體日期、JRC 設備自己送出的 $PJRCL 版本句（序號不取）、FURUNO 第一個區塊的版本檔。
   const versionLines = () => {
@@ -50,7 +65,7 @@ function create(deps) {
     const p = (key, v) => '<p class="warn">' + esc(tr(key, { source, ...v })) + '</p>';
     return o.utc.filter((u) => u.rollover_weeks).map((u) => p('streams.clockRollover', { type: u.type, weeks: u.rollover_weeks, offset: fmtOffset(rest(u)) })).join('')
       + (fine ? off.map((u) => p('streams.clockSplit', { type: u.type, offset: fmtOffset(rest(u)), other: fine.type, otherOffset: fmtOffset(rest(fine)) })).join('')
-      : off.length ? p('streams.clockWarn', { type: off[0].type, offset: fmtOffset(rest(off[0])) }) : '')
+      : off.length ? p(shoreAgrees(rest(off[0])) ? 'streams.clockShore' : 'streams.clockWarn', { type: off[0].type, offset: fmtOffset(rest(off[0])), shore: fmtOffset(shoreRest() ?? 0) }) : '')
       + o.utc.filter((u) => u.steps.length).map((u) => p('streams.clockStep', { type: u.type, count: u.steps.length,
         list: u.steps.slice(0, 5).map((x) => fmtDT(x.t).slice(0, 19) + ' ' + fmtOffset(x.delta_s)).join(tr('conn.sep')) + (u.steps.length > 5 ? ' …' : '') })).join('');
   }
@@ -61,10 +76,14 @@ function create(deps) {
     const order = ['RMC', 'ZDA', 'GNS', 'GGA', 'GLL'];
     const ref = st.nmea.flatMap((o) => o.utc.map((u) => ({ port: o.port, ...u })))
       .sort((a, b) => (a.rollover_weeks ? 1 : 0) - (b.rollover_weeks ? 1 : 0) || order.indexOf(a.type) - order.indexOf(b.type) || b.n - a.n)[0];
-    $('tcgps').hidden = !ref;
-    html('tcgps', () => esc(ref ? tr('streams.gpsRef', { source: sourceLabel(ref.port), type: ref.type, offset: fmtOffset(clockRest(ref, ref.median_s)), count: ref.n })
+    const shore = shoreRef(), rest = ref && clockRest(ref, ref.median_s);
+    $('tcgps').hidden = !ref && !shore;
+    html('tcgps', () => [shore ? tr('streams.shoreRef', { mmsi: shore.mmsi, offset: fmtOffset(shoreRest()), count: shore.n })
+      + (shore.rollover_weeks ? tr('streams.gpsRefRollover', { weeks: shore.rollover_weeks }) : '') : '',
+      ref ? tr('streams.gpsRef', { source: sourceLabel(ref.port), type: ref.type, offset: fmtOffset(rest), count: ref.n })
       + (ref.rollover_weeks ? tr('streams.gpsRefRollover', { weeks: ref.rollover_weeks }) : '')
-      + (st.nmea.some((o) => o.utc.some((u) => u.steps.length)) ? tr('streams.gpsRefSteps') : '') : ''));
+      + (st.nmea.some((o) => o.utc.some((u) => u.steps.length)) ? tr('streams.gpsRefSteps') : '') : ''].filter(Boolean).map((x) => '<div>' + esc(x) + '</div>').join('')
+      + (ref && shoreAgrees(rest) ? '<div class="warn">' + esc(tr('streams.clockShore', { source: sourceLabel(ref.port), type: ref.type, offset: fmtOffset(rest), shore: fmtOffset(shoreRest()) })) + '</div>' : ''));
     html('streamList', () => {
       const range = (a, b) => { const x = fmtDT(a).slice(0, 19), y = fmtDT(b).slice(0, 19); return x.slice(0, 10) === y.slice(0, 10) ? x + '–' + y.slice(11) : x + '–' + y; };
       const configured = new Map((conf?.nmea || []).map(c => [c.key, c])), seen = new Set(st.nmea.map(o => String(o.port)));
@@ -126,6 +145,7 @@ function create(deps) {
       return ''
         + '<h3>' + esc(tr('streams.audio', { count: Object.keys(CHS).length })) + '</h3><p>' + Object.keys(CHS).map(k => esc(chLabel(k, CHS[k].rate, true))).join(tr('sep.list')) + '</p>'
         + '<h3>' + esc(tr('streams.nmea')) + '</h3>' + (rows.length ? '<table class="streams"><thead><tr><th>' + [tr('streams.col.source'), tr('streams.col.config'), tr('streams.col.sentences'), tr('streams.col.time'), tr('streams.col.use')].map(esc).join('</th><th>') + '</th></tr></thead><tbody>' + rows.join('') + '</tbody></table>' + datumWarn : '<p class="note">' + esc(tr('streams.noNmea')) + '</p>')
+        + shoreLines()
         + positionLines()
         + (st.aisCoverage?.raw ? '<details><summary>' + esc(tr('streams.aisRaw', st.aisCoverage)) + '</summary><p>'
           + esc(Object.entries(st.aisCoverage.rawTypes).map(([type, n]) => type + ' × ' + n).join(' · ')) + '</p></details>' : '')

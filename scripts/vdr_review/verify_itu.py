@@ -102,6 +102,10 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         assert "跳動 1 次" not in streams, streams[:1500]
         gps = page.locator("#tcgps").text_content()
         assert "−5.00秒" in gps and "不自動套用" in gps, gps
+        # The shore station agrees with the recorder to 1 s, so it is the GPS source that is off, and both places say so.
+        assert gps.startswith("岸台參考：") and "−1.00秒" in gps, gps
+        for text in (streams, gps):
+            assert "RMC 句內 UTC 與 VDR 時間相差 −5.00秒，岸台時間卻只差 −1.00秒" in text and "請先確認 VDR 時鐘" not in text, text[:1500]
         page.locator("#uiLanguage").select_option("en")
         english = page.locator("#dirsum").inner_text()
         assert "Export with one folder per minute (G.722.1 audio, .itu): 5 minutes, 15 audio files, 20 NMEA files" in english, english[:800]
