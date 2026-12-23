@@ -247,7 +247,7 @@ Sound activity on each channel. Click a channel to switch to it; click the wavef
 - The search looks at the item, content and change in the table and ignores case and character width. Words separated by spaces must all be present. The numbers beside the types count the matching rows, and the exported CSV holds only what is listed.
 - Telegraph and steering mode rows are changes of state. Alerts (ALR, ALF, ALA, FIR, WAT) and doors (DOR) are listed when their state changes, and when first seen if already active. Alert lists (ALC) are listed when their contents change. General events (EVE) and text messages (TXT) are listed as sent. Repeats within 60 seconds are merged into one row, and so are those one source sends again at a fixed interval, with the interval and the count (one row for each message when it repeats several in turn). AIS safety messages (types 12 and 14) are listed with the sender's MMSI and the text, and with the addressee when there is one. If an event sentence carries an item number and name (such as `001_…`), they are listed too.
 - Alert sentences (ALF) and alert lists (ALC) are shown with their alert numbers. The list carries numbers only; the name in brackets is added by the tool: the title from the same device's alert sentence where there is one, otherwise, for the numbers every maker shares (IEC 62923-2, 3002 to 3123), the standard meaning and priority. Several of the same alert share one name.
-- A maker's own numbers have no common meaning; look them up in the alert table of that equipment's manual. They are 10000 or higher, or follow the maker's three letters (such as `FEC` for FURUNO). For the VDR's own alerts, see [Codes on the VDR's panel](#codes-on-the-vdrs-panel) for the Danelec DM100, Sperry VoyageMaster IV, FURUNO VR-3000 and VR-7000, Highlander HLD-B2/S2 and JRC JCY-1800/1850, and section 6.3 of the instruction manual 7ZPNA4384K for the JRC JCY-1900.
+- A maker's own numbers have no common meaning; look them up in the alert table of that equipment's manual. They are 10000 or higher, or follow the maker's three letters (such as `FEC` for FURUNO). For the VDR's own alerts, see [Codes on the VDR's panel](#codes-on-the-vdrs-panel) for the Danelec DM100 and DM200–DM500, Sperry VoyageMaster IV, FURUNO VR-3000 and VR-7000, Highlander HLD-B2/S2 and JRC JCY-1800/1850, and section 6.3 of the instruction manual 7ZPNA4384K for the JRC JCY-1900.
 - The numbers in ALR and ALA are set by each device or ship. Where the sentence has no text, see that equipment's manual or the ship's alarm list.
 - Times are when the VDR received them. The event logs of JRC recorders also give the original code.
 - The event log of the JCY-1800/1850 lists when inputs, radar pictures and the external power were lost and restored, microphone self-tests, starts and stops, and the error codes of the operation panel with their meaning. An input is recorded as lost about 15 seconds after its last sentence. "Panel code" is the time when somebody pressed ALARM ACK (inferred), not when the alarm sounded.
@@ -636,6 +636,62 @@ When the panel of a VDR shows a code or an alarm text, on board or in a photo of
 | 190, 191 | Main fan, backup fan failed |
 | 901–933 | Software fault |
 | 970, 971, 972 | Self-test: not enough memory; not enough network interfaces; display circuit did not start |
+
+### Danelec DM200/DM300 S-VDR and DM400/DM500 VDR
+
+- Source: chapter 8 of Danelec's operator's manual 9200328 (version 3.1, August 2012); for the panel and the save function, chapter 3 of the user guide DBS11343-11.
+- These models have the earlier panel (Bridge Alarm Unit). With a code it lights a red ERROR lamp and sounds; ACK silences it, and PURGE LIST removes codes whose cause is gone. The panel of the DM100 VDR (Bridge Control Panel) only lights a yellow lamp; use the table above for it.
+- Codes 062, 090 and 092 mean different things in the two tables. Check which panel it is before looking up a code.
+- The first DM100 S-VDR has this panel too, but this operator's manual does not list that model.
+- An R after the code marks a repeated alarm, a W a warning. Warnings only appear in the first 24 hours after a restart, to help service staff judge the installation.
+- Pressing both SAVE buttons together keeps the last 12 hours, up to 3 times. After 30 days a saved recording can be overwritten, so export it early.
+
+| Code | Meaning |
+| --- | --- |
+| 616, 636, 656 | Too many write errors; the storage was taken out of use and data is not recorded for the time being (capsule, backup disk, extended backup on the backup disk, in this order) |
+| 611, 631, 651 | Nothing is written to the capsule, the backup disk, the extended backup; the code before it usually gives the reason |
+| 612, 632, 652 | Capsule, backup disk, backup disk for the extended backup not found |
+| 613, 633, 653 | Found but no access, usually because it has not been initialized |
+| 614, 615, 634, 635, 654, 655 | Too many write errors, but data is still recorded (two codes each for the capsule, the backup disk and the extended backup) |
+| 617, 637 | The log cannot be written to the capsule, the backup disk |
+| 618, 638 | More data than the capsule, the backup disk can hold |
+| 622, 623 | Capsule: too many read errors; too many verification errors |
+| 619–621, 639–641, 659–661 | Warning: write error in the first 24 hours (capsule, backup disk, extended backup); the third of each group was not solved by retrying |
+| 624, 625 | Warning: capsule read error, verification error in the first 24 hours |
+| 608, 609 | Capsule or backup disk was disconnected or reconnected: in the first 24 hours (warning); too many times |
+| 550 | One or more kinds of data were not recorded |
+| 560, 561 | Backup disk too small for the incident size that was set; incident size too small for the data in the capsule |
+| 562 | Backup disk too small for the extended backup |
+| 160, 162 | External backup disk (NAS): not recording; not found |
+| 018 | Internal error of the storage software |
+| 054 | Main and emergency power are both lost; running on battery |
+| 118, 120, 122 | Battery not found; battery cannot be charged fully; battery temperature sensor disconnected |
+| 124 | Power output below 19 V, battery almost empty |
+| 126 | Power unit failed |
+| 070 | No communication between the power unit and the main processor (DM300 only) |
+| 056 | Microphone test failed |
+| 078, 110, 104 | Audio module 1: not found; did not start; uses too much power |
+| 128, 146, 105 | Audio module 2 (channel 5): not found; did not start; uses too much power |
+| 080, 082, 084, 086 | No input on radar picture VD01–VD04 |
+| 088, 090, 092, 094 | Radar picture VD01–VD04 too large for 12 hours in the capsule |
+| 089, 091, 093, 095 | The size of radar picture VD01–VD04 does not match the settings |
+| 076, 108, 102 | Video module 1: not found; did not start; uses too much power |
+| 482, 484 | Video module 2 (in the RVI) not found; wrong address of the RVI |
+| 480 | Set not to record the radar picture in the capsule |
+| 060 | No UTC time from the GPS |
+| 300–307, 400–423 | Serial port SIxx does not receive required data |
+| 074, 112, 106 | Serial module 1: not found; did not start; uses too much power |
+| 441, 505, 506 | Serial modules 2, 3 and 4 not found |
+| 442, 500 | Analog modules 1 and 2 not found |
+| 443–446, 501–504 | Digital modules 1–4 and 5–8 not found |
+| 130–134, 136–144, 148–152 (even numbers only) | Two modules at one location; module in the wrong rack; module in the wrong slot |
+| 450–452, 460–462, 470–472 | Modules of the sensor interface unit (SIU): wrong slot; wrong address; address used twice |
+| 030, 031, 032 | No communication between recorder and panel; with two panels, 031 is the first and 032 the second |
+| 980, 981, 982 | Software of panel and recorder do not match; the panel never reached the recorder; the connection was lost later and the recorder may have stopped |
+| 004, 901–923 | Serious system error that cannot be recovered; software fault |
+| 036, 042, 096 | Settings cannot be saved; settings not found; still on the default settings |
+| 062 | The status display is switched on; it should be off once installation is finished |
+| 072, 123, 999 | Shown on the recorder only: self-test failed; alarm system starting; program loading |
 
 ### FURUNO VR-3000/VR-3000S
 
