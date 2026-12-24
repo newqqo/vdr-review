@@ -215,6 +215,35 @@ def test_repeat_plays_a_part_again_and_again_and_a_step_back_makes_it_begin_earl
     assert result["playsOn"] == {"time": 61, "paused": False, "on": "false"}
 
 
+def test_a_repeated_line_follows_its_times_a_step_back_and_another_channel():
+    result = in_multitrack(r"""
+(async()=>{
+ await settle();const own={...cue,start:20,end:22};editor.state().A1.push(own);editor.changed();selectCue(1);
+ const line=()=>$('edlist').events.click({target:{closest:s=>s==='.er'?{dataset:{id:'1'}}:s==='[data-a=play]'?{}:null}}),repeat=()=>$('edcRepeat').onclick();
+ const see=()=>[Math.round(au.currentTime*100)/100,au.paused,$('edcRepeat').attrs?.['aria-pressed']],reach=t=>{audioTime=t;audioEvent('timeupdate');},round=t=>{reach(t);return see();},out={};
+ line();repeat();out.first=round(22.01);
+ own.start=20.5;own.end=23;out.corrected=[round(22.01),round(23.01),round(23.01)];      // the end that was corrected counts from the next round on
+ editor.nudge(-3);out.back=see();out.earlier=[round(23.01),round(23.01)];
+ own.end=24;round(23.01);out.end=[round(23.5),round(24.01)];own.start=15;out.start=round(24.01);own.start=20.5;
+ sel.value='A2';sel.events.change();out.other=[round(24.01),round(24.01)];
+ $('edcompose').value='Port ten';$('edcompose').events.input();const c=editor.state().A2.find(c=>c.text==='Port ten');out.typed=[c.start>=17.35,c.start<24,round(24.01)];
+ repeat();out.off=round(24.01);
+ sel.value='A1';sel.events.change();line();editor.nudge(-3);out.once=round(24.01);repeat();out.again=see();repeat();round(24.01);
+ line();sel.value='A2';sel.events.change();out.notRepeated=round(24.01);
+ console.log(JSON.stringify(out));
+})();
+""", KNOWN)
+    at = lambda t: [t, False, "true"]
+    assert result["first"] == at(19.85) and result["corrected"] == [at(20.35)] * 3
+    assert result["back"] == at(17.35) and result["earlier"] == [at(17.35)] * 2
+    assert result["end"] == [at(23.5), at(17.35)] and result["start"] == at(14.85)
+    # The line is on another channel than the one heard now: the same time goes on there, for what is typed on it too.
+    assert result["other"] == [at(17.35)] * 2 and result["typed"] == [True, True, at(17.35)]
+    assert result["off"] == [24.01, True, "false"]
+    assert result["once"] == [24.01, True, "false"] and result["again"] == at(17.35)
+    assert result["notRepeated"] == [24.01, False, "false"]
+
+
 def test_activity_chip_play_rejection_is_shown_instead_of_unhandled():
     result = in_multitrack(r"""
 (async()=>{

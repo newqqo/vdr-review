@@ -361,6 +361,18 @@ const cases = {
       same:JSON.stringify(again.vee.alignment)===JSON.stringify(first.vee.alignment)&&JSON.stringify(again.audio.A1.map(f=>f.sha256))===JSON.stringify(first.audio.A1.map(f=>f.sha256))};
   },
 
+  // The clock of the recorder set back or forward during the recording: which period each one goes on from, by their order in the file.
+  async clock({ P }) {
+    const first=await V.indexEntries([await entry(P)],null,{hash}),path=first.veeFiles[0].path,out={};
+    for(const step of [0,-5,-22,-40,5]){
+      const info=JSON.parse(JSON.stringify(first.veeFiles[0].info));info.periods.forEach((p,k)=>{if(k>=4)p.t+=step*1000;});
+      const x=await V.indexEntries([await entry(P)],null,{hash,known:new Map([[path,{vee:info}]])});
+      const log=new Map(info.periods.map((p,k)=>[path+'#nmea@'+p.nmea.at,k])),sound=new Map(info.periods.map((p,k)=>[p.at,k])),rows=(list,number)=>{const r=Array(list.length);for(const f of list)r[number(f)]=f.prev?number(f.prev):null;return r;};
+      out[step]=[x.vee.reused_index,rows(x.logs,l=>log.get(l.path)),rows(x.audio.A1,f=>sound.get(f.at))];
+    }
+    return out;
+  },
+
   async gaps() {
     const B=(...parts)=>Uint8Array.from(parts.flat()), Z=n=>Array(n).fill(0), D=(n,v=7)=>Array(n).fill(v);
     const M3F=[0x3f,6,0xfc,0x4a,0x30,7,0xfc,0x4a], M5F=[0x5f,1,0xfc,0x4a,0x50,1,0xfc,0x4a], END=[0xef,1,0xfc,0x4a,0xe0,1,0xfc,0x4a];

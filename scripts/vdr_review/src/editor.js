@@ -409,7 +409,9 @@ try{const text=localStorage.getItem(REFUSED);
  if(text!==null){const raw=JSON.parse(text);refused={raw,data:VDRProject.validateImport(raw,ctx.recordingId,SAME)};
   if(localStorage.getItem(KEY)===null){localStorage.removeItem(REFUSED);refused=null;localStorage.setItem(KEY,text);}}
 }catch(e){refused=null;}
-try{const cached=JSON.parse(localStorage.getItem(KEY)||'null');
+let copied=null;
+try{copied=localStorage.getItem(KEY);}catch(_){cacheOK=false;}   // a browser that keeps nothing: said like a copy that could not be written
+try{const cached=JSON.parse(copied||'null');
  if(cached){const d=VDRProject.validateImport(cached,ctx.recordingId,SAME);
   opened=/^[0-9a-f]{64}$/.test(cached.opened_file)?cached.opened_file:'';
   try{const left=JSON.parse(localStorage.getItem(LEFT)||'null');if([left?.replaced,left?.leftAs,left?.filed||[]].every(Array.isArray)){({replaced,leftAs}=left);filed=left.filed||leftAs;}}catch(_){}
@@ -467,9 +469,9 @@ function find(id){
 }
 // One piece of the sound is played by itself: a line of the transcript (its id is in boundedCueId), a part picked above
 // the waveforms (PART) or the sound just heard (JUST). At playUntil it stops or, with 「重複」 on, starts again from
-// partFrom. replayed: it has been heard to its end once.
+// partFrom; early: a step back made it begin there. replayed: it has been heard to its end once.
 const PART='part',JUST='just';
-let partFrom=0,repeat=false,replayed=false,lastPiece=null;
+let partFrom=0,early=false,repeat=false,replayed=false,lastPiece=null;
 let active=null,playUntil=null,boundedCueId=null,lastCur=null,composerSelected=false,playbackRowKey='';
 const compose=$('edcompose');let composeEntry=null,composeIME=false,composeBlurred=false,nudgeAt=null;
 const SKEY=KEY+'_sugg';let SUG=/** @type {any} */({});try{const cached=JSON.parse(localStorage.getItem(SKEY)||'null');if(cached){checkSuggestions(cached);SUG=cached;}}catch(e){}
@@ -477,7 +479,7 @@ const sugOf=c=>{const m=SUG.suggestions&&SUG.suggestions[chOf(c.id)];return m?m[
 // ---- 講者列 ----
 function renderSpk(){$('spkbar').innerHTML=spks.map((s,i)=>'<button class="chip" data-spk="'+esc(s)+'" style="--c:'+color(s)+'">'+esc(s)+'</button>').join('')+
  '<button class="chip ghost" data-spk="" data-i18n="editor.clearSpeaker">'+esc(tr('clearSpeaker'))+'</button><input id="spkadd" data-i18n-placeholder="editor.newSpeaker" placeholder="'+esc(tr('newSpeaker'))+'" size="6" data-i18n-title="editor.newSpeakerHelp" title="'+esc(tr('newSpeakerHelp'))+'">';
- $('spkadd').onkeydown=e=>{if(e.key==='Enter'){const v=e.target.value.trim();if(v&&!spks.includes(v)){spks.push(v);color(v);save();renderSpk();$('spkadd').focus();}}}}
+ $('spkadd').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229){const v=e.target.value.trim();if(v&&!spks.includes(v)){spks.push(v);color(v);save();renderSpk();$('spkadd').focus();}}}}
 $('spkbar').addEventListener('click',e=>{const b=e.target.closest('.chip');if(!b)return;setSpk(b.dataset.spk)});
 $('spkbar').addEventListener('contextmenu',e=>{const b=e.target.closest('.chip[data-spk]');if(!b||!b.dataset.spk)return;e.preventDefault();if(confirm(tr('removeSpeaker',{speaker:b.dataset.spk}))){spks=spks.filter(s=>s!==b.dataset.spk);save();renderSpk()}});
 // An imported line counts as listened to once a person changes its words or times. Who speaks does not tell that.
@@ -719,9 +721,15 @@ function playFromCue(c){finishCompose();select(c.id);freePlay();au.currentTime=M
 function startPlaying(){
  try{Promise.resolve(au.play()).catch(error=>flash(()=>ui('playback.error',{message:errorText(error)})));}catch(error){flash(()=>ui('playback.error',{message:errorText(error)}));}}
 const lastTime=()=>(ctx.dur||Infinity)-0.05;
-function startPiece(id,from,to){boundedCueId=id;partFrom=from;playUntil=Math.min(to,lastTime());replayed=false;au.currentTime=from;}
+function startPiece(id,from,to){boundedCueId=id;partFrom=from;early=false;playUntil=Math.min(to,lastTime());replayed=false;au.currentTime=from;}
 const ownPiece=()=>typeof boundedCueId==='string';
-function pieceFrom(){const c=ownPiece()?null:find(boundedCueId);return ownPiece()?partFrom:c?Math.max(0,c.start-0.15):null;}
+// A line begins at its own start, which may be corrected while it is heard.
+function pieceFrom(){
+ if(ownPiece())return partFrom;
+ const c=find(boundedCueId),start=c?Math.max(0,c.start-0.15):null;return start!=null&&early?Math.min(partFrom,start):start;
+}
+/** A line being repeated whose channel is not heard any more: the same time is repeated on the others. */
+function keepRepeating(){if(repeat&&!ownPiece()&&!find(boundedCueId))boundedCueId=PART;}
 function freePlay(){playUntil=null;boundedCueId=null;replayed=false;if(repeat){repeat=false;showRepeat();}}
 function showRepeat(){const b=$('edcRepeat');b.classList.toggle('on',repeat);b.setAttribute?.('aria-pressed',String(repeat));}
 /** The piece being repeated, once it has been heard: what is typed is about all of it. */
@@ -736,7 +744,7 @@ function toggleRepeat(){
  // Switched off, listening goes on where it was going on before; a part or a line still ends at its end.
  if(repeat){repeat=false;if(au.paused||boundedCueId===JUST)freePlay();showRepeat();return;}
  if(playUntil==null){
-  if(l&&Math.abs(t-l.to)<0.6&&(typeof l.id==='string'||find(l.id))){boundedCueId=l.id;partFrom=l.from;playUntil=l.to;}
+  if(l&&Math.abs(t-l.to)<0.6&&(typeof l.id==='string'||find(l.id))){boundedCueId=l.id;partFrom=l.from;early=l.early;playUntil=l.to;}
   else{const [a,b]=justHeard();boundedCueId=JUST;partFrom=Math.max(0,a-0.3);playUntil=Math.min(b+0.3,lastTime());}
   replayed=true;nudgeTo(pieceFrom());
  }
@@ -749,14 +757,9 @@ function closeOpenPanels(){const focus=document.activeElement;let closed=false;
  for(const d of document.querySelectorAll?.(OPEN_PANELS)||[]){if(d.open!==true)continue;if(d.contains?.(focus))d.querySelector('summary')?.focus();d.open=false;closed=true;}
  const tc=$('tcpanel');if(tc?.hidden===false){if(tc.contains?.(focus))$('tcbtn')?.focus();$('tcbtn')?.click();closed=true;}
  return closed;}
-// Space plays or pauses unless a field, button, link or menu would use it.
-function onControl(t){return typeof t?.closest==='function'&&t.type!=='range'&&!!t.closest('input,textarea,select,button,summary,a[href],[contenteditable],[role=menu],[role=menuitem],[role=menuitemradio],[role=slider],[role=button],[role=tab],[role=checkbox],dialog');}
-// A button or tick box clicked with the mouse keeps the focus and would take the next Space for itself, so there Space is
-// playback too. One reached with the keyboard gets its Space.
-let clicked=null;
-const PRESSED='button,summary,input[type=checkbox],input[type=radio]',pressed=t=>t?.closest?.(PRESSED)||t?.closest?.('label')?.control||null;
-document.addEventListener('pointerdown',e=>{clicked=pressed(e.target);},true);
-const spacePlays=t=>!onControl(t)||!!clicked&&clicked===t.closest(PRESSED)&&!t.closest('dialog,[role=menu]');
+/** @type {typeof import('./view_util.js')} */
+const UTIL=typeof module!=='undefined'&&module.exports?require('./view_util.js'):root.VDRViewUtil;
+UTIL.watchSpace(document);
 const TICK=/^(?:range|checkbox|radio|button)$/; // controls that no letter is typed into
 function playIcons(){playbackRows(false,[]);const t=$('edpp');if(t){t.dataset.i18n=au.paused?'ui.resume':'ui.pause';t.textContent=ui(t.dataset.i18n);}}
 au.addEventListener('play',playIcons);au.addEventListener('pause',playIcons);
@@ -1503,12 +1506,12 @@ sel.addEventListener('change',()=>{finishCompose();flushTyping();times.hearing()
  // A click on the waveform of a channel that was heard already keeps its line, for splitting it there.
  if(active!=null&&chOf(active)!==sel.value)active=null;
  // The piece being repeated is heard on the new channel as well.
- if(!repeat||!ownPiece())freePlay();render()});
+ if(repeat)keepRepeating();else freePlay();render()});
 // Another channel is heard as well, or no longer: its lines join the list or leave it.
 au.addEventListener('mixchange',()=>{
  const on=heardOn();if(!times.changed())return;
  flushTyping();if(composeEntry&&!on.includes(composeEntry.ch))finishCompose();
- times.hearing();if(active!=null&&!find(active)){active=null;composerSelected=false;}
+ times.hearing();keepRepeating();if(active!=null&&!find(active)){active=null;composerSelected=false;}
  if(!on.includes(picked))picked=null;
  render();
 });
@@ -1520,8 +1523,8 @@ function stopAtCueEnd(){clearTimeout(endTimer);if(playUntil==null)return;
  if(left>0.005){if(left<0.5&&!au.paused)endTimer=setTimeout(stopAtCueEnd,left*1000);return;}
  const from=repeat?pieceFrom():null;
  // Going back is a step, which leaves the line being typed open.
- if(from!=null){if(!ownPiece())playUntil=Math.min(find(boundedCueId).end,lastTime());replayed=true;nudgeTo(from);return true;}
- au.pause();lastPiece={id:boundedCueId,from:partFrom,to:playUntil};freePlay();}
+ if(from!=null){if(!early)partFrom=from;if(!ownPiece())playUntil=Math.min(find(boundedCueId).end,lastTime());replayed=true;nudgeTo(from);return true;}
+ au.pause();lastPiece={id:boundedCueId,from:partFrom,early,to:playUntil};freePlay();}
 for(const event of ['play','ratechange'])au.addEventListener(event,stopAtCueEnd);
 au.addEventListener('timeupdate',e=>{const t=au.currentTime;if(e?.reason!=='jump')times.reached(t||0);
  const entry=composeEntry;
@@ -1542,7 +1545,7 @@ au.addEventListener('timeupdate',e=>{const t=au.currentTime;if(e?.reason!=='jump
 const ownSeek=e=>!!e&&(e.reason==='buffer'||e.reason==='channel'||e.repeat); // the player's own, not a jump
 // A jump away ends the piece and its repeating; a step back before it makes the piece begin there.
 function leavePiece(e){const t=au.currentTime||0;if(ownSeek(e)||playUntil==null)return;
- const stepped=nudgeAt!=null&&Math.abs(t-nudgeAt)<0.25;if(t>=playUntil||!stepped&&t<(pieceFrom()??0)-0.3)freePlay();else if(stepped&&ownPiece())partFrom=Math.min(partFrom,t);}
+ const stepped=nudgeAt!=null&&Math.abs(t-nudgeAt)<0.25;if(t>=playUntil||!stepped&&t<(pieceFrom()??0)-0.3)freePlay();else if(stepped&&t<(pieceFrom()??0)){partFrom=t;early=true;}}
 function finishComposeOnSeek(e){if(ownSeek(e))return;
  const t=au.currentTime||0,step=nudgeAt!=null&&Math.abs(t-nudgeAt)<0.25;
  if(!step){nudgeAt=null;finishCompose();}else if(composeEntry)composeEntry.resumed=true;
@@ -1558,16 +1561,16 @@ au.again=()=>{const c=composeCue();return c?nudgeAt=Math.max(0,c.start-0.3):0;};
 au.addEventListener('seeking',e=>{leavePiece(e);finishComposeOnSeek(e);});
 au.addEventListener('seeked',e=>{leavePiece(e);finishComposeOnSeek(e);playbackRows();if(!(e&&(e.reason==='buffer'||e.repeat)))followTo(au.currentTime||0);drawStrip();drawWave();renderComposer()});window.addEventListener('resize',()=>{drawStrip();drawWave();});
 document.addEventListener('keydown',e=>{
- cuePointer=null;if(e.key==='Tab')clicked=null;
+ cuePointer=null;
  if(e.isComposing||e.keyCode===229||composeIME||writingIME)return;
  // Ctrl+S saves the case instead of the browser's "Save page".
  if((e.ctrlKey||e.metaKey)&&!e.altKey&&!e.shiftKey&&(e.code==='KeyS'||e.key==='s'||e.key==='S')){e.preventDefault();if(!e.repeat)$('saveP')?.click();return}
+ if(e.altKey&&!e.ctrlKey&&!e.metaKey&&(e.key==='ArrowLeft'||e.key==='ArrowRight')){e.preventDefault();nudge(e.key==='ArrowLeft'?-3:3);return}
  if(e.target&&typeof e.target.closest==='function'&&e.target.closest('#srtImportPanel, #projectImportPanel'))return;
  if(e.key==='Escape'){if(document.querySelector?.('dialog[open]')?.open===true)return;e.preventDefault();if(!rowMenu.hidden)closeRowMenu(true);else if(!closeOpenPanels())togglePlay();return}
- if(e.key===' '&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.shiftKey&&spacePlays(e.target)){e.preventDefault();if(!e.repeat)togglePlay();return}
+ if(e.key===' '&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.shiftKey&&UTIL.spacePlays(e.target,document)){e.preventDefault();if(!e.repeat)togglePlay();return}
  // Ctrl+Z in a text field is the browser's own undo, except in the empty typing box.
  if((e.ctrlKey||e.metaKey)&&!e.altKey&&!e.shiftKey&&(e.code==='KeyZ'||e.key==='z'||e.key==='Z')&&(e.target===compose?!compose.value:!inText(e.target))){e.preventDefault();undo();return}
- if(e.altKey&&!e.ctrlKey&&!e.metaKey&&(e.key==='ArrowLeft'||e.key==='ArrowRight')){e.preventDefault();nudge(e.key==='ArrowLeft'?-3:3);return}
  if(e.altKey||e.ctrlKey||e.metaKey||e.target===compose)return;
  if(e.key==='Enter'&&!e.shiftKey&&e.target?.classList?.contains?.('tx')){e.preventDefault();const c=find(+e.target.closest('.er').dataset.id);if(c)doneWith(c);return}
  // Letters typed with no field in use are the transcript, not lost.
@@ -1656,7 +1659,8 @@ $('reviewHandoff').onclick=()=>{
  if(composeIME||writingIME)return;
  au.pause();finishCompose();flushTyping();previewHandoff();dialog.showModal();dialog.scrollTop=0;
 };
-dialog.onkeydown=e=>{e.stopPropagation();};
+// Saving and the steps back and forward work here too: the browser has other uses for these keys.
+dialog.onkeydown=e=>{const command=(e.ctrlKey||e.metaKey)&&/^s$/i.test(e.key)||e.altKey&&/^Arrow(Left|Right)$/.test(e.key);if(!command)e.stopPropagation();};
 dialog.onclose=()=>{$('handoffPreview').textContent='';};
 $('closeHandoff').onclick=()=>dialog.close();
 $('packNow').onclick=()=>{if(!$('exBundle').disabled){dialog.close();$('exBundle').click();}};
@@ -1667,7 +1671,7 @@ $('exReport').onclick=()=>{
 async function copyLines(sheet){
  const table=report.table(sheet),count=table.count;
  if(!count){flash(()=>tr('copyNone'));return;}
- await VDRViewUtil.toClipboard(table,$('exCopy').ownerDocument);flash(()=>tr('copied',{count}));
+ await UTIL.toClipboard(table,$('exCopy').ownerDocument);flash(()=>tr('copied',{count}));
 }
 const copying=job=>async()=>{finishCompose();flushTyping();try{await copyLines(job());}catch(e){flash(()=>tr('copyFailed',{message:errorText(e)}));}};
 $('exCopy').onclick=copying(()=>reviewSheet(projectPayload()));
@@ -1698,7 +1702,12 @@ async function saveCase(){finishCompose();save();
   else if(result.downloaded)flash(()=>tr('saveDownload'));
   else if(result.busy)flash(()=>tr('saveBusy'));
   if(result.mark&&(result.saved||result.downloaded)&&!result.superseded){opened=result.mark;filed=VDRProject.contents(data);wentBack=unsure=false;keepLeft();cacheWritten=false;save();recallLater();}
- }catch(e){if(e?.name==='NotFoundError'&&files.handle())lostFile();else flash(()=>tr('saveFailed',{message:errorText(e)}));}
+ }catch(e){
+  if(e?.name==='NotFoundError'&&files.handle())lostFile();
+  // A browser lets a page choose a file, or asks to write into one, only right after a click or a key in the same window: not after Ctrl+S in the second one.
+  else if(e?.name==='SecurityError')flash(()=>tr('saveInMain'));
+  else flash(()=>tr('saveFailed',{message:errorText(e)}));
+ }
  status();}
 // Moved away or deleted: the next save asks for a file.
 function lostFile(){const name=files.handle().name||projectName();files.drop(name);flash(()=>tr('fileLost',{name}));}

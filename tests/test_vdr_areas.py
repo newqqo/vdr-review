@@ -94,6 +94,20 @@ def test_a_panel_opened_beside_the_transcript_alone_leaves_nothing_to_divide():
     assert (r["before"], r["open"], r["bars"], r["others"]) == (0, True, 0, 1), r
 
 
+def test_the_focus_stays_in_the_area_after_a_choice_in_its_menu():
+    # The menu belongs to the panel: with another panel in the area it is another menu, and with the area gone it is hidden.
+    assert case("focus") == {"another": "wave", "places": "radar", "text": "wave", "removed": "the layout menu"}
+
+
+def test_the_space_bar_plays_after_the_mouse_and_belongs_to_a_control_reached_with_the_keyboard():
+    result = case("space")
+    always, after_mouse = ["body", "range", "none"], ["body", "button", "tick", "radio", "range", "none"]
+    assert result["keys"] == result["tab"] == always and result["mouse"] == result["letter"] == after_mouse
+    # Each window by itself.
+    assert result["other"] == always
+    assert result["dialog"] == [True, False]
+
+
 def test_the_second_window_always_opens_with_something():
     r = case("second")
     assert r["last"] == ["event"] and r["usual"] == ["map", "conning"] and r["none"] == ["map", "radar", "conning"]

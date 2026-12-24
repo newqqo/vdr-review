@@ -63,7 +63,7 @@ def test_helpers_and_vessel_rules_are_page_globals_in_the_browser():
         code += "vm.runInContext(fs.readFileSync(" + json.dumps((SRC / name).as_posix()) + ",'utf8'),box);\n"
     code += "console.log(JSON.stringify([Object.keys(box.VDRViewUtil).sort(),Object.keys(box.VDRVesselsView).sort()]));"
     util, vessels = run_node(code)
-    assert util == ["PAGE_ROWS", "UNDER_WAY", "byKey", "download", "helm", "keepFocus", "lastAtOrBefore", "lastT", "pageControls", "pageStart", "paired", "patch", "signed", "sizeText", "sourceNames", "steadyHeight", "telegraphKey", "toClipboard"]
+    assert util == ["PAGE_ROWS", "UNDER_WAY", "byKey", "download", "helm", "keepFocus", "lastAtOrBefore", "lastT", "pageControls", "pageStart", "paired", "patch", "signed", "sizeText", "sourceNames", "spacePlays", "steadyHeight", "telegraphKey", "toClipboard", "watchSpace"]
     assert vessels == ["AIS_MODES", "MILE", "STATION_FADE_MS", "STATION_HIDE_MS", "TARGET_FADE_MS", "TARGET_HIDE_MS", "aisTrack", "closest",
                        "create", "hullSize", "middleHeading", "nearestPass", "onWays", "placeAt", "plausible", "pointing", "targetAt", "ways", "windowTrack"]
 

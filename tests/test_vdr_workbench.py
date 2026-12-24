@@ -1462,7 +1462,8 @@ def test_space_plays_and_letters_are_typed_after_the_mouse_was_used_on_the_progr
  const element=(tag,type)=>({tagName:tag.toUpperCase(),type,closest(s){return s.split(',').some(x=>x.trim()===tag||x.trim()===tag+'[type='+type+']')?this:null;}});
  let typed=0;composer.focus=()=>{typed++;};const out={};
  for(const [name,target,mouse] of [['bar',element('input','range'),true],['tick',element('input','checkbox'),true],['tickByKeys',element('input','checkbox'),false],['text',element('input','text'),true]]){
-  for(const fn of many.pointerdown)fn({target:mouse?target:{},button:0});
+  for(const fn of many.pointerdown)fn({target,button:0});
+  if(!mouse)for(const fn of many.keydown)fn({target,key:'Tab',code:'Tab',preventDefault(){},stopPropagation(){}});
   const press=key=>{let prevented=false;listeners.keydown({target,key,code:key===' '?'Space':'KeyM',preventDefault(){prevented=true;},stopPropagation(){}});return prevented;};
   const space=press(' ');au.pause();typed=0;press('m');out[name]=[space,typed>0];}
  console.log(JSON.stringify(out));

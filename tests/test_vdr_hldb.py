@@ -212,6 +212,20 @@ def test_unlisted_files_folders_without_digest_and_bad_digest_lines(export):
         assert "Case/VDR/2026102310/digest.txt" in r["skipped"]
 
 
+def test_a_list_cut_short_checks_what_it_names_and_leaves_nothing_out(export):
+    folder = export / "VDR" / "2026102310"
+    # As the recorder writes it: in the order of time.
+    rows = sorted((r for r in (folder / "digest.txt").read_text(encoding="ascii").splitlines() if r), key=lambda r: r[34:48])
+    named = sum(r.endswith((".ogg", ".dat")) for r in rows)
+    for text, whole in (("\n".join(rows[:-2]) + "\n", rows[:-2]), ("\n".join(rows[:7]), rows[:7]), ("\n".join(rows[:8])[:-5], rows[:7]), ("\n".join(rows[:8])[:-40], rows[:7]), (rows[0][:20], [])):
+        (folder / "digest.txt").write_text(text, encoding="ascii", newline="\n")
+        r = index(export)
+        d = r["hldb"]["digest"]
+        checked = sum(x.endswith((".ogg", ".dat")) for x in whole)
+        assert not d["unlisted"] and d["listed_absent"] == 0 and d["unchecked_files"] == named - checked and len(r["screens"]) == 20, text[-60:]
+        assert d["files"] == 10 + checked - sum(x.endswith("20261023100020_3.ogg") for x in whole)      # the damaged one is found while it is named
+
+
 def test_mixed_rates_two_exports_and_mixed_makers_are_refused(export):
     vdr = export / "VDR"
     one = vdr / "2026102310" / "20261023100045_1.ogg"

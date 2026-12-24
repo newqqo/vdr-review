@@ -533,6 +533,15 @@ def test_kept_index_is_reused_and_a_changed_one_is_read_again(made):
     assert r == {"reused": [True, 0], "changed": [False, True], "old": [False, 40], "recount": [False, True], "same": True}
 
 
+def test_a_period_goes_on_from_the_one_written_before_it_also_after_the_clock_was_set(made):
+    r = node("clock", P=made["file"])
+    one = [None, *range(9)]                                            # each from the one before in the file
+    late = [None if k == 4 else p for k, p in enumerate(one)]           # except where the clock went back past it
+    broken = lambda rows: [None if k == 9 else p for k, p in enumerate(rows)]      # the sound of period 8 is damaged
+    for step, logs in (("0", one), ("-5", one), ("5", one), ("-22", late), ("-40", late)):
+        assert r[step] == [True, logs, broken(logs)], step
+
+
 def test_bytes_between_read_sections_are_sorted_into_padding_known_blocks_and_unrecognized_data():
     r = node("gaps")
     gap = 4096

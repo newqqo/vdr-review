@@ -13,10 +13,11 @@ SRC = ROOT / 'scripts/vdr_review/src'
 def test_locale_notifications_are_ordered_noop_safe_and_unsubscribable():
     result = run_i18n("""
 const T=I.create(),changes=[];const stop=T.onChange((next,previous)=>changes.push([next,previous]));
-T.setLocale('en');T.setLocale('en');T.setLocale('ja');stop();T.setLocale('zh-CN');
+// New colours are drawn by the same listeners, without a change of the language.
+T.setLocale('en');T.setLocale('en');T.setLocale('ja');T.refresh();stop();T.setLocale('zh-CN');T.refresh();
 console.log(JSON.stringify({changes,locale:T.getLocale(),delete:T.t('action.delete')}));
 """)
-    assert result == {'changes': [['en', 'zh-TW'], ['ja', 'en']], 'locale': 'zh-CN', 'delete': '删除'}
+    assert result == {'changes': [['en', 'zh-TW'], ['ja', 'en'], ['ja', 'ja']], 'locale': 'zh-CN', 'delete': '删除'}
 
 
 def test_bindings_only_touch_owned_text_and_attributes_not_controls_or_evidence():

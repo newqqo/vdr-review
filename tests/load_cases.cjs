@@ -197,7 +197,9 @@ const cases = {
     p.page.VDRI18n.setLocale('en'); const english = p.$('csvsum').textContent.split('\n')[0]; p.page.VDRI18n.setLocale('zh-TW');
     const taiwan = head.replace('timestamp', '時間').replace('name', '船名').replace('latitude', '緯度').replace('longitude', '經度') + row(1400, 200000104, '合成船') + row(1450, 200000104, '合成船');
     await choose(chosen('taiwan.csv', big5(taiwan)));
-    return { seen, english, name: p.S.csv?.names[200000104] };
+    // The map has a field of its own.
+    const name = p.S.csv?.names[200000104], target = { files: [chosen('one.csv', head + row(0, 200000101))], value: 'x' }; await p.$('fcsvAdd').onchange({ target });
+    return { seen, english, name, map: [Object.keys(p.S.csv.tracks), target.value] };
   },
   // Chart layers: one that cannot be read does not take the others with it, and names and texts in Big5 are read.
   // Units, zones and letters of files that other programs write; reports in two files; a ZIP in a ZIP.
@@ -262,7 +264,33 @@ const cases = {
   async storage() {
     const p = open({ blocked: true });
     await p.pick(minutes(3, ms => [g726('A1', ms), g726log(ms)]));
-    return { message: await p.load(), main: !p.$('mainpane').hidden, play: typeof p.$('playbtn').onclick, coverage: p.$('coverage').textContent };
+    return { message: await p.load(), main: !p.$('mainpane').hidden, play: typeof p.$('playbtn').onclick, coverage: p.$('coverage').textContent, copy: p.$('edsave').textContent };
+  },
+  // A setting kept in the browser that is no longer what this page wrote.
+  async settings() {
+    const said = [];
+    for (const value of ['null', '{}', '5', '"x"', '[1,"alert"]', '[']) { const p = open(); p.saved.set('vdrreview:seqOff', value); await p.pick(minutes(3, ms => [g726('A1', ms), g726log(ms)])); said.push(await p.load()); }
+    return said;
+  },
+  // Another time zone after the folder was chosen: every time on the page is in it, also with an accident time and the date filled in for it.
+  async zones() {
+    const type = (p, id, value) => { p.$(id).value = value; for (const t of ['input', 'change']) p.$(id).dispatchEvent({ type: t }); };
+    const fields = p => ['evtdate', 'evt', 'wstart', 'wend'].map(id => p.$(id).value), day = /\d{4}-\d\d-\d\d \d\d:\d\d:\d\d ～ \d{4}-\d\d-\d\d \d\d:\d\d:\d\d/;
+    const chosen = async from => { const p = open(); await p.pick(Array.from({ length: 20 }, (_, k) => T + from + k * MIN).flatMap(ms => [g726('A1', ms), g726log(ms)])); return p; };
+    const a = await chosen(890 * MIN), before = day.exec(a.$('dirsum').textContent)[0]; type(a, 'tz', '9');
+    const plain = [before, day.exec(a.$('dirsum').textContent)[0], fields(a)];
+    const b = await chosen(910 * MIN), own = fields(b); type(b, 'evt', '00:20'); type(b, 'tz', '9');
+    const c = await chosen(910 * MIN); type(c, 'evt', '00:20'); type(c, 'evtdate', '2030-01-02'); type(c, 'tz', '9');
+    const incident = [own, fields(b), await b.load(), fields(c)];
+    const d = await chosen(0), odd = []; for (const zone of ['5.30', '-3.30', '15', '5.5']) { type(d, 'tz', zone); odd.push([d.$('winsum').textContent, fields(d)[2]]); }
+    type(d, 'tz', '9.3'); return { plain, incident, odd, refused: await d.load() };
+  },
+  // A folder the browser does not let us read takes the place of the one chosen before, as any new choice does.
+  async refused() {
+    const p = open(); await p.pick(minutes(3, ms => [g726('A1', ms), g726log(ms)])); const before = p.$('loadbtn').disabled;
+    p.page.showDirectoryPicker = async () => { throw Object.assign(new Error('not here'), { name: 'SecurityError' }); };
+    vm.runInContext('VDRLocal', p.page).canRemember = () => true; p.$('fdirBtn').onclick(); await wait(5);
+    return [before, p.$('loadbtn').disabled, p.$('dirsum').textContent, await p.load(), p.$('mainpane').hidden];
   },
   // Dates and times typed while the folder is still being read, and charts that are still being read when loading starts.
   async early() {
@@ -276,13 +304,33 @@ const cases = {
       while (p.$('dirsum').hasAttribute('aria-busy')) await wait(2);
       return [first, fields(p)];
     };
+    // A folder opened before gets back what was kept with it, except for what is typed meanwhile; so does one of several recordings in a folder.
+    const all = ['tz', 'evtdate', 'evt', 'span', 'wstart', 'wend', 'cname'], kept = { tz: '9', evtdate: '2030-01-01', evt: '09:03', span: '1', wstart: '2030-01-01 09:02:00', wend: '2030-01-01 09:04:00', cname: 'SYNTHETIC' };
+    const again = async values => {
+      const p = open(), files = minutes(6, ms => [g726('A1', ms), g726log(ms)]); for (const f of files) f.delay = () => wait(5);
+      p.S.entries = files.map(f => ({ path: f.webkitRelativePath, file: f, size: f.size, modified: f.lastModified }));
+      for (const id of all) p.$(id).value = kept[id];
+      p.$('dirsum').dispatchEvent({ type: 'click', target: { id: 'indexFresh', closest: () => null } });
+      for (const id of all) p.$(id).value = { tz: '9', span: '30' }[id] || ''; await wait(1);
+      for (const [id, value] of Object.entries(values)) { p.$(id).value = value; for (const type of ['input', 'change']) p.$(id).dispatchEvent({ type }); }
+      while (p.$('dirsum').hasAttribute('aria-busy')) await wait(2);
+      return all.map(id => p.$(id).value);
+    };
+    const several = async () => {
+      const p = open(), part = name => minutes(6, ms => [g726('A1', ms), g726log(ms)]).map(f => new MemFile(f.webkitRelativePath.replace('EXPORT', 'EXPORT/' + name), f.bytes));
+      const done = p.pick([...part('A'), ...part('B')]); p.$('wstart').value = '2030-01-01 08:02:00'; p.$('wstart').dispatchEvent({ type: 'input' }); await done;
+      p.$('wend').value = '2030-01-01 08:04:00'; p.$('wend').dispatchEvent({ type: 'input' });
+      const choose = async (source, id = '') => { p.$('dirsum').dispatchEvent({ type: 'click', target: { id, closest: () => source == null ? null : { dataset: { source } } } }); await wait(1); while (p.$('dirsum').hasAttribute('aria-busy')) await wait(2); return fields(p); };
+      const first = await choose('0'); await choose(null, 'sourceSwitch'); return [first, await choose('1')];
+    };
     const p = open(), chart = chosen('a.zip', zip(['light_P_1.shp', points([120.3, 22.5])])); let read;
     chart.delay = () => new Promise(done => { read = done; });
     await p.pick([...minutes(3, ms => [g726('A1', ms), g726log(ms)]), new MemFile('EXPORT/Log/203001010000/L0030000.log', new Uint8Array(0))]);
     const charts = p.$('fchart').onchange({ target: { files: [chart], value: 'x' } }), message = await p.load(), drawn = [], draw = p.S.addCharts;
     p.S.addCharts = (layers, before) => { drawn.push(layers.map(l => l.name)); draw(layers, before); };
     read(); await charts;
-    return { none: await typed({}), incident: await typed({ evtdate: '2030-01-01', evt: '08:03' }), start: await typed({ wstart: '2030-01-01 08:01:00' }), message, drawn, summary: p.$('dirsum').textContent };
+    return { again: [await again({}), await again({ evt: '09:04' }), await again({ wend: '2030-01-01 09:05:00' }), await again({ tz: '8', cname: 'OTHER' })], several: await several(),
+      none: await typed({}), incident: await typed({ evtdate: '2030-01-01', evt: '08:03' }), start: await typed({ wstart: '2030-01-01 08:01:00' }), message, drawn, summary: p.$('dirsum').textContent };
   },
   // The file of the sentences found follows the box, also right after typing.
   async rawFile() {

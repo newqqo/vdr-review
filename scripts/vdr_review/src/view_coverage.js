@@ -91,10 +91,11 @@
         + '</div><span class="cov-share">' + share(gaps, end) + '</span></div>';
     }
     const render = () => html('coverage', () => {
+      const ticks = seekTicks(DUR, 520, T0 + ofs() + tz());
       const sound = Object.keys(S.cls.audio).sort().map(ch => ({ key: 'sound', label: () => chLabel(ch, 0, false, true), gaps: (CHS[ch] ? CHS[ch].qa?.gaps || [] : [[0, DUR]]).map((/** @type {Span} */ [a, b]) => /** @type {Span} */ ([a * 1000, b * 1000])) }));
       return '<div class="cov-head"><h3>' + esc(tr('cover.title')) + '</h3><span class="cov-key"><i></i>' + esc(tr('cover.recorded')) + '<i class="none"></i>' + esc(tr('cover.missing')) + '</span></div>'
-        + '<div class="cov-row cov-axis" aria-hidden="true"><span></span><div>' + seekTicks(DUR, 520, T0 + ofs() + tz()).times.filter((/** @type {number} */ t) => t <= DUR * .94)
-          .map((/** @type {number} */ t) => '<span style="left:' + left(t * 1000) + '">' + at(t * 1000).slice(0, 5) + '</span>').join('') + '</div></div>'
+        + '<div class="cov-row cov-axis" aria-hidden="true"><span></span><div>' + ticks.times.filter((/** @type {number} */ t) => t <= DUR * .94)
+          .map((/** @type {number} */ t) => '<span style="left:' + left(t * 1000) + '">' + ticks.label(t) + '</span>').join('') + '</div></div>'
         + [...sound, ...recorded()].map(rowHTML).join('');
     });
     $('coverage').onclick = (/** @type {MouseEvent} */ e) => {
