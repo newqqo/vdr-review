@@ -51,7 +51,7 @@ const VDRLayout = (() => {
     const work = $('workbench'), dock = $('toolDock'), board = $('areaTools'), compose = $('edcompose'), menu = $('layoutMenu'), undo = $('layoutUndo');
     const tools = /** @type {Record<string, HTMLDetailsElement>} */ ({ radar: $('radarDetails'), wave: $('waveDetails'), event: $('eventDetails'),
       conning: $('conningDetails'), targets: $('targetDetails'), navigation: $('navigationDetails'), digital: $('digitalDetails'), raw: $('rawDetails'),
-      data: $('dataDetails'), stream: $('streamDetails') });
+      stream: $('streamDetails') });
     const panels = /** @type {Record<string, HTMLElement>} */ ({ map: $('mapPanel'), text: $('edpanel'), tools: dock, ...tools }), ids = Object.keys(tools);
     const popovers = /** @type {HTMLDetailsElement[]} */ ([]);
     // The menus open over the page: one at a time, closed by a click elsewhere.
@@ -59,7 +59,7 @@ const VDRLayout = (() => {
       popovers.push(d);
       d.addEventListener('toggle', () => { if (d.open) for (const o of popovers) if (o !== d) o.open = false; });
     }
-    ['layoutMenu', 'viewOptions', 'speakerOptions', 'advancedOptions', 'seekLegend', 'soundBox', 'radarAbout'].map($).filter(Boolean).forEach(addPopover);
+    ['layoutMenu', 'viewOptions', 'speakerOptions', 'seekLegend', 'soundBox', 'radarAbout'].map($).filter(Boolean).forEach(addPopover);
     const narrow = matchMedia('(max-width:900px)');
     let state = preferences(ids), before = /** @type {any} */ (null);
     // Blurring the typing box finishes a cue. Pure layout clicks must not

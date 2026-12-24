@@ -1030,7 +1030,8 @@ function act(a){finishCompose();flushTyping();const c=find(active);if(!c&&a!=='a
 $('edtool').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.mark){const c=find(active);if(c)(b.dataset.mark==='unclear'?toggleUnclear:doneWith)(c);return}act(b.dataset.a)});
 // Undo leaves the cursor where it was, in a line or in the typing box.
 $('edundo').addEventListener('mousedown',e=>e.preventDefault());
-$('edadd').onclick=()=>act('add');$('edundo').onclick=undo;$('edpp').onclick=togglePlay;
+// The open options would cover the line that is added.
+$('edadd').onclick=()=>{$('viewOptions').open=false;act('add')};$('edundo').onclick=undo;$('edpp').onclick=togglePlay;
 // Direct entry is already a real, channel-bound cue while typing. There is no
 // separate unsaved draft that could be omitted by save/export or a channel jump.
 function composeCue(){return !composeEntry?null:heardOn().includes(composeEntry.ch)?find(composeEntry.id):linesOn(composeEntry.ch).find(c=>c.id===composeEntry.id);}

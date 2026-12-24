@@ -44,7 +44,7 @@ function page(stored, hidden = []) {
   const els = {}, resized = [], away = new Set(), $ = id => els[id] ||= new El('div', id);
   let kept = JSON.stringify(stored), host = { changed() {} };
   $('mapHead').append($('mapTitle'));
-  for (const id of ['radar', 'wave', 'event', 'conning', 'navigation', 'digital', 'raw', 'data', 'stream', 'target']) { $(id + 'Details').append(new El('summary')); $(id + 'Details').hidden = hidden.includes(id); }
+  for (const id of ['radar', 'wave', 'event', 'conning', 'navigation', 'digital', 'raw', 'stream', 'target']) { $(id + 'Details').append(new El('summary')); $(id + 'Details').hidden = hidden.includes(id); }
   $('layoutNames').kids = [...Object.keys(A.BUILT), 'mine'].map(name => Object.assign(new El('button'), { dataset: { layout: name } }));
   const second = { has: id => away.has(id), list: () => [...away], arrange() {}, use(h) { host = h; }, send(id) { away.add(id); host.changed(); return true; }, bring(id) { away.delete(id); host.changed(); }, close() { away.clear(); host.changed(); } };
   const given = { VDRAreas: A, VDRSecond: second, VDRI18n: { t: key => key, has: () => false }, VDRViewUtil: { byKey: () => false, download() {} }, window: { addEventListener() {} }, matchMedia: () => ({ matches: false, addEventListener() {} }),
@@ -158,7 +158,8 @@ const cases = {
       S('row', Array(9).fill(1), ...A.PANELS.slice(0, 9)), 'map', null, 7, [], S('row', [1e308, 1e308], 'text', 'map'), S('col', [1e7, 50], 'text', 'map')];
     return { text, back: A.read(text), bom: !!A.read('\uFEFF' + text), bad: bad.map(tree => of({ tree })), unlocked: of({ tree, lock: 1 }).lock,
       other: [A.read('{'), A.read('null'), A.read(JSON.stringify({ type: 'other', version: 1, tree })), A.read(JSON.stringify({ type: 'vdr-review-layout', version: 2, tree }))],
-      extra: of({ tree: { ...simple, note: 'SYNTHETIC', sizes: [1, 999] } }).tree };
+      extra: of({ tree: { ...simple, note: 'SYNTHETIC', sizes: [1, 999] } }).tree,
+      former: [of({ tree: S('row', [50, 50], 'text', 'data') }).tree, of({ tree: S('row', [40, 30, 30], 'text', 'data', 'stream') }).tree] };
   }
 };
 console.log(JSON.stringify(cases[process.argv[2]]()));

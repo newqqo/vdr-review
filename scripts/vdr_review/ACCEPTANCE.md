@@ -16,11 +16,11 @@ What each decoder and format has been compared with, and the numbers from the la
 
 ## VDR clock check against GPS sentences (1.10.0)
 
-- [ ] On an export with an independent time reference (for example a VTS recording of the same call), compare the stream list's VDR time − sentence UTC median with the offset found from that reference. Record how far apart they are; the sentence value includes sensor output and transmission delay.
+- [ ] On an export with an independent time reference (for example a VTS recording of the same call), compare the "Data check" tab's VDR time − sentence UTC median with the offset found from that reference. Record how far apart they are; the sentence value includes sensor output and transmission delay.
 - [ ] On an export where the VDR clock is known to have been reset, check that the jump list names that time and size, and that no jump is listed on a steady clock. Check that a contradiction between two sentence types of one source is named as such, not as a VDR clock error.
-- [ ] Confirm that the reference line in Recording time calibration never changes the offset by itself, and that the manifest's `clock_check` matches the stream list.
-- [ ] On a FURUNO per-stream export whose GPS reports a rolled-over date (one real export has a ZDA dated exactly 1024 weeks early), check that the stream list names the rollover, shows the difference after removing it, and does not call it a contradiction; compare with the vendor player's displayed date.
-- [ ] On FURUNO per-stream exports, compare the stream list's serial channel names (converted from tags 65-72 and 1-8) with the vendor player's or the VDR's own channel list.
+- [ ] Confirm that the reference line in Recording time calibration never changes the offset by itself, and that the manifest's `clock_check` matches the "Data check" tab.
+- [ ] On a FURUNO per-stream export whose GPS reports a rolled-over date (one real export has a ZDA dated exactly 1024 weeks early), check that the "Data check" tab names the rollover, shows the difference after removing it, and does not call it a contradiction; compare with the vendor player's displayed date.
+- [ ] On FURUNO per-stream exports, compare the "Data check" tab's serial channel names (converted from tags 65-72 and 1-8) with the vendor player's or the VDR's own channel list.
 - [ ] On the Danelec DM100 export (VDR time in whole seconds, 8-9 s ahead of RMC), check the clock offset and its drift against the vendor player or another time reference.
 - [ ] On a Danelec `.vee` download file, compare the screen times and audio placement with the vendor player. Check VDR time against ZDA and any listed corrections against the vendor's event log.
 - [ ] For LongTerm, compare serial and network sentence counts, wind input, diagnostic entries, and the chart lists for each radar and ECDIS source. Check input settings against the installation records.

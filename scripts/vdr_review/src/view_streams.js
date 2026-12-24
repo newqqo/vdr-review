@@ -222,7 +222,7 @@ function create(deps) {
       const problems = [edgeAlert ? edges : '', internal.length ? tr('gaps', { count: internal.length }) : '', q.overlaps.length ? tr('overlaps', { count: q.overlaps.length }) : '',
         q.bad.length + unread.length ? tr('badFiles', { count: q.bad.length + unread.length }) : '', S.skippedChannels.length ? tr('omittedCount', { count: S.skippedChannels.length }) : ''].filter(Boolean);
       alert.hidden = !problems.length; alert.textContent = problems.join(' · ');
-      alert.onclick = () => reveal('dataDetails');
+      alert.onclick = () => reveal('streamDetails');
     }
     const at = s => fmtClock(VDRViewUtil.wholeSecond(T0 + s + ofs())).slice(0, 8), chips = arr => arr.slice(0, 6).map(([a, b]) => '<button class="chip ghost" data-t="' + a + '">' + at(a) + '–' + at(b) + ' (' + esc(fmtDur(b - a)) + ')</button>').join('') + (arr.length > 6 ? esc(tr('moreSegments', { count: arr.length })) : '');
     const omitted = (unread.length ? '<br><span class="warn" title="' + esc(unread.map((/** @type {any} */ f) => fileError(f.path, f.error)).join('\n')) + '">' + esc(tr('unreadFiles', { count: unread.length, list: firstFiles(unread) })) + '</span>' : '')

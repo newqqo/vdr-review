@@ -125,7 +125,7 @@ def panel_states(page) -> dict:
     rows.nth(1).evaluate("e=>e.focus()")
     page.wait_for_function("document.querySelector('#edlist .er.act > #edtool:not(.off)')")
     states["selected"] = page.evaluate(LIST_GEOMETRY)
-    for name in ("viewOptions", "speakerOptions", "advancedOptions"):
+    for name in ("viewOptions", "speakerOptions"):
         page.locator(f"#{name} > summary").click()
         assert page.locator("details.popover[open]").evaluate_all("ds=>ds.map(d=>d.id)") == [name]
         page.evaluate(SETTLED)
@@ -141,9 +141,8 @@ def panel_states(page) -> dict:
     page.evaluate(SETTLED)
     page.locator("#edlist").evaluate("e=>e.scrollTop=0")
     states["searched"] = page.evaluate(LIST_GEOMETRY)
-    page.locator("#advancedOptions > summary").click()
-    page.locator("#editmode").check()
-    page.locator("#advancedOptions > summary").click()
+    page.locator("#editmode").check()  # in the panel that is still open
+    page.locator("#viewOptions > summary").click()
     assert page.locator("details.popover[open]").count() == 0
     assert page.locator("#edstrip").is_visible()
     states["advanced"] = page.evaluate(LIST_GEOMETRY)
@@ -893,10 +892,9 @@ def verify(browser, html: Path, folder: Path, out: Path):
         reveal_control(page, "#edcompact")
         assert page.locator("#edcompact").is_checked()  # 1366 x 768 starts compact
         page.locator("#edcompact").uncheck()
-        page.locator("#advancedOptions > summary").click()
         page.locator("#editmode").check()
-        assert page.locator("details.popover[open]").evaluate_all("ds=>ds.map(d=>d.id)") == ["advancedOptions"]
-        page.locator("#advancedOptions > summary").click()
+        assert page.locator("details.popover[open]").evaluate_all("ds=>ds.map(d=>d.id)") == ["viewOptions"]
+        page.locator("#viewOptions > summary").click()
         selected = prefs()
         assert "review" not in selected, "Option popovers are not a saved layout choice"
         assert selected["name"] == "typing" and selected["active"] == "stream" and '"wave"' in json.dumps(selected["trees"]["typing"]) and not selected["mine"], selected

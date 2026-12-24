@@ -10,7 +10,9 @@
   /** @typedef {{ left: Length, top: Length, width: Length, height: Length }} Box */
 
   /** Every panel an area can show, in the order the choices are listed. `tools` is the row of tabs with the panels that have no area. */
-  const PANELS = ['map', 'radar', 'text', 'tools', 'wave', 'event', 'conning', 'targets', 'navigation', 'digital', 'raw', 'data', 'stream'];
+  const PANELS = ['map', 'radar', 'text', 'tools', 'wave', 'event', 'conning', 'targets', 'navigation', 'digital', 'raw', 'stream'];
+  /** Panels of earlier versions, by the panel that shows their contents now. @type {Record<string, string>} */
+  const FORMER = { data: 'stream' };
   /** The transcript is what the tool is for: every layout has it. */
   const FIXED = 'text';
   const MAX = 8, MIN = 8;                                  // areas in a layout; the least share (%) of a row or column
@@ -35,13 +37,16 @@
     return hundred(hundred(sizes).map(n => Math.max(MIN, n))).map(n => Math.round(n * 100) / 100);
   }
 
+  /** @param {Tree} node @param {string} was @param {string} now @returns {Tree} */
+  const renamed = (node, was, now) => typeof node === 'string' ? node === was ? now : node : { ...node, kids: node.kids.map(kid => renamed(kid, was, now)) };
+
   /** A tree from storage or a file, tidied; null when it is not one this version can show. @param {any} value @returns {Tree | null} */
   function check(value) {
     const seen = new Set();
     /** @param {any} node @returns {Tree | null} */
     function read(node) {
       if (typeof node === 'string') {
-        if (!PANELS.includes(node) || seen.has(node) || seen.size >= MAX) return null;
+        if (!PANELS.includes(node) && !FORMER[node] || seen.has(node) || seen.size >= MAX) return null;
         seen.add(node);
         return node;
       }
@@ -56,8 +61,10 @@
       }
       return split(node.dir, shares(node.sizes), ...kids);
     }
-    const tree = read(value);
-    return tree && seen.has(FIXED) ? tree : null;
+    let tree = read(value);
+    if (!tree || !seen.has(FIXED)) return null;
+    for (const [was, now] of Object.entries(FORMER)) if (seen.has(was)) tree = seen.has(now) ? remove(tree, was) : renamed(tree, was, now);
+    return tree;
   }
 
   /** The same areas in the same places, whatever their sizes. @param {Tree} a @param {Tree} b @returns {boolean} */
