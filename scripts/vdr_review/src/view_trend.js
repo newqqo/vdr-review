@@ -17,7 +17,7 @@
 
   /**
    * @typedef {[number, number]} Point UTC ms and value
-   * @typedef {{ label: () => string, brief?: () => string, points: Point[], order: boolean, step: boolean, limit: number, hold: boolean, demand?: boolean, ahead?: boolean }} Series brief: what the legend says of a long label; demand: an order to the engine (PRC); ahead: the sign says ahead or astern, not the rotation
+   * @typedef {{ label: () => string, brief?: () => string, points: Point[], order: boolean, step: boolean, limit: number, hold: boolean, demand?: boolean, ahead?: boolean, ends?: number[] }} Series ends: UTC ms of reports that say invalid, which end the value before them; brief: what the legend says of a long label; demand: an order to the engine (PRC); ahead: the sign says ahead or astern, not the rotation
    * @typedef {{ key: string, title: () => string, min: number, max: number, sided: boolean, signed: boolean, levels: boolean,
    *   tick: (value: number) => string, text: (value: number) => string, series: Series[] }} Lane
    * @typedef {{ tr: (key: string, params?: object) => string, sourceLabel: (port: any) => string,
@@ -157,11 +157,11 @@
     // With an engine speed and a shaft speed, the sentence does not say which one it orders: a lane of its own.
     const joined = sources.length === 1 ? speedOrders : [];
     for (const source of sources) {
-      const groups = [...grouped(speeds.filter(x => x.source === source && x.rpm != null), rpmId)].sort(byId);
+      const groups = [...grouped(speeds.filter(x => x.source === source && (x.rpm != null || x.invalid != null)), rpmId)].sort(byId);
       // Two names from the maker's layout do not fit in one legend: there the identifier and the inferred role are enough.
       const brief = (/** @type {any} */ x) => source === 'X' && new Set(groups.map(([, rows]) => rows[0].n)).size === groups.length ? { brief: () => [x.n, x.role ? tr('conn.role.' + x.role) : ''].filter(Boolean).join(tr('conn.sep')) } : {};
       speedLane('rpm' + source, 'conn.row.rpm' + source, [...groups.map(([id, rows]) => ({ ...line(joined.length && groups.length === 1 && 'ES'.includes(source) ? () => tr('trend.actual') : () => rowLabel('rpm' + id),
-        points(rows, x => x.rpm), rows[0].role === 'order'), ...brief(rows[0]), ahead: !!rows[0].ahead })), ...joined]);
+        points(rows, x => x.rpm), rows[0].role === 'order'), ...brief(rows[0]), ahead: !!rows[0].ahead, ends: rows.filter(x => x.invalid != null).map(x => x.t) })), ...joined]);
     }
     if (!joined.length) speedLane('prcRpm', 'conn.row.prc', speedOrders);
     const pitches = [...grouped(speeds.filter(x => x.pitch != null), rpmId)].map(([id, rows]) => /** @type {[string, Point[]]} */ ([id, points(rows, x => x.pitch)])).filter(([, list]) => varies(list));
@@ -239,6 +239,13 @@
     return out.sort((a, b) => a.from - b.from);
   }
 
+  /** The first of these times after a report, or Infinity. @param {number[] | undefined} ends @param {number} t */
+  function endOf(ends, t) {
+    let lo = 0, hi = ends?.length || 0;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (/** @type {number[]} */ (ends)[mid] <= t) lo = mid + 1; else hi = mid; }
+    return ends?.[lo] ?? Infinity;
+  }
+
   /** What applied at a UTC ms: the last report at or before it, or null once it is too old. @param {Series} series @param {number} ms */
   function valueAt(series, ms) {
     const p = series.points;
@@ -246,6 +253,7 @@
     while (lo < hi) { const mid = (lo + hi) >> 1; if (p[mid][0] <= ms) lo = mid + 1; else hi = mid; }
     if (!lo) return null;
     const [t, value] = p[lo - 1], age = ms - t;
+    if (endOf(series.ends, t) <= ms) return null;
     return age <= series.limit ? { value, age: 0 } : series.hold ? { value, age } : null;
   }
 
@@ -265,16 +273,16 @@
   }
 
   /**
-   * A line in at most four points per pixel column (first, lowest, highest, last), broken where reports stop.
-   * @param {Point[]} points @param {number} limit @param {(t: number) => number} x @param {(v: number) => number} y
+   * A line in at most four points per pixel column (first, lowest, highest, last), broken where reports stop and where one says invalid.
+   * @param {Point[]} points @param {number} limit @param {(t: number) => number} x @param {(v: number) => number} y @param {number[]} [ends]
    * @returns {[number, number, boolean][]} x, y and whether a new stroke starts
    */
-  function trace(points, limit, x, y) {
+  function trace(points, limit, x, y, ends) {
     const out = /** @type {[number, number, boolean][]} */ ([]);
     let column = NaN, low = 0, high = 0, last = 0, first = 0, before = -Infinity;
     const close = () => { for (const v of new Set([low, high, last])) if (v !== first || low !== high) out.push([column, v, false]); };
     for (const [t, value] of points) {
-      const px = Math.round(x(t)), py = y(value), fresh = t - before > limit;
+      const px = Math.round(x(t)), py = y(value), fresh = t - before > limit || endOf(ends, before) <= t;
       if (px === column && !fresh) { low = Math.min(low, py); high = Math.max(high, py); last = py; }
       else { if (column === column) close(); column = px; first = low = high = last = py; out.push([px, py, fresh]); }
       before = t;
@@ -292,7 +300,7 @@
     const out = [];
     let until = -Infinity;
     series.points.forEach(([t, value], i) => {
-      const next = i + 1 < series.points.length ? series.points[i + 1][0] : end, solid = Math.min(next, t + series.limit);
+      const next = i + 1 < series.points.length ? series.points[i + 1][0] : end, solid = Math.min(next, t + series.limit, endOf(series.ends, t));
       out.push({ from: t, to: solid, value, faint: false, joined: until >= t });
       until = solid;
       if (next > solid && series.hold) { out.push({ from: solid, to: next, value, faint: true, joined: true }); until = next; }
@@ -372,7 +380,7 @@
           ctx.globalAlpha = 1;
         } else {
           ctx.beginPath();
-          for (const [a, b, fresh] of trace(s.points, s.limit, x, y)) if (fresh) { ctx.moveTo(a, b); ctx.lineTo(a + px, b); } else ctx.lineTo(a, b);
+          for (const [a, b, fresh] of trace(s.points, s.limit, x, y, s.ends)) if (fresh) { ctx.moveTo(a, b); ctx.lineTo(a + px, b); } else ctx.lineTo(a, b);
           ctx.stroke();
         }
       }
