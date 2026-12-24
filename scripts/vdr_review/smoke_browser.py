@@ -264,7 +264,7 @@ def check_privacy_controls(browser, html: Path, folder: Path, out: Path) -> dict
     page.wait_for_timeout(300)
     before = page.evaluate(drawn)
     page.locator("#chartaddsum").evaluate("n=>{n.textContent=''}")
-    page.locator(".leaflet-control-layers").hover()
+    page.locator("#map .leaflet-control-layers-toggle").click()
     with page.expect_file_chooser() as chooser:
         page.locator("#layerChartsBtn").click()
     chooser.value.set_files(str(more))
@@ -273,8 +273,8 @@ def check_privacy_controls(browser, html: Path, folder: Path, out: Path) -> dict
     # With the areas shown, the pointer still finds the light inside one.
     page.locator(".leaflet-control-layers-overlays label", has_text="助導航設施（區）").locator("input").check()
     box, at = page.locator("#map").bounding_box(), page.evaluate("(()=>{const p=__vdrReview.map.latLngToContainerPoint([22.53,120.30]);return [p.x,p.y]})()")
-    # The open list covers the light in a narrow map: leave the map first, so that it closes.
-    page.mouse.move(2, 2)
+    # The open list covers the light in a narrow map: its button closes it.
+    page.locator("#map .leaflet-control-layers-toggle").click()
     page.wait_for_function("!document.querySelector('.leaflet-control-layers').classList.contains('leaflet-control-layers-expanded')")
     for dx in (20, 0):
         page.mouse.move(box["x"] + at[0] + dx, box["y"] + at[1] + dx)

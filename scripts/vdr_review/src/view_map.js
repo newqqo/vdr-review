@@ -73,7 +73,10 @@ function create(deps) {
   const stationLayer = L.layerGroup();
   over[tr('map.aisStations')] = stationLayer; overlayLabels.push({ layer: stationLayer, key: 'map.aisStations' }); stationLayer.addTo(map);
   const measure = VDRMeasure.onMap({ map, tr: VDRI18n.t });
-  const layerControl = L.control.layers(BASES, over, { collapsed: true }).addTo(map);
+  // Leaflet opens a collapsed list as soon as the pointer is over it, with the first base map where the button was: the click
+  // meant for the button loaded it from the network. Here only the button opens and closes the list, and stays in place.
+  const layerControl = L.control.layers(BASES, over, { collapsed: false }).addTo(map);
+  layerControl.options.collapsed = true;
   // CSV 中的本船航跡依日期分圖層（可比對歷史航次）
   const history = [];
   function ownHistory() {
@@ -228,7 +231,24 @@ function create(deps) {
   // What is drawn along with the layers: speed vectors and the trail.
   const drawn = $('mapDraw'), picked = name => +(/** @type {any} */ (drawn.querySelector('input[name=' + name + ']:checked'))?.value ?? 0);
   layerControl.getContainer().querySelector('.leaflet-control-layers-list').append(drawn);
-  const layerToggle = layerControl.getContainer().querySelector('.leaflet-control-layers-toggle');
+  const layerBox = layerControl.getContainer(), layerToggle = layerBox.querySelector('.leaflet-control-layers-toggle');
+  const layersOpen = () => layerBox.classList.contains('leaflet-control-layers-expanded');
+  function showLayers(open) {
+    if (open) layerControl.expand(); else layerControl.collapse();
+    layerToggle?.setAttribute('aria-expanded', String(open));
+  }
+  showLayers(false);
+  layerBox.addEventListener('click', e => {
+    if (!layerToggle?.contains(e.target)) return;
+    e.preventDefault(); e.stopPropagation(); showLayers(!layersOpen());
+  }, true);
+  layerBox.addEventListener('keydown', e => {
+    const button = layerToggle?.contains(e.target);
+    if (e.key === 'Escape' && layersOpen()) { showLayers(false); layerToggle?.focus(); } else if (button && e.key === ' ') showLayers(!layersOpen());
+    else { if (button && e.key === 'Enter') e.stopPropagation(); return; } // on a link it is a click as well
+    e.preventDefault(); e.stopPropagation();
+  }, true);
+  map.on('click', () => showLayers(false));
   function mapLabels(rebuild = false) {
     if (rebuild) {
       for (const layer of [photo, emap, blank]) layerControl.removeLayer(layer);
