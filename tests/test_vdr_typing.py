@@ -681,6 +681,45 @@ def test_a_line_noted_on_the_wrong_channel_shares_the_sound_there_with_the_line_
     assert result["undone"] == result["wrong"] and result["again"] == result["moved"]
 
 
+# Moves a finished line by the channel button of its row, then lists the lines of both channels in time order.
+MOVE = r"""
+ const move=(text,ch)=>{const id=['A1','C1'].flatMap(x=>editor.state()[x]).find(c=>c.text===text).id,row=[...$('edlist').children].find(r=>+r.dataset.id===id),
+   tag={dataset:{a:'ch'},closest:q=>q.includes('data-a=ch')?tag:q==='.er'?row:null,getBoundingClientRect:()=>({left:0,top:0,bottom:20,right:40})};
+  $('edlist').events.click({target:tag,detail:1});document.body.children.at(-1).events.click({target:{closest:()=>({dataset:{v:ch}})}});};
+ const show=()=>console.log(JSON.stringify(['A1','C1'].map(x=>lines(x).map(c=>c.slice(0,3)).sort((a,b)=>a[1]-b[1]))));
+"""
+
+
+def test_lines_moved_to_another_channel_are_as_if_typed_there():
+    one, two = "Synthetic Alpha this is harbour control", "Harbour control go ahead"
+    radio = MOVE + f"const one='{one}',two='{two}';hear('C1');sound('C1',[10,13.5],[14.5,17]);await listen(9,18);"
+    right = [[], [[one, 9.9, 13.65], [two, 14.4, 17.15]]]
+    assert typing(radio + "onto('C1');say(one);say(two);move(two,'A1');move(two,'C1');show();") == right  # away and back, without undo
+    assert typing(radio + "say(one);move(one,'C1');say(two);move(two,'C1');show();") == right  # each as soon as it was typed
+    # The line left behind gets back what the moved one had taken of its sound.
+    assert typing(MOVE + r"""
+ hear('C1');sound('A1',[10,12]);sound('C1',[14,16]);await listen(9,17);say('Hard to port');say('Tug ready');move('Tug ready','C1');show();
+""") == [[["Hard to port", 9.9, 12.15]], [["Tug ready", 13.9, 16.15]]]
+
+
+def test_the_channel_menu_and_a_channel_no_longer_heard_end_the_pick():
+    result = typing(r"""
+ hear('C1');sound('A1',[2,4]);sound('C1',[10,12]);await listen(1,13);
+ const next=()=>$('edcomposeCh').innerHTML.match(/data-ch="(\w+)" aria-pressed="true"/)?.[1]??null,out=[];
+ onto('C1');out.push(next());sel.value='C1';sel.events.change();hear('A1');out.push(next());
+ onto('A1');out.push(next());sel.value='A1';sel.events.change();hear('C1');out.push(next());
+ onto('C1');hear();hear('C1');out.push(next());
+ console.log(JSON.stringify(out));
+""")
+    assert result == ["C1", "C1", "A1", "A1", "A1"]
+
+
+def test_a_short_reply_keeps_its_sound_when_the_subtitle_beside_it_runs_into_it():
+    subtitles = "editor.state().A1.push(...[[10,13.6],[16,19]].map(([start,end],i)=>({...cue,id:90+i,spk:'',text:'imported',start,end})));editor.changed();"
+    reply = typing("sound('A1',[10,13],[13.5,14],[16,19]);" + subtitles + "await listen(9,20);say('Aye');console.log(JSON.stringify(lines().find(c=>c[0]==='Aye')));")
+    assert reply == ["Aye", 13.5, 14.15, False]
+
+
 def test_what_a_subtitle_leaves_over_of_its_sentence_is_not_a_sentence_of_its_own():
     # Subtitles that begin or end up to half a second off, as programs make them.
     subtitles = "editor.state().A1.push(...%s.map(([start,end],i)=>({...cue,id:90+i,spk:'',text:'imported',start,end})));editor.changed();"

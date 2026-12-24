@@ -929,6 +929,7 @@ function readsBack(id,other){
  for(;id&&!seen.has(id);id=parents.get(id)){if(id===other)return true;seen.add(id);}
  return false;
 }
+const WIDE_MARK=/[\u3001-\u3003\u3008-\u3011\u3014-\u301f\u30fb\uff01-\uff0f\uff1a-\uff20\uff3b-\uff40\uff5b-\uff65]/; // full-width punctuation
 function mergeEntries(arr,first){
  const keep=arr[first],removed=arr[first+1];
  const st=Math.max(keep.st,removed.st)>=2?2:HEARD.draft(keep)||HEARD.draft(removed)?0:1;
@@ -936,7 +937,7 @@ function mergeEntries(arr,first){
  if(parts.length)keep.srt_parts=parts;
  if(!keep.srt_source&&removed.srt_source)keep.srt_source=removed.srt_source;
  // No space beside a full-width comma or full stop: a sentence split there and put together again is as it was.
- const [a,b]=[keep,removed].map(c=>(c.text||'').trim());keep.text=(a+(/[\u3001-\u303f\uff01-\uff65]$/.test(a)||/^[\u3001-\u303f\uff01-\uff65]/.test(b)?'':' ')+b).trim();
+ const [a,b]=[keep,removed].map(c=>(c.text||'').trim());keep.text=(a+(WIDE_MARK.test(a.slice(-1))||WIDE_MARK.test(b.slice(0,1))?'':' ')+b).trim();
  keep.end=Math.max(keep.end,removed.end);
  keep.st=st;
  keep.spk||=removed.spk;
@@ -1275,41 +1276,46 @@ function finishCompose(refresh=true){const c=composeCue();if(!composeEntry)retur
   // Now that its text is known, the lines typed for this stretch take their parts of it.
   if(s?.items.some(i=>i.id===c.id)){placeLines(ch);sortCues(ch);if(!refresh)for(const i of s.items){const row=renderedRows.get(i.id)?.row,t=lineOn(ch,i.id).start,b=row?.querySelector('.etime'),since=row?.querySelector('.elt');
    if(b)b.textContent='▶ '+fmtLT(t);if(since)since.textContent=fmtT(t);}}
-  if(s){s.at=au.currentTime||0;
-   // Of the speech ahead, only what this line took is done with.
-   if(s.ahead){s.ahead=false;s.phrases=s.phrases.filter((p,k)=>!k||p[0]<c.end);}}
+  if(s)finishStretch(s,c,au.currentTime||0);
   lastComposed={ch,id:c.id,at,range:[c.start,c.end],after:lastComposed&&{ch:lastComposed.ch,id:lastComposed.id}};}composeEntry=null;compose.value='';composeBlurred=false;
  save();if(refresh)render();else{
   const text=c&&list.querySelector('.er[data-id="'+c.id+'"] .tx');if(text&&text.value!==c.text){invalidateRow(c.id);text.value=c.text;autosize(text);}
   updProg();drawStrip();drawWave();renderComposer();}}
+// Gives a line its part of what was heard on its channel, beside the lines typed for the same stretch.
+function joinStretch(ch,id,got,at,typing){
+ if(got.again)stretches[ch]=got.again;else startStretch(ch,got,at);
+ const s=stretches[ch];s.items=s.items.filter(i=>i.id!==id);s.items.push({id,over:false,ahead:!!got.ahead});placeLines(ch,typing);
+}
+// The line is finished: of the speech ahead, only what it took is done with.
+function finishStretch(s,c,t){s.at=t;
+ if(s.ahead){s.ahead=false;s.phrases=s.phrases.filter((p,k)=>!k||p[0]<c.end);}}
 // Opens a line for what was heard up to that moment, on its channel.
 function openLine(ch,text,at,more={}){
  const dur=ctx.dur||Infinity,t=Math.max(0,Math.min(Math.max(0,dur-0.1),at.t)),got=listened(ch,more.repOf?{...at,same:true}:at); // a readback was said with the line it repeats, or since
  rememberEdit({ch,added:uid,times:nearTimes(ch,got?.again)});
  const c={id:uid++,start:t,end:Math.min(dur,t+2),spk:'',text,orig:'',origNo:null,st:0,ovl:false,...more};
  linesOn(ch).push(c);
- if(got){if(got.again)stretches[ch]=got.again;else startStretch(ch,got,at);stretches[ch].items.push({id:c.id,over:false,ahead:!!got.ahead});placeLines(ch,c.id);}else delete stretches[ch];
+ if(got)joinStretch(ch,c.id,got,at,c.id);else delete stretches[ch];
  sortCues(ch);composeEntry={ch,id:c.id,last:au.currentTime||0,free:!got,loose:!got,resumed:false,at};active=c.id;composerSelected=true;
  if(!ownPiece()&&!repeat)playUntil=null; // a line being played goes on, one part of the sound still ends
 }
 // Puts the line being typed on another channel heard now; with nothing typed yet, the next line.
 function lineTo(ch){
  const e=composeEntry,c=composeCue();
- if(composeIME||!heardOn().includes(ch)||ch===(c?e.ch:lineChannel()))return;
- picked=ch;
+ if(composeIME||!heardOn().includes(ch))return;
+ const there=ch===(c?e.ch:lineChannel());picked=ch;if(there)return;
  if(!c){renderComposer();return;}
  const more={spk:c.spk,st:c.st,...(c.repOf?{repOf:c.repOf}:{})},text=c.text;
  dropDraft();openLine(ch,text,e.at,more);save();render();
 }
-// Moves a finished line. One just typed for the wrong channel also gets the time of what was said on the right one.
+// Moves a finished line. One just typed for the wrong channel is then as if it had been typed on the right one: it gets its
+// part of what was said there, and the lines before it get back what it had taken of the sound here.
 function moveLine(c,ch){
  const from=chOf(c.id);if(from===ch||!heardOn().includes(ch))return;
  const last=lastComposed?.id===c.id?lastComposed:null,got=last&&last.range[0]===c.start&&last.range[1]===c.end?listened(ch,last.at):null;
  rememberEdit({ch:from,data:snapshotCues(linesOn(from)),related:[[ch,snapshotCues(linesOn(ch))]],...(last&&{moved:{to:ch,stretch:keepStretch(ch),last:{...last}}})});
  state[from]=linesOn(from).filter(x=>x!==c);linesOn(ch).push(c);
- // All that was said there has its lines already: this one shares it with them, as if it had been typed there.
- if(got?.again){const s=stretches[ch]=got.again;s.items.push({id:c.id,over:false,ahead:false});placeLines(ch);}
- else if(got)[c.start,c.end]=HEARD.share(got.list,[HEARD.spoken(c.text)],sharing(ch,got.list,last.at.playing,got.ahead,stoppedIn(got.list,last.at)!=null))[0];
+ if(got){joinStretch(ch,c.id,got,last.at);finishStretch(stretches[ch],c,last.at.t);if(stretches[from]?.items.some(i=>i.id===c.id))placeLines(from);}
  if(last)Object.assign(last,{ch,range:[c.start,c.end]});
  stale(from);sortCues(ch);save();render();select(c.id,true);
 }
@@ -1737,7 +1743,7 @@ for(const id of ['ch','edrate','playMode']){const menu=$(id);let mouse=false;
 $('edrate').onchange=e=>{au.playbackRate=+e.target.value};
 $('playMode').onchange=e=>steps.set(e.target.value);
 au.addEventListener('loadedmetadata',()=>{au.playbackRate=+$('edrate').value});
-sel.addEventListener('change',()=>{finishCompose();flushTyping();hearing();composerSelected=false;
+sel.addEventListener('change',()=>{finishCompose();flushTyping();hearing();composerSelected=false;picked=null;
  // A click on the waveform of a channel that was heard already keeps its line, for splitting it there.
  if(active!=null&&chOf(active)!==sel.value)active=null;
  // The piece being repeated is heard on the new channel as well.
@@ -1747,6 +1753,7 @@ au.addEventListener('mixchange',()=>{
  const on=heardOn();if(on.join()===Object.keys(since).join())return;
  flushTyping();if(composeEntry&&!on.includes(composeEntry.ch))finishCompose();
  hearing();if(active!=null&&!find(active)){active=null;composerSelected=false;}
+ if(!on.includes(picked))picked=null;
  render();
 });
 // Playing one line stops at its end, or starts it again. The browser reports the position only about four times a

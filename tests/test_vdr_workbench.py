@@ -1000,7 +1000,7 @@ def test_delete_is_available_without_tools_mode_and_physical_ctrl_z_undo_restore
 })();
 """)
     assert [cue["text"] for cue in result["afterDelete"]] == ["保留句"]
-    assert result["same"] and result["prompts"] == ["刪除這一句？"] and result["still"] == result["prevented"] == 1 and not result["advanced"]
+    assert result["same"] and result["prompts"] == ["刪除這一句？\n08:00:10 刪除後可復原"] and result["still"] == result["prevented"] == 1 and not result["advanced"]
 
 
 def test_first_input_is_a_real_channel_bound_cue_without_advanced_mode():

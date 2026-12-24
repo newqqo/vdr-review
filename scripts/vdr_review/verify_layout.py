@@ -426,6 +426,16 @@ def small_fixes(page, browser, html: Path, folder: Path) -> dict:
     return out
 
 
+def period_end(page) -> float:
+    """The end of the period itself can be gone to."""
+    go, seconds = page.locator("#go"), page.evaluate("(__vdrReview.W1 - __vdrReview.W0) / 1000")
+    go.fill(f"+{seconds:.0f}")
+    page.locator("#gobtn").click()
+    assert not go.evaluate("e=>e.validity.customError") and abs(page.evaluate("__vdrReview.player.currentTime") - seconds) < 1
+    go.fill("")
+    return seconds
+
+
 def wording(page) -> dict:
     """Jump help and messages, About parts, timeline legend and name, target and text sizes."""
     go, status = page.locator("#go"), page.locator("#playstatus")
@@ -439,13 +449,6 @@ def wording(page) -> dict:
     page.locator("#gobtn").click()
     outside = go.evaluate("e=>e.validationMessage")
     assert outside.startswith("這個時間不在本次載入範圍內（") and "～" in outside and status.inner_text() == outside, outside
-    # The end of the period itself can be gone to.
-    at = page.evaluate("__vdrReview.player.currentTime")
-    seconds = page.evaluate("(__vdrReview.W1 - __vdrReview.W0) / 1000")
-    go.fill(f"+{seconds:.0f}")
-    page.locator("#gobtn").click()
-    assert not go.evaluate("e=>e.validity.customError") and abs(page.evaluate("__vdrReview.player.currentTime") - seconds) < 1
-    page.evaluate("t => { __vdrReview.player.currentTime = t; }", at)
     go.fill("")
     assert not go.evaluate("e=>e.validity.customError")
 
@@ -873,6 +876,7 @@ def verify(browser, html: Path, folder: Path, out: Path):
         current_project(page)
         assert page.evaluate("__longformWrites.at(-1)") == saved, "Layout changed project bytes"
         # Playback decodes more audio and updates coverage, so this runs after the byte check.
+        result["period_end"] = period_end(page)
         result["list_follow"] = list_follow(page)
         result["map_follow"] = map_follow(page)
         # Resize the native textarea by its grip and restore the same preference

@@ -105,11 +105,12 @@ function without(list, taken) {
 /**
  * What nobody has typed yet of the phrases, given the times of the lines. What a line leaves over of its own phrase is no
  * speech of someone else when it is too short to say anything in: subtitles and times set by hand often end a little before
- * or after the sound. Unless it was only starting when the listening stopped, at t.
+ * or after the sound. Half of a short phrase is still that phrase: a line beside it may run a little into it. And someone may
+ * only have been starting when the listening stopped, at t.
  * @param {Range[]} list @param {Range[] | number[][]} lines @param {number} [t] @returns {Range[]}
  */
 function untyped(list, lines, t = Infinity) {
-  return list.flatMap(p => without([p], lines).filter(([s, e]) => e - s >= Math.min(p[1] - p[0], SCRAP) || e >= t - 0.05));
+  return list.flatMap(p => without([p], lines).filter(([s, e]) => e - s >= Math.min((p[1] - p[0]) / 2, SCRAP) || e >= t - 0.05));
 }
 /**
  * The phrases a line typed at time t can be about: heard since `from`, however long the silence since. While the sound
