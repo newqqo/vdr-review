@@ -76,6 +76,8 @@ def test_lines_share_a_stretch_by_the_length_of_their_text_from_pause_to_pause()
     assert r["pause"] == [[0, 2.15], [2.5, 6.15]] and r["clear"] == [[9.9, 12.15], [13.4, 14.65]]
     # Three letters of a Latin script are about one syllable; marks are not spoken.
     assert r["spoken"] == [2.667, 3.333, 3, 4, 2, 1, 1, 1]
+    # An abbreviation of three or four capitals is spelled out, but not in a text typed all in capitals.
+    assert r["spelled"] == [5, 4.333, 2.333, 4.667, 3.333, 1.667, 4, 1.333]
     assert r["close"] == [[0.9, 2.08], [2.08, 3.15]]
     assert r["empty"] == [[], []] and r["start"] == [[0, 1.15]]
     # Sound that nobody typed is left out: before, between and after the lines.

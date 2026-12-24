@@ -79,7 +79,8 @@ const cases = {
       twice: H.share([[10, 11], [11.8, 12.05]], [5]),
       // The same little sound is the next speaker when it was going on where the sound was stopped.
       starting: H.share([[10, 12], [13, 13.4]], [5], { cut: true }), answered: H.share([[10, 12], [13, 13.4]], [5]),
-      spoken: ['Midships', 'Hard to port', '右滿舵', '舵角 20', 'はい', '네', '...', ''].map(H.spoken) });
+      spoken: ['Midships', 'Hard to port', '右滿舵', '舵角 20', 'はい', '네', '...', ''].map(H.spoken),
+      spelled: ['港口 VTS', 'Port VTS', 'TCPA 3', 'TCPA ok', 'HARD TO PORT', 'OK 好', 'Mayday, NAVTEX', 'VTSs'].map(H.spoken) });
   },
   marks() {
     const kinds = { typed: { st: 0, origNo: null }, imported: { st: 0, origNo: 3 }, source: { st: 0, srt_source: {} }, confirmed: { st: 1, origNo: 3 },

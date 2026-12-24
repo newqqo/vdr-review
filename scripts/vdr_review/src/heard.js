@@ -116,10 +116,12 @@ function heard({ env, known, tones, rate, from, t, playing = false, back = BACK,
 }
 /**
  * About how long a text takes to say, in syllables: one for a digit and for each Chinese, Japanese or Korean character,
- * one for three letters of any other script. @param {string} text
+ * one for three letters of any other script. An abbreviation in capitals (VTS, GPS) is spelled out, letter by letter;
+ * in a text typed all in capitals it cannot be told from a word. @param {string} text
  */
 function spoken(text) {
   let n = 0;
+  if (/\p{Ll}|\p{Lo}/u.test(text)) text = text.replace(/(?<!\p{L})\p{Lu}{3,4}(?!\p{L})/gu, abbreviation => { n += abbreviation.length; return ' '; });
   for (const c of text) n += /[\d\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(c) ? 1 : /\p{L}/u.test(c) ? 1 / 3 : 0;
   return Math.max(1, n);
 }
