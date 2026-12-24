@@ -22,14 +22,14 @@ const STRETCH = typeof module !== 'undefined' && module.exports ? require('./str
  * @typedef {{ at: number, pass: Record<string, Range>, parts: Record<string, Range | null>, id: number }} Back
  */
 /** When a line was typed: the sound had come to t. same: it was said with the line before it. @typedef {{ t: number, playing: boolean, back: Back | null, same?: boolean }} Moment */
-/** A line in a stretch. over: said at once with the one before. ahead: typed before the speech had come. range: the time it was given. @typedef {{ id: number, over: boolean, ahead: boolean, range?: Range }} Item */
+/** A line in a stretch. over: said at once with the one before. ahead: typed before the speech had come. at: when it was typed. range: the time it was given. @typedef {{ id: number, over: boolean, ahead: boolean, at: Moment, range?: Range }} Item */
 /**
  * The speech that the last line of a channel was typed for, with all lines typed for it. at: where the sound was when the
- * last of them was finished. live: it was playing when the first was typed. ahead: the speech is still to come. prior: what
- * the lines before these took, typed ahead as well. stopped: the end of the last phrase, when the sound was stopped in it.
+ * last of them was finished. live: it was playing when the first was typed. ahead: all of them were typed before the speech came.
+ * stopped: the end of the last phrase, when the sound was stopped in it, or had been before going back.
  * lent: the lines that end earlier for the first one, with both ends. before: the line before, typed while the sound ran
  * on, with the time it was given and its end now.
- * @typedef {{ ch: string, phrases: Range[], items: Item[], at: number | null, live: boolean, ahead: boolean, prior: Stretch | null, stopped: number | null,
+ * @typedef {{ ch: string, phrases: Range[], items: Item[], at: number | null, live: boolean, ahead: boolean, stopped: number | null,
  *   lent: [number, number, number][], before: { id: number, range: Range, now: number } | null }} Stretch
  */
 /** What a line is about: speech, or a stretch it shares with the lines before. cut: where the line before ends. @typedef {{ list?: Range[], again?: Stretch, ahead?: boolean, cut?: number }} About */
@@ -167,15 +167,16 @@ function create({ channels, channel, lines, nextId, sound, rate, end, now, playi
     return HEARD.heard({ ...sound(ch), rate, t, playing, ...(part ? { back: Infinity } : {}), ...more, from: max(p ? p.from : max(since, part?.from ?? 0), from) });
   }
   /**
-   * Gone back to hear something again and typing before it comes: the speech ahead, when it was heard before. Not once
-   * anything has sounded since that no line typed since is about: then that is what is being typed.
-   * @param {string} ch @param {Moment} at @param {boolean} [all] with what has a line already
+   * Gone back to hear something again and typing before it comes: the speech ahead, when it was heard before, looked for from
+   * where the lines typed since have got to. Not once anything has sounded since that none of them is about: then that is what
+   * is being typed.
+   * @param {string} ch @param {Moment} at @param {number} [need] all of it, with what has a line already, for so many lines
    */
-  function ahead(ch, { t, back }, all = false) {
+  function ahead(ch, { t, back }, need = 0) {
     const had = back?.parts[ch];
     if (!had || t < back.at - 0.3 || t >= had[1]) return null;
-    const list = hears(ch, { t: min(had[1], t + HEARD.AHEAD), playing: true }), middle = list.filter(([s, e]) => s < back.at && e > t);
-    const typed = lines(ch).filter(c => c.id >= back.id).map(span), noted = 0.3;
+    const typed = lines(ch).filter(c => c.id >= back.id).map(span), noted = 0.3, to = typed.reduce((a, r) => max(a, r[1]), t) + HEARD.AHEAD;
+    const list = hears(ch, { t: min(had[1], to), playing: true }), middle = list.filter(([s, e]) => s < back.at && e > t);
     if (t - back.at > noted && HEARD.without(hears(ch, { t, playing: false }, { from: back.at, tones: null, level: QUIET }), [...middle, ...typed]).length) return null;
     // Speech just played that has no line yet comes before what was heard further on the time before.
     const [a, b] = back.pass[ch] || [t, t], due = HEARD.without(hears(ch, { t: b, playing: false }, { from: a }), taken(ch, a, b)).length;
@@ -187,12 +188,13 @@ function create({ channels, channel, lines, nextId, sound, rate, end, now, playi
       const strange = next.findIndex(p => min(p[1], had[1]) - max(p[0], had[0]) < min(p[1] - p[0], enough(p)) - 0.01);
       return strange < 0 ? next : next.slice(0, strange);
     };
-    const known = heardBy(much);
-    if (all) return known.length ? known : null;
+    const known = heardBy(much), begun = () => heardBy(() => noted);
+    // More lines than phrases: then some of them are about the speech that was beginning.
+    if (need) { const all = known.length < need ? begun() : known; return all.length ? all : null; }
     const left = (/** @type {Range[]} */ list) => list.length ? HEARD.without(list, taken(ch, list[0][0], until(list))) : [];
     let free = left(known);
     // All of that typed since going back: the next line is about the speech that was beginning.
-    if (!free.length && typed.length) free = left(heardBy(() => noted));
+    if (!free.length && typed.length) free = left(begun());
     // Another line for speech that has one takes the same time, if it comes at once.
     return free.length ? free : known.length && known[0][0] - t < 3 ? known : null;
   }
@@ -237,22 +239,24 @@ function create({ channels, channel, lines, nextId, sound, rate, end, now, playi
   function unfinished(s, at) {
     const { id, range: r } = s.items[s.items.length - 1], c = line(s.ch, id);
     if (!c || !timed(c, r) || at.t >= r[1]) return null;
-    const mine = s.phrases.filter(p => p[1] > r[0] && p[0] < r[1]), list = HEARD.spare(mine, sizes(s).slice(-1)) ? ahead(s.ch, at, true) : null;
+    const mine = s.phrases.filter(p => p[1] > r[0] && p[0] < r[1]), list = HEARD.spare(mine, sizes(s).slice(-1)) ? ahead(s.ch, at, 1) : null;
     if (!list || list[0][1] <= r[0] || list[0][0] >= r[1]) return null;
     const said = mine.filter(p => p[1] <= list[0][0]);
-    return said.length ? { list, ahead: true, cut: HEARD.closes(until(said), list[0][0]) } : { again: s };
+    return said.length ? { list, ahead: true, cut: HEARD.closes(until(said), list[0][0]) } : { again: { ...s, ahead: false } };
   }
+  /** The end of the last phrase, when the sound was stopped in it. @param {Range[]} list @param {number} t where it was stopped */
+  const broken = (list, t) => t - until(list) < 1.5 / rate ? until(list) : null;
   /**
-   * Typed one after another since going back, before the speech has come: each takes some of what is left there.
-   * @param {Stretch} s @param {Moment} at
+   * Typed one after another since going back, before the speech has come: all of them share what was heard there, as they do
+   * without going back.
+   * @param {Stretch} s @param {Moment} at @param {number} [more] lines to come @returns {Stretch | null}
    */
-  const typedAhead = (s, { t, back }) => !!back && !!s.items[0]?.ahead && s.items[0].id >= back.id && t < s.phrases[0][1];
-  /** @param {Stretch} s @returns {Stretch} */
-  const whole = s => s.prior ? { ...s.prior, at: s.at, stopped: s.stopped, phrases: [...s.prior.phrases, ...s.phrases], items: [...s.prior.items, ...s.items].map(i => ({ ...i })), prior: null } : s;
-  /** With nothing left there and more phrases than lines, all of them share it anew. @param {Stretch} s @param {Moment} at */
-  function sharedAhead(s, at) {
-    const all = !at.same && typedAhead(s, at) ? ahead(s.ch, at, true) : null, w = whole(s);
-    return all && !HEARD.without(all, taken(s.ch, all[0][0], until(all))).length && w.phrases.length > own(w) ? w : null;
+  function sharedAhead(s, at, more = 1) {
+    const { t, back, same } = at;
+    if (same || !back || !s.items[0]?.ahead || s.items[0].id < back.id || t >= s.phrases[0][1]) return null;
+    const items = s.items.filter(i => (line(s.ch, i.id)?.end ?? 0) > t), other = lines(s.ch).filter(c => !items.some(i => i.id === c.id));
+    const phrases = HEARD.without(ahead(s.ch, at, items.filter(i => !i.over).length + more) || [], other.map(span));
+    return phrases.length ? { ...s, ahead: true, stopped: broken(phrases, back.parts[s.ch][1]), phrases, items } : null;
   }
   /** @param {string} ch @param {Moment} at @returns {About | null} */
   function about(ch, at) {
@@ -264,7 +268,7 @@ function create({ channels, channel, lines, nextId, sound, rate, end, now, playi
       if (said.length) return { list: said };
     }
     const all = s && sharedAhead(s, at);
-    if (all) return { again: all };
+    if (all) return { again: all, ahead: true };
     const next = s && standing(s, at) ? null : ahead(ch, at), rest = next && s && unfinished(s, at);
     if (rest) return rest;
     if (next && !(at.same && last && next[0][0] > last.end - 0.3)) return { list: next, ahead: true };
@@ -284,7 +288,7 @@ function create({ channels, channel, lines, nextId, sound, rate, end, now, playi
       if (s.at != null && t - s.at > 0.5) { const said = low(max(to, s.at)); if (said.length) return { list: said }; }
       // Nothing new since: another line for the same speech, or, listening on for longer, one for no speech at all.
       if (at.same || t >= s.phrases[0][0]) {
-        if (t - max(to, s.at ?? 0) <= 6) return { again: s };
+        if (t - max(to, s.at ?? 0) <= 6) return { again: { ...s, ahead: false } };
         if (!p) { const beeps = HEARD.without(hears(ch, at, { tones: null }), [[-Infinity, to]]); return beeps.length ? { list: beeps } : null; }
       }
     }
@@ -347,21 +351,20 @@ function create({ channels, channel, lines, nextId, sound, rate, end, now, playi
       for (const i of old.items) { const x = line(ch, i.id); if (x && i.range && x.end === end && i.range[1] === end) { x.end = i.range[1] = cut; lent.push([x.id, end, cut]); } }
     }
     return { ch, phrases: list, items: [], at: null, live: at.playing && !ahead, ahead, lent,
-      prior: ahead && item && typedAhead(old, at) && until(old.phrases) <= list[0][0] ? whole(old) : null,
-      stopped: !at.playing && at.t - to < 1.5 / rate ? to : null,
+      stopped: ahead ? broken(list, at.back.parts[ch][1]) : at.playing ? null : broken(list, at.t),
       before: old?.live && cut == null && c && item.range ? { id: c.id, range: [...item.range], now: item.range[1] } : null };
   }
   /** Gives a line its part of what was heard on its channel, beside the lines typed for the same stretch. @param {string} ch @param {number} id @param {About} found @param {Moment} at @param {number} [typing] */
   function join(ch, id, found, at, typing) {
     const s = stretches[ch] = found.again || begin(ch, found, at);
     s.items = s.items.filter(i => i.id !== id);
-    s.items.push({ id, over: false, ahead: !!found.ahead });
+    s.items.push({ id, over: false, ahead: !!found.ahead, at });
     place(ch, typing);
   }
   /** The line is finished: of the speech ahead, only what it took is done with. @param {Stretch} s @param {Line} c @param {number} t */
   function close(s, c, t) {
     s.at = t;
-    if (s.ahead) { s.ahead = false; s.phrases = s.phrases.filter((p, k) => !k || p[0] < c.end); }
+    if (s.ahead) s.phrases = s.phrases.filter((p, k) => !k || p[0] < c.end);
   }
 
   // ---- Lines ----
@@ -462,7 +465,11 @@ function create({ channels, channel, lines, nextId, sound, rate, end, now, playi
     };
     if (k > 0) {
       const o = line(ch, s.items[k - 1].id);
-      s.items[k].over = mark; place(ch, typing); sort(ch);
+      s.items[k].over = mark;
+      // Of the speech ahead, what is enough for the lines that have a part of their own now.
+      const found = sharedAhead(s, s.items[k].at, 0);
+      if (found) { s.phrases = found.phrases; s.stopped = found.stopped; }
+      place(ch, typing); sort(ch);
       c.ovl = mark || !!s.items[k + 1]?.over;
       if (mark) o.ovl = true; else release(o);
     } else if (mark) {
