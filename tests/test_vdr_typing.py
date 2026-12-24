@@ -111,6 +111,38 @@ def test_after_going_back_what_was_played_since_is_what_is_typed():
     assert typing("sound('A1',[10,12],[20,21]);await listen(9,21.5);say('Midships');au.currentTime=13;await settle();say('Nothing here');" + lines) == [["Nothing here", 13, 15, False], ["Midships", 19.9, 21.15, False]]
 
 
+def test_lines_typed_for_a_part_heard_again_stay_in_it_when_more_was_heard_before():
+    sounds = "sound('A1',[10,11.25],[11.5,12],[16,18],[20,24]);await listen(9,30);"
+    again = sounds + "await listen(9.5,12.6);say('Hard starboard, dead slow ahead');"
+    lines = "console.log(JSON.stringify(lines().map(c=>c.slice(1,3))));"
+    first, second, later = [9.9, 11.38], [11.4, 12.15], [15.9, 18.15]
+    assert typing(again + "say('Thank you');" + lines) == [first, second]
+    # Two lines for two phrases leave nothing over: the third is what came next the time before.
+    assert typing(again + "say('Thank you');say('Two five nine');" + lines) == [first, second, later]
+    # The first one typed while it was still playing, and stopped right after.
+    assert typing(sounds + "au.currentTime=9.5;await settle();await au.play();on(12.2);say('Hard starboard');on(13);au.pause();say('Thank you');" + lines) == [first, second]
+    # What is shown before the second is typed: a guess within the part, as for one heard for the first time.
+    assert typing(again + "console.log(JSON.stringify($('edcomposeTime').textContent));") == "A1 · 08:00:10 → 08:00:12"
+    # A step to the next speech, listening on, and typing from memory with nothing played: the speech that comes next.
+    assert typing(again + "editor.nudge(3);say('Two five nine');" + lines)[1] == later
+    assert typing(again + "await au.play();on(18.5);au.pause();say('Two five nine');" + lines)[1] == later
+    assert typing(again + "await au.play();on(15);say('Two five nine');" + lines)[1] == later
+    assert typing(sounds + "au.currentTime=9;await settle();say('Hard starboard, thank you');say('Two five nine');" + lines)[1] == later
+
+
+def test_a_line_after_a_part_heard_again_is_not_put_where_nothing_was_heard():
+    lines = "console.log(JSON.stringify(lines().map(c=>c.slice(1,3))));"
+    first, later = [9.9, 12.15], [15.9, 18.15]
+    # One sentence heard again and typed, the next one typed from memory.
+    again = "sound('A1',[10,12],[16,18],[20,24]);await listen(9,30);await listen(9.5,12.6);"
+    assert typing(again + "say('Hard starboard twenty');say('Two five nine');" + lines) == [first, later]
+    # A step with the line still open, back over it or on into the silence, before Enter.
+    assert typing("sound('A1',[10,12]);await listen(9,12.6);type('Hard starboard twenty');editor.nudge(-3);key();say('Aye sir');" + lines) == [first, first]
+    assert typing(again + "type('Hard starboard twenty');editor.nudge(3);key();say('Two five nine');" + lines) == [first, later]
+    # Listening went on to the next sentence, and back to where the line was finished.
+    assert typing("sound('A1',[10,12],[13,15],[20,24]);await listen(9.5,12.6);say('Hard starboard twenty');await au.play();on(15.6);au.pause();editor.nudge(-3);say('Two five nine');" + lines) == [first, [12.9, 15.15]]
+
+
 def test_a_line_moved_after_a_step_back_keeps_to_what_was_heard_when_it_was_typed():
     result = typing(r"""
  hear('A2');sound('A2',[10,12],[20,21]);await listen(9,12.5);type('Steady');await au.play();on(21.5);au.pause();editor.nudge(-3.5);
@@ -264,6 +296,16 @@ def test_overlap_after_going_back_means_the_line_before_and_the_sound_that_was_h
     assert result["own"] == result["off"] == result["later"] == [[*order, False], [*own, False]]
     assert result["marked"] == result["typed"] == result["back"] == both
     assert result["next"] == [*both, ["Channel four", 13.9, 16.15, False]]
+
+
+def test_overlap_works_on_a_line_whose_neighbor_was_deleted():
+    result = typing(r"""
+ sound('A1',[10,12],[13.5,14.5]);await listen(9,15);say('Hard to port');say('Hard to port, sir');
+ selectCue(editor.listed()[0].id);$('edtool').events.click({target:{closest:()=>({dataset:{a:'del'}})}});const left=lines();
+ press('edcOverlap');const marked=lines();press('edcOverlap');
+ console.log(JSON.stringify([left,marked,lines()]));
+""")
+    assert result == [[["Hard to port, sir", 13.4, 14.65, on]] for on in (False, True, False)]
 
 
 def test_overlap_after_going_back_keeps_a_time_that_is_shared_already_or_was_set_by_hand():
