@@ -1101,13 +1101,18 @@ function changedTo(ch,{t,playing}){
 // and not about what came after it the time before. As many lines as phrases leave no rest; lines typed ahead go on ahead.
 const standing=(s,{t,playing})=>!playing&&!s.items.some(i=>i.ahead)&&s.at!=null&&t>s.at-0.05&&t<s.at+1.5
  &&s.at>s.phrases[0][0]&&(run[s.ch]??0)<until(s)&&s.items.filter(i=>!i.over&&lineOn(s.ch,i.id)).length<s.phrases.length;
+// Gone back into the line typed last, whose text is far too short for what it was given: the rest is still to be typed.
+function unfinished(s,t){const {id,range:r}=s.items[s.items.length-1],c=lineOn(s.ch,id);
+ return !!c&&!!r&&c.start===r[0]&&c.end===r[1]&&t>=r[0]&&t<r[1]&&HEARD.spare(s.phrases.filter(p=>p[1]>r[0]&&p[0]<r[1]),[HEARD.spoken(c.text||'')]);}
 function listened(ch,at=moment()){
  const s=stretches[ch]?.items.length?stretches[ch]:null,{t,playing}=at;
  // Gone back a little and stopped before the line typed last: what was played there and has no line yet.
  const last=s?lineOn(ch,s.items[s.items.length-1].id):null;
  if(last&&!at.same&&run[ch]<t&&t<last.start+0.3){
   const said=HEARD.without(hears(ch,at,{since:Math.min(since[ch],run[ch])}).filter(p=>p[1]>run[ch]+0.3),[...taken(ch,0,t),[last.start,Infinity]]);if(said.length)return {list:said};}
- const next=s&&standing(s,at)?null:ahead(ch,at);if(next&&!(at.same&&last&&next[0][0]>last.end-0.3))return {list:next,ahead:true};
+ const next=s&&standing(s,at)?null:ahead(ch,at);
+ if(next&&s&&next[0][0]<until(s)&&unfinished(s,t))return {again:s};
+ if(next&&!(at.same&&last&&next[0][0]>last.end-0.3))return {list:next,ahead:true};
  const part=steps.at(),changed=s||replay()?[]:changedTo(ch,at);let list=changed.length?changed:hears(ch,{t,playing});
  // With nothing at the level of speech, a low voice.
  const low=from=>HEARD.without(hears(ch,{t,playing},{level:STRETCH.QUIET,from}),taken(ch,from,t));
