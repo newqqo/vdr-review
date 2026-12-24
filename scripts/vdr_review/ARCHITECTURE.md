@@ -18,7 +18,7 @@ English version below.
 
 | 類別 | 檔案 | 負責 |
 | --- | --- | --- |
-| 介面語言 | `i18n.js`、`i18n_core.js`、`i18n_ui.js`、`i18n_editor.js`、`i18n_app.js` | 四種語言（繁中、英、日、簡中）的介面文字。只翻介面，不翻證據、逐字稿或案件內容。四種語言的鍵要同步。 |
+| 介面語言 | `i18n.js`、`i18n_core.js`、`i18n_ui.js`、`i18n_editor.js`、`i18n_app.js` | 四種語言（繁中、英、日、簡中）的介面文字。只翻介面，不翻證據、逐字稿或案件內容。四種語言的鍵要同步。要給人看的錯誤用 `i18n.js` 的 `error()` 產生，換語言後能重新顯示。 |
 | 格式辨識與讀取 | `vdr.js` | 辨識資料夾是哪種格式（`indexEntries`、`classify`），JRC 的 G.726 分鐘檔與 AAC 紀錄、各格式共用的 NMEA 解析（`parseLog`、`navSeries`、`conningSeries`、`decodeAis`）。 |
 | | `furuno.js`、`hldb.js`、`dm100.js`、`vee.js`、`itu.js` | 各廠牌、各匯出格式的檔案結構、錄音紀錄、畫面與設定。格式不符就停止或計數略過，不猜測。 |
 | | `alignment.js` | 把一段連續錄音的各檔依樣本數接起來，再依檔名或檔頭時間整段平移的共用規則。 |
@@ -133,7 +133,7 @@ the build and tests work, and where a new VDR format plugs in. See [GUIDE.en.md]
 
 | Area | Files | Owns |
 | --- | --- | --- |
-| UI language | `i18n*.js` | Interface text in four locales; never translates evidence, transcripts or case content. Keep the four locales in step. |
+| UI language | `i18n*.js` | Interface text in four locales; never translates evidence, transcripts or case content. Keep the four locales in step. An error that people read is made with `error()` of `i18n.js`, so that it can be given again after a change of language. |
 | Format reading | `vdr.js` | Format recognition (`indexEntries`, `classify`), JRC G.726 and AAC records, NMEA parsing shared by all formats. |
 | | `furuno.js`, `hldb.js`, `dm100.js`, `vee.js`, `itu.js` | Each vendor's or export's file layout, audio records, screens and settings. A mismatch stops or is counted, never guessed. |
 | | `alignment.js`, `gatehouse.js`, `charts.js` | Shared run-alignment rule; external AIS CSV; user-chosen chart Shapefile ZIPs. |

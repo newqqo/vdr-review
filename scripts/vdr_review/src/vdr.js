@@ -3,7 +3,7 @@
 (function (root) {
   'use strict';
   const I18N = typeof module !== 'undefined' && module.exports ? require('./i18n_core.js') : root.VDRI18n;
-  const ui = (key, params) => I18N.t('core.' + key, params);
+  const coreError = (key, params) => I18N.error('core.' + key, params);
   // FURUNO Live Player 抽取資料夾另由 furuno.js 讀取；這裡只負責分流。
   const furuno = () => root.VDRFuruno || (typeof module !== 'undefined' && module.exports ? require('./furuno.js') : null);
   // HLD-B（Highlander）匯出資料夾另由 hldb.js 讀取。
@@ -12,11 +12,6 @@
   const dm100 = () => root.VDRDm100 || (typeof module !== 'undefined' && module.exports ? require('./dm100.js') : null);
   const vee = () => root.VDRVee || (typeof module !== 'undefined' && module.exports ? require('./vee.js') : null);
   const itu = () => root.VDRItu || (typeof module !== 'undefined' && module.exports ? require('./itu.js') : null);
-function coreError(key, params = {}) {
-  const error = new Error(ui(key, params));
-  error.i18nKey = 'core.' + key; error.i18nParams = { ...params };
-  return error;
-}
 
   const AUDIO_RE = /^([AC]\d)(\d{2})(\d{2})(\d{2})\.dat$/i;
   // The last component follows the original /.+/ filename rule. In a

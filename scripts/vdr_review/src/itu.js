@@ -14,12 +14,7 @@
 (function (root) {
 'use strict';
 const I18N = typeof module !== 'undefined' && module.exports ? require('./i18n_core.js') : root.VDRI18n;
-const ui = (key, params) => I18N.t('core.' + key, params);
-function coreError(key, params = {}) {
-  const error = new Error(ui(key, params));
-  error.i18nKey = 'core.' + key; error.i18nParams = { ...params };
-  return error;
-}
+const coreError = (key, params) => I18N.error('core.' + key, params);
 const g7221 = () => root.VDRG7221 || (typeof module !== 'undefined' && module.exports ? require('./g7221.js') : null);
 
 const FOLDER_RE = /^(\d{4})-(\d{2})-(\d{2})-(\d{2})-(\d{2})$/;
