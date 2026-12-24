@@ -797,3 +797,15 @@ def test_a_menu_used_with_the_mouse_gives_the_focus_back_to_the_typing_box():
 """)
     # With the keyboard the menu keeps the focus: each arrow key is a choice there.
     assert result == [[1, 0, 0, 0], [1, 0, 0, 0]]
+
+
+def test_undo_names_the_line_and_what_it_took_back():
+    result = typing(r"""
+ const said=[],undo=()=>{$('edundo').onclick();said.push($('edsave').textContent);};
+ sound('A1',[10,12],[20,22]);await listen(9,13);say('Hard to port');await listen(19,23);say('Midships');
+ press('edcUnclear');undo();pickSpeaker('A');undo();undo();
+ // A channel with nothing typed yet says where the lines are.
+ sel.value='C1';sel.events.change();console.log(JSON.stringify({said,empty:$('edlist').innerHTML.replace(/<[^>]*>/g,'')}));
+""")
+    assert result["said"] == ["已復原標注：08:00:19 Midships", "已復原講者：08:00:19 Midships", "已復原，拿掉剛加的：08:00:19 Midships"]
+    assert result["empty"] == "C1 還沒有句子。A1 有 1 句"

@@ -5,9 +5,9 @@
 (function (/** @type {any} */ root) {
   'use strict';
   const TREND = typeof module !== 'undefined' && module.exports ? require('./view_trend.js') : root.VDRTrend;
-  /** A rudder is large from 30 degrees and stays one place until it is back inside 25; a shaft is reversed, a pitch or an order astern, from 10 rpm or %.
+  /** A rudder is large from 30 degrees and stays one place until it is 5 degrees inside that; a shaft is reversed, a pitch or an order astern, from 10 rpm or %.
    * An order is stop inside 5: some equipment sends an order of a few revolutions, of either sign, while the engine is stopped. */
-  const LARGE = 30, EASED = 25, REVERSED = 10, STOPPED = 5;
+  const LARGE = 30, EASED = 5, REVERSED = 10, STOPPED = 5;
   /** An answer up to 2 minutes after an order (or 10 s before it, as inputs differ) belongs to it. Two engines moved within 30 s are one place. */
   const ANSWER = 120000, EARLY = 10000, TOGETHER = 30000;
   /** Busy periods: 5 minutes from 30 s before a first order, at least 3 moves, the 10 busiest that do not overlap.
@@ -31,7 +31,7 @@
    * @typedef {{ from: number, to: number, first: number, peak: number, at: number, already: boolean }} Run `first`: the value it began with; `at`: when the peak was reached
    * @typedef {{ t: number, to: number, peak: number, already: boolean, order: number | null, answer: number | null, alone: boolean,
    *   text: (value: number) => string, who: (() => string)[], fell?: [number, number], first?: number, at?: number }} Hit `fell`: the speeds before and after a loss of speed; `first`, `at`: as in a run, for a telegraph
-   * @typedef {{ key: string, group: 'telegraph' | 'demand' | 'rudder' | 'engine' | 'speed', hits: Hit[] }} Choice
+   * @typedef {{ key: string, group: 'telegraph' | 'demand' | 'rudder' | 'engine' | 'speed', hits: Hit[], degrees?: number }} Choice
    * @typedef {{ from: number, to: number, telegraph: number, rudder: number, sound: number | null }} Period sound in ms, null while unknown
    */
 
@@ -153,7 +153,13 @@
     if (rudder) {
       const actual = rudder.series.filter(s => !s.order), series = actual.length ? actual : rudder.series;
       for (const [key, sign] of /** @type {[string, number][]} */ (rudder.signed ? [['plus', 1], ['minus', -1]] : [['stbd', 1], ['port', -1]]))
-        out.push({ key, group: 'rudder', hits: together(series.map(s => seen(rudder, s, v => v * sign >= LARGE, v => v * sign >= EASED))) });
+      {
+        const far = (/** @type {number} */ least) => together(series.map(s => seen(rudder, s, v => v * sign >= least, v => v * sign >= least - EASED)));
+        // Never that far: the largest angle there was, in steps of 5 down to 10, or "30 degrees or more (0)" reads as no rudder to that side.
+        let degrees = LARGE, hits = far(degrees);
+        while (!hits.length && degrees > HELM) hits = far(degrees -= 5);
+        out.push({ key, group: 'rudder', hits, degrees });
+      }
     }
     // The sign of RPM is the direction of rotation, not ahead or astern: reversed is against the way that shaft mostly turned, unless the recording says which way is ahead.
     const engines = lanes.filter(l => l.key.startsWith('rpm') || l.key === 'pitch').flatMap(l => l.series.filter(s => !s.demand && !s.order).map(s => {
@@ -301,7 +307,7 @@
     };
     const keep = () => { try { localStorage.setItem(OWN, JSON.stringify(wanted)); } catch (e) { /* private window */ } };
     const step = (/** @type {number} */ level) => { const [code, english] = STEP[level], name = lever(code); return name === english ? name : name + ' ' + english.toUpperCase(); };
-    const label = (/** @type {string} */ key) => key.startsWith('step') ? step(+key.slice(4)) : tr('moves.' + key);
+    const label = (/** @type {string} */ key) => key.startsWith('step') ? step(+key.slice(4)) : tr('moves.' + key, { degrees: found.find(c => c.key === key)?.degrees });
     const lasting = (/** @type {number} */ ms) => { const s = Math.round(ms / 1000); return s < 60 ? tr('moves.seconds', { seconds: s }) : tr('moves.minutes', { minutes: Math.floor(s / 60), seconds: s % 60 }); };
     const at = (/** @type {number} */ ms) => fmtClock(ms / 1000).slice(0, 8);
 
@@ -367,12 +373,19 @@
           : tr(h.alone ? 'moves.unanswered' : h.order != null ? 'trend.telegraphOrder' : 'trend.answer'),
         tr('moves.held', { time: lasting(h.to - h.t) })].filter(Boolean).join(tr('conn.sep'))]);
     }
+    /** Nothing met the own condition: how far the value did go that way. */
+    function furthest() {
+      const l = lane(), [which] = condition(l), hits = meeting(l, which, which === 'under' ? Infinity : -Infinity, reviewStart(), reviewEnd());
+      const score = SCORE[which] || Math.abs, best = hits.reduce((/** @type {Hit | null} */ a, h) => a && score(a.peak) >= score(h.peak) ? a : h, null);
+      // An angle that was only ever on the other side did not go that way at all.
+      return best && (!l.signed && !l.sided || score(best.peak) > 0) ? tr('conn.sep') + tr(which === 'under' ? 'moves.least' : 'moves.most', { value: best.text(best.peak) }) : '';
+    }
     let shown = /** @type {[number, number, string][]} */ ([]);
     function show() {
       current = -1;
       html('moveList', () => { shown = rows(); return shown.map(([t, to, words], i) => '<li data-i="' + i + '"' + (i === current ? ' class="cur"' : '') + ' title="' + esc(fmtDT(t)) + '">'
         + timeLink(t, chosen === 'busy' ? at(t) + '–' + at(to) : clockMs(t)) + ' <span>' + esc(words) + '</span></li>').join(''); });
-      html('moveStatus', () => esc(!chosen ? '' : scan ? tr('moves.scanning', { done, count: periods.length }) : chosen === 'own' && limit.value === '' ? '' : !shown.length ? tr('moves.none') : chosen === 'own' ? tr('moves.places', { count: shown.length }) : ''));
+      html('moveStatus', () => esc(!chosen ? '' : scan ? tr('moves.scanning', { done, count: periods.length }) : chosen === 'own' && limit.value === '' ? '' : !shown.length ? tr('moves.none') + (chosen === 'own' ? furthest() : '') : chosen === 'own' ? tr('moves.places', { count: shown.length }) : ''));
       list.hidden = !shown.length;
       $('movePrev').disabled = $('moveNext').disabled = !shown.length;
       tick(tNow());

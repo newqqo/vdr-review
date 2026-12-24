@@ -505,7 +505,7 @@ function search(term){
  order.length=0;q.value=term;q.oninput();
  steps.push([list.children.map(r=>r.dataset.id),order.slice()]);
 }
-search('p');search('por');search('port 1');
+search('p');search('por');search('Port １');
 list.clientWidth+=50;search('port 1');
 arr[0].text='port 1';editor.changed();search('port 1');
 q.onblur();search('port 1');search('');

@@ -1255,10 +1255,14 @@ def test_speaker_menu_and_the_marks_on_a_line():
     result = in_workbench(r"""
 (async()=>{
  await load(doc());await settle();
- const anchor={getBoundingClientRect:()=>({left:0,top:0,right:60,bottom:20})};
+ let top=0;const anchor={getBoundingClientRect:()=>({left:0,top,right:60,bottom:top+20})};
  const target=kind=>({closest:s=>s==='.er'?{dataset:{id:'1'}}:s.includes('data-a='+kind)?Object.assign(anchor,{dataset:{a:kind}}):null});
  const pick=v=>$('edRowMenu').events.click({target:{closest:()=>({dataset:{v}})}});
  $('edlist').events.click({target:target('spk')});const speakerMenu={hidden:$('edRowMenu').hidden,html:$('edRowMenu').innerHTML};
+ // The list moved just before the menu opened, which is told afterwards; the menu closes only when its label moves away.
+ const scrolls=$('edlist').events.scroll,open=()=>!$('edRowMenu').hidden,moved=[];
+ const scrolled=()=>{for(const f of [scrolls].flat())f();moved.push(open());};
+ scrolled();top=-40;scrolled();top=0;$('edlist').events.click({target:target('spk')});
  pick('');const cleared=editor.state().A1[0].spk;
  const hidden=$('edRowMenu').hidden,cueNow=()=>editor.state().A1[0],states=[cueNow().st];
  const tag=a=>$('edlist').events.click({target:{closest:s=>s==='.er'?{dataset:{id:'1'}}:s.startsWith('.est')?{dataset:{a}}:null}});
@@ -1266,10 +1270,11 @@ def test_speaker_menu_and_the_marks_on_a_line():
  unclear();unclear();unclear();tag('unclear');states.push(cueNow().st);
  Object.assign(cueNow(),{st:0,origNo:4});tag('new');states.push(cueNow().st);
  cueNow().ovl=true;tag('ovl');
- console.log(JSON.stringify({speakerMenu,cleared,states,cue:cueNow(),hidden}));
+ console.log(JSON.stringify({speakerMenu,moved,cleared,states,cue:cueNow(),hidden}));
 })();
 """)
     assert not result["speakerMenu"]["hidden"] and 'aria-checked="true" data-v="A"' in result["speakerMenu"]["html"]
+    assert result["moved"] == [True, False]
     assert result["cleared"] == "" and result["hidden"]
     # Unclear goes on and off by its button and off again on its mark; a click on the import mark confirms the line.
     assert result["states"] == [1, 2, 0, 2, 0, 1]
