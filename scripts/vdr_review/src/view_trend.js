@@ -4,7 +4,7 @@
 // Only values the instruments sent; a line stops where reports stop, so a gap never looks like a steady value.
 (function (/** @type {any} */ root) {
   'use strict';
-  const { signed, helm, sourceNames, telegraphKey } = typeof module !== 'undefined' && module.exports ? require('./view_util.js') : root.VDRViewUtil;
+  const { signed, helm, sourceNames, paired, telegraphKey } = typeof module !== 'undefined' && module.exports ? require('./view_util.js') : root.VDRViewUtil;
   /** Height of one lane, and of the time labels under the last one, in CSS pixels. */
   const LANE = 64, FOOT = 20;
   /** Height of the transcript strip above the lanes. */
@@ -35,7 +35,7 @@
   /** Reports inside the window, and the last one before it of each instrument, which may still apply: for two minutes, or for good where a value holds.
    * @param {any[]} list @param {number} from @param {number} to @param {boolean} [holds] @returns {any[]} */
   function within(list, from, to, holds = false) {
-    const key = (/** @type {any} */ x) => [x.port, x.talker, x.ref, x.source, x.n, x.kind, x.engine, x.order].join('|');
+    const key = (/** @type {any} */ x) => [x.port, x.talker, x.ref, x.source, x.n, x.kind, x.engine, x.order, x.place].join('|');
     const rows = [], before = new Map();
     for (const x of list || []) {
       if (x.t > to) break;
@@ -139,10 +139,10 @@
     }
 
     // Engine and shaft speed apart: their ranges can differ by a gear ratio. Pitch only where it changes.
-    const speeds = cut('rpm'), rpmId = (/** @type {any} */ x) => x.port + '|' + x.source + '|' + x.n;
+    const speeds = cut('rpm'), rpmId = paired(V.rpm, x => x.port + '|' + x.source + '|' + x.n, () => '', x => x.talker);   // as in view_conning.js
     const byId = (/** @type {[string, any[]]} */ a, /** @type {[string, any[]]} */ b) => a[0].localeCompare(b[0], 'en', { numeric: true });
     // Propulsion orders (PRC) lie over what they order, as a rudder order does: revolutions over the engine speed, pitch over the pitch.
-    const prcId = (/** @type {any} */ x) => x.port + '|' + x.n, demands = [...grouped(cut('prc'), prcId)].sort(byId), shown = new Set();
+    const prcId = paired(V.prc, x => x.port + '|' + x.n, () => '', x => x.talker), demands = [...grouped(cut('prc'), prcId)].sort(byId), shown = new Set();
     const demand = (/** @type {(x: any) => number | null} */ value, /** @type {(list: Point[], id: string) => boolean} */ keep) => demands.flatMap(([id, rows]) => {
       const list = points(rows, value);
       if (!list.length || !keep(list, id)) return [];

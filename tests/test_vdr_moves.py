@@ -159,3 +159,18 @@ def test_losses_of_speed_are_listed_largest_first():
 
 def test_overlapping_sound_is_counted_once():
     assert case("covered") == [30, 3, 0]
+
+
+def test_a_rudder_report_that_stands_still_hides_no_busy_period():
+    alone, first, last = case("still")
+    assert alone == first == last == [[85, 9]], (alone, first, last)
+
+
+def test_levers_sent_in_turn_are_found_once():
+    r = case("turns")
+    assert {k: [h["t"] for h in v] for k, v in r.items()} == {"astern": [], "step0": [1], "step3": [200], "step4": [0]}
+
+
+def test_an_own_condition_can_be_set_for_every_value_drawn_as_a_curve():
+    r = case("offered")
+    assert r["keys"] == ["sog", "rudder", "thruster1", "rot", "depth"] and r["found"] == [30]

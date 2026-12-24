@@ -80,6 +80,12 @@ console.log(JSON.stringify({html,preview,words,pending:s.pending,unclear:s.uncle
     assert all(v not in html for v in ("excluded-start", "excluded-end", "excluded-channel", "report."))
 
 
+def test_lines_imported_without_a_number_are_counted_as_not_confirmed():
+    out = subprocess.run(["node", str(Path(__file__).with_name("report_cases.cjs")), "imported"], encoding="utf-8", capture_output=True, check=True, timeout=30)
+    # Imported by its first number (also 0), without one, and in a case file of an older version; a typed line and a confirmed one are not counted.
+    assert json.loads(out.stdout) == [1, 1, 1, 0, 0]
+
+
 def test_slivers_at_the_ends_of_the_recording_are_not_counted_as_gaps():
     result = run_js(r"""
 const count=gaps=>R.summarize({t0_utc:new Date(0).toISOString(),state:{A1:[]},coverage:{A1:gaps===null?{}:{gaps_s:gaps}}},{selected:'A1',duration:100,channels:['A1']}).counts[0].gaps;

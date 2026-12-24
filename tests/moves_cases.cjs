@@ -104,6 +104,27 @@ const cases = {
     const heard = M.ranked(list.map((p, i) => ({ ...p, sound: i ? 300e3 : 0 }))).map(show);
     return { list: list.map(show), plain, heard };
   },
+  // The helm reported by two instruments, one of which stands still: the periods are those of the one that moves, whichever input comes first.
+  still() {
+    const helm = port => Array.from({ length: 5 }, (_, i) => every((s, v) => rec(s, port, `AGRSA,${v.toFixed(1)},A,,V`), [100 + i * 30, 115 + i * 30, 20], [115 + i * 30, 130 + i * 30, 0])).flat();
+    const fixed = port => every((s, v) => rec(s, port, `IIRSA,${v.toFixed(1)},A,,V`), [0, 400, 0]), of = records => M.busy(lanes(records, 0, 600), 0, 600e3).map(p => [p.from / 1000, p.rudder]);
+    return [of(helm('c4')), of([...fixed('c2'), ...helm('c4')]), of([...helm('c2'), ...fixed('c4')])];
+  },
+  // Two places in turn: every lever keeps its own moves.
+  turns() {
+    return find(Array.from({ length: 300 }, (_, s) => rec(s, 'd2', `IIETL,,O,${s % 2 ? '00' : s < 200 ? '04' : '03'},20,${s % 2 ? 'C' : 'B'},0`)), 0, 300);
+  },
+  // What an own condition can be set for: all values drawn as curves but the telegraph, and the speed.
+  offered() {
+    global.localStorage = { getItem: () => null, setItem() {} };
+    const nodes = {}, shown = {}, $ = id => nodes[id] ||= { open: true, value: '', querySelector: () => null }, records = [etl(1, 'O', '04'), etl(2, 'A', '04'), ...every(rsa, [0, 60, 5]), ...every((s, v) => rec(s, 'd3', `SDDPT,${v.toFixed(1)},2.0,`), [0, 60, 30]),
+      ...every((s, v) => rec(s, 'd7', `TIROT,${v.toFixed(1)},A`), [0, 60, 12]), ...every((s, v) => rec(s, 'd8', `ERTRD,1,,,${v.toFixed(1)},P,`), [0, 30, 0], [30, 60, 40])].sort((a, b) => a.t - b.t);
+    const nav = navOf(Array.from({ length: 60 }, (_, i) => ({ utc: i, sog: 8 })));
+    const moves = M.create({ $, tr: names.tr, esc: String, html: (id, draw) => { shown[id] = draw(); }, fmtClock: s => String(s).padEnd(8), fmtDT: String, S: { conning: V.conningSeries(records) }, CHS: {}, T0: 0, DUR: 60, tz: () => 0, ofs: () => 0, tNow: () => 0, queryMs: t => t * 1000,
+      seekReport() {}, reviewStart: () => 0, reviewEnd: () => 60e3, editor: () => null, sourceLabel: names.sourceLabel, nav, conningRows: [], lever: names.lever, timeLink: (t, label) => label, clockMs: ms => 'at ' + ms / 1000, activity: () => [], analyse: async () => {} });
+    moves.tick(0); nodes.movePick.value = 'own'; nodes.movePick.onchange(); nodes.ownValue.value = 'thruster1'; nodes.ownValue.onchange(); nodes.ownLimit.value = '30'; nodes.ownLimit.valueAsNumber = 30; nodes.ownLimit.oninput();
+    return { keys: [...shown.ownValue.matchAll(/value="([^"]*)"/g)].map(m => m[1]), found: [...shown.moveList.matchAll(/at ([\d.]+)/g)].map(m => +m[1]) };
+  },
   // An hour of port manoeuvres does not push out a short event later on.
   crowded() {
     const port = Array.from({ length: 90 }, (_, i) => every(rsa, [i * 40, i * 40 + 20, 20], [i * 40 + 20, i * 40 + 40, -20])).flat();

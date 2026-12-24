@@ -1555,7 +1555,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
 
   // ---- 操船資料（view_conning.js）----
   for (const id of ['conningGauges', 'conningRudder', 'conningList', 'movePick', 'ownValue', 'ownSide', 'moveList', 'moveStatus', 'movesMissing', 'eventList', 'eventCount']) { htmlBindings.delete(id); $(id).textContent = ''; }
-  const conning = VDRConningView.create(view);
+  const conning = VDRConningView.create({ ...view, nav });
   const { tick: conningTick } = conning;
 
   // ---- 事件筆記與曲線（曲線在 view_plot.js）----

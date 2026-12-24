@@ -14,13 +14,14 @@ const rec = (sec, port, body) => ({ t: sec * 1000, port, s: nmea(body) });
 const tr = (key, params) => I18N.t('appui.' + key, params);
 
 // The panel as the page builds it; at(sec) moves playback and returns what each part shows.
-function panel(records, open = true) {
+function panel(records, open = true, nav = undefined) {
   const details = { open }, shown = {}, draws = { conningGauges: 0, conningRudder: 0, conningList: 0 };
   let now = 0;
   const view = ConningView.create({ S: { conning: V.conningSeries(records) }, $: () => details, tr, esc: String, sourceLabel: p => 'in ' + p,
-    html: (id, render) => { draws[id]++; shown[id] = render(); }, queryMs: t => t * 1000, tNow: () => now });
+    html: (id, render) => { draws[id]++; shown[id] = render(); }, queryMs: t => t * 1000, tNow: () => now, nav });
   return { view, details, shown, draws, at(sec) { now = sec; view.tick(sec); return shown; } };
 }
+const rowsOf = shown => [...shown.conningList.matchAll(/<div class="k">([^<]*)<\/div><div>([^<]*)/g)].map(m => m.slice(1).join(': '));
 const words = html => [...html.matchAll(/<text[^>]*>([^<]*)<\/text>|<div(?: class="[^"]*")?>([^<]+)<\/div>|<span>([^<]*)<\/span>/g)].map(m => m[1] ?? m[2] ?? m[3]);
 // Marks by kind: the class of every path and rectangle that shows a value, with its first coordinates.
 const marks = html => [...html.matchAll(/<(path|rect) class="((?:wind|port|stbd|ink|ahead on|astern on|stop on)[^"]*)" (?:d="M([-\d.]+) ([-\d.]+)|x="([-\d.]+)" y="([-\d.]+)" width="([-\d.]+))/g)]
@@ -82,6 +83,44 @@ const cases = {
     return { rudder: rows(rudders), bars: words2(rudders, 'conningRudder'), late: [rows(late), words2(late, 'conningRudder')], one: rows([rec(1, 'c1', 'AGRSA,10.0,A,,V')]),
       telegraph: rows([rec(1, 'e1', 'IIETL,,A,04,30,B,0'), rec(2, 'e1', 'RCETL,,A,11,30,B,0')]), answered: rows([rec(1, 'e1', 'IIETL,,O,04,30,B,0'), rec(2, 'e1', 'RCETL,,A,04,30,B,0')]),
       thrusters: rows([trd(1, 'c4', '50.0'), trd(2, 'c9', '-40.0'), trc(2, 'c9', '-45.0')]), talkers: rows([trd(1, 'c4', '50.0'), trd(2, 'c4', '-40.0', 'II')]), apart: rows([trc(1, 'c4', '50.0'), trd(2, 'c9', '48.0')]) };
+  },
+
+  // A telegraph that sends the levers of the bridge and of the control room in turn is two telegraphs; a command that moves to another place and back is one.
+  places() {
+    const turn = panel(Array.from({ length: 60 }, (_, s) => rec(s, 'e1', s % 2 ? 'RCETL,,O,00,20,C,0' : `RCETL,,O,${s < 40 ? '04' : '03'},20,B,0`)));
+    const moved = panel(Array.from({ length: 60 }, (_, s) => rec(s, 'e1', `RCETL,,O,04,20,${s > 20 && s < 40 ? 'S' : 'B'},0`)));
+    return { rows: [10, 11, 41].map(s => rowsOf(turn.at(s))), ladders: [10, 11].map(s => { const h = turn.at(s).conningGauges; return [words(h).filter(w => /俥鐘/.test(w)), marks(h).length]; }), moved: [10, 30].map(s => rowsOf(moved.at(s))) };
+  },
+
+  // Two devices that send the same thing: engine 1 from two, a propulsion order from two, two autopilots, two rudder orders.
+  devices() {
+    const twice = (a, b) => Array.from({ length: 20 }, (_, i) => i % 2 ? rec(i / 2, ...b) : rec(i / 2, ...a)), at = (records, ...times) => { const p = panel(records); return times.map(s => rowsOf(p.at(s))); };
+    const steer = twice(['h1', 'AGHTD,A,,,H,,,,,,90.0,,,,,,T,90.0'], ['h2', 'AGHTD,A,,,M,,,,,,,,,,,,T,90.0']), orders = twice(['o1', 'AGROR,0.0,A,,V,B'], ['o2', 'AGROR,-20.0,A,,V,B']);
+    const ship = panel(steer), value = s => ship.view.value(ship.view.rows.find(r => r.key === 'steer'), s * 1000), picture = panel([...orders, rec(1, 'a', 'AGRSA,5.0,A,,V')].sort((a, b) => a.t - b.t));
+    return { rpm: at(twice(['e1', 'ERRPM,E,1,500.0,,A'], ['e1', 'IIRPM,E,1,0.0,,A']), 5, 5.5), prc: at(twice(['e1', 'ERPRC,50.0,A,,V,,V,B,0'], ['e1', 'IIPRC,0.0,A,,V,,V,B,0']), 5, 5.5),
+      steer: at(steer, 5, 5.5), strip: [5, 5.5].map(s => value(s).text), orders: [5, 5.5].map(s => { const h = picture.at(s).conningRudder; return [words(h).slice(0, 3), marks(h).filter(m => m[0] === 'ink')]; }) };
+  },
+
+  // Two rudders, the starboard one without a valid angle from 5 s: the other is still called the port one. An order for each likewise.
+  twin() {
+    const p = panel(Array.from({ length: 10 }, (_, s) => [rec(s, 'a', `AGRSA,5.0,${s < 5 ? 'A' : 'V'},-15.0,A`), rec(s, 'b', `AGROR,4.0,${s < 5 ? 'A' : 'V'},-14.0,A,B`)]).flat());
+    return [3, 7].map(s => { const shown = p.at(s); return [rowsOf(shown), words(shown.conningRudder).slice(0, 3), marks(shown.conningRudder)]; });
+  },
+
+  // Without any of these values the panel stays for what can be looked for with the speed alone.
+  speedOnly() {
+    const nav = rows => ({ series: rows }), gps = [rec(1, 'g', 'GPHDT,90.0,T')];
+    return [panel(gps, true, nav([{ sog: 5, stw: null }])), panel(gps, true, nav([{ sog: null, stw: null }])), panel(gps)].map(p => p.details.hidden);
+  },
+
+  // The strip under the player: the tooltip of a value under the mouse waits until the mouse has left it.
+  tooltip() {
+    global.VDR = V; window.addEventListener = () => {};
+    const Ship = new Function(fs.readFileSync(SRC + '/view_ship.js', 'utf8') + '\nreturn VDRShipView;')(), records = Array.from({ length: 10 }, (_, s) => rec(s, 'a', 'AGRSA,5.0,A,,V')), p = panel(records);
+    const strip = { offsetHeight: 0, style: {} }, patched = [], own = VDRViewUtil.patch; VDRViewUtil.patch = (el, html) => patched.push([el === strip, html]);
+    const ship = Ship.create({ $: id => id === 'shipNow' ? strip : {}, tr, esc: String, sourceLabel: String, S: {}, T0: 0, ofs: () => 0, queryMs: t => t * 1000, reviewStart: () => 0, reviewEnd: () => 9000, nav: V.navSeries(records), ownReports: [], ownAge: 10000, conningRows: p.view.rows, conningValue: p.view.value });
+    strip.onmouseout(); const early = patched.length; ship.tick(3.5); ship.tick(4.5); patched.length = 0; strip.onmouseout(); VDRViewUtil.patch = own;
+    return { early, after: patched.map(([on, html]) => [on, /data-k="rudder" title="([^"]*)"/.exec(html)[1]]) };
   },
 
   // A closed panel draws nothing; opening it draws the current moment, and an unchanged picture is not written again.

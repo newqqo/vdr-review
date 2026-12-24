@@ -101,3 +101,44 @@ def test_two_instruments_of_one_kind_have_a_row_each():
     # Relative wind from one input and true wind from another, or two references of depth, are not two of a kind.
     assert r["one"] == ["轉向率: 右 5.0°/分", "風: 相對風 090°・10.0 kn · 理論風（相對船艏）080°・12.0 kn", "水深: 換能器下 20.0 m · 水面下 28.6 m"]
     assert [x.split(" · ")[1] for x in r["heading"]] == ["設定航向 10.0°", "設定航向 10.0° M"]
+
+
+def test_levers_of_two_places_sent_in_turn_are_two_telegraphs():
+    r = case("places")
+    room = "俥鐘（機控室）: 指令 停俥・備俥（S/B）／回應 —"
+    assert r["rows"][0] == r["rows"][1] == ["俥鐘（駕駛台）: 指令 全速前進・備俥（S/B）／回應 —", room]
+    assert r["rows"][2] == ["俥鐘（駕駛台）: 指令 半速前進・備俥（S/B）／回應 —", room]
+    assert r["ladders"] == [[["俥鐘（駕駛台）", "俥鐘（機控室）"], 2]] * 2
+    # The command that moves to a wing and back stays one telegraph, which names the place.
+    assert r["moved"] == [[f"俥鐘: 指令 全速前進・備俥（S/B）（{place}）／回應 —"] for place in ("駕駛台", "右翼台")]
+
+
+def test_two_devices_with_one_number_or_one_function_keep_their_own_rows():
+    r = case("devices")
+    # The same at any moment, whichever device was heard last.
+    for kind in ("rpm", "prc", "steer", "strip", "orders"):
+        assert r[kind][0] == r[kind][1], kind
+    assert r["rpm"][0] == ["主機轉速（主機 1・ER）: 500.0 rpm", "主機轉速（主機 1・II）: 0.0 rpm"]
+    assert r["prc"][0] == ["推進指令（ER）: 俥鐘手柄 50%（駕駛台）", "推進指令（II）: 俥鐘手柄 0%（駕駛台）"]
+    assert r["steer"][0] == ["操舵模式（in h1）: 自動（外部航向） · 設定航向 90.0°", "操舵模式（in h2）: 手動"]
+    assert r["strip"][0] == "自動（外部航向） · 設定航向 90.0°（in h1） · 手動（in h2）"
+    assert r["orders"][0] == [["▼ 舵令 0.0° · in o1", "▼ 舵令 左 20.0° · in o2", "舵角 右 5.0°"], [["ink", 100, 9], ["ink", 49.7, 9]]]
+
+
+def test_of_two_rudders_the_one_without_an_angle_keeps_its_place():
+    both, one = case("twin")
+    assert both[0] == ["舵角: 右舷舵 右 5.0°／左舷舵 左 15.0°", "舵令: 右舷舵 右 4.0°／左舷舵 左 14.0°（駕駛台）"]
+    assert one[0] == ["舵角: 右舷舵 —／左舷舵 左 15.0°", "舵令: 右舷舵 —／左舷舵 左 14.0°（駕駛台）"]
+    assert one[1] == ["▼ 舵令 — / 左 14.0°", "右舷舵 —", "左舷舵 左 15.0°"]
+    # The order for the port rudder is not marked on the bar of the starboard one.
+    assert [m[0] for m in both[2]] == ["stbd", "ink", "port", "ink"] and one[2] == [["port", 62.3, 9, 37.7], ["ink", 64.8, 9]]
+
+
+def test_the_panel_is_there_for_a_recording_with_the_speed_alone():
+    assert case("speedOnly") == [False, True, True]
+
+
+def test_a_tooltip_is_brought_up_to_date_when_the_mouse_leaves_the_value():
+    r = case("tooltip")
+    assert r["early"] == 0 and len(r["after"]) == 1 and r["after"][0][0] is True
+    assert "00:00:04.000Z · 0.500 s" in r["after"][0][1]

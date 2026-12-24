@@ -1667,10 +1667,10 @@ function coreError(key, params = {}) {
         const order = f[2] === 'O' ? 'O' : f[2] === 'A' ? 'A' : null, lever = /^\d{2}$/.test(f[3] || '') ? f[3] : '', sub = /^\d{2}$/.test(f[4] || '') ? f[4] : '';
         if (!order || (!lever && !sub)) continue;
         const engine = /^\d{1,2}$/.test(f[6] || '') ? +f[6] : 0, loc = f[5] || '';
-        values.telegraph.push({ ...base, order, lever, sub, loc, engine });
-        // 有些俥鐘只在操作時才送，第一次收到的就是第一個動作，所以也列。
-        // 操作權換到別的位置再換回來，仍是同一具俥鐘的下一個動作；只有幾個位置輪流送的設備才各看各的。
+        // 操作權換到別的位置再換回來，仍是同一具俥鐘的下一個動作；只有幾個位置輪流送的設備才各看各的（place）。
         const x = levers.get(telegraphId(r, f)), inTurn = x.reports >= 10 && x.moves * 3 > x.reports;
+        values.telegraph.push({ ...base, order, lever, sub, loc, engine, ...(inTurn ? { place: loc } : {}) });
+        // 有些俥鐘只在操作時才送，第一次收到的就是第一個動作，所以也列。
         change(inTurn ? k(order, engine, loc) : k(order, engine), { lever, sub, loc }, { ...base, kind: 'etl', order, engine }, () => true);
       } else if (type === 'TRC' || type === 'TRD') {
         const n = /^\d{1,2}$/.test(f[1] || '') ? +f[1] : null;
