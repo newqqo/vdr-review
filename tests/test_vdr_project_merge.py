@@ -767,6 +767,22 @@ def test_the_same_subtitles_read_in_twice_are_one_set_of_lines():
 const line=(id,more)=>cue(id,id*10,id*10+2,'line '+id,{srt_source:{file:'a.srt',srt_sha256:'e'.repeat(64),imported_at_utc:'2026-10-22T01:00:00Z',...more}});
 const again={file:'a (1).srt',imported_at_utc:'2026-10-22T02:00:00Z',import_time_correction:{offset_s:5,basis:'synthetic'}};
 const count=more=>P.mergeProjects(project([line(1),line(2)]),project([line(1,more),line(2,more)])).project.state.A1.length;
-console.log(JSON.stringify([count({}),count(again),count({...again,srt_sha256:'f'.repeat(64)})]));
+const waiting=t0=>({st:0,timing_review:{reason:'srt_zero_duration',original_start:10,original_end:10,placeholder_seconds:0.1,origin_t0_utc:t0},srt_source:{srt_sha256:'e'.repeat(64)}});
+const none=t0=>{const c=cue(1,10,10.1,'no length',waiting(t0));return project([c]);};
+const parts=more=>project([cue(1,10,14,'one two',{srt_parts:[1,2].map(n=>({text:'part '+n,srt_range:[n,n+1],srt_source:{file:'a.srt',srt_sha256:'e'.repeat(64),...more}}))})]);
+const together=(a,b)=>P.mergeProjects(a,b).project.state.A1.length;
+console.log(JSON.stringify([count({}),count(again),count({...again,srt_sha256:'f'.repeat(64)}),
+ // Without a length, read in for another period; joined from two of them on each side; joined from another file.
+ together(none('2026-01-01T00:00:00.000Z'),none('2026-01-01T00:01:00.000Z')),together(parts({}),parts(again)),together(parts({}),parts({...again,srt_sha256:'f'.repeat(64)}))]));
 """)
-    assert result == [2, 2, 4]      # another subtitle file is another source
+    assert result == [2, 2, 4, 1, 1, 2]      # another subtitle file is another source
+
+
+def test_the_sounds_a_case_file_lists_are_of_this_recording_under_another_folder_name():
+    result = run_js("""
+const content='c'.repeat(64),d=project([cue(1,1,2,'x')]);d.content_id=content;
+d.extra.transcription_exports=[{recording_id:d.recording_id,audio_file:'a.wav'},{recording_id:'d'.repeat(64),audio_file:'b.wav'},{recording_id:'d'.repeat(64),content_id:'e'.repeat(64),audio_file:'c.wav'}];
+const ids=(id,o)=>P.validateImport(d,id,o).extra.transcription_exports.map(e=>e.content_id?.[0]||'');
+console.log(JSON.stringify([ids('b'.repeat(64),{contentId:content}),ids(d.recording_id),d.extra.transcription_exports.map(e=>e.content_id?.[0]||'')]));
+""")
+    assert result == [["c", "", "e"], ["", "", "e"], ["", "", "e"]]      # only its own, and the file that was read stays as it is

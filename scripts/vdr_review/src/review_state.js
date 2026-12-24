@@ -18,12 +18,21 @@ function noteStamp(ms, tz) {
  const offset = part(Math.floor(z / 3600)) + ':' + part(Math.floor(z / 60) % 60) + (z % 60 ? ':' + part(z % 60) : '');
  return local + (tz < 0 ? '-' : '+') + offset;
 }
-function eventNotes(text, start, end, tz, correctionMs) {
+// A clock time, so many milliseconds later. @param {string} clock hh:mm or hh:mm:ss @param {number} ms
+function laterClock(clock, ms) {
+ const [h, min, sec = 0] = clock.split(/[:：]/).map(Number), t = (((h * 3600 + min * 60 + sec + Math.round(ms / 1000)) % 86400) + 86400) % 86400;
+ const parts = [Math.floor(t / 3600), Math.floor(t / 60) % 60, t % 60];
+ return parts.slice(0, clock.length > 5 || parts[2] ? 3 : 2).map(n => String(n).padStart(2, '0')).join(':');
+}
+// near: a time without a date outside the window is that of the nearest day, as when the window is not the one it was typed in.
+function eventNotes(text, start, end, tz, correctionMs, near = false) {
  const rows = [], unresolved = [], day = 86400000;
  const lines = text.split(/\r?\n/).map((line, index) => {
   // "10:05-10:20 pilot on board" is a span of time, listed at its start. Only after a stamp with its T do the same signs name a zone.
   const span = /^(\s*@?(?:\d{4}[-/]\d{1,2}[-/]\d{1,2} )?\d{1,2}[:：]\d{2}(?:[:：]\d{2}(?:\.\d{1,3})?)?)\s*[-–—~～]\s*(\d{1,2}[:：]\d{2}(?:[:：]\d{2})?)(?:\s+(.*))?$/.exec(line);
-  if (span) line = span[1] + ' –' + span[2] + (span[3] ? ' ' + span[3] : '');
+  // "19:01:10-05:00", to the second and then not, and over before it begins: that is a zone too.
+  const zoned = span && /^\s*@?(?:\S+ )?(\d\d:\d\d):\d\d(?:\.\d+)?-((?:0\d|1[0-4]):\d\d)(?:\s|$)/.exec(line);
+  if (span && !(zoned && zoned[2] < zoned[1])) line = span[1] + ' –' + span[2] + (span[3] ? ' ' + span[3] : '');
   const m = /^\s*(@)?(?:(\d{4}[-/]\d{1,2}[-/]\d{1,2})[T ])?(\d{1,2}[:：]\d{2}(?:[:：]\d{2}(?:\.\d{1,3})?)?)(Z|[+-]\d{2}:\d{2}(?::\d{2})?)?(?:\s+(.*))?$/.exec(line);
   const reject = () => { unresolved.push(index + 1); return line; };
   if (!m) return /^\s*(?:@|\d{1,2}[:：]|\d{4}[-/]\d{1,2}[-/]\d{1,2})/.test(line) ? reject() : line;
@@ -40,11 +49,14 @@ function eventNotes(text, start, end, tz, correctionMs) {
   const correction = anchor ? correctionMs : 0;
   if (!date) {
    stamp += Math.ceil((start - correction - stamp) / day) * day;
-   if (stamp + correction > end || stamp + correction + day <= end) return reject();
+   const outside = stamp + correction > end;
+   if (stamp + correction + day <= end || outside && !near) return reject();
+   if (outside && start - (stamp + correction - day) < stamp + correction - end) stamp -= day;
   }
   // An @ mark follows the recording. A manually observed timestamp is fixed,
   // even if it happens to coincide with a mark or names the same channel.
-  rows.push({ t: stamp + correction, label, line: index + 1, recordingMs: anchor ? stamp : null });
+  rows.push({ t: stamp + correction, label: correction ? label.replace(/^–(\d{1,2}[:：]\d{2}(?:[:：]\d{2})?)(?=\s|$)/, (_, to) => '–' + laterClock(to, correction)) : label,
+   line: index + 1, recordingMs: anchor ? stamp : null });
   if (date && zone) return line;
   return (anchor || '') + noteStamp(stamp, offset) + (label ? ' ' + label : '');
  });

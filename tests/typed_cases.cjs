@@ -22,7 +22,7 @@ function desk(channels, { end = 120, low = false, steps = { mode: 'all', at: () 
     // The player tells the position four times a second.
     play(to, stop = true) { playing = true; if (entry) entry.resumed = true; while (at < to) { at = Math.min(to, at + 0.25); times.reached(at); } playing = !stop; return me; },
     jump(to) { me.enter(); at = to; times.went(to); return me; },
-    back(by) { at = Math.max(0, at - by); if (entry) entry.resumed = true; times.went(at, true, !!entry); return me; },
+    back(by) { at = Math.max(0, at - by); if (entry) entry.resumed = true; times.went(at, true, entry); return me; },
     hear(...chs) { heard = chs; if (!chs.includes(chosen)) chosen = chs[0]; times.hearing(); return me; },
     on(ch) { chosen = ch; return me; },
     again(from, to) { loop = to == null ? null : { from, to }; return me; },
@@ -79,7 +79,9 @@ const cases = {
     const run = desk({ A: [[10, 13.4]] }).play(14).back(5).say('Port ten, please').say('Port ten, yes sir').lines();
     // What has a line from before is not given to another one.
     const between = desk({ A: [[10, 12], [16, 18], [22, 24]] }).play(18.5).say('second').play(25).back(16).say('first').say('third').lines();
-    return { three, two, all, undone, run, between };
+    // On two channels heard together: the line on the other one is looked for after those written down on the first.
+    const channels = desk({ C: [[4, 8], [10, 14]], A: [[20, 22]] }).hear('C', 'A').play(22.6).back(21).say('Calling you').say('Go ahead please').on('A').say('Dead slow').lines();
+    return { three, two, all, undone, run, between, channels };
   },
   begun() {
     // Stopped as somebody else began to speak, then back: two lines for the two sentences heard before that.
@@ -97,6 +99,24 @@ const cases = {
     // Speech that has a line already is passed over, and what sounded since comes first.
     const d = desk({ A: THREE }).play(12.5).say('first').play(33).say('third').back(17.5), shown = d.next();
     return { shown, lines: d.play(22.5).say('second').lines() };
+  },
+  // Begun, then back to hear the words again, and finished after that.
+  stepped() {
+    const two = { A: [[10, 12], [14, 15.5]] }, begin = () => desk(two).play(16).type('Hard to');
+    const d = begin(), begun = d.lines(), lines = d.back(6).play(12.6).type('Hard to starboard').enter().lines(), next = d.say('Starboard, sir').lines(), undone = d.undo().undo().lines();
+    // Only a word at the end was heard again: the line is about the same as before.
+    const end = begin().back(1).play(16).type('Hard to starboard').enter().lines();
+    return { begun, lines, next, undone, end };
+  },
+  // Begun too early, before anything new was said, and listened on: it is about what came then, and the line before keeps its own.
+  early() {
+    const d = desk({ A: [[10, 12], [14, 15.5]] }).play(12.5).say('Hard to starboard').type('St'), begun = d.lines();
+    return { begun, lines: d.play(16).type('Starboard, sir').enter().lines() };
+  },
+  // Lines stay in the order of their times when one between them goes.
+  order() {
+    const begin = () => desk({ A: [[10, 12], [13, 14], [15, 17]], B: [] }).hear('A', 'B').play(14.3).say('Aye').jump(9).play(18.5).say('Hard to starboard').type('Ocean'), all = begin().lines();
+    return { all, deleted: begin().undo().lines(), moved: begin().enter().move('Ocean', 'B').lines().A };
   },
   long() {
     // One run of sound without a pause: typed in the middle of it, and again at its end.

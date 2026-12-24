@@ -41,8 +41,10 @@ const STRETCH = typeof module !== 'undefined' && module.exports ? require('./str
  */
 /**
  * The line being typed. free: no speech was found for it, so its end follows the sound; loose: so it was when it was opened.
- * resumed: playing went on since.
- * @typedef {{ ch: string, id: number, at: Moment, last: number, free: boolean, loose: boolean, resumed: boolean, undo: Step }} Entry
+ * resumed: playing went on since. same: said with the line before it, or since. steps: where the sound was moved to by steps
+ * since. again: one of them was back, and what was heard after it is not looked at yet.
+ * @typedef {{ ch: string, id: number, at: Moment, last: number, free: boolean, loose: boolean, resumed: boolean, same: boolean,
+ *   steps: number[], again: boolean, undo: Step }} Entry
  */
 const { QUIET } = STRETCH, { max, min } = Math;
 /** @param {Line} c @returns {Range} */
@@ -115,8 +117,18 @@ function create({ channels, channel, lines, nextId, sound, rate, end, now, playi
     for (const ch of Object.keys(stretches)) if (!played[ch]) delete stretches[ch];
     if (back) back = { ...back, parts: parts() };
   }
-  /** The sound was moved to t, by a step to hear something again or by a jump. typing: with a line open. @param {number} t @param {boolean} [step] @param {boolean} [typing] */
-  function went(t, step = false, typing = false) {
+  /** Stepping back within the same speech is hearing it again; further back is listening to something else. @param {number} t */
+  function leave(t) {
+    for (const [ch, e] of Object.entries(played)) {
+      const s = stretches[ch];
+      if (t >= (s ? s.phrases[0][0] - 3 : e.since)) continue;
+      e.since = t;
+      if (s) e.elsewhere = null;
+      delete stretches[ch];
+    }
+  }
+  /** The sound was moved to t, by a step to hear something again or by a jump. @param {number} t @param {boolean} [step] @param {Entry | null} [entry] the line that is open */
+  function went(t, step = false, entry = null) {
     const all = Object.entries(played), pass = Object.fromEntries(all.map(([ch, e]) => [ch, /** @type {Range} */ ([e.run, reach])]));
     for (const [ch, e] of all) {
       const { run, part } = e;
@@ -125,17 +137,13 @@ function create({ channels, channel, lines, nextId, sound, rate, end, now, playi
       else if (t > reach && e.since >= reach - 0.05 && !stretches[ch]) e.since = t;
       e.run = t;
     }
-    if (t < reach - 0.3) back = { at: t, pass: back && reach < back.at + 0.3 ? back.pass : pass, parts: parts(), id: nextId() };
+    if (t < reach - 0.3) {
+      back = { at: t, pass: back && reach < back.at + 0.3 ? back.pass : pass, parts: parts(), id: nextId() };
+      if (entry) entry.again = true;
+    }
     reach = t; left = {};
     if (step) {
-      // Stepping back within the same speech is hearing it again; further back is listening to something else.
-      if (!typing) for (const [ch, e] of all) {
-        const s = stretches[ch];
-        if (t >= (s ? s.phrases[0][0] - 3 : e.since)) continue;
-        e.since = t;
-        if (s) e.elsewhere = null;
-        delete stretches[ch];
-      }
+      if (entry) entry.steps.push(t); else leave(t);
     // A jump to where playback stands hears nothing anew.
     } else if (Math.abs(t - playedTo) > 0.3) {
       for (const [, e] of all) { e.since = t; e.elsewhere = null; }
@@ -168,16 +176,18 @@ function create({ channels, channel, lines, nextId, sound, rate, end, now, playi
   }
   /**
    * Gone back to hear something again and typing before it comes: the speech ahead, when it was heard before, looked for from
-   * where the lines typed since have got to. Not once anything has sounded since that none of them is about: then that is what
+   * where the lines typed since, on any channel heard, have got to. Not once anything has sounded since that none of them is about: then that is what
    * is being typed.
    * @param {string} ch @param {Moment} at @param {number} [need] all of it, with what has a line already, for so many lines
    */
   function ahead(ch, { t, back }, need = 0) {
     const had = back?.parts[ch];
     if (!had || t < back.at - 0.3 || t >= had[1]) return null;
-    const typed = lines(ch).filter(c => c.id >= back.id).map(span), noted = 0.3, to = typed.reduce((a, r) => max(a, r[1]), t) + HEARD.AHEAD;
+    const typed = lines(ch).filter(c => c.id >= back.id).map(span), noted = 0.3;
+    const to = channels().flatMap(lines).reduce((a, c) => c.id >= back.id ? max(a, c.end) : a, t) + HEARD.AHEAD;
     const list = hears(ch, { t: min(had[1], to), playing: true }), middle = list.filter(([s, e]) => s < back.at && e > t);
-    if (t - back.at > noted && HEARD.without(hears(ch, { t, playing: false }, { from: back.at, tones: null, level: QUIET }), [...middle, ...typed]).length) return null;
+    const known = typed.length ? taken(ch, back.at, t) : [];
+    if (t - back.at > noted && HEARD.without(hears(ch, { t, playing: false }, { from: back.at, tones: null, level: QUIET }), [...middle, ...known]).length) return null;
     // Speech just played that has no line yet comes before what was heard further on the time before.
     const [a, b] = back.pass[ch] || [t, t], due = HEARD.without(hears(ch, { t: b, playing: false }, { from: a }), taken(ch, a, b)).length;
     const next = list.filter(([s, e]) => e > t && (!due || s < b) && (s > t - noted || s < back.at));
@@ -188,15 +198,15 @@ function create({ channels, channel, lines, nextId, sound, rate, end, now, playi
       const strange = next.findIndex(p => min(p[1], had[1]) - max(p[0], had[0]) < min(p[1] - p[0], enough(p)) - 0.01);
       return strange < 0 ? next : next.slice(0, strange);
     };
-    const known = heardBy(much), begun = () => heardBy(() => noted);
+    const well = heardBy(much), begun = () => heardBy(() => noted);
     // More lines than phrases: then some of them are about the speech that was beginning.
-    if (need) { const all = known.length < need ? begun() : known; return all.length ? all : null; }
+    if (need) { const all = well.length < need ? begun() : well; return all.length ? all : null; }
     const left = (/** @type {Range[]} */ list) => list.length ? HEARD.without(list, taken(ch, list[0][0], until(list))) : [];
-    let free = left(known);
+    let free = left(well);
     // All of that typed since going back: the next line is about the speech that was beginning.
     if (!free.length && typed.length) free = left(begun());
     // Another line for speech that has one takes the same time, if it comes at once.
-    return free.length ? free : known.length && known[0][0] - t < 3 ? known : null;
+    return free.length ? free : well.length && well[0][0] - t < 3 ? well : null;
   }
   /**
    * For a channel changed to: what was heard since, from its beginning, or else what was just played on the others: first
@@ -377,34 +387,83 @@ function create({ channels, channel, lines, nextId, sound, rate, end, now, playi
   /** @param {string} ch @param {string} [other] another channel whose lines change @returns {Step} */
   const before = (ch, other) => ({ ch, stretch: keep(ch), data: copy(ch), ...(other && { related: [[other, copy(other)]] }) });
   /**
-   * Opens a line for what was heard up to that moment, on the channel that new lines go to.
-   * @param {Line} c @param {Moment} [at] @param {boolean} [same] said with the line before it, or since @returns {Entry}
+   * Puts a new line where what was heard up to that moment was said. times: of the lines that this can move, as they were.
+   * @param {string} ch @param {Line} c @param {Moment} at @param {boolean} same @returns {{ found: boolean, times: Step['times'] }}
    */
-  function open(c, at = moment(), same = false) {
-    const ch = channel(), t = max(0, min(max(0, end - 0.1), at.t)), found = about(ch, same ? { ...at, same } : at), s = found?.again || stretches[ch];
+  function put(ch, c, at, same) {
+    const t = max(0, min(max(0, end - 0.1), at.t)), found = about(ch, same ? { ...at, same } : at), s = found?.again || stretches[ch];
     const near = (s ? [...s.items.map(i => i.id), s.before?.id] : []).map(id => line(ch, id)).filter(Boolean);
-    /** @type {Step} */
-    const undo = { ch, stretch: keep(ch), added: c.id, times: near.map(c => [c.id, c.start, c.end, c.ovl]) };
+    /** @type {Step['times']} */
+    const times = near.map(c => [c.id, c.start, c.end, c.ovl]);
     c.start = t; c.end = min(end, t + 2);
     lines(ch).push(c);
     if (found) join(ch, c.id, found, at, c.id); else delete stretches[ch];
     sort(ch);
-    return { ch, id: c.id, at, last: now(), free: !found, loose: !found, resumed: false, undo };
+    return { found: !!found, times };
+  }
+  /**
+   * Opens a line for what was heard up to that moment, on the channel that new lines go to.
+   * @param {Line} c @param {Moment} [at] @param {boolean} [same] said with the line before it, or since @returns {Entry}
+   */
+  function open(c, at = moment(), same = false) {
+    const ch = channel(), stretch = keep(ch), { found, times } = put(ch, c, at, same);
+    return { ch, id: c.id, at, last: now(), free: !found, loose: !found, resumed: false, same, steps: [], again: false, undo: { ch, stretch, added: c.id, times } };
+  }
+  /**
+   * Stepped back with the line open, to hear its words again: once some speech without a line was heard since, the line is
+   * about what one typed now would be about.
+   * @param {Entry} entry @param {Line} c @returns {boolean} whether its time was looked for anew
+   */
+  function reheard(entry, c) {
+    if (!entry.again || c.ovl || !played[entry.ch]) return false;
+    const { ch, steps, same, undo } = entry, at = moment(), all = lines(ch), { run, since } = played[ch];
+    if (at.back) at.back = { ...at.back, id: c.id };
+    // Enough of it to say something: a step often goes to the end of what was said before.
+    const much = (/** @type {Range} */ [a, b]) => min(b, at.t) - max(a, run) >= max(0.3, min(1, (b - a) / 2));
+    if (!HEARD.without(hears(ch, at, { since: min(since, run) }), all.filter(x => x !== c).map(span)).some(much)) return false;
+    entry.again = false;
+    const before = { stretches: { ...stretches }, lines: all.map(x => /** @type {const} */ ([x, x.start, x.end])), played: Object.values(played).map(e => /** @type {const} */ ([e, { ...e }])) };
+    all.splice(all.indexOf(c), 1);
+    restore(undo); stretches[ch] = keep(ch);
+    steps.forEach(leave);
+    const { found, times } = put(ch, c, at, same);
+    if (found) {
+      if (at.back) back = at.back;
+      undo.times.push(...times.filter(([id]) => !undo.times.some(x => x[0] === id)));
+      Object.assign(entry, { at, free: false, loose: false, resumed: false, steps: [] });
+      return true;
+    }
+    stretches = before.stretches;
+    for (const [x, start, end] of before.lines) Object.assign(x, { start, end });
+    for (const [e, was] of before.played) Object.assign(e, was);
+    sort(ch);
+    return false;
   }
   /** Where a line ends while it is typed: with no speech found for it, where the sound got to. @param {Entry} entry @param {Line} c @param {boolean} [free] */
   const endOf = (entry, c, free = entry.free) => free ? min(end, max(c.start + 0.1, entry.last > c.start ? entry.last : c.start + 2)) : c.end;
-  /** More was typed in it. Listening on with the line still open: what is said now belongs to it as well. @param {Entry} entry @param {Line} c */
+  /** More was typed in it. Listening on with the line still open: what is said now belongs to it as well. @param {Entry} entry @param {Line} c @returns {boolean} whether it has another place now */
   function more(entry, c) {
+    const again = reheard(entry, c);
     entry.last = max(entry.last, c.start, now());
     const s = stretches[entry.ch];
     if (s && !entry.free && entry.resumed) {
       const said = HEARD.without(hears(entry.ch, moment()), [[-Infinity, until(s.phrases)]]);
-      if (said.length) { s.phrases[s.phrases.length - 1][1] = until(said); place(entry.ch, c.id); }
+      if (said.length) {
+        const last = s.phrases[s.phrases.length - 1];
+        // Beside other lines it may be about nothing but that: their lengths tell.
+        if (own(s) > 1) {
+          if (said[0][0] - last[1] < 0.1) last[1] = said.shift()[1];
+          s.phrases.push(...said);
+        } else last[1] = until(said);
+        place(entry.ch, c.id);
+      }
     }
     c.end = endOf(entry, c);
+    return again;
   }
   /** Now that its text is known, the lines typed for the same stretch take their parts of it: these are returned. @param {Entry} entry @param {Line} c */
   function finish(entry, c) {
+    reheard(entry, c);
     const { ch, id, at } = entry, s = stretches[ch], mine = !!s?.items.some(i => i.id === id);
     c.end = endOf(entry, c);
     if (mine) { place(ch); sort(ch); }
@@ -426,7 +485,7 @@ function create({ channels, channel, lines, nextId, sound, rate, end, now, playi
       if (stretches[from]?.items.some(i => i.id === c.id)) place(from);
     }
     if (l) { l.ch = to; l.range = span(c); }
-    sort(to);
+    sort(from); sort(to);
     return undo;
   }
   /** After undo has put the lines back, or taken away the one added: the rest of the step. @param {Step} step */
@@ -435,6 +494,7 @@ function create({ channels, channel, lines, nextId, sound, rate, end, now, playi
     stretches[ch] = stretch;
     if (moved) { stretches[moved.to] = moved.stretch; latest = moved.last; }
     if (typing && stretch) place(ch);
+    sort(ch);
   }
   /**
    * "Overlap": the line was said at once with the one before it or, pressed again, was not.

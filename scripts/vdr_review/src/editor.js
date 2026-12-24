@@ -158,6 +158,8 @@ function receiptUtc(value,labelKey){
 }
 // A moment in seconds as a date, to the nearest millisecond: a second with a fraction is seldom exact, and a date only cuts off.
 const isoAt=seconds=>new Date(Math.round(seconds*1000)).toISOString();
+// How far a case that begins at that date is from a period that begins at t0: a line gets the same time whichever way it comes.
+const shiftFrom=(date,t0)=>(Date.parse(date)-Math.round(t0*1000))/1000;
 function validateTranscriptionReceipt(data,recordingId,channels,same=null){
  const object=v=>v&&typeof v==='object'&&!Array.isArray(v),hash=/^[a-f0-9]{64}$/i;
  if(!object(data)||data.kind!=='vdr-transcription-export'||data.version!==1)throw editorError('receiptUnsupported');
@@ -408,11 +410,11 @@ try{const text=localStorage.getItem(REFUSED);
   if(localStorage.getItem(KEY)===null){localStorage.removeItem(REFUSED);refused=null;localStorage.setItem(KEY,text);}}
 }catch(e){refused=null;}
 try{const cached=JSON.parse(localStorage.getItem(KEY)||'null');
- if(cached){const d=VDRProject.validateImport(cached,ctx.recordingId,SAME),t0=Date.parse(d.t0_utc)/1000;
+ if(cached){const d=VDRProject.validateImport(cached,ctx.recordingId,SAME);
   opened=/^[0-9a-f]{64}$/.test(cached.opened_file)?cached.opened_file:'';
   try{const left=JSON.parse(localStorage.getItem(LEFT)||'null');if([left?.replaced,left?.leftAs,left?.filed||[]].every(Array.isArray)){({replaced,leftAs}=left);filed=left.filed||leftAs;}}catch(_){}
   unsure=!!opened&&!leftAs.length;
-  state=alignValidated(d.state,t0-T0);spks=d.spks||spks;uid=d.uid;spkColor=d.spkColor||{};migrationInfo=d.migration||null;importHistory=d.import_history||[];
+  state=alignValidated(d.state,shiftFrom(d.t0_utc,T0));spks=d.spks||spks;uid=d.uid;spkColor=d.spkColor||{};migrationInfo=d.migration||null;importHistory=d.import_history||[];
   const repaired=VDRProject.checkRepetitions(state,true);
   if(d.extra)ctx.extra.set(d.extra,{tz_hours:d.tz_hours,t0_utc:d.t0_utc});files.changed();
   const n=Object.values(state).reduce((a,v)=>a+v.length,0);resumed=()=>tr('recoveredCache',{count:n})+(repaired?tr('repairedReadbacks',{count:repaired}):'');}
@@ -875,6 +877,7 @@ function undo(){
   if(index>=0)arr[index]={...u.cue,start:arr[index].start,end:arr[index].end};
  }else state[u.ch]=u.added?linesOn(u.ch).filter(c=>c.id!==u.added):u.data;
  for(const [ch,previous] of u.related||[])state[ch]=previous;
+ if(u.held&&leftAs===u.held.after){leftAs=u.held.before;keepLeft();}
  if(!u.cue){times.restore(u);for(const ch of [u.ch,...(u.related||[]).map(([ch])=>ch)])sortCues(ch);}
  together=null;
  active=u.active;composerSelected=false;
@@ -1106,7 +1109,7 @@ function lineTo(ch){
  const there=ch===(c?e.ch:lineChannel());picked=ch;if(there)return;
  if(!c){renderComposer();return;}
  const more={spk:c.spk,st:c.st,...(c.repOf?{repOf:c.repOf}:{})},text=c.text;
- dropDraft();openLine(text,e.at,more);save();render();
+ dropDraft();openLine(text,e.at,more);Object.assign(composeEntry,{steps:e.steps,again:e.again});save();render();
 }
 function moveLine(c,ch){
  const from=chOf(c.id);if(from===ch||!heardOn().includes(ch))return;
@@ -1121,7 +1124,7 @@ function inputCompose(){let c=composeCue();
   else queueTyping();
   render();
  }else if(!compose.value.trim()){dropDraft();
- }else{c.text=compose.value;times.more(composeEntry,c);stale(composeEntry.ch);queueTyping();
+ }else{c.text=compose.value;const again=times.more(composeEntry,c);stale(composeEntry.ch);queueTyping();if(again)render();
   // Keep native pointer/IME targets alive when composition ends on blur.
   const text=renderedRows.get(c.id)?.row.querySelector('.tx');if(text&&text.value!==c.text){invalidateRow(c.id);text.value=c.text;autosize(text);}renderComposer();}}
 compose.addEventListener('input',inputCompose);
@@ -1543,7 +1546,7 @@ function leavePiece(e){const t=au.currentTime||0;if(ownSeek(e)||playUntil==null)
 function finishComposeOnSeek(e){if(ownSeek(e))return;
  const t=au.currentTime||0,step=nudgeAt!=null&&Math.abs(t-nudgeAt)<0.25;
  if(!step){nudgeAt=null;finishCompose();}else if(composeEntry)composeEntry.resumed=true;
- times.went(t,step,!!composeEntry);}
+ times.went(t,step,composeEntry);}
 function nudgeTo(t){nudgeAt=t;au.currentTime=t;}
 function nudge(seconds){nudgeTo(Math.max(0,Math.min(ctx.dur||Infinity,(au.currentTime||0)+seconds)));}
 // The buttons above the typing box act on the line being typed or, with nothing typed, on the one just recorded
@@ -1723,8 +1726,7 @@ $('exBundle').onclick=async()=>{finishCompose();save();const button=$('exBundle'
  }catch(e){flash(()=>e.uiKey==='exportCancelled'?errorText(e):tr('bundleFailed',{message:errorText(e)}));}finally{button.disabled=false;}};
 // Validate every field and the source binding before touching the current case.
 function prepareImport(d,allowLegacy=false){const valid=VDRProject.validateImport(d,ctx.recordingId,{allowLegacy,...SAME});
- const shift=(Date.parse(valid.t0_utc)-Math.round(T0*1000))/1000;
- return {...valid,replaced:Array.isArray(valid.replaced)?valid.replaced:[],state:alignValidated(valid.state,shift),spks:valid.spks||DEFAULT_SPK.slice(),spkColor:valid.spkColor||{},
+ return {...valid,replaced:Array.isArray(valid.replaced)?valid.replaced:[],state:alignValidated(valid.state,shiftFrom(valid.t0_utc,T0)),spks:valid.spks||DEFAULT_SPK.slice(),spkColor:valid.spkColor||{},
   t0_utc:isoAt(T0)};}
 const recover=document.createElement('button');staticText(recover,'recover');recover.hidden=true;recover.type='button';
 $('edsave').insertAdjacentElement('afterend',recover);
@@ -2049,6 +2051,11 @@ function refreshSrtOrigins(preferred=null){
   if(index<0)index=srtChoices.findIndex(r=>(Date.parse(r.source_end_utc)-Date.parse(r.source_start_utc))/1000>=end-0.01);}
  srtOrigin.value=index>=0?'receipt:'+index:srtChoices.length?'receipt:0':'manual';previewSrt();
 }
+// The clock was corrected by so many seconds more: a start written by hand stays the same moment of the recording.
+function clockMoved(seconds){if(!pendingSrt)return;
+ const chosen=srtOrigin.value,start=Date.parse(srtLocalStart.value+'Z');
+ if(Number.isFinite(start))srtLocalStart.value=isoAt(start/1000+seconds).slice(0,23);
+ refreshSrtOrigins();srtOrigin.value=chosen;previewSrt();}
 srtChannel.onchange=()=>refreshSrtOrigins();srtOrigin.onchange=previewSrt;srtLocalStart.oninput=previewSrt;srtLocalStart.onchange=previewSrt;
 srtCancel.onclick=()=>{srtReadId++;pendingSrt=null;srtPanel.hidden=true;};
 $('imSrt').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;const read=++srtReadId;pendingSrt=null;srtPanel.hidden=true;
@@ -2081,7 +2088,10 @@ srtApply.onclick=()=>{
   // changing a channel, recording an undo point or allocating permanent IDs.
   const combined=arr.concat(additions).sort((x,y)=>x.start-y.start||x.end-y.end);
   VDRProject.serializeProject({...projectPayload(),state:{...state,[ch]:combined},uid:uid+got.length});
-  rememberEdit({ch,data:snapshotCues(arr),active:ch===sel.value?active:null});
+  const held=leftAs;
+  // Held as they were read in: somebody else may have the same subtitles, and what is corrected here is then known to be one of them.
+  leftAs=[...held,...VDRProject.contents({t0_utc:isoAt(T0),state:{[ch]:additions}})];keepLeft();
+  rememberEdit({ch,data:snapshotCues(arr),active:ch===sel.value?active:null,held:{before:held,after:leftAs}});
   state[ch]=combined;uid+=got.length;
   if(sel.value!==ch){sel.value=ch;sel.dispatchEvent(new Event('change'));}active=null;
   save();render();pendingSrt=null;srtPanel.hidden=true;flash(()=>zero?tr('srtDoneZero',{count:got.length,channel:ch,zero}):tr('srtDone',{count:got.length,channel:ch}));
@@ -2100,11 +2110,11 @@ hail();
 // Removes this recording's browser copies and stops writing new ones until the page is reloaded.
 function caseKeys(){
  const keys=new Set([KEY,SKEY,LEFT,PLACE,...(ctx.legacy||[]).flatMap(L=>[L.key,L.key+':extra'])]);
- const prefix='vdrreview4:'+(ctx.keptAs||ctx.recordingId)+':';
+ const own=[ctx.recordingId,ctx.keptAs].filter(Boolean).map(id=>'vdrreview4:'+id+':');
  if(ctx.contentId)keys.add('vdrreview4:'+ctx.contentId+'_same');
  for(let i=0;i<localStorage.length;i++){
   const key=localStorage.key(i);
-  if(key?.startsWith(prefix))keys.add(key);
+  if(own.some(p=>key?.startsWith(p)))keys.add(key);
  }
  return keys;
 }
@@ -2203,7 +2213,7 @@ function refreshLanguage(){
  if(Date.now()<flashUntil&&flashContent)$('edsave').textContent=$('edsave').title=flashContent();
 }
 const disposeI18n=VDRI18n.onChange(()=>{refreshLanguage();if(dialog.open)previewHandoff();});
- return {state:()=>state,listed,render:()=>render(true),changed:save,dirty:files.dirty,disposeI18n,stopCache,caching:()=>!cacheOff&&cacheOK,leave(){finishCompose();flushTyping();leaving=true;},goBack,refreshMedia(){drawStrip();drawWave();renderVhf();},nudge};
+ return {state:()=>state,listed,clockMoved,render:()=>render(true),changed:save,dirty:files.dirty,disposeI18n,stopCache,caching:()=>!cacheOff&&cacheOK,leave(){finishCompose();flushTyping();leaving=true;},goBack,refreshMedia(){drawStrip();drawWave();renderVhf();},nudge};
 }
 const api={init,createFileSession,checkSuggestions,settleTimings,parseSrt,readSrtFile,validateTranscriptionReceipt,srtAlignment,countSrtOverlaps,waveWindow,waveTimeAt,activityWindow};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.Editor=api;

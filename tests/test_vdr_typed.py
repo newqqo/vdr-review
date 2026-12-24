@@ -52,6 +52,28 @@ def test_lines_written_down_from_memory_after_going_back_share_what_was_heard():
     assert r["all"] == {"A": [["Port ten, please", 9.9, 11.7], ["Port ten, yes sir", 11.7, 13.55], ["Midships now", 14.9, 16.55]]}
     assert r["run"] == {"A": [["Port ten, please", 9.9, 11.7], ["Port ten, yes sir", 11.7, 13.55]]}
     assert r["between"] == {"A": [["first", 9.9, 12.15], ["second", 15.9, 18.15], ["third", 21.9, 24.15]]}
+    assert r["channels"] == {"C": [["Calling you", 3.9, 8.15], ["Go ahead please", 9.9, 14.15]], "A": [["Dead slow", 19.9, 22.15]]}
+
+
+def test_a_line_begun_before_stepping_back_is_about_what_was_heard_again():
+    r = case("stepped")
+    assert r["begun"] == {"A": [["Hard to", 13.9, 15.65]]} and r["lines"] == {"A": [["Hard to starboard", 9.9, 12.15]]}
+    assert r["next"] == {"A": [["Hard to starboard", 9.9, 12.15], ["Starboard, sir", 13.9, 15.65]]} and r["undone"] == {}
+    # A step to the end of the same words changes nothing.
+    assert r["end"] == {"A": [["Hard to starboard", 13.9, 15.65]]}
+
+
+def test_a_line_begun_too_early_is_about_what_was_said_while_it_was_open():
+    r = case("early")
+    assert r["begun"] == {"A": [["Hard to starboard", 9.9, 11], ["St", 11, 12.15]]}
+    assert r["lines"] == {"A": [["Hard to starboard", 9.9, 12.15], ["Starboard, sir", 13.9, 15.65]]}
+
+
+def test_the_lines_left_stay_in_the_order_of_their_times():
+    r = case("order")
+    assert [x[0] for x in r["all"]["A"]] == ["Hard to starboard", "Aye", "Ocean"]
+    assert r["deleted"] == {"A": [["Aye", 12.9, 14.15], ["Hard to starboard", 14.9, 17.15]]}
+    assert r["moved"] == [["Hard to starboard", 9.9, 12.15], ["Aye", 12.9, 14.15]]
 
 
 def test_speech_that_was_only_beginning_before_going_back_is_a_line_s_when_nothing_else_is_left():

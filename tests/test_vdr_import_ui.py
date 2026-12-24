@@ -639,7 +639,9 @@ def test_case_clear_checks_all_dates_and_waits_for_index_verification():
  await load(front());
  const prefix='vdrreview4:'+ctx.recordingId+':';
  const keep='vdrreview4:'+'f'.repeat(64)+':2026-02-01';
- for(const k of [prefix+'2026-01-01',prefix+'2026-01-02_sugg',keep])storage.set(k,'copy');
+ // Work on the same files under the folder's earlier name goes too.
+ ctx.keptAs='c'.repeat(64);
+ for(const k of [prefix+'2026-01-01',prefix+'2026-01-02_sugg','vdrreview4:'+ctx.keptAs+':2026-01-03',keep])storage.set(k,'copy');
  Object.defineProperty(localStorage,'length',{get:()=>storage.size});
  localStorage.key=i=>[...storage.keys()][i];
  let reject;
@@ -1087,6 +1089,40 @@ def test_a_browser_copy_that_cannot_be_read_is_put_aside_and_offered_later():
                    + json.dumps(json.dumps(copy)) + ");")
     assert both["start"]["asked"] and both["start"]["name"] == "先前未能載入的暫存" and both["start"]["texts"] == ["後來的一句"]
     assert sorted(both["now"]) == sorted(["先前的一句", "後來的一句", "新的一句"]) and both["kept"] is None
+
+
+def test_a_line_has_the_same_time_from_the_browser_copy_as_from_the_file():
+    # Both of a period that begins 10.123 s later; the end of a sentence is seldom a whole number of milliseconds.
+    line = {"id": 1, "start": 20.982456140350877, "end": 23.19298245614035, "text": "先前的一句", "spk": "", "st": 0, "orig": "", "origNo": None, "ovl": False}
+    copy = {"version": 4, "recording_id": "a" * 64, "t0_utc": "2026-01-01T00:00:10.123Z", "tz_hours": 8, "spks": [], "uid": 2, "extra": {}, "state": {"A1": [line]}}
+    file = {**copy, "uid": 3, "state": {"A1": [line, {**line, "id": 2, "start": 40, "end": 41, "text": "同事的一句"}]}}
+    result = on_disk(r"""
+(async()=>{
+ const before=editor.state().A1.map(c=>[c.start,c.end]);await openImport(FILE);const summary=$('projectImportSummary').textContent;if(asked())merge();
+ console.log(JSON.stringify({before,summary,texts:texts(),start:editor.state().A1[0].start}));
+})();
+""".replace("FILE", json.dumps(file)), "storage.set('bound-key'," + json.dumps(json.dumps(copy)) + ");")
+    assert result["before"] == [[20.982456140350877 + 10.123, 23.19298245614035 + 10.123]] and result["start"] == result["before"][0][0]
+    assert result["texts"] == ["先前的一句", "同事的一句"] and "新增 1 句 · 重複 1 句" in result["summary"]
+
+
+def test_subtitles_two_people_read_in_and_corrected_before_saving_are_one_set():
+    result = ui(r"""
+(async()=>{
+ const find=(id,node=$('imSrtBtn').adjacent)=>node.id===id?node:node.children.map(c=>find(id,c)).find(Boolean),left=()=>JSON.parse(storage.get('bound-key_left')||'{}').leftAs||[];
+ const bytes=new TextEncoder().encode([1,2,3].map(n=>n+'\n00:00:'+n+'0,000 --> 00:00:'+n+'2,000\nline '+n+'\n').join('\n'));
+ const read=async()=>{await $('imSrt').onchange({target:{files:[{name:'a.srt',size:bytes.length,arrayBuffer:async()=>bytes.buffer}],value:'x'}});find('srtImportApply').onclick();};
+ const none=left().length;await read();const held=left().length;$('edundo').onclick();const undone=left().length;await read();
+ // A colleague read in the same file, corrected another of the lines and saved.
+ const theirs=doc();theirs.state=JSON.parse(JSON.stringify(editor.state()));const were=VDRProject.contents(theirs);theirs.uid=90;
+ theirs.state.A1.forEach(c=>{c.id+=40;c.srt_source.imported_at_utc='2026-10-22T02:00:00Z';});theirs.state.A1[1].text='line two';
+ theirs.replaced=VDRProject.replacedSince([],were,VDRProject.contents(theirs));
+ editor.state().A1[0].text='line one';editor.changed();await openImport(theirs);merge();
+ console.log(JSON.stringify({none,held,undone,texts:editor.state().A1.map(c=>c.text)}));
+})();
+""")
+    assert (result["none"], result["held"], result["undone"]) == (0, 3, 0)
+    assert result["texts"] == ["line one", "line two", "line 3"]
 
 
 def test_suggestions_go_with_the_case_they_were_made_for():

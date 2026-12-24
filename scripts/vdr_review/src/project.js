@@ -195,6 +195,9 @@ function validateImport(data, recordingId, options) {
   delete out.srt_sources;
   out.version = 4; out.recording_id = expected; out.t0_utc = t0; out.state = state;
   if (content) out.content_id = content; else if (own(out, 'content_id') && !HASH.test(out.content_id)) delete out.content_id;
+  // The sounds exported from it are of this recording too, whatever its folder was called then.
+  const exported = out.extra?.transcription_exports;
+  if (content && !legacy && Array.isArray(exported)) for (const e of exported) if (e && !e.content_id && e.recording_id === data.recording_id) e.content_id = content;
   out.uid = Math.max(data.uid || 1, maxId + 1);
   if (legacy) out.migration = { from_version: 3, source_binding: 'explicit_user_confirmation', note: '舊版主檔未記錄錄音指紋；來源由使用者人工確認' };
   return out;
@@ -552,9 +555,13 @@ function mergeProjects(current, incoming, { since, plain = [], same = !!since } 
     return subtitles.get(source);
   };
   const words = (ch, c) => ch + ' ' + cueTick(c.start) + ' ' + cueTick(c.end) + ' ' + c.text;
+  const object = v => v && typeof v === 'object';
   const rest = c => cueSignature({ ...c, start: 0, end: 0, text: '', spk: '', st: 0, ovl: false, repOf: undefined,
     repetition_review: undefined, repetition_origin: undefined, timing_origin: undefined,
-    srt_source: c.srt_source && typeof c.srt_source === 'object' ? readIn(c.srt_source) : undefined });
+    // Counted from the start of the period it was read in at.
+    timing_review: object(c.timing_review) ? { reason: c.timing_review.reason } : c.timing_review,
+    srt_parts: Array.isArray(c.srt_parts) ? c.srt_parts.map(p => object(p) && object(p.srt_source) ? { ...p, srt_source: readIn(p.srt_source) } : p) : c.srt_parts,
+    srt_source: object(c.srt_source) ? readIn(c.srt_source) : undefined });
   function likely(channel, cue) {
     if (!alike) {
       alike = new Map();

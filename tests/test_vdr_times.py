@@ -31,8 +31,23 @@ def test_notes_take_the_dates_people_type_and_name_the_lines_they_cannot_read():
     assert r["only words"] == [[], [], "only words"]
     # A span of time is listed at its start; only a full stamp is followed by a time zone.
     for line, label in (("08:40-08:55 x", "–08:55 x"), ("08:40–08:55", "–08:55"), ("2030-01-02 08:40 ~ 08:55:30 x", "–08:55:30 x"),
-                        ("2030-01-02T08:40:00.000+08:00 –08:55 x", "–08:55 x"), ("2030-01-01T19:40:00.000-05:00 x", "x")):
+                        ("2030-01-02T08:40:00.000+08:00 –08:55 x", "–08:55 x"), ("2030-01-01T19:40:00.000-05:00 x", "x"),
+                        # To the second and then not, and over before it begins: a zone, also after a date and a space.
+                        ("2030-01-01 19:40:00-05:00 x", "x"), ("2030-01-02 08:40:00-08:55 x", "–08:55 x")):
         assert r[line][:2] == [[["2030-01-02 08:40:00", label]], []], line
+
+
+def test_both_ends_of_a_span_move_with_the_corrected_clock():
+    assert case("spans") == [
+        ["23:56:30", "–23:59:30 x", "@2030-01-01T23:55:00.000+08:00 –23:58 x"], ["23:56:10", "–23:59 x", "@2030-01-01T23:55:10.000+08:00 –23:58 x"],
+        ["23:57:00", "–00:01 x", "@2030-01-01T23:55:00.000+08:00 –23:59 x"], ["23:59:00", "–00:00 x", "@2030-01-02T00:01:00.000+08:00 –00:02 x"],
+        ["23:55:00", "–23:58 x", "2030-01-01T23:55:00.000+08:00 –23:58 x"]]
+
+
+def test_a_note_without_its_date_from_another_period_is_on_the_nearest_day():
+    r = case("nearest")
+    assert [row[0] for row in r] == ["2030-01-02 09:32:00", "2030-01-02 07:10:00", "2030-01-01 21:00:00", "2030-01-02 19:00:00", "2030-01-01 23:00:00", "2030-01-02 01:00:00"]
+    assert [row[1] for row in r] == [0] * 6      # typed in this period they stay unread, and the line is named
 
 
 def test_a_time_without_its_date_goes_to_the_only_day_it_fits():
