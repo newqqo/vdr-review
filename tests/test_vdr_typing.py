@@ -121,6 +121,8 @@ def test_lines_typed_for_a_part_heard_again_stay_in_it_when_more_was_heard_befor
     assert typing(again + "say('Thank you');say('Two five nine');" + lines) == [first, second, later]
     # The first one typed while it was still playing, and stopped right after.
     assert typing(sounds + "au.currentTime=9.5;await settle();await au.play();on(12.2);say('Hard starboard');on(13);au.pause();say('Thank you');" + lines) == [first, second]
+    # Also when the silence after it went on for a while.
+    assert typing(sounds + "au.currentTime=9.5;await settle();await au.play();on(12);say('Hard starboard');on(14.5);au.pause();say('Thank you');" + lines) == [first, second]
     # What is shown before the second is typed: a guess within the part, as for one heard for the first time.
     assert typing(again + "console.log(JSON.stringify($('edcomposeTime').textContent));") == "A1 · 08:00:10 → 08:00:12"
     # A step to the next speech, listening on, and typing from memory with nothing played: the speech that comes next.
@@ -141,6 +143,25 @@ def test_a_line_after_a_part_heard_again_is_not_put_where_nothing_was_heard():
     assert typing(again + "type('Hard starboard twenty');editor.nudge(3);key();say('Two five nine');" + lines) == [first, later]
     # Listening went on to the next sentence, and back to where the line was finished.
     assert typing("sound('A1',[10,12],[13,15],[20,24]);await listen(9.5,12.6);say('Hard starboard twenty');await au.play();on(15.6);au.pause();editor.nudge(-3);say('Two five nine');" + lines) == [first, [12.9, 15.15]]
+
+
+def test_after_changing_the_channel_a_line_is_about_what_was_just_heard():
+    go = "const go=ch=>{sel.value=ch;sel.events.change();};"
+    both = go + "sound('A1',[10,12],[16,18]);sound('C1',[10.5,12],[16,18]);"
+    lines = "console.log(JSON.stringify([lines(),lines('C1')].map(l=>l.map(c=>c.slice(1,3)))));"
+    # Changed and back; heard again on the other channel, and back; typed for the other channel, at the time of its own sound.
+    assert typing(both + "await listen(9,12.6);go('C1');go('A1');say('Hard starboard twenty');" + lines) == [[[9.9, 12.15]], []]
+    assert typing(both + "await listen(9,12.6);go('C1');await listen(9.5,12.6);go('A1');say('Hard starboard twenty');" + lines) == [[[9.9, 12.15]], []]
+    assert typing(both + "await listen(9,12.6);go('C1');say('Hard starboard twenty');" + lines) == [[], [[10.4, 12.15]]]
+    # What is said after the change comes first; a line typed already leaves the answer on the other channel.
+    assert typing(both + "await listen(9,12.6);go('C1');await au.play();on(18.5);au.pause();say('Midships');" + lines) == [[], [[15.9, 18.15]]]
+    assert typing(go + "sound('A1',[10,12]);sound('C1',[10,12],[12.5,14]);await listen(9,14.5);say('Hard starboard');go('C1');say('Starboard, sir');" + lines) == [[[9.9, 12.15]], [[12.4, 14.15]]]
+    # Changed and back between two lines for one part: as if the channel had not been left.
+    assert typing(go + "sound('A1',[10,11.25],[11.5,12]);await listen(9,12.6);say('Hard starboard');go('C1');go('A1');say('Thank you');" + lines) == [[[9.9, 11.38], [11.4, 12.15]], []]
+    # A jump, or speech too long ago: where playback stands.
+    assert typing(both + "await listen(9,12.6);go('C1');au.currentTime=30;await settle();go('A1');say('Quiet');" + lines) == [[[30, 32]], []]
+    assert typing(both + "await listen(9,12.6);go('C1');await au.play();on(15.5);au.pause();go('A1');say('Quiet');" + lines)[0] == [[9.9, 12.15]]
+    assert typing(go + "sound('A1',[10,12]);sound('C1',[10,12]);await listen(9,20);go('C1');say('Quiet');" + lines) == [[], [[20, 22]]]
 
 
 def test_a_line_moved_after_a_step_back_keeps_to_what_was_heard_when_it_was_typed():
