@@ -1058,7 +1058,7 @@ def check_video(page, t0: int) -> dict:
     page.locator("#ch").select_option(page.locator("#ch option").first.get_attribute("value"))
     page.wait_for_function("!__vdrReview.player.seeking")
     page.locator("#radarTabs [data-k='0']").click()
-    page.locator("#transcriptionFlow > summary").click()
+    page.locator("#exportOptions > summary").click()
     for field, second in (("exportStart", 24), ("exportEnd", 16)):
         seek(page, t0 + second * 1000)
         page.locator(f"[data-playhead={field}]").click()
@@ -1093,7 +1093,7 @@ def check_video(page, t0: int) -> dict:
     assert seen["size"] == [1920, 1080] and all(abs(s - 8) < 0.1 for s in seen["seconds"]), seen
     assert seen["speech"] > 5 * seen["quiet"], seen
     assert seen["clock"][0] < 20 < seen["clock"][1] and seen["bright"] > 1000, seen
-    page.locator("#transcriptionFlow > summary").click()
+    page.locator("#exportOptions > summary").click()
     page.locator("#radarTabs [data-k='all']").click()
     # The message gives its row back by itself (#210).
     page.wait_for_function("document.querySelector('#exportstatus').textContent === '' && !document.querySelector('#exportJob').checkVisibility()", timeout=30000)
@@ -1216,7 +1216,7 @@ def check_copied_table(page) -> dict:
         page.locator("#edcompose").fill(text)
         page.locator("#edcomposeAdd").click()
         page.wait_for_function("() => document.querySelector('#edcompose').value === ''")
-    page.locator("#deliveryOptions > summary").click()
+    page.locator("#exportOptions > summary").click()
     page.locator("#exCopy").click()
     page.wait_for_function("() => document.querySelector('#edsave').textContent.startsWith('已複製 ')")
     count = int(re.search(r"\d+", page.locator("#edsave").inner_text()).group())
@@ -1225,6 +1225,7 @@ def check_copied_table(page) -> dict:
     said = [row[1] for row in cells]
     assert any(v.endswith("Synthetic order") for v in said) and any(v.endswith("Synthetic order, sir") for v in said), said
     assert [row[0] for row in cells[1:]] == sorted(row[0] for row in cells[1:]) and page.locator("#edcompose").input_value() == "", cells
+    page.locator("#exportOptions > summary").click()
     return {"lines": count, "head": cells[0]}
 
 
@@ -1233,7 +1234,7 @@ def check_clip(page) -> dict:
     names = page.locator("#ch option").evaluate_all("list => list.map(e => e.value)")
     current = page.locator("#ch").input_value()
     pair = [n for n in names if n in (current, next(n for n in names if n != current))]
-    page.locator("#transcriptionFlow > summary").click()
+    page.locator("#exportOptions > summary").click()
     assert ticked_channels(page) == [current], ticked_channels(page)
     page.locator("#exportStart").fill("2030-01-01 16:00:10")
     page.locator("#exportEnd").fill("2030-01-01 16:00:13")
@@ -1253,7 +1254,7 @@ def check_clip(page) -> dict:
     page.wait_for_function("document.querySelector('#exportstatus').textContent.includes('請勾選聲道')")
     page.locator("#exportCopy").click()
     page.wait_for_function("document.querySelector('#edsave').textContent.includes('請勾選聲道')")
-    # The whole range on every channel is the table of "Export and manage"; up to the first line there is nothing.
+    # The whole range on every channel is the table of the whole period; up to the first line there is nothing.
     tick_channels(page, *names)
     page.locator("#exportStart").fill("2030-01-01 16:00:00")
     page.locator("#exportEnd").fill("2030-01-01 16:02:00")
@@ -1266,12 +1267,10 @@ def check_clip(page) -> dict:
     page.locator("#exportCopy").click()
     page.wait_for_function("document.querySelector('#edsave').textContent.includes('尚無逐字稿')")
     tick_channels(page, current)
-    page.locator("#transcriptionFlow > summary").click()
-    page.locator("#deliveryOptions > summary").click()
     page.locator("#exCopy").click()
     page.wait_for_function("document.querySelector('#edsave').textContent.startsWith('已複製 ')")
     assert pasted(page)[0] == cells
-    page.locator("#deliveryOptions > summary").click()
+    page.locator("#exportOptions > summary").click()
     return {"members": members, "lines": len(cells) - 1}
 
 
@@ -1426,7 +1425,7 @@ def carry_on(browser, html: Path, folder: Path) -> dict:
         assert texts() == ["Midships", "Pushing full", "holding there"], texts()
 
         # A clip: times without a date, and the reason when they will not do.
-        page.locator("#transcriptionFlow > summary").click()
+        page.locator("#exportOptions > summary").click()
         told = "text => document.getElementById('exportstatus').textContent.includes(text)"
         for begin, reason in (("16:00:40", "結束晚於開始"), ("soon", "看不懂這個時間")):
             page.locator("#exportStart").fill(begin)
@@ -1434,7 +1433,7 @@ def carry_on(browser, html: Path, folder: Path) -> dict:
             page.locator("#exportRange").click()
             page.wait_for_function(told, arg=reason)
         assert page.evaluate(focused) == "exportStart", page.evaluate(focused)
-        page.locator("#transcriptionFlow > summary").click()
+        page.locator("#exportOptions > summary").click()
 
         # After a reload the lines come from the browser's own copy. Opening the case file asks nothing, and saving goes to it.
         saved = save_project(page)

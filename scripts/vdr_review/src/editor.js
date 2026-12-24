@@ -752,7 +752,7 @@ function toggleRepeat(){
 }
 function togglePlay(){if(au.paused){au.play()}else{au.pause()}}
 // Esc first closes an open menu, panel or help sheet; only then does it pause or resume.
-const OPEN_PANELS='details.popover[open],#layoutMenu[open],.area-menu[open],#seekLegend[open],#soundBox[open],#radarAbout[open],#about[open],#transcriptionFlow[open],#deliveryOptions[open]';
+const OPEN_PANELS='details.popover[open],#layoutMenu[open],.area-menu[open],#seekLegend[open],#soundBox[open],#radarAbout[open],#about[open],#exportOptions[open],#importOptions[open]';
 function closeOpenPanels(){const focus=document.activeElement;let closed=false;
  for(const d of document.querySelectorAll?.(OPEN_PANELS)||[]){if(d.open!==true)continue;if(d.contains?.(focus))d.querySelector('summary')?.focus();d.open=false;closed=true;}
  const tc=$('tcpanel');if(tc?.hidden===false){if(tc.contains?.(focus))$('tcbtn')?.focus();$('tcbtn')?.click();closed=true;}
@@ -1676,7 +1676,7 @@ async function copyLines(sheet){
 }
 const copying=job=>async()=>{finishCompose();flushTyping();try{await copyLines(job());}catch(e){flash(()=>tr('copyFailed',{message:errorText(e)}));}};
 $('exCopy').onclick=copying(()=>reviewSheet(projectPayload()));
-// "Export clip": the lines of the channels ticked there that are spoken in its range, whole.
+// The lines of the channels ticked in "Export" that are spoken in the range chosen there, whole.
 $('exportCopy').onclick=copying(()=>{
  const sheet=reviewSheet(projectPayload(),ctx.exportRange.channels()),[from,to]=ctx.exportRange.seconds();
  sheet.rows=sheet.rows.filter(({c})=>c.end>from&&c.start<to);
@@ -2000,8 +2000,6 @@ $('loadP').onclick=async()=>{
  catch(e){if(generation===projectImportGeneration&&e.name!=='AbortError')alert(tr('masterOpenFailed',{message:errorText(e)}));}
 };
 $('imSrtBtn').onclick=()=>$('imSrt').click();$('imSugBtn').onclick=()=>$('imSug').click();
-for(const m of document.querySelectorAll('details.menu'))m.addEventListener('click',e=>{if(e.target.closest('button'))m.open=false});
-document.addEventListener('click',e=>{for(const m of document.querySelectorAll('details.menu[open]'))if(!m.contains(e.target))m.open=false});
 $('imJson').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)return importFile(f);};
 // The importer is inline so colleagues can see the channel, complete date and
 // audio name together. A receipt stores raw source time: never apply OFS twice.

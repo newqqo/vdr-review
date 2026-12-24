@@ -698,9 +698,9 @@ def map_snapshot(page) -> dict:
 
 
 def assert_default_folds(page) -> dict:
-    folds = page.locator("#transcriptionFlow,#navigationDetails,#viewOptions,#speakerOptions,#deliveryOptions,#about").evaluate_all(
+    folds = page.locator("#exportOptions,#importOptions,#navigationDetails,#viewOptions,#speakerOptions,#about").evaluate_all(
         "els=>Object.fromEntries(els.map(e=>[e.id,{tag:e.tagName,open:e.open}]))")
-    assert set(folds) == {"transcriptionFlow", "navigationDetails", "viewOptions", "speakerOptions", "deliveryOptions", "about"}
+    assert set(folds) == {"exportOptions", "importOptions", "navigationDetails", "viewOptions", "speakerOptions", "about"}
     assert page.locator("#keyHints kbd").all_text_contents() == ["Enter", "Esc", "Alt+←"]
     assert all(value["tag"] == "DETAILS" and not value["open"] for value in folds.values()), folds
     assert not page.locator("#editmode").is_checked()
@@ -953,7 +953,7 @@ def keyboard_conventions(page) -> dict:
     page.evaluate("document.activeElement?.blur?.()")
     # Esc closes whatever is open before it touches playback.
     for opener, shown in (("#viewOptions > summary", "#viewOptions[open]"), ("#about > summary", "#about[open]"),
-                          ("#tcbtn", "#tcpanel:not([hidden])"), ("#deliveryOptions > summary", "#deliveryOptions[open]")):
+                          ("#tcbtn", "#tcpanel:not([hidden])"), ("#exportOptions > summary", "#exportOptions[open]"), ("#importOptions > summary", "#importOptions[open]")):
         page.locator(opener).click()
         assert page.locator(shown).count() == 1, opener
         page.keyboard.press("Escape")

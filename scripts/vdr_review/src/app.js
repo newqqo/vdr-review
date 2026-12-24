@@ -73,7 +73,7 @@ const sheets = [...document.querySelectorAll('#about, .edfoot > details')];
 document.addEventListener('click', e => {
   for (const d of sheets) {
     if (!d.open || d.contains(e.target)) continue;
-    if (d.id === 'transcriptionFlow' && $('srtImportPanel')?.hidden === false) continue;
+    if (d.id === 'importOptions' && $('srtImportPanel')?.hidden === false) continue;
     d.open = false;
   }
 });
@@ -1603,7 +1603,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     if (/\.(?:exportReady|videoReady|exportCancelled)$/.test(exported.dataset.i18n || '')) exportedTimer = setTimeout(() => rawText('exportstatus', ''), 12000);
   }).observe(exported, { childList: true, characterData: true, subtree: true });
 
-  // ---- 匯出片段的起訖與聲道（export_range.js）----
+  // ---- 匯出的起訖與聲道（export_range.js）----
   const exportRange = VDRExportRange.create({ ...view, au, sel, parseDT: clock.read });
 
   // ---- 匯出聲道 WAV ＋ 來源清單（export_wav.js）----

@@ -1,6 +1,6 @@
 // @ts-check
-// 「匯出片段」的起訖與聲道：音檔、逐字稿和影片共用同一組選擇。勾選的聲道就是正在聽的聲道，可以改勾；改聽別的聲道時重新跟上。
-// The range and channels of "Export clip", one choice for the audio, the transcript and the video. The channels ticked
+// 「匯出」裡選的起訖與聲道：音檔、逐字稿和影片共用同一組選擇。勾選的聲道就是正在聽的聲道，可以改勾；改聽別的聲道時重新跟上。
+// The times and channels chosen in "Export", one choice for the audio, the transcript and the video. The channels ticked
 // are those being heard; they can be changed, and follow again when other channels are heard.
 const VDRExportRange = (() => {
 'use strict';

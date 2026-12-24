@@ -147,7 +147,7 @@ def test_primary_map_composer_and_save_are_visible_without_modes_or_consent():
     for identity in ["map", "edcompose", "edcomposeAdd", "saveP", "loadP", "playbtn", "seek"]:
         assert markup.nodes[identity]["details"] == []
         assert "hidden" not in markup.nodes[identity]["attrs"]
-    for identity in ["transcriptionFlow", "navigationDetails", "viewOptions", "speakerOptions", "deliveryOptions", "about"]:
+    for identity in ["exportOptions", "importOptions", "navigationDetails", "viewOptions", "speakerOptions", "about"]:
         assert markup.nodes[identity]["tag"] == "details"
         assert "open" not in markup.nodes[identity]["attrs"]
     # The few keys are on the page itself, not behind a button.
@@ -157,7 +157,9 @@ def test_primary_map_composer_and_save_are_visible_without_modes_or_consent():
     assert "navigationDetails" in markup.nodes["events"]["details"]
     assert all("viewOptions" in markup.nodes[identity]["details"] for identity in ["edq", "edcompact", "editmode", "edadd"])
     assert "speakerOptions" in markup.nodes["spkbar"]["details"]
-    assert "transcriptionFlow" in markup.nodes["imSrtBtn"]["details"]
+    # Every export in one panel; what is read in or cleared in the other.
+    assert all(markup.nodes[identity]["details"] == ["exportOptions"] for identity in ["exBundle", "exCopy", "exCsv", "exSrt", "exportStart", "exportRange", "exportCopy", "exportVideo", "exportWhole"])
+    assert all(markup.nodes[identity]["details"] == ["importOptions"] for identity in ["imSrtBtn", "imSugBtn", "edreset", "edclearcache"])
     assert not {"showAux", "tileConsent", "tips", "tipsok"}.intersection(markup.nodes)
     assert "body:not(.auxiliary)" not in source
     assert "#edtool.off{display:none}" in source
@@ -361,7 +363,7 @@ def test_primary_runtime_transcription_labels_are_not_tied_to_a_specific_service
     markup = WorkbenchMarkup()
     markup.feed(Path(SRC, "app.html").read_text(encoding="utf-8"))
     assert markup.nodes["imSrtBtn"]["attrs"]["data-i18n"] == "srt.import"
-    assert markup.nodes["imSrtBtn"]["details"] == ["transcriptionFlow"]
+    assert markup.nodes["imSrtBtn"]["details"] == ["importOptions"]
 
 
 def test_subtitle_list_fills_the_panel_between_header_and_composer_footer():
@@ -372,7 +374,7 @@ def test_subtitle_list_fills_the_panel_between_header_and_composer_footer():
     assert subtitles["parent"][1]["id"] == "edpanel"
     assert not {"edhead", "edfoot"}.intersection(subtitles["ancestor_classes"])
     assert subtitles["attrs"]["tabindex"] == "0" and subtitles["attrs"]["aria-label"] == "逐字稿句子清單"
-    for identity in ["edcomposer", "deliveryOptions"]:
+    for identity in ["edcomposer", "exportOptions", "importOptions"]:
         node = markup.nodes[identity]
         assert "edpanel" in node["ancestor_ids"] and "edfoot" in node["ancestor_classes"]
         assert "edhead" not in node["ancestor_classes"]

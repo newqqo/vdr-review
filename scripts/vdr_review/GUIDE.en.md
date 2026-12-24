@@ -177,7 +177,7 @@ When an urgent order is read back before it is finished: type the order, press "
 - If a line is on the wrong channel, click its label and pick the right one. The line you have just typed also gets the start and end of what was heard there. "Undo" takes it back.
 - Click any line to edit it; there is no need to change the channel first.
 - When there are lines on a channel you are not listening to, a button such as "+ V1: 8" appears beside the title "Transcript". Press it to hear that channel and list its lines as well.
-- "Export clip" starts with the channels being heard ticked; see [Exporting part of a recording](#exporting-part-of-a-recording). The SRT under "Export and manage" and the WAV in the results package are of the channel in the channel list; the package has the subtitles of each channel with lines, and the review sheet has every channel.
+- "Choose the times and channels" in "Export" starts with the channels being heard ticked; see [Exporting part of a recording](#exporting-part-of-a-recording). "SRT of this channel" and the WAV in the results package are of the channel in the channel list; the package has the subtitles of each channel with lines, and the review sheet has every channel.
 
 ### Selecting and editing
 
@@ -202,9 +202,11 @@ Lines you type yourself need no confirming. Lines imported from subtitles are ma
 
 ### Starting from a transcription tool
 
-1. Press "Export clip / Import SRT", choose the range, tick the channels, and press "Audio (WAV)", or "Whole recording (WAV)" for all of it. For each channel the ZIP holds a WAV, a time-alignment JSON and a source manifest.
+1. Press "Export", choose the range, tick the channels, and press "Audio (WAV)", or "Whole recording (WAV)" for all of it. For each channel the ZIP holds a WAV, a time-alignment JSON and a source manifest.
 2. Transcribe that WAV with any tool that supports SRT.
-3. Press "Import SRT", choose the SRT file, check the channel and "Time alignment", and press "Confirm alignment and import into M1" (M1 stands for the channel chosen). "Time alignment" lists the WAV files exported in this case, and the one with the same name is already chosen; if yours is missing, choose the time-alignment JSON of that channel, or "Enter audio start manually". Lines already on the channel are kept. Imported lines are marked "Not listened yet" and must be checked by listening. A subtitle file holds text only: notes such as [Unclear] stay in the text and do not become marks. To keep marks and speakers, open the case file instead.
+3. Press "Import SRT" in "Import and clear", choose the SRT file, check the channel and "Time alignment", and press "Confirm alignment and import into M1" (M1 stands for the channel chosen). "Time alignment" lists the WAV files exported in this case, and the one with the same name is already chosen; if yours is missing, choose the time-alignment JSON of that channel, or "Enter audio start manually". Lines already on the channel are kept. Imported lines are marked "Not listened yet" and must be checked by listening. A subtitle file holds text only: notes such as [Unclear] stay in the text and do not become marks. To keep marks and speakers, open the case file instead.
+
+"Import speaker suggestions (voiceprint)" in "Import and clear" reads what a voice comparison tool suggests as the speaker of each line. The file is JSON: `{"method": "…", "suggestions": {"M1": {"12": {"spk": "…", "score": 0.91, "margin": 0.35, "confident": true}}}}`; the keys are the channel and the `id` of the line in the case file. A suggestion shows on its line and is taken over only when you click it.
 
 ### Saving the case
 
@@ -393,20 +395,24 @@ The VDR clock may be wrong. Press "Clock not corrected" in the playback bar to o
 
 ### What each export covers
 
+"Export" below the transcript holds the transcript, the audio and the video: the whole period above, the times and channels you choose below. Events, values, raw sentences and screens are exported from their own panels.
+
 | Output | What it covers |
 | --- | --- |
+| Export investigation results (ZIP) | Among others the case file, the review table of all channels, the WAV of the selected channel, the SRT of each channel with lines and the full event sequence; see [Contents of the exports](#contents-of-the-exports) |
+| "Copy transcript" under "The whole period" | The lines of all channels in the loaded range in time order, as three columns: time, recorded speech, remarks. Nothing is saved; paste it into Word or Excel |
+| Table (CSV) | The review table of all channels; see [Review CSV](#review-csv) |
+| SRT of this channel | The lines in the loaded range on the channel in the channel list |
+| Audio (WAV) | The chosen range on the channels ticked; see [Exporting part of a recording](#exporting-part-of-a-recording) |
+| "Copy transcript" under "Choose the times and channels" | The lines in the chosen range on the channels ticked, with the same columns as under "The whole period" |
+| Video (MP4) | Screens and ship's state of the chosen range, with the transcript and sound of the channels ticked; see [Making a video](#making-a-video) |
+| Whole recording (WAV) | The channels ticked from the start of the recording to its end, whatever the range |
+| Printable transcript in "Handover check" | Lines of all loaded channels that overlap the range, in time order; lines that cross a boundary keep their full text and times |
+| "Copy table" in Events | The events listed now, each with the ship's state at that time. Nothing is saved; paste it into Word or Excel. See [Events](#events) |
 | Event CSV from the screen | All events that match the current type filter and search, including those on other pages; under "By alarm", the alarm table as listed |
 | Values CSV | Position, speed, course, rudder, telegraph, revolutions and more over the loaded range, one row every 1–60 seconds |
 | Raw sentences CSV | Every sentence in the loaded range that passes the filter of "Raw sentences" |
 | Saved radar / ECDIS picture | The image shown now, as PNG |
-| "Audio (WAV)" in Export clip | The chosen range on the channels ticked; see [Exporting part of a recording](#exporting-part-of-a-recording) |
-| "Copy transcript" in Export clip | The lines in the chosen range on the channels ticked, with the same columns as "Copy transcript" below |
-| "Video (MP4)" in Export clip | Screens and ship's state of the chosen range, with the transcript and sound of the channels ticked; see [Making a video](#making-a-video) |
-| Export investigation results (ZIP) | Among others the case file, the review table of all channels, the WAV of the selected channel, the SRT of each channel with lines and the full event sequence; see [Contents of the exports](#contents-of-the-exports) |
-| "Copy table" in Events | The events listed now, each with the ship's state at that time. Nothing is saved; paste it into Word or Excel. See [Events](#events) |
-| "Copy transcript" in Export and manage | The lines of all channels in the loaded range in time order, as three columns: time, recorded speech, remarks. Nothing is saved; paste it into Word or Excel |
-| Single files | The review CSV, or the SRT of this channel |
-| Printable transcript | Lines of all loaded channels that overlap the range, in time order; lines that cross a boundary keep their full text and times |
 
 "Copy" puts the whole table on the clipboard with one click; nothing has to be selected first. Pasted into Word or Excel it is a table.
 
@@ -416,7 +422,7 @@ The VDR clock may be wrong. Press "Clock not corrected" in the playback bar to o
 
 For example ten minutes of two microphones and one VHF:
 
-1. Press "Export clip / Import SRT". Press "Now" beside the start when playback is at the beginning, and "Now" beside the end when it is at the end, or type the times; the time of day alone is enough.
+1. Press "Export" and fill in the times under "Choose the times and channels": press "Now" beside the start when playback is at the beginning, and "Now" beside the end when it is at the end, or type the times; the time of day alone is enough.
 2. Tick the channels. Those being heard are ticked at first, and again whenever you listen to other channels.
 3. Press what you need: "Audio (WAV)", "Copy transcript" or "Video (MP4)".
 
@@ -611,7 +617,7 @@ Only the few you use all the time. For everything else, press the buttons on scr
 
 - Recordings, transcripts, AIS and cases are processed only in the browser on this computer. Only three things use the network, and you choose each: the NLSC basemap, "Check for updates" ("Download offline version" online), and web links you click.
 - When "Check for updates" finds a new version, press "Download new version". The tool checks its SHA-256 first; then press "Save file" and replace your current HTML file. The save window suggests the name of the file you have open; under another name, the old version stays where it is.
-- The browser keeps transcripts, settings, the folders you opened, where the last case file is, where you stopped and the recording index, but no audio. On a shared computer, press "Clear all case copies in this browser" in "About" when you are done. To clear only this case, use "Export and manage" → "⋯ Import and clear".
+- The browser keeps transcripts, settings, the folders you opened, where the last case file is, where you stopped and the recording index, but no audio. On a shared computer, press "Clear all case copies in this browser" in "About" when you are done. To clear only this case, press "Clear this case’s browser copy" in "Import and clear".
 
 ## Troubleshooting
 

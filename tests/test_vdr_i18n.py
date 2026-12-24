@@ -25,10 +25,10 @@ def test_default_is_deterministic_traditional_chinese_with_english_fallback_and_
     result = run_i18n("""
 console.log(JSON.stringify({locale:I.getLocale(),default:I.DEFAULT_LOCALE,fallback:I.FALLBACK_LOCALE,
  locales:I.availableLocales(),play:I.t('action.play'),playing:I.t('playback.playing'),
- current:I.t('playback.currentPosition'),srt:I.t('srt.title'),unknown:I.t('unknown.key')}));
+ current:I.t('playback.currentPosition'),srt:I.t('srt.import'),unknown:I.t('unknown.key')}));
 """)
     assert result == {"locale": "zh-TW", "default": "zh-TW", "fallback": "en", "locales": ["en", "ja", "zh-CN", "zh-TW"],
-                      "play": "播放", "playing": "▶ 播放中", "current": "⏸ 目前位置", "srt": "匯出片段／匯入 SRT", "unknown": "unknown.key"}
+                      "play": "播放", "playing": "▶ 播放中", "current": "⏸ 目前位置", "srt": "匯入 SRT", "unknown": "unknown.key"}
 
 
 @pytest.mark.parametrize("languages,expected", [
@@ -181,7 +181,7 @@ def test_core_language_keys_and_placeholders_match_and_do_not_embed_transcriptio
     required = {"action.confirmDeleteCue", "action.chooseCue", "action.playCue", "action.resume", "action.delete",
                 "playback.playing", "playback.currentPosition", "playback.playingReplayLabel", "playback.playCueLabel",
                 "review.new", "review.unclear", "review.confirm", "review.unassignedSpeaker",
-                "workbench.inputPlaceholder", "workbench.inputTitle", "srt.title", "srt.import", "srt.alignment"}
+                "workbench.inputPlaceholder", "workbench.inputTitle", "srt.import", "srt.alignment"}
     assert required <= set(dictionaries["en"])
     for values in dictionaries.values():
         for key, value in values.items():
