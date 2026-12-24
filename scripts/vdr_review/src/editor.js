@@ -391,7 +391,7 @@ function alignValidated(state,shift){
 let resumed=null;const oldProgress=[];
 for(const L of(ctx.legacy||[])){try{const d=JSON.parse(localStorage.getItem(L.key)||'null');if(ReviewState.validProgress(d))oldProgress.push({...L,data:d})}catch(e){}}
 // A copy this version cannot read is put aside before anything is written over it, and offered again when it can be read.
-const REFUSED=KEY+'_refused',LEFT=KEY+'_left';
+const REFUSED=KEY+'_refused',LEFT=KEY+'_left',PLACE=KEY+'_at';
 let refused=null;
 try{const text=localStorage.getItem(REFUSED);
  if(text!==null){const raw=JSON.parse(text);refused={raw,data:VDRProject.validateImport(raw,ctx.recordingId)};
@@ -2265,7 +2265,7 @@ window.addEventListener('storage',e=>{if(shared||e.newValue===null||e.key!==HAIL
 hail();
 // Removes this recording's browser copies and stops writing new ones until the page is reloaded.
 function caseKeys(){
- const keys=new Set([KEY,SKEY,LEFT,...(ctx.legacy||[]).flatMap(L=>[L.key,L.key+':extra'])]);
+ const keys=new Set([KEY,SKEY,LEFT,PLACE,...(ctx.legacy||[]).flatMap(L=>[L.key,L.key+':extra'])]);
  const prefix='vdrreview4:'+ctx.recordingId+':';
  for(let i=0;i<localStorage.length;i++){
   const key=localStorage.key(i);
@@ -2309,8 +2309,20 @@ renderSpk();render();lastState=reviewSnapshot();lastContent=content();status();i
 if(opened)ctx.caseFile?.get().then(last=>{if(last?.mark!==opened||files.handle())return;files.recall(last.handle,unsure?'':opened);
  if(resumed&&flashContent===resumed)flash(()=>resumed()+tr('savesTo',{name:last.handle.name}));}).catch(()=>{});
 window.addEventListener('beforeunload',e=>{finishCompose();flushTyping();if(!leaving&&files.dirty()){e.preventDefault();e.returnValue=tr('unloadUnsaved');}});
-window.addEventListener('pagehide',flushTyping);
-document.addEventListener('visibilitychange',()=>{if(document.hidden)flushTyping();});
+// Where this visit stops, for the next one: in this browser only, never in the case file.
+const PERIOD=[T0,ctx.dur].join();
+function keepPlace(){if(!cacheOff)try{localStorage.setItem(PLACE,JSON.stringify({period:PERIOD,ch:sel.value,t:au.currentTime||0}));}catch(_){}}
+/** Back to the channel and time where the last visit stopped, when it was of the same period. */
+function goBack(){
+ let last;try{last=JSON.parse(localStorage.getItem(PLACE)||'null');}catch(_){}
+ if(last?.period!==PERIOD||!CH.includes(last.ch)||typeof last.t!=='number'||!(last.t>=1&&last.t<ctx.dur-1))return;
+ if(sel.value!==last.ch){sel.value=last.ch;sel.dispatchEvent(new Event('change'));}
+ au.currentTime=last.t;
+ const found=resumed;resumed=()=>(found?found()+tr('backThere',{time:fmtLT(last.t)}):tr('backAt',{time:fmtLT(last.t)}));flash(resumed);
+}
+au.addEventListener('pause',keepPlace);
+window.addEventListener('pagehide',()=>{flushTyping();keepPlace();});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){flushTyping();keepPlace();}});
 const oldBox=$('legacyProgress');oldBox.hidden=oldProgress.length===0;
 if(oldProgress.length){
  const picker=$('legacyChoice');picker.innerHTML='';
@@ -2356,7 +2368,7 @@ function refreshLanguage(){
  if(Date.now()<flashUntil&&flashContent)$('edsave').textContent=$('edsave').title=flashContent();
 }
 const disposeI18n=VDRI18n.onChange(()=>{refreshLanguage();if(dialog.open)previewHandoff();});
- return {state:()=>state,listed,render:()=>render(true),changed:save,dirty:files.dirty,disposeI18n,stopCache,caching:()=>!cacheOff&&cacheOK,leave(){finishCompose();flushTyping();leaving=true;},refreshMedia(){drawStrip();drawWave();renderVhf();},nudge};
+ return {state:()=>state,listed,render:()=>render(true),changed:save,dirty:files.dirty,disposeI18n,stopCache,caching:()=>!cacheOff&&cacheOK,leave(){finishCompose();flushTyping();leaving=true;},goBack,refreshMedia(){drawStrip();drawWave();renderVhf();},nudge};
 }
 const api={init,createFileSession,checkSuggestions,settleTimings,parseSrt,readSrtFile,validateTranscriptionReceipt,srtAlignment,countSrtOverlaps,waveWindow,waveTimeAt,activityWindow};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.Editor=api;

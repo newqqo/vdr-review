@@ -642,7 +642,7 @@ $('clearCaches').onclick = async () => {
     }
   } catch { failed = true; }
   try { local = await VDRLocal.counts(); } catch { failed = true; }
-  const count = keys.length ? keys.filter((k) => !/(_sugg|_refused|_left|:extra)$/.test(k)).length || keys.length : 0, folders = local.folders;
+  const count = keys.length ? keys.filter((k) => !/(_sugg|_refused|_left|_at|:extra)$/.test(k)).length || keys.length : 0, folders = local.folders;
   if (!keys.length && !local.folders && !local.indexes) { text('cachemsg', failed ? 'clearFailed' : 'clearAllNone'); return; }
   if (!confirm(tr('clearAllConfirm', { count, folders }))) return;
   if (activeEditor?.stopCache() === false) failed = true;
@@ -1795,6 +1795,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     if (changed) refreshActivity(ch, changed);
     if (mediaFrame === null) mediaFrame = requestAnimationFrame(flushMedia);
   };
+  editor.goBack();
   await au.ready.catch(() => {}); // the player says why it cannot read the first minute, and playing tries again
   renderDataStatus(); tick(); drawSeekmap(); queueSeq();
   const refreshMainLanguage = () => {
