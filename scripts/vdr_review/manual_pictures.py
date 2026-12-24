@@ -103,11 +103,11 @@ def capture(browser, html: Path, folder: Path, out: Path, language: str) -> dict
         page.locator("#toolDock [data-tab=event]").click()
         # A clip: the sheet, and a picture of the video it makes. A click outside the sheet closes it.
         page.locator("#radarTabs [data-k='0']").click()
-        page.locator("#transcriptionFlow > summary").click()
+        page.locator("#exportOptions > summary").click()
         page.locator("#exportStart").fill("2030-01-01 16:00:30")
         page.locator("#exportEnd").fill("2030-01-01 16:00:45")
         page.locator("#exportEnd").blur()
-        shot("clip", "#transcriptionFlow > summary", "#transcriptionFlow > .sheet")
+        shot("clip", "#exportOptions > summary", "#exportOptions > .sheet")
         with page.expect_download() as download:
             page.locator("#exportVideo").click()
         keep("video", base64.b64decode(page.evaluate(FRAME_JS, base64.b64encode(Path(download.value.path()).read_bytes()).decode())))

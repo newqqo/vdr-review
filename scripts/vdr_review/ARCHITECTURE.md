@@ -55,7 +55,7 @@ English version below.
 | | `view_clock.js` | 錄音的時鐘：校正秒數與依據、錄音裡的位置與時間互相換算（`at`、`place`）、校正面板與「跳轉」欄。校正只移動聲音，句子、警報與畫面的時間不動。可在 Node 載入。 |
 | | `view_seek.js` | 進度條與下方的總覽：刻度、已打的句子、缺段，以及事件與輸入變化的記號。可在 Node 載入。 |
 | | `view_coverage.js` | 「資料檢核」的圖：各聲道、儀器數值、AIS 與畫面在哪些時段有資料；比平常間隔長得多才算缺口。可在 Node 載入。 |
-| | `export_range.js` | 「匯出片段」的起訖與勾選的聲道，音檔、逐字稿和影片共用。 |
+| | `export_range.js` | 「匯出」裡選的起訖與聲道，音檔、逐字稿和影片共用。 |
 | | `export_wav.js` | 匯出聲道 WAV、轉錄時間對照與來源清單（ZIP，可含多個聲道）。 |
 | | `export_video.js`、`mp4.js` | 把一段時間畫成影片：畫面、AIS 船位圖、船況、勾選聲道的逐字稿與聲音，用瀏覽器的 WebCodecs 編碼；`mp4.js` 只排 MP4 檔案結構，可在 Node 測試。 |
 
@@ -158,7 +158,7 @@ the build and tests work, and where a new VDR format plugs in. See [GUIDE.en.md]
 | | `view_clock.js` | The clock of the recording: its correction and the stated basis, places in the recording as times and back (`at`, `place`), the correction panel and the field to go to a time. The correction moves the sound only, never the times of sentences, alarms or pictures. Loads in Node. |
 | | `view_seek.js` | The seek bar and the overview under it: ticks, typed lines, missing sound, and the marks of events and of changes of the inputs. Loads in Node. |
 | | `view_coverage.js` | The chart in "Data check": when each sound channel, kind of value, AIS and screen was recorded. A silence is a gap only when it is long for that source. Loads in Node. |
-| | `export_range.js` | The range and the channels ticked in "Export clip", shared by the audio, the transcript and the video. |
+| | `export_range.js` | The times and channels chosen in "Export", shared by the audio, the transcript and the video. |
 | | `export_wav.js` | Channel WAV export with the alignment file and the source receipt; one ZIP for several channels. |
 | | `export_video.js`, `mp4.js` | Draws a stretch of time as a video: screens, an AIS plot, the ship's state, the transcript and sound of the channels ticked, encoded by the browser's WebCodecs. `mp4.js` only lays out the MP4 file and is testable in Node. |
 

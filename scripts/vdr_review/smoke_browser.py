@@ -757,8 +757,8 @@ def run(html: Path, executable: str, out: Path) -> dict:
         main = page.evaluate("JSON.parse(smokeWrites[1])")
         result["same_handle_saved_twice"] = main["state"]["A1"][0]["text"] == "SYNTHETIC final"
         assert result["same_handle_saved_twice"]
-        # The hand-off export sits in the collapsed "export / other" section, as people find it.
-        page.locator("#deliveryOptions > summary").click()
+        # The hand-off export sits in the collapsed export panel, as people find it.
+        page.locator("#exportOptions > summary").click()
         with page.expect_download() as download:
             page.locator("#exBundle").click()
         package = out / "synthetic-handoff.zip"

@@ -344,12 +344,12 @@ def reveal_control(page, selector: str) -> None:
 
 
 def ticked_channels(page) -> list[str]:
-    """The channels ticked in "Export clip"."""
+    """The channels ticked in "Export"."""
     return page.locator("#exportChannels input").evaluate_all("list => list.filter(e => e.checked).map(e => e.value)")
 
 
 def tick_channels(page, *channels: str) -> None:
-    """Tick these channels in "Export clip" and no other."""
+    """Tick these channels in "Export" and no other."""
     for tick in page.locator("#exportChannels input").all():
         if tick.is_checked() != (tick.get_attribute("value") in channels):
             tick.click()
