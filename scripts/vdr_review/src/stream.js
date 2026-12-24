@@ -304,7 +304,8 @@ function* buildStore({ audio, W0, W1, decodeAudio, decodeG726 = decodeAudio, onU
     // to the sound over a long file and a file whose length is no multiple of a bin leaves no unread bin at its end.
     const step = c.rate / envRate, hop = Math.round(step), from = r.offset + lead;
     const lo = Math.max(0, Math.round(from / step));
-    const hi = env.length ? Math.min(c.env.length, Math.round((r.offset + decoded.length) / step)) : lo;
+    // The last bin of the loaded range is read as well when only a part of it is inside.
+    const to = r.offset + decoded.length, hi = !env.length ? lo : to >= Math.round(duration * c.rate) ? c.env.length : Math.min(c.env.length, Math.round(to / step));
     if (hi > lo) {
       // A lead can change during a re-decode that has no notification of
       // its own. Accumulate until the same update as the original full scan.
@@ -950,7 +951,10 @@ function createPlayer({ element, store, channel, status = () => {}, onUpdate = (
     if (!accepted) return;
     element.currentTime = Math.min(part.end - part.start, Math.max(0, target - part.start));
     loading = false; anchor = target; status('', null); emit('loadedmetadata'); emit('seeked', reason); emit('timeupdate');
-    if (desiredPlaying && target < store.duration) await element.play();
+    if (!desiredPlaying) return;
+    // A jump to the end stops there, as playing up to it does.
+    if (target >= store.duration) { desiredPlaying = false; emit('pause'); emit('ended'); return; }
+    await element.play();
     if (desiredPlaying) preload();
   }
   function prepare(time = globalTime(), force = false, reason = 'user') {
@@ -975,13 +979,15 @@ function createPlayer({ element, store, channel, status = () => {}, onUpdate = (
     get readyState() { return loading ? 0 : element.readyState; },
     get error() { return error; },
     get channel() { return currentChannel; },
+    /** Where playing begins again after the end; the start when not given. @type {(() => number) | null} */
+    again: null,
     get playbackRate() { return element.playbackRate; },
     set playbackRate(v) { element.playbackRate = v; emit('ratechange'); },
     get volume() { return element.volume; }, set volume(v) { element.volume = v; },
     get muted() { return element.muted; }, set muted(v) { element.muted = !!v; },
     async play() {
       if (dead) throw coreError('stream.playerClosed');
-      if (globalTime() >= store.duration) await prepare(0);
+      if (globalTime() >= store.duration) await prepare(api.again?.() ?? 0);
       // Stopped just where one piece of sound ends: the browser would start that piece again.
       else if (!loading && current && globalTime() >= current.end) await prepare(current.end, true, 'buffer');
       if (!desiredPlaying) { desiredPlaying = true; emit('play'); }
