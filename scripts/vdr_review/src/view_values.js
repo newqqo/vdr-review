@@ -6,7 +6,7 @@
   'use strict';
   const node = typeof module !== 'undefined' && module.exports;
   const VDR = node ? require('./vdr.js') : root.VDR, VDRTrend = node ? require('./view_trend.js') : root.VDRTrend;
-  const { lastT, sourceNames } = node ? require('./view_util.js') : root.VDRViewUtil;
+  const { lastT, sourceNames } = node ? require('./view_util.js') : root.VDRViewUtil, REPORT = node ? require('./report.js') : root.VDRReport;
   const STEPS = [1, 2, 5, 10, 30, 60], WIND_MS = 10000;
   /** To knots, by the MWV and MWD unit letter. */
   const KNOTS = /** @type {Record<string, number>} */ ({ N: 1, M: 3600 / 1852, K: 1 / 1.852, S: 1609.344 / 1852 });
@@ -47,13 +47,8 @@
     }
     return out;
   }
-  /** Text is quoted and cannot start a formula in a spreadsheet; numbers stay numbers. @param {any} v */
-  function cell(v) {
-    if (v == null || Number.isNaN(v)) return '';
-    if (typeof v === 'number') return String(v);
-    const x = /^\s*[=+@-]/.test(v) ? "'" + v : v;
-    return '"' + x.replace(/"/g, '""') + '"';
-  }
+  /** Numbers without quotes, text in quotes. @param {any} v */
+  const cell = v => v == null || Number.isNaN(v) ? '' : typeof v === 'number' ? String(v) : REPORT.csvCell(v);
   /**
    * The whole table as parts of a file. `rest` gives the page a turn between parts, because a day at one second has 86 400 rows.
    * @param {Column[]} list

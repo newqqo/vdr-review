@@ -16,6 +16,8 @@ const TYPED=typeof module!=='undefined'&&module.exports?require('./typed.js'):ro
 const WAVES=typeof module!=='undefined'&&module.exports?require('./waves.js'):root.VDRWaves;
 /** @type {typeof import('./srt.js')} */
 const SRT=typeof module!=='undefined'&&module.exports?require('./srt.js'):root.VDRSrt;
+/** @type {typeof import('./export_text.js')} */
+const TEXTS=typeof module!=='undefined'&&module.exports?require('./export_text.js'):root.VDRTextFiles;
 // A speaker-suggestion file is outside input: check every entry before it replaces the current
 // suggestions, so accepting one can never write an invalid speaker that blocks saving.
 function checkSuggestions(d){
@@ -166,7 +168,6 @@ function parseT(value){
  const seconds=fields.reduce((total,n)=>total*60+n,0);
  return seconds>3155760000?null:input.startsWith('-')?-seconds:seconds;
 }
-const srtT=s=>{const ms=Math.max(0,Math.round(s*1000)),h=Math.floor(ms/3600000),m=Math.floor(ms%3600000/60000),x=Math.floor(ms%60000/1000),r=ms%1000;return [h,m,x].map(n=>String(n).padStart(2,'0')).join(':')+','+String(r).padStart(3,'0')};
 const esc=s=>String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
 let uid=1,state={},spks=DEFAULT_SPK.slice(),spkColor={};
 let flashUntil=0,applying=false,previousProject=null,cacheOK=true,cacheOff=false,shared=false,leaving=false,migrationInfo=null,importHistory=[];
@@ -1198,73 +1199,7 @@ document.addEventListener('keydown',e=>{
 });
 function dlBlob(name,blob){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000)}
 const dl=(name,text,type)=>dlBlob(name,new Blob(['﻿'+text],{type}));
-// Who said what, and what is still open about it: the subtitles are read without the case.
-function subtitle(c){const text=(c.text||'').replace(/^\s*\n|\n\s*(?=\n|$)/g,'');return (c.spk?ui('report.said',{speaker:c.spk,text}):text)+report.marks(c);}
-function srtText(ch=sel.value){return ReviewState.clipCues(linesOn(ch),ctx.dur||Infinity).filter(c=>subtitle(c).trim()).map((c,i)=>(i+1)+'\n'+srtT(c.start)+' --> '+srtT(c.end)+'\n'+subtitle(c)+'\n').join('\n');}
-// Named as the WAV of the same channel and window: a player and the import find one by the other.
-// Named as the sound file of the same range (clipName in export_wav.js).
-const srtName=(ch=sel.value)=>{const at=s=>fmtDate(s,OFS()).slice(0,23).replace(/\.000$/,'').replace(/[-: .]/g,'');return ctx.NAME+'_'+ch+'_'+at(0)+'-'+at(ctx.dur||0)+'.srt';};
-// Snapshot only primitive cue fields and the QA decision at the click. A
-// later wave decode, edit, language switch or clock correction must never
-// leak into an export that is still formatting the instrument columns.
-function prepareCsv(bundle=false){
- // Each call owns the array. Escape cells in place and put the common
- // closing/opening quotes in the separator.
- const line=values=>{
-  for(let i=0;i<values.length;i++){
-   let s=String(values[i]??'');
-   if(/^\s*[=+@-]/.test(s))s="'"+s;
-   values[i]=s.includes('"')?s.replace(/"/g,'""'):s;
-  }
-  return '"'+values.join('","')+'"';
- };
- const asTyped=v=>report.changes(v||'')?"'"+v:v;
- const o=OFS(),ship=ctx.shipState,dur=ctx.dur||Infinity;
- const headers=tr('csvHeaders').split('|');
- headers.splice(5,0,o?tr('correctedHeader',{offset:(o>0?'+':'')+o}):tr('uncorrectedHeader'));
- const locale=VDRI18n.getLocale(),places=report.numbered(state),head='\uFEFF'+line(ship?headers.concat(ship.headers()):headers),rows=[];
- for(const ch of Object.keys(state).sort()){
-  const loaded=CH.includes(ch),pending=PENDING(ch),overlaps=report.gapTest(report.realGaps(GAPS(ch),dur));
-  const gap=pending?tr('qaIndexGap')+tr('qaPending'):tr('qaGap');
-  const clear=pending?tr('qaIndexClear')+tr('qaPending'):tr('qaClear');
-  (state[ch]||[]).forEach((c,i)=>{
-   const absent=c.end<=0||c.start>=dur||!loaded;
-   const qa=absent?tr('qaNotLoaded'):(overlaps(c)?gap:clear)+(c.start<0||c.end>dur?tr('qaOutside'):'');
-   rows.push({ch,index:i+1,start:c.start,end:c.end,spk:c.spk,text:c.text,status:report.flags(c,report.readbackOf(c,ch,places)).join(locale==='en'?', ':'、'),orig:c.orig,
-    overlap:c.ovl?tr('yes'):'',qa:qa+(c.timing_review?tr(c.timing_review.reason==='srt_zero_duration'?'qaTimingSrt':'qaTiming'):'')});
-  });
- }
- function render(from,to){
-  const lines=[];
-  for(let i=from;i<to;i++){
-   const c=rows[i],row=[c.ch,c.index,fmtT2(c.start),fmtT2(c.end),fmtDate(c.start),o?fmtDate(c.start,o):'',
-    asTyped(c.spk),asTyped(c.text),c.status,c.overlap,c.qa,asTyped(c.orig)];
-   lines.push(line(ship?row.concat(ship.atOffset?ship.atOffset(c.start,o):ship.at(c.start)):row));
-  }
-  return lines.length?'\r\n'+lines.join('\r\n'):'';
- }
- // Preserve immediate delivery on small cases and for editor hosts that
- // cannot query readings at a captured clock offset.
- if(rows.length<512||(ship&&!ship.atOffset)){
-  const text=head+render(0,rows.length);
-  const file=bundle?text:new Blob([text],{type:'text/csv'});
-  return ()=>file;
- }
- return async(check=VDRProject.yieldTask)=>{
-  let due=performance.now()+7;
-  const parts=[head];
-  for(let i=0;i<rows.length;i+=128){
-   const end=Math.min(rows.length,i+128);
-   // Split only at a CRLF, never within a field or a surrogate pair.
-   const text=VDRI18n.withMessageLocale(locale,()=>render(i,end));
-   parts.push(bundle?text:new Blob([text]));
-   if(end<rows.length&&performance.now()>=due){await check();due=performance.now()+7;}
-  }
-  // The bundle API exposes the CSV as text, including its BOM. A direct
-  // download can retain the already encoded, independently sized pieces.
-  return bundle?parts.join(''):new Blob(parts,{type:'text/csv'});
- };
-}
+const texts=TEXTS.create({lines:()=>/** @type {any} */(state),channels:CH,name:()=>ctx.NAME,duration:()=>ctx.dur,offset:OFS,elapsed:fmtT2,date:fmtDate,gaps:GAPS,pending:PENDING,ship:()=>ctx.shipState});
 const projectName=()=>ctx.NAME+tr('projectSuffix');
 /** @type {typeof import('./report.js')} */
 const report=typeof module!=='undefined'&&module.exports?require('./report.js'):root.VDRReport;
@@ -1301,10 +1236,10 @@ $('exportCopy').onclick=copying(()=>{
  sheet.rows=sheet.rows.filter(({c})=>c.end>from&&c.start<to);
  return sheet;
 });
-$('exSrt').onclick=()=>{finishCompose();flushTyping();dl(srtName(),srtText(),'text/plain');};
+$('exSrt').onclick=()=>{finishCompose();flushTyping();dl(texts.srtName(sel.value),texts.srt(sel.value),'text/plain');};
 $('exCsv').onclick=()=>{
  finishCompose();flushTyping();
- const name=ctx.NAME+tr('csvSuffix'),build=prepareCsv(),file=/** @type {any} */(build());
+ const name=ctx.NAME+tr('csvSuffix'),file=/** @type {any} */(texts.csv()(VDRProject.yieldTask));
  if(file instanceof Blob)dlBlob(name,file);
  else return file.then(blob=>dlBlob(name,blob));
 };
@@ -1332,7 +1267,7 @@ async function saveCase(){finishCompose();save();
 // Moved away or deleted: the next save asks for a file.
 function lostFile(){const name=files.handle().name||projectName();files.drop(name);flash(()=>tr('fileLost',{name}));}
 $('exBundle').onclick=async()=>{finishCompose();save();const button=$('exBundle');button.disabled=true;flash(()=>tr('bundleBusy'));
- try{const d=VDRProject.serializeProject(handOver()),ch=sel.value,csv=prepareCsv(true),said=CH.map(x=>[x,srtText(x)]).filter(([,text])=>text);
+ try{const d=VDRProject.serializeProject(handOver()),ch=sel.value,csv=texts.csv(true),said=CH.map(x=>[x,texts.srt(x)]).filter(([,text])=>text);
   // Use the serialized project as a frozen snapshot. Later edits, locale
   // changes and clock corrections must not leak into a long-running export.
   const sheet=reviewSheet(JSON.parse(d));
@@ -1341,7 +1276,7 @@ $('exBundle').onclick=async()=>{finishCompose();save();const button=$('exBundle'
    {name:projectName(),data:d},
    table,
    // The subtitles of every channel with lines, whichever one is chosen; without any line, the empty file of the chosen one.
-   ...(said.length?said:[[ch,'']]).map(([x,text])=>({name:srtName(x),data:'\uFEFF'+text})),
+   ...(said.length?said:[[ch,'']]).map(([x,text])=>({name:texts.srtName(x),data:'\uFEFF'+text})),
    {name:tr('bundleReadme'),data:'\uFEFF'+readme}];
   const events=ctx.investigationEventsCsv(true);
   await ctx.bundleEntries(ch,async(entries,check,receipt)=>{

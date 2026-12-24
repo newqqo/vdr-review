@@ -195,6 +195,13 @@ function stamps(/** @type {number[]} */ times, /** @type {number} */ zone) {
 }
 /** What a spreadsheet would not leave as it is written: a formula, 005 (a course), 1-2 or 10:30 (a date, a time), a long number. @param {string} v */
 const changes = v => /^\s*(?:[=+@-]|(?:0\d[\d.]*|\d+(?:[-/:]\d+)+|\d{12,})\s*$)/.test(v);
+/** Text that a spreadsheet would take for a formula gets an apostrophe before it. @param {string} v */
+const asText = v => /^\s*[=+@-]/.test(v) ? "'" + v : v;
+/** A cell of a CSV file, in quotes. A number stays a number. @param {any} v */
+function csvCell(v) {
+  const x = typeof v === 'string' ? asText(v) : String(v ?? '');
+  return '"' + (x.includes('"') ? x.replace(/"/g, '""') : x) + '"';
+}
 // A table to paste into a document: HTML for Word and Excel, tabs for anything else. The first column stays on one line.
 function grid(/** @type {string[]} */ head, /** @type {string[][]} */ rows) {
   // As text, so that Excel neither turns the times into dates nor takes a line that begins with = for a formula.
@@ -203,7 +210,7 @@ function grid(/** @type {string[]} */ head, /** @type {string[][]} */ rows) {
   const html = '<meta charset="utf-8"><table style="border-collapse:collapse"><thead><tr>' + head.map(v => cell('th', v)).join('') + '</tr></thead><tbody>'
     + rows.map(r => '<tr>' + r.map((v, i) => cell('td', v, i ? '' : 'white-space:nowrap')).join('') + '</tr>').join('') + '</tbody></table>';
   // Pasted without the formatting, only a leading apostrophe keeps a cell text; the review CSV does the same.
-  const plain = (/** @type {string} */ v) => /^\s*[=+@-]/.test(v) ? plain("'" + v) : /["\t\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+  const plain = (/** @type {string} */ v) => { const x = asText(v); return /["\t\r\n]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x; };
   return { count: rows.length, html, text: [head, ...rows].map(r => r.map(plain).join('\t')).join('\r\n') + '\r\n' };
 }
 // The transcript as a table to paste: time, who said what, remarks.
@@ -250,6 +257,6 @@ function printable(s, audio) {
   }).join('');
   return header + '<table class="cues"><thead><tr>' + columns + '</tr></thead><tbody>' + body + '</tbody></table></body></html>';
 }
-const api = { summarize, facts, overview, printable, table, grid, changes, stamps, zoneName, realGaps, gapTest, numbered, readbackOf, flags, marks };
+const api = { summarize, facts, overview, printable, table, grid, changes, csvCell, stamps, zoneName, realGaps, gapTest, numbered, readbackOf, flags, marks };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.VDRReport = api;
 })(typeof self !== 'undefined' ? self : this);

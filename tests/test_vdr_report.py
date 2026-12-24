@@ -80,6 +80,13 @@ console.log(JSON.stringify({html,preview,words,pending:s.pending,unclear:s.uncle
     assert all(v not in html for v in ("excluded-start", "excluded-end", "excluded-channel", "report."))
 
 
+def test_no_cell_of_a_csv_file_starts_a_formula_and_a_number_stays_one():
+    result = run_js(r"""
+console.log(JSON.stringify(['=1+1','  +SUM(1)','-5','@x','5 - 3','a "b"\nc','',null,undefined,-5,0,1.5].map(v=>R.csvCell(v))));
+""")
+    assert result == ['"\'=1+1"', '"\'  +SUM(1)"', '"\'-5"', '"\'@x"', '"5 - 3"', '"a ""b""\nc"', '""', '""', '""', '"-5"', '"0"', '"1.5"']
+
+
 def test_lines_imported_without_a_number_are_counted_as_not_confirmed():
     out = subprocess.run(["node", str(Path(__file__).with_name("report_cases.cjs")), "imported"], encoding="utf-8", capture_output=True, check=True, timeout=30)
     # Imported by its first number (also 0), without one, and in a case file of an older version; a typed line and a confirmed one are not counted.
