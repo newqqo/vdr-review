@@ -1092,7 +1092,8 @@ function changedTo(ch,{t,playing}){
   return here.sort((a,b)=>a[0]-b[0]);};
  const free=HEARD.without(hears(ch,{t,playing},{since:e.from}),[ch,...e.chs].flatMap(x=>taken(x,e.from,t)));
  for(const list of [free,part(typed)])if(list.length&&t-until({phrases:list})<=6)return list;
- // All of it typed on the others: the last of it once more.
+ // All of it typed on the others: the beeps heard here since, or the last of it once more.
+ if(hears(ch,{t,playing},{tones:null}).length)return [];
  const last=e.chs.flatMap(linesOn).find(c=>c.end===typed);
  return last&&t-last.end<=6?part(last.start):[];
 }
@@ -1103,10 +1104,10 @@ const standing=(s,{t,playing})=>!playing&&!s.items.some(i=>i.ahead)&&s.at!=null&
 function listened(ch,at=moment()){
  const s=stretches[ch]?.items.length?stretches[ch]:null,{t,playing}=at;
  // Gone back a little and stopped before the line typed last: what was played there and has no line yet.
- const last=s&&!at.same&&run[ch]<t?lineOn(ch,s.items[s.items.length-1].id):null;
- if(last&&t<last.start+0.3){
+ const last=s?lineOn(ch,s.items[s.items.length-1].id):null;
+ if(last&&!at.same&&run[ch]<t&&t<last.start+0.3){
   const said=HEARD.without(hears(ch,at,{since:Math.min(since[ch],run[ch])}).filter(p=>p[1]>run[ch]+0.3),[...taken(ch,0,t),[last.start,Infinity]]);if(said.length)return {list:said};}
- const next=s&&(at.same||standing(s,at))?null:ahead(ch,at);if(next)return {list:next,ahead:true};
+ const next=s&&standing(s,at)?null:ahead(ch,at);if(next&&!(at.same&&last&&next[0][0]>last.end-0.3))return {list:next,ahead:true};
  const part=steps.at(),changed=s||replay()?[]:changedTo(ch,at);let list=changed.length?changed:hears(ch,{t,playing});
  // With nothing at the level of speech, a low voice.
  const low=from=>HEARD.without(hears(ch,{t,playing},{level:STRETCH.QUIET,from}),taken(ch,from,t));

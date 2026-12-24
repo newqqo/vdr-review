@@ -269,6 +269,40 @@ def test_a_question_typed_alone_after_the_answer_or_a_long_silence_has_its_own_s
     assert result["quiet"] == [["Quiet", 95, 97, False]]
 
 
+def test_what_sounds_on_the_channel_changed_to_comes_before_the_speech_on_the_other():
+    go = "const go=ch=>{sel.value=ch;sel.events.change();};const faint=(ch,a,b)=>{for(let k=a*4;k<b*4;k++)ctx.ENV[ch][k]=k%2?44:38;};"
+    lines = "console.log(JSON.stringify([lines(),lines('C1')].map(l=>l.map(c=>c.slice(1,3)))));"
+    # A faint answer, also with the order typed already.
+    faint = go + "sound('A1',[10,12]);faint('C1',13,14);await listen(9,12.5);"
+    assert typing(faint + "go('C1');await au.play();on(14.5);au.pause();say('Aye');" + lines) == [[], [[12.9, 14.15]]]
+    assert typing(faint + "say('Hard to starboard');go('C1');await au.play();on(14.5);au.pause();say('Aye');" + lines) == [[[9.9, 12.15]], [[12.9, 14.15]]]
+    # Stepped back on the new channel: its speech from the beginning, and an earlier call as well.
+    whole = go + "sound('A1',[10,12]);sound('C1',[11,14]);await listen(9,14.5);say('Dead slow');go('C1');editor.nudge(-3);editor.nudge(-3);"
+    assert typing(whole + "await au.play();on(14.5);au.pause();say('Dead slow ahead, sir');" + lines) == [[[9.9, 12.15]], [[10.9, 14.15]]]
+    early = go + "sound('A1',[12,14]);sound('C1',[6,8],[12,14]);await listen(11,14.5);say('Half astern');go('C1');editor.nudge(-10);"
+    assert typing(early + "await au.play();on(14.5);au.pause();say('Half astern');say('Half astern');" + lines) == [[[11.9, 14.15]], [[5.9, 8.15], [11.9, 14.15]]]
+
+
+def test_a_readback_typed_after_a_step_back_stays_with_its_line():
+    show = "console.log(JSON.stringify(lines().map(c=>c.slice(1,3))));"
+    again = "say('Half astern');editor.nudge(-3);press('edcReadback');key();"
+    assert typing("sound('A1',[10,12]);await listen(9,12.5);" + again + show) == [[9.9, 12.15], [9.9, 12.15]]
+    # Never the next call, heard the time before.
+    assert typing("sound('A1',[10,12],[16,18]);await listen(9,18.5);await listen(9,12.5);" + again + show) == [[9.9, 11], [11, 12.15]]
+
+
+def test_one_sentence_of_a_part_heard_again_and_speech_after_a_typed_line():
+    show = "console.log(JSON.stringify(lines().map(c=>c.slice(1,3))));"
+    part = "$('playMode').onchange({target:{value:'parts'}});const part=async()=>{await au.play();await settle();for(let i=0;i<100&&!au.paused;i++){on(audioTime+.25);await settle();}};"
+    code = part + "sound('A1',[10,12],[12.75,14.5],[15.25,17]);au.currentTime=9;await settle();await part();au.currentTime=9.75;await settle();await au.play();"
+    assert typing(code + "on(12.25);au.pause();say('Half astern');" + show) == [[9.9, 12.15]]
+    # Stopped in the middle of a sentence heard before: the whole of it.
+    assert typing(code + "on(11);au.pause();say('Half astern');" + show) == [[9.9, 12.15]]
+    # Played on through a line typed before: the next lines are about what comes after it.
+    ahead = "sound('A1',[10,12],[16,18],[24,26],[33,35]);await listen(15,18.5);say('Half astern');editor.nudge(-10);await au.play();on(12.5);au.pause();say('Dead slow');"
+    assert typing(ahead + "await au.play();on(35.5);au.pause();say('Half astern');say('Half astern');" + show) == [[9.9, 12.15], [15.9, 18.15], [23.9, 26.15], [32.9, 35.15]]
+
+
 def test_an_answer_on_another_channel_does_not_begin_with_the_question_typed_before():
     result = typing(r"""
  // The microphone of the second channel hears both.
