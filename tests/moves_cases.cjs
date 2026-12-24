@@ -73,7 +73,10 @@ const cases = {
   // Large angles: one place until the rudder is back inside 25 degrees, a new one after reports stopped.
   rudder() {
     const r = find(every(rsa, [0, 20, 0], [20, 40, 31], [40, 45, 27], [45, 60, 35], [60, 80, 10], [80, 90, -33], [90, 100, 0], [100, 110, 32], [200, 210, 32], [210, 220, 0]));
-    return { stbd: r.stbd, port: r.port, keys: Object.keys(r) };
+    // Never 30 degrees: the largest angle to each side, in steps of 5, and no less than 10.
+    const small = M.choices(lanes(every(rsa, [0, 20, 0], [20, 40, 17], [40, 50, 11], [50, 60, 0], [60, 80, -7], [80, 90, 0]), 0, 600), 0, 600e3)
+      .map(c => [c.key, c.degrees, c.hits.map(h => [h.t / 1000, h.to / 1000, h.peak])]);
+    return { stbd: r.stbd, port: r.port, keys: Object.keys(r), small };
   },
   // The sign of RPM is a direction of rotation: the shaft that always turns negative is not astern.
   shafts() {

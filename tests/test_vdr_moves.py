@@ -95,6 +95,7 @@ def test_a_large_rudder_angle_is_one_place_until_it_eases():
     assert [(h["t"], h["to"], h["peak"]) for h in r["stbd"]] == [(20, 60, 35), (100, 109, 32), (200, 210, 32)]
     assert [(h["t"], h["to"], h["peak"]) for h in r["port"]] == [(80, 90, -33)]
     assert r["keys"] == ["stbd", "port"]  # no telegraph and no shaft in the recording
+    assert r["small"] == [["stbd", 15, [[20, 50, 17]]], ["port", 10, []]]
 
 
 def test_a_shaft_that_always_turns_negative_is_not_reversed():

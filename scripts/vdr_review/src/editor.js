@@ -547,7 +547,9 @@ function rowHTML(c,i){const showOrig=c.orig&&c.orig!==c.text,ch=rowChannel(c);
  '<button type="button" class="espk" data-a="spk" aria-haspopup="menu" style="--c:'+color(c.spk)+'"'+(c.spk?'':' data-i18n="review.unassignedSpeaker"')+' data-i18n-title="editor.chooseSpeaker" title="'+esc(tr('chooseSpeaker'))+'">'+esc(c.spk||ui('review.unassignedSpeaker'))+'</button>'+markHTML(c)+'<span class="cue-playstate" hidden></span>'+(c.timing_review?'<span class="eflag" data-i18n="review.timingPending" data-i18n-title="editor.'+timingHelpKey(c)+'" title="'+esc(tr(timingHelpKey(c)))+'">'+esc(ui('review.timingPending'))+'</span>':'')+(c.ovl?'<button type="button" class="eflag" data-a="ovl" data-i18n="editor.overlap" data-i18n-title="editor.overlapOff" title="'+esc(tr('overlapOff'))+'">'+esc(tr('overlap'))+'</button>':'')+(c.repetition_review?'<span class="eflag" data-i18n="editor.readbackReview">'+esc(tr('readbackReview'))+'</span>':'')+(c.repOf?'<span class="eflag" data-i18n="editor.repeat">'+esc(tr('repeat'))+'</span>':'')+(()=>{const g=sugOf(c);if(!g||(c.spk&&!c.ovl)||g.spk===c.spk)return'';return '<button class="esug'+(g.confident?' hi':'')+'" data-a="acc" title="'+esc(tr('suggestionTitle',{score:g.score,margin:g.margin,caution:g.confident?'':tr('suggestionCaution')}))+'">'+esc(tr('suggestion',{speaker:g.spk,score:(+g.score).toFixed(2)}))+'</button>'})()+'<span class="eno">#'+numberOf(c,i)+'</span></div>'+
  '<textarea class="tx" rows="1" data-i18n-placeholder="workbench.inputPlaceholder" placeholder="'+esc(ui('workbench.inputPlaceholder'))+'" data-i18n-title="workbench.inputTitle" title="'+esc(ui('workbench.inputTitle'))+'"></textarea>'+(showOrig?'<div class="eorig"><span data-i18n="editor.original">'+esc(tr('original'))+'</span>'+esc(c.orig)+'</div>':'')}
 const inReviewWindow=c=>c.end>0&&c.start<(ctx.dur||Infinity);
-const matchesQuery=(c,q)=>!q||((c.text||'')+(c.orig||'')+(c.spk||'')).includes(q);
+// As the search of the events: upper or lower case and the width of letters and digits make no difference.
+const searchable=s=>s.normalize('NFKC').toLowerCase();
+const matchesQuery=(c,q)=>!q||searchable((c.text||'')+(c.orig||'')+(c.spk||'')).includes(q);
 // A normal render resets native selection, input history and any transient
 // markup. Recreate controls which received interaction or changed in any
 // way, including the old/new active and playback rows before scrolling.
@@ -573,7 +575,7 @@ function render(force=false,query=false){
  const narrow=query&&searching&&!active&&!marked;
  searching=query;
  indexes=new WeakMap();together=null;
- const f=$('edflt').value,q=$('edq').value.trim(),keepTop=list.scrollTop,arr=listed();
+ const f=$('edflt').value,q=searchable($('edq').value.trim()),keepTop=list.scrollTop,arr=listed();
  $('viewOptions').classList.toggle('filtered',f!=='all'||!!q);
  const indices=[],visible=new Set();
  let outside=0;
@@ -636,7 +638,9 @@ function render(force=false,query=false){
  const heights=fields.map(ta=>ta.scrollHeight+2);
  listLayout=shown&&visible.size===shown?layoutKey():null;
  fields.forEach((ta,i)=>{ta.style.height=heights[i]+'px'});
- if(!shown){const key=arr.length>outside?'noFilteredRecords':'noRecords';list.innerHTML='<div class="empty" data-i18n="editor.'+key+'">'+esc(tr(key))+'</div>';}
+ if(!shown){const others=arr.length?null:unheard(),key=arr.length>outside?'noFilteredRecords':others?.channels.length?'noRecordsHere':'noRecords',
+  params=key==='noRecordsHere'?{channel:heardOn().join('・'),others:others.channels.join('・'),count:others.count}:{};
+  list.innerHTML='<div class="empty" data-i18n="editor.'+key+'" data-i18n-params="'+esc(JSON.stringify(params))+'">'+esc(tr(key,params))+'</div>';}
  if(outside){const n=document.createElement('div');n.className='note';n.dataset.i18n='editor.outsideRecords';n.dataset.i18nParams=JSON.stringify({count:outside});n.style.margin='4px 2px';n.textContent=tr('outsideRecords',{count:outside});list.prepend(n);outsideNote=n}
  marked=active;list.scrollTop=keepTop;const ar=renderedRows.get(active)?.row;if(ar)scrollCueRow(ar);
  finishRender(!prior,changed);
@@ -773,10 +777,11 @@ function openRowMenu(kind,c,anchor,typing=false){
   spks.map((s,i)=>({v:s,label:(i<9?(i+1)+'　':'')+s,on:c.spk===s,color:color(s)})).concat([{v:'',label:tr('clearSpeaker'),on:!c.spk,color:''}]);
  rowMenu.setAttribute('aria-label',kind==='ch'?ui('ui.channel'):tr('chooseSpeaker'));
  rowMenu.innerHTML=items.map(it=>'<button type="button" role="menuitemradio" aria-checked="'+it.on+'" data-v="'+esc(it.v)+'"'+(it.color?' style="--c:'+it.color+'"':'')+'>'+esc(it.label)+'</button>').join('');
- rowMenuFor={id:c.id,kind,typing};rowMenu.hidden=false;
+ rowMenuFor={id:c.id,kind,typing,anchor};rowMenu.hidden=false;
  // Open below the label, or above it when that side has more room; scroll a long list.
  rowMenu.style.maxHeight='';
  const box=anchor.getBoundingClientRect(),w=rowMenu.offsetWidth||0,vw=window.innerWidth||box.right||0,vh=window.innerHeight||Infinity;
+ rowMenuFor.top=box.top;
  const below=vh-box.bottom-8,above=box.top-8,h=rowMenu.offsetHeight||0,down=h<=below||below>=above;
  if(h>(down?below:above))rowMenu.style.maxHeight=Math.max(80,down?below:above)+'px';
  const fit=Math.min(h,Math.max(80,down?below:above));
@@ -799,7 +804,8 @@ rowMenu.addEventListener('keydown',e=>{
   const all=[...rowMenu.querySelectorAll('button')],i=all.indexOf(document.activeElement);
   const next=e.key==='Home'?0:e.key==='End'?all.length-1:(i+(e.key==='ArrowDown'?1:-1)+all.length)%all.length;all[next]?.focus();}});
 document.addEventListener('pointerdown',e=>{if(!rowMenu.hidden&&!rowMenu.contains(e.target)&&!e.target.closest?.('[data-a=spk],[data-a=ch],#edcSpeaker'))closeRowMenu(false);},true);
-list.addEventListener('scroll',()=>closeRowMenu(false),{passive:true});
+// Selecting a lower line moves the list, and that is told only after the menu has opened: it closes once its label moves away from it.
+list.addEventListener('scroll',()=>{if(rowMenuFor&&Math.abs(rowMenuFor.anchor.getBoundingClientRect().top-rowMenuFor.top)>1)closeRowMenu(false);},{passive:true});
 function acceptSug(c){const g=sugOf(c);if(!g){flash(()=>tr('noSuggestion'));return}snapCue(c);c.spk=g.spk;save();updRow(c);drawStrip()}
 list.addEventListener('input',e=>{
  if(!e.target.classList.contains('tx'))return;
@@ -848,6 +854,7 @@ function undo(){
  const u=UNDO.pop();
  if(!u){flash(()=>tr('nothingUndo'));return;}
  if(!heardOn().includes(u.ch)){sel.value=u.ch;sel.dispatchEvent(new Event('change'));}
+ const before=snapshotCues(linesOn(u.ch));
  if(u.cue){
   // Text, speaker or mark: the times are not part of the step.
   const arr=linesOn(u.ch),index=arr.findIndex(c=>c.id===u.cue.id);
@@ -864,7 +871,15 @@ function undo(){
  save({restoring:true});render();
  if(active)select(active,true);
  if(editing&&active)renderedRows.get(active)?.row.querySelector('.tx')?.focus({preventScroll:true});
- flash(()=>tr('undone'));
+ const [key,line]=undoneStep(before,linesOn(u.ch));flash(()=>tr(key,{line}));
+}
+/** What a step back changed, to say so when it was one line: that line as it is now, or as it was when it is gone. */
+function undoneStep(before,after){
+ const was=new Map(before.map(c=>[c.id,c])),now=new Set(after.map(c=>c.id)),gone=before.filter(c=>!now.has(c.id)),back=after.filter(c=>!was.has(c.id));
+ if(gone.length+back.length===1)return gone.length?['undoneLine',brief(gone[0],16)]:['undoneDelete',brief(back[0],16)];
+ const parts=[['undoneText',c=>c.text||''],['undoneTimes',c=>c.start+'|'+c.end],['undoneSpeaker',c=>c.spk||''],['undoneMark',c=>[HEARD.mark(c),!!c.ovl,c.repOf||0].join()]],
+  changed=gone.length?[]:after.filter(c=>was.has(c.id)&&parts.some(([,part])=>part(c)!==part(was.get(c.id))));
+ return changed.length===1?[parts.find(([,part])=>part(changed[0])!==part(was.get(changed[0].id)))[0],brief(changed[0],16)]:['undone',''];
 }
 // Cross-channel links are allowed in project files. Save just the affected channels for structural undo.
 function updateReadbacks(removed,replacement){
@@ -1252,7 +1267,8 @@ function finishCompose(refresh=true){const c=composeCue();if(!composeEntry)retur
  nudgeAt=null;
  if(c){const {ch,at}=composeEntry,s=stretches[ch];c.end=composeEnd(c);finishSteps(c,ch,composeEntry.loose);composeEntry=null;
   // Now that its text is known, the lines typed for this stretch take their parts of it.
-  if(s?.items.some(i=>i.id===c.id)){placeLines(ch);sortCues(ch);if(!refresh)for(const i of s.items){const b=renderedRows.get(i.id)?.row.querySelector('.etime');if(b)b.textContent='▶ '+fmtLT(lineOn(ch,i.id).start);}}
+  if(s?.items.some(i=>i.id===c.id)){placeLines(ch);sortCues(ch);if(!refresh)for(const i of s.items){const row=renderedRows.get(i.id)?.row,t=lineOn(ch,i.id).start,b=row?.querySelector('.etime'),since=row?.querySelector('.elt');
+   if(b)b.textContent='▶ '+fmtLT(t);if(since)since.textContent=fmtT(t);}}
   if(s){s.at=au.currentTime||0;
    // Of the speech ahead, only what this line took is done with.
    if(s.ahead){s.ahead=false;s.phrases=s.phrases.filter((p,k)=>!k||p[0]<c.end);}}
@@ -1701,6 +1717,9 @@ segmentBox.addEventListener('click',async e=>{const b=e.target.closest('[data-t]
  catch(error){flash(()=>tr('activityPlayFailed',{message:errorText(error)}));}});
 // ---- 其他 ----
 function flash(m){flashContent=typeof m==='function'?m:()=>m;flashUntil=Date.now()+6000;$('edsave').textContent=$('edsave').title=flashContent();setTimeout(status,6100)}
+// The list makes room for the open panel, which must not lie on what it finds.
+{const panel=$('viewOptions'),body=panel.querySelector?.('.options-body'),room=()=>{panel.parentNode.style.marginBottom=panel.open?body.offsetHeight+4+'px':'';};
+ if(body){panel.addEventListener('toggle',room);if(typeof ResizeObserver==='function')new ResizeObserver(room).observe(body);}}
 $('edflt').onchange=render;$('edq').oninput=()=>render(false,true);$('edq').onblur=()=>{searching=false;};
 // 「清除篩選」 shows every line again; focus goes back to the menu that holds the filters.
 $('edClearFilter').onclick=()=>{$('edflt').value='all';$('edq').value='';render(true);$('viewOptions')?.querySelector?.('summary')?.focus();};

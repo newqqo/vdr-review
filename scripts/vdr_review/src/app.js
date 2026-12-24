@@ -1728,7 +1728,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   // a while. Errors stay and have a row of their own.
   const exported = $('exportstatus');
   // The answer to copying is in the transcript panel: an earlier failure must not seem to be about it.
-  $('exportCopy').addEventListener('click', () => { if ($('exportCancel').hidden) rawText('exportstatus', ''); });
+  for (const id of ['exportCopy', 'exCopy']) $(id).addEventListener('click', () => { if ($('exportCancel').hidden) rawText('exportstatus', ''); });
   let exportedTimer = 0;
   new MutationObserver(() => {
     clearTimeout(exportedTimer);

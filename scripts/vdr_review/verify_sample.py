@@ -702,7 +702,7 @@ def check_find(page, t0: int) -> list:
     page.locator("#toolDock [data-tab=conning]").click()
     page.locator("#movePick option[value=step3]").wait_for(state="attached")  # filled when the panel opens
     options = page.locator("#movePick option").all_text_contents()
-    assert "任何倒俥（0）" in options and "半速前進 HALF AHEAD（1）" in options and "右舵 30° 以上（0）" in options, options
+    assert "任何倒俥（0）" in options and "半速前進 HALF AHEAD（1）" in options and "右舵 15° 以上（1）" in options and "左舵 10° 以上（0）" in options, options
     page.locator("#movePick").select_option("step3")
     assert "指令，2 秒後回應" in page.locator("#moveList li").inner_text() and not page.locator("#movesMissing").is_visible()
     # To the millisecond: typed as it stands, the time shows the same report as a click on it.
@@ -721,7 +721,7 @@ def check_find(page, t0: int) -> list:
     places = page.locator("#moveList li").all_inner_texts()
     assert places and all("最大" in p and "持續" in p for p in places) and page.locator("#moveStatus").inner_text() == f"{len(places)} 處", places
     page.locator("#ownLimit").fill("80")
-    assert page.locator("#moveList").is_hidden() and page.locator("#moveStatus").inner_text() == "這段時間沒有"
+    assert page.locator("#moveList").is_hidden() and page.locator("#moveStatus").inner_text() == "這段時間沒有・最大 右 15.0°"
     assert json.loads(page.evaluate("localStorage.getItem('vdrreview:find')")) == {"value": "rudder", "at": {"rudder": ["either", 80]}}
     # The sample slows down from 12 to 9 kn within a minute: the largest losses of speed are listed (#202).
     page.locator("#movePick").select_option("slowing")
