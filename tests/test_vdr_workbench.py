@@ -1385,3 +1385,34 @@ def test_playback_index_preserves_list_order_at_boundaries_after_filter_and_edit
     assert result["edited"] == ["4,121", [4]]
     assert result["moved"] == ["2,137", [2]]
     assert result["touched"] < 40
+
+
+def test_reopening_the_same_period_goes_back_to_where_playback_stopped():
+    kept = in_workbench(r"""
+(async()=>{
+ await settle();const out={};
+ sel.value='C1';sel.events.change();await au.play();audioTime=75.5;audioEvent('timeupdate');au.pause();
+ out.paused=JSON.parse(storage.get('bound-key_at'));
+ au.currentTime=81.25;listeners.pagehide();out.left=JSON.parse(storage.get('bound-key_at'));
+ out.file=/bound-key_at|81\.25/.test(storage.get('bound-key')||'');
+ editor.stopCache();out.cleared=storage.has('bound-key_at');listeners.pagehide();out.after=storage.has('bound-key_at');
+ console.log(JSON.stringify(out));
+})();
+""")
+    assert kept["paused"]["ch"] == kept["left"]["ch"] == "C1"
+    assert [kept["paused"]["t"], kept["left"]["t"]] == [75.5, 81.25]
+    assert not kept["file"] and not kept["cleared"] and not kept["after"]
+
+    def reopened(place):
+        return in_workbench(r"""
+(async()=>{
+ await settle();editor.goBack();await settle();
+ console.log(JSON.stringify([sel.value,au.currentTime,au.paused,$('edsave').textContent.includes('回到上次停下的 08:01:21')]));
+})();
+""", "storage.set('bound-key_at'," + json.dumps(json.dumps(place)) + ");")
+
+    left, start = kept["left"], ["A1", 0, True, False]
+    assert reopened(left) == ["C1", 81.25, True, True]
+    # Another period, a channel that is not there, the very beginning or the end, or something else in its place.
+    for other in ({**left, "period": "0,60"}, {**left, "ch": "X9"}, {**left, "t": 0.4}, {**left, "t": 1e9}, {**left, "t": "81"}, [], None, 5):
+        assert reopened(other) == start, other
