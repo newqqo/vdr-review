@@ -1076,8 +1076,8 @@ function ahead(ch,{t,back},whole=false){
  // Speech just played that has no line yet comes before what was heard further on the time before.
  const [a,b]=back.pass[ch]||[t,t],due=HEARD.without(hears(ch,{t:b,playing:false},{from:a}),taken(ch,a,b)).length;
  const next=list.filter(([s,e])=>e>t&&(!due||s<b)&&(s>t-noted||s<back.at)),
-  untyped=next.length?HEARD.without(next,taken(ch,next[0][0],until({phrases:next})))[0]:null,
-  // One often stops as the next person begins to speak: of speech after the first without a line, only the beginning was heard then.
+  untyped=HEARD.without(next,linesOn(ch).filter(c=>c.id<back.uid).map(c=>[c.start,c.end]))[0],
+  // One often stops as the next person begins to speak: of speech after the first that had no line then, only the beginning was heard.
   much=([s,e])=>untyped&&s>untyped[0]+0.01?Math.max(noted,Math.min(1,(e-s)/2)):noted,
   strange=next.findIndex(p=>Math.min(p[1],had[1])-Math.max(p[0],had[0])<Math.min(p[1]-p[0],much(p))-0.01);
  const known=strange<0?next:next.slice(0,strange);if(whole)return known.length?known:null;
@@ -1113,12 +1113,21 @@ function unfinished(s,at){const {id,range:r}=s.items[s.items.length-1],c=lineOn(
  const own=s.phrases.filter(p=>p[1]>r[0]&&p[0]<r[1]),list=HEARD.spare(own,sizes(s,null).slice(-1))?ahead(s.ch,at,true):null;if(!list||list[0][1]<=r[0]||list[0][0]>=r[1])return null;
  const said=own.filter(p=>p[1]<=list[0][0]);
  return said.length?{list,ahead:true,cut:HEARD.closes(until({phrases:said}),list[0][0])}:{again:s};}
+// Typed one after another since going back, before the speech has come: each takes some of what is left there. With nothing
+// left and more phrases than lines, all of them share it anew. prior: what the lines before these took.
+const typedAhead=(s,{t,back})=>!!back&&!!s.items[0]?.ahead&&s.items[0].id>=back.uid&&t<s.phrases[0][1];
+const whole=s=>s.prior?{...s.prior,at:s.at,stopped:s.stopped,phrases:[...s.prior.phrases,...s.phrases],items:[...s.prior.items,...s.items].map(i=>({...i})),prior:null}:s;
+function sharedAhead(s,at){
+ const all=!at.same&&typedAhead(s,at)?ahead(s.ch,at,true):null,w=whole(s);
+ return all&&!HEARD.without(all,taken(s.ch,all[0][0],until({phrases:all}))).length&&w.phrases.length>w.items.filter(i=>!i.over&&lineOn(s.ch,i.id)).length?w:null;
+}
 function listened(ch,at=moment()){
  const s=stretches[ch]?.items.length?stretches[ch]:null,{t,playing}=at;
  // Gone back a little and stopped before the line typed last: what was played there and has no line yet.
  const last=s?lineOn(ch,s.items[s.items.length-1].id):null;
  if(last&&!at.same&&run[ch]<t&&t<last.start+0.3){
   const said=HEARD.without(hears(ch,at,{since:Math.min(since[ch],run[ch])}).filter(p=>p[1]>run[ch]+0.3),[...taken(ch,0,t),[last.start,Infinity]]);if(said.length)return {list:said};}
+ const all=s&&sharedAhead(s,at);if(all)return {again:all};
  const next=s&&standing(s,at)?null:ahead(ch,at);
  const rest=next&&s&&unfinished(s,at);if(rest)return rest;
  if(next&&!(at.same&&last&&next[0][0]>last.end-0.3))return {list:next,ahead:true};
@@ -1183,12 +1192,13 @@ function startStretch(ch,got,at){
   for(const i of old.items){const x=lineOn(ch,i.id);if(x&&i.range&&x.end===end&&i.range[1]===end){x.end=i.range[1]=got.cut;lent.push([x.id,end,got.cut]);}}}
  // lent: the lines before that end earlier for this one, with both ends.
  stretches[ch]={ch,phrases:got.list,items:[],at:null,lent,live:at.playing&&!got.ahead,
+  prior:got.ahead&&last&&typedAhead(old,at)&&until(old)<=got.list[0][0]?whole(old):null,
   ahead:!!got.ahead,stopped:stoppedIn(got.list,at),before:old?.live&&got.cut==null&&c&&last.range?{id:c.id,range:last.range.slice(),now:last.range[1]}:null};
 }
 // The end of the last phrase when the sound was stopped in the middle of it.
 const stoppedIn=(list,{t,playing})=>{const end=until({phrases:list});return !playing&&t-end<1.5/ENVD.rate?end:null;};
 // The lines a new one can move, as they were: undo and an emptied draft put them back.
-function nearTimes(ch){const s=stretches[ch];
+function nearTimes(ch,s=stretches[ch]){
  return (s?[...s.items.map(i=>i.id),s.before?.id]:[]).map(id=>lineOn(ch,id)).filter(Boolean).map(c=>[c.id,c.start,c.end,c.ovl]);}
 function giveBack(step){for(const [id,start,end,ovl] of step.times||[]){const c=lineOn(step.ch,id);if(c)Object.assign(c,{start,end,ovl});}
  stale(step.ch);}
@@ -1245,10 +1255,10 @@ function finishCompose(refresh=true){const c=composeCue();if(!composeEntry)retur
 // Opens a line for what was heard up to that moment, on its channel.
 function openLine(ch,text,at,more={}){
  const dur=ctx.dur||Infinity,t=Math.max(0,Math.min(Math.max(0,dur-0.1),at.t)),got=listened(ch,more.repOf?{...at,same:true}:at); // a readback was said with the line it repeats, or since
- rememberEdit({ch,added:uid,times:nearTimes(ch)});
+ rememberEdit({ch,added:uid,times:nearTimes(ch,got?.again)});
  const c={id:uid++,start:t,end:Math.min(dur,t+2),spk:'',text,orig:'',origNo:null,st:0,ovl:false,...more};
  linesOn(ch).push(c);
- if(got){if(!got.again)startStretch(ch,got,at);stretches[ch].items.push({id:c.id,over:false,ahead:!!got.ahead});placeLines(ch,c.id);}else delete stretches[ch];
+ if(got){if(got.again)stretches[ch]=got.again;else startStretch(ch,got,at);stretches[ch].items.push({id:c.id,over:false,ahead:!!got.ahead});placeLines(ch,c.id);}else delete stretches[ch];
  sortCues(ch);composeEntry={ch,id:c.id,last:au.currentTime||0,free:!got,loose:!got,resumed:false,at};active=c.id;composerSelected=true;
  if(!ownPiece()&&!repeat)playUntil=null; // a line being played goes on, one part of the sound still ends
 }
