@@ -1255,7 +1255,7 @@ function drawStrip(){const W=cv.clientWidth*2,H=cv.clientHeight*2;cv.width=W;cv.
 cv.addEventListener('click',e=>{const b=cv.getBoundingClientRect(),fx=(e.clientX-b.left)/b.width,fy=(e.clientY-b.top)/b.height;
  const h=stripHits.find(([x0,x1,y0,y1])=>fx>=x0&&fx<=x1&&fy>=y0&&fy<=y1);if(h){select(h[4],true);const c=find(h[4]);au.currentTime=Math.max(0,c.start-0.15)}else{au.currentTime=Math.max(0,(au.currentTime||0)-30+fx*60)}drawStrip()});
 // ---- 各聲道同步波形：共用時間窗與游標，只播放所選的一軌 ----
-const firstWave=$('edwave'),waveRows=$('edwaveRows'),waveScale=$('edwaveScale'),waveStatus=$('edwaveStatus'),waveRangeLabel=$('edwaveRange');
+const firstWave=$('edwave'),waveRows=$('edwaveRows'),waveScale=$('edwaveScale'),waveLine=$('edwaveLine'),waveStatus=$('edwaveStatus'),waveRangeLabel=$('edwaveRange');
 let wvRange=null,wvDrag=null,wvMoved=false,waveLastTime=null,waveRequestKey=null,waveRequestId=0,waveRequestBusy=false,waveRequestError='';
 if(!['30','60','120','300'].includes(waveScale.value))waveScale.value='60';
 // The length chosen; the menu shows "This line" instead while the waveform is framed on the selected one.
@@ -1312,7 +1312,7 @@ function updateWaveWindow(){
   if(!(playUntil!=null&&c&&t>=c.start-0.2&&t<=c.end+0.2)){wvPage=waveWindow(t,span,ctx.dur);waveOnLine=false;}
  }
  if(wvPage[1]<=wvPage[0]){wvPage=waveWindow(t,span,ctx.dur);waveOnLine=false;}
- const shown=waveOnLine?'line':String(span);if(waveScale.value!==shown)waveScale.value=shown;$('edwaveLine').disabled=!c;
+ const shown=waveOnLine?'line':String(span);if(waveScale.value!==shown)waveScale.value=shown;waveLine.disabled=!c;
  wvRange=wvPage.slice();waveLastTime=t;waveRangeLabel.textContent=spanText(...wvRange);
  waveRows.dataset.start=String(wvRange[0]);waveRows.dataset.end=String(wvRange[1]);
 }

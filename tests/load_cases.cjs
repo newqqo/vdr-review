@@ -54,7 +54,7 @@ class AudioWorker {
 }
 /** Opens the page. With `blocked`, the browser refuses its storage, as it does when site data is blocked. */
 function open({ blocked = false } = {}) {
-  const nodes = {}, saved = new Map(), hook = {}, $ = id => nodes[id] ||= node(id);
+  const nodes = {}, saved = new Map(), hook = { on: {} }, $ = id => nodes[id] ||= node(id);
   const observer = class { observe() {} unobserve() {} disconnect() {} };
   const page = {
     console: { log() {}, warn() {}, info() {}, error: e => { hook.logged = e; } }, performance, setTimeout, clearTimeout, setInterval: () => 0, clearInterval() {}, queueMicrotask, structuredClone, crypto: globalThis.crypto,
@@ -67,7 +67,7 @@ function open({ blocked = false } = {}) {
       querySelector: q => $('?' + q), querySelectorAll: () => [], addEventListener() {}, removeEventListener() {} },
     localStorage: { getItem: k => saved.get(k) ?? null, setItem: (k, v) => { saved.set(k, String(v)); }, removeItem: k => { saved.delete(k); }, key: i => [...saved.keys()][i] ?? null, get length() { return saved.size; } },
     navigator: { languages: ['zh-TW'], language: 'zh-TW', hardwareConcurrency: 4 }, location: { reload() {}, href: 'file:///x', protocol: 'file:', search: '', hash: '' }, history: { replaceState() {} }, screen: {}, devicePixelRatio: 1, innerWidth: 1200, innerHeight: 900,
-    confirm: () => true, alert() {}, open: () => null, requestAnimationFrame: f => setTimeout(f, 0), cancelAnimationFrame: clearTimeout, requestIdleCallback: f => setTimeout(f, 0), scheduler: { yield: async () => {} }, addEventListener() {}, removeEventListener() {}, dispatchEvent: () => true,
+    confirm: () => true, alert() {}, open: () => null, requestAnimationFrame: f => setTimeout(f, 0), cancelAnimationFrame: clearTimeout, requestIdleCallback: f => setTimeout(f, 0), scheduler: { yield: async () => {} }, addEventListener: (type, f) => (hook.on[type] ||= []).push(f), removeEventListener() {}, dispatchEvent: () => true,
     matchMedia: () => ({ matches: false, addEventListener() {} }), getComputedStyle: () => ({ getPropertyValue: () => '' }), getSelection: () => null, CSS: { escape: String, supports: () => false }, L: anything(),
     MANUAL: { zh: '', en: '' }, BUILD_INFO: { version: '0.0.0', commit: 'test', built_at: '2030-01-01T00:00:00Z' }, UPDATE_MANIFEST: null, WORKER_SRC: '', HLV_WORKER_SRC: '', INTEGRITY_WORKER_SRC: '', hook,
   };
@@ -362,6 +362,18 @@ const cases = {
     for (let i = 0; i < 1000 && p.$('playstatus').textContent; i++) await wait(10);
     p.page.VDRI18n.setLocale('en');
     return { message, shown, status, after: p.$('playstatus').textContent, playing: !p.page.__vdrReview.player.paused, identity: p.S.identity, language: p.$('datast').textContent };
+  },
+  // An error in the map, which is drawn first: the clock and the other panels go on, the sound too, and the page says so.
+  async brokenPanel() {
+    const p = open(), told = [];
+    process.on('uncaughtException', error => { told.push(error.message); for (const f of p.hook.on.error) f({ error }); });
+    await p.pick(minutes(3, (ms, k) => [g726('A1', ms), g726log(ms, ['HEHDT,' + (100 + 10 * k) + '.0,T'])]));
+    const message = await p.load(), { player } = p.page.__vdrReview, before = p.$('playstatus').textContent;
+    p.hook.on.error.forEach(f => f({ message: 'ResizeObserver loop completed with undelivered notifications.' }));
+    const quiet = p.$('playstatus').textContent;
+    Object.defineProperty(p.$('mapInterp'), 'hidden', { get: () => true, set() { throw new Error('invented fault'); } });
+    await p.$('playbtn').onclick(); player.currentTime = 125; await wait(30);
+    return { message, before, quiet, told: [...new Set(told)], said: p.$('playstatus').textContent, clock: p.$('clock').textContent, heading: p.$('shipNow').textContent.includes('120.0'), at: player.currentTime, playing: !player.paused };
   },
   // The main screen itself fails: the start page is shown again with the reason.
   async mainScreen() {

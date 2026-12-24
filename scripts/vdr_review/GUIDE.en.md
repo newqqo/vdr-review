@@ -634,6 +634,7 @@ Only the few you use all the time. For everything else, press the buttons on scr
 | A second or two off from the vendor's player | Set "Select frames by", under "ⓘ About" of the screens, to "VDR receive time"; the vendor's screens may update in the order received |
 | Opening a case is refused | The case belongs to another recording, or was saved by a newer version of the tool |
 | The file list does not match and loading stops | The files of the FURUNO export differ from when they were extracted, or some are missing or damaged. Keep the error message and go back to the original export; do not rename or convert files |
+| "A panel ran into an error" is shown | That panel may have stopped at an earlier time; the others and the sound go on. Save the case, reload the page, and report what you had pressed |
 | Out of memory or slow | Close other tabs and shorten the range. Background decoding uses at most 4 threads |
 
 Report problems at [GitHub issues](https://github.com/newqqo/vdr-review/issues). Do not attach real recordings, transcripts, screens or ship names.

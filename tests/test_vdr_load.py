@@ -53,6 +53,14 @@ def test_a_first_minute_that_cannot_be_read_keeps_the_recording_id_and_the_langu
     assert "No indexed gaps" in r["language"]
 
 
+def test_an_error_in_one_panel_leaves_the_others_and_the_sound_running_and_is_said():
+    r = case("brokenPanel")
+    assert r["message"] == "完成" and r["before"] == r["quiet"] == ""   # what a browser says of its own work is no error
+    # Before, the first error ended the update of every panel after it, and playback with it.
+    assert r["told"] == ["invented fault"] and r["clock"] == "08:02:05.0" and r["heading"] and r["playing"] and r["at"] == 125
+    assert r["said"].startswith("有個面板更新時出錯") and "invented" not in r["said"]
+
+
 def test_a_failure_of_the_main_screen_brings_the_start_page_back_with_the_reason():
     r = case("mainScreen")
     assert r["message"].startswith("載入失敗。") and "invented fault" in r["message"]
