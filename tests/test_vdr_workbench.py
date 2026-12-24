@@ -170,6 +170,7 @@ def test_primary_map_composer_and_save_are_visible_without_modes_or_consent():
 def test_newer_file_selection_wins_while_first_handle_is_still_reading():
     result = in_workbench(r"""
 (async()=>{
+ await load(doc());
  const selected=text=>({name:text+'.json',text:async()=>{
   const data=doc();data.state.A1[0].text=text;return JSON.stringify(data);
  }});

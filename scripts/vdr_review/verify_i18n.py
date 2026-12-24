@@ -17,7 +17,7 @@ from verify_longform import (BROWSERS, ROOT, TAIPEI, diagnostic, emit,
                              save_project, seek, wait_until)
 from verify_multitrack import load
 from verify_workbench import (create_layout_fixture, layout_project,
-                              open_workbench, upload_project, validate_network)
+                              open_project, open_workbench, validate_network)
 
 LOCALES = ("zh-TW", "en", "ja", "zh-CN")
 MIXED_TEXT = "合成原文 Captain 船長 日本語 简体 保持不變"
@@ -126,11 +126,7 @@ def run(browser, html: Path, fixture: Path, out: Path) -> dict:
         project["spks"] = ["原始船長 Captain 船長", "日本語の話者", "简体讲者"]
         for cues in project["state"].values():
             cues[0].update(text=MIXED_TEXT, spk=project["spks"][0], st=1)
-        upload_project(page, "SYNTHETIC_I18N.vdr.json", project)
-        reveal_control(page, "#projectImportReplace")
-        evidence["allow_replace"] = True
-        page.locator("#projectImportReplace").click()
-        page.locator("#projectImportPanel").wait_for(state="hidden")
+        open_project(page, "SYNTHETIC_I18N.vdr.json", project)
         saved_project = save_project(page, 1)
         saved_bytes = page.evaluate("__longformWrites.at(-1)")
         saved_hash = hashlib.sha256(saved_bytes.encode("utf-8")).hexdigest()

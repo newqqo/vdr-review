@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 'use strict';
-// Open progress through the file input, preview a second file with a
-// different time origin, accept it, and preview the same addition again.
+// Open a case through the file input on an empty page, preview a second file
+// with a different time origin, accept it, and preview the same addition again.
 module.exports=async function cases(n,{epoch,series,measure,outputs,counts,stamp,digest,blobHash}){
   const assert=require('node:assert/strict');
   const {get,El,storage,downloads,original}=require('./controls.cjs')(epoch,counts);
@@ -47,8 +47,8 @@ module.exports=async function cases(n,{epoch,series,measure,outputs,counts,stamp
     outputs[label]=[name,blob.size,await blobHash(blob),digest(storage.get(KEY))];
     return JSON.parse(await blob.text());
   }
-  await preview('openPreview',first);
-  await measure('openMaster',()=>open.onclick());
+  await measure('openMaster',()=>get('imJson').onchange({target:{files:[first],value:'x'}}));
+  assert.equal(get('projectImportPanel').hidden,true);
   const before=await save('first');
   assert.equal(before.state.A1.length,n);
   assert.ok(before.srt_sources.length===channels.length);

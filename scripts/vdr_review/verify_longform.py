@@ -512,10 +512,8 @@ def run_one(browser, html: Path, source: Path, out: Path, *, synthetic: bool,
             load_recording(page, source, review_hours)
             page.evaluate("window.showOpenFilePicker=undefined")
             page.locator("#imJson").set_input_files(result["roundtrip"]["project_file"])
-            page.locator("#projectImportPanel").wait_for(state="visible")
-            reveal_control(page, "#projectImportReplace")
-            page.locator("#projectImportReplace").click()
             page.wait_for_function("document.querySelector('#edlist .tx')?.value==='SYNTHETIC LONGFORM EDITED'")
+            assert page.locator("#projectImportPanel").is_hidden()
             enable_virtual_project_file(page)
             reopened = save_project(page)
             assert reopened["state"]["A1"][0]["start"] == 3659

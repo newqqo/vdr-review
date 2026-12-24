@@ -1385,12 +1385,12 @@ recover.onclick=()=>{if(!previousProject)return;
   // The case file and what was known of it are those of that time: what was saved into it since is shown before it is written over.
   ({replaced,leftAs,filed,opened}=back);wentBack=true;setSuggestions(back.suggestions);files.restore(back.file);keepLeft();cacheWritten=false;save();render();
   status();flash(()=>tr('recovered'));}catch(e){alert(tr('recoverFailed',{message:errorText(e)}));}};
-// Import is a preview, never a replacement merely because a file was selected.
+// With something on screen a chosen file is shown first: nothing is replaced merely because a file was selected.
 const projectPanel=document.createElement('section');projectPanel.id='projectImportPanel';projectPanel.hidden=true;
 projectPanel.className='panel-sheet';Object.assign(projectPanel.style,{margin:'8px 12px',maxHeight:'45%',overflow:'auto',flexShrink:'0'});
 $('edpanel').querySelector('.edhead').insertAdjacentElement('afterend',projectPanel);
 const projectNode=(tag,id,key,parent=projectPanel)=>{const n=document.createElement(tag);if(id)n.id=id;if(key)staticText(n,key);parent.appendChild(n);return n;};
-const projectTitle=projectNode('h3','','importTitle');projectTitle.style.margin='0 0 6px';
+const projectTitle=ownText(projectNode('h3','',''),()=>ui('action.load'));projectTitle.style.margin='0 0 6px';
 const projectFilename=projectNode('div','projectImportFilename','');projectFilename.style.overflowWrap='anywhere';
 const projectLegacy=projectNode('div','projectLegacy','');projectLegacy.hidden=true;
 projectNode('div','','legacyHelp',projectLegacy);
@@ -1424,7 +1424,7 @@ function projectButtons(blank,{mine,saving}){
  projectActions.prepend(first);first.className='pbtn';for(const button of others){projectOther.appendChild(button);button.className='';}
  projectKeep.hidden=first!==projectKeep;projectScope.hidden=first===projectKeep;
  staticText(projectReplace,blank?'openWhole':'replace');staticText(projectMerge,saving?'mergeSave':'mergeKeep');
- staticText(projectTitle,saving?'fileChanged':'importTitle');
+ ownText(projectTitle,()=>saving?tr('fileChanged'):ui('action.load'));
 }
 function closeProjectImport(){projectImportGeneration++;pendingProject=null;projectPanel.hidden=true;}
 projectCancel.onclick=()=>{
@@ -1562,19 +1562,20 @@ projectMerge.onclick=()=>{
   if(saving)$('saveP').onclick();
  }catch(e){ownText(projectSummary,()=>tr('mergeFailed',{message:errorText(e)}));}
 };
+/** The file takes the place of what is on screen. */
+function openWhole(pending){
+ // A converted v2/v3 file must not become the save target; saving asks for a new master file.
+ const saveAs=(pending.raw.version!==4&&pending.raw.version!==5)||pending.repaired>0;
+ replaceProject(prepareImport(pending.data),saveAs?null:pending.handle,true,pending.data,{mark:saveAs?'':pending.mark});
+ if(saveAs||pending.kept)files.changed();
+ if(pending.kept)forgetRefused();
+ closeProjectImport();status();
+ flash(()=>tr('progressLoaded')+(pending.repaired?tr('repairedReadbacks',{count:pending.repaired}):''));
+}
 projectReplace.onclick=()=>{
  if(!pendingProject?.data)return;
  if(!blankSession()&&!confirm(tr('replaceConfirm',{unsaved:files.dirty()?tr('replaceUnsaved'):''})))return;
- // A converted v2/v3 file must not become the save target; saving asks for a new master file.
- try{
-  const pending=pendingProject,saveAs=(pending.raw.version!==4&&pending.raw.version!==5)||pending.repaired>0;
-  replaceProject(prepareImport(pending.data),saveAs?null:pending.handle,true,pending.data,{mark:saveAs?'':pending.mark});
-  if(saveAs||pending.kept)files.changed();
-  if(pending.kept)forgetRefused();
-  closeProjectImport();status();
-  flash(()=>tr('progressLoaded')+(pending.repaired?tr('repairedReadbacks',{count:pending.repaired}):''));
- }
- catch(e){ownText(projectSummary,()=>tr('loadFailed',{message:errorText(e)}));}
+ try{openWhole(pendingProject);}catch(e){ownText(projectSummary,()=>tr('loadFailed',{message:errorText(e)}));}
 };
 async function importFile(f,handle=null,generation=null,saving=false){
  if(generation===null){closeProjectImport();generation=projectImportGeneration;}
@@ -1594,7 +1595,10 @@ async function importFile(f,handle=null,generation=null,saving=false){
   if(!current())return;
   if(d&&await takenUp({raw,data:d,handle,mark,saving,own},current))return true;
   if(!current())return;
-  pendingProject={raw,data:d,handle,mark,saving,own};ownText(projectFilename,()=>f.name);projectLegacy.hidden=raw.version!==2;projectCheck.checked=false;
+  const incoming={raw,data:d,handle,mark,saving,own,repaired:d?VDRProject.checkRepetitions(d.state,true):0};
+  // Nothing on screen to weigh the file against: it is opened, unless it had to be converted or repaired.
+  if((raw.version===4||raw.version===5)&&!saving&&!incoming.repaired&&blankSession()){openWhole(incoming);return true;}
+  pendingProject=incoming;ownText(projectFilename,()=>f.name);projectLegacy.hidden=raw.version!==2;projectCheck.checked=false;
   projectMerge.disabled=true;projectReplace.disabled=true;projectConflicts.hidden=true;projectOther.open=false;ownText(projectSummary,'');
   if(raw.version===2){const zeroCount=Object.values(raw.state||{}).reduce((n,arr)=>n+(Array.isArray(arr)?arr.filter(c=>c&&Number.isFinite(c.start)&&c.start===c.end).length:0),0);
    projectZero.checked=false;projectZeroLabel.hidden=!zeroCount;projectZeroLabel.style.display=zeroCount?'block':'none';ownText(projectZeroText,()=>tr('legacyZeroCount',{count:zeroCount}));

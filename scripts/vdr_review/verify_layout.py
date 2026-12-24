@@ -12,8 +12,8 @@ from smoke_browser import load_folder, png
 from verify_furuno import finish_load
 from verify_longform import (BROWSERS, ROOT, START, TAIPEI, enable_virtual_project_file,
                              reveal_control, seek)
-from verify_workbench import (create_layout_fixture, current_project, layout_project,
-                              transcript_space, upload_project, validate_transcript_space)
+from verify_workbench import (create_layout_fixture, current_project, layout_project, open_project,
+                              transcript_space, validate_transcript_space)
 
 
 def add_screen(folder: Path) -> None:
@@ -792,9 +792,7 @@ def verify(browser, html: Path, folder: Path, out: Path):
         check_default()
         enable_virtual_project_file(page)
         incoming = layout_project(current_project(page))
-        upload_project(page, "SYNTHETIC.vdr.json", incoming)
-        reveal_control(page, "#projectImportReplace")
-        page.locator("#projectImportReplace").click()
+        open_project(page, "SYNTHETIC.vdr.json", incoming)
         page.wait_for_function("document.querySelectorAll('#edlist .tx').length===18")
         seek(page, 54)
         current_project(page)

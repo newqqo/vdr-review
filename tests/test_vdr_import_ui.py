@@ -426,25 +426,32 @@ def test_blank_session_opens_the_whole_case_and_merge_says_what_it_keeps():
 (async()=>{
  const prompts=[];global.confirm=m=>{prompts.push(m);return true;};
  const saved=doc();saved.extra={...extra,events:'SYNTHETIC saved event',time_offset_s:30,time_offset_basis:'SYNTHETIC clock'};
- await openImport(saved);
- const blank={first:$('projectImportReplace').parentNode===$('projectImportCancel').parentNode,primary:$('projectImportReplace').className,
+ // A readback whose order is not in the file is repaired on the way in: that is said before the file is opened.
+ const broken=JSON.parse(JSON.stringify(saved));broken.state.A1[0].repOf=88;await openImport(broken);
+ const repaired={hidden:$('projectImportPanel').hidden,cues:editor.state().A1.length,said:$('projectImportSummary').textContent.includes('覆誦'),
+  first:$('projectImportReplace').parentNode===$('projectImportCancel').parentNode,primary:$('projectImportReplace').className,
   label:$('projectImportReplace').textContent,mergeIn:$('projectImportMerge').parentNode.tagName,scope:$('projectImportScope').textContent};
- $('projectImportReplace').onclick();
- const opened={prompts:prompts.length,events:extra.events,offset:extra.time_offset_s,basis:extra.time_offset_basis,cues:editor.state().A1.length};
+ $('projectImportCancel').onclick();
+ // Any other file is opened at once: nothing is on screen to weigh it against.
+ await openImport(saved);
+ const opened={hidden:$('projectImportPanel').hidden,said:$('edsave').textContent,back:!$('edsave').adjacent.hidden,dirty:editor.dirty(),
+  events:extra.events,offset:extra.time_offset_s,basis:extra.time_offset_basis,cues:editor.state().A1.length};
  await openImport(back());
- const busy={primary:$('projectImportMerge').className,label:$('projectImportReplace').textContent,replaceIn:$('projectImportReplace').parentNode.tagName};
+ const busy={title:$('projectImportPanel').children[0].textContent,primary:$('projectImportMerge').className,label:$('projectImportReplace').textContent,
+  replaceIn:$('projectImportReplace').parentNode.tagName,prompts:prompts.length};
  $('projectImportReplace').onclick();
- console.log(JSON.stringify({blank,opened,busy,prompts:prompts.length}));
+ console.log(JSON.stringify({repaired,opened,busy,prompts:prompts.length}));
 })();
 """)
-    assert result["blank"] == {
+    assert result["repaired"] == {
+        "hidden": False, "cues": 0, "said": True,
         "first": True, "primary": "pbtn", "label": "開啟案件（含事件筆記與校時）", "mergeIn": "DETAILS",
         "scope": "「合併」加入檔案多出來的，更新那邊改過的；兩邊把同一句改成不同字句時，兩份都保留。",
     }
-    # Nothing to protect in a blank session, so no confirmation; notes and the time offset come back.
-    assert result["opened"] == {"prompts": 0, "events": "SYNTHETIC saved event", "offset": 30,
-                                "basis": "SYNTHETIC clock", "cues": 1}
-    assert result["busy"] == {"primary": "pbtn", "label": "取代目前內容", "replaceIn": "DETAILS"}
+    # Nothing to protect in a blank session: no preview and no confirmation; notes and the time offset come back.
+    assert result["opened"] == {"hidden": True, "said": "已載入案件進度", "back": True, "dirty": False,
+                                "events": "SYNTHETIC saved event", "offset": 30, "basis": "SYNTHETIC clock", "cues": 1}
+    assert result["busy"] == {"title": "開啟案件", "primary": "pbtn", "label": "取代目前內容", "replaceIn": "DETAILS", "prompts": 0}
     assert result["prompts"] == 1
 
 
