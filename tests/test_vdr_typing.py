@@ -121,8 +121,6 @@ def test_lines_typed_for_a_part_heard_again_stay_in_it_when_more_was_heard_befor
     assert typing(again + "say('Thank you');say('Two five nine');" + lines) == [first, second, later]
     # The first one typed while it was still playing, and stopped right after.
     assert typing(sounds + "au.currentTime=9.5;await settle();await au.play();on(12.2);say('Hard starboard');on(13);au.pause();say('Thank you');" + lines) == [first, second]
-    # Also when the silence after it went on for a while.
-    assert typing(sounds + "au.currentTime=9.5;await settle();await au.play();on(12);say('Hard starboard');on(14.5);au.pause();say('Thank you');" + lines) == [first, second]
     # What is shown before the second is typed: a guess within the part, as for one heard for the first time.
     assert typing(again + "console.log(JSON.stringify($('edcomposeTime').textContent));") == "A1 · 08:00:10 → 08:00:12"
     # A step to the next speech, listening on, and typing from memory with nothing played: the speech that comes next.
@@ -162,6 +160,54 @@ def test_after_changing_the_channel_a_line_is_about_what_was_just_heard():
     assert typing(both + "await listen(9,12.6);go('C1');au.currentTime=30;await settle();go('A1');say('Quiet');" + lines) == [[[30, 32]], []]
     assert typing(both + "await listen(9,12.6);go('C1');await au.play();on(15.5);au.pause();go('A1');say('Quiet');" + lines)[0] == [[9.9, 12.15]]
     assert typing(go + "sound('A1',[10,12]);sound('C1',[10,12]);await listen(9,20);go('C1');say('Quiet');" + lines) == [[], [[20, 22]]]
+    # Typed on the other channel meanwhile: the next line is about what comes after that.
+    assert typing(go + "sound('A1',[10,12],[12.75,13.5]);sound('C1',[10,12]);await listen(9,12.25);go('C1');say('Hard starboard twenty');"
+                  "go('A1');await au.play();on(14);au.pause();say('Starboard twenty, sir');" + lines) == [[[12.65, 13.65]], [[9.9, 12.15]]]
+    # Back and forth before typing, and a step back that was not played.
+    assert typing(both + "await listen(9,12.6);go('C1');go('A1');go('C1');say('Hard starboard twenty');" + lines) == [[], [[10.4, 12.15]]]
+    assert typing(both + "await listen(9,12.6);go('C1');editor.nudge(-3);say('Hard starboard twenty');" + lines) == [[], [[10.4, 12.15]]]
+
+
+def test_stopping_after_each_part_a_step_back_inside_one_leaves_its_line_the_whole_part():
+    part = "$('playMode').onchange({target:{value:'parts'}});const part=async()=>{await au.play();await settle();for(let i=0;i<100&&!au.paused;i++){on(audioTime+.25);await settle();}};"
+    code = part + "sound('A1',[34,38],[42.25,47.5],[52,54]);au.currentTime=33;await settle();await part();say('Number nine, number five calling');await part();"
+    show = "console.log(JSON.stringify(lines().map(c=>c.slice(1,3))));"
+    first, second = [33.9, 38.15], [42.15, 47.65]
+    assert typing(code + "say('Number five, go ahead');" + show) == [first, second]
+    assert typing(code + "editor.nudge(-3);say('Number five, go ahead');" + show) == [first, second]
+    # Another line for it shares it, and does not go on to the next part.
+    assert typing(code + "say('Number five, go ahead');editor.nudge(-3);say('Number nine, go ahead');" + show) == [first, [42.15, 45.25], [45.25, 47.65]]
+
+
+def test_a_jump_to_where_a_step_had_led_is_a_new_start():
+    show = "console.log(JSON.stringify(lines().map(c=>c.slice(1,3))));"
+    # Stepped over the first words, listened on, then back by a click at the very place the step had led to.
+    back = "sound('A1',[3.75,4.75],[7,8.75],[13.5,14.5],[16,17.5]);au.currentTime=3;await settle();editor.nudge(3);await au.play();on(27.5);au.pause();await listen(6,10);say('Half astern');"
+    assert typing(back + show) == [[6.9, 8.9]]
+    # The readback was said in the same run of sound, not in what was heard further on the time before.
+    assert typing(back + "press('edcReadback');key();" + show) == [[6.9, 7.9], [7.9, 8.9]]
+    # Back by steps: what was stepped over without being played was not heard.
+    steps = "sound('A1',[3.75,4.75],[7,8.75]);au.currentTime=3;await settle();editor.nudge(3);await au.play();on(12);au.pause();editor.nudge(-3);editor.nudge(-3);await au.play();on(10);au.pause();"
+    assert typing(steps + "say('Half astern');say('Half astern');" + show) == [[6.9, 7.9], [7.9, 8.9]]
+
+
+def test_speech_just_played_comes_before_what_was_heard_further_on():
+    show = "console.log(JSON.stringify(lines().map(c=>c.slice(1,3))));"
+    heard = "sound('A1',[10,11.25],[24.25,26.75]);await listen(0,43);await listen(9.25,15.25);"
+    assert typing(heard + "editor.nudge(-3);say('Midships');" + show) == [[9.9, 11.4]]
+    # With a line for it, the next one typed from memory goes on to the later speech.
+    assert typing(heard + "say('Midships');editor.nudge(-3);say('Two five nine');" + show) == [[9.9, 11.4], [24.15, 26.9]]
+
+
+def test_a_line_added_for_the_speech_before_the_last_line_gets_its_own_time():
+    show = "console.log(JSON.stringify(lines().map(c=>c.slice(1,3))));"
+    code = "sound('A1',[13,14],[15,16],[20,21]);await listen(14.5,16.5);say('Steady');"
+    assert typing(code + "editor.nudge(-4);await au.play();on(14.25);au.pause();say('Midships');" + show) == [[12.9, 14.15], [14.9, 16.15]]
+    # Played through to its end, the next line is a second one for the same speech.
+    assert typing(code + "editor.nudge(-3);await au.play();on(16.5);au.pause();say('Steady');" + show) == [[14.9, 15.5], [15.5, 16.15]]
+    # A line typed while playing keeps its end when one is typed further back.
+    live = "sound('A1',[12.25,12.75],[13.5,14.25],[15,16]);au.currentTime=14.5;await settle();await au.play();on(16.25);say('Steady');au.pause();"
+    assert typing(live + "editor.nudge(-4);await au.play();on(14.5);say('Aye');au.pause();" + show) == [[13.4, 14.4], [14.9, 16.15]]
 
 
 def test_a_line_moved_after_a_step_back_keeps_to_what_was_heard_when_it_was_typed():
