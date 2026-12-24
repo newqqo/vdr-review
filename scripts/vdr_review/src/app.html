@@ -379,12 +379,10 @@ body:not(.editing) .adv{display:none!important}body.editing .simple-only{display
 .splitter[aria-orientation=horizontal]:after{width:40px;height:4px}
 .splitter:is(:hover,:focus-visible,.dragging){background:#c8dfdf}
 .splitter:is(:hover,:focus-visible,.dragging):after{background:var(--acc)}
-@container tracks (width < 350px){
- .map-title{font-size:13px;gap:5px;padding-left:7px}
- .map-tools span[data-i18n="map.charts"]{display:none}
-}
+@container tracks (290px <= width < 350px){#fchartAddBtn>.icon{display:none}}
+@container tracks (width < 350px){.map-title{font-size:13px;gap:5px;padding-left:7px}}
 @container tracks (width < 290px){
- .map-title>.icon,.map-tools label>span{display:none}
+ .map-title>.icon,.map-tools :is(label,button)>span{display:none}
  .map-tools{gap:6px}
 }
 
