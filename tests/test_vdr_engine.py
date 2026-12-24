@@ -48,7 +48,7 @@ def test_the_order_among_two_speeds_is_inferred_from_what_moves_first_and_stays(
     assert r["labels"] == ["轉速（TST1，原廠名稱「TEST ORDER」・推定為實際值）", "轉速（TST2，原廠名稱「TEST ANSWER」・推定為指令）"]
     assert r["english"] == ["Rotational speed (TST1, maker’s name “TEST ORDER”, inferred actual)", "Rotational speed (TST2, maker’s name “TEST ANSWER”, inferred order)"]
     # The legend of the curves has room for two of them: the identifier and the role.
-    assert r["legend"] == ["TST1・推定為實際值", "TST2・推定為指令"]
+    assert r["legend"] == ["TST1conn.sepconn.role.actual", "TST2conn.sepconn.role.order"]
     # Only the order is drawn as a dashed step line.
     assert r["drawn"] == [[False, False], [True, True]]
     # Each input is judged by itself.
