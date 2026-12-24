@@ -108,6 +108,23 @@ const cases = {
     return round({ early, found, asked, given_up: other.log });
   },
   // A file from 90 s on cannot be read: nothing is said about the sound in it, and the player reaches it and reports it.
+  // One line or part is played by itself, left by a jump or by switching its repeating off: silence is skipped again from there.
+  async left() {
+    const out = {}, leave = async (w, seconds) => { w.bounded = false; await w.run(seconds); return round([w.au.paused, w.au.currentTime]); };
+    for (const mode of ['skip', 'parts']) {
+      const w = world([sound(120, [5, 8], [50, 53], [100, 103])], 120);
+      w.steps.set(mode); w.bounded = true; w.au.currentTime = 4.6; w.au.play(); await w.run(2);
+      w.au.currentTime = 20;                                   // the piece is still counted as played when the jump is reported
+      out[mode] = [await leave(w, 2), await leave(w, 60)];
+      const r = world([sound(120, [5, 8], [50, 53])], 120);
+      r.steps.set(mode); r.bounded = true; r.au.currentTime = 4.6; r.au.play(); await r.run(1.5); r.au.currentTime = 4.6; await r.run(1);
+      out[mode].push(await leave(r, 1), await leave(r, 4));
+    }
+    // A file that cannot be read is not asked for again and again.
+    const w = world([sound(120, [5, 8], [50, 53])], 120, [new Uint8Array(120 * RATE)]); w.lost = 0;
+    w.steps.set('skip'); w.au.play(); await w.run(10); out.asked = [w.asked.length, w.au.paused];
+    return out;
+  },
   async unreadable() {
     const out = {};
     for (const mode of ['skip', 'parts']) {

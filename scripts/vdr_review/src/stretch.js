@@ -72,7 +72,7 @@ function create({ au, rate, end, tracks, analyse, jump, busy, typing, over, chan
   let search = null;
   /** @type {{ from: number, to: number } | null} the last jump over silence */
   let skipped = null;
-  let own = NaN;
+  let own = NaN, settled = false;   // settled: nothing more to find from here
   const now = () => au.currentTime || 0;
   function halt() { clearTimeout(timer); search?.abort(); search = null; }
   /** Sound is analyzed without a break from t up to here. @param {number} t */
@@ -87,13 +87,13 @@ function create({ au, rate, end, tracks, analyse, jump, busy, typing, over, chan
   function go(t) { own = t; jump(t); }
   /** Finds the stretch from t and plays it. @param {number} [t] */
   async function arrange(t = now()) {
-    halt(); plan = null;
+    halt(); plan = null; settled = false;
     const mine = search = new AbortController(), { signal } = mine;
     let until = known(t), step = 30, failed = false;
     for (;;) {
       const got = next({ tracks: tracks(), rate, t, until, end, parts: mode === 'parts' });
       if (got) {
-        if (!('to' in got)) { search = null; if (now() < end - 0.5) { au.pause(); over(); } return; }
+        if (!('to' in got)) { search = null; settled = true; if (now() < end - 0.5) { au.pause(); over(); } return; }
         // Found late, the sound may already be past it.
         if (now() > got.to) { t = now(); until = Math.max(until, known(t)); if (got.to < until) continue; }
         plan = got;
@@ -104,7 +104,7 @@ function create({ au, rate, end, tracks, analyse, jump, busy, typing, over, chan
         return;
       }
       // A file that cannot be read says nothing about the sound in it or after it: playback goes on and reports the file.
-      if (failed) { search = null; return; }
+      if (failed) { search = null; settled = true; return; }
       const to = Math.min(end, Math.max(until, t) + step);
       try { await analyse(t, to, signal); } catch (e) { if (signal.aborted) return; failed = true; until = Math.max(until, known(t)); continue; }
       if (signal.aborted) return;
@@ -114,7 +114,9 @@ function create({ au, rate, end, tracks, analyse, jump, busy, typing, over, chan
   // The browser reports the position about four times a second, too seldom at 8×, so the last stretch is timed.
   function watch() {
     clearTimeout(timer);
-    if (mode === 'all' || !plan || au.paused || busy()) return;
+    if (mode === 'all' || au.paused || busy()) return;
+    // One line or part was being played and was left, or its repeating switched off: on from here.
+    if (!plan) { if (!search && !settled && !au.seeking) arrange(); return; }
     const left = (plan.to - now()) / (au.playbackRate || 1);
     if (left > 0.005) { if (left < 0.5) timer = setTimeout(watch, left * 1000); return; }
     if (mode === 'parts' && plan.stop) { au.pause(); changed(); } else arrange(plan.to);
@@ -138,7 +140,7 @@ function create({ au, rate, end, tracks, analyse, jump, busy, typing, over, chan
     if (Math.abs(t - own) < 0.05) return;
     own = NaN; skipped = null;
     if (channel ? au.paused : plan && t >= plan.from - 0.05 && t < plan.to - 0.25) return;
-    halt(); plan = null;
+    halt(); plan = null; settled = false;
   }
   /** @param {any} [e] */
   function seeked(e) {

@@ -69,6 +69,17 @@ def test_sound_is_analyzed_before_silence_is_skipped():
     assert r["given_up"] == [["play", 0], ["pause", 0.05]]
 
 
+def test_silence_is_skipped_again_after_a_piece_played_by_itself_is_left():
+    r = case("left")
+    # Left for 20 s: on at 49.6 (the next speech is at 50), then to the end of the last speech or, part by part, of this one.
+    assert r["skip"][0] == r["parts"][0] == [False, 51.6]
+    assert r["skip"][1] == [True, 103.5] and r["parts"][1] == [True, 53.4]
+    # The repeating of a part switched off in the middle of it: to the end of the speech, and on in the way chosen.
+    assert r["skip"][2] == r["parts"][2] == [False, 6.6]
+    assert r["skip"][3][0] is False and r["skip"][3][1] > 50 and r["parts"][3] == [True, 8.43]
+    assert r["asked"] == [1, False]
+
+
 def test_a_file_that_cannot_be_read_is_not_called_silence():
     # Playing goes on from where it is, and nobody says that nothing more is heard.
     assert case("unreadable") == {"skip": [False, True, 0], "parts": [False, True, 0]}

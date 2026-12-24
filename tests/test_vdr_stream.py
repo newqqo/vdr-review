@@ -256,6 +256,35 @@ console.log(JSON.stringify({initial,sought,switched,playing,boundary}));
     assert result["boundary"] == {"time": 120, "paused": False, "native": 0}
 
 
+def test_player_stops_at_the_end_after_a_jump_there_and_begins_again_where_it_is_told():
+    result = run_node("""
+const st=store([record(0),record(1)],120),native=new FakeAudio(),p=S.createPlayer({element:native,store:st,channel:'C1'}),events=[],out={};
+for(const type of ['pause','ended'])p.addEventListener(type,()=>events.push(type));
+const see=()=>[p.currentTime,p.paused,p.ended];
+await p.ready;await p.prepare(100);await p.play();const plays=native.plays;
+await p.prepare(120);out.end=see();out.events=events.splice(0);out.plays=native.plays-plays;
+await p.prepare(110);out.back=see();out.quiet=events.splice(0);
+await p.play();out.on=see();p.pause();
+await p.prepare(120);await p.play();out.top=see();p.pause();
+p.again=()=>104.5;await p.prepare(120);await p.play();out.told=see();p.pause();p.destroy();
+console.log(JSON.stringify(out));
+""")
+    # Before, the button went on saying "Pause" with nothing to be heard, also after going back.
+    assert result["end"] == [120, True, True] and result["events"] == ["pause", "ended"] and result["plays"] == 0
+    assert result["back"] == [110, True, False] and result["quiet"] == [] and result["on"] == [110, False, False]
+    assert result["top"] == [0, False, False] and result["told"] == [104.5, False, False]
+
+
+def test_the_last_bin_is_read_when_the_range_ends_inside_it():
+    result = run_node("""
+const out={};
+for(const seconds of [59.99,60,59.49]){const st=store([record(0)],seconds);await st.ensureEnvelopes(null,0,seconds);
+ const c=st.channels.C1;out[seconds]=[c.env.length,Array.from(c.envKnown).filter(v=>!v).length];}
+console.log(JSON.stringify(out));
+""")
+    assert result == {"59.99": [1200, 0], "60": [1200, 0], "59.49": [1190, 0]}
+
+
 def test_player_rapid_seeks_only_apply_latest_result_and_pause_stays_paused():
     result = run_node("""
 const st=store([record(0),record(1),record(2),record(3)],240,{decodeG726:async(ch,job)=>{await new Promise(r=>setTimeout(r,5));return decoder(ch,job)}});

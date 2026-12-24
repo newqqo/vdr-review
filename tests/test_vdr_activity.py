@@ -165,6 +165,29 @@ def test_activity_chip_plays_only_its_part_and_another_click_plays_it_again():
     assert result["jumped"] == {"time": 61, "paused": False}
 
 
+def test_a_jump_leaves_a_line_being_played_and_a_line_typed_at_the_end_is_heard_again():
+    result = in_multitrack(r"""
+(async()=>{
+ await settle();editor.state().A1.push({...cue,start:20,end:22});editor.changed();selectCue(1);
+ const line=()=>$('edlist').events.click({target:{closest:s=>s==='.er'?{dataset:{id:'1'}}:s==='[data-a=play]'?{}:null}});
+ const see=()=>({time:au.currentTime,paused:au.paused}),reach=t=>{audioTime=t;audioEvent('timeupdate');},out={};
+ line();out.line=see();reach(22.01);out.end=see();
+ line();au.currentTime=100;reach(101);out.later=see();au.pause();
+ line();au.currentTime=5;reach(23);out.before=see();au.pause();
+ line();editor.nudge(-3);out.step=see();reach(22.01);out.stepEnd=see();     // a step back still ends with the line
+ out.top=au.again();
+ au.currentTime=590;await au.play();reach(599);$('edcompose').value='Port ten';$('edcompose').events.input();au.pause();
+ const c=editor.state().A1.find(c=>c.text==='Port ten'),t=au.again();out.again=[Math.round((c.start-t)*100)/100,t>500];
+ au.currentTime=t;out.open=$('edcompose').value;
+ console.log(JSON.stringify(out));
+})();
+""", KNOWN)
+    assert result["line"] == {"time": 19.85, "paused": False} and result["end"]["paused"]
+    assert result["later"] == {"time": 101, "paused": False} and result["before"] == {"time": 23, "paused": False}
+    assert result["step"] == {"time": 16.85, "paused": False} and result["stepEnd"]["paused"]
+    assert result["top"] == 0 and result["again"] == [0.3, True] and result["open"] == "Port ten"
+
+
 def test_repeat_plays_a_part_again_and_again_and_a_step_back_makes_it_begin_earlier():
     result = in_multitrack(r"""
 (async()=>{

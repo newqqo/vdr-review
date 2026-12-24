@@ -1520,7 +1520,7 @@ au.addEventListener('timeupdate',e=>{const t=au.currentTime;if(e?.reason!=='jump
 // person has started typing, so it must not complete the new line.
 const ownSeek=e=>!!e&&(e.reason==='buffer'||e.reason==='channel'||e.repeat); // the player's own, not a jump
 // A jump away ends the piece and its repeating; a step back before it makes the piece begin there.
-function leavePiece(e){const t=au.currentTime||0;if(ownSeek(e)||playUntil==null||!ownPiece()&&!repeat)return;
+function leavePiece(e){const t=au.currentTime||0;if(ownSeek(e)||playUntil==null)return;
  const stepped=nudgeAt!=null&&Math.abs(t-nudgeAt)<0.25;if(t>=playUntil||!stepped&&t<(pieceFrom()??0)-0.3)freePlay();else if(stepped&&ownPiece())partFrom=Math.min(partFrom,t);}
 function finishComposeOnSeek(e){if(ownSeek(e))return;
  const t=au.currentTime||0,step=nudgeAt!=null&&Math.abs(t-nudgeAt)<0.25;
@@ -1532,6 +1532,8 @@ function nudge(seconds){nudgeTo(Math.max(0,Math.min(ctx.dur||Infinity,(au.curren
 // on a channel heard now.
 function composerTarget(){const c=composeCue();if(c)return c;
  const last=times.latest;return last&&heardOn().includes(last.ch)?find(last.id)||null:null;}
+// Played on after the end of the recording, a line being typed is heard again instead of being closed by a new start.
+au.again=()=>{const c=composeCue();return c?nudgeAt=Math.max(0,c.start-0.3):0;};
 au.addEventListener('seeking',e=>{leavePiece(e);finishComposeOnSeek(e);});
 au.addEventListener('seeked',e=>{leavePiece(e);finishComposeOnSeek(e);playbackRows();if(!(e&&(e.reason==='buffer'||e.repeat)))followTo(au.currentTime||0);drawStrip();drawWave();renderComposer()});window.addEventListener('resize',()=>{drawStrip();drawWave();});
 document.addEventListener('keydown',e=>{
