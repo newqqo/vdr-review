@@ -27,8 +27,8 @@ function page({ dur = 600, T0 = 0, lines = [] } = {}) {
   sound: { nearby: pairs => pairs || [], gaps: () => [], known: () => null, pending: () => 0 },
   time: { clock: t => new Date(Math.floor(T0 + t) * 1000).toISOString().slice(11, 19), date: iso, offset: () => 0 },
   lines: { selected: () => lines.find(c => c.id === p.selected), channel: () => 'A1', heard: () => on(p.ch), on, open: () => false, color: () => '#000' },
-  play: { line: id => calls.push(['line', id]), hear(ch, time) { calls.push(['hear', ch, time]); p.ch = ch; if (time != null) p.at = time; }, part: async (from, to) => { calls.push(['part', from, to]); }, inPart: () => false, bounded: () => p.bounded },
-  edge: { take: () => calls.push(['take']), move: (edge, time) => calls.push([edge, Math.round(time * 100) / 100]), leave: moved => calls.push(['leave', moved]) } });
+  play: { line: id => calls.push(['line', id]), hear(ch, time) { calls.push(['hear', ch, time && Math.round(time * 100) / 100]); p.ch = ch; if (time != null) p.at = time; }, part: async (from, to) => { calls.push(['part', from, to]); }, inPart: () => false, bounded: () => p.bounded },
+  edge: { take: () => calls.push(['take']), move: (edge, time) => calls.push([edge, Math.round(time * 100) / 100]), leave: () => calls.push(['leave']) } });
   const rows = $('edwaveRows').dataset;
   return Object.assign(p, {
     /** The sound is at `at` now: the page shown, and what the menu says. */
@@ -60,6 +60,27 @@ const cases = {
     out.wave = [p.asked(), p.shown()];
     first.name.onclick();
     return { ...out, name: [p.asked(), p.shown()] };
+  },
+  // The button pressed at x, the mouse moved and let go. The first line fills the page, a second is 75 pixels wide and its marks are at 150
+  // and 450; the second one is a tenth of a second long, on a page of a minute, with its marks at 120 and 121.
+  drag() {
+    const p = page({ lines: [{ id: 1, start: 100, end: 104 }, { id: 2, start: 200, end: 200.1 }] }), wave = p.$('edwave');
+    const press = (x, to = [], more = {}) => {
+      p.asked(); wave.on.mousedown({ clientX: x, preventDefault() {}, ...more });
+      for (const clientX of to) listeners.mousemove({ clientX });
+      listeners.mouseup(); if (!more.button) wave.on.click({ clientX: to.at(-1) ?? x });
+      return p.asked();
+    };
+    p.selected = 1; p.show(100);
+    const out = { still: press(155), trembling: press(155, [156, 157, 155]), start: press(155, [157, 170]), end: press(445, [430]), beyond: press(150, [-500]), beside: press(170, [190]), right: press(150, [100], { button: 2 }) };
+    p.selected = 2; p.waves.reframe(); p.show(200); p.$('edwaveScale').value = '60'; p.$('edwaveScale').onchange();
+    return { ...out, page: p.shown(), shortEnd: press(124, [154]), shortStart: press(117, [107]) };
+  },
+  // What is written on the strip of a recording that begins at 08:00:03.4, 15 s after its beginning; a second is 20 halves of a pixel wide.
+  marks() {
+    const p = page({ T0: Date.UTC(2030, 0, 1, 8, 0, 3, 400) / 1000 });
+    p.at = 15; p.waves.strip();
+    return p.$('edstrip').texts;
   },
 };
 console.log(JSON.stringify(cases[process.argv[2]]()));
