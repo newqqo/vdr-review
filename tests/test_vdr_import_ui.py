@@ -1118,7 +1118,9 @@ def test_words_typed_with_an_input_method_are_one_step_of_undo():
 
 
 @pytest.mark.parametrize("text,parts", [
-    ("？？左舵十。穩住。", ["？？左舵十。", "穩住。"]), ("左舵十？！是。", ["左舵十？！", "是。"]), ("好。。。再來", ["好。。。", "再來"])])
+    ("？？左舵十。穩住。", ["？？左舵十。", "穩住。"]), ("左舵十？！是。", ["左舵十？！", "是。"]), ("好。。。再來", ["好。。。", "再來"]),
+    ("Tug one, port quarter. Tug one, port quarter, roger.", ["Tug one, port quarter.", "Tug one, port quarter, roger."]),
+    ("At 10.5 knots. Capt. Lee, No. 1 tug.", ["At 10.5 knots.", "Capt. Lee, No. 1 tug."]), ("Steer 090. Steady", ["Steer 090.", "Steady"])])
 def test_splitting_at_the_marks_keeps_every_character(text, parts):
     result = ui("const TEXT=" + json.dumps(text) + r""";
 (async()=>{
