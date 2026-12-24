@@ -345,7 +345,7 @@ function asSaved(){
  return list.length?{...data,replaced:list}:data;
 }
 // Whether or not the file arrives where it is meant to: from here on somebody may have it.
-function handOver(){const data=asSaved();replaced=data.replaced||[];leftAs=VDRProject.contents(data);keepLeft();return data;}
+function handOver(){const data=/** @type {any} */(asSaved());replaced=data.replaced||[];leftAs=VDRProject.contents(data);keepLeft();return data;}
 function keepLeft(){if(!cacheOff)try{localStorage.setItem(LEFT,JSON.stringify({replaced,leftAs,filed:filed.join()===leftAs.join()?null:filed}));}catch(_){try{localStorage.removeItem(LEFT);}catch(_){}}}
 /** The case file is found again after the page was reloaded. */
 function recallLater(){if(!cacheOff&&files.handle()&&opened)ctx.caseFile?.keep(files.handle(),opened);}
@@ -463,7 +463,7 @@ const PART='part',JUST='just';
 let partFrom=0,repeat=false,replayed=false,lastPiece=null;
 let active=null,playUntil=null,boundedCueId=null,lastCur=null,composerSelected=false,playbackRowKey='';
 const compose=$('edcompose');let lastComposed=null,composeEntry=null,composeIME=false,composeBlurred=false,nudgeAt=null;
-const SKEY=KEY+'_sugg';let SUG={};try{const cached=JSON.parse(localStorage.getItem(SKEY)||'null');if(cached){checkSuggestions(cached);SUG=cached;}}catch(e){}
+const SKEY=KEY+'_sugg';let SUG=/** @type {any} */({});try{const cached=JSON.parse(localStorage.getItem(SKEY)||'null');if(cached){checkSuggestions(cached);SUG=cached;}}catch(e){}
 const sugOf=c=>{const m=SUG.suggestions&&SUG.suggestions[chOf(c.id)];return m?m[String(c.id)]:null};
 // ---- 講者列 ----
 function renderSpk(){$('spkbar').innerHTML=spks.map((s,i)=>'<button class="chip" data-spk="'+esc(s)+'" style="--c:'+color(s)+'">'+esc(s)+'</button>').join('')+
@@ -610,7 +610,7 @@ function render(force=false,query=false){
   }
   list.scrollTop=keepTop;finishRender(false,[]);return;
  }
- reuse=reuse&&list.insertBefore;
+ reuse=reuse&&!!list.insertBefore;
  // A shorter listening window adds a notice before the rows. Detach
  // only that notice for row indexing and regenerate it with the current count.
  if(reuse&&outsideNote){
@@ -783,7 +783,7 @@ function openRowMenu(kind,c,anchor,typing=false){
   spks.map((s,i)=>({v:s,label:(i<9?(i+1)+'　':'')+s,on:c.spk===s,color:color(s)})).concat([{v:'',label:tr('clearSpeaker'),on:!c.spk,color:''}]);
  rowMenu.setAttribute('aria-label',kind==='ch'?ui('ui.channel'):tr('chooseSpeaker'));
  rowMenu.innerHTML=items.map(it=>'<button type="button" role="menuitemradio" aria-checked="'+it.on+'" data-v="'+esc(it.v)+'"'+(it.color?' style="--c:'+it.color+'"':'')+'>'+esc(it.label)+'</button>').join('');
- rowMenuFor={id:c.id,kind,typing,anchor};rowMenu.hidden=false;
+ rowMenuFor={id:c.id,kind,typing,anchor,top:0};rowMenu.hidden=false;
  // Open below the label, or above it when that side has more room; scroll a long list.
  rowMenu.style.maxHeight='';
  const box=anchor.getBoundingClientRect(),w=rowMenu.offsetWidth||0,vw=window.innerWidth||box.right||0,vh=window.innerHeight||Infinity;
@@ -884,6 +884,7 @@ function undo(){
 function undoneStep(before,after){
  const was=new Map(before.map(c=>[c.id,c])),now=new Set(after.map(c=>c.id)),gone=before.filter(c=>!now.has(c.id)),back=after.filter(c=>!was.has(c.id));
  if(gone.length+back.length===1)return gone.length?['undoneLine',brief(gone[0],16)]:['undoneDelete',brief(back[0],16)];
+ /** @type {[string,(c:any)=>any][]} */
  const parts=[['undoneText',c=>c.text||''],['undoneTimes',c=>c.start+'|'+c.end],['undoneSpeaker',c=>c.spk||''],['undoneMark',c=>[HEARD.mark(c),!!c.ovl,c.repOf||0].join()]],
   changed=gone.length?[]:after.filter(c=>was.has(c.id)&&parts.some(([,part])=>part(c)!==part(was.get(c.id))));
  return changed.length===1?[parts.find(([,part])=>part(changed[0])!==part(was.get(changed[0].id)))[0],brief(changed[0],16)]:['undone',''];
@@ -1091,7 +1092,7 @@ const moment=()=>{
  const heard=end<=t?t:reach<=(run[ch]??reach)+0.3?end:hears(ch,{t:end,playing:false}).find(([a,b])=>a<t&&b>t)?.[1]??t;
  return {t:heard,playing:!au.paused,back:null};
 };
-function hears(ch,{t,playing},more={}){
+function hears(ch,{t,playing},more=/** @type {any} */({})){
  const p=replay(),part=p||(steps.mode==='parts'?steps.at():null);
  return HEARD.heard({env:ENV[ch],known:KNOWN(ch),tones:ctx.tones?.(ch),rate:ENVD.rate,t,playing,...(part?{back:Infinity}:{}),...more,
   from:Math.max(p?p.from:Math.max(more.since??since[ch]??0,part?.from??0),more.from??0)});
@@ -1154,7 +1155,8 @@ function sharedAhead(s,at){
  const all=!at.same&&typedAhead(s,at)?ahead(s.ch,at,true):null,w=whole(s);
  return all&&!HEARD.without(all,taken(s.ch,all[0][0],until({phrases:all}))).length&&w.phrases.length>w.items.filter(i=>!i.over&&lineOn(s.ch,i.id)).length?w:null;
 }
-function listened(ch,at=moment()){
+/** @returns {any} */
+function listened(ch,at=/** @type {any} */(moment())){
  const s=stretches[ch]?.items.length?stretches[ch]:null,{t,playing}=at;
  // Gone back a little and stopped before the line typed last: what was played there and has no line yet.
  const last=s?lineOn(ch,s.items[s.items.length-1].id):null;
@@ -1293,7 +1295,7 @@ function joinStretch(ch,id,got,at,typing){
 function finishStretch(s,c,t){s.at=t;
  if(s.ahead){s.ahead=false;s.phrases=s.phrases.filter((p,k)=>!k||p[0]<c.end);}}
 // Opens a line for what was heard up to that moment, on its channel.
-function openLine(ch,text,at,more={}){
+function openLine(ch,text,at,more=/** @type {any} */({})){
  const dur=ctx.dur||Infinity,t=Math.max(0,Math.min(Math.max(0,dur-0.1),at.t)),got=listened(ch,more.repOf?{...at,same:true}:at); // a readback was said with the line it repeats, or since
  rememberEdit({ch,added:uid,times:nearTimes(ch,got?.again)});
  const c={id:uid++,start:t,end:Math.min(dur,t+2),spk:'',text,orig:'',origNo:null,st:0,ovl:false,...more};
@@ -1394,7 +1396,7 @@ function toggleOverlap(c=composerTarget()){if(!c||composeIME)return;
   lent(false);
  }
  save();render();said();}
-for(const [id,run] of [['edcReadback',composeReadback],['edcOverlap',()=>toggleOverlap()],['edcUnclear',()=>{const c=composerTarget();if(c)toggleUnclear(c);}]]){
+for(const [id,run] of /** @type {[string,()=>void][]} */([['edcReadback',composeReadback],['edcOverlap',()=>toggleOverlap()],['edcUnclear',()=>{const c=composerTarget();if(c)toggleUnclear(c);}]])){
  $(id).addEventListener('mousedown',e=>e.preventDefault());$(id).onclick=()=>{if(!composeIME){run();compose.focus({preventScroll:true});}};}
 $('edcomposeCh').addEventListener('mousedown',e=>e.preventDefault());
 $('edcSpeaker').addEventListener('mousedown',e=>e.preventDefault());
@@ -1932,7 +1934,7 @@ $('exportCopy').onclick=copying(()=>{
 $('exSrt').onclick=()=>{finishCompose();flushTyping();dl(srtName(),srtText(),'text/plain');};
 $('exCsv').onclick=()=>{
  finishCompose();flushTyping();
- const name=ctx.NAME+tr('csvSuffix'),build=prepareCsv(),file=build();
+ const name=ctx.NAME+tr('csvSuffix'),build=prepareCsv(),file=/** @type {any} */(build());
  if(file instanceof Blob)dlBlob(name,file);
  else return file.then(blob=>dlBlob(name,blob));
 };
@@ -1960,7 +1962,7 @@ $('exBundle').onclick=async()=>{finishCompose();save();const button=$('exBundle'
   // changes and clock corrections must not leak into a long-running export.
   const sheet=reviewSheet(JSON.parse(d));
   const readme=tr('bundleTitle')+'\r\n\r\n'+report.facts(sheet)+'\r\n'+tr('bundleNotes')+'\r\n'+sheet.text('handoff')+'\r\n';
-  const name=ctx.NAME+'_'+ch+tr('bundleSuffix'),table={name:tr('bundleCsv')},filesToSend=[
+  const name=ctx.NAME+'_'+ch+tr('bundleSuffix'),table=/** @type {any} */({name:tr('bundleCsv')}),filesToSend=[
    {name:projectName(),data:d},
    table,
    // The subtitles of every channel with lines, whichever one is chosen; without any line, the empty file of the chosen one.
@@ -2140,7 +2142,7 @@ function showProjectPreview(){
  const row=get=>{const node=document.createElement('div');node.style.margin='6px 0';ownText(node,get);projectConflictList.appendChild(node);};
  for(const {name,current,incoming,kept} of merged.settings)
   row(()=>tr(kept?'keptRow':'changeRow',{channel:settingName(name),time:'',current:settingText(name,current),incoming:settingText(name,incoming)}));
- const span=([start,end])=>tr('timeRangeLong',{start:fmtDate(start,OFS()).slice(11,23),end:fmtDate(end,OFS()).slice(11,23)});
+ const span=(/** @type {any[]} */[start,end])=>tr('timeRangeLong',{start:fmtDate(start,OFS()).slice(11,23),end:fmtDate(end,OFS()).slice(11,23)});
  for(const {channel,text,current,incoming} of merged.clashes.slice(0,100))
   row(()=>tr('keptRow',{channel,time:text,current:span(current),incoming:span(incoming)}));
  for(const {channel,start,current,incoming} of merged.changes.slice(0,100))
@@ -2323,11 +2325,11 @@ srtApply.onclick=()=>{
  try{const a=alignment(),ch=srtChannel.value,got=pendingSrt.got,arr=state[ch]||[],overlaps=countSrtOverlaps(got,arr,a.shift);
   if(!Number.isSafeInteger(uid+got.length))throw editorError('idOverflow');
   if(arr.length&&!confirm(tr('srtAppendConfirm',{channel:ch,existing:arr.length,overlaps,count:got.length})))return;
-  const origin={file:pendingSrt.file,srt_sha256:pendingSrt.srt_sha256,srt_bytes:pendingSrt.srt_bytes,
+  const origin=/** @type {any} */({file:pendingSrt.file,srt_sha256:pendingSrt.srt_sha256,srt_bytes:pendingSrt.srt_bytes,
    imported_at_utc:new Date().toISOString(),method:a.receipt?'export_receipt':'manual_local_time',zero_source_utc:a.zero_utc,
-   display_tz_hours:LT/3600,import_time_correction:{offset_s:OFS(),basis:(ctx.extra.get()||{}).time_offset_basis||''}};
+   display_tz_hours:LT/3600,import_time_correction:{offset_s:OFS(),basis:(ctx.extra.get()||{}).time_offset_basis||''}});
   if(a.receipt){origin.audio_file=a.receipt.audio_file;origin.audio_sha256=a.receipt.audio_sha256;}
-  const additions=got.map((c,i)=>{const start=c.s+a.shift,cue={id:uid+i,start,end:c.e+a.shift,spk:'',text:c.text,orig:c.text,origNo:c.no,st:0,ovl:false,srt_source:origin,srt_range:[c.s,c.e]};
+  const additions=got.map((c,i)=>{const start=c.s+a.shift,cue=/** @type {any} */({id:uid+i,start,end:c.e+a.shift,spk:'',text:c.text,orig:c.text,origNo:c.no,st:0,ovl:false,srt_source:origin,srt_range:[c.s,c.e]});
    // Same rule as legacy zero-length entries: a 0.1 s placeholder that must be adjusted before review.
    if(c.e===c.s){cue.end=start+0.1;cue.timing_review={reason:'srt_zero_duration',original_start:start,original_end:start,placeholder_seconds:0.1,origin_t0_utc:new Date(T0*1000).toISOString()};}
    return cue;});
@@ -2416,7 +2418,7 @@ const oldBox=$('legacyProgress');oldBox.hidden=oldProgress.length===0;
 if(oldProgress.length){
  const picker=$('legacyChoice');picker.innerHTML='';
  oldProgress.sort((a,b)=>a.t0-b.t0).forEach((L,i)=>{
-  const op=document.createElement('option');op.value=i;
+  const op=document.createElement('option');op.value=String(i);
   ownText(op,()=>tr('legacyOption',{time:new Date((L.t0+LT)*1000).toISOString().replace('T',' ').slice(0,19),count:Object.values(L.data.state).reduce((n,a)=>n+a.length,0)}));
   picker.appendChild(op);
  });

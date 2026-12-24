@@ -76,6 +76,7 @@ document.addEventListener('click', e => {
 $('buildinfo').textContent = `v${BUILD_INFO.version} · git ${BUILD_INFO.commit} · ${BUILD_INFO.built_at.slice(0, 16).replace('T', ' ')} UTC`;
 const pad = (n) => String(n).padStart(2, '0');
 let TZ = 8 * 3600; // 當地時區（秒）
+/** @type {any} */
 const S = { cls: null, csv: null, csvNames: [], csvSources: [], selection: 0, charts: [] };
 let activeEditor = null, activeLanguageRefresh = null;
 VDRUpdate.init({ $, version: BUILD_INFO.version, isDirty: () => !!activeEditor?.dirty() });
@@ -1043,7 +1044,7 @@ $('loadbtn').onclick = async () => {
     S.screens = null;
     if (!S.cls.furuno && (S.cls.screens?.length || S.cls.screenTexts?.length)) {
       // An HLD-B screen file holds about 5 minutes of pictures, so it is read when any part of that span is in scope.
-      const list = (S.cls.screens || []).filter(f => f.hldb ? f.start < W1 + guard && f.start + VDRHldb.HLV_SPAN_MS > W0 - guard : inScope(f)), screens = { frames: [], errors: [], files: list.length, reused: 0 };
+      const list = (S.cls.screens || []).filter(f => f.hldb ? f.start < W1 + guard && f.start + VDRHldb.HLV_SPAN_MS > W0 - guard : inScope(f)), screens = /** @type {any} */ ({ frames: [], errors: [], files: list.length, reused: 0 });
       // An unchanged screen file (same path, size and modified time, same tool version through the index key) reuses
       // what was read last time. Showing a frame still reads the file again and checks this SHA-256.
       const kept = S.indexScreens, read = {};
@@ -1156,7 +1157,7 @@ $('loadbtn').onclick = async () => {
     } else if (S.cls.config) {
       // JCY-1900 的 init/vdrinfo.dat、JCY-1800／1850 的 Init/SysInfo.dat：匯出當時的設定，只用來標示聲道位置與感測器名稱；讀不出來就不標示，不影響核聽。
       try {
-        const c = S.cls.config, buf = await c.file.arrayBuffer(), r = VDR.parseJrcConfig(new Uint8Array(buf), c.path);
+        const c = S.cls.config, buf = await c.file.arrayBuffer(), r = /** @type {any} */ (VDR.parseJrcConfig(new Uint8Array(buf), c.path));
         S.jrcConfig = { ...r, path: c.path, bytes: buf.byteLength, sha256: await sha256(buf) };
         // JCY-1800／1850 的 NSK（艏向、航速）沒有埠號，只在找得到唯一一個 VDR 自己送出該句型的埠時才標名稱。
         const nsk = (r.nsk || []).filter((x) => x.equipment || x.model).map((x) => ({ ...x, port: VDR.vrPort(recs, x.sentence) })).filter((x) => x.port != null);
@@ -1174,7 +1175,7 @@ $('loadbtn').onclick = async () => {
         try {
           const buf = await f.file.arrayBuffer(), r = VDR.parseJrcEvents(new Uint8Array(buf), f.path);
           const digest = await sha256(buf);
-          for (const event of r.records) event.file = f.path;
+          for (const event of /** @type {any[]} */ (r.records)) event.file = f.path;
           parsed.push(r); files.push({ file: f.path, bytes: buf.byteLength, sha256: digest, records: r.records.length });
         } catch (e) { errors.push({ path: f.path, error: e }); }
       }
@@ -1295,7 +1296,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   const sizes = who => ['A', 'B', 'C', 'D'].map(k => { const v = +$(who + k).value; return v > 0 && v <= 10000 ? v : null; });
   const extra = {
     // Legacy clock-only notes belong to the offset, the window and the time zone they were saved in.
-    notes: (x, origin = {}) => {
+    notes: (x, origin = /** @type {any} */ ({})) => {
       const ofs = +(x.time_offset_s ?? OFS) || 0, zone = Number.isFinite(origin.tz_hours) ? Math.round(origin.tz_hours * 3600) : TZ;
       const start = Date.parse(origin.t0_utc), from = Number.isFinite(start) ? start : W0;
       const duration = Number.isFinite(x.note_duration_ms) && x.note_duration_ms > 0 ? x.note_duration_ms : W1 - W0;

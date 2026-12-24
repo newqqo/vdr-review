@@ -1059,8 +1059,7 @@ function createPlayer({ element, store, channel, status = () => {}, onUpdate = (
     if (anchor >= store.duration) { desiredPlaying = false; emit('timeupdate'); emit('pause'); emit('ended'); return; }
     if (desiredPlaying) prepare(anchor, true, 'buffer');
   });
-  api.ready = prepare(0);
-  return api;
+  return Object.assign(api, { ready: prepare(0) });
 }
 const api = { createStore, createStoreAsync, createPlayer, coverage, MAX_RANGE_SECONDS, DEFAULT_CACHE_BYTES };
 root.VDRStream = api;

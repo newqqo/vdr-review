@@ -95,7 +95,7 @@
     const lowest = (/** @type {Series[]} */ series) => series.reduce((m, s) => s.points.reduce((n, p) => Math.min(n, p[1]), m), 0);
     const add = (/** @type {string} */ key, /** @type {() => string} */ title, /** @type {Series[]} */ series, /** @type {object} */ how) => {
       const drawn = series.filter(s => s.points.length);
-      if (drawn.length) out.push(/** @type {Lane} */ ({ key, title, series: drawn, sided: false, signed: false, levels: false, tick: String, ...how }));
+      if (drawn.length) out.push(/** @type {any} */ ({ key, title, series: drawn, sided: false, signed: false, levels: false, tick: String, ...how }));
     };
 
     // Rudder: one line per rudder and source. The order comes from ROR, or from the scaled input that fills in for it;

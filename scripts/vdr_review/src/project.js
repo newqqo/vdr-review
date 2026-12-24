@@ -724,7 +724,7 @@ function mergeProjects(current, incoming, { since, plain = [], same = !!since } 
   const theirKeys = new Set(theirHeld.map(item => readEntry(item).key)), onScreen = new Set(now.map(item => readEntry(item).key));
   ahead ||= only > 0 || theirKeys.size !== onScreen.size || [...onScreen].some(key => !theirKeys.has(key));
   conflicts.sort((a, b) => a.channel.localeCompare(b.channel) || a.start - b.start || a.currentId - b.currentId || a.incomingId - b.incomingId);
-  const stats = { added: added.length, duplicates: duplicates.length, conflicts: conflicts.length };
+  const stats = /** @type {any} */ ({ added: added.length, duplicates: duplicates.length, conflicts: conflicts.length });
   const taken = settings.filter(x => !x.kept).length;
   for (const [name, count] of Object.entries({ marked, updated, removed, notes, settings: taken, kept: settings.length - taken + clashes.length })) if (count) stats[name] = count;
   return { project: createProject(project), stats, conflicts, duplicates, idMap, timeShiftSeconds,
