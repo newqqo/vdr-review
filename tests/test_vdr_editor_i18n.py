@@ -95,7 +95,7 @@ def test_switching_language_during_composition_keeps_native_targets_caret_audio_
     assert result["scroll"] == 93 and result["time"] == 12 and result["paused"]
     assert result["playCalls"] == 0 and result["pauses"] == [] and not result["enterPrevented"]
     assert result["requestsBefore"] == result["requestsAfter"]
-    assert [item["apply"] for item in result["labels"]] == ["Confirm alignment and import into A1", "時刻合わせを確認して A1 にインポート", "确认对齐，导入到 A1", "確認對齊，匯入到 A1"]
+    assert [item["apply"] for item in result["labels"]] == ["Import into A1", "A1 に読み込む", "导入到 A1", "匯入到 A1"]
 
 
 def test_playing_and_paused_badges_retranslate_without_replaying_or_replacing_rows():
@@ -128,11 +128,11 @@ def test_srt_alignment_error_and_disabled_guard_survive_language_switch_with_man
  console.log(JSON.stringify({values,errorBefore,same:before===JSON.stringify(editor.state()),hidden:$('srtImportPanel').hidden}));
 })();
 """)
-    assert result["same"] and not result["hidden"] and "不會猜日期" in result["errorBefore"]
+    assert result["same"] and not result["hidden"] and "請填音檔起點的日期與時分" in result["errorBefore"]
     assert all(item["disabled"] and item["date"] == "08:00" and item["origin"] == "manual" and item["channel"] == "A1" for item in result["values"])
-    assert "Enter the full date" in result["values"][0]["error"]
-    assert "日付は推定しません" in result["values"][1]["error"]
-    assert "不会猜日期" in result["values"][2]["error"]
+    assert "Enter the date and time" in result["values"][0]["error"]
+    assert "年月日と時分を入力してください" in result["values"][1]["error"]
+    assert "请填写音频起点的日期与时分" in result["values"][2]["error"]
 
 
 def test_project_preview_retranslates_without_importing_or_staling_then_merge_keeps_both_parts():

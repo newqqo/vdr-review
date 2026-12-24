@@ -190,7 +190,7 @@ def test_srt_provenance_is_retained_through_save_reopen_and_project_merge():
 def test_a_clock_corrected_while_the_panel_is_open_keeps_the_subtitles_on_their_sound():
     result = ui(r"""
 (async()=>{
- await openSrt();const start=field('srtLocalStart'),origin=field('srtImportOrigin'),seen=()=>[origin.value,start.value,origin.children[1].textContent.includes('08:11:00')];
+ await openSrt();const start=field('srtLocalStart'),origin=field('srtImportOrigin'),seen=()=>[origin.value,start.value,origin.children.find(o=>o.value==='receipt:0').textContent.includes('08:11:00')];
  const before=seen();shift=60;editor.clockMoved(60);const kept=seen();
  origin.value='manual';origin.onchange();start.value='2026-01-01T08:01:05.000';shift=30;editor.clockMoved(-30);const after=seen();
  field('srtImportApply').onclick();console.log(JSON.stringify({before,kept,after,start:editor.state().A1[0].start}));
@@ -332,13 +332,16 @@ def test_inline_import_prefers_matching_audio_receipt_preserves_existing_and_sto
 (async()=>{
  editor.state().A1.push({...cue,id:100});editor.changed();
  await openSrt(undefined,'A1_synthetic_excerpt.srt');
- const origin=field('srtImportOrigin').value,preview=field('srtImportPreview').textContent;
+ const origin=field('srtImportOrigin').value,sound=field('srtImportOrigin').children.find(o=>o.value===origin).textContent,preview=field('srtImportPreview').textContent;
+ let asked=0;global.confirm=()=>{asked++;return true;};
  field('srtImportApply').onclick();const imported=editor.state().A1[1];
- console.log(JSON.stringify({origin,preview,existing:editor.state().A1[0].text,start:imported.start,end:imported.end,
+ console.log(JSON.stringify({origin,sound,preview,asked,existing:editor.state().A1[0].text,start:imported.start,end:imported.end,
   st:imported.st,provenance:imported.srt_source,dirty:editor.dirty(),hidden:$('imSrtBtn').adjacent.hidden}));
 })();
 """, "ctx.ofs=()=>30;ctx.exports=()=>[" + json.dumps(RECEIPT) + "];")
-    assert result["origin"] == "receipt:0" and "A1_synthetic_excerpt.wav" in result["preview"]
+    assert result["origin"] == "receipt:0" and "A1_synthetic_excerpt.wav" in result["sound"]
+    # The lines of the channel are named and stay; nothing overlaps them, so nothing is asked.
+    assert "全案 A1 已有 1 句" in result["preview"] and "重疊" not in result["preview"] and result["asked"] == 0
     assert result["existing"] == "existing" and result["st"] == 0
     assert result["start"] == 601.125 and result["end"] == 602.25
     assert result["provenance"]["zero_source_utc"] == RECEIPT["source_start_utc"]
@@ -351,7 +354,7 @@ def test_an_export_too_short_for_the_subtitles_is_not_offered_first():
             "corrected_start_utc": "2026-01-01T00:20:30.000Z", "audio_file": "A1_one_line.wav", "audio_sha256": "c" * 64}
     result = ui(r"""
 (async()=>{
- const chosen=async(...file)=>{await openSrt(...file);return [field('srtImportOrigin').value,field('srtImportPreview').textContent.includes('A1_synthetic_excerpt.wav'),field('srtImportApply').disabled];};
+ const chosen=async(...file)=>{await openSrt(...file);const origin=field('srtImportOrigin');return [origin.value,origin.children.find(o=>o.value===origin.value).textContent.includes('A1_synthetic_excerpt.wav'),field('srtImportApply').disabled];};
  const ends=t=>'1\n00:00:00,100 --> 00:00:0'+t+'\nHard to port';
  // The latest export is one line of 1.5 s.
  console.log(JSON.stringify({long:await chosen(ends('2,250'),'returned.srt'),short:await chosen(ends('1,250'),'returned.srt'),
@@ -369,11 +372,15 @@ def test_inline_cancel_and_malformed_srt_never_mutate_existing_cues():
  await openSrt();field('srtImportCancel').onclick();const cancelled=before===JSON.stringify(editor.state());
  await openSrt('1\n00:00:00,000 --> 00:00:01,000\nvalid\n\nnot srt');
  const bad=before===JSON.stringify(editor.state());
- await openSrt();global.confirm=()=>false;field('srtImportApply').onclick();
- console.log(JSON.stringify({cancelled,bad,declined:before===JSON.stringify(editor.state()),alerts:alerts.length,
-  stillOpen:!$('imSrtBtn').adjacent.hidden}));
+ // Over a line that is there, the question comes first.
+ editor.state().A1[0].start=1;editor.state().A1[0].end=2;const now=JSON.stringify(editor.state());let asked='';
+ await openSrt();const preview=field('srtImportPreview').textContent;global.confirm=words=>{asked=words;return false;};field('srtImportApply').onclick();
+ console.log(JSON.stringify({cancelled,bad,declined:now===JSON.stringify(editor.state()),alerts:alerts.length,
+  stillOpen:!$('imSrtBtn').adjacent.hidden,asked,preview}));
 })();
 """)
+    asked, preview = result.pop("asked"), result.pop("preview")
+    assert "1 句新字幕和 A1 原有的句子時間重疊" in asked and "1 句和原有的句子時間重疊" in preview
     assert result == {"cancelled": True, "bad": True, "declined": True, "alerts": 1, "stillOpen": True}
 
 
@@ -381,20 +388,25 @@ def test_uploaded_receipt_rejects_foreign_then_allows_valid_segment_and_save_reo
     result = ui(r"""
 (async()=>{
  editor.state().A1.push({...cue,id:100});editor.changed();const before=JSON.stringify(editor.state());await openSrt();
- async function loadReceipt(value){await field('srtReceiptFile').onchange({target:{files:[{name:'對照單.json',text:async()=>JSON.stringify(value)}],value:'x'}});}
+ async function loadReceipt(value){await field('srtReceiptFile').onchange({target:{files:[{name:'對照.json',text:async()=>typeof value==='string'?value:JSON.stringify(value)}],value:'x'}});}
+ const said=()=>[field('srtImportApply').disabled,field('srtImportError').textContent];
  await loadReceipt({...receipt,recording_id:'c'.repeat(64)});
  const foreignRejected=field('srtImportApply').disabled&&before===JSON.stringify(editor.state());
+ await loadReceipt('no JSON at all');const broken=said();
+ // Nothing is read in with the start that was there before: it is entered, or another file is chosen.
+ field('srtLocalStart').oninput();const typed=said();
  await loadReceipt(receipt);field('srtImportApply').onclick();
  let saved;global.showSaveFilePicker=async()=>({name:'case.json',createWritable:async()=>({
   write:async b=>{saved=JSON.parse(await b.text());},close:async()=>{}})});
  await $('saveP').onclick();const savedImport=saved.state.A1[1];
  editor.state().A1[1].text='unsaved change';editor.changed();
  await load({...saved,extra:{...saved.extra,events:'00:01 synthetic note'}});
- console.log(JSON.stringify({foreignRejected,start:savedImport.start,provenance:savedImport.srt_source,
+ console.log(JSON.stringify({foreignRejected,broken,typed,start:savedImport.start,provenance:savedImport.srt_source,
   reopened:editor.state().A1[1].text,dirty:editor.dirty()}));
 })();
 """)
     assert result["foreignRejected"] and result["start"] == 601.125
+    assert result["broken"] == [True, "時間對照未採用：不是支援的 VDR 音檔時間對照（版本 1）。請選另一個檔案，或填音檔起點"] and result["typed"] == [False, ""]
     assert result["provenance"]["method"] == "export_receipt"
     assert result["reopened"] == "synthetic words" and not result["dirty"]
 
@@ -432,14 +444,57 @@ def test_pending_media_does_not_claim_silence_or_full_audio_verification_in_csv(
     assert "依索引未見缺漏；尚有錄音未解碼檢查" in result["csv"]
 
 
-def test_uploaded_receipt_must_match_explicit_target_channel():
+def test_an_uploaded_receipt_puts_the_subtitles_on_the_channel_of_its_sound():
     result = ui(r"""
 (async()=>{
  await openSrt();field('srtImportChannel').value='C1';field('srtImportChannel').onchange();
+ const seen=()=>({disabled:field('srtImportApply').disabled,error:field('srtImportError').textContent,button:field('srtImportApply').textContent,
+  channel:field('srtImportChannel').value,origin:field('srtImportOrigin').value,lines:[editor.state().A1.length,editor.state().C1.length]});
  await field('srtReceiptFile').onchange({target:{files:[{name:'receipt.json',text:async()=>JSON.stringify(receipt)}],value:'x'}});
- console.log(JSON.stringify({disabled:field('srtImportApply').disabled,error:field('srtImportError').textContent,
-  channel:field('srtImportChannel').value,count:editor.state().C1.length}));
+ const shown=seen();
+ // The other channel has no such sound: the start is asked for again, and the record is offered no more.
+ field('srtImportChannel').value='C1';field('srtImportChannel').onchange();const other=seen();
+ field('srtImportChannel').value='A1';field('srtImportChannel').onchange();field('srtImportApply').onclick();
+ console.log(JSON.stringify({shown,other,after:seen().lines,start:editor.state().A1[0].start}));
 })();
 """, "ctx.channels.push('C1');")
-    assert result["disabled"] and "目前選定 C1" in result["error"]
-    assert result["channel"] == "C1" and result["count"] == 0
+    assert result["shown"] == {"disabled": False, "error": "", "button": "匯入到 A1", "channel": "A1", "origin": "receipt:0", "lines": [0, 0]}
+    assert (result["other"]["channel"], result["other"]["origin"], result["other"]["button"]) == ("C1", "manual", "匯入到 C1")
+    assert result["after"] == [1, 0] and result["start"] == 601.125
+
+
+def test_the_name_of_a_file_tells_channel_and_start():
+    result = pure(r"""
+const span='20260101081000-20260101081100';
+console.log(JSON.stringify([
+ 'SYNTHETIC_A1_'+span+'.srt','SYNTHETIC_M12_'+span+'_enhanced.wav.srt','S_C1_20260101081000250-20260101081100500 (1).srt',
+ // A recording that was named after an exported sound itself: the last one counts.
+ 'S_A1_20250101000000-20250101000100_V1_'+span+'.srt',
+ // A ZIP of several channels, a start without an end, a longer number, an unknown channel, no such name.
+ 'S_A1-C1_'+span+'.srt','S_A1_20260101081000.srt','S_A1_'+span+'5.srt','S_B1_'+span+'.srt','returned.srt',''
+].map(E.namedSound)));
+""")
+    at = "2026-01-01T08:10:00."
+    assert result == [{"channel": "A1", "start": at + "000"}, {"channel": "M12", "start": at + "000"}, {"channel": "C1", "start": at + "250"},
+                      {"channel": "V1", "start": at + "000"}, None, None, None, None, None, None]
+
+
+def test_the_name_of_the_file_chooses_channel_sound_and_start():
+    result = ui(r"""
+(async()=>{
+ const other={...receipt,channel:'C1',audio_file:'C1_synthetic_excerpt.wav',audio_sha256:'c'.repeat(64)};
+ made=[receipt,other,{...other,source_start_utc:'2026-01-01T00:20:00.000Z',corrected_start_utc:'2026-01-01T00:20:30.000Z',audio_file:'C1_synthetic_excerpt_2.wav',audio_sha256:'d'.repeat(64)}];
+ const seen=async name=>{await openSrt(undefined,name);const origin=field('srtImportOrigin');
+  return [field('srtImportChannel').value,origin.value==='manual'?field('srtLocalStart').value:/[AC]1_synthetic_excerpt(_2)?\.wav/.exec(origin.children.find(o=>o.value===origin.value).textContent)[0]];};
+ const span='20260101081000-20260101081100',names=['returned.srt','C1_synthetic_excerpt.srt','c1_synthetic_excerpt_2.wav.SRT','transcript_C1_synthetic_excerpt (1).srt','SYNTHETIC_C1_'+span+'.srt','SYNTHETIC_M9_'+span+'.srt'];
+ const plain=[];for(const name of names)plain.push(await seen(name));
+ shift=30;console.log(JSON.stringify({plain,corrected:await seen(names[4])}));
+})();
+""", "ctx.channels.push('C1');let shift=0,made=[];ctx.ofs=()=>shift;ctx.exports=()=>made;")
+    assert result["plain"] == [
+        ["A1", "A1_synthetic_excerpt.wav"],                       # nothing in the name: the channel being typed and its latest sound
+        ["C1", "C1_synthetic_excerpt.wav"], ["C1", "C1_synthetic_excerpt_2.wav"], ["C1", "C1_synthetic_excerpt.wav"],
+        ["C1", "2026-01-01T08:10:00.000"],                        # a name of this tool's own form, without a record here: what it tells
+        ["A1", "A1_synthetic_excerpt.wav"]]                       # a channel that this recording does not have
+    # With a correction the time in the name may be from before it: the start is left to the reader.
+    assert result["corrected"] == ["C1", "2026-01-01T08:00:30.000"]

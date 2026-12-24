@@ -447,7 +447,7 @@ def test_zero_length_srt_entries_import_flagged_for_timing_review():
   others:[cues[0].timing_review,cues[2].timing_review]}));
 })();
 """)
-    assert "其中 1 段開始等於結束" in result["preview"] and result["count"] == 3
+    assert "1 句的開始等於結束" in result["preview"] and result["count"] == 3
     zero = result["zero"]
     assert zero["start"] == 3.5 and abs(zero["end"] - 3.6) < 1e-9 and zero["st"] == 0 and zero["text"] == "SYNTHETIC zero"
     assert zero["timing_review"] == {"reason": "srt_zero_duration", "original_start": 3.5, "original_end": 3.5,
