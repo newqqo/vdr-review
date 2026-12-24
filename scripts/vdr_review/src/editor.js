@@ -1054,9 +1054,13 @@ function ahead(ch,{t,back}){
  // Another line for speech that has one takes the same time, if it comes at once.
  return free.length?free:known.length&&known[0][0]-t<3?known:null;
 }
+// Heard again, stopped and typed: with nothing played or skipped since, the next line is about the rest of the same speech
+// and not about what came after it the time before. As many lines as phrases leave no rest; lines typed ahead go on ahead.
+const standing=(s,{t,playing})=>!playing&&!s.items.some(i=>i.ahead)&&s.at!=null&&t>s.at-0.05&&t<s.at+1.5
+ &&s.at>s.phrases[0][0]&&(run[s.ch]??0)<until(s)&&s.items.filter(i=>!i.over&&lineOn(s.ch,i.id)).length<s.phrases.length;
 function listened(ch,at=moment()){
- const {t,playing}=at,next=ahead(ch,at);if(next)return {list:next,ahead:true};
- const s=stretches[ch]?.items.length?stretches[ch]:null,part=steps.at();let list=hears(ch,{t,playing});
+ const s=stretches[ch]?.items.length?stretches[ch]:null,{t,playing}=at,next=s&&standing(s,at)?null:ahead(ch,at);if(next)return {list:next,ahead:true};
+ const part=steps.at();let list=hears(ch,{t,playing});
  // With nothing at the level of speech, a low voice.
  const low=from=>HEARD.without(hears(ch,{t,playing},{level:STRETCH.QUIET,from}),taken(ch,from,t));
  // Too quiet to count as speech, but what was played.
@@ -1244,7 +1248,8 @@ const tied=(a,b)=>meet(a,b)||linked(a,b)||linked(b,a);
 const share=(a,b)=>a!==b&&Math.min(a.end,b.end)-Math.max(a.start,b.start)>0.3;
 function toggleOverlap(c=composerTarget()){if(!c||composeIME)return;
  const were=new Set(listed().filter(x=>x.ovl).map(x=>x.id)),said=()=>sayMarked('editor.overlap',on,listed().filter(x=>!!x.ovl!==were.has(x.id)));
- const ch=chOf(c.id),arr=linesOn(ch),on=!c.ovl,s=stretches[ch],k=s?s.items.findIndex(i=>i.id===c.id):-1,near=k>0&&s.items[k].over?null:beside(c),other=near&&near.ch!==ch?near:null;
+ const ch=chOf(c.id),arr=linesOn(ch),on=!c.ovl,s=stretches[ch];if(s)s.items=s.items.filter(i=>lineOn(ch,i.id));
+ const k=s?s.items.findIndex(i=>i.id===c.id):-1,near=k>0&&s.items[k].over?null:beside(c),other=near&&near.ch!==ch?near:null;
  // Two channels: both lines are marked, and each keeps the time of what was said on its own.
  if(other){const there=linesOn(other.ch);rememberEdit({ch,data:snapshotCues(arr),related:[[other.ch,snapshotCues(there)]]});
   c.ovl=on;if(on||!there.some(x=>x.ovl&&meet(x,other.line)))other.line.ovl=on;

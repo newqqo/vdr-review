@@ -45,6 +45,10 @@ def test_propulsion_orders_and_thrusters_have_columns():
                               ["conn.of(conn.row.thruster(1)|%) trend.telegraphOrdervalues.sided", 0, -80, None]]
 
 
+def test_a_cell_is_empty_from_an_invalid_report_to_the_next_valid_one():
+    assert case("invalid") == [["26", "26", "", "", "-49", "-49"]]
+
+
 def test_two_wind_gauges_on_one_input_have_their_own_columns():
     r = case("winds")
     assert r["two"] == [["values.wind.R P3 II (°)", 30], ["values.wind.R P3 II (kn)", 10], ["values.wind.R P3 WI (°)", 200], ["values.wind.R P3 WI (kn)", 10]]

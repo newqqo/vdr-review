@@ -131,6 +131,16 @@ def test_lines_break_where_reports_stop():
     assert r["readout"] == ["telegraphd6|0　c04 conn.age(190)"]
 
 
+def test_an_invalid_report_ends_the_value_before_it():
+    r = case("invalid")
+    assert r["values"] == [26, 26, None, None, -49, -50]
+    assert r["starts"] == [0, 48]
+    # The order stops at the invalid report, and the next valid one starts without a riser from the old value.
+    assert r["steps"] == [[0, 16, 26, False], [16, 32, 26, True], [48, 64, -49, False], [64, 80, -49, True], [80, 90, -50, True]]
+    assert r["twice"] == [26, None, None, 26] and r["last"] == [26, None, None]
+    assert r["inside"] == [None, -49] and r["readout"] == ["conn.of(conn.row.rpmX|rpm)　—"]
+
+
 def test_transcript_lines_are_ordered_on_the_corrected_clock():
     assert case("cues") == [{"from": 3000, "to": 3000, "who": "A1", "text": "midships"},
                             {"from": 6000, "to": 7000, "who": "A2 pilot", "text": "starboard ten"}]

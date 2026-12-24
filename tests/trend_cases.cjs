@@ -119,6 +119,22 @@ const cases = {
     return show(lanes([1, 8, 12, 25, 31].map(s => rec(s, 'c2', `HEROT,${s}.0,A`)), 10, 30));
   },
 
+  // A report that says invalid ends the value before it, in the readout, the line and the steps, until the next valid one.
+  invalid() {
+    const x = t => t / 1000, y = v => -v, sent = [[0, 26], [16, 26], [32, 1639], [48, -49], [64, -49], [80, -50]];
+    const speeds = (list, to = 90, from = 0) => lanes(list.map(([s, v]) => rec(s, 'c3', `ERXDR,T,${v}.0,R,TST1`)), from, to)[0].series[0];
+    const s = speeds(sent), step = { ...s, step: true }, at = sec => T.valueAt(s, sec * 1000)?.value ?? null;
+    const twice = speeds([[0, 26], [16, 1639], [32, 1639], [48, 26]]), last = speeds([[0, 26], [16, 26], [32, 1639]]);
+    return {
+      values: [0, 31.9, 32, 47.9, 48, 90].map(at), starts: T.trace(s.points, s.limit, x, y, s.ends).filter(p => p[2]).map(p => p[0]),
+      steps: T.steps(step, 90000).map(p => [p.from / 1000, p.to / 1000, p.value, p.joined]),
+      twice: [15, 16, 40, 48].map(sec => T.valueAt(twice, sec * 1000)?.value ?? null), last: [31, 32, 45].map(sec => T.valueAt(last, sec * 1000)?.value ?? null),
+      // The window begins while the value is invalid.
+      inside: [40, 48].map(sec => T.valueAt(speeds(sent, 90, 40), sec * 1000)?.value ?? null),
+      readout: T.readout(lanes(sent.map(([sec, v]) => rec(sec, 'c3', `ERXDR,T,${v}.0,R,TST1`)), 0, 90), 40000, names.tr),
+    };
+  },
+
   // A line stops where reports stop; a telegraph stays at its last position, faint after two minutes.
   gaps() {
     const x = t => t / 1000, y = v => -v;

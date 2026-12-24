@@ -29,6 +29,13 @@ const cases = {
     const list = VALUES.columns({ lanes: TREND.lanes(more, T, T + 60000, names), nav: { points: {} }, positions: [], wind: undefined, tr, sourceLabel: names.sourceLabel });
     return list.map(c => [c.head, c.at(T), c.at(T + 2000), c.at(T + 60000)]);
   },
+  // After a report that says invalid the cell is empty until the next valid one, however slowly the instrument reports.
+  async invalid() {
+    const rpm = (s, v, invalid) => ({ t: T + s * 1000, port: 3, source: 'X', n: 'TST1', rpm: v, pitch: null, ...(invalid ? { invalid } : {}) });
+    const rows = [rpm(0, 26), rpm(16, 26), rpm(32, null, 1639), rpm(48, -49)];
+    const list = VALUES.columns({ lanes: TREND.lanes({ rpm: rows }, T, T + 60000, names), nav: { points: {} }, positions: [], wind: undefined, tr, sourceLabel: names.sourceLabel });
+    return list.map(c => [0, 31, 32, 47, 48, 60].map(s => VALUES.cell(c.at(T + s * 1000))));
+  },
   // The state of the fix is a column only where some position is no satellite fix, or the fix was lost. A lost position is not held.
   async fix() {
     const list = positions => VALUES.columns({ lanes: [], nav: { points: {} }, positions, wind: undefined, tr, sourceLabel: names.sourceLabel }).map(c => [c.head, c.at(T), c.at(T + 5000), c.at(T + 30000)]);
