@@ -252,7 +252,7 @@ In the Transcribing layout these are the tabs below the map. Press a name to ope
 
 ### Waves
 
-Sound activity on each channel. Click a channel to switch to it; click the waveform to go to that time. A click on an activity part above plays only that part and stops; click it again to hear it from the start, or press the space bar to go on from where it stopped. To hear it over and over, press "Repeat" above the typing box. Gray has not been analyzed yet and hatching is missing audio; neither means silence. The height only helps you find places to listen. It does not show loudness, who is speaking, or that someone is certainly speaking.
+Sound activity on each channel. Click a channel to switch to it; click the waveform to go to that time. A click on an activity part above plays only that part and stops; click it again to hear it from the start, or press the space bar to go on from where it stopped. To hear it over and over, press "Repeat" above the typing box. Choosing a line shows only the few seconds around it, and "Range" then says "This line"; choose a length to see more. Gray has not been analyzed yet and hatching is missing audio; neither means silence. The height only helps you find places to listen. It does not show loudness, who is speaking, or that someone is certainly speaking.
 
 ### Events
 

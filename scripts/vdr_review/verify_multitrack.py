@@ -380,6 +380,14 @@ def cue_drag_check(page) -> dict:
     set_editmode(page, True)
     page.locator("#edlist .tx").nth(1).click()
     page.wait_for_function("()=>{const c=document.querySelector('canvas.wave-canvas[data-channel=A1]');return Number(c.dataset.start)<=100&&Number(c.dataset.end)>=106}")
+    # The menu says what is shown; any length widens it, also the one chosen before, and "This line" zooms in again.
+    scale, span = page.locator("#edwaveScale"), "()=>{const c=document.querySelector('canvas.wave-canvas[data-channel=A1]');return Number(c.dataset.end)-Number(c.dataset.start)}"
+    assert scale.input_value() == "line" and page.evaluate(span) < 30
+    scale.select_option("60")
+    page.wait_for_function(f"({span})()===60")
+    assert scale.input_value() == "60"
+    scale.select_option("line")
+    page.wait_for_function(f"({span})()<30")
     focused = tracks(page)
     validate_rows(focused, 4)
 

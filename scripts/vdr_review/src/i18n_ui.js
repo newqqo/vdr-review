@@ -172,6 +172,7 @@ const rows={
  'ui.waveHint':['點聲道切軌；點波形跳時間。灰底尚未分析，斜線缺段。','Click a channel to listen; click a waveform to seek. Gray: not analyzed; hatching: missing data.','チャンネル名で切替、波形で時刻移動。灰色は未解析、斜線は欠落です。','点击声道切换；点击波形跳转时间。灰底为未分析，斜线为缺失段。'],
  'ui.waveRange':['同步波形顯示範圍','Synchronized waveform range','同期波形の表示範囲','同步波形显示范围'],
  'ui.thirtySeconds':['30 秒','30 s','30 秒','30 秒'],
+ 'ui.waveLine':['這一句','This line','この文','这一句'],
  'ui.oneMinute':['1 分鐘','1 min','1 分','1 分钟'],
  'ui.twoMinutes':['2 分鐘','2 min','2 分','2 分钟'],
  'ui.fiveMinutes':['5 分鐘','5 min','5 分','5 分钟'],
