@@ -256,6 +256,9 @@ const fmtT=s=>elapsed(s,1);
 const fmtFile=s=>{s=T0+s+LT;s=((s%86400)+86400)%86400;const h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=Math.floor(s%60);return String(h).padStart(2,'0')+':'+String(m).padStart(2,'0')+':'+String(x).padStart(2,'0')};
 const fmtDate=(s,offset=0)=>new Date(Math.round((T0+s+LT+offset)*1000)).toISOString().replace('T',' ').slice(0,23)+' UTC'+(LT>=0?'+':'')+(LT/3600);
 const fmtT2=s=>elapsed(s,2);
+// From when to when, to a tenth of a second; the zone, and a date that is the same, once.
+const spanText=(a,b)=>{const [x,y]=[a,b].map(t=>fmtDate(Math.round(t*10)/10,OFS()).split(' ')),clock=v=>v[1].slice(0,10);
+ return tr('timeRangeLong',{start:x[0]+' '+clock(x),end:(y[0]===x[0]?'':y[0]+' ')+clock(y)+' '+y[2]});};
 const OFS=()=>(ctx.ofs?ctx.ofs():0),GAPS=ch=>(ctx.gaps?ctx.gaps(ch):[]);
 // The store supplies disjoint intervals sorted by both endpoints. Include
 // contacts with the window boundary here. Each caller retains its own
@@ -1553,7 +1556,7 @@ function updateWaveWindow(){
  }
  if(wvPage[1]<=wvPage[0]){wvPage=waveWindow(t,span,ctx.dur);waveOnLine=false;}
  const shown=waveOnLine?'line':String(span);if(waveScale.value!==shown)waveScale.value=shown;$('edwaveLine').disabled=!c;
- wvRange=wvPage.slice();waveLastTime=t;waveRangeLabel.textContent=tr('timeRangeLong',{start:fmtDate(wvRange[0],OFS()),end:fmtDate(wvRange[1],OFS())});
+ wvRange=wvPage.slice();waveLastTime=t;waveRangeLabel.textContent=spanText(...wvRange);
  waveRows.dataset.start=String(wvRange[0]);waveRows.dataset.end=String(wvRange[1]);
 }
 // The envelope and known mask change in place, sometimes between notifications.

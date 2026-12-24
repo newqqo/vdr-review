@@ -883,6 +883,14 @@ def test_a_menu_used_with_the_mouse_gives_the_focus_back_to_the_typing_box():
     assert result == [[1, 0, 0, 0], [1, 0, 0, 0]]
 
 
+def test_the_shown_range_of_the_waveform_gives_the_date_and_the_zone_once():
+    result = typing(r"""
+ const label=()=>$('edwaveRange').textContent,day=label();
+ ctx.ofs=()=>57598;au.currentTime=9;audioEvent('timeupdate');console.log(JSON.stringify([day,label()]));
+""")
+    assert result == ["2026-01-01 08:00:00.0 ～ 08:01:00.0 UTC+8", "2026-01-01 23:59:58.0 ～ 2026-01-02 00:00:58.0 UTC+8"]
+
+
 def test_undo_names_the_line_and_what_it_took_back():
     result = typing(r"""
  const said=[],undo=()=>{$('edundo').onclick();said.push($('edsave').textContent);};
