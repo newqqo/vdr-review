@@ -72,6 +72,9 @@ def drag(page, bar, dx, dy):
 
 LIST_GEOMETRY = "(()=>{const r=document.getElementById('edlist').getBoundingClientRect();return [r.top,r.height]})()"
 
+# A panel tells the page a moment later that it was opened.
+SETTLED = "new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>setTimeout(r,60))))"
+
 
 def map_space(page, width: int) -> dict:
     """An open tool leaves the map room, every wave track fits, and map messages float over the map (#9)."""
@@ -125,7 +128,20 @@ def panel_states(page) -> dict:
     for name in ("viewOptions", "speakerOptions", "advancedOptions"):
         page.locator(f"#{name} > summary").click()
         assert page.locator("details.popover[open]").evaluate_all("ds=>ds.map(d=>d.id)") == [name]
+        page.evaluate(SETTLED)
         states[name] = page.evaluate(LIST_GEOMETRY)
+    # A search moves the list below its open panel, so that the first line found can be read; without it all is as before.
+    word = rows.nth(1).input_value()
+    page.locator("#viewOptions > summary").click()
+    page.locator("#edq").fill(word)
+    page.evaluate(SETTLED)
+    panel, first = page.locator("#viewOptions .options-body").bounding_box(), page.locator("#edlist .er").first.bounding_box()
+    assert first["y"] >= panel["y"] + panel["height"], (panel, first)
+    page.locator("#edq").fill("")
+    page.evaluate(SETTLED)
+    page.locator("#edlist").evaluate("e=>e.scrollTop=0")
+    states["searched"] = page.evaluate(LIST_GEOMETRY)
+    page.locator("#advancedOptions > summary").click()
     page.locator("#editmode").check()
     page.locator("#advancedOptions > summary").click()
     assert page.locator("details.popover[open]").count() == 0

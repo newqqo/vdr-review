@@ -571,12 +571,15 @@ function sameRow(v,c){
 }
 function invalidateRow(id){const entry=renderedRows.get(id);if(entry)entry.view=null;}
 function layoutKey(){return [sel.value,heardOn(),VDRI18n.getLocale(),OFS(),list.clientWidth,list.classList.contains('compact')].join('|')}
+// While a filter is on, the list moves below its open panel: the panel must not lie on what it finds. Opening a panel alone moves nothing.
+function makeRoom(){const panel=$('viewOptions'),route=panel.parentNode;if(!route?.style)return;
+ const on=panel.open&&panel.classList.contains('filtered');route.style.marginBottom=on?panel.querySelector('.options-body').offsetHeight+4+'px':'';}
 function render(force=false,query=false){
  const narrow=query&&searching&&!active&&!marked;
  searching=query;
  indexes=new WeakMap();together=null;
  const f=$('edflt').value,q=searchable($('edq').value.trim()),keepTop=list.scrollTop,arr=listed();
- $('viewOptions').classList.toggle('filtered',f!=='all'||!!q);
+ $('viewOptions').classList.toggle('filtered',f!=='all'||!!q);makeRoom();
  const indices=[],visible=new Set();
  let outside=0;
  arr.forEach((c,i)=>{
@@ -1717,9 +1720,8 @@ segmentBox.addEventListener('click',async e=>{const b=e.target.closest('[data-t]
  catch(error){flash(()=>tr('activityPlayFailed',{message:errorText(error)}));}});
 // ---- 其他 ----
 function flash(m){flashContent=typeof m==='function'?m:()=>m;flashUntil=Date.now()+6000;$('edsave').textContent=$('edsave').title=flashContent();setTimeout(status,6100)}
-// The list makes room for the open panel, which must not lie on what it finds.
-{const panel=$('viewOptions'),body=panel.querySelector?.('.options-body'),room=()=>{panel.parentNode.style.marginBottom=panel.open?body.offsetHeight+4+'px':'';};
- if(body){panel.addEventListener('toggle',room);if(typeof ResizeObserver==='function')new ResizeObserver(room).observe(body);}}
+{const panel=$('viewOptions'),body=panel.querySelector?.('.options-body');
+ if(body){panel.addEventListener('toggle',makeRoom);if(typeof ResizeObserver==='function')new ResizeObserver(makeRoom).observe(body);}}
 $('edflt').onchange=render;$('edq').oninput=()=>render(false,true);$('edq').onblur=()=>{searching=false;};
 // 「清除篩選」 shows every line again; focus goes back to the menu that holds the filters.
 $('edClearFilter').onclick=()=>{$('edflt').value='all';$('edq').value='';render(true);$('viewOptions')?.querySelector?.('summary')?.focus();};

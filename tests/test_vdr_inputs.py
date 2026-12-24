@@ -115,7 +115,8 @@ def test_a_signed_angle_names_no_side_anywhere():
     assert r["bar"] == ["track", "plain"] and r["words"] == "▼ 舵令 −20.0° 舵角 −25.0° · RUDDER RESPONSE −35° 0 +35°"
     assert r["lane"] == {"sided": False, "signed": True, "range": [-35, 35], "ticks": ["−20°", "0", "+20°"], "text": "−4.3°"}
     assert [x[0] for x in r["lanes"]] == ["rudder", "rpmI"]
-    assert r["found"] == [["plus", [[40, 59, 35]]], ["minus", []], ["reverse", []]]
+    # 25 degrees is short of 30: the list goes down to the largest angle there was.
+    assert r["found"] == [["plus", [[40, 59, 35]]], ["minus", [[20, 40, -25]]], ["reverse", []]]
 
 
 def test_a_sign_is_not_drawn_beside_a_side():
