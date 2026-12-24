@@ -280,9 +280,9 @@ const cases = {
 
   // The strip under the player: it grows with its text and shrinks only after a reset.
   async steady() {
-    const el={offsetHeight:20,style:{minHeight:''}},row=require(SRC+'/view_util.js').steadyHeight(el),seen=[];
-    for(const h of [20,40,20,60]){el.offsetHeight=h;row.grow();seen.push(el.style.minHeight);}
-    row.reset();seen.push(el.style.minHeight);el.offsetHeight=20;row.grow();seen.push(el.style.minHeight);
+    let tall=20;const el={getBoundingClientRect:()=>({height:tall}),style:{minHeight:''}},row=require(SRC+'/view_util.js').steadyHeight(el),seen=[];
+    for(const h of [20,40.4,20,60]){tall=h;row.grow();seen.push(el.style.minHeight);}
+    row.reset();seen.push(el.style.minHeight);tall=20;row.grow();seen.push(el.style.minHeight);
     return seen;
   },
 
