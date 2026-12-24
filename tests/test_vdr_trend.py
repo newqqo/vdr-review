@@ -183,3 +183,10 @@ def test_a_heading_near_north_is_one_curve_and_not_a_line_from_edge_to_edge():
     assert r["below"] == [["340°", "360°", "20°"], True] and r["plain"][0] == ["100°", "120°", "140°"]
     # More than once round: from 0 to 360 as received, without a line where it passes north.
     assert r["round"] == [[f"{v}°" for v in range(0, 361, 40)], True]
+
+
+def test_the_figures_of_a_low_chart_are_not_on_top_of_each_other():
+    low, full = case("low")
+    assert low[0][0] == [0, 10, 20] and low[1][0] == [0, 90, 180, 270, 360]
+    assert full[0][0] == list(range(0, 25, 4)) and full[1][0] == list(range(0, 361, 40))
+    assert min(gap for chart in (low, full) for _, gap in chart) >= 15

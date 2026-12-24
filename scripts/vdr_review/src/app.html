@@ -472,7 +472,9 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
  #conningList .row{display:grid;grid-template-columns:minmax(0,12em) minmax(0,1fr);gap:0 12px;padding:1px 0;break-inside:avoid}}
 .tool-scroll .card{padding:6px}
 .tool-scroll .card summary{cursor:pointer}
-.tool-scroll #cv{display:block;height:calc(200px + var(--trend,0px))}
+/* In a low panel the first curve is lower too, so that it is seen whole with its time scale; the curves under it (--trend) follow. */
+#navigationDetails .tool-scroll{container-type:size}
+.tool-scroll #cv{display:block;height:calc(clamp(115px,100cqh - 64px,200px) + var(--trend,0px))}
 @container dock (max-width:720px){
  #toolDock>button{gap:4px;padding:4px 6px;font-size:12.5px}
  #toolDock>button .icon{width:15px;height:15px}

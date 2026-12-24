@@ -26,6 +26,23 @@ function surface() {
   return ctx;
 }
 
+// The first curve in a box of this height, for a ship whose values are given for each second of ten minutes.
+function plot(height) {
+  const node = more => ({ style: { setProperty() {} }, addEventListener() {}, closest: () => null, ...more }), box = { width: 890, height, left: 0, top: 0 }, shown = surface(), painted = [];
+  for (const k of ['clearRect', 'drawImage']) shown[k] = () => {};
+  const nodes = { cv: node({ getContext: () => shown, getBoundingClientRect: () => box, getClientRects: () => [box] }), trendHint: {}, cvHover: {}, cvRead: {}, plotRange: { value: '0', options: [], hidden: null } };
+  global.VDRTrend = T; global.VDRI18n = { getLocale: () => 'zh-TW' }; global.window = { devicePixelRatio: 1 };
+  global.document = { hidden: false, addEventListener() {}, createElement: () => ({ getContext: () => { const g = surface(); g.clearRect = () => {}; painted.push(g.log); return g; } }) };
+  const plotted = new Function(require('fs').readFileSync(SRC + '/view_plot.js', 'utf8') + ';return VDRPlotView;')();
+  const draw = at => {
+    plotted.create({ $: id => nodes[id], tr: names.tr, esc: String, html() {}, fmtClock: String, DUR: 600, tz: () => 0, timeAt: place => place, placeOf: utc => utc, tNow: () => 300,
+      nav: { series: Array.from({ length: 600 }, (_, i) => ({ utc: i, sog: 5, stw: null, ...at(i) })) }, au: {}, noteMarkers: () => [], samples: () => [], tick() {},
+      S: { conning: { values: values([]) } }, sourceLabel: String, editor: () => null, conningRows: [], lever: String }).draw(300);
+    return painted.at(-1);
+  };
+  return { plotted, draw };
+}
+
 const cases = {
   // Rudder orders: ROR first, HTD only without ROR and only when it moves; twin rudders and two inputs stay apart.
   rudder() {
@@ -202,20 +219,24 @@ const cases = {
 
   // The heading of a ship that steers north, and of one that turned more than once round: the scale, and how far the line goes within a second.
   north() {
-    const node = more => ({ style: { setProperty() {} }, addEventListener() {}, closest: () => null, ...more }), box = { width: 890, height: 400, left: 0, top: 0 }, shown = surface(), painted = [];
-    for (const k of ['clearRect', 'drawImage']) shown[k] = () => {};
-    const nodes = { cv: node({ getContext: () => shown, getBoundingClientRect: () => box, getClientRects: () => [box] }), trendHint: {}, cvHover: {}, cvRead: {}, plotRange: { value: '0', options: [], hidden: null } };
-    global.VDRTrend = T; global.VDRI18n = { getLocale: () => 'zh-TW' }; global.window = { devicePixelRatio: 1 };
-    global.document = { hidden: false, addEventListener() {}, createElement: () => ({ getContext: () => { const g = surface(); g.clearRect = () => {}; painted.push(g.log); return g; } }) };
-    const plotted = new Function(require('fs').readFileSync(SRC + '/view_plot.js', 'utf8') + ';return VDRPlotView;')();
+    const { plotted, draw } = plot(400);
     const run = heading => {
-      plotted.create({ $: id => nodes[id], tr: names.tr, esc: String, html() {}, fmtClock: String, DUR: 600, tz: () => 0, timeAt: place => place, placeOf: utc => utc, tNow: () => 300, nav: { series: Array.from({ length: 600 }, (_, i) => ({ utc: i, sog: 5, stw: null, hdg: ((heading(i) % 360) + 360) % 360 })) },
-        au: {}, noteMarkers: () => [], samples: () => [], tick() {}, S: { conning: { values: values([]) } }, sourceLabel: String, editor: () => null, conningRows: [], lever: String }).draw(300);
-      const log = painted.at(-1), path = log.find(e => e.ink === '#6b4fa0' && e.path).path, drawn = path.map((q, i) => q[0] === 'L' ? Math.abs(q[2] - path[i - 1][2]) : 0);
+      const log = draw(i => ({ hdg: ((heading(i) % 360) + 360) % 360 })), path = log.find(e => e.ink === '#6b4fa0' && e.path).path, drawn = path.map((q, i) => q[0] === 'L' ? Math.abs(q[2] - path[i - 1][2]) : 0);
       return [log.filter(e => e.kind === 'text' && e.text.endsWith('°')).map(e => e.text), Math.max(...drawn) < 100];
     };
     return { yaw: run(i => 1.5 * Math.sin(i / 6)), left: run(i => 10 - i / 30), below: run(i => 350 + i / 60), round: run(i => i), plain: run(i => 100 + i / 60),
       list: [[358.5, 0, 1.5, null, 359], [340, 350, 0, 10, 20, 30], [0, 100, 200, 300, 40], [10, 20], []].map(plotted.bearings) };
+  },
+
+  // The figures of both scales and the least distance between two of them, from the lowest chart to one of full height.
+  low() {
+    return [115, 200].map(height => {
+      const log = plot(height).draw(i => ({ sog: i / 25, hdg: i % 360 }));
+      return ['kn', '°'].map(unit => {
+        const list = log.filter(e => e.kind === 'text' && e.text.endsWith(unit));
+        return [list.map(e => parseFloat(e.text)), Math.min(...list.slice(1).map((e, i) => Math.abs(e.y - list[i].y)))];
+      });
+    });
   },
 
   scale() {

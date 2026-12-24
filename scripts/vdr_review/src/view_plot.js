@@ -33,6 +33,8 @@ function bearings(list) {
   return shift ? out.map(v => v == null ? null : v - shift) : out;
 }
 const INK = { sog: '#277a7b', stw: '#9a6b3e', hdg: '#6b4fa0', dist: '#d0021b', note: '#b03a2e' };
+/** The first of these steps whose figures have room on a scale of this height: they are 12 px high. @param {number[]} steps @param {number} range @param {number} height */
+const stepFor = (steps, range, height) => steps.find(v => height / range * v >= 15) ?? steps[steps.length - 1];
 const distLabel = d => d >= 1000 ? (d % 1000 ? (d / 1000).toFixed(1) : String(d / 1000)) + 'km' : d + 'm';
 /**
  * Draws the plot of one loaded window; draw(t) moves the cursor and repaints only when the data changed.
@@ -103,7 +105,7 @@ function create(deps) {
     const hmax = Math.max(hmin + 40, hs.length ? Math.ceil(hs.reduce((m, v) => Math.max(m, v)) / 20) * 20 : 360);
     const Ys = v => B - (v - smin) / (smax - smin) * (B - TOP), Yh = v => B - (v - hmin) / (hmax - hmin) * (B - TOP), Yd = d => B - (dist ? d / dist.max : 0) * (B - TOP);
     ctx.clearRect(0, 0, cv.width, cv.height); ctx.font = 12 * px + 'px sans-serif'; ctx.lineWidth = px; ctx.strokeStyle = '#d9e0de'; ctx.fillStyle = '#5b6b6f';
-    const kstep = (B - TOP) / ((smax - smin) / 2) >= 15 * px ? 2 : 4;
+    const tall = (B - TOP) / px, kstep = stepFor([2, 4, 10, 20], smax - smin, tall), hstep = stepFor(hmax - hmin > 120 ? [40, 90, 180] : [20, 40], hmax - hmin, tall);
     for (let v = smin; v <= smax; v += 2) { ctx.beginPath(); ctx.moveTo(Lp, Ys(v)); ctx.lineTo(Rp, Ys(v)); ctx.stroke(); if (v % kstep === 0) ctx.fillText(v + 'kn', 4 * px, Ys(v) + 4 * px); }
     const room = (/** @type {number} */ wide) => Math.max(2, Math.floor((Rp - Lp) / (wide * px)));
     const step = [10, 20, 30].find(v => span / v < room(72)) || [60, 120, 300, 600, 900, 1800, 3600, 7200, 14400, 21600, 43200].find(v => span / v < room(52)) || 86400, digits = step < 60 ? 8 : 5;
@@ -115,7 +117,7 @@ function create(deps) {
     line((o) => o.sog, INK.sog, Ys); line((o) => o.stw, INK.stw, Ys); line((_, i) => headings[i], INK.hdg, Yh, 180);
     legend([...['sog', 'stw', 'hdg'].filter(k => inWin.some(o => o[k] != null)), ...(dist ? ['dist'] : []), ...(markers.some(([t]) => t >= xmin && t <= xmax) ? ['note'] : [])]);
     ctx.strokeStyle = INK.dist; ctx.lineWidth = 1.5 * px; ctx.beginPath(); let st = false; for (const r of H) { if (r[4] == null || r[0] < xmin || r[0] > xmax) { st = false; continue; } const x = X(r[0]), y = Yd(r[4]); if (!st) { ctx.moveTo(x, y); st = true; } else ctx.lineTo(x, y); } ctx.stroke();
-    ctx.fillStyle = '#6b4fa0'; for (let v = hmin; v <= hmax; v += (hmax - hmin > 120 ? 40 : 20)) ctx.fillText((v < 0 ? v + 360 : v > 360 ? v - 360 : v) + '°', Rp + 4 * px, Yh(v) + 4 * px);
+    ctx.fillStyle = '#6b4fa0'; for (let v = hmin; v <= hmax; v += hstep) ctx.fillText((v < 0 ? v + 360 : v > 360 ? v - 360 : v) + '°', Rp + 4 * px, Yh(v) + 4 * px);
     if (dist) {
       const every = (B - TOP) / (dist.max / dist.step) >= 15 * px ? 1 : 2;
       ctx.fillStyle = '#b3001b';
