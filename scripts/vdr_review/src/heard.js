@@ -16,6 +16,7 @@ const NOTICED = 0.3;     // a phrase heard for less than this is not what is bei
 const LEAD = 0.1, TAIL = 0.15;
 const SYLLABLE = 0.2, BREATH = 0.35; // seconds it takes to say a syllable, and any line at all
 const FASTEST = 0.13;    // nobody says a syllable in less
+const SLOWLY = 1.5;      // nor takes longer than this many times as long as usual
 // What speaks against a place for a line, per second unless noted. Chosen on lines timed by ear in several recordings.
 const LONGER = 0.4;      // times the logarithm of how much longer the sound is than the text; 1 for how much shorter
 /** The longest pause inside a line: more when it parts two turns, and hardly ever longer than 1.5 s. @param {number} s */
@@ -122,6 +123,17 @@ function spoken(text) {
   for (const c of text) n += /[\d\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(c) ? 1 : /\p{L}/u.test(c) ? 1 / 3 : 0;
   return Math.max(1, n);
 }
+const lasting = (/** @type {number} */ size) => BREATH + SYLLABLE * size;
+/**
+ * Whether there are more phrases than lines and more sound than their texts take, however slowly spoken: then nobody has
+ * typed some of the words yet. @param {Range[]} list @param {number[]} sizes
+ */
+function spare(list, sizes) {
+  let left = 0;
+  for (const [s, e] of list) left += e - s;
+  for (const n of sizes) left -= SLOWLY * lasting(n);
+  return list.length > sizes.length && left > 0;
+}
 // A little room before and after a phrase, never past the middle of the pause to the next one.
 const opens = (/** @type {number} */ s, before = -Infinity) => Math.max(0, s - LEAD, (before + s) / 2), closes = (/** @type {number} */ e, after = Infinity) => Math.min(e + TAIL, (e + after) / 2);
 /** The last turn, or the next one ahead, for a line of which nothing is typed yet. @param {Range[] | number[][]} list @param {boolean} [ahead] @returns {Range} */
@@ -158,8 +170,8 @@ function share(list, sizes, { playing = false, ahead = false, cut = false, other
     for (let t = s + 3 * step; t < e - 3 * step; t += step) edges.push({ t, k, x: x(t), open: true, close: true, cut: true });
     edges.push({ t: e, k, x: sound = x(e), open: false, close: true, cut: false });
   }
-  // More sound than the texts take: spoken slowly, up to half as slowly again.
-  const takes = sizes.map(n => BREATH + SYLLABLE * n), pace = Math.max(1, Math.min(1.5, sound / takes.reduce((a, b) => a + b, 0)));
+  // More sound than the texts take: spoken slowly.
+  const takes = sizes.map(lasting), pace = Math.max(1, Math.min(SLOWLY, sound / takes.reduce((a, b) => a + b, 0)));
   const left = ahead ? AGAIN : playing ? LIVE : STOPPED;
   // Line by line, the cheapest way to have it end at each edge.
   let ends = /** @type {(Place | null)[]} */ ([]);
@@ -205,7 +217,7 @@ const draft = c => c.st === 0 && (!!c.srt_source || c.origNo != null);
 const mark = c => c.st >= 2 ? 'unclear' : draft(c) ? 'new' : '';
 /** A line that still asks something of the reviewer. @param {Mark} c */
 const open = c => draft(c) || !!c.timing_review || !!c.repetition_review;
-const api = { phrases, beeps, without, heard, spoken, share, draft, mark, open, TURN, AHEAD };
+const api = { phrases, beeps, without, heard, spoken, spare, share, closes, draft, mark, open, TURN, AHEAD };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else root.VDRHeard = api;
 })(typeof self !== 'undefined' ? self : this);
