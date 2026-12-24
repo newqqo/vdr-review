@@ -1011,22 +1011,37 @@ const steps=STRETCH.create({au,rate:ENVD.rate,end:ctx.dur||au.duration||0,tracks
 // since: where listening to each channel heard now began (a jump starts anew). stretches: the speech the last line of
 // each was typed for.
 // run: where playing went on from after the last jump or step; reach: how far it got; parts: the last part of each channel
-// heard without a break. back: the last move back, as it was then: where it went to, those parts, the number of the next line.
-let since={},stretches={},run={},parts={},reach=0,back=null,readbackOf=null;
+// heard without a break. back: the last move back, as it was then: where it went to, what had just been played of each channel, those parts, the
+// number of the next line.
+// elsewhere: for a channel heard only now, the channels heard before it and from where, until the next jump away.
+// left: channels no longer heard, as they were at that moment.
+let since={},stretches={},run={},parts={},reach=0,back=null,left={},elsewhere={},readbackOf=null;
 function hearing(){
- const t=au.currentTime||0,on=heardOn();
+ const t=au.currentTime||0,on=heardOn(),off=Object.keys(run).filter(ch=>!on.includes(ch));
+ const before=Object.keys(run),from=before.reduce((a,ch)=>Math.min(a,elsewhere[ch]?.from??since[ch]??t),t);
+ const heardBefore=ch=>({from,chs:[...new Set(before.flatMap(x=>[x,...elsewhere[x]?.chs||[]]))].filter(x=>x!==ch)}),was={};
+ for(const ch of on)if(run[ch]!=null)was[ch]=elsewhere[ch];else{const l=left[ch];
+  // Back on a channel with nothing played meanwhile: as if it had never been left, but for what was typed on another one.
+  if(l&&Math.abs(t-l.t)<0.05){since[ch]=typedUntil(before,l.since,t,l.uid);run[ch]=l.run;if(l.stretch)stretches[ch]=l.stretch;was[ch]=since[ch]>l.since?{from:l.since,chs:before}:l.elsewhere;}
+  else{was[ch]=heardBefore(ch);if(from<t)parts={...parts,[ch]:[from,t]};}}
+ left=Object.fromEntries([...Object.entries(left).filter(([ch])=>!on.includes(ch)),...off.map(ch=>[ch,{t,uid,since:since[ch],run:run[ch],stretch:stretches[ch],elsewhere:elsewhere[ch]}])]);
+ elsewhere=was;
  since=Object.fromEntries(on.map(ch=>[ch,since[ch]??t]));
  run=Object.fromEntries(on.map(ch=>[ch,run[ch]??t]));
  parts=Object.fromEntries(Object.entries(parts).filter(([ch])=>on.includes(ch)));if(back)back={...back,parts};
  for(const ch of Object.keys(stretches))if(!on.includes(ch))delete stretches[ch];
 }
 function wentTo(t){
- for(const ch of heardOn()){const had=parts[ch],from=run[ch]??reach;if(reach<=from)continue;
+ for(const ch of heardOn()){const had=parts[ch],from=run[ch]??reach;
+  // Stepped on before anything was played: listening begins there.
+  if(reach<=from){if(t>reach&&since[ch]>=reach-0.05&&!stretches[ch])since[ch]=t;continue;}
   parts={...parts,[ch]:had&&from<=had[1]+0.3&&reach>=had[0]-0.3?[Math.min(from,had[0]),Math.max(reach,had[1])]:[from,reach]};}
- if(t<reach-0.3)back={at:t,parts,uid};
- run=Object.fromEntries(heardOn().map(ch=>[ch,t]));reach=t;
+ if(t<reach-0.3)back={at:t,pass:back&&reach<back.at+0.3?back.pass:Object.fromEntries(heardOn().map(ch=>[ch,[run[ch]??reach,reach]])),parts,uid};
+ run=Object.fromEntries(heardOn().map(ch=>[ch,t]));reach=t;left={};
 }
-const listenAnew=()=>{since={};stretches={};hearing();};
+const listenAnew=()=>{since={};stretches={};elsewhere={};hearing();};
+// The end of the last line of these channels between two times, or the first time without one.
+const typedUntil=(chs,from,t,first=0)=>chs.flatMap(linesOn).reduce((a,c)=>c.id>=first&&c.end<=t+0.3&&c.end>a?c.end:a,from);
 hearing();
 const lineOn=(ch,id)=>linesOn(ch).find(c=>c.id===id),NEVER=-Infinity;
 const keepStretch=ch=>{const s=stretches[ch];return s&&{...s,phrases:s.phrases.map(p=>p.slice()),items:s.items.map(i=>({...i})),before:s.before&&{...s.before}};};
@@ -1035,11 +1050,20 @@ let picked=null;
 const lineChannel=()=>picked&&heardOn().includes(picked)?picked:sel.value;
 const until=s=>s.phrases[s.phrases.length-1][1];
 /** The phrases a line typed now would be about, or the stretch it would share. */
-const moment=()=>{const p=replay();if(p)return {t:p.to,playing:false,back:null};const t=steps.before();return t==null?{t:au.currentTime||0,playing:!au.paused,back:steps.mode==='parts'?null:back}:{t,playing:false,back:null};};
+const moment=()=>{
+ const p=replay();if(p)return {t:p.to,playing:false,back:null};
+ const over=steps.before();if(over!=null)return {t:over,playing:false,back:null};
+ const t=au.currentTime||0;if(steps.mode!=='parts')return {t,playing:!au.paused,back};
+ // Stopping after each part, a step back within one leaves the line about as much of it as was heard; once some of it
+ // was played again, about the sentence stopped in.
+ const ch=lineChannel(),part=steps.at(),had=au.paused&&part?back?.parts[ch]:null,end=had&&t>=had[0]-0.3?Math.min(had[1],part.to):t;
+ const heard=end<=t?t:reach<=(run[ch]??reach)+0.3?end:hears(ch,{t:end,playing:false}).find(([a,b])=>a<t&&b>t)?.[1]??t;
+ return {t:heard,playing:!au.paused,back:null};
+};
 function hears(ch,{t,playing},more={}){
  const p=replay(),part=p||(steps.mode==='parts'?steps.at():null);
  return HEARD.heard({env:ENV[ch],known:KNOWN(ch),tones:ctx.tones?.(ch),rate:ENVD.rate,t,playing,...(part?{back:Infinity}:{}),...more,
-  from:Math.max(p?p.from:Math.max(since[ch]??0,part?.from??0),more.from??0)});
+  from:Math.max(p?p.from:Math.max(more.since??since[ch]??0,part?.from??0),more.from??0)});
 }
 const taken=(ch,from,to)=>linesOn(ch).filter(c=>c.end>=from&&c.start<=to).map(c=>[c.start,c.end]);
 // Gone back to hear something again and typing before it comes: the speech ahead, when it was heard before. Not once
@@ -1049,31 +1073,55 @@ function ahead(ch,{t,back}){
  const list=hears(ch,{t:Math.min(had[1],t+HEARD.AHEAD),playing:true}),middle=list.filter(([s,e])=>s<back.at&&e>t);
  const typed=linesOn(ch).filter(c=>c.id>=back.uid).map(c=>[c.start,c.end]),noted=0.3;
  if(t-back.at>noted&&HEARD.without(hears(ch,{t,playing:false},{from:back.at,tones:null,level:STRETCH.QUIET}),[...middle,...typed]).length)return null;
- const next=list.filter(([s,e])=>e>t&&(s>t-noted||s<back.at)),strange=next.findIndex(([s,e])=>Math.min(e,had[1])-Math.max(s,had[0])<Math.min(noted,e-s)-0.01);
+ // Speech just played that has no line yet comes before what was heard further on the time before.
+ const [a,b]=back.pass[ch]||[t,t],due=HEARD.without(hears(ch,{t:b,playing:false},{from:a}),taken(ch,a,b)).length;
+ const next=list.filter(([s,e])=>e>t&&(!due||s<b)&&(s>t-noted||s<back.at)),strange=next.findIndex(([s,e])=>Math.min(e,had[1])-Math.max(s,had[0])<Math.min(noted,e-s)-0.01);
  const known=strange<0?next:next.slice(0,strange),free=known.length?HEARD.without(known,taken(ch,known[0][0],until({phrases:known}))):[];
  // Another line for speech that has one takes the same time, if it comes at once.
  return free.length?free:known.length&&known[0][0]-t<3?known:null;
+}
+// For a channel changed to: what was heard since, from its beginning, or else what was just played on the others: first
+// speech that has no line on any of them, as it sounds here, and as it sounded there where this one has nothing.
+function changedTo(ch,{t,playing}){
+ const e=elsewhere[ch];if(!e||e.from>=t)return [];
+ const typed=typedUntil(e.chs,e.from,t),now=hears(ch,{t,playing},{since:Math.min(typed,since[ch])}).filter(p=>p[1]>since[ch]+0.1);
+ if(now.length)return now;
+ if(HEARD.without(hears(ch,{t,playing},{level:STRETCH.QUIET}),taken(ch,since[ch],t)).some(([a,b])=>b-a>=0.5))return [];
+ const part=from=>{const here=hears(ch,{t,playing},{since:from}),there=e.chs.flatMap(x=>hears(x,{t,playing:false},{since:from})).filter(([s])=>s<since[ch]-0.3);
+  for(const p of there.sort((a,b)=>a[0]-b[0]))if(!here.some(q=>q[0]<p[1]&&q[1]>p[0]))here.push([p[0],Math.min(p[1],since[ch])]);
+  return here.sort((a,b)=>a[0]-b[0]);};
+ const free=HEARD.without(hears(ch,{t,playing},{since:e.from}),[ch,...e.chs].flatMap(x=>taken(x,e.from,t)));
+ for(const list of [free,part(typed)])if(list.length&&t-until({phrases:list})<=6)return list;
+ // All of it typed on the others: the beeps heard here since, or the last of it once more.
+ if(hears(ch,{t,playing},{tones:null}).length)return [];
+ const last=e.chs.flatMap(linesOn).find(c=>c.end===typed);
+ return last&&t-last.end<=6?part(last.start):[];
 }
 // Heard again, stopped and typed: with nothing played or skipped since, the next line is about the rest of the same speech
 // and not about what came after it the time before. As many lines as phrases leave no rest; lines typed ahead go on ahead.
 const standing=(s,{t,playing})=>!playing&&!s.items.some(i=>i.ahead)&&s.at!=null&&t>s.at-0.05&&t<s.at+1.5
  &&s.at>s.phrases[0][0]&&(run[s.ch]??0)<until(s)&&s.items.filter(i=>!i.over&&lineOn(s.ch,i.id)).length<s.phrases.length;
 function listened(ch,at=moment()){
- const s=stretches[ch]?.items.length?stretches[ch]:null,{t,playing}=at,next=s&&standing(s,at)?null:ahead(ch,at);if(next)return {list:next,ahead:true};
- const part=steps.at();let list=hears(ch,{t,playing});
+ const s=stretches[ch]?.items.length?stretches[ch]:null,{t,playing}=at;
+ // Gone back a little and stopped before the line typed last: what was played there and has no line yet.
+ const last=s?lineOn(ch,s.items[s.items.length-1].id):null;
+ if(last&&!at.same&&run[ch]<t&&t<last.start+0.3){
+  const said=HEARD.without(hears(ch,at,{since:Math.min(since[ch],run[ch])}).filter(p=>p[1]>run[ch]+0.3),[...taken(ch,0,t),[last.start,Infinity]]);if(said.length)return {list:said};}
+ const next=s&&standing(s,at)?null:ahead(ch,at);if(next&&!(at.same&&last&&next[0][0]>last.end-0.3))return {list:next,ahead:true};
+ const part=steps.at(),changed=s||replay()?[]:changedTo(ch,at);let list=changed.length?changed:hears(ch,{t,playing});
  // With nothing at the level of speech, a low voice.
  const low=from=>HEARD.without(hears(ch,{t,playing},{level:STRETCH.QUIET,from}),taken(ch,from,t));
  // Too quiet to count as speech, but what was played.
  const p=replay();if(!list.length&&p)list.push([Math.min(p.from+0.3,p.to),Math.max(p.from+0.4,p.to-0.3)]);
  if(!list.length&&part&&t-part.first>0.3)list.push([part.first,playing?part.last:Math.min(t,part.last)]);
  if(s){
-  const more=HEARD.without(list,[[NEVER,until(s)]]);
-  if(more.length)return {list:more};
+  const more=HEARD.without(list,[[NEVER,until(s)]]),free=more.length?HEARD.without(more,taken(ch,more[0][0],t).filter(([a])=>a>until(s)-0.3)):[];
+  if(more.length)return {list:free.length?free:more};
   // One long run of sound, and listening went on after the last line was finished: the rest of the run.
   if(t<until(s)&&s.at!=null&&t-s.at>1.5)return {list:[[s.at,playing?until(s):t]],cut:s.at};
   if(s.at!=null&&t-s.at>0.5){const said=low(Math.max(until(s),s.at));if(said.length)return {list:said};}
   // Nothing new since: another line for the same speech, or, listening on for longer, one for no speech at all.
-  if(t>=s.phrases[0][0]){if(t-Math.max(until(s),s.at??0)<=6)return {again:s};
+  if(at.same||t>=s.phrases[0][0]){if(t-Math.max(until(s),s.at??0)<=6)return {again:s};
    if(!p){const beeps=HEARD.without(hears(ch,{t,playing},{tones:null}),[[NEVER,until(s)]]);return beeps.length?{list:beeps}:null;}}
  }
  if(!list.length)list=low(0);
@@ -1110,7 +1158,7 @@ function placeLines(ch,typing){
  const b=s.before,c=b&&lineOn(s.ch,b.id);
  if(c&&c.start===b.range[0]&&c.end===b.now){
   let end=b.range[1];
-  if(ranges.length===1)for(const [x,y] of s.phrases){if(x-end>HEARD.TURN||y>ranges[0][0]+0.2)break;end=y;}
+  if(ranges.length===1)for(const [x,y] of s.phrases){if(x-end>HEARD.TURN||y>ranges[0][0]+0.2)break;end=Math.max(end,y);}
   c.end=b.now=end;
  }
  stale(ch);
@@ -1180,7 +1228,7 @@ function finishCompose(refresh=true){const c=composeCue();if(!composeEntry)retur
   updProg();drawStrip();drawWave();renderComposer();}}
 // Opens a line for what was heard up to that moment, on its channel.
 function openLine(ch,text,at,more={}){
- const dur=ctx.dur||Infinity,t=Math.max(0,Math.min(Math.max(0,dur-0.1),at.t)),got=listened(ch,at);
+ const dur=ctx.dur||Infinity,t=Math.max(0,Math.min(Math.max(0,dur-0.1),at.t)),got=listened(ch,more.repOf?{...at,same:true}:at); // a readback was said with the line it repeats, or since
  rememberEdit({ch,added:uid,times:nearTimes(ch)});
  const c={id:uid++,start:t,end:Math.min(dur,t+2),spk:'',text,orig:'',origNo:null,st:0,ovl:false,...more};
  linesOn(ch).push(c);
@@ -1648,6 +1696,7 @@ au.addEventListener('timeupdate',e=>{const t=au.currentTime;if(e?.reason!=='jump
  const entry=composeEntry;
  // The virtual player emits timeupdate before seeked for an in-chunk seek.
  // Defer only normal playback progress so seeked can commit the pre-seek end.
+ if(nudgeAt!=null&&!au.paused&&Math.abs(t-nudgeAt)>1)nudgeAt=null;
  if(entry&&!au.paused)Promise.resolve().then(()=>{if(composeEntry===entry){entry.last=Math.max(entry.last,t);renderComposer();}});
  // The time moved by a jump, not by playing: seeking or seeked decides about the piece being played.
  if(e?.reason!=='jump'&&stopAtCueEnd())return;
@@ -1669,7 +1718,7 @@ function finishComposeOnSeek(e){if(ownSeek(e))return;
  if(nudgeAt!=null&&Math.abs(t-nudgeAt)<0.25){
   if(composeEntry)composeEntry.resumed=true;
   // Stepping back within the same speech is hearing it again; further back is listening to something else.
-  else for(const ch of heardOn())if(t<(stretches[ch]?stretches[ch].phrases[0][0]-3:since[ch]??0)){since[ch]=t;delete stretches[ch];}
+  else for(const ch of heardOn())if(t<(stretches[ch]?stretches[ch].phrases[0][0]-3:since[ch]??0)){since[ch]=t;if(stretches[ch])delete elsewhere[ch];delete stretches[ch];}
   return;}
  nudgeAt=null;finishCompose();
  // A jump to where playback stands hears nothing anew.
