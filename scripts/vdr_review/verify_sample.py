@@ -1436,9 +1436,17 @@ def carry_on(browser, html: Path, folder: Path) -> dict:
 
         # After a reload the lines come from the browser's own copy. Opening the case file asks nothing, and saving goes to it.
         saved = save_project(page)
+        # It opens on the channel and at the time where the last visit stopped, and does not play by itself.
+        page.locator("#ch").select_option("V1")
+        page.locator("#go").fill("16:00:51")
+        page.locator("#go").press("Enter")
+        page.wait_for_function("document.getElementById('clock').textContent.startsWith('16:00:51')")
         page.reload()
         page.locator("#fdir").set_input_files(str(folder))
         finish_load(page)
+        page.wait_for_function("document.getElementById('clock').textContent.startsWith('16:00:51')")
+        assert page.evaluate("[document.getElementById('ch').value, __vdrReview.player.channel, __vdrReview.player.paused]") == ["V1", "V1", True]
+        page.locator("#ch").select_option("M1")
         assert others.is_visible() and texts() + [others.inner_text()] == ["Midships", "＋V1 2 句"], (texts(), others.inner_text())
         page.evaluate(CASE_FILE_JS, json.dumps(saved, ensure_ascii=False))
         page.locator("#loadP").click()
