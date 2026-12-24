@@ -1,0 +1,132 @@
+'use strict';
+// Fixed Node entry point for test_vdr_typed.py: which time a typed line gets (typed.js), told what happens and without a page. Invented sound.
+const path = require('node:path');
+const T = require(path.resolve(__dirname, '../scripts/vdr_review/src/typed.js'));
+const RATE = 20;
+/** Speech in the given ranges of seconds: its loudness changes all the time. low: a voice below the usual level. */
+function sound(length, ranges, low = false) {
+  const env = new Uint8Array(length * RATE);
+  for (const [a, b] of ranges) for (let k = Math.round(a * RATE), end = Math.round(b * RATE); k < end; k++) env[k] = low ? 40 + k % 10 : k % 5 < 2 ? 160 : 200;
+  return env;
+}
+/** Somebody at the desk: listens, goes back, types. The first channel is heard and typed on until told otherwise. */
+function desk(channels, { end = 120, low = false, steps = { mode: 'all', at: () => null, before: () => null } } = {}) {
+  const names = Object.keys(channels), env = Object.fromEntries(names.map(ch => [ch, sound(end, channels[ch], low)])), state = Object.fromEntries(names.map(ch => [ch, []]));
+  let at = 0, playing = false, heard = [names[0]], chosen = names[0], uid = 1, loop = null, entry = null, open = null;
+  const undone = [];
+  const times = T.create({ channels: () => heard, channel: () => chosen, lines: ch => state[ch], nextId: () => uid, sound: ch => ({ env: env[ch] }), rate: RATE, end,
+    now: () => at, playing: () => playing, replay: () => loop, steps });
+  const find = text => names.flatMap(ch => state[ch].map(c => ({ ch, c }))).find(x => x.c.text === text);
+  const me = {
+    times,
+    // The player tells the position four times a second.
+    play(to, stop = true) { playing = true; if (entry) entry.resumed = true; while (at < to) { at = Math.min(to, at + 0.25); times.reached(at); } playing = !stop; return me; },
+    jump(to) { me.enter(); at = to; times.went(to); return me; },
+    back(by) { at = Math.max(0, at - by); if (entry) entry.resumed = true; times.went(at, true, !!entry); return me; },
+    hear(...chs) { heard = chs; if (!chs.includes(chosen)) chosen = chs[0]; times.hearing(); return me; },
+    on(ch) { chosen = ch; return me; },
+    again(from, to) { loop = to == null ? null : { from, to }; return me; },
+    type(text, same = false) {
+      if (entry) { open.text = text; times.more(entry, open); return me; }
+      open = { id: uid++, start: 0, end: 0, text, ovl: false };
+      entry = times.open(open, undefined, same); undone.push(entry.undo);
+      return me;
+    },
+    enter() { if (entry) times.finish(entry, open); entry = open = null; return me; },
+    say(text, same) { return me.type(text, same).enter(); },
+    move(text, to) { const { ch, c } = find(text); undone.push(times.move(c, ch, to)); return me; },
+    atOnce(text) { const { ch, c } = find(text); undone.push(times.overlap(c, ch, entry?.id)); return me; },
+    undo() {
+      const u = undone.pop();
+      entry = open = null;
+      if (u.added) state[u.ch] = state[u.ch].filter(c => c.id !== u.added); else state[u.ch] = u.data;
+      for (const [ch, was] of u.related || []) state[ch] = was;
+      times.restore(u);
+      return me;
+    },
+    next: () => round(times.next() ?? null),
+    lines: () => round(Object.fromEntries(names.filter(ch => state[ch].length).map(ch => [ch, state[ch].map(c => [c.text, c.start, c.end, ...(c.ovl ? ['at once'] : [])])]))),
+  };
+  return me;
+}
+const round = v => JSON.parse(JSON.stringify(v, (k, x) => typeof x === 'number' ? Math.round(x * 100) / 100 : x));
+const THREE = [[10, 12], [20, 22], [30, 32]];
+
+const cases = {
+  turns() {
+    const d = desk({ A: [[10, 12], [13.5, 14.5]] }).play(15), shown = d.next();
+    const one = d.say('Hard to port').lines(), two = d.say('Hard to port, sir').lines(), three = d.say('Aye').lines();
+    return { shown, one, two, three, undone: [d.undo().lines(), d.undo().lines(), d.undo().lines()] };
+  },
+  further() {
+    const d = desk({ A: [[10, 12], [20, 21]] }).play(12.5).say('Steady').play(21.5), shown = d.next(), lines = d.say('Midships').lines();
+    // Where nothing was said the line begins where the sound stands, and ends with it while it runs on.
+    const quiet = d.jump(40).type('Q').play(45).type('Quiet').enter().lines();
+    return { shown, lines, quiet };
+  },
+  back() {
+    const went = by => { const d = desk({ A: THREE }).play(33).back(by); return [d.next(), d.say('one').lines().A]; };
+    const both = desk({ A: THREE }).play(33).back(24).say('Hard to starboard').say('Starboard twenty now').lines();
+    // Only the beginning of the second turn was heard the time before: it is not guessed.
+    return { last: went(4), second: went(14), both, part: desk({ A: THREE }).play(20.2).back(2.2).next() };
+  },
+  heardAgain() {
+    // Speech that has a line already is passed over, and what sounded since comes first.
+    const d = desk({ A: THREE }).play(12.5).say('first').play(33).say('third').back(17.5), shown = d.next();
+    return { shown, lines: d.play(22.5).say('second').lines() };
+  },
+  long() {
+    // One run of sound without a pause: typed in the middle of it, and again at its end.
+    const d = desk({ A: [[10, 30]] }).play(16).say('first part').play(26);
+    return { lines: d.say('second part').lines(), undone: d.undo().lines() };
+  },
+  live() {
+    const d = desk({ A: [[10, 12], [12.4, 13], [20, 22]] }).play(12.2, false).say('Steer zero nine zero').play(22.5, false).say('Zero nine zero');
+    return d.lines();
+  },
+  low() { return desk({ A: [[10, 12]] }, { low: true }).play(13).say('hardly heard').lines(); },
+  channels() {
+    // Both heard: each line is about its own channel.
+    const both = desk({ A: [[10, 12]], B: [[13, 14]] }).hear('A', 'B').play(15).say('on the bridge').on('B').say('on the radio').lines();
+    // Changed to the other one with nothing played: what was just said, as it sounds there.
+    const changed = desk({ A: [[10, 12]], B: [[10.3, 12.2]] }).play(13).hear('B').say('there').lines();
+    // Only on the first: its time all the same. With a line there already, the next one is about what comes.
+    const nothing = desk({ A: [[10, 12]], B: [[20, 21]] }).play(13).hear('B').say('there').lines();
+    const typed = desk({ A: [[10, 12]], B: [[20, 21]] }).play(13).say('here').hear('B').play(22).say('there').lines();
+    // Away and back with nothing played: as if never left.
+    const back = desk({ A: [[10, 12], [13.5, 14.5]], B: [] }).play(15).say('one').hear('B').hear('A').say('two').lines();
+    return { both, changed, nothing, typed, back };
+  },
+  moved() {
+    const d = desk({ A: [[10, 12], [13.5, 14.5]], B: [[13, 15]] }).hear('A', 'B').play(16).say('Port twenty').say('Good morning'), wrong = d.lines();
+    const right = d.move('Good morning', 'B').lines(), next = d.on('B').say('Morning').lines();
+    return { wrong, right, next, undone: d.undo().undo().lines() };
+  },
+  atOnce() {
+    const d = desk({ A: [[10, 14]] }).play(15).say('Hard to port').say('Stop engine'), shared = d.lines();
+    const on = d.atOnce('Stop engine').lines(), off = d.atOnce('Stop engine').lines();
+    const two = desk({ A: [[10, 12]], B: [[10.5, 12.5]] }).hear('A', 'B').play(13).say('here').on('B').say('there').atOnce('there').lines();
+    return { shared, on, off, two, undone: d.undo().undo().lines() };
+  },
+  readback() {
+    // Said with the line it repeats: they share its time, also after more has been heard.
+    return desk({ A: [[10, 14], [30, 31]] }).play(15).say('Port ten').say('Port ten, sir', true).lines();
+  },
+  pieces() {
+    const part = { from: 9.5, to: 14.8, first: 10, last: 14.5 }, steps = { mode: 'parts', at: () => part, before: () => null };
+    const after = desk({ A: [[10, 12], [13.5, 14.5], [20, 21]] }, { steps }).play(14.8).back(3).say('whole part').lines();
+    const loop = desk({ A: [[10, 12], [20, 22]] }).play(23).again(9.5, 12.5).say('that piece').lines();
+    const silent = desk({ A: [] }).play(23).again(9.5, 12.5).say('nothing found there').lines();
+    return { after, loop, silent };
+  },
+  life() {
+    const d = desk({ A: [[10, 12], [13.5, 14.5]], B: [[10, 12]] }), seen = [d.times.changed(), d.times.latest];
+    d.play(15).say('before');
+    const { ch, id } = d.times.latest, turn = round(d.times.lastTurn());
+    d.times.forget();
+    const other = desk({ A: [[10, 12]] }).play(13);
+    // Another case has other lines; a second desk knows nothing of the first.
+    return { seen, latest: [ch, id], turn, forgotten: d.times.latest, after: d.say('after').lines(), other: other.say('own').lines() };
+  },
+};
+process.stdout.write(JSON.stringify(cases[process.argv[2]]()));
