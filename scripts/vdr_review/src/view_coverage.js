@@ -64,11 +64,11 @@
 
   /** The chart in the Streams tool. Returns render(), to call when the sound turns out to have other gaps. @param {any} deps */
   function create(deps) {
-    const { $, tr, esc, html, fmtClock, fmtDur, chLabel, screenLabel, S, CHS, W0, T0, DUR, ofs, tz, au, nav, ais, radarUnits, seekTicks } = deps, end = DUR * 1000;
+    const { $, tr, esc, html, fmtClock, fmtDur, chLabel, screenLabel, S, CHS, DUR, timeAt, reviewStart, tz, au, nav, ais, radarUnits, seekTicks } = deps, end = DUR * 1000;
     // Instruments and pictures keep the recorder's time: a correction of the sound's clock moves them along the bar.
     let fixed = /** @type {Row[]} */ ([]), since = NaN;
     const recorded = () => {
-      const from = W0 + ofs() * 1000;
+      const from = reviewStart();
       if (from !== since) fixed = [...instruments(nav, S.conning?.values, ais, since = from, from + end).map(r => ({ ...r, label: () => tr(LABEL[r.key]) })),
         // A picture that only says "no input" is no picture.
         ...radarUnits.flatMap((/** @type {any} */ u) => {
@@ -77,7 +77,7 @@
         })];
       return fixed;
     };
-    const at = (/** @type {number} */ ms) => fmtClock(wholeSecond(T0 + ofs() + ms / 1000)).slice(0, 8), left = (/** @type {number} */ ms) => (100 * ms / end).toFixed(3) + '%';
+    const at = (/** @type {number} */ ms) => fmtClock(wholeSecond(timeAt(ms / 1000))).slice(0, 8), left = (/** @type {number} */ ms) => (100 * ms / end).toFixed(3) + '%';
 
     /** @param {Row} row */
     function rowHTML({ label, gaps }) {
@@ -92,7 +92,7 @@
         + '</div><span class="cov-share">' + share(gaps, end) + '</span></div>';
     }
     const render = () => html('coverage', () => {
-      const ticks = seekTicks(DUR, 520, T0 + ofs() + tz());
+      const ticks = seekTicks(DUR, 520, timeAt(0) + tz());
       const sound = Object.keys(S.cls.audio).sort().map(ch => ({ key: 'sound', label: () => chLabel(ch, 0, false, true), gaps: (CHS[ch] ? CHS[ch].qa?.gaps || [] : [[0, DUR]]).map((/** @type {Span} */ [a, b]) => /** @type {Span} */ ([a * 1000, b * 1000])) }));
       return '<div class="cov-head"><h3>' + esc(tr('cover.title')) + '</h3><span class="cov-key"><i></i>' + esc(tr('cover.recorded')) + '<i class="none"></i>' + esc(tr('cover.missing')) + '</span></div>'
         + '<div class="cov-row cov-axis" aria-hidden="true"><span></span><div>' + ticks.times.filter((/** @type {number} */ t) => t <= DUR * .94)

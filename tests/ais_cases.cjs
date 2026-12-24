@@ -162,7 +162,7 @@ const cases = {
     const alongside = every(0, 540, 180, s => north(s, 200, 0)), whole = [...every(0, 600, 60, s => north(s, 200, 0)), ...every(610, 3600, 10, s => north(s, 200 + (s - 600) * 3, 6))];
     $('aisSource').value = 'vdr-first';
     const v = W.create({ $, tr: k => k, esc: String, rawText() {}, fmtClock: String, S: { csv: { tracks: { [one]: whole }, names: {} } }, T0: 0, DUR: 3600, ais: { positions: { [one]: alongside, [two]: every(0, 3600, 180, s => north(s, 400, 0)) }, statics: { [one]: { A: 80, B: 20, C: 8, D: 8 }, [two]: { A: 60, B: 20, C: 8, D: 8 } } },
-      ownM: null, ownSt: { A: 100, B: 20, C: 10, D: 10 }, own: every(0, 3600, 1, s => [s * 1000, 22, 120]), ownHdgAt: () => 0, MLAT: 111132, reviewStart: () => 0, reviewEnd: () => 3600000, ofs: () => 0, afterModel() {} });
+      ownM: null, ownSt: { A: 100, B: 20, C: 10, D: 10 }, own: every(0, 3600, 1, s => [s * 1000, 22, 120]), ownHdgAt: () => 0, MLAT: 111132, reviewStart: () => 0, reviewEnd: () => 3600000, timeAt: place => place, afterModel() {} });
     const now = () => { v.recalc(); const at = s => { const o = v.samples()[s][5]; return o && Math.round((o[0] - 22) * 111132); }; return [$('fixed').checked, at(0), at(3000), +$('tA').value]; };
     const choose = m => { v.choose(m); v.otherChanged(); return now(); }, source = mode => { $('aisSource').value = mode; v.refreshCandidates(); v.otherChanged(true); return now(); };
     const out = { chosen: choose(one), sources: ['gatehouse', 'vdr-first'].map(source) };

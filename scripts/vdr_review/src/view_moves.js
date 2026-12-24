@@ -293,7 +293,7 @@
    *   activity: (ch: string) => [number, number][], analyse: (channels: string[], start: number, end: number, signal: AbortSignal) => Promise<any> }} deps
    */
   function create(deps) {
-    const { $, tr, esc, html, fmtClock, fmtDT, S, CHS, T0, DUR, tz, ofs, tNow, queryMs, seekReport, reviewStart, reviewEnd, editor, sourceLabel, nav, conningRows, lever, timeLink, clockMs, activity, analyse } = deps;
+    const { $, tr, esc, html, fmtClock, fmtDT, S, CHS, DUR, timeAt, tz, tNow, queryMs, seekReport, reviewStart, reviewEnd, editor, sourceLabel, nav, conningRows, lever, timeLink, clockMs, activity, analyse } = deps;
     const panel = $('conningDetails'), pick = $('movePick'), list = $('moveList'), own = $('moveOwn'), value = $('ownValue'), limit = $('ownLimit'), side = $('ownSide');
     const names = { tr, sourceLabel, lever, rowLabel: (/** @type {string} */ key) => conningRows.find(r => r.key === key)?.label() ?? key };
     let found = /** @type {Choice[]} */ ([]), periods = /** @type {Period[]} */ ([]), order = /** @type {Period[]} */ ([]), builtFor = '', chosen = '', current = -1, counted = 'moves.count';
@@ -394,7 +394,7 @@
     }
     /** Sound in a period on any channel, with the transcript; null unless one channel is analysed for most of it. @param {Period} p */
     function soundIn(p) {
-      const start = T0 + ofs(), a = Math.max(0, p.from / 1000 - start), b = Math.min(DUR, p.to / 1000 - start), spans = /** @type {[number, number][]} */ ([]);
+      const start = timeAt(0), a = Math.max(0, p.from / 1000 - start), b = Math.min(DUR, p.to / 1000 - start), spans = /** @type {[number, number][]} */ ([]);
       let known = false;
       for (const ch of Object.keys(CHS)) {
         const flags = CHS[ch].envKnown, size = Math.round(b - a);
@@ -412,7 +412,7 @@
     /** Reads the sound of the candidate periods only, one after the other, and ranks them once all are known. */
     async function listen() {
       stop();
-      const own = scan = new AbortController(), channels = Object.keys(CHS), start = T0 + ofs();
+      const own = scan = new AbortController(), channels = Object.keys(CHS), start = timeAt(0);
       done = 0; order = periods; show();
       for (const p of periods) {
         p.sound = soundIn(p);

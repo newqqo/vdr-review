@@ -8,7 +8,7 @@ const VDRDigitalView = (() => {
  * @param {VDRViewContext} deps
  */
 function create(deps) {
-  const { $, tr, esc, html, errorText, infoNote, fmtDT, fmtClock, S, W0, W1, ofs, tNow, seekReport } = deps;
+  const { $, tr, esc, html, errorText, infoNote, fmtDT, fmtClock, S, W0, W1, reviewStart, reviewEnd, tNow, seekReport } = deps;
   const { PAGE_ROWS, pageStart, lastAtOrBefore, lastT, wholeSecond, signed } = VDRViewUtil;
   const pageControls = (offset, count) => VDRViewUtil.pageControls(offset, count, tr, esc);
   // Changes in the window: all, those that count as events, and those listed now (the events, or every change of the chosen input).
@@ -56,7 +56,7 @@ function create(deps) {
     // Many recordings give an input the same text as category and as name: the panel writes it once.
     const inputLabel = (id, ms) => { const d = namesAt(ms).get(id); return d && d.category === d.name ? d.name : inputText(id, ms); };
     digitalText = r => [inputText(r.id, r.time), '', stateText(r.id, r.from, r.time) + ' → ', stateText(r.id, r.to, r.time, r.uncertain) + (r.late ? ' (' + tr('digital.orEarlier') + ')' : '')];
-    const sinceCell = ms => ms >= W0 + ofs() * 1000 && ms < W1 + ofs() * 1000
+    const sinceCell = ms => ms >= reviewStart() && ms < reviewEnd()
       ? '<button type="button" class="etime" data-t="' + ms + '">' + esc(fmtClock(wholeSecond(ms / 1000)).slice(0, 8)) + '</button>' : esc(fmtDT(ms).slice(0, 19));
     let lastIndex = '', lastNames = null, lastLanguage = '', offset = 0, only = /** @type {any} */ (null), counts = new Map();
     const inputs = [...timeline];

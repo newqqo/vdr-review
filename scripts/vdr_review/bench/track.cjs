@@ -23,7 +23,7 @@ module.exports=async function(hours,{times,counts,outputs,epoch,measure,digest,s
   for(const p of ['o','t'])for(const k of 'ABCD')nodes[p+k]={value:''};
   const queryMs=t=>Math.round(t*1e6)/1000,ownMid=own[own.length>>1],MLAT=111132;
   const view={$:id=>nodes[id]??null,tr:(k,p)=>k+JSON.stringify(p),esc:x=>x,rawText(){},fmtClock:String,S:{},T0:start,DUR:duration,queryMs,
-    ofs:()=>0,reviewStart:()=>epoch,reviewEnd:()=>epoch+duration*1000,
+    timeAt:s=>start+s,reviewStart:()=>epoch,reviewEnd:()=>epoch+duration*1000,
     ais,own,ownM:null,ownSt:ais.statics.track00,ownMid,MLAT,ownHdgAt:s=>VDR.navNearestAt(nav,'hdg',s*1000,3000)?.value??null};
   // The vessel module runs as built. The map module needs Leaflet, so only its position, hull and trail drawing is cut out.
   const vessels=VDRVesselsView.create({...view,afterModel(){}});

@@ -41,7 +41,7 @@ const distLabel = d => d >= 1000 ? (d % 1000 ? (d / 1000).toFixed(1) : String(d 
  *   conningRows: any[], lever: (code: string) => string }} deps
  */
 function create(deps) {
-  const { $, tr, esc, html, fmtClock, T0, DUR, tz, ofs, tNow, nav, au, noteMarkers, samples, tick, navNear, hAt, S, sourceLabel, editor, conningRows, lever } = deps;
+  const { $, tr, esc, html, fmtClock, DUR, timeAt, placeOf, tz, tNow, nav, au, noteMarkers, samples, tick, navNear, hAt, S, sourceLabel, editor, conningRows, lever } = deps;
   const cv = $('cv'), ctx = cv.getContext('2d'), panel = cv.closest('details');
   let dist = null, distFor = null;
   // Drawn at the size it is shown (times the pixel ratio), so the axis labels stay 12 px at any width.
@@ -50,7 +50,7 @@ function create(deps) {
   let lanes = [], cues = [], trendFor = null, cuesFor = null, trendTop = 0, trendEnd = 0;
   const trendNames = { tr, sourceLabel, lever, rowLabel: key => conningRows.find(r => r.key === key)?.label() ?? key };
   function readTrend() {
-    const from = (T0 + ofs()) * 1000;
+    const from = timeAt(0) * 1000;
     if (trendFor !== from) {
       trendFor = from; cuesFor = null;
       lanes = VDRTrend.lanes(S.conning?.values, from, from + DUR * 1000, trendNames);
@@ -85,15 +85,15 @@ function create(deps) {
   scale.hidden = DUR <= 120;
   for (const o of scale.options) o.hidden = +o.value >= DUR;
   function frame(cur) {
-    const wide = Math.min(DUR, +scale.value || DUR), t = cur == null ? null : cur - T0 - ofs(), last = DUR - wide;
+    const wide = Math.min(DUR, +scale.value || DUR), t = cur == null ? null : placeOf(cur), last = DUR - wide;
     if (wide === span && (t == null || !last || (t >= from + (from > 0 ? wide / 4 : 0) && t <= from + (from < last ? wide * 3 / 4 : wide)))) return;
     from = Math.max(0, Math.min(last, (t ?? from) - wide / 2)); span = wide; plot = null;
   }
-  const X = t => Lp + (t - T0 - ofs() - from) / span * (Rp - Lp);
+  const X = t => Lp + (placeOf(t) - from) / span * (Rp - Lp);
   let plot = null, plotTrack = null, plotMarkers = null, cursorX = null;
   function paintPlot(ctx) {
     const H = samples(), markers = noteMarkers();
-    const xmin = T0 + ofs() + from, xmax = xmin + span;
+    const xmin = timeAt(from), xmax = xmin + span;
     const inWin = nav.series.filter(o => o.utc >= xmin && o.utc <= xmax);
     const smax = Math.max(10, Math.ceil(inWin.reduce((m, o) => Math.max(m, o.sog || 0, o.stw || 0), 0) / 2) * 2);
     // A ship going astern has a negative speed through the water; less than half a knot is a log at rest.
@@ -168,7 +168,7 @@ function create(deps) {
   cv.addEventListener('mousemove', (e) => {
     const b = cv.getBoundingClientRect(), x = (e.clientX - b.left) / b.width * cv.width;
     if (x < Lp || x > Rp) { hideHover(); return; }
-    const t = T0 + ofs() + from + (x - Lp) / (Rp - Lp) * span;
+    const t = timeAt(from + (x - Lp) / (Rp - Lp) * span);
     const v = (k) => { const r = navNear(t, k); return r ? r[0].toFixed(1) : '—'; };
     const s = hAt(t), d = s && s[4] != null ? (s[4] <= 0.05 ? tr('hullOverlap') : tr('hullApprox', { distance: s[4].toFixed(0) })) : null;
     const near = span / (Rp - Lp) * 1000, gap = VDRI18n.getLocale() === 'en' ? '  ' : '　';

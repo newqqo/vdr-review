@@ -2,7 +2,7 @@
 'use strict';
 // Count overview painting on a synthetic canvas and compare the resulting
 // commands at each user-visible change, without charging for rasterization.
-module.exports=async function overview(n,{section,series,epoch,stamp,outputs,counts,measure}){
+module.exports=async function overview(n,{series,epoch,stamp,outputs,counts,measure}){
   const DUR=21600,T0=epoch/1000;
   const cues=series(n,i=>({start:i*4,end:i*4+2,st:i%4,text:'text'}));
   const editor={state:()=>({A1:cues}),listed:()=>cues};
@@ -24,12 +24,11 @@ module.exports=async function overview(n,{section,series,epoch,stamp,outputs,cou
     fillText(s,x,y){commands[j++]=s;commands[j++]=x;commands[j++]=y}
   };
   const node={clientWidth:1280,clientHeight:30,addEventListener(){},getContext:()=>g};
-  const source=section('const SEEK_INSET =','// ---------- 2.')+
-    section('function fmtClock(','const esc =')+
-    section('const seekAt =',"$('seekmap').onclick");
-  const draw=Function('S','editor','CHS','sel','DUR','T0','$',
-    "let OFS=0,TZ=8*3600;const pad=n=>String(n).padStart(2,'0');\n"+
-    source+"\nreturn offset=>{OFS=offset;drawSeekmap()};")(S,editor,CHS,sel,DUR,T0,()=>node);
+  const bar={addEventListener(){}};
+  let offset=0;
+  const seek=VDRSeek.create({$:id=>id==='seek'?bar:node,tr:key=>key,fmtClock:String,S,CHS,DUR,timeAt:s=>T0+s+offset,placeOf:t=>t-T0-offset,tz:()=>8*3600,
+    seekReport(){},editor:()=>editor,au:{},sel,play(){},moved(){}});
+  const draw=v=>{offset=v;seek.draw()};
   const snapshot=()=>stamp([node.width,node.height,commands.slice(0,j)]);
   draw(0);
   const frames=[snapshot()];

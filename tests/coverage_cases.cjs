@@ -29,7 +29,7 @@ const cases = {
   corrected: () => [[0], [60], [-60], [0, 970]].map(([offset, late = 0]) => {
     let shown = '';
     C.create({ $: () => ({ style: { setProperty() {} } }), tr: (key, p) => p ? Object.values(p).join(' ') : key, esc: String, html: (_, draw) => { shown = draw(); }, fmtClock: s => new Date(Math.round(s * 10) * 100).toISOString().slice(11, 21), fmtDur: s => s + ' s',
-      chLabel: String, screenLabel: () => 'RADAR', S: { cls: { audio: {} } }, CHS: {}, W0: 1000000, T0: 1000, DUR: 600, ofs: () => offset, tz: () => 0, au: { currentTime: 0, addEventListener() {} }, ais: null, seekTicks: () => ({ times: [] }),
+      chLabel: String, screenLabel: () => 'RADAR', S: { cls: { audio: {} } }, CHS: {}, DUR: 600, timeAt: place => 1000 + place + offset, reviewStart: () => 1000000 + offset * 1000, tz: () => 0, au: { currentTime: 0, addEventListener() {} }, ais: null, seekTicks: () => ({ times: [] }),
       nav: { points: { hdg: { t: [...every(1, 900, 1200), ...every(1, 1300, 1800)].map(t => t + late) } } }, radarUnits: [{ frames: [...every(1, 900, 1400), ...every(1, 1500, 1800)].map(recv => ({ recv: recv + late })) }] });
     return [...shown.matchAll(/data-t="([^"]*)"[^>]*title="([^"]*)"/g)].map(m => [+m[1], m[2]]);
   }),

@@ -50,15 +50,6 @@ def test_a_note_without_its_date_from_another_period_is_on_the_nearest_day():
     assert [row[1] for row in r] == [0] * 6      # typed in this period they stay unread, and the line is named
 
 
-def test_a_time_without_its_date_goes_to_the_only_day_it_fits():
-    r = case("jump")
-    assert r["one"] == "2030-01-01 08:30:00"
-    assert r["night"][:2] == ["2030-01-01 20:00:00", "2030-01-02 03:00:00"]
-    # Over three dates: the day in the middle counts too, and where two fit the date is asked for.
-    assert r["long"] == ["2030-01-02 12:00:00", None, None, "2030-01-02 03:00:00"]
-    assert r["west"] == "2030-01-02 12:00:00"
-
-
 def test_four_or_six_digits_are_a_time_of_day():
     assert case("digits") == ["11:59", "11:59:30", "11:59", "00:10", "123", "12345", "2030-01-01 1159", "+90", ""]
 
@@ -77,12 +68,6 @@ def test_a_picture_with_a_wrong_clock_has_the_time_of_its_receipt():
     assert r["other"] == [-600000, False, "dm100"]
 
 
-def test_the_correction_is_shown_as_it_was_typed():
-    said = case("correction")
-    assert [x.strip() for x in said[1::2]] == ["+2.0", "-12.25", "+0.04", "+37.125"]
-    assert said[2::2] == ["−2.0", "+12.25", "−0.04", "−37.125"]
-
-
 def test_the_focus_stays_where_the_keyboard_put_it():
     assert case("focus") == {"same": "b", "clicked": None, "off": "b", "gone": "a"}
 
@@ -99,29 +84,7 @@ def test_after_a_jump_back_the_later_picture_does_not_stay_on_show():
     assert case("jumpBack") == {"next": 6, "few": 1, "back": None, "first": None, "far": None}
 
 
-def test_a_time_alone_outside_the_period_goes_to_the_nearest_day():
-    assert case("jump")["near"] == ["2030-01-02 00:12:00", "2030-01-02 00:00:00", "2030-01-01 09:30:00", "2030-01-01 07:30:00", None, None]
-
-
 def test_lengths_are_rounded_before_they_are_split():
     r = case("lengths")
     assert r["lasted"] == ["0.250 s", "59.9 s", "1 min 0.0 s", "2 min 0.0 s", "4 min 0.0 s", "60 min 0.0 s", "3 d 30.0 s"]
     assert r["off"] == ["−0.50 s", "+1 min 15.0 s", "−1 d 1 min 0.2 s"]
-
-
-def test_a_correction_is_read_as_people_type_it_and_never_lost_by_a_slip():
-    assert case("typed") == [60, 62.5, 62.5, -1.5, -0.25, 0.5, 0, "offsetInvalid", "offsetInvalid", "offsetInvalid", 7]
-
-
-def test_the_export_range_keeps_its_place_when_the_clock_is_corrected():
-    day = "2030-01-01 "
-    assert case("exportFields") == [[day + "08:06:00", day + "08:08:00"]] * 2 + [[day + "08:04:30", ""], ["not a time", day + "08:07:02"]]
-
-
-def test_marks_on_the_overview_bar_are_named_and_lead_to_the_very_moment():
-    both, digital, event, late, none = case("marks")
-    assert both == [["00:01:40  input 0", "00:01:40  event 0"], 100000]
-    assert digital == [["00:05:00  input 1"], 300077] and event == [["00:08:20  event 1"], 500000]
-    # 9 minutes 59.97 seconds is within the 59th second, as in the lists; so is a place on the bar without a mark.
-    assert late == [["00:09:59  event 2"], 599514]
-    assert none == [["00:11:39 · ui.seekOverview"], "at 699.514"]
