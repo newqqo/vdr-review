@@ -594,7 +594,6 @@ $('recentFolders').addEventListener('click', async (e) => {
 renderRecent();
 
 // 海圖圖層：使用者自選的 SHP 版 ZIP，只在本機解析；僅供參考，不是航行用海圖。
-const CHART_KINDS = ['lights', 'wrecks', 'depth', 'channels', 'other'];
 // The areas in the package of aids to navigation have no names and many follow the frames of the charts, so they are listed apart, last, and start switched off.
 const chartFrames = (layer) => layer.kind === 'lights' && layer.geometry === 'polygon';
 function chartName(layer) {
@@ -986,7 +985,7 @@ function earlierIdentity(contents, identity) {
 }
 
 $('loadbtn').onclick = async () => {
-  const msg = $('loadmsg'), bar = $('loadbar');
+  const bar = $('loadbar');
   const zone = typedZone();
   if (zone == null) { text('loadmsg', 'invalidZone'); return; }
   TZ = Math.round(zone * 3600);
@@ -1251,21 +1250,6 @@ $('loadbtn').onclick = async () => {
 };
 
 $('loadcancel').onclick = () => location.reload();
-
-// 涵蓋檢查：cover＝各分鐘檔在時段內的 [起,迄]（秒）；回傳無資料區段與重疊區段（忽略0.05秒以內的取整誤差）
-function coverage(cover, dur) {
-  const iv = cover.map(([a, b]) => [Math.max(0, a), Math.min(dur, b)]).filter(([a, b]) => b > a).sort((x, y) => x[0] - y[0]);
-  const gaps = [], overlaps = [];
-  let end = 0;
-  for (let i = 0; i < iv.length; i++) {
-    const [a, b] = iv[i];
-    if (a - end > 0.05) gaps.push([end, a]);
-    if (i && end - a > 0.05) overlaps.push([a, Math.min(end, b)]);
-    end = Math.max(end, b);
-  }
-  if (dur - end > 0.05) gaps.push([end, dur]);
-  return { gaps, overlaps };
-}
 
 // ---------- 主畫面 ----------
 async function startMain({ W0, W1, nav, ais, CHS, store }) {

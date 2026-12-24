@@ -27,7 +27,7 @@ function node(attrs,text='',children=[]){return {attrs,textContent:text,children
  getAttribute(k){return this.attrs[k]||null;},setAttribute(k,v){this.attrs[k]=v;}};}
 const leaf=node({'data-i18n':'action.delete'},'刪除'),parent=node({'data-i18n':'action.save'},'DO NOT REPLACE',[input]);
 const attrs=node({'data-i18n-placeholder':'workbench.typePlaceholder','data-i18n-title':'action.save'});
-const dynamic=node({'data-i18n':'srt.imported','data-i18n-params':'{"count":3,"channel":"A1"}'});
+const dynamic=node({'data-i18n':'review.progress','data-i18n-params':'{"total":3,"channel":"A1"}'});
 const evidence=node({},'已核/Play/船長'),nodes=[leaf,parent,attrs,dynamic];
 const count=T.apply({querySelectorAll(){return nodes;}});
 console.log(JSON.stringify({count,leaf:leaf.textContent,parent:parent.textContent,input,
@@ -36,7 +36,7 @@ console.log(JSON.stringify({count,leaf:leaf.textContent,parent:parent.textConten
     assert result == {'count': 4, 'leaf': '削除', 'parent': 'DO NOT REPLACE',
                       'input': {'value': '播放/船長/原文', 'selectionStart': 2, 'selectionEnd': 4},
                       'placeholder': '聞こえた内容を入力…', 'title': '案件を保存',
-                      'dynamic': 'A1 に 3 文を読み込みました', 'evidence': '已核/Play/船長'}
+                      'dynamic': 'A1　3 件', 'evidence': '已核/Play/船長'}
 
 
 def test_all_bundled_catalogs_have_four_languages_identical_keys_and_parameters():

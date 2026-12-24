@@ -355,7 +355,7 @@ function create({ channels, channel, lines, nextId, sound, rate, end, now, playi
   }
   /** @param {string} ch @param {About} about @param {Moment} at @returns {Stretch} */
   function begin(ch, { list, ahead = false, cut }, at) {
-    const old = stretches[ch], item = old?.items[old.items.length - 1], c = item && line(ch, item.id), lent = /** @type {Stretch['lent']} */ ([]), to = until(list);
+    const old = stretches[ch], item = old?.items[old.items.length - 1], c = item && line(ch, item.id), lent = /** @type {Stretch['lent']} */ ([]);
     if (cut != null && c && item.range && c.end === item.range[1] && cut > c.start + 0.1) {
       const { end } = c;
       for (const i of old.items) { const x = line(ch, i.id); if (x && i.range && x.end === end && i.range[1] === end) { x.end = i.range[1] = cut; lent.push([x.id, end, cut]); } }

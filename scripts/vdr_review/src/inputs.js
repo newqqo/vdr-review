@@ -150,7 +150,7 @@
   function settle(log, input) {
     for (const id of log.timeline().keys()) input(id).pause = log.hold(id);
     const timeline = log.timeline();
-    for (const [id, list] of timeline) {
+    for (const list of timeline.values()) {
       // A state first seen more than a minute after the last report may have come at any time since then.
       list.forEach((x, i) => { if (i && !x.quiet && x.time - list[i - 1].until > PAUSE) x.late = true; });
     }
