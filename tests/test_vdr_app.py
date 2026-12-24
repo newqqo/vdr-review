@@ -1304,7 +1304,7 @@ console.log(JSON.stringify({none:s([null,null]),empty:s([]),touch:s([0]),near:s(
 
 def test_laptop_layout_shortens_before_it_wraps():
     # #78: what gives way on a laptop screen, in order, and what stays reachable as a tooltip.
-    radar, layout, app, editor = (source_of(n) for n in ("view_radar.js", "layout.js", "app.js", "editor.js"))
+    radar, layout, app, waves = (source_of(n) for n in ("view_radar.js", "layout.js", "app.js", "waves.js"))
     html = source_of("app.html")
     # As many screens as have room at 300 px each, a radar and an ECDIS before a second of either, until the user picks.
     assert "if (chosen || !width) return;" in radar and "Math.floor((width + 8) / 308)" in radar and "order.slice(0, columns * rows)" in radar
@@ -1321,7 +1321,7 @@ def test_laptop_layout_shortens_before_it_wraps():
     assert "mapTitle.classList.add('short')" in layout and "mapTitle.classList.add('tiny')" in layout
     # Waveform names: the code and inputs on one line, the full name with positions in the tooltip.
     assert "channelShort: ch => chLabel(ch, 0, false, true)" in app and "const place = bare ? '' : infoPlace(info)" in app
-    assert "label.title=full+" in editor and ".wave-name{display:block;white-space:nowrap" in html
+    assert "label.title = full +" in waves and ".wave-name{display:block;white-space:nowrap" in html
 
 
 def _contrast(a, b):

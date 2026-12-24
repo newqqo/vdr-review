@@ -34,6 +34,7 @@ English version below.
 | | `areas.js`、`layout.js` | 版面的分區樹：分割、互換、移除、比例與版面檔（可在 Node 測試）；依樹放置各面板，管分隔線、頁籤、放大與偏好。面板只改位置，不搬動節點。 |
 | | `second.js` | 第二個視窗：把逐字稿以外的面板節點搬過去，同步樣式、語言與夜間配色，轉送按鍵與地圖拖曳；關閉時搬回原位。 |
 | | `editor.js` | 逐字稿編輯面板。 |
+| | `waves.js` | 逐字稿上方的句子條、各聲道的波形與有聲段：畫圖、同一頁的時間範圍、點選與拖曳起訖。句子與播放怎麼變由 `editor.js` 決定。可在 Node 載入。 |
 | | `heard.js` | 一段聲音裡有哪幾句話，以及幾句文字怎麼分這段時間。純函式，可在 Node 測試。 |
 | | `typed.js` | 聽打的時間：記住每個聲道播過哪些、打了哪幾句，決定每句的起訖；倒回、換聲道、同時說話、改聲道與復原也在這裡。不碰畫面，可在 Node 測試。 |
 | | `stretch.js` | 略過靜音與逐段播放：找下一段聲音，並在段落結束時停下或跳過。可在 Node 測試。 |
@@ -143,6 +144,7 @@ the build and tests work, and where a new VDR format plugs in. See [GUIDE.en.md]
 | | `areas.js`, `layout.js` | The tree of areas in a layout: split, swap, remove, proportions and the layout file (loads in Node); places the panels by that tree and handles dividers, tabs, enlarging and preferences. Panels change position only; their nodes are never moved. |
 | | `second.js` | The second window: moves the nodes of any panel but the transcript there, keeps styles, language and night colors the same, passes on keys and map drags, and puts the panels back when it closes. |
 | | `editor.js` | The transcript editor. |
+| | `waves.js` | The strip of lines above the transcript, the waveform of every channel and the parts with sound: drawing, the page of time they share, clicks, and dragging a start or end. What happens to the lines and the player is up to `editor.js`. Loads in Node. |
 | | `heard.js` | Which phrases a piece of sound holds, and how several lines share it. Pure functions, testable in Node. |
 | | `typed.js` | The times of typed lines: remembers what was played of each channel and which lines were typed for it, and gives each line its start and end; also after going back, on another channel, for speech at once, lines moved to another channel, and undo. No page, testable in Node. |
 | | `stretch.js` | Skipping silence and playing stretch by stretch: finds the next sound and stops or jumps at the end of a stretch. Testable in Node. |

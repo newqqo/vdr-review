@@ -14,10 +14,10 @@ KNOWN = "for(const ch of ctx.channels)known[ch].fill(1);ctx.pending=()=>0;"
 
 
 def test_activity_window_clips_overlaps_excludes_touching_or_invalid_and_preserves_input():
-    result = run_node("const E=require(" + json.dumps(SRC + "/editor.js") + r""");
+    result = run_node("const W=require(" + json.dumps(SRC + "/waves.js") + r""");
 const segments=[[-2,2],[4,7],[8,12],[12,14],[1,1],[3,2],['4',6],null];
-const before=JSON.stringify(segments),out=E.activityWindow(segments,2,12);
-console.log(JSON.stringify({out,unchanged:before===JSON.stringify(segments),invalid:E.activityWindow(segments,12,2)}));
+const before=JSON.stringify(segments),out=W.activityWindow(segments,2,12);
+console.log(JSON.stringify({out,unchanged:before===JSON.stringify(segments),invalid:W.activityWindow(segments,12,2)}));
 """)
     assert result == {
         "out": {"segments": [
@@ -30,10 +30,10 @@ console.log(JSON.stringify({out,unchanged:before===JSON.stringify(segments),inva
 
 
 def test_activity_window_clips_edges_and_caps_ten_thousand_segments_to_forty():
-    result = run_node("const E=require(" + json.dumps(SRC + "/editor.js") + r""");
-const many=Array.from({length:10000},(_,i)=>[i,i+0.5]),out=E.activityWindow(many,0,10000);
+    result = run_node("const W=require(" + json.dumps(SRC + "/waves.js") + r""");
+const many=Array.from({length:10000},(_,i)=>[i,i+0.5]),out=W.activityWindow(many,0,10000);
 console.log(JSON.stringify({count:out.segments.length,total:out.total,omitted:out.omitted,
- edge:E.activityWindow([[-2,3],[8,12]],0,10)}));
+ edge:W.activityWindow([[-2,3],[8,12]],0,10)}));
 """)
     assert result["count"] == 40 and result["total"] == 10000 and result["omitted"] == 9960
     assert result["edge"] == {"segments": [
