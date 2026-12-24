@@ -76,8 +76,8 @@ const cases = {
     return ['1159', ' 115930 ', '11:59', '0010', '123', '12345', '2030-01-01 1159', '+90', ''].map(read);
   },
   zone() {
-    const typed = value => Function('$', cut('function typedZone()', '\n}\n') + '\n}\n' + 'return typedZone();')(() => ({ value }));
-    return ['8', '-3.5', '0', '', ' ', '15', '-13', 'x'].map(typed);
+    const typed = value => Function('$', cut('function typedZone(', '\n}\n') + '\n}\n' + 'return typedZone();')(() => ({ value }));
+    return ['8', '-3.5', '0', '', ' ', '15', '-13', 'x', '5.5', '5.75', '5.30', '5:30'].map(typed);
   },
   // The picture of a screen whose own clock is right, ten minutes slow or in local time.
   pictures() {
