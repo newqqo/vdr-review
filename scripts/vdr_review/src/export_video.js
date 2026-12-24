@@ -270,7 +270,7 @@ function create(deps) {
       text('exportstatus', 'videoProgress', { percent: 0 });
       const blob = await make(names, start, end, () => { if (stopped) throw uiError('exportCancelled'); });
       const stamp = (/** @type {number} */ x) => fmtDT(Math.round((T0 + ofs() + x) * 1000)).slice(0, 19).replace(/[-:]/g, '').replace(' ', '-');
-      downloadArchive(NAME + '_' + stamp(start) + '-' + stamp(end).slice(9) + '.mp4', blob);
+      downloadArchive([NAME, names.join('-')].filter(Boolean).join('_') + '_' + stamp(start) + '-' + stamp(end).slice(9) + '.mp4', blob);
       text('exportstatus', 'videoReady', { megabytes: (blob.size / 1e6).toFixed(1) });
     } catch (/** @type {any} */ e) {
       if (e.uiKey === 'exportCancelled') text('exportstatus', 'exportCancelled');

@@ -44,6 +44,14 @@ def test_the_beeps_of_an_alarm_are_no_speech_but_a_whistle_or_a_word_is():
     assert r["whistle"] == [[30, 31], [31.3, 31.6], [32, 33]] and r["tone"] == []
 
 
+def test_a_buzzer_of_even_loudness_is_no_speech_but_a_clipped_voice_or_a_long_vowel_is():
+    r = case("buzzer")
+    assert r["list"] == [[5, 6], [15.2, 16]] and r["plain"][1] == [12.95, 14.85]
+    # Its length would suit the text better than that of the words really spoken.
+    assert r["line"] == [[15.1, 16.15]] and r["before"][0][0] == 12.85
+    assert r["loud"] == [[30, 32]] and r["vowel"] == [[40, 42]]
+
+
 def test_a_short_last_word_counts_as_soon_as_it_is_over():
     assert case("beeps")["short"] == [[[3, 4.3], [5, 5.2]], [[3, 4.3]]]
 

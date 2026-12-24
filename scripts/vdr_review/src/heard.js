@@ -31,8 +31,10 @@ const REST = 0.5;        // less sound than this after the last line is no line 
 const TYPED = 0.5;       // the part of the sound that a line on another channel has
 // A beep is one frequency held for HELD s that sounds for BEEPING s altogether, with its repeats within NEAR s of it.
 const HELD = 0.15, BEEPING = 0.6, NEAR = 2, SAME = 3; // SAME: steps of DSP.tones
+// A buzzer or a hum has no single frequency, but its loudness stays within EVEN levels (2 dB) for STEADY s. A voice never does.
+const EVEN = 25, STEADY = 1, FULL = 255;
 /**
- * The bins from first to end that are the beep of an alarm and not speech.
+ * The bins from first to end that are the beep or the buzzer of an alarm and not speech.
  * @param {ArrayLike<number> | null | undefined} tones DSP.tones @param {ArrayLike<number>} env @param {number} rate
  * @param {number} first @param {number} end
  */
@@ -45,11 +47,23 @@ function beeps(tones, env, rate, first, end) {
     if (tones[a] && k - a >= HELD * rate) runs.push([a, k]);
     a = k;
   }
-  for (const [a, b] of runs) {
+  const found = runs.filter(([a, b]) => {
     let sum = 0;
     for (const [c, d] of runs) if (Math.abs(tones[a] - tones[c]) <= SAME && d > a - reach && c < b + reach) sum += d - c;
-    if (sum < BEEPING * rate) continue;
-    // Its first and last instant are less than a whole bin of the tone.
+    return sum >= BEEPING * rate;
+  });
+  for (let k = Math.max(0, first - reach); k < last; k++) {
+    // At the top of the scale the loudness is not known any more.
+    let low = FULL, high = 0, n = k;
+    for (; n < last && env[n] > LEVEL && env[n] < FULL; n++) {
+      const l = Math.min(low, env[n]), h = Math.max(high, env[n]);
+      if (h - l > EVEN) break;
+      low = l; high = h;
+    }
+    if (n - k >= STEADY * rate) { found.push([k, n]); k = n - 1; }
+  }
+  for (const [a, b] of found) {
+    // Its first and last instant are less than a whole bin of it.
     let from = a, to = b;
     for (let n = 0; n < 2 && from > 0 && env[from - 1] < env[from]; n++) from--;
     for (let n = 0; n < 2 && to < env.length && env[to] < env[to - 1]; n++) to++;

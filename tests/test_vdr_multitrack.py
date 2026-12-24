@@ -159,6 +159,21 @@ def test_zoom_and_resize_share_range_and_decode_failure_is_visible_not_silence()
     assert result["requests"] == 2
 
 
+def test_the_times_on_the_waveform_are_clock_times_that_do_not_cover_each_other():
+    result = in_multitrack(r"""
+(async()=>{
+ editor.state().A1.push({...cue,id:11,start:0,end:.5},{...cue,id:12,start:20.26,end:21});editor.changed();await settle();
+ const times=id=>{canvas('A1').operations.length=0;selectCue(id);
+  return canvas('A1').operations.filter(o=>o.method==='fillText'&&/^[起迄]/.test(o.args[0])).slice(-2).map(o=>o.args.slice(0,2));};
+ console.log(JSON.stringify([times(11),times(12)]));
+})();
+""", "const plain=Element.prototype.getContext;Element.prototype.getContext=function(){const g=plain.call(this);g.measureText=t=>({width:9*t.length});return g;};")
+    edge, middle = result
+    # No room before the start of the recording: the end is written after the start.
+    assert [t for t, x in edge] == ["起08:00:00.0", "迄08:00:00.5"] and edge[1][1] >= edge[0][1] + 9 * len(edge[0][0])
+    assert [t for t, x in middle] == ["起08:00:20.3", "迄08:00:21.0"] and middle[1][1] >= middle[0][1] + 9 * len(middle[0][0])
+
+
 def test_known_gaps_are_painted_after_unknown_and_keep_hatched_missing_record_label():
     result = in_multitrack(r"""
 (async()=>{

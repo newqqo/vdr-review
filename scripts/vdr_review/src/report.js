@@ -33,8 +33,8 @@ const messages = {
   rejected: ['讀取失敗','Read errors','読込失敗','读取失败'],
   pending: ['未解碼檔','Not decoded','未復号','未解码文件'],
   auditNote: ['表中為核聽時的讀取狀態。未解碼的區間仍待確認，補零無法證明現場靜音。','Playback status at review time. Undecoded intervals remain uncertain. Zero fill cannot establish silence.','確認時点の読込状況です。未復号区間は未確認です。ゼロ補完は無音の証明になりません。','表中是核听时的读取状态。未解码的区间仍待确认，补零无法证明现场静音。'],
-  pickedTag: ['（字幕與 WAV 的聲道）','(channel of the SRT and WAV)','（字幕と WAV のチャンネル）','（字幕与 WAV 的声道）'],
-  pack: ['成果包僅附 {ch} 的 WAV 和 SRT。案件主檔、全部聲道核聽表及完整事件序列可能含敏感資料，交付前請核對範圍。','Only {ch} is included as WAV and SRT. Check the case file, all-channel transcript and unfiltered events for sensitive content before sharing.','WAV・SRT は {ch} のみです。案件ファイル、全チャンネルの確認表と全イベントには機微情報が含まれ得ます。共有範囲をご確認ください。','成果包仅附 {ch} 的 WAV 和 SRT。案件主档、全部声道核听表及完整事件序列可能含敏感数据，交付前请核对范围。'],
+  pickedTag: ['（WAV 的聲道）','(channel of the WAV)','（WAV のチャンネル）','（WAV 的声道）'],
+  pack: ['成果包的 WAV 只有 {ch}，字幕是有句子的聲道各一檔。案件主檔、全部聲道核聽表及完整事件序列可能含敏感資料，交付前請核對範圍。','The WAV is of {ch} only; each channel with entries has its subtitles. Check the case file, all-channel transcript and unfiltered events for sensitive content before sharing.','WAV は {ch} のみ、字幕は記入のあるチャンネルごとに 1 ファイルです。案件ファイル、全チャンネルの確認表と全イベントには機微情報が含まれ得ます。共有範囲をご確認ください。','成果包的 WAV 只有 {ch}，字幕是有句子的声道各一个文件。案件主档、全部声道核听表及完整事件序列可能含敏感数据，交付前请核对范围。'],
   reviewNote: ['本表供核聽與校稿，時間及講者仍需對照原始紀錄。','Working transcript. Check times and speakers against the originals.','確認作業用です。時刻と話者は原記録と照合してください。','本表供核听与校稿，时间及说话人仍需对照原始记录。'],
   id: ['錄音識別碼','Recording ID','録音識別子','录音识别码'],
   speaker: ['聲道／講者','Channel / speaker','チャンネル・話者','声道／说话人'],
@@ -53,7 +53,7 @@ const messages = {
   remarks: ['備註','Remarks','備考','备注'],
   said: ['{speaker}：{text}','{speaker}: {text}','{speaker}：{text}','{speaker}：{text}'],
   mark: ['〔{mark}〕',' [{mark}]','〔{mark}〕','〔{mark}〕'],
-  audio: ['WAV 與字幕：聲道 {ch}，0 秒＝顯示時間 {time}','WAV and subtitles: channel {ch}, 0 s = display time {time}','WAV と字幕：チャンネル {ch}、0 秒＝表示時刻 {time}','WAV 与字幕：声道 {ch}，0 秒＝显示时间 {time}'],
+  audio: ['WAV：聲道 {ch}。WAV 與字幕的 0 秒＝顯示時間 {time}','WAV: channel {ch}. WAV and subtitles: 0 s = display time {time}','WAV：チャンネル {ch}。WAV と字幕の 0 秒＝表示時刻 {time}','WAV：声道 {ch}。WAV 与字幕的 0 秒＝显示时间 {time}'],
   clocks: ['顯示時間已加校正量。核聽表 CSV 的「檔名推定日期時間」未加，「校正後日期時間」已加。','Display time includes the offset. In the transcript CSV, "Date/time inferred from filename" does not include it and "Corrected date/time" does.','表示時刻は補正量を含みます。聴取表 CSV の「ファイル名から推定した日時」は含まず、「補正後の日時」は含みます。','显示时间已加校正量。核听表 CSV 的「文件名推定日期时间」未加，「校正后日期时间」已加。'],
   zero: ['補零樣本數','Zero-filled samples','ゼロ補完サンプル数','补零样本数']
 };

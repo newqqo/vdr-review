@@ -4,7 +4,8 @@ are heard together. Invented sound, 4 values a second."""
 from test_vdr_workbench import in_workbench
 
 HELPERS = r"""
-const sound=(ch,...ranges)=>{for(const [a,b] of ranges)ctx.ENV[ch].fill(180,a*4,b*4);};
+// The loudness of a voice changes all the time.
+const sound=(ch,...ranges)=>{for(const [a,b] of ranges)for(let k=a*4;k<b*4;k++)ctx.ENV[ch][k]=k%2?180:140;};
 // Play from one second to another as the audio element reports it, then stop to type.
 async function listen(from,to){au.currentTime=from;await au.play();on(to);au.pause();await settle();}
 function on(to){while(audioTime<to){audioTime=Math.min(to,audioTime+.25);audioEvent('timeupdate');}}
@@ -245,6 +246,111 @@ def test_overlap_means_the_line_typed_last_also_on_another_channel():
     assert result["on"] == {"A1": [["Steady", 9.9, 11.15, False], ["Stop her", 13.9, 15.15, True]], "C1": [["Tug ready", 13.4, 15.65, True]]}
     assert result["off"]["A1"][1][3] is False and result["off"]["C1"][0][3] is False
     assert result["undone"] == result["off"]
+
+
+def test_overlap_after_going_back_means_the_line_before_and_the_sound_that_was_heard_again():
+    result = typing(r"""
+ // An order with a short answer inside it, and the next order. Both heard, then back into the first for the answer.
+ sound('A1',[10,13],[14,16]);await listen(9,13.25);say('Take channel four');await au.play();on(14.5);au.pause();
+ editor.nudge(-2.5);type('Midships, sir');const own=lines();
+ press('edcOverlap');const marked=lines();press('edcOverlap');const off=lines();press('edcOverlap');key();const typed=lines();
+ // Once more after it was finished, and undone step by step; the next order still gets its own time.
+ press('edcOverlap');const later=lines();$('edundo').onclick();const back=lines();
+ await listen(13.5,16.5);say('Channel four');
+ console.log(JSON.stringify({own,marked,off,typed,later,back,next:lines()}));
+""")
+    order, own = ["Take channel four", 9.9, 13.15], ["Midships, sir", 13.9, 16.15]
+    both = [[*order, True], ["Midships, sir", *order[1:], True]]
+    assert result["own"] == result["off"] == result["later"] == [[*order, False], [*own, False]]
+    assert result["marked"] == result["typed"] == result["back"] == both
+    assert result["next"] == [*both, ["Channel four", 13.9, 16.15, False]]
+
+
+def test_overlap_after_going_back_keeps_a_time_that_is_shared_already_or_was_set_by_hand():
+    result = typing(r"""
+ // Three orders typed, then back into the first one for its answer: the first is meant, not the one typed last.
+ sound('A1',[10,12],[13,14],[15,16.5]);await listen(9,17);say('Take channel four');say('Midships');say('Steady as she goes');
+ editor.nudge(-3);editor.nudge(-3);type('Aye sir');const own=lines();press('edcOverlap');const typed=lines();key();press('edcOverlap');press('edcOverlap');
+ const later=lines();
+ // Later on, a line whose time was moved by hand.
+ sound('A1',[60,63],[64,66]);await listen(59,63.25);say('Slow ahead');await au.play();on(64.5);au.pause();editor.nudge(-2.5);say('Slow ahead, sir');
+ const c=editor.state().A1.find(x=>x.text==='Slow ahead, sir');c.start=65;c.end=65.8;press('edcOverlap');
+ console.log(JSON.stringify({own,typed,later,moved:lines().slice(-2)}));
+""")
+    def expected(mark):
+        return [["Take channel four", 9.9, 12.15, mark], ["Aye sir", 9.9, 12.15, mark], ["Midships", 12.9, 14.15, False], ["Steady as she goes", 14.9, 16.65, False]]
+    assert result["own"] == expected(False) and result["typed"] == result["later"] == expected(True)
+    assert result["moved"] == [["Slow ahead", 59.9, 63.15, True], ["Slow ahead, sir", 65, 65.8, True]]
+
+
+def test_overlap_pressed_again_and_again_after_going_back_gives_the_same_two_results():
+    result = typing(r"""
+ sound('A1',[10,13],[14,16]);await listen(9,13.25);say('Take channel four');await au.play();on(14.5);au.pause();
+ editor.nudge(-2.5);type('Midships, sir');const got=[];press('edcOverlap');key();
+ for(let n=0;n<4;n++){got.push(lines());press('edcOverlap');}
+ console.log(JSON.stringify(got));
+""")
+    marked = [["Take channel four", 9.9, 13.15, True], ["Midships, sir", 9.9, 13.15, True]]
+    plain = [["Take channel four", 9.9, 13.15, False], ["Midships, sir", 13.9, 16.15, False]]
+    assert result == [marked, plain, marked, plain]
+
+
+def test_overlap_never_moves_a_line_to_what_was_said_after_it():
+    # The answer between two orders was left out at first and is added after going back: it has a sound of its own.
+    assert typing(r"""
+ sound('A1',[10,12],[13.5,14.25],[16,18]);await listen(9,18.5);say('Take channel four');say('Slow ahead please');editor.nudge(-3);editor.nudge(-3);type('Aye sir');
+ const own=lines();press('edcOverlap');const on=lines();press('edcOverlap');console.log(JSON.stringify([own,on,lines()]));
+""") == [[["Take channel four", 9.9, 12.15, False], ["Aye sir", 13.4, 14.4, mark], ["Slow ahead please", 15.9, 18.15, mark]] for mark in (False, True, False)]
+
+
+def test_overlap_gives_a_line_its_own_time_back_also_after_the_mark_was_taken_off_the_other_line():
+    result = typing(r"""
+ sound('A1',[10,13],[14,16]);await listen(9,13.25);say('Take channel four');await au.play();on(14.5);au.pause();
+ // Another line touches the new one by the margin around the speech only: no common time, and no mark.
+ editor.state().A1.push({...cue,id:90,start:16.1,end:18,text:'imported'});editor.nudge(-2.5);type('Midships, sir');press('edcOverlap');key();const joined=lines();
+ // The mark on the order is clicked away, then the button pressed twice.
+ const row={dataset:{id:String(editor.state().A1[0].id)}};
+ $('edlist').events.click({target:{closest:s=>s==='.er'?row:s.startsWith('.est')?{dataset:{a:'ovl'}}:null}});
+ const got=[joined,lines()];for(let n=0;n<2;n++){press('edcOverlap');got.push(lines());}
+ console.log(JSON.stringify(got));
+""")
+    def expected(mark, *time):
+        return [["Take channel four", 9.9, 13.15, mark], ["Midships, sir", *time, mark], ["imported", 16.1, 18, False]]
+    assert result == [expected(True, 9.9, 13.15), expected(False, 9.9, 13.15), expected(True, 9.9, 13.15), expected(False, 13.9, 16.15)]
+
+
+def test_taking_overlap_back_leaves_the_mark_of_an_earlier_pair():
+    result = typing(r"""
+ sound('A1',[10,11],[12.5,14],[15.5,17]);await listen(9,11.5);say('Hard port');await au.play();on(14.5);au.pause();say('Hard port, sir');press('edcOverlap');
+ // A third line, first one that shares the piece of the second, then one with a piece of its own.
+ say('Yes');press('edcOverlap');press('edcOverlap');const shared=lines().map(x=>x[3]);$('edundo').onclick();$('edundo').onclick();$('edundo').onclick();
+ await au.play();on(17.5);au.pause();say('Hard port now');press('edcOverlap');const three=lines().map(x=>x[3]);press('edcOverlap');
+ console.log(JSON.stringify([shared,three,lines().map(x=>x[3])]));
+""")
+    assert result == [[True, True, False], [True, True, True], [True, True, False]]
+
+
+def test_overlap_of_two_pieces_of_sound_marks_both_lines_and_leaves_their_times():
+    assert typing(r"""
+ sound('A1',[10,11],[12.5,14]);await listen(9,11.5);say('Hard port');await au.play();on(14.5);au.pause();say('Hard port, sir');
+ press('edcOverlap');const marked=lines();press('edcOverlap');console.log(JSON.stringify([marked,lines()]));
+""") == [[["Hard port", 9.9, 11.15, mark], ["Hard port, sir", 12.4, 14.15, mark]] for mark in (True, False)]
+
+
+def test_the_results_package_has_the_subtitles_of_every_channel_with_lines():
+    result = typing(r"""
+ let made;const zip=VDRProject.zipEntries;VDRProject.zipEntries=async e=>{made=e;return zip(e);};
+ ctx.investigationEventsCsv=()=>'';ctx.bundleEntries=async(ch,deliver)=>deliver([{name:ch+'.wav',data:new Uint8Array([1])}],()=>{},{channel:ch,zero_filled_samples:0,output_wav_sha256:'c'.repeat(64)});
+ const pack=async()=>{await $('exBundle').onclick();return [made.filter(e=>e.name.endsWith('.srt')).map(e=>[e.name.split('_')[1],e.data.replace('\uFEFF','').split('\n')[2]??'']),made.find(e=>e.name.endsWith('.wav')).name,$('edsave').textContent];};
+ const none=await pack();
+ hear('C1');sound('C1',[10,11],[13,14]);await listen(9,11.5);type('Tug ready');onto('C1');key();const other=await pack();
+ await listen(12,14.5);say('Bridge aye');const both=await pack();
+ console.log(JSON.stringify({none,other,both}));
+""")
+    # Without any line there is an empty one, of the channel chosen, whose sound is in the package.
+    assert result["none"][:2] == [[["A1", ""]], "A1.wav"]
+    assert result["other"][:2] == [[["C1", "Tug ready"]], "A1.wav"] and "WAV：A1；字幕：C1" in result["other"][2]
+    assert [x[0] for x in result["both"][0]] == ["A1", "C1"] and "字幕：A1、C1" in result["both"][2]
 
 
 def test_playing_puts_the_cursor_in_the_typing_box_but_not_out_of_a_field_in_use():

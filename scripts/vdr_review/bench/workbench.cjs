@@ -38,7 +38,8 @@ function checkArchive(bytes,bundle,digest) {
     assert.equal(require('node:zlib').crc32(data),crc);
     entries.set(name,data);
   }
-  assert.equal(entries.size,bundle?10:3);
+  // Lines on three channels: the subtitles of each.
+  assert.equal(entries.size,bundle?12:3);
   const [name,wav]=[...entries].find(([k])=>k.endsWith('.wav'));
   const base=name.slice(0,-4),hash=digest(wav);
   const manifest=JSON.parse(entries.get(base+'_來源清單.json'));
@@ -52,7 +53,7 @@ function checkArchive(bytes,bundle,digest) {
   assert.equal(wav.subarray(44+60*14000*2,44+120*14000*2).some(Boolean),false);
   if(bundle){
     const sums=entries.get('SHA256SUMS.txt').toString().trim().split(/\r?\n/);
-    assert.equal(sums.length,9);
+    assert.equal(sums.length,11);
     for(const line of sums){
       const [hash,key]=line.split('  ');
       assert.equal(digest(entries.get(key)),hash);

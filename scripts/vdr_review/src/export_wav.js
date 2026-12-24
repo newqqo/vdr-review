@@ -26,7 +26,7 @@ function create(deps) {
   function downloadArchive(name, blob) {
     if (blob.size < 64 * 1024 * 1024) return download(name, blob);
     clearArchive();
-    retry.href = URL.createObjectURL(blob); retry.download = name; notice.hidden = false;
+    retry.href = URL.createObjectURL(blob); retry.download = $('archiveName').textContent = name; notice.hidden = false;
     archiveTimer = setTimeout(clearArchive, 300000);
     retry.click();
   }
