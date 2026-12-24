@@ -35,3 +35,21 @@ def test_a_click_on_a_waveform_hears_that_channel_from_there_and_its_name_only_c
     r = case("hear")
     assert r["before"] == [18, 78, "60"]
     assert r["wave"] == [[["hear", "A2", 48]], [18, 78, "60"]] and r["name"] == [[["hear", "A1", None]], [18, 78, "60"]]
+
+
+def test_a_mark_moves_as_far_as_the_mouse_and_only_when_it_is_dragged():
+    r = case("drag")
+    # A press beside a mark is a click, also with a hand that moves a pixel or two: it goes there and changes nothing.
+    assert r["still"] == r["trembling"] == [["hear", "A1", 100.07]]
+    # Dragged 15 pixels, a fifth of a second, wherever beside the mark the button was pressed; to the edge of the page at most.
+    assert r["start"] == [["take"], ["start", 100.2], ["leave"]] and r["end"] == [["take"], ["end", 103.8], ["leave"]]
+    assert r["beyond"] == [["take"], ["start", 98], ["leave"]]
+    # Away from the marks, and with the other button, nothing is dragged.
+    assert r["beside"] == [["hear", "A1", 100.53]] and r["right"] == []
+    # Of the two marks of a short line the nearer one, so that its end can be reached too.
+    assert r["page"] == [188, 248, "60"]
+    assert r["shortEnd"] == [["take"], ["end", 203.1], ["leave"]] and r["shortStart"] == [["take"], ["start", 199], ["leave"]]
+
+
+def test_the_strip_is_marked_at_round_times_of_the_clock():
+    assert case("marks") == [["59:50", 35], ["00:00", 235], ["00:10", 435], ["00:20", 635], ["00:30", 835], ["00:40", 1035]]

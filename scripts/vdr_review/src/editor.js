@@ -1211,7 +1211,7 @@ const {strip:drawStrip,draw:drawWave,reframe,refreshLanguage:relabelWaves}=WAVES
   move(edge,time){const c=find(active);stale(chan());
    if(edge==='start'){c.start=Math.min(time,c.end-0.1);pendingStarts.add(c.id);}else c.end=Math.max(time,c.start+0.1);
    updTool();},
-  leave(moved){const c=find(active);if(!moved){UNDO.pop();return;}
+  leave(){const c=find(active);
    if(!c)return;touched(c);sortCues();save();updRow(c);takePlace(c);drawStrip();updTool();drawWave();flash(()=>tr('timingAdjusted'));},
  }});
 // ---- 其他 ----

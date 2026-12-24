@@ -89,12 +89,12 @@ function sameBins(bytes, saved, lo, hi) {
  *   lines: { selected: () => Line | undefined, channel: () => string, heard: (from: number, to: number) => Line[], on: (ch: string, from: number, to: number) => Line[],
  *     open: (line: any) => boolean, color: (speaker: any) => string },
  *   play: { line: (id: number) => void, hear: (ch: string, time: number | null) => void, part: (from: number, to: number) => Promise<void>, inPart: () => boolean, bounded: () => boolean },
- *   edge: { take: () => void, move: (edge: 'start' | 'end', time: number) => void, leave: (moved: boolean) => void },
+ *   edge: { take: () => void, move: (edge: 'start' | 'end', time: number) => void, leave: () => void },
  * }} deps rec: the recording as editor.js was given it. sound: its gaps, what of its loudness is known, how much is still to be read.
  *   time: a place in the recording as time of day, with and without its date; the correction of the clock. lines: the line selected and
  *   its channel, the lines of the channels heard, those of one channel. play: goes to a line; hears a channel, from a time; plays a part
  *   with sound; whether one was the last thing heard; whether a piece with an end is being heard. edge: the start or end of the
- *   selected line is taken, moved to a time, and let go.
+ *   selected line is about to be moved, moved to a time, and let go.
  */
 function create({ $, rec, esc, sound, time, lines, play, edge }) {
   const { au, sel, T0, LT, ENV, ENVR: RATE } = rec, VHF = rec.VHF || {}, CH = /** @type {string[]} */ (rec.channels), ui = VDRI18n.t;
@@ -113,7 +113,8 @@ function create({ $, rec, esc, sound, time, lines, play, edge }) {
     sg.fillStyle = tone('#f1f4f3', 'surface'); sg.fillRect(0, 0, W, H);
     for (const [s, e] of nearby(gaps(ch), a, b)) if (e >= a && s <= b) hatch(sg, X(s), X(e), H);
     sg.font = '20px sans-serif'; sg.fillStyle = '#8a9a97';
-    for (let s = Math.ceil(a / 10) * 10; s <= b; s += 10) { sg.fillRect(X(s), 0, 1, H); sg.fillText(clock(s).slice(3), X(s) + 3, H - 6); }
+    const zero = T0 + LT + offset();
+    for (let s = Math.ceil((zero + a) / 10) * 10 - T0 - LT - offset(); s <= b; s += 10) { sg.fillRect(X(s), 0, 1, H); sg.fillText(clock(s).slice(3), X(s) + 3, H - 6); }
     let bands = 0;
     for (const [s, e] of nearby(VHF[ch] || [], a, b)) {
       const x0 = Math.max(0, X(s)), x1 = Math.min(W, X(e));
@@ -156,9 +157,9 @@ function create({ $, rec, esc, sound, time, lines, play, edge }) {
   /** The page drawn last, and the playhead then. @type {Range | null} */
   let range = null;
   let lastTime = /** @type {number | null} */ (null);
-  /** @type {{ track: Track, which: 'start' | 'end' } | null} */
+  /** The mark of a line that the button was pressed on: where it was, and the mouse. @type {{ track: Track, id: number, which: 'start' | 'end', at: number, x: number } | null} */
   let drag = null;
-  let moved = false;
+  let moved = false;                                     // it is dragged, no longer a click
   rows.innerHTML = '';
   const tracks = CH.map((ch, index) => {
     const row = document.createElement('div'), label = document.createElement('button'), canvas = index ? document.createElement('canvas') : first;
@@ -353,12 +354,13 @@ function create({ $, rec, esc, sound, time, lines, play, edge }) {
   // ---- A click hears the channel from there; the marks of the selected line are dragged ----
   /** @param {Track} track @param {any} e */
   function timeUnder(track, e) { const r = track.canvas.getBoundingClientRect(); return waveTimeAt(range, e.clientX, r.left, r.width, rec.dur); }
-  /** The mark under the mouse. @param {Track} track @param {any} e */
+  /** The mark under the mouse, of two the nearer one. @param {Track} track @param {any} e @returns {'start' | 'end' | null} */
   function markAt(track, e) {
     const c = lines.selected();
     if (!c || !range || track.ch !== lines.channel()) return null;
-    const r = track.canvas.getBoundingClientRect(), [a, b] = range, near = (/** @type {number} */ t) => Math.abs(e.clientX - (r.left + (t - a) / (b - a) * r.width)) <= 8;
-    return near(c.start) ? 'start' : near(c.end) ? 'end' : null;
+    const r = track.canvas.getBoundingClientRect(), [a, b] = range, off = (/** @type {number} */ t) => Math.abs(e.clientX - (r.left + (t - a) / (b - a) * r.width));
+    const which = off(c.start) <= off(c.end) ? 'start' : 'end';
+    return off(c[which]) <= 8 ? which : null;
   }
   /** @param {Track} track @param {number | null} time */
   function hear(track, time) {
@@ -369,21 +371,29 @@ function create({ $, rec, esc, sound, time, lines, play, edge }) {
   for (const track of tracks) {
     track.label.onclick = () => hear(track, null);
     track.canvas.addEventListener('mousedown', (/** @type {any} */ e) => {
+      if (e.button) return;                              // only the left one
       moved = false; draw();
-      const which = markAt(track, e);
-      if (!which) return;
-      e.preventDefault(); edge.take(); drag = { track, which };
+      const which = markAt(track, e), c = lines.selected();
+      if (!which || !c) return;
+      e.preventDefault(); drag = { track, id: c.id, which, at: c[which], x: e.clientX };
     });
     track.canvas.addEventListener('mousemove', (/** @type {any} */ e) => { if (!drag) track.canvas.style.cursor = markAt(track, e) ? 'ew-resize' : 'crosshair'; });
     track.canvas.addEventListener('click', (/** @type {any} */ e) => { if (!range || moved) { moved = false; return; } hear(track, timeUnder(track, e)); });
   }
+  // A hand that clicks is never quite still: only from 3 pixels on is it a drag. The mark then moves as far as the mouse did,
+  // it does not jump to it.
   window.addEventListener('mousemove', e => {
-    if (!drag || !lines.selected() || drag.track.ch !== lines.channel()) return;
-    const time = timeUnder(drag.track, e);
-    if (time == null) return;
-    moved = true; edge.move(drag.which, time); draw();
+    if (!drag || !range || lines.selected()?.id !== drag.id || drag.track.ch !== lines.channel()) return;
+    const by = e.clientX - drag.x, { at } = drag, [a, b] = range;
+    if (!moved) {
+      if (Math.abs(by) < 3) return;
+      moved = true; edge.take();
+    }
+    const time = at + by / Math.max(1, drag.track.canvas.getBoundingClientRect().width) * (b - a);
+    edge.move(drag.which, Math.max(Math.min(a, at), Math.min(Math.max(b, at), time)));
+    draw();
   });
-  window.addEventListener('mouseup', () => { if (drag) { drag = null; edge.leave(moved); } });
+  window.addEventListener('mouseup', () => { if (drag) { drag = null; if (moved) edge.leave(); } });
   menu.onchange = () => {
     if (menu.value === 'line') page = null; else { span = +menu.value; framed = false; page = waveWindow(now(), span, rec.dur); }
     draw();
