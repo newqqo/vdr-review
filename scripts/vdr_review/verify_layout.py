@@ -324,7 +324,8 @@ def layouts(page, out: Path) -> dict:
     menu("#layoutLock")
     menu("#layoutNames [data-layout=screens]")
     page.locator("#resetLayout").click()
-    assert panels() == screens and prefs()["mine"] == written["tree"]
+    notice = page.locator("#layoutNotice")
+    assert panels() == screens and prefs()["mine"] == written["tree"] and notice.text_content() == "已還原版面", notice.text_content()
     # A file that is no layout changes nothing; a layout file becomes "my layout".
     bad = out / "not-a-layout.json"
     bad.write_text('{"type":"vdr-review-layout","version":1,"tree":"map"}', encoding="utf-8")
@@ -334,6 +335,8 @@ def layouts(page, out: Path) -> dict:
     page.locator("#layoutFile").set_input_files(str(kept))
     page.wait_for_function("document.getElementById('layoutNotice').textContent===VDRI18n.t('layout.imported')")
     assert panels() == mine and prefs()["name"] == "mine" and prefs()["lock"] is True
+    page.locator("#resetLayout").click()
+    assert panels() == mine and "我的版面" in notice.text_content(), notice.text_content()
     page.screenshot(path=str(out / "own-layout.png"))
     page.evaluate("localStorage.removeItem('vdrreview:layout')")
     return {"typing": typing, "screens": screens, "mine": mine}
@@ -436,6 +439,13 @@ def wording(page) -> dict:
     page.locator("#gobtn").click()
     outside = go.evaluate("e=>e.validationMessage")
     assert outside.startswith("這個時間不在本次載入範圍內（") and "～" in outside and status.inner_text() == outside, outside
+    # The end of the period itself can be gone to.
+    at = page.evaluate("__vdrReview.player.currentTime")
+    seconds = page.evaluate("(__vdrReview.W1 - __vdrReview.W0) / 1000")
+    go.fill(f"+{seconds:.0f}")
+    page.locator("#gobtn").click()
+    assert not go.evaluate("e=>e.validity.customError") and abs(page.evaluate("__vdrReview.player.currentTime") - seconds) < 1
+    page.evaluate("t => { __vdrReview.player.currentTime = t; }", at)
     go.fill("")
     assert not go.evaluate("e=>e.validity.customError")
 

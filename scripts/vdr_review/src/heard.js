@@ -103,6 +103,15 @@ function without(list, taken) {
   return left;
 }
 /**
+ * What nobody has typed yet of the phrases, given the times of the lines. What a line leaves over of its own phrase is no
+ * speech of someone else when it is too short to say anything in: subtitles and times set by hand often end a little before
+ * or after the sound. Unless it was only starting when the listening stopped, at t.
+ * @param {Range[]} list @param {Range[] | number[][]} lines @param {number} [t] @returns {Range[]}
+ */
+function untyped(list, lines, t = Infinity) {
+  return list.flatMap(p => without([p], lines).filter(([s, e]) => e - s >= Math.min(p[1] - p[0], SCRAP) || e >= t - 0.05));
+}
+/**
  * The phrases a line typed at time t can be about: heard since `from`, however long the silence since. While the sound
  * is playing, a phrase still going on counts to its end; stopped, only what was heard counts.
  * @param {{ env: ArrayLike<number> | null | undefined, known?: ArrayLike<number> | null, tones?: ArrayLike<number> | null, rate: number, from: number, t: number, playing?: boolean, back?: number, level?: number }} at
@@ -124,6 +133,7 @@ function spoken(text) {
   return Math.max(1, n);
 }
 const lasting = (/** @type {number} */ size) => BREATH + SYLLABLE * size;
+const SCRAP = lasting(2); // what a line leaves over of its phrase, shorter than two syllables take, is still that line
 /**
  * Whether there are more phrases than lines and more sound than their texts take, however slowly spoken: then nobody has
  * typed some of the words yet. @param {Range[]} list @param {number[]} sizes
@@ -217,7 +227,7 @@ const draft = c => c.st === 0 && (!!c.srt_source || c.origNo != null);
 const mark = c => c.st >= 2 ? 'unclear' : draft(c) ? 'new' : '';
 /** A line that still asks something of the reviewer. @param {Mark} c */
 const open = c => draft(c) || !!c.timing_review || !!c.repetition_review;
-const api = { phrases, beeps, without, heard, spoken, spare, share, closes, draft, mark, open, TURN, AHEAD };
+const api = { phrases, beeps, without, untyped, heard, spoken, spare, share, closes, draft, mark, open, TURN, AHEAD };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else root.VDRHeard = api;
 })(typeof self !== 'undefined' ? self : this);

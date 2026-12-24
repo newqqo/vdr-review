@@ -868,6 +868,7 @@ function undo(){
  }else state[u.ch]=u.data;
  for(const [ch,previous] of u.related||[])state[ch]=previous;
  if(!u.cue)stretches[u.ch]=u.stretch;
+ if(u.moved){stretches[u.moved.to]=u.moved.stretch;lastComposed=u.moved.last;}
  together=null;
  if(u.typing&&u.stretch)placeLines(u.ch);
  active=u.active;composerSelected=false;
@@ -934,7 +935,8 @@ function mergeEntries(arr,first){
  const parts=sourceParts(keep).concat(sourceParts(removed));
  if(parts.length)keep.srt_parts=parts;
  if(!keep.srt_source&&removed.srt_source)keep.srt_source=removed.srt_source;
- keep.text=((keep.text||'')+' '+(removed.text||'')).trim();
+ // No space beside a full-width comma or full stop: a sentence split there and put together again is as it was.
+ const [a,b]=[keep,removed].map(c=>(c.text||'').trim());keep.text=(a+(/[\u3001-\u303f\uff01-\uff65]$/.test(a)||/^[\u3001-\u303f\uff01-\uff65]/.test(b)?'':' ')+b).trim();
  keep.end=Math.max(keep.end,removed.end);
  keep.st=st;
  keep.spk||=removed.spk;
@@ -984,7 +986,7 @@ function act(a){finishCompose();flushTyping();const c=find(active);if(!c&&a!=='a
   flash(()=>tr('timingFirst'));return;}
  if(a==='wsplit'&&!rangeKnown(ch,c.start-0.6,c.end+0.8)){flash(()=>tr('waveSplitPending'));return;}
  if((a==='merge'&&i>=arr.length-1)||(a==='mergeP'&&i<=0))return;
- if(a==='del'&&!confirm(ui('action.confirmDeleteCue')))return;
+ if(a==='del'&&!confirm(ui('action.confirmDeleteCue')+'\n'+brief(c)))return;
  if(['setS','setE','split','dup','merge','mergeP','del','add','auto','rep','trim','extract','wsplit'].includes(a))snap(ch);
  if(a==='play')playCue(c);
  if(a==='setS'||a==='setE')touched(c);
@@ -1069,7 +1071,8 @@ const typedUntil=(chs,from,t,first=0)=>chs.flatMap(linesOn).reduce((a,c)=>c.id>=
 hearing();
 const lineOn=(ch,id)=>linesOn(ch).find(c=>c.id===id),NEVER=-Infinity;
 const keepStretch=ch=>{const s=stretches[ch];return s&&{...s,phrases:s.phrases.map(p=>p.slice()),items:s.items.map(i=>({...i})),before:s.before&&{...s.before}};};
-// A new line goes to the channel chosen in the menu; another one picked for it holds for that line only.
+// A new line goes to the channel chosen in the menu, or to another one heard, picked above the typing box: that holds until
+// another is picked or chosen.
 let picked=null;
 const lineChannel=()=>picked&&heardOn().includes(picked)?picked:sel.value;
 const until=s=>s.phrases[s.phrases.length-1][1];
@@ -1121,7 +1124,7 @@ function changedTo(ch,{t,playing}){
  const part=from=>{const here=hears(ch,{t,playing},{since:from}),there=e.chs.flatMap(x=>hears(x,{t,playing:false},{since:from})).filter(([s])=>s<since[ch]-0.3);
   for(const p of there.sort((a,b)=>a[0]-b[0]))if(!here.some(q=>q[0]<p[1]&&q[1]>p[0]))here.push([p[0],Math.min(p[1],since[ch])]);
   return here.sort((a,b)=>a[0]-b[0]);};
- const free=HEARD.without(hears(ch,{t,playing},{since:e.from}),[ch,...e.chs].flatMap(x=>taken(x,e.from,t)));
+ const free=HEARD.untyped(hears(ch,{t,playing},{since:e.from}),[ch,...e.chs].flatMap(x=>taken(x,e.from,t)),t);
  for(const list of [free,part(typed)])if(list.length&&t-until({phrases:list})<=6)return list;
  // All of it typed on the others: the beeps heard here since, or the last of it once more.
  if(hears(ch,{t,playing},{tones:null}).length)return [];
@@ -1164,7 +1167,7 @@ function listened(ch,at=moment()){
  const p=replay();if(!list.length&&p)list.push([Math.min(p.from+0.3,p.to),Math.max(p.from+0.4,p.to-0.3)]);
  if(!list.length&&part&&t-part.first>0.3)list.push([part.first,playing?part.last:Math.min(t,part.last)]);
  if(s){
-  const more=HEARD.without(list,[[NEVER,until(s)]]),free=more.length?HEARD.without(more,taken(ch,more[0][0],t).filter(([a])=>a>until(s)-0.3)):[];
+  const more=HEARD.without(list,[[NEVER,until(s)]]),free=more.length?HEARD.untyped(more,taken(ch,more[0][0],t).filter(([a])=>a>until(s)-0.3),t):[];
   if(more.length)return {list:free.length?free:more};
   // One long run of sound, and listening went on after the last line was finished in it: the rest of the run.
   if(t<until(s)&&s.at!=null&&s.at>s.phrases[0][0]&&t-s.at>1.5)return {list:[[s.at,playing?until(s):t]],cut:s.at};
@@ -1177,7 +1180,7 @@ function listened(ch,at=moment()){
  // Nothing but the beeps of an alarm: then the line is about them.
  if(!list.length)list=hears(ch,{t,playing},{tones:null});
  if(!list.length)return null;
- const free=HEARD.without(list,taken(ch,list[0][0],until({phrases:list})));
+ const free=HEARD.untyped(list,taken(ch,list[0][0],until({phrases:list})),t);
  return free.length||t-until({phrases:list})<=6?{list:free.length?free:list}:null;
 }
 // How lines share a stretch: what is typed on the other channels heard is less likely to be on this one as well.
@@ -1275,7 +1278,7 @@ function finishCompose(refresh=true){const c=composeCue();if(!composeEntry)retur
   if(s){s.at=au.currentTime||0;
    // Of the speech ahead, only what this line took is done with.
    if(s.ahead){s.ahead=false;s.phrases=s.phrases.filter((p,k)=>!k||p[0]<c.end);}}
-  lastComposed={ch,id:c.id,at,range:[c.start,c.end],after:lastComposed&&{ch:lastComposed.ch,id:lastComposed.id}};picked=null;}composeEntry=null;compose.value='';composeBlurred=false;
+  lastComposed={ch,id:c.id,at,range:[c.start,c.end],after:lastComposed&&{ch:lastComposed.ch,id:lastComposed.id}};}composeEntry=null;compose.value='';composeBlurred=false;
  save();if(refresh)render();else{
   const text=c&&list.querySelector('.er[data-id="'+c.id+'"] .tx');if(text&&text.value!==c.text){invalidateRow(c.id);text.value=c.text;autosize(text);}
   updProg();drawStrip();drawWave();renderComposer();}}
@@ -1302,9 +1305,11 @@ function lineTo(ch){
 function moveLine(c,ch){
  const from=chOf(c.id);if(from===ch||!heardOn().includes(ch))return;
  const last=lastComposed?.id===c.id?lastComposed:null,got=last&&last.range[0]===c.start&&last.range[1]===c.end?listened(ch,last.at):null;
- rememberEdit({ch:from,data:snapshotCues(linesOn(from)),related:[[ch,snapshotCues(linesOn(ch))]]});
+ rememberEdit({ch:from,data:snapshotCues(linesOn(from)),related:[[ch,snapshotCues(linesOn(ch))]],...(last&&{moved:{to:ch,stretch:keepStretch(ch),last:{...last}}})});
  state[from]=linesOn(from).filter(x=>x!==c);linesOn(ch).push(c);
- if(got&&!got.again)[c.start,c.end]=HEARD.share(got.list,[HEARD.spoken(c.text)],sharing(ch,got.list,last.at.playing,got.ahead,stoppedIn(got.list,last.at)!=null))[0];
+ // All that was said there has its lines already: this one shares it with them, as if it had been typed there.
+ if(got?.again){const s=stretches[ch]=got.again;s.items.push({id:c.id,over:false,ahead:false});placeLines(ch);}
+ else if(got)[c.start,c.end]=HEARD.share(got.list,[HEARD.spoken(c.text)],sharing(ch,got.list,last.at.playing,got.ahead,stoppedIn(got.list,last.at)!=null))[0];
  if(last)Object.assign(last,{ch,range:[c.start,c.end]});
  stale(from);sortCues(ch);save();render();select(c.id,true);
 }
@@ -1332,7 +1337,7 @@ $('edcomposeAdd').onclick=()=>{if(!composeIME)finishCompose();compose.focus();};
 // An order is often repeated before it is finished. The readback starts as a copy of the line being typed or just
 // noted, still open for changes; overlap then puts the two side by side.
 function composeReadback(){const c=composerTarget();if(composeIME||!(c?.text||'').trim())return;
- const ch=chOf(c.id);finishCompose();picked=ch;compose.value=c.text;readbackOf=c.id;inputCompose();readbackOf=null;
+ const ch=chOf(c.id),before=picked;finishCompose();picked=ch;compose.value=c.text;readbackOf=c.id;inputCompose();readbackOf=null;picked=before;
  compose.focus({preventScroll:true});compose.setSelectionRange?.(compose.value.length,compose.value.length);}
 const meet=(a,b)=>a!==b&&a.start<b.end&&a.end>b.start;
 // The line typed just before this one, about the same moment.
@@ -2251,7 +2256,7 @@ const srtLocalStart=srtNode('input','srtLocalStart','',manualRow);srtLocalStart.
 const zoneText=srtNode('span','','',manualRow);ownText(zoneText,()=>tr('srtZone',{zone:'UTC'+(LT>=0?'+':'')+(LT/3600)}));
 const srtPreview=srtNode('p','srtImportPreview','');srtPreview.style.whiteSpace='pre-line';
 const srtError=srtNode('p','srtImportError','');srtError.setAttribute&&srtError.setAttribute('role','alert');
-const srtApply=srtNode('button','srtImportApply',''),srtCancel=srtNode('button','srtImportCancel','');staticText(srtApply,'srtApply');ownText(srtCancel,()=>ui('common.cancel'));
+const srtApply=srtNode('button','srtImportApply',''),srtCancel=srtNode('button','srtImportCancel','');const nameSrtApply=()=>ownText(srtApply,()=>tr('srtApply',{channel:srtChannel.value}));nameSrtApply();ownText(srtCancel,()=>ui('common.cancel'));
 srtApply.type=srtCancel.type='button';srtCancel.className='ghost';srtCancel.style.marginLeft='8px';
 $('imSrtBtn').insertAdjacentElement('afterend',srtPanel);
 let pendingSrt=null,srtChoices=[],attachedReceipts=[],srtReadId=0,srtReceiptReadId=0;
@@ -2261,7 +2266,7 @@ function alignment(){if(!pendingSrt)throw editorError('srtSelectFirst');
  if(srtOrigin.value!=='manual'&&!selectedReceipt())throw editorError('receiptReselect');
  return srtAlignment(pendingSrt.got,{receipt:selectedReceipt(),recordingId:ctx.recordingId,channels:CH,channel:srtChannel.value,
   t0:T0,displayTzHours:LT/3600,offsetSeconds:OFS(),localStart:srtLocalStart.value});}
-function previewSrt(){ownText(srtError,'');manualRow.hidden=srtOrigin.value!=='manual';manualRow.style.display=manualRow.hidden?'none':'block';srtLocalStart.disabled=manualRow.hidden;
+function previewSrt(){ownText(srtError,'');nameSrtApply();manualRow.hidden=srtOrigin.value!=='manual';manualRow.style.display=manualRow.hidden?'none':'block';srtLocalStart.disabled=manualRow.hidden;
  try{const a=alignment(),r=a.receipt,existing=state[srtChannel.value]||[],overlaps=countSrtOverlaps(pendingSrt.got,existing,a.shift),
    outside=pendingSrt.got.filter(c=>c.s+a.shift<0||c.e+a.shift>(ctx.dur||Infinity)).length,zero=pendingSrt.got.filter(c=>c.e===c.s).length;
   // As the subtitles of this tool end: 〔聽不清楚〕, [Unclear].

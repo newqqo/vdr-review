@@ -368,7 +368,7 @@ def test_an_answer_on_another_channel_does_not_begin_with_the_question_typed_bef
  sound('A1',[10,11]);sound('C1',[10,11],[11.5,13]);await listen(9,13.5);hear('C1');au.currentTime=9;await listen(9,13.5);
  say('How fast?');onto('C1');say('Two point eight astern');const parted=lines('C1');
  // Said at the same time: each line has the sound of its own channel.
- sound('A1',[30,32]);sound('C1',[30,32]);await listen(29,32.5);say('Hard to port');onto('C1');say('Full astern');
+ sound('A1',[30,32]);sound('C1',[30,32]);await listen(29,32.5);onto('A1');say('Hard to port');onto('C1');say('Full astern');
  console.log(JSON.stringify({parted,question:lines(),both:lines('C1').slice(1)}));
 """)
     assert result["parted"] == [["Two point eight astern", 11.4, 13.15, False]]
@@ -430,7 +430,7 @@ def test_overlap_means_the_line_typed_last_also_on_another_channel():
     result = typing(r"""
  hear('C1');sound('A1',[10,11],[14,15]);sound('C1',[13.5,15.5]);await listen(9,16);
  const here=()=>({A1:lines(),C1:lines('C1')});
- say('Steady');type('Tug ready');onto('C1');key();say('Stop her');press('edcOverlap');const on=here();
+ say('Steady');type('Tug ready');onto('C1');key();onto('A1');say('Stop her');press('edcOverlap');const on=here();
  press('edcOverlap');const off=here();
  press('edcOverlap');$('edundo').onclick();
  console.log(JSON.stringify({on,off,undone:here()}));
@@ -546,7 +546,7 @@ def test_the_results_package_has_the_subtitles_of_every_channel_with_lines():
  const pack=async()=>{await $('exBundle').onclick();return [made.filter(e=>e.name.endsWith('.srt')).map(e=>[e.name.split('_')[1],e.data.replace('\uFEFF','').split('\n')[2]??'']),made.find(e=>e.name.endsWith('.wav')).name,$('edsave').textContent];};
  const none=await pack();
  hear('C1');sound('C1',[10,11],[13,14]);await listen(9,11.5);type('Tug ready');onto('C1');key();const other=await pack();
- await listen(12,14.5);say('Bridge aye');const both=await pack();
+ await listen(12,14.5);onto('A1');say('Bridge aye');const both=await pack();
  console.log(JSON.stringify({none,other,both}));
 """)
     # Without any line there is an empty one, of the channel chosen, whose sound is in the package.
@@ -617,15 +617,15 @@ def test_a_line_put_on_another_channel_takes_the_time_of_what_was_said_there():
  const here=()=>({A1:lines(),C1:lines('C1')}),next=()=>$('edcomposeCh').innerHTML.match(/data-ch="(\w+)" aria-pressed="true"/)[1];
  type('Harbor');const first=here();onto('C1');const moved=here();onto('A1');const back=here();onto('C1');
  pickSpeaker('A');type('Harbor calling');const box=composer.value,during=next();key();const after=next();
- say('Aye');const both=here(),speaker=editor.state().C1[0].spk;
+ onto('A1');say('Aye');const both=here(),speaker=editor.state().C1[0].spk;
  $('edundo').onclick();$('edundo').onclick();$('edundo').onclick();
  console.log(JSON.stringify({first,moved,back,box,during,after,both,speaker,left:here()}));
 """)
     assert result["first"] == {"A1": [["Harbor", 9.9, 12.15, False]], "C1": []}
     assert result["moved"] == {"A1": [], "C1": [["Harbor", 12.9, 15.15, False]]}
     assert result["back"] == result["first"]
-    # The channel picked for a line holds for that line; the next one goes to the chosen channel again.
-    assert result["box"] == "Harbor calling" and result["during"] == "C1" and result["after"] == "A1"
+    # The channel picked stays picked: a call on the radio has an answer.
+    assert result["box"] == "Harbor calling" and result["during"] == "C1" and result["after"] == "C1"
     assert result["both"] == {"A1": [["Aye", 9.9, 12.15, False]], "C1": [["Harbor calling", 12.9, 15.15, False]]}
     assert result["speaker"] and result["left"] == {"A1": [], "C1": []}
 
@@ -651,12 +651,57 @@ def test_a_finished_line_moves_to_the_right_channel_and_undo_brings_it_back():
     assert result["silent"] == [[["Silent", 40, 42, False]], ["A1", "C1"]] and result["back"] == [[], ["A1", "A1"]]
 
 
+def test_two_calls_on_the_radio_heard_with_the_bridge_are_typed_one_after_the_other():
+    result = typing(r"""
+ hear('C1');sound('A1',[2,4]);sound('C1',[10,13.5],[14.25,17]);await listen(1,18);
+ const call='Synthetic Alpha this is harbour control',answer='Harbour control go ahead',next=()=>$('edcomposeCh').innerHTML.match(/data-ch="(\w+)" aria-pressed="true"/)[1];
+ onto('C1');say(call);say(answer);const typed=[lines(),lines('C1')];
+ // A readback stays with its line; the channel picked before it is still the one picked.
+ onto('A1');press('edcReadback');const during=next();$('edundo').onclick();
+ // Another channel chosen in the menu is where the next line goes.
+ console.log(JSON.stringify({typed,during,after:next()}));
+""")
+    assert result["typed"] == [[], [["Synthetic Alpha this is harbour control", 9.9, 13.65, False], ["Harbour control go ahead", 14.15, 17.15, False]]]
+    assert result["during"] == "C1" and result["after"] == "A1"
+
+
+def test_a_line_noted_on_the_wrong_channel_shares_the_sound_there_with_the_line_before():
+    result = typing(r"""
+ hear('C1');sound('C1',[10,13.5],[14.25,17]);await listen(9,18);
+ const here=()=>[lines(),lines('C1')],move=(n,ch)=>{const row=$('edlist').children[n],tag={dataset:{a:'ch'},closest:q=>q.includes('data-a=ch')?tag:q==='.er'?row:null,
+   getBoundingClientRect:()=>({left:0,top:0,bottom:20,right:40})};
+  $('edlist').events.click({target:tag,detail:1});document.body.children.at(-1).events.click({target:{closest:()=>({dataset:{v:ch}})}});};
+ onto('C1');say('Synthetic Alpha this is harbour control');onto('A1');say('Harbour control go ahead');const wrong=here();
+ move(1,'C1');const moved=here();$('edundo').onclick();const undone=here();move(1,'C1');
+ console.log(JSON.stringify({wrong,moved,undone,again:here()}));
+""")
+    # Nothing was said on the first channel; on the second one all the sound had its line.
+    assert result["wrong"] == [[["Harbour control go ahead", 18, 20, False]], [["Synthetic Alpha this is harbour control", 9.9, 17.15, False]]]
+    assert result["moved"] == [[], [["Synthetic Alpha this is harbour control", 9.9, 13.65, False], ["Harbour control go ahead", 14.15, 17.15, False]]]
+    assert result["undone"] == result["wrong"] and result["again"] == result["moved"]
+
+
+def test_what_a_subtitle_leaves_over_of_its_sentence_is_not_a_sentence_of_its_own():
+    # Subtitles that begin or end up to half a second off, as programs make them.
+    subtitles = "editor.state().A1.push(...%s.map(([start,end],i)=>({...cue,id:90+i,spk:'',text:'imported',start,end})));editor.changed();"
+    sound = "sound('A1',[10,13.5],[14.5,17],[24,27],[50,53],[54,56]);"
+    show = "console.log(JSON.stringify([$('edcomposeTime').textContent,...(say('Say again'),lines()).filter(c=>c[0]!=='imported').map(c=>c.slice(1,3))]));"
+    # All of it has a line: another one is about what was heard last.
+    whole = subtitles % "[[10.1,13],[14.6,16.5],[24.4,27],[50,52.5],[54,55.5]]"
+    assert typing(sound + whole + "await listen(9,57);" + show) == ["A1 · 08:00:53 → 08:00:56", [53.9, 56.15]]
+    # One is missing: the line typed is that one, however long ago it was heard.
+    missing = subtitles % "[[10.1,13],[24.4,27],[50,52.5],[54,55.5]]"
+    assert typing(sound + missing + "await listen(9,57);" + show) == ["A1 · 08:00:14 → 08:00:17", [14.4, 17.15]]
+    # Someone else who was only starting to speak when the listening stopped is not left over.
+    assert typing("sound('A1',[10,14]);" + subtitles % "[[10,13]]" + "await listen(9,13.5);" + show)[1] == [12.9, 13.65]
+
+
 def test_a_channel_heard_later_counts_from_then_and_a_chosen_line_is_worked_on_in_its_own_channel():
     result = typing(r"""
  sound('A1',[10,12]);sound('C1',[10,12],[20,21]);
  au.currentTime=9;await au.play();on(15);hear('C1');on(22);au.pause();await settle();
  type('Harbor one');onto('C1');key();const late=lines('C1');
- au.currentTime=40;say('Bridge');au.currentTime=30;type('Harbor two');onto('C1');key();
+ onto('A1');au.currentTime=40;say('Bridge');au.currentTime=30;type('Harbor two');onto('C1');key();
  const act=a=>$('edtool').events.click({target:{closest:()=>({dataset:{a}})}});
  const pick=id=>$('edlist').events.focusin({target:{closest:()=>({dataset:{id:String(id)}})}});
  pick(editor.state().C1[0].id);act('merge');const merged={A1:lines(),C1:lines('C1')};

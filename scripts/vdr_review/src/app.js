@@ -1613,7 +1613,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     // The reason shows beside the field as well as in the status line.
     const fail = (key, params) => { text('playstatus', key, params); go.setCustomValidity(tr(key, params)); go.reportValidity(); };
     if (t == null) return fail('gotoDate');
-    if (t < reviewStart() || t >= reviewEnd()) return fail('gotoOutside', { start: fmtDT(reviewStart()), end: fmtDT(reviewEnd() - 1) });
+    if (t < reviewStart() || t > reviewEnd()) return fail('gotoOutside', { start: fmtDT(reviewStart()), end: fmtDT(reviewEnd() - 1) });
     // The next key plays or types.
     go.setCustomValidity(''); rawText('playstatus', ''); seekReport(t); $('edcompose').focus({ preventScroll: true });
   };

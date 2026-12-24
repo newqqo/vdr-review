@@ -136,7 +136,7 @@ Below the playback bar are the position, heading, speed, rudder angle, telegraph
 - While the box is empty, the space bar plays or pauses. It does so after a mouse click on a button as well; on a button reached with Tab it presses that button.
 - A line takes its start and end from the speech you have just heard and not typed yet, not from when you began typing; waiting a few seconds to be sure that nobody says more is fine. The box first shows the time of the last words heard; when the line is finished, it gets the piece of sound that is about as long as its text. You can also listen to a few sentences and then type them together: speech heard in the last 60 seconds and not typed yet is considered. An answer in a low voice, too faint for the activity bands, is looked for as well. If no sound is found, the line starts at the current position. The beeps of an alarm and the sound of a buzzer, which keeps the same loudness all the time, do not count as speech; a line gets their time only when nothing else was heard. A buzzer so loud that it fills the waveform to the top, or one that goes on and off, may still be taken for speech.
 - Times are best when you stop after a short stretch and type it; the playback mode "Stop after each" does that for you. You can also hear several lines and then type them in order: the tool divides the time by the length of each text and the pauses, and leaves out sound you did not type. With only a question typed, the range may at first include the answer; the two are parted once the answer is typed. If the division is wrong, drag the start and end on the waveform.
-- You can also go back to hear something again and start typing before it is said: the line gets the time of the speech you had heard that comes next after the point you went back to. If that speech has a line already, the new line gets the same time; but if the text of that line is far too short for the sound (only the question was typed and the answer follows), the new line gets the words that come next after the point you went back to, and the line before ends in front of them. Gone back to the beginning of that line, the two divide the sound by the length of their texts. When you hear it again, stop and then type, the lines go to the part just heard again; once every stretch of sound in it has a line, the next one goes to what you heard after it; a line made with "Readback" always stays in the same part. Step back a little after a line, stop before the speech it is about, and the next line gets the part just played. With "Stop after each", a line typed after stepping back inside a part still gets the whole part.
+- You can also go back to hear something again and start typing before it is said: the line gets the time of the speech you had heard that comes next after the point you went back to. If that speech has a line already, the new line gets the same time; but if the text of that line is far too short for the sound (only the question was typed and the answer follows), the new line gets the words that come next after the point you went back to, and the line before ends in front of them. Gone back to the beginning of that line, the two divide the sound by the length of their texts. When you hear it again, stop and then type, the lines go to the part just heard again; once every stretch of sound in it has a line, the next one goes to what you heard after it; a line made with "+ Readback" always stays in the same part. Step back a little after a line, stop before the speech it is about, and the next line gets the part just played. With "Stop after each", a line typed after stepping back inside a part still gets the whole part.
 - When you change the channel and type before hearing any new speech on it, the line takes the part just played, with the start and end of the sound on the new channel.
 - To listen again while typing, press −3 or +3 in the playback bar, or Alt+←/→. The line you are typing stays open; dragging the progress bar, jumping or clicking another line finishes it first. If you delete everything halfway, no empty line is left.
 - When something is hard to make out, press "Repeat" beside the time: the sound just heard plays over and over while you type. Press it again to stop repeating and play on. While an activity part or a line is playing, that part or line is what repeats; after you press again it plays to its end and stops.
@@ -163,18 +163,18 @@ With the playback mode on "Stop after each", your hands stay on the typing box:
 
 Three buttons sit at the top right of the typing box; the cursor stays in the box when you press them. They act on the line being typed, or on the line just finished while the box is empty; the tooltip of the button then says which line that is. After you press one, the lines that were marked are named beside the title "Transcript".
 
-- "Readback": enters the same words as another line, open for changes, and notes which line it repeats. With text in the box, that line is entered first and the same words are brought up again, so there will be two lines.
+- "+ Readback": enters the same words as another line, open for changes, and notes which line it repeats. With text in the box, that line is entered first and the same words are brought up again, so there will be two lines.
 - "Overlap": this line was spoken at the same time as the one typed just before. Both get the mark "Overlap". Two lines on one channel for the same piece of sound get the same time, also when you went back to hear it again and add the second; if the one before is on another channel, or was a separate piece of sound, each keeps its own time. Press again to undo.
 - "Unclear": mark a line only when you need to. Press again to undo. Write [unclear] for words you cannot hear; do not fill them in.
 
-When an urgent order is read back before it is finished: type the order, press "Readback" to bring up the same words, press "Overlap", then Enter. The tool never decides by itself that speech overlaps.
+When an urgent order is read back before it is finished: type the order, press "+ Readback" to bring up the same words, press "Overlap", then Enter. The tool never decides by itself that speech overlaps.
 
 ### Several channels heard together
 
 - The lines of all these channels are listed together in time order. The small label at the start of a line (for example M1 or V1) is its channel. Lines keep the number they have in their own channel, as in the exports.
-- Channel buttons appear above the typing box. A new line goes to the channel chosen in the channel list. To put it on another one, press that channel's button. This holds for one line; the next goes to the chosen channel again.
+- Channel buttons appear above the typing box. A new line goes to the channel chosen in the channel list. To put it on another one, press that channel's button. The lines after it go there too, until you press another button or choose another channel in the list.
 - When you change the channel, the line takes its start and end from what you have just heard on that channel. The tool does not guess which channel is speaking: the same words are often recorded by the bridge microphones and on VHF at once.
-- If a line is on the wrong channel, click its label and pick the right one. "Undo" takes it back.
+- If a line is on the wrong channel, click its label and pick the right one. The line you have just typed also gets the start and end of what was heard there. "Undo" takes it back.
 - Click any line to edit it; there is no need to change the channel first.
 - When there are lines on a channel you are not listening to, a button such as "+ V1: 8" appears beside the title "Transcript". Press it to hear that channel and list its lines as well.
 - "Export clip" starts with the channels being heard ticked; see [Exporting part of a recording](#exporting-part-of-a-recording). The SRT under "Export and manage" and the WAV in the results package are of the channel in the channel list; the package has the subtitles of each channel with lines, and the review sheet has every channel.
@@ -189,7 +189,7 @@ When an urgent order is read back before it is finished: type the order, press "
 - Click the speaker on a line to change it. While the menu is open, press 1–9 to pick one. Click "Unclear" or "Overlap" on a line to remove the mark.
 - "Filter & view" has search, the filter by mark, Compact and Follow playback. When a filter is active, a dot appears beside it, and "Showing 1 of 18" and "Clear filter" appear above the list. The search ignores upper and lower case and the width of the characters.
 - With "Follow playback" on, the list scrolls to the line at the playback position. It stops when you scroll away; "Back to playback position" resumes it.
-- With the advanced tools shown, a waveform strip lies above the typing box; click in it to go there. Drag the start and end of a line in the "Waves" tab.
+- With the advanced tools shown, a waveform strip lies above the typing box; click in it to go there. Drag the start and end of a line in the "Waveforms" tab.
 - Splitting a line keeps its subtitle source; merging keeps all sources, the readback and the overlap mark. Undo also restores the timing-review flag and the marks.
 
 ### Confirming imported lines
@@ -251,7 +251,7 @@ Lines you type yourself need no confirming. Lines imported from subtitles are ma
 
 In the Transcribing layout these are the tabs below the map. Press a name to open it and press it again to close it. To see two at once, give one of them an area of its own; see "[Layout](#layout)".
 
-### Waves
+### Waveforms
 
 Sound activity on each channel. Click a channel to switch to it; click the waveform to go to that time. A click on an activity part above plays only that part and stops; click it again to hear it from the start, or press the space bar to go on from where it stopped. To hear it over and over, press "Repeat" above the typing box. Choosing a line shows only the few seconds around it, and "Range" then says "This line"; choose a length to see more. Gray has not been analyzed yet and hatching is missing audio; neither means silence. The height only helps you find places to listen. It does not show loudness, who is speaking, or that someone is certainly speaking.
 
@@ -369,7 +369,7 @@ Instrument values are read with the public IEC 61162-1 (NMEA 0183) field definit
 
 ## Time correction
 
-The VDR clock may be wrong. Press "Not corrected" in the playback bar to open "Recording time calibration".
+The VDR clock may be wrong. Press "Clock not corrected" in the playback bar to open "Recording time calibration".
 
 1. Find an event you can hear in the recording that also has an independent time, such as the same radio call in a VTS recording.
 2. Fill in "Recording time = filename time + … s" and the basis, then press "Apply". It can be up to 3,600 seconds either way and needs a basis; "Clear" removes the correction.

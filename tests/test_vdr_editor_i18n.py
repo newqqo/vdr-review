@@ -80,7 +80,7 @@ def test_switching_language_during_composition_keeps_native_targets_caret_audio_
  document.activeElement=composer;composer.selectionStart=2;composer.selectionEnd=6;
  $('ts').value='time input in progress';$('te').value='end input in progress';$('edlist').scrollTop=93;
  const before=JSON.stringify(editor.state()),cacheBefore=storage.get(ctx.KEY),dirty=editor.dirty(),requestCount=requests.length;
- const labels=[];for(const locale of ['en','ja','zh-CN','zh-TW']){VDRI18n.setLocale(locale);labels.push({locale,apply:$('srtImportApply').textContent,progress:$('edprog').textContent});}
+ $('srtImportChannel').value='A1';const labels=[];for(const locale of ['en','ja','zh-CN','zh-TW']){VDRI18n.setLocale(locale);labels.push({locale,apply:$('srtImportApply').textContent,progress:$('edprog').textContent});}
  const enter=key();
  console.log(JSON.stringify({sameRow:rowBefore===subtitleRow(cueId),sameTextarea:textBefore===subtitleText(cueId),
   sameState:before===JSON.stringify(editor.state()),sameCache:cacheBefore===storage.get(ctx.KEY),sameDirty:dirty===editor.dirty(),
@@ -95,7 +95,7 @@ def test_switching_language_during_composition_keeps_native_targets_caret_audio_
     assert result["scroll"] == 93 and result["time"] == 12 and result["paused"]
     assert result["playCalls"] == 0 and result["pauses"] == [] and not result["enterPrevented"]
     assert result["requestsBefore"] == result["requestsAfter"]
-    assert [item["apply"] for item in result["labels"]] == ["Confirm alignment and import", "時刻合わせを確認してインポート", "确认对齐并导入", "確認對齊並匯入"]
+    assert [item["apply"] for item in result["labels"]] == ["Confirm alignment and import into A1", "時刻合わせを確認して A1 にインポート", "确认对齐，导入到 A1", "確認對齊，匯入到 A1"]
 
 
 def test_playing_and_paused_badges_retranslate_without_replaying_or_replacing_rows():

@@ -1139,12 +1139,29 @@ def test_joining_lines_keeps_the_overlap_mark_and_the_readback_of_the_second():
  // The line it reads back is the one it is joined with, or reads back over the other: no line reads back itself.
  await join([line(1,0,'左舵十'),line(2,3,'左舵十 是',{repOf:1})],1);
  await join([line(1,0,'甲',{repOf:3}),line(2,3,'乙'),line(3,6,'丙',{repOf:2})],2);
+ // Full-width punctuation at the join needs no space.
+ await join([line(1,0,'左滿舵，'),line(2,3,'快')],1);
+ await join([line(1,0,'好'),line(2,3,'（笑）')],1);
  console.log(JSON.stringify(out));
 })();
 """)
     assert result[0] == [["左舵十", None, False], ["是 左舵十", 1, True]]
     assert result[1] == [["左舵十 左舵十 是", None, False]]
     assert result[2][1][0] == "乙 丙" and result[2][1][1] is None and result[2][0][1] == 2
+    assert [r[0][0] for r in result[3:]] == ["左滿舵，快", "好（笑）"]
+
+
+def test_the_question_before_deleting_a_line_says_which_one():
+    result = ui(r"""
+(async()=>{
+ const d=front();d.state.A1=[{...cue,id:1,start:1,end:3,text:'甲',spk:''},{...cue,id:2,start:4,end:6,text:'左滿舵',spk:''}];d.uid=3;await load(d);selectId(2);
+ const asked=[];let answer=false;global.confirm=m=>{asked.push(m);return answer;};
+ const del=()=>{$('edtool').events.click({target:{closest:()=>({dataset:{a:'del'}})}});return editor.state().A1.length;};
+ const kept=del();answer=true;console.log(JSON.stringify({kept,left:del(),asked:asked[0].split('\\n')}));
+})();
+""")
+    assert result["kept"] == 2 and result["left"] == 1
+    assert result["asked"][0] == "刪除這一句？" and result["asked"][1].endswith(" 左滿舵")
 
 
 def test_an_arrow_inside_a_subtitle_is_text_and_a_missing_empty_line_is_still_refused():
