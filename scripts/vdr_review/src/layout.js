@@ -515,7 +515,7 @@ const VDRLayout = (() => {
       }
       for (const d of /** @type {NodeListOf<HTMLDetailsElement>} */ (document.querySelectorAll('.edfoot details, #about'))) d.open = false;
       restore();
-      notice('restored');
+      notice(name === MINE ? 'restoredMine' : 'restored');
       try { if (JSON.stringify(state) === JSON.stringify(usual())) localStorage.removeItem(KEY); else save(); } catch { notice('noStore'); }
     };
     restore();

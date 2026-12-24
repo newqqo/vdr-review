@@ -1298,14 +1298,16 @@ def check_steady(page, t0: int) -> dict:
     assert kept[0] == kept[1] > 3, kept
     page.locator("#toolDock [data-tab=event]").click()
     # The alert button keeps its place while the values before it get longer and shorter (#227).
-    shown, places = set(), set()
+    shown, places, heights = set(), set(), set()
     for second in (1, 8, 20, 34, 50, 70, 100):
         seek(page, t0 + second * 1000)
         page.wait_for_timeout(120)
         shown.add(page.locator("#shipNow").inner_text())
+        heights.add(page.locator("#shipNow").evaluate("e => e.offsetHeight"))
         # From the right end of the row, so that it does not matter where the values wrap with the fonts at hand.
         places.add(page.evaluate("() => { const e = document.querySelector('#shipNow'); return Math.round(e.getBoundingClientRect().right - e.querySelector('.alerts').getBoundingClientRect().right); }"))
-    assert len(shown) > 1 and places == {0}, (len(shown), places)
+    # And what lies below the row does not move.
+    assert len(shown) > 1 and places == {0} and len(heights) == 1, (len(shown), places, heights)
     return {"kept": kept[0], "states": len(shown)}
 
 

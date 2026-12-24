@@ -324,7 +324,8 @@ def layouts(page, out: Path) -> dict:
     menu("#layoutLock")
     menu("#layoutNames [data-layout=screens]")
     page.locator("#resetLayout").click()
-    assert panels() == screens and prefs()["mine"] == written["tree"]
+    notice = page.locator("#layoutNotice")
+    assert panels() == screens and prefs()["mine"] == written["tree"] and notice.text_content() == "已還原版面", notice.text_content()
     # A file that is no layout changes nothing; a layout file becomes "my layout".
     bad = out / "not-a-layout.json"
     bad.write_text('{"type":"vdr-review-layout","version":1,"tree":"map"}', encoding="utf-8")
@@ -334,6 +335,8 @@ def layouts(page, out: Path) -> dict:
     page.locator("#layoutFile").set_input_files(str(kept))
     page.wait_for_function("document.getElementById('layoutNotice').textContent===VDRI18n.t('layout.imported')")
     assert panels() == mine and prefs()["name"] == "mine" and prefs()["lock"] is True
+    page.locator("#resetLayout").click()
+    assert panels() == mine and "我的版面" in notice.text_content(), notice.text_content()
     page.screenshot(path=str(out / "own-layout.png"))
     page.evaluate("localStorage.removeItem('vdrreview:layout')")
     return {"typing": typing, "screens": screens, "mine": mine}
@@ -421,6 +424,16 @@ def small_fixes(page, browser, html: Path, folder: Path) -> dict:
     finally:
         context.close()
     return out
+
+
+def period_end(page) -> float:
+    """The end of the period itself can be gone to."""
+    go, seconds = page.locator("#go"), page.evaluate("(__vdrReview.W1 - __vdrReview.W0) / 1000")
+    go.fill(f"+{seconds:.0f}")
+    page.locator("#gobtn").click()
+    assert not go.evaluate("e=>e.validity.customError") and abs(page.evaluate("__vdrReview.player.currentTime") - seconds) < 1
+    go.fill("")
+    return seconds
 
 
 def wording(page) -> dict:
@@ -730,6 +743,7 @@ def laptop_sizes(browser, html: Path, sample: Path) -> dict:
             # lengthen the bar or move its row, and every line of the legend can be seen.
             page.set_viewport_size({"width": 880, "height": 900})
             page.wait_for_function("getComputedStyle(document.querySelector('#playbackBar')).overflowY === 'auto'")
+            page.evaluate("()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))")  # the resize event comes with the next frame
             legend = page.evaluate(LEGEND_JS)
             assert legend["before"] == legend["after"], (locale, legend)
             assert legend["seen"] and legend["inside"] and 0 <= legend["gap"] <= 6, (locale, legend)
@@ -863,6 +877,7 @@ def verify(browser, html: Path, folder: Path, out: Path):
         current_project(page)
         assert page.evaluate("__longformWrites.at(-1)") == saved, "Layout changed project bytes"
         # Playback decodes more audio and updates coverage, so this runs after the byte check.
+        result["period_end"] = period_end(page)
         result["list_follow"] = list_follow(page)
         result["map_follow"] = map_follow(page)
         # Resize the native textarea by its grip and restore the same preference

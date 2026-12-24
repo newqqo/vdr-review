@@ -8,7 +8,7 @@ const VDRShipView = (() => {
  * @param {VDRViewContext & { nav: any, ownReports: any[], conningRows: any[], conningValue: (row: any, ms: number) => any, showAlerts: () => void }} deps
  */
 function create(deps) {
-  const { $, tr, esc, sourceLabel, S, T0, ofs, queryMs, reveal, nav, ownReports, conningRows, conningValue, showAlerts } = deps;
+  const { $, tr, esc, sourceLabel, S, T0, ofs, queryMs, reveal, reviewStart, reviewEnd, nav, ownReports, conningRows, conningValue, showAlerts } = deps;
   const { lastT } = VDRViewUtil;
   // ---- 當下船況（播放列下方）：船位、艏向、COG／SOG、STW、舵角、操舵模式、俥鐘、轉速、作動中警報 ----
   // 僅使用當時已收到的儀器記錄，地圖內插不帶入船況或核聽表。
@@ -67,16 +67,34 @@ function create(deps) {
     return stampDate + reportPairs[Math.floor(time / 3600000)] + ':' + reportPairs[Math.floor(time / 60000) % 60] +
       ':' + reportPairs[Math.floor(time / 1000) % 60] + reportFractions[time % 1000];
   }
-  let shipLast = '';
+  let shipLast = '', widest = '';
   const height = VDRViewUtil.steadyHeight($('shipNow'));
-  window.addEventListener('resize', () => { height.reset(); height.grow(); });
+  window.addEventListener('resize', () => { height.reset(); reserve(); });
   // Read after the browser has laid out the page. Reading it at every change of a value would make the browser lay out the page there and then.
-  if (typeof ResizeObserver === 'function') new ResizeObserver(() => height.grow()).observe($('shipNow'));
-  function shipTick(t) {
-    const h = shipItems(t).map(([key, label, value, report, shown]) => key === 'alerts'
+  if (typeof ResizeObserver === 'function') new ResizeObserver(() => { if (widest) height.grow(); else reserve(); }).observe($('shipNow'));
+  const strip = t => shipItems(t).map(([key, label, value, report, shown]) => key === 'alerts'
       ? '<button type="button" class="sn alerts' + (!value.startsWith('0') ? ' on' : '') + '" title="' + esc(tr('now.alertsHint', { minutes: VDR.ALERT_STALE_MS / 60000 })) + '"><span class="k">' + esc(label) + '</span> <b>' + esc(shown || value) + '</b></button>'
       : '<span class="sn" data-k="' + esc(key) + '" title="' + esc(reportInfo(report, t)) + '"><span class="k">' + esc(label) + '</span> <b>' + esc(shown || value) + '</b></span>').join('');
-    if (h !== shipLast) { shipLast = h; VDRViewUtil.patch($('shipNow'), h); }
+
+  function shipTick(t) {
+    const h = strip(t), first = !shipLast;
+    if (h === shipLast) return;
+    shipLast = h; VDRViewUtil.patch($('shipNow'), h);
+    if (first) { widest = ''; reserve(); }
+  }
+  // The strip gets the height of the moment with the longest values, so that playing does not move what lies below it.
+  function reserve() {
+    if (!shipLast || !$('shipNow').offsetHeight) return;
+    if (!widest) {
+      const from = reviewStart() / 1000, to = reviewEnd() / 1000, step = Math.max(1, (to - from) / 300);
+      let most = 0;
+      for (let t = from; t <= to; t += step) {
+        const length = shipItems(t).reduce((sum, [, , value, , shown]) => sum + (shown || value).length, 0);
+        if (length > most) { most = length; widest = strip(t); }
+      }
+    }
+    VDRViewUtil.patch($('shipNow'), widest); height.grow();
+    VDRViewUtil.patch($('shipNow'), shipLast);
   }
   $('shipNow').onclick = (e) => {
     if (!e.target.closest('.alerts')) return;
