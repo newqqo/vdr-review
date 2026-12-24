@@ -2,12 +2,7 @@
 (function (root) {
 'use strict';
 const I18N = typeof module !== 'undefined' && module.exports ? require('./i18n_core.js') : root.VDRI18n;
-const ui = (key, params) => I18N.t('core.' + key, params);
-function coreError(key, params = {}) {
-  const error = new Error(ui(key, params));
-  error.i18nKey = 'core.' + key; error.i18nParams = { ...params };
-  return error;
-}
+const coreError = (key, params) => I18N.error('core.' + key, params);
 function eventWindow(cover, day, clock, minutes, tz) {
   if (!Number.isFinite(tz) || tz < -12 * 3600 || tz > 14 * 3600) throw coreError('media.timezone');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day || '')) throw coreError('media.dateRequired');

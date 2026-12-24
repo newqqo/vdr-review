@@ -31,12 +31,7 @@
 'use strict';
 const I18N = typeof module !== 'undefined' && module.exports ? require('./i18n_core.js') : root.VDRI18n;
 const Dir = typeof module !== 'undefined' && module.exports ? require('./vee_directory.js') : root.VDRVeeDirectory;
-const ui = (key, params) => I18N.t('core.' + key, params);
-function coreError(key, params = {}) {
-  const error = new Error(ui(key, params));
-  error.i18nKey = 'core.' + key; error.i18nParams = { ...params };
-  return error;
-}
+const coreError = (key, params) => I18N.error('core.' + key, params);
 // MPEG audio Layer III 音框頭（只用來檢查與計長度；解碼在 mp3.js）。
 const L3_RATES = { 3: [44100, 48000, 32000], 2: [22050, 24000, 16000], 0: [11025, 12000, 8000] };
 const L3_KBPS = { 3: [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320], 2: [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160] };

@@ -10,9 +10,7 @@ const I18N = inNode ? (require('./i18n_editor.js'), require('./i18n.js')) : root
 const tr = (/** @type {string} */ key, params = {}) => I18N.t('editor.' + key, params);
 /** @typedef {{ s: number, e: number, text: string, no: string | null }} Subtitle start and end in seconds of the audio file; `no` its number in the file */
 /** A reason the page can write in any language. @param {string} key @param {Record<string, any>} [params] @param {Record<string, string>} [paramKeys] parameters that are texts themselves */
-function editorError(key, params = {}, paramKeys = {}) {
-  return Object.assign(new Error(tr(key, params)), { i18nKey: 'editor.' + key, i18nParams: params, i18nParamKeys: paramKeys });
-}
+const editorError = (key, params, paramKeys) => I18N.error('editor.' + key, params, paramKeys);
 /** Seconds as a date, to the nearest millisecond: a second with a fraction is seldom exact, and a date only cuts off. @param {number} seconds */
 const isoAt = seconds => new Date(Math.round(seconds * 1000)).toISOString();
 

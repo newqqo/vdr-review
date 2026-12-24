@@ -11,12 +11,7 @@
 (function (root) {
 'use strict';
 const I18N = typeof module !== 'undefined' && module.exports ? require('./i18n_core.js') : root.VDRI18n;
-const ui = (key, params) => I18N.t('core.' + key, params);
-function coreError(key, params = {}) {
-  const error = new Error(ui(key, params));
-  error.i18nKey = 'core.' + key; error.i18nParams = { ...params };
-  return error;
-}
+const coreError = (key, params) => I18N.error('core.' + key, params);
 
 const BLOCK_RE = /^block\.(\d{1,6})\.(\d{1,15})(\.gz)?$/i;
 const META = ['track.txt', 'trackinfo.txt', 'vdrchecklist.dat', 'vdrcheckfile.dat', 'viewerconfig.dat'];

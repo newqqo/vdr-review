@@ -4,7 +4,7 @@
 'use strict';
 if(typeof module!=='undefined'&&module.exports){require('./i18n_editor.js');if(typeof globalThis.VDRI18n==='undefined')globalThis.VDRI18n=require('./i18n.js');}
 const tr=(key,params)=>VDRI18n.t('editor.'+key,params);
-function editorError(key,params={},paramKeys={}){const error=new Error(tr(key,params));error.i18nKey='editor.'+key;error.i18nParams=params;error.i18nParamKeys=paramKeys;return error;}
+const editorError=(key,params,paramKeys)=>VDRI18n.error('editor.'+key,params,paramKeys);
 const errorText=error=>VDRI18n.errorText(error);
 /** @type {typeof import('./heard.js')} */
 const HEARD=typeof module!=='undefined'&&module.exports?require('./heard.js'):root.VDRHeard;

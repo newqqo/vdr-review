@@ -10,12 +10,7 @@
 (function (root) {
 'use strict';
 const I18N = typeof module !== 'undefined' && module.exports ? require('./i18n_core.js') : root.VDRI18n;
-const ui = (key, params) => I18N.t('core.' + key, params);
-function coreError(key, params = {}) {
-  const error = new Error(ui(key, params));
-  error.i18nKey = 'core.' + key; error.i18nParams = { ...params };
-  return error;
-}
+const coreError = (key, params) => I18N.error('core.' + key, params);
 const WINDOW = [
   0, -1, -1, -1, -1, -1, -1, -2, -2, -2, -2, -3, -3, -4, -4, -5,
   0, -6, -7, -7, -8, -9, -10, -11, -13, -14, -16, -17, -19, -21, -24, -26,

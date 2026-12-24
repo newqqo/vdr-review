@@ -22,12 +22,7 @@
 (function (root) {
 'use strict';
 const I18N = typeof module !== 'undefined' && module.exports ? require('./i18n_core.js') : root.VDRI18n;
-const ui = (key, params) => I18N.t('core.' + key, params);
-function coreError(key, params = {}) {
-  const error = new Error(ui(key, params));
-  error.i18nKey = 'core.' + key; error.i18nParams = { ...params };
-  return error;
-}
+const coreError = (key, params) => I18N.error('core.' + key, params);
 
 // Tables copied from minimp3.h (g_scf_long, g_scf_short, g_scf_mixed, g_scf_partitions, g_mod, g_scfc_decode, g_preamp,
 // tabs, tab32, tab33, tabindex, g_linbits, g_aa, g_twid9, g_twid3, g_mdct_window, g_sec, g_win). Scale factor bands

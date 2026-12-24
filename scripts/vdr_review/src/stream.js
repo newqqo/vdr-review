@@ -3,12 +3,7 @@
 (function (root) {
 'use strict';
 const I18N = typeof module !== 'undefined' && module.exports ? require('./i18n_core.js') : root.VDRI18n;
-const ui = (key, params) => I18N.t('core.' + key, params);
-function coreError(key, params = {}) {
-  const error = new Error(ui(key, params));
-  error.i18nKey = 'core.' + key; error.i18nParams = { ...params };
-  return error;
-}
+const ui = (key, params) => I18N.t('core.' + key, params), coreError = (key, params) => I18N.error('core.' + key, params);
 const MAX_RANGE_SECONDS = 120;
 // HLD-B stores 5-minute Ogg files; one decoded record of that length is allowed (reads still stay within MAX_RANGE_SECONDS,
 // and the cache keeps its bound: a 5-minute 22.05 kHz record is about 13 MB, so the played and the compared channel still fit).

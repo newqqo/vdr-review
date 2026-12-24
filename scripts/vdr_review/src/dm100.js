@@ -18,12 +18,7 @@
 (function (root) {
 'use strict';
 const I18N = typeof module !== 'undefined' && module.exports ? require('./i18n_core.js') : root.VDRI18n;
-const ui = (key, params) => I18N.t('core.' + key, params);
-function coreError(key, params = {}) {
-  const error = new Error(ui(key, params));
-  error.i18nKey = 'core.' + key; error.i18nParams = { ...params };
-  return error;
-}
+const coreError = (key, params) => I18N.error('core.' + key, params);
 const mp2 = () => root.VDRMp2 || (typeof module !== 'undefined' && module.exports ? require('./mp2.js') : null);
 const speex = () => root.VDRSpeex || (typeof module !== 'undefined' && module.exports ? require('./speex.js') : null);
 const hldb = () => root.VDRHldb || (typeof module !== 'undefined' && module.exports ? require('./hldb.js') : null);

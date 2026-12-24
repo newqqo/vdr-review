@@ -6,12 +6,7 @@
   const node = typeof module !== 'undefined' && module.exports;
   const I18N = node ? require('./i18n_core.js') : root.VDRI18n;
   const ZIP = node ? require('./gatehouse.js') : root.AISCSV;
-  const ui = (key, params) => I18N.t('core.' + key, params);
-  function coreError(key, params = {}) {
-    const error = /** @type {Error & { i18nKey?: string, i18nParams?: object }} */ (new Error(ui(key, params)));
-    error.i18nKey = 'core.' + key; error.i18nParams = { ...params };
-    return error;
-  }
+  const coreError = (key, params) => I18N.error('core.' + key, params);
 
   const MAX_POINTS = 3000000; // total vertices kept for drawing; a whole national chart set is far below this
   const KINDS = { light: 'lights', lights: 'lights', wrecks: 'wrecks', wreck: 'wrecks', depcnt: 'depth', depare: 'depth', channel: 'channels', fairwy: 'channels' };

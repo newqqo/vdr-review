@@ -182,12 +182,17 @@ function create(options={}){
   },
   t(key,params={},requested=messageLocale??locale){if(typeof key!=='string')throw new TypeError('UI message key must be a string');
    const text=lookup(key,requested);return text===undefined?key:text.includes('{')?interpolate(text,params):text;},
+  /** An error with the words of a message, which errorText gives again in the language of the moment. paramKeys: parameters that are texts themselves, by their keys. */
+  error(key,params={},paramKeys){
+   const error=/** @type {Error&{i18nKey?:string,i18nParams?:object,i18nParamKeys?:object}} */(new Error(api.t(key,params)));
+   error.i18nKey=key;error.i18nParams={...params};if(paramKeys)error.i18nParamKeys=paramKeys;
+   return error;
+  },
   // A file the browser can no longer read: its disk was taken out, or it was moved or changed. The browser says so in
   // English and without the file; this is the tool's own reason, with the path where it is known. Any other error is returned as it is.
   lostFile(error,path){
    if(!/^Not(?:Readable|Found)Error$/.test(error?.name)||!api.has('core.fileLost'))return error;
-   const i18nParams={path:path?' '+path:''};
-   return Object.assign(new Error(api.t('core.fileLost',i18nParams)),{i18nKey:'core.fileLost',i18nParams});
+   return api.error('core.fileLost',{path:path?' '+path:''});
   },
   errorText(error){
    error=api.lostFile(error);

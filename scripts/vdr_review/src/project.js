@@ -5,16 +5,10 @@ const I18N = typeof module !== 'undefined' && module.exports ? require('./i18n_c
 const ui = (key, params) => I18N.t('core.' + key, params);
 function label(key, params = {}) { return { key: 'core.' + key, params }; }
 function coreError(key, params = {}) {
-  const values = { ...params }, field = values.label;
-  let paramKeys;
-  if (field && typeof field === 'object') {
-    Object.assign(values, field.params, { label: I18N.t(field.key, field.params) });
-    paramKeys = { label: field.key };
-  }
-  const error = new Error(ui(key, values));
-  error.i18nKey = 'core.' + key; error.i18nParams = values;
-  if (paramKeys) error.i18nParamKeys = paramKeys;
-  return error;
+  const field = params.label;
+  return field && typeof field === 'object'
+    ? I18N.error('core.' + key, { ...params, ...field.params, label: I18N.t(field.key, field.params) }, { label: field.key })
+    : I18N.error('core.' + key, params);
 }
 const HASH = /^[0-9a-f]{64}$/i, CHANNEL = /^[ACMV][1-9][0-9]?$/;
 const MAX_PROJECT_BYTES = 64 * 1024 * 1024;

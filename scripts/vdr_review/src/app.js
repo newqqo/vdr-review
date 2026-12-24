@@ -14,7 +14,7 @@ function text(id, key, params = {}, fullKey = false) {
 }
 function rawText(id, value) { const node = $(id); delete node.dataset.i18n; delete node.dataset.i18nParams; htmlBindings.delete(id); node.textContent = value; }
 function html(id, render) { const node = $(id); delete node.dataset.i18n; delete node.dataset.i18nParams; htmlBindings.set(id, render); VDRViewUtil.keepFocus(node, () => { node.innerHTML = render(); }); }
-function uiError(key, params = {}) { const error = new Error(tr(key, params)); error.uiKey = key; error.uiParams = params; error.i18nKey = 'appui.' + key; error.i18nParams = params; return error; }
+const uiError = (key, params = {}) => Object.assign(VDRI18n.error('appui.' + key, params), { uiKey: key, uiParams: params });
 const errorText = error => error?.uiKey ? tr(error.uiKey, error.uiParams) : VDRI18n.errorText(error);
 // A reason with the file it is about, which not every reason names.
 const fileError = (path, error) => { const m = errorText(error); return !path || m.includes(path) ? m : path + tr('sep.colon') + m; };

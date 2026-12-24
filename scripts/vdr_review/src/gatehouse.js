@@ -4,12 +4,7 @@
   'use strict';
   const node = typeof module !== 'undefined' && module.exports;
   const I18N = node ? require('./i18n_core.js') : root.VDRI18n;
-  const ui = (key, params) => I18N.t('core.' + key, params);
-function coreError(key, params = {}) {
-  const error = new Error(ui(key, params));
-  error.i18nKey = 'core.' + key; error.i18nParams = { ...params };
-  return error;
-}
+  const coreError = (key, params) => I18N.error('core.' + key, params);
   const COLS = {
     time: ['base station time stamp', 'timestamp_utc', 'timestamp_cst', 'timestamp', 'time', 'datetime', '時間'],
     mmsi: ['mmsi'],
