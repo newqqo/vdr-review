@@ -174,3 +174,12 @@ def test_plot_shares_its_axis_cursor_and_readout_with_the_curves():
     assert "if (trendFor !== from) {" in plot and "cuesFor = null; repaint();" in plot and "return { draw, refreshLanguage: repaint, transcriptChanged, windowLanes };" in plot
     assert "plot.refreshLanguage();" in app and "plot.transcriptChanged();" in app
     assert app.index("VDRConningView.create(view)") < app.index("VDRPlotView.create(")
+
+
+def test_a_heading_near_north_is_one_curve_and_not_a_line_from_edge_to_edge():
+    r = case("north")
+    assert r["list"] == [[-1.5, 0, 1.5, None, -1], [-20, -10, 0, 10, 20, 30], [0, 100, 200, 300, 40], [10, 20], []]
+    assert r["yaw"] == [["340°", "0°", "20°"], True] and r["left"] == [["340°", "0°", "20°"], True]
+    assert r["below"] == [["340°", "360°", "20°"], True] and r["plain"][0] == ["100°", "120°", "140°"]
+    # More than once round: from 0 to 360 as received, without a line where it passes north.
+    assert r["round"] == [[f"{v}°" for v in range(0, 361, 40)], True]

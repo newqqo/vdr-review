@@ -974,20 +974,21 @@ def test_kept_screen_entries_are_checked_before_reuse_and_own_position_is_chosen
     start = source.index("const MAX_INDEXED_SCREENS")
     end = source.index(chr(10) + "}" + chr(10), source.index("function validScreenEntry(")) + 3
     own_start = source.index("  const covered = (fixes, from, to) =>")
-    own_end = source.index(chr(10), source.index("  const ownReports =", own_start)) + 1
+    own_end = source.index(chr(10), source.index("  const byAis =", own_start)) + 1
     code = source[start:end] + """
 const good={size:100,modified:1,sha256:'a'.repeat(64),frame:{recv:5,time:null,unit:'D1',source:'',location:'',charts:[],image:{offset:44,length:50}}};
 const bad=[null,{...good,sha256:'x'},{...good,modified:NaN},{...good,frame:{...good.frame,image:{offset:44,length:80}}},
  {...good,frame:{...good.frame,recv:'5'}},{...good,frame:{...good.frame,charts:null}},{...good,frame:null}];
-function choose(vdo,gps){const W0=3600000,W1=W0+600000,ais={ownFixes:vdo},nav={fixes:gps};
+function choose(vdo,gps,limits){const W0=3600000,W1=W0+600000,ais={ownFixes:vdo},nav={fixes:gps};
 """ + source[own_start:own_end] + """
- return ownReports===nav.fixes?'gps':'ais';}
+ return limits?[ownGap,ownAge]:ownReports===nav.fixes?'gps':'ais';}
 const at=(from,n,step=1000)=>Array.from({length:n},(_,i)=>({t:from+i*step})),gps=at(3000000,2000);
 console.log(JSON.stringify({good:validScreenEntry(good),bad:bad.map(validScreenEntry),
  hourBefore:choose(at(0,30,10000),gps),near:choose(at(3300000,30,10000),gps),noGps:choose(at(0,30),[]),
  all:choose(at(3000000,181,10000),gps),most:choose(at(3600000,57,10000),gps),less:choose(at(3600000,50,10000),gps),
  holes:choose(at(3000000,600,2000).filter(r=>r.t%300000>=30000),gps),off:choose(at(3000000,600,2000).filter(r=>r.t<3700000||r.t>3800000),gps),
  alone:choose(at(3600000,4,180000),at(4300000,300)),outside:choose(at(3300000,4,60000),at(4300000,300)),
+ limits:[choose(at(3000000,181,10000),gps,true),choose([],gps,true)],
  anchored:choose(at(3000000,11,180000),gps),anchoredNoGps:choose(at(3000000,11,180000),[]),
  lateGps:choose(at(3000000,181,10000),at(4000000,300)),slowGps:choose(at(3000000,11,180000),at(3000000,60,30000)),onlyGps:choose(at(0,30),at(3000000,60,30000))}));
 """
@@ -1000,6 +1001,8 @@ console.log(JSON.stringify({good:validScreenEntry(good),bad:bad.map(validScreenE
     assert [result[k] for k in ("anchored", "anchoredNoGps", "slowGps", "onlyGps")] == ["gps", "ais", "gps", "gps"]
     # Half a minute without a report is no gap; without any for part of the window GPS is better, however well AIS covers the time around it.
     assert (result["holes"], result["off"]) == ("ais", "gps")
+    # Own AIS is up to 12 s apart: the map places the ship between two reports of it, and the last one holds a little longer than one of GPS.
+    assert result["limits"] == [[60000, 12500], [10000, 10000]]
     # What lies around the window counts only where neither has a position in it.
     assert (result["alone"], result["outside"]) == ("ais", "gps")
     assert "windowRows = allRows.filter(r => r.time >= start && r.time <= end);" in source_of("view_digital.js")

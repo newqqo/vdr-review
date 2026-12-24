@@ -111,7 +111,7 @@ const cases = {
     Function('self', 'document', 'localStorage', require('node:fs').readFileSync(SRC + '/view_targets.js', 'utf8'))(root, { createElement: () => ({}) }, { getItem: () => null });
     const now = (source, sec) => {
       const aisSources = { vdr: {}, gatehouse: {} }, el = { value: 'vdr-first', hidden: false, open: false }; aisSources[source][200000109] = file(wrong);
-      const table = root.VDRTargets.create({ $: () => el, tr: String, queryMs: t => t * 1000, ais: { statics: {} }, nav: {}, ownReports: own.map(([t, lat, lon]) => ({ t, lat, lon })), names: {}, aisSources, osel: el });
+      const table = root.VDRTargets.create({ $: () => el, tr: String, queryMs: t => t * 1000, ais: { statics: {} }, nav: {}, ownReports: own.map(([t, lat, lon]) => ({ t, lat, lon })), ownAge: 10000, names: {}, aisSources, osel: el });
       table.tick(sec); return table.rows(sec).map(r => Math.round(r.range * 1852));
     };
     return { both: [file(both).length - both.length, seen(file(both))], fast: [file(fast).length - fast.length, seen(file(fast))], wrong: [file(wrong).length - wrong.length, seen(file(wrong))], now: [now('vdr', 203), now('gatehouse', 203), now('gatehouse', 213)] };
@@ -127,7 +127,7 @@ const cases = {
     const tracks = { 1: mix(each(30, 600, s => spot(s, 0, 150, 0, null, 0), 7), far), 2: mix([spot(301, 0, 200, 2, 180, 180)], far), 3: each(180, 600, s => spot(s, s * 2 - 600, 400, 4, 0, 0), 120), 4: each(10, 600, s => spot(s, 0, 500, 0, null, 0)) };
     const aisSources = { vdr: Object.fromEntries(Object.entries(tracks).map(([m, t]) => [m, W.windowTrack(t, 0, 600000)])), gatehouse: {} };
     const targets = root.VDRTargets.create({ $: id => els[id] ||= { value: 'vdr-first' }, tr: (k, p) => k + (p ? ' ' + Object.values(p).join('/') : ''), esc: String, fmtClock: s => String(s).padEnd(8), fmtDT: ms => 'at ' + ms / 1000, S: {}, tz: () => 0, queryMs: t => t * 1000, tNow: () => 0,
-      reviewStart: () => 0, reviewEnd: () => 600000, ais: { statics: {} }, nav: {}, ownReports: own.map(([t, lat, lon]) => ({ t, lat, lon })), ownHdgAt: () => 0, dims: () => null, names: { 1: 'ONE', 2: 'TWO', 3: 'THREE', 4: 'FOUR' }, aisSources, osel: { value: '' } });
+      reviewStart: () => 0, reviewEnd: () => 600000, ais: { statics: {} }, nav: {}, ownReports: own.map(([t, lat, lon]) => ({ t, lat, lon })), ownAge: 10000, ownHdgAt: () => 0, dims: () => null, names: { 1: 'ONE', 2: 'TWO', 3: 'THREE', 4: 'FOUR' }, aisSources, osel: { value: '' } });
     targets.tick(0); period.onclick();
     return Object.fromEntries(lines.map(l => [l.dataset.mmsi, [l.cells[0].firstChild.textContent, l.cells[4].textContent.replace(/ +/g, ' ').trim(), l.title.split('\n').slice(1), l.cells[0].firstChild.title.split('\n').length]]));
   },

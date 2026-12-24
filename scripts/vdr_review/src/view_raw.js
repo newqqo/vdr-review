@@ -132,7 +132,7 @@ function create(deps) {
     $('rawFilter').oninput = () => {
       clearTimeout(rawTimer); $('rawCsvNote').textContent = '';
       const revision = ++rawRevision;
-      rawTimer = setTimeout(() => { rawTimer = 0; searching = searchRaw(revision); }, 200);
+      rawTimer = setTimeout(() => { rawTimer = 0; return searching = searchRaw(revision); }, 200);
     };
     let searching = Promise.resolve();
     /** Until the list follows what the box says now. */

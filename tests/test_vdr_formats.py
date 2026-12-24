@@ -1398,7 +1398,7 @@ const records=[
  {t:900,port:14,s:'$GPGGA,091234,2230.0,N,12015.0,E,1,08,1,0,M,0,M,,'},
  {t:4000,port:14,s:'$GPVTG,40,T,,M,5,N,,K,A'}
 ];
-const nav=VDR.navSeries(records),ownReports=nav.fixes,S={conning:VDR.conningSeries(records)};
+const nav=VDR.navSeries(records),ownReports=nav.fixes,ownAge=10000,S={conning:VDR.conningSeries(records)};
 """
     script += app_section("function queryMs(", "function navigationLabels(")
     script += app_section("const CV = S.conning", "function conningHTML(", "view_conning.js")

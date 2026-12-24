@@ -80,10 +80,10 @@
     period: ['name', 'mmsi', 'hull', 'range', 'at', 'bearing', 'sog', 'cog', 'type', 'callsign'] };
   /**
    * The "AIS targets" tab; tick(t) follows the playhead once a second while the tab is open.
-   * @param {VDRViewContext & { ais: any, nav: any, ownReports: any[], ownHdgAt: (sec: number) => number | null, dims: (who: 'o' | 't') => Size | null, names: Record<string, string>, aisSources: any, osel: any, chooseOther: (mmsi: string) => void }} deps
+   * @param {VDRViewContext & { ais: any, nav: any, ownReports: any[], ownAge: number, ownHdgAt: (sec: number) => number | null, dims: (who: 'o' | 't') => Size | null, names: Record<string, string>, aisSources: any, osel: any, chooseOther: (mmsi: string) => void }} deps
    */
   function create(deps) {
-    const { $, tr, esc, fmtClock, fmtDT, S, tz, queryMs, tNow, reviewStart, reviewEnd, seekReport, ais, nav, ownReports, ownHdgAt, dims, names, aisSources, osel, chooseOther } = deps;
+    const { $, tr, esc, fmtClock, fmtDT, S, tz, queryMs, tNow, reviewStart, reviewEnd, seekReport, ais, nav, ownReports, ownAge, ownHdgAt, dims, names, aisSources, osel, chooseOther } = deps;
     const { lastT } = root.VDRViewUtil;
     const panel = $('targetDetails'), box = $('targetList'), limits = { ...LIMITS };
     let mode = /** @type {'now' | 'period'} */ ('now'), from = /** @type {any[]} */ ([]), all = /** @type {string[]} */ ([]), last = '', built = false;
@@ -121,7 +121,7 @@
     }
     /** @param {number} t @returns {any[]} */
     function rows(t) {
-      const ms = queryMs(t), point = ownSound()[lastT(ownSound(), ms)], near = point && ms - point.t <= 10000 && !(point.lost <= ms) ? point : null;
+      const ms = queryMs(t), point = ownSound()[lastT(ownSound(), ms)], near = point && ms - point.t <= ownAge && !(point.lost <= ms) ? point : null;
       const value = (/** @type {string} */ k) => root.VDR.navSampleAt(nav, k, ms)?.value ?? null;
       const own = near && ahead({ lat: near.lat, lon: near.lon, sog: value('sog'), cog: value('cog') }, ms - near.t), out = [];
       for (const mmsi of all) {

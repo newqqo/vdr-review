@@ -2193,6 +2193,7 @@ function coreError(key, params = {}) {
         const d = st[mmsi] ||= { own };
         if (U(b, 38, 2) === 0) d.name = T(b, 40, 120);
         else if (U(b, 38, 2) === 1 && b.length >= 168) {
+          d.callsign = T(b, 90, 42);
           // 母船的附屬艇（MMSI 98 開頭）在這一段送的是母船的 MMSI，不是尺寸。
           if (!/^98/.test(mmsi9(mmsi))) Object.assign(d, { A: U(b, 132, 9), B: U(b, 141, 9), C: U(b, 150, 6), D: U(b, 156, 6) });
           const kind = U(b, 40, 8);

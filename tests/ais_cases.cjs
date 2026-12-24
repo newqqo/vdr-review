@@ -124,6 +124,30 @@ const cases = {
     const both = [...near, ...far].sort((p, q) => p[0] - q[0]);
     return { both: run('gatehouse', both).sort((p, q) => p - q), wrong: run('gatehouse', wrong), vdr: run('vdr', both).sort((p, q) => p - q) };
   },
+  // The own ship on the map between two positions: her AIS is up to 12 s apart, GPS comes every second. A jump to a position finds it, and AIS layers switched on again show that moment.
+  place() {
+    const view = require('node:fs').readFileSync(SRC + '/view_map.js', 'utf8'), D = require(SRC + '/dsp.js'), part = (from, to) => { const a = view.indexOf(from); return view.slice(a, view.indexOf(to, a)); },
+      code = part('  function drawMap(t) {', '  // After a language change') + part('  // Switched on again, the AIS layers', '  return { map, ');
+    const rest = new Proxy(function () {}, { get: (_, k) => k === Symbol.toPrimitive ? () => 0 : k === 'length' ? 0 : rest, set: () => true, apply: () => rest });
+    const make = (own, ownGap) => {
+      const nodes = { map: { dataset: {} }, mapstatus: { dataset: {} } }, heard = [], drawn = [], targets = {}, stationLayer = {}, map = { on: (_, f) => heard.push(f), hasLayer: () => true, removeLayer() {} };
+      const own_ = { own, ownGap, targets, stationLayer, map, DSP: D, queryMs: t => Math.round(t * 1e6) / 1000, hAt: () => null, dims: () => null, near: (...p) => p, $: id => nodes[id] ||= {}, drawTargets: ms => drawn.push(ms), tNow: () => 7.5 };
+      const page = new Proxy(own_, { has: (_, k) => typeof k === 'string' && !(k in globalThis), get: (o, k) => k === Symbol.unscopables ? undefined : k in o ? o[k] : rest });
+      const drawMap = Function('page', 'with (page) {' + code + ' return drawMap; }')(page);
+      return { at: t => { drawMap(t); return nodes.map.dataset.navState; }, switched() { drawn.length = 0; for (const layer of [targets, {}, stationLayer]) for (const f of heard) f({ layer }); return drawn; } };
+    };
+    const ais = make([[0, 1, 2], [11900, 1, 2.001], [71800, 1, 2.002], [131900, 1, 2.003]], 60000), gps = make([[0, 1, 2], [10000, 1, 2], [20100, 1, 2]], 10000), fix = 1893484980380;
+    return { ais: [5, 40, 100, 131.9].map(ais.at), gps: [5, 15].map(gps.at), jump: make([[fix, 1, 2], [fix + 180000, 1, 2]], 60000).at(1893484980.3799998), switched: ais.switched() };
+  },
+  // Another source for the positions of the same ship: the sizes and the mark for a moored ship stay as they are.
+  source() {
+    const app = require('node:fs').readFileSync(SRC + '/app.js', 'utf8'), a = app.indexOf("  $('aisSource').onchange ="), code = app.slice(a, app.indexOf('\n', a));
+    return [['5', '5'], ['5', ''], ['', '5']].map(([before, after]) => {
+      const calls = [], el = {}, osel = { value: before };
+      Function('$', 'osel', 'refreshCandidates', 'otherChanged', 'saveExtra', 'recalc', code)(() => el, osel, () => { osel.value = after; }, keep => calls.push(keep), () => {}, () => calls.push('recalc'));
+      el.onchange(); return calls;
+    });
+  },
   // How long the last report stays on the map: a vessel, then a station.
   age() {
     const track = [[0, 1, 2]], of = (minutes, ...limits) => { const r = W.targetAt(track, minutes * 60000, ...limits); return r ? r.faded : null; };
