@@ -196,9 +196,9 @@ def test_what_is_open_about_a_line_is_in_every_file_and_the_notes_name_both_cloc
     assert chinese["csv"][0][5] == "校正後日期時間（+37.25秒）" and chinese["csv"][1][4:6] == ["2026-01-01 08:00:00.000 UTC+8", "2026-01-01 08:00:37.250 UTC+8"]
     assert chinese["notes"].startswith("\ufeff海事核聽交接成果\r\n\r\n錄音識別碼：" + "a" * 64 + "\r\n")
     for line in ("錄音時間 UTC：2026-01-01 00:00:00.000 – 2026-01-01 00:01:00.000", "顯示時間：2026-01-01 08:00:37.250 – 2026-01-01 08:01:37.250 UTC+08:00",
-                 "校正量：+37.25 s", "校時依據：port log", "WAV 與字幕：聲道 A1，0 秒＝顯示時間 2026-01-01 08:00:37.250 UTC+08:00"):
+                 "校正量：+37.25 s", "校時依據：port log", "WAV：聲道 A1。WAV 與字幕的 0 秒＝顯示時間 2026-01-01 08:00:37.250 UTC+08:00"):
         assert "\r\n" + line + "\r\n" in chinese["notes"], line
-    assert "\r\nWAV and subtitles: channel A1, 0 s = display time 2026-01-01 08:00:37.250 UTC+08:00\r\n" in english["notes"]
+    assert "\r\nWAV: channel A1. WAV and subtitles: 0 s = display time 2026-01-01 08:00:37.250 UTC+08:00\r\n" in english["notes"]
 
 
 def test_deferred_event_table_uses_the_handoff_cancel_check_and_allows_retry():

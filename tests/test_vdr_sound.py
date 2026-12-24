@@ -54,3 +54,5 @@ def test_a_video_of_a_range_with_fractions_and_one_over_a_damaged_file():
     assert "exportReadError f7" in r["damaged"][0] and r["damaged"][1] is None
     # Another export is running.
     assert "exportBusy" in r["busy"][0] and r["busy"][2] == 0
+    # Named after its channels, as the sound files are.
+    assert r["names"] == ["X_A_20310101-000000-000000.mp4", "X_A-C_20310101-000000-000000.mp4"]

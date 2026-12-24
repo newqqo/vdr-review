@@ -3,10 +3,10 @@
 const path = require('node:path');
 const H = require(path.resolve(__dirname, '../scripts/vdr_review/src/heard.js'));
 const RATE = 20;
-/** An envelope with sound in the given ranges of seconds. */
+/** An envelope with speech in the given ranges of seconds: its loudness changes all the time. */
 function sound(length, ...ranges) {
   const env = new Uint8Array(length * RATE);
-  for (const [a, b] of ranges) env.fill(200, Math.round(a * RATE), Math.round(b * RATE));
+  for (const [a, b] of ranges) for (let k = Math.round(a * RATE), end = Math.round(b * RATE); k < end; k++) env[k] = k % 5 < 2 ? 160 : 200;
   return env;
 }
 const round = v => JSON.parse(JSON.stringify(v, (k, x) => typeof x === 'number' ? Math.round(x * 1000) / 1000 : x));
@@ -41,6 +41,15 @@ const cases = {
     return round({ plain: at(19, { tones: null }), words: at(19), playing: at(15.5, { playing: true }), whistle: at(34, { from: 29 }), tone: at(55, { from: 49 }),
       // Stopped 0.35 s after a word of 0.2 s began, and in the middle of it.
       short: [5.35, 5.15].map(t => H.heard({ env: sound(20, [3, 4.3], [5, 5.2]), rate: RATE, from: 0, t })) });
+  },
+  buzzer() {
+    // Words, a buzzer of 1.8 s of no single frequency and nearly the same loudness, and words again, close to it and later.
+    const env = sound(60, [5, 6], [15.2, 16], [30, 32], [40, 42]), tones = new Uint8Array(env.length), at = (t, more) => H.heard({ env, tones, rate: RATE, from: 0, t, ...more });
+    for (let k = 13 * RATE; k < 14.8 * RATE; k++) env[k] = 110 + k * 7 % 20;
+    env[13 * RATE - 1] = 70; env[Math.round(14.8 * RATE)] = 80;
+    // Clipped speech stays at the top of the scale; an even vowel is over within a second.
+    env.fill(255, 30 * RATE, 32 * RATE); env.fill(150, 40.5 * RATE, 41.4 * RATE);
+    return round({ list: at(17), line: H.share(at(17, { from: 10 }), [9]), before: H.share(at(17, { from: 10, tones: null }), [9]), plain: at(17, { tones: null }), loud: at(33, { from: 28 }), vowel: at(43, { from: 38 }) });
   },
   lookback() {
     // Whole sentences with long silences, typed only after all of them were heard.

@@ -1180,7 +1180,7 @@ function openLine(ch,text,at,more={}){
  rememberEdit({ch,added:uid,times:nearTimes(ch)});
  const c={id:uid++,start:t,end:Math.min(dur,t+2),spk:'',text,orig:'',origNo:null,st:0,ovl:false,...more};
  linesOn(ch).push(c);
- if(got){if(!got.again)startStretch(ch,got,at);stretches[ch].items.push({id:c.id,over:false});placeLines(ch,c.id);}else delete stretches[ch];
+ if(got){if(!got.again)startStretch(ch,got,at);stretches[ch].items.push({id:c.id,over:false,ahead:!!got.ahead});placeLines(ch,c.id);}else delete stretches[ch];
  sortCues(ch);composeEntry={ch,id:c.id,last:au.currentTime||0,free:!got,loose:!got,resumed:false,at};active=c.id;composerSelected=true;
  if(!ownPiece()&&!repeat)playUntil=null; // a line being played goes on, one part of the sound still ends
 }
@@ -1230,13 +1230,15 @@ function composeReadback(){const c=composerTarget();if(composeIME||!(c?.text||''
  const ch=chOf(c.id);finishCompose();picked=ch;compose.value=c.text;readbackOf=c.id;inputCompose();readbackOf=null;
  compose.focus({preventScroll:true});compose.setSelectionRange?.(compose.value.length,compose.value.length);}
 const meet=(a,b)=>a!==b&&a.start<b.end&&a.end>b.start;
-// The line typed just before this one when that was on another channel, about the same moment.
-function elsewhere(c){const w=composeEntry?.id===c.id?lastComposed:lastComposed?.id===c.id?lastComposed.after:null;
- if(!w||w.ch===chOf(c.id))return null;
- const o=lineOn(w.ch,w.id);return o&&o.start<c.end+6&&o.end>c.start-6?{ch:w.ch,line:o}:null;}
+// The line typed just before this one, about the same moment.
+function beside(c){const w=composeEntry?.id===c.id?lastComposed:lastComposed?.id===c.id?lastComposed.after:null;
+ if(!w)return null;
+ const o=lineOn(w.ch,w.id);return o&&o!==c&&o.start<c.end+6&&o.end>c.start-6?{ch:w.ch,line:o}:null;}
+// A line typed after going back and said at the same time as the one before it: its own time and the one it took over.
+let joined=null;
 function toggleOverlap(c=composerTarget()){if(!c||composeIME)return;
  const were=new Set(listed().filter(x=>x.ovl).map(x=>x.id)),said=()=>sayMarked('editor.overlap',on,listed().filter(x=>!!x.ovl!==were.has(x.id)));
- const ch=chOf(c.id),arr=linesOn(ch),on=!c.ovl,s=stretches[ch],k=s?s.items.findIndex(i=>i.id===c.id):-1,other=k>0&&s.items[k].over?null:elsewhere(c);
+ const ch=chOf(c.id),arr=linesOn(ch),on=!c.ovl,s=stretches[ch],k=s?s.items.findIndex(i=>i.id===c.id):-1,near=k>0&&s.items[k].over?null:beside(c),other=near&&near.ch!==ch?near:null,same=k<1&&near&&!other?near.line:null;
  // Two channels: both lines are marked, and each keeps the time of what was said on its own.
  if(other){const there=linesOn(other.ch);rememberEdit({ch,data:snapshotCues(arr),related:[[other.ch,snapshotCues(there)]]});
   c.ovl=on;if(on||!there.some(x=>x.ovl&&meet(x,other.line)))other.line.ovl=on;
@@ -1244,7 +1246,13 @@ function toggleOverlap(c=composerTarget()){if(!c||composeIME)return;
  snap(ch);
  if(k>0){s.items[k].over=on;placeLines(ch);
   for(const [n,item] of s.items.entries())lineOn(s.ch,item.id).ovl=!!(n&&item.over||s.items[n+1]?.over);sortCues(ch);
- }else{c.ovl=on;for(const o of arr)if(meet(o,c)&&(on||!arr.some(x=>x!==c&&x.ovl&&meet(x,o))))o.ovl=on;}
+ }else{
+  const own=joined?.id===c.id&&joined.now[0]===c.start&&joined.now[1]===c.end?joined:null,others=()=>arr.filter(o=>o===same||meet(o,c)),marked=others();c.ovl=on;
+  // Gone back, the speech ahead was meant for it; what was said at once is behind, with the line before it.
+  if(on&&same&&s?.items[k]?.ahead){joined={id:c.id,was:[c.start,c.end],now:[same.start,same.end],stretch:keepStretch(ch)};[c.start,c.end]=joined.now;delete stretches[ch];sortCues(ch);}
+  else if(!on&&own){[c.start,c.end]=own.was;if(composeEntry?.id===c.id)stretches[ch]=own.stretch;joined=null;sortCues(ch);}
+  for(const o of on?others():marked)if(on||!arr.some(x=>x!==c&&x.ovl&&meet(x,o)))o.ovl=on;
+ }
  save();render();said();}
 for(const [id,run] of [['edcReadback',composeReadback],['edcOverlap',()=>toggleOverlap()],['edcUnclear',()=>{const c=composerTarget();if(c)toggleUnclear(c);}]]){
  $(id).addEventListener('mousedown',e=>e.preventDefault());$(id).onclick=()=>{if(!composeIME){run();compose.focus({preventScroll:true});}};}
@@ -1483,10 +1491,12 @@ function drawWaveTrack(track,a,b){
  for(const cue of indexFor(state[ch]||[]).between(a,b)){if(cue.end<=a||cue.start>=b)continue;g.fillStyle=color(cue.spk);g.globalAlpha=cue===c?0.9:0.45;
   g.fillRect(Math.max(0,X(cue.start)),H-6,Math.min(W,X(cue.end))-Math.max(0,X(cue.start)),5);g.globalAlpha=1;}
  if(c&&c.end>=a&&c.start<=b){g.fillStyle='#1c716c';g.font='18px ui-monospace,Consolas,monospace';
+  let free=0;
   for(const [time,text] of [[c.start,tr('start')],[c.end,tr('end')]]){const x=X(time);if(x<0||x>W)continue;g.fillRect(x-1,20,3,H-20);
-   // A short line: the start is written before its mark, so that the two times do not lie over each other.
-   const label=text+fmtT(time),room=g.measureText(label).width,before=time===c.start&&X(c.end)-x<room+8&&x-4-room>=2;
-   g.fillText(label,before?x-4-room:Math.max(2,Math.min(W-room-2,x+4)),H-10);}}
+   // A short line: the start is written before its mark, or where there is no room for it the end after the start, so that
+   // the two times do not lie over each other.
+   const label=text+fmtDate(Math.round(time*10)/10,OFS()).slice(11,21),room=g.measureText(label).width,before=time===c.start&&X(c.end)-x<room+8&&x-4-room>=2;
+   const left=before?x-4-room:Math.max(2,Math.min(W-room-2,Math.max(free,x+4)));free=left+room+6;g.fillStyle='#ffffffd9';g.fillRect(left-2,H-27,room+4,21);g.fillStyle='#1c716c';g.fillText(label,left,H-10);}}
  const cursor=au.currentTime||0;if(cursor>=a&&cursor<=b){g.fillStyle='#c1272d';g.fillRect(X(cursor)-1,0,3,H);}
 }
 // Tracks share the open panel's height, so a laptop shows every track and a large screen leaves no empty band.
@@ -1666,10 +1676,10 @@ function dlBlob(name,blob){const a=document.createElement('a');a.href=URL.create
 const dl=(name,text,type)=>dlBlob(name,new Blob(['﻿'+text],{type}));
 // Who said what, and what is still open about it: the subtitles are read without the case.
 function subtitle(c){const text=(c.text||'').replace(/^\s*\n|\n\s*(?=\n|$)/g,'');return (c.spk?ui('report.said',{speaker:c.spk,text}):text)+report.marks(c);}
-function srtText(){return ReviewState.clipCues(linesOn(sel.value),ctx.dur||Infinity).filter(c=>subtitle(c).trim()).map((c,i)=>(i+1)+'\n'+srtT(c.start)+' --> '+srtT(c.end)+'\n'+subtitle(c)+'\n').join('\n');}
+function srtText(ch=sel.value){return ReviewState.clipCues(linesOn(ch),ctx.dur||Infinity).filter(c=>subtitle(c).trim()).map((c,i)=>(i+1)+'\n'+srtT(c.start)+' --> '+srtT(c.end)+'\n'+subtitle(c)+'\n').join('\n');}
 // Named as the WAV of the same channel and window: a player and the import find one by the other.
 // Named as the sound file of the same range (clipName in export_wav.js).
-const srtName=()=>{const at=s=>fmtDate(s,OFS()).slice(0,23).replace(/\.000$/,'').replace(/[-: .]/g,'');return ctx.NAME+'_'+sel.value+'_'+at(0)+'-'+at(ctx.dur||0)+'.srt';};
+const srtName=(ch=sel.value)=>{const at=s=>fmtDate(s,OFS()).slice(0,23).replace(/\.000$/,'').replace(/[-: .]/g,'');return ctx.NAME+'_'+ch+'_'+at(0)+'-'+at(ctx.dur||0)+'.srt';};
 // Snapshot only primitive cue fields and the QA decision at the click. A
 // later wave decode, edit, language switch or clock correction must never
 // leak into an export that is still formatting the instrument columns.
@@ -1792,15 +1802,16 @@ async function saveCase(){finishCompose();save();
 // Moved away or deleted: the next save asks for a file.
 function lostFile(){const name=files.handle().name||projectName();files.drop(name);flash(()=>tr('fileLost',{name}));}
 $('exBundle').onclick=async()=>{finishCompose();save();const button=$('exBundle');button.disabled=true;flash(()=>tr('bundleBusy'));
- try{const d=VDRProject.serializeProject(handOver()),ch=sel.value,csv=prepareCsv(true),srt=srtText();
+ try{const d=VDRProject.serializeProject(handOver()),ch=sel.value,csv=prepareCsv(true),said=CH.map(x=>[x,srtText(x)]).filter(([,text])=>text);
   // Use the serialized project as a frozen snapshot. Later edits, locale
   // changes and clock corrections must not leak into a long-running export.
   const sheet=reviewSheet(JSON.parse(d));
   const readme=tr('bundleTitle')+'\r\n\r\n'+report.facts(sheet)+'\r\n'+tr('bundleNotes')+'\r\n'+sheet.text('handoff')+'\r\n';
-  const name=ctx.NAME+tr('bundleSuffix'),table={name:tr('bundleCsv')},words={name:srtName(),data:'\uFEFF'+srt},filesToSend=[
+  const name=ctx.NAME+tr('bundleSuffix'),table={name:tr('bundleCsv')},filesToSend=[
    {name:projectName(),data:d},
    table,
-   words,
+   // The subtitles of every channel with lines, whichever one is chosen; without any line, the empty file of the chosen one.
+   ...(said.length?said:[[ch,'']]).map(([x,text])=>({name:srtName(x),data:'\uFEFF'+text})),
    {name:tr('bundleReadme'),data:'\uFEFF'+readme}];
   const events=ctx.investigationEventsCsv(true);
   await ctx.bundleEntries(ch,async(entries,check,receipt)=>{
@@ -1810,7 +1821,7 @@ $('exBundle').onclick=async()=>{finishCompose();save();const button=$('exBundle'
    const checked=await VDRProject.withChecksums([...filesToSend,...entries],check);
    const blob=await VDRProject.zipEntries(checked);
    await check();(ctx.downloadArchive || dlBlob)(name,blob);
-  });flash(()=>tr('bundleDone'));
+  });flash(()=>tr('bundleDone',{wav:ch,srt:said.map(([x])=>x).join(tr('listSep'))||'—'}));
  }catch(e){flash(()=>e.uiKey==='exportCancelled'?errorText(e):tr('bundleFailed',{message:errorText(e)}));}finally{button.disabled=false;}};
 // Validate every field and the source binding before touching the current case.
 function prepareImport(d,allowLegacy=false){const valid=VDRProject.validateImport(d,ctx.recordingId,{allowLegacy});

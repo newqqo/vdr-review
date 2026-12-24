@@ -4,7 +4,8 @@ are heard together. Invented sound, 4 values a second."""
 from test_vdr_workbench import in_workbench
 
 HELPERS = r"""
-const sound=(ch,...ranges)=>{for(const [a,b] of ranges)ctx.ENV[ch].fill(180,a*4,b*4);};
+// The loudness of a voice changes all the time.
+const sound=(ch,...ranges)=>{for(const [a,b] of ranges)for(let k=a*4;k<b*4;k++)ctx.ENV[ch][k]=k%2?180:140;};
 // Play from one second to another as the audio element reports it, then stop to type.
 async function listen(from,to){au.currentTime=from;await au.play();on(to);au.pause();await settle();}
 function on(to){while(audioTime<to){audioTime=Math.min(to,audioTime+.25);audioEvent('timeupdate');}}
@@ -245,6 +246,47 @@ def test_overlap_means_the_line_typed_last_also_on_another_channel():
     assert result["on"] == {"A1": [["Steady", 9.9, 11.15, False], ["Stop her", 13.9, 15.15, True]], "C1": [["Tug ready", 13.4, 15.65, True]]}
     assert result["off"]["A1"][1][3] is False and result["off"]["C1"][0][3] is False
     assert result["undone"] == result["off"]
+
+
+def test_overlap_after_going_back_means_the_line_before_and_the_sound_that_was_heard_again():
+    result = typing(r"""
+ // An order with a short answer inside it, and the next order. Both heard, then back into the first for the answer.
+ sound('A1',[10,13],[14,16]);await listen(9,13.25);say('Take channel four');await au.play();on(14.5);au.pause();
+ editor.nudge(-2.5);type('Midships, sir');const own=lines();
+ press('edcOverlap');const marked=lines();press('edcOverlap');const off=lines();press('edcOverlap');key();const typed=lines();
+ // Once more after it was finished, and undone step by step; the next order still gets its own time.
+ press('edcOverlap');const later=lines();$('edundo').onclick();const back=lines();
+ await listen(13.5,16.5);say('Channel four');
+ console.log(JSON.stringify({own,marked,off,typed,later,back,next:lines()}));
+""")
+    order, own = ["Take channel four", 9.9, 13.15], ["Midships, sir", 13.9, 16.15]
+    both = [[*order, True], ["Midships, sir", *order[1:], True]]
+    assert result["own"] == result["off"] == result["later"] == [[*order, False], [*own, False]]
+    assert result["marked"] == result["typed"] == result["back"] == both
+    assert result["next"] == [*both, ["Channel four", 13.9, 16.15, False]]
+
+
+def test_overlap_of_two_pieces_of_sound_marks_both_lines_and_leaves_their_times():
+    assert typing(r"""
+ sound('A1',[10,11],[12.5,14]);await listen(9,11.5);say('Hard port');await au.play();on(14.5);au.pause();say('Hard port, sir');
+ press('edcOverlap');const marked=lines();press('edcOverlap');console.log(JSON.stringify([marked,lines()]));
+""") == [[["Hard port", 9.9, 11.15, mark], ["Hard port, sir", 12.4, 14.15, mark]] for mark in (True, False)]
+
+
+def test_the_results_package_has_the_subtitles_of_every_channel_with_lines():
+    result = typing(r"""
+ let made;const zip=VDRProject.zipEntries;VDRProject.zipEntries=async e=>{made=e;return zip(e);};
+ ctx.investigationEventsCsv=()=>'';ctx.bundleEntries=async(ch,deliver)=>deliver([{name:ch+'.wav',data:new Uint8Array([1])}],()=>{},{channel:ch,zero_filled_samples:0,output_wav_sha256:'c'.repeat(64)});
+ const pack=async()=>{await $('exBundle').onclick();return [made.filter(e=>e.name.endsWith('.srt')).map(e=>[e.name.split('_')[1],e.data.replace('\uFEFF','').split('\n')[2]??'']),made.find(e=>e.name.endsWith('.wav')).name,$('edsave').textContent];};
+ const none=await pack();
+ hear('C1');sound('C1',[10,11],[13,14]);await listen(9,11.5);type('Tug ready');onto('C1');key();const other=await pack();
+ await listen(12,14.5);say('Bridge aye');const both=await pack();
+ console.log(JSON.stringify({none,other,both}));
+""")
+    # Without any line there is an empty one, of the channel chosen, whose sound is in the package.
+    assert result["none"][:2] == [[["A1", ""]], "A1.wav"]
+    assert result["other"][:2] == [[["C1", "Tug ready"]], "A1.wav"] and "WAV：A1；字幕：C1" in result["other"][2]
+    assert [x[0] for x in result["both"][0]] == ["A1", "C1"] and "字幕：A1、C1" in result["both"][2]
 
 
 def test_playing_puts_the_cursor_in_the_typing_box_but_not_out_of_a_field_in_use():

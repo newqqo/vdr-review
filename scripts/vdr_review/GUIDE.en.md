@@ -134,7 +134,7 @@ Below the playback bar are the position, heading, speed, rudder angle, telegraph
 
 - Press "Play" and the cursor is in the typing box. Type what you hear. Enter finishes a line; Shift+Enter adds a line break. Enter while choosing characters in an input method does not finish the line.
 - While the box is empty, the space bar plays or pauses. It does so after a mouse click on a button as well; on a button reached with Tab it presses that button.
-- A line takes its start and end from the speech you have just heard and not typed yet, not from when you began typing; waiting a few seconds to be sure that nobody says more is fine. The box first shows the time of the last words heard; when the line is finished, it gets the piece of sound that is about as long as its text. You can also listen to a few sentences and then type them together: speech heard in the last 60 seconds and not typed yet is considered. An answer in a low voice, too faint for the activity bands, is looked for as well. If no sound is found, the line starts at the current position. The beeps of an alarm do not count as speech; a line gets their time only when nothing else was heard.
+- A line takes its start and end from the speech you have just heard and not typed yet, not from when you began typing; waiting a few seconds to be sure that nobody says more is fine. The box first shows the time of the last words heard; when the line is finished, it gets the piece of sound that is about as long as its text. You can also listen to a few sentences and then type them together: speech heard in the last 60 seconds and not typed yet is considered. An answer in a low voice, too faint for the activity bands, is looked for as well. If no sound is found, the line starts at the current position. The beeps of an alarm and the sound of a buzzer, which keeps the same loudness all the time, do not count as speech; a line gets their time only when nothing else was heard.
 - Times are best when you stop after a short stretch and type it; the playback mode "Stop after each" does that for you. You can also hear several lines and then type them in order: the tool divides the time by the length of each text and the pauses, and leaves out sound you did not type. With only a question typed, the range may at first include the answer; the two are parted once the answer is typed. If the division is wrong, drag the start and end on the waveform.
 - You can also go back to hear something again and start typing before it is said: the line gets the time of the speech you had heard that comes next after the point you went back to. If that speech has a line already, the new line gets the same time.
 - To listen again while typing, press −3 or +3 in the playback bar, or Alt+←/→. The line you are typing stays open; dragging the progress bar, jumping or clicking another line finishes it first. If you delete everything halfway, no empty line is left.
@@ -162,8 +162,8 @@ With the playback mode on "Stop after each", your hands stay on the typing box:
 
 Three buttons sit at the top right of the typing box; the cursor stays in the box when you press them. They act on the line being typed, or on the line just finished while the box is empty; the tooltip of the button then says which line that is. After you press one, the lines that were marked are named beside the title "Transcript".
 
-- "Readback": enters the same words as another line, open for changes, and notes which line it repeats.
-- "Overlap": this line was spoken at the same time as the one typed just before. Both get the mark "Overlap". Two lines on one channel get the same time; if the one before is on another channel, each keeps its own time. Press again to undo.
+- "Readback": enters the same words as another line, open for changes, and notes which line it repeats. With text in the box, that line is entered first and the same words are brought up again, so there will be two lines.
+- "Overlap": this line was spoken at the same time as the one typed just before. Both get the mark "Overlap". Two lines on one channel for the same piece of sound get the same time, also when you went back to hear it again and add the second; if the one before is on another channel, or was a separate piece of sound, each keeps its own time. Press again to undo.
 - "Unclear": mark a line only when you need to. Press again to undo. Write [unclear] for words you cannot hear; do not fill them in.
 
 When an urgent order is read back before it is finished: type the order, press "Readback" to bring up the same words, press "Overlap", then Enter. The tool never decides by itself that speech overlaps.
@@ -176,7 +176,7 @@ When an urgent order is read back before it is finished: type the order, press "
 - If a line is on the wrong channel, click its label and pick the right one. "Undo" takes it back.
 - Click any line to edit it; there is no need to change the channel first.
 - When there are lines on a channel you are not listening to, a button such as "+ V1: 8" appears beside the title "Transcript". Press it to hear that channel and list its lines as well.
-- "Export clip" starts with the channels being heard ticked; see [Exporting part of a recording](#exporting-part-of-a-recording). The SRT under "Export and manage" and the WAV in the results package are of the channel in the channel list; the review sheet has every channel.
+- "Export clip" starts with the channels being heard ticked; see [Exporting part of a recording](#exporting-part-of-a-recording). The SRT under "Export and manage" and the WAV in the results package are of the channel in the channel list; the package has the subtitles of each channel with lines, and the review sheet has every channel.
 
 ### Selecting and editing
 
@@ -400,7 +400,7 @@ The VDR clock may be wrong. Press "Not corrected" in the playback bar to open "R
 | "Audio (WAV)" in Export clip | The chosen range on the channels ticked; see [Exporting part of a recording](#exporting-part-of-a-recording) |
 | "Copy transcript" in Export clip | The lines in the chosen range on the channels ticked, with the same columns as "Copy transcript" below |
 | "Video (MP4)" in Export clip | Screens and ship's state of the chosen range, with the transcript and sound of the channels ticked; see [Making a video](#making-a-video) |
-| Export investigation results (ZIP) | Ten files, among them the case file, the review table of all channels, the WAV and SRT of the selected channel and the full event sequence; see [Contents of the exports](#contents-of-the-exports) |
+| Export investigation results (ZIP) | Among others the case file, the review table of all channels, the WAV of the selected channel, the SRT of each channel with lines and the full event sequence; see [Contents of the exports](#contents-of-the-exports) |
 | "Copy table" in Events | The events listed now, each with the ship's state at that time. Nothing is saved; paste it into Word or Excel. See [Events](#events) |
 | "Copy transcript" in Export and manage | The lines of all channels in the loaded range in time order, as three columns: time, recorded speech, remarks. Nothing is saved; paste it into Word or Excel |
 | Single files | The review CSV, or the SRT of this channel |
@@ -421,14 +421,16 @@ For example ten minutes of two microphones and one VHF:
 ![Choosing the range and exporting](https://newqqo.github.io/vdr-review/manual/clip.en.png)
 
 - The audio is one ZIP; each channel has its own WAV, time alignment and source manifest. If one of the channels has no recording in the range, the export stops and names it.
-- The transcript has the lines that overlap the range; no line is cut.
+- The transcript has the lines that overlap the range; no line is cut, while the audio and the video keep to the range. To compare them word by word, start before the first line and end after the last one.
 - "Whole recording (WAV)" ignores the range and exports the channels ticked from beginning to end.
 
 ### Making a video
 
 1. Choose the radar and ECDIS screens to show. To mark the other vessel on the plot, choose it under "Other vessel" first.
 2. Choose the range and tick the channels as in [Exporting part of a recording](#exporting-part-of-a-recording).
-3. Press "Video (MP4)". It can be 10 minutes at most; "Cancel export" stops it.
+3. Press "Video (MP4)". It can be 10 minutes at most; "Cancel export" stops it. The file name has the channels ticked.
+
+With several channels ticked, their sound is mixed in the video, and a short answer can be drowned by another channel. To hear one line clearly, make the video again with only that channel, or export "Audio (WAV)", which has one file for each channel.
 
 ![The finished video](https://newqqo.github.io/vdr-review/manual/video.en.png)
 
@@ -457,20 +459,20 @@ After extracting, use `SHA256SUMS.txt` to check the other nine files. In the ext
 
 For anyone who processes the exports with a program or an AI agent. The tool has no command line or network interface; work on the exported files.
 
-### The ten files of the results package
+### The files of the results package
 
 | File | Contents |
 | --- | --- |
 | `…_review_case.vdr.json` | The case file; "Open case" loads it again |
 | `all_channels_review.csv` | One row per line, with the ship state at the start of the line |
-| `<case>_<channel>_<start>-<end>.srt` | Subtitles of the selected channel, named as the WAV; a line not listened to yet, unclear or with its timing to confirm has a [mark] at its end |
+| `<case>_<channel>_<start>-<end>.srt` | Subtitles, one file for each channel with lines, or an empty one of the selected channel when there are none; same start and end as the WAV; a line not listened to yet, unclear or with its timing to confirm has a [mark] at its end |
 | `all_events.csv` | Events of every type, without the screen filter; event notes dated outside the loaded period are left out |
 | `review_sheet.html` | The printable transcript |
 | `handover_notes.txt` | Notes for the recipient: the range, the correction and its basis, and the time at second 0 of the subtitles and the WAV |
 | `<case>_<channel>_<start>-<end>.wav` | Audio of the selected channel; start and end are the displayed time, with the correction, and with three more digits (milliseconds) when not a whole second |
 | `…_time_alignment.json` | How the WAV relates to UTC (time alignment) |
 | `…_source_manifest.json` | Source files, decoding, gaps and hashes (source manifest) |
-| `SHA256SUMS.txt` | SHA-256 of the other nine files |
+| `SHA256SUMS.txt` | SHA-256 of all other files |
 
 File names, CSV headers and types follow the interface language; the names above are the English ones. The keys in every JSON file are fixed. CSV files are UTF-8 with a BOM and CRLF line ends, and every cell is quoted, except numbers and the UTC column in the values CSV and the raw sentences CSV. Text that begins with `=`, `+`, `-` or `@` gets a leading `'`, so a spreadsheet does not run it as a formula. In the transcript CSV the same goes for a speaker, text or original subtitle of digits only, such as `005`, `1-2` or `10:30`, which a spreadsheet would turn into 5, a date or a time. Except in the values CSV, every date and time ends with its zone, for example `UTC+8`: a spreadsheet then keeps it as text instead of showing only minutes and seconds.
 
