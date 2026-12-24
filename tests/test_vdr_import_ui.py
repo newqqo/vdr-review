@@ -1207,7 +1207,7 @@ def test_an_arrow_inside_a_subtitle_is_text_and_a_missing_empty_line_is_still_re
     result = ui(r"""
 const good='1\n00:00:01,000 --> 00:00:02,000\n航向 270 --> 280\n\n2\n00:00:03,000 --> 00:00:04,000\n穩住\n';
 const bad='1\n00:00:01,000 --> 00:00:02,000\n航向\n2\n00:00:03,000 --> 00:00:04,000\n穩住\n';
-let refused='';try{Editor.parseSrt(bad);}catch(e){refused=e.message;}
-console.log(JSON.stringify({texts:Editor.parseSrt(good).map(c=>c.text),refused:!!refused}));
+let refused='';try{require(SRC+'/srt.js').parseSrt(bad);}catch(e){refused=e.message;}
+console.log(JSON.stringify({texts:require(SRC+'/srt.js').parseSrt(good).map(c=>c.text),refused:!!refused}));
 """)
     assert result == {"texts": ["航向 270 --> 280", "穩住"], "refused": True}

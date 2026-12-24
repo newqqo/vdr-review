@@ -460,7 +460,7 @@ def test_zero_length_srt_entries_import_flagged_for_timing_review():
 @pytest.mark.parametrize("line,reason", [("00:00:01,000 --> 00:00:00,500", "結束早於開始"),
                                          ("00:00:60,000 --> 00:01:01,000", "分或秒超過 59")])
 def test_other_bad_srt_times_still_stop_the_import_and_name_the_line(line, reason):
-    result = run_node("const E=require(" + json.dumps(SRC + "/editor.js") + ");\n" + r"""
+    result = run_node("const E=require(" + json.dumps(SRC + "/srt.js") + ");\n" + r"""
 const srt='1\n00:00:00,000 --> 00:00:01,000\nok\n\n2\nLINE\nbad';
 try{E.parseSrt(srt);console.log(JSON.stringify({imported:true}));}catch(e){console.log(JSON.stringify({key:e.i18nKey,message:e.message}));}
 """.replace("LINE", line))

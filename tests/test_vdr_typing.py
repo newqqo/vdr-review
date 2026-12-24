@@ -825,7 +825,7 @@ def test_an_empty_line_inside_a_text_does_not_break_the_subtitle_file():
  // Two lines without a word: one of them has a speaker, which is something to read.
  editor.state().A1.push({...cue,id:90,spk:'',text:' ',start:30,end:31},{...cue,id:91,text:'',spk:'Pilot',start:32,end:33});
  $('exSrt').onclick();const srt=await blobs[0].text();
- console.log(JSON.stringify({back:Editor.parseSrt(srt).map(x=>x.text.trim()),numbers:srt.match(/^\d+$/gm),kept:editor.state().A1.map(c=>c.text)}));
+ console.log(JSON.stringify({back:require(SRC+'/srt.js').parseSrt(srt).map(x=>x.text.trim()),numbers:srt.match(/^\d+$/gm),kept:editor.state().A1.map(c=>c.text)}));
 """)
     assert result["back"] == ["Port ten\nStarboard five", "Steady\nas she goes", "Pilot："] and result["numbers"] == ["1", "2", "3"]
     assert result["kept"][0].startswith("Port ten\n\n")

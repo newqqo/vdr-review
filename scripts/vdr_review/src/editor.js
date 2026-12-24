@@ -14,6 +14,8 @@ const STRETCH=typeof module!=='undefined'&&module.exports?require('./stretch.js'
 const TYPED=typeof module!=='undefined'&&module.exports?require('./typed.js'):root.VDRTyped;
 /** @type {typeof import('./waves.js')} */
 const WAVES=typeof module!=='undefined'&&module.exports?require('./waves.js'):root.VDRWaves;
+/** @type {typeof import('./srt.js')} */
+const SRT=typeof module!=='undefined'&&module.exports?require('./srt.js'):root.VDRSrt;
 // A speaker-suggestion file is outside input: check every entry before it replaces the current
 // suggestions, so accepting one can never write an invalid speaker that blocks saving.
 function checkSuggestions(d){
@@ -112,117 +114,11 @@ function settleTimings(previous,state){
  }
  return changed;
 }
-// SRT times are relative to the audio handed to the transcription service, not
-// necessarily the current review window. Parse the whole file before any edit.
-function parseSrt(text){
- if(typeof text!=='string'||text.length>20000000||text.includes('\u0000'))throw editorError('srtInvalid');
- const input=text.replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n').trim();
- if(!input)throw editorError('srtEmpty');
- const blocks=input.split(/\n(?:[ \t]*\n)+/),got=[];
- if(blocks.length>200000)throw editorError('srtTooMany');
- for(let i=0;i<blocks.length;i++){
-  const lines=blocks[i].trim().split('\n'),k=lines.findIndex(l=>l.includes('-->'));
-  if(k<0||k>1||(k===1&&(!/^\d+$/.test(lines[0].trim())||lines[0].trim().length>1000)))throw editorError('srtBlockInvalid',{number:i+1});
-  const m=/^\s*(\d+):(\d{2}):(\d{2})[,.](\d{1,3})\s*-->\s*(\d+):(\d{2}):(\d{2})[,.](\d{1,3})\s*$/.exec(lines[k]);
-  if(!m)throw editorError('srtTimeFormat',{number:i+1});
-  const g=m.slice(1).map(Number),s=g[0]*3600+g[1]*60+g[2]+Number(m[4].padEnd(3,'0'))/1000,
-   e=g[4]*3600+g[5]*60+g[6]+Number(m[8].padEnd(3,'0'))/1000;
-  // A zero-length entry (end = start) is common in AI transcripts: it is kept and flagged for timing review on
-  // import. A minute or second above 59, an end before the start, or an absurd time still stops the import.
-  const reason=g[1]>59||g[2]>59||g[5]>59||g[6]>59?'srtReasonSixty':!Number.isFinite(s)||!Number.isFinite(e)||e>3155760000?'srtReasonRange':e<s?'srtReasonReversed':null;
-  if(reason)throw editorError('srtTimeInvalid',{number:i+1,line:lines[k].trim().slice(0,80),reason:tr(reason)},{reason:'editor.'+reason});
-  const body=lines.slice(k+1).join('\n').trim();
-  // An arrow inside a text ("270 --> 280") is text; a line that begins like a time is the next entry, without the empty line before it.
-  if(/^\s*\d+:\d{2}:\d{2}.*-->/m.test(body)||body.length>1000000)throw editorError('srtBodyInvalid',{number:i+1});
-  got.push({s,e,text:body,no:k===1?lines[0].trim():null});
- }
- return got;
-}
-async function readSrtFile(file){
- // Hash the original bytes, including BOM and line endings, before decoding.
- // Re-encoding File.text() would identify a different file in those cases.
- if(!file||typeof file.arrayBuffer!=='function'||file.size>20000000)throw editorError('srtInvalid');
- const bytes=await file.arrayBuffer();
- if(!(bytes instanceof ArrayBuffer)||bytes.byteLength>20000000)throw editorError('srtInvalid');
- const projectApi=typeof module!=='undefined'&&module.exports?require('./project.js'):root.VDRProject;
- const srt_sha256=await projectApi.sha256(bytes);
- return {got:parseSrt(new TextDecoder('utf-8').decode(bytes)),srt_sha256,srt_bytes:bytes.byteLength};
-}
-function receiptUtc(value,labelKey){
- const label=tr(labelKey),paramKeys={label:'editor.'+labelKey};
- if(typeof value!=='string')throw editorError('utcRequired',{label},paramKeys);
- const m=/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,3}))?Z$/.exec(value);
- if(!m)throw editorError('utcZRequired',{label},paramKeys);
- const [y,mo,d,h,mi,se]=m.slice(1,7).map(Number),t=Date.parse(value),v=new Date(t);
- if(y<100||!Number.isFinite(t)||v.getUTCFullYear()!==y||v.getUTCMonth()!==mo-1||v.getUTCDate()!==d||h>23||mi>59||se>59)
-  throw editorError('utcInvalid',{label},paramKeys);
- return t/1000;
-}
 // A moment in seconds as a date, to the nearest millisecond: a second with a fraction is seldom exact, and a date only cuts off.
 const isoAt=seconds=>new Date(Math.round(seconds*1000)).toISOString();
 // How far a case that begins at that date is from a period that begins at t0: a line gets the same time whichever way it comes.
 const shiftFrom=(date,t0)=>(Date.parse(date)-Math.round(t0*1000))/1000;
-function validateTranscriptionReceipt(data,recordingId,channels,same=null){
- const object=v=>v&&typeof v==='object'&&!Array.isArray(v),hash=/^[a-f0-9]{64}$/i;
- if(!object(data)||data.kind!=='vdr-transcription-export'||data.version!==1)throw editorError('receiptUnsupported');
- if(!hash.test(recordingId||'')||!hash.test(data.recording_id||'')||![recordingId.toLowerCase(),same?.keptAs].includes(data.recording_id.toLowerCase())&&
-  !(same?.contentId&&data.content_id===same.contentId))
-  throw editorError('receiptForeign');
- if(typeof data.channel!=='string'||! /^[ACMV][1-9][0-9]?$/.test(data.channel)||!Array.isArray(channels)||!channels.includes(data.channel))
-  throw editorError('receiptChannelMissing');
- const start=receiptUtc(data.source_start_utc,'sourceStart'),end=receiptUtc(data.source_end_utc,'sourceEnd');
- if(end<=start)throw editorError('receiptRangeInvalid');
- if(!Number.isFinite(data.display_tz_hours)||Math.abs(data.display_tz_hours)>14)throw editorError('receiptZoneInvalid');
- const correction=data.time_correction;
- if(!object(correction)||!Number.isFinite(correction.offset_s)||Math.abs(correction.offset_s)>3600||
-  typeof correction.basis!=='string'||correction.basis.length>10000||correction.basis.includes('\u0000')||(correction.offset_s&&!correction.basis.trim()))
-  throw editorError('receiptCorrectionInvalid');
- if(data.corrected_start_utc!=null&&Math.abs(receiptUtc(data.corrected_start_utc,'correctedStart')-start-correction.offset_s)>0.001)
-  throw editorError('receiptCorrectionMismatch');
- if(typeof data.audio_file!=='string'||!data.audio_file.trim()||data.audio_file.length>1000||/\u0000/.test(data.audio_file)||!hash.test(data.audio_sha256||''))
-  throw editorError('receiptAudioMissing');
- return {kind:data.kind,version:1,recording_id:recordingId.toLowerCase(),channel:data.channel,
-  source_start_utc:isoAt(start),source_end_utc:isoAt(end),
-  display_tz_hours:data.display_tz_hours,corrected_start_utc:isoAt((start+correction.offset_s)),
-  time_correction:{offset_s:correction.offset_s,basis:correction.basis},audio_file:data.audio_file,audio_sha256:data.audio_sha256.toLowerCase()};
-}
 const timingHelpKey=c=>c.timing_review?.reason==='srt_zero_duration'?'timingHelpSrt':'timingHelp';
-function srtAlignment(got,options){
- const o=options||{};
- if(!Array.isArray(got)||!got.length||got.some(c=>!Number.isFinite(c.s)||!Number.isFinite(c.e)||c.s<0||c.e<c.s))throw editorError('subtitleRangeInvalid');
- const offset=o.offsetSeconds==null?0:o.offsetSeconds;
- if(!Number.isFinite(o.t0)||!Number.isFinite(offset)||Math.abs(offset)>3600||
-  !Number.isFinite(o.displayTzHours)||Math.abs(o.displayTzHours)>14||!Array.isArray(o.channels)||!o.channels.includes(o.channel))
-  throw editorError('recordingSettingsInvalid');
- let zero,receipt=null;
- if(o.receipt){
-  receipt=validateTranscriptionReceipt(o.receipt,o.recordingId,o.channels,o.same);
-  if(receipt.channel!==o.channel)throw editorError('receiptChannelMismatch');
-  zero=Date.parse(receipt.source_start_utc)/1000;
-  const length=(Date.parse(receipt.source_end_utc)-Date.parse(receipt.source_start_utc))/1000;
-  if(got.some(c=>c.e>length+0.01))throw editorError('srtExceedsAudio');
- }else{
-  // datetime-local normalizes an exact minute to YYYY-MM-DDTHH:mm even when
-  // step permits milliseconds. Only seconds may be omitted; never the date.
-  const m=/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?$/.exec(String(o.localStart||'').trim());
-  if(!m)throw editorError('localStartRequired');
-  const [y,mo,d,h,mi,se]=m.slice(1,7).map(x=>Number(x||0)),ms=+(m[7]||'0').padEnd(3,'0'),t=Date.UTC(y,mo-1,d,h,mi,se,ms),v=new Date(t);
-  if(y<100||v.getUTCFullYear()!==y||v.getUTCMonth()!==mo-1||v.getUTCDate()!==d||h>23||mi>59||se>59)throw editorError('localStartInvalid');
-  zero=t/1000-o.displayTzHours*3600-offset;
- }
- const shift=zero-o.t0;
- if(got.some(c=>Math.abs(c.s+shift)>3155760000||Math.abs(c.e+shift)>3155760000))throw editorError('alignmentOutOfRange');
- return {shift,zero_utc:isoAt(zero),receipt,
-  start:got.reduce((n,c)=>Math.min(n,c.s),Infinity)+shift,end:got.reduce((n,c)=>Math.max(n,c.e),-Infinity)+shift};
-}
-function countSrtOverlaps(got,existing,shift){
- const ordered=existing.map(c=>[c.start,c.end]).sort((a,b)=>a[0]-b[0]||a[1]-b[1]),ranges=[];
- for(const r of ordered){const last=ranges[ranges.length-1];if(last&&r[0]<=last[1])last[1]=Math.max(last[1],r[1]);else ranges.push(r);}
- let count=0;for(const c of got){const start=c.s+shift,end=c.e+shift;let lo=0,hi=ranges.length;
-  while(lo<hi){const mid=(lo+hi)>>>1;if(ranges[mid][1]<=start)lo=mid+1;else hi=mid;}
-  if(lo<ranges.length&&ranges[lo][0]<end)count++;
- }return count;
-}
 function init(ctx){
 const {au,sel,T0,LT,ENV,KEY}=ctx,CH=ctx.channels,SAME={contentId:ctx.contentId,keptAs:ctx.keptAs},ENVD={rate:ctx.ENVR};
 const ui=VDRI18n.t;
@@ -1724,99 +1620,14 @@ $('loadP').onclick=async()=>{
 };
 $('imSrtBtn').onclick=()=>$('imSrt').click();$('imSugBtn').onclick=()=>$('imSug').click();
 $('imJson').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)return importFile(f);};
-// The importer is inline so colleagues can see the channel, complete date and
-// audio name together. A receipt stores raw source time: never apply OFS twice.
-const srtPanel=document.createElement('section');srtPanel.id='srtImportPanel';srtPanel.hidden=true;
-srtPanel.className='panel-sheet';Object.assign(srtPanel.style,{flexBasis:'100%',width:'100%'});
-const srtNode=(tag,id,text,parent=srtPanel)=>{const n=document.createElement(tag);if(id)n.id=id;if(text)n.textContent=text;parent.appendChild(n);return n;};
-const srtTitle=srtNode('h3','srtImportTitle','');ownText(srtTitle,()=>ui('srt.import'));srtTitle.style.margin='0 0 8px';
-staticText(srtNode('p','',''),'srtIntro');
-const channelLabel=srtNode('label','','');textSpan(channelLabel,'srtChannelLabel');
-const srtChannel=srtNode('select','srtImportChannel','',channelLabel);
-for(const ch of CH){const op=srtNode('option','',ch,srtChannel);op.value=ch;}
-const originLabel=srtNode('label','','');textSpan(originLabel,'srtOriginLabel');
-const srtOrigin=srtNode('select','srtImportOrigin','',originLabel);
-originLabel.style.display='inline-block';
-const receiptLabel=srtNode('label','','');textSpan(receiptLabel,'srtReceiptLabel');receiptLabel.style.display='block';receiptLabel.style.marginTop='10px';
-const srtReceiptFile=srtNode('input','srtReceiptFile','',receiptLabel);srtReceiptFile.type='file';srtReceiptFile.accept='.json,application/json';
-const manualRow=srtNode('label','srtManualRow','');textSpan(manualRow,'srtManualLabel');manualRow.style.display='block';manualRow.style.marginTop='10px';
-const srtLocalStart=srtNode('input','srtLocalStart','',manualRow);srtLocalStart.type='datetime-local';srtLocalStart.step='0.001';
-const zoneText=srtNode('span','','',manualRow);ownText(zoneText,()=>tr('srtZone',{zone:'UTC'+(LT>=0?'+':'')+(LT/3600)}));
-const srtPreview=srtNode('p','srtImportPreview','');srtPreview.style.whiteSpace='pre-line';
-const srtError=srtNode('p','srtImportError','');srtError.setAttribute&&srtError.setAttribute('role','alert');
-const srtApply=srtNode('button','srtImportApply',''),srtCancel=srtNode('button','srtImportCancel','');const nameSrtApply=()=>ownText(srtApply,()=>tr('srtApply',{channel:srtChannel.value}));nameSrtApply();ownText(srtCancel,()=>ui('common.cancel'));
-srtApply.type=srtCancel.type='button';srtCancel.className='ghost';srtCancel.style.marginLeft='8px';
-$('imSrtBtn').insertAdjacentElement('afterend',srtPanel);
-let pendingSrt=null,srtChoices=[],attachedReceipts=[],srtReadId=0,srtReceiptReadId=0;
-const receiptLabelText=r=>tr('receiptOption',{file:r.audio_file,time:isoAt((Date.parse(r.source_start_utc)/1000+OFS()+LT)).replace('T',' ').slice(0,23)});
-function selectedReceipt(){const m=/^receipt:(\d+)$/.exec(srtOrigin.value);return m?srtChoices[+m[1]]||null:null;}
-function alignment(){if(!pendingSrt)throw editorError('srtSelectFirst');
- if(srtOrigin.value!=='manual'&&!selectedReceipt())throw editorError('receiptReselect');
- return srtAlignment(pendingSrt.got,{receipt:selectedReceipt(),recordingId:ctx.recordingId,same:SAME,channels:CH,channel:srtChannel.value,
-  t0:T0,displayTzHours:LT/3600,offsetSeconds:OFS(),localStart:srtLocalStart.value});}
-function previewSrt(){ownText(srtError,'');nameSrtApply();manualRow.hidden=srtOrigin.value!=='manual';manualRow.style.display=manualRow.hidden?'none':'block';srtLocalStart.disabled=manualRow.hidden;
- try{const a=alignment(),r=a.receipt,existing=state[srtChannel.value]||[],overlaps=countSrtOverlaps(pendingSrt.got,existing,a.shift),
-   outside=pendingSrt.got.filter(c=>c.s+a.shift<0||c.e+a.shift>(ctx.dur||Infinity)).length,zero=pendingSrt.got.filter(c=>c.e===c.s).length;
-  // As the subtitles of this tool end: 〔聽不清楚〕, [Unclear].
-  const note=pendingSrt.got.map(c=>/(?:〔[^〔〕]+〕|\[[^\[\]]+\])\s*$/.exec(c.text)?.[0].trim()).find(Boolean),channel=srtChannel.value,had=existing.length;
-  const subtitleFile=pendingSrt.file,subtitleCount=pendingSrt.got.length,targetChannel=srtChannel.value;
-  ownText(srtPreview,()=>tr('srtPreviewFile',{file:subtitleFile,count:subtitleCount,channel:targetChannel})+
-   (r?tr('srtPreviewReceipt',{file:r.audio_file,hash:r.audio_sha256}):tr('srtManualWarning'))+
-   tr('srtPreviewRange',{zero:fmtDate(a.shift,OFS()),start:fmtDate(a.start,OFS()),end:fmtDate(a.end,OFS())})+
-   (had?tr('srtExisting',{channel,count:had,overlaps}):'')+(outside?tr('srtOutside',{count:outside}):'')+(zero?tr('srtPreviewZero',{count:zero}):'')+(note?tr('srtMarks',{mark:note}):'')+tr('srtVerify'));
-  srtApply.disabled=false;
- }catch(e){ownText(srtPreview,'');ownText(srtError,()=>errorText(e));srtApply.disabled=true;}}
-function refreshSrtOrigins(preferred=null){
- const saved=typeof ctx.exports==='function'?ctx.exports():[],all=[...(Array.isArray(saved)?saved:[]),...attachedReceipts];srtChoices=[];
- for(const value of all){try{const r=validateTranscriptionReceipt(value,ctx.recordingId,CH,SAME);
-   if(r.channel===srtChannel.value&&!srtChoices.some(p=>p.audio_sha256===r.audio_sha256&&p.source_start_utc===r.source_start_utc))srtChoices.push(r);
-  }catch(_){/* Foreign or obsolete descriptors never become alignment choices. */}}
- srtChoices.reverse();srtOrigin.innerHTML='';
- const op=srtNode('option','',tr('manualOrigin'),srtOrigin);op.value='manual';
- srtChoices.forEach((r,i)=>{const item=srtNode('option','',receiptLabelText(r),srtOrigin);item.value='receipt:'+i;});
- let index=preferred?srtChoices.findIndex(r=>r.audio_sha256===preferred.audio_sha256&&r.source_start_utc===preferred.source_start_utc):-1;
- if(index<0&&pendingSrt){const stem=s=>String(s).replace(/^.*[\\/]/,'').replace(/\.[^.]+$/,'').toLowerCase(),wanted=stem(pendingSrt.file);
-  index=srtChoices.findIndex(r=>stem(r.audio_file)===wanted);
-  // Not one of these names: the latest that is long enough for the subtitles.
-  const end=pendingSrt.got.reduce((n,c)=>Math.max(n,c.e),0);
-  if(index<0)index=srtChoices.findIndex(r=>(Date.parse(r.source_end_utc)-Date.parse(r.source_start_utc))/1000>=end-0.01);}
- srtOrigin.value=index>=0?'receipt:'+index:srtChoices.length?'receipt:0':'manual';previewSrt();
-}
-// The clock was corrected by so many seconds more: a start written by hand stays the same moment of the recording.
-function clockMoved(seconds){if(!pendingSrt)return;
- const chosen=srtOrigin.value,start=Date.parse(srtLocalStart.value+'Z');
- if(Number.isFinite(start))srtLocalStart.value=isoAt(start/1000+seconds).slice(0,23);
- refreshSrtOrigins();srtOrigin.value=chosen;previewSrt();}
-srtChannel.onchange=()=>refreshSrtOrigins();srtOrigin.onchange=previewSrt;srtLocalStart.oninput=previewSrt;srtLocalStart.onchange=previewSrt;
-srtCancel.onclick=()=>{srtReadId++;pendingSrt=null;srtPanel.hidden=true;};
-$('imSrt').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;const read=++srtReadId;pendingSrt=null;srtPanel.hidden=true;
- try{const source=await readSrtFile(f);if(read!==srtReadId)return;
-  pendingSrt={file:String(f.name||tr('srtFilename')).slice(0,1000),...source};srtChannel.value=sel.value;
-  srtLocalStart.value=isoAt((T0+LT+OFS())).slice(0,23);srtPanel.hidden=false;
-  refreshSrtOrigins();srtPanel.scrollIntoView({block:'nearest'});
- }catch(error){if(read===srtReadId)alert(tr('srtNotImported',{message:errorText(error)}));}};
-srtReceiptFile.onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f||!pendingSrt)return;const read=srtReadId,receiptRead=++srtReceiptReadId;srtApply.disabled=true;
- try{if(f.size>1000000)throw editorError('receiptTooLarge');
-  const data=JSON.parse((await f.text()).replace(/^\uFEFF/,'')),receipt=validateTranscriptionReceipt(data,ctx.recordingId,CH,SAME);
-  if(read!==srtReadId||receiptRead!==srtReceiptReadId||!pendingSrt)return;
-  if(receipt.channel!==srtChannel.value)throw editorError('receiptWrongChannel',{receipt:receipt.channel,selected:srtChannel.value});
-  attachedReceipts.push(receipt);refreshSrtOrigins(receipt);
- }catch(error){if(read===srtReadId&&receiptRead===srtReceiptReadId){ownText(srtError,()=>tr('receiptNotUsed',{message:errorText(error)}));srtApply.disabled=true;}}};
-srtApply.onclick=()=>{
- try{const a=alignment(),ch=srtChannel.value,got=pendingSrt.got,arr=state[ch]||[],overlaps=countSrtOverlaps(got,arr,a.shift);
+// Subtitles read in (srt.js): all of them enter the channel, or none.
+const srtImport=SRT.create({$,write:ownText,
+ rec:{id:ctx.recordingId,same:SAME,channels:CH,start:T0,zone:LT,duration:ctx.dur,receipts:()=>typeof ctx.exports==='function'?ctx.exports():[]},
+ clock:{offset:OFS,basis:()=>(ctx.extra.get()||{}).time_offset_basis||'',date:fmtDate},
+ lines:{channel:()=>sel.value,of:ch=>state[ch]||[],add(ch,got){
   if(!Number.isSafeInteger(uid+got.length))throw editorError('idOverflow');
-  if(arr.length&&!confirm(tr('srtAppendConfirm',{channel:ch,existing:arr.length,overlaps,count:got.length})))return;
-  const origin=/** @type {any} */({file:pendingSrt.file,srt_sha256:pendingSrt.srt_sha256,srt_bytes:pendingSrt.srt_bytes,
-   imported_at_utc:new Date().toISOString(),method:a.receipt?'export_receipt':'manual_local_time',zero_source_utc:a.zero_utc,
-   display_tz_hours:LT/3600,import_time_correction:{offset_s:OFS(),basis:(ctx.extra.get()||{}).time_offset_basis||''}});
-  if(a.receipt){origin.audio_file=a.receipt.audio_file;origin.audio_sha256=a.receipt.audio_sha256;}
-  const additions=got.map((c,i)=>{const start=c.s+a.shift,cue=/** @type {any} */({id:uid+i,start,end:c.e+a.shift,spk:'',text:c.text,orig:c.text,origNo:c.no,st:0,ovl:false,srt_source:origin,srt_range:[c.s,c.e]});
-   // Same rule as legacy zero-length entries: a 0.1 s placeholder that must be adjusted before review.
-   if(c.e===c.s){cue.end=start+0.1;cue.timing_review={reason:'srt_zero_duration',original_start:start,original_end:start,placeholder_seconds:0.1,origin_t0_utc:isoAt(T0)};}
-   return cue;});
-  const zero=additions.filter(c=>c.timing_review).length;
-  // Source/format/alignment checks and confirmation have all completed before
-  // changing a channel, recording an undo point or allocating permanent IDs.
+  const arr=state[ch]||[],additions=got.map((c,i)=>({id:uid+i,...c})),zero=additions.filter(c=>c.timing_review).length;
+  // The whole case is checked before the channel changes, an undo point is recorded or an id is given away.
   const combined=arr.concat(additions).sort((x,y)=>x.start-y.start||x.end-y.end);
   VDRProject.serializeProject({...projectPayload(),state:{...state,[ch]:combined},uid:uid+got.length});
   const held=leftAs;
@@ -1825,8 +1636,8 @@ srtApply.onclick=()=>{
   rememberEdit({ch,data:snapshotCues(arr),active:ch===sel.value?active:null,held:{before:held,after:leftAs}});
   state[ch]=combined;uid+=got.length;
   if(sel.value!==ch){sel.value=ch;sel.dispatchEvent(new Event('change'));}active=null;
-  save();render();pendingSrt=null;srtPanel.hidden=true;flash(()=>zero?tr('srtDoneZero',{count:got.length,channel:ch,zero}):tr('srtDone',{count:got.length,channel:ch}));
- }catch(error){ownText(srtError,()=>tr('srtPending',{message:errorText(error)}));srtApply.disabled=true;}};
+  save();render();flash(()=>zero?tr('srtDoneZero',{count:got.length,channel:ch,zero}):tr('srtDone',{count:got.length,channel:ch}));
+ }}});
 $('imSug').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
  let d,n;try{if(f.size>20*1024*1024)throw editorError('suggestionsInvalid',{detail:'size'});d=JSON.parse((await f.text()).replace(/^﻿/,''));
   if(!d||typeof d!=='object'||!('suggestions' in d)){alert(tr('notSuggestions'));return}n=checkSuggestions(d);}
@@ -1935,14 +1746,13 @@ function refreshLanguage(){
  }
  relabelWaves();
  projectZeroLabel.title=tr('legacyZeroHelp');
- for(const option of srtOrigin.children){const m=/^receipt:(\d+)$/.exec(option.value);
-  if(option.value==='manual')option.textContent=tr('manualOrigin');else if(m&&srtChoices[+m[1]])option.textContent=receiptLabelText(srtChoices[+m[1]]);}
+ srtImport.refreshLanguage();
  timingLabel();updProg();renderComposer();playIcons();drawStrip();drawWave();status();
  if(Date.now()<flashUntil&&flashContent)$('edsave').textContent=$('edsave').title=flashContent();
 }
 const disposeI18n=VDRI18n.onChange(()=>{refreshLanguage();if(dialog.open)previewHandoff();});
- return {state:()=>state,listed,clockMoved,render:()=>render(true),changed:save,dirty:files.dirty,disposeI18n,stopCache,caching:()=>!cacheOff&&cacheOK,leave(){finishCompose();flushTyping();leaving=true;},goBack,refreshMedia(){drawStrip();drawWave();},nudge};
+ return {state:()=>state,listed,clockMoved:srtImport.clockMoved,render:()=>render(true),changed:save,dirty:files.dirty,disposeI18n,stopCache,caching:()=>!cacheOff&&cacheOK,leave(){finishCompose();flushTyping();leaving=true;},goBack,refreshMedia(){drawStrip();drawWave();},nudge};
 }
-const api={init,createFileSession,checkSuggestions,settleTimings,parseSrt,readSrtFile,validateTranscriptionReceipt,srtAlignment,countSrtOverlaps};
+const api={init,createFileSession,checkSuggestions,settleTimings};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.Editor=api;
 })(typeof self!=='undefined'?self:this);
