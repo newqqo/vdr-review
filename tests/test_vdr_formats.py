@@ -1606,6 +1606,6 @@ const S={conning:{values:{rudder:[
 const times=v=>v?[v.report].flat().map(r=>r.t):null, snapshot=(rows,ms)=>rows.map(r=>[r.label(),times(conningValue(r,ms))]);
 console.log(JSON.stringify([snapshot(panelRows,100),snapshot(panelRows,102),snapshot(conningRows,100),snapshot(conningRows,101)]));
 """
-    # The panel has one row per input; the summary row holds the report of every input heard so far.
-    assert run_node(code) == [[["8", [100]], ["1", None]], [["8", [102]], ["1", [101]]],
-                              [["conn.row.rudder", [100]]], [["conn.row.rudder", [100, 101]]]]
+    # The panel has one row per input, in the order of the inputs; the summary row holds the report of every input heard so far.
+    assert run_node(code) == [[["1", None], ["8", [100]]], [["1", [101]], ["8", [102]]],
+                              [["conn.row.rudder", [100]]], [["conn.row.rudder", [101, 100]]]]
