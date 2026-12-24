@@ -243,7 +243,7 @@ function create(deps) {
           return VDRRadarView.wrapText(l.text, wide, s => ctx.measureText(s).width).map((s, i) => /** @type {[string, string, string, boolean]} */ ([i ? '' : head, i ? '' : l.who, s, l.to > x]));
         }).slice(-LINES);
         rows.forEach(([head, who, said, speaking], i) => {
-          const y = top + 18 + (i + .5) * 50;
+          const y = top + 12 + (i + .5) * 45;
           font(24, false, MONO); write(head, PAD, y, COLOR.faint);
           fit(who, PAD + 140, y, 240, 28, speaking ? COLOR.accent : COLOR.faint, true);
           font(32, true); write(said, PAD + words, y, speaking ? COLOR.text : COLOR.soft);
