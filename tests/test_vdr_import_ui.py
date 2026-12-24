@@ -1098,12 +1098,12 @@ def test_a_line_has_the_same_time_from_the_browser_copy_as_from_the_file():
     file = {**copy, "uid": 3, "state": {"A1": [line, {**line, "id": 2, "start": 40, "end": 41, "text": "同事的一句"}]}}
     result = on_disk(r"""
 (async()=>{
- const before=editor.state().A1.map(c=>[c.start,c.end]);await openImport(FILE);const summary=$('projectImportSummary').textContent;if(asked())merge();
- console.log(JSON.stringify({before,summary,texts:texts(),start:editor.state().A1[0].start}));
+ const before=editor.state().A1.map(c=>[c.start,c.end]);await openImport(FILE);console.log(JSON.stringify({before,asked:asked(),texts:texts(),start:editor.state().A1[0].start}));
 })();
 """.replace("FILE", json.dumps(file)), "storage.set('bound-key'," + json.dumps(json.dumps(copy)) + ");")
     assert result["before"] == [[20.982456140350877 + 10.123, 23.19298245614035 + 10.123]] and result["start"] == result["before"][0][0]
-    assert result["texts"] == ["先前的一句", "同事的一句"] and "新增 1 句 · 重複 1 句" in result["summary"]
+    # The file holds all that is kept here: it is opened without a question.
+    assert result["texts"] == ["先前的一句", "同事的一句"] and not result["asked"]
 
 
 def test_subtitles_two_people_read_in_and_corrected_before_saving_are_one_set():
