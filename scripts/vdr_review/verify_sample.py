@@ -658,7 +658,7 @@ def check_second_window(page, t0: int) -> dict:
 
 
 def check_coverage(page) -> list:
-    """#180: one row per source on top of "Streams", in every language; a click on a row goes to that time."""
+    """#180: one row per source in "Data check", in every language; a click on a row goes to that time."""
     page.locator("#toolDock [data-tab=stream]").click()
     rows = page.locator("#coverage .cov-row:not(.cov-axis)")
     rows.first.wait_for()

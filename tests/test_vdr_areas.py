@@ -27,7 +27,7 @@ def filled(cover, areas=4):
 
 def test_built_in_layouts_have_the_transcript_and_fill_the_workbench():
     r = case("built")
-    assert r["names"] == ["typing", "screens", "conning", "overview"] and r["max"] == 8 and len(set(r["panels"])) == 13
+    assert r["names"] == ["typing", "screens", "conning", "overview"] and r["max"] == 8 and len(set(r["panels"])) == 12
     assert r["opens"] == {"conning": "navigation"}
     for layout in r["each"]:
         assert "text" in layout["leaves"] and layout["checked"] and filled(layout["cover"], len(layout["leaves"])), layout
@@ -130,3 +130,5 @@ def test_a_layout_file_comes_back_and_anything_else_is_refused():
     assert r["bad"] == [None] * 16 and r["other"] == [None] * 4
     # Only what a layout is made of is read, and no area is smaller than its least share.
     assert r["extra"] == {"dir": "row", "sizes": [7.41, 92.59], "kids": ["map", "text"]}
+    # The check of the recording was a panel of its own up to 1.56: it is on top of "Data check" now.
+    assert r["former"] == [{"dir": "row", "sizes": [50, 50], "kids": ["text", "stream"]}, {"dir": "row", "sizes": [57.14, 42.86], "kids": ["text", "stream"]}]

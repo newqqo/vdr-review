@@ -147,8 +147,7 @@ def test_primary_map_composer_and_save_are_visible_without_modes_or_consent():
     for identity in ["map", "edcompose", "edcomposeAdd", "saveP", "loadP", "playbtn", "seek"]:
         assert markup.nodes[identity]["details"] == []
         assert "hidden" not in markup.nodes[identity]["attrs"]
-    for identity in ["transcriptionFlow", "navigationDetails", "viewOptions", "speakerOptions", "advancedOptions",
-                     "deliveryOptions", "dataDetails", "about"]:
+    for identity in ["transcriptionFlow", "navigationDetails", "viewOptions", "speakerOptions", "deliveryOptions", "about"]:
         assert markup.nodes[identity]["tag"] == "details"
         assert "open" not in markup.nodes[identity]["attrs"]
     # The few keys are on the page itself, not behind a button.
@@ -156,8 +155,7 @@ def test_primary_map_composer_and_save_are_visible_without_modes_or_consent():
     assert markup.nodes["edundo"]["details"] == []
     assert "navigationDetails" in markup.nodes["cv"]["details"]
     assert "navigationDetails" in markup.nodes["events"]["details"]
-    assert "advancedOptions" in markup.nodes["editmode"]["details"]
-    assert "viewOptions" in markup.nodes["edq"]["details"] and "viewOptions" in markup.nodes["edcompact"]["details"]
+    assert all("viewOptions" in markup.nodes[identity]["details"] for identity in ["edq", "edcompact", "editmode", "edadd"])
     assert "speakerOptions" in markup.nodes["spkbar"]["details"]
     assert "transcriptionFlow" in markup.nodes["imSrtBtn"]["details"]
     assert not {"showAux", "tileConsent", "tips", "tipsok"}.intersection(markup.nodes)
@@ -324,7 +322,7 @@ def test_every_panel_is_placed_by_the_layout_and_none_above_the_subtitle_list():
     # The panels are children of the workbench and stay there: layout.js only gives them a place. The second window
     # (second.js) takes panels over whole, on request, and never the transcript.
     panels = ["mapPanel", "toolDock", "edpanel"] + [name + "Details" for name in
-              ("radar", "wave", "event", "conning", "target", "digital", "raw", "navigation", "data", "stream")]
+              ("radar", "wave", "event", "conning", "target", "digital", "raw", "navigation", "stream")]
     for identity in panels:
         assert markup.nodes[identity]["parent"][1]["id"] == "workbench", identity
     for identity in panels[3:]:
@@ -1554,10 +1552,11 @@ def test_a_line_added_or_taken_out_at_the_end_stays_inside_the_recording():
 (async()=>{
  const open=async text=>{const data=doc();data.state.A1=[{...cue,id:1,start:590,end:600,text,orig:''}];data.uid=2;await load(data);selectCue(1);};
  const last=()=>{const c=editor.state().A1.at(-1);return [+c.start.toFixed(1),+c.end.toFixed(1),c.text,!!$('edlist').querySelector('.er[data-id="'+c.id+'"]')];};
- await open('Port ten');au.currentTime=ctx.dur;$('edadd').onclick();const blank=last();
+ await open('Port ten');au.currentTime=ctx.dur;$('viewOptions').open=true;$('edadd').onclick();const blank=last(),covered=$('viewOptions').open;
  await open('Port ten sir. Port ten now.');const box=subtitleText(1);box.selectionStart=14;box.selectionEnd=27;au.currentTime=ctx.dur;
  $('edtool').events.click({target:{closest:()=>({dataset:{a:'extract'}})}});
- console.log(JSON.stringify({blank,taken:last()}));
+ console.log(JSON.stringify({blank,covered,taken:last()}));
 })();
 """)
-    assert result == {"blank": [599.6, 600, "", True], "taken": [599.6, 600, "Port ten now.", True]}
+    # The open options do not stay over the line that was added.
+    assert result == {"blank": [599.6, 600, "", True], "covered": False, "taken": [599.6, 600, "Port ten now.", True]}

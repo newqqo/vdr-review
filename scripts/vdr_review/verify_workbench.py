@@ -544,11 +544,11 @@ def run_cue_click(browser, html: Path, fixture: Path, out: Path) -> dict:
         page.wait_for_function("__vdrReview.player.paused&&!__vdrReview.player.seeking&&Math.abs(__vdrReview.player.currentTime-12.85)<.05")
         assert page.locator("#edtool [data-a='del']").is_visible()
         seek(page, 14.5)
-        page.locator("#advancedOptions > summary").click()
+        page.locator("#viewOptions > summary").click()
         page.locator("#editmode").check()
         page.keyboard.press("Escape")
         page.locator("#edtool [data-a='setE']").click()
-        page.locator("#advancedOptions > summary").click()
+        page.locator("#viewOptions > summary").click()
         page.locator("#editmode").uncheck()
         page.keyboard.press("Escape")
         shortcut = current_project(page)
@@ -698,9 +698,9 @@ def map_snapshot(page) -> dict:
 
 
 def assert_default_folds(page) -> dict:
-    folds = page.locator("#transcriptionFlow,#navigationDetails,#viewOptions,#speakerOptions,#advancedOptions,#deliveryOptions,#dataDetails,#about").evaluate_all(
+    folds = page.locator("#transcriptionFlow,#navigationDetails,#viewOptions,#speakerOptions,#deliveryOptions,#about").evaluate_all(
         "els=>Object.fromEntries(els.map(e=>[e.id,{tag:e.tagName,open:e.open}]))")
-    assert set(folds) == {"transcriptionFlow", "navigationDetails", "viewOptions", "speakerOptions", "advancedOptions", "deliveryOptions", "dataDetails", "about"}
+    assert set(folds) == {"transcriptionFlow", "navigationDetails", "viewOptions", "speakerOptions", "deliveryOptions", "about"}
     assert page.locator("#keyHints kbd").all_text_contents() == ["Enter", "Esc", "Alt+←"]
     assert all(value["tag"] == "DETAILS" and not value["open"] for value in folds.values()), folds
     assert not page.locator("#editmode").is_checked()
@@ -1213,12 +1213,13 @@ def run(browser, html: Path, fixture: Path, out: Path) -> dict:
         validate_layout(result["narrow"], narrow=True)
         page.screenshot(path=str(out / "workbench-narrow.png"), full_page=True)
         page.set_viewport_size({"width": 1440, "height": 1000})
-        page.locator("#advancedOptions summary").first.click()
-        assert page.locator("#editmode").is_visible()
+        page.locator("#viewOptions summary").first.click()
+        assert page.locator("#editmode").is_visible() and not page.locator("#edadd").is_visible()
         page.locator("#editmode").check()
         assert page.locator("body").evaluate("e=>e.classList.contains('editing')")
+        assert page.locator("#edadd").is_visible()
         page.locator("#editmode").uncheck()
-        page.locator("#advancedOptions summary").first.click()
+        page.locator("#viewOptions summary").first.click()
         result["typing"] = direct_typing(page, out)
         result["typing"].pop("project")
         page.screenshot(path=str(out / "workbench-typed.png"), full_page=True)
