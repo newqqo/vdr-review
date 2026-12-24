@@ -298,7 +298,7 @@ def check_event_marks(page, t0: int) -> dict:
     page.mouse.move(where["x"], where["y"])
     title = page.locator("#seekmap").get_attribute("title")
     assert "16:00:34" in title and "SYNTHETIC CPA TCPA ALARM" in title and "點選" not in title, title
-    where = page.evaluate(MARK_X_JS, 20.0)
+    where = page.evaluate(MARK_X_JS, 20.5)  # the middle of a second: a pixel is a tenth of one, and the tip cuts the rest off
     page.mouse.move(where["x"], where["y"])
     quiet = page.locator("#seekmap").get_attribute("title")
     assert quiet.startswith("16:00:20") and "點選跳到該時間" in quiet and "ALARM" not in quiet, quiet
