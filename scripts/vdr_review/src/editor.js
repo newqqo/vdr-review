@@ -1054,9 +1054,11 @@ const moment=()=>{
  const p=replay();if(p)return {t:p.to,playing:false,back:null};
  const over=steps.before();if(over!=null)return {t:over,playing:false,back:null};
  const t=au.currentTime||0;if(steps.mode!=='parts')return {t,playing:!au.paused,back};
- // Stopping after each part, a step back within one leaves the line about as much of it as was heard.
- const part=steps.at(),had=au.paused&&part?back?.parts[lineChannel()]:null;
- return {t:had&&t>=had[0]-0.3?Math.max(t,Math.min(had[1],part.to)):t,playing:!au.paused,back:null};
+ // Stopping after each part, a step back within one leaves the line about as much of it as was heard; once some of it
+ // was played again, about the sentence stopped in.
+ const ch=lineChannel(),part=steps.at(),had=au.paused&&part?back?.parts[ch]:null,end=had&&t>=had[0]-0.3?Math.min(had[1],part.to):t;
+ const heard=end<=t?t:reach<=(run[ch]??reach)+0.3?end:hears(ch,{t:end,playing:false}).find(([a,b])=>a<t&&b>t)?.[1]??t;
+ return {t:heard,playing:!au.paused,back:null};
 };
 function hears(ch,{t,playing},more={}){
  const p=replay(),part=p||(steps.mode==='parts'?steps.at():null);
@@ -1078,15 +1080,18 @@ function ahead(ch,{t,back}){
  // Another line for speech that has one takes the same time, if it comes at once.
  return free.length?free:known.length&&known[0][0]-t<3?known:null;
 }
-// For a channel changed to: the speech heard since, from its beginning, or else what was just played on the others, as
-// it sounds here, and as it sounded there where this one has nothing.
+// For a channel changed to: what was heard since, from its beginning, or else what was just played on the others: first
+// speech that has no line on any of them, as it sounds here, and as it sounded there where this one has nothing.
 function changedTo(ch,{t,playing}){
  const e=elsewhere[ch];if(!e||e.from>=t)return [];
+ const typed=typedUntil(e.chs,e.from,t),now=hears(ch,{t,playing},{since:Math.min(typed,since[ch])}).filter(p=>p[1]>since[ch]+0.1);
+ if(now.length)return now;
+ if(HEARD.without(hears(ch,{t,playing},{level:STRETCH.QUIET}),taken(ch,since[ch],t)).some(([a,b])=>b-a>=0.5))return [];
  const part=from=>{const here=hears(ch,{t,playing},{since:from}),there=e.chs.flatMap(x=>hears(x,{t,playing:false},{since:from})).filter(([s])=>s<since[ch]-0.3);
   for(const p of there.sort((a,b)=>a[0]-b[0]))if(!here.some(q=>q[0]<p[1]&&q[1]>p[0]))here.push([p[0],Math.min(p[1],since[ch])]);
   return here.sort((a,b)=>a[0]-b[0]);};
- const typed=typedUntil(e.chs,e.from,t),list=part(typed),now=list.filter(p=>p[1]>since[ch]+0.1);
- if(now.length||list.length&&t-until({phrases:list})<=6)return now.length?now:list;
+ const free=HEARD.without(hears(ch,{t,playing},{since:e.from}),[ch,...e.chs].flatMap(x=>taken(x,e.from,t)));
+ for(const list of [free,part(typed)])if(list.length&&t-until({phrases:list})<=6)return list;
  // All of it typed on the others: the last of it once more.
  const last=e.chs.flatMap(linesOn).find(c=>c.end===typed);
  return last&&t-last.end<=6?part(last.start):[];
@@ -1097,9 +1102,10 @@ const standing=(s,{t,playing})=>!playing&&!s.items.some(i=>i.ahead)&&s.at!=null&
  &&s.at>s.phrases[0][0]&&(run[s.ch]??0)<until(s)&&s.items.filter(i=>!i.over&&lineOn(s.ch,i.id)).length<s.phrases.length;
 function listened(ch,at=moment()){
  const s=stretches[ch]?.items.length?stretches[ch]:null,{t,playing}=at;
- // Gone back a little and stopped before the speech typed last: what was played there and has no line yet.
- if(s&&run[ch]<t&&t<s.phrases[0][0]+0.3){
-  const said=HEARD.without(hears(ch,at,{since:run[ch]}),[...taken(ch,run[ch],t),[s.phrases[0][0],Infinity]]);if(said.length)return {list:said};}
+ // Gone back a little and stopped before the line typed last: what was played there and has no line yet.
+ const last=s&&!at.same&&run[ch]<t?lineOn(ch,s.items[s.items.length-1].id):null;
+ if(last&&t<last.start+0.3){
+  const said=HEARD.without(hears(ch,at,{since:Math.min(since[ch],run[ch])}).filter(p=>p[1]>run[ch]+0.3),[...taken(ch,0,t),[last.start,Infinity]]);if(said.length)return {list:said};}
  const next=s&&(at.same||standing(s,at))?null:ahead(ch,at);if(next)return {list:next,ahead:true};
  const part=steps.at(),changed=s||replay()?[]:changedTo(ch,at);let list=changed.length?changed:hears(ch,{t,playing});
  // With nothing at the level of speech, a low voice.
@@ -1108,13 +1114,13 @@ function listened(ch,at=moment()){
  const p=replay();if(!list.length&&p)list.push([Math.min(p.from+0.3,p.to),Math.max(p.from+0.4,p.to-0.3)]);
  if(!list.length&&part&&t-part.first>0.3)list.push([part.first,playing?part.last:Math.min(t,part.last)]);
  if(s){
-  const more=HEARD.without(list,[[NEVER,until(s)]]);
-  if(more.length)return {list:more};
+  const more=HEARD.without(list,[[NEVER,until(s)]]),free=more.length?HEARD.without(more,taken(ch,more[0][0],t)):[];
+  if(more.length)return {list:free.length?free:more};
   // One long run of sound, and listening went on after the last line was finished: the rest of the run.
   if(t<until(s)&&s.at!=null&&t-s.at>1.5)return {list:[[s.at,playing?until(s):t]],cut:s.at};
   if(s.at!=null&&t-s.at>0.5){const said=low(Math.max(until(s),s.at));if(said.length)return {list:said};}
   // Nothing new since: another line for the same speech, or, listening on for longer, one for no speech at all.
-  if(t>=s.phrases[0][0]){if(t-Math.max(until(s),s.at??0)<=6)return {again:s};
+  if(at.same||t>=s.phrases[0][0]){if(t-Math.max(until(s),s.at??0)<=6)return {again:s};
    if(!p){const beeps=HEARD.without(hears(ch,{t,playing},{tones:null}),[[NEVER,until(s)]]);return beeps.length?{list:beeps}:null;}}
  }
  if(!list.length)list=low(0);
@@ -1711,7 +1717,7 @@ function finishComposeOnSeek(e){if(ownSeek(e))return;
  if(nudgeAt!=null&&Math.abs(t-nudgeAt)<0.25){
   if(composeEntry)composeEntry.resumed=true;
   // Stepping back within the same speech is hearing it again; further back is listening to something else.
-  else for(const ch of heardOn())if(t<(stretches[ch]?stretches[ch].phrases[0][0]-3:since[ch]??0)){since[ch]=t;delete stretches[ch];}
+  else for(const ch of heardOn())if(t<(stretches[ch]?stretches[ch].phrases[0][0]-3:since[ch]??0)){since[ch]=t;if(stretches[ch])delete elsewhere[ch];delete stretches[ch];}
   return;}
  nudgeAt=null;finishCompose();
  // A jump to where playback stands hears nothing anew.
