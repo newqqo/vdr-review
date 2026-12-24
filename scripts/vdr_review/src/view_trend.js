@@ -17,7 +17,7 @@
 
   /**
    * @typedef {[number, number]} Point UTC ms and value
-   * @typedef {{ label: () => string, points: Point[], order: boolean, step: boolean, limit: number, hold: boolean, demand?: boolean, ahead?: boolean }} Series demand: an order to the engine (PRC); ahead: the sign says ahead or astern, not the rotation
+   * @typedef {{ label: () => string, brief?: () => string, points: Point[], order: boolean, step: boolean, limit: number, hold: boolean, demand?: boolean, ahead?: boolean }} Series brief: what the legend says of a long label; demand: an order to the engine (PRC); ahead: the sign says ahead or astern, not the rotation
    * @typedef {{ key: string, title: () => string, min: number, max: number, sided: boolean, signed: boolean, levels: boolean,
    *   tick: (value: number) => string, text: (value: number) => string, series: Series[] }} Lane
    * @typedef {{ tr: (key: string, params?: object) => string, sourceLabel: (port: any) => string,
@@ -158,8 +158,10 @@
     const joined = sources.length === 1 ? speedOrders : [];
     for (const source of sources) {
       const groups = [...grouped(speeds.filter(x => x.source === source && x.rpm != null), rpmId)].sort(byId);
+      // Two names from the maker's layout do not fit in one legend: there the identifier and the inferred role are enough.
+      const brief = (/** @type {any} */ x) => source === 'X' && new Set(groups.map(([, rows]) => rows[0].n)).size === groups.length ? { brief: () => [x.n, x.role ? tr('conn.role.' + x.role) : ''].filter(Boolean).join(tr('conn.sep')) } : {};
       speedLane('rpm' + source, 'conn.row.rpm' + source, [...groups.map(([id, rows]) => ({ ...line(joined.length && groups.length === 1 && 'ES'.includes(source) ? () => tr('trend.actual') : () => rowLabel('rpm' + id),
-        points(rows, x => x.rpm), rows[0].role === 'order'), ahead: !!rows[0].ahead })), ...joined]);
+        points(rows, x => x.rpm), rows[0].role === 'order'), ...brief(rows[0]), ahead: !!rows[0].ahead })), ...joined]);
     }
     if (!joined.length) speedLane('prcRpm', 'conn.row.prc', speedOrders);
     const pitches = [...grouped(speeds.filter(x => x.pitch != null), rpmId)].map(([id, rows]) => /** @type {[string, Point[]]} */ ([id, points(rows, x => x.pitch)])).filter(([, list]) => varies(list));
@@ -386,7 +388,7 @@
         if (pen + 40 * px > right) break;
         ctx.strokeStyle = ink; ctx.lineWidth = 2 * px; ctx.setLineDash(s.order ? [6 * px, 4 * px] : []);
         ctx.beginPath(); ctx.moveTo(pen, base - 4 * px); ctx.lineTo(pen + 16 * px, base - 4 * px); ctx.stroke(); ctx.setLineDash([]);
-        pen += 20 * px; write(s.label(), '#5b6b6f');
+        pen += 20 * px; write((s.brief || s.label)(), '#5b6b6f');
       }
     });
   }
