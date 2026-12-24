@@ -12,7 +12,7 @@ import zipfile
 
 from verify_furuno import finish_load
 from verify_longform import BROWSERS, enable_virtual_project_file, reveal_control, set_editmode, save_project, TAIPEI, tick_channels
-from verify_workbench import create_workbench_fixture, upload_project
+from verify_workbench import create_workbench_fixture, open_project
 
 
 def inspect_handoff(path: Path, recording_id: str) -> None:
@@ -82,10 +82,7 @@ def exercise(browser, html: Path, source: Path) -> None:
 
     context, page = open_case()
     try:
-        upload_project(page, "synthetic.vdr.json", saved)
-        reveal_control(page, "#projectImportReplace")
-        page.locator("#projectImportReplace").click()
-        page.locator("#projectImportPanel").wait_for(state="hidden")
+        open_project(page, "synthetic.vdr.json", saved)
         assert save_project(page)["state"]["A1"] == cues
         # Going to a line does not confirm it. The date and zone
         # remain visible even with the clock correction panel closed.

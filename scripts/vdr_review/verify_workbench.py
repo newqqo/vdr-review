@@ -17,7 +17,7 @@ import traceback
 
 from verify_longform import (BROWSERS, ROOT, START, TAIPEI, diagnostic, emit,
                              enable_virtual_project_file, minute_path,
-                             reveal_control, set_editmode, save_project, seek, wait_until, ticked_channels)
+                             set_editmode, save_project, seek, wait_until, ticked_channels)
 from verify_multitrack import label_click, load, synthetic_record, wait_waves, wave_click
 
 
@@ -237,11 +237,7 @@ def run_transcript_layout(browser, html: Path, fixture: Path, out: Path) -> dict
         enable_virtual_project_file(page)
         base = current_project(page)
         incoming = layout_project(base)
-        upload_project(page, "SYNTHETIC_LAYOUT_72_CUES.vdr.json", incoming)
-        reveal_control(page, "#projectImportReplace")
-        evidence["allow_replace"] = True
-        page.locator("#projectImportReplace").click()
-        page.locator("#projectImportPanel").wait_for(state="hidden")
+        open_project(page, "SYNTHETIC_LAYOUT_72_CUES.vdr.json", incoming)
         page.wait_for_function("document.querySelectorAll('#edlist .er').length===18")
         assert page.locator("#waveDetails").evaluate("e=>e.open")
         assert page.locator("#edwaveRows .wave-track:visible").count() == 4
@@ -358,11 +354,7 @@ def run_cue_click(browser, html: Path, fixture: Path, out: Path) -> dict:
         result["load"] = load(page, fixture, 4)
         enable_virtual_project_file(page)
         expected = cue_click_project(current_project(page))
-        upload_project(page, "SYNTHETIC_CUE_CLICK_REVIEWED.vdr.json", expected)
-        reveal_control(page, "#projectImportReplace")
-        evidence["allow_replace"] = True
-        page.locator("#projectImportReplace").click()
-        page.locator("#projectImportPanel").wait_for(state="hidden")
+        open_project(page, "SYNTHETIC_CUE_CLICK_REVIEWED.vdr.json", expected)
         page.wait_for_function("document.querySelectorAll('#edlist .er').length===18")
         page.evaluate("""() => {
           const p=__vdrReview.player,d=Object.getOwnPropertyDescriptor(p,'currentTime');
@@ -657,12 +649,7 @@ def open_workbench(browser, html: Path):
     page.on("download", lambda item: evidence["downloads"].append(item.suggested_filename))
     def dialog(item):
         evidence["dialogs"].append({"type": item.type, "message": item.message})
-        # Only the explicit source-bound project reopen is expected to confirm.
-        if (item.type == "confirm" and evidence.get("allow_replace", False)
-                and item.message.startswith("確定取代目前全部聽打內容？")):
-            item.accept()
-        else:
-            item.dismiss()
+        item.dismiss()
     page.on("dialog", dialog)
     page.goto(html.resolve().as_uri())
     return context, page, evidence
@@ -1031,10 +1018,22 @@ def current_project(page) -> dict:
     return save_project(page, page.evaluate("__longformWrites.length"))
 
 
+def case_file(name: str, value: dict) -> dict:
+    return {"name": name, "mimeType": "application/json", "buffer": json.dumps(value, ensure_ascii=False).encode("utf-8")}
+
+
 def upload_project(page, name: str, value: dict) -> None:
-    page.locator("#imJson").set_input_files({"name": name, "mimeType": "application/json",
-                                           "buffer": json.dumps(value, ensure_ascii=False).encode("utf-8")})
+    """With something on screen, a chosen case file is shown first."""
+    page.locator("#imJson").set_input_files(case_file(name, value))
     page.locator("#projectImportPanel").wait_for(state="visible")
+
+
+def open_project(page, name: str, value: dict) -> None:
+    """With nothing on screen, a chosen case file is opened at once."""
+    assert page.locator("#edlist .er").count() == 0
+    page.locator("#imJson").set_input_files(case_file(name, value))
+    page.locator("#edlist .er").first.wait_for()
+    assert page.locator("#projectImportPanel").is_hidden()
 
 
 def merge_checks(page, out: Path) -> dict:
@@ -1050,6 +1049,7 @@ def merge_checks(page, out: Path) -> dict:
     ]
     incoming["uid"] = 9003
     upload_project(page, "SYNTHETIC_WORKBENCH_COMPANY.vdr.json", incoming)
+    assert page.locator("#projectImportPanel h3").inner_text() == page.locator("#loadP").inner_text()
     page.screenshot(path=str(out / "workbench-merge-preview.png"), full_page=True)
     page.locator("#projectImportCancel").click()
     page.locator("#projectImportPanel").wait_for(state="hidden")
@@ -1111,13 +1111,8 @@ def reopen_project(browser, html: Path, fixture: Path, out: Path) -> dict:
         destination = out / "SYNTHETIC_WORKBENCH.vdr.json"
         expected = json.loads(destination.read_text(encoding="utf-8"))
         page.locator("#imJson").set_input_files(str(destination))
-        page.locator("#projectImportPanel").wait_for(state="visible")
-        opener = page.locator("#projectImportReplace")
-        assert opener.is_visible() and opener.get_attribute("class") == "pbtn", "A blank session must offer the whole case first"
-        assert opener.inner_text() == "開啟案件（含事件筆記與校時）"
-        opener.click()
-        page.locator("#projectImportPanel").wait_for(state="hidden")
         page.wait_for_function("Array.from(document.querySelectorAll('#edlist .tx')).some(e=>e.value==='合成聽寫第一句（已編輯）')")
+        assert page.locator("#projectImportPanel").is_hidden(), "With nothing on screen the whole case opens at once"
         actual = save_project(page)
         assert actual["state"] == expected["state"], "Saved and reopened cue state differs"
         for key in ("events", "time_offset_s", "time_offset_basis", "ais_source", "own_dims"):
