@@ -106,3 +106,8 @@ def test_a_furuno_contact_that_changed_often_before_the_period_is_listed():
 
 def test_a_line_marked_unclear_is_listed_without_words():
     assert case("unclear") == ["07:00:05 | Transcript | M1 | Unclear"]
+
+
+def test_the_acknowledgements_of_two_alarms_are_told_apart():
+    rows = [row.split(" | ") for row in case("acknowledged")]
+    assert [row[-1] for row in rows] == ["— → Occurrence", "— → Occurrence", "— → RAP", "— → VDR", "Occurrence → Recovery", "RAP → VDR"]

@@ -57,7 +57,7 @@ const isDigestPath = (path) => /(?:^|[\\/])\d{10}[\\/]digest\.txt$/i.test(String
 function isRecordPath(path) { const s = stampOf(path); return !!s && (s.kind === 'ogg' || s.kind === 'dat'); }
 function isHldbPath(path) { return !!stampOf(path) || isDigestPath(path); }
 
-// digest.txt：每行「32 位十六進位 MD5、兩個空白（或空白＋*）、檔名」。看不懂的行就整份不用。
+// digest.txt：每行「32 位十六進位 MD5、兩個空白（或空白＋*）、檔名」。空的、有看不懂的行（例如複製中斷）就整份不用，當作沒有。
 function parseDigest(bytes, path) {
   const lines = latin1(bytes).split(/\r?\n/), map = new Map();
   if (lines[lines.length - 1] === '') lines.pop();
@@ -136,16 +136,16 @@ function oggStream(bytes, path) {
   if (rate < 8000 || rate > 48000 || !Number.isSafeInteger(samples) || samples <= 0 || samples > MAX_FILE_S * rate) bad();
   return { rate, samples };
 }
-// NMEA：「分:秒.百分秒;S<串口>;句子」。時取自檔名；比檔名早 1 秒以上的是過了整點（下一個小時）。看不懂的行略過並計數。
+// NMEA：「分:秒.百分秒;S<串口>;句子」，沒有時：取離前一行（第一行是檔名的時刻）最近的那個小時。看不懂的行略過並計數。
 function parseLog(bytes, start, path = '') {
   const out = [], hour = Math.floor(start / 3600000) * 3600000;
-  let skipped = 0;
+  let skipped = 0, last = start;
   for (const line of latin1(bytes).split(/\r?\n/)) {
     if (!line) continue;
     const m = LINE_RE.exec(line), min = m ? +m[1] : NaN, sec = m ? +m[2] : NaN;
     if (!m || !(min <= 59) || !(sec < 60) || !/^[$!]/.test(m[4])) { skipped++; continue; }
     let t = hour + min * 60000 + Math.round(sec * 1000);
-    if (t < start - 1000) t += 3600000;
+    t += Math.round((last - t) / 3600000) * 3600000; last = t;
     out.push({ t, port: 'c' + +m[3], s: m[4] });
   }
   out.skipped = skipped;
@@ -255,7 +255,8 @@ async function indexEntries(entries, onProgress, options = {}) {
   for (const [key, e] of digests) {
     if (!folders.has(key)) { skipped.push(e.path); continue; }
     if (!e.file?.arrayBuffer) throw coreError('hldb.read', { path: e.path });
-    lists.set(key, { path: e.path, map: parseDigest(new Uint8Array(await e.file.arrayBuffer()), e.path) });
+    const bytes = new Uint8Array(await e.file.arrayBuffer());
+    try { lists.set(key, { path: e.path, map: parseDigest(bytes, e.path) }); } catch (_) { skipped.push(e.path); }
   }
   let reused = 0;
   const read = await mapLimit(records, READ_CONCURRENCY, async (r) => {
@@ -324,7 +325,7 @@ async function indexEntries(entries, onProgress, options = {}) {
   }
   for (const x of inis) if (!config || x.e.path !== config.path) skipped.push(x.e.path);
   return { audio, logs, screens, unsupportedLogs: [], skipped, reused, channelInfo, hldbFiles, unread,
-    hldb: { folders: check.folders, files: { audio: records.length - logs.length, nmea: logs.length, screens: hlv.length, settings: inis.length },
+    hldb: { folders: check.folders, files: { audio: records.filter(r => r.kind === 'ogg').length, nmea: records.filter(r => r.kind === 'dat').length, screens: hlv.length, settings: inis.length },
       digest: check, alignment, config, empty_audio: empty } };
 }
 // 一個 .ogg 檔整檔解碼（瀏覽器 WebAudio，以檔案本身的取樣率解碼，不重新取樣）。

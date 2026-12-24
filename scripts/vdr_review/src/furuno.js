@@ -595,7 +595,8 @@ function digitalTimeline(records) {
 // 這一段沒有年月日：時間取前段的時分秒，日期取離區塊時間最近的那一天，且須落在區塊前後 60 秒內，否則略過並計數。
 const ALARM_RE = /^\d{1,4}\/\d{1,2}\/\d{1,2}\/(\d{2})\/(\d{2})\/(\d{2})\/(\d{3})\/\d+:<[^>]*>[^|]*\|(.*)$/;
 // 分檔版（split）的欄位不同（依實例推定）：類別|項目|值|結果|，例如 Alarm|<輸入> No Connection|<編號>|Occurrence|。
-// 依「類別＋項目」追蹤狀態變化；內容列出類別、項目與值，結果當成狀態。類別 Alarm、Alarm ACK 的值是面板代碼（操作手冊 OME-44370 第 3.2 節）。
+// 依「類別＋項目」追蹤狀態變化；內容列出類別、項目與值，結果當成狀態。類別 Alarm、Alarm ACK 的值是面板代碼（操作手冊 OME-44370 第 3.2 節），
+// 各個代碼分開追蹤：Alarm ACK 的項目都相同，只有代碼說明確認的是哪一個警報。
 function parseAlarmText(text, blockStart, split = false) {
   const alarms = []; let skipped = 0;
   for (const raw of text.split('\n')) {
@@ -609,7 +610,8 @@ function parseAlarmText(text, blockStart, split = false) {
     const fields = m[5].split('|').map((x) => x.trim());
     if (split) {
       const [category = '', item = '', value = '', result = ''] = fields;
-      alarms.push({ t, category, text: [item, value].filter(Boolean).join(' — '), id: category, instance: item, value, code: '', state: result, priority: '', split: true });
+      alarms.push({ t, category, text: [item, value].filter(Boolean).join(' — '), id: category, instance: item, value, code: '', state: result, priority: '', split: true,
+        ...(/^alarm\b/i.test(category) ? { follows: value } : {}) });
       continue;
     }
     const [category = '', message = '', ref = '', state = '', priority = ''] = fields;
@@ -686,15 +688,23 @@ function digitalConfigAt(furuno, ms) {
   return versions[Math.max(0, lo - 1)]?.digital || [];
 }
 // 一段連續區塊（同軌、編號連續、時間相差 15 秒、該檔都在）裡，依樣本數連續排列，再平移到所有切點都不晚於其區塊時間。
-function layoutRun(run, rate, member) {
-  let cum = 0; const bounds = [];
-  for (const b of run) { bounds.push(cum - (b.time - run[0].time) * rate / 1000); cum += b.granules[member]; }
-  bounds.push(cum - (run[run.length - 1].time + BLOCK_MS - run[0].time) * rate / 1000);
-  const hi = Math.max(...bounds), lo = Math.min(...bounds);
-  if (hi - lo > MAX_SPREAD_S * rate) throw coreError('furuno.audioDrift', { member, path: run[0].path, seconds: ((hi - lo) / rate).toFixed(2) });
-  let pos = -hi; const starts = [];
-  for (const b of run) { starts.push(run[0].time + pos * 1000 / rate); pos += b.granules[member]; }
-  return { starts, shift_s: -hi / rate, spread_s: (hi - lo) / rate };
+// 切點和區塊時間的差距散到 MAX_SPREAD_S 以上（前一塊沒錄滿、長時間的時鐘誤差）時，從那一塊重新排起；最後一塊沒錄滿，它的結尾不算切點。
+function layoutRuns(run, rate, member) {
+  const parts = [];
+  for (let from = 0, to = 0; from < run.length; from = to) {
+    const first = run[from].time; let cum = 0, lo = 0, hi = 0;
+    const fits = time => {
+      const off = cum - (time - first) * rate / 1000, l = Math.min(lo, off), h = Math.max(hi, off);
+      if (h - l > MAX_SPREAD_S * rate) return false;
+      lo = l; hi = h; return true;
+    };
+    for (to = from; to < run.length && fits(run[to].time); to++) cum += run[to].granules[member];
+    fits(run[to - 1].time + BLOCK_MS);
+    const blocks = run.slice(from, to), starts = []; let pos = -hi;
+    for (const b of blocks) { starts.push(first + pos * 1000 / rate); pos += b.granules[member]; }
+    parts.push({ blocks, starts, shift_s: -hi / rate, spread_s: (hi - lo) / rate });
+  }
+  return parts;
 }
 // ---- 逐檔的檢核與讀取：一次把該檔要用的都取完，回傳小資料，可以交給背景執行緒（integrity_worker.js） ----
 // 沒有背景執行緒時就在這裡做，結果與錯誤相同。seen 記住看過的數位與類比輸入設定，相同的不重複解析。
@@ -826,16 +836,16 @@ async function indexEntries(entries, onProgress, options = {}, orderedReads) {
     alignment[member] = [];
     let run = [];
     const flush = () => {
-      if (!run.length) return;
-      const lay = layoutRun(run, rate, member);
-      alignment[member].push({ first_block: run[0].id, last_block: run[run.length - 1].id, blocks: run.length, shift_s: lay.shift_s, cut_spread_s: lay.spread_s });
-      run.forEach((b, k) => {
-        for (const c of sides) {
-          (audio[c.id] ||= []).push({ start: lay.starts[k], duration: b.granules[member] / rate, samples: b.granules[member], rate, codec: 'vorbis',
-            name: b.name, folder: nameOf(folder), path: b.path, rel: b.name, file: b.e.file, size: b.ref.size, ...(b.ref.sha256 ? { sha256: b.ref.sha256 } : {}),
-            member, side: c.side, block: b.ref, prevBlock: k ? run[k - 1].ref : null, furunoBlock: b.info });
-        }
-      });
+      for (const { blocks, starts, shift_s, spread_s } of layoutRuns(run, rate, member)) {
+        alignment[member].push({ first_block: blocks[0].id, last_block: blocks[blocks.length - 1].id, blocks: blocks.length, shift_s, cut_spread_s: spread_s });
+        blocks.forEach((b, k) => {
+          for (const c of sides) {
+            (audio[c.id] ||= []).push({ start: starts[k], duration: b.granules[member] / rate, samples: b.granules[member], rate, codec: 'vorbis',
+              name: b.name, folder: nameOf(folder), path: b.path, rel: b.name, file: b.e.file, size: b.ref.size, ...(b.ref.sha256 ? { sha256: b.ref.sha256 } : {}),
+              member, side: c.side, block: b.ref, prevBlock: k ? blocks[k - 1].ref : null, furunoBlock: b.info });
+          }
+        });
+      }
       run = [];
     };
     for (const b of infos) {
@@ -1079,17 +1089,17 @@ async function indexSplit(entries, onProgress, options) {
     alignment[member] = [];
     let run = [];
     const flush = () => {
-      if (!run.length) return;
-      const lay = layoutRun(run, rate, member);
-      alignment[member].push({ first_block: run[0].id, last_block: run[run.length - 1].id, blocks: run.length, shift_s: lay.shift_s, cut_spread_s: lay.spread_s });
-      run.forEach((b, k) => {
-        const f = b.members.get(member);
-        for (const c of sides) {
-          (audio[c.id] ||= []).push({ start: lay.starts[k], duration: b.granules[member] / rate, samples: b.granules[member], rate, codec: 'pcm',
-            name: f.name, folder: nameOf(folder), path: f.path, rel: f.name, file: f.e.file, size: f.size, ...(f.sha256 ? { sha256: f.sha256 } : {}),
-            member, side: null, blockId: b.id, split: true });
-        }
-      });
+      for (const { blocks, starts, shift_s, spread_s } of layoutRuns(run, rate, member)) {
+        alignment[member].push({ first_block: blocks[0].id, last_block: blocks[blocks.length - 1].id, blocks: blocks.length, shift_s, cut_spread_s: spread_s });
+        blocks.forEach((b, k) => {
+          const f = b.members.get(member);
+          for (const c of sides) {
+            (audio[c.id] ||= []).push({ start: starts[k], duration: b.granules[member] / rate, samples: b.granules[member], rate, codec: 'pcm',
+              name: f.name, folder: nameOf(folder), path: f.path, rel: f.name, file: f.e.file, size: f.size, ...(f.sha256 ? { sha256: f.sha256 } : {}),
+              member, side: null, blockId: b.id, split: true });
+          }
+        });
+      }
       run = [];
     };
     for (const b of infos) {
@@ -1251,7 +1261,7 @@ function clearCaches() { blockCache.clear(); pcmCache.clear(); }
 
 const api = { isFurunoPath, isBlockPath, indexEntries, decodeRecord, parseSerial, parseSerialText, splitPort, parseTrack, parseCheckList, parseConfig, audioSection,
   JOBS, inventory, readInventory, readBlockData, parseAlarmText, parseRadar, chartList, parseAttachedInfo, parseSporadic, packedTime, digitalTimeline, digitalConfigAt, radarImage, jpegSize,
-  readBlock, untar, oggInfo, oggPages, packetsOf, stitch, layoutRun, md5, clearCaches, BLOCK_MS,
+  readBlock, untar, oggInfo, oggPages, packetsOf, stitch, layoutRuns, md5, clearCaches, BLOCK_MS,
   readSplitBlock, parseSplitRadar, parseSplitConfig, parseSplitCheckList, textModeView, checkMd5, pngSize };
 root.VDRFuruno = api;
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
