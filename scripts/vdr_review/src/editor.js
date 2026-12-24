@@ -12,6 +12,8 @@ const HEARD=typeof module!=='undefined'&&module.exports?require('./heard.js'):ro
 const STRETCH=typeof module!=='undefined'&&module.exports?require('./stretch.js'):root.VDRStretch;
 /** @type {typeof import('./typed.js')} */
 const TYPED=typeof module!=='undefined'&&module.exports?require('./typed.js'):root.VDRTyped;
+/** @type {typeof import('./waves.js')} */
+const WAVES=typeof module!=='undefined'&&module.exports?require('./waves.js'):root.VDRWaves;
 // A speaker-suggestion file is outside input: check every entry before it replaces the current
 // suggestions, so accepting one can never write an invalid speaker that blocks saving.
 function checkSuggestions(d){
@@ -221,28 +223,8 @@ function countSrtOverlaps(got,existing,shift){
   if(lo<ranges.length&&ranges[lo][0]<end)count++;
  }return count;
 }
-function waveWindow(time,span,duration){
- const end=Number.isFinite(duration)&&duration>0?duration:Infinity;
- const size=Number.isFinite(span)&&span>0?span:60,t=Math.min(end,Math.max(0,Number.isFinite(time)?time:0));
- let a=Math.max(0,t-size*0.2),b=Math.min(end,a+size);a=Math.max(0,b-size);
- return [a,b];
-}
-function waveTimeAt(range,clientX,left,width,duration){
- if(!range||range.length!==2||!Number.isFinite(width)||width<=0)return null;
- const value=range[0]+Math.max(0,Math.min(1,(clientX-left)/width))*(range[1]-range[0]);
- return Math.min(Number.isFinite(duration)?duration:Infinity,Math.max(0,value));
-}
-function activityWindow(segments,start,end,limit=40){
- const shown=[],cap=Number.isInteger(limit)&&limit>0?Math.min(200,limit):40;let total=0;
- if(!Number.isFinite(start)||!Number.isFinite(end)||end<=start)return {segments:shown,total,omitted:0};
- for(const pair of Array.isArray(segments)?segments:[]){
-  if(!Array.isArray(pair)||!Number.isFinite(pair[0])||!Number.isFinite(pair[1])||pair[1]<=pair[0]||pair[1]<=start||pair[0]>=end)continue;
-  total++;if(shown.length<cap)shown.push({start:pair[0],end:pair[1],visibleStart:Math.max(start,pair[0]),visibleEnd:Math.min(end,pair[1])});
- }
- return {segments:shown,total,omitted:total-shown.length};
-}
 function init(ctx){
-const {au,sel,T0,LT,ENV,KEY}=ctx,CH=ctx.channels,SAME={contentId:ctx.contentId,keptAs:ctx.keptAs},ENVD={rate:ctx.ENVR},VHF=ctx.VHF||{};
+const {au,sel,T0,LT,ENV,KEY}=ctx,CH=ctx.channels,SAME={contentId:ctx.contentId,keptAs:ctx.keptAs},ENVD={rate:ctx.ENVR};
 const ui=VDRI18n.t;
 // A line shows a mark only when there is something to say: an imported line nobody has listened to, or one marked unclear.
 const MARKS={new:'review.new',unclear:'review.unclear'};
@@ -263,9 +245,6 @@ const fmtT=s=>elapsed(s,1);
 const fmtFile=s=>{s=T0+s+LT;s=((s%86400)+86400)%86400;const h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=Math.floor(s%60);return String(h).padStart(2,'0')+':'+String(m).padStart(2,'0')+':'+String(x).padStart(2,'0')};
 const fmtDate=(s,offset=0)=>new Date(Math.round((T0+s+LT+offset)*1000)).toISOString().replace('T',' ').slice(0,23)+' UTC'+(LT>=0?'+':'')+(LT/3600);
 const fmtT2=s=>elapsed(s,2);
-// From when to when, to a tenth of a second; the zone, and a date that is the same, once.
-const spanText=(a,b)=>{const [x,y]=[a,b].map(t=>fmtDate(Math.round(t*10)/10,OFS()).split(' ')),clock=v=>v[1].slice(0,10);
- return tr('timeRangeLong',{start:x[0]+' '+clock(x),end:(y[0]===x[0]?'':y[0]+' ')+clock(y)+' '+y[2]});};
 const OFS=()=>(ctx.ofs?ctx.ofs():0),GAPS=ch=>(ctx.gaps?ctx.gaps(ch):[]);
 // The store supplies disjoint intervals sorted by both endpoints. Include
 // contacts with the window boundary here. Each caller retains its own
@@ -295,7 +274,7 @@ function parseT(value){
 const srtT=s=>{const ms=Math.max(0,Math.round(s*1000)),h=Math.floor(ms/3600000),m=Math.floor(ms%3600000/60000),x=Math.floor(ms%60000/1000),r=ms%1000;return [h,m,x].map(n=>String(n).padStart(2,'0')).join(':')+','+String(r).padStart(3,'0')};
 const esc=s=>String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
 let uid=1,state={},spks=DEFAULT_SPK.slice(),spkColor={};
-let wvPage=null,flashUntil=0,applying=false,previousProject=null,cacheOK=true,cacheOff=false,shared=false,leaving=false,migrationInfo=null,importHistory=[];
+let flashUntil=0,applying=false,previousProject=null,cacheOK=true,cacheOff=false,shared=false,leaving=false,migrationInfo=null,importHistory=[];
 const files=createFileSession(args=>VDRProject.saveProject(args));
 const recovery=VDRProject.createRecoveryWriter();
 // opened: the case file, by its contents, that what is on screen came from. Kept with the browser copy, for the time after a crash.
@@ -663,7 +642,7 @@ function render(force=false,query=false){
  finishRender(!prior,changed);
 }
 function finishRender(rebuilt,changed){
- lastCur=null;playbackRows(rebuilt,changed);updProg();drawStrip();updTool();renderVhf();drawWave();renderComposer();queueBackToPlay();
+ lastCur=null;playbackRows(rebuilt,changed);updProg();drawStrip();updTool();drawWave();renderComposer();queueBackToPlay();
 }
 function updRow(c){invalidateRow(c.id);const r=renderedRows.get(c.id)?.row;if(!r)return;const i=indexFor(listed()).positions.get(c.id);const ta=r.querySelector('.tx'),v=ta.value,focused=document.activeElement===ta,ss=ta.selectionStart;
  r.className='er'+(c.ovl?' ovl':'')+(c.id===active?' act':'');r.style.setProperty('--c',color(c.spk));setRowHTML(r,rowHTML(c,i));const t2=r.querySelector('.tx');t2.value=v;autosize(t2);if(focused){t2.focus();t2.setSelectionRange(ss,ss)}playbackRows(false,c.id);updProg()}
@@ -692,7 +671,7 @@ function updProg(){
  $('edbar').style.width=(imported?(imported-left)/imported*100:0)+'%';
  $('edbarBox').hidden=!left;$('nextReview').hidden=!left;
 }
-function select(id,scroll){if(typingCue&&typingCue.id!==id)flushTyping();if(composeEntry&&id!==composeEntry.id)finishCompose();composerSelected=false;active=id;wvPage=null;setTimeout(drawWave,0);
+function select(id,scroll){if(typingCue&&typingCue.id!==id)flushTyping();if(composeEntry&&id!==composeEntry.id)finishCompose();composerSelected=false;active=id;reframe();setTimeout(drawWave,0);
  if(marked!==id)renderedRows.get(marked)?.row.classList.toggle('act',false);
  const r=renderedRows.get(id)?.row;marked=id;r?.classList.toggle('act',true);updTool();drawStrip();
  if(scroll&&r)scrollCueRow(r,true);else if(r&&tool.parentNode===r)scrollCueRow(r)}
@@ -1206,289 +1185,35 @@ nextReview.onclick=e=>{
  flash(()=>tr('reviewPosition',{index,count})+(wrapped?tr('reviewWrapped'):'')+
   (resetStatus||resetQuery?tr('reviewFilterRelaxed'):''));
 };
-// ---- 時間軸（播放位置前後30秒） ----
-const cv=$('edstrip'),cx=cv.getContext('2d');let stripHits=[];
-// Held here, not looked up again: the waveforms may be moved to another window (second.js).
-const waveDetails=$('waveDetails'),waveBox=$('edwaves'),segmentBox=$('vhfseg');
-function hatch(g,x0,x1,H){
- if(x1<=x0)return;
- g.save();g.beginPath();g.rect(x0,0,x1-x0,H);g.clip();
- g.fillStyle='rgba(120,120,120,.12)';g.fillRect(x0,0,x1-x0,H);
- g.strokeStyle='rgba(120,120,120,.45)';g.lineWidth=2;
- // A long dropout can extend millions of pixels past the minute strip.
- // Keep the original spacing and fractional origin, including a margin
- // outside both edges for the full width of antialiased lines.
- const right=(g.canvas?.width??Infinity)+4;
- let first=x0-H;
- // While x stays negative and shrinks in magnitude, adding 12 is
- // exact. Skip whole steps in one addition, retaining the fractional
- // pixel and a spare step at the left edge.
- if(first< -H-28&&first>=-Number.MAX_SAFE_INTEGER)
-  first+=12*(Math.floor((-H-4-first)/12)-1);
- for(let x=first;x<x1&&x<=right;x+=12){
-  if(x+H< -4)continue;
-  g.beginPath();g.moveTo(x,H);g.lineTo(x+H,0);g.stroke();
- }
- g.restore();
-}
-function unknownWave(g,ch,a,b,W,H){const known=KNOWN(ch),R=ENVD.rate;if(!known||b<=a)return;let start=-1,labeled=false;
- const k0=Math.max(0,Math.floor(a*R)),k1=Math.min(known.length,Math.ceil(b*R));
- for(let k=k0;k<=k1;k++){if(k<k1&&!known[k]){if(start<0)start=k;continue;}if(start<0)continue;
-  const x0=Math.max(0,(start/R-a)/(b-a)*W),x1=Math.min(W,(k/R-a)/(b-a)*W);start=-1;
-  if(x1>x0){g.fillStyle='rgba(145,158,153,.25)';g.fillRect(x0,0,x1-x0,H);
-   if(!labeled&&x1-x0>150){g.font='20px sans-serif';g.fillStyle='#66756f';g.fillText(tr('notAnalyzed'),x0+6,H/2+7);labeled=true;}}
- }}
-// The strip keeps the speakers' own colours, so only what lies behind and around them changes at night.
-const tone=typeof VDRNight==='undefined'?c=>c:VDRNight.of;
-function drawStrip(){const W=cv.clientWidth*2,H=cv.clientHeight*2;cv.width=W;cv.height=H;cx.clearRect(0,0,W,H);const t=au.currentTime||0,a=t-30,b=t+30,X=v=>(v-a)/(b-a)*W;
- cx.fillStyle=tone('#f1f4f3','surface');cx.fillRect(0,0,W,H);for(const [s,e] of nearby(GAPS(sel.value),a,b)){if(e<a||s>b)continue;hatch(cx,X(s),X(e),H)}cx.font='20px sans-serif';cx.fillStyle='#8a9a97';
- for(let s=Math.ceil(a/10)*10;s<=b;s+=10){cx.fillRect(X(s),0,1,H);cx.fillText(fmtLT(s).slice(3),X(s)+3,H-6)}
- let activityBands=0;for(const [s,e] of nearby(VHF[sel.value]||[],a,b)){if(e<=a||s>=b)continue;const x0=Math.max(0,X(s)),x1=Math.min(W,X(e));if(x1<=x0)continue;
-  cx.fillStyle='rgba(39,122,123,.18)';cx.fillRect(x0,0,x1-x0,H);activityBands++;}
- cv.dataset.activityChannel=sel.value;cv.dataset.activityCount=String(activityBands);cv.dataset.activityStart=String(a);cv.dataset.activityEnd=String(b);
- const lanes=[];stripHits=[];const LH=(H-30)/3;
- for(const c of indexFor(listed()).between(a,b)){let L=0;while(lanes[L]!=null&&lanes[L]>c.start)L++;lanes[L]=c.end;if(L>2)L=2;
-  const x0=X(c.start),x1=Math.max(X(c.end),x0+4),y=4+L*LH;cx.fillStyle=color(c.spk);cx.globalAlpha=HEARD.open(c)?0.6:0.95;cx.fillRect(x0,y,x1-x0,LH-6);cx.globalAlpha=1;
-  if(c.id===active){cx.strokeStyle=tone('#000','ink');cx.lineWidth=3;cx.strokeRect(x0,y,x1-x0,LH-6)}
-  if(x1-x0>60){cx.fillStyle='#fff';cx.fillText((c.spk||'?')+' '+(c.text||'').slice(0,12),x0+4,y+LH-14)}stripHits.push([x0/W,x1/W,y/H,(y+LH-6)/H,c.id])}
- unknownWave(cx,sel.value,a,b,W,H);cx.fillStyle='#d0021b';cx.fillRect(W/2-1,0,3,H)}
-cv.addEventListener('click',e=>{const b=cv.getBoundingClientRect(),fx=(e.clientX-b.left)/b.width,fy=(e.clientY-b.top)/b.height;
- const h=stripHits.find(([x0,x1,y0,y1])=>fx>=x0&&fx<=x1&&fy>=y0&&fy<=y1);if(h){select(h[4],true);const c=find(h[4]);au.currentTime=Math.max(0,c.start-0.15)}else{au.currentTime=Math.max(0,(au.currentTime||0)-30+fx*60)}drawStrip()});
-// ---- 各聲道同步波形：共用時間窗與游標，只播放所選的一軌 ----
-const firstWave=$('edwave'),waveRows=$('edwaveRows'),waveScale=$('edwaveScale'),waveLine=$('edwaveLine'),waveStatus=$('edwaveStatus'),waveRangeLabel=$('edwaveRange');
-let wvRange=null,wvDrag=null,wvMoved=false,waveLastTime=null,waveRequestKey=null,waveRequestId=0,waveRequestBusy=false,waveRequestError='';
-if(!['30','60','120','300'].includes(waveScale.value))waveScale.value='60';
-// The length chosen; the menu shows "This line" instead while the waveform is framed on the selected one.
-let waveSpan=+waveScale.value,waveOnLine=false;
-waveRows.innerHTML='';
-// 波形左欄：第一行聲道代號與輸入（不含位置），第二行各輸入的位置與取樣率；都只佔一行，太長就截斷，
-// 完整名稱在滑鼠提示。每個聲道的列高固定，未放大時各聲道都看得到（#78）。
-function setWaveLabel(label,ch){
- const pick=(f)=>typeof f==='function'?f(ch):(f||{})[ch],full=pick(ctx.channelLabels)||ch,name=pick(ctx.channelShort)||full,place=pick(ctx.channelDetails)||'';
- label.textContent='';const n=document.createElement('span');n.className='wave-name';n.textContent=name;label.appendChild(n);
- if(place){const s=document.createElement('span');s.className='wave-place';s.textContent=place;label.appendChild(s);}
- label.title=full+'\n'+(place?place+'\n':'')+tr('switchChannelHelp',{channel:ch});
-}
-const waveTracks=CH.map((ch,index)=>{
- const row=document.createElement('div');row.className='wave-track';row.dataset.channel=ch;
- const label=document.createElement('button');label.type='button';label.className='wave-label';label.dataset.channel=ch;
- setWaveLabel(label,ch);
- const canvas=index===0?firstWave:document.createElement('canvas');if(index)canvas.id='edwave_'+ch;
- canvas.className='wave-canvas';canvas.dataset.channel=ch;canvas.title=tr('waveHelp',{channel:ch});
- if(canvas.setAttribute)canvas.setAttribute('aria-label',tr('waveAria',{channel:ch}));
- row.appendChild(label);row.appendChild(canvas);waveRows.appendChild(row);
- return {ch,row,label,canvas,g:canvas.getContext('2d')};
-});
-function waveStatusText(){
- waveStatus.className=waveRequestError?'err':'';
- waveStatus.textContent=waveRequestError?tr('waveFailed',{message:errorText(waveRequestError)}):
-  waveRequestBusy?ui('wave.loading'):ui(typeof ctx.requestWaveforms==='function'?'wave.ready':'wave.pending');
- waveStatus.title=tr('waveScope',{count:CH.length});
-}
-function requestVisibleWaveforms(a,b){
- const key=CH.join(',')+':'+a.toFixed(3)+':'+b.toFixed(3);
- if(key===waveRequestKey)return;waveRequestKey=key;
- if(typeof ctx.requestWaveforms!=='function'){waveStatusText();return;}
- const request=++waveRequestId;waveRequestBusy=true;waveRequestError='';waveStatusText();
- let operation;try{operation=ctx.requestWaveforms(CH.slice(),a,b);}catch(error){operation=Promise.reject(error);}
- Promise.resolve(operation).then(()=>{
-  if(request!==waveRequestId)return;waveRequestBusy=false;waveRequestError='';waveStatusText();drawWave();
- },error=>{
-  if(request!==waveRequestId)return;waveRequestBusy=false;
-  if(error&&error.name==='AbortError'){waveStatusText();return;}
-  waveRequestError=error;waveStatusText();
- });
-}
-function updateWaveWindow(){
- const t=au.currentTime||0,span=waveSpan,c=find(active),newPage=!wvPage;
- if(!wvPage){
-  waveOnLine=!!c;
-  if(c){const a=Math.max(0,c.start-2),end=Math.min(ctx.dur||Infinity,Math.max(c.end+2,a+5));wvPage=[a,end];}
-  else wvPage=waveWindow(t,span,ctx.dur);
- }
- if(!newPage&&!wvDrag&&waveLastTime!==t&&(t<wvPage[0]||t>wvPage[1]-Math.min(0.2,(wvPage[1]-wvPage[0])/20))){
-  // A selected sentence stays framed while replaying it; general playback and
-  // manual seeks advance one shared page, never a separate page per channel.
-  if(!(playUntil!=null&&c&&t>=c.start-0.2&&t<=c.end+0.2)){wvPage=waveWindow(t,span,ctx.dur);waveOnLine=false;}
- }
- if(wvPage[1]<=wvPage[0]){wvPage=waveWindow(t,span,ctx.dur);waveOnLine=false;}
- const shown=waveOnLine?'line':String(span);if(waveScale.value!==shown)waveScale.value=shown;waveLine.disabled=!c;
- wvRange=wvPage.slice();waveLastTime=t;waveRangeLabel.textContent=spanText(...wvRange);
- waveRows.dataset.start=String(wvRange[0]);waveRows.dataset.end=String(wvRange[1]);
-}
-// The envelope and known mask change in place, sometimes between notifications.
-// Compare the actual visible bytes, including the length of a partial last bin.
-function sameBins(bytes,saved,lo,hi){
- if(!bytes||!saved)return bytes===saved;
- if(Math.max(0,Math.min(hi,bytes.length)-lo)!==saved.length)return false;
- for(let k=0;k<saved.length;k++)if(bytes[lo+k]!==saved[k])return false;
- return true;
-}
-function drawWaveBase(track,a,b,W,H,isActive,c,X){
- const {ch,canvas,g,row}=track,env=ENV[ch],known=KNOWN(ch),R=ENVD.rate;
- const k0=Math.max(0,Math.floor(a*R)),k1=Math.max(k0,Math.ceil(b*R));
- const gaps=nearby(GAPS(ch),a,b).filter(([s,e])=>e>a&&s<b);
- // A folded wave panel still follows playback at the minimum 2×2
- // backing size. Reuse those frames too. Opening invalidates by size.
- const cacheable=g.canvas===canvas&&W*H<=2000000&&k1-k0<=72000;
- const key=cacheable&&[a,b,W,H,isActive,c?.start,c?.end,OFS(),VDRI18n.getLocale(),!known&&PENDING(ch)>0,...gaps].join('|');
- const old=track.base;
- if(cacheable&&old&&old.key===key&&canvas.width===W&&canvas.height===H&&
-    sameBins(env,old.env,k0,k1)&&sameBins(known,old.known,k0,k1)&&!old.g.isContextLost?.()){
-  // Fully opaque, same-size, integer-aligned copy. Cues and the cursor are
-  // painted live below, so they can never be baked into the next frame.
-  g.drawImage(old.g.canvas,0,0);
-  return;
- }
- track.base=null;
- canvas.width=W;canvas.height=H;
- g.clearRect(0,0,W,H);g.fillStyle=isActive?'#edf7f5':'#f8faf9';g.fillRect(0,0,W,H);
- // Unknown first, then known gaps: a missing record must never be disguised as
- // a pending analysis or an apparently silent flat waveform.
- unknownWave(g,ch,a,b,W,H);
- row.dataset.gaps=String(gaps.length);
- for(const [s,e] of gaps){const x0=Math.max(0,X(s)),x1=Math.min(W,X(e));g.fillStyle='#eef0ef';g.fillRect(x0,0,x1-x0,H);hatch(g,x0,x1,H);
-  if(x1-x0>55){g.fillStyle='#69716e';g.font='18px sans-serif';g.fillText(ui('wave.missing'),x0+4,H-8);}}
- g.font='18px ui-monospace,Consolas,monospace';
- const labelWidth=g.measureText('00:00:00')?.width||90;
- const minSeconds=(b-a)*(labelWidth+14)/W;
- const step=[1,2,5,10,15,20,30,60,120,300,600].find(s=>s>=minSeconds)||Math.ceil(minSeconds);
- let right=0;
- for(let s=Math.ceil((T0+a+LT+OFS())/step)*step-T0-LT-OFS();s<=b;s+=step){
-  const x=X(s),left=Math.min(W-labelWidth-4,x+3);
-  g.fillStyle='#dde5e1';g.fillRect(x,0,1,H);
-  if(left<right+2)continue;
-  g.fillStyle='#73827a';g.fillText(fmtLT(s),left,18);
-  right=left+labelWidth+10;
- }
- if(c&&c.end>a&&c.start<b){g.fillStyle='rgba(39,122,123,.12)';g.fillRect(Math.max(0,X(c.start)),20,Math.min(W,X(c.end))-Math.max(0,X(c.start)),Math.max(0,H-20));}
- let unknown=0,analyzed=0;
- g.fillStyle=isActive?'#287e77':'#6b8e89';
- for(let k=k0;k<k1;k++){
-  if(known?!known[k]:(!env||PENDING(ch)>0)){unknown++;continue;}analyzed++;
-  if(!env||k>=env.length)continue;
-  const value=env[k]/255,x=X(k/R),width=Math.max(1,W/((b-a)*R)-0.5),height=value*H*0.31;
-  g.fillRect(x,H*0.60-height,width,Math.max(1,height*2));
- }
- row.dataset.unknown=String(unknown);row.dataset.analyzed=String(analyzed);
- if(cacheable&&!g.isContextLost?.()){
-  const copy=old?.g.canvas||document.createElement('canvas');
-  if(!old)copy.addEventListener('contextlost',()=>{track.base=null;});
-  if(copy.width!==W)copy.width=W;if(copy.height!==H)copy.height=H;
-  const target=copy.getContext('2d');
-  if(target&&!target.isContextLost?.()){
-   target.drawImage(canvas,0,0);
-   track.base={key,g:target,env:env&&env.slice(k0,k1),known:known&&known.slice(k0,k1)};
-  }
- }
-}
-function drawWaveTrack(track,a,b){
- const {ch,canvas,g,row,label}=track,W=Math.max(2,canvas.clientWidth*2),H=Math.max(2,canvas.clientHeight*2);
- const isActive=ch===sel.value,c=ch===chan()?find(active):null,X=t=>(t-a)/(b-a)*W;
- row.classList.toggle('is-active',isActive);row.dataset.active=String(isActive);
- if(label.setAttribute)label.setAttribute('aria-pressed',String(isActive));
- canvas.dataset.start=String(a);canvas.dataset.end=String(b);canvas.dataset.cursor=String(au.currentTime||0);
- drawWaveBase(track,a,b,W,H,isActive,c,X);
- for(const cue of indexFor(state[ch]||[]).between(a,b)){if(cue.end<=a||cue.start>=b)continue;g.fillStyle=color(cue.spk);g.globalAlpha=cue===c?0.9:0.45;
-  g.fillRect(Math.max(0,X(cue.start)),H-6,Math.min(W,X(cue.end))-Math.max(0,X(cue.start)),5);g.globalAlpha=1;}
- if(c&&c.end>=a&&c.start<=b){g.fillStyle='#1c716c';g.font='18px ui-monospace,Consolas,monospace';
-  let free=0;
-  for(const [time,text] of [[c.start,tr('start')],[c.end,tr('end')]]){const x=X(time);if(x<0||x>W)continue;g.fillRect(x-1,20,3,H-20);
-   // A short line: the start is written before its mark, or where there is no room for it the end after the start, so that
-   // the two times do not lie over each other.
-   const label=text+fmtDate(Math.round(time*10)/10,OFS()).slice(11,21),room=g.measureText(label).width,before=time===c.start&&X(c.end)-x<room+8&&x-4-room>=2;
-   const left=before?x-4-room:Math.max(2,Math.min(W-room-2,Math.max(free,x+4)));free=left+room+6;g.fillStyle='#ffffffd9';g.fillRect(left-2,H-27,room+4,21);g.fillStyle='#1c716c';g.fillText(label,left,H-10);}}
- const cursor=au.currentTime||0;if(cursor>=a&&cursor<=b){g.fillStyle='#c1272d';g.fillRect(X(cursor)-1,0,3,H);}
-}
-// Tracks share the open panel's height, so a laptop shows every track and a large screen leaves no empty band.
-let waveFitKey='';
-function fitWaveHeight(){
- const wrap=waveBox,box=wrap?.closest?.('.tool-scroll'),n=waveTracks.length;
- if(!box?.getBoundingClientRect||!n||!box.clientHeight||!waveRows.getBoundingClientRect)return;
- // Measured from the top of the panel's content, so scrolling a long channel list does not change it.
- const top=waveRows.getBoundingClientRect().top-box.getBoundingClientRect().top+box.scrollTop;
- const free=box.clientHeight-top-8,key=Math.round(free)+':'+n;
- if(key===waveFitKey)return;waveFitKey=key;
- const h=Math.max(22,Math.min(64,Math.floor((free-8)/n)-6));
- wrap.style.setProperty('--wave-h',h+'px');wrap.classList.toggle('tight',h<34);
-}
-function drawWave(){
- fitWaveHeight();updateWaveWindow();for(const track of waveTracks)drawWaveTrack(track,wvRange[0],wvRange[1]);
- requestVisibleWaveforms(wvRange[0],wvRange[1]);waveStatusText();renderVhf();
-}
-function waveTime(track,e){const bounds=track.canvas.getBoundingClientRect();return waveTimeAt(wvRange,e.clientX,bounds.left,bounds.width,ctx.dur);}
-function nearWaveBoundary(track,e){
- const c=find(active);if(track.ch!==chan()||!c||!wvRange)return null;
- const bb=track.canvas.getBoundingClientRect(),px=t=>bb.left+(t-wvRange[0])/(wvRange[1]-wvRange[0])*bb.width;
- if(Math.abs(e.clientX-px(c.start))<=8)return 's';if(Math.abs(e.clientX-px(c.end))<=8)return 'e';return null;
-}
-function switchWaveChannel(track,target=null){
- // The player's channel setter and seek are generation-guarded. Dispatch the
- // canonical change before seeking, so rapid clicks cannot restore an old time.
- if(wvRange)wvPage=wvRange.slice();if(target!=null||!repeat)freePlay();
- if(track.ch!==sel.value){sel.value=track.ch;sel.dispatchEvent(new Event('change'));}
- if(target!=null)au.currentTime=target;
- drawStrip();drawWave();
-}
-for(const track of waveTracks){
- track.label.onclick=()=>switchWaveChannel(track);
- track.canvas.addEventListener('mousedown',e=>{wvMoved=false;drawWave();const edge=nearWaveBoundary(track,e);if(!edge)return;
-  e.preventDefault();snap();wvDrag={edge,ch:track.ch,track};});
- track.canvas.addEventListener('mousemove',e=>{if(!wvDrag)track.canvas.style.cursor=nearWaveBoundary(track,e)?'ew-resize':'crosshair';});
- track.canvas.addEventListener('click',e=>{if(!wvRange||wvMoved){wvMoved=false;return;}switchWaveChannel(track,waveTime(track,e));});
-}
-window.addEventListener('mousemove',e=>{
- if(!wvDrag)return;const c=find(active);if(!c||wvDrag.ch!==chan())return;
- const time=waveTime(wvDrag.track,e);if(time==null)return;wvMoved=true;
- stale(wvDrag.ch);
- if(wvDrag.edge==='s'){c.start=Math.min(time,c.end-0.1);pendingStarts.add(c.id);}else c.end=Math.max(time,c.start+0.1);
- updTool();drawWave();
-});
-window.addEventListener('mouseup',()=>{
- if(!wvDrag)return;const c=find(active);wvDrag=null;if(!wvMoved){UNDO.pop();return;}
- if(!c)return;touched(c);sortCues();save();updRow(c);takePlace(c);drawStrip();updTool();drawWave();flash(()=>tr('timingAdjusted'));
-});
-waveScale.onchange=()=>{waveOnLine=false;if(waveScale.value==='line')wvPage=null;else{waveSpan=+waveScale.value;wvPage=waveWindow(au.currentTime||0,waveSpan,ctx.dur);}drawWave();};
-// A collapsed details element has zero-size canvases; redraw after reopening.
-waveDetails.addEventListener('toggle',()=>{if(waveDetails.open)drawWave();});
-// ---- 目前聲道的聲音活動段（相對指標，不是確定發話或講者判定） ----
-let activityRenderKey='',overParts=false;
-/** A part is being heard, or the player stopped at its end. */
-const partHeard=()=>boundedCueId===PART&&playUntil!=null||lastPiece?.id===PART&&Math.abs((au.currentTime||0)-lastPiece.to)<0.6;
-segmentBox.addEventListener('pointerenter',()=>{overParts=true;});
-segmentBox.addEventListener('pointerleave',()=>{overParts=false;renderVhf();});
-function renderVhf(){
- const box=segmentBox,ch=sel.value,pending=PENDING(ch),known=KNOWN(ch),R=ENVD.rate,
-  [start,end]=wvRange||waveWindow(au.currentTime||0,waveSpan,ctx.dur),
-  visible=activityWindow(nearby(VHF[ch],start,end),start,end,40),
-  gaps=nearby(GAPS(ch),start,end).filter(([s,e])=>e>start&&s<end);
- let unknown=0,analyzed=0,next=0;const k0=Math.max(0,Math.floor(start*R)),k1=Math.ceil(end*R);
- for(let k=k0;k<k1;k++){
-  if(ctx.orderedIntervals){
-   while(next<gaps.length&&gaps[next][1]<=k/R)next++;
-   if(next<gaps.length&&gaps[next][0]<(k+1)/R)continue;
-  }else if(gaps.some(([s,e])=>e>k/R&&s<(k+1)/R))continue;
-  const isUnknown=known?!known[k]:(pending>0||!ENV[ch]);if(isUnknown)unknown++;else analyzed++;
- }
- const key=VDRI18n.getLocale()+'|'+ch+'|'+start+'|'+end+'|'+OFS()+'|'+pending+'|'+unknown+'|'+analyzed+'|'+gaps.length+'|'+visible.total+'|'+visible.segments.map(s=>s.start+','+s.end).join(';');
- // While a part is heard with the mouse still on the list, the buttons stay: another click must play the same part again.
- if(key===activityRenderKey||overParts&&ch===box.dataset.channel&&partHeard())return;activityRenderKey=key;box.style.display='';
- box.dataset.channel=ch;box.dataset.start=String(start);box.dataset.end=String(end);box.dataset.total=String(visible.total);
- box.dataset.shown=String(visible.segments.length);box.dataset.pending=String(pending);box.dataset.unknown=String(unknown);box.dataset.analyzed=String(analyzed);box.dataset.gaps=String(gaps.length);
- const chips=visible.segments.map(s=>'<button class="chip ghost" data-channel="'+esc(ch)+'" data-t="'+s.visibleStart+'" data-start="'+s.start+'" data-end="'+s.end+'" title="'+esc(tr('activityChipHelp'))+'">'+esc(tr('activityPart',{time:fmtLT(s.visibleStart),length:tr('seconds',{seconds:Math.max(1,Math.round(s.visibleEnd-s.visibleStart))})}))+'</button>').join('');
- box.innerHTML='<span class="activity-scope" title="'+esc(tr('activityTitle',{channel:ch,start:fmtLT(start),end:fmtLT(end)}))+'">'+esc(tr('activityLabel',{channel:ch}))+'</span>'+
-  (chips||'<span class="note" title="'+esc(tr(analyzed?'activityNoThresholdHelp':unknown?'activityUnknownHelp':'activityEmptyHelp'))+'">'+esc(tr(analyzed?'activityBelow':unknown?'activityWaiting':'activityEmpty'))+'</span>')+
-  (visible.omitted?'<span class="note" title="'+esc(tr('activityOmittedHelp',{count:visible.omitted}))+'">'+esc(tr('activityOmitted',{count:visible.omitted}))+'</span>':'')+
-  (unknown?'<span class="note" title="'+esc(tr('activityPendingHelp'))+'">'+esc(ui('wave.pending'))+'</span>':pending?'<span class="note" title="'+esc(tr('activityOtherPendingHelp'))+'">'+esc(tr('activityOtherPending'))+'</span>':'')+
-  (gaps.length?'<span class="note warn" title="'+esc(tr('activityGapsHelp',{count:gaps.length}))+'">'+esc(tr('activityGaps',{count:gaps.length}))+'</span>':'');
-}
-segmentBox.addEventListener('click',async e=>{const b=e.target.closest('[data-t]');if(!b||(b.dataset.channel&&b.dataset.channel!==sel.value))return;
- const time=+b.dataset.t;if(!Number.isFinite(time))return;
- // Only this part: it stops at the end, and another click plays it again.
- try{const end=+b.dataset.end;
-  if(end>time)startPiece(PART,Math.max(0,time-0.5),end+0.3);else{freePlay();au.currentTime=Math.max(0,time-0.5);}
-  await au.play();stopAtCueEnd();}
- catch(error){flash(()=>tr('activityPlayFailed',{message:errorText(error)}));}});
+// ---- 播放位置前後的句子條、各聲道的波形與有聲段（waves.js） ----
+const {strip:drawStrip,draw:drawWave,reframe,refreshLanguage:relabelWaves}=WAVES.create({$,rec:ctx,esc,
+ sound:{nearby,gaps:GAPS,known:KNOWN,pending:PENDING},time:{clock:fmtLT,date:fmtDate,offset:OFS},
+ lines:{selected:()=>find(active),channel:chan,heard:(a,b)=>indexFor(listed()).between(a,b),on:(ch,a,b)=>indexFor(state[ch]||[]).between(a,b),open:HEARD.open,color},
+ play:{
+  line(id){select(id,true);au.currentTime=Math.max(0,find(id).start-0.15);},
+  // The player's channel and place follow the last request. The channel first, so that quick clicks cannot bring back an old time.
+  hear(ch,time){
+   if(time!=null||!repeat)freePlay();
+   if(ch!==sel.value){sel.value=ch;sel.dispatchEvent(new Event('change'));}
+   if(time!=null)au.currentTime=time;
+  },
+  // Only this part: it stops at the end, and another click plays it again.
+  async part(from,to){
+   try{if(to>from)startPiece(PART,Math.max(0,from-0.5),to+0.3);else{freePlay();au.currentTime=Math.max(0,from-0.5);}
+    await au.play();stopAtCueEnd();}
+   catch(error){flash(()=>tr('activityPlayFailed',{message:errorText(error)}));}
+  },
+  inPart:()=>boundedCueId===PART&&playUntil!=null||lastPiece?.id===PART&&Math.abs((au.currentTime||0)-lastPiece.to)<0.6,
+  bounded:()=>playUntil!=null,
+ },
+ edge:{
+  take:()=>snap(),
+  move(edge,time){const c=find(active);stale(chan());
+   if(edge==='start'){c.start=Math.min(time,c.end-0.1);pendingStarts.add(c.id);}else c.end=Math.max(time,c.start+0.1);
+   updTool();},
+  leave(moved){const c=find(active);if(!moved){UNDO.pop();return;}
+   if(!c)return;touched(c);sortCues();save();updRow(c);takePlace(c);drawStrip();updTool();drawWave();flash(()=>tr('timingAdjusted'));},
+ }});
 // ---- 其他 ----
 function flash(m){flashContent=typeof m==='function'?m:()=>m;flashUntil=Date.now()+6000;$('edsave').textContent=$('edsave').title=flashContent();setTimeout(status,6100)}
 {const panel=$('viewOptions'),body=panel.querySelector?.('.options-body');
@@ -2210,10 +1935,7 @@ function refreshLanguage(){
   if(suggestion&&g){suggestion.textContent=tr('suggestion',{speaker:g.spk,score:(+g.score).toFixed(2)});
    suggestion.title=tr('suggestionTitle',{score:g.score,margin:g.margin,caution:g.confident?'':tr('suggestionCaution')});}
  }
- for(const track of waveTracks){
-  setWaveLabel(track.label,track.ch);
-  track.canvas.title=tr('waveHelp',{channel:track.ch});track.canvas.setAttribute('aria-label',tr('waveAria',{channel:track.ch}));
- }
+ relabelWaves();
  projectZeroLabel.title=tr('legacyZeroHelp');
  for(const option of srtOrigin.children){const m=/^receipt:(\d+)$/.exec(option.value);
   if(option.value==='manual')option.textContent=tr('manualOrigin');else if(m&&srtChoices[+m[1]])option.textContent=receiptLabelText(srtChoices[+m[1]]);}
@@ -2221,8 +1943,8 @@ function refreshLanguage(){
  if(Date.now()<flashUntil&&flashContent)$('edsave').textContent=$('edsave').title=flashContent();
 }
 const disposeI18n=VDRI18n.onChange(()=>{refreshLanguage();if(dialog.open)previewHandoff();});
- return {state:()=>state,listed,clockMoved,render:()=>render(true),changed:save,dirty:files.dirty,disposeI18n,stopCache,caching:()=>!cacheOff&&cacheOK,leave(){finishCompose();flushTyping();leaving=true;},goBack,refreshMedia(){drawStrip();drawWave();renderVhf();},nudge};
+ return {state:()=>state,listed,clockMoved,render:()=>render(true),changed:save,dirty:files.dirty,disposeI18n,stopCache,caching:()=>!cacheOff&&cacheOK,leave(){finishCompose();flushTyping();leaving=true;},goBack,refreshMedia(){drawStrip();drawWave();},nudge};
 }
-const api={init,createFileSession,checkSuggestions,settleTimings,parseSrt,readSrtFile,validateTranscriptionReceipt,srtAlignment,countSrtOverlaps,waveWindow,waveTimeAt,activityWindow};
+const api={init,createFileSession,checkSuggestions,settleTimings,parseSrt,readSrtFile,validateTranscriptionReceipt,srtAlignment,countSrtOverlaps};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.Editor=api;
 })(typeof self!=='undefined'?self:this);

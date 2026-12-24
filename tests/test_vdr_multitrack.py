@@ -224,9 +224,9 @@ def test_known_gaps_are_painted_after_unknown_and_keep_hatched_missing_record_la
 
 
 def test_wave_helpers_clamp_edges_without_negative_time_or_mismatched_x_mapping():
-    result = run_node("const E=require(" + json.dumps(SRC + "/editor.js") + r""");
-console.log(JSON.stringify({start:E.waveWindow(0,60,600),end:E.waveWindow(599,60,600),short:E.waveWindow(0,60,20),
- left:E.waveTimeAt([98,106],-50,0,300,600),middle:E.waveTimeAt([98,106],150,0,300,600),right:E.waveTimeAt([98,106],400,0,300,600)}));
+    result = run_node("const W=require(" + json.dumps(SRC + "/waves.js") + r""");
+console.log(JSON.stringify({start:W.waveWindow(0,60,600),end:W.waveWindow(599,60,600),short:W.waveWindow(0,60,20),
+ left:W.waveTimeAt([98,106],-50,0,300,600),middle:W.waveTimeAt([98,106],150,0,300,600),right:W.waveTimeAt([98,106],400,0,300,600)}));
 """)
     assert result == {"start": [0, 60], "end": [540, 600], "short": [0, 20],
                       "left": 98, "middle": 102, "right": 106}
