@@ -249,8 +249,9 @@
       return changes.reduce((a, b) => b.length > a.length ? b : a);
     }) : ordered(lanes).flatMap(({ series }) => helmMoves(series.points))).sort((a, b) => a - b);
     for (const t of bells) if (t >= from && !(moves.length && t - moves[moves.length - 1].t < 3000)) moves.push({ t, bell: 1 });
-    const rudder = lanes.find(l => l.key === 'rudder')?.series.find(s => !s.order);
-    for (const t of helmMoves(rudder?.points || [])) if (t >= from) moves.push({ t, bell: 0 });
+    // Two instruments report the same helm, and one of them may stand still all the time: here too the one that moved most.
+    const helm = (lanes.find(l => l.key === 'rudder')?.series || []).filter(s => !s.order).map(s => helmMoves(s.points)).reduce((a, b) => b.length > a.length ? b : a, []);
+    for (const t of helm) if (t >= from) moves.push({ t, bell: 0 });
     moves.sort((a, b) => a.t - b.t);
     const all = /** @type {Period[]} */ ([]);
     let end = 0, bell = 0;
@@ -315,7 +316,7 @@
       const from = reviewStart(), to = reviewEnd(), V = S.conning?.values;
       if (builtFor === from + '|' + tz()) return;
       builtFor = from + '|' + tz(); stop();
-      const lanes = V ? TREND.lanes({ rudder: V.rudder, order: V.order, telegraph: V.telegraph, rpm: V.rpm, prc: V.prc }, from, to, names) : [];
+      const lanes = V ? TREND.lanes({ rudder: V.rudder, order: V.order, telegraph: V.telegraph, rpm: V.rpm, prc: V.prc, thruster: V.thruster, rot: V.rot, depth: V.depth }, from, to, names) : [];
       const speeds = TREND.speeds(nav, from, to, tr);
       found = choices([...lanes, ...speeds], from, to); periods = busy(lanes, from, to); order = periods;
       values = [...speeds, ...lanes.filter(l => !l.levels)];

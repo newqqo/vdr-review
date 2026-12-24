@@ -85,30 +85,32 @@
       return figure('ship', '<svg viewBox="14 14 172 172">' + art + '</svg>' + notes);
     }
 
-    // ---- 舵角條：每個來源一條；左右雙舵各一條；舵令標在同一條的上緣 ----
+    // ---- 舵角條：每個來源一條；左右雙舵各一條；舵令標在同一條的上緣，有幾個來源標幾個 ----
     let widest = 0;
-    const { rudder: angles, order } = helm(values), rudderName = sourceNames(angles, sourceLabel), rudders = [...grouped(angles, x => x.port + '|' + x.talker)].sort((a, b) => byName(a[0], b[0])).map(x => x[1]);
+    const { rudder: angles, order } = helm(values), rudderName = sourceNames(angles, sourceLabel), orderName = sourceNames(order, sourceLabel);
+    const each = (/** @type {any[]} */ list) => [...grouped(list, x => x.port + '|' + x.talker)].sort((a, b) => byName(a[0], b[0])).map(x => x[1]), rudders = each(angles), orders = each(order);
     for (const list of [order, angles]) for (const x of list) widest = Math.max(widest, Math.abs(x.stbd ?? 0), Math.abs(x.portSide ?? 0));
     const full = SCALES.find(n => n >= widest) || 90;
     /** Which of the two angles of a report are used in a series. @param {any[]} rows */
     const blades = rows => rows.some(x => x.stbd != null && x.portSide != null) ? ['stbd', 'portSide'] : [''];
-    const angle = (/** @type {any} */ x, /** @type {string} */ blade) => blade ? x[blade] : x.stbd ?? x.portSide;
+    const angle = (/** @type {any} */ x, /** @type {string} */ blade) => blade ? x[blade] : x.stbd ?? x.portSide, orderBlades = orders.map(blades);
     // An angle from a calibrated input has a sign but names no side, so it gets neither the word nor the colour of one.
     const plain = !!(angles[0] || order[0])?.signed;
     const angleText = (/** @type {any} */ x, /** @type {number} */ v) => x.signed ? signed(v, '°') : sided(v, '°');
     const end = (/** @type {number} */ way) => plain ? signed(way * full, '°', 0) : tr(way < 0 ? 'conn.portSide' : 'conn.stbdSide', { value: full + '°' });
     function rudder(/** @type {number} */ ms) {
-      const o = now(order, ms), bars = rudders.flatMap(rows => blades(rows).map(blade => ({ source: rows[0], blade, r: now(rows, ms) })));
-      const scale = 88 / full, orderAt = (/** @type {string} */ blade) => o ? angle(o.x, blade) ?? angle(o.x, '') : null;
-      let body = order.length ? '<div class="order">' + esc('▼ ' + tr('conn.row.order') + ' ' + (o ? blades([o.x]).map(b => angleText(o.x, angle(o.x, b))).join(' / ') + o.age : '—')) + '</div>' : '';
+      const bars = rudders.flatMap(rows => blades(rows).map(blade => ({ source: rows[0], blade, r: now(rows, ms) }))), given = orders.map((rows, i) => ({ o: now(rows, ms), of: orderBlades[i], source: rows[0] }));
+      const scale = 88 / full, orderAt = (/** @type {any} */ x, /** @type {string[]} */ of, /** @type {string} */ blade) => of.length > 1 && blade ? x[blade] : angle(x, '');
+      let body = given.map(({ o, of, source }) => '<div class="order">' + esc('▼ ' + tr('conn.row.order') + ' ' + (o ? of.map(b => { const v = angle(o.x, b); return v == null ? '—' : angleText(o.x, v); }).join(' / ') + o.age : '—')
+        + (orders.length > 1 ? ' · ' + orderName(source) : '')) + '</div>').join('');
       for (const { source, blade, r } of bars.length ? bars : [{ source: null, blade: '', r: null }]) {
-        const v = r ? angle(r.x, blade) : null, mark = orderAt(blade);
+        const v = r ? angle(r.x, blade) : null;
         if (bars.length) body += line((blade ? tr('conn.gauge.' + blade) : tr('conn.row.rudder')) + ' ' + (v == null ? '—' : angleText(r?.x, v)) + (r?.age || '') + (rudders.length > 1 || r?.x.signed ? ' · ' + rudderName(source) : ''));
         let art = '<rect class="track" x="12" y="9" width="176" height="11"/>';
         if (v) art += '<rect class="' + (r?.x.signed ? 'plain' : side(v)) + (r?.old ? ' old' : '') + '" x="' + px(100 + Math.min(0, v * scale)) + '" y="9" width="' + px(Math.abs(v * scale)) + '" height="11"/>';
         for (let n = 10; n < full; n += 10) art += '<path class="ring" d="M' + px(100 - n * scale) + ' 16v4M' + px(100 + n * scale) + ' 16v4"/>';
         art += '<path class="zero" d="M100 6v17"/>';
-        if (mark != null) art += '<path class="ink' + (o?.old ? ' old' : '') + '" d="M' + px(100 + mark * scale) + ' 9l5-8h-10z"/>';
+        for (const { o, of } of given) { const mark = o && orderAt(o.x, of, blade); if (mark != null) art += '<path class="ink' + (o?.old ? ' old' : '') + '" d="M' + px(100 + mark * scale) + ' 9l5-8h-10z"/>'; }
         body += '<svg viewBox="0 0 200 24">' + art + '</svg>';
       }
       return figure('rudder', body + '<svg viewBox="0 0 200 13"><text class="start" x="2" y="11">' + esc(end(-1)) + '</text><text class="mid" x="100" y="11">0</text><text class="end" x="198" y="11">'
@@ -116,9 +118,9 @@
     }
 
     // ---- 俥鐘階梯：每個來源、每部主機各一座；填滿的一格是回應，右側三角是指令 ----
-    const telegraphs = [...grouped(values.telegraph, telegraphKey(values.telegraph))].map(([id, rows]) => ({ id, port: rows[0].port, engine: rows[0].engine,
+    const telegraphs = [...grouped(values.telegraph, telegraphKey(values.telegraph))].map(([id, rows]) => ({ id, port: rows[0].port, engine: rows[0].engine, place: rows[0].place || '',
       orders: rows.filter(x => x.order === 'O'), answers: rows.filter(x => x.order === 'A'), lever: rows.some(x => STEPS.includes(x.lever)) }))
-      .filter(x => x.lever).sort((a, b) => byName(a.port, b.port) || a.engine - b.engine);
+      .filter(x => x.lever).sort((a, b) => byName(a.port, b.port) || a.engine - b.engine || byName(a.place, b.place));
     function telegraph(/** @type {typeof telegraphs[number]} */ t, /** @type {number} */ ms) {
       const o = now(t.orders, ms, HOLD), a = now(t.answers, ms, HOLD), row = 15;
       const strip = (/** @type {string} */ kind, /** @type {number} */ from, /** @type {string} */ key) => '<rect class="' + kind + '" x="1" y="' + (from * row + 1) + '" width="18" height="' + 5 * row + '"/><text class="mid" transform="translate(14 '

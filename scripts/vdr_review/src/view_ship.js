@@ -96,6 +96,8 @@ function create(deps) {
     VDRViewUtil.patch($('shipNow'), widest); height.grow();
     VDRViewUtil.patch($('shipNow'), shipLast);
   }
+  // A tooltip stays as it is while it is read (patch, view_util.js): once the mouse has left the value it is brought up to date.
+  $('shipNow').onmouseout = () => { if (shipLast) VDRViewUtil.patch($('shipNow'), shipLast); };
   $('shipNow').onclick = (e) => {
     if (!e.target.closest('.alerts')) return;
     reveal('eventDetails'); showAlerts();

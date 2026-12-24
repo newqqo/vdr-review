@@ -85,7 +85,8 @@
     for (const x of rows || []) { const k = number(x) + '\n' + part(x), from = source(x); if (!first.has(k)) first.set(k, from); else if (first.get(k) !== from) several.add(number(x)); }
     return x => number(x) + (several.has(number(x)) ? '|' + source(x) : '');
   }
-  const telegraphKey = (/** @type {any[] | undefined} */ rows) => paired(rows, x => x.port + '|' + x.engine, x => x.order, x => x.talker);
+  // Places whose levers are sent in turn (`place`, vdr.js) are telegraphs of their own: one row would jump between them.
+  const telegraphKey = (/** @type {any[] | undefined} */ rows) => paired(rows, x => x.port + '|' + x.engine + (x.place == null ? '' : '|' + x.place), x => x.order, x => x.talker);
 
   /**
    * Keeps a row at the greatest height its text has needed, so text that wraps now and then

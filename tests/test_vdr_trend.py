@@ -173,7 +173,7 @@ def test_plot_shares_its_axis_cursor_and_readout_with_the_curves():
     # Read again after a clock correction, and painted again after a language change or an edited transcript.
     assert "if (trendFor !== from) {" in plot and "cuesFor = null; repaint();" in plot and "return { draw, refreshLanguage: repaint, transcriptChanged, windowLanes };" in plot
     assert "plot.refreshLanguage();" in app and "plot.transcriptChanged();" in app
-    assert app.index("VDRConningView.create(view)") < app.index("VDRPlotView.create(")
+    assert app.index("VDRConningView.create({ ...view, nav })") < app.index("VDRPlotView.create(")
 
 
 def test_a_heading_near_north_is_one_curve_and_not_a_line_from_edge_to_edge():
