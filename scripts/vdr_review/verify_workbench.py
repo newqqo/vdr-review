@@ -1173,6 +1173,17 @@ def run(browser, html: Path, fixture: Path, out: Path) -> dict:
         default = map_snapshot(page)
         assert default["checkedLayer"] == ["不載入底圖（不連網）"] and default["loadedTiles"] == 0, default
         assert not any("nlsc" in item["url"] for item in evidence["requests"]), "default map requested tiles"
+        # The pointer over the layer button opens nothing; the first click opens the list and chooses nothing, the second closes it.
+        button, open_list = page.locator("#map .leaflet-control-layers-toggle"), page.locator("#map .leaflet-control-layers-list")
+        button.hover()
+        assert not open_list.is_visible() and button.get_attribute("aria-expanded") == "false"
+        at = button.bounding_box()
+        page.mouse.move(at["x"] + at["width"] / 2, at["y"] + at["height"] / 2, steps=5)
+        page.mouse.down(); page.mouse.up()
+        assert open_list.is_visible() and button.get_attribute("aria-expanded") == "true"
+        assert map_snapshot(page)["checkedLayer"] == ["不載入底圖（不連網）"] and not any("nlsc" in item["url"] for item in evidence["requests"])
+        page.mouse.down(); page.mouse.up()
+        assert not open_list.is_visible() and map_snapshot(page)["checkedLayer"] == ["不載入底圖（不連網）"], "closed by a click at the same place"
         # Choosing the orthophoto in the map's layer menu loads it and is remembered.
         page.evaluate("""() => [...document.querySelectorAll('#map .leaflet-control-layers-base label')]
           .find(l => l.textContent.includes('國土正射影像')).querySelector('input').click()""")

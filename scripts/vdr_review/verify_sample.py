@@ -232,9 +232,10 @@ VECTORS_JS = """() => { const m = __vdrReview.map, out = {own: [], other: [], ta
 def check_vectors(page) -> dict:
     """#178: a line from each ship to where it will be in so many minutes; chosen in the layers panel and remembered."""
     def choose(minutes: int) -> dict:
-        page.locator(".leaflet-control-layers").hover()
+        page.locator("#map .leaflet-control-layers-toggle").click()
         page.locator(f"input[name=vector][value='{minutes}']").check()
         assert page.locator("input[name=vector]").first.is_visible(), "the panel stays open for the next choice"
+        page.locator("#map .leaflet-control-layers-toggle").click()
         page.locator("#edcompose").hover()
         return page.evaluate(VECTORS_JS)
     sog = float(re.search(r"SOG\s*([\d.]+)", page.locator("#shipNow").inner_text()).group(1))
