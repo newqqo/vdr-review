@@ -53,3 +53,15 @@ def test_opus_sound_and_no_sound():
     # Version 0, two channels, 312 samples to skip, 48000 Hz, no gain, one stream.
     assert r["codec"] == "Opus" and r["given"] == r["none"] == "000201380000bb80000000"
     assert case("silent") == 1
+
+
+def test_values_over_two_lines_get_the_height_they_need():
+    r = case("rows")
+    assert r["roomy"] == {"tops": [0, 88, 176], "scale": 1} == r["columns"]
+    assert r["short"]["scale"] == 1 and r["short"]["tops"][-1] == 720
+    tight = r["tight"]
+    heights = [b - a for a, b in zip(tight["tops"], tight["tops"][1:])]
+    assert 0.95 < tight["scale"] < 1 and tight["tops"][-1] == pytest.approx(720)
+    assert heights == pytest.approx([(74 if k in (3, 7) else 60) * tight["scale"] for k in range(12)])
+    # Enough height for all together, only not in equal parts: nothing gets smaller.
+    assert r["mixed"]["scale"] == 1 and r["mixed"]["tops"] == pytest.approx([0, 61.5, 137, 198.5, 260])

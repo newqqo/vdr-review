@@ -111,3 +111,15 @@ def test_a_line_marked_unclear_is_listed_without_words():
 def test_the_acknowledgements_of_two_alarms_are_told_apart():
     rows = [row.split(" | ") for row in case("acknowledged")]
     assert [row[-1] for row in rows] == ["— → Occurrence", "— → Occurrence", "— → RAP", "— → VDR", "Occurrence → Recovery", "RAP → VDR"]
+
+
+def test_the_list_behind_the_count_of_an_alarm_follows_a_correction():
+    r = case("corrected")
+    assert [row[:8] for row in r["before"]] == ["07:00:30", "07:01:00"]
+    assert [row[:8] for row in r["after"]] == ["07:11:40", "07:12:40"]
+
+
+def test_inputs_keep_the_time_of_receipt_and_have_a_name_on_the_overview_bar():
+    for tooltip, marks in case("inputs"):
+        assert tooltip == "Analog input 3, received 07:00:40.0"
+        assert marks == ["1 MADE UP LAMP (— → OFF)", "40 MADE UP LAMP (OFF → ON)"]

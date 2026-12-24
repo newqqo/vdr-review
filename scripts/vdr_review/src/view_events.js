@@ -269,8 +269,8 @@ function create(deps) {
   const counts = new Map();
   // Search: every word must be in the item, content or change as shown, whatever the case or character width.
   // The type is left to the boxes: a search for the telegraph should not list every row of "Telegraph / steering".
-  // `seqAlarm`: only these events, as the count of an alarm in the table by alarm asks for; the words of alarm 1 are in those of 11 as well.
-  let seqWords = [], seqAlarm = /** @type {Set<any> | null} */ (null), found = counts;
+  // `seqAlarm`: only the events of this alarm, as the count of an alarm in the table by alarm asks for; the words of alarm 1 are in those of 11 as well.
+  let seqWords = [], seqAlarm = /** @type {string | null} */ (null), found = counts;
   const plain = text => text.normalize('NFKC').toLowerCase();
   function matches(text) { const found = plain(text); return seqWords.every(word => found.includes(word)); }
   function searchSeq(query, alarm = null) { seqWords = plain(query).split(/\s+/).filter(Boolean); seqAlarm = alarm; }
@@ -278,9 +278,10 @@ function create(deps) {
     let rows = seqRows;
     found = counts;
     if (seqWords.length) {
+      const seen = seqAlarm == null ? null : alarms.seen(seqAlarm);
       found = new Map();
       rows = rows.filter(r => {
-        if (seqAlarm ? !seqAlarm.has(r.event) : !matches(seqCells(r).join(' '))) return false;
+        if (seen ? !seen.has(r.event) : !matches(seqCells(r).join(' '))) return false;
         found.set(r.group, (found.get(r.group) || 0) + 1);
         return true;
       });
@@ -317,9 +318,9 @@ function create(deps) {
     seqRows = buildSeq();
     counts.clear();
     for (const r of seqRows) counts.set(r.group, (counts.get(r.group) || 0) + 1);
+    alarms.refreshWindow();
     filterSeq();
     html('eventCount', () => { $('eventCount').title = tr('event.count', { count: seqRows.length }); return esc(String(seqRows.length)); });
-    alarms.refreshWindow();
     $('eventBy').hidden = !alarms.any();
     if (byAlarm && !alarms.any()) showBy(false); else drawSeq();
     eventTick(tNow());
@@ -490,7 +491,7 @@ function create(deps) {
   $('eventDetails').ontoggle = () => { seqCur = -2; eventTick(tNow()); };
   // ---- 依警報：每種警報一列（view_alarms.js）----
   const alarms = VDRAlarmsView.create({ ...deps, events: rawEvents, eventCells, matches, marked,
-    showEvents: (words, events) => { search.value = alarmWords = words; searchSeq(words, events); seqOff.delete('alert'); showBy(false); } });
+    showEvents: (words, key) => { search.value = alarmWords = words; searchSeq(words, key); seqOff.delete('alert'); showBy(false); } });
   // The words that a count in the table by alarm put into the search box: back at the table, all alarms are listed again.
   let byAlarm = false, alarmWords = '';
   $('eventDetails').hidden = false;

@@ -34,6 +34,16 @@ function twoRows(s, width, measure) {
   if (at > n / 2) n = at;
   return [s.slice(0, n).trim(), s.slice(n).trim()];
 }
+/**
+ * Where the rows of the ship's state begin, and how much smaller they are drawn: a value over two lines takes more height, and all rows
+ * together have to fit. @param {boolean[]} long the values over two lines @param {number} columns @param {number} height
+ */
+function stateRows(long, columns, height) {
+  const need = Array.from({ length: Math.ceil(long.length / columns) }, (_, r) => long.slice(r * columns, (r + 1) * columns).includes(true) ? 74 : 60), total = need.reduce((sum, h) => sum + h, 0);
+  const step = Math.min(88, height / need.length), even = step >= Math.max(...need), scale = Math.min(1, height / total), spare = Math.max(0, height - total) / need.length, tops = [0];
+  for (const h of need) tops.push(tops[tops.length - 1] + (even ? step : h * scale + spare));
+  return { tops, scale };
+}
 /** The smallest radius that holds a distance. @param {number} miles */
 const radiusFor = miles => RADII.find(r => r >= miles) || RADII[RADII.length - 1];
 /** A line is on the page when it is heard in the chosen piece; the padding of a neighbour does not count. @param {{ start: number, end: number }} c @param {number} from @param {number} to */
@@ -124,19 +134,20 @@ function create(deps) {
 
   /** Draws the page for a time, only when something on it changed. @param {CanvasRenderingContext2D} ctx @param {string[]} heard @param {number} from @param {number} to */
   function painter(ctx, heard, from, to) {
+    const zero = T0 + ofs();  // a correction applied while the video is being made does not change it half way
     const units = radar.units.filter((/** @type {any} */ u) => !u.img.parentElement.hidden).map((/** @type {any} */ u) => ({ unit: u, frame: undefined, bitmap: /** @type {ImageBitmap | null} */ (null) }));
     const state = editor()?.state() || {}, field = radar.clock.value;
     const lines = heard.flatMap(ch => (state[ch] || []).filter((/** @type {any} */ c) => c.text?.trim() && within(c, from, to))
       .map((/** @type {any} */ c) => ({ from: c.start, to: Math.max(c.end, c.start), who: c.spk || (heard.length > 1 ? ch : ''), text: c.text.replace(/\s+/g, ' ').trim() + VDRReport.marks(c) }))).sort((a, b) => a.from - b.from);
     const words = lines.some(l => l.who) ? 400 : 160;  // where the words start: after the time and, when there is one, the speaker
-    const band = lines.length ? 236 : 0, start = queryMs(T0 + ofs() + from), end = queryMs(T0 + ofs() + to), plotted = ownReports.some(r => r.t >= start && r.t <= end);
+    const band = lines.length ? 236 : 0, start = queryMs(zero + from), end = queryMs(zero + to), plotted = ownReports.some(r => r.t >= start && r.t <= end);
     const beside = units.length || plotted, area = { x: PAD, y: HEAD + 12, w: WIDTH - 2 * PAD - (beside ? SIDE + PAD : 0), h: HEIGHT - HEAD - FOOT - band - 20 };
     // The AIS plot only takes room the pictures do not need: beside a single one, or a place left empty.
     const one = Math.min(area.w - PLOT, (area.h - CAPTION) * 1.34), grid = units.length === 1 && plotted ? { list: [{ x: 0, y: 0, w: one, h: area.h }], spare: { x: one, y: 0, w: area.w - one, h: area.h } }
       : units.length ? cells(units.length, area.w, area.h) : { list: [], spare: { x: 0, y: 0, w: area.w, h: area.h } };
     const places = grid.list, plot = plotted ? grid.spare : null;
     const radius = () => {
-      const rows = [from, (from + to) / 2, to].map(x => targetRows(T0 + ofs() + x).filter(r => r.range != null));
+      const rows = [from, (from + to) / 2, to].map(x => targetRows(zero + x).filter(r => r.range != null));
       const chosen = rows.flat().filter(r => r.mmsi === osel.value).map(r => r.range), near = rows[1].map(r => r.range).sort((a, b) => a - b);
       return radiusFor(chosen.length ? Math.max(...chosen) * 1.1 : near[2] ?? near[0] ?? 1.5);
     };
@@ -197,7 +208,7 @@ function create(deps) {
     }
     let last = '';
     async function at(/** @type {number} */ x) {
-      const t = T0 + ofs() + x, ms = Math.round(t * 1000);
+      const t = zero + x, ms = Math.round(t * 1000);
       let changed = false;
       for (const u of units) {
         const frame = u.unit.frames[lastAtOrBefore(u.unit.frames, ms, field)] || null;
@@ -205,7 +216,7 @@ function create(deps) {
         u.bitmap?.close(); u.bitmap = null; u.frame = frame; changed = true;
         if (frame) try { u.bitmap = await createImageBitmap(await radar.blob(frame)); } catch { /* the caption says that it cannot be read */ }
       }
-      const now = linesAt(lines, x), items = shipItems(t), clock = fmtClock(t).slice(0, 8);
+      const now = linesAt(lines, x), items = shipItems(t), clock = fmtDT(ms).slice(11, 19);
       const key = [clock, now.map(l => l.from + '|' + (l.to > x)).join(), items.map(i => i[2]).join('|')].join('~');
       if (key === last && !changed) return;
       last = key; ctx.textBaseline = 'middle';
@@ -225,21 +236,22 @@ function create(deps) {
       });
       drawPlot(t);
       // The ship's state: beside the pictures, or in three columns where there are none.
-      const columns = beside ? 1 : 3, width = beside ? SIDE : (area.w - 2 * PAD) / 3, first = beside ? WIDTH - PAD - SIDE : PAD, step = Math.min(88, area.h / Math.ceil(items.length / columns));
+      const columns = beside ? 1 : 3, width = beside ? SIDE : (area.w - 2 * PAD) / 3, first = beside ? WIDTH - PAD - SIDE : PAD;
+      // A long value, such as an order with its answer, takes two smaller lines.
+      font(21, true);
+      const measure = (/** @type {string} */ s) => ctx.measureText(s).width, long = items.map(([, , value]) => measure(value) > width), { tops, scale: k } = stateRows(long, columns, area.h);
       items.forEach(([, label, value], i) => {
-        const left = first + (i % columns) * (width + PAD), top = area.y + Math.floor(i / columns) * step;
-        fit(label, left, top + 14, width, 20, COLOR.faint);
-        // A long value, such as an order with its answer, takes two smaller rows.
+        const left = first + (i % columns) * (width + PAD), top = area.y + tops[Math.floor(i / columns)];
+        fit(label, left, top + 14 * k, width, Math.floor(20 * k), COLOR.faint);
         font(21, true);
-        const measure = (/** @type {string} */ s) => ctx.measureText(s).width, long = measure(value) > width;
-        if (long) twoRows(value, width, measure).forEach((row, k) => fit(row, left, top + 38 + 25 * k, width, 21, COLOR.text, true)); else fit(value, left, top + 46, width, 30, COLOR.text, true);
+        if (long[i]) twoRows(value, width, measure).forEach((row, n) => fit(row, left, top + (38 + 25 * n) * k, width, Math.floor(21 * k), COLOR.text, true)); else fit(value, left, top + 46 * k, width, Math.floor(30 * k), COLOR.text, true);
       });
       if (band) {
         const top = HEIGHT - FOOT - band; ctx.fillStyle = COLOR.panel; ctx.fillRect(0, top, WIDTH, band);
         font(32, true);
         /** From the top, clear of the controls a player shows over the lower edge; a line that does not fit goes over two rows, the oldest are left out. @type {[string, string, string, boolean][]} */
         const rows = now.flatMap(l => {
-          const head = fmtClock(T0 + ofs() + l.from).slice(0, 8), wide = WIDTH - 2 * PAD - words;
+          const head = fmtDT(Math.round((zero + l.from) * 1000)).slice(11, 19), wide = WIDTH - 2 * PAD - words;
           return VDRRadarView.wrapText(l.text, wide, s => ctx.measureText(s).width).map((s, i) => /** @type {[string, string, string, boolean]} */ ([i ? '' : head, i ? '' : l.who, s, l.to > x]));
         }).slice(-LINES);
         rows.forEach(([head, who, said, speaking], i) => {
@@ -264,12 +276,12 @@ function create(deps) {
       const [from, to] = range.seconds();
       if (!(from >= -1 && to <= DUR + 1 && to > from)) throw uiError('videoRange');
       if (to - from > LONGEST + 1e-3) throw uiError('videoLimit', { minutes: LONGEST / 60 });
-      const start = Math.max(0, from), end = Math.min(DUR, to), names = [...range.channels()];
+      const start = Math.max(0, from), end = Math.min(DUR, to), names = [...range.channels()], zero = T0 + ofs();
       au.pause(); started = true; cancel.hidden = false; buttons.forEach(b => { b.disabled = true; });
       cancel.onclick = () => { stopped = true; cancel.disabled = true; text('exportstatus', 'exportCancelling'); };
       text('exportstatus', 'videoProgress', { percent: 0 });
       const blob = await make(names, start, end, () => { if (stopped) throw uiError('exportCancelled'); });
-      const stamp = (/** @type {number} */ x) => fmtDT(Math.round((T0 + ofs() + x) * 1000)).slice(0, 19).replace(/[-:]/g, '').replace(' ', '-');
+      const stamp = (/** @type {number} */ x) => fmtDT(Math.round((zero + x) * 1000)).slice(0, 19).replace(/[-:]/g, '').replace(' ', '-');
       downloadArchive([NAME, names.join('-')].filter(Boolean).join('_') + '_' + stamp(start) + '-' + stamp(end).slice(9) + '.mp4', blob);
       text('exportstatus', 'videoReady', { megabytes: (blob.size / 1e6).toFixed(1) });
     } catch (/** @type {any} */ e) {

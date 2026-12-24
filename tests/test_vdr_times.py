@@ -81,3 +81,29 @@ def test_a_furuno_radar_with_a_wrong_clock_is_shown_at_the_time_of_receipt():
 
 def test_after_a_jump_back_the_later_picture_does_not_stay_on_show():
     assert case("jumpBack") == {"next": 6, "few": 1, "back": None, "first": None, "far": None}
+
+
+def test_a_time_alone_outside_the_period_goes_to_the_nearest_day():
+    assert case("jump")["near"] == ["2030-01-02 00:12:00", "2030-01-02 00:00:00", "2030-01-01 09:30:00", "2030-01-01 07:30:00", None, None]
+
+
+def test_lengths_are_rounded_before_they_are_split():
+    r = case("lengths")
+    assert r["lasted"] == ["0.250 s", "59.9 s", "1 min 0.0 s", "2 min 0.0 s", "4 min 0.0 s", "60 min 0.0 s", "3 d 30.0 s"]
+    assert r["off"] == ["−0.50 s", "+1 min 15.0 s", "−1 d 1 min 0.2 s"]
+
+
+def test_a_correction_is_read_as_people_type_it_and_never_lost_by_a_slip():
+    assert case("typed") == [60, 62.5, 62.5, -1.5, -0.25, 0.5, 0, "offsetInvalid", "offsetInvalid", "offsetInvalid", 7]
+
+
+def test_the_export_range_keeps_its_place_when_the_clock_is_corrected():
+    day = "2030-01-01 "
+    assert case("exportFields") == [[day + "08:06:00", day + "08:08:00"]] * 2 + [[day + "08:04:30", ""], ["not a time", day + "08:07:02"]]
+
+
+def test_marks_on_the_overview_bar_are_named_and_lead_to_the_very_moment():
+    both, digital, event, none = case("marks")
+    assert both == [["00:01:40  input 0", "00:01:40  event 0"], 100000]
+    assert digital == [["00:05:00  input 1"], 300077] and event == [["00:08:20  event 1"], 500000]
+    assert none[1] == "at 700" and len(none[0]) == 1

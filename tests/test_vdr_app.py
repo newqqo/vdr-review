@@ -1320,10 +1320,10 @@ def test_overview_event_marks_are_named_split_by_kind_and_one_click_away():
     assert "data-i18n=\"ui.legendEvent\"" in html and "data-i18n=\"ui.legendConning\"" in html
     part = app[app.index("  const SEEK_HIT_PX = 5"):app.index("  $('seek').addEventListener('mousemove'")]
     code = """const S={eventMarks:[1000034700,1000045050,1000010000,1000200000,1000035000]},T0=1000000,OFS=0,DUR=120,SEEK_INSET=0,au={},playerControls=()=>{};
-const bar={getBoundingClientRect:()=>({left:100,width:1200})},$=()=>bar,seekAt=e=>(e.clientX-100)/10;
+const bar={getBoundingClientRect:()=>({left:100,width:1200})},$=()=>bar,seekAt=e=>(e.clientX-100)/10,seekReport=ms=>{au.currentTime=ms/1000-T0-OFS;};
 """ + part + """
 const click=x=>{bar.onclick({clientX:100+x});return Math.round(au.currentTime*1000)/1000;};
-console.log(JSON.stringify({clicks:[347,349,352,451,446,100,440,200,1200].map(click),names:marksAt(348,1200).map(m=>m.k)}));"""
+console.log(JSON.stringify({clicks:[347,349,352,451,446,100,440,200,1200].map(click),names:marksAt(348,1200).map(m=>S.eventMarks.indexOf(m.ms))}));"""
     proc = subprocess.run([NODE, "-e", code], check=True, capture_output=True, text=True, encoding="utf-8")
     result = json.loads(proc.stdout)
     # On or beside a mark: the event nearest to the pointer. Elsewhere, and past the end of the recording: that time.

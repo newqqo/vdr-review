@@ -188,3 +188,7 @@ def test_times_typed_and_charts_chosen_while_files_are_still_being_read_are_kept
     assert r["start"][1] == whole                       # they belong to the folder that was being read
     assert r["message"] == "完成" and r["drawn"] == [["light_P_1"]]
     assert "1 個航行資料檔是空的" in r["summary"]
+
+
+def test_the_file_of_the_sentences_found_follows_the_box():
+    assert case("rawFile") == [6, 3, 9]

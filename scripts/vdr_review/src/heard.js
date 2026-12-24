@@ -5,7 +5,7 @@
 (function (/** @type {any} */ root) {
 'use strict';
 /** @typedef {[number, number]} Range start and end in seconds */
-/** @typedef {{ st: number, srt_source?: any, origNo?: any, timing_review?: any, repetition_review?: any }} Mark */
+/** @typedef {{ st: number, srt_source?: any, srt_source_ref?: any, origNo?: any, timing_review?: any, repetition_review?: any }} Mark */
 const LEVEL = 64;        // envelope level that counts as sound, as for the activity bands
 const PAUSE = 0.15;      // a silence longer than this parts two phrases
 const SHORT = 0.2;       // a phrase shorter than this is a click
@@ -222,8 +222,8 @@ function share(list, sizes, { playing = false, ahead = false, cut = false, other
     out.unshift([p.from.cut ? p.from.t : opens(p.from.t, list[p.from.k - 1]?.[1]), p.to.cut ? p.to.t : closes(p.to.t, list[p.to.k + 1]?.[0])]);
   return out;
 }
-/** A line from an imported subtitle that nobody has edited or confirmed yet. @param {Mark} c */
-const draft = c => c.st === 0 && (!!c.srt_source || c.origNo != null);
+/** A line from an imported subtitle that nobody has edited or confirmed yet. A case file names the subtitle by a number. @param {Mark} c */
+const draft = c => c.st === 0 && (!!c.srt_source || c.srt_source_ref != null || c.origNo != null);
 /** The mark a line shows: 'new' (not listened yet), 'unclear' (set by hand), or '' for none. @param {Mark} c */
 const mark = c => c.st >= 2 ? 'unclear' : draft(c) ? 'new' : '';
 /** A line that still asks something of the reviewer. @param {Mark} c */

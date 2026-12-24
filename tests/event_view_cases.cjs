@@ -28,12 +28,13 @@ const tr = (key, params) => I.t('appui.' + key, params), clock = (ms, digits) =>
 async function open(records, { to = 600, cues = {}, inputs = null, extras = null, ais = [], layout = null, now = 0 } = {}) {
   const S = { conning: await V.conningSeries(records, null, null, layout), aisTexts: ais, fixChanges: [], inputs, extras, cls: { audio: {}, furuno: { digital_configs: [], analog_configs: [] } }, streams: { config: null }, screens: null };
   const nodes = {}, shown = {}, saved = {}, W0 = T0, W1 = T0 + to * 1000;
+  let offset = 0;
   const node = id => nodes[id] ||= { value: '', open: true, dataset: {}, classList: { toggle() {}, add() {}, remove() {} }, querySelector: () => null, querySelectorAll: () => [], closest: () => null, addEventListener() {}, setAttribute() {} };
   VDRViewUtil.download = (name, blob) => { saved.blob = blob; };
   const fmtDTAt = (ms, zone) => new Date(ms + zone * 1000).toISOString().slice(0, 19).replace('T', ' ');
   const page = { $: node, tr, esc: VDRReport.esc || (s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;')), html: (id, draw) => { shown[id] = draw(); }, text() {}, errorText: String,
     fmtDT: ms => fmtDTAt(ms, 0), fmtDTAt, fmtClock: seconds => clock(seconds * 1000, 21), sourceLabel: String, screenLabel: String, confText: c => c.name || '', chInputs: () => [], infoNote: () => '',
-    S, W0, W1, NAME: 'case', tz: () => 0, ofs: () => 0, ofsBasis: () => '', reviewStart: () => W0, reviewEnd: () => W1, tNow: () => W0 / 1000 + now, queryMs: t => t * 1000, seekReport() {},
+    S, W0, W1, NAME: 'case', tz: () => 0, ofs: () => offset, ofsBasis: () => '', reviewStart: () => W0 + offset * 1000, reviewEnd: () => W1 + offset * 1000, tNow: () => W0 / 1000 + now, queryMs: t => t * 1000, seekReport() {},
     editor: () => ({ state: () => cues }), au: { paused: true }, coded: (group, code) => code === '' || code == null ? '' : tr('conn.' + group + '.' + (/^\d/.test(code) ? 'c' : '') + code),
     pumpText: s => [s.run ? 'Running' : 'Stopped', ...s.alarms].join(' · '), timeLink: (ms, label) => label, clockMs: ms => clock(ms, 19), noteMarkers: () => [], shipAt: () => [] };
   const digital = DigitalView.create(page);
@@ -42,7 +43,7 @@ async function open(records, { to = 600, cues = {}, inputs = null, extras = null
   const rows = id => (shown[id].match(/<tr data-.*?<\/tr>/gs) || []).map(row => [...row.matchAll(/<td[^>]*>(.*?)<\/td>/gs)].map(cell => cell[1].replace(/<[^>]*>/g, '')).filter(Boolean).join(' | '));
   const by = which => node('eventBy').onclick({ target: { closest: () => ({ dataset: { by: which } }) } });
   view.renderSeq();
-  return { list: () => rows('eventList'), alarms: () => { by('alarm'); return rows('alarmList'); }, active: () => { by('alarm'); node('alarmNow').checked = true; node('alarmNow').onchange(); return rows('alarmList'); },
+  return { correct(seconds) { offset = seconds; view.refreshWindow(); view.renderSeq(); return rows('eventList'); }, list: () => rows('eventList'), alarms: () => { by('alarm'); return rows('alarmList'); }, active: () => { by('alarm'); node('alarmNow').checked = true; node('alarmNow').onchange(); return rows('alarmList'); },
     pressCount(i) { node('alarmList').onclick({ target: { closest: s => s === '[data-find]' ? { closest: () => ({ dataset: { key: String(i) } }) } : null } }); return rows('eventList'); },
     async csv() { await node('seqCsv').onclick(); return (await saved.blob.text()).split('\r\n').slice(1); }, marks: S.eventMarks.length };
 }
@@ -58,6 +59,25 @@ const cases = {
       line(30, 'Alarm ACK|Alarm Ack|302|VDR'), line(40, 'Alarm|MADE UP 1|301|Recovery'), line(50, 'Alarm ACK|Alarm Ack|301|VDR')].join('\n');
     const { alarms } = VDRFuruno.parseAlarmText(text, T0, true);
     return (await open(traffic(600), { extras: { digital: [], errors: [], alarms } })).list().filter(row => /MADE UP|Ack/.test(row));
+  },
+  /** The list behind the count of an alarm follows a correction of the clock. */
+  async corrected() {
+    const p = await open([...traffic(1200), alr(30, 5, 'A', 'MADE UP PUMP'), alr(60, 5, 'V', 'MADE UP PUMP'), alr(700, 5, 'A', 'MADE UP PUMP'), alr(760, 5, 'V', 'MADE UP PUMP')].sort((a, b) => a.t - b.t));
+    p.alarms();
+    return { before: p.pressCount(0), after: p.correct(300) };
+  },
+  /** The tooltip of an analog input gives the time of receipt, whatever the correction of the sound's clock; a mark on the overview bar names the input and its change. */
+  inputs() {
+    const at = second => T0 + second * 1000, reading = (state, second, order) => ({ id: 1, state, time: at(second), blockStart: T0, order, snapshot: false });
+    const analog = VDRInputs.voltages([{ id: 3, time: at(40), volts: 2, blockStart: T0 }], [{ start: T0, analog: [{ id: 3, name: 'MADE UP ANGLE', category: '', unit: '', scale: [[1, -10], [3, 30]] }] }]);
+    const furuno = { digital_configs: [{ start: T0, digital: [{ id: 1, name: 'MADE UP LAMP', category: '', on: 'ON', off: 'OFF' }] }], analog_configs: [] };
+    return [0, -30].map(correction => {
+      const shown = {}, nodes = {}, S = { cls: { furuno }, extras: { errors: [], digital: [reading(0, 1, 0), reading(1, 40, 1)] }, conning: { values: {} }, inputs: { analog } };
+      DigitalView.create({ S, $: id => nodes[id] ||= { open: true, querySelector: () => null, closest: () => null }, tr, esc: String, errorText: String, infoNote: String, html: (id, draw) => { shown[id] = draw(); },
+        fmtDT: ms => new Date(ms).toISOString(), fmtClock: seconds => clock(seconds * 1000, 21), W0: T0, W1: at(600), ofs: () => correction, tNow: () => at(45) / 1000, seekReport() {} });
+      S.refreshDigitalWindow(T0, at(600));
+      return [/title="(Analog input[^"]*)"/.exec(shown.digitalList)[1], S.digitalMarks.map((ms, k) => (ms - T0) / 1000 + ' ' + S.digitalMarkText(k))];
+    });
   },
   /** The description that comes in a second sentence belongs to one occurrence; two alerts of one kind are told apart by their instance. */
   async alerts() {

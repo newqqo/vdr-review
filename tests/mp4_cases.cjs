@@ -53,6 +53,12 @@ const cases = {
     const entry = more => read(write({ video: pictures([0]), audio: packets(3, { codec: 'opus', ...more }) })).tracks[1];
     return { codec: entry({}).codec, given: entry({ config: new Uint8Array(head) }).entry.slice(-22), none: entry({}).entry.slice(-22) };
   },
+  /** Rows of the ship's state in the picture: [where each begins, their end], and the size they are drawn in. */
+  rows() {
+    const text = require('node:fs').readFileSync(require('node:path').resolve(__dirname, '../scripts/vdr_review/src/export_video.js'), 'utf8');
+    const stateRows = Function(text.slice(text.indexOf('function stateRows('), text.indexOf('/** The smallest radius')) + 'return stateRows;')();
+    return { roomy: stateRows([false, true], 1, 720), tight: stateRows(Array.from({ length: 12 }, (_, i) => i === 3 || i === 7), 1, 720), short: stateRows(Array(12).fill(false), 1, 720), mixed: stateRows([false, true, false, false], 1, 260), columns: stateRows([false, false, true, false], 3, 300) };
+  },
   silent() { return read(write({ video: pictures([0, 1]), audio: null })).tracks.length; },
 };
 process.stdout.write(JSON.stringify(cases[process.argv[2]]()));

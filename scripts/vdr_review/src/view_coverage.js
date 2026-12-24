@@ -6,6 +6,8 @@
   'use strict';
   /** Reports up to 10 s apart, or three times the usual interval of the source, are without a gap between them. */
   const LEAST = 10000, TIMES = 3;
+  /** Sentences received within a second, such as DPT with DBT or both wind reports, are one report. */
+  const MOMENT = 1000;
   /** So many gaps of a row can be clicked, the longest ones; the others are only drawn. */
   const BUTTONS = 40;
 
@@ -22,7 +24,8 @@
   function silences(reports, from, to) {
     const all = Float64Array.from(reports).sort(), at = (/** @type {number} */ time) => { const i = all.findIndex(t => t >= time); return i < 0 ? all.length : i; }, first = at(from), stop = at(to);
     if (!all.length) return null;
-    const inside = all.subarray(first, stop), known = inside.length > 1 ? inside : all, steps = Float64Array.from({ length: known.length - 1 }, (_, i) => known[i + 1] - known[i]).sort();
+    const moments = (/** @type {Float64Array} */ times) => { const out = /** @type {number[]} */ ([]); for (const t of times) if (!out.length || t - out[out.length - 1] >= MOMENT) out.push(t); return out; };
+    const inside = all.subarray(first, stop), here = moments(inside), known = here.length > 1 ? here : moments(all), steps = Float64Array.from({ length: known.length - 1 }, (_, i) => known[i + 1] - known[i]).sort();
     const usual = Math.max(LEAST, steps.length ? TIMES * steps[(steps.length - 1) >> 1] : 0), out = /** @type {Span[]} */ ([]);
     if (!inside.length) return (stop < all.length ? all[stop] : to) - (first ? all[first - 1] : from) > usual ? [[0, to - from]] : [];
     const last = inside[inside.length - 1];
@@ -61,12 +64,18 @@
   /** The chart in the Streams tool. Returns render(), to call when the sound turns out to have other gaps. @param {any} deps */
   function create(deps) {
     const { $, tr, esc, html, fmtClock, fmtDur, chLabel, screenLabel, S, CHS, W0, T0, DUR, ofs, tz, au, nav, ais, radarUnits, seekTicks } = deps, end = DUR * 1000;
-    const fixed = /** @type {Row[]} */ ([...instruments(nav, S.conning?.values, ais, W0, W0 + end).map(r => ({ ...r, label: () => tr(LABEL[r.key]) })),
-      // A picture that only says "no input" is no picture.
-      ...radarUnits.flatMap((/** @type {any} */ u) => {
-        const frames = u.frames.filter((/** @type {any} */ f) => !f.placeholder), gaps = silences(frames.map((/** @type {any} */ f) => f.recv), W0, W0 + end);
-        return gaps ? [{ key: 'screen', gaps, label: () => screenLabel(frames[0]) }] : [];
-      })]);
+    // Instruments and pictures keep the recorder's time: a correction of the sound's clock moves them along the bar.
+    let fixed = /** @type {Row[]} */ ([]), since = NaN;
+    const recorded = () => {
+      const from = W0 + ofs() * 1000;
+      if (from !== since) fixed = [...instruments(nav, S.conning?.values, ais, since = from, from + end).map(r => ({ ...r, label: () => tr(LABEL[r.key]) })),
+        // A picture that only says "no input" is no picture.
+        ...radarUnits.flatMap((/** @type {any} */ u) => {
+          const frames = u.frames.filter((/** @type {any} */ f) => !f.placeholder), gaps = silences(frames.map((/** @type {any} */ f) => f.recv), from, from + end);
+          return gaps ? [{ key: 'screen', gaps, label: () => screenLabel(frames[0]) }] : [];
+        })];
+      return fixed;
+    };
     const at = (/** @type {number} */ ms) => fmtClock(T0 + ofs() + ms / 1000).slice(0, 8), left = (/** @type {number} */ ms) => (100 * ms / end).toFixed(3) + '%';
 
     /** @param {Row} row */
@@ -86,7 +95,7 @@
       return '<div class="cov-head"><h3>' + esc(tr('cover.title')) + '</h3><span class="cov-key"><i></i>' + esc(tr('cover.recorded')) + '<i class="none"></i>' + esc(tr('cover.missing')) + '</span></div>'
         + '<div class="cov-row cov-axis" aria-hidden="true"><span></span><div>' + seekTicks(DUR, 520, T0 + ofs() + tz()).times.filter((/** @type {number} */ t) => t <= DUR * .94)
           .map((/** @type {number} */ t) => '<span style="left:' + left(t * 1000) + '">' + at(t * 1000).slice(0, 5) + '</span>').join('') + '</div></div>'
-        + [...sound, ...fixed].map(rowHTML).join('');
+        + [...sound, ...recorded()].map(rowHTML).join('');
     });
     $('coverage').onclick = (/** @type {MouseEvent} */ e) => {
       const target = /** @type {Element} */ (e.target), gap = /** @type {HTMLElement | null} */ (target.closest('[data-t]')), bar = target.closest('.cov-bar');

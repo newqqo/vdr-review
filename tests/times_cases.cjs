@@ -17,13 +17,47 @@ const cases = {
   // A time without its date, in review windows over one, two and three days.
   jump() {
     const run = (from, to, value, tz = 28800) => {
-      const at = s => R.parseDateTime(s, tz), body = cut('  const timeHere = (value) => {', "  $('gobtn').onclick");
+      const at = s => R.parseDateTime(s, tz), body = cut('  function timeHere(value) {', "  $('gobtn').onclick");
       const t = Function('reviewStart', 'reviewEnd', 'fmtDT', 'parseDT', body + 'return timeHere;')(() => at(from), () => at(to), ms => shown(ms, tz), at)(value);
       return t == null ? null : shown(t, tz);
     };
     const long = ['2030-01-01 18:00:00', '2030-01-03 06:00:00'], night = ['2030-01-01 18:00:00', '2030-01-02 17:00:00'];
     return { one: run('2030-01-01 08:00:00', '2030-01-01 09:00:00', '08:30'), night: [run(...night, '20:00'), run(...night, '03:00'), run(...night, '17:30')],
-      long: [run(...long, '12:00'), run(...long, '20:00'), run(...long, '03:00'), run(...long, '2030-01-02 03:00')], west: run(...long, '12:00', -12600) };
+      long: [run(...long, '12:00'), run(...long, '20:00'), run(...long, '03:00'), run(...long, '2030-01-02 03:00')], west: run(...long, '12:00', -12600),
+      near: [['2030-01-01 23:50:00', '2030-01-02 00:10:00', '00:12'], ['2030-01-01 20:00:00', '2030-01-02 00:00:00', '00:00'], ['2030-01-01 08:00:00', '2030-01-01 09:00:00', '09:30'], ['2030-01-01 08:00:00', '2030-01-01 09:00:00', '07:30'],
+        ['2030-01-01 00:00:00', '2030-01-02 00:00:00', '00:00'], ['2030-01-01 08:00:00', '2030-01-01 09:00:00', 'soon']].map(x => run(...x)) };
+  },
+  // How long something lasted: rounded before it is split into minutes and seconds.
+  lengths() {
+    const tr = (key, p) => key === 'days' ? p.days + ' d' : (key === 'duration' ? p.minutes + ' min ' : '') + p.seconds + ' s';
+    const { fmtDur, fmtOffset } = Function('tr', cut('const fmtDur = ', '// 句內日期是 GPS') + 'return { fmtDur, fmtOffset };')(tr);
+    return { lasted: [0.25, 59.94, 59.96, 119.968, 239.97, 3600, 259230].map(fmtDur), off: [-0.5, 75, -86460.2].map(fmtOffset) };
+  },
+  // The correction as people type it: with the plus sign the button shows, in full width. What is no number leaves the correction there is.
+  typed() {
+    const done = [], box = { tcofs: { value: '' }, tcbasis: { value: 'synthetic' }, tcok: {} };
+    Function('$', 'tr', 'alert', 'applied', cut("  $('tcok').onclick = () => {", "  $('tcclr').onclick"))(id => box[id], key => key, key => done.push(key), v => done.push(v));
+    return ['60', '+62.5', '＋６２．５', '−1.5', ' -0.25 ', '.5', '', '1-2', '2,3', '4000', 7].map(value => { box.tcofs.value = value; box.tcok.onclick(); return done.pop(); });
+  },
+  // The fields of the export range keep their place in the recording when the clock is corrected, also those with a time alone.
+  exportFields() {
+    const tz = 28800, at = s => R.parseDateTime(s, tz), W0 = at('2030-01-01 08:00:00'), nodes = {};
+    const own = { $: id => nodes[id] ||= { value: '' }, parseDT: at, fmtDT: ms => shown(ms, tz), S: {}, coverage: { render() {} }, OFS: 0, OFS_BASIS: '', reviewStart: () => W0 + own.OFS * 1000, reviewEnd: () => W0 + 600000 + own.OFS * 1000 };
+    const page = new Proxy(own, { has: (_, k) => typeof k === 'string' && !(k in globalThis), get: (o, k) => k === Symbol.unscopables ? undefined : k in o ? o[k] : () => {} });
+    const setOffset = Function('page', 'with (page) {' + cut('  function timeHere(value) {', "  $('gobtn').onclick") + cut('  function setOffset(', '  // Within one day the jump field') + ' return setOffset; }')(page);
+    return [['08:05:00', '08:07:00', 60], ['2030-01-01 08:05:00', '08:07:00', 60], ['08:05:00', '', -30], ['not a time', '08:07', 2]].map(([start, end, offset]) => {
+      own.OFS = 0; own.$('exportStart').value = start; own.$('exportEnd').value = end; setOffset(offset, 'synthetic', true);
+      return [own.$('exportStart').value, own.$('exportEnd').value];
+    });
+  },
+  // The marks on the overview bar: changes of the inputs are named like the events, and a click goes to the very moment.
+  marks() {
+    const W0 = Date.UTC(2030, 0, 1) + 456, went = [], node = { title: '', on: {}, getBoundingClientRect: () => ({ left: 0, width: 1016 }), addEventListener(type, f) { this.on[type] = f; } };
+    const S = { eventMarks: [W0 + 100123, W0 + 500000], eventMarkText: k => 'event ' + k, digitalMarks: [W0 + 100000, W0 + 300077], digitalMarkText: k => 'input ' + k };
+    const page = { S, $: id => id === 'seekmap' ? node : { addEventListener() {} }, T0: W0 / 1000, OFS: 0, DUR: 1000, SEEK_INSET: 8, seekReport: ms => went.push(ms - W0), seekAt: e => e.clientX, playerControls() {},
+      au: { set currentTime(t) { went.push('at ' + t); } }, fmtClock: s => shown(s * 1000, 0).slice(11), tr: key => key, VDRI18n: { t: key => key } };
+    Function(...Object.keys(page), cut('  const SEEK_HIT_PX = 5', '  const seekResize'))(...Object.values(page));
+    return [108, 308, 508, 700].map(x => { node.on.mousemove({ clientX: x }); node.onclick({ clientX: x }); return [node.title.split('\n'), went.pop()]; });
   },
   digits() {
     const read = Function(cut('const withColons = ', "\n$('evt').addEventListener('change'") + '\nreturn withColons;')();

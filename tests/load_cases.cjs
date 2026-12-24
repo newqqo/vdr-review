@@ -284,6 +284,14 @@ const cases = {
     read(); await charts;
     return { none: await typed({}), incident: await typed({ evtdate: '2030-01-01', evt: '08:03' }), start: await typed({ wstart: '2030-01-01 08:01:00' }), message, drawn, summary: p.$('dirsum').textContent };
   },
+  // The file of the sentences found follows the box, also right after typing.
+  async rawFile() {
+    const p = open(), files = [], names = ['GPZDA,000000.00,01,01,2030,00,00', 'HEHDT,045.0,T', 'HEHDT,046.0,T'];
+    await p.pick(minutes(3, ms => [g726('A1', ms), g726log(ms, names)])); await p.load();
+    vm.runInContext('VDRViewUtil', p.page).download = (name, blob) => files.push(blob);
+    const csv = async words => { p.$('rawFilter').value = words; p.$('rawFilter').oninput(); await p.$('rawCsv').onclick(); return (await files.pop().text()).trim().split('\r\n').length - 1; };
+    return [await csv('HDT'), await csv('ZDA'), await csv('')];
+  },
   // The ninth file cannot be read while seven others are still on their way: the reason stays, no progress is written over it.
   async progress() {
     const slow = (files, lost) => { files.forEach((f, k) => { f.delay = () => wait(k < 8 ? 1 : k === 8 ? 20 : 60); f.lost = () => lost && k === 8; }); return files; };

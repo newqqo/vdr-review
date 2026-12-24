@@ -1386,6 +1386,8 @@ function coreError(key, params = {}) {
     }
     return out;
   }
+  /** A sentence with an engine speed or a step of the telegraph. @param {string} s */
+  const hasEngineReport = s => isEngineReport(s) && engineReport(s.replace(/\*[0-9A-Fa-f]{2}$/, '').split(',')).length > 0;
   // 有的主機遙控把 ETL 的檔位代碼放進 XDR，編號 1、2 各一個。句子沒有寫這是俥鐘，所以只讀錄音設定裡名稱是俥鐘的埠；
   // 副俥鐘的代碼沒有記載，不讀。
   // Some engine remote controls put the position codes of ETL into XDR, under the identifiers 1 and 2. The sentence does not say
@@ -2239,7 +2241,7 @@ function coreError(key, params = {}) {
       ...(coverage ? { coverage } : {}) };
   }
 
-  const api = { READ_CONCURRENCY, mapLimit, orderedReads, classify, findSources, sourceEntries, explainNoAudio, indexEntries, recognizedPath, screenPath, configPath, listedPath, parseScreen, parseOldScreen, screenImage, parseJrcConfig, eventPath, parseJrcEvents, jrcEventMeaning, jrcOldEventMeaning, jrcPanelCode, jrcEventLog, checkPath, parseJrcCheck, jrcVersionSentences, vrPort, readAudioRecord, parseAudioRecord, inferRate, parseLog, navSeries, markLost, navAt, navSampleAt, navNearestAt, ALERT_STALE_MS, bellPorts, conningSeries, eventsInWindow, standingAt, alarmTable, alarmSpanAt, standardAlert, alertTitleKey, alertItem, decodeAis, stats, checksumOk, streamSummary, sourceIndex, sentenceUses, isBellStep };
+  const api = { READ_CONCURRENCY, mapLimit, orderedReads, classify, findSources, sourceEntries, explainNoAudio, indexEntries, recognizedPath, screenPath, configPath, listedPath, parseScreen, parseOldScreen, screenImage, parseJrcConfig, eventPath, parseJrcEvents, jrcEventMeaning, jrcOldEventMeaning, jrcPanelCode, jrcEventLog, checkPath, parseJrcCheck, jrcVersionSentences, vrPort, readAudioRecord, parseAudioRecord, inferRate, parseLog, navSeries, markLost, navAt, navSampleAt, navNearestAt, ALERT_STALE_MS, bellPorts, conningSeries, eventsInWindow, standingAt, alarmTable, alarmSpanAt, standardAlert, alertTitleKey, alertItem, decodeAis, stats, checksumOk, streamSummary, sourceIndex, sentenceUses, isBellStep, hasEngineReport };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.VDR = api;
 })(typeof self !== 'undefined' ? self : this);

@@ -217,9 +217,10 @@
    * reading and the digit last. What the digits mean is not recorded, so they stay numbers. Null when there are none.
    * @param {{ t: number, port: any, s: string }[]} records @param {(sentence: string) => boolean} valid checksum test
    * @param {(name: string) => boolean} known names that are read elsewhere (the steps of a telegraph) @param {() => Promise<void>} [pause]
+   * @param {(sentence: string) => boolean} [counted] sentences whose engine speed or telegraph step is counted already
    * @returns {Promise<{ timeline: Map<number, State[]>, digital: any[], analog: Analog[], ports: Map<string, number>, named: boolean } | null>}
    */
-  async function switches(records, valid, known, pause) {
+  async function switches(records, valid, known, pause, counted = () => false) {
     const log = stateLog(), by = new Map(), ports = new Map(), digital = /** @type {any[]} */ ([]);
     let count = 0;
     for (const r of inOrder(records.filter(r => r.s[0] === '$' && (r.s.includes(',S,') || STATED.test(r.s))))) {
@@ -234,7 +235,7 @@
         if (f[i] === 'S' && /^\d$/.test(f[i + 1]) && !f[i + 2] && taken(name)) found.push([name, +f[i + 1]]);
       }
       if (!found.length || !valid(r.s) && !(stated && lastDigitOk(r.s))) continue;
-      ports.set(r.port, (ports.get(r.port) || 0) + 1);
+      ports.set(r.port, (ports.get(r.port) || 0) + (counted(r.s) ? 0 : 1));
       for (const [name, state] of found) {
         const word = f[0].slice(1), key = [r.port, word, name].join('|');
         if (!by.has(key)) {
