@@ -1238,7 +1238,10 @@ const timed=(c,range)=>!!range&&c.start===range[0]&&c.end===range[1];
 // What "Overlap" put beside a line in this session: the line before, which need not meet it in time, and for one typed after
 // going back its own time, the one it took over and the stretch it was typed for.
 const laid=new Map();
-const tied=(a,b)=>meet(a,b)||laid.get(a.id)?.near===b.id||laid.get(b.id)?.near===a.id;
+const linked=(a,b)=>{const x=laid.get(a.id);return !!x?.on&&x.near===b.id;};
+const tied=(a,b)=>meet(a,b)||linked(a,b)||linked(b,a);
+// The ends of two pieces of sound may touch; that is no common time yet.
+const share=(a,b)=>a!==b&&Math.min(a.end,b.end)-Math.max(a.start,b.start)>0.3;
 function toggleOverlap(c=composerTarget()){if(!c||composeIME)return;
  const were=new Set(listed().filter(x=>x.ovl).map(x=>x.id)),said=()=>sayMarked('editor.overlap',on,listed().filter(x=>!!x.ovl!==were.has(x.id)));
  const ch=chOf(c.id),arr=linesOn(ch),on=!c.ovl,s=stretches[ch],k=s?s.items.findIndex(i=>i.id===c.id):-1,near=k>0&&s.items[k].over?null:beside(c),other=near&&near.ch!==ch?near:null;
@@ -1247,23 +1250,23 @@ function toggleOverlap(c=composerTarget()){if(!c||composeIME)return;
   c.ovl=on;if(on||!there.some(x=>x.ovl&&meet(x,other.line)))other.line.ovl=on;
   save();render();said();return;}
  snap(ch);
- // A line said at the same time as yet another marked one keeps its mark.
+ // The lines this one is marked together with. Another marked line at the same time leaves them their mark.
+ const partners=()=>{const near=laid.get(c.id)?.near,both=arr.filter(o=>share(o,c)||o.id===near||linked(o,c));return both.length?both:arr.filter(o=>meet(o,c));};
  const release=o=>{if(!arr.some(x=>x!==c&&x!==o&&x.ovl&&tied(x,o)))o.ovl=false;};
  if(k>0){const before=lineOn(ch,s.items[k-1].id);s.items[k].over=on;placeLines(ch);sortCues(ch);
   c.ovl=on||!!s.items[k+1]?.over;if(on)before.ovl=true;else release(before);
  }else if(on){
   const before=near&&near.line,mine=laid.get(c.id),typed=composeEntry?.id===c.id||lastComposed?.id===c.id&&timed(c,lastComposed.range);
-  // The ends of two pieces of sound may touch; that is no common time yet.
-  const shared=arr.some(o=>meet(o,c)&&(o!==before||Math.min(o.end,c.end)-Math.max(o.start,c.start)>0.3));
-  laid.delete(c.id);c.ovl=true;
+  const shared=arr.some(o=>share(o,c));c.ovl=true;
+  if(!timed(c,mine?.now))laid.delete(c.id);else mine.on=true;
   // Gone back, the speech ahead was meant for it; what was said at once is behind, with the line before it.
-  if(before&&!shared&&!(k===0&&s.items.length>1)&&(timed(c,mine?.was)||typed&&s?.items[k]?.ahead)){
-   laid.set(c.id,{near:before.id,was:[c.start,c.end],now:[before.start,before.end],stretch:k<0?null:keepStretch(ch)});
+  if(before&&before.start<c.start&&!shared&&!(k===0&&s.items.length>1)&&(timed(c,mine?.was)||typed&&s?.items[k]?.ahead)){
+   laid.set(c.id,{on:true,near:before.id,was:[c.start,c.end],now:[before.start,before.end],stretch:k<0?null:keepStretch(ch)});
    [c.start,c.end]=[before.start,before.end];if(k===0)delete stretches[ch];sortCues(ch);
-  }else if(before&&!shared)laid.set(c.id,{near:before.id});
-  for(const o of arr)if(meet(o,c)||o.id===laid.get(c.id)?.near)o.ovl=true;
+  }else if(before&&!shared)laid.set(c.id,{on:true,near:before.id});
+  for(const o of partners())o.ovl=true;
  }else{
-  const mine=laid.get(c.id),others=arr.filter(o=>o!==c&&tied(o,c));c.ovl=false;
+  const mine=laid.get(c.id),others=partners();c.ovl=false;if(mine)mine.on=false;
   if(timed(c,mine?.now)){[c.start,c.end]=mine.was;if(mine.stretch&&composeEntry?.id===c.id)stretches[ch]=mine.stretch;sortCues(ch);}
   for(const o of others)release(o);
  }

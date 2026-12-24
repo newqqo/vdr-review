@@ -295,6 +295,30 @@ def test_overlap_pressed_again_and_again_after_going_back_gives_the_same_two_res
     assert result == [marked, plain, marked, plain]
 
 
+def test_overlap_never_moves_a_line_to_what_was_said_after_it():
+    # The answer between two orders was left out at first and is added after going back: it has a sound of its own.
+    assert typing(r"""
+ sound('A1',[10,12],[13.5,14.25],[16,18]);await listen(9,18.5);say('Take channel four');say('Slow ahead please');editor.nudge(-3);editor.nudge(-3);type('Aye sir');
+ const own=lines();press('edcOverlap');const on=lines();press('edcOverlap');console.log(JSON.stringify([own,on,lines()]));
+""") == [[["Take channel four", 9.9, 12.15, False], ["Aye sir", 13.4, 14.4, mark], ["Slow ahead please", 15.9, 18.15, mark]] for mark in (False, True, False)]
+
+
+def test_overlap_gives_a_line_its_own_time_back_also_after_the_mark_was_taken_off_the_other_line():
+    result = typing(r"""
+ sound('A1',[10,13],[14,16]);await listen(9,13.25);say('Take channel four');await au.play();on(14.5);au.pause();
+ // Another line touches the new one by the margin around the speech only: no common time, and no mark.
+ editor.state().A1.push({...cue,id:90,start:16.1,end:18,text:'imported'});editor.nudge(-2.5);type('Midships, sir');press('edcOverlap');key();const joined=lines();
+ // The mark on the order is clicked away, then the button pressed twice.
+ const row={dataset:{id:String(editor.state().A1[0].id)}};
+ $('edlist').events.click({target:{closest:s=>s==='.er'?row:s.startsWith('.est')?{dataset:{a:'ovl'}}:null}});
+ const got=[joined,lines()];for(let n=0;n<2;n++){press('edcOverlap');got.push(lines());}
+ console.log(JSON.stringify(got));
+""")
+    def expected(mark, *time):
+        return [["Take channel four", 9.9, 13.15, mark], ["Midships, sir", *time, mark], ["imported", 16.1, 18, False]]
+    assert result == [expected(True, 9.9, 13.15), expected(False, 9.9, 13.15), expected(True, 9.9, 13.15), expected(False, 13.9, 16.15)]
+
+
 def test_taking_overlap_back_leaves_the_mark_of_an_earlier_pair():
     result = typing(r"""
  sound('A1',[10,11],[12.5,14],[15.5,17]);await listen(9,11.5);say('Hard port');await au.play();on(14.5);au.pause();say('Hard port, sir');press('edcOverlap');
