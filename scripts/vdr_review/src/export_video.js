@@ -237,13 +237,13 @@ function create(deps) {
       if (band) {
         const top = HEIGHT - FOOT - band; ctx.fillStyle = COLOR.panel; ctx.fillRect(0, top, WIDTH, band);
         font(32, true);
-        /** Newest at the bottom; a line that does not fit goes over two rows, the oldest are left out. @type {[string, string, string, boolean][]} */
+        /** From the top, clear of the controls a player shows over the lower edge; a line that does not fit goes over two rows, the oldest are left out. @type {[string, string, string, boolean][]} */
         const rows = now.flatMap(l => {
           const head = fmtClock(T0 + ofs() + l.from).slice(0, 8), wide = WIDTH - 2 * PAD - words;
           return VDRRadarView.wrapText(l.text, wide, s => ctx.measureText(s).width).map((s, i) => /** @type {[string, string, string, boolean]} */ ([i ? '' : head, i ? '' : l.who, s, l.to > x]));
         }).slice(-LINES);
         rows.forEach(([head, who, said, speaking], i) => {
-          const y = top + band - 18 - (rows.length - i - .5) * 50;
+          const y = top + 18 + (i + .5) * 50;
           font(24, false, MONO); write(head, PAD, y, COLOR.faint);
           fit(who, PAD + 140, y, 240, 28, speaking ? COLOR.accent : COLOR.faint, true);
           font(32, true); write(said, PAD + words, y, speaking ? COLOR.text : COLOR.soft);

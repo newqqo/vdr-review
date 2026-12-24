@@ -120,6 +120,31 @@ def test_activity_chip_seeks_current_channel_and_cancels_old_sentence_stop_bound
     assert result["ignoredTime"] == 23.6
 
 
+def test_activity_list_stays_under_the_mouse_while_its_part_is_heard():
+    result = in_multitrack(r"""
+(async()=>{
+ await settle();au.currentTime=200;editor.refreshMedia();
+ const box=$('vhfseg'),first=()=>/data-t="([^"]*)" data-start="([^"]*)" data-end="([^"]*)"/.exec(box.innerHTML).slice(1).map(Number),out={};
+ const click=()=>{const [t,,end]=first();return box.events.click({target:{closest:()=>({dataset:{t:String(t),end:String(end),channel:'A1'}})}});};
+ const reach=t=>{audioTime=t;audioEvent('timeupdate');editor.refreshMedia();};
+ out.start=first();box.events.pointerenter();
+ await click();editor.refreshMedia();out.heard=[au.currentTime,first(),range()];
+ reach(190.31);out.stopped=[au.paused,first()];
+ await click();out.again=au.currentTime;
+ box.events.pointerleave();out.left=first();
+ box.events.pointerenter();reach(190.31);await au.play();reach(236);out.goesOn=[first(),range()];
+ console.log(JSON.stringify(out));
+})();
+""", KNOWN + "ctx.VHF.A1=[[176,178],[186,190],[230,233],[260,262]];ctx.VHF.C1=[];")
+    assert result["start"] == [188, 186, 190]
+    # The player starts half a second earlier, so that the waveform turns back a page; the button is still the same one.
+    assert result["heard"] == [187.5, [188, 186, 190], [175.5, 235.5]]
+    assert result["stopped"] == [True, [188, 186, 190]] and result["again"] == 187.5
+    assert result["left"] == [176, 176, 178]
+    # Played on past the part, the list follows again, with the mouse still there.
+    assert result["goesOn"][0] == [230, 230, 233] and result["goesOn"][1] == [224, 284]
+
+
 def test_activity_chip_plays_only_its_part_and_another_click_plays_it_again():
     result = in_multitrack(r"""
 (async()=>{

@@ -646,6 +646,12 @@ function finishRender(rebuilt,changed){
 }
 function updRow(c){invalidateRow(c.id);const r=renderedRows.get(c.id)?.row;if(!r)return;const i=indexFor(listed()).positions.get(c.id);const ta=r.querySelector('.tx'),v=ta.value,focused=document.activeElement===ta,ss=ta.selectionStart;
  r.className='er'+(c.ovl?' ovl':'')+(c.id===active?' act':'');r.style.setProperty('--c',color(c.spk));setRowHTML(r,rowHTML(c,i));const t2=r.querySelector('.tx');t2.value=v;autosize(t2);if(focused){t2.focus();t2.setSelectionRange(ss,ss)}playbackRows(false,c.id);updProg()}
+/** A line whose start was moved past another one goes to its place in the list; typing in it goes on. */
+function takePlace(c){
+ if(listed().every((d,i)=>(renderedRows.get(d.id)?.index??i)===i))return;
+ const ta=renderedRows.get(c.id)?.row.querySelector('.tx'),focused=!!ta&&document.activeElement===ta,at=ta?.selectionStart;render();
+ const now=focused&&renderedRows.get(c.id)?.row.querySelector('.tx');if(now){now.focus({preventScroll:true});now.setSelectionRange(at,at);}
+}
 function autosize(ta){ta.style.height='auto';ta.style.height=(ta.scrollHeight+2)+'px'}
 function unheard(){
  const on=heardOn(),channels=[];let count=0;
@@ -1634,13 +1640,17 @@ window.addEventListener('mousemove',e=>{
 });
 window.addEventListener('mouseup',()=>{
  if(!wvDrag)return;const c=find(active);wvDrag=null;if(!wvMoved){UNDO.pop();return;}
- if(!c)return;touched(c);sortCues();save();updRow(c);drawStrip();updTool();drawWave();flash(()=>tr('timingAdjusted'));
+ if(!c)return;touched(c);sortCues();save();updRow(c);takePlace(c);drawStrip();updTool();drawWave();flash(()=>tr('timingAdjusted'));
 });
 waveScale.onchange=()=>{waveOnLine=false;if(waveScale.value==='line')wvPage=null;else{waveSpan=+waveScale.value;wvPage=waveWindow(au.currentTime||0,waveSpan,ctx.dur);}drawWave();};
 // A collapsed details element has zero-size canvases; redraw after reopening.
 waveDetails.addEventListener('toggle',()=>{if(waveDetails.open)drawWave();});
 // ---- 目前聲道的聲音活動段（相對指標，不是確定發話或講者判定） ----
-let activityRenderKey='';
+let activityRenderKey='',overParts=false;
+/** A part is being heard, or the player stopped at its end. */
+const partHeard=()=>boundedCueId===PART&&playUntil!=null||lastPiece?.id===PART&&Math.abs((au.currentTime||0)-lastPiece.to)<0.6;
+segmentBox.addEventListener('pointerenter',()=>{overParts=true;});
+segmentBox.addEventListener('pointerleave',()=>{overParts=false;renderVhf();});
 function renderVhf(){
  const box=segmentBox,ch=sel.value,pending=PENDING(ch),known=KNOWN(ch),R=ENVD.rate,
   [start,end]=wvRange||waveWindow(au.currentTime||0,waveSpan,ctx.dur),
@@ -1655,7 +1665,8 @@ function renderVhf(){
   const isUnknown=known?!known[k]:(pending>0||!ENV[ch]);if(isUnknown)unknown++;else analyzed++;
  }
  const key=VDRI18n.getLocale()+'|'+ch+'|'+start+'|'+end+'|'+OFS()+'|'+pending+'|'+unknown+'|'+analyzed+'|'+gaps.length+'|'+visible.total+'|'+visible.segments.map(s=>s.start+','+s.end).join(';');
- if(key===activityRenderKey)return;activityRenderKey=key;box.style.display='';
+ // While a part is heard with the mouse still on the list, the buttons stay: another click must play the same part again.
+ if(key===activityRenderKey||overParts&&ch===box.dataset.channel&&partHeard())return;activityRenderKey=key;box.style.display='';
  box.dataset.channel=ch;box.dataset.start=String(start);box.dataset.end=String(end);box.dataset.total=String(visible.total);
  box.dataset.shown=String(visible.segments.length);box.dataset.pending=String(pending);box.dataset.unknown=String(unknown);box.dataset.analyzed=String(analyzed);box.dataset.gaps=String(gaps.length);
  const chips=visible.segments.map(s=>'<button class="chip ghost" data-channel="'+esc(ch)+'" data-t="'+s.visibleStart+'" data-start="'+s.start+'" data-end="'+s.end+'" title="'+esc(tr('activityChipHelp'))+'">'+esc(tr('activityPart',{time:fmtLT(s.visibleStart),length:tr('seconds',{seconds:Math.max(1,Math.round(s.visibleEnd-s.visibleStart))})}))+'</button>').join('');
