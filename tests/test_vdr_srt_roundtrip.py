@@ -26,7 +26,7 @@ RECEIPT = {
 
 def pure(code):
     return run_node(
-        "const E=require(" + json.dumps(SRC + "/editor.js") + ");"
+        "const E=require(" + json.dumps(SRC + "/srt.js") + ");"
         "const receipt=" + json.dumps(RECEIPT) + ";\n" + code
     )
 

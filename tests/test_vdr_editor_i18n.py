@@ -30,8 +30,8 @@ console.log(JSON.stringify({keys,locales:Object.keys(catalogs),frozen:Object.val
 
 
 def test_every_literal_editor_translation_key_is_registered_in_all_four_languages():
-    source = "".join(Path(SRC, name).read_text(encoding="utf-8") for name in ("editor.js", "waves.js"))
-    keys = set(re.findall(r"(?:tr|editorError)\('([A-Za-z][A-Za-z0-9]+)'", source))
+    source = "".join(Path(SRC, name).read_text(encoding="utf-8") for name in ("editor.js", "waves.js", "srt.js"))
+    keys = set(re.findall(r"(?:tr|editorError|field)\('([A-Za-z][A-Za-z0-9]+)'", source))
     keys |= set(re.findall(r"staticText\([^,()]+,'([A-Za-z][A-Za-z0-9]+)'\)", source))
     result = in_catalog("console.log(JSON.stringify(Object.keys(catalogs['zh-TW'])));")
     registered = {key.removeprefix("editor.") for key in result}
@@ -41,7 +41,7 @@ def test_every_literal_editor_translation_key_is_registered_in_all_four_language
 @pytest.mark.parametrize("locale,needle", [("zh-TW", "整份未匯入"), ("en", "Nothing was imported"),
                                              ("ja", "インポートしていません"), ("zh-CN", "整份未导入")])
 def test_commonjs_parser_errors_are_localized_and_never_rewrite_valid_subtitle_content(locale, needle):
-    result = run_node("const E=require(" + json.dumps(SRC + "/editor.js") + ");\n"
+    result = run_node("const E=require(" + json.dumps(SRC + "/srt.js") + ");\n"
                       "const I=require(" + json.dumps(SRC + "/i18n.js") + ");\n"
                       "I.setLocale(" + json.dumps(locale) + ");\n" + r"""
 const source='1\n00:00:01,000 --> 00:00:02,000\n船長 / 左满舵 / 面舵 / Play';
@@ -57,7 +57,7 @@ console.log(JSON.stringify({error,parsed:E.parseSrt(source),source}));
 
 
 def test_live_error_metadata_retranslates_nested_labels_without_reexecuting_validation():
-    result = run_node("const E=require(" + json.dumps(SRC + "/editor.js") + ");\n"
+    result = run_node("const E=require(" + json.dumps(SRC + "/srt.js") + ");\n"
                       "const I=require(" + json.dumps(SRC + "/i18n.js") + ");\n" + r"""
 const receipt={kind:'vdr-transcription-export',version:1,recording_id:'a'.repeat(64),channel:'A1',source_start_utc:'bad'};
 let error;try{E.validateTranscriptionReceipt(receipt,'a'.repeat(64),['A1']);}catch(e){error=e;}
