@@ -615,6 +615,19 @@ def laptop_height(page):
     page.locator("#toolDock [data-tab=event]").click()
     page.locator("#map").wait_for()
     assert expand.is_hidden() and expand.get_attribute("aria-pressed") == "false"
+    # The first curve is seen whole with its time scale, also in the low panel; there is more room in the enlarged one.
+    plot = """()=>{const cv=document.getElementById('cv'),c=cv.getBoundingClientRect(),first=c.height-(parseFloat(getComputedStyle(cv).getPropertyValue('--trend'))||0);
+      return {first:Math.round(first),under:Math.round(cv.closest('.tool-scroll').getBoundingClientRect().bottom-c.top-first)}}"""
+    page.locator("#toolDock [data-tab=navigation]").click()
+    page.locator("#cv").wait_for()
+    low = page.evaluate(plot)
+    expand.click()
+    page.wait_for_function("document.getElementById('map').getBoundingClientRect().height===0")
+    out["curves"] = {"low": low, "enlarged": page.evaluate(plot)}
+    assert 115 <= low["first"] < 200 and low["under"] >= -1 and out["curves"]["enlarged"]["first"] == 200, out["curves"]
+    expand.click()
+    page.locator("#toolDock [data-tab=navigation]").click()
+    page.locator("#map").wait_for()
     return out
 
 
