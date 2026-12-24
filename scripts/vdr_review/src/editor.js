@@ -1383,6 +1383,8 @@ cv.addEventListener('click',e=>{const b=cv.getBoundingClientRect(),fx=(e.clientX
 const firstWave=$('edwave'),waveRows=$('edwaveRows'),waveScale=$('edwaveScale'),waveStatus=$('edwaveStatus'),waveRangeLabel=$('edwaveRange');
 let wvRange=null,wvDrag=null,wvMoved=false,waveLastTime=null,waveRequestKey=null,waveRequestId=0,waveRequestBusy=false,waveRequestError='';
 if(!['30','60','120','300'].includes(waveScale.value))waveScale.value='60';
+// The length chosen; the menu shows "This line" instead while the waveform is framed on the selected one.
+let waveSpan=+waveScale.value,waveOnLine=false;
 waveRows.innerHTML='';
 // 波形左欄：第一行聲道代號與輸入（不含位置），第二行各輸入的位置與取樣率；都只佔一行，太長就截斷，
 // 完整名稱在滑鼠提示。每個聲道的列高固定，未放大時各聲道都看得到（#78）。
@@ -1423,17 +1425,19 @@ function requestVisibleWaveforms(a,b){
  });
 }
 function updateWaveWindow(){
- const t=au.currentTime||0,span=+waveScale.value||60,c=find(active),newPage=!wvPage;
+ const t=au.currentTime||0,span=waveSpan,c=find(active),newPage=!wvPage;
  if(!wvPage){
+  waveOnLine=!!c;
   if(c){const a=Math.max(0,c.start-2),end=Math.min(ctx.dur||Infinity,Math.max(c.end+2,a+5));wvPage=[a,end];}
   else wvPage=waveWindow(t,span,ctx.dur);
  }
  if(!newPage&&!wvDrag&&waveLastTime!==t&&(t<wvPage[0]||t>wvPage[1]-Math.min(0.2,(wvPage[1]-wvPage[0])/20))){
   // A selected sentence stays framed while replaying it; general playback and
   // manual seeks advance one shared page, never a separate page per channel.
-  if(!(playUntil!=null&&c&&t>=c.start-0.2&&t<=c.end+0.2))wvPage=waveWindow(t,span,ctx.dur);
+  if(!(playUntil!=null&&c&&t>=c.start-0.2&&t<=c.end+0.2)){wvPage=waveWindow(t,span,ctx.dur);waveOnLine=false;}
  }
- if(wvPage[1]<=wvPage[0])wvPage=waveWindow(t,span,ctx.dur);
+ if(wvPage[1]<=wvPage[0]){wvPage=waveWindow(t,span,ctx.dur);waveOnLine=false;}
+ const shown=waveOnLine?'line':String(span);if(waveScale.value!==shown)waveScale.value=shown;$('edwaveLine').disabled=!c;
  wvRange=wvPage.slice();waveLastTime=t;waveRangeLabel.textContent=tr('timeRangeLong',{start:fmtDate(wvRange[0],OFS()),end:fmtDate(wvRange[1],OFS())});
  waveRows.dataset.start=String(wvRange[0]);waveRows.dataset.end=String(wvRange[1]);
 }
@@ -1569,14 +1573,14 @@ window.addEventListener('mouseup',()=>{
  if(!wvDrag)return;const c=find(active);wvDrag=null;if(!wvMoved){UNDO.pop();return;}
  if(!c)return;touched(c);sortCues();save();updRow(c);drawStrip();updTool();drawWave();flash(()=>tr('timingAdjusted'));
 });
-waveScale.onchange=()=>{wvPage=waveWindow(au.currentTime||0,+waveScale.value,ctx.dur);drawWave();};
+waveScale.onchange=()=>{waveOnLine=false;if(waveScale.value==='line')wvPage=null;else{waveSpan=+waveScale.value;wvPage=waveWindow(au.currentTime||0,waveSpan,ctx.dur);}drawWave();};
 // A collapsed details element has zero-size canvases; redraw after reopening.
 waveDetails.addEventListener('toggle',()=>{if(waveDetails.open)drawWave();});
 // ---- 目前聲道的聲音活動段（相對指標，不是確定發話或講者判定） ----
 let activityRenderKey='';
 function renderVhf(){
  const box=segmentBox,ch=sel.value,pending=PENDING(ch),known=KNOWN(ch),R=ENVD.rate,
-  [start,end]=wvRange||waveWindow(au.currentTime||0,+waveScale.value||60,ctx.dur),
+  [start,end]=wvRange||waveWindow(au.currentTime||0,waveSpan,ctx.dur),
   visible=activityWindow(nearby(VHF[ch],start,end),start,end,40),
   gaps=nearby(GAPS(ch),start,end).filter(([s,e])=>e>start&&s<end);
  let unknown=0,analyzed=0,next=0;const k0=Math.max(0,Math.floor(start*R)),k1=Math.ceil(end*R);

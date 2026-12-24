@@ -818,7 +818,7 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
  <summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 10v4m4-9v14m5-17v20m5-15v10m4-7v4"/></svg><span data-i18n="layout.wave">波形</span></summary>
  <div class="tool-window">
   <div class="tool-scroll"><div id="edwaves" aria-label="各聲道同步聲音活動波形" data-i18n-aria-label="ui.waveAria" title="點聲道切軌；點波形跳時間。灰底尚未分析，斜線缺段。" data-i18n-title="ui.waveHint">
-  <div class="wave-toolbar"><label><span data-i18n="wave.range">範圍</span> <select id="edwaveScale" aria-label="同步波形顯示範圍" data-i18n-aria-label="ui.waveRange"><option value="30" data-i18n="ui.thirtySeconds">30 秒</option><option value="60" selected data-i18n="ui.oneMinute">1 分鐘</option><option value="120" data-i18n="ui.twoMinutes">2 分鐘</option><option value="300" data-i18n="ui.fiveMinutes">5 分鐘</option></select></label><span id="edwaveStatus" role="status"></span><span id="edwaveRange" class="note"></span></div>
+  <div class="wave-toolbar"><label><span data-i18n="wave.range">範圍</span> <select id="edwaveScale" aria-label="同步波形顯示範圍" data-i18n-aria-label="ui.waveRange"><option value="line" id="edwaveLine" data-i18n="ui.waveLine" disabled>這一句</option><option value="30" data-i18n="ui.thirtySeconds">30 秒</option><option value="60" selected data-i18n="ui.oneMinute">1 分鐘</option><option value="120" data-i18n="ui.twoMinutes">2 分鐘</option><option value="300" data-i18n="ui.fiveMinutes">5 分鐘</option></select></label><span id="edwaveStatus" role="status"></span><span id="edwaveRange" class="note"></span></div>
   <div class="erow" id="vhfseg" aria-label="目前聲道的可視聲音活動段" data-i18n-aria-label="ui.activityAria"></div>
   <div id="edwaveRows"><canvas id="edwave" class="wave-canvas"></canvas></div>
  </div></div>
