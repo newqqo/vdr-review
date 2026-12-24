@@ -190,7 +190,7 @@ function create(deps) {
         const c = outStore.channels[ch];
         if (!c) throw uiError('exportNoAudio');
         const rate = c.rate, total = Math.round((endUTC - startUTC) / 1000 * rate);
-        let processing = { kind: 'decoded_original', gain: 1 };
+        let processing = /** @type {any} */ ({ kind: 'decoded_original', gain: 1 });
         const processingChunks = [];
         if (total * 2 + 44 >= 0xffffffff) throw uiError('exportWavLimit');
         wav = VDRProject.createWavBuilder({ background: total * 2 > 4 * 1024 * 1024 });

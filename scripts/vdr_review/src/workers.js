@@ -1,7 +1,7 @@
 // @ts-check
 // MIT. The single-file build supplies blob URLs. A worker has at most one
 // outstanding message, so progress, results and failures all belong to one job.
-(function (root) {
+(function (/** @type {any} */ root) {
 'use strict';
 function createPool(url, limit, failure, { sharedSession = false, tagged = false } = {}) {
   if (!Number.isInteger(limit) || limit < 1) throw new RangeError('Invalid worker limit');
@@ -84,7 +84,7 @@ function createPool(url, limit, failure, { sharedSession = false, tagged = false
       if (closed) { reject(failure()); return; }
       // Display decoders supply their own IDs for cancellation.
       if (tagged) job = { ...job, id: ++nextId };
-      const task = { job, transfer, progress, resolve, reject, signal, visible };
+      const task = /** @type {any} */ ({ job, transfer, progress, resolve, reject, signal, visible });
       if (signal) {
         if (signal.aborted) { reject(signal.reason); return; }
         task.abort = () => {

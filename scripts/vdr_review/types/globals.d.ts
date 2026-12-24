@@ -2,23 +2,32 @@
 // Globals for check_types.js: names that checked files use but that come from files outside the check
 // (other modules, the Leaflet bundle, the build header). Not part of the build.
 
-// Bundled modules that are not type-checked yet.
+// Bundled modules whose own code is not type-checked yet: what they hand out is.
 declare const L: any;
-declare const DSP: any;
-declare const VDR: any;
-declare const VDRI18n: any;
-declare const VDRFuruno: any;
-declare const VDRHldb: any;
-declare const VDRDm100: any;
-declare const VDRVee: any;
-declare const VDRItu: any;
-declare const VDRProject: any;
-declare const VDRStream: any;
-declare const VDRMedia: any;
-declare const VDRReport: any;
-declare const ReviewState: any;
+declare const DSP: typeof import('../src/dsp.js');
+declare const VDR: typeof import('../src/vdr.js');
+declare const VDRI18n: typeof import('../src/i18n.js');
+declare const VDRFuruno: typeof import('../src/furuno.js');
+declare const VDRHldb: typeof import('../src/hldb.js');
+declare const VDRDm100: typeof import('../src/dm100.js');
+declare const VDRVee: typeof import('../src/vee.js');
+declare const VDRItu: typeof import('../src/itu.js');
+declare const VDRProject: typeof import('../src/project.js');
+declare const VDRStream: typeof import('../src/stream.js');
+declare const VDRMedia: typeof import('../src/media.js');
+declare const VDRReport: typeof import('../src/report.js');
+declare const ReviewState: typeof import('../src/review_state.js');
+declare const VDRUpdate: typeof import('../src/update.js');
+declare const VDRLocal: typeof import('../src/local.js');
+declare const VDRCharts: typeof import('../src/charts.js');
+declare const AISCSV: typeof import('../src/gatehouse.js');
+declare const VDRWorkers: typeof import('../src/workers.js');
+declare const VDRMp3: typeof import('../src/mp3.js');
+declare const Editor: typeof import('../src/editor.js');
 // Written by build.py in front of the modules.
 declare const BUILD_INFO: { version: string, commit: string, built_at: string, [key: string]: any };
+declare const MANUAL: Record<string, string>;
+declare const WORKER_SRC: string, HLV_WORKER_SRC: string, INTEGRITY_WORKER_SRC: string;
 
 // Checked modules that also load in Node (module.exports there), so TypeScript sees them as CommonJS, not as globals.
 declare const VDRViewUtil: typeof import('../src/view_util.js');
