@@ -37,7 +37,7 @@ def test_twin_rudders_and_two_inputs_keep_their_own_lines():
     r = case("rudder")
     assert [s[0] for s in series(r["twin"])] == ["trend.stbdRudder", "trend.portRudder", "trend.order"]
     assert [s[0] for s in series(r["twinOrders"])][2:] == ["conn.of(trend.order|trend.stbdRudder)", "conn.of(trend.order|trend.portRudder)"]
-    assert [s[0] for s in series(r["inputs"])] == ["conn.of(trend.actual|in d5)", "conn.of(trend.actual|in c3)"]
+    assert [s[0] for s in series(r["inputs"])] == ["conn.of(trend.actual|in c3)", "conn.of(trend.actual|in d5)"]
 
 
 def test_telegraphs_shafts_engines_and_pitch_are_not_merged():
@@ -84,7 +84,7 @@ def test_depth_hangs_from_the_surface_and_keeps_its_references_apart():
     r = case("depth")
     assert r["lanes"] == [{"key": "depth", "title": "conn.of(conn.row.depth|m)", "range": [15, 0], "series": [
         ["trend.depth.T", False, [[1, 12], [2, 12.1], [20, 8]]], ["trend.depth.K", False, [[3, 5]]]]}]
-    assert r["two"] == ["conn.of(trend.depth.T|in d4)", "conn.of(trend.depth.T|in c1)"]
+    assert r["two"] == ["conn.of(trend.depth.T|in c1)", "conn.of(trend.depth.T|in d4)"]
     assert r["readout"] == ["conn.of(conn.row.depth|m)　trend.depth.T 12.1 m　trend.depth.K 5.0 m"]
     # Shallower is higher; the line breaks between 2 s and 20 s, where the sounder sent nothing.
     path = r["drawn"][0]
@@ -142,6 +142,20 @@ def test_painting_keeps_the_actual_value_on_top_and_inside_its_lanes():
     assert r["height"] == [148, 186]  # two lanes and the time labels; with the transcript strip
     assert "c04" in r["words"] and r["strip"] == ["words", "starboard t…", "midships"] and r["bars"] == [[55, 10], [150, 5]]
     assert case("scale") == [1, 0.5, 10, 15, 20, 30, 100, 150, 500]
+
+
+def test_the_curves_of_a_long_period_can_show_a_minute_on_either_side_of_the_position():
+    r = case("range")
+    assert r["choice"] == [False, [False, False, False]] and r["short"]
+    # The first and last time below the plot, the place of the cursor and how often the plot was painted.
+    assert r["whole"] == ["00:00", "03:00", 450, 1] and r["near"] == ["01:29:00", "01:31:00", 450, 2]
+    # Only the reports of that part are drawn, one for every 10 s and the ones just outside.
+    assert r["points"] == [15]
+    # In the middle half nothing moves; past it the position is in the middle again, except at the ends.
+    assert r["on"] == ["01:29:00", "01:31:00", 643, 2] and r["moved"] == ["01:29:40", "01:31:20", 450, 3]
+    assert r["start"] == ["00:00:00", "00:02:00", 70, 4] and r["end"] == ["02:58:00", "03:00:00", 843, 5]
+    # A click on the left edge goes to the start of the part shown.
+    assert r["clicked"] == 10680 and r["back"] == ["00:00", "03:00", 450, 6]
 
 
 def test_plot_shares_its_axis_cursor_and_readout_with_the_curves():

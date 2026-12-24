@@ -277,7 +277,7 @@ const rows=[
  ['conn.row.prc','推進指令','Propulsion demand','推進指令','推进指令'],
  ['conn.row.rpmI','轉速','Rotational speed','回転数','转速'],
  ['conn.row.rpmX','轉速','Rotational speed','回転数','转速'],
- ['conn.layoutName','{id}「{name}」','{id} “{name}”','{id}「{name}」','{id}“{name}”'],
+ ['conn.layoutName','{id}，原廠名稱「{name}」','{id}, maker’s name “{name}”','{id}、メーカー名称「{name}」','{id}，原厂名称“{name}”'],
  ['conn.role.order','推定為指令','inferred order','指令と推定','推定为指令'],
  ['conn.role.actual','推定為實際值','inferred actual','実際値と推定','推定为实际值'],
  ['conn.invalid','無效（{value}）','invalid ({value})','無効（{value}）','无效（{value}）'],

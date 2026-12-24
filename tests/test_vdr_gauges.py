@@ -82,6 +82,8 @@ def test_rudders_telegraphs_and_thrusters_with_one_name_have_a_row_each():
     r = case("pairs")
     assert r["rudder"] == ["舵角（in c1 AG）: 右 10.0°", "舵角（in c1 II）: 左 20.0°"] and r["one"] == ["舵角: 右 10.0°"]
     assert r["bars"] == ["舵角 右 10.0° · in c1 AG", "舵角 左 20.0° · in c1 II"]
+    # The bars and the values below them are in the order of the inputs, whichever was heard first.
+    assert r["late"] == [["舵角（in c1）: 左 20.0°", "舵角（in c2）: 右 10.0°"], ["舵角 左 20.0° · in c1", "舵角 右 10.0° · in c2"]]
     assert [row.split(":")[0] for row in r["telegraph"]] == ["俥鐘（II）", "俥鐘（RC）"]
     # An order from one device and its answer from another belong together, on one input or on two.
     assert len(r["answered"]) == 1 and "指令＝回應" in r["answered"][0]

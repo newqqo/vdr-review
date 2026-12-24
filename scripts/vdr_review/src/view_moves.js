@@ -281,11 +281,11 @@
 
   /**
    * The "Find" menu above the conning panel; tick(t) marks the place at the playhead.
-   * @param {VDRViewContext & { nav: any, conningRows: any[], lever: (code: string) => string, timeLink: (ms: number, label: string) => string,
+   * @param {VDRViewContext & { nav: any, conningRows: any[], lever: (code: string) => string, timeLink: (ms: number, label: string) => string, clockMs: (ms: number) => string,
    *   activity: (ch: string) => [number, number][], analyse: (channels: string[], start: number, end: number, signal: AbortSignal) => Promise<any> }} deps
    */
   function create(deps) {
-    const { $, tr, esc, html, fmtClock, fmtDT, S, CHS, T0, DUR, tz, ofs, tNow, queryMs, seekReport, reviewStart, reviewEnd, editor, sourceLabel, nav, conningRows, lever, timeLink, activity, analyse } = deps;
+    const { $, tr, esc, html, fmtClock, fmtDT, S, CHS, T0, DUR, tz, ofs, tNow, queryMs, seekReport, reviewStart, reviewEnd, editor, sourceLabel, nav, conningRows, lever, timeLink, clockMs, activity, analyse } = deps;
     const panel = $('conningDetails'), pick = $('movePick'), list = $('moveList'), own = $('moveOwn'), value = $('ownValue'), limit = $('ownLimit'), side = $('ownSide');
     const names = { tr, sourceLabel, lever, rowLabel: (/** @type {string} */ key) => conningRows.find(r => r.key === key)?.label() ?? key };
     let found = /** @type {Choice[]} */ ([]), periods = /** @type {Period[]} */ ([]), order = /** @type {Period[]} */ ([]), builtFor = '', chosen = '', current = -1, counted = 'moves.count';
@@ -371,7 +371,7 @@
     function show() {
       current = -1;
       html('moveList', () => { shown = rows(); return shown.map(([t, to, words], i) => '<li data-i="' + i + '"' + (i === current ? ' class="cur"' : '') + ' title="' + esc(fmtDT(t)) + '">'
-        + timeLink(t, chosen === 'busy' ? at(t) + '–' + at(to) : at(t)) + ' <span>' + esc(words) + '</span></li>').join(''); });
+        + timeLink(t, chosen === 'busy' ? at(t) + '–' + at(to) : clockMs(t)) + ' <span>' + esc(words) + '</span></li>').join(''); });
       html('moveStatus', () => esc(!chosen ? '' : scan ? tr('moves.scanning', { done, count: periods.length }) : chosen === 'own' && limit.value === '' ? '' : !shown.length ? tr('moves.none') : chosen === 'own' ? tr('moves.places', { count: shown.length }) : ''));
       list.hidden = !shown.length;
       $('movePrev').disabled = $('moveNext').disabled = !shown.length;

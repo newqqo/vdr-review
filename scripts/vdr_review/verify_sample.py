@@ -420,6 +420,7 @@ def check_plot_readout(page, t0: int) -> dict:
     panel = page.locator("#dist").text_content()
     assert "約" in panel, panel
     page.locator("#navigationDetails").evaluate("n => { n.open = true; }")
+    assert not page.locator("#plotRange").is_visible(), "two minutes are shown whole"
     box = page.locator("#cv").bounding_box()
     duration = page.evaluate("__vdrReview.player.duration")
     # About 20 s in: Lp = 50 px, and Rp is 40 or 84 px from the right edge.
@@ -703,6 +704,8 @@ def check_find(page, t0: int) -> list:
     assert "任何倒俥（0）" in options and "半速前進 HALF AHEAD（1）" in options and "右舵 30° 以上（0）" in options, options
     page.locator("#movePick").select_option("step3")
     assert "指令，2 秒後回應" in page.locator("#moveList li").inner_text() and not page.locator("#movesMissing").is_visible()
+    # To the millisecond: typed as it stands, the time shows the same report as a click on it.
+    assert re.fullmatch(r"16:00:45\.\d{3}", page.locator("#moveList .etime").inner_text())
     page.locator("#moveList .etime").click()
     page.wait_for_function("document.querySelector('#clock').innerText.startsWith('16:00:45') && document.querySelector('#moveList li.cur')")
     # A condition of one's own (#179): the value, a number and the side; remembered for the next recording.
