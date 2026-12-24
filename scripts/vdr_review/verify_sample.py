@@ -1495,7 +1495,7 @@ def add_ais_on_the_map(browser, html: Path, scratch: Path) -> dict:
             note.get_by_role("button", name="加入 AIS 檔").click()
         chooser.value.set_files(str(bad))
         page.wait_for_function("document.getElementById('aisNote').innerText.includes('讀不出船位資料')", timeout=20000)
-        page.locator("#fcsv").set_input_files(str(good))
+        page.locator("#fcsvAdd").set_input_files(str(good))
         page.wait_for_function("document.getElementById('aisNote').hidden", timeout=20000)
         names = ships.all_text_contents()
         assert len(names) == 2 and "SYNTHETIC CSV ONE" in names[1] and "GateHouse" in names[1], names

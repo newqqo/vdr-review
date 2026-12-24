@@ -26,7 +26,7 @@ def test_playing_one_line_stops_at_its_end_at_every_speed():
     result = run_node("""
 let now=0,timers=[],id=0;
 const setTimeout=(act,ms)=>{timers.push({id:++id,at:now+ms,act});return id},clearTimeout=k=>{timers=timers.filter(t=>t.id!==k)};
-let playUntil=null,boundedCueId=null,partFrom=0,repeat=false,replayed=false,lastPiece=null,base=0,since=0;
+let playUntil=null,boundedCueId=null,partFrom=0,early=false,repeat=false,replayed=false,lastPiece=null,base=0,since=0;
 const ctx={dur:60},cue={id:7,start:10,end:12},find=k=>k===7?cue:undefined;
 const nudgeTo=t=>{au.currentTime=t},freePlay=()=>{playUntil=null;boundedCueId=null;repeat=false};
 const au={playbackRate:1,paused:true,seeks:[],
@@ -278,6 +278,22 @@ def test_editor_real_save_handler_uses_same_file_and_never_marks_cancel_as_saved
         "picks": 2, "writes": 2, "closes": 2, "cancelDirty": True,
         "savedDirty": False, "dirty": False, "status": 1,
     }
+
+
+def test_saving_from_the_second_window_says_where_the_file_is_chosen():
+    result = in_editor(r"""
+(async()=>{
+ // A click or a key in another window does not count for the browser: it refuses the file window, and the question whether the page may write.
+ const refuse=async()=>{throw Object.assign(Error('Must be handling a user gesture'),{name:'SecurityError'});},said=[];
+ const say=async()=>{await $('saveP').onclick();said.push([$('edsave').textContent,editor.dirty()]);};
+ editor.state().A1.push({...cue});editor.changed();global.showSaveFilePicker=refuse;await say();
+ const handle={name:'my-case.json',createWritable:async()=>({write:async()=>{},close:async()=>{}})};global.showSaveFilePicker=async()=>handle;await say();
+ handle.requestPermission=refuse;editor.state().A1[0].text='edited';editor.changed();await say();
+ console.log(JSON.stringify(said));
+})();
+""")
+    where = "還沒存檔。請在主視窗按「儲存案件」選擇檔案"
+    assert result == [[where, True], ["已儲存案件主檔 my-case.json；下次儲存更新同一檔案", False], [where, True]]
 
 
 def test_large_transcript_csv_preserves_click_snapshot_while_yielding_and_packaging():

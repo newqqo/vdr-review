@@ -57,10 +57,11 @@ const isDigestPath = (path) => /(?:^|[\\/])\d{10}[\\/]digest\.txt$/i.test(String
 function isRecordPath(path) { const s = stampOf(path); return !!s && (s.kind === 'ogg' || s.kind === 'dat'); }
 function isHldbPath(path) { return !!stampOf(path) || isDigestPath(path); }
 
-// digest.txt：每行「32 位十六進位 MD5、兩個空白（或空白＋*）、檔名」。空的、有看不懂的行（例如複製中斷）就整份不用，當作沒有。
-function parseDigest(bytes, path) {
-  const lines = latin1(bytes).split(/\r?\n/), map = new Map();
-  if (lines[lines.length - 1] === '') lines.pop();
+// digest.txt：每行「32 位十六進位 MD5、兩個空白（或空白＋*）、檔名」。空的、有看不懂的行就整份不用，當作沒有。
+// 沒有換行的最後一行可能只寫了一半（複製中斷）：不是資料夾裡的檔名就不算。
+function parseDigest(bytes, path, isFile = (_name) => true) {
+  const lines = latin1(bytes).split(/\r?\n/), map = new Map(), last = lines.pop() || '';
+  if (/^[0-9a-fA-F]{32} [ *]/.test(last) && isFile(last.slice(34).toLowerCase())) lines.push(last);
   lines.forEach((line, i) => {
     const m = /^([0-9a-fA-F]{32}) [ *]([^\\/]+)$/.exec(line);
     if (!m || map.has(m[2].toLowerCase())) throw coreError('hldb.digest', { path, line: i + 1 });
@@ -251,12 +252,23 @@ async function indexEntries(entries, onProgress, options = {}) {
   if (roots.size > 1) throw coreError('vdr.multipleRoots');
   const folderKey = (r) => r.root + '/' + r.folder;
   // 每個小時資料夾的 digest.txt；不在錄音資料夾裡的只列出。
-  const lists = new Map(), folders = new Set(records.map(folderKey));
+  const lists = new Map(), folders = new Set(records.map(folderKey)), present = new Set(entries.map(e => partsOf(e.path).join('/').toLowerCase()));
   for (const [key, e] of digests) {
     if (!folders.has(key)) { skipped.push(e.path); continue; }
     if (!e.file?.arrayBuffer) throw coreError('hldb.read', { path: e.path });
     const bytes = new Uint8Array(await e.file.arrayBuffer());
-    try { lists.set(key, { path: e.path, map: parseDigest(bytes, e.path) }); } catch (_) { skipped.push(e.path); }
+    try { lists.set(key, { path: e.path, cut: false, map: parseDigest(bytes, e.path, (name) => present.has((key + '/' + name).toLowerCase())) }); } catch (_) { skipped.push(e.path); }
+  }
+  // The list is written in the order of time. Where everything it leaves out comes at its end or later, it was cut short
+  // (an interrupted copy) or not finished: those files are used and count as not checked.
+  const leftOut = new Map();
+  for (const r of [...records, ...hlv]) {
+    const key = folderKey(r), list = lists.get(key);
+    if (list && !list.map.has(r.name.toLowerCase())) leftOut.set(key, Math.min(r.t, leftOut.get(key) ?? Infinity));
+  }
+  for (const [key, from] of leftOut) {
+    const list = lists.get(key);
+    list.cut = [...list.map.keys()].every((name) => (stampOf(key + '/' + name)?.t ?? -Infinity) <= from);
   }
   let reused = 0;
   const read = await mapLimit(records, READ_CONCURRENCY, async (r) => {
@@ -281,6 +293,7 @@ async function indexEntries(entries, onProgress, options = {}) {
     const list = lists.get(folderKey(r));
     if (!list) { check.unchecked_files++; return true; }
     const want = list.map.get(r.name.toLowerCase());
+    if (!want && list.cut) { check.unchecked_files++; return true; }
     if (!want) { check.unlisted.push(r.e.path); return false; }
     if (want !== read[i].md5) { check.mismatched.push(r.e.path); return false; }
     check.files++; read[i].reused ? check.reused_from_index++ : check.verified_now++;
@@ -289,11 +302,10 @@ async function indexEntries(entries, onProgress, options = {}) {
   // 畫面檔：同資料夾有 digest.txt 卻沒列的不用；其他的在載入時（只讀校時範圍內的）核對 MD5、讀出各張時間。
   const screens = [];
   for (const h of hlv.sort((a, b) => a.t - b.t || a.e.path.localeCompare(b.e.path))) {
-    const list = lists.get(folderKey(h)), md5 = list ? list.map.get(h.name.toLowerCase()) : null;
-    if (list && !md5) { check.unlisted.push(h.e.path); continue; }
+    const list = lists.get(folderKey(h)), md5 = list?.map.get(h.name.toLowerCase()) ?? null;
+    if (list && !md5 && !list.cut) { check.unlisted.push(h.e.path); continue; }
     screens.push({ path: h.e.path, file: h.e.file, size: h.e.size ?? h.e.file?.size, start: h.t, unit: String(h.channel), hldb: true, md5 });
   }
-  const present = new Set(entries.map(e => partsOf(e.path).join('/').toLowerCase()));
   for (const [key, list] of lists) for (const name of list.map.keys()) if (!present.has((key + '/' + name).toLowerCase())) check.listed_absent++;
   // 錄音：聲道 1–4 → A1–A4。同一聲道取樣率必須一致。
   const audio = {}, channelInfo = {}, alignment = {}, logs = [], hldbFiles = [], empty = [], unread = [];

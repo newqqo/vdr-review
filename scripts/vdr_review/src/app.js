@@ -27,15 +27,19 @@ function silentSpans(audio) {
 }
 const firstFiles = files => files.slice(0, 3).map(f => f.path).join(tr('conn.sep')) + (files.length > 3 ? '…' : '');
 const language = $('uiLanguage'), locales = ['zh-TW', 'en', 'ja', 'zh-CN'];
+/** What html() filled, written anew: in another language, or with its times in another zone. */
+function redrawTexts() {
+  for (const [id, render] of htmlBindings) {
+    const node = $(id), opened = [...node.querySelectorAll('details')].map(details => details.open);
+    node.innerHTML = render(); [...node.querySelectorAll('details')].forEach((details, i) => { details.open = opened[i] || false; });
+  }
+}
 function applyLanguage() {
   VDRI18n.apply(document);
   document.title = VDRI18n.t('app.title');
   document.documentElement.lang = { 'zh-TW': 'zh-Hant', en: 'en', ja: 'ja', 'zh-CN': 'zh-Hans' }[VDRI18n.getLocale()] || 'zh-Hant';
   if (language) language.value = VDRI18n.getLocale();
-  for (const [id, render] of htmlBindings) {
-    const node = $(id), opened = [...node.querySelectorAll('details')].map(details => details.open);
-    node.innerHTML = render(); [...node.querySelectorAll('details')].forEach((details, i) => { details.open = opened[i] || false; });
-  }
+  redrawTexts();
   for (const refresh of languageRefresh) refresh();
 }
 VDRI18n.onChange(applyLanguage);
@@ -53,7 +57,7 @@ $('sourceNotice').hidden = true;
 // 夜間配色：只換畫面顏色，偏好存在瀏覽器。Drawn views follow through the same refresh as a language change.
 if (typeof VDRNight !== 'undefined') { // from the page's head; absent where only this script runs, as in the build comparison
   const button = $('nightMode'), show = () => button.setAttribute('aria-pressed', String(VDRNight.isOn()));
-  button.onclick = () => { VDRNight.set(!VDRNight.isOn()); show(); applyLanguage(); };
+  button.onclick = () => { VDRNight.set(!VDRNight.isOn()); show(); VDRI18n.refresh(); };
   show();
 }
 // The manual is part of this file: it opens offline and always matches this version. It exists in Chinese and
@@ -170,17 +174,20 @@ $('fchartAddBtn').onclick = $('layerChartsBtn').onclick = () => $('fchartAdd').c
 $('fdir').onchange = (e) => selectEntries(e.target.files, { fromInput: true });
 // Inputs of step 2, kept with a remembered folder so continuing restores the same window.
 const WINDOW_INPUTS = ['tz', 'evtdate', 'evt', 'span', 'wstart', 'wend', 'cname'];
-// Dates and times typed while the folder is still being read stay as they are when it has been read.
-const typedEarly = new Set(), reading = () => $('dirsum').hasAttribute('aria-busy');
-for (const id of ['evtdate', 'evt', 'wstart', 'wend']) $(id).addEventListener('input', () => { if (reading()) typedEarly.add(id); });
+// What is typed while the folder is still being read, or while one of its recordings is to be chosen, stays as it is afterwards.
+const typedEarly = new Set(), reading = () => $('dirsum').hasAttribute('aria-busy') || !!S.sources && !S.cls;
+for (const id of WINDOW_INPUTS) $(id).addEventListener('input', () => { if (reading()) for (const x of id === 'wstart' || id === 'wend' ? [id, 'evt'] : [id]) typedEarly.add(x); });
 const windowInputs = () => Object.fromEntries(WINDOW_INPUTS.map((id) => [id, $(id).value]));
 function restoreZone(saved) {
-  const zone = +saved.tz;
-  if (typeof saved.tz === 'string' && saved.tz.trim() && Number.isFinite(zone) && zone >= -12 && zone <= 14) { $('tz').value = saved.tz; TZ = Math.round(zone * 3600); zoneSign(); }
+  const zone = typeof saved.tz === 'string' && !typedEarly.has('tz') ? typedZone(saved.tz) : null;
+  if (zone != null) { $('tz').value = saved.tz; TZ = Math.round(zone * 3600); zoneSign(); }
 }
 function restoreWindow(saved) {
   restoreZone(saved);
-  for (const id of WINDOW_INPUTS.slice(1)) if (typeof saved[id] === 'string' && saved[id].length <= 200) $(id).value = saved[id];
+  for (const id of WINDOW_INPUTS.slice(1)) if (!typedEarly.has(id) && typeof saved[id] === 'string' && saved[id].length <= 200) $(id).value = saved[id];
+  // Another zone was typed meanwhile: the period that was kept is still the same one.
+  const zone = typedEarly.has('tz') ? typedZone(String(saved.tz)) : null;
+  if (zone != null) for (const id of ['wstart', 'wend']) if (!typedEarly.has(id)) { const t = ReviewState.parseDateTime($(id).value, zone * 3600); if (t != null) $(id).value = fmtDT(t); }
   setWindowFromEvent();
 }
 // The index of every recording and log file, kept so an unchanged folder is not read in full again.
@@ -218,11 +225,12 @@ function validScreenEntry(v) {
     && typeof r.unit === 'string' && Array.isArray(r.charts) && typeof r.source === 'string' && typeof r.location === 'string';
 }
 async function selectEntries(files, { selection = ++S.selection, folderId = null, restore = null, fresh = false, fromInput = false, source = null } = {}) {
+  const before = reading();
   S.cls = null; S.cover = null; S.identity = S.contents = null; S.canLoad = false; S.jrcConfig = null; S.sources = null; $('loadbtn').disabled = true;
   S.entries = fromInput ? (files.length ? null : []) : files; S.folderId = folderId; S.indexKey = null; S.indexReuse = null; S.indexScreens = null; S.indexError = null;
   const box = $('dirsum'); box.hidden = false;
   if (!files.length) { box.removeAttribute('aria-busy'); text('dirsum', 'noFiles'); return; }
-  if (!reading()) typedEarly.clear();
+  if (!before) typedEarly.clear();
   box.setAttribute('aria-busy', 'true'); // until the summary below is final
   if (restore) restoreZone(restore);
   text('dirsum', 'indexingFiles', { count: files.length });
@@ -398,10 +406,10 @@ async function selectEntries(files, { selection = ++S.selection, folderId = null
     + (S.indexReuse ? '<br><span class="note">' + esc(tr('indexReused', { count: S.indexReuse.files, date: fmtDT(S.indexReuse.computedAt) })) + '</span> <button type="button" id="indexFresh" class="ghost">' + esc(tr('indexFresh')) + '</button>' : '')
     + (restore ? '<br><span class="note">' + esc(tr('windowRestored')) + '</span>' : '')
     + '<details><summary class="note">' + esc(tr('details')) + '</summary>' + lines.map(line => line()).join('<br>') + '<br>' + coverage() + esc(timing()) + '</details>');
-  const whole = { evtdate: fmtDT(first).slice(0, 10) === fmtDT(last - 1).slice(0, 10) ? fmtDT(first).slice(0, 10) : '', wstart: fmtDT(first), wend: fmtDT(last) };
+  const whole = { evtdate: recordingDay(), wstart: fmtDT(first), wend: fmtDT(last) };
   for (const [id, value] of Object.entries(whole)) if (!typedEarly.has(id)) $(id).value = value;
   setWindowFromEvent();
-  if (restore && !typedEarly.size) restoreWindow(restore);
+  if (restore) restoreWindow(restore);
   S.canLoad = ok; $('loadbtn').disabled = !ok || S.csvReading; box.removeAttribute('aria-busy');
   if (folderId) VDRLocal.updateFolder(folderId, { cover: S.cover }).then(renderRecent).catch(() => {});
 }
@@ -413,7 +421,7 @@ $('dirsum').addEventListener('click', (e) => {
     if (s) selectEntries(all, { folderId, source: s.key, restore: s.key === remembered ? restore : null });
   } else if (e.target.id === 'sourceSwitch' && S.sources) {
     // Back to the list: whatever was read for the current choice no longer applies.
-    S.selection++; S.cls = null; S.cover = null; S.identity = S.contents = null; S.canLoad = false; S.jrcConfig = null; S.entries = S.sources.all;
+    S.selection++; S.cls = null; S.cover = null; S.identity = S.contents = null; S.canLoad = false; S.jrcConfig = null; S.entries = S.sources.all; typedEarly.clear();
     showSources();
   } else if (e.target.id === 'indexFresh' && S.entries) selectEntries(S.entries, { folderId: S.folderId, restore: windowInputs(), fresh: true });
   else if (e.target.id === 'pickClassic') $('fdir').click();
@@ -453,6 +461,12 @@ function sourceLine() {
   return !s ? '' : '<span class="note">' + esc(tr('sourceOpened', { count: S.sources.list.length, name: sourceName(s) }))
     + '</span> <button type="button" id="sourceSwitch" class="ghost">' + esc(tr('sourceSwitch')) + '</button><br>';
 }
+/** A message where the summary was: like any new choice, it replaces the folder chosen before. @param {() => string} render */
+function noFolder(render) {
+  S.selection++; S.cls = null; S.cover = null; S.identity = S.contents = null; S.canLoad = false; S.jrcConfig = null; S.sources = null; S.entries = null;
+  $('loadbtn').disabled = true; $('dirsum').hidden = false; $('dirsum').removeAttribute('aria-busy'); $('dirprog').hidden = true;
+  html('dirsum', render);
+}
 // Permission and IndexedDB requests can outlive a more recent choice, even
 // before walking the folder. A dismissed picker leaves the active index alone.
 function folderRequest() {
@@ -466,8 +480,7 @@ async function pickFolder() {
   catch (e) {
     if (!current() || e?.name === 'AbortError') return;
     // Some folders or policies refuse this picker; the folder input still works, it just is not remembered.
-    $('dirsum').hidden = false; S.pickError = e;
-    html('dirsum', () => errHTML(tr('pickFailed', { message: errorText(S.pickError) })) + ' <button type="button" id="pickClassic" class="btn2">' + esc(tr('pickClassic')) + '</button>');
+    noFolder(() => errHTML(tr('pickFailed', { message: errorText(e) })) + ' <button type="button" id="pickClassic" class="btn2">' + esc(tr('pickClassic')) + '</button>');
     return;
   }
   if (!current()) return;
@@ -540,10 +553,7 @@ async function openDropped(taken) {
   if (!current() || !handles.length) return;
   const folders = handles.filter((h) => h.kind === 'directory'), files = handles.filter((h) => h.kind === 'file');
   if (!folders.length && !files.every((h) => /\.vee$/i.test(h.name))) {
-    // Like any new choice, this replaces the folder chosen before.
-    S.selection++; S.cls = null; S.cover = null; S.identity = S.contents = null; S.canLoad = false; S.jrcConfig = null; S.sources = null; S.entries = null;
-    $('loadbtn').disabled = true; $('dirsum').hidden = false; $('dirsum').removeAttribute('aria-busy'); $('dirprog').hidden = true;
-    html('dirsum', () => errHTML(tr(files.some((h) => DROP_ARCHIVE_RE.test(h.name)) ? 'dropArchive' : 'dropFolder')));
+    noFolder(() => errHTML(tr(files.some((h) => DROP_ARCHIVE_RE.test(h.name)) ? 'dropArchive' : 'dropFolder')));
     return;
   }
   // One folder with a real handle (Chrome, Edge) is remembered like a picked one; several go to the list of recordings.
@@ -577,7 +587,7 @@ $('recentFolders').addEventListener('click', async (e) => {
   try { state = await folder.handle.queryPermission({ mode: 'read' }); if (current() && state !== 'granted') state = await folder.handle.requestPermission({ mode: 'read' }); }
   catch (err) { state = 'denied'; }
   if (!current()) return;
-  if (state !== 'granted') { $('dirsum').hidden = false; S.deniedName = folder.name; html('dirsum', () => errHTML(tr('recentDenied', { name: S.deniedName }))); return; }
+  if (state !== 'granted') { noFolder(() => errHTML(tr('recentDenied', { name: folder.name }))); return; }
   VDRLocal.updateFolder(folder.id, { usedAt: Date.now() }).catch(() => {});
   await openHandle(folder.handle, { folderId: folder.id, restore: folder.inputs || null, source: folder.source || null });
 });
@@ -687,13 +697,14 @@ compactList.resetDefault = () => {
 };
 shortWindow.addEventListener('change', compactDefault);
 showCompact();
-// 時間軸總覽：刻度依寬度選最小但仍放得下標籤（約 70 像素）的間隔，並對齊當地時鐘。
+// 時間軸總覽：刻度依寬度選最小但仍放得下標籤（約 70 像素）的間隔，並對齊當地時鐘。間隔超過 3 小時的，午夜寫日期。
 const SEEK_INSET = 8, CUE_COLORS = { '': '#2f9e44', new: '#7b8a87', unclear: '#f08c00' };
 function seekTicks(duration, width, localStart) {
-  const steps = [60, 120, 300, 600, 900, 1800, 3600, 7200, 10800];
-  const step = steps.find((s) => (width - 2 * SEEK_INSET) * s / duration >= 70) || steps[steps.length - 1], times = [];
+  const steps = [60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400], least = 70 * duration / (width - 2 * SEEK_INSET), day = 86400;
+  const step = steps.find((s) => s >= least) || Math.ceil(least / day) * day, times = [];
   for (let t = Math.ceil(localStart / step) * step - localStart; t <= duration; t += step) times.push(t);
-  return { step, times };
+  const label = t => { const iso = new Date(Math.round((localStart + t) * 1000)).toISOString(), clock = iso.slice(11, 16); return step > 10800 && clock === '00:00' ? iso.slice(5, 10) : clock; };
+  return { step, times, label };
 }
 
 // ---------- 2. 事故時間 → 載入時段 ----------
@@ -739,16 +750,24 @@ $('tz').addEventListener('input', zoneSign); // typing and the spinner both send
   zoneSign();
 }
 $('tz').addEventListener('change', () => {
-  const z = typedZone(); if (z == null) return;
-  const a = parseDT($('wstart').value), b = parseDT($('wend').value);
+  const z = typedZone(); if (z == null) { html('winsum', () => errHTML(tr('invalidZone'))); return; }
+  // Start and end stay the same moments; the date does too while it is the one filled in here.
+  const a = parseDT($('wstart').value), b = parseDT($('wend').value), filled = S.cover && (!$('evt').value.trim() || $('evtdate').value === recordingDay());
   TZ = Math.round(z * 3600); parseAis(z);
-  if (!$('evt').value.trim()) { if (a != null) $('wstart').value = fmtDT(a); if (b != null) $('wend').value = fmtDT(b); if (S.cover) $('evtdate').value = fmtDT(S.cover[0]).slice(0, 10) === fmtDT(S.cover[1] - 1).slice(0, 10) ? fmtDT(S.cover[0]).slice(0, 10) : ''; }
-  setWindowFromEvent();
+  if (a != null) $('wstart').value = fmtDT(a);
+  if (b != null) $('wend').value = fmtDT(b);
+  if (filled) $('evtdate').value = recordingDay();
+  setWindowFromEvent(); redrawTexts();
 });
-/** The time zone in its field, or null: an empty field is not UTC+0. */
-function typedZone() {
-  const value = $('tz').value, zone = +value;
-  return String(value).trim() && zone >= -12 && zone <= 14 ? zone : null;
+/** The date of the recording, when it is on one. */
+function recordingDay() {
+  const [first, last] = S.cover.map((t, i) => fmtDT(t - i).slice(0, 10));
+  return first === last ? first : '';
+}
+/** The time zone in its field, or null: an empty field is not UTC+0, and zones go by quarters of an hour, so 5.30 is not one. */
+function typedZone(value = $('tz').value) {
+  const zone = +value;
+  return String(value).trim() && zone >= -12 && zone <= 14 && Number.isInteger(zone * 4) ? zone : null;
 }
 
 // ---------- 3. AIS CSV ----------
@@ -767,6 +786,7 @@ function aisReport() {
     + (csv.skipped ? tr('csvSkipped', { count: csv.skipped }) : '') + (csv.missing.length ? tr('csvNoColumn', { fields: csv.missing.join(tr('sep.list')).toUpperCase() }) : '')) : errHTML(tr('csvUnreadable')), ...failed.map((x) => errHTML(fileError(x.name, x.err)))].join('<br>');
   html('csvsum', S.csvReport);
 }
+$('fcsvAdd').onchange = (e) => $('fcsv').onchange(e);   // the map has its own: a browser opens the file window only for a click in the same window
 $('fcsv').onchange = async (e) => {
   const files = [...e.target.files]; e.target.value = '';   // so that a file corrected in the meantime can be chosen again
   if (!files.length) return;
@@ -1374,8 +1394,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     aisNoteKey = key; $('aisNote').hidden = !none;
     if (none) html('aisNote', () => esc(tr('map.noAis')) + ' <button type="button" class="linkbtn">' + esc(tr('map.addAis')) + '</button>' + (S.csvReport ? '<br>' + S.csvReport() : ''));
   }
-  $('fcsv').disabled = false;   // loading locked it with the rest of the start screen
-  $('aisNote').onclick = (e) => { if (e.target.closest('button')) $('fcsv').click(); };
+  $('aisNote').onclick = (e) => { if (e.target.closest('button')) $('fcsvAdd').click(); };
   S.addAis = () => { vessels.importNames(); refreshCandidates(); otherChanged(true); recalc(); mapView.ownHistory(); };
 
   // ---- 音訊 ----
@@ -1433,7 +1452,11 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   const elapsed = s => { s = Math.max(0, s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), sec = Math.floor(s % 60); return (h ? pad(h) + ':' : '') + pad(m) + ':' + pad(sec); };
   function playerControls() { rawText('playbtn', (au.paused ? '▶ ' : '⏸ ') + VDRI18n.t(au.paused ? 'action.play' : 'action.pause')); $('radarPlay').textContent = au.paused ? '▶' : '⏸'; $('seek').value = au.currentTime; $('playelapsed').textContent = $('seek').title = elapsed(au.currentTime) + ' / ' + elapsed(DUR); }
   $('seek').max = DUR;
-  $('seek').oninput = e => { au.currentTime = +e.target.value; playerControls(); };
+  // The end stops the playing when the bar is let go there, not when it is only dragged over it.
+  let playedBefore = null;
+  $('seek').addEventListener('pointerdown', () => { playedBefore = null; });
+  $('seek').oninput = e => { playedBefore ??= !au.paused; au.currentTime = +e.target.value; playerControls(); };
+  $('seek').onchange = () => { if (playedBefore && au.paused && au.currentTime < DUR) play(); playedBefore = null; };
   // Keyboard steps on the seek bar: arrows 1 s, Page Up / Page Down 1 min, Home / End the ends. Dragging keeps 0.1 s.
   $('seek').addEventListener('keydown', e => {
     if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
@@ -1489,9 +1512,9 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
       g.stroke(); g.restore();
     }
     g.strokeStyle = '#b8c4c1'; g.fillStyle = '#6b7c78'; g.font = '10px ui-monospace,Consolas,monospace'; g.textBaseline = 'bottom';
-    for (const t of seekTicks(DUR, w, T0 + OFS + TZ).times) {
-      const x = Math.round(X(t)) + 0.5;
-      const label = fmtClock(T0 + OFS + t).slice(0, 5);
+    const ticks = seekTicks(DUR, w, T0 + OFS + TZ);
+    for (const t of ticks.times) {
+      const x = Math.round(X(t)) + 0.5, label = ticks.label(t);
       g.beginPath(); g.moveTo(x, 7); g.lineTo(x, 13); g.stroke(); if (x + 2 + g.measureText(label).width <= w) g.fillText(label, x + 2, h);
     }
     for (const c of cues) {
@@ -1549,7 +1572,8 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   seekResize?.observe($('seekmap'));
   // Pausing with the mouse while typing keeps the line open, like Esc does.
   $('playbtn').onmousedown = (e) => e.preventDefault();
-  $('playbtn').onclick = () => { if (au.paused) au.play().catch(e => { rawText('playstatus', errorText(e)); }); else au.pause(); };
+  const play = () => au.play().catch(e => { rawText('playstatus', errorText(e)); });
+  $('playbtn').onclick = () => { if (au.paused) play(); else au.pause(); };
   for (const ev of ['timeupdate', 'seeked', 'play', 'pause', 'ended', 'loadedmetadata']) au.addEventListener(ev, playerControls);
   $('exportStart').value = fmtDT(W0); $('exportEnd').value = fmtDT(W1);
   playerControls();

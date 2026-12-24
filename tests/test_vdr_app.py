@@ -488,7 +488,7 @@ const sha256=async data=>crypto.createHash('sha256').update(Buffer.from(data)).d
 const nodes={},$=id=>nodes[id]||(nodes[id]={value:'',disabled:false,hidden:false,addEventListener(type,fn){this['on'+type]=fn;}});
 const S={csv:null,csvNames:[],csvSources:[],canLoad:true};
 let TZ=0;const html=(id,render)=>{$(id).html=render();},text=()=>{},esc=String,tr=k=>k,errHTML=String,errorText=e=>e.stack;
-const parseDT=()=>null,fmtDT=String,setWindowFromEvent=()=>{};
+const parseDT=()=>null,fmtDT=String,setWindowFromEvent=()=>{},redrawTexts=()=>{};
 """ + source[start:end] + """
 (async()=>{
  const csv='MMSI,Timestamp,Latitude,Longitude\\n999000001,2026-01-01 08:00:00,22.5,120.25\\n';
@@ -753,13 +753,36 @@ def test_timeline_ticks_follow_the_local_clock_and_stay_readable():
     end = source.index(chr(10) + "}" + chr(10), start) + 3
     code = source[start:end] + """
 const six=seekTicks(21600,1300,8*3600+7*60),short=seekTicks(5400,1300,0),narrow=seekTicks(5400,500,0);
-console.log(JSON.stringify({six:{step:six.step,first:six.times[0],count:six.times.length},short:{step:short.step,first:short.times[0]},narrow:narrow.step}));
+// Longer than a day, from 21:00 local on 30 December: labels every 70 px at least, and the date at midnight.
+const since=Date.UTC(2029,11,30,21)/1000,long=[48,168,720,8760].map(h=>{const x=seekTicks(h*3600,1200,since);return [x.step/3600,Math.floor((x.times[1]-x.times[0])/(h*3600)*1184),x.times.slice(0,4).map(x.label)];});
+console.log(JSON.stringify({six:{step:six.step,first:six.times[0],count:six.times.length,label:six.label(six.times[0])},short:{step:short.step,first:short.times[0],label:short.label(0)},narrow:narrow.step,long}));
 """
     proc = subprocess.run([NODE, "-e", code], check=True, capture_output=True, text=True, encoding="utf-8")
     data = json.loads(proc.stdout)
     # A 6-hour recording starting 08:07 local gets half-hour ticks on the clock: 08:30, 09:00, ...
-    assert data["six"] == {"step": 1800, "first": 23 * 60, "count": 12}
-    assert data["short"] == {"step": 300, "first": 0} and data["narrow"] == 900
+    assert data["six"] == {"step": 1800, "first": 23 * 60, "count": 12, "label": "08:30"}
+    assert data["short"] == {"step": 300, "first": 0, "label": "00:00"} and data["narrow"] == 900
+    assert data["long"] == [[3, 74, ["21:00", "00:00", "03:00", "06:00"]], [12, 84, ["12-31", "12:00", "01-01", "12:00"]],
+                            [48, 78, ["12-31", "01-02", "01-04", "01-06"]], [528, 71, ["01-20", "02-11", "03-05", "03-27"]]]
+
+
+@pytest.mark.skipif(not NODE, reason="node is not installed")
+def test_the_end_stops_the_playing_only_where_the_seek_bar_is_let_go():
+    source = (ROOT / "scripts/vdr_review/src/app.js").read_text(encoding="utf-8")
+    start = source.index("  let playedBefore = null;")
+    part = source[start:source.index("\n", source.index("$('seek').onchange", start))]
+    code = """
+const heard={},bar={addEventListener:(type,f)=>{heard[type]=f}},$=()=>bar,DUR=600,playerControls=()=>{};
+const au={paused:true,at:0,get currentTime(){return this.at},set currentTime(t){this.at=t;if(t>=DUR)this.paused=true}},play=()=>{au.paused=false};
+""" + part + """
+const drag=(playing,...places)=>{au.at=5;au.paused=!playing;heard.pointerdown();for(const value of places)bar.oninput({target:{value:String(value)}});bar.onchange?.();return [au.at,!au.paused]};
+const out={back:drag(true,500,600,300),end:drag(true,500,600),inside:drag(true,500,300),paused:drag(false,500,600,300)};
+// Let go where it was, so that the browser reports no change; then stopped, and moved with a key.
+au.paused=false;heard.pointerdown();bar.oninput({target:{value:'600'}});bar.oninput({target:{value:'5'}});au.paused=true;heard.pointerdown();bar.oninput({target:{value:'50'}});bar.onchange();out.later=[au.at,!au.paused];
+console.log(JSON.stringify(out));
+"""
+    proc = subprocess.run([NODE, "-e", code], check=True, capture_output=True, text=True, encoding="utf-8")
+    assert json.loads(proc.stdout) == {"back": [300, True], "end": [600, False], "inside": [300, True], "paused": [300, False], "later": [50, False]}
 
 
 @pytest.mark.skipif(not NODE, reason="node is not installed")

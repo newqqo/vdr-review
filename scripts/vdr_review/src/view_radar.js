@@ -230,7 +230,7 @@ function create(deps) {
         + '<button type="button" class="linkbtn radar-save" data-save title="' + esc(VDRI18n.t('ui.savePictureHint')) + '" aria-label="' + esc(VDRI18n.t('ui.savePicture').slice(2)) + '">⤓<span> ' + esc(VDRI18n.t('ui.savePicture').slice(2)) + '</span></button>');
       img.tabIndex = 0; img.setAttribute('role', 'button'); img.setAttribute('aria-labelledby', cap.id);
       img.onclick = () => { radarOpen = unit; resetZoom(); showRadarBig(); VDRSecond.show(radarDialog, img); radarTick(tNow()); };
-      img.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); img.click(); } };
+      img.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ' && !VDRViewUtil.spacePlays(img)) { e.preventDefault(); img.click(); } };
       radarUnits.push(unit);
     }
     radarDialog.onclose = () => { if ($('radarMeasure').getAttribute('aria-pressed') === 'true') $('radarMeasure').click(); clearImage($('radarBig')); radarOpen = null; radarTick(tNow()); };
@@ -310,7 +310,7 @@ function create(deps) {
       const keys = { '+': () => $('radarZoomIn').click(), '=': () => $('radarZoomIn').click(), '-': () => $('radarZoomOut').click(), '0': resetZoom };
       const moves = { ArrowLeft: [40, 0], ArrowRight: [-40, 0], ArrowUp: [0, 40], ArrowDown: [0, -40] };
       if (keys[e.key]) { e.preventDefault(); e.stopPropagation(); keys[e.key](); }
-      else if (e.key === ' ' && !onButton) { e.preventDefault(); e.stopPropagation(); $('radarPlay').click(); }
+      else if (e.key === ' ' && VDRViewUtil.spacePlays(e.target, undefined, radarDialog)) { e.preventDefault(); e.stopPropagation(); $('radarPlay').click(); }
       else if (zoom.s > 1 && moves[e.key] && !onButton) { e.preventDefault(); e.stopPropagation(); zoom.x += moves[e.key][0]; zoom.y += moves[e.key][1]; clampPan(); paintZoom(); }
     };
     radarDialog.onclick = (e) => { if (e.target === radarDialog && performance.now() - panEnded > 300) radarDialog.close(); };

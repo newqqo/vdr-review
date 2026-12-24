@@ -242,6 +242,8 @@ function create(options={}){
   getLocale:()=>locale,
   setLocale(name){const next=localeName(name);if(next!==locale){const previous=locale;locale=next;for(const listener of [...listeners])listener(locale,previous);}return locale;},
   onChange(listener){if(typeof listener!=='function')throw new TypeError('UI language listener must be a function');listeners.add(listener);return ()=>listeners.delete(listener);},
+  /** What is drawn by code is drawn anew, as after a change of the language: for new colours. */
+  refresh(){for(const listener of [...listeners])listener(locale,locale);},
   getMessages(name=locale){return Object.freeze({...catalog[localeName(name)]});},
   apply(scope){
    if(!scope&&typeof document!=='undefined')scope=document;if(!scope)return 0;

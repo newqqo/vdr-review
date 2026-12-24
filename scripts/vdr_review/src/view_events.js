@@ -219,7 +219,7 @@ function create(deps) {
   // A pump that starts or stops belongs to the conning changes, unless it has an alarm or had one.
   function seqGroup(e) { const kind = e.kind === 'pump' && !e.alarms.length && !e.prev?.alarms.length ? 'steer' : e.kind;
     return kind === 'etl' || kind === 'steer' ? 'conn' : kind === 'dor' ? 'door' : kind === 'eve' || kind === 'txt' || kind === 'ais' ? 'text' : 'alert'; }
-  const seqOff = new Set((() => { try { return JSON.parse(localStorage.getItem('vdrreview:seqOff') || '[]'); } catch (e) { return []; } })().filter((g) => SEQ_GROUPS.includes(g)));
+  const seqOff = new Set((() => { try { return JSON.parse(localStorage.getItem('vdrreview:seqOff') || '[]').filter((g) => SEQ_GROUPS.includes(g)); } catch (e) { return []; } })());
   let seqRows = [], seqShown = [], seqCur = -2, seqTimer = 0, seqUser = 0, seqAt = NaN;
   // Recorder and digital records only change on a new review window.
   // Their cells remain live so a language change still translates them.

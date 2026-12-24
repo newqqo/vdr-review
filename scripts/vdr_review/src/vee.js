@@ -708,18 +708,18 @@ async function indexEntries(entries, onProgress, options = {}) {
   const veeSettings = Object.entries(index.trailer?.files || {}).map(([kind, s]) => ({
     kind, path: tag(kind, s.at), file: e.file.slice(s.at, s.end), size: s.end - s.at, sha256: s.sha256
   }));
-  const before = new Map([...ok].sort((a, b) => a.at - b.at).map((p, i, all) => [p.t + ' ' + p.at, all[i - 1]]));   // the period written before it in the file
-  let prevLog = null, previousEnd = null;
-  for (const p of ok) {
+  // 前一時段看檔案裡的順序（檔案的第一段才看時間），時間也要接得上：時鐘被調回之後，依時間排在前面的是另一段。
+  const before = new Map([...ok].sort((a, b) => a.at - b.at).map((p, i, all) => [p, all[i - 1]])), logOf = new Map();
+  const follows = (t, earlier) => t > earlier && t - earlier <= PERIOD_S * 1000 * 1.5;
+  for (const [i, p] of ok.entries()) {
+    const was = before.get(p) || ok[i - 1];
     if (p.nmea) {
-      const l = { name: nameOf(e.path), path: tag('nmea', p.nmea.at), file: e.file.slice(p.nmea.at, p.nmea.end), size: p.nmea.end - p.nmea.at,
+      const prevLog = logOf.get(was), l = { name: nameOf(e.path), path: tag('nmea', p.nmea.at), file: e.file.slice(p.nmea.at, p.nmea.end), size: p.nmea.end - p.nmea.at,
         sha256: p.nmea.sha256, start: p.t, format: 'vee', endOfRun: true,
-        prev: prevLog && !prevLog.broken && (previousEnd == null || previousEnd === p.at) &&
-          p.t > prevLog.start && p.t - prevLog.start <= PERIOD_S * 1000 * 1.5 ? prevLog : null, broken: p.nmea.broken };
+        prev: prevLog && !prevLog.broken && (was.layout?.end == null || was.layout.end === p.at) && follows(p.t, was.t) ? prevLog : null, broken: p.nmea.broken };
       if (l.prev) l.prev.endOfRun = false;
-      logs.push(l); prevLog = l;
-    } else prevLog = null;
-    previousEnd = p.layout?.end;
+      logs.push(l); logOf.set(p, l);
+    }
     for (const kind of ['network', 'diagnostic']) {
       const part = p[kind];
       if (!part?.records && !part?.skipped) continue;
@@ -732,7 +732,7 @@ async function indexEntries(entries, onProgress, options = {}) {
       const ch = 'A' + (id + 1), a = p.audio, samples = a.frames * a.spf;
       (audio[ch] ||= []).push({ name: nameOf(e.path), path: tag('audio', a.at) + ':' + ch, file: e.file.slice(a.at, a.end), size: a.end - a.at,
         sha256: a.sha256, codec: 'mp3', rate: a.rate, samples, duration: samples / a.rate, frames: a.frames, frameSize: a.frameSize,
-        channelId: id, period: p.t, at: p.at, after: before.get(p.t + ' ' + p.at)?.at, stamp: p.t + a.firstDs * 100, nameT: p.t + a.firstDs * 100, start: p.t + a.firstDs * 100, broken: a.broken,
+        channelId: id, period: p.t, at: p.at, after: was?.at, stamp: p.t + a.firstDs * 100, nameT: p.t + a.firstDs * 100, start: p.t + a.firstDs * 100, broken: a.broken,
         vee: { section_offset: a.at, period_start_utc: new Date(p.t).toISOString(), first_record_ds: a.firstDs, records: a.records } });
     }
     for (const s of p.screens) screens.push({ path: tag('screen', s.at), file: e.file.slice(s.at, s.end), size: s.end - s.at, sha256: s.sha256,
@@ -745,9 +745,8 @@ async function indexEntries(entries, onProgress, options = {}) {
     if (arr.some(f => f.rate !== arr[0].rate)) throw coreError('dm100.mixedRate', { channel: ch });
     alignment[ch] = layoutChannel(arr, arr[0].rate);
     // 解碼接續（位元庫、重疊相加）只看前一時段是否緊接且完整，和排列分段無關：錄音機寫的是一條連續的串流。
-    // 時鐘被調回、兩段時間重疊時，依時間排在前面的不一定是前一段：檔案裡的前一段時間接得上就用它。
-    const follows = (f, p) => p && f.period > p.period && f.period - p.period <= PERIOD_S * 1000 * 1.5, byPlace = new Map(arr.map(f => [f.at, f]));
-    arr.forEach((f, i) => { const p = [byPlace.get(f.after), arr[i - 1]].find(p => follows(f, p)); f.prev = p && !p.broken ? p : null; });
+    const byPlace = new Map(arr.map(f => [f.at, f]));
+    for (const f of arr) { const p = byPlace.get(f.after); f.prev = p && !p.broken && follows(f.period, p.period) ? p : null; }
     channelInfo[ch] = { kind: 'Audio', number: +ch.slice(1) };
   }
   const brokenAudio = ok.filter(p => p.audio?.broken).length, brokenNmea = ok.filter(p => p.nmea?.broken).length;

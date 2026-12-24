@@ -329,11 +329,13 @@ const VDRLayout = (() => {
         return made;
       };
       const group = (key, ...kids) => { const made = document.createElement('div'); made.setAttribute('role', 'group'); label(made, key, 'aria-label'); made.append(...kids); return made; };
-      const change = next => {
+      // The focus stays in the area, whose panel may be another one now (`to`); of an area that is gone, it goes to the layout menu.
+      const change = (next, to = id) => {
         const inside = list.contains(document.activeElement);
         at.menu.open = false;
         remember(); setTree(next); arrange(); save();
-        if (inside) at.menu.querySelector('summary').focus({ preventScroll: true });
+        const now = buttons.get(to)?.menu;
+        if (inside) (now?.hidden === false ? now : menu).querySelector('summary').focus({ preventScroll: true });
       };
       const title = p => TITLES[p] || 'layout.' + p;
       list.textContent = '';
@@ -341,7 +343,7 @@ const VDRLayout = (() => {
       else {
         // The transcript can move to another area but not leave the screen.
         list.append(group('layout.areaPick', ...(id === VDRAreas.FIXED ? there.filter(p => used.includes(p)) : there)
-          .map(p => button(title(p), () => p === id ? at.menu.open = false : change(VDRAreas.put(tree(), id, p)), p === id))));
+          .map(p => button(title(p), () => p === id ? at.menu.open = false : change(VDRAreas.put(tree(), id, p), p), p === id))));
         if (!state.lock) {
           const parts = !free.length || used.length >= VDRAreas.MAX ? [] : /** @type {const} */ (['row', 'col']).map(dir => {
             const made = button(dir === 'row' ? 'layout.splitRow' : 'layout.splitCol', () => fillMenu(at, list, dir));

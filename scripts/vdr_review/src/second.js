@@ -117,10 +117,6 @@ const VDRSecond = (() => {
     /** @type {HTMLElement} */ (stage).append(el);
     return bar;
   }
-  const onControl = (/** @type {any} */ target) => !!target?.closest?.('button,input,select,textarea,summary,a,[contenteditable],[role=button]');
-  /** The button last clicked with the mouse: Space is playback there, as in the main window. @type {Element | null} */
-  let clicked = null;
-  const spacePlays = (/** @type {any} */ target) => !onControl(target) || !!clicked && clicked === target.closest('button,summary');
 
   /** @returns {boolean} false when the browser did not allow the window */
   function open() {
@@ -147,9 +143,8 @@ const VDRSecond = (() => {
     made.addEventListener('pagehide', () => { if (other === made) { closed(); made.close(); } });
     made.addEventListener('resize', () => { arrange(); host.changed(); });
     // The keys of playback, saving and undo work here as well.
-    doc.addEventListener('pointerdown', e => { clicked = /** @type {any} */ (e.target)?.closest?.('button,summary') || null; }, true);
+    VDRViewUtil.watchSpace(doc);
     doc.addEventListener('keydown', e => {
-      if (e.key === 'Tab') clicked = null;
       if (e.defaultPrevented) return;
       // As in the main window, Esc closes what is open before it stops playback.
       const notes = e.key === 'Escape' ? /** @type {HTMLDetailsElement[]} */ ([...doc.querySelectorAll('details.popover[open],.area-menu[open],#radarAbout[open]')]) : [];
@@ -158,7 +153,7 @@ const VDRSecond = (() => {
         for (const d of notes) { if (d.contains(doc.activeElement)) d.querySelector('summary')?.focus(); d.open = false; }
         return;
       }
-      const command = e.ctrlKey || e.metaKey, wanted = e.key === 'Escape' || (e.key === ' ' && spacePlays(e.target)) || (e.altKey && /^Arrow(Left|Right)$/.test(e.key)) || (command && /^[sz]$/i.test(e.key));
+      const command = e.ctrlKey || e.metaKey, wanted = e.key === 'Escape' || (e.key === ' ' && VDRViewUtil.spacePlays(e.target, doc)) || (e.altKey && /^Arrow(Left|Right)$/.test(e.key)) || (command && /^[sz]$/i.test(e.key));
       // Ctrl+Z in a text field is the browser's own undo, except in the empty typing box.
       const field = /** @type {any} */ (e.target)?.closest?.('textarea,[contenteditable],input:not([type=range],[type=checkbox],[type=radio],[type=button])');
       if (!wanted || /^z$/i.test(e.key) && field && !(field.id === 'edcompose' && !field.value)) return;

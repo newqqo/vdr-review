@@ -146,10 +146,32 @@
     (same || now.slice(0, place + 1).reverse().find(el => !el.disabled) || now[0])?.focus({ preventScroll: true });
   }
 
+  // What uses Space itself, and of that what a click with the mouse leaves the focus on.
+  const TAKES_SPACE = 'input,textarea,select,button,summary,a[href],[contenteditable],[role=menu],[role=menuitem],[role=menuitemradio],[role=slider],[role=button],[role=tab],[role=checkbox]';
+  const PRESSED = 'button,summary,input[type=checkbox],input[type=radio],[role=button]';
+  /** The windows in which the mouse was used last, not Tab. @type {WeakSet<object>} */
+  const byMouse = new WeakSet();
+  /** Watches a window for spacePlays. @param {Document} page */
+  function watchSpace(page) {
+    page.addEventListener('pointerdown', () => { byMouse.add(page); }, true);
+    page.addEventListener('keydown', e => { if (e.key === 'Tab') byMouse.delete(page); }, true);
+  }
+  /**
+   * Whether Space plays or pauses here instead of going to the control that has the focus. After a click with the mouse it does on every
+   * button and tick box, also where the click has moved the focus to another one; a control reached with Tab gets its Space.
+   * @param {any} el @param {Document} [page] @param {Element | null} [dialog] the open dialog that asks
+   */
+  function spacePlays(el, page = el?.ownerDocument, dialog = null) {
+    if (typeof el?.closest !== 'function' || el.type === 'range') return true;
+    const inside = el.closest('dialog') || null;
+    if (inside !== dialog) return false;
+    return !el.closest(TAKES_SPACE) || byMouse.has(page) && !!el.closest(PRESSED) && !el.closest('[role=menu]');
+  }
+
   /** From this speed (kn) a vessel is under way; below it the course reported is that of the errors of the position. */
   const UNDER_WAY = 0.5;
 
-  const api = { patch, sourceNames, paired, telegraphKey, lastAtOrBefore, lastT, PAGE_ROWS, pageControls, pageStart, download, toClipboard, sizeText, signed, helm, steadyHeight, byKey, keepFocus, UNDER_WAY };
+  const api = { patch, sourceNames, paired, telegraphKey, lastAtOrBefore, lastT, PAGE_ROWS, pageControls, pageStart, download, toClipboard, sizeText, signed, helm, steadyHeight, byKey, keepFocus, watchSpace, spacePlays, UNDER_WAY };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.VDRViewUtil = api;
 })(typeof self !== 'undefined' ? self : this);

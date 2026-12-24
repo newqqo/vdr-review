@@ -848,6 +848,7 @@ def verify(browser, html: Path, folder: Path, out: Path):
         divider(page, "mapPanel", "radarDetails").press("ArrowLeft")
         assert rects(page, "map")["map"][2] < w - 5
         # The waveforms beside the tabs, an event list open in them.
+        page.keyboard.press("Tab")  # after a click with the mouse Space plays; a tab reached with the keyboard gets it
         page.locator("#toolDock [data-tab=event]").press("Space")
         area(page, "tools", "layout.splitRow", "layout.wave")
         assert page.locator("#eventDetails .tool-window").is_visible() and page.locator("#waveDetails .tool-window").is_visible()

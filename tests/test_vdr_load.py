@@ -22,6 +22,11 @@ def test_the_main_screen_opens_when_the_browser_refuses_its_storage():
     r = case("storage")
     assert r["message"] == "完成" and r["main"] and r["play"] == "function"
     assert "100%" in r["coverage"]
+    assert "暫存失敗，請立即儲存" in r["copy"]      # and not that a copy was found which could not be used
+
+
+def test_a_setting_the_browser_kept_wrongly_does_not_stop_a_recording():
+    assert case("settings") == ["完成"] * 6
 
 
 def test_progress_of_files_still_being_read_never_replaces_the_reason_of_a_stop():
@@ -125,8 +130,8 @@ def test_ais_files_stand_alone_and_those_that_cannot_be_read_are_named():
     # Headings and names in Big5; the last day is named when it is another one.
     assert taiwan["said"] == ["✓ 1 個檔案、2 筆船位（1 艘船），2030-01-02 07:20 ～ 08:10，沒有 COG、HDG 欄位"] and r["name"] == "合成船"
     assert r["english"] == "✓ 2 files, 3 positions (2 vessels), 2030-01-01 08:00 – 09:30, no COG, HDG column"
-    # The browser offers a corrected file of the same name again only when the field was emptied.
-    assert all(s["value"] == "" for s in r["seen"])
+    # The browser offers a corrected file of the same name again only when the field was emptied; the map has a field of its own.
+    assert all(s["value"] == "" for s in r["seen"]) and r["map"] == [["200000101"], ""]
 
 
 def test_files_of_other_programs_are_read_or_named():
@@ -188,6 +193,28 @@ def test_times_typed_and_charts_chosen_while_files_are_still_being_read_are_kept
     assert r["start"][1] == whole                       # they belong to the folder that was being read
     assert r["message"] == "完成" and r["drawn"] == [["light_P_1"]]
     assert "1 個航行資料檔是空的" in r["summary"]
+    day = "2030-01-01 "
+    assert r["again"] == [["9", "2030-01-01", "09:03", "1", day + "09:02:00", day + "09:04:00", "SYNTHETIC"],
+                          ["9", "2030-01-01", "09:04", "1", day + "09:03:00", day + "09:05:00", "SYNTHETIC"],
+                          ["9", "2030-01-01", "", "1", day + "09:02:00", day + "09:05:00", "SYNTHETIC"],      # an end of one's own, no accident time
+                          ["8", "2030-01-01", "09:03", "1", day + "08:02:00", day + "08:04:00", "OTHER"]]      # the same period in the zone typed
+    # Several recordings: typed while they were listed and while one is to be chosen. Back at the list, the next one starts anew.
+    assert r["several"] == [["2030-01-01", "", day + "08:02:00", day + "08:04:00"], whole]
+
+
+def test_every_time_on_the_page_follows_the_time_zone():
+    r = case("zones")
+    assert r["plain"] == ["2030-01-01 22:50:00 ～ 2030-01-01 23:10:00", "2030-01-01 23:50:00 ～ 2030-01-02 00:10:00", ["", "", "2030-01-01 23:50:00", "2030-01-02 00:10:00"]]
+    inside = ["2030-01-02", "00:20", "2030-01-02 00:10:00", "2030-01-02 00:30:00"]
+    assert r["incident"] == [["2030-01-01", "", "2030-01-01 23:10:00", "2030-01-01 23:30:00"], inside, "完成", inside]
+    # 5.30 is not half past five: it is named at once, and the times stay as they were.
+    assert all("半小時填 0.5" in said and start == "2030-01-01 08:00:00" for said, start in r["odd"][:3])
+    assert "UTC+5.5" in r["odd"][3][0] and r["odd"][3][1] == "2030-01-01 05:30:00" and "半小時填 0.5" in r["refused"]
+
+
+def test_a_folder_that_cannot_be_opened_leaves_nothing_ready_to_load():
+    before, after, said, message, hidden = case("refused")
+    assert not before and after and "not here" in said and message == "請先選一份可讀取的 VDR 資料" and hidden
 
 
 def test_the_file_of_the_sentences_found_follows_the_box():

@@ -101,6 +101,40 @@ const cases = {
     const beside = page({ name: 'typing', trees: { typing: simple } }); beside.layout.reveal('eventDetails'); beside.resize();
     return { before, open: p.$('eventDetails').open, bars: p.bars(), others: page({ name: 'typing', trees: { typing: simple } }).bars(), width: p.$('edpanel').style.width };
   },
+  /** Which menu has the focus after a choice with the keyboard in the menu of an area. */
+  focus() {
+    const p = page({ name: 'typing', trees: { typing: S('row', [50, 50], S('col', [50, 50], 'map', 'radar'), 'text') } }), seen = [], was = El.prototype.focus;
+    El.prototype.focus = function () { seen.push(this); };
+    const menus = () => p.$('areaTools').kids.filter(e => e.className === 'area-menu');
+    const choose = (id, key) => {
+      const menu = menus().find(m => m.dataset.area === id), list = menu.kids[1];
+      list.kids = []; list.contains = () => true; menu.open = true;
+      list.kids.flatMap(group => group.kids).find(b => b.dataset.i18n === key).onclick();
+      const at = seen.pop();
+      return p.$('layoutMenu').found === at ? 'the layout menu' : menus().find(m => m.found === at)?.dataset.area;
+    };
+    const out = { another: choose('map', 'layout.wave'), places: choose('wave', 'ui.radarTitle'), text: choose('text', 'layout.wave'), removed: choose('radar', 'layout.removeArea') };
+    El.prototype.focus = was;
+    return out;
+  },
+  /** Whom the space bar belongs to: the playing, or the control that has the focus. */
+  space() {
+    const { watchSpace, spacePlays } = require(SRC + '/view_util.js');
+    const page = () => { const on = {}; return { addEventListener: (type, f) => { (on[type] ||= []).push(f); }, send: (type, e) => on[type].forEach(f => f(e)) }; };
+    /** An element of that kind, inside those. */
+    const el = (doc, kind, type, ...inside) => ({ type, ownerDocument: doc, closest: s => { const all = s.split(',').map(x => x.trim()); return [kind, ...inside].find(k => all.includes(k) || type && k === kind && all.includes(k + '[type=' + type + ']')) || null; } });
+    const main = page(), second = page(), out = {}; watchSpace(main); watchSpace(second);
+    const kinds = doc => ({ body: el(doc, 'body'), button: el(doc, 'button'), tick: el(doc, 'input', 'checkbox'), radio: el(doc, 'input', 'radio'), text: el(doc, 'input', 'text'), note: el(doc, 'textarea'), list: el(doc, 'select'),
+      menu: el(doc, 'button', undefined, '[role=menu]'), range: el(doc, 'input', 'range'), dialog: el(doc, 'button', undefined, 'dialog'), none: null });
+    const said = doc => Object.entries(kinds(doc)).filter(([, e]) => spacePlays(e, doc)).map(([name]) => name);
+    out.keys = said(main);
+    main.send('pointerdown', {}); out.mouse = said(main); out.other = said(second);
+    main.send('keydown', { key: 'a' }); out.letter = said(main);
+    main.send('keydown', { key: 'Tab' }); out.tab = said(main);
+    // Inside the enlarged picture: its own buttons, and what lies behind it.
+    main.send('pointerdown', {}); const asks = 'dialog'; out.dialog = [spacePlays(kinds(main).dialog, main, asks), spacePlays(kinds(main).button, main, asks)];
+    return out;
+  },
   /** The button of the second window: what was there last, and the usual panels when this recording has none of those. */
   second() {
     const press = (second, hidden) => { const p = page({ name: 'typing', second }, hidden); p.$('layoutSecond').onclick(); return [...p.away]; };

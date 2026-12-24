@@ -100,6 +100,9 @@ def test_chart_layers_are_built_in_and_offered_before_and_after_loading():
     assert '"gatehouse.js", "charts.js"' in build
     loadpane = html[html.index('<section id="loadpane"'):html.index("</section>")]
     assert 'id="fchart"' in loadpane and 'id="fchartAdd"' in html and 'id="fchartAdd"' not in loadpane
+    # The map has file fields of its own: it can be in the second window, and a browser opens the file dialog only for a click in the same window.
+    panel = html[html.index('id="mapPanel"'):html.index('id="aisNote"')]
+    assert 'id="fchartAdd"' in panel and 'id="fcsvAdd"' in panel
     # After loading, both the button above the map and the one in the layer list open the file dialog.
     assert 'id="fchartAddBtn"' in html and 'id="layerChartsBtn"' in html
     # Charts sit under the tracks on the shared canvas and are listed in the layer control.

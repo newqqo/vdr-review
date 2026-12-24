@@ -64,7 +64,8 @@ def test_four_or_six_digits_are_a_time_of_day():
 
 
 def test_an_empty_time_zone_is_not_utc():
-    assert case("zone") == [8, -3.5, 0, None, None, None, None, None]
+    # Zones go by quarters of an hour: 5.5 is +5:30, and 5.30 is a slip of the pen.
+    assert case("zone") == [8, -3.5, 0, None, None, None, None, None, 5.5, 5.75, None, None]
 
 
 def test_a_picture_with_a_wrong_clock_has_the_time_of_its_receipt():
