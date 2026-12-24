@@ -302,7 +302,7 @@ def test_recorder_settings_name_the_channels_of_the_first_audio_controller(made,
 
 
 def test_ship_state_strip_never_shrinks_until_reset():
-    assert node("steady") == ["20px", "40px", "40px", "60px", "", "20px"]
+    assert node("steady") == ["20px", "40.4px", "40.4px", "60px", "", "20px"]
     ship = Path(CASES).parent.parent.joinpath("scripts/vdr_review/src/view_ship.js").read_text(encoding="utf-8")
     # The height is read when the strip changes size, not at every change of a value (#231).
     assert "new ResizeObserver(() => { if (widest) height.grow(); else reserve(); }).observe($('shipNow'));" in ship and ship.count("height.reset()") == 2

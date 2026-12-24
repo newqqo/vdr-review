@@ -95,7 +95,8 @@
   function steadyHeight(el) {
     let least = 0;
     return {
-      grow() { if (el.offsetHeight > least) { least = el.offsetHeight; el.style.minHeight = least + 'px'; } },
+      // The exact height: a rounded one would make the row a fraction taller or lower a moment later.
+      grow() { const now = el.getBoundingClientRect().height; if (now > least) { least = now; el.style.minHeight = least + 'px'; } },
       reset() { least = 0; el.style.minHeight = ''; }
     };
   }

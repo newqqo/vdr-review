@@ -743,6 +743,7 @@ def laptop_sizes(browser, html: Path, sample: Path) -> dict:
             # lengthen the bar or move its row, and every line of the legend can be seen.
             page.set_viewport_size({"width": 880, "height": 900})
             page.wait_for_function("getComputedStyle(document.querySelector('#playbackBar')).overflowY === 'auto'")
+            page.evaluate("()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))")  # the resize event comes with the next frame
             legend = page.evaluate(LEGEND_JS)
             assert legend["before"] == legend["after"], (locale, legend)
             assert legend["seen"] and legend["inside"] and 0 <= legend["gap"] <= 6, (locale, legend)
