@@ -136,7 +136,7 @@ const s=R.summarize({state:{},extra:{},tz_hours:-3.5,t0_utc:'2026-01-01T00:00:00
                     {duration:1,channels:['M1'],selected:'M1',name:'EMPTY'});
 console.log(JSON.stringify([R.overview(s,true),R.printable(s)]));
 """)
-    assert "<td>—</td>" in result[0] and "Only M1" in result[0]
+    assert "<td>—</td>" in result[0] and "The WAV is of M1 only" in result[0]
     assert "No cues in this window." in result[1] and "UTC−03:30" in result[1]
     assert "No correction applied" in result[1] and 'class="cues"' not in result[1]
 

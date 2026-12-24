@@ -1234,24 +1234,38 @@ const meet=(a,b)=>a!==b&&a.start<b.end&&a.end>b.start;
 function beside(c){const w=composeEntry?.id===c.id?lastComposed:lastComposed?.id===c.id?lastComposed.after:null;
  if(!w)return null;
  const o=lineOn(w.ch,w.id);return o&&o!==c&&o.start<c.end+6&&o.end>c.start-6?{ch:w.ch,line:o}:null;}
-// A line typed after going back and said at the same time as the one before it: its own time and the one it took over.
-let joined=null;
+const timed=(c,range)=>!!range&&c.start===range[0]&&c.end===range[1];
+// What "Overlap" put beside a line in this session: the line before, which need not meet it in time, and for one typed after
+// going back its own time, the one it took over and the stretch it was typed for.
+const laid=new Map();
+const tied=(a,b)=>meet(a,b)||laid.get(a.id)?.near===b.id||laid.get(b.id)?.near===a.id;
 function toggleOverlap(c=composerTarget()){if(!c||composeIME)return;
  const were=new Set(listed().filter(x=>x.ovl).map(x=>x.id)),said=()=>sayMarked('editor.overlap',on,listed().filter(x=>!!x.ovl!==were.has(x.id)));
- const ch=chOf(c.id),arr=linesOn(ch),on=!c.ovl,s=stretches[ch],k=s?s.items.findIndex(i=>i.id===c.id):-1,near=k>0&&s.items[k].over?null:beside(c),other=near&&near.ch!==ch?near:null,same=k<1&&near&&!other?near.line:null;
+ const ch=chOf(c.id),arr=linesOn(ch),on=!c.ovl,s=stretches[ch],k=s?s.items.findIndex(i=>i.id===c.id):-1,near=k>0&&s.items[k].over?null:beside(c),other=near&&near.ch!==ch?near:null;
  // Two channels: both lines are marked, and each keeps the time of what was said on its own.
  if(other){const there=linesOn(other.ch);rememberEdit({ch,data:snapshotCues(arr),related:[[other.ch,snapshotCues(there)]]});
   c.ovl=on;if(on||!there.some(x=>x.ovl&&meet(x,other.line)))other.line.ovl=on;
   save();render();said();return;}
  snap(ch);
- if(k>0){s.items[k].over=on;placeLines(ch);
-  for(const [n,item] of s.items.entries())lineOn(s.ch,item.id).ovl=!!(n&&item.over||s.items[n+1]?.over);sortCues(ch);
- }else{
-  const own=joined?.id===c.id&&joined.now[0]===c.start&&joined.now[1]===c.end?joined:null,others=()=>arr.filter(o=>o===same||meet(o,c)),marked=others();c.ovl=on;
+ // A line said at the same time as yet another marked one keeps its mark.
+ const release=o=>{if(!arr.some(x=>x!==c&&x!==o&&x.ovl&&tied(x,o)))o.ovl=false;};
+ if(k>0){const before=lineOn(ch,s.items[k-1].id);s.items[k].over=on;placeLines(ch);sortCues(ch);
+  c.ovl=on||!!s.items[k+1]?.over;if(on)before.ovl=true;else release(before);
+ }else if(on){
+  const before=near&&near.line,mine=laid.get(c.id),typed=composeEntry?.id===c.id||lastComposed?.id===c.id&&timed(c,lastComposed.range);
+  // The ends of two pieces of sound may touch; that is no common time yet.
+  const shared=arr.some(o=>meet(o,c)&&(o!==before||Math.min(o.end,c.end)-Math.max(o.start,c.start)>0.3));
+  laid.delete(c.id);c.ovl=true;
   // Gone back, the speech ahead was meant for it; what was said at once is behind, with the line before it.
-  if(on&&same&&s?.items[k]?.ahead){joined={id:c.id,was:[c.start,c.end],now:[same.start,same.end],stretch:keepStretch(ch)};[c.start,c.end]=joined.now;delete stretches[ch];sortCues(ch);}
-  else if(!on&&own){[c.start,c.end]=own.was;if(composeEntry?.id===c.id)stretches[ch]=own.stretch;joined=null;sortCues(ch);}
-  for(const o of on?others():marked)if(on||!arr.some(x=>x!==c&&x.ovl&&meet(x,o)))o.ovl=on;
+  if(before&&!shared&&!(k===0&&s.items.length>1)&&(timed(c,mine?.was)||typed&&s?.items[k]?.ahead)){
+   laid.set(c.id,{near:before.id,was:[c.start,c.end],now:[before.start,before.end],stretch:k<0?null:keepStretch(ch)});
+   [c.start,c.end]=[before.start,before.end];if(k===0)delete stretches[ch];sortCues(ch);
+  }else if(before&&!shared)laid.set(c.id,{near:before.id});
+  for(const o of arr)if(meet(o,c)||o.id===laid.get(c.id)?.near)o.ovl=true;
+ }else{
+  const mine=laid.get(c.id),others=arr.filter(o=>o!==c&&tied(o,c));c.ovl=false;
+  if(timed(c,mine?.now)){[c.start,c.end]=mine.was;if(mine.stretch&&composeEntry?.id===c.id)stretches[ch]=mine.stretch;sortCues(ch);}
+  for(const o of others)release(o);
  }
  save();render();said();}
 for(const [id,run] of [['edcReadback',composeReadback],['edcOverlap',()=>toggleOverlap()],['edcUnclear',()=>{const c=composerTarget();if(c)toggleUnclear(c);}]]){
@@ -1807,7 +1821,7 @@ $('exBundle').onclick=async()=>{finishCompose();save();const button=$('exBundle'
   // changes and clock corrections must not leak into a long-running export.
   const sheet=reviewSheet(JSON.parse(d));
   const readme=tr('bundleTitle')+'\r\n\r\n'+report.facts(sheet)+'\r\n'+tr('bundleNotes')+'\r\n'+sheet.text('handoff')+'\r\n';
-  const name=ctx.NAME+tr('bundleSuffix'),table={name:tr('bundleCsv')},filesToSend=[
+  const name=ctx.NAME+'_'+ch+tr('bundleSuffix'),table={name:tr('bundleCsv')},filesToSend=[
    {name:projectName(),data:d},
    table,
    // The subtitles of every channel with lines, whichever one is chosen; without any line, the empty file of the chosen one.
@@ -1841,7 +1855,7 @@ function replaceProject(d,handle=null,keepPrevious=true,source=d,{mark='',adding
  }finally{applying=false;}
  if(keepPrevious){previousProject={...kept,project:before};recover.hidden=false;}
  for(const ch of CH)if(!state[ch])state[ch]=[];
- active=null;UNDO.length=0;stretches={};lastComposed=picked=null;
+ active=null;UNDO.length=0;stretches={};lastComposed=picked=null;laid.clear();
  if(!adding)setSuggestions({});
  const payload=projectPayload();
  if(adding&&!whole){files.merged(mark);if(seen)filed=seen;}else{files.replace(handle,mark);opened=mark;filed=VDRProject.contents(payload);}

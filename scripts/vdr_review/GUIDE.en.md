@@ -134,7 +134,7 @@ Below the playback bar are the position, heading, speed, rudder angle, telegraph
 
 - Press "Play" and the cursor is in the typing box. Type what you hear. Enter finishes a line; Shift+Enter adds a line break. Enter while choosing characters in an input method does not finish the line.
 - While the box is empty, the space bar plays or pauses. It does so after a mouse click on a button as well; on a button reached with Tab it presses that button.
-- A line takes its start and end from the speech you have just heard and not typed yet, not from when you began typing; waiting a few seconds to be sure that nobody says more is fine. The box first shows the time of the last words heard; when the line is finished, it gets the piece of sound that is about as long as its text. You can also listen to a few sentences and then type them together: speech heard in the last 60 seconds and not typed yet is considered. An answer in a low voice, too faint for the activity bands, is looked for as well. If no sound is found, the line starts at the current position. The beeps of an alarm and the sound of a buzzer, which keeps the same loudness all the time, do not count as speech; a line gets their time only when nothing else was heard.
+- A line takes its start and end from the speech you have just heard and not typed yet, not from when you began typing; waiting a few seconds to be sure that nobody says more is fine. The box first shows the time of the last words heard; when the line is finished, it gets the piece of sound that is about as long as its text. You can also listen to a few sentences and then type them together: speech heard in the last 60 seconds and not typed yet is considered. An answer in a low voice, too faint for the activity bands, is looked for as well. If no sound is found, the line starts at the current position. The beeps of an alarm and the sound of a buzzer, which keeps the same loudness all the time, do not count as speech; a line gets their time only when nothing else was heard. A buzzer so loud that it fills the waveform to the top, or one that goes on and off, may still be taken for speech.
 - Times are best when you stop after a short stretch and type it; the playback mode "Stop after each" does that for you. You can also hear several lines and then type them in order: the tool divides the time by the length of each text and the pauses, and leaves out sound you did not type. With only a question typed, the range may at first include the answer; the two are parted once the answer is typed. If the division is wrong, drag the start and end on the waveform.
 - You can also go back to hear something again and start typing before it is said: the line gets the time of the speech you had heard that comes next after the point you went back to. If that speech has a line already, the new line gets the same time.
 - To listen again while typing, press −3 or +3 in the playback bar, or Alt+←/→. The line you are typing stays open; dragging the progress bar, jumping or clicking another line finishes it first. If you delete everything halfway, no empty line is left.
@@ -448,18 +448,20 @@ The video is drawn anew and compressed, to explain what happened. As evidence us
 ### While exporting
 
 - The source files used are checked again before export. Export stops if a source cannot be read or decoded, a hash does not match, or the range has no recording at all.
-- "Cancel export" works until the download is sent. When the file reaches 64 MiB, "Download the last file again" stays on the screen for five minutes.
+- "Cancel export" works until the download is sent. When the file reaches 64 MiB, "Download the last file again" and the file name stay on the screen for five minutes.
 - After the download is sent, check in the browser that the file was saved.
 
 ### Checking the hashes
 
-After extracting, use `SHA256SUMS.txt` to check the other nine files. In the extracted folder run `sha256sum -c SHA256SUMS.txt`, or compare in Windows PowerShell with `Get-FileHash -Algorithm SHA256 -LiteralPath 'file name'`. Keep a separate copy of the list. Matching hashes only show that the file contents match; they do not prove who made the files or that the time correction is right.
+After extracting, use `SHA256SUMS.txt` to check the other files. In the extracted folder run `sha256sum -c SHA256SUMS.txt`, or compare in Windows PowerShell with `Get-FileHash -Algorithm SHA256 -LiteralPath 'file name'`. Keep a separate copy of the list. Matching hashes only show that the file contents match; they do not prove who made the files or that the time correction is right.
 
 ## Contents of the exports
 
 For anyone who processes the exports with a program or an AI agent. The tool has no command line or network interface; work on the exported files.
 
 ### The files of the results package
+
+The ZIP is called `<case>_<channel>_review_handover.zip`, after the channel of the WAV in it.
 
 | File | Contents |
 | --- | --- |

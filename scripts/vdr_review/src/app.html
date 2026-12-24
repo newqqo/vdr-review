@@ -799,7 +799,7 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
  <div class="utc-pair"><span><span data-i18n="ui.utcSource">錄音 UTC</span>　<time id="sourceUtc"></time></span><span><span data-i18n="ui.utcApplied">套用校時後 UTC</span>　<time id="correctedUtc"></time></span></div>
  </div>
 <audio id="au" preload="auto" hidden></audio>
-<div id="archiveNotice" class="bar" hidden><a id="archiveRetry" class="chip" data-i18n="ui.archiveRetry">重新下載剛才的檔案</a><span class="note" data-i18n="ui.archiveExpiry">連結保留五分鐘，開始下一次匯出時清除。</span><button type="button" id="archiveClose" class="chip ghost" data-i18n="ui.close">關閉</button></div>
+<div id="archiveNotice" class="bar" hidden><a id="archiveRetry" class="chip" data-i18n="ui.archiveRetry">重新下載剛才的檔案</a><span id="archiveName"></span> <span class="note" data-i18n="ui.archiveExpiry">連結保留五分鐘，開始下一次匯出時清除。</span><button type="button" id="archiveClose" class="chip ghost" data-i18n="ui.close">關閉</button></div>
 <button id="dataalert" class="pbtn warn" hidden></button>
 <div class="wrap workbench" id="workbench">
 <section class="mapcell" id="mapPanel" aria-label="船舶航跡" data-i18n-aria-label="ui.vesselTracks">
