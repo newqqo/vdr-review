@@ -25,12 +25,12 @@ const cases = {
     // Every 100 s: one report in the window, or none, is usual.
     rare: gaps(every(100, -270, 400), 0, 60), rarer: gaps(every(100, -250, 400), 0, 40), empty: gaps([], 0, 600), unsorted: gaps([...every(1, 160, 600), ...every(1, 0, 100)], 0, 600), one: gaps([300000], 0, 600),
   }),
-  // A correction of the sound's clock moves the instruments and pictures along the bar; their times stay those of the recorder.
-  corrected: () => [0, 60, -60].map(offset => {
+  // A correction of the sound's clock moves the instruments and pictures along the bar; their times stay those of the recorder. The last row: all reports 0.97 s later.
+  corrected: () => [[0], [60], [-60], [0, 970]].map(([offset, late = 0]) => {
     let shown = '';
-    C.create({ $: () => ({ style: { setProperty() {} } }), tr: (key, p) => p ? Object.values(p).join(' ') : key, esc: String, html: (_, draw) => { shown = draw(); }, fmtClock: s => new Date(s * 1000).toISOString().slice(11, 21), fmtDur: s => s + ' s',
+    C.create({ $: () => ({ style: { setProperty() {} } }), tr: (key, p) => p ? Object.values(p).join(' ') : key, esc: String, html: (_, draw) => { shown = draw(); }, fmtClock: s => new Date(Math.round(s * 10) * 100).toISOString().slice(11, 21), fmtDur: s => s + ' s',
       chLabel: String, screenLabel: () => 'RADAR', S: { cls: { audio: {} } }, CHS: {}, W0: 1000000, T0: 1000, DUR: 600, ofs: () => offset, tz: () => 0, au: { currentTime: 0, addEventListener() {} }, ais: null, seekTicks: () => ({ times: [] }),
-      nav: { points: { hdg: { t: [...every(1, 900, 1200), ...every(1, 1300, 1800)] } } }, radarUnits: [{ frames: [...every(1, 900, 1400), ...every(1, 1500, 1800)].map(recv => ({ recv })) }] });
+      nav: { points: { hdg: { t: [...every(1, 900, 1200), ...every(1, 1300, 1800)].map(t => t + late) } } }, radarUnits: [{ frames: [...every(1, 900, 1400), ...every(1, 1500, 1800)].map(recv => ({ recv: recv + late })) }] });
     return [...shown.matchAll(/data-t="([^"]*)"[^>]*title="([^"]*)"/g)].map(m => [+m[1], m[2]]);
   }),
   share: () => [C.share([], 600), C.share([[0, 60]], 600), C.share([[0, 0.1]], 600), C.share([[0, 600]], 600), C.share([], 0)],

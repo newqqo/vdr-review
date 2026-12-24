@@ -128,16 +128,20 @@ const cases = {
   place() {
     const view = require('node:fs').readFileSync(SRC + '/view_map.js', 'utf8'), D = require(SRC + '/dsp.js'), part = (from, to) => { const a = view.indexOf(from); return view.slice(a, view.indexOf(to, a)); },
       code = part('  function drawMap(t) {', '  // After a language change') + part('  // Switched on again, the AIS layers', '  return { map, ');
+    const app = require('node:fs').readFileSync(SRC + '/app.js', 'utf8'), a = app.indexOf('  const own = ownReports.map('), rule = Function('ownReports', 'ownGap', 'ownAge', 'DSP', 'VDRViewUtil', 'VDRVesselsView', app.slice(a, app.indexOf('\n  };\n', a) + 5) + ' return { own, ownAt };');
     const rest = new Proxy(function () {}, { get: (_, k) => k === Symbol.toPrimitive ? () => 0 : k === 'length' ? 0 : rest, set: () => true, apply: () => rest });
-    const make = (own, ownGap) => {
+    const make = (reports, ownGap) => {
       const nodes = { map: { dataset: {} }, mapstatus: { dataset: {} } }, heard = [], drawn = [], targets = {}, stationLayer = {}, map = { on: (_, f) => heard.push(f), hasLayer: () => true, removeLayer() {} };
-      const own_ = { own, ownGap, targets, stationLayer, map, DSP: D, queryMs: t => Math.round(t * 1e6) / 1000, hAt: () => null, dims: () => null, near: (...p) => p, $: id => nodes[id] ||= {}, drawTargets: ms => drawn.push(ms), tNow: () => 7.5 };
+      const { own, ownAt } = rule(reports.map(([t, lat, lon, lost]) => ({ t, lat, lon, lost })), ownGap, 12500, D, require(SRC + '/view_util.js'), W);
+      const own_ = { own, ownAt, targets, stationLayer, map, queryMs: t => Math.round(t * 1e6) / 1000, hAt: () => null, dims: () => null, near: (...p) => p, $: id => nodes[id] ||= {}, drawTargets: ms => drawn.push(ms), tNow: () => 7.5 };
       const page = new Proxy(own_, { has: (_, k) => typeof k === 'string' && !(k in globalThis), get: (o, k) => k === Symbol.unscopables ? undefined : k in o ? o[k] : rest });
       const drawMap = Function('page', 'with (page) {' + code + ' return drawMap; }')(page);
-      return { at: t => { drawMap(t); return nodes.map.dataset.navState; }, switched() { drawn.length = 0; for (const layer of [targets, {}, stationLayer]) for (const f of heard) f({ layer }); return drawn; } };
+      return { at: t => { drawMap(t); return nodes.map.dataset.navState; }, seen: t => { drawMap(t); return nodes.map.dataset.shipLat ? [+nodes.map.dataset.shipLat, nodes.map.dataset.interpolated] : null; }, hull: t => W.placeAt(own, t * 1000)?.slice(0, 2) ?? null, switched() { drawn.length = 0; for (const layer of [targets, {}, stationLayer]) for (const f of heard) f({ layer }); return drawn; } };
     };
-    const ais = make([[0, 1, 2], [11900, 1, 2.001], [71800, 1, 2.002], [131900, 1, 2.003]], 60000), gps = make([[0, 1, 2], [10000, 1, 2], [20100, 1, 2]], 10000), fix = 1893484980380;
-    return { ais: [5, 40, 100, 131.9].map(ais.at), gps: [5, 15].map(gps.at), jump: make([[fix, 1, 2], [fix + 180000, 1, 2]], 60000).at(1893484980.3799998), switched: ais.switched() };
+    const ais = make([[0, 1, 2], [11900, 1, 2.001], [71800, 1, 2.002], [131900, 1, 2.003]], 60000), gps = make([[0, 1, 2], [10000, 1, 2], [20100, 1, 2]], 10000), fix = 1893484980380, lost = make([[0, 1, 2], [10000, 1, 2, 20000], [50000, 1, 2.001]], 60000);
+    // One wrong position, a tenth of a degree off.
+    const wrong = make([[0, 1, 2], [10000, 1.1, 2], [20000, 1, 2]], 60000), slow = make([[0, 1, 2], [50000, 1.1, 2], [100000, 1, 2]], 60000);
+    return { wrong: [5, 10, 15, 20].map(wrong.seen), slow: [5, 20, 55, 70, 100].map(slow.seen), hull: [5, 10, 15, 35, 50].map(lost.hull), ais: [5, 40, 100, 131.9].map(ais.at), gps: [5, 15].map(gps.at), lost: [19.9, 20, 35, 50].map(lost.at), jump: make([[fix, 1, 2], [fix + 180000, 1, 2]], 60000).at(1893484980.3799998), switched: ais.switched() };
   },
   // Another source for the positions of the same ship: the sizes and the mark for a moored ship stay as they are.
   source() {
@@ -147,6 +151,23 @@ const cases = {
       Function('$', 'osel', 'refreshCandidates', 'otherChanged', 'saveExtra', 'recalc', code)(() => el, osel, () => { osel.value = after; }, keep => calls.push(keep), () => {}, () => calls.push('recalc'));
       el.onchange(); return calls;
     });
+  },
+  /** The mark "moored" of the vessel chosen, as the source and the reviewer change it: [marked, metres north of the own ship after 0 and 50 minutes, size to the bow]. */
+  moored() {
+    const nodes = {}, $ = id => nodes[id] ||= { value: '', checked: false, textContent: '', title: '' }, osel = $('other'), one = '200000002', two = '200000003';
+    osel.options = [{}];
+    Object.defineProperty(osel, 'innerHTML', { set(h) { this.options = [...h.matchAll(/<option value="([^"]*)"/g)].map(m => ({ value: m[1], textContent: '' })); if (!this.options.some(o => o.value === this.value)) this.value = ''; } });
+    const north = (s, metres, sog) => [s * 1000, 22 + metres / 111132, 120, sog, 0, 0], every = (from, to, step, f) => { const out = []; for (let s = from; s <= to; s += step) out.push(f(s)); return out; };
+    // Heard by the ship while she lay alongside; the file has the rest, when she left.
+    const alongside = every(0, 540, 180, s => north(s, 200, 0)), whole = [...every(0, 600, 60, s => north(s, 200, 0)), ...every(610, 3600, 10, s => north(s, 200 + (s - 600) * 3, 6))];
+    $('aisSource').value = 'vdr-first';
+    const v = W.create({ $, tr: k => k, esc: String, rawText() {}, fmtClock: String, S: { csv: { tracks: { [one]: whole }, names: {} } }, T0: 0, DUR: 3600, ais: { positions: { [one]: alongside, [two]: every(0, 3600, 180, s => north(s, 400, 0)) }, statics: { [one]: { A: 80, B: 20, C: 8, D: 8 }, [two]: { A: 60, B: 20, C: 8, D: 8 } } },
+      ownM: null, ownSt: { A: 100, B: 20, C: 10, D: 10 }, own: every(0, 3600, 1, s => [s * 1000, 22, 120]), ownHdgAt: () => 0, MLAT: 111132, reviewStart: () => 0, reviewEnd: () => 3600000, ofs: () => 0, afterModel() {} });
+    const now = () => { v.recalc(); const at = s => { const o = v.samples()[s][5]; return o && Math.round((o[0] - 22) * 111132); }; return [$('fixed').checked, at(0), at(3000), +$('tA').value]; };
+    const choose = m => { v.choose(m); v.otherChanged(); return now(); }, source = mode => { $('aisSource').value = mode; v.refreshCandidates(); v.otherChanged(true); return now(); };
+    const out = { chosen: choose(one), sources: ['gatehouse', 'vdr-first'].map(source) };
+    $('tA').value = 91; $('fixed').checked = false;
+    return { ...out, byHand: ['vdr', 'gatehouse', 'vdr-first'].map(source), another: choose(two) };
   },
   // How long the last report stays on the map: a vessel, then a station.
   age() {

@@ -65,11 +65,11 @@ const cases = {
   // The marks on the overview bar: changes of the inputs are named like the events, and a click goes to the very moment.
   marks() {
     const W0 = Date.UTC(2030, 0, 1) + 456, went = [], node = { title: '', on: {}, getBoundingClientRect: () => ({ left: 0, width: 1016 }), addEventListener(type, f) { this.on[type] = f; } };
-    const S = { eventMarks: [W0 + 100123, W0 + 500000], eventMarkText: k => 'event ' + k, digitalMarks: [W0 + 100000, W0 + 300077], digitalMarkText: k => 'input ' + k };
+    const S = { eventMarks: [W0 + 100123, W0 + 500000, W0 + 599514], eventMarkText: k => 'event ' + k, digitalMarks: [W0 + 100000, W0 + 300077], digitalMarkText: k => 'input ' + k };
     const page = { S, $: id => id === 'seekmap' ? node : { addEventListener() {} }, T0: W0 / 1000, OFS: 0, DUR: 1000, SEEK_INSET: 8, seekReport: ms => went.push(ms - W0), seekAt: e => e.clientX, playerControls() {},
-      au: { set currentTime(t) { went.push('at ' + t); } }, fmtClock: s => shown(s * 1000, 0).slice(11), tr: key => key, VDRI18n: { t: key => key } };
+      au: { set currentTime(t) { went.push('at ' + t); } }, fmtClock: Function('pad', 'TZ', cut('function fmtClock(', '\n') + '\nreturn fmtClock;')(n => String(n).padStart(2, '0'), 0), VDRViewUtil: U, tr: key => key, VDRI18n: { t: key => key } };
     Function(...Object.keys(page), cut('  const SEEK_HIT_PX = 5', '  const seekResize'))(...Object.values(page));
-    return [108, 308, 508, 700].map(x => { node.on.mousemove({ clientX: x }); node.onclick({ clientX: x }); return [node.title.split('\n'), went.pop()]; });
+    return [108, 308, 508, 608, 699.514].map(x => { node.on.mousemove({ clientX: x }); node.onclick({ clientX: x }); return [node.title.split('\n'), went.pop()]; });
   },
   digits() {
     const read = Function(cut('const withColons = ', "\n$('evt').addEventListener('change'") + '\nreturn withColons;')();

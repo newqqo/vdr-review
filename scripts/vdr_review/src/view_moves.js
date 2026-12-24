@@ -5,6 +5,7 @@
 (function (/** @type {any} */ root) {
   'use strict';
   const TREND = typeof module !== 'undefined' && module.exports ? require('./view_trend.js') : root.VDRTrend;
+  const { wholeSecond } = typeof module !== 'undefined' && module.exports ? require('./view_util.js') : root.VDRViewUtil;
   /** A rudder is large from 30 degrees and stays one place until it is 5 degrees inside that; a shaft is reversed, a pitch or an order astern, from 10 rpm or %.
    * An order is stop inside 5: some equipment sends an order of a few revolutions, of either sign, while the engine is stopped. */
   const LARGE = 30, EASED = 5, REVERSED = 10, STOPPED = 5;
@@ -310,7 +311,7 @@
     const step = (/** @type {number} */ level) => { const [code, english] = STEP[level], name = lever(code); return name === english ? name : name + ' ' + english.toUpperCase(); };
     const label = (/** @type {string} */ key) => key.startsWith('step') ? step(+key.slice(4)) : tr('moves.' + key, { degrees: found.find(c => c.key === key)?.degrees });
     const lasting = (/** @type {number} */ ms) => { const s = Math.round(ms / 1000); return s < 60 ? tr('moves.seconds', { seconds: s }) : tr('moves.minutes', { minutes: Math.floor(s / 60), seconds: s % 60 }); };
-    const at = (/** @type {number} */ ms) => fmtClock(ms / 1000).slice(0, 8);
+    const at = (/** @type {number} */ ms) => fmtClock(wholeSecond(ms / 1000)).slice(0, 8);
 
     function build() {
       const from = reviewStart(), to = reviewEnd(), V = S.conning?.values;

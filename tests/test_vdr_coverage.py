@@ -55,4 +55,5 @@ def test_sentences_of_one_moment_are_one_report():
 
 def test_a_correction_moves_the_instruments_along_the_bar_and_keeps_their_times():
     heading, picture = "00:19:59 00:21:40 101 s", "00:23:19 00:25:00 101 s"
-    assert case("corrected") == [[[at, heading], [at + 200, picture]] for at in (199, 139, 259)]
+    # Reports 0.97 s into a second: the gap is named after that second, not the next.
+    assert case("corrected") == [[[at, heading], [at + 200, picture]] for at in (199, 139, 259)] + [[[199.97, heading], [399.97, picture]]]

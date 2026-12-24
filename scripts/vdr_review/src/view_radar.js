@@ -320,14 +320,14 @@ function create(deps) {
     $('radarCount').title = tr('radar.sourceCount', { count: radarUnits.length });
     // 幾個畫面時可只看一個。一開始放得下幾張（每張至少 300 px 寬）就顯示幾張，雷達與 ECDIS 各先一張；使用者選過之後照他選的（#78、#160、#238）。
     if (radarUnits.length > 1) {
-      // While all are shown, clicking a screen shows only it; after that each click adds or removes one (one always stays).
+      // The first click on a screen, and one while all are shown, shows only it; after that each click adds or removes one (one always stays).
       const every = () => new Set(radarUnits.keys());
       let shown = new Set([0]), chosen = false;
       const keys = /** @type {any[]} */ ([...radarUnits.keys(), 'all']), all = () => shown.size === radarUnits.length;
       const render = () => { radarUnits.forEach((u, j) => { grid.children[j].hidden = !shown.has(j); }); grid.classList.toggle('one', shown.size === 1); html('radarTabs', tabs); };
       const choose = (k) => {
         if (k === 'all') shown = every();
-        else if (all()) shown = new Set([k]);
+        else if (!chosen || all()) shown = new Set([k]);
         else if (!shown.has(k)) shown.add(k);
         else if (shown.size > 1) shown.delete(k);
         render();
@@ -335,7 +335,7 @@ function create(deps) {
       const tabs = () => keys.map((k) => '<button type="button" data-k="' + k + '" aria-pressed="' + (k === 'all' ? all() : !all() && shown.has(k)) + '"'
         + (k === 'all' ? '' : ' title="' + esc(tr('radar.pickHint')) + '"') + '>'
         + esc(k === 'all' ? tr('radar.all') : screenLabel(radarUnits[k].frames.find((f) => !f.placeholder) || radarUnits[k].frames[0])) + '</button>').join('');
-      $('radarTabs').onclick = (e) => { const b = e.target.closest('[data-k]'); if (b) { chosen = true; choose(b.dataset.k === 'all' ? 'all' : +b.dataset.k); radarTick(tNow()); } };
+      $('radarTabs').onclick = (e) => { const b = e.target.closest('[data-k]'); if (b) { choose(b.dataset.k === 'all' ? 'all' : +b.dataset.k); chosen = true; radarTick(tNow()); } };
       $('radarTabs').hidden = false; render();
       const kinds = radarUnits.map(u => /ECDIS/.test(screenLabel(u.frames.find(f => !f.placeholder) || u.frames[0])));
       const before = radarUnits.map((_, j) => kinds.slice(0, j).filter(kind => kind === kinds[j]).length);

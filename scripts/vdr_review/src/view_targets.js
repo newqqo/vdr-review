@@ -84,7 +84,7 @@
    */
   function create(deps) {
     const { $, tr, esc, fmtClock, fmtDT, S, tz, queryMs, tNow, reviewStart, reviewEnd, seekReport, ais, nav, ownReports, ownAge, ownHdgAt, dims, names, aisSources, osel, chooseOther } = deps;
-    const { lastT } = root.VDRViewUtil;
+    const { lastT, wholeSecond } = root.VDRViewUtil;
     const panel = $('targetDetails'), box = $('targetList'), limits = { ...LIMITS };
     let mode = /** @type {'now' | 'period'} */ ('now'), from = /** @type {any[]} */ ([]), all = /** @type {string[]} */ ([]), last = '', built = false;
     let settled = '', rest = 0;   // what the whole table was last drawn for; the timer that brings the rows out of sight up to date
@@ -151,11 +151,11 @@
         return { mmsi, name: names[mmsi] || '', range, hull, at: t, gap, broken, bearing, sog: row[3], cog: row[4], type: type ? tr('targets.ship.' + type) : '', callsign: ais.statics[mmsi]?.callsign || '' };
       });
     }
-    const cell = /** @type {Record<string, (r: any) => string>} */ ({ hull: r => num(r.hull, 0), at: r => fmtClock(r.at / 1000).slice(0, 8) + (r.gap ? ' · ' + tr('targets.apart', { seconds: Math.round(r.gap / 1000) }) : ''),
+    const cell = /** @type {Record<string, (r: any) => string>} */ ({ hull: r => num(r.hull, 0), at: r => fmtClock(wholeSecond(r.at / 1000)).slice(0, 8) + (r.gap ? ' · ' + tr('targets.apart', { seconds: Math.round(r.gap / 1000) }) : ''),
       name: r => (r.name || tr('unknownVessel')) + (r.broken ? ' · ' + tr('notContinuous') : ''), mmsi: r => r.mmsi, range: r => miles(r.range), bearing: r => deg(r.bearing), cpa: r => miles(r.cpa), tcpa: r => clock(r.tcpa),
       sog: r => num(r.sog), cog: r => deg(r.cog), type: r => r.type || '—', callsign: r => r.callsign || '—', destination: r => r.destination || '—', imo: r => r.imo || '—', age: r => Math.round(r.age) + ' s' });
     /** Why the positions of a vessel are not continuous: her tracks, and the report left out that would have been nearer. @param {any} r */
-    const reason = r => !r.broken ? '' : '\n' + tr('targets.tracks', { count: r.broken.count }) + (r.broken.left ? '\n' + tr('targets.leftOut', { range: miles(r.broken.left.range), time: fmtClock(r.broken.left.t / 1000).slice(0, 8) }) : '');
+    const reason = r => !r.broken ? '' : '\n' + tr('targets.tracks', { count: r.broken.count }) + (r.broken.left ? '\n' + tr('targets.leftOut', { range: miles(r.broken.left.range), time: fmtClock(wholeSecond(r.broken.left.t / 1000)).slice(0, 8) }) : '');
     function build() {
       built = true; lines.clear(); last = ''; settled = ''; shownWidths = ''; textWidths.clear();
       if (pen) pen.font = '700 13px ' + getComputedStyle(box).fontFamily;

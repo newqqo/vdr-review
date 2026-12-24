@@ -51,6 +51,12 @@ def test_a_cell_is_empty_from_an_invalid_report_to_the_next_valid_one():
     assert case("invalid") == [["26", "26", "", "", "-49", "-49"]]
 
 
+def test_of_two_rudders_the_one_not_valid_ends_at_once_and_the_other_keeps_its_name():
+    whole, later = case("rudders")
+    assert whole[0] == [["conn.row.rudder (°) trend.stbdRuddervalues.sided", "-7.5", "-7.5", "", ""], ["conn.row.rudder (°) trend.portRuddervalues.sided", "7.5", "7.5", "7.5", "7.5"]]
+    assert later == [[["conn.row.rudder (°) trend.portRuddervalues.sided", "7.5", "7.5"]], ["conn.row.rudder trend.portRudder conn.stbdSide(7.5°)"]]
+
+
 def test_two_wind_gauges_on_one_input_have_their_own_columns():
     r = case("winds")
     assert r["two"] == [["values.wind.R P3 II (°)", 30], ["values.wind.R P3 II (kn)", 10], ["values.wind.R P3 WI (°)", 200], ["values.wind.R P3 WI (kn)", 10]]

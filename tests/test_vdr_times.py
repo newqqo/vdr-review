@@ -119,7 +119,9 @@ def test_the_export_range_keeps_its_place_when_the_clock_is_corrected():
 
 
 def test_marks_on_the_overview_bar_are_named_and_lead_to_the_very_moment():
-    both, digital, event, none = case("marks")
+    both, digital, event, late, none = case("marks")
     assert both == [["00:01:40  input 0", "00:01:40  event 0"], 100000]
     assert digital == [["00:05:00  input 1"], 300077] and event == [["00:08:20  event 1"], 500000]
-    assert none[1] == "at 700" and len(none[0]) == 1
+    # 9 minutes 59.97 seconds is within the 59th second, as in the lists; so is a place on the bar without a mark.
+    assert late == [["00:09:59  event 2"], 599514]
+    assert none == [["00:11:39 · ui.seekOverview"], "at 699.514"]

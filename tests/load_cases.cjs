@@ -391,7 +391,15 @@ const cases = {
     const p = open(), turn = Array.from({ length: 60 }, () => 'HEHDT,45.0,T'), files = minutes(6, ms => [aac('A1', ms), stampedLog(ms, turn)]);
     files[4] = cut(files[4], 1000); files[5] = cut(files[5], 0); files[9] = cut(files[9], 999);
     const summary = await p.pick(files), message = await p.load();
-    return { summary, message, unread: p.S.unread.map(f => [f.path, f.error.i18nKey]), logs: p.S.logSources.length, alert: p.said('dataalert'), status: p.$('datast').textContent, coverage: p.$('coverage').textContent };
+    return { summary, message, unread: p.S.unreadWithin(-Infinity, Infinity, 0).map(f => [f.path, f.error.i18nKey]), logs: p.S.logSources.length, alert: p.said('dataalert'), status: p.$('datast').textContent, coverage: p.$('coverage').textContent };
+  },
+  // Twelve minutes, three of them read; the sentences of minutes 3, 5 and 8 and the sound of minute 6 are cut short. Which are named, without a correction of the clock and with two.
+  async damagedCorrected() {
+    const p = open(), turn = Array.from({ length: 60 }, () => 'HEHDT,45.0,T');
+    await p.pick(minutes(12, (ms, k) => [k === 6 ? cut(aac('A1', ms), 1000) : aac('A1', ms), [3, 5, 8].includes(k) ? cut(stampedLog(ms, turn), 999) : stampedLog(ms, turn)]));
+    const message = await p.load('08:05:00', '08:08:00'), named = () => [...p.$('datast').textContent.matchAll(/(A1|L)_0(\d)00/g)].map(m => m[1] + m[2]);
+    const correct = seconds => { p.$('tcofs').value = String(seconds); p.$('tcbasis').value = 'made up'; p.$('tcok').onclick(); return named(); };
+    return { message, none: named(), later: correct(60.5), earlier: correct(-120), back: correct(0) };
   },
   // Nothing but damaged files: refused with the reason and the name of the first one.
   async allDamaged() {

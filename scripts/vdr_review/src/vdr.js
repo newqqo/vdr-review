@@ -436,7 +436,7 @@ function coreError(key, params = {}) {
     result.reused = reused;
     result.unread = unread;
     // A stamped log always has a header. An empty one stays in the inventory (the recording id counts it) and is named.
-    if (Object.keys(result.audio).length) for (const l of result.logs) if (l.format === 'stamped' && l.size === 0) unread.push({ path: l.path, start: l.start, until: l.start + 60000, error: coreError('vdr.logFormat', { path: l.path, position: 0 }) });
+    if (Object.keys(result.audio).length) for (const l of result.logs) if (l.format === 'stamped' && l.size === 0) unread.push({ path: l.path, start: l.start, until: l.start + 60000, sentences: true, error: coreError('vdr.logFormat', { path: l.path, position: 0 }) });
     return checkUnread(sortIndex(result));
   }
 
@@ -1601,12 +1601,14 @@ function coreError(key, params = {}) {
       texts.add(id, text);
     }
     const bellFirst = new Map([...bells || []].map(port => [port, bellOrder(sorted.filter(r => r.port === port).map(r => bellCodes(r.s)).filter(Boolean))]));
-    // 輪流替幾個操作位置各送一筆的俥鐘：十筆以上，每三筆換一次位置以上。
+    // 輪流替幾個操作位置各送一筆的俥鐘：中間送過別的位置，一分鐘內又重送原來那個位置的同一格，十次以上。換手操作不會這樣重複。
     const levers = new Map();
     for (const r of orders) {
-      const f = r.s.replace(/\*[0-9A-Fa-f]{2}$/, '').split(','), id = telegraphId(r, f), seen = levers.get(id);
-      if (!seen) levers.set(id, { loc: f[5] || '', reports: 1, moves: 0 });
-      else { seen.reports++; if (seen.loc !== (f[5] || '')) { seen.loc = f[5] || ''; seen.moves++; } }
+      const f = r.s.replace(/\*[0-9A-Fa-f]{2}$/, '').split(','), id = telegraphId(r, f), loc = f[5] || '', lever = f[3] + ',' + f[4];
+      if (!levers.has(id)) levers.set(id, { turns: 0, loc, places: new Map() });
+      const x = levers.get(id), own = x.places.get(loc);
+      if (x.loc !== loc && own?.lever === lever && r.t - own.t <= 60000) x.turns++;
+      x.loc = loc; x.places.set(loc, { t: r.t, lever });
     }
     const shafts = new Map();
     for (const r of sorted) {
@@ -1668,7 +1670,7 @@ function coreError(key, params = {}) {
         if (!order || (!lever && !sub)) continue;
         const engine = /^\d{1,2}$/.test(f[6] || '') ? +f[6] : 0, loc = f[5] || '';
         // 操作權換到別的位置再換回來，仍是同一具俥鐘的下一個動作；只有幾個位置輪流送的設備才各看各的（place）。
-        const x = levers.get(telegraphId(r, f)), inTurn = x.reports >= 10 && x.moves * 3 > x.reports;
+        const inTurn = levers.get(telegraphId(r, f)).turns >= 10;
         values.telegraph.push({ ...base, order, lever, sub, loc, engine, ...(inTurn ? { place: loc } : {}) });
         // 有些俥鐘只在操作時才送，第一次收到的就是第一個動作，所以也列。
         change(inTurn ? k(order, engine, loc) : k(order, engine), { lever, sub, loc }, { ...base, kind: 'etl', order, engine }, () => true);

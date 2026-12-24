@@ -101,6 +101,17 @@ const cases = {
     const beside = page({ name: 'typing', trees: { typing: simple } }); beside.layout.reveal('eventDetails'); beside.resize();
     return { before, open: p.$('eventDetails').open, bars: p.bars(), others: page({ name: 'typing', trees: { typing: simple } }).bars(), width: p.$('edpanel').style.width };
   },
+  /** Which of four screens are shown at first, with room for two, and after clicks on their names. */
+  screens() {
+    const view = fs.readFileSync(SRC + '/view_radar.js', 'utf8').replace(/\r\n/g, '\n'), a = view.indexOf('    if (radarUnits.length > 1) {'), part = view.slice(a, view.indexOf('\n    }\n', a) + 7);
+    const units = ['Radar 1', 'Radar 2', 'ECDIS 1', 'ECDIS 2'].map(name => ({ frames: [{ name }] }));
+    const after = (...clicks) => {
+      const grid = { clientWidth: 640, clientHeight: 220, children: units.map(() => ({})), classList: { toggle() {} } }, tabs = {}, shown = () => units.filter((_, i) => !grid.children[i].hidden).map(u => u.frames[0].name);
+      new Function('radarUnits', 'grid', '$', 'html', 'esc', 'tr', 'screenLabel', 'radarTick', 'tNow', 'let arrange;' + part + 'arrange();')(units, grid, () => tabs, () => {}, String, k => k, f => f.name, () => {}, () => 0);
+      return [shown(), ...clicks.map(k => { tabs.onclick({ target: { closest: () => ({ dataset: { k: String(k) } }) } }); return shown(); })];
+    };
+    return { one: after(0, 3, 0, 3), hidden: after(1), all: after('all', 2) };
+  },
   /** Which menu has the focus after a choice with the keyboard in the menu of an area. */
   focus() {
     const p = page({ name: 'typing', trees: { typing: S('row', [50, 50], S('col', [50, 50], 'map', 'radar'), 'text') } }), seen = [], was = El.prototype.focus;

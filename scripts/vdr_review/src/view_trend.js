@@ -4,7 +4,7 @@
 // Only values the instruments sent; a line stops where reports stop, so a gap never looks like a steady value.
 (function (/** @type {any} */ root) {
   'use strict';
-  const { signed, helm, sourceNames, paired, telegraphKey } = typeof module !== 'undefined' && module.exports ? require('./view_util.js') : root.VDRViewUtil;
+  const { signed, helm, twoRudders, sourceNames, paired, telegraphKey } = typeof module !== 'undefined' && module.exports ? require('./view_util.js') : root.VDRViewUtil;
   /** Height of one lane, and of the time labels under the last one, in CSS pixels. */
   const LANE = 64, FOOT = 20;
   /** Height of the transcript strip above the lanes. */
@@ -17,7 +17,7 @@
 
   /**
    * @typedef {[number, number]} Point UTC ms and value
-   * @typedef {{ label: () => string, brief?: () => string, points: Point[], order: boolean, step: boolean, limit: number, hold: boolean, demand?: boolean, ahead?: boolean, ends?: number[] }} Series ends: UTC ms of reports that say invalid, which end the value before them; brief: what the legend says of a long label; demand: an order to the engine (PRC); ahead: the sign says ahead or astern, not the rotation
+   * @typedef {{ label: () => string, brief?: () => string, points: Point[], order: boolean, step: boolean, limit: number, hold: boolean, demand?: boolean, ahead?: boolean, sided?: boolean, ends?: number[] }} Series sided: one of two that belong together; ends: UTC ms of reports that say invalid, which end the value before them; brief: what the legend says of a long label; demand: an order to the engine (PRC); ahead: the sign says ahead or astern, not the rotation
    * @typedef {{ key: string, title: () => string, min: number, max: number, sided: boolean, signed: boolean, levels: boolean,
    *   tick: (value: number) => string, text: (value: number) => string, series: Series[] }} Lane
    * @typedef {{ tr: (key: string, params?: object) => string, sourceLabel: (port: any) => string,
@@ -104,18 +104,20 @@
     // The sign of a calibrated input was set on board and names no side: a plain lane with plus and minus, without HTD.
     const drawn = helm(V), plain = !!(drawn.rudder[0] || drawn.order[0])?.signed;
     const rudders = instruments(drawn.rudder, within(drawn.rudder, from, to)), orders = instruments(drawn.order, within(drawn.order, from, to)), rudder = [];
+    /** A side ends where its instrument goes on without it. */
+    const helmLine = (/** @type {() => string} */ label, /** @type {any[]} */ rows, /** @type {(x: any) => number | null} */ value, order = false) => ({ ...line(label, points(rows, value), order), ends: rows.filter(x => value(x) == null).map(x => x.t) });
     for (const { rows, which } of rudders) {
-      const twin = rows.some(x => x.portSide != null), many = rudders.length > 1 || plain;
-      rudder.push(line(named(() => tr(twin ? 'trend.stbdRudder' : 'trend.actual'), which, many), points(rows, x => x.stbd)));
-      if (twin) rudder.push(line(named(() => tr('trend.portRudder'), which, many), points(rows, x => x.portSide)));
+      const twin = twoRudders(drawn.rudder, rows[0]), many = rudders.length > 1 || plain;
+      if (!twin) rudder.push(helmLine(named(() => tr('trend.actual'), which, many), rows, x => x.stbd ?? x.portSide));
+      else rudder.push({ ...helmLine(named(() => tr('trend.stbdRudder'), which, many), rows, x => x.stbd), sided: true }, { ...helmLine(named(() => tr('trend.portRudder'), which, many), rows, x => x.portSide), sided: true });
     }
     for (const { rows, which } of orders) {
       const many = orders.length > 1 || plain, stbd = points(rows, x => x.stbd), other = points(rows, x => x.portSide);
       // One order for both rudders is one line; two different orders are named.
       const twin = other.length > 0 && other.some(([t, v], i) => stbd[i]?.[0] !== t || stbd[i][1] !== v);
       const of = (/** @type {string} */ rudderKey) => () => twin ? tr('conn.of', { label: tr('trend.order'), which: tr(rudderKey) }) : tr('trend.order');
-      rudder.push(line(named(of('trend.stbdRudder'), which, many), stbd, true));
-      if (twin) rudder.push(line(named(of('trend.portRudder'), which, many), other, true));
+      rudder.push(helmLine(named(of('trend.stbdRudder'), which, many), rows, x => x.stbd, true));
+      if (twin) rudder.push(helmLine(named(of('trend.portRudder'), which, many), rows, x => x.portSide, true));
     }
     if (!orders.length && !plain) {
       const steering = instruments(V.steer, cut('steer')).map(({ rows, which }) => ({ which, list: points(rows, x => x.rudder) }))
@@ -263,12 +265,15 @@
     return points.slice(Math.max(0, after(from) - 1), after(to) + 1);
   }
 
+  /** Whether the lines of a lane need their names: several, an order without its answer, one of two rudders, a depth from its reference. @param {Lane} lane */
+  const namesLines = lane => lane.series.length > 1 || lane.series[0].order || !!lane.series[0].sided || lane.key === 'depth';
+
   /** One line of text per lane for the hover readout; gap: between the values. @param {Lane[]} list @param {number} ms @param {Names['tr']} tr */
   function readout(list, ms, tr, gap = '　') {
     return list.map(lane => lane.title() + gap + lane.series.map(s => {
       const at = valueAt(s, ms);
       const text = at ? lane.text(at.value) + (at.age ? ' ' + tr('conn.age', { seconds: Math.round(at.age / 1000) }) : '') : '—';
-      return lane.series.length > 1 || s.order || lane.key === 'depth' ? s.label() + ' ' + text : text;
+      return namesLines(lane) ? s.label() + ' ' + text : text;
     }).join(gap));
   }
 
@@ -392,7 +397,7 @@
       let pen = left;
       const write = (/** @type {string} */ text, /** @type {string} */ ink) => { const t = fit(text, right - pen); ctx.fillStyle = ink; ctx.fillText(t, pen, base); pen += ctx.measureText(t).width + 12 * px; };
       write(lane.title(), '#1f2a2c');
-      if (lane.series.length > 1 || lane.series[0].order || lane.key === 'depth') for (const { s, ink } of styles) {
+      if (namesLines(lane)) for (const { s, ink } of styles) {
         if (pen + 40 * px > right) break;
         ctx.strokeStyle = ink; ctx.lineWidth = 2 * px; ctx.setLineDash(s.order ? [6 * px, 4 * px] : []);
         ctx.beginPath(); ctx.moveTo(pen, base - 4 * px); ctx.lineTo(pen + 16 * px, base - 4 * px); ctx.stroke(); ctx.setLineDash([]);
@@ -421,7 +426,7 @@
   /** CSS pixels the lanes add under the plot, with the transcript strip where there are lines. @param {Lane[]} list @param {Cue[]} lines */
   const heightOf = (list, lines) => list.length ? (lines.length ? STRIP : 0) + list.length * LANE + FOOT : 0;
 
-  const api = { LANE, FOOT, STRIP, lanes, speeds, cues, valueAt, cut, readout, trace, steps, paint, paintCues, heightOf, roundUp };
+  const api = { LANE, FOOT, STRIP, lanes, speeds, cues, valueAt, cut, namesLines, readout, trace, steps, paint, paintCues, heightOf, roundUp };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.VDRTrend = api;
 })(typeof self !== 'undefined' ? self : this);
