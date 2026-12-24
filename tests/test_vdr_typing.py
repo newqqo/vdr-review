@@ -336,6 +336,9 @@ def test_lines_typed_one_after_another_after_going_back_share_all_the_speech_the
     more = "editor.nudge(-3);editor.nudge(-3);say('先把纜繩收緊再放鬆');say('好');await au.play();on(16);au.pause();await settle();say('然後請他們到船頭去');"
     assert typing(sound + "await listen(9,14.25);" + more + show) == [["先把纜繩收緊再放鬆", 9.9, 12.4], ["好", 12.65, 13.4], ["然後請他們到船頭去", 13.65, 15.9]]
     assert typing(sound + "await listen(9,13.5);" + more + show) == [["先把纜繩收緊再放鬆", 9.9, 12.4], ["好", 12.65, 13.4], ["然後請他們到船頭去", 13.65, 15.9]]
+    # An order and the readback that had just begun, both typed.
+    begun = "sound('A1',[10,11.75],[12.25,13.5]);await listen(9,12.75);editor.nudge(-3);"
+    assert typing(begun + "say('先把纜繩收緊再放鬆');say('收緊再放鬆');" + show) == [["先把纜繩收緊再放鬆", 9.9, 11.9], ["收緊再放鬆", 12.15, 13.65]]
     # The first line took two sentences until its length and that of the others were known.
     three = "await listen(9,16);for(let i=0;i<3;i++)editor.nudge(-3);say('先把纜繩收緊再放鬆');say('知道了');say('然後請他們到船頭去');"
     other = "sound('A1',[10,11.5],[12,13],[13.75,15.75]);"

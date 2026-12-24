@@ -1079,9 +1079,11 @@ function ahead(ch,{t,back},whole=false){
   untyped=HEARD.without(next,linesOn(ch).filter(c=>c.id<back.uid).map(c=>[c.start,c.end]))[0],
   // One often stops as the next person begins to speak: of speech after the first that had no line then, only the beginning was heard.
   much=([s,e])=>untyped&&s>untyped[0]+0.01?Math.max(noted,Math.min(1,(e-s)/2)):noted,
-  strange=next.findIndex(p=>Math.min(p[1],had[1])-Math.max(p[0],had[0])<Math.min(p[1]-p[0],much(p))-0.01);
- const known=strange<0?next:next.slice(0,strange);if(whole)return known.length?known:null;
- const free=known.length?HEARD.without(known,taken(ch,known[0][0],until({phrases:known}))):[];
+  heardBy=enough=>{const strange=next.findIndex(p=>Math.min(p[1],had[1])-Math.max(p[0],had[0])<Math.min(p[1]-p[0],enough(p))-0.01);return strange<0?next:next.slice(0,strange);};
+ const known=heardBy(much);if(whole)return known.length?known:null;
+ const left=list=>list.length?HEARD.without(list,taken(ch,list[0][0],until({phrases:list}))):[];let free=left(known);
+ // All of that typed since going back: the next line is about the speech that was beginning.
+ if(!free.length&&typed.length)free=left(heardBy(()=>noted));
  // Another line for speech that has one takes the same time, if it comes at once.
  return free.length?free:known.length&&known[0][0]-t<3?known:null;
 }
