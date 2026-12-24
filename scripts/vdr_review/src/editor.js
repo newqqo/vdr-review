@@ -1075,7 +1075,11 @@ function ahead(ch,{t,back},whole=false){
  if(t-back.at>noted&&HEARD.without(hears(ch,{t,playing:false},{from:back.at,tones:null,level:STRETCH.QUIET}),[...middle,...typed]).length)return null;
  // Speech just played that has no line yet comes before what was heard further on the time before.
  const [a,b]=back.pass[ch]||[t,t],due=HEARD.without(hears(ch,{t:b,playing:false},{from:a}),taken(ch,a,b)).length;
- const next=list.filter(([s,e])=>e>t&&(!due||s<b)&&(s>t-noted||s<back.at)),strange=next.findIndex(([s,e])=>Math.min(e,had[1])-Math.max(s,had[0])<Math.min(noted,e-s)-0.01);
+ const next=list.filter(([s,e])=>e>t&&(!due||s<b)&&(s>t-noted||s<back.at)),
+  untyped=next.length?HEARD.without(next,taken(ch,next[0][0],until({phrases:next})))[0]:null,
+  // One often stops as the next person begins to speak: of speech after the first without a line, only the beginning was heard then.
+  much=([s,e])=>untyped&&s>untyped[0]+0.01?Math.max(noted,Math.min(1,(e-s)/2)):noted,
+  strange=next.findIndex(p=>Math.min(p[1],had[1])-Math.max(p[0],had[0])<Math.min(p[1]-p[0],much(p))-0.01);
  const known=strange<0?next:next.slice(0,strange);if(whole)return known.length?known:null;
  const free=known.length?HEARD.without(known,taken(ch,known[0][0],until({phrases:known}))):[];
  // Another line for speech that has one takes the same time, if it comes at once.
@@ -1127,8 +1131,8 @@ function listened(ch,at=moment()){
  if(s){
   const more=HEARD.without(list,[[NEVER,until(s)]]),free=more.length?HEARD.without(more,taken(ch,more[0][0],t).filter(([a])=>a>until(s)-0.3)):[];
   if(more.length)return {list:free.length?free:more};
-  // One long run of sound, and listening went on after the last line was finished: the rest of the run.
-  if(t<until(s)&&s.at!=null&&t-s.at>1.5)return {list:[[s.at,playing?until(s):t]],cut:s.at};
+  // One long run of sound, and listening went on after the last line was finished in it: the rest of the run.
+  if(t<until(s)&&s.at!=null&&s.at>s.phrases[0][0]&&t-s.at>1.5)return {list:[[s.at,playing?until(s):t]],cut:s.at};
   if(s.at!=null&&t-s.at>0.5){const said=low(Math.max(until(s),s.at));if(said.length)return {list:said};}
   // Nothing new since: another line for the same speech, or, listening on for longer, one for no speech at all.
   if(at.same||t>=s.phrases[0][0]){if(t-Math.max(until(s),s.at??0)<=6)return {again:s};

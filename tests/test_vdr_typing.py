@@ -317,6 +317,18 @@ def test_a_line_too_short_for_what_was_heard_ends_before_one_typed_after_a_step_
     assert typing(voice + "press('edcOverlap');" + show) == [[9.9, 14.9], [11.65, 13.15]]
 
 
+def test_a_line_typed_after_going_back_leaves_out_speech_that_was_only_beginning():
+    show = "console.log(JSON.stringify(lines().map(c=>c.slice(1,3))));"
+    sound = "sound('A1',[13.5,14.5],[15.75,18.5]);"
+    # Stopped a moment after the answer began: the question alone, as the box showed it.
+    assert typing(sound + "await listen(12,16.1);editor.nudge(-3);say('好像要停車了嗎');" + show) == [[13.4, 14.65]]
+    # Gone back to before the question, and then played on through the answer: it is what is left of that speech.
+    more = "await listen(12,17.5);editor.nudge(-3);editor.nudge(-3);say('好像要停車了嗎');await au.play();on(17.5);au.pause();await settle();say('有看到，有看到。');"
+    assert typing(sound + more + show) == [[13.4, 14.65], [15.65, 18.65]]
+    # Heard on into the second part of a sentence: all of it.
+    assert typing(sound + "await listen(12,17);editor.nudge(-3);say('請船長現在馬上把主機停下來好不好');" + show) == [[13.4, 18.65]]
+
+
 def test_one_sentence_of_a_part_heard_again_and_speech_after_a_typed_line():
     show = "console.log(JSON.stringify(lines().map(c=>c.slice(1,3))));"
     part = "$('playMode').onchange({target:{value:'parts'}});const part=async()=>{await au.play();await settle();for(let i=0;i<100&&!au.paused;i++){on(audioTime+.25);await settle();}};"
