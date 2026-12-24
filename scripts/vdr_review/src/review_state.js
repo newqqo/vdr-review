@@ -10,6 +10,8 @@ function parseDateTime(s,tz){
  if(v.getUTCFullYear()!==y||v.getUTCMonth()!==mo-1||v.getUTCDate()!==d||h>23||mi>59||se>59)return null;
  return t-tz*1000;
 }
+/** 1159 is how a time is noted by hand: with its colons. @param {string} value */
+const withColons=value=>value.trim().replace(/^(\d\d)(\d\d)(\d\d)?$/,(_,h,m,s)=>h+':'+m+(s?':'+s:''));
 // A stamped note is unambiguous across midnight and across workstations.
 // @ anchors a mark to recorded audio. Hand-entered instrument times stay absolute.
 function noteStamp(ms, tz) {
@@ -94,6 +96,6 @@ function copyKey(getStorage,recording,day){
  }catch(_){return own;}
  return best;
 }
-const api={copyKey,parseDateTime,noteStamp,eventNotes,clipCues,validProgress,autoLegacy,shiftState};
+const api={copyKey,parseDateTime,withColons,noteStamp,eventNotes,clipCues,validProgress,autoLegacy,shiftState};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.ReviewState=api;
 })(typeof self!=='undefined'?self:this);

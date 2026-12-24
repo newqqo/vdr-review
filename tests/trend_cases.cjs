@@ -182,7 +182,7 @@ const cases = {
     global.VDRTrend = T; global.VDRI18n = { getLocale: () => 'zh-TW' }; global.window = { devicePixelRatio: 1 };
     global.document = { hidden: false, addEventListener() {}, createElement: () => ({ getContext: () => { const g = surface(); g.clearRect = () => {}; painted.push(g.log); return g; } }) };
     const plotted = new Function(require('fs').readFileSync(SRC + '/view_plot.js', 'utf8') + ';return VDRPlotView;')();
-    const at = t => new Date(t * 1000).toISOString().slice(11, 21), au = {}, make = DUR => plotted.create({ $: id => nodes[id], tr: names.tr, esc: String, html() {}, fmtClock: at, T0: 0, DUR, tz: () => 0, ofs: () => 0,
+    const at = t => new Date(t * 1000).toISOString().slice(11, 21), au = {}, make = DUR => plotted.create({ $: id => nodes[id], tr: names.tr, esc: String, html() {}, fmtClock: at, DUR, tz: () => 0, timeAt: place => place, placeOf: utc => utc,
       tNow: () => now, nav: { series: Array.from({ length: DUR }, (_, i) => ({ utc: i, sog: 5, stw: 5, hdg: 90 })) }, au, noteMarkers: () => marks, samples: () => hull, tick() {}, S: { conning: { values: values(rudder) } },
       sourceLabel: String, editor: () => null, conningRows: [], lever: String });
     const marks = [], hull = [], rudder = Array.from({ length: 1080 }, (_, i) => rec(i * 10, 'd5', `AGRSA,${(i % 30).toFixed(1)},A,,V`));
@@ -209,7 +209,7 @@ const cases = {
     global.document = { hidden: false, addEventListener() {}, createElement: () => ({ getContext: () => { const g = surface(); g.clearRect = () => {}; painted.push(g.log); return g; } }) };
     const plotted = new Function(require('fs').readFileSync(SRC + '/view_plot.js', 'utf8') + ';return VDRPlotView;')();
     const run = heading => {
-      plotted.create({ $: id => nodes[id], tr: names.tr, esc: String, html() {}, fmtClock: String, T0: 0, DUR: 600, tz: () => 0, ofs: () => 0, tNow: () => 300, nav: { series: Array.from({ length: 600 }, (_, i) => ({ utc: i, sog: 5, stw: null, hdg: ((heading(i) % 360) + 360) % 360 })) },
+      plotted.create({ $: id => nodes[id], tr: names.tr, esc: String, html() {}, fmtClock: String, DUR: 600, tz: () => 0, timeAt: place => place, placeOf: utc => utc, tNow: () => 300, nav: { series: Array.from({ length: 600 }, (_, i) => ({ utc: i, sog: 5, stw: null, hdg: ((heading(i) % 360) + 360) % 360 })) },
         au: {}, noteMarkers: () => [], samples: () => [], tick() {}, S: { conning: { values: values([]) } }, sourceLabel: String, editor: () => null, conningRows: [], lever: String }).draw(300);
       const log = painted.at(-1), path = log.find(e => e.ink === '#6b4fa0' && e.path).path, drawn = path.map((q, i) => q[0] === 'L' ? Math.abs(q[2] - path[i - 1][2]) : 0);
       return [log.filter(e => e.kind === 'text' && e.text.endsWith('°')).map(e => e.text), Math.max(...drawn) < 100];

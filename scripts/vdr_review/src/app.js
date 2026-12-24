@@ -697,16 +697,6 @@ compactList.resetDefault = () => {
 };
 shortWindow.addEventListener('change', compactDefault);
 showCompact();
-// 時間軸總覽：刻度依寬度選最小但仍放得下標籤（約 70 像素）的間隔，並對齊當地時鐘。間隔超過 3 小時的，午夜寫日期。
-const SEEK_INSET = 8, CUE_COLORS = { '': '#2f9e44', new: '#7b8a87', unclear: '#f08c00' };
-function seekTicks(duration, width, localStart) {
-  const steps = [60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400], least = 70 * duration / (width - 2 * SEEK_INSET), day = 86400;
-  const step = steps.find((s) => s >= least) || Math.ceil(least / day) * day, times = [];
-  for (let t = Math.ceil(localStart / step) * step - localStart; t <= duration; t += step) times.push(t);
-  const label = t => { const iso = new Date(Math.round((localStart + t) * 1000)).toISOString(), clock = iso.slice(11, 16); return step > 10800 && clock === '00:00' ? iso.slice(5, 10) : clock; };
-  return { step, times, label };
-}
-
 // ---------- 2. 事故時間 → 載入時段 ----------
 // 時段長度以整數分鐘顯示，滿一小時寫成「X 小時 Y 分」；不到十分鐘的寫到秒。
 function windowLength(ms) {
@@ -734,9 +724,7 @@ function setWindowFromEvent() {
     text('winsum', 'loadWindowMinutes', { start: fmtDT(a), end: fmtDT(b), zone: (TZ >= 0 ? '+' : '') + TZ / 3600, minutes: Math.round((b - a) / 60000) });
   } catch (err) { S.eventError = err; html('winsum', () => errHTML(errorText(err))); }
 }
-// 1159 is how a time is noted by hand.
-const withColons = (/** @type {string} */ value) => value.trim().replace(/^(\d\d)(\d\d)(\d\d)?$/, (_, h, m, s) => h + ':' + m + (s ? ':' + s : ''));
-$('evt').addEventListener('change', () => { const typed = $('evt').value, clock = withColons(typed); if (clock !== typed) { $('evt').value = clock; setWindowFromEvent(); } });
+$('evt').addEventListener('change', () => { const typed = $('evt').value, clock = ReviewState.withColons(typed); if (clock !== typed) { $('evt').value = clock; setWindowFromEvent(); } });
 $('evt').addEventListener('input', setWindowFromEvent); $('evtdate').addEventListener('input', setWindowFromEvent); $('span').addEventListener('change', setWindowFromEvent);
 $('allRecording').onclick = () => { if (!S.cover) return; $('evt').value = ''; $('wstart').value = fmtDT(S.cover[0]); $('wend').value = fmtDT(S.cover[1]); setWindowFromEvent(); };
 for (const id of ['wstart', 'wend']) $(id).addEventListener('input', () => { $('evt').value = ''; setWindowFromEvent(); });
@@ -1303,13 +1291,19 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
       if (m && m[1] === SHIP && fmtDT(Date.parse(m[2])).slice(0, 10) === DAY) legacy.push({ key: k, t0: Date.parse(m[2]) / 1000 });
     }
   } catch (e) { /* ignore */ }
-  let OFS = 0, OFS_BASIS = ''; // 錄音時間校正（秒）：實際時間＝檔名推定時間＋OFS
-  const tNow = () => T0 + (au.currentTime || 0) + OFS;
-  // Chromium truncates a WAV seek to integer microseconds. Bias only event-driven
-  // seeks by half a microsecond, never the lookup of sensor values or the export.
-  function seekReport(ms) {
-    const position = (ms - W0) / 1000 - OFS;
-    au.currentTime = Math.max(0, Math.min(DUR, position + 0.0000005));
+  // ---- 錄音的時鐘（view_clock.js）：錄音檔的時間依檔名推定，校正後才是實際時間 ----
+  const clock = VDRClock.create({ $, tr, text, rawText, fmtDT, parseDT, W0, W1, player: () => au, fields: ['exportStart', 'exportEnd'],
+    before: () => { $('events').value = noteWindow().text; }, moved: clockMoved,
+    arrived: () => $('edcompose').focus({ preventScroll: true }) }); // the next key plays or types
+  const { now: tNow, start: reviewStart, end: reviewEnd, goTo: seekReport } = clock;
+  /** The clock was corrected by so many seconds: everything placed by the corrected time follows. @param {boolean} quiet while a case file is read, which goes on to set the rest */
+  function clockMoved(seconds, quiet) {
+    refreshEventWindow();
+    S.refreshDigitalWindow?.(reviewStart(), reviewEnd());
+    refreshOwnLine(); seek.draw(); renderStreams(); coverage.render();
+    if (quiet) return;
+    refreshCandidates(); otherChanged(true); parseEvents(); recalc();
+    saveExtra(); renderDataStatus(); if (editor) { editor.clockMoved(seconds); editor.render(); } renderSeq();
   }
   const em = $('editmode');
   try { em.checked = localStorage.getItem('vdrreview:editmode') === '1'; } catch { em.checked = false; }
@@ -1337,11 +1331,10 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   const ownHdgAt = (sec) => VDR.navNearestAt(nav, 'hdg', sec * 1000, 3000)?.value ?? null;
   // Speed and course over ground at the playhead, for the vector on the map.
   const ownMotion = (sec) => { const at = k => VDR.navSampleAt(nav, k, queryMs(sec))?.value ?? null; return { sog: at('sog'), cog: at('cog') }; };
-  const reviewStart = () => W0 + OFS * 1000, reviewEnd = () => W1 + OFS * 1000;
 
   // What every view module (view_*.js, export_wav.js) receives. Values that change while reviewing are functions.
   const view = { $, tr, esc, html, text, rawText, errorText, fileError, firstFiles, uiError, infoNote, fmtDT, fmtDTAt, fmtClock, sourceLabel, screenLabel, confText, chLabel, chInputs,
-    S, CHS, W0, W1, T0, DUR, NAME, tz: () => TZ, ofs: () => OFS, ofsBasis: () => OFS_BASIS, reviewStart, reviewEnd, tNow, queryMs, seekReport,
+    S, CHS, W0, W1, T0, DUR, NAME, tz: () => TZ, ofs: clock.offset, ofsBasis: clock.basis, timeAt: clock.at, placeOf: clock.place, reviewStart, reviewEnd, tNow, queryMs, seekReport,
     editor: () => editor, saveExtra, reveal: id => layout.reveal(id) };
 
   const MLAT = 111132;
@@ -1358,19 +1351,19 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   const extra = {
     // Legacy clock-only notes belong to the offset, the window and the time zone they were saved in.
     notes: (x, origin = /** @type {any} */ ({})) => {
-      const ofs = +(x.time_offset_s ?? OFS) || 0, zone = Number.isFinite(origin.tz_hours) ? Math.round(origin.tz_hours * 3600) : TZ;
+      const ofs = +(x.time_offset_s ?? clock.offset()) || 0, zone = Number.isFinite(origin.tz_hours) ? Math.round(origin.tz_hours * 3600) : TZ;
       const start = Date.parse(origin.t0_utc), from = Number.isFinite(start) ? start : W0;
       const duration = Number.isFinite(x.note_duration_ms) && x.note_duration_ms > 0 ? x.note_duration_ms : W1 - W0;
       return ReviewState.eventNotes(x.events || '', from + ofs * 1000, from + duration + ofs * 1000, zone, ofs * 1000, from !== W0 || duration !== W1 - W0).text;
     },
-    get: () => ({ radar_clock: radarClock.value, events: noteWindow().text, note_duration_ms: W1 - W0, other: osel.value, ais_source: $('aisSource').value, fixed: $('fixed').checked, time_offset_s: OFS, time_offset_basis: OFS_BASIS,
+    get: () => ({ radar_clock: radarClock.value, events: noteWindow().text, note_duration_ms: W1 - W0, other: osel.value, ais_source: $('aisSource').value, fixed: $('fixed').checked, time_offset_s: clock.offset(), time_offset_basis: clock.basis(),
                   own_dims: sizes('o'), other_dims: sizes('t'), transcription_exports: exportHistory }),
     set: (input, origin = {}) => {
       const x = { ...defaultExtra, ...input };
       setRadarClock(x.radar_clock);
       exportHistory = Array.isArray(x.transcription_exports) ? x.transcription_exports.slice(-100) : [];
       $('aisSource').value = VDRVesselsView.AIS_MODES.includes(x.ais_source) ? x.ais_source : 'vdr-first';
-      if (x.time_offset_s != null) setOffset(+x.time_offset_s || 0, x.time_offset_basis || '', true);
+      if (x.time_offset_s != null) clock.set(+x.time_offset_s || 0, x.time_offset_basis || '', true);
       if (x.events != null) $('events').value = extra.notes(x, origin);
       refreshCandidates(x.other);
       otherChanged();
@@ -1437,7 +1430,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     cancelAnimationFrame(mediaFrame); mediaFrame = null;
     if (statusChanged) renderDataStatus();
     editor?.refreshMedia?.();
-    if (gapsChanged) drawSeekmap();
+    if (gapsChanged) seek.draw();
     if (coverChanged) coverage.render();
     statusChanged = gapsChanged = coverChanged = false;
   }
@@ -1458,129 +1451,12 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   sel.addEventListener('change', selTitle);
   const elapsed = s => { s = Math.max(0, s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), sec = Math.floor(s % 60); return (h ? pad(h) + ':' : '') + pad(m) + ':' + pad(sec); };
   function playerControls() { rawText('playbtn', (au.paused ? '▶ ' : '⏸ ') + VDRI18n.t(au.paused ? 'action.play' : 'action.pause')); $('radarPlay').textContent = au.paused ? '▶' : '⏸'; $('seek').value = au.currentTime; $('playelapsed').textContent = $('seek').title = elapsed(au.currentTime) + ' / ' + elapsed(DUR); }
-  $('seek').max = DUR;
-  // The end stops the playing when the bar is let go there, not when it is only dragged over it.
-  let playedBefore = null;
-  $('seek').addEventListener('pointerdown', () => { playedBefore = null; });
-  $('seek').oninput = e => { playedBefore ??= !au.paused; au.currentTime = +e.target.value; playerControls(); };
-  $('seek').onchange = () => { if (playedBefore && au.paused && au.currentTime < DUR) play(); playedBefore = null; };
-  // Keyboard steps on the seek bar: arrows 1 s, Page Up / Page Down 1 min, Home / End the ends. Dragging keeps 0.1 s.
-  $('seek').addEventListener('keydown', e => {
-    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-    const step = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1, PageDown: -60, PageUp: 60 }[e.key];
-    const t = step != null ? (au.currentTime || 0) + step : e.key === 'Home' ? 0 : e.key === 'End' ? DUR : null;
-    if (t == null) return;
-    e.preventDefault();
-    au.currentTime = Math.min(DUR, Math.max(0, t)); playerControls();
-  });
-  // 時間軸下的總覽：當地時鐘刻度、本聲道已打的句子（依核聽狀態上色）與缺段；點選即跳轉，滑過顯示時間。
-  const seekAt = (e, node) => { const r = node.getBoundingClientRect(); return Math.max(0, Math.min(DUR, (e.clientX - r.left - SEEK_INSET) / Math.max(1, r.width - 2 * SEEK_INSET) * DUR)); };
-  // The overview has no playhead or audio bins. Most media refreshes and
-  // text edits leave all its marks alone. Cues can change in place during
-  // editing, so compare their actual positions/status, in drawing order.
-  let overview = null;
-  $('seekmap').addEventListener('contextlost', () => { overview = null; });
-  function sameOverview(w, h, dpr, gaps, cues, digital, events, groups) {
-    const last = overview;
-    if (!last || w !== last.w || h !== last.h || dpr !== last.dpr || TZ !== last.zone || OFS !== last.offset ||
-        gaps.length !== last.gaps || cues.length !== last.cues || digital.length !== last.digital || events.length !== last.events) return false;
-    const v = last.values;
-    let i = 0;
-    for (const gap of gaps) if (gap[0] !== v[i++] || gap[1] !== v[i++]) return false;
-    for (const c of cues) if (c.start !== v[i++] || c.end !== v[i++] || VDRHeard.mark(c) !== v[i++]) return false;
-    for (const ms of digital) if (ms !== v[i++]) return false;
-    for (let k = 0; k < events.length; k++) if (events[k] !== v[i++] || groups[k] !== v[i++]) return false;
-    return true;
-  }
-  function drawSeekmap() {
-    const node = $('seekmap'), w = node.clientWidth, h = node.clientHeight, dpr = window.devicePixelRatio || 1;
-    if (!w || !h) return;
-    const gaps = CHS[sel.value]?.qa.gaps || [], cues = editor?.listed() || [];
-    const digital = S.digitalMarks || [], events = S.eventMarks || [], groups = S.eventMarkGroups || [];
-    const width = Math.round(w * dpr), height = Math.round(h * dpr);
-    if (node.width === width && node.height === height && sameOverview(w, h, dpr, gaps, cues, digital, events, groups)) return;
-    if (node.width !== width) node.width = width;
-    if (node.height !== height) node.height = height;
-    overview = null;
-    const values = [];
-    const g = node.getContext('2d'), X = (t) => SEEK_INSET + Math.max(0, Math.min(1, t / DUR)) * (w - 2 * SEEK_INSET);
-    g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
-    g.fillStyle = '#e9edec';
-    for (const [a, b] of gaps) {
-      values.push(a, b);
-      g.fillRect(X(a), 0, Math.max(1, X(b) - X(a)), h);
-    }
-    if (gaps.length) {
-      // Hatching marks missing audio without relying on colour.
-      g.save(); g.beginPath();
-      for (const [a, b] of gaps) g.rect(X(a), 0, Math.max(1, X(b) - X(a)), h);
-      g.clip(); g.beginPath(); g.strokeStyle = '#a3b0ad'; g.lineWidth = 1;
-      for (let x = -h; x < w; x += 5) { g.moveTo(x, h); g.lineTo(x + h, 0); }
-      g.stroke(); g.restore();
-    }
-    g.strokeStyle = '#b8c4c1'; g.fillStyle = '#6b7c78'; g.font = '10px ui-monospace,Consolas,monospace'; g.textBaseline = 'bottom';
-    const ticks = seekTicks(DUR, w, T0 + OFS + TZ);
-    for (const t of ticks.times) {
-      const x = Math.round(X(t)) + 0.5, label = ticks.label(t);
-      g.beginPath(); g.moveTo(x, 7); g.lineTo(x, 13); g.stroke(); if (x + 2 + g.measureText(label).width <= w) g.fillText(label, x + 2, h);
-    }
-    for (const c of cues) {
-      const mark = VDRHeard.mark(c);
-      values.push(c.start, c.end, mark);
-      if (c.end < 0 || c.start >= DUR) continue;
-      // Lines are solid, those not listened to yet hollow, unclear ones half-filled.
-      const x = X(c.start), cw = Math.max(3, X(c.end) - X(c.start)), colour = CUE_COLORS[mark];
-      g.fillStyle = g.strokeStyle = colour; g.lineWidth = 1;
-      if (!mark) { g.fillRect(x, 0, cw, 6); continue; }
-      g.strokeRect(x + 0.5, 0.5, cw - 1, 5);
-      if (mark === 'unclear') g.fillRect(x, 3, cw, 3);
-    }
-    g.fillStyle = '#d9480f'; // 數位輸入變化（FURUNO）
-    for (const ms of digital) {
-      values.push(ms);
-      g.fillRect(Math.round(X(ms / 1000 - T0 - OFS)) - 1, 6, 2, 6);
-    }
-    // 俥鐘與操舵模式畫紫色三角形，警報與其他事件畫紅色菱形：形狀與顏色都不同，也和數位輸入的直線區分。
-    events.forEach((ms, k) => {
-      values.push(ms, groups[k]);
-      const x = Math.round(X(ms / 1000 - T0 - OFS));
-      g.beginPath();
-      if (groups[k] === 'conn') { g.fillStyle = '#7048e8'; g.moveTo(x - 3, 6); g.lineTo(x + 3, 6); g.lineTo(x, 11); }
-      else { g.fillStyle = '#c92a2a'; g.moveTo(x, 5.5); g.lineTo(x + 3.5, 9); g.lineTo(x, 12.5); g.lineTo(x - 3.5, 9); }
-      g.closePath(); g.fill();
-    });
-    if (!g.isContextLost?.()) overview = { w, h, dpr, zone: TZ, offset: OFS, values,
-      gaps: gaps.length, cues: cues.length, digital: digital.length, events: events.length };
-  }
-  // The marks within a few pixels of x on the overview bar, in order of time: events, and changes of the inputs.
-  const SEEK_HIT_PX = 5, SEEK_TIP_ROWS = 4;
-  function marksAt(x, width) {
-    const X = (t) => SEEK_INSET + Math.max(0, Math.min(1, t / DUR)) * (width - 2 * SEEK_INSET);
-    const marks = [...(S.eventMarks || []).map((ms, k) => ({ ms, name: () => S.eventMarkText?.(k) })), ...(S.digitalMarks || []).map((ms, k) => ({ ms, name: () => S.digitalMarkText?.(k) }))];
-    return marks.map((m) => { const t = m.ms / 1000 - T0 - OFS; return { ...m, t, off: Math.abs(X(t) - x) }; })
-      .filter((m) => m.t >= 0 && m.t <= DUR && m.off <= SEEK_HIT_PX).sort((a, b) => a.ms - b.ms);
-  }
-  // A click on a mark goes to the event itself: one pixel of a long recording is several seconds.
-  $('seekmap').onclick = (e) => {
-    const r = $('seekmap').getBoundingClientRect(), near = marksAt(e.clientX - r.left, r.width).sort((a, b) => a.off - b.off)[0];
-    if (near) seekReport(near.ms); else au.currentTime = seekAt(e, $('seekmap'));
-    playerControls();
-  };
-  $('seek').addEventListener('mousemove', (e) => { $('seek').title = fmtClock(VDRViewUtil.wholeSecond(T0 + OFS + seekAt(e, $('seek')))).slice(0, 8); });
-  // Over an event mark the tooltip names the event(s) there; elsewhere it gives the time only.
-  $('seekmap').addEventListener('mousemove', (e) => {
-    const node = $('seekmap'), r = node.getBoundingClientRect(), at = seekAt(e, node), hits = marksAt(e.clientX - r.left, r.width);
-    const clock = fmtClock(VDRViewUtil.wholeSecond(T0 + OFS + at)).slice(0, 8);
-    node.title = !hits.length ? clock + ' · ' + VDRI18n.t('ui.seekOverview')
-      : hits.slice(0, SEEK_TIP_ROWS).map((m) => fmtClock(VDRViewUtil.wholeSecond(m.ms / 1000)).slice(0, 8) + '  ' + (m.name() || '')).join('\n')
-        + (hits.length > SEEK_TIP_ROWS ? '\n' + tr('seekMore', { count: hits.length - SEEK_TIP_ROWS }) : '');
-  });
-  const seekResize = typeof ResizeObserver === 'function' ? new ResizeObserver(() => drawSeekmap()) : null;
-  seekResize?.observe($('seekmap'));
   // Pausing with the mouse while typing keeps the line open, like Esc does.
   $('playbtn').onmousedown = (e) => e.preventDefault();
   const play = () => au.play().catch(e => { rawText('playstatus', errorText(e)); });
   $('playbtn').onclick = () => { if (au.paused) play(); else au.pause(); };
+  // ---- 進度條與總覽（view_seek.js）----
+  const seek = VDRSeek.create({ ...view, au, sel, play, moved: playerControls });
   for (const ev of ['timeupdate', 'seeked', 'play', 'pause', 'ended', 'loadedmetadata']) au.addEventListener(ev, playerControls);
   $('exportStart').value = fmtDT(W0); $('exportEnd').value = fmtDT(W1);
   playerControls();
@@ -1593,7 +1469,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   // ---- 事件筆記與曲線（曲線在 view_plot.js）----
   let markers = [];
   function noteWindow() {
-    return ReviewState.eventNotes($('events').value, reviewStart(), reviewEnd(), TZ, OFS * 1000);
+    return ReviewState.eventNotes($('events').value, reviewStart(), reviewEnd(), TZ, clock.offset() * 1000);
   }
   function parseEvents() {
     const notes = noteWindow();
@@ -1615,7 +1491,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     // Keep the date in step with the large clock's displayed tenth of a second.
     const day = fmtDT(Math.round(t * 10) * 100).slice(0, 10) + ' ' + VDRReport.zoneName(TZ / 3600);
     if ($('clockDate').textContent !== day) $('clockDate').textContent = day;
-    if (!$('tcpanel').hidden) updateUtc(t);
+    clock.tick(t);
     const f = (k, n) => { const r = near(t, k); return n + ' ' + (r ? r[0].toFixed(1) + (r[1] ? tr('navOffset', { seconds: (r[1] > 0 ? '+' : '') + r[1] }) : '') : '—'); };
     $('vsog').textContent = f('sog', 'SOG'); $('vstw').textContent = f('stw', 'STW'); $('vhdg').textContent = f('hdg', 'HDG');
     $('dist').classList.toggle('none', s?.[4] == null);
@@ -1663,28 +1539,6 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     b.onmousedown = (e) => e.preventDefault();
     b.onclick = () => { if (editor) editor.nudge(Number(b.dataset.j)); else au.currentTime = Math.max(0, au.currentTime + Number(b.dataset.j)); };
   });
-  $('go').addEventListener('input', () => $('go').setCustomValidity(''));
-  $('go').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); $('gobtn').click(); } });
-  // A time without its date belongs to the day on which it falls inside the review window, or else comes closest to it. None when it falls inside on two days.
-  function timeHere(value) {
-    const whole = parseDT(value); if (whole != null) return whole;
-    const from = reviewStart(), to = reviewEnd(), day = 86400000, first = parseDT(fmtDT(from).slice(0, 10) + ' ' + value.trim()), times = [];
-    if (first == null) return null;
-    for (let t = first - day; t <= to + day; t += day) times.push(t);
-    const away = (t) => Math.max(from - t, t - to, 0), [best, second] = times.sort((a, b) => away(a) - away(b));
-    return away(second) ? best : null;
-  }
-  $('gobtn').onclick = () => {
-    // "+1:20" counts from the start of the review window.
-    const go = $('go'), value = withColons(go.value), elapsed = /^\+\s*(\d+(?::\d{1,2}){0,2}(?:\.\d+)?)$/.exec(value);
-    const t = elapsed ? reviewStart() + elapsed[1].split(':').reduce((s, part) => s * 60 + Number(part), 0) * 1000 : timeHere(value);
-    // The reason shows beside the field as well as in the status line.
-    const fail = (key, params) => { text('playstatus', key, params); go.setCustomValidity(tr(key, params)); go.reportValidity(); };
-    if (t == null) return fail('gotoDate');
-    if (t < reviewStart() || t > reviewEnd()) return fail('gotoOutside', { start: fmtDT(reviewStart()), end: fmtDT(reviewEnd() - 1) });
-    // The next key plays or types.
-    go.setCustomValidity(''); rawText('playstatus', ''); seekReport(t); $('edcompose').focus({ preventScroll: true });
-  };
   $('events').oninput = () => { parseEvents(); saveExtra(); draw(tNow()); queueSeq(); };
   // "Mark": a one-line field opens under the button (layout.js places it) for what happened at this moment (it may stay empty).
   // Enter writes "@time channel text" to the event notes, as before, and gives the focus back to where it was;
@@ -1721,69 +1575,13 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     closeMark();
   });
 
-  // ---- 錄音時間校正 ----
-  function setOffset(v, basis, quiet) {
-    const previousOffset = OFS, fields = ['exportStart', 'exportEnd'].map((id) => /** @type {[string, number | null]} */ ([id, timeHere($(id).value)]));
-    if (!quiet) $('events').value = noteWindow().text;
-    OFS = Number.isFinite(v) ? v : 0; OFS_BASIS = OFS ? basis : '';
-    for (const [id, time] of fields) if (time != null) $(id).value = fmtDT(time + (OFS - previousOffset) * 1000);
-    refreshEventWindow();
-    S.refreshDigitalWindow?.(reviewStart(), reviewEnd());
-    refreshOwnLine();
-    offsetLabels(); drawSeekmap(); renderStreams(); coverage.render();
-    $('tcofs').value = OFS || ''; $('tcbasis').value = OFS_BASIS;
-    if (!quiet) {
-      refreshCandidates(); otherChanged(true); parseEvents(); recalc();
-      saveExtra(); renderDataStatus(); if (editor) { editor.clockMoved(OFS - previousOffset); editor.render(); } renderSeq();
-    }
-  }
-  // Within one day the jump field asks for the time alone; a date is still accepted.
-  function timeHint() {
-    const sameDay = fmtDT(reviewStart()).slice(0, 10) === fmtDT(reviewEnd() - 1).slice(0, 10), go = $('go');
-    go.dataset.i18nPlaceholder = sameDay ? 'ui.timeOnly' : 'ui.dateTime'; go.placeholder = VDRI18n.t(go.dataset.i18nPlaceholder); go.classList.toggle('time-only', sameDay);
-  }
-  timeHint();
-  function offsetLabels() {
-    const b = $('tcbtn');
-    timeHint();
-    // As it was typed: one decimal, more only where they say something.
-    const exact = (/** @type {number} */ v) => v.toFixed(3).replace(/0{1,2}$/, '');
-    text('tcbtn', OFS ? 'offsetCorrected' : 'offsetNone', { offset: (OFS > 0 ? '+' : '') + exact(OFS) });
-    b.classList.toggle('ok', !!OFS);
-    b.title = OFS ? tr('offsetBasis', { basis: OFS_BASIS || tr('notProvided'), sign: OFS > 0 ? '−' : '+', seconds: exact(Math.abs(OFS)) }) : tr('offsetUncorrected');
-  }
-  function updateUtc(t) {
-    $('sourceUtc').textContent = new Date(Math.round((t - OFS) * 1000)).toISOString();
-    $('correctedUtc').textContent = new Date(Math.round(t * 1000)).toISOString();
-  }
-  function showCorrection(open) {
-    $('tcpanel').hidden = !open;
-    $('tcbtn').setAttribute('aria-expanded', String(open));
-    if (open) updateUtc(tNow());
-  }
-  $('tcbtn').onclick = () => showCorrection($('tcpanel').hidden);
-  /** The panel closes; with the keyboard the focus goes back to the button that opened it. @param {number} seconds @param {string} basis */
-  function applied(seconds, basis) {
-    const keyed = VDRViewUtil.byKey(document.activeElement);
-    setOffset(seconds, basis); showCorrection(false);
-    if (keyed) $('tcbtn').focus();
-  }
-  $('tcok').onclick = () => {
-    // "+62.5" as it stands on the button, and full-width characters, are numbers too; anything else keeps the correction there is.
-    const typed = String($('tcofs').value).normalize('NFKC').trim().replace(/[−–]/g, '-'), v = !typed ? 0 : /^[+-]?(\d+\.?\d*|\.\d+)$/.test(typed) ? +typed : NaN;
-    if (!Number.isFinite(v) || Math.abs(v) > 3600) { alert(tr('offsetInvalid')); return; }
-    if (v && !$('tcbasis').value.trim()) { alert(tr('offsetBasisRequired')); return; }
-    applied(v, $('tcbasis').value.trim());
-  };
-  $('tcclr').onclick = () => applied(0, '');
-
   // ---- 資料流清單與本聲道資料狀況（view_streams.js）----
   const { renderStreams, renderDataStatus, versionInfo } = VDRStreamsView.create({ ...view, nav, sel, codecName, fmtDur, fmtOffset, clockRest, CLOCK_WARN_S,
     named: events.named, inputConf: events.inputConf, screenFrameInfo: events.screenFrameInfo,
     checkSummary: events.checkSummary, checkItem: events.checkItem });
   $('datast').addEventListener('click', (e) => { const b = e.target.closest('[data-t]'); if (b) au.currentTime = Math.max(0, +b.dataset.t - 1); });
-  sel.addEventListener('change', renderDataStatus); sel.addEventListener('change', () => drawSeekmap());
-  au.addEventListener('mixchange', () => drawSeekmap());
+  sel.addEventListener('change', renderDataStatus); sel.addEventListener('change', seek.draw);
+  au.addEventListener('mixchange', seek.draw);
   osel.onchange = () => { otherChanged(); saveExtra(); recalc(); };
   // The sizes come from the vessel, not from the source of its positions: those corrected by hand stay while it stays the same one.
   $('aisSource').onchange = () => { const before = osel.value; refreshCandidates(); otherChanged(osel.value === before); saveExtra(); recalc(); };
@@ -1792,7 +1590,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   for (const p of ['o', 't']) for (const k of ['A', 'B', 'C', 'D']) $(p + k).onchange = () => saveExtra();
 
   // ---- 各來源錄到的時段（view_coverage.js）----
-  const coverage = VDRCoverage.create({ ...view, au, nav, ais, radarUnits: radar.units, fmtDur, seekTicks });
+  const coverage = VDRCoverage.create({ ...view, au, nav, ais, radarUnits: radar.units, fmtDur, seekTicks: VDRSeek.ticks });
 
   // Progress, "downloaded" and "canceled" lie over the panels below the player, so that no button moves; the last two go after
   // a while. Errors stay and have a row of their own.
@@ -1806,7 +1604,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   }).observe(exported, { childList: true, characterData: true, subtree: true });
 
   // ---- 匯出片段的起訖與聲道（export_range.js）----
-  const exportRange = VDRExportRange.create({ ...view, au, sel, parseDT: timeHere });
+  const exportRange = VDRExportRange.create({ ...view, au, sel, parseDT: clock.read });
 
   // ---- 匯出聲道 WAV ＋ 來源清單（export_wav.js）----
   const { downloadArchive, bundleEntries, exportClip } = VDRExportWav.create({ ...view, au, decodeChannel, range: exportRange,
@@ -1848,9 +1646,9 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     channelShort: ch => chLabel(ch, 0, false, true),
     investigationEventsCsv, unresolvedNotes: () => noteWindow().unresolved,
     recordingId: S.identity, contentId: S.contents, keptAs: S.keptAs, bundleEntries, downloadArchive, exportClip, exportRange, wav: (ch) => CHS[ch], extra, defaultExtra, exports: (list) => list ? (exportHistory = list) : exportHistory, forgetLocal: async () => { for (const id of new Set([S.identity, S.keptAs])) await VDRLocal.forgetRecording(id); await renderRecent(); },
-    caseFile: { get: () => VDRLocal.caseFile(KEY), keep: (handle, mark) => VDRLocal.rememberCase(KEY, { identity: S.keptAs, handle, mark }, Date.now()).catch(() => {}) }, ofs: () => OFS, legacy, dur: DUR, gaps: (ch) => (CHS[ch] ? CHS[ch].qa.gaps : []), pending: ch => CHS[ch]?.qa.pending_records || 0, envKnown: ch => CHS[ch]?.envKnown, tones: ch => CHS[ch]?.tones, coverage: coverageInfo,
+    caseFile: { get: () => VDRLocal.caseFile(KEY), keep: (handle, mark) => VDRLocal.rememberCase(KEY, { identity: S.keptAs, handle, mark }, Date.now()).catch(() => {}) }, ofs: clock.offset, legacy, dur: DUR, gaps: (ch) => (CHS[ch] ? CHS[ch].qa.gaps : []), pending: ch => CHS[ch]?.qa.pending_records || 0, envKnown: ch => CHS[ch]?.envKnown, tones: ch => CHS[ch]?.tones, coverage: coverageInfo,
     requestWaveforms, analyse, channelLabels: ch => chLabel(ch),
-    shipState, channelDetails: ch => [chPlaces(ch), CHS[ch]?.rate ? tr('channel.rateOnly', { rate: CHS[ch].rate / 1000 }) : ''].filter(Boolean).join(tr('channel.listSep')), onChange: () => { drawSeekmap(); queueSeq(); plot.transcriptChanged(); } });
+    shipState, channelDetails: ch => [chPlaces(ch), CHS[ch]?.rate ? tr('channel.rateOnly', { rate: CHS[ch].rate / 1000 }) : ''].filter(Boolean).join(tr('channel.listSep')), onChange: () => { seek.draw(); queueSeq(); plot.transcriptChanged(); } });
   const layout = VDRLayout.init($, () => { radar.arrange(); radarTick(tNow()); }, () => editor.refreshMedia());
   // Keep the activity bands and exportable coverage synchronous.
   S.refresh = (ch, changed) => {
@@ -1869,9 +1667,9 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   };
   editor.goBack();
   await au.ready.catch(() => {}); // the player says why it cannot read the first minute, and playing tries again
-  renderDataStatus(); tick(); drawSeekmap(); queueSeq();
+  renderDataStatus(); tick(); seek.draw(); queueSeq();
   const refreshMainLanguage = () => {
-    sessionTitle(); candidateLabels(); mapLabels(true); tileSt(); offsetLabels();
+    sessionTitle(); candidateLabels(); mapLabels(true); tileSt(); clock.refreshLanguage();
     for (const option of sel.options) optionText(option);
     selTitle(); exportRange.refreshLanguage();
     playerControls(); renderSetSummary(); renderDataStatus();

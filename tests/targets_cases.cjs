@@ -29,7 +29,7 @@ function page(own, other, { to = 600, heading = () => 0, theirs = SMALL } = {}) 
   const tr = (key, p) => key + (p?.distance == null ? '' : ' ' + p.distance) + (p?.time ? ' at ' + p.time : '');
   $('aisSource').value = 'vdr-first';
   const v = W.create({ $, tr, esc: x => x, rawText: (_, t) => { summary = t; }, fmtClock: s => String(s).padEnd(8), S: {}, T0: 0, DUR: to, ais: { positions: { 9: other }, statics: { 9: theirs } }, ownM: '1', ownSt: LARGE, own,
-    ownHdgAt: heading, MLAT: 111132, reviewStart: () => 0, reviewEnd: () => to * 1000, ofs: () => 0, afterModel() {} });
+    ownHdgAt: heading, MLAT: 111132, reviewStart: () => 0, reviewEnd: () => to * 1000, timeAt: place => place, afterModel() {} });
   const offered = $('other').options.length - 1;
   v.choose('9'); v.otherChanged(); v.recalc();
   const pass = W.nearestPass(W.closest(W.plausible(own), () => 10, 0, to * 1000, { size: LARGE, heading: ms => heading(ms / 1000) }), W.windowTrack(other, 0, to * 1000) || [], theirs);

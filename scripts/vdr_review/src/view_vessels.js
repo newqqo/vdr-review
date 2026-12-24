@@ -316,7 +316,7 @@ function windowTrack(arr, start, end) {
  *   ownHdgAt: (sec: number) => number | null, MLAT: number, afterModel: () => void }} deps
  */
 function create(deps) {
-  const { $, tr, esc, rawText, fmtClock, S, T0, DUR, ais, ownM, ownSt, own, ownHdgAt, MLAT, reviewStart, reviewEnd, ofs, afterModel } = deps;
+  const { $, tr, esc, rawText, fmtClock, S, DUR, timeAt, ais, ownM, ownSt, own, ownHdgAt, MLAT, reviewStart, reviewEnd, afterModel } = deps;
   // 候選對方船：VDR 收到的 AIS 與 CSV 航跡分開保存，依「AIS 來源」選用（見 aisTrack）
   const aisSources = { vdr: Object.create(null), gatehouse: Object.create(null) }, names = Object.create(null);
   for (const [m, st] of Object.entries(ais.statics)) if (st.name) names[m] = st.name;
@@ -411,7 +411,7 @@ function create(deps) {
     // Selecting a target or editing dimensions does not change our own
     // position or heading at a given second. Reuse the existing samples
     // (including missing seconds) only for the same integer time window.
-    const start = Math.floor(T0 + ofs()), end = Math.floor(T0 + ofs() + DUR);
+    const start = Math.floor(timeAt(0)), end = Math.floor(timeAt(0) + DUR);
     const previous = modelStart === start && modelEnd === end ? H : null;
     const rows = [], reach = od && td ? corner(od) + corner(td) : 0;
     let hulls = /** @type {any} */ (null), antennas = /** @type {any} */ (null), blind = Infinity;
@@ -423,7 +423,7 @@ function create(deps) {
         const x = DSP.wrapLon(o[1] - lon) * DSP.lonScale(lat), y = (o[0] - lat) * MLAT, range = Math.hypot(x, y);
         if (h != null && o[2] != null) d = DSP.polyDist(DSP.hullXY(0, 0, h, od), DSP.hullXY(x, y, o[2], td));
         // With a clock correction of a part of a second the first one lies before the period: it is drawn, and does not count.
-        if (s >= T0 + ofs()) {
+        if (s >= timeAt(0)) {
           if (!antennas || range < antennas.metres) antennas = { t: s, metres: range, hulls: false };
           if (d == null) blind = Math.min(blind, range);
           else if (!hulls || d < hulls.metres) hulls = { t: s, metres: d, hulls: true };

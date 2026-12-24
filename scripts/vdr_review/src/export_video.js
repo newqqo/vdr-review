@@ -56,7 +56,7 @@ const linesAt = (lines, t) => lines.filter(l => l.from <= t && l.to + STAY > t).
  *   downloadArchive: (name: string, blob: Blob) => void }} deps
  */
 function create(deps) {
-  const { $, tr, esc, html, text, errorText, uiError, fmtDT, fmtClock, chLabel, screenLabel, CHS, T0, DUR, NAME, tz, ofs, editor, queryMs, au, store, radar, nav, ownReports, ownAge, osel, targetRows, shipItems, range, downloadArchive } = deps;
+  const { $, tr, esc, html, text, errorText, uiError, fmtDT, fmtClock, chLabel, screenLabel, CHS, DUR, NAME, timeAt, tz, editor, queryMs, au, store, radar, nav, ownReports, ownAge, osel, targetRows, shipItems, range, downloadArchive } = deps;
   const { lastAtOrBefore, lastT } = VDRViewUtil, buttons = ['exportVideo', 'exportRange', 'exportWhole', 'exBundle', 'packNow'].map($);
 
   /** The sound of the channels, each in its ear as set under "Sound", without the enhancement. @param {string[]} names @param {number} from @param {number} to @param {() => void} check */
@@ -275,7 +275,7 @@ function create(deps) {
       const [from, to] = range.seconds();
       if (!(from >= -1 && to <= DUR + 1 && to > from)) throw uiError('videoRange');
       if (to - from > LONGEST + 1e-3) throw uiError('videoLimit', { minutes: LONGEST / 60 });
-      const start = Math.max(0, from), end = Math.min(DUR, to), names = [...range.channels()], zero = T0 + ofs();
+      const start = Math.max(0, from), end = Math.min(DUR, to), names = [...range.channels()], zero = timeAt(0);
       au.pause(); started = true; cancel.hidden = false; buttons.forEach(b => { b.disabled = true; });
       cancel.onclick = () => { stopped = true; cancel.disabled = true; text('exportstatus', 'exportCancelling'); };
       text('exportstatus', 'videoProgress', { percent: 0 });

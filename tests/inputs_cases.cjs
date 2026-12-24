@@ -35,7 +35,7 @@ function panels(S, conning = { values: {} }) {
   const node = id => nodes[id] ||= { open: true, querySelector: () => null, closest: () => null };
   let now = 0;
   const context = { S: { cls: {}, conning, ...S }, $: node, tr, esc: String, errorText: String, infoNote: text => '(i ' + text + ')', sourceLabel, queryMs: t => t * 1000, tNow: () => now,
-    html: (id, render) => { shown[id] = render(); }, fmtDT: ms => 'day ' + ms / 1000, fmtClock: sec => String(sec).padStart(8, '0'), W0: 0, W1: 600e3, ofs: () => 0, seekReport() {} };
+    html: (id, render) => { shown[id] = render(); }, fmtDT: ms => 'day ' + ms / 1000, fmtClock: sec => String(sec).padStart(8, '0'), W0: 0, W1: 600e3, reviewStart: () => 0, reviewEnd: () => 600e3, seekReport() {} };
   const plain = html => html.replace(/<\/t[dh]>/g, '|').replace(/<\/tr>/g, '\n').replace(/<[^>]*>/g, '');
   return {
     digital() {

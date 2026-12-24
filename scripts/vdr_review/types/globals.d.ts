@@ -42,6 +42,8 @@ declare const VDRInputs: typeof import('../src/inputs.js');
 declare const VDRVesselsView: typeof import('../src/view_vessels.js');
 declare const VDRStreamsView: typeof import('../src/view_streams.js');
 declare const VDRCoverage: typeof import('../src/view_coverage.js');
+declare const VDRClock: typeof import('../src/view_clock.js');
+declare const VDRSeek: typeof import('../src/view_seek.js');
 declare const VDRTrend: typeof import('../src/view_trend.js');
 declare const VDRMeasure: typeof import('../src/measure.js');
 declare const VDRGauges: typeof import('../src/view_gauges.js');
@@ -101,6 +103,9 @@ interface VDRViewContext {
   /** Recording clock correction in seconds and its stated basis. */
   ofs: () => number;
   ofsBasis: () => string;
+  /** The corrected time (UTC s) at a place in the recording, given in seconds from its start, and the place of a corrected time. */
+  timeAt: (place: number) => number;
+  placeOf: (utc: number) => number;
   /** Corrected review window in UTC ms. */
   reviewStart: () => number;
   reviewEnd: () => number;

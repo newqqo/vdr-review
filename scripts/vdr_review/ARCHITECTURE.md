@@ -30,7 +30,7 @@ English version below.
 | | `listen.js` | 播放用的混音與加強音：壓低穩定的底噪、拉近音量落差。加強音在音訊 Worker 執行，不影響匯出。可在 Node 測試。 |
 | 案件與交接 | `project.js`、`review_state.js`、`report.js` | 案件檔、ZIP 交接包、WAV 寫入與雜湊；時間與事件筆記的規則；核聽報表。 |
 | | `local.js`、`update.js` | 瀏覽器記住的資料夾與索引（IndexedDB）；檢查更新與離線下載。 |
-| 主畫面 | `app.js` | 選資料夾、選時段、載入，以及 `startMain`：建立各畫面、時間校正、播放與跳轉、事件筆記、把各部分接在一起。 |
+| 主畫面 | `app.js` | 選資料夾、選時段、載入，以及 `startMain`：建立各畫面、播放、事件筆記、把各部分接在一起。 |
 | | `areas.js`、`layout.js` | 版面的分區樹：分割、互換、移除、比例與版面檔（可在 Node 測試）；依樹放置各面板，管分隔線、頁籤、放大與偏好。面板只改位置，不搬動節點。 |
 | | `second.js` | 第二個視窗：把逐字稿以外的面板節點搬過去，同步樣式、語言與夜間配色，轉送按鍵與地圖拖曳；關閉時搬回原位。 |
 | | `editor.js` | 逐字稿編輯面板。 |
@@ -52,6 +52,8 @@ English version below.
 | | `view_events.js` | 警報與事件、JCY-1900 事件紀錄與資料檢查、事件序列與其 CSV。 |
 | | `view_ship.js` | 播放列下方的當下船況；聽寫 CSV 每句附的船況欄。 |
 | | `view_streams.js` | 資料流清單、時鐘核對、VDR 版本、本聲道資料狀況。 |
+| | `view_clock.js` | 錄音的時鐘：校正秒數與依據、錄音裡的位置與時間互相換算（`at`、`place`）、校正面板與「跳轉」欄。校正只移動聲音，句子、警報與畫面的時間不動。可在 Node 載入。 |
+| | `view_seek.js` | 進度條與下方的總覽：刻度、已打的句子、缺段，以及事件與輸入變化的記號。可在 Node 載入。 |
 | | `view_coverage.js` | 「資料檢核」的圖：各聲道、儀器數值、AIS 與畫面在哪些時段有資料；比平常間隔長得多才算缺口。可在 Node 載入。 |
 | | `export_range.js` | 「匯出片段」的起訖與勾選的聲道，音檔、逐字稿和影片共用。 |
 | | `export_wav.js` | 匯出聲道 WAV、轉錄時間對照與來源清單（ZIP，可含多個聲道）。 |
@@ -136,7 +138,7 @@ the build and tests work, and where a new VDR format plugs in. See [GUIDE.en.md]
 | Audio and workers | `stream.js`, `workers.js`, `worker.js`, `hlv_worker.js`, `integrity_worker.js`, `dsp.js`, `media.js` | Recording index and on-demand decoding with caching, the player and coverage statistics; worker pools; WAV headers, envelopes, hull geometry, clips and the enhanced sound of exports. |
 | | `listen.js` | What is played: channels mixed together, and enhanced sound, which lowers steady noise and evens out the loudness. The enhancement runs in the audio worker; exports are not affected. Loads in Node. |
 | Case and hand-off | `project.js`, `review_state.js`, `report.js`, `local.js`, `update.js` | Case files, hand-off ZIPs, WAV writing and hashing; time and note rules; the review sheet; folders and indexes kept in IndexedDB; update check. |
-| Main screen | `app.js` | Folder, window and loading steps, and `startMain`: creates the views, owns the clock correction, playback and seeking, notes, and wires the parts together. |
+| Main screen | `app.js` | Folder, window and loading steps, and `startMain`: creates the views, owns playback and notes, and wires the parts together. |
 | | `areas.js`, `layout.js` | The tree of areas in a layout: split, swap, remove, proportions and the layout file (loads in Node); places the panels by that tree and handles dividers, tabs, enlarging and preferences. Panels change position only; their nodes are never moved. |
 | | `second.js` | The second window: moves the nodes of any panel but the transcript there, keeps styles, language and night colors the same, passes on keys and map drags, and puts the panels back when it closes. |
 | | `editor.js` | The transcript editor. |
@@ -153,6 +155,8 @@ the build and tests work, and where a new VDR format plugs in. See [GUIDE.en.md]
 | | `view_gauges.js` | Pictures in the Conning panel, used by `view_conning.js`: ship with relative wind and sideways speed, rudder bars, telegraph ladders. |
 | | `view_alarms.js` | "By alarm" in the Events tab: one row for each alarm, and its CSV. Created by `view_events.js`; the counting is `alarmTable` in `vdr.js`. |
 | | `view_events.js`, `view_ship.js`, `view_streams.js` | Alarms, JRC logs and checks, the event sequence and its CSV; the ship-state strip and transcript CSV columns; the stream list and data status. |
+| | `view_clock.js` | The clock of the recording: its correction and the stated basis, places in the recording as times and back (`at`, `place`), the correction panel and the field to go to a time. The correction moves the sound only, never the times of sentences, alarms or pictures. Loads in Node. |
+| | `view_seek.js` | The seek bar and the overview under it: ticks, typed lines, missing sound, and the marks of events and of changes of the inputs. Loads in Node. |
 | | `view_coverage.js` | The chart in "Data check": when each sound channel, kind of value, AIS and screen was recorded. A silence is a gap only when it is long for that source. Loads in Node. |
 | | `export_range.js` | The range and the channels ticked in "Export clip", shared by the audio, the transcript and the video. |
 | | `export_wav.js` | Channel WAV export with the alignment file and the source receipt; one ZIP for several channels. |

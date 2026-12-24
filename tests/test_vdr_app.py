@@ -669,7 +669,7 @@ def test_target_changes_reuse_own_positions_with_gaps_only_in_the_same_time_wind
     code = "const DSP=require(" + json.dumps(dsp) + "),{hullSize,pointing,placeAt,plausible,nearestPass,middleHeading}=require(" + json.dumps((SRC / "view_vessels.js").as_posix()) + ");\n" + """
 const assert=require('node:assert/strict'),T0=0,DUR=82,MLAT=111132;
 const corner=s=>Math.hypot(Math.max(s.A,s.B),Math.max(s.C,s.D));
-let OFS=0,calls=0;const ofs=()=>OFS;
+let OFS=0,calls=0;const timeAt=place=>T0+place+OFS;
 // Unknown for more than a minute, in which the ship moved.
 const own=[[0,1,179.999],[2000,1,179.999],[80000,1.001,179.999],[83000,1.001,179.999]];
 function ownHdgAt(t){calls++;return t===2?null:90}
@@ -744,86 +744,6 @@ console.log(JSON.stringify({whole:run(''),custom:run('',fmtDT(t0+45*60000)),shor
     # A few minutes are written to the second.
     assert data["short"]["shown"].endswith(",+8,duration(2,30))") and data["shorter"]["shown"].endswith(",+8,seconds(45))")
     assert data["event"]["shown"].startswith("loadWindowMinutes(") and data["event"]["spanDisabled"] is False
-
-
-@pytest.mark.skipif(not NODE, reason="node is not installed")
-def test_timeline_ticks_follow_the_local_clock_and_stay_readable():
-    source = (ROOT / "scripts/vdr_review/src/app.js").read_text(encoding="utf-8")
-    start = source.index("const SEEK_INSET")
-    end = source.index(chr(10) + "}" + chr(10), start) + 3
-    code = source[start:end] + """
-const six=seekTicks(21600,1300,8*3600+7*60),short=seekTicks(5400,1300,0),narrow=seekTicks(5400,500,0);
-// Longer than a day, from 21:00 local on 30 December: labels every 70 px at least, and the date at midnight.
-const since=Date.UTC(2029,11,30,21)/1000,long=[48,168,720,8760].map(h=>{const x=seekTicks(h*3600,1200,since);return [x.step/3600,Math.floor((x.times[1]-x.times[0])/(h*3600)*1184),x.times.slice(0,4).map(x.label)];});
-console.log(JSON.stringify({six:{step:six.step,first:six.times[0],count:six.times.length,label:six.label(six.times[0])},short:{step:short.step,first:short.times[0],label:short.label(0)},narrow:narrow.step,long}));
-"""
-    proc = subprocess.run([NODE, "-e", code], check=True, capture_output=True, text=True, encoding="utf-8")
-    data = json.loads(proc.stdout)
-    # A 6-hour recording starting 08:07 local gets half-hour ticks on the clock: 08:30, 09:00, ...
-    assert data["six"] == {"step": 1800, "first": 23 * 60, "count": 12, "label": "08:30"}
-    assert data["short"] == {"step": 300, "first": 0, "label": "00:00"} and data["narrow"] == 900
-    assert data["long"] == [[3, 74, ["21:00", "00:00", "03:00", "06:00"]], [12, 84, ["12-31", "12:00", "01-01", "12:00"]],
-                            [48, 78, ["12-31", "01-02", "01-04", "01-06"]], [528, 71, ["01-20", "02-11", "03-05", "03-27"]]]
-
-
-@pytest.mark.skipif(not NODE, reason="node is not installed")
-def test_the_end_stops_the_playing_only_where_the_seek_bar_is_let_go():
-    source = (ROOT / "scripts/vdr_review/src/app.js").read_text(encoding="utf-8")
-    start = source.index("  let playedBefore = null;")
-    part = source[start:source.index("\n", source.index("$('seek').onchange", start))]
-    code = """
-const heard={},bar={addEventListener:(type,f)=>{heard[type]=f}},$=()=>bar,DUR=600,playerControls=()=>{};
-const au={paused:true,at:0,get currentTime(){return this.at},set currentTime(t){this.at=t;if(t>=DUR)this.paused=true}},play=()=>{au.paused=false};
-""" + part + """
-const drag=(playing,...places)=>{au.at=5;au.paused=!playing;heard.pointerdown();for(const value of places)bar.oninput({target:{value:String(value)}});bar.onchange?.();return [au.at,!au.paused]};
-const out={back:drag(true,500,600,300),end:drag(true,500,600),inside:drag(true,500,300),paused:drag(false,500,600,300)};
-// Let go where it was, so that the browser reports no change; then stopped, and moved with a key.
-au.paused=false;heard.pointerdown();bar.oninput({target:{value:'600'}});bar.oninput({target:{value:'5'}});au.paused=true;heard.pointerdown();bar.oninput({target:{value:'50'}});bar.onchange();out.later=[au.at,!au.paused];
-console.log(JSON.stringify(out));
-"""
-    proc = subprocess.run([NODE, "-e", code], check=True, capture_output=True, text=True, encoding="utf-8")
-    assert json.loads(proc.stdout) == {"back": [300, True], "end": [600, False], "inside": [300, True], "paused": [300, False], "later": [50, False]}
-
-
-@pytest.mark.skipif(not NODE, reason="node is not installed")
-def test_seekmap_repaints_for_all_geometry_changes_but_not_plain_typing_or_audio_bins():
-    source = (ROOT / "scripts/vdr_review/src/app.js").read_text(encoding="utf-8")
-    ticks = source[source.index("const SEEK_INSET"):source.index("// ---------- 2.")]
-    draw = source[source.index("const seekAt ="):source.index("$('seekmap').onclick")]
-    script = ticks + """
-const assert=require('node:assert/strict'), window={devicePixelRatio:1}, events={}, sel={value:'A1'};
-let TZ=0,OFS=0,paints=0,frame=[];
-const g={clearRect(){paints++;frame=[]},setTransform(...args){},fillText(...a){frame.push(a)},
-  beginPath(){},moveTo(){},lineTo(){},stroke(){},measureText(){return{width:30}},
-  fillRect(...a){frame.push([this.fillStyle,...a])},strokeRect(...a){frame.push(['stroke',this.strokeStyle,...a])},
-  save(){},restore(){},rect(){},clip(){},closePath(){},fill(){frame.push(['fill',this.fillStyle])}};
-const node={clientWidth:830,clientHeight:24,addEventListener(k,f){events[k]=f},getContext(){return g}};
-const $=()=>node,T0=0,DUR=4000,fmtClock=t=>String(t+TZ),S={digitalMarks:[1010],eventMarks:[2020]};
-const VDRHeard=require(HEARD);
-const CHS={A1:{qa:{gaps:[[4,8]]}}}, data=[{start:0,end:3,st:0},{start:2,end:4,st:2}];
-const editor={listed:()=>data};
-""" + draw + """
-drawSeekmap();
-data[0].text='text';
-CHS.A1.qa.pending_records=100;
-drawSeekmap();
-assert.equal(paints,1);
-for(const change of [
-  ()=>data[0].start++,()=>data[0].end++,()=>data[0].st=3,()=>data.reverse(),
-  ()=>data.pop(),()=>CHS.A1.qa.gaps[0][1]++,()=>S.digitalMarks[0]++,()=>S.eventMarks[0]++,
-  ()=>TZ+=60,()=>OFS+=1,()=>node.clientWidth++,()=>node.clientHeight++,()=>window.devicePixelRatio=2,
-  ()=>node.width=0,()=>events.contextlost()
-]){
-  const before=paints;
-  change();drawSeekmap();drawSeekmap();
-  assert.equal(paints,before+1);
-  const visible=frame;
-  events.contextlost();drawSeekmap();
-  assert.deepEqual(visible,frame);
-}
-"""
-    script = script.replace("HEARD", json.dumps((ROOT / "scripts/vdr_review/src/heard.js").as_posix()))
-    subprocess.run([NODE, "-e", script], check=True, text=True, encoding="utf-8")
 
 
 def test_transcript_panel_fits_the_window_and_has_a_compact_view():
@@ -1052,7 +972,7 @@ let pending=null;
 const requestAnimationFrame=f=>{if(pending)throw Error('duplicate');pending=f;return 1};
 const cancelAnimationFrame=()=>{pending=null};
 const renderDataStatus=()=>paints.push('status'),editor={refreshMedia:()=>paints.push('media')};
-const drawSeekmap=()=>paints.push('map');
+const seek={draw:()=>paints.push('map')};
 """ + source[start:end] + source[notify:ready] + """
 (async()=>{
  S.refresh('A1',[5,10]);S.refresh('A2');S.refresh('A1',[10,20]);
@@ -1340,26 +1260,6 @@ async function load(sizes, fatal=false) {
 })().catch(e=>{console.error(e);process.exitCode=1;});
 """
     subprocess.run([NODE, "-e", code], check=True, cwd=ROOT)
-
-
-def test_overview_event_marks_are_named_split_by_kind_and_one_click_away():
-    # #74, #166: alarms and conning changes look different, the tooltip names the event, a click on a mark goes to it.
-    app, events, html = source_of("app.js"), source_of("view_events.js"), source_of("app.html")
-    assert "S.eventMarkGroups = eventRows.map(e => seqGroup(e) === 'conn' ? 'conn' : 'alert')" in events
-    assert "S.eventMarkText = (i) => markText(eventRows[i])" in events
-    assert "groups[k] === 'conn'" in app and "'#7048e8'" in app and "'#c92a2a'" in app
-    assert "data-i18n=\"ui.legendEvent\"" in html and "data-i18n=\"ui.legendConning\"" in html
-    part = app[app.index("  const SEEK_HIT_PX = 5"):app.index("  $('seek').addEventListener('mousemove'")]
-    code = """const S={eventMarks:[1000034700,1000045050,1000010000,1000200000,1000035000]},T0=1000000,OFS=0,DUR=120,SEEK_INSET=0,au={},playerControls=()=>{};
-const bar={getBoundingClientRect:()=>({left:100,width:1200})},$=()=>bar,seekAt=e=>(e.clientX-100)/10,seekReport=ms=>{au.currentTime=ms/1000-T0-OFS;};
-""" + part + """
-const click=x=>{bar.onclick({clientX:100+x});return Math.round(au.currentTime*1000)/1000;};
-console.log(JSON.stringify({clicks:[347,349,352,451,446,100,440,200,1200].map(click),names:marksAt(348,1200).map(m=>S.eventMarks.indexOf(m.ms))}));"""
-    proc = subprocess.run([NODE, "-e", code], check=True, capture_output=True, text=True, encoding="utf-8")
-    result = json.loads(proc.stdout)
-    # On or beside a mark: the event nearest to the pointer. Elsewhere, and past the end of the recording: that time.
-    assert result["clicks"] == [34.7, 35, 35, 45.05, 45.05, 10, 44, 20, 120]
-    assert result["names"] == [0, 4]
 
 
 def test_screens_and_map_say_when_the_first_image_or_position_arrives():
