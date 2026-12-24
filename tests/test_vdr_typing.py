@@ -901,3 +901,14 @@ def test_undo_names_the_line_and_what_it_took_back():
 """)
     assert result["said"] == ["已復原標注：08:00:19 Midships", "已復原講者：08:00:19 Midships", "已復原，拿掉剛加的：08:00:19 Midships"]
     assert result["empty"] == "C1 還沒有句子。A1 有 1 句"
+
+
+def test_undoing_a_readback_puts_the_line_back_in_its_place():
+    result = typing(r"""
+ const data=doc();data.state.A1=[{...cue,id:1,start:14,end:16,text:'Roger',orig:'',spk:'',st:1}];data.uid=2;await load(data);
+ sound('A1',[10,12],[14,16],[18,20]);await listen(6,21);type('Port ten');const typed=lines();
+ press('edcReadback');await settle();const readback=lines();$('edundo').onclick();
+ console.log(JSON.stringify({typed,readback,undone:lines()}));
+""")
+    assert [line[0] for line in result["readback"]] == ["Port ten", "Roger", "Port ten"]
+    assert [line[0] for line in result["typed"]] == ["Roger", "Port ten"] and result["undone"] == result["typed"]

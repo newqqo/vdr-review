@@ -274,8 +274,10 @@ function nearby(pairs,start,end){
  return pairs.slice(first,lo);
 }
 const PENDING=ch=>(ctx.pending?ctx.pending(ch):0),KNOWN=ch=>(ctx.envKnown?ctx.envKnown(ch):null);
+// Whether the sound of a stretch has been read; where the recording has a gap there is none to read.
 function rangeKnown(ch,start,end){const known=KNOWN(ch),R=ENVD.rate;if(!known)return !PENDING(ch);
- for(let k=Math.max(0,Math.floor(start*R));k<Math.min(known.length,Math.ceil(end*R));k++)if(!known[k])return false;return true;}
+ const gaps=nearby(GAPS(ch),start,end);
+ for(let k=Math.max(0,Math.floor(start*R));k<Math.min(known.length,Math.ceil(end*R));k++)if(!known[k]&&!gaps.some(([a,b])=>a<(k+1)/R&&b>k/R))return false;return true;}
 const fmtLT=s=>{s=T0+s+OFS()+LT;s=((s%86400)+86400)%86400;const h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=Math.floor(s%60);return String(h).padStart(2,'0')+':'+String(m).padStart(2,'0')+':'+String(x).padStart(2,'0')};
 function parseT(value){
  const input=String(value).trim().replace(',','.');
@@ -743,12 +745,14 @@ function closeOpenPanels(){const focus=document.activeElement;let closed=false;
  const tc=$('tcpanel');if(tc?.hidden===false){if(tc.contains?.(focus))$('tcbtn')?.focus();$('tcbtn')?.click();closed=true;}
  return closed;}
 // Space plays or pauses unless a field, button, link or menu would use it.
-function onControl(t){return typeof t?.closest==='function'&&!!t.closest('input,textarea,select,button,summary,a[href],[contenteditable],[role=menu],[role=menuitem],[role=menuitemradio],[role=slider],[role=button],[role=tab],[role=checkbox],dialog');}
-// A button clicked with the mouse keeps the focus and would take the next Space for itself, so there Space is playback too.
-// A button reached with the keyboard gets its Space.
+function onControl(t){return typeof t?.closest==='function'&&t.type!=='range'&&!!t.closest('input,textarea,select,button,summary,a[href],[contenteditable],[role=menu],[role=menuitem],[role=menuitemradio],[role=slider],[role=button],[role=tab],[role=checkbox],dialog');}
+// A button or tick box clicked with the mouse keeps the focus and would take the next Space for itself, so there Space is
+// playback too. One reached with the keyboard gets its Space.
 let clicked=null;
-document.addEventListener('pointerdown',e=>{clicked=e.target?.closest?.('button,summary')||null;},true);
-const spacePlays=t=>!onControl(t)||!!clicked&&clicked===t.closest('button,summary')&&!t.closest('dialog,[role=menu]');
+const PRESSED='button,summary,input[type=checkbox],input[type=radio]',pressed=t=>t?.closest?.(PRESSED)||t?.closest?.('label')?.control||null;
+document.addEventListener('pointerdown',e=>{clicked=pressed(e.target);},true);
+const spacePlays=t=>!onControl(t)||!!clicked&&clicked===t.closest(PRESSED)&&!t.closest('dialog,[role=menu]');
+const TICK=/^(?:range|checkbox|radio|button)$/; // controls that no letter is typed into
 function playIcons(){playbackRows(false,[]);const t=$('edpp');if(t){t.dataset.i18n=au.paused?'ui.resume':'ui.pause';t.textContent=ui(t.dataset.i18n);}}
 au.addEventListener('play',playIcons);au.addEventListener('pause',playIcons);
 let cuePointer=null;
@@ -868,7 +872,7 @@ function undo(){
   if(index>=0)arr[index]={...u.cue,start:arr[index].start,end:arr[index].end};
  }else state[u.ch]=u.added?linesOn(u.ch).filter(c=>c.id!==u.added):u.data;
  for(const [ch,previous] of u.related||[])state[ch]=previous;
- if(!u.cue)times.restore(u);
+ if(!u.cue){times.restore(u);for(const ch of [u.ch,...(u.related||[]).map(([ch])=>ch)])sortCues(ch);}
  together=null;
  active=u.active;composerSelected=false;
  save({restoring:true});render();
@@ -966,9 +970,17 @@ function toggleUnclear(c){
 // Which lines a button above the typing box has just marked: it can be more than the one looked at.
 function sayMarked(mark,on,lines){flash(()=>tr(on?'markedLines':'unmarkedLines',{mark:ui(mark),lines:lines.map(c=>brief(c,12)).join(tr('listSep'))}));}
 // The sentences of a text, each with the marks after it; marks before the first word belong to it, so nothing is lost.
-const sentences=text=>(text.match(/^[。．？?！!]*[^。．？?！!]*[。．？?！!]*|[^。．？?！!]+[。．？?！!]*/g)||[]).map(x=>x.trim()).filter(Boolean);
+// A full stop ends one as well where a space and a letter follow a word: not in 10.5, No. 1 or Capt. Lee.
+const STOP=/(\p{L}{2,}[\p{L}\d]*|\d)\.(?=\s+\p{L})/gu,SHORT=/^(?:no|nos|mr|mrs|ms|dr|capt|st|approx|vs|etc|dept|ref)$/i;
+const sentences=text=>text.replace(STOP,(all,word)=>SHORT.test(word)?all:word+'.\0').split('\0')
+ .flatMap(part=>part.match(/^[。．？?！!]*[^。．？?！!]*[。．？?！!]*|[^。．？?！!]+[。．？?！!]*/g)||[]).map(x=>x.trim()).filter(Boolean);
 const BRK=/[\s。．.，,、？?！!；;：:]/;
 function snapPos(txt,pos){if(pos<=0||pos>=txt.length)return pos;if(BRK.test(txt[pos-1])||BRK.test(txt[pos]))return pos;for(let d=1;d<=8;d++){if(pos+d<=txt.length&&BRK.test(txt[pos+d-1]))return pos+d;if(pos-d>0&&BRK.test(txt[pos-d-1]))return pos-d}return pos}
+// The cursor says where: only inside a word of letters written together it moves to the nearer end of the word, and a comma or
+// full stop right after it stays with what was said before.
+function cutPos(txt,pos){const word=/[\p{Script=Latin}\p{N}'’-]/u;if(pos<=0||pos>=txt.length)return pos;
+ let a=pos,b=pos;if(word.test(txt[pos-1])&&word.test(txt[pos])){while(a>0&&word.test(txt[a-1]))a--;while(b<txt.length&&word.test(txt[b]))b++;if(a>0&&(pos-a<b-pos||b>=txt.length))b=a;}
+ while(b<txt.length&&/[。．.，,、？?！!；;：:]/.test(txt[b]))b++;return b;}
 // Where the text is to be split, while the time is looked for: a click on the waveform draws the line anew and loses the caret.
 let splitAt=null;
 function splitTime(c){const now=au.currentTime;if(now>c.start+0.05&&now<c.end-0.05)return now;return null}
@@ -994,17 +1006,17 @@ function act(a){finishCompose();flushTyping();const c=find(active);if(!c&&a!=='a
  if(a==='setS'){c.start=now;if(c.end<c.start+0.1)c.end=c.start+1;sortCues();render()}
  if(a==='setE'){c.end=Math.max(now,c.start+0.1);render()}
  setTimeout(drawWave,0);
- if(a==='split'){const ta=list.querySelector('.er[data-id="'+c.id+'"] .tx');const txt=c.text||'';let pos=ta?ta.selectionStart:null;if(pos==null)pos=Math.floor(txt.length/2);if((pos<=0||pos>=txt.length)&&splitAt?.id===c.id)pos=splitAt.pos;pos=snapPos(txt,pos);if(pos<=0||pos>=txt.length){UNDO.pop();flash(()=>tr('splitCaret'));return}const t=splitTime(c);if(t==null){UNDO.pop();splitAt={id:c.id,pos};au.pause();au.currentTime=c.start+(c.end-c.start)*(pos/txt.length);drawWave();flash(()=>tr('splitSuggested'));return}const n={id:uid++,start:t,end:c.end,spk:c.spk,text:txt.slice(pos).trim(),...sourceFields(c),orig:c.orig,origNo:c.origNo,st:c.st,ovl:c.ovl};c.text=txt.slice(0,pos).trim();c.end=t;arr.splice(i+1,0,n);render();select(n.id,true)}
- if(a==='auto'){const txt=c.text||'';const ps=sentences(txt);if(ps.length<2){UNDO.pop();flash(()=>tr('noPunctuation'));return}const tot=ps.reduce((a,x)=>a+x.length,0);let t=c.start;const news=ps.map((x,k)=>{const e=k===ps.length-1?c.end:t+(c.end-c.start)*x.length/tot;const o={id:k?uid++:c.id,...(!k&&c.repOf?{repOf:c.repOf}:{}),start:t,end:e,spk:k?'':c.spk,text:x,...sourceFields(c),orig:c.orig,origNo:c.origNo,st:c.st,ovl:c.ovl};t=e;return o});arr.splice(i,1,...news);render();select(c.id,true);flash(()=>tr('splitPunctuation',{count:ps.length}))}
- if(a==='rep'){const dur=Math.max(0.8,c.end-c.start);let t0;if(now>c.start+0.1&&now<c.end){t0=now;c.end=now}else if(now>=c.end&&now<=c.end+4){t0=now}else{t0=c.end}t0=Math.min(t0,(ctx.dur||Infinity)-0.1);const n={id:uid++,start:t0,end:Math.min(ctx.dur||Infinity,t0+dur),spk:'',text:c.text||'',orig:'',origNo:null,st:0,ovl:false,repOf:c.id};arr.splice(i+1,0,n);render();select(n.id,true);flash(()=>tr('readbackAdded'))}
+ if(a==='split'){const ta=list.querySelector('.er[data-id="'+c.id+'"] .tx');const txt=c.text||'';let pos=ta?ta.selectionStart:null;if((pos<=0||pos>=txt.length)&&pos!=null&&splitAt?.id===c.id)pos=splitAt.pos;pos=pos==null?snapPos(txt,Math.floor(txt.length/2)):cutPos(txt,pos);if(pos<=0||pos>=txt.length){UNDO.pop();flash(()=>tr('splitCaret'));return}const t=splitTime(c);if(t==null){UNDO.pop();splitAt={id:c.id,pos};au.pause();au.currentTime=c.start+(c.end-c.start)*(pos/txt.length);drawWave();flash(()=>tr('splitSuggested'));return}const n={id:uid++,start:t,end:c.end,spk:c.spk,text:txt.slice(pos).trim(),...sourceFields(c),orig:c.orig,origNo:c.origNo,st:c.st,ovl:c.ovl};c.text=txt.slice(0,pos).trim();c.end=t;arr.splice(i+1,0,n);sortCues();render();select(n.id,true)}
+ if(a==='auto'){const txt=c.text||'';const ps=sentences(txt);if(ps.length<2){UNDO.pop();flash(()=>tr('noPunctuation'));return}const tot=ps.reduce((a,x)=>a+x.length,0);let t=c.start;const news=ps.map((x,k)=>{const e=k===ps.length-1?c.end:t+(c.end-c.start)*x.length/tot;const o={id:k?uid++:c.id,...(!k&&c.repOf?{repOf:c.repOf}:{}),start:t,end:e,spk:k?'':c.spk,text:x,...sourceFields(c),orig:c.orig,origNo:c.origNo,st:c.st,ovl:c.ovl};t=e;return o});arr.splice(i,1,...news);sortCues();render();select(c.id,true);flash(()=>tr('splitPunctuation',{count:ps.length}))}
+ if(a==='rep'){const dur=Math.max(0.8,c.end-c.start);let t0;if(now>c.start+0.1&&now<c.end){t0=now;c.end=now}else if(now>=c.end&&now<=c.end+4){t0=now}else{t0=c.end}t0=Math.min(t0,(ctx.dur||Infinity)-0.1);const n={id:uid++,start:t0,end:Math.min(ctx.dur||Infinity,t0+dur),spk:'',text:c.text||'',orig:'',origNo:null,st:0,ovl:false,repOf:c.id};arr.splice(i+1,0,n);sortCues();render();select(n.id,true);flash(()=>tr('readbackAdded'))}
  if(a==='trim'){if(!rangeKnown(ch,c.start,c.end)){UNDO.pop();flash(()=>tr('trimPending'));return}const env=ENV[ch],R=ENVD.rate;let f=-1,l=-1;for(let k=Math.floor(c.start*R);k<=Math.ceil(c.end*R);k++){if(env&&env[k]>64){if(f<0)f=k;l=k}}if(f<0){UNDO.pop();flash(()=>tr('trimNoActivity'));return}c.start=Math.max(c.start,f/R-0.15);c.end=Math.min(c.end,l/R+0.3);sortCues();render();select(c.id);flash(()=>tr('trimDone'))}
- if(a==='extract'){const ta=list.querySelector('.er[data-id="'+c.id+'"] .tx');const txt=c.text||'';let s0=ta?ta.selectionStart:0,s1=ta?ta.selectionEnd:0;if(s0===s1){s1=s0;s0=0}const piece=txt.slice(s0,s1).trim();if(!piece){UNDO.pop();flash(()=>tr('extractSelect'));return}let t0=now,t1;const nxt=arr.filter(o=>o!==c&&o.start>t0).map(o=>o.start);const lim=Math.min(...nxt.concat([t0+2.5]),c.start>t0?c.start:Infinity);t1=Math.max(t0+0.4,Math.min(t0+1.5,lim));c.text=(txt.slice(0,s0)+txt.slice(s1)).replace(/^[\s。，、]+/,'').trim();if(c.start<t1&&now<c.start+0.05&&s0===0)c.start=Math.min(c.end-0.1,Math.max(c.start,t1));const n={id:uid++,start:t0,end:t1,spk:'',text:piece,...sourceFields(c),orig:c.orig,origNo:c.origNo,st:c.st,ovl:false};arr.push(n);sortCues();render();select(n.id,true);flash(()=>tr('extractDone'))}
+ if(a==='extract'){const ta=list.querySelector('.er[data-id="'+c.id+'"] .tx');const txt=c.text||'';let s0=ta?ta.selectionStart:0,s1=ta?ta.selectionEnd:0;if(s0===s1){s1=s0;s0=0}const piece=txt.slice(s0,s1).trim();if(!piece){UNDO.pop();flash(()=>tr('extractSelect'));return}let t0=Math.min(now,Math.max(0,(ctx.dur||Infinity)-0.4)),t1;const nxt=arr.filter(o=>o!==c&&o.start>t0).map(o=>o.start);const lim=Math.min(...nxt.concat([t0+2.5]),c.start>t0?c.start:Infinity);t1=Math.min(ctx.dur||Infinity,Math.max(t0+0.4,Math.min(t0+1.5,lim)));c.text=(txt.slice(0,s0)+txt.slice(s1)).replace(/^[\s。，、]+/,'').trim();if(c.start<t1&&now<c.start+0.05&&s0===0)c.start=Math.min(c.end-0.1,Math.max(c.start,t1));const n={id:uid++,start:t0,end:t1,spk:'',text:piece,...sourceFields(c),orig:c.orig,origNo:c.origNo,st:c.st,ovl:false};arr.push(n);sortCues();render();select(n.id,true);flash(()=>tr('extractDone'))}
  if(a==='wsplit'){const env=ENV[ch],R=ENVD.rate;if(!env){UNDO.pop();return}const nb=arr.filter(o=>o!==c),prevEnd=nb.reduce((m,o)=>o.end<=c.start+0.05?Math.max(m,o.end):m,c.start-0.6),nextStart=nb.reduce((m,o)=>o.start>=c.end-0.05?Math.min(m,o.start):m,c.end+0.8);const k0=Math.max(0,Math.floor(prevEnd*R)),k1=Math.min(env.length-1,Math.ceil(nextStart*R)),TH=64,GAP=Math.round(0.15*R),MINL=Math.round(0.2*R);const segs=[];let st=-1,last=-1;for(let k=k0;k<=k1;k++){if(env[k]>TH){if(st<0)st=k;last=k}else if(st>=0&&k-last>GAP){if(last-st+1>=MINL)segs.push([st,last]);st=-1}}if(st>=0&&last-st+1>=MINL)segs.push([st,last]);if(segs.length<2){UNDO.pop();flash(()=>tr('waveNotSplit',{count:segs.length}));return}const parts=sentences(c.text||'');const news=segs.map(([a0,b0],k)=>({id:k?uid++:c.id,...(!k&&c.repOf?{repOf:c.repOf}:{}),start:Math.max(0,a0/R-0.1),end:(b0+1)/R+0.15,spk:k?'':c.spk,text:'',...sourceFields(c),orig:c.orig,origNo:c.origNo,st:c.st,ovl:false}));parts.forEach((x,k)=>{const o=news[Math.min(k,news.length-1)];o.text=(o.text?o.text+' ':'')+x});const i0=arr.indexOf(c);arr.splice(i0,1,...news);sortCues();render();select(c.id,true);flash(()=>tr('waveSplitDone',{count:segs.length,parts:parts.length,warning:parts.length!==segs.length?tr('splitMismatch'):''}))}
  if(a==='mergeP')mergeEntries(arr,i-1);
  if(a==='dup'){c.ovl=true;const n={id:uid++,start:c.start,end:c.end,spk:'',text:'',...sourceFields(c),orig:c.orig,origNo:c.origNo,st:c.st===1?1:0,ovl:true};arr.splice(i+1,0,n);render();select(n.id,true);const t=list.querySelector('.er[data-id="'+n.id+'"] .tx');if(t)t.focus()}
  if(a==='merge')mergeEntries(arr,i);
  if(a==='del'){arr.splice(i,1);updateReadbacks(new Set([c.id]));active=null;render()}
- if(a==='add'){const t=au.currentTime||0;const n={id:uid++,start:t,end:t+2,spk:'',text:'',orig:'',origNo:null,st:0,ovl:false};arr.push(n);sortCues(ch);render();select(n.id,true);const ta=list.querySelector('.er[data-id="'+n.id+'"] .tx');if(ta)ta.focus()}
+ if(a==='add'){const last=ctx.dur||Infinity,t=Math.min(au.currentTime||0,Math.max(0,last-0.4));const n={id:uid++,start:t,end:Math.min(t+2,last),spk:'',text:'',orig:'',origNo:null,st:0,ovl:false};arr.push(n);sortCues(ch);render();select(n.id,true);const ta=list.querySelector('.er[data-id="'+n.id+'"] .tx');if(ta)ta.focus()}
  save()}
 $('edtool').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.mark){const c=find(active);if(c)(b.dataset.mark==='unclear'?toggleUnclear:doneWith)(c);return}act(b.dataset.a)});
 // Undo leaves the cursor where it was, in a line or in the typing box.
@@ -1112,7 +1124,10 @@ function inputCompose(){let c=composeCue();
 compose.addEventListener('input',inputCompose);
 compose.addEventListener('compositionstart',()=>{flushTyping();composeIME=true;composeBlurred=false;renderComposer();});
 compose.addEventListener('compositionend',()=>{composeIME=false;inputCompose();if(composeBlurred)finishCompose(!cuePointer?.cueId);});
-compose.addEventListener('blur',()=>{if(rowMenuFor?.typing)return;if(composeIME){composeBlurred=true;return;}finishCompose(!cuePointer?.cueId);});
+compose.addEventListener('blur',()=>{if(rowMenuFor?.typing)return;
+ // The window lost the focus (another program, the second window), not the box: the line goes on when the person comes back.
+ if((compose.ownerDocument||document).activeElement===compose){flushTyping();return;}
+ if(composeIME){composeBlurred=true;return;}finishCompose(!cuePointer?.cueId);});
 compose.addEventListener('keydown',e=>{if(composeIME||e.isComposing||e.keyCode===229)return;
  if(e.key===' '&&!compose.value&&!e.altKey&&!e.ctrlKey&&!e.metaKey){e.preventDefault();e.stopPropagation();if(!e.repeat)togglePlay();return;}
  // Stopped after a stretch, Enter in the empty box goes on as Space does.
@@ -1170,7 +1185,7 @@ nextReview.onclick=e=>{
  freePlay();cuePointer=null;au.pause();
  const filter=$('edflt'),query=$('edq');
  const resetStatus=filter.value!=='all'&&filter.value!==HEARD.mark(target);
- const resetQuery=!matchesQuery(target,query.value.trim());
+ const resetQuery=!matchesQuery(target,searchable(query.value.trim()));
  if(resetStatus)filter.value='all';
  if(resetQuery)query.value='';
  const selector='.er[data-id="'+target.id+'"] .tx';
@@ -1407,8 +1422,8 @@ function switchWaveChannel(track,target=null){
 }
 for(const track of waveTracks){
  track.label.onclick=()=>switchWaveChannel(track);
- track.canvas.addEventListener('mousedown',e=>{drawWave();const edge=nearWaveBoundary(track,e);if(!edge)return;
-  e.preventDefault();snap();wvDrag={edge,ch:track.ch,track};wvMoved=false;});
+ track.canvas.addEventListener('mousedown',e=>{wvMoved=false;drawWave();const edge=nearWaveBoundary(track,e);if(!edge)return;
+  e.preventDefault();snap();wvDrag={edge,ch:track.ch,track};});
  track.canvas.addEventListener('mousemove',e=>{if(!wvDrag)track.canvas.style.cursor=nearWaveBoundary(track,e)?'ew-resize':'crosshair';});
  track.canvas.addEventListener('click',e=>{if(!wvRange||wvMoved){wvMoved=false;return;}switchWaveChannel(track,waveTime(track,e));});
 }
@@ -1550,7 +1565,7 @@ document.addEventListener('keydown',e=>{
  if(e.altKey||e.ctrlKey||e.metaKey||e.target===compose)return;
  if(e.key==='Enter'&&!e.shiftKey&&e.target?.classList?.contains?.('tx')){e.preventDefault();const c=find(+e.target.closest('.er').dataset.id);if(c)doneWith(c);return}
  // Letters typed with no field in use are the transcript, not lost.
- if(e.key?.length===1&&e.key!==' '&&typeof e.target?.closest==='function'&&!e.target.closest('input,textarea,select,dialog,[contenteditable],[role=menu],.leaflet-container'))compose.focus({preventScroll:true});
+ if(e.key?.length===1&&e.key!==' '&&typeof e.target?.closest==='function'&&!e.target.closest((TICK.test(e.target.type)?'':'input,')+'textarea,select,dialog,[contenteditable],[role=menu],.leaflet-container'))compose.focus({preventScroll:true});
 });
 function dlBlob(name,blob){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000)}
 const dl=(name,text,type)=>dlBlob(name,new Blob(['﻿'+text],{type}));

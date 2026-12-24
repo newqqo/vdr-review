@@ -1159,7 +1159,7 @@ def test_ime_inputs_and_blur_on_own_new_row_keep_the_original_textarea_target_al
  const originalRow=subtitleRow(1),target=subtitleText(1),writesBefore=htmlWrites.length;
  type('引水');type('引水人');
  const during={sameRow:subtitleRow(1)===originalRow,sameText:subtitleText(1)===target,text:target.value};
- rowEvent('pointerdown',target);composer.events.blur();composer.value='引水人，左滿舵';composer.events.compositionend();
+ rowEvent('pointerdown',target);document.activeElement=document.body;composer.events.blur();composer.value='引水人，左滿舵';composer.events.compositionend();
  const afterEnd={sameRow:subtitleRow(1)===originalRow,sameText:subtitleText(1)===target,
   connected:originalRow.parentNode===$('edlist')&&target.parentNode===originalRow,text:target.value};
  document.activeElement=target;rowEvent('focusin',target);rowEvent('click',target);await settle();
@@ -1439,3 +1439,124 @@ def test_reopening_the_same_period_goes_back_to_where_playback_stopped():
     # Another period, a channel that is not there, the very beginning or the end, or something else in its place.
     for other in ({**left, "period": "0,60"}, {**left, "ch": "X9"}, {**left, "t": 0.4}, {**left, "t": 1e9}, {**left, "t": "81"}, [], None, 5):
         assert reopened(other) == start, other
+
+
+def test_a_line_half_typed_goes_on_after_another_program_was_used():
+    result = in_workbench(r"""
+(async()=>{
+ await settle();au.currentTime=12;document.activeElement=composer;type('Tug one, take the line');
+ // The window loses the focus, not the box in it.
+ composer.events.blur();const away=[composer.value,JSON.parse(storage.get('bound-key')).state.A1.map(c=>c.text)];
+ type(composer.value+' to the bollard aft');document.activeElement=document.body;composer.events.blur();
+ console.log(JSON.stringify({away,lines:editor.state().A1.map(c=>c.text),box:composer.value}));
+})();
+""")
+    assert result == {"away": ["Tug one, take the line", ["Tug one, take the line"]],
+                      "lines": ["Tug one, take the line to the bollard aft"], "box": ""}
+
+
+def test_space_plays_and_letters_are_typed_after_the_mouse_was_used_on_the_progress_bar_or_a_tick_box():
+    result = in_workbench(r"""
+(async()=>{
+ await settle();
+ const element=(tag,type)=>({tagName:tag.toUpperCase(),type,closest(s){return s.split(',').some(x=>x.trim()===tag||x.trim()===tag+'[type='+type+']')?this:null;}});
+ let typed=0;composer.focus=()=>{typed++;};const out={};
+ for(const [name,target,mouse] of [['bar',element('input','range'),true],['tick',element('input','checkbox'),true],['tickByKeys',element('input','checkbox'),false],['text',element('input','text'),true]]){
+  for(const fn of many.pointerdown)fn({target:mouse?target:{},button:0});
+  const press=key=>{let prevented=false;listeners.keydown({target,key,code:key===' '?'Space':'KeyM',preventDefault(){prevented=true;},stopPropagation(){}});return prevented;};
+  const space=press(' ');au.pause();typed=0;press('m');out[name]=[space,typed>0];}
+ console.log(JSON.stringify(out));
+})();
+""", "const many={};document.addEventListener=(k,fn)=>{(many[k]??=[]).push(fn);listeners[k]=fn;};")
+    assert result == {"bar": [True, True], "tick": [True, True], "tickByKeys": [False, True], "text": [False, False]}
+
+
+def test_the_next_line_to_check_keeps_a_search_in_capitals_or_full_width():
+    result = in_row_workbench(r"""
+(async()=>{
+ const data=doc();data.state.A1=[1,2,3,4].map(id=>({...cue,id,start:id*10,end:id*10+4,text:id%2?'VTS, good morning':'Midships',orig:'',origNo:id,st:0,srt_source:{file:'made up.srt'}}));
+ data.uid=5;await load(data);const seen=[],find=query=>{$('edq').value=query;$('edq').oninput();};
+ for(const query of ['vts','VTS','ＶＴＳ']){find('');selectCue(4);find(query);$('nextReview').onclick();
+  seen.push([$('edq').value,[1,2,3,4].filter(id=>$('edlist').querySelector('.er[data-id="'+id+'"]'))]);}
+ console.log(JSON.stringify(seen));
+})();
+""")
+    assert result == [[query, [1, 3]] for query in ("vts", "VTS", "ＶＴＳ")]
+
+
+def test_lines_stay_in_the_order_of_their_times_after_a_readback_and_after_splitting():
+    result = in_row_workbench(r"""
+(async()=>{
+ const act=a=>$('edtool').events.click({target:{closest:()=>({dataset:{a}})}}),order=()=>editor.state().A1.map(c=>[+c.start.toFixed(1),c.text]);
+ const open=async(...list)=>{const data=doc();data.state.A1=list.map(([start,end,text],i)=>({...cue,id:i+1,start,end,text,orig:''}));data.uid=9;await load(data);selectCue(1);};
+ await open([10,12,'Port ten'],[12.5,13.2,'Roger'],[20,22,'Midships']);au.currentTime=13.5;selectCue(1);act('rep');const readback=order();
+ await open([10,20,'Port ten sir, port ten now'],[12,13,'Tug one ready']);const box=subtitleText(1);box.selectionStart=box.selectionEnd=14;au.currentTime=15;act('split');const split=order();
+ await open([10,20,'Port ten. Port ten now.'],[12,13,'Tug one ready']);act('auto');
+ console.log(JSON.stringify({readback,split,marks:order()}));
+})();
+""")
+    assert result["readback"] == [[10, "Port ten"], [12.5, "Roger"], [13.5, "Port ten"], [20, "Midships"]]
+    assert result["split"] == [[10, "Port ten sir,"], [12, "Tug one ready"], [15, "port ten now"]]
+    assert result["marks"] == [[10, "Port ten."], [12, "Tug one ready"], [14.1, "Port ten now."]]
+
+
+def test_a_line_is_split_where_the_cursor_is():
+    result = in_row_workbench(r"""
+(async()=>{
+ const got=[];
+ for(const [text,at] of [['左舵五度是左舵五度。',4],['停俥，收到停俥。',5],['停俥，收到',2],['取り舵十度取り舵十度。',5],['Port ten, port ten',8],
+   ['Midships midships',4],['Midships midships',11],['收到停俥',0],['收到停俥。',4]]){
+  const data=doc();data.state.A1=[{...cue,start:10,end:16,text,orig:''}];data.uid=2;await load(data);selectCue(1);
+  const box=subtitleText(1);box.selectionStart=box.selectionEnd=at;au.currentTime=13;selectCue(1);
+  $('edtool').events.click({target:{closest:()=>({dataset:{a:'split'}})}});got.push(editor.state().A1.map(c=>c.text));}
+ console.log(JSON.stringify(got));
+})();
+""")
+    # Never inside a word, and a comma stays with what was said before it.
+    assert result == [["左舵五度", "是左舵五度。"], ["停俥，收到", "停俥。"], ["停俥，", "收到"], ["取り舵十度", "取り舵十度。"], ["Port ten,", "port ten"],
+                      ["Midships", "midships"], ["Midships", "midships"], ["收到停俥"], ["收到停俥。"]]
+
+
+def test_a_click_in_the_waveform_counts_after_a_drag_let_go_beside_it():
+    result = in_row_workbench(r"""
+(async()=>{
+ const data=doc();data.state.A1=[{...cue,id:1,start:10,end:20,text:'Port ten',orig:''}];data.uid=2;await load(data);selectCue(1);
+ const wave=canvas('A1'),box=wave.getBoundingClientRect(),x=t=>{const [a,b]=range();return box.left+(t-a)/(b-a)*box.width;};
+ const down=clientX=>wave.events.mousedown({clientX,target:wave,button:0,preventDefault(){}});
+ // Let go below the strip: the browser sends the click to what holds both places, not to the strip.
+ down(x(20));listeners.mousemove({clientX:x(18)});listeners.mouseup({});
+ const end=editor.state().A1[0].end,at=[];
+ for(const t of [14,15]){const clientX=x(t);down(clientX);listeners.mouseup({});wave.events.click({clientX,target:wave});at.push(+au.currentTime.toFixed(1));}
+ console.log(JSON.stringify({end:+end.toFixed(1),at}));
+})();
+""")
+    assert result == {"end": 18, "at": [14, 15]}
+
+
+def test_trimming_and_splitting_by_the_waveform_work_beside_a_gap():
+    result = in_row_workbench(r"""
+(async()=>{
+ const data=doc();data.state.A1=[{...cue,start:10,end:20,text:'第一句。第二句。',orig:''}];data.uid=2;await load(data);
+ const run=a=>{selectCue(1);$('edtool').events.click({target:{closest:()=>({dataset:{a}})}});
+  const got=editor.state().A1.map(c=>[+c.start.toFixed(2),+c.end.toFixed(2),c.text]);if(got[0][0]!==10)$('edundo').onclick();return got;};
+ const out=[run('trim'),run('wsplit')];known.A1[60]=0;out.push(run('trim'));
+ console.log(JSON.stringify(out));
+})();
+""", "known.A1.fill(1);known.A1.fill(0,52,56);ctx.gaps=()=>[[13,14]];ctx.pending=()=>0;ctx.ENV.A1.fill(180,44,48);ctx.ENV.A1.fill(180,64,68);")
+    assert result[0] == [[10.85, 17.05, "第一句。第二句。"]]
+    assert result[1] == [[10.9, 12.15, "第一句。"], [15.9, 17.15, "第二句。"]]
+    assert result[2] == [[10, 20, "第一句。第二句。"]]      # some of its sound is still to be read
+
+
+def test_a_line_added_or_taken_out_at_the_end_stays_inside_the_recording():
+    result = in_row_workbench(r"""
+(async()=>{
+ const open=async text=>{const data=doc();data.state.A1=[{...cue,id:1,start:590,end:600,text,orig:''}];data.uid=2;await load(data);selectCue(1);};
+ const last=()=>{const c=editor.state().A1.at(-1);return [+c.start.toFixed(1),+c.end.toFixed(1),c.text,!!$('edlist').querySelector('.er[data-id="'+c.id+'"]')];};
+ await open('Port ten');au.currentTime=ctx.dur;$('edadd').onclick();const blank=last();
+ await open('Port ten sir. Port ten now.');const box=subtitleText(1);box.selectionStart=14;box.selectionEnd=27;au.currentTime=ctx.dur;
+ $('edtool').events.click({target:{closest:()=>({dataset:{a:'extract'}})}});
+ console.log(JSON.stringify({blank,taken:last()}));
+})();
+""")
+    assert result == {"blank": [599.6, 600, "", True], "taken": [599.6, 600, "Port ten now.", True]}
