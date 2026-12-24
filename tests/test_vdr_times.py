@@ -29,6 +29,10 @@ def test_notes_take_the_dates_people_type_and_name_the_lines_they_cannot_read():
     for line in ("2030/1/3 08:4 x", "08：4 x"):
         assert r[line] == [[], [1], line]
     assert r["only words"] == [[], [], "only words"]
+    # A span of time is listed at its start; only a full stamp is followed by a time zone.
+    for line, label in (("08:40-08:55 x", "–08:55 x"), ("08:40–08:55", "–08:55"), ("2030-01-02 08:40 ~ 08:55:30 x", "–08:55:30 x"),
+                        ("2030-01-02T08:40:00.000+08:00 –08:55 x", "–08:55 x"), ("2030-01-01T19:40:00.000-05:00 x", "x")):
+        assert r[line][:2] == [[["2030-01-02 08:40:00", label]], []], line
 
 
 def test_a_time_without_its_date_goes_to_the_only_day_it_fits():

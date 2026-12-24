@@ -173,6 +173,29 @@ function recording(root='copy',middle='middle',log='navigation'){
     assert data["progress"] == [[1, 4], [2, 4], [3, 4], [4, 4]]
 
 
+def test_the_same_files_in_a_renamed_folder_are_the_same_recording():
+    source = (ROOT / "scripts/vdr_review/src/app.js").read_text(encoding="utf-8")
+    part = source[source.index("async function recordingContents("):source.index("\n$('loadbtn').onclick")]
+    code = r"""
+const crypto=require('node:crypto'),sha256=async data=>crypto.createHash('sha256').update(Buffer.from(data)).digest('hex');
+const stored=new Map(),localStorage={get length(){return stored.size;},key:i=>[...stored.keys()][i]??null,getItem:k=>stored.get(k)??null,setItem:(k,v)=>{stored.set(k,v);}};
+const file=(folder,name,text,start)=>({path:folder+'/2030010100/'+name,start,sha256:crypto.createHash('sha256').update(text).digest('hex')});
+const recording=(folder,start=1000,text='one')=>({audio:{M1:[file(folder,'M1.ogg',text,start),file(folder,'M1b.ogg','two',61000)]},logs:[file(folder,'log.dat','log',0)]});
+""" + part + r"""
+(async()=>{
+ const base=await recordingContents(recording('VDR')),same=[];
+ for(const r of [recording('VDR copy'),recording('out/VDR')])same.push(await recordingContents(r)===base);
+ for(const r of [recording('VDR',2000),recording('VDR',1000,'ONE')])same.push(await recordingContents(r)===base);
+ const [a,b]=['a','b'].map(c=>c.repeat(64)),ids=[earlierIdentity(base,a),earlierIdentity(base,b)];   // nothing kept under the first name
+ stored.set('vdrreview4:'+b+':2030-01-01','work');ids.push(earlierIdentity(base,a),earlierIdentity('0'.repeat(64),a));
+ console.log(JSON.stringify({same,ids:ids.map(id=>id[0])}));
+})();
+"""
+    data = json.loads(subprocess.run([NODE, "-e", code], check=True, capture_output=True, text=True, encoding="utf-8").stdout)
+    assert data["same"] == [True, True, False, False]
+    assert data["ids"] == ["a", "b", "b", "a"]
+
+
 def test_large_local_index_build_can_yield_without_reordering_or_losing_metadata():
     source = (ROOT / "scripts/vdr_review/src/app.js").read_text(encoding="utf-8")
     js = source[source.index("async function indexFiles("):source.index("const MAX_INDEXED_SCREENS")]

@@ -748,3 +748,25 @@ console.log(JSON.stringify({versions:[shared.version,single.version,plain.versio
     assert result["early"] == ["captions.srt", "captions.srt"]
     assert result["merged"] == {"added": 2, "duplicates": 0, "conflicts": 0}
     assert result["mergedSources"] == ["captions.srt", "captions.srt"] and result["future"]
+
+
+def test_a_case_file_opens_for_the_same_files_whatever_their_folder_is_called():
+    result = run_js("""
+const content='c'.repeat(64),named='b'.repeat(64),file=project([cue(1,0,2)],{recording_id:named,content_id:content}),{content_id,...older}=file;
+const open=(data,options)=>{try{const p=P.validateImport(data,hash,options);return [p.recording_id===hash,p.content_id===content];}catch(e){return e.uiKey||e.key||e.message;}};
+const merged=P.mergeProjects(project([cue(1,0,2)],{content_id:content}),file);
+console.log(JSON.stringify({same:open(file,{contentId:content}),other:open(file,{contentId:'d'.repeat(64)}),older:open(older,{contentId:content}),
+ byName:open(older,{contentId:content,keptAs:named}),saved:JSON.parse(P.serializeProject(file)).content_id===content,lines:merged.project.state.A1.length}));
+""")
+    assert result["same"] == result["byName"] == [True, True] and result["saved"] and result["lines"] == 1
+    assert "已停止載入" in result["other"] and "存檔時" not in result["other"] and "存檔時的資料夾名稱" in result["older"]
+
+
+def test_the_same_subtitles_read_in_twice_are_one_set_of_lines():
+    result = run_js("""
+const line=(id,more)=>cue(id,id*10,id*10+2,'line '+id,{srt_source:{file:'a.srt',srt_sha256:'e'.repeat(64),imported_at_utc:'2026-10-22T01:00:00Z',...more}});
+const again={file:'a (1).srt',imported_at_utc:'2026-10-22T02:00:00Z',import_time_correction:{offset_s:5,basis:'synthetic'}};
+const count=more=>P.mergeProjects(project([line(1),line(2)]),project([line(1,more),line(2,more)])).project.state.A1.length;
+console.log(JSON.stringify([count({}),count(again),count({...again,srt_sha256:'f'.repeat(64)})]));
+""")
+    assert result == [2, 2, 4]      # another subtitle file is another source

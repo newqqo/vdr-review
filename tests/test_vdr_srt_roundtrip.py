@@ -253,6 +253,16 @@ console.log(JSON.stringify({error}));
     assert result["error"]
 
 
+def test_a_receipt_of_the_same_files_under_another_folder_name_is_accepted():
+    result = pure(r"""
+const foreign={...receipt,recording_id:'c'.repeat(64)},same={contentId:'d'.repeat(64),keptAs:'e'.repeat(64)};
+const ok=(r,known)=>{try{return E.validateTranscriptionReceipt(r,'a'.repeat(64),['A1'],known).recording_id==='a'.repeat(64);}catch(_){return false;}};
+console.log(JSON.stringify([ok({...foreign,content_id:same.contentId},same),ok({...receipt,recording_id:same.keptAs},same),
+ ok(foreign,same),ok({...foreign,content_id:same.contentId})]));
+""")
+    assert result == [True, True, False, False]
+
+
 def test_receipt_channel_mismatch_and_srt_longer_than_export_are_rejected():
     result = pure(r"""
 const got=E.parseSrt('1\n00:00:01,000 --> 00:00:02,000\nhello');
