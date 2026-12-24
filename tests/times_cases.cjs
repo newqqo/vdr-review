@@ -11,7 +11,8 @@ const cases = {
   notes() {
     const tz = 28800, start = R.parseDateTime('2030-01-02 08:00:00', tz), end = R.parseDateTime('2030-01-02 09:00:00', tz);
     const read = line => { const r = R.eventNotes(line, start, end, tz, 0); return [r.rows.map(x => [shown(x.t, tz), x.label]), r.unresolved, r.text]; };
-    return Object.fromEntries(['08:40 x', '2030/01/02 08:40:00 x', '2030/1/2 08:40 x', '2030-1-2 08:40 x', '08：40：05 x', '@2030/01/02 08:40 x', '2030/1/3 08:4 x', '08：4 x', 'only words'].map(l => [l, read(l)]));
+    return Object.fromEntries(['08:40 x', '2030/01/02 08:40:00 x', '2030/1/2 08:40 x', '2030-1-2 08:40 x', '08：40：05 x', '@2030/01/02 08:40 x', '2030/1/3 08:4 x', '08：4 x', 'only words',
+      '08:40-08:55 x', '08:40–08:55', '2030-01-02 08:40 ~ 08:55:30 x', '2030-01-02T08:40:00.000+08:00 –08:55 x', '2030-01-01T19:40:00.000-05:00 x'].map(l => [l, read(l)]));
   },
   // A time without its date, in review windows over one, two and three days.
   jump() {

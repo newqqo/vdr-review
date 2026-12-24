@@ -211,6 +211,7 @@ Lines you type yourself need no confirming. Lines imported from subtitles are ma
 - "Save case" writes one JSON case file and later updates the same file. A yellow dot on the button means unsaved changes. If the browser can only download a copy, the screen says the case is not saved yet; replace the existing case file with the download.
 - The browser's own copy is for recovery after a crash. It is not a saved case. Type a recording in one tab only; with two tabs open, a warning shows beside the save status. A copy this version cannot read is kept aside, not written over, and comes back in a version that can read it.
 - When the case file is in a shared folder and somebody has saved into it since you opened it, "Save case" does not write over it. If nothing was changed here since the last save, the new content of the file is loaded. If both sides have something new, what was added, changed or removed in the file is shown first, and "Merge and save" saves all of it. After "Cancel", saving once more replaces the file with what is on screen. After the page was reloaded, saving goes to the case file of the last visit as well, with the same check. The browser asks once more whether the page may write into it; if this is not allowed, nothing is saved, and pressing the button again asks again.
+- A case file belongs to the contents of the recording: it still opens after the recording's folder was renamed, copied elsewhere or opened one level higher. A case saved by 1.55.0 or earlier has to be opened once with the folder name it was saved with, and saved again.
 - If the case file was moved or renamed, saving says that it was not found. Choose it with "Open case" to merge and go on saving into it. Choosing an existing file in the save window replaces that file; it does not merge.
 - "Open case": when there are no lines yet, everything is loaded, including event notes and the time correction. When there is already content, the main button is "Merge". "Only on screen" counts the lines the file does not hold. To replace everything, use "Replace current content" under "Other options". "Back to before the case was loaded" takes a load back. When the same case file is opened again, you simply go on if it holds nothing new, and its content is loaded if only the file has something new; neither asks.
 - How "Merge" works: lines and event notes the file has in addition are added. What was changed or removed there and not touched here follows; what was changed or removed here is not brought back by an older copy. When both sides changed different parts of one line, for example one the words and the other the speaker, the times or a mark, the changes are combined. If both changed the words or the speaker differently, both versions are kept; if both changed the times differently, those on screen are kept and the preview lists both. Lines with the same words and times that differ only in speaker, overlap, readback or marks count as one line.
@@ -382,7 +383,7 @@ The VDR clock may be wrong. Press "Clock not corrected" in the playback bar to o
 - Only a station with "UTC direct" is used as the shore reference. The time of a station marked "Not direct, not a reference" can be a day out. Too far from the coast to receive a station, the line is absent.
 - A correction changes only the displayed time and the alignment, never the audio samples.
 - Only the transcript and `@` notes move with the correction. Instrument events and outside observations keep their own times.
-- "Mark" writes the full time with `@` and keeps the recording position. For an outside observation, type `YYYY-MM-DDThh:mm:ss.sss+08:00`, without `@`. The date may also be written as `2026/1/2`. If you enter only hours, minutes and seconds, the tool looks for the single matching date in the range; if several are possible, add the date.
+- "Mark" writes the full time with `@` and keeps the recording position. For an outside observation, type `YYYY-MM-DDThh:mm:ss.sss+08:00`, without `@`. The date may also be written as `2026/1/2`. Write a span of time as `10:05-10:20 pilot on board`; it is listed at its start. If you enter only hours, minutes and seconds, the tool looks for the single matching date in the range; if several are possible, add the date.
 - When the range is longer than a day and a time falls on two dates, enter the date as well, for a jump and for the start and end of an export.
 
 ## Handover and export
@@ -492,7 +493,8 @@ File names, CSV headers and types follow the interface language; the names above
 | Key | Meaning |
 | --- | --- |
 | `version` | 4, or 5 when lines share the subtitle source table `srt_sources` |
-| `recording_id` | Fingerprint of the recording; a case cannot be opened with a different recording |
+| `recording_id` | Fingerprint of the recording's contents and file locations |
+| `content_id` | Fingerprint of the contents alone; a case cannot be opened with a recording that fits neither fingerprint |
 | `t0_utc`, `tz_hours` | Recording UTC at the start of the range, and the display time zone |
 | `state` | The list of lines of each channel |
 | `extra` | Event notes, time correction, other vessel, hull sizes and other settings |

@@ -21,6 +21,9 @@ function noteStamp(ms, tz) {
 function eventNotes(text, start, end, tz, correctionMs) {
  const rows = [], unresolved = [], day = 86400000;
  const lines = text.split(/\r?\n/).map((line, index) => {
+  // "10:05-10:20 pilot on board" is a span of time, listed at its start. Only after a stamp with its T do the same signs name a zone.
+  const span = /^(\s*@?(?:\d{4}[-/]\d{1,2}[-/]\d{1,2} )?\d{1,2}[:：]\d{2}(?:[:：]\d{2}(?:\.\d{1,3})?)?)\s*[-–—~～]\s*(\d{1,2}[:：]\d{2}(?:[:：]\d{2})?)(?:\s+(.*))?$/.exec(line);
+  if (span) line = span[1] + ' –' + span[2] + (span[3] ? ' ' + span[3] : '');
   const m = /^\s*(@)?(?:(\d{4}[-/]\d{1,2}[-/]\d{1,2})[T ])?(\d{1,2}[:：]\d{2}(?:[:：]\d{2}(?:\.\d{1,3})?)?)(Z|[+-]\d{2}:\d{2}(?::\d{2})?)?(?:\s+(.*))?$/.exec(line);
   const reject = () => { unresolved.push(index + 1); return line; };
   if (!m) return /^\s*(?:@|\d{1,2}[:：]|\d{4}[-/]\d{1,2}[-/]\d{1,2})/.test(line) ? reject() : line;

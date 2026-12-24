@@ -213,7 +213,7 @@ function validScreenEntry(v) {
     && typeof r.unit === 'string' && Array.isArray(r.charts) && typeof r.source === 'string' && typeof r.location === 'string';
 }
 async function selectEntries(files, { selection = ++S.selection, folderId = null, restore = null, fresh = false, fromInput = false, source = null } = {}) {
-  S.cls = null; S.cover = null; S.identity = null; S.canLoad = false; S.jrcConfig = null; S.sources = null; $('loadbtn').disabled = true;
+  S.cls = null; S.cover = null; S.identity = S.contents = null; S.canLoad = false; S.jrcConfig = null; S.sources = null; $('loadbtn').disabled = true;
   S.entries = fromInput ? (files.length ? null : []) : files; S.folderId = folderId; S.indexKey = null; S.indexReuse = null; S.indexScreens = null; S.indexError = null;
   const box = $('dirsum'); box.hidden = false;
   if (!files.length) { box.removeAttribute('aria-busy'); text('dirsum', 'noFiles'); return; }
@@ -405,7 +405,7 @@ $('dirsum').addEventListener('click', (e) => {
     if (s) selectEntries(all, { folderId, source: s.key, restore: s.key === remembered ? restore : null });
   } else if (e.target.id === 'sourceSwitch' && S.sources) {
     // Back to the list: whatever was read for the current choice no longer applies.
-    S.selection++; S.cls = null; S.cover = null; S.identity = null; S.canLoad = false; S.jrcConfig = null; S.entries = S.sources.all;
+    S.selection++; S.cls = null; S.cover = null; S.identity = S.contents = null; S.canLoad = false; S.jrcConfig = null; S.entries = S.sources.all;
     showSources();
   } else if (e.target.id === 'indexFresh' && S.entries) selectEntries(S.entries, { folderId: S.folderId, restore: windowInputs(), fresh: true });
   else if (e.target.id === 'pickClassic') $('fdir').click();
@@ -473,7 +473,7 @@ async function openHandle(handle, options) { return openHandles([handle], option
 // Folders are walked one after another; a dropped file (a Danelec .vee) is one entry named after itself.
 async function openHandles(handles, options) {
   const selection = ++S.selection, box = $('dirsum');
-  S.cls = null; S.cover = null; S.identity = null; S.canLoad = false; S.jrcConfig = null; $('loadbtn').disabled = true;
+  S.cls = null; S.cover = null; S.identity = S.contents = null; S.canLoad = false; S.jrcConfig = null; $('loadbtn').disabled = true;
   box.hidden = false; box.setAttribute('aria-busy', 'true'); text('dirsum', 'listingFolder', { count: 0 });
   const entries = [];
   let failed = null;
@@ -532,7 +532,7 @@ async function openDropped(taken) {
   const folders = handles.filter((h) => h.kind === 'directory'), files = handles.filter((h) => h.kind === 'file');
   if (!folders.length && !files.every((h) => /\.vee$/i.test(h.name))) {
     // Like any new choice, this replaces the folder chosen before.
-    S.selection++; S.cls = null; S.cover = null; S.identity = null; S.canLoad = false; S.jrcConfig = null; S.sources = null; S.entries = null;
+    S.selection++; S.cls = null; S.cover = null; S.identity = S.contents = null; S.canLoad = false; S.jrcConfig = null; S.sources = null; S.entries = null;
     $('loadbtn').disabled = true; $('dirsum').hidden = false; $('dirsum').removeAttribute('aria-busy'); $('dirprog').hidden = true;
     html('dirsum', () => errHTML(tr(files.some((h) => DROP_ARCHIVE_RE.test(h.name)) ? 'dropArchive' : 'dropFolder')));
     return;
@@ -643,7 +643,7 @@ $('clearCaches').onclick = async () => {
     }
   } catch { failed = true; }
   try { local = await VDRLocal.counts(); } catch { failed = true; }
-  const count = keys.length ? keys.filter((k) => !/(_sugg|_refused|_left|_at|:extra)$/.test(k)).length || keys.length : 0, folders = local.folders;
+  const count = keys.length ? keys.filter((k) => !/(_sugg|_refused|_left|_at|_same|:extra)$/.test(k)).length || keys.length : 0, folders = local.folders;
   if (!keys.length && !local.folders && !local.indexes) { text('cachemsg', failed ? 'clearFailed' : 'clearAllNone'); return; }
   if (!confirm(tr('clearAllConfirm', { count, folders }))) return;
   if (activeEditor?.stopCache() === false) failed = true;
@@ -947,6 +947,26 @@ async function recordingIdentity(cls, onProgress) {
   return sha256(new TextEncoder().encode(JSON.stringify({ version: 2, inventory })));
 }
 
+// The id of the same files whatever their folder is called: a recording that was copied, renamed or opened one folder higher up is
+// still that recording. The files have been hashed for the id above.
+async function recordingContents(cls) {
+  const rows = new Set();
+  for (const f of Object.values(cls.audio).flat().concat(cls.vee ? cls.logs.filter(l => l.member !== 'network') : cls.logs))
+    rows.add(f.sha256 + ' ' + (f.block ? f.furunoBlock.time : f.start));
+  return sha256(new TextEncoder().encode([...rows].sort().join('\n')));
+}
+// The id under which work on these files is kept in this browser: the one of the folder's first name, when there is any.
+function earlierIdentity(contents, identity) {
+  const key = 'vdrreview4:' + contents + '_same';
+  try {
+    const known = localStorage.getItem(key) || '';
+    if (known === identity) return identity;
+    if (/^[0-9a-f]{64}$/.test(known)) for (let i = 0; i < localStorage.length; i++) if (localStorage.key(i)?.startsWith('vdrreview4:' + known + ':')) return known;
+    localStorage.setItem(key, identity);
+  } catch (e) { /* a browser that keeps nothing: the names decide */ }
+  return identity;
+}
+
 $('loadbtn').onclick = async () => {
   const msg = $('loadmsg'), bar = $('loadbar');
   const zone = typedZone();
@@ -970,12 +990,13 @@ $('loadbtn').onclick = async () => {
   try {
     text('loadmsg', 'hashStart');
     if (!S.identity) S.identity = await recordingIdentity(S.cls, (n, total) => { if (!S.loading) return; text('loadmsg', 'hashProgress', { done: n, total }); bar.style.width = (n / total * 25).toFixed(0) + '%'; });
+    if (!S.contents) { S.contents = await recordingContents(S.cls); S.keptAs = earlierIdentity(S.contents, S.identity); }
     // Keep the index and the window for next time. Failure to remember never stops the review.
     // The screen pass adds only the optional screen table to this same
     // inventory. Build the path entries once, without delaying input.
     const index = S.indexKey ? await indexFiles(S.cls) : null;
-    if (index) VDRLocal.saveIndex(S.indexKey, { identity: S.identity, files: index }, Date.now()).catch(() => {});
-    if (S.folderId) VDRLocal.updateFolder(S.folderId, { identity: S.identity, inputs: windowInputs(), cover: S.cover }).catch(() => {});
+    if (index) VDRLocal.saveIndex(S.indexKey, { identity: S.keptAs, files: index }, Date.now()).catch(() => {});
+    if (S.folderId) VDRLocal.updateFolder(S.folderId, { identity: S.keptAs, inputs: windowInputs(), cover: S.cover }).catch(() => {});
     text('loadmsg', 'readNavigation');
     const recs = []; S.logSources = [];
     const unreadLogs = [];
@@ -1095,7 +1116,7 @@ $('loadbtn').onclick = async () => {
         // Other windows of the same folder keep their entries, up to a bound on browser storage.
         const merged = { ...(kept || {}), ...read };
         S.indexScreens = Object.keys(merged).length <= MAX_INDEXED_SCREENS ? merged : read;
-        VDRLocal.saveIndex(S.indexKey, { identity: S.identity, files: index, screens: S.indexScreens }, Date.now()).catch(() => {});
+        VDRLocal.saveIndex(S.indexKey, { identity: S.keptAs, files: index, screens: S.indexScreens }, Date.now()).catch(() => {});
       }
     }
     S.extras = extras; S.digitalMarks = []; S.eventMarks = [];
@@ -1202,7 +1223,7 @@ $('loadbtn').onclick = async () => {
     await startMain({ W0, W1, nav, ais, CHS: store.channels, store });
     bar.style.width = '100%'; text('loadmsg', 'complete');
   } catch (err) {
-    S.loading = false; S.identity = null; $('loadcancel').hidden = true;
+    S.loading = false; S.identity = S.contents = null; $('loadcancel').hidden = true;
     $('mainpane').hidden = true; $('loadpane').hidden = false; document.body.classList.remove('reviewing'); // the reason stands on the start page
     // The tool's own reason stands beside it; what only the browser says is folded.
     html('loadmsg', () => VDRI18n.has(err?.i18nKey) ? errHTML(tr('loadFailedWith', { message: fileError(err.path, err) }))
@@ -1238,7 +1259,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   document.title = tr('documentTitle', { name: NAME });
   // 無本船 MMSI 時以來源分鐘檔雜湊區分，避免不同船都叫 VDR 而接上同一份進度。
   const SHIP = ownM || NAME, DAY = fmtDT(W0).slice(0, 10);
-  const KEY = ReviewState.copyKey(() => localStorage, S.identity, DAY);
+  const KEY = ReviewState.copyKey(() => localStorage, S.keptAs, DAY);
   let editor = null;
   let exportHistory = [];
   $('sessioninfo').textContent = NAME + ' · ' + fmtDT(W0).slice(0, 10);
@@ -1778,8 +1799,8 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   activeEditor = editor = Editor.init({ au, sel, channels: Object.keys(CHS), T0, LT: TZ, ENV, ENVR: DSP.ENV_RATE, VHF, KEY, NAME, orderedIntervals: true,
     channelShort: ch => chLabel(ch, 0, false, true),
     investigationEventsCsv, unresolvedNotes: () => noteWindow().unresolved,
-    recordingId: S.identity, bundleEntries, downloadArchive, exportClip, exportRange, wav: (ch) => CHS[ch], extra, defaultExtra, exports: (list) => list ? (exportHistory = list) : exportHistory, forgetLocal: async () => { await VDRLocal.forgetRecording(S.identity); await renderRecent(); },
-    caseFile: { get: () => VDRLocal.caseFile(KEY), keep: (handle, mark) => VDRLocal.rememberCase(KEY, { identity: S.identity, handle, mark }, Date.now()).catch(() => {}) }, ofs: () => OFS, legacy, dur: DUR, gaps: (ch) => (CHS[ch] ? CHS[ch].qa.gaps : []), pending: ch => CHS[ch]?.qa.pending_records || 0, envKnown: ch => CHS[ch]?.envKnown, tones: ch => CHS[ch]?.tones, coverage: coverageInfo,
+    recordingId: S.identity, contentId: S.contents, keptAs: S.keptAs, bundleEntries, downloadArchive, exportClip, exportRange, wav: (ch) => CHS[ch], extra, defaultExtra, exports: (list) => list ? (exportHistory = list) : exportHistory, forgetLocal: async () => { await VDRLocal.forgetRecording(S.keptAs); await renderRecent(); },
+    caseFile: { get: () => VDRLocal.caseFile(KEY), keep: (handle, mark) => VDRLocal.rememberCase(KEY, { identity: S.keptAs, handle, mark }, Date.now()).catch(() => {}) }, ofs: () => OFS, legacy, dur: DUR, gaps: (ch) => (CHS[ch] ? CHS[ch].qa.gaps : []), pending: ch => CHS[ch]?.qa.pending_records || 0, envKnown: ch => CHS[ch]?.envKnown, tones: ch => CHS[ch]?.tones, coverage: coverageInfo,
     requestWaveforms, analyse, channelLabels: ch => chLabel(ch),
     shipState, channelDetails: ch => [chPlaces(ch), CHS[ch]?.rate ? tr('channel.rateOnly', { rate: CHS[ch].rate / 1000 }) : ''].filter(Boolean).join(tr('channel.listSep')), onChange: () => { drawSeekmap(); queueSeq(); plot.transcriptChanged(); } });
   const layout = VDRLayout.init($, () => { radar.arrange(); radarTick(tNow()); }, () => editor.refreshMedia());

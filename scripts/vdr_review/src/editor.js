@@ -156,10 +156,13 @@ function receiptUtc(value,labelKey){
   throw editorError('utcInvalid',{label},paramKeys);
  return t/1000;
 }
-function validateTranscriptionReceipt(data,recordingId,channels){
+// A moment in seconds as a date, to the nearest millisecond: a second with a fraction is seldom exact, and a date only cuts off.
+const isoAt=seconds=>new Date(Math.round(seconds*1000)).toISOString();
+function validateTranscriptionReceipt(data,recordingId,channels,same=null){
  const object=v=>v&&typeof v==='object'&&!Array.isArray(v),hash=/^[a-f0-9]{64}$/i;
  if(!object(data)||data.kind!=='vdr-transcription-export'||data.version!==1)throw editorError('receiptUnsupported');
- if(!hash.test(recordingId||'')||!hash.test(data.recording_id||'')||data.recording_id.toLowerCase()!==recordingId.toLowerCase())
+ if(!hash.test(recordingId||'')||!hash.test(data.recording_id||'')||![recordingId.toLowerCase(),same?.keptAs].includes(data.recording_id.toLowerCase())&&
+  !(same?.contentId&&data.content_id===same.contentId))
   throw editorError('receiptForeign');
  if(typeof data.channel!=='string'||! /^[ACMV][1-9][0-9]?$/.test(data.channel)||!Array.isArray(channels)||!channels.includes(data.channel))
   throw editorError('receiptChannelMissing');
@@ -175,8 +178,8 @@ function validateTranscriptionReceipt(data,recordingId,channels){
  if(typeof data.audio_file!=='string'||!data.audio_file.trim()||data.audio_file.length>1000||/\u0000/.test(data.audio_file)||!hash.test(data.audio_sha256||''))
   throw editorError('receiptAudioMissing');
  return {kind:data.kind,version:1,recording_id:recordingId.toLowerCase(),channel:data.channel,
-  source_start_utc:new Date(start*1000).toISOString(),source_end_utc:new Date(end*1000).toISOString(),
-  display_tz_hours:data.display_tz_hours,corrected_start_utc:new Date((start+correction.offset_s)*1000).toISOString(),
+  source_start_utc:isoAt(start),source_end_utc:isoAt(end),
+  display_tz_hours:data.display_tz_hours,corrected_start_utc:isoAt((start+correction.offset_s)),
   time_correction:{offset_s:correction.offset_s,basis:correction.basis},audio_file:data.audio_file,audio_sha256:data.audio_sha256.toLowerCase()};
 }
 const timingHelpKey=c=>c.timing_review?.reason==='srt_zero_duration'?'timingHelpSrt':'timingHelp';
@@ -189,7 +192,7 @@ function srtAlignment(got,options){
   throw editorError('recordingSettingsInvalid');
  let zero,receipt=null;
  if(o.receipt){
-  receipt=validateTranscriptionReceipt(o.receipt,o.recordingId,o.channels);
+  receipt=validateTranscriptionReceipt(o.receipt,o.recordingId,o.channels,o.same);
   if(receipt.channel!==o.channel)throw editorError('receiptChannelMismatch');
   zero=Date.parse(receipt.source_start_utc)/1000;
   const length=(Date.parse(receipt.source_end_utc)-Date.parse(receipt.source_start_utc))/1000;
@@ -205,7 +208,7 @@ function srtAlignment(got,options){
  }
  const shift=zero-o.t0;
  if(got.some(c=>Math.abs(c.s+shift)>3155760000||Math.abs(c.e+shift)>3155760000))throw editorError('alignmentOutOfRange');
- return {shift,zero_utc:new Date(zero*1000).toISOString(),receipt,
+ return {shift,zero_utc:isoAt(zero),receipt,
   start:got.reduce((n,c)=>Math.min(n,c.s),Infinity)+shift,end:got.reduce((n,c)=>Math.max(n,c.e),-Infinity)+shift};
 }
 function countSrtOverlaps(got,existing,shift){
@@ -237,7 +240,7 @@ function activityWindow(segments,start,end,limit=40){
  return {segments:shown,total,omitted:total-shown.length};
 }
 function init(ctx){
-const {au,sel,T0,LT,ENV,KEY}=ctx,CH=ctx.channels,ENVD={rate:ctx.ENVR},VHF=ctx.VHF||{};
+const {au,sel,T0,LT,ENV,KEY}=ctx,CH=ctx.channels,SAME={contentId:ctx.contentId,keptAs:ctx.keptAs},ENVD={rate:ctx.ENVR},VHF=ctx.VHF||{};
 const ui=VDRI18n.t;
 // A line shows a mark only when there is something to say: an imported line nobody has listened to, or one marked unclear.
 const MARKS={new:'review.new',unclear:'review.unclear'};
@@ -339,8 +342,8 @@ function reviewSnapshot(){
  return snapshot;
 }
 function projectPayload(){return {version:4,tool:'VDR核聽工具',
- tool_build:typeof BUILD_INFO!=='undefined'?BUILD_INFO:null,recording_id:ctx.recordingId,
- t0_utc:new Date(T0*1000).toISOString(),tz_hours:LT/3600,coverage:ctx.coverage||null,
+ tool_build:typeof BUILD_INFO!=='undefined'?BUILD_INFO:null,recording_id:ctx.recordingId,...(ctx.contentId?{content_id:ctx.contentId}:{}),
+ t0_utc:isoAt(T0),tz_hours:LT/3600,coverage:ctx.coverage||null,
  saved_at:new Date().toISOString(),note:'播放時間＝本次時段開始後秒數；VDR檔名時間未經獨立校時',
  state,spks,uid,spkColor,extra:ctx.extra.get(),migration:migrationInfo,import_history:importHistory};}
 /** The case as a file would hold it now. */
@@ -401,11 +404,11 @@ for(const L of(ctx.legacy||[])){try{const d=JSON.parse(localStorage.getItem(L.ke
 const REFUSED=KEY+'_refused',LEFT=KEY+'_left',PLACE=KEY+'_at';
 let refused=null;
 try{const text=localStorage.getItem(REFUSED);
- if(text!==null){const raw=JSON.parse(text);refused={raw,data:VDRProject.validateImport(raw,ctx.recordingId)};
+ if(text!==null){const raw=JSON.parse(text);refused={raw,data:VDRProject.validateImport(raw,ctx.recordingId,SAME)};
   if(localStorage.getItem(KEY)===null){localStorage.removeItem(REFUSED);refused=null;localStorage.setItem(KEY,text);}}
 }catch(e){refused=null;}
 try{const cached=JSON.parse(localStorage.getItem(KEY)||'null');
- if(cached){const d=VDRProject.validateImport(cached,ctx.recordingId),t0=Date.parse(d.t0_utc)/1000;
+ if(cached){const d=VDRProject.validateImport(cached,ctx.recordingId,SAME),t0=Date.parse(d.t0_utc)/1000;
   opened=/^[0-9a-f]{64}$/.test(cached.opened_file)?cached.opened_file:'';
   try{const left=JSON.parse(localStorage.getItem(LEFT)||'null');if([left?.replaced,left?.leftAs,left?.filed||[]].every(Array.isArray)){({replaced,leftAs}=left);filed=left.filed||leftAs;}}catch(_){}
   unsure=!!opened&&!leftAs.length;
@@ -923,8 +926,8 @@ function sourceParts(c){
  if(Array.isArray(c.srt_parts))return c.srt_parts;
  if(!c.srt_source)return [];
  return [{srt_source:c.srt_source,orig:c.orig,origNo:c.origNo,srt_range:c.srt_range,
-  source_start_utc:new Date((T0+c.start)*1000).toISOString(),
-  source_end_utc:new Date((T0+c.end)*1000).toISOString()}];
+  source_start_utc:isoAt((T0+c.start)),
+  source_end_utc:isoAt((T0+c.end))}];
 }
 /** Whether a line is, or reads back over any number of lines, another. */
 function readsBack(id,other){
@@ -1719,10 +1722,10 @@ $('exBundle').onclick=async()=>{finishCompose();save();const button=$('exBundle'
   });flash(()=>tr('bundleDone',{wav:ch,srt:said.map(([x])=>x).join(tr('listSep'))||'—'}));
  }catch(e){flash(()=>e.uiKey==='exportCancelled'?errorText(e):tr('bundleFailed',{message:errorText(e)}));}finally{button.disabled=false;}};
 // Validate every field and the source binding before touching the current case.
-function prepareImport(d,allowLegacy=false){const valid=VDRProject.validateImport(d,ctx.recordingId,{allowLegacy});
- const shift=Date.parse(valid.t0_utc)/1000-T0;
+function prepareImport(d,allowLegacy=false){const valid=VDRProject.validateImport(d,ctx.recordingId,{allowLegacy,...SAME});
+ const shift=(Date.parse(valid.t0_utc)-Math.round(T0*1000))/1000;
  return {...valid,replaced:Array.isArray(valid.replaced)?valid.replaced:[],state:alignValidated(valid.state,shift),spks:valid.spks||DEFAULT_SPK.slice(),spkColor:valid.spkColor||{},
-  t0_utc:new Date(T0*1000).toISOString()};}
+  t0_utc:isoAt(T0)};}
 const recover=document.createElement('button');staticText(recover,'recover');recover.hidden=true;recover.type='button';
 $('edsave').insertAdjacentElement('afterend',recover);
 // mark: what tells the contents of the file it comes from; adding: lines were merged into what is on screen, so the case file stays;
@@ -1809,7 +1812,7 @@ async function fileChanged({handle,text,mark}){
  if(pendingProject?.saving)flash(()=>tr('fileChanged'));
  else if((raw===undefined||taken===false)&&files.handle()===handle){files.drop(handle.name);flash(()=>tr('fileNotCase'));}
 }
-const plain=settingsOf({t0_utc:new Date(T0*1000).toISOString(),extra:ctx.defaultExtra});
+const plain=settingsOf({t0_utc:isoAt(T0),extra:ctx.defaultExtra});
 // own: the case file of this page, as somebody else has left it; same: the case file from here on.
 const mergeWith=(data,own,same=own)=>VDRProject.mergeProjects(asSaved(),data,{plain,same,...(own?{since:filed.length?filed:plain}:{})});
 const anyNews=s=>!!(s.added||s.updated||s.removed||s.marked||s.notes||s.settings||s.kept);
@@ -1906,7 +1909,7 @@ function settingText(name,x){
 function legacyTimePreview(){
  if(!pendingProject||pendingProject.raw.version!==2)return;
  const seconds=pendingProject.raw.t0_utc_s,day=projectDate.value,base=Date.parse(day+'T00:00:00Z');
- ownText(projectLegacyTime,()=>Number.isFinite(base)&&Number.isFinite(seconds)?tr('legacyStart',{time:new Date((base/1000+seconds+LT)*1000).toISOString().replace('T',' ').slice(0,23)+' UTC'+(LT>=0?'+':'')+(LT/3600)}):tr('chooseDate'));
+ ownText(projectLegacyTime,()=>Number.isFinite(base)&&Number.isFinite(seconds)?tr('legacyStart',{time:isoAt((base/1000+seconds+LT)).replace('T',' ').slice(0,23)+' UTC'+(LT>=0?'+':'')+(LT/3600)}):tr('chooseDate'));
 }
 projectDate.onchange=()=>{if(pendingProject){pendingProject.data=null;pendingProject.preview=null;}projectMerge.disabled=true;projectReplace.disabled=true;projectCheck.checked=false;staticText(projectSummary,'recheckDate');projectConflicts.hidden=true;legacyTimePreview();};
 projectCheck.onchange=()=>{if(!projectCheck.checked&&pendingProject){pendingProject.data=null;pendingProject.preview=null;projectMerge.disabled=true;projectReplace.disabled=true;staticText(projectSummary,'confirmSourceDate');projectConflicts.hidden=true;}};
@@ -1952,7 +1955,7 @@ async function importFile(f,handle=null,generation=null,saving=false){
   const raw=JSON.parse(text.replace(/^\uFEFF/,'')),mark=await VDRProject.fileMark(text);let allowLegacy=false;
   if(generation!==projectImportGeneration)return;
   if(raw.version===3){if(!confirm(tr('legacyV3Confirm')))return;allowLegacy=true;}
-  const d=raw.version===2?null:VDRProject.validateImport(raw,ctx.recordingId,{allowLegacy});
+  const d=raw.version===2?null:VDRProject.validateImport(raw,ctx.recordingId,{allowLegacy,...SAME});
   if(d?.extra&&ctx.extra.notes)d.extra.events=ctx.extra.notes(d.extra,d);
   // The browser had no room for what was replaced since the file was last opened or saved here: seen from the file itself.
   if(d&&unsure&&mark===opened){filed=leftAs=VDRProject.contents(d);replaced=d.replaced||[];unsure=false;}
@@ -1964,7 +1967,7 @@ async function importFile(f,handle=null,generation=null,saving=false){
   projectMerge.disabled=true;projectReplace.disabled=true;projectConflicts.hidden=true;projectOther.open=false;ownText(projectSummary,'');
   if(raw.version===2){const zeroCount=Object.values(raw.state||{}).reduce((n,arr)=>n+(Array.isArray(arr)?arr.filter(c=>c&&Number.isFinite(c.start)&&c.start===c.end).length:0),0);
    projectZero.checked=false;projectZeroLabel.hidden=!zeroCount;projectZeroLabel.style.display=zeroCount?'block':'none';ownText(projectZeroText,()=>tr('legacyZeroCount',{count:zeroCount}));
-   projectDate.value=new Date(T0*1000).toISOString().slice(0,10);legacyTimePreview();}
+   projectDate.value=isoAt(T0).slice(0,10);legacyTimePreview();}
   else showProjectPreview();
   projectPanel.hidden=false;projectPanel.scrollIntoView({block:'nearest'});return true;
  }catch(e){if(current()){alert(tr('masterNotLoaded',{message:errorText(e)}));return false;}}
@@ -2012,11 +2015,11 @@ const srtApply=srtNode('button','srtImportApply',''),srtCancel=srtNode('button',
 srtApply.type=srtCancel.type='button';srtCancel.className='ghost';srtCancel.style.marginLeft='8px';
 $('imSrtBtn').insertAdjacentElement('afterend',srtPanel);
 let pendingSrt=null,srtChoices=[],attachedReceipts=[],srtReadId=0,srtReceiptReadId=0;
-const receiptLabelText=r=>tr('receiptOption',{file:r.audio_file,time:new Date((Date.parse(r.source_start_utc)/1000+OFS()+LT)*1000).toISOString().replace('T',' ').slice(0,23)});
+const receiptLabelText=r=>tr('receiptOption',{file:r.audio_file,time:isoAt((Date.parse(r.source_start_utc)/1000+OFS()+LT)).replace('T',' ').slice(0,23)});
 function selectedReceipt(){const m=/^receipt:(\d+)$/.exec(srtOrigin.value);return m?srtChoices[+m[1]]||null:null;}
 function alignment(){if(!pendingSrt)throw editorError('srtSelectFirst');
  if(srtOrigin.value!=='manual'&&!selectedReceipt())throw editorError('receiptReselect');
- return srtAlignment(pendingSrt.got,{receipt:selectedReceipt(),recordingId:ctx.recordingId,channels:CH,channel:srtChannel.value,
+ return srtAlignment(pendingSrt.got,{receipt:selectedReceipt(),recordingId:ctx.recordingId,same:SAME,channels:CH,channel:srtChannel.value,
   t0:T0,displayTzHours:LT/3600,offsetSeconds:OFS(),localStart:srtLocalStart.value});}
 function previewSrt(){ownText(srtError,'');nameSrtApply();manualRow.hidden=srtOrigin.value!=='manual';manualRow.style.display=manualRow.hidden?'none':'block';srtLocalStart.disabled=manualRow.hidden;
  try{const a=alignment(),r=a.receipt,existing=state[srtChannel.value]||[],overlaps=countSrtOverlaps(pendingSrt.got,existing,a.shift),
@@ -2032,7 +2035,7 @@ function previewSrt(){ownText(srtError,'');nameSrtApply();manualRow.hidden=srtOr
  }catch(e){ownText(srtPreview,'');ownText(srtError,()=>errorText(e));srtApply.disabled=true;}}
 function refreshSrtOrigins(preferred=null){
  const saved=typeof ctx.exports==='function'?ctx.exports():[],all=[...(Array.isArray(saved)?saved:[]),...attachedReceipts];srtChoices=[];
- for(const value of all){try{const r=validateTranscriptionReceipt(value,ctx.recordingId,CH);
+ for(const value of all){try{const r=validateTranscriptionReceipt(value,ctx.recordingId,CH,SAME);
    if(r.channel===srtChannel.value&&!srtChoices.some(p=>p.audio_sha256===r.audio_sha256&&p.source_start_utc===r.source_start_utc))srtChoices.push(r);
   }catch(_){/* Foreign or obsolete descriptors never become alignment choices. */}}
  srtChoices.reverse();srtOrigin.innerHTML='';
@@ -2051,12 +2054,12 @@ srtCancel.onclick=()=>{srtReadId++;pendingSrt=null;srtPanel.hidden=true;};
 $('imSrt').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;const read=++srtReadId;pendingSrt=null;srtPanel.hidden=true;
  try{const source=await readSrtFile(f);if(read!==srtReadId)return;
   pendingSrt={file:String(f.name||tr('srtFilename')).slice(0,1000),...source};srtChannel.value=sel.value;
-  srtLocalStart.value=new Date((T0+LT+OFS())*1000).toISOString().slice(0,23);srtPanel.hidden=false;
+  srtLocalStart.value=isoAt((T0+LT+OFS())).slice(0,23);srtPanel.hidden=false;
   refreshSrtOrigins();srtPanel.scrollIntoView({block:'nearest'});
  }catch(error){if(read===srtReadId)alert(tr('srtNotImported',{message:errorText(error)}));}};
 srtReceiptFile.onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f||!pendingSrt)return;const read=srtReadId,receiptRead=++srtReceiptReadId;srtApply.disabled=true;
  try{if(f.size>1000000)throw editorError('receiptTooLarge');
-  const data=JSON.parse((await f.text()).replace(/^\uFEFF/,'')),receipt=validateTranscriptionReceipt(data,ctx.recordingId,CH);
+  const data=JSON.parse((await f.text()).replace(/^\uFEFF/,'')),receipt=validateTranscriptionReceipt(data,ctx.recordingId,CH,SAME);
   if(read!==srtReadId||receiptRead!==srtReceiptReadId||!pendingSrt)return;
   if(receipt.channel!==srtChannel.value)throw editorError('receiptWrongChannel',{receipt:receipt.channel,selected:srtChannel.value});
   attachedReceipts.push(receipt);refreshSrtOrigins(receipt);
@@ -2071,7 +2074,7 @@ srtApply.onclick=()=>{
   if(a.receipt){origin.audio_file=a.receipt.audio_file;origin.audio_sha256=a.receipt.audio_sha256;}
   const additions=got.map((c,i)=>{const start=c.s+a.shift,cue=/** @type {any} */({id:uid+i,start,end:c.e+a.shift,spk:'',text:c.text,orig:c.text,origNo:c.no,st:0,ovl:false,srt_source:origin,srt_range:[c.s,c.e]});
    // Same rule as legacy zero-length entries: a 0.1 s placeholder that must be adjusted before review.
-   if(c.e===c.s){cue.end=start+0.1;cue.timing_review={reason:'srt_zero_duration',original_start:start,original_end:start,placeholder_seconds:0.1,origin_t0_utc:new Date(T0*1000).toISOString()};}
+   if(c.e===c.s){cue.end=start+0.1;cue.timing_review={reason:'srt_zero_duration',original_start:start,original_end:start,placeholder_seconds:0.1,origin_t0_utc:isoAt(T0)};}
    return cue;});
   const zero=additions.filter(c=>c.timing_review).length;
   // Source/format/alignment checks and confirmation have all completed before
@@ -2097,7 +2100,8 @@ hail();
 // Removes this recording's browser copies and stops writing new ones until the page is reloaded.
 function caseKeys(){
  const keys=new Set([KEY,SKEY,LEFT,PLACE,...(ctx.legacy||[]).flatMap(L=>[L.key,L.key+':extra'])]);
- const prefix='vdrreview4:'+ctx.recordingId+':';
+ const prefix='vdrreview4:'+(ctx.keptAs||ctx.recordingId)+':';
+ if(ctx.contentId)keys.add('vdrreview4:'+ctx.contentId+'_same');
  for(let i=0;i<localStorage.length;i++){
   const key=localStorage.key(i);
   if(key?.startsWith(prefix))keys.add(key);
@@ -2159,14 +2163,14 @@ if(oldProgress.length){
  const picker=$('legacyChoice');picker.innerHTML='';
  oldProgress.sort((a,b)=>a.t0-b.t0).forEach((L,i)=>{
   const op=document.createElement('option');op.value=String(i);
-  ownText(op,()=>tr('legacyOption',{time:new Date((L.t0+LT)*1000).toISOString().replace('T',' ').slice(0,19),count:Object.values(L.data.state).reduce((n,a)=>n+a.length,0)}));
+  ownText(op,()=>tr('legacyOption',{time:isoAt((L.t0+LT)).replace('T',' ').slice(0,19),count:Object.values(L.data.state).reduce((n,a)=>n+a.length,0)}));
   picker.appendChild(op);
  });
  $('legacyApply').onclick=()=>{
   if(!confirm(tr('legacyCacheConfirm')))return;
   const L=oldProgress[+picker.value],d=L.data;
   try{const x=JSON.parse(localStorage.getItem(L.key+':extra')||'null');
-   const next=prepareImport({...d,version:3,t0_utc:new Date(L.t0*1000).toISOString(),tz_hours:LT/3600,
+   const next=prepareImport({...d,version:3,t0_utc:isoAt(L.t0),tz_hours:LT/3600,
     spks:d.spks||DEFAULT_SPK.slice(),spkColor:d.spkColor||{},extra:x||ctx.defaultExtra},true);
    // Old deletes left readbacks pointing at removed cues. Repair them as every other load path does, or no save can succeed.
    const repaired=VDRProject.checkRepetitions(next.state,true);

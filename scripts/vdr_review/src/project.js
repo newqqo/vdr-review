@@ -119,15 +119,22 @@ function validateTimingReview(value, cue) {
     fail('project.timingMismatch');
   if (cue.st !== 0) fail('project.timingUnreviewed');
 }
+/**
+ * A case file for the recording that is open, checked. contentId: the id of the recording's files whatever their folder is called;
+ * keptAs: the id that an earlier name of the folder gave, when this browser knows the recording under it.
+ * @param {any} data @param {any} recordingId @param {{allowLegacy?: boolean, contentId?: string, keptAs?: string}} [options]
+ */
 function validateImport(data, recordingId, options) {
   record(data, label('label.project'));
   if (!HASH.test(recordingId || '')) fail('project.unverifiedImport');
-  const expected = recordingId.toLowerCase(), legacy = data.version === 3;
+  const expected = recordingId.toLowerCase(), legacy = data.version === 3, content = options?.contentId || '';
+  const same = id => id === expected || !!options?.keptAs && id === options.keptAs;
   if (legacy && !(options && options.allowLegacy === true)) fail('project.legacyConfirmation');
   // Version 5 marks a shared srt_sources table. Releases before 1.8.1 read only version 4 and would
   // keep the table indexes without the table, so they must refuse these files.
   if (data.version !== 4 && data.version !== 5 && !legacy) fail('project.version');
-  if (!legacy && (!HASH.test(data.recording_id || '') || data.recording_id.toLowerCase() !== expected)) fail('project.sourceMismatch');
+  if (!legacy && (!HASH.test(data.recording_id || '') || !same(data.recording_id.toLowerCase()) && !(content && data.content_id === content)))
+    fail(content && !data.content_id ? 'project.sourceMismatchOlder' : 'project.sourceMismatch');
   if (legacy && own(data, 'recording_id') && (!HASH.test(data.recording_id || '') || data.recording_id.toLowerCase() !== expected)) fail('project.legacySourceMismatch');
   const t0 = isoTime(data.t0_utc);
   const source = record(data.state, label('label.channels')), state = {}, ids = new Set();
@@ -187,6 +194,7 @@ function validateImport(data, recordingId, options) {
   }
   delete out.srt_sources;
   out.version = 4; out.recording_id = expected; out.t0_utc = t0; out.state = state;
+  if (content) out.content_id = content; else if (own(out, 'content_id') && !HASH.test(out.content_id)) delete out.content_id;
   out.uid = Math.max(data.uid || 1, maxId + 1);
   if (legacy) out.migration = { from_version: 3, source_binding: 'explicit_user_confirmation', note: '舊版主檔未記錄錄音指紋；來源由使用者人工確認' };
   return out;
@@ -393,7 +401,7 @@ function joinNotes(mine, theirs) {
 function mergeProjects(current, incoming, { since, plain = [], same = !!since } = {}) {
   if (!current || current.version !== 4 || !incoming || (incoming.version !== 4 && incoming.version !== 5))
     fail('project.mergeVersion');
-  const base = createProject(current), other = validateImport(incoming, base.recording_id);
+  const base = createProject(current), other = validateImport(incoming, base.recording_id, { contentId: base.content_id });
   const t0 = Date.parse(base.t0_utc), theirT0 = Date.parse(other.t0_utc), timeShiftSeconds = (theirT0 - t0) / 1000;
   const idMap = {}, duplicates = [], conflicts = [], added = [], changes = [], clashes = [];
   const starts = new Map(), nodes = new Map(), dependants = new Map(), ready = [], here = new Map();
@@ -540,7 +548,7 @@ function mergeProjects(current, incoming, { since, plain = [], same = !!since } 
   let alike;
   const subtitles = new WeakMap();
   const readIn = source => {
-    if (!subtitles.has(source)) subtitles.set(source, { ...source, imported_at_utc: null });
+    if (!subtitles.has(source)) subtitles.set(source, source.srt_sha256 ? { srt_sha256: source.srt_sha256 } : { ...source, imported_at_utc: null });
     return subtitles.get(source);
   };
   const words = (ch, c) => ch + ' ' + cueTick(c.start) + ' ' + cueTick(c.end) + ' ' + c.text;

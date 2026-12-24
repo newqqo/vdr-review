@@ -48,6 +48,7 @@ const rows=[
  ['project.unverifiedImport','尚未驗證目前錄音來源，不能載入案件主檔','Verify the current recording source before loading a case project','現在の録音ソースを検証してから案件プロジェクトを読み込んでください','尚未验证当前录音来源，不能加载案件主文件'],
  ['project.legacyConfirmation','這是未綁定錄音來源的舊版進度；須先確認來源後明確轉換，不能直接載入','This legacy progress is not bound to a recording; confirm its source and explicitly convert it before loading','この旧版の進捗には録音ソースが紐付いていません。ソースを確認して明示的に変換してください','这是未绑定录音来源的旧版进度；须先确认来源后明确转换，不能直接加载'],
  ['project.version','不支援這個案件主檔版本，請勿載入其他檔案','Unsupported case project version; do not load unrelated files','この案件プロジェクトのバージョンには対応していません。別の種類のファイルを読み込まないでください','不支持这个案件主文件版本，请勿加载其他文件'],
+ ['project.sourceMismatchOlder','案件主檔與目前錄音來源不同，已停止載入。若是同一份錄音，請用存檔時的資料夾名稱與層級開啟','The project does not match the current recording; loading stopped. If it is the same recording, open it with the folder name and level used when the project was saved','案件プロジェクトと現在の録音ソースが異なるため、読み込みを停止しました。同じ録音の場合は、保存時と同じ名前・階層のフォルダーから開いてください','案件主文件与当前录音来源不同，已停止加载。若是同一份录音，请用保存时的文件夹名称与层级打开'],
  ['project.sourceMismatch','案件主檔與目前錄音來源不同，已停止載入','The project does not match the current recording; loading stopped','案件プロジェクトと現在の録音ソースが異なるため、読み込みを停止しました','案件主文件与当前录音来源不同，已停止加载'],
  ['project.legacySourceMismatch','舊版進度記錄的錄音來源不符','The legacy progress recording source does not match','旧版の進捗に記録された録音ソースが一致しません','旧版进度记录的录音来源不符'],
  ['project.channel','不支援的聲道名稱：{channel}','Unsupported channel name: {channel}','未対応のチャンネル名：{channel}','不支持的声道名称：{channel}'],
