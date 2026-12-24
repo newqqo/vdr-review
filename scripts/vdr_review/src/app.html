@@ -302,7 +302,9 @@ body:not(.editing) .adv{display:none!important}body.editing .simple-only{display
 #map{position:relative;flex:1;min-height:0;isolation:isolate;z-index:0;border-top:1px solid var(--grid);border-radius:0 0 7px 7px;background:#dfeef3}
 #map .leaflet-bar,#map .leaflet-control-layers{border:1px solid #9eb8c5;box-shadow:0 2px 6px #18384512}
 #map .leaflet-control-layers,#map .leaflet-control-layers-list{max-width:calc(100cqw - 90px)}
-#map .leaflet-control-layers-toggle{color:var(--navy);font-weight:600}
+#map .leaflet-control-layers-toggle{color:var(--navy);font-weight:600;text-decoration:none}
+#map .leaflet-control-layers-expanded{padding:0}#map .leaflet-control-layers-expanded .leaflet-control-layers-toggle{display:block;text-align:right}
+#map .leaflet-control-layers-expanded .leaflet-control-layers-list{padding:2px 10px 6px 8px}
 .map-measure{display:grid;place-items:center;width:30px;height:30px;min-height:0;padding:0;border:0;border-radius:3px;background:#fff;color:var(--navy)}
 #map.measuring,#map.measuring .leaflet-interactive{cursor:crosshair}#map.measuring .leaflet-interactive{pointer-events:none}
 .leaflet-tooltip.measure-label{padding:3px 7px;font-weight:600;font-variant-numeric:tabular-nums;color:#a3126b}
@@ -816,7 +818,7 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
  <summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 10v4m4-9v14m5-17v20m5-15v10m4-7v4"/></svg><span data-i18n="layout.wave">波形</span></summary>
  <div class="tool-window">
   <div class="tool-scroll"><div id="edwaves" aria-label="各聲道同步聲音活動波形" data-i18n-aria-label="ui.waveAria" title="點聲道切軌；點波形跳時間。灰底尚未分析，斜線缺段。" data-i18n-title="ui.waveHint">
-  <div class="wave-toolbar"><label><span data-i18n="wave.range">範圍</span> <select id="edwaveScale" aria-label="同步波形顯示範圍" data-i18n-aria-label="ui.waveRange"><option value="30" data-i18n="ui.thirtySeconds">30 秒</option><option value="60" selected data-i18n="ui.oneMinute">1 分鐘</option><option value="120" data-i18n="ui.twoMinutes">2 分鐘</option><option value="300" data-i18n="ui.fiveMinutes">5 分鐘</option></select></label><span id="edwaveStatus" role="status"></span><span id="edwaveRange" class="note"></span></div>
+  <div class="wave-toolbar"><label><span data-i18n="wave.range">範圍</span> <select id="edwaveScale" aria-label="同步波形顯示範圍" data-i18n-aria-label="ui.waveRange"><option value="line" id="edwaveLine" data-i18n="ui.waveLine" disabled>這一句</option><option value="30" data-i18n="ui.thirtySeconds">30 秒</option><option value="60" selected data-i18n="ui.oneMinute">1 分鐘</option><option value="120" data-i18n="ui.twoMinutes">2 分鐘</option><option value="300" data-i18n="ui.fiveMinutes">5 分鐘</option></select></label><span id="edwaveStatus" role="status"></span><span id="edwaveRange" class="note"></span></div>
   <div class="erow" id="vhfseg" aria-label="目前聲道的可視聲音活動段" data-i18n-aria-label="ui.activityAria"></div>
   <div id="edwaveRows"><canvas id="edwave" class="wave-canvas"></canvas></div>
  </div></div>
@@ -852,7 +854,7 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
   <span><span id="otherDims" data-i18n="ui.otherDimensions">對方</span> <span id="tLA">A</span><input type="number" min="0" max="10000" id="tA" aria-labelledby="otherDims tLA"> <span id="tLB">B</span><input type="number" min="0" max="10000" id="tB" aria-labelledby="otherDims tLB"> <span id="tLC">C</span><input type="number" min="0" max="10000" id="tC" aria-labelledby="otherDims tLC"> <span id="tLD">D</span><input type="number" min="0" max="10000" id="tD" aria-labelledby="otherDims tLD"></span><button id="recalc" data-i18n="ui.recalculate">重新計算</button></div>
  <details class="info"><summary data-i18n="ui.noteToggle">ⓘ 說明</summary><div class="note" data-i18n="ui.dimensionsHint">A／B／C／D＝AIS 天線到船艏／船艉／左舷／右舷的距離（公尺）。</div></details>
 </details></div>
-<div class="plot-top"><select id="plotRange" aria-label="曲線的範圍" data-i18n-aria-label="ui.plotRange"><option value="0" selected data-i18n="ui.plotAll">全程</option><option value="600" data-i18n="ui.plotFive">前後 5 分鐘</option><option value="120" data-i18n="ui.plotOne">前後 1 分鐘</option></select><div id="plotLegend" class="plot-legend"></div><div class="plot-export"><span class="note" id="valuesNote" role="status"></span><button type="button" id="valuesCsv" class="chip ghost" title="船位、航速、舵角、俥鐘等，每隔幾秒一列；太久沒更新的留空" data-i18n-title="ui.valuesHint" data-i18n="ui.valuesCsv">⤓ 數值 CSV</button><select id="valuesStep" aria-label="取值間隔" data-i18n-aria-label="ui.valuesStep"></select></div></div>
+<div class="plot-top"><select id="plotRange" aria-label="曲線的範圍" data-i18n-aria-label="ui.plotRange"><option value="0" selected data-i18n="ui.plotAll">全程</option><option value="600" data-i18n="ui.plotFive">前後 5 分鐘</option><option value="120" data-i18n="ui.plotOne">前後 1 分鐘</option></select><div id="plotLegend" class="plot-legend"></div><div class="plot-export"><span class="note" id="valuesNote" role="status"></span><button type="button" id="valuesCsv" class="chip ghost" title="整個時段的船位、航速、舵角、俥鐘等，每隔幾秒一列；太久沒更新的留空" data-i18n-title="ui.valuesHint" data-i18n="ui.valuesCsv">⤓ 數值 CSV</button><select id="valuesStep" aria-label="取值間隔" data-i18n-aria-label="ui.valuesStep"></select></div></div>
 <div class="plot-wrap"><canvas id="cv" width="2400" height="600"></canvas><div id="cvHover" class="plot-hover" hidden></div><div id="cvRead" class="plot-read" role="status" hidden></div></div>
 <details class="info"><summary data-i18n="ui.noteToggle">ⓘ 說明</summary><div class="note" data-i18n="ui.chartHint">滑鼠移到圖上可讀該秒的數值，點圖跳到該秒。兩船船體距離由船體模型推估。</div><div class="note" id="trendHint" data-i18n="ui.trendHint" hidden>線斷開＝沒有新資料；俥鐘淡線＝超過 2 分鐘沒更新。水深 0 可能是測不到海底。</div></details>
 <h2 style="font-size:15px;margin:10px 0 4px"><span id="eventNotesTitle" data-i18n="ui.eventNotes">事件筆記</span></h2>
@@ -869,7 +871,7 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
 <details id="rawDetails" class="tool" hidden>
  <summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></svg><span data-i18n="layout.raw">原始句子</span><span class="tab-count" id="rawCount"></span></summary>
  <div class="tool-window">
-  <div class="tool-scroll"><input id="rawFilter" type="search" class="rawfilter" data-i18n-placeholder="ui.rawFilter" placeholder="篩選，例如 ETL、$RC 或 ALR" data-i18n-aria-label="ui.rawFilter" aria-label="篩選，例如 ETL、$RC 或 ALR"> <button type="button" id="rawCsv" class="chip ghost" title="目前列出的句子，依時間" data-i18n-title="ui.rawCsvHint" data-i18n="ui.rawCsv">⤓ CSV</button> <span class="note" id="rawCsvNote" role="status"></span><div id="rawList"></div></div>
+  <div class="tool-scroll"><input id="rawFilter" type="search" class="rawfilter" data-i18n-placeholder="ui.rawFilter" placeholder="篩選，例如 ETL、$RC 或 ALR" data-i18n-aria-label="ui.rawFilter" aria-label="篩選，例如 ETL、$RC 或 ALR"> <button type="button" id="rawCsv" class="chip ghost" title="整個時段符合篩選的句子，依時間" data-i18n-title="ui.rawCsvHint" data-i18n="ui.rawCsv">⤓ CSV</button> <span class="note" id="rawCsvNote" role="status"></span><div id="rawList"></div></div>
  </div>
 </details>
 <details id="dataDetails" class="tool">

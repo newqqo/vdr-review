@@ -159,6 +159,27 @@ def test_zoom_and_resize_share_range_and_decode_failure_is_visible_not_silence()
     assert result["requests"] == 2
 
 
+def test_the_range_menu_names_what_is_shown_and_any_length_widens_a_framed_line():
+    result = in_multitrack(r"""
+(async()=>{
+ await settle();const seen=[],see=()=>seen.push([$('edwaveScale').value,...range(),$('edwaveLine').disabled]);
+ const pick=async v=>{$('edwaveScale').value=v;$('edwaveScale').onchange();await settle();see();};
+ see();await pick('30');
+ editor.state().A1.push({...cue,start:100,end:102});editor.changed();selectCue(1);await settle();see();
+ await pick('30');await pick('line');
+ au.currentTime=200;await settle();see();
+ console.log(JSON.stringify(seen));
+})();
+""")
+    whole, half, framed = result[0], result[1], ["line", 98, 104, False]
+    assert whole[0] == "60" and whole[2] - whole[1] == 60 and whole[3] is True
+    assert half[0] == "30" and half[2] - half[1] == 30
+    assert result[2] == framed
+    assert result[3][0] == "30" and result[3][2] - result[3][1] == 30
+    assert result[4] == framed
+    assert result[5][0] == "30" and result[5][1] <= 200 <= result[5][2]
+
+
 def test_the_times_on_the_waveform_are_clock_times_that_do_not_cover_each_other():
     result = in_multitrack(r"""
 (async()=>{

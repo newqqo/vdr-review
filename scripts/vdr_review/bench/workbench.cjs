@@ -86,7 +86,7 @@ module.exports=async function workbench({app,html,epoch,series,digest,stamp,now,
   storage.set('vdrreview:basemap','blank');
   function layer(arg,options={}){
     const members=new Set(options.layers);
-    const o={options,addTo(map){map.members.add(o);return o},getContainer:()=>get('map'),getElement:()=>null,
+    const o={options,addTo(map){map.members.add(o);return o},getContainer:()=>get('map'),getElement:()=>null,expand(){},collapse(){},
       members,hasLayer:l=>members.has(l),removeLayer(l){members.delete(l);return o},clearLayers(){members.clear();return o},
       setLatLngs(points){o.points=points;return o},setLatLng(point){o.point=point;return o}};
     for(const k of ['on','panTo','setView','bindTooltip','unbindTooltip','setTooltipContent','addBaseLayer','addOverlay','invalidateSize','remove'])o[k]=()=>o;

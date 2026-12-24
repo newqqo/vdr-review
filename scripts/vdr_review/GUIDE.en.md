@@ -222,7 +222,7 @@ Lines you type yourself need no confirming. Lines imported from subtitles are ma
 
 ## Map and AIS
 
-- Above the map are "Follow" and "+ Charts"; the scale bar is at the bottom left. "Layers" turns AIS targets, aids and base stations, the latitude/longitude lines, charts and the basemap on and off, and sets the vectors and the trail. "Aids to navigation (areas)" have no names, some follow the frames of the charts, and they are off by default.
+- Above the map are "Follow" and "+ Charts"; the scale bar is at the bottom left. "Layers" opens with one click and closes with the next; it turns AIS targets, aids and base stations, the latitude/longitude lines, charts and the basemap on and off, and sets the vectors and the trail. "Aids to navigation (areas)" have no names, some follow the frames of the charts, and they are off by default.
 - A vector is a line from the ship to where it will be in so many minutes at its present speed and course over ground. Choose 1, 3, 6 or 12 minutes, or hide them; the default is 3 minutes and the browser remembers the choice. There is no vector without a speed or course, below 0.2 kn, or for an AIS target with no report for over 3 minutes.
 - The trail shows own ship's outline over the last 10 minutes, every 10, 20 or 30 seconds. It needs own ship's dimensions.
 - Dragging the map or pressing the arrow keys turns "Follow" off. "Back to own ship" turns it on again.
@@ -253,7 +253,7 @@ In the Transcribing layout these are the tabs below the map. Press a name to ope
 
 ### Waves
 
-Sound activity on each channel. Click a channel to switch to it; click the waveform to go to that time. A click on an activity part above plays only that part and stops; click it again to hear it from the start, or press the space bar to go on from where it stopped. To hear it over and over, press "Repeat" above the typing box. Gray has not been analyzed yet and hatching is missing audio; neither means silence. The height only helps you find places to listen. It does not show loudness, who is speaking, or that someone is certainly speaking.
+Sound activity on each channel. Click a channel to switch to it; click the waveform to go to that time. A click on an activity part above plays only that part and stops; click it again to hear it from the start, or press the space bar to go on from where it stopped. To hear it over and over, press "Repeat" above the typing box. Choosing a line shows only the few seconds around it, and "Range" then says "This line"; choose a length to see more. Gray has not been analyzed yet and hatching is missing audio; neither means silence. The height only helps you find places to listen. It does not show loudness, who is speaking, or that someone is certainly speaking.
 
 ### Events
 
@@ -324,7 +324,7 @@ Sound activity on each channel. Click a channel to switch to it; click the wavef
 - If there is a transcript, the top row marks when each line was spoken and its words, so you can compare when an order was heard, when the rudder moved and when the ship began to turn.
 - A line breaks where there is no new data; values in between are not guessed. A telegraph line with no update for 2 minutes turns faint. Depths are drawn apart by the echo sounder's reference; some echo sounders send 0 when they lose the bottom.
 - The distance between ships is an estimate from hull models. Under "Vessel sizes and other vessel", A/B/C/D of both ships (the distances from the AIS antenna to bow, stern, port and starboard, in meters) come from AIS; if they are missing or wrong, correct them and press "Recalculate". A and C both 0 mean that the place of the antenna is not known: no hull is drawn and no distance worked out. Another vessel without a heading is given her course instead, but not below 0.5 knots. For another ship lying still the middle position of the whole range is used ("Other vessel moored" is ticked for you and can be changed), otherwise its AIS track is interpolated, but not between positions too far apart, as in "Closest in the period"; the tooltip of "Hull distance" at the top says which. The curve breaks where the position or heading of either ship is not known; where the hulls could have been closer without a heading, "Model closest" gives the distance between the antennas instead. "Closest in the period" under "AIS targets" always follows the track, so the two may differ by a few meters, and the closest moment by a few seconds. Where the distance stays at 0, the first such moment is listed.
-- "Values CSV" saves the plotted values, with position, COG and wind, as a table; see "[Values CSV](#values-csv)".
+- "Values CSV" saves the values of the whole period, not only the range shown, with position, COG and wind, as a table; see "[Values CSV](#values-csv)".
 - Event notes are edited here; for the format see [Time correction](#time-correction). Notes dated outside the loaded period stay in the box but are not listed as events; their line numbers are shown below it.
 
 ### Inputs
@@ -343,7 +343,7 @@ If the recording has no rudder, order or speed sentences, "Conning" and the curv
 
 Each source's latest sentence at or before the playback position, exactly as the VDR received it, checksum included, without corrections. Click ▸ for the 10 sentences before and 5 after; click a time to go there. The filter ignores case and matches anywhere in the sentence.
 
-"⤓ CSV" saves the sentences that pass the filter to a file; see "[Raw sentences CSV](#raw-sentences-csv)".
+"⤓ CSV" saves all sentences of the period that pass the filter, not only the rows shown, to a file; see "[Raw sentences CSV](#raw-sentences-csv)".
 
 ### Recording
 
