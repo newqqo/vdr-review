@@ -614,7 +614,8 @@ def test_typing_is_debounced_and_undo_keeps_each_independent_edit():
  await load(front());au.currentTime=3;$('edadd').onclick();selectId(1);
  const row={dataset:{id:'1'}}, t={style:{},classList:{contains:()=>true},closest:()=>row};
  let writes=0;
- localStorage.setItem=(k,v)=>{writes++;storage.set(k,v);};
+ // Where playback stopped is kept beside the lines and is not one of their writes.
+ localStorage.setItem=(k,v)=>{if(k!=='bound-key_at')writes++;storage.set(k,v);};
  for(const value of ['中','中文','中文輸入']){t.value=value;$('edlist').events.input({target:t});}
  const before={writes,dirty:editor.dirty(),text:editor.state().A1[0].text,st:editor.state().A1[0].st};
  listeners.pagehide();
