@@ -63,7 +63,7 @@ const cases = {
     const gap = send(both).filter((_, i) => i % every < every - 4);
     return {
       found: roles(c), mixed: new Set(c.values.rpm.filter(x => x.n === 'TST2').map(x => x.role)).size,
-      labels: shown(c, 300).map(r => r[0]), english: shown(c, 300, 'en').map(r => r[0]), drawn: lane.series.map(s => [s.order, s.step]),
+      labels: shown(c, 300).map(r => r[0]), english: shown(c, 300, 'en').map(r => r[0]), drawn: lane.series.map(s => [s.order, s.step]), legend: lane.series.map(s => s.brief()),
       first: roles(read(send(i => both(i).reverse()))),
       // An order that sends the over-range value first.
       invalid: roles(read(send(i => i && order(i) !== order(i - 1) ? [['TST1', shaft[i]], ['TST2', 1639]] : both(i)))),
