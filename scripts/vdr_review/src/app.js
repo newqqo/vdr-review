@@ -168,6 +168,9 @@ $('fchartAddBtn').onclick = $('layerChartsBtn').onclick = () => $('fchartAdd').c
 $('fdir').onchange = (e) => selectEntries(e.target.files, { fromInput: true });
 // Inputs of step 2, kept with a remembered folder so continuing restores the same window.
 const WINDOW_INPUTS = ['tz', 'evtdate', 'evt', 'span', 'wstart', 'wend', 'cname'];
+// Dates and times typed while the folder is still being read stay as they are when it has been read.
+const typedEarly = new Set(), reading = () => $('dirsum').hasAttribute('aria-busy');
+for (const id of ['evtdate', 'evt', 'wstart', 'wend']) $(id).addEventListener('input', () => { if (reading()) typedEarly.add(id); });
 const windowInputs = () => Object.fromEntries(WINDOW_INPUTS.map((id) => [id, $(id).value]));
 function restoreZone(saved) {
   const zone = +saved.tz;
@@ -217,6 +220,7 @@ async function selectEntries(files, { selection = ++S.selection, folderId = null
   S.entries = fromInput ? (files.length ? null : []) : files; S.folderId = folderId; S.indexKey = null; S.indexReuse = null; S.indexScreens = null; S.indexError = null;
   const box = $('dirsum'); box.hidden = false;
   if (!files.length) { box.removeAttribute('aria-busy'); text('dirsum', 'noFiles'); return; }
+  if (!reading()) typedEarly.clear();
   box.setAttribute('aria-busy', 'true'); // until the summary below is final
   if (restore) restoreZone(restore);
   text('dirsum', 'indexingFiles', { count: files.length });
@@ -378,6 +382,7 @@ async function selectEntries(files, { selection = ++S.selection, folderId = null
     + (sum(ix.partly_not_audio_files) ? '<br><span class="warn">' + esc(tr('ituPartly', { count: sum(ix.partly_not_audio_files), blocks: ix.erased_blocks })) + '</span>' : '')
     + (sum(ix.short_files) ? '<br><span class="note">' + esc(tr('ituShort', { count: sum(ix.short_files), list: perCh(ix.short_files) })) + '</span>' : '')
     + (ix.files.pcm_copies ? '<br><span class="note">' + esc(tr('ituPcm', { count: ix.files.pcm_copies })) + '</span>' : '');
+  const emptyLogs = S.cls.logs.filter((l) => (l.size ?? l.file?.size) === 0).length;
   const zone = () => (TZ >= 0 ? '+' : '') + TZ / 3600, runs = (ix || vx || dm || hl)?.alignment;
   const timing = () => runs ? tr('recordTimingRuns', { zone: zone(), off: Math.max(0, ...Object.values(runs).flat().map(r => r.max_off_s)).toFixed(2) })
     : fu ? tr('recordTimingFuruno', { zone: zone(), shift: Math.max(...Object.values(fu.alignment).flat().map(r => -r.shift_s), 0).toFixed(2) })
@@ -386,14 +391,15 @@ async function selectEntries(files, { selection = ++S.selection, folderId = null
     + unreadLine() + silentLine() + furunoLines() + hldbLines() + dm100Lines() + veeLines() + ituLines()
     + (S.cls.outsideRoot?.length ? '<br><span class="warn">' + esc(tr('outsideRoot', { count: S.cls.outsideRoot.length })) + '</span>' : '')
     + '<br>' + (logsCount ? '<span class="ok">' + esc(tr('logsFound')) + '</span>' : '<span class="warn">' + esc(tr(unsupportedCount ? 'logsUnsupported' : 'logsAbsent', { count: unsupportedCount })) + '</span>')
+    + (emptyLogs ? '<br><span class="warn">' + esc(tr('logsEmpty', { count: emptyLogs })) + '</span>' : '')
     + (probs.length ? '<br><span class="warn">⚠ ' + esc(probs.map(read => read()).join('; ')) + '</span>' : '')
     + (S.indexReuse ? '<br><span class="note">' + esc(tr('indexReused', { count: S.indexReuse.files, date: fmtDT(S.indexReuse.computedAt) })) + '</span> <button type="button" id="indexFresh" class="ghost">' + esc(tr('indexFresh')) + '</button>' : '')
     + (restore ? '<br><span class="note">' + esc(tr('windowRestored')) + '</span>' : '')
     + '<details><summary class="note">' + esc(tr('details')) + '</summary>' + lines.map(line => line()).join('<br>') + '<br>' + coverage() + esc(timing()) + '</details>');
-  $('evtdate').value = fmtDT(first).slice(0, 10) === fmtDT(last - 1).slice(0, 10) ? fmtDT(first).slice(0, 10) : '';
-  $('wstart').value = fmtDT(first); $('wend').value = fmtDT(last);
+  const whole = { evtdate: fmtDT(first).slice(0, 10) === fmtDT(last - 1).slice(0, 10) ? fmtDT(first).slice(0, 10) : '', wstart: fmtDT(first), wend: fmtDT(last) };
+  for (const [id, value] of Object.entries(whole)) if (!typedEarly.has(id)) $(id).value = value;
   setWindowFromEvent();
-  if (restore) restoreWindow(restore);
+  if (restore && !typedEarly.size) restoreWindow(restore);
   S.canLoad = ok; $('loadbtn').disabled = !ok || S.csvReading; box.removeAttribute('aria-busy');
   if (folderId) VDRLocal.updateFolder(folderId, { cover: S.cover }).then(renderRecent).catch(() => {});
 }
@@ -474,6 +480,7 @@ async function openHandle(handle, options) { return openHandles([handle], option
 async function openHandles(handles, options) {
   const selection = ++S.selection, box = $('dirsum');
   S.cls = null; S.cover = null; S.identity = S.contents = null; S.canLoad = false; S.jrcConfig = null; $('loadbtn').disabled = true;
+  if (!reading()) typedEarly.clear();
   box.hidden = false; box.setAttribute('aria-busy', 'true'); text('dirsum', 'listingFolder', { count: 0 });
   const entries = [];
   let failed = null;
@@ -602,7 +609,7 @@ $('fchart').onchange = async (e) => {
   if (!files.length) return;
   const box = $('chartsum'); box.hidden = false; box.setAttribute('aria-busy', 'true'); text('chartsum', 'chart.reading');
   const { layers, failed } = await readCharts(files);
-  if (layers.length) S.charts = layers;   // when none could be read, those chosen before stay
+  if (layers.length) { const before = S.charts; S.charts = layers; S.addCharts?.(layers, before); }   // when none could be read, those chosen before stay
   box.removeAttribute('aria-busy');
   html('chartsum', () => chartSummary(S.charts, failed));
 };

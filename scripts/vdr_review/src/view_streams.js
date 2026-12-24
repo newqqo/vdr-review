@@ -125,6 +125,7 @@ function create(deps) {
       const screenUnits = sc ? [...screenFrameInfo].sort((a, b) => a[0].localeCompare(b[0])) : [];
       const usedMember = (n) => /^audio\d+$/.test(n) ? (Object.values(S.cls.channelInfo || {}).some(c => c.member === n) ? 'audio' : 'inactive') : n === 'serial' ? 'serial' : n === 'configure' ? 'configure'
         : /^radar\d+(?:_\d+)?$/.test(n) && ex?.radar.some(f => f.member === n) ? 'radar' : n === 'sporadic' && ex?.sporadicRead ? 'sporadic'
+        : n === 'alarmblock' && ex?.alarms.length ? 'alarms' : /^v(?:dr|lc\w*)_version$/.test(n) ? 'version'
         : /^attachedinfo\d+$/.test(n) ? chartsMember(+n.slice(12)) : null;
       // attachedinfo<n> goes with the radar<k>_<n> screens: read when those screens were read; charts listed only for ECDIS inputs.
       const chartsMember = (n) => { const fs = ex?.radar.filter(f => +String(f.member).split('_')[1] === n) || [];

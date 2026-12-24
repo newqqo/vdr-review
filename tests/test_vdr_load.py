@@ -178,3 +178,13 @@ def test_a_corrected_chart_file_takes_the_place_of_the_earlier_one():
     assert sorted(r["held"]) == [1, 1, 3]
     # All layers of the earlier file go, also those the later one has under another name or not at all; a file that cannot be read replaces nothing.
     assert r["later"] == r["unread"] == [[lights, 3]] and r["names"] == ["a.zip/light_P_2", "b.zip/light_P_1"]
+
+
+def test_times_typed_and_charts_chosen_while_files_are_still_being_read_are_kept():
+    r = case("early")
+    whole = ["2030-01-01", "", "2030-01-01 08:00:00", "2030-01-01 08:06:00"]
+    assert r["none"] == [whole, whole]
+    assert r["incident"][0][:2] == ["2030-01-01", "08:03"] and r["start"][0] == ["2030-01-01", "", "2030-01-01 08:01:00", "2030-01-01 08:06:00"]
+    assert r["start"][1] == whole                       # they belong to the folder that was being read
+    assert r["message"] == "完成" and r["drawn"] == [["light_P_1"]]
+    assert "1 個航行資料檔是空的" in r["summary"]

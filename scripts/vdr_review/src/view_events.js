@@ -18,7 +18,7 @@ function create(deps) {
   // 只列載入時段內的變化；點時間跳過去。
   const vdrAlarms = [], vdrPrev = new Map();
   for (const a of [...(S.extras?.alarms || [])].sort((x, y) => x.t - y.t)) {
-    const key = a.id + ',' + a.instance;
+    const key = [a.id, a.instance, a.follows || ''].join();
     vdrAlarms.push({ ...a, kind: 'vdr', port: null, talker: '', prev: vdrPrev.get(key) || null });
     vdrPrev.set(key, { state: a.state });
   }

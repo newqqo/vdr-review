@@ -51,6 +51,14 @@ const traffic = to => Array.from({ length: Math.ceil(to / 50) }, (_, i) => rec(i
 const among = (...records) => [...traffic(600), ...records].sort((a, b) => a.t - b.t);
 
 const cases = {
+  /** Per-stream export of a FURUNO VDR: every acknowledgement has the same words; its number says which alarm it belongs to. */
+  async acknowledged() {
+    const line = (second, rest) => '031/04/06/07/00/' + second + '/000/1:<1,2,3>:1|' + rest + '|';
+    const text = [line(10, 'Alarm|MADE UP 1|301|Occurrence'), line(12, 'Alarm|MADE UP 2|302|Occurrence'), line(20, 'Alarm ACK|Alarm Ack|301|RAP'),
+      line(30, 'Alarm ACK|Alarm Ack|302|VDR'), line(40, 'Alarm|MADE UP 1|301|Recovery'), line(50, 'Alarm ACK|Alarm Ack|301|VDR')].join('\n');
+    const { alarms } = VDRFuruno.parseAlarmText(text, T0, true);
+    return (await open(traffic(600), { extras: { digital: [], errors: [], alarms } })).list().filter(row => /MADE UP|Ack/.test(row));
+  },
   /** The description that comes in a second sentence belongs to one occurrence; two alerts of one kind are told apart by their instance. */
   async alerts() {
     const twice = await open(among(alf(10, 2, 1, 'V'), more(10.1, 1, 'TARGET 111'), alf(60, 1, 2, 'N'), alf(300, 2, 3, 'V'), more(300.1, 3, 'TARGET 222'), alf(330, 1, 4, 'A'), alf(400, 1, 5, 'N'), alf(500, 1, 6, 'V')));

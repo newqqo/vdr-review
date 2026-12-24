@@ -127,6 +127,13 @@ console.log(JSON.stringify({n:x.length,skipped:x.skipped,first:x[0],last:x[x.len
     assert r["last"]["t"] == 1792749600750 and r["last"]["s"].startswith("$HEHDT")
 
 
+def test_a_line_from_just_before_the_hour_or_after_the_clock_was_set_back_keeps_its_own_hour():
+    r = node("""const read=(minute,...lines)=>{const start=Date.UTC(2030,0,1,10,minute);
+  return V.parseLog(new Uint8Array(Buffer.from(lines.map(l=>l+';S1;$SYNTH').join('\\r\\n'))),start,{format:'hldb',path:'p'}).map(x=>(x.t-start)/1000);};
+console.log(JSON.stringify([read(0,'59:59.90','00:00.90'),read(0,'00:01.50','59:58.50','00:00.50'),read(55,'55:00.00','59:59.50','00:00.50')]));""")
+    assert r == [[-0.1, 0.9], [1.5, -1.5, 0.5], [0, 299.5, 300.5]]
+
+
 def test_hldb_paths_are_recognised_only_inside_an_hour_folder_with_a_matching_name():
     r = node("""console.log(JSON.stringify(['VDR/2026102309/20261023095920_1.ogg','VDR/2026102309/20261023095920.dat',
 'VDR/2026102309/20261023095920_1.hlv','VDR/2026102309/20261023095920.ini','VDR/2026102309/digest.txt',
@@ -194,9 +201,15 @@ def test_unlisted_files_folders_without_digest_and_bad_digest_lines(export):
     assert d["folders_with_digest"] == 1 and d["unchecked_files"] == 10 and d["files"] == 14
     # Screens of that folder have no MD5 to check.
     assert sum(x["md5"] is None for x in r["screens"]) == 8
-    # A line that is not "<md5>  <name>" makes the whole list unreadable.
+    # A line that is not "<md5>  <name>", or nothing at all, as in a copy cut short: the folder counts as one without a list.
     (vdr / "2026102310" / "digest.txt").write_text("d41d8cd98f00b204e9800998ecf8427e  a.ogg\nnot a digest line\n", encoding="ascii")
-    assert index_error(export) == "core.hldb.digest"
+    for content in (None, b""):
+        if content is not None:
+            (vdr / "2026102310" / "digest.txt").write_bytes(content)
+        r = index(export)
+        d = r["hldb"]["digest"]
+        assert d["folders_with_digest"] == d["files"] == 0 and d["unchecked_files"] == 25 and not d["mismatched"] and not d["unlisted"]
+        assert "Case/VDR/2026102310/digest.txt" in r["skipped"]
 
 
 def test_mixed_rates_two_exports_and_mixed_makers_are_refused(export):

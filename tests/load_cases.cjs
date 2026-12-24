@@ -264,6 +264,26 @@ const cases = {
     await p.pick(minutes(3, ms => [g726('A1', ms), g726log(ms)]));
     return { message: await p.load(), main: !p.$('mainpane').hidden, play: typeof p.$('playbtn').onclick, coverage: p.$('coverage').textContent };
   },
+  // Dates and times typed while the folder is still being read, and charts that are still being read when loading starts.
+  async early() {
+    const fields = p => ['evtdate', 'evt', 'wstart', 'wend'].map(id => p.$(id).value);
+    const typed = async values => {
+      const p = open(), files = minutes(6, ms => [g726('A1', ms), g726log(ms)]); for (const f of files) f.delay = () => wait(5);
+      const done = p.pick(files); await wait(1);
+      for (const [id, value] of Object.entries(values)) { p.$(id).value = value; p.$(id).dispatchEvent({ type: 'input' }); }
+      await done; const first = fields(p);
+      p.$('fdir').onchange({ target: { files: minutes(6, ms => [g726('A1', ms), g726log(ms)]) } });   // typed for the folder before
+      while (p.$('dirsum').hasAttribute('aria-busy')) await wait(2);
+      return [first, fields(p)];
+    };
+    const p = open(), chart = chosen('a.zip', zip(['light_P_1.shp', points([120.3, 22.5])])); let read;
+    chart.delay = () => new Promise(done => { read = done; });
+    await p.pick([...minutes(3, ms => [g726('A1', ms), g726log(ms)]), new MemFile('EXPORT/Log/203001010000/L0030000.log', new Uint8Array(0))]);
+    const charts = p.$('fchart').onchange({ target: { files: [chart], value: 'x' } }), message = await p.load(), drawn = [], draw = p.S.addCharts;
+    p.S.addCharts = (layers, before) => { drawn.push(layers.map(l => l.name)); draw(layers, before); };
+    read(); await charts;
+    return { none: await typed({}), incident: await typed({ evtdate: '2030-01-01', evt: '08:03' }), start: await typed({ wstart: '2030-01-01 08:01:00' }), message, drawn, summary: p.$('dirsum').textContent };
+  },
   // The ninth file cannot be read while seven others are still on their way: the reason stays, no progress is written over it.
   async progress() {
     const slow = (files, lost) => { files.forEach((f, k) => { f.delay = () => wait(k < 8 ? 1 : k === 8 ? 20 : 60); f.lost = () => lost && k === 8; }); return files; };

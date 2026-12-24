@@ -228,7 +228,7 @@ def test_folder_change_during_yield_cannot_publish_the_old_index_key_or_error():
     js = source[source.index("async function selectEntries("):source.index("// Read the same files again")]
     code = js + """
 const assert=require('node:assert/strict');
-const S={selection:0},box={setAttribute(){},removeAttribute(){},style:{}},$=()=>box;
+const S={selection:0},box={setAttribute(){},removeAttribute(){},style:{}},$=()=>box,typedEarly=new Set(),reading=()=>false;
 const text=()=>{},html=()=>{},BUILD_INFO={version:'test'},sha256=()=>{},warmAudio=()=>{},blockJobs=()=>({close(){}});
 const waiting=Promise.withResolvers(),read=Promise.withResolvers(),begun=Promise.withResolvers();
 const seen=[],VDRLocal={folderKey:async files=>files[0]==='slow'?waiting.promise:files[0],
@@ -1049,7 +1049,7 @@ def test_file_input_metadata_yields_in_order_and_an_obsolete_pick_stops():
     select = source[source.index("async function selectEntries(files,"):source.index("  // Reused only when every recording")]
     code = """
 const VDRProject=require('./scripts/vdr_review/src/project.js');
-const S={selection:0},input={},box={setAttribute(){},removeAttribute(){}};
+const S={selection:0},input={},box={setAttribute(){},removeAttribute(){}},typedEarly=new Set(),reading=()=>false;
 const $=id=>id==='fdir'?input:box,text=()=>{};
 let clock=0,yields=0;
 const performance={now:()=>clock};
@@ -1131,7 +1131,7 @@ def test_folder_permission_storage_and_listing_completions_cannot_overwrite_newe
     picker = source[source.index("function folderRequest()"):source.index("// 海圖圖層")]
     code = r"""
 const assert=require('node:assert/strict');
-const S={selection:0},seen=[],errors=[],progress=[],listeners={};
+const S={selection:0},seen=[],errors=[],progress=[],listeners={},typedEarly=new Set(),reading=()=>false;
 const box={setAttribute(){},removeAttribute(){},addEventListener:(ev,fn)=>listeners[ev]=fn};
 const $=()=>box,VDR={listedPath:()=>true};
 const text=(id,key,data)=>progress.push([key,data.count]),html=id=>{if(id==='dirsum')errors.push(id)};

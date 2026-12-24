@@ -337,9 +337,24 @@ def test_previous_index_is_bound_to_the_checklist_contents(extract):
     assert result == [0, "core.furuno.checkList"]
 
 
-def test_audio_that_drifts_from_the_block_times_is_refused(tmp_path):
+def test_audio_that_drifts_from_the_block_times_starts_again_at_a_block(tmp_path):
     made = FX.make_extract(tmp_path, blocks=6, audio_block_s=15.6)
-    assert index_error(made["folder"]) == "core.furuno.audioDrift"
+    r = node("""run(async()=>{const r=await V.indexEntries(entries(DIR),null,{hash});
+  return {runs:r.furuno.alignment.audio0.map(x=>[x.first_block,x.blocks]),prev:r.audio.V1.map(f=>!!f.prevBlock),
+    off:r.audio.V1.map(f=>(f.start-f.furunoBlock.time)/1000)};});""", DIR=made["folder"])
+    # Every block holds 0.616 s more sound than time (whole packets): the fourth would be 1.8 s off and is laid out by its own time instead.
+    assert r["runs"] == [[5000, 3], [5003, 3]] and r["prev"] == [False, True, True] * 2
+    assert r["off"] == pytest.approx([-1.232, -0.616, 0] * 2, abs=0.01)
+
+
+def test_a_block_that_was_not_filled_only_ends_its_own_run():
+    r = node("""const rate=8000,lay=(...seconds)=>F.layoutRuns(seconds.map((s,k)=>({time:k*15000,granules:{a:s*rate}})),rate,'a')
+  .map(p=>[p.blocks.length,p.starts.map(t=>t/1000),p.shift_s,p.spread_s]);
+console.log(JSON.stringify({whole:lay(15,15,15),last:lay(15,15,8),middle:lay(15,8,15,15),little:lay(15,14.5,15.25,15),more:lay(15.5,15,15)}));""")
+    assert r["whole"] == r["last"] == [[3, [0, 15, 30], 0, 0]]
+    assert r["middle"] == [[2, [0, 15], 0, 0], [2, [30, 45], 0, 0]]
+    # Within the limit the blocks stay one run, end to end and never later than their times.
+    assert r["little"] == [[4, [0, 15, 29.5, 44.75], 0, 0.5]] and r["more"] == [[3, [-0.5, 15, 30], -0.5, 0.5]]
 
 
 def test_gz_named_blocks_and_mixed_sources(tmp_path):
