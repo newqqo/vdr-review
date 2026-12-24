@@ -361,15 +361,7 @@ function create(deps) {
     }
   }
   function sequenceCsv(rows, defer = false) {
-    // Only numeric offsets are emitted as signed numbers. All text, including
-    // the correction basis and source names, must be safe to open in Excel.
-    const q = v => {
-      if (v === '' || v == null) return '""';
-      let x = String(v);
-      if (!Number.isFinite(v) && /^\s*[=+@-]/.test(x)) x = "'" + x;
-      return '"' + (x.includes('"') ? x.replace(/"/g, '""') : x) + '"';
-    };
-    const line = values => values.map(q).join(',');
+    const q = VDRReport.csvCell, line = values => values.map(q).join(',');
     const lines = [line([tr('seq.col.dateTime', { zone: (tz() >= 0 ? '+' : '') + tz() / 3600 }), tr('seq.col.group'),
       tr('event.col.item'), tr('event.col.content'), tr('seq.col.from'), tr('seq.col.to'), tr('seq.col.utc'),
       tr('seq.col.recordingUtc'), tr('seq.col.origin'), tr('seq.col.source'), tr('seq.col.offset'), tr('seq.col.basis')])];

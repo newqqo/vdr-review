@@ -63,14 +63,12 @@ function create(deps) {
     $('alarmNowCount').textContent = String(on.size);
   }
   function csv() {
-    // Texts may start with a sign a spreadsheet would take for a formula.
-    const q = (/** @type {any} */ v) => { let x = String(v ?? ''); if (typeof v === 'string' && /^\s*[=+@-]/.test(x)) x = "'" + x; return '"' + x.replace(/"/g, '""') + '"'; };
     const zone = tz(), utc = (/** @type {number | null} */ t) => t == null ? '' : new Date(t).toISOString(), at = (/** @type {number | null} */ t) => t == null ? '' : fmtDTAt(t, zone) + ' UTC' + local.zone, seconds = (/** @type {number | null} */ ms) => ms == null ? '' : (ms / 1000).toFixed(3);
     const local = { zone: (zone >= 0 ? '+' : '') + zone / 3600 };
     const head = [tr('event.col.item'), tr('event.col.content'), tr('alarms.col.count'), tr('alarms.csv.acks'), tr('alarms.csv.before'), tr('alarms.csv.first', local), tr('alarms.csv.last', local),
       tr('alarms.csv.firstUtc'), tr('alarms.csv.lastUtc'), tr('alarms.csv.total'), tr('alarms.csv.waited'), tr('alarms.csv.open')];
     return [head, ...listed().map(({ alarm: a, text }) => [...text, a.count, a.acks, a.before ? 1 : 0, at(a.first), at(a.last), utc(a.first), utc(a.last), seconds(a.total), seconds(a.waited), a.open ? 1 : 0])]
-      .map(row => row.map(q).join(',')).join('\r\n');
+      .map(row => row.map(VDRReport.csvCell).join(',')).join('\r\n');
   }
   /** The table as listed now, to paste into a document: the times with their date, the zone in the headings. */
   function copy() {

@@ -1290,7 +1290,7 @@ def app_section(start, stop, name="app.js"):
 
 def test_sequence_csv_distinguishes_audio_time_across_midnight_and_ignores_filters_for_handoff():
     script = "const SRC=" + json.dumps(SRC) + ";\n" + r"""
-const VDRI18n=require(SRC+'/i18n_app.js'), VDRNotes=require(SRC+'/view_notes.js'), VDRHeard=require(SRC+'/heard.js');
+const VDRI18n=require(SRC+'/i18n_app.js'), VDRNotes=require(SRC+'/view_notes.js'), VDRHeard=require(SRC+'/heard.js'), VDRReport=require(SRC+'/report.js');
 const tr=(k,p)=>VDRI18n.t('appui.'+k,p), pad=n=>String(n).padStart(2,'0');
 const TZ=0, W0=Date.parse('2026-01-02T00:00:01.657Z'), OFS=-2.3, OFS_BASIS='  =SYNTHETIC()';
 const tz=()=>TZ, ofs=()=>OFS, ofsBasis=()=>OFS_BASIS;
