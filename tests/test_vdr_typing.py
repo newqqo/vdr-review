@@ -317,6 +317,39 @@ def test_a_line_too_short_for_what_was_heard_ends_before_one_typed_after_a_step_
     assert typing(voice + "press('edcOverlap');" + show) == [[9.9, 14.9], [11.65, 13.15]]
 
 
+def test_a_line_typed_after_going_back_leaves_out_speech_that_was_only_beginning():
+    show = "console.log(JSON.stringify(lines().map(c=>c.slice(1,3))));"
+    sound = "sound('A1',[13.5,14.5],[15.75,18.5]);"
+    # Stopped a moment after the answer began: the question alone, as the box showed it.
+    assert typing(sound + "await listen(12,16.1);editor.nudge(-3);say('好像要停車了嗎');" + show) == [[13.4, 14.65]]
+    # Gone back to before the question, and then played on through the answer: it is what is left of that speech.
+    more = "await listen(12,17.5);editor.nudge(-3);editor.nudge(-3);say('好像要停車了嗎');await au.play();on(17.5);au.pause();await settle();say('有看到，有看到。');"
+    assert typing(sound + more + show) == [[13.4, 14.65], [15.65, 18.65]]
+    # Heard on into the second part of a sentence: all of it.
+    assert typing(sound + "await listen(12,17);editor.nudge(-3);say('請船長現在馬上把主機停下來好不好');" + show) == [[13.4, 18.65]]
+
+
+def test_lines_typed_one_after_another_after_going_back_share_all_the_speech_there():
+    show = "console.log(JSON.stringify(lines().map(c=>c.slice(0,3))));"
+    # An order, a short answer, and the next order that had only just begun, or stopped before it.
+    sound = "sound('A1',[10,12.25],[12.75,13.25],[13.75,15.75]);"
+    more = "editor.nudge(-3);editor.nudge(-3);say('先把纜繩收緊再放鬆');say('好');await au.play();on(16);au.pause();await settle();say('然後請他們到船頭去');"
+    assert typing(sound + "await listen(9,14.25);" + more + show) == [["先把纜繩收緊再放鬆", 9.9, 12.4], ["好", 12.65, 13.4], ["然後請他們到船頭去", 13.65, 15.9]]
+    assert typing(sound + "await listen(9,13.5);" + more + show) == [["先把纜繩收緊再放鬆", 9.9, 12.4], ["好", 12.65, 13.4], ["然後請他們到船頭去", 13.65, 15.9]]
+    # An order and the readback that had just begun, both typed.
+    begun = "sound('A1',[10,11.75],[12.25,13.5]);await listen(9,12.75);editor.nudge(-3);"
+    assert typing(begun + "say('先把纜繩收緊再放鬆');say('收緊再放鬆');" + show) == [["先把纜繩收緊再放鬆", 9.9, 11.9], ["收緊再放鬆", 12.15, 13.65]]
+    # The first line took two sentences until its length and that of the others were known.
+    three = "await listen(9,16);for(let i=0;i<3;i++)editor.nudge(-3);say('先把纜繩收緊再放鬆');say('知道了');say('然後請他們到船頭去');"
+    other = "sound('A1',[10,11.5],[12,13],[13.75,15.75]);"
+    assert typing(other + three + show) == [["先把纜繩收緊再放鬆", 9.9, 11.65], ["知道了", 11.9, 13.15], ["然後請他們到船頭去", 13.65, 15.9]]
+    # Taken back, the lines before have their times of then.
+    assert typing(other + three + "$('edundo').onclick();" + show) == [["先把纜繩收緊再放鬆", 9.9, 13.15], ["知道了", 13.65, 15.9]]
+    # Each typed just before its speech comes, with the sound running: a line whose speech has gone by keeps it.
+    each = "await listen(9,26);au.currentTime=9;await au.play();on(9.5);say('Full ahead please now');await au.play();on(19);say('Hard port');on(23);say('Midships');"
+    assert typing("sound('A1',[10,12],[20,21],[24,25.5]);" + each + show) == [["Full ahead please now", 9.9, 12.15], ["Hard port", 19.9, 21.15], ["Midships", 23.9, 25.65]]
+
+
 def test_one_sentence_of_a_part_heard_again_and_speech_after_a_typed_line():
     show = "console.log(JSON.stringify(lines().map(c=>c.slice(1,3))));"
     part = "$('playMode').onchange({target:{value:'parts'}});const part=async()=>{await au.play();await settle();for(let i=0;i<100&&!au.paused;i++){on(audioTime+.25);await settle();}};"
