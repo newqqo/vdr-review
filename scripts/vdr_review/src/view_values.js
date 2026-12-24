@@ -7,18 +7,18 @@
   const node = typeof module !== 'undefined' && module.exports;
   const VDR = node ? require('./vdr.js') : root.VDR, VDRTrend = node ? require('./view_trend.js') : root.VDRTrend;
   const { lastT, sourceNames } = node ? require('./view_util.js') : root.VDRViewUtil;
-  const STEPS = [1, 2, 5, 10, 30, 60], POSITION_MS = 10000, WIND_MS = 10000;
+  const STEPS = [1, 2, 5, 10, 30, 60], WIND_MS = 10000;
   /** To knots, by the MWV and MWD unit letter. */
   const KNOTS = /** @type {Record<string, number>} */ ({ N: 1, M: 3600 / 1852, K: 1 / 1.852, S: 1609.344 / 1852 });
   /**
    * @typedef {{ head: string, at: (ms: number) => number | string | null }} Column
-   * @typedef {{ lanes: any[], nav: any, positions: any[], wind: any[] | undefined, tr: (key: string, params?: object) => string, sourceLabel: (port: any) => string }} Source
+   * @typedef {{ lanes: any[], nav: any, positions: any[], age: number, wind: any[] | undefined, tr: (key: string, params?: object) => string, sourceLabel: (port: any) => string }} Source
    */
   /** One column per value that this window holds. @param {Source} source @returns {Column[]} */
-  function columns({ lanes, nav, positions, wind, tr, sourceLabel }) {
+  function columns({ lanes, nav, positions, age, wind, tr, sourceLabel }) {
     const out = /** @type {Column[]} */ ([]);
     const lost = (/** @type {number} */ ms) => positions[lastT(positions, ms)]?.lost <= ms;
-    const point = (/** @type {number} */ ms) => { const p = positions[lastT(positions, ms)]; return p && ms - p.t <= POSITION_MS && !lost(ms) ? p : null; };
+    const point = (/** @type {number} */ ms) => { const p = positions[lastT(positions, ms)]; return p && ms - p.t <= age && !lost(ms) ? p : null; };
     const fixed = (/** @type {number | null | undefined} */ v, /** @type {number} */ digits) => v == null ? null : +v.toFixed(digits);
     if (positions.length) {
       out.push({ head: tr('values.lat'), at: ms => fixed(point(ms)?.lat, 6) }, { head: tr('values.lon'), at: ms => fixed(point(ms)?.lon, 6) });
@@ -76,10 +76,10 @@
 
   /**
    * The button above the curves.
-   * @param {VDRViewContext & { nav: any, ownReports: any[], lanes: () => any[] }} deps
+   * @param {VDRViewContext & { nav: any, ownReports: any[], ownAge: number, lanes: () => any[] }} deps
    */
   function create(deps) {
-    const { $, tr, esc, S, NAME, tz, fmtDT, sourceLabel, reviewStart, reviewEnd, errorText, nav, ownReports, lanes } = deps;
+    const { $, tr, esc, S, NAME, tz, fmtDT, sourceLabel, reviewStart, reviewEnd, errorText, nav, ownReports, ownAge, lanes } = deps;
     const step = $('valuesStep'), button = $('valuesCsv'), note = $('valuesNote');
     const fill = () => { const v = step.value || '1'; step.innerHTML = STEPS.map(n => '<option value="' + n + '">' + esc(tr('values.every', { seconds: n })) + '</option>').join(''); step.value = v; };
     fill();
@@ -87,7 +87,7 @@
       button.disabled = true; note.textContent = '';
       const every = +step.value, name = NAME + tr('values.suffix', { seconds: every }), from = reviewStart(), to = reviewEnd();
       try {
-        const list = columns({ lanes: lanes(), nav, positions: ownReports, wind: S.conning?.values?.wind, tr, sourceLabel });
+        const list = columns({ lanes: lanes(), nav, positions: ownReports, age: ownAge, wind: S.conning?.values?.wind, tr, sourceLabel });
         const heads = [tr('seq.col.dateTime', { zone: (tz() >= 0 ? '+' : '') + tz() / 3600 }), 'UTC', tr('values.playback')];
         const { parts, rows } = await table(list, { from, to, step: every, heads, local: fmtDT, rest: () => root.VDRProject.yieldTask() });
         root.VDRViewUtil.download(name, new Blob(parts, { type: 'text/csv' }));

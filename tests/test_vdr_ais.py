@@ -96,3 +96,14 @@ def test_the_own_track_of_a_file_keeps_its_lines_and_limits_its_points():
 
 def test_two_ships_with_one_number_are_drawn_as_two_lines():
     assert case("otherLines") == {"both": [20, 100], "wrong": [99], "vdr": [20, 100]}
+
+
+def test_the_own_ship_stays_on_the_map_between_two_positions():
+    r = case("place")
+    assert r["ais"] == ["position", "position", "missing", "position"]
+    assert r["gps"] == ["position", "missing"] and r["jump"] == "position"
+    assert r["switched"] == [7500, 7500]
+
+
+def test_sizes_corrected_by_hand_stay_with_another_source_for_the_same_ship():
+    assert case("source") == [[True, "recalc"], [False, "recalc"], [False, "recalc"]]

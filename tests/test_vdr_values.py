@@ -19,7 +19,9 @@ def case(name):
 
 
 def test_a_position_that_is_no_satellite_fix_is_told_in_its_own_column():
-    assert case("fix") == {"plain": 2, "marked": ["event.kind.fix", "fix.ok", "fix.estimated", None],
+    r = case("fix")
+    assert r.pop("held") == [[True, False, False], [True, True, False]]
+    assert r == {"plain": 2, "marked": ["event.kind.fix", "fix.ok", "fix.estimated", None],
                            "lost": [["values.lat", 1, None, None], ["values.lon", 2, None, None], ["event.kind.fix", "fix.ok", "fix.none", "fix.none"]]}
 
 

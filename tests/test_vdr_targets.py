@@ -215,6 +215,6 @@ def test_a_hull_needs_the_place_of_the_antenna_and_a_direction():
     assert r["sizes"] == [True, True, False, False, False, False]
     # A course below half a knot is that of the position errors.
     assert r["pointing"] == [80, 90, 80, None, 90, None]
-    assert r["craft"] == {"own": False} and r["other"] == ["A", "B", "C", "D", "own"]
+    assert r["craft"] == {"own": False, "callsign": "SYN04"} and r["other"] == ["A", "B", "C", "D", "callsign", "own"]
     # The map keeps a voyage over 180° in one piece.
     assert r["lon"] == [-180.1, 180.05, 10, -90, 120.5]

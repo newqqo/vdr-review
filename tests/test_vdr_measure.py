@@ -41,3 +41,9 @@ def test_lengths_as_written_and_as_typed():
 
 def test_two_clicks_make_a_line_and_the_next_starts_another():
     assert case("clicks") == [[[0, 0], [0, 0], False], [[0, 0], [1, 1], False], [[0, 0], [2, 2], True], [[7, 7], [7, 7], False], None]
+
+
+def test_a_length_typed_for_a_double_click_sets_no_scale():
+    r = case("doubled")
+    assert r["none"] == ["", "000.0°"] and r["before"] == ["", "090.0°"]
+    assert r["set"] == ["3.00", "5,556 m · 090.0°"]

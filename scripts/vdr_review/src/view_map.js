@@ -6,13 +6,13 @@ const VDRMapView = (() => {
 'use strict';
 /**
  * Builds the map and returns drawMap(t) and the language refresh.
- * @param {VDRViewContext & { ownM: string | null, own: number[][], ownMid: number[], MLAT: number,
+ * @param {VDRViewContext & { ownM: string | null, own: number[][], ownGap: number, ownMid: number[], MLAT: number,
  *   ownHdgAt: (sec: number) => number | null, ownMotion: (sec: number) => { sog: number | null, cog: number | null }, BASEMAPS: string[], rememberBasemap: (key: string) => void, chartName: (layer: any) => string, chartFrames: (layer: any) => boolean,
  *   osel: any, names: Record<string, string>, aisSources: any, stations: any, otherTrack: () => any, dims: (p: string) => any,
  *   samples: () => any[], hAt: (t: number) => any, chooseOther: (mmsi: string) => void }} deps
  */
 function create(deps) {
-  const { $, tr, esc, fmtDT, seekReport, tz, S, W0, ownM, own, ownMid, MLAT, reviewStart, reviewEnd, queryMs, tNow, ownHdgAt, ownMotion,
+  const { $, tr, esc, fmtDT, seekReport, tz, S, W0, ownM, own, ownGap, ownMid, MLAT, reviewStart, reviewEnd, queryMs, tNow, ownHdgAt, ownMotion,
     BASEMAPS, rememberBasemap, chartName, chartFrames, osel, names, aisSources, stations, otherTrack, dims, samples, hAt, chooseOther } = deps;
   let credit = '<a href="https://maps.nlsc.gov.tw/pro/use_clause.jsp" target="_blank" rel="noopener">' + esc(tr('map.credit')) + '</a>';
   const photo = L.tileLayer('https://wmts.nlsc.gov.tw/wmts/PHOTO2/default/GoogleMapsCompatible/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 19, attribution: credit });
@@ -560,15 +560,15 @@ function create(deps) {
     if (Math.trunc(at.x - size.x / 2) || Math.trunc(at.y - size.y / 2)) map.panTo(place, { animate: false });
   }
   function drawMap(t) {
-    const s = hAt(t), p = DSP.interp(own, t * 1000, 10000), od = dims('o'), td = dims('t'), box = $('map'), status = $('mapstatus');
-    drawTargets(t * 1000);
-    drawStations(t * 1000);
+    const ms = queryMs(t), s = hAt(t), p = DSP.interp(own, ms, ownGap), od = dims('o'), td = dims('t'), box = $('map'), status = $('mapstatus');
+    drawTargets(ms);
+    drawStations(ms);
     box.dataset.navState = p ? 'position' : 'missing';
     if (status) {
-      const estimated = p && p[2][0] !== queryMs(t);
+      const estimated = p && p[2][0] !== ms;
       // A real status message is announced; the interpolation badge is not, since it changes many times a second.
       status.hidden = !!p;
-      const next = !p && own.length ? nextFixAt(t * 1000) : null, key = p ? '' : String(next ?? own.length);
+      const next = !p && own.length ? nextFixAt(ms) : null, key = p ? '' : String(next ?? own.length);
       if (status.dataset.key !== key) { status.dataset.key = key; status.innerHTML = p ? '' : statusHTML(next); }
       $('mapInterp').hidden = !estimated;
       box.dataset.interpolated = String(!!estimated);
@@ -578,7 +578,7 @@ function create(deps) {
       if (map.hasLayer(ownMarker)) map.removeLayer(ownMarker);
       delete box.dataset.shipLat; delete box.dataset.shipLon;
       ownPoly.setLatLngs([]); othPoly.setLatLngs([]); ownVector.setLatLngs([]); ghosts.clearLayers(); trail.setLatLngs([]); lastGhostKey = '';
-      drawOther(t * 1000, s, null);
+      drawOther(ms, s, null);
       return s;
     }
     const place = near(p[0], p[1]);
@@ -604,7 +604,7 @@ function create(deps) {
       trail.setLatLngs(DSP.trackLines(tr)); trailEnd = t;
     }
     if ($('follow').checked) follow(place);
-    drawOther(t * 1000, s, place);
+    drawOther(ms, s, place);
     return s;
   }
   // After a language change: a missing position keeps its message in the new language.
@@ -615,6 +615,8 @@ function create(deps) {
     for (const e of stationMarks) dressStation(e);
     for (const [m, entry] of targetMarks) entry.marker.getElement()?.setAttribute('aria-label', tr('map.targetLabel', { name: names[m] || tr('unknownVessel'), mmsi: m }));
   }
+  // Switched on again, the AIS layers show the moment of the playhead and not the one at which they were switched off.
+  map.on('overlayadd', e => { if (e.layer === targets || e.layer === stationLayer) drawMap(tNow()); });
   return { map, ownMarker, drawMap, drawOtherStatic, refreshOwnLine, ownHistory, mapLabels, tileSt, refreshStatus,
     /** Redraw the trail and ghost hulls on the next drawMap(). */
     resetGhosts: () => { lastGhostKey = ''; } };

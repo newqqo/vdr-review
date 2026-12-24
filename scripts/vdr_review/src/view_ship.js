@@ -5,10 +5,10 @@ const VDRShipView = (() => {
 'use strict';
 /**
  * Builds the ship-state strip; shipState gives the CSV columns of the transcript export.
- * @param {VDRViewContext & { nav: any, ownReports: any[], conningRows: any[], conningValue: (row: any, ms: number) => any, showAlerts: () => void }} deps
+ * @param {VDRViewContext & { nav: any, ownReports: any[], ownAge: number, conningRows: any[], conningValue: (row: any, ms: number) => any, showAlerts: () => void }} deps
  */
 function create(deps) {
-  const { $, tr, esc, sourceLabel, S, T0, ofs, queryMs, reveal, reviewStart, reviewEnd, nav, ownReports, conningRows, conningValue, showAlerts } = deps;
+  const { $, tr, esc, sourceLabel, S, T0, ofs, queryMs, reveal, reviewStart, reviewEnd, nav, ownReports, ownAge, conningRows, conningValue, showAlerts } = deps;
   const { lastT } = VDRViewUtil;
   // ---- 當下船況（播放列下方）：船位、艏向、COG／SOG、STW、舵角、操舵模式、俥鐘、轉速、作動中警報 ----
   // 僅使用當時已收到的儀器記錄，地圖內插不帶入船況或核聽表。
@@ -20,7 +20,7 @@ function create(deps) {
   function shipItems(t, labels = true) {
     const ms = queryMs(t);
     const point = ownReports[lastT(ownReports, ms)];
-    const lost = point?.lost <= ms, p = point && ms - point.t <= 10000 && !lost ? point : null, fix = lost ? 'none' : p?.fix;
+    const lost = point?.lost <= ms, p = point && ms - point.t <= ownAge && !lost ? point : null, fix = lost ? 'none' : p?.fix;
     const place = p ? dm(p.lat, 'N', 'S', 2) + ' ' + dm(p.lon, 'E', 'W', 3) : '—';
     const items = [['pos', labels && tr('now.position'), fix ? tr('conn.at', { value: place, place: tr('fix.' + fix) }) : place, p]];
     for (const k of ['hdg', 'cog', 'sog', ...(hasStw ? ['stw'] : [])]) {

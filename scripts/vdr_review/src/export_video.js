@@ -52,11 +52,11 @@ const within = (c, from, to) => Math.min(c.end, to) - Math.max(c.start, from) > 
 const linesAt = (lines, t) => lines.filter(l => l.from <= t && l.to + STAY > t).slice(-LINES);
 
 /**
- * @param {VDRViewContext & { au: any, store: any, radar: any, nav: any, ownReports: any[], osel: any, targetRows: (t: number) => any[], shipItems: (t: number) => any[], range: any,
+ * @param {VDRViewContext & { au: any, store: any, radar: any, nav: any, ownReports: any[], ownAge: number, osel: any, targetRows: (t: number) => any[], shipItems: (t: number) => any[], range: any,
  *   downloadArchive: (name: string, blob: Blob) => void }} deps
  */
 function create(deps) {
-  const { $, tr, esc, html, text, errorText, uiError, fmtDT, fmtClock, chLabel, screenLabel, CHS, T0, DUR, NAME, tz, ofs, editor, queryMs, au, store, radar, nav, ownReports, osel, targetRows, shipItems, range, downloadArchive } = deps;
+  const { $, tr, esc, html, text, errorText, uiError, fmtDT, fmtClock, chLabel, screenLabel, CHS, T0, DUR, NAME, tz, ofs, editor, queryMs, au, store, radar, nav, ownReports, ownAge, osel, targetRows, shipItems, range, downloadArchive } = deps;
   const { lastAtOrBefore, lastT } = VDRViewUtil, buttons = ['exportVideo', 'exportRange', 'exportWhole', 'exBundle', 'packNow'].map($);
 
   /** The sound of the channels, each in its ear as set under "Sound", without the enhancement. @param {string[]} names @param {number} from @param {number} to @param {() => void} check */
@@ -169,7 +169,7 @@ function create(deps) {
       for (const r of [reach / 2, reach]) { ctx.beginPath(); ctx.arc(cx, cy, r * scale, 0, 2 * Math.PI); ctx.stroke(); }
       font(20, true); write('N', cx - 7, top + 14, COLOR.faint);
       const k = lastT(ownReports, ms), here = ownReports[k];
-      if (here && ms - here.t <= 10000 && !(here.lost <= ms)) {
+      if (here && ms - here.t <= ownAge && !(here.lost <= ms)) {
         const lat = here.lat, east = 60 * Math.cos(lat * rad) * scale, value = (/** @type {string} */ key) => VDR.navSampleAt(nav, key, ms)?.value ?? null;
         ctx.strokeStyle = COLOR.accent; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(cx, cy);
         for (let i = k; i >= 0 && ownReports[i].t > ms - TRACK; i--) ctx.lineTo(cx + (((ownReports[i].lon - here.lon + 540) % 360 + 360) % 360 - 180) * east, cy - (ownReports[i].lat - lat) * 60 * scale);

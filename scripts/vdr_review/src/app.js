@@ -1299,6 +1299,9 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   const covered = (fixes, from, to) => { let ms = 0, last = -Infinity; for (const { t } of fixes) { if (t >= from && t <= to) ms++; if (t - last <= 60000) ms += Math.max(0, Math.min(t, to) - Math.max(last, from)); last = t; } return ms; };
   const around = covered(ais.ownFixes, W0, W1) || covered(nav.fixes, W0, W1) ? 0 : 600000;
   const ownReports = covered(ais.ownFixes, W0 - around, W1 + around) < 0.9 * covered(nav.fixes, W0 - around, W1 + around) ? nav.fixes : ais.ownFixes;
+  // Own AIS comes every 10 s at a moderate speed, each report up to a second before or after its turn (ITU-R M.1371): two are up to 12 s apart, and half a second is for the recorder.
+  // `ownGap`: how far apart two positions may be for the map to place the ship between them; `ownAge`: how long the last one received holds.
+  const byAis = ownReports === ais.ownFixes, ownGap = byAis ? 60000 : 10000, ownAge = byAis ? 12500 : 10000;
   VDR.markLost(ownReports, S.fixChanges);
   const own = ownReports.map(r => [r.t, r.lat, r.lon]);
   // The hull model interpolates positions on both sides of a second, so its heading may come from the nearest
@@ -1357,7 +1360,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   const chooseOther = (m) => { if (osel.value !== m && vessels.choose(m)) osel.dispatchEvent(new Event('change')); };
 
   // ---- 地圖（view_map.js）----
-  const mapView = VDRMapView.create({ ...view, ownM, own, ownMid, MLAT, ownHdgAt, ownMotion, BASEMAPS, rememberBasemap, chartName, chartFrames,
+  const mapView = VDRMapView.create({ ...view, ownM, own, ownGap, ownMid, MLAT, ownHdgAt, ownMotion, BASEMAPS, rememberBasemap, chartName, chartFrames,
     osel, names, aisSources, stations: ais.stations, otherTrack: vessels.otherTrack, dims, samples: vessels.samples, hAt, chooseOther });
   const { map, ownMarker, drawMap, drawOtherStatic, refreshOwnLine, mapLabels, tileSt, resetGhosts } = mapView;
 
@@ -1571,7 +1574,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   const plot = VDRPlotView.create({ ...view, nav, au, noteMarkers: () => markers, samples: vessels.samples, tick, navNear: (t, k) => near(t, k), hAt,
     conningRows: conning.rows, lever: code => conning.coded('lever', code) });
   const { draw } = plot;
-  const values = VDRValues.create({ ...view, nav, ownReports, lanes: plot.windowLanes });
+  const values = VDRValues.create({ ...view, nav, ownReports, ownAge, lanes: plot.windowLanes });
   // Round only floating-point noise at the microsecond scale. Do not include future reports.
   function queryMs(t) { return Math.round(t * 1e6) / 1000; }
   function near(t, k) { return VDR.navAt(nav, k, queryMs(t)); }
@@ -1608,8 +1611,8 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   const { refreshWindow: refreshEventWindow, renderSeq, queueSeq, tick: eventTick, investigationEventsCsv } = events;
 
   // ---- 當下船況（view_ship.js）----
-  const targets = VDRTargets.create({ ...view, ais, nav, ownReports, ownHdgAt, dims, names, aisSources, osel, chooseOther });
-  const ship = VDRShipView.create({ ...view, nav, ownReports, conningRows: conning.rows, conningValue: conning.value, showAlerts: events.showAlerts });
+  const targets = VDRTargets.create({ ...view, ais, nav, ownReports, ownAge, ownHdgAt, dims, names, aisSources, osel, chooseOther });
+  const ship = VDRShipView.create({ ...view, nav, ownReports, ownAge, conningRows: conning.rows, conningValue: conning.value, showAlerts: events.showAlerts });
   const { tick: shipTick, shipState } = ship;
 
 
@@ -1750,7 +1753,8 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   sel.addEventListener('change', renderDataStatus); sel.addEventListener('change', () => drawSeekmap());
   au.addEventListener('mixchange', () => drawSeekmap());
   osel.onchange = () => { otherChanged(); saveExtra(); recalc(); };
-  $('aisSource').onchange = () => { refreshCandidates(); otherChanged(); saveExtra(); recalc(); };
+  // The sizes come from the vessel, not from the source of its positions: those corrected by hand stay while it stays the same one.
+  $('aisSource').onchange = () => { const before = osel.value; refreshCandidates(); otherChanged(osel.value === before); saveExtra(); recalc(); };
   $('fixed').onchange = () => { saveExtra(); recalc(); };
   $('recalc').onclick = () => { saveExtra(); recalc(); };
   for (const p of ['o', 't']) for (const k of ['A', 'B', 'C', 'D']) $(p + k).onchange = () => saveExtra();
@@ -1778,7 +1782,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     exportHistory: () => exportHistory, setExportHistory: list => { exportHistory = list; } });
 
   // ---- 匯出影片（export_video.js）----
-  VDRExportVideo.create({ ...view, au, store, radar, nav, ownReports, osel, targetRows: targets.rows, shipItems: ship.items, range: exportRange, downloadArchive });
+  VDRExportVideo.create({ ...view, au, store, radar, nav, ownReports, ownAge, osel, targetRows: targets.rows, shipItems: ship.items, range: exportRange, downloadArchive });
 
   // ---- 逐字稿 ----
   // VHF is the editor's legacy map name; activity candidates now cover every

@@ -14,6 +14,16 @@ const cases = {
     return { short: m.lengthText(356), long: m.lengthText(2778), far: m.lengthText(23456), full: m.degrees(359.97), low: m.degrees(4.26),
       typed: ['3', ' 0,5 ', '0.25', '', '0', '-1', 'abc', '1e9'].map(m.typedMiles) };
   },
+  // A double click leaves a line without a length: a length typed for it sets no scale.
+  doubled() {
+    const el = () => ({ value: '', textContent: '', classList: { toggle() {} }, setAttribute() {}, toggleAttribute() {}, querySelectorAll: () => [], addEventListener() {}, focus() {}, blur() {}, ownerDocument: {},
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 400, height: 300 }), naturalWidth: 400, naturalHeight: 300 });
+    const nodes = {}, $ = id => nodes[id] ||= el(), ruler = m.onScreen({ $, tr: key => key, shown: () => ({ key: 'D1', time: 'now' }) });
+    const at = (x, y) => ruler.click({ clientX: x, clientY: y }), said = () => [nodes.radarLength.value, nodes.radarReading.textContent], type = text => { nodes.radarLength.value = text; nodes.radarLength.onchange(); return said(); };
+    nodes.radarMeasure.onclick(); at(50, 50); at(50, 50); const none = type('3');
+    at(50, 50); at(250, 50);
+    return { none, before: said(), set: type('3') };
+  },
   clicks() {
     const seen = [], line = m.twoClicks(l => seen.push(l && [l.from, l.to, l.done]));
     line.move([9, 9]);                       // nothing before the first point

@@ -12,7 +12,7 @@ const values = { rudder: [{ t: T, port: 3, stbd: -5, portSide: null }, { t: T + 
   wind: [{ t: T, port: 3, ref: 'R', angle: 30, speed: 10, unit: 'M' }, { t: T + 1000, port: 4, ref: 'T', angle: 200, speed: 12, unit: 'N' }, { t: T + 1000, port: 5, ref: 'T', angle: 210, speed: 18.52, unit: 'K' }] };
 const at = (ms, list) => ({ t: ms, v: list });
 const nav = { points: { sog: at([T, T + 1000], [12.3, 12.4]), hdg: at([T + 500], [45.5]), cog: at([], []) } };
-const source = (from, to) => ({ lanes: TREND.lanes(values, from, to, names), nav, positions: [{ t: T, lat: -1.5, lon: 170.1234567 }], wind: values.wind, tr, sourceLabel: names.sourceLabel });
+const source = (from, to) => ({ lanes: TREND.lanes(values, from, to, names), nav, positions: [{ t: T, lat: -1.5, lon: 170.1234567 }], age: 10000, wind: values.wind, tr, sourceLabel: names.sourceLabel });
 
 const cases = {
   async table() {
@@ -38,8 +38,10 @@ const cases = {
   },
   // The state of the fix is a column only where some position is no satellite fix, or the fix was lost. A lost position is not held.
   async fix() {
-    const list = positions => VALUES.columns({ lanes: [], nav: { points: {} }, positions, wind: undefined, tr, sourceLabel: names.sourceLabel }).map(c => [c.head, c.at(T), c.at(T + 5000), c.at(T + 30000)]);
-    return { plain: list([{ t: T, lat: 1, lon: 2 }]).length, marked: list([{ t: T, lat: 1, lon: 2 }, { t: T + 5000, lat: 1, lon: 2, fix: 'estimated' }])[2],
+    const list = positions => VALUES.columns({ lanes: [], nav: { points: {} }, positions, age: 10000, wind: undefined, tr, sourceLabel: names.sourceLabel }).map(c => [c.head, c.at(T), c.at(T + 5000), c.at(T + 30000)]);
+    // Own AIS comes up to 12 s apart: its position holds a little longer than that of GPS.
+    const held = age => VALUES.columns({ lanes: [], nav: { points: {} }, positions: [{ t: T, lat: 1, lon: 2 }], age, wind: undefined, tr, sourceLabel: names.sourceLabel })[0], at = [10, 12, 13];
+    return { held: [10000, 12500].map(age => at.map(s => held(age).at(T + s * 1000) != null)), plain: list([{ t: T, lat: 1, lon: 2 }]).length, marked: list([{ t: T, lat: 1, lon: 2 }, { t: T + 5000, lat: 1, lon: 2, fix: 'estimated' }])[2],
       lost: list([{ t: T, lat: 1, lon: 2, lost: T + 4000 }]) };
   },
   // Two wind gauges on one input have columns of their own, named by their talkers; one gauge needs no name.

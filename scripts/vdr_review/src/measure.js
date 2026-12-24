@@ -129,7 +129,8 @@
     button.onclick = () => set(!on);
     field.onchange = () => {
       const l = line.line(), length = typedMiles(field.value), now = shown();
-      if (l?.done && length && now) scales.set(key(), { metres: length * NM / onPicture(l.from, l.to).pixels, time: now.time });
+      const pixels = l?.done ? onPicture(l.from, l.to).pixels : 0;   // a double click leaves a line without a length
+      if (pixels && length && now) scales.set(key(), { metres: length * NM / pixels, time: now.time });
       field.blur(); draw();
     };
     field.onkeydown = (/** @type {any} */ e) => { if (e.key === 'Enter') { e.preventDefault(); field.blur(); } };

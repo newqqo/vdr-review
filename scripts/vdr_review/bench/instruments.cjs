@@ -36,7 +36,7 @@ module.exports=async function instruments(n,{epoch,section,series,measure,times,
     section('const shipState = {','const refreshLanguage ='),
     'return {shipState,offset:v=>{OFS=v}};'
   ].join('\n');
-  const model=Function('T0','OFS','ownReports','nav','S',code)(T0,0,ownReports,nav,S);
+  const model=Function('T0','OFS','ownReports','ownAge','nav','S',code)(T0,0,ownReports,10000,nav,S);
   const {shipState}=model;
   for(const [k,ch] of channels.entries()){
     state[ch]=series(n,i=>{
