@@ -1290,15 +1290,15 @@ def app_section(start, stop, name="app.js"):
 
 def test_sequence_csv_distinguishes_audio_time_across_midnight_and_ignores_filters_for_handoff():
     script = "const SRC=" + json.dumps(SRC) + ";\n" + r"""
-const VDRI18n=require(SRC+'/i18n_app.js'), ReviewState=require(SRC+'/review_state.js'), VDRHeard=require(SRC+'/heard.js');
+const VDRI18n=require(SRC+'/i18n_app.js'), VDRNotes=require(SRC+'/view_notes.js'), VDRHeard=require(SRC+'/heard.js');
 const tr=(k,p)=>VDRI18n.t('appui.'+k,p), pad=n=>String(n).padStart(2,'0');
 const TZ=0, W0=Date.parse('2026-01-02T00:00:01.657Z'), OFS=-2.3, OFS_BASIS='  =SYNTHETIC()';
-const tz=()=>TZ, ofs=()=>OFS, ofsBasis=()=>OFS_BASIS, noteMarkers=()=>markers, clock={offset:ofs};
+const tz=()=>TZ, ofs=()=>OFS, ofsBasis=()=>OFS_BASIS;
 const start=W0-2300, reviewStart=()=>start,reviewEnd=()=>start+60000;
 const noteInput={value:['@2026-01-02T00:00:02.157Z A1 mark','2026-01-01T23:59:59.908Z fixed',
                          '23:59:59.979 +SYNTHETIC()','25:61:00 invalid'].join('\n')};
 const $=()=>noteInput,text=()=>{}, localStorage={getItem:()=>null};
-noteInput.classList={toggle(){}};
+noteInput.classList={toggle(){}};noteInput.addEventListener=()=>{};
 const eventRows=[{t:start+633,kind:'steer',port:'d5',talker:'HE'},
                  {t:start+664,kind:'vdr',id:'01',instance:'02'}];
 const eventCells=e=>[e.kind,'synthetic','left → ','right'],digitalText=()=>['synthetic','','closed → ','open'];
@@ -1308,12 +1308,12 @@ const cues=[{start:.558,spk:'-SYNTHETIC',text:' =SUM(1,2)\n"synthetic"',st:3}];
 const editor=()=>({state:()=>({A1:cues})});
 """
     script += app_section("function fmtDT(", "function parseDT(")
-    script += app_section("let markers =", "const plot = VDRPlotView")
+    script += "const notes=VDRNotes.create({$,text,fmtDT,W0,W1:W0+60000,tz,ofs,reviewStart,reviewEnd}), noteMarkers=notes.marks;\n"
     script += app_section("const sourceOf =", "const STATE =", "view_events.js")
     script += app_section("const SEQ_GROUPS =", "function seqHTML(", "view_events.js")
     script += app_section("function sequenceCsv(", "function exportSeq(", "view_events.js")
     script += """
-parseEvents();
+notes.read();
 seqOff.add('cue');seqOff.add('note');seqOffset=500;seqRows=buildSeq();filterSeq();
 const visible=sequenceCsv(seqShown);
 // Add one cue after the previous render. The handoff must not depend on an old DOM snapshot.

@@ -1293,7 +1293,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   } catch (e) { /* ignore */ }
   // ---- 錄音的時鐘（view_clock.js）：錄音檔的時間依檔名推定，校正後才是實際時間 ----
   const clock = VDRClock.create({ $, tr, text, rawText, fmtDT, parseDT, W0, W1, player: () => au, fields: ['exportStart', 'exportEnd'],
-    before: () => { $('events').value = noteWindow().text; }, moved: clockMoved,
+    before: () => notes.settle(), moved: clockMoved,
     arrived: () => $('edcompose').focus({ preventScroll: true }) }); // the next key plays or types
   const { now: tNow, start: reviewStart, end: reviewEnd, goTo: seekReport } = clock;
   /** The clock was corrected by so many seconds: everything placed by the corrected time follows. @param {boolean} quiet while a case file is read, which goes on to set the rest */
@@ -1302,7 +1302,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     S.refreshDigitalWindow?.(reviewStart(), reviewEnd());
     refreshOwnLine(); seek.draw(); renderStreams(); coverage.render();
     if (quiet) return;
-    refreshCandidates(); otherChanged(true); parseEvents(); recalc();
+    refreshCandidates(); otherChanged(true); notes.read(); recalc();
     saveExtra(); renderDataStatus(); if (editor) { editor.clockMoved(seconds); editor.render(); } renderSeq();
   }
   const em = $('editmode');
@@ -1337,6 +1337,9 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     S, CHS, W0, W1, T0, DUR, NAME, tz: () => TZ, ofs: clock.offset, ofsBasis: clock.basis, timeAt: clock.at, placeOf: clock.place, reviewStart, reviewEnd, tNow, queryMs, seekReport,
     editor: () => editor, saveExtra, reveal: id => layout.reveal(id) };
 
+  // ---- 事件筆記與「記下此刻」（view_notes.js）----
+  const notes = VDRNotes.create({ ...view, player: () => au, channel: () => sel.value, changed: () => { saveExtra(); draw(tNow()); queueSeq(); } });
+
   const MLAT = 111132;
   const ownMid = own.length ? own[Math.floor(own.length / 2)] : [0, 22.6, 120.3];
   // ---- 候選對方船與船體模擬（view_vessels.js）----
@@ -1349,14 +1352,8 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   // A size that cannot be one is left out: it must never stand in the way of saving the transcript.
   const sizes = who => ['A', 'B', 'C', 'D'].map(k => { const v = +$(who + k).value; return v > 0 && v <= 10000 ? v : null; });
   const extra = {
-    // Legacy clock-only notes belong to the offset, the window and the time zone they were saved in.
-    notes: (x, origin = /** @type {any} */ ({})) => {
-      const ofs = +(x.time_offset_s ?? clock.offset()) || 0, zone = Number.isFinite(origin.tz_hours) ? Math.round(origin.tz_hours * 3600) : TZ;
-      const start = Date.parse(origin.t0_utc), from = Number.isFinite(start) ? start : W0;
-      const duration = Number.isFinite(x.note_duration_ms) && x.note_duration_ms > 0 ? x.note_duration_ms : W1 - W0;
-      return ReviewState.eventNotes(x.events || '', from + ofs * 1000, from + duration + ofs * 1000, zone, ofs * 1000, from !== W0 || duration !== W1 - W0).text;
-    },
-    get: () => ({ radar_clock: radarClock.value, events: noteWindow().text, note_duration_ms: W1 - W0, other: osel.value, ais_source: $('aisSource').value, fixed: $('fixed').checked, time_offset_s: clock.offset(), time_offset_basis: clock.basis(),
+    notes: notes.from,
+    get: () => ({ radar_clock: radarClock.value, events: notes.text(), note_duration_ms: W1 - W0, other: osel.value, ais_source: $('aisSource').value, fixed: $('fixed').checked, time_offset_s: clock.offset(), time_offset_basis: clock.basis(),
                   own_dims: sizes('o'), other_dims: sizes('t'), transcription_exports: exportHistory }),
     set: (input, origin = {}) => {
       const x = { ...defaultExtra, ...input };
@@ -1364,13 +1361,13 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
       exportHistory = Array.isArray(x.transcription_exports) ? x.transcription_exports.slice(-100) : [];
       $('aisSource').value = VDRVesselsView.AIS_MODES.includes(x.ais_source) ? x.ais_source : 'vdr-first';
       if (x.time_offset_s != null) clock.set(+x.time_offset_s || 0, x.time_offset_basis || '', true);
-      if (x.events != null) $('events').value = extra.notes(x, origin);
+      if (x.events != null) $('events').value = notes.from(x, origin);
       refreshCandidates(x.other);
       otherChanged();
       if (x.fixed != null) $('fixed').checked = x.fixed;
       if (x.own_dims) ['A', 'B', 'C', 'D'].forEach((k, i) => { $('o' + k).value = x.own_dims[i] ?? ''; });
       if (x.other_dims) ['A', 'B', 'C', 'D'].forEach((k, i) => { $('t' + k).value = x.other_dims[i] ?? ''; });
-      parseEvents(); recalc(); renderDataStatus(); renderSeq();
+      notes.read(); recalc(); renderDataStatus(); renderSeq();
     },
   };
   function saveExtra(changed = true) { if (changed && editor) editor.changed(); }
@@ -1466,20 +1463,8 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   const conning = VDRConningView.create({ ...view, nav });
   const { tick: conningTick } = conning;
 
-  // ---- 事件筆記與曲線（曲線在 view_plot.js）----
-  let markers = [];
-  function noteWindow() {
-    return ReviewState.eventNotes($('events').value, reviewStart(), reviewEnd(), TZ, clock.offset() * 1000);
-  }
-  function parseEvents() {
-    const notes = noteWindow();
-    const inside = notes.rows.filter(r => r.t >= reviewStart() && r.t <= reviewEnd()), outside = notes.rows.filter(r => !inside.includes(r)).map(r => r.line);
-    markers = inside.map(r => [r.t / 1000, fmtDT(r.t).slice(11) + ' ' + r.label, r.label, r]);
-    const lines = notes.unresolved.length ? notes.unresolved : outside;
-    text('evst', notes.unresolved.length ? 'notes.unresolved' : outside.length ? 'notes.outside' : 'notes.hint', { lines: lines.join(', ') });
-    $('evst').classList.toggle('warn', !!notes.unresolved.length);
-  }
-  const plot = VDRPlotView.create({ ...view, nav, au, noteMarkers: () => markers, samples: vessels.samples, tick, navNear: (t, k) => near(t, k), hAt,
+  // ---- 曲線（view_plot.js）----
+  const plot = VDRPlotView.create({ ...view, nav, au, noteMarkers: notes.marks, samples: vessels.samples, tick, navNear: (t, k) => near(t, k), hAt,
     conningRows: conning.rows, lever: code => conning.coded('lever', code) });
   const { draw } = plot;
   const values = VDRValues.create({ ...view, nav, ownReports, ownAge, lanes: plot.windowLanes });
@@ -1515,7 +1500,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     activity: ch => VHF[ch] || [], analyse });
 
   // ---- 警報與事件、事件序列（view_events.js）----
-  const events = VDREventsView.create({ ...view, au, coded: conning.coded, pumpText: conning.pumpText, digital, timeLink: raw.timeLink, clockMs: raw.clockMs, noteMarkers: () => markers, shipAt: ms => ship.briefAt(ms) });
+  const events = VDREventsView.create({ ...view, au, coded: conning.coded, pumpText: conning.pumpText, digital, timeLink: raw.timeLink, clockMs: raw.clockMs, noteMarkers: notes.marks, shipAt: ms => ship.briefAt(ms) });
   const { refreshWindow: refreshEventWindow, renderSeq, queueSeq, tick: eventTick, investigationEventsCsv } = events;
 
   // ---- 當下船況（view_ship.js）----
@@ -1539,41 +1524,13 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     b.onmousedown = (e) => e.preventDefault();
     b.onclick = () => { if (editor) editor.nudge(Number(b.dataset.j)); else au.currentTime = Math.max(0, au.currentTime + Number(b.dataset.j)); };
   });
-  $('events').oninput = () => { parseEvents(); saveExtra(); draw(tNow()); queueSeq(); };
-  // "Mark": a one-line field opens under the button (layout.js places it) for what happened at this moment (it may stay empty).
-  // Enter writes "@time channel text" to the event notes, as before, and gives the focus back to where it was;
-  // Esc cancels. No tab opens and the focus does not move to another panel (#79).
-  const markPop = $('markPop'), markText = $('markText'), playNote = $('playstatus');
+  // A message beside the clock goes away after eight seconds.
+  const playNote = $('playstatus');
   let noteTimer = 0;
   new MutationObserver(() => {
     playNote.title = playNote.textContent; playNote.classList.remove('past');
     clearTimeout(noteTimer); noteTimer = setTimeout(() => playNote.classList.add('past'), 8000);
   }).observe(playNote, { childList: true, characterData: true, subtree: true });
-  let markFrom = null, markMs = 0;
-  $('mark').onmousedown = () => { markFrom = document.activeElement; };
-  $('mark').onclick = () => {
-    if (!markPop.hidden) { markText.focus(); return; }
-    markMs = Math.round(W0 + au.currentTime * 1000);
-    if (!markFrom || markFrom === document.body || !markFrom.isConnected) markFrom = $('mark');
-    $('markAt').textContent = $('clock').textContent;
-    markPop.hidden = false; markText.value = ''; markText.focus();
-  };
-  const closeMark = () => {
-    const back = markFrom && markFrom.isConnected ? markFrom : $('mark');
-    markPop.hidden = true; markText.value = ''; markFrom = null;
-    back.focus();
-  };
-  markText.addEventListener('keydown', e => {
-    if (e.isComposing || e.keyCode === 229) return;
-    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeMark(); return; }
-    if (e.key !== 'Enter') return;
-    e.preventDefault(); e.stopPropagation();
-    const ta = $('events'), note = markText.value.trim();
-    ta.value += (ta.value && !ta.value.endsWith('\n') ? '\n' : '') + '@' + ReviewState.noteStamp(markMs, TZ) + ' ' + sel.value + (note ? ' ' + note : '');
-    ta.oninput();
-    text('playstatus', 'markWritten', { time: $('markAt').textContent });
-    closeMark();
-  });
 
   // ---- 資料流清單與本聲道資料狀況（view_streams.js）----
   const { renderStreams, renderDataStatus, versionInfo } = VDRStreamsView.create({ ...view, nav, sel, codecName, fmtDur, fmtOffset, clockRest, CLOCK_WARN_S,
@@ -1626,7 +1583,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     }
   }
   refreshActivity();
-  parseEvents(); otherChanged(); recalc();
+  notes.read(); otherChanged(); recalc();
   renderDataStatus(); renderStreams();
   const coverageInfo = {};
   function updateCoverage(ch) {
@@ -1644,7 +1601,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   };
   activeEditor = editor = Editor.init({ au, sel, channels: Object.keys(CHS), T0, LT: TZ, ENV, ENVR: DSP.ENV_RATE, VHF, KEY, NAME, orderedIntervals: true,
     channelShort: ch => chLabel(ch, 0, false, true),
-    investigationEventsCsv, unresolvedNotes: () => noteWindow().unresolved,
+    investigationEventsCsv, unresolvedNotes: notes.unresolved,
     recordingId: S.identity, contentId: S.contents, keptAs: S.keptAs, bundleEntries, downloadArchive, exportClip, exportRange, wav: (ch) => CHS[ch], extra, defaultExtra, exports: (list) => list ? (exportHistory = list) : exportHistory, forgetLocal: async () => { for (const id of new Set([S.identity, S.keptAs])) await VDRLocal.forgetRecording(id); await renderRecent(); },
     caseFile: { get: () => VDRLocal.caseFile(KEY), keep: (handle, mark) => VDRLocal.rememberCase(KEY, { identity: S.keptAs, handle, mark }, Date.now()).catch(() => {}) }, ofs: clock.offset, legacy, dur: DUR, gaps: (ch) => (CHS[ch] ? CHS[ch].qa.gaps : []), pending: ch => CHS[ch]?.qa.pending_records || 0, envKnown: ch => CHS[ch]?.envKnown, tones: ch => CHS[ch]?.tones, coverage: coverageInfo,
     requestWaveforms, analyse, channelLabels: ch => chLabel(ch),

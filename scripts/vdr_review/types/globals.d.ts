@@ -43,6 +43,7 @@ declare const VDRVesselsView: typeof import('../src/view_vessels.js');
 declare const VDRStreamsView: typeof import('../src/view_streams.js');
 declare const VDRCoverage: typeof import('../src/view_coverage.js');
 declare const VDRClock: typeof import('../src/view_clock.js');
+declare const VDRNotes: typeof import('../src/view_notes.js');
 declare const VDRSeek: typeof import('../src/view_seek.js');
 declare const VDRTrend: typeof import('../src/view_trend.js');
 declare const VDRMeasure: typeof import('../src/measure.js');
