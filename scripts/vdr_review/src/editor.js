@@ -242,7 +242,6 @@ function elapsed(s,digits){
   ((ticks%minute)/scale).toFixed(digits).padStart(3+digits,'0');
 }
 const fmtT=s=>elapsed(s,1);
-const fmtFile=s=>{s=T0+s+LT;s=((s%86400)+86400)%86400;const h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=Math.floor(s%60);return String(h).padStart(2,'0')+':'+String(m).padStart(2,'0')+':'+String(x).padStart(2,'0')};
 const fmtDate=(s,offset=0)=>new Date(Math.round((T0+s+LT+offset)*1000)).toISOString().replace('T',' ').slice(0,23)+' UTC'+(LT>=0?'+':'')+(LT/3600);
 const fmtT2=s=>elapsed(s,2);
 const OFS=()=>(ctx.ofs?ctx.ofs():0),GAPS=ch=>(ctx.gaps?ctx.gaps(ch):[]);
@@ -429,7 +428,6 @@ function listed(){
 function stale(ch){indexes.delete(linesOn(ch));together=null;}
 const chOf=id=>{listed();return together?together.owner.get(id):sel.value;};
 const chan=()=>active!=null&&chOf(active)||sel.value;
-const cues=()=>linesOn(chan());
 // The channel shown on a line, only while several are listed together.
 const rowChannel=c=>together?together.owner.get(c.id):'';
 // A line is numbered within its own channel, as in the exports.

@@ -97,10 +97,10 @@ def test_named_interpolation_is_literal_nonrecursive_and_keeps_missing_or_object
 const T=I.create();T.addMessages('zh-TW',{'extension.line':'{name}/{name}/{count}/{flag}/{missing}/{cue}'});
 const text=T.t('extension.line',{name:'$&{count}<img>',count:0,flag:false,cue:{text:'not stringified'}});
 console.log(JSON.stringify({text,progress:T.t('review.progress',{channel:'A1',total:8}),
- imported:T.t('srt.imported',{count:3,channel:'C1'},'en')}));
+ english:T.t('review.progress',{total:3,channel:'C1'},'en')}));
 """)
     assert result == {"text": "$&{count}<img>/$&{count}<img>/0/false/{missing}/{cue}",
-                      "progress": "A1　8 句", "imported": "Imported 3 sentences into C1"}
+                      "progress": "A1　8 句", "english": "C1 · 3 lines"}
 
 
 def test_template_reuse_reads_each_value_again_and_respects_live_catalog_changes():
@@ -156,7 +156,7 @@ const cue=Object.freeze({id:1,text:'播放 / Play / <b>原文</b>',orig:'未核'
 const project=Object.freeze({version:4,recording_id:'a'.repeat(64),t0_utc:'2026-10-23T00:00:00.000Z',
  state:Object.freeze({A1:Object.freeze([cue])}),audio_file:'Play_原音.wav'});
 const before=JSON.stringify(project),T=I.create({locale:'en'});
-T.t('srt.imported',{count:1,channel:'A1',project,cue});T.t('review.unassignedSpeaker',{text:cue.text,spk:cue.spk});
+T.t('review.progress',{total:1,channel:'A1',project,cue});T.t('review.unassignedSpeaker',{text:cue.text,spk:cue.spk});
 console.log(JSON.stringify({same:JSON.stringify(project)===before,cue,keys:Object.keys(project),locale:T.getLocale()}));
 """)
     assert result["same"] and result["locale"] == "en"
@@ -178,10 +178,10 @@ def test_core_language_keys_and_placeholders_match_and_do_not_embed_transcriptio
     dictionaries = run_i18n("console.log(JSON.stringify(I.messages));")
     assert set(dictionaries) == {"zh-TW", "en", "ja", "zh-CN"}
     assert all(set(values) == set(dictionaries["en"]) for values in dictionaries.values())
-    required = {"action.confirmDeleteCue", "action.chooseCue", "action.playCue", "action.resume", "action.delete",
+    required = {"action.confirmDeleteCue", "action.chooseCue", "action.playCue", "action.delete",
                 "playback.playing", "playback.currentPosition", "playback.playingReplayLabel", "playback.playCueLabel",
                 "review.new", "review.unclear", "review.confirm", "review.unassignedSpeaker",
-                "workbench.inputPlaceholder", "workbench.inputTitle", "srt.import", "srt.alignment"}
+                "workbench.inputPlaceholder", "workbench.inputTitle", "srt.import"}
     assert required <= set(dictionaries["en"])
     for values in dictionaries.values():
         for key, value in values.items():
@@ -244,10 +244,32 @@ UK_SPELLING = re.compile(
     re.I)
 
 
-def test_english_interface_uses_us_spelling():
+def english_texts():
     modules = [(MODULE.parent / name).as_posix() for name in ("i18n_core.js", "i18n_app.js", "i18n_ui.js", "i18n_editor.js")]
     english = run_i18n("for (const m of " + json.dumps(modules) + ") require(m); console.log(JSON.stringify(I.getMessages('en')));")
     assert len(english) > 1000
+    return english
+
+
+def unnamed(keys, code):
+    """The keys that no code names, not even by a beginning such as 'conn.mode.' + letter."""
+    quoted = set(re.findall(r"""['"`]([A-Za-z][\w.]*)['"`]""", code))
+    begun = {name for name in quoted if name.endswith(".")} | set(re.findall(r"""['"]([a-z]\w*\.[\w.]*)['"] *\+""", code)) | set(re.findall(r"`([a-z]\w*\.[\w.]*)\$\{", code))
+    begun -= {"appui.", "editor.", "core."}   # of these three catalogues the code gives the names without the first word
+    def named(name):
+        return name in quoted or any(name.startswith(first) for first in begun)
+    return [key for key in keys if not named(key) and not (key.split(".")[0] in ("appui", "editor", "core") and named(key.split(".", 1)[1]))]
+
+
+def test_no_text_is_kept_that_nothing_shows():
+    code = "\n".join(p.read_text(encoding="utf-8") for p in sorted(MODULE.parent.iterdir()) if p.suffix in (".js", ".html") and not p.name.startswith("i18n"))
+    assert unnamed(english_texts(), code) == []
+    # What the search still finds, and what it takes as named.
+    assert unnamed(["ui.a", "ui.b.c", "ui.b.d", "appui.e", "core.f.g", "ui.e"], "text('ui.a'); tr('e'); tr('f.' + g); pick('ui.b.', c)") == ["ui.e"]
+
+
+def test_english_interface_uses_us_spelling():
+    english = english_texts()
     found = {key: UK_SPELLING.findall(text) for key, text in english.items() if UK_SPELLING.search(text)}
     assert not found, found
     # The pattern still catches the forms it was written for.

@@ -64,6 +64,7 @@ function main() {
     types: [],
     strict: false,
     noImplicitAny: true, // or a name missing from a plain object, such as what a module hands out, would pass; its own messages are left out below
+    noUnusedLocals: true,
     skipLibCheck: true,
     maxNodeModuleJsDepth: 0,
   };
