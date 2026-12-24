@@ -687,8 +687,10 @@ function seekTicks(duration, width, localStart) {
 }
 
 // ---------- 2. 事故時間 → 載入時段 ----------
-// 時段長度以整數分鐘顯示，滿一小時寫成「X 小時 Y 分」。
+// 時段長度以整數分鐘顯示，滿一小時寫成「X 小時 Y 分」；不到十分鐘的寫到秒。
 function windowLength(ms) {
+  const s = Math.round(ms / 1000);
+  if (s < 600 && s % 60) return s < 60 ? tr('seconds', { seconds: s }) : tr('duration', { minutes: Math.floor(s / 60), seconds: s % 60 });
   const minutes = Math.max(1, Math.round(ms / 60000)), hours = Math.floor(minutes / 60);
   return hours ? tr('hoursMinutes', { hours, minutes: minutes % 60 }) : tr('minutesOnly', { minutes });
 }

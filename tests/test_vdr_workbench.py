@@ -893,6 +893,24 @@ def test_playback_boundary_during_drag_refreshes_the_selected_inactive_cue():
     assert result["changed"] != result["old"] and result["changed"] == result["final"]
 
 
+def test_a_line_dragged_past_another_one_takes_its_place_and_typing_in_it_goes_on():
+    result = in_row_workbench(r"""
+(async()=>{
+ await rowFixture();clickSubtitle(1);await settle();Element.prototype.focus=function(){document.activeElement=this;};
+ Element.prototype.setSelectionRange=function(a,b){this.selectionStart=a;this.selectionEnd=b;};
+ const wave=canvas('A1'),[a,b]=range(),x=t=>(t-a)/(b-a)*300,order=()=>$('edlist').children.filter(r=>r.dataset.id).map(r=>+r.dataset.id);
+ const drag=(from,to)=>{wave.events.mousedown({clientX:x(from),target:wave,preventDefault(){}});listeners.mousemove({clientX:x(to)});listeners.mouseup();};
+ drag(10,10.25);const near=order();
+ const field=subtitleText(1);document.activeElement=field;field.selectionStart=field.selectionEnd=2;drag(10.25,11);
+ console.log(JSON.stringify({near,after:order(),typing:document.activeElement===subtitleText(1),
+  at:subtitleText(1).selectionStart,start:editor.state().A1.find(c=>c.id===1).start}));
+})();
+""")
+    assert result["near"] == [1, 3, 2]
+    assert result["start"] == 11 and result["after"] == [3, 1, 2]
+    assert result["typing"] and result["at"] == 2
+
+
 def test_sentence_end_can_be_dragged_without_showing_advanced_tools_and_changes_only_that_cue():
     result = in_workbench(r"""
 (async()=>{

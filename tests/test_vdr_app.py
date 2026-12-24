@@ -706,13 +706,15 @@ const VDRMedia={eventWindow:()=>[t0+20*60000,t0+80*60000]};
 """ + source[start:end] + """
 const run=(evt,wend)=>{$('evt').value=evt;$('wstart').value=fmtDT(S.cover[0]);$('wend').value=wend??fmtDT(S.cover[1]);
  setWindowFromEvent();return {shown,spanDisabled:$('span').disabled};};
-console.log(JSON.stringify({whole:run(''),custom:run('',fmtDT(t0+45*60000)),event:run('16:30')}));
+console.log(JSON.stringify({whole:run(''),custom:run('',fmtDT(t0+45*60000)),short:run('',fmtDT(t0+150000)),shorter:run('',fmtDT(t0+45000)),event:run('16:30')}));
 """
     proc = subprocess.run([NODE, "-e", code], check=True, capture_output=True, text=True, encoding="utf-8")
     data = json.loads(proc.stdout)
     # Without an incident time the whole recording loads, the summary says so, and the span is off.
     assert data["whole"] == {"shown": "loadWindowWhole(2026-01-01 16:00:00,2026-01-01 17:30:00,+8,hoursMinutes(1,30))", "spanDisabled": True}
     assert data["custom"] == {"shown": "loadWindowCustom(2026-01-01 16:00:00,2026-01-01 16:45:00,+8,minutesOnly(45))", "spanDisabled": True}
+    # A few minutes are written to the second.
+    assert data["short"]["shown"].endswith(",+8,duration(2,30))") and data["shorter"]["shown"].endswith(",+8,seconds(45))")
     assert data["event"]["shown"].startswith("loadWindowMinutes(") and data["event"]["spanDisabled"] is False
 
 
