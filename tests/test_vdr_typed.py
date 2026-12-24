@@ -45,6 +45,25 @@ def test_after_a_step_back_a_line_takes_the_speech_that_was_heard_there():
     assert r["part"] == [9.9, 12.15]  # what was heard before it is meant
 
 
+def test_lines_written_down_from_memory_after_going_back_share_what_was_heard():
+    r = case("fromMemory")
+    assert r["three"] == {"A": [["Hard to starboard", 9.9, 12.15], ["Starboard twenty now", 19.9, 22.15], ["Midships now please", 29.9, 32.15]]}
+    assert r["two"] == r["undone"] == {"A": [["Port ten, please", 9.9, 13.55], ["Port ten, yes sir", 14.9, 16.55]]}
+    assert r["all"] == {"A": [["Port ten, please", 9.9, 11.7], ["Port ten, yes sir", 11.7, 13.55], ["Midships now", 14.9, 16.55]]}
+    assert r["run"] == {"A": [["Port ten, please", 9.9, 11.7], ["Port ten, yes sir", 11.7, 13.55]]}
+    assert r["between"] == {"A": [["first", 9.9, 12.15], ["second", 15.9, 18.15], ["third", 21.9, 24.15]]}
+
+
+def test_speech_that_was_only_beginning_before_going_back_is_a_line_s_when_nothing_else_is_left():
+    r = case("begun")
+    assert r["next"] == {"A": [["What is your heading?", 9.9, 11.65], ["Two three zero", 11.9, 13.15]]}
+    assert r["answer"] == {"A": [["Port fifteen, easy now", 9.9, 11.9], ["Port fifteen, sir", 12.15, 13.65]]}
+    assert r["word"] == {"A": [["Port ten", 9.9, 12.05]]}
+    assert r["stopped"] == {"A": [["Port ten", 9.9, 11.15]]}
+    assert r["marked"] == r["open"] == {"A": [["Port fifteen, easy now", 9.9, 11.9, "at once"], ["A boat ahead", 9.9, 11.9, "at once"]]}
+    assert r["apart"] == {"A": [["Port fifteen, easy now", 9.9, 11.9], ["A boat ahead", 12.15, 15.15]]}
+
+
 def test_what_sounds_again_and_has_a_line_is_passed_over():
     r = case("heardAgain")
     assert r["shown"] == [19.9, 22.15]

@@ -70,6 +70,29 @@ const cases = {
     // Only the beginning of the second turn was heard the time before: it is not guessed.
     return { last: went(4), second: went(14), both, part: desk({ A: THREE }).play(20.2).back(2.2).next() };
   },
+  fromMemory() {
+    // Heard to the end, then back to the first of them, and all of it written down before playing on.
+    const three = desk({ A: THREE }).play(33).back(24).say('Hard to starboard').say('Starboard twenty now').say('Midships now please').lines();
+    // An answer that came at once, with no pause before it: the third line shows that the first two share one run of sound.
+    const d = desk({ A: [[10, 13.4], [15, 16.4]] }).play(17).back(8).say('Port ten, please').say('Port ten, yes sir'), two = d.lines(), all = d.say('Midships now').lines(), undone = d.undo().lines();
+    // One run of sound, and as many lines as were said in it.
+    const run = desk({ A: [[10, 13.4]] }).play(14).back(5).say('Port ten, please').say('Port ten, yes sir').lines();
+    // What has a line from before is not given to another one.
+    const between = desk({ A: [[10, 12], [16, 18], [22, 24]] }).play(18.5).say('second').play(25).back(16).say('first').say('third').lines();
+    return { three, two, all, undone, run, between };
+  },
+  begun() {
+    // Stopped as somebody else began to speak, then back: two lines for the two sentences heard before that.
+    const next = desk({ A: [[10, 11.5], [12, 13], [14, 16]] }).play(14.5).back(6).say('What is your heading?').say('Two three zero').lines();
+    // Only one was heard to the end: the second line is about the answer that was beginning.
+    const answer = desk({ A: [[10, 11.75], [12.25, 13.5]] }).play(12.75).back(4).say('Port fifteen, easy now').say('Port fifteen, sir').lines();
+    // A short last word belongs to the line when it was heard, and to somebody else when the sound was stopped in it.
+    const word = desk({ A: [[10, 11], [11.5, 11.9]] }).play(13).back(5).say('Port ten').lines(), stopped = desk({ A: [[10, 11], [11.5, 11.9]] }).play(11.8).back(4).say('Port ten').lines();
+    // Two voices at once on the order, marked as such after the second line was typed or while it is typed: they need the order only.
+    const order = () => desk({ A: [[10, 11.75], [12.25, 15]] }).play(12.75).back(3).say('Port fifteen, easy now');
+    const after = order().say('A boat ahead').atOnce('A boat ahead'), marked = after.lines(), apart = after.atOnce('A boat ahead').lines(), open = order().type('A boat ahead').atOnce('A boat ahead').enter().lines();
+    return { next, answer, word, stopped, marked, apart, open };
+  },
   heardAgain() {
     // Speech that has a line already is passed over, and what sounded since comes first.
     const d = desk({ A: THREE }).play(12.5).say('first').play(33).say('third').back(17.5), shown = d.next();
