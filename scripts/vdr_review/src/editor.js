@@ -1115,7 +1115,7 @@ function listened(ch,at=moment()){
  const p=replay();if(!list.length&&p)list.push([Math.min(p.from+0.3,p.to),Math.max(p.from+0.4,p.to-0.3)]);
  if(!list.length&&part&&t-part.first>0.3)list.push([part.first,playing?part.last:Math.min(t,part.last)]);
  if(s){
-  const more=HEARD.without(list,[[NEVER,until(s)]]),free=more.length?HEARD.without(more,taken(ch,more[0][0],t)):[];
+  const more=HEARD.without(list,[[NEVER,until(s)]]),free=more.length?HEARD.without(more,taken(ch,more[0][0],t).filter(([a])=>a>until(s)-0.3)):[];
   if(more.length)return {list:free.length?free:more};
   // One long run of sound, and listening went on after the last line was finished: the rest of the run.
   if(t<until(s)&&s.at!=null&&t-s.at>1.5)return {list:[[s.at,playing?until(s):t]],cut:s.at};
