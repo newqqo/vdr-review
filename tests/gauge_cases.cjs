@@ -78,7 +78,8 @@ const cases = {
   pairs() {
     const rows = records => [...panel(records).at(3).conningList.matchAll(/<div class="k">([^<]*)<\/div><div>([^<]*)/g)].map(m => m.slice(1).join(': ')), words2 = (records, id) => words(panel(records).at(3)[id]).filter(w => /in /.test(w));
     const rudders = [rec(1, 'c1', 'AGRSA,10.0,A,,V'), rec(2, 'c1', 'IIRSA,-20.0,A,,V')], trd = (sec, port, v, talker = 'ER') => rec(sec, port, `${talker}TRD,1,,,${v},P,`), trc = (sec, port, v) => rec(sec, port, `ERTRC,1,,,${v},P,,B,C`);
-    return { rudder: rows(rudders), bars: words2(rudders, 'conningRudder'), one: rows([rec(1, 'c1', 'AGRSA,10.0,A,,V')]),
+    const late = [rec(1, 'c2', 'AGRSA,10.0,A,,V'), rec(2, 'c1', 'AGRSA,-20.0,A,,V')];
+    return { rudder: rows(rudders), bars: words2(rudders, 'conningRudder'), late: [rows(late), words2(late, 'conningRudder')], one: rows([rec(1, 'c1', 'AGRSA,10.0,A,,V')]),
       telegraph: rows([rec(1, 'e1', 'IIETL,,A,04,30,B,0'), rec(2, 'e1', 'RCETL,,A,11,30,B,0')]), answered: rows([rec(1, 'e1', 'IIETL,,O,04,30,B,0'), rec(2, 'e1', 'RCETL,,A,04,30,B,0')]),
       thrusters: rows([trd(1, 'c4', '50.0'), trd(2, 'c9', '-40.0'), trc(2, 'c9', '-45.0')]), talkers: rows([trd(1, 'c4', '50.0'), trd(2, 'c4', '-40.0', 'II')]), apart: rows([trc(1, 'c4', '50.0'), trd(2, 'c9', '48.0')]) };
   },

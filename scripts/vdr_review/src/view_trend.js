@@ -82,10 +82,11 @@
     // The source is named only where two of them draw in the same lane.
     const named = (/** @type {() => string} */ label, /** @type {() => string} */ which, /** @type {boolean} */ many) =>
       () => many ? tr('conn.of', { label: label(), which: which() }) : label();
+    // In the order of their inputs, as the bars and the values list them.
     /** The reports of each instrument: one input can carry two of them. @param {any[] | undefined} all @param {any[]} rows of those in the window @returns {{ rows: any[], which: () => string }[]} */
     const instruments = (all, rows, key = instrument) => {
       const name = sourceNames(all, sourceLabel);
-      return [...grouped(rows, key).values()].map(own => ({ rows: own, which: () => name(own[0]) }));
+      return [...grouped(rows, key).values()].sort((a, b) => instrument(a[0]).localeCompare(instrument(b[0]), 'en', { numeric: true })).map(own => ({ rows: own, which: () => name(own[0]) }));
     };
     const sideTick = (/** @type {number} */ v) => v === 0 ? '0' : tr(v > 0 ? 'trend.stbdTick' : 'trend.portTick', { value: Math.abs(v) });
     const side = (/** @type {number} */ v, /** @type {string} */ unit) =>
@@ -246,6 +247,12 @@
     return age <= series.limit ? { value, age: 0 } : series.hold ? { value, age } : null;
   }
 
+  /** What a window needs of a series: its points, and one on each side, as lines and steps go on past the edges. @param {Point[]} points @param {number} from @param {number} to */
+  function cut(points, from, to) {
+    const after = (/** @type {number} */ ms) => { let lo = 0, hi = points.length; while (lo < hi) { const mid = (lo + hi) >> 1; if (points[mid][0] <= ms) lo = mid + 1; else hi = mid; } return lo; };
+    return points.slice(Math.max(0, after(from) - 1), after(to) + 1);
+  }
+
   /** One line of text per lane for the hover readout; gap: between the values. @param {Lane[]} list @param {number} ms @param {Names['tr']} tr */
   function readout(list, ms, tr, gap = '　') {
     return list.map(lane => lane.title() + gap + lane.series.map(s => {
@@ -404,7 +411,7 @@
   /** CSS pixels the lanes add under the plot, with the transcript strip where there are lines. @param {Lane[]} list @param {Cue[]} lines */
   const heightOf = (list, lines) => list.length ? (lines.length ? STRIP : 0) + list.length * LANE + FOOT : 0;
 
-  const api = { LANE, FOOT, STRIP, lanes, speeds, cues, valueAt, readout, trace, steps, paint, paintCues, heightOf, roundUp };
+  const api = { LANE, FOOT, STRIP, lanes, speeds, cues, valueAt, cut, readout, trace, steps, paint, paintCues, heightOf, roundUp };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.VDRTrend = api;
 })(typeof self !== 'undefined' ? self : this);

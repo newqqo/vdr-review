@@ -156,6 +156,34 @@ const cases = {
       bars: strip.log.filter(e => e.kind === 'rect').map(e => [e.r[0], e.r[2]]) };
   },
 
+  // The plot with its curves over three hours, then over one minute on either side of the position.
+  range() {
+    const node = more => ({ style: { setProperty() {} }, listeners: {}, addEventListener(k, f) { this.listeners[k] = f; }, closest: () => null, ...more });
+    const options = [0, 600, 120].map(value => ({ value: String(value), hidden: false }));
+    const box = { width: 890, height: 400, left: 0, top: 0 }, shown = surface(), painted = [];
+    for (const k of ['clearRect', 'drawImage']) shown[k] = () => {};
+    const nodes = { cv: node({ getContext: () => shown, getBoundingClientRect: () => box, getClientRects: () => [box] }), trendHint: {}, cvHover: {}, cvRead: {}, plotRange: { value: '0', options, hidden: null } };
+    global.VDRTrend = T; global.VDRI18n = { getLocale: () => 'zh-TW' }; global.window = { devicePixelRatio: 1 };
+    global.document = { hidden: false, addEventListener() {}, createElement: () => ({ getContext: () => { const g = surface(); g.clearRect = () => {}; painted.push(g.log); return g; } }) };
+    const plotted = new Function(require('fs').readFileSync(SRC + '/view_plot.js', 'utf8') + ';return VDRPlotView;')();
+    const at = t => new Date(t * 1000).toISOString().slice(11, 21), au = {}, make = DUR => plotted.create({ $: id => nodes[id], tr: names.tr, esc: String, html() {}, fmtClock: at, T0: 0, DUR, tz: () => 0, ofs: () => 0,
+      tNow: () => now, nav: { series: Array.from({ length: DUR }, (_, i) => ({ utc: i, sog: 5, stw: 5, hdg: 90 })) }, au, noteMarkers: () => marks, samples: () => hull, tick() {}, S: { conning: { values: values(rudder) } },
+      sourceLabel: String, editor: () => null, conningRows: [], lever: String });
+    const marks = [], hull = [], rudder = Array.from({ length: 1080 }, (_, i) => rec(i * 10, 'd5', `AGRSA,${(i % 30).toFixed(1)},A,,V`));
+    let now = 5400;
+    const plot = make(10800), times = () => painted.at(-1).filter(e => e.kind === 'text' && /^\d\d:/.test(e.text)).map(e => e.text), cursor = () => shown.log.at(-1).path[0][1];
+    const look = t => { now = t; plot.draw(t); return [times()[0], times().at(-1), cursor(), painted.length]; };
+    const out = { choice: [nodes.plotRange.hidden, options.map(o => o.hidden)], whole: look(5400) };
+    nodes.plotRange.value = '120'; nodes.plotRange.onchange(); out.near = look(5400);
+    out.points = painted.at(-1).filter(e => e.ink === '#1c6dd0').map(e => e.path.length);
+    // It stays while the position is in the middle half, and follows it from there; at the ends there is nothing to follow to.
+    out.on = look(5429); out.moved = look(5431); out.start = look(3); out.end = look(10799);
+    nodes.cv.listeners.click({ clientX: 50 }); out.clicked = au.currentTime;
+    nodes.plotRange.value = '0'; nodes.plotRange.onchange(); out.back = look(5400);
+    make(100); out.short = nodes.plotRange.hidden;
+    return out;
+  },
+
   scale() {
     return [0, 0.4, 9, 11, 16, 21, 95, 101, 480].map(T.roundUp);
   },

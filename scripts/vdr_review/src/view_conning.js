@@ -47,7 +47,8 @@ function create(deps) {
   // 兩個以上的輸入都送舵角時，船況列與逐字稿把各輸入都列出並註明來源，不替使用者挑一路。
   // 實例：自動舵那一路整段停在同一值，只有舵角感測器那一路在動；只顯示最新一筆會在兩者之間跳。
   const rudderName = sourceNames(CV.rudder, sourceLabel);
-  const rudders = [...byInstrument(CV.rudder, x => x.port + '|' + x.talker).values()].map(reports => ({ reports, which: () => rudderName(reports[0]) }));
+  const rudders = [...byInstrument(CV.rudder, x => x.port + '|' + x.talker).values()]
+    .sort((a, b) => (a[0].port + '|' + a[0].talker).localeCompare(b[0].port + '|' + b[0].talker, 'en', { numeric: true })).map(reports => ({ reports, which: () => rudderName(reports[0]) }));
   const everyRudder = ms => {
     const xs = rudders.map(({ reports, which }) => ({ which, v: rudderValue(reports)(ms) })).filter(x => x.v);
     if (!xs.length) return null;

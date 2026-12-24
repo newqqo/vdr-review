@@ -33,8 +33,8 @@ def test_speeds_sent_under_an_identifier_stay_apart_and_an_over_range_value_is_n
     assert [x[3:] for x in r["rpm"] if x[2] == "FAST"] == [[1200], [1639]]
     assert {x[2] for x in r["rpm"]} == {"TST1", "TST2", "FAST"}
     # The name in the recording's own layout is quoted after the identifier; an input without one shows the identifier.
-    assert r["at20"][:2] == [["轉速（c3・TST1「TEST ANSWER」）", "60.0 rpm"], ["轉速（c3・TST2）", "無效（1639）"]]
-    assert r["at30"][:2] == [["Rotational speed (c3, TST1 “TEST ANSWER”)", "20.0 rpm"], ["Rotational speed (c3, TST2)", "15.0 rpm"]]
+    assert r["at20"][:2] == [["轉速（c3・TST1，原廠名稱「TEST ANSWER」）", "60.0 rpm"], ["轉速（c3・TST2）", "無效（1639）"]]
+    assert r["at30"][:2] == [["Rotational speed (c3, TST1, maker’s name “TEST ANSWER”)", "20.0 rpm"], ["Rotational speed (c3, TST2)", "15.0 rpm"]]
     # The invalid value is not drawn, and both shafts turning back are one place.
     assert r["drawn"] == [["rpmc3|X|TST1", 5], ["rpmc3|X|TST2", 4], ["rpmc6|X|FAST", 2]]
     assert r["reverse"] == [[40, 50, -32]]
@@ -45,8 +45,8 @@ def test_the_order_among_two_speeds_is_inferred_from_what_moves_first_and_stays(
     assert r["found"] == {"c3 TST1": "actual", "c3 TST2": "order"} and r["mixed"] == 1
     assert r["first"] == {"c3 TST2": "order", "c3 TST1": "actual"} and r["invalid"] == r["found"]
     # The name from the layout stays as written, even when the values show it is the wrong way round.
-    assert r["labels"] == ["轉速（TST1「TEST ORDER」・推定為實際值）", "轉速（TST2「TEST ANSWER」・推定為指令）"]
-    assert r["english"] == ["Rotational speed (TST1 “TEST ORDER”, inferred actual)", "Rotational speed (TST2 “TEST ANSWER”, inferred order)"]
+    assert r["labels"] == ["轉速（TST1，原廠名稱「TEST ORDER」・推定為實際值）", "轉速（TST2，原廠名稱「TEST ANSWER」・推定為指令）"]
+    assert r["english"] == ["Rotational speed (TST1, maker’s name “TEST ORDER”, inferred actual)", "Rotational speed (TST2, maker’s name “TEST ANSWER”, inferred order)"]
     # Only the order is drawn as a dashed step line.
     assert r["drawn"] == [[False, False], [True, True]]
     # Each input is judged by itself.

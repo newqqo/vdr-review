@@ -62,11 +62,22 @@ function create(deps) {
     drawn = keys.join();
     html('plotLegend', () => keys.map(k => '<span><i' + (k === 'note' ? ' class="dash"' : '') + ' style="--c:' + INK[/** @type {keyof typeof INK} */ (k)] + '"></i>' + esc(tr('plot.key.' + k)) + '</span>').join(''));
   }
-  const X = t => Lp + (t - T0 - ofs()) / DUR * (Rp - Lp);
+  // The part shown, in seconds of the window: all of it, or some minutes around the position. It stays while the position is in
+  // the middle half, so that something of what came before and after is always seen, and nothing moves on its own meanwhile.
+  const scale = $('plotRange');
+  let from = 0, span = DUR;
+  scale.hidden = DUR <= 120;
+  for (const o of scale.options) o.hidden = +o.value >= DUR;
+  function frame(cur) {
+    const wide = Math.min(DUR, +scale.value || DUR), t = cur == null ? null : cur - T0 - ofs(), last = DUR - wide;
+    if (wide === span && (t == null || !last || (t >= from + (from > 0 ? wide / 4 : 0) && t <= from + (from < last ? wide * 3 / 4 : wide)))) return;
+    from = Math.max(0, Math.min(last, (t ?? from) - wide / 2)); span = wide; plot = null;
+  }
+  const X = t => Lp + (t - T0 - ofs() - from) / span * (Rp - Lp);
   let plot = null, plotTrack = null, plotMarkers = null, cursorX = null;
   function paintPlot(ctx) {
     const H = samples(), markers = noteMarkers();
-    const xmin = T0 + ofs(), xmax = xmin + DUR;
+    const xmin = T0 + ofs() + from, xmax = xmin + span;
     const inWin = nav.series.filter(o => o.utc >= xmin && o.utc <= xmax);
     const smax = Math.max(10, Math.ceil(inWin.reduce((m, o) => Math.max(m, o.sog || 0, o.stw || 0), 0) / 2) * 2);
     // A ship going astern has a negative speed through the water; less than half a knot is a log at rest.
@@ -78,15 +89,15 @@ function create(deps) {
     ctx.clearRect(0, 0, cv.width, cv.height); ctx.font = 12 * px + 'px sans-serif'; ctx.lineWidth = px; ctx.strokeStyle = '#d9e0de'; ctx.fillStyle = '#5b6b6f';
     const kstep = (B - TOP) / ((smax - smin) / 2) >= 15 * px ? 2 : 4;
     for (let v = smin; v <= smax; v += 2) { ctx.beginPath(); ctx.moveTo(Lp, Ys(v)); ctx.lineTo(Rp, Ys(v)); ctx.stroke(); if (v % kstep === 0) ctx.fillText(v + 'kn', 4 * px, Ys(v) + 4 * px); }
-    const room = Math.max(2, Math.floor((Rp - Lp) / (52 * px)));
-    const step = [60, 120, 300, 600, 900, 1800, 3600, 7200, 14400, 21600, 43200].find(v => DUR / v < room) || 86400;
-    for (let t = Math.ceil((xmin + tz()) / step) * step - tz(); t <= xmax; t += step) { ctx.beginPath(); ctx.moveTo(X(t), TOP); ctx.lineTo(X(t), B); ctx.stroke(); ctx.fillText(fmtClock(t).slice(0, 5), X(t) - 15 * px, B + 17 * px);
-      if (lanes.length) { ctx.beginPath(); ctx.moveTo(X(t), trendTop); ctx.lineTo(X(t), trendEnd); ctx.stroke(); ctx.fillText(fmtClock(t).slice(0, 5), X(t) - 15 * px, trendEnd + 14 * px); } }
+    const room = (/** @type {number} */ wide) => Math.max(2, Math.floor((Rp - Lp) / (wide * px)));
+    const step = [10, 20, 30].find(v => span / v < room(72)) || [60, 120, 300, 600, 900, 1800, 3600, 7200, 14400, 21600, 43200].find(v => span / v < room(52)) || 86400, digits = step < 60 ? 8 : 5;
+    for (let t = Math.ceil((xmin + tz()) / step) * step - tz(); t <= xmax; t += step) { ctx.beginPath(); ctx.moveTo(X(t), TOP); ctx.lineTo(X(t), B); ctx.stroke(); ctx.fillText(fmtClock(t).slice(0, digits), X(t) - 3 * digits * px, B + 17 * px);
+      if (lanes.length) { ctx.beginPath(); ctx.moveTo(X(t), trendTop); ctx.lineTo(X(t), trendEnd); ctx.stroke(); ctx.fillText(fmtClock(t).slice(0, digits), X(t) - 3 * digits * px, trendEnd + 14 * px); } }
     for (const [t, lab] of markers) { if (t < xmin || t > xmax) continue; ctx.strokeStyle = INK.note; ctx.setLineDash([4 * px, 4 * px]); ctx.beginPath(); ctx.moveTo(X(t), TOP); ctx.lineTo(X(t), B); if (lanes.length) { ctx.moveTo(X(t), trendTop); ctx.lineTo(X(t), trendEnd); } ctx.stroke(); ctx.setLineDash([]); ctx.save(); ctx.translate(X(t) + 3 * px, TOP + 4 * px); ctx.rotate(Math.PI / 2); ctx.fillStyle = '#b03a2e'; ctx.fillText(lab.slice(0, 28), 0, 0); ctx.restore(); }
     const line = (get, col, yf, w) => { ctx.strokeStyle = col; ctx.lineWidth = (w || 1.5) * px; ctx.beginPath(); let st = false, prev = null; for (const r of inWin) { const v = get(r); if (v == null) continue; const x = X(r.utc), y = yf(v); if (!st || r.utc - prev > 10) { ctx.moveTo(x, y); st = true; } else ctx.lineTo(x, y); prev = r.utc; } ctx.stroke(); };
     line((o) => o.sog, INK.sog, Ys); line((o) => o.stw, INK.stw, Ys); line((o) => o.hdg, INK.hdg, Yh);
     legend([...['sog', 'stw', 'hdg'].filter(k => inWin.some(o => o[k] != null)), ...(dist ? ['dist'] : []), ...(markers.some(([t]) => t >= xmin && t <= xmax) ? ['note'] : [])]);
-    ctx.strokeStyle = INK.dist; ctx.lineWidth = 1.5 * px; ctx.beginPath(); let st = false; for (const r of H) { if (r[4] == null) { st = false; continue; } const x = X(r[0]), y = Yd(r[4]); if (!st) { ctx.moveTo(x, y); st = true; } else ctx.lineTo(x, y); } ctx.stroke();
+    ctx.strokeStyle = INK.dist; ctx.lineWidth = 1.5 * px; ctx.beginPath(); let st = false; for (const r of H) { if (r[4] == null || r[0] < xmin || r[0] > xmax) { st = false; continue; } const x = X(r[0]), y = Yd(r[4]); if (!st) { ctx.moveTo(x, y); st = true; } else ctx.lineTo(x, y); } ctx.stroke();
     ctx.fillStyle = '#6b4fa0'; for (let v = hmin; v <= hmax; v += (hmax - hmin > 120 ? 40 : 20)) ctx.fillText(v + '°', Rp + 4 * px, Yh(v) + 4 * px);
     if (dist) {
       const every = (B - TOP) / (dist.max / dist.step) >= 15 * px ? 1 : 2;
@@ -96,7 +107,8 @@ function create(deps) {
     if (lanes.length) {
       const at = { X, left: Lp, right: Rp, top: trendTop, px, end: xmax * 1000 };
       if (cues.length) VDRTrend.paintCues(ctx, cues, tr('seq.group.transcript'), at);
-      VDRTrend.paint(ctx, lanes, { ...at, top: trendTop + (cues.length ? VDRTrend.STRIP * px : 0) });
+      const part = span < DUR ? lanes.map(l => ({ ...l, series: l.series.map(s => ({ ...s, points: VDRTrend.cut(s.points, xmin * 1000, xmax * 1000) })) })) : lanes;
+      VDRTrend.paint(ctx, part, { ...at, top: trendTop + (cues.length ? VDRTrend.STRIP * px : 0) });
     }
   }
   function draw(cur) {
@@ -104,6 +116,7 @@ function create(deps) {
     const H = samples(), markers = noteMarkers();
     if (H !== distFor) { distFor = H; dist = distanceScale(H); }
     readTrend();
+    frame(cur);
     if (!fitChart()) return;
     if (!plot || plotTrack !== H || plotMarkers !== markers) {
       if (!plot) { plot = document.createElement('canvas'); plot.width = cv.width; plot.height = cv.height; }
@@ -130,17 +143,18 @@ function create(deps) {
   panel?.addEventListener('toggle', () => draw(tNow()));
   if (typeof ResizeObserver === 'function') new ResizeObserver(() => draw(tNow())).observe(cv);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) draw(tNow()); });
-  cv.addEventListener('click', (e) => { const b = cv.getBoundingClientRect(); const x = (e.clientX - b.left) / b.width * cv.width; au.currentTime = Math.max(0, Math.min(DUR, (x - Lp) / (Rp - Lp) * DUR)); tick(); });
+  cv.addEventListener('click', (e) => { const b = cv.getBoundingClientRect(); const x = (e.clientX - b.left) / b.width * cv.width; au.currentTime = Math.max(0, Math.min(DUR, from + (x - Lp) / (Rp - Lp) * span)); hideHover(); tick(); });
+  scale.onchange = () => draw(tNow());
   // Hover: a thin line and the values at that second, the same ones the ship state would show there (#77).
   const hover = $('cvHover'), read = $('cvRead');
   const hideHover = () => { hover.hidden = read.hidden = true; read.textContent = ''; };
   cv.addEventListener('mousemove', (e) => {
     const b = cv.getBoundingClientRect(), x = (e.clientX - b.left) / b.width * cv.width;
     if (x < Lp || x > Rp) { hideHover(); return; }
-    const t = T0 + ofs() + (x - Lp) / (Rp - Lp) * DUR;
+    const t = T0 + ofs() + from + (x - Lp) / (Rp - Lp) * span;
     const v = (k) => { const r = navNear(t, k); return r ? r[0].toFixed(1) : '—'; };
     const s = hAt(t), d = s && s[4] != null ? (s[4] <= 0.05 ? tr('hullOverlap') : tr('hullApprox', { distance: s[4].toFixed(0) })) : null;
-    const near = DUR / (Rp - Lp) * 1000, gap = VDRI18n.getLocale() === 'en' ? '  ' : '　';
+    const near = span / (Rp - Lp) * 1000, gap = VDRI18n.getLocale() === 'en' ? '  ' : '　';
     read.textContent = [tr(d ? 'plot.readoutDistance' : 'plot.readout', { time: fmtClock(t), sog: v('sog'), stw: v('stw'), hdg: v('hdg'), distance: d }),
       ...VDRTrend.readout(lanes, t * 1000, tr, gap),
       ...cues.filter(c => c.from <= t * 1000 + near && c.to >= t * 1000 - near).slice(0, 3).map(c => c.who + gap + (c.text.length > 40 ? c.text.slice(0, 40) + '…' : c.text))].join('\n');
