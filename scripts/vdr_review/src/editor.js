@@ -10,6 +10,8 @@ const errorText=error=>VDRI18n.errorText(error);
 const HEARD=typeof module!=='undefined'&&module.exports?require('./heard.js'):root.VDRHeard;
 /** @type {typeof import('./stretch.js')} */
 const STRETCH=typeof module!=='undefined'&&module.exports?require('./stretch.js'):root.VDRStretch;
+/** @type {typeof import('./typed.js')} */
+const TYPED=typeof module!=='undefined'&&module.exports?require('./typed.js'):root.VDRTyped;
 // A speaker-suggestion file is outside input: check every entry before it replaces the current
 // suggestions, so accepting one can never write an invalid speaker that blocks saving.
 function checkSuggestions(d){
@@ -462,7 +464,7 @@ function find(id){
 const PART='part',JUST='just';
 let partFrom=0,repeat=false,replayed=false,lastPiece=null;
 let active=null,playUntil=null,boundedCueId=null,lastCur=null,composerSelected=false,playbackRowKey='';
-const compose=$('edcompose');let lastComposed=null,composeEntry=null,composeIME=false,composeBlurred=false,nudgeAt=null;
+const compose=$('edcompose');let composeEntry=null,composeIME=false,composeBlurred=false,nudgeAt=null;
 const SKEY=KEY+'_sugg';let SUG=/** @type {any} */({});try{const cached=JSON.parse(localStorage.getItem(SKEY)||'null');if(cached){checkSuggestions(cached);SUG=cached;}}catch(e){}
 const sugOf=c=>{const m=SUG.suggestions&&SUG.suggestions[chOf(c.id)];return m?m[String(c.id)]:null};
 // ---- 講者列 ----
@@ -719,9 +721,8 @@ function showRepeat(){const b=$('edcRepeat');b.classList.toggle('on',repeat);b.s
 const replay=()=>repeat&&replayed&&playUntil!=null?{from:pieceFrom()??partFrom,to:playUntil}:null;
 // What to hear again when no piece is being played: the line being typed or changed, or the sound just heard.
 function justHeard(){
- const c=composeCue()||(editingLine()?find(active):null);if(c)return [c.start,c===composeCue()?composeEnd(c):c.end];
- const got=listened(lineChannel()),t=au.currentTime||0;
- return got?HEARD.share(got.again?got.again.phrases:got.list,[0])[0]:[Math.max(0,t-5),Math.max(t,2)];
+ const c=composeCue()||(editingLine()?find(active):null);if(c)return [c.start,c===composeCue()?times.endOf(composeEntry,c):c.end];
+ const t=au.currentTime||0;return times.lastTurn()||[Math.max(0,t-5),Math.max(t,2)];
 }
 function toggleRepeat(){
  const t=au.currentTime||0,l=lastPiece;
@@ -846,7 +847,7 @@ const UNDO=[];
 function rememberEdit(edit){
  typingCue=null;
  const ch=edit.ch||chan();
- UNDO.push({active,stretch:keepStretch(ch),...edit,ch});
+ UNDO.push({active,stretch:times.keep(ch),...edit,ch});
  if(UNDO.length>40)UNDO.shift();
 }
 function snapCue(c){if(typingCue)flushTyping();rememberEdit({ch:chOf(c.id),cue:{...c}});}
@@ -865,15 +866,10 @@ function undo(){
   // Text, speaker or mark: the times are not part of the step.
   const arr=linesOn(u.ch),index=arr.findIndex(c=>c.id===u.cue.id);
   if(index>=0)arr[index]={...u.cue,start:arr[index].start,end:arr[index].end};
- }else if(u.added){
-  state[u.ch]=linesOn(u.ch).filter(c=>c.id!==u.added);
-  giveBack(u);
- }else state[u.ch]=u.data;
+ }else state[u.ch]=u.added?linesOn(u.ch).filter(c=>c.id!==u.added):u.data;
  for(const [ch,previous] of u.related||[])state[ch]=previous;
- if(!u.cue)stretches[u.ch]=u.stretch;
- if(u.moved){stretches[u.moved.to]=u.moved.stretch;lastComposed=u.moved.last;}
+ if(!u.cue)times.restore(u);
  together=null;
- if(u.typing&&u.stretch)placeLines(u.ch);
  active=u.active;composerSelected=false;
  save({restoring:true});render();
  if(active)select(active,true);
@@ -1016,20 +1012,17 @@ $('edundo').addEventListener('mousedown',e=>e.preventDefault());
 $('edadd').onclick=()=>act('add');$('edundo').onclick=undo;$('edpp').onclick=togglePlay;
 // Direct entry is already a real, channel-bound cue while typing. There is no
 // separate unsaved draft that could be omitted by save/export or a channel jump.
-function composeCue(){return !composeEntry?null:heardOn().includes(composeEntry.ch)?find(composeEntry.id):lineOn(composeEntry.ch,composeEntry.id);}
-function composeEnd(c){if(!composeEntry.free)return c.end;
- return looseEnd(c);}
-function looseEnd(c){const end=composeEntry.last>c.start?composeEntry.last:c.start+2;
- return Math.min(ctx.dur||Infinity,Math.max(c.start+0.1,end));}
+function composeCue(){return !composeEntry?null:heardOn().includes(composeEntry.ch)?find(composeEntry.id):linesOn(composeEntry.ch).find(c=>c.id===composeEntry.id);}
 // What was set while the line was still being typed is undone by itself later: those steps get the finished text.
-function finishSteps(c,ch,free){
- const s=stretches[ch],from=UNDO.findLastIndex(u=>u.added===c.id);
+function finishSteps(c){
+ const from=UNDO.findLastIndex(u=>u.added===c.id);
  if(from>=0)for(const u of UNDO.slice(from+1)){
   if(u.cue?.id===c.id){u.cue.text=c.text;continue;}
   const old=u.data?.find(x=>x.id===c.id);if(!old)continue;
   old.text=c.text;
-  if(free)old.end=looseEnd(old);
-  else if(s&&u.stretch){u.stretch.phrases=s.phrases.map(p=>p.slice());u.stretch.before=s.before&&{...s.before};u.typing=true;}
+  const s=times.keep(composeEntry.ch);
+  if(composeEntry.loose)old.end=times.endOf(composeEntry,old,true);
+  else if(s&&u.stretch){Object.assign(u.stretch,{phrases:s.phrases,before:s.before});u.typing=true;}
  }}
 // ---- 略過靜音與逐段播放（stretch.js） ----
 // Its jumps leave the line being typed open, as the step buttons do.
@@ -1038,212 +1031,13 @@ const steps=STRETCH.create({au,rate:ENVD.rate,end:ctx.dur||au.duration||0,tracks
  typing:()=>!!composeEntry,over:()=>flash(()=>tr('nothingMore')),changed:()=>renderComposer()});
 // ---- 剛聽到的那段話 ----
 // A new line takes the time of the speech just heard on its channel and not typed yet, not of the first keystroke.
-// Several lines typed for the same stretch share it by the length of their text (heard.js).
-// since: where listening to each channel heard now began (a jump starts anew). stretches: the speech the last line of
-// each was typed for.
-// run: where playing went on from after the last jump or step; reach: how far it got; parts: the last part of each channel
-// heard without a break. back: the last move back, as it was then: where it went to, what had just been played of each channel, those parts, the
-// number of the next line.
-// elsewhere: for a channel heard only now, the channels heard before it and from where, until the next jump away.
-// left: channels no longer heard, as they were at that moment.
-let since={},stretches={},run={},parts={},reach=0,back=null,left={},elsewhere={},readbackOf=null;
-function hearing(){
- const t=au.currentTime||0,on=heardOn(),off=Object.keys(run).filter(ch=>!on.includes(ch));
- const before=Object.keys(run),from=before.reduce((a,ch)=>Math.min(a,elsewhere[ch]?.from??since[ch]??t),t);
- const heardBefore=ch=>({from,chs:[...new Set(before.flatMap(x=>[x,...elsewhere[x]?.chs||[]]))].filter(x=>x!==ch)}),was={};
- for(const ch of on)if(run[ch]!=null)was[ch]=elsewhere[ch];else{const l=left[ch];
-  // Back on a channel with nothing played meanwhile: as if it had never been left, but for what was typed on another one.
-  if(l&&Math.abs(t-l.t)<0.05){since[ch]=typedUntil(before,l.since,t,l.uid);run[ch]=l.run;if(l.stretch)stretches[ch]=l.stretch;was[ch]=since[ch]>l.since?{from:l.since,chs:before}:l.elsewhere;}
-  else{was[ch]=heardBefore(ch);if(from<t)parts={...parts,[ch]:[from,t]};}}
- left=Object.fromEntries([...Object.entries(left).filter(([ch])=>!on.includes(ch)),...off.map(ch=>[ch,{t,uid,since:since[ch],run:run[ch],stretch:stretches[ch],elsewhere:elsewhere[ch]}])]);
- elsewhere=was;
- since=Object.fromEntries(on.map(ch=>[ch,since[ch]??t]));
- run=Object.fromEntries(on.map(ch=>[ch,run[ch]??t]));
- parts=Object.fromEntries(Object.entries(parts).filter(([ch])=>on.includes(ch)));if(back)back={...back,parts};
- for(const ch of Object.keys(stretches))if(!on.includes(ch))delete stretches[ch];
-}
-function wentTo(t){
- for(const ch of heardOn()){const had=parts[ch],from=run[ch]??reach;
-  // Stepped on before anything was played: listening begins there.
-  if(reach<=from){if(t>reach&&since[ch]>=reach-0.05&&!stretches[ch])since[ch]=t;continue;}
-  parts={...parts,[ch]:had&&from<=had[1]+0.3&&reach>=had[0]-0.3?[Math.min(from,had[0]),Math.max(reach,had[1])]:[from,reach]};}
- if(t<reach-0.3)back={at:t,pass:back&&reach<back.at+0.3?back.pass:Object.fromEntries(heardOn().map(ch=>[ch,[run[ch]??reach,reach]])),parts,uid};
- run=Object.fromEntries(heardOn().map(ch=>[ch,t]));reach=t;left={};
-}
-const listenAnew=()=>{since={};stretches={};elsewhere={};hearing();};
-// The end of the last line of these channels between two times, or the first time without one.
-const typedUntil=(chs,from,t,first=0)=>chs.flatMap(linesOn).reduce((a,c)=>c.id>=first&&c.end<=t+0.3&&c.end>a?c.end:a,from);
-hearing();
-const lineOn=(ch,id)=>linesOn(ch).find(c=>c.id===id),NEVER=-Infinity;
-const keepStretch=ch=>{const s=stretches[ch];return s&&{...s,phrases:s.phrases.map(p=>p.slice()),items:s.items.map(i=>({...i})),before:s.before&&{...s.before}};};
+// Several lines typed for the same stretch share it by the length of their text (typed.js, heard.js).
 // A new line goes to the channel chosen in the menu, or to another one heard, picked above the typing box: that holds until
 // another is picked or chosen.
-let picked=null;
+let picked=null,readbackOf=null;
 const lineChannel=()=>picked&&heardOn().includes(picked)?picked:sel.value;
-const until=s=>s.phrases[s.phrases.length-1][1];
-/** The phrases a line typed now would be about, or the stretch it would share. */
-const moment=()=>{
- const p=replay();if(p)return {t:p.to,playing:false,back:null};
- const over=steps.before();if(over!=null)return {t:over,playing:false,back:null};
- const t=au.currentTime||0;if(steps.mode!=='parts')return {t,playing:!au.paused,back};
- // Stopping after each part, a step back within one leaves the line about as much of it as was heard; once some of it
- // was played again, about the sentence stopped in.
- const ch=lineChannel(),part=steps.at(),had=au.paused&&part?back?.parts[ch]:null,end=had&&t>=had[0]-0.3?Math.min(had[1],part.to):t;
- const heard=end<=t?t:reach<=(run[ch]??reach)+0.3?end:hears(ch,{t:end,playing:false}).find(([a,b])=>a<t&&b>t)?.[1]??t;
- return {t:heard,playing:!au.paused,back:null};
-};
-function hears(ch,{t,playing},more=/** @type {any} */({})){
- const p=replay(),part=p||(steps.mode==='parts'?steps.at():null);
- return HEARD.heard({env:ENV[ch],known:KNOWN(ch),tones:ctx.tones?.(ch),rate:ENVD.rate,t,playing,...(part?{back:Infinity}:{}),...more,
-  from:Math.max(p?p.from:Math.max(more.since??since[ch]??0,part?.from??0),more.from??0)});
-}
-const taken=(ch,from,to)=>linesOn(ch).filter(c=>c.end>=from&&c.start<=to).map(c=>[c.start,c.end]);
-// Gone back to hear something again and typing before it comes: the speech ahead, when it was heard before. Not once
-// anything has sounded since that no line typed since is about: then that is what is being typed.
-function ahead(ch,{t,back},whole=false){
- const had=back?.parts[ch];if(!had||t<back.at-0.3||t>=had[1])return null;
- const list=hears(ch,{t:Math.min(had[1],t+HEARD.AHEAD),playing:true}),middle=list.filter(([s,e])=>s<back.at&&e>t);
- const typed=linesOn(ch).filter(c=>c.id>=back.uid).map(c=>[c.start,c.end]),noted=0.3;
- if(t-back.at>noted&&HEARD.without(hears(ch,{t,playing:false},{from:back.at,tones:null,level:STRETCH.QUIET}),[...middle,...typed]).length)return null;
- // Speech just played that has no line yet comes before what was heard further on the time before.
- const [a,b]=back.pass[ch]||[t,t],due=HEARD.without(hears(ch,{t:b,playing:false},{from:a}),taken(ch,a,b)).length;
- const next=list.filter(([s,e])=>e>t&&(!due||s<b)&&(s>t-noted||s<back.at)),
-  untyped=HEARD.without(next,linesOn(ch).filter(c=>c.id<back.uid).map(c=>[c.start,c.end]))[0],
-  // One often stops as the next person begins to speak: of speech after the first that had no line then, only the beginning was heard.
-  much=([s,e])=>untyped&&s>untyped[0]+0.01?Math.max(noted,Math.min(1,(e-s)/2)):noted,
-  heardBy=enough=>{const strange=next.findIndex(p=>Math.min(p[1],had[1])-Math.max(p[0],had[0])<Math.min(p[1]-p[0],enough(p))-0.01);return strange<0?next:next.slice(0,strange);};
- const known=heardBy(much);if(whole)return known.length?known:null;
- const left=list=>list.length?HEARD.without(list,taken(ch,list[0][0],until({phrases:list}))):[];let free=left(known);
- // All of that typed since going back: the next line is about the speech that was beginning.
- if(!free.length&&typed.length)free=left(heardBy(()=>noted));
- // Another line for speech that has one takes the same time, if it comes at once.
- return free.length?free:known.length&&known[0][0]-t<3?known:null;
-}
-// For a channel changed to: what was heard since, from its beginning, or else what was just played on the others: first
-// speech that has no line on any of them, as it sounds here, and as it sounded there where this one has nothing.
-function changedTo(ch,{t,playing}){
- const e=elsewhere[ch];if(!e||e.from>=t)return [];
- const typed=typedUntil(e.chs,e.from,t),now=hears(ch,{t,playing},{since:Math.min(typed,since[ch])}).filter(p=>p[1]>since[ch]+0.1);
- if(now.length)return now;
- if(HEARD.without(hears(ch,{t,playing},{level:STRETCH.QUIET}),taken(ch,since[ch],t)).some(([a,b])=>b-a>=0.5))return [];
- const part=from=>{const here=hears(ch,{t,playing},{since:from}),there=e.chs.flatMap(x=>hears(x,{t,playing:false},{since:from})).filter(([s])=>s<since[ch]-0.3);
-  for(const p of there.sort((a,b)=>a[0]-b[0]))if(!here.some(q=>q[0]<p[1]&&q[1]>p[0]))here.push([p[0],Math.min(p[1],since[ch])]);
-  return here.sort((a,b)=>a[0]-b[0]);};
- const free=HEARD.untyped(hears(ch,{t,playing},{since:e.from}),[ch,...e.chs].flatMap(x=>taken(x,e.from,t)),t);
- for(const list of [free,part(typed)])if(list.length&&t-until({phrases:list})<=6)return list;
- // All of it typed on the others: the beeps heard here since, or the last of it once more.
- if(hears(ch,{t,playing},{tones:null}).length)return [];
- const last=e.chs.flatMap(linesOn).find(c=>c.end===typed);
- return last&&t-last.end<=6?part(last.start):[];
-}
-// Heard again, stopped and typed: with nothing played or skipped since, the next line is about the rest of the same speech
-// and not about what came after it the time before. As many lines as phrases leave no rest; lines typed ahead go on ahead.
-const standing=(s,{t,playing})=>!playing&&!s.items.some(i=>i.ahead)&&s.at!=null&&t>s.at-0.05&&t<s.at+1.5
- &&s.at>s.phrases[0][0]&&(run[s.ch]??0)<until(s)&&s.items.filter(i=>!i.over&&lineOn(s.ch,i.id)).length<s.phrases.length;
-// Gone back to the line typed last, whose text is far too short for what it was given: the new one begins with the speech
-// that comes next there, and the line before ends in front of it. Gone back to its first words, they share it by their length.
-function unfinished(s,at){const {id,range:r}=s.items[s.items.length-1],c=lineOn(s.ch,id);
- if(!c||!r||c.start!==r[0]||c.end!==r[1]||at.t>=r[1])return null;
- const own=s.phrases.filter(p=>p[1]>r[0]&&p[0]<r[1]),list=HEARD.spare(own,sizes(s,null).slice(-1))?ahead(s.ch,at,true):null;if(!list||list[0][1]<=r[0]||list[0][0]>=r[1])return null;
- const said=own.filter(p=>p[1]<=list[0][0]);
- return said.length?{list,ahead:true,cut:HEARD.closes(until({phrases:said}),list[0][0])}:{again:s};}
-// Typed one after another since going back, before the speech has come: each takes some of what is left there. With nothing
-// left and more phrases than lines, all of them share it anew. prior: what the lines before these took.
-const typedAhead=(s,{t,back})=>!!back&&!!s.items[0]?.ahead&&s.items[0].id>=back.uid&&t<s.phrases[0][1];
-const whole=s=>s.prior?{...s.prior,at:s.at,stopped:s.stopped,phrases:[...s.prior.phrases,...s.phrases],items:[...s.prior.items,...s.items].map(i=>({...i})),prior:null}:s;
-function sharedAhead(s,at){
- const all=!at.same&&typedAhead(s,at)?ahead(s.ch,at,true):null,w=whole(s);
- return all&&!HEARD.without(all,taken(s.ch,all[0][0],until({phrases:all}))).length&&w.phrases.length>w.items.filter(i=>!i.over&&lineOn(s.ch,i.id)).length?w:null;
-}
-/** @returns {any} */
-function listened(ch,at=/** @type {any} */(moment())){
- const s=stretches[ch]?.items.length?stretches[ch]:null,{t,playing}=at;
- // Gone back a little and stopped before the line typed last: what was played there and has no line yet.
- const last=s?lineOn(ch,s.items[s.items.length-1].id):null;
- if(last&&!at.same&&run[ch]<t&&t<last.start+0.3){
-  const said=HEARD.without(hears(ch,at,{since:Math.min(since[ch],run[ch])}).filter(p=>p[1]>run[ch]+0.3),[...taken(ch,0,t),[last.start,Infinity]]);if(said.length)return {list:said};}
- const all=s&&sharedAhead(s,at);if(all)return {again:all};
- const next=s&&standing(s,at)?null:ahead(ch,at);
- const rest=next&&s&&unfinished(s,at);if(rest)return rest;
- if(next&&!(at.same&&last&&next[0][0]>last.end-0.3))return {list:next,ahead:true};
- const part=steps.at(),changed=s||replay()?[]:changedTo(ch,at);let list=changed.length?changed:hears(ch,{t,playing});
- // With nothing at the level of speech, a low voice.
- const low=from=>HEARD.without(hears(ch,{t,playing},{level:STRETCH.QUIET,from}),taken(ch,from,t));
- // Too quiet to count as speech, but what was played.
- const p=replay();if(!list.length&&p)list.push([Math.min(p.from+0.3,p.to),Math.max(p.from+0.4,p.to-0.3)]);
- if(!list.length&&part&&t-part.first>0.3)list.push([part.first,playing?part.last:Math.min(t,part.last)]);
- if(s){
-  const more=HEARD.without(list,[[NEVER,until(s)]]),free=more.length?HEARD.untyped(more,taken(ch,more[0][0],t).filter(([a])=>a>until(s)-0.3),t):[];
-  if(more.length)return {list:free.length?free:more};
-  // One long run of sound, and listening went on after the last line was finished in it: the rest of the run.
-  if(t<until(s)&&s.at!=null&&s.at>s.phrases[0][0]&&t-s.at>1.5)return {list:[[s.at,playing?until(s):t]],cut:s.at};
-  if(s.at!=null&&t-s.at>0.5){const said=low(Math.max(until(s),s.at));if(said.length)return {list:said};}
-  // Nothing new since: another line for the same speech, or, listening on for longer, one for no speech at all.
-  if(at.same||t>=s.phrases[0][0]){if(t-Math.max(until(s),s.at??0)<=6)return {again:s};
-   if(!p){const beeps=HEARD.without(hears(ch,{t,playing},{tones:null}),[[NEVER,until(s)]]);return beeps.length?{list:beeps}:null;}}
- }
- if(!list.length)list=low(0);
- // Nothing but the beeps of an alarm: then the line is about them.
- if(!list.length)list=hears(ch,{t,playing},{tones:null});
- if(!list.length)return null;
- const free=HEARD.untyped(list,taken(ch,list[0][0],until({phrases:list})),t);
- return free.length||t-until({phrases:list})<=6?{list:free.length?free:list}:null;
-}
-// How lines share a stretch: what is typed on the other channels heard is less likely to be on this one as well.
-const sharing=(ch,list,playing,ahead,cut)=>({playing,ahead,cut,others:heardOn().filter(x=>x!==ch).flatMap(x=>taken(x,list[0][0],until({phrases:list})))});
-// How much is said in each place of a stretch; lines spoken at once share one. A line still being typed, or the next
-// one, counts as at least an average one: its text is not known yet. Alone, it counts as 0, unknown.
-function sizes(s,typing=composeEntry?.id,next=false){const out=[];let open=-1;
- for(const [n,i] of s.items.entries()){const size=HEARD.spoken(lineOn(s.ch,i.id)?.text||'');
-  if(n&&i.over)out[out.length-1]=Math.max(out[out.length-1],size);else out.push(size);
-  if(i.id===typing)open=out.length-1;}
- if(next)open=out.push(0)-1;
- const others=out.filter((x,k)=>k!==open);
- if(open>=0)out[open]=others.length?Math.max(out[open],others.reduce((a,b)=>a+b,0)/others.length):0;
- return out;
-}
-function placeLines(ch,typing){
- const s=stretches[ch];s.items=s.items.filter(i=>lineOn(s.ch,i.id));
- const ranges=HEARD.share(s.phrases,sizes(s,typing),sharing(ch,s.phrases,!!s.live,!!s.ahead,s.stopped===until(s)));let k=-1;
- for(const [n,item] of s.items.entries()){
-  if(!n||!item.over)k++;
-  const c=lineOn(s.ch,item.id);
-  // Times moved by hand since are left alone.
-  if(item.range&&(c.start!==item.range[0]||c.end!==item.range[1]))continue;
-  const [a,b]=ranges[k];item.range=[a,Math.max(a+0.1,Math.min(b,ctx.dur||Infinity))];[c.start,c.end]=item.range;
- }
- // Typed while the sound ran on: what the last line left over up to a real break was still that line.
- const b=s.before,c=b&&lineOn(s.ch,b.id);
- if(c&&c.start===b.range[0]&&c.end===b.now){
-  let end=b.range[1];
-  if(ranges.length===1)for(const [x,y] of s.phrases){if(x-end>HEARD.TURN||y>ranges[0][0]+0.2)break;end=Math.max(end,y);}
-  c.end=b.now=end;
- }
- stale(ch);
-}
-function startStretch(ch,got,at){
- const old=stretches[ch],last=old?.items[old.items.length-1],c=last&&lineOn(ch,last.id),lent=[];
- if(got.cut!=null&&c&&last.range&&c.end===last.range[1]&&got.cut>c.start+0.1){const end=c.end;
-  for(const i of old.items){const x=lineOn(ch,i.id);if(x&&i.range&&x.end===end&&i.range[1]===end){x.end=i.range[1]=got.cut;lent.push([x.id,end,got.cut]);}}}
- // lent: the lines before that end earlier for this one, with both ends.
- stretches[ch]={ch,phrases:got.list,items:[],at:null,lent,live:at.playing&&!got.ahead,
-  prior:got.ahead&&last&&typedAhead(old,at)&&until(old)<=got.list[0][0]?whole(old):null,
-  ahead:!!got.ahead,stopped:stoppedIn(got.list,at),before:old?.live&&got.cut==null&&c&&last.range?{id:c.id,range:last.range.slice(),now:last.range[1]}:null};
-}
-// The end of the last phrase when the sound was stopped in the middle of it.
-const stoppedIn=(list,{t,playing})=>{const end=until({phrases:list});return !playing&&t-end<1.5/ENVD.rate?end:null;};
-// The lines a new one can move, as they were: undo and an emptied draft put them back.
-function nearTimes(ch,s=stretches[ch]){
- return (s?[...s.items.map(i=>i.id),s.before?.id]:[]).map(id=>lineOn(ch,id)).filter(Boolean).map(c=>[c.id,c.start,c.end,c.ovl]);}
-function giveBack(step){for(const [id,start,end,ovl] of step.times||[]){const c=lineOn(step.ch,id);if(c)Object.assign(c,{start,end,ovl});}
- stale(step.ch);}
-// Listening on with the line still open: what is said now belongs to it as well.
-function hearMore(){
- const e=composeEntry,s=e&&stretches[e.ch];if(!s||e.free||!e.resumed)return;
- const list=hears(s.ch,moment());
- const more=HEARD.without(list,[[NEVER,until(s)]]);
- if(more.length){s.phrases[s.phrases.length-1][1]=more[more.length-1][1];placeLines(s.ch);}
-}
+const times=TYPED.create({channels:heardOn,channel:lineChannel,lines:linesOn,nextId:()=>uid,sound:ch=>({env:ENV[ch],known:KNOWN(ch),tones:ctx.tones?.(ch)}),
+ rate:ENVD.rate,end:ctx.dur||Infinity,now:()=>au.currentTime||0,playing:()=>!au.paused,replay,steps});
 function renderChannels(ch){const box=$('edcomposeCh'),on=heardOn(),many=on.length>1,key=many?on.join('|')+'|'+ch+'|'+VDRI18n.getLocale():'';
  if((box.dataset.key||'')===key)return;
  box.dataset.key=key;box.hidden=!many;
@@ -1252,10 +1046,9 @@ const brief=(c,max=40)=>{const said=(c.text||'').trim();return fmtLT(c.start)+' 
 function renderComposer(){
  const hint=steps.stopped?'ui.typeNext':'workbench.typePlaceholder';
  if(compose.dataset.i18nPlaceholder!==hint){compose.dataset.i18nPlaceholder=hint;compose.placeholder=ui(hint);}
- const c=composeCue(),ch=c?composeEntry.ch:lineChannel(),got=c?null:listened(ch);renderChannels(ch);
  // With nothing typed yet, show the time the next line would get.
- const next=got&&(got.again?HEARD.share(got.again.phrases,sizes(got.again,null,true),sharing(ch,got.again.phrases,got.again.live,got.again.ahead)).pop():HEARD.share(got.list,[0],{ahead:got.ahead})[0]);
- const start=c?c.start:next?next[0]:Math.max(0,au.currentTime||0),end=c?composeEnd(c):next?next[1]:null;
+ const c=composeCue(),ch=c?composeEntry.ch:lineChannel(),next=c?null:times.next();renderChannels(ch);
+ const start=c?c.start:next?next[0]:Math.max(0,au.currentTime||0),end=c?times.endOf(composeEntry,c):next?next[1]:null;
  const target=composerTarget();
  const said=(target?.text||'').trim(),back=$('edcReadback');back.disabled=!said;
  back.title=said?tr('readbackOf',{line:brief(target)}):ui('ui.readbackHint');
@@ -1271,37 +1064,24 @@ function dropDraft(){const entry=composeEntry;if(!entry)return;composeEntry=null
  const step=UNDO.findLastIndex(u=>u.added===entry.id),[u,...later]=step>=0?UNDO.splice(step):[],whole=later.find(x=>x.data);
  state[entry.ch]=(whole?whole.data:linesOn(entry.ch)).filter(c=>c.id!==entry.id);
  for(const [ch,previous] of whole?.related||[]){state[ch]=previous;stale(ch);}
- stale(entry.ch);if(u){giveBack(u);stretches[entry.ch]=u.stretch;}
+ if(u)times.restore(u);stale(entry.ch);
  if(active===entry.id){active=null;composerSelected=false;}
  save();render();}
 function finishCompose(refresh=true){const c=composeCue();if(!composeEntry)return;
  if(c&&!(c.text||'').trim()){dropDraft();compose.value='';composeBlurred=false;renderComposer();return;}
  nudgeAt=null;
- if(c){const {ch,at}=composeEntry,s=stretches[ch];c.end=composeEnd(c);finishSteps(c,ch,composeEntry.loose);composeEntry=null;
-  // Now that its text is known, the lines typed for this stretch take their parts of it.
-  if(s?.items.some(i=>i.id===c.id)){placeLines(ch);sortCues(ch);if(!refresh)for(const i of s.items){const row=renderedRows.get(i.id)?.row,t=lineOn(ch,i.id).start,b=row?.querySelector('.etime'),since=row?.querySelector('.elt');
-   if(b)b.textContent='▶ '+fmtLT(t);if(since)since.textContent=fmtT(t);}}
-  if(s)finishStretch(s,c,au.currentTime||0);
-  lastComposed={ch,id:c.id,at,range:[c.start,c.end],after:lastComposed&&{ch:lastComposed.ch,id:lastComposed.id}};}composeEntry=null;compose.value='';composeBlurred=false;
+ if(c){finishSteps(c);const placed=times.finish(composeEntry,c);stale(composeEntry.ch);
+  if(!refresh)for(const {id,start} of placed){const row=renderedRows.get(id)?.row,b=row?.querySelector('.etime'),since=row?.querySelector('.elt');
+   if(b)b.textContent='▶ '+fmtLT(start);if(since)since.textContent=fmtT(start);}}
+ composeEntry=null;compose.value='';composeBlurred=false;
  save();if(refresh)render();else{
   const text=c&&list.querySelector('.er[data-id="'+c.id+'"] .tx');if(text&&text.value!==c.text){invalidateRow(c.id);text.value=c.text;autosize(text);}
   updProg();drawStrip();drawWave();renderComposer();}}
-// Gives a line its part of what was heard on its channel, beside the lines typed for the same stretch.
-function joinStretch(ch,id,got,at,typing){
- if(got.again)stretches[ch]=got.again;else startStretch(ch,got,at);
- const s=stretches[ch];s.items=s.items.filter(i=>i.id!==id);s.items.push({id,over:false,ahead:!!got.ahead});placeLines(ch,typing);
-}
-// The line is finished: of the speech ahead, only what it took is done with.
-function finishStretch(s,c,t){s.at=t;
- if(s.ahead){s.ahead=false;s.phrases=s.phrases.filter((p,k)=>!k||p[0]<c.end);}}
-// Opens a line for what was heard up to that moment, on its channel.
-function openLine(ch,text,at,more=/** @type {any} */({})){
- const dur=ctx.dur||Infinity,t=Math.max(0,Math.min(Math.max(0,dur-0.1),at.t)),got=listened(ch,more.repOf?{...at,same:true}:at); // a readback was said with the line it repeats, or since
- rememberEdit({ch,added:uid,times:nearTimes(ch,got?.again)});
- const c={id:uid++,start:t,end:Math.min(dur,t+2),spk:'',text,orig:'',origNo:null,st:0,ovl:false,...more};
- linesOn(ch).push(c);
- if(got)joinStretch(ch,c.id,got,at,c.id);else delete stretches[ch];
- sortCues(ch);composeEntry={ch,id:c.id,last:au.currentTime||0,free:!got,loose:!got,resumed:false,at};active=c.id;composerSelected=true;
+// Opens a line for what was heard up to that moment, on the channel that new lines go to.
+function openLine(text,at,more=/** @type {any} */({})){
+ const c={id:uid++,start:0,end:0,spk:'',text,orig:'',origNo:null,st:0,ovl:false,...more};
+ composeEntry=times.open(c,at,!!more.repOf); // a readback was said with the line it repeats, or since
+ rememberEdit(composeEntry.undo);stale(composeEntry.ch);active=c.id;composerSelected=true;
  if(!ownPiece()&&!repeat)playUntil=null; // a line being played goes on, one part of the sound still ends
 }
 // Puts the line being typed on another channel heard now; with nothing typed yet, the next line.
@@ -1311,29 +1091,22 @@ function lineTo(ch){
  const there=ch===(c?e.ch:lineChannel());picked=ch;if(there)return;
  if(!c){renderComposer();return;}
  const more={spk:c.spk,st:c.st,...(c.repOf?{repOf:c.repOf}:{})},text=c.text;
- dropDraft();openLine(ch,text,e.at,more);save();render();
+ dropDraft();openLine(text,e.at,more);save();render();
 }
-// Moves a finished line. One just typed for the wrong channel is then as if it had been typed on the right one: it gets its
-// part of what was said there, and the lines before it get back what it had taken of the sound here.
 function moveLine(c,ch){
  const from=chOf(c.id);if(from===ch||!heardOn().includes(ch))return;
- const last=lastComposed?.id===c.id?lastComposed:null,got=last&&last.range[0]===c.start&&last.range[1]===c.end?listened(ch,last.at):null;
- rememberEdit({ch:from,data:snapshotCues(linesOn(from)),related:[[ch,snapshotCues(linesOn(ch))]],...(last&&{moved:{to:ch,stretch:keepStretch(ch),last:{...last}}})});
- state[from]=linesOn(from).filter(x=>x!==c);linesOn(ch).push(c);
- if(got){joinStretch(ch,c.id,got,last.at);finishStretch(stretches[ch],c,last.at.t);if(stretches[from]?.items.some(i=>i.id===c.id))placeLines(from);}
- if(last)Object.assign(last,{ch,range:[c.start,c.end]});
- stale(from);sortCues(ch);save();render();select(c.id,true);
+ rememberEdit(times.move(c,from,ch));stale(from);stale(ch);save();render();select(c.id,true);
 }
 function inputCompose(){let c=composeCue();
  // A space in the empty box plays or pauses, full-width ones from an input method included.
  if(!c&&!composeIME&&/^[ \u3000]$/.test(compose.value)){compose.value='';togglePlay();}
  if(!c){if(!compose.value.trim()){renderComposer();return;}
-  openLine(lineChannel(),compose.value,moment(),readbackOf?{repOf:readbackOf}:{});
+  openLine(compose.value,undefined,readbackOf?{repOf:readbackOf}:{});
   if(!composeIME&&uid===2&&Object.values(state).every(arr=>arr.length<2))save();
   else queueTyping();
   render();
  }else if(!compose.value.trim()){dropDraft();
- }else{composeEntry.last=Math.max(composeEntry.last,c.start,au.currentTime||0);c.text=compose.value;hearMore();c.end=composeEnd(c);stale(composeEntry.ch);queueTyping();
+ }else{c.text=compose.value;times.more(composeEntry,c);stale(composeEntry.ch);queueTyping();
   // Keep native pointer/IME targets alive when composition ends on blur.
   const text=renderedRows.get(c.id)?.row.querySelector('.tx');if(text&&text.value!==c.text){invalidateRow(c.id);text.value=c.text;autosize(text);}renderComposer();}}
 compose.addEventListener('input',inputCompose);
@@ -1350,52 +1123,9 @@ $('edcomposeAdd').onclick=()=>{if(!composeIME)finishCompose();compose.focus();};
 function composeReadback(){const c=composerTarget();if(composeIME||!(c?.text||'').trim())return;
  const ch=chOf(c.id),before=picked;finishCompose();picked=ch;compose.value=c.text;readbackOf=c.id;inputCompose();readbackOf=null;picked=before;
  compose.focus({preventScroll:true});compose.setSelectionRange?.(compose.value.length,compose.value.length);}
-const meet=(a,b)=>a!==b&&a.start<b.end&&a.end>b.start;
-// The line typed just before this one, about the same moment.
-function beside(c){const w=composeEntry?.id===c.id?lastComposed:lastComposed?.id===c.id?lastComposed.after:null;
- if(!w)return null;
- const o=lineOn(w.ch,w.id);return o&&o!==c&&o.start<c.end+6&&o.end>c.start-6?{ch:w.ch,line:o}:null;}
-const timed=(c,range)=>!!range&&c.start===range[0]&&c.end===range[1];
-// What "Overlap" put beside a line in this session: the line before, which need not meet it in time, and for one typed after
-// going back its own time, the one it took over and the stretch it was typed for.
-const laid=new Map();
-const linked=(a,b)=>{const x=laid.get(a.id);return !!x?.on&&x.near===b.id;};
-const tied=(a,b)=>meet(a,b)||linked(a,b)||linked(b,a);
-// The ends of two pieces of sound may touch; that is no common time yet.
-const share=(a,b)=>a!==b&&Math.min(a.end,b.end)-Math.max(a.start,b.start)>0.3;
 function toggleOverlap(c=composerTarget()){if(!c||composeIME)return;
- const were=new Set(listed().filter(x=>x.ovl).map(x=>x.id)),said=()=>sayMarked('editor.overlap',on,listed().filter(x=>!!x.ovl!==were.has(x.id)));
- const ch=chOf(c.id),arr=linesOn(ch),on=!c.ovl,s=stretches[ch];if(s)s.items=s.items.filter(i=>lineOn(ch,i.id));
- const k=s?s.items.findIndex(i=>i.id===c.id):-1,near=k>0&&s.items[k].over?null:beside(c),other=near&&near.ch!==ch?near:null;
- // Two channels: both lines are marked, and each keeps the time of what was said on its own.
- if(other){const there=linesOn(other.ch);rememberEdit({ch,data:snapshotCues(arr),related:[[other.ch,snapshotCues(there)]]});
-  c.ovl=on;if(on||!there.some(x=>x.ovl&&meet(x,other.line)))other.line.ovl=on;
-  save();render();said();return;}
- snap(ch);
- // The lines this one is marked together with. Another marked line at the same time leaves them their mark.
- const partners=()=>{const near=laid.get(c.id)?.near,both=arr.filter(o=>share(o,c)||o.id===near||linked(o,c));return both.length?both:arr.filter(o=>meet(o,c));};
- const lent=whole=>{for(const [id,end,cut] of k===0&&s.lent||[]){const x=lineOn(ch,id);if(x&&x.end===(whole?cut:end))x.end=whole?end:cut;}};
- const release=o=>{if(!arr.some(x=>x!==c&&x!==o&&x.ovl&&tied(x,o)))o.ovl=false;};
- if(k>0){const before=lineOn(ch,s.items[k-1].id);s.items[k].over=on;placeLines(ch);sortCues(ch);
-  c.ovl=on||!!s.items[k+1]?.over;if(on)before.ovl=true;else release(before);
- }else if(on){
-  lent(true);
-  const before=near&&near.line,mine=laid.get(c.id),typed=composeEntry?.id===c.id||lastComposed?.id===c.id&&timed(c,lastComposed.range);
-  const shared=arr.some(o=>share(o,c));c.ovl=true;
-  if(!timed(c,mine?.now))laid.delete(c.id);else mine.on=true;
-  // Gone back, the speech ahead was meant for it; what was said at once is behind, with the line before it.
-  if(before&&before.start<c.start&&!shared&&!(k===0&&s.items.length>1)&&(timed(c,mine?.was)||typed&&s?.items[k]?.ahead)){
-   laid.set(c.id,{on:true,near:before.id,was:[c.start,c.end],now:[before.start,before.end],stretch:k<0?null:keepStretch(ch)});
-   [c.start,c.end]=[before.start,before.end];if(k===0)delete stretches[ch];sortCues(ch);
-  }else if(before&&!shared)laid.set(c.id,{on:true,near:before.id});
-  for(const o of partners())o.ovl=true;
- }else{
-  const mine=laid.get(c.id),others=partners();c.ovl=false;if(mine)mine.on=false;
-  if(timed(c,mine?.now)){[c.start,c.end]=mine.was;if(mine.stretch&&composeEntry?.id===c.id)stretches[ch]=mine.stretch;sortCues(ch);}
-  for(const o of others)release(o);
-  lent(false);
- }
- save();render();said();}
+ const were=new Set(listed().filter(x=>x.ovl).map(x=>x.id)),on=!c.ovl,ch=chOf(c.id);
+ rememberEdit(times.overlap(c,ch,composeEntry?.id));stale(ch);save();render();sayMarked('editor.overlap',on,listed().filter(x=>!!x.ovl!==were.has(x.id)));}
 for(const [id,run] of /** @type {[string,()=>void][]} */([['edcReadback',composeReadback],['edcOverlap',()=>toggleOverlap()],['edcUnclear',()=>{const c=composerTarget();if(c)toggleUnclear(c);}]])){
  $(id).addEventListener('mousedown',e=>e.preventDefault());$(id).onclick=()=>{if(!composeIME){run();compose.focus({preventScroll:true});}};}
 $('edcomposeCh').addEventListener('mousedown',e=>e.preventDefault());
@@ -1748,16 +1478,16 @@ for(const id of ['ch','edrate','playMode']){const menu=$(id);let mouse=false;
 $('edrate').onchange=e=>{au.playbackRate=+e.target.value};
 $('playMode').onchange=e=>steps.set(e.target.value);
 au.addEventListener('loadedmetadata',()=>{au.playbackRate=+$('edrate').value});
-sel.addEventListener('change',()=>{finishCompose();flushTyping();hearing();composerSelected=false;picked=null;
+sel.addEventListener('change',()=>{finishCompose();flushTyping();times.hearing();composerSelected=false;picked=null;
  // A click on the waveform of a channel that was heard already keeps its line, for splitting it there.
  if(active!=null&&chOf(active)!==sel.value)active=null;
  // The piece being repeated is heard on the new channel as well.
  if(!repeat||!ownPiece())freePlay();render()});
 // Another channel is heard as well, or no longer: its lines join the list or leave it.
 au.addEventListener('mixchange',()=>{
- const on=heardOn();if(on.join()===Object.keys(since).join())return;
+ const on=heardOn();if(!times.changed())return;
  flushTyping();if(composeEntry&&!on.includes(composeEntry.ch))finishCompose();
- hearing();if(active!=null&&!find(active)){active=null;composerSelected=false;}
+ times.hearing();if(active!=null&&!find(active)){active=null;composerSelected=false;}
  if(!on.includes(picked))picked=null;
  render();
 });
@@ -1772,7 +1502,7 @@ function stopAtCueEnd(){clearTimeout(endTimer);if(playUntil==null)return;
  if(from!=null){if(!ownPiece())playUntil=Math.min(find(boundedCueId).end,lastTime());replayed=true;nudgeTo(from);return true;}
  au.pause();lastPiece={id:boundedCueId,from:partFrom,to:playUntil};freePlay();}
 for(const event of ['play','ratechange'])au.addEventListener(event,stopAtCueEnd);
-au.addEventListener('timeupdate',e=>{const t=au.currentTime;if(e?.reason!=='jump')playedTo=reach=t||0;
+au.addEventListener('timeupdate',e=>{const t=au.currentTime;if(e?.reason!=='jump')times.reached(t||0);
  const entry=composeEntry;
  // The virtual player emits timeupdate before seeked for an in-chunk seek.
  // Defer only normal playback progress so seeked can commit the pre-seek end.
@@ -1792,23 +1522,16 @@ const ownSeek=e=>!!e&&(e.reason==='buffer'||e.reason==='channel'||e.repeat); // 
 // A jump away ends the piece and its repeating; a step back before it makes the piece begin there.
 function leavePiece(e){const t=au.currentTime||0;if(ownSeek(e)||playUntil==null||!ownPiece()&&!repeat)return;
  const stepped=nudgeAt!=null&&Math.abs(t-nudgeAt)<0.25;if(t>=playUntil||!stepped&&t<(pieceFrom()??0)-0.3)freePlay();else if(stepped&&ownPiece())partFrom=Math.min(partFrom,t);}
-let playedTo=0; // the last time reached by playing
 function finishComposeOnSeek(e){if(ownSeek(e))return;
- const t=au.currentTime||0;wentTo(t);
- if(nudgeAt!=null&&Math.abs(t-nudgeAt)<0.25){
-  if(composeEntry)composeEntry.resumed=true;
-  // Stepping back within the same speech is hearing it again; further back is listening to something else.
-  else for(const ch of heardOn())if(t<(stretches[ch]?stretches[ch].phrases[0][0]-3:since[ch]??0)){since[ch]=t;if(stretches[ch])delete elsewhere[ch];delete stretches[ch];}
-  return;}
- nudgeAt=null;finishCompose();
- // A jump to where playback stands hears nothing anew.
- if(Math.abs(t-playedTo)>0.3)listenAnew();}
+ const t=au.currentTime||0,step=nudgeAt!=null&&Math.abs(t-nudgeAt)<0.25;
+ if(!step){nudgeAt=null;finishCompose();}else if(composeEntry)composeEntry.resumed=true;
+ times.went(t,step,!!composeEntry);}
 function nudgeTo(t){nudgeAt=t;au.currentTime=t;}
 function nudge(seconds){nudgeTo(Math.max(0,Math.min(ctx.dur||Infinity,(au.currentTime||0)+seconds)));}
 // The buttons above the typing box act on the line being typed or, with nothing typed, on the one just recorded
 // on a channel heard now.
 function composerTarget(){const c=composeCue();if(c)return c;
- return lastComposed&&heardOn().includes(lastComposed.ch)?find(lastComposed.id)||null:null;}
+ const last=times.latest;return last&&heardOn().includes(last.ch)?find(last.id)||null:null;}
 au.addEventListener('seeking',e=>{leavePiece(e);finishComposeOnSeek(e);});
 au.addEventListener('seeked',e=>{leavePiece(e);finishComposeOnSeek(e);playbackRows();if(!(e&&(e.reason==='buffer'||e.repeat)))followTo(au.currentTime||0);drawStrip();drawWave();renderComposer()});window.addEventListener('resize',()=>{drawStrip();drawWave();});
 document.addEventListener('keydown',e=>{
@@ -1996,7 +1719,7 @@ function replaceProject(d,handle=null,keepPrevious=true,source=d,{mark='',adding
  }finally{applying=false;}
  if(keepPrevious){previousProject={...kept,project:before};recover.hidden=false;}
  for(const ch of CH)if(!state[ch])state[ch]=[];
- active=null;UNDO.length=0;stretches={};lastComposed=picked=null;laid.clear();
+ active=picked=null;UNDO.length=0;times.forget();
  if(!adding)setSuggestions({});
  const payload=projectPayload();
  if(adding&&!whole){files.merged(mark);if(seen)filed=seen;}else{files.replace(handle,mark);opened=mark;filed=VDRProject.contents(payload);}
