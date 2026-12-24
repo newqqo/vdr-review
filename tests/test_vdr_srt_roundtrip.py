@@ -187,6 +187,21 @@ def test_srt_provenance_is_retained_through_save_reopen_and_project_merge():
     assert result["reopened"]["text"] == result["merged"]["text"] == "原始字幕"
 
 
+def test_a_clock_corrected_while_the_panel_is_open_keeps_the_subtitles_on_their_sound():
+    result = ui(r"""
+(async()=>{
+ await openSrt();const start=field('srtLocalStart'),origin=field('srtImportOrigin'),seen=()=>[origin.value,start.value,origin.children[1].textContent.includes('08:11:00')];
+ const before=seen();shift=60;editor.clockMoved(60);const kept=seen();
+ origin.value='manual';origin.onchange();start.value='2026-01-01T08:01:05.000';shift=30;editor.clockMoved(-30);const after=seen();
+ field('srtImportApply').onclick();console.log(JSON.stringify({before,kept,after,start:editor.state().A1[0].start}));
+})();
+""", "let shift=0;ctx.ofs=()=>shift;ctx.exports=()=>[" + json.dumps(RECEIPT) + "];")
+    assert result["before"] == ["receipt:0", "2026-01-01T08:00:00.000", False]
+    assert result["kept"] == ["receipt:0", "2026-01-01T08:01:00.000", True]
+    # The start typed by hand is the same moment of the recording: 5 s after its beginning.
+    assert result["after"][:2] == ["manual", "2026-01-01T08:00:35.000"] and result["start"] == 6.125
+
+
 def test_old_projects_without_srt_hash_remain_loadable_and_mergeable():
     result = ui(r"""
 (async()=>{

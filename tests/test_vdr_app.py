@@ -188,12 +188,17 @@ const recording=(folder,start=1000,text='one')=>({audio:{M1:[file(folder,'M1.ogg
  for(const r of [recording('VDR',2000),recording('VDR',1000,'ONE')])same.push(await recordingContents(r)===base);
  const [a,b]=['a','b'].map(c=>c.repeat(64)),ids=[earlierIdentity(base,a),earlierIdentity(base,b)];   // nothing kept under the first name
  stored.set('vdrreview4:'+b+':2030-01-01','work');ids.push(earlierIdentity(base,a),earlierIdentity('0'.repeat(64),a));
- console.log(JSON.stringify({same,ids:ids.map(id=>id[0])}));
+ // Work under both names: each folder shows its own. Where the other name only knows a position, it holds nothing to show.
+ const other='1'.repeat(64),both=[];
+ stored.set('vdrreview4:'+a+':2030-01-01','own work');both.push(earlierIdentity(base,a),earlierIdentity(base,b));
+ stored.set('vdrreview4:'+other+'_same',a);stored.delete('vdrreview4:'+a+':2030-01-01');stored.set('vdrreview4:'+a+':2030-01-01_at','8');both.push(earlierIdentity(other,b));
+ console.log(JSON.stringify({same,ids:ids.map(id=>id[0]),both:both.map(id=>id[0])}));
 })();
 """
     data = json.loads(subprocess.run([NODE, "-e", code], check=True, capture_output=True, text=True, encoding="utf-8").stdout)
     assert data["same"] == [True, True, False, False]
     assert data["ids"] == ["a", "b", "b", "a"]
+    assert data["both"] == ["a", "b", "b"]
 
 
 def test_large_local_index_build_can_yield_without_reordering_or_losing_metadata():

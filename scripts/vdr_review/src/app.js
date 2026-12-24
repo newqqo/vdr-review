@@ -964,14 +964,15 @@ async function recordingContents(cls) {
     rows.add(f.sha256 + ' ' + (f.block ? f.furunoBlock.time : f.start));
   return sha256(new TextEncoder().encode([...rows].sort().join('\n')));
 }
-// The id under which work on these files is kept in this browser: the one of the folder's first name, when there is any.
+// The id under which work on these files is kept in this browser: that of the folder itself or, with no transcript under it, that of
+// another name of the folder that has one.
 function earlierIdentity(contents, identity) {
   const key = 'vdrreview4:' + contents + '_same';
   try {
-    const known = localStorage.getItem(key) || '';
-    if (known === identity) return identity;
-    if (/^[0-9a-f]{64}$/.test(known)) for (let i = 0; i < localStorage.length; i++) if (localStorage.key(i)?.startsWith('vdrreview4:' + known + ':')) return known;
-    localStorage.setItem(key, identity);
+    const known = localStorage.getItem(key) || '', kept = new Set();
+    for (let i = 0; i < localStorage.length; i++) kept.add(/^vdrreview4:([0-9a-f]{64}):\d{4}-\d\d-\d\d$/.exec(localStorage.key(i) || '')?.[1]);
+    if (kept.has(known) && !kept.has(identity)) return known;
+    if (known !== identity) localStorage.setItem(key, identity);
   } catch (e) { /* a browser that keeps nothing: the names decide */ }
   return identity;
 }
@@ -1333,7 +1334,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
       const ofs = +(x.time_offset_s ?? OFS) || 0, zone = Number.isFinite(origin.tz_hours) ? Math.round(origin.tz_hours * 3600) : TZ;
       const start = Date.parse(origin.t0_utc), from = Number.isFinite(start) ? start : W0;
       const duration = Number.isFinite(x.note_duration_ms) && x.note_duration_ms > 0 ? x.note_duration_ms : W1 - W0;
-      return ReviewState.eventNotes(x.events || '', from + ofs * 1000, from + duration + ofs * 1000, zone, ofs * 1000).text;
+      return ReviewState.eventNotes(x.events || '', from + ofs * 1000, from + duration + ofs * 1000, zone, ofs * 1000, from !== W0 || duration !== W1 - W0).text;
     },
     get: () => ({ radar_clock: radarClock.value, events: noteWindow().text, note_duration_ms: W1 - W0, other: osel.value, ais_source: $('aisSource').value, fixed: $('fixed').checked, time_offset_s: OFS, time_offset_basis: OFS_BASIS,
                   own_dims: sizes('o'), other_dims: sizes('t'), transcription_exports: exportHistory }),
@@ -1702,7 +1703,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     $('tcofs').value = OFS || ''; $('tcbasis').value = OFS_BASIS;
     if (!quiet) {
       refreshCandidates(); otherChanged(true); parseEvents(); recalc();
-      saveExtra(); renderDataStatus(); if (editor) editor.render(); renderSeq();
+      saveExtra(); renderDataStatus(); if (editor) { editor.clockMoved(OFS - previousOffset); editor.render(); } renderSeq();
     }
   }
   // Within one day the jump field asks for the time alone; a date is still accepted.
@@ -1815,7 +1816,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   activeEditor = editor = Editor.init({ au, sel, channels: Object.keys(CHS), T0, LT: TZ, ENV, ENVR: DSP.ENV_RATE, VHF, KEY, NAME, orderedIntervals: true,
     channelShort: ch => chLabel(ch, 0, false, true),
     investigationEventsCsv, unresolvedNotes: () => noteWindow().unresolved,
-    recordingId: S.identity, contentId: S.contents, keptAs: S.keptAs, bundleEntries, downloadArchive, exportClip, exportRange, wav: (ch) => CHS[ch], extra, defaultExtra, exports: (list) => list ? (exportHistory = list) : exportHistory, forgetLocal: async () => { await VDRLocal.forgetRecording(S.keptAs); await renderRecent(); },
+    recordingId: S.identity, contentId: S.contents, keptAs: S.keptAs, bundleEntries, downloadArchive, exportClip, exportRange, wav: (ch) => CHS[ch], extra, defaultExtra, exports: (list) => list ? (exportHistory = list) : exportHistory, forgetLocal: async () => { for (const id of new Set([S.identity, S.keptAs])) await VDRLocal.forgetRecording(id); await renderRecent(); },
     caseFile: { get: () => VDRLocal.caseFile(KEY), keep: (handle, mark) => VDRLocal.rememberCase(KEY, { identity: S.keptAs, handle, mark }, Date.now()).catch(() => {}) }, ofs: () => OFS, legacy, dur: DUR, gaps: (ch) => (CHS[ch] ? CHS[ch].qa.gaps : []), pending: ch => CHS[ch]?.qa.pending_records || 0, envKnown: ch => CHS[ch]?.envKnown, tones: ch => CHS[ch]?.tones, coverage: coverageInfo,
     requestWaveforms, analyse, channelLabels: ch => chLabel(ch),
     shipState, channelDetails: ch => [chPlaces(ch), CHS[ch]?.rate ? tr('channel.rateOnly', { rate: CHS[ch].rate / 1000 }) : ''].filter(Boolean).join(tr('channel.listSep')), onChange: () => { drawSeekmap(); queueSeq(); plot.transcriptChanged(); } });
