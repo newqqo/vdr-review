@@ -291,17 +291,30 @@ def test_a_readback_typed_after_a_step_back_stays_with_its_line():
     assert typing("sound('A1',[10,12],[16,18]);await listen(9,18.5);await listen(9,12.5);" + again + show) == [[9.9, 11], [11, 12.15]]
 
 
-def test_a_line_too_short_for_what_was_heard_shares_it_after_a_step_back():
+def test_a_line_too_short_for_what_was_heard_ends_before_one_typed_after_a_step_back():
     show = "console.log(JSON.stringify(lines().map(c=>c.slice(1,3))));"
     # A question, its answer a second later and one more sentence, all heard before the question is typed.
     heard = "sound('A1',[13.5,14.5],[15.75,18.25],[18.75,20.25]);await listen(12,20.5);say('船長，要停車嗎？');"
-    assert typing(heard + "editor.nudge(-3);say('要停車，馬上停車。');" + show) == [[13.4, 14.65], [15.65, 20.4]]
+    assert typing(heard + "editor.nudge(-3);say('要停車，馬上停車。');" + show) == [[13.4, 14.65], [15.65, 18.4]]
+    # Both short: the step back lands before the question, and the two share what was heard by their length.
+    short = "sound('A1',[10.5,11.5],[12,12.75]);await listen(8,13);say('Stop?');editor.nudge(-3);say('Yes');"
+    assert typing(short + show) == [[10.4, 11.65], [11.9, 12.9]]
     # A line as long as its speech keeps it: the next one is another voice.
     whole = "sound('A1',[10,12],[12.5,14.5]);await listen(9,14.75);say('Hard to starboard, then midships and steady');editor.nudge(-3);"
     assert typing(whole + "say('Hard to starboard, then midships and steady');" + show) == [[9.9, 14.65], [9.9, 14.65]]
     # One set by hand stays as it was set.
     moved = "const c=editor.state().A1[0];c.start=13;c.end=16;editor.nudge(-3);"
     assert typing(heard + moved + "say('要停車，馬上停車。');" + show)[0] == [13, 16]
+    # One word said at the same time as a line leaves that line whole.
+    full = "sound('A1',[10,12],[12.5,14.5]);await listen(9,14.75);say('Hard to starboard, then midships and steady');"
+    assert typing(full + "say('Yes');press('edcOverlap');editor.nudge(-3);say('Slowly');" + show) == [[9.9, 12.15], [9.9, 14.65], [9.9, 14.65]]
+    # A short remark for all that was heard: the sentence after the place gone back to has its own time.
+    remark = "sound('A1',[10,12],[12.5,14.5],[15,17],[17.75,19.75]);await listen(9,20.25);say('(unclear)');editor.nudge(-3);"
+    assert typing(remark + "say('Stop her now please');" + show) == [[9.9, 17.15], [17.65, 19.9]]
+    # Said at the same time after all: the line before gets its time back.
+    voice = "sound('A1',[10,11.25],[11.75,13],[13.5,14.75]);await listen(9,15.25);say('Slowly');editor.nudge(-3);say('Yes');"
+    assert typing(voice + show) == [[9.9, 11.4], [11.65, 13.15]]
+    assert typing(voice + "press('edcOverlap');" + show) == [[9.9, 14.9], [11.65, 13.15]]
 
 
 def test_one_sentence_of_a_part_heard_again_and_speech_after_a_typed_line():

@@ -1068,7 +1068,7 @@ function hears(ch,{t,playing},more={}){
 const taken=(ch,from,to)=>linesOn(ch).filter(c=>c.end>=from&&c.start<=to).map(c=>[c.start,c.end]);
 // Gone back to hear something again and typing before it comes: the speech ahead, when it was heard before. Not once
 // anything has sounded since that no line typed since is about: then that is what is being typed.
-function ahead(ch,{t,back}){
+function ahead(ch,{t,back},whole=false){
  const had=back?.parts[ch];if(!had||t<back.at-0.3||t>=had[1])return null;
  const list=hears(ch,{t:Math.min(had[1],t+HEARD.AHEAD),playing:true}),middle=list.filter(([s,e])=>s<back.at&&e>t);
  const typed=linesOn(ch).filter(c=>c.id>=back.uid).map(c=>[c.start,c.end]),noted=0.3;
@@ -1076,7 +1076,8 @@ function ahead(ch,{t,back}){
  // Speech just played that has no line yet comes before what was heard further on the time before.
  const [a,b]=back.pass[ch]||[t,t],due=HEARD.without(hears(ch,{t:b,playing:false},{from:a}),taken(ch,a,b)).length;
  const next=list.filter(([s,e])=>e>t&&(!due||s<b)&&(s>t-noted||s<back.at)),strange=next.findIndex(([s,e])=>Math.min(e,had[1])-Math.max(s,had[0])<Math.min(noted,e-s)-0.01);
- const known=strange<0?next:next.slice(0,strange),free=known.length?HEARD.without(known,taken(ch,known[0][0],until({phrases:known}))):[];
+ const known=strange<0?next:next.slice(0,strange);if(whole)return known.length?known:null;
+ const free=known.length?HEARD.without(known,taken(ch,known[0][0],until({phrases:known}))):[];
  // Another line for speech that has one takes the same time, if it comes at once.
  return free.length?free:known.length&&known[0][0]-t<3?known:null;
 }
@@ -1101,9 +1102,13 @@ function changedTo(ch,{t,playing}){
 // and not about what came after it the time before. As many lines as phrases leave no rest; lines typed ahead go on ahead.
 const standing=(s,{t,playing})=>!playing&&!s.items.some(i=>i.ahead)&&s.at!=null&&t>s.at-0.05&&t<s.at+1.5
  &&s.at>s.phrases[0][0]&&(run[s.ch]??0)<until(s)&&s.items.filter(i=>!i.over&&lineOn(s.ch,i.id)).length<s.phrases.length;
-// Gone back into the line typed last, whose text is far too short for what it was given: the rest is still to be typed.
-function unfinished(s,t){const {id,range:r}=s.items[s.items.length-1],c=lineOn(s.ch,id);
- return !!c&&!!r&&c.start===r[0]&&c.end===r[1]&&t>=r[0]&&t<r[1]&&HEARD.spare(s.phrases.filter(p=>p[1]>r[0]&&p[0]<r[1]),[HEARD.spoken(c.text||'')]);}
+// Gone back to the line typed last, whose text is far too short for what it was given: the new one begins with the speech
+// that comes next there, and the line before ends in front of it. Gone back to its first words, they share it by their length.
+function unfinished(s,at){const {id,range:r}=s.items[s.items.length-1],c=lineOn(s.ch,id);
+ if(!c||!r||c.start!==r[0]||c.end!==r[1]||at.t>=r[1])return null;
+ const own=s.phrases.filter(p=>p[1]>r[0]&&p[0]<r[1]),list=HEARD.spare(own,sizes(s,null).slice(-1))?ahead(s.ch,at,true):null;if(!list||list[0][1]<=r[0]||list[0][0]>=r[1])return null;
+ const said=own.filter(p=>p[1]<=list[0][0]);
+ return said.length?{list,ahead:true,cut:HEARD.closes(until({phrases:said}),list[0][0])}:{again:s};}
 function listened(ch,at=moment()){
  const s=stretches[ch]?.items.length?stretches[ch]:null,{t,playing}=at;
  // Gone back a little and stopped before the line typed last: what was played there and has no line yet.
@@ -1111,7 +1116,7 @@ function listened(ch,at=moment()){
  if(last&&!at.same&&run[ch]<t&&t<last.start+0.3){
   const said=HEARD.without(hears(ch,at,{since:Math.min(since[ch],run[ch])}).filter(p=>p[1]>run[ch]+0.3),[...taken(ch,0,t),[last.start,Infinity]]);if(said.length)return {list:said};}
  const next=s&&standing(s,at)?null:ahead(ch,at);
- if(next&&s&&next[0][0]<until(s)&&unfinished(s,t))return {again:s};
+ const rest=next&&s&&unfinished(s,at);if(rest)return rest;
  if(next&&!(at.same&&last&&next[0][0]>last.end-0.3))return {list:next,ahead:true};
  const part=steps.at(),changed=s||replay()?[]:changedTo(ch,at);let list=changed.length?changed:hears(ch,{t,playing});
  // With nothing at the level of speech, a low voice.
@@ -1169,9 +1174,11 @@ function placeLines(ch,typing){
  stale(ch);
 }
 function startStretch(ch,got,at){
- const old=stretches[ch],last=old?.items[old.items.length-1],c=last&&lineOn(ch,last.id);
- if(got.cut!=null&&c&&last.range&&c.end===last.range[1]&&got.cut>c.start+0.1){c.end=last.range[1]=got.cut;}
- stretches[ch]={ch,phrases:got.list,items:[],at:null,live:at.playing&&!got.ahead,
+ const old=stretches[ch],last=old?.items[old.items.length-1],c=last&&lineOn(ch,last.id),lent=[];
+ if(got.cut!=null&&c&&last.range&&c.end===last.range[1]&&got.cut>c.start+0.1){const end=c.end;
+  for(const i of old.items){const x=lineOn(ch,i.id);if(x&&i.range&&x.end===end&&i.range[1]===end){x.end=i.range[1]=got.cut;lent.push([x.id,end,got.cut]);}}}
+ // lent: the lines before that end earlier for this one, with both ends.
+ stretches[ch]={ch,phrases:got.list,items:[],at:null,lent,live:at.playing&&!got.ahead,
   ahead:!!got.ahead,stopped:stoppedIn(got.list,at),before:old?.live&&got.cut==null&&c&&last.range?{id:c.id,range:last.range.slice(),now:last.range[1]}:null};
 }
 // The end of the last phrase when the sound was stopped in the middle of it.
@@ -1310,10 +1317,12 @@ function toggleOverlap(c=composerTarget()){if(!c||composeIME)return;
  snap(ch);
  // The lines this one is marked together with. Another marked line at the same time leaves them their mark.
  const partners=()=>{const near=laid.get(c.id)?.near,both=arr.filter(o=>share(o,c)||o.id===near||linked(o,c));return both.length?both:arr.filter(o=>meet(o,c));};
+ const lent=whole=>{for(const [id,end,cut] of k===0&&s.lent||[]){const x=lineOn(ch,id);if(x&&x.end===(whole?cut:end))x.end=whole?end:cut;}};
  const release=o=>{if(!arr.some(x=>x!==c&&x!==o&&x.ovl&&tied(x,o)))o.ovl=false;};
  if(k>0){const before=lineOn(ch,s.items[k-1].id);s.items[k].over=on;placeLines(ch);sortCues(ch);
   c.ovl=on||!!s.items[k+1]?.over;if(on)before.ovl=true;else release(before);
  }else if(on){
+  lent(true);
   const before=near&&near.line,mine=laid.get(c.id),typed=composeEntry?.id===c.id||lastComposed?.id===c.id&&timed(c,lastComposed.range);
   const shared=arr.some(o=>share(o,c));c.ovl=true;
   if(!timed(c,mine?.now))laid.delete(c.id);else mine.on=true;
@@ -1327,6 +1336,7 @@ function toggleOverlap(c=composerTarget()){if(!c||composeIME)return;
   const mine=laid.get(c.id),others=partners();c.ovl=false;if(mine)mine.on=false;
   if(timed(c,mine?.now)){[c.start,c.end]=mine.was;if(mine.stretch&&composeEntry?.id===c.id)stretches[ch]=mine.stretch;sortCues(ch);}
   for(const o of others)release(o);
+  lent(false);
  }
  save();render();said();}
 for(const [id,run] of [['edcReadback',composeReadback],['edcOverlap',()=>toggleOverlap()],['edcUnclear',()=>{const c=composerTarget();if(c)toggleUnclear(c);}]]){

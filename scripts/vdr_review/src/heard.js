@@ -217,7 +217,7 @@ const draft = c => c.st === 0 && (!!c.srt_source || c.origNo != null);
 const mark = c => c.st >= 2 ? 'unclear' : draft(c) ? 'new' : '';
 /** A line that still asks something of the reviewer. @param {Mark} c */
 const open = c => draft(c) || !!c.timing_review || !!c.repetition_review;
-const api = { phrases, beeps, without, heard, spoken, spare, share, draft, mark, open, TURN, AHEAD };
+const api = { phrases, beeps, without, heard, spoken, spare, share, closes, draft, mark, open, TURN, AHEAD };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else root.VDRHeard = api;
 })(typeof self !== 'undefined' ? self : this);
