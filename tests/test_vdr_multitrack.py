@@ -45,6 +45,22 @@ function selectCue(id){$('edlist').events.focusin({target:{closest:()=>({dataset
     return run_node("const SRC=" + json.dumps(SRC) + ";\n" + harness + helpers + code)
 
 
+def test_the_waveforms_go_on_while_their_panel_is_in_the_second_window():
+    result = in_multitrack(r"""
+(async()=>{
+ await settle();
+ // Moved there, its elements are no longer found in the document of the page.
+ const rowsHere=$('edwaveRows'),line=$('edwaveLine'),here=document.getElementById;
+ document.getElementById=id=>/^(edwave|vhfseg|waveDetails)/.test(id)?null:here(id);
+ const seen=[];for(const t of [40,200]){au.currentTime=t;await settle();seen.push(rowsHere.children.map(r=>+r.children[1].dataset.cursor));}
+ line.disabled='untouched';editor.refreshMedia();
+ console.log(JSON.stringify({seen,line:line.disabled}));
+})();
+""")
+    # Since 1.54.0 every redraw there ended in an error, which kept the sound from starting as well.
+    assert result == {"seen": [[40] * 4, [200] * 4], "line": True}
+
+
 def test_four_tracks_show_same_range_cursor_and_explicit_active_channel_before_playback():
     result = in_multitrack(r"""
 (async()=>{

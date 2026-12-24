@@ -1509,11 +1509,13 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   const { tick: shipTick, shipState } = ship;
 
 
+  /** Updates one panel; an error in it is reported and leaves the others running. */
+  const alone = (show, ...given) => { try { return show(...given); } catch (e) { queueMicrotask(() => { throw e; }); } };
+  const panels = [draw, radarTick, digitalTick, conningTick, moves.tick, targets.tick, eventTick, rawTick, shipTick];
   function tick() {
-    const t = tNow(), s = drawMap(t);
-    navigationLabels(t, s);
-    draw(t);
-    radarTick(t); digitalTick(t); conningTick(t); moves.tick(t); targets.tick(t); eventTick(t); rawTick(t); shipTick(t);
+    const t = tNow(), hulls = alone(drawMap, t);
+    alone(navigationLabels, t, hulls);
+    for (const show of panels) alone(show, t);
   }
   let lastUpdate = 0;
   const updatePlayback = () => { lastUpdate = performance.now(); tick(); };
@@ -1531,6 +1533,9 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     playNote.title = playNote.textContent; playNote.classList.remove('past');
     clearTimeout(noteTimer); noteTimer = setTimeout(() => playNote.classList.add('past'), 8000);
   }).observe(playNote, { childList: true, characterData: true, subtree: true });
+  // An error nobody foresaw: its panel may have stopped at an earlier time, which must not look like the present.
+  // What browsers report about their own work carries no error.
+  window.addEventListener('error', e => { if (e.error) text('playstatus', 'playback.fault', {}, true); });
 
   // ---- 資料流清單與本聲道資料狀況（view_streams.js）----
   const { renderStreams, renderDataStatus, versionInfo } = VDRStreamsView.create({ ...view, nav, sel, codecName, fmtDur, fmtOffset, clockRest, CLOCK_WARN_S,

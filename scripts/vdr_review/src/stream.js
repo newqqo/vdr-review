@@ -837,7 +837,11 @@ function createPlayer({ element, store, channel, status = () => {}, onUpdate = (
     const event = { type, target: api, currentTarget: api };
     if (reason) event.reason = reason;
     if (repeat) event.repeat = true;
-    for (const item of [...(listeners.get(type) || [])]) { if (item.once) api.removeEventListener(type, item.fn); item.fn.call(api, event); }
+    for (const item of [...(listeners.get(type) || [])]) {
+      if (item.once) api.removeEventListener(type, item.fn);
+      // As with the browser's own events, an error in one listener is reported and stops neither the others nor the sound.
+      try { item.fn.call(api, event); } catch (e) { queueMicrotask(() => { throw e; }); }
+    }
     onUpdate(api);
   }
   function globalTime() {

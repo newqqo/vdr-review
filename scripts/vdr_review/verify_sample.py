@@ -644,6 +644,25 @@ def check_second_window(page, t0: int) -> dict:
     for i in range(extra.count()):
         extra.nth(i).locator("input").evaluate("e => e.click()")
     again.wait_for_function("name => document.querySelector('.second-clock').lastElementChild.textContent === name", arg=name)
+    # Every panel but the transcript works there, the waveforms sent by the menu of their area: they stopped at their
+    # last picture, and playback with them.
+    again.on("pageerror", lambda error: trouble.append(str(error)))
+    if not page.locator("#waveDetails").evaluate("e => e.open"):
+        page.locator("#toolDock [data-tab=wave]").click()
+    page.locator(".area-menu[data-area=tools] > summary").click()
+    page.locator(".area-menu[open] button[data-i18n='layout.toSecond']").click()
+    again.locator("#waveDetails .second-back").wait_for()
+    page.evaluate("""() => { for (const [id, name] of Object.entries({ event: 'eventDetails', conning: 'conningDetails', targets: 'targetDetails', navigation: 'navigationDetails',
+      digital: 'digitalDetails', raw: 'rawDetails', stream: 'streamDetails' })) VDRSecond.send(id, document.getElementById(name)); }""")
+    again.wait_for_function("document.querySelectorAll('.second > :not(.splitter)').length === 10")
+    cursor = "at => { const all = [...document.querySelectorAll('.wave-canvas')]; return all.length > 1 && all.every(c => Math.abs(c.dataset.cursor - at) < 0.1); }"
+    seek(page, t0 + 40_000)
+    again.wait_for_function(cursor, arg=40)
+    page.locator("#playbtn").click()
+    page.wait_for_function("__vdrReview.player.currentTime > 40.5")
+    page.locator("#playbtn").click()
+    again.wait_for_function(cursor, arg=page.evaluate("__vdrReview.player.currentTime"))
+    assert page.locator("#playstatus").get_attribute("data-i18n") != "playback.fault"
     with again.expect_event("close"):
         press()
     assert back_in_place(page.evaluate(AREAS_JS))

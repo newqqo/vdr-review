@@ -275,6 +275,18 @@ console.log(JSON.stringify(out));
     assert result["top"] == [0, False, False] and result["told"] == [104.5, False, False]
 
 
+def test_an_error_in_one_listener_stops_neither_the_others_nor_the_sound():
+    result = run_node("""
+const told=[];process.on('uncaughtException',e=>told.push(e.message));
+const st=store([record(0),record(1)],120),native=new FakeAudio(),p=S.createPlayer({element:native,store:st,channel:'C1'}),heard=[];
+await p.ready;
+p.addEventListener('timeupdate',()=>{throw new Error('a panel')});p.addEventListener('timeupdate',()=>heard.push(p.currentTime));
+await p.prepare(75);await p.play();const playing=!p.paused;await new Promise(r=>setTimeout(r));
+console.log(JSON.stringify({told:[...new Set(told)],heard:[...new Set(heard)],playing,time:p.currentTime}));p.destroy();
+""")
+    assert result == {"told": ["a panel"], "heard": [75], "playing": True, "time": 75}
+
+
 def test_the_last_bin_is_read_when_the_range_ends_inside_it():
     result = run_node("""
 const out={};
