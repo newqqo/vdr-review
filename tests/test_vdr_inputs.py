@@ -85,6 +85,8 @@ def test_switches_and_digit_fields_named_by_a_layout():
 def test_switches_that_carry_their_name_in_the_sentence():
     r = case("named")
     assert r["nothing"] is None and r["ports"] == [["7", 5], ["8", 1]]
+    # A sentence that also has a step of the telegraph is counted there, and not a second time as switches.
+    assert r["apart"] == [["7", 4], ["8", 1]]
     assert r["list"] == [[0, "QLC", "Test lamp A [7]"], [1, "QLC", "Test lamp B [7]"], [2, "ZZXDR", "ROOM CONTROL"], [3, "QLC", "Test lamp A [8]"], [4, "QLC", "Test lamp B [8]"]]
     assert r["states"] == [[[1, 1, 4, True]], [[1, 2, 2, True], [3, 1, 4, False]], [[3, 0, 3, True]], [[4, 2, 4, True]], [[4, 2, 4, True]]]
     # The state numbers stay as they are; the one that changed comes first.

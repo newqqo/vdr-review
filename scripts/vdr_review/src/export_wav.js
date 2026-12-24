@@ -58,6 +58,8 @@ function create(deps) {
   }
   function manifest(ch, startUTC, endUTC) {
     const c = CHS[ch];
+    // What could not be read in the loaded period, and within this export where it goes beyond.
+    const beyond = (S.cls.unread || []).filter((/** @type {any} */ f) => f.start < endUTC && f.until > startUTC), unread = [...new Map([...(S.unread || []), ...beyond].map(f => [f.path, f])).values()];
     return { tool: 'VDR核聽工具', tool_build: BUILD_INFO, recording_id: S.identity, recording_id_method: 'v2: SHA256 of sorted relative inventory including content SHA256 of every recognized audio/log record; unrelated evidence files excluded',
       recording_id_hashes: S.indexReuse ? { reused_from_browser_index: true, first_computed_utc: new Date(S.indexReuse.computedAt).toISOString(), note: 'Per-file SHA-256 values were computed when this folder was first read in full and reused because every recording and log file kept the same path, size and modified time. Every record decoded for review or export is hashed again and must match.' } : { reused_from_browser_index: false },
       ...(radarUnits.length ? { screen_selection: screenSelection(startUTC + ofs() * 1000, endUTC + ofs() * 1000) } : {}),
@@ -153,7 +155,7 @@ function create(deps) {
         shore_rule: 'VDR time minus the UTC broadcast by an AIS base station (message 4, first-hand only: repeat indicator 0), in seconds. The message carries whole seconds, so the value is good to about a second. direct is true when the station reports UTC direct synchronization (ITU-R M.1371 synchronization state 0); only such a station is a time reference outside the ship. For a station with direct messages only those are counted. Never applied automatically.',
         rule: 'VDR time minus the UTC carried in the sentence, in seconds: RMC and ZDA with their date, GGA/GNS/GLL time of day on the nearest day; valid fixes with good checksums only, within the navigation read scope. A sentence carries its fix time, so the value also includes the sensor output and transmission delay. When VDR time is in whole seconds (resolution_s 1), a change must exceed 1.9 s to be listed as a step. A median within one day of a whole multiple of 1024 weeks is a GPS week-number rollover of the sentence date: rollover_weeks gives the weeks and rest_s the difference after removing them. Reference for checking the VDR clock; never applied automatically.' },
       gaps_s: c.qa.gaps, overlaps_s: c.qa.overlaps, rejected_files: c.qa.bad, omitted_channels: S.skippedChannels,
-      ...(S.unread?.length ? { unreadable_files_not_used: S.unread.map((/** @type {any} */ f) => ({ file: f.path, reason: f.error.message })) } : {}),
+      ...(unread.length ? { unreadable_files_not_used: unread.map((/** @type {any} */ f) => ({ file: f.path, reason: f.error.message })) } : {}),
       sources: c.sources, navigation_sources: S.logSources, external_ais_sources: S.csvSources,
       ais_source: { mode: $('aisSource').value, other_mmsi: osel.value || null, used: usedSource(), note: 'VDR-received AIS and GateHouse tracks are kept separate and never merged; vdr-first uses GateHouse only for vessels the VDR did not receive' },
       ais_filter: 'invalid/unavailable values removed; every position of the external files is kept, positions that cannot be one ship\'s way are left out of distances; model distances are estimates, not survey measurements' };

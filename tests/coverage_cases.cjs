@@ -16,12 +16,22 @@ const cases = {
     short: gaps([...every(1, 0, 100), ...every(1, 106, 600)], 0, 600),
     // Every 20 s: 40 s without a report is normal, 100 s is not.
     slow: gaps([...every(20, 0, 200), ...every(20, 220, 400), ...every(20, 480, 600)], 0, 600),
+    // Two sentences of one moment, every 20 s, such as DPT with DBT, are one report.
+    pairs: gaps(every(20, 0, 600).flatMap(t => [t, t + 120]), 0, 600), pairsHole: gaps([...every(20, 0, 200), ...every(20, 480, 600)].flatMap(t => [t, t + 120]), 0, 600),
     late: gaps(every(1, 60, 600), 0, 600), early: gaps(every(1, 0, 540), 0, 600),
     // The reports just outside the window say that the silence at its edges is a usual one.
     edges: gaps(every(60, -40, 700), 0, 600), outside: gaps([...every(1, -100, -50), ...every(1, 30, 600)], 0, 600),
     none: gaps(every(1, 700, 800), 0, 600), before: gaps(every(1, -500, -100), 0, 600), between: gaps([...every(1, -100, -5), ...every(1, 65, 100)], 0, 60),
     // Every 100 s: one report in the window, or none, is usual.
     rare: gaps(every(100, -270, 400), 0, 60), rarer: gaps(every(100, -250, 400), 0, 40), empty: gaps([], 0, 600), unsorted: gaps([...every(1, 160, 600), ...every(1, 0, 100)], 0, 600), one: gaps([300000], 0, 600),
+  }),
+  // A correction of the sound's clock moves the instruments and pictures along the bar; their times stay those of the recorder.
+  corrected: () => [0, 60, -60].map(offset => {
+    let shown = '';
+    C.create({ $: () => ({ style: { setProperty() {} } }), tr: (key, p) => p ? Object.values(p).join(' ') : key, esc: String, html: (_, draw) => { shown = draw(); }, fmtClock: s => new Date(s * 1000).toISOString().slice(11, 21), fmtDur: s => s + ' s',
+      chLabel: String, screenLabel: () => 'RADAR', S: { cls: { audio: {} } }, CHS: {}, W0: 1000000, T0: 1000, DUR: 600, ofs: () => offset, tz: () => 0, au: { currentTime: 0, addEventListener() {} }, ais: null, seekTicks: () => ({ times: [] }),
+      nav: { points: { hdg: { t: [...every(1, 900, 1200), ...every(1, 1300, 1800)] } } }, radarUnits: [{ frames: [...every(1, 900, 1400), ...every(1, 1500, 1800)].map(recv => ({ recv })) }] });
+    return [...shown.matchAll(/data-t="([^"]*)"[^>]*title="([^"]*)"/g)].map(m => [+m[1], m[2]]);
   }),
   share: () => [C.share([], 600), C.share([[0, 60]], 600), C.share([[0, 0.1]], 600), C.share([[0, 600]], 600), C.share([], 0)],
   instruments: () => {

@@ -46,3 +46,13 @@ def test_rows_for_what_the_recording_has():
     assert rows["ais"] == [[24, 120]]
     assert dict(r["none"]) == dict.fromkeys(["position", "sog", "heading"], [[0, 100]]), "silent for the whole window"
     assert dict(r["own"]) == {"position": [], "ais": []}, "the position from the ship's own AIS reports when no GPS sentence is there"
+
+
+def test_sentences_of_one_moment_are_one_report():
+    r = case("silences")
+    assert r["pairs"] == [] and r["pairsHole"] == [[180.12, 480]]
+
+
+def test_a_correction_moves_the_instruments_along_the_bar_and_keeps_their_times():
+    heading, picture = "00:19:59 00:21:40 101 s", "00:23:19 00:25:00 101 s"
+    assert case("corrected") == [[[at, heading], [at + 200, picture]] for at in (199, 139, 259)]

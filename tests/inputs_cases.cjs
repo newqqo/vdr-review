@@ -132,7 +132,7 @@ const cases = {
     const furuno = { digital_configs: [{ start: 0, digital: [{ id: 1, name: 'ZONE 1', category: 'FIRE', on: 'Closed', off: 'Opened' }] }], analog_configs: [] };
     const extras = { digital: [{ id: 1, state: 1, time: 1000, blockStart: 0, order: 0, snapshot: false }], errors: [] };
     const alone = panels({ extras: null, inputs: sw }).digital(), beside = panels({ cls: { furuno }, extras, inputs: { analog: [], switches: sw } }).digital(), rows = beside.view.rows();
-    return { nothing: await I.switches([rec(1, '7', 'ZZXDR,S,1,,BR STOP')], V.checksumOk, V.isBellStep), ports: [...sw.ports], list: sw.digital.map(d => [d.id - I.NAMED_FROM, d.category, d.name]),
+    return { nothing: await I.switches([rec(1, '7', 'ZZXDR,S,1,,BR STOP')], V.checksumOk, V.isBellStep), ports: [...sw.ports], apart: [...(await I.switches(records, V.checksumOk, V.isBellStep, undefined, V.hasEngineReport)).ports], list: sw.digital.map(d => [d.id - I.NAMED_FROM, d.category, d.name]),
       short: [nmea('ZZXDR,A,TEST CALLS,,1').slice(-2), nmea('ZZXDR,A,TEST CALLS,,0').slice(-2), nmea('ZZXDR,S,1,,TEST PARTS').slice(-2), short.digital.map(d => d.name), [...short.timeline.values()].map(seq => seq.map(s => s.state))],
       watch: [watch.digital.map(d => d.source), hldb.at(3).now, hldb.all().split('(i ')[1], hldb.view.rows().map(hldb.view.text())],
       states: [...sw.timeline.values()].map(seq => seq.map(s => [s.time / 1000, s.state, s.until / 1000, s.quiet])), alone: alone.at(4).now, note: alone.all().split('(i ')[1], beside: beside.at(4).now, both: beside.all().split('(i ')[1],

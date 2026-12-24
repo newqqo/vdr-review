@@ -146,10 +146,12 @@ const chPlaces = (ch) => {
   return mine.map(([k, x]) => tr('channel.input', { kind, number: k,
     place: x.enabled === false ? tr('channel.off') : [x.location, x.comment, x.model].filter(Boolean).join(' ') || '—' })).join(tr('channel.listSep'));
 };
-const fmtDur = s => tr(s >= 60 ? 'duration' : 'seconds', { minutes: Math.floor(s / 60), seconds: (s % 60).toFixed(s < 1 ? 3 : 1) });
+// Rounded first, so that 119.97 s is 2 minutes and not 1 minute 60 seconds.
+const fmtDur = s => { const digits = s < 1 ? 3 : 1, whole = +s.toFixed(digits), days = Math.floor(whole / 86400), rest = whole - days * 86400;
+  return (days ? tr('days', { days }) + ' ' : '') + tr(rest >= 60 ? 'duration' : 'seconds', { minutes: Math.floor(rest / 60), seconds: (rest % 60).toFixed(digits) }); };
 // 有正負號的秒差（VDR 時間 − 句內 UTC）；一分鐘以上用分秒。
 const fmtOffset = s => { const a = Math.abs(s), sign = s < 0 ? '−' : s > 0 ? '+' : '';
-  return sign + (a >= 86400 ? tr('days', { days: Math.floor(a / 86400) }) + ' ' + fmtDur(a % 86400) : a >= 60 ? fmtDur(a) : tr('seconds', { seconds: a.toFixed(2) })); };
+  return sign + (a >= 60 ? fmtDur(a) : tr('seconds', { seconds: a.toFixed(2) })); };
 // 句內日期是 GPS 週數翻轉（早 1024 週的整數倍）時，顯示與判斷都用扣除後的差。
 const clockRest = (u, s) => u.rollover_weeks ? +(s - u.rollover_weeks * 604800).toFixed(3) : s;
 const CLOCK_WARN_S = 2;
@@ -1150,7 +1152,7 @@ $('loadbtn').onclick = async () => {
         : veeConfig?.contacts ? await VDRInputs.points(recs, veeConfig.contacts, VDR.checksumOk, pause) : null;
     // Switches that carry their name in the sentence; contacts named by HLD-B or Danelec settings are not listed a second time.
     const contacts = extras ? [] : S.inputs?.digital || [];
-    const switches = await VDRInputs.switches(recs, VDR.checksumOk, name => VDR.isBellStep(name) || contacts.some(c => c.input === name), pause);
+    const switches = await VDRInputs.switches(recs, VDR.checksumOk, name => VDR.isBellStep(name) || contacts.some(c => c.input === name), pause, VDR.hasEngineReport);
     // The settings may name the input: that says more than the address in the sentence.
     for (const d of switches?.digital || []) d.category = serials.find(s => s.port === d.port)?.name || d.category;
     if (switches) S.inputs = S.inputs ? { ...S.inputs, switches } : switches;
@@ -1516,25 +1518,27 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     if (!g.isContextLost?.()) overview = { w, h, dpr, zone: TZ, offset: OFS, values,
       gaps: gaps.length, cues: cues.length, digital: digital.length, events: events.length };
   }
-  // The event marks within a few pixels of x on the overview bar, with the time of each.
+  // The marks within a few pixels of x on the overview bar, in order of time: events, and changes of the inputs.
   const SEEK_HIT_PX = 5, SEEK_TIP_ROWS = 4;
   function marksAt(x, width) {
     const X = (t) => SEEK_INSET + Math.max(0, Math.min(1, t / DUR)) * (width - 2 * SEEK_INSET);
-    return (S.eventMarks || []).map((ms, k) => ({ k, t: ms / 1000 - T0 - OFS })).filter((m) => m.t >= 0 && m.t <= DUR && Math.abs(X(m.t) - x) <= SEEK_HIT_PX)
-      .map((m) => ({ ...m, off: Math.abs(X(m.t) - x) }));
+    const marks = [...(S.eventMarks || []).map((ms, k) => ({ ms, name: () => S.eventMarkText?.(k) })), ...(S.digitalMarks || []).map((ms, k) => ({ ms, name: () => S.digitalMarkText?.(k) }))];
+    return marks.map((m) => { const t = m.ms / 1000 - T0 - OFS; return { ...m, t, off: Math.abs(X(t) - x) }; })
+      .filter((m) => m.t >= 0 && m.t <= DUR && m.off <= SEEK_HIT_PX).sort((a, b) => a.ms - b.ms);
   }
   // A click on a mark goes to the event itself: one pixel of a long recording is several seconds.
   $('seekmap').onclick = (e) => {
     const r = $('seekmap').getBoundingClientRect(), near = marksAt(e.clientX - r.left, r.width).sort((a, b) => a.off - b.off)[0];
-    au.currentTime = near ? near.t : seekAt(e, $('seekmap')); playerControls();
+    if (near) seekReport(near.ms); else au.currentTime = seekAt(e, $('seekmap'));
+    playerControls();
   };
   $('seek').addEventListener('mousemove', (e) => { $('seek').title = fmtClock(T0 + OFS + seekAt(e, $('seek'))).slice(0, 8); });
   // Over an event mark the tooltip names the event(s) there; elsewhere it gives the time only.
   $('seekmap').addEventListener('mousemove', (e) => {
-    const node = $('seekmap'), r = node.getBoundingClientRect(), at = seekAt(e, node), hits = marksAt(e.clientX - r.left, r.width).map((m) => m.k);
+    const node = $('seekmap'), r = node.getBoundingClientRect(), at = seekAt(e, node), hits = marksAt(e.clientX - r.left, r.width);
     const clock = fmtClock(T0 + OFS + at).slice(0, 8);
     node.title = !hits.length ? clock + ' · ' + VDRI18n.t('ui.seekOverview')
-      : hits.slice(0, SEEK_TIP_ROWS).map((k) => fmtClock(S.eventMarks[k] / 1000).slice(0, 8) + '  ' + (S.eventMarkText?.(k) || '')).join('\n')
+      : hits.slice(0, SEEK_TIP_ROWS).map((m) => fmtClock(m.ms / 1000).slice(0, 8) + '  ' + (m.name() || '')).join('\n')
         + (hits.length > SEEK_TIP_ROWS ? '\n' + tr('seekMore', { count: hits.length - SEEK_TIP_ROWS }) : '');
   });
   const seekResize = typeof ResizeObserver === 'function' ? new ResizeObserver(() => drawSeekmap()) : null;
@@ -1626,15 +1630,15 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   });
   $('go').addEventListener('input', () => $('go').setCustomValidity(''));
   $('go').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); $('gobtn').click(); } });
-  // A time without its date belongs to the day of the review window; over several days, to the only one where it falls inside.
-  const timeHere = (value) => {
+  // A time without its date belongs to the day on which it falls inside the review window, or else comes closest to it. None when it falls inside on two days.
+  function timeHere(value) {
     const whole = parseDT(value); if (whole != null) return whole;
-    const days = [], last = fmtDT(reviewEnd() - 1).slice(0, 10);
-    for (let ms = reviewStart(); days.at(-1) !== last && ms < reviewEnd() + 86400000; ms += 86400000) days.push(fmtDT(ms).slice(0, 10));
-    const times = days.map((day) => parseDT(day + ' ' + value.trim())).filter((t) => t != null);
-    const inside = times.filter((t) => t >= reviewStart() && t <= reviewEnd());
-    return inside.length === 1 ? inside[0] : inside.length ? null : times[0] ?? null;
-  };
+    const from = reviewStart(), to = reviewEnd(), day = 86400000, first = parseDT(fmtDT(from).slice(0, 10) + ' ' + value.trim()), times = [];
+    if (first == null) return null;
+    for (let t = first - day; t <= to + day; t += day) times.push(t);
+    const away = (t) => Math.max(from - t, t - to, 0), [best, second] = times.sort((a, b) => away(a) - away(b));
+    return away(second) ? best : null;
+  }
   $('gobtn').onclick = () => {
     // "+1:20" counts from the start of the review window.
     const go = $('go'), value = withColons(go.value), elapsed = /^\+\s*(\d+(?::\d{1,2}){0,2}(?:\.\d+)?)$/.exec(value);
@@ -1684,10 +1688,10 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
 
   // ---- 錄音時間校正 ----
   function setOffset(v, basis, quiet) {
-    const previousOffset = OFS;
+    const previousOffset = OFS, fields = ['exportStart', 'exportEnd'].map((id) => /** @type {[string, number | null]} */ ([id, timeHere($(id).value)]));
     if (!quiet) $('events').value = noteWindow().text;
     OFS = Number.isFinite(v) ? v : 0; OFS_BASIS = OFS ? basis : '';
-    for (const id of ['exportStart', 'exportEnd']) { const time = parseDT($(id).value); if (time != null) $(id).value = fmtDT(time + (OFS - previousOffset) * 1000); }
+    for (const [id, time] of fields) if (time != null) $(id).value = fmtDT(time + (OFS - previousOffset) * 1000);
     refreshEventWindow();
     S.refreshDigitalWindow?.(reviewStart(), reviewEnd());
     refreshOwnLine();
@@ -1730,7 +1734,8 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     if (keyed) $('tcbtn').focus();
   }
   $('tcok').onclick = () => {
-    const v = +$('tcofs').value;
+    // "+62.5" as it stands on the button, and full-width characters, are numbers too; anything else keeps the correction there is.
+    const typed = String($('tcofs').value).normalize('NFKC').trim().replace(/[−–]/g, '-'), v = !typed ? 0 : /^[+-]?(\d+\.?\d*|\.\d+)$/.test(typed) ? +typed : NaN;
     if (!Number.isFinite(v) || Math.abs(v) > 3600) { alert(tr('offsetInvalid')); return; }
     if (v && !$('tcbasis').value.trim()) { alert(tr('offsetBasisRequired')); return; }
     applied(v, $('tcbasis').value.trim());

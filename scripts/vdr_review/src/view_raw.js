@@ -132,7 +132,15 @@ function create(deps) {
     $('rawFilter').oninput = () => {
       clearTimeout(rawTimer); $('rawCsvNote').textContent = '';
       const revision = ++rawRevision;
-      rawTimer = setTimeout(() => searchRaw(revision), 200);
+      rawTimer = setTimeout(() => { rawTimer = 0; searching = searchRaw(revision); }, 200);
+    };
+    let searching = Promise.resolve();
+    /** Until the list follows what the box says now. */
+    const settled = async () => {
+      do {
+        if (rawTimer) { clearTimeout(rawTimer); rawTimer = 0; searching = searchRaw(rawRevision); }
+        await searching;
+      } while (rawTimer);
     };
     $('rawDetails').ontoggle = () => { rawLast = ''; rawTick(tNow()); };
     // What the filter shows now, as a file.
@@ -141,6 +149,7 @@ function create(deps) {
     button.onclick = async () => {
       button.disabled = true; note.textContent = '';
       try {
+        await settled();
         const groups = rawView.map((g) => ({ source: sourceLabel(g.port), count: rawCount(g), at: k => g.t[rawIndex(g, k)], text: k => g.s[rawIndex(g, k)] }));
         const zone = (tz() >= 0 ? '+' : '') + tz() / 3600, local = (/** @type {number} */ ms) => fmtDT(ms) + ' UTC' + zone;
         const heads = [tr('seq.col.dateTime', { zone }), 'UTC', tr('raw.col.source'), tr('raw.col.sentence')];
