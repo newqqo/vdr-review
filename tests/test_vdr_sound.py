@@ -52,6 +52,7 @@ def test_a_video_of_a_range_with_fractions_and_one_over_a_damaged_file():
     assert r["part"] == ["videoReady", 598000, 2]
     # The file that cannot be decoded is named, as for the sound files, and no video is made.
     assert "exportReadError f7" in r["damaged"][0] and r["damaged"][1] is None
+    assert r["corrected"] == [5, 62.5]
     # Another export is running.
     assert "exportBusy" in r["busy"][0] and r["busy"][2] == 0
     # Named after its channels, as the sound files are.

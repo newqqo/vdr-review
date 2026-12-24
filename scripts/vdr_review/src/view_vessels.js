@@ -41,8 +41,8 @@ function apart(a, b) { const x = wrap(b[2] - a[2]) * Math.cos((a[1] + b[1]) / 2 
 const hours = (/** @type {any[]} */ a, /** @type {any[]} */ b) => (b[0] - a[0]) / 3600000;
 /** Whether a vessel hardly moved from one report to the next. @param {any[]} a @param {any[]} b @param {number} miles between them */
 const resting = (a, b, miles) => miles <= Math.max(STILL, UNDER_WAY * hours(a, b)) && !(a[3] >= UNDER_WAY || b[3] >= UNDER_WAY);
-/** Whether a vessel's place is known all the way between two reports. @param {any[]} a @param {any[]} b */
-const joins = (a, b, miles = apart(a, b)) => b[0] - a[0] <= JOIN || b[0] - a[0] <= STILL_JOIN && resting(a, b, miles);
+/** Whether a vessel's place is known all the way between two reports. `lost`: her own device said after that one that it had no fix. @param {any[]} a @param {any[]} b */
+const joins = (a, b, miles = apart(a, b)) => !(/** @type {any} */ (a).lost) && (b[0] - a[0] <= JOIN || b[0] - a[0] <= STILL_JOIN && resting(a, b, miles));
 /** How many reports there are up to a moment. @param {any[][]} track @param {number} ms */
 function upTo(track, ms) { let lo = 0, hi = track.length; while (lo < hi) { const m = (lo + hi) >> 1; if (track[m][0] <= ms) lo = m + 1; else hi = m; } return lo; }
 /** Which way a ship points between two reports: she turns the short way round, or, where they are over 90° apart, as the nearer one says. @param {any[]} a @param {any[] | null} b @param {number} ms */
@@ -63,6 +63,8 @@ function placeAt(track, ms) {
 const PLACE = 0.05, FASTEST = 60, CHECKED = 200, SHIP = 3;
 /** Whether a ship can have come from a to b. @param {any[]} a @param {any[]} b @param {number} miles between them */
 const able = (a, b, miles) => miles <= Math.max(PLACE, Math.max(FASTEST, 1.2 * Math.min(a[3] || 0, b[3] || 0)) * hours(a, b));
+/** The same for two reports in a row. @param {any[]} a @param {any[]} b */
+const reachable = (a, b) => able(a, b, apart(a, b));
 /** Whether the speeds reported are enough for that; where there are none, see above. @param {any[]} a @param {any[]} b */
 const agree = (a, b, miles = apart(a, b)) => a[3] == null && b[3] == null ? able(a, b, miles) : miles <= PLACE + 1.5 * Math.max(a[3] || 0, b[3] || 0) * hours(a, b);
 /** Whether the speeds reported fit the reports 1 to 10 minutes apart. Those of a ship that says 0 kn all the way do not; a few wrong positions prove nothing. @param {any[][]} list */
@@ -375,15 +377,18 @@ function create(deps) {
 
   // ---- 船體模擬（逐秒）----
   let H = [], otherFixed = null, otherTrack = null, otherWay = null, otherSt = null;   // otherWay: the reports the distances use
-  let modelStart, modelEnd, closestModel = null;
-  function otherChanged(keepSettings = false) {
+  let modelStart, modelEnd, closestModel = null, still = false, byHand = false;   // still: the mark "moored" that the reports in use give; byHand: the reviewer set another
+  /** @param {boolean} [same] still the same vessel: the sizes typed for her stay, and the mark where it was set by hand */
+  function otherChanged(same = false) {
     const m = osel.value;
     otherTrack = m ? aisTrack(aisSources, m, $('aisSource').value) : null;
     // Of several ways the one she was closest on; a report alone says nothing about the other seconds.
     const near = otherTrack && ways(otherTrack).length > 1 ? nearestPass(closest(plausible(own), () => null, reviewStart(), reviewEnd()), otherTrack)?.way : null;
     otherWay = near && near.length > 1 ? near : otherTrack && ways(otherTrack)[0] || null;
     otherSt = m ? ais.statics[m] : null;
-    if (!keepSettings) setDims('t', otherSt);
+    if (!same) setDims('t', otherSt);
+    byHand = same && (byHand || $('fixed').checked !== still);
+    still = false;
     if (otherWay) {
       const med = (a) => { const s = a.filter((v) => v != null).sort((x, y) => x - y); return s.length ? s[Math.floor(s.length / 2)] : null; };
       const track = otherWay, origin = track[0][2], lat = med(track.map((r) => r[1]));
@@ -391,8 +396,9 @@ function create(deps) {
       const sd = Math.sqrt(track.reduce((a, r) => a + ((r[1] - lat) * MLAT) ** 2 + (DSP.wrapLon(r[2] - lon) * DSP.lonScale(lat)) ** 2, 0) / track.length);
       const sog = med(track.map((r) => r[3]));
       otherFixed = { lat, lon, hdg: middleHeading(track.map((r) => r[5])) ?? middleHeading(track.map(pointing)), sd, n: track.length };
-      if (!keepSettings) $('fixed').checked = sd < 20 && (sog == null || sog < 0.5);
-    } else { otherFixed = null; $('fixed').checked = false; }
+      still = sd < 20 && (sog == null || sog < 0.5);
+    } else otherFixed = null;
+    if (!byHand) $('fixed').checked = still;
   }
   function dims(p) { const [A, B, C, D] = ['A', 'B', 'C', 'D'].map((k) => +$(p + k).value); return hullSize({ A, B, C, D }); }
   function otherAt(tMs, fixed) {
@@ -445,7 +451,7 @@ function create(deps) {
     rawText('setsum', other +
       (osel.value && !od ? ' · ' + tr('missingOwnDimensions') : '') + (osel.value && !td ? ' · ' + tr('missingOtherDimensions') : '') +
       (td && $('fixed').checked && otherFixed && otherFixed.hdg == null ? ' · ' + tr('missingOtherHeading') : '') +
-      (closest ? ' · ' + tr('modelClosest', { distance: !closest.hulls ? tr('modelAntennas', { distance: closest.metres.toFixed(0) }) : closest.metres < 0.05 ? tr('modelOverlap') : closest.metres.toFixed(0) + ' m', time: fmtClock(closest.t).slice(0, 8) }) : ''));
+      (closest ? ' · ' + tr('modelClosest', { distance: !closest.hulls ? tr('modelAntennas', { distance: closest.metres.toFixed(0) }) : closest.metres < 0.05 ? tr('modelOverlap') : closest.metres.toFixed(0) + ' m', time: fmtClock(Math.floor(closest.t)).slice(0, 8) }) : ''));
   }
   function hAt(t) {
     const i = H.length ? Math.floor(t) - H[0][0] : -1, w = t - Math.floor(t), a = H[i], b = w ? H[i + 1] : a;
@@ -462,7 +468,7 @@ function create(deps) {
     otherTrack: () => otherTrack };
 }
 
-const api = { create, AIS_MODES, aisTrack, hullSize, pointing, closest, plausible, ways, onWays, nearestPass, placeAt, middleHeading, MILE, TARGET_FADE_MS, TARGET_HIDE_MS, STATION_FADE_MS, STATION_HIDE_MS, targetAt, windowTrack };
+const api = { create, AIS_MODES, aisTrack, hullSize, pointing, closest, plausible, ways, onWays, nearestPass, placeAt, reachable, middleHeading, MILE, TARGET_FADE_MS, TARGET_HIDE_MS, STATION_FADE_MS, STATION_HIDE_MS, targetAt, windowTrack };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else root.VDRVesselsView = api;
 })(typeof self !== 'undefined' ? self : this);

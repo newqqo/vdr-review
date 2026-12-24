@@ -30,7 +30,7 @@ module.exports=async function(hours,{times,counts,outputs,epoch,measure,digest,s
   const drawing=Function('deps',
     'const {$,tr,esc,own,ownMid,MLAT,queryMs,ownHdgAt,dims,samples,hAt}=deps;let hulls=[],lastGhostKey="",trailEnd=0;'+
     'const shape=()=>({at:null,setLatLngs(ll){this.at=ll},setLatLng(ll){this.at=ll},getElement(){},addTo(){}});'+
-    'const map={hasLayer:()=>true},ownGap=10000,vectorMin=0,picked=()=>20,ownVector=shape(),ownMarker=shape(),ownPoly=shape(),othPoly=shape(),trail=shape(),ghosts={clearLayers(){hulls=[]}};'+
+    'const map={hasLayer:()=>true},ownAt=ms=>DSP.interp(own,ms,10000),vectorMin=0,picked=()=>20,ownVector=shape(),ownMarker=shape(),ownPoly=shape(),othPoly=shape(),trail=shape(),ghosts={clearLayers(){hulls=[]}};'+
     'const L={polygon:ll=>({addTo(){hulls.push(ll)}})},drawTargets=()=>{},drawStations=()=>{},drawOther=()=>{},showBackToShip=()=>{};'+
     section('  const near = (lat, lon)','  const map = L.map(')+
     section('  const hullLL = (lat','  const ownPoly =')+

@@ -243,7 +243,7 @@ function makeExport(minutes){
     duration:15,codec:'pcm',rate,member:'audio0',blockId:j
   }));
   const S={identity:'a'.repeat(64),cls:{audio:{A1:files}},streams:{scope:[W0,W1],nmea:[]},
-    logSources:[],csvSources:[],skippedChannels:[],cover:[W0,W1]};
+    logSources:[],csvSources:[],skippedChannels:[],cover:[W0,W1],unreadWithin:()=>[]};
   const CHS={A1:{rate,codec:'pcm',decoder:[],sources:[],qa:{gaps:[],overlaps:[],bad:[]}}};
   const args={S,CHS,W0,W1,decodeChannel,progress:[],controls:{}};
   const create=Function('args',[

@@ -89,7 +89,9 @@ const cases = {
   places() {
     const turn = panel(Array.from({ length: 60 }, (_, s) => rec(s, 'e1', s % 2 ? 'RCETL,,O,00,20,C,0' : `RCETL,,O,${s < 40 ? '04' : '03'},20,B,0`)));
     const moved = panel(Array.from({ length: 60 }, (_, s) => rec(s, 'e1', `RCETL,,O,04,20,${s > 20 && s < 40 ? 'S' : 'B'},0`)));
-    return { rows: [10, 11, 41].map(s => rowsOf(turn.at(s))), ladders: [10, 11].map(s => { const h = turn.at(s).conningGauges; return [words(h).filter(w => /俥鐘/.test(w)), marks(h).length]; }), moved: [10, 30].map(s => rowsOf(moved.at(s))) };
+    // Berthing: sent only when moved, and the wing takes over and gives back at nearly every move.
+    const berth = panel([[0, 'B', '01'], [4, 'B', '00'], [8, 'S', '00'], [12, 'S', '11'], [16, 'S', '00'], [20, 'B', '00'], [24, 'B', '01'], [28, 'S', '01'], [32, 'S', '00'], [36, 'S', '11'], [40, 'B', '00'], [44, 'S', '00'], [48, 'B', '00']].map(([s, place, lever]) => rec(s, 'e1', `RCETL,,O,${lever},20,${place},0`)));
+    return { berth: [37, 49].map(s => rowsOf(berth.at(s))), rows: [10, 11, 41].map(s => rowsOf(turn.at(s))), ladders: [10, 11].map(s => { const h = turn.at(s).conningGauges; return [words(h).filter(w => /俥鐘/.test(w)), marks(h).length]; }), moved: [10, 30].map(s => rowsOf(moved.at(s))) };
   },
 
   // Two devices that send the same thing: engine 1 from two, a propulsion order from two, two autopilots, two rudder orders.

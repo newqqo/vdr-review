@@ -94,6 +94,15 @@ def test_a_panel_opened_beside_the_transcript_alone_leaves_nothing_to_divide():
     assert (r["before"], r["open"], r["bars"], r["others"]) == (0, True, 0, 1), r
 
 
+def test_the_first_click_on_the_name_of_a_screen_shows_only_that_one():
+    r = case("screens")
+    first = ["Radar 1", "ECDIS 1"]
+    # Only the one clicked, whether it was on show or not; then each click adds or removes one, and the last one stays.
+    assert r["one"] == [first, ["Radar 1"], ["Radar 1", "ECDIS 2"], ["ECDIS 2"], ["ECDIS 2"]]
+    assert r["hidden"] == [first, ["Radar 2"]]
+    assert r["all"] == [first, ["Radar 1", "Radar 2", "ECDIS 1", "ECDIS 2"], ["ECDIS 1"]]
+
+
 def test_the_focus_stays_in_the_area_after_a_choice_in_its_menu():
     # The menu belongs to the panel: with another panel in the area it is another menu, and with the area gone it is hidden.
     assert case("focus") == {"another": "wave", "places": "radar", "text": "wave", "removed": "the layout menu"}

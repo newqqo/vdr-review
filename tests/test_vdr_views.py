@@ -35,6 +35,18 @@ console.log(JSON.stringify({time:[5,10,15,20,29,30,99].map(at),recv:U.lastAtOrBe
 
 
 @pytest.mark.skipif(not NODE, reason="node is not installed")
+def test_a_clock_without_fractions_names_the_second_a_moment_lies_in():
+    seconds = run_node("const U=require(" + json.dumps((SRC / "view_util.js").as_posix()) + ");"
+                       "console.log(JSON.stringify([59.97,1893456059.97,1893456060,59.999999999,0.1+0.7,-0.5].map(U.wholeSecond)));")
+    # A sum that misses a full second by rounding alone is that second.
+    assert seconds == [59, 1893456059, 1893456060, 60, 0, -1]
+    # fmtClock rounds to a tenth: its text is only cut to the second where it was given one.
+    for path in SRC.glob("*.js"):
+        for call in re.findall(r"fmtClock\((.*?)\)\.slice\(0, 8\)", path.read_text(encoding="utf-8")):
+            assert re.match(r"(VDRViewUtil\.)?wholeSecond\(|Math\.floor\(", call), f"{path.name}: {call}"
+
+
+@pytest.mark.skipif(not NODE, reason="node is not installed")
 def test_long_tables_page_by_500_rows_with_translated_step_buttons():
     result = run_node("const U=require(" + json.dumps((SRC / "view_util.js").as_posix()) + r""");
 const tr=(k,p)=>p?k+':'+p.first+'-'+p.last+'/'+p.count:k, esc=v=>String(v).replace(/</g,'&lt;');
@@ -63,9 +75,9 @@ def test_helpers_and_vessel_rules_are_page_globals_in_the_browser():
         code += "vm.runInContext(fs.readFileSync(" + json.dumps((SRC / name).as_posix()) + ",'utf8'),box);\n"
     code += "console.log(JSON.stringify([Object.keys(box.VDRViewUtil).sort(),Object.keys(box.VDRVesselsView).sort()]));"
     util, vessels = run_node(code)
-    assert util == ["PAGE_ROWS", "UNDER_WAY", "byKey", "download", "helm", "keepFocus", "lastAtOrBefore", "lastT", "pageControls", "pageStart", "paired", "patch", "signed", "sizeText", "sourceNames", "spacePlays", "steadyHeight", "telegraphKey", "toClipboard", "watchSpace"]
+    assert util == ["PAGE_ROWS", "UNDER_WAY", "byKey", "download", "helm", "keepFocus", "lastAtOrBefore", "lastT", "pageControls", "pageStart", "paired", "patch", "signed", "sizeText", "sourceNames", "spacePlays", "steadyHeight", "telegraphKey", "toClipboard", "twoRudders", "watchSpace", "wholeSecond"]
     assert vessels == ["AIS_MODES", "MILE", "STATION_FADE_MS", "STATION_HIDE_MS", "TARGET_FADE_MS", "TARGET_HIDE_MS", "aisTrack", "closest",
-                       "create", "hullSize", "middleHeading", "nearestPass", "onWays", "placeAt", "plausible", "pointing", "targetAt", "ways", "windowTrack"]
+                       "create", "hullSize", "middleHeading", "nearestPass", "onWays", "placeAt", "plausible", "pointing", "reachable", "targetAt", "ways", "windowTrack"]
 
 
 def test_every_view_module_is_built_before_app_and_checked_for_types():

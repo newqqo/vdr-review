@@ -50,14 +50,14 @@ class Media extends EventTarget {
   removeAttribute() { this.src = ''; }
 }
 /** The sound part and the start of the video export, with a store of its own. */
-function video({ seconds, readRange, cancel = { hidden: true }, made = [], channels = ['A'] }) {
+function video({ seconds, readRange, cancel = { hidden: true }, made = [], channels = ['A'], ofs = () => 0 }) {
   const nodes = { exportCancel: cancel }, $ = id => nodes[id] ||= { disabled: false }, said = [], saved = [];
   global.VideoEncoder ||= class {}; global.AudioEncoder ||= class {};
-  const text = read('export_video.js').replace('const pcm = await sound(names, from, to, ok);', 'made.push(await sound(names, from, to, ok)); return new Blob([]);');
+  const text = read('export_video.js').replace('const pcm = await sound(names, from, to, ok);', 'made.push(await sound(names, from, to, ok)); made.zero = zero; return new Blob([]);');
   const uiError = (key, params) => Object.assign(new Error(key), { uiKey: key, params });
   class Offline { async decodeAudioData(wav) { return (wav.byteLength - 44) / 2; } }
   Function('VDRViewUtil', 'OfflineAudioContext', 'made', text + ';return VDRExportVideo')({}, Offline, made).create({ $, tr: (k, p) => JSON.stringify([k, p]), esc: x => x, html: (id, f) => { said.push(f()); }, text: (id, k) => { said.push(k); },
-    errorText: e => e.uiKey + (e.params?.file ? ' ' + e.params.file : ''), uiError, fmtDT: () => '2031-01-01 00:00:00', CHS: {}, T0: W0 / 1000, DUR: 3600, NAME: 'X', ofs: () => 0,
+    errorText: e => e.uiKey + (e.params?.file ? ' ' + e.params.file : ''), uiError, fmtDT: () => '2031-01-01 00:00:00', CHS: {}, T0: W0 / 1000, DUR: 3600, NAME: 'X', ofs,
     au: { mix: { sides: {} }, pause() {} }, store: { readRange }, range: { seconds: () => seconds, channels: () => channels }, downloadArchive(name) { saved.push(name); } });
   return { run: nodes.exportVideo.onclick, said, made, saved };
 }
@@ -117,6 +117,9 @@ const cases = {
     await run('part', 10.5, 85.25);
     await run('damaged', 990, 1010);
     await run('busy', 0, 60, { cancel: { hidden: false } });
+    // A clock correction that comes while the sound is read: the pictures keep the one there was when the button was pressed, as the name of the file does.
+    let shift = 5;
+    const corrected = video({ seconds: [0, 60], readRange: async (...x) => { shift = 62.5; return readRange(...x); }, ofs: () => shift }); await corrected.run(); out.corrected = [corrected.made.zero - W0 / 1000, shift];
     out.names = [];
     for (const channels of [['A'], ['A', 'C']]) { const v = video({ seconds: [0, 1], readRange, channels }); await v.run(); out.names.push(...v.saved); }
     return out;

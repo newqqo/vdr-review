@@ -54,14 +54,14 @@ To continue on another computer or browser, load the same VDR folder first, then
 
 After reading, the start screen lists the number of channels, the recording time, the result of checking the file list, and whether there is navigation data. "Details" gives each channel's number of files, codec and time basis.
 
-Empty or incomplete files, for example after an interrupted copy, are not used: the summary names them and "Details" gives the reason. The time of a missing audio file is a gap; a missing navigation data file does not affect the sound. Reading stops only when no audio file can be read; a FURUNO export stops at the first file that is damaged or does not match the check list.
+Empty or incomplete files, for example after an interrupted copy, are not used: the summary gives their number and the first three names, and "Details" gives the reason. The time of a missing audio file is a gap; a missing navigation data file does not affect the sound. Reading stops only when no audio file can be read; a FURUNO export stops at the first file that is damaged or does not match the check list.
 
 The summary also gives the start and end of each period of more than 30 seconds without audio on any channel; when there are more than 3, it gives the 3 longest.
 
 ### Time range and time zone
 
 - Leave the time empty to load the whole recording. With an "Incident time", the tool loads a number of minutes before and after it. To set a start and end or a case name, open "Custom range / case name". "Filename prefix" there begins the name of every exported file; left empty, it is the ship's name.
-- "Display time zone" starts at this computer's time zone. Change it to the zone of the ship's clock (for example +8 for Taiwan). When you reopen a folder with "Continue: folder name", the zone you entered last time is used; when you choose the folder again, check the zone again.
+- "Display time zone" starts at this computer's time zone. Change it to the zone of the ship's clock (for example +8 for Taiwan; write half an hour as a decimal, 5.5 for +5:30). When you reopen a folder with "Continue: folder name", the zone you entered last time is used; when you choose the folder again, check the zone again.
 
 ### Adding other data
 
@@ -78,7 +78,7 @@ By default there is no basemap: the map draws latitude and longitude lines and m
 
 ### Picking up next time
 
-- Chrome and Edge remember the folders you have chosen, up to 5. When you open the tool again, press "Continue: folder name" on the start screen and choose "Allow"; it reopens with the last time range and time zone, on the channel and at the time where you stopped. "Remove from list" drops a folder from the list and deletes no files.
+- Chrome and Edge remember the folders you have chosen, up to 5. When you open the tool again, press "Continue: folder name" on the start screen and choose "Allow"; the last time range and time zone are filled in. Check them and press "Load recording": you are back on the channel and at the time where you stopped. "Remove from list" drops a folder from the list and deletes no files.
 - When the files have not changed, the last index is reused instead of reading everything again. The index only saves time; it does not prove that files have not been altered. Files used in playback and export are still read again and their SHA-256 checked. "Read everything again" skips the old index.
 - If you chose the wrong folder or time range, save the case first, then press "Change folder / time range" at the top.
 
@@ -142,7 +142,7 @@ Below the playback bar are the position, heading, speed, rudder angle, telegraph
 - When something is hard to make out, press "Repeat" beside the time: the sound just heard plays over and over while you type. Press it again to stop repeating and play on. While an activity part or a line is playing, that part or line is what repeats; after you press again it plays to its end and stops.
 - While repeating, −3 makes the piece begin earlier; another channel repeats the same time on that channel; a jump elsewhere stops repeating.
 - With the cursor outside any text field, just type: the cursor goes back to the typing box.
-- Press "Speaker" above the typing box to choose who is speaking: for the line being typed, or for the line just finished if you have not started a new one. The cursor then returns to the typing box. To add one to the list, type the name in "+ New speaker" and press Enter; right-click a speaker to remove it.
+- Press "Speaker" above the typing box to choose who is speaking: for the line being typed, or for the line just finished if you have not started a new one. The cursor then returns to the typing box. To add one to the list, open "Speakers" below the title "Transcript", type the name in "+ New speaker" and press Enter; right-click a speaker there to remove it.
 
 ### Typing stretch by stretch
 
@@ -204,7 +204,7 @@ Lines you type yourself need no confirming. Lines imported from subtitles are ma
 
 1. Press "Export clip / Import SRT", choose the range, tick the channels, and press "Audio (WAV)", or "Whole recording (WAV)" for all of it. For each channel the ZIP holds a WAV, a time-alignment JSON and a source manifest.
 2. Transcribe that WAV with any tool that supports SRT.
-3. Press "Import SRT", choose the SRT file, check the channel and "Time alignment", and press "Confirm alignment and import". "Time alignment" lists the WAV files exported in this case, and the one with the same name is already chosen; if yours is missing, choose the time-alignment JSON of that channel, or "Enter audio start manually". Lines already on the channel are kept. Imported lines are marked "Not listened yet" and must be checked by listening. A subtitle file holds text only: notes such as [Unclear] stay in the text and do not become marks. To keep marks and speakers, open the case file instead.
+3. Press "Import SRT", choose the SRT file, check the channel and "Time alignment", and press "Confirm alignment and import into M1" (M1 stands for the channel chosen). "Time alignment" lists the WAV files exported in this case, and the one with the same name is already chosen; if yours is missing, choose the time-alignment JSON of that channel, or "Enter audio start manually". Lines already on the channel are kept. Imported lines are marked "Not listened yet" and must be checked by listening. A subtitle file holds text only: notes such as [Unclear] stay in the text and do not become marks. To keep marks and speakers, open the case file instead.
 
 ### Saving the case
 
@@ -238,7 +238,7 @@ Lines you type yourself need no confirming. Lines imported from subtitles are ma
 
 ## Radar and ECDIS screens
 
-- Shows the latest image at or before the playback position. The number beside the title is the number of screen sources. Click a source's name to see only that one, then click others to compare them side by side; "All" shows them all. At the start as many are shown as have room, a radar and an ECDIS before a second of either; once you have chosen, your choice stays. The enlarge button beside the title gives the screens all the room except the transcript's.
+- Shows the latest image at or before the playback position. The number beside the title is the number of screen sources. Click a source's name to see only that one, then click others to compare them side by side; a second click removes one, and "All" shows them all. At the start as many are shown as have room, a radar and an ECDIS before a second of either; once you have chosen, your choice stays. The enlarge button beside the title gives the screens all the room except the transcript's.
 - Click an image to enlarge it. Zoom with the wheel or +/−, move by dragging or with the arrow keys, and double-click or press 0 to fit the window. Below it you can play/pause, go back or forward 3 seconds, and switch source with ‹ ›.
 - Press "Measure" under an enlarged image to measure between two points on it. First measure a known distance, such as from the center to a range ring, and type its length in nautical miles; the lines after it are converted to nautical miles and meters, with the angle clockwise from the top of the image. The scale does not follow the range set on the radar; the row below tells which image it was taken from. After a range change, measure a known distance again to reset it. Each source has its own scale, which is not kept after the page is closed.
 - "Save picture" saves the image shown now as PNG. The picture itself is identical, dot for dot, to the one in the recording; a white strip below it gives the source, image time, VDR receive time (display time zone), recording file name and tool version.
@@ -295,7 +295,7 @@ Sound activity on each channel. Click a channel to switch to it; click the wavef
 - Two telegraphs given the same order within half a minute are one place. When the orders differ, or only one of them was answered, each is listed by name.
 - "Sudden loss of speed" lists the 5 places where the ship lost most speed within 20 seconds, the largest first, for example "7.9 → 4.6 kn in 9 s". A collision, a contact or a grounding is often among the first, but so is a crash stop: listen and look at the screens before you decide. A contact at low speed takes off less and may come further down; losses under 0.2 knots, and those of a ship making less than 0.5 knots, are not listed. Without speed over ground, speed through the water is used.
 - "Many orders and much talk" picks up to 10 periods of 5 minutes with the most telegraph changes and rudder movements of 10° or more. Those with the most movements come first, and much sound moves a period further up. Without a telegraph, propulsion demands or the inferred ordered speed are counted instead. Entering and leaving port often looks the same, so listen before you judge.
-- "Own condition…" finds a number of your own, such as "Depth 15 or less" or "Rudder angle 20 or more, either side". It offers the speeds and the values drawn under "[Speed & heading](#speed--heading)". Each place gives its start, the highest or lowest value and how long it lasted. A value that wavers around the limit is one place unless it stays away for more than 30 seconds. Orders are left out where the actual value was recorded. The first number is near the highest value in the recording (the lowest for depth); once you change it, it is remembered and ready for the next recording.
+- "Own condition…" finds a number of your own, such as "Depth 15 or less" or "Rudder angle 20 or more, either side". It offers the speeds and the values drawn under "[Speed & heading](#speed--heading)". Each place gives its start, the highest or lowest value and how long it lasted. A value that wavers around the limit is one place unless it stays away for more than 30 seconds. Orders are left out where the actual value was recorded. The first number is near the highest value in the recording (the lowest for depth), and always 20 for the rudder angle and the rate of turn; once you change it, it is remembered and ready for the next recording.
 - If the display settings in a Danelec `.vee` explain the steering gear pumps, each pump's running state, port and starboard orders and alarms are listed.
 - Some Danelec recordings have no standard rudder sentence. The rudder angle is then converted with the display settings in the recording; "[Streams](#streams)" shows the scale used. Words in brackets beside the rudder order (such as an order from the autopilot only) come from those settings; orders given by hand are then not in this row.
 
@@ -323,7 +323,7 @@ Sound activity on each channel. Click a channel to switch to it; click the wavef
 - In a long period, the choice at the top left shows "5 min either side" or "1 min either side" of the position, to compare when an order was given, when the engine speed changed and when the ship answered; "Whole period" goes back to all of it. The scales of speed and heading fit the part that is shown.
 - A solid line is the actual value or the answer, a dashed line the order. A propulsion demand lies over the speed or pitch it orders. When both engine and shaft speed were recorded, the sentence does not say which one it means, so it has a lane of its own. A ship with neither shows the lever position.
 - Each thruster has a lane with the quantity that changes (pitch, speed or a bare number), starboard above and port below. Azimuth thrusters, the speed of a thruster that also reports a pitch, and values without a quantity keep the + and − of the equipment, which do not mean port or starboard. A thruster that did nothing in the range is not drawn.
-- If there is a transcript, the top row marks when each line was spoken and its words, so you can compare when an order was heard, when the rudder moved and when the ship began to turn.
+- If there is a transcript and at least one curve such as rudder or telegraph, the top row marks when each line was spoken and its words, so you can compare when an order was heard, when the rudder moved and when the ship began to turn.
 - A line breaks where there is no new data; values in between are not guessed. A telegraph line with no update for 2 minutes turns faint. Depths are drawn apart by the echo sounder's reference; some echo sounders send 0 when they lose the bottom.
 - The distance between ships is an estimate from hull models. Under "Vessel sizes and other vessel", A/B/C/D of both ships (the distances from the AIS antenna to bow, stern, port and starboard, in meters) come from AIS; if they are missing or wrong, correct them and press "Recalculate". A and C both 0 mean that the place of the antenna is not known: no hull is drawn and no distance worked out. Another vessel without a heading is given her course instead, but not below 0.5 knots. For another ship lying still the middle position of the whole range is used ("Other vessel moored" is ticked for you and can be changed), otherwise its AIS track is interpolated, but not between positions too far apart, as in "Closest in the period"; the tooltip of "Hull distance" at the top says which. The curve breaks where the position or heading of either ship is not known; where the hulls could have been closer without a heading, "Model closest" gives the distance between the antennas instead. "Closest in the period" under "AIS targets" always follows the track, so the two may differ by a few meters, and the closest moment by a few seconds. Where the distance stays at 0, the first such moment is listed.
 - "Values CSV" saves the values of the whole period, not only the range shown, with position, COG and wind, as a table; see "[Values CSV](#values-csv)".
@@ -353,7 +353,7 @@ The files, gaps, overlaps and unreadable files of each channel, and the channels
 
 ### Streams
 
-The chart at the top, "Recorded periods by source", has one row for each channel, position, speed, heading, rudder angle, engine or shaft speed, depth, wind, AIS and each radar or ECDIS screen. Colored means data, white means no data, and the share with data is on the right. A source that the recording has but that gave nothing in the loaded period is listed with 0.0%; for instruments and screens, only data within 70 minutes of the period counts. A source with no data at all is not listed.
+The chart at the top, "Recorded periods by source", has one row for each channel, position, speed over ground and through the water, heading, rudder angle, engine or shaft speed, rate of turn, depth, wind, AIS and each radar or ECDIS screen. Colored means data, white means no data, and the share with data is on the right. A source that the recording has but that gave nothing in the loaded period is listed with 0.0%; for instruments and screens, only data within 70 minutes of the period counts. A source with no data at all is not listed.
 
 - The red line is the playback position. Click a gap to go to its start, or a colored part to go to that time.
 - Two reports are a gap apart only when they are much further apart than usual for that source (more than 3 times, and over 10 seconds), so a slow instrument does not look broken. For sound, the actual missing parts of the files are shown.
@@ -442,7 +442,7 @@ With several channels ticked, their sound is mixed in the video, and a short ans
 | --- | --- |
 | Clock | The corrected time, updated every second |
 | Radar / ECDIS | The screens in view, with the time of capture below each |
-| AIS plot | Only with a single screen, or where the screens leave a place empty. North up with the own ship in the middle; the radius of the outer ring is written below, vectors are 6 minutes, and the line is the own track of the last half hour |
+| AIS plot | Only without a screen, with a single screen, or where the screens leave a place empty. North up with the own ship in the middle; the radius of the outer ring is written below, vectors are 6 minutes, and the line is the own track of the last half hour |
 | Ship's state | The same as below the play bar |
 | Transcript | The channels ticked; each line stays for 15 seconds after it ends |
 | Sound | The channels ticked, with the ears set for them under "Sound"; without enhanced sound and volume |
@@ -592,7 +592,7 @@ With two screens, press "Second window" in the "Layout" menu: the map, the radar
 - "Back" at the top right of a panel returns it to the main window. Pressing "Second window" again, or closing that window, brings everything back.
 - Drag the dividers between the panels to resize them, or use the arrow keys; double-click for even sizes. "Lock sizes" holds for both windows.
 - The next time, "Second window" opens with the panels that were there last, in the same sizes, or with the three above when this recording has none of those. "Reset layout" clears this.
-- Both windows show the same recording at the same playback position, and a time pressed in either one moves both. Space, Esc, Alt+←/→, Ctrl+S and Ctrl+Z work in both.
+- Both windows show the same recording at the same playback position, and a time pressed in either one moves both. Space, Esc, Alt+←/→ and Ctrl+Z work in both. So does Ctrl+S, but the first time press "Save case" in the main window to choose the file.
 - If "The browser blocked the new window" appears, press the icon at the right of the address bar, allow pop-ups for this page, and press the button again.
 - While the main window is minimized, the pictures in both windows slow down or stop. The sound goes on.
 
@@ -898,8 +898,9 @@ With bridge alert management (BAM mode), these alerts use "code/instance" instea
 | 51–59 | MIC 1–9 self-test failed |
 | 60, 61 | No valid data from the equipment; wrong serial settings |
 | 70, 71 | No picture signal on radar CH 1, CH 2 |
-| 72, 73, 74, 76 | Frame grabber fault |
+| 72, 73, 74 | Frame grabber fault |
 | 75 | Radar interface unit fan fault |
+| 76 | Real-time monitor address not registered |
 | 80, 81 | Remote maintenance board fault |
 
 | Last two digits | Equipment |

@@ -4,6 +4,7 @@
 // goes there. A silence is a gap only when it is long for that source, so a slow instrument does not look broken. Nothing here is exported.
 (function (/** @type {any} */ root) {
   'use strict';
+  const { wholeSecond } = typeof module !== 'undefined' && module.exports ? require('./view_util.js') : root.VDRViewUtil;
   /** Reports up to 10 s apart, or three times the usual interval of the source, are without a gap between them. */
   const LEAST = 10000, TIMES = 3;
   /** Sentences received within a second, such as DPT with DBT or both wind reports, are one report. */
@@ -76,7 +77,7 @@
         })];
       return fixed;
     };
-    const at = (/** @type {number} */ ms) => fmtClock(T0 + ofs() + ms / 1000).slice(0, 8), left = (/** @type {number} */ ms) => (100 * ms / end).toFixed(3) + '%';
+    const at = (/** @type {number} */ ms) => fmtClock(wholeSecond(T0 + ofs() + ms / 1000)).slice(0, 8), left = (/** @type {number} */ ms) => (100 * ms / end).toFixed(3) + '%';
 
     /** @param {Row} row */
     function rowHTML({ label, gaps }) {

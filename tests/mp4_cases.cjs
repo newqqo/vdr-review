@@ -59,6 +59,12 @@ const cases = {
     const stateRows = Function(text.slice(text.indexOf('function stateRows('), text.indexOf('/** The smallest radius')) + 'return stateRows;')();
     return { roomy: stateRows([false, true], 1, 720), tight: stateRows(Array.from({ length: 12 }, (_, i) => i === 3 || i === 7), 1, 720), short: stateRows(Array(12).fill(false), 1, 720), mixed: stateRows([false, true, false, false], 1, 260), columns: stateRows([false, false, true, false], 3, 300) };
   },
+  /** Whether a video has a plot of the ships: [from, to] in seconds, with the own position at 0, 11 and 60 s; that of 11 s was lost at 14 s. */
+  plot() {
+    const text = require('node:fs').readFileSync(require('node:path').resolve(__dirname, '../scripts/vdr_review/src/export_video.js'), 'utf8'), a = text.indexOf('plotted = ') + 10;
+    const plotted = Function('ownReports', 'ownAge', 'start', 'end', 'return ' + text.slice(a, text.indexOf(';', a)));
+    return [[2, 6], [12, 15], [15, 20], [30, 40], [55, 60], [71, 75], [73, 80]].map(([from, to]) => plotted([{ t: 0 }, { t: 11000, lost: 14000 }, { t: 60000 }], 12500, from * 1000, to * 1000));
+  },
   silent() { return read(write({ video: pictures([0, 1]), audio: null })).tracks.length; },
 };
 process.stdout.write(JSON.stringify(cases[process.argv[2]]()));

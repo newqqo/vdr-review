@@ -6,13 +6,13 @@ const VDRMapView = (() => {
 'use strict';
 /**
  * Builds the map and returns drawMap(t) and the language refresh.
- * @param {VDRViewContext & { ownM: string | null, own: number[][], ownGap: number, ownMid: number[], MLAT: number,
+ * @param {VDRViewContext & { ownM: string | null, own: number[][], ownAt: (ms: number) => any[] | null, ownMid: number[], MLAT: number,
  *   ownHdgAt: (sec: number) => number | null, ownMotion: (sec: number) => { sog: number | null, cog: number | null }, BASEMAPS: string[], rememberBasemap: (key: string) => void, chartName: (layer: any) => string, chartFrames: (layer: any) => boolean,
  *   osel: any, names: Record<string, string>, aisSources: any, stations: any, otherTrack: () => any, dims: (p: string) => any,
  *   samples: () => any[], hAt: (t: number) => any, chooseOther: (mmsi: string) => void }} deps
  */
 function create(deps) {
-  const { $, tr, esc, fmtDT, seekReport, tz, S, W0, ownM, own, ownGap, ownMid, MLAT, reviewStart, reviewEnd, queryMs, tNow, ownHdgAt, ownMotion,
+  const { $, tr, esc, fmtDT, seekReport, tz, S, W0, ownM, own, ownAt, ownMid, MLAT, reviewStart, reviewEnd, queryMs, tNow, ownHdgAt, ownMotion,
     BASEMAPS, rememberBasemap, chartName, chartFrames, osel, names, aisSources, stations, otherTrack, dims, samples, hAt, chooseOther } = deps;
   let credit = '<a href="https://maps.nlsc.gov.tw/pro/use_clause.jsp" target="_blank" rel="noopener">' + esc(tr('map.credit')) + '</a>';
   const photo = L.tileLayer('https://wmts.nlsc.gov.tw/wmts/PHOTO2/default/GoogleMapsCompatible/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 19, attribution: credit });
@@ -560,12 +560,12 @@ function create(deps) {
     if (Math.trunc(at.x - size.x / 2) || Math.trunc(at.y - size.y / 2)) map.panTo(place, { animate: false });
   }
   function drawMap(t) {
-    const ms = queryMs(t), s = hAt(t), p = DSP.interp(own, ms, ownGap), od = dims('o'), td = dims('t'), box = $('map'), status = $('mapstatus');
+    const ms = queryMs(t), s = hAt(t), p = ownAt(ms), od = dims('o'), td = dims('t'), box = $('map'), status = $('mapstatus');
     drawTargets(ms);
     drawStations(ms);
     box.dataset.navState = p ? 'position' : 'missing';
     if (status) {
-      const estimated = p && p[2][0] !== ms;
+      const estimated = p?.[2] && p[2][0] !== ms;
       // A real status message is announced; the interpolation badge is not, since it changes many times a second.
       status.hidden = !!p;
       const next = !p && own.length ? nextFixAt(ms) : null, key = p ? '' : String(next ?? own.length);

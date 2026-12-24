@@ -10,7 +10,7 @@ const VDRStreamsView = (() => {
  *   screenFrameInfo: Map<string, { first: any, count: number }>, checkSummary: (c: any) => string, checkItem: (i: any) => string }} deps
  */
 function create(deps) {
-  const { $, tr, esc, html, errorText, fileError, firstFiles, infoNote, fmtDT, fmtClock, sourceLabel, screenLabel, confText, chLabel, S, CHS, T0, ofs, reveal, nav, seekReport, reviewStart, reviewEnd,
+  const { $, tr, esc, html, errorText, fileError, firstFiles, infoNote, fmtDT, fmtClock, sourceLabel, screenLabel, confText, chLabel, S, CHS, W0, W1, T0, ofs, reveal, nav, seekReport, reviewStart, reviewEnd,
     sel, codecName, fmtDur, fmtOffset, clockRest, CLOCK_WARN_S, named, inputConf, screenFrameInfo, checkSummary, checkItem } = deps;
   // Positions of the other devices against the one in use; the time of the greatest difference is a jump.
   const positionLines = () => {
@@ -213,7 +213,7 @@ function create(deps) {
     });
   }
   function renderDataStatus() {
-    const c = CHS[sel.value], q = c.qa, box = $('datast'), internal = q.internal_gaps || q.gaps, unread = S.unread || [];
+    const c = CHS[sel.value], q = c.qa, box = $('datast'), internal = q.internal_gaps || q.gaps, unread = S.unreadWithin(W0, W1, ofs());
     // A few milliseconds at either end are the rounding of the chosen range, not a gap.
     const edges = Math.max(q.start_gap_s || 0, q.end_gap_s || 0) >= 0.1 ? tr('edgeGaps', { start: Math.round((q.start_gap_s || 0) * 1000), end: Math.round((q.end_gap_s || 0) * 1000) }) : '';
     const alert = $('dataalert');
@@ -224,7 +224,7 @@ function create(deps) {
       alert.hidden = !problems.length; alert.textContent = problems.join(' · ');
       alert.onclick = () => reveal('dataDetails');
     }
-    const chips = arr => arr.slice(0, 6).map(([a, b]) => '<button class="chip ghost" data-t="' + a + '">' + fmtClock(T0 + a + ofs()).slice(0, 8) + '–' + fmtClock(T0 + b + ofs()).slice(0, 8) + ' (' + esc(fmtDur(b - a)) + ')</button>').join('') + (arr.length > 6 ? esc(tr('moreSegments', { count: arr.length })) : '');
+    const at = s => fmtClock(VDRViewUtil.wholeSecond(T0 + s + ofs())).slice(0, 8), chips = arr => arr.slice(0, 6).map(([a, b]) => '<button class="chip ghost" data-t="' + a + '">' + at(a) + '–' + at(b) + ' (' + esc(fmtDur(b - a)) + ')</button>').join('') + (arr.length > 6 ? esc(tr('moreSegments', { count: arr.length })) : '');
     const omitted = (unread.length ? '<br><span class="warn" title="' + esc(unread.map((/** @type {any} */ f) => fileError(f.path, f.error)).join('\n')) + '">' + esc(tr('unreadFiles', { count: unread.length, list: firstFiles(unread) })) + '</span>' : '')
       + (q.pending_records ? '<br><span class="note">' + esc(tr('pendingRecords', { count: q.pending_records })) + '</span>' : '')
       + (q.repeated_lead_records ? '<br><span class="note">' + esc(tr('repeatedLead', { count: q.repeated_lead_records })) + '</span>' : '') + (S.skippedChannels.length ? '<br><span class="warn">' + esc(tr('omittedChannels', { channels: S.skippedChannels.map(ch => chLabel(ch, 0, false, true)).join(tr('sep.list')) })) + '</span>' : '');

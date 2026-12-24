@@ -109,7 +109,8 @@ def test_levers_of_two_places_sent_in_turn_are_two_telegraphs():
     assert r["rows"][0] == r["rows"][1] == ["俥鐘（駕駛台）: 指令 全速前進・備俥（S/B）／回應 —", room]
     assert r["rows"][2] == ["俥鐘（駕駛台）: 指令 半速前進・備俥（S/B）／回應 —", room]
     assert r["ladders"] == [[["俥鐘（駕駛台）", "俥鐘（機控室）"], 2]] * 2
-    # The command that moves to a wing and back stays one telegraph, which names the place.
+    # The command that moves to a wing and back stays one telegraph, which names the place, however often it moves.
+    assert r["berth"] == [["俥鐘: 指令 微速後退・備俥（S/B）（右翼台）／回應 —"], ["俥鐘: 指令 停俥・備俥（S/B）（駕駛台）／回應 —"]]
     assert r["moved"] == [[f"俥鐘: 指令 全速前進・備俥（S/B）（{place}）／回應 —"] for place in ("駕駛台", "右翼台")]
 
 

@@ -29,9 +29,7 @@
       if (nav.points?.[key]?.t.length) out.push({ head: key.toUpperCase() + ' (' + unit + ')', at: ms => fixed(VDR.navSampleAt(nav, key, ms)?.value, 3) });
     }
     for (const lane of lanes) for (const series of lane.series) {
-      // Depth names its reference and an order says that it is one, as in the readout of the chart.
-      const named = lane.series.length > 1 || series.order || lane.key === 'depth';
-      const head = lane.title() + (lane.key === 'rudder' ? ' (°)' : '') + (named ? ' ' + series.label() : '') + (lane.sided ? tr('values.sided') : '');
+      const head = lane.title() + (lane.key === 'rudder' ? ' (°)' : '') + (VDRTrend.namesLines(lane) ? ' ' + series.label() : '') + (lane.sided ? tr('values.sided') : '');
       out.push({ head, at: ms => {
         const v = VDRTrend.valueAt(series, ms);
         if (!v) return null;

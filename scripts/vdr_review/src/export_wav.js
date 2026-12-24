@@ -59,7 +59,7 @@ function create(deps) {
   function manifest(ch, startUTC, endUTC) {
     const c = CHS[ch];
     // What could not be read in the loaded period, and within this export where it goes beyond.
-    const beyond = (S.cls.unread || []).filter((/** @type {any} */ f) => f.start < endUTC && f.until > startUTC), unread = [...new Map([...(S.unread || []), ...beyond].map(f => [f.path, f])).values()];
+    const unread = [...new Set([...S.unreadWithin(W0, W1, ofs()), ...S.unreadWithin(startUTC, endUTC, ofs())])];
     return { tool: 'VDR核聽工具', tool_build: BUILD_INFO, recording_id: S.identity, recording_id_method: 'v2: SHA256 of sorted relative inventory including content SHA256 of every recognized audio/log record; unrelated evidence files excluded',
       recording_id_hashes: S.indexReuse ? { reused_from_browser_index: true, first_computed_utc: new Date(S.indexReuse.computedAt).toISOString(), note: 'Per-file SHA-256 values were computed when this folder was first read in full and reused because every recording and log file kept the same path, size and modified time. Every record decoded for review or export is hashed again and must match.' } : { reused_from_browser_index: false },
       ...(radarUnits.length ? { screen_selection: screenSelection(startUTC + ofs() * 1000, endUTC + ofs() * 1000) } : {}),

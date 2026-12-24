@@ -1069,7 +1069,7 @@ $('loadbtn').onclick = async () => {
         if (hash !== sha) throw uiError('sourceChanged', { path: l.path });
         let r;
         try { r = VDR.parseLog(new Uint8Array(buf), l.start, { format: l.format, path: l.path }); }
-        catch (error) { if (!error.i18nKey) throw error; return { r: [], unread: { path: l.path, start: l.start, until: l.start + 60000, error } }; } // cut short: named below, the sound is not affected
+        catch (error) { if (!error.i18nKey) throw error; return { r: [], unread: { path: l.path, start: l.start, until: l.start + 60000, error, sentences: true } }; } // cut short: named below, the sound is not affected
         return { r, source: { file: l.path, bytes: buf.byteLength, sha256: hash, ...(l.format === 'hldb' ? { md5: l.md5, skipped_lines: r.skipped } : l.format === 'dm100' ? { skipped_lines: r.skipped } : {}) } };
       }
     };
@@ -1083,8 +1083,9 @@ $('loadbtn').onclick = async () => {
       if (result.source) S.logSources.push(result.source);
       if (result.unread) unreadLogs.push(result.unread);
     }
-    // What could not be read within the period, each file once: an empty log is known since the folder was read.
-    S.unread = [...new Map([...(S.cls.unread || []), ...unreadLogs].map(f => [f.path, f])).values()].filter(f => f.start < W1 && f.until > W0);
+    // What could not be read, each file once: an empty log is known since the folder was read. The sentences of a period are those of the corrected time (`offset` s), the sound is not.
+    const unread = [...new Map([...(S.cls.unread || []), ...unreadLogs].map(f => [f.path, f])).values()];
+    S.unreadWithin = (from, to, offset) => unread.filter(f => { const by = f.sentences ? offset * 1000 : 0; return f.start < to + by && f.until > from + by; });
     S.veeDiagnostics = [];
     for (const f of (S.cls.veeDiagnostics || []).filter(inScope)) {
       const bytes = await VDRVee.verifiedBytes(f, sha256);
@@ -1324,7 +1325,13 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   // `ownGap`: how far apart two positions may be for the map to place the ship between them; `ownAge`: how long the last one received holds.
   const byAis = ownReports === ais.ownFixes, ownGap = byAis ? 60000 : 10000, ownAge = byAis ? 12500 : 10000;
   VDR.markLost(ownReports, S.fixChanges);
-  const own = ownReports.map(r => [r.t, r.lat, r.lon]);
+  const own = ownReports.map(r => r.lost ? Object.assign([r.t, r.lat, r.lon], { lost: r.lost }) : [r.t, r.lat, r.lon]);
+  /** Where the ship is at a moment, also between two reports: nowhere from the time her own device says that it has no fix, and before a position she cannot have come to the last one received, while it holds. @param {number} ms */
+  const ownAt = ms => {
+    const k = VDRViewUtil.lastT(ownReports, ms), here = own[k], next = own[k + 1];
+    if (here?.lost <= ms) return null;
+    return here && next && !VDRVesselsView.reachable(here, next) ? ms - here[0] <= ownAge ? [here[1], here[2], null] : null : DSP.interp(own, ms, ownGap);
+  };
   // The hull model interpolates positions on both sides of a second, so its heading may come from the nearest
   // report up to 3 s either way (1.6.0 used ±2 whole seconds). The ship-state panel still uses past reports only.
   const ownHdgAt = (sec) => VDR.navNearestAt(nav, 'hdg', sec * 1000, 3000)?.value ?? null;
@@ -1381,7 +1388,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   const chooseOther = (m) => { if (osel.value !== m && vessels.choose(m)) osel.dispatchEvent(new Event('change')); };
 
   // ---- 地圖（view_map.js）----
-  const mapView = VDRMapView.create({ ...view, ownM, own, ownGap, ownMid, MLAT, ownHdgAt, ownMotion, BASEMAPS, rememberBasemap, chartName, chartFrames,
+  const mapView = VDRMapView.create({ ...view, ownM, own, ownAt, ownMid, MLAT, ownHdgAt, ownMotion, BASEMAPS, rememberBasemap, chartName, chartFrames,
     osel, names, aisSources, stations: ais.stations, otherTrack: vessels.otherTrack, dims, samples: vessels.samples, hAt, chooseOther });
   const { map, ownMarker, drawMap, drawOtherStatic, refreshOwnLine, mapLabels, tileSt, resetGhosts } = mapView;
 
@@ -1559,13 +1566,13 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     if (near) seekReport(near.ms); else au.currentTime = seekAt(e, $('seekmap'));
     playerControls();
   };
-  $('seek').addEventListener('mousemove', (e) => { $('seek').title = fmtClock(T0 + OFS + seekAt(e, $('seek'))).slice(0, 8); });
+  $('seek').addEventListener('mousemove', (e) => { $('seek').title = fmtClock(VDRViewUtil.wholeSecond(T0 + OFS + seekAt(e, $('seek')))).slice(0, 8); });
   // Over an event mark the tooltip names the event(s) there; elsewhere it gives the time only.
   $('seekmap').addEventListener('mousemove', (e) => {
     const node = $('seekmap'), r = node.getBoundingClientRect(), at = seekAt(e, node), hits = marksAt(e.clientX - r.left, r.width);
-    const clock = fmtClock(T0 + OFS + at).slice(0, 8);
+    const clock = fmtClock(VDRViewUtil.wholeSecond(T0 + OFS + at)).slice(0, 8);
     node.title = !hits.length ? clock + ' · ' + VDRI18n.t('ui.seekOverview')
-      : hits.slice(0, SEEK_TIP_ROWS).map((m) => fmtClock(m.ms / 1000).slice(0, 8) + '  ' + (m.name() || '')).join('\n')
+      : hits.slice(0, SEEK_TIP_ROWS).map((m) => fmtClock(VDRViewUtil.wholeSecond(m.ms / 1000)).slice(0, 8) + '  ' + (m.name() || '')).join('\n')
         + (hits.length > SEEK_TIP_ROWS ? '\n' + tr('seekMore', { count: hits.length - SEEK_TIP_ROWS }) : '');
   });
   const seekResize = typeof ResizeObserver === 'function' ? new ResizeObserver(() => drawSeekmap()) : null;

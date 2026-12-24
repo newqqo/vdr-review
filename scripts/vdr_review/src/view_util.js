@@ -14,6 +14,9 @@
    */
   const lastT = (list, ms) => { let lo = 0, hi = list.length - 1, k = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (list[m].t <= ms) { k = m; lo = m + 1; } else hi = m - 1; } return k; };
 
+  /** The second a moment lies in, for a clock without fractions; rounding would name the next one. @param {number} utcSec */
+  const wholeSecond = (utcSec) => Math.floor(Math.round(utcSec * 1000) / 1000);
+
   // Long tables (digital changes, event sequence) show PAGE_ROWS rows at a time.
   const PAGE_ROWS = 500;
   /**
@@ -68,6 +71,9 @@
     const rudder = values.rudder || [], order = values.order || [], mixed = rudder.length && order.length && !rudder[0].signed !== !order[0].signed;
     return { rudder: mixed && rudder[0].signed ? [] : rudder, order: mixed && order[0].signed ? [] : order };
   }
+
+  /** Whether the instrument of `x` gives two rudders: each keeps its name, also while only one of them is valid. @param {any[]} rows @param {any} x */
+  const twoRudders = (rows, x) => rows.some(r => r.portSide != null && r.stbd != null && r.port === x.port && r.talker === x.talker);
 
   /** Names the instrument a report came from: its input, and its talker too where that input has two. @param {any[] | undefined} rows @param {(port: any) => string} sourceLabel @returns {(x: any) => string} */
   function sourceNames(rows, sourceLabel) {
@@ -171,7 +177,7 @@
   /** From this speed (kn) a vessel is under way; below it the course reported is that of the errors of the position. */
   const UNDER_WAY = 0.5;
 
-  const api = { patch, sourceNames, paired, telegraphKey, lastAtOrBefore, lastT, PAGE_ROWS, pageControls, pageStart, download, toClipboard, sizeText, signed, helm, steadyHeight, byKey, keepFocus, watchSpace, spacePlays, UNDER_WAY };
+  const api = { patch, sourceNames, paired, telegraphKey, lastAtOrBefore, lastT, wholeSecond, PAGE_ROWS, pageControls, pageStart, download, toClipboard, sizeText, signed, helm, twoRudders, steadyHeight, byKey, keepFocus, watchSpace, spacePlays, UNDER_WAY };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.VDRViewUtil = api;
 })(typeof self !== 'undefined' ? self : this);

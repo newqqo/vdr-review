@@ -48,6 +48,10 @@ def test_only_lines_heard_in_the_piece_are_on_the_page():
     assert json.loads(out.stdout) == [False, True, True, False, True, False, False, False]
 
 
+def test_a_short_video_shows_the_ships_by_the_last_position_before_it():
+    assert case("plot") == [True, True, False, False, True, True, False]
+
+
 def test_opus_sound_and_no_sound():
     r = case("opus")
     # Version 0, two channels, 312 samples to skip, 48000 Hz, no gain, one stream.

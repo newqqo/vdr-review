@@ -84,6 +84,13 @@ def test_a_damaged_log_leaves_the_sound_usable():
     assert "艏向66.1%" in r["coverage"], "the two minutes without a readable log are a gap"
 
 
+def test_after_a_correction_the_damaged_logs_named_are_those_of_the_corrected_period():
+    r = case("damagedCorrected")
+    # The sound keeps its place whatever the clock; the values on screen are read from the logs of the corrected time.
+    assert r["message"] == "完成" and r["none"] == ["A16", "L5"]
+    assert r["later"] == ["A16", "L8"] and r["earlier"] == ["A16", "L3", "L5"] and r["back"] == r["none"]
+
+
 def test_nothing_but_damaged_files_is_refused_with_the_reason_and_the_file():
     aac, g726, locked = case("allDamaged")
     assert aac.startswith("EXPORT/Internal_Storage/audio/") and "AAC 容器長度或檔尾不符" in aac

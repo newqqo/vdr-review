@@ -36,6 +36,13 @@ const cases = {
     const list = VALUES.columns({ lanes: TREND.lanes({ rpm: rows }, T, T + 60000, names), nav: { points: {} }, positions: [], wind: undefined, tr, sourceLabel: names.sourceLabel });
     return list.map(c => [0, 31, 32, 47, 48, 60].map(s => VALUES.cell(c.at(T + s * 1000))));
   },
+  // Two rudders reported every half minute, the starboard one not valid from 90 s on; then the period after that alone.
+  async rudders() {
+    const rudder = [0, 30, 60, 90, 120, 150, 180].map(s => ({ t: T + s * 1000, port: 3, talker: 'AG', stbd: s < 90 ? -7.5 : null, portSide: 7.5 }));
+    const table = (from, to, at) => { const lanes = TREND.lanes({ rudder }, T + from * 1000, T + to * 1000, names);
+      return [VALUES.columns({ lanes, nav: { points: {} }, positions: [], wind: undefined, tr, sourceLabel: names.sourceLabel }).map(c => [c.head, ...at.map(s => VALUES.cell(c.at(T + s * 1000)))]), TREND.readout(lanes, T + at.at(-1) * 1000, tr, ' ')]; };
+    return [table(0, 180, [0, 89, 90, 119]), table(120, 180, [120, 150])];
+  },
   // The state of the fix is a column only where some position is no satellite fix, or the fix was lost. A lost position is not held.
   async fix() {
     const list = positions => VALUES.columns({ lanes: [], nav: { points: {} }, positions, age: 10000, wind: undefined, tr, sourceLabel: names.sourceLabel }).map(c => [c.head, c.at(T), c.at(T + 5000), c.at(T + 30000)]);

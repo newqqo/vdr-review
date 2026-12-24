@@ -102,7 +102,27 @@ def test_the_own_ship_stays_on_the_map_between_two_positions():
     r = case("place")
     assert r["ais"] == ["position", "position", "missing", "position"]
     assert r["gps"] == ["position", "missing"] and r["jump"] == "position"
+    # From the moment her own device says that it has no fix there is no ship on the map until the next position, as in the other views.
+    assert r["lost"] == ["position", "missing", "missing", "position"]
     assert r["switched"] == [7500, 7500]
+    # Nor does her hull lie between the last position before that and the next one.
+    assert [bool(x) for x in r["hull"]] == [True, True, False, False, True]
+
+
+def test_the_own_ship_does_not_sail_to_a_wrong_position_and_back():
+    r = case("place")
+    # Each position is shown as it was received, and none is made up between two that one ship cannot have reached.
+    assert r["wrong"] == [[1, "false"], [1.1, "false"], [1.1, "false"], [1, "false"]]
+    assert r["slow"] == [[1, "false"], None, [1.1, "false"], None, [1, "false"]]
+
+
+def test_the_mark_for_a_moored_ship_follows_the_reports_in_use_until_it_is_set_by_hand():
+    r = case("moored")
+    assert r["chosen"] == [True, 200, 200, 80]
+    assert r["sources"] == [[False, 200, 7400, 80], [True, 200, 200, 80]]
+    # Cleared by hand it stays cleared, and so do the sizes typed; she is where she was heard, for as long as that.
+    assert r["byHand"] == [[False, 200, None, 91], [False, 200, 7400, 91], [False, 200, None, 91]]
+    assert r["another"] == [True, 400, 400, 60]
 
 
 def test_sizes_corrected_by_hand_stay_with_another_source_for_the_same_ship():

@@ -77,8 +77,8 @@ function create(deps) {
     return new OfflineAudioContext(channels, 1, RATE).decodeAudioData(wav);  // also brings the sound to 48 kHz
   }
 
-  /** @param {string[]} names the channels @param {number} from seconds from the start of the loaded range @param {number} to @param {() => void} check */
-  async function make(names, from, to, check) {
+  /** @param {string[]} names the channels @param {number} from seconds from the start of the loaded range @param {number} to @param {number} zero UTC s of that start, with the clock correction there was when the button was pressed @param {() => void} check */
+  async function make(names, from, to, zero, check) {
     let failure = /** @type {any} */ (null);
     const error = (/** @type {any} */ e) => { failure ||= e; }, ok = () => { check(); if (failure) throw failure; };
     /** Lets the encoder catch up. @param {VideoEncoder | AudioEncoder} encoder */
@@ -113,7 +113,7 @@ function create(deps) {
 
     const canvas = document.createElement('canvas'), ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d', { alpha: false }));
     canvas.width = WIDTH; canvas.height = HEIGHT;
-    const paint = painter(ctx, names, from, to), video = { width: WIDTH, height: HEIGHT, config: /** @type {any} */ (null), samples: /** @type {any[]} */ ([]) };
+    const paint = painter(ctx, names, from, to, zero), video = { width: WIDTH, height: HEIGHT, config: /** @type {any} */ (null), samples: /** @type {any[]} */ ([]) };
     const camera = new VideoEncoder({ error, output: (chunk, meta) => {
       video.config ||= plain(meta?.decoderConfig?.description);
       video.samples.push({ data: bytes(chunk), time: chunk.timestamp, duration: chunk.duration || 1e6 / FPS, key: chunk.type === 'key' });
@@ -132,15 +132,14 @@ function create(deps) {
     return new Blob(/** @type {any[]} */ (VDRMp4.write({ video, audio })), { type: 'video/mp4' });
   }
 
-  /** Draws the page for a time, only when something on it changed. @param {CanvasRenderingContext2D} ctx @param {string[]} heard @param {number} from @param {number} to */
-  function painter(ctx, heard, from, to) {
-    const zero = T0 + ofs();  // a correction applied while the video is being made does not change it half way
+  /** Draws the page for a time, only when something on it changed. @param {CanvasRenderingContext2D} ctx @param {string[]} heard @param {number} from @param {number} to @param {number} zero */
+  function painter(ctx, heard, from, to, zero) {
     const units = radar.units.filter((/** @type {any} */ u) => !u.img.parentElement.hidden).map((/** @type {any} */ u) => ({ unit: u, frame: undefined, bitmap: /** @type {ImageBitmap | null} */ (null) }));
     const state = editor()?.state() || {}, field = radar.clock.value;
     const lines = heard.flatMap(ch => (state[ch] || []).filter((/** @type {any} */ c) => c.text?.trim() && within(c, from, to))
       .map((/** @type {any} */ c) => ({ from: c.start, to: Math.max(c.end, c.start), who: c.spk || (heard.length > 1 ? ch : ''), text: c.text.replace(/\s+/g, ' ').trim() + VDRReport.marks(c) }))).sort((a, b) => a.from - b.from);
     const words = lines.some(l => l.who) ? 400 : 160;  // where the words start: after the time and, when there is one, the speaker
-    const band = lines.length ? 236 : 0, start = queryMs(zero + from), end = queryMs(zero + to), plotted = ownReports.some(r => r.t >= start && r.t <= end);
+    const band = lines.length ? 236 : 0, start = queryMs(zero + from), end = queryMs(zero + to), plotted = ownReports.some(r => r.t >= start - ownAge && r.t <= end && !(r.lost <= start));
     const beside = units.length || plotted, area = { x: PAD, y: HEAD + 12, w: WIDTH - 2 * PAD - (beside ? SIDE + PAD : 0), h: HEIGHT - HEAD - FOOT - band - 20 };
     // The AIS plot only takes room the pictures do not need: beside a single one, or a place left empty.
     const one = Math.min(area.w - PLOT, (area.h - CAPTION) * 1.34), grid = units.length === 1 && plotted ? { list: [{ x: 0, y: 0, w: one, h: area.h }], spare: { x: one, y: 0, w: area.w - one, h: area.h } }
@@ -280,7 +279,7 @@ function create(deps) {
       au.pause(); started = true; cancel.hidden = false; buttons.forEach(b => { b.disabled = true; });
       cancel.onclick = () => { stopped = true; cancel.disabled = true; text('exportstatus', 'exportCancelling'); };
       text('exportstatus', 'videoProgress', { percent: 0 });
-      const blob = await make(names, start, end, () => { if (stopped) throw uiError('exportCancelled'); });
+      const blob = await make(names, start, end, zero, () => { if (stopped) throw uiError('exportCancelled'); });
       const stamp = (/** @type {number} */ x) => fmtDT(Math.round((zero + x) * 1000)).slice(0, 19).replace(/[-:]/g, '').replace(' ', '-');
       downloadArchive([NAME, names.join('-')].filter(Boolean).join('_') + '_' + stamp(start) + '-' + stamp(end).slice(9) + '.mp4', blob);
       text('exportstatus', 'videoReady', { megabytes: (blob.size / 1e6).toFixed(1) });
