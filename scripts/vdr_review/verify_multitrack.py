@@ -377,6 +377,7 @@ def cue_drag_check(page) -> dict:
     page.locator("#srtLocalStart").fill(datetime_local_value(START + timedelta(hours=8)))
     page.locator("#srtImportApply").click()
     page.locator("#srtImportPanel").wait_for(state="hidden")
+    assert not page.locator("#importOptions").evaluate("d=>d.open"), "The sheet still covers the lines just read in"
     set_editmode(page, True)
     page.locator("#edlist .tx").nth(1).click()
     page.wait_for_function("()=>{const c=document.querySelector('canvas.wave-canvas[data-channel=A1]');return Number(c.dataset.start)<=100&&Number(c.dataset.end)>=106}")
