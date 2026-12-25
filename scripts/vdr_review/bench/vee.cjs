@@ -79,7 +79,7 @@ async function checkLongTerm(folder,recordingIdentity) {
   const frame=cls.screens[0],text=cls.screenTexts[0];
   const image=VDRVee.parseScreen(await VDRVee.verifiedBytes(frame,hash),frame.path,frame.start);
   const charts=VDRVee.parseText(await VDRVee.verifiedBytes(text,hash),text.path,text.start);
-  assert.equal(VDRVee.chartsAt([charts],image.source,image.recv).length,1);
+  assert.equal(VDRVee.chartsAt([charts])(image.source,image.recv).length,1);
   assert.equal((await VDRVee.screenImage({...frame,...image},hash)).size,image.image.length);
   // Existing projects keep the same identity when the reader recognizes
   // the additional network log. A changed serial section must still differ.

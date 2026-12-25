@@ -39,16 +39,17 @@ function page(own, other, { to = 600, heading = () => 0, theirs = SMALL, moored 
     broken: pass?.broken && [pass.broken.count, pass.broken.left && Math.round(pass.broken.left.range * 1852)], samples: v.samples, hAt: v.hAt };
 }
 /** The tab of the AIS targets with those tracks; its rows in the order in which it writes them, and the button for the whole period. */
-function tab(own, tracks, { to = 600, sog = 10, statics = {}, size = null, heading = () => 0, names = {}, source = 'vdr', au = { paused: true } } = {}) {
+function tab(own, tracks, { to = 600, sog = 10, statics = {}, size = null, heading = () => 0, names = {}, source = 'vdr', au = { paused: true }, now = () => 0, later = setTimeout, moves = false, start = () => 0 } = {}) {
   const blank = () => ({ textContent: '', title: '', dataset: {}, style: {}, setAttribute() {} }), lines = [], period = blank(), table = { style: { setProperty() {} }, focus() {} };
-  const place = () => ({ top: 0, bottom: 900, height: 900 }), body = { firstChild: null, rows: lines, insertBefore(line) { if (!lines.includes(line)) lines.push(line); }, contains: () => false, closest: () => ({ getBoundingClientRect: place }), getBoundingClientRect: place };
+  const place = () => ({ top: 0, bottom: 900, height: 900 }), body = { firstChild: null, rows: lines, insertBefore(line) { if (moves && lines.includes(line)) lines.splice(lines.indexOf(line), 1); if (!lines.includes(line)) lines.push(line); }, contains: () => false, closest: () => ({ getBoundingClientRect: place }), getBoundingClientRect: place };
   const make = () => ({ ...blank(), set innerHTML(html) { this.cells = [...html.matchAll(/<td/g)].map(() => ({ ...blank(), firstChild: blank() })); } });
   const box = { ownerDocument: { activeElement: null }, querySelector: s => s === 'tbody' ? body : table, querySelectorAll: s => s === '[data-mode]' ? [period] : [] }, els = { targetList: box, targetDetails: { open: true } }; period.dataset.mode = 'period';
   const root = { VDRVesselsView: W, VDRViewUtil: require(SRC + '/view_util.js'), VDR: { navSampleAt: () => sog == null ? null : { value: sog } }, DSP: D }, aisSources = { vdr: {}, gatehouse: {}, [source]: tracks };
-  Function('self', 'document', 'localStorage', require('node:fs').readFileSync(SRC + '/view_targets.js', 'utf8'))(root, { createElement: make }, { getItem: () => null });
+  // `now` and `later`: the clock of the page, which stands still, and what is put off.
+  Function('self', 'document', 'localStorage', 'performance', 'setTimeout', require('node:fs').readFileSync(SRC + '/view_targets.js', 'utf8'))(root, { createElement: make }, { getItem: () => null }, { now }, later);
   const targets = root.VDRTargets.create({ $: id => els[id] ||= { value: 'vdr-first' }, tr: (k, p) => k + (p ? ' ' + Object.values(p).join('/') : ''), esc: String, fmtClock: s => String(s).padEnd(8), fmtDT: ms => 'at ' + ms / 1000, S: {}, tz: () => 0, queryMs: t => Math.round(t * 1e6) / 1000, tNow: () => 0,
-    reviewStart: () => 0, reviewEnd: () => to * 1000, au, ais: { statics }, nav: {}, own, ownReports: own.map(([t, lat, lon]) => ({ t, lat, lon })), ownAge: 10000, ownHdgAt: heading, dims: () => size, names, aisSources, osel: { value: '' } });
-  return { ...targets, lines, period, html: () => box.innerHTML };
+    reviewStart: start, reviewEnd: () => start() + to * 1000, au, ais: { statics }, nav: {}, own, ownReports: own.map(([t, lat, lon]) => ({ t, lat, lon })), ownAge: 10000, ownHdgAt: heading, dims: () => size, names, aisSources, osel: { value: '' } });
+  return { ...targets, lines, period, html: () => box.innerHTML, note: () => els.targetNote?.textContent, sources: aisSources, fold: open => { els.targetDetails.open = open; els.targetDetails.ontoggle(); } };
 }
 /** Repeatable numbers between two limits. @param {number} seed */
 function chance(seed) {
@@ -57,6 +58,54 @@ function chance(seed) {
 }
 
 const cases = {
+  /** Another ship chosen: the list has her as well, and nothing else is worked out again. A correction of the clock and a file of AIS tracks make a new one. */
+  chosen() {
+    const own = each(1, 600, s => spot(s, s * 5 - 1500, 0)), at = far => each(10, 700, s => spot(s, 0, far, 0, null, 0)), els = {}; let read = 0, start = 0;
+    const positions = new Proxy({ 1: at(200), 2: at(900), 3: at(5000), 4: at(9000) }, { ownKeys: all => { read++; return Reflect.ownKeys(all); } }), S = {};
+    const open = () => { const nodes = {}, $ = id => nodes[id] ||= { value: '', checked: false, options: [], set innerHTML(v) { this.options = [...v.matchAll(/<option value="(\d*)"/g)].map(m => ({ value: m[1] })); } };
+      $('aisSource').value = 'vdr-first';
+      const v = W.create({ $, tr: (key, p) => key + ' ' + (p?.mmsi ?? '') + ' ' + (p?.distance ?? ''), esc: x => x, rawText() {}, fmtClock: String, S, T0: 0, DUR: 600, ais: { positions, statics: {} }, ownM: '0', ownSt: LARGE, own,
+        ownHdgAt: () => 0, reviewStart: () => start, reviewEnd: () => start + 600000, timeAt: place => place, afterModel() {} });
+      return { v, list: () => [$('other').value, ...$('other').options.slice(1).map(o => o.textContent.split(' · ')[0])] }; };
+    const one = open(), first = read, click = m => { one.v.choose(m); const kept = one.list(), was = read, other = open(); other.v.refreshCandidates(m); read = was; return { kept, same: kept.join() === other.list().join() }; };
+    const clicks = ['3', '1', '4', '3'].map(click), after = read - first;
+    start = 60000; one.v.refreshCandidates(); const corrected = read - first; const moved = click('3');
+    S.csv = { tracks: { 5: at(400) }, names: {} }; one.v.refreshCandidates(); const file = read - first;
+    return { lists: clicks.map(c => c.kept), same: [...clicks, moved, click('5')].every(c => c.same), read: [after, corrected, file], added: one.list() };
+  },
+  /** An hour at a berth beside another one: the own position wanders by a few metres, and hardly any step of it could have brought the ships nearer than they are known to have been. */
+  berthed() {
+    const u = chance(9); let y = 0, x = 0; const own = each(1, 3600, s => spot(s, y = y * .98 + u(-.4, .4), x = x * .98 + u(-.4, .4))), berth = W.windowTrack(each(180, 3600, s => spot(s, 0, 300, 0, null, 0)), 0, 3600000);
+    const find = W.closest(own, () => null, 0, 3600000), cos = Math.cos; let worked = 0;
+    Math.cos = v => { worked++; return cos(v); };
+    let pass; try { pass = W.nearestPass(find, berth); } finally { Math.cos = cos; }
+    const least = Math.min(...own.map(p => Math.hypot(berth[0][1] - p[1], (berth[0][2] - p[2]) * cos(24 * Math.PI / 180)) * 60));
+    return { range: Math.round(pass.range * 18520) / 10, least: Math.round(least * 18520) / 10, perSecond: Math.round(worked / 3600) };
+  },
+  /** The table of the whole period, some vessels at a time: the page goes on in between, and at the end it is the table worked out at once. */
+  slices() {
+    const own = each(1, 600, s => spot(s, s * 5 - 1500, 0)), tracks = Object.fromEntries(Array.from({ length: 9 }, (_, k) => [k + 1, W.windowTrack(each(10, 600, s => spot(s, 0, 300 + (k * 5 % 9) * 100, 0, null, 0)), 0, 600000)]));
+    const show = t => t.lines.filter(l => l.dataset.at).map(l => l.dataset.mmsi + ' ' + [...l.cells].map(c => c.firstChild.textContent + c.textContent).join('|')), whole = tab(own, tracks, { statics: { 1: SMALL, 5: SMALL }, size: LARGE, moves: true });
+    whole.tick(0); whole.period.onclick();
+    // Each look at the clock takes 20 ms.
+    let ms = 0; const queue = [], slow = tab(own, tracks, { statics: { 1: SMALL, 5: SMALL }, size: LARGE, moves: true, now: () => ms += 20, later: f => queue.push(f) });
+    slow.tick(0); slow.period.onclick();
+    const grows = [show(slow).length], notes = [slow.note()]; let turns = 0;
+    while (queue.length && turns < 50) { turns++; queue.shift()(); grows.push(show(slow).length); notes.push(slow.note()); }
+    return { grows: grows.filter((n, i) => !i || n !== grows[i - 1]), notes: notes.filter((n, i) => !i || n !== notes[i - 1]), same: show(slow).join('\n') === show(whole).join('\n'), rows: show(whole).map(r => r.split(' ')[0]).join('') };
+  },
+  /** Folded up while the table of the whole period fills, the clock is corrected and set back: opened again it has the figures of its own period, as a page has that was left alone. */
+  foldedMeanwhile() {
+    const own = each(1, 1200, s => spot(s, s * 5 - 3000, 0)), tracks = Object.fromEntries(Array.from({ length: 9 }, (_, k) => [k + 1, each(10, 1200, s => spot(s, s * (k + 1) - 2000, 300 + k * 100, 5, 0, 0))]));
+    const heard = from => Object.fromEntries(Object.entries(tracks).map(([m, t]) => [m, W.windowTrack(t, from, from + 600000)])), show = t => t.lines.filter(l => l.dataset.at !== undefined).map(l => l.dataset.mmsi + ' ' + l.dataset.at + ' ' + [...l.cells].map(c => c.textContent).join('|')).sort();
+    const whole = tab(own, heard(0), { statics: { 1: SMALL }, size: LARGE }), other = tab(own, heard(300000), { statics: { 1: SMALL }, size: LARGE, start: () => 300000 });
+    for (const t of [whole, other]) { t.tick(0); t.period.onclick(); }
+    let ms = 0, from = 0; const queue = [], page = tab(own, heard(0), { statics: { 1: SMALL }, size: LARGE, start: () => from, now: () => ms += 20, later: f => queue.push(f) }), correct = t => { from = t; page.sources.vdr = heard(t); page.tick(0); };
+    page.tick(0); page.period.onclick(); page.fold(false);
+    correct(300000); for (let k = 0; k < 2; k++) queue.shift()();
+    correct(0); page.fold(true); while (queue.length) queue.shift()();
+    return { own: show(whole).join() !== show(other).join(), same: show(page).join() === show(whole).join(), rows: show(page).length };
+  },
   /** Own positions that are wrong, one and two in a row, at the place of the other ship: she passed at 1500 m. */
   ownWrong() {
     const own = wrong => each(1, 600, s => spot(s, s * 5 - 1500, wrong.includes(s) ? 1500 : 0)), other = each(10, 600, s => spot(s, 0, 1500, 0, null, 0), 3);

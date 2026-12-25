@@ -344,6 +344,54 @@ def test_unchanged_case_skips_repeated_cache_writes_but_retries_after_failure():
     assert result == {"initial": 1, "writes": 4, "failed": True, "ok": True, "cached": "updated", "alerts": []}
 
 
+def test_a_copy_without_room_is_not_written_again_at_every_change_but_when_shorter_saved_or_left():
+    result = in_workbench(r"""
+(async()=>{
+ await load(doc());
+ // Room for so many characters and no more, as in a browser: each attempt is two writes, the second without the notes of the last save.
+ let tries=0,room=4000;const out={},long='長'.repeat(5000),line=()=>editor.state().A1[0];
+ localStorage.setItem=(key,value)=>{if(key==='bound-key'&&++tries&&value.length>room)throw Object.assign(Error('full'),{name:'QuotaExceededError'});storage.set(key,value);};
+ const step=(name,todo)=>{const was=tries;todo();out[name]=[tries-was,editor.caching(),$('edsave').title.includes('cacheFailureHelp')||$('edsave').textContent.length>0];};
+ line().text=long;step('refused',()=>editor.changed());
+ step('typed on',()=>{for(let k=0;k<5;k++){line().text+='字';editor.changed();}});
+ step('put away',()=>listeners.pagehide());step('saved',()=>{$('saveP').onclick();});
+ step('shorter',()=>{line().text='短';editor.changed();});
+ line().text=long;editor.changed();room=Infinity;step('room, typed on',()=>{line().text+='字';editor.changed();});step('room, put away',()=>listeners.pagehide());
+ console.log(JSON.stringify({out,kept:JSON.parse(storage.get('bound-key')).state.A1[0].text.length}));
+})();
+""")
+    assert {name: row[:2] for name, row in result["out"].items()} == {"refused": [2, False], "typed on": [0, False], "put away": [2, False], "saved": [2, False],
+        "shorter": [1, True], "room, typed on": [0, False], "room, put away": [1, True]}
+    assert result["kept"] == 5001
+
+
+def test_a_copy_without_room_is_tried_again_after_a_minute_but_never_in_the_middle_of_typing():
+    result = in_workbench(r"""
+(async()=>{
+ await load(doc());
+ const minute=[],pauses=[];global.setTimeout=(f,ms)=>(ms===60000?minute:ms===250?pauses:[]).push(f);
+ let tries=0,room=4000;const out={},line=()=>editor.state().A1[0],kept=()=>JSON.parse(storage.get('bound-key')).state.A1[0].text.length;
+ localStorage.setItem=(key,value)=>{if(key==='bound-key'&&++tries&&value.length>room)throw Object.assign(Error('full'),{name:'QuotaExceededError'});storage.set(key,value);};
+ const step=(name,todo)=>{const was=tries;todo();out[name]=[tries-was,editor.caching(),minute.length];};
+ line().text='長'.repeat(5000);step('refused',()=>editor.changed());step('typed on',()=>{line().text+='一';editor.changed();});
+ step('a minute, no room',()=>minute.shift()());step('typed again',()=>{line().text+='二';editor.changed();});
+ room=1e6;step('a minute, room',()=>minute.shift()());out.kept=[kept()];
+ room=4000;line().text+='三';editor.changed();step('left',()=>{line().text+='四';editor.changed();listeners.beforeunload({preventDefault(){}});listeners.pagehide();});
+ // A pause in typing is due, or an input method is open: the minute itself writes nothing, the pause after it does.
+ room=1e6;type('五');step('a minute, typing',()=>minute.at(-1)());step('the pause',()=>pauses.at(-1)());
+ room=4000;line().text+='六';editor.changed();room=1e6;composer.events.compositionstart({});step('a minute, input method',()=>minute.at(-1)());
+ composer.events.compositionend({});step('the pause after it',()=>pauses.at(-1)());out.kept.push(kept(),line().text.length);
+ step('nothing owed',()=>minute.at(-1)());
+ console.log(JSON.stringify(out));
+})();
+""")
+    kept = result.pop("kept")
+    # Attempts to write (two each when refused, the second without the notes of the last save), whether the copy is good, and the minutes waited for.
+    assert result == {"refused": [2, False, 1], "typed on": [0, False, 1], "a minute, no room": [2, False, 1], "typed again": [0, False, 1], "a minute, room": [1, True, 0],
+        "left": [2, False, 2], "a minute, typing": [0, False, 2], "the pause": [1, True, 2], "a minute, input method": [0, False, 3], "the pause after it": [1, True, 3], "nothing owed": [0, True, 3]}
+    assert kept[0] == 5002 and kept[1] == kept[2]
+
+
 def test_the_copy_of_the_lines_comes_before_the_notes_of_the_last_save_when_room_is_short():
     result = in_workbench(r"""
 (async()=>{

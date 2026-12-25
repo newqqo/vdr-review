@@ -864,6 +864,7 @@ const rows=[
  ['targets.none','此刻沒有 AIS 目標','No AIS targets at this time','この時刻に AIS 目標なし','此刻没有 AIS 目标'],
  ['targets.noOwn','此刻沒有本船船位，無法計算距離','No own position at this time; range unknown','この時刻に自船位置がなく、距離を計算できません','此刻没有本船船位，无法计算距离'],
  ['targets.count','{count} 艘','Vessels: {count}','{count} 隻','{count} 艘'],
+ ['targets.progress','{done}／{count} 艘','Vessels: {done}/{count}','{done}／{count} 隻','{done}／{count} 艘'],
  ['targets.now','此刻','Now','この時刻','此刻'],
  ['targets.period','整段最近','Closest in the period','期間内の最接近','整段最近'],
  ['targets.nonePeriod','這段時間沒有可比的船位','No positions to compare in this period','この期間に比較できる船位なし','这段时间没有可比的船位'],

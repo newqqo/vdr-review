@@ -276,3 +276,32 @@ def test_a_hull_needs_the_place_of_the_antenna_and_a_direction():
     assert r["craft"] == {"own": False, "callsign": "SYN04"} and r["other"] == ["A", "B", "C", "D", "callsign", "own"]
     # The map keeps a voyage over 180° in one piece.
     assert r["lon"] == [-180.1, 180.05, 10, -90, 120.5]
+
+
+def test_a_ship_chosen_is_added_to_the_list_and_nothing_else_is_worked_out_again():
+    r = case("chosen")
+    assert r["lists"][0] == ["3", "candidate 1 200", "candidate 2 898", "candidateFar 3 4991"] and r["lists"][1] == ["1", "candidate 1 200", "candidate 2 898"]
+    assert r["same"], "after every click the list is the one of a page opened with that ship"
+    # How often all vessels were gone through: not for four clicks, once for a correction of the clock and once for a file of AIS tracks.
+    assert r["read"] == [0, 1, 2]
+    assert r["added"] == ["5", "candidate 1 200", "candidate 5 399", "candidate 2 898"]
+
+
+def test_a_day_at_a_berth_takes_no_more_than_one_look_at_each_position():
+    r = case("berthed")
+    assert r["range"] == r["least"]
+    assert r["perSecond"] == 1, "a step that cannot bring the ships nearer is passed over"
+
+
+def test_the_table_of_the_whole_period_grows_and_ends_as_if_worked_out_at_once():
+    r = case("slices")
+    assert r["same"] and len(r["rows"]) == 9
+    assert r["grows"][0] < 4 and r["grows"][-1] == 9 and len(r["grows"]) > 2
+    # Until all are worked out, how many of them are stands beside the table.
+    assert r["notes"] == [f"targets.progress {done}/9" for done in r["grows"][:-1]] + ["targets.count 9"]
+
+
+def test_a_table_that_fills_while_nobody_looks_keeps_to_its_own_period():
+    r = case("foldedMeanwhile")
+    assert r["own"], "the two periods have different figures"
+    assert r["same"] and r["rows"] == 9

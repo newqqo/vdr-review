@@ -428,10 +428,17 @@ function parseText(bytes, path, time) {
     ndp: displayTags(mark), charts, details };
 }
 // 每張畫面取同一 Source、在畫面時間當下或之前最近的一筆海圖記錄（約每 10 分鐘與換圖時寫，之前最近那筆就是當時的海圖）。
-function chartsAt(records, source, time) {
-  let best = null;
-  for (const r of records) if (r.charts && r.source === source && r.at <= time && (!best || r.at >= best.at)) best = r;
-  return best ? best.charts : [];
+// The records are those of the whole folder: they are put in order once, not looked through for every picture.
+/** @param {any[]} records @returns {(source: string, time: number) => any[]} */
+function chartsAt(records) {
+  const bySource = new Map();
+  for (const r of records.filter(r => r.charts).sort((a, b) => a.at - b.at)) if (bySource.get(r.source)?.push(r) === undefined) bySource.set(r.source, [r]);
+  return (source, time) => {
+    const list = bySource.get(source) || [];
+    let lo = 0, hi = list.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (list[mid].at <= time) lo = mid + 1; else hi = mid; }
+    return lo ? list[lo - 1].charts : [];
+  };
 }
 async function screenImage(frame, digest) {
   const bytes = await verifiedBytes(frame, digest), r = parseScreen(bytes, frame.path, frame.recv);
