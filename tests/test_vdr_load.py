@@ -405,3 +405,58 @@ def test_a_button_that_follows_the_sound_reads_what_was_not_played_yet():
     assert r["before"] == [True] + [False] * 7
     assert r["after"] == [k in (0, 4, 5) for k in range(8)]
     assert r["says"][0] == "讀取這句的聲音…" and "未修剪" in r["says"][1]  # the invented noise is too low to be speech
+
+
+def test_a_recording_being_loaded_cannot_be_exchanged_for_another_one():
+    r = case("whileLoading")
+    for run in r.values():
+        assert run["before"] == [["sourceSwitch", False]]
+        # The summary is written anew when the language changes: its buttons stay off.
+        assert run["loading"] == run["redrawn"] == [["sourceSwitch", True]]
+        # "Another recording" and "read again" were pressed all the same: sound and sentences are of one recording.
+        assert run["sound"] == ["A"]
+    assert r["loaded"]["said"] == "Done" and r["loaded"]["sentences"] == ["A"]
+    # A folder chosen in the browser's own window arrives when that has listed it. It comes too late as well, and the window is
+    # emptied: the browser reports a choice only when it differs from the one before.
+    assert r["listed"]["said"] == "Done" and r["listed"]["sentences"] == ["A"] and r["listed"]["window"] == ""
+    # After a failure another recording can be chosen again, also with the buttons written meanwhile.
+    assert r["failed"]["said"].startswith("Loading failed") and r["failed"]["after"] == [["sourceSwitch", False]]
+
+
+def test_a_folder_that_was_overtaken_by_another_one_is_read_no_further():
+    r = case("overtaken")
+    assert set(r["read"]) == {"aac", "itu", "hldb", "dm100", "split", "vee"}
+    for name, run in {**r["read"], "listed": r["listed"]}.items():
+        assert run["seen"] >= 6 and run["later"] == 0, name
+        assert run["own"] and run["ready"], name   # what was chosen last is there and can be loaded
+
+
+def test_of_two_chart_files_chosen_in_a_row_the_second_one_counts():
+    r = case("chartsInARow")
+    first, second = ["first.zip", 1], ["second.zip", 2]
+    for name in ("slowFirst", "slowSecond", "unreadableFirst"):
+        assert r[name]["layers"] == [second], name
+        assert "2 筆" in r[name]["said"][-1] and not r[name]["busy"], name
+    # When the second one cannot be read, the first one stays, and both are said, whichever was read first.
+    assert r["unreadableSecond"]["layers"] == [first] and not r["unreadableSecond"]["busy"]
+    assert "1 筆" in r["unreadableSecond"]["said"][-1] and "second.zip" in r["unreadableSecond"]["said"][-1]
+
+
+def test_charts_added_on_the_map_stay_when_those_of_the_first_page_arrive_later():
+    r = case("chartsInARow")
+    late, added = ["first.zip", 1], ["added.zip", 2]
+    assert sorted(r["onTheMap"]["layers"]) == sorted([late, added])
+    assert r["onTheMap"]["drawn"] == [[["added.zip"], []], [["first.zip"], []]]   # [drawn, taken off]
+    # The same file added on the map meanwhile is there once, as it was chosen last.
+    assert r["sameOnTheMap"]["layers"] == [["first.zip", 2]]
+
+
+def test_a_folder_opened_again_after_a_failure_has_what_was_typed_last():
+    r = case("afterFailure")
+    assert r["kept"] == ["2030-01-01", "08:03", "5", "BEFORE"] and "失敗" in r["said"]
+    assert r["back"] == ["2030-01-01", "08:06", "10", "AFTER"]
+
+
+def test_cancelling_while_the_files_are_checked_keeps_what_was_typed():
+    r = case("cancelled")
+    assert r["said"].startswith("核對來源檔") and r["back"] == r["typed"]

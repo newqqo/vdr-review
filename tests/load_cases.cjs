@@ -720,6 +720,88 @@ const cases = {
     log.delay = () => { if (++reads > 1) log.bytes = Uint8Array.from(bytes, (b, i) => i === 10 ? b ^ 1 : b); };
     return { message: await p.load(), html: p.$('loadmsg').innerHTML };
   },
+  // While a recording is loading, the buttons of the summary do nothing and stay off, also when the page is written anew in another language.
+  async whileLoading() {
+    const part = (name, heading) => minutes(6, ms => [g726('A1', ms), g726log(ms, ['GPZDA,000000.00,01,01,2030,00,00', 'HEHDT,' + heading + '.0,T'])]).map(f => new MemFile(f.webkitRelativePath.replace('EXPORT', 'EXPORT/' + name), f.bytes));
+    const run = async (lost, listed = false) => {
+      const p = open(), A = part('A', 45), B = part('B', 90), box = p.$('dirsum'), press = async (id, source) => { box.dispatchEvent({ type: 'click', target: { id, closest: () => source == null ? null : { dataset: { source } } } }); await wait(1); while (box.hasAttribute('aria-busy')) await wait(2); };
+      let html = box.innerHTML, made = null;   // the buttons of the summary: new ones, and not off, each time it is written
+      Object.defineProperty(box, 'innerHTML', { get: () => html, set: v => { html = v; made = null; box.textContent = plain(v); } });
+      p.$('loadpane').querySelectorAll = () => made ||= html.match(/<button[^>]*>/g)?.map(tag => Object.assign(node('button'), { id: /id="(\w+)"/.exec(tag)?.[1] || '', disabled: / disabled/.test(tag) })) || [];
+      const off = () => p.$('loadpane').querySelectorAll().map(b => [b.id, b.disabled]);
+      await p.pick([...A, ...B]); await press('', '0'); const before = off();
+      let go; const gate = new Promise(done => { go = done; });   // the logs of A are held back until everything was pressed
+      for (const f of A) if (/\.log$/.test(f.name)) f.delay = () => p.$('loadmsg').textContent.startsWith('讀取航行') ? gate : wait(1);
+      const done = p.load(); while (!p.$('loadmsg').textContent.startsWith('讀取航行')) await wait(1);
+      const loading = off(); p.page.VDRI18n.setLocale('en'); const redrawn = off(); for (const f of A) f.lost = () => lost;
+      const late = { files: B, value: 'B' };   // the browser's own window for a folder: it was still listing this one when loading began
+      if (listed) p.$('fdir').onchange({ target: late }); else { await press('sourceSwitch'); await press('', '1'); await press('indexFresh'); }
+      while (box.hasAttribute('aria-busy')) await wait(2);
+      go();
+      const said = await done, of = paths => [...new Set(paths.map(x => x.split('/')[0]))];
+      return { before, loading, redrawn, said, sound: of(Object.values(p.S.cls.audio).flat().map(f => f.path)), sentences: of(p.S.logSources.map(x => x.file)), after: off(), window: late.value };
+    };
+    return { loaded: await run(false), failed: await run(true), listed: await run(false, true) };
+  },
+  // Another folder is chosen while one is still being read, whatever its format, or listed: that one is left where it is.
+  async overtaken() {
+    const count = 60, second = minutes(3, ms => aac('A1', ms)), each = make => [...Array(count).keys()].flatMap(k => make(T + k * MIN, k)), bad = name => new MemFile('Case/' + name, Buffer.from('not a recording'));
+    const at = (ms, ...cuts) => cuts.map(([a, b]) => stamp(ms).slice(a, b)), track = new MemFile('Case/Track.txt', Buffer.from(each((ms, k) => 5000 + k + ',1,' + ms / 1000 + '\r\n').join('')));
+    let seen = 0; const slow = async () => { seen++; await wait(4); };
+    const layouts = {
+      aac: () => each(ms => [aac('A1', ms)]),
+      itu: () => each(ms => { const [y, m, d, h, n] = at(ms, [0, 4], [4, 6], [6, 8], [8, 10], [10, 12]); return [bad([y, m, d, h, n].join('-') + '/1.itu')]; }),
+      hldb: () => each(ms => [bad(stamp(ms).slice(0, 10) + '/' + stamp(ms) + '_1.ogg')]),
+      dm100: () => each((ms, k) => { const [day, hour, y, time] = at(ms, [0, 8], [8, 10], [2, 8], [8, 14]); return [bad(day + '/' + hour + '/AUD/' + y + ',' + time + ',A1,' + (k + 1) + '.spx')]; }),
+      split: () => [track, ...each((ms, k) => [bad('serial.1.' + (5000 + k))])],
+      // One large file, read a part at a time; it holds nothing but zeros.
+      vee: () => { const all = 24 << 24, f = new MemFile('Case/EXPORT.vee', Buffer.alloc(0)); f.size = all; f.slice = (a, b) => ({ size: b - a, arrayBuffer: async () => { await f.delay?.(); return new ArrayBuffer(b - a); } }); return [f]; },
+    };
+    const run = async start => { seen = 0; const p = open({ local: remembered() }); start(p); for (let k = 0; seen < 6 && k < 200; k++) await wait(1); const summary = await p.pick(second), now = seen; await wait(100); return { seen, later: seen - now, own: /3 個錄音檔，AAC/.test(summary), ready: !p.$('loadbtn').disabled }; };
+    const read = {}; for (const [name, make] of Object.entries(layouts)) read[name] = await run(p => { const files = make(); for (const f of files) f.delay = slow; p.$('fdir').onchange({ target: { files } }); });
+    const listed = at => { for (const x of at.inside.values()) if (x.kind === 'file') { const get = x.getFile; x.getFile = async () => { await slow(); return get(); }; } else listed(x); return at; };
+    return { read, listed: await run(p => { p.choose(listed(folder(layouts.aac()))); }) };
+  },
+  // Two chart files chosen 5 ms apart: [how long each takes to read, null for one that is no ZIP]. The later one counts; when it cannot be read, the earlier one stays.
+  async chartsInARow() {
+    const good = (name, ...at) => chosen(name, zip(['light_P_1.shp', points(...at)])), bad = name => chosen(name, 'not a ZIP'), layers = p => p.S.charts.map(l => [l.file, l.features.length]);
+    const run = async (first, second) => {
+      const p = open(), files = [first < 0 ? bad('first.zip') : good('first.zip', [120.3, 22.5]), second < 0 ? bad('second.zip') : good('second.zip', [120.4, 22.6], [120.5, 22.6])], said = [];
+      [first, second].forEach((ms, k) => { files[k].delay = () => wait(Math.abs(ms)); });
+      const choose = f => p.$('fchart').onchange({ target: { files: [f], value: 'x' } }), one = choose(files[0]); await wait(5); const two = choose(files[1]);
+      await Promise.race([one, two]); said.push(p.$('chartsum').textContent); await Promise.all([one, two]); said.push(p.$('chartsum').textContent);
+      return { layers: layers(p), said, busy: p.$('chartsum').hasAttribute('aria-busy') };
+    };
+    // Loading went ahead while the file chosen before was still being read; charts are added on the map in the meantime.
+    const added = async name => {
+      const p = open(), late = good('first.zip', [120.3, 22.5]), drawn = []; let go; late.delay = () => new Promise(done => { go = done; });
+      await p.pick(recorded(2)); const done = p.$('fchart').onchange({ target: { files: [late], value: 'x' } }); await p.load();
+      const draw = p.S.addCharts; p.S.addCharts = (on, off) => { drawn.push([on.map(l => l.file), off.map(l => l.file)]); draw(on, off); };
+      await p.$('fchartAdd').onchange({ target: { files: [good(name, [120.4, 22.6], [120.5, 22.6])], value: 'x' } }); go(); await done;
+      return { layers: layers(p), drawn };
+    };
+    return { slowFirst: await run(60, 1), slowSecond: await run(20, 60), unreadableSecond: await run(60, -1), unreadableFirst: await run(-60, 1), onTheMap: await added('added.zip'), sameOnTheMap: await added('first.zip') };
+  },
+  // The drive is pulled out while a remembered folder is loading, and the folder is opened again from the list: with what was typed last.
+  async afterFailure() {
+    const local = remembered(), files = recorded(12), ids = ['evtdate', 'evt', 'span', 'cname'], fields = p => ids.map(id => p.$(id).value), fill = (p, ...values) => values.forEach((v, k) => type(p, ids[k], v));
+    const first = open({ local }); await first.choose(folder(files)); fill(first, '2030-01-01', '08:03', '5', 'BEFORE'); await first.load(); await wait(10);
+    const p = open({ local }); await wait(10); await p.choose(); const kept = fields(p); fill(p, '2030-01-01', '08:06', '10', 'AFTER');
+    for (const f of files) f.lost = () => true; const said = await p.load(); for (const f of files) f.lost = null;
+    await wait(10); await p.choose();
+    return { kept, said, back: fields(p) };
+  },
+  // "Cancel" while the files are being checked: the folder still brings back what was typed for it.
+  async cancelled() {
+    const local = remembered(), files = minutes(12, ms => [g726('A1', ms), g726log(ms)]), p = open({ local }), typed = { evtdate: '2030-01-01', evt: '08:06', span: '10', cname: 'SYNTHETIC' };
+    await p.choose(folder(files)); for (const [id, value] of Object.entries(typed)) type(p, id, value);
+    for (const f of files) f.delay = () => wait(15);
+    p.$('loadbtn').onclick(); while (!/\d／24/.test(p.$('loadmsg').textContent)) await wait(1);
+    const said = p.$('loadmsg').textContent; p.$('loadcancel').onclick(); for (const f of files) f.lost = () => true;   // the page is loaded anew
+    await wait(60); for (const f of files) { f.lost = null; f.delay = null; }
+    const again = open({ local }); await wait(10); await again.choose(null);
+    return { said, typed, back: Object.fromEntries(Object.keys(typed).map(id => [id, again.$(id).value])) };
+  },
 };
 module.exports = { open, remembered, folder, MemFile, g726, g726log, aac, stampedLog, itu, minutes, cut, T, MIN };
 if (require.main === module) cases[process.argv[2]](process.argv[3]).then(r => { process.stdout.write(JSON.stringify(r)); process.exit(0); }, e => { console.error(e); process.exit(1); });

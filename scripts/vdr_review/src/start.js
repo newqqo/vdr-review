@@ -25,7 +25,8 @@
    *   `cover` (from, to), `indexKey`, `indexReuse`, `indexScreens`, `identity` where no file has to be read for it, and `loading`;
    *   setTz: the time zone of the page, in seconds; zoneChanged: a zone was typed, so the AIS files follow it; redrawTexts: every text shown is written
    *   anew; blockJobs: the workers that index FURUNO blocks; warmAudio: a recording was found, its decoders may start;
-   *   knownAs: the id of a recording whose files are all hashed, and the one under which work on it is kept
+   *   knownAs: the id of a recording whose files are all hashed, and the one under which work on it is kept. `lock`, which is given back, belongs after every
+   *   redrawing of the page: what is written anew while a recording is loading would be open again
    */
   function create({ $, tr, esc, html, text, errorText, fileError, firstFiles, fmtDT, chLabel, tz, S, parseDT, setTz, zoneChanged, redrawTexts, codecName, blockJobs, warmAudio, knownAs }) {
     const errHTML = (/** @type {string} */ m) => '<span class="err">' + esc(m) + '</span>';
@@ -38,7 +39,12 @@
     // Chrome and Edge can remember a chosen folder (a read permission kept in this browser), so the next visit
     // reopens it with one click. Other browsers use the folder input, which cannot be remembered.
     $('fdirBtn').onclick = () => { if (VDRLocal.canRemember()) pickFolder(); else $('fdir').click(); };
-    $('fdir').onchange = (e) => selectEntries(e.target.files, { fromInput: true });
+    $('fdir').onchange = (e) => {
+      // The browser lists a folder before it hands it over, and a recording may be loading by then: that one stays. The field is
+      // emptied, because the same folder chosen again would not be reported.
+      if (S.loading) { e.target.value = ''; return; }
+      return selectEntries(e.target.files, { fromInput: true });
+    };
     // Inputs of step 2, kept with a remembered folder so continuing restores the same window.
     const WINDOW_INPUTS = ['tz', 'evtdate', 'evt', 'span', 'wstart', 'wend', 'cname'];
     // What is typed while no recording is ready, before the folder is chosen as well as while it is read, stays as it is afterwards.
@@ -68,6 +74,8 @@
     async function inputsBesideLines(cls) {
       try { return hashed(cls) ? JSON.parse(localStorage.getItem(inputsKey((await knownAs(cls)).recording)) || 'null') : null; } catch (e) { return null; }
     }
+    /** Every reader reports after each file: that is where the reading for a choice ends that a later one has overtaken. @param {number} selection */
+    const stillChosen = (selection) => { if (selection !== P.selection) throw new Error('overtaken'); };
     async function selectEntries(files, { selection = ++P.selection, folderId = null, restore = null, fresh = false, fromInput = false, source = null } = {}) {
       dropRecording(); P.sources = null;
       P.entries = fromInput ? (files.length ? null : []) : files; P.folderId = folderId; S.indexKey = null; S.indexReuse = null; S.indexScreens = null; P.indexError = null;
@@ -129,7 +137,8 @@
         if (v.aac) return { ...v.aac, sha256: v.sha256 };
       } } : null;
       const dirbar = $('dirbar'), showProgress = (done, total) => {
-        if (selection !== P.selection || P.indexError || (done % 10 && done !== total)) return;
+        stillChosen(selection);
+        if (P.indexError || (done % 10 && done !== total)) return;
         $('dirprog').hidden = false; dirbar.style.width = (done / total * 100).toFixed(1) + '%';
         text('dirsum', 'indexingProgress', { done, total, percent: Math.floor(done / total * 100) });
       };
@@ -270,6 +279,7 @@
     }
     // Read the same files again without the kept index, keeping the window the user has now.
     $('dirsum').addEventListener('click', (e) => {
+      if (S.loading) return;
       const pick = e.target.closest?.('[data-source]');
       if (pick && P.sources) {
         const s = P.sources.list[+pick.dataset.source], { all, folderId, remembered, restore } = P.sources;
@@ -363,7 +373,7 @@
             continue;
           }
           const before = entries.length;
-          entries.push(...await VDRLocal.walkFolder(failed, VDR.listedPath, (count) => { if (selection === P.selection) text('dirsum', 'listingFolder', { count: before + count }); }));
+          entries.push(...await VDRLocal.walkFolder(failed, VDR.listedPath, (count) => { stillChosen(selection); text('dirsum', 'listingFolder', { count: before + count }); }));
         }
       }
       catch (e) {
@@ -432,6 +442,7 @@
       const detail = (f) => f.cover ? tr('recentRange', { start: fmtDT(f.cover[0]), end: fmtDT(f.cover[1]) }) : tr('recentUsed', { date: fmtDT(f.usedAt) });
       html('recentFolders', () => '<summary class="note">' + esc(tr('recentTitle')) + '</summary>' + P.recent.map((f, i) =>
         '<div class="recentrow"><button type="button" class="btn2" data-recent="' + i + '">' + esc(tr('recentOpen', { name: f.name })) + '</button> <span class="note">' + esc(detail(f)) + '</span> <button type="button" class="ghost" data-forget="' + i + '">' + esc(tr('recentForget')) + '</button></div>').join(''));
+      lock();
       renderKept().catch(() => {});
     }
     const hashed = (cls) => Object.values(cls.audio).flat().concat(cls.logs).every((f) => f.sha256 || f.block?.sha256);
@@ -591,15 +602,21 @@
       S.loading = true; P.picker = null;
       $('loadmsg').setAttribute?.('aria-busy', 'true'); // the steps are not read out one by one, a reason to stop is
       $('loadbtn').disabled = true;
-      P.locked = [...$('loadpane').querySelectorAll('input,select,button')].filter((n) => n.id !== 'loadcancel');
-      for (const input of P.locked) input.disabled = true;
+      lock();
       $('loadcancel').hidden = false; // nothing is set up until loading finishes, so a reload cancels cleanly
+      remember(); // what was typed is still there after "Cancel"
       return { W0, W1, incident, name: $('cname').value.trim() };
     }
-    /** What was chosen here is kept for the next time the recording is opened. @param {string} identity the id under which work on it is kept */
+    /** While a recording is loading only "Cancel" can be pressed here, also after a part of the page was written anew. */
+    function lock() {
+      if (!S.loading || $('loadpane').hidden) return;
+      P.locked = [...$('loadpane').querySelectorAll('input,select,button')].filter((n) => n.id !== 'loadcancel');
+      for (const input of P.locked) input.disabled = true;
+    }
+    /** What was chosen here is kept for the next time the recording is opened. @param {string} [identity] the id under which work on it is kept, once it is known */
     function remember(identity) {
-      if (P.folderId) VDRLocal.updateFolder(P.folderId, { identity, inputs: windowInputs(), cover: S.cover }).catch(() => {});
-      else try { localStorage.setItem(inputsKey(identity), JSON.stringify(windowInputs())); } catch (e) { /* a browser that keeps nothing */ }
+      if (P.folderId) VDRLocal.updateFolder(P.folderId, { ...(identity ? { identity } : {}), inputs: windowInputs(), cover: S.cover }).catch(() => {});
+      else if (identity) try { localStorage.setItem(inputsKey(identity), JSON.stringify(windowInputs())); } catch (e) { /* a browser that keeps nothing */ }
     }
     /** Loading stopped: the page is back, open for another try, with the reason. @param {any} err */
     function failed(err) {
@@ -610,9 +627,10 @@
         : errHTML(tr('loadFailed')) + '<details><summary class="note">' + esc(tr('loadDetails')) + '</summary>' + esc(errorText(err)) + '</details>');
       for (const input of P.locked) input.disabled = false;
       $('span').disabled = !$('evt').value.trim() || !!P.all;
+      renderRecent();   // the folder is opened again with what was typed last
     }
     $('loadcancel').onclick = () => location.reload();
-    return { begin, remember, failed, hold, zone: () => typedZone(), renderRecent };
+    return { begin, remember, failed, hold, lock, zone: () => typedZone(), renderRecent };
   }
 
   const api = { create, silentSpans };

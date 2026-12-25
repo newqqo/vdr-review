@@ -203,6 +203,7 @@ const page = { $, tr, esc, html, text, rawText, errorText, fileError, firstFiles
 
 // ---------- 1. 選資料夾、2. 事故時間 → 載入時段（start.js） ----------
 const start = VDRStart.create({ ...page, S, parseDT, setTz: seconds => { TZ = seconds; }, zoneChanged: parseAis, redrawTexts, codecName, blockJobs, warmAudio, knownAs });
+languageRefresh.add(start.lock);
 
 // 海圖圖層：使用者自選的 SHP 版 ZIP，只在本機解析；僅供參考，不是航行用海圖。
 // The areas in the package of aids to navigation have no names and many follow the frames of the charts, so they are listed apart, last, and start switched off.
@@ -228,15 +229,28 @@ function chartSummary(layers, failed) {
 }
 $('fchartBtn').onclick = () => $('fchart').click();
 $('fchartAddBtn').onclick = $('layerChartsBtn').onclick = () => $('fchartAdd').click();
-$('fchart').onchange = async (e) => {
+// The charts chosen on the first page. `chosen` and `taken`: the last choice, and the last one whose charts are used; `read`: the last choice being read.
+/** @type {{ chosen: number, taken: number, read: Promise<void> | null, layers: any[] }} */
+const startCharts = { chosen: 0, taken: 0, read: null, layers: [] };
+$('fchart').onchange = (e) => {
   const files = [...e.target.files]; e.target.value = '';
-  if (!files.length) return;
+  if (files.length) startCharts.read = takeCharts(files, ++startCharts.chosen, startCharts.read);
+  return startCharts.read;
+};
+/** Of two choices the later one counts, whichever is read first; where none of its files can be read, the earlier one stays. So does what was added on the map meanwhile. */
+async function takeCharts(files, choice, earlier) {
   const box = $('chartsum'); box.hidden = false; box.setAttribute('aria-busy', 'true'); text('chartsum', 'chart.reading');
   const { layers, failed } = await readCharts(files);
-  if (layers.length) { const before = S.charts; S.charts = layers; S.addCharts?.(layers, before); }   // when none could be read, those chosen before stay
+  if (!layers.length) await earlier;
+  else if (choice > startCharts.taken) {
+    const before = startCharts.layers, kept = S.charts.filter((c) => !before.includes(c)), added = layers.filter((l) => !kept.some((c) => c.file === l.file));
+    startCharts.taken = choice; startCharts.layers = added;
+    S.charts = added.concat(kept); S.addCharts?.(added, before);
+  }
+  if (choice !== startCharts.chosen) return;   // the page speaks of the last choice
   box.removeAttribute('aria-busy');
   html('chartsum', () => chartSummary(S.charts, failed));
-};
+}
 $('fchartAdd').onchange = async (e) => {
   const files = [...e.target.files]; e.target.value = '';
   if (!files.length) return;
