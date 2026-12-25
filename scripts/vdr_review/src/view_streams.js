@@ -43,7 +43,7 @@ function create(deps) {
     if (S.cls.furuno) { if (conf?.versions?.length) out.push(tr('streams.furunoVersions', { list: conf.versions.map((v) => v.name + ' ' + v.value).join(tr('conn.sep')) })); return out; }
     if (S.jrcConfig) out.push(S.jrcConfig.software?.length ? tr('streams.jrcSoftware', { model: S.jrcConfig.model, list: S.jrcConfig.software.map((s) => s.unit + ' ' + new Date(s.date).toISOString().slice(0, 10)).join(tr('conn.sep')) })
       : tr('streams.vdrModel', { model: S.jrcConfig.model }));
-    for (const v of S.streams?.versions || []) out.push(tr('streams.versionSentence', { source: sourceLabel(v.port), name: named(v.port != null && inputConf(v.port) ? confText(inputConf(v.port)) : ''), model: v.model, versions: v.versions.join('／') }));
+    for (const v of S.streams?.versions || []) out.push(tr('streams.versionSentence', { source: sourceLabel(v.port), name: named(v.port != null && inputConf(v.port) ? confText(inputConf(v.port)) : ''), model: v.model, versions: v.versions.join(tr('sep.slash')) }));
     return out;
   };
   const versionInfo = () => {
@@ -153,7 +153,7 @@ function create(deps) {
         + (!fu && st.configError ? '<p class="warn">' + esc(tr('streams.configError', { message: errorText(st.configError) })) + '</p>' : !fu && S.jrcConfig ? '<p class="note">' + esc(tr('streams.jrcConfig', { path: S.jrcConfig.path })) + '</p>' : '')
         + (S.cls.hldb?.config?.lines.length ? '<p class="note">' + esc(tr('streams.hldbLines', { list: S.cls.hldb.config.lines.map((l) => 'Line' + l.line + ' ' + l.name).join(tr('conn.sep')) })) + '</p>' : '')
         + (S.cls.itu?.config?.audio.length ? '<p class="note">' + esc(tr('streams.ituAudio', { list: Object.keys(CHS).map((ch) => ch + ' ← '
-          + (S.cls.itu.config.audio.filter((a) => a.channel === +ch.slice(1)).map((a) => 'MIC ' + a.input + (a.position ? ' ' + a.position : '') + (a.enabled ? '' : ' ' + tr('streams.ituOff'))).join(tr('conn.sep')) || '—')).join('；') })) + '</p>' : '')
+          + (S.cls.itu.config.audio.filter((a) => a.channel === +ch.slice(1)).map((a) => 'MIC ' + a.input + (a.position ? ' ' + a.position : '') + (a.enabled ? '' : ' ' + tr('streams.ituOff'))).join(tr('conn.sep')) || '—')).join(tr('jrccheck.sep')) })) + '</p>' : '')
         + (S.cls.dm100?.config?.audio.length ? '<p class="note">' + esc(tr('streams.dm100Audio', { channels: Object.keys(CHS).length,
           list: S.cls.dm100.config.audio.map((a) => (a.type ? a.type + ' ' + a.input : tr('streams.dm100Input', { input: a.input })) + (a.position ? ' ' + a.position : '')
             + (a.channel != null ? tr('streams.dm100Channel', { channel: a.channel }) : '') + (a.enabled === false ? ' ' + tr('channel.off') : '')).join(tr('conn.sep')) }))
@@ -176,7 +176,7 @@ function create(deps) {
           + (ex?.unverified ? '<p class="warn">' + esc(tr('streams.unverified', { count: ex.unverified })) + '</p>' : '')
           : '')
         + (sc ? '<h3>' + esc(tr('streams.screens', { count: screenUnits.length })) + '</h3><p>' + screenUnits.map(([member, { first, count }]) => esc(tr('streams.screenUnit',
-            { label: screenLabel(first), source: [member, first.source].filter(Boolean).join('・'), count }))).join(tr('sep.list')) + '</p>'
+            { label: screenLabel(first), source: [member, first.source].filter(Boolean).join(tr('conn.sep')), count }))).join(tr('sep.list')) + '</p>'
           + (sc.reused ? '<p class="note">' + esc(tr('streams.screensReused', { count: sc.reused, total: sc.files })) + '</p>' : '')
           + (sc.errors.length ? '<p class="warn">' + esc(tr('streams.radarErrors', { count: sc.errors.length, message: errorText(sc.errors[0].error) })) + '</p>' : '') : '')
         + (layout ? '<p>' + esc(tr('veeDirectory', layout)) + '</p>' : '')
@@ -208,14 +208,14 @@ function create(deps) {
         + (vu ? '<h3>' + esc(tr(layout ? 'streams.veeCoverage' : 'streams.veeUnread')) + '</h3><p' + (vu.unrecognized ? ' class="warn"' : '') + '>' + esc(tr(layout ? 'streams.veeCoverageLine' : 'streams.veeUnreadLine', { known: sizeText(vu.period_head_rest_and_known_blocks),
             padding: sizeText(vu.padding), outside: sizeText(vu.outside_periods), unrecognized: sizeText(vu.unrecognized), places: vu.unrecognized_places,
             read: sizeText(vu.read), share: (100 * vu.read / S.cls.vee.bytes).toFixed(1) + '%' })) + '</p>' : '')
-        + (other.size ? '<h3>' + esc(tr('streams.otherFiles')) + '</h3><p>' + [...other].sort((a, b) => b[1] - a[1]).slice(0, 20).map(([k, n]) => esc(tr('streams.otherFolder', { folder: k, count: n }))).join('、') + '</p>'
+        + (other.size ? '<h3>' + esc(tr('streams.otherFiles')) + '</h3><p>' + [...other].sort((a, b) => b[1] - a[1]).slice(0, 20).map(([k, n]) => esc(tr('streams.otherFolder', { folder: k, count: n }))).join(tr('sep.list')) + '</p>'
           + (!fu && (other.has('event') || other.has('test')) ? '<p class="note">' + esc(tr('streams.otherJrc')) + '</p>' : '') : '') + scope;
     });
   }
   function renderDataStatus() {
     const c = CHS[sel.value], q = c.qa, box = $('datast'), internal = q.internal_gaps || q.gaps, unread = S.unreadWithin(W0, W1, ofs());
     // A few milliseconds at either end are the rounding of the chosen range, not a gap.
-    const edges = Math.max(q.start_gap_s || 0, q.end_gap_s || 0) >= 0.1 ? tr('edgeGaps', { start: Math.round((q.start_gap_s || 0) * 1000), end: Math.round((q.end_gap_s || 0) * 1000) }) : '';
+    const edges = Math.max(q.start_gap_s || 0, q.end_gap_s || 0) >= 0.1 ? tr('edgeGaps', { start: fmtDur(q.start_gap_s || 0), end: fmtDur(q.end_gap_s || 0) }) : '';
     const alert = $('dataalert');
     if (alert) {
       const edgeAlert = Math.max(q.start_gap_s || 0, q.end_gap_s || 0) >= 1;

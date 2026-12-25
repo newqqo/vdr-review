@@ -37,6 +37,21 @@ def test_workers_give_the_same_index_and_blocks(folders, layout):
         assert len(r["blocks"]) == 6 and all(same and records and radar and refused for same, records, radar, refused in r["blocks"])
 
 
+def test_sentences_far_from_their_block_are_left_out_and_named_by_both(tmp_path):
+    made = FX.make_extract(tmp_path)
+    folder, late = Path(made["folder"]), FX.serial(made["block_times_ms"][2] + 3600000).splitlines(keepends=True)[0]
+    FX.rewrite_block(folder, "block.1.5002", lambda members: members.update({"serial.5002": members["serial.5002"] + late}))
+    r = case("odd", folder)
+    assert len(r) == 6 and all(same for *_, same in r)
+    for k, (records, radar, unread, _) in enumerate(r):
+        if k != 2:
+            assert records and unread is None
+        else:   # the pictures of that block stay
+            path, key, params, length, sentences = unread
+            assert records == 0 and radar and path.endswith("/block.1.5002") and key == "core.furuno.serialTime" and length == 15000 and sentences
+            assert params["path"] == path
+
+
 @pytest.mark.parametrize("layout", LAYOUTS)
 def test_a_damaged_file_stops_both_with_the_same_message(folders, layout):
     r = case("damaged", folders[layout])

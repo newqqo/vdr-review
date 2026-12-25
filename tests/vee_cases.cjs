@@ -112,6 +112,32 @@ const cases = {
     return out;
   },
 
+  /** What is used of files whose period headers fail their checksum, and where it lies in seconds after the first period. */
+  async headers({ P }) {
+    const out = {};
+    for (const [name, p] of Object.entries(P)) {
+      const x = await V.indexEntries([await entry(p)], null, { hash }), v = x.vee, log = x.logs.filter(l => l.path.includes('#nmea@'));
+      out[name] = [v.periods, v.periods_used, v.bad_periods, log.map(l => Math.round((l.start - Math.min(...log.map(f => f.start))) / 1000)), x.audio.A1?.length ?? 0];
+    }
+    return out;
+  },
+
+  /** Sections that are there and hold no record. */
+  async empty({ P }) {
+    const x = await V.indexEntries([await entry(P)], null, { hash }), v = x.vee;
+    return { bad: [v.bad_sections, v.broken_audio_sections, v.broken_nmea_sections], unknown: [v.unread.unrecognized, v.unread.unrecognized_places], without: [v.without_nmea, v.without_audio],
+      logs: x.logs.map(l => l.path.split('#')[1].split('@')[0]), sound: x.audio.A1?.length ?? 0, whole: Object.values(v.unread).filter(n => typeof n === 'number').reduce((a, b) => a + b, 0) - v.unread.unrecognized_places === v.bytes };
+  },
+
+  /** A recording of 25 days in one file: more periods than a function takes as arguments. The kept index stands for the file, so that nothing is read. */
+  async many({ P }) {
+    const N = 150000, size = N * 1000 + 100000, periods = Array.from({ length: N }, (_, i) => ({ at: i * 1000, t: 1893456000000 + i * 15000, nmea: null, audio: null, screens: [], texts: [], badSections: 0, unread: { padding: 0, known: 0, unknown: 0, places: 0, outside: 0 } }));
+    const file = { size, slice: (a, b) => new Blob([new Uint8Array(Math.max(0, Math.min(b, size) - a))]) }, e = { path: 'Case/x.vee', size, file };
+    const { format } = (await V.indexEntries([await entry(P)], null, { hash })).veeFiles[0].info;
+    const x = await V.indexEntries([e], null, { known: new Map([[e.path, { vee: { format, size, trailer: null, periods, markers: [N, 0] } }]]), hash });
+    return [x.reused, x.vee.periods, x.vee.periods_used, x.vee.unread.outside_periods];
+  },
+
   async ranges({ P }) {
     const e = await entry(P), x = await V.indexEntries([e], null, {hash});
     const logs = [];

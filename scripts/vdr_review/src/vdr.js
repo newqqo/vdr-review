@@ -339,29 +339,29 @@
     // Danelec 下載檔（.vee）：單一檔就是整份錄音；和其他格式的錄音同時出現就停止。
     const vx = vee();
     if (vx && candidates.some(e => vx.isVeePath(e.path))) {
-      if (entries.some(e => jrcPath(e.path) || furuno()?.isFurunoPath(e.path) || hldb()?.isRecordPath(e.path) || dm100()?.isRecordPath(e.path))) throw coreError('vdr.multipleRoots');
+      if (entries.some(e => jrcPath(e.path) || furuno()?.isBlockPath(e.path) || hldb()?.isRecordPath(e.path) || dm100()?.isRecordPath(e.path))) throw coreError('vdr.multipleRoots');
       return vx.indexEntries(entries, onProgress, options, READS);
     }
     // 每分鐘一個資料夾、G.722.1 錄音（.itu）的匯出：和其他格式的錄音同時出現就停止。
     const ix = itu();
     if (ix && candidates.some(e => ix.isRecordPath(e.path))) {
-      if (entries.some(e => jrcPath(e.path) || furuno()?.isFurunoPath(e.path) || hldb()?.isRecordPath(e.path) || dm100()?.isRecordPath(e.path))) throw coreError('vdr.multipleRoots');
+      if (entries.some(e => jrcPath(e.path) || furuno()?.isBlockPath(e.path) || hldb()?.isRecordPath(e.path) || dm100()?.isRecordPath(e.path))) throw coreError('vdr.multipleRoots');
       return ix.indexEntries(entries, onProgress, options, READS);
     }
     const fur = furuno();
     if (fur && candidates.some(e => fur.isBlockPath(e.path))) {
       // 一次只讀一份錄音：FURUNO 區塊和 JRC、HLD-B 錄音／Log 同時出現就停止。
       if (entries.some(e => jrcPath(e.path) || hldb()?.isRecordPath(e.path) || dm100()?.isRecordPath(e.path))) throw coreError('vdr.multipleRoots');
-      return fur.indexEntries(entries, onProgress, options, READS);
+      return checkUnread(await fur.indexEntries(entries, onProgress, options, READS));
     }
     const hl = hldb();
     if (hl && candidates.some(e => hl.isRecordPath(e.path))) {
-      if (entries.some(e => jrcPath(e.path) || fur?.isFurunoPath(e.path) || dm100()?.isRecordPath(e.path))) throw coreError('vdr.multipleRoots');
+      if (entries.some(e => jrcPath(e.path) || fur?.isBlockPath(e.path) || dm100()?.isRecordPath(e.path))) throw coreError('vdr.multipleRoots');
       return checkUnread(await hl.indexEntries(entries, onProgress, options, READS));
     }
     const dm = dm100();
     if (dm && candidates.some(e => dm.isRecordPath(e.path))) {
-      if (entries.some(e => jrcPath(e.path) || fur?.isFurunoPath(e.path))) throw coreError('vdr.multipleRoots');
+      if (entries.some(e => jrcPath(e.path) || fur?.isBlockPath(e.path))) throw coreError('vdr.multipleRoots');
       return checkUnread(await dm.indexEntries(entries, onProgress, options, READS));
     }
     const legacy = [], modern = [], roots = new Set();
@@ -430,7 +430,7 @@
     result.reused = reused;
     result.unread = unread;
     // A stamped log always has a header. An empty one stays in the inventory (the recording id counts it) and is named.
-    if (Object.keys(result.audio).length) for (const l of result.logs) if (l.format === 'stamped' && l.size === 0) unread.push({ path: l.path, start: l.start, until: l.start + 60000, sentences: true, error: coreError('vdr.logFormat', { path: l.path, position: 0 }) });
+    if (Object.keys(result.audio).length) for (const l of result.logs) if (l.format === 'stamped' && l.size === 0) unread.push({ path: l.path, start: l.start, until: l.start + 60000, sentences: true, error: coreError('vdr.fileEmpty', { path: l.path }) });
     return checkUnread(sortIndex(result));
   }
 

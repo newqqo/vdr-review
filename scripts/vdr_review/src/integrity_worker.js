@@ -11,6 +11,7 @@ self.onmessage = async ({ data }) => {
     if (data.furuno) {
       const r = await VDRFuruno.JOBS[data.furuno](data.job, VDRPackage.sha256, inputsSeen);
       if (r.r?.errors) r.r.errors = r.r.errors.map(x => ({ ...x, error: VDRI18n.plainError(x.error) }));
+      if (r.r?.unread) r.r.unread.error = VDRI18n.plainError(r.r.unread.error);
       self.postMessage({ id: data.id, r });
       return;
     }
