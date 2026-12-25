@@ -3,7 +3,7 @@
 const fs = require('node:fs'), path = require('node:path'), { createHash } = require('node:crypto');
 const src = name => path.resolve(__dirname, '../scripts/vdr_review/src', name), read = name => fs.readFileSync(src(name), 'utf8');
 const sha256 = async b => createHash('sha256').update(Buffer.from(b)).digest('hex');
-global.DSP = require(src('dsp.js')); global.VDRListen = require(src('listen.js')); global.VDRProject = { sha256 };
+global.DSP = require(src('dsp.js')); global.VDRListen = require(src('listen.js')); global.VDRMp4 = require(src('mp4.js')); global.VDRProject = { sha256 };
 const S = require(src('stream.js')), PLAYER = require(src('player.js')), W0 = Date.UTC(2031, 0, 1);
 const pause = () => new Promise(done => setTimeout(done, 0));
 
@@ -50,15 +50,15 @@ class Media extends EventTarget {
   removeAttribute() { this.src = ''; }
 }
 /** The sound part and the start of the video export, with a store of its own. */
-function video({ seconds, readRange, cancel = { hidden: true }, made = [], channels = ['A'], ofs = () => 0 }) {
+function video({ seconds, readRange, cancel = { hidden: true }, made = [], channels = ['A'], ofs = () => 0, sides = {}, wav = null }) {
   const nodes = { exportCancel: cancel }, $ = id => nodes[id] ||= { disabled: false }, said = [], saved = [], told = [];
   global.VideoEncoder ||= class {}; global.AudioEncoder ||= class {};
-  const text = read('export_video.js').replace('const pcm = await sound(names, from, to, ok);', 'made.push(await sound(names, from, to, ok)); made.zero = zero; return new Blob([]);');
+  const text = read('export_video.js').replace('const videoConfig = await hear();', 'made.push(await sound(names, from, to, ok)); made.zero = zero; return new Blob([]);');
   const uiError = (key, params) => Object.assign(new Error(key), { uiKey: key, params });
-  class Offline { async decodeAudioData(wav) { return (wav.byteLength - 44) / 2; } }
+  class Offline { async decodeAudioData(bytes) { wav?.(bytes); return (bytes.byteLength - 44) / 2; } }
   Function('VDRViewUtil', 'OfflineAudioContext', 'VDRI18n', 'made', text + ';return VDRExportVideo')({}, Offline, { getLocale: () => 'en' }, made).create({ $, osel: { value: '' }, tr: (k, p) => JSON.stringify([k, p]), esc: x => x, html: (id, f) => { said.push(f()); }, text: (id, k) => { said.push(k); },
     errorText: e => e.uiKey + (e.params?.file ? ' ' + e.params.file : ''), uiError, fmtDT: () => '2031-01-01 00:00:00', CHS: {}, DUR: 3600, NAME: 'X', timeAt: place => W0 / 1000 + place + ofs(),
-    au: { mix: { sides: {} }, pause() {} }, store: { readRange }, range: { seconds: () => seconds, channels: () => channels }, downloadArchive(name) { saved.push(name); }, downloaded(name) { told.push(name); } });
+    au: { mix: { sides }, pause() {} }, store: { readRange }, range: { seconds: () => seconds, channels: () => channels }, downloadArchive(name) { saved.push(name); }, downloaded(name) { told.push(name); } });
   return { run: nodes.exportVideo.onclick, said, made, saved, told };
 }
 
@@ -147,6 +147,13 @@ const cases = {
     // A clock correction that comes while the sound is read: the pictures keep the one there was when the button was pressed, as the name of the file does.
     let shift = 5;
     const corrected = video({ seconds: [0, 60], readRange: async (...x) => { shift = 62.5; return readRange(...x); }, ofs: () => shift }); await corrected.run(); out.corrected = [corrected.made.zero - W0 / 1000, shift];
+    // Two minutes and a bit, each channel in its ear: what the browser is given is the head and then every sample once, in order.
+    const value = (name, i) => (i % 9973) * (name === 'A' ? 1 : -1), exact = async (name, a, b) => { const from = Math.round(a * 8000); return { pcm: Int16Array.from({ length: Math.round(b * 8000) - from }, (_, i) => value(name, from + i)), rate: 8000, unread: [], qa: { bad: [] } }; };
+    out.wav = [];
+    for (const channels of [['A'], ['A', 'C']]) await video({ seconds: [3.5, 130.25], readRange: exact, channels, sides: channels.length > 1 ? { A: 'left', C: 'right' } : {}, wav: bytes => {
+      const head = Buffer.from(bytes, 0, 44), x = new Int16Array(bytes, 44), n = channels.length;
+      out.wav.push([head.toString('latin1', 0, 4), head.readUInt16LE(22), head.readUInt32LE(24), head.readUInt32LE(40) === 2 * x.length, x.length / n, x.every((v, i) => Math.abs(v - value(channels[i % n], 28000 + Math.floor(i / n))) <= 1)]);
+    } }).run();
     out.names = [];
     for (const channels of [['A'], ['A', 'C']]) { const v = video({ seconds: [0, 1], readRange, channels }); await v.run(); out.names.push(...v.saved); (out.told ||= []).push(...v.told); }
     return out;

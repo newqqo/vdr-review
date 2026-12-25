@@ -75,7 +75,7 @@ English version below.
 | | `export_text.js` | 逐字稿的文字檔：核聽表 CSV（每句一列，附當時的船況）與字幕 SRT。句子由 `editor.js` 提供。可在 Node 載入。 |
 | | `handin.js` | 交出成果：可列印核聽表、複製到 Word／Excel、核聽成果（ZIP）、交接檢查、表格 CSV、字幕與一句的錄音，以及說明做好了哪個檔。表與字幕的內容由 `report.js` 與 `export_text.js` 寫，聲音由 `export_wav.js` 做；由 `editor.js` 建立。可在 Node 載入。 |
 | | `export_wav.js` | 匯出聲道 WAV、轉錄時間對照與來源清單（ZIP，可含多個聲道）。 |
-| | `export_video.js`、`mp4.js` | 把一段時間畫成影片：畫面、AIS 船位圖、船況、勾選聲道的逐字稿與聲音，用瀏覽器的 WebCodecs 編碼；`mp4.js` 只排 MP4 檔案結構，可在 Node 測試。 |
+| | `export_video.js`、`mp4.js` | 把一段時間畫成影片：畫面、AIS 船位圖、船況、勾選聲道的逐字稿與聲音，用瀏覽器的 WebCodecs 編碼；`mp4.js` 收下編碼好的資料（每秒一個 Blob，不留在頁面的記憶體）並排出 MP4 檔案結構，可在 Node 測試。 |
 
 ### 畫面模組怎麼接
 
@@ -198,7 +198,7 @@ the build and tests work, and where a new VDR format plugs in. See [GUIDE.en.md]
 | | `export_text.js` | The transcript as text files: the review CSV, a row for each line with the ship's values at that moment, and the subtitles (SRT) of a channel. The lines come from `editor.js`. Loads in Node. |
 | | `handin.js` | What is handed in: the printable transcript, the table for Word and Excel, the results package (ZIP), the handover check, the review CSV, the subtitles and the sound of one line, and the messages that name the file made. `report.js` and `export_text.js` write what stands in the files, `export_wav.js` makes the sound; created by `editor.js`. Loads in Node. |
 | | `export_wav.js` | Channel WAV export with the alignment file and the source receipt; one ZIP for several channels. |
-| | `export_video.js`, `mp4.js` | Draws a stretch of time as a video: screens, an AIS plot, the ship's state, the transcript and sound of the channels ticked, encoded by the browser's WebCodecs. `mp4.js` only lays out the MP4 file and is testable in Node. |
+| | `export_video.js`, `mp4.js` | Draws a stretch of time as a video: screens, an AIS plot, the ship's state, the transcript and sound of the channels ticked, encoded by the browser's WebCodecs. `mp4.js` takes in what is encoded (one Blob a second, outside the memory of the page) and lays out the MP4 file; it is testable in Node. |
 
 ### How the views are wired
 

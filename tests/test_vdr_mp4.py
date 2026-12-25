@@ -40,6 +40,18 @@ def test_pictures_sent_out_of_order_keep_their_own_time():
     assert r["ctts"] == [[1, 0], [1, 45000], [2, -22500], [1, 45000], [2, -22500]] and r["keys"] == [1]
 
 
+def test_the_file_is_byte_for_byte_the_one_made_from_all_samples_at_once():
+    # The sums of 1.60.0, whose samples carried their bytes themselves: a minute with sound, pictures that change places across a second, and a single one.
+    assert case("sums") == ["d7460b6b54f082a98c4c6b4d8bd4fc1a596433c71fd0b69360b4f9b04a4b9c59", "2e6e2b1019795d7c3d03f8c7afced50dd786885a77c587f31674b919c6b41ed9",
+                            "9f32e30d09fbe5399ac5f138ddeaec9e4aa1140a217311874794ff58c852c18b"]
+
+
+def test_what_is_encoded_goes_into_blobs_and_is_not_copied_for_the_file():
+    r = case("blobs")
+    # Ten seconds and one picture: one Blob a second. The file is its three heads and eleven pieces of them, without a new Blob of bytes.
+    assert (r["taken"], r["whole"], r["more"]) == (11, 1, 0) and r["kinds"] == ["head"] * 3 + ["blob"] * 11
+
+
 def test_only_lines_heard_in_the_piece_are_on_the_page():
     code = "const s=require('fs').readFileSync(process.argv[1],'utf8'),f=eval(/const within = ([^;]+);/.exec(s)[1]),c=(start,end)=>f({start,end},10,20);" \
         "console.log(JSON.stringify([c(8,10.05),c(9,10.5),c(12,13),c(19.9,22),c(19.5,22),c(9.9,10.1),c(21,22),c(15,15)]))"
