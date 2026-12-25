@@ -1,6 +1,7 @@
 // MIT. Verify the screen inventory, and unpack and check FURUNO blocks, on a
 // background thread. Read the immutable File here so queued jobs do not retain
-// a copy of every large HLD-B recording or block.
+// a copy of every large HLD-B recording or block; small FURUNO files come as
+// bytes, read by the page.
 const inputsSeen = new Map(); // digital and analog input settings already read, the same in most blocks
 self.onmessage = async ({ data }) => {
   let result;

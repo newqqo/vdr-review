@@ -93,9 +93,9 @@ const cases = {
     const diag=X.parseDiagnostics(await bytesOf(d.file),d.start);
     const log=X.parseLog(await bytesOf(net[0].file),net[0].start);
     const s=info.periods[0],cache=new Map([[e.path,{vee:info}]]);
-    const again=await X.indexEntries([e],null,{hash,known:cache});
+    const again=await X.indexEntries([e],null,{hash,known:cache},V);
     s.network.end=s.layout.end+1;
-    const changed=await X.indexEntries([e],null,{hash,known:cache});
+    const changed=await X.indexEntries([e],null,{hash,known:cache},V);
     const hashes=await Promise.all([...net,d].map(async f=>(await hash(await f.file.arrayBuffer()))===f.sha256));
     return {v:x.vee,net:log.map(r=>[r.port,r.t-net[0].start,V.checksumOk(r.s)]),hashes,
       logs:x.logs.map(f=>!!f.prev),diagnostics:[x.veeDiagnostics.length,diag[0].port,diag[0].t-d.start],

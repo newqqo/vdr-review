@@ -61,7 +61,7 @@ const FRAMES_PER_CHANNEL = 9;
 const MAX_SPREAD_S = 0.5;
 const PERIOD_S = 15;
 const MAX_DAYS_FROM_MEDIAN = 400;
-const READ_CONCURRENCY = 4;
+const PERIODS_AT_ONCE = 4;   // each may hold a window of 2 MiB, or the whole period
 
 const u16 = (b, o) => b[o] | b[o + 1] << 8;
 const u32 = (b, o) => (b[o] | b[o + 1] << 8 | b[o + 2] << 16 | b[o + 3] << 24) >>> 0;
@@ -299,8 +299,9 @@ function parseLog(bytes, start, path = '', prev = null) {
 // Both slices contribute to a joined line. Check each against its own
 // indexed digest and put only provenance and counts in the receipt.
 async function readLog(f, digest) {
-  const bytes = await verifiedBytes(f, digest);
-  const prev = !f.member && f.prev ? await verifiedBytes(f.prev, digest) : null;
+  const own = verifiedBytes(f, digest), before = !f.member && f.prev ? verifiedBytes(f.prev, digest) : null;
+  before?.catch(() => {});   // the error of the section itself comes first
+  const bytes = await own, prev = await before;
   const r = parseLog(bytes, f.start, f.path, prev);
   return { r, source: { file: f.path, bytes: bytes.length, sha256: f.sha256, skipped_lines: r.skipped,
     ...(f.member ? { member: f.member } : {}),
@@ -452,19 +453,6 @@ function layoutChannel(files, rate) {
   return runs(files, rate, 'stamp', MAX_SPREAD_S, true).map(r => ({ first_period_utc: new Date(r[0].period).toISOString(), periods: r.length, ...centre(r, rate, 'stamp') }));
 }
 
-function mapLimit(items, limit, fn, onDone) {
-  const out = new Array(items.length);
-  let next = 0, done = 0, failed = false;
-  const worker = async () => {
-    while (!failed && next < items.length) {
-      const i = next++;
-      try { out[i] = await fn(items[i], i); } catch (error) { failed = true; throw error; }
-      if (failed) return;
-      onDone?.(++done, items.length);
-    }
-  };
-  return Promise.all(Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, worker)).then(() => out);
-}
 const HEX64 = /^[0-9a-f]{64}$/;
 // 保留的索引：只在每個欄位都合理時沿用（建索引的結果，不含任何內容）。
 function validKnown(v, size) {
@@ -546,7 +534,7 @@ function sectionReader(file, start, end) {
   };
 }
 
-async function readIndex(e, onProgress, options) {
+async function readIndex(e, onProgress, options, mapLimit) {
   const file = e.file, size = e.size ?? file.size, markers = [];
   const chunks = Math.ceil(size / CHUNK);
   for (let k = 0; k < chunks; k++) {
@@ -573,7 +561,7 @@ async function readIndex(e, onProgress, options) {
   }
   const hash = options.hash || (async () => null);
   let done = 0, until = 0, nextReader;
-  await mapLimit(periods, READ_CONCURRENCY, async (p, i) => {
+  await mapLimit(periods, PERIODS_AT_ONCE, async (p, i) => {
     // mapLimit starts periods in order. Capture the reader before yielding.
     // At most four 2 MiB windows can be live. Very long periods fall back
     // to reading only their indicated sections.
@@ -686,14 +674,14 @@ async function readIndex(e, onProgress, options) {
     markers: [markers.length, orphan] };
 }
 
-async function indexEntries(entries, onProgress, options = {}) {
+async function indexEntries(entries, onProgress, options = {}, { mapLimit }) {
   const vees = entries.filter(e => isVeePath(e.path));
   if (vees.length > 1) throw coreError('vdr.multipleRoots');
   const e = vees[0], skipped = entries.filter(x => x !== e).map(x => x.path);
   if (!e.file?.slice) throw coreError('vee.read', { path: e.path });
   const size = e.size ?? e.file.size, k = options.known && typeof options.known.get === 'function' ? options.known.get(e.path) : null;
   const reused = validKnown(k, size);
-  const index = reused ? k.vee : await readIndex(e, onProgress, options);
+  const index = reused ? k.vee : await readIndex(e, onProgress, options, mapLimit);
   // 時段時間不合理（離全檔中位數超過 MAX_DAYS_FROM_MEDIAN 天，或缺）的整段不用。
   const times = index.periods.map(p => p.t).filter(Number.isFinite).sort((a, b) => a - b), median = times[times.length >> 1];
   const ok = index.periods.filter(p => Number.isFinite(p.t) && Math.abs(p.t - median) <= MAX_DAYS_FROM_MEDIAN * 86400000).sort((a, b) => a.t - b.t || a.at - b.at);
