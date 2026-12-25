@@ -17,7 +17,7 @@ def run_node(code):
 global.crypto=require('node:crypto').webcrypto;
 global.VDR=require('{SRC}/vdr.js');
 global.DSP=require('{SRC}/dsp.js');
-const S=require('{SRC}/stream.js');
+const S=require('{SRC}/stream.js'),PLAYER=require('{SRC}/player.js');
 const crypto=require('node:crypto');
 const epoch=Date.UTC(2026,0,5,20);
 function legacy(value=1,rate=8000){{
@@ -238,7 +238,7 @@ const st=store([record(0),record(1),record(2)],180);
 // A second channel's metadata/readRange maps to the same synthetic recording.
 st.channels.C2=st.channels.C1;
 const read=st.readRange;st.readRange=(ch,...args)=>read('C1',...args);
-const native=new FakeAudio(),p=S.createPlayer({element:native,store:st,channel:'C1'});
+const native=new FakeAudio(),p=PLAYER.create({element:native,store:st,channel:'C1'});
 await p.ready;const initial={paused:p.paused,plays:native.plays,time:p.currentTime,duration:p.duration};
 await p.prepare(75.5);const sought={time:p.currentTime,native:native.currentTime};
 await p.setChannel('C2');const switched={time:p.currentTime,channel:p.channel,paused:p.paused};
@@ -258,7 +258,7 @@ console.log(JSON.stringify({initial,sought,switched,playing,boundary}));
 
 def test_player_stops_at_the_end_after_a_jump_there_and_begins_again_where_it_is_told():
     result = run_node("""
-const st=store([record(0),record(1)],120),native=new FakeAudio(),p=S.createPlayer({element:native,store:st,channel:'C1'}),events=[],out={};
+const st=store([record(0),record(1)],120),native=new FakeAudio(),p=PLAYER.create({element:native,store:st,channel:'C1'}),events=[],out={};
 for(const type of ['pause','ended'])p.addEventListener(type,()=>events.push(type));
 const see=()=>[p.currentTime,p.paused,p.ended];
 await p.ready;await p.prepare(100);await p.play();const plays=native.plays;
@@ -278,7 +278,7 @@ console.log(JSON.stringify(out));
 def test_an_error_in_one_listener_stops_neither_the_others_nor_the_sound():
     result = run_node("""
 const told=[];process.on('uncaughtException',e=>told.push(e.message));
-const st=store([record(0),record(1)],120),native=new FakeAudio(),p=S.createPlayer({element:native,store:st,channel:'C1'}),heard=[];
+const st=store([record(0),record(1)],120),native=new FakeAudio(),p=PLAYER.create({element:native,store:st,channel:'C1'}),heard=[];
 await p.ready;
 p.addEventListener('timeupdate',()=>{throw new Error('a panel')});p.addEventListener('timeupdate',()=>heard.push(p.currentTime));
 await p.prepare(75);await p.play();const playing=!p.paused;await new Promise(r=>setTimeout(r));
@@ -300,7 +300,7 @@ console.log(JSON.stringify(out));
 def test_player_rapid_seeks_only_apply_latest_result_and_pause_stays_paused():
     result = run_node("""
 const st=store([record(0),record(1),record(2),record(3)],240,{decodeG726:async(ch,job)=>{await new Promise(r=>setTimeout(r,5));return decoder(ch,job)}});
-const native=new FakeAudio(),p=S.createPlayer({element:native,store:st,channel:'C1'});
+const native=new FakeAudio(),p=PLAYER.create({element:native,store:st,channel:'C1'});
 await p.ready;
 const a=p.prepare(65),b=p.prepare(125),c=p.prepare(185.25);
 await Promise.all([a,b,c]);
@@ -317,7 +317,7 @@ console.log(JSON.stringify({time:p.currentTime,native:native.currentTime,paused:
 def test_player_runtime_media_error_pauses_and_reports_without_losing_position():
     result = run_node("""
 const st=store([record(0),record(1)],120),native=new FakeAudio(),messages=[];
-const p=S.createPlayer({element:native,store:st,channel:'C1',status:m=>messages.push(m)});
+const p=PLAYER.create({element:native,store:st,channel:'C1',status:m=>messages.push(m)});
 await p.ready;await p.prepare(75.25);await p.play();
 native.error={code:3};native.fire('error');
 const failed={time:p.currentTime,paused:p.paused,seeking:p.seeking,error:p.error.message,message:messages.at(-1)};
@@ -343,7 +343,7 @@ class SlowAudio extends FakeAudio{
 }
 async function run(act){
  const st=store([record(0),record(1),record(2)],180),native=new SlowAudio(),messages=[],errors=[];
- const p=S.createPlayer({element:native,store:st,channel:'C1',status:m=>{if(m)messages.push(m)}});
+ const p=PLAYER.create({element:native,store:st,channel:'C1',status:m=>{if(m)messages.push(m)}});
  p.addEventListener('error',()=>errors.push(p.error.message));
  await p.ready;messages.length=0;
  const rejected=await act(p,native);await new Promise(r=>setTimeout(r,60));
@@ -835,7 +835,7 @@ const st=store([record(0),record(1)],120),actual=st.readRange;
 let release;
 const gate=new Promise(r=>{release=r}),calls=[];
 st.readRange=async(ch,start,...args)=>{calls.push(start);if(start===60)await gate;return actual(ch,start,...args)};
-const native=new FakeAudio(),p=S.createPlayer({element:native,store:st,channel:'C1'});
+const native=new FakeAudio(),p=PLAYER.create({element:native,store:st,channel:'C1'});
 await p.ready;await p.play();
 native.currentTime=60;native.fire('ended');
 const seeking=p.seeking;release();await p.prepare();
@@ -848,7 +848,7 @@ def test_player_does_not_request_empty_tail_shorter_than_half_a_sample():
     result = run_node("""
 const st=store([record(0)],60.00002),actual=st.readRange,calls=[];
 st.readRange=async(ch,start,...args)=>{calls.push(start);return actual(ch,start,...args)};
-const native=new FakeAudio(),p=S.createPlayer({element:native,store:st,channel:'C1'});
+const native=new FakeAudio(),p=PLAYER.create({element:native,store:st,channel:'C1'});
 await p.ready;await p.play();await tick();native.currentTime=60;native.fire('ended');await tick();
 console.log(JSON.stringify({calls,ended:p.ended,paused:p.paused,final:p.currentTime===p.duration,error:p.error}));p.destroy();
 """)

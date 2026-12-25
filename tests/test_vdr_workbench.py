@@ -1421,7 +1421,7 @@ def test_player_seek_reason_distinguishes_user_channel_and_automatic_buffer():
     result = run_player_node("""
 const st=store([record(0),record(1),record(2)],180);st.channels.C2=st.channels.C1;
 const read=st.readRange;st.readRange=(ch,...args)=>read('C1',...args);
-const native=new FakeAudio(),p=S.createPlayer({element:native,store:st,channel:'C1'}),events=[];
+const native=new FakeAudio(),p=PLAYER.create({element:native,store:st,channel:'C1'}),events=[];
 await p.ready;
 function changed(e){events.push({type:e.type,reason:e.reason,repeat:e.repeat===true,target:e.target===p,current:e.currentTarget===p,bound:this===p});}
 p.addEventListener('seeking',changed);p.addEventListener('seeked',changed);
@@ -1449,7 +1449,7 @@ def test_player_seek_event_listener_once_remove_and_rapid_seek_latest_reason_are
 const st=store([record(0),record(1),record(2),record(3)],240,
  {decodeG726:async(ch,job)=>{await new Promise(r=>setTimeout(r,5));return decoder(ch,job)}});
 st.channels.C2=st.channels.C1;const read=st.readRange;st.readRange=(ch,...args)=>read('C1',...args);
-const native=new FakeAudio(),p=S.createPlayer({element:native,store:st,channel:'C1'});
+const native=new FakeAudio(),p=PLAYER.create({element:native,store:st,channel:'C1'});
 await p.ready;let once=0,removed=0;const events=[],fn=()=>removed++;
 p.addEventListener('seeked',()=>once++,{once:true});p.addEventListener('seeked',fn);p.removeEventListener('seeked',fn);
 p.addEventListener('seeked',e=>events.push({reason:e.reason,time:p.currentTime}));

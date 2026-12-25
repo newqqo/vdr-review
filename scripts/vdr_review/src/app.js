@@ -1461,7 +1461,7 @@ async function startMain({ W0, W1, incident, nav, ais, CHS, store }) {
     catch (e) { if (!e.workerFailure) throw e; }
     return VDRListen.mix(parts, options);
   };
-  const au = VDRStream.createPlayer({ element: $('au'), store, channel: sel.value, mix, status: (value, meta) => {
+  const au = VDRPlayer.create({ element: $('au'), store, channel: sel.value, mix, status: (value, meta) => {
     if (meta?.key && meta.paramKeys) html('playstatus', () => esc(VDRI18n.errorText({ i18nKey: meta.key, i18nParams: meta.params, i18nParamKeys: meta.paramKeys })));
     else if (meta?.key) text('playstatus', meta.key, meta.params, true); else rawText('playstatus', value);
   } });
