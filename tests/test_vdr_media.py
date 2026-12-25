@@ -41,6 +41,15 @@ console.log(JSON.stringify({
     assert result["day2"][1] - result["day2"][0] == 600000
 
 
+def test_the_second_in_which_the_recording_begins_can_be_the_time_of_the_incident():
+    # The time is typed in whole seconds, the first sound comes within one.
+    result = run_node("""
+const first=Date.UTC(2026,9,23,1,10,0,123),at=clock=>M.eventWindow([first,first+300000],'2026-10-23',clock,1,28800);
+console.log(JSON.stringify({begins:at('09:10:00').map(t=>t-first),before:failure(()=>at('09:09:59'))}));
+""")
+    assert result["begins"] == [0, 59877] and result["before"]
+
+
 @pytest.mark.parametrize(("day", "clock", "minutes", "tz"), [
     ("2026-02-30", "09:12", "5", "28800"),
     ("2026-10-23", "24:00", "5", "28800"),

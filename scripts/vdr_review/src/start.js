@@ -586,7 +586,8 @@
       if ($('evt').value.trim()) { setWindowFromEvent(); if (P.eventError) { const error = P.eventError; html('loadmsg', () => errHTML(errorText(error))); return null; } }
       const W0 = fieldTime('wstart'), W1 = fieldTime('wend'), no = refusal(W0, W1);
       if (no) { html('loadmsg', () => errHTML(tr(no))); return null; }
-      const incident = $('evt').value.trim() ? parseDT(eventDay() + ' ' + ReviewState.withColons($('evt').value)) : null;
+      const typed = $('evt').value.trim() ? parseDT(eventDay() + ' ' + ReviewState.withColons($('evt').value)) : null;
+      const incident = typed != null && typed < W0 && W0 < typed + 1000 ? W0 : typed;   // the second in which the recording begins
       S.loading = true; P.picker = null;
       $('loadmsg').setAttribute?.('aria-busy', 'true'); // the steps are not read out one by one, a reason to stop is
       $('loadbtn').disabled = true;

@@ -30,7 +30,7 @@ async function open(records, { to = 600, cues = {}, inputs = null, extras = null
   const nodes = {}, shown = {}, saved = {}, W0 = T0, W1 = T0 + to * 1000;
   let offset = 0;
   const node = id => nodes[id] ||= { value: '', open: true, dataset: {}, classList: { toggle() {}, add() {}, remove() {} }, querySelector: () => null, querySelectorAll: () => [], closest: () => null, addEventListener() {}, setAttribute() {} };
-  VDRViewUtil.download = (name, blob) => { if (saved.fails) throw Error('MADE UP REASON'); saved.blob = blob; };
+  VDRViewUtil.download = (name, blob) => { if (saved.fails) throw Error('MADE UP REASON'); Object.assign(saved, { name, blob }); };
   const fmtDTAt = (ms, zone) => new Date(ms + zone * 1000).toISOString().slice(0, 19).replace('T', ' ');
   const page = { $: node, tr, esc: VDRReport.esc || (s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;')), html: (id, draw) => { shown[id] = draw(); }, text: (id, key, params) => { shown[id] = tr(key, params); }, errorText: String,
     fmtDT: ms => fmtDTAt(ms, 0), fmtDTAt, fmtClock: seconds => clock(seconds * 1000, 21), sourceLabel: String, screenLabel: String, confText: c => c.name || '', chInputs: () => [], infoNote: () => '',
@@ -51,7 +51,7 @@ async function open(records, { to = 600, cues = {}, inputs = null, extras = null
       const well = await press(); saved.fails = true;
       return { well, badly: await press().catch(String) };
     },
-    async csv() { await node('seqCsv').onclick(); return (await saved.blob.text()).split('\r\n').slice(1); }, marks: S.eventMarks.length };
+    async csv() { await node('seqCsv').onclick(); return (await saved.blob.text()).split('\r\n').slice(1); }, named: () => [shown.playstatus, saved.name], marks: S.eventMarks.length };
 }
 const traffic = to => Array.from({ length: Math.ceil(to / 50) }, (_, i) => rec(i * 50, 'ZZMTW,20,C'));
 /** The sentences in a recording of ten minutes that holds something else all the time. */
@@ -104,6 +104,11 @@ const cases = {
   async hole() {
     const door = (second, state) => rec(second, `ZZDOR,E,,WT,CC,001,002,${state},O,MADE UP DOOR`), bell = (second, lever) => rec(second, `ZZETL,,O,${lever},20,B,1`);
     return (await open([alr(0, 'A1', 'V', 'MADE UP FIRE'), door(0, 'C'), bell(0, '05'), ...traffic(100), rec(1000, 'ZZMTW,20,C'), alr(1010, 'A1', 'A', 'MADE UP FIRE'), door(1010, 'O'), bell(1010, '00'), rec(1060, 'ZZMTW,20,C'), alr(1080, 'A1', 'V', 'MADE UP FIRE')], { to: 1200 })).list();
+  },
+  /** The message beside the play bar and the file it is about: for the list of events, then for the table by alarm, which the same button saves. */
+  async named() {
+    const view = await open(among(alr(100, '001', 'A', 'MADE UP'), alr(200, '001', 'V', 'MADE UP'))); await view.csv(); const events = view.named();
+    view.alarms(); await view.csv(); return [events, view.named()];
   },
   /**
    * Half ahead, at 115 s stop, at 155 s full astern, at 400 s stop: heard every ten seconds with the answer half a second behind, every second,

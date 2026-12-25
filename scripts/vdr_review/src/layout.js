@@ -535,6 +535,8 @@ const VDRLayout = (() => {
     const shown = () => JSON.stringify([state, ...['edcompact', 'editmode', 'mapDraw'].flatMap(id => [$(id), ...$(id).querySelectorAll('input')].map(e => e.checked))]);
     // The chosen layout as it comes, or as it was saved. The others keep their changes. With nothing to put back, the layout the tool starts with.
     $('resetLayout').onclick = () => {
+      // An enlarged area goes back first, and nothing else: what it covered is still as it was left. Pressed again, the rest.
+      if (full()) { enlarge(state.full); notice('restored'); return; }
       const { name, mine, trees: { [state.name]: changed, ...trees } } = state, was = shown(), keyed = VDRViewUtil.byKey($('resetLayout'));
       if (changed) remember(); else before = null;
       state = { ...usual(), name, mine, trees }; openFirst();

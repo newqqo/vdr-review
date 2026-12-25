@@ -1,6 +1,15 @@
 // Cases for the ruler (measure.js), run by test_vdr_measure.py.
 const m = require('../scripts/vdr_review/src/measure.js');
 const round = (v, n = 1) => +v.toFixed(n);
+/** Measuring on a picture of the page, 400 by 300 pixels; `said` is the length in the field, the reading and the line about the scale. */
+function screen() {
+  const el = () => ({ value: '', textContent: '', classList: { toggle() {} }, setAttribute() {}, toggleAttribute() {}, querySelectorAll: () => [], addEventListener() {}, focus() {}, blur() {}, ownerDocument: {},
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 400, height: 300 }), naturalWidth: 400, naturalHeight: 300 });
+  const nodes = {}, $ = id => nodes[id] ||= el(), ruler = m.onScreen({ $, tr: key => key, shown: () => ({ key: 'D1', time: 'now' }) });
+  const said = () => [nodes.radarLength.value, nodes.radarReading.textContent];
+  return { nodes, said, at: (x, y) => ruler.click({ clientX: x, clientY: y }), type: text => { nodes.radarLength.value = text; nodes.radarLength.onchange(); return said(); }, scale: () => nodes.radarScaleFrom.textContent };
+}
+
 const cases = {
   between() {
     const at = (a, b) => { const r = m.between(a, b); return [round(r.metres), round(r.bearing)]; };
@@ -16,13 +25,16 @@ const cases = {
   },
   // A double click leaves a line without a length: a length typed for it sets no scale.
   doubled() {
-    const el = () => ({ value: '', textContent: '', classList: { toggle() {} }, setAttribute() {}, toggleAttribute() {}, querySelectorAll: () => [], addEventListener() {}, focus() {}, blur() {}, ownerDocument: {},
-      getBoundingClientRect: () => ({ left: 0, top: 0, width: 400, height: 300 }), naturalWidth: 400, naturalHeight: 300 });
-    const nodes = {}, $ = id => nodes[id] ||= el(), ruler = m.onScreen({ $, tr: key => key, shown: () => ({ key: 'D1', time: 'now' }) });
-    const at = (x, y) => ruler.click({ clientX: x, clientY: y }), said = () => [nodes.radarLength.value, nodes.radarReading.textContent], type = text => { nodes.radarLength.value = text; nodes.radarLength.onchange(); return said(); };
+    const { nodes, at, said, type } = screen();
     nodes.radarMeasure.onclick(); at(50, 50); at(50, 50); const none = type('3');
     at(50, 50); at(250, 50);
     return { none, before: said(), set: type('3') };
+  },
+  /** What it asks for: a known distance as long as there is no scale, then how long that line is, and any distance once there is a scale. */
+  asks() {
+    const { nodes, at, said, type, scale } = screen(), press = () => { nodes.radarMeasure.onclick(); return said()[1]; }, first = press();
+    at(50, 50); at(250, 50); const length = scale(); type('3'); press();
+    return { first, length, then: press() };
   },
   clicks() {
     const seen = [], line = m.twoClicks(l => seen.push(l && [l.from, l.to, l.done]));

@@ -205,10 +205,19 @@ def test_the_list_has_the_distance_between_the_hulls_beside_the_name_and_begins_
     # The large ship comes before the tug, whose antenna is nearer. Without a size or a heading, over a mile away, and where the place
     # between two reports is not known, there is no such distance: those vessels stand where the distance of the antennas puts them.
     assert r["rows"] == [["1", 73, 90], ["2", 38, 110], ["3", None, 60], ["4", None, 70], ["5", 1680, 1697], ["6", None, 1897], ["7", None, 100]]
-    assert r["order"] == "2341756" and r["heads"] == ["name", "hull", "mmsi", "range"] and r["written"] == ["unknownVessel", "38", "2"]
+    assert r["order"] == "2341756" and r["heads"] == ["name", "hull", "side", "mmsi"] and r["written"] == ["unknownVessel", "38", "targets.side.beamS 90"]
     assert r["unknown"] == [0, 0, 0], "the own size, heading or position is missing"
     assert r["noOwn"] == "1234567"
     assert r["texts"] == [148, 148, 144, 141], "once a second while playing, at the moment where it stops, and with a corrected size of the own ship"
+
+
+def test_the_list_says_on_which_side_of_the_own_ship_a_vessel_lies():
+    # The bearing alone is from north: beside it stands the side of the ship, eight parts of 45 degrees around her bow, with the angle from the bow.
+    now, period = case("sides")["known"]
+    parts = {"ahead": [0, 22, 338, 359], "bowS": [23, 67], "beamS": [68, 90], "quarterS": [113, 157], "astern": [158, 180], "quarterP": [203], "beamP": [270], "bowP": [337]}
+    assert now == {str(a): "targets.side.%s %d" % (part, min(a, 360 - a)) for part, angles in parts.items() for a in angles}
+    assert period == now
+    assert set(map(tuple, map(dict.values, case("sides")["none"]))) == {("—",) * 15}, "nothing is said without a heading"
 
 
 def test_vessels_are_listed_by_their_true_distance():

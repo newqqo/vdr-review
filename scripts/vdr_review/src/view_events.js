@@ -443,10 +443,12 @@ function create(deps) {
     // filters, pagination or playback position when creating a handoff.
     return sequenceCsv(buildSeq(), defer);
   }
+  /** A page shows nothing of a download by itself: the file is named beside the play bar. @param {string} name @param {Blob} blob */
+  const save = (name, blob) => { download(name, blob); text('playstatus', 'radar.saved', { file: name }); };
   function exportSeq() {
     const name = NAME + tr('seq.csvSuffix'), csv = sequenceCsv(seqShown, true);
-    if (typeof csv === 'function') return csv(VDRProject.yieldTask, true).then(file => download(name, /** @type {Blob} */ (file)));
-    download(name, new Blob(['\uFEFF' + csv], { type: 'text/csv' }));
+    if (typeof csv === 'function') return csv(VDRProject.yieldTask, true).then(file => save(name, /** @type {Blob} */ (file)));
+    save(name, new Blob(['\uFEFF' + csv], { type: 'text/csv' }));
   }
   $('eventList').onclick = (e) => {
     const step = e.target.closest('[data-step]');
@@ -465,7 +467,7 @@ function create(deps) {
     clearTimeout(seqTimer); csvRuns = $('seqCsv').disabled = true;
     try {
       renderSeq();
-      if (byAlarm) download(alarms.name(), new Blob(['\uFEFF' + alarms.csv()], { type: 'text/csv' })); else await exportSeq();
+      if (byAlarm) save(alarms.name(), new Blob(['\uFEFF' + alarms.csv()], { type: 'text/csv' })); else await exportSeq();
     } catch (e) { text('playstatus', 'values.failed', { message: errorText(e) }); }
     finally { csvRuns = false; $('seqCsv').disabled = $('seqCopy').disabled; }
   };

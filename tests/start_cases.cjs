@@ -39,10 +39,10 @@ const off = p => INPUTS.filter(id => p.$(id).disabled);
 const cases = {
   // The choice as it was typed, or the reason why it cannot be loaded; then the page is not locked either.
   async choice() {
-    const run = async (typed = {}, work = () => {}) => { const p = page(minutes(12)); await p.pick(); for (const [id, value] of Object.entries(typed)) await p.type(id, value); work(p); const r = p.begin(); return typeof r[0] === 'string' ? [...r, off(p)] : r; };
+    const run = async (typed = {}, work = () => {}, sound = minutes(12)) => { const p = page(sound); await p.pick(); for (const [id, value] of Object.entries(typed)) await p.type(id, value); work(p); const r = p.begin(); return typeof r[0] === 'string' ? [...r, off(p)] : r; };
     const all = p => p.$('allRecording').onclick();
     return { nothing: page(minutes(12)).begin(), whole: await run(), typed: await run({ wstart: '08:03', wend: '0807', cname: ' SYNTHETIC ' }), accident: await run({ evt: '0806', span: '2' }), all: await run({ evt: '08:06', span: '2' }, all),
-      west: await run({ tz: '-3.5', wstart: '20:33', wend: '20:37' }),
+      west: await run({ tz: '-3.5', wstart: '20:33', wend: '20:37' }), first: await run({ evt: '08:00:00', span: '2' }, () => {}, minutes(12, T + 123)),
       refused: [await run({ tz: '5.30' }), await run({ wend: '8.7' }), await run({ wstart: '08:07', wend: '08:03' }), await run({ wstart: '08:40', wend: '08:50' }), await run({ wstart: '08:03', wend: '08:40' }), await run({ evt: '12:00' })] };
   },
   // While it loads nothing but "Cancel" can be pressed and no other folder is opened. After a failure the page is as it was, and it can be tried again.
