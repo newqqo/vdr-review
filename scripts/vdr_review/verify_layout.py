@@ -390,7 +390,8 @@ def small_fixes(page, browser, html: Path, folder: Path) -> dict:
     # Time buttons in the event table are at least 24 px tall.
     page.locator("#toolDock [data-tab=event]").click()
     page.locator("#eventList .etime").first.wait_for()
-    heights = page.locator("#eventList .etime").evaluate_all("bs=>bs.slice(0,8).map(b=>b.getBoundingClientRect().height)")
+    # Found and measured in one step: a moment after a line is typed the list is drawn anew.
+    heights = page.evaluate("[...document.querySelectorAll('#eventList .etime')].slice(0,8).map(b=>b.getBoundingClientRect().height)")
     assert heights and min(heights) >= 24, heights
     # The chart is drawn at its displayed size, so its 12 px labels are not squeezed.
     page.locator("#toolDock [data-tab=navigation]").click()
