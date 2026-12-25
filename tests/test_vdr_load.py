@@ -201,6 +201,14 @@ def test_a_corrected_chart_file_takes_the_place_of_the_earlier_one():
     assert r["later"] == r["unread"] == [[lights, 3]] and r["names"] == ["a.zip/light_P_2", "b.zip/light_P_1"]
 
 
+def test_names_from_files_reach_the_map_as_text():
+    r = case("mapTexts")
+    assert r["said"] == "完成" and r["missed"] == [], "a text for the map that this case does not go through"
+    assert r["places"] >= 24 and r["raw"] == []
+    # The layer list, the label beside the chosen vessel and the notes at the pointer.
+    assert r["named"] == ["addOverlay", "bindTooltip", "setTooltipContent"]
+
+
 def test_times_typed_and_charts_chosen_while_files_are_still_being_read_are_kept():
     r = case("early")
     whole = ["2030-01-01", "", "2030-01-01 08:00:00", "2030-01-01 08:06:00"]
