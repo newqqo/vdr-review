@@ -73,10 +73,10 @@ const VDRLayout = (() => {
       ...ids.map(id => tools[id].querySelector('summary')).filter(Boolean)]) if (el) calm(el);
     const notices = $('layoutNotice');
     let timer;
-    function notice(key) {
+    function notice(key, params = {}) {
       clearTimeout(timer);
-      notices.dataset.i18n = 'layout.' + key;
-      notices.textContent = VDRI18n.t(notices.dataset.i18n);
+      notices.dataset.i18n = 'layout.' + key; notices.dataset.i18nParams = JSON.stringify(params);
+      notices.textContent = VDRI18n.t(notices.dataset.i18n, params);
       notices.hidden = false;
       timer = setTimeout(() => { notices.hidden = true; }, 3200);
     }
@@ -427,7 +427,10 @@ const VDRLayout = (() => {
     for (const b of $('layoutNames').children) b.onclick = () => { shut(); before = null; Object.assign(state, { name: b.dataset.layout, full: '' }); openFirst(); arrange(); save(); };
     $('layoutSave').onclick = () => { shut(); if (keep(tree(), state.lock)) notice('saved'); };
     $('layoutLock').onclick = () => { shut(); state.lock = !state.lock; arrange(); save(); };
-    $('layoutExport').onclick = () => { shut(); VDRViewUtil.download('vdr-layout.json', new Blob([VDRAreas.write(tree(), state.lock)], { type: 'application/json' })); };
+    $('layoutExport').onclick = () => {
+      const file = 'vdr-layout.json';
+      shut(); VDRViewUtil.download(file, new Blob([VDRAreas.write(tree(), state.lock)], { type: 'application/json' })); notice('exported', { file });
+    };
     const file = $('layoutFile');
     $('layoutImport').onclick = () => { shut(); file.click(); };
     file.onchange = async () => {

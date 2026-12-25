@@ -154,7 +154,7 @@
     return lo;
   }
   /**
-   * Saves a table as a CSV file when its button is pressed: one file at a time, and beside the button how many rows it has or why there is none.
+   * Saves a table as a CSV file when its button is pressed: one file at a time, and beside the button its name and how many rows it has, or why there is none.
    * @param {any} button @param {any} note @param {Pick<VDRViewContext, 'tr' | 'errorText'>} page @param {() => Promise<{ name: string, parts: BlobPart[], rows: number }>} write
    */
   async function saveTable(button, note, { tr, errorText }, write) {
@@ -162,7 +162,7 @@
     try {
       const { name, parts, rows } = await write();
       api.download(name, new Blob(parts, { type: 'text/csv' }));
-      note.textContent = tr('values.done', { count: rows });
+      note.textContent = tr('values.done', { file: name, count: rows });
     } catch (e) { note.textContent = tr('values.failed', { message: errorText(e) }); }
     finally { button.disabled = false; }
   }

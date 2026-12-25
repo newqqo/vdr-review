@@ -43,10 +43,10 @@ def test_the_sheet_begins_with_what_was_said_and_ends_with_what_it_rests_on():
     r = case("sheet")
     sheet = r["all"]["zh-TW"]
     end = sheet.index("資料與檢查")
-    # The name, the period in local time and the number of lines; then the lines in order of time and the notes, each date once.
+    # The name, the period in local time, the accident, and the number of lines with their first and last second; then the lines in order of time and the notes, each date once.
     assert sheet[:end] == [
         "航行資料核聽表 · INVENTED SHIP",
-        "2026-03-01 23:59:20 – 2026-03-02 00:00:20 UTC+08:00 · 7 句",
+        "2026-03-01 23:59:20 – 2026-03-02 00:00:20 UTC+08:00 / 事故 2026-03-02 00:00:05 · 7 句，2026-03-01 23:59:18 – 2026-03-02 00:00:17",
         ["編號", "時間", "聲道", "講者", "聽寫內容", "備註"],
         ["2026-03-01"],
         ["1", "23:59:18–23:59:21", "A", "Pilot", "before", "跨出時段"],
@@ -78,17 +78,29 @@ def test_the_sheet_begins_with_what_was_said_and_ends_with_what_it_rests_on():
     # The same shape in the four languages, and no text without its translation.
     shape = lambda parts: [len(p) if isinstance(p, list) else "" for p in parts]
     assert all(shape(parts) == shape(sheet) and "report." not in json.dumps(parts) for parts in r["all"].values())
-    assert r["all"]["en"][1].endswith("UTC+08:00 · Lines: 7")
+    assert r["all"]["en"][1].endswith("UTC+08:00 / Incident 2026-03-02 00:00:05 · Lines: 7, 2026-03-01 23:59:18 – 2026-03-02 00:00:17")
     # One day: its date stands above and not again. No notes: no heading for them.
-    assert r["day"][:5] == ["航行資料核聽表 · x", "2026-03-01 12:00:01 – 12:01:01 UTC+08:00 · 1 句", ["編號", "時間", "聲道", "講者", "聽寫內容", "備註"],
+    assert r["day"][:5] == ["航行資料核聽表 · x", "2026-03-01 12:00:01 – 12:01:01 UTC+08:00 / 1 句，12:00:02–12:00:03", ["編號", "時間", "聲道", "講者", "聽寫內容", "備註"],
                             ["1", "12:00:02–12:00:03", "A", "Pilot", "one", ""], "資料與檢查"]
+
+
+def test_the_head_of_the_sheet_says_when_the_accident_was_and_which_part_was_typed():
+    r, period = case("head"), "2026-03-01 12:00:01 – 12:01:01 UTC+08:00"
+    # To the end of the line that ends last, which need not be the one that begins last.
+    assert r["given"] == [period, "事故 12:00:10 · 2 句，12:00:06–12:00:31"]
+    assert r["without"] == r["before"] == [period, "2 句，12:00:06–12:00:31"]
+    assert r["none"] == [period, "事故 12:00:10 · 0 句"]
+    # A date only where it is another day than the one above.
+    assert r["later"] == [period, "事故 2026-03-02 00:30:00 · 2 句，12:00:06–12:00:31"]
+    assert r["next"] == ["2026-03-01 23:59:21 – 2026-03-02 00:00:21 UTC+08:00", "事故 2026-03-02 00:00:00 · 1 句，2026-03-02 00:00:11 – 00:00:13"]
+    assert r["corrected"] == ["2026-03-01 12:00:31 – 12:01:31 UTC+08:00", "事故 12:00:10 · 2 句，12:00:36–12:01:01"]
 
 
 def test_the_reader_is_told_what_a_channel_is():
     r = case("named")
     assert [cell for cell in r["sheet"] if "A1" in cell or "V1" in cell or "V2" in cell] == [
         "A1 Bridge", "V1 Radio", "V1 Radio", "覆誦 V2 Radio 12:00:01", "A1 Bridge", "V1 Radio （附 WAV）", "WAV　V1 Radio　補零樣本數　0　SHA-256　c"]
-    assert [cell.split("。")[0] for cell in r["check"] if "A1" in cell or "V1" in cell] == ["成果包的 WAV：A1 Bridge、V1 Radio；字幕：V1 Radio", "A1 Bridge （附 WAV）", "V1 Radio （附 WAV）"]
+    assert [cell for cell in r["check"] if "A1" in cell or "V1" in cell] == ["A1 Bridge （附 WAV）", "V1 Radio （附 WAV）"]
     assert [row.split("\t")[-1] for row in r["table"].splitlines()[1:]] == ["A1 Bridge", "V1 Radio、覆誦", "V1 Radio、覆誦"]
 
 
@@ -109,16 +121,22 @@ def test_the_sheet_prints_on_a4_upright_without_colours():
 
 def test_the_handover_check_first_says_whether_anything_is_open():
     r = case("check")
-    assert r["first"]["zh-TW"] == ["可以交了", "還有 2 句待確認。", "事件筆記第 2, 4 行的日期或時間無法確認。",
-                                   "還有 1 句待確認。事件筆記第 3 行的日期或時間無法確認。", "本時段尚無逐字稿。"]
-    assert r["first"]["en"] == ["Ready to hand over", "Lines still to confirm: 2.", "Event notes, line 2, 4: the date or time is not clear.",
-                                "Lines still to confirm: 1. Event notes, line 3: the date or time is not clear.", "No transcript in this period yet."]
-    assert all(len(set(texts)) == 5 and "report." not in "".join(texts) for texts in r["first"].values())
+    # One sentence for each thing to do. A line that nobody can make out needs no words, one that is to be confirmed needs its speaker as well.
+    assert r["first"]["zh-TW"] == [["可以交了"], ["還有 2 句待確認。"], ["事件筆記第 2, 4 行的日期或時間無法確認。"],
+                                   ["還有 1 句待確認。", "事件筆記第 3 行的日期或時間無法確認。"], ["本時段尚無逐字稿。"],
+                                   ["還有 1 句待確認。", "1 句沒有內容。", "3 句未指定講者。"]]
+    assert r["first"]["en"] == [["Ready to hand over"], ["Lines still to confirm: 2."], ["Event notes, line 2, 4: the date or time is not clear."],
+                                ["Lines still to confirm: 1.", "Event notes, line 3: the date or time is not clear."], ["No transcript in this period yet."],
+                                ["Lines still to confirm: 1.", "Lines without text: 1.", "Lines without a speaker: 3."]]
+    assert all([len(x) for x in texts] == [1, 1, 1, 2, 1, 3] and len({s for x in texts for s in x}) == 8 and "report." not in json.dumps(texts) for texts in r["first"].values())
     # A line nobody can make out is answered, not open.
     assert r["unclear"] == "Ready to hand over"
-    # Below the table only what is there to explain: sound not read yet, gaps.
-    assert [len(x) for x in r["below"]] == [0, 0, 1, 1]
-    assert "does not affect the transcript" in r["below"][2][0] and "silent in the exported WAV" in r["below"][3][0]
+    # Apart from it, under a heading of its own, what is only good to know: the period, the clock and, with sound not read yet, that the transcript does not need it.
+    head = ["For reference", "Period　2026-03-01 12:00:01 – 12:01:01 UTC+08:00", "Recording time calibration　+1 s · Missing clock reference"]
+    assert r["below"] == [head, head, head + ["Sound not read yet does not affect the transcript."], head]
+    assert [x[2] for x in r["clock"][:2]] == ["Recording time calibration　None", "Recording time calibration　-2.5 s · port log"]
+    assert r["clock"][2][3:] == ["Lines outside this period or on channels not loaded: 1. See the case file."]
+    assert r["tags"] == [["p audit-state ready", "div audit-more"], ["ul audit-state", "div audit-more"]]
 
 
 @pytest.mark.parametrize("locale,word,unknown", [
@@ -144,7 +162,7 @@ const project = { t0_utc:'2026-10-23T18:14:59.750Z',tz_hours:5.75,
             C1:{gaps_s:[],pending_records:3,rejected_files:1}}};
 const before = JSON.stringify(project);
 const s = R.summarize(project,{name:'</title><img src=x>',duration:10,channels:['A1','C1'],unresolved:[7]});
-const preview = R.overview(s,['A1'],['A1','C1']);
+const preview = R.check(s,['A1']);
 const words = ['gap','outside','offset','repetition','timing','overlap'].map(k=>s.text(k));
 I.setLocale(I.getLocale()==='en'?'zh-TW':'en');
 const html=R.printable(s,[{channel:'A1',zero_filled_samples:350,output_wav_sha256:'b'.repeat(64)}]);
@@ -234,9 +252,9 @@ def test_empty_review_is_not_reported_as_completed_and_missing_counters_stay_unk
 I.setLocale('en');
 const s=R.summarize({state:{},extra:{},tz_hours:-3.5,t0_utc:'2026-01-01T00:00:00Z'},
                     {duration:1,channels:['M1'],name:'EMPTY'});
-console.log(JSON.stringify([R.overview(s,['M1'],[]),R.printable(s)]));
+console.log(JSON.stringify([R.check(s,['M1']),R.printable(s)]));
 """)
-    assert "<td>—</td>" in result[0] and "In the package: WAV M1; subtitles —." in result[0]
+    assert "<td>—</td>" in result[0] and "No transcript in this period yet." in result[0] and "Ready to hand over" not in result[0]
     # Printed by itself no sound goes with it.
     assert "(with WAV)" in result[0] and "WAV" not in result[1]
     assert "No transcript in this period yet." in result[1] and "UTC−03:30" in result[1]

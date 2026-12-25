@@ -318,6 +318,7 @@ def layouts(page, out: Path) -> dict:
         page.locator("#layoutExport").click()
     kept = out / "vdr-layout.json"
     download.value.save_as(kept)
+    assert page.locator("#layoutNotice").text_content() == "已下載 " + download.value.suggested_filename, page.locator("#layoutNotice").text_content()
     written = json.loads(kept.read_text(encoding="utf-8"))
     assert set(written) == {"type", "version", "lock", "tree"} and written["lock"] is True and written["tree"] == prefs()["mine"], written
     # The built-in layout is as it was; reset puts back the one on screen and leaves the others.

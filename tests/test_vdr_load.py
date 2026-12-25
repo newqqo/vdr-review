@@ -359,7 +359,10 @@ def test_a_folder_that_cannot_be_opened_leaves_nothing_ready_to_load():
 
 
 def test_the_file_of_the_sentences_found_follows_the_box():
-    assert case("rawFile") == [6, 3, 9]
+    r = case("rawFile")
+    assert r["found"] == [6, 3, 9]
+    # It is named beside the button, with its rows, as is the file of the values.
+    assert r["notes"] == ["已下載 VDR_原始句子.csv（9 列）", "已下載 VDR_數值_每1秒.csv（181 列）"]
 
 
 def test_a_button_that_follows_the_sound_reads_what_was_not_played_yet():

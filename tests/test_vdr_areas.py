@@ -151,6 +151,7 @@ def test_the_second_window_always_opens_with_something():
 
 def test_a_layout_file_comes_back_and_anything_else_is_refused():
     r = case("file")
+    assert r["said"] == [False, {"i18n": "layout.exported", "i18nParams": '{"file":"vdr-layout.json"}'}]
     written = json.loads(r["text"])
     assert set(written) == {"type", "version", "lock", "tree"} and written["type"] == "vdr-review-layout"
     assert r["back"] == {"tree": written["tree"], "lock": True} and r["bom"] and r["unlocked"] is False
