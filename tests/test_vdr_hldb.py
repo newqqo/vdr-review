@@ -259,10 +259,10 @@ def test_kept_index_is_reused_without_reading_file_content(made):
   const b=await V.indexEntries(walk(DIR,'Case/'),null,{hash,known});
   return {reused:b.reused,reads,digest:b.hldb.digest,same:JSON.stringify(a.hldb.alignment)===JSON.stringify(b.hldb.alignment),
     kinds:[...new Set(a.hldbFiles.map(f=>f.info.kind))].sort()};});""", DIR=made["folder"])
-    # The 24 usable recordings and logs reuse the kept MD5; digest.txt, the settings files and the damaged file
-    # (never kept) are read again, and the damaged file is still left out.
+    # The 24 usable recordings and logs reuse the kept MD5; digest.txt, the settings files (each once) and the damaged
+    # file (never kept) are read again, and the damaged file is still left out.
     assert r["reused"] == 24 and r["digest"]["reused_from_index"] == 24 and r["digest"]["verified_now"] == 0 and r["same"]
-    assert r["reads"] == 2 + 5 + 1 + 1 and r["digest"]["mismatched"] == ["Case/VDR/2026102310/20261023100020_3.ogg"]
+    assert r["reads"] == 2 + 5 + 1 and r["digest"]["mismatched"] == ["Case/VDR/2026102310/20261023100020_3.ogg"]
     assert r["kinds"] == ["dat", "ogg"]
 
 

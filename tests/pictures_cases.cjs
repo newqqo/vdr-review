@@ -34,7 +34,7 @@ function open(frames, { locale = 'zh-TW', size = [640, 220] } = {}) {
     VDRViewUtil: { ...U, patch: (el, html) => { el.innerHTML = html; }, download: name => { files.push(name); } }, ResizeObserver: class { constructor(f) { resized.push(f); } observe() {} } };
   const View = new Function(...Object.keys(given), fs.readFileSync(SRC + '/view_radar.js', 'utf8') + '\nreturn VDRRadarView;')(...Object.values(given));
   const seeks = [], view = View.create({ $, tr: (key, params) => I.t('appui.' + key, params), esc: s => String(s ?? ''), html: (id, draw) => { bindings.set(id, draw); $(id).innerHTML = draw(); }, errorText: String, uiError: String,
-    fmtDT: ms => new Date(ms).toISOString().slice(0, ms % 1000 ? 23 : 19).replace('T', ' '), screenLabel: f => f.name, S: { extras: null, screens: { frames } }, NAME: 'case', tz: () => 0, tNow: () => now, saveExtra() {}, au, htmlBindings: bindings,
+    fmtDT: ms => new Date(ms).toISOString().slice(0, ms % 1000 ? 23 : 19).replace('T', ' '), screenLabel: f => f.name, S: { extras: null, screens: { frames } }, NAME: 'case', tz: () => 0, tNow: () => now, queryMs: U.queryMs, saveExtra() {}, au, htmlBindings: bindings,
     framesByMember: all => all.reduce((by, f) => by.set(f.member, [...by.get(f.member) || [], f]), new Map()), reviewStart: () => T, reviewEnd: () => T + 60000,
     seekReport: ms => { seeks.push((ms - T) / 1000); now = (Math.min(T + 60000, Math.max(T, ms)) + 0.0005) / 1000; } });
   // A picture is read in a few turns.
@@ -81,6 +81,13 @@ const cases = {
     };
     const last = open(frames); await last.at(20.4); await last.enlarge('R1');
     return { all: await walk(frames), received: await walk(frames, 'recv'), first: await walk(frames.slice(1, 3)), same: last.unit('R1').shown === frames[4] };
+  },
+  /** Recorders that write their times to the microsecond: each press goes one picture on, and that picture is shown. */
+  async fraction() {
+    const p = open([2.000457, 17.000457, 32.000457].map(second => picture('R1', second))), shown = () => Math.round((p.unit('R1').shown.time - T) * 1000) / 1e6, out = [];
+    await p.at(3); await p.enlarge('R1'); out.push(shown());
+    for (const id of ['radarNext', 'radarNext', 'radarPrev']) { await p.press(id); out.push(shown()); }
+    return out;
   },
   /** Zoom and place stay from picture to picture, and the picture on show until the next one is read; another screen begins anew. */
   async zoom() {

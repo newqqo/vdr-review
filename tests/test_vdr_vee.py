@@ -240,6 +240,44 @@ def test_bad_directories_never_authorize_ranges_and_block_failures_stay_local(tm
     assert r["serial_header"] == [0, 0, 1, 2, 1, 1, 1, 1]
 
 
+def test_a_period_whose_time_is_damaged_is_put_nowhere_else(tmp_path, made):
+    def files():
+        good = [VX.sector_period(made, k) for k in range(9)]
+        def damaged(k, at, bit):   # one bit of the header, whose checksum then does not fit; the time begins at byte 24
+            data = bytearray(good[k])
+            data[at + bit // 8] ^= 1 << bit % 8
+            return bytes(data)
+        yield "whole", good
+        for name, k in (("first", 0), ("middle", 4), ("last", 8)):
+            yield name, [*good[:k], damaged(k, 24, 14), *good[k + 1:]]          # 4.5 hours away
+        yield "elsewhere", [*good[:4], damaged(4, 230, 0), *good[5:]]            # the time itself is right
+        yield "alone", [damaged(0, 24, 14)]                                      # nothing to compare it with
+    paths = {}
+    for name, periods in files():
+        paths[name] = str(tmp_path / (name + ".vee"))
+        Path(paths[name]).write_bytes(b"".join(periods))
+    r = node("headers", P=paths)
+    def left(*used):   # where the periods in use lie, in seconds after the first of them
+        return [round((VX.period_start(k) - VX.period_start(used[0])).total_seconds()) for k in used]
+    assert r["whole"] == [9, 9, 0, left(*range(9)), 9] == r["elsewhere"]
+    assert r["first"] == [9, 8, 1, left(*range(1, 9)), 8]
+    assert r["middle"] == [9, 8, 1, left(0, 1, 2, 3, 5, 6, 7, 8), 8]
+    assert r["last"] == [9, 8, 1, left(*range(8)), 8]
+    assert r["alone"] == [1, 1, 0, [0], 1]
+
+
+def test_sections_without_a_record_are_no_damage(tmp_path, made):
+    f = tmp_path / "empty.vee"
+    f.write_bytes(VX.sector_period(made, 0, "no_serial") + VX.sector_period(made, 1, "no_sound") + VX.sector_period(made, 2))
+    r = node("empty", P=str(f))
+    assert r["bad"] == [0, 0, 0] and r["unknown"] == [0, 0] and r["whole"]
+    assert r["without"] == [1, 1] and r["logs"].count("nmea") == 2 and r["sound"] == 2
+
+
+def test_a_file_of_many_periods_is_read(made):
+    assert node("many", P=made["file"]) == [1, 150000, 150000, 0]
+
+
 def test_gaps_and_bad_network_lines_are_not_silent_and_stale_cached_ranges_are_rebuilt(tmp_path, made):
     f = tmp_path / "gap.vee"
     f.write_bytes(VX.sector_period(made, fault="network_line") + bytes(512) + VX.sector_period(made, 1))

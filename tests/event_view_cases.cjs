@@ -88,7 +88,7 @@ const cases = {
     return [0, -30].map(correction => {
       const shown = {}, nodes = {}, S = { cls: { furuno }, extras: { errors: [], digital: [reading(0, 1, 0), reading(1, 40, 1)] }, conning: { values: {} }, inputs: { analog } };
       DigitalView.create({ S, $: id => nodes[id] ||= { open: true, querySelector: () => null, closest: () => null }, tr, esc: String, errorText: String, infoNote: String, html: (id, draw) => { shown[id] = draw(); },
-        fmtDT: ms => new Date(ms).toISOString(), fmtClock: seconds => clock(seconds * 1000, 21), W0: T0, W1: at(600), reviewStart: () => T0 + correction * 1000, reviewEnd: () => at(600) + correction * 1000, tNow: () => at(45) / 1000, seekReport() {} });
+        fmtDT: ms => new Date(ms).toISOString(), fmtClock: seconds => clock(seconds * 1000, 21), W0: T0, W1: at(600), reviewStart: () => T0 + correction * 1000, reviewEnd: () => at(600) + correction * 1000, tNow: () => at(45) / 1000, queryMs: t => t * 1000, seekReport() {} });
       S.refreshDigitalWindow(T0, at(600));
       return [/title="(Analog input[^"]*)"/.exec(shown.digitalList)[1], S.digitalMarks.map((ms, k) => (ms - T0) / 1000 + ' ' + S.digitalMarkText(k))];
     });

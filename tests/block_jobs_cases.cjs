@@ -52,6 +52,17 @@ const CASES = {
     jobs.close();
     return { equal: plain(here) === plain(there), size: plain(here).length, jobs: indexed, files: list.length, blocks };
   },
+  // Sentences that cannot be of their block: left out with their reason, which the worker says as the page does.
+  async odd() {
+    const list = entries(), jobs = blockJobs(), index_ = await index(list, jobs.run), out = [];
+    for (const b of index_.furunoBlocks) {
+      const job = { file: b.block.file, path: b.path, blockId: b.blockId, start: b.start, sha256: b.block.sha256 }, told = r => r.unread && [r.unread.path, r.unread.error.i18nKey, r.unread.error.i18nParams, r.unread.until - r.unread.start, r.unread.sentences];
+      const x = (await VDRFuruno.JOBS.readCheckedBlock(job, sha256)).r, y = (await jobs.run('readCheckedBlock', job)).r;
+      out.push([x.records.length, x.radar.length, told(x), plain([y.records, y.radar, told(y)]) === plain([x.records, x.radar, told(x)])]);
+    }
+    jobs.close();
+    return out;
+  },
   async damaged() {
     const file = fs.readdirSync(folder).sort().filter(n => /^(block|serial)\./.test(n))[1], list = entries({ name: file }), jobs = blockJobs();
     const result = { here: await failure(index(list)), there: await failure(index(list, jobs.run)) };

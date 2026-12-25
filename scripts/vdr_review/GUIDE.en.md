@@ -75,7 +75,7 @@ To continue on another computer or browser, load the same VDR folder first, then
 
 After reading, the start screen lists the number of channels, the recording time, the result of checking the file list, and whether there is navigation data; it also says when there are radar or electronic chart pictures. "Details" gives each channel's number of files, codec and time basis.
 
-Empty or incomplete files, for example after an interrupted copy, are not used: the summary gives their number and the first three names, and "Details" gives the reason. The time of a missing audio file is a gap; a missing navigation data file does not affect the sound. Reading stops only when no audio file can be read; a FURUNO export stops at the first file that is damaged or does not match the check list.
+Empty or incomplete files, for example after an interrupted copy, are not used: the summary gives their number and the first three names, and "Details" gives the reason. The time of a missing audio file is a gap; a missing navigation data file does not affect the sound. Reading stops only when no audio file can be read; a FURUNO export stops at the first file that is damaged or does not match the check list. Two things do not stop it, and the file is named: an empty audio file is a gap, and where a sentence is more than 1 minute away from the time of its block, the sentences of that block are not used while its sound is.
 
 The summary also gives the start and end of each period of more than 30 seconds without audio on any channel; when there are more than 3, it gives the 3 longest.
 

@@ -91,7 +91,7 @@ def test_a_damaged_log_leaves_the_sound_usable():
     assert "2 個檔案讀不出，沒有使用：" in r["summary"] and "✓ 有航行資料" in r["summary"]   # one sound file and the empty log
     assert "A1_0200.dat：AAC 容器長度或檔尾不符" in r["summary"], "the reason names its file"
     assert r["message"] == "完成" and r["logs"] == 4
-    assert [key for _, key in r["unread"]] == ["core.vdr.aacLength", "core.vdr.logFormat", "core.vdr.logFormat"]
+    assert [key for _, key in r["unread"]] == ["core.vdr.aacLength", "core.vdr.fileEmpty", "core.vdr.logFormat"]
     assert "異常檔 3" in r["alert"] and "3 個檔案讀不出" in r["status"]
     assert "艏向66.1%" in r["coverage"], "the two minutes without a readable log are a gap"
 
@@ -101,6 +101,45 @@ def test_after_a_correction_the_damaged_logs_named_are_those_of_the_corrected_pe
     # The sound keeps its place whatever the clock; the values on screen are read from the logs of the corrected time.
     assert r["message"] == "完成" and r["none"] == ["A16", "L5"]
     assert r["later"] == ["A16", "L8"] and r["earlier"] == ["A16", "L3", "L5"] and r["back"] == r["none"]
+
+
+def test_one_empty_or_odd_file_of_a_furuno_export_leaves_the_rest_usable():
+    r = case("damagedFuruno")
+    assert r["none"]["gaps"] == {"M1": [], "V1": []} and not r["none"]["unread"] and not r["none"]["status"]
+    # An empty sound file is a gap of its own channel, named before loading and after it.
+    empty = "EXPORT/audio1.1.000005002"
+    assert r["sound"]["summary"] == ["⚠ 1 個檔案讀不出，沒有使用：" + empty, "檔案是空的：" + empty]
+    assert r["sound"]["message"] == "完成" and r["sound"]["gaps"] == {"M1": [[30, 45]], "V1": []}
+    assert r["sound"]["unread"] == [[empty, "core.vdr.fileEmpty", False]] and "艏向100%" in r["sound"]["coverage"]
+    # Sentences that cannot be of their block: none of that block is used and the file is named, the sound stays.
+    for name, gaps in (("far", []), ("set", [[60, 150]])):   # in the second the clock was put right by 90 s inside the block
+        assert r[name]["message"] == "完成" and r[name]["gaps"] == {"M1": gaps, "V1": gaps}, name
+        assert r[name]["unread"] == [["EXPORT/serial.1.000005003", "core.furuno.serialTime", True]], name
+        assert r[name]["status"] == ["⚠ 1 個檔案讀不出，沒有使用：EXPORT/serial.1.000005003"], name
+    assert "艏向86.6%" in r["far"]["coverage"]
+    assert r["all"] == ["檔案是空的：EXPORT/audio1.1.000005000"], "without any sound there is nothing to open"
+
+
+def test_two_tracks_are_read_in_the_order_of_time():
+    r = case("tracksOutOfOrder")
+    assert r["message"] == "完成" and r["blocks"] == [0, 15, 30, 45, 60, 75]
+    assert r["ships"][1].startswith("LATER（"), "the name of the last message received"
+
+
+def test_the_list_of_an_hour_is_found_however_the_folder_was_chosen():
+    r = case("hourFolders")
+    changed = "2030010100/20300101000000.dat"
+    assert r["export"]["digest"] == [5, 0, ["EXPORT/" + changed]] and r["hour"]["digest"] == [5, 0, [changed]] and r["two"]["digest"] == [11, 0, [changed]]
+    for name, logs in (("export", 2), ("hour", 2), ("two", 5)):   # the changed file is not used
+        assert r[name]["logs"] == logs and any("digest.txt 記的 MD5 不同" in line and changed in line for line in r[name]["said"]), name
+    # The settings come from the first file that holds any; the empty one is named.
+    empty = "EXPORT/2030010100/20300101000000.ini"
+    assert r["settings"]["lines"] == ["INVENTED BRIDGE"] and r["settings"]["unread"] == [[empty, "core.vdr.fileEmpty"]]
+    assert r["settings"]["said"] == ["⚠ 1 個檔案讀不出，沒有使用：" + empty]
+
+
+def test_a_text_file_named_as_furuno_names_one_is_no_second_recording():
+    assert case("trackText") == {"itu": [True, ["A1"]], "hldb": [True, ["A1"]], "both": [False, []]}
 
 
 def test_nothing_but_damaged_files_is_refused_with_the_reason_and_the_file():

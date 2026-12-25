@@ -613,13 +613,20 @@ function parseAlarmText(text, blockStart, split = false) {
   return { alarms, skipped };
 }
 
+// The sentences of a block. When one of them has a time that cannot be of this block, none is used and the file is named; the sound is not affected.
+function readSerial(out, bytes, block, path, split) {
+  try { const p = parseSerialText(latin1(bytes), block.start, path, split); out.records = p.records; out.serialSkipped = p.skipped; out.serialSkippedBySource = p.skippedBySource; }
+  catch (error) {
+    if (error.i18nKey !== 'core.furuno.serialTime') throw error;
+    out.unread = { path, start: block.start, until: block.start + BLOCK_MS, error, sentences: true };
+  }
+}
 // 讀一個區塊裡本工具用得到的內容：NMEA、雷達畫面的頭（圖本身播放時才另外讀）、數位輸入狀態、VDR 自身警報。
 // 雷達或 sporadic 讀不出來只記下錯誤，不影響錄音與航行資料。
 async function readBlockData(bytes, log) {
   const members = await readBlock(bytes, log.path, log.blockId), serial = members.get('serial');
-  const parsed = serial && parseSerialText(latin1(serial), log.start, log.path);
-  const out = { records: parsed?.records || [], serialSkipped: parsed?.skipped || 0, serialSkippedBySource: parsed?.skippedBySource || {},
-    radar: [], digital: null, analog: [], alarms: [], alarmSkipped: 0, errors: [] };
+  const out = { records: [], unread: null, serialSkipped: 0, serialSkippedBySource: {}, radar: [], digital: null, analog: [], alarms: [], alarmSkipped: 0, errors: [] };
+  if (serial) readSerial(out, serial, log, log.path);
   const alarm = members.get('alarmblock');
   if (alarm && alarm.length) { const a = parseAlarmText(latin1(alarm), log.start); out.alarms = a.alarms; out.alarmSkipped = a.skipped; }
   for (const [name, data] of members) {
@@ -844,6 +851,7 @@ async function indexEntries(entries, onProgress, options = {}, { READ_CONCURRENC
     }
     flush();
   }
+  infos.sort((a, b) => a.time - b.time);   // a later track may hold earlier blocks
   const logs = infos.filter(b => b.serial).map(b => ({ start: b.time, duration: 15, name: b.name, folder: nameOf(folder), path: b.path, rel: b.name,
     file: b.e.file, size: b.ref.size, ...(b.ref.sha256 ? { sha256: b.ref.sha256 } : {}), format: 'furuno', blockId: b.id, block: b.ref, furunoBlock: b.info }));
   const blockInputs = infos.map(b => ({ start: b.time, info: b.info }));
@@ -1054,7 +1062,7 @@ async function indexSplit(entries, onProgress, options, { READ_CONCURRENCY, mapL
   const config = parseSplitConfig(section, first.path);
   const ref = (f) => ({ path: f.path, file: f.e.file, size: f.size, sha256: f.sha256, member: f.member, id: f.id, split: true });
   const infos = byBlock.map(b => ({ id: b.id, track: b.track, time: rows.get(b.id).time, members: b.members,
-    granules: Object.fromEntries(config.map(c => [c.member, b.members.has(c.member) ? b.members.get(c.member).size / 2 : null])),
+    granules: Object.fromEntries(config.map(c => [c.member, b.members.get(c.member)?.size / 2 || null])),
     path: (b.members.get('serial') || [...b.members.values()][0]).path }));
   const audio = {}, alignment = {};
   for (const member of new Set(config.map(c => c.member))) {
@@ -1084,6 +1092,10 @@ async function indexSplit(entries, onProgress, options, { READ_CONCURRENCY, mapL
     flush();
   }
   for (const arr of Object.values(audio)) arr.sort((a, b) => a.start - b.start);
+  infos.sort((a, b) => a.time - b.time);
+  // An empty sound file is a gap in its channel.
+  const unread = infos.flatMap(b => [...new Set(config.map(c => c.member))].map(m => b.members.get(m)).filter(f => f?.size === 0)
+    .map(f => ({ path: f.path, start: b.time, until: b.time + BLOCK_MS, error: coreError('vdr.fileEmpty', { path: f.path }) })));
   const logs = infos.filter(b => b.members.has('serial')).map(b => { const f = b.members.get('serial');
     return { start: b.time, duration: 15, name: f.name, folder: nameOf(folder), path: f.path, rel: f.name, file: f.e.file, size: f.size,
       ...(f.sha256 ? { sha256: f.sha256 } : {}), format: 'furuno', blockId: b.id, split: true }; });
@@ -1112,7 +1124,7 @@ async function indexSplit(entries, onProgress, options, { READ_CONCURRENCY, mapL
   }
   const channelInfo = Object.fromEntries(config.map(c => [c.id, { kind: c.kind, number: c.number, inputs: c.inputs, input: c.input, position: c.position, member: c.member, side: null, mixed: c.mixed }]));
   const furunoFiles = used.map(f => ({ path: f.path, sha256: f.sha256, info: f.info }));
-  return { audio, logs, unsupportedLogs: [], skipped, reused, channelInfo, furunoBlocks, furunoFiles,
+  return { audio, logs, unsupportedLogs: [], skipped, reused, channelInfo, furunoBlocks, furunoFiles, unread,
     furuno: { layout: 'split', serial_port_rule: SPLIT_PORT_RULE, blocks: infos.length, tracks: [...new Set(infos.map(b => b.track))], missing_blocks: [...rows.keys()].filter(id => !blocks.has(id)).length,
       not_in_track: notInTrack.size, check_format: check.format, check_list_sha256: check.listHash, check_list_metadata: metadata, digital_configs: inputVersions(blockInputs, 'digital'), analog_configs: inputVersions(blockInputs, 'analog'),
       check_file: check.file,
@@ -1125,7 +1137,7 @@ async function indexSplit(entries, onProgress, options, { READ_CONCURRENCY, mapL
 }
 // 分檔版一個區塊在載入時要讀的內容（serial、sporadic、alarmblock、雷達）：逐檔比對 SHA-256 後解析，回傳格式同 readBlockData，另附讀過的檔。
 async function readSplitBlock(block, digest) {
-  const out = { records: [], serialSkipped: 0, serialSkippedBySource: {}, radar: [], digital: null, analog: [], alarms: [], alarmSkipped: 0, errors: [], sources: [] };
+  const out = { records: [], unread: null, serialSkipped: 0, serialSkippedBySource: {}, radar: [], digital: null, analog: [], alarms: [], alarmSkipped: 0, errors: [], sources: [] };
   for (const r of block.members) {
     let buffer;
     try { buffer = await r.file.arrayBuffer(); } catch (e) { throw coreError('furuno.read', { path: r.path }); }
@@ -1134,8 +1146,7 @@ async function readSplitBlock(block, digest) {
     const bytes = new Uint8Array(buffer);
     out.sources.push({ file: r.path, bytes: bytes.length, sha256: hash, member: r.member, block_id: block.blockId });
     if (r.member === 'serial') {
-      const p = parseSerialText(latin1(bytes), block.start, r.path, true);
-      out.records = p.records; out.serialSkipped = p.skipped; out.serialSkippedBySource = p.skippedBySource;
+      readSerial(out, bytes, block, r.path, true);
     } else if (r.member === 'alarmblock') {
       if (bytes.length) { const a = parseAlarmText(latin1(bytes), block.start, true); out.alarms = a.alarms; out.alarmSkipped = a.skipped; }
     } else if (r.member === 'sporadic') {

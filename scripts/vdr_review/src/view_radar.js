@@ -9,7 +9,7 @@ const VDRRadarView = (() => {
  *   hlvLane: (unit: number, units: number) => any, hlvDecode: (...args: any[]) => Promise<any>, sha256: (data: any) => Promise<string> }} deps
  */
 function create(deps) {
-  const { $, tr, esc, html, errorText, uiError, fmtDT, screenLabel, S, NAME, tz, tNow, saveExtra, au, htmlBindings, framesByMember, hlvLane, hlvDecode, sha256, seekReport, reviewStart, reviewEnd } = deps;
+  const { $, tr, esc, html, errorText, uiError, fmtDT, screenLabel, S, NAME, tz, tNow, queryMs, saveExtra, au, htmlBindings, framesByMember, hlvLane, hlvDecode, sha256, seekReport, reviewStart, reviewEnd } = deps;
   const { lastAtOrBefore } = VDRViewUtil;
   // ---- 雷達畫面（FURUNO）：顯示播放位置當下或之前最近的一張；圖播放到才讀，最近用過的留著 ----
   // 與航行資料一樣用校正後時間選圖；畫面上的數值是雷達當時的顯示，不是本工具計算。
@@ -180,7 +180,7 @@ function create(deps) {
     if (url && u.url !== url) URL.revokeObjectURL(url);
   }
   function radarTick(t) {
-    const ms = Math.floor(t * 1000 + 0.0005), field = radarClock.value;
+    const ms = queryMs(t), field = radarClock.value;
     if (radarOpen) {
       $('radarBigClock').textContent = $('clock').textContent;
       beside = neighbours(radarOpen.frames, ms, field, reviewStart(), reviewEnd());

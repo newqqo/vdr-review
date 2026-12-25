@@ -518,7 +518,7 @@ $('loadbtn').onclick = async () => {
         if (l.members.some(m => !m.sha256)) return null;
         const r = await VDRFuruno.readSplitBlock(l, sha256);
         const s = r.sources.find(x => x.member === 'serial');
-        return { r, source: s && { ...s, skipped_lines: r.serialSkipped, skipped_by_source: r.serialSkippedBySource } };
+        return { r, unread: r.unread, source: s && { ...s, skipped_lines: r.serialSkipped, skipped_by_source: r.serialSkippedBySource } };
       }
       if (l.format === 'vee') return VDRVee.readLog(l, sha256);
       const sha = l.block ? l.block.sha256 : l.sha256;
@@ -527,7 +527,7 @@ $('loadbtn').onclick = async () => {
         // FURUNO：NMEA is the "serial" member inside the 15-second block, one UTC receive time per line.
         const { hash, bytes, r } = await blocks.run('readCheckedBlock', { file: l.block.file, path: l.path, blockId: l.blockId, start: l.start, sha256: sha });
         if (!r) throw uiError('sourceChanged', { path: l.path });
-        return { r, source: l.serial && { file: l.path, bytes, sha256: hash, member: 'serial', block_id: l.blockId,
+        return { r, unread: r.unread, source: l.serial && { file: l.path, bytes, sha256: hash, member: 'serial', block_id: l.blockId,
           skipped_lines: r.serialSkipped, skipped_by_source: r.serialSkippedBySource } };
       } else {
         const buf = await l.file.arrayBuffer(), hash = await sha256(buf);
@@ -549,7 +549,7 @@ $('loadbtn').onclick = async () => {
       if (result.unread) unreadLogs.push(result.unread);
     }
     // What could not be read, each file once: an empty log is known since the folder was read. The sentences of a period are those of the corrected time (`offset` s), the sound is not.
-    const unread = [...new Map([...(S.cls.unread || []), ...unreadLogs].map(f => [f.path, f])).values()];
+    const early = S.cls.unread || [], unread = [...early, ...unreadLogs.filter(f => !early.some(e => e.path === f.path))];
     S.unreadWithin = (from, to, offset) => unread.filter(f => { const by = f.sentences ? offset * 1000 : 0; return f.start < to + by && f.until > from + by; });
     S.veeDiagnostics = [];
     const verified = f => VDRVee.verifiedBytes(f, sha256), sectionSize = f => f.file?.size;
@@ -636,10 +636,10 @@ $('loadbtn').onclick = async () => {
     // 類比輸入與 HLD-B、Danelec 的接點；舵角、舵令、轉速只在錄音沒有標準句子時，才拿換算後的輸入補上。
     S.inputs = extras ? { analog: VDRInputs.voltages(extras.analog, S.cls.furuno.analog_configs) }
       : S.cls.hldb?.config ? await VDRInputs.transducers(recs, S.cls.hldb.config.sensors, VDR.checksumOk, pause)
-        : veeConfig?.contacts ? await VDRInputs.points(recs, veeConfig.contacts, VDR.checksumOk, pause) : null;
+        : veeConfig?.contacts ? await VDRInputs.points(recs, veeConfig.contacts, VDR.checksumOk, pause, VDR.hasEngineReport) : null;
     // Switches that carry their name in the sentence; contacts named by HLD-B or Danelec settings are not listed a second time.
     const contacts = extras ? [] : S.inputs?.digital || [];
-    const switches = await VDRInputs.switches(recs, VDR.checksumOk, name => VDR.isBellStep(name) || contacts.some(c => c.input === name), pause, VDR.hasEngineReport);
+    const switches = await VDRInputs.switches(recs, VDR.checksumOk, name => VDR.isBellStep(name) || contacts.some(c => c.input === name), pause, r => VDR.hasEngineReport(r.s) || !!S.inputs?.used?.has(r));
     // The settings may name the input: that says more than the address in the sentence.
     for (const d of switches?.digital || []) d.category = serials.find(s => s.port === d.port)?.name || d.category;
     if (switches) S.inputs = S.inputs ? { ...S.inputs, switches } : switches;

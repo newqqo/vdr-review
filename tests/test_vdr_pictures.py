@@ -29,6 +29,10 @@ def test_the_buttons_go_from_picture_to_picture_to_the_end_and_back():
     assert r["same"], "of several pictures with one time the last is shown"
 
 
+def test_pictures_with_times_between_two_milliseconds_are_shown_one_by_one():
+    assert case("fraction") == [2.000457, 17.000457, 32.000457, 17.000457]
+
+
 def test_zoom_and_place_stay_from_picture_to_picture():
     r = case("zoom")
     kept = ["150%", "translate(-250px,-200px) scale(1.5)", False]

@@ -375,7 +375,7 @@
             continue;
           }
           const before = entries.length;
-          entries.push(...await VDRLocal.walkFolder(failed, VDR.listedPath, (count) => { stillChosen(selection); text('dirsum', 'listingFolder', { count: before + count }); }));
+          for (const e of await VDRLocal.walkFolder(failed, VDR.listedPath, (count) => { stillChosen(selection); text('dirsum', 'listingFolder', { count: before + count }); })) entries.push(e);
         }
       }
       catch (e) {

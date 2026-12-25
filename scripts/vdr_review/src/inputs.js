@@ -186,10 +186,11 @@
    * Contacts of a Danelec recording. `named` is what the layout in the recording says about them. Null when none reports.
    * @param {{ t: number, port: any, s: string }[]} records @param {NamedContact[]} named
    * @param {(sentence: string) => boolean} valid checksum test @param {() => Promise<void>} [pause]
-   * @returns {Promise<{ timeline: Map<number, State[]>, digital: any[], analog: Analog[], ports: Map<string, number>, layout: boolean } | null>}
+   * @param {(sentence: string) => boolean} [counted] sentences whose engine speed or telegraph step is counted already
+   * @returns {Promise<{ timeline: Map<number, State[]>, digital: any[], analog: Analog[], ports: Map<string, number>, layout: boolean, used: WeakSet<object> } | null>} `used`: the records read here
    */
-  async function points(records, named, valid, pause) {
-    const log = stateLog(), by = new Map(), ports = new Map(), inputOf = (/** @type {NamedContact} */ c) => c.word === 'PDAND' ? c.key + '-' + c.at : String(c.at || c.key);
+  async function points(records, named, valid, pause, counted = () => false) {
+    const log = stateLog(), by = new Map(), ports = new Map(), used = new WeakSet(), inputOf = (/** @type {NamedContact} */ c) => c.word === 'PDAND' ? c.key + '-' + c.at : String(c.at || c.key);
     const digital = named.map((c, i) => {
       const input = inputOf(c), twins = named.filter(d => d !== c && d.name === c.name), key = c.port + '|' + c.word;
       const which = (twins.some(d => inputOf(d) === input) ? c.port + ' ' : '') + input;
@@ -206,11 +207,11 @@
       if (pause && ++count % 4096 === 0) await pause();
       const f = fieldsOf(r.s), states = groupOf(r).map((/** @type {any} */ x) => [x.id, stateIn(x.c, f)]).filter((/** @type {any[]} */ x) => x[1] != null);
       if (!states.length || !valid(r.s)) continue;
-      ports.set(r.port, (ports.get(r.port) || 0) + 1);
+      used.add(r); ports.set(r.port, (ports.get(r.port) || 0) + (counted(r.s) ? 0 : 1));
       for (const [id, state] of states) log.note(id, state, r.t);
     }
     const timeline = settle(log, id => digital[id - 1]);
-    return timeline.size ? { timeline, digital, analog: [], ports, layout: true } : null;
+    return timeline.size ? { timeline, digital, analog: [], ports, layout: true, used } : null;
   }
 
   /**
@@ -219,7 +220,7 @@
    * reading and the digit last. What the digits mean is not recorded, so they stay numbers. Null when there are none.
    * @param {{ t: number, port: any, s: string }[]} records @param {(sentence: string) => boolean} valid checksum test
    * @param {(name: string) => boolean} known names that are read elsewhere (the steps of a telegraph) @param {() => Promise<void>} [pause]
-   * @param {(sentence: string) => boolean} [counted] sentences whose engine speed or telegraph step is counted already
+   * @param {(record: { t: number, port: any, s: string }) => boolean} [counted] records that are counted elsewhere already
    * @returns {Promise<{ timeline: Map<number, State[]>, digital: any[], analog: Analog[], ports: Map<string, number>, named: boolean } | null>}
    */
   async function switches(records, valid, known, pause, counted = () => false) {
@@ -237,7 +238,7 @@
         if (f[i] === 'S' && /^\d$/.test(f[i + 1]) && !f[i + 2] && taken(name)) found.push([name, +f[i + 1]]);
       }
       if (!found.length || !valid(r.s) && !(stated && lastDigitOk(r.s))) continue;
-      ports.set(r.port, (ports.get(r.port) || 0) + (counted(r.s) ? 0 : 1));
+      ports.set(r.port, (ports.get(r.port) || 0) + (counted(r) ? 0 : 1));
       for (const [name, state] of found) {
         const word = f[0].slice(1), key = [r.port, word, name].join('|');
         if (!by.has(key)) {

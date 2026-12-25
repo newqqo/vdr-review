@@ -123,7 +123,7 @@ function sections(bytes, at, dir, screenHeadAt) {
       }
       gap(b.subarray(inner + 32, used - 8), unread, false);
     } else if (kind === 'nmea' || kind === 'audio') {
-      out[kind].push(base + inner);
+      if (n) out[kind].push(base + inner);   // nothing was received: an empty section is no damage
     } else {
       out[kind] = { at: base + inner, end: base + used - 8 };
     }

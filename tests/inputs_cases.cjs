@@ -115,6 +115,23 @@ const cases = {
     return { slow: [slow.digital[0].pause / 1000, slow.timeline.get(1).map(s => [s.time / 1000, s.state, s.until / 1000, s.quiet])], states: [...r.timeline].map(([n, seq]) => [n, seq.map(s => [s.time / 1000, s.state])]), sources: r.digital.map(d => d.source), ports: [...r.ports] };
   },
 
+  // A contact that changes at 2.000457 s, read when the position is that very moment.
+  async fraction() {
+    const named = [{ port: 'd9', word: 'PDAND', key: '0A', at: 1, name: 'TEST DOOR', off: 'OPEN', on: 'SHUT' }];
+    const inputs = await I.points([rec(1, 'd9', 'PDAND,0A,,24,000000'), rec(2.000457, 'd9', 'PDAND,0A,,24,000001'), rec(3, 'd9', 'PDAND,0A,,24,000001')], named, V.checksumOk);
+    const shown = panels({ extras: null, inputs }).digital();
+    return [2, 2.000457, 2.5].map(sec => shown.at(sec).now);
+  },
+
+  // Sentences that hold a shaft speed, a contact and a switch with its name: each counts once, wherever it is read.
+  async counted() {
+    const named = [{ port: 'c9', word: 'XDR', key: '77', at: 0, name: 'TEST DOOR', off: 'OPEN', on: 'SHUT' }];
+    const records = [rec(1, 'c9', 'ZZXDR,T,60.0,R,SHAFT,S,1,,77'), rec(2, 'c9', 'ZZXDR,S,1,,77,S,0,,ROOM CONTROL'), rec(3, 'c9', 'ZZXDR,S,1,,ROOM CONTROL')];
+    const inputs = await I.points(records, named, V.checksumOk, undefined, V.hasEngineReport);
+    const switches = await I.switches(records, V.checksumOk, V.isBellStep, undefined, r => V.hasEngineReport(r.s) || inputs.used.has(r));
+    return { engine: records.filter(r => V.hasEngineReport(r.s)).length, contacts: [...inputs.ports], switches: [...switches.ports], states: [...inputs.timeline.values(), ...switches.timeline.values()].map(seq => seq.map(s => s.state)) };
+  },
+
   // Some devices send no checksum: the last field is then the end of the sentence, and says the same.
   async bare() {
     const sensors = ini([contact(1, '0101'), counts(2, '0201', 'SHAFT SPEED', 'R/MIN', '1000,0;2000,100;')]), named = [{ port: 'd9', word: 'PDAND', key: '0A', at: 1, name: 'TEST DOOR', off: 'OPEN', on: 'SHUT' }];
@@ -141,7 +158,7 @@ const cases = {
     const furuno = { digital_configs: [{ start: 0, digital: [{ id: 1, name: 'ZONE 1', category: 'FIRE', on: 'Closed', off: 'Opened' }] }], analog_configs: [] };
     const extras = { digital: [{ id: 1, state: 1, time: 1000, blockStart: 0, order: 0, snapshot: false }], errors: [] };
     const alone = panels({ extras: null, inputs: sw }).digital(), beside = panels({ cls: { furuno }, extras, inputs: { analog: [], switches: sw } }).digital(), rows = beside.view.rows();
-    return { nothing: await I.switches([rec(1, '7', 'ZZXDR,S,1,,BR STOP')], V.checksumOk, V.isBellStep), ports: [...sw.ports], apart: [...(await I.switches(records, V.checksumOk, V.isBellStep, undefined, V.hasEngineReport)).ports], list: sw.digital.map(d => [d.id - I.NAMED_FROM, d.category, d.name]),
+    return { nothing: await I.switches([rec(1, '7', 'ZZXDR,S,1,,BR STOP')], V.checksumOk, V.isBellStep), ports: [...sw.ports], apart: [...(await I.switches(records, V.checksumOk, V.isBellStep, undefined, r => V.hasEngineReport(r.s))).ports], list: sw.digital.map(d => [d.id - I.NAMED_FROM, d.category, d.name]),
       short: [nmea('ZZXDR,A,TEST CALLS,,1').slice(-2), nmea('ZZXDR,A,TEST CALLS,,0').slice(-2), nmea('ZZXDR,S,1,,TEST PARTS').slice(-2), short.digital.map(d => d.name), [...short.timeline.values()].map(seq => seq.map(s => s.state))],
       watch: [watch.digital.map(d => d.source), hldb.at(3).now, hldb.all().split('(i ')[1], hldb.view.rows().map(hldb.view.text())],
       states: [...sw.timeline.values()].map(seq => seq.map(s => [s.time / 1000, s.state, s.until / 1000, s.quiet])), alone: alone.at(4).now, note: alone.all().split('(i ')[1], beside: beside.at(4).now, both: beside.all().split('(i ')[1],

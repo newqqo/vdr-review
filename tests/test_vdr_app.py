@@ -1137,6 +1137,7 @@ def test_screen_seek_never_waits_on_or_reuses_an_obsolete_read_or_image_callback
     part = source[source.index("// Cache blobs rather than display URLs."):source.index("  function setRadarClock(")]
     code = r"""
 const assert=require('node:assert/strict');
+const {queryMs}=require(process.cwd()+'/scripts/vdr_review/src/view_util.js');
 const reads=[],revoked=[],errors=[],au={paused:false},radarBlobs=new Map(),radarOpen=null,radarClock={value:'time'};
 const frames=[0,1,2,3].map(i=>({vendor:'hldb',path:'only',member:'D',picture:i,time:i*1000}));
 let now=0,pagehide;
@@ -1200,7 +1201,7 @@ function seek(t){now=t;radarTick(t)}
  console.log('ok');
 })().catch(e=>{console.error(e);process.exitCode=1});
 """
-    result = subprocess.run([NODE, "-"], input=code, text=True, encoding="utf-8", capture_output=True, check=True)
+    result = subprocess.run([NODE, "-"], input=code, cwd=ROOT, text=True, encoding="utf-8", capture_output=True, check=True)
     assert result.stdout.strip() == "ok"
 
 

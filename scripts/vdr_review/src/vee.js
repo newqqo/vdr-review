@@ -50,7 +50,7 @@ const MAX_SECTION = 8 * 1024 * 1024, MAX_IMAGE = 32 * 1024 * 1024, MAX_META = 40
 // 畫面時間（標記的 Time）離 VDR 收到時間超過這麼多就不用，改以收到時間顯示。
 const MAX_SCREEN_GAP_MS = 60000;
 // 舊索引可能在不同輸入交錯時誤判 NMEA 損壞，必須重建。
-const INDEX_FORMAT = 9;
+const INDEX_FORMAT = 10;
 // 不讀的已知區塊：標記的第 0、1、4、5 個位元組（第 2、3 與 6、7 個是 FC 4A）。END_MARK 是 5F 區塊（時段最後一段）的結尾。
 const BLOCK_MARKS = [[0x3f, 0x06, 0x30, 0x07], [0x7f, 0x01, 0x70, 0x01], [0x5f, 0x01, 0x50, 0x01]], END_MARK = [0xef, 0x01, 0xe0, 0x01];
 // 已知區塊從標記起最多算這麼多非 0 內容（實例最大約 13 KB），超出的算認不得。一段資料遇到連續這麼多個 0 就算結束（實例區塊內最長約 2 KB）。
@@ -684,7 +684,13 @@ async function indexEntries(entries, onProgress, options = {}, { mapLimit }) {
   const index = reused ? k.vee : await readIndex(e, onProgress, options, mapLimit);
   // 時段時間不合理（離全檔中位數超過 MAX_DAYS_FROM_MEDIAN 天，或缺）的整段不用。
   const times = index.periods.map(p => p.t).filter(Number.isFinite).sort((a, b) => a - b), median = times[times.length >> 1];
-  const ok = index.periods.filter(p => Number.isFinite(p.t) && Math.abs(p.t - median) <= MAX_DAYS_FROM_MEDIAN * 86400000).sort((a, b) => a.t - b.t || a.at - b.at);
+  const follows = (t, earlier) => t > earlier && t - earlier <= PERIOD_S * 1000 * 1.5;
+  // 時段頭的 CRC 不符時，時間可能也壞了：和檔案裡前一段或後一段接得上，或落在兩者之間，才用。
+  const placed = (p, i, all) => {
+    const before = all[i - 1]?.t, after = all[i + 1]?.t;
+    return p.directoryError !== 'crc' || all.length === 1 || follows(p.t, before) || follows(after, p.t) || before < p.t && p.t < after;
+  };
+  const ok = index.periods.filter((p, i, all) => Number.isFinite(p.t) && Math.abs(p.t - median) <= MAX_DAYS_FROM_MEDIAN * 86400000 && placed(p, i, all)).sort((a, b) => a.t - b.t || a.at - b.at);
   const badPeriods = index.periods.length - ok.length;
   const audio = {}, channelInfo = {}, alignment = {}, logs = [], screens = [], screenTexts = [], veeDiagnostics = [];
   const tag = (kind, at) => e.path + '#' + kind + '@' + at;
@@ -693,7 +699,6 @@ async function indexEntries(entries, onProgress, options = {}, { mapLimit }) {
   }));
   // 前一時段看檔案裡的順序（檔案的第一段才看時間），時間也要接得上：時鐘被調回之後，依時間排在前面的是另一段。
   const before = new Map([...ok].sort((a, b) => a.at - b.at).map((p, i, all) => [p, all[i - 1]])), logOf = new Map();
-  const follows = (t, earlier) => t > earlier && t - earlier <= PERIOD_S * 1000 * 1.5;
   for (const [i, p] of ok.entries()) {
     const was = before.get(p) || ok[i - 1];
     if (p.nmea) {
@@ -737,7 +742,7 @@ async function indexEntries(entries, onProgress, options = {}, { mapLimit }) {
   // 沒讀的部分（bytes）：第一個時段之前與最後一個時段的檔尾算 outside_periods；read 是其餘（已讀的段落）。
   const total = (k) => index.periods.reduce((n, p) => n + p.unread[k], 0);
   const unread = { period_head_rest_and_known_blocks: total('known'), padding: total('padding'),
-    outside_periods: (index.periods.length ? Math.min(...index.periods.map(p => p.at)) : size) + total('outside'),
+    outside_periods: (index.periods[0]?.at ?? size) + total('outside'),
     unrecognized: total('unknown'), unrecognized_places: total('places') };
   unread.read = size - unread.period_head_rest_and_known_blocks - unread.padding - unread.outside_periods - unread.unrecognized;
   const sum = (field, key) => index.periods.reduce((n, p) => n + (p[field]?.[key] || 0), 0);

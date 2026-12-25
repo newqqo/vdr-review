@@ -516,11 +516,11 @@ def sector_period(made, k=0, fault="", *, display=False, serial=b"", network=())
         telegraph = sentence(",".join(["ZZ" + "ETL", "4", "2"]))
         line += telegraph + ("*" + checksum(telegraph[1:].decode("ascii")) + "\r\n").encode()
         line += sentence(",".join(["ZZ" + "MWV", "4", "R", "2", "M", "A"]), "")
-    lines = serial_section([(17, 8, line + serial), (4, 7, line)])
+    lines = serial_section([] if fault == "no_serial" else [(17, 8, line + serial), (4, 7, line)])
     if fault == "serial_header":
         lines = lines[:16] + _words(1) + lines[20:]
     block(128, 0x33, prefix + 0x0160, 488, lines, (0x017F, 0x0170))
-    block(92, 0x32, 0x5AFC0140, 492, audio_section(k, [0], made["streams"])[0], (0x015F, 0x0150))
+    block(92, 0x32, 0x5AFC0140, 492, audio_section(k, [] if fault == "no_sound" else [0], made["streams"])[0], (0x015F, 0x0150))
     msg = decorated.encode() if display else bytes([65 + k % 26]) * (7 + k)
     diag = struct.pack("<BBH", 127, len(msg) + 4, 151 if fault == "ds" else 8) + msg
     if k % 2:

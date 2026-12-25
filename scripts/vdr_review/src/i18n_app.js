@@ -13,7 +13,7 @@ const rows=[
  ['radar.decodeDetail','無法解碼畫面（{detail}）','Cannot decode image ({detail})','画像を復号できません（{detail}）','无法解码画面（{detail}）'],
  ['clearFailed','未能確認所有案件暫存均已刪除，請檢查瀏覽器儲存空間權限。','Could not verify removal of all case copies. Check browser storage permissions.','案件キャッシュの完全な削除を確認できません。ブラウザーの保存権限を確認してください。','未能确认所有案件缓存均已删除，请检查浏览器存储权限。'],
  ['exportReadError','無法核實或解碼 {file}，已停止匯出。{reason}','Verification or decoding failed for {file}. Export stopped. {reason}','{file} の検証または復号に失敗し、書き出しを中止しました。{reason}','无法核实或解码 {file}，已停止导出。{reason}'],
- ['edgeGaps','聲道未涵蓋開頭 {start} ms、末尾 {end} ms','Outside channel coverage at start {start} ms, end {end} ms','チャンネル範囲外は先頭 {start} ms、末尾 {end} ms','声道未涵盖开头 {start} ms、末尾 {end} ms'],
+ ['edgeGaps','聲道未涵蓋開頭 {start}、末尾 {end}','Outside channel coverage at start {start}, end {end}','チャンネル範囲外は先頭 {start}、末尾 {end}','声道未涵盖开头 {start}、末尾 {end}'],
  ['streams.serialSkipped','略過 {count} 行無法判讀的序列資料，來源清單按區塊、來源列出筆數。','Skipped {count} unreadable serial lines. See the manifest for counts by block and source.','読めないシリアルデータ {count} 行を除外。ブロック別・入力別件数は出典一覧に記録されます。','跳过 {count} 行无法判读的串行数据，来源清单按区块、来源列出条数。'],
  ['digital.uncertain','同秒順序未定','Order within this second uncertain','同一秒内の順序は不明','同秒顺序未定'],
  ['digital.configChanges','數位輸入設定變更 {count} 次。各筆依當時設定顯示。','Digital input settings changed {count} times. Each row uses the settings in effect at that time.','デジタル入力の設定変更は {count} 回。各行は当時の設定で表示します。','数字输入设置变更 {count} 次。各条依当时设置显示。'],

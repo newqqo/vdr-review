@@ -87,6 +87,16 @@ def test_sentences_without_a_checksum_keep_their_last_field_whole():
     assert r["checked"] == r["bare"] == [[["Synthetic contact 1"], [[1]], [[[1, 1500, 50], [1, 2000, 100]]]], [["TEST DOOR"], [[1]], []], [["TEST LAMP A", "TEST LAMP B"], [[1], [0]], []]]
 
 
+def test_a_change_between_two_milliseconds_is_shown_when_it_is_gone_to():
+    # At 2 s, at 2.000457 s where the contact changes, and at 2.5 s.
+    assert case("fraction") == ["TEST DOOR|OPEN|00000001 或更早|1|\n", *["TEST DOOR|SHUT|00000002|1|\n"] * 2]
+
+
+def test_a_sentence_with_several_kinds_of_values_counts_once():
+    # Three sentences: a shaft speed with a contact, the contact with a named switch, the switch alone. Every value is read all the same.
+    assert case("counted") == {"engine": 1, "contacts": [["c9", 1]], "switches": [["c9", 1]], "states": [[1], [0, 1]]}
+
+
 def test_switches_that_carry_their_name_in_the_sentence():
     r = case("named")
     assert r["nothing"] is None and r["ports"] == [["7", 5], ["8", 1]]

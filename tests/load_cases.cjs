@@ -185,6 +185,7 @@ const nmea = body => (body.startsWith('AIVD') ? '!' : '$') + body + '*' + [...bo
 const bits = (value, width) => (BigInt(value) & ((1n << BigInt(width)) - 1n)).toString(2).padStart(width, '0');
 const six = (text, n) => [...text.padEnd(n, '@')].map(c => bits(c.charCodeAt(0) % 64, 6)).join('');
 const heard = (body, kind = 'VDM') => 'AI' + kind + ',1,1,,A,' + (body + '0'.repeat((6 - body.length % 6) % 6)).match(/.{6}/g).map(b => String.fromCharCode(parseInt(b, 2) + (parseInt(b, 2) < 40 ? 48 : 56))).join('') + ',' + (6 - body.length % 6) % 6;
+const voyage = (mmsi, name) => heard(bits(5, 6) + '00' + bits(mmsi, 30) + bits(0, 74) + six(name, 20) + bits(0, 192));
 const place = (lat, lon) => bits(Math.round(lon * 600000), 28) + bits(Math.round(lat * 600000), 27);
 const sails = (mmsi, lat, lon, kind) => heard(bits(1, 6) + '00' + bits(mmsi, 30) + bits(0, 12) + bits(50, 10) + '1' + place(lat, lon) + bits(900, 12) + bits(90, 9) + bits(0, 6) + bits(0, 25), kind);
 function g726log(ms, bodies = ['GPZDA,000000.00,01,01,2030,00,00']) {
@@ -213,6 +214,39 @@ function itu(ms, lost = [0, 0]) {
   b.write('RIFF', 0); b.writeUInt32LE(b.length - 8, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(0x7221, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(16000, 24); b.writeUInt32LE(4000, 28); b.writeUInt16LE(86, 32); b.write('data', 36); b.writeUInt32LE(n * 86, 40);
   for (let k = 0; k < n; k++) if (k < lost[0] || k >= lost[1]) Buffer.from([0, 0x7d, 0, 0, 0, 0x50]).copy(b, 44 + k * 86);
   return new MemFile('EXPORT/' + t + '/1.itu', new Uint8Array(b));
+}
+const PCM_RATE = 15625;
+/** One sentence as FURUNO writes it, with the time it was received. */
+const furunoLine = (ms, body) => { const t = new Date(ms).toISOString(); return '1/1/1/0/0/0/0/1:<c9,100041,1>:|' + [t.slice(8, 10), t.slice(5, 7), t.slice(0, 4)].join('/') + ' ' + t.slice(11, 23) + ' ' + nmea(body); };
+/** FURUNO with one file per item: blocks of 15 s with two sound inputs, the settings and the sentences. `change(k, members, ms)` alters what a block holds; `place(k)` gives [track, number, time]. */
+function furuno(count, change = () => {}, place = k => [1, 5000 + k, T + k * 15000]) {
+  const input = (id, name) => '<channel id="' + id + '" validity="true">' + Object.entries({ Active: 'true', Codec: '1', 'Sampling Data Bit': '16bit', 'Sampling Frequency': PCM_RATE + 'Hz', 'Input Type': name }).map(([k, v]) => '<parameter name="' + k + '" value="' + v + '"/>').join('') + '</channel>';
+  const configure = Buffer.from('<configuration><category id="Audio">' + input(1, 'V1') + input(2, 'M1/M2') + '</category></configuration>'), sound = Buffer.from(Int16Array.from({ length: 15 * PCM_RATE }, (_, i) => i * 97 % 9000).buffer);
+  const files = [], rows = [];
+  for (let k = 0; k < count; k++) {
+    const [track, id, ms] = place(k), members = { audio0: sound, audio1: sound, configure, serial: Array.from({ length: 15 }, (_, s) => furunoLine(ms + s * 1000 + 100, 'HEHDT,' + (90 + s % 5) + '.0,T')).join('') };
+    change(k, members, ms);
+    for (const [name, content] of Object.entries(members)) files.push(new MemFile('EXPORT/' + name + '.' + track + '.' + String(id).padStart(9, '0'), Buffer.from(content, 'latin1')));
+    rows.push([String(id).padStart(9, '0'), track, ms / 1000].join(','));
+  }
+  return [...files, new MemFile('EXPORT/Track.txt', Buffer.from(rows.join('\r\n') + '\r\n'))];
+}
+/** An hour folder of an HLD-B export with its MD5 list: groups of 5 minutes with one sound file (pages of an Ogg stream, no sound in them), the sentences and, with `settings(g)`, an .ini file. `change` alters the files after the list was made. */
+function hourFolder(ms, groups, top = 'EXPORT/', { settings, change = () => {} } = {}) {
+  const md5 = b => require('node:crypto').createHash('md5').update(b).digest('hex'), folder = stamp(ms).slice(0, 10), made = {};
+  const crc = b => { let r = 0; for (const x of b) { r ^= x << 24; for (let k = 0; k < 8; k++) r = r & 0x80000000 ? r << 1 ^ 0x04c11db7 : r << 1; } return r >>> 0; };
+  const page = (type, gran, seq, packets) => { const h = Buffer.alloc(27 + packets.length); h.write('OggS'); h[5] = type; h.writeUInt32LE(gran, 6); h.writeUInt32LE(7, 14); h.writeUInt32LE(seq, 18); h[26] = packets.length; packets.forEach((p, k) => { h[27 + k] = p.length; }); const b = Buffer.concat([h, ...packets]); b.writeUInt32LE(crc(b), 22); return b; };
+  const id = Buffer.alloc(30); id[0] = 1; id.write('vorbis', 1); id[11] = 1; id.writeUInt32LE(22050, 12); id[28] = 0xb8; id[29] = 1;
+  const ogg = Buffer.concat([page(2, 0, 0, [id]), page(0, 0, 1, [Buffer.from('\x03vorbis'), Buffer.from('\x05vorbis')]), page(4, 300 * 22050, 2, [Buffer.alloc(40)])]);
+  for (let g = 0; g < groups; g++) {
+    const at = ms + g * 300000, name = stamp(at);
+    made[name + '_1.ogg'] = ogg;
+    made[name + '.dat'] = Buffer.from(Array.from({ length: 300 }, (_, s) => stamp(at + s * 1000).slice(10, 12) + ':' + String(s % 60).padStart(2, '0') + '.10;S1;' + nmea('HEHDT,90.0,T')).join(''));
+    if (settings) made[name + '.ini'] = settings(g);
+  }
+  made['digest.txt'] = Buffer.from(Object.entries(made).filter(([name]) => !name.endsWith('.ini')).map(([name, b]) => md5(b) + '  ' + name + '\n').join(''));
+  change(made);
+  return Object.entries(made).map(([name, b]) => new MemFile(top + folder + '/' + name, b));
 }
 // ---------- files chosen besides the recording ----------
 const little = (...parts) => Buffer.concat(parts.map(([n, size]) => { const b = Buffer.alloc(size); if (size === 8) b.writeDoubleLE(n); else b.writeUIntLE(n, 0, size); return b; }));
@@ -751,6 +785,37 @@ const cases = {
     const message = await p.load('08:05:00', '08:08:00'), named = () => [...p.$('datast').textContent.matchAll(/(A1|L)_0(\d)00/g)].map(m => m[1] + m[2]);
     const correct = seconds => { p.$('tcofs').value = String(seconds); p.$('tcbasis').value = 'made up'; p.$('tcok').onclick(); return named(); };
     return { message, none: named(), later: correct(60.5), earlier: correct(-120), back: correct(0) };
+  },
+  // FURUNO: an empty sound file, a sentence far from the time of its block, and a clock put right by 90 s inside a block. The rest is read.
+  async damagedFuruno() {
+    const run = async (count, change, place) => {
+      const p = open(), summary = await p.pick(furuno(count, change, place)), message = await p.load(), { channels } = p.page.__vdrReview || {};
+      return { summary: summary.split('\n').filter(line => /讀不出|空的/.test(line)), message, coverage: p.$('coverage').textContent, gaps: channels && Object.fromEntries(Object.entries(channels).map(([ch, c]) => [ch, c.qa.gaps.map(g => g.map(Math.round))])),
+        unread: p.S.unreadWithin?.(-Infinity, Infinity, 0).map(f => [f.path, f.error.i18nKey, f.sentences || false]), status: p.$('datast').textContent.split('\n').filter(line => line.includes('讀不出')) };
+    };
+    const one = (k, m, ms) => { if (k === 3) m.serial = m.serial.replace(new Date(ms + 4100).toISOString().slice(11, 23), new Date(ms + 4100 + 50 * MIN).toISOString().slice(11, 23)); };
+    const jump = (k, m, ms) => { if (k === 3) m.serial = Array.from({ length: 15 }, (_, s) => furunoLine(ms + s * 1000 + (s > 7 ? 90000 : 0), 'HEHDT,90.0,T')).join(''); };
+    return { none: await run(8), sound: await run(8, (k, m) => { if (k === 2) m.audio1 = ''; }), far: await run(8, one), set: await run(8, jump, k => [1, 5000 + k, T + k * 15000 + (k > 3 ? 90000 : 0)]), all: (await run(3, (k, m) => { m.audio0 = m.audio1 = ''; })).summary };
+  },
+  // Two tracks, the lower number with the later blocks: read in the order of time.
+  async tracksOutOfOrder() {
+    const p = open(), says = k => k < 3 ? 'EARLIER' : 'LATER';
+    await p.pick(furuno(6, (k, m, ms) => { m.serial += [voyage(200000001, says(k)), sails(200000001, 10, 120), sails(200000002, 10.002, 120, 'VDO')].map((body, i) => furunoLine(ms + 5000 + i * 100, body)).join(''); }, k => [k < 3 ? 2 : 1, 5000 + k, T + k * 15000]));
+    const message = await p.load();
+    return { message, blocks: p.S.cls.furunoBlocks.map(b => (b.start - T) / 1000), ships: [...p.$('other').options].map(o => o.textContent) };
+  },
+  // HLD-B: the export, one hour folder itself, and two at once: the list of each hour is found and the changed file named. An empty first settings file.
+  async hourFolders() {
+    const changed = made => { const name = Object.keys(made).find(n => n.endsWith('.dat')); made[name] = Buffer.from(made[name].toString().replace('HEHDT,90.0', 'HEHDT,91.0')); };
+    const run = async files => { const p = open(), summary = await p.pick(files), { digest, config } = p.S.cls.hldb; return { digest: [digest.files, digest.unchecked_files, digest.mismatched], logs: p.S.cls.logs.length, lines: config?.lines.map(l => l.name) ?? null, unread: (p.S.cls.unread || []).map(f => [f.path, f.error.i18nKey]), said: summary.split('\n').filter(line => line.includes('⚠')) }; };
+    const ini = Buffer.from('[Audio]\r\nLine1=INVENTED BRIDGE,1\r\n');
+    return { export: await run(hourFolder(T, 3, 'EXPORT/', { change: changed })), hour: await run(hourFolder(T, 3, '', { change: changed })), two: await run([...hourFolder(T, 3, '', { change: changed }), ...hourFolder(T + 60 * MIN, 3, '')]),
+      settings: await run(hourFolder(T, 3, 'EXPORT/', { settings: g => g ? ini : Buffer.alloc(0) })) };
+  },
+  // A text file with a name of FURUNO's beside the recording of another maker is no second recording.
+  async trackText() {
+    const beside = (name, bytes = 'saved by somebody') => new MemFile('EXPORT/' + name, Buffer.from(bytes)), run = async (...files) => { const p = open(); await p.pick(files); return [!p.$('loadbtn').disabled, Object.keys(p.S.cls?.audio || {})]; };
+    return { itu: await run(itu(T), beside('Track.txt')), hldb: await run(...hourFolder(T, 1), beside('Track.txt'), beside('viewerConfig.dat')), both: await run(...hourFolder(T, 1), ...furuno(2)) };
   },
   // Nothing but damaged files: refused with the reason and the name of the first one.
   async allDamaged() {

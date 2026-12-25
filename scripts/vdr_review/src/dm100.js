@@ -216,7 +216,7 @@ async function indexEntries(entries, onProgress, options = {}, { READ_CONCURRENC
   configs.sort((a, b) => a.t - b.t || a.seq - b.seq);
   // 0 byte 的設定檔（實例有 2 個）不選。
   const usable = configs.filter((x) => (x.e.size ?? x.e.file?.size) > 0);
-  const firstPeriod = Math.min(...records.map(r => r.t)), chosen = usable.filter(x => x.t <= firstPeriod).pop() || usable[0];
+  const firstPeriod = records.reduce((t, r) => Math.min(t, r.t), Infinity), chosen = usable.filter(x => x.t <= firstPeriod).pop() || usable[0];
   if (chosen?.e.file?.arrayBuffer) {
     try { config = { path: chosen.e.path, files: configs.length, ...parseConfig(new Uint8Array(await chosen.e.file.arrayBuffer())) }; }
     catch (e) { config = null; }
