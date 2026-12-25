@@ -372,6 +372,27 @@ const cases = {
       return seen.map(at => typeof at[0] === 'number' ? +at[1].toFixed(6) : at.map(line => line.map(q => +q[1].toFixed(6)))); };
     return { west: draw(179.99), east: draw(-179.99) };
   },
+  // What stands still under the ships is drawn for a view and when it changes, not at every step of a ship. The points of a line are placed when it comes into view.
+  async chartOnce() {
+    const view = fs.readFileSync(SRC + '/view_map.js', 'utf8'), part = (from, to) => view.slice(view.indexOf(from), view.indexOf(to, view.indexOf(from)));
+    const drawn = [], ctx = new Proxy({}, { get: (_, k) => k === 'drawImage' ? () => drawn.push('picture') : () => {} }), took = work => { drawn.length = 0; work(); return drawn.join(' '); };
+    class Canvas {
+      constructor() { this._container = { width: 100, height: 80 }; this._bounds = { min: { x: 0, y: 0 } }; this._ctx = ctx; }
+      _updatePaths() { this._draw(); } _requestRedraw() { this._draw(); }
+      _draw() { for (let at = this._drawFirst; at; at = at.next) at.layer._updatePath(); }
+    }
+    const L = { Browser: {}, Canvas, bounds: (a, b) => ({ min: a, max: b }) }; Canvas.extend = own => { const C = class extends Canvas {}; Object.assign(C.prototype, own); return C; };
+    const canvas = Function('L', 'document', part('function stillCanvas() {', '/**\n * Builds the map') + 'return stillCanvas();')(L, { createElement: () => ({ getContext: () => ctx }) });
+    const [area, line, ship, name] = ['area', 'line', 'ship', 'name'].map((word, i) => ({ options: { still: i < 2 }, _updatePath: () => drawn.push(word) })), order = [area, line, ship, name].map(layer => ({ layer }));
+    order.forEach((o, i) => { o.next = order[i + 1]; }); canvas._drawFirst = order[0];
+    const out = { first: took(() => canvas._draw()), step: took(() => canvas._requestRedraw(ship)), view: took(() => canvas._updatePaths()), changed: took(() => canvas._requestRedraw(line)), again: took(() => canvas._requestRedraw(name)) };
+    canvas._container.width = 0; out.closed = took(() => canvas._requestRedraw(ship)); canvas._drawFirst = order[2]; out.none = took(() => canvas._requestRedraw(ship));
+    let placed = 0, from = 200;
+    const late = Function('L', 'map', part('  const late = ', '  function drawChart(') + 'return late;')(L, { latLngToLayerPoint: at => ({ x: from + at, y: at }) }), usual = { _project() { placed++; this._rings = []; }, _clipPoints() { this._parts = ['cut']; } };
+    const one = Object.assign(Object.create(usual), late, { options: { weight: 1 }, _bounds: { getSouthWest: () => 0, getNorthEast: () => 10 }, _renderer: { _bounds: { min: { x: 0, y: 0 }, max: { x: 100, y: 80 } } }, _updateBounds() { this._pxBounds = this._rawPxBounds; } });
+    const seen = (zoomed, x) => { if (zoomed) { from = x; one._project(); } else one._renderer._bounds = { min: { x, y: 0 }, max: { x: x + 100, y: 80 } }; one._clipPoints(); return [placed, one._parts.length]; };
+    return { ...out, places: [seen(true, 200), seen(false, 150), seen(false, 160), seen(false, 0), seen(true, 101), seen(true, 102)] };
+  },
   async chartAgain() {
     const p = open(), view = fs.readFileSync(SRC + '/view_map.js', 'utf8'), app = fs.readFileSync(SRC + '/app.js', 'utf8'), part = (text, from, to) => text.slice(text.indexOf(from), text.indexOf(to, text.indexOf(from)));
     class CircleMarker { constructor(at) { this.at = at; } bindTooltip() { return this; } addTo(g) { g.items.push(this); return this; } bringToBack() {} }

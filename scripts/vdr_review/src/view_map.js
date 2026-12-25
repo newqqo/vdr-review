@@ -5,6 +5,38 @@
 const VDRMapView = (() => {
 'use strict';
 /**
+ * The canvas of the map. The shapes at its bottom that are marked `still`, a chart and the earlier days of a track, are drawn once
+ * for a view and kept as a picture: above them the ships move several times a second. The methods are those of the map library (1.9.4).
+ */
+function stillCanvas() {
+  const { _updatePaths, _requestRedraw, _draw } = L.Canvas.prototype;
+  return new (L.Canvas.extend({
+    /** Another view: everything has another place. */
+    _updatePaths() { this._still = null; _updatePaths.call(this); },
+    /** A shape came, went, or changed its look, its place or its turn. */
+    _requestRedraw(layer) { if (layer.options.still) this._still = null; _requestRedraw.call(this, layer); },
+    _draw() {
+      const ctx = this._ctx, box = this._container, within = this._redrawBounds;
+      if (!this._drawFirst?.layer.options.still || !box.width || !box.height) { _draw.call(this); return; }   // a browser refuses to copy a picture without any size
+      this._drawing = true;
+      if (!this._still) {
+        const picture = this._picture ??= document.createElement('canvas'), scale = L.Browser.retina ? 2 : 1;
+        picture.width = box.width; picture.height = box.height;   // this also clears it
+        this._ctx = picture.getContext('2d');
+        this._ctx.scale(scale, scale); this._ctx.translate(-this._bounds.min.x, -this._bounds.min.y);
+        for (let at = this._drawFirst; at?.layer.options.still; at = at.next) { at.layer._updatePath(); this._still = at; }
+        this._ctx = ctx;
+      }
+      ctx.save();
+      if (within) { const { x, y } = within.getSize(); ctx.beginPath(); ctx.rect(within.min.x, within.min.y, x, y); ctx.clip(); }
+      ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(this._picture, 0, 0); ctx.restore();
+      for (let at = this._still.next; at; at = at.next) if (!within || at.layer._pxBounds?.intersects(within)) at.layer._updatePath();
+      this._drawing = false;
+      ctx.restore();
+    },
+  }))();
+}
+/**
  * Builds the map and returns drawMap(t) and the language refresh.
  * @param {VDRViewContext & { ownM: string | null, own: number[][], ownAt: (ms: number) => any[] | null, ownMid: number[],
  *   ownHdgAt: (sec: number) => number | null, ownMotion: (sec: number) => { sog: number | null, cog: number | null }, BASEMAPS: string[], rememberBasemap: (key: string) => void, chartName: (layer: any) => string, chartFrames: (layer: any) => boolean,
@@ -31,7 +63,7 @@ function create(deps) {
   const near = (lat, lon) => [lat, DSP.lonNear(lon, ownMid[2])];
   /** The place of a report. @param {number[]} row time, latitude, longitude… */
   const here = row => near(row[1], row[2]);
-  const map = L.map('map', { preferCanvas: true, layers: [BY_KEY[baseKey]] }).setView([ownMid[1], ownMid[2]], 15);
+  const map = L.map('map', { preferCanvas: true, renderer: stillCanvas(), layers: [BY_KEY[baseKey]] }).setView([ownMid[1], ownMid[2]], 15);
   $('map').dataset.basemap = tr('map.' + baseKey);
   map.on('baselayerchange', e => { $('map').dataset.basemap = e.name; rememberBasemap(e.layer === photo ? 'photo' : e.layer === emap ? 'emap' : 'blank'); if (e.layer === blank) { $('tilest').hidden = true; $('tilest').textContent = ''; } else tileSt(); });
   const over = {}, overlayLabels = [];
@@ -106,7 +138,7 @@ function create(deps) {
     // turn all of the position arrays into strings on every comparison.
     for (const [day, pts] of Object.entries(byDay).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) {
       const cur = day === winDay, col = cur ? '#ffe066' : colors[ci++ % colors.length], g = L.layerGroup();
-      ways.forEach((_, i) => L.polyline(DSP.trackLines(pts.filter((p) => wayOf.get(p) === i).map(here)), { color: col, weight: cur ? 3 : 2, opacity: 0.9 }).addTo(g));
+      ways.forEach((_, i) => L.polyline(DSP.trackLines(pts.filter((p) => wayOf.get(p) === i).map(here)), { color: col, weight: cur ? 3 : 2, opacity: 0.9, still: true }).addTo(g));
       const marks = L.layerGroup().addTo(g), lists = [pts.filter((p) => wayOf.has(p)), pts.filter((p) => !wayOf.has(p))];
       let marked = '';
       const mark = (/** @type {number} */ most) => {
@@ -114,7 +146,7 @@ function create(deps) {
         if (String(every) === marked) return;
         marked = String(every); marks.clearLayers();
         if (most) lists.forEach((list, k) => list.forEach((p, i) => {
-          if (i % every[k] === 0) L.circleMarker(here(p), { radius: 2, color: col, weight: 1 }).bindTooltip(() => esc(tr('map.positionTooltip', { time: day + ' ' + fmtDT(p[0]).slice(11), speed: p[3] ?? '—', heading: p[5] ?? '—' })).replace(/\n/g, '<br>')).addTo(marks);
+          if (i % every[k] === 0) L.circleMarker(here(p), { radius: 2, color: col, weight: 1, still: true }).bindTooltip(() => esc(tr('map.positionTooltip', { time: day + ' ' + fmtDT(p[0]).slice(11), speed: p[3] ?? '—', heading: p[5] ?? '—' })).replace(/\n/g, '<br>')).addTo(marks);
         }));
       };
       const key = cur ? 'map.currentDay' : 'map.otherDay';
@@ -181,6 +213,20 @@ function create(deps) {
     lines.push(tr('chart.dataDate', { date: layer.date || tr('chart.dateUnknown') }));
     return lines.map(esc).join('<br>');
   }
+  /** For the lines and areas of a chart: their points are placed when they come into view, until then the corners tell where they lie. */
+  const late = /** @type {any} */ ({
+    _project() {
+      const b = this._bounds;
+      this._rings = null;
+      this._rawPxBounds = L.bounds(map.latLngToLayerPoint(b.getSouthWest()), map.latLngToLayerPoint(b.getNorthEast())); this._updateBounds();
+    },
+    _clipPoints() {
+      const { min, max } = this._pxBounds, view = this._renderer._bounds, edge = this.options.weight, usual = Object.getPrototypeOf(this);
+      if (max.x < view.min.x - edge || min.x > view.max.x + edge || max.y < view.min.y - edge || min.y > view.max.y + edge) { this._parts = []; return; }
+      if (!this._rings) usual._project.call(this);
+      usual._clipPoints.call(this);
+    },
+  });
   function drawChart(layer, g) {
     const color = CHART_COLOR[layer.kind] || CHART_COLOR.other, dashed = layer.kind === 'channels' || layer.kind === 'lights';
     // Longitudes are taken nearest to the ship, each part of a feature as a whole.
@@ -188,13 +234,13 @@ function create(deps) {
     for (const f of layer.features) {
       let shape;
       if (layer.geometry === 'point') {
-        const opts = { radius: layer.kind === 'wrecks' ? 4 : 3, color, weight: 1, fillColor: layer.kind === 'lights' ? '#facc15' : color, fillOpacity: 0.9 };
+        const opts = { still: true, radius: layer.kind === 'wrecks' ? 4 : 3, color, weight: 1, fillColor: layer.kind === 'lights' ? '#facc15' : color, fillOpacity: 0.9 };
         for (const at of Array.isArray(f.g[0]) ? f.g : [f.g]) L.circleMarker(near(at[0], at[1]), opts).bindTooltip(() => chartTip(layer, f.p)).addTo(g);
         continue;
       }
-      if (layer.geometry === 'line') shape = L.polyline(f.g.map(beside), { color, weight: layer.kind === 'depth' ? 1 : 1.5, opacity: layer.kind === 'depth' ? 0.55 : 0.9, dashArray: dashed ? '6 4' : null });
-      else shape = L.polygon(f.g.map(beside), { color, weight: 1, opacity: 0.8, fillOpacity: 0.04, dashArray: layer.kind === 'channels' ? '6 4' : null });
-      shape.bindTooltip(() => chartTip(layer, f.p), { sticky: true }).addTo(g);
+      if (layer.geometry === 'line') shape = L.polyline(f.g.map(beside), { still: true, color, weight: layer.kind === 'depth' ? 1 : 1.5, opacity: layer.kind === 'depth' ? 0.55 : 0.9, dashArray: dashed ? '6 4' : null });
+      else shape = L.polygon(f.g.map(beside), { still: true, color, weight: 1, opacity: 0.8, fillOpacity: 0.04, dashArray: layer.kind === 'channels' ? '6 4' : null });
+      Object.assign(shape, late).bindTooltip(() => chartTip(layer, f.p), { sticky: true }).addTo(g);
     }
   }
   // One entry in the layer list for each kind of data, and for each date when a kind is loaded with several.
