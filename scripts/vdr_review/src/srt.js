@@ -41,16 +41,31 @@ function parseSrt(text) {
     return { s, e, text: body, no: k === 1 ? first : null };
   });
 }
+/** What older programs write in each language. In English none is taken: a sign that cannot be read stays visible as such. @type {Record<string, string>} */
+const OLD_ENCODING = { 'zh-TW': 'big5', 'zh-CN': 'gb18030', ja: 'shift_jis' };
+/** Its text: by its mark (Windows calls UTF-16 Unicode), else UTF-8, else the older encoding of the language of the page. @param {ArrayBuffer} data @returns {string} */
+function textOf(data) {
+  const bytes = new Uint8Array(data), marked = { 0xFFFE: 'utf-16le', 0xFEFF: 'utf-16be', 0xEFBB: 'utf-8' }[bytes[0] << 8 | bytes[1]];
+  if (marked) return new TextDecoder(marked).decode(bytes);
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { /* damaged, or in an older encoding */ }
+  const text = new TextDecoder('utf-8').decode(bytes), old = OLD_ENCODING[I18N.getLocale()];
+  // In a damaged file most of the letters can still be read.
+  let read = 0, lost = 0;
+  for (const c of text) if (c === '\uFFFD') lost++; else if (c > '\u007F') read++;
+  return old && lost > read ? new TextDecoder(old).decode(bytes) : text;
+}
 /** The hash is that of the bytes as they are, with their mark and line ends: a text written out again would be another file. @param {any} file */
 async function readSrtFile(file) {
   if (!file || typeof file.arrayBuffer !== 'function' || file.size > 20000000) throw editorError('srtInvalid');
   const bytes = await file.arrayBuffer();
   if (!(bytes instanceof ArrayBuffer) || bytes.byteLength > 20000000) throw editorError('srtInvalid');
   const srt_sha256 = await (inNode ? require('./project.js') : root.VDRProject).sha256(bytes);
-  return { got: parseSrt(new TextDecoder('utf-8').decode(bytes)), srt_sha256, srt_bytes: bytes.byteLength };
+  return { got: parseSrt(textOf(bytes)), srt_sha256, srt_bytes: bytes.byteLength };
 }
 
 // ---------- its place in the recording ----------
+/** So many seconds may the last line end after the sound: a program that writes whole seconds rounds up by as much. */
+const ROUNDED = 0.5;
 /** Whether these parts make a real date and time. @param {number[]} parts year, month, day, hour, minute, second @param {number} t */
 function isDate([y, mo, d, h, mi, se], t) {
   const v = new Date(t);
@@ -182,7 +197,7 @@ function srtAlignment(got, options) {
     zero = Date.parse(receipt.source_start_utc) / 1000;
     const length = (Date.parse(receipt.source_end_utc) - Date.parse(receipt.source_start_utc)) / 1000;
     if ('time_map' in receipt) mapped = restoreTimes(got, receipt.time_map);
-    else if (got.some(c => c.e > length + 0.01)) throw editorError('srtExceedsAudio');
+    else if (got.some(c => c.e > length + ROUNDED)) throw editorError('srtExceedsAudio');
   } else {
     // datetime-local writes an exact minute as YYYY-MM-DDTHH:mm even when
     // step permits milliseconds. Only seconds may be left out; never the date.
@@ -373,7 +388,7 @@ function create({ $, write, rec, clock, lines }) {
     for (const [value, words] of options) { const o = make('option', '', null, origin); o.textContent = words; o.value = value; }
     if (index < 0 && !ask && choices.length && pending && told()?.channel !== channel.value) {
       const end = pending.got.reduce((n, c) => Math.max(n, c.e), 0);
-      index = Math.max(0, choices.findIndex(r => (Date.parse(r.source_end_utc) - Date.parse(r.source_start_utc)) / 1000 >= end - 0.01));
+      index = Math.max(0, choices.findIndex(r => (Date.parse(r.source_end_utc) - Date.parse(r.source_start_utc)) / 1000 >= end - ROUNDED));
     }
     origin.value = index >= 0 ? 'receipt:' + index : ask ? 'choose' : 'manual'; show();
   }

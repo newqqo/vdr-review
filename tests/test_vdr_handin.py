@@ -54,6 +54,9 @@ def test_the_table_to_paste_has_all_lines_or_those_of_the_range_and_the_channels
     # Nothing goes to the clipboard without a line or a channel, and the reason is told.
     assert r["none"] == [None, ["finish"], ["本時段尚無逐字稿", 12]]
     assert r["unticked"] == [None, ["finish"], ["無法複製：請勾選聲道", 12]]
+    # Lines outside the loaded period are not at hand: a range that goes beyond it is refused, but for the second that a rounded time may be out.
+    refused = [None, ["finish"], ["無法複製：起訖須在本次時段內，且結束晚於開始", 12]]
+    assert r["beyond"][:2] == [refused] * 2 and len(r["beyond"][2][0]) == 4
 
 
 def test_the_sound_of_a_line_has_half_a_second_more_on_both_sides_within_the_period():
