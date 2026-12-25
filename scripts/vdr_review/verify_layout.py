@@ -777,6 +777,56 @@ def laptop_sizes(browser, html: Path, sample: Path) -> dict:
     return result
 
 
+LOW_JS = """() => {
+  const box = e => e.getBoundingClientRect(), q = s => document.querySelector(s), bar = box(q('#playbackBar')).bottom;
+  const over = e => { e.scrollIntoView({block: 'nearest'}); const r = box(e), top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return e.contains(top); };
+  const row = [...document.querySelectorAll('#edlist .er')].at(-1), list = box(q('#edlist')), entry = box(q('#edcompose')), text = box(row.querySelector('.tx'));
+  const seen = {line: Math.round(text.bottom - Math.max(text.top, list.top, bar)) >= Math.round(text.height) - 1 && text.bottom <= Math.min(list.bottom, entry.top), entry: entry.top >= bar && entry.bottom <= innerHeight};
+  const controls = [...document.querySelectorAll('#playbackBar .bar :is(button,select,input,summary)')].filter(e => e.checkVisibility()), middle = s => { const r = box(q(s)); return r.top + r.height / 2; };
+  const heads = ['.edtitle h2', '#edprog', '#saveP', '#loadP'].map(middle);
+  return {...seen, bar: Math.round(box(q('#playbackBar')).height), wide: document.documentElement.scrollWidth - innerWidth, row: q('#playbackBar .bar').scrollWidth - q('#playbackBar .bar').clientWidth,
+    rows: Math.max(...controls.map(e => box(e).top)) - Math.min(...controls.map(e => box(e).top)) < 20 ? 1 : 2, title: Math.max(...heads) - Math.min(...heads),
+    tabs: [...document.querySelectorAll('#toolDock > button')].filter(e => e.checkVisibility() && !over(e)).map(e => e.innerText), measure: over(q('#mapMeasure')), alerts: over(q('#shipNow .alerts'))};
+}"""
+
+
+def low_windows(browser, html: Path, sample: Path) -> dict:
+    """A laptop of 1366x768 at 125 and 150 %, the whole screen and what the browser leaves of it: the line just typed is seen above the entry,
+    what takes the focus is not behind the playback bar, and no tab or map button lies under another one, in every language."""
+    result = {}
+    context = browser.new_context(locale="zh-TW", timezone_id=TAIPEI, offline=True, viewport={"width": 1366, "height": 768})
+    page = context.new_page()
+    page.set_default_timeout(60000)
+    try:
+        page.goto(html.resolve().as_uri())
+        page.locator("#fdir").set_input_files(str(sample))
+        finish_load(page)
+        page.locator("#moreTabs").click()
+        page.locator("#toolDock [data-tab=event]").click()
+        for text in ("synthetic line one", "synthetic line two", "synthetic line three"):
+            page.locator("#edcompose").fill(text)
+            page.locator("#edcompose").press("Enter")
+        for width, height in ((1366, 768), (1093, 614), (1093, 480), (1024, 480), (911, 377)):
+            page.set_viewport_size({"width": width, "height": height})
+            for locale in ("zh-TW", "en", "ja", "zh-CN"):
+                page.locator("#uiLanguage").select_option(locale)
+                page.evaluate("() => { document.querySelector('#edlist').scrollTop = 1e6; scrollTo(0, 1e6); return new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))); }")
+                v = page.evaluate(LOW_JS)
+                assert v["line"] and v["entry"] and v["wide"] <= 0 and v["row"] <= 1, (width, height, locale, v)
+                assert v["tabs"] == [] and v["measure"] and v["alerts"], (width, height, locale, v)
+                assert v["rows"] == (1 if width >= 1024 else 2) and (height > 700 or v["bar"] <= (125 if width >= 1024 else 160)), (width, height, locale, v)
+                assert width != 1366 or v["title"] <= 4, (locale, v)
+                result[f"{width}x{height} {locale}"] = v["bar"]
+            for name in ("#saveP", "#edundo", "#edcompose"):
+                page.evaluate("() => { document.querySelector('#gobtn').focus(); scrollTo(0, 1e6); }")
+                page.locator(name).focus()
+                assert page.evaluate("s => { const e = document.querySelector(s), r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); }", name), (width, height, name)
+        assert page.locator("#map .leaflet-marker-icon[tabindex]").count() == 0
+    finally:
+        context.close()
+    return result
+
+
 def verify(browser, html: Path, folder: Path, out: Path):
     context = browser.new_context(timezone_id=TAIPEI, locale="zh-TW", offline=True, viewport={"width": 1366, "height": 768})
     errors, network = [], []
@@ -1018,7 +1068,9 @@ def main():
         add_screen(folder)
         browser = api.chromium.launch(executable_path=BROWSERS[args.browser], headless=True, args=["--mute-audio"])
         result = verify(browser, args.html, folder, out)
-        result["laptop_sizes"] = laptop_sizes(browser, args.html, SAMPLE.write_folder(Path(temp) / "sample"))
+        sample = SAMPLE.write_folder(Path(temp) / "sample")
+        result["laptop_sizes"] = laptop_sizes(browser, args.html, sample)
+        result["low_windows"] = low_windows(browser, args.html, sample)
         result.update(ok=True, browser=browser.version)
         browser.close()
     print(json.dumps(result, ensure_ascii=False, indent=2))

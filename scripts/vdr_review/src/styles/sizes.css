@@ -12,8 +12,9 @@
  #playbackBar .go{min-width:74px;padding:6px 10px}
  #go{width:144px}
 }
-/* One row on a laptop: the channel menu and the time field give up width first. */
-@media(min-width:1200px) and (max-width:1700px){
+/* One row on a laptop: the channel menu and the time field give up width first. Below 1200 px (a laptop at 125 %) only in a low
+   window, where a second row would take the place of the transcript. */
+@media(min-width:1200px) and (max-width:1700px),(min-width:1024px) and (max-width:1199px) and (max-height:650px){
  #playbackBar .bar{flex-wrap:nowrap}
  #playbackBar .bar>*{flex:none}
  #playbackBar .bar>:is(label:has(#ch),.jump-time){display:contents;white-space:nowrap}
@@ -25,7 +26,8 @@
  #playbackBar .bar>#playstatus.past{visibility:hidden}
 }
 /* No room beside the playback mode; the seek bar has the same text as its tooltip. */
-@media(min-width:1200px) and (max-width:1400px){#playelapsed{display:none}}
+@media(min-width:1200px) and (max-width:1400px),(min-width:1024px) and (max-width:1199px) and (max-height:650px){#playelapsed{display:none}}
+@media(min-width:1024px) and (max-width:1199px) and (max-height:650px){#ch{flex-shrink:5}}
 @media(max-width:1300px){
  #playbackBar label:has(#ch)>span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
  .app-header{gap:7px;padding:6px 12px}
@@ -56,12 +58,23 @@
  #ch{max-width:15vw}
  #go{width:125px}
 }
-/* A short window: the header scrolls away, the playback bar and the whole layout fit below it. */
-@media (min-width:901px) and (max-height:600px){
- .reviewing main{height:auto}
- .workbench{flex:none;height:max(330px,calc(100dvh - 185px));min-height:0}
- #edpanel>#edlist{flex-basis:80px;min-height:80px}
+/* There the ship's state takes one line of the bar, which stays, with the alarms first; the rest is scrolled to. */
+@media (min-width:901px) and (max-height:600px),(min-width:901px) and (max-width:1199px) and (max-height:650px){
+ #playbackBar .shiprow{max-height:27px;overflow-y:auto}
+ #shipNow .alerts{order:-1;margin-left:0}
 }
+/* A short window: the header scrolls away, the playback bar and the whole layout fit below it. What takes the focus is scrolled
+   clear of the bar. The entry is lower and the last line typed stands right above it: that may be all there is to see of the list. */
+@media (min-width:901px) and (max-height:600px){
+ html{scroll-padding-top:170px}
+ .reviewing main{height:auto}
+ .workbench{flex:none;height:max(330px,calc(100dvh - 141px));min-height:0}
+ #edpanel>#edlist{flex-basis:80px;min-height:80px;padding-bottom:6px}
+ #edpanel>.edfoot{padding-block:4px 1px;row-gap:1px}
+ #edcomposer .erow{row-gap:3px}#edcomposer .erow button{padding-block:1px}
+ .edfoot>details>summary{min-height:24px;padding-block:1px}
+}
+@media (min-width:901px) and (max-width:1023px) and (max-height:600px){.workbench{height:max(330px,calc(100dvh - 175px))}}
 /* A narrow one: the areas of the layout one after another, the transcript first. The page scrolls. */
 @media (max-width:900px){
  .sessionbar{order:3;flex-basis:40%;border-left:0;padding-left:0}

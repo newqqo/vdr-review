@@ -326,7 +326,7 @@ function create(deps) {
   const othTracks = L.layerGroup().addTo(map);
   // A position does not require AIS dimensions. The small symbol is a locator,
   // not a vessel-size model; a missing heading is shown as a dot, not guessed.
-  const ownMarker = L.marker([0, 0], { interactive: false, zIndexOffset: 500,
+  const ownMarker = L.marker([0, 0], { interactive: false, keyboard: false, zIndexOffset: 500,
     icon: L.divIcon({ className: 'ownship-pin', iconSize: [24, 24], iconAnchor: [12, 12],
       html: '<span class="own-dot">●</span>' }) });
   // Speed vectors: from the ship to where it will be after that many minutes at its speed and course over ground.
@@ -408,7 +408,8 @@ function create(deps) {
       sog: fmtNum(row[3], 1), cog: fmtNum(row[4]), hdg: fmtNum(row[5]) })).replace(/\n/g, '<br>');
   }
   function makeTarget(m) {
-    const marker = L.marker([0, 0], { keyboard: true, riseOnHover: true,
+    // No stop for Tab: a busy port has hundreds, between the map and the transcript. The table of the AIS targets has a button for each ship.
+    const marker = L.marker([0, 0], { keyboard: false, riseOnHover: true,
       icon: L.divIcon({ className: 'ais-pin', iconSize: [16, 16], iconAnchor: [8, 8], html: '<span>●</span>' }) });
     marker.bindTooltip(() => targetTip(m), { direction: 'top', offset: [0, -8] });
     marker.on('click', () => chooseOther(m));

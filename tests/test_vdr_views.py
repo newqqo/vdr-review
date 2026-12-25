@@ -93,3 +93,11 @@ def test_every_view_module_is_built_before_app_and_checked_for_types():
         assert not re.search(r"\b(?:OFS|OFS_BASIS|TZ)\b", (SRC / name).read_text(encoding="utf-8")), name
     app = (SRC / "app.js").read_text(encoding="utf-8")
     assert app.index("const view = {") < app.index("VDRVesselsView.create(") < app.index("VDRMapView.create(")
+
+
+def test_no_mark_on_the_map_is_a_stop_for_tab():
+    # A busy port has hundreds of ships between the map and the transcript, and the own ship does nothing when pressed: the table of the AIS targets has the buttons.
+    source = (SRC / "view_map.js").read_text(encoding="utf-8")
+    marks = re.findall(r"L\.marker\(\[0, 0\], \{([^\n]*)", source)
+    assert len(marks) == 4 and all("keyboard: false" in options for options in marks), marks
+    assert "keyboard: true" not in source and source.count("L.marker(") == 4 + source.count("{ ...mark,") and "const mark = { pane: 'graticule', interactive: false, keyboard: false }" in source

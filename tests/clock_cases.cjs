@@ -75,6 +75,12 @@ const cases = {
     const now = clock.now(); clock.tick(now); const closed = p.$('sourceUtc').textContent ?? null; p.$('tcbtn').onclick();
     return { now: now - p.at('2030-01-01 08:00:00') / 1000, back: clock.place(clock.at(33.5)), period: [p.shown(clock.start() + 750), p.shown(clock.end() + 750)], closed, open: [p.$('sourceUtc').textContent, p.$('correctedUtc').textContent], expanded: p.$('tcbtn').attributes['aria-expanded'] };
   },
+  // Opened with the keyboard the panel takes the focus, opened with the mouse it does not; closing it leaves the focus alone.
+  opened() {
+    const press = keyed => { const p = page(), open = p.$('tcbtn').onclick; globalThis.document.activeElement = { matches: s => s === ':focus-visible' && keyed };
+      try { return [1, 2].map(() => { p.calls.length = 0; open(); return [p.$('tcpanel').hidden, ...p.calls]; }); } finally { globalThis.document.activeElement = null; } };
+    return { keyed: press(true), clicked: press(false) };
+  },
   // Within one day the field asks for the time alone.
   hint() {
     const night = page('2030-01-01 23:50:00', '2030-01-02 00:00:00'), first = night.$('go').placeholder; night.clock.set(1, 'x', true);

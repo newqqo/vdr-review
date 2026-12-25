@@ -470,7 +470,9 @@ const VDRLayout = (() => {
     function fitTabs() {
       const all = [...tabs().map(id => tabButtons[id]), moreTabs].filter(t => !t.hidden), open = t => t.getAttribute('aria-expanded') === 'true';
       if (!all.length) return;
-      const rows = () => new Set(all.map(el => el.offsetTop)).size, over = () => dock.scrollWidth > dock.clientWidth + 1;
+      // The padding at the right is kept for the two buttons of the area, which lie over the row: a tab that reaches into it does not fit.
+      const end = () => dock.clientWidth - parseFloat(getComputedStyle(dock).paddingRight);
+      const rows = () => new Set(all.map(el => el.offsetTop)).size, over = () => all.some(el => el.offsetLeft + el.offsetWidth > end() + 1);
       dock.classList.remove('compact-tabs', 'tight-tabs');
       for (const t of all) t.style.flexShrink = '';
       for (const id of tabs()) tabName(id, false);
