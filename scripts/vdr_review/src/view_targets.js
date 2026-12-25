@@ -136,14 +136,14 @@
         return gaps.length && gaps.every(g => g != null) ? gaps[0] + part * (gaps[gaps.length - 1] - gaps[0]) : null;
       };
     }
-    /** @param {number} t @returns {any[]} */
-    function rows(t) {
+    /** @param {number} t @param {string} [source] the AIS record to use; the one chosen on the page @returns {any[]} */
+    function rows(t, source = $('aisSource').value) {
       const ms = queryMs(t), point = ownSound()[lastT(ownSound(), ms)], near = point && ms - point.t <= ownAge && !(point.lost <= ms) ? point : null;
       const value = (/** @type {string} */ k) => root.VDR.navSampleAt(nav, k, ms)?.value ?? null;
       const heading = ownHdgAt(ms / 1000);
       const here = near && ahead({ lat: near.lat, lon: near.lon, sog: value('sog'), cog: value('cog') }, ms - near.t), hull = here && hullsNow(ms), out = [];
       for (const mmsi of all) {
-        const track = V.aisTrack(aisSources, mmsi, $('aisSource').value);
+        const track = V.aisTrack(aisSources, mmsi, source);
         // A wrong position would pass for a close approach.
         const at = track && V.targetAt(V.onWays(track), ms);
         if (!at) continue;

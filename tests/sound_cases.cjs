@@ -56,7 +56,7 @@ function video({ seconds, readRange, cancel = { hidden: true }, made = [], chann
   const text = read('export_video.js').replace('const pcm = await sound(names, from, to, ok);', 'made.push(await sound(names, from, to, ok)); made.zero = zero; return new Blob([]);');
   const uiError = (key, params) => Object.assign(new Error(key), { uiKey: key, params });
   class Offline { async decodeAudioData(wav) { return (wav.byteLength - 44) / 2; } }
-  Function('VDRViewUtil', 'OfflineAudioContext', 'made', text + ';return VDRExportVideo')({}, Offline, made).create({ $, tr: (k, p) => JSON.stringify([k, p]), esc: x => x, html: (id, f) => { said.push(f()); }, text: (id, k) => { said.push(k); },
+  Function('VDRViewUtil', 'OfflineAudioContext', 'VDRI18n', 'made', text + ';return VDRExportVideo')({}, Offline, { getLocale: () => 'en' }, made).create({ $, osel: { value: '' }, tr: (k, p) => JSON.stringify([k, p]), esc: x => x, html: (id, f) => { said.push(f()); }, text: (id, k) => { said.push(k); },
     errorText: e => e.uiKey + (e.params?.file ? ' ' + e.params.file : ''), uiError, fmtDT: () => '2031-01-01 00:00:00', CHS: {}, DUR: 3600, NAME: 'X', timeAt: place => W0 / 1000 + place + ofs(),
     au: { mix: { sides: {} }, pause() {} }, store: { readRange }, range: { seconds: () => seconds, channels: () => channels }, downloadArchive(name) { saved.push(name); }, downloaded(name) { told.push(name); } });
   return { run: nodes.exportVideo.onclick, said, made, saved, told };

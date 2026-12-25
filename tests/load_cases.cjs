@@ -802,6 +802,47 @@ const cases = {
     const again = open({ local }); await wait(10); await again.choose(null);
     return { said, typed, back: Object.fromEntries(Object.keys(typed).map(id => [id, again.$(id).value])) };
   },
+  // Closing the page or changing the source while an export runs, with nothing unsaved; and once it is done.
+  async leaving() {
+    const p = open(); p.$('exportCancel').hidden = true; const files = minutes(6, ms => [g726('A1', ms), g726log(ms)]);
+    await p.pick(files); await p.load();
+    const asked = []; let reloads = 0; p.page.location.reload = () => { reloads++; }; p.page.confirm = message => { asked.push(message); return false; };
+    const made = p.page.document.createElement; p.page.document.createElement = tag => Object.assign(made(tag), { click() {} });   // the link of a download
+    const leave = () => { let held = false; for (const f of [].concat(p.hook.on.beforeunload || [])) f({ preventDefault() { held = true; } }); p.$('changeSource').onclick(); return [held, asked.splice(0), reloads]; };
+    for (const f of files) f.delay = () => wait(15);
+    p.$('exportWhole').onclick(); await wait(30); const running = leave();
+    for (let k = 0; k < 1000 && !p.$('exportCancel').hidden; k++) await wait(5);
+    return { running, said: p.$('exportstatus').textContent, done: leave() };
+  },
+  // The other vessel, the AIS record and the language are changed while a video is being made, during its pictures or already while its sound is read: the film keeps those it began with.
+  async film() {
+   const run = async early => {
+    const p = open(), g = p.page, nodes = {}, $ = id => nodes[id] ||= { disabled: false, hidden: id === 'exportCancel', value: 'vdr' }, frames = []; let now = [];
+    class Encoder { constructor(o) { this.o = o; this.encodeQueueSize = 0; this.state = 'configured'; } configure() {} addEventListener() {} async flush() {} encode() {} close() { this.state = 'closed'; } static async isConfigSupported() { return { supported: true }; } }
+    Object.assign(g, { AudioEncoder: Encoder, VideoEncoder: Encoder, AudioData: class { close() {} }, VideoFrame: class { constructor() { frames.push(now); } close() {} },
+      OfflineAudioContext: class { async decodeAudioData() { return { numberOfChannels: 1, length: 48000, getChannelData: () => new Float32Array(48000) }; } } });
+    const ctx = new Proxy({}, { get: (o, k) => k in o ? o[k] : k === 'measureText' ? s => ({ width: String(s).length * 8 }) : k === 'fillText' ? s => now.push([String(s), o.fillStyle]) : k === 'fillRect' ? (x, y, w, h) => { if (!x && !y && h > 200) now = []; } : () => {}, set: (o, k, v) => { o[k] = v; return true; } });
+    const make = g.document.createElement; g.document.createElement = tag => tag === 'canvas' ? { getContext: () => ctx } : make(tag);
+    vm.runInContext('VDRMp4', g).write = () => [new Uint8Array(1)]; vm.runInContext('VDR', g).navSampleAt = () => null;
+    const osel = { value: 'VESSEL-A' }, at = T / 1000, I = g.VDRI18n, tr = (k, v) => I.t('appui.' + k, v), row = (mmsi, bearing) => ({ mmsi, name: mmsi, range: 1, bearing, cog: 0, sog: 5 }), sources = [], change = () => { osel.value = 'VESSEL-B'; $('aisSource').value = 'other'; I.setLocale('en'); };
+    vm.runInContext('VDRExportVideo', g).create({ $, tr, esc: String, html() {}, text() {}, errorText: String, uiError: k => new Error(k), fmtDT: ms => new Date(ms).toISOString().slice(0, 19).replace('T', ' '), chLabel: c => c, screenLabel: () => '', DUR: 60, NAME: 'SYNTHETIC',
+      timeAt: x => at + x, tz: () => 0, editor: () => ({ state: () => ({ A1: [{ id: 1, start: 0, end: 10, text: 'LINE', timing_review: true }] }) }), queryMs: t => t * 1000, au: { mix: { sides: {}, extra: [] }, pause() {} }, store: { readRange: async () => (early && change(), { pcm: new Int16Array(8000), rate: 8000, unread: [], qa: { bad: [] } }) },
+      radar: { units: [], clock: { value: 'time' } }, nav: {}, ownReports: [...Array(70).keys()].map(k => ({ t: T + k * 1000, lat: 10, lon: 120, sog: 5, cog: 0 })), ownAge: 60000, osel, targetRows: (t, source) => { sources.push(source); return [row('VESSEL-A', 40), row('VESSEL-B', 220)]; },
+      shipItems: t => [['x', tr('exportReady'), String(Math.floor(t))]], range: { seconds: () => [0, 10], channels: () => ['A1'] }, downloadArchive() {}, downloaded() {} });
+    let turns = 0; vm.runInContext('VDRProject', g).yieldTask = async () => { if (++turns === 5 && !early) change(); await wait(1); };
+    await $('exportVideo').onclick();
+    const look = f => ({ color: Object.fromEntries(f.filter(([s]) => /^VESSEL/.test(s))), words: f.map(([s]) => s).filter(s => !/^VESSEL|^[\d.]+/.test(s)) });
+    return { frames: frames.length, turns, first: look(frames[0]), last: look(frames.at(-1)), sources: [...new Set(sources)], page: I.getLocale() };
+   };
+   return { pictures: await run(false), sound: await run(true) };
+  },
+  // The browser has no room left: the index of an earlier visit still saves reading every file.
+  async noRoom() {
+    const local = remembered(), files = minutes(20, ms => [aac('A1', ms)]), dir = folder(files); let reads = 0; for (const f of files) f.delay = () => { reads++; };
+    const visit = async (backend, load) => { reads = 0; const p = open({ local: backend }); await p.choose(dir); const n = reads; if (load) { await p.load(); await wait(60); } return n; };
+    const full = { ...local, put: async () => { throw Object.assign(new Error('full'), { name: 'QuotaExceededError' }); } };
+    return { first: await visit(local, true), second: await visit(local, false), full: await visit(full, false) };
+  },
 };
 module.exports = { open, remembered, folder, MemFile, g726, g726log, aac, stampedLog, itu, minutes, cut, T, MIN };
 if (require.main === module) cases[process.argv[2]](process.argv[3]).then(r => { process.stdout.write(JSON.stringify(r)); process.exit(0); }, e => { console.error(e); process.exit(1); });
