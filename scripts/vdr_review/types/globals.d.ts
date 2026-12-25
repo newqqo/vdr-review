@@ -104,6 +104,8 @@ interface VDRViewContext {
   DUR: number;
   /** Case name used in file names. */
   NAME: string;
+  /** The time of the accident given on the first page (UTC ms), null without one. A fixed moment, like the times of the instruments. */
+  incident: number | null;
   /** Display time zone in seconds. */
   tz: () => number;
   /** Recording clock correction in seconds and its stated basis. */

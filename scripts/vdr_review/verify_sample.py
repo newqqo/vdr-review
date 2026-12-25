@@ -373,6 +373,7 @@ def first_visit(browser, html: Path) -> dict:
                 assert link.get_attribute("href").startswith("https://github.com/newqqo/vdr-review/releases/")
                 assert "需連網" in link.inner_text() and link.get_attribute("rel") == "noopener noreferrer"
                 # Typing a negative zone drops the "+".
+                page.locator("#tz").evaluate("n => { n.closest('details').open = true; }")
                 page.locator("#tz").fill("-5")
                 assert page.locator("#tzSign").text_content() == ""
             assert not requests, requests  # nothing is fetched until the sample link is pressed

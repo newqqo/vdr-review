@@ -63,17 +63,26 @@ body:not(.reviewing) :is(.layout-actions,.sessionbar){display:none}
 .step>div{min-width:0}.step .num{font:600 14px/26px Consolas,monospace;width:26px;height:26px;background:var(--pale);color:#006764}
 .step .set{margin:7px 0}
 #loadpane .step:last-child{padding-bottom:20px}
-#loadpane .go{margin-top:14px}
 #loadpane summary{width:fit-content;padding:2px 0}
 #loadpane :is(.bigbtn,.btn2){font-size:14px;border-radius:6px}
 #loadpane :is(.bigbtn,.go):hover:not(:disabled),.go:hover:not(:disabled){background:#075f5d;color:white}
 #loadpane .sum{max-height:32vh;overflow:auto}
 #loadpane .progress{height:5px}
 #loadpane .chartpick{margin-top:6px}
+/* An example is paler than what somebody typed. */
+#loadpane ::placeholder{color:#84949e;opacity:1}
 #extraData{min-width:0;padding-top:1px}#extraData>.extra-data{margin-top:8px}
 @media(min-width:850px){
  #extraData>.extra-data{display:grid;grid-template-columns:minmax(180px,30%) 1fr;align-items:start;gap:14px}
  #loadpane .step .chartpick{margin:0}
+}
+/* In a low window the steps are closer together, and the one with the button stays in view. */
+@media(min-width:601px) and (max-height:700px){
+ #loadpane{margin-block:8px}
+ .start-title{padding:8px 0 6px}
+ #loadpane .step{padding:8px 0}
+ .step .set{margin:4px 0}
+ #loadpane .step:has(#loadbtn){position:sticky;bottom:0;background:var(--paper)}
 }
 
 /* Playback and the current ship state stay above both independent scroll areas. */
@@ -764,26 +773,28 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
   <button type="button" id="fdirBtn" class="bigbtn" title="選 VDR 匯出的最上層資料夾，也可以直接拖進來。光碟或隨身碟請先複製到電腦硬碟再選。" data-i18n-title="ui.folderHint" data-i18n="ui.chooseFolder">📁 選擇 VDR 資料夾</button><input type="file" id="fdir" webkitdirectory multiple hidden>
   <p class="note sample-hint"><a id="sampleLink" title="解壓縮後選 SYNTHETIC_SAMPLE_FURUNO 資料夾" data-i18n-title="ui.sampleAfter" href="https://github.com/newqqo/vdr-review/releases/latest/download/vdr-review-sample.zip" target="_blank" rel="noopener noreferrer" data-i18n="ui.sampleLink">下載範例（需連網）</a></p>
   <div id="dropHint" class="drophint" hidden data-i18n="ui.dropHint">放開以開啟</div>
-  <div id="recentFolders" class="recent" hidden></div>
+  <details id="recentFolders" class="recent" hidden></details>
+  <div id="keptLines" class="recent" hidden></div>
   <div class="progress" id="dirprog" hidden><div id="dirbar"></div></div><div id="dirsum" class="sum" hidden></div></div></div>
  <div class="step"><div class="num">2</div><div><b data-i18n="ui.timeWindow">選擇時段</b>
   <div class="set"><label><span data-i18n="ui.date">日期</span> <input id="evtdate" type="date"></label><label><span data-i18n="ui.eventTimeOptional">事故時間（選填）</span> <input id="evt" size="8" placeholder="例：18:43" data-i18n-placeholder="ui.eventTimeExample"></label>
    <label><span data-i18n="ui.beforeAfter">前後各</span> <select id="span" disabled><option value="10">10</option><option value="20">20</option><option value="30" selected>30</option><option value="60">60</option><option value="120">120</option></select> <span data-i18n="ui.minutes">分鐘</span></label>
-   <label title="預設是這台電腦的時區。請填船上時鐘所用的時區，例如台灣是 +8。" data-i18n-title="ui.timezoneHint"><span data-i18n="ui.timezone">顯示時區 UTC</span> <span id="tzSign" aria-hidden="true">+</span><input id="tz" type="number" value="8" min="-12" max="14" step="0.25" style="width:58px"></label>
    <button id="allRecording" type="button" data-i18n="ui.wholeRecording">整份錄音</button><span id="winsum"></span></div>
-  <details><summary class="note" data-i18n="ui.customWindow">指定起訖／案件名稱</summary>
+  <details><summary class="note" data-i18n="ui.customWindow">指定起訖／時區／案件名稱</summary>
    <div class="set"><label><span data-i18n="ui.begin">開始</span> <input id="wstart" size="19" placeholder="2026-01-01 08:20:00"></label><label><span data-i18n="ui.end">結束</span> <input id="wend" size="19" placeholder="2026-01-01 08:58:00"></label>
+   <label title="預設是這台電腦的時區。請填船上時鐘所用的時區，例如台灣是 +8。" data-i18n-title="ui.timezoneHint"><span data-i18n="ui.timezone">顯示時區 UTC</span> <span id="tzSign" aria-hidden="true">+</span><input id="tz" type="number" value="8" min="-12" max="14" step="0.25" style="width:58px"></label>
    <label><span data-i18n="ui.filenamePrefix">檔名開頭</span> <input id="cname" size="14" placeholder="預設為船名" data-i18n-placeholder="ui.vesselNameDefault"></label></div>
    </details></div></div>
- <div class="step"><div class="num">3</div><details id="extraData"><summary data-i18n="ui.extraData">加入其他資料（選用）</summary><div class="extra-data"><div><b data-i18n="ui.aisTracks">AIS 航跡</b><br>
+ <div class="step"><div class="num">3</div><div>
+  <button id="loadbtn" class="go" disabled data-i18n="ui.load">開始載入</button> <button id="loadcancel" type="button" hidden data-i18n="ui.cancelLoad">取消載入</button> <span id="loadmsg" class="note"></span><div class="progress"><div id="loadbar"></div></div></div></div>
+ <div class="step"><div></div><div><details id="extraData"><summary data-i18n="ui.extraData">加入其他資料（選用）</summary><div class="extra-data"><div><b data-i18n="ui.aisTracks">AIS 航跡</b><br>
   <button type="button" id="fcsvBtn" class="btn2" data-i18n="ui.chooseCSV">選擇 CSV／ZIP</button><input type="file" id="fcsv" accept=".csv,.zip" multiple hidden>
   <div id="csvsum" class="sum" hidden></div></div>
   <div class="chartpick"><b data-i18n="ui.chartLayers">海圖圖層</b><br>
   <button type="button" id="fchartBtn" class="btn2" data-i18n="ui.chooseCharts">選擇海圖 ZIP（SHP）</button><input type="file" id="fchart" accept=".zip" multiple hidden>
   <span class="note" data-i18n="ui.chartNote">例如航道、等深線、助導航設施、沉船的 SHP 版 ZIP。</span>
-  <div id="chartsum" class="sum" hidden></div></div></div></details></div>
- <div class="step"><div class="num">4</div><div><label><span data-i18n="ui.basemap">地圖底圖</span> <select id="basemap"><option value="blank" selected data-i18n="ui.basemapNone">不載入底圖（不連網）</option><option value="photo" data-i18n="ui.basemapPhoto">國土正射影像（只涵蓋臺灣）</option><option value="emap" data-i18n="ui.basemapEmap">國土電子地圖（只涵蓋臺灣）</option></select></label> <span id="basemapNote" class="note" data-i18n="ui.basemapNote" hidden>會連網下載圖磚。</span><br>
-  <button id="loadbtn" class="go" disabled data-i18n="ui.load">開始載入</button> <button id="loadcancel" type="button" hidden data-i18n="ui.cancelLoad">取消載入</button> <span id="loadmsg" class="note"></span><div class="progress"><div id="loadbar"></div></div></div></div>
+  <div id="chartsum" class="sum" hidden></div></div></div></details>
+  <div class="set"><label><span data-i18n="ui.basemap">地圖底圖</span> <select id="basemap"><option value="blank" selected data-i18n="ui.basemapNone">不載入底圖（不連網）</option><option value="photo" data-i18n="ui.basemapPhoto">國土正射影像（只涵蓋臺灣）</option><option value="emap" data-i18n="ui.basemapEmap">國土電子地圖（只涵蓋臺灣）</option></select></label> <span id="basemapNote" class="note" data-i18n="ui.basemapNote" hidden>會連網下載圖磚。</span></div></div></div>
 </section>
 
 <section id="mainpane" hidden>

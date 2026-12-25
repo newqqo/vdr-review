@@ -195,6 +195,14 @@ def test_the_curves_of_a_long_period_can_show_a_minute_on_either_side_of_the_pos
     assert r["clicked"] == 10680 and r["back"] == ["00:00", "03:00", 450, 6]
 
 
+def test_the_time_of_the_accident_is_one_line_over_the_plot_and_all_lanes():
+    whole, near, elsewhere = case("range")["accident"]
+    # Painted last, over the plot and the lanes under it, and named once at the top.
+    line = lambda x: [[["M", x, 8], ["L", x, 292], ["M", x, 316], ["L", x, 380]]]
+    assert whole == [line(452), [[363, 19]], 2] and near == [line(650), [[561, 19]], 2]
+    assert elsewhere == [[], [], 0], "not in the part shown"
+
+
 def test_plot_shares_its_axis_cursor_and_readout_with_the_curves():
     plot, app = ((SRC / n).read_text(encoding="utf-8") for n in ("view_plot.js", "app.js"))
     # Read again after a clock correction, and painted again after a language change or an edited transcript.

@@ -1,7 +1,7 @@
 // @ts-check
-// 進度條與下方的總覽：時鐘刻度、已打的句子、缺段，以及事件與輸入變化的記號。點記號到那件事，點其他地方到那個時間。可在 Node 載入。
-// The seek bar and the overview under it: ticks of the clock, the lines typed, missing sound, and the marks of events and of changes of the
-// inputs. A click on a mark goes to that event, elsewhere to that time. Loads in Node.
+// 進度條與下方的總覽：時鐘刻度、已打的句子、缺段、事故時間，以及事件與輸入變化的記號。點記號到那件事，點刻度的時間到那個時間，點其他地方到該處。可在 Node 載入。
+// The seek bar and the overview under it: ticks of the clock, the lines typed, missing sound, the time of the accident, and the marks of events
+// and of changes of the inputs. A click on a mark goes to that event, on a time written there to that time, elsewhere to that place. Loads in Node.
 (function (/** @type {any} */ root) {
   'use strict';
   const inNode = typeof module !== 'undefined' && module.exports;
@@ -13,6 +13,8 @@
   const CUE_COLORS = /** @type {Record<string, string>} */ ({ '': '#2f9e44', new: '#7b8a87', unclear: '#f08c00' });
   /** A click this near to a mark means the mark; the tooltip names so many of them. */
   const HIT_PX = 5, TIP_ROWS = 4;
+  /** The row at the bottom with the times; what is beside the line of the accident keeps so many pixels from it. */
+  const TIMES_PX = 10, GAP = 3;
 
   /**
    * Ticks for a bar: the shortest interval whose labels (about 70 px) still fit, on whole hours and minutes of the local clock.
@@ -35,7 +37,7 @@
    * play: plays, and says why it cannot; moved: shows the new place of the player at once
    */
   function create(deps) {
-    const { $, tr, fmtClock, S, CHS, DUR, timeAt, placeOf, tz, seekReport, editor, au, sel, play, moved } = deps;
+    const { $, tr, fmtClock, S, CHS, DUR, incident, timeAt, placeOf, tz, seekReport, editor, au, sel, play, moved } = deps;
     const bar = $('seek'), node = $('seekmap');
     /** Pixels from the left of a bar `width` pixels wide. @param {number} place seconds @param {number} width */
     const across = (place, width) => INSET + Math.max(0, Math.min(1, place / DUR)) * (width - 2 * INSET);
@@ -63,6 +65,8 @@
     // The overview has no playhead or audio bins: most refreshes of the sound and changes of a text leave all its marks alone.
     // Lines change in place while they are edited, so what was drawn is compared by value, in drawing order.
     let drawn = /** @type {any} */ (null);
+    /** What is written in the row of the times, and the moment (ms) each of them leads to; the word for the accident has its name. */
+    let times = /** @type {{ from: number, to: number, ms: number, name?: string }[]} */ ([]);
     node.addEventListener('contextlost', () => { drawn = null; });
     /** @param {number} w @param {number} h @param {number} dpr @param {any[]} gaps @param {any[]} cues @param {number[]} digital @param {number[]} events @param {string[]} groups */
     function unchanged(w, h, dpr, gaps, cues, digital, events, groups) {
@@ -82,8 +86,8 @@
       if (!w || !h) return;
       const gaps = CHS[sel.value]?.qa.gaps || [], cues = editor()?.listed() || [];
       const digital = S.digitalMarks || [], events = /** @type {number[]} */ (S.eventMarks || []), groups = S.eventMarkGroups || [];
-      const width = Math.round(w * dpr), height = Math.round(h * dpr);
-      if (node.width === width && node.height === height && unchanged(w, h, dpr, gaps, cues, digital, events, groups)) return;
+      const width = Math.round(w * dpr), height = Math.round(h * dpr), word = incident == null ? '' : tr('incidentMark');
+      if (node.width === width && node.height === height && drawn?.word === word && unchanged(w, h, dpr, gaps, cues, digital, events, groups)) return;
       if (node.width !== width) node.width = width;
       if (node.height !== height) node.height = height;
       drawn = null;
@@ -104,10 +108,18 @@
         g.stroke(); g.restore();
       }
       g.strokeStyle = '#b8c4c1'; g.fillStyle = '#6b7c78'; g.font = '10px ui-monospace,Consolas,monospace'; g.textBaseline = 'bottom';
-      const scale = ticks(DUR, w, timeAt(0) + tz());
+      const scale = ticks(DUR, w, timeAt(0) + tz()), at = incident == null ? -1 : placeOf(incident / 1000), line = at >= 0 && at <= DUR ? Math.round(X(at)) : null;
+      times = [];
       for (const t of scale.times) {
-        const x = Math.round(X(t)) + 0.5, label = scale.label(t);
-        g.beginPath(); g.moveTo(x, 7); g.lineTo(x, 13); g.stroke(); if (x + 2 + g.measureText(label).width <= w) g.fillText(label, x + 2, h);
+        const x = Math.round(X(t)) + 0.5, label = scale.label(t), wide = g.measureText(label).width;
+        g.beginPath(); g.moveTo(x, 7); g.lineTo(x, 13); g.stroke();
+        // Under its tick; at the ends as far in as it needs, and beside the line of the accident where that would cross it.
+        let from = Math.max(0, Math.min(w - wide, x - wide / 2));
+        if (line != null && from < line + 2 && from + wide > line - 2) {
+          const left = line - GAP - wide, right = line + GAP;
+          from = left >= 0 && (from + wide / 2 < line || right + wide > w) ? left : right;
+        }
+        g.fillText(label, from, h); times.push({ from, to: from + wide, ms: Math.round(timeAt(t) * 1000) });
       }
       for (const c of cues) {
         const mark = Heard.mark(c);
@@ -134,27 +146,36 @@
         else { g.fillStyle = '#c92a2a'; g.moveTo(x, 5.5); g.lineTo(x + 3.5, 9); g.lineTo(x, 12.5); g.lineTo(x - 3.5, 9); }
         g.closePath(); g.fill();
       });
-      if (!g.isContextLost?.()) drawn = { w, h, dpr, zone: tz(), start: timeAt(0), values,
+      // The time of the accident is the only line from top to bottom, with its word where the times leave room.
+      if (line != null) {
+        g.fillStyle = '#1864ab'; g.fillRect(line - 1, 0, 2, h);
+        const wide = g.measureText(word).width, from = [line + GAP, line - GAP - wide].find(x => x >= 0 && x + wide <= w && times.every(l => x >= l.to + GAP || x + wide <= l.from - GAP));
+        if (from != null) { g.fillText(word, from, h); times.push({ from, to: from + wide, ms: incident, name: word }); }
+      }
+      if (!g.isContextLost?.()) drawn = { w, h, dpr, word, zone: tz(), start: timeAt(0), values,
         gaps: gaps.length, cues: cues.length, digital: digital.length, events: events.length };
     }
 
-    /** The marks within a few pixels of x, in order of time: events, and changes of the inputs. @param {number} x @param {number} width */
+    /** The marks within a few pixels of x, in order of time: the accident, events, and changes of the inputs. @param {number} x @param {number} width */
     function marksAt(x, width) {
-      const marks = [...(S.eventMarks || []).map((/** @type {number} */ ms, /** @type {number} */ k) => ({ ms, name: () => S.eventMarkText?.(k) })),
+      const marks = [...(incident == null ? [] : [{ ms: incident, name: () => tr('incidentMark') }]), ...(S.eventMarks || []).map((/** @type {number} */ ms, /** @type {number} */ k) => ({ ms, name: () => S.eventMarkText?.(k) })),
         ...(S.digitalMarks || []).map((/** @type {number} */ ms, /** @type {number} */ k) => ({ ms, name: () => S.digitalMarkText?.(k) }))];
       return marks.map(m => { const t = placeOf(m.ms / 1000); return { ...m, t, off: Math.abs(across(t, width) - x) }; })
         .filter(m => m.t >= 0 && m.t <= DUR && m.off <= HIT_PX).sort((a, b) => a.ms - b.ms);
     }
-    // A click on a mark goes to the event itself: one pixel of a long recording is several seconds.
+    /** What is written under the pointer, if it is in that row. @param {any} e @param {any} r */
+    const writtenAt = (e, r) => e.clientY - r.top >= r.height - TIMES_PX ? times.find(l => e.clientX - r.left >= l.from && e.clientX - r.left <= l.to) : undefined;
+    // A click on a mark goes to the event itself, and on a time to that time: one pixel of a long recording is several seconds.
     node.onclick = (/** @type {any} */ e) => {
-      const r = node.getBoundingClientRect(), near = marksAt(e.clientX - r.left, r.width).sort((a, b) => a.off - b.off)[0];
+      const r = node.getBoundingClientRect(), near = writtenAt(e, r) || marksAt(e.clientX - r.left, r.width).sort((a, b) => a.off - b.off)[0];
       if (near) seekReport(near.ms); else au.currentTime = under(e, node);
       moved();
     };
     // Over a mark the tooltip names the event(s) there; elsewhere it gives the time only.
     node.addEventListener('mousemove', (/** @type {any} */ e) => {
-      const r = node.getBoundingClientRect(), hits = marksAt(e.clientX - r.left, r.width);
-      node.title = !hits.length ? clock(timeAt(under(e, node))) + ' · ' + VDRI18n.t('ui.seekOverview')
+      const r = node.getBoundingClientRect(), written = writtenAt(e, r);
+      const hits = !written ? marksAt(e.clientX - r.left, r.width) : written.name ? [{ ms: written.ms, name: () => written.name }] : [];
+      node.title = !hits.length ? clock(written ? written.ms / 1000 : timeAt(under(e, node))) + ' · ' + VDRI18n.t('ui.seekOverview')
         : hits.slice(0, TIP_ROWS).map(m => clock(m.ms / 1000) + '  ' + (m.name() || '')).join('\n')
           + (hits.length > TIP_ROWS ? '\n' + tr('seekMore', { count: hits.length - TIP_ROWS }) : '');
     });

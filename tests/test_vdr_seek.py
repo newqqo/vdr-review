@@ -60,6 +60,32 @@ def test_marks_are_named_and_lead_to_the_very_moment():
     assert none == [["00:11:39 · ui.seekOverview"], "at 699.514"]
 
 
+def test_each_time_stands_under_its_tick_and_a_click_on_it_goes_to_that_time():
+    r = case("labels")
+    written = r["written"]
+    # Every five minutes of an hour and a half; the first and the last are only moved in from the ends.
+    assert [w[0] for w in written[:3]] == ["00:00", "00:05", "00:10"] and len(written) == 19
+    assert written[0][1] == 0 and written[-1][:2] == ["01:30", 1286]
+    assert all(abs(x + 15 - (8 + 1300 * k / 18)) <= 1 for k, (_, x, _) in list(enumerate(written))[1:-1])
+    quarter = ["00:15:00 · ui.seekOverview", 900000]
+    assert r["left"] == r["right"] == quarter and r["first"][1] == 0 and r["last"] == ["01:30:00 · ui.seekOverview", 5400000]
+    # Above the times and between two of them it is the place under the pointer.
+    assert r["above"] == ["00:15:55 · ui.seekOverview", "at 955.3846153846155"] and r["between"][1].startswith("at 1046.7")
+
+
+def test_the_time_of_the_accident_is_a_line_over_the_whole_height_with_its_name():
+    r = case("accident")
+    line, word = r["seen"]
+    assert line == ["#1864ab", 368, 0, 2, 24] and word == ["incidentMark", 372, 24]
+    named = ["00:16:40  incidentMark", 1000000]
+    assert r["hits"] == [named, named, ["00:15:00 · ui.seekOverview", 900000]]
+    # With the clock corrected by a minute the same moment lies a minute earlier in the sound.
+    assert r["corrected"] == [[["#1864ab", 346, 0, 2, 24], ["incidentMark", 350, 24]], named]
+    assert r["onTick"] == [[["#1864ab", 332, 0, 2, 24], ["incidentMark", 300, 24]], [336, 366]]
+    assert r["full"] == [["#1864ab", 248, 0, 2, 24]], "no word where the times leave no room"
+    assert r["clean"] == [] and r["outside"] == r["none"] == [[], []]
+
+
 def test_events_and_changes_of_the_steering_differ_in_shape_and_colour():
     # #74, #166: the legend beside the bar names both.
     source, events, html = ((SRC / name).read_text(encoding="utf-8") for name in ("view_seek.js", "view_events.js", "app.html"))

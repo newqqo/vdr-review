@@ -12,6 +12,18 @@ function parseDateTime(s,tz){
 }
 /** 1159 is how a time is noted by hand: with its colons; full-width figures and colons, as an input method gives them, are plain ones. @param {string} value */
 const withColons=value=>value.normalize('NFKC').trim().replace(/^(\d\d)(\d\d)(\d\d)?$/,(_,h,m,s)=>h+':'+m+(s?':'+s:''));
+/**
+ * A time without its date belongs to the day on which it falls inside the period, or else comes closest to it. None when it falls inside on two days.
+ * @param {string} value @param {number} from ms, the period @param {number} to @param {(text:string)=>number|null} parse @param {(ms:number)=>string} format
+ */
+function timeWithin(value,from,to,parse,format){
+ const whole=parse(value);if(whole!=null)return whole;
+ const day=86400000,first=parse(format(from).slice(0,10)+' '+value.trim()),times=/** @type {number[]} */([]);
+ if(first==null)return null;
+ for(let t=first-day;t<=to+day;t+=day)times.push(t);
+ const away=(/** @type {number} */t)=>Math.max(from-t,t-to,0),[best,second]=times.sort((a,b)=>away(a)-away(b));
+ return away(second)?best:null;
+}
 // A stamped note is unambiguous across midnight and across workstations.
 // @ anchors a mark to recorded audio. Hand-entered instrument times stay absolute.
 function noteStamp(ms, tz) {
@@ -96,6 +108,28 @@ function copyKey(getStorage,recording,day){
  }catch(_){return own;}
  return best;
 }
-const api={copyKey,parseDateTime,withColons,noteStamp,eventNotes,clipCues,validProgress,autoLegacy,shiftState};
+/**
+ * The recordings with lines in this browser, the last one worked on first: of each the newest copy with any line. A copy that is damaged,
+ * of another format or larger than can be read holds nothing that would come back.
+ * @param {() => Storage} getStorage gives the browser storage; with site data blocked, even naming it throws
+ * @param {(copy:any)=>{state:Record<string,any[]>,t0_utc:string}} check gives the copy as the editor would open it, and throws where it would refuse
+ * @returns {{recording:string,count:number,start:number,saved:number}[]}
+ */
+function keptLines(getStorage,check){
+ const kept=/** @type {Map<string,{recording:string,count:number,start:number,saved:number}>} */(new Map());
+ try{
+  const storage=getStorage();
+  for(let i=0;i<storage.length;i++){
+   const key=storage.key(i)||'',recording=/^vdrreview4:([0-9a-f]{64}):\d{4}-\d\d-\d\d$/.exec(key)?.[1];if(!recording)continue;
+   try{
+    const raw=JSON.parse(storage.getItem(key)||'null'),saved=Date.parse(raw.saved_at),{state,t0_utc}=check(raw);
+    const count=Object.values(state).reduce((n,lines)=>n+lines.length,0);
+    if(count&&saved>(kept.get(recording)?.saved??-Infinity))kept.set(recording,{recording,count,start:Date.parse(t0_utc),saved});
+   }catch(_){/* nothing to promise */}
+  }
+ }catch(_){/* a browser that keeps nothing */}
+ return [...kept.values()].sort((a,b)=>b.saved-a.saved);
+}
+const api={copyKey,keptLines,parseDateTime,withColons,timeWithin,noteStamp,eventNotes,clipCues,validProgress,autoLegacy,shiftState};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.ReviewState=api;
 })(typeof self!=='undefined'?self:this);

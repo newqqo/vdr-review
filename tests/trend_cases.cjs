@@ -232,19 +232,21 @@ const cases = {
     global.VDRTrend = T; global.VDRI18n = { getLocale: () => 'zh-TW' }; global.window = { devicePixelRatio: 1 };
     global.document = { hidden: false, addEventListener() {}, createElement: () => ({ getContext: () => { const g = surface(); g.clearRect = () => {}; painted.push(g.log); return g; } }) };
     const plotted = new Function(require('fs').readFileSync(SRC + '/view_plot.js', 'utf8') + ';return VDRPlotView;')();
-    const at = t => new Date(t * 1000).toISOString().slice(11, 21), au = {}, make = DUR => plotted.create({ $: id => nodes[id], tr: names.tr, esc: String, html() {}, fmtClock: at, DUR, tz: () => 0, timeAt: place => place, placeOf: utc => utc,
+    const at = t => new Date(t * 1000).toISOString().slice(11, 21), au = {}, make = DUR => plotted.create({ $: id => nodes[id], tr: names.tr, esc: String, html() {}, fmtClock: at, DUR, incident: 5430000, tz: () => 0, timeAt: place => place, placeOf: utc => utc,
       tNow: () => now, nav: { series: Array.from({ length: DUR }, (_, i) => ({ utc: i, sog: 5, stw: 5, hdg: 90 })) }, au, noteMarkers: () => marks, samples: () => hull, tick() {}, S: { conning: { values: values(rudder) } },
       sourceLabel: String, editor: () => null, conningRows: [], lever: String });
     const marks = [], hull = [], rudder = Array.from({ length: 1080 }, (_, i) => rec(i * 10, 'd5', `AGRSA,${(i % 30).toFixed(1)},A,,V`));
     let now = 5400;
     const plot = make(10800), times = () => painted.at(-1).filter(e => e.kind === 'text' && /^\d\d:/.test(e.text)).map(e => e.text), cursor = () => shown.log.at(-1).path[0][1];
     const look = t => { now = t; plot.draw(t); return [times()[0], times().at(-1), cursor(), painted.length]; };
-    const out = { choice: [nodes.plotRange.hidden, options.map(o => o.hidden)], whole: look(5400) };
-    nodes.plotRange.value = '120'; nodes.plotRange.onchange(); out.near = look(5400);
+    // The line of the accident: where it is drawn, and whether it is the last thing painted, with its word.
+    const accident = () => { const log = painted.at(-1), lines = log.filter(e => e.ink === '#1864ab'), words = log.filter(e => e.text === 'incidentMark'); return [lines.map(e => e.path), words.map(e => [e.x, e.y]), lines.length ? log.length - log.indexOf(lines[0]) : 0]; };
+    const out = { choice: [nodes.plotRange.hidden, options.map(o => o.hidden)], whole: look(5400), accident: [accident()] };
+    nodes.plotRange.value = '120'; nodes.plotRange.onchange(); out.near = look(5400); out.accident.push(accident());
     out.points = painted.at(-1).filter(e => e.ink === '#1c6dd0' && e.path).map(e => e.path.length);
     out.dots = [painted[0], painted.at(-1)].map(log => log.filter(e => e.kind === 'dots').map(e => [e.ink, e.spots.length]));
     // It stays while the position is in the middle half, and follows it from there; at the ends there is nothing to follow to.
-    out.on = look(5429); out.moved = look(5431); out.start = look(3); out.end = look(10799);
+    out.on = look(5429); out.moved = look(5431); out.start = look(3); out.accident.push(accident()); out.end = look(10799);
     nodes.cv.listeners.click({ clientX: 50 }); out.clicked = au.currentTime;
     nodes.plotRange.value = '0'; nodes.plotRange.onchange(); out.back = look(5400);
     make(100); out.short = nodes.plotRange.hidden;

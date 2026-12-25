@@ -29,12 +29,13 @@ def test_event_window_requires_a_day_instead_of_guessing_between_recorded_days()
 const cover=[Date.UTC(2026,9,22),Date.UTC(2026,9,25)];
 console.log(JSON.stringify({
  missing:failure(()=>M.eventWindow(cover,'','09:12',5,28800)),
+ unread:failure(()=>M.eventWindow(cover,'','9',5,28800)),
  day1:M.eventWindow(cover,'2026-10-22','09:12',5,28800),
  day2:M.eventWindow(cover,'2026-10-23','09:12',5,28800),
  utc:M.eventWindow(cover,'2026-10-23','01:12',5,0)
 }));
 """)
-    assert "事故日期" in result["missing"]
+    assert "事故日期" in result["missing"] and "18:43" in result["unread"]   # a time that cannot be read is named first
     assert result["day2"] == result["utc"]
     assert result["day2"][0] - result["day1"][0] == 86400000
     assert result["day2"][1] - result["day2"][0] == 600000

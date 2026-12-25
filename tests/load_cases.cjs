@@ -52,9 +52,23 @@ class AudioWorker {
   }
   terminate() {}
 }
-/** Opens the page. With `blocked`, the browser refuses its storage, as it does when site data is blocked. */
-function open({ blocked = false } = {}) {
-  const nodes = {}, saved = new Map(), hook = { on: {} }, $ = id => nodes[id] ||= node(id);
+/** The folders and indexes a browser remembers between visits, in memory. */
+function remembered() {
+  const stores = { folders: new Map(), indexes: new Map() };
+  return { all: async s => [...stores[s].values()], get: async (s, k) => stores[s].get(k), put: async (s, v) => { stores[s].set(v.id ?? v.key, v); }, delete: async (s, k) => { stores[s].delete(k); }, clear: async s => { stores[s].clear(); } };
+}
+/** A folder as the browser hands it over, with the permission to read it. @param {MemFile[]} files */
+function folder(files) {
+  const dir = name => ({ kind: 'directory', name, inside: new Map(), queryPermission: async () => 'granted', async *entries() { yield* this.inside; } }), top = dir('EXPORT');
+  for (const file of files) {
+    let at = top; for (const part of file.webkitRelativePath.split('/').slice(1, -1)) { if (!at.inside.has(part)) at.inside.set(part, dir(part)); at = at.inside.get(part); }
+    at.inside.set(file.name, { kind: 'file', name: file.name, getFile: async () => file });
+  }
+  return top;
+}
+/** Opens the page. With `blocked`, the browser refuses its storage, as it does when site data is blocked; `saved` and `local` are what earlier visits left in it. */
+function open({ blocked = false, saved = new Map(), local = null } = {}) {
+  const nodes = {}, hook = { on: {} }, $ = id => nodes[id] ||= node(id);
   const observer = class { observe() {} unobserve() {} disconnect() {} };
   const page = {
     console: { log() {}, warn() {}, info() {}, error: e => { hook.logged = e; } }, performance, setTimeout, clearTimeout, setInterval: () => 0, clearInterval() {}, queueMicrotask, structuredClone, crypto: globalThis.crypto,
@@ -72,6 +86,7 @@ function open({ blocked = false } = {}) {
     MANUAL: { zh: '', en: '' }, BUILD_INFO: { version: '0.0.0', commit: 'test', built_at: '2030-01-01T00:00:00Z' }, UPDATE_MANIFEST: null, WORKER_SRC: '', HLV_WORKER_SRC: '', INTEGRITY_WORKER_SRC: '', hook,
   };
   page.window = page.self = page.globalThis = page.top = page.parent = page;
+  if (local) Object.assign(page, { VDR_LOCAL_TEST_BACKEND: local, showDirectoryPicker: async () => null });
   if (blocked) Object.defineProperty(page, 'localStorage', { get() { throw Object.assign(new Error('Access is denied for this document.'), { name: 'SecurityError' }); } });
   $('tz').value = '8'; $('span').value = '30'; $('basemap').value = 'blank'; $('loadpane').hidden = false; $('mainpane').hidden = true; $('loadcancel').hidden = true;
   vm.createContext(page);
@@ -87,6 +102,13 @@ function open({ blocked = false } = {}) {
     async pick(files) {
       summary.attrs['aria-busy'] = 'true';
       $('fdir').onchange({ target: { files } });
+      while ('aria-busy' in summary.attrs) await wait(2);
+      return summary.textContent;
+    },
+    /** Chooses a folder in the window of the browser or, without one, opens the folder used last by its button. */
+    async choose(handle) {
+      summary.attrs['aria-busy'] = 'true'; page.showDirectoryPicker = async () => handle;
+      if (handle) $('fdirBtn').onclick(); else $('recentFolders').dispatchEvent({ type: 'click', target: { closest: q => q === '[data-recent]' ? { dataset: { recent: '0' } } : null } });
       while ('aria-busy' in summary.attrs) await wait(2);
       return summary.textContent;
     },
@@ -110,7 +132,7 @@ class MemFile {
   slice(from, to) { const part = new MemFile(this.webkitRelativePath, this.bytes.subarray(from, to)); part.delay = this.delay; part.lost = this.lost; return part; }
 }
 const cut = (file, bytes) => new MemFile(file.webkitRelativePath, file.bytes.slice(0, bytes));
-const stamp = ms => new Date(ms).toISOString().replace(/\D/g, '').slice(0, 14);
+const digits = ms => new Date(ms).toISOString().replace(/\D/g, ''), stamp = ms => digits(ms).slice(0, 14);
 /** JCY-1800: one G.726 file a minute, Audio/YYYYMMDDhh00/A1mmss00.dat. */
 function g726(ch, ms) {
   const rate = ch[0] === 'A' ? 14000 : 8000, n = rate * 60 * 3 / 8 + 34, b = Buffer.alloc(n), t = stamp(ms);
@@ -123,9 +145,9 @@ function g726log(ms, bodies = ['GPZDA,000000.00,01,01,2030,00,00']) {
   const parts = bodies.flatMap((body, k) => [Buffer.from([255, 255, k % 60, 0, 0, 1]), Buffer.from(nmea(body), 'latin1')]), t = stamp(ms);
   return new MemFile('EXPORT/Log/' + t.slice(0, 10) + '00/L0' + t.slice(10) + '00.log', new Uint8Array(Buffer.concat(parts)));
 }
-/** JCY-1900: one AAC record a minute, Internal_Storage/audio/YYYYMMDDhhmm/A1_mmss.dat. The frames are valid, their payload is no sound. */
+/** JCY-1900: one AAC record a minute, Internal_Storage/audio/YYYYMMDDhhmm/A1_mmss.dat, its time to the hundredth. The frames are valid, their payload is no sound. */
 function aac(ch, ms) {
-  const rate = ch[0] === 'A' ? 16000 : 8000, size = 40, frame = Buffer.alloc(size, 0x21), t = stamp(ms) + '00';
+  const rate = ch[0] === 'A' ? 16000 : 8000, size = 40, frame = Buffer.alloc(size, 0x21), t = digits(ms).slice(0, 16);
   Buffer.from([0xff, 0xf1, 1 << 6 | (rate === 16000 ? 8 : 11) << 2, 1 << 6 | size >> 11, size >> 3 & 255, (size & 7) << 5 | 31, 0xfc]).copy(frame);
   const payload = Buffer.concat(Array(Math.ceil(rate * 60 / 1024) + 1).fill(frame)), n = payload.length + 80, b = Buffer.alloc(n);
   b.write('VoyageDtRec ' + t, 'latin1'); b.writeUInt32BE(0x0d0affff, 42); b[46] = ch[0] === 'A' ? 1 : 2; b.writeUInt32BE(n - 80, 48); b.write(t + ch, 52, 'latin1');
@@ -181,6 +203,14 @@ function names(width, ...rows) {
 const geographic = (name, axis, kind = 'SPHEROID') => `GEOGCS["${name}",DATUM["${name}",${kind}["${name}",${axis},298.25]],PRIMEM["Greenwich",0.0],UNIT["Degree",0.0174532925199433]]`;
 
 const minutes = (n, make) => Array.from({ length: n }, (_, k) => make(T + k * MIN, k)).flat();
+/** `n` minutes of sound and sentences from `start` on. */
+const recorded = (n, start = T) => Array.from({ length: n }, (_, k) => start + k * MIN).flatMap(ms => [g726('A1', ms), g726log(ms)]);
+/** Types into a field and leaves it. */
+const type = (p, id, value) => { p.$(id).value = value; for (const kind of ['input', 'change']) p.$(id).dispatchEvent({ type: kind }); };
+/** The copy of a transcript that an earlier visit left in the browser: its key and its text. */
+const line = id => ({ id, start: id * 10, end: id * 10 + 5, text: 'synthetic ' + id, spk: '', st: 1, ovl: false });
+const copy = (recording, at, more = {}) => ['vdrreview4:' + recording + ':2030-01-01', JSON.stringify({ version: 4, recording_id: recording, t0_utc: new Date(T).toISOString(), tz_hours: 8, saved_at: at,
+  state: { A1: [line(1), line(2)], C1: [line(3)] }, spks: [], uid: 9, spkColor: {}, extra: {}, migration: null, import_history: [], ...more })];
 
 const cases = {
   // AIS files from ashore: each stands alone, those that cannot be read are named, and what was loaded stays when none can.
@@ -285,6 +315,83 @@ const cases = {
     const d = await chosen(0), odd = []; for (const zone of ['5.30', '-3.30', '15', '5.5']) { type(d, 'tz', zone); odd.push([d.$('winsum').textContent, fields(d)[2]]); }
     type(d, 'tz', '9.3'); return { plain, incident, odd, refused: await d.load() };
   },
+  // Start and end typed without their date, also as they are noted by hand: what will be loaded is said at once and the date is added when the
+  // field is left. What would be refused is named there too, before the button is pressed.
+  async typedTimes() {
+    const run = async (from, to, files = recorded(12)) => {
+      const p = open(); await p.pick(files); for (const [id, value] of [['wstart', from], ['wend', to]]) { p.$(id).value = value; p.$(id).dispatchEvent({ type: 'input' }); }
+      const line = p.$('winsum').textContent; type(p, 'wstart', from); type(p, 'wend', to);
+      const said = await p.load(), view = p.page.__vdrReview; return [line, p.$('wstart').value, p.$('wend').value, said, ...(view ? [(view.W0 - T) / 1000, (view.W1 - T) / 1000] : [])];
+    };
+    return { read: [await run('08:03', '08:07'), await run('0803', '080700'), await run('８：０３', '08:07:00'), await run('2030-01-01 08:03:00', '2030-01-01 08:07:00')], night: await run('23:55', '0005', recorded(20, T + 950 * MIN)),
+      refused: [await run('08:03', '8.7'), await run('08:07', '08:03'), await run('08:30', '08:40'), await run('08:03', '08:40')] };
+  },
+  // A recording that begins and ends between two seconds: whole seconds are shown and all of it is loaded, also when its folder is opened again,
+  // until somebody types a time of his own.
+  async fractions() {
+    const local = remembered(), run = async (work = () => {}, handle = null) => {
+      const p = open({ local }); await wait(5); await p.choose(handle); work(p);
+      const shown = [p.$('wstart').value, p.$('wend').value, p.$('winsum').textContent], said = await p.load(), view = p.page.__vdrReview; await wait(5);
+      return [...shown, said, view.W0 - T, view.W1 - T - 6 * MIN];
+    };
+    const first = await run(() => {}, folder(Array.from({ length: 6 }, (_, k) => aac('A1', T + 910 + k * MIN)))), [{ inputs }] = await local.all('folders');
+    return { first, inputs: [inputs.wstart, inputs.wend], again: await run(), zone: await run(p => { type(p, 'tz', '9'); type(p, 'tz', '8'); }), whole: await run(p => p.$('allRecording').onclick()), typed: await run(p => type(p, 'wstart', '08:00:01')) };
+  },
+  // The time of the accident is where the playing begins, however it was typed and also with all of the recording; only the place where an earlier
+  // visit of this period stopped comes before it.
+  async accident() {
+    const begin = async (work, files = recorded(12), left = {}) => {
+      const p = open(left); await p.pick(files); work(p); const line = p.$('winsum').textContent, said = await p.load(), { player } = p.page.__vdrReview;
+      return { p, seen: [line, p.$('evt').value, p.$('span').disabled, said, +player.currentTime.toFixed(3), p.$('clock').textContent] };
+    };
+    const all = p => p.$('allRecording').onclick(), seen = async (...a) => (await begin(...a)).seen, night = recorded(20, T + 950 * MIN);
+    // All of the recording with an accident time: both come back with the folder. The minutes around the time count again once it is typed anew.
+    const local = remembered(), p1 = open({ local }); await p1.choose(folder(recorded(12))); type(p1, 'span', '1'); type(p1, 'evt', '08:06'); all(p1); await p1.load(); await wait(5);
+    const p2 = open({ local }); await wait(5); await p2.choose(); const state = () => [p2.$('winsum').textContent, p2.$('evt').value, p2.$('span').disabled], again = [state()]; type(p2, 'evt', '08:07'); again.push(state());
+    const out = { typed: [await seen(p => type(p, 'evt', '08:06')), await seen(p => type(p, 'evt', '0806')), await seen(p => type(p, 'evt', '０８：０６'))], whole: await seen(p => { type(p, 'evt', '08:06:30'); all(p); }),
+      again, outside: await seen(p => { type(p, 'evt', '12:00'); all(p); }), none: await seen(() => {}), night: [await seen(p => type(p, 'evt', '00:02'), night), await seen(p => { type(p, 'evt', '2355'); all(p); }, night)] };
+    // The first visit left a clock corrected by a minute: the same moment lies a minute earlier in the sound. The second one stopped at 100 s.
+    const left = { saved: new Map() }, { p } = await begin(p => type(p, 'evt', '08:06'), recorded(12), left);
+    left.saved.set(...copy(p.S.keptAs, '2030-01-02T03:04:05.000Z', { state: {}, extra: { time_offset_s: 60, time_offset_basis: 'made up' } }));
+    const second = await begin(p => type(p, 'evt', '08:06'), recorded(12), left), { player } = second.p.page.__vdrReview;
+    player.currentTime = 100; for (const f of second.p.hook.on.pagehide) f({});
+    return { ...out, corrected: second.seen, stopped: await seen(p => type(p, 'evt', '08:06'), recorded(12), left) };
+  },
+  // The folders of earlier visits are in view on arrival and fold away once one with a recording is chosen, also on the very first visit.
+  async otherFolders() {
+    const local = remembered(), out = [], seen = async p => { await wait(5); out.push(p.$('recentFolders').hidden ? null : !!p.$('recentFolders').open); };
+    const first = open({ local }); await seen(first); await first.choose(folder(recorded(2))); await seen(first);
+    const next = open({ local }); await seen(next); await next.choose(folder([new MemFile('EXPORT/notes.txt', new Uint8Array(3))])); await seen(next); await next.choose(folder(recorded(2))); await seen(next);
+    return out;
+  },
+  // Lines typed on an earlier visit are announced on the first page: of the recording worked on last, and of the one chosen once it is known.
+  // Copies that are damaged, older, empty or of a later format are passed over, and nothing is written before loading.
+  async keptLines() {
+    const saved = new Map(), local = remembered(), said = async p => { await wait(20); return p.$('keptLines').hidden ? null : p.$('keptLines').textContent; };
+    const first = open({ saved, local }), none = [await said(first)]; await first.choose(folder(recorded(3))); none.push(await said(first)); await first.load(); await wait(5);
+    const own = first.S.keptAs, other = c => c.repeat(64), later = '2031-01-01T00:00:00.000Z', keep = (...a) => saved.set(...copy(...a));
+    keep(own, '2030-01-02T03:04:05.000Z');
+    keep(other('1'), later, { version: 9 }); keep(other('2'), later, { state: {} }); keep(other('3'), 'x'); keep(other('4'), later, { version: 2 }); keep(other('5'), later, { state: { A1: [{ ...line(1), end: 0 }] } });
+    for (const [c, text] of [['6', '{'], ['7', 'null'], ['8', '5'], ['9', '[]']]) saved.set('vdrreview4:' + other(c) + ':2030-01-01', text);
+    saved.set('vdrreview4:' + own + ':2030-01-01_at', '{}');
+    // The next day: before and after the folder is opened again, and in another language. Then another folder is chosen, and the first one by its files.
+    const next = open({ saved, local }), day = [await said(next)], before = [...saved].join(); await next.choose(); day.push(await said(next));
+    const same = before === [...saved].join(); next.page.VDRI18n.setLocale('en'); day.push(await said(next)); next.page.VDRI18n.setLocale('zh-TW');
+    await next.pick(recorded(2, T + 90 * MIN)); day.push(await said(next)); await next.pick(recorded(3)); const back = [await next.load(), next.$('edsave').textContent];
+    // Another folder, loaded before without typing: once it is known, there is nothing to say of it.
+    const quiet = folder(recorded(2, T + 90 * MIN)), once = open({ saved, local }); await once.choose(quiet); await once.load(); await wait(5);
+    const again = open({ saved, local }), elsewhere = [await said(again)]; await again.choose(quiet); elsewhere.push(await said(again));
+    // A second recording, typed later, whose folder is not remembered.
+    keep(other('b'), '2030-02-03T00:00:00.000Z', { t0_utc: new Date(T + 90 * MIN).toISOString(), state: { A1: [line(1)] } });
+    const third = open({ saved, local }), both = await said(third); third.$('clearCaches').onclick(); await wait(20); const cleared = [await said(third), saved.size];
+    const refused = open({ blocked: true }); await refused.pick(recorded(3));
+    return { none, day, same, back, elsewhere, both, cleared, refused: [await said(refused), await refused.load()] };
+  },
+  // Pictures of radar or electronic chart that the index names are said before loading, and not opened for it.
+  async pictures() {
+    const run = async name => { let read = 0; const p = open(), picture = new MemFile('EXPORT/Internal_Storage/visual/203001010000/' + name, new Uint8Array(100)); picture.delay = () => { read++; }; return [(await p.pick([...minutes(2, ms => aac('A1', ms)), picture])).split('\n').filter(l => l.includes('畫面')), read]; };
+    return [await run('E1_000000_A.dat'), await run('notes.txt')];
+  },
   // A folder the browser does not let us read takes the place of the one chosen before, as any new choice does.
   async refused() {
     const p = open(); await p.pick(minutes(3, ms => [g726('A1', ms), g726log(ms)])); const before = p.$('loadbtn').disabled;
@@ -330,7 +437,7 @@ const cases = {
     p.S.addCharts = (layers, before) => { drawn.push(layers.map(l => l.name)); draw(layers, before); };
     read(); await charts;
     return { again: [await again({}), await again({ evt: '09:04' }), await again({ wend: '2030-01-01 09:05:00' }), await again({ tz: '8', cname: 'OTHER' })], several: await several(),
-      none: await typed({}), incident: await typed({ evtdate: '2030-01-01', evt: '08:03' }), start: await typed({ wstart: '2030-01-01 08:01:00' }), message, drawn, summary: p.$('dirsum').textContent };
+      none: await typed({}), time: await typed({ wstart: '08:01' }), incident: await typed({ evtdate: '2030-01-01', evt: '08:03' }), start: await typed({ wstart: '2030-01-01 08:01:00' }), message, drawn, summary: p.$('dirsum').textContent };
   },
   // The file of the sentences found follows the box, also right after typing.
   async rawFile() {
@@ -464,5 +571,5 @@ const cases = {
     return { message: await p.load(), html: p.$('loadmsg').innerHTML };
   },
 };
-module.exports = { open, MemFile, g726, g726log, aac, stampedLog, itu, minutes, cut, T, MIN };
+module.exports = { open, remembered, folder, MemFile, g726, g726log, aac, stampedLog, itu, minutes, cut, T, MIN };
 if (require.main === module) cases[process.argv[2]](process.argv[3]).then(r => { process.stdout.write(JSON.stringify(r)); process.exit(0); }, e => { console.error(e); process.exit(1); });
