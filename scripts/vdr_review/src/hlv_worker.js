@@ -20,10 +20,22 @@ function savePrefix(s, job) {
       (s.out - 1) % s.stride || s.points.has(s.out)) return;
   if (s.points.size >= 12) return;
   const budget = MAX_CHECKPOINT_BYTES / MAX_SESSIONS * sessionLimit(job);
-  let available = budget;
-  for (const active of sessions.values()) available -= active.pointBytes;
-  const state = s.decoder.checkpoint(Math.min(available, FILE_BYTES - s.pointBytes));
+  const state = s.decoder.checkpoint(Math.min(FILE_BYTES, budget) - s.pointBytes);
   if (!state) return;
+  // The file in use comes first. Those before it give up their points, the
+  // one not used for longest first and its last point first; they are
+  // saved again when that file is decoded again.
+  let over = state.bytes - budget;
+  for (const active of sessions.values()) over += active.pointBytes;
+  for (const other of sessions.values()) {
+    if (other === s) continue;
+    for (const [out, point] of [...other.points].reverse()) {
+      if (over <= 0) break;
+      other.points.delete(out);
+      other.pointBytes -= point.state.bytes;
+      over -= point.state.bytes;
+    }
+  }
   if (s.out === 1) {
     // Estimate how many later, multi-reference checkpoints will fit.
     // Share the space between files while keeping enough room for a

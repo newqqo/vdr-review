@@ -188,16 +188,40 @@ function parseScreen(bytes, path, md5) {
   const r = parseHlv(bytes, path);
   return r.pictures.map((x, i) => ({ recv: x.time, time: x.time, picture: i, pictures: r.pictures.length, charts: [], source: '', location: '' }));
 }
-// 顯示一張畫面：再讀一次檔並核對 SHA-256，交給背景解碼（decode：app 提供，回傳 BMP）。同一檔往後的畫面由背景接著解。
+// The files of the pictures asked for last, each read and checked against its SHA-256 once: a further picture of the same file needs neither
+// the disk nor another hash, and dragging along the timeline does not start a read for every place passed. At most four files and 48 MB.
+const KEPT_FILES = 4, KEPT_BYTES = 48 * 1024 * 1024;
+const kept = new Map();   // file → { sha256, bytes: a promise, size, askers: the signals of those who wait }
+function trimKept() {
+  let files = 0, size = 0;
+  for (const [file, entry] of [...kept].reverse()) if (++files > KEPT_FILES || (size += entry.size) > KEPT_BYTES) kept.delete(file);
+}
+function checkedBytes({ file, path, sha256 }, digest, signal) {
+  let entry = kept.get(file);
+  if (entry?.sha256 === sha256) entry.askers.push(signal);
+  else {
+    entry = { sha256, bytes: null, size: 0, askers: [signal] };
+    entry.bytes = (async () => {
+      const buffer = await file.arrayBuffer();
+      if (entry.askers.every(s => s?.aborted)) { if (kept.get(file) === entry) kept.delete(file); throw signal.reason; }   // nobody waits any more
+      if ((await digest(buffer)) !== sha256) throw coreError('stream.hashMismatch', { path });
+      return buffer;
+    })();
+    entry.bytes.then(buffer => { entry.size = buffer.byteLength; entry.askers = []; trimKept(); }, () => { if (kept.get(file) === entry) kept.delete(file); });
+  }
+  kept.delete(file); kept.set(file, entry);
+  trimKept();
+  return entry.bytes;
+}
+// 顯示一張畫面：讀檔並核對 SHA-256（同一檔只做一次），交給背景解碼（decode：app 提供，回傳 BMP）。同一檔往後的畫面由背景接著解。
 async function screenImage(frame, digest, decode, signal) {
   if (signal?.aborted) throw signal.reason;
-  const buffer = await frame.file.arrayBuffer();
+  const bytes = await checkedBytes(frame, digest, signal);
   if (signal?.aborted) throw signal.reason;
-  if ((await digest(buffer)) !== frame.sha256) throw coreError('stream.hashMismatch', { path: frame.path });
-  if (signal?.aborted) throw signal.reason;
-  const r = parseHlv(new Uint8Array(buffer), frame.path);
+  const r = parseHlv(new Uint8Array(bytes), frame.path);
   if (r.pictures.length !== frame.pictures) throw coreError('stream.indexMismatch');
-  const bmp = await decode({ key: frame.path, sha256: frame.sha256, buffer, nals: r.nals.map(n => [n.offset, n.length]), picture: frame.picture });
+  // The decoder takes its copy away with it.
+  const bmp = await decode({ key: frame.path, sha256: frame.sha256, buffer: bytes.slice(0), nals: r.nals.map(n => [n.offset, n.length]), picture: frame.picture });
   if (signal?.aborted) throw signal.reason;
   return new Blob([bmp], { type: 'image/bmp' });
 }

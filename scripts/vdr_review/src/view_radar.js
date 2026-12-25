@@ -199,6 +199,8 @@ function create(deps) {
       if (htmlBindings.has(u.stateId)) VDRViewUtil.patch($(u.stateId), state()); else html(u.stateId, state);
       if (radarOpen === u) showRadarBig();
     }
+    // Paused in the enlarged view, the pictures its two buttons lead to are made ready while this one is looked at.
+    if (radarOpen?.url && !radarOpen.coming && au.paused) for (const f of [beside[1], beside[0]]) if (f) radarBlob(f).catch(() => {});
   }
   window.addEventListener('pagehide', e => {
     if (e.persisted) return;

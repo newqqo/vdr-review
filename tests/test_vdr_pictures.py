@@ -89,3 +89,27 @@ def test_a_damaged_picture_is_told_in_the_language_of_the_page():
     # The browser would say it in English. What went wrong while reading stays as it is, and the next picture is shown.
     assert "radar.decode" in undecoded[0] and "source image" not in undecoded[0] and "gone" in unread[0]
     assert undecoded[1] is unread[1] is True and good is False
+
+
+def test_paused_in_the_enlarged_view_the_pictures_beside_it_are_ready():
+    r = case("ahead")
+    assert r["panel"] == [22], "the panel reads only what it shows"
+    assert r["enlarged"] == [27, 17], "the next one first, then the one before"
+    # The next picture was read before the button was pressed; going back needs nothing new.
+    assert r["next"] == [True, 32] and r["back"] == []
+    assert r["closed"] == [2] and r["playing"] == [42, 47]
+
+
+def test_the_pictures_of_one_file_need_one_read_and_one_check():
+    r = case("sameFile")
+    assert r["once"] == [[True] * 4, 1, 1], "each picture of the file, from one read and one hash, with its own copy for the decoder"
+    assert r["wrong"] == "core.stream.hashMismatch", "another hash is checked anew"
+    assert r["four"] == [[2, 1, 1, 1, 1], 6], "the first of five files has made room and is read again"
+    assert r["failure"] == ["unreadable", True, 2]
+    # Two places passed and the last one: the read under way serves the last place in that file, and the file only passed is not hashed.
+    assert r["drag"] == ["passed", "passed", True, 1, 1, 1]
+
+
+def test_the_restart_points_belong_to_the_file_in_use():
+    # Of two large files on one display the one in use restarts in its middle: picture 9 after 12 costs two decodings, not nine. The room for both is the same.
+    assert case("points") == [[[[1, 7], []], 2, True, True], [[[1], [1, 7]], 2, True, True], [[[1, 7], [1]], 2, True, True]]
