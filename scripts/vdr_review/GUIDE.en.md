@@ -17,6 +17,26 @@ Without a VDR export of your own, practice on the [synthetic sample](https://git
 
 To continue on another computer or browser, load the same VDR folder first, then press "Open case" and choose the case file.
 
+### Find it by question
+
+| What you want | What to do | More |
+| --- | --- | --- |
+| Go on tomorrow | Open the tool, press "Continue: folder name", then "Load recording" | [Picking up next time](#picking-up-next-time) |
+| Go on with another computer | Load the same recording, press "Open case" and choose the case file | [Saving the case](#saving-the-case) |
+| The time of a line is wrong | Click the line, play to the right place and press "Start = playhead" or "End = playhead" | [Selecting and editing](#selecting-and-editing) |
+| A line was left out | Click the line after it and press "+ Line above" | [Selecting and editing](#selecting-and-editing) |
+| Something was deleted or changed by mistake | Press "Undo" above the transcript | [Selecting and editing](#selecting-and-editing) |
+| Hear one piece over and over | Press "Repeat" above the typing box; press it again to stop | [Typing](#typing) |
+| Stop after each piece of speech | Choose "Stop after each" as the way of playing | [Typing, stretch by stretch](#typing-stretch-by-stretch) |
+| Speech is hard to make out | Press "Repeat" to hear it again, or tick "Enhanced sound" in "Sound"; write [unclear] for words that stay unclear | [Sound](#sound) |
+| A line is on the wrong channel | Press the channel tag at the start of the line (such as M1) and choose another | [Several channels heard together](#several-channels-heard-together) |
+| Enlarge a radar or ECDIS screen | Click the screen | [Radar and ECDIS screens](#radar-and-ecdis-screens) |
+| When the two ships were closest | Open "AIS targets" and look at "Closest in the period" | [AIS targets](#ais-targets) |
+| Where the telegraph and the rudder are | The ship's state below the playback bar, or "Conning"; the time of each change is in "Events" | [Conning](#conning) |
+| Paste into Word | Press "Copy for Word/Excel" in "Export", then paste in Word | [What each export covers](#what-each-export-covers) |
+| Which file to hand over | For your manager: "Printable transcript"; for whoever takes over: "Export investigation results (ZIP)" | [What each export covers](#what-each-export-covers) |
+| All times are off | By seconds to minutes: correct it with "VDR time"; by hours: change "Display time zone" | [Time correction](#time-correction) |
+
 ### The parts of the screen
 
 ![The "Transcribing" layout](https://newqqo.github.io/vdr-review/manual/typing.en.png)
@@ -24,7 +44,7 @@ To continue on another computer or browser, load the same VDR folder first, then
 1. The playback bar, the timeline and the ship's state.
 2. The map with the own ship and the AIS targets.
 3. The radar and ECDIS screens.
-4. The tool tabs: waves, events, conning, AIS targets and curves. Click one to open it, and again to close it. The ones seldom needed are under "More".
+4. The tool tabs: "Waveforms", "Events", "Conning", "AIS targets" and "Speed & heading". Click one to open it, and again to close it. The ones seldom needed are under "More".
 5. The transcript in time order.
 6. Where you type; Enter finishes a line.
 7. Save case.
@@ -61,9 +81,9 @@ The summary also gives the start and end of each period of more than 30 seconds 
 
 ### Time range and time zone
 
-- Leave the time empty to load the whole recording. With an "Incident time", the tool loads a number of minutes before and after it and puts the playback position there; to load everything, press "Full recording" as well. A blue line marks the incident time on the timeline and in the curves. It is for orientation only and is not written to the case file or any export.
-- To set a start and end, the time zone or a case name, open "Custom range / time zone / case name". Start, end and incident time can be typed without the date, for example `19:10` or `1910`; in a recording longer than a day they need it. At most 180 days can be loaded at a time. "Filename prefix" there begins the name of every exported file; left empty, it is the ship's name.
-- "Display time zone" there starts at this computer's time zone. When the ship's clock uses another zone, change it to that one (for example +8 for Taiwan; write half an hour as a decimal, 5.5 for +5:30). When you reopen a folder with "Continue: folder name", the zone you entered last time is used; when you choose the folder again, check the zone again.
+- Leave the time empty to load the whole recording. With an "Incident time", the tool loads a number of minutes before and after it and puts the playback position there; to load everything, press "Full recording" as well. Changing the start or end yourself clears the incident time; if you still want it, type it again afterwards. A blue line marks the incident time on the timeline and in the curves; a saved picture of the curves has it too when the time lies in the part shown. The printable transcript gives the time below its title; the case file and the other exports do not have it.
+- To set a start and end, the time zone or a case name, open "Custom range / time zone / case name". Start, end and incident time can be typed without the date, for example `19:10` or `1910`; in a recording longer than a day they need it. At most 180 days can be loaded at a time. "Case name" there begins the name of every exported file and is the title of the printable transcript; left empty, it is the ship's name.
+- "Display time zone" there starts at this computer's time zone. When the ship's clock uses another zone, change it to that one (for example +8 for Taiwan; write half an hour as a decimal, 5.5 for +5:30). When you open the same folder again, the zone you entered last time is used; for another folder, check the zone again.
 
 ### Adding other data
 
@@ -76,11 +96,12 @@ Most VDRs record the AIS of other ships, so nothing needs to be added. Some mode
 
 ### Basemap
 
-By default there is no basemap: the map draws latitude and longitude lines and makes no requests. If you choose an NLSC basemap, tiles for the area are downloaded from Taiwan's National Land Surveying and Mapping Center; they cover Taiwan only. Tile addresses correspond to places, so that server can see which area you are looking at, and your IP address. The tool remembers the choice.
+By default there is no basemap: the map draws latitude and longitude lines and makes no requests. To have one, choose it under "Basemap" on the start screen or, once loaded, in "Layers" on the map. If you choose an NLSC basemap, tiles for the area are downloaded from Taiwan's National Land Surveying and Mapping Center; they cover Taiwan only. Tile addresses correspond to places, so that server can see which area you are looking at, and your IP address. The tool remembers the choice.
 
 ### Picking up next time
 
-- Chrome and Edge remember the folders you have chosen, up to 5. When you open the tool again, press "Continue: folder name" on the start screen and choose "Allow"; the last time range and time zone are filled in. Check them and press "Load recording": you are back on the channel and at the time where you stopped. "Remove from list" drops a folder from the list and deletes no files.
+- To go on tomorrow, open the tool on the same computer and load the same recording again: the lines you typed are back. On another computer or in another browser, load the same recording, press "Open case" and choose the file stored with "Save case".
+- Chrome and Edge remember the folders you have chosen, up to 5. When you open the tool again, press "Continue: folder name" on the start screen and choose "Allow", or choose the same folder again or drop it on the window: the last incident time, time range, time zone and case name are filled in. Check them and press "Load recording": you are back on the channel and at the time where you stopped. With another time range it starts at the incident time or at the beginning. Nothing is filled in when the folder holds another recording by now. Other browsers do not remember folders, but fill these in as well when you choose the same folder; clearing the browser copy removes them. "Remove from list" drops a folder from the list and deletes no files.
 - When the transcript of an earlier visit is still in this browser, the start screen says which recording it belongs to, how many lines it has, when it was last changed and which button to press next. The lines are back after loading.
 - When the files have not changed, the last index is reused instead of reading everything again. The index only saves time; it does not prove that files have not been altered. Files used in playback and export are still read again and their SHA-256 checked. "Read everything again" skips the old index.
 - If you chose the wrong folder or time range, save the case first, then press "Change folder / time range" at the top.
@@ -117,7 +138,7 @@ By default there is no basemap: the map draws latitude and longitude lines and m
 
 - The volume is kept in this computer's browser for next time. "Mute" mutes and unmutes.
 - "Enhanced sound" lowers the noise that is always there (engine, ventilation, wind; by 12 dB at most) and low rumble, then brings quiet speech nearer to loud speech. An alarm that sounds without a break gets lower too: turn the setting off to listen for alarms. Noise that comes and goes cannot be removed. When speech is unclear, listen both ways before writing it down. It is processed differently from "Enhanced clip", and enhanced sound in exports is not affected by this setting.
-- Under "Heard together", tick other channels to play them with the current one. Each channel can go to both ears, the left or the right; for example, with headphones, the current channel on the left and VHF on the right.
+- Under "Heard together", tick other channels to play them with the current one. Each channel can go to both ears, the left or the right; for example, with headphones, the current channel on the left and VHF on the right. The channel menu chooses one channel; tick the others here to hear several.
 - The lines of the channels heard together are listed in one transcript in time order; see "[Several channels heard together](#several-channels-heard-together)". "Mark" still belongs to the channel chosen in the channel list (bold here). When you change to a channel that is already ticked, the two change places and you keep hearing the same channels.
 - Channels heard together, ears and enhanced sound are not remembered: after reopening, one channel plays. The more channels are heard together, the longer a jump takes.
 
@@ -148,7 +169,7 @@ Below the playback bar are the position, heading, speed, rudder angle, telegraph
 - While repeating, −3 makes the piece begin earlier; another channel repeats the same time on that channel; a jump elsewhere stops repeating.
 - With the cursor outside any text field, just type: the cursor goes back to the typing box.
 - Type the speaker and a colon at the beginning of a line, for example "Master: port ten": after Enter the speaker is Master and the text is "port ten". Only speakers on the list are recognized.
-- You can also press "Speaker" above the typing box to choose who is speaking: for the line being typed, or for the line just finished if you have not started a new one. The cursor then returns to the typing box. To add one to the list, open "Speakers" below the title "Transcript", type the name in "+ New speaker" and press Enter; right-click a speaker there to remove it.
+- You can also press "Speaker" above the typing box to choose who is speaking: for the line being typed, or for the line just finished if you have not started a new one; the button then reads "Last line" with the speaker. A speaker is not carried on to the next line. The cursor then returns to the typing box. To give several lines a speaker, click the speaker to the right of the time of each line ("Unassigned speaker" while it has none) and choose a name. To add one to the list, open "Speakers" below the title "Transcript", type the name in "+ New speaker" and press Enter; right-click a speaker there to remove it.
 
 ### Typing stretch by stretch
 
@@ -178,7 +199,7 @@ When an urgent order is read back before it is finished: type the order, press "
 ### Several channels heard together
 
 - The lines of all these channels are listed together in time order. The small label at the start of a line (for example M1 or V1) is its channel. Lines keep the number they have in their own channel, as in the review CSV.
-- Channel buttons appear above the typing box; the lit one is where the next line goes. That is normally the channel chosen in the channel list. When that one has no speech left to type and another one has, it is the channel where somebody spoke. To change it, press a channel button. That channel then comes first, until you press another button or choose another channel in the list.
+- Channel buttons appear above the typing box; the lit one is where the next line goes. That is normally the channel chosen in the channel list. When that one has no speech left to type and another one has, it is the channel where somebody spoke. To change it, press a channel button. That channel then comes first, until you press another button or choose another channel in the list. When you type several lines after hearing one stretch, check before each line that its channel is the lit one.
 - The same words are often recorded by the bridge microphones and on VHF at once; they go to the channel chosen in the channel list. When you listen to both together, choose VHF there: what is said on the radio goes to VHF, and the rest to the bridge.
 - When you change the channel, the line takes its start and end from what you have just heard on that channel.
 - If a line is on the wrong channel, click its label and pick the right one. The line you have just typed also gets the start and end of what was heard there, and its new time is shown beside the title. "Undo" takes it back.
@@ -188,19 +209,19 @@ When an urgent order is read back before it is finished: type the order, press "
 
 ### Selecting and editing
 
-- During playback, clicking a line plays from it. While paused, a click only moves to its start, so you can edit in silence.
+- During playback, clicking a line plays from it. While paused, a click only moves to its start, so you can edit in silence. Click the ▶ time at the start of a line to hear only that line.
 - The cursor stays in the line clicked, for corrections. If you play on and pause only after hearing further speech that has no line yet, the cursor returns to the typing box: what you type then is a new line.
 - After correcting a line, press Enter: the cursor returns to the typing box. Shift+Enter adds a line break.
 - When a line is selected, buttons such as pause/resume, "Start = playhead", "End = playhead", "+ Line above", clip, unclear and delete appear below it. A clip has 0.5 seconds more before and after the line.
-- "Start = playhead": with the playback position inside the line, or only a little before it, the start changes; after the line, or much earlier, the whole line moves there and stays as long as it was. "End = playhead": nothing changes when the playback position is before the start of the line.
+- When the time of a line is wrong, click the line first, then play or move to the right place and press "Start = playhead" or "End = playhead" after "Change time", or drag its start and end in "Waveforms". If you move first and then click the line, the playback position goes back to that line. "Start = playhead": with the playback position inside the line, or only a little before it, the start changes; after the line, or much earlier, the whole line moves there and stays as long as it was. "End = playhead": nothing changes when the playback position is before the start of the line.
 - When you have left out a line, select the next one, press "+ Line above" and type; its time is between the line before and this one.
-- When you delete a line and type it anew right there, it gets the same time as before.
-- The buttons to split and to merge appear after you tick "Show advanced tools" under "Filter & view". The choice is remembered. Ticked, it also shows "Trim silence", which takes off the ends without sound; "Split by waveform" and "Split by punctuation", which make several lines at once; and "Extract as a line", which moves the selected words to a line of their own at the playback position.
+- If you deleted or changed something by mistake, press "Undo" above the transcript (Ctrl+Z). When you delete a line and type it anew right there, it gets the same time as before.
+- The buttons to split and to merge appear after you tick "Show advanced tools" under "Filter & view". The choice is remembered. Ticked, it also shows "Trim silence", which takes off the ends without sound; "Split by waveform" and "Split by punctuation", which make several lines at once; "Extract as a line", which moves the selected words to a line of their own at the playback position; "Merge previous" and "Merge next", which make one line of two; "+ Readback", which adds a line with the same words after this one; "+ Overlap", which adds an empty line at the same time for somebody else speaking; two fields below the line in which its start and end can be typed (minutes:seconds from the start of the period); and, under "Filter & view", "+ Blank line", which adds an empty line at the playback position.
 - To split a line, put the text cursor where the text is to be cut and press "Split" (a punctuation mark right after it stays with the first part); listen, or click on the waveform where the second person begins, and press "Split" again. When the playback position is already inside the line, it is split there at once.
 - Click the speaker on a line to change it. While the menu is open, press 1–9 to pick one. Click "Unclear" or "Overlap" on a line to remove the mark.
 - "Filter & view" has search, the filter by mark, Compact and Follow playback. When a filter is active, a dot appears beside it, and "Showing 1 of 18" and "Clear filter" appear above the list. The search ignores upper and lower case and the width of the characters.
 - With "Follow playback" on, the list scrolls to the line at the playback position. It stops when you scroll away; "Back to playback position" resumes it.
-- With the advanced tools shown, each line also has its time from the start of the period, and a waveform strip lies above the typing box; click in it to go there. Drag the start and end of a line in the "Waveforms" tab.
+- With the advanced tools shown, each line also has its time from the start of the period, and a waveform strip lies above the typing box; click the colored band of a line to select that line, or an empty place to go there. Drag the start and end of a line in the "Waveforms" tab.
 - Splitting a line keeps its subtitle source; merging keeps all sources, the readback and the overlap mark. Undo also restores the timing-review flag and the marks.
 
 ### Confirming imported lines
@@ -219,10 +240,12 @@ Lines you type yourself need no confirming. Lines imported from subtitles are ma
 
 "Import speaker suggestions (voiceprint)" in "Import" reads what a voice comparison tool suggests as the speaker of each line. The file is JSON: `{"method": "…", "suggestions": {"M1": {"12": {"spk": "…", "score": 0.91, "margin": 0.35, "confident": true}}}}`; the keys are the channel and the `id` of the line in the case file. A suggestion shows on its line and is taken over only when you click it.
 
+"Clear all lines on this channel" in "Import" removes every line of the channel in the channel list, for example when subtitles went to the wrong channel. It asks first, and "Undo" brings the lines back.
+
 ### Saving the case
 
 - "Save case" writes one JSON case file and later updates the same file. A yellow dot on the button means unsaved changes. In a browser that cannot write into files, such as Firefox, it downloads a new copy each time; go on with the newest one. The case is saved only when the download has finished.
-- The case file is for going on with the work later, by you or whoever takes over, with "Open case"; only this tool can open it. For a reader there is the "[Printable transcript](#printable-transcript)".
+- The case file is for going on with the work later, by you or whoever takes over, with "Open case"; only this tool can open it. For a reader there is the "[Printable transcript](#printable-transcript)". To go on in the same browser on the same computer, just load the same recording: the transcript comes back without opening the case file.
 - The case file also notes which audio files were exported, for the import of subtitles. That note alone does not count as unsaved: the button shows no yellow dot, and the next save takes it along.
 - The browser's own copy is for recovery after a crash. It is not a saved case. When nothing was changed since the last save, the next visit says that the lines are the same as in the saved case file, and there is nothing to save; "not saved yet" means there is. Type a recording in one tab only; with two tabs open, a warning shows beside the save status. A copy this version cannot read is kept aside, not written over, and comes back in a version that can read it.
 - When the case file is in a shared folder and somebody has saved into it since you opened it, "Save case" does not write over it. If nothing was changed here since the last save, the new content of the file is loaded. If both sides have something new, what was added, changed or removed in the file is shown first, and "Merge and save" saves all of it. After "Cancel", saving once more replaces the file with what is on screen. After the page was reloaded, saving goes to the case file of the last visit as well, with the same check. The browser asks once more whether the page may write into it; if this is not allowed, nothing is saved, and pressing the button again asks again.
@@ -233,7 +256,7 @@ Lines you type yourself need no confirming. Lines imported from subtitles are ma
 - Settings in a merge, such as the time correction and the ship dimensions: a value changed only there is taken over; if both sides changed it differently, the one on screen is kept. The preview lists either. Event notes changed on one side only are taken as they are there; if both sides changed them, they are combined event by event.
 - The case file notes which content was replaced, as codes only, without the earlier words. Versions up to 1.50.0 can open such a file but drop the codes when they save it; in a later merge, a line corrected in the older version is there in both wordings, a line deleted there is back, and a mark taken off is back too. These have to be put right by hand.
 - The case file is limited to 64 MiB. When handing over, both sides should use the same or a newer version of the tool. When several lines share a subtitle source, the file is saved as v5, which versions before 1.8.1 refuse to open.
-- Before handing over, press "Save case", keep the previous version, and reopen the new file to check it.
+- Before handing over, make a copy of the case file, press "Save case", then open it once with "Open case" to check it.
 - If a readback in an older file is missing its original line, its content is kept and listed to confirm. Check it and save a new copy.
 
 ## Map and AIS
@@ -351,7 +374,7 @@ Sound activity on each channel. Click a channel to switch to it; click the wavef
 
 ### Inputs
 
-The inputs recorded by FURUNO, HLD-B and Danelec `.vee`, and in recordings of any make the switches that are named in the sentence itself: the value or state at the playback position, and every on/off change in the range. Danelec has contacts only. Names and scales come from the settings in the recording; an input without a scale shows only its raw value. Angles are marked only + or −, because the sign was set on board and plus is not always starboard.
+The tab is under "More". The inputs recorded by FURUNO, HLD-B and Danelec `.vee`, and in recordings of any make the switches that are named in the sentence itself: the value or state at the playback position, and every on/off change in the range. Danelec has contacts only. Names and scales come from the settings in the recording; an input without a scale shows only its raw value. Angles are marked only + or −, because the sign was set on board and plus is not always starboard.
 
 - Inputs that changed in the range come first. Click a number under "Changes" to list only the changes of that input below, and "All" to go back.
 - Contacts that change very often, such as the port and starboard orders to a steering gear pump, are not listed under "[Events](#events)". The panel says how many there are and how often they changed; click the number to see them. The limit is 20 changes or more in the loaded period, less than 3 minutes apart on average.
@@ -363,13 +386,13 @@ If the recording has no rudder, order or speed sentences, "Conning" and the curv
 
 ### Raw sentences
 
-Each source's latest sentence at or before the playback position, exactly as the VDR received it, checksum included, without corrections. Click ▸ for the 10 sentences before and 5 after; click a time to go there. The filter ignores case and matches anywhere in the sentence.
+The tab is under "More". Each source's latest sentence at or before the playback position, exactly as the VDR received it, checksum included, without corrections. Click ▸ for the 10 sentences before and 5 after; click a time to go there. The filter ignores case and matches anywhere in the sentence.
 
 "⤓ CSV" saves all sentences of the period that pass the filter, not only the rows shown, to a file; see "[Raw sentences CSV](#raw-sentences-csv)".
 
 ### Data check
 
-The first line is about the recording of the selected channel: its files, gaps, overlaps and unreadable files, and the channels not recorded at all in the loaded period. A gap is not evidence of silence.
+The tab is under "More". The first line is about the recording of the selected channel: its files, gaps, overlaps and unreadable files, and the channels not recorded at all in the loaded period. A gap is not evidence of silence.
 
 The chart below it, "Recorded periods by source", has one row for each channel, position, speed over ground and through the water, heading, rudder angle, engine or shaft speed, rate of turn, depth, wind, AIS and each radar or ECDIS screen. Colored means data, white means no data, and the share with data is on the right. A source that the recording has but that gave nothing in the loaded period is listed with 0.0%; for instruments and screens, only data within 70 minutes of the period counts. A source with no data at all is not listed.
 
@@ -389,7 +412,7 @@ Instrument values are read with the public IEC 61162-1 (NMEA 0183) field definit
 
 ## Time correction
 
-The VDR clock may be wrong. Press "VDR time" beside the clock in the playback bar to open "Recording time calibration".
+The VDR clock may be wrong. Press "VDR time" beside the clock in the playback bar to open "Recording time calibration". After a correction this button reads "Corrected" with the number of seconds.
 
 1. Find an event you can hear in the recording that also has an independent time, such as the same radio call in a VTS recording.
 2. Fill in "Recording time = filename time + … s" and the basis, then press "Apply". It can be up to 3,600 seconds either way and needs a basis; "Clear" removes the correction.
@@ -409,17 +432,17 @@ The VDR clock may be wrong. Press "VDR time" beside the clock in the playback ba
 
 ### Handover check
 
-The first line of "Handover check", in "Export", says whether the case can be handed over: "Ready to hand over" when nothing is left to do; otherwise how many lines are still to confirm, and which lines of the event notes have no clear date or time. Unclear lines have been listened to and do not count as lines to confirm.
+"Handover check", in "Export", first lists what is still to do, one item to a line: how many lines are to be confirmed, have no text or have no speaker, and which lines of the event notes have no clear date or time. When nothing is left, it says "Ready to hand over". Unclear lines have been listened to; they do not count as lines to confirm and may have no text. When you cannot tell who is speaking, choose "Unknown" as the speaker.
 
-The table below lists for each channel the lines in the period, those to confirm, the unclear ones, the gaps (less than 0.1 seconds at either end of the recording is not counted), the sound not read yet and the read errors. A sound file is read when it is played or its waveform is drawn. One that has not been read does not affect the transcript; only its gaps and read errors are not known yet.
+What stands under "For reference" does not keep you from handing over: the period, the recording time calibration, and a table that lists for each channel the lines in the period, those to confirm, the unclear ones, the gaps (less than 0.1 seconds at either end of the recording is not counted), the sound not read yet and the read errors. A sound file is read when it is played or its waveform is drawn. One that has not been read does not affect the transcript; only its gaps and read errors are not known yet.
 
-"Download printable transcript" gives the same file as "Printable transcript", the first item in "Export".
+"Printable transcript" and "Export investigation results (ZIP)" below do the same as the buttons of the same names in "Export".
 
 ### Printable transcript
 
 This is the file for a reader: one HTML page that opens in a browser, offline and without this tool. For paper or a PDF, press Ctrl+P in the browser and choose the printer or "Save as PDF". The page is laid out for A4 portrait and can be read in black and white. It has, in this order:
 
-1. The title with the "Filename prefix" entered before loading or, without one, the ship's name, or "VDR" when the recording does not have it. The next line has the period, the time zone and the number of lines.
+1. The title with the "Case name" entered before loading or, without one, the ship's name, or "VDR" when the recording does not have it. Below it are the period with the time zone, then the incident time if one was entered before loading, the number of lines, and from when to when they run. With no line in the period no file is made, and the page says "No transcript in this period yet".
 2. The transcript: one row for each line in order of time, with its number, start and end (to the second), channel, speaker, text and remarks. The numbers run through the whole sheet, and "Readback of #3" in the remarks uses them; on the screen each channel has numbers of its own.
 3. The event notes with their times. Without notes this part is left out.
 4. "Data and checks": the recording ID, the period in UTC, the time correction and its basis, the figures of the handover check and the version of the tool. The copy in the results package also has the SHA-256 of each WAV.
@@ -480,14 +503,14 @@ With several channels ticked, their sound is mixed in the video, and a short ans
 | Radar / ECDIS | The screens in view, with the time of capture below each |
 | AIS plot | Only without a screen, with a single screen, or where the screens leave a place empty. North up with the own ship in the middle; the radius of the outer ring is written below, vectors are 6 minutes, and the line is the own track of the last half hour |
 | Ship's state | The same as below the play bar, with the bare value of SOG |
-| Transcript | The channels ticked; each line stays for 15 seconds after it ends |
+| Transcript | The channels ticked; each line stays for 15 seconds after it ends, at most four at a time |
 | Sound | The channels ticked, with the ears set for them under "Sound"; without enhanced sound and volume |
 
 The video is drawn anew and compressed, to explain what happened. As evidence use the original files, the WAV and the saved radar / ECDIS pictures. It needs Chrome or Edge.
 
 ### While exporting
 
-- The source files used are checked again before export. Export stops if a source cannot be read or decoded, a hash does not match, or the range has no recording at all.
+- The source files used are checked again before export. Export stops if a source cannot be read or decoded, a hash does not match, or the range has no recording at all. "Export investigation results (ZIP)" is an exception: a channel that cannot be read or has no recording only goes without its WAV, and the handover notes name it.
 - "Cancel export" works until the download is sent. When the file reaches 64 MiB, "Download the last file again" and the file name stay on the screen for five minutes.
 - After the download is sent, check in the browser that the file was saved.
 
@@ -651,7 +674,7 @@ Only the few you use all the time. For everything else, press the buttons on scr
 
 - Recordings, transcripts, AIS and cases are processed only in the browser on this computer. Only three things use the network, and you choose each: the NLSC basemap, "Check for updates" ("Download offline version" online), and web links you click.
 - When "Check for updates" finds a new version, press "Download new version". The tool checks its SHA-256 first; then press "Save file" and replace your current HTML file. The save window suggests the name of the file you have open; under another name, the old version stays where it is.
-- The browser keeps transcripts, settings, the folders you opened, where the last case file is, where you stopped and the recording index, but no audio. On a shared computer, press "Clear all case copies in this browser" in "About" when you are done. To clear only this case, press "Clear this case’s browser copy" in "Import".
+- The browser keeps transcripts, settings, the folders you opened, the incident time, time range, time zone and case name you last entered, where the last case file is, where you stopped and the recording index, but no audio. On a shared computer, press "Clear all case copies in this browser" in "About" when you are done. To clear only this case, press "Clear this case’s browser copy" in "Import".
 
 ## Troubleshooting
 
@@ -664,7 +687,7 @@ Only the few you use all the time. For everything else, press the buttons on scr
 | Times differ by seconds to minutes | This is the error of the VDR clock; see [Time correction](#time-correction) |
 | No sound for a while | Look for hatching on the timeline; if there is any, the audio is missing, which is not silence |
 | No other ships on the map | This recording has no AIS from other ships; press "Add AIS files" |
-| The telegraph or rudder is not listed or shows "—" | Not listed: the ship did not send this signal to the VDR, or the tool does not know its form yet; "Data check" lists the sentence types received. "—": nothing had been received by that moment |
+| The telegraph or rudder is not listed or shows "—" | Not listed: the ship did not send this signal to the VDR, or the tool does not know its form yet; "Data check" (press "More" beside the tabs first) lists the sentence types received. "—": nothing had been received by that moment |
 | A few seconds off from the vendor's player | Set "Select frames by", under "ⓘ About" of the screens, to "VDR receive time"; the vendor's screens may update in the order received |
 | The own position on an ECDIS picture is tens of meters from the tool's | The tool gives the position of the GPS antenna as the equipment sent it; an ECDIS may show that of another reference point of the ship (CCRP) |
 | Opening a case is refused | The case belongs to another recording, or was saved by a newer version of the tool |
