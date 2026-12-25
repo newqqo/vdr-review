@@ -172,6 +172,7 @@ def exercise(browser, html: Path, source: Path) -> None:
         assert len(history) == 1 and history[0]["channel"] == "A1"
         assert len(downloads) == 1 and not requests and not errors, (downloads, requests, errors)
         page.locator('#eventList input[data-g="note"]').uncheck()
+        reveal_control(page, "#reviewHandoff")
         page.locator("#reviewHandoff").click()
         assert page.locator("#handoffDialog").is_visible()
         assert page.locator("#handoffPreview .audit-table tbody tr").count() == 2

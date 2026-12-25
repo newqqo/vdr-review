@@ -27,7 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import sample_export as SAMPLE  # noqa: E402
 from verify_furuno import finish_load, radar_ready, seek, wait_until  # noqa: E402
 from verify_longform import (BROWSERS, ROOT, assert_map_only_network, diagnostic, enable_virtual_project_file, open_page,  # noqa: E402
-                             open_part, save_project, set_editmode, tick_channels, ticked_channels)
+                             open_part, press_tab, save_project, set_editmode, tick_channels, ticked_channels)
 
 LEVEL_JS = """async ({ch, start, end}) => {
   const r = await window.__vdrReview.store.readRange(ch, start, end);
@@ -500,7 +500,7 @@ def check_layouts(page) -> dict:
             assert listed[0] >= 45 and listed[1] <= 0, (width, height, listed)
             found[f"{width}x{height}"] = {"conning": conning, "overview": overview, "event list": listed}
         choose("typing")
-        page.locator("#resetLayout").click()
+        page.locator("#resetLayout").evaluate("b=>b.click()")   # only shown when something was changed
     finally:
         page.set_viewport_size(before)
     return found
@@ -672,14 +672,14 @@ def check_second_window(page, t0: int) -> dict:
     press()
     assert page.locator("[data-i18n='layout.popupBlocked']").is_visible() and back_in_place(page.evaluate(AREAS_JS))
     page.evaluate("() => { window.open = window.realOpen; }")
-    page.locator("#resetLayout").click()
+    page.locator("#resetLayout").evaluate("b=>b.click()")   # only shown when something was changed
     assert not trouble, trouble
     return {"second": boxes, "main": left}
 
 
 def check_coverage(page) -> list:
     """#180: one row per source in "Data check", in every language; a click on a row goes to that time."""
-    page.locator("#toolDock [data-tab=stream]").click()
+    press_tab(page, "stream")
     rows = page.locator("#coverage .cov-row:not(.cov-axis)")
     rows.first.wait_for()
     names = rows.evaluate_all("rs=>rs.map(r=>[r.children[0].textContent,r.children[2].textContent])")

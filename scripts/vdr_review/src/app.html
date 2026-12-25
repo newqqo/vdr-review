@@ -253,7 +253,6 @@ body:not(.editing) .adv{display:none!important}
 #handoffDialog button:hover{background:#edf7f5}
 #handoffDialog button:focus-visible{outline:3px solid #dc852f;outline-offset:2px}
 #nextReview::after{content:" ↓";font-weight:bold}
-#reviewHandoff{background:#e3f1ef;border-color:#bbd6d1}
 #handoffDialog{border:1px solid #b5cbc8;border-radius:10px;padding:0;color:var(--fg);width:min(780px,94vw);max-height:90dvh;box-shadow:0 20px 70px #112b3040}
 #handoffDialog::backdrop{background:rgba(14,39,43,.48)}
 #handoffDialog .sheet-head,#handoffDialog .sheet-foot{position:sticky;display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:12px 18px;background:#fff;z-index:1}
@@ -509,7 +508,7 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
 .edtitle,.ed-actions{display:flex;align-items:center;gap:5px 9px;flex-wrap:wrap}
 .edtitle h2{font-size:16px;margin:0}
 .ed-actions{margin-left:auto;gap:5px}
-.ed-actions button,#reviewHandoff,#nextReview,#edundo{min-height:29px;font-size:13px;font-weight:600;padding:3px 10px}
+.ed-actions button,#nextReview,#edundo{min-height:29px;font-size:13px;font-weight:600;padding:3px 10px}
 .ed-actions #saveP,#edcomposeAdd{background:var(--acc);color:#fff}
 .ed-actions #saveP.dirty::after{content:'';display:inline-block;width:8px;height:8px;margin-left:6px;border-radius:50%;color:#ffc94d;background:currentColor;box-shadow:0 0 0 1px #fff;vertical-align:1px}
 .ed-actions #saveP:hover,#edcomposeAdd:hover{background:#065c5b;color:white}
@@ -530,7 +529,6 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
 .filter-note[hidden]{display:none}
 .filter-note button{min-height:26px;padding:2px 10px}
 #viewOptions.filtered>summary::after{content:"";order:3;width:7px;height:7px;border-radius:50%;background:var(--acc)}
-#reviewHandoff{margin-left:auto}
 #edtool{background:var(--soft);padding:5px;margin-top:6px}
 #edtool>span.adv{line-height:2.1}
 #edtool>button{min-height:24px}
@@ -598,7 +596,7 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
  .edfoot{gap:3px}
  .edfoot>details>summary{font-size:12px}
  .edfoot>details>summary .icon{display:none}
- .ed-actions button,#nextReview,#reviewHandoff,#edundo,.popover>summary{padding:3px 6px;font-size:12px}
+ .ed-actions button,#nextReview,#edundo,.popover>summary{padding:3px 6px;font-size:12px}
 }
 @container editor (max-width:470px){
  .hand-in{grid-template-columns:minmax(0,1fr);gap:2px;justify-items:start}.hand-in>span{margin-bottom:7px}
@@ -737,7 +735,7 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
    <div><button type="button" id="layoutSave" data-i18n="layout.save">存成我的版面</button><button type="button" id="layoutLock" aria-pressed="false" data-i18n="layout.lock">鎖定大小</button><button type="button" id="layoutExport" data-i18n="layout.export">匯出版面檔</button><button type="button" id="layoutImport" data-i18n="layout.import">匯入版面檔</button><button type="button" id="layoutSecond" aria-pressed="false" data-i18n="layout.second">第二個視窗</button><input type="file" id="layoutFile" accept=".json" hidden></div>
   </div></details>
   <button type="button" id="layoutUndo" title="復原上次的版面變更" data-i18n-title="layout.undoHint" data-i18n="layout.undo" hidden>上一步</button>
-  <button type="button" id="resetLayout"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 4v6h6M4 9a8.5 8.5 0 1 1 1.2 9"/></svg><span data-i18n="layout.reset">還原版面</span></button>
+  <button type="button" id="resetLayout" hidden><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 4v6h6M4 9a8.5 8.5 0 1 1 1.2 9"/></svg><span data-i18n="layout.reset">還原版面</span></button>
  </div>
  <div class="app-tools"><button id="updateAction" class="pbtn" data-i18n="update.check">檢查更新</button><label><select id="uiLanguage" aria-label="介面語言" data-i18n-aria-label="ui.language"><option value="zh-TW">繁體中文</option><option value="en">English</option><option value="ja">日本語</option><option value="zh-CN">简体中文</option></select></label>
  <button id="nightMode" type="button" class="ghost" aria-pressed="false" aria-label="夜間配色" data-i18n-aria-label="ui.night" title="夜間配色" data-i18n-title="ui.night"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg></button>
@@ -911,7 +909,7 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
    <div class="erow"><label class="note edcompact" title="每句一行，一次看到更多句" data-i18n-title="ui.compactHint"><input type="checkbox" id="edcompact"> <span data-i18n="ui.compactList">精簡顯示</span></label><label class="note edcompact"><input type="checkbox" id="edfollow" checked> <span data-i18n="ui.followPlayback">跟隨播放</span></label><label class="note edcompact" title="只顯示或收起拆句、合併等按鈕；波形起迄線隨時可拖" data-i18n-title="ui.advancedHint"><input type="checkbox" id="editmode"> <span data-i18n="workbench.showAdvanced">顯示進階工具</span></label><button id="edadd" class="chip ghost adv" data-i18n="ui.blankCue">＋ 空白句</button></div>
   </div></details><details id="speakerOptions" class="popover secondary"><summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg><span data-i18n="ui.speakers">講者</span></summary><div class="options-body">
    <div class="erow" id="spkbar"></div>
-  </div></details><button type="button" id="edundo" title="Ctrl+Z" data-i18n="ui.undo">↶ 復原</button><button type="button" id="reviewHandoff" data-i18n="ui.reviewHandoff">交接檢查</button><button type="button" id="edOthers" class="chip ghost" hidden></button></div>
+  </div></details><button type="button" id="edundo" title="Ctrl+Z" data-i18n="ui.undo">↶ 復原</button><button type="button" id="edOthers" class="chip ghost" hidden></button></div>
 
   <div id="edtoolHome" hidden><div id="edtool" class="off" role="group" aria-label="本句操作" data-i18n-aria-label="ui.lineActions">
    <span id="tlabel" class="adv"></span>
@@ -944,7 +942,8 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
   <details id="exportOptions" class="secondary"><summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg><span data-i18n="ui.export">匯出</span></summary><div class="sheet"><p id="exportSaid"></p><div class="sheet-body">
    <div class="hand-in"><button type="button" id="exSheet" class="pbtn" aria-describedby="exSheetFor" title="離線網頁，可印成 A4 或存成 PDF" data-i18n="ui.sheet" data-i18n-title="ui.sheetHint">可列印核聽表</button><span id="exSheetFor" data-i18n="ui.sheetFor">給主管看，可列印或存成 PDF</span>
     <button type="button" id="exCopy" class="pbtn" aria-describedby="exCopyFor" title="本時段各聲道的句子，依時間排成「時間、內容、備註」三欄，貼到 Word 或 Excel" data-i18n="ui.copyTranscript" data-i18n-title="ui.copyTableHint">複製到 Word／Excel</button><span id="exCopyFor" data-i18n="ui.copyFor">放進自己寫的報告</span>
-    <button id="exBundle" class="pbtn" aria-describedby="exBundleFor" title="ZIP：案件主檔、核聽表、事件、有句子的聲道的字幕與錄音、來源清單" data-i18n="action.exportResults" data-i18n-title="ui.bundleHint">匯出調查成果（ZIP）</button><span id="exBundleFor" data-i18n="ui.bundleFor">給接手的人：逐字稿、錄音與案件主檔</span></div>
+    <button id="exBundle" class="pbtn" aria-describedby="exBundleFor" title="ZIP：案件主檔、核聽表、事件、有句子的聲道的字幕與錄音、來源清單" data-i18n="action.exportResults" data-i18n-title="ui.bundleHint">匯出調查成果（ZIP）</button><span id="exBundleFor" data-i18n="ui.bundleFor">給接手的人：逐字稿、錄音與案件主檔</span>
+    <button type="button" id="reviewHandoff" class="pbtn ghost" aria-describedby="reviewFor" data-i18n="ui.reviewHandoff">交接檢查</button><span id="reviewFor" data-i18n="ui.reviewFor">交出去之前，看還有什麼沒處理</span></div>
    <details id="exportMore"><summary data-i18n="ui.exportOther">其他格式</summary>
    <div class="set"><button type="button" id="exCsv" class="pbtn" title="全部聲道，Excel 可開" data-i18n="ui.csvExport" data-i18n-title="ui.csvHint">表格 CSV</button><button type="button" id="exSrt" class="pbtn" data-i18n="ui.srtExport">本聲道字幕 SRT</button></div>
    <div class="sheet-part" role="group" aria-labelledby="exHeadPart"><h3 id="exHeadPart" data-i18n="ui.exportPart">只要一段</h3>

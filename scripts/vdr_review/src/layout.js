@@ -3,18 +3,21 @@
 // Layout owns only view preferences. It never reads the recording, editor state or project.
 // Every layout is a tree of areas (areas.js). The panels are placed over the workbench by position: the map and the
 // transcript are never moved in the page or rebuilt, so typing, input methods and the map go on through any change.
-// A panel without an area of its own is a tab in the "tools" area, shown there over the room under the tabs.
+// A panel without an area of its own is a tab in the "tools" area, shown there over the room under the tabs. The tabs few people
+// need wait behind "More".
 // All but the transcript can be sent to a second window (second.js); the others then take their room.
 const VDRLayout = (() => {
   'use strict';
   const KEY = 'vdrreview:layout', MINE = 'mine', DEFAULT = Object.keys(VDRAreas.BUILT)[0];
+  /** What the equipment sent, and how the files were read: for whoever checks the recording itself. */
+  const RARE = ['digital', 'raw', 'stream'];
   const GAP = 12, SIDES = /** @type {const} */ (['left', 'top', 'width', 'height']);
   /** The least size of an area in pixels, across and down, as far as the window has room for it. */
   const LEAST = { any: [180, 120], text: [340, 330] };
   const size = (/** @type {string} */ id, /** @type {boolean} */ row) => (LEAST[id] || LEAST.any)[row ? 0 : 1];
   const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
-  /** `trees`: layouts the user has changed, by name; `mine`: the layout saved as "my layout"; `full`: the enlarged panel; `second`: what the second window opens with; `shares`: the sizes there, by "columns x rows". */
-  const usual = () => ({ name: DEFAULT, lock: false, mine: /** @type {any} */ (null), trees: /** @type {Record<string, any>} */ ({}), active: '', full: '', composer: 0, second: ['map', 'radar', 'conning'], shares: /** @type {Record<string, { x: number[], y: number[] }>} */ ({}) });
+  /** `trees`: layouts the user has changed, by name; `mine`: the layout saved as "my layout"; `full`: the enlarged panel; `more`: the rare tabs are shown; `second`: what the second window opens with; `shares`: the sizes there, by "columns x rows". */
+  const usual = () => ({ name: DEFAULT, lock: false, mine: /** @type {any} */ (null), trees: /** @type {Record<string, any>} */ ({}), active: '', full: '', more: false, composer: 0, second: ['map', 'radar', 'conning'], shares: /** @type {Record<string, { x: number[], y: number[] }>} */ ({}) });
 
   /** The stored choice; a damaged or unknown part counts as not set. @param {string[]} tools */
   function preferences(tools) {
@@ -22,7 +25,7 @@ const VDRLayout = (() => {
     try { stored = JSON.parse(localStorage.getItem(KEY)); } catch { /* private or damaged storage */ }
     const state = usual();
     if (!stored || typeof stored !== 'object') return state;
-    state.lock = stored.lock === true;
+    state.lock = stored.lock === true; state.more = stored.more === true;
     state.mine = VDRAreas.check(stored.mine);
     const names = [...Object.keys(VDRAreas.BUILT), ...(state.mine ? [MINE] : [])];
     for (const name of names) {
@@ -77,7 +80,12 @@ const VDRLayout = (() => {
       notices.hidden = false;
       timer = setTimeout(() => { notices.hidden = true; }, 3200);
     }
+    /** The button that puts the layout back is there when something of it was changed. An open tab closes by itself, and the other layouts keep theirs. */
+    const offerReset = () => {
+      $('resetLayout').hidden = !state.trees[DEFAULT] && JSON.stringify({ ...state, mine: null, trees: {}, active: '', more: false }) === JSON.stringify(usual());
+    };
     function save() {
+      offerReset();
       try { localStorage.setItem(KEY, JSON.stringify(state)); }
       catch { notice('noStore'); }
     }
@@ -93,6 +101,9 @@ const VDRLayout = (() => {
     const away = VDRSecond.has;
     const tabbed = (/** @type {string} */ id) => !tools[id].hidden && !owns(id) && !away(id);
     const tabs = () => ids.filter(tabbed);
+    /** The tabs of the row: without the rare ones until "More" is pressed or one is open. Alone they need no button. */
+    const often = () => tabs().some(id => !RARE.includes(id));
+    const inRow = (/** @type {string} */ id) => tabbed(id) && (state.more || state.active === id || !RARE.includes(id) || !often());
     const live = (/** @type {string} */ id) => id === 'tools' ? tabs().length > 0 : !tools[id]?.hidden && !away(id);
     /** The enlarged panel. Only the transcript stays beside it, so typing goes on. */
     const full = () => !narrow.matches && state.full && live(state.full) ? state.full : '';
@@ -110,6 +121,9 @@ const VDRLayout = (() => {
       copy(); calm(tab); dock.append(tabButtons[id] = tab);
       new MutationObserver(() => { copy(); if (!dock.hidden && tabbed(id)) fitTabs(); }).observe(heading, { childList: true, characterData: true, subtree: true });
     }
+    const moreTabs = document.createElement('button'), moreText = document.createElement('span');
+    moreTabs.type = 'button'; moreTabs.id = 'moreTabs'; moreTabs.append(moreText); dock.append(moreTabs); calm(moreTabs);
+    moreTabs.onclick = () => { state.more = !state.more; arrange(); save(); };
     let strip = 41, recent = '', itself = '';              // height of the row of tabs, measured; the tab last open; the one nobody opened
     let placed = VDRAreas.place('text', () => true, GAP);
     function locate() {
@@ -141,9 +155,14 @@ const VDRLayout = (() => {
         want[id] = own || tab || away(id);
         if (tool.open !== want[id]) tool.open = want[id];
         tool.classList.toggle('tabbed', tab);
-        tabButtons[id].hidden = !tabbed(id);
+        tabButtons[id].hidden = !inRow(id);
         tabButtons[id].setAttribute('aria-expanded', String(tab));
       }
+      const rare = RARE.filter(tabbed);
+      moreTabs.hidden = !rare.length || !often();
+      moreTabs.setAttribute('aria-pressed', String(state.more));
+      moreText.dataset.i18n = state.more ? 'layout.less' : 'layout.more'; moreText.textContent = VDRI18n.t(moreText.dataset.i18n);
+      moreTabs.title = rare.map(tabTitle).join(' · ');
       for (const id of ['map', 'text', 'tools']) panels[id].hidden = !spots.includes(id) && !away(id);
       work.classList.toggle('stacked', narrow.matches); work.classList.toggle('locked', locked());
       board.hidden = narrow.matches;
@@ -155,7 +174,7 @@ const VDRLayout = (() => {
       }
     }
     function tabsBottom() {
-      const last = Math.max(...tabs().map(id => tabButtons[id].offsetTop + tabButtons[id].offsetHeight));
+      const last = Math.max(...[...tabs().map(id => tabButtons[id]), moreTabs].map(el => el.offsetTop + el.offsetHeight));
       return Number.isFinite(last) && last > 0 ? last + 6 : strip;    // 4 px padding and the two borders
     }
     /** The transcript keeps its place while its width or height changes: the line being played, else the first in view. */
@@ -371,7 +390,7 @@ const VDRLayout = (() => {
       paint();
       for (const b of $('layoutNames').children) { b.setAttribute('aria-pressed', String(b.dataset.layout === state.name)); b.disabled = b.dataset.layout === MINE && !state.mine; }
       $('layoutLock').setAttribute('aria-pressed', String(state.lock));
-      undo.hidden = !before;
+      undo.hidden = !before; offerReset();
       VDRSecond.arrange();
       onArrange();
     }
@@ -379,7 +398,7 @@ const VDRLayout = (() => {
     function remember() { before = structuredClone(state); }
     undo.onclick = () => {
       const keyed = VDRViewUtil.byKey(undo);
-      state = { ...before, composer: state.composer }; before = null; arrange(); save();
+      state = { ...before, composer: state.composer, more: state.more }; before = null; arrange(); save();
       if (keyed) menu.querySelector('summary')?.focus();   // the button is gone
     };
     /** Only one layout is kept as "my layout"; ask before another takes its place. */
@@ -436,15 +455,17 @@ const VDRLayout = (() => {
     }
     // Tool tabs stay on one row where they can: first without icons, then with the short names ('layout.short.*'), then with
     // names cut off; only if that is still too narrow do they wrap (#78). The tooltip has the full name; the open tool is never cut.
+    const nameOf = (/** @type {string} */ id) => /** @type {HTMLElement} */ (tabButtons[id].querySelector('[data-i18n]'));
+    const tabTitle = (/** @type {string} */ id) => VDRI18n.t(String(nameOf(id).dataset.i18n));
     /** @param {string} id @param {boolean} short */
     function tabName(id, short) {
-      const el = /** @type {HTMLElement} */ (tabButtons[id].querySelector('[data-i18n]')), full = VDRI18n.t(String(el.dataset.i18n)), key = 'layout.short.' + id;
+      const el = nameOf(id), full = tabTitle(id), key = 'layout.short.' + id;
       const name = short && VDRI18n.has(key) ? VDRI18n.t(key) : full;
       if (el.textContent !== name) el.textContent = name;
       return { el, cut: name !== full || el.scrollWidth > el.clientWidth + 1, full };
     }
     function fitTabs() {
-      const all = tabs().map(id => tabButtons[id]), open = t => t.getAttribute('aria-expanded') === 'true';
+      const all = [...tabs().map(id => tabButtons[id]), moreTabs].filter(t => !t.hidden), open = t => t.getAttribute('aria-expanded') === 'true';
       if (!all.length) return;
       const rows = () => new Set(all.map(el => el.offsetTop)).size, over = () => dock.scrollWidth > dock.clientWidth + 1;
       dock.classList.remove('compact-tabs', 'tight-tabs');
@@ -509,7 +530,7 @@ const VDRLayout = (() => {
     const shown = () => JSON.stringify([state, ...['edcompact', 'editmode', 'mapDraw'].flatMap(id => [$(id), ...$(id).querySelectorAll('input')].map(e => e.checked))]);
     // The chosen layout as it comes, or as it was saved. The others keep their changes. With nothing to put back, the layout the tool starts with.
     $('resetLayout').onclick = () => {
-      const { name, mine, trees: { [state.name]: changed, ...trees } } = state, was = shown();
+      const { name, mine, trees: { [state.name]: changed, ...trees } } = state, was = shown(), keyed = VDRViewUtil.byKey($('resetLayout'));
       if (changed) remember(); else before = null;
       state = { ...usual(), name, mine, trees }; openFirst();
       VDRSecond.close();
@@ -523,6 +544,7 @@ const VDRLayout = (() => {
       if (back) { before = null; state.name = DEFAULT; openFirst(); arrange(); }
       notice(back ? 'restoredFirst' : name === MINE ? 'restoredMine' : 'restored');
       try { if (JSON.stringify(state) === JSON.stringify(usual())) localStorage.removeItem(KEY); else save(); } catch { notice('noStore'); }
+      if (keyed && $('resetLayout').hidden) menu.querySelector('summary')?.focus();   // the button is gone
     };
     restore();
     // The map title: the short word ("Tracks") when the full title would be cut, and only the icon when even that would

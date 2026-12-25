@@ -82,3 +82,10 @@ def test_a_saved_picture_names_its_file_for_some_seconds():
     assert ["已下載 " + name for name in r["files"]] == [panel, large]
     assert (r["panel"], r["large"], r["gone"], r["end"]) == (["", panel, ""], ["", panel, large], ["", "", large], ["", "", ""])
     assert (r["seconds"], r["role"]) == (6, "status")
+
+
+def test_a_damaged_picture_is_told_in_the_language_of_the_page():
+    undecoded, unread, good = case("damaged")
+    # The browser would say it in English. What went wrong while reading stays as it is, and the next picture is shown.
+    assert "radar.decode" in undecoded[0] and "source image" not in undecoded[0] and "gone" in unread[0]
+    assert undecoded[1] is unread[1] is True and good is False

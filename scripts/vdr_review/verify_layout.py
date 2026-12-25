@@ -11,7 +11,7 @@ import sample_export as SAMPLE
 from smoke_browser import load_folder, png
 from verify_furuno import finish_load
 from verify_longform import (BROWSERS, ROOT, START, TAIPEI, enable_virtual_project_file,
-                             reveal_control, seek)
+                             press_tab, reveal_control, seek)
 from verify_workbench import (create_layout_fixture, current_project, layout_project, open_project,
                               transcript_space, validate_transcript_space)
 
@@ -103,7 +103,7 @@ def map_space(page, width: int) -> dict:
     # A panel can have an area of its own and another be open as a tab; one step back undoes it.
     opened = lambda: page.locator("#workbench > .tool[open]").evaluate_all("ds=>ds.map(d=>d.id).sort()")
     area(page, "radar", "layout.wave")
-    page.locator("#toolDock [data-tab=stream]").click()
+    press_tab(page, "stream")
     assert opened() == ["streamDetails", "waveDetails"] and page.locator("#toolDock [data-tab=wave]").is_hidden()
     page.locator("#layoutUndo").click()
     assert opened() == ["radarDetails", "waveDetails"] and page.locator("#layoutUndo").is_hidden()
@@ -340,6 +340,7 @@ def layouts(page, out: Path) -> dict:
     # Pressed again with nothing left to put back, it goes to the layout the tool starts with.
     page.locator("#resetLayout").click()
     assert panels() == typing and prefs()["name"] == "typing" and "「聽打」" in notice.text_content(), (panels(), notice.text_content())
+    assert page.locator("#resetLayout").is_hidden(), "nothing is changed any more: there is nothing to reset"
     menu("#layoutNames [data-layout=mine]")
     assert panels() == mine
     page.screenshot(path=str(out / "own-layout.png"))
@@ -644,7 +645,7 @@ LAPTOP_JS = """() => {
   const short = [...document.querySelectorAll('#radarGrid .radar-state > span:first-child')].filter(s => s.checkVisibility());
   const cut = e => e.scrollWidth > e.clientWidth + 1, clock = document.querySelector('#tcbtn'), go = document.querySelector('#go');
   return {tabRows: new Set(tabs.map(e => Math.round(r(e).top))).size,
-    tabs: tabs.map(e => { const name = e.querySelector('[data-i18n]'); return [name.textContent, VDRI18n.t(name.dataset.i18n), e.title, cut(name)]; }),
+    tabs: tabs.filter(e => e.dataset.tab).map(e => { const name = e.querySelector('[data-i18n]'); return [name.textContent, VDRI18n.t(name.dataset.i18n), e.title, cut(name)]; }),
     clock: [clock.textContent, cut(clock)], go: [go.placeholder, Math.round(r(go).width)],
     jumpRow: Math.abs(r(document.querySelector('#go')).top - r(document.querySelector('#playbtn')).top) < 20,
     titleCut: title.scrollWidth > title.clientWidth + 1, titleTip: title.title, titleMode: title.className,
@@ -744,8 +745,12 @@ def laptop_sizes(browser, html: Path, sample: Path) -> dict:
             page.locator("#toolDock [data-tab=wave]").click()
             page.wait_for_function("document.querySelectorAll('#edwaves .wave-canvas').length === 2")
             page.wait_for_function("document.querySelectorAll('#radarGrid img:not([hidden])').length === 2")
+            # The tabs everybody uses show their whole names; the others wait behind "More" and still fit on the one row.
+            few = page.evaluate(LAPTOP_JS)
+            assert few["tabRows"] == 1 and len(few["tabs"]) == 5 and all(shown == full and not tip and not cut for shown, full, tip, cut in few["tabs"]), (locale, few["tabs"])
+            page.locator("#moreTabs").click()
             v = page.evaluate(LAPTOP_JS)
-            assert v["tabRows"] == 1 and v["jumpRow"], (locale, v)
+            assert v["tabRows"] == 1 and len(v["tabs"]) == 8 and v["jumpRow"], (locale, v)
             assert not v["titleCut"] and v["titleTip"] == title, (locale, v)
             # #210: nothing in the bar is cut off; a tab that shows less than its full name has it in the tooltip.
             assert not v["clock"][1] and v["go"][0] == "hh:mm:ss" and v["go"][1] >= 76, (locale, v)
@@ -796,6 +801,9 @@ def verify(browser, html: Path, folder: Path, out: Path):
         assert page.locator("#toolDock [aria-expanded=true]").count() == 0 and page.locator("#workbench > .tool[open]").count() == 1
         # Reset layout itself can be taken back when it changed something.
         assert page.locator("#layoutUndo").is_visible() == changed and page.locator("#layoutLock").get_attribute("aria-pressed") == "false"
+        # Nothing is changed, so there is nothing to reset; the tabs few people need wait behind "More".
+        assert page.locator("#resetLayout").is_hidden() and page.locator("#moreTabs").get_attribute("aria-pressed") == "false"
+        assert not page.locator("#toolDock").locator("[data-tab=digital],[data-tab=raw],[data-tab=stream]").evaluate_all("tabs=>tabs.some(t=>!t.hidden)")
         assert page.locator("#edcompose").is_visible() and page.locator("#map").is_visible()
         # #48: the screens start open.
         assert page.locator("#radarDetails").is_visible() and page.locator("#radarDetails").evaluate("e=>e.open")
@@ -884,16 +892,16 @@ def verify(browser, html: Path, folder: Path, out: Path):
         assert page.evaluate("scrollY===0 && __vdrReview.player.paused && Math.abs(__vdrReview.player.currentTime-54)<.01"), \
             page.evaluate("[scrollY, __vdrReview.player.paused, __vdrReview.player.currentTime]")
         page.screenshot(path=str(out / "two-tools.png"))
-        page.locator("#toolDock [data-tab=stream]").click()
+        press_tab(page, "stream")
         assert page.locator("#eventDetails .tool-window").is_hidden() and page.locator("#edwaves").is_visible()
         page.locator(".area-full[data-area=map]").click()
         assert page.locator("#edcompose").is_visible() and page.locator("#map").is_visible() and page.locator("#toolDock").is_hidden()
         page.locator(".area-full[data-area=map]").click()
         page.locator("#exportOptions > summary").press("Enter")
         assert page.locator("#exportOptions > .sheet").is_visible() and page.locator("#keyHints").is_visible()
-        # First what is handed in; everything else is closed until somebody asks for it.
+        # First what is handed in, and the check before it; everything else is closed until somebody asks for it.
         shown = [e.get_attribute("id") for e in page.locator("#exportOptions button").all() if e.is_visible()]
-        assert shown == ["exSheet", "exCopy", "exBundle"], shown
+        assert shown == ["exSheet", "exCopy", "exBundle", "reviewHandoff"], shown
         page.locator("#exportOptions > summary").press("Enter")
         current_project(page)
         assert page.evaluate("__longformWrites.at(-1)") == saved, "Layout changed project bytes"
@@ -948,7 +956,7 @@ def verify(browser, html: Path, folder: Path, out: Path):
         page.locator("#edcompose").fill("Keep this draft")
         drag(page, divider(page, "waveDetails", "edpanel"), -36, 0)
         assert page.evaluate("document.activeElement===document.querySelector('#edcompose')")
-        page.locator("#toolDock [data-tab=raw]").click()
+        press_tab(page, "raw")
         assert page.locator("#edcompose").input_value() == "Keep this draft"
         assert page.locator("#edwaves").is_visible()
         # #178: the vectors and the trail on the map are restored with the layout.

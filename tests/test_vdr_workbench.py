@@ -158,7 +158,7 @@ def test_primary_map_composer_and_save_are_visible_without_modes_or_consent():
     assert all("viewOptions" in markup.nodes[identity]["details"] for identity in ["edq", "edcompact", "editmode", "edadd"])
     assert "speakerOptions" in markup.nodes["spkbar"]["details"]
     # Every export in one panel; what is read in or cleared in the other.
-    assert all(markup.nodes[identity]["details"] == ["exportOptions"] for identity in ["exBundle", "exSheet", "exCopy"])
+    assert all(markup.nodes[identity]["details"] == ["exportOptions"] for identity in ["exBundle", "exSheet", "exCopy", "reviewHandoff"])
     assert all(markup.nodes[identity]["details"] == ["exportOptions", "exportMore"] for identity in ["exCsv", "exSrt", "exportStart", "exportRange", "exportCopy", "exportVideo", "exportWhole"])
     assert all(markup.nodes[identity]["details"] == ["importOptions"] for identity in ["imSrtBtn", "imSugBtn", "edreset", "edclearcache"])
     assert not {"showAux", "tileConsent", "tips", "tipsok"}.intersection(markup.nodes)
@@ -173,10 +173,10 @@ def test_export_opens_with_what_is_handed_in_and_no_two_buttons_have_one_name():
     markup.feed(Path(SRC, "app.html").read_text(encoding="utf-8"))
     buttons = [node for node in markup.elements if "exportOptions" in node["details"] and node["tag"] == "button" and "pbtn" in node["attrs"].get("class", "")]
     first, other = ([node for node in buttons if ("exportMore" in node["details"]) == inside] for inside in (False, True))
-    # Three at first, and beside each whom it is for, for a screen reader too.
-    assert [node["attrs"]["id"] for node in first] == ["exSheet", "exCopy", "exBundle"]
+    # Three at first, and beside each whom it is for, for a screen reader too; then the check before one of them is handed in.
+    assert [node["attrs"]["id"] for node in first] == ["exSheet", "exCopy", "exBundle", "reviewHandoff"]
     beside = [markup.nodes[node["attrs"]["aria-describedby"]] for node in first]
-    assert [node["attrs"]["data-i18n"] for node in beside] == ["ui.sheetFor", "ui.copyFor", "ui.bundleFor"]
+    assert [node["attrs"]["data-i18n"] for node in beside] == ["ui.sheetFor", "ui.copyFor", "ui.bundleFor", "ui.reviewFor"]
     assert all(node["parent"] is button["parent"] for node, button in zip(beside, first))
     # Everything else is one press away: closed, not hidden, and no advanced tool that has to be turned on.
     assert [node["attrs"]["id"] for node in other] == ["exCsv", "exSrt", "exportRange", "exportCopy", "exportVideo", "exportWhole"]
@@ -192,14 +192,14 @@ def test_export_opens_with_what_is_handed_in_and_no_two_buttons_have_one_name():
     assert markup.nodes["exportSaid"]["details"] == ["exportOptions"] and "sheet-body" not in markup.nodes["exportSaid"]["ancestor_classes"]
     assert markup.nodes["handoffSaid"]["attrs"]["role"] == "status" and "handoffDialog" in markup.nodes["handoffSaid"]["ancestor_ids"]
     texts = in_workbench(r"""
-const keys=['ui.sheet','ui.copyTranscript','action.exportResults','ui.csvExport','ui.srtExport','srt.exportSegment','ui.copyPart','ui.exportVideo','srt.exportWhole'];
+const keys=['ui.sheet','ui.copyTranscript','action.exportResults','ui.reviewHandoff','ui.csvExport','ui.srtExport','srt.exportSegment','ui.copyPart','ui.exportVideo','srt.exportWhole'];
 console.log(JSON.stringify({keys,said:['zh-TW','en','ja','zh-CN'].map(locale=>keys.map(key=>VDRI18n.t(key,{},locale))),
  imports:['zh-TW','en','ja','zh-CN'].map(locale=>VDRI18n.t('ui.import',{},locale))}));
 """)
     assert texts["keys"] == [node["attrs"]["data-i18n"] for node in buttons]
     for said in texts["said"]:
         # Each says what comes out: Word for what is pasted, ZIP where it is one.
-        assert len(set(said)) == len(said) and all("Word" in said[i] for i in (1, 6)) and all("ZIP" in said[i] for i in (2, 5, 8))
+        assert len(set(said)) == len(said) and all("Word" in said[i] for i in (1, 7)) and all("ZIP" in said[i] for i in (2, 6, 9))
     assert texts["imports"] == ["匯入", "Import", "読み込み", "导入"] and markup.nodes["edreset"]["attrs"]["data-i18n"] == "ui.clearChannel"
 
 

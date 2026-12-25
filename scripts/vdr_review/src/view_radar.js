@@ -168,7 +168,7 @@ function create(deps) {
         u.img.hidden = false; u.key = '';
         radarTick(tNow());
       }
-    } catch (e) { if (token === u.token) radarFailed(u, e); }
+    } catch (e) { if (token === u.token) radarFailed(u, e?.name === 'EncodingError' ? uiError('radar.decode') : e); }   // that of the browser is in English
     if (url && u.url !== url) URL.revokeObjectURL(url);
   }
   function radarTick(t) {
