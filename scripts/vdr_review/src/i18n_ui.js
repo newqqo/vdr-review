@@ -107,7 +107,7 @@ const rows={
  'ui.customWindow':['指定起訖／時區／案件名稱','Custom range / time zone / case name','開始・終了／タイムゾーン／案件名','指定起止／时区／案件名称'],
  'ui.begin':['開始','Start','開始','开始'],
  'ui.end':['結束','End','終了','结束'],
- 'ui.filenamePrefix':['檔名開頭','Filename prefix','ファイル名の接頭辞','文件名前缀'],
+ 'ui.caseName':['案件名稱','Case name','案件名','案件名称'],
  'ui.vesselNameDefault':['預設為船名','Vessel name by default','既定は船名','默认为船名'],
  'ui.aisTracks':['AIS 航跡','AIS tracks','AIS 航跡','AIS 航迹'],
  'ui.chartLayers':['海圖圖層','Chart layers','海図レイヤー','海图图层'],

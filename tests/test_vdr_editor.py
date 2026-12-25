@@ -260,7 +260,20 @@ def test_saving_from_the_second_window_says_where_the_file_is_chosen():
 })();
 """)
     where = "還沒存檔。請在主視窗按「儲存案件」選擇檔案"
-    assert result == [[where, True], ["已儲存，下次用「開啟案件」接著做：my-case.json", False], [where, True]]
+    assert result == [[where, True], ["已儲存：my-case.json。下次載入同一份錄音就能接著做", False], [where, True]]
+
+
+def test_saving_says_how_to_go_on_the_next_day():
+    # The lines come back with the recording. Where the browser holds no copy of them, the file has to be opened too.
+    result = in_editor(r"""
+(async()=>{
+ const handle={name:'my-case.json',createWritable:async()=>({write:async()=>{},close:async()=>{}})},said=[],say=async()=>{await $('saveP').onclick();said.push($('edsave').textContent.split(' · ')[0]);};
+ global.showSaveFilePicker=async()=>handle;editor.state().A1.push({...cue});editor.changed();await say();
+ localStorage.setItem=()=>{throw Error('quota');};editor.state().A1[0].text='edited';editor.changed();await say();
+ console.log(JSON.stringify(said));
+})();
+""")
+    assert result == ["已儲存：my-case.json。下次載入同一份錄音就能接著做", "已儲存：my-case.json。下次載入同一份錄音，再用「開啟案件」接著做"]
 
 
 def test_every_export_names_its_file_above_the_buttons_and_long_enough_to_be_read():

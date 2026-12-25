@@ -1195,6 +1195,8 @@ const handIn=HANDIN.create({$,rec:ctx,write:ownText,say:flash,named,
 // ---- 儲存與開啟案件 ----
 // looking: a case file somebody else saved into is being read; nothing is saved until that is settled.
 let looking=false;
+// The lines come back with the recording; without a copy in this browser the file is needed for them.
+const goOn=()=>tr(cacheOff||!cacheOK?'goOnFile':'goOn');
 $('saveP').onclick=()=>{if(looking){flash(()=>tr('saveBusy'));return;}return saveCase();};
 async function saveCase(){finishCompose();save();
  try{const data=handOver(),result=await files.save(projectName(),data);
@@ -1202,9 +1204,9 @@ async function saveCase(){finishCompose();save();
   else if(result.superseded)flash(()=>tr('saveSuperseded'));
   else if(result.changed){looking=true;try{await fileChanged(result);}finally{looking=false;}}
   else if(result.refused)flash(()=>tr('fileRefused',{name:result.handle.name||projectName()}));
-  else if(result.saved){const name=result.handle.name||projectName();fileMessage=()=>tr('savedFile',{name});flash(()=>files.dirty()?tr('savedEarlier'):fileMessage());}
+  else if(result.saved){const name=result.handle.name||projectName();fileMessage=()=>tr('savedFile',{name,next:goOn()});flash(()=>files.dirty()?tr('savedEarlier'):fileMessage());}
   else if(result.cancelled)flash(()=>tr('saveCancelled'));
-  else if(result.downloaded){fileMessage=()=>tr('downloadedFile',{name:result.name});flash(()=>files.dirty()?tr('savedEarlier'):fileMessage());}
+  else if(result.downloaded){fileMessage=()=>tr('downloadedFile',{name:result.name,next:goOn()});flash(()=>files.dirty()?tr('savedEarlier'):fileMessage());}
   else if(result.busy)flash(()=>tr('saveBusy'));
   if(result.mark&&(result.saved||result.downloaded)&&!result.superseded){opened=result.mark;filed=VDRProject.contents(data);wentBack=unsure=false;keepLeft();cacheWritten=false;save();recallLater();}
  }catch(e){

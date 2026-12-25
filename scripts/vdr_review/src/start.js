@@ -41,9 +41,9 @@
     $('fdir').onchange = (e) => selectEntries(e.target.files, { fromInput: true });
     // Inputs of step 2, kept with a remembered folder so continuing restores the same window.
     const WINDOW_INPUTS = ['tz', 'evtdate', 'evt', 'span', 'wstart', 'wend', 'cname'];
-    // What is typed while the folder is still being read, or while one of its recordings is to be chosen, stays as it is afterwards.
-    const typedEarly = new Set(), reading = () => $('dirsum').hasAttribute('aria-busy') || !!P.sources && !S.cls;
-    for (const id of WINDOW_INPUTS) $(id).addEventListener('input', () => { if (reading()) for (const x of id === 'wstart' || id === 'wend' ? [id, 'evt'] : [id]) typedEarly.add(x); });
+    // What is typed while no recording is ready, before the folder is chosen as well as while it is read, stays as it is afterwards.
+    const typedEarly = new Set();
+    for (const id of WINDOW_INPUTS) $(id).addEventListener('input', () => { if (!P.canLoad) for (const x of id === 'wstart' || id === 'wend' ? [id, 'evt'] : [id]) typedEarly.add(x); });
     const windowInputs = () => ({ ...Object.fromEntries(WINDOW_INPUTS.map((id) => [id, timeText(id)])), all: !!P.all });
     function restoreZone(saved) {
       const zone = typeof saved.tz === 'string' && !typedEarly.has('tz') ? typedZone(saved.tz) : null;
@@ -58,14 +58,23 @@
       if (zone != null) for (const id of ['wstart', 'wend']) if (!typedEarly.has(id)) { const t = ReviewState.parseDateTime(timeText(id), zone * 3600); if (t != null) fillTime(id, fmtDT(t)); }
       setWindowFromEvent();
     }
+    /** Whether the period kept lies in the recording chosen: the folder can hold another one by now. */
+    function ofRecording(saved) {
+      const zone = typedZone(String(saved.tz)), [from, to] = ['wstart', 'wend'].map((id) => zone == null ? null : ReviewState.parseDateTime(String(saved[id]), zone * 3600));
+      return from != null && to != null && from >= S.cover[0] - 1000 && to <= S.cover[1] + 1000;
+    }
+    // A browser that cannot remember a folder keeps its inputs beside the lines typed for the recording; they are cleared with them.
+    const inputsKey = (recording) => 'vdrreview4:' + recording + ':window';
+    async function inputsBesideLines(cls) {
+      try { return hashed(cls) ? JSON.parse(localStorage.getItem(inputsKey((await knownAs(cls)).recording)) || 'null') : null; } catch (e) { return null; }
+    }
     async function selectEntries(files, { selection = ++P.selection, folderId = null, restore = null, fresh = false, fromInput = false, source = null } = {}) {
-      const before = reading();
       dropRecording(); P.sources = null;
       P.entries = fromInput ? (files.length ? null : []) : files; P.folderId = folderId; S.indexKey = null; S.indexReuse = null; S.indexScreens = null; P.indexError = null;
       const box = $('dirsum'); box.hidden = false;
       if (!files.length) { box.removeAttribute('aria-busy'); text('dirsum', 'noFiles'); return; }
-      if (!before) typedEarly.clear();
       box.setAttribute('aria-busy', 'true'); // until the summary below is final
+      const zoneBefore = $('tz').value;
       if (restore) restoreZone(restore);
       text('dirsum', 'indexingFiles', { count: files.length });
       if (fromInput) {
@@ -166,6 +175,8 @@
       }
       // Times are entered and shown to the millisecond; round outward so the whole recording stays inside (HLD-B starts fall between milliseconds).
       S.cover = [Math.floor(first), Math.ceil(last)];
+      if (!restore && !folderId) { restore = await inputsBesideLines(S.cls); if (selection !== P.selection) return; }
+      if (restore && !fresh) { const same = ofRecording(restore); restoreZone(same ? restore : { tz: zoneBefore }); if (!same) restore = null; }
       const ok = bad < ch.length;
       const logsCount = S.cls.logs.length, unsupportedCount = S.cls.unsupportedLogs.length, fu = S.cls.furuno;
       // Files that are empty or cut short: named here, and their time shows as a gap.
@@ -251,8 +262,9 @@
       P.canLoad = ok; $('loadbtn').disabled = !ok || P.held; box.removeAttribute('aria-busy');
       if (folderId) VDRLocal.updateFolder(folderId, { cover: S.cover }).catch(() => {}).then(renderRecent); else renderKept().catch(() => {});
     }
-    /** What was read of the recording chosen before no longer applies. */
+    /** What was read of the recording chosen before no longer applies, nor what was typed for it. */
     function dropRecording() {
+      if (P.canLoad) typedEarly.clear();
       S.cls = S.cover = S.identity = S.contents = S.jrcConfig = null; P.keptHere = undefined; P.canLoad = P.all = false; $('loadbtn').disabled = true;
       showKept();
     }
@@ -331,14 +343,15 @@
       try { folder = await VDRLocal.rememberFolder(handle, Date.now()); } catch (e) { /* not remembered; the folder still opens */ }
       renderRecent();
       if (!current()) return;
-      await openHandle(handle, { folderId: folder?.id || null });
+      await openHandle(handle, again(folder));
     }
+    /** A folder opened before gets back what was chosen for it, whichever way it is opened again. */
+    const again = (folder) => ({ folderId: folder?.id || null, restore: folder?.inputs || null, source: folder?.source || null });
     async function openHandle(handle, options) { return openHandles([handle], options); }
     // Folders are walked one after another; a dropped file (a Danelec .vee) is one entry named after itself.
     async function openHandles(handles, options) {
       const selection = ++P.selection, box = $('dirsum');
       dropRecording();
-      if (!reading()) typedEarly.clear();
       box.hidden = false; box.setAttribute('aria-busy', 'true'); text('dirsum', 'listingFolder', { count: 0 });
       const entries = [];
       let failed = null;
@@ -406,7 +419,7 @@
         renderRecent();
         if (!current()) return;
       }
-      await openHandles(handles, { folderId: folder?.id || null });
+      await openHandles(handles, again(folder));
     }
     // Folders opened before, newest first. Continuing asks the browser for read permission again when needed.
     async function renderRecent() {
@@ -421,6 +434,7 @@
         '<div class="recentrow"><button type="button" class="btn2" data-recent="' + i + '">' + esc(tr('recentOpen', { name: f.name })) + '</button> <span class="note">' + esc(detail(f)) + '</span> <button type="button" class="ghost" data-forget="' + i + '">' + esc(tr('recentForget')) + '</button></div>').join(''));
       renderKept().catch(() => {});
     }
+    const hashed = (cls) => Object.values(cls.audio).flat().concat(cls.logs).every((f) => f.sha256 || f.block?.sha256);
     // Lines typed on earlier visits are still in this browser, which nothing else on the first page says.
     // P.keptHere: those of the recording chosen, null when it has none, undefined while the recording is not known.
     async function renderKept() {
@@ -429,7 +443,7 @@
       showKept();
       // The recording chosen is known here as soon as every file has its hash; none is read for this.
       const cls = S.cls;
-      if (!cls || !P.kept.length || !Object.values(cls.audio).flat().concat(cls.logs).every((f) => f.sha256 || f.block?.sha256)) return;
+      if (!cls || !P.kept.length || !hashed(cls)) return;
       const { identity, recording } = await knownAs(cls);
       if (S.cls !== cls) return;
       S.identity = identity; P.keptHere = P.kept.find((k) => k.recording === recording) || null;
@@ -457,7 +471,7 @@
       if (!current()) return;
       if (state !== 'granted') { noFolder(() => errHTML(tr('recentDenied', { name: folder.name }))); return; }
       VDRLocal.updateFolder(folder.id, { usedAt: Date.now() }).catch(() => {});
-      await openHandle(folder.handle, { folderId: folder.id, restore: folder.inputs || null, source: folder.source || null });
+      await openHandle(folder.handle, again(folder));
     });
     renderRecent();
 
@@ -580,9 +594,10 @@
       $('loadcancel').hidden = false; // nothing is set up until loading finishes, so a reload cancels cleanly
       return { W0, W1, incident, name: $('cname').value.trim() };
     }
-    /** The folder keeps what was chosen here for the next time it is opened. @param {string} identity the id under which work on the recording is kept */
+    /** What was chosen here is kept for the next time the recording is opened. @param {string} identity the id under which work on it is kept */
     function remember(identity) {
       if (P.folderId) VDRLocal.updateFolder(P.folderId, { identity, inputs: windowInputs(), cover: S.cover }).catch(() => {});
+      else try { localStorage.setItem(inputsKey(identity), JSON.stringify(windowInputs())); } catch (e) { /* a browser that keeps nothing */ }
     }
     /** Loading stopped: the page is back, open for another try, with the reason. @param {any} err */
     function failed(err) {
