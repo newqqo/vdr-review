@@ -92,6 +92,16 @@ const cases = {
     return { inside: read({ 300: 'SYN "A' }), open: read({ 300: '"SYN' }), end: read({ 597: 'SYN "A"' }), two: read({ 3: '"SYN', 402: 'SYN"' }), proper: read({ 597: '"SYN ""A"", B"' }), lines: G.splitCsv('a,b,c\n1,"x,\r\ny",3\n4, "5, 6" ,7'),
       hours: ['2030-01-01 08:00:00+00', '2030-01-01T08:00:00+08', '2030-01-01 08:00:00.5-0330'].map(s => (G.parseTime(s, 9) - Date.UTC(2030, 0, 1)) / 3600000) };
   },
+  // A report received by several base stations counts once, also out of order and beside another place in the same second; the text in UTF-8 or Big5.
+  sameReports() {
+    const G = require(SRC + '/gatehouse.js'), row = (time, place, name) => ['2030-01-01 08:00:' + time, 200000101, name, place].join(',');
+    const text = (...names) => ['timestamp_utc,mmsi,name,lat,lon', row('02', '1.5,2', names[0]), row('02', '1.50,2.0', 'REPEATED'), row('02', '1.6,2', ''), row('01', '1.5,2', names[1]), row('02', '1.6,2', 'REPEATED'), row('02', '-0,0', ''), row('02', '0,-0', 'REPEATED'), row('01', '1.5,2', 'REPEATED')].join('\n');
+    const r = G.parseCsvText(text('SYN A', 'SYN B')), big5 = [0xA6, 0x58, 0xA6, 0xA8], bytes = (...parts) => new Uint8Array(parts.flatMap(p => typeof p === 'string' ? [...Buffer.from(p)] : p));
+    // The last character of a table's field can be cut in two, and one odd byte does not change the encoding of the rest.
+    const read = (...parts) => [G.isUtf8(bytes(...parts)), G.decodeText(bytes(...parts))];
+    return { rows: r.rows, name: r.names[200000101], track: r.tracks[200000101].map(p => [p[0] / 1000 % 60, p[1] + 0, p[2] + 0]),
+      texts: [read('A ', big5, ' B'), read('A ', big5, [0xA6], 'B'), read('合成', [0xE5, 0x90], ' B'), read([0xEF, 0xBB, 0xBF], '合'), read('A'), read()] };
+  },
   // The own ship's track in a file from ashore, by day: points for the days shown and up to a number, lines for all, and none to a wrong position.
   history() {
     const read = name => require('node:fs').readFileSync(SRC + '/' + name, 'utf8'), view = read('view_map.js'), D = require(SRC + '/dsp.js');

@@ -51,6 +51,21 @@ def test_points_lines_and_areas_are_read_with_names_numbers_and_dates():
     assert fairway["features"][0]["p"] == {"NOBJNM": "合成航道", "RESTRN": "anchoring prohibited"}
 
 
+def test_texts_of_a_table_are_read_whole_cut_empty_or_padded():
+    fields = [("OBJNAM", "C", 12), ("NOBJNM", "C", 7), ("VALDCO", "N", 8)]
+    rows = [("LIGHT A", "合成燈塔", "5"), ("\0\0", None, "****"), ("燈 B", " C\0", "-0.50")]
+    points = SC.shp(SC.POINT, [(120.3, 22.5)] * 3)
+    kinds = {"big5": ("big5", None), "cp950": ("big5", "950"), "utf8": ("utf-8", None), "labelled": ("utf-8", "UTF-8")}
+    layers = parse({"x.zip": SC.chart_zip({name: {"shp": points, "dbf": SC.dbf(fields, rows, encoding), "cpg": cpg}
+                                           for name, (encoding, cpg) in kinds.items()})})["x.zip"]
+    assert {layer["name"] for layer in layers} == set(kinds)
+    for layer in layers:
+        # A character cut in two by the width of its field is left out; an empty field has no value.
+        cut = "合成燈" if kinds[layer["name"]][0] == "big5" else "合成"
+        assert [f["p"] for f in layer["features"]] == [{"OBJNAM": "LIGHT A", "NOBJNM": cut, "VALDCO": 5}, {"VALDCO": "****"},
+                                                       {"OBJNAM": "燈 B", "NOBJNM": "C", "VALDCO": -0.5}], layer["name"]
+
+
 def test_wrong_files_are_explained_instead_of_drawn():
     projected = {"light_P_1": {"shp": SC.shp(SC.POINT, [(170000.0, 2540000.0)]), "dbf": SC.dbf([("OBJNAM", "C", 10)], [("X",)])}}
     projected_prj = {"light_P_2": {"shp": SC.shp(SC.POINT, [(120.3, 22.5)]),

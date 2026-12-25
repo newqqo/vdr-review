@@ -116,7 +116,7 @@
       if (idx[k] < 0) throw coreError('gatehouse.column', { field: COLS[k][0], headers: first.join(', ') });
     // These two headings name the zone of times that carry none themselves.
     const zone = { timestamp_utc: 0, timestamp_cst: 8 }[head[idx.time]] ?? defaultTzHours;
-    const tracks = Object.create(null), names = Object.create(null), seen = new Set();
+    const tracks = Object.create(null), names = Object.create(null), reports = new Map(), others = new Set();
     let skipped = 0, n = 0;
     const num = (r, k) => {
       if (idx[k] < 0 || r[idx[k]] == null) return null;
@@ -124,10 +124,12 @@
       if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(v)) return null;
       const n = Number(v); return Number.isFinite(n) ? n : null;
     };
-    let count = 0;
+    let count = 0, stamp = null, t = null;
     for (const r of rows) {
       if (++count % 2048 === 0) yield;
-      const t = parseTime(r[idx.time], zone), mmsi = String(r[idx.mmsi] || '').trim();
+      // Many rows in a row carry the same second: its text is read once.
+      if (r[idx.time] !== stamp) t = parseTime(stamp = r[idx.time], zone);
+      const mmsi = String(r[idx.mmsi] || '').trim();
       const lat = num(r, 'lat'), lon = num(r, 'lon');
       if (!Number.isFinite(t) || !mmsi || lat == null || lon == null || Math.abs(lat) > 90 || Math.abs(lon) > 180) { skipped++; continue; }
       let hdg = num(r, 'hdg'), sog = num(r, 'sog'), cog = num(r, 'cog');
@@ -135,10 +137,20 @@
       if (hdg != null && (hdg < 0 || hdg >= 360)) hdg = null;
       if (sog != null && (sog < 0 || sog >= 102.3)) sog = null; // AIS 102.3 = speed unavailable.
       if (cog != null && (cog < 0 || cog >= 360)) cog = null;
-      const key = mmsi + '|' + t + '|' + lat + '|' + lon;
-      if (seen.has(key)) continue; // GateHouse 同一則訊息常由多個基地臺重複收錄
-      seen.add(key);
-      (tracks[mmsi] ||= []).push([t, lat, lon, sog, cog, hdg]);
+      // GateHouse 同一則訊息常由多個基地臺重複收錄：同船、同時刻、同位置只收第一筆。
+      const row = [t, lat, lon, sog, cog, hdg];
+      let ship = reports.get(mmsi);
+      if (!ship) reports.set(mmsi, ship = new Map());
+      const first = ship.get(t);
+      if (!first) ship.set(t, row);
+      else {
+        if (first[1] === lat && first[2] === lon) continue;
+        // Another place in the same second is rare: only these are kept as text.
+        const key = mmsi + '|' + t + '|' + lat + '|' + lon;
+        if (others.has(key)) continue;
+        others.add(key);
+      }
+      (tracks[mmsi] ||= []).push(row);
       const name = r[idx.name]?.trim();
       if (name) names[mmsi] = name;
       n++;
@@ -148,14 +160,22 @@
   }
 
   /** Whether bytes are UTF-8 rather than Big5: a few odd bytes do not change the reading of the rest, so the one with fewer errors is taken. */
-  function isUtf8(bytes) {
-    try { new TextDecoder('utf-8', { fatal: true }).decode(bytes); return true; } catch (_) { /* counted below */ }
-    const errors = (label) => new TextDecoder(label).decode(bytes).split('\uFFFD').length;
+  function isUtf8(bytes) { return wholeUtf8(bytes) !== null || fewerErrors(bytes); }
+  /** The text of bytes that are UTF-8 without an error, otherwise null. */
+  function wholeUtf8(bytes) {
+    try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch (_) { return null; }
+  }
+  function fewerErrors(bytes) {
+    // An error needs a byte that is not ASCII. Only those are decoded, with the byte after each, which Big5 can take as the second half of a character.
+    const odd = new Uint8Array(bytes.length);
+    let n = 0, before = false;
+    for (let i = 0; i < bytes.length; i++) { const b = bytes[i]; if (b > 127 || before) odd[n++] = b; before = b > 127; }
+    const errors = (label) => new TextDecoder(label).decode(odd.subarray(0, n)).split('\uFFFD').length;
     return errors('utf-8') <= errors('big5');
   }
   /** Text of a file or a name in a ZIP: UTF-8, otherwise Big5, as older Windows programs in Taiwan write. */
   function decodeText(bytes, utf8 = bytes[0] === 0xEF && bytes[1] === 0xBB && bytes[2] === 0xBF) {
-    return new TextDecoder(utf8 || isUtf8(bytes) ? 'utf-8' : 'big5').decode(bytes);
+    return (utf8 ? null : wholeUtf8(bytes)) ?? new TextDecoder(utf8 || fewerErrors(bytes) ? 'utf-8' : 'big5').decode(bytes);
   }
   const crc32 = (bytes) => (node ? require('./project.js') : root.VDRProject).crc32(bytes);
 
