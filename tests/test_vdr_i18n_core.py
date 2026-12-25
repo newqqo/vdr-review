@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "scripts/vdr_review/src"
 NODE = shutil.which("node")
 LOCALES = ["zh-TW", "en", "ja", "zh-CN"]
-CORE_MODULES = ["vdr", "review_state", "project", "media", "stream", "gatehouse", "worker", "dsp", "mp3", "vee", "itu"]
+CORE_MODULES = ["vdr", "review_state", "project", "media", "stream", "player", "gatehouse", "worker", "dsp", "mp3", "vee", "itu"]
 pytestmark = pytest.mark.skipif(not NODE, reason="node is not installed")
 
 
@@ -193,7 +193,7 @@ def test_player_buffering_status_carries_translation_metadata_without_changing_c
     result = run_node("""
 const I=require('""" + SRC.as_posix() + """/i18n_core.js');I.setLocale('en');
 const messages=[],st=store([record(0)],60),element=new FakeAudio();
-const player=S.createPlayer({element,store:st,channel:'C1',status:(text,metadata)=>messages.push({text,metadata})});
+const player=PLAYER.create({element,store:st,channel:'C1',status:(text,metadata)=>messages.push({text,metadata})});
 await player.ready;
 const before=player.currentTime;I.setLocale('ja');await player.setChannel('C1');
 console.log(JSON.stringify({first:messages[0],last:messages.at(-1),before,after:player.currentTime,paused:player.paused}));
@@ -210,7 +210,7 @@ def test_player_failure_status_retains_core_error_metadata_for_live_translation(
     result = run_node("""
 const I=require('""" + SRC.as_posix() + """/i18n_core.js');I.setLocale('en');
 const messages=[],st=store([record(0)],60),element=new FakeAudio();
-const player=S.createPlayer({element,store:st,channel:'C1',status:(text,metadata)=>messages.push({text,metadata})});
+const player=PLAYER.create({element,store:st,channel:'C1',status:(text,metadata)=>messages.push({text,metadata})});
 await player.ready;element.error={code:4};element.fire('error');
 const failure=messages.at(-1);I.setLocale('ja');
 const changed=I.errorText({i18nKey:failure.metadata.key,i18nParams:failure.metadata.params,i18nParamKeys:failure.metadata.paramKeys});
