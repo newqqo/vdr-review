@@ -8,7 +8,7 @@ English version below.
 ## 整體
 
 - 工具是單一 HTML 檔，全部在瀏覽器裡執行：讀本機資料夾、解碼、顯示、匯出，都不上傳。只有使用者選了國土底圖時的圖磚，與使用者按下「檢查更新」時連網；預設不載入底圖。
-- 原始碼在 `src/`，每個檔是一個模組。`build.py` 依固定順序把模組串成一個 `<script>`，連同 Leaflet 與授權全文內嵌進 `src/app.html`，不壓縮、不混淆。
+- 原始碼在 `src/`，每個檔是一個模組。`build.py` 依固定順序把模組放進 `src/app.html` 的 `<script>`，每個模組只有一份，連同 Leaflet 與授權全文內嵌，不壓縮、不混淆。
 - 樣式在 `src/styles/`，一個檔管頁面的一部分，第一行寫明屬於哪些模組。`app.html` 依序列出檔名，建置時接成一個 `<style>`。順序決定哪條規則有效，所以依視窗大小調整的 `sizes.css` 放在各部分之後。
 - 模組之間不用 `import`。兩種寫法：
   - 能在 Node 測試的模組用 UMD：有 `module.exports` 時匯出，否則掛在全域（例 `VDR`、`DSP`、`VDRViewUtil`）。
@@ -98,7 +98,7 @@ English version below.
 - `python scripts/vdr_review/build.py` 產出 `output/vdr-review.html` 與同事版 ZIP；`--site <目錄>` 產出 GitHub Pages 目錄。
 - 操作手冊只有一份來源：`GUIDE*.md`，以 `FORMATS*.md` 為附錄。`manual.py` 把它轉成不含程式碼、不載入外部資源的單頁 HTML，`build.py` 以 `MANUAL` 常數內嵌，右上角「手冊」用 Blob URL 開啟；`--site` 另外寫出同一頁、改好連結的 Markdown 版與 `llms.txt`。
 - `MAIN_MODULES` 是主頁面模組的順序：被用到的模組在前，`app.js` 最後。畫面模組放在 `layout.js` 之後、`app.js` 之前。
-- Worker 的程式另外組成字串常數放在主程式前面：`WORKER_SRC`（`WORKER_BOOT`、各解碼器 `WORKER_CODECS`、`worker.js`）、`HLV_WORKER_SRC`（`h264.js`、`hlv_worker.js`）、`INTEGRITY_WORKER_SRC`。執行時用 Blob URL 啟動。`furuno.js` 的 `JOBS` 是可以交給 Worker 的逐檔工作；Worker 不能用時由主執行緒做同一件事，結果與錯誤相同（`tests/test_vdr_block_jobs.py`）。
+- Worker 也要用的模組各有自己的 `<script data-module="檔名">`；只有 Worker 用的（例 `g726.js`、`h264.js`）型別是 `text/plain`，頁面本身不執行。`WORKER_SRC`（`WORKER_BOOT`、各解碼器 `WORKER_CODECS`、`worker.js`）、`HLV_WORKER_SRC`（`h264.js`、`hlv_worker.js`）、`INTEGRITY_WORKER_SRC` 只是大綱，`{{檔名}}` 代表那個模組的內容；`workers.js` 的 `source()` 從頁面取出內容填入，再用 Blob URL 啟動。在 Node 裡讀建好的頁面用 `bench/page.cjs`。`furuno.js` 的 `JOBS` 是可以交給 Worker 的逐檔工作；Worker 不能用時由主執行緒做同一件事，結果與錯誤相同（`tests/test_vdr_block_jobs.py`）。
 - `BUILD_INFO` 寫在最前面：版本（`VERSION`）、commit、所有原始檔的摘要（`source_digest`）與 commit 時間。同一個 commit 重建會得到位元組相同的檔案；建置後會讀回核對。
 
 ## 測試
@@ -136,8 +136,8 @@ the build and tests work, and where a new VDR format plugs in. See [GUIDE.en.md]
 - The tool is one HTML file that runs entirely in the browser: reading the local folder, decoding, display and export
   never upload anything. It connects only for basemap tiles when the user chooses an NLSC basemap (none by default)
   and when the user checks for updates.
-- Sources are in `src/`, one module per file. `build.py` joins the modules, in a fixed order, into one `<script>` and
-  embeds them with Leaflet and the license texts into `src/app.html`, without minifying.
+- Sources are in `src/`, one module per file. `build.py` puts the modules, in a fixed order and each of them once, into
+  script elements of `src/app.html`, with Leaflet and the license texts, without minifying.
 - Styles are in `src/styles/`, one file for each part of the page; its first line names the modules it belongs to.
   `app.html` lists the files and the build joins them into one `<style>`. The order decides which rule wins, so
   `sizes.css`, which fits the page to the window, comes after the parts.
@@ -237,9 +237,12 @@ Views are created in the same order as before the split, so event listeners are 
   HTML page without scripts or outside resources; `build.py` embeds it as the constant `MANUAL`, and "Manual" at the top
   right opens it from a Blob URL. `--site` also writes that page, Markdown versions with working links, and `llms.txt`.
 - `MAIN_MODULES` is the order of the page modules: dependencies first, `app.js` last, views after `layout.js`.
-- Worker code is embedded as string constants in front of the modules: `WORKER_SRC` (`WORKER_BOOT`, the decoders in
-  `WORKER_CODECS`, `worker.js`), `HLV_WORKER_SRC` and `INTEGRITY_WORKER_SRC`, started from Blob URLs. `JOBS` in `furuno.js` is the per-file work that
-  a worker may do; without workers the page does the same itself, with the same results and errors
+- A module that a worker runs too has an element of its own, `<script data-module="name.js">`; one that only a worker
+  runs (such as `g726.js`, `h264.js`) is of the type `text/plain`, which the page does not run. `WORKER_SRC`
+  (`WORKER_BOOT`, the decoders in `WORKER_CODECS`, `worker.js`), `HLV_WORKER_SRC` and `INTEGRITY_WORKER_SRC` are only
+  outlines, in which `{{name.js}}` stands for the text of a module: `source()` in `workers.js` fills it in from the page,
+  and the worker is started from a Blob URL. `bench/page.cjs` reads a built page in Node. `JOBS` in `furuno.js` is the
+  per-file work that a worker may do; without workers the page does the same itself, with the same results and errors
   (`tests/test_vdr_block_jobs.py`).
 - `BUILD_INFO` comes first: version (`VERSION`), commit, a digest of all sources and the commit time. Rebuilding a
   commit gives byte-identical files, and every build reads its output back to check it.

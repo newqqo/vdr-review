@@ -40,12 +40,33 @@ global.Worker = class {
   postMessage(data, transfer) { this.worker.postMessage(data, transfer); }
   terminate() { this.worker.terminate(); }
 };
-const literal = name => JSON.parse(html.match(new RegExp('const '+name+'=(.+);\\n'))[1]);
+const page = require('./scripts/vdr_review/bench/page.cjs')(html);
 const input = name => new Uint8Array(fs.readFileSync(paths[name]));
 (async()=>{
 """ + code + "\n})().catch(error=>{console.error(error);process.exit(1)});"
     subprocess.run(["node", "-e", harness], check=True, text=True, encoding="utf-8", cwd=ROOT,
                    input=json.dumps({"html": build.build(), "paths": paths}, default=str), timeout=90)
+
+
+def test_workers_are_put_together_from_the_script_elements_of_the_page():
+    run_worker("const lists=" + json.dumps({"HLV_WORKER_SRC": build.HLV_WORKER_MODULES, "INTEGRITY_WORKER_SRC": build.INTEGRITY_WORKER_MODULES,
+                                            "WORKER_SRC": build.WORKER_MODULES}) + ";" + r"""
+const text=name=>fs.readFileSync(src+name,'utf8').replace(/\r\n/g,'\n');
+global.document={querySelector:q=>({textContent:page.modules.get(/^script\[data-module="(.+)"\]$/.exec(q)[1])})};
+for(const [name,modules] of Object.entries(lists)){
+ const outline=JSON.parse(new RegExp('^const '+name+'=(.+);$','m').exec(html)[1]);
+ const code=Pool.source(outline);
+ assert.equal(page.worker(name),code);
+ assert(outline.length<400&&!/\{\{[\w.]+\}\}/.test(code));
+ // Each module as it is in the source file, in the order of the list.
+ let at=0;
+ for(const m of modules){const i=code.indexOf(text(m),at);assert(i>=at,name+' '+m);at=i+text(m).length;}
+ if(name!=='WORKER_SRC')assert.equal(code,modules.map(text).join('\n'));
+}
+// What a module contains is not read as an outline or as a pattern of replace().
+assert.equal(Pool.source('a{{x.js}}b{{y.js}}',n=>n==='x.js'?"$&{{y.js}}$'":'1'),"a$&{{y.js}}$'b1");
+assert.equal(Pool.source(''),'');
+""")
 
 
 def test_reuse_across_codecs_priming_errors_and_envelopes(tmp_path):
@@ -60,7 +81,7 @@ def test_reuse_across_codecs_priming_errors_and_envelopes(tmp_path):
     for name, data in inputs.items():
         (tmp_path / name).write_bytes(data)
     run_worker(r"""
-const pool = Pool.createPool(literal('WORKER_SRC'), 1, m=>new Error(m));
+const pool = Pool.createPool(page.worker('WORKER_SRC'), 1, m=>new Error(m));
 const G = require(src+'g726.js'), dsp = require(src+'dsp.js'), i18n = require(src+'i18n_core.js');
 const codecs = {mp2:require(src+'mp2.js'), speex:require(src+'speex.js'),
   g7221:require(src+'itu.js'), mp3:require(src+'mp3.js')};
@@ -219,7 +240,7 @@ global.WebAssembly=wasm;
 
 def test_hldb_worker_checks_same_bytes_for_sha_md5_picture_order_and_localized_errors():
     run_worker(r"""
-const pool=Pool.createPool(literal('INTEGRITY_WORKER_SRC'),2,m=>new Error(m));
+const pool=Pool.createPool(page.worker('INTEGRITY_WORKER_SRC'),2,m=>new Error(m));
 const {createHash}=require('node:crypto'), H=require(src+'hldb.js'), i18n=require(src+'i18n_core.js');
 const data=Buffer.alloc(32+22+20+22), path='test.hlv';
 data.write('HLDV');data.writeUInt32LE(197121,4);
@@ -294,7 +315,7 @@ if(usePorts)scope.MessageChannel=class {
 };
 // A deterministic clock yields after each NAL. Test exactly where a new
 // request interrupts the worker without relying on machine speed or sleeps.
-Function('module','globalThis','self','WorkerGlobalScope','performance','setTimeout',literal('HLV_WORKER_SRC'))(
+Function('module','globalThis','self','WorkerGlobalScope','performance','setTimeout',page.worker('HLV_WORKER_SRC'))(
  undefined,scope,scope,Scope,{now:()=>clock+=20},fn=>{assert(!usePorts);callbacks.push(fn)});
 const send=(id,picture)=>scope.onmessage({data:{id,picture,buffer:bytes.buffer,nals,key:'test',sha256:'a'}});
 const cancel=id=>scope.onmessage({data:{id,cancel:true}});
@@ -372,7 +393,7 @@ pool.close();
 def test_background_wav_hashes_only_its_snapshot_and_recovers_from_worker_failure():
     run_worker(r"""
 const nodeCrypto=require('node:crypto');
-const program=html.slice(html.indexOf('const BUILD_INFO='),html.indexOf('// VDR 核聽工具主程式'));
+const program=page.program.slice(0,page.program.indexOf('// VDR 核聽工具主程式'));
 global.self=global.window=globalThis;
 Function('module','require',program)(undefined,undefined);
 const P=global.VDRProject;
@@ -461,14 +482,14 @@ pool.close();
 
 def test_tagged_inline_workers_echo_progress_results_and_errors():
     run_worker(r"""
-const pool=Pool.createPool(literal('WORKER_SRC'),1,m=>Error(m),{tagged:true});
+const pool=Pool.createPool(page.worker('WORKER_SRC'),1,m=>Error(m),{tagged:true});
 const parts=Array.from({length:4},(_,i)=>({payload:Uint8Array.of(1,2,3).buffer,off:i*8}));
 const progress=[];
 const ok=await pool.run({ch:'C1',total:32,codeSize:3,rate:8000,parts},parts.map(p=>p.payload),n=>progress.push(n));
 assert.deepEqual(progress,[1]);assert.equal(ok.ch,'C1');assert.equal(ok.pcm.byteLength,64);
 await assert.rejects(pool.run({codec:'mp2',path:'bad.mp2',bytes:Uint8Array.of(1),locale:'en'}),e=>!!e.i18nKey&&!e.workerFailure);
 pool.close();
-const screens=Pool.createPool(literal('INTEGRITY_WORKER_SRC'),1,m=>Error(m),{tagged:true});
+const screens=Pool.createPool(page.worker('INTEGRITY_WORKER_SRC'),1,m=>Error(m),{tagged:true});
 const data=Buffer.alloc(54);
 data.write('HLDV');data.writeUInt32LE(197121,4);data.write('20260102001001.5',12);
 data.writeUInt32LE(14,32);data.writeUInt32LE(0xffffffff,36);data.writeUInt32LE(0x12345678,48);
@@ -485,7 +506,7 @@ screens.close();assert.equal(opened,2);
 
 def test_audio_worker_initializes_optional_codecs_once_on_first_use():
     run_worker(r"""
-const probe=literal('WORKER_SRC')+`
+const probe=page.worker('WORKER_SRC')+`
 const symbols=['VDRHldb','VDRMp2','VDRSpeex','VDRMp3','VDRG7221','VDRItu'];
 const present=()=>symbols.filter(k=>!!self[k]);
 const boot=present(),seen=new Map(),post=self.postMessage;
@@ -530,7 +551,7 @@ pool.close();
 
 def test_audio_module_startup_failure_retires_worker_and_preserves_queued_g726():
     run_worker(r"""
-const script=literal('WORKER_SRC')+`
+const script=page.worker('WORKER_SRC')+`
 self.WebAssembly.Instance=class {constructor(){throw Error('decoder memory')}};
 `;
 const pool=Pool.createPool(script,1,m=>new Error(m),{tagged:true});

@@ -15,6 +15,7 @@ import re
 import subprocess
 import zipfile
 from datetime import datetime, timezone
+from itertools import groupby
 from pathlib import Path
 
 import manual
@@ -63,8 +64,9 @@ def read(path: Path) -> str:
 
 
 def script_safe(text: str) -> str:
-    if "</script" in text.lower():
-        raise ValueError("embedded script contains a closing script tag")
+    # After "<!--" a browser may read past the closing tag, and the text of the element would not be the module's.
+    if re.search("</script|<!--", text, re.I):
+        raise ValueError("embedded script contains a closing script tag or an HTML comment")
     return text
 
 
@@ -135,37 +137,54 @@ def pages_site(repo: str) -> str:
     return f"https://{host}/" if name.lower() == host else f"https://{host}/{name}/"
 
 
-def scripts(names) -> str:
-    return "\n".join(read(SRC / name) for name in names)
+def outline(names) -> str:
+    """The code of a worker with {{name.js}} for the text of a module; VDRWorkers.source() fills it in from the page."""
+    return "\n".join("{{" + name + "}}" for name in names)
 
 
 def audio_worker() -> str:
     # Static functions let each worker initialize only the decoder tables
     # and Wasm instances it needs. No runtime script loading or evaluation.
-    initializers = [f"{codec}() {{\n{scripts(names)}\n}}" for codec, names in WORKER_CODECS.items()]
-    return (scripts(WORKER_BOOT) + "\nconst workerCodecs = {\n" + ",\n".join(initializers)
-            + "\n};\n" + read(SRC / "worker.js"))
+    initializers = [f"{codec}() {{\n{outline(names)}\n}}" for codec, names in WORKER_CODECS.items()]
+    return (outline(WORKER_BOOT) + "\nconst workerCodecs = {\n" + ",\n".join(initializers)
+            + "\n};\n" + outline(["worker.js"]))
+
+
+def module_scripts() -> str:
+    """Every module once, as script elements in the order of the page.
+
+    A module that a worker runs too has an element of its own that carries its name: workers are put together from
+    the text of these elements. One that only a worker runs is of a type that the page itself does not run.
+    """
+    page = main_modules()
+    workers = dict.fromkeys((*WORKER_MODULES, *HLV_WORKER_MODULES, *INTEGRITY_WORKER_MODULES))
+
+    def element(attributes, names):
+        return f"<script{attributes}>" + "\n".join(script_safe(read(SRC / name)) for name in names) + "</script>"
+    kept = [element(f' type="text/plain" data-module="{name}"', [name]) for name in workers if name not in page]
+    run = [element(f' data-module="{own}"' if own else "", names)
+           for own, names in groupby(page, key=lambda name: name if name in workers else "")]
+    return "\n".join(kept + run)
 
 
 def build(info: dict | None = None, repo: str | None = None) -> str:
     def literal(text):
         return json.dumps(text, ensure_ascii=False).replace("</", "<\\/")
-    worker_literal, hlv_worker_literal = literal(audio_worker()), literal(scripts(HLV_WORKER_MODULES))
     # An empty update source disables the update button rather than pointing at someone else's site.
     site = pages_site(repo) if repo else ""
     info = info or build_info()
     manuals = {language: script_safe(manual.page(language, info["version"], repo, site)) for language in manual.LANGUAGES}
-    app_js = ("const BUILD_INFO=" + json.dumps(info) + ";\nconst UPDATE_MANIFEST=" + json.dumps(site and site + "version.json")
-              + ";\nconst MANUAL=" + literal(manuals)
-              + ";\nconst WORKER_SRC=" + worker_literal + ";\nconst HLV_WORKER_SRC=" + hlv_worker_literal + ";\n"
-              + "const INTEGRITY_WORKER_SRC=" + literal(scripts(INTEGRITY_WORKER_MODULES)) + ";\n"
-              + "\n".join(script_safe(read(SRC / name)) for name in main_modules()))
+    constants = ("const BUILD_INFO=" + json.dumps(info) + ";\nconst UPDATE_MANIFEST=" + json.dumps(site and site + "version.json")
+                 + ";\nconst MANUAL=" + literal(manuals)
+                 + ";\nconst WORKER_SRC=" + literal(audio_worker()) + ";\nconst HLV_WORKER_SRC=" + literal(outline(HLV_WORKER_MODULES))
+                 + ";\nconst INTEGRITY_WORKER_SRC=" + literal(outline(INTEGRITY_WORKER_MODULES)) + ";\n")
+    app_scripts = "<script>" + script_safe(constants) + "</script>\n" + module_scripts()
     leaflet_js = ("/* Leaflet 1.9.4, BSD-2-Clause; full license text is in the page's about section */\n"
                   + script_safe(read(VENDOR / "leaflet.js")))
     html = page_template()
     for marker, value in (("/*LEAFLET_CSS*/", read(VENDOR / "leaflet.css")),
                           ("/*NIGHT_JS*/", script_safe(read(SRC / HEAD_MODULE))),
-                          ("/*LEAFLET_JS*/", leaflet_js), ("/*APP_JS*/", app_js),
+                          ("/*LEAFLET_JS*/", leaflet_js), ("/*APP_SCRIPTS*/", app_scripts),
                           ("/*LICENSE_MIT*/", htmllib.escape(read(MIT))),
                           ("/*LICENSE_SPEEX*/", htmllib.escape(read(SPEEX_LICENSE))),
                           ("/*LICENSE_LEAFLET*/", htmllib.escape(read(VENDOR / "LICENSE")))):
