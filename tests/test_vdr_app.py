@@ -229,12 +229,12 @@ original.ituFiles.push({path:'skip'});
 
 
 def test_folder_change_during_yield_cannot_publish_the_old_index_key_or_error():
-    source = (ROOT / "scripts/vdr_review/src/app.js").read_text(encoding="utf-8")
+    source = source_of("start.js")
     js = source[source.index("async function selectEntries("):source.index("// Read the same files again")]
     code = js + """
 const assert=require('node:assert/strict');
-const S={selection:0},box={setAttribute(){},removeAttribute(){},style:{}},$=()=>box,typedEarly=new Set(),reading=()=>false;
-const text=()=>{},html=()=>{},showKept=()=>{},BUILD_INFO={version:'test'},sha256=()=>{},warmAudio=()=>{},blockJobs=()=>({close(){}});
+const S={},P={selection:0},box={setAttribute(){},removeAttribute(){},style:{}},$=()=>box,typedEarly=new Set(),reading=()=>false;
+const text=()=>{},html=()=>{},showKept=()=>{},BUILD_INFO={version:'test'},VDRProject={sha256(){}},warmAudio=()=>{},blockJobs=()=>({close(){}});
 const waiting=Promise.withResolvers(),read=Promise.withResolvers(),begun=Promise.withResolvers();
 const seen=[],VDRLocal={folderKey:async files=>files[0]==='slow'?waiting.promise:files[0],
   available:()=>true,getIndex:async key=>{seen.push(key);return null}};
@@ -256,7 +256,7 @@ const VDR={findSources:async()=>[],indexEntries:async files=>files[0]==='read'
   read.reject(new Error('superseded'));await third;
   assert.equal(S.indexKey,'last');
   assert.equal(S.cover,null);
-  assert.deepEqual(S.entries,['last']);
+  assert.deepEqual(P.entries,['last']);
   console.log('ok');
 })().catch(e=>{console.error(e);process.exitCode=1});
 """
@@ -478,18 +478,19 @@ console.log(JSON.stringify({initial,calls,changed:Object.keys(VHF).filter(k=>VHF
 
 @pytest.mark.skipif(not NODE, reason="node is not installed")
 def test_ais_files_are_read_once_and_parsed_again_when_the_zone_changes():
-    source = (ROOT / "scripts/vdr_review/src/app.js").read_text(encoding="utf-8")
-    start = source.index("$('tz').addEventListener('change'")
-    end = source.index("// ---------- 4.", start)
+    app, first = source_of("app.js"), source_of("start.js")
+    part = app[app.index("// ---------- 3. AIS CSV"):app.index("// ---------- 4.")]
+    zone = first[first.index("$('tz').addEventListener('change'"):first.index("// ---------- 3.")]
     code = """
 const crypto=require('node:crypto');
 const AISCSV=require(""" + json.dumps((ROOT / "scripts/vdr_review/src/gatehouse.js").as_posix()) + """);
 const sha256=async data=>crypto.createHash('sha256').update(Buffer.from(data)).digest('hex');
 const nodes={},$=id=>nodes[id]||(nodes[id]={value:'',disabled:false,hidden:false,addEventListener(type,fn){this['on'+type]=fn;}});
-const S={csv:null,csvNames:[],csvSources:[],canLoad:true};
+const S={csv:null,csvNames:[],csvSources:[]};
 let TZ=0;const html=(id,render)=>{$(id).html=render();},text=()=>{},esc=String,tr=k=>k,errHTML=String,errorText=e=>e.stack;
+const setTz=s=>{TZ=s;},zoneChanged=z=>parseAis(z),start={zone:()=>typedZone(),hold(){}};
 const fieldTime=()=>null,fmtDT=String,setWindowFromEvent=()=>{},redrawTexts=()=>{};
-""" + source[start:end] + """
+""" + zone + part + """
 (async()=>{
  const csv='MMSI,Timestamp,Latitude,Longitude\\n999000001,2026-01-01 08:00:00,22.5,120.25\\n';
  const bytes=Buffer.from(csv);let reads=0;
@@ -720,13 +721,13 @@ for(const unit of [1e-200,1e-64,0.003,924.3,1e120,1e154]){
 
 @pytest.mark.skipif(not NODE, reason="node is not installed")
 def test_load_window_summary_names_the_full_recording_and_gates_the_event_span():
-    source = (ROOT / "scripts/vdr_review/src/app.js").read_text(encoding="utf-8")
+    source = source_of("start.js")
     start = source.index("function windowLength(")
-    end = source.index(chr(10) + "}" + chr(10), source.index("function setWindowFromEvent(")) + 3
+    end = source.index("\n    }\n", source.index("function setWindowFromEvent(")) + 7
     code = """
 const ReviewState=require(""" + json.dumps((ROOT / "scripts/vdr_review/src/review_state.js").as_posix()) + """);
 const nodes={},$=id=>nodes[id]||(nodes[id]={value:'',disabled:false});
-const t0=Date.UTC(2026,0,1,8,0,0),S={cover:[t0,t0+90*60000],cls:{audio:{A1:[{start:t0,duration:5400}]}}};let TZ=8*3600;
+const t0=Date.UTC(2026,0,1,8,0,0),S={cover:[t0,t0+90*60000],cls:{audio:{A1:[{start:t0,duration:5400}]}}};const TZ=8*3600,tz=()=>TZ,P={};
 const fmtDT=t=>new Date(t+TZ*1000).toISOString().slice(0,19).replace('T',' ');
 const parseDT=s=>{const t=Date.parse(s.replace(' ','T')+'Z');return Number.isFinite(t)?t-TZ*1000:null;};
 const tr=(k,p)=>k+'('+Object.values(p||{}).join(',')+')',esc=String,errHTML=String,errorText=e=>e.message;
@@ -767,14 +768,14 @@ def test_every_source_module_parses(name):
 def test_source_pickers_are_real_keyboard_buttons():
     import re
     html = (ROOT / "scripts/vdr_review/src/app.html").read_text(encoding="utf-8")
-    app = (ROOT / "scripts/vdr_review/src/app.js").read_text(encoding="utf-8")
+    app, start = source_of("app.js"), source_of("start.js")
     # A label around a hidden file input cannot be reached with Tab, so each picker is a button.
     assert not re.search(r"<label[^>]*>(?:(?!</label>).)*type=\"file\"", html, re.S)
     for button in ("fdirBtn", "fcsvBtn"):
         assert f'<button type="button" id="{button}"' in html
     assert "$('fcsvBtn').onclick = () => $('fcsv').click();" in app
     # Chrome and Edge get the folder picker that can be remembered; other browsers keep the folder input.
-    assert "$('fdirBtn').onclick = () => { if (VDRLocal.canRemember()) pickFolder(); else $('fdir').click(); };" in app
+    assert "$('fdirBtn').onclick = () => { if (VDRLocal.canRemember()) pickFolder(); else $('fdir').click(); };" in start
 
 
 APP_STUBS = """
@@ -837,7 +838,7 @@ def test_failed_cache_removal_never_reports_success(failure):
     source = (ROOT / "scripts/vdr_review/src/app.js").read_text(encoding="utf-8")
     snippet = source[source.index("// 只清案件暫存"):source.index("// 精簡顯示：每句一行")]
     code = """
-const mode="FAILURE", renderRecent=async()=>{};
+const mode="FAILURE", start={renderRecent:async()=>{}};
 const activeEditor={stopCache:()=>mode!=="editorError"};
 const VDRLocal={counts:async()=>({folders:1,indexes:1}),
   clearAll:async()=>{if(mode==="indexError") throw Error("denied")}};
@@ -859,7 +860,7 @@ def test_clearing_case_copies_keeps_preferences_and_stops_the_open_case():
                "vdrreview:compact": "1", "vdrreview:basemap": "blank", "unrelated": "x"}
     # Remembered folders and recording indexes live in IndexedDB and are cleared with the case copies.
     code = ("let stopped=0,rendered=0,local=LOCAL;let activeEditor=OPEN?{stopCache(){stopped++;}}:null;"
-            "const renderRecent=()=>{rendered++;};"
+            "const start={renderRecent:()=>{rendered++;}};"
             "const VDRLocal={counts:async()=>({...local}),clearAll:async()=>{const before={...local};local={folders:0,indexes:0};return before;}};"
             + snippet + """
 (async()=>{await $('clearCaches').onclick();
@@ -913,8 +914,9 @@ console.log(JSON.stringify({clean:run(false,true,true),kept:run(true,true,true),
     assert data["kept"] == {"asked": ["changeSourceUnsaved"], "events": ["leave", "reload"]}
     assert data["lost"] == {"asked": ["changeSourceLost"], "events": []}
     # Loading can be cancelled: nothing is set up until it finishes, so the cancel button stays enabled.
-    assert "$('loadcancel').onclick = () => location.reload();" in source
-    assert ".filter((n) => n.id !== 'loadcancel')" in source
+    first = source_of("start.js")
+    assert "$('loadcancel').onclick = () => location.reload();" in first
+    assert ".filter((n) => n.id !== 'loadcancel')" in first
 
 
 @pytest.mark.skipif(not NODE, reason="node is not installed")
@@ -996,12 +998,12 @@ const seek={draw:()=>paints.push('map')};
 
 @pytest.mark.skipif(not NODE, reason="node is not installed")
 def test_file_input_metadata_yields_in_order_and_an_obsolete_pick_stops():
-    source = (ROOT / "scripts/vdr_review/src/app.js").read_text(encoding="utf-8")
+    source = source_of("start.js")
     change = source[source.index("$('fdir').onchange"):source.index("// Inputs of step 2")]
     select = source[source.index("async function selectEntries(files,"):source.index("  // Reused only when every recording")]
     code = """
 const VDRProject=require('./scripts/vdr_review/src/project.js');
-const S={selection:0},input={},box={setAttribute(){},removeAttribute(){}},typedEarly=new Set(),reading=()=>false;
+const S={},P={selection:0},input={},box={setAttribute(){},removeAttribute(){}},typedEarly=new Set(),reading=()=>false;
 const $=id=>id==='fdir'?input:box,text=()=>{},dropRecording=()=>{};
 let clock=0,yields=0;
 const performance={now:()=>clock};
@@ -1019,7 +1021,7 @@ const VDR={findSources:async()=>[]};
  let later=0;
  global.scheduler.yield=async()=>{await pick([files[0]])};
  const obsolete=await pick([...files,{get size(){later++;return 1}}]);
- console.log(JSON.stringify({initial,result,stale:obsolete===undefined,later,final:S.entries.map(e=>e.path)}));
+ console.log(JSON.stringify({initial,result,stale:obsolete===undefined,later,final:P.entries.map(e=>e.path)}));
 })();
 """
     r = json.loads(subprocess.check_output([NODE, "-e", code], cwd=ROOT, encoding="utf-8"))
@@ -1079,11 +1081,11 @@ test();
 
 
 def test_folder_permission_storage_and_listing_completions_cannot_overwrite_newer_picks():
-    source = (ROOT / "scripts/vdr_review/src/app.js").read_text(encoding="utf-8")
-    picker = source[source.index("function folderRequest()"):source.index("// 海圖圖層")]
+    source = source_of("start.js")
+    picker = source[source.index("function folderRequest()"):source.index("// ---------- 2.")]
     code = r"""
 const assert=require('node:assert/strict');
-const S={selection:0},seen=[],errors=[],progress=[],listeners={},typedEarly=new Set(),reading=()=>false;
+const S={},P={selection:0},seen=[],errors=[],progress=[],listeners={},typedEarly=new Set(),reading=()=>false;
 const dropRecording=()=>{},ReviewState={keptLines:()=>[]};
 const box={setAttribute(){},removeAttribute(){},addEventListener:(ev,fn)=>listeners[ev]=fn};
 const $=()=>box,VDR={listedPath:()=>true};
@@ -1113,7 +1115,7 @@ const VDRLocal={
  const older=openHandle({name:'old'},{});
  await listed.promise;
  const permission=Promise.withResolvers();
- S.recent=[{id:10,handle:{queryPermission:()=>permission.promise,
+ P.recent=[{id:10,handle:{queryPermission:()=>permission.promise,
   requestPermission(){throw Error('must not be called')}}}];
  const click=listeners.click({target:{closest:q=>q==='[data-recent]'?{dataset:{recent:0}}:null}});
  await openHandle({name:'last'},{});
@@ -1128,7 +1130,7 @@ const VDRLocal={
  const earlier=renderRecent(),later=renderRecent();
  answers[1].resolve([{id:7}]);await later;
  answers[0].resolve([{id:3}]);await earlier;
- assert.deepEqual(S.recent,[{id:7}]);
+ assert.deepEqual(P.recent,[{id:7}]);
  console.log('ok');
 })().catch(e=>{console.error(e);process.exitCode=1});
 """

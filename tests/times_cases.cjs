@@ -3,7 +3,7 @@
 const fs = require('node:fs'), path = require('node:path');
 const src = name => path.resolve(__dirname, '../scripts/vdr_review/src', name), app = fs.readFileSync(src('app.js'), 'utf8').replace(/\r\n/g, '\n');
 const R = require(src('review_state.js')), U = require(src('view_util.js'));
-const cut = (from, to) => { const a = app.indexOf(from), b = app.indexOf(to, a); if (a < 0 || b < 0) throw Error('not found: ' + from); return app.slice(a, b); };
+const cut = (from, to, text = app) => { const a = text.indexOf(from), b = text.indexOf(to, a); if (a < 0 || b < 0) throw Error('not found: ' + from); return text.slice(a, b); };
 const shown = (ms, tz) => new Date(ms + tz * 1000).toISOString().slice(0, 19).replace('T', ' ');
 
 const cases = {
@@ -36,7 +36,7 @@ const cases = {
     return ['1159', ' 115930 ', '11:59', '0010', '123', '12345', '2030-01-01 1159', '+90', '', '１１５９', '１１：５９：３０'].map(R.withColons);
   },
   zone() {
-    const typed = value => Function('$', cut('function typedZone(', '\n}\n') + '\n}\n' + 'return typedZone();')(() => ({ value }));
+    const first = fs.readFileSync(src('start.js'), 'utf8').replace(/\r\n/g, '\n'), typed = value => Function('$', cut('function typedZone(', '\n    }\n', first) + '\n    }\n' + 'return typedZone();')(() => ({ value }));
     return ['8', '-3.5', '0', '', ' ', '15', '-13', 'x', '5.5', '5.75', '5.30', '5:30'].map(typed);
   },
   // The picture of a screen whose own clock is right, ten minutes slow or in local time.

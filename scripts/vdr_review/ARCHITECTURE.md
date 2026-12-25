@@ -31,7 +31,8 @@ English version below.
 | | `listen.js` | 播放用的混音與加強音：壓低穩定的底噪、拉近音量落差。加強音在音訊 Worker 執行，不影響匯出。可在 Node 測試。 |
 | 案件與交接 | `project.js`、`review_state.js`、`report.js` | 案件檔、ZIP 交接包、WAV 寫入與雜湊；時間與事件筆記的規則，以及瀏覽器裡留著哪些逐字稿；核聽報表。 |
 | | `local.js`、`update.js` | 瀏覽器記住的資料夾與索引（IndexedDB）；檢查更新與離線下載。 |
-| 主畫面 | `app.js` | 選資料夾、選時段、載入，以及 `startMain`：建立各畫面、播放、把各部分接在一起。 |
+| 主畫面 | `start.js` | 開始頁，從打開工具到按「開始載入」：選或拖入資料夾、找到哪幾份錄音、資料夾裡有什麼、事故時間與起訖、時區、案件名稱、開過的資料夾，以及瀏覽器裡還留著的逐字稿。`begin()` 交出選好的時段，不能載入時說明原因；載入期間鎖住本頁，失敗時由 `failed()` 帶著原因回來。可在 Node 載入。 |
+| | `app.js` | 載入（AIS 與海圖檔、把選好的檔案變成工作階段），以及 `startMain`：建立各畫面、播放、把各部分接在一起。 |
 | | `areas.js`、`layout.js` | 版面的分區樹：分割、互換、移除、比例與版面檔（可在 Node 測試）；依樹放置各面板，管分隔線、頁籤、放大與偏好。面板只改位置，不搬動節點。 |
 | | `second.js` | 第二個視窗：把逐字稿以外的面板節點搬過去，同步樣式、語言與夜間配色，轉送按鍵與地圖拖曳；關閉時搬回原位。 |
 | | `editor.js` | 逐字稿編輯面板。 |
@@ -77,9 +78,9 @@ English version below.
 
 ## 資料流：資料夾 → 索引 → 解碼 → 畫面
 
-1. **選資料夾**（`app.js` 第 1 段）：`selectEntries` 交給 `VDR.indexEntries`，由 `vdr.js` 與各格式模組辨識格式、建立錄音、Log 與畫面的索引，並算每個檔的 SHA-256。同一資料夾沒變時，`local.js` 從 IndexedDB 取回上次的索引；錄音識別碼（`recordingIdentity`）由檔案清單與內容雜湊算出。
-2. **選時段**（第 2 段）與 **AIS CSV**（第 3 段，`gatehouse.js`）。
-3. **載入**（第 4 段）：讀時段前後的 NMEA（`VDR.parseLog` → `navSeries`、`decodeAis`、`conningSeries`、`sourceIndex`）、畫面清單（必要時由 integrity worker 核對）、各格式的附加資料；建立 `VDRStream.createStoreAsync`，它在需要某段聲音時呼叫 `decodeChannel`，把紀錄送進音訊 Worker 池解碼，並核對雜湊與樣本數。
+1. **選資料夾**（`start.js` 第 1 段）：`selectEntries` 交給 `VDR.indexEntries`，由 `vdr.js` 與各格式模組辨識格式、建立錄音、Log 與畫面的索引，並算每個檔的 SHA-256。同一資料夾沒變時，`local.js` 從 IndexedDB 取回上次的索引；錄音識別碼（`recordingIdentity`）由檔案清單與內容雜湊算出。
+2. **選時段**（`start.js` 第 2 段）與 **AIS CSV**（`app.js` 第 3 段，`gatehouse.js`）。
+3. **載入**（`app.js` 第 4 段）：`start.begin()` 交出起訖、事故時間與案件名稱，選好的錄音（`cls`、`cover`、索引）在 `S`；接著讀時段前後的 NMEA（`VDR.parseLog` → `navSeries`、`decodeAis`、`conningSeries`、`sourceIndex`）、畫面清單（必要時由 integrity worker 核對）、各格式的附加資料；建立 `VDRStream.createStoreAsync`，它在需要某段聲音時呼叫 `decodeChannel`，把紀錄送進音訊 Worker 池解碼，並核對雜湊與樣本數。
 4. **主畫面**（`startMain`）：建立各畫面模組。播放時 `tick()` 依序呼叫地圖、曲線、雷達、數位輸入、操船、事件、原始句子、船況的更新；音訊解碼有進度時 `S.refresh` 更新資料狀況與逐字稿波形。逐字稿編輯由 `editor.js` 負責，匯出由 `export_wav.js` 與 `project.js` 負責。
 
 ## 建置
@@ -106,7 +107,7 @@ English version below.
 1. 在 `src/` 新增格式模組（UMD，能在 Node 測試）：辨識路徑、建立索引、讀錄音紀錄、NMEA 與畫面、讀設定檔。依實例實作，格式不符就停止，不猜測。
 2. 在 `vdr.js` 的辨識（`recognizedPath`、`listedPath`、`classify`）接上新格式，並在與其他格式同時出現時停止。
 3. 音訊：新的編碼在 `stream.js` 讀紀錄，解碼器放進 `WORKER_CODECS`（`build.py`）與 `worker.js`。沿用既有編碼就只要紀錄與時間對齊（`alignment.js`）。
-4. `app.js`：索引快取（`indexFiles`）、資料夾摘要、Log 讀取（`readLog`）、畫面讀取（`readScreenFile`）與 `screenLabel`。
+4. `start.js`：資料夾摘要；`app.js`：索引快取（`indexFiles`）、Log 讀取（`readLog`）、畫面讀取（`readScreenFile`）與 `screenLabel`。
 5. 畫面模組：畫面解碼的分派在 `view_radar.js` 的 `radarBlob`；設定說明在 `view_streams.js`。
 6. `export_wav.js` 的來源清單（`manifest`）加上 `source_format`、時間對齊規則與依據；這段文字是證據說明，要寫明是推定還是原廠文件。
 7. 新模組加進 `MAIN_MODULES`（需要時也加進 Worker 清單），介面文字的鍵在四種語言都加上。
@@ -146,7 +147,8 @@ the build and tests work, and where a new VDR format plugs in. See [GUIDE.en.md]
 | | `player.js` | The player: joins the short pieces read by `stream.js` into one continuous timeline, handles jumps, channel changes and reading ahead, and tells the other parts why the position changed. Testable in Node. |
 | | `listen.js` | What is played: channels mixed together, and enhanced sound, which lowers steady noise and evens out the loudness. The enhancement runs in the audio worker; exports are not affected. Loads in Node. |
 | Case and hand-off | `project.js`, `review_state.js`, `report.js`, `local.js`, `update.js` | Case files, hand-off ZIPs, WAV writing and hashing; time and note rules, and which transcripts the browser still holds; the review sheet; folders and indexes kept in IndexedDB; update check. |
-| Main screen | `app.js` | Folder, window and loading steps, and `startMain`: creates the views, owns playback, and wires the parts together. |
+| Main screen | `start.js` | The first page, from opening the tool to "Load recording": a folder chosen or dropped, the recordings found in it, what they hold, the time of the accident or a period of one's own, the time zone, the name of the case, the folders opened before, and the lines still kept in this browser. `begin()` hands over the period chosen or says why it cannot be loaded; the page is locked while loading, and `failed()` opens it again with the reason. Loads in Node. |
+| | `app.js` | Loading (AIS and chart files, and turning the files chosen into a session), and `startMain`: creates the views, owns playback, and wires the parts together. |
 | | `areas.js`, `layout.js` | The tree of areas in a layout: split, swap, remove, proportions and the layout file (loads in Node); places the panels by that tree and handles dividers, tabs, enlarging and preferences. Panels change position only; their nodes are never moved. |
 | | `second.js` | The second window: moves the nodes of any panel but the transcript there, keeps styles, language and night colors the same, passes on keys and map drags, and puts the panels back when it closes. |
 | | `editor.js` | The transcript editor. |
@@ -192,11 +194,12 @@ Views are created in the same order as before the split, so event listeners are 
 
 ## Data flow: folder → index → decoding → views
 
-1. **Folder** (`app.js`, step 1): `selectEntries` hands the files to `VDR.indexEntries`; `vdr.js` and the format modules
+1. **Folder** (`start.js`, step 1): `selectEntries` hands the files to `VDR.indexEntries`; `vdr.js` and the format modules
    recognize the format, index audio, logs and screens, and hash every file. `local.js` returns the kept index for an
    unchanged folder. The recording identity is computed from the inventory and content hashes.
-2. **Window** (step 2) and, folded away as optional, **AIS CSV** (step 3, `gatehouse.js`). `S.addAis` takes a CSV after loading, from the map note shown when the window has no AIS targets.
-3. **Load** (step 4): NMEA around the window (`VDR.parseLog` → `navSeries`, `decodeAis`, `conningSeries`,
+2. **Window** (`start.js`, step 2) and, folded away as optional, **AIS CSV** (`app.js`, step 3, `gatehouse.js`). `S.addAis` takes a CSV after loading, from the map note shown when the window has no AIS targets.
+3. **Load** (`app.js`, step 4): `start.begin()` hands over start, end, time of the accident and name of the case; the recording chosen
+   (`cls`, `cover`, its index) is in `S`. Then NMEA around the window (`VDR.parseLog` → `navSeries`, `decodeAis`, `conningSeries`,
    `sourceIndex`), the screen inventory (checked in the integrity worker where needed) and format extras;
    `VDRStream.createStoreAsync` calls `decodeChannel` when audio is needed, which decodes records in the audio worker
    pool and checks hashes and sample counts.
@@ -247,7 +250,7 @@ Views are created in the same order as before the split, so event listeners are 
 2. Recognition in `vdr.js` (`recognizedPath`, `listedPath`, `classify`), stopping when it appears together with another format.
 3. Audio: records in `stream.js`; a new codec also goes into `WORKER_CODECS` in `build.py` and `worker.js`. Existing
    codecs only need records and their alignment (`alignment.js`).
-4. `app.js`: the index cache (`indexFiles`), the folder summary, `readLog`, `readScreenFile` and `screenLabel`.
+4. `start.js`: the folder summary; `app.js`: the index cache (`indexFiles`), `readLog`, `readScreenFile` and `screenLabel`.
 5. Views: screen decoding is dispatched in `radarBlob` in `view_radar.js`; settings notes in `view_streams.js`.
 6. The receipt in `export_wav.js` (`manifest`): `source_format`, the alignment rule and its basis. This text is
    evidence; say whether it is inferred or from vendor documentation.
