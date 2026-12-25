@@ -85,7 +85,8 @@ def test_both_languages_have_the_same_chapters_tables_and_keys():
 
 def test_the_manual_names_the_files_columns_and_keys_the_tool_writes():
     source = "".join((HERE / "src" / name).read_text(encoding="utf-8")
-                     for name in ("editor.js", "handin.js", "i18n_editor.js", "i18n_app.js", "report.js", "export_wav.js", "project.js", "app.js"))
+                     for name in ("editor.js", "handin.js", "i18n_editor.js", "i18n_app.js", "report.js", "export_wav.js", "case_file.js", "merge.js", "package.js",
+                                  "project.js", "app.js"))
     for name, language in (("GUIDE.md", 0), ("GUIDE.en.md", 1)):
         text = (HERE / name).read_text(encoding="utf-8")
         chapter = text[text.index("## 匯出檔的內容" if language == 0 else "## Contents of the exports"):]

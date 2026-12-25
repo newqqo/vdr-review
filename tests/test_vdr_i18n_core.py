@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "scripts/vdr_review/src"
 NODE = shutil.which("node")
 LOCALES = ["zh-TW", "en", "ja", "zh-CN"]
-CORE_MODULES = ["nmea", "ais", "conning", "vdr", "jrc", "review_state", "project", "media", "stream", "player", "gatehouse", "worker", "dsp", "mp3", "vee", "itu"]
+CORE_MODULES = ["nmea", "ais", "conning", "vdr", "jrc", "review_state", "case_file", "merge", "package", "project", "media", "stream", "player", "gatehouse", "worker", "dsp", "mp3", "vee", "itu"]
 pytestmark = pytest.mark.skipif(not NODE, reason="node is not installed")
 
 
@@ -62,14 +62,14 @@ def test_every_referenced_core_key_exists_and_diagnostics_have_no_chinese_fallba
 
 def test_commonjs_core_modules_self_register_without_a_global_i18n_dependency():
     result = run_core("""
-const modules=['vdr','review_state','project','media','stream','gatehouse','dsp'];
+const modules=['vdr','review_state','case_file','merge','package','project','media','stream','gatehouse','dsp'];
 const loaded=modules.map(name=>!!require(SRC+'/'+name+'.js'));
 const I=require(SRC+'/i18n_core.js');
 console.log(JSON.stringify({loaded,same:I===require(SRC+'/i18n.js'),
  locale:I.getLocale(),locales:I.availableLocales(),global:!!global.VDRI18n,
  defaultError:(()=>{try{require(SRC+'/vdr.js').readAudioRecord(new Uint8Array(0),'C1')}catch(e){return e.message}})()}));
 """)
-    assert result["loaded"] == [True] * 7
+    assert result["loaded"] == [True] * 10
     assert result["same"] and not result["global"]
     assert result["locale"] == "zh-TW" and set(result["locales"]) == set(LOCALES)
     assert result["defaultError"] == "錄音檔過短或已截斷"
@@ -161,7 +161,7 @@ const fs=require('node:fs'),vm=require('node:vm'),context={};
 for(const key of ['document','localStorage','fetch','navigator','XMLHttpRequest'])
  Object.defineProperty(context,key,{get(){throw Error('Unexpected access: '+key)}});
 vm.createContext(context);
-for(const file of ['i18n','i18n_core','nmea','ais','conning','jrc','vdr','project','media','stream','gatehouse'])
+for(const file of ['i18n','i18n_core','nmea','ais','conning','jrc','vdr','case_file','merge','package','project','media','stream','gatehouse'])
  vm.runInContext(fs.readFileSync(SRC+'/'+file+'.js','utf8'),context);
 console.log(vm.runInContext(`VDRI18n.setLocale('ja');JSON.stringify({
  message:(()=>{try{VDR.readAudioRecord(new Uint8Array(0),'C1')}catch(e){return e.message}})(),

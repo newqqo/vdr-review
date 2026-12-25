@@ -11,6 +11,9 @@ declare const VDRHldb: typeof import('../src/hldb.js');
 declare const VDRDm100: typeof import('../src/dm100.js');
 declare const VDRVee: typeof import('../src/vee.js');
 declare const VDRItu: typeof import('../src/itu.js');
+declare const VDRCaseFile: typeof import('../src/case_file.js');
+declare const VDRMerge: typeof import('../src/merge.js');
+declare const VDRPackage: typeof import('../src/package.js');
 declare const VDRProject: typeof import('../src/project.js');
 declare const VDRStream: typeof import('../src/stream.js');
 declare const VDRPlayer: typeof import('../src/player.js');
@@ -62,6 +65,9 @@ declare const VDRStart: typeof import('../src/start.js');
 
 // RegExp.escape is new (2025); callers test for it first.
 interface RegExpConstructor { escape?: (text: string) => string }
+// So are fromBase64 and toHex.
+interface Uint8ArrayConstructor { fromBase64?: (text: string) => Uint8Array<ArrayBuffer> }
+interface Uint8Array<TArrayBuffer extends ArrayBufferLike> { toHex?: () => string }
 
 /**
  * What app.js passes to every view's create(): page helpers, the loaded window and the shared clock.

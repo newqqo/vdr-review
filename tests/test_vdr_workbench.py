@@ -490,7 +490,7 @@ def test_workspace_separators_are_keyboard_operable_and_outside_case_data():
     # The layouts' names, the lock and the file are buttons in one menu; nothing of it reaches the case.
     for identity in ("layoutSave", "layoutLock", "layoutExport", "layoutImport", "layoutSecond"):
         assert markup.nodes[identity]["tag"] == "button" and markup.nodes[identity]["details"] == ["layoutMenu"]
-    for name in ("editor.js", "handin.js", "project.js", "report.js", "stream.js"):
+    for name in ("editor.js", "handin.js", "case_file.js", "merge.js", "package.js", "project.js", "report.js", "stream.js"):
         assert "vdrreview:layout" not in Path(SRC, name).read_text(encoding="utf-8")
 
 
