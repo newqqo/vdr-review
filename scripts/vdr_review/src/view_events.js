@@ -33,7 +33,7 @@ function create(deps) {
   const reports = /** @type {Map<string, number[]>} */ (new Map()), ordered = new Set(telegraph.filter(x => x.order === 'O').map(x => x.engine));
   for (const x of telegraph) { const id = telegraphId(x), times = reports.get(id); if (times) times.push(x.t); else reports.set(id, [x.t]); }
   const steady = new Set([...reports].filter(([, times]) => steadyGap(times)).map(([id]) => id));
-  // ---- JRC 的 VDR 事件紀錄（event.evt）：代碼沒有公開，意義依同一份錄音比對推定（見 vdr.js jrcEventMeaning、jrcOldEventMeaning）。JCY-1900 對不上的只列代碼，JCY-1800／1850 對不上的不列。
+  // ---- JRC 的 VDR 事件紀錄（event.evt）：代碼沒有公開，意義依同一份錄音比對推定（見 jrc.js jrcEventMeaning、jrcOldEventMeaning）。JCY-1900 對不上的只列代碼，JCY-1800／1850 對不上的不列。
   // 載入開始時仍在發生的列在開始時間；VDR 開機時會把沒接的輸入與畫面也記成中斷，所以只列設定中啟用的輸入、有錄到的畫面與麥克風。
   const jrcLog = S.jrcEvents, jrcConf = S.jrcConfig, clockSet = Date.UTC(2001, 0, 1);
   const hex = (v, n) => v.toString(16).toUpperCase().padStart(n, '0');
@@ -95,7 +95,7 @@ function create(deps) {
     if (o.kind === 'screen') return S.screens ? !!screenFrame(o.unit) : o.since >= clockSet;
     return o.kind === 'alert' && o.subject !== 'other' && o.since >= clockSet;
   };
-  // 開機那串紀錄（vdr.js 標 boot）多半是狀態重整：只留有變化、且屬於載入開始時也會列出的輸入、畫面與麥克風的；其餘收合，筆數記在啟動那列。
+  // 開機那串紀錄（jrc.js 標 boot）多半是狀態重整：只留有變化、且屬於載入開始時也會列出的輸入、畫面與麥克風的；其餘收合，筆數記在啟動那列。
   const OPEN_STATES = new Set(['raised', 'stopped', 'fail']);
   const bootHidden = (r) => r.boot != null && (r.kind === 'unknown' || r.state === r.prev || (!OPEN_STATES.has(r.state) && !OPEN_STATES.has(r.prev)) || !openShown({ ...r, since: r.t }));
   const bootCount = new Map();

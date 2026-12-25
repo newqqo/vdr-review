@@ -7,7 +7,7 @@ const VDRConningView = (() => {
 'use strict';
 /**
  * Builds the conning rows; tick(t) shows the latest report at or before t.
- * @param {VDRViewContext & { nav?: any }} deps `nav`: merged navigation data (vdr.js navSeries)
+ * @param {VDRViewContext & { nav?: any }} deps `nav`: merged navigation data (nmea.js navSeries)
  */
 function create(deps) {
   const { $, tr, esc, html, sourceLabel, S, queryMs, tNow, nav } = deps;

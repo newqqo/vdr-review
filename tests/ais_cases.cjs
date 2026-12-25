@@ -1,6 +1,6 @@
 'use strict';
 // Fixed Node entry point for test_vdr_ais.py (AIS aids to navigation, base stations, rescue aircraft and safety
-// messages, vdr.js decodeAis). Every identity, name, position and text is invented.
+// messages, ais.js decodeAis). Every identity, name, position and text is invented.
 const SRC = require('node:path').resolve(__dirname, '../scripts/vdr_review/src');
 const V = require(SRC + '/vdr.js'), W = require(SRC + '/view_vessels.js');
 

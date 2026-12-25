@@ -1,6 +1,6 @@
 'use strict';
 // Fixed Node entry point for test_vdr_targets.py: range, bearing, CPA and TCPA of AIS targets, their order and what
-// they said about themselves (view_targets.js, vdr.js decodeAis). Every identity, position and text is invented.
+// they said about themselves (view_targets.js, ais.js decodeAis). Every identity, position and text is invented.
 const SRC = require('node:path').resolve(__dirname, '../scripts/vdr_review/src');
 const T = require(SRC + '/view_targets.js'), V = require(SRC + '/vdr.js'), W = require(SRC + '/view_vessels.js'), D = require(SRC + '/dsp.js');
 const round = (o, n = 3) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, typeof v === 'number' ? +v.toFixed(n) + 0 : v]));

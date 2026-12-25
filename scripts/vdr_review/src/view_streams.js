@@ -21,7 +21,7 @@ function create(deps) {
       + (p.at >= reviewStart() && p.at < reviewEnd() ? '<button type="button" class="etime" data-jump="' + p.at + '">' + esc(fmtDT(p.at).slice(11, 19)) + '</button>' : esc(fmtDT(p.at).slice(0, 19))) + '</li>').join('') + '</ul>';
   };
   // ---- 岸台時間：AIS 岸台廣播自己的 UTC（第 4 型），是船外的時間。不是直接取得 UTC 的岸台只列出，不作參考。----
-  // 岸台參考是清單的第一座直接取得 UTC 的岸台（vdr.js 已排好）。岸台的日期也可能早 1024 週，和 GPS 句子一樣扣除後再比。
+  // 岸台參考是清單的第一座直接取得 UTC 的岸台（ais.js 已排好）。岸台的日期也可能早 1024 週，和 GPS 句子一樣扣除後再比。
   const shoreRef = () => S.streams?.shoreTimes?.find((/** @type {any} */ u) => u.direct);
   const shoreRest = () => { const u = shoreRef(); return u ? clockRest(u, u.median_s) : null; };
   // GPS 句子差很多，岸台卻差不多：不準的是那個 GPS 來源，不是 VDR 時鐘（實例：一份 DM100 匯出的 GPS 句子晚了 8 秒，岸台只差 1 秒）。

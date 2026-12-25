@@ -105,7 +105,7 @@
     for (const x of rows || []) { const k = number(x) + '\n' + part(x), from = source(x); if (!first.has(k)) first.set(k, from); else if (first.get(k) !== from) several.add(number(x)); }
     return x => number(x) + (several.has(number(x)) ? '|' + source(x) : '');
   }
-  // Places whose levers are sent in turn (`place`, vdr.js) are telegraphs of their own: one row would jump between them.
+  // Places whose levers are sent in turn (`place`, conning.js) are telegraphs of their own: one row would jump between them.
   const telegraphKey = (/** @type {any[] | undefined} */ rows) => paired(rows, x => x.port + '|' + x.engine + (x.place == null ? '' : '|' + x.place), x => x.order, x => x.talker);
 
   /**

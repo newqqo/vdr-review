@@ -1,4 +1,4 @@
-"""One device per navigation value (src/vdr.js) on synthetic sentences; the cases are in nav_cases.cjs."""
+"""One device per navigation value (src/nmea.js) on synthetic sentences; the cases are in nav_cases.cjs."""
 from __future__ import annotations
 
 import json

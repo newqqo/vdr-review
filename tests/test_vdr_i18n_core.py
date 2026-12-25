@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "scripts/vdr_review/src"
 NODE = shutil.which("node")
 LOCALES = ["zh-TW", "en", "ja", "zh-CN"]
-CORE_MODULES = ["vdr", "review_state", "project", "media", "stream", "player", "gatehouse", "worker", "dsp", "mp3", "vee", "itu"]
+CORE_MODULES = ["nmea", "ais", "conning", "vdr", "jrc", "review_state", "project", "media", "stream", "player", "gatehouse", "worker", "dsp", "mp3", "vee", "itu"]
 pytestmark = pytest.mark.skipif(not NODE, reason="node is not installed")
 
 
@@ -161,7 +161,7 @@ const fs=require('node:fs'),vm=require('node:vm'),context={};
 for(const key of ['document','localStorage','fetch','navigator','XMLHttpRequest'])
  Object.defineProperty(context,key,{get(){throw Error('Unexpected access: '+key)}});
 vm.createContext(context);
-for(const file of ['i18n','i18n_core','vdr','project','media','stream','gatehouse'])
+for(const file of ['i18n','i18n_core','nmea','ais','conning','jrc','vdr','project','media','stream','gatehouse'])
  vm.runInContext(fs.readFileSync(SRC+'/'+file+'.js','utf8'),context);
 console.log(vm.runInContext(`VDRI18n.setLocale('ja');JSON.stringify({
  message:(()=>{try{VDR.readAudioRecord(new Uint8Array(0),'C1')}catch(e){return e.message}})(),

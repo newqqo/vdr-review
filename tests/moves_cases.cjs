@@ -18,7 +18,7 @@ const rpm = (sec, value, n = 0) => rec(sec, 'd6', `IIRPM,S,${n},${value.toFixed(
 // A value reported every second, given as [from, to, value] stretches.
 const every = (make, ...parts) => parts.flatMap(([a, b, v]) => Array.from({ length: b - a }, (_, i) => make(a + i, v)));
 
-/** Merged navigation data (vdr.js navSeries) with one report a second. */
+/** Merged navigation data (nmea.js navSeries) with one report a second. */
 const navOf = rows => ({ points: Object.fromEntries(['sog', 'stw'].map(key => { const some = rows.filter(o => o[key] != null); return [key, { t: some.map(o => o.utc * 1000), v: some.map(o => o[key]) }]; })) });
 /** The view on these sentences, for so many seconds. */
 function view(records, seconds, nav = navOf([])) {

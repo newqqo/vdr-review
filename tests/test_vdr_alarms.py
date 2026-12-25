@@ -1,4 +1,4 @@
-"""One row for each alarm (alarmTable in src/vdr.js) on invented sentences; the cases are in alarms_cases.cjs."""
+"""One row for each alarm (alarmTable in src/conning.js) on invented sentences; the cases are in alarms_cases.cjs."""
 from __future__ import annotations
 
 import json
