@@ -179,7 +179,7 @@ When an urgent order is read back before it is finished: type the order, press "
 - When you change the channel, the line takes its start and end from what you have just heard on that channel.
 - If a line is on the wrong channel, click its label and pick the right one. The line you have just typed also gets the start and end of what was heard there, and its new time is shown beside the title. "Undo" takes it back.
 - Click any line to edit it; there is no need to change the channel first.
-- When there are lines on a channel you are not listening to, a button such as "Also hear V1 Radio (lines: 8)" appears beside the title "Transcript". Press it to hear that channel and list its lines as well.
+- When there are lines on a channel you are not listening to, a button such as "Also hear V1 Radio (lines: 8)" appears above the list of lines. Press it to hear that channel and list its lines as well.
 - "Choose the times and channels" in "Export" starts with the channels being heard ticked; see [Exporting part of a recording](#exporting-part-of-a-recording). "SRT of this channel" is of the channel in the channel list; the results package has the subtitles and the WAV of each channel with lines, and the review sheet has every channel.
 
 ### Selecting and editing
