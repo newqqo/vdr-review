@@ -1034,7 +1034,34 @@ def test_first_input_is_a_real_channel_bound_cue_without_advanced_mode():
     assert result["cue"]["start"] == 12 and result["cue"]["end"] == 14
     assert result["dirty"] and result["paused"] and result["toolHidden"]
     assert result["data"] == {"channel": "A1", "start": "12", "end": "14"}
-    assert result["label"] == "A1 · 08:00:12 → 08:00:14"
+    assert result["label"] == "記在 08:00:12 → 08:00:14"
+
+
+def test_the_cursor_leaves_a_line_clicked_to_hear_it_again_once_more_than_that_line_was_heard():
+    result = in_row_workbench(r"""
+const sound=(...ranges)=>{for(const [a,b] of ranges)for(let k=a*4;k<b*4;k++)ctx.ENV.A1[k]=k%2?180:140;};
+const play=to=>{while(audioTime<to){audioTime=Math.min(to,audioTime+.25);audioEvent('timeupdate');}};
+const listen=async(from,to)=>{au.currentTime=from;await au.play();play(to);au.pause();await settle();};
+(async()=>{await settle();
+ Element.prototype.focus=function(){document.activeElement=this;};
+ const at=()=>document.activeElement===composer?'box':document.activeElement===subtitleText(1)?'line':'?',seen=[];
+ const see=()=>seen.push([au.currentTime,at()]),again=async to=>{clickSubtitle(1);await listen(au.currentTime,to);see();};
+ sound([10,12],[14,16],[18,20]);
+ await listen(9,12.5);type('Hard to port');key();
+ // The line alone, or also the beginning of what comes after it: the cursor stays for a correction.
+ await again(12.5);await again(13.75);await again(15);
+ // Once the next one was heard out, what is typed is about that.
+ await again(16.5);
+ // Not while the line is being changed.
+ clickSubtitle(1);await au.play();play(13);
+ const text=subtitleText(1);text.value='Hard to port now';rowEvent('input',text);play(16.5);au.pause();await settle();see();
+ // What comes after has its line too: the cursor stays where it was put.
+ composer.focus();await listen(13.5,16.5);type('Midships');key();
+ await again(17);
+ console.log(JSON.stringify({seen,lines:editor.state().A1.map(c=>c.text)}));
+})();""", "for(const ch in known)known[ch].fill(1);ctx.pending=()=>0;")
+    assert result["seen"] == [[12.5, "line"], [13.75, "line"], [15, "line"], [16.5, "box"], [16.5, "line"], [17, "line"]]
+    assert result["lines"] == ["Hard to port now", "Midships"]
 
 
 def test_enter_completes_shift_enter_keeps_multiline_and_ime_enter_is_not_hijacked():
@@ -1208,7 +1235,7 @@ def test_corrected_clock_can_cross_midnight_without_changing_raw_cue_seconds():
  key();console.log(JSON.stringify({label,title,cue:editor.state().A1[0]}));
 })();
 """, "ctx.T0=Date.parse('2026-10-23T15:59:50Z')/1000;ctx.ofs=()=>30;")
-    assert result["label"] == "A1 · 00:00:25 → 00:00:27" and "2026-10-24" in result["title"]
+    assert result["label"] == "記在 00:00:25 → 00:00:27" and "2026-10-24" in result["title"]
     assert result["cue"]["start"] == 5 and result["cue"]["end"] == 7
 
 

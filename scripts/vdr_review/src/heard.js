@@ -124,13 +124,16 @@ function heard({ env, known, tones, rate, from, t, playing = false, back = BACK,
   return phrases(env, known, rate, start, playing ? t + AHEAD : t, level, tones)
     .filter(([s, e]) => t - s >= Math.min(NOTICED, t - start) || e <= t - 1 / rate);
 }
+/** What nobody said: a note in brackets, and the name of the speaker that a text begins with, up to its colon. */
+const UNSAID = /（[^（）]*）|\([^()]*\)|\[[^[\]]*\]|【[^【】]*】|^\s*[^\d：:，。,、.!?！？]{1,20}[：:]/gu;
 /**
  * About how long a text takes to say, in syllables: one for a digit and for each Chinese, Japanese or Korean character,
- * one for three letters of any other script. @param {string} text
+ * one for three letters of any other script. A text that is nothing but a note counts whole. @param {string} text
  */
 function spoken(text) {
+  const said = text.replace(UNSAID, '');
   let n = 0;
-  for (const c of text) n += /[\d\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(c) ? 1 : /\p{L}/u.test(c) ? 1 / 3 : 0;
+  for (const c of /[\p{L}\d]/u.test(said) ? said : text) n += /[\d\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(c) ? 1 : /\p{L}/u.test(c) ? 1 / 3 : 0;
   return Math.max(1, n);
 }
 const lasting = (/** @type {number} */ size) => BREATH + SYLLABLE * size;

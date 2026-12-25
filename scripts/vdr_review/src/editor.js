@@ -165,7 +165,7 @@ function rangeKnown(ch,start,end){const known=KNOWN(ch),R=ENVD.rate;if(!known)re
  for(let k=Math.max(0,Math.floor(start*R));k<Math.min(known.length,Math.ceil(end*R));k++)if(!known[k]&&!gaps.some(([a,b])=>a<(k+1)/R&&b>k/R))return false;return true;}
 const fmtLT=s=>{s=T0+s+OFS()+LT;s=((s%86400)+86400)%86400;const h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=Math.floor(s%60);return String(h).padStart(2,'0')+':'+String(m).padStart(2,'0')+':'+String(x).padStart(2,'0')};
 function parseT(value){
- const input=String(value).trim().replace(',','.');
+ const input=String(value).normalize('NFKC').trim().replace(',','.');
  if(!/^[+-]?(?:\d+:){0,2}(?:\d+(?:\.\d*)?|\.\d+)$/.test(input))return null;
  const fields=input.replace(/^[+-]/,'').split(':').map(Number);
  if(fields.slice(1).some(n=>n>=60))return null;
@@ -250,7 +250,14 @@ function queueTyping(){
  unsynced=true;
  if(pendingWrite!==null)clearTimeout(pendingWrite);
  // Keep candidates in the native control. Do not serialize half-composed text on a timer.
- pendingWrite=composeIME||writingIME?null:setTimeout(save,250);
+ pendingWrite=composeIME||writingIME?null:setTimeout(typingPaused,250);
+}
+// The times shown are already the ones that Enter gives for what is typed so far.
+function typingPaused(){
+ const c=composeCue(),moved=!!c&&times.settle(composeEntry);
+ if(moved)stale(composeEntry.ch);
+ save();
+ if(moved)render();
 }
 function save({restoring=false}={}){if(applying)return;
  indexes=new WeakMap();searching=false;
@@ -333,6 +340,8 @@ const chan=()=>active!=null&&chOf(active)||sel.value;
 const rowChannel=c=>together?together.owner.get(c.id):'';
 // A line is numbered within its own channel, as in the exports.
 const numberOf=(c,i)=>(together?indexFor(linesOn(together.owner.get(c.id))).positions.get(c.id):i)+1;
+// With several channels: the code and what it is ("M1 Bridge"), where the recording says so.
+const named=ch=>[ch,ctx.channelKind?.(ch)].filter(Boolean).join(' ');
 const chName=ch=>(typeof ctx.channelLabels==='function'?ctx.channelLabels(ch):(ctx.channelLabels||{})[ch])||ch;
 function indexFor(arr){
  let index=indexes.get(arr);
@@ -346,12 +355,12 @@ function find(id){
  return shown&&arr[shown.index]===shown.c?shown.c:arr.find(c=>c.id===id);
 }
 let active=null,lastCur=null,composerSelected=false,playbackRowKey='';
-const compose=$('edcompose');let composeEntry=null,composeIME=false,composeBlurred=false,nudgeAt=null;
+const compose=$('edcompose');let composeEntry=null,composeIME=false,composeBlurred=false,nudgeAt=null,revised=false;
 const SKEY=KEY+'_sugg';let SUG=/** @type {any} */({});try{const cached=JSON.parse(localStorage.getItem(SKEY)||'null');if(cached){checkSuggestions(cached);SUG=cached;}}catch(e){}
 const sugOf=c=>{const m=SUG.suggestions&&SUG.suggestions[chOf(c.id)];return m?m[String(c.id)]:null};
 // ---- 講者列 ----
 function renderSpk(){$('spkbar').innerHTML=spks.map((s,i)=>'<button class="chip" data-spk="'+esc(s)+'" style="--c:'+color(s)+'">'+esc(s)+'</button>').join('')+
- '<button class="chip ghost" data-spk="" data-i18n="editor.clearSpeaker">'+esc(tr('clearSpeaker'))+'</button><input id="spkadd" data-i18n-placeholder="editor.newSpeaker" placeholder="'+esc(tr('newSpeaker'))+'" size="6" data-i18n-title="editor.newSpeakerHelp" title="'+esc(tr('newSpeakerHelp'))+'">';
+ '<button class="chip ghost" data-spk="" data-i18n="editor.clearSpeaker">'+esc(tr('clearSpeaker'))+'</button><input id="spkadd" data-i18n-placeholder="editor.newSpeaker" placeholder="'+esc(tr('newSpeaker'))+'" size="11" data-i18n-title="editor.newSpeakerHelp" title="'+esc(tr('newSpeakerHelp'))+'">';
  $('spkadd').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229){const v=e.target.value.trim();if(v&&!spks.includes(v)){spks.push(v);color(v);save();renderSpk();$('spkadd').focus();}}}}
 $('spkbar').addEventListener('click',e=>{const b=e.target.closest('.chip');if(!b)return;setSpk(b.dataset.spk)});
 $('spkbar').addEventListener('contextmenu',e=>{const b=e.target.closest('.chip[data-spk]');if(!b||!b.dataset.spk)return;e.preventDefault();if(confirm(tr('removeSpeaker',{speaker:b.dataset.spk}))){spks=spks.filter(s=>s!==b.dataset.spk);save();renderSpk()}});
@@ -361,12 +370,14 @@ function setSpk(s,c=find(active)){if(!c){flash(()=>ui('action.chooseCue'));retur
 // ---- 清單 ----
 // Keep navigation inside the transcript scroller; following speech must not
 // scroll the outer page and take the moving vessel off screen.
+const BACK_ROOM=38;
 function scrollCueRow(row,center=false,smooth=false){
  const box=list.getBoundingClientRect(),item=row.getBoundingClientRect(),height=list.clientHeight;
  if(!height||!Number.isFinite(item.top)||!Number.isFinite(box.top))return;
- const top=box.top+(list.clientTop||0),bottom=top+height;
+ // The bottom is left free: "Back to playback position" lies there, over the buttons of a line otherwise.
+ const top=box.top+(list.clientTop||0),bottom=top+height-(center?0:BACK_ROOM);
  if(!center&&item.top>=top&&item.bottom<=bottom)return;
- const offset=center?Math.max(0,(height-item.height)/2):(item.top<top||item.height>=height?0:height-item.height);
+ const offset=center?Math.max(0,(height-item.height)/2):(item.top<top||item.height>=bottom-top?0:bottom-top-item.height);
  let target=list.scrollTop+item.top-top-offset;
  target=Math.max(0,Math.min(Math.max(0,list.scrollHeight-height),target));
  if(typeof list.scrollTo==='function')list.scrollTo({top:target,behavior:smooth?'smooth':'auto'});else list.scrollTop=target;
@@ -405,23 +416,23 @@ $('edBackToPlay').addEventListener('click',()=>{followPaused=false;const c=follo
 // its label on the next playback transition even if the cue is off the playhead.
 const pendingStarts=new Set();
 let renderedRows=new Map();
-let playbackFormat='',currentIds=[],marked=null,listLayout=null,outsideNote=null;
+let playbackFormat='',currentIds=[],typedId=null,marked=null,listLayout=null,outsideNote=null;
 const currentCues=t=>indexFor(listed()).between(t,t).filter(c=>t<c.end);
 function playbackRows(force=false,changed=null,here=currentCues(au.currentTime||0)){
- const ids=here.map(c=>c.id),playing=!au.paused;
- const format=VDRI18n.getLocale()+'|'+sel.value+'|'+OFS(),joined=ids.join(','),key=format+'|'+playing+'|'+joined;
+ const ids=here.map(c=>c.id),playing=!au.paused,typed=composeEntry?.id;
+ const format=VDRI18n.getLocale()+'|'+sel.value+'|'+OFS(),joined=ids.join(','),key=format+'|'+playing+'|'+joined+'|'+typed;
  if(!force&&changed==null&&key===playbackRowKey)return;
- const present=new Set(ids),update=force||format!==playbackFormat?renderedRows.keys():new Set(currentIds.concat(ids,changed));
+ const present=new Set(ids),update=force||format!==playbackFormat?renderedRows.keys():new Set(currentIds.concat(ids,changed,typedId,typed));
  if(update instanceof Set)for(const id of pendingStarts)update.add(id);
  pendingStarts.clear();
- playbackFormat=format;playbackRowKey=key;currentIds=ids;
+ playbackFormat=format;playbackRowKey=key;currentIds=ids;typedId=typed;
  list.dataset.currentCues=joined;list.dataset.playingCues=playing?joined:'';
  for(const id of update){
   const entry=renderedRows.get(id);if(!entry)continue;
-  const {row,c}=entry,current=present.has(id),on=current&&playing;
-  row.classList.toggle('cur',current);row.classList.toggle('is-playing',on);row.dataset.playing=String(on);
+  const {row,c}=entry,current=present.has(id),on=current&&playing,open=id===typed;
+  row.classList.toggle('cur',current);row.classList.toggle('is-playing',on);row.classList.toggle('typing',open);row.dataset.playing=String(on);
   row.setAttribute('aria-current',current?'true':'false');
-  const badge=row.querySelector('.cue-playstate');if(badge){badge.hidden=!current;badge.textContent=ui(on?'playback.playing':'playback.currentPosition');}
+  const badge=row.querySelector('.cue-playstate');if(badge){badge.hidden=!current&&!open;badge.textContent=ui(open?'playback.typing':on?'playback.playing':'playback.currentPosition');}
   const button=row.querySelector('.etime');if(button&&c){button.textContent=(on?'⏸ ':'▶ ')+fmtLT(c.start);button.setAttribute('aria-label',ui(on?'playback.playingReplayLabel':'playback.playCueLabel',{time:fmtLT(c.start)}));}
  }
 }
@@ -561,7 +572,7 @@ function updProg(){
  $('edprog').textContent=ui('review.progress',{channel:heardOn().join(tr('channelAnd')),total})+(fresh?tr('newCount',{count:fresh}):'')+(unk?tr('unknownCount',{count:unk}):'');
  // Lines on channels not heard now are not in the list: say so, and offer to hear and list them too.
  const others=unheard();$('edOthers').hidden=!others.channels.length;
- if(others.channels.length){$('edOthers').textContent=tr('otherLines',{channels:others.channels.join('・'),count:others.count});$('edOthers').title=tr('otherLinesHelp');}
+ if(others.channels.length){$('edOthers').textContent=tr('otherLines',{channels:others.channels.map(named).join('・'),count:others.count});$('edOthers').title=tr('otherLinesHelp');}
  $('edbar').style.width=(imported?(imported-left)/imported*100:0)+'%';
  $('edbarBox').hidden=!left;$('nextReview').hidden=!left;
 }
@@ -597,10 +608,10 @@ function startPlaying(){
 // One line, a part of the sound or what was just heard, played by itself and repeated (piece.js).
 const piece=PIECE.create({au,end:ctx.dur||Infinity,line:find,heard:justHeard,jump:nudgeTo,stepped,play:startPlaying,
  changed:on=>{const b=$('edcRepeat');b.classList.toggle('on',on);b.setAttribute?.('aria-pressed',String(on));}});
-// What to hear again when no piece is being played: the line being typed or changed, or the sound just heard.
+// What to hear again when no piece is being played: the line being typed or changed, or the sound that the next line would get, as shown beside the button.
 function justHeard(){
  const c=composeCue()||(editingLine()?find(active):null);if(c)return [c.start,c===composeCue()?times.endOf(composeEntry,c):c.end];
- const t=au.currentTime||0;return times.lastTurn()||[Math.max(0,t-5),Math.max(t,2)];
+ const t=au.currentTime||0;return times.next()||times.lastTurn()||[Math.max(0,t-5),Math.max(t,2)];
 }
 function togglePlay(){if(au.paused){au.play()}else{au.pause()}}
 // Esc first closes an open menu, panel or help sheet; only then does it pause or resume.
@@ -624,7 +635,7 @@ list.addEventListener('pointermove',e=>{if(cuePointer&&Math.abs(e.clientX-cuePoi
 list.addEventListener('pointercancel',()=>{cuePointer=null;});
 document.addEventListener('pointerup',()=>{const pointer=cuePointer;if(pointer)setTimeout(()=>{if(cuePointer===pointer)cuePointer=null;},0);});
 document.addEventListener('pointercancel',()=>{cuePointer=null;});
-list.addEventListener('click',e=>{const pointer=cuePointer;cuePointer=null;if(tool.contains?.(e.target))return;const r=e.target.closest('.er');if(!r)return;const c=find(+r.dataset.id);if(!c)return;
+list.addEventListener('click',e=>{const pointer=cuePointer;cuePointer=null;if(tool.contains?.(e.target)||e.detail>1&&e.target.closest('button'))return;const r=e.target.closest('.er');if(!r)return;const c=find(+r.dataset.id);if(!c)return;
  if(+r.dataset.id!==active||composerSelected)select(c.id);
  if(e.target.closest('[data-a=play]')){playCue(c);return;}if(e.target.closest('[data-a=acc]')){acceptSug(c);return;}
  const pick=e.target.closest('[data-a=spk],[data-a=ch]');if(pick){openRowMenu(pick.dataset.a,c,pick);return;}
@@ -680,7 +691,7 @@ list.addEventListener('scroll',()=>{if(rowMenuFor&&Math.abs(rowMenuFor.anchor.ge
 function acceptSug(c){const g=sugOf(c);if(!g){flash(()=>tr('noSuggestion'));return}snapCue(c);c.spk=g.spk;save();updRow(c);drawStrip()}
 list.addEventListener('input',e=>{
  if(!e.target.classList.contains('tx'))return;
- invalidateRow(+e.target.closest('.er').dataset.id);
+ revised=true;invalidateRow(+e.target.closest('.er').dataset.id);
  const row=e.target.closest('.er'),c=find(+row.dataset.id);
  if(!c||e.target.value===c.text)return;
  if(typingCue!==c){snapCue(c);typingCue=c;}
@@ -785,8 +796,11 @@ function joinNext(arr,first){
  return {show:keep};
 }
 const EDITS={
- setS({c,now}){touched(c);c.start=now;if(c.end<c.start+0.1)c.end=c.start+1;return {sort:true};},
- setE({c,now}){touched(c);c.end=Math.max(now,c.start+0.1);return {};},
+ setS({c,now}){touched(c);const whole=LINES.startAt(c,now,ctx.dur||Infinity);return {sort:true,say:()=>tr(whole?'lineMoved':'startSet',{time:fmtLT(c.start)})};},
+ setE({c,now}){
+  if(now<c.start+0.1)return refuse('endTooEarly');
+  touched(c);c.end=now;return {say:()=>tr('endSet',{time:fmtLT(c.end)})};
+ },
  trim({c,ch}){
   if(!LINES.trim(c,soundOf(ch)))return refuse('trimNoActivity');
   return {sort:true,show:c,still:true,say:()=>tr('trimDone')};
@@ -825,10 +839,11 @@ const EDITS={
   return {sort:true,show:own,say:()=>tr('extractDone')};
  },
  rep({c,arr,i,now}){const said=LINES.readback(c,now,ctx.dur||Infinity,nextId);arr.splice(i+1,0,said);return {sort:true,show:said,say:()=>tr('readbackAdded')};},
+ above({c,arr,i}){const all=listed(),own=LINES.above(c,all[all.indexOf(c)-1],nextId);arr.splice(i,0,own);return {sort:true,show:own,type:true};},
  dup({c,arr,i}){const other=LINES.overlap(c,nextId);arr.splice(i+1,0,other);return {show:other,type:true};},
  mergeP:({arr,i})=>joinNext(arr,i-1),
  merge:({arr,i})=>joinNext(arr,i),
- del({c,arr,i}){arr.splice(i,1);relink(new Set([c.id]));active=null;return {};},
+ del({c,arr,i,ch}){times.deleting(c,ch);arr.splice(i,1);relink(new Set([c.id]));active=null;return {};},
  add({arr}){
   const last=ctx.dur||Infinity,start=Math.min(au.currentTime||0,Math.max(0,last-0.4)),c=LINES.blank(nextId(),{start,end:Math.min(start+2,last)});
   arr.push(c);
@@ -869,7 +884,8 @@ function act(a){
  if(done.say)flash(done.say);
  save();
 }
-$('edtool').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.mark){const c=find(active);if(c)(b.dataset.mark==='unclear'?toggleUnclear:doneWith)(c);return}if(b.dataset.a)act(b.dataset.a)}); // playing on is no edit
+// A double click counts once: a mark would go on and off again, and the second press of one on a line lands on whatever button came up there.
+$('edtool').addEventListener('click',e=>{const b=e.target.closest('button');if(!b||e.detail>1)return;if(b.dataset.mark){const c=find(active);if(c)(b.dataset.mark==='unclear'?toggleUnclear:doneWith)(c);return}if(b.dataset.a)act(b.dataset.a)}); // playing on is no edit
 // Undo leaves the cursor where it was, in a line or in the typing box.
 $('edundo').addEventListener('mousedown',e=>e.preventDefault());
 // The open options would cover the line that is added.
@@ -877,13 +893,14 @@ $('edadd').onclick=()=>{$('viewOptions').open=false;act('add')};$('edundo').oncl
 // Direct entry is already a real, channel-bound cue while typing. There is no
 // separate unsaved draft that could be omitted by save/export or a channel jump.
 function composeCue(){return !composeEntry?null:heardOn().includes(composeEntry.ch)?find(composeEntry.id):linesOn(composeEntry.ch).find(c=>c.id===composeEntry.id);}
-// What was set while the line was still being typed is undone by itself later: those steps get the finished text.
-function finishSteps(c){
+// What was set while the line was still being typed is undone by itself later: those steps get the finished text, and the speaker
+// that was typed with it.
+function finishSteps(c,who){
  const from=UNDO.findLastIndex(u=>u.added===c.id);
  if(from>=0)for(const u of UNDO.slice(from+1)){
-  if(u.cue?.id===c.id){u.cue.text=c.text;continue;}
+  if(u.cue?.id===c.id){Object.assign(u.cue,{text:c.text},who);continue;}
   const old=u.data?.find(x=>x.id===c.id);if(!old)continue;
-  old.text=c.text;
+  Object.assign(old,{text:c.text},who);
   const s=times.keep(composeEntry.ch);
   if(composeEntry.loose)old.end=times.endOf(composeEntry,old,true);
   else if(s&&u.stretch){Object.assign(u.stretch,{phrases:s.phrases,before:s.before});u.typing=true;}
@@ -905,7 +922,7 @@ const times=TYPED.create({channels:heardOn,channel:()=>picked&&heardOn().include
 function renderChannels(ch){const box=$('edcomposeCh'),on=heardOn(),many=on.length>1,key=many?on.join('|')+'|'+ch+'|'+VDRI18n.getLocale():'';
  if((box.dataset.key||'')===key)return;
  box.dataset.key=key;box.hidden=!many;
- box.innerHTML=many?on.map(x=>'<button type="button" data-ch="'+esc(x)+'" aria-pressed="'+(x===ch)+'" title="'+esc(chName(x))+'">'+esc(x)+'</button>').join(''):'';}
+ box.innerHTML=many?on.map(x=>'<button type="button" data-ch="'+esc(x)+'" aria-pressed="'+(x===ch)+'" title="'+esc(chName(x))+'">'+esc(named(x))+'</button>').join(''):'';}
 const brief=(c,max=40)=>{const said=(c.text||'').trim();return fmtLT(c.start)+' '+(said.length>max?said.slice(0,max)+'…':said);};
 function renderComposer(){
  const hint=steps.stopped?'ui.typeNext':'workbench.typePlaceholder';
@@ -919,7 +936,7 @@ function renderComposer(){
  for(const [id,on] of [['edcOverlap',!!target?.ovl],['edcUnclear',!!target&&HEARD.mark(target)==='unclear']]){const b=$(id);b.disabled=!target;b.classList.toggle('on',!!on);b.setAttribute?.('aria-pressed',String(on));
   const hint=ui(id==='edcOverlap'?'ui.overlapNow':'ui.unclearHint');b.title=target&&!c&&said?tr('markLine',{hint,line:brief(target)}):hint;}
  const box=$('edcomposer');box.dataset.channel=ch;box.dataset.start=String(start);box.dataset.end=end==null?'':String(end);
- $('edcomposeTime').textContent=(heardOn().length>1?'':ch+' · ')+fmtLT(start)+(end==null?'':' → '+fmtLT(end));
+ $('edcomposeTime').textContent=tr('goesAt',{time:fmtLT(start)+(end==null?'':' → '+fmtLT(end))});
  const speaker=$('edcSpeaker');speaker.disabled=!target;speaker.textContent=c?.spk||ui('ui.speaker');speaker.classList.toggle('on',!!c?.spk);
  $('edcomposeTime').title=tr(c?'composeRange':'composeAnchor')+(end==null?fmtDate(start,OFS()):tr('timeRangeLong',{start:fmtDate(start,OFS()),end:fmtDate(end,OFS())}));
  $('edcomposeAdd').disabled=!compose.value.trim()||composeIME;}
@@ -934,13 +951,22 @@ function dropDraft(){const entry=composeEntry;if(!entry)return;composeEntry=null
 function finishCompose(refresh=true){const c=composeCue();if(!composeEntry)return;
  if(c&&!(c.text||'').trim()){dropDraft();compose.value='';composeBlurred=false;renderComposer();return;}
  nudgeAt=null;
- if(c){finishSteps(c);const placed=times.finish(composeEntry,c);stale(composeEntry.ch);
+/** @type {number[]} */
+ let moved=[];
+ // "Captain: hard to port" names the speaker, unless another one was chosen.
+ const by=c&&LINES.saidBy(c.text,spks),who=by&&(!c.spk||c.spk===by.spk)?by:null;
+ if(c){if(who)Object.assign(c,who);
+  finishSteps(c,who);const before=composeEntry.undo.times||[],placed=times.finish(composeEntry,c);stale(composeEntry.ch);
+  moved=before.filter(([id,start])=>{const x=find(id);return !!x&&fmtLT(x.start)!==fmtLT(start);}).map(([id])=>id);
   if(!refresh)for(const {id,start} of placed){const row=renderedRows.get(id)?.row,b=row?.querySelector('.etime'),since=row?.querySelector('.elt');
    if(b)b.textContent='▶ '+fmtLT(start);if(since)since.textContent=fmtT(start);}}
  composeEntry=null;compose.value='';composeBlurred=held=false;
  save();if(refresh)render();else{
-  const text=c&&list.querySelector('.er[data-id="'+c.id+'"] .tx');if(text&&text.value!==c.text){invalidateRow(c.id);text.value=c.text;autosize(text);}
-  updProg();drawStrip();drawWave();renderComposer();}}
+  const row=c&&renderedRows.get(c.id)?.row,text=row?.querySelector('.tx');if(text&&text.value!==c.text){invalidateRow(c.id);text.value=c.text;autosize(text);}
+  const name=who&&row?.querySelector('.espk');if(name){name.textContent=c.spk;name.style.setProperty('--c',color(c.spk));}
+  playbackRows();updProg();drawStrip();drawWave();renderComposer();}
+ // A line typed for the same speech has moved others: their new times light up for a moment.
+ for(const id of moved){const b=renderedRows.get(id)?.row.querySelector('.etime');b?.classList.add('moved');}}
 // Opens a line for what was heard up to that moment, on the channel that new lines go to.
 function openLine(text,at,more=/** @type {any} */({})){
  const c=LINES.blank(uid++,{text,...more});
@@ -958,15 +984,17 @@ function lineTo(ch){
  dropDraft();openLine(text,e.at,more);Object.assign(composeEntry,{steps:e.steps,again:e.again});save();render();
 }
 function moveLine(c,ch){
- const from=chOf(c.id);if(from===ch||!heardOn().includes(ch))return;
+ const from=chOf(c.id),was=fmtLT(c.start);if(from===ch||!heardOn().includes(ch))return;
  rememberEdit(times.move(c,from,ch));stale(from);stale(ch);save();render();select(c.id,true);
+ if(fmtLT(c.start)!==was)flash(()=>tr('movedTo',{channel:ch,time:fmtLT(c.start)}));
 }
 function inputCompose(){let c=composeCue();
  // A space in the empty box plays or pauses, full-width ones from an input method included.
  if(!c&&!composeIME&&/^[ \u3000]$/.test(compose.value)){compose.value='';togglePlay();}
  if(!c){if(!compose.value.trim()){renderComposer();return;}
   openLine(compose.value,undefined,readbackOf?{repOf:readbackOf}:{});
-  if(!composeIME&&uid===2&&Object.values(state).every(arr=>arr.length<2))save();
+  // The first line of a case is kept at once.
+  if(!composeIME&&uid===2&&Object.values(state).every(arr=>arr.length<2))typingPaused();
   else queueTyping();
   render();
  }else if(!compose.value.trim()){dropDraft();
@@ -1005,7 +1033,10 @@ $('edcomposeCh').addEventListener('click',e=>{const b=e.target.closest('[data-ch
 const inText=n=>!!n&&(n.isContentEditable||n.tagName==='TEXTAREA'||n.tagName==='INPUT'&&!/^(range|checkbox|radio|button)$/.test(n.type||''));
 function readyToType(){if(typeof matchMedia==='function'&&matchMedia('(pointer: coarse)').matches)return;
  if(!inText(document.activeElement)&&!document.querySelector?.('dialog[open]'))compose.focus?.({preventScroll:true});}
-au.addEventListener('play',()=>{if(composeEntry)composeEntry.resumed=true;readyToType();});
+au.addEventListener('play',()=>{revised=false;if(composeEntry)composeEntry.resumed=true;readyToType();});
+// A line clicked to hear it again keeps the cursor for a correction, until more was heard than that line: what is typed then is new.
+au.addEventListener('pause',()=>{const text=document.activeElement,c=!revised&&text?.classList?.contains?.('tx')?find(+text.closest('.er').dataset.id):null;
+ if(c&&times.past(c))compose.focus({preventScroll:true});});
 for(const id of ['ts','te'])$(id).addEventListener('change',e=>{const c=find(active);if(!c)return;const v=parseT(e.target.value);if(v==null||!Number.isFinite(v)||(id==='ts'?v>=c.end:v<=c.start)){flash(()=>tr('invalidRange'));updTool();return}
  snap();if(id==='ts')c.start=v;else c.end=v;touched(c);sortCues();save();render()});
 // Enter in a line, or its Confirm button: the line is right. An imported one leads on to the next to confirm;

@@ -130,16 +130,23 @@ const chInputs = (ch) => {
 // bare: the code and the inputs only, without positions or rate (narrow places such as the waveform panel, #78).
 // .vee: the name and state in the recorder settings, known once a window is loaded.
 const infoPlace = (info) => [info.position, info.enabled === false ? tr('channel.off') : ''].filter(Boolean).join(' ');
+// 錄音裡有寫是麥克風還是 VHF 時，另以「駕駛台」「無線電」稱呼；位置寫的是別的艙間的麥克風不稱駕駛台。
+const ELSEWHERE = /\bE\.?\/?R\b|\bE\.?C\.?R\b|\bC\.?C\.?R\b|engine|cargo|steering gear|機艙|機控|貨控|舵機|機関|荷役/i;
+const chKind = (ch) => {
+  const info = S.cls?.channelInfo?.[ch], kind = info ? info.kind : ch[0] === 'C' ? 'VHF' : 'MIC';
+  return kind === 'VHF' ? tr('channel.radio') : kind === 'MIC' && !ELSEWHERE.test(chPlaces(ch)) ? tr('channel.bridge') : '';
+};
 const chLabel = (ch, rate, full = false, bare = false) => {
   const info = S.cls?.channelInfo?.[ch], rateText = rate ? tr('channel.rate', { rate: rate / 1000 }) : '';
+  const channel = [ch, bare ? '' : chKind(ch)].filter(Boolean).join(' ');
   if (info) {
     // The place comes first: the channel list is narrow and cuts off the end. "Audio 1" says no more than A1, so a place replaces it.
     const place = bare ? '' : infoPlace(info);
     const input = info.mixed ? tr(bare ? 'channel.mixedInputs' : 'channel.mixed', { kind: info.kind, first: info.inputs?.[0], last: info.inputs?.[info.inputs.length - 1] })
       : place && info.kind === 'Audio' ? '' : info.kind + ' ' + info.number;
-    return tr('channel.info', { channel: ch, list: [place, input].filter(Boolean).join(tr('channel.sep')), rate: rateText });
+    return tr('channel.info', { channel, list: [place, input].filter(Boolean).join(tr('channel.sep')), rate: rateText });
   }
-  const nums = chInputs(ch), kind = ch[0] === 'C' ? 'VHF' : 'MIC', label = tr('channel.label', { channel: ch, kind, first: nums[0], last: nums[nums.length - 1], rate: rateText });
+  const nums = chInputs(ch), kind = ch[0] === 'C' ? 'VHF' : 'MIC', label = tr('channel.label', { channel, kind, first: nums[0], last: nums[nums.length - 1], rate: rateText });
   const places = full ? chPlaces(ch) : '';
   return places ? label + tr('channel.positions', { list: places }) : label;
 };
@@ -1589,7 +1596,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     editor?.leave(); location.reload();
   };
   activeEditor = editor = Editor.init({ au, sel, channels: Object.keys(CHS), T0, LT: TZ, ENV, ENVR: DSP.ENV_RATE, VHF, KEY, NAME, orderedIntervals: true,
-    channelShort: ch => chLabel(ch, 0, false, true),
+    channelShort: ch => chLabel(ch, 0, false, true), channelKind: chKind,
     investigationEventsCsv, unresolvedNotes: notes.unresolved,
     recordingId: S.identity, contentId: S.contents, keptAs: S.keptAs, bundleEntries, bundleFits, downloadArchive, exportClip, exportRange, wav: (ch) => CHS[ch], extra, defaultExtra, exports: (list) => list ? (exportHistory = list) : exportHistory, forgetLocal: async () => { for (const id of new Set([S.identity, S.keptAs])) await VDRLocal.forgetRecording(id); await renderRecent(); },
     caseFile: { get: () => VDRLocal.caseFile(KEY), keep: (handle, mark) => VDRLocal.rememberCase(KEY, { identity: S.keptAs, handle, mark }, Date.now()).catch(() => {}) }, ofs: clock.offset, legacy, dur: DUR, gaps: (ch) => (CHS[ch] ? CHS[ch].qa.gaps : []), pending: ch => CHS[ch]?.qa.pending_records || 0, envKnown: ch => CHS[ch]?.envKnown, tones: ch => CHS[ch]?.tones, coverage: coverageInfo,

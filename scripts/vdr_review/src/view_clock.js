@@ -59,6 +59,10 @@
     // ---- The field to go to a time ----
     const go = $('go');
     go.addEventListener('input', () => go.setCustomValidity(''));
+    // The first click selects the time asked for before, so that what is typed takes its place.
+    let entered = false;
+    go.addEventListener('focus', () => { entered = true; });
+    go.addEventListener('click', () => { if (entered && go.selectionStart === go.selectionEnd) go.select(); entered = false; });
     go.addEventListener('keydown', (/** @type {any} */ e) => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); $('gobtn').click(); } });
     $('gobtn').onclick = () => {
       // "+1:20" counts from the start of the period.

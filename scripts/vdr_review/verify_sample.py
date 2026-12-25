@@ -1421,7 +1421,7 @@ def carry_on(browser, html: Path, folder: Path) -> dict:
         enable_virtual_project_file(page)
         line("M1", "16:00:17", "Midships")
         line("V1", "16:00:51", "Pushing full holding there")
-        assert texts() == ["Pushing full holding there"] and others.inner_text() == "＋M1 1 句", (texts(), others.inner_text())
+        assert texts() == ["Pushing full holding there"] and others.inner_text() == "一起聽 M1 駕駛台（1 句）", (texts(), others.inner_text())
         page.locator("#ch").select_option("M1")
         others.click()
         page.wait_for_function("document.querySelectorAll('#edlist .tx').length === 2")
@@ -1470,7 +1470,7 @@ def carry_on(browser, html: Path, folder: Path) -> dict:
         page.wait_for_function("document.getElementById('clock').textContent.startsWith('16:00:51')")
         assert page.evaluate("[document.getElementById('ch').value, __vdrReview.player.channel, __vdrReview.player.paused]") == ["V1", "V1", True]
         page.locator("#ch").select_option("M1")
-        assert others.is_visible() and texts() + [others.inner_text()] == ["Midships", "＋V1 2 句"], (texts(), others.inner_text())
+        assert others.is_visible() and texts() + [others.inner_text()] == ["Midships", "一起聽 V1 無線電（2 句）"], (texts(), others.inner_text())
         page.evaluate(CASE_FILE_JS, json.dumps(saved, ensure_ascii=False))
         page.locator("#loadP").click()
         page.wait_for_function("document.getElementById('edsave').textContent.includes('已開啟主檔')")

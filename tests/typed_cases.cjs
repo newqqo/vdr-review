@@ -12,9 +12,9 @@ function sound(length, ranges, low = false) {
 /** Somebody at the desk: listens, goes back, types. The first channel is heard and typed on until told otherwise. */
 function desk(channels, { end = 120, low = false, held = false, steps = { mode: 'all', at: () => null, before: () => null } } = {}) {
   const names = Object.keys(channels), env = Object.fromEntries(names.map(ch => [ch, sound(end, channels[ch], low)])), state = Object.fromEntries(names.map(ch => [ch, []]));
-  let at = 0, playing = false, heard = [names[0]], chosen = names[0], uid = 1, loop = null, entry = null, open = null;
+  let at = 0, playing = false, heard = [names[0]], chosen = names[0], uid = 1, loop = null, entry = null, open = null, picked = held;
   const undone = [];
-  const times = T.create({ channels: () => heard, channel: () => chosen, held: () => held, lines: ch => state[ch], nextId: () => uid, sound: ch => ({ env: env[ch] }), rate: RATE, end,
+  const times = T.create({ channels: () => heard, channel: () => chosen, held: () => picked, lines: ch => state[ch], nextId: () => uid, sound: ch => ({ env: env[ch] }), rate: RATE, end,
     now: () => at, playing: () => playing, replay: () => loop, steps });
   const find = text => names.flatMap(ch => state[ch].map(c => ({ ch, c }))).find(x => x.c.text === text);
   const me = {
@@ -25,6 +25,8 @@ function desk(channels, { end = 120, low = false, held = false, steps = { mode: 
     back(by) { at = Math.max(0, at - by); if (entry) entry.resumed = true; times.went(at, true, entry); return me; },
     hear(...chs) { heard = chs; if (!chs.includes(chosen)) chosen = chs[0]; times.hearing(); return me; },
     on(ch) { chosen = ch; return me; },
+    /** The channel of the very next line. */
+    pick(ch) { chosen = ch; picked = true; return me; },
     again(from, to) { loop = to == null ? null : { from, to }; return me; },
     type(text, same = false) {
       if (entry) { open.text = text; times.more(entry, open); return me; }
@@ -32,7 +34,17 @@ function desk(channels, { end = 120, low = false, held = false, steps = { mode: 
       entry = times.open(open, undefined, same); undone.push(entry.undo);
       return me;
     },
-    enter() { if (entry) times.finish(entry, open); entry = open = null; return me; },
+    enter() { if (entry) { times.finish(entry, open); picked = held; } entry = open = null; return me; },
+    /** Typing pauses with the line still open. */
+    rest() { if (entry) times.settle(entry); return me; },
+    // A click on a line goes to its start.
+    remove(text, click = true) {
+      const { ch, c } = find(text);
+      if (click) me.jump(c.start);
+      undone.push({ ch, stretch: times.keep(ch), data: state[ch].map(x => ({ ...x })) });
+      times.deleting(c, ch); state[ch] = state[ch].filter(x => x !== c);
+      return me;
+    },
     say(text, same) { return me.type(text, same).enter(); },
     move(text, to) { const { ch, c } = find(text); undone.push(times.move(c, ch, to)); return me; },
     atOnce(text) { const { ch, c } = find(text); undone.push(times.overlap(c, ch, entry?.id)); return me; },
@@ -117,6 +129,44 @@ const cases = {
   order() {
     const begin = () => desk({ A: [[10, 12], [13, 14], [15, 17]], B: [] }).hear('A', 'B').play(14.3).say('Aye').jump(9).play(18.5).say('Hard to starboard').type('Ocean'), all = begin().lines();
     return { all, deleted: begin().undo().lines(), moved: begin().enter().move('Ocean', 'B').lines().A };
+  },
+  // While typing pauses the lines already have the times that Enter gives.
+  rests() {
+    const two = () => desk({ A: [[10, 12], [13.5, 14.5]] }).play(15), first = () => two().type('Hard to port'), second = () => first().enter().type('Aye');
+    const of = d => { const open = d.lines(), rest = d.rest().lines(), more = d.rest().lines(); return { open, rest, more, done: d.enter().lines() }; };
+    // Where nothing was said there is nothing to share. A line can be taken back after a pause as before.
+    const quiet = desk({ A: [] }).play(5).type('Quiet').play(9).rest(), undone = second().rest().undo().lines();
+    return { first: of(first()), second: of(second()), quiet: quiet.lines(), undone };
+  },
+  // What nobody said does not count for how long a text is: who speaks, with a colon at the beginning, and notes in brackets.
+  unsaid() {
+    const given = text => desk({ A: [[10, 11], [13.5, 14.3]] }).play(15).say(text).lines().A[0].slice(1);
+    return Object.fromEntries(['Aye', 'Captain: Aye', '船長：Aye', 'Aye (all right, carry on as you are)', 'Aye（知道了，照這樣走）', '(alarm bell)', 'All right, carry on as you are', 'At 12:30 we had it all'].map(t => [t, given(t)]));
+  },
+  // Deleted and typed anew where it was, with nothing played: the same time, whatever else was said near it.
+  anew() {
+    const three = () => desk({ A: THREE }).play(12.5).say('first').play(22.5).say('secnd').play(33).say('third');
+    const d = three().remove('secnd'), shown = d.next(), lines = d.say('second').lines(), undone = d.undo().next(), back = d.undo().lines(), again = d.next();
+    // One letter typed and taken out again; the sound played on with the line open.
+    const letter = three().remove('secnd').type('s').undo().say('second').lines(), on = three().remove('first').type('fi').play(23).type('first line').enter().lines();
+    // Two lines for the same speech share it by their lengths.
+    const shared = () => desk({ A: [[10, 14]] }).play(15).say('Hard to port').say('Stop'), split = [shared().lines(), shared().remove('Stop').say('Stop engine now').lines()];
+    // A shorter text leaves more to the line before it; taken back, that one is as it was.
+    const parts = () => desk({ A: [[10, 11.5], [12, 13.4], [14, 15.6]] }).play(16).say('Steady now').say('Steady as she goes now').remove('Steady as she goes now', false), shorter = () => parts().say('No');
+    const moved = [parts().lines(), shorter().lines(), shorter().undo().lines()];
+    // A line for something else after it, with nothing played either.
+    const next = three().remove('secnd').say('second').say('fourth').lines();
+    // Played since, or the sound stands somewhere else: as for any other line.
+    const played = three().remove('secnd').play(22.5).say('second').lines(), away = three().remove('secnd').jump(33).next(), far = [three().next(), three().remove('first', false).next()];
+    return { shown, lines, undone, back, again, letter, on, split, moved, next, played, away, far };
+  },
+  // Typed on the wrong channel, deleted, and typed anew on the one picked for it.
+  anewThere() {
+    const both = () => desk({ A: [[30, 32]], B: [[10, 12], [20, 22]] }).hear('A', 'B').play(12.5).say('first').play(22.5).say('second'), d = both().remove('first');
+    const same = [d.times.goesTo(), d.next()], picked = both().remove('first').pick('A').say('first').lines();
+    // That channel is not heard any more.
+    const unheard = both().remove('first').hear('A');
+    return { same, picked, unheard: [unheard.times.goesTo(), unheard.next()] };
   },
   long() {
     // One run of sound without a pause: typed in the middle of it, and again at its end.

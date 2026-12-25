@@ -51,7 +51,7 @@ def test_a_note_without_its_date_from_another_period_is_on_the_nearest_day():
 
 
 def test_four_or_six_digits_are_a_time_of_day():
-    assert case("digits") == ["11:59", "11:59:30", "11:59", "00:10", "123", "12345", "2030-01-01 1159", "+90", ""]
+    assert case("digits") == ["11:59", "11:59:30", "11:59", "00:10", "123", "12345", "2030-01-01 1159", "+90", ""] + ["11:59", "11:59:30"]  # also as an input method gives them
 
 
 def test_an_empty_time_zone_is_not_utc():

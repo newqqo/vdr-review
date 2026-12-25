@@ -68,6 +68,13 @@ function wordEnd(text, at) {
   while (b < text.length && /[。．.，,、？?！!；;：:]/.test(text[b])) b++;
   return b;
 }
+/** Upper or lower case and the width of letters make no difference in a name. @param {string} name */
+const plain = name => name.normalize('NFKC').trim().toLowerCase();
+/** A text that begins with one of the speakers and a colon: who that is and what was said. @param {string} text @param {string[]} speakers @returns {{ spk: string, text: string } | null} */
+function saidBy(text, speakers) {
+  const [, name, said] = /^([^：:]+)[：:]\s*(\S[^]*)$/.exec(text) || [], spk = name && speakers.find(x => plain(x) === plain(name));
+  return spk ? { spk, text: said } : null;
+}
 /** Where a text is to be cut: at the cursor, or near the middle when there is none. @param {string} text @param {number | null} cursor */
 const cutAt = (text, cursor) => cursor == null ? nearBreak(text, Math.floor(text.length / 2)) : wordEnd(text, cursor);
 
@@ -138,10 +145,29 @@ function readback(c, now, end, nextId) {
   if (inside) c.end = now;
   return blank(nextId(), { start, end: Math.min(end, start + long), text: c.text || '', repOf: c.id });
 }
+/**
+ * An empty line for what was said just before this one: from the end of the line listed above it, two seconds earlier at the most.
+ * @param {Line} c @param {Line | undefined} over the line above @param {() => number} nextId @returns {Line}
+ */
+function above(c, over, nextId) {
+  const start = Math.max(0, c.start - 2, Math.min(over ? over.end : 0, c.start - 0.1), over ? Math.min(over.start, c.start) : 0);
+  return blank(nextId(), { start, end: Math.max(c.start, start + 0.1) });
+}
 /** Somebody else at the same time. @param {Line} c @param {() => number} nextId @returns {Line} */
 function overlap(c, nextId) {
   c.ovl = true;
   return { id: nextId(), start: c.start, end: c.end, spk: '', text: '', ...origin(c), st: c.st === 1 ? 1 : 0, ovl: true };
+}
+/**
+ * A line is to begin at `now`. Past its end, or further before it than the line is long and more than 5 s, that is another place:
+ * the whole line goes there. Otherwise only its start moves.
+ * @param {Line} c @param {number} now @param {number} end the end of the period @returns {boolean} whether the whole line has moved
+ */
+function startAt(c, now, end) {
+  const long = c.end - c.start, whole = now > c.end - 0.1 || c.start - now > Math.max(5, long);
+  c.start = Math.min(now, end - 0.1);
+  if (whole) c.end = Math.min(end, c.start + Math.max(0.1, long));
+  return whole;
 }
 /** The start and end brought to the first and last sound inside the line; false when there is none. @param {Line} c @param {Sound} sound */
 function trim(c, { env, rate }) {
@@ -217,6 +243,6 @@ function undone(before, after) {
   return what ? [what[0], changed[0]] : ['undone', null];
 }
 
-const api = { blank, sentences, cutAt, split, bySentence, bySound, extract, readback, overlap, trim, join, relink, undone };
+const api = { blank, sentences, saidBy, cutAt, split, bySentence, bySound, extract, readback, above, overlap, startAt, trim, join, relink, undone };
 if (inNode) module.exports = api; else root.VDRLines = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -100,6 +100,7 @@ By default there is no basemap: the map draws latitude and longitude lines and m
 12. The ship's state at this moment.
 
 - The playback bar has play/pause, −10, −3, +3, +10, the channel, the speed (0.5×–8×) and the jump field. The speed is kept when you change channel or segment. 4× and 8× are for running quickly through the track, radar screens and curves; use 2× or slower to transcribe.
+- A channel that the settings of the recording give as a microphone or as VHF has "Bridge" or "Radio" after its code, followed by the place of the microphone and the inputs; where nothing is given there is only the code.
 - The menu to the right of the speed is the playback mode: "Continuous" plays on; "Skip silence" jumps over two seconds or more without sound; "Stop after each" stops when a stretch of speech ends, see "[Typing stretch by stretch](#typing-stretch-by-stretch)".
 - In the jump field, enter "2026-01-01 00:10:00", or the time alone ("0010" and "001000" work too). "+1:20" means 1 minute 20 seconds from the start of the range. After the jump the cursor is in the typing box, so Space plays.
 - When the progress bar has focus, the arrow keys move 1 second, PageUp/PageDown move 1 minute, and Home/End go to the start and end. Dragging with the mouse gives steps as fine as 0.1 second.
@@ -134,15 +135,16 @@ Below the playback bar are the position, heading, speed, rudder angle, telegraph
 
 - Press "Play" and the cursor is in the typing box. Type what you hear. Enter finishes a line; Shift+Enter adds a line break. Enter while choosing characters in an input method does not finish the line.
 - While the box is empty, the space bar plays or pauses. It does so after a mouse click on a button as well; on a button reached with Tab it presses that button.
-- A line takes its start and end from the speech you have just heard and not typed yet, not from when you began typing; waiting a few seconds to be sure that nobody says more is fine. The box first shows the time of the last words heard; when the line is finished, it gets the piece of sound that is about as long as its text. You can also listen to a few sentences and then type them together: speech heard in the last 60 seconds and not typed yet is considered. An answer in a low voice, too faint for the activity bands, is looked for as well. If no sound is found, the line starts at the current position. The beeps of an alarm and the sound of a buzzer, which keeps the same loudness all the time, do not count as speech; a line gets their time only when nothing else was heard. A buzzer so loud that it fills the waveform to the top, or one that goes on and off, may still be taken for speech.
+- A line takes its start and end from the speech you have just heard and not typed yet, not from when you began typing; waiting a few seconds to be sure that nobody says more is fine. Above the box is the time at which the next line goes in: before you type, that of the last words heard; as soon as you pause while typing, that of the piece of sound about as long as the text, which is also what Enter records. Notes in brackets do not count for the length. You can also listen to a few sentences and then type them together: speech heard in the last 60 seconds and not typed yet is considered. An answer in a low voice, too faint for the activity bands, is looked for as well. If no sound is found, the line starts at the current position. The beeps of an alarm and the sound of a buzzer, which keeps the same loudness all the time, do not count as speech; a line gets their time only when nothing else was heard. A buzzer so loud that it fills the waveform to the top, or one that goes on and off, may still be taken for speech.
 - Times are best when you stop after a short stretch and type it; the playback mode "Stop after each" does that for you. You can also hear several lines and then type them in order: the tool divides the time by the length of each text and the pauses, and leaves out sound you did not type. With only a question typed, the range may at first include the answer; the two are parted once the answer is typed. If the division is wrong, drag the start and end on the waveform.
 - You can also go back to hear something again and start typing before it is said: the line gets the time of the speech you had heard that comes next after the point you went back to. You can type several lines from memory this way: the speech heard after that point is divided by the length of each text and the pauses. If that speech had a line before you went back, the new line gets the same time; but if the text of that line is far too short for the sound (only the question was typed and the answer follows), the new line gets the words that come next after the point you went back to, and the line before ends in front of them. Gone back to the beginning of that line, the two divide the sound by the length of their texts. When you hear it again, stop and then type, the lines go to the part just heard again; once every stretch of sound in it has a line, the next one goes to what you heard after it; a line made with "+ Readback" always stays in the same part. Step back a little after a line, stop before the speech it is about, and the next line gets the part just played. With "Stop after each", a line typed after stepping back inside a part still gets the whole part.
 - When you change the channel and type before hearing any new speech on it, the line takes the part just played, with the start and end of the sound on the new channel.
 - To listen again while typing, press −3 or +3 in the playback bar, or Alt+←/→. The line you are typing stays open; dragging the progress bar, jumping or clicking another line finishes it first. If you delete everything halfway, no empty line is left. When you go to another program and come back, you type on in the same line.
-- When something is hard to make out, press "Repeat" beside the time: the sound just heard plays over and over while you type. Press it again to stop repeating and play on. While an activity part or a line is playing, that part or line is what repeats; after you press again it plays to its end and stops.
+- When something is hard to make out, press "Repeat": the time written to the left of it plays over and over while you type. Press it again to stop repeating and play on. While an activity part or a line is playing, that part or line is what repeats; after you press again it plays to its end and stops.
 - While repeating, −3 makes the piece begin earlier; another channel repeats the same time on that channel; a jump elsewhere stops repeating.
 - With the cursor outside any text field, just type: the cursor goes back to the typing box.
-- Press "Speaker" above the typing box to choose who is speaking: for the line being typed, or for the line just finished if you have not started a new one. The cursor then returns to the typing box. To add one to the list, open "Speakers" below the title "Transcript", type the name in "+ New speaker" and press Enter; right-click a speaker there to remove it.
+- Type the speaker and a colon at the beginning of a line, for example "Master: port ten": after Enter the speaker is Master and the text is "port ten". Only speakers on the list are recognized.
+- You can also press "Speaker" above the typing box to choose who is speaking: for the line being typed, or for the line just finished if you have not started a new one. The cursor then returns to the typing box. To add one to the list, open "Speakers" below the title "Transcript", type the name in "+ New speaker" and press Enter; right-click a speaker there to remove it.
 
 ### Typing stretch by stretch
 
@@ -175,22 +177,26 @@ When an urgent order is read back before it is finished: type the order, press "
 - Channel buttons appear above the typing box; the lit one is where the next line goes. That is normally the channel chosen in the channel list. When that one has no speech left to type and another one has, it is the channel where somebody spoke. To change it, press a channel button. That channel then comes first, until you press another button or choose another channel in the list.
 - The same words are often recorded by the bridge microphones and on VHF at once; they go to the channel chosen in the channel list. When you listen to both together, choose VHF there: what is said on the radio goes to VHF, and the rest to the bridge.
 - When you change the channel, the line takes its start and end from what you have just heard on that channel.
-- If a line is on the wrong channel, click its label and pick the right one. The line you have just typed also gets the start and end of what was heard there. "Undo" takes it back.
+- If a line is on the wrong channel, click its label and pick the right one. The line you have just typed also gets the start and end of what was heard there, and its new time is shown beside the title. "Undo" takes it back.
 - Click any line to edit it; there is no need to change the channel first.
-- When there are lines on a channel you are not listening to, a button such as "+ V1: 8" appears beside the title "Transcript". Press it to hear that channel and list its lines as well.
+- When there are lines on a channel you are not listening to, a button such as "Also hear V1 Radio (lines: 8)" appears above the list of lines. Press it to hear that channel and list its lines as well.
 - "Choose the times and channels" in "Export" starts with the channels being heard ticked; see [Exporting part of a recording](#exporting-part-of-a-recording). "SRT of this channel" is of the channel in the channel list; the results package has the subtitles and the WAV of each channel with lines, and the review sheet has every channel.
 
 ### Selecting and editing
 
 - During playback, clicking a line plays from it. While paused, a click only moves to its start, so you can edit in silence.
+- The cursor stays in the line clicked, for corrections. If you play on and pause only after hearing further speech that has no line yet, the cursor returns to the typing box: what you type then is a new line.
 - After correcting a line, press Enter: the cursor returns to the typing box. Shift+Enter adds a line break.
-- When a line is selected, buttons such as pause/resume, "Start = now", "End = now", clip, unclear and delete appear below it. "Start = now" and "End = now" set its times to the playback position. A clip has 0.5 seconds more before and after the line.
+- When a line is selected, buttons such as pause/resume, "Start = playhead", "End = playhead", "+ Line above", clip, unclear and delete appear below it. A clip has 0.5 seconds more before and after the line.
+- "Start = playhead": with the playback position inside the line, or only a little before it, the start changes; after the line, or much earlier, the whole line moves there and stays as long as it was. "End = playhead": nothing changes when the playback position is before the start of the line.
+- When you have left out a line, select the next one, press "+ Line above" and type; its time is between the line before and this one.
+- When you delete a line and type it anew right there, it gets the same time as before.
 - The buttons to split and to merge appear after you tick "Show advanced tools" under "Filter & view". The choice is remembered. Ticked, it also shows "Trim silence", which takes off the ends without sound; "Split by waveform" and "Split by punctuation", which make several lines at once; and "Extract sentence", which moves the selected words to a line of their own at the playback position.
 - To split a line, put the text cursor where the text is to be cut and press "Split" (a punctuation mark right after it stays with the first part); listen, or click on the waveform where the second person begins, and press "Split" again. When the playback position is already inside the line, it is split there at once.
 - Click the speaker on a line to change it. While the menu is open, press 1–9 to pick one. Click "Unclear" or "Overlap" on a line to remove the mark.
 - "Filter & view" has search, the filter by mark, Compact and Follow playback. When a filter is active, a dot appears beside it, and "Showing 1 of 18" and "Clear filter" appear above the list. The search ignores upper and lower case and the width of the characters.
 - With "Follow playback" on, the list scrolls to the line at the playback position. It stops when you scroll away; "Back to playback position" resumes it.
-- With the advanced tools shown, a waveform strip lies above the typing box; click in it to go there. Drag the start and end of a line in the "Waveforms" tab.
+- With the advanced tools shown, each line also has its time from the start of the period, and a waveform strip lies above the typing box; click in it to go there. Drag the start and end of a line in the "Waveforms" tab.
 - Splitting a line keeps its subtitle source; merging keeps all sources, the readback and the overlap mark. Undo also restores the timing-review flag and the marks.
 
 ### Confirming imported lines
@@ -373,7 +379,7 @@ Instrument values are read with the public IEC 61162-1 (NMEA 0183) field definit
 
 ## Time correction
 
-The VDR clock may be wrong. Press "Clock not corrected" in the playback bar to open "Recording time calibration".
+The VDR clock may be wrong. Press "VDR time" beside the clock in the playback bar to open "Recording time calibration".
 
 1. Find an event you can hear in the recording that also has an independent time, such as the same radio call in a VTS recording.
 2. Fill in "Recording time = filename time + … s" and the basis, then press "Apply". It can be up to 3,600 seconds either way and needs a basis; "Clear" removes the correction.
@@ -584,7 +590,7 @@ Anything without an area of its own stays in the tabs. Data the recording does n
 
 - Drag a divider to resize, or Tab to it and press the arrow keys. Shift takes larger steps, Home/End go to either end, and double-click or Enter resets it. The bottom-right corner of the typing box can be dragged to change its height.
 - With "Lock sizes" on, dividers do not move and areas cannot be split or removed, so nothing shifts by accident.
-- "Undo" takes back the last change of content, split, removal, import or reset. "Reset layout" restores the layout on screen and keeps the transcript, playback position and basemap choice.
+- "Undo" takes back the last change of content, split, removal, import or reset. "Reset layout" restores the layout on screen; when there is nothing to restore, it goes back to the layout "Transcribing". The transcript, playback position and basemap choice are kept.
 - "Export layout file" saves the layout on screen as JSON. "Import layout file" loads it on another computer, where it becomes "My layout". The file holds only the layout and nothing from the case. Sizes are kept as proportions, so it also works on a screen of another resolution.
 - Changes to each layout are kept separately in the browser on this computer and are not written to the case file or exports.
 - When the window is 900 px wide or less the areas stack, with the transcript first.

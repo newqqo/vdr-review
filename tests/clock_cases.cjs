@@ -23,7 +23,7 @@ const cases = {
   read() {
     const run = (from, to, value, tz) => { const p = page(from, to, tz); return p.shown(p.clock.read(value)); };
     const long = ['2030-01-01 18:00:00', '2030-01-03 06:00:00'], night = ['2030-01-01 18:00:00', '2030-01-02 17:00:00'];
-    return { one: run('2030-01-01 08:00:00', '2030-01-01 09:00:00', '08:30'), night: [run(...night, '20:00'), run(...night, '03:00'), run(...night, '17:30')],
+    return { one: run('2030-01-01 08:00:00', '2030-01-01 09:00:00', '08:30'), wide: ['０８：３０', '２０３０-０１-０１ ０８：３０'].map(v => run('2030-01-01 08:00:00', '2030-01-01 09:00:00', v)), night: [run(...night, '20:00'), run(...night, '03:00'), run(...night, '17:30')],
       long: [run(...long, '12:00'), run(...long, '20:00'), run(...long, '03:00'), run(...long, '2030-01-02 03:00')], west: run(...long, '12:00', -12600),
       near: [['2030-01-01 23:50:00', '2030-01-02 00:10:00', '00:12'], ['2030-01-01 20:00:00', '2030-01-02 00:00:00', '00:00'], ['2030-01-01 08:00:00', '2030-01-01 09:00:00', '09:30'], ['2030-01-01 08:00:00', '2030-01-01 09:00:00', '07:30'],
         ['2030-01-01 00:00:00', '2030-01-02 00:00:00', '00:00'], ['2030-01-01 08:00:00', '2030-01-01 09:00:00', 'soon']].map(x => run(...x)) };
@@ -34,6 +34,15 @@ const cases = {
     const all = () => ['08:01', '080130', '+1:20', '+0:00:05.5', '2030-01-01 08:10:00', '08:11', '07:59', 'soon', ''].map(jump), before = all();
     p.clock.set(62.5, 'synthetic', true);
     return { before, after: all() };
+  },
+  // The first click into the field takes the time asked for before as a whole, so that what is typed replaces it; the next one is a place in it, and a part dragged over stays chosen.
+  enter() {
+    const p = page(), go = p.$('go'); let taken = 0;
+    Object.assign(go, { value: '08:01', selectionStart: 2, selectionEnd: 2, select() { taken++; } });
+    const press = () => { go.on.click(); return taken; };
+    go.on.focus(); const clicks = [press(), press()];
+    go.on.focus(); go.selectionEnd = 4;
+    return [...clicks, press()];
   },
   // The correction as people type it: with the plus sign the button shows, in full width. What is no number leaves the correction there is.
   typed() {
