@@ -202,7 +202,7 @@ function validScreenEntry(v) {
 const page = { $, tr, esc, html, text, rawText, errorText, fileError, firstFiles, uiError, infoNote, fmtDT, fmtDTAt, fmtClock, sourceLabel, screenLabel, confText, chLabel, chInputs, tz: () => TZ };
 
 // ---------- 1. 選資料夾、2. 事故時間 → 載入時段（start.js） ----------
-const start = VDRStart.create({ ...page, S, parseDT, setTz: seconds => { TZ = seconds; }, zoneChanged: parseAis, redrawTexts, codecName, blockJobs, warmAudio, knownAs });
+const start = VDRStart.create({ ...page, S, parseDT, setTz: seconds => { TZ = seconds; }, zoneChanged: aisFollowsZone, redrawTexts, codecName, blockJobs, warmAudio, knownAs });
 languageRefresh.add(start.lock);
 
 // 海圖圖層：使用者自選的 SHP 版 ZIP，只在本機解析；僅供參考，不是航行用海圖。
@@ -326,11 +326,45 @@ showCompact();
 
 // ---------- 3. AIS CSV ----------
 // AIS source rules (AIS_MODES, aisTrack, windowTrack, closest) are in view_vessels.js.
-// Times without a zone use the zone field, so until the recording is open the text is kept and parsed again when the zone changes.
-function parseAis(zone, parsed) {
-  if (!S.csvTexts || (S.csv && S.csvZone === zone)) return;
-  S.csv = AISCSV.merge(parsed || S.csvTexts.map(c => AISCSV.parseCsvText(c.text, zone))); S.csvZone = zone;
+// Times without a zone use the zone field. When it changes they are moved; only where some times name a zone and some do not the files are read
+// again, so the text of these is kept.
+let aisReading = false, aisDue = 0;   // whether files are being read, and when the page has its next turn
+/** Reads a table in steps, so that the page can be used meanwhile: null when it is not `wanted` any more. */
+async function readAis(text, zone, wanted) {
+  const steps = AISCSV.csvSteps(text, zone);
+  let step = steps.next();
+  for (; !step.done; step = steps.next()) {
+    if (performance.now() < aisDue) continue;
+    await VDRProject.yieldTask();
+    if (!wanted()) return null;
+    aisDue = performance.now() + 8;
+  }
+  return step.value;
+}
+/** Brings the rows in use to the zone of the page, also when it changes once more meanwhile. False when other files were chosen, which do the same. */
+async function aisToZone(wanted) {
+  while (S.csv && S.csvZone !== TZ / 3600) {
+    const zone = TZ / 3600;
+    if (S.csv.zones !== 'both') S.csv = AISCSV.moved(S.csv, S.csvZone - zone);
+    else {
+      const parsed = [];
+      for (const c of S.csvTexts) { const table = await readAis(c.text, zone, () => wanted() && zone === TZ / 3600); if (table) parsed.push(table); else break; }
+      if (!wanted()) return false;
+      if (parsed.length < S.csvTexts.length) continue;
+      S.csv = AISCSV.merge(parsed);
+    }
+    S.csvZone = zone;
+  }
   aisReport();
+  return true;
+}
+/** The page has another zone. Files being read come in the one it has when they are done. */
+function aisFollowsZone() {
+  if (!S.csv || aisReading || S.csvZone === TZ / 3600) return;
+  const selection = S.csvSelection, wanted = () => selection === S.csvSelection;
+  if (S.csv.zones !== 'both') { aisToZone(wanted); return; }
+  aisReading = true; start.hold(true); text('csvsum', 'reading');
+  aisToZone(wanted).finally(() => { if (wanted()) { aisReading = false; start.hold(false); } });
 }
 /** The files in use, and those of the last selection that could not be read. */
 function aisReport() {
@@ -345,11 +379,10 @@ $('fcsvAdd').onchange = (e) => $('fcsv').onchange(e);   // the map has its own: 
 $('fcsv').onchange = async (e) => {
   const files = [...e.target.files]; e.target.value = '';   // so that a file corrected in the meantime can be chosen again
   if (!files.length) return;
-  const selection = S.csvSelection = (S.csvSelection || 0) + 1;
-  start.hold(true);
+  const selection = S.csvSelection = (S.csvSelection || 0) + 1, wanted = () => selection === S.csvSelection;
+  aisReading = true; start.hold(true);
   const box = $('csvsum'); box.hidden = false; text('csvsum', 'reading');
-  const texts = [], csvSources = [], parsed = [], failed = [], zone = start.zone() ?? TZ / 3600;
-  let due = performance.now() + 8;
+  const texts = [], csvSources = [], parsed = [], failed = [], zone = TZ / 3600;
   try {
     for (const f of files) {
       let tables = [], source = null;
@@ -359,19 +392,13 @@ $('fcsv').onchange = async (e) => {
         source = { file: f.name, bytes: buf.byteLength, sha256: await sha256(buf) };
         tables = /\.zip$/i.test(f.name) ? (await AISCSV.unzipCsvs(buf, failed)).map(c => ({ name: f.name + '／' + c.name, text: c.text })) : [{ name: f.name, text: AISCSV.decodeText(buf) }];
       } catch (err) { failed.push({ name: f.name, err }); }
-      if (selection !== S.csvSelection) return;
+      if (!wanted()) return;
       for (const c of tables) {
         try {
-          const steps = AISCSV.csvSteps(c.text, zone);
-          let result = steps.next();
-          for (; !result.done; result = steps.next()) {
-            if (performance.now() < due) continue;
-            await VDRProject.yieldTask();
-            if (selection !== S.csvSelection) return;
-            due = performance.now() + 8;
-          }
-          if (!result.value.rows) throw uiError('csvNoPosition', { count: result.value.skipped });
-          parsed.push(result.value); texts.push(c);
+          const table = await readAis(c.text, zone, wanted);
+          if (!table) return;
+          if (!table.rows) throw uiError('csvNoPosition', { count: table.skipped });
+          parsed.push(table); texts.push(c);
           if (!csvSources.includes(source)) csvSources.push(source);
         } catch (err) { failed.push({ name: c.name, err }); }
       }
@@ -379,11 +406,10 @@ $('fcsv').onchange = async (e) => {
     S.csvFailed = failed;
     // When none could be read, the tracks loaded before stay.
     if (texts.length) {
-      S.csv = null; S.csvTexts = texts; S.csvNames = texts.map(c => c.name); S.csvSources = csvSources;
-      const now = start.zone() ?? TZ / 3600;
-      parseAis(now, zone === now ? parsed : null);
-    } else aisReport();
-  } finally { if (selection === S.csvSelection) start.hold(false); }
+      S.csv = AISCSV.merge(parsed); S.csvZone = zone; S.csvTexts = S.csv.zones === 'both' ? texts : null; S.csvNames = texts.map(c => c.name); S.csvSources = csvSources;
+    }
+    if (!await aisToZone(wanted)) return;
+  } finally { if (wanted()) { aisReading = false; start.hold(false); } }
   // Chosen from the map of a loaded recording: put the new tracks on it.
   if ($('loadpane').hidden) { S.addAis?.(); S.csvTexts = null; }
 };

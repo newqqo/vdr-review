@@ -166,6 +166,23 @@ def test_files_of_other_programs_are_read_or_named():
     assert said[1:] == ["report.xlsx 沒有讀取", "inner.zip/deeper.zip 沒有讀取", "inner.zip/notes.txt 沒有讀取"]
 
 
+def test_ais_rows_are_the_same_in_whatever_order_files_zones_and_language_are_chosen():
+    r = case("aisZones")
+    # The time zone was chosen first, after the files, while they were read, twice in a row, there and back, with another language in between, and before a file that cannot be read.
+    assert all(kind["same"] == ["after", "during", "twice", "back", "language", "between", "unreadable"] for kind in r.values())
+    # Only the files of which some times name a zone and some do not are read again; meanwhile nothing can be loaded, and the text is kept for them alone.
+    assert {name: (kind["again"], kind["seen"], kind["kept"]) for name, kind in r.items()} == {
+        "own": (0, [False, False], False), "page": (0, [False, False], False), "odd": (0, [False, False], False), "both": (1, [True, True], True), "files": (2, [True, True], True)}
+    # At UTC+9 two of their rows are one report, at UTC+8 they are an hour apart; there the nine rows without a zone are in the other file too.
+    assert [(r[name]["eight"], r[name]["rows"]) for name in ("page", "both", "files")] == [(3000, 3000), (3002, 3001), (3002, 3010)]
+    assert [r[name]["first"] for name in ("own", "page", "both")] == [480, -60, -60]
+
+
+def test_ais_files_follow_the_zone_of_a_folder_opened_before():
+    after, before = case("aisZoneOfFolder")
+    assert after == before and after[0] == "9" and "2030-01-01 09:00" in after[1] and after[2] == 0
+
+
 def test_chart_files_that_are_cut_off_or_have_no_names_say_so():
     r = case("chartKinds")
     named, no_names = [["light_P_1", "ONE", "TWO", "THREE"]], "light_P_1 的屬性表（.dbf）不在或不完整，缺少名稱"

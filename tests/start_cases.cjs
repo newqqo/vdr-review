@@ -68,9 +68,9 @@ const cases = {
     const inputs = { tz: '9', evtdate: '2030-01-01', evt: '09:06', span: '2', wstart: '2030-01-01 09:04:00', wend: '2030-01-01 09:08:00', cname: 'SYNTHETIC', all: false };
     const p = page(minutes(12), { id: 7, name: 'EXPORT', usedAt: T, inputs, handle: { kind: 'directory', name: 'EXPORT', queryPermission: async () => 'granted' } });
     const first = p.zone(); await new Promise(done => setTimeout(done, 5)); await p.open();
-    const back = [p.zone(), p.$('evt').value, p.$('winsum').textContent, p.calls.filter(c => c[0] === 'zone').length], choice = p.begin();
+    const back = [p.zone(), p.$('evt').value, p.$('winsum').textContent, p.calls.some(c => c[0] === 'zone')], choice = p.begin();
     p.start.remember('id'); const told = p.calls.at(-1);
-    return { first, back, choice, zone: p.calls.filter(c => c[0] === 'zone'), told: [told[1], told[2].identity, JSON.stringify(told[2].inputs) === JSON.stringify(inputs), told[2].cover.map(t => (t - T) / 1000)], warm: p.calls.filter(c => c[0] === 'warm') };
+    return { first, back, choice, zone: [...new Set(p.calls.filter(c => c[0] === 'zone').map(c => c[1]))], told: [told[1], told[2].identity, JSON.stringify(told[2].inputs) === JSON.stringify(inputs), told[2].cover.map(t => (t - T) / 1000)], warm: p.calls.filter(c => c[0] === 'warm') };
   },
   // Where no channel has sound: a break in one channel that another one fills is none, and a second between two files is no news.
   silent() {

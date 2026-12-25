@@ -54,10 +54,10 @@ def test_the_button_waits_for_the_ais_files_and_for_a_recording():
 
 def test_a_folder_of_an_earlier_visit_brings_back_its_period_and_zone():
     r = case("folder")
-    assert r["first"] == 8 and r["back"] == [9, "09:06", "將載入 2030-01-01 09:04:00 ～ 2030-01-01 09:08:00（UTC+9，4 分鐘）", 0]
+    assert r["first"] == 8 and r["back"] == [9, "09:06", "將載入 2030-01-01 09:04:00 ～ 2030-01-01 09:08:00（UTC+9，4 分鐘）", True]
     assert r["choice"] == [240, 480, 360, "SYNTHETIC", True]
-    # Files beside the recording follow the zone once loading begins; the folder keeps the same entries with the id of the work on it.
-    assert r["zone"] == [["zone", 9]] and r["told"] == [7, "id", True, [0, 720]] and r["warm"] == [["warm", "A1"]]
+    # Files beside the recording follow the zone as soon as it is back; the folder keeps the same entries with the id of the work on it.
+    assert r["zone"] == [9] and r["told"] == [7, "id", True, [0, 720]] and r["warm"] == [["warm", "A1"]]
 
 
 def test_silence_is_named_where_no_channel_has_a_file():
