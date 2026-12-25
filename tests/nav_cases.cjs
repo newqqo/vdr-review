@@ -1,5 +1,5 @@
 'use strict';
-// Fixed Node entry point for test_vdr_nav.py (one device per navigation value, vdr.js). All sentences are synthetic.
+// Fixed Node entry point for test_vdr_nav.py (one device per navigation value, nmea.js). All sentences are synthetic.
 const SRC = require('node:path').resolve(__dirname, '../scripts/vdr_review/src');
 global.DSP = require(SRC + '/dsp.js');
 const V = require(SRC + '/vdr.js');

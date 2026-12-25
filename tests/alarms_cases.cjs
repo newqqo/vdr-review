@@ -1,5 +1,5 @@
 'use strict';
-// Fixed Node entry point for test_vdr_alarms.py: one row for each alarm (alarmTable in vdr.js). Every sentence is invented.
+// Fixed Node entry point for test_vdr_alarms.py: one row for each alarm (alarmTable in conning.js). Every sentence is invented.
 const path = require('node:path');
 const src = path.resolve(__dirname, '../scripts/vdr_review/src');
 global.VDRI18n = require(path.join(src, 'i18n.js'));

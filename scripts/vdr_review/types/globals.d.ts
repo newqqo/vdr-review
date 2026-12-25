@@ -5,7 +5,6 @@
 // Bundled modules whose own code is not type-checked yet: what they hand out is.
 declare const L: any;
 declare const DSP: typeof import('../src/dsp.js');
-declare const VDR: typeof import('../src/vdr.js');
 declare const VDRI18n: typeof import('../src/i18n.js');
 declare const VDRFuruno: typeof import('../src/furuno.js');
 declare const VDRHldb: typeof import('../src/hldb.js');
@@ -31,6 +30,8 @@ declare const MANUAL: Record<string, string>;
 declare const WORKER_SRC: string, HLV_WORKER_SRC: string, INTEGRITY_WORKER_SRC: string;
 
 // Checked modules that also load in Node (module.exports there), so TypeScript sees them as CommonJS, not as globals.
+// VDR also hands out what nmea.js, ais.js, conning.js and jrc.js offer. Those four are not declared: a direct use is then found by the check.
+declare const VDR: typeof import('../src/vdr.js');
 declare const VDRViewUtil: typeof import('../src/view_util.js');
 declare const VDRListen: typeof import('../src/listen.js');
 declare const VDRHeard: typeof import('../src/heard.js');

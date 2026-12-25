@@ -1,5 +1,5 @@
 'use strict';
-// Fixed Node entry point for test_vdr_events.py: the search in the Events tab (view_events.js) and the repeated messages (vdr.js). Every row is invented.
+// Fixed Node entry point for test_vdr_events.py: the search in the Events tab (view_events.js) and the repeated messages (conning.js). Every row is invented.
 const path = require('node:path'), fs = require('node:fs');
 const source = fs.readFileSync(path.resolve(__dirname, '../scripts/vdr_review/src/view_events.js'), 'utf8');
 const section = (from, to) => { const a = source.indexOf(from), b = source.indexOf(to, a); if (a < 0 || b < 0) throw new Error(from); return source.slice(a, b); };

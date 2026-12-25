@@ -19,7 +19,11 @@ English version below.
 | 類別 | 檔案 | 負責 |
 | --- | --- | --- |
 | 介面語言 | `i18n.js`、`i18n_core.js`、`i18n_ui.js`、`i18n_editor.js`、`i18n_app.js` | 四種語言（繁中、英、日、簡中）的介面文字。只翻介面，不翻證據、逐字稿或案件內容。四種語言的鍵要同步。要給人看的錯誤用 `i18n.js` 的 `error()` 產生，換語言後能重新顯示。 |
-| 格式辨識與讀取 | `vdr.js` | 辨識資料夾是哪種格式（`indexEntries`、`classify`），JRC 的 G.726 分鐘檔與 AAC 紀錄、各格式共用的 NMEA 解析（`parseLog`、`navSeries`、`conningSeries`、`decodeAis`）。 |
+| 格式辨識與讀取 | `vdr.js` | 從資料夾到紀錄：辨識是哪種格式、建立索引（`indexEntries`、`classify`），把 Log 讀成句子（`parseLog`），列出每個輸入送了哪些句子（`streamSummary`）。其他部分只用 `VDR` 這一個名稱：下面四個檔給別人用的函式也由它交出去。 |
+| | `nmea.js` | NMEA 句子共用的部分：檢查碼、欄位、句內的時間與時鐘核對；本船的船位、艏向與航速各用哪一台設備（`navSeries`、`navAt`）。 |
+| | `ais.js` | AIS 訊息的解碼（`decodeAis`）：各船、岸台、助航設施、安全訊息與本船。 |
+| | `conning.js` | 操船資料與警報：舵角、俥鐘、轉速等數值，俥鐘與警報每次改變的事件（`conningSeries`），時段內的事件，以及每種警報的發生與解除（`alarmTable`）。 |
+| | `jrc.js` | JRC 的檔案：G.726 分鐘檔與 AAC 紀錄、兩種 Log、螢幕畫面、VDR 的事件紀錄、資料檢查與設定檔。 |
 | | `furuno.js`、`hldb.js`、`dm100.js`、`vee.js`、`itu.js` | 各廠牌、各匯出格式的檔案結構、錄音紀錄、畫面與設定。格式不符就停止或計數略過，不猜測。 |
 | | `alignment.js` | 把一段連續錄音的各檔依樣本數接起來，再依檔名或檔頭時間整段平移的共用規則。 |
 | | `gatehouse.js`、`charts.js` | 外部 AIS 航跡 CSV；使用者自選的海圖 Shapefile ZIP。 |
@@ -54,7 +58,7 @@ English version below.
 | | `view_gauges.js` | 操船面板的圖示：船形（相對風、橫移）、舵角條、俥鐘階梯。由 `view_conning.js` 使用。 |
 | | `inputs.js` | 類比輸入與感測器接點（FURUNO 電壓、HLD-B 的 `$VRXDR`）：依錄音自帶的設定命名、換算；句子裡自帶名稱的開關照原名列出；沒有標準句子時補上操船資料的舵角、舵令、轉速。可在 Node 測試。 |
 | | `view_digital.js`、`view_conning.js`、`view_raw.js` | 輸入訊號（接點與類比輸入）、操船資料、原始句子三張表。 |
-| | `view_alarms.js` | 「事件」頁籤的「依警報」：每種警報一列與其 CSV；由 `view_events.js` 建立，統計在 `vdr.js` 的 `alarmTable`。 |
+| | `view_alarms.js` | 「事件」頁籤的「依警報」：每種警報一列與其 CSV；由 `view_events.js` 建立，統計在 `conning.js` 的 `alarmTable`。 |
 | | `view_events.js` | 警報與事件、JCY-1900 事件紀錄與資料檢查、事件序列與其 CSV。 |
 | | `view_ship.js` | 播放列下方的當下船況；聽寫 CSV 每句附的船況欄。 |
 | | `view_streams.js` | 資料流清單、時鐘核對、VDR 版本、本聲道資料狀況。 |
@@ -98,7 +102,7 @@ English version below.
   - 能在 Node 載入的模組直接 `require` 測試；`app.js` 與畫面模組的片段由測試與 `bench/*.cjs` 依標記切出來、配上替身變數在 Node 執行。改名或搬動有標記的程式碼時，要一起改這些測試。
   - `test_vdr_benchmark.py` 在 Node 的簡化 DOM 裡跑建好的整頁（沒有 `matchMedia`、`requestAnimationFrame` 等），所以瀏覽器 API 要先確認存在再用。
 - `verify_*.py`、`smoke_browser.py`：用 Playwright 開 Chrome／Edge 的瀏覽器檢查（各格式用 `*_fixture.py` 產生的合成資料夾），由 `browser_checks.py` 分組執行。每個 PR 由 `.github/workflows/vdr-browser.yml` 同時跑各組，和 `vdr-ci.yml` 的測試並行；發版前再跑一次 `verify_integrity.py` 與 `verify_sample.py`（載入 `sample_export.py` 產生、隨發版附上的合成範例）。
-- `node scripts/vdr_review/check_types.js`：用 TypeScript 編譯器檢查開頭寫了 `// @ts-check` 的模組，不輸出檔案。畫面、聽打、播放與匯出的模組都有；還沒有的是各廠格式與解碼器、`stream.js`、`project.js`、`media.js`、`dsp.js`、`local.js`、`update.js`、介面文字與各個 Worker。`app.js` 與 `editor.js` 也檢查，只略過 DOM 型別分不出的部分（哪一種元素）：不存在的名稱、模組沒有的函式、錯的引數與宣告後沒用到的名稱都找得到。TypeScript 由環境變數 `VDR_TYPESCRIPT`（套件資料夾）或 `require.resolve('typescript')` 取得；CI 以 `npm install --no-save --no-package-lock typescript@6.0.3` 安裝。其他模組的全域名稱宣告在 `types/globals.d.ts`。
+- `node scripts/vdr_review/check_types.js`：用 TypeScript 編譯器檢查開頭寫了 `// @ts-check` 的模組，不輸出檔案。畫面、聽打、播放、匯出與讀句子的模組都有，`vdr.js` 與 `jrc.js` 也有；還沒有的是其他廠牌的格式與各解碼器、`stream.js`、`project.js`、`media.js`、`dsp.js`、`local.js`、`update.js`、介面文字與各個 Worker。`app.js` 與 `editor.js` 也檢查，只略過 DOM 型別分不出的部分（哪一種元素）：不存在的名稱、模組沒有的函式、錯的引數與宣告後沒用到的名稱都找得到。TypeScript 由環境變數 `VDR_TYPESCRIPT`（套件資料夾）或 `require.resolve('typescript')` 取得；CI 以 `npm install --no-save --no-package-lock typescript@6.0.3` 安裝。其他模組的全域名稱宣告在 `types/globals.d.ts`。
 - `check_public.py`：公開內容檢查（白名單與敏感字樣），見 [CONTRIBUTING](../../CONTRIBUTING.md#公開內容檢查)。
 - `readme_screenshot.py`：用合成範例產生 README 的畫面 `docs/vdr-review.png`。
 - `manual_pictures.py`：用合成範例產生手冊的圖，中英文各一套，名稱列在 `manual.py` 的 `PICTURES`。每次發布重新產生並放到網站的 `manual/`，不進版本庫；工具內的手冊不含圖。圖上的號碼要和手冊的編號清單順序相同。
@@ -140,7 +144,11 @@ the build and tests work, and where a new VDR format plugs in. See [GUIDE.en.md]
 | Area | Files | Owns |
 | --- | --- | --- |
 | UI language | `i18n*.js` | Interface text in four locales; never translates evidence, transcripts or case content. Keep the four locales in step. An error that people read is made with `error()` of `i18n.js`, so that it can be given again after a change of language. |
-| Format reading | `vdr.js` | Format recognition (`indexEntries`, `classify`), JRC G.726 and AAC records, NMEA parsing shared by all formats. |
+| Format reading | `vdr.js` | From a folder to records: which format it is and the index of its files (`indexEntries`, `classify`), the log read as sentences (`parseLog`), and what each input sends (`streamSummary`). The rest of the tool uses the one name `VDR`: what the four files below offer to others is handed out by it as well. |
+| | `nmea.js` | What all NMEA sentences share: checksum, fields, the time inside a sentence and the check of the clock against it; and which device gives the own ship's position, heading and speed (`navSeries`, `navAt`). |
+| | `ais.js` | Decoding of AIS messages (`decodeAis`): vessels, base stations, aids to navigation, safety messages and the own ship. |
+| | `conning.js` | Conning values and alarms: rudder, telegraph, engine speed and the others, an event for every change of a telegraph or an alarm (`conningSeries`), the events of a period, and when each alarm was raised and cleared (`alarmTable`). |
+| | `jrc.js` | The files of JRC: minute files in G.726 and records in AAC, both kinds of log, screens, the recorder's own events, data checks and settings. |
 | | `furuno.js`, `hldb.js`, `dm100.js`, `vee.js`, `itu.js` | Each vendor's or export's file layout, audio records, screens and settings. A mismatch stops or is counted, never guessed. |
 | | `alignment.js`, `gatehouse.js`, `charts.js` | Shared run-alignment rule; external AIS CSV; user-chosen chart Shapefile ZIPs. |
 | Decoders | `g726.js`, `mp2.js`, `mp3.js`, `speex.js`, `g7221.js`, `h264.js` | Audio and HLD-B screen decoding, with WebAssembly cores built from `wasm/`. |
@@ -168,7 +176,7 @@ the build and tests work, and where a new VDR format plugs in. See [GUIDE.en.md]
 | | `inputs.js` | Analog inputs and sensor contacts (FURUNO voltages, `$VRXDR` of HLD-B), named and scaled by the recording's own settings, and switches named in the sentence itself; stands in for rudder, order and speed where the recording has no sentence. Loads in Node. |
 | | `view_digital.js`, `view_conning.js`, `view_raw.js` | Inputs (contacts and analog), conning values, raw sentences. |
 | | `view_gauges.js` | Pictures in the Conning panel, used by `view_conning.js`: ship with relative wind and sideways speed, rudder bars, telegraph ladders. |
-| | `view_alarms.js` | "By alarm" in the Events tab: one row for each alarm, and its CSV. Created by `view_events.js`; the counting is `alarmTable` in `vdr.js`. |
+| | `view_alarms.js` | "By alarm" in the Events tab: one row for each alarm, and its CSV. Created by `view_events.js`; the counting is `alarmTable` in `conning.js`. |
 | | `view_events.js`, `view_ship.js`, `view_streams.js` | Alarms, JRC logs and checks, the event sequence and its CSV; the ship-state strip and transcript CSV columns; the stream list and data status. |
 | | `view_clock.js` | The clock of the recording: its correction and the stated basis, places in the recording as times and back (`at`, `place`), the correction panel and the field to go to a time. The correction moves the sound only, never the times of sentences, alarms or pictures. Loads in Node. |
 | | `view_notes.js` | Event notes: the time of each line, their marks on the curves and in the list of events, the lines that cannot be read or lie outside the period, and the one-line field of "Mark". Loads in Node. |
@@ -240,7 +248,7 @@ Views are created in the same order as before the split, so event listeners are 
   languages, listed in `PICTURES` of `manual.py`: anew for every release, on the site under `manual/` and not in the
   repository; the manual inside the tool has none. The numbers in a picture follow the numbered list below it.
 - `node scripts/vdr_review/check_types.js` type-checks the modules that start with `// @ts-check` with the TypeScript compiler API, writing nothing.
-  The modules of the views, typing, playing and exporting all do; not yet the vendors' formats and decoders, `stream.js`, `project.js`, `media.js`, `dsp.js`, `local.js`, `update.js`, the interface texts and the workers. `app.js` and `editor.js` are
+  The modules of the views, typing, playing, exporting and reading sentences all do, and so do `vdr.js` and `jrc.js`; not yet the formats of the other vendors and the decoders, `stream.js`, `project.js`, `media.js`, `dsp.js`, `local.js`, `update.js`, the interface texts and the workers. `app.js` and `editor.js` are
   checked as well, except for what the DOM types cannot tell (which kind of element): names that do not exist, functions a module does not have, wrong arguments and names that are never used are found. TypeScript comes from `VDR_TYPESCRIPT` (a
   package folder) or `require.resolve('typescript')`; CI installs `typescript@6.0.3` with npm `--no-save`. Globals of
   the other modules are declared in `types/globals.d.ts`.
