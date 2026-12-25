@@ -434,7 +434,7 @@ def check_plot_readout(page, t0: int) -> dict:
     # check the values against the sample's own ship at that second.
     second = float(read.split()[0].split(":")[2])
     state = SAMPLE.own_state(second)
-    assert 15 <= second <= 25 and f"SOG {state['sog']:.1f} 節" in read and f"HDG {state['heading']:.1f}°" in read, read
+    assert 15 <= second <= 25 and f"SOG {state['sog']:.1f} kn" in read and f"HDG {state['heading']:.1f}°" in read, read
     assert "船體距離 約" in read and " m" in read, (panel, read)
     # The conning curves under the plot (#97) read the same second, one line per instrument.
     lines = read.split("\n")
