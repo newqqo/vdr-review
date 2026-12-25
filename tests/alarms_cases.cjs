@@ -109,6 +109,13 @@ const cases = {
     const both = await table([...every(0, 80, 20, s => alr(s, '1', s < 40 ? 'V' : 'A', 'V', 'MADE UP LOW'), s => alr(s + 0.1, '1', s < 40 ? 'V' : 'A', 'V', 'MADE UP LOW'), s => alr(s + 1, '1', 'V', 'V', 'MADE UP HIGH'), s => alr(s + 1.1, '1', 'V', 'V', 'MADE UP HIGH')), ...traffic(0, 200)], 200);
     return { stages: show(stages), digits: show(digits), twoTexts: show(twoTexts), both: show(both) };
   },
+  /** Two alarms under one number in turn, LOW active from the first sentence on and normal at the end; and a fault that comes and goes, whose normal state has another text. */
+  async shared() {
+    const show = t => ({ rows: t.rows.map(a => [a.event.text, a.count, a.total / 1000, a.before]), events: t.c.rawEvents.length, counts: counts(t, 400).length });
+    const low = await table([...every(0, 390, 10, s => alr(s, '012', s <= 300 ? 'A' : 'V', 'V', 'MADE UP LOW'), s => alr(s + 5, '012', 'V', 'V', 'MADE UP HIGH')), ...traffic(0, 400)], 400);
+    const fault = await table([...every(0, 380, 20, s => alr(s, '013', s % 40 ? 'V' : 'A', 'V', s % 40 ? 'MADE UP PUMP RUNS' : 'MADE UP PUMP STOPPED')), ...traffic(0, 400)], 400);
+    return { low: show(low), fault: show(fault) };
+  },
   /** Readings: with a decimal point, with a unit, and one that takes many values. A few whole numbers are part of the text. */
   async readings() {
     const names = async text => (await table(every(0, 190, 10, s => at(s, 'ZZALR,,,A,V,' + text(s / 10))), 200)).rows.map(a => a.event.text), ala = s => at(s, `ZZALA,,ER,01,01,007,H,V,MADE UP ${(60 + s / 100).toFixed(1)} C`);

@@ -6,7 +6,7 @@
   'use strict';
   /** The text rows state the age of a value after 10 s, and of a telegraph after 2 minutes. The pictures use the same limits. */
   const FRESH = 10000, HOLD = 120000;
-  const { signed, helm, sourceNames, telegraphKey } = typeof module !== 'undefined' && module.exports ? require('./view_util.js') : root.VDRViewUtil;
+  const { toSide, signed, helm, sourceNames, telegraphKey } = typeof module !== 'undefined' && module.exports ? require('./view_util.js') : root.VDRViewUtil;
   /** Telegraph lever codes of ETL (IEC 61162-1), from the top of the ladder to the bottom. */
   const STEPS = ['05', '04', '03', '02', '01', '00', '11', '12', '13', '14', '15'];
   /** Full scale of a rudder bar in degrees: the smallest that holds every angle of the recording. */
@@ -38,13 +38,12 @@
   function create(deps) {
     const { values, tr, esc, sourceLabel, rowLabel, lastT } = deps;
     const byName = (/** @type {any} */ a, /** @type {any} */ b) => String(a).localeCompare(String(b), 'en', { numeric: true });
-    /** The latest report at or before ms, and how old it is once that has to be said. @param {any[] | undefined} list @param {number} ms @param {number} limit */
+    /** The latest report at or before ms, unless its instrument has said since that it has no valid value, and how old it is once that has to be said. @param {any[] | undefined} list @param {number} ms @param {number} limit */
     function now(list, ms, limit = FRESH) {
       const x = list?.[lastT(list, ms)];
-      return x ? { x, old: ms - x.t > limit, age: ms - x.t > limit ? ' ' + tr('conn.age', { seconds: Math.round((ms - x.t) / 1000) }) : '' } : null;
+      return x && !(x.lost <= ms) ? { x, old: ms - x.t > limit, age: ms - x.t > limit ? ' ' + tr('conn.age', { seconds: Math.round((ms - x.t) / 1000) }) : '' } : null;
     }
-    const sided = (/** @type {number} */ v, /** @type {string} */ unit) => v === 0 ? '0.0' + unit
-      : tr(v < 0 ? 'conn.portSide' : 'conn.stbdSide', { value: Math.abs(v).toFixed(1) + unit });
+    const sided = (/** @type {number} */ v, /** @type {string} */ unit) => toSide(tr, v, unit);
     const side = (/** @type {number} */ v) => v < 0 ? 'port' : 'stbd';
     const line = (/** @type {string} */ text, kind = '') => '<div' + (kind ? ' class="' + kind + '"' : '') + '>' + esc(text) + '</div>';
     const figure = (/** @type {string} */ name, /** @type {string} */ body) => '<div class="gauge ' + name + '">' + body + '</div>';
@@ -70,13 +69,13 @@
       }
       if (speeds[0] != null) {
         art += '<text class="big' + faded + '" x="100" y="' + (speeds[0] < 0 ? 104 : 116) + '">' + Math.abs(speeds[0]).toFixed(1) + '</text>';
-        if (speeds[0]) art += '<path class="ink' + faded + '" d="' + (speeds[0] < 0 ? 'M100 118l5-8h-10z' : 'M100 92l5 8h-10z') + '"/>';
+        if (+speeds[0].toFixed(1)) art += '<path class="ink' + faded + '" d="' + (speeds[0] < 0 ? 'M100 118l5-8h-10z' : 'M100 92l5 8h-10z') + '"/>';
       }
       // Without a stern reading the one sideways speed belongs to no end of the ship, so it is drawn amidships.
       for (const [v, y] of [[speeds[1], log?.stern ? 74 : 86], [speeds[2], 140]]) {
         if (v == null) continue;
         const to = v < 0 ? -1 : 1;
-        if (v) art += arrow(100 + 19 * to, y, 100 + (33 + Math.min(14, Math.abs(v) * 7)) * to, y, side(v) + faded);
+        if (+v.toFixed(1)) art += arrow(100 + 19 * to, y, 100 + (33 + Math.min(14, Math.abs(v) * 7)) * to, y, side(v) + faded);
         art += '<text class="' + (v < 0 ? 'end' : 'start') + faded + '" x="' + (100 + 21 * to) + '" y="' + (y - 7) + '">' + esc(sided(v, '')) + '</text>';
       }
       const notes = (wind.length ? line(w ? tr('conn.wind.R', { angle: String(Math.round(w.x.angle) % 360).padStart(3, '0') + '°',

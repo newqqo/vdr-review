@@ -115,6 +115,14 @@ def test_each_text_under_a_number_has_its_own_state():
     assert r["both"] == {"rows": [[low, 1, 160, False]], "listed": [[40, low, "V", "A"]], "counts": []}
 
 
+def test_a_text_that_is_normal_all_the_time_clears_no_text_that_says_so_itself():
+    r = case("shared")
+    # Active from the first sentence on: one alarm, not one with every sentence of the other text.
+    assert r["low"] == {"rows": [["MADE UP LOW", 1, 310, True]], "events": 2, "counts": 0}
+    # A fault that comes and goes, with another text when all is well: each time counts.
+    assert r["fault"] == {"rows": [["MADE UP PUMP STOPPED", 10, 200, True]], "events": 20, "counts": 0}
+
+
 def test_a_reading_in_the_text_makes_no_other_alarm():
     r = case("readings")
     assert [len(r[name]) for name in ("decimal", "unit", "many", "zones")] == [1, 1, 1, 3] and r["ala"] == 1

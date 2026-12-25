@@ -105,7 +105,7 @@ const cases = {
   // Two devices that send the same thing: engine 1 from two, a propulsion order from two, two autopilots, two rudder orders.
   devices() {
     const twice = (a, b) => Array.from({ length: 20 }, (_, i) => i % 2 ? rec(i / 2, ...b) : rec(i / 2, ...a)), at = (records, ...times) => { const p = panel(records); return times.map(s => rowsOf(p.at(s))); };
-    const steer = twice(['h1', 'AGHTD,A,,,H,,,,,,90.0,,,,,,T,90.0'], ['h2', 'AGHTD,A,,,M,,,,,,,,,,,,T,90.0']), orders = twice(['o1', 'AGROR,0.0,A,,V,B'], ['o2', 'AGROR,-20.0,A,,V,B']);
+    const steer = twice(['h1', 'AGHTD,V,,,H,,,,,,90.0,,,,,,T,90.0'], ['h2', 'AGHTD,V,,,M,,,,,,,,,,,,T,90.0']), orders = twice(['o1', 'AGROR,0.0,A,,V,B'], ['o2', 'AGROR,-20.0,A,,V,B']);
     const ship = panel(steer), value = s => ship.view.value(ship.view.rows.find(r => r.key === 'steer'), s * 1000), picture = panel([...orders, rec(1, 'a', 'AGRSA,5.0,A,,V')].sort((a, b) => a.t - b.t));
     return { rpm: at(twice(['e1', 'ERRPM,E,1,500.0,,A'], ['e1', 'IIRPM,E,1,0.0,,A']), 5, 5.5), prc: at(twice(['e1', 'ERPRC,50.0,A,,V,,V,B,0'], ['e1', 'IIPRC,0.0,A,,V,,V,B,0']), 5, 5.5),
       steer: at(steer, 5, 5.5), strip: [5, 5.5].map(s => value(s).text), orders: [5, 5.5].map(s => { const h = picture.at(s).conningRudder; return [words(h).slice(0, 3), marks(h).filter(m => m[0] === 'ink')]; }) };
@@ -149,6 +149,37 @@ const cases = {
     const column = VALUES.columns({ lanes: [], nav, positions: [], wind: undefined, tr, sourceLabel: String }).find(c => c.head === 'STW (kn)');
     return { strip: one(s => { ship.tick(s); return of('stw'); }), video: one(s => ship.items(s).find(x => x[0] === 'stw')[2]), transcript: one(s => ship.shipState.at(s)[4]), values: one(s => column.at(s * 1000)), panel: one(s => rowsOf(p.at(s)).join('; ')),
       curve: [...new Set(nav.series.map(o => o.stw).filter(v => v != null))], found: [...new Set(TREND.speeds(nav, 0, 60000, tr)[0].series[0].points.map(x => x[1]))] };
+  },
+
+  // Values next to zero and next to north: written as 0.0 they have no side, no sign, and no 360.
+  small() {
+    const records = [rec(1, 'h', 'HEHDT,359.97,T'), rec(1, 'g', 'GPVTG,359.96,T,,M,5.0,N,,K,A'), rec(1, 'a', 'AGRSA,-0.04,A,,V'), rec(1, 'a', 'AGHTD,V,,,H,,,,,,359.98,,,T,,,,359.96'), rec(1, 't', 'HEROT,-0.04,A'), rec(1, 'e', 'ERRPM,S,0,-0.04,-0.04,A'),
+      rec(1, 'e', 'ERPRC,-0.4,A,,V,,V,B,0'), rec(1, 'l', 'VDVBW,-0.04,-0.04,A,,,V,,V,,V')], shown = panel(records).at(2), { ship } = stateLine(records, 5);
+    const TREND = require(SRC + '/view_trend.js'), lanes = TREND.lanes(V.conningSeries(records).values, 0, 5000, { tr, sourceLabel: String, rowLabel: String, lever: String });
+    return { rows: rowsOf(shown), bar: words(shown.conningRudder)[0], ship: words(shown.conningGauges), strip: ship.items(2).slice(1, 5).map(x => x[2]), curves: lanes.map(l => l.text(l.series[0].points[0][1])) };
+  },
+
+  // Every instrument says from 6 s to 11 s that it has no valid value: what each place shows of the one before.
+  ended() {
+    const TREND = require(SRC + '/view_trend.js'), VALUES = require(SRC + '/view_values.js'), records = Array.from({ length: 20 }, (_, s) => {
+      const off = s > 5 && s < 12, st = off ? 'V' : 'A', v = x => off ? '' : x;
+      return [`AGRSA,20.0,${st},,V`, `AGROR,25.0,${st},,V,B`, `AGHTD,V,,,${v('H')},N,,,,,90.0,,,T,,,,90.0`, `ERRPM,S,1,9${s % 2}.0,8${s % 2}.0,${st}`, `ERPRC,50.0,${st},,V,,V,B,0`, `TIROT,30.0,${st}`,
+        `WIMWV,45.0,R,12.0,N,${st}`, `VDVBW,9.0,0.5,${st},,,V,,V,,V`, `SDDPT,${v('20.0')},0.5,`, `ERTRD,1,${v(s % 2 ? '50.0' : '40.0')},P,,,`].map(body => rec(s, 'a', body));
+    }).flat();
+    const p = panel(records), values = V.conningSeries(records).values, names = { tr, sourceLabel: String, rowLabel: String, lever: String }, lanes = TREND.lanes(values, 0, 20000, names);
+    const wind = VALUES.columns({ lanes: [], nav: { points: {} }, positions: [], wind: values.wind, tr, sourceLabel: String }), at = s => ({ rows: rowsOf(p.at(s)).map(x => x.split(': ')[1]),
+      ship: marks(p.shown.conningGauges).length, bar: words(p.shown.conningRudder).slice(0, 2), curves: lanes.map(l => TREND.valueAt(l.series[0], s * 1000)?.value ?? null), wind: wind.map(c => c.at(s * 1000)) });
+    const both = panel(records.flatMap(r => r.s.startsWith('$AGRSA') ? [r, rec(r.t / 1000, 'b', 'AGRSA,5.0,A,,V')] : [])), rudder = s => both.view.value(both.view.rows[0], s * 1000);
+    return { labels: p.view.rows.map(r => r.label()), at: [5, 6, 11, 12].map(at), lengths: Object.fromEntries(Object.entries(values).filter(([, list]) => list.length).map(([k, list]) => [k, list.length])), both: [5, 9].map(s => rudder(s).text), brief: rudder(9).shown };
+  },
+
+  // The override of the autopilot from 5 s to 9 s, a pitch and a lever a little beyond 100 %, and an order of 0.0 without a side.
+  beyond() {
+    const htd = (s, override, order, side) => rec(s, 'a', `AGHTD,${override},${order},${side},H,N,,,,,90.0,,,T,A,A,,90.0`);
+    const steer = panel(Array.from({ length: 15 }, (_, s) => htd(s, s >= 5 && s < 10 ? 'A' : 'V', '1.0', 'L'))), events = V.conningSeries(Array.from({ length: 15 }, (_, s) => htd(s, s >= 5 && s < 10 ? 'A' : 'V', '1.0', 'L'))).events;
+    const engine = panel(Array.from({ length: 9 }, (_, s) => [rec(s, 'e', `ERRPM,S,1,,${s ? '-100.4' : '20.0'},A`), rec(s, 'e', `ERPRC,${s ? '-100.4' : '20.0'},A,,V,,V,B,0`)]).flat());
+    const orders = V.conningSeries([rec(1, 'a', 'AGHTD,V,10.0,L,S'), rec(2, 'a', 'AGHTD,V,0.0,,S'), rec(3, 'a', 'AGHTD,V,5.0,,S')]).values.steer.map(x => x.rudder);
+    return { steer: [4, 7, 11].map(s => rowsOf(steer.at(s))[0]), events: events.filter(e => e.kind === 'steer').map(e => [e.t / 1000, e.mode]), engine: rowsOf(engine.at(8)), orders };
   },
 
   // A closed panel draws nothing; opening it draws the current moment, and an unchanged picture is not written again.

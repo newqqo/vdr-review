@@ -300,7 +300,13 @@
       const heading = num(field, 0, 360);
       if (heading != null && (ref === 'T' || ref === 'M')) (values.instrumentHeading ||= []).push({ ...base, type, ref, heading });
     };
-    const signed = (v, side) => { const n = num(v, 0, 180); return n == null ? null : side === 'L' ? -n : side === 'R' ? n : null; };
+    // 儀器自己說沒有有效值（狀態 V，或數值欄空白）：它前一筆數值到這一刻為止，記在那一筆（lost），和船位中斷的記法相同。
+    /** @type {Map<string, { t: number, lost?: number }>} */
+    const given = new Map();
+    const give = (kind, id, report) => { (values[kind] ||= []).push(report); given.set(id, report); };
+    const none = (id, t) => { const x = given.get(id); if (x) x.lost ??= t; };
+    const blank = v => typeof v === 'string' && !v.trim();
+    const signed = (v, side) => { const n = num(v, 0, 180); return n == null ? null : n === 0 ? 0 : side === 'L' ? -n : side === 'R' ? n : null; };
     // 同一個 key 的狀態變了才記；state 相同（含只是重送）不記。第一次出現：first(state) 為真才記，沒有前一個狀態。
     const items = new Map(), alertDelta = [];
     // Per item: the times over ten minutes in which it was active but not received; until Infinity when nothing came after.
@@ -365,14 +371,17 @@
     if (!ordered) for (const list of [sorted, orders, alarms]) list.sort((a, b) => a.t - b.t);
     const recorded = [...minutes.values()].filter(x => Number.isFinite(x.m)).sort((a, b) => a.m - b.m), first = recorded[0]?.from ?? Infinity;
     recorded.forEach((x, i) => { if (i && x.from - recorded[i - 1].to > 60000) holes.push([recorded[i - 1].to, x.from]); });
-    const texts = alarmTexts(), numbers = new Map();
+    const texts = alarmTexts(), numbers = new Map(), normals = new Map(), ownNormal = new Set();
     for (const r of alarms) {
-      const type = r.s.slice(3, 6), text = fieldAt(r.s, type === 'ALR' ? 5 : 8);
-      if (!/\d/.test(text)) continue;
+      const type = r.s.slice(3, 6), text = fieldAt(r.s, type === 'ALR' ? 5 : 8), normal = type === 'ALR' && !!text.trim() && !ALERT_ON.alr({ cond: fieldAt(r.s, 3) });
+      if (!normal && !/\d/.test(text)) continue;
       let id = type + '\u0001' + (r.port ?? '') + '\u0001' + r.s.slice(1, 3);   // as k() below gives it
       for (let i = 2; i <= (type === 'ALR' ? 2 : 5); i++) id += '\u0001' + fieldAt(r.s, i);
       texts.add(id, text);
+      if (normal) normals.set(id + '\u0001' + text, [id, text]);
     }
+    // The texts that say for themselves, at any time in the recording, that they are normal: no other text of the number says it for them.
+    for (const [id, text] of normals.values()) ownNormal.add(id + '\u0001' + texts.words(id, text));
     const bellFirst = new Map([...bells || []].map(port => [port, bellOrder(sorted.filter(r => r.port === port).map(r => bellCodes(r.s)).filter(Boolean))]));
     // 輪流替幾個操作位置各送一筆的俥鐘：中間送過別的位置，一分鐘內又重送原來那個位置的同一格，十次以上。換手操作不會這樣重複。
     const levers = new Map();
@@ -417,12 +426,14 @@
       const k = (...parts) => [type, src, talker, ...parts].join('\u0001');
       if (type === 'RSA' || type === 'ROR') {
         const a = f[2] === 'A' ? num(f[1], -90, 90) : null, b = f[4] === 'A' ? num(f[3], -90, 90) : null;
-        if (a != null || b != null) values[type === 'RSA' ? 'rudder' : 'order'].push({ ...base, stbd: a, portSide: b, loc: type === 'ROR' ? f[5] || '' : '' });
+        if (a != null || b != null) give(type === 'RSA' ? 'rudder' : 'order', k(), { ...base, stbd: a, portSide: b, loc: type === 'ROR' ? f[5] || '' : '' });
+        else if (f[2] === 'V' || f[4] === 'V') none(k(), r.t);
       } else if (type === 'HTD') {
         if (f.length === 18) reportHeading(base, type, f[17], f[13]);
-        const mode = /^[MSHTR]$/.test(f[4] || '') ? f[4] : null;
-        if (!mode) continue;
-        values.steer.push({ ...base, mode, rudder: signed(f[2], f[3]), heading: num(f[10], 0, 360), track: num(f[12], 0, 360), ...(f[13] === 'M' ? { ref: 'M' } : {}) });
+        // While the override is in use, the selected mode does not steer the ship: it is steered by hand, past the autopilot.
+        const mode = f[1] === 'A' ? 'O' : /^[MSHTR]$/.test(f[4] || '') ? f[4] : null;
+        if (!mode) { if (blank(f[4])) none(k(), r.t); continue; }
+        give('steer', k(), { ...base, mode, rudder: signed(f[2], f[3]), heading: num(f[10], 0, 360), track: num(f[12], 0, 360), ...(f[13] === 'M' ? { ref: 'M' } : {}) });
         change(k(), { mode }, { ...base, kind: 'steer' });
       } else if (type === 'VHW') {
         if (f.length !== 9) continue;
@@ -434,7 +445,8 @@
         // 對水、對地的縱向與橫向共用一個有效旗標；船艉橫向各有自己的旗標。
         const speed = (i, status) => f[status] === 'A' ? num(f[i], -200, 200) : null;
         const water = [speed(1, 3), speed(2, 3), speed(7, 8)], ground = [speed(4, 6), speed(5, 6), speed(9, 10)];
-        if (water.some(v => v != null) || ground.some(v => v != null)) (values.speedLog ||= []).push({ ...base, water, ground });
+        if (water.some(v => v != null) || ground.some(v => v != null)) give('speedLog', k(), { ...base, water, ground });
+        else if (f[3] === 'V' || f[6] === 'V') none(k(), r.t);
       } else if (type === 'VLW') {
         const distances = distanceLog(f);
         if (distances) (values.distanceLog ||= []).push({ ...base, ...distances });
@@ -453,24 +465,28 @@
         // 有設備只送四欄：編號、空白、數值、狀態 A。沒有寫是轉速或螺距，也沒有單位，照原值列。
         if (f.length === 5 && f[2] === '' && f[4] === 'A') {
           const value = num(f[3], -1000, 1000);
-          if (value != null) values.thruster.push({ ...base, n, kind: type === 'TRC' ? 'order' : 'response', value, rpm: null, rpmUnit: '', pitch: null, pitchUnit: '', az: null, loc: '' });
+          if (value != null) give('thruster', k(n), { ...base, n, kind: type === 'TRC' ? 'order' : 'response', value, rpm: null, rpmUnit: '', pitch: null, pitchUnit: '', az: null, loc: '' });
+          else if (blank(f[3])) none(k(n), r.t);
           continue;
         }
         const rpm = /^[PR]$/.test(f[3] || '') ? num(f[2], -10000, 10000) : null, pitch = /^[PD]$/.test(f[5] || '') ? num(f[4], -1000, 1000) : null, az = num(f[6], 0, 360);
-        if (rpm == null && pitch == null && az == null) continue;
-        values.thruster.push({ ...base, n, kind: type === 'TRC' ? 'order' : 'response', rpm, rpmUnit: rpm == null ? '' : f[3], pitch, pitchUnit: pitch == null ? '' : f[5], az, loc: type === 'TRC' ? f[7] || '' : '' });
+        if (rpm == null && pitch == null && az == null) { if (f.length > 4) none(k(n), r.t); continue; }
+        give('thruster', k(n), { ...base, n, kind: type === 'TRC' ? 'order' : 'response', rpm, rpmUnit: rpm == null ? '' : f[3], pitch, pitchUnit: pitch == null ? '' : f[5], az, loc: type === 'TRC' ? f[7] || '' : '' });
       } else if (type === 'RPM') {
         // 轉速：來源 S＝軸、E＝主機；編號 0＝單機或中心線，奇數右舷、偶數左舷。轉速負值是反轉；螺距是最大值的百分比，負值是倒俥。
         const source = /^[SE]$/.test(f[1] || '') ? f[1] : null, n = /^\d{1,2}$/.test(f[2] || '') ? +f[2] : null;
-        const rpm = f[5] === 'A' ? num(f[3], -100000, 100000) : null, pitch = f[5] === 'A' ? num(f[4], -100, 100) : null;
-        if (source && n != null && (rpm != null || pitch != null)) values.rpm.push({ ...base, source, n, rpm, pitch });
+        const rpm = f[5] === 'A' ? num(f[3], -100000, 100000) : null, pitch = f[5] === 'A' ? num(f[4], -1000, 1000) : null;
+        if (!source || n == null) continue;
+        if (rpm != null || pitch != null) give('rpm', k(source, n), { ...base, source, n, rpm, pitch });
+        else if (f[5] === 'V') none(k(source, n), r.t);
       } else if (type === 'PRC') {
-        // 推進遙控指令：俥鐘手柄位置（-100～100 %，狀態 A 才用）、轉速指令（P＝%、R＝rpm）、螺距指令（P＝%、D＝度）、操作位置、主機或軸編號。
-        const lever = f[2] === 'A' ? num(f[1], -100, 100) : null;
+        // 推進遙控指令：俥鐘手柄位置（%，負值是倒俥，狀態 A 才用）、轉速指令（P＝%、R＝rpm）、螺距指令（P＝%、D＝度）、操作位置、主機或軸編號。
+        const lever = f[2] === 'A' ? num(f[1], -1000, 1000) : null;
         const rpm = /^[PR]$/.test(f[4] || '') ? num(f[3], -100000, 100000) : null, pitch = /^[PD]$/.test(f[6] || '') ? num(f[5], -1000, 1000) : null;
         // 有設備省略操作位置，最後一欄就是主機編號。
         const short = f.length === 8 && /^\d{1,2}$/.test(f[7]), n = short ? +f[7] : /^\d{1,2}$/.test(f[8] || '') ? +f[8] : 0;
-        if (lever != null || rpm != null || pitch != null) values.prc.push({ ...base, n, lever, rpm, rpmUnit: rpm == null ? '' : f[4], pitch, pitchUnit: pitch == null ? '' : f[6], loc: short ? '' : f[7] || '' });
+        if (lever == null && rpm == null && pitch == null) { if (f[2] === 'V') none(k(n), r.t); continue; }
+        give('prc', k(n), { ...base, n, lever, rpm, rpmUnit: rpm == null ? '' : f[4], pitch, pitchUnit: pitch == null ? '' : f[6], loc: short ? '' : f[7] || '' });
       } else if (type === 'XDR') {
         const speeds = [], codes = bellFirst.has(src) && bellCodes(r.s);
         const bell = (order, lever) => {
@@ -491,31 +507,33 @@
         }
       } else if (type === 'ROT') {
         const v = f[2] === 'A' ? num(f[1], -10000, 10000) : null;
-        if (v != null) values.rot.push({ ...base, rot: v });
+        if (v != null) give('rot', k(), { ...base, rot: v }); else if (f[2] === 'V') none(k(), r.t);
       } else if (type === 'MWV') {
         const angle = num(f[1], 0, 360), speed = num(f[3], 0, 500);
-        if (f[5] === 'A' && /^[RT]$/.test(f[2] || '') && angle != null && speed != null && /^[KMNS]$/.test(f[4] || '')) values.wind.push({ ...base, ref: f[2], angle, speed, unit: f[4] });
+        if (f[5] === 'A' && /^[RT]$/.test(f[2] || '') && angle != null && speed != null && /^[KMNS]$/.test(f[4] || '')) give('wind', k(f[2]), { ...base, ref: f[2], angle, speed, unit: f[4] });
+        else if (f[5] === 'V') none(k(f[2]), r.t);
       } else if (type === 'MWD') {
         const angle = f[2] === 'T' ? num(f[1], 0, 360) : null, ms = f[8] === 'M' ? num(f[7], 0, 300) : null, kn = f[6] === 'N' ? num(f[5], 0, 500) : null;
-        if (angle != null && (ms != null || kn != null)) values.wind.push({ ...base, ref: 'N', angle, speed: ms ?? kn, unit: ms != null ? 'M' : 'N' });
+        if (angle != null && (ms != null || kn != null)) give('wind', k(), { ...base, ref: 'N', angle, speed: ms ?? kn, unit: ms != null ? 'M' : 'N' });
+        else if (blank(f[1]) || blank(f[5]) && blank(f[7])) none(k(), r.t);
       } else if (type === 'DPT') {
         const m = num(f[1], 0, 12000);
-        if (m != null) values.depth.push({ ...base, m, offset: num(f[2], -100, 100), ref: 'T' });
+        if (m != null) give('depth', k(), { ...base, m, offset: num(f[2], -100, 100), ref: 'T' }); else if (blank(f[1])) none(k(), r.t);
       } else if (type === 'DBT' || type === 'DBS' || type === 'DBK') {
         // 水深的基準：DBT 換能器下、DBK 龍骨下、DBS 水面下；各自一筆，不互相換算。
         const m = f[4] === 'M' ? num(f[3], 0, 12000) : null;
-        if (m != null) values.depth.push({ ...base, m, offset: null, ref: type === 'DBT' ? 'T' : type[2] });
+        if (m != null) give('depth', k(), { ...base, m, offset: null, ref: type === 'DBT' ? 'T' : type[2] }); else if (blank(f[3])) none(k(), r.t);
       } else if (type === 'ALR') {
         // 沒有編號的警報只能靠文字分辨。
         const state = { cond: f[3] || '', ack: f[4] || '' }, event = { ...base, kind: 'alr', id: f[2] || '', text: f[5] || '' }, id = k(f[2] || ''), words = texts.words(id, event.text);
         if (!f[2]) { change(k('', words), state, event, ACTIVE_FIRST.alr); continue; }
         // One number can have several texts, one after the other or in turn: each has a state of its own. raised: it was active at some time;
-        // normal: it said itself that it was not.
+        // normal: it says itself when it is not.
         const number = numbers.get(id) || { texts: new Map(), on: new Set(), last: null, idle: null, seen: undefined }, on = ALERT_ON.alr(state), blank = !event.text.trim(), seen = number.seen;
         numbers.set(id, number);
         number.seen = r.t;
         let one = blank && number.last || number.texts.get(words);
-        if (!one) number.texts.set(words, one = { key: k(f[2], words), text: '', raised: false, normal: false });
+        if (!one) number.texts.set(words, one = { key: k(f[2], words), text: '', raised: false, normal: ownNormal.has(id + '\u0001' + words) });
         if (blank) event.text = one.text; else { one.text = event.text; number.last = one; }
         const own = items.get(one.key);
         // This text again, and another one not since the last time: this one has taken its place.
@@ -534,7 +552,6 @@
         const cleared = blank ? [...number.on] : one.raised ? [] : [...number.on].filter(x => !x.normal);
         for (const x of cleared) { change(x.key, state, { ...event, text: x.text }, ACTIVE_FIRST.alr, { seen }); number.on.delete(x); }
         if (!cleared.length) { change(one.key, state, event, ACTIVE_FIRST.alr, { from: own?.over ? own.state : null, seen }); number.on.delete(one); }
-        if (!blank) one.normal = true;
         if (!number.on.size) number.idle = state;
       } else if (type === 'ALF') {
         // 一則警報可分兩句：第 1 句有狀態，第 2 句只有補充說明。兩句用同一序號、收到時間相差 1 秒內配對（先後都可）。

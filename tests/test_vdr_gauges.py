@@ -154,6 +154,38 @@ def test_going_astern_over_the_ground_is_said_on_the_strip_and_in_no_export():
     assert r["said"] == ["6.2 kn 後退", "6.2 kn astern", "6.2 kn 後進", "6.2 kn 后退"]
 
 
+def test_a_value_written_as_zero_has_no_side_and_a_heading_is_never_360():
+    r = case("small")
+    assert r["rows"] == ["舵角: 0.0°", "操舵模式: 自動（外部航向） · 設定航向 0.0°", "軸轉速: 0.0 rpm 螺距 0.0%", "推進指令: 俥鐘手柄 0%（駕駛台）", "轉向率: 0.0°/分",
+                         "AGHTD 艏向（in a）: 0.0° T", "計程儀（in l）: 對水 0.0・橫移 0.0 節"]
+    assert r["bar"] == "舵角 0.0°" and r["ship"][:2] == ["0.0", "0.0"]
+    assert r["strip"] == ["0.0°", "0.0°", "5.0 kn", "0.0 kn"] and r["curves"] == ["0.0°", "0.0 rpm", "-0.4%", "0.0°/分"]
+
+
+def test_a_value_ends_when_its_instrument_says_that_it_has_none():
+    r = case("ended")
+    before, first, last, after = r["at"]
+    # Rows, pictures, curves and the wind of the values table; the heading is still sent.
+    heading = r["labels"].index("AGHTD 艏向（in a）")
+    assert "—" not in before["rows"] and before["ship"] and None not in before["curves"] + before["wind"]
+    for at in (first, last):
+        assert [x for i, x in enumerate(at["rows"]) if i != heading] == ["—"] * 10 and at["rows"][heading] == "90.0° T"
+        assert at["ship"] == 0 and at["bar"] == ["▼ 舵令 —", "舵角 —"] and set(at["curves"] + at["wind"]) == {None}
+    # The next valid report is there at once.
+    assert after["rows"][:3] == before["rows"][:3] and after["curves"] == [20, 90, 80, 50, 40, 30, 20]
+    # The list of values holds valid reports only. Of two instruments, the one without a value keeps its place.
+    assert set(r["lengths"].values()) == {14, 20} and r["both"] == ["右 20.0°（in a） · 右 5.0°（in b）", "—（in a） · 右 5.0°（in b）"] and r["brief"] == "— · 右 5.0°"
+
+
+def test_an_override_is_the_steering_mode_and_a_value_beyond_100_percent_is_kept():
+    r = case("beyond")
+    chosen = "操舵模式: 自動（外部航向） · 設定航向 90.0°"
+    assert r["steer"] == [chosen, "操舵模式: 超控（手動）", chosen] and r["events"] == [[5, "O"], [10, "H"]]
+    assert r["engine"] == ["軸轉速（軸 1）: 螺距 -100.4%", "推進指令: 俥鐘手柄 -100%（駕駛台）"]
+    # Amidships has no side; any other angle without one is not guessed.
+    assert r["orders"] == [-10, 0, None]
+
+
 def test_a_log_that_goes_astern_is_the_same_speed_everywhere_from_second_to_second():
     r = case("turns")
     # The strip, the video, the transcript export, the values table, the curves and what is looked for all read the merged speed; the panel has the log's own sentence.

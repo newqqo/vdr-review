@@ -90,6 +90,13 @@
   const sizeText = (n) => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(n < 10240 ? 1 : 0) + ' KB'
     : (n / 1048576).toFixed(n < 10485760 ? 1 : 0) + ' MB';
 
+  /** A number as it is written, never "-0.0". @param {number} v @param {number} [digits] */
+  const written = (v, digits = 1) => (+v.toFixed(digits) || 0).toFixed(digits);
+  /** A heading or a course as it is written: 359.97° is 0.0°, as 360° is. @param {number} v */
+  const bearing = (v) => (+v.toFixed(1) % 360).toFixed(1);
+  /** An angle, a speed or a rate to one side, with the side in words; what is written as 0.0 is on neither.
+   *  @param {(key: string, params?: object) => string} tr @param {number} v @param {string} unit @param {number} [digits] */
+  const toSide = (tr, v, unit, digits = 1) => { const n = Math.abs(v).toFixed(digits); return +n ? tr(v < 0 ? 'conn.portSide' : 'conn.stbdSide', { value: n + unit }) : n + unit; };
   /** A value with its sign, for readings whose sign names no side: +4.0°, −4.0°, 0.0°. @param {number} v @param {string} unit @param {number} [digits] */
   const signed = (v, unit, digits = 1) => { const n = Math.abs(v).toFixed(digits); return (+n ? v < 0 ? '−' : '+' : '') + n + unit; };
 
@@ -227,7 +234,7 @@
   /** From this speed (kn) a vessel is under way; below it the course reported is that of the errors of the position. */
   const UNDER_WAY = 0.5;
 
-  const api = { esc, pad, dateTime, clockTime, queryMs, duration, difference, patch, sourceNames, paired, telegraphKey, lastAtOrBefore, lastT, wholeSecond, lasting, ONE_REPORT, steadyGap, PAGE_ROWS, pageControls, pageStart, upTo, download, saveTable, toClipboard, sizeText, signed, helm, twoRudders, steadyHeight, byKey, keepFocus, watchSpace, spacePlays, UNDER_WAY };
+  const api = { esc, pad, dateTime, clockTime, queryMs, duration, difference, patch, sourceNames, paired, telegraphKey, lastAtOrBefore, lastT, wholeSecond, lasting, ONE_REPORT, steadyGap, PAGE_ROWS, pageControls, pageStart, upTo, download, saveTable, toClipboard, sizeText, written, bearing, toSide, signed, helm, twoRudders, steadyHeight, byKey, keepFocus, watchSpace, spacePlays, UNDER_WAY };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.VDRViewUtil = api;
 })(typeof self !== 'undefined' ? self : this);

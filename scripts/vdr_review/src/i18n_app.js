@@ -366,6 +366,7 @@ const rows=[
  ['conn.mode.H','自動（外部航向）','Heading control (external)','針路制御（外部）','自动（外部航向）'],
  ['conn.mode.T','航跡控制','Track control','航跡制御','航迹控制'],
  ['conn.mode.R','舵角控制','Rudder control','舵角制御','舵角控制'],
+ ['conn.mode.O','超控（手動）','Override (manual)','オーバーライド（手動）','越控（手动）'],
  ['conn.unit.M','m/s','m/s','m/s','m/s'],
  ['conn.unit.N','kn','kn','kn','kn'],
  ['conn.unit.K','km/h','km/h','km/h','km/h'],
