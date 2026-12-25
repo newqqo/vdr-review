@@ -4,6 +4,7 @@
 // optional enhancement. Exports read the recording themselves and are not touched by anything here.
 (function (/** @type {any} */ root) {
 'use strict';
+const dsp = typeof module !== 'undefined' && module.exports ? require('./dsp.js') : root.DSP;
 const SIDES = ['both', 'left', 'right'];
 // The noise estimate and the gain settle within this many seconds, so a piece that starts mid-recording is read this
 // much earlier (see warmStart); the last window of a piece also needs the sound right after it. Two pieces then join
@@ -29,37 +30,11 @@ function warmStart(/** @type {number} */ start, /** @type {number} */ rate) {
   const { hop, span } = grid(rate), step = hop * span;
   return Math.max(0, Math.floor((start - WARM_SECONDS) * rate / step) * step / rate);
 }
-/** @type {Map<number, (re: Float64Array, im: Float64Array) => void>} */
-const transforms = new Map();
-/** The Fourier transform of n points (a power of two), in place. */
-function transform(/** @type {number} */ n) {
-  const known = transforms.get(n);
-  if (known) return known;
-  const cos = new Float64Array(n / 2), sin = new Float64Array(n / 2), swap = new Uint32Array(n);
-  for (let i = 0; i < n / 2; i++) { cos[i] = Math.cos(2 * Math.PI * i / n); sin[i] = Math.sin(2 * Math.PI * i / n); }
-  for (let i = 1, j = 0; i < n; i++) { let bit = n >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit; swap[i] = j; }
-  const run = (/** @type {Float64Array} */ re, /** @type {Float64Array} */ im) => {
-    for (let i = 0; i < n; i++) { const j = swap[i]; if (j > i) { const a = re[i], b = im[i]; re[i] = re[j]; im[i] = im[j]; re[j] = a; im[j] = b; } }
-    for (let half = 1; half < n; half *= 2) {
-      const step = n / 2 / half;
-      for (let k = 0; k < half; k++) {
-        const c = cos[k * step], s = sin[k * step];
-        for (let i = k; i < n; i += 2 * half) {
-          const j = i + half, a = re[j] * c + im[j] * s, b = im[j] * c - re[j] * s;
-          re[j] = re[i] - a; im[j] = im[i] - b; re[i] += a; im[i] += b;
-        }
-      }
-    }
-  };
-  transforms.set(n, run);
-  return run;
-}
 /** Steady noise lowered and the loudness evened out, as Float32 in -1..1 (peaks may pass 1 and are limited later). */
 function enhance(/** @type {Int16Array} */ pcm, /** @type {number} */ rate) {
-  const { hop, span } = grid(rate), n = 2 * hop, fourier = transform(n), last = Math.min(n / 2, Math.floor(HIGH_HZ * n / rate)), out = new Float32Array(pcm.length);
+  const { hop, span } = grid(rate), n = 2 * hop, { re, im, order, run } = dsp.fourier(n), last = Math.min(n / 2, Math.floor(HIGH_HZ * n / rate)), out = new Float32Array(pcm.length);
   const win = Float64Array.from({ length: n }, (_, i) => Math.sin(Math.PI * (i + 0.5) / n));
   const shape = Float64Array.from({ length: last + 1 }, (_, k) => Math.min(1, k * rate / n / LOW_HZ) ** 4);
-  const re = new Float64Array(n), im = new Float64Array(n);
   // Per frequency: smoothed power, its least value in each part of the last 1.6 s, and the voice power just before.
   const power = new Float64Array(last + 1), voice = new Float64Array(last + 1), low = new Float64Array(last + 1).fill(Infinity);
   const parts = Array.from({ length: PARTS }, () => new Float64Array(last + 1).fill(Infinity));
@@ -68,8 +43,8 @@ function enhance(/** @type {Int16Array} */ pcm, /** @type {number} */ rate) {
   // Two windows go through one transform, as its real and its imaginary part.
   for (let f = 0, part = 0; f < frames; f += 2) {
     const at = (f - 1) * hop;
-    for (let i = 0; i < n; i++) { re[i] = (pcm[at + i] || 0) / 32768 * win[i]; im[i] = (pcm[at + hop + i] || 0) / 32768 * win[i]; }
-    fourier(re, im);
+    for (let i = 0; i < n; i++) { const to = order[i]; re[to] = (pcm[at + i] || 0) / 32768 * win[i]; im[to] = (pcm[at + hop + i] || 0) / 32768 * win[i]; }
+    run();
     const now = parts[part];
     let loudA = 0, loudB = 0, noiseA = 0, noiseB = 0;
     for (let k = 0; k <= n / 2; k++) {
@@ -88,7 +63,8 @@ function enhance(/** @type {Int16Array} */ pcm, /** @type {number} */ rate) {
       noise = Math.min(low[k], now[k]) * BIAS + 1e-12; after = pb / noise; ratio = FOLLOW * voice[k] + (1 - FOLLOW) * Math.max(0, after - 1);
       const h = Math.max(FLOOR, ratio / (1 + ratio)), b = h * s;
       voice[k] = h * h * after; loudB += pb * b * b; noiseB += noise * s * s;
-      re[k] = a * ar - b * bi; im[k] = a * ai + b * br; re[m] = a * ar + b * bi; im[m] = b * br - a * ai;
+      // For the way back the real and the imaginary part change places.
+      im[k] = a * ar - b * bi; re[k] = a * ai + b * br; im[m] = a * ar + b * bi; re[m] = b * br - a * ai;
     }
     level[f] = 2 * Math.sqrt(loudA) / n; level[f + 1] = 2 * Math.sqrt(loudB) / n;
     rest[f] = 2 * FLOOR * Math.sqrt(noiseA) / n; rest[f + 1] = 2 * FLOOR * Math.sqrt(noiseB) / n;
@@ -96,9 +72,10 @@ function enhance(/** @type {Int16Array} */ pcm, /** @type {number} */ rate) {
       part = (part + 1) % PARTS; parts[part].fill(Infinity); low.fill(Infinity);
       for (const one of parts) for (let k = 0; k <= last; k++) if (one[k] < low[k]) low[k] = one[k];
     }
-    fourier(im, re);   // the real and imaginary parts exchanged: the way back
-    for (let i = Math.max(0, -at); i < n; i++) { if (at + i < out.length) out[at + i] += re[i] / n * win[i]; }
-    for (let i = 0; i < n; i++) { const to = at + hop + i; if (to >= out.length) break; out[to] += im[i] / n * win[i]; }
+    for (let i = 0; i < n; i++) { const j = order[i]; if (j > i) { const a = re[i], b = im[i]; re[i] = re[j]; im[i] = im[j]; re[j] = a; im[j] = b; } }
+    run();
+    for (let i = Math.max(0, -at); i < n; i++) { if (at + i < out.length) out[at + i] += im[i] / n * win[i]; }
+    for (let i = 0; i < n; i++) { const to = at + hop + i; if (to >= out.length) break; out[to] += re[i] / n * win[i]; }
   }
   const fall = Math.exp(-hop / rate / RELEASE_S), gain = new Float64Array(frames + 2);
   let held = 0;

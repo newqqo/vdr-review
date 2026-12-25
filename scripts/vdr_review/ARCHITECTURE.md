@@ -32,7 +32,7 @@ English version below.
 | 音訊與背景工作 | `stream.js` | 錄音索引（不把整段展開成 PCM）、依需要解碼與快取、缺段與重疊的品質統計。 |
 | | `player.js` | 播放器：把 `stream.js` 讀出的短段接成一條連續的時間軸，管跳轉、換聲道、預先讀下一段，並告訴其他部分位置為什麼變了。可在 Node 測試。 |
 | | `workers.js`、`worker.js`、`hlv_worker.js`、`integrity_worker.js` | Worker 池；音訊解碼、HLD-B 畫面解碼、畫面清單核對與 FURUNO 區塊的索引和讀取，各在自己的 Worker 執行。 |
-| | `dsp.js`、`media.js` | WAV 檔頭、音量包絡與有聲段、船體幾何；片段擷取與匯出的加強音。 |
+| | `dsp.js`、`media.js` | WAV 檔頭、音量包絡與有聲段、頻譜轉換、船體幾何；片段擷取與匯出的加強音。 |
 | | `listen.js` | 播放用的混音與加強音：壓低穩定的底噪、拉近音量落差。加強音在音訊 Worker 執行，不影響匯出。可在 Node 測試。 |
 | 案件與交接 | `case_file.js` | 案件檔的內容：讀進來的檔是否有效、舊版怎麼轉換、覆誦連到哪一句，以及寫出去的文字。只處理資料，可在 Node 測試。 |
 | | `merge.js` | 兩份案件檔怎麼合成一份：哪些句子相同、誰改過或刪過、設定與事件筆記取哪一邊。只處理資料，可在 Node 測試。 |
@@ -160,7 +160,7 @@ the build and tests work, and where a new VDR format plugs in. See [GUIDE.en.md]
 | | `furuno.js`, `hldb.js`, `dm100.js`, `vee.js`, `itu.js` | Each vendor's or export's file layout, audio records, screens and settings. A mismatch stops or is counted, never guessed. |
 | | `alignment.js`, `gatehouse.js`, `charts.js` | Shared run-alignment rule; external AIS CSV; user-chosen chart Shapefile ZIPs. |
 | Decoders | `g726.js`, `mp2.js`, `mp3.js`, `speex.js`, `g7221.js`, `h264.js` | Audio and HLD-B screen decoding, with WebAssembly cores built from `wasm/`. |
-| Audio and workers | `stream.js`, `workers.js`, `worker.js`, `hlv_worker.js`, `integrity_worker.js`, `dsp.js`, `media.js` | Recording index and on-demand decoding with caching, and coverage statistics; worker pools; WAV headers, envelopes, hull geometry, clips and the enhanced sound of exports. |
+| Audio and workers | `stream.js`, `workers.js`, `worker.js`, `hlv_worker.js`, `integrity_worker.js`, `dsp.js`, `media.js` | Recording index and on-demand decoding with caching, and coverage statistics; worker pools; WAV headers, envelopes, the Fourier transform, hull geometry, clips and the enhanced sound of exports. |
 | | `player.js` | The player: joins the short pieces read by `stream.js` into one continuous timeline, handles jumps, channel changes and reading ahead, and tells the other parts why the position changed. Testable in Node. |
 | | `listen.js` | What is played: channels mixed together, and enhanced sound, which lowers steady noise and evens out the loudness. The enhancement runs in the audio worker; exports are not affected. Loads in Node. |
 | Case and hand-off | `case_file.js` | What a case file holds: whether a file read in is valid, how older versions are taken over, which line a readback belongs to, and the text that is written. Data only, testable in Node. |
