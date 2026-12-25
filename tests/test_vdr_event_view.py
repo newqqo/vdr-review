@@ -141,3 +141,9 @@ def test_inputs_keep_the_time_of_receipt_and_have_a_name_on_the_overview_bar():
     for tooltip, marks in case("inputs"):
         assert tooltip == "Analog input 3, received 07:00:40.0"
         assert marks == ["1 MADE UP LAMP (— → OFF)", "40 MADE UP LAMP (OFF → ON)"]
+
+
+def test_the_csv_button_writes_one_file_at_a_time_and_says_why_there_is_none():
+    r = case("csvButton")   # [while it is written and the list is drawn anew, afterwards, what the bar says]
+    assert r["well"] == [True, False, ""]
+    assert r["badly"][1:] == [False, "Export failed: Error: MADE UP REASON"]

@@ -147,6 +147,25 @@
     same(el, next);
   }
 
+  /** How many of these points, [UTC ms, …] in order of time, there are up to a moment: also the place of the first one after it. @param {any[][]} points @param {number} ms */
+  function upTo(points, ms) {
+    let lo = 0, hi = points.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (points[mid][0] <= ms) lo = mid + 1; else hi = mid; }
+    return lo;
+  }
+  /**
+   * Saves a table as a CSV file when its button is pressed: one file at a time, and beside the button how many rows it has or why there is none.
+   * @param {any} button @param {any} note @param {Pick<VDRViewContext, 'tr' | 'errorText'>} page @param {() => Promise<{ name: string, parts: BlobPart[], rows: number }>} write
+   */
+  async function saveTable(button, note, { tr, errorText }, write) {
+    button.disabled = true; note.textContent = '';
+    try {
+      const { name, parts, rows } = await write();
+      api.download(name, new Blob(parts, { type: 'text/csv' }));
+      note.textContent = tr('values.done', { count: rows });
+    } catch (e) { note.textContent = tr('values.failed', { message: errorText(e) }); }
+    finally { button.disabled = false; }
+  }
   /** The control was reached with the keyboard, or is typed in. @param {any} el */
   const byKey = el => !!el?.matches?.(':focus-visible');
   /**
@@ -191,7 +210,7 @@
   /** From this speed (kn) a vessel is under way; below it the course reported is that of the errors of the position. */
   const UNDER_WAY = 0.5;
 
-  const api = { patch, sourceNames, paired, telegraphKey, lastAtOrBefore, lastT, wholeSecond, lasting, ONE_REPORT, steadyGap, PAGE_ROWS, pageControls, pageStart, download, toClipboard, sizeText, signed, helm, twoRudders, steadyHeight, byKey, keepFocus, watchSpace, spacePlays, UNDER_WAY };
+  const api = { patch, sourceNames, paired, telegraphKey, lastAtOrBefore, lastT, wholeSecond, lasting, ONE_REPORT, steadyGap, PAGE_ROWS, pageControls, pageStart, upTo, download, saveTable, toClipboard, sizeText, signed, helm, twoRudders, steadyHeight, byKey, keepFocus, watchSpace, spacePlays, UNDER_WAY };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.VDRViewUtil = api;
 })(typeof self !== 'undefined' ? self : this);

@@ -441,15 +441,8 @@ async function screenImage(frame, digest) {
 
 // 各聲道依樣本數首尾相接；與時段時間的偏差超過 MAX_SPREAD_S、或前一段有損壞的筆就另起一段。整段平移到偏差的中間。
 function layoutChannel(files, rate) {
-  const alignment = typeof module !== 'undefined' && module.exports ? require('./alignment.js') : root.VDRAlignment;
-  const runs = alignment.runs(files, rate, 'stamp', MAX_SPREAD_S, true);
-  const bounds = (r) => { let cum = 0; return r.map(f => { const b = cum - (f.stamp - r[0].stamp) * rate / 1000; cum += f.samples; return b; }); };
-  return runs.map(r => {
-    const b = bounds(r), lo = Math.min(...b), hi = Math.max(...b), pos = -(lo + hi) / 2;
-    let cum = 0;
-    r.forEach((f) => { f.start = r[0].stamp + (pos + cum) * 1000 / rate; cum += f.samples; });
-    return { first_period_utc: new Date(r[0].period).toISOString(), periods: r.length, offset_s: +(pos / rate).toFixed(4), max_off_s: +((hi - lo) / 2 / rate).toFixed(4) };
-  });
+  const { runs, centre } = typeof module !== 'undefined' && module.exports ? require('./alignment.js') : root.VDRAlignment;
+  return runs(files, rate, 'stamp', MAX_SPREAD_S, true).map(r => ({ first_period_utc: new Date(r[0].period).toISOString(), periods: r.length, ...centre(r, rate, 'stamp') }));
 }
 
 function mapLimit(items, limit, fn, onDone) {
@@ -769,8 +762,8 @@ async function indexEntries(entries, onProgress, options = {}) {
       audio_format: ok.find(p => p.audio) ? { codec: 'MPEG-2 Layer III', sample_rate: ok.find(p => p.audio).audio.rate, frame_bytes: ok.find(p => p.audio).audio.frameSize } : null } };
 }
 
-const api = { isVeePath, isRecordPath: isVeePath, scanChunk, sortGap, MAX_BLOCK, BLOCK_GAP, periodTime, parseAudioSection, channelFrames, parseNmeaSection, parseLog,
-  parseNetwork, parseDiagnostics, verifiedBytes, readLog, readInventory, nameChannels: Dir.nameChannels, parseScreen, parseText, chartsAt, screenImage, layoutChannel, indexEntries, MAX_SPREAD_S, FRAMES_PER_CHANNEL };
+const api = { isVeePath, isRecordPath: isVeePath, scanChunk, sortGap, MAX_BLOCK, BLOCK_GAP, parseAudioSection, channelFrames, parseNmeaSection, parseLog,
+  parseDiagnostics, verifiedBytes, readLog, readInventory, nameChannels: Dir.nameChannels, parseScreen, parseText, chartsAt, screenImage, layoutChannel, indexEntries, MAX_SPREAD_S };
 root.VDRVee = api;
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

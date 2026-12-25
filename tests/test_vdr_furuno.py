@@ -140,7 +140,7 @@ def test_index_lays_channels_end_to_end_and_checks_the_extraction_md5(made):
 
 def test_serial_lines_keep_their_own_utc_receive_time(made):
     r = node("""run(async()=>{
-  const r=await V.indexEntries(entries(DIR),null,{hash}),l=r.logs[1],recs=await F.parseSerial(await bytes(l),l);
+  const r=await V.indexEntries(entries(DIR),null,{hash}),l=r.logs[1],recs=(await F.readBlockData(await bytes(l),l)).records;
   const nav=V.navSeries(recs).series;
   const bad=s=>{try{F.parseSerialText(s,l.start,'x');return null;}catch(e){return e.i18nKey;}};
   return {count:recs.length,first:recs[0],ports:[...new Set(recs.map(x=>x.port))],start:l.start,
@@ -383,7 +383,7 @@ def test_stitch_puts_the_previous_last_packet_before_this_block(made):
 def test_stream_list_combines_the_configured_inputs_with_what_actually_arrived(made):
     r = node("""run(async()=>{
   const r=await V.indexEntries(entries(DIR),null,{hash}),recs=[];
-  for(const l of r.logs)recs.push(...await F.parseSerial(await bytes(l),l));
+  for(const l of r.logs)recs.push(...(await F.readBlockData(await bytes(l),l)).records);
   const inv=await F.readInventory(r.furuno.config_block,hash);
   return {inv,members:r.furuno.members,hidden:JSON.stringify(inv).includes(HIDDEN),
     changed:await fail(F.readInventory({...r.furuno.config_block,sha256:'0'.repeat(64)},hash)),

@@ -437,10 +437,6 @@ function parseSerialText(text, blockStart, path, split = false) {
   });
   return { records: out, skipped, skippedBySource };
 }
-async function parseSerial(bytes, log) {
-  const members = await readBlock(bytes, log.path, log.blockId), serial = members.get('serial');
-  return serial ? parseSerialText(latin1(serial), log.start, log.path).records : [];
-}
 
 // ---- 雷達畫面：radar<台>_<n>，每區塊每台一張（依實例推定，不是原廠文件）----
 // u32 Unix 秒（VDR 收到的時間）、u32、u32 頭長 H（從 offset 8 算起）、u32 圖長；offset 20 起是一個位元組長度＋MIME，
@@ -1254,10 +1250,10 @@ async function radarImage(frame, digest) {
 }
 function clearCaches() { blockCache.clear(); pcmCache.clear(); }
 
-const api = { isFurunoPath, isBlockPath, indexEntries, decodeRecord, parseSerial, parseSerialText, splitPort, parseTrack, parseCheckList, parseConfig, audioSection,
-  JOBS, inventory, readInventory, readBlockData, parseAlarmText, parseRadar, chartList, parseAttachedInfo, parseSporadic, packedTime, digitalTimeline, digitalConfigAt, radarImage, jpegSize,
-  readBlock, untar, oggInfo, oggPages, packetsOf, stitch, layoutRuns, md5, clearCaches, BLOCK_MS,
-  readSplitBlock, parseSplitRadar, parseSplitConfig, parseSplitCheckList, textModeView, checkMd5, pngSize };
+const api = { isFurunoPath, isBlockPath, indexEntries, decodeRecord, parseSerialText, parseConfig,
+  JOBS, inventory, readInventory, readBlockData, parseAlarmText, parseRadar, chartList, packedTime, digitalTimeline, digitalConfigAt, radarImage, jpegSize,
+  readBlock, oggInfo, oggPages, packetsOf, stitch, layoutRuns, md5, clearCaches,
+  readSplitBlock, parseSplitRadar };
 root.VDRFuruno = api;
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

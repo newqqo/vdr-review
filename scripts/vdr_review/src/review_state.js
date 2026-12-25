@@ -85,7 +85,6 @@ function validProgress(d){
  return !!d&&(d.t0==null||Number.isFinite(d.t0))&&!!d.state&&typeof d.state==='object'&&!Array.isArray(d.state)&&
  Object.values(d.state).every(a=>Array.isArray(a)&&a.every(c=>c&&Number.isFinite(c.start)&&Number.isFinite(c.end)&&c.end>c.start));
 }
-function autoLegacy(items){return items.length===1?items[0]:null;}
 function shiftState(state,shift){
  const out={};for(const [ch,arr] of Object.entries(state||{}))out[ch]=arr.map(c=>({...c,start:c.start+shift,end:c.end+shift}));
  return out;
@@ -130,6 +129,6 @@ function keptLines(getStorage,check){
  }catch(_){/* a browser that keeps nothing */}
  return [...kept.values()].sort((a,b)=>b.saved-a.saved);
 }
-const api={copyKey,keptLines,parseDateTime,withColons,timeWithin,noteStamp,eventNotes,clipCues,validProgress,autoLegacy,shiftState};
+const api={copyKey,keptLines,parseDateTime,withColons,timeWithin,noteStamp,eventNotes,clipCues,validProgress,shiftState};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.ReviewState=api;
 })(typeof self!=='undefined'?self:this);

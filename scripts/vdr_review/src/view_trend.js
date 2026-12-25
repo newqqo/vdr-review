@@ -4,7 +4,7 @@
 // Only values the instruments sent; a line stops where reports stop, so a gap never looks like a steady value.
 (function (/** @type {any} */ root) {
   'use strict';
-  const { signed, helm, twoRudders, sourceNames, paired, telegraphKey, steadyGap } = typeof module !== 'undefined' && module.exports ? require('./view_util.js') : root.VDRViewUtil;
+  const { signed, helm, twoRudders, sourceNames, paired, telegraphKey, steadyGap, upTo } = typeof module !== 'undefined' && module.exports ? require('./view_util.js') : root.VDRViewUtil;
   /** Height of one lane, and of the time labels under the last one, in CSS pixels. */
   const LANE = 64, FOOT = 20;
   /** Height of the transcript strip above the lanes. */
@@ -254,19 +254,16 @@
 
   /** What applied at a UTC ms: the last report at or before it, or null once it is too old. @param {Series} series @param {number} ms */
   function valueAt(series, ms) {
-    const p = series.points;
-    let lo = 0, hi = p.length;
-    while (lo < hi) { const mid = (lo + hi) >> 1; if (p[mid][0] <= ms) lo = mid + 1; else hi = mid; }
-    if (!lo) return null;
-    const [t, value] = p[lo - 1], age = ms - t;
+    const p = series.points, count = upTo(p, ms);
+    if (!count) return null;
+    const [t, value] = p[count - 1], age = ms - t;
     if (endOf(series.ends, t) <= ms) return null;
     return age <= series.limit ? { value, age: 0 } : series.hold ? { value, age } : null;
   }
 
   /** What a window needs of a series: its points, and one on each side, as lines and steps go on past the edges. @param {Point[]} points @param {number} from @param {number} to */
   function cut(points, from, to) {
-    const after = (/** @type {number} */ ms) => { let lo = 0, hi = points.length; while (lo < hi) { const mid = (lo + hi) >> 1; if (points[mid][0] <= ms) lo = mid + 1; else hi = mid; } return lo; };
-    return points.slice(Math.max(0, after(from) - 1), after(to) + 1);
+    return points.slice(Math.max(0, upTo(points, from) - 1), upTo(points, to) + 1);
   }
 
   /** Whether the lines of a lane need their names: several, an order without its answer, one of two rudders, a depth from its reference. @param {Lane} lane */
@@ -451,7 +448,7 @@
   /** CSS pixels the lanes add under the plot, with the transcript strip where there are lines. @param {Lane[]} list @param {Cue[]} lines */
   const heightOf = (list, lines) => list.length ? (lines.length ? STRIP : 0) + list.length * LANE + FOOT : 0;
 
-  const api = { LANE, FOOT, STRIP, lanes, speeds, cues, valueAt, cut, namesLines, readout, trace, steps, dots, paint, paintCues, heightOf, roundUp };
+  const api = { FOOT, STRIP, lanes, speeds, cues, valueAt, cut, namesLines, readout, trace, steps, dots, paint, paintCues, heightOf, roundUp };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.VDRTrend = api;
 })(typeof self !== 'undefined' ? self : this);

@@ -1270,12 +1270,12 @@ def test_screens_and_map_say_when_the_first_image_or_position_arrives():
     # #75: before the first screen or position, say when it comes and offer to go there, within the review window.
     view_map, radar = source_of("view_map.js"), source_of("view_radar.js")
     part = view_map[view_map.index("  function nextFixAt(ms)"):view_map.index("  function drawMap(t)")]
-    code = """const own=[[1000,22,120],[5000,22,120],[9000,22,120]],esc=String,tr=(k,p)=>k+(p?JSON.stringify(p):''),
+    code = """const VDRViewUtil=require(process.cwd()+'/scripts/vdr_review/src/view_util.js'),own=[[1000,22,120],[5000,22,120],[9000,22,120]],esc=String,tr=(k,p)=>k+(p?JSON.stringify(p):''),
 fmtDT=ms=>'T'+ms;let end=8000;const reviewEnd=()=>end;
 """ + part + """
 const before=nextFixAt(0),gap=nextFixAt(1000),late=nextFixAt(5000);end=1e9;const wide=nextFixAt(5000);
 console.log(JSON.stringify({before,gap,late,wide,html:statusHTML(1000),missing:statusHTML(null)}));"""
-    proc = subprocess.run([NODE, "-e", code], check=True, capture_output=True, text=True, encoding="utf-8")
+    proc = subprocess.run([NODE, "-e", code], check=True, capture_output=True, text=True, encoding="utf-8", cwd=ROOT)
     r = json.loads(proc.stdout)
     assert (r["before"], r["gap"], r["late"], r["wide"]) == (1000, 5000, None, 9000)
     assert 'map.nextFix{"time":"T1000"}' in r["html"] and 'data-jump="1000"' in r["html"] and r["missing"] == "map.missingNow"

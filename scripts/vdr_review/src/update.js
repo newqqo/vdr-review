@@ -168,6 +168,6 @@ function init({ $, version, isDirty }) {
   save.onclick = () => run(saveVerified);
 }
 
-const api = { MANIFEST_URL, SAVE_NAME, ownFileName, parseVersion, compareVersions, parseManifest, readManifest, downloadVerified, saveBytes, init };
+const api = { MANIFEST_URL, ownFileName, parseVersion, compareVersions, parseManifest, downloadVerified, init };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.VDRUpdate = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

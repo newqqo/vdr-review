@@ -205,15 +205,8 @@ async function screenImage(frame, digest, decode, signal) {
 // 平移到各切點和自己檔名那一秒中間的差最小，最多 1 秒。
 const MAX_SPREAD_S = 2;
 function layoutChannel(files, rate) {
-  const alignment = typeof module !== 'undefined' && module.exports ? require('./alignment.js') : root.VDRAlignment;
-  const runs = alignment.runs(files, rate, 'nameT', MAX_SPREAD_S);
-  const bounds = (r) => { let cum = 0; return r.map(f => { const b = cum - (f.nameT - r[0].nameT) * rate / 1000; cum += f.samples; return b; }); };
-  return runs.map(r => {
-    const b = bounds(r), lo = Math.min(...b), hi = Math.max(...b), pos = rate / 2 - (lo + hi) / 2;
-    let cum = 0;
-    for (const f of r) { f.start = r[0].nameT + (pos + cum) * 1000 / rate; cum += f.samples; }
-    return { first: r[0].name, files: r.length, offset_s: +(pos / rate).toFixed(4), max_off_s: +((hi - lo) / 2 / rate).toFixed(4) };
-  });
+  const { runs, centre } = typeof module !== 'undefined' && module.exports ? require('./alignment.js') : root.VDRAlignment;
+  return runs(files, rate, 'nameT', MAX_SPREAD_S).map(r => ({ first: r[0].name, files: r.length, ...centre(r, rate, 'nameT', rate / 2) }));
 }
 function mapLimit(items, limit, fn, onDone) {
   const out = new Array(items.length);
@@ -353,7 +346,7 @@ function oggPcm(x) {
   return pcm;
 }
 
-const api = { isHldbPath, isRecordPath, stampOf, parseDigest, parseIni, oggStream, parseLog, parseHlv, parseScreen, screenImage, layoutChannel, indexEntries, decodeOgg, oggPcm, HLV_SPAN_MS: MAX_FILE_S * 1000 };
+const api = { isHldbPath, isRecordPath, stampOf, parseIni, oggStream, parseLog, parseHlv, parseScreen, screenImage, layoutChannel, indexEntries, decodeOgg, oggPcm, HLV_SPAN_MS: MAX_FILE_S * 1000 };
 root.VDRHldb = api;
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

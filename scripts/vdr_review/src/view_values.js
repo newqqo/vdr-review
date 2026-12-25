@@ -6,7 +6,7 @@
   'use strict';
   const node = typeof module !== 'undefined' && module.exports;
   const VDR = node ? require('./vdr.js') : root.VDR, VDRTrend = node ? require('./view_trend.js') : root.VDRTrend;
-  const { lastT, sourceNames } = node ? require('./view_util.js') : root.VDRViewUtil, REPORT = node ? require('./report.js') : root.VDRReport;
+  const { lastT, sourceNames, saveTable } = node ? require('./view_util.js') : root.VDRViewUtil, REPORT = node ? require('./report.js') : root.VDRReport;
   const STEPS = [1, 2, 5, 10, 30, 60], WIND_MS = 10000;
   /** To knots, by the MWV and MWD unit letter. */
   const KNOTS = /** @type {Record<string, number>} */ ({ N: 1, M: 3600 / 1852, K: 1 / 1.852, S: 1609.344 / 1852 });
@@ -76,18 +76,12 @@
     const step = $('valuesStep'), button = $('valuesCsv'), note = $('valuesNote');
     const fill = () => { const v = step.value || '1'; step.innerHTML = STEPS.map(n => '<option value="' + n + '">' + esc(tr('values.every', { seconds: n })) + '</option>').join(''); step.value = v; };
     fill();
-    button.onclick = async () => {
-      button.disabled = true; note.textContent = '';
+    button.onclick = () => saveTable(button, note, { tr, errorText }, async () => {
       const every = +step.value, name = NAME + tr('values.suffix', { seconds: every }), from = reviewStart(), to = reviewEnd();
-      try {
-        const list = columns({ lanes: lanes(), nav, positions: ownReports, age: ownAge, wind: S.conning?.values?.wind, tr, sourceLabel });
-        const heads = [tr('seq.col.dateTime', { zone: (tz() >= 0 ? '+' : '') + tz() / 3600 }), 'UTC', tr('values.playback')];
-        const { parts, rows } = await table(list, { from, to, step: every, heads, local: fmtDT, rest: () => root.VDRProject.yieldTask() });
-        root.VDRViewUtil.download(name, new Blob(parts, { type: 'text/csv' }));
-        note.textContent = tr('values.done', { count: rows });
-      } catch (e) { note.textContent = tr('values.failed', { message: errorText(e) }); }
-      finally { button.disabled = false; }
-    };
+      const list = columns({ lanes: lanes(), nav, positions: ownReports, age: ownAge, wind: S.conning?.values?.wind, tr, sourceLabel });
+      const heads = [tr('seq.col.dateTime', { zone: (tz() >= 0 ? '+' : '') + tz() / 3600 }), 'UTC', tr('values.playback')];
+      return { name, ...await table(list, { from, to, step: every, heads, local: fmtDT, rest: () => root.VDRProject.yieldTask() }) };
+    });
     return { refreshLanguage: () => { fill(); note.textContent = ''; } };
   }
   const api = { create, columns, table, cell, STEPS };

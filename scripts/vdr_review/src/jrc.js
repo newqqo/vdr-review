@@ -19,6 +19,11 @@
   // "latin1" TextDecoder would map to Windows-1252 punctuation.
   function ascii(bytes, start, end) { return String.fromCharCode.apply(null, bytes.subarray(start, end)); }
   function be32(bytes, o) { return ((bytes[o] << 24) | (bytes[o + 1] << 16) | (bytes[o + 2] << 8) | bytes[o + 3]) >>> 0; }
+  // 較新機型的檔（Log、畫面、資料檢查、設定）是同一種容器：44 bytes 檔頭（"VoyageDtRec "＋16 位數時間，第 28 byte 為檔的種類，第 32–35 byte 為紀錄區總長＝檔長−48，
+  // 第 42–43 byte 為 CRLF），之後是紀錄。每筆紀錄和整個檔都以 00 00 CR LF 結尾。
+  const endsAt = (bytes, o) => bytes[o] === 0 && bytes[o + 1] === 0 && bytes[o + 2] === 13 && bytes[o + 3] === 10;
+  const isContainer = (bytes, kind) => bytes instanceof Uint8Array && bytes.length >= 48 && ascii(bytes, 0, 12) === 'VoyageDtRec ' && bytes[28] === kind && bytes[29] === 0
+    && be32(bytes, 32) === bytes.length - 48 && bytes[42] === 13 && bytes[43] === 10 && endsAt(bytes, bytes.length - 4);
   const HEX = Array.from({length: 256}, (_, b) => b.toString(16).padStart(2, '0'));
   function headerHex(bytes, size) {
     let value = '';
@@ -63,8 +68,7 @@
     if (be32(bytes, 48) !== bytes.length - 80 || !trailer.every((v, i) => bytes[bytes.length - 8 + i] === v)) throw coreError('vdr.aacLength');
     const stamp = ascii(bytes, 52, 68), ch = ascii(bytes, 68, 70);
     if (!/^\d{16}$/.test(stamp) || ascii(bytes, 12, 28) !== stamp) throw coreError('vdr.aacTimes');
-    const start = strictUtc(+stamp.slice(0, 4), +stamp.slice(4, 6), +stamp.slice(6, 8), +stamp.slice(8, 10),
-      +stamp.slice(10, 12), +stamp.slice(12, 14), +stamp.slice(14, 16) * 10);
+    const start = stampUtc(stamp);
     if (start == null) throw coreError('vdr.aacTime');
     if (!CHANNEL_RE.test(ch) || bytes[70] !== 0 || bytes[71] !== 0 || bytes[46] !== (ch[0] === 'A' ? 1 : 2)
         || (channel && channel !== ch)) throw coreError('vdr.aacChannel');
@@ -86,13 +90,6 @@
     if (!frames) throw coreError('vdr.aacEmpty');
     return { payload, codec: 'aac', rate, duration: frames * 1024 / rate, frames, samples: frames * 1024,
       channel: ch, start, recordedTimestamp: stamp, profile, headerHex: includeHeader ? headerHex(bytes, 72) : undefined };
-  }
-
-  // 由 payload 長度推定取樣率（假設每檔60秒、3-bit），並檢查是否為常見值
-  function inferRate(payloadBytes, codeSize = 3, seconds = 60) {
-    const r = payloadBytes * 8 / codeSize / seconds;
-    const common = [8000, 11025, 12000, 14000, 16000, 22050, 24000];
-    return { rate: Math.round(r), exact: Number.isInteger(r), common: common.includes(Math.round(r)) };
   }
 
   // Log（offset）：每筆 0xFFFF＋1 byte 秒＋1 byte 秒內位移（5 毫秒為單位，0–199）＋2 bytes 埠號＋NMEA 句＋CRLF
@@ -132,16 +129,13 @@
   // 檔尾再一組 00 00 CR LF。依已觀察的 Internal_Storage 檔案；框架不符即停止，不猜測。
   function parseStampedLog(bytes, path) {
     const bad = (position) => { throw coreError('vdr.logFormat', { path, position }); };
-    const suffix = (o) => bytes[o] === 0 && bytes[o + 1] === 0 && bytes[o + 2] === 13 && bytes[o + 3] === 10;
-    if (!(bytes instanceof Uint8Array) || bytes.length < 48 || ascii(bytes, 0, 12) !== 'VoyageDtRec ' || !/^\d{16}$/.test(ascii(bytes, 12, 28))
-        || bytes[28] !== 1 || bytes[29] !== 0 || be32(bytes, 32) !== bytes.length - 48 || bytes[42] !== 13 || bytes[43] !== 10
-        || !suffix(bytes.length - 4)) bad(0);
+    if (!isContainer(bytes, 1) || !/^\d{16}$/.test(ascii(bytes, 12, 28))) bad(0);
     const out = [], end = bytes.length - 4;
     for (let i = 44; i < end;) {
       if (i + 36 > end || bytes[i] !== 0xFF || bytes[i + 1] !== 0xFF || bytes[i + 2] !== 1 || bytes[i + 3] !== 0) bad(i);
       const length = be32(bytes, i + 4), body = i + 32, next = body + length + 4, t = readStamp(bytes, i + 8);
       if (length < 2 || length > 4096 || next > end || t == null || bytes[body + length - 2] !== 13 || bytes[body + length - 1] !== 10
-          || !suffix(body + length)) bad(i);
+          || !endsAt(bytes, body + length)) bad(i);
       out.push({ t, port: (bytes[i + 24] << 8) | bytes[i + 25], s: ascii(bytes, body, body + length - 2) });
       i = next;
     }
@@ -161,10 +155,7 @@
   }
   function parseScreen(bytes, path, expectUnit) {
     const bad = (position) => { throw coreError('vdr.screenFormat', { path, position }); };
-    const suffix = (o) => bytes[o] === 0 && bytes[o + 1] === 0 && bytes[o + 2] === 13 && bytes[o + 3] === 10;
-    if (!(bytes instanceof Uint8Array) || bytes.length < 48 || ascii(bytes, 0, 12) !== 'VoyageDtRec ' || stampUtc(ascii(bytes, 12, 28)) == null
-        || bytes[28] !== 2 || bytes[29] !== 0 || be32(bytes, 32) !== bytes.length - 48 || bytes[42] !== 13 || bytes[43] !== 10
-        || !suffix(bytes.length - 4)) bad(0);
+    if (!isContainer(bytes, 2) || stampUtc(ascii(bytes, 12, 28)) == null) bad(0);
     /** @type {any} */
     const out = { start: stampUtc(ascii(bytes, 12, 28)), unit: null, recv: null, time: null, source: '', location: '', image: null, width: null, height: null, charts: [] };
     const count = (bytes[30] << 8) | bytes[31], end = bytes.length - 4, seen = [];
@@ -172,7 +163,7 @@
       if (i + 32 > end || bytes[i] !== 0xFF || bytes[i + 1] !== 0xFF || bytes[i + 3] !== 0) bad(i);
       const type = bytes[i + 2], length = be32(bytes, i + 4), body = i + 28, next = body + length + 4, t = stampUtc(ascii(bytes, i + 8, i + 24)), unit = ascii(bytes, i + 24, i + 26);
       const empty = (type === 2 || type === 3) && length === 0 && /^0?\0*$/.test(ascii(bytes, i + 8, i + 24));
-      if (next > end || (t == null && !empty) || !/^[A-Z]\d$/.test(unit) || (out.unit && unit !== out.unit) || (expectUnit && unit !== expectUnit) || !suffix(body + length) || seen.includes(type)) bad(i);
+      if (next > end || (t == null && !empty) || !/^[A-Z]\d$/.test(unit) || (out.unit && unit !== out.unit) || (expectUnit && unit !== expectUnit) || !endsAt(bytes, body + length) || seen.includes(type)) bad(i);
       out.unit = unit; seen.push(type);
       if (type === 1) {
         // PNG：簽章＋IHDR 才算圖，寬高取自 IHDR。
@@ -241,18 +232,17 @@
   }
   function parseJrcEvents(bytes, path) {
     const bad = (position) => { throw coreError('vdr.eventFormat', { path, position }); };
-    const tail = (o) => bytes[o] === 0 && bytes[o + 1] === 0 && bytes[o + 2] === 13 && bytes[o + 3] === 10;
     const old = readOldEvents(bytes);
     if (old) return { records: old, old: true };
     if (!(bytes instanceof Uint8Array) || bytes.length < 44 || ascii(bytes, 0, 12) !== 'VoyageDtRec ' || stampUtc(ascii(bytes, 12, 28)) == null
         || bytes[28] !== 9 || bytes[42] !== 13 || bytes[43] !== 10) bad(0);
     const rest = (bytes.length - 44) % 40, n = (bytes.length - 44 - rest) / 40;
-    if (rest && (rest !== 4 || !tail(bytes.length - 4))) bad(bytes.length - rest);
+    if (rest && (rest !== 4 || !endsAt(bytes, bytes.length - 4))) bad(bytes.length - rest);
     const records = [];
     for (let i = 0; i < n; i++) {
       const o = 44 + i * 40, t = readStamp(bytes, o + 8);
       if (bytes[o] !== 0xff || bytes[o + 1] !== 0xff || bytes[o + 2] !== 1 || bytes[o + 3] !== 0 || be32(bytes, o + 4) !== 8
-          || t == null || be32(bytes, o + 24) !== 0 || !tail(o + 36)) bad(o);
+          || t == null || be32(bytes, o + 24) !== 0 || !endsAt(bytes, o + 36)) bad(o);
       records.push({ t, cat: (bytes[o + 28] << 8) | bytes[o + 29], code: (bytes[o + 30] << 8) | bytes[o + 31], param: be32(bytes, o + 32) });
     }
     if (n && ascii(bytes, 12, 28) !== ascii(bytes, 52, 68)) bad(12);
@@ -368,9 +358,7 @@
   // 值 1＝全部良好、3 只出現在有項目沒判定時（手冊：黃色＝有未判定項目），其他值照原數字列出。其他類型只計數。
   function parseJrcCheck(bytes, path) {
     const bad = (position) => { throw coreError('vdr.checkFormat', { path, position }); };
-    const suffix = (o) => bytes[o] === 0 && bytes[o + 1] === 0 && bytes[o + 2] === 13 && bytes[o + 3] === 10;
-    if (!(bytes instanceof Uint8Array) || bytes.length < 48 || ascii(bytes, 0, 12) !== 'VoyageDtRec ' || stampUtc(ascii(bytes, 12, 28)) == null
-        || bytes[28] !== 6 || bytes[29] !== 0 || be32(bytes, 32) !== bytes.length - 48 || bytes[42] !== 13 || bytes[43] !== 10 || !suffix(bytes.length - 4)) bad(0);
+    if (!isContainer(bytes, 6) || stampUtc(ascii(bytes, 12, 28)) == null) bad(0);
     const le32 = (o) => (bytes[o] | (bytes[o + 1] << 8) | (bytes[o + 2] << 16) | (bytes[o + 3] << 24)) >>> 0;
     const stamp = (o) => /^\d{16}$/.test(ascii(bytes, o, o + 16)) ? stampUtc(ascii(bytes, o, o + 16)) : null;
     const count = (bytes[30] << 8) | bytes[31], end = bytes.length - 4, items = [];
@@ -379,7 +367,7 @@
     for (let i = 44; i < end; n++) {
       if (i + 28 > end || bytes[i] !== 0xFF || bytes[i + 1] !== 0xFF || bytes[i + 3] !== 0) bad(i);
       const type = bytes[i + 2], length = be32(bytes, i + 4), body = i + 28, next = body + length + 4, t = stamp(i + 8);
-      if (next > end || t == null || !suffix(body + length)) bad(i);
+      if (next > end || t == null || !endsAt(bytes, body + length)) bad(i);
       if (type === 1 && length === 168 && !summary) {
         const part = (result, time) => ({ result: le32(body + result), t: stamp(body + time) });
         summary = { sensor: part(0, 8), image: part(24, 32), audio: part(48, 56), micTest: part(72, 80), medium: part(160, 144) };
@@ -403,17 +391,15 @@
   // 船名、IMO 等識別資料所在的系統設定不讀。框架不符就整個不用，不猜測。
   function parseJrcConfig(bytes, path) {
     const bad = (position) => { throw coreError('vdr.configFormat', { path, position }); };
-    if (bytes instanceof Uint8Array && /^JCY-18[05]0 /.test(ascii(bytes, 0, 9))) return parseSysInfo(bytes, path, bad);
-    const suffix = (o) => bytes[o] === 0 && bytes[o + 1] === 0 && bytes[o + 2] === 13 && bytes[o + 3] === 10;
+    if (bytes instanceof Uint8Array && /^JCY-18[05]0 /.test(ascii(bytes, 0, 9))) return parseSysInfo(bytes, bad);
     const cstr = (a, b) => { const z = bytes.subarray(a, b).indexOf(0); return ascii(bytes, a, z < 0 ? b : a + z); };
-    if (!(bytes instanceof Uint8Array) || bytes.length < 48 || ascii(bytes, 0, 12) !== 'VoyageDtRec ' || stampUtc(ascii(bytes, 12, 28)) == null
-        || bytes[28] !== 8 || bytes[29] !== 0 || be32(bytes, 32) !== bytes.length - 48 || bytes[42] !== 13 || bytes[43] !== 10 || !suffix(bytes.length - 4)) bad(0);
+    if (!isContainer(bytes, 8) || stampUtc(ascii(bytes, 12, 28)) == null) bad(0);
     const count = (bytes[30] << 8) | bytes[31], end = bytes.length - 4, files = new Map();
     let n = 0;
     for (let i = 44; i < end; n++) {
       if (i + 28 > end || bytes[i] !== 0xFF || bytes[i + 1] !== 0xFF || bytes[i + 2] !== 1 || bytes[i + 3] !== 0) bad(i);
       const length = be32(bytes, i + 4), body = i + 28, next = body + length + 4;
-      if (length < 96 || next > end || stampUtc(ascii(bytes, i + 8, i + 24)) == null || !suffix(body + length)) bad(i);
+      if (length < 96 || next > end || stampUtc(ascii(bytes, i + 8, i + 24)) == null || !endsAt(bytes, body + length)) bad(i);
       const name = cstr(body, body + 32);
       if (!/^[\w.-]+$/.test(name)) bad(body);
       files.set(name, bytes.subarray(body + 96, body + length));
@@ -474,7 +460,7 @@
   // - NSK（CH33 艏向、CH34 航速；同步／步進與脈衝訊號由 VDR 轉成 NMEA）：接在 32 筆之後，每筆 0x80 bytes，
   //   第 1 byte '1'＝啟用，+3 設備名稱（32）、+0x23 型號（24）。Log 埠號不在這裡，見 vrPort。
   // 其他區段（含船名等識別資料、序號）不讀。欄位必須是可列印字元後接 0，型別碼與旗標必須是已知值，否則整份不用。
-  function parseSysInfo(bytes, path, bad) {
+  function parseSysInfo(bytes, bad) {
     if (bytes.length !== 199936) bad(0);
     const field = (a, size) => {
       const z = bytes.subarray(a, a + size).indexOf(0), cut = z < 0 ? size : z;
@@ -540,7 +526,7 @@
     return [...out.values()];
   }
 
-  const api = { CHANNEL_RE, readAudioRecord, parseAudioRecord, inferRate, parseOffsetLog, parseStampedLog, parseScreen, parseOldScreen, screenImage,
+  const api = { CHANNEL_RE, readAudioRecord, parseAudioRecord, parseOffsetLog, parseStampedLog, parseScreen, parseOldScreen, screenImage,
     parseJrcEvents, jrcEventMeaning, jrcOldEventMeaning, jrcPanelCode, jrcEventLog, parseJrcCheck, parseJrcConfig, vrPort, jrcVersionSentences };
   if (inNode) module.exports = api; else root.VDRJrc = api;
 })(typeof self !== 'undefined' ? self : this);

@@ -19,7 +19,7 @@ const g7221 = () => root.VDRG7221 || (typeof module !== 'undefined' && module.ex
 
 const FOLDER_RE = /^(\d{4})-(\d{2})-(\d{2})-(\d{2})-(\d{2})$/;
 const AUDIO_RE = /^(\d{1,2})\.itu$/i, NMEA_RE = /^m(\d{2})\.txt$/i, PCM_RE = /^(\d{1,2})\.wav$/i, CONFIG_RE = /^sys\.ini$/i;
-const BLOCK = 86, FRAME = 80, SAMPLES = 320, RATE = 16000, BIT_RATE = 32000;
+const BLOCK = 86, SAMPLES = 320, RATE = 16000, BIT_RATE = 32000;
 const BLOCK_HEAD = [0x00, 0x7d, 0x00, 0x00, 0x00, 0x50];
 const MAX_SPREAD_S = 0.5;
 const READ_CONCURRENCY = 4;
@@ -136,15 +136,8 @@ function parseConfig(bytes) {
 
 // 各聲道依樣本數首尾相接；與資料夾時間的偏差超過 MAX_SPREAD_S 就另起一段。整段平移到偏差的中間。
 function layoutChannel(files, rate) {
-  const alignment = typeof module !== 'undefined' && module.exports ? require('./alignment.js') : root.VDRAlignment;
-  const runs = alignment.runs(files, rate, 'stamp', MAX_SPREAD_S);
-  const bounds = (r) => { let cum = 0; return r.map(f => { const b = cum - (f.stamp - r[0].stamp) * rate / 1000; cum += f.samples; return b; }); };
-  return runs.map(r => {
-    const b = bounds(r), lo = Math.min(...b), hi = Math.max(...b), pos = -(lo + hi) / 2;
-    let cum = 0;
-    r.forEach((f) => { f.start = r[0].stamp + (pos + cum) * 1000 / rate; cum += f.samples; });
-    return { first_utc: new Date(r[0].stamp).toISOString(), files: r.length, offset_s: +(pos / rate).toFixed(4), max_off_s: +((hi - lo) / 2 / rate).toFixed(4) };
-  });
+  const { runs, centre } = typeof module !== 'undefined' && module.exports ? require('./alignment.js') : root.VDRAlignment;
+  return runs(files, rate, 'stamp', MAX_SPREAD_S).map(r => ({ first_utc: new Date(r[0].stamp).toISOString(), files: r.length, ...centre(r, rate, 'stamp') }));
 }
 
 function mapLimit(items, limit, fn, onDone) {
