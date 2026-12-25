@@ -4,7 +4,7 @@
 // Keep the unrounded feedback, narrow only at section boundaries. Each
 // numerator and denominator is evaluated in the original order.
 'use strict';
-const {assemble,func,vars,i,f,d,v,d2,f4,i4,s8,set,inc,loop,block,when,brIf} = require('./emit.js');
+const {assemble,func,vars,range,i,f,d,v,d2,f4,i4,s8,set,inc,loop,block,when,brIf} = require('./emit.js');
 const state = ['x1','x2','y1','y2'].flatMap(n=>['h'+n,'l'+n]);
 const taps = ['b0','b1','a1','a2','a0'].flatMap(n=>['h'+n,'l'+n]);
 const stateAt = 0, tapsAt = 128, energyAt = 320, inputAt = 8192;
@@ -168,4 +168,57 @@ function pcm(listening) {
     )
   ]);
 }
-module.exports = () => assemble([filter(),samples(),pcm(false),pcm(true)]);
+// The Fourier transform of a power of two from 8 to 2048 points, in place: radix 2, decimation in time,
+// the points given in bit-reversed order. Every butterfly is
+//   a = re*c + im*s, b = im*c - re*s; (x, y) = (x + ab, x - ab)
+// for two neighbouring angles at once. One pass over the points does two stages: that saves loads and
+// stores and leaves each operation, its order within a butterfly and its rounding as they are one by one.
+// The angles of the stage with blocks of 2h points lie together, from entry h of the tables on.
+const reAt = 65536, imAt = reAt + 16384, cosAt = imAt + 16384, sinAt = cosAt + 16384;
+function butterfly(x, y, w) {
+  return [
+    set('a',d2.add(d2.mul('re'+y,'c'+w),d2.mul('im'+y,'s'+w))),
+    set('b',d2.sub(d2.mul('im'+y,'c'+w),d2.mul('re'+y,'s'+w))),
+    set('re'+y,d2.sub('re'+x,'a')),set('im'+y,d2.sub('im'+x,'b')),
+    set('re'+x,d2.add('re'+x,'a')),set('im'+x,d2.add('im'+x,'b'))
+  ];
+}
+function fourier() {
+  const angle = (w,at) => [set('c'+w,v.load(at,cosAt)),set('s'+w,v.load(at,sinAt))];
+  const point = k => [set('re'+k,v.load('p'+k,reAt)),set('im'+k,v.load('p'+k,imAt))];
+  const keep = k => [v.store('p'+k,'re'+k,reAt),v.store('p'+k,'im'+k,imAt)];
+  // Points and angles are counted in bytes: h is half a block, k the place in it.
+  const pass = (points,angles,butterflies) => [
+    set('k',0),loop(
+      angles,set('p0','k'),
+      loop(
+        range(points-1,n=>set('p'+(n+1),i.add('p'+n,'h'))),
+        range(points,point),butterflies,range(points,keep),
+        set('p0',i.add('p'+(points-1),'h')),brIf(i.lt('p0','bytes'))
+      ),
+      inc('k',16),brIf(i.lt('k','h'))
+    )
+  ];
+  // Neighbours: both of a pair lie in one vector.
+  const apart = (x,at) => [set('a',v.load('p0',at)),set('b',v.load('p0',at+16)),set(x+0,d2.shuffle('a','b',0,2)),set(x+1,d2.shuffle('a','b',1,3))];
+  const together = (x,at) => [v.store('p0',d2.shuffle(x+0,x+1,0,2),at),v.store('p0',d2.shuffle(x+0,x+1,1,3),at+16)];
+  return func('fourier',{size:'i32'},{
+    ...vars('v128','a b re0 re1 re2 re3 im0 im1 im2 im3 c0 c1 c2 s0 s1 s2'), ...vars('i32','bytes h k p0 p1 p2 p3')
+  },[
+    set('bytes',i.shl('size',3)),
+    set('c0',d2.c(1)),set('s0',d2.c(0)),
+    loop(
+      apart('re',reAt),apart('im',imAt),butterfly(0,1,0),together('re',reAt),together('im',imAt),
+      inc('p0',32),brIf(i.lt('p0','bytes'))
+    ),
+    set('h',16),
+    // An odd number of stages is left: one of them on its own.
+    when(i.eqz(i.and(i.ctz('size'),1)),[pass(2,angle(0,i.add('h','k')),butterfly(0,1,0)),set('h',32)]),
+    loop(
+      pass(4,[angle(0,i.add('h','k')),angle(1,i.add(i.shl('h',1),'k')),angle(2,i.add(i.mul('h',3),'k'))],
+        [butterfly(0,1,0),butterfly(2,3,0),butterfly(0,2,1),butterfly(1,3,2)]),
+      set('h',i.shl('h',2)),brIf(i.lt('h','bytes'))
+    )
+  ]);
+}
+module.exports = () => assemble([filter(),samples(),pcm(false),pcm(true),fourier()],2);

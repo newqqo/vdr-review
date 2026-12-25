@@ -85,6 +85,33 @@ const cases = {
     const codes = player.channels.A.tones, at = Array.from(codes, (x, k) => x ? k / 20 : null).filter(x => x != null);
     return { beep, voice, high, quiet, length: codes.length, first: at[0], last: at.at(-1), some: at.length, code: codes[60] * DSP.TONE_STEP };
   },
+  // The spectrum by the kernel against the same butterflies one after another, every bit of both parts; what one caller leaves behind does not reach the next.
+  async fourier() {
+    const out = {};
+    for (const n of [8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096]) {
+      const { re, im, order, run } = DSP.fourier(n), cos = Float64Array.from({ length: n / 2 }, (_, i) => Math.cos(2 * Math.PI * i / n)), sin = Float64Array.from({ length: n / 2 }, (_, i) => Math.sin(2 * Math.PI * i / n));
+      let seed = n, same = 0;
+      const next = () => { seed = seed * 48271 % 2147483647; return seed / 1073741824 - 1; };
+      const sounds = [next, () => 0, () => (next() > 0 ? 32767 : -32768), i => (i === 3 ? 1 : -0), () => next() * 1e-310, i => 20000 * Math.sin(i * 0.3), i => (i & 1 ? next() * 1e9 : next() * 1e-9)];
+      for (const sound of sounds) {
+        const x = new Float64Array(n), y = new Float64Array(n);
+        for (let i = 0; i < n; i++) { re[order[i]] = x[order[i]] = sound(i); im[order[i]] = y[order[i]] = sound(n - i); }
+        for (let len = 2; len <= n; len *= 2) for (let i = 0; i < n; i += len) for (let j = 0; j < len / 2; j++) {
+          const a = i + j, b = a + len / 2, c = cos[j * n / len], s = sin[j * n / len], r = x[b] * c + y[b] * s, q = y[b] * c - x[b] * s;
+          x[b] = x[a] - r; y[b] = y[a] - q; x[a] += r; y[a] += q;
+        }
+        run();
+        const bytes = a => Buffer.from(a.buffer, a.byteOffset, a.byteLength);
+        if (bytes(re).equals(bytes(x)) && bytes(im).equals(bytes(y))) same++;
+      }
+      out[n] = [same, sounds.length, new Set(order).size];
+    }
+    // A cosine of 5 periods has its two lines at 5 and n - 5.
+    const { re, im, order, run } = DSP.fourier(256);
+    for (let i = 0; i < 256; i++) { re[order[i]] = Math.cos(2 * Math.PI * 5 * i / 256); im[order[i]] = 0; }
+    run(); out.lines = Array.from(re, (v, k) => Math.hypot(v, im[k]) > 1 ? [k, Math.round(v)] : null).filter(Boolean);
+    return out;
+  },
   async border() {
     const element = new Media(), quiet = { duration: 180, channels: { A: { rate: 8000 } }, readRange: async (ch, a, b) => ({ pcm: new Int16Array(Math.round((b - a) * 8000)), rate: 8000, start: a, end: b }) };
     global.URL.createObjectURL = () => 'blob:x'; global.URL.revokeObjectURL = () => {};

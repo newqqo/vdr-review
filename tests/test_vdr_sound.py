@@ -39,6 +39,13 @@ def test_one_frequency_is_told_from_a_voice_and_kept_beside_the_waveform():
     assert abs(r["code"] - 1000) <= 15
 
 
+def test_the_spectrum_by_the_kernel_is_the_scalar_one_to_the_last_bit():
+    r = case("fourier")
+    assert r.pop("lines") == [[5, 128], [251, 128]]
+    # Windows of 256 to 2048 points are in use; 4,096 is a rate above 73,000 samples a second, without the kernel.
+    assert r == {str(n): [7, 7, n] for n in (8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096)}
+
+
 def test_playing_on_from_where_a_minute_of_sound_ends_does_not_go_back():
     assert case("border") == [[59.5, 59.5, False], [60, 60, False]]
 
