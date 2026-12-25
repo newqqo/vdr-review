@@ -53,7 +53,6 @@ self.onmessage = ({ data: job }) => {
     reply(job.id, { type: 'done', ch: job.ch, ...result, pcm: pcm.buffer, env: env && env.buffer, tones: tones && tones.buffer },
       env ? [pcm.buffer, env.buffer, tones.buffer] : [pcm.buffer]);
   } catch (e) {
-    const { message, i18nKey, i18nParams, i18nParamKeys } = e;
-    reply(job.id, { error: { message, i18nKey, i18nParams, i18nParamKeys } });
+    reply(job.id, { error: self.VDRI18n ? self.VDRI18n.plainError(e) : { message: e.message } });
   }
 };

@@ -664,7 +664,7 @@ function inputsOf(text) { const { digital, analog } = inventory(text); return { 
 function inputVersions(blocks, kind) {
   const out = [];
   let last = null;
-  for (const { start, info } of blocks) {
+  for (const { start, info } of [...blocks].sort((a, b) => a.start - b.start)) { // a later track may hold earlier blocks
     const list = info?.[kind];
     if (!list || list === last || JSON.stringify(list) === JSON.stringify(last)) continue;
     out.push({ start, [kind]: list });
@@ -853,7 +853,7 @@ async function indexEntries(entries, onProgress, options = {}, orderedReads) {
   }
   const logs = infos.filter(b => b.serial).map(b => ({ start: b.time, duration: 15, name: b.name, folder: nameOf(folder), path: b.path, rel: b.name,
     file: b.e.file, size: b.ref.size, ...(b.ref.sha256 ? { sha256: b.ref.sha256 } : {}), format: 'furuno', blockId: b.id, block: b.ref, furunoBlock: b.info }));
-  const blockInputs = [...infos].sort((a, b) => a.time - b.time).map(b => ({ start: b.time, info: b.info }));
+  const blockInputs = infos.map(b => ({ start: b.time, info: b.info }));
   const memberBlocks = {};
   for (const b of infos) for (const n of b.info.members) memberBlocks[n] = (memberBlocks[n] || 0) + 1;
   const channelInfo = Object.fromEntries(config.map(c => [c.id, { kind: c.kind, number: c.number, input: c.input, position: c.position, member: c.member, side: c.side }]));

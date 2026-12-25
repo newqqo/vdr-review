@@ -46,5 +46,13 @@ def test_a_damaged_file_stops_both_with_the_same_message(folders, layout):
 
 
 @pytest.mark.parametrize("layout", LAYOUTS)
+def test_a_disk_taken_out_names_the_file_in_the_language_of_the_page(folders, layout):
+    r = case("lost", folders[layout])
+    for step in ("indexing", "loading"):   # the browser's own reason is English and names no file
+        assert r[step]["key"] == "core.fileLost" and r["file"] in r[step]["params"]["path"]
+        assert r[step]["text"].startswith("Cannot read the file Case/")
+
+
+@pytest.mark.parametrize("layout", LAYOUTS)
 def test_a_browser_without_workers_does_the_same_itself(folders, layout):
     assert case("without", folders[layout]) == {"equal": True, "jobs": 0}
