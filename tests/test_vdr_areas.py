@@ -126,6 +126,24 @@ def test_the_space_bar_plays_after_the_mouse_and_belongs_to_a_control_reached_wi
     assert result["dialog"] == [True, False]
 
 
+def test_the_tabs_few_people_need_wait_behind_a_button():
+    r, usual = case("more"), ["wave", "event", "conning", "targets", "navigation"]
+    rare = ["digital", "raw", "stream"]
+    assert r["first"] == r["back"] == r["next"] == usual + ["layout.more"]
+    assert r["all"] == r["again"] == usual + rare + ["layout.less"] and r["kept"] is True
+    # One that is opened from elsewhere has its tab as long as it is open.
+    assert r["opened"] == [usual + ["raw", "layout.more"], True]
+    # No button where it would show nothing, and none that hides everything.
+    assert r["some"] == usual + ["layout.more"] and r["none"] == usual and r["only"] == rare
+
+
+def test_the_layout_can_be_put_back_once_something_was_changed():
+    r = case("reset")
+    # At first, a tab opened, the sizes locked, put back, another layout, back to the usual one.
+    assert r["out"] == [False, False, True, False, True, False] and r["name"] == "typing"
+    assert r["changed"] and not r["other"], "a change of a layout that is not on screen is no reason"
+
+
 def test_the_second_window_always_opens_with_something():
     r = case("second")
     assert r["last"] == ["event"] and r["usual"] == ["map", "conning"] and r["none"] == ["map", "radar", "conning"]

@@ -15,7 +15,6 @@ function distanceScale(H) {
   const step = DIST_STEPS.find(s => max / s <= 5) || 200000;
   return { step, max: Math.max(step, Math.ceil(max / step) * step) };
 }
-/** What the chart can show, in the ink it is drawn with. */
 /**
  * Headings as one curve: each is taken on the side of the one before it, so that a ship steering north does not jump between 0 and 360;
  * they can lie below 0 or above 360. After more than a whole circle they stay as received. @param {(number | null | undefined)[]} list
@@ -32,6 +31,7 @@ function bearings(list) {
   const shift = 360 * Math.floor((low + high) / 720);
   return shift ? out.map(v => v == null ? null : v - shift) : out;
 }
+/** What the chart can show, in the ink it is drawn with. */
 const INK = { sog: '#277a7b', stw: '#9a6b3e', hdg: '#6b4fa0', dist: '#d0021b', note: '#b03a2e', incident: '#1864ab' };
 /** The first of these steps whose figures have room on a scale of this height: they are 12 px high. @param {number[]} steps @param {number} range @param {number} height */
 const stepFor = (steps, range, height) => steps.find(v => height / range * v >= 15) ?? steps[steps.length - 1];

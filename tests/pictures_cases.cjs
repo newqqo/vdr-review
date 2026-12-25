@@ -117,5 +117,15 @@ const cases = {
     await p.enlarge('R1'); await p.press('radarSave'); const large = said(); later[0](); const gone = said(); p.timers.at(-1)[0]();
     return { files: p.files, panel, large, gone, end: said(), seconds: later[1] / 1000, role: p.unit('E1').saved.attrs.role };
   },
+  /** A picture the browser cannot decode, one that cannot be read, and the good one after them. */
+  async damaged() {
+    const p = open(every('R1', 15)), img = p.unit('R1').img, good = img.decode, seen = [];
+    for (const [second, name, message] of [[3, 'EncodingError', 'The source image cannot be decoded.'], [18, 'NotFoundError', 'gone']]) {
+      img.decode = async () => { throw Object.assign(new Error(message), { name }); };
+      await p.at(second); seen.push([p.full('radarState_R1'), img.hidden]);
+    }
+    img.decode = good; await p.at(33);
+    return [...seen, img.hidden];
+  },
 };
 cases[process.argv[2]]().then(r => process.stdout.write(JSON.stringify(r)));

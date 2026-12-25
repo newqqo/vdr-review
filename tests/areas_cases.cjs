@@ -51,7 +51,7 @@ function page(stored, hidden = []) {
     document: { activeElement: null, documentElement: new El('html'), createElement: tag => new El(tag), addEventListener() {}, querySelectorAll: () => [] }, confirm: () => true, getComputedStyle: () => ({ fontSize: '13px' }), setTimeout: () => 0, clearTimeout() {},
     localStorage: { getItem: () => kept, setItem: (_, value) => { kept = value; }, removeItem: () => { kept = null; } }, MutationObserver: class { observe() {} }, ResizeObserver: class { constructor(f) { resized.push(f); } observe() {} } };
   const layout = new Function(...Object.keys(given), fs.readFileSync(SRC + '/layout.js', 'utf8') + '\nreturn VDRLayout;')(...Object.values(given)).init($, () => {}, () => {});
-  return { $, layout, away, resize: () => resized.forEach(f => f([])), bars: () => $('areaTools').kids.filter(e => e.className === 'splitter' && !e.hidden).length };
+  return { $, layout, away, kept: () => JSON.parse(kept), resize: () => resized.forEach(f => f([])), bars: () => $('areaTools').kids.filter(e => e.className === 'splitter' && !e.hidden).length };
 }
 const S = A.split, simple = S('row', [50, 50], 'map', 'text');
 
@@ -149,6 +149,24 @@ const cases = {
     // Inside the enlarged picture: its own buttons, and what lies behind it.
     main.send('pointerdown', {}); const asks = 'dialog'; out.dialog = [spacePlays(kinds(main).dialog, main, asks), spacePlays(kinds(main).button, main, asks)];
     return out;
+  },
+  /** The row of tabs: at first; after "More"; with a rare one opened from elsewhere and then another; in a recording with some of them; and with nothing but rare ones left. */
+  more() {
+    const row = p => p.$('toolDock').kids.filter(b => !b.hidden).map(b => b.dataset.tab || b.kids[0].dataset.i18n), press = p => p.$('toolDock').kids.find(b => b.id === 'moreTabs').onclick();
+    const p = page(null), first = row(p); press(p);
+    const all = row(p), kept = p.kept().more, again = row(page({ name: 'typing', more: true })); press(p);
+    const back = row(p); p.layout.reveal('rawDetails');
+    const opened = [row(p), p.$('rawDetails').open]; p.layout.reveal('eventDetails');
+    return { first, all, kept, again, back, opened, next: row(p), some: row(page(null, ['digital', 'raw'])), none: row(page(null, ['digital', 'raw', 'stream'])),
+      only: row(page(null, ['wave', 'event', 'conning', 'target', 'navigation'])) };
+  },
+  /** Whether the button that puts the layout back is there: at first, with an open tab, after a change and after the reset; in another layout, which it leaves; and with a change of a layout that is not on screen. */
+  reset() {
+    const p = page(null), there = () => !p.$('resetLayout').hidden, choose = name => p.$('layoutNames').kids.find(b => b.dataset.layout === name).onclick(), press = () => p.$('resetLayout').onclick();
+    const out = [there()], also = step => { step(); out.push(there()); };
+    also(() => p.layout.reveal('eventDetails')); also(() => p.$('layoutLock').onclick()); also(press); also(() => choose('conning')); also(press);
+    return { out, name: p.$('layoutNames').kids.find(b => b.attrs['aria-pressed'] === 'true').dataset.layout, changed: !page({ name: 'typing', trees: { typing: simple } }).$('resetLayout').hidden,
+      other: !page({ name: 'typing', trees: { screens: simple }, mine: simple }).$('resetLayout').hidden };
   },
   /** The button of the second window: what was there last, and the usual panels when this recording has none of those. */
   second() {

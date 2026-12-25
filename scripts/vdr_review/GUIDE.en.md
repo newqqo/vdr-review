@@ -24,7 +24,7 @@ To continue on another computer or browser, load the same VDR folder first, then
 1. The playback bar, the timeline and the ship's state.
 2. The map with the own ship and the AIS targets.
 3. The radar and ECDIS screens.
-4. The tool tabs: waves, events, conning, AIS targets, curves and more. Click one to open it, and again to close it.
+4. The tool tabs: waves, events, conning, AIS targets and curves. Click one to open it, and again to close it. The ones seldom needed are under "More".
 5. The transcript in time order.
 6. Where you type; Enter finishes a line.
 7. Save case.
@@ -265,7 +265,7 @@ Lines you type yourself need no confirming. Lines imported from subtitles are ma
 
 ## Tool panels
 
-In the Transcribing layout these are the tabs below the map. Press a name to open it and press it again to close it. To see two at once, give one of them an area of its own; see "[Layout](#layout)".
+In the Transcribing layout these are the tabs below the map. Press a name to open it and press it again to close it. [Inputs](#inputs), [Raw sentences](#raw-sentences) and [Data check](#data-check) are for checking the recording itself: "More" shows them and "Less" puts them away again. To see two at once, give one of them an area of its own; see "[Layout](#layout)".
 
 ### Waveforms
 
@@ -409,11 +409,11 @@ The VDR clock may be wrong. Press "VDR time" beside the clock in the playback ba
 
 ### Handover check
 
-The first line of "Handover check" says whether the case can be handed over: "Ready to hand over" when nothing is left to do; otherwise how many lines are still to confirm, and which lines of the event notes have no clear date or time. Unclear lines have been listened to and do not count as lines to confirm.
+The first line of "Handover check", in "Export", says whether the case can be handed over: "Ready to hand over" when nothing is left to do; otherwise how many lines are still to confirm, and which lines of the event notes have no clear date or time. Unclear lines have been listened to and do not count as lines to confirm.
 
 The table below lists for each channel the lines in the period, those to confirm, the unclear ones, the gaps (less than 0.1 seconds at either end of the recording is not counted), the sound not read yet and the read errors. A sound file is read when it is played or its waveform is drawn. One that has not been read does not affect the transcript; only its gaps and read errors are not known yet.
 
-"Download printable transcript" gives the same file as "Printable transcript" in "Export".
+"Download printable transcript" gives the same file as "Printable transcript", the first item in "Export".
 
 ### Printable transcript
 
@@ -426,7 +426,7 @@ This is the file for a reader: one HTML page that opens in a browser, offline an
 
 ### What each export covers
 
-"Export" below the transcript first lists three, all about the whole period: "Printable transcript" for your manager, "Copy for Word/Excel" for a report of your own, and "Export investigation results (ZIP)" for whoever takes over. The rest is under "Other formats": the table and the subtitles, and under "Only a part" the audio, the copy and the video of the times and channels you choose. When a file is ready, its name stands at the top of the panel. Events, values, raw sentences and screens are exported from their own panels.
+"Export" below the transcript first lists three, all about the whole period: "Printable transcript" for your manager, "Copy for Word/Excel" for a report of your own, and "Export investigation results (ZIP)" for whoever takes over. Before you hand it over, "[Handover check](#handover-check)" shows what is still open. The rest is under "Other formats": the table and the subtitles, and under "Only a part" the audio, the copy and the video of the times and channels you choose. When a file is ready, its name stands at the top of the panel. Events, values, raw sentences and screens are exported from their own panels.
 
 | Output | What it covers |
 | --- | --- |
@@ -614,7 +614,7 @@ Anything without an area of its own stays in the tabs. Data the recording does n
 
 - Drag a divider to resize, or Tab to it and press the arrow keys. Shift takes larger steps, Home/End go to either end, and double-click or Enter resets it. The bottom-right corner of the typing box can be dragged to change its height.
 - With "Lock sizes" on, dividers do not move and areas cannot be split or removed, so nothing shifts by accident.
-- "Undo" takes back the last change of content, split, removal, import or reset. "Reset layout" restores the layout on screen; when there is nothing to restore, it goes back to the layout "Transcribing". The transcript, playback position and basemap choice are kept.
+- "Undo" takes back the last change of content, split, removal, import or reset. "Reset layout" appears once the layout was changed or another one chosen. It restores the layout on screen; when there is nothing to restore, it goes back to the layout "Transcribing". The transcript, playback position and basemap choice are kept.
 - "Export layout file" saves the layout on screen as JSON. "Import layout file" loads it on another computer, where it becomes "My layout". The file holds only the layout and nothing from the case. Sizes are kept as proportions, so it also works on a screen of another resolution.
 - Changes to each layout are kept separately in the browser on this computer and are not written to the case file or exports.
 - When the window is 900 px wide or less the areas stack, with the transcript first.

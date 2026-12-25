@@ -344,6 +344,14 @@ def reveal_control(page, selector: str) -> None:
     }""")
 
 
+def press_tab(page, name: str) -> None:
+    """Press a tab under the map. The ones few people need wait behind "More", which then stays pressed."""
+    tab = page.locator(f"#toolDock [data-tab={name}]")
+    if tab.is_hidden():
+        page.locator("#moreTabs").click()
+    tab.click()
+
+
 def open_part(page) -> None:
     """Open "Export" and, inside it, "Other formats" with the part of the recording to choose, as people do. Once open, the inner one stays so."""
     page.locator("#exportOptions > summary").click()

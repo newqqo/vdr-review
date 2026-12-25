@@ -27,7 +27,7 @@ from urllib.parse import quote, unquote
 
 import furuno_fixture as FX
 from verify_longform import (BROWSERS, ROOT, assert_bounded, assert_map_only_network, diagnostic,
-                             enable_virtual_project_file, open_page, reveal_control, save_project, tick_channels)
+                             enable_virtual_project_file, open_page, press_tab, reveal_control, save_project, tick_channels)
 
 MEMORY_HOST = "https://furuno-extract.invalid/"
 READ_JS = """async ({ch, start, end}) => {
@@ -263,7 +263,7 @@ def verify_corrected_window(page, t0: int) -> dict:
     # Two panels at once: the inputs in the area of the screens, the raw sentences as a tab.
     page.locator(".area-menu[data-area=radar] > summary").click()
     page.locator(".area-menu[data-area=radar] [data-i18n='layout.digital']").click()
-    page.locator("#toolDock [data-tab=raw]").click()
+    press_tab(page, "raw")
     assert page.locator("#digitalDetails .tool-window").is_visible() and page.locator("#rawDetails .tool-window").is_visible()
     seek(page, t0 + 65000)
     assert page.locator("#digitalNow button.etime").count() == 2
@@ -345,7 +345,7 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         seek(page, t0 + 6000)
         result["navigation"] = [page.locator(s).text_content() for s in ("#vsog", "#vhdg")]
         assert "8.0" in result["navigation"][0] and "45.0" in result["navigation"][1], result["navigation"]
-        assert page.locator("#radarDetails").is_visible() and page.locator("#toolDock [data-tab=digital]").is_visible()
+        assert page.locator("#radarDetails").is_visible() and not page.locator("#digitalDetails").evaluate("e=>e.hidden")
         assert page.locator("#radarDetails").evaluate("e=>e.open"), "#48: the screens start open"
         page.locator("#radarTabs [data-k='all']").click()
         # 20 s in: radar 1 shows its first frame (4.25 s), radar 2 its "No Input" frame (block end, 15 s).
@@ -536,7 +536,7 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         english = page.locator("#streamList").inner_text()
         assert "LAN sensor 5" in english and "Listed only, not decoded" in english and "Digital inputs (3 active" in english, english[:300]
         assert page.locator("#radarCap_radar0_0").text_content().startswith("Radar 1") and "VDR receive time" in page.locator("#radarState_radar0_0").text_content()
-        page.locator("#toolDock [data-tab=digital]").click()
+        press_tab(page, "digital")
         assert "3 digital inputs have records" in page.locator("#digitalList").inner_text()
         # The row is marked just after the panel opens. Kept after a language switch, and only one row.
         page.locator("#digitalList tr.cur").first.wait_for()
@@ -544,7 +544,7 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         assert "State at the playback position" in page.locator("#digitalList").inner_text()
         page.locator("#toolDock [data-tab=conning]").click()
         conning_en = page.locator("#conningList").inner_text()
-        page.locator("#toolDock [data-tab=raw]").click()
+        press_tab(page, "raw")
         # Still at the telegraph change clicked above (44.6 s): the answer-back already reads full ahead, steering still manual.
         assert page.locator("#toolDock [data-tab=raw]").evaluate("b => b.title || b.innerText").startswith("Raw sentences") and "Sentence (as received)" in page.locator("#rawList").inner_text()
         assert "Rudder angle" in conning_en and "Manual" in conning_en and "answer Full ahead, Full away (F/A) (bridge)" in conning_en, conning_en
