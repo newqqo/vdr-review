@@ -283,6 +283,49 @@ const cases = {
     const name = p.S.csv?.names[200000104], target = { files: [chosen('one.csv', head + row(0, 200000101))], value: 'x' }; await p.$('fcsvAdd').onchange({ target });
     return { seen, english, name, map: [Object.keys(p.S.csv.tracks), target.value] };
   },
+  // The rows of AIS files are the same in whatever order the files, the zones and the language were chosen; `again` counts the tables read for it after the first time.
+  async aisZones() {
+    const N = 3000, at = (minute, zone = '') => new Date(T + 480 * MIN + minute * MIN).toISOString().slice(0, 19).replace('T', ' ') + zone, row = (time, mmsi, lat = 1) => [time, mmsi, 'SYN ' + mmsi, lat, 2, 5].join(',');
+    const table = (name, ...rows) => chosen(name, 'timestamp,mmsi,name,latitude,longitude,sog\n' + rows.join('\n')), many = zone => Array.from({ length: N }, (_, i) => row(at(i / 60, zone(i)), 200000100 + i % 7, 1 + i / 1e5));
+    // At UTC+9 the time without a zone is the same moment as the one of UTC+8 an hour before: one report, not two.
+    const twice = [row(at(0, ' +08:00'), 200000201), row(at(60), 200000201)];
+    const kinds = { own: [table('own.csv', ...many(() => ' UTC'))], page: [table('page.csv', ...many(() => ''))], both: [table('both.csv', ...many(i => i % 2 ? ' CST' : ''), ...twice)],
+      files: [table('own.csv', ...many(() => ' CST'), twice[0]), table('page.csv', ...many(() => '').slice(0, 9), twice[1])], odd: [table('odd.csv', ...many(() => ''), row(at(1) + ' PM', 200000202))] }, out = {};
+    const p = open(), A = p.page.AISCSV, real = A.csvSteps, idle = async () => { while (p.$('loadbtn').disabled) await wait(1); };
+    let reads = 0; A.csvSteps = (...given) => { reads++; return real(...given); }; await p.pick(recorded(2));
+    for (const [kind, files] of Object.entries(kinds)) {
+      const run = async (...steps) => {
+        const seen = []; let job = null; type(p, 'tz', '8'); await idle(); reads = 0;
+        for (const step of steps) {
+          if (step === 'files') job = p.$('fcsv').onchange({ target: { files, value: 'x' } });
+          else if (step === 'none') job = p.$('fcsv').onchange({ target: { files: [chosen('none.csv', '')], value: 'x' } });
+          else if (step === 'wait') { await job; await idle(); }
+          else if (/^[a-z]/.test(step)) p.page.VDRI18n.setLocale(step);
+          else { type(p, 'tz', step); seen.push([p.$('loadbtn').disabled, p.$('csvsum').textContent.startsWith('讀取中')]); }
+        }
+        await job; await idle();
+        const { tracks, names, rows, skipped, first, last, missing } = p.S.csv, content = require('node:crypto').createHash('sha256').update(JSON.stringify([Object.entries(tracks), Object.entries(names), rows, skipped, first, last, missing])).digest('hex');
+        return { content, rows, first: (first - T) / MIN, said: p.$('csvsum').textContent.split('\n')[0], reads, seen, kept: !!p.S.csvTexts };
+      };
+      const nine = await run('9', 'files'), others = { after: await run('files', 'wait', '9'), during: await run('files', '9'), twice: await run('files', 'wait', '5.5', '9'), back: await run('9', 'files', 'wait', '-3.5', '9'),
+        language: await run('files', 'wait', '5.5', 'en', '9', 'zh-TW'), between: await run('files', 'wait', '5.5', 'wait', 'ja', '9', 'wait', 'zh-TW'), unreadable: await run('files', 'wait', '9', 'none') };
+      out[kind] = { rows: nine.rows, first: nine.first, eight: (await run('files')).rows, same: Object.entries(others).filter(([, r]) => r.content === nine.content && r.said === nine.said).map(([name]) => name),
+        again: others.after.reads - files.length, seen: others.after.seen[0], kept: nine.kept };
+    }
+    return out;
+  },
+  // The zone that comes back with a folder opened before counts as one that was typed.
+  async aisZoneOfFolder() {
+    const local = remembered(), files = recorded(2), zones = { tz: '9', evtdate: '2030-01-01', evt: '', span: '30', wstart: '2030-01-01 09:00:00', wend: '2030-01-01 09:02:00', cname: '', all: false }, out = [];
+    { const p = open({ local }); await p.choose(folder(files)); const [f] = await local.all('folders'); await local.put('folders', { ...f, inputs: zones }); }
+    for (const first of ['files', 'folder']) {
+      const p = open({ local }); await wait(5);
+      const ais = () => p.$('fcsv').onchange({ target: { files: [chosen('page.csv', 'timestamp,mmsi,latitude,longitude\n2030-01-01 09:00:00,200000101,1,2\n')], value: 'x' } });
+      if (first === 'files') await ais(); await p.choose(null); if (first !== 'files') await ais();
+      out.push([p.$('tz').value, p.$('csvsum').textContent, (p.S.csv.first - T) / MIN]);
+    }
+    return out;
+  },
   // Chart layers: one that cannot be read does not take the others with it, and names and texts in Big5 are read.
   // Units, zones and letters of files that other programs write; reports in two files; a ZIP in a ZIP.
   async aisKinds() {
@@ -881,7 +924,8 @@ cases.chartRecords = async () => {
 cases.letGo = async () => {
   require('node:v8').setFlagsFromString('--expose-gc');
   const gc = require('node:vm').runInNewContext('gc'), local = remembered(), made = () => minutes(3, ms => [g726('A1', ms), g726log(ms, ['GPZDA,000000.00,01,01,2030,00,00', 'WIMWV,045.0,R,10.0,N,A', 'IIXDR,C,20.0,C,AIR'])]);
-  const head = 'time,mmsi,name,lat,lon\n', file = (name, mmsi) => ({ name, arrayBuffer: async () => new TextEncoder().encode(head + '2030-01-01 08:01:00,' + mmsi + ',MADE UP,24,121\n').buffer });
+  // Of the times one names a zone and one does not: only such a text is kept until then.
+  const head = 'time,mmsi,name,lat,lon\n', file = (name, mmsi) => ({ name, arrayBuffer: async () => new TextEncoder().encode(head + ['08:01:00', '08:02:00 +08:00'].map(t => '2030-01-01 ' + t + ',' + mmsi + ',MADE UP,24,121\n').join('')).buffer });
   const visit = async () => {
     const p = open({ local }), VDR = p.page.VDR, index = VDR.sourceIndex; let refs = [];
     VDR.sourceIndex = (recs, ...more) => { refs = recs.map(x => new WeakRef(x)); return index(recs, ...more); };
