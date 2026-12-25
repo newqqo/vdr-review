@@ -76,6 +76,10 @@ def test_the_first_click_into_the_field_takes_the_earlier_time_as_a_whole():
     assert case("enter") == [1, 1, 1]
 
 
+def test_the_panel_opened_with_the_keyboard_takes_the_focus():
+    assert case("opened") == {"keyed": [[False, "focus tcofs"], [True]], "clicked": [[False], [True]]}
+
+
 def test_the_field_asks_for_the_time_alone_within_one_day():
     # A period that ends at midnight is within the day; one second later it is not.
     assert case("hint") == ["ui.timeOnly", "ui.timeOnly", "ui.dateTime"]

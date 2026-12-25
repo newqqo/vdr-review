@@ -97,6 +97,8 @@
       $('tcpanel').hidden = !open;
       $('tcbtn').setAttribute('aria-expanded', String(open));
       tick(now());
+      // The panel does not follow its button on the page: opened with the keyboard, the next key is for its first field.
+      if (open && byKey(document.activeElement)) $('tcofs').focus();
     }
     /** The panel closes; with the keyboard the focus goes back to the button that opened it. @param {number} v @param {string} why */
     function apply(v, why) {
