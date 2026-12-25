@@ -1090,7 +1090,7 @@ async function startMain({ W0, W1, incident, name, nav, ais, CHS, store }) {
 
   // ---- 匯出聲道 WAV ＋ 來源清單（export_wav.js）----
   const downloaded = (/** @type {string} */ name) => editor?.downloaded(name);
-  const { downloadArchive, bundleEntries, bundleFits, exportClip } = VDRExportWav.create({ ...view, au, decodeChannel, range: exportRange, downloaded,
+  const { downloadArchive, bundleEntries, bundleFits, exportClip } = VDRExportWav.create({ ...view, au, decodeChannel, decoderLimit: workerLimit, range: exportRange, downloaded,
     radarClock, radarUnits: radar.units, osel, usedSource, versionInfo,
     exportHistory: () => exportHistory, setExportHistory: list => { exportHistory = list; } });
 

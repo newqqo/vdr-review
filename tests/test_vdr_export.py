@@ -70,6 +70,35 @@ def test_the_name_of_the_zip_is_told_when_it_was_made_and_not_after_a_failure():
         assert r["saved"] == r["told"] == [] and r["said"][-1] == "exportFailed" and r["history"] == 1
 
 
+def test_channels_decoded_side_by_side_come_out_as_one_after_the_other():
+    three, two, *single = case("sideBySide")
+    assert [r["most"] for r in (three, two, *single)] == [3, 2, 1, 1]  # one decoder stays free for playing
+    assert [line for line in three["said"] if "Progress" in line] == [
+        f"exportProgress {ch} {percent}" for ch in ("A1", "A2", "A3") for percent in (0, 40, 80, 100)]
+    for r in (three, two):
+        assert {**r, "most": 1} == single[0] == single[1]
+    assert three["error"] is None and three["stores"] == {"made": 3, "closed": 3}
+
+
+def test_a_failure_of_a_later_channel_is_told_in_its_turn():
+    together, single = case("laterFails")
+    assert together["error"] == single["error"] == ["exportReadError", "A2"] and together["said"] == single["said"]
+    assert together["times"] == 0 and together["history"] == ["before"]
+    # The third one had begun: it is closed, and says nothing more. With one at a time it never begins.
+    assert together["stores"] == {"made": 3, "closed": 3} and together["quiet"] and together["free"]
+    assert single["stores"] == {"made": 2, "closed": 2}
+    together, single = case("laterSpared")
+    assert together["given"] == single["given"] == [[["A1", 64], ["A3", 64]], [["A2", "exportReadError"]]]
+    assert together["files"] == single["files"] and together["said"] == single["said"] and together["history"] == single["history"]
+
+
+def test_cancelling_stops_every_channel_and_begins_no_other():
+    for r, made in zip(case("cancelled"), (3, 1)):
+        assert r["error"][0] == "exportCancelled" and r["times"] == 0 and r["history"] == ["before"]
+        assert r["stores"] == {"made": made, "closed": made} and r["quiet"] and r["free"]
+        assert r["said"][-1] == "exportCancelling"
+
+
 def test_more_than_a_zip_can_hold_is_refused_before_decoding():
     r = case("large")
     assert r["error"] == ["exportZipLimit", ""] and r["stores"]["made"] == 0 and r["said"] == []

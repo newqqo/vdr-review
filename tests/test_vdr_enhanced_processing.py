@@ -29,7 +29,7 @@ const VDRProject=require(SRC+'/project.js'),I18N=require(SRC+'/i18n_app.js'),tr=
 I18N.setLocale(LOCALE);
 const buttons={}, $=id=>buttons[id]||(buttons[id]={disabled:false});
 let pauses=0,destroyed=0,read=[];
-const clearArchive=()=>{},au={pause(){pauses++}},text=()=>{},decodeChannel=()=>{throw Error('Unexpected decoder')};
+const clearArchive=()=>{},au={pause(){pauses++}},text=()=>{},decoderLimit=4,decodeChannel=()=>{throw Error('Unexpected decoder')};
 const uiError=key=>new Error(key),NAME='SYNTHETIC',BUILD_INFO='synthetic-test',tz=()=>0,ofs=()=>0,ofsBasis=()=>'';
 const S={identity:'a'.repeat(64),cls:{audio:{A1:[]}},cover:[sourceStart,sourceStart+duration*1000]};
 let history=[];const exportHistory=()=>history,setExportHistory=list=>{history=list;};

@@ -249,7 +249,7 @@ function makeExport(minutes){
   const create=Function('args',[
     "const {S,CHS,W0,W1,decodeChannel,progress,controls}=args;",
     "const pad=n=>String(n).padStart(2,'0'),TZ=28800,NAME='SYNTHETIC',OFS=1.75,OFS_BASIS='test';",
-    "const osel={value:''},au={pause(){}},$=id=>controls[id]??={value:'vdr-first'},radarUnits=[];",
+    "const osel={value:''},au={pause(){}},decoderLimit=4,$=id=>controls[id]??={value:'vdr-first'},radarUnits=[];",
     "const versionInfo=()=>null,reviewStart=()=>W0,reviewEnd=()=>W1,usedSource=()=>null;",
     "const text=(id,key,params)=>progress.push([id,key,params]),clearArchive=()=>{},saveExtra=()=>{};",
     "const uiError=(key,params)=>Object.assign(Error(key),{uiKey:key,params}),tz=()=>TZ,ofs=()=>OFS,ofsBasis=()=>OFS_BASIS;",
