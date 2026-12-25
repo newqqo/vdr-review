@@ -24,23 +24,23 @@ class El {
 const picture = (member, second, more = {}) => ({ vendor: 'jrc', member, name: member.replace('E', 'ECDIS ').replace('R', 'Radar '), path: 'x/' + member, time: T + second * 1000, recv: T + second * 1000 + 750, ...more });
 /** The view with those pictures, in a review period of a minute, in a panel of that size. */
 function open(frames, { locale = 'zh-TW', size = [640, 220] } = {}) {
-  const els = {}, $ = id => els[id] ||= new El(), bindings = new Map(), timers = [], resized = [], files = [];
+  const els = {}, $ = id => els[id] ||= new El(), bindings = new Map(), timers = [], resized = [], files = [], asked = [], au = { paused: true };
   let now = T / 1000;
   I.setLocale(locale); document.activeElement = null;
   Object.assign($('radarGrid'), { clientWidth: size[0], clientHeight: size[1] }); $('radarClock').value = 'time';
   $('radarDialog').close = () => $('radarDialog').onclose();
-  const given = { document, window: { addEventListener() {} }, VDRI18n: I, VDRMeasure: M, BUILD_INFO: { version: '0' }, VDRSecond: { show() {} }, VDR: { screenImage: async () => new Blob(['x']) }, setTimeout: (f, ms) => { timers.push([f, ms]); },
+  const given = { document, window: { addEventListener() {} }, VDRI18n: I, VDRMeasure: M, BUILD_INFO: { version: '0' }, VDRSecond: { show() {} }, VDR: { screenImage: async (f) => { asked.push((f.time - T) / 1000); return new Blob(['x']); } }, setTimeout: (f, ms) => { timers.push([f, ms]); },
     VDRViewUtil: { ...U, patch: (el, html) => { el.innerHTML = html; }, download: name => { files.push(name); } }, ResizeObserver: class { constructor(f) { resized.push(f); } observe() {} } };
   const View = new Function(...Object.keys(given), fs.readFileSync(SRC + '/view_radar.js', 'utf8') + '\nreturn VDRRadarView;')(...Object.values(given));
   const seeks = [], view = View.create({ $, tr: (key, params) => I.t('appui.' + key, params), esc: s => String(s ?? ''), html: (id, draw) => { bindings.set(id, draw); $(id).innerHTML = draw(); }, errorText: String, uiError: String,
-    fmtDT: ms => new Date(ms).toISOString().slice(0, ms % 1000 ? 23 : 19).replace('T', ' '), screenLabel: f => f.name, S: { extras: null, screens: { frames } }, NAME: 'case', tz: () => 0, tNow: () => now, saveExtra() {}, au: { paused: true }, htmlBindings: bindings,
+    fmtDT: ms => new Date(ms).toISOString().slice(0, ms % 1000 ? 23 : 19).replace('T', ' '), screenLabel: f => f.name, S: { extras: null, screens: { frames } }, NAME: 'case', tz: () => 0, tNow: () => now, saveExtra() {}, au, htmlBindings: bindings,
     framesByMember: all => all.reduce((by, f) => by.set(f.member, [...by.get(f.member) || [], f]), new Map()), reviewStart: () => T, reviewEnd: () => T + 60000,
     seekReport: ms => { seeks.push((ms - T) / 1000); now = (Math.min(T + 60000, Math.max(T, ms)) + 0.0005) / 1000; } });
   // A picture is read in a few turns.
   const read = async () => { for (let i = 0; i < 9; i++) await null; await new Promise(setImmediate); }, at = async (second) => { now = T / 1000 + second; view.tick(now); await read(); };
   const plain = html => html.replace(/<br>/g, ' / ').replace(/<[^>]*>/g, '');
   resized.forEach(f => f());
-  return { $, view, seeks, files, timers, at, read, unit: member => view.units.find(u => u.member === member),
+  return { $, view, seeks, files, timers, at, read, au, asked, unit: member => view.units.find(u => u.member === member),
     async press(id) { $(id).click(); await read(); return !$(id).disabled; },
     async enlarge(member) { view.units.find(u => u.member === member).img.click(); await read(); },
     /** A button of the bar, or the choice in its menu. */
@@ -50,6 +50,15 @@ function open(frames, { locale = 'zh-TW', size = [640, 220] } = {}) {
     /** What stands by the picture, in full and as a narrow one has it. */
     full: id => plain($(id).innerHTML.replace(/<span class="rs-short.*?<\/span>/g, '')), short: id => plain($(id).innerHTML.replace(/<span class="rs-full">.*?<\/span>/g, '')),
     panel: () => view.units.filter(u => !u.img.parentElement.hidden).map(u => u.member), size(w, h) { Object.assign($('radarGrid'), { clientWidth: w, clientHeight: h }); resized.forEach(f => f()); } };
+}
+/** A small HLD-B picture file: four pictures of a few bytes, no picture in them. */
+function hlv(mark) {
+  const stamp = s => '2031030607000' + s + '.0', head = Buffer.alloc(32), parts = [head]; head.write('HLDV'); head.writeUInt32LE(197121, 4); head.write(stamp(0), 12);
+  [0x67, 0x68, 0x65, 0x41, 0x41, 0x41].forEach((type, j) => {
+    if (j > 2) { const time = Buffer.alloc(20); time.write(stamp(j - 2)); parts.push(time); }
+    const nal = Buffer.from([type, 0x80 | j, mark]), record = Buffer.alloc(20); record.writeUInt32LE(nal.length + 12); record.fill(255, 4, 8); record.writeUInt32LE(0x12345678, 16); parts.push(record, nal);
+  });
+  return new Uint8Array(Buffer.concat(parts));
 }
 const every = (member, step, more) => Array.from({ length: Math.floor(60 / step) }, (_, i) => picture(member, 2 + i * step, more));
 
@@ -127,5 +136,57 @@ const cases = {
     img.decode = good; await p.at(33);
     return [...seen, img.hidden];
   },
+  /** Paused in the enlarged view, the next and the previous picture are read before a button is pressed; not in the panel, and while playing only the next. */
+  async ahead() {
+    const p = open(every('R1', 5).map((f, i) => ({ ...f, path: f.path + i }))), read = () => p.asked.splice(0);
+    await p.at(23); const panel = read(); await p.enlarge('R1'); const enlarged = read();
+    await p.press('radarNext'); const next = [p.unit('R1').shown.time === T + 27000, ...read()]; await p.press('radarPrev'); const back = read();
+    p.$('radarDialog').close(); await p.read(); await p.at(3); const closed = read();
+    p.au.paused = false; await p.at(43); const playing = read();
+    return { panel, enlarged, next, back, closed, playing };
+  },
+  /** The pictures of one file: read and checked once, each decoder job with its own bytes, no more than four files kept, a failure not kept, and no hash for nobody. */
+  async sameFile() {
+    const H = require(SRC + '/hldb.js'), hash = async b => { hashed++; return digest(b); }, out = {};
+    const { createHash } = require('node:crypto'), digest = b => createHash('sha256').update(new Uint8Array(b)).digest('hex');
+    let hashed = 0;
+    const make = (name) => {
+      const bytes = hlv(name.charCodeAt(0)), file = { reads: 0, fail: 0, gate: null, async arrayBuffer() { this.reads++; if (this.fail-- > 0) throw new Error('unreadable'); await this.gate; return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length); } };
+      return { file, frames: H.parseScreen(bytes, name, null).map(f => ({ ...f, file, path: name, sha256: digest(bytes) })), sum: digest(bytes) };
+    };
+    const decode = async job => { const own = structuredClone(job.buffer, { transfer: [job.buffer] }); return Buffer.from(digest(own) + job.picture); };
+    const show = async (f, signal) => { try { return await (await H.screenImage(f, hash, decode, signal)).text(); } catch (e) { return e.i18nKey || e.message; } };
+    const a = make('a'), seen = [];
+    for (const f of a.frames) seen.push(await show(f) === a.sum + f.picture);
+    out.once = [seen, a.file.reads, hashed];
+    out.wrong = await show({ ...a.frames[0], sha256: '0'.repeat(64) });
+    const many = ['b', 'c', 'd', 'e', 'f'].map(make); hashed = 0;
+    for (const m of many) await show(m.frames[0]);
+    for (const m of [...many].reverse()) await show(m.frames[1]);
+    out.four = [many.map(m => m.file.reads), hashed];
+    const g = make('g'); g.file.fail = 1; out.failure = [await show(g.frames[0]), await show(g.frames[0]) === g.sum + '0', g.file.reads];
+    // Dragging: the reads for places passed are still under way. In the same file one of them serves the last place; in a file passed nothing is hashed.
+    const open = {}, wait = new Promise(done => { open.now = done; }), h = make('h'), i = make('i'); h.file.gate = i.file.gate = wait; hashed = 0;
+    const passed = [new AbortController(), new AbortController()], all = [show(i.frames[0], passed[0].signal), show(h.frames[0], passed[1].signal), show(h.frames[2])];
+    passed.forEach(c => c.abort(new Error('passed'))); open.now();
+    const got = await Promise.all(all);
+    out.drag = [got[0], got[1], got[2] === h.sum + '2', h.file.reads, i.file.reads, hashed];
+    return out;
+  },
+  /** Two large files of one display: the one in use has its restart points, the other gives up its own for them, and their room stays the same. */
+  points() {
+    const W = require(SRC + '/hlv_worker.js'), H264 = require(SRC + '/h264.js'), make = require(SRC + '/../bench/h264_fixture.cjs'), out = [];
+    const files = [1, 2].map(unit => { const rows = make(1280, 1024, 12, unit), nals = []; let at = 0; for (const n of rows) { nals.push([at, n.length]); at += n.length; } return { key: 'file' + unit, sha256: String(unit), buffer: Uint8Array.from(Buffer.concat(rows)).buffer, nals, sessionLimit: 2 }; });
+    let decoded = 0;
+    const counting = { createWorkerDecoder() { const d = H264.createWorkerDecoder(); return { ...d, decodeNal(...args) { decoded++; return d.decodeNal(...args); } }; } };
+    const sums = [];
+    for (const k of [0, 1, 0]) {
+      const show = picture => { const p = W.decodePicture({ ...files[k], picture }, counting, true); return require('node:crypto').createHash('md5').update(p.y).update(p.cb).update(p.cr).digest('hex'); };
+      sums[k] ||= []; for (let i = 0; i < 12; i++) { const sum = show(i); sums[k][i] ??= sum; if (sums[k][i] !== sum) return 'other picture'; }
+      decoded = 0; const same = show(8) === sums[k][8];
+      out.push([files.map(f => [...W.sessions.get(f.key)?.points.keys() || []]), decoded, same, [...W.sessions.values()].reduce((s, x) => s + x.pointBytes, 0) <= 24 * 1024 ** 2]);
+    }
+    return out;
+  },
 };
-cases[process.argv[2]]().then(r => process.stdout.write(JSON.stringify(r)));
+Promise.resolve(cases[process.argv[2]]()).then(r => process.stdout.write(JSON.stringify(r)));
