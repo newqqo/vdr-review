@@ -6,12 +6,16 @@ const SRC = path.resolve(__dirname, '../scripts/vdr_review/src') + path.sep;
 const VDR = require(SRC + 'vdr.js'), VDRFuruno = require(SRC + 'furuno.js'), VDRWorkers = require(SRC + 'workers.js');
 const [, , name, folder] = process.argv, sha256 = async b => createHash('sha256').update(Buffer.from(b)).digest('hex');
 const modules = /INTEGRITY_WORKER_MODULES = \(([^)]+)\)/.exec(fs.readFileSync(SRC + '../build.py', 'utf8'))[1].match(/[\w.]+\.js/g);
+// The disk of a file of this kind was taken out: reading it fails as in a browser, on the page and in a worker.
+const lost = "const read=Blob.prototype.arrayBuffer;Blob.prototype.arrayBuffer=function(){return this.type==='lost'"
+  + "?Promise.reject(new DOMException('The requested file could not be read','NotReadableError')):read.call(this);};";
+Function(lost)();
 const source = modules.map(n => fs.readFileSync(SRC + n, 'utf8')).join('\n');
 let sent = 0, broken = false;
 globalThis.Worker = class {
   constructor() {
     if (broken) throw Error('no worker here');
-    const body = "const {parentPort,workerData}=require('node:worker_threads');global.self=globalThis;global.postMessage=d=>parentPort.postMessage(d);"
+    const body = "const {parentPort,workerData}=require('node:worker_threads');global.self=globalThis;global.postMessage=d=>parentPort.postMessage(d);" + lost
       + "Function('module','require',workerData)(undefined,undefined);parentPort.on('message',data=>self.onmessage({data}));";
     this.thread = new Thread(body, { workerData: source, eval: true });
     this.thread.on('message', data => this.onmessage({ data })); this.thread.on('error', e => this.onerror(e));
@@ -26,7 +30,7 @@ const blockJobs = Function('INTEGRITY_WORKER_SRC', 'VDRWorkers', 'workerLimit', 
 const entries = (change = {}) => fs.readdirSync(folder).sort().map(n => {
   const data = fs.readFileSync(path.join(folder, n));
   if (n === change.name) data[data.length >> 1] ^= 1;
-  return { path: 'Case/' + path.basename(folder) + '/' + n, size: data.length, file: new Blob([data]) };
+  return { path: 'Case/' + path.basename(folder) + '/' + n, size: data.length, file: new Blob([data], { type: n === change.lost ? 'lost' : '' }) };
 });
 const plain = value => JSON.stringify(value, (k, v) => v instanceof Blob ? 'file of ' + v.size : v);
 const failure = work => work.then(() => null, e => ({ key: e.i18nKey, params: e.i18nParams, text: e.message }));
@@ -45,6 +49,12 @@ const CASES = {
   async damaged() {
     const file = fs.readdirSync(folder).sort().filter(n => /^(block|serial)\./.test(n))[1], list = entries({ name: file }), jobs = blockJobs();
     const result = { here: await failure(index(list)), there: await failure(index(list, jobs.run)) };
+    jobs.close();
+    return result;
+  },
+  async lost() {
+    const file = fs.readdirSync(folder).sort().filter(n => /^(block|serial)\./.test(n))[1], list = entries({ lost: file }), jobs = blockJobs();
+    const result = { file, indexing: await failure(index(list, jobs.run)), loading: await failure(jobs.run('readCheckedBlock', list.find(e => e.path.endsWith('/' + file)))) };
     jobs.close();
     return result;
   },

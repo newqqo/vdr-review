@@ -194,6 +194,11 @@ function create(options={}){
    if(!/^Not(?:Readable|Found)Error$/.test(error?.name)||!api.has('core.fileLost'))return error;
    return api.error('core.fileLost',{path:path?' '+path:''});
   },
+  // An error as a worker sends it to the page: posted as it is, it loses its message key, and its name, by which a lost file is recognized.
+  plainError(error,path){
+   const {message,i18nKey,i18nParams,i18nParamKeys}=api.lostFile(error,path);
+   return {message,i18nKey,i18nParams,i18nParamKeys};
+  },
   errorText(error){
    error=api.lostFile(error);
    if(error&&typeof error.i18nKey==='string'&&api.has(error.i18nKey)){

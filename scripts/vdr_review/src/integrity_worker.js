@@ -1,7 +1,6 @@
 // MIT. Verify the screen inventory, and unpack and check FURUNO blocks, on a
 // background thread. Read the immutable File here so queued jobs do not retain
 // a copy of every large HLD-B recording or block.
-const plainError = ({ message, i18nKey, i18nParams, i18nParamKeys }) => ({ message, i18nKey, i18nParams, i18nParamKeys });
 const inputsSeen = new Map(); // digital and analog input settings already read, the same in most blocks
 self.onmessage = async ({ data }) => {
   let result;
@@ -10,8 +9,7 @@ self.onmessage = async ({ data }) => {
     if (locale) try { VDRI18n.setLocale(locale); } catch (_) { /* Keep the previous locale. */ }
     if (data.furuno) {
       const r = await VDRFuruno.JOBS[data.furuno](data.job, VDRPackage.sha256, inputsSeen);
-      // An Error loses its message key on the way to the page.
-      if (r.r?.errors) r.r.errors = r.r.errors.map(x => ({ ...x, error: plainError(x.error) }));
+      if (r.r?.errors) r.r.errors = r.r.errors.map(x => ({ ...x, error: VDRI18n.plainError(x.error) }));
       self.postMessage({ id: data.id, r });
       return;
     }
@@ -20,7 +18,7 @@ self.onmessage = async ({ data }) => {
     const r = VDRHldb.parseScreen(new Uint8Array(buffer), path, md5);
     result = { hash, r };
   } catch (e) {
-    result = { error: plainError(e) };
+    result = { error: VDRI18n.plainError(e, data?.path ?? data?.job?.path) };
   }
   if (data?.id != null) result.id = data.id;
   self.postMessage(result);

@@ -251,6 +251,28 @@ def test_block_contents_are_checked_against_their_hash_and_parsed(export, made):
     assert r["err"] == "core.stream.hashMismatch"
 
 
+def test_a_later_track_with_earlier_blocks_has_the_contacts_of_its_own_time(tmp_path, monkeypatch):
+    folder = Path(FX.make_split_extract(tmp_path / "late", blocks=2, extra_block=False)["folder"])
+    late = FX.T0 * 1000
+    for key, value in {"T0": FX.T0 - 3600, "TRACK": 2, "FIRST_ID": 4000}.items():
+        monkeypatch.setattr(FX, key, value)
+    early = FX.make_split_extract(tmp_path / "early", blocks=2, extra_block=False,
+                                  config=FX.split_configure().replace(b"Synthetic bilge", b"Earlier name"))
+    for n in early["files"]:
+        if f".{FX.TRACK}." in n:
+            shutil.copy(Path(early["folder"]) / n, folder / n)
+    with (folder / "Track.txt").open("ab") as f:
+        f.write((Path(early["folder"]) / "Track.txt").read_bytes())
+    for n in ("TrackInfo.txt", "VdrCheckList.dat", "VdrCheckFile.dat"):   # they name the files of one track
+        (folder / n).unlink()
+    r = node("""run(async()=>{const r=await index(DIR);return {tracks:r.furuno.tracks,starts:r.furuno.digital_configs.map(c=>c.start),
+      names:r.furunoBlocks.map(b=>[b.start,F.digitalConfigAt(r.furuno,b.start+5000).find(d=>d.id===3).name]).sort((a,b)=>a[0]-b[0])};});""",
+             DIR=str(folder))
+    assert r["tracks"] == [1, 2] and r["starts"] == [FX.T0 * 1000, late]
+    assert r["names"] == [[FX.T0 * 1000, "Earlier name"], [FX.T0 * 1000 + 15000, "Earlier name"],
+                          [late, "Synthetic bilge"], [late + 15000, "Synthetic bilge"]]
+
+
 def test_radar_needs_a_complete_png_near_its_block_time():
     png = FX.png(8, 4, (1, 2, 3))
     t0 = FX.T0 * 1000
