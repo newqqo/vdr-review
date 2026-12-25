@@ -44,10 +44,34 @@
   // summary reuses these results, indexed by the original input position
   // including rejected records. Zero means the sentence still needs checking.
   function recordChecksum(s, checks, count) {
-    const valid = checksumOk(s);
+    const valid = checks?.[count - 1] !== 2 && checksumOk(s);
     if (checks) checks[count - 1] = valid ? 1 : 2;
     return valid;
   }
+  // 有些設備從不送檢查碼，所以沒有檢查碼的句子照收；但同一來源的同一種句子平常都有，偏偏這幾句沒有，就是被截斷了，最後一個數值不完整。
+  /** Marks as wrong, before anything reads them, the sentences without a checksum from an input, talker and type that sends ten times as many with one.
+   * @param {{ port?: any, s: any }[]} records @param {Uint8Array} checks as recordChecksum writes them */
+  function* cutSteps(records, checks) {
+    /** @type {Map<string, { bare: number, whole: number }>} */
+    const sources = new Map(), of = (/** @type {any} */ r) => r.port + '|' + r.s.slice(0, 6), bare = [];
+    const whole = (/** @type {string} */ s) => s.charCodeAt(s.length - 3) === 42;
+    for (let i = 0; i < records.length; i++) {
+      if (i % 8192 === 8191) yield;
+      const s = records[i].s;
+      if (typeof s !== 'string' || s.length < 7 || whole(s) || s.includes('*')) continue;
+      const key = of(records[i]), source = sources.get(key);
+      if (source) source.bare++; else sources.set(key, { bare: 1, whole: 0 });
+      bare.push(i);
+    }
+    if (!bare.length) return;
+    for (let i = 0; i < records.length; i++) {
+      if (i % 8192 === 8191) yield;
+      const s = records[i].s, source = typeof s === 'string' && s.length > 6 && whole(s) ? sources.get(of(records[i])) : null;
+      if (source && checksumOk(s)) source.whole++;
+    }
+    for (const i of bare) { const source = sources.get(of(records[i])); if (source && source.whole >= 10 * source.bare) checks[i] = 2; }
+  }
+  const markCut = (/** @type {any[]} */ records, /** @type {Uint8Array} */ checks, /** @type {any} */ pause = undefined) => collectSeries(cutSteps(records, checks), pause);
   function fields(s) {
     const star = s.indexOf('*');
     return (star < 0 ? s : s.slice(0, star)).split(',');
@@ -98,7 +122,7 @@
   const ALERT_STALE_MS = 600000;
   const navMode = (mode) => !mode || /^[ADEFMPRS]+$/.test(mode);
   // 定位設備自己報的狀態：ok 衛星定位、none 無定位、estimated 推算、manual 手動輸入、simulator 模擬。沒有寫的回 null。
-  const MODE_STATE = { N: 'none', E: 'estimated', M: 'manual', S: 'simulator' };
+  const MODE_STATE = { N: 'none', E: 'estimated', M: 'manual', S: 'simulator' }, GUESSED = /^(?:estimated|manual|simulator)$/;
   function fixState(type, f) {
     if (type === 'GGA') return { 0: 'none', 1: 'ok', 2: 'ok', 3: 'ok', 4: 'ok', 5: 'ok', 6: 'estimated', 7: 'manual', 8: 'simulator' }[f[6]] ?? null;
     // GNS 每個衛星系統一個字母，有一個在定位就算定位；RMC 的狀態欄 V 是資料無效。
@@ -153,7 +177,7 @@
   // 混在一起會每秒來回跳。所以每種數值只用一台：先看設備種類（發送端代碼），同類再依輸入埠順序；
   // 用的那台超過 NAV_HOLD 沒有資料才換下一台，恢復後換回來。只看當時已收到的句子，不往後看。
   // 對水航速另有一層：VBW 有方向（後退為負），VHW 只有大小，夾進來後退就成了前進。所以有方向的一律在前（同一台輪流送也一樣，送得慢也一樣），
-  // 超過 SIGN_HOLD 都沒有才用沒有方向的。
+  // 超過 SIGN_HOLD 都沒有才用沒有方向的。推算、手動輸入或模擬的船位與航速，別台還有衛星定位時不用。
   const NAV_HOLD = 6000, SIGN_HOLD = 120000;
   const satellite = (talker) => /^(?:G[ABILNPQ]|BD)$/.test(talker), speedLog = (talker) => /^V[DMW]$/.test(talker);
   const overGround = (talker) => satellite(talker) ? 0 : speedLog(talker) ? 2 : 1;
@@ -162,29 +186,29 @@
     hdg: (talker) => /^H[EN]$/.test(talker) ? 0 : satellite(talker) || speedLog(talker) || /^(?:A[GP]|HC)$/.test(talker) ? 2 : 1 };
   /**
    * Which reports to use when several devices send the same quantity: their places in `ts`, in time order. Null means all, already in order.
-   * @param {number[]} ts @param {number[]} from the device of each report, as a place in `devices`
+   * @param {number[]} ts @param {number[]} from the device of each report, as a place in `devices` @param {boolean[]} guessed whether it is no satellite fix, though the device can give one
    * @param {{ port: any, talker: string, plain?: boolean }[]} devices plain: its speed without a direction @param {(talker: string) => number} prefer
    * @returns {{ kept: number[] | null, first: number }}
    */
-  function oneDevice(ts, from, devices, prefer) {
+  function oneDevice(ts, from, guessed, devices, prefer) {
     const sorted = !ts.some((x, i) => i && x < ts[i - 1]), alone = from.every(id => id === from[0]);
     if (sorted && alone) return { kept: null, first: from[0] };
     const order = ts.map((_, i) => i);
     if (!sorted) order.sort((a, b) => ts[a] - ts[b] || a - b);
     if (alone) return { kept: order, first: from[0] };
-    const times = new Map();
-    for (const i of order) { const list = times.get(from[i]); if (list) list.push(ts[i]); else times.set(from[i], [ts[i]]); }
+    const times = new Map(), sound = new Map();   // sound: when each was first heard with a report that is no guess
+    for (const i of order) { const list = times.get(from[i]); if (list) list.push(ts[i]); else times.set(from[i], [ts[i]]); if (!guessed[i] && !sound.has(from[i])) sound.set(from[i], ts[i]); }
     // 平常就隔 NAV_HOLD 以上才送一次的設備排在後面，否則每次都要等它逾時，數值又會來回換。
     const slow = (list) => { const gaps = Float64Array.from({ length: list.length - 1 }, (_, i) => list[i + 1] - list[i]).sort(); return !gaps.length || gaps[Math.floor(gaps.length * .75)] > NAV_HOLD; };
     const ranked = [...times].map(([id, list]) => ({ id, plain: Number(!!devices[id].plain), slow: Number(slow(list)), kind: prefer(devices[id].talker) }))
       .sort((a, b) => a.plain - b.plain || a.slow - b.slow || a.kind - b.kind || byPort(devices[a.id].port, devices[b.id].port) || a.id - b.id);
     // 錄音開頭幾秒內就會收到的設備，不先用別台墊檔，免得第一秒就換一次。
     const place = new Map(ranked.map((x, i) => [x.id, i])), start = ts[order[0]];
-    const last = Float64Array.from(ranked, x => times.get(x.id)[0] - start <= NAV_HOLD ? start : -Infinity);
+    const last = Float64Array.from(ranked, x => sound.get(x.id) - start <= NAV_HOLD ? start : -Infinity);
     const kept = order.filter(i => {
-      const own = place.get(from[i]);
-      last[own] = ts[i];
-      for (let k = 0; k < own; k++) if (ts[i] - last[k] <= (ranked[own].plain > ranked[k].plain ? SIGN_HOLD : NAV_HOLD)) return false;
+      const own = place.get(from[i]), guess = guessed[i], hold = k => (guess ? ranked[k].slow : ranked[own].plain > ranked[k].plain) ? SIGN_HOLD : NAV_HOLD;
+      if (!guess) last[own] = ts[i];
+      for (let k = 0; k < (guess ? ranked.length : own); k++) if (k !== own && ts[i] - last[k] <= hold(k)) return false;
       return true;
     });
     return { kept, first: ranked[0].id };
@@ -229,8 +253,8 @@
   function* navSteps(records, checks) {
     const by = new Map();
     const zda = [], devices = [];
-    // 每一筆的時間、數值、原句與設備。
-    const raw = { position: [[], [], [], []], hdg: [[], [], [], []], cog: [[], [], [], []], sog: [[], [], [], []], stw: [[], [], [], []] };
+    // 每一筆的時間、數值、原句、設備，以及是不是推算、手動輸入或模擬的。
+    const raw = { position: [[], [], [], [], []], hdg: [[], [], [], [], []], cog: [[], [], [], [], []], sog: [[], [], [], [], []], stw: [[], [], [], [], []] };
     const states = [];
     const get = (t) => { const k = Math.floor(t / 1000); let o = by.get(k); if (!o) { o = { utc: k }; by.set(k, o); } return o; };
     let count = 0;
@@ -244,7 +268,7 @@
         let id = devices.findIndex(d => d.port === r.port && d.talker === talker);
         if (id < 0) id = devices.push({ port: r.port, talker }, { port: r.port, talker, plain: true }) - 2;
         const list = raw[key];
-        list[0].push(r.t); list[1].push(value); list[2].push(r); list[3].push(plain ? id + 1 : id);
+        list[0].push(r.t); list[1].push(value); list[2].push(r); list[3].push(plain ? id + 1 : id); list[4].push(GUESSED.test(state || type === 'VTG' && MODE_STATE[f[9]] || ''));
       };
       const assign = (key, value, min, max, plain = false) => {
         const n = finiteField(value, min, max);
@@ -275,9 +299,9 @@
     }
     const points = {};
     let fixes = [], otherHeadings = [], positions = [];
-    for (const [key, [ts, vs, reports, from]] of Object.entries(raw)) {
+    for (const [key, [ts, vs, reports, from, guessed]] of Object.entries(raw)) {
       yield;
-      const { kept, first } = oneDevice(ts, from, devices, NAV_PREFER[key]), used = kept && kept.length < ts.length ? new Uint8Array(ts.length) : null;
+      const { kept, first } = oneDevice(ts, from, guessed, devices, NAV_PREFER[key]), used = kept && kept.length < ts.length ? new Uint8Array(ts.length) : null;
       if (used) for (const i of kept) used[i] = 1;
       // 同秒多筆取輸入順序的最後一筆。
       for (let i = 0; i < ts.length; i++) {
@@ -401,7 +425,7 @@
     return out;
   }
 
-  const api = { strictUtc, checksumOk, recordChecksum, fields, finiteField, satellite, byPort, collectSeries, ALERT_STALE_MS, fixChanges, markLost,
+  const api = { strictUtc, checksumOk, recordChecksum, markCut, fields, finiteField, satellite, byPort, collectSeries, ALERT_STALE_MS, fixChanges, markLost,
     navSeries, navSampleAt, navNearestAt, navAt, goesAstern, TIME_TYPES, TIME_ORDER, sentenceUtc, timeCheck };
   if (inNode) module.exports = api; else root.VDRNmea = api;
 })(typeof self !== 'undefined' ? self : this);

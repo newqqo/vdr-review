@@ -57,6 +57,15 @@ def test_the_first_telegraph_sentence_says_that_nothing_is_known_before_it():
     assert {locale: rows[0] for locale, rows in r.items()} == {"zh-TW": "首次收到 → 03", "en": "First received → 03", "ja": "初回受信 → 03", "zh-CN": "首次收到 → 03"}
 
 
+def test_a_clock_set_too_late_for_a_while_does_not_change_what_was_open_when_the_period_began():
+    r = case("jrcClock")
+    inside = ["n9"]
+    assert r["other"] == [["n5", "n3"], inside], "input 1 was back before, input 5 still lost"
+    assert r["cleared"] == [["n2"], inside], "what was written under the late date counts too"
+    assert r["first"] == [["n4"], inside], "a file that begins with the late date is still the older one"
+    assert r["none"] == [["n1"], []] and r["after"] == [[], []]
+
+
 def test_the_event_log_of_the_older_jrc_recorder_is_listed_with_its_meaning():
     r = case("jrcOld")
     # Times carry 5 ms steps; a record that breaks the layout refuses the file.

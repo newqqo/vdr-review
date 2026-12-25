@@ -31,6 +31,9 @@ const clock = (mmsi, utc, { sync = 0, repeat = 0, fields = {} } = {}) => {
 const plane = (mmsi, { lat, lon, altitude = 300, speed = 120, course = 455 }) => head(9, mmsi) + bits(altitude, 12) + bits(speed, 10) + '1' + bits(at(lon), 28) + bits(at(lat), 27) + bits(course, 12) + bits(0, 40);
 const ship = (mmsi, lat, lon, second = 0) => head(1, mmsi) + bits(0, 4) + bits(0, 8) + bits(100, 10) + '1' + bits(at(lon), 28) + bits(at(lat), 27) + bits(900, 12) + bits(90, 9) + bits(second, 6) + bits(0, 25);
 const broadcast = (mmsi, words) => head(14, mmsi) + '00' + text(words);
+/** A class A ship's static report. */
+const voyage = (mmsi, name, destination, callsign = 'SYN01') => head(5, mmsi) + '00' + bits(0, 30) + text(callsign, 7) + text(name, 20) + bits(70, 8)
+  + bits(50, 9) + bits(30, 9) + bits(8, 6) + bits(7, 6) + bits(1, 4) + bits(0, 20) + bits(85, 8) + text(destination, 20) + '00';
 const addressed = (mmsi, to, words) => head(12, mmsi) + '00' + bits(to, 30) + '00' + text(words);
 
 const cases = {
@@ -72,6 +75,37 @@ const cases = {
       ...recs(30, broadcast(2000001, 'SYNTHETIC NOTICE 1')), ...recs(200, broadcast(2000001, 'SYNTHETIC NOTICE 1')),
       ...recs(40, addressed(200000101, 200000102, 'SYNTHETIC REPLY'), 'VDO')]);
     return V.eventsInWindow(d.texts.sort((a, b) => a.t - b.t), 0, 300000).map(e => [e.t / 1000, e.kind, e.sentence, e.tag, e.text, e.count, e.last / 1000]);
+  },
+  // The same report again, from a relay or on another input, is no new place at the later time: the first one counts, whatever the order of the records.
+  // A ship at rest whose reports carry no second may send the same one again and again.
+  again() {
+    const each = (n, step, make) => Array.from({ length: n }, (_, i) => make(i * step)).flat(), times = d => Object.values(d.positions).map(list => list.map(r => r[0] / 1000));
+    const sails = (mmsi, sec) => ship(mmsi, 7 + sec / 1e4, 8, sec % 60), relayed = body => body.slice(0, 6) + '01' + body.slice(8);
+    const twice = V.decodeAis(each(6, 10, s => [...recs(s, sails(200000101, s), 'VDO'), ...recs(s + 3, sails(200000101, s), 'VDO', 4)]));
+    const still = second => times(V.decodeAis(each(7, 10, s => recs(s, ship(200000102, 7, 8, second ?? s % 60)))))[0].length;
+    return { relay: times(V.decodeAis(each(6, 10, s => [...recs(s, sails(200000102, s)), ...recs(s + 5, relayed(sails(200000102, s)))]).reverse())),
+      inputs: [...times(twice), twice.ownFixes.map(f => [f.t / 1000, f.port].join())], length: twice.positions[200000101][0].length,
+      still: [undefined, 59, 60, 63].map(still), later: [30, 31].map(s => times(V.decodeAis([...recs(0, sails(200000102, 5)), ...recs(s, sails(200000102, 5))]))[0]),
+      heard: times(V.decodeAis([...recs(0, sails(200000101, 5), 'VDO'), ...recs(1, sails(200000101, 5))]))[0] };
+  },
+  // Message 19 also says who the ship is; what it leaves empty is kept from message 24.
+  longB() {
+    const long = (mmsi, name = '', kind = 0, [a, b, c, d] = [0, 0, 0, 0]) => head(19, mmsi) + bits(0, 8) + bits(52, 10) + '1' + bits(at(8), 28) + bits(at(7), 27) + bits(900, 12) + bits(90, 9) + bits(5, 6) + bits(0, 4)
+      + text(name, 20) + bits(kind, 8) + bits(a, 9) + bits(b, 9) + bits(c, 6) + bits(d, 6) + bits(1, 4) + bits(0, 7);
+    const short = mmsi => [...recs(0, head(24, mmsi) + '00' + text('SHORT NAME', 20)), ...recs(1, head(24, mmsi) + '01' + bits(36, 8) + bits(0, 42) + text('SYN02', 7) + bits(9, 9) + bits(4, 9) + bits(1, 6) + bits(3, 6) + bits(0, 6))];
+    const say = list => { const d = V.decodeAis(list), id = Object.keys(d.positions)[0]; return [d.positions[id].map(r => r.slice(1, 6)), d.statics[id], d.details[id]?.type]; };
+    return { alone: say(recs(5, long(200000103, 'SYNTHETIC YACHT', 37, [10, 5, 2, 2]))), kept: say([...short(200000104), ...recs(5, long(200000104))]) };
+  },
+  // The second part of a message before the first; and a second part whose first one is lost, before two whole messages with the same number.
+  swapped() {
+    const say = list => { const d = V.decodeAis(list); return Object.keys(d.statics).map(id => [d.statics[id].name, d.details[id].destinations?.map(x => x[1]).join()]); };
+    const [one, two, three] = ['ONE', 'TWO', 'THREE'].map((name, i) => recs([0, 5, 9][i], voyage(200000101 + i, 'SHIP ' + name, 'PORT ' + name)));
+    return { order: say([...one].reverse()), lost: say([one[1], ...two, ...three]) };
+  },
+  // Behind the first @ of a name stands what was there before it. A message is one text: only the filling at its end goes.
+  leftover() {
+    const d = V.decodeAis([...recs(0, voyage(200000101, 'NEW NAME@LEFTOVER', 'NEWPORT@OLDPORT', 'AB@C')), ...recs(1, aid(992000006, { name: 'BUOY@OLD NAME', lat: 2, lon: 3 })), ...recs(2, broadcast(2000001, 'CALL VTS@PORT NOW') + text('', 3))]);
+    return [d.statics[200000101].name, d.statics[200000101].callsign, d.details[200000101].destinations[0][1], d.stations.aid['992000006'].name, d.texts[0].text];
   },
   // The own ship's messages say when the position was typed in, estimated or is not there; those of others are left out.
   own() {

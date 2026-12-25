@@ -29,6 +29,13 @@ def test_checksum_fields_numbers_and_inputs_of_a_sentence():
     assert r["ports"] == [9, 12, "c2", "c10", "d1", None]
 
 
+def test_a_sentence_cut_short_is_not_read_as_a_whole_one():
+    r = case("cut")
+    assert r["cut"] == {"marked": 2, "sog": [12.5], "cog": [274.3], "n": 30, "bad": 2}
+    assert r["never"] == {"marked": 0, "sog": [12.5], "cog": [274.3], "n": 30, "bad": 0} and r["mixed"] == {**r["never"]}
+    assert (r["few"], r["others"]) == (0, 0)
+
+
 def test_a_date_that_does_not_exist_is_never_moved_to_another():
     assert case("dates") == ["2028-02-29T00:00:00.000Z", None, "2028-02-29T23:59:59.990Z", None, None, None, None, "2030-12-31T12:00:00.000Z"]
 
@@ -55,7 +62,7 @@ def test_vdr_hands_out_what_the_files_behind_it_offer():
     assert r["loaded"] == ["VDRNmea", "VDRAis", "VDRConning", "VDRJrc", "VDR"] and r["page"]
     assert r["copies"] == [] and r["missing"] == []
     assert r["handed"] == {
-        "nmea.js": ["ALERT_STALE_MS", "checksumOk", "goesAstern", "markLost", "navAt", "navNearestAt", "navSampleAt", "navSeries"],
+        "nmea.js": ["ALERT_STALE_MS", "checksumOk", "goesAstern", "markCut", "markLost", "navAt", "navNearestAt", "navSampleAt", "navSeries"],
         "ais.js": ["decodeAis"],
         "conning.js": ["alarmSpanAt", "alarmTable", "alertItem", "alertTitleKey", "bellPorts", "conningSeries", "eventsInWindow", "hasEngineReport", "isBellStep", "standardAlert", "standingAt"],
         "jrc.js": ["jrcEventLog", "jrcEventMeaning", "jrcOldEventMeaning", "jrcPanelCode", "jrcVersionSentences", "parseAudioRecord", "parseJrcCheck", "parseJrcConfig",

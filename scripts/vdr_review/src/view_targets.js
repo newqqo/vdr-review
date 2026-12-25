@@ -5,16 +5,15 @@
 (function (/** @type {any} */ root) {
   'use strict';
   const node = typeof module !== 'undefined' && module.exports, V = node ? require('./view_vessels.js') : root.VDRVesselsView;
+  const { UNDER_WAY } = node ? require('./view_util.js') : root.VDRViewUtil;
   /** @typedef {{ A: number, B: number, C: number, D: number }} Size metres from the antenna to bow, stern, port and starboard side */
   /** @typedef {{ lat: number, lon: number, sog: number | null, cog: number | null }} Mover */
-  // Below this speed a vessel is taken as stopped even when it reports no course.
-  const STOPPED = 0.2;
   const LIMITS = { cpa: 0.5, tcpa: 12 }, LIMIT_KEY = 'vdrreview:cpaLimits';
   const rad = Math.PI / 180, turn = (/** @type {number} */ d) => ((d % 360) + 360) % 360;
   /** Knots east and north, or null when it is not known. @param {Mover} m @returns {[number, number] | null} */
   function velocity(m) {
     if (m.sog == null) return null;
-    if (m.cog == null) return m.sog < STOPPED ? [0, 0] : null;
+    if (m.cog == null) return m.sog < UNDER_WAY ? [0, 0] : null;   // hardly moving: as good as stopped, whatever the course
     return [m.sog * Math.sin(m.cog * rad), m.sog * Math.cos(m.cog * rad)];
   }
   /** The place reached after `ms` at the reported speed and course; the reported place when either is unknown. @param {Mover} m @param {number} ms @returns {Mover} */

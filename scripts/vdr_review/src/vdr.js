@@ -562,7 +562,7 @@
     jrcOldEventMeaning: Jrc.jrcOldEventMeaning, jrcPanelCode: Jrc.jrcPanelCode, jrcEventLog: Jrc.jrcEventLog, parseJrcCheck: Jrc.parseJrcCheck,
     parseJrcConfig: Jrc.parseJrcConfig, vrPort: Jrc.vrPort, jrcVersionSentences: Jrc.jrcVersionSentences,
     // nmea.js
-    checksumOk, navSeries: Nmea.navSeries, markLost: Nmea.markLost, navAt: Nmea.navAt, navSampleAt: Nmea.navSampleAt,
+    checksumOk, markCut: Nmea.markCut, navSeries: Nmea.navSeries, markLost: Nmea.markLost, navAt: Nmea.navAt, navSampleAt: Nmea.navSampleAt,
     navNearestAt: Nmea.navNearestAt, goesAstern: Nmea.goesAstern, ALERT_STALE_MS: Nmea.ALERT_STALE_MS,
     // ais.js
     decodeAis: Ais.decodeAis,

@@ -324,14 +324,18 @@
   // JCY-1800／1850（f.old）啟動後只重報仍中斷的，不報正常的，所以啟動時清掉輸入、畫面與外部電源的狀態；沒解讀的不列，只計入 other。
   const BOOT_GAP_MS = 15000;
   function jrcEventLog(files, W0, W1) {
-    const clock = Date.UTC(2001, 0, 1), firstReal = (f) => f.records.find((r) => r.t >= clock)?.t ?? Infinity;
+    const clock = Date.UTC(2001, 0, 1), firstReal = (f) => f.records.reduce((least, r) => r.t >= clock && r.t < least ? r.t : least, Infinity);
     const ordered = [...files].sort((a, b) => firstReal(a) - firstReal(b));
+    // What was open when the period began follows from the order of writing, not from the times: a clock can have been wrong for one record.
+    // begin: the place of the first record inside the period; without one, the place behind the last record before it.
+    let begin = -1, before = 0, count = 0;
+    for (const f of ordered) for (const r of f.records) { if (begin < 0 && r.t >= W0 && r.t <= W1) begin = count; count++; if (r.t < W0) before = count; }
+    if (begin < 0) begin = before;
     const state = new Map(), rows = [];
     let open = null, total = 0, other = 0;
     const snapshot = () => [...state.values()].filter((x) => EVENT_OPEN.has(x.state)).sort((a, b) => a.since - b.since);
     for (const f of ordered) for (const r of f.records) {
-      total++;
-      if (open == null && r.t >= W0) open = snapshot();
+      if (total++ === begin) open = snapshot();
       const m = f.old ? { ...jrcOldEventMeaning(r), old: true } : jrcEventMeaning(r), prev = m.key ? state.get(m.key) || null : null;
       if (f.old && m.kind === 'unknown') { if (r.t >= W0 && r.t <= W1) other++; continue; }
       if (r.t >= W0 && r.t <= W1) rows.push({ ...r, ...m, prev: prev ? prev.state : null, prevSince: prev ? prev.since : null });

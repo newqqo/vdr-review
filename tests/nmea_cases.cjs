@@ -18,6 +18,19 @@ const cases = {
       numbers: [['12.5', 0, 360], ['-.5', -1, 1], ['7.', 0, 9], ['361', 0, 360], ['', 0, 9], ['1e3', 0, 9999], [' 5', 0, 9], ['5A', 0, 99], [undefined, 0, 9]].map(a => N.finiteField(...a)),
       ports: [null, 'd1', 'c10', 12, 'c2', 9].sort(N.byPort) };
   },
+  // A sentence cut short has no checksum either. It is left out where the source sends one with nearly every sentence; a source that never does so is read.
+  cut() {
+    const V = require(SRC + '/vdr.js'), rmc = 'GPRMC,000000,A,1000.0,N,12000.0,E,12.5,274.3,010130,,,A', list = [];
+    const run = (...bodies) => {
+      const records = bodies.map((s, i) => ({ t: i * 1000, port: 'c1', s })), checks = new Uint8Array(records.length);
+      V.markCut(records, checks); const marked = checks.reduce((n, x) => n + x / 2, 0), n = V.navSeries(records, undefined, checks), sum = V.streamSummary(records, undefined, checks);
+      return { marked, sog: [...new Set(n.points.sog.v)], cog: [...new Set(n.points.cog.v)], n: n.points.sog.v.length, bad: sum.reduce((a, o) => a + o.bad_checksum, 0) };
+    };
+    const whole = n => Array(n).fill(nmea(rmc)), bare = n => Array(n).fill('$' + rmc);
+    return { cut: run(...whole(15), '$' + rmc.slice(0, rmc.indexOf('4.3')), ...whole(15), '$' + rmc.slice(0, rmc.indexOf('2.5'))), never: run(...bare(30)), mixed: run(...whole(15), ...bare(15)),
+      // Nine whole ones do not say what a source usually does, and other sentences of the input say nothing of these.
+      few: run(...whole(9), ...bare(1)).marked, others: run(...Array(50).fill(nmea('GPVTG,40,T,,M,5,N,,K,A')), ...bare(3)).marked };
+  },
   // A date that does not exist is refused and does not disturb the next one that does.
   dates() {
     return [[2028, 2, 29], [2030, 2, 29], [2028, 2, 29, 23, 59, 59, 990], [2030, 1, 1, 24], [2030, 1, 1, 0, 0, 60], [2030, 13, 1], [2030, 1, 1.5], [2030, 12, 31, 12]].map(a => iso(N.strictUtc(...a)));

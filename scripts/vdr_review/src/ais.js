@@ -24,7 +24,27 @@
   }
   const I = (b, a, n) => { const v = U(b, a, n); return v >= 2 ** (n - 1) ? v - 2 ** n : v; };
   const TXT = '@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_ !"#$%&\'()*+,-./0123456789:;<=>?';
-  const T = (b, a, n) => { let o = ''; for (let k = 0; k + 6 <= n && a + k + 6 <= b.length; k += 6) o += TXT[U(b, a + k, 6)]; return o.replace(/@/g, '').trim(); };
+  const T = (b, a, n) => { let o = ''; for (let k = 0; k + 6 <= n && a + k + 6 <= b.length; k += 6) o += TXT[U(b, a + k, 6)]; return o.replace(/@+$/, '').trim(); };
+  // A name, a call sign or a destination ends at the first @: what stands behind it is left over from another one.
+  const NAME = (b, a, n) => T(b, a, n).replace(/@.*$/, '').trim();
+  /** Where a position report has its fields, for class A and class B. */
+  const REPORT = { A: { speed: 50, lon: 61, course: 116, heading: 128, second: 137 }, B: { speed: 46, lon: 57, course: 112, heading: 124, second: 133 } };
+  // The same report again, on a second input or from a relay, says where the ship was and not where she is: the first one counts. It is told
+  // by the running second in it (0 to 59), which comes round only after a minute; a report without one can be a new one from a ship that lies still.
+  const SAME_REPORT_MS = 30000;
+  /** The reports of one ship in time order, each once. @param {any[][]} rows with the second at the end @param {Set<any[]>} repeated takes the others */
+  function once(rows, repeated) {
+    rows.sort((a, c) => a[0] - c[0]);
+    let from = 0;
+    return rows.filter((row, i) => {
+      while (row[0] - rows[from][0] > SAME_REPORT_MS) from++;
+      for (let j = i - 1; row[7] < 60 && j >= from; j--) {
+        const x = rows[j];
+        if (x[1] === row[1] && x[2] === row[2] && x[7] === row[7] && x[3] === row[3] && x[4] === row[4] && x[5] === row[5] && x[6] === row[6] && !repeated.has(x)) { repeated.add(row); return false; }
+      }
+      return true;
+    });
+  }
 
   // Count complete groups by the six-bit type before applying any field
   // validity checks. One VDM/VDO line need not be one message or one fix.
@@ -45,7 +65,7 @@
   }
   function* aisSteps(records, checks, inventory) {
     const coverage = inventory ? { total: 0, raw: 0, rawTypes: {} } : null;
-    const pos = {}, st = {}, parts = new Map(), ownFixes = [], ownStates = [];
+    const pos = {}, st = {}, parts = new Map(), ownFixes = [], ownRows = [], ownStates = [];
     const stations = { aid: {}, base: {}, sar: {} }, texts = [], details = {};
     const shore = new Map();
     const ownCount = {};
@@ -65,7 +85,8 @@
       if (total > 1) {
         const key = seq + '|' + f[4] + '|' + own + '|' + (r.port ?? '');
         let g = parts.get(key);
-        if (!g || g.total !== total || Math.abs(r.t - g.t) > 10000 || num === 1) g = { total, t: r.t, pieces: {} };
+        // A first part begins a message, unless a later part of the same one came just before it.
+        if (!g || g.total !== total || Math.abs(r.t - g.t) > 10000 || num === 1 && (g.pieces[1] || Math.abs(r.t - g.t) > 1000)) g = { total, t: r.t, pieces: {} };
         g.pieces[num] = [payload, fill];
         parts.set(key, g);
         if (Object.keys(g.pieces).length < total) continue;
@@ -89,7 +110,6 @@
       const mmsi = String(U(b, 8, 30));
       if (+mmsi < 1 || +mmsi > 999999999) continue;
       if (own) ownCount[mmsi] = (ownCount[mmsi] || 0) + 1;
-      const previousCount = pos[mmsi]?.length || 0;
       if (mt === 4 && !own && b.length >= 168 && U(b, 6, 2) === 0) {
         const utc = strictUtc(U(b, 38, 14), U(b, 52, 4), U(b, 56, 5), U(b, 61, 5), U(b, 66, 6), U(b, 72, 6));
         if (utc != null) {
@@ -98,26 +118,34 @@
           one[U(b, 149, 2) === 0 ? 'direct' : 'other'].push([r.t, r.t - utc]);
         }
       }
-      if (layout === 'A' && b.length >= 168) {
-        const lon = I(b, 61, 28) / 600000, lat = I(b, 89, 27) / 600000, hd = U(b, 128, 9);
-        const speed = U(b, 50, 10), course = U(b, 116, 12);
-        if (Math.abs(lat) <= 90 && Math.abs(lon) <= 180) (pos[mmsi] ||= []).push([r.t, lat, lon, speed === 1023 ? null : speed / 10, course >= 3600 ? null : course / 10, hd >= 360 ? null : hd, own]);
-      } else if (layout === 'B' && b.length >= 168) {
-        const lon = I(b, 57, 28) / 600000, lat = I(b, 85, 27) / 600000, hd = U(b, 124, 9);
-        const speed = U(b, 46, 10), course = U(b, 112, 12);
-        if (Math.abs(lat) <= 90 && Math.abs(lon) <= 180) (pos[mmsi] ||= []).push([r.t, lat, lon, speed === 1023 ? null : speed / 10, course >= 3600 ? null : course / 10, hd >= 360 ? null : hd, own]);
+      if ((layout === 'A' || layout === 'B') && b.length >= 168) {
+        const at = REPORT[layout], lon = I(b, at.lon, 28) / 600000, lat = I(b, at.lon + 28, 27) / 600000, hd = U(b, at.heading, 9);
+        const speed = U(b, at.speed, 10), course = U(b, at.course, 12), second = U(b, at.second, 6), known = Math.abs(lat) <= 90 && Math.abs(lon) <= 180;
+        // 時間欄 61 手動輸入、62 推算、63 定位設備不可用；沒有船位（經緯度 181／91）就是無定位。
+        const state = !known ? 'none' : { 61: 'manual', 62: 'estimated', 63: 'none' }[second] || 'ok';
+        const row = known ? [r.t, lat, lon, speed === 1023 ? null : speed / 10, course >= 3600 ? null : course / 10, hd >= 360 ? null : hd, own, second] : null;
+        if (row) (pos[mmsi] ||= []).push(row);
+        if (own) ownStates.push({ mmsi, t: r.t, port: r.port, talker: r.s.slice(1, 3), sentence: 'VDO', state });
+        if (own && row) { ownRows.push(row); ownFixes.push({ mmsi, t: r.t, lat, lon, port: r.port, tag: r.s.slice(1, 6), ...(state !== 'ok' ? { fix: state } : {}) }); }
+        // The long report of a class B ship also says who she is. What it leaves empty is kept from message 24.
+        if (mt === 19 && b.length >= 301) {
+          const d = st[mmsi] ||= { own }, name = NAME(b, 143, 120), kind = U(b, 263, 8), size = { A: U(b, 271, 9), B: U(b, 280, 9), C: U(b, 289, 6), D: U(b, 295, 6) };
+          if (name) d.name = name;
+          if (size.A || size.B || size.C || size.D) Object.assign(d, size);
+          if (kind) (details[mmsi] ||= {}).type = kind;
+        }
       } else if (layout === 'static' && b.length >= 420) {
-        st[mmsi] = Object.assign(st[mmsi] || {}, { name: T(b, 112, 120), callsign: T(b, 70, 42), A: U(b, 240, 9), B: U(b, 249, 9), C: U(b, 258, 6), D: U(b, 264, 6), own });
-        const more = details[mmsi] ||= {}, imo = U(b, 40, 30), kind = U(b, 232, 8), destination = T(b, 302, 120);
+        st[mmsi] = Object.assign(st[mmsi] || {}, { name: NAME(b, 112, 120), callsign: NAME(b, 70, 42), A: U(b, 240, 9), B: U(b, 249, 9), C: U(b, 258, 6), D: U(b, 264, 6), own });
+        const more = details[mmsi] ||= {}, imo = U(b, 40, 30), kind = U(b, 232, 8), destination = NAME(b, 302, 120);
         if (imo) more.imo = imo;
         if (kind) more.type = kind;
         const said = more.destinations ||= [];
         if (said.length ? said[said.length - 1][1] !== destination : destination) said.push([r.t, destination]);
       } else if (layout === 'parts' && b.length >= 160) {
         const d = st[mmsi] ||= { own };
-        if (U(b, 38, 2) === 0) d.name = T(b, 40, 120);
+        if (U(b, 38, 2) === 0) d.name = NAME(b, 40, 120);
         else if (U(b, 38, 2) === 1 && b.length >= 168) {
-          d.callsign = T(b, 90, 42);
+          d.callsign = NAME(b, 90, 42);
           // 母船的附屬艇（MMSI 98 開頭）在這一段送的是母船的 MMSI，不是尺寸。
           if (!/^98/.test(mmsi9(mmsi))) Object.assign(d, { A: U(b, 132, 9), B: U(b, 141, 9), C: U(b, 150, 6), D: U(b, 156, 6) });
           const kind = U(b, 40, 8);
@@ -133,7 +161,7 @@
           const one = stations[layout][mmsi9(mmsi)] ||= { track: [] };
           if (layout === 'aid') {
             // A name longer than 20 characters continues after the fixed part. The off-position flag counts only with a valid second.
-            const name = T(b, 43, 120), rest = T(b, 272, b.length - 272);
+            const name = NAME(b, 43, 120), rest = NAME(b, 272, b.length - 272);
             Object.assign(one, { type: U(b, 38, 5), name: rest ? name + (name.length < 20 ? ' ' : '') + rest : name, virtual: b.length >= 270 && U(b, 269, 1) === 1 });
             one.track.push([r.t, lat, lon, b.length >= 260 && U(b, 253, 6) < 60 ? U(b, 259, 1) === 1 : null]);
           } else if (layout === 'base') one.track.push([r.t, lat, lon]);
@@ -143,18 +171,10 @@
           }
         }
       }
-      if (own && (layout === 'A' || layout === 'B') && b.length >= 168) {
-        // 時間欄 61 手動輸入、62 推算、63 定位設備不可用；沒有船位（經緯度 181／91）就是無定位。
-        const second = U(b, layout === 'A' ? 137 : 133, 6), known = pos[mmsi]?.length > previousCount;
-        const state = !known ? 'none' : { 61: 'manual', 62: 'estimated', 63: 'none' }[second] || 'ok';
-        ownStates.push({ mmsi, t: r.t, port: r.port, talker: r.s.slice(1, 3), sentence: 'VDO', state });
-        if (known) {
-          const point = pos[mmsi][previousCount];
-          ownFixes.push({ mmsi, t: r.t, lat: point[1], lon: point[2], port: r.port, tag: r.s.slice(1, 6), ...(state !== 'ok' ? { fix: state } : {}) });
-        }
-      }
     }
-    for (const k of Object.keys(pos)) pos[k].sort((a, c) => a[0] - c[0]);
+    /** @type {Set<any[]>} */
+    const repeated = new Set();
+    for (const k of Object.keys(pos)) { pos[k] = once(pos[k], repeated); for (const row of pos[k]) row.length = 7; }   // the second has done its work
     for (const kind of Object.values(stations)) for (const one of Object.values(kind)) one.track.sort((a, c) => a[0] - c[0]);
     /** @type {any[]} */
     const shoreTimes = [];
@@ -162,7 +182,7 @@
     // The reference is the first one: direct, a right date before one with a GPS week rollover, then the most messages.
     shoreTimes.sort((a, b) => +b.direct - +a.direct || +!!a.rollover_weeks - +!!b.rollover_weeks || b.n - a.n || (a.mmsi < b.mmsi ? -1 : 1));
     const ownMmsi = Object.entries(ownCount).sort((a, c) => c[1] - a[1])[0]?.[0] || null;
-    return { positions: pos, statics: st, details, stations, shoreTimes, texts, ownMmsi, ownFixes: ownFixes.filter(r => r.mmsi === ownMmsi).sort((a, b) => a.t - b.t),
+    return { positions: pos, statics: st, details, stations, shoreTimes, texts, ownMmsi, ownFixes: ownFixes.filter((r, i) => r.mmsi === ownMmsi && !repeated.has(ownRows[i])).sort((a, b) => a.t - b.t),
       fixChanges: fixChanges(ownStates.filter(r => r.mmsi === ownMmsi).map(({ mmsi, ...r }) => r)),
       ...(coverage ? { coverage } : {}) };
   }

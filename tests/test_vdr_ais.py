@@ -58,6 +58,30 @@ def test_a_safety_message_heard_on_two_inputs_is_one_event():
         [200, "ais", "VDM", "002000001", "SYNTHETIC NOTICE 1", 1, 200]]
 
 
+def test_a_report_heard_twice_is_no_new_place_at_the_later_time():
+    r = case("again")
+    tens = [0, 10, 20, 30, 40, 50]
+    assert r["relay"] == [tens] and r["inputs"] == [tens, [f"{t},3" for t in tens]] and r["length"] == 7
+    # A running second comes round after a minute; 59 is one, 60 and 63 are not.
+    assert r["still"] == [7, 2, 7, 7] and r["later"] == [[0], [0, 31]]
+    assert r["heard"] == [0, 1], "what others heard of the own ship stays beside what she sent"
+
+
+def test_the_long_report_of_a_class_b_ship_says_who_she_is():
+    r = case("longB")
+    place = [[7, 8, 5.2, 90, 90]]
+    assert r["alone"] == [place, {"own": False, "name": "SYNTHETIC YACHT", "A": 10, "B": 5, "C": 2, "D": 2}, 37]
+    assert r["kept"] == [place, {"own": False, "name": "SHORT NAME", "callsign": "SYN02", "A": 9, "B": 4, "C": 1, "D": 3}, 36]
+
+
+def test_the_parts_of_a_message_are_joined_in_any_order_and_never_with_another_message():
+    assert case("swapped") == {"order": [["SHIP ONE", "PORT ONE"]], "lost": [["SHIP TWO", "PORT TWO"], ["SHIP THREE", "PORT THREE"]]}
+
+
+def test_a_name_ends_at_its_first_filler():
+    assert case("leftover") == ["NEW NAME", "AB", "NEWPORT", "BUOY", "CALL VTS@PORT NOW"]
+
+
 def test_the_own_position_says_when_it_is_no_satellite_fix():
     r = case("own")
     told = lambda t, before, now: [t, "fix", "AI", 3, "VDO", before, now]

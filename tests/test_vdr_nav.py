@@ -78,9 +78,21 @@ def test_a_lost_fix_and_a_position_that_is_no_satellite_fix_are_told():
         [5, "fix", "c1", "GP", "GGA", "none", "estimated"], [6, "fix", "c1", "GP", "GGA", "estimated", "ok"],
         [7, "fix", "c1", "GP", "GGA", "ok", "manual"], [8, "fix", "c1", "GP", "GGA", "manual", "simulator"],
         [11, "fix", "c1", "GP", "GGA", "simulator", "ok"]]  # qualities 9 and "x" have no meaning and change nothing
-    # No position while there is no fix; the others are marked, ordinary ones carry nothing extra.
-    assert r["fixes"] == [[0, None], [1, None], [1.5, None], [2, None], [5, "estimated"], [6, None], [7, "manual"], [8, "simulator"], [11, None]]
+    # No position while there is no fix, and none that is no satellite fix while another receiver has one.
+    assert r["fixes"] == [[0, None], [1, None], [1.5, None], [2, None], [6, None], [11, None]]
+    # One receiver alone: those are used and marked, ordinary ones carry nothing extra.
+    assert r["alone"] == [[0, None], [1, None], [2, None], [5, "estimated"], [6, None], [7, "manual"], [8, "simulator"], [11, None]]
     assert r["plain"] == ["t", "lat", "lon", "port", "tag"]
+
+
+def test_a_satellite_fix_goes_before_a_position_that_is_estimated_typed_in_or_simulated():
+    r = case("guessed")
+    taken = {"ports": [[0, "c1"], [105.5, "c2"], [200, "c1"]], "sog": [[0.1, 9], [105.6, 10], [200.1, 9]], "marked": 0}
+    assert r["two"] == [taken] * 3
+    assert r["alone"] == {"ports": [[0, "c1"]], "sog": [[0.1, 9], [100.1, 14], [200.1, 9]], "marked": 100}, "without a gap where it begins to estimate"
+    # A receiver heard every ten seconds is waited for: the two do not take turns.
+    assert r["seldom"] == {"ports": [[0, "c1"], [110.5, "c2"], [200, "c1"]], "sog": [[0.1, 9], [110.6, 10], [200.1, 9]], "marked": 0}
+    assert r["stops"]["ports"] == [[0, "c1"], [105.5, "c2"], [156, "c1"]] and r["stops"]["marked"] == 44
 
 
 def test_one_satellite_system_with_a_fix_gives_the_position_of_a_gns_sentence():

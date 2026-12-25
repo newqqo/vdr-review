@@ -144,6 +144,18 @@ const cases = {
     S.cls.furuno = null;
     return { ...out, other: alf('VR', '3003', '22') };
   },
+  /** A clock that stood years ahead for a record or two: what was still open when the period began follows from the order of writing. Input n lost (1) or back (0). */
+  jrcClock() {
+    const V = require('../scripts/vdr_review/src/vdr.js'), W0 = Date.UTC(2030, 5, 1), W1 = Date.UTC(2030, 5, 2);
+    const rec = ([y, m, d], code, input) => { const b = Buffer.alloc(16); b.set([y - 1900, m, d, 0, 0, 1, 0, 0]); b.writeUInt16BE(0x18, 8); b.writeUInt16BE(code, 10); b.writeUInt32BE(input, 12); return b; };
+    const file = (...records) => V.parseJrcEvents(new Uint8Array(Buffer.concat([...records, Buffer.alloc(32)])), 'x'), ahead = [2040, 1, 1], inside = rec([2030, 6, 1], 1, 9);
+    const run = (...files) => { const log = V.jrcEventLog(files, W0, W1); return [log.open.map(x => x.key), log.rows.map(x => x.key)]; };
+    const lost = n => rec([2030, 1, 1], 1, n), back = n => rec([2030, 1, 2], 0, n);
+    return { other: run(file(lost(1), rec(ahead, 1, 3), back(1), rec([2030, 3, 1], 1, 5), inside)), cleared: run(file(lost(1), rec(ahead, 0, 1), rec([2030, 1, 3], 1, 2), inside)),
+      first: run(file(rec([2030, 2, 1], 0, 2), inside), file(rec(ahead, 1, 4), lost(2))),
+      // Nothing inside the period: what was open after the last record before it, and nothing of what follows.
+      none: run(file(lost(1), lost(2), back(2), rec([2030, 7, 1], 1, 6))), after: run(file(rec([2030, 7, 1], 1, 6))) };
+  },
   /** The event log of the JCY-1800/1850, in the observed layout: 16 bytes a record, no header. Times, inputs and names are invented. */
   jrcOld() {
     const src = '../scripts/vdr_review/src/', I = require(src + 'i18n_app.js'), V = (global.VDRI18n = require(src + 'i18n.js'), require(src + 'vdr.js'));

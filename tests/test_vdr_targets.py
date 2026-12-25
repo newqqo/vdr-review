@@ -29,6 +29,8 @@ def test_closest_approach_of_known_situations():
     # Range and bearing need only positions; a missing speed or course leaves CPA unknown.
     for name in ("silent", "noCourse"):
         assert r[name] == {"range": 1, "bearing": 90, "cpa": None, "tcpa": None}
+    # Hardly moving is as good as stopped, whatever the course; from half a knot on it is needed.
+    assert r["anchored"] == [{"range": 2, "bearing": 0, "cpa": 0, "tcpa": 10}, {"range": 2, "bearing": 0, "cpa": None, "tcpa": None}]
     assert (r["dateLine"]["range"], r["dateLine"]["bearing"]) == (0.6, 90)
 
 
@@ -187,6 +189,13 @@ def test_a_silent_ship_lay_still_only_when_she_reported_no_speed():
     r = case("silent")
     assert r["place"] == [True, True, True, False, False]
     assert abs(r["course"]["table"][2] - int(r["course"]["model"].split()[0])) <= 1
+
+
+def test_a_ship_that_leaves_her_berth_or_comes_to_it_is_not_put_at_the_berth_all_the_time():
+    r = case("leaving")
+    # Metres from the berth: at rest and at the end of the way, 90 s at 3 m/s.
+    assert r["leaves"] == [0, 270] and r["comes"] == [270, 0]
+    assert (r["wrong"], r["swings"]) == (0, 0), "one wrong position, and a ship that swings at a tenth of a knot"
 
 
 def test_the_table_the_curves_and_the_list_name_one_distance_for_a_vessel_that_lies_still():
