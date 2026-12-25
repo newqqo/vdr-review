@@ -432,10 +432,12 @@ $('edBackToPlay').addEventListener('click',()=>{followPaused=false;const c=follo
 const pendingStarts=new Set();
 let renderedRows=new Map();
 let playbackFormat='',currentIds=[],typedId=null,marked=null,listLayout=null,outsideNote=null;
+// Rows that a search, a filter or another choice of channels took out of the list: their lines come back with them.
+const aside=new Map();
 const currentCues=t=>indexFor(listed()).between(t,t).filter(c=>t<c.end);
 function playbackRows(force=false,changed=null,here=currentCues(au.currentTime||0)){
  const ids=here.map(c=>c.id),playing=!au.paused,typed=composeEntry?.id;
- const format=VDRI18n.getLocale()+'|'+sel.value+'|'+OFS(),joined=ids.join(','),key=format+'|'+playing+'|'+joined+'|'+typed;
+ const format=VDRI18n.getLocale()+'|'+OFS(),joined=ids.join(','),key=format+'|'+playing+'|'+joined+'|'+typed;
  if(!force&&changed==null&&key===playbackRowKey)return;
  const present=new Set(ids),update=force||format!==playbackFormat?renderedRows.keys():new Set(currentIds.concat(ids,changed,typedId,typed));
  if(update instanceof Set)for(const id of pendingStarts)update.add(id);
@@ -469,7 +471,7 @@ const matchesQuery=(c,q)=>!q||searchable((c.text||'')+(c.orig||'')+(c.spk||'')).
 // For untouched rows keep only the inputs to rowHTML, not a second HTML tree.
 function fillRow(row,c,i){
  row.className='er'+(c.ovl?' ovl':'')+(c.id===active?' act':'');
- if(together)row.dataset.ch=rowChannel(c);
+ if(together)row.dataset.ch=rowChannel(c);else delete row.dataset.ch;
  row.dataset.id=c.id;row.style.setProperty('--c',color(c.spk));setRowHTML(row,rowHTML(c,i));
  const ta=row.querySelector('.tx');ta.value=c.text||'';ta.style.height='auto';
  const view={ch:rowChannel(c),start:c.start,end:c.end,text:c.text,orig:c.orig,spk:c.spk,st:c.st,ovl:c.ovl,repOf:c.repOf,
@@ -483,7 +485,14 @@ function sameRow(v,c){
   v.suggestion===sugOf(c)&&v.color===color(c.spk);
 }
 function invalidateRow(id){const entry=renderedRows.get(id);if(entry)entry.view=null;}
-function layoutKey(){return [sel.value,heardOn(),VDRI18n.getLocale(),OFS(),list.clientWidth,list.classList.contains('compact')].join('|')}
+// What every row depends on, beside its line and its channel.
+function layoutKey(){return [VDRI18n.getLocale(),OFS(),list.clientWidth,list.classList.contains('compact')].join('|')}
+/** Takes a row out of the list. One that shows more than its line (selected, played, typed, just moved) is written anew when it comes back. */
+function takeOut(id,entry){
+ list.removeChild(entry.row);
+ if(entry.lit||id===active||id===marked||id===typedId||currentIds.includes(id))entry.view=null;
+ if(CH.some(ch=>indexFor(linesOn(ch)).positions.has(id)))aside.set(id,entry);   // the line is still in the case
+}
 // While a filter is on, the list moves below its open panel: the panel must not lie on what it finds. Opening a panel alone moves nothing.
 function makeRoom(){const panel=$('viewOptions'),route=panel.parentNode;if(!route?.style)return;
  const on=panel.open&&panel.classList.contains('filtered');route.style.marginBottom=on?panel.querySelector('.options-body').offsetHeight+4+'px':'';}
@@ -499,25 +508,24 @@ function render(force=false,query=false){
   if(!inReviewWindow(c)){outside++;return;}
   if((f==='all'||HEARD.mark(c)===f)&&matchesQuery(c,q)){indices.push(i);visible.add(c.id);}
  });
- const shown=indices.length,selection=document.getSelection?.();
+ const shown=indices.length,selection=document.getSelection?.(),same=force!==true&&!!listLayout&&listLayout===layoutKey();
+ if(!same)aside.clear();
  // While a filter or search hides lines, say how many are shown and offer a way back.
  const filtering=f!=='all'||!!q,shownNote=$('edFilterShown');
  $('edFilterNote').hidden=!filtering;
  if(filtering){shownNote.dataset.i18n='ui.filterShown';shownNote.dataset.i18nParams=JSON.stringify({shown,total:arr.length-outside});shownNote.textContent=ui('ui.filterShown',{shown,total:arr.length-outside});}
- let reuse=force!==true&&shown>0&&visible.size===shown&&listLayout&&listLayout===layoutKey()&&
+ let reuse=same&&visible.size===shown&&
   list.children.length===renderedRows.size+(outsideNote?1:0)&&(!selection||selection.isCollapsed);
  // During a search keep the existing elements for a strict subset. Check
  // positions, values and the count in the outside-window note before
  // removing any rows. Edits and moves take the general render path below.
- if(narrow&&reuse&&list.removeChild&&
+ if(narrow&&reuse&&shown&&list.removeChild&&
     (outside?outsideNote?.dataset.i18nParams===JSON.stringify({count:outside}):!outsideNote)&&
     indices.every(i=>{
      const c=arr[i],old=renderedRows.get(c.id);
      return old&&old.c===c&&old.index===i&&sameRow(old.view,c);
     })){
-  for(const [id,entry] of renderedRows)if(!visible.has(id)){
-   list.removeChild(entry.row);renderedRows.delete(id);
-  }
+  for(const [id,entry] of renderedRows)if(!visible.has(id)){takeOut(id,entry);renderedRows.delete(id);}
   list.scrollTop=keepTop;finishRender(false,[]);return;
  }
  reuse=reuse&&!!list.insertBefore;
@@ -528,17 +536,21 @@ function render(force=false,query=false){
   else reuse=false;
  }
  outsideNote=null;
- if(reuse)for(const [id,entry] of renderedRows)if(!visible.has(id)){
-  if(!list.removeChild){reuse=false;break;}
-  list.removeChild(entry.row);
+ // there: the rows that stay, in their order. The list itself is not asked for its nth row: after every change it counts them all again.
+ let there=[],next=0;
+ if(reuse)for(const [id,entry] of renderedRows){
+  if(visible.has(id)){there.push(entry.row);continue;}
+  if(!list.removeChild){reuse=false;there=[];break;}
+  takeOut(id,entry);
  }
- const prior=reuse?renderedRows:null,fields=[],changed=[];
+ const prior=reuse?renderedRows:null,fields=[],changed=[],placed=new Set();
  if(!prior)list.innerHTML='';
  renderedRows=new Map();
  const reset=new Set([...currentIds,marked,active]),compact=list.classList.contains('compact');
  for(let pos=0;pos<shown;pos++){
-  const i=indices[pos],c=arr[i],entry=prior?.get(c.id),row=entry?.row||document.createElement('div');
+  const i=indices[pos],c=arr[i],entry=prior?.get(c.id)||aside.get(c.id),row=entry?.row||document.createElement('div');
   const no=numberOf(c,i);
+  aside.delete(c.id);
   if(entry&&!reset.has(c.id)&&(!compact||entry.no===no)&&sameRow(entry.view,c)){
    if(entry.no!==no)row.querySelector('.eno').textContent='#'+no;
    entry.index=i;entry.no=no;entry.c=c;renderedRows.set(c.id,entry);
@@ -546,13 +558,15 @@ function render(force=false,query=false){
    fields.push(fillRow(row,c,i));
    if(prior)changed.push(c.id);
   }
-  if(!prior||pos===list.children.length)list.appendChild(row);
-  else if(list.children[pos]!==row)list.insertBefore(row,list.children[pos]);
+  while(placed.has(there[next]))next++;
+  if(there[next]===row){next++;continue;}
+  placed.add(row);
+  if(there[next])list.insertBefore(row,there[next]);else list.appendChild(row);
  }
  // The list has a stable scrollbar gutter. Measure the same natural heights
  // together before any height write can invalidate the next measurement.
  const heights=fields.map(ta=>ta.scrollHeight+2);
- listLayout=shown&&visible.size===shown?layoutKey():null;
+ listLayout=visible.size===shown?layoutKey():null;
  fields.forEach((ta,i)=>{ta.style.height=heights[i]+'px'});
  if(!shown){const others=arr.length?null:unheard(),key=arr.length>outside?'noFilteredRecords':others?.channels.length?'noRecordsHere':'noRecords',
   params=key==='noRecordsHere'?{channel:heardOn().join('・'),others:others.channels.join('・'),count:others.count}:{};
@@ -975,7 +989,7 @@ function finishCompose(refresh=true){const c=composeCue();if(!composeEntry)retur
   const name=who&&row?.querySelector('.espk');if(name){name.textContent=c.spk;name.style.setProperty('--c',color(c.spk));}
   playbackRows();updProg();drawStrip();drawWave();renderComposer();}
  // A line typed for the same speech has moved others: their new times light up for a moment.
- for(const id of moved){const b=renderedRows.get(id)?.row.querySelector('.etime');b?.classList.add('moved');}}
+ for(const id of moved){const entry=renderedRows.get(id);if(!entry)continue;entry.lit=true;entry.row.querySelector('.etime')?.classList.add('moved');}}
 // Opens a line for what was heard up to that moment, on the channel that new lines go to.
 function openLine(text,at,more=/** @type {any} */({})){
  const c=LINES.blank(uid++,{text,...more});
@@ -1247,7 +1261,7 @@ function replaceProject(d,handle=null,keepPrevious=true,source=d,{mark='',adding
  }finally{applying=false;}
  if(keepPrevious){previousProject={...kept,project:before};recover.hidden=false;}
  for(const ch of CH)if(!state[ch])state[ch]=[];
- active=picked=null;held=false;UNDO.length=0;times.forget();
+ active=picked=null;held=false;UNDO.length=0;times.forget();aside.clear();
  if(!adding)setSuggestions({});
  const payload=projectPayload();
  if(adding&&!whole){files.merged(mark);if(seen)filed=seen;}else{files.replace(handle,mark);opened=mark;filed=VDRProject.contents(payload);}

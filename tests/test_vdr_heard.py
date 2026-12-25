@@ -24,7 +24,7 @@ def test_sound_is_parted_at_pauses_and_unread_parts_and_clicks_are_left_out():
     assert r["unread"] == [[8, 9], [9.2, 10]]
     assert r["clipped"] == [[1.5, 3], [3.3, 3.6]]
     assert r["none"] == [[], [], []]
-    assert r["without"] == [[1, 2], [4.5, 5.8]]
+    assert r["without"] == r["among"] == [[1, 2], [4.5, 5.8]]
 
 
 def test_only_speech_heard_since_the_last_jump_and_not_too_far_back_counts():
