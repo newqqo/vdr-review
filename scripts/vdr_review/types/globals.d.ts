@@ -14,6 +14,7 @@ declare const VDRVee: typeof import('../src/vee.js');
 declare const VDRItu: typeof import('../src/itu.js');
 declare const VDRProject: typeof import('../src/project.js');
 declare const VDRStream: typeof import('../src/stream.js');
+declare const VDRPlayer: typeof import('../src/player.js');
 declare const VDRMedia: typeof import('../src/media.js');
 declare const VDRReport: typeof import('../src/report.js');
 declare const ReviewState: typeof import('../src/review_state.js');

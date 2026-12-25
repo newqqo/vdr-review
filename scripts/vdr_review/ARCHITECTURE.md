@@ -24,7 +24,8 @@ English version below.
 | | `alignment.js` | 把一段連續錄音的各檔依樣本數接起來，再依檔名或檔頭時間整段平移的共用規則。 |
 | | `gatehouse.js`、`charts.js` | 外部 AIS 航跡 CSV；使用者自選的海圖 Shapefile ZIP。 |
 | 解碼器 | `g726.js`、`mp2.js`、`mp3.js`、`speex.js`、`g7221.js`、`h264.js` | 音訊與 HLD-B 畫面的解碼。運算核心是內嵌的 WebAssembly，原始碼在 `wasm/`。 |
-| 音訊與背景工作 | `stream.js` | 錄音索引（不把整段展開成 PCM）、依需要解碼與快取、播放器、缺段與重疊的品質統計。 |
+| 音訊與背景工作 | `stream.js` | 錄音索引（不把整段展開成 PCM）、依需要解碼與快取、缺段與重疊的品質統計。 |
+| | `player.js` | 播放器：把 `stream.js` 讀出的短段接成一條連續的時間軸，管跳轉、換聲道、預先讀下一段，並告訴其他部分位置為什麼變了。可在 Node 測試。 |
 | | `workers.js`、`worker.js`、`hlv_worker.js`、`integrity_worker.js` | Worker 池；音訊解碼、HLD-B 畫面解碼、畫面清單核對與 FURUNO 區塊的索引和讀取，各在自己的 Worker 執行。 |
 | | `dsp.js`、`media.js` | WAV 檔頭、音量包絡與有聲段、船體幾何；片段擷取與匯出的加強音。 |
 | | `listen.js` | 播放用的混音與加強音：壓低穩定的底噪、拉近音量落差。加強音在音訊 Worker 執行，不影響匯出。可在 Node 測試。 |
@@ -95,7 +96,7 @@ English version below.
   - 能在 Node 載入的模組直接 `require` 測試；`app.js` 與畫面模組的片段由測試與 `bench/*.cjs` 依標記切出來、配上替身變數在 Node 執行。改名或搬動有標記的程式碼時，要一起改這些測試。
   - `test_vdr_benchmark.py` 在 Node 的簡化 DOM 裡跑建好的整頁（沒有 `matchMedia`、`requestAnimationFrame` 等），所以瀏覽器 API 要先確認存在再用。
 - `verify_*.py`、`smoke_browser.py`：用 Playwright 開 Chrome／Edge 的瀏覽器檢查（各格式用 `*_fixture.py` 產生的合成資料夾），由 `browser_checks.py` 分組執行。每個 PR 由 `.github/workflows/vdr-browser.yml` 同時跑各組；CI 主流程與發版另跑 `verify_integrity.py` 與 `verify_sample.py`（載入 `sample_export.py` 產生、隨發版附上的合成範例）。
-- `node scripts/vdr_review/check_types.js`：用 TypeScript 編譯器檢查開頭寫了 `// @ts-check` 的模組（目前是畫面模組、`export_wav.js`、`alignment.js`、`areas.js`、`charts.js`、`layout.js`、`report.js`、`review_state.js` 與 `workers.js`），不輸出檔案。`app.js` 與 `editor.js` 也檢查，只略過 DOM 型別分不出的部分（哪一種元素）：不存在的名稱、模組沒有的函式、錯的引數與宣告後沒用到的名稱都找得到。TypeScript 由環境變數 `VDR_TYPESCRIPT`（套件資料夾）或 `require.resolve('typescript')` 取得；CI 以 `npm install --no-save --no-package-lock typescript@6.0.3` 安裝。其他模組的全域名稱宣告在 `types/globals.d.ts`。
+- `node scripts/vdr_review/check_types.js`：用 TypeScript 編譯器檢查開頭寫了 `// @ts-check` 的模組，不輸出檔案。畫面、聽打、播放與匯出的模組都有；還沒有的是各廠格式與解碼器、`stream.js`、`project.js`、`media.js`、`dsp.js`、`local.js`、`update.js`、介面文字與各個 Worker。`app.js` 與 `editor.js` 也檢查，只略過 DOM 型別分不出的部分（哪一種元素）：不存在的名稱、模組沒有的函式、錯的引數與宣告後沒用到的名稱都找得到。TypeScript 由環境變數 `VDR_TYPESCRIPT`（套件資料夾）或 `require.resolve('typescript')` 取得；CI 以 `npm install --no-save --no-package-lock typescript@6.0.3` 安裝。其他模組的全域名稱宣告在 `types/globals.d.ts`。
 - `check_public.py`：公開內容檢查（白名單與敏感字樣），見 [CONTRIBUTING](../../CONTRIBUTING.md#公開內容檢查)。
 - `readme_screenshot.py`：用合成範例產生 README 的畫面 `docs/vdr-review.png`。
 - `manual_pictures.py`：用合成範例產生手冊的圖，中英文各一套，名稱列在 `manual.py` 的 `PICTURES`。每次發布重新產生並放到網站的 `manual/`，不進版本庫；工具內的手冊不含圖。圖上的號碼要和手冊的編號清單順序相同。
@@ -141,7 +142,8 @@ the build and tests work, and where a new VDR format plugs in. See [GUIDE.en.md]
 | | `furuno.js`, `hldb.js`, `dm100.js`, `vee.js`, `itu.js` | Each vendor's or export's file layout, audio records, screens and settings. A mismatch stops or is counted, never guessed. |
 | | `alignment.js`, `gatehouse.js`, `charts.js` | Shared run-alignment rule; external AIS CSV; user-chosen chart Shapefile ZIPs. |
 | Decoders | `g726.js`, `mp2.js`, `mp3.js`, `speex.js`, `g7221.js`, `h264.js` | Audio and HLD-B screen decoding, with WebAssembly cores built from `wasm/`. |
-| Audio and workers | `stream.js`, `workers.js`, `worker.js`, `hlv_worker.js`, `integrity_worker.js`, `dsp.js`, `media.js` | Recording index and on-demand decoding with caching, the player and coverage statistics; worker pools; WAV headers, envelopes, hull geometry, clips and the enhanced sound of exports. |
+| Audio and workers | `stream.js`, `workers.js`, `worker.js`, `hlv_worker.js`, `integrity_worker.js`, `dsp.js`, `media.js` | Recording index and on-demand decoding with caching, and coverage statistics; worker pools; WAV headers, envelopes, hull geometry, clips and the enhanced sound of exports. |
+| | `player.js` | The player: joins the short pieces read by `stream.js` into one continuous timeline, handles jumps, channel changes and reading ahead, and tells the other parts why the position changed. Testable in Node. |
 | | `listen.js` | What is played: channels mixed together, and enhanced sound, which lowers steady noise and evens out the loudness. The enhancement runs in the audio worker; exports are not affected. Loads in Node. |
 | Case and hand-off | `project.js`, `review_state.js`, `report.js`, `local.js`, `update.js` | Case files, hand-off ZIPs, WAV writing and hashing; time and note rules, and which transcripts the browser still holds; the review sheet; folders and indexes kept in IndexedDB; update check. |
 | Main screen | `app.js` | Folder, window and loading steps, and `startMain`: creates the views, owns playback, and wires the parts together. |
@@ -231,8 +233,8 @@ Views are created in the same order as before the split, so event listeners are 
   (`docs/vdr-review.png`) from the same sample. `manual_pictures.py` makes the pictures of the manual from it, in both
   languages, listed in `PICTURES` of `manual.py`: anew for every release, on the site under `manual/` and not in the
   repository; the manual inside the tool has none. The numbers in a picture follow the numbered list below it.
-- `node scripts/vdr_review/check_types.js` type-checks the modules that start with `// @ts-check` (so far the views,
-  `export_wav.js`, `alignment.js`, `areas.js`, `charts.js`, `layout.js`, `report.js`, `review_state.js` and `workers.js`) with the TypeScript compiler API, writing nothing. `app.js` and `editor.js` are
+- `node scripts/vdr_review/check_types.js` type-checks the modules that start with `// @ts-check` with the TypeScript compiler API, writing nothing.
+  The modules of the views, typing, playing and exporting all do; not yet the vendors' formats and decoders, `stream.js`, `project.js`, `media.js`, `dsp.js`, `local.js`, `update.js`, the interface texts and the workers. `app.js` and `editor.js` are
   checked as well, except for what the DOM types cannot tell (which kind of element): names that do not exist, functions a module does not have, wrong arguments and names that are never used are found. TypeScript comes from `VDR_TYPESCRIPT` (a
   package folder) or `require.resolve('typescript')`; CI installs `typescript@6.0.3` with npm `--no-save`. Globals of
   the other modules are declared in `types/globals.d.ts`.

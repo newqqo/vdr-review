@@ -1,9 +1,9 @@
 'use strict';
 // Fixed Node entry point for test_vdr_listen.py: several channels in one sound, the ear of each, the enhancement
-// (listen.js), and the player that uses them (stream.js). All sound is generated.
+// (listen.js), and the player that uses them (player.js). All sound is generated.
 const SRC = require('node:path').resolve(__dirname, '../scripts/vdr_review/src');
 global.DSP = require(SRC + '/dsp.js');
-const L = global.VDRListen = require(SRC + '/listen.js'), S = require(SRC + '/stream.js');
+const L = global.VDRListen = require(SRC + '/listen.js'), PLAYER = require(SRC + '/player.js');
 
 const tone = (rate, seconds, hz, level, from = 0) => Int16Array.from({ length: Math.round(rate * seconds) }, (_, i) => Math.round(32767 * level * Math.sin(2 * Math.PI * hz * (from + i / rate))));
 /** Four syllables a second, like speech and unlike a steady tone. */
@@ -77,7 +77,7 @@ const cases = {
     return { lengths: [part.length, whole.length], worst: worst / 32768, from };
   },
   async player() {
-    const store = fakeStore(), element = new FakeAudio(), p = S.createPlayer({ element, store, channel: 'A' }), out = {}, reasons = [];
+    const store = fakeStore(), element = new FakeAudio(), p = PLAYER.create({ element, store, channel: 'A' }), out = {}, reasons = [];
     await p.ready; out.plain = played.at(-1);
     p.addEventListener('seeked', e => reasons.push(e.reason));
     const mixes = []; p.addEventListener('mixchange', () => mixes.push(p.mix.extra.join('')));

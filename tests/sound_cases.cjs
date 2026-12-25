@@ -4,7 +4,7 @@ const fs = require('node:fs'), path = require('node:path'), { createHash } = req
 const src = name => path.resolve(__dirname, '../scripts/vdr_review/src', name), read = name => fs.readFileSync(src(name), 'utf8');
 const sha256 = async b => createHash('sha256').update(Buffer.from(b)).digest('hex');
 global.DSP = require(src('dsp.js')); global.VDRListen = require(src('listen.js')); global.VDRProject = { sha256 };
-const S = require(src('stream.js')), W0 = Date.UTC(2031, 0, 1);
+const S = require(src('stream.js')), PLAYER = require(src('player.js')), W0 = Date.UTC(2031, 0, 1);
 const pause = () => new Promise(done => setTimeout(done, 0));
 
 /** Files laid end to end, each of so many samples: hiss, and a tone where `tone` says so. */
@@ -88,7 +88,7 @@ const cases = {
   async border() {
     const element = new Media(), quiet = { duration: 180, channels: { A: { rate: 8000 } }, readRange: async (ch, a, b) => ({ pcm: new Int16Array(Math.round((b - a) * 8000)), rate: 8000, start: a, end: b }) };
     global.URL.createObjectURL = () => 'blob:x'; global.URL.revokeObjectURL = () => {};
-    const player = S.createPlayer({ element, store: quiet, channel: 'A' });
+    const player = PLAYER.create({ element, store: quiet, channel: 'A' });
     await player.ready;
     const out = [];
     for (const at of [59.5, 60]) {
