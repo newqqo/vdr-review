@@ -460,3 +460,26 @@ def test_a_folder_opened_again_after_a_failure_has_what_was_typed_last():
 def test_cancelling_while_the_files_are_checked_keeps_what_was_typed():
     r = case("cancelled")
     assert r["said"].startswith("核對來源檔") and r["back"] == r["typed"]
+
+
+def test_leaving_the_page_while_an_export_is_running_asks_first():
+    r = case("leaving")
+    held, asked, reloads = r["running"]
+    # Nothing is unsaved; "no" was answered, so the page stays and the export goes on to its end.
+    assert held and len(asked) == 1 and "匯出還沒完成" in asked[0] and reloads == 0
+    assert "失敗" not in r["said"]
+    assert r["done"] == [False, [], 1]
+
+
+def test_a_video_keeps_the_vessel_the_ais_record_and_the_language_it_began_with():
+    r = case("film")
+    # They were changed on the page in between: while the pictures were drawn, or already while the sound was read.
+    for name, run in r.items():
+        assert run["frames"] == 40 and run["turns"] > 5 and run["page"] == "en", name
+        assert run["first"] == run["last"] == r["pictures"]["first"] and run["sources"] == ["vdr"], name
+    # The mark behind a line is of the same language as the rest.
+    assert any("LINE" in word and "起訖待確認" in word for word in r["sound"]["first"]["words"])
+
+
+def test_an_index_is_used_also_when_the_browser_has_no_room_left():
+    assert case("noRoom") == {"first": 20, "second": 0, "full": 0}

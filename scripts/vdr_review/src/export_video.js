@@ -51,8 +51,9 @@ const within = (c, from, to) => Math.min(c.end, to) - Math.max(c.start, from) > 
 /** The lines in view at a time, oldest first. @param {{ from: number, to: number, who: string, text: string }[]} lines @param {number} t */
 const linesAt = (lines, t) => lines.filter(l => l.from <= t && l.to + STAY > t).slice(-LINES);
 
+/** What was chosen when the button was pressed: the other vessel, the AIS record and the language. A choice made later is for the page only. @typedef {{ other: string, source: string, locale: string }} Shown */
 /**
- * @param {VDRViewContext & { au: any, store: any, radar: any, nav: any, ownReports: any[], ownAge: number, osel: any, targetRows: (t: number) => any[], shipItems: (t: number) => any[], range: any,
+ * @param {VDRViewContext & { au: any, store: any, radar: any, nav: any, ownReports: any[], ownAge: number, osel: any, targetRows: (t: number, source?: string) => any[], shipItems: (t: number) => any[], range: any,
  *   downloadArchive: (name: string, blob: Blob) => void, downloaded: (name: string) => void }} deps downloaded: says which file it made
  */
 function create(deps) {
@@ -77,8 +78,8 @@ function create(deps) {
     return new OfflineAudioContext(channels, 1, RATE).decodeAudioData(wav);  // also brings the sound to 48 kHz
   }
 
-  /** @param {string[]} names the channels @param {number} from seconds from the start of the loaded range @param {number} to @param {number} zero UTC s of that start, with the clock correction there was when the button was pressed @param {() => void} check */
-  async function make(names, from, to, zero, check) {
+  /** @param {string[]} names the channels @param {number} from seconds from the start of the loaded range @param {number} to @param {number} zero UTC s of that start, with the clock correction there was when the button was pressed @param {Shown} shown @param {() => void} check */
+  async function make(names, from, to, zero, shown, check) {
     let failure = /** @type {any} */ (null);
     const error = (/** @type {any} */ e) => { failure ||= e; }, ok = () => { check(); if (failure) throw failure; };
     /** Lets the encoder catch up. @param {VideoEncoder | AudioEncoder} encoder */
@@ -113,7 +114,7 @@ function create(deps) {
 
     const canvas = document.createElement('canvas'), ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d', { alpha: false }));
     canvas.width = WIDTH; canvas.height = HEIGHT;
-    const paint = painter(ctx, names, from, to, zero), video = { width: WIDTH, height: HEIGHT, config: /** @type {any} */ (null), samples: /** @type {any[]} */ ([]) };
+    const paint = VDRI18n.withMessageLocale(shown.locale, () => painter(ctx, names, from, to, zero, shown)), video = { width: WIDTH, height: HEIGHT, config: /** @type {any} */ (null), samples: /** @type {any[]} */ ([]) };
     const camera = new VideoEncoder({ error, output: (chunk, meta) => {
       video.config ||= plain(meta?.decoderConfig?.description);
       video.samples.push({ data: bytes(chunk), time: chunk.timestamp, duration: chunk.duration || 1e6 / FPS, key: chunk.type === 'key' });
@@ -132,8 +133,8 @@ function create(deps) {
     return new Blob(/** @type {any[]} */ (VDRMp4.write({ video, audio })), { type: 'video/mp4' });
   }
 
-  /** Draws the page for a time, only when something on it changed. @param {CanvasRenderingContext2D} ctx @param {string[]} heard @param {number} from @param {number} to @param {number} zero */
-  function painter(ctx, heard, from, to, zero) {
+  /** Draws the page for a time, only when something on it changed. @param {CanvasRenderingContext2D} ctx @param {string[]} heard @param {number} from @param {number} to @param {number} zero @param {Shown} shown */
+  function painter(ctx, heard, from, to, zero, shown) {
     const units = radar.units.filter((/** @type {any} */ u) => !u.img.parentElement.hidden).map((/** @type {any} */ u) => ({ unit: u, frame: undefined, bitmap: /** @type {ImageBitmap | null} */ (null) }));
     const state = editor()?.state() || {}, field = radar.clock.value;
     const lines = heard.flatMap(ch => (state[ch] || []).filter((/** @type {any} */ c) => c.text?.trim() && within(c, from, to))
@@ -146,8 +147,8 @@ function create(deps) {
       : units.length ? cells(units.length, area.w, area.h) : { list: [], spare: { x: 0, y: 0, w: area.w, h: area.h } };
     const places = grid.list, plot = plotted ? grid.spare : null;
     const radius = () => {
-      const rows = [from, (from + to) / 2, to].map(x => targetRows(zero + x).filter(r => r.range != null));
-      const chosen = rows.flat().filter(r => r.mmsi === osel.value).map(r => r.range), near = rows[1].map(r => r.range).sort((a, b) => a - b);
+      const rows = [from, (from + to) / 2, to].map(x => targetRows(zero + x, shown.source).filter(r => r.range != null));
+      const chosen = rows.flat().filter(r => r.mmsi === shown.other).map(r => r.range), near = rows[1].map(r => r.range).sort((a, b) => a - b);
       return radiusFor(chosen.length ? Math.max(...chosen) * 1.1 : near[2] ?? near[0] ?? 1.5);
     };
     const reach = plot ? radius() : 0;
@@ -182,10 +183,10 @@ function create(deps) {
           if (way == null) ctx.stroke(); else ctx.fill();
           ctx.restore();
         };
-        const rows = targetRows(t).filter(r => r.range != null && r.range * scale < Math.hypot(w, h) / 2).sort((a, b) => b.range - a.range);
+        const rows = targetRows(t, shown.source).filter(r => r.range != null && r.range * scale < Math.hypot(w, h) / 2).sort((a, b) => b.range - a.range);
         const names = /** @type {{ x: number, y: number, chosen: boolean, text: string }[]} */ ([]), ships = [[cx, cy]];
         rows.forEach(r => {
-          const x = cx + r.range * scale * Math.sin(r.bearing * rad), y = cy - r.range * scale * Math.cos(r.bearing * rad), chosen = r.mmsi === osel.value;
+          const x = cx + r.range * scale * Math.sin(r.bearing * rad), y = cy - r.range * scale * Math.cos(r.bearing * rad), chosen = r.mmsi === shown.other;
           vessel(x, y, r.cog, r.cog, r.sog, chosen ? COLOR.other : r.faded ? COLOR.line : COLOR.soft);
           names.unshift({ x, y, chosen, text: r.name || r.mmsi }); ships.push([x, y]);
         });
@@ -215,6 +216,10 @@ function create(deps) {
         u.bitmap?.close(); u.bitmap = null; u.frame = frame; changed = true;
         if (frame) try { u.bitmap = await createImageBitmap(await radar.blob(frame)); } catch { /* the caption says that it cannot be read */ }
       }
+      VDRI18n.withMessageLocale(shown.locale, () => draw(x, t, ms, changed));
+    }
+    /** @param {number} x @param {number} t @param {number} ms @param {boolean} changed whether another picture is shown */
+    function draw(x, t, ms, changed) {
       const now = linesAt(lines, x), items = shipItems(t), clock = fmtDT(ms).slice(11, 19);
       const key = [clock, now.map(l => l.from + '|' + (l.to > x)).join(), items.map(i => i[2]).join('|')].join('~');
       if (key === last && !changed) return;
@@ -275,11 +280,11 @@ function create(deps) {
       const [from, to] = range.seconds();
       if (!(from >= -1 && to <= DUR + 1 && to > from)) throw uiError('videoRange');
       if (to - from > LONGEST + 1e-3) throw uiError('videoLimit', { minutes: LONGEST / 60 });
-      const start = Math.max(0, from), end = Math.min(DUR, to), names = [...range.channels()], zero = timeAt(0);
+      const start = Math.max(0, from), end = Math.min(DUR, to), names = [...range.channels()], zero = timeAt(0), shown = { other: osel.value, source: $('aisSource').value, locale: VDRI18n.getLocale() };
       au.pause(); started = true; cancel.hidden = false; buttons.forEach(b => { b.disabled = true; });
       cancel.onclick = () => { stopped = true; cancel.disabled = true; text('exportstatus', 'exportCancelling'); };
       text('exportstatus', 'videoProgress', { percent: 0 });
-      const blob = await make(names, start, end, zero, () => { if (stopped) throw uiError('exportCancelled'); });
+      const blob = await make(names, start, end, zero, shown, () => { if (stopped) throw uiError('exportCancelled'); });
       const stamp = (/** @type {number} */ x) => fmtDT(Math.round((zero + x) * 1000)).slice(0, 19).replace(/[-:]/g, '').replace(' ', '-');
       const name = [NAME, names.join('-')].filter(Boolean).join('_') + '_' + stamp(start) + '-' + stamp(end).slice(9) + '.mp4';
       downloadArchive(name, blob); downloaded(name);

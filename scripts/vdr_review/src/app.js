@@ -1138,8 +1138,11 @@ async function startMain({ W0, W1, incident, name, nav, ais, CHS, store }) {
   }
   updateCoverage();
   activeEditor?.disposeI18n?.();
+  // Leaving the page stops an export that is not finished: that is asked first, as with work that is not saved.
+  const exporting = () => !$('exportCancel').hidden;
   $('changeSource').onclick = () => {
-    if (editor?.dirty() && !confirm(tr(editor.caching() ? 'changeSourceUnsaved' : 'changeSourceLost'))) return;
+    const lost = [exporting() && 'changeSourceExport', editor?.dirty() && (editor.caching() ? 'changeSourceUnsaved' : 'changeSourceLost')].filter(Boolean);
+    if (lost.length && !confirm(lost.map(key => tr(key)).join('\n'))) return;
     editor?.leave(); location.reload();
   };
   activeEditor = editor = Editor.init({ au, sel, channels: Object.keys(CHS), T0, LT: TZ, ENV, ENVR: DSP.ENV_RATE, VHF, KEY, NAME, orderedIntervals: true,
@@ -1147,7 +1150,7 @@ async function startMain({ W0, W1, incident, name, nav, ais, CHS, store }) {
     investigationEventsCsv, unresolvedNotes: notes.unresolved, incident,
     recordingId: S.identity, contentId: S.contents, keptAs: S.keptAs, bundleEntries, bundleFits, downloadArchive, exportClip, exportRange, wav: (ch) => CHS[ch], extra, defaultExtra, exports: (list) => list ? (exportHistory = list) : exportHistory, forgetLocal: async () => { for (const id of new Set([S.identity, S.keptAs])) await VDRLocal.forgetRecording(id); await start.renderRecent(); },
     caseFile: { get: () => VDRLocal.caseFile(KEY), keep: (handle, mark) => VDRLocal.rememberCase(KEY, { identity: S.keptAs, handle, mark }, Date.now()).catch(() => {}) }, ofs: clock.offset, legacy, dur: DUR, gaps: (ch) => (CHS[ch] ? CHS[ch].qa.gaps : []), pending: ch => CHS[ch]?.qa.pending_records || 0, envKnown: ch => CHS[ch]?.envKnown, tones: ch => CHS[ch]?.tones, coverage: coverageInfo,
-    requestWaveforms, analyse, channelLabels: ch => chLabel(ch),
+    requestWaveforms, analyse, exporting, channelLabels: ch => chLabel(ch),
     shipState, channelDetails: ch => [chPlaces(ch), CHS[ch]?.rate ? tr('channel.rateOnly', { rate: CHS[ch].rate / 1000 }) : ''].filter(Boolean).join(tr('channel.listSep')), onChange: () => { seek.draw(); queueSeq(); plot.transcriptChanged(); } });
   const layout = VDRLayout.init($, () => { radar.arrange(); radarTick(tNow()); }, () => editor.refreshMedia());
   // Keep the activity bands and exportable coverage synchronous.

@@ -512,7 +512,7 @@ The video is drawn anew and compressed, to explain what happened. As evidence us
 ### While exporting
 
 - The source files used are checked again before export. Export stops if a source cannot be read or decoded, a hash does not match, or the range has no recording at all. "Export investigation results (ZIP)" is an exception: a channel that cannot be read or has no recording only goes without its WAV, and the handover notes name it.
-- "Cancel export" works until the download is sent. When the file reaches 64 MiB, "Download the last file again" and the file name stay on the screen for five minutes.
+- "Cancel export" works until the download is sent. Closing the page or pressing "Change folder / time range" before the export is finished asks first. When the file reaches 64 MiB, "Download the last file again" and the file name stay on the screen for five minutes.
 - After the download is sent, check in the browser that the file was saved.
 
 ### Checking the hashes
