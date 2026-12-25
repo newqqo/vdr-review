@@ -868,5 +868,14 @@ const cases = {
     return { first: await visit(local, true), second: await visit(local, false), full: await visit(full, false) };
   },
 };
+/** Chart records of a .vee recording lie by the hundred in small pieces: they are read as many at a time as the pictures, and those that cannot be understood are named in their order. */
+cases.chartRecords = async () => {
+  const p = open(), bytes = Buffer.from('MADE UP'), sha256 = require('node:crypto').createHash('sha256').update(bytes).digest('hex');
+  await p.pick(minutes(3, ms => [g726('A1', ms), g726log(ms)]));
+  let live = 0, peak = 0;
+  p.S.cls.screenTexts = Array.from({ length: 30 }, (_, i) => ({ path: 'made up #' + i, start: T, sha256, file: { arrayBuffer: async () => { peak = Math.max(peak, ++live); await wait(1 + i * 7 % 4); live--; return Uint8Array.from(bytes).buffer; } } }));
+  const message = await p.load();
+  return { message, peak, limit: p.page.VDR.READ_CONCURRENCY, errors: p.S.screens.errors.map(e => +e.path.split('#')[1]), kinds: [...new Set(p.S.screens.errors.map(e => e.error.i18nKey))] };
+};
 module.exports = { open, remembered, folder, MemFile, g726, g726log, aac, stampedLog, itu, minutes, cut, T, MIN };
 if (require.main === module) cases[process.argv[2]](process.argv[3]).then(r => { process.stdout.write(JSON.stringify(r)); process.exit(0); }, e => { console.error(e); process.exit(1); });

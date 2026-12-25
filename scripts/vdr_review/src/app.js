@@ -677,14 +677,15 @@ $('loadbtn').onclick = async () => {
       // VEE image sources, including radar, can send chart and display settings.
       // Include records preceding this window, never apply later settings to earlier images.
       if (S.cls.screenTexts?.length) {
-        const records = [];
-        for (const f of S.cls.screenTexts) {
+        const texts = await VDR.mapLimit(S.cls.screenTexts, VDR.READ_CONCURRENCY, async f => {
           const bytes = await VDRVee.verifiedBytes(f, sha256);
-          try { records.push(VDRVee.parseText(bytes, f.path, f.start)); }
-          catch (e) { screens.errors.push({ kind: 'radar', error: e, path: f.path }); }
-        }
-        screens.veeText = records.filter(r => r.charts);
-        for (const fr of screens.frames) if (fr.vendor === 'vee' && fr.source) fr.charts = VDRVee.chartsAt(records, fr.source, fr.time);
+          try { return VDRVee.parseText(bytes, f.path, f.start); }
+          catch (e) { return { error: { kind: 'radar', error: e, path: f.path } }; }
+        });
+        for (const x of texts) if (x.error) screens.errors.push(x.error);
+        screens.veeText = texts.filter(x => x.charts);
+        const chartsAt = VDRVee.chartsAt(screens.veeText);
+        for (const fr of screens.frames) if (fr.vendor === 'vee' && fr.source) fr.charts = chartsAt(fr.source, fr.time);
       }
       S.screens = screens;
       if (S.indexKey) {

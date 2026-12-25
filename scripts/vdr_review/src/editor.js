@@ -240,8 +240,9 @@ function keepLeft(){if(!cacheOff)try{localStorage.setItem(LEFT,JSON.stringify({r
 function recallLater(){if(!cacheOff&&files.handle()&&opened)ctx.caseFile?.keep(files.handle(),opened);}
 function project(){return VDRProject.createProject(projectPayload());}
 let pendingWrite=null,typingCue=null,writingIME=false,unsynced=false,searching=false;
-function flushTyping(){
- if(unsynced)save();
+/** @param {boolean} last the page is left or put away: the last chance for a copy that is owed */
+function flushTyping(last=false){
+ if(unsynced||last&&owed)save({anyway:last});
  typingCue=null;
 }
 function queueTyping(){
@@ -260,7 +261,13 @@ function typingPaused(){
  save();
  if(moved)render();
 }
-function save({restoring=false}={}){if(applying)return;
+// noRoom: how long the case was when the browser had no room for its copy; owed: it was changed since. To write all of it down again at every pause
+// in typing would only hold up the typing: that is done again when the case is shorter, when it is saved, when the page is left, and a minute later,
+// as room may have come back.
+let noRoom=0,owed=false,roomTimer=/** @type {any} */(0);
+/** The next pause in typing tries again, or this does when nothing is being typed. */
+function roomAgain(){noRoom=0;if(!cacheWritten&&pendingWrite===null&&!composeIME&&!writingIME)save();}
+function save({restoring=false,anyway=false}={}){if(applying)return;
  indexes=new WeakMap();searching=false;
  unsynced=false;
  if(pendingWrite!==null){clearTimeout(pendingWrite);pendingWrite=null;}
@@ -271,9 +278,11 @@ function save({restoring=false}={}){if(applying)return;
  // Blur, explicit save and export may follow the same timer. A failed write
  // remains eligible for retry even when the transcript has not changed.
  // With the lines go the case file they belong to, and whether it holds them as they are here.
- if(!cacheOff&&!cacheWritten)try{let text=recovery.serialize(projectPayload());if(opened)text='{"opened_file":"'+opened+(files.dirty()?'",':'","as_in_file":true,')+text.slice(1);
+ owed=!cacheWritten&&!anyway&&noRoom>0&&now.length>=noRoom;
+ if(!cacheOff&&!cacheWritten&&!owed)try{let text=recovery.serialize(projectPayload());if(opened)text='{"opened_file":"'+opened+(files.dirty()?'",':'","as_in_file":true,')+text.slice(1);
   // The copy of the lines comes first when there is no room for both.
-  try{localStorage.setItem(KEY,text);}catch(_){localStorage.removeItem(LEFT);localStorage.setItem(KEY,text);}cacheWritten=cacheOK=true;}catch(e){cacheOK=false;}
+  try{localStorage.setItem(KEY,text);}catch(_){localStorage.removeItem(LEFT);localStorage.setItem(KEY,text);}cacheWritten=cacheOK=true;noRoom=0;}
+ catch(e){cacheOK=false;if(e?.name==='QuotaExceededError'){noRoom=now.length;clearTimeout(roomTimer);roomTimer=setTimeout(roomAgain,60000);}}
  // The input handler already updated the badge. Replacing innerHTML here
  // would destroy the active textarea, selection and its native undo stack.
  for(const c of reset)if(c!==typingCue)updRow(c);if(reset.length){updTool();drawStrip();}
@@ -1201,7 +1210,7 @@ let looking=false;
 // The lines come back with the recording; without a copy in this browser the file is needed for them.
 const goOn=()=>tr(cacheOff||!cacheOK?'goOnFile':'goOn');
 $('saveP').onclick=()=>{if(looking){flash(()=>tr('saveBusy'));return;}return saveCase();};
-async function saveCase(){finishCompose();save();
+async function saveCase(){finishCompose();save({anyway:true});
  try{const data=handOver(),result=await files.save(projectName(),data);
   if(result.interrupted)flash(()=>tr('saveInterrupted',{recover:tr('recover')}));
   else if(result.superseded)flash(()=>tr('saveSuperseded'));
@@ -1567,7 +1576,7 @@ renderSpk();render();lastState=reviewSnapshot();lastContent=content();status();i
 // The case file of the last visit is the one to save into, as long as it is known which contents of it are on screen.
 if(opened)ctx.caseFile?.get().then(last=>{if(last?.mark!==opened||files.handle())return;files.recall(last.handle,unsure?'':opened);
  if(resumed&&flashContent===resumed)flash(()=>resumed()+tr('savesTo',{name:last.handle.name}));}).catch(()=>{});
-window.addEventListener('beforeunload',e=>{finishCompose();flushTyping();if(!leaving&&(files.dirty()||ctx.exporting?.())){e.preventDefault();e.returnValue=tr('unloadUnsaved');}});
+window.addEventListener('beforeunload',e=>{finishCompose();flushTyping(true);if(!leaving&&(files.dirty()||ctx.exporting?.())){e.preventDefault();e.returnValue=tr('unloadUnsaved');}});
 // Where this visit stops, for the next one: in this browser only, never in the case file.
 const PERIOD=[T0,ctx.dur].join();
 function keepPlace(){if(!cacheOff)try{localStorage.setItem(PLACE,JSON.stringify({period:PERIOD,ch:sel.value,t:au.currentTime||0}));}catch(_){}}
@@ -1580,8 +1589,8 @@ function goBack(){
  const found=resumed;resumed=()=>(found?found()+tr('backThere',{time:fmtLT(last.t)}):tr('backAt',{time:fmtLT(last.t)}));flash(resumed);
 }
 au.addEventListener('pause',keepPlace);
-window.addEventListener('pagehide',()=>{flushTyping();keepPlace();});
-document.addEventListener('visibilitychange',()=>{if(document.hidden){flushTyping();keepPlace();}});
+window.addEventListener('pagehide',()=>{flushTyping(true);keepPlace();});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){flushTyping(true);keepPlace();}});
 const oldBox=$('legacyProgress');oldBox.hidden=oldProgress.length===0;
 if(oldProgress.length){
  const picker=$('legacyChoice');picker.innerHTML='';
@@ -1623,7 +1632,7 @@ function refreshLanguage(){
  if(Date.now()<flashUntil&&flashContent)$('edsave').textContent=$('edsave').title=flashContent();
 }
 const disposeI18n=VDRI18n.onChange(()=>{refreshLanguage();handIn.refreshLanguage();});
- return {state:()=>state,listed,clockMoved:srtImport.clockMoved,render:()=>render(true),changed:save,dirty:files.dirty,downloaded:handIn.downloaded,disposeI18n,stopCache,caching:()=>!cacheOff&&cacheOK,leave(){finishCompose();flushTyping();leaving=true;},goBack,refreshMedia(){drawStrip();drawWave();},nudge};
+ return {state:()=>state,listed,clockMoved:srtImport.clockMoved,render:()=>render(true),changed:save,dirty:files.dirty,downloaded:handIn.downloaded,disposeI18n,stopCache,caching:()=>!cacheOff&&cacheOK,leave(){finishCompose();flushTyping(true);leaving=true;},goBack,refreshMedia(){drawStrip();drawWave();},nudge};
 }
 const api={init,createFileSession,checkSuggestions,settleTimings};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.Editor=api;

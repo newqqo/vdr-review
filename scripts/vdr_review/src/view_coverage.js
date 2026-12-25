@@ -22,8 +22,10 @@
    * Reports outside the window tell whether the silence at its edges, or all through it, is a usual one.
    * @param {ArrayLike<number>} reports UTC ms, in any order @param {number} from @param {number} to @returns {Span[] | null}
    */
-  function silences(reports, from, to) {
-    const all = Float64Array.from(reports).sort(), at = (/** @type {number} */ time) => { const i = all.findIndex(t => t >= time); return i < 0 ? all.length : i; }, first = at(from), stop = at(to);
+  const silences = (reports, from, to) => silent(Float64Array.from(reports).sort(), from, to);
+  /** The same of reports in order. @param {Float64Array} all @param {number} from @param {number} to @returns {Span[] | null} */
+  function silent(all, from, to) {
+    const at = (/** @type {number} */ time) => { let lo = 0, hi = all.length; while (lo < hi) { const mid = (lo + hi) >> 1; if (all[mid] < time) lo = mid + 1; else hi = mid; } return lo; }, first = at(from), stop = at(to);
     if (!all.length) return null;
     const moments = (/** @type {Float64Array} */ times) => { const out = /** @type {number[]} */ ([]); for (const t of times) if (!out.length || t - out[out.length - 1] >= MOMENT) out.push(t); return out; };
     const inside = all.subarray(first, stop), here = moments(inside), known = here.length > 1 ? here : moments(all), steps = Float64Array.from({ length: known.length - 1 }, (_, i) => known[i + 1] - known[i]).sort();
@@ -49,14 +51,18 @@
    * @param {any} nav VDR.navSeries @param {any} values S.conning.values @param {any} ais VDR.decodeAis
    * @param {number} from UTC ms @param {number} to @returns {{ key: string, gaps: Span[] }[]}
    */
-  function instruments(nav, values, ais, from, to) {
+  const instruments = (nav, values, ais, from, to) => silentRows(received(nav, values, ais), from, to);
+  /** @param {[string, Float64Array][]} sources @param {number} from @param {number} to @returns {{ key: string, gaps: Span[] }[]} */
+  const silentRows = (sources, from, to) => sources.flatMap(([key, reports]) => { const gaps = silent(reports, from, to); return gaps ? [{ key, gaps }] : []; });
+  /** The times of what was read, for each kind of value in order. @param {any} nav @param {any} values @param {any} ais @returns {[string, Float64Array][]} */
+  function received(nav, values, ais) {
     const V = values || {}, times = (/** @type {any[] | undefined} */ rows) => (rows || []).map(x => x.t);
     const fixes = times(nav?.fixes?.length ? nav.fixes : ais?.ownFixes), points = nav?.points || {};
     // The own ship's reports count too: a receiver far from other ships is not a gap.
     const heard = [...times(ais?.ownFixes), ...Object.values(ais?.positions || {}).flat().map(p => p[0]), ...Object.values(ais?.stations || {}).flatMap(kind => Object.values(kind)).flatMap(s => s.track).map(p => p[0])];
     const sources = /** @type {[string, ArrayLike<number>][]} */ ([['position', fixes], ['sog', points.sog?.t || []], ['heading', points.hdg?.t || []], ['stw', points.stw?.t || []],
       ['rudder', times(V.rudder)], ['rpm', times((V.rpm || []).filter((/** @type {any} */ x) => x.rpm != null))], ['rot', times(V.rot)], ['depth', times(V.depth)], ['wind', times(V.wind)], ['ais', heard]]);
-    return sources.flatMap(([key, reports]) => { const gaps = silences(reports, from, to); return gaps ? [{ key, gaps }] : []; });
+    return sources.map(([key, reports]) => [key, Float64Array.from(reports).sort()]);
   }
 
   const LABEL = /** @type {Record<string, string>} */ ({ position: 'now.position', sog: 'cover.sog', heading: 'cover.heading', stw: 'cover.stw', rudder: 'conn.row.rudder', rpm: 'conn.row.rpmX',
@@ -66,10 +72,11 @@
   function create(deps) {
     const { $, tr, esc, html, fmtClock, fmtDur, chLabel, screenLabel, S, CHS, DUR, timeAt, reviewStart, tz, au, nav, ais, radarUnits, seekTicks } = deps, end = DUR * 1000;
     // Instruments and pictures keep the recorder's time: a correction of the sound's clock moves them along the bar.
-    let fixed = /** @type {Row[]} */ ([]), since = NaN;
+    // Of a day among many ships that takes most of a second: it is done when the tool is open, and of the times in order nothing has to be done again.
+    let fixed = /** @type {Row[]} */ ([]), since = NaN, times = /** @type {[string, Float64Array][] | null} */ (null), due = false;
     const recorded = () => {
       const from = reviewStart();
-      if (from !== since) fixed = [...instruments(nav, S.conning?.values, ais, since = from, from + end).map(r => ({ ...r, label: () => tr(LABEL[r.key]) })),
+      if (from !== since) fixed = [...silentRows(times ||= received(nav, S.conning?.values, ais), since = from, from + end).map(r => ({ ...r, label: () => tr(LABEL[r.key]) })),
         // A picture that only says "no input" is no picture.
         ...radarUnits.flatMap((/** @type {any} */ u) => {
           const frames = u.frames.filter((/** @type {any} */ f) => !f.placeholder), gaps = silences(frames.map((/** @type {any} */ f) => f.recv), from, from + end);
@@ -91,7 +98,7 @@
         + '<svg viewBox="0 0 1000 1" preserveAspectRatio="none" aria-hidden="true"><path d="' + gaps.map(([a, b]) => 'M' + x(a) + ' 0H' + Math.max(+x(b), +x(a) + 1.5) + 'V1H' + x(a) + 'z').join('') + '"/></svg>' + buttons
         + '</div><span class="cov-share">' + share(gaps, end) + '</span></div>';
     }
-    const render = () => html('coverage', () => {
+    const closed = () => $('streamDetails').open === false, render = () => { due = closed(); if (!due) draw(); }, draw = () => html('coverage', () => {
       const ticks = seekTicks(DUR, 520, timeAt(0) + tz());
       const sound = Object.keys(S.cls.audio).sort().map(ch => ({ key: 'sound', label: () => chLabel(ch, 0, false, true), gaps: (CHS[ch] ? CHS[ch].qa?.gaps || [] : [[0, DUR]]).map((/** @type {Span} */ [a, b]) => /** @type {Span} */ ([a * 1000, b * 1000])) }));
       return '<div class="cov-head"><h3>' + esc(tr('cover.title')) + '</h3><span class="cov-key"><i></i>' + esc(tr('cover.recorded')) + '<i class="none"></i>' + esc(tr('cover.missing')) + '</span></div>'
@@ -99,6 +106,7 @@
           .map((/** @type {number} */ t) => '<span style="left:' + left(t * 1000) + '">' + ticks.label(t) + '</span>').join('') + '</div></div>'
         + [...sound, ...recorded()].map(rowHTML).join('');
     });
+    $('streamDetails').addEventListener?.('toggle', () => { if (due) render(); });
     $('coverage').onclick = (/** @type {MouseEvent} */ e) => {
       const target = /** @type {Element} */ (e.target), gap = /** @type {HTMLElement | null} */ (target.closest('[data-t]')), bar = target.closest('.cov-bar');
       if (gap) au.currentTime = +(gap.dataset.t || 0);

@@ -329,7 +329,9 @@ function closest(own, speed, from, to, hull = null, limit = Infinity) {
       const r = track[i], next = track[i + 1], theirs = under(r) || on && under(next);
       for (const j of single(start, end)) if (theirs || moving[j]) look(own[j], on ? between(r, next, own[j][0]) : r);
       for (let j = first; j < own.length; j++) {
-        if (links[j] && (theirs || moving[j - 1] || moving[j])) {
+        // What both made on this step may not be enough to come nearer than they are known to have been: of a day at a berth that is nearly every step. The 2% of it is for the flat-earth distances.
+        const made = ownLegs[j] + (on ? leg[i + 1] : 0);
+        if (links[j] && (theirs || moving[j - 1] || moving[j]) && !(best && apart(own[j], r) * (1 - .02 * made) - made > best.range)) {
           const u = Math.max(start, own[j - 1][0]), v = Math.min(end, own[j][0]);
           if (u <= v) {
             const at = (/** @type {number} */ ms) => /** @type {[number[], number[]]} */ ([between(own[j - 1], own[j], ms), on ? between(r, next, ms) : r]);
@@ -393,20 +395,10 @@ function create(deps) {
   const sourceTag = (m) => tr(aisSources.vdr[m] && aisSources.gatehouse[m] ? 'aisBoth' : aisSources.vdr[m] ? 'aisVdr' : 'aisGatehouse');
   const usedSource = () => !otherTrack ? null : otherTrack === aisSources.vdr[osel.value] ? 'vdr' : 'gatehouse';
   const osel = $('other'), cands = [];
+  // The nearest vessels without the one chosen, and what they were worked out from: a click on a ship adds only her.
+  let listed = /** @type {any[][]} */ ([]), basis = /** @type {any[]} */ ([]);
   function refreshCandidates(selected = osel.value) {
-    const start = reviewStart(), end = reviewEnd();
-    for (const [source, tracks] of [['vdr', ais.positions], ['gatehouse', S.csv?.tracks || {}]]) {
-      const visible = aisSources[source] = Object.create(null);
-      for (const [m, arr] of Object.entries(tracks)) {
-        if (m === ownM || !arr.length) continue;
-        if (!SHIPS.test(m)) nobodys.add(arr);
-        const points = windowTrack(arr, start, end);
-        if (points) visible[m] = points;
-      }
-    }
-    cands.length = 0;
-    // As "closest in the period" of the AIS targets, but a ship on the next berth counts too.
-    const nearest = closest(plausible(own), () => null, start, end, null, LISTED / MILE);
+    const start = reviewStart(), end = reviewEnd(), now = [start, end, $('aisSource').value, S.csv?.tracks];
     let whole = null;
     /** Its number, the metres and the words of the list, the metres that decide its place in it, and whether the positions allow another reading. */
     const add = (m, track, pass) => {
@@ -416,14 +408,29 @@ function create(deps) {
       // Unknown, where the two were never known together, is not the same as farther away.
       cands.push([m, d, d === null ? 'candidateUnknown' : d < LISTED ? 'candidate' : 'candidateFar', Math.min(d ?? Infinity, (pass?.broken?.left?.range ?? Infinity) * MILE), !!pass?.broken]);
     };
-    for (const m of new Set([...Object.keys(aisSources.vdr), ...Object.keys(aisSources.gatehouse)])) {
-      const track = aisTrack(aisSources, m, $('aisSource').value);
-      if (!track) continue;
-      const pass = nearestPass(nearest, track);
-      if (pass && Math.min(pass.range, pass.broken?.left?.range ?? Infinity) * MILE < LISTED) add(m, track, pass);
+    cands.length = 0;
+    if (!basis.length || now.some((x, i) => x !== basis[i])) {
+      for (const [source, tracks] of [['vdr', ais.positions], ['gatehouse', S.csv?.tracks || {}]]) {
+        const visible = aisSources[source] = Object.create(null);
+        for (const [m, arr] of Object.entries(tracks)) {
+          if (m === ownM || !arr.length) continue;
+          if (!SHIPS.test(m)) nobodys.add(arr);
+          const points = windowTrack(arr, start, end);
+          if (points) visible[m] = points;
+        }
+      }
+      // As "closest in the period" of the AIS targets, but a ship on the next berth counts too.
+      const nearest = closest(plausible(own), () => null, start, end, null, LISTED / MILE);
+      for (const m of new Set([...Object.keys(aisSources.vdr), ...Object.keys(aisSources.gatehouse)])) {
+        const track = aisTrack(aisSources, m, $('aisSource').value);
+        if (!track) continue;
+        const pass = nearestPass(nearest, track);
+        if (pass && Math.min(pass.range, pass.broken?.left?.range ?? Infinity) * MILE < LISTED) add(m, track, pass);
+      }
+      cands.sort((a, b) => a[3] - b[3] || a[0].localeCompare(b[0]));
+      listed = cands.splice(0).slice(0, 25); basis = now;
     }
-    cands.sort((a, b) => a[3] - b[3] || a[0].localeCompare(b[0]));
-    cands.length = Math.min(cands.length, 25);
+    cands.push(...listed);
     // A vessel chosen on the map (or saved earlier) stays selectable when it is outside the nearest 25 or over 3 km away.
     const chosen = selected && !cands.some(([m]) => m === selected) ? aisTrack(aisSources, selected, $('aisSource').value) : null;
     if (chosen) add(selected, chosen, null);

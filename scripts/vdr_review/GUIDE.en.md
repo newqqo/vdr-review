@@ -342,7 +342,7 @@ Sound activity on each channel. Click a channel to switch to it; click the wavef
 
 "Now" lists the vessels heard over AIS at the playback position, updated every second, the one with the nearest hull first. Click a column name to sort, again to reverse. Click a row to make that vessel the other vessel (orange line on the left).
 
-"Closest in the period" has one row per vessel: the time when it was closest to own ship in this period, and at that moment the distance between the hulls (meters) and between the antennas (nautical miles), the true bearing, and the speed and course it had last reported by then. The closest comes first. Click a row to make it the other vessel and go to that moment.
+"Closest in the period" has one row per vessel: the time when it was closest to own ship in this period, and at that moment the distance between the hulls (meters) and between the antennas (nautical miles), the true bearing, and the speed and course it had last reported by then. The closest comes first. Click a row to make it the other vessel and go to that moment. A long period with many vessels takes a while: until it is worked out, "Vessels: 85/200" stands above the table, which is not complete yet.
 
 - Each vessel is taken from the last position it sent (not one that suddenly jumps). It is left out after 10 minutes without a new one and gray after 3 minutes. "Age" is how long before the playback position that report came.
 - Antenna distance (nautical miles) and true bearing are measured from own position to the other vessel's position. Both are first moved forward to the playback time at their own speed and course; a vessel that sent no speed or course stays where it reported.

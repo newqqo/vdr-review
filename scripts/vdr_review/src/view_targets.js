@@ -81,6 +81,8 @@
 
   /** A busy port has hundreds of rows. Every second all are put in order but only those in sight are written; the rest follow this much later, or as soon as the table is scrolled. */
   const REST_MS = 5000;
+  /** So long the page stands still at a time while the whole period is worked out: a day among many ships takes seconds. */
+  const SLICE_MS = 50;
   /** The columns now, and for the whole period. */
   const COLUMNS = { now: ['name', 'hull', 'side', 'mmsi', 'range', 'bearing', 'cpa', 'tcpa', 'sog', 'cog', 'type', 'callsign', 'destination', 'imo', 'age'],
     period: ['name', 'hull', 'side', 'mmsi', 'range', 'at', 'bearing', 'sog', 'cog', 'type', 'callsign'] };
@@ -95,8 +97,8 @@
     let mode = /** @type {'now' | 'period'} */ ('now'), from = /** @type {any[]} */ ([]), all = /** @type {string[]} */ ([]), last = '', built = false;
     let settled = '', rest = 0;   // what the whole table was last drawn for; the timer that brings the rows out of sight up to date
     const sort = { now: { key: 'hull', down: false }, period: { key: 'hull', down: false } };
-    // The whole period is worked out once, when it is first looked at.
-    let passes = { key: '', tracks: /** @type {any} */ (null), rows: /** @type {any[]} */ ([]) };
+    // The whole period is worked out once, when it is first looked at; until all vessels are `done` the table has those found so far.
+    let passes = { key: '', tracks: /** @type {any} */ (null), rows: /** @type {any[]} */ ([]), done: 0, all: 0 };
     const lines = /** @type {Map<string, HTMLTableRowElement>} */ (new Map());
     // Rows out of sight are not laid out (content-visibility), so the columns get their widths from here: the widest text so far. Digits are equally wide.
     const pen = document.createElement('canvas').getContext?.('2d'), textWidths = /** @type {Map<string, number>} */ (new Map());
@@ -161,7 +163,17 @@
       const key = period(), source = $('aisSource').value, size = dims('o');
       if (passes.key !== key || passes.tracks !== S.csv?.tracks) {
         const nearest = V.closest(V.plausible(own), ms => root.VDR.navSampleAt(nav, 'sog', ms)?.value ?? null, reviewStart(), reviewEnd(), size && { size, heading: ms => ownHdgAt(ms / 1000) });
-        passes = { key, tracks: S.csv?.tracks, rows: all.flatMap(mmsi => { const track = V.aisTrack(aisSources, mmsi, source), pass = track && V.nearestPass(nearest, track, sizeOf(mmsi)); return pass ? [{ mmsi, ...pass }] : []; }) };
+        // What was heard in this period: a correction of the clock puts other tracks in the place of these, and the work goes on even when nobody looks at the table.
+        const heard = { ...aisSources }, todo = all, now = passes = { key, tracks: S.csv?.tracks, rows: /** @type {any[]} */ ([]), done: 0, all: todo.length };
+        const go = () => {
+          for (const due = performance.now() + SLICE_MS; now.done < now.all && performance.now() < due; now.done++) {
+            const mmsi = todo[now.done], track = V.aisTrack(heard, mmsi, source), pass = track && V.nearestPass(nearest, track, sizeOf(mmsi));
+            if (pass) now.rows.push({ mmsi, ...pass });
+          }
+          // Another period or size meanwhile begins anew.
+          if (now.done < now.all) setTimeout(() => { if (passes !== now) return; go(); if (built && panel.open && mode === 'period') draw(tNow()); });
+        };
+        go();
       }
       return passes.rows.map(({ mmsi, t, range, bearing, row, hull, gap, edge, broken }) => {
         const type = shipType(ais.details?.[mmsi]?.type);
@@ -231,7 +243,7 @@
       if (widths !== shownWidths) { shownWidths = widths; box.querySelector('table').style.setProperty('--cols', widths); }
       // Moving a row in the table takes the focus away from its button.
       if (focus && focus !== page.activeElement && body.contains(focus)) /** @type {HTMLElement} */ (focus).focus({ preventScroll: true });
-      const note = !list.length ? tr(mode === 'now' ? 'targets.none' : 'targets.nonePeriod') : list[0].range == null ? tr('targets.noOwn') : tr('targets.count', { count: list.length });
+      const note = mode === 'period' && passes.done < passes.all ? tr('targets.progress', { done: passes.done, count: passes.all }) : !list.length ? tr(mode === 'now' ? 'targets.none' : 'targets.nonePeriod') : list[0].range == null ? tr('targets.noOwn') : tr('targets.count', { count: list.length });
       if ($('targetNote').textContent !== note) $('targetNote').textContent = note;
     }
     function tick(/** @type {number} */ t) {

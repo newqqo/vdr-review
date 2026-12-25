@@ -169,7 +169,7 @@ const cases = {
     for (const f of cls.veeDiagnostics) {
       veeDiagnostics.push(...X.parseDiagnostics(await X.verifiedBytes(f, hash), f.start, f.path));
     }
-    for (const f of frames) assert.equal(X.chartsAt(veeText, f.source, f.recv).length, 1);
+    for (const f of frames) assert.equal(X.chartsAt(veeText)(f.source, f.recv).length, 1);
     const nmea = V.streamSummary(rows);
     const aisCoverage = {total:10, raw:3, rawTypes:{20:2,21:1}};
     const state = {cls, logSources, veeDiagnostics, streams:{config, nmea, aisCoverage, blocks:logs.length, scope:[0,1]},
@@ -327,8 +327,19 @@ const cases = {
     return {
       time: image.time, recv: image.recv, at: text.at, ndp: image.ndp, textTags: text.ndp,
       detail: text.details, charts: text.charts, other: [other.details, other.ndp, other.charts],
-      matched: [X.chartsAt([text], image.source, 500).length, X.chartsAt([text], image.source, 600).length]
+      matched: [500, 600].map(time => X.chartsAt([text])(image.source, time).length)
     };
+  },
+
+  /** The charts in use at a moment: records in any order, two of one time, one that could not be understood; and each record is looked at once, not once for every picture. */
+  async chartsInUse() {
+    let looks = 0;
+    const record = (source, at, id) => ({ source, charts: id && [{ id }], get at() { looks++; return at; } });
+    const now = X.chartsAt([record('E1', 300, 'C'), record('E2', 50, 'Z'), record('E1', 100, 'A'), record('E1', 200, null), record('E1', 100, 'B')]);
+    const seen = [[50, 'E1'], [100, 'E1'], [250, 'E1'], [300, 'E1'], [900, 'E1'], [900, 'E2'], [900, 'E3']].map(([time, source]) => now(source, time).map(c => c.id).join());
+    const many = X.chartsAt(Array.from({ length: 1000 }, (_, i) => record('E1', i * 10, 'N' + i))); looks = 0;
+    for (let k = 0; k < 1000; k++) many('E1', k * 10 + 5);
+    return { seen, looks: looks < 20000 };
   },
 
   async charts({ P }) {
@@ -336,7 +347,7 @@ const cases = {
     const records=[];for(const t of x.screenTexts)records.push(X.parseText(await bytesOf(t.file),t.path,t.start));
     const shots={S3:[],S4:[]};
     for(const s of x.screens.filter(s=>s.unit in shots)){const f=X.parseScreen(await bytesOf(s.file),s.path,s.start);
-      shots[s.unit].push(X.chartsAt(records,f.source,f.time??f.recv).map(c=>c.id));}
+      shots[s.unit].push(X.chartsAt(records)(f.source,f.time??f.recv).map(c=>c.id));}
     const one=x.screenTexts[0],bytes=await bytesOf(one.file),broken=bytes.slice();broken[33]=0x7b;
     const image=await bytesOf(x.screens.find(s=>s.unit==='S3').file);
     return {records:records.map(r=>[r.unit,r.source,r.recv-r.at,r.charts]),shots,
