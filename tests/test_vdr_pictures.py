@@ -100,6 +100,13 @@ def test_paused_in_the_enlarged_view_the_pictures_beside_it_are_ready():
     assert r["closed"] == [2] and r["playing"] == [42, 47]
 
 
+def test_a_page_nobody_sees_does_not_hold_up_the_later_pictures():
+    r = case("unseen")
+    # A page that is seen waits until the picture is decoded. In a hidden one decode() waits for the return: a loaded picture will do.
+    assert r["seen"] == [2, 2, 2] and r["unseen"] == [7, 12, 17]
+    assert r["looks"] == 0, "nothing goes on looking"
+
+
 def test_the_pictures_of_one_file_need_one_read_and_one_check():
     r = case("sameFile")
     assert r["once"] == [[True] * 4, 1, 1], "each picture of the file, from one read and one hash, with its own copy for the decoder"
