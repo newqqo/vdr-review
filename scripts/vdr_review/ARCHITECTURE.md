@@ -28,7 +28,7 @@ English version below.
 | | `workers.js`、`worker.js`、`hlv_worker.js`、`integrity_worker.js` | Worker 池；音訊解碼、HLD-B 畫面解碼、畫面清單核對與 FURUNO 區塊的索引和讀取，各在自己的 Worker 執行。 |
 | | `dsp.js`、`media.js` | WAV 檔頭、音量包絡與有聲段、船體幾何；片段擷取與匯出的加強音。 |
 | | `listen.js` | 播放用的混音與加強音：壓低穩定的底噪、拉近音量落差。加強音在音訊 Worker 執行，不影響匯出。可在 Node 測試。 |
-| 案件與交接 | `project.js`、`review_state.js`、`report.js` | 案件檔、ZIP 交接包、WAV 寫入與雜湊；時間與事件筆記的規則；核聽報表。 |
+| 案件與交接 | `project.js`、`review_state.js`、`report.js` | 案件檔、ZIP 交接包、WAV 寫入與雜湊；時間與事件筆記的規則，以及瀏覽器裡留著哪些逐字稿；核聽報表。 |
 | | `local.js`、`update.js` | 瀏覽器記住的資料夾與索引（IndexedDB）；檢查更新與離線下載。 |
 | 主畫面 | `app.js` | 選資料夾、選時段、載入，以及 `startMain`：建立各畫面、播放、把各部分接在一起。 |
 | | `areas.js`、`layout.js` | 版面的分區樹：分割、互換、移除、比例與版面檔（可在 Node 測試）；依樹放置各面板，管分隔線、頁籤、放大與偏好。面板只改位置，不搬動節點。 |
@@ -58,7 +58,7 @@ English version below.
 | | `view_streams.js` | 資料流清單、時鐘核對、VDR 版本、本聲道資料狀況。 |
 | | `view_clock.js` | 錄音的時鐘：校正秒數與依據、錄音裡的位置與時間互相換算（`at`、`place`）、校正面板與「跳轉」欄。校正只移動聲音，句子、警報與畫面的時間不動。可在 Node 載入。 |
 | | `view_notes.js` | 事件筆記：讀出每行的時間、標在曲線與事件序列上的記號、讀不出或不在時段內的行，以及「記下此刻」的一行輸入。可在 Node 載入。 |
-| | `view_seek.js` | 進度條與下方的總覽：刻度、已打的句子、缺段，以及事件與輸入變化的記號。可在 Node 載入。 |
+| | `view_seek.js` | 進度條與下方的總覽：刻度、已打的句子、缺段、事故時間，以及事件與輸入變化的記號。可在 Node 載入。 |
 | | `view_coverage.js` | 「資料檢核」的圖：各聲道、儀器數值、AIS 與畫面在哪些時段有資料；比平常間隔長得多才算缺口。可在 Node 載入。 |
 | | `export_range.js` | 「匯出」裡選的起訖與聲道，音檔、逐字稿和影片共用。 |
 | | `export_text.js` | 逐字稿的文字檔：核聽表 CSV（每句一列，附當時的船況）與字幕 SRT。句子由 `editor.js` 提供。可在 Node 載入。 |
@@ -143,7 +143,7 @@ the build and tests work, and where a new VDR format plugs in. See [GUIDE.en.md]
 | Decoders | `g726.js`, `mp2.js`, `mp3.js`, `speex.js`, `g7221.js`, `h264.js` | Audio and HLD-B screen decoding, with WebAssembly cores built from `wasm/`. |
 | Audio and workers | `stream.js`, `workers.js`, `worker.js`, `hlv_worker.js`, `integrity_worker.js`, `dsp.js`, `media.js` | Recording index and on-demand decoding with caching, the player and coverage statistics; worker pools; WAV headers, envelopes, hull geometry, clips and the enhanced sound of exports. |
 | | `listen.js` | What is played: channels mixed together, and enhanced sound, which lowers steady noise and evens out the loudness. The enhancement runs in the audio worker; exports are not affected. Loads in Node. |
-| Case and hand-off | `project.js`, `review_state.js`, `report.js`, `local.js`, `update.js` | Case files, hand-off ZIPs, WAV writing and hashing; time and note rules; the review sheet; folders and indexes kept in IndexedDB; update check. |
+| Case and hand-off | `project.js`, `review_state.js`, `report.js`, `local.js`, `update.js` | Case files, hand-off ZIPs, WAV writing and hashing; time and note rules, and which transcripts the browser still holds; the review sheet; folders and indexes kept in IndexedDB; update check. |
 | Main screen | `app.js` | Folder, window and loading steps, and `startMain`: creates the views, owns playback, and wires the parts together. |
 | | `areas.js`, `layout.js` | The tree of areas in a layout: split, swap, remove, proportions and the layout file (loads in Node); places the panels by that tree and handles dividers, tabs, enlarging and preferences. Panels change position only; their nodes are never moved. |
 | | `second.js` | The second window: moves the nodes of any panel but the transcript there, keeps styles, language and night colors the same, passes on keys and map drags, and puts the panels back when it closes. |
@@ -167,7 +167,7 @@ the build and tests work, and where a new VDR format plugs in. See [GUIDE.en.md]
 | | `view_events.js`, `view_ship.js`, `view_streams.js` | Alarms, JRC logs and checks, the event sequence and its CSV; the ship-state strip and transcript CSV columns; the stream list and data status. |
 | | `view_clock.js` | The clock of the recording: its correction and the stated basis, places in the recording as times and back (`at`, `place`), the correction panel and the field to go to a time. The correction moves the sound only, never the times of sentences, alarms or pictures. Loads in Node. |
 | | `view_notes.js` | Event notes: the time of each line, their marks on the curves and in the list of events, the lines that cannot be read or lie outside the period, and the one-line field of "Mark". Loads in Node. |
-| | `view_seek.js` | The seek bar and the overview under it: ticks, typed lines, missing sound, and the marks of events and of changes of the inputs. Loads in Node. |
+| | `view_seek.js` | The seek bar and the overview under it: ticks, typed lines, missing sound, the time of the accident, and the marks of events and of changes of the inputs. Loads in Node. |
 | | `view_coverage.js` | The chart in "Data check": when each sound channel, kind of value, AIS and screen was recorded. A silence is a gap only when it is long for that source. Loads in Node. |
 | | `export_range.js` | The times and channels chosen in "Export", shared by the audio, the transcript and the video. |
 | | `export_text.js` | The transcript as text files: the review CSV, a row for each line with the ship's values at that moment, and the subtitles (SRT) of a channel. The lines come from `editor.js`. Loads in Node. |

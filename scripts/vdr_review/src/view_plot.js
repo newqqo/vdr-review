@@ -1,6 +1,6 @@
 // @ts-check
-// 曲線圖：SOG、STW、HDG 與船體模擬距離隨時間的變化，事件筆記畫成虛線，播放位置畫成游標；點圖即跳轉。
-// The time plot under the map (canvas #cv): speeds, heading, modelled hull distance and note markers.
+// 曲線圖：SOG、STW、HDG 與船體模擬距離隨時間的變化，事件筆記畫成虛線，事故時間畫成粗實線，播放位置畫成游標；點圖即跳轉。
+// The time plot under the map (canvas #cv): speeds, heading, modelled hull distance, note markers and the time of the accident.
 // 下方接操船曲線與逐字稿（view_trend.js），共用時間軸、游標、點選與讀值。
 // The conning curves and the transcript (view_trend.js) follow below on the same time axis, cursor, click and readout.
 const VDRPlotView = (() => {
@@ -32,7 +32,7 @@ function bearings(list) {
   const shift = 360 * Math.floor((low + high) / 720);
   return shift ? out.map(v => v == null ? null : v - shift) : out;
 }
-const INK = { sog: '#277a7b', stw: '#9a6b3e', hdg: '#6b4fa0', dist: '#d0021b', note: '#b03a2e' };
+const INK = { sog: '#277a7b', stw: '#9a6b3e', hdg: '#6b4fa0', dist: '#d0021b', note: '#b03a2e', incident: '#1864ab' };
 /** The first of these steps whose figures have room on a scale of this height: they are 12 px high. @param {number[]} steps @param {number} range @param {number} height */
 const stepFor = (steps, range, height) => steps.find(v => height / range * v >= 15) ?? steps[steps.length - 1];
 const distLabel = d => d >= 1000 ? (d % 1000 ? (d / 1000).toFixed(1) : String(d / 1000)) + 'km' : d + 'm';
@@ -43,7 +43,7 @@ const distLabel = d => d >= 1000 ? (d % 1000 ? (d / 1000).toFixed(1) : String(d 
  *   conningRows: any[], lever: (code: string) => string }} deps
  */
 function create(deps) {
-  const { $, tr, esc, html, fmtClock, fmtDT, NAME, DUR, timeAt, placeOf, tz, tNow, nav, au, noteMarkers, samples, tick, navNear, hAt, S, sourceLabel, editor, conningRows, lever } = deps;
+  const { $, tr, esc, html, fmtClock, fmtDT, NAME, DUR, incident, timeAt, placeOf, tz, tNow, nav, au, noteMarkers, samples, tick, navNear, hAt, S, sourceLabel, editor, conningRows, lever } = deps;
   const cv = $('cv'), ctx = cv.getContext('2d'), panel = cv.closest('details');
   let dist = null, distFor = null;
   // Drawn at the size it is shown (times the pixel ratio), so the axis labels stay 12 px at any width.
@@ -132,6 +132,14 @@ function create(deps) {
       if (cues.length) VDRTrend.paintCues(ctx, cues, tr('seq.group.transcript'), at);
       const part = span < DUR ? lanes.map(l => ({ ...l, series: l.series.map(s => ({ ...s, points: VDRTrend.cut(s.points, xmin * 1000, xmax * 1000) })) })) : lanes;
       VDRTrend.paint(ctx, part, { ...at, top: trendTop + (cues.length ? VDRTrend.STRIP * px : 0) });
+    }
+    // The time of the accident as on the overview, over the plot and all lanes; its word stands once, away from the words of a note at that time.
+    if (incident != null && incident >= xmin * 1000 && incident <= xmax * 1000) {
+      const x = Math.round(X(incident / 1000)), word = tr('incidentMark');
+      ctx.strokeStyle = ctx.fillStyle = INK.incident; ctx.lineWidth = 3 * px; ctx.beginPath(); ctx.moveTo(x, TOP); ctx.lineTo(x, B); if (lanes.length) { ctx.moveTo(x, trendTop); ctx.lineTo(x, trendEnd); } ctx.stroke();
+      ctx.font = 12 * px + 'px sans-serif';
+      const left = x - 5 * px - ctx.measureText(word).width;
+      ctx.fillText(word, left >= Lp ? left : x + 5 * px, TOP + 11 * px);
     }
   }
   function draw(cur) {

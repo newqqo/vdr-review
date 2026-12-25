@@ -8,9 +8,8 @@
   'use strict';
   const inNode = typeof module !== 'undefined' && module.exports;
   const { byKey } = inNode ? require('./view_util.js') : root.VDRViewUtil;
-  const { withColons } = inNode ? require('./review_state.js') : root.ReviewState;
+  const { withColons, timeWithin } = inNode ? require('./review_state.js') : root.ReviewState;
 
-  const DAY = 86400000;
   /** Beyond this many seconds it is not a clock that is off but another recording. */
   const LIMIT = 3600;
 
@@ -46,15 +45,8 @@
       player().currentTime = Math.max(0, Math.min(DUR, position + 0.0000005));
     }
 
-    /** A time without its date belongs to the day on which it falls inside the period, or else comes closest to it. None when it falls inside on two days. @param {string} value */
-    function read(value) {
-      const whole = parseDT(value); if (whole != null) return whole;
-      const from = start(), to = end(), first = parseDT(fmtDT(from).slice(0, 10) + ' ' + value.trim()), times = /** @type {number[]} */ ([]);
-      if (first == null) return null;
-      for (let t = first - DAY; t <= to + DAY; t += DAY) times.push(t);
-      const away = (/** @type {number} */ t) => Math.max(from - t, t - to, 0), [best, second] = times.sort((a, b) => away(a) - away(b));
-      return away(second) ? best : null;
-    }
+    /** A time as it was typed, also without its date. @param {string} value */
+    const read = value => timeWithin(value, start(), end(), parseDT, fmtDT);
 
     // ---- The field to go to a time ----
     const go = $('go');

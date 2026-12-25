@@ -184,17 +184,18 @@ const WINDOW_INPUTS = ['tz', 'evtdate', 'evt', 'span', 'wstart', 'wend', 'cname'
 // What is typed while the folder is still being read, or while one of its recordings is to be chosen, stays as it is afterwards.
 const typedEarly = new Set(), reading = () => $('dirsum').hasAttribute('aria-busy') || !!S.sources && !S.cls;
 for (const id of WINDOW_INPUTS) $(id).addEventListener('input', () => { if (reading()) for (const x of id === 'wstart' || id === 'wend' ? [id, 'evt'] : [id]) typedEarly.add(x); });
-const windowInputs = () => Object.fromEntries(WINDOW_INPUTS.map((id) => [id, $(id).value]));
+const windowInputs = () => ({ ...Object.fromEntries(WINDOW_INPUTS.map((id) => [id, timeText(id)])), all: !!S.all });
 function restoreZone(saved) {
   const zone = typeof saved.tz === 'string' && !typedEarly.has('tz') ? typedZone(saved.tz) : null;
   if (zone != null) { $('tz').value = saved.tz; TZ = Math.round(zone * 3600); zoneSign(); }
 }
 function restoreWindow(saved) {
   restoreZone(saved);
-  for (const id of WINDOW_INPUTS.slice(1)) if (!typedEarly.has(id) && typeof saved[id] === 'string' && saved[id].length <= 200) $(id).value = saved[id];
+  for (const id of WINDOW_INPUTS.slice(1)) if (!typedEarly.has(id) && typeof saved[id] === 'string' && saved[id].length <= 200) { if (id === 'wstart' || id === 'wend') fillTime(id, saved[id]); else $(id).value = saved[id]; }
+  S.all = saved.all === true && !['evt', 'evtdate', 'span'].some((id) => typedEarly.has(id));
   // Another zone was typed meanwhile: the period that was kept is still the same one.
   const zone = typedEarly.has('tz') ? typedZone(String(saved.tz)) : null;
-  if (zone != null) for (const id of ['wstart', 'wend']) if (!typedEarly.has(id)) { const t = ReviewState.parseDateTime($(id).value, zone * 3600); if (t != null) $(id).value = fmtDT(t); }
+  if (zone != null) for (const id of ['wstart', 'wend']) if (!typedEarly.has(id)) { const t = ReviewState.parseDateTime(timeText(id), zone * 3600); if (t != null) fillTime(id, fmtDT(t)); }
   setWindowFromEvent();
 }
 // The index of every recording and log file, kept so an unchanged folder is not read in full again.
@@ -233,7 +234,7 @@ function validScreenEntry(v) {
 }
 async function selectEntries(files, { selection = ++S.selection, folderId = null, restore = null, fresh = false, fromInput = false, source = null } = {}) {
   const before = reading();
-  S.cls = null; S.cover = null; S.identity = S.contents = null; S.canLoad = false; S.jrcConfig = null; S.sources = null; $('loadbtn').disabled = true;
+  dropRecording(); S.sources = null;
   S.entries = fromInput ? (files.length ? null : []) : files; S.folderId = folderId; S.indexKey = null; S.indexReuse = null; S.indexScreens = null; S.indexError = null;
   const box = $('dirsum'); box.hidden = false;
   if (!files.length) { box.removeAttribute('aria-busy'); text('dirsum', 'noFiles'); return; }
@@ -262,6 +263,7 @@ async function selectEntries(files, { selection = ++S.selection, folderId = null
   const found = await VDR.findSources(files);
   if (selection !== S.selection) return;
   const playable = found.filter((s) => s.audio);
+  if (playable.length) $('recentFolders').open = false;   // no other folder stands between this one and the button that loads it
   if (found.length > 1 && playable.length) {
     const chosen = playable.length === 1 ? playable[0] : playable.find((s) => s.key === source);
     if (playable.length > 1) S.sources = { all: files, list: playable, found, chosen: chosen?.key ?? null, folderId, remembered: source, restore };
@@ -399,6 +401,8 @@ async function selectEntries(files, { selection = ++S.selection, folderId = null
     + (sum(ix.partly_not_audio_files) ? '<br><span class="warn">' + esc(tr('ituPartly', { count: sum(ix.partly_not_audio_files), blocks: ix.erased_blocks })) + '</span>' : '')
     + (sum(ix.short_files) ? '<br><span class="note">' + esc(tr('ituShort', { count: sum(ix.short_files), list: perCh(ix.short_files) })) + '</span>' : '')
     + (ix.files.pcm_copies ? '<br><span class="note">' + esc(tr('ituPcm', { count: ix.files.pcm_copies })) + '</span>' : '');
+  // Pictures of a JRC or FURUNO recording: the index knows of them. The lines of the other makers name theirs.
+  const pictures = fu ? Object.keys(fu.members).some((name) => /^radar\d/.test(name)) : !hl && !dm && !vx && !!S.cls.screens?.length;
   const emptyLogs = S.cls.logs.filter((l) => (l.size ?? l.file?.size) === 0).length;
   const zone = () => (TZ >= 0 ? '+' : '') + TZ / 3600, runs = (ix || vx || dm || hl)?.alignment;
   const timing = () => runs ? tr('recordTimingRuns', { zone: zone(), off: Math.max(0, ...Object.values(runs).flat().map(r => r.max_off_s)).toFixed(2) })
@@ -407,18 +411,24 @@ async function selectEntries(files, { selection = ++S.selection, folderId = null
   html('dirsum', () => sourceLine() + (ok ? '<span class="ok">' + esc(tr('audioFound', { count: ch.length - bad, start: fmtDT(first), end: fmtDT(last) })) + '</span>' : errHTML(tr('audioUnreadable')))
     + unreadLine() + silentLine() + furunoLines() + hldbLines() + dm100Lines() + veeLines() + ituLines()
     + (S.cls.outsideRoot?.length ? '<br><span class="warn">' + esc(tr('outsideRoot', { count: S.cls.outsideRoot.length })) + '</span>' : '')
+    + (pictures ? '<br><span class="ok">' + esc(tr('picturesFound')) + '</span>' : '')
     + '<br>' + (logsCount ? '<span class="ok">' + esc(tr('logsFound')) + '</span>' : '<span class="warn">' + esc(tr(unsupportedCount ? 'logsUnsupported' : 'logsAbsent', { count: unsupportedCount })) + '</span>')
     + (emptyLogs ? '<br><span class="warn">' + esc(tr('logsEmpty', { count: emptyLogs })) + '</span>' : '')
     + (probs.length ? '<br><span class="warn">⚠ ' + esc(probs.map(read => read()).join('; ')) + '</span>' : '')
     + (S.indexReuse ? '<br><span class="note">' + esc(tr('indexReused', { count: S.indexReuse.files, date: fmtDT(S.indexReuse.computedAt) })) + '</span> <button type="button" id="indexFresh" class="ghost">' + esc(tr('indexFresh')) + '</button>' : '')
     + (restore ? '<br><span class="note">' + esc(tr('windowRestored')) + '</span>' : '')
     + '<details><summary class="note">' + esc(tr('details')) + '</summary>' + lines.map(line => line()).join('<br>') + '<br>' + coverage() + esc(timing()) + '</details>');
-  const whole = { evtdate: recordingDay(), wstart: fmtDT(first), wend: fmtDT(last) };
-  for (const [id, value] of Object.entries(whole)) if (!typedEarly.has(id)) $(id).value = value;
+  if (!typedEarly.has('evtdate')) $('evtdate').value = recordingDay();
+  for (const [id, t] of /** @type {[string, number][]} */ ([['wstart', first], ['wend', last]])) if (!typedEarly.has(id)) fillTime(id, fmtDT(t)); else if (document.activeElement !== $(id)) giveDate(id);
   setWindowFromEvent();
   if (restore) restoreWindow(restore);
   S.canLoad = ok; $('loadbtn').disabled = !ok || S.csvReading; box.removeAttribute('aria-busy');
-  if (folderId) VDRLocal.updateFolder(folderId, { cover: S.cover }).then(renderRecent).catch(() => {});
+  if (folderId) VDRLocal.updateFolder(folderId, { cover: S.cover }).catch(() => {}).then(renderRecent); else renderKept().catch(() => {});
+}
+/** What was read of the recording chosen before no longer applies. */
+function dropRecording() {
+  S.cls = S.cover = S.identity = S.contents = S.jrcConfig = null; S.keptHere = undefined; S.canLoad = S.all = false; $('loadbtn').disabled = true;
+  showKept();
 }
 // Read the same files again without the kept index, keeping the window the user has now.
 $('dirsum').addEventListener('click', (e) => {
@@ -428,7 +438,7 @@ $('dirsum').addEventListener('click', (e) => {
     if (s) selectEntries(all, { folderId, source: s.key, restore: s.key === remembered ? restore : null });
   } else if (e.target.id === 'sourceSwitch' && S.sources) {
     // Back to the list: whatever was read for the current choice no longer applies.
-    S.selection++; S.cls = null; S.cover = null; S.identity = S.contents = null; S.canLoad = false; S.jrcConfig = null; S.entries = S.sources.all; typedEarly.clear();
+    S.selection++; dropRecording(); S.entries = S.sources.all; typedEarly.clear();
     showSources();
   } else if (e.target.id === 'indexFresh' && S.entries) selectEntries(S.entries, { folderId: S.folderId, restore: windowInputs(), fresh: true });
   else if (e.target.id === 'pickClassic') $('fdir').click();
@@ -470,8 +480,8 @@ function sourceLine() {
 }
 /** A message where the summary was: like any new choice, it replaces the folder chosen before. @param {() => string} render */
 function noFolder(render) {
-  S.selection++; S.cls = null; S.cover = null; S.identity = S.contents = null; S.canLoad = false; S.jrcConfig = null; S.sources = null; S.entries = null;
-  $('loadbtn').disabled = true; $('dirsum').hidden = false; $('dirsum').removeAttribute('aria-busy'); $('dirprog').hidden = true;
+  S.selection++; dropRecording(); S.sources = null; S.entries = null;
+  $('dirsum').hidden = false; $('dirsum').removeAttribute('aria-busy'); $('dirprog').hidden = true;
   html('dirsum', render);
 }
 // Permission and IndexedDB requests can outlive a more recent choice, even
@@ -501,7 +511,7 @@ async function openHandle(handle, options) { return openHandles([handle], option
 // Folders are walked one after another; a dropped file (a Danelec .vee) is one entry named after itself.
 async function openHandles(handles, options) {
   const selection = ++S.selection, box = $('dirsum');
-  S.cls = null; S.cover = null; S.identity = S.contents = null; S.canLoad = false; S.jrcConfig = null; $('loadbtn').disabled = true;
+  dropRecording();
   if (!reading()) typedEarly.clear();
   box.hidden = false; box.setAttribute('aria-busy', 'true'); text('dirsum', 'listingFolder', { count: 0 });
   const entries = [];
@@ -578,10 +588,35 @@ async function renderRecent() {
   let list = [];
   if (VDRLocal.canRemember()) { try { list = await VDRLocal.listFolders(); } catch (e) { list = []; } }
   if (S.recentRequest !== request) return;
+  if (!S.recent) $('recentFolders').open = !!list.length;   // on arrival; it folds once a folder with a recording is chosen
   S.recent = list; $('recentFolders').hidden = !list.length;
   const detail = (f) => f.cover ? tr('recentRange', { start: fmtDT(f.cover[0]), end: fmtDT(f.cover[1]) }) : tr('recentUsed', { date: fmtDT(f.usedAt) });
-  html('recentFolders', () => '<span class="note">' + esc(tr('recentTitle')) + '</span>' + S.recent.map((f, i) =>
+  html('recentFolders', () => '<summary class="note">' + esc(tr('recentTitle')) + '</summary>' + S.recent.map((f, i) =>
     '<div class="recentrow"><button type="button" class="btn2" data-recent="' + i + '">' + esc(tr('recentOpen', { name: f.name })) + '</button> <span class="note">' + esc(detail(f)) + '</span> <button type="button" class="ghost" data-forget="' + i + '">' + esc(tr('recentForget')) + '</button></div>').join(''));
+  renderKept().catch(() => {});
+}
+// Lines typed on earlier visits are still in this browser, which nothing else on the first page says.
+// S.keptHere: those of the recording chosen, null when it has none, undefined while the recording is not known.
+async function renderKept() {
+  S.kept = ReviewState.keptLines(() => localStorage, (copy) => VDRProject.createProject(copy));
+  if (S.keptHere) S.keptHere = S.kept.find((k) => k.recording === S.keptHere.recording) || null;
+  showKept();
+  // The recording chosen is known here as soon as every file has its hash; none is read for this.
+  const cls = S.cls;
+  if (!cls || !S.kept.length || !Object.values(cls.audio).flat().concat(cls.logs).every((f) => f.sha256 || f.block?.sha256)) return;
+  const identity = S.identity || await recordingIdentity(cls), recording = earlierIdentity(await recordingContents(cls), identity, false);
+  if (S.cls !== cls) return;
+  S.identity = identity; S.keptHere = S.kept.find((k) => k.recording === recording) || null;
+  showKept();
+}
+/** One line with the button that goes on: of the recording chosen once it is known, until then of the one worked on last. */
+function showKept() {
+  const kept = S.keptHere === undefined ? S.kept?.[0] : S.keptHere;
+  $('keptLines').hidden = !kept;
+  if (!kept) return;
+  const minute = (ms) => fmtDT(ms).slice(0, 16), name = S.recent?.find((f) => f.identity === kept.recording)?.name;
+  html('keptLines', () => esc(S.keptHere ? tr('keptHere', { count: kept.count, date: minute(kept.saved) }) : tr('keptLines', { count: kept.count, date: minute(kept.saved),
+    name: name ?? tr('keptFrom', { time: minute(kept.start) }), more: S.kept.length > 1 ? tr('keptMore', { count: S.kept.length - 1 }) : '', press: name == null ? tr('keptChoose') : tr('keptContinue', { name }) })));
 }
 $('recentFolders').addEventListener('click', async (e) => {
   const open = e.target.closest('[data-recent]'), forget = e.target.closest('[data-forget]');
@@ -711,29 +746,61 @@ function windowLength(ms) {
   const minutes = Math.max(1, Math.round(ms / 60000)), hours = Math.floor(minutes / 60);
   return hours ? tr('hoursMinutes', { hours, minutes: minutes % 60 }) : tr('minutesOnly', { minutes });
 }
+// The fields of the period show whole seconds. What they were filled with keeps its milliseconds until somebody types there.
+const exact = {}, toSecond = (text) => text.replace(/(:\d\d)\.\d+$/, '$1');
+function fillTime(id, text) { exact[id] = text; $(id).value = toSecond(text); }
+const timeText = (id) => exact[id] != null && $(id).value === toSecond(exact[id]) ? exact[id] : $(id).value;
+/** The moment in one of these fields: a time without its date belongs to the recording, as in the field to go to a time. */
+const fieldTime = (id) => S.cover ? ReviewState.timeWithin(ReviewState.withColons(timeText(id)), S.cover[0], S.cover[1], parseDT, fmtDT) : parseDT(timeText(id));
+/** The day of the accident time: the one given or, for a recording on two days, the one on which the time falls inside it. */
+function eventDay() {
+  const t = $('evtdate').value ? null : ReviewState.timeWithin(ReviewState.withColons($('evt').value), S.cover[0], S.cover[1], parseDT, fmtDT);
+  return t == null ? $('evtdate').value : fmtDT(t).slice(0, 10);
+}
+/** Why this period cannot be loaded, null when it can. */
+function refusal(from, to) {
+  if (from == null || to == null) return 'invalidDate';
+  if (to <= from) return 'endAfterStart';
+  // Tested against the files themselves: a period inside a break has nothing to load, and says so before anything is read.
+  if (!Object.values(S.cls.audio).some(list => list.some(f => f.start < to && f.start + f.duration * 1000 > from))) return 'noAudio';
+  return from < S.cover[0] - 1000 || to > S.cover[1] + 1000 ? 'outsideRecording' : null;
+}
+// S.all: all of the recording was asked for with an accident time, which then only says where to begin.
 function setWindowFromEvent() {
   S.eventError = null;
-  // 前後分鐘只在填了事故時間時才用到；沒填時停用，避免誤以為只載入一段。
-  $('span').disabled = !$('evt').value.trim();
+  const typed = !!$('evt').value.trim(), around = typed && !S.all;
+  // 前後分鐘只在時段依事故時間決定時才用到；其他時候停用，避免誤以為只載入一段。
+  $('span').disabled = !around;
   if (!S.cover) return;
   const zone = (TZ >= 0 ? '+' : '') + TZ / 3600;
-  if (!$('evt').value.trim()) {
-    const a = parseDT($('wstart').value), b = parseDT($('wend').value);
-    if (a == null || b == null || b <= a) { text('winsum', 'loadWindow', { start: $('wstart').value, end: $('wend').value, zone }); return; }
-    const whole = Math.abs(a - S.cover[0]) < 1000 && Math.abs(b - S.cover[1]) < 1000;
-    html('winsum', () => esc(tr(whole ? 'loadWindowWhole' : 'loadWindowCustom', { start: fmtDT(a), end: fmtDT(b), zone, duration: windowLength(b - a) })));
-    return;
+  if (typed) {
+    let period;
+    try { period = VDRMedia.eventWindow(S.cover, eventDay(), $('evt').value, +$('span').value, TZ); }
+    catch (err) { S.eventError = err; html('winsum', () => errHTML(errorText(err))); return; }
+    if (S.all) period = S.cover;
+    fillTime('wstart', fmtDT(period[0])); fillTime('wend', fmtDT(period[1]));
   }
-  try {
-    const [a, b] = VDRMedia.eventWindow(S.cover, $('evtdate').value, $('evt').value, +$('span').value, TZ);
-    $('wstart').value = fmtDT(a); $('wend').value = fmtDT(b);
-    text('winsum', 'loadWindowMinutes', { start: fmtDT(a), end: fmtDT(b), zone: (TZ >= 0 ? '+' : '') + TZ / 3600, minutes: Math.round((b - a) / 60000) });
-  } catch (err) { S.eventError = err; html('winsum', () => errHTML(errorText(err))); }
+  const a = fieldTime('wstart'), b = fieldTime('wend'), no = refusal(a, b);
+  if (no) { html('winsum', () => errHTML(tr(no))); return; }
+  const start = toSecond(fmtDT(a)), end = toSecond(fmtDT(b));
+  if (around) { text('winsum', 'loadWindowMinutes', { start, end, zone, minutes: Math.round((b - a) / 60000) }); return; }
+  const whole = Math.abs(a - S.cover[0]) < 1000 && Math.abs(b - S.cover[1]) < 1000;
+  html('winsum', () => esc(tr(whole ? 'loadWindowWhole' : 'loadWindowCustom', { start, end, zone, duration: windowLength(b - a) })));
 }
+/** A time left without its date gets it. */
+function giveDate(id) { const t = fieldTime(id); if (t != null && parseDT(timeText(id)) == null) fillTime(id, fmtDT(t)); }
 $('evt').addEventListener('change', () => { const typed = $('evt').value, clock = ReviewState.withColons(typed); if (clock !== typed) { $('evt').value = clock; setWindowFromEvent(); } });
-$('evt').addEventListener('input', setWindowFromEvent); $('evtdate').addEventListener('input', setWindowFromEvent); $('span').addEventListener('change', setWindowFromEvent);
-$('allRecording').onclick = () => { if (!S.cover) return; $('evt').value = ''; $('wstart').value = fmtDT(S.cover[0]); $('wend').value = fmtDT(S.cover[1]); setWindowFromEvent(); };
-for (const id of ['wstart', 'wend']) $(id).addEventListener('input', () => { $('evt').value = ''; setWindowFromEvent(); });
+for (const [id, type] of [['evt', 'input'], ['evtdate', 'input'], ['span', 'change']]) $(id).addEventListener(type, () => { S.all = false; setWindowFromEvent(); });
+$('allRecording').onclick = () => {
+  if (!S.cover) return;
+  fillTime('wstart', fmtDT(S.cover[0])); fillTime('wend', fmtDT(S.cover[1]));
+  S.all = true; setWindowFromEvent();
+  if (S.eventError) { $('evt').value = ''; setWindowFromEvent(); }   // an accident time that is not in the recording does not stand in the way of all of it
+};
+for (const id of ['wstart', 'wend']) {
+  $(id).addEventListener('input', () => { delete exact[id]; $('evt').value = ''; S.all = false; setWindowFromEvent(); });
+  $(id).addEventListener('change', () => giveDate(id));
+}
 // The zone field shows its sign (UTC +8, UTC -5). On a first visit it starts at this computer's own offset, so Taiwan
 // stays +8 and other places do not silently get +8; a zone remembered with a folder still comes first (restoreZone).
 function zoneSign() { $('tzSign').textContent = +$('tz').value < 0 ? '' : '+'; }
@@ -746,10 +813,10 @@ $('tz').addEventListener('input', zoneSign); // typing and the spinner both send
 $('tz').addEventListener('change', () => {
   const z = typedZone(); if (z == null) { html('winsum', () => errHTML(tr('invalidZone'))); return; }
   // Start and end stay the same moments; the date does too while it is the one filled in here.
-  const a = parseDT($('wstart').value), b = parseDT($('wend').value), filled = S.cover && (!$('evt').value.trim() || $('evtdate').value === recordingDay());
+  const a = fieldTime('wstart'), b = fieldTime('wend'), filled = S.cover && (!$('evt').value.trim() || $('evtdate').value === recordingDay());
   TZ = Math.round(z * 3600); parseAis(z);
-  if (a != null) $('wstart').value = fmtDT(a);
-  if (b != null) $('wend').value = fmtDT(b);
+  if (a != null) fillTime('wstart', fmtDT(a));
+  if (b != null) fillTime('wend', fmtDT(b));
   if (filled) $('evtdate').value = recordingDay();
   setWindowFromEvent(); redrawTexts();
 });
@@ -980,13 +1047,13 @@ async function recordingContents(cls) {
 }
 // The id under which work on these files is kept in this browser: that of the folder itself or, with no transcript under it, that of
 // another name of the folder that has one.
-function earlierIdentity(contents, identity) {
+function earlierIdentity(contents, identity, remember = true) {
   const key = 'vdrreview4:' + contents + '_same';
   try {
     const known = localStorage.getItem(key) || '', kept = new Set();
     for (let i = 0; i < localStorage.length; i++) kept.add(/^vdrreview4:([0-9a-f]{64}):\d{4}-\d\d-\d\d$/.exec(localStorage.key(i) || '')?.[1]);
     if (kept.has(known) && !kept.has(identity)) return known;
-    if (known !== identity) localStorage.setItem(key, identity);
+    if (remember && known !== identity) localStorage.setItem(key, identity);
   } catch (e) { /* a browser that keeps nothing: the names decide */ }
   return identity;
 }
@@ -999,12 +1066,9 @@ $('loadbtn').onclick = async () => {
   parseAis(zone);
   if (!S.cls || !S.cover) { text('loadmsg', 'selectSource'); return; }
   if ($('evt').value.trim()) { setWindowFromEvent(); if (S.eventError) { const error = S.eventError; html('loadmsg', () => errHTML(errorText(error))); return; } }
-  const W0 = parseDT($('wstart').value), W1 = parseDT($('wend').value);
-  if (W0 == null || W1 == null) { html('loadmsg', () => errHTML(tr('invalidDate'))); return; }
-  if (W1 <= W0) { html('loadmsg', () => errHTML(tr('endAfterStart'))); return; }
-  // Tested against the files themselves: a period inside a break has nothing to load, and says so before anything is read.
-  if (!Object.values(S.cls.audio).some(list => list.some(f => f.start < W1 && f.start + f.duration * 1000 > W0))) { html('loadmsg', () => errHTML(tr('noAudio'))); return; }
-  if (W0 < S.cover[0] - 1000 || W1 > S.cover[1] + 1000) { html('loadmsg', () => errHTML(tr('outsideRecording'))); return; }
+  const W0 = fieldTime('wstart'), W1 = fieldTime('wend'), no = refusal(W0, W1);
+  if (no) { html('loadmsg', () => errHTML(tr(no))); return; }
+  const incident = $('evt').value.trim() ? parseDT(eventDay() + ' ' + ReviewState.withColons($('evt').value)) : null;
   S.loading = true; S.picker = null;
   $('loadbtn').disabled = true;
   const locked = [...$('loadpane').querySelectorAll('input,select,button')].filter((n) => n.id !== 'loadcancel');
@@ -1245,21 +1309,22 @@ $('loadbtn').onclick = async () => {
       onUpdate: (ch, c, range) => S.refresh?.(ch, range) });
     if (!Object.keys(store.channels).length) throw uiError('noReadableAudio');
     S.skippedChannels = Object.keys(S.cls.audio).sort().filter(ch => !store.channels[ch]); // recorded, but not in this period
-    await startMain({ W0, W1, nav, ais, CHS: store.channels, store });
+    await startMain({ W0, W1, incident, nav, ais, CHS: store.channels, store });
     bar.style.width = '100%'; text('loadmsg', 'complete');
   } catch (err) {
     S.loading = false; S.identity = S.contents = null; $('loadcancel').hidden = true;
     $('mainpane').hidden = true; $('loadpane').hidden = false; document.body.classList.remove('reviewing'); // the reason stands on the start page
     // The tool's own reason stands beside it; what only the browser says is folded.
     html('loadmsg', () => VDRI18n.has(err?.i18nKey) ? errHTML(tr('loadFailedWith', { message: fileError(err.path, err) }))
-      : errHTML(tr('loadFailed')) + '<details><summary class="note">' + esc(tr('loadDetails')) + '</summary>' + esc(errorText(err)) + '</details>'); for (const input of locked) input.disabled = false; $('span').disabled = !$('evt').value.trim(); console.error(err);
+      : errHTML(tr('loadFailed')) + '<details><summary class="note">' + esc(tr('loadDetails')) + '</summary>' + esc(errorText(err)) + '</details>'); for (const input of locked) input.disabled = false; $('span').disabled = !$('evt').value.trim() || !!S.all; console.error(err);
   } finally { blocks.close(); }
 };
 
 $('loadcancel').onclick = () => location.reload();
 
 // ---------- 主畫面 ----------
-async function startMain({ W0, W1, nav, ais, CHS, store }) {
+/** @param {any} loaded the period (W0, W1) and the time of the accident (incident, null when not given) in UTC ms, and what was read of it */
+async function startMain({ W0, W1, incident, nav, ais, CHS, store }) {
   $('loadpane').hidden = true; $('mainpane').hidden = false;
   document.body.classList.add('reviewing');
   const T0 = W0 / 1000, DUR = (W1 - W0) / 1000;
@@ -1325,7 +1390,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
 
   // What every view module (view_*.js, export_wav.js) receives. Values that change while reviewing are functions.
   const view = { $, tr, esc, html, text, rawText, errorText, fileError, firstFiles, uiError, infoNote, fmtDT, fmtDTAt, fmtClock, sourceLabel, screenLabel, confText, chLabel, chInputs,
-    S, CHS, W0, W1, T0, DUR, NAME, tz: () => TZ, ofs: clock.offset, ofsBasis: clock.basis, timeAt: clock.at, placeOf: clock.place, reviewStart, reviewEnd, tNow, queryMs, seekReport,
+    S, CHS, W0, W1, T0, DUR, NAME, incident, tz: () => TZ, ofs: clock.offset, ofsBasis: clock.basis, timeAt: clock.at, placeOf: clock.place, reviewStart, reviewEnd, tNow, queryMs, seekReport,
     editor: () => editor, saveExtra, reveal: id => layout.reveal(id) };
 
   // ---- 事件筆記與「記下此刻」（view_notes.js）----
@@ -1618,11 +1683,13 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     if (changed) refreshActivity(ch, changed);
     if (mediaFrame === null) mediaFrame = requestAnimationFrame(flushMedia);
   };
+  // With an accident time the playing begins there, unless this browser knows where the last visit stopped.
+  if (incident != null && incident >= reviewStart() && incident <= reviewEnd()) seekReport(incident);
   editor.goBack();
   await au.ready.catch(() => {}); // the player says why it cannot read the first minute, and playing tries again
   renderDataStatus(); tick(); seek.draw(); queueSeq();
   const refreshMainLanguage = () => {
-    sessionTitle(); candidateLabels(); mapLabels(true); tileSt(); clock.refreshLanguage();
+    sessionTitle(); candidateLabels(); mapLabels(true); tileSt(); clock.refreshLanguage(); seek.draw();
     for (const option of sel.options) optionText(option);
     selTitle(); exportRange.refreshLanguage();
     playerControls(); renderSetSummary(); renderDataStatus();

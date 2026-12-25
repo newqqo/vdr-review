@@ -234,7 +234,7 @@ def test_folder_change_during_yield_cannot_publish_the_old_index_key_or_error():
     code = js + """
 const assert=require('node:assert/strict');
 const S={selection:0},box={setAttribute(){},removeAttribute(){},style:{}},$=()=>box,typedEarly=new Set(),reading=()=>false;
-const text=()=>{},html=()=>{},BUILD_INFO={version:'test'},sha256=()=>{},warmAudio=()=>{},blockJobs=()=>({close(){}});
+const text=()=>{},html=()=>{},showKept=()=>{},BUILD_INFO={version:'test'},sha256=()=>{},warmAudio=()=>{},blockJobs=()=>({close(){}});
 const waiting=Promise.withResolvers(),read=Promise.withResolvers(),begun=Promise.withResolvers();
 const seen=[],VDRLocal={folderKey:async files=>files[0]==='slow'?waiting.promise:files[0],
   available:()=>true,getIndex:async key=>{seen.push(key);return null}};
@@ -488,7 +488,7 @@ const sha256=async data=>crypto.createHash('sha256').update(Buffer.from(data)).d
 const nodes={},$=id=>nodes[id]||(nodes[id]={value:'',disabled:false,hidden:false,addEventListener(type,fn){this['on'+type]=fn;}});
 const S={csv:null,csvNames:[],csvSources:[],canLoad:true};
 let TZ=0;const html=(id,render)=>{$(id).html=render();},text=()=>{},esc=String,tr=k=>k,errHTML=String,errorText=e=>e.stack;
-const parseDT=()=>null,fmtDT=String,setWindowFromEvent=()=>{},redrawTexts=()=>{};
+const fieldTime=()=>null,fmtDT=String,setWindowFromEvent=()=>{},redrawTexts=()=>{};
 """ + source[start:end] + """
 (async()=>{
  const csv='MMSI,Timestamp,Latitude,Longitude\\n999000001,2026-01-01 08:00:00,22.5,120.25\\n';
@@ -724,8 +724,9 @@ def test_load_window_summary_names_the_full_recording_and_gates_the_event_span()
     start = source.index("function windowLength(")
     end = source.index(chr(10) + "}" + chr(10), source.index("function setWindowFromEvent(")) + 3
     code = """
+const ReviewState=require(""" + json.dumps((ROOT / "scripts/vdr_review/src/review_state.js").as_posix()) + """);
 const nodes={},$=id=>nodes[id]||(nodes[id]={value:'',disabled:false});
-const t0=Date.UTC(2026,0,1,8,0,0),S={cover:[t0,t0+90*60000]};let TZ=8*3600;
+const t0=Date.UTC(2026,0,1,8,0,0),S={cover:[t0,t0+90*60000],cls:{audio:{A1:[{start:t0,duration:5400}]}}};let TZ=8*3600;
 const fmtDT=t=>new Date(t+TZ*1000).toISOString().slice(0,19).replace('T',' ');
 const parseDT=s=>{const t=Date.parse(s.replace(' ','T')+'Z');return Number.isFinite(t)?t-TZ*1000:null;};
 const tr=(k,p)=>k+'('+Object.values(p||{}).join(',')+')',esc=String,errHTML=String,errorText=e=>e.message;
@@ -962,7 +963,7 @@ def test_batched_waveform_redraw_keeps_coverage_immediate_and_flushes_on_complet
     start = source.index("  let waveformRequest = null;")
     end = source.index("  function setCh()", start)
     notify = source.index("  S.refresh = (ch, changed)")
-    ready = source.index("  editor.goBack();", notify)
+    ready = source.index("  // With an accident time the playing begins there", notify)
     code = """
 const sel={value:'A1'},CHS={A1:{qa:{gaps:[]}},A2:{qa:{gaps:[]}}},DUR=120,S={},updates=[],paints=[];
 const coverageInfo={A1:{gaps_s:CHS.A1.qa.gaps},A2:{gaps_s:CHS.A2.qa.gaps}},coverage={render:()=>paints.push('coverage')};
@@ -1001,7 +1002,7 @@ def test_file_input_metadata_yields_in_order_and_an_obsolete_pick_stops():
     code = """
 const VDRProject=require('./scripts/vdr_review/src/project.js');
 const S={selection:0},input={},box={setAttribute(){},removeAttribute(){}},typedEarly=new Set(),reading=()=>false;
-const $=id=>id==='fdir'?input:box,text=()=>{};
+const $=id=>id==='fdir'?input:box,text=()=>{},dropRecording=()=>{};
 let clock=0,yields=0;
 const performance={now:()=>clock};
 const pick=files=>input.onchange({target:{files}});
@@ -1083,6 +1084,7 @@ def test_folder_permission_storage_and_listing_completions_cannot_overwrite_newe
     code = r"""
 const assert=require('node:assert/strict');
 const S={selection:0},seen=[],errors=[],progress=[],listeners={},typedEarly=new Set(),reading=()=>false;
+const dropRecording=()=>{},ReviewState={keptLines:()=>[]};
 const box={setAttribute(){},removeAttribute(){},addEventListener:(ev,fn)=>listeners[ev]=fn};
 const $=()=>box,VDR={listedPath:()=>true};
 const text=(id,key,data)=>progress.push([key,data.count]),html=id=>{if(id==='dirsum')errors.push(id)};

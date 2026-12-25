@@ -289,6 +289,7 @@ def check_privacy_controls(browser, html: Path, folder: Path, out: Path) -> dict
     page.locator("#changeSource").click()
     page.locator("#loadpane").wait_for(state="visible")
     assert page.locator("#basemap").input_value() == "blank", "the basemap choice is remembered"
+    page.wait_for_function("document.getElementById('keptLines').textContent.includes('1 句')")  # the start page says that the line is still here
     load_folder(page, folder)
     page.wait_for_function("document.querySelectorAll('#edlist .tx').length===1")
     assert page.locator("#edlist .tx").first.input_value() == "SYNTHETIC kept in the browser copy"
@@ -470,7 +471,7 @@ def check_drop(browser, html: Path, folder: Path) -> dict:
         # One folder with a handle (Chrome, Edge): read and remembered like a picked one.
         assert drop(handles=[["Case/ShipB", "ShipB"]]) is True
         page.wait_for_function(settled + "&&!document.getElementById('loadbtn').disabled")
-        assert remembered() == 1 and "繼續：ShipB" in page.locator("#recentFolders").inner_text()
+        assert remembered() == 1 and "繼續：ShipB" in page.locator("#recentFolders").text_content()  # the list is folded now
         result["handle"] = page.locator("#dirsum").inner_text().splitlines()[0]
 
         # Two folders: the list of recordings asks which one (#57); nothing more is remembered.
@@ -535,10 +536,12 @@ def check_folder_memory(browser, html: Path, folder: Path) -> dict:
     assert "已讀取" not in summary and "沿用" not in summary, summary
     result["first_read_files"] = len(page.evaluate("window.__reads"))
     assert result["first_read_files"] == 2, page.evaluate("window.__reads")
-    assert page.locator("#recentFolders").inner_text().count("繼續：" + folder.name) == 1
+    assert page.locator("#recentFolders").text_content().count("繼續：" + folder.name) == 1
+    assert not page.locator("#recentFolders").evaluate("n => n.open"), "nothing to continue with stands before the button that starts"
+    # The time zone and the case name are folded away together.
+    page.locator("#tz").evaluate("n => { n.closest('details').open = true; }")
     page.locator("#tz").fill("9")
     page.locator("#tz").dispatch_event("change")
-    page.locator("#cname").evaluate("n => { n.closest('details').open = true; }")
     page.locator("#cname").fill("SYNTHETIC")
     window = [page.locator("#wstart").input_value(), page.locator("#wend").input_value()]
     page.locator("#loadbtn").click()
@@ -559,8 +562,11 @@ def check_folder_memory(browser, html: Path, folder: Path) -> dict:
     page.reload()
     page.locator("#recentFolders").wait_for(state="visible")
     assert "繼續：" + folder.name in page.locator("#recentFolders").inner_text()
+    # The start page says whose transcript is still here, and once the folder is read that it is of this recording.
+    page.wait_for_function("name => document.getElementById('keptLines').textContent.includes('（' + name + '，1 句')", arg=folder.name)
     page.locator("[data-recent='0']").click()
     page.wait_for_function(settled)
+    page.wait_for_function("document.getElementById('keptLines').textContent.startsWith('這份錄音')")
     summary = page.locator("#dirsum").inner_text()
     assert "沿用" in summary and "3 個錄音與 Log 檔" in summary and "已帶入上次的時段與時區" in summary, summary
     assert page.evaluate("window.__reads") == [] and page.evaluate("window.__picks") == 0
@@ -678,6 +684,7 @@ def run(html: Path, executable: str, out: Path) -> dict:
         # Directory-input selection and normal UI events, not internal app calls.
         page.locator("#fdir").set_input_files(str(old))
         page.wait_for_function("!document.getElementById('loadbtn').disabled")
+        page.locator("#tz").evaluate("n => { n.closest('details').open = true; }")
         page.locator("#tz").fill("0")
         page.locator("#tz").dispatch_event("change")
         assert page.locator("#wstart").input_value() == "2026-10-23 09:00:00"
@@ -696,6 +703,8 @@ def run(html: Path, executable: str, out: Path) -> dict:
         assert page.locator("#mapPanel").is_visible()
         assert "2026-10-23" in page.locator("#sessioninfo").inner_text()
         page.wait_for_function("document.getElementById('au').duration > 59")
+        # The playing begins at the accident time.
+        assert page.locator("#clock").inner_text().startswith("17:00:30"), page.locator("#clock").inner_text()
         # G.726 channels group three inputs each (A1 = MIC 1-3, C1 = VHF 1-3); the radar image is placed by the time the VDR stored it.
         # The channel list and waveform rows keep the names short; where each input sits is in the tooltip and the waveform's second line.
         label, vhf = (page.locator("#ch option").nth(k).inner_text() for k in (0, 1))

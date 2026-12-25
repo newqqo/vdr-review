@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -213,8 +214,83 @@ def test_times_typed_and_charts_chosen_while_files_are_still_being_read_are_kept
                           ["9", "2030-01-01", "09:04", "1", day + "09:03:00", day + "09:05:00", "SYNTHETIC"],
                           ["9", "2030-01-01", "", "1", day + "09:02:00", day + "09:05:00", "SYNTHETIC"],      # an end of one's own, no accident time
                           ["8", "2030-01-01", "09:03", "1", day + "08:02:00", day + "08:04:00", "OTHER"]]      # the same period in the zone typed
+    assert r["time"][0] == r["start"][0]                # without its date as well
     # Several recordings: typed while they were listed and while one is to be chosen. Back at the list, the next one starts anew.
     assert r["several"] == [["2030-01-01", "", day + "08:02:00", day + "08:04:00"], whole]
+
+
+def test_start_and_end_typed_without_a_date_belong_to_the_recording():
+    r = case("typedTimes")
+    day = "2030-01-01 "
+    line = f"將載入指定時段：{day}08:03:00 ～ {day}08:07:00 UTC+8，共 4 分鐘"
+    # Said while it is typed, with its date once the field is left, and exactly this period is loaded.
+    assert r["read"] == [[line, day + "08:03:00", day + "08:07:00", "完成", 180, 420]] * 4
+    assert r["night"] == [f"將載入指定時段：{day}23:55:00 ～ 2030-01-02 00:05:00 UTC+8，共 10 分鐘", day + "23:55:00", "2030-01-02 00:05:00", "完成", 57300, 57900]
+    # What the button would refuse stands in the line before it is pressed, in the same words. Nothing is loaded.
+    assert [len(x) == 4 and x[0] == x[3] for x in r["refused"]] == [True] * 4
+    assert [x[0].split("。")[0] for x in r["refused"]] == ["看不懂起訖時間", "結束時間必須晚於開始時間", "這段時間沒有錄音", "起訖超出錄音範圍，請核對完整日期與時間"]
+    assert r["refused"][0][1:3] == [day + "08:03:00", "8.7"]                                      # what cannot be read stays as it was typed
+
+
+def test_the_period_shows_whole_seconds_and_loads_the_recording_to_the_millisecond():
+    r = case("fractions")
+    day = "2030-01-01 "
+    line = f"將載入整份錄音：{day}08:00:00 ～ {day}08:06:00 UTC+8，共 6 分鐘"
+    # It begins 0.910 s after 08:00:00 and ends 0.942 s after 08:06:00. A folder opened again and a changed zone keep both, too.
+    assert r["first"] == r["again"] == r["zone"] == r["whole"] == [day + "08:00:00", day + "08:06:00", line, "完成", 910, 942]
+    assert r["inputs"] == [day + "08:00:00.910", day + "08:06:00.942"]
+    assert r["typed"][0] == day + "08:00:01" and r["typed"][3:] == ["完成", 1000, 942]             # a time of one's own is the whole second
+
+
+def test_playing_begins_at_the_time_of_the_accident():
+    r = case("accident")
+    day = "2030-01-01 "
+    whole = f"將載入整份錄音：{day}08:00:00 ～ {day}08:12:00 UTC+8，共 12 分鐘"
+    # The text of the line, the field, whether the minutes around it are off, the message, the place in the sound and the clock.
+    assert r["typed"] == [[f"將載入 {day}08:00:00 ～ {day}08:12:00（UTC+8，12 分鐘）", "08:06", False, "完成", 360, "08:06:00.0"]] * 3
+    # All of the recording loads with it just as well. One that is not in the recording does not stand in the way.
+    assert r["whole"] == [whole, "08:06:30", True, "完成", 390, "08:06:30.0"] and r["outside"] == r["none"] == [whole, "", True, "完成", 0, "08:00:00.0"]
+    assert r["again"] == [[whole, "08:06", True], [f"將載入 {day}08:06:00 ～ {day}08:08:00（UTC+8，2 分鐘）", "08:07", False]]
+    # Over midnight the day follows from the recording.
+    assert [x[4:] for x in r["night"]] == [[720, "00:02:00.0"], [300, "23:55:00.0"]]
+    # With a clock corrected by a minute it is the same moment, a minute earlier in the sound. Where the last visit stopped comes first.
+    assert r["corrected"][3:] == ["完成", 300, "08:06:00.0"] and r["stopped"][3:] == ["完成", 100, "08:02:40.0"]
+
+
+def test_the_first_page_follows_the_order_of_the_work():
+    html = (Path(__file__).parent.parent / "scripts/vdr_review/src/app.html").read_text(encoding="utf-8")
+    page = html[html.index('<section id="loadpane"'):html.index("</section>")]
+    at = lambda name: page.index(f'id="{name}"')
+    # Folder, accident time, start. What few people need is folded away in between or comes after the button.
+    assert at("fdirBtn") < at("evt") < at("loadbtn") < at("extraData") < at("basemap")
+    in_sight = re.sub(r"<details.*?</details>", "", page[:at("loadbtn")], flags=re.S)
+    assert re.findall(r'<(?:button|input|select)\b[^>]*? id="(\w+)"', in_sight) == ["fdirBtn", "fdir", "evtdate", "evt", "span", "allRecording"]
+    folded = page[page.index("ui.customWindow"):at("loadbtn")]
+    assert all(f'id="{name}"' in folded for name in ("wstart", "wend", "tz", "cname")) and "<details open" not in page
+
+
+def test_the_other_folders_fold_away_once_a_recording_is_chosen():
+    # Nothing remembered, the folder just chosen; the next visit on arrival, after a folder without a recording, and after one with a recording.
+    assert case("otherFolders") == [None, False, True, True, False]
+
+
+def test_lines_of_an_earlier_visit_are_announced_before_loading():
+    r = case("keptLines")
+    # It names the button that goes on.
+    before = "上次的逐字稿還在（EXPORT，3 句，最後修改 2030-01-02 11:04）。按「繼續：EXPORT」，載入後就會回來。"
+    assert r["none"] == [None, None]
+    # "This recording" only once it is known to be this one.
+    assert r["day"] == [before, "這份錄音上次的逐字稿還在（3 句，最後修改 2030-01-02 11:04），按「開始載入」就會回來。",
+                        "Your transcript of this recording is still here (lines: 3; last changed 2030-01-02 11:04). Press “Load recording” to get it back.", before]
+    assert r["elsewhere"] == [before, None]
+    assert r["same"] and r["back"] == ["完成", "已復原本機暫存 3 句，還沒存檔"]                     # reading them changes nothing, and they do come back
+    # Without a remembered folder it has the time of its beginning for a name.
+    assert r["both"] == "上次的逐字稿還在（2030-01-01 09:30 的錄音，1 句，最後修改 2030-02-03 08:00；另有 1 份錄音）。按「選擇 VDR 資料夾」選同一個資料夾，載入後就會回來。"
+    assert r["cleared"] == [None, 0] and r["refused"] == [None, "完成"]
+
+
+def test_pictures_of_radar_or_chart_are_named_before_loading_without_opening_them():
+    assert case("pictures") == [[["✓ 有雷達／電子海圖畫面"], 0], [[], 0]]
 
 
 def test_every_time_on_the_page_follows_the_time_zone():

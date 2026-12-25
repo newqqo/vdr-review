@@ -5,9 +5,9 @@ const I18N = typeof module !== 'undefined' && module.exports ? require('./i18n_c
 const coreError = (key, params) => I18N.error('core.' + key, params);
 function eventWindow(cover, day, clock, minutes, tz) {
   if (!Number.isFinite(tz) || tz < -12 * 3600 || tz > 14 * 3600) throw coreError('media.timezone');
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(day || '')) throw coreError('media.dateRequired');
   const m = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec((clock || '').normalize('NFKC').trim());
   if (!m || +m[1] > 23 || +m[2] > 59 || +(m[3] || 0) > 59) throw coreError('media.clock');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day || '')) throw coreError('media.dateRequired');
   const t = ReviewState.parseDateTime(day + ' ' + m[1] + ':' + m[2] + ':' + (m[3] || '00'), tz);
   if (t == null) throw coreError('media.dateTime');
   const span = minutes * 60000;

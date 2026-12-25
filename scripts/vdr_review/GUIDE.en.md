@@ -10,7 +10,7 @@ Without a VDR export of your own, practice on the [synthetic sample](https://git
 
 1. Open the tool in Chrome or Edge. There is nothing to install. The language follows the browser at first; change it at the top right, and it is remembered.
 2. Press "Choose VDR folder" and choose the top folder of one VDR export, or drag the folder in. The browser calls this an "upload", but it only grants read access; the files never leave your computer.
-3. Check that "Display time zone" is the zone of the ship's clock, choose the time range and press "Load recording".
+3. Enter the incident time if you know it, otherwise leave it empty, and press "Load recording".
 4. Press "Play", type what you hear in the typing box, and press Enter to finish a line.
 5. Press "Save case" (Ctrl+S) to save a JSON case file, and keep updating that same file.
 6. For your manager, press "[Printable transcript](#printable-transcript)" in "Export", open the file in a browser, and print it or save it as PDF.
@@ -32,7 +32,7 @@ To continue on another computer or browser, load the same VDR folder first, then
 
 ## Opening a recording
 
-![The start screen: with the folder chosen, check the range and time zone, then load](https://newqqo.github.io/vdr-review/manual/start.en.png)
+![The start screen: choose the folder, enter the incident time if you know it, then load](https://newqqo.github.io/vdr-review/manual/start.en.png)
 
 ### Which folder to choose
 
@@ -53,7 +53,7 @@ To continue on another computer or browser, load the same VDR folder first, then
 - Extract archives first. When no recording is found, the screen says what it saw, with the file count and the most common extensions, and lists the folder to choose for each maker.
 - The [format notes](FORMATS.en.md) say what each format's reading is based on, and its limits.
 
-After reading, the start screen lists the number of channels, the recording time, the result of checking the file list, and whether there is navigation data. "Details" gives each channel's number of files, codec and time basis.
+After reading, the start screen lists the number of channels, the recording time, the result of checking the file list, and whether there is navigation data; it also says when there are radar or electronic chart pictures. "Details" gives each channel's number of files, codec and time basis.
 
 Empty or incomplete files, for example after an interrupted copy, are not used: the summary gives their number and the first three names, and "Details" gives the reason. The time of a missing audio file is a gap; a missing navigation data file does not affect the sound. Reading stops only when no audio file can be read; a FURUNO export stops at the first file that is damaged or does not match the check list.
 
@@ -61,12 +61,13 @@ The summary also gives the start and end of each period of more than 30 seconds 
 
 ### Time range and time zone
 
-- Leave the time empty to load the whole recording. With an "Incident time", the tool loads a number of minutes before and after it. To set a start and end or a case name, open "Custom range / case name". "Filename prefix" there begins the name of every exported file; left empty, it is the ship's name.
-- "Display time zone" starts at this computer's time zone. Change it to the zone of the ship's clock (for example +8 for Taiwan; write half an hour as a decimal, 5.5 for +5:30). When you reopen a folder with "Continue: folder name", the zone you entered last time is used; when you choose the folder again, check the zone again.
+- Leave the time empty to load the whole recording. With an "Incident time", the tool loads a number of minutes before and after it and puts the playback position there; to load everything, press "Full recording" as well. A blue line marks the incident time on the timeline and in the curves. It is for orientation only and is not written to the case file or any export.
+- To set a start and end, the time zone or a case name, open "Custom range / time zone / case name". Start, end and incident time can be typed without the date, for example `19:10` or `1910`; in a recording longer than a day they need it. "Filename prefix" there begins the name of every exported file; left empty, it is the ship's name.
+- "Display time zone" there starts at this computer's time zone. When the ship's clock uses another zone, change it to that one (for example +8 for Taiwan; write half an hour as a decimal, 5.5 for +5:30). When you reopen a folder with "Continue: folder name", the zone you entered last time is used; when you choose the folder again, check the zone again.
 
 ### Adding other data
 
-"Add other data (optional)" takes:
+"Add other data (optional)" is below "Load recording"; choose the files before loading. It takes:
 
 - **AIS tracks**: GateHouse CSV or ZIP files. Times without a time zone are read as UTC in a column named `timestamp_utc`, as +8 in `timestamp_cst`, and otherwise in the "Display time zone". The text may be UTF-8 or Big5. A column name may be followed by its unit in brackets: knots and degrees are read as they are, speeds in m/s or km/h are turned into knots, and a column in any other unit is not read. A ZIP inside the ZIP is read, one level deep. Once chosen, the number of positions (the same one twice counts once) and the earliest and latest time are shown, and which of speed, course and heading a file has no column for. Files that cannot be read, and TXT, XLSX, KML and similar files in a ZIP, which are not read, are listed by name; the others are used.
 - **Chart layers**: SHP ZIP files of fairways, depth contours, aids to navigation, wrecks and so on, in WGS84 latitude/longitude (TWD97 latitude/longitude will do; TWD67 and others hundreds of meters off are refused where the `.prj` names them; a layer without a `.prj` cannot be checked, so make sure yourself). An incomplete `.shp` is refused; where the attribute table `.dbf` is missing or incomplete, the shapes are drawn and a note says that names are missing. After loading, "+ Charts" above the map adds them too, and so does "Add chart layers (SHP ZIP)" in "Layers". The same file chosen again is not drawn twice; one of the same name with other content takes the place of all its layers. Files for Taiwan can be applied for at the Ministry of the Interior's marine information platform (ocean.moi.gov.tw). The layers are for reference only, not navigational charts, and their data date may differ from the accident date.
@@ -80,6 +81,7 @@ By default there is no basemap: the map draws latitude and longitude lines and m
 ### Picking up next time
 
 - Chrome and Edge remember the folders you have chosen, up to 5. When you open the tool again, press "Continue: folder name" on the start screen and choose "Allow"; the last time range and time zone are filled in. Check them and press "Load recording": you are back on the channel and at the time where you stopped. "Remove from list" drops a folder from the list and deletes no files.
+- When the transcript of an earlier visit is still in this browser, the start screen says which recording it belongs to, how many lines it has, when it was last changed and which button to press next. The lines are back after loading.
 - When the files have not changed, the last index is reused instead of reading everything again. The index only saves time; it does not prove that files have not been altered. Files used in playback and export are still read again and their SHA-256 checked. "Read everything again" skips the old index.
 - If you chose the wrong folder or time range, save the case first, then press "Change folder / time range" at the top.
 
@@ -105,8 +107,8 @@ By default there is no basemap: the map draws latitude and longitude lines and m
 - The menu to the right of the speed is the playback mode: "Continuous" plays on; "Skip silence" jumps over two seconds or more without sound; "Stop after each" stops when a stretch of speech ends, see "[Typing stretch by stretch](#typing-stretch-by-stretch)".
 - In the jump field, enter "2026-01-01 00:10:00", or the time alone ("0010" and "001000" work too). "+1:20" means 1 minute 20 seconds from the start of the range. After the jump the cursor is in the typing box, so Space plays.
 - When the progress bar has focus, the arrow keys move 1 second, PageUp/PageDown move 1 minute, and Home/End go to the start and end. Dragging with the mouse gives steps as fine as 0.1 second.
-- The timeline below the progress bar: the top row shows the lines of the channels being heard (solid = ordinary lines, hollow = not listened to yet, half-filled = unclear), and hatching marks missing audio on the channel in the channel list. In the bottom row, vertical bars are digital input changes, purple triangles are telegraph and steering-mode changes, and red diamonds are alerts and other events. Hover to see which event a mark is. "Legend" at the right end explains the marks.
-- Click an event mark to go to that event; click anywhere else to go to that time. You can also click through the "Events" list.
+- The timeline below the progress bar: the top row shows the lines of the channels being heard (solid = ordinary lines, hollow = not listened to yet, half-filled = unclear), and hatching marks missing audio on the channel in the channel list. In the bottom row, vertical bars are digital input changes, purple triangles are telegraph and steering-mode changes, and red diamonds are alerts and other events; the blue line from top to bottom is the incident time. Hover to see which event a mark is. "Legend" at the right end explains the marks.
+- Click an event mark, the blue line of the incident time or one of the times along the lower edge to go to that very moment; click anywhere else to go to that time. You can also click through the "Events" list.
 - "Mark" opens a field for what happened at this moment (it may stay empty). Enter adds it to the event notes; Esc cancels.
 
 ### Sound
@@ -335,7 +337,7 @@ Sound activity on each channel. Click a channel to switch to it; click the wavef
 
 ### Speed & heading
 
-- At the top are own ship's SOG, STW and heading and, when another vessel is chosen, the distance between the ships; vertical dashed lines are event notes. Below are rudder angle and order, telegraph, engine or shaft speed, propeller pitch, thrusters, rate of turn and depth. Hover to read the values at that second; click to go there.
+- At the top are own ship's SOG, STW and heading and, when another vessel is chosen, the distance between the ships; vertical dashed lines are event notes, the blue line is the incident time. Below are rudder angle and order, telegraph, engine or shaft speed, propeller pitch, thrusters, rate of turn and depth. Hover to read the values at that second; click to go there.
 - In a long period, the choice at the top left shows "5 min either side" or "1 min either side" of the position, to compare when an order was given, when the engine speed changed and when the ship answered; "Whole period" goes back to all of it. The scales of speed and heading fit the part that is shown.
 - A solid line is the actual value or the answer, a dashed line the order. A propulsion demand lies over the speed or pitch it orders. When both engine and shaft speed were recorded, the sentence does not say which one it means, so it has a lane of its own. A ship with neither shows the lever position.
 - Each thruster has a lane with the quantity that changes (pitch, speed or a bare number), starboard above and port below. Azimuth thrusters, the speed of a thruster that also reports a pitch, and values without a quantity keep the + and − of the equipment, which do not mean port or starboard. A thruster that did nothing in the range is not drawn.
@@ -658,7 +660,7 @@ Only the few you use all the time. For everything else, press the buttons on scr
 | No VDR recording found | Choose another level as in [Which folder to choose](#which-folder-to-choose); extract archives first |
 | Reading is slow | Copy the folder from the disc, USB stick or network drive to the computer's drive first |
 | "Cannot read the file" is shown | The disk or USB stick is disconnected, or the file was moved or changed. Reconnect it and try again; if that does not help, choose the folder again |
-| Times differ from the ship's clock by hours | Change folder / time range, then change "Display time zone" |
+| Times differ from the ship's clock by hours | Change folder / time range, open "Custom range / time zone / case name" and change "Display time zone" |
 | Times differ by seconds to minutes | This is the error of the VDR clock; see [Time correction](#time-correction) |
 | No sound for a while | Look for hatching on the timeline; if there is any, the audio is missing, which is not silence |
 | No other ships on the map | This recording has no AIS from other ships; press "Add AIS files" |
