@@ -1077,8 +1077,8 @@ async function test(){
 test();
 """
     r = json.loads(subprocess.check_output([NODE, "-e", code], cwd=ROOT, encoding="utf-8"))
-    assert 1 < r["mixedPeak"] <= 4
-    assert r["peak"] == 4
+    assert 1 < r["mixedPeak"] <= 8
+    assert r["peak"] == 8
     assert r["got"] == [1, 2, 3, 4, 5, None, None, 9]
     assert r["message"] == "sourceChanged 1"
     assert r["groups"] == [["3", [0, 3]], ["1", [1, 2, 5]], ["2", [4]]]

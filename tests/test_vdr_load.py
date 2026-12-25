@@ -42,7 +42,10 @@ def test_progress_of_files_still_being_read_never_replaces_the_reason_of_a_stop(
 def test_every_reader_stops_reporting_progress_after_a_failure(name):
     source = (Path(__file__).resolve().parents[1] / "scripts/vdr_review/src" / f"{name}.js").read_text(encoding="utf-8")
     before = [part.splitlines()[-2:] for part in source.split("onDone?.(++done")[:-1]]
-    assert len(before) == 1 and "if (failed) return;" in before[0][0]
+    if name == "vdr":
+        assert len(before) == 1 and "if (failed) return;" in before[0][0]
+    else:                              # the others are handed that one and have none of their own
+        assert not before and "mapLimit })" in source and "await mapLimit(" in source
 
 
 def test_a_first_minute_that_cannot_be_read_keeps_the_recording_id_and_the_language_switch():

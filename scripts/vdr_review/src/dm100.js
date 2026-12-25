@@ -24,7 +24,6 @@ const speex = () => root.VDRSpeex || (typeof module !== 'undefined' && module.ex
 const hldb = () => root.VDRHldb || (typeof module !== 'undefined' && module.exports ? require('./hldb.js') : null);
 
 const NAME_RE = /^(\d{2})(\d{2})(\d{2}),(\d{2})(\d{2})(\d{2}),([A-Z]{1,3})(\d{0,2}),(\d{1,9})\.(spx|dat|zip|xml|log)$/i;
-const READ_CONCURRENCY = 8;
 const partsOf = (path) => String(path).split(/[\\/]/);
 const latin1 = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode(...bytes.subarray(i, i + 8192)); return s; };
 function strictUtc(y, mo, d, h, mi, s, ms = 0) {
@@ -141,19 +140,6 @@ function parseConfig(bytes) {
   return { serials: serials.sort((a, b) => a.number - b.number), audio: audio.sort((a, b) => a.input - b.input) };
 }
 
-function mapLimit(items, limit, fn, onDone) {
-  const out = new Array(items.length);
-  let next = 0, done = 0, failed = false;
-  const worker = async () => {
-    while (!failed && next < items.length) {
-      const i = next++;
-      try { out[i] = await fn(items[i], i); } catch (error) { failed = true; throw I18N.lostFile(error, items[i].e?.path); }
-      if (failed) return;
-      onDone?.(++done, items.length);
-    }
-  };
-  return Promise.all(Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, worker)).then(() => out);
-}
 function validKnown(v, type) {
   const d = v?.dm100;
   if (!d || d.type !== type || !/^[0-9a-f]{64}$/.test(v.sha256 || '')) return false;
@@ -174,7 +160,7 @@ function speexInfo(bytes, path) {
 }
 const AUDIO_FIELDS = { mp2: ['codec', 'rate', 'samples', 'frames', 'last_frame', 'frame_size', 'trailing'], speex: ['codec', 'rate', 'samples', 'frames', 'frame_bytes', 'mode'] };
 const audioFields = (x) => x.empty ? { empty: true } : Object.fromEntries(AUDIO_FIELDS[x.codec].map((k) => [k, x[k]]));
-async function indexEntries(entries, onProgress, options = {}) {
+async function indexEntries(entries, onProgress, options = {}, { READ_CONCURRENCY, mapLimit }) {
   const roots = new Set(), records = [], screens = [], configs = [], skipped = [];
   for (const e of entries) {
     const s = stampOf(e.path);

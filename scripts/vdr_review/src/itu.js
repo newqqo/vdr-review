@@ -22,7 +22,6 @@ const AUDIO_RE = /^(\d{1,2})\.itu$/i, NMEA_RE = /^m(\d{2})\.txt$/i, PCM_RE = /^(
 const BLOCK = 86, SAMPLES = 320, RATE = 16000, BIT_RATE = 32000;
 const BLOCK_HEAD = [0x00, 0x7d, 0x00, 0x00, 0x00, 0x50];
 const MAX_SPREAD_S = 0.5;
-const READ_CONCURRENCY = 4;
 
 const u16 = (b, o) => b[o] | b[o + 1] << 8;
 const u32 = (b, o) => (b[o] | b[o + 1] << 8 | b[o + 2] << 16 | b[o + 3] << 24) >>> 0;
@@ -140,19 +139,6 @@ function layoutChannel(files, rate) {
   return runs(files, rate, 'stamp', MAX_SPREAD_S).map(r => ({ first_utc: new Date(r[0].stamp).toISOString(), files: r.length, ...centre(r, rate, 'stamp') }));
 }
 
-function mapLimit(items, limit, fn, onDone) {
-  const out = new Array(items.length);
-  let next = 0, done = 0, failed = false;
-  const worker = async () => {
-    while (!failed && next < items.length) {
-      const i = next++;
-      try { out[i] = await fn(items[i], i); } catch (error) { failed = true; throw I18N.lostFile(error, items[i].e?.path); }
-      if (failed) return;
-      onDone?.(++done, items.length);
-    }
-  };
-  return Promise.all(Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, worker)).then(() => out);
-}
 function validKnown(v) {
   const x = v?.itu;
   if (!x || !/^[0-9a-f]{64}$/.test(v.sha256 || '')) return false;
@@ -161,7 +147,7 @@ function validKnown(v) {
     && (x.lost === undefined || Array.isArray(x.lost) && x.lost.every((r, i) => Array.isArray(r) && Number.isInteger(r[0]) && Number.isInteger(r[1]) && r[0] >= (i ? x.lost[i - 1][1] : 0) && r[1] > r[0] && r[1] <= x.blocks));
 }
 
-async function indexEntries(entries, onProgress, options = {}) {
+async function indexEntries(entries, onProgress, options = {}, { READ_CONCURRENCY, mapLimit }) {
   const roots = new Set(), audioFiles = [], logs = [], skipped = [], configs = [];
   const pcm = {};
   for (const e of entries) {
