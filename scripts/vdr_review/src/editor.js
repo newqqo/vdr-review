@@ -18,8 +18,8 @@ const TYPED=typeof module!=='undefined'&&module.exports?require('./typed.js'):ro
 const WAVES=typeof module!=='undefined'&&module.exports?require('./waves.js'):root.VDRWaves;
 /** @type {typeof import('./srt.js')} */
 const SRT=typeof module!=='undefined'&&module.exports?require('./srt.js'):root.VDRSrt;
-/** @type {typeof import('./export_text.js')} */
-const TEXTS=typeof module!=='undefined'&&module.exports?require('./export_text.js'):root.VDRTextFiles;
+/** @type {typeof import('./handin.js')} */
+const HANDIN=typeof module!=='undefined'&&module.exports?require('./handin.js'):root.VDRHandIn;
 /** @type {typeof import('./lines.js')} */
 const LINES=typeof module!=='undefined'&&module.exports?require('./lines.js'):root.VDRLines;
 // A speaker-suggestion file is outside input: check every entry before it replaces the current
@@ -779,15 +779,6 @@ function toggleUnclear(c){
 }
 // Which lines a button above the typing box has just marked: it can be more than the one looked at.
 function sayMarked(mark,on,lines){flash(()=>tr(on?'markedLines':'unmarkedLines',{mark:ui(mark),lines:lines.map(c=>brief(c,12)).join(tr('listSep'))}));}
-// 摘錄與整段匯出共用來源／時間／處理參數清單，不產生無來源的音檔。
-// Where people answer at once a line's start and end are estimated: enough room to hold all of it.
-const CLIP_ROOM=0.5;
-async function clipWav(c,enh){flash(()=>tr('clipBusy'));
- try{const start=Math.max(0,c.start-CLIP_ROOM),end=Math.min(ctx.dur||Infinity,c.end+CLIP_ROOM);
-  if(end<=start)throw editorError('clipOutside');
-  await ctx.exportClip(chOf(c.id),start,end,enh);
-  flash(()=>tr(enh?'clipEnhanced':'clipOriginal'));
- }catch(err){flash(()=>err.uiKey==='exportCancelled'?errorText(err):tr('clipFailed',{message:errorText(err)}));}}
 // ---- 本句操作 ----
 // What the buttons do to the lines is in lines.js. Here is one entry for each: it gives back the line to show and what to say, or
 // nothing when there was nothing to do; then it has said why, and there is no step to take back.
@@ -871,7 +862,7 @@ function act(a){
  finishCompose();flushTyping();
  const c=find(active);
  if(!c&&a!=='add'){flash(()=>ui('action.chooseCue'));return;}
- if(a==='clip'||a==='clipE'){clipWav(c,a==='clipE');return;}
+ if(a==='clip'||a==='clipE'){handIn.clip(c,chOf(c.id),a==='clipE');return;}
  const ch=a==='add'?lineChannel():chan(),arr=linesOn(ch),i=arr.indexOf(c),beside=a==='merge'?arr[i+1]:a==='mergeP'?arr[i-1]:null;
  // The time of an imported line is settled first: what is made of it would take the wrong time along.
  if(!['setS','setE','del','add'].includes(a)&&(c.timing_review||beside?.timing_review)){flash(()=>tr('timingFirst'));return;}
@@ -1195,62 +1186,13 @@ document.addEventListener('keydown',e=>{
  // Letters typed with no field in use are the transcript, not lost.
  if(e.key?.length===1&&e.key!==' '&&typeof e.target?.closest==='function'&&!e.target.closest((TICK.test(e.target.type)?'':'input,')+'textarea,select,dialog,[contenteditable],[role=menu],.leaflet-container'))compose.focus({preventScroll:true});
 });
-function dlBlob(name,blob){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000)}
-// What became of an export stands above its buttons too, until the next one is pressed: a page shows nothing of a download by itself.
-const answer=m=>{flash(m,12);ownText($('exportSaid'),flashContent);};
-$('exportOptions').addEventListener('click',e=>{if(e.target.closest('button,#exportOptions>summary'))ownText($('exportSaid'),'');},true);
-const downloaded=(name,key='exported')=>answer(()=>tr(key,{name}));
-const dl=(name,text,type,key)=>{dlBlob(name,new Blob(['﻿'+text],{type}));downloaded(name,key);};
-const texts=TEXTS.create({lines:()=>/** @type {any} */(state),channels:CH,name:()=>ctx.NAME,duration:()=>ctx.dur,offset:OFS,elapsed:fmtT2,date:fmtDate,gaps:GAPS,pending:PENDING,ship:()=>ctx.shipState});
+// ---- 交出成果（handin.js） ----
 const projectName=()=>ctx.NAME+tr('projectSuffix');
-/** @type {typeof import('./report.js')} */
-const report=typeof module!=='undefined'&&module.exports?require('./report.js'):root.VDRReport;
-const reviewSheet=(data,channels=CH)=>report.summarize(data,{channels,name:ctx.NAME,named,
- duration:ctx.dur,unresolved:ctx.unresolvedNotes?.()||[]});
-const dialog=$('handoffDialog');
-// The package has the subtitles and the sound of every channel with lines, whichever one is chosen; without any line, of the chosen one.
-// More sound than a ZIP holds: of one channel.
-function packed(){
- const said=CH.map(x=>[x,texts.srt(x)]).filter(([,text])=>text),all=said.length?said.map(([x])=>x):[sel.value];
- return {said,sounds:ctx.bundleFits?.(all)===false?[all.includes(sel.value)?sel.value:all[0]]:all};
-}
-function previewHandoff(){
- const {said,sounds}=packed();
- $('handoffPreview').innerHTML=report.overview(reviewSheet(projectPayload()),sounds,said.map(([x])=>x));
-}
-$('reviewHandoff').onclick=()=>{
- if(composeIME||writingIME)return;
- au.pause();finishCompose();flushTyping();previewHandoff();ownText($('handoffSaid'),'');dialog.showModal();dialog.scrollTop=0;
-};
-// Saving and the steps back and forward work here too: the browser has other uses for these keys.
-dialog.onkeydown=e=>{const command=(e.ctrlKey||e.metaKey)&&/^s$/i.test(e.key)||e.altKey&&/^Arrow(Left|Right)$/.test(e.key);if(!command)e.stopPropagation();};
-dialog.onclose=()=>{$('handoffPreview').textContent='';};
-$('closeHandoff').onclick=()=>dialog.close();
-$('packNow').onclick=()=>{if(!$('exBundle').disabled){dialog.close();$('exBundle').click();}};
-$('exReport').onclick=$('exSheet').onclick=()=>{
- finishCompose();flushTyping();const sheet=reviewSheet(projectPayload());
- dl(ctx.NAME+'_'+sheet.text('sheet'),report.printable(sheet),'text/html;charset=utf-8','sheetExported');
-};
-async function copyLines(sheet){
- const table=report.table(sheet),count=table.count;
- if(!count){answer(()=>tr('copyNone'));return;}
- await UTIL.toClipboard(table,$('exCopy').ownerDocument);answer(()=>tr('copied',{count}));
-}
-const copying=job=>async()=>{finishCompose();flushTyping();try{await copyLines(job());}catch(e){answer(()=>tr('copyFailed',{message:errorText(e)}));}};
-$('exCopy').onclick=copying(()=>reviewSheet(projectPayload()));
-// The lines of the channels ticked in "Export" that are spoken in the range chosen there, whole.
-$('exportCopy').onclick=copying(()=>{
- const sheet=reviewSheet(projectPayload(),ctx.exportRange.channels()),[from,to]=ctx.exportRange.seconds();
- sheet.rows=sheet.rows.filter(({c})=>c.end>from&&c.start<to);
- return sheet;
-});
-$('exSrt').onclick=()=>{finishCompose();flushTyping();dl(texts.srtName(sel.value),texts.srt(sel.value),'text/plain');};
-$('exCsv').onclick=()=>{
- finishCompose();flushTyping();
- const name=ctx.NAME+tr('csvSuffix'),file=/** @type {any} */(texts.csv()(VDRProject.yieldTask)),send=blob=>{dlBlob(name,blob);downloaded(name);};
- if(file instanceof Blob)send(file);
- else return file.then(send);
-};
+const handIn=HANDIN.create({$,rec:ctx,write:ownText,say:flash,named,
+ sound:{gaps:GAPS,pending:PENDING},time:{elapsed:fmtT2,date:fmtDate,offset:OFS},
+ work:{lines:()=>state,name:projectName,now:projectPayload,handOver,composing:()=>composeIME||writingIME,
+  finish(keep){finishCompose();if(keep)save();else flushTyping();}}});
+// ---- 儲存與開啟案件 ----
 // looking: a case file somebody else saved into is being read; nothing is saved until that is settled.
 let looking=false;
 $('saveP').onclick=()=>{if(looking){flash(()=>tr('saveBusy'));return;}return saveCase();};
@@ -1274,29 +1216,6 @@ async function saveCase(){finishCompose();save();
  status();}
 // Moved away or deleted: the next save asks for a file.
 function lostFile(){const name=files.handle().name||projectName();files.drop(name);flash(()=>tr('fileLost',{name}));}
-$('exBundle').onclick=async()=>{finishCompose();save();const button=$('exBundle');button.disabled=true;answer(()=>tr('bundleBusy'));
- try{const d=VDRProject.serializeProject(handOver()),csv=texts.csv(true),{said,sounds}=packed();
-  // Use the serialized project as a frozen snapshot. Later edits, locale
-  // changes and clock corrections must not leak into a long-running export.
-  const sheet=reviewSheet(JSON.parse(d)),[title,notes,suffix]=['bundleTitle','bundleNotes','bundleSuffix'].map(key=>tr(key));
-  const table=/** @type {any} */({name:tr('bundleCsv')}),readme=/** @type {any} */({name:tr('bundleReadme')}),filesToSend=[
-   {name:projectName(),data:d},
-   table,
-   ...(said.length?said:[[sel.value,'']]).map(([x,text])=>({name:texts.srtName(x),data:'\uFEFF'+text})),
-   readme];
-  const events=ctx.investigationEventsCsv(true);
-  let name='',wavs=/** @type {string[]} */([]),left=/** @type {{channel:string,error:any}[]} */([]);
-  await ctx.bundleEntries(sounds,async(entries,check,receipts,missing)=>{
-   wavs=receipts.map(r=>r.channel);left=missing;
-   table.data=await csv(check);
-   readme.data='\uFEFF'+title+'\r\n\r\n'+report.facts(sheet,wavs,missing)+'\r\n'+notes+'\r\n'+sheet.text('handoff')+'\r\n';
-   filesToSend.push({name:sheet.text('sheet'),data:report.printable(sheet,receipts)},
-    {name:sheet.text('events'),data:'\uFEFF'+(typeof events==='function'?await events(check):events)});
-   const checked=await VDRProject.withChecksums([...filesToSend,...entries],check);
-   const blob=await VDRProject.zipEntries(checked);
-   await check();(ctx.downloadArchive || dlBlob)(name=ctx.NAME+'_'+wavs.join('-')+suffix,blob);
-  });answer(()=>[...left.map(x=>ui('report.noWav',{ch:x.channel,reason:errorText(x.error)})),tr('exported',{name})].join(' '));
- }catch(e){answer(()=>e.uiKey==='exportCancelled'?errorText(e):tr('bundleFailed',{message:errorText(e)}));}finally{button.disabled=false;}};
 // Validate every field and the source binding before touching the current case.
 function prepareImport(d,allowLegacy=false){const valid=VDRProject.validateImport(d,ctx.recordingId,{allowLegacy,...SAME});
  return {...valid,replaced:Array.isArray(valid.replaced)?valid.replaced:[],state:alignValidated(valid.state,shiftFrom(valid.t0_utc,T0)),spks:valid.spks||DEFAULT_SPK.slice(),spkColor:valid.spkColor||{},
@@ -1698,8 +1617,8 @@ function refreshLanguage(){
  timingLabel();updProg();renderComposer();playIcons();drawStrip();drawWave();status();
  if(Date.now()<flashUntil&&flashContent)$('edsave').textContent=$('edsave').title=flashContent();
 }
-const disposeI18n=VDRI18n.onChange(()=>{refreshLanguage();if(dialog.open)previewHandoff();});
- return {state:()=>state,listed,clockMoved:srtImport.clockMoved,render:()=>render(true),changed:save,dirty:files.dirty,downloaded,disposeI18n,stopCache,caching:()=>!cacheOff&&cacheOK,leave(){finishCompose();flushTyping();leaving=true;},goBack,refreshMedia(){drawStrip();drawWave();},nudge};
+const disposeI18n=VDRI18n.onChange(()=>{refreshLanguage();handIn.refreshLanguage();});
+ return {state:()=>state,listed,clockMoved:srtImport.clockMoved,render:()=>render(true),changed:save,dirty:files.dirty,downloaded:handIn.downloaded,disposeI18n,stopCache,caching:()=>!cacheOff&&cacheOK,leave(){finishCompose();flushTyping();leaving=true;},goBack,refreshMedia(){drawStrip();drawWave();},nudge};
 }
 const api={init,createFileSession,checkSuggestions,settleTimings};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.Editor=api;

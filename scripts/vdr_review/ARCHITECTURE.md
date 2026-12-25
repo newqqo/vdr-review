@@ -64,6 +64,7 @@ English version below.
 | | `view_coverage.js` | 「資料檢核」的圖：各聲道、儀器數值、AIS 與畫面在哪些時段有資料；比平常間隔長得多才算缺口。可在 Node 載入。 |
 | | `export_range.js` | 「匯出」裡選的起訖與聲道，音檔、逐字稿和影片共用。 |
 | | `export_text.js` | 逐字稿的文字檔：核聽表 CSV（每句一列，附當時的船況）與字幕 SRT。句子由 `editor.js` 提供。可在 Node 載入。 |
+| | `handin.js` | 交出成果：可列印核聽表、複製到 Word／Excel、核聽成果（ZIP）、交接檢查、表格 CSV、字幕與一句的錄音，以及說明做好了哪個檔。表與字幕的內容由 `report.js` 與 `export_text.js` 寫，聲音由 `export_wav.js` 做；由 `editor.js` 建立。可在 Node 載入。 |
 | | `export_wav.js` | 匯出聲道 WAV、轉錄時間對照與來源清單（ZIP，可含多個聲道）。 |
 | | `export_video.js`、`mp4.js` | 把一段時間畫成影片：畫面、AIS 船位圖、船況、勾選聲道的逐字稿與聲音，用瀏覽器的 WebCodecs 編碼；`mp4.js` 只排 MP4 檔案結構，可在 Node 測試。 |
 
@@ -81,7 +82,7 @@ English version below.
 1. **選資料夾**（`start.js` 第 1 段）：`selectEntries` 交給 `VDR.indexEntries`，由 `vdr.js` 與各格式模組辨識格式、建立錄音、Log 與畫面的索引，並算每個檔的 SHA-256。同一資料夾沒變時，`local.js` 從 IndexedDB 取回上次的索引；錄音識別碼（`recordingIdentity`）由檔案清單與內容雜湊算出。
 2. **選時段**（`start.js` 第 2 段）與 **AIS CSV**（`app.js` 第 3 段，`gatehouse.js`）。
 3. **載入**（`app.js` 第 4 段）：`start.begin()` 交出起訖、事故時間與案件名稱，選好的錄音（`cls`、`cover`、索引）在 `S`；接著讀時段前後的 NMEA（`VDR.parseLog` → `navSeries`、`decodeAis`、`conningSeries`、`sourceIndex`）、畫面清單（必要時由 integrity worker 核對）、各格式的附加資料；建立 `VDRStream.createStoreAsync`，它在需要某段聲音時呼叫 `decodeChannel`，把紀錄送進音訊 Worker 池解碼，並核對雜湊與樣本數。
-4. **主畫面**（`startMain`）：建立各畫面模組。播放時 `tick()` 依序呼叫地圖、曲線、雷達、數位輸入、操船、事件、原始句子、船況的更新；音訊解碼有進度時 `S.refresh` 更新資料狀況與逐字稿波形。逐字稿編輯由 `editor.js` 負責，匯出由 `export_wav.js` 與 `project.js` 負責。
+4. **主畫面**（`startMain`）：建立各畫面模組。播放時 `tick()` 依序呼叫地圖、曲線、雷達、數位輸入、操船、事件、原始句子、船況的更新；音訊解碼有進度時 `S.refresh` 更新資料狀況與逐字稿波形。逐字稿編輯由 `editor.js` 負責，匯出由 `handin.js`、`export_wav.js` 與 `project.js` 負責。
 
 ## 建置
 
@@ -175,6 +176,7 @@ the build and tests work, and where a new VDR format plugs in. See [GUIDE.en.md]
 | | `view_coverage.js` | The chart in "Data check": when each sound channel, kind of value, AIS and screen was recorded. A silence is a gap only when it is long for that source. Loads in Node. |
 | | `export_range.js` | The times and channels chosen in "Export", shared by the audio, the transcript and the video. |
 | | `export_text.js` | The transcript as text files: the review CSV, a row for each line with the ship's values at that moment, and the subtitles (SRT) of a channel. The lines come from `editor.js`. Loads in Node. |
+| | `handin.js` | What is handed in: the printable transcript, the table for Word and Excel, the results package (ZIP), the handover check, the review CSV, the subtitles and the sound of one line, and the messages that name the file made. `report.js` and `export_text.js` write what stands in the files, `export_wav.js` makes the sound; created by `editor.js`. Loads in Node. |
 | | `export_wav.js` | Channel WAV export with the alignment file and the source receipt; one ZIP for several channels. |
 | | `export_video.js`, `mp4.js` | Draws a stretch of time as a video: screens, an AIS plot, the ship's state, the transcript and sound of the channels ticked, encoded by the browser's WebCodecs. `mp4.js` only lays out the MP4 file and is testable in Node. |
 
@@ -205,7 +207,8 @@ Views are created in the same order as before the split, so event listeners are 
    pool and checks hashes and sample counts.
 4. **Main screen** (`startMain`): creates the views. On playback `tick()` updates the map, plot, screens, digital
    inputs, conning, events, raw sentences and ship state in turn; `S.refresh` reports decoding progress to the data
-   status and the editor's waveforms. `editor.js` handles transcripts; `export_wav.js` and `project.js` handle exports.
+   status and the editor's waveforms. `editor.js` handles transcripts; `handin.js`, `export_wav.js` and `project.js`
+   handle exports.
 
 ## Build
 

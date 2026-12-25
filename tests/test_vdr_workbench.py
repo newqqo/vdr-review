@@ -394,7 +394,7 @@ def test_delete_button_is_a_direct_nonadvanced_selected_sentence_control():
 
 
 def test_primary_runtime_transcription_labels_are_not_tied_to_a_specific_service():
-    for name in ["app.html", "app.js", "editor.js"]:
+    for name in ["app.html", "app.js", "editor.js", "handin.js"]:
         source = Path(SRC, name).read_text(encoding="utf-8")
         assert not re.search(r"meeting\s*ink", source, re.IGNORECASE), name
     markup = WorkbenchMarkup()
@@ -490,7 +490,7 @@ def test_workspace_separators_are_keyboard_operable_and_outside_case_data():
     # The layouts' names, the lock and the file are buttons in one menu; nothing of it reaches the case.
     for identity in ("layoutSave", "layoutLock", "layoutExport", "layoutImport", "layoutSecond"):
         assert markup.nodes[identity]["tag"] == "button" and markup.nodes[identity]["details"] == ["layoutMenu"]
-    for name in ("editor.js", "project.js", "report.js", "stream.js"):
+    for name in ("editor.js", "handin.js", "project.js", "report.js", "stream.js"):
         assert "vdrreview:layout" not in Path(SRC, name).read_text(encoding="utf-8")
 
 
