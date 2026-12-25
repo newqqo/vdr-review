@@ -414,8 +414,7 @@ const cases = {
     // A folder opened before gets back what was kept with it, except for what is typed meanwhile; so does one of several recordings in a folder.
     const all = ['tz', 'evtdate', 'evt', 'span', 'wstart', 'wend', 'cname'], kept = { tz: '9', evtdate: '2030-01-01', evt: '09:03', span: '1', wstart: '2030-01-01 09:02:00', wend: '2030-01-01 09:04:00', cname: 'SYNTHETIC' };
     const again = async values => {
-      const p = open(), files = minutes(6, ms => [g726('A1', ms), g726log(ms)]); for (const f of files) f.delay = () => wait(5);
-      p.S.entries = files.map(f => ({ path: f.webkitRelativePath, file: f, size: f.size, modified: f.lastModified }));
+      const p = open(), files = minutes(6, ms => [g726('A1', ms), g726log(ms)]); await p.pick(files); for (const f of files) f.delay = () => wait(5);
       for (const id of all) p.$(id).value = kept[id];
       p.$('dirsum').dispatchEvent({ type: 'click', target: { id: 'indexFresh', closest: () => null } });
       for (const id of all) p.$(id).value = { tz: '9', span: '30' }[id] || ''; await wait(1);
