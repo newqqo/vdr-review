@@ -72,9 +72,11 @@ function create(deps) {
   window.addEventListener('resize', () => { height.reset(); reserve(); });
   // Read after the browser has laid out the page. Reading it at every change of a value would make the browser lay out the page there and then.
   if (typeof ResizeObserver === 'function') new ResizeObserver(() => { if (widest) height.grow(); else reserve(); }).observe($('shipNow'));
+  /** In the strip a word goes with the abbreviations; the exports keep these alone. */
+  const NAMES = /^(?:hdg|cog|sog|stw)$/;
   const strip = t => shipItems(t).map(([key, label, value, report, shown]) => key === 'alerts'
       ? '<button type="button" class="sn alerts' + (!value.startsWith('0') ? ' on' : '') + '" title="' + esc(tr('now.alertsHint', { minutes: VDR.ALERT_STALE_MS / 60000 })) + '"><span class="k">' + esc(label) + '</span> <b>' + esc(shown || value) + '</b></button>'
-      : '<span class="sn" data-k="' + esc(key) + '" title="' + esc(reportInfo(report, t)) + '"><span class="k">' + esc(label) + '</span> <b>' + esc(shown || value) + '</b></span>').join('');
+      : '<span class="sn" data-k="' + esc(key) + '" title="' + esc(reportInfo(report, t)) + '"><span class="k">' + esc(NAMES.test(key) ? tr('now.' + key) : label) + '</span> <b>' + esc(shown || value) + '</b></span>').join('');
 
   function shipTick(t) {
     const h = strip(t), first = !shipLast;

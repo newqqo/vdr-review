@@ -163,10 +163,10 @@ details.files summary{cursor:pointer;color:var(--mut);font-size:13px}details.fil
 .er{border:1px solid #e3e9e7;border-left:5px solid var(--c,#b8c2c0);border-radius:6px;padding:4px 8px 6px;margin:6px 0;background:#fff;transition:background .15s}
 .er:hover{border-color:#cdd8d5}.er.cur{background:#f0f7f5}.er.act{outline:2px solid var(--acc);outline-offset:1px}.er.ovl{background-image:linear-gradient(90deg,#eef4ff,#fff 60%)}
 .er.is-playing{background:#d9f1ec;background-image:none;border-color:#0d7468;box-shadow:inset 0 0 0 1px #0d7468}.er.is-playing .tx{color:#103e37}
-.cue-playstate{display:inline-block;white-space:nowrap;background:#0d7468;color:#fff;border-radius:4px;padding:1px 7px;font-size:12px;font-weight:700}.cue-playstate[hidden]{display:none}.er.cur:not(.is-playing) .cue-playstate{background:#dce9e5;color:#395c53}
+.cue-playstate{display:inline-block;white-space:nowrap;background:#0d7468;color:#fff;border-radius:4px;padding:1px 7px;font-size:12px;font-weight:700}.cue-playstate[hidden]{display:none}.er.cur:not(.is-playing) .cue-playstate{background:#dce9e5;color:#395c53}#edlist .er.typing .cue-playstate{background:transparent;color:inherit;box-shadow:inset 0 0 0 1px currentColor}
 .ehd{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;font-size:12.5px;margin-bottom:2px}
 .etime{border:0;background:#eef3f2;border-radius:5px;padding:1px 8px;min-height:24px;font:12.5px ui-monospace,Consolas,monospace;cursor:pointer}.etime:hover{background:#dbe9e6}
-.elt{font:12px ui-monospace,Consolas,monospace;color:var(--mut)}
+.elt{font:12px ui-monospace,Consolas,monospace;color:var(--mut)}body:not(.editing) .elt{display:none}
 .espk{font-weight:700;color:var(--c)}.eno{margin-left:auto;color:#7d8b88;font:12px ui-monospace,Consolas,monospace}
 .est{font-size:12px;border-radius:4px;padding:0 5px}
 .esug{font-size:12px;border:1px dashed #9aa9a6;background:#fff;color:#5b6b6f;border-radius:4px;padding:0 6px;cursor:pointer}.esug.hi{border-style:solid;border-color:var(--acc);color:var(--acc)}.esug:hover{background:#e9f2f0}
@@ -175,7 +175,7 @@ details.files summary{cursor:pointer;color:var(--mut);font-size:13px}details.fil
 .er .tx:hover{border-color:#e3e9e7}.er .tx:focus{border-color:var(--acc);background:#fff;outline:none}
 .eorig{font-size:12px;color:#8a9a97;padding:0 6px}.empty{color:var(--mut);padding:20px;text-align:center}
 kbd{border:1px solid #cdd8d5;border-bottom-width:2px;border-radius:3px;padding:0 4px;font-size:12px;background:#fff}
-.tc{border:1px solid #e8a317;background:#fff8e6;color:#8a5a00;border-radius:999px;padding:0 10px;font-size:13px;cursor:pointer;min-height:24px}
+.tc{border:1px solid var(--grid);background:var(--paper);color:var(--mut);border-radius:999px;padding:0 10px;font-size:13px;cursor:pointer;min-height:24px}
 input[type=checkbox]{width:16px;height:16px;margin:0 3px 0 0;vertical-align:-3px;accent-color:var(--acc)}
 label:has(>input[type=checkbox]){display:inline-flex;align-items:center;min-height:24px}.tc.ok{border-color:#2f9e44;background:#ebf8ee;color:#22753a}
 #tcpanel{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13.5px;background:#fff8e6;border:1px solid #f0d9a0;border-radius:6px;padding:6px 10px;margin:4px 0}#tcpanel[hidden]{display:none}#tcgps{flex-basis:100%}
@@ -518,7 +518,7 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
 #edtool>span.adv{line-height:2.1}
 #edtool>button{min-height:24px}
 #projectImportPanel{position:absolute;z-index:10;inset:5% 0 auto;max-height:86%!important;box-shadow:0 10px 32px #132f4336;overflow-wrap:anywhere}
-#edlist{overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;box-sizing:border-box;padding:3px 9px 12px;scroll-padding:6px}
+#edlist{overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;box-sizing:border-box;padding:3px 9px 40px;scroll-padding:6px}
 #edpanel>#edlist{flex:1 0 140px;min-height:140px;min-width:0}
 #edlist:focus-visible{outline-offset:-3px}
 #edlist .er{margin:4px 0;padding:5px 8px 4px;border-left-width:3px}
@@ -526,6 +526,7 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
 @supports (field-sizing:content){.er .tx{field-sizing:content;height:auto!important}}
 #edlist .etime{color:#294e63;background:#e8f0f4;border:0;min-height:24px}
 #edlist .etime:hover{color:#075f5d;background:#c8eae4}
+#edlist .etime.moved{animation:moved 3s}@keyframes moved{0%,75%{background:#ffe08a;color:#3d2c00}}
 #edlist .eno,#edlist .eorig{color:#526c76}
 #edlist .er>#edtool{margin:6px 0 2px;background:#f6faf9;border-color:#cfe3df}
 #edlist.compact .er>#edtool{grid-column:1/-1}
@@ -579,7 +580,7 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
 }
 @container editor (max-width:470px){
  .ed-actions{margin-left:0}
- #edlist{padding:4px 6px}
+ #edlist{padding:4px 6px 40px}
  .review-route{gap:4px}
  .edfoot>details>summary{padding:4px 2px}
 }
@@ -783,7 +784,7 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
   <div id="soundMix"><div class="sound-head" data-i18n="ui.heardTogether">同時聽</div><div id="soundChannels"></div></div></div></details>
  <select id="edrate" aria-label="播放速度" data-i18n-aria-label="ui.playbackRate" title="播放速度" data-i18n-title="ui.playbackRateHint"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option></select>
  <select id="playMode" aria-label="播放方式" data-i18n-aria-label="ui.playMode" title="略過靜音：兩秒以上沒有聲音就跳過。逐段停：說完一段就停，空白鍵播下一段；打字中再播，重聽同一段。" data-i18n-title="ui.playModeHint"><option value="all" selected data-i18n="ui.playAll">連續</option><option value="skip" data-i18n="ui.playSkip">略過靜音</option><option value="parts" data-i18n="ui.playParts">逐段停</option></select>
- <span class="clock-pair"><span class="clock" id="clock" title="校正後時間；未校正時等於依檔名推定的時間" data-i18n-title="ui.correctedClock">--:--:--</span><small id="clockDate"></small></span><button id="tcbtn" class="tc" aria-controls="tcpanel" aria-expanded="false" title="錄音時間校正" data-i18n="ui.uncalibrated" data-i18n-title="ui.calibration">未校時</button>
+ <span class="clock-pair"><span class="clock" id="clock" title="VDR 時間；填了校正量後是校正後的時間" data-i18n-title="ui.correctedClock">--:--:--</span><small id="clockDate"></small></span><button id="tcbtn" class="tc" aria-controls="tcpanel" aria-expanded="false" title="錄音時間校正" data-i18n="ui.recorderTime" data-i18n-title="ui.calibration">VDR 時間</button>
  <span class="step-buttons"><button data-j="-10" title="倒退10秒" data-i18n-title="ui.back10">−10</button><button data-j="-3" title="倒退3秒" data-i18n-title="ui.back3">−3</button><button data-j="3" title="前進3秒" data-i18n-title="ui.forward3">＋3</button><button data-j="10" title="前進10秒" data-i18n-title="ui.forward10">＋10</button></span>
  <span id="playelapsed" class="note">00:00 / 00:00</span><button type="button" id="mark" class="mark-now" title="在這一刻記一筆事件筆記：旁邊會開一個欄位寫說明，Enter 記下，Esc 取消（筆記在「航行曲線」）" data-i18n-title="ui.markNowHint"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 3h12v18l-6-4-6 4z"/></svg><span data-i18n="ui.markNow">記下此刻</span></button><span id="markPop" class="legend-pop mark-pop" hidden><span id="markAt" class="note"></span><input id="markText" type="text" size="26" autocomplete="off" aria-label="這一刻的說明（可空白）；Enter 記下，Esc 取消" data-i18n-aria-label="ui.markTextLabel" placeholder="這一刻的說明（可空白）" data-i18n-placeholder="ui.markTextHint"></span><span id="playstatus" class="note" role="status"></span>
  <label class="jump-time"><input id="go" placeholder="YYYY-MM-DD hh:mm:ss" data-i18n-placeholder="ui.dateTime" size="18" title="輸入日期與時間，例如 2026-01-01 00:10:00，或只輸入時間（00:10 或 00:10:00）。輸入 +1:20 表示從本次範圍開始算 1 分 20 秒。按 Enter 跳轉。" data-i18n-title="ui.jumpHint" aria-label="跳至日期時間" data-i18n-aria-label="ui.jumpDateTime"><button id="gobtn" data-i18n="ui.jump">跳轉</button></label>
@@ -792,7 +793,7 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
 <div id="exportJob"><span id="exportstatus" class="note" role="status"></span><button type="button" id="exportCancel" class="chip ghost" data-i18n="ui.exportCancel" hidden>取消匯出</button></div>
 </div>
 <div id="tcpanel" hidden><b data-i18n="ui.calibration">錄音時間校正</b> <span id="tceq" data-i18n="ui.clockEquation">錄音時間＝檔名推定時間 ＋</span> <input id="tcofs" type="text" inputmode="decimal" autocomplete="off" style="width:72px" aria-labelledby="tceq"> <span data-i18n="ui.seconds">秒</span>
- <label><span data-i18n="ui.basis">依據</span> <input id="tcbasis" size="30" placeholder="例：VTS錄音 18:27:14 呼叫，兩邊對時" data-i18n-placeholder="ui.basisExample"></label><button id="tcok" data-i18n="ui.apply">套用</button><button id="tcclr" data-i18n="ui.clear">清除</button>
+ <label><span data-i18n="ui.basis">依據</span> <input id="tcbasis" size="60" placeholder="例：VTS錄音 18:27:14 呼叫，兩邊對時" data-i18n-placeholder="ui.basisExample"></label><button id="tcok" data-i18n="ui.apply">套用</button><button id="tcclr" data-i18n="ui.clear">清除</button>
  <div id="tcgps" class="note" hidden></div>
  <div class="utc-pair"><span><span data-i18n="ui.utcSource">錄音 UTC</span>　<time id="sourceUtc"></time></span><span><span data-i18n="ui.utcApplied">套用校時後 UTC</span>　<time id="correctedUtc"></time></span></div>
  </div>
@@ -891,8 +892,9 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
   <div id="edtoolHome" hidden><div id="edtool" class="off" role="group" aria-label="本句操作" data-i18n-aria-label="ui.lineActions">
    <span id="tlabel" class="adv"></span>
    <button id="edpp" title="暫停／繼續（Esc）" data-i18n="ui.resume" data-i18n-title="ui.toggleHint">▶ 繼續播放</button>
-   <input id="ts" class="adv" title="起（從載入時段的開頭算起，分:秒）" data-i18n-title="ui.startHint"><button data-a="setS" title="起點設為目前播放位置" data-i18n="ui.startNow" data-i18n-title="ui.startNowHint">起＝現在</button>
-   <input id="te" class="adv" title="迄（從載入時段的開頭算起，分:秒）" data-i18n-title="ui.endHint"><button data-a="setE" title="迄點設為目前播放位置" data-i18n="ui.endNow" data-i18n-title="ui.endNowHint">迄＝現在</button>
+   <input id="ts" class="adv" title="起（從載入時段的開頭算起，分:秒）" data-i18n-title="ui.startHint"><button data-a="setS" title="這一句的開始時間改成目前播放位置" data-i18n="ui.startNow" data-i18n-title="ui.startNowHint">開始＝播放位置</button>
+   <input id="te" class="adv" title="迄（從載入時段的開頭算起，分:秒）" data-i18n-title="ui.endHint"><button data-a="setE" title="這一句的結束時間改成目前播放位置" data-i18n="ui.endNow" data-i18n-title="ui.endNowHint">結束＝播放位置</button>
+    <button data-a="above" title="漏掉的話補在這一句前面" data-i18n="ui.lineAbove" data-i18n-title="ui.lineAboveHint">＋ 上面加一句</button>
    <span class="adv"><button data-a="trim" title="把起訖縮到本句範圍內第一段到最後一段聲音" data-i18n="ui.trim" data-i18n-title="ui.trimHint">修剪靜音</button>
    <span class="sep"></span>
    <button data-a="split" title="在文字游標處切開；暫停點在本句內時作為切點" data-i18n="ui.split" data-i18n-title="ui.splitHint">✂ 分割</button><button data-a="wsplit" title="依聲音活動拆句，文字依標點依序分配" data-i18n-title="ui.waveSplitHint"><b data-i18n="ui.waveSplit">依波形拆句</b></button><button data-a="auto" title="依句號、問號、驚嘆號拆成多句，時間依字數比例分配" data-i18n="ui.punctuationSplit" data-i18n-title="ui.punctuationHint">依標點拆句</button><button data-a="extract" title="將選取文字移成新句，起點＝播放位置" data-i18n="ui.extract" data-i18n-title="ui.extractHint">抽出成新句</button>

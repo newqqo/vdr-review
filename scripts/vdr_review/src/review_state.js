@@ -3,15 +3,15 @@
 (function(/** @type {any} */ root){
 'use strict';
 function parseDateTime(s,tz){
- const m=/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})[ T](\d{1,2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?$/.exec(String(s).trim());
+ const m=/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})[ T](\d{1,2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?$/.exec(String(s).normalize('NFKC').trim());
  if(!m)return null;
  const [y,mo,d,h,mi,se]=m.slice(1,7).map(x=>+(x||0)),ms=Number((m[7]||'0').padEnd(3,'0'));
  const t=Date.UTC(y,mo-1,d,h,mi,se,ms),v=new Date(t);
  if(v.getUTCFullYear()!==y||v.getUTCMonth()!==mo-1||v.getUTCDate()!==d||h>23||mi>59||se>59)return null;
  return t-tz*1000;
 }
-/** 1159 is how a time is noted by hand: with its colons. @param {string} value */
-const withColons=value=>value.trim().replace(/^(\d\d)(\d\d)(\d\d)?$/,(_,h,m,s)=>h+':'+m+(s?':'+s:''));
+/** 1159 is how a time is noted by hand: with its colons; full-width figures and colons, as an input method gives them, are plain ones. @param {string} value */
+const withColons=value=>value.normalize('NFKC').trim().replace(/^(\d\d)(\d\d)(\d\d)?$/,(_,h,m,s)=>h+':'+m+(s?':'+s:''));
 // A stamped note is unambiguous across midnight and across workstations.
 // @ anchors a mark to recorded audio. Hand-entered instrument times stay absolute.
 function noteStamp(ms, tz) {

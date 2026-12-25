@@ -699,10 +699,10 @@ def run(html: Path, executable: str, out: Path) -> dict:
         # G.726 channels group three inputs each (A1 = MIC 1-3, C1 = VHF 1-3); the radar image is placed by the time the VDR stored it.
         # The channel list and waveform rows keep the names short; where each input sits is in the tooltip and the waveform's second line.
         label, vhf = (page.locator("#ch option").nth(k).inner_text() for k in (0, 1))
-        assert label == "A1（MIC 1–3，14 kHz）" and vhf == "C1（VHF 1–3，8 kHz）", (label, vhf)
+        assert label == "A1 駕駛台（MIC 1–3，14 kHz）" and vhf == "C1 無線電（VHF 1–3，8 kHz）", (label, vhf)
         label, vhf = (page.locator("#ch option").nth(k).get_attribute("title") for k in (0, 1))
-        assert "A1（MIC 1–3" in label and "MIC 1 Synthetic console；MIC 2 Synthetic table；MIC 3 未啟用" in label, label
-        assert "C1（VHF 1–3" in vhf and "VHF 1 VHF-1；VHF 2 未啟用；VHF 3 未啟用" in vhf, vhf
+        assert "A1 駕駛台（MIC 1–3" in label and "MIC 1 Synthetic console；MIC 2 Synthetic table；MIC 3 未啟用" in label, label
+        assert "C1 無線電（VHF 1–3" in vhf and "VHF 1 VHF-1；VHF 2 未啟用；VHF 3 未啟用" in vhf, vhf
         for tool in ("wave", "event", "conning"):
             assert not page.locator(f"#{tool}Details").evaluate("e=>e.open")
         assert page.locator("#radarDetails").evaluate("e=>e.open"), "#48: the screens start open"
@@ -858,7 +858,7 @@ def run(html: Path, executable: str, out: Path) -> dict:
         # The strip under the player: heading, engine speed and the one active alert at the playback position.
         page.wait_for_function("document.getElementById('shipNow').innerText.includes('123.4°')", timeout=30000)
         ship = page.locator("#shipNow").inner_text()
-        assert "HDG 123.4°" in ship and "主機轉速 109.9 rpm" in ship and "作動中警報 1" in ship, ship
+        assert "艏向 HDG 123.4°" in ship and "主機轉速 109.9 rpm" in ship and "作動中警報 1" in ship, ship
         # Switch from conning to the event sequence. Alerts, doors, AIS text, by time; types can be filtered.
         page.locator("#toolDock [data-tab=event]").click()
         assert page.locator("#eventDetails").evaluate("n => n.open")

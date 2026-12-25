@@ -505,9 +505,11 @@ const VDRLayout = (() => {
       compose.style.height = state.composer ? state.composer + 'px' : '';
       arrange();
     }
-    // The chosen layout as it comes, or as it was saved. The others keep their changes.
+    /** All that a reset puts back, as text. */
+    const shown = () => JSON.stringify([state, ...['edcompact', 'editmode', 'mapDraw'].flatMap(id => [$(id), ...$(id).querySelectorAll('input')].map(e => e.checked))]);
+    // The chosen layout as it comes, or as it was saved. The others keep their changes. With nothing to put back, the layout the tool starts with.
     $('resetLayout').onclick = () => {
-      const { name, mine, trees: { [state.name]: changed, ...trees } } = state;
+      const { name, mine, trees: { [state.name]: changed, ...trees } } = state, was = shown();
       if (changed) remember(); else before = null;
       state = { ...usual(), name, mine, trees }; openFirst();
       VDRSecond.close();
@@ -517,7 +519,9 @@ const VDRLayout = (() => {
       }
       for (const d of /** @type {NodeListOf<HTMLDetailsElement>} */ (document.querySelectorAll('.edfoot details, #about'))) d.open = false;
       restore();
-      notice(name === MINE ? 'restoredMine' : 'restored');
+      const back = name !== DEFAULT && shown() === was;
+      if (back) { before = null; state.name = DEFAULT; openFirst(); arrange(); }
+      notice(back ? 'restoredFirst' : name === MINE ? 'restoredMine' : 'restored');
       try { if (JSON.stringify(state) === JSON.stringify(usual())) localStorage.removeItem(KEY); else save(); } catch { notice('noStore'); }
     };
     restore();

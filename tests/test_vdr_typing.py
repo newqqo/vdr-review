@@ -38,7 +38,7 @@ def test_lines_typed_after_listening_take_the_time_of_each_turn_and_undo_gives_i
  console.log(JSON.stringify({shown,first,both,undone,saved:JSON.parse(storage.get('bound-key')).state.A1.length}));
 """)
     # The time is shown before anything is typed: the last turn heard.
-    assert result["shown"] == "A1 · 08:00:13 → 08:00:14"
+    assert result["shown"] == "記在 08:00:13 → 08:00:14"
     # Alone it may be either turn, so it has both; the next line leaves it the first one.
     assert result["first"] == [["Hard to port", 9.9, 14.65, False]]
     assert result["both"] == [["Hard to port", 9.9, 12.15, False], ["Hard to port, sir", 13.4, 14.65, False]]
@@ -82,7 +82,7 @@ def test_going_back_over_two_turns_types_both_and_speech_not_heard_yet_is_never_
  await listen(66,67);au.currentTime=78;await settle();await au.play();on(79);say('Early');au.pause();
  console.log(JSON.stringify({shown,both,again,middle,early:lines().at(-1)}));
 """)
-    assert result["shown"] == "A1 · 08:00:09 → 08:00:12"
+    assert result["shown"] == "記在 08:00:09 → 08:00:12"
     assert result["both"] == [["Steady", 9.9, 12.15, False], ["Midships", 19.9, 21.15, False]]
     assert result["again"][1:3] == [19.9, 21.15] and result["middle"][1:3] == [59.9, 64.15]
     assert result["early"] == ["Early", 79, 81, False]
@@ -122,7 +122,7 @@ def test_lines_typed_for_a_part_heard_again_stay_in_it_when_more_was_heard_befor
     # The first one typed while it was still playing, and stopped right after.
     assert typing(sounds + "au.currentTime=9.5;await settle();await au.play();on(12.2);say('Hard starboard');on(13);au.pause();say('Thank you');" + lines) == [first, second]
     # What is shown before the second is typed: a guess within the part, as for one heard for the first time.
-    assert typing(again + "console.log(JSON.stringify($('edcomposeTime').textContent));") == "A1 · 08:00:10 → 08:00:12"
+    assert typing(again + "console.log(JSON.stringify($('edcomposeTime').textContent));") == "記在 08:00:10 → 08:00:12"
     # A step to the next speech, listening on, and typing from memory with nothing played: the speech that comes next.
     assert typing(again + "editor.nudge(3);say('Two five nine');" + lines)[1] == later
     assert typing(again + "await au.play();on(18.5);au.pause();say('Two five nine');" + lines)[1] == later
@@ -228,7 +228,7 @@ def test_words_after_the_beeps_of_an_alarm_do_not_get_the_time_of_the_beeps():
  sound('A1',[40,44]);tones.fill(159,160,176);await listen(39,45);say('(alarm)');
  console.log(JSON.stringify({shown,words,alarm:lines()[1]}));
 """)
-    assert result["shown"] == "A1 · 08:00:14 → 08:00:16"
+    assert result["shown"] == "記在 08:00:14 → 08:00:16"
     assert result["words"] == [["Rudder is midships now, sir", 14.9, 16.15, False]]
     assert result["alarm"] == ["(alarm)", 39.9, 44.15, False]
 
@@ -393,6 +393,18 @@ def test_repeat_plays_the_sound_just_heard_over_and_over_while_it_is_typed():
     assert result["state"] == ["true", False] and max(result["more"]) < 22.5
     # Switched off, playback goes on.
     assert result["off"] == "false" and result["after"][-1] > 23 and not result["paused"]
+
+
+def test_repeat_plays_the_time_written_beside_it():
+    result = typing(r"""
+ const choose=c=>$('edlist').events.focusin({target:{closest:()=>({dataset:{id:String(c.id)}})}}),press=a=>$('edtool').events.click({target:{closest:()=>({dataset:{a}})}});
+ sound('A1',[10,12],[20,22],[30,32]);await listen(9,12.5);say('first');await listen(12.5,22.5);say('secnd');await listen(22.5,33);say('third');
+ // A line is deleted to type it anew: the box offers its time, not that of the last words heard.
+ const c=editor.state().A1[1];choose(c);au.currentTime=c.start-.3;press('del');
+ $('edcRepeat').onclick();
+ console.log(JSON.stringify({shown:$('edcomposeTime').textContent,from:round(audioTime)}));
+""")
+    assert result == {"shown": "記在 08:00:19 → 08:00:22", "from": 19.6}
 
 
 def test_an_order_and_its_readback_spoken_at_once_share_one_time():
@@ -758,10 +770,10 @@ def test_what_a_subtitle_leaves_over_of_its_sentence_is_not_a_sentence_of_its_ow
     show = "console.log(JSON.stringify([$('edcomposeTime').textContent,...(say('Say again'),lines()).filter(c=>c[0]!=='imported').map(c=>c.slice(1,3))]));"
     # All of it has a line: another one is about what was heard last.
     whole = subtitles % "[[10.1,13],[14.6,16.5],[24.4,27],[50,52.5],[54,55.5]]"
-    assert typing(sound + whole + "await listen(9,57);" + show) == ["A1 · 08:00:53 → 08:00:56", [53.9, 56.15]]
+    assert typing(sound + whole + "await listen(9,57);" + show) == ["記在 08:00:53 → 08:00:56", [53.9, 56.15]]
     # One is missing: the line typed is that one, however long ago it was heard.
     missing = subtitles % "[[10.1,13],[24.4,27],[50,52.5],[54,55.5]]"
-    assert typing(sound + missing + "await listen(9,57);" + show) == ["A1 · 08:00:14 → 08:00:17", [14.4, 17.15]]
+    assert typing(sound + missing + "await listen(9,57);" + show) == ["記在 08:00:14 → 08:00:17", [14.4, 17.15]]
     # Someone else who was only starting to speak when the listening stopped is not left over.
     assert typing("sound('A1',[10,14]);" + subtitles % "[[10,13]]" + "await listen(9,13.5);" + show)[1] == [12.9, 13.65]
 
@@ -879,13 +891,119 @@ def test_a_recording_open_in_two_tabs_says_so_in_both():
 def test_lines_on_a_channel_not_heard_are_counted_and_listed_on_request():
     result = typing(r"""
  const seen=()=>[$('edOthers').hidden,$('edOthers').textContent];
+ ctx.channelKind=ch=>ch==='A1'?'駕駛台':'';  // the recording says what A1 is, and nothing of C1
  sound('A1',[10,12]);sound('C1',[20,22]);await listen(9,12.5);const alone=seen();say('Midships');
  sel.value='C1';sel.events.change();await listen(19,22.5);say('Tug standing by');
  const other=seen(),before=editor.listed().length;
  au.setMix=async({extra})=>hear(...extra);await $('edOthers').onclick();
- console.log(JSON.stringify({alone:alone[0],other,before,after:editor.listed().map(c=>c.text),gone:seen()[0]}));
+ const chips=$('edcomposeCh').innerHTML.match(/data-ch="\w+"[^>]*>[^<]*</g).map(x=>x.replace(/^.*>/,'').slice(0,-1));
+ console.log(JSON.stringify({alone:alone[0],other,chips,before,after:editor.listed().map(c=>c.text),gone:seen()[0]}));
 """)
-    assert result == {"alone": True, "other": [False, "＋A1 1 句"], "before": 1, "after": ["Midships", "Tug standing by"], "gone": True}
+    assert result == {"alone": True, "other": [False, "一起聽 A1 駕駛台（1 句）"], "chips": ["A1 駕駛台", "C1"], "before": 1,
+                      "after": ["Midships", "Tug standing by"], "gone": True}
+
+
+def test_while_typing_pauses_the_line_shows_the_time_that_enter_gives():
+    result = typing(r"""
+ const timers=[];global.setTimeout=(fn,delay)=>{if(delay===250)timers.push(fn);return timers.length;};
+ const shown=()=>$('edlist').children.map(r=>/▶ ([0-9:]+)/.exec(r.innerHTML)?.[1]);
+ sound('A1',[10,12],[13.5,14.5]);await listen(9,15);
+ type('Aye');type('Hard to port');const typed=shown();timers.pop()();const paused=[shown(),$('edcomposeTime').textContent,composer.value];
+ key();const entered=[shown(),lines()];
+ // The words went on to the end of the last turn: the line before gives it up at the pause already.
+ type('Aye');timers.pop()();const second=[shown(),lines()];key();
+ console.log(JSON.stringify({typed,paused,entered,second,done:lines(),undone:($('edundo').onclick(),lines())}));
+""")
+    assert result["typed"] == ["08:00:13"] and result["paused"] == [["08:00:09"], "記在 08:00:09 → 08:00:14", "Hard to port"]
+    assert result["entered"] == [["08:00:09"], [["Hard to port", 9.9, 14.65, False]]]
+    assert result["second"] == [["08:00:09", "08:00:13"], result["done"]]
+    assert result["done"] == [["Hard to port", 9.9, 12.15, False], ["Aye", 13.4, 14.65, False]]
+    assert result["undone"] == result["entered"][1]
+
+
+def test_a_speaker_typed_before_a_colon_is_the_speaker_of_the_line():
+    result = typing(r"""
+ const all=()=>editor.state().A1.map(c=>[c.spk,c.text]);
+ sound('A1',[10,12]);await listen(9,12.5);say('船長：左舵十度');const named=all();
+ // One chosen with the button is kept, and the words stay as they were typed.
+ au.currentTime=20;type('引水人：右舵');pickSpeaker('船長');key();const chosen=all()[1];
+ au.currentTime=30;say('水手：好');const stranger=all()[2];
+ // What was set while it was typed is taken back by itself; the words and the speaker stay.
+ au.currentTime=40;type('引水人：把定');press('edcUnclear');key();const marked=[all()[3],editor.state().A1[3].st];
+ $('edundo').onclick();const undone=[all()[3],editor.state().A1[3].st];$('edundo').onclick();
+ console.log(JSON.stringify({named,chosen,stranger,marked,undone,left:all().length}));
+""")
+    assert result["named"] == [["船長", "左舵十度"]]
+    assert result["chosen"] == ["船長", "引水人：右舵"] and result["stranger"] == ["", "水手：好"]
+    assert result["marked"] == [["引水人", "把定"], 2] and result["undone"][0] == ["引水人", "把定"] and result["undone"][1] != 2
+    assert result["left"] == 3
+
+
+def test_a_double_click_on_a_button_of_a_line_counts_once():
+    result = typing(r"""
+ const choose=c=>$('edlist').events.focusin({target:{closest:()=>({dataset:{id:String(c.id)}})}}),on=(data,detail)=>$('edtool').events.click({detail,target:{closest:()=>({dataset:data})}});
+ au.currentTime=10;say('Port ten');const c=editor.state().A1[0];choose(c);
+ au.currentTime=11;on({a:'setS'},1);on({a:'setE'},2);const time=[c.start,c.end];
+ on({mark:'unclear'},1);on({mark:'unclear'},2);const mark=c.st;
+ // The button with the time plays the line; the second click does not stop it again.
+ const row=$('edlist').children[0],play={closest:q=>q==='.er'?row:q==='button'||q.includes('play')?play:null};
+ for(const detail of [1,2])$('edlist').events.click({target:play,detail});
+ console.log(JSON.stringify({time,mark,playing:!au.paused}));
+""")
+    assert result == {"time": [11, 12], "mark": 2, "playing": True}
+
+
+def test_a_line_forgotten_is_added_above_the_one_chosen():
+    result = typing(r"""
+ const choose=c=>$('edlist').events.focusin({target:{closest:()=>({dataset:{id:String(c.id)}})}}),press=a=>$('edtool').events.click({target:{closest:()=>({dataset:{a}})}});
+ au.currentTime=10;say('Port ten');au.currentTime=13;say('Port ten, sir');
+ choose(editor.state().A1[1]);press('above');
+ const now=editor.state().A1,own=now[1],row=$('edlist').children.map(r=>+r.dataset.id);
+ console.log(JSON.stringify({lines:lines(),shown:row.indexOf(own.id),chosen:$('ts').value,undone:($('edundo').onclick(),lines().length)}));
+""")
+    assert result["lines"] == [["Port ten", 10, 12, False], ["", 12, 13, False], ["Port ten, sir", 13, 15, False]]
+    assert result["shown"] == 1 and result["chosen"] == "00:12.00" and result["undone"] == 2
+
+
+def test_the_buttons_for_start_and_end_say_what_they_did_and_refuse_an_end_before_the_start():
+    result = typing(r"""
+ const choose=c=>$('edlist').events.focusin({target:{closest:()=>({dataset:{id:String(c.id)}})}}),press=a=>{$('edtool').events.click({target:{closest:()=>({dataset:{a}})}});return [$('edsave').textContent,c.start,c.end];};
+ au.currentTime=10;say('Port ten');const c=editor.state().A1[0];choose(c);
+ au.currentTime=11;const start=press('setS');au.currentTime=14;const end=press('setE');
+ // The sound stands before the line: no end there, and nothing to take back.
+ au.currentTime=5;const refused=press('setE');$('edundo').onclick();const undone=[c.start,editor.state().A1[0].end];
+ choose(editor.state().A1[0]);au.currentTime=30;$('edtool').events.click({target:{closest:()=>({dataset:{a:'setS'}})}});
+ console.log(JSON.stringify({start,end,refused,undone,far:[$('edsave').textContent,lines()[0].slice(1,3)]}));
+""")
+    assert result["start"] == ["開始時間改為 08:00:11", 11, 12] and result["end"] == ["結束時間改為 08:00:14", 11, 14]
+    assert result["refused"][1:] == [11, 14] and "08:00" not in result["refused"][0] and result["undone"] == [11, 12]
+    # Past its end the whole line goes there.
+    assert result["far"] == ["這一句移到 08:00:30", [30, 31]]
+
+
+def test_a_line_deleted_and_typed_anew_gets_its_time_back():
+    result = typing(r"""
+ const choose=c=>$('edlist').events.focusin({target:{closest:()=>({dataset:{id:String(c.id)}})}}),press=a=>$('edtool').events.click({target:{closest:()=>({dataset:{a}})}});
+ sound('A1',[10,12],[20,22],[30,32]);await listen(9,12.5);say('first');await listen(12.5,22.5);say('secnd');await listen(22.5,33);say('third');
+ const was=lines(),c=editor.state().A1[1];choose(c);au.currentTime=c.start-.3;press('del');const shown=$('edcomposeTime').textContent;
+ say('second');const anew=lines();$('edundo').onclick();$('edundo').onclick();
+ console.log(JSON.stringify({was,shown,anew,undone:lines()}));
+""")
+    assert result["was"][1] == ["secnd", 19.9, 22.15, False] and result["shown"] == "記在 08:00:19 → 08:00:22"
+    assert result["anew"] == [result["was"][0], ["second", 19.9, 22.15, False], result["was"][2]] and result["undone"] == result["was"]
+
+
+def test_moving_a_line_to_another_channel_says_so_when_its_time_changes():
+    result = typing(r"""
+ hear('C1');sound('A1',[10,12]);sound('C1',[13,15]);await listen(9,15.5);
+ const move=(n,ch)=>{const row=$('edlist').children[n],tag={dataset:{a:'ch'},closest:q=>q.includes('data-a=ch')?tag:q==='.er'?row:null,getBoundingClientRect:()=>({left:0,top:0,bottom:20,right:40})};
+  $('edlist').events.click({target:tag,detail:1});document.body.children.at(-1).events.click({target:{closest:()=>({dataset:{v:ch}})}});return $('edsave').textContent;};
+ onto('A1');say('Harbor calling');const moved=move(0,'C1');
+ au.currentTime=40;onto('A1');say('Silent');$('edsave').textContent='';const silent=move(1,'C1');
+ console.log(JSON.stringify({moved,silent,lines:lines('C1')}));
+""")
+    assert result["moved"] == "改到 C1，時間改為 08:00:12" and "改到" not in result["silent"]
+    assert result["lines"] == [["Harbor calling", 12.9, 15.15, False], ["Silent", 40, 42, False]]
 
 
 def test_the_chosen_line_stays_chosen_when_its_own_channel_becomes_the_main_one():

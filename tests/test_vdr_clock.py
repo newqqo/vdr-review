@@ -21,7 +21,7 @@ def case(name):
 
 def test_a_time_without_its_date_goes_to_the_only_day_it_fits():
     r = case("read")
-    assert r["one"] == "2030-01-01 08:30:00"
+    assert r["one"] == "2030-01-01 08:30:00" and r["wide"] == [r["one"]] * 2
     assert r["night"] == ["2030-01-01 20:00:00", "2030-01-02 03:00:00", "2030-01-01 17:30:00"]
     # Over three days noon happens once, on the day between; 20:00 and 03:00 happen twice.
     assert r["long"] == ["2030-01-02 12:00:00", None, None, "2030-01-02 03:00:00"] and r["west"] == "2030-01-02 12:00:00"
@@ -70,6 +70,10 @@ def test_places_in_the_recording_and_times_are_converted_both_ways():
     assert (r["now"], r["back"], r["period"]) == (89.5, 33.5, [DAY + "08:00:00", DAY + "08:10:00"])
     # The panel shows the time by the names of the files and the corrected one, only while it is open.
     assert (r["closed"], r["open"], r["expanded"]) == (None, ["2030-01-01T00:01:30.250Z", "2030-01-01T00:01:29.500Z"], "true")
+
+
+def test_the_first_click_into_the_field_takes_the_earlier_time_as_a_whole():
+    assert case("enter") == [1, 1, 1]
 
 
 def test_the_field_asks_for_the_time_alone_within_one_day():

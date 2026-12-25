@@ -463,8 +463,9 @@ def test_setting_start_at_the_end_keeps_an_entry_that_still_saves():
  console.log(JSON.stringify({start:c.start,end:c.end,cached:JSON.parse(storage.get('bound-key')).state.A1[0]}));
 })();
 """, setup="document.body.classList.contains=k=>k==='editing';")
-    assert (result["start"], result["end"]) == (2, 3)
-    assert (result["cached"]["start"], result["cached"]["end"]) == (2, 3)
+    # The whole line has moved there, two seconds long as before.
+    assert (result["start"], result["end"]) == (2, 4)
+    assert (result["cached"]["start"], result["cached"]["end"]) == (2, 4)
 
 
 def test_speaker_suggestions_are_checked_before_they_replace_the_current_ones():

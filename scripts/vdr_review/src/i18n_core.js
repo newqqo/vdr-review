@@ -205,7 +205,7 @@ const rows=[
  ['stream.playerChannel','播放聲道未就緒','Playback channel is not ready','再生チャンネルの準備ができていません','播放声道未就绪'],
  ['stream.bufferLength','播放緩衝長度無效','Invalid playback buffer length','再生バッファー長が無効です','播放缓冲长度无效'],
  ['stream.nextBuffer','下一段緩衝失敗：{message}','Could not buffer the next segment: {message}','次の区間のバッファリングに失敗しました：{message}','下一段缓冲失败：{message}'],
- ['stream.wavFailed','瀏覽器無法播放這段 WAV 錄音','This browser cannot play this WAV segment','このブラウザーではこの WAV 録音を再生できません','浏览器无法播放这段 WAV 录音'],
+ ['stream.wavFailed','瀏覽器無法播放這段聲音。請再按一次播放；還是不行時，先儲存案件，再重新整理頁面','The browser could not play this sound. Press Play again; if that does not help, save the case and reload the page','ブラウザーがこの音声を再生できませんでした。もう一度再生を押し、直らなければ案件を保存してからページを再読み込みしてください','浏览器无法播放这段声音。请再按一次播放；仍然不行时，先保存案件，再刷新页面'],
  ['stream.timeout','準備錄音逾時，請重試這個播放位置','Audio preparation timed out; retry this playback position','録音の準備がタイムアウトしました。この再生位置を再試行してください','准备录音超时，请重试这个播放位置'],
  ['stream.playerClosed','播放器已關閉','Player is closed','プレーヤーは閉じられています','播放器已关闭'],
  ['stream.preparing','準備錄音片段…','Preparing audio segment…','録音区間を準備中…','准备录音片段…'],

@@ -336,6 +336,11 @@ def layouts(page, out: Path) -> dict:
     assert panels() == mine and prefs()["name"] == "mine" and prefs()["lock"] is True
     page.locator("#resetLayout").click()
     assert panels() == mine and "我的版面" in notice.text_content(), notice.text_content()
+    # Pressed again with nothing left to put back, it goes to the layout the tool starts with.
+    page.locator("#resetLayout").click()
+    assert panels() == typing and prefs()["name"] == "typing" and "「聽打」" in notice.text_content(), (panels(), notice.text_content())
+    menu("#layoutNames [data-layout=mine]")
+    assert panels() == mine
     page.screenshot(path=str(out / "own-layout.png"))
     page.evaluate("localStorage.removeItem('vdrreview:layout')")
     return {"typing": typing, "screens": screens, "mine": mine}

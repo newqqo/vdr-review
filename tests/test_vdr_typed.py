@@ -76,6 +76,44 @@ def test_the_lines_left_stay_in_the_order_of_their_times():
     assert r["moved"] == [["Hard to starboard", 9.9, 12.15], ["Aye", 12.9, 14.15]]
 
 
+def test_while_typing_pauses_the_lines_have_the_times_that_enter_gives():
+    r = case("rests")
+    # The last turn at first; what was typed may be about both.
+    assert r["first"]["open"] == {"A": [["Hard to port", 13.4, 14.65]]}
+    assert r["first"]["rest"] == r["first"]["more"] == r["first"]["done"] == {"A": [["Hard to port", 9.9, 14.65]]}
+    assert r["second"]["rest"] == r["second"]["done"] == {"A": [["Hard to port", 9.9, 12.15], ["Aye", 13.4, 14.65]]}
+    assert r["quiet"] == {"A": [["Quiet", 5, 7]]} and r["undone"] == r["first"]["done"]
+
+
+def test_who_speaks_and_notes_in_brackets_do_not_make_a_text_longer():
+    r = case("unsaid")
+    short, long = [13.4, 14.45], [9.9, 11.15]
+    assert [r[t] for t in ("Aye", "Captain: Aye", "船長：Aye", "Aye (all right, carry on as you are)", "Aye（知道了，照這樣走）")] == [short] * 5
+    # The words themselves count, a time of day is no name, and a note alone counts whole.
+    assert [r[t] for t in ("All right, carry on as you are", "At 12:30 we had it all", "(alarm bell)")] == [long] * 3
+
+
+def test_a_line_deleted_and_typed_anew_where_it_was_gets_its_time_back():
+    r = case("anew")
+    was = {"A": [["first", 9.9, 12.15], ["second", 19.9, 22.15], ["third", 29.9, 32.15]]}
+    assert r["shown"] == [19.9, 22.15] and r["lines"] == r["letter"] == r["played"] == was
+    # Taking the new line back, and then the deletion.
+    assert r["undone"] == r["again"] == [19.9, 22.15] and r["back"] == {"A": [["first", 9.9, 12.15], ["secnd", 19.9, 22.15], ["third", 29.9, 32.15]]}
+    # Listening on with it open does not make it longer.
+    assert r["on"] == {"A": [["first line", 9.9, 12.15], ["secnd", 19.9, 22.15], ["third", 29.9, 32.15]]}
+    assert r["split"][1] == {"A": [["Hard to port", 9.9, 13], ["Stop engine now", 13, 14.15]]}
+    # Taking it back gives the line before it the time that it had when the other had just been deleted.
+    assert [len(x["A"]) for x in r["moved"]] == [1, 2, 1] and r["moved"][0] == r["moved"][2] and r["moved"][0]["A"][0] != r["moved"][1]["A"][0]
+    # Only one line takes that time; and none does once the sound stands somewhere else.
+    assert r["next"]["A"][1:3] == [["second", 19.9, 22.15], ["fourth", 19.9, 22.15]] and r["away"] is None and r["far"][0] == r["far"][1]
+
+
+def test_a_line_deleted_on_one_channel_is_typed_anew_there_or_on_the_one_picked_for_it():
+    r = case("anewThere")
+    assert r["same"] == ["B", [9.9, 12.15]] and r["picked"] == {"A": [["first", 9.9, 12.15]], "B": [["second", 19.9, 22.15]]}
+    assert r["unheard"] == ["A", None]
+
+
 def test_speech_that_was_only_beginning_before_going_back_is_a_line_s_when_nothing_else_is_left():
     r = case("begun")
     assert r["next"] == {"A": [["What is your heading?", 9.9, 11.65], ["Two three zero", 11.9, 13.15]]}

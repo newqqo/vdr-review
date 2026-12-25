@@ -34,6 +34,28 @@ def test_a_text_is_cut_at_the_cursor_but_never_inside_a_word():
     assert (r["middle"], r["early"], r["none"]) == (["stand by |the engine"], ["好，|左舵十度右滿舵"], ["左舵十度|右滿舵把定"])
 
 
+def test_a_speaker_of_the_list_before_a_colon_is_who_said_it():
+    r = case("speaker")
+    assert r["named"] == [{"spk": "Captain", "text": "hard to port"}] * 2 + [{"spk": "船長", "text": "左舵：十度"}, {"spk": "VTS", "text": "go ahead"}]
+    assert r["none"] == [None] * 6
+
+
+def test_a_line_begins_where_the_sound_is_and_goes_there_whole_when_that_is_another_place():
+    r = case("begins")
+    # A little earlier or inside it: its end stays.
+    assert (r["inside"], r["before"], r["long"]) == ([False, 11, 12], [False, 7, 12], [False, 4, 20])
+    # Past its end or much earlier: all of it, as long as it was.
+    assert (r["far"], r["further"], r["after"], r["edge"]) == ([True, 4, 6], [True, 4, 14], [True, 15, 17], [True, 11.95, 13.95])
+    assert r["last"] == [True, 99.9, 100]
+
+
+def test_an_empty_line_above_another_ends_where_that_one_begins():
+    r = case("above")
+    assert (r["gap"], r["wide"], r["touching"], r["across"], r["same"]) == ([9, 10], [8, 10], [9.9, 10], [9.9, 10], [10, 10.1])
+    assert (r["first"], r["early"], r["zero"]) == ([8, 10], [0, 0.5], [0, 0.1])
+    assert r["blank"] == {"id": 50, "start": 8, "end": 10, "spk": "", "text": "", "orig": "", "origNo": None, "st": 0, "ovl": False}
+
+
 def test_the_second_part_of_a_split_line_keeps_its_speaker_mark_and_source_but_not_what_it_read_back():
     r = case("split")
     source = {"srt_source": {"name": "made.srt", "sha256": "a"}, "srt_range": [10, 16], "orig": "x", "origNo": 7}

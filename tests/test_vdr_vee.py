@@ -291,7 +291,7 @@ def test_recorder_settings_name_the_channels_of_the_first_audio_controller(made,
                          "A2": {**plain["A2"], "position": "", "enabled": False}, "A3": plain["A3"]}
     # The place comes first, because the channel list cuts off the end; it replaces "Audio 1" but not "MIC 1+2".
     assert r["labels"] == ["A1 (Position 1, 16 kHz)", "A2 (not enabled, 16 kHz)", "A3 (Audio 3, 16 kHz)",
-                           "M1 (Port / Center, MIC 1+2 mixed, 16 kHz)", "V1 (VHF 1, 16 kHz)"]
+                           "M1 Bridge (Port / Center, MIC 1+2 mixed, 16 kHz)", "V1 Radio (VHF 1, 16 kHz)"]
     # Waveform rows show the inputs on the first line and the place on the second.
     assert r["bare"] == ["A1 (Audio 1)", "M1 (MIC 1+2)"] and r["places"] == ["Position 1", "not enabled", "", "Port / Center"]
     # Both forms, with a different name for input 1: that input is left out instead of picking one.

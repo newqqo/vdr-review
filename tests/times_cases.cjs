@@ -33,7 +33,7 @@ const cases = {
     return { lasted: [0.25, 59.94, 59.96, 119.968, 239.97, 3600, 259230].map(fmtDur), off: [-0.5, 75, -86460.2].map(fmtOffset) };
   },
   digits() {
-    return ['1159', ' 115930 ', '11:59', '0010', '123', '12345', '2030-01-01 1159', '+90', ''].map(R.withColons);
+    return ['1159', ' 115930 ', '11:59', '0010', '123', '12345', '2030-01-01 1159', '+90', '', '１１５９', '１１：５９：３０'].map(R.withColons);
   },
   zone() {
     const typed = value => Function('$', cut('function typedZone(', '\n}\n') + '\n}\n' + 'return typedZone();')(() => ({ value }));

@@ -32,6 +32,21 @@ const cases = {
       middle: at('stand by the engine', null), early: at('好，左舵十度右滿舵', null), none: at('左舵十度右滿舵把定', null),
     };
   },
+  speaker() {
+    const names = ['Captain', 'Pilot', '船長', 'VTS'], by = text => L.saidBy(text, names);
+    return { named: ['Captain: hard to port', ' captain ： hard to port', '船長：左舵：十度', 'ＶＴＳ:go ahead'].map(by),
+      // Nobody of the list, nothing said after it, or no colon.
+      none: ['Mate: aye', 'Captain:', 'Captain, hard to port', 'At 12:30 we go', ': aye', ''].map(by) };
+  },
+  begins() {
+    const to = (now, start = 10, end = 12) => { const c = line(3, start, end, 'aye'), whole = L.startAt(c, now, 100); return [whole, c.start, c.end]; };
+    return { inside: to(11), before: to(7), far: to(4), long: to(4, 10, 20), further: to(4, 20, 30), after: to(15), edge: to(11.95), last: round(to(99.95)) };
+  },
+  above() {
+    const c = line(3, 10, 12, 'aye', { spk: '船長', ovl: true, repOf: 1 }), next = numbers(), put = (over, own = c) => brief([L.above(own, over, next)])[0].slice(0, 2);
+    return { gap: put(line(2, 5, 9, 'x')), wide: put(line(2, 1, 3, 'x')), touching: put(line(2, 5, 10, 'x')), across: put(line(2, 5, 14, 'x')), same: put(line(2, 10, 11, 'x')),
+      first: put(undefined), early: put(undefined, line(3, 0.5, 2, 'aye')), zero: put(undefined, line(3, 0, 2, 'aye')), blank: L.above(c, undefined, numbers()) };
+  },
   split() {
     const c = line(3, 10, 16, '左舵十度。 右滿舵', { spk: '船長', srt_source: FILE, srt_range: [10, 16], orig: 'x', origNo: 7, st: 2, ovl: true, repOf: 1 }), next = numbers();
     const rest = L.split(c, 5, 13, next);
