@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Full blocks only. project.js owns streaming, SHA padding and the final CRC
+// Full blocks only. package.js owns streaming, SHA padding and the final CRC
 // xor. The single scratch page holds the eight chaining words at 0, SHA_K at
 // 32, the CRC tables at 512 and input from byte 16896 to the end of the page.
 'use strict';

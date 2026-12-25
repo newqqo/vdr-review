@@ -109,5 +109,6 @@ def test_initial_language_does_not_depend_on_case_or_recording_timezone():
     assert 'vdrreview:locale' in source
     assert 'uiLanguage' in source
     # Language is an app preference, never part of the evidence schema.
-    project = (SRC / 'project.js').read_text(encoding='utf-8')
-    assert 'uiLanguage' not in project and 'vdrreview:locale' not in project
+    for name in ('case_file.js', 'merge.js', 'package.js', 'project.js'):
+        project = (SRC / name).read_text(encoding='utf-8')
+        assert 'uiLanguage' not in project and 'vdrreview:locale' not in project

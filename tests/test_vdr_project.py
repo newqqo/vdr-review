@@ -495,3 +495,28 @@ console.log(JSON.stringify({same,blobs,reads,missing,cycle,dynamic,unsafe,number
                       "missing": "core.project.missingRepetition", "cycle": "core.project.repetitionCycle",
                       "dynamic": "core.project.dynamicField", "unsafe": "core.validation.unsafe",
                       "number": "core.validation.number"}
+
+
+def test_checking_merging_and_packing_are_files_of_their_own_behind_one_name():
+    result = run_js(r"""
+const path=require('node:path'),dir=path.dirname(Object.keys(require.cache).find(f=>path.basename(f)==='project.js'));
+const files=()=>Object.keys(require.cache).filter(f=>path.dirname(f)===dir),names=['case_file.js','merge.js','package.js'];
+const parts=names.map(n=>require(path.join(dir,n))),of={},alone={};
+for(const name of Object.keys(P))of[name]=names.filter((n,i)=>parts[i][name]===P[name]).join()||'project.js';
+for(const n of names){
+ for(const f of files())delete require.cache[f];
+ require(path.join(dir,n));alone[n]=files().map(f=>path.basename(f)).filter(f=>!f.startsWith('i18n')).sort();
+}
+console.log(JSON.stringify({of,alone}));
+""")
+    where = {}
+    for name, file in result["of"].items():
+        where.setdefault(file, set()).add(name)
+    assert where == {
+        "case_file.js": {"validateImport", "createProject", "migrateLegacyV2", "checkRepetitions", "serializeProject", "createRecoveryWriter", "MAX_PROJECT_BYTES"},
+        "merge.js": {"mergeProjects", "contents", "replacedSince"},
+        "package.js": {"sha256", "withChecksums", "zipEntries", "crc32", "extendCrc32", "Sha256", "createChecksums", "createWavBuilder",
+                       "yieldTask", "createYieldPoint", "sortIndexRows", "encodeIndex"},
+        "project.js": {"saveProject", "fileMark"}}
+    # Each loads only what it stands on: the worker that hashes gets neither the merge nor saving.
+    assert result["alone"] == {"case_file.js": ["case_file.js"], "merge.js": ["case_file.js", "merge.js"], "package.js": ["case_file.js", "package.js"]}

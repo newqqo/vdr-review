@@ -9,14 +9,14 @@ self.onmessage = async ({ data }) => {
     const { path, md5, locale } = data;
     if (locale) try { VDRI18n.setLocale(locale); } catch (_) { /* Keep the previous locale. */ }
     if (data.furuno) {
-      const r = await VDRFuruno.JOBS[data.furuno](data.job, VDRProject.sha256, inputsSeen);
+      const r = await VDRFuruno.JOBS[data.furuno](data.job, VDRPackage.sha256, inputsSeen);
       // An Error loses its message key on the way to the page.
       if (r.r?.errors) r.r.errors = r.r.errors.map(x => ({ ...x, error: plainError(x.error) }));
       self.postMessage({ id: data.id, r });
       return;
     }
     const buffer = data.buffer instanceof Blob ? await data.buffer.arrayBuffer() : data.buffer;
-    const hash = await VDRProject.sha256(buffer);
+    const hash = await VDRPackage.sha256(buffer);
     const r = VDRHldb.parseScreen(new Uint8Array(buffer), path, md5);
     result = { hash, r };
   } catch (e) {

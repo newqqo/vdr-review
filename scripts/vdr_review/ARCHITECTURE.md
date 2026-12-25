@@ -33,7 +33,11 @@ English version below.
 | | `workers.js`、`worker.js`、`hlv_worker.js`、`integrity_worker.js` | Worker 池；音訊解碼、HLD-B 畫面解碼、畫面清單核對與 FURUNO 區塊的索引和讀取，各在自己的 Worker 執行。 |
 | | `dsp.js`、`media.js` | WAV 檔頭、音量包絡與有聲段、船體幾何；片段擷取與匯出的加強音。 |
 | | `listen.js` | 播放用的混音與加強音：壓低穩定的底噪、拉近音量落差。加強音在音訊 Worker 執行，不影響匯出。可在 Node 測試。 |
-| 案件與交接 | `project.js`、`review_state.js`、`report.js` | 案件檔、ZIP 交接包、WAV 寫入與雜湊；時間與事件筆記的規則，以及瀏覽器裡留著哪些逐字稿；核聽報表。 |
+| 案件與交接 | `case_file.js` | 案件檔的內容：讀進來的檔是否有效、舊版怎麼轉換、覆誦連到哪一句，以及寫出去的文字。只處理資料，可在 Node 測試。 |
+| | `merge.js` | 兩份案件檔怎麼合成一份：哪些句子相同、誰改過或刪過、設定與事件筆記取哪一邊。只處理資料，可在 Node 測試。 |
+| | `package.js` | 成果包：SHA-256、CRC-32 與 `SHA256SUMS.txt`，以及寫出 WAV 與 ZIP。錄音檔與檔案清單的雜湊、長時間工作中讓出時間給畫面也在這裡。可在 Node 測試。 |
+| | `project.js` | 案件檔存到磁碟；也把前三個檔的函式集合成 `VDRProject`，主頁面的其他模組只用這個名稱。 |
+| | `review_state.js`、`report.js` | 時間與事件筆記的規則，以及瀏覽器裡留著哪些逐字稿；核聽報表。 |
 | | `local.js`、`update.js` | 瀏覽器記住的資料夾與索引（IndexedDB）；檢查更新與離線下載。 |
 | 主畫面 | `start.js` | 開始頁，從打開工具到按「開始載入」：選或拖入資料夾、找到哪幾份錄音、資料夾裡有什麼、事故時間與起訖、時區、案件名稱、開過的資料夾，以及瀏覽器裡還留著的逐字稿。`begin()` 交出選好的時段，不能載入時說明原因；載入期間鎖住本頁，失敗時由 `failed()` 帶著原因回來。可在 Node 載入。 |
 | | `app.js` | 載入（AIS 與海圖檔、把選好的檔案變成工作階段），以及 `startMain`：建立各畫面、播放、把各部分接在一起。 |
@@ -86,7 +90,7 @@ English version below.
 1. **選資料夾**（`start.js` 第 1 段）：`selectEntries` 交給 `VDR.indexEntries`，由 `vdr.js` 與各格式模組辨識格式、建立錄音、Log 與畫面的索引，並算每個檔的 SHA-256。同一資料夾沒變時，`local.js` 從 IndexedDB 取回上次的索引；錄音識別碼（`recordingIdentity`）由檔案清單與內容雜湊算出。
 2. **選時段**（`start.js` 第 2 段）與 **AIS CSV**（`app.js` 第 3 段，`gatehouse.js`）。
 3. **載入**（`app.js` 第 4 段）：`start.begin()` 交出起訖、事故時間與案件名稱，選好的錄音（`cls`、`cover`、索引）在 `S`；接著讀時段前後的 NMEA（`VDR.parseLog` → `navSeries`、`decodeAis`、`conningSeries`、`sourceIndex`）、畫面清單（必要時由 integrity worker 核對）、各格式的附加資料；建立 `VDRStream.createStoreAsync`，它在需要某段聲音時呼叫 `decodeChannel`，把紀錄送進音訊 Worker 池解碼，並核對雜湊與樣本數。
-4. **主畫面**（`startMain`）：建立各畫面模組。播放時 `tick()` 依序呼叫地圖、曲線、雷達、數位輸入、操船、事件、原始句子、船況的更新；音訊解碼有進度時 `S.refresh` 更新資料狀況與逐字稿波形。逐字稿編輯由 `editor.js` 負責，匯出由 `handin.js`、`export_wav.js` 與 `project.js` 負責。
+4. **主畫面**（`startMain`）：建立各畫面模組。播放時 `tick()` 依序呼叫地圖、曲線、雷達、數位輸入、操船、事件、原始句子、船況的更新；音訊解碼有進度時 `S.refresh` 更新資料狀況與逐字稿波形。逐字稿編輯由 `editor.js` 負責，匯出由 `handin.js`、`export_wav.js` 與 `package.js` 負責。
 
 ## 建置
 
@@ -102,7 +106,7 @@ English version below.
   - 能在 Node 載入的模組直接 `require` 測試；`app.js` 與畫面模組的片段由測試與 `bench/*.cjs` 依標記切出來、配上替身變數在 Node 執行。改名或搬動有標記的程式碼時，要一起改這些測試。
   - `test_vdr_benchmark.py` 在 Node 的簡化 DOM 裡跑建好的整頁（沒有 `matchMedia`、`requestAnimationFrame` 等），所以瀏覽器 API 要先確認存在再用。
 - `verify_*.py`、`smoke_browser.py`：用 Playwright 開 Chrome／Edge 的瀏覽器檢查（各格式用 `*_fixture.py` 產生的合成資料夾），由 `browser_checks.py` 分組執行。每個 PR 由 `.github/workflows/vdr-browser.yml` 同時跑各組，和 `vdr-ci.yml` 的測試並行；發版前再跑一次 `verify_integrity.py` 與 `verify_sample.py`（載入 `sample_export.py` 產生、隨發版附上的合成範例）。
-- `node scripts/vdr_review/check_types.js`：用 TypeScript 編譯器檢查開頭寫了 `// @ts-check` 的模組，不輸出檔案。畫面、聽打、播放、匯出與讀句子的模組都有，`vdr.js` 與 `jrc.js` 也有；還沒有的是其他廠牌的格式與各解碼器、`stream.js`、`project.js`、`media.js`、`dsp.js`、`local.js`、`update.js`、介面文字與各個 Worker。`app.js` 與 `editor.js` 也檢查，只略過 DOM 型別分不出的部分（哪一種元素）：不存在的名稱、模組沒有的函式、錯的引數與宣告後沒用到的名稱都找得到。TypeScript 由環境變數 `VDR_TYPESCRIPT`（套件資料夾）或 `require.resolve('typescript')` 取得；CI 以 `npm install --no-save --no-package-lock typescript@6.0.3` 安裝。其他模組的全域名稱宣告在 `types/globals.d.ts`。
+- `node scripts/vdr_review/check_types.js`：用 TypeScript 編譯器檢查開頭寫了 `// @ts-check` 的模組，不輸出檔案。畫面、聽打、播放、匯出與讀句子的模組都有，`vdr.js` 與 `jrc.js` 也有；還沒有的是其他廠牌的格式與各解碼器、`stream.js`、`media.js`、`dsp.js`、`local.js`、`update.js`、介面文字與各個 Worker。`app.js` 與 `editor.js` 也檢查，只略過 DOM 型別分不出的部分（哪一種元素）：不存在的名稱、模組沒有的函式、錯的引數與宣告後沒用到的名稱都找得到。TypeScript 由環境變數 `VDR_TYPESCRIPT`（套件資料夾）或 `require.resolve('typescript')` 取得；CI 以 `npm install --no-save --no-package-lock typescript@6.0.3` 安裝。其他模組的全域名稱宣告在 `types/globals.d.ts`。
 - `check_public.py`：公開內容檢查（白名單與敏感字樣），見 [CONTRIBUTING](../../CONTRIBUTING.md#公開內容檢查)。
 - `readme_screenshot.py`：用合成範例產生 README 的畫面 `docs/vdr-review.png`。
 - `manual_pictures.py`：用合成範例產生手冊的圖，中英文各一套，名稱列在 `manual.py` 的 `PICTURES`。每次發布重新產生並放到網站的 `manual/`，不進版本庫；工具內的手冊不含圖。圖上的號碼要和手冊的編號清單順序相同。
@@ -155,7 +159,11 @@ the build and tests work, and where a new VDR format plugs in. See [GUIDE.en.md]
 | Audio and workers | `stream.js`, `workers.js`, `worker.js`, `hlv_worker.js`, `integrity_worker.js`, `dsp.js`, `media.js` | Recording index and on-demand decoding with caching, and coverage statistics; worker pools; WAV headers, envelopes, hull geometry, clips and the enhanced sound of exports. |
 | | `player.js` | The player: joins the short pieces read by `stream.js` into one continuous timeline, handles jumps, channel changes and reading ahead, and tells the other parts why the position changed. Testable in Node. |
 | | `listen.js` | What is played: channels mixed together, and enhanced sound, which lowers steady noise and evens out the loudness. The enhancement runs in the audio worker; exports are not affected. Loads in Node. |
-| Case and hand-off | `project.js`, `review_state.js`, `report.js`, `local.js`, `update.js` | Case files, hand-off ZIPs, WAV writing and hashing; time and note rules, and which transcripts the browser still holds; the review sheet; folders and indexes kept in IndexedDB; update check. |
+| Case and hand-off | `case_file.js` | What a case file holds: whether a file read in is valid, how older versions are taken over, which line a readback belongs to, and the text that is written. Data only, testable in Node. |
+| | `merge.js` | Two case files joined into one: which lines are the same, what either side changed or took out, and whose settings and notes count. Data only, testable in Node. |
+| | `package.js` | The results package: SHA-256, CRC-32 and `SHA256SUMS.txt`, and writing WAV files and the ZIP. The hashes of the recording's files and of its file list, and the pauses that keep the page alive during long work, are here too. Testable in Node. |
+| | `project.js` | Saves the case file to disk, and hands out the functions of the three files above as `VDRProject`, the one name the other modules of the page use. |
+| | `review_state.js`, `report.js`, `local.js`, `update.js` | Time and note rules, and which transcripts the browser still holds; the review sheet; folders and indexes kept in IndexedDB; update check. |
 | Main screen | `start.js` | The first page, from opening the tool to "Load recording": a folder chosen or dropped, the recordings found in it, what they hold, the time of the accident or a period of one's own, the time zone, the name of the case, the folders opened before, and the lines still kept in this browser. `begin()` hands over the period chosen or says why it cannot be loaded; the page is locked while loading, and `failed()` opens it again with the reason. Loads in Node. |
 | | `app.js` | Loading (AIS and chart files, and turning the files chosen into a session), and `startMain`: creates the views, owns playback, and wires the parts together. |
 | | `areas.js`, `layout.js` | The tree of areas in a layout: split, swap, remove, proportions and the layout file (loads in Node); places the panels by that tree and handles dividers, tabs, enlarging and preferences. Panels change position only; their nodes are never moved. |
@@ -215,7 +223,7 @@ Views are created in the same order as before the split, so event listeners are 
    pool and checks hashes and sample counts.
 4. **Main screen** (`startMain`): creates the views. On playback `tick()` updates the map, plot, screens, digital
    inputs, conning, events, raw sentences and ship state in turn; `S.refresh` reports decoding progress to the data
-   status and the editor's waveforms. `editor.js` handles transcripts; `handin.js`, `export_wav.js` and `project.js`
+   status and the editor's waveforms. `editor.js` handles transcripts; `handin.js`, `export_wav.js` and `package.js`
    handle exports.
 
 ## Build
@@ -248,7 +256,7 @@ Views are created in the same order as before the split, so event listeners are 
   languages, listed in `PICTURES` of `manual.py`: anew for every release, on the site under `manual/` and not in the
   repository; the manual inside the tool has none. The numbers in a picture follow the numbered list below it.
 - `node scripts/vdr_review/check_types.js` type-checks the modules that start with `// @ts-check` with the TypeScript compiler API, writing nothing.
-  The modules of the views, typing, playing, exporting and reading sentences all do, and so do `vdr.js` and `jrc.js`; not yet the formats of the other vendors and the decoders, `stream.js`, `project.js`, `media.js`, `dsp.js`, `local.js`, `update.js`, the interface texts and the workers. `app.js` and `editor.js` are
+  The modules of the views, typing, playing, exporting and reading sentences all do, and so do `vdr.js` and `jrc.js`; not yet the formats of the other vendors and the decoders, `stream.js`, `media.js`, `dsp.js`, `local.js`, `update.js`, the interface texts and the workers. `app.js` and `editor.js` are
   checked as well, except for what the DOM types cannot tell (which kind of element): names that do not exist, functions a module does not have, wrong arguments and names that are never used are found. TypeScript comes from `VDR_TYPESCRIPT` (a
   package folder) or `require.resolve('typescript')`; CI installs `typescript@6.0.3` with npm `--no-save`. Globals of
   the other modules are declared in `types/globals.d.ts`.
