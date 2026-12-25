@@ -83,6 +83,7 @@ body:not(.editing) .adv{display:none!important}
 #edlist button.espk:hover,#edlist button.est:hover,#edlist button.eflag:hover{text-decoration:underline;text-underline-offset:2px}
 .row-menu{position:fixed;z-index:1000;display:flex;flex-direction:column;gap:2px;min-width:130px;overflow:auto;padding:4px;background:var(--paper);border:1px solid var(--line);border-radius:6px;box-shadow:0 6px 18px #0b2a3633}
 .row-menu button{border:0;border-left:4px solid var(--c,transparent);text-align:left;padding:5px 10px;border-radius:4px;background:none;min-height:28px;white-space:nowrap}
+.row-menu .note{padding:3px 10px 5px;border-bottom:1px solid var(--line);white-space:nowrap}
 .row-menu button[aria-checked=true]{font-weight:700;background:#e7f4f3}
 #edlist .empty{padding:28px 10px}
 .edfoot{flex:none;padding:9px 12px 5px;border-top:1px solid var(--grid);display:flex;gap:5px 10px;align-items:center;flex-wrap:wrap;position:relative;background:var(--soft);border-radius:0 0 8px 8px}

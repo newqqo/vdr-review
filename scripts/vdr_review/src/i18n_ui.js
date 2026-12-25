@@ -281,6 +281,7 @@ const rows={
  'ui.toggleHint':['暫停／繼續（Esc）','Pause / resume (Esc)','一時停止／再開（Esc）','暂停／继续（Esc）'],
  'ui.startHint':['起（從載入時段的開頭算起，分:秒）','Start (min:sec from the start of the loaded period)','開始（読み込んだ区間の先頭から、分:秒）','起点（从载入时段的开头算起，分:秒）'],
  'ui.endHint':['迄（從載入時段的開頭算起，分:秒）','End (min:sec from the start of the loaded period)','終了（読み込んだ区間の先頭から、分:秒）','终点（从载入时段的开头算起，分:秒）'],
+ 'ui.changeTime':['改時間','Change time','時刻変更','改时间'],
  'ui.startNow':['開始＝播放位置','Start = playhead','開始＝再生位置','开始＝播放位置'],
  'ui.endNow':['結束＝播放位置','End = playhead','終了＝再生位置','结束＝播放位置'],
  'ui.startNowHint':['這一句的開始時間改成目前播放位置','Set the start of this line to the playback position','この文の開始を現在の再生位置に変更','这一句的开始时间改成当前播放位置'],

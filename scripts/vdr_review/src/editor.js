@@ -664,7 +664,8 @@ function openRowMenu(kind,c,anchor,typing=false){
  const items=kind==='ch'?heardOn().map(ch=>({v:ch,label:chName(ch),on:ch===chOf(c.id)})):
   spks.map((s,i)=>({v:s,label:(i<9?(i+1)+'　':'')+s,on:c.spk===s,color:color(s)})).concat([{v:'',label:tr('clearSpeaker'),on:!c.spk,color:''}]);
  rowMenu.setAttribute('aria-label',kind==='ch'?ui('ui.channel'):tr('chooseSpeaker'));
- rowMenu.innerHTML=items.map(it=>'<button type="button" role="menuitemradio" aria-checked="'+it.on+'" data-v="'+esc(it.v)+'"'+(it.color?' style="--c:'+it.color+'"':'')+'>'+esc(it.label)+'</button>').join('');
+ // From the typing box with nothing typed it is about the line just recorded, which stands above the names.
+ rowMenu.innerHTML=(typing&&!composeCue()?'<div class="note" role="presentation">'+esc(tr('lastLine',{line:brief(c,24)}))+'</div>':'')+items.map(it=>'<button type="button" role="menuitemradio" aria-checked="'+it.on+'" data-v="'+esc(it.v)+'"'+(it.color?' style="--c:'+it.color+'"':'')+'>'+esc(it.label)+'</button>').join('');
  rowMenuFor={id:c.id,kind,typing,anchor,top:0};rowMenu.hidden=false;
  // Open below the label, or above it when that side has more room; scroll a long list.
  rowMenu.style.maxHeight='';
@@ -934,7 +935,9 @@ function renderComposer(){
   const hint=ui(id==='edcOverlap'?'ui.overlapNow':'ui.unclearHint');b.title=target&&!c&&said?tr('markLine',{hint,line:brief(target)}):hint;}
  const box=$('edcomposer');box.dataset.channel=ch;box.dataset.start=String(start);box.dataset.end=end==null?'':String(end);
  $('edcomposeTime').textContent=tr('goesAt',{time:fmtLT(start)+(end==null?'':' → '+fmtLT(end))});
- const speaker=$('edcSpeaker');speaker.disabled=!target;speaker.textContent=c?.spk||ui('ui.speaker');speaker.classList.toggle('on',!!c?.spk);
+ // With nothing typed it is the speaker of the line just recorded, and says so: the next line begins without one.
+ const speaker=$('edcSpeaker'),spk=target?.spk;speaker.disabled=!target;speaker.textContent=!spk?ui('ui.speaker'):c?spk:tr('lastLine',{line:spk});speaker.classList.toggle('on',!!spk);
+ speaker.title=target&&!c?tr('markLine',{hint:tr('chooseSpeaker'),line:brief(target)}):tr('chooseSpeaker');
  $('edcomposeTime').title=tr(c?'composeRange':'composeAnchor')+(end==null?fmtDate(start,OFS()):tr('timeRangeLong',{start:fmtDate(start,OFS()),end:fmtDate(end,OFS())}));
  $('edcomposeAdd').disabled=!compose.value.trim()||composeIME;}
 function dropDraft(){const entry=composeEntry;if(!entry)return;composeEntry=null;nudgeAt=null;

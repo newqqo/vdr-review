@@ -920,6 +920,9 @@ async function startMain({ W0, W1, incident, name, nav, ais, CHS, store }) {
   const selTitle = () => { sel.title = sel.selectedOptions[0]?.title || ''; };
   for (const k of Object.keys(CHS)) { const o = document.createElement('option'); o.value = k; optionText(o); sel.appendChild(o); }
   selTitle();
+  // Several channels at once are chosen elsewhere: the last row of the menu, which cannot be chosen, says where.
+  const together = document.createElement('optgroup'), togetherText = () => { together.label = tr('hearTogether'); };
+  if (Object.keys(CHS).length > 1) { togetherText(); sel.appendChild(together); }
   // The enhancement is worked out in the background, so that typing never waits for it.
   const mix = async (parts, options) => {
     if (options.enhanced) try { return await audioPool.run({ codec: 'mix', parts, options, envelope: false }); }
@@ -1155,8 +1158,8 @@ async function startMain({ W0, W1, incident, name, nav, ais, CHS, store }) {
   renderDataStatus(); tick(); seek.draw(); queueSeq();
   const refreshMainLanguage = () => {
     sessionTitle(); candidateLabels(); mapLabels(true); tileSt(); clock.refreshLanguage(); seek.draw();
-    for (const option of sel.options) optionText(option);
-    selTitle(); exportRange.refreshLanguage();
+    for (const option of sel.options) if (option !== together) optionText(option);
+    togetherText(); selTitle(); exportRange.refreshLanguage();
     playerControls(); renderSetSummary(); renderDataStatus();
     const now = tNow(); navigationLabels(now, hAt(now)); digitalTick(now); conningTick(now); moves.tick(now); events.refreshLanguage(now); rawTick(now); ship.refreshLanguage(now);
     radar.refreshLanguage(); plot.refreshLanguage();

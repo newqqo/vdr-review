@@ -799,6 +799,7 @@ const rows=[
  ['listingFolder','正在列出資料夾內容…（{count} 個檔）','Listing the folder… ({count} files)','フォルダーの内容を一覧中…（{count} 個のファイル）','正在列出文件夹内容…（{count} 个文件）'],
  ['indexReused','沿用 {date} 第一次完整讀取時的索引與 SHA-256：{count} 個錄音與 Log 檔的路徑、大小和修改時間都沒變。播放和匯出時仍會逐檔重算 SHA-256 比對。','Reusing the index and SHA-256 values from the first full read on {date}: all {count} recording and log files kept the same path, size and modified time. Playback and export still re-hash every file they use.','{date} に初めて全体を読み込んだときのインデックスと SHA-256 を使います。録音と Log の {count} 個のファイルはパス・サイズ・更新日時がすべて同じです。再生と書き出しでは、使うファイルごとに SHA-256 を計算し直して照合します。','沿用 {date} 第一次完整读取时的索引与 SHA-256：{count} 个录音与 Log 文件的路径、大小和修改时间都没变。播放和导出时仍会逐个文件重算 SHA-256 比对。'],
  ['indexFresh','重新完整讀取','Read everything again','すべて読み直す','重新完整读取'],
+ ['hearTogether','要同時聽：按「聲音」','To hear several: press “Sound”','同時に聞くには：「音声」を押す','要同时听：点“声音”'],
  ['windowRestored','已帶入上次的時段與時區；確認後按「開始載入」。','The last window and time zone are filled in; check them, then press Load recording.','前回の時間範囲とタイムゾーンを入れました。確認して「読み込み開始」を押してください。','已带入上次的时段与时区；确认后按“开始加载”。'],
  ['pickFailed','瀏覽器不允許用這種方式開啟資料夾（{message}）。','The browser does not allow opening the folder this way ({message}).','ブラウザーがこの方法でのフォルダーを開くことを許可していません（{message}）。','浏览器不允许用这种方式打开文件夹（{message}）。'],
  ['pickClassic','改用一般方式選擇（不會記住）','Choose it the usual way (not remembered)','通常の方法で選ぶ（記憶しません）','改用一般方式选择（不会记住）'],

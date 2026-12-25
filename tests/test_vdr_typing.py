@@ -1,6 +1,8 @@
 """Typing what was just heard: a line gets the time of the speech, also when people talk at once or several channels
 are heard together. Invented sound, 4 values a second."""
 
+import re
+
 from test_vdr_workbench import in_workbench
 
 HELPERS = r"""
@@ -804,18 +806,24 @@ def test_a_channel_heard_later_counts_from_then_and_a_chosen_line_is_worked_on_i
 def test_the_speaker_button_sets_the_line_being_typed_or_just_noted_without_leaving_the_box():
     result = typing(r"""
  sound('A1',[10,12]);await listen(9,12.5);
- const none=$('edcSpeaker').disabled,seen=()=>[editor.state().A1.length,editor.state().A1[0].spk,composer.value,$('edcSpeaker').textContent];
+ const none=$('edcSpeaker').disabled,seen=()=>[editor.state().A1.length,editor.state().A1[0].spk,composer.value,$('edcSpeaker').textContent,$('edcSpeaker').title];
+ const above=()=>/^<div[^>]*>([^<]*)/.exec($('edRowMenu').innerHTML)?.[1]??null;
  type('Dead slow');$('edcSpeaker').getBoundingClientRect=()=>({left:0,top:0,right:60,bottom:20});press('edcSpeaker');
  // Opening the menu takes the focus from the box: the line stays open.
- composer.events.blur();const open=[$('edRowMenu').hidden,composer.value];
+ composer.events.blur();const open=[$('edRowMenu').hidden,composer.value,above()];
  $('edRowMenu').events.click({target:{closest:()=>({dataset:{v:'A'}})}});const during=seen();
- type('Dead slow ahead');key();const noted=seen();pickSpeaker('B');const after=seen();
- console.log(JSON.stringify({none,open,during,noted,after,lines:lines()}));
+ type('Dead slow ahead');key();const noted=seen();press('edcSpeaker');const later=above();press('edcSpeaker');pickSpeaker('B');const after=seen();
+ // The next line begins without a speaker.
+ sound('A1',[10,12],[20,22]);await listen(19,22.5);type('Stop');const next=$('edcSpeaker').textContent;key();const without=[$('edcSpeaker').textContent,editor.state().A1[1].spk];
+ console.log(JSON.stringify({none,open,during,noted,later,after,next,without,lines:lines()}));
 """)
-    assert result["none"] and result["open"] == [False, "Dead slow"]
-    assert result["during"][:3] == [1, "A", "Dead slow"] and result["during"][3] == "A"
-    assert result["noted"][:3] == [1, "A", ""] and result["noted"][3] == "講者"
-    assert result["after"][1] == "B" and result["lines"] == [["Dead slow ahead", 9.9, 12.15, False]]
+    assert result["none"] and result["open"] == [False, "Dead slow", None]
+    assert result["during"] == [1, "A", "Dead slow", "A", "選擇講者"]
+    # With nothing typed the button is about the line just noted: it says so, shows its speaker and names the line, also above the names to choose from.
+    assert result["noted"][:3] == [1, "A", ""] and result["noted"][3] == "上一句：A" and re.fullmatch(r"選擇講者：\S+ Dead slow ahead", result["noted"][4])
+    assert re.fullmatch(r"上一句：\S+ Dead slow ahead", result["later"])
+    assert result["after"][1] == "B" and result["after"][3] == "上一句：B" and result["lines"][0] == ["Dead slow ahead", 9.9, 12.15, False]
+    assert result["next"] == result["without"][0] == "講者" and result["without"][1] == ""
 
 
 def test_undoing_a_mark_set_while_typing_keeps_the_finished_line():
