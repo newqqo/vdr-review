@@ -4,7 +4,7 @@
 // Only values the instruments sent; a line stops where reports stop, so a gap never looks like a steady value.
 (function (/** @type {any} */ root) {
   'use strict';
-  const { signed, helm, twoRudders, sourceNames, paired, telegraphKey, steadyGap, upTo } = typeof module !== 'undefined' && module.exports ? require('./view_util.js') : root.VDRViewUtil;
+  const { written, toSide, signed, helm, twoRudders, sourceNames, paired, telegraphKey, steadyGap, upTo } = typeof module !== 'undefined' && module.exports ? require('./view_util.js') : root.VDRViewUtil;
   /** Height of one lane, and of the time labels under the last one, in CSS pixels. */
   const LANE = 64, FOOT = 20;
   /** Height of the transcript strip above the lanes. */
@@ -78,9 +78,11 @@
       for (const x of rows) { const v = value(x); if (v != null) list.push([x.t, v]); }
       return list;
     };
-    /** @returns {Series} */
-    const line = (/** @type {() => string} */ label, /** @type {Point[]} */ list, order = false) =>
-      ({ label, points: list, order, step: order, limit: freshFor(list), hold: false });
+    /** A line over the reports that have this value. It ends where the instrument says that it has none (lost). @returns {Series} */
+    const line = (/** @type {() => string} */ label, /** @type {any[]} */ rows, /** @type {(x: any) => number | null} */ value, order = false) => {
+      const list = points(rows, value);
+      return { label, points: list, order, step: order, limit: freshFor(list), hold: false, ends: rows.filter(x => x.lost != null).map(x => x.lost) };
+    };
     // The source is named only where two of them draw in the same lane.
     const named = (/** @type {() => string} */ label, /** @type {() => string} */ which, /** @type {boolean} */ many) =>
       () => many ? tr('conn.of', { label: label(), which: which() }) : label();
@@ -91,8 +93,7 @@
       return [...grouped(rows, key).values()].sort((a, b) => instrument(a[0]).localeCompare(instrument(b[0]), 'en', { numeric: true })).map(own => ({ rows: own, which: () => name(own[0]) }));
     };
     const sideTick = (/** @type {number} */ v) => v === 0 ? '0' : tr(v > 0 ? 'trend.stbdTick' : 'trend.portTick', { value: Math.abs(v) });
-    const side = (/** @type {number} */ v, /** @type {string} */ unit) =>
-      v === 0 ? '0.0' + unit : tr(v < 0 ? 'conn.portSide' : 'conn.stbdSide', { value: Math.abs(v).toFixed(1) + unit });
+    const side = (/** @type {number} */ v, /** @type {string} */ unit) => toSide(tr, v, unit);
     const largest = (/** @type {Series[]} */ series) => series.reduce((m, s) => s.points.reduce((n, p) => Math.max(n, Math.abs(p[1])), m), 0);
     const lowest = (/** @type {Series[]} */ series) => series.reduce((m, s) => s.points.reduce((n, p) => Math.min(n, p[1]), m), 0);
     const add = (/** @type {string} */ key, /** @type {() => string} */ title, /** @type {Series[]} */ series, /** @type {object} */ how) => {
@@ -108,8 +109,9 @@
     // The sign of a calibrated input was set on board and names no side: a plain lane with plus and minus, without HTD.
     const drawn = helm(V), plain = !!(drawn.rudder[0] || drawn.order[0])?.signed;
     const rudders = instruments(drawn.rudder, within(drawn.rudder, from, to)), orders = instruments(drawn.order, within(drawn.order, from, to)), rudder = [];
-    /** A side ends where its instrument goes on without it. */
-    const helmLine = (/** @type {() => string} */ label, /** @type {any[]} */ rows, /** @type {(x: any) => number | null} */ value, order = false) => ({ ...line(label, points(rows, value), order), ends: rows.filter(x => value(x) == null).map(x => x.t) });
+    /** A side also ends where its instrument goes on without it. */
+    const helmLine = (/** @type {() => string} */ label, /** @type {any[]} */ rows, /** @type {(x: any) => number | null} */ value, order = false) =>
+      ({ ...line(label, rows, value, order), ends: rows.flatMap(x => value(x) == null ? x.t : x.lost ?? []) });
     for (const { rows, which } of rudders) {
       const twin = twoRudders(drawn.rudder, rows[0]), many = rudders.length > 1 || plain;
       if (!twin) rudder.push(helmLine(named(() => tr('trend.actual'), which, many), rows, x => x.stbd ?? x.portSide));
@@ -124,9 +126,8 @@
       if (twin) rudder.push(helmLine(named(of('trend.portRudder'), which, many), rows, x => x.portSide, true));
     }
     if (!orders.length && !plain) {
-      const steering = instruments(V.steer, cut('steer')).map(({ rows, which }) => ({ which, list: points(rows, x => x.rudder) }))
-        .filter(x => varies(x.list));
-      for (const x of steering) rudder.push(line(named(() => tr('trend.orderHtd'), x.which, steering.length > 1), x.list, true));
+      const steering = instruments(V.steer, cut('steer')).filter(({ rows }) => varies(points(rows, x => x.rudder)));
+      for (const { rows, which } of steering) rudder.push(line(named(() => tr('trend.orderHtd'), which, steering.length > 1), rows, x => x.rudder, true));
     }
     const full = [10, 20, 35, 45, 60, 90].find(n => n >= largest(rudder)) || 90;
     add('rudder', () => tr('conn.row.rudder'), rudder, plain ? { min: -full, max: full, signed: true, tick: v => signed(v, v ? '°' : '', 0), text: v => signed(v, '°') }
@@ -153,12 +154,12 @@
       const list = points(rows, value);
       if (!list.length || !keep(list, id)) return [];
       shown.add(id);
-      return [{ ...line(demands.length > 1 ? () => rowLabel('prc' + id) : () => tr('trend.telegraphOrder'), list, true), demand: true }];
+      return [{ ...line(demands.length > 1 ? () => rowLabel('prc' + id) : () => tr('trend.telegraphOrder'), rows, value, true), demand: true }];
     });
     const speedOrders = demand(x => x.rpmUnit === 'R' ? x.rpm : null, () => true), sources = ['E', 'S', 'X', 'I'].filter(s => speeds.some(x => x.source === s && x.rpm != null));
     const speedLane = (/** @type {string} */ key, /** @type {string} */ title, /** @type {Series[]} */ series) => {
       const top = roundUp(largest(series));
-      add(key, () => tr('conn.of', { label: tr(title), which: 'rpm' }), series, { min: lowest(series) < 0 ? -top : 0, max: top, text: v => v.toFixed(1) + ' rpm' });
+      add(key, () => tr('conn.of', { label: tr(title), which: 'rpm' }), series, { min: lowest(series) < 0 ? -top : 0, max: top, text: v => written(v) + ' rpm' });
     };
     // With an engine speed and a shaft speed, the sentence does not say which one it orders: a lane of its own.
     const joined = sources.length === 1 ? speedOrders : [];
@@ -167,20 +168,21 @@
       // Two names from the maker's layout do not fit in one legend: there the identifier and the inferred role are enough.
       const brief = (/** @type {any} */ x) => source === 'X' && new Set(groups.map(([, rows]) => rows[0].n)).size === groups.length ? { brief: () => [x.n, x.role ? tr('conn.role.' + x.role) : ''].filter(Boolean).join(tr('conn.sep')) } : {};
       speedLane('rpm' + source, 'conn.row.rpm' + source, [...groups.map(([id, rows]) => ({ ...line(joined.length && groups.length === 1 && 'ES'.includes(source) ? () => tr('trend.actual') : () => rowLabel('rpm' + id),
-        points(rows, x => x.rpm), rows[0].role === 'order'), ...brief(rows[0]), ahead: !!rows[0].ahead, ends: rows.filter(x => x.invalid != null).map(x => x.t) })), ...joined]);
+        rows, x => x.rpm, rows[0].role === 'order'), ...brief(rows[0]), ahead: !!rows[0].ahead, ends: rows.flatMap(x => x.invalid != null ? x.t : x.lost ?? []) })), ...joined]);
     }
     if (!joined.length) speedLane('prcRpm', 'conn.row.prc', speedOrders);
-    const pitches = [...grouped(speeds.filter(x => x.pitch != null), rpmId)].map(([id, rows]) => /** @type {[string, Point[]]} */ ([id, points(rows, x => x.pitch)])).filter(([, list]) => varies(list));
+    const percent = (/** @type {Series[]} */ series) => { const top = Math.max(100, roundUp(largest(series))); return { min: lowest(series) < 0 ? -top : 0, max: top }; };
+    const pitches = [...grouped(speeds.filter(x => x.pitch != null), rpmId)].filter(([, rows]) => varies(points(rows, x => x.pitch)));
     const pitchOrders = demand(x => x.pitchUnit === 'P' ? x.pitch : null, varies);
-    const pitch = [...pitches.map(([id, list]) => line(pitchOrders.length && pitches.length === 1 ? () => tr('trend.actual') : () => rowLabel('rpm' + id), list)), ...pitchOrders];
+    const pitch = [...pitches.map(([id, rows]) => line(pitchOrders.length && pitches.length === 1 ? () => tr('trend.actual') : () => rowLabel('rpm' + id), rows, x => x.pitch)), ...pitchOrders];
     add('pitch', () => tr('conn.of', { label: tr('trend.pitch'), which: '%' }), pitch,
-      { min: lowest(pitch) < 0 ? -100 : 0, max: 100, text: v => v.toFixed(1) + '%' });
+      { ...percent(pitch), text: v => written(v) + '%' });
     const blades = demand(x => x.pitchUnit === 'D' ? x.pitch : null, varies), widest = roundUp(largest(blades));
-    add('prcPitch', () => tr('conn.of', { label: tr('conn.row.prc'), which: tr('trend.pitch') }), blades, { min: lowest(blades) < 0 ? -widest : 0, max: widest, tick: v => v + '°', text: v => v.toFixed(1) + '°' });
+    add('prcPitch', () => tr('conn.of', { label: tr('conn.row.prc'), which: tr('trend.pitch') }), blades, { min: lowest(blades) < 0 ? -widest : 0, max: widest, tick: v => v + '°', text: v => written(v) + '°' });
     // An engine without any of these: the speed order in percent if it moves, or else the lever.
     const already = new Set(shown), share = demand(x => x.rpmUnit === 'P' ? x.rpm : null, (list, id) => !already.has(id) && varies(list));
     const levers = [...share, ...demand(x => x.lever, (_, id) => !shown.has(id))];
-    add('prc', () => tr('conn.of', { label: tr('conn.row.prc'), which: '%' }), levers, { min: lowest(levers) < 0 ? -100 : 0, max: Math.max(100, roundUp(largest(levers))), text: v => v.toFixed(1) + '%' });
+    add('prc', () => tr('conn.of', { label: tr('conn.row.prc'), which: '%' }), levers, { ...percent(levers), text: v => written(v) + '%' });
 
     // Thrusters: a lane each, order and response in the one quantity that moves. Negative is port and positive starboard, as in the
     // maker's player. The sign stays a sign for an azimuth thruster, a speed beside a pitch and a value without a quantity.
@@ -189,7 +191,7 @@
       for (const [field, letter, unit] of units) {
         const groups = instruments(V.thruster, rows.filter(x => x[field] != null && (field === 'value' || x[field + 'Unit'] === letter)), x => x.kind + '|' + instrument(x));
         const series = groups.map(({ rows: own, which }) => line(named(() => tr(own[0].kind === 'order' ? 'trend.telegraphOrder' : 'trend.answer'), which, groups.filter(g => g.rows[0].kind === own[0].kind).length > 1),
-          points(own, x => x[field]), own[0].kind === 'order')).sort((a, b) => Number(a.order) - Number(b.order));
+          own, x => x[field], own[0].kind === 'order')).sort((a, b) => Number(a.order) - Number(b.order));
         // Below one unit it is the noise of a thruster that is not in use.
         if (largest(series) < 1 || !series.some(s => varies(s.points))) continue;
         const top = roundUp(largest(series)), title = () => tr('conn.row.thruster', { number: n });
@@ -201,13 +203,13 @@
     }
 
     const turns = instruments(V.rot, cut('rot')), unit = () => tr('conn.perMinute');
-    const rot = turns.map(({ rows, which }) => line(named(() => tr('conn.row.rot'), which, turns.length > 1), points(rows, x => x.rot)));
+    const rot = turns.map(({ rows, which }) => line(named(() => tr('conn.row.rot'), which, turns.length > 1), rows, x => x.rot));
     const turn = Math.max(10, roundUp(largest(rot)));
     add('rot', () => tr('conn.of', { label: tr('conn.row.rot'), which: unit() }), rot, { min: -turn, max: turn, sided: true, tick: sideTick, text: v => side(v, unit()) });
 
     // Depth: 0 m at the top. Below the transducer, the keel and the surface are different depths and stay apart.
     const soundings = instruments(V.depth, cut('depth'), x => x.ref + '|' + instrument(x)), many = new Set(soundings.map(({ rows }) => instrument(rows[0]))).size > 1;
-    const depth = soundings.map(({ rows, which }) => line(named(() => tr('trend.depth.' + rows[0].ref), which, many), points(rows, x => x.m)));
+    const depth = soundings.map(({ rows, which }) => line(named(() => tr('trend.depth.' + rows[0].ref), which, many), rows, x => x.m));
     add('depth', () => tr('conn.of', { label: tr('conn.row.depth'), which: 'm' }), depth, { min: roundUp(largest(depth)), max: 0, text: v => v.toFixed(1) + ' m' });
     return out;
   }
@@ -226,7 +228,7 @@
       const title = () => tr('conn.of', { label: tr('plot.key.' + key), which: 'kn' });
       const astern = points.reduce((m, p) => Math.min(m, p[1]), 0);
       return [{ key, title, min: astern < -0.5 ? -roundUp(-astern) : 0, max: roundUp(points.reduce((m, p) => Math.max(m, p[1]), 0)), sided: false, signed: false, levels: false, tick: String,
-        text: (/** @type {number} */ v) => v.toFixed(1) + ' kn', series: [{ label: title, points, order: false, step: false, limit: freshFor(points), hold: false }] }];
+        text: (/** @type {number} */ v) => written(v) + ' kn', series: [{ label: title, points, order: false, step: false, limit: freshFor(points), hold: false }] }];
     });
   }
 

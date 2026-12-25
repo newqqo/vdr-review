@@ -199,7 +199,7 @@ function create(deps) {
     const b = cv.getBoundingClientRect(), x = (e.clientX - b.left) / b.width * cv.width;
     if (x < Lp || x > Rp) { hideHover(); return; }
     const t = timeAt(from + (x - Lp) / (Rp - Lp) * span);
-    const v = (k, unit = '') => { const r = navNear(t, k); return r ? r[0].toFixed(1) + unit : '—'; };
+    const v = (k, unit = '') => { const r = navNear(t, k); return r ? (k === 'hdg' ? VDRViewUtil.bearing(r[0]) : VDRViewUtil.written(r[0])) + unit : '—'; };
     const sog = v('sog', ' kn');
     const s = hAt(t), d = s && s[4] != null ? (s[4] <= 0.05 ? tr('hullOverlap') : tr('hullApprox', { distance: s[4].toFixed(0) })) : null;
     const near = span / (Rp - Lp) * 1000, gap = VDRI18n.getLocale() === 'en' ? '  ' : '　';
