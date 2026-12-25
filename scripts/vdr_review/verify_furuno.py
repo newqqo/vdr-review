@@ -691,6 +691,7 @@ def synthetic_split(browser, html: Path, out: Path) -> dict:
         result["export"] = {"entries": len(receipts) + 1, "decoder_records": len(manifest["decoder_records"])}
         assert_bounded(diagnostic(page)["stats"])
         # The index kept at load: choosing the same folder again compares no file content, only the metadata files.
+        page.reload()   # a page holds one recording: "Change folder" opens it anew
         page.locator("#fdir").set_input_files(made["folder"])
         wait_until(page, lambda: page.locator("#dirsum").get_attribute("aria-busy") is None
                    and "FURUNO" in page.locator("#dirsum").inner_text(), "index again", timeout=120)
