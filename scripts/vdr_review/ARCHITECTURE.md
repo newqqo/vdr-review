@@ -95,7 +95,7 @@ English version below.
 - `python scripts/vdr_review/run_tests.py --root .` 執行 `tests/test_vdr_*.py`（pytest），需要 Node.js 與 FFmpeg，缺少就失敗，不會跳過。全部用合成資料。`--jobs 4` 讓每個測試檔各用一個程序、同時跑四個（CI 用這個），`--only test_vdr_ci.py` 只跑一檔。
   - 能在 Node 載入的模組直接 `require` 測試；`app.js` 與畫面模組的片段由測試與 `bench/*.cjs` 依標記切出來、配上替身變數在 Node 執行。改名或搬動有標記的程式碼時，要一起改這些測試。
   - `test_vdr_benchmark.py` 在 Node 的簡化 DOM 裡跑建好的整頁（沒有 `matchMedia`、`requestAnimationFrame` 等），所以瀏覽器 API 要先確認存在再用。
-- `verify_*.py`、`smoke_browser.py`：用 Playwright 開 Chrome／Edge 的瀏覽器檢查（各格式用 `*_fixture.py` 產生的合成資料夾），由 `browser_checks.py` 分組執行。每個 PR 由 `.github/workflows/vdr-browser.yml` 同時跑各組；CI 主流程與發版另跑 `verify_integrity.py` 與 `verify_sample.py`（載入 `sample_export.py` 產生、隨發版附上的合成範例）。
+- `verify_*.py`、`smoke_browser.py`：用 Playwright 開 Chrome／Edge 的瀏覽器檢查（各格式用 `*_fixture.py` 產生的合成資料夾），由 `browser_checks.py` 分組執行。每個 PR 由 `.github/workflows/vdr-browser.yml` 同時跑各組，和 `vdr-ci.yml` 的測試並行；發版前再跑一次 `verify_integrity.py` 與 `verify_sample.py`（載入 `sample_export.py` 產生、隨發版附上的合成範例）。
 - `node scripts/vdr_review/check_types.js`：用 TypeScript 編譯器檢查開頭寫了 `// @ts-check` 的模組，不輸出檔案。畫面、聽打、播放與匯出的模組都有；還沒有的是各廠格式與解碼器、`stream.js`、`project.js`、`media.js`、`dsp.js`、`local.js`、`update.js`、介面文字與各個 Worker。`app.js` 與 `editor.js` 也檢查，只略過 DOM 型別分不出的部分（哪一種元素）：不存在的名稱、模組沒有的函式、錯的引數與宣告後沒用到的名稱都找得到。TypeScript 由環境變數 `VDR_TYPESCRIPT`（套件資料夾）或 `require.resolve('typescript')` 取得；CI 以 `npm install --no-save --no-package-lock typescript@6.0.3` 安裝。其他模組的全域名稱宣告在 `types/globals.d.ts`。
 - `check_public.py`：公開內容檢查（白名單與敏感字樣），見 [CONTRIBUTING](../../CONTRIBUTING.md#公開內容檢查)。
 - `readme_screenshot.py`：用合成範例產生 README 的畫面 `docs/vdr-review.png`。
@@ -228,7 +228,7 @@ Views are created in the same order as before the split, so event listeners are 
   `test_vdr_benchmark.py` runs the built page in a minimal Node DOM, so check that a browser API exists before using it.
 - `verify_*.py` and `smoke_browser.py` are Playwright checks in Chrome/Edge on synthetic folders from the
   `*_fixture.py` scripts. `browser_checks.py` runs them in groups, side by side for every pull request
-  (`.github/workflows/vdr-browser.yml`); the main CI job and releases also run `verify_integrity.py` and `verify_sample.py`, which loads the synthetic
+  (`.github/workflows/vdr-browser.yml`), beside the tests of `vdr-ci.yml`; releases run `verify_integrity.py` and `verify_sample.py` once more, which loads the synthetic
   sample that `sample_export.py` writes and every release attaches. `readme_screenshot.py` makes the README picture
   (`docs/vdr-review.png`) from the same sample. `manual_pictures.py` makes the pictures of the manual from it, in both
   languages, listed in `PICTURES` of `manual.py`: anew for every release, on the site under `manual/` and not in the

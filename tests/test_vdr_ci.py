@@ -155,9 +155,9 @@ def test_ci_checks_public_content_then_builds_and_tests_with_minimal_dependencie
     assert workflow.count("run_tests.py --root .") == 1
     # Docs, licence and ignore-rule changes must also pass the public check.
     assert "paths:" not in workflow
-    assert "verify_longform.py" not in workflow and "deploy-pages" not in workflow
-    # The downloadable sample is loaded in the tool the same run built.
-    assert workflow.index("verify_integrity.py") < workflow.index("verify_sample.py --html output/VDR-review.html")
+    assert "deploy-pages" not in workflow
+    # Chrome runs beside it, in the groups of vdr-browser: neither waits for the other.
+    assert "verify_" not in workflow and "playwright" not in workflow
 
 
 def test_browser_checks_that_ci_runs_find_chrome_on_linux():
@@ -175,11 +175,11 @@ def test_every_browser_check_belongs_to_a_group_that_ci_runs():
     grouped = {name: {check[0] for check in group} for name, group in checks.GROUPS.items()}
     folder = ROOT / "scripts/vdr_review"
     assert set().union(*grouped.values()) == {p.name for p in folder.glob("verify_*.py")} | {"smoke_browser.py", "readme_screenshot.py", "manual_pictures.py"}
-    main = (ROOT / ".github/workflows/vdr-ci.yml").read_text(encoding="utf-8")
-    assert all(name in main for name in grouped["sample"])
+    release = (ROOT / ".github/workflows/vdr-release.yml").read_text(encoding="utf-8")
+    assert all(name in release for name in grouped["sample"])
     workflow = (ROOT / ".github/workflows/vdr-browser.yml").read_text(encoding="utf-8")
     listed = re.search(r"group: \[(.*)\]", workflow)[1].split(", ")
-    assert set(listed) == set(grouped) - {"sample"} and len(listed) == len(set(listed))
+    assert set(listed) == set(grouped) and len(listed) == len(set(listed))
     assert "fail-fast: false" in workflow and "continue-on-error" not in workflow
     assert "contents: read" in workflow and "write" not in workflow and "secrets" not in workflow
 
@@ -292,7 +292,7 @@ def test_release_uses_the_same_toolchain_as_ci_and_no_build_cache():
     step = "uses: ./.github/actions/packages\n        with:\n          packages: ffmpeg"  # and the fonts for the pictures of the manual
     assert step in ci.replace("\r\n", "\n") and step in workflow.replace("\r\n", "\n")
     action = (ROOT / ".github/actions/packages/action.yml").read_text(encoding="utf-8")
-    assert "timeout -k 5 150 apt-get install --yes --no-install-recommends $PACKAGES" in action and "exit 1" in action
+    assert "timeout -k 5 60 apt-get install --yes --no-install-recommends $PACKAGES" in action and "exit 1" in action
     assert not re.search(r"^\s*cache:", workflow, flags=re.M)
 
 
