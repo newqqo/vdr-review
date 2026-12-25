@@ -22,7 +22,7 @@
   function column(head, k) {
     const units = k === 'sog' ? KNOTS : ['lat', 'lon', 'cog', 'hdg'].includes(k) ? DEGREES : {};
     for (let i = 0; i < head.length; i++) {
-      const m = /^(.*?)\s*[([（]\s*([^)\]）]*?)\s*[)\]）]$/.exec(head[i]);
+      const m = head[i].length > 100 ? null : /^(.*?)\s*[([（]\s*([^)\]）]*?)\s*[)\]）]$/.exec(head[i]);
       if (COLS[k].includes(head[i])) return [i, 1];
       if (m && COLS[k].includes(m[1]) && Object.hasOwn(units, m[2])) return [i, units[m[2]]];
     }
@@ -159,10 +159,25 @@
   }
   const crc32 = (bytes) => (node ? require('./project.js') : root.VDRProject).crc32(bytes);
 
+  /** Unpacks one file of a ZIP, no further than the size written for it. Null when it holds more or is damaged. */
+  async function inflate(data, size) {
+    const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader(), parts = [];
+    let n = 0, at = 0;
+    try {
+      for (let r = await stream.read(); !r.done; r = await stream.read()) {
+        if ((n += r.value.length) > size) { await stream.cancel(); return null; }
+        parts.push(r.value);
+      }
+    } catch (_) { return null; }
+    const out = new Uint8Array(n);
+    for (const part of parts) { out.set(part, at); at += part.length; }
+    return out;
+  }
+  const UNPACKED = 1e9;   // bytes of all files read from one ZIP, those of the ZIPs in it included
   // 最小 ZIP 讀取（stored／deflate），取出名稱符合 keep 的檔案。
   // The view starts at the array's own offset, so a slice of a larger buffer reads correctly.
   // A damaged file stops the reading, or is listed in `failed` when that is given. The files macOS adds to a ZIP are left out.
-  async function unzipEntries(buf, keep = () => true, failed = null) {
+  async function unzipEntries(buf, keep = () => true, failed = null, room = { left: UNPACKED }) {
     const u8 = buf instanceof Uint8Array ? buf : new Uint8Array(buf), dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
     let eocd = -1;
     for (let i = u8.length - 22; i >= Math.max(0, u8.length - 65557); i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
@@ -172,7 +187,7 @@
     const out = [];
     for (let k = 0; k < count; k++) {
       if (p + 46 > u8.length || dv.getUint32(p, true) !== 0x02014b50) throw coreError('gatehouse.directory');
-      const method = dv.getUint16(p + 10, true), crc = dv.getUint32(p + 16, true), csize = dv.getUint32(p + 20, true);
+      const method = dv.getUint16(p + 10, true), crc = dv.getUint32(p + 16, true), csize = dv.getUint32(p + 20, true), size = method === 0 ? csize : dv.getUint32(p + 24, true);
       const nlen = dv.getUint16(p + 28, true), xlen = dv.getUint16(p + 30, true), clen = dv.getUint16(p + 32, true);
       const lho = dv.getUint32(p + 42, true);
       const name = decodeText(u8.subarray(p + 46, p + 46 + nlen), !!(dv.getUint16(p + 8, true) & 0x800));
@@ -183,9 +198,9 @@
         const start = lho + 30 + dv.getUint16(lho + 26, true) + dv.getUint16(lho + 28, true);
         if (start + csize > u8.length) throw coreError('gatehouse.directory');
         if (method !== 0 && method !== 8) throw coreError('gatehouse.compression', { method });
-        const data = u8.subarray(start, start + csize);
-        const bytes = method === 0 ? data : await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()
-          .then((b) => new Uint8Array(b), () => null);
+        if (size > room.left) throw coreError('gatehouse.tooLarge', { name });
+        room.left -= size;
+        const data = u8.subarray(start, start + csize), bytes = method === 0 ? data : await inflate(data, size);
         if (!bytes || crc32(bytes) !== crc) throw coreError('gatehouse.damaged', { name });
         out.push({ name, bytes, crc });
       } catch (err) { if (!failed) throw err; failed.push({ name, err }); }
@@ -193,17 +208,17 @@
     return out;
   }
   /** As unzipEntries, also from a ZIP inside the ZIP, one level deep. Files that can hold data and are not read are listed in `failed`. */
-  async function unzipNested(buf, keep, failed = null) {
+  async function unzipNested(buf, keep, failed = null, room = { left: UNPACKED }) {
     const others = [], wanted = (path, deeper) => (name) => {
       if (keep(name) || deeper && /\.zip$/i.test(name)) return true;
       if (/\.(txt|xlsx?|km[lz]|geojson|gpkg|zip)$/i.test(name)) others.push(path + name);
       return false;
     };
     const files = [];
-    for (const e of await unzipEntries(buf, wanted('', true), failed)) {
+    for (const e of await unzipEntries(buf, wanted('', true), failed, room)) {
       if (keep(e.name)) { files.push(e); continue; }
       const inside = [];
-      try { for (const x of await unzipEntries(e.bytes, wanted(e.name + '/', false), failed && inside)) files.push({ ...x, name: e.name + '/' + x.name }); }
+      try { for (const x of await unzipEntries(e.bytes, wanted(e.name + '/', false), failed && inside, room)) files.push({ ...x, name: e.name + '/' + x.name }); }
       catch (err) { if (!failed) throw err; failed.push({ name: e.name, err }); }
       for (const x of inside) failed.push({ ...x, name: e.name + '/' + x.name });
     }

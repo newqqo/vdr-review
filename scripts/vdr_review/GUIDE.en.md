@@ -62,7 +62,7 @@ The summary also gives the start and end of each period of more than 30 seconds 
 ### Time range and time zone
 
 - Leave the time empty to load the whole recording. With an "Incident time", the tool loads a number of minutes before and after it and puts the playback position there; to load everything, press "Full recording" as well. A blue line marks the incident time on the timeline and in the curves. It is for orientation only and is not written to the case file or any export.
-- To set a start and end, the time zone or a case name, open "Custom range / time zone / case name". Start, end and incident time can be typed without the date, for example `19:10` or `1910`; in a recording longer than a day they need it. "Filename prefix" there begins the name of every exported file; left empty, it is the ship's name.
+- To set a start and end, the time zone or a case name, open "Custom range / time zone / case name". Start, end and incident time can be typed without the date, for example `19:10` or `1910`; in a recording longer than a day they need it. At most 180 days can be loaded at a time. "Filename prefix" there begins the name of every exported file; left empty, it is the ship's name.
 - "Display time zone" there starts at this computer's time zone. When the ship's clock uses another zone, change it to that one (for example +8 for Taiwan; write half an hour as a decimal, 5.5 for +5:30). When you reopen a folder with "Continue: folder name", the zone you entered last time is used; when you choose the folder again, check the zone again.
 
 ### Adding other data

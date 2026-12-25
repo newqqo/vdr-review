@@ -320,6 +320,49 @@ const cases = {
     return { said, places: places.length, missed: places.filter(([line, name]) => !given.some(g => g.line === line && g.name === name)).map(([line, name]) => name + ': ' + source[line - 1].trim().slice(0, 100)),
       raw: [...new Set(texts.filter(g => /<b>|& "/i.test(g.text)).map(g => g.name + ' ' + g.text))], named: [...new Set(texts.filter(g => /&lt;B&gt;SYN &amp;/.test(g.text)).map(g => g.name))].sort() };
   },
+  // Two files whose dates lie years apart: a period of 180 days at most is laid out second by second.
+  async longPeriod() {
+    const far = T + 180 * 1440 * MIN, out = [];
+    for (const start of [far - 2 * MIN, far, Date.UTC(2080, 0, 1)]) {
+      const p = open(); await p.pick([...recorded(1), ...recorded(1, start)]);
+      p.$('wstart').value = '2030-01-01 08:00'; p.$('wend').value = p.page.VDRFormat ? '' : new Date(start + MIN + 8 * 3600000).toISOString().slice(0, 16).replace('T', ' ');
+      out.push(start === far - 2 * MIN ? p.S.cover[1] - p.S.cover[0] : await p.load());
+    }
+    return out;
+  },
+  // Records of another kind than the header names, or too short for their own numbers, stop the reading; an empty one has nothing to draw.
+  async oddShapes() {
+    const C = require(SRC + '/charts.js'), read = u8 => { try { return C.readShp(new Uint8Array(u8), 'a.shp').shapes; } catch (e) { return e.i18nKey; } };
+    const cut = (type, header, length) => { const b = points([2, 1]); b.writeInt32LE(header, 32); b.writeInt32LE(type, 108); b.writeInt32BE(length / 2, 104); return b.subarray(0, 108 + length); };
+    return { line: read(route([[2, 1], [3, 1]])), other: read(route([[2, 1], [3, 1]], 1)), point: read(cut(1, 3, 20)), short: [8, 3, 5].map(type => read(cut(type, type, 4))), empty: read(cut(0, 3, 4)), kinds: read(points([2, 1], [3, 1])), unnamed: read(route([[2, 1], [3, 1]], 0)) };
+  },
+  // A file in a ZIP is unpacked no further than the size written for it, and all of them together no further than the limit.
+  async unpacking() {
+    const G = require(SRC + '/gatehouse.js'), body = 'timestamp,mmsi\n'.repeat(100), said = async work => { try { return await work(); } catch (e) { return e.i18nKey; } };
+    const sized = (n, ...files) => { const z = zip(...files), at = z.indexOf(Buffer.from([0x50, 0x4b, 1, 2])); z.writeUInt32LE(n, at + 24); return z; }, lengths = r => (r.files || r).map(e => [e.name, e.bytes.length]);
+    const two = [['a.csv', body], ['b.csv', body]], failed = [], inside = [], all = () => true;
+    let pieces = 0; const Real = globalThis.DecompressionStream;
+    globalThis.DecompressionStream = class { constructor(kind) { const real = new Real(kind), count = new TransformStream({ transform(part, to) { pieces++; to.enqueue(part); } }, undefined, { highWaterMark: 0 }); real.readable.pipeTo(count.writable).catch(() => {}); this.writable = real.writable; this.readable = count.readable; } };
+    const large = await said(() => G.unzipEntries(sized(100, ['a.csv', Buffer.alloc(2e7)])));
+    globalThis.DecompressionStream = Real;
+    return { whole: lengths(await G.unzipEntries(zip(...two))), less: await said(() => G.unzipEntries(sized(100, ...two))), large, pieces, more: lengths(await G.unzipEntries(sized(9999, ...two))),
+      full: await said(() => G.unzipEntries(zip(...two), all, null, { left: 2000 })), listed: [lengths(await G.unzipEntries(zip(...two, ['c.csv', 'x']), all, failed, { left: 2000 })), failed.map(f => [f.name, f.err.i18nKey])],
+      nested: [lengths(await G.unzipNested(zip(['one.zip', zip(...two)], ['c.csv', body]), n => n.endsWith('.csv'), inside, { left: 3600 })), inside.map(f => [f.name, f.err.i18nKey])] };
+  },
+  // Long runs of blanks take no longer than other text.
+  async longBlanks() {
+    const took = work => { const t = performance.now(); let r; try { r = work(); } catch (e) { r = e.i18nKey; } return [r, performance.now() - t < 1000]; };
+    const S = require(SRC + '/srt.js'), G = require(SRC + '/gatehouse.js'), one = text => '1\n00:00:01,000 --> 00:00:02,000\n' + text, read = text => S.parseSrt(one(text)).map(c => c.text.length);
+    const table = head => G.parseCsvText('timestamp,mmsi,latitude,longitude,' + head + '\n2030-01-01T00:00:00Z,200000101,1,2,10', 0).tracks['200000101'];
+    return { text: took(() => read('a' + '\u2028'.repeat(40000) + 'b')), next: ['a\n\u2028 00:00:03,000 --> 00:00:04,000', 'a\n\t00:00:03 -->', '270 --> 280'].map(t => took(() => read(t))[0]),
+      heading: took(() => table('sog (' + ' '.repeat(2000) + 'x')), units: ['sog (km/h)', 'sog' + ' '.repeat(40) + '( m/s )'].map(h => table(h)[0][3]) };
+  },
+  // The number for the next line stays where numbers can still be counted.
+  async lastNumber() {
+    const C = require(SRC + '/case_file.js'), id = 'a'.repeat(64), body = (uid, n) => ({ ...JSON.parse(copy(id, '2030-01-01T01:00:00.000Z', { uid })[1]), state: { A1: [{ ...line(1), id: n }] } });
+    const read = (uid, n) => { try { return C.validateImport(body(uid, n), id).uid; } catch (e) { return e.i18nKey; } };
+    return [read(9, 1), read(Number.MAX_SAFE_INTEGER, 1), read(2 ** 52, 7), read(2 ** 52 - 1, 1) === 2 ** 52 - 1, read(9, 2 ** 52), read(9, Number.MAX_SAFE_INTEGER), read(9, 2 ** 52 - 1) === 2 ** 52];
+  },
   // On both sides of 180°: every point, line and area stands at the longitude nearest to the ship.
   async chartSides() {
     const view = fs.readFileSync(SRC + '/view_map.js', 'utf8'), part = (from, to) => view.slice(view.indexOf(from), view.indexOf(to, view.indexOf(from)));

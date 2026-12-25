@@ -216,6 +216,7 @@ const rows=[
  ['gatehouse.zip','不是有效的 ZIP 檔','Not a valid ZIP file','有効な ZIP ファイルではありません','不是有效的 ZIP 文件'],
  ['gatehouse.directory','ZIP 目錄損壞','ZIP directory is damaged','ZIP のディレクトリーが破損しています','ZIP 目录损坏'],
  ['gatehouse.damaged','{name} 的內容損壞','{name} is damaged','{name} の内容が破損しています','{name} 的内容损坏'],
+ ['gatehouse.tooLarge','{name} 沒有讀取：ZIP 解開後超過 1 GB，請分成幾個檔案','{name} was not read: the ZIP is over 1 GB unpacked. Split it into several files.','{name} は読み込んでいません。ZIP の展開後が 1 GB を超えます。いくつかに分けてください','{name} 没有读取：ZIP 解开后超过 1 GB，请分成几个文件'],
  ['gatehouse.noCsv','ZIP 裡沒有 CSV 檔','The ZIP contains no CSV file','ZIP に CSV ファイルがありません','ZIP 里没有 CSV 文件'],
  ['gatehouse.notRead','{name} 沒有讀取','{name} was not read','{name} は読み込んでいません','{name} 没有读取'],
  ['gatehouse.compression','不支援的壓縮方式：{method}','Unsupported compression method: {method}','未対応の圧縮方式：{method}','不支持的压缩方式：{method}'],

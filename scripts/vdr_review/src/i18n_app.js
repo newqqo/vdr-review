@@ -733,6 +733,7 @@ const rows=[
  ['selectSource','請先選一份可讀取的 VDR 資料','Select a readable VDR recording first','読み込めるVDRデータを先に選択してください','请先选择一份可读取的 VDR 数据'],
  ['invalidDate','看不懂起訖時間。請輸入像 2026-01-01 08:20:00，或只輸入 08:20（錄音超過一天時要有日期）','Could not read the start or end. Enter a time such as 2026-01-01 08:20:00, or only 08:20 (with the date when the recording is longer than a day)','開始・終了の時刻を読み取れません。2026-01-01 08:20:00 または 08:20 のように入力してください（録音が1日を超えるときは日付も必要）','看不懂起止时间。请输入像 2026-01-01 08:20:00，或只输入 08:20（录音超过一天时要有日期）'],
  ['endAfterStart','結束時間必須晚於開始時間','End time must be later than start time','終了時刻は開始時刻より後にしてください','结束时间必须晚于开始时间'],
+ ['periodTooLong','時段最長 180 天，請指定起訖','The period can be 180 days at most. Enter its start and end.','時間帯は最長 180 日です。開始と終了を指定してください','时段最长 180 天，请指定起止'],
  ['noAudio','這段時間沒有錄音','No recording in this interval','この時間帯に録音がありません','此时段无录音'],
  ['outsideRecording','起訖超出錄音範圍，請核對完整日期與時間','The interval exceeds the recording. Check the full date and time.','録音範囲外です。日付と時刻を確認してください。','起止时间超出录音范围，请核对完整日期与时间'],
  ['hashStart','建立來源識別…','Identifying sources…','原本を識別中…','正在建立来源标识…'],

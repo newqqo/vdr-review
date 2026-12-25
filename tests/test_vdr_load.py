@@ -209,6 +209,38 @@ def test_names_from_files_reach_the_map_as_text():
     assert r["named"] == ["addOverlay", "bindTooltip", "setTooltipContent"]
 
 
+def test_a_period_is_half_a_year_at_most():
+    whole, longer, far = case("longPeriod")
+    assert whole == 180 * 86400000 - 60000                       # the last one that is laid out
+    assert longer == far == "時段最長 180 天，請指定起訖"
+
+
+def test_shape_records_are_of_the_kind_their_file_names():
+    r, damaged = case("oddShapes"), "core.charts.shp"
+    assert r["line"] == [[[[1, 2], [1, 3]]]] and r["kinds"] == [[1, 2], [1, 3]] and r["empty"] == [None]
+    assert r["other"] == r["point"] == r["unnamed"] == damaged and r["short"] == [damaged] * 3
+
+
+def test_a_file_in_a_zip_is_unpacked_no_further_than_its_size():
+    r, damaged, large = case("unpacking"), "core.gatehouse.damaged", "core.gatehouse.tooLarge"
+    assert r["whole"] == r["more"] == [["a.csv", 1500], ["b.csv", 1500]]
+    assert r["less"] == r["large"] == damaged and r["pieces"] < 5, "the rest of twenty megabytes is not unpacked"
+    # All files of a ZIP share one limit, those of a ZIP inside it too; the ones that fit are read.
+    assert r["full"] == large and r["listed"] == [[["a.csv", 1500], ["c.csv", 1]], [["b.csv", large]]]
+    assert r["nested"] == [[["one.zip/a.csv", 1500], ["c.csv", 1500]], [["one.zip/b.csv", large]]]
+
+
+def test_long_runs_of_blanks_are_read_like_other_text():
+    r = case("longBlanks")
+    assert r["text"] == [[40002], True] and r["heading"][1]
+    assert r["next"] == ["editor.srtBodyInvalid"] * 2 + [[11]] and r["units"] == [5.4, 19.44]
+
+
+def test_the_number_for_the_next_line_can_always_be_counted_on():
+    limit = "core.project.idLimit"
+    assert case("lastNumber") == [9, 2, 8, True, limit, limit, True]
+
+
 def test_times_typed_and_charts_chosen_while_files_are_still_being_read_are_kept():
     r = case("early")
     whole = ["2030-01-01", "", "2030-01-01 08:00:00", "2030-01-01 08:06:00"]

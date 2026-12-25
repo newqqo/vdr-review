@@ -110,11 +110,14 @@ function longest(list, speeds) {
   for (let i = n - 1, j = n ? top[i] : -1; i >= 0; i--) if (i === j) { way.push(list[i]); j = from[j]; } else rest.push(list[i]);
   return [way.reverse(), rest.reverse()];
 }
+// A number that no ship can have (ITU-R M.585): 0 and other ones of a transponder nobody has set, or one written for all ships of a file.
+// Those of a few ships are told apart as well, however long the track is; once so many reports have been gone through, each of the others stands alone.
+const SHIPS = /^(?!(\d)\1{8}$)[2-9]\d{8}$/, SORTED = 100000, nobodys = new WeakSet();
 /** @typedef {{ ways: any[][][], main: any[][] | null, left: any[][], count: number }} Sorted `main`: the way with the most reports; `left`: reports left out; `count`: ways in the whole track */
 /** @param {any[][]} track @returns {Sorted} */
 function split(track) {
   const ways = /** @type {any[][][]} */ ([]), left = /** @type {any[][]} */ ([]), ships = /** @type {[any[][], (a: any[], b: any[]) => boolean][]} */ ([]);
-  let rest = track;
+  let rest = track, gone = 0;
   // Most tracks are one way without a step that is too long. North and east together are never less than the distance, and quicker to work out.
   const step = (/** @type {any[]} */ r, /** @type {number} */ i) => {
     const a = track[i - 1], fits = (/** @type {number} */ miles) => able(a, r, miles) && agree(a, r, miles);
@@ -122,6 +125,8 @@ function split(track) {
   };
   if (track.length && track.every(step)) { ways.push(track); rest = []; }
   while (rest.length) {
+    if (gone > Math.max(SORTED, 5 * track.length) && nobodys.has(track)) { for (const r of rest) ways.push([r]); rest = []; break; }
+    gone += rest.length;
     const speeds = honest(rest), [way, others] = longest(rest, speeds);
     if (way.length < SHIP) break;
     ships.push([way, speeds ? agree : (a, b) => able(a, b, apart(a, b))]);
@@ -395,6 +400,7 @@ function create(deps) {
       const visible = aisSources[source] = Object.create(null);
       for (const [m, arr] of Object.entries(tracks)) {
         if (m === ownM || !arr.length) continue;
+        if (!SHIPS.test(m)) nobodys.add(arr);
         const points = windowTrack(arr, start, end);
         if (points) visible[m] = points;
       }

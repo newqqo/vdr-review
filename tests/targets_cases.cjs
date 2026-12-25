@@ -293,6 +293,15 @@ const cases = {
       craft: statics[982000001], other: Object.keys(statics[200000104]).sort(),
       lon: [[179.9, -179.95], [-179.95, 179.9], [10, 20], [-90, 90], [120.5, 120.25]].map(([lon, ref]) => +D.lonNear(lon, ref).toFixed(6)) };
   },
+  // Many ships under one number. Under one that no ship can have, those of a few are told apart, the rest is not sorted for long, and every report stays.
+  oneNumber() {
+    const els = {}, $ = id => els[id] ||= { value: id === 'aisSource' ? 'vdr-first' : '', checked: false, options: [{}], innerHTML: '' }, said = (mmsi, ships, reports) => {
+      const track = []; for (let k = 0; k < reports; k++) for (let i = 0; i < ships; i++) track.push([k * 900 + i, 1 + i / 10 + k / 1e5, 2 + i % 9, 8, 0, null]);
+      W.create({ $, tr: k => k, esc: x => x, rawText() {}, fmtClock: String, S: {}, T0: 0, DUR: 600, ais: { positions: { [mmsi]: track }, statics: {} }, ownM: '1', ownSt: null, own: [], ownHdgAt: () => null, reviewStart: () => 0, reviewEnd: () => 600000, timeAt: x => x, afterModel() {} });
+      const ways = W.ways(track); return [W.onWays(track).length, ways.filter(w => w.length === reports).length, ways.filter(w => w.length === 1).length];
+    };
+    return { ship: said('200000101', 80, 200), none: ['0', '000000000', '111111111', '1234'].map(mmsi => said(mmsi, 80, 200)), few: said('0', 3, 5000), long: said('0', 2, 51000) };
+  },
   statements() {
     const m = 200000101, d = V.decodeAis([...sentences(voyage(m, { imo: 9000001, type: 71, destination: 'PORT ONE' }), 0), ...sentences(voyage(m, { imo: 9000001, type: 71, destination: 'PORT ONE' }), 360),
       ...sentences(voyage(m, { destination: 'PORT TWO' }), 720), ...sentences(voyage(200000102, {}), 730),

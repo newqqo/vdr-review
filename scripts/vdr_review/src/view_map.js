@@ -331,7 +331,7 @@ function create(deps) {
     for (const [source, key, dashArray] of [['vdr', 'aisVdr', null], ['gatehouse', 'aisGatehouse', '6 6']]) {
       const arr = aisSources[source][osel.value], inUse = arr === otherTrack();
       // Two ships with one MMSI get a line each, and a wrong position none.
-      for (const way of arr ? VDRVesselsView.ways(arr) : []) L.polyline(DSP.trackLines(way.map(here)), { color: '#e07b00', weight: inUse ? 3 : 2, opacity: inUse ? 0.95 : 0.6, dashArray })
+      for (const way of arr ? VDRVesselsView.ways(arr) : []) if (way.length > 1) L.polyline(DSP.trackLines(way.map(here)), { color: '#e07b00', weight: inUse ? 3 : 2, opacity: inUse ? 0.95 : 0.6, dashArray })
         .bindTooltip(() => esc(tr(key))).addTo(othTracks);
     }
   }

@@ -486,7 +486,8 @@
       if (to <= from) return 'endAfterStart';
       // Tested against the files themselves: a period inside a break has nothing to load, and says so before anything is read.
       if (!Object.values(S.cls.audio).some(list => list.some(f => f.start < to && f.start + f.duration * 1000 > from))) return 'noAudio';
-      return from < S.cover[0] - 1000 || to > S.cover[1] + 1000 ? 'outsideRecording' : null;
+      // Files with a wrong date can lie years apart, and the seconds between them are more than a page can hold; half a year still fits.
+      return from < S.cover[0] - 1000 || to > S.cover[1] + 1000 ? 'outsideRecording' : to - from > 180 * 86400000 ? 'periodTooLong' : null;
     }
     // P.all: all of the recording was asked for with an accident time, which then only says where to begin.
     function setWindowFromEvent() {

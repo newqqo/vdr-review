@@ -31,7 +31,9 @@
     while (p + 8 <= u8.length) {
       const length = dv.getInt32(p + 4, false) * 2, body = p + 8, end = body + length;
       if (length < 4 || end > u8.length) throw coreError('charts.shp', { name });
-      const shape = dv.getInt32(body, true);
+      const shape = dv.getInt32(body, true), many = shape % 10 === 8 ? 40 : GEOMETRY[shape] === 'point' ? 4 : 44;   // bytes up to its first point
+      // Every record is empty or of the kind the header names.
+      if (shape !== 0 && (GEOMETRY[shape] !== (geometry || 'point') || length < many)) throw coreError('charts.shp', { name });
       let g = null, n = 0;
       if (shape === 1 || shape === 11 || shape === 21) { if (length >= 20) { g = coord(body + 4); n = 1; } }
       else if (shape === 8 || shape === 18 || shape === 28) {
