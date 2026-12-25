@@ -181,6 +181,14 @@ def test_the_curves_are_saved_as_a_picture_as_they_are_on_the_page():
     assert r["painted"] == 2 and r["clicked"] == 300
 
 
+def test_going_astern_is_a_bar_at_the_foot_of_the_curve():
+    r = case("astern")
+    # The speed over ground has no sign. From 200 to 260 s and from 500 s on, on an axis of 800 pixels for ten minutes; a few seconds without a report part nothing.
+    assert r["two"]["bars"] == [[316.7, 372, 80, 4], [716.7, 372, 133.3, 4]]
+    assert r["two"]["picture"] == ["plot.key.sog", "plot.key.hdg", "plot.key.astern"]
+    assert r["little"] == {"bars": [], "picture": ["plot.key.sog", "plot.key.hdg"]}, "less than half a knot against the heading is the scatter of the positions"
+
+
 def test_the_curves_of_a_long_period_can_show_a_minute_on_either_side_of_the_position():
     r = case("range")
     assert r["choice"] == [False, [False, False, False]] and r["short"]

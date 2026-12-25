@@ -25,6 +25,8 @@ def test_the_choice_is_handed_over_as_it_was_typed():
     assert r["whole"] == [0, 720, None, "", True] and r["typed"] == [180, 420, None, "SYNTHETIC", True]
     assert r["accident"] == [240, 480, 360, "", True] and r["all"] == [0, 720, 360, "", True]
     assert r["west"] == r["typed"][:3] + ["", True], "the same period, typed in another time zone"
+    # The recording begins at a fraction of a second: an accident in that very second is where it begins.
+    assert r["first"] == [.123, 120, .123, "", True]
 
 
 def test_what_cannot_be_loaded_is_refused_with_the_reason_and_the_page_stays_open():

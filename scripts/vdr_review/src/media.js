@@ -12,7 +12,7 @@ function eventWindow(cover, day, clock, minutes, tz) {
   if (t == null) throw coreError('media.dateTime');
   const span = minutes * 60000;
   if (!Number.isFinite(span) || span <= 0 || span > 7200000) throw coreError('media.window');
-  if (t < cover[0] || t >= cover[1]) throw coreError('media.outside');
+  if (t + 1000 <= cover[0] || t >= cover[1]) throw coreError('media.outside');   // typed to the second: the one in which the recording begins is part of it
   return [Math.max(cover[0], t - span), Math.min(cover[1], t + span)];
 }
 async function decodeAAC(parts, rate, total, onProgress, includeEnvelope = true) {

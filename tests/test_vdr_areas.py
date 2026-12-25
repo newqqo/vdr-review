@@ -144,6 +144,12 @@ def test_the_layout_can_be_put_back_once_something_was_changed():
     assert r["changed"] and not r["other"], "a change of a layout that is not on screen is no reason"
 
 
+def test_the_layout_button_puts_an_enlarged_area_back_and_nothing_else():
+    r = case("enlarged")
+    assert r["large"] and r["once"] and r["was"] == [True, True], "the sizes stay locked and the rarely used tabs open"
+    assert r["twice"] is None, "pressed again it puts back the rest"
+
+
 def test_the_second_window_always_opens_with_something():
     r = case("second")
     assert r["last"] == ["event"] and r["usual"] == ["map", "conning"] and r["none"] == ["map", "radar", "conning"]

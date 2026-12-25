@@ -32,7 +32,7 @@ function bearings(list) {
   return shift ? out.map(v => v == null ? null : v - shift) : out;
 }
 /** What the chart can show, in the ink it is drawn with. */
-const INK = { sog: '#277a7b', stw: '#9a6b3e', hdg: '#6b4fa0', dist: '#d0021b', note: '#b03a2e', incident: '#1864ab' };
+const INK = { sog: '#277a7b', stw: '#9a6b3e', hdg: '#6b4fa0', astern: '#343a40', dist: '#d0021b', note: '#b03a2e', incident: '#1864ab' };
 /** The first of these steps whose figures have room on a scale of this height: they are 12 px high. @param {number[]} steps @param {number} range @param {number} height */
 const stepFor = (steps, range, height) => steps.find(v => height / range * v >= 15) ?? steps[steps.length - 1];
 const distLabel = d => d >= 1000 ? (d % 1000 ? (d / 1000).toFixed(1) : String(d / 1000)) + 'km' : d + 'm';
@@ -97,6 +97,19 @@ function create(deps) {
   }
   const X = t => Lp + (placeOf(t) - from) / span * (Rp - Lp);
   let plot = null, plotTrack = null, plotMarkers = null, cursorX = null;
+  let sternway = /** @type {[number, number][] | null} */ (null);
+  /** From and to which second she goes astern over the ground, as the ship state says it: the speed over ground has no sign that would show it. */
+  function astern() {
+    if (!sternway) {
+      sternway = [];
+      for (const { utc } of nav.series) {
+        const last = sternway[sternway.length - 1];
+        if (!VDR.goesAstern(nav, utc * 1000)) continue;
+        if (last && utc - last[1] <= 10) last[1] = utc + 1; else sternway.push([utc, utc + 1]);
+      }
+    }
+    return sternway;
+  }
   function paintPlot(ctx) {
     const H = samples(), markers = noteMarkers();
     const xmin = timeAt(from), xmax = xmin + span;
@@ -119,7 +132,10 @@ function create(deps) {
     // `turn`: values a circle apart are the same heading, so no line is drawn from one end of the scale to the other.
     const line = (get, col, yf, turn = Infinity) => { ctx.strokeStyle = col; ctx.lineWidth = 1.5 * px; ctx.beginPath(); let st = false, prev = null, was = 0; for (let i = 0; i < inWin.length; i++) { const r = inWin[i], v = get(r, i); if (v == null) continue; const x = X(r.utc), y = yf(v); if (!st || r.utc - prev > 10 || Math.abs(v - was) > turn) { ctx.moveTo(x, y); st = true; } else ctx.lineTo(x, y); prev = r.utc; was = v; } ctx.stroke(); VDRTrend.dots(ctx, inWin, (r, i) => get(r, i) == null ? null : X(r.utc), (r, i) => yf(get(r, i)), col, px); };
     line((o) => o.sog, INK.sog, Ys); line((o) => o.stw, INK.stw, Ys); line((_, i) => headings[i], INK.hdg, Yh, 180);
-    legend([...['sog', 'stw', 'hdg'].filter(k => inWin.some(o => o[k] != null)), ...(dist ? ['dist'] : []), ...(markers.some(([t]) => t >= xmin && t <= xmax) ? ['note'] : [])]);
+    const back = astern().filter(([a, b]) => b > xmin && a < xmax);
+    ctx.fillStyle = INK.astern;
+    for (const [a, b] of back) { const x = X(Math.max(a, xmin)); ctx.fillRect(x, B - 4 * px, Math.max(px, X(Math.min(b, xmax)) - x), 4 * px); }
+    legend([...['sog', 'stw', 'hdg'].filter(k => inWin.some(o => o[k] != null)), ...(back.length ? ['astern'] : []), ...(dist ? ['dist'] : []), ...(markers.some(([t]) => t >= xmin && t <= xmax) ? ['note'] : [])]);
     ctx.strokeStyle = INK.dist; ctx.lineWidth = 1.5 * px; ctx.beginPath(); let st = false; for (const r of H) { if (r[4] == null || r[0] < xmin || r[0] > xmax) { st = false; continue; } const x = X(r[0]), y = Yd(r[4]); if (!st) { ctx.moveTo(x, y); st = true; } else ctx.lineTo(x, y); } ctx.stroke();
     ctx.fillStyle = '#6b4fa0'; for (let v = hmin; v <= hmax; v += hstep) ctx.fillText((v < 0 ? v + 360 : v > 360 ? v - 360 : v) + '°', Rp + 4 * px, Yh(v) + 4 * px);
     if (dist) {
@@ -183,10 +199,11 @@ function create(deps) {
     const b = cv.getBoundingClientRect(), x = (e.clientX - b.left) / b.width * cv.width;
     if (x < Lp || x > Rp) { hideHover(); return; }
     const t = timeAt(from + (x - Lp) / (Rp - Lp) * span);
-    const v = (k) => { const r = navNear(t, k); return r ? r[0].toFixed(1) : '—'; };
+    const v = (k, unit = '') => { const r = navNear(t, k); return r ? r[0].toFixed(1) + unit : '—'; };
+    const sog = v('sog', ' kn');
     const s = hAt(t), d = s && s[4] != null ? (s[4] <= 0.05 ? tr('hullOverlap') : tr('hullApprox', { distance: s[4].toFixed(0) })) : null;
     const near = span / (Rp - Lp) * 1000, gap = VDRI18n.getLocale() === 'en' ? '  ' : '　';
-    read.textContent = [tr(d ? 'plot.readoutDistance' : 'plot.readout', { time: fmtClock(t), sog: v('sog'), stw: v('stw'), hdg: v('hdg'), distance: d }),
+    read.textContent = [tr(d ? 'plot.readoutDistance' : 'plot.readout', { time: fmtClock(t), sog: VDR.goesAstern(nav, t * 1000) ? tr('now.astern', { value: sog }) : sog, stw: v('stw', ' kn'), hdg: v('hdg'), distance: d }),
       ...VDRTrend.readout(lanes, t * 1000, tr, gap),
       ...cues.filter(c => c.from <= t * 1000 + near && c.to >= t * 1000 - near).slice(0, 3).map(c => c.who + gap + (c.text.length > 40 ? c.text.slice(0, 40) + '…' : c.text))].join('\n');
     const left = cv.offsetLeft + (e.clientX - b.left);

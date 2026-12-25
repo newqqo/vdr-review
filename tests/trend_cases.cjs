@@ -31,7 +31,7 @@ function plot(height) {
   const node = more => ({ style: { setProperty() {} }, listeners: {}, addEventListener(k, f) { this.listeners[k] = f; }, closest: () => null, ...more }), box = { width: 890, height, left: 0, top: 0 }, shown = surface(), painted = [];
   for (const k of ['clearRect', 'drawImage']) shown[k] = () => {};
   const nodes = { cv: node({ getContext: () => shown, getBoundingClientRect: () => box, getClientRects: () => [box] }), trendHint: {}, cvHover: {}, cvRead: {}, plotRange: { value: '0', options: [], hidden: null }, plotSave: {}, valuesNote: {} };
-  global.VDRTrend = T; global.VDRI18n = { getLocale: () => 'zh-TW', t: key => key }; global.window = { devicePixelRatio: 1 };
+  global.VDR = V; global.VDRTrend = T; global.VDRI18n = { getLocale: () => 'zh-TW', t: key => key }; global.window = { devicePixelRatio: 1 };
   global.document = { hidden: false, addEventListener() {}, createElement: () => { const canvas = { getContext: () => { const g = surface(); g.clearRect = g.drawImage = () => {}; painted.push(g.log); g.log.canvas = canvas; return g; }, toBlob: done => done('png') }; return canvas; } };
   const plotted = new Function(require('fs').readFileSync(SRC + '/view_plot.js', 'utf8') + ';return VDRPlotView;')();
   const draw = (at, more = {}) => {
@@ -222,6 +222,20 @@ const cases = {
       words: words(strip), saved, note: p.nodes.valuesNote.textContent, clicked: au.currentTime, painted: p.painted.length - painted };
   },
 
+  // Going astern has no sign in the speed over ground: a bar at the foot of the curve, and its name in the legend of the saved
+  // picture, which has the keys of the page. Once with two stretches astern, a gap of ten seconds between two reports in the first; once with a course a little off, and never astern.
+  async astern() {
+    const p = plot(400), rmc = (sec, sog, cog) => rec(sec, 'c1', `GPRMC,,A,2400.0000,N,12100.0000,E,${sog.toFixed(1)},${cog.toFixed(1)},010130,,`), hdt = (sec, hdg) => rec(sec, 'c2', `HEHDT,${hdg.toFixed(1)},T`);
+    global.VDRI18n.t = key => key; global.BUILD_INFO = { version: '1.2.3' }; global.VDRViewUtil = { download() {} }; global.VDRRadarView = new Function(require('fs').readFileSync(SRC + '/view_radar.js', 'utf8') + ';return VDRRadarView;')();
+    const look = async cog => {
+      const nav = await V.navSeries(Array.from({ length: 600 }, (_, sec) => [rmc(sec, 2, cog(sec)), hdt(sec, 90)]).flat().filter(r => r.t < 210000 || r.t > 218000));
+      const log = p.draw(() => ({}), { nav }), bars = list => list.filter(e => e.kind === 'rect' && e.ink === '#343a40').map(e => e.r.map(v => +v.toFixed(1)));
+      const start = p.painted.length; await p.nodes.plotSave.onclick();
+      return { bars: bars(log), picture: p.painted.slice(start).flat().filter(e => e.kind === 'text').map(e => e.text).filter(t => t.startsWith('plot.key.')) };
+    };
+    return { two: await look(sec => sec >= 200 && sec < 260 || sec >= 500 ? 270 : 90), little: await look(() => 172) };
+  },
+
   // The plot with its curves over three hours, then over one minute on either side of the position.
   range() {
     const node = more => ({ style: { setProperty() {} }, listeners: {}, addEventListener(k, f) { this.listeners[k] = f; }, closest: () => null, ...more });
@@ -229,7 +243,7 @@ const cases = {
     const box = { width: 890, height: 400, left: 0, top: 0 }, shown = surface(), painted = [];
     for (const k of ['clearRect', 'drawImage']) shown[k] = () => {};
     const nodes = { cv: node({ getContext: () => shown, getBoundingClientRect: () => box, getClientRects: () => [box] }), trendHint: {}, cvHover: {}, cvRead: {}, plotRange: { value: '0', options, hidden: null }, plotSave: {} };
-    global.VDRTrend = T; global.VDRI18n = { getLocale: () => 'zh-TW' }; global.window = { devicePixelRatio: 1 };
+    global.VDR = V; global.VDRTrend = T; global.VDRI18n = { getLocale: () => 'zh-TW' }; global.window = { devicePixelRatio: 1 };
     global.document = { hidden: false, addEventListener() {}, createElement: () => ({ getContext: () => { const g = surface(); g.clearRect = () => {}; painted.push(g.log); return g; } }) };
     const plotted = new Function(require('fs').readFileSync(SRC + '/view_plot.js', 'utf8') + ';return VDRPlotView;')();
     const at = t => new Date(t * 1000).toISOString().slice(11, 21), au = {}, make = DUR => plotted.create({ $: id => nodes[id], tr: names.tr, esc: String, html() {}, fmtClock: at, DUR, incident: 5430000, tz: () => 0, timeAt: place => place, placeOf: utc => utc,

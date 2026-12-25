@@ -66,6 +66,12 @@
     const ten = { 2: 'wing', 4: 'fast', 6: 'passenger', 7: 'cargo', 8: 'tanker', 9: 'other' };
     return /** @type {any} */ (one)[code] || /** @type {any} */ (ten)[Math.floor(code / 10)] || null;
   }
+  /** On which side of the ship something is: eight parts of the horizon around her bow, and how far round from it. @param {number | null} bearing true @param {number | null} heading @returns {{ part: string, angle: number } | null} */
+  function sideOf(bearing, heading) {
+    if (bearing == null || heading == null) return null;
+    const round = ((bearing - heading) % 360 + 360) % 360, part = Math.round(round / 45) % 8;
+    return { part: ['ahead', 'bowS', 'beamS', 'quarterS', 'astern', 'quarterP', 'beamP', 'bowP'][part], angle: Math.round(round > 180 ? 360 - round : round) };
+  }
   /** The destination last received by then. @param {[number, string][] | undefined} list @param {number} ms */
   function destinationAt(list, ms) {
     let text = '';
@@ -76,8 +82,8 @@
   /** A busy port has hundreds of rows. Every second all are put in order but only those in sight are written; the rest follow this much later, or as soon as the table is scrolled. */
   const REST_MS = 5000;
   /** The columns now, and for the whole period. */
-  const COLUMNS = { now: ['name', 'hull', 'mmsi', 'range', 'bearing', 'cpa', 'tcpa', 'sog', 'cog', 'type', 'callsign', 'destination', 'imo', 'age'],
-    period: ['name', 'hull', 'mmsi', 'range', 'at', 'bearing', 'sog', 'cog', 'type', 'callsign'] };
+  const COLUMNS = { now: ['name', 'hull', 'side', 'mmsi', 'range', 'bearing', 'cpa', 'tcpa', 'sog', 'cog', 'type', 'callsign', 'destination', 'imo', 'age'],
+    period: ['name', 'hull', 'side', 'mmsi', 'range', 'at', 'bearing', 'sog', 'cog', 'type', 'callsign'] };
   /**
    * The "AIS targets" tab; tick(t) follows the playhead once a second while the tab is open, and to the moment where it stops.
    * @param {VDRViewContext & { au: any, ais: any, nav: any, own: number[][], ownReports: any[], ownAge: number, ownHdgAt: (sec: number) => number | null, dims: (who: 'o' | 't') => Size | null, names: Record<string, string>, aisSources: any, osel: any, chooseOther: (mmsi: string) => void }} deps
@@ -134,6 +140,7 @@
     function rows(t) {
       const ms = queryMs(t), point = ownSound()[lastT(ownSound(), ms)], near = point && ms - point.t <= ownAge && !(point.lost <= ms) ? point : null;
       const value = (/** @type {string} */ k) => root.VDR.navSampleAt(nav, k, ms)?.value ?? null;
+      const heading = ownHdgAt(ms / 1000);
       const here = near && ahead({ lat: near.lat, lon: near.lon, sog: value('sog'), cog: value('cog') }, ms - near.t), hull = here && hullsNow(ms), out = [];
       for (const mmsi of all) {
         const track = V.aisTrack(aisSources, mmsi, $('aisSource').value);
@@ -142,7 +149,7 @@
         if (!at) continue;
         const [, lat, lon, sog, cog] = at.row, more = ais.details?.[mmsi] || {}, type = shipType(more.type);
         const place = here ? { hull: hull(mmsi, track, at.row), ...approach(here, ahead({ lat, lon, sog, cog }, at.age)) } : { hull: null, range: null, bearing: null, cpa: null, tcpa: null };
-        out.push({ mmsi, name: names[mmsi] || '', sog, cog, ...place, type: type ? tr('targets.ship.' + type) : '', callsign: ais.statics[mmsi]?.callsign || '',
+        out.push({ mmsi, name: names[mmsi] || '', sog, cog, ...place, side: sideOf(place.bearing, heading), type: type ? tr('targets.ship.' + type) : '', callsign: ais.statics[mmsi]?.callsign || '',
           destination: destinationAt(more.destinations, ms), imo: more.imo ? String(more.imo) : '', age: at.age / 1000, faded: at.faded });
       }
       return out;
@@ -158,11 +165,11 @@
       }
       return passes.rows.map(({ mmsi, t, range, bearing, row, hull, gap, edge, broken }) => {
         const type = shipType(ais.details?.[mmsi]?.type);
-        return { mmsi, name: names[mmsi] || '', range, hull, at: t, gap, edge, broken, bearing, sog: row[3], cog: row[4], type: type ? tr('targets.ship.' + type) : '', callsign: ais.statics[mmsi]?.callsign || '' };
+        return { mmsi, name: names[mmsi] || '', range, hull, at: t, gap, edge, broken, bearing, side: sideOf(bearing, ownHdgAt(t / 1000)), sog: row[3], cog: row[4], type: type ? tr('targets.ship.' + type) : '', callsign: ais.statics[mmsi]?.callsign || '' };
       });
     }
     const cell = /** @type {Record<string, (r: any) => string>} */ ({ hull: r => num(r.hull, 0), at: r => fmtClock(wholeSecond(r.at / 1000)).slice(0, 8) + (r.gap ? ' · ' + tr('targets.apart', { seconds: Math.round(r.gap / 1000) }) : r.edge ? ' · ' + tr(r.edge > 0 ? 'targets.closing' : 'targets.opening') : ''),
-      name: r => (r.name || tr('unknownVessel')) + (r.broken ? ' · ' + tr('notContinuous') : ''), mmsi: r => r.mmsi, range: r => miles(r.range), bearing: r => deg(r.bearing), cpa: r => miles(r.cpa), tcpa: r => clock(r.tcpa),
+      name: r => (r.name || tr('unknownVessel')) + (r.broken ? ' · ' + tr('notContinuous') : ''), mmsi: r => r.mmsi, range: r => miles(r.range), side: r => r.side ? tr('targets.side.' + r.side.part, { angle: r.side.angle }) : '—', bearing: r => deg(r.bearing), cpa: r => miles(r.cpa), tcpa: r => clock(r.tcpa),
       sog: r => num(r.sog), cog: r => deg(r.cog), type: r => r.type || '—', callsign: r => r.callsign || '—', destination: r => r.destination || '—', imo: r => r.imo || '—', age: r => Math.round(r.age) + ' s' });
     /** What the closest moment of a vessel rests on: positions that end or begin there, tracks that are not continuous, and the report left out that would have been nearer. @param {any} r */
     const reason = r => (r.edge ? '\n' + tr(r.edge > 0 ? 'targets.closingHint' : 'targets.openingHint') : '') + (!r.broken ? '' : '\n' + tr('targets.tracks', { count: r.broken.count }) + (r.broken.left ? '\n' + tr('targets.leftOut', { range: miles(r.broken.left.range), time: fmtClock(wholeSecond(r.broken.left.t / 1000)).slice(0, 8) }) : ''));

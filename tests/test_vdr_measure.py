@@ -43,6 +43,10 @@ def test_two_clicks_make_a_line_and_the_next_starts_another():
     assert case("clicks") == [[[0, 0], [0, 0], False], [[0, 0], [1, 1], False], [[0, 0], [2, 2], True], [[7, 7], [7, 7], False], None]
 
 
+def test_without_a_scale_it_asks_for_a_known_distance_first():
+    assert case("asks") == {"first": "measure.startKnown", "length": "measure.noScale", "then": "measure.start"}
+
+
 def test_a_length_typed_for_a_double_click_sets_no_scale():
     r = case("doubled")
     assert r["none"] == ["", "000.0°"] and r["before"] == ["", "090.0°"]

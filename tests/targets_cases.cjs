@@ -126,9 +126,9 @@ const cases = {
   table() {
     const own = each(1, 600, s => spot(s, s * 5 - 1500, 0)), far = each(6, 600, s => spot(s, 9000 - s, 0, 2, 180, 180)), mix = (...all) => all.flat().sort((a, b) => a[0] - b[0]);
     const tracks = { 1: mix(each(30, 600, s => spot(s, 0, 150, 0, null, 0), 7), far), 2: mix([spot(301, 0, 200, 2, 180, 180)], far), 3: each(180, 600, s => spot(s, s * 2 - 600, 400, 4, 0, 0), 120), 4: each(10, 600, s => spot(s, 0, 500, 0, null, 0)) };
-    const { tick, period, lines } = tab(own, Object.fromEntries(Object.entries(tracks).map(([m, t]) => [m, W.windowTrack(t, 0, 600000)])), { names: { 1: 'ONE', 2: 'TWO', 3: 'THREE', 4: 'FOUR' } });
-    tick(0); period.onclick();
-    return Object.fromEntries(lines.map(l => [l.dataset.mmsi, [l.cells[0].firstChild.textContent, l.cells[4].textContent.replace(/ +/g, ' ').trim(), l.title.split('\n').slice(1), l.cells[0].firstChild.title.split('\n').length]]));
+    const { tick, period, lines, html } = tab(own, Object.fromEntries(Object.entries(tracks).map(([m, t]) => [m, W.windowTrack(t, 0, 600000)])), { names: { 1: 'ONE', 2: 'TWO', 3: 'THREE', 4: 'FOUR' } });
+    tick(0); period.onclick(); const at = [...html().matchAll(/<th [^>]*data-k="(\w+)"/g)].findIndex(m => m[1] === 'at');
+    return Object.fromEntries(lines.map(l => [l.dataset.mmsi, [l.cells[0].firstChild.textContent, l.cells[at].textContent.replace(/ +/g, ' ').trim(), l.title.split('\n').slice(1), l.cells[0].firstChild.title.split('\n').length]]));
   },
   /** A vessel that lies still 6 m off the way of the own ship, while her reports scatter by up to 6 m: the table of the period, the curves and the list name one distance. */
   lying() {
@@ -275,6 +275,13 @@ const cases = {
     return { limited, passing: list(own, anchored), berth: list(moored, every(180, s => place(s, 40, 0))), wrong: list(own, wrong), dropped: wrong.length - W.plausible(wrong).length, same: W.plausible(wrong) === W.plausible(wrong), known,
       few: [[], [place(0, 0, 0)], [place(0, 0, 0), place(10, 0, 90000)]].map(t => W.plausible(t).length),
       headings: [[359, 1, 0], [340, 20, 340, 20, 350], [90, null, 100, 80], [181, 179, 180], [null], []].map(W.middleHeading) };
+  },
+  /** On which side of the own ship a vessel lies, by the angle from her bow, with a heading over north; the same place in the table of the whole period; and without a heading. */
+  sides() {
+    const own = each(1, 600, s => spot(s, 0, 0)), angles = [0, 22, 23, 67, 68, 90, 113, 157, 158, 180, 203, 270, 337, 338, 359];
+    const tracks = Object.fromEntries(angles.map((a, i) => { const to = (350 + a) * Math.PI / 180; return [i + 1, W.windowTrack(each(10, 600, s => spot(s, 1000 * Math.cos(to), 1000 * Math.sin(to), 0, null, 0)), 0, 600000)]; }));
+    const read = heading => { const t = tab(own, tracks, { heading: () => heading }), said = () => Object.fromEntries(t.lines.map(l => [angles[l.dataset.mmsi - 1], l.cells[2].firstChild.textContent + l.cells[2].textContent])); t.tick(300); const now = said(); t.period.onclick(); return [now, said()]; };
+    return { known: read(350), none: read(null) };
   },
   order() {
     const rows = [['1', 3, 0.4, 5, 'B'], ['2', 1, 2, -4, ''], ['3', 2, null, null, 'A'], ['4', 0.5, 0.1, -1, 'C']].map(([mmsi, range, cpa, tcpa, name]) => ({ mmsi, range, cpa, tcpa, name }));

@@ -118,7 +118,7 @@
       }
       if (!typing) field.value = m && scale ? miles(m.pixels * scale.metres) : '';
       field.disabled = !l?.done;
-      $('radarReading').textContent = !m ? tr('measure.start') : (scale ? metric(m.pixels * scale.metres) + ' · ' : '') + degrees(m.angle);
+      $('radarReading').textContent = !m ? tr(scale ? 'measure.start' : 'measure.startKnown') : (scale ? metric(m.pixels * scale.metres) + ' · ' : '') + degrees(m.angle);
       $('radarScaleFrom').textContent = scale ? tr('measure.scaleFrom', { time: scale.time }) : l?.done ? tr('measure.noScale') : '';
     }
     function set(/** @type {boolean} */ next) {

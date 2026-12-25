@@ -27,6 +27,13 @@ def test_a_description_belongs_to_its_own_alert_and_an_instance_is_named():
     assert len(r["rows"]) == 2 and len(r["second"]) == 1 and "3035/2" in r["second"][0]
 
 
+def test_a_saved_list_is_named_beside_the_play_bar():
+    # The page shows nothing of a download by itself.
+    for message, file in case("named"):
+        assert message == "Downloaded: " + file and file.startswith("case_") and file.endswith(".csv")
+    assert len({file for _, file in case("named")}) == 2, "the events and the alarms are two files"
+
+
 def test_a_description_sent_first_belongs_to_the_alert_after_it():
     rows = case("descriptions")
     assert [("3035/1" in row, "TARGET 111" in row, "TARGET 222" in row) for row in rows] == [(True, True, False), (False, False, True)]
@@ -145,5 +152,5 @@ def test_inputs_keep_the_time_of_receipt_and_have_a_name_on_the_overview_bar():
 
 def test_the_csv_button_writes_one_file_at_a_time_and_says_why_there_is_none():
     r = case("csvButton")   # [while it is written and the list is drawn anew, afterwards, what the bar says]
-    assert r["well"] == [True, False, ""]
+    assert r["well"][:2] == [True, False] and r["well"][2].startswith("Downloaded: case_")
     assert r["badly"][1:] == [False, "Export failed: Error: MADE UP REASON"]

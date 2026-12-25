@@ -168,6 +168,13 @@ const cases = {
     return { out, name: p.$('layoutNames').kids.find(b => b.attrs['aria-pressed'] === 'true').dataset.layout, changed: !page({ name: 'typing', trees: { typing: simple } }).$('resetLayout').hidden,
       other: !page({ name: 'typing', trees: { screens: simple }, mine: simple }).$('resetLayout').hidden };
   },
+  /** With an area enlarged the button puts only that back: the rarely used tabs stay as they were left, and so does the layout. Pressed again, the rest. */
+  enlarged() {
+    const p = page(null); p.$('toolDock').kids.find(b => b.id === 'moreTabs').onclick(); p.$('layoutLock').onclick();
+    const was = p.kept(), list = []; (function all(e) { list.push(e); e.kids.forEach(k => k instanceof El && all(k)); })(p.$('areaTools')); list.find(e => e.className === 'area-full').onclick();
+    const large = p.kept().full, press = () => { p.$('resetLayout').onclick(); return p.kept(); }, once = press(), twice = press();
+    return { large: !!large, once: JSON.stringify({ ...once, full: '' }) === JSON.stringify({ ...was, full: '' }) && !once.full, was: [was.lock, was.more], twice };
+  },
   /** The button of the second window: what was there last, and the usual panels when this recording has none of those. */
   second() {
     const press = (second, hidden) => { const p = page({ name: 'typing', second }, hidden); p.$('layoutSecond').onclick(); return [...p.away]; };
