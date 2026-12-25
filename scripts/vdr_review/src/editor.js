@@ -18,6 +18,8 @@ const WAVES=typeof module!=='undefined'&&module.exports?require('./waves.js'):ro
 const SRT=typeof module!=='undefined'&&module.exports?require('./srt.js'):root.VDRSrt;
 /** @type {typeof import('./export_text.js')} */
 const TEXTS=typeof module!=='undefined'&&module.exports?require('./export_text.js'):root.VDRTextFiles;
+/** @type {typeof import('./lines.js')} */
+const LINES=typeof module!=='undefined'&&module.exports?require('./lines.js'):root.VDRLines;
 // A speaker-suggestion file is outside input: check every entry before it replaces the current
 // suggestions, so accepting one can never write an invalid speaker that blocks saving.
 function checkSuggestions(d){
@@ -169,7 +171,7 @@ function parseT(value){
  return seconds>3155760000?null:input.startsWith('-')?-seconds:seconds;
 }
 const esc=s=>String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
-let uid=1,state={},spks=DEFAULT_SPK.slice(),spkColor={};
+let uid=1,state=/** @type {Record<string,any[]>} */({}),spks=DEFAULT_SPK.slice(),spkColor={};
 let flashUntil=0,applying=false,previousProject=null,cacheOK=true,cacheOff=false,shared=false,leaving=false,migrationInfo=null,importHistory=[];
 const files=createFileSession(args=>VDRProject.saveProject(args));
 const recovery=VDRProject.createRecoveryWriter();
@@ -761,80 +763,12 @@ function undo(){
  save({restoring:true});render();
  if(active)select(active,true);
  if(editing&&active)renderedRows.get(active)?.row.querySelector('.tx')?.focus({preventScroll:true});
- const [key,line]=undoneStep(before,linesOn(u.ch));flash(()=>tr(key,{line}));
+ const [key,c]=LINES.undone(before,linesOn(u.ch)),line=c?brief(c,16):'';flash(()=>tr(key,{line}));
 }
-/** What a step back changed, to say so when it was one line: that line as it is now, or as it was when it is gone. */
-function undoneStep(before,after){
- const was=new Map(before.map(c=>[c.id,c])),now=new Set(after.map(c=>c.id)),gone=before.filter(c=>!now.has(c.id)),back=after.filter(c=>!was.has(c.id));
- if(gone.length+back.length===1)return gone.length?['undoneLine',brief(gone[0],16)]:['undoneDelete',brief(back[0],16)];
- /** @type {[string,(c:any)=>any][]} */
- const parts=[['undoneText',c=>c.text||''],['undoneTimes',c=>c.start+'|'+c.end],['undoneSpeaker',c=>c.spk||''],['undoneMark',c=>[HEARD.mark(c),!!c.ovl,c.repOf||0].join()]],
-  changed=gone.length?[]:after.filter(c=>was.has(c.id)&&parts.some(([,part])=>part(c)!==part(was.get(c.id))));
- return changed.length===1?[parts.find(([,part])=>part(changed[0])!==part(was.get(changed[0].id)))[0],brief(changed[0],16)]:['undone',''];
-}
-// Cross-channel links are allowed in project files. Save just the affected channels for structural undo.
-function updateReadbacks(removed,replacement){
+// Lines that read back one that is gone, on any channel. Those of another channel as they were belong to the same step back.
+function relink(gone,instead=null){
  const step=UNDO.at(-1);
- const ancestors=new Set();
- if(replacement){
-  const parents=new Map();
-  for(const arr of Object.values(state))for(const c of arr)if(c.repOf)parents.set(c.id,c.repOf);
-  let id=replacement.id;
-  while(id&&!ancestors.has(id)){ancestors.add(id);id=parents.get(id);}
- }
- for(const [ch,arr] of Object.entries(state)){
-  const linked=arr.filter(c=>removed.has(c.repOf));
-  if(!linked.length)continue;
-  if(ch!==step.ch)(step.related??=[]).push([ch,snapshotCues(arr)]);
-  for(const c of linked){
-   if(replacement&&!ancestors.has(c.id))c.repOf=replacement.id;
-   else{
-    if(!replacement)c.repetition_review={previous_id:c.repOf,reason:'deleted'};
-    delete c.repOf;
-   }
-  }
- }
-}
-function sourceFields(c){
- const fields={};
- for(const key of ['srt_source','srt_range','srt_parts','timing_origin','repetition_review','repetition_origin']){
-  if(Object.hasOwn(c,key))fields[key]=c[key];
- }
- return fields;
-}
-function sourceParts(c){
- if(Array.isArray(c.srt_parts))return c.srt_parts;
- if(!c.srt_source)return [];
- return [{srt_source:c.srt_source,orig:c.orig,origNo:c.origNo,srt_range:c.srt_range,
-  source_start_utc:isoAt((T0+c.start)),
-  source_end_utc:isoAt((T0+c.end))}];
-}
-/** Whether a line is, or reads back over any number of lines, another. */
-function readsBack(id,other){
- const parents=new Map(),seen=new Set();
- for(const arr of Object.values(state))for(const c of arr)if(c.repOf)parents.set(c.id,c.repOf);
- for(;id&&!seen.has(id);id=parents.get(id)){if(id===other)return true;seen.add(id);}
- return false;
-}
-const WIDE_MARK=/[\u3001-\u3003\u3008-\u3011\u3014-\u301f\u30fb\uff01-\uff0f\uff1a-\uff20\uff3b-\uff40\uff5b-\uff65]/; // full-width punctuation
-function mergeEntries(arr,first){
- const keep=arr[first],removed=arr[first+1];
- const st=Math.max(keep.st,removed.st)>=2?2:HEARD.draft(keep)||HEARD.draft(removed)?0:1;
- const parts=sourceParts(keep).concat(sourceParts(removed));
- if(parts.length)keep.srt_parts=parts;
- if(!keep.srt_source&&removed.srt_source)keep.srt_source=removed.srt_source;
- // No space beside a full-width comma or full stop: a sentence split there and put together again is as it was.
- const [a,b]=[keep,removed].map(c=>(c.text||'').trim());keep.text=(a+(WIDE_MARK.test(a.slice(-1))||WIDE_MARK.test(b.slice(0,1))?'':' ')+b).trim();
- keep.end=Math.max(keep.end,removed.end);
- keep.st=st;
- keep.spk||=removed.spk;
- if(removed.ovl)keep.ovl=true;
- if(!keep.repOf&&removed.repOf&&!readsBack(removed.repOf,keep.id))keep.repOf=removed.repOf;
- if(removed.orig&&removed.orig!==keep.orig)keep.orig=(keep.orig?keep.orig+' ｜ ':'')+removed.orig;
- arr.splice(first+1,1);
- updateReadbacks(new Set([removed.id]),keep);
- active=keep.id;
- render();select(active,true);
+ LINES.relink(state,gone,instead,(ch,arr)=>{if(ch!==step.ch)(step.related??=[]).push([ch,snapshotCues(arr)]);});
 }
 function showMark(c){save();updRow(c);updTool();drawStrip();renderComposer();}
 // The person has listened to this line and it is right.
@@ -852,21 +786,6 @@ function toggleUnclear(c){
 }
 // Which lines a button above the typing box has just marked: it can be more than the one looked at.
 function sayMarked(mark,on,lines){flash(()=>tr(on?'markedLines':'unmarkedLines',{mark:ui(mark),lines:lines.map(c=>brief(c,12)).join(tr('listSep'))}));}
-// The sentences of a text, each with the marks after it; marks before the first word belong to it, so nothing is lost.
-// A full stop ends one as well where a space and a letter follow a word: not in 10.5, No. 1 or Capt. Lee.
-const STOP=/(\p{L}{2,}[\p{L}\d]*|\d)\.(?=\s+\p{L})/gu,SHORT=/^(?:no|nos|mr|mrs|ms|dr|capt|st|approx|vs|etc|dept|ref)$/i;
-const sentences=text=>text.replace(STOP,(all,word)=>SHORT.test(word)?all:word+'.\0').split('\0')
- .flatMap(part=>part.match(/^[。．？?！!]*[^。．？?！!]*[。．？?！!]*|[^。．？?！!]+[。．？?！!]*/g)||[]).map(x=>x.trim()).filter(Boolean);
-const BRK=/[\s。．.，,、？?！!；;：:]/;
-function snapPos(txt,pos){if(pos<=0||pos>=txt.length)return pos;if(BRK.test(txt[pos-1])||BRK.test(txt[pos]))return pos;for(let d=1;d<=8;d++){if(pos+d<=txt.length&&BRK.test(txt[pos+d-1]))return pos+d;if(pos-d>0&&BRK.test(txt[pos-d-1]))return pos-d}return pos}
-// The cursor says where: only inside a word of letters written together it moves to the nearer end of the word, and a comma or
-// full stop right after it stays with what was said before.
-function cutPos(txt,pos){const word=/[\p{Script=Latin}\p{N}'’-]/u;if(pos<=0||pos>=txt.length)return pos;
- let a=pos,b=pos;if(word.test(txt[pos-1])&&word.test(txt[pos])){while(a>0&&word.test(txt[a-1]))a--;while(b<txt.length&&word.test(txt[b]))b++;if(a>0&&(pos-a<b-pos||b>=txt.length))b=a;}
- while(b<txt.length&&/[。．.，,、？?！!；;：:]/.test(txt[b]))b++;return b;}
-// Where the text is to be split, while the time is looked for: a click on the waveform draws the line anew and loses the caret.
-let splitAt=null;
-function splitTime(c){const now=au.currentTime;if(now>c.start+0.05&&now<c.end-0.05)return now;return null}
 // 摘錄與整段匯出共用來源／時間／處理參數清單，不產生無來源的音檔。
 // Where people answer at once a line's start and end are estimated: enough room to hold all of it.
 const CLIP_ROOM=0.5;
@@ -876,32 +795,94 @@ async function clipWav(c,enh){flash(()=>tr('clipBusy'));
   await ctx.exportClip(chOf(c.id),start,end,enh);
   flash(()=>tr(enh?'clipEnhanced':'clipOriginal'));
  }catch(err){flash(()=>err.uiKey==='exportCancelled'?errorText(err):tr('clipFailed',{message:errorText(err)}));}}
-function act(a){finishCompose();flushTyping();const c=find(active);if(!c&&a!=='add'){flash(()=>ui('action.chooseCue'));return}if(a==='clip'||a==='clipE'){clipWav(c,a==='clipE');return}const ch=a==='add'?lineChannel():chan(),arr=linesOn(ch),i=arr.indexOf(c),now=au.currentTime;
- if((c?.timing_review&&['split','dup','merge','mergeP','auto','rep','trim','extract','wsplit'].includes(a))||
-    (a==='merge'&&arr[i+1]?.timing_review)||(a==='mergeP'&&arr[i-1]?.timing_review)){
-  flash(()=>tr('timingFirst'));return;}
+// ---- 本句操作 ----
+// What the buttons do to the lines is in lines.js. Here is one entry for each: it gives back the line to show and what to say, or
+// nothing when there was nothing to do; then it has said why, and there is no step to take back.
+const nextId=()=>uid++,refuse=(key,params)=>{UNDO.pop();flash(()=>tr(key,params));};
+const textBox=c=>list.querySelector('.er[data-id="'+c.id+'"] .tx'),soundOf=ch=>({env:ENV[ch]||[],rate:ENVD.rate});
+// Where the text is to be split, while the time is looked for: a click on the waveform draws the line anew and loses the caret.
+let splitAt=null;
+function joinNext(arr,first){
+ const keep=arr[first],gone=arr[first+1];
+ LINES.join(keep,gone,state,seconds=>isoAt(T0+seconds));
+ arr.splice(first+1,1);relink(new Set([gone.id]),keep);active=keep.id;
+ return {show:keep};
+}
+const EDITS={
+ setS({c,now}){touched(c);c.start=now;if(c.end<c.start+0.1)c.end=c.start+1;return {sort:true};},
+ setE({c,now}){touched(c);c.end=Math.max(now,c.start+0.1);return {};},
+ trim({c,ch}){
+  if(!rangeKnown(ch,c.start,c.end))return refuse('trimPending');
+  if(!LINES.trim(c,soundOf(ch)))return refuse('trimNoActivity');
+  return {sort:true,show:c,still:true,say:()=>tr('trimDone')};
+ },
+ split({c,arr,i,now}){
+  const text=c.text||'';
+  let at=textBox(c)?.selectionStart??null;
+  if(at!=null&&(at<=0||at>=text.length)&&splitAt?.id===c.id)at=splitAt.at;
+  at=LINES.cutAt(text,at);
+  if(at<=0||at>=text.length)return refuse('splitCaret');
+  if(now<=c.start+0.05||now>=c.end-0.05){
+   refuse('splitSuggested');
+   splitAt={id:c.id,at};au.pause();au.currentTime=c.start+(c.end-c.start)*(at/text.length);drawWave();
+   return;
+  }
+  const rest=LINES.split(c,at,now,nextId);
+  arr.splice(i+1,0,rest);
+  return {sort:true,show:rest};
+ },
+ auto({c,arr,i}){
+  const parts=LINES.bySentence(c,nextId);
+  if(!parts)return refuse('noPunctuation');
+  arr.splice(i,1,...parts);
+  return {sort:true,show:c,say:()=>tr('splitPunctuation',{count:parts.length})};
+ },
+ wsplit({c,arr,i,ch}){
+  const {count,sentences,lines}=LINES.bySound(c,arr.filter(o=>o!==c),soundOf(ch),nextId);
+  if(!lines)return refuse('waveNotSplit',{count});
+  arr.splice(i,1,...lines);
+  return {sort:true,show:c,say:()=>tr('waveSplitDone',{count,parts:sentences,warning:sentences!==count?tr('splitMismatch'):''})};
+ },
+ extract({c,arr,now}){
+  const box=textBox(c),piece=LINES.extract(c,box?[box.selectionStart,box.selectionEnd]:[0,0],now,arr.filter(o=>o!==c),ctx.dur||Infinity,nextId);
+  if(!piece)return refuse('extractSelect');
+  arr.push(piece);
+  return {sort:true,show:piece,say:()=>tr('extractDone')};
+ },
+ rep({c,arr,i,now}){const said=LINES.readback(c,now,ctx.dur||Infinity,nextId);arr.splice(i+1,0,said);return {sort:true,show:said,say:()=>tr('readbackAdded')};},
+ dup({c,arr,i}){const other=LINES.overlap(c,nextId);arr.splice(i+1,0,other);return {show:other,type:true};},
+ mergeP:({arr,i})=>joinNext(arr,i-1),
+ merge:({arr,i})=>joinNext(arr,i),
+ del({c,arr,i}){arr.splice(i,1);relink(new Set([c.id]));active=null;return {};},
+ add({arr}){
+  const last=ctx.dur||Infinity,start=Math.min(au.currentTime||0,Math.max(0,last-0.4)),c=LINES.blank(nextId(),{start,end:Math.min(start+2,last)});
+  arr.push(c);
+  return {sort:true,show:c,type:true};
+ },
+};
+function act(a){
+ finishCompose();flushTyping();
+ const c=find(active);
+ if(!c&&a!=='add'){flash(()=>ui('action.chooseCue'));return;}
+ if(a==='clip'||a==='clipE'){clipWav(c,a==='clipE');return;}
+ const ch=a==='add'?lineChannel():chan(),arr=linesOn(ch),i=arr.indexOf(c),beside=a==='merge'?arr[i+1]:a==='mergeP'?arr[i-1]:null;
+ // The time of an imported line is settled first: what is made of it would take the wrong time along.
+ if(!['setS','setE','del','add'].includes(a)&&(c.timing_review||beside?.timing_review)){flash(()=>tr('timingFirst'));return;}
  if(a==='wsplit'&&!rangeKnown(ch,c.start-0.6,c.end+0.8)){flash(()=>tr('waveSplitPending'));return;}
- if((a==='merge'&&i>=arr.length-1)||(a==='mergeP'&&i<=0))return;
+ if((a==='merge'||a==='mergeP')&&!beside)return;
  if(a==='del'&&!confirm(ui('action.confirmDeleteCue')+'\n'+brief(c)))return;
- if(['setS','setE','split','dup','merge','mergeP','del','add','auto','rep','trim','extract','wsplit'].includes(a))snap(ch);
- if(a==='play')playCue(c);
- if(a==='setS'||a==='setE')touched(c);
- if(a==='setS'){c.start=now;if(c.end<c.start+0.1)c.end=c.start+1;sortCues();render()}
- if(a==='setE'){c.end=Math.max(now,c.start+0.1);render()}
+ snap(ch);
  setTimeout(drawWave,0);
- if(a==='split'){const ta=list.querySelector('.er[data-id="'+c.id+'"] .tx');const txt=c.text||'';let pos=ta?ta.selectionStart:null;if((pos<=0||pos>=txt.length)&&pos!=null&&splitAt?.id===c.id)pos=splitAt.pos;pos=pos==null?snapPos(txt,Math.floor(txt.length/2)):cutPos(txt,pos);if(pos<=0||pos>=txt.length){UNDO.pop();flash(()=>tr('splitCaret'));return}const t=splitTime(c);if(t==null){UNDO.pop();splitAt={id:c.id,pos};au.pause();au.currentTime=c.start+(c.end-c.start)*(pos/txt.length);drawWave();flash(()=>tr('splitSuggested'));return}const n={id:uid++,start:t,end:c.end,spk:c.spk,text:txt.slice(pos).trim(),...sourceFields(c),orig:c.orig,origNo:c.origNo,st:c.st,ovl:c.ovl};c.text=txt.slice(0,pos).trim();c.end=t;arr.splice(i+1,0,n);sortCues();render();select(n.id,true)}
- if(a==='auto'){const txt=c.text||'';const ps=sentences(txt);if(ps.length<2){UNDO.pop();flash(()=>tr('noPunctuation'));return}const tot=ps.reduce((a,x)=>a+x.length,0);let t=c.start;const news=ps.map((x,k)=>{const e=k===ps.length-1?c.end:t+(c.end-c.start)*x.length/tot;const o={id:k?uid++:c.id,...(!k&&c.repOf?{repOf:c.repOf}:{}),start:t,end:e,spk:k?'':c.spk,text:x,...sourceFields(c),orig:c.orig,origNo:c.origNo,st:c.st,ovl:c.ovl};t=e;return o});arr.splice(i,1,...news);sortCues();render();select(c.id,true);flash(()=>tr('splitPunctuation',{count:ps.length}))}
- if(a==='rep'){const dur=Math.max(0.8,c.end-c.start);let t0;if(now>c.start+0.1&&now<c.end){t0=now;c.end=now}else if(now>=c.end&&now<=c.end+4){t0=now}else{t0=c.end}t0=Math.min(t0,(ctx.dur||Infinity)-0.1);const n={id:uid++,start:t0,end:Math.min(ctx.dur||Infinity,t0+dur),spk:'',text:c.text||'',orig:'',origNo:null,st:0,ovl:false,repOf:c.id};arr.splice(i+1,0,n);sortCues();render();select(n.id,true);flash(()=>tr('readbackAdded'))}
- if(a==='trim'){if(!rangeKnown(ch,c.start,c.end)){UNDO.pop();flash(()=>tr('trimPending'));return}const env=ENV[ch],R=ENVD.rate;let f=-1,l=-1;for(let k=Math.floor(c.start*R);k<=Math.ceil(c.end*R);k++){if(env&&env[k]>64){if(f<0)f=k;l=k}}if(f<0){UNDO.pop();flash(()=>tr('trimNoActivity'));return}c.start=Math.max(c.start,f/R-0.15);c.end=Math.min(c.end,l/R+0.3);sortCues();render();select(c.id);flash(()=>tr('trimDone'))}
- if(a==='extract'){const ta=list.querySelector('.er[data-id="'+c.id+'"] .tx');const txt=c.text||'';let s0=ta?ta.selectionStart:0,s1=ta?ta.selectionEnd:0;if(s0===s1){s1=s0;s0=0}const piece=txt.slice(s0,s1).trim();if(!piece){UNDO.pop();flash(()=>tr('extractSelect'));return}let t0=Math.min(now,Math.max(0,(ctx.dur||Infinity)-0.4)),t1;const nxt=arr.filter(o=>o!==c&&o.start>t0).map(o=>o.start);const lim=Math.min(...nxt.concat([t0+2.5]),c.start>t0?c.start:Infinity);t1=Math.min(ctx.dur||Infinity,Math.max(t0+0.4,Math.min(t0+1.5,lim)));c.text=(txt.slice(0,s0)+txt.slice(s1)).replace(/^[\s。，、]+/,'').trim();if(c.start<t1&&now<c.start+0.05&&s0===0)c.start=Math.min(c.end-0.1,Math.max(c.start,t1));const n={id:uid++,start:t0,end:t1,spk:'',text:piece,...sourceFields(c),orig:c.orig,origNo:c.origNo,st:c.st,ovl:false};arr.push(n);sortCues();render();select(n.id,true);flash(()=>tr('extractDone'))}
- if(a==='wsplit'){const env=ENV[ch],R=ENVD.rate;if(!env){UNDO.pop();return}const nb=arr.filter(o=>o!==c),prevEnd=nb.reduce((m,o)=>o.end<=c.start+0.05?Math.max(m,o.end):m,c.start-0.6),nextStart=nb.reduce((m,o)=>o.start>=c.end-0.05?Math.min(m,o.start):m,c.end+0.8);const k0=Math.max(0,Math.floor(prevEnd*R)),k1=Math.min(env.length-1,Math.ceil(nextStart*R)),TH=64,GAP=Math.round(0.15*R),MINL=Math.round(0.2*R);const segs=[];let st=-1,last=-1;for(let k=k0;k<=k1;k++){if(env[k]>TH){if(st<0)st=k;last=k}else if(st>=0&&k-last>GAP){if(last-st+1>=MINL)segs.push([st,last]);st=-1}}if(st>=0&&last-st+1>=MINL)segs.push([st,last]);if(segs.length<2){UNDO.pop();flash(()=>tr('waveNotSplit',{count:segs.length}));return}const parts=sentences(c.text||'');const news=segs.map(([a0,b0],k)=>({id:k?uid++:c.id,...(!k&&c.repOf?{repOf:c.repOf}:{}),start:Math.max(0,a0/R-0.1),end:(b0+1)/R+0.15,spk:k?'':c.spk,text:'',...sourceFields(c),orig:c.orig,origNo:c.origNo,st:c.st,ovl:false}));parts.forEach((x,k)=>{const o=news[Math.min(k,news.length-1)];o.text=(o.text?o.text+' ':'')+x});const i0=arr.indexOf(c);arr.splice(i0,1,...news);sortCues();render();select(c.id,true);flash(()=>tr('waveSplitDone',{count:segs.length,parts:parts.length,warning:parts.length!==segs.length?tr('splitMismatch'):''}))}
- if(a==='mergeP')mergeEntries(arr,i-1);
- if(a==='dup'){c.ovl=true;const n={id:uid++,start:c.start,end:c.end,spk:'',text:'',...sourceFields(c),orig:c.orig,origNo:c.origNo,st:c.st===1?1:0,ovl:true};arr.splice(i+1,0,n);render();select(n.id,true);const t=list.querySelector('.er[data-id="'+n.id+'"] .tx');if(t)t.focus()}
- if(a==='merge')mergeEntries(arr,i);
- if(a==='del'){arr.splice(i,1);updateReadbacks(new Set([c.id]));active=null;render()}
- if(a==='add'){const last=ctx.dur||Infinity,t=Math.min(au.currentTime||0,Math.max(0,last-0.4));const n={id:uid++,start:t,end:Math.min(t+2,last),spk:'',text:'',orig:'',origNo:null,st:0,ovl:false};arr.push(n);sortCues(ch);render();select(n.id,true);const ta=list.querySelector('.er[data-id="'+n.id+'"] .tx');if(ta)ta.focus()}
- save()}
-$('edtool').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.mark){const c=find(active);if(c)(b.dataset.mark==='unclear'?toggleUnclear:doneWith)(c);return}act(b.dataset.a)});
+ const done=EDITS[a]({c,arr,i,ch,now:au.currentTime});
+ if(!done)return;
+ if(done.sort)sortCues(ch);
+ render();
+ if(done.show)select(done.show.id,!done.still);
+ if(done.type)textBox(done.show)?.focus();
+ if(done.say)flash(done.say);
+ save();
+}
+$('edtool').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.mark){const c=find(active);if(c)(b.dataset.mark==='unclear'?toggleUnclear:doneWith)(c);return}if(b.dataset.a)act(b.dataset.a)}); // playing on is no edit
 // Undo leaves the cursor where it was, in a line or in the typing box.
 $('edundo').addEventListener('mousedown',e=>e.preventDefault());
 // The open options would cover the line that is added.
@@ -975,7 +956,7 @@ function finishCompose(refresh=true){const c=composeCue();if(!composeEntry)retur
   updProg();drawStrip();drawWave();renderComposer();}}
 // Opens a line for what was heard up to that moment, on the channel that new lines go to.
 function openLine(text,at,more=/** @type {any} */({})){
- const c={id:uid++,start:0,end:0,spk:'',text,orig:'',origNo:null,st:0,ovl:false,...more};
+ const c=LINES.blank(uid++,{text,...more});
  composeEntry=times.open(c,at,!!more.repOf); // a readback was said with the line it repeats, or since
  rememberEdit(composeEntry.undo);stale(composeEntry.ch);active=c.id;composerSelected=true;
  if(!ownPiece()&&!repeat)playUntil=null; // a line being played goes on, one part of the sound still ends
@@ -1628,7 +1609,7 @@ $('edreset').onclick=()=>{
  if(!confirm(tr('clearConfirm',{channel:sel.value})))return;
  snap(sel.value);
  const removed=new Set(linesOn(sel.value).map(c=>c.id));
- state[sel.value]=[];updateReadbacks(removed);active=null;render();save();
+ state[sel.value]=[];relink(removed);active=null;render();save();
 };
 renderSpk();render();lastState=reviewSnapshot();lastContent=content();status();if(resumed)flash(resumed);
 // The case file of the last visit is the one to save into, as long as it is known which contents of it are on screen.

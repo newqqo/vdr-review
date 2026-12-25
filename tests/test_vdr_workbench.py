@@ -367,6 +367,22 @@ def test_primary_runtime_transcription_labels_are_not_tied_to_a_specific_service
     assert markup.nodes["imSrtBtn"]["details"] == ["importOptions"]
 
 
+def test_playing_on_from_the_buttons_of_a_line_is_no_edit():
+    result = in_row_workbench(r"""
+(async()=>{
+ await rowFixture();clickSubtitle(2);await settle();
+ const lines=()=>JSON.stringify([...editor.state().A1].sort((a,b)=>a.id-b.id)),before=lines(),press=a=>$('edtool').events.click({target:{closest:()=>({dataset:a})}}),was=au.paused;
+ // The button that plays on stands among those that edit the line, and has no edit of its own.
+ $('edpp').onclick();press({});const played=was!==au.paused;
+ $('edundo').onclick();const none=$('edsave').textContent;
+ // One that edits it leaves a step to take back.
+ press({a:'del'});const left=editor.state().A1.length;$('edundo').onclick();
+ console.log(JSON.stringify({played,none,left,same:lines()===before,alerts}));
+})();
+""")
+    assert result == {"played": True, "none": "沒有可復原的動作", "left": 2, "same": True, "alerts": []}
+
+
 def test_subtitle_list_fills_the_panel_between_header_and_composer_footer():
     source = Path(SRC, "app.html").read_text(encoding="utf-8")
     markup = WorkbenchMarkup()
