@@ -80,14 +80,19 @@
       fields.push({ name: new TextDecoder('ascii').decode(u8.subarray(p, p + 11)).replace(/\0.*$/, '').trim().toUpperCase(), type: String.fromCharCode(u8[p + 11]), length: u8[p + 16] });
     }
     if (!size || fields.reduce((a, f) => a + f.length, 1) > size) return [];
-    const decode = decoderFor(cpg, u8.subarray(header, header + size * count)), rows = [];
+    const table = u8.subarray(header, header + size * count), decode = decoderFor(cpg, table), rows = [];
     for (let r = 0; r < count; r++) {
       const at = header + r * size;
       if (u8[at] === 0x2A) { rows.push(null); continue; }
       const row = Object.create(null);
       let q = at + 1;
       for (const f of fields) {
-        const text = decode.decode(u8.subarray(q, q + f.length)).replace(/\uFFFD$/, '').replace(/\0/g, '').trim(); q += f.length;
+        const from = q, end = q += f.length;
+        // Most fields are empty, and looking at one is quicker than decoding it.
+        let k = from;
+        while (k < end && (u8[k] === 32 || u8[k] === 0)) k++;
+        if (k === end) continue;
+        const text = decode.decode(u8.subarray(from, end)).replace(/\uFFFD$/, '').replace(/\0/g, '').trim();
         if (!text) continue;
         if (f.type === 'N' || f.type === 'F') { const v = Number(text); row[f.name] = Number.isFinite(v) ? v : text; }
         else row[f.name] = text;

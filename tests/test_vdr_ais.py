@@ -84,6 +84,14 @@ def test_a_quote_in_a_ship_name_does_not_take_the_rows_after_it():
     assert r["hours"][:2] == [8, 0] and 11.5 < r["hours"][2] < 11.501
 
 
+def test_a_report_received_twice_counts_once_and_texts_keep_their_encoding():
+    r = case("sameReports")
+    # The second place in the same second is a report of its own; a repeated one changes nothing, not even the name.
+    assert (r["rows"], r["name"]) == (4, "SYN B")
+    assert r["track"] == [[1, 1.5, 2], [2, 1.5, 2], [2, 1.6, 2], [2, 0, 0]]
+    assert r["texts"] == [[False, "A 合成 B"], [False, "A 合成冰"], [True, "合成\ufffd B"], [True, "合"], [True, "A"], [True, ""]]
+
+
 def test_the_own_track_of_a_file_keeps_its_lines_and_limits_its_points():
     r = case("history")
     short, long = r["short"], r["long"]
