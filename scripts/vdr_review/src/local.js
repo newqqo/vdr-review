@@ -7,6 +7,7 @@
 'use strict';
 const DB_NAME = 'vdrreview-local', DB_VERSION = 1, FORMAT = 1, MAX_FOLDERS = 5, MAX_INDEXES = 10;
 const HEX64 = /^[0-9a-f]{64}$/;
+const VDR = typeof module !== 'undefined' && module.exports ? require('./vdr.js') : root.VDR;
 
 function idbBackend() {
   let opening = null;
@@ -276,7 +277,97 @@ function ordered(work) {
     return task;
   };
 }
-const api = { MAX_FOLDERS, MAX_INDEXES, idbBackend, available, canRemember, folderKey, walkFolder, entryHandle,
+// The index of every recording and log file, kept so an unchanged folder is not read in full again.
+async function indexFiles(cls) {
+  const files = {}, pause = root.VDRProject.createYieldPoint();
+  for (const [channel, arr] of Object.entries(cls.audio)) for (const f of arr) {
+    const wait = pause(); if (wait) await wait;
+    files[f.path] = f.furunoBlock ? { sha256: f.sha256, furuno: f.furunoBlock }
+      : f.codec === 'aac' ? { sha256: f.sha256, aac: { channel, start: f.start, rate: f.rate, duration: f.duration, frames: f.frames, recordedTimestamp: f.recordedTimestamp } } : { sha256: f.sha256 };
+  }
+  for (const l of cls.logs) {
+    const wait = pause(); if (wait) await wait;
+    files[l.path] = l.furunoBlock ? { sha256: l.sha256, furuno: l.furunoBlock } : { sha256: l.sha256 };
+  }
+  // FURUNO per-stream export: every content file (also configure, radar, sporadic, alarmblock) keeps its check result and hash.
+  // HLD-B: every recording and NMEA file keeps its MD5 (checked against digest.txt) and, for audio, its rate and sample count.
+  // DM100-style export: every recording keeps its sample rate, sample count and where its last MPEG frame is.
+  // Danelec .vee: one entry for the whole file, holding where each 15-second period's sections are and their SHA-256.
+  for (const kind of ['furuno', 'hldb', 'dm100', 'vee', 'itu']) for (const f of cls[kind + 'Files'] || []) {
+    const wait = pause(); if (wait) await wait;
+    if (kind === 'vee') files[f.path] = { vee: f.info };
+    else if (f.sha256) files[f.path] = { sha256: f.sha256, [kind]: f.info };
+  }
+  return files;
+}
+// Screen details kept in the folder index. A tampered or older entry is read again instead.
+const MAX_INDEXED_SCREENS = 50000;
+function validScreenEntry(v) {
+  const r = v && v.frame;
+  return !!r && typeof r === 'object' && /^[0-9a-f]{64}$/.test(v.sha256 || '') && Number.isFinite(v.size) && Number.isFinite(v.modified)
+    && Number.isFinite(r.recv) && (r.time === null || Number.isFinite(r.time)) && r.image && Number.isInteger(r.image.offset)
+    && Number.isInteger(r.image.length) && r.image.offset >= 0 && r.image.length > 0 && r.image.offset + r.image.length <= v.size
+    && typeof r.unit === 'string' && Array.isArray(r.charts) && typeof r.source === 'string' && typeof r.location === 'string';
+}
+
+async function recordingIdentity(cls, sha256, onProgress) {
+  // Root folder names may change between computers. Every recognized audio/log file
+  // is content-hashed, including records outside the loaded review window.
+  // A FURUNO block file carries several channels and the NMEA, so it appears once, by its block time.
+  const pause = root.VDRProject?.createYieldPoint?.();
+  // Keep existing .vee projects addressable. Like charts and diagnostics, the additional
+  // network slices have their own hashes but were never part of the recording id.
+  const logs = cls.vee ? cls.logs.filter(l => l.member !== 'network') : cls.logs;
+  const all = Object.values(cls.audio).flat().concat(logs);
+  // With a digest on every record there is no disk read to schedule.
+  // Sort once by the identity path, preserving the full-path ordering
+  // for ties. Shared FURUNO blocks still need deduplication first.
+  const known = all.every(f => !f.block && f.sha256);
+  const seen = new Set(), files = known ? all : all.sort((a, b) => a.path.localeCompare(b.path))
+    .filter(f => !f.block || (!seen.has(f.path) && seen.add(f.path)));
+  function path(p) {
+    // Last three components, also keeping an enclosing Internal_Storage.
+    // One- and two-component inputs historically use just the file name.
+    p = p.replace(/\\/g, '/');
+    const end = p.lastIndexOf('/'), folder = end > 0 ? p.lastIndexOf('/', end - 1) : -1;
+    if (folder < 0) return p.slice(end + 1);
+    const kind = folder > 0 ? p.lastIndexOf('/', folder - 1) : -1;
+    if (kind < 0) return p;
+    const parent = kind > 0 ? p.lastIndexOf('/', kind - 1) : -1;
+    return p.slice((p.slice(parent + 1, kind).toLowerCase() === 'internal_storage' ? parent : kind) + 1);
+  }
+  const inventory = [];
+  const hashes = known ? null : await VDR.mapLimit(files, VDR.READ_CONCURRENCY,
+    async f => f.sha256 || f.block?.sha256 || sha256(await f.file.arrayBuffer()), onProgress);
+  for (let i = 0; i < files.length; i++) {
+    const wait = pause?.(); if (wait) await wait;
+    const f = files[i]; if (!known && !f.sha256) f.sha256 = hashes[i];
+    if (f.block) { f.block.sha256 ||= f.sha256; inventory.push([f.rel, f.size ?? f.file.size, f.furunoBlock.time, 'furuno-block', f.sha256]); }
+    else if (known) {
+      inventory.push([path(f.path), f.size ?? f.file.size, f.start, f.codec || 'log', f.sha256, f.path]);
+      onProgress?.(i + 1, files.length);
+    } else inventory.push([path(f.path), f.size ?? f.file.size, f.start, f.codec || 'log', f.sha256]);
+  }
+  if (seen.size) for (const f of all) if (f.block && !f.sha256) f.sha256 = f.block.sha256;
+  const byName = (a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : known ? a[5].localeCompare(b[5]) : 0;
+  if (root.VDRProject?.sortIndexRows) await VDRProject.sortIndexRows(inventory, byName);
+  else inventory.sort(byName);
+  if (known) for (const row of inventory) row.pop();
+  if (inventory.length > 4096 && root.VDRProject?.encodeIndex) {
+    return sha256(await VDRProject.encodeIndex({ version: 2 }, 'inventory', inventory));
+  }
+  return sha256(new TextEncoder().encode(JSON.stringify({ version: 2, inventory })));
+}
+
+// The id of the same files whatever their folder is called: a recording that was copied, renamed or opened one folder higher up is
+// still that recording. The files have been hashed for the id above.
+async function recordingContents(cls, sha256) {
+  const rows = new Set();
+  for (const f of Object.values(cls.audio).flat().concat(cls.vee ? cls.logs.filter(l => l.member !== 'network') : cls.logs))
+    rows.add(f.sha256 + ' ' + (f.block ? f.furunoBlock.time : f.start));
+  return sha256(new TextEncoder().encode([...rows].sort().join('\n')));
+}
+const api = { MAX_FOLDERS, MAX_INDEXES, MAX_INDEXED_SCREENS, indexFiles, validScreenEntry, recordingIdentity, recordingContents, idbBackend, available, canRemember, folderKey, walkFolder, entryHandle,
   getIndex: ordered(getIndex), saveIndex: ordered(saveIndex), rememberCase: ordered(rememberCase), caseFile: ordered(caseFile), listFolders: ordered(listFolders),
   rememberFolder: ordered(rememberFolder), updateFolder: ordered(updateFolder), forgetFolder: ordered(forgetFolder),
   forgetRecording: ordered(forgetRecording), counts: ordered(counts), clearAll: ordered(clearAll) };

@@ -71,15 +71,14 @@ document.addEventListener('click', e => {
   }
 });
 $('buildinfo').textContent = `v${BUILD_INFO.version} · git ${BUILD_INFO.commit} · ${BUILD_INFO.built_at.slice(0, 16).replace('T', ' ')} UTC`;
-const pad = (n) => String(n).padStart(2, '0');
 let TZ = 8 * 3600; // 當地時區（秒）
 /** @type {any} */
 const S = { cls: null, csv: null, csvNames: [], csvSources: [], charts: [] };
 let activeEditor = null, activeLanguageRefresh = null;
 VDRUpdate.init({ $, version: BUILD_INFO.version, isDirty: () => !!activeEditor?.dirty() });
 
-function fmtDT(ms) { return fmtDTAt(ms, TZ); }
-function fmtDTAt(ms, zone) { const d = new Date(ms + zone * 1000); return d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate()) + ' ' + pad(d.getUTCHours()) + ':' + pad(d.getUTCMinutes()) + ':' + pad(d.getUTCSeconds()) + (d.getUTCMilliseconds() ? '.' + String(d.getUTCMilliseconds()).padStart(3, '0') : ''); }
+const { esc, pad, queryMs, dateTime: fmtDTAt } = VDRViewUtil;
+const fmtDT = ms => fmtDTAt(ms, TZ), fmtClock = utcSec => VDRViewUtil.clockTime(utcSec, TZ);
 function parseDT(s) { return ReviewState.parseDateTime(s, TZ); }
 // Operating notes sit under one collapsed ⓘ in every tool.
 const infoNote = text => '<details class="info"><summary>' + esc(VDRI18n.t('ui.noteToggle')) + '</summary><p class="note">' + esc(text) + '</p></details>';
@@ -107,9 +106,6 @@ function screenLabel(f) {
   const number = (/\.(\d+)$/.exec(f.source || '') || [, f.member.slice(1)])[1];
   return f.band === 'E' ? tr('screen.ecdis', { number }) : tr('screen.radar', { number, band: f.band });
 }
-// 先取到 0.1 秒再拆時分秒，避免 59.96 秒顯示成「:60.0」。
-function fmtClock(utcSec) { let d = Math.round((utcSec + TZ) * 10); d = ((d % 864000) + 864000) % 864000; const h = Math.floor(d / 36000), m = Math.floor(d % 36000 / 600), x = d % 600 / 10; return pad(h) + ':' + pad(m) + ':' + x.toFixed(1).padStart(4, '0'); }
-const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 // 聲道名稱：JCY-1800／1850（G.726 分鐘檔）依安裝指南 7ZPJD0387C 第 12.5 節，一個麥克風聲道混 3 支麥克風、VHF 聲道收 3 台
 // （A1＝MIC 1–3、A2＝MIC 4–6、A3＝MIC 7–9、C1＝VHF 1–3；每分鐘 315 kB／180 kB 正是 G.726 分鐘檔的大小）。
 // JCY-1900（AAC）依 JRC 播放軟體 CYC-826 使用說明書 8.4 節的轉檔說明：A1＝MIC CH1、CH2 混音…A6＝MIC CH11、CH12，C1＝VHF CH1、CH2，C2＝VHF CH3、CH4。
@@ -150,12 +146,7 @@ const chPlaces = (ch) => {
   return mine.map(([k, x]) => tr('channel.input', { kind, number: k,
     place: x.enabled === false ? tr('channel.off') : [x.location, x.comment, x.model].filter(Boolean).join(' ') || '—' })).join(tr('channel.listSep'));
 };
-// Rounded first, so that 119.97 s is 2 minutes and not 1 minute 60 seconds.
-const fmtDur = s => { const digits = s < 1 ? 3 : 1, whole = +s.toFixed(digits), days = Math.floor(whole / 86400), rest = whole - days * 86400;
-  return (days ? tr('days', { days }) + ' ' : '') + tr(rest >= 60 ? 'duration' : 'seconds', { minutes: Math.floor(rest / 60), seconds: (rest % 60).toFixed(digits) }); };
-// 有正負號的秒差（VDR 時間 − 句內 UTC）；一分鐘以上用分秒。
-const fmtOffset = s => { const a = Math.abs(s), sign = s < 0 ? '−' : s > 0 ? '+' : '';
-  return sign + (a >= 60 ? fmtDur(a) : tr('seconds', { seconds: a.toFixed(2) })); };
+const fmtDur = s => VDRViewUtil.duration(s, tr), fmtOffset = s => VDRViewUtil.difference(s, tr);
 // 句內日期是 GPS 週數翻轉（早 1024 週的整數倍）時，顯示與判斷都用扣除後的差。
 const clockRest = (u, s) => u.rollover_weeks ? +(s - u.rollover_weeks * 604800).toFixed(3) : s;
 const CLOCK_WARN_S = 2;
@@ -163,40 +154,8 @@ const errHTML = (m) => '<span class="err">' + esc(m) + '</span>';
 // 設定裡的來源名稱｜設備；JCY-1900 設定為未啟用的另外註明（依目前語言）。
 const confText = (c) => [[c.name, c.off ? tr('channel.off') : ''].filter(Boolean).join(' '), c.equipment].filter(Boolean).join('｜');
 
-// The index of every recording and log file, kept so an unchanged folder is not read in full again.
 // Codec names as shown: the stored codec ids are lower-case words without dots.
 const codecName = (c) => ({ g7221: 'G.722.1', g726: 'G.726' })[c] || String(c).toUpperCase();
-async function indexFiles(cls) {
-  const files = {}, pause = VDRProject.createYieldPoint();
-  for (const [channel, arr] of Object.entries(cls.audio)) for (const f of arr) {
-    const wait = pause(); if (wait) await wait;
-    files[f.path] = f.furunoBlock ? { sha256: f.sha256, furuno: f.furunoBlock }
-      : f.codec === 'aac' ? { sha256: f.sha256, aac: { channel, start: f.start, rate: f.rate, duration: f.duration, frames: f.frames, recordedTimestamp: f.recordedTimestamp } } : { sha256: f.sha256 };
-  }
-  for (const l of cls.logs) {
-    const wait = pause(); if (wait) await wait;
-    files[l.path] = l.furunoBlock ? { sha256: l.sha256, furuno: l.furunoBlock } : { sha256: l.sha256 };
-  }
-  // FURUNO per-stream export: every content file (also configure, radar, sporadic, alarmblock) keeps its check result and hash.
-  // HLD-B: every recording and NMEA file keeps its MD5 (checked against digest.txt) and, for audio, its rate and sample count.
-  // DM100-style export: every recording keeps its sample rate, sample count and where its last MPEG frame is.
-  // Danelec .vee: one entry for the whole file, holding where each 15-second period's sections are and their SHA-256.
-  for (const kind of ['furuno', 'hldb', 'dm100', 'vee', 'itu']) for (const f of cls[kind + 'Files'] || []) {
-    const wait = pause(); if (wait) await wait;
-    if (kind === 'vee') files[f.path] = { vee: f.info };
-    else if (f.sha256) files[f.path] = { sha256: f.sha256, [kind]: f.info };
-  }
-  return files;
-}
-// Screen details kept in the folder index. A tampered or older entry is read again instead.
-const MAX_INDEXED_SCREENS = 50000;
-function validScreenEntry(v) {
-  const r = v && v.frame;
-  return !!r && typeof r === 'object' && /^[0-9a-f]{64}$/.test(v.sha256 || '') && Number.isFinite(v.size) && Number.isFinite(v.modified)
-    && Number.isFinite(r.recv) && (r.time === null || Number.isFinite(r.time)) && r.image && Number.isInteger(r.image.offset)
-    && Number.isInteger(r.image.length) && r.image.offset >= 0 && r.image.length > 0 && r.image.offset + r.image.length <= v.size
-    && typeof r.unit === 'string' && Array.isArray(r.charts) && typeof r.source === 'string' && typeof r.location === 'string';
-}
 
 // What the first page and every view are given: texts, names and times as the page writes them. The time zone can change, so it is a function.
 const page = { $, tr, esc, html, text, rawText, errorText, fileError, firstFiles, uiError, infoNote, fmtDT, fmtDTAt, fmtClock, sourceLabel, screenLabel, confText, chLabel, chInputs, tz: () => TZ };
@@ -513,79 +472,10 @@ async function readScreenFile(f, pool) {
   return { r, hash };
 }
 
-async function recordingIdentity(cls, onProgress) {
-  // Root folder names may change between computers. Every recognized audio/log file
-  // is content-hashed, including records outside the loaded review window.
-  // A FURUNO block file carries several channels and the NMEA, so it appears once, by its block time.
-  const pause = globalThis.VDRProject?.createYieldPoint?.();
-  // Keep existing .vee projects addressable. Like charts and diagnostics, the additional
-  // network slices have their own hashes but were never part of the recording id.
-  const logs = cls.vee ? cls.logs.filter(l => l.member !== 'network') : cls.logs;
-  const all = Object.values(cls.audio).flat().concat(logs);
-  // With a digest on every record there is no disk read to schedule.
-  // Sort once by the identity path, preserving the full-path ordering
-  // for ties. Shared FURUNO blocks still need deduplication first.
-  const known = all.every(f => !f.block && f.sha256);
-  const seen = new Set(), files = known ? all : all.sort((a, b) => a.path.localeCompare(b.path))
-    .filter(f => !f.block || (!seen.has(f.path) && seen.add(f.path)));
-  function path(p) {
-    // Last three components, also keeping an enclosing Internal_Storage.
-    // One- and two-component inputs historically use just the file name.
-    p = p.replace(/\\/g, '/');
-    const end = p.lastIndexOf('/'), folder = end > 0 ? p.lastIndexOf('/', end - 1) : -1;
-    if (folder < 0) return p.slice(end + 1);
-    const kind = folder > 0 ? p.lastIndexOf('/', folder - 1) : -1;
-    if (kind < 0) return p;
-    const parent = kind > 0 ? p.lastIndexOf('/', kind - 1) : -1;
-    return p.slice((p.slice(parent + 1, kind).toLowerCase() === 'internal_storage' ? parent : kind) + 1);
-  }
-  const inventory = [];
-  const hashes = known ? null : await VDR.mapLimit(files, VDR.READ_CONCURRENCY,
-    async f => f.sha256 || f.block?.sha256 || sha256(await f.file.arrayBuffer()), onProgress);
-  for (let i = 0; i < files.length; i++) {
-    const wait = pause?.(); if (wait) await wait;
-    const f = files[i]; if (!known && !f.sha256) f.sha256 = hashes[i];
-    if (f.block) { f.block.sha256 ||= f.sha256; inventory.push([f.rel, f.size ?? f.file.size, f.furunoBlock.time, 'furuno-block', f.sha256]); }
-    else if (known) {
-      inventory.push([path(f.path), f.size ?? f.file.size, f.start, f.codec || 'log', f.sha256, f.path]);
-      onProgress?.(i + 1, files.length);
-    } else inventory.push([path(f.path), f.size ?? f.file.size, f.start, f.codec || 'log', f.sha256]);
-  }
-  if (seen.size) for (const f of all) if (f.block && !f.sha256) f.sha256 = f.block.sha256;
-  const byName = (a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : known ? a[5].localeCompare(b[5]) : 0;
-  if (globalThis.VDRProject?.sortIndexRows) await VDRProject.sortIndexRows(inventory, byName);
-  else inventory.sort(byName);
-  if (known) for (const row of inventory) row.pop();
-  if (inventory.length > 4096 && globalThis.VDRProject?.encodeIndex) {
-    return sha256(await VDRProject.encodeIndex({ version: 2 }, 'inventory', inventory));
-  }
-  return sha256(new TextEncoder().encode(JSON.stringify({ version: 2, inventory })));
-}
-
-// The id of the same files whatever their folder is called: a recording that was copied, renamed or opened one folder higher up is
-// still that recording. The files have been hashed for the id above.
-async function recordingContents(cls) {
-  const rows = new Set();
-  for (const f of Object.values(cls.audio).flat().concat(cls.vee ? cls.logs.filter(l => l.member !== 'network') : cls.logs))
-    rows.add(f.sha256 + ' ' + (f.block ? f.furunoBlock.time : f.start));
-  return sha256(new TextEncoder().encode([...rows].sort().join('\n')));
-}
-// The id under which work on these files is kept in this browser: that of the folder itself or, with no transcript under it, that of
-// another name of the folder that has one.
-function earlierIdentity(contents, identity, remember = true) {
-  const key = 'vdrreview4:' + contents + '_same';
-  try {
-    const known = localStorage.getItem(key) || '', kept = new Set();
-    for (let i = 0; i < localStorage.length; i++) kept.add(/^vdrreview4:([0-9a-f]{64}):\d{4}-\d\d-\d\d$/.exec(localStorage.key(i) || '')?.[1]);
-    if (kept.has(known) && !kept.has(identity)) return known;
-    if (remember && known !== identity) localStorage.setItem(key, identity);
-  } catch (e) { /* a browser that keeps nothing: the names decide */ }
-  return identity;
-}
 /** The id of a recording whose files are all hashed, and the one under which work on it is kept. */
 async function knownAs(cls) {
-  const identity = S.identity || await recordingIdentity(cls);
-  return { identity, recording: earlierIdentity(await recordingContents(cls), identity, false) };
+  const identity = S.identity || await VDRLocal.recordingIdentity(cls, sha256);
+  return { identity, recording: ReviewState.earlierIdentity(() => localStorage, await VDRLocal.recordingContents(cls, sha256), identity, false) };
 }
 
 $('loadbtn').onclick = async () => {
@@ -594,12 +484,12 @@ $('loadbtn').onclick = async () => {
   const { W0, W1 } = chosen, bar = $('loadbar'), blocks = blockJobs();
   try {
     text('loadmsg', 'hashStart');
-    if (!S.identity) S.identity = await recordingIdentity(S.cls, (n, total) => { if (!S.loading) return; text('loadmsg', 'hashProgress', { done: n, total }); bar.style.width = (n / total * 25).toFixed(0) + '%'; });
-    if (!S.contents) { S.contents = await recordingContents(S.cls); S.keptAs = earlierIdentity(S.contents, S.identity); }
+    if (!S.identity) S.identity = await VDRLocal.recordingIdentity(S.cls, sha256, (n, total) => { if (!S.loading) return; text('loadmsg', 'hashProgress', { done: n, total }); bar.style.width = (n / total * 25).toFixed(0) + '%'; });
+    if (!S.contents) { S.contents = await VDRLocal.recordingContents(S.cls, sha256); S.keptAs = ReviewState.earlierIdentity(() => localStorage, S.contents, S.identity); }
     // Keep the index and the window for next time. Failure to remember never stops the review.
     // The screen pass adds only the optional screen table to this same
     // inventory. Build the path entries once, without delaying input.
-    const index = S.indexKey ? await indexFiles(S.cls) : null;
+    const index = S.indexKey ? await VDRLocal.indexFiles(S.cls) : null;
     if (index) VDRLocal.saveIndex(S.indexKey, { identity: S.keptAs, files: index }, Date.now()).catch(() => {});
     start.remember(S.keptAs);
     text('loadmsg', 'readNavigation');
@@ -685,7 +575,7 @@ $('loadbtn').onclick = async () => {
       text('loadmsg', 'readScreens', { done: 0, total: list.length });
       const results = await VDR.mapLimit(list, VDR.READ_CONCURRENCY, async f => {
         const size = f.size ?? f.file?.size, modified = f.file?.lastModified, hit = kept && Object.hasOwn(kept, f.path) ? kept[f.path] : null;
-        if (!f.vee && validScreenEntry(hit) && hit.size === size && hit.modified === modified) { screens.reused++; return { r: hit.frame, hash: hit.sha256, size, modified }; }
+        if (!f.vee && VDRLocal.validScreenEntry(hit) && hit.size === size && hit.modified === modified) { screens.reused++; return { r: hit.frame, hash: hit.sha256, size, modified }; }
         try {
           return { ...await readScreenFile(f, screenPool), size, modified };
         } catch (e) { if (e.i18nKey === 'core.stream.hashMismatch') throw e; return { error: e }; }
@@ -721,7 +611,7 @@ $('loadbtn').onclick = async () => {
       if (S.indexKey) {
         // Other windows of the same folder keep their entries, up to a bound on browser storage.
         const merged = { ...(kept || {}), ...read };
-        S.indexScreens = Object.keys(merged).length <= MAX_INDEXED_SCREENS ? merged : read;
+        S.indexScreens = Object.keys(merged).length <= VDRLocal.MAX_INDEXED_SCREENS ? merged : read;
         VDRLocal.saveIndex(S.indexKey, { identity: S.keptAs, files: index, screens: S.indexScreens }, Date.now()).catch(() => {});
       }
     }
@@ -1039,7 +929,6 @@ async function startMain({ W0, W1, incident, name, nav, ais, CHS, store }) {
   const { draw } = plot;
   const values = VDRValues.create({ ...view, nav, ownReports, ownAge, lanes: plot.windowLanes });
   // Round only floating-point noise at the microsecond scale. Do not include future reports.
-  function queryMs(t) { return Math.round(t * 1e6) / 1000; }
   function near(t, k) { return VDR.navAt(nav, k, queryMs(t)); }
   function navigationLabels(t, s) {
     $('clock').textContent = fmtClock(t);

@@ -29,7 +29,7 @@ function entries(dir){const prefix='Case/'+path.basename(dir)+'/';
     return {path:prefix+n,size:st.size,file:{size:st.size,lastModified:st.mtimeMs,
       arrayBuffer:async()=>{reads++;const b=fs.readFileSync(p);return b.buffer.slice(b.byteOffset,b.byteOffset+b.length);}}};});}
 const index=(dir,known)=>V.indexEntries(entries(dir),null,{hash,known});
-// What the app keeps in its folder index for each file (see indexFiles in app.js).
+// What the app keeps in its folder index for each file (see indexFiles in local.js).
 function kept(r){const files={};
   for(const f of Object.values(r.audio).flat())files[f.path]={sha256:f.sha256};
   for(const l of r.logs)files[l.path]={sha256:l.sha256};

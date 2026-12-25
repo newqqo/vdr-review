@@ -18,14 +18,12 @@ module.exports=async function sequence(hours,{epoch,section,series,outputs,count
   const code=[
     'const {W0,S,markers}=data,standing=[];let {TZ,OFS,OFS_BASIS,eventRows,digitalRows,jrcRows}=data;',
     "const NAME='test',files=[],download=(name,blob)=>files.push([name,blob]);",
-    "const tr=(k,p)=>VDRI18n.t('appui.'+k,p),pad=n=>String(n).padStart(2,'0');",
+    "const tr=(k,p)=>VDRI18n.t('appui.'+k,p);",
     "const editor=()=>({state:()=>data.cues}),digitalText=r=>['Input '+r.id,'','off → ','on'];",
     // What view_events.js receives from the review context and the digital-input view.
     'const tz=()=>TZ,ofs=()=>OFS,ofsBasis=()=>OFS_BASIS,noteMarkers=()=>markers,digital={rows:()=>digitalRows,text:()=>digitalText},text=()=>{};',
     'const reviewStart=()=>W0+OFS*1000,reviewEnd=()=>reviewStart()+hours*3600000;',
-    section('function fmtDT(ms)', 'function parseDT(s)'),
-    section('function fmtClock(utcSec)', '// 聲道名稱'),
-    'const {PAGE_ROWS,pageStart}=VDRViewUtil,pageControls=(offset,count)=>VDRViewUtil.pageControls(offset,count,tr,esc);',
+    'const {PAGE_ROWS,pageStart,esc,dateTime:fmtDTAt}=VDRViewUtil,fmtDT=ms=>fmtDTAt(ms,TZ),fmtClock=s=>VDRViewUtil.clockTime(s,TZ),pageControls=(offset,count)=>VDRViewUtil.pageControls(offset,count,tr,esc);',
     section('const clockMs = (ms)', 'const rawLine ='),
     section('const pick = (prefix, code, known)', 'function renderSeq()'),
     section('function sequenceCsv(', "$('eventList').onclick"),
