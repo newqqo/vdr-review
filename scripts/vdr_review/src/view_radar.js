@@ -136,6 +136,14 @@ function create(deps) {
     u.error = error;
     radarTick(tNow());
   }
+  /**
+   * Until the picture can be drawn. A window nobody sees, another tab or one under other programs, is not drawn, and decode() waits for the return:
+   * there a loaded picture will do. Otherwise it would hold up all the later ones, and be the first thing shown on return.
+   */
+  const drawable = (/** @type {HTMLImageElement} */ img) => new Promise((done, failed) => {
+    const look = setInterval(() => { if (img.ownerDocument.hidden && img.complete) { clearInterval(look); done(null); } }, 1000);
+    img.decode().then(done, failed).finally(() => clearInterval(look));
+  });
   /** So many pictures may pass while one is read; further on, playback has been moved. */
   const NEAR_PICTURES = 8;
   async function showRadar(u, f, index) {
@@ -161,7 +169,7 @@ function create(deps) {
       url = URL.createObjectURL(blob);
       u.img.onerror = () => { if (token === u.token) radarFailed(u, uiError('radar.decode')); };
       u.img.src = url;
-      await u.img.decode();
+      await drawable(u.img);
       if (token === u.token) {
         if (u.url) URL.revokeObjectURL(u.url);
         u.url = url; u.shown = f; u.coming = null;

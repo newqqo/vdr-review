@@ -24,12 +24,13 @@ class El {
 const picture = (member, second, more = {}) => ({ vendor: 'jrc', member, name: member.replace('E', 'ECDIS ').replace('R', 'Radar '), path: 'x/' + member, time: T + second * 1000, recv: T + second * 1000 + 750, ...more });
 /** The view with those pictures, in a review period of a minute, in a panel of that size. */
 function open(frames, { locale = 'zh-TW', size = [640, 220] } = {}) {
-  const els = {}, $ = id => els[id] ||= new El(), bindings = new Map(), timers = [], resized = [], files = [], asked = [], au = { paused: true };
+  const els = {}, $ = id => els[id] ||= new El(), bindings = new Map(), timers = [], resized = [], files = [], asked = [], au = { paused: true }, looks = new Set();
   let now = T / 1000;
   I.setLocale(locale); document.activeElement = null;
   Object.assign($('radarGrid'), { clientWidth: size[0], clientHeight: size[1] }); $('radarClock').value = 'time';
   $('radarDialog').close = () => $('radarDialog').onclose();
   const given = { document, window: { addEventListener() {} }, VDRI18n: I, VDRMeasure: M, BUILD_INFO: { version: '0' }, VDRSecond: { show() {} }, VDR: { screenImage: async (f) => { asked.push((f.time - T) / 1000); return new Blob(['x']); } }, setTimeout: (f, ms) => { timers.push([f, ms]); },
+    setInterval: f => { looks.add(f); return f; }, clearInterval: f => { looks.delete(f); },
     VDRViewUtil: { ...U, patch: (el, html) => { el.innerHTML = html; }, download: name => { files.push(name); } }, ResizeObserver: class { constructor(f) { resized.push(f); } observe() {} } };
   const View = new Function(...Object.keys(given), fs.readFileSync(SRC + '/view_radar.js', 'utf8') + '\nreturn VDRRadarView;')(...Object.values(given));
   const seeks = [], view = View.create({ $, tr: (key, params) => I.t('appui.' + key, params), esc: s => String(s ?? ''), html: (id, draw) => { bindings.set(id, draw); $(id).innerHTML = draw(); }, errorText: String, uiError: String,
@@ -40,7 +41,7 @@ function open(frames, { locale = 'zh-TW', size = [640, 220] } = {}) {
   const read = async () => { for (let i = 0; i < 9; i++) await null; await new Promise(setImmediate); }, at = async (second) => { now = T / 1000 + second; view.tick(now); await read(); };
   const plain = html => html.replace(/<br>/g, ' / ').replace(/<[^>]*>/g, '');
   resized.forEach(f => f());
-  return { $, view, seeks, files, timers, at, read, au, asked, unit: member => view.units.find(u => u.member === member),
+  return { $, view, seeks, files, timers, at, read, au, asked, looks, unit: member => view.units.find(u => u.member === member),
     async press(id) { $(id).click(); await read(); return !$(id).disabled; },
     async enlarge(member) { view.units.find(u => u.member === member).img.click(); await read(); },
     /** A button of the bar, or the choice in its menu. */
@@ -144,6 +145,16 @@ const cases = {
     p.$('radarDialog').close(); await p.read(); await p.at(3); const closed = read();
     p.au.paused = false; await p.at(43); const playing = read();
     return { panel, enlarged, next, back, closed, playing };
+  },
+  /** While nobody sees the page the browser decodes no picture: the pictures still go on with the recording. One that is seen waits for the decoding. */
+  async unseen() {
+    const p = open(every('R1', 5)), { img } = p.unit('R1'), out = {}, shown = () => (p.unit('R1').shown.time - T) / 1000;
+    await p.at(3); p.au.paused = false; img.complete = true; img.decode = () => new Promise(() => {});
+    for (const [name, hidden] of [['seen', false], ['unseen', true]]) {
+      document.hidden = hidden; out[name] = [];
+      for (const second of [8, 13, 18]) { await p.at(second); for (const f of [...p.looks]) f(); await p.read(); out[name].push(shown()); }
+    }
+    return { ...out, looks: p.looks.size };
   },
   /** The pictures of one file: read and checked once, each decoder job with its own bytes, no more than four files kept, a failure not kept, and no hash for nobody. */
   async sameFile() {
