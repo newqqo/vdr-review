@@ -628,7 +628,7 @@
       $('mainpane').hidden = true; $('loadpane').hidden = false; document.body.classList.remove('reviewing'); // the reason stands on the start page
       // The tool's own reason stands beside it; what only the browser says is folded.
       html('loadmsg', () => VDRI18n.has(err?.i18nKey) ? errHTML(tr('loadFailedWith', { message: fileError(err.path, err) }))
-        : errHTML(tr('loadFailed')) + '<details><summary class="note">' + esc(tr('loadDetails')) + '</summary>' + esc(errorText(err)) + '</details>');
+        : errHTML(tr('loadFailed')) + '<details><summary class="note">' + esc(tr('details')) + '</summary>' + esc(errorText(err)) + '</details>');
       for (const input of P.locked) input.disabled = false;
       $('span').disabled = !$('evt').value.trim() || !!P.all;
       renderRecent();   // the folder is opened again with what was typed last
