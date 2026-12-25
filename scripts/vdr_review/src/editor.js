@@ -1567,7 +1567,7 @@ renderSpk();render();lastState=reviewSnapshot();lastContent=content();status();i
 // The case file of the last visit is the one to save into, as long as it is known which contents of it are on screen.
 if(opened)ctx.caseFile?.get().then(last=>{if(last?.mark!==opened||files.handle())return;files.recall(last.handle,unsure?'':opened);
  if(resumed&&flashContent===resumed)flash(()=>resumed()+tr('savesTo',{name:last.handle.name}));}).catch(()=>{});
-window.addEventListener('beforeunload',e=>{finishCompose();flushTyping();if(!leaving&&files.dirty()){e.preventDefault();e.returnValue=tr('unloadUnsaved');}});
+window.addEventListener('beforeunload',e=>{finishCompose();flushTyping();if(!leaving&&(files.dirty()||ctx.exporting?.())){e.preventDefault();e.returnValue=tr('unloadUnsaved');}});
 // Where this visit stops, for the next one: in this browser only, never in the case file.
 const PERIOD=[T0,ctx.dur].join();
 function keepPlace(){if(!cacheOff)try{localStorage.setItem(PLACE,JSON.stringify({period:PERIOD,ch:sel.value,t:au.currentTime||0}));}catch(_){}}

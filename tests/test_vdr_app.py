@@ -900,19 +900,23 @@ def test_change_source_reloads_only_after_unsaved_work_is_acknowledged():
     start = source.index("  $('changeSource').onclick = () => {")
     snippet = source[start:source.index("\n  };\n", start) + 5]
     code = """
-const run=(dirty,caching,answer)=>{const asked=[],events=[];
+const run=(dirty,caching,answer,busy=false)=>{const asked=[],events=[],exporting=()=>busy;
  const confirm=m=>{asked.push(m);return answer;},location={reload(){events.push('reload');}};
  const editor={dirty:()=>dirty,caching:()=>caching,leave(){events.push('leave');}};
  const $=id=>(nodes[id]||(nodes[id]={}));const nodes={};const tr=k=>k;
  (function(){""" + snippet + """})();
  nodes.changeSource.onclick();return {asked,events};};
-console.log(JSON.stringify({clean:run(false,true,true),kept:run(true,true,true),lost:run(true,false,false)}));
+console.log(JSON.stringify({clean:run(false,true,true),kept:run(true,true,true),lost:run(true,false,false),
+ running:run(false,true,false,true),both:run(true,false,true,true)}));
 """
     proc = subprocess.run([NODE, "-e", code], check=True, capture_output=True, text=True, encoding="utf-8")
     data = json.loads(proc.stdout)
     assert data["clean"] == {"asked": [], "events": ["leave", "reload"]}
     assert data["kept"] == {"asked": ["changeSourceUnsaved"], "events": ["leave", "reload"]}
     assert data["lost"] == {"asked": ["changeSourceLost"], "events": []}
+    # An export that is still running is asked about too, in the same question.
+    assert data["running"] == {"asked": ["changeSourceExport"], "events": []}
+    assert data["both"] == {"asked": ["changeSourceExport\nchangeSourceLost"], "events": ["leave", "reload"]}
     # Loading can be cancelled: nothing is set up until it finishes, so the cancel button stays enabled.
     first = source_of("start.js")
     assert "$('loadcancel').onclick = () => location.reload();" in first

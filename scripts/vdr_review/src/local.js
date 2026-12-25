@@ -93,7 +93,8 @@ async function getIndex(key, now) {
   if (!record || record.format !== FORMAT || !record.files || typeof record.files !== 'object') return null;
   if (!await validFiles(record.files, false)) return null;
   const touched = { ...record, usedAt: now };
-  await backend().put('indexes', touched);
+  // Without room for the new date the index is still good; without this, every file would be read again.
+  try { await backend().put('indexes', touched); } catch (_) { /* the date stays the old one */ }
   return touched;
 }
 async function saveIndex(key, { identity, files, screens }, now) {
