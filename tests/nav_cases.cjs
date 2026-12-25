@@ -56,6 +56,16 @@ const cases = {
     const n = read([...every(0, 120, 10, sec => [rec(sec, 'c1', 'GPRMC,000000,A,1000.0,N,12000.0,E,4.0,40,010126,,,A'), vtg('c1', 'GP', 40, 4)(sec + .3)]), ...every(.5, 120, 1, vtg('c2', 'VD', 41, 4.3))]);
     return { sog: runs(n.points.sog), port: n.fixes[0].port, fixes: n.fixes.length };
   },
+  // Speed through water with a direction (VBW, astern below zero) and without (VHW): the ship goes astern from 20 s on.
+  signs() {
+    const way = sec => sec < 20 ? 5 : -4.2, vbw = (port, talker) => sec => rec(sec, port, `${talker}VBW,${way(sec)},,A,,,V`);
+    const vhw = (port, talker, more = 0) => sec => rec(sec, port, `${talker}VHW,,T,,M,${Math.abs(way(sec)) + more},N,,K`), stw = (...lists) => read(lists.flat()).points.stw;
+    const stops = [every(0, 60, 2, vbw('c1', 'VD')), every(1, 300, 2, vhw('c1', 'VD')), every(240, 260, 2, vbw('c1', 'VD'))], gone = { points: { stw: stw(...stops) } };
+    return { turns: runs(stw(every(0, 60, 2, vbw('c1', 'VD')), every(1, 60, 2, vhw('c1', 'VD')))),
+      two: runs(stw(every(0, 60, 1, vhw('c1', 'VD')), every(3, 60, 10, vbw('c9', 'II')))), late: runs(stw(every(0, 60, 1, vhw('c1', 'VD')), every(30, 60, 2, vbw('c1', 'VD')))),
+      stops: runs(gone.points.stw), at: [58, 70, 179, 181, 239, 240].map(sec => V.navSampleAt(gone, 'stw', sec * 1000)?.value ?? null),
+      only: runs(stw(every(0, 60, 2, vhw('c1', 'VD')))), devices: runs(stw(every(0, 30, 1, vhw('c9', 'VD', .5)), every(.5, 60, 1, vhw('c1', 'II')))) };
+  },
   // Records out of time order: the values come back in time order, from one device.
   // What each receiver says of its own position. Differential or not makes no change; one sentence decides for one receiver.
   states() {

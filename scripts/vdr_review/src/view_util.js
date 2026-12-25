@@ -16,6 +16,20 @@
 
   /** The second a moment lies in, for a clock without fractions; rounding would name the next one. @param {number} utcSec */
   const wholeSecond = (utcSec) => Math.floor(Math.round(utcSec * 1000) / 1000);
+  /** A length of time in words: 20 s, 2 min 5 s. @param {number} ms @param {(key: string, params?: object) => string} tr */
+  const lasting = (ms, tr) => { const s = Math.round(ms / 1000); return s < 60 ? tr('moves.seconds', { seconds: s }) : tr('moves.minutes', { minutes: Math.floor(s / 60), seconds: s % 60 }); };
+  /** Reports within 2 s (ms) are one: some equipment sends each twice. What changed between two further apart can have changed at any time in between. */
+  const ONE_REPORT = 2000;
+  /**
+   * The usual time between two reports in ms where they come at a steady rate: ten gaps at least, three quarters of them between half and double
+   * the middle one. Otherwise 0, as for a telegraph that reports only when it is moved. @param {ArrayLike<number>} times in time order
+   */
+  function steadyGap(times) {
+    const gaps = /** @type {number[]} */ ([]);
+    for (let i = 1, last = times[0]; i < times.length; i++) if (times[i] - last >= ONE_REPORT) { gaps.push(times[i] - last); last = times[i]; }
+    const usual = gaps.sort((a, b) => a - b)[(gaps.length - 1) >> 1];
+    return gaps.length >= 10 && gaps.filter(g => g >= usual / 2 && g <= usual * 2).length >= gaps.length * .75 ? usual : 0;
+  }
 
   // Long tables (digital changes, event sequence) show PAGE_ROWS rows at a time.
   const PAGE_ROWS = 500;
@@ -177,7 +191,7 @@
   /** From this speed (kn) a vessel is under way; below it the course reported is that of the errors of the position. */
   const UNDER_WAY = 0.5;
 
-  const api = { patch, sourceNames, paired, telegraphKey, lastAtOrBefore, lastT, wholeSecond, PAGE_ROWS, pageControls, pageStart, download, toClipboard, sizeText, signed, helm, twoRudders, steadyHeight, byKey, keepFocus, watchSpace, spacePlays, UNDER_WAY };
+  const api = { patch, sourceNames, paired, telegraphKey, lastAtOrBefore, lastT, wholeSecond, lasting, ONE_REPORT, steadyGap, PAGE_ROWS, pageControls, pageStart, download, toClipboard, sizeText, signed, helm, twoRudders, steadyHeight, byKey, keepFocus, watchSpace, spacePlays, UNDER_WAY };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.VDRViewUtil = api;
 })(typeof self !== 'undefined' ? self : this);

@@ -154,13 +154,40 @@ def test_painting_keeps_the_actual_value_on_top_and_inside_its_lanes():
     assert case("scale") == [1, 0.5, 10, 15, 20, 30, 100, 150, 500]
 
 
+def test_each_report_far_from_the_next_one_has_a_dot_and_the_title_says_how_often_they_come():
+    r = case("sparse")
+    tens = list(range(50, 830, 65))
+    assert r["ten"] == {"title": "conn.of(conn.row.rpmS|rpm)", "words": ["conn.of(conn.row.rpmS|rpm)trend.every(10)"], "dots": [["#1c6dd0", tens]]}
+    # An order and its answer, sent again and again, are steps; their reports are marked as well.
+    assert r["step"]["words"] == ["telegraphd6|0trend.every(10)"] and r["step"]["dots"] == [["#5b6b6f", tens], ["#1c6dd0", tens]]
+    # Dense values are drawn as before, and so are sparse ones where the reports are too close on the screen.
+    assert r["second"]["words"] == [r["second"]["title"]] and r["second"]["dots"] == [] and r["narrow"]["dots"] == []
+    assert r["twice"] == r["ten"]
+    # One of two shafts every second: only the reports of the other are far apart. A lever that reports when it is moved has no interval.
+    assert r["two"]["words"] == [r["two"]["title"]] and r["two"]["dots"] == [["#1c6dd0", tens]]
+    assert r["moved"]["words"] == ["telegraphd6|0"] and len(r["moved"]["dots"][0][1]) == 10
+    # A speed every 20 s, which had no line at all, and one every 5 s.
+    assert r["speeds"] == [["#277a7b", 30, 27]]
+
+
+def test_the_curves_are_saved_as_a_picture_as_they_are_on_the_page():
+    r = case("picture")
+    # Everything on the page at twice the density, the legend above it on a line of its own and a strip below; all of it on white.
+    assert r["twice"] and r["size"] == [1780, 848] and r["below"] == 170
+    assert r["legend"] == ["plot.key.sog", "plot.key.hdg", "plot.key.note"] and r["ground"] == {"kind": "rect", "ink": "#fff", "r": [0, 0, 1780, 848]}
+    assert r["words"] == ["Speed & heading · MADE UP", "1970-01-01 00:00:00–00:10:00 (UTC+8)", "app.title v1.2.3"]
+    assert r["saved"] == [["MADE UP_Speed_&_heading_19700101-000000-001000.png", "png"]] and r["note"] == ""
+    # The page is as before: not painted again, and a click still goes to the moment under the pointer.
+    assert r["painted"] == 2 and r["clicked"] == 300
+
+
 def test_the_curves_of_a_long_period_can_show_a_minute_on_either_side_of_the_position():
     r = case("range")
     assert r["choice"] == [False, [False, False, False]] and r["short"]
     # The first and last time below the plot, the place of the cursor and how often the plot was painted.
     assert r["whole"] == ["00:00", "03:00", 450, 1] and r["near"] == ["01:29:00", "01:31:00", 450, 2]
     # Only the reports of that part are drawn, one for every 10 s and the ones just outside.
-    assert r["points"] == [15]
+    assert r["points"] == [15] and r["dots"] == [[], [["#1c6dd0", 14]]]
     # In the middle half nothing moves; past it the position is in the middle again, except at the ends.
     assert r["on"] == ["01:29:00", "01:31:00", 643, 2] and r["moved"] == ["01:29:40", "01:31:20", 450, 3]
     assert r["start"] == ["00:00:00", "00:02:00", 70, 4] and r["end"] == ["02:58:00", "03:00:00", 843, 5]

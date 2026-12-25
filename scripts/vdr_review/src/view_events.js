@@ -10,9 +10,9 @@ const VDREventsView = (() => {
  *   timeLink: (ms: number, label: string) => string, clockMs: (ms: number) => string, noteMarkers: () => any[], shipAt: (ms: number) => { label: string, value: string }[] }} deps
  */
 function create(deps) {
-  const { $, tr, esc, html, text, errorText, fmtDT, fmtDTAt, sourceLabel, screenLabel, confText, chInputs, S, W0, NAME, tz, ofs, ofsBasis,
+  const { $, tr, esc, html, text, errorText, fmtDT, fmtDTAt, fmtClock, sourceLabel, screenLabel, confText, chInputs, S, W0, NAME, tz, ofs, ofsBasis,
     reviewStart, reviewEnd, tNow, queryMs, seekReport, editor, au, coded, pumpText, digital, timeLink, clockMs, noteMarkers, shipAt } = deps;
-  const { PAGE_ROWS, pageStart, lastT, download, toClipboard } = VDRViewUtil;
+  const { PAGE_ROWS, pageStart, lastT, wholeSecond, lasting, ONE_REPORT, steadyGap, download, toClipboard } = VDRViewUtil;
   const pageControls = (offset, count) => VDRViewUtil.pageControls(offset, count, tr, esc);
   // ---- 警報與事件：俥鐘與操舵模式的變化、各設備的警報（ALR、ALF、ALA、FIR、WAT）、一般事件（EVE）、FURUNO VDR 自身警報 ----
   // 只列載入時段內的變化；點時間跳過去。
@@ -25,6 +25,14 @@ function create(deps) {
   const rawEvents = [...(S.conning?.rawEvents || []), ...(S.aisTexts || []), ...(S.fixChanges || []), ...vdrAlarms].sort((a, b) => a.t - b.t);
   let eventRows = [], jrcRows = [];
   let standing = /** @type {{ event: any, known: boolean }[]} */ ([]);
+  // 俥鐘每次變更：這個位置維持多久；兩筆回報相隔較久時，是在哪兩筆之間變更的。操作時才送的俥鐘，收到的時間就是變更的時間。
+  // For each change of a telegraph: how long the position stayed, and that it was made between two reports lying apart.
+  // A telegraph that reports only when it is moved gives the time of the move itself.
+  const bells = /** @type {Map<any, { held: number | null, between: boolean }>} */ (new Map());
+  const telegraph = /** @type {any[]} */ (S.conning?.values?.telegraph || []), telegraphId = x => [x.port, x.talker, x.order, x.engine].join('|');
+  const reports = /** @type {Map<string, number[]>} */ (new Map()), ordered = new Set(telegraph.filter(x => x.order === 'O').map(x => x.engine));
+  for (const x of telegraph) { const id = telegraphId(x), times = reports.get(id); if (times) times.push(x.t); else reports.set(id, [x.t]); }
+  const steady = new Set([...reports].filter(([, times]) => steadyGap(times)).map(([id]) => id));
   // ---- JRC 的 VDR 事件紀錄（event.evt）：代碼沒有公開，意義依同一份錄音比對推定（見 vdr.js jrcEventMeaning、jrcOldEventMeaning）。JCY-1900 對不上的只列代碼，JCY-1800／1850 對不上的不列。
   // 載入開始時仍在發生的列在開始時間；VDR 開機時會把沒接的輸入與畫面也記成中斷，所以只列設定中啟用的輸入、有錄到的畫面與麥克風。
   const jrcLog = S.jrcEvents, jrcConf = S.jrcConfig, clockSet = Date.UTC(2001, 0, 1);
@@ -125,6 +133,15 @@ function create(deps) {
     const start = reviewStart(), end = reviewEnd();
     eventRows = VDR.eventsInWindow(rawEvents, start, end);
     standing = VDR.standingAt(rawEvents, S.conning, start, end);
+    // A position stays until that lever is next moved, or to the end of the period. An answer says so only where its engine has no orders.
+    const moved = new Map();
+    bells.clear();
+    for (const e of [...eventRows].reverse()) {
+      if (e.kind !== 'etl') continue;
+      const move = e.prev?.lever !== e.lever;
+      bells.set(e, { held: move && (e.order === 'O' || !ordered.has(e.engine)) ? (moved.get(e.key) ?? end) - e.t : null, between: e.t - e.old > ONE_REPORT && steady.has(telegraphId(e)) });
+      if (move) moved.set(e.key, e.t);
+    }
     S.eventMarks = eventRows.map(e => e.t);
     // The overview bar draws telegraph and steering changes apart from alarms and other events, and names each mark.
     S.eventMarkGroups = eventRows.map(e => seqGroup(e) === 'conn' ? 'conn' : 'alert');
@@ -232,7 +249,7 @@ function create(deps) {
         const alarm = e.kind === 'vdr';
         const source = alarm ? ['FURUNO', e.id, e.instance].filter(Boolean).join(' ')
           : sourceOf({ talker: (e.talker || '') + (e.kind === 'steer' ? 'HTD' : e.kind === 'pump' ? e.tag : e.kind === 'ais' || e.kind === 'fix' ? e.sentence : e.kind.toUpperCase()), port: e.port });
-        return { t: e.t, group: seqGroup(e), event: e, origin: alarm ? 'furunoAlarm' : 'nmea', source, cells: zone => eventCells(e, zone) };
+        return { t: e.t, group: seqGroup(e), event: e, origin: alarm ? 'furunoAlarm' : 'nmea', source, cells: zone => eventCells(e, zone), ...(e.kind === 'etl' ? { bell: bells.get(e) } : {}) };
       };
       // What already stood when the period began is a state, not a new event: it has the time of the start and says so.
       const rows = /** @type {any[]} */ ([...standing.map(({ event, known }) => ({ ...rowOf(event), t: reviewStart(), origin: 'prior', cells: zone => {
@@ -294,6 +311,11 @@ function create(deps) {
     const words = new RegExp('(' + seqWords.map(word => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')', 'gi');
     return text.split(words).map((part, i) => i % 2 ? '<mark>' + esc(part) + '</mark>' : esc(part)).join('');
   }
+  /** Beside a change of the telegraph: between which reports it was made, and how long the position stayed. */
+  function bellText({ event: { old, t }, bell }) {
+    const at = ms => fmtClock(wholeSecond(ms / 1000)).slice(0, 8);
+    return [bell.between && tr('event.between', { from: at(old), to: at(t) }), bell.held != null && tr('moves.held', { time: lasting(bell.held, tr) })].filter(Boolean).join(tr('conn.sep'));
+  }
   /** Short enough to stay on one line: the column takes the room it needs, and rows stay one line high. */
   const brief = text => { let n = 0; for (const c of text) n += c > '\u2e7f' ? 2 : 1; return n <= 30; };
   function seqHTML() {
@@ -301,9 +323,9 @@ function create(deps) {
     const chips = SEQ_GROUPS.filter((g) => counts.get(g)).map((g) => '<label class="chip seqchip"><input type="checkbox" data-g="' + g + '"' + (seqOff.has(g) ? '' : ' checked') + '> '
       + esc(tr(g === 'cue' ? 'seq.group.transcript' : 'seq.group.' + g)) + ' <span class="note">' + (found.get(g) || 0) + '</span></label>').join('');
     seqOffset = pageStart(seqOffset, seqShown.length);
-    const body = seqShown.slice(seqOffset, seqOffset + PAGE_ROWS).map((r, pos) => { const c = seqCells(r), i = pos + seqOffset;
+    const body = seqShown.slice(seqOffset, seqOffset + PAGE_ROWS).map((r, pos) => { const c = seqCells(r), i = pos + seqOffset, more = r.bell ? bellText(r) : '';
       return '<tr data-i="' + i + '" class="g-' + r.group + '"><td title="' + esc(tr('seq.origin.' + r.origin) + ' · ' + new Date(r.t).toISOString()) + '">' + timeLink(r.t, clockMs(r.t)) + '</td><td>' + esc(tr(r.group === 'cue' ? 'seq.group.transcript' : 'seq.group.' + r.group))
-        + '</td>' + (c[0] && !c[1] ? '<td colspan="2">' + marked(c[0]) : '<td>' + marked(c[0]) + '</td><td>' + marked(c[1])) + '</td><td' + (brief((c[2] || '') + (c[3] || '')) ? ' class="brief"' : '') + '>' + (c[2] ? marked(c[2]) : '') + (c[3] ? '<b>' + marked(c[3]) + '</b>' : '') + '</td></tr>'; }).join('');
+        + '</td>' + (c[0] && !c[1] ? '<td colspan="2">' + marked(c[0]) : '<td>' + marked(c[0]) + '</td><td>' + marked(c[1])) + '</td><td' + (brief((c[2] || '') + (c[3] || '') + more) ? ' class="brief"' : '') + '>' + (c[2] ? marked(c[2]) : '') + (c[3] ? '<b>' + marked(c[3]) + '</b>' : '') + (more && ' <span class="note">' + esc(more) + '</span>') + '</td></tr>'; }).join('');
     return (S.extras?.alarmSkipped ? '<p class="warn">' + esc(tr('event.alarmSkipped', { count: S.extras.alarmSkipped })) + '</p>' : '')
       + '<div class="bar seqbar">' + chips + '<details class="info"><summary>' + esc(VDRI18n.t('ui.noteToggle')) + '</summary><p class="note">'
         + esc(tr('seq.note')) + ' ' + esc(tr('event.note')) + (jrcRows.length ? ' ' + esc(tr('event.noteJrcLog')) : '') + '</p></details></div>'
@@ -364,7 +386,8 @@ function create(deps) {
     const q = VDRReport.csvCell, line = values => values.map(q).join(',');
     const lines = [line([tr('seq.col.dateTime', { zone: (tz() >= 0 ? '+' : '') + tz() / 3600 }), tr('seq.col.group'),
       tr('event.col.item'), tr('event.col.content'), tr('seq.col.from'), tr('seq.col.to'), tr('seq.col.utc'),
-      tr('seq.col.recordingUtc'), tr('seq.col.origin'), tr('seq.col.source'), tr('seq.col.offset'), tr('seq.col.basis')])];
+      tr('seq.col.recordingUtc'), tr('seq.col.origin'), tr('seq.col.source'), tr('seq.col.offset'), tr('seq.col.basis'),
+      tr('seq.col.held'), tr('seq.col.old', { zone: (tz() >= 0 ? '+' : '') + tz() / 3600 })])];
     // Scope translated and CSV-quoted constants to this export. A later
     // file can use a different locale or clock correction.
     const groups = new Map(), origins = new Map();
@@ -393,7 +416,7 @@ function create(deps) {
         const audio = !anchored ? '' : r.t === r.recordingMs ? utc : new Date(r.recordingMs).toISOString();
         lines.push([local, label(groups, 'seq.group.', r.group), q(c[0]), q(c[1]), q(c[2].replace(/\s*→\s*$/, '')), q(c[3]),
           q(utc), q(audio), label(origins, 'seq.origin.', r.origin), q(r.line ? tr('seq.noteLine', { line: r.line }) : r.source),
-          anchored ? correction : '"",""'].join(','));
+          anchored ? correction : '"",""', q(r.bell?.held == null ? '' : (r.bell.held / 1000).toFixed(3)), q(r.bell && r.event.old != null ? fmtDTAt(r.event.old, zone) + named : '')].join(','));
       }
     }
     if (!split) { append(0, rows.length); return lines.join('\r\n'); }

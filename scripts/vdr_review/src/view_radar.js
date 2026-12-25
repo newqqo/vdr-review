@@ -106,19 +106,10 @@ function create(deps) {
   async function savePicture(u) {
     const f = u?.shown, img = u?.img;
     if (!f || img.hidden || !img.naturalWidth || img.src !== u.url) return;
-    const w = img.naturalWidth, h = img.naturalHeight, size = Math.max(13, Math.round(Math.max(w, 640) / 64)), pad = Math.round(size * 0.8);
     const lines = [screenLabel(f) + ' · ' + NAME,
       (f.placeholder || f.noTime ? '' : tr('radar.saveImageTime', { time: fmtDT(f.time) }) + ' · ') + tr('radar.saveReceived', { time: fmtDT(f.recv) }) + ' (UTC' + (tz() >= 0 ? '+' : '') + tz() / 3600 + ')',
       f.path.split(/[\\/]/).pop() + ' · ' + VDRI18n.t('app.title') + ' v' + BUILD_INFO.version];
-    const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d'), font = size + 'px system-ui, "Microsoft JhengHei", sans-serif';
-    ctx.font = font;
-    const rows = lines.flatMap(line => wrapText(line, w - 2 * pad, text => ctx.measureText(text).width));
-    canvas.width = w; canvas.height = h + 2 * pad + Math.round(rows.length * size * 1.5);
-    ctx.drawImage(img, 0, 0);
-    ctx.fillStyle = '#fff'; ctx.fillRect(0, h, w, canvas.height - h);
-    ctx.fillStyle = '#132f43'; ctx.font = font; ctx.textBaseline = 'middle';
-    rows.forEach((text, i) => ctx.fillText(text, pad, h + pad + (i + 0.5) * size * 1.5));
-    const blob = await new Promise(done => canvas.toBlob(done, 'image/png'));
+    const blob = await captioned(img, img.naturalWidth, img.naturalHeight, lines);
     if (!blob) { u.error = uiError('radar.decode'); u.key = ''; radarTick(tNow()); return; }
     VDRViewUtil.download(NAME + '_' + screenLabel(f).replace(/[\\/:*?"<>|\s]+/g, '_') + '_' + fmtDT(f.placeholder || f.noTime ? f.recv : f.time).replace(/[-:]/g, '').replace(' ', '-') + '.png', blob);
   }
@@ -369,5 +360,18 @@ function wrapText(text, width, measure) {
   if (line.trim()) out.push(line.trimEnd());
   return out;
 }
-return { create, wrapText };
+/** A picture as a PNG with a strip under it that says what it is; null where the browser cannot make one. The curves are saved the same way (view_plot.js). */
+function captioned(picture, w, h, lines) {
+  const size = Math.max(13, Math.round(Math.max(w, 640) / 64)), pad = Math.round(size * 0.8), font = size + 'px system-ui, "Microsoft JhengHei", sans-serif';
+  const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d');
+  ctx.font = font;
+  const rows = lines.flatMap(line => wrapText(line, w - 2 * pad, text => ctx.measureText(text).width));
+  canvas.width = w; canvas.height = h + 2 * pad + Math.round(rows.length * size * 1.5);
+  ctx.drawImage(picture, 0, 0);
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, h, w, canvas.height - h);
+  ctx.fillStyle = '#132f43'; ctx.font = font; ctx.textBaseline = 'middle';
+  rows.forEach((text, i) => ctx.fillText(text, pad, h + pad + (i + 0.5) * size * 1.5));
+  return new Promise(done => canvas.toBlob(done, 'image/png'));
+}
+return { create, wrapText, captioned };
 })();

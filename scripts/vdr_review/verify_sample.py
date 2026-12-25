@@ -746,6 +746,11 @@ def check_find(page, t0: int) -> list:
     page.locator("#movePick").select_option("slowing")
     slowing = page.locator("#moveList li").all_inner_texts()
     assert len(slowing) == 1 and "16:00:47" in slowing[0] and "11.9 → 11.1 kn" in slowing[0] and page.locator("#moveOwn").is_hidden(), slowing
+    # The same list is asked for beside the curves.
+    page.locator("#movePick").select_option("own")
+    page.locator("#toolDock [data-tab=navigation]").click()
+    page.locator("#plotFalls").click()
+    assert page.locator("#movePick").input_value() == "slowing" and page.locator("#moveList li").all_inner_texts() == slowing
     page.locator("#movePick").select_option("step3")
     assert page.locator("#moveOwn").is_hidden()
     seek(page, t0 + 20_000)
@@ -1047,7 +1052,7 @@ def check_closest(page, t0: int) -> dict:
 
 
 def check_values_and_picture(page, t0: int) -> dict:
-    """The values table against the generator's own numbers, and a saved radar picture against the one shown (#151)."""
+    """The values table against the generator's own numbers, the curves as a picture, and a saved radar picture against the one shown (#151)."""
     seek(page, t0 + 60_000)
     page.locator("#toolDock [data-tab=navigation]").click()
     page.locator("#valuesStep").select_option("5")
@@ -1061,6 +1066,13 @@ def check_values_and_picture(page, t0: int) -> dict:
     assert abs(float(at["緯度"]) - own["lat"]) < 1e-3 and abs(float(at["SOG (kn)"]) - own["sog"]) < 0.2 and abs(float(at["HDG (°)"]) - own["heading"]) < 1.5, (at, own)
     assert float(next(v for k, v in at.items() if k.startswith("舵角 (°) 實際"))) == own["rudder"], at
     assert "半速前進" in next(v for k, v in at.items() if k.startswith("俥鐘")), at
+    # The curves shown now: two pixels to one of the page, the legend above and three lines below.
+    size = page.locator("#cv").evaluate("c => { const r = c.getBoundingClientRect(); return [Math.round(r.width * 2), Math.round(r.height * 2)]; }")
+    with page.expect_download() as download:
+        page.locator("#plotSave").click()
+    curves, name = Path(download.value.path()).read_bytes(), download.value.suggested_filename
+    width, height = (int.from_bytes(curves[i:i + 4], "big") for i in (16, 20))
+    assert curves[1:4] == b"PNG" and width == size[0] and height > size[1] + 100 and "_航行曲線_20300101-16" in name and name.endswith(".png"), (name, width, height, size)
     page.locator("#radarTabs [data-k='all']").click()
     radar_ready(page, 2)
     with page.expect_download() as download:
@@ -1072,7 +1084,7 @@ def check_values_and_picture(page, t0: int) -> dict:
     assert same["width"] and same["strip"] > 40 and same["differ"] == 0, same
     assert download.value.suggested_filename.endswith(".png") and "20300101-1600" in download.value.suggested_filename, download.value.suggested_filename
     page.locator("#toolDock [data-tab=event]").click()
-    return {"rows": len(rows), "columns": len(at), "picture": download.value.suggested_filename}
+    return {"rows": len(rows), "columns": len(at), "curves": [width, height], "picture": download.value.suggested_filename}
 
 
 def check_video(page, t0: int) -> dict:

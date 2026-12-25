@@ -43,7 +43,7 @@ const distLabel = d => d >= 1000 ? (d % 1000 ? (d / 1000).toFixed(1) : String(d 
  *   conningRows: any[], lever: (code: string) => string }} deps
  */
 function create(deps) {
-  const { $, tr, esc, html, fmtClock, DUR, timeAt, placeOf, tz, tNow, nav, au, noteMarkers, samples, tick, navNear, hAt, S, sourceLabel, editor, conningRows, lever } = deps;
+  const { $, tr, esc, html, fmtClock, fmtDT, NAME, DUR, timeAt, placeOf, tz, tNow, nav, au, noteMarkers, samples, tick, navNear, hAt, S, sourceLabel, editor, conningRows, lever } = deps;
   const cv = $('cv'), ctx = cv.getContext('2d'), panel = cv.closest('details');
   let dist = null, distFor = null;
   // Drawn at the size it is shown (times the pixel ratio), so the axis labels stay 12 px at any width.
@@ -63,14 +63,18 @@ function create(deps) {
     cues = lanes.length ? VDRTrend.cues(editor()?.state(), from) : [];
     cv.style.setProperty('--trend', VDRTrend.heightOf(lanes, cues) + 'px'); $('trendHint').hidden = !lanes.length;
   }
+  /** Where everything lies on a canvas of this size, with this many pixels to one of the page. */
+  function place(w, h, ratio) {
+    px = ratio;
+    Lp = 50 * px; Rp = w - (dist ? 84 : 40) * px; TOP = 8 * px;
+    trendTop = h - VDRTrend.heightOf(lanes, cues) * px; trendEnd = h - VDRTrend.FOOT * px; B = trendTop - 24 * px;
+  }
   function fitChart() {
     const r = cv.getBoundingClientRect();
     if (!r.width || !r.height) return false;
-    px = (cv.ownerDocument?.defaultView || window).devicePixelRatio || 1;
-    const w = Math.round(r.width * px), h = Math.round(r.height * px);
+    const ratio = (cv.ownerDocument?.defaultView || window).devicePixelRatio || 1, w = Math.round(r.width * ratio), h = Math.round(r.height * ratio);
     if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; plot = null; cursorX = null; }
-    Lp = 50 * px; Rp = w - (dist ? 84 : 40) * px; TOP = 8 * px;
-    trendTop = h - VDRTrend.heightOf(lanes, cues) * px; trendEnd = h - VDRTrend.FOOT * px; B = trendTop - 24 * px;
+    place(w, h, ratio);
     return true;
   }
   // The legend above the chart names only what is drawn in this window.
@@ -113,7 +117,7 @@ function create(deps) {
       if (lanes.length) { ctx.beginPath(); ctx.moveTo(X(t), trendTop); ctx.lineTo(X(t), trendEnd); ctx.stroke(); ctx.fillText(fmtClock(t).slice(0, digits), X(t) - 3 * digits * px, trendEnd + 14 * px); } }
     for (const [t, lab] of markers) { if (t < xmin || t > xmax) continue; ctx.strokeStyle = INK.note; ctx.setLineDash([4 * px, 4 * px]); ctx.beginPath(); ctx.moveTo(X(t), TOP); ctx.lineTo(X(t), B); if (lanes.length) { ctx.moveTo(X(t), trendTop); ctx.lineTo(X(t), trendEnd); } ctx.stroke(); ctx.setLineDash([]); ctx.save(); ctx.translate(X(t) + 3 * px, TOP + 4 * px); ctx.rotate(Math.PI / 2); ctx.fillStyle = '#b03a2e'; ctx.fillText(lab.slice(0, 28), 0, 0); ctx.restore(); }
     // `turn`: values a circle apart are the same heading, so no line is drawn from one end of the scale to the other.
-    const line = (get, col, yf, turn = Infinity) => { ctx.strokeStyle = col; ctx.lineWidth = 1.5 * px; ctx.beginPath(); let st = false, prev = null, was = 0; for (let i = 0; i < inWin.length; i++) { const r = inWin[i], v = get(r, i); if (v == null) continue; const x = X(r.utc), y = yf(v); if (!st || r.utc - prev > 10 || Math.abs(v - was) > turn) { ctx.moveTo(x, y); st = true; } else ctx.lineTo(x, y); prev = r.utc; was = v; } ctx.stroke(); };
+    const line = (get, col, yf, turn = Infinity) => { ctx.strokeStyle = col; ctx.lineWidth = 1.5 * px; ctx.beginPath(); let st = false, prev = null, was = 0; for (let i = 0; i < inWin.length; i++) { const r = inWin[i], v = get(r, i); if (v == null) continue; const x = X(r.utc), y = yf(v); if (!st || r.utc - prev > 10 || Math.abs(v - was) > turn) { ctx.moveTo(x, y); st = true; } else ctx.lineTo(x, y); prev = r.utc; was = v; } ctx.stroke(); VDRTrend.dots(ctx, inWin, (r, i) => get(r, i) == null ? null : X(r.utc), (r, i) => yf(get(r, i)), col, px); };
     line((o) => o.sog, INK.sog, Ys); line((o) => o.stw, INK.stw, Ys); line((_, i) => headings[i], INK.hdg, Yh, 180);
     legend([...['sog', 'stw', 'hdg'].filter(k => inWin.some(o => o[k] != null)), ...(dist ? ['dist'] : []), ...(markers.some(([t]) => t >= xmin && t <= xmax) ? ['note'] : [])]);
     ctx.strokeStyle = INK.dist; ctx.lineWidth = 1.5 * px; ctx.beginPath(); let st = false; for (const r of H) { if (r[4] == null || r[0] < xmin || r[0] > xmax) { st = false; continue; } const x = X(r[0]), y = Yd(r[4]); if (!st) { ctx.moveTo(x, y); st = true; } else ctx.lineTo(x, y); } ctx.stroke();
@@ -187,6 +191,38 @@ function create(deps) {
     read.style.top = cv.offsetTop - b.top + (below ? Math.max(top + 4, bottom - read.offsetHeight - 4) : top + 4) + 'px';
   });
   cv.addEventListener('mouseleave', hideHover);
+  // The part of the curves shown, as a picture for a report: at least two pixels to one of the page, the legend above, and below what a saved radar
+  // picture has there. Without the position and the values under the pointer, which belong to the page.
+  $('plotSave').onclick = async () => {
+    draw(tNow());
+    const r = cv.getBoundingClientRect(), ratio = Math.max(2, px), w = Math.round(r.width * ratio), h = Math.round(r.height * ratio);
+    if (!w || !h) return;
+    const picture = document.createElement('canvas'), g = picture.getContext('2d'), font = 13 * ratio + 'px sans-serif', first = 8 * ratio;
+    let pen = first, row = 0;
+    g.font = font;
+    const keys = (drawn || '').split(',').filter(Boolean).map((/** @type {string} */ k) => {
+      const name = tr('plot.key.' + k), wide = g.measureText(name).width + 38 * ratio;
+      if (pen > first && pen + wide > w) { pen = first; row++; }
+      pen += wide;
+      return { k, name, x: pen - wide, y: (row * 18 + 14) * ratio };
+    });
+    const head = (row * 18 + 24) * ratio;
+    picture.width = w; picture.height = head + h;
+    place(w, h, ratio); g.translate(0, head); paintPlot(g); g.translate(0, -head); fitChart();
+    g.font = font; g.lineWidth = 3 * ratio;
+    for (const { k, name, x, y } of keys) {
+      g.strokeStyle = INK[/** @type {keyof typeof INK} */ (k)]; g.setLineDash(k === 'note' ? [4 * ratio, 3 * ratio] : []);
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + 18 * ratio, y); g.stroke();
+      g.fillStyle = '#132f43'; g.fillText(name, x + 23 * ratio, y + 4.5 * ratio);
+    }
+    // What was painted has no ground of its own.
+    g.globalCompositeOperation = 'destination-over'; g.fillStyle = '#fff'; g.fillRect(0, 0, w, head + h);
+    const [start, end] = [from, from + span].map(t => fmtDT(Math.round(timeAt(t) * 1000)).slice(0, 19)), title = VDRI18n.t('layout.navigation'), stamp = (/** @type {string} */ s) => s.replace(/[-:]/g, '').replace(' ', '-');
+    const blob = await VDRRadarView.captioned(picture, w, head + h, [title + ' · ' + NAME,
+      start + '–' + (end.slice(0, 10) === start.slice(0, 10) ? end.slice(11) : end) + ' (UTC' + (tz() >= 0 ? '+' : '') + tz() / 3600 + ')', VDRI18n.t('app.title') + ' v' + BUILD_INFO.version]);
+    $('valuesNote').textContent = blob ? '' : tr('values.failed', { message: 'PNG' });
+    if (blob) VDRViewUtil.download(NAME + '_' + title.replace(/[\\/:*?"<>|\s]+/g, '_') + '_' + stamp(start) + '-' + stamp(end).slice(9) + '.png', blob);
+  };
   /** The conning lanes of the window as drawn now (used by the values export). */
   const windowLanes = () => { readTrend(); return lanes; };
   return { draw, refreshLanguage: repaint, transcriptChanged, windowLanes };

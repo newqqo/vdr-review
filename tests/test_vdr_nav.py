@@ -56,6 +56,17 @@ def test_a_device_with_long_pauses_goes_after_a_steady_one():
     assert case("slow") == {"sog": [[0.5, 4.3]], "port": "c1", "fixes": 12}
 
 
+def test_speed_through_water_without_a_direction_never_stands_between_reports_that_have_one():
+    r = case("signs")
+    assert r["turns"] == [[0, 5], [20, -4.2]]     # one log on one input that sends both in turns
+    assert r["two"] == [[3, 5], [23, -4.2]]       # two devices: the one with a direction, although it reports every ten seconds only
+    assert r["late"] == [[0, 5], [20, 4.2], [30, -4.2]]    # the first with a direction comes later: nothing is known of it before
+    # It stops for good: the other one only after two minutes, and the first again as soon as it is back.
+    assert r["stops"] == [[0, 5], [20, -4.2], [179, 4.2], [240, -4.2]] and r["at"] == [-4.2, None, 4.2, 4.2, 4.2, -4.2]
+    # Nothing with a direction at all: as before, one device, the next one after six silent seconds.
+    assert r["only"] == [[0, 5], [20, 4.2]] and r["devices"] == [[0, 5.5], [20, 4.7], [35.5, 4.2]]
+
+
 def test_a_lost_fix_and_a_position_that_is_no_satellite_fix_are_told():
     r = case("states")
     assert r["changes"] == [

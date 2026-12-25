@@ -32,6 +32,8 @@ function create(deps) {
       const aged = (value) => [value, x.age].filter(Boolean).join(' ');
       items.push([row.key, labels && row.label(), x ? aged(x.text) : '—', x?.report, x && aged(x.shown ?? x.text)]);
     }
+    // Said on the strip only: the exports keep the bare value.
+    for (const x of items) if (x[0] === 'sog' && VDR.goesAstern(nav, ms)) x[4] = tr('now.astern', { value: x[2] });
     if (alertSteps.length) {
       const i = lastT(alertSteps, ms), a = i >= 0 ? alertSteps[i] : { n: 0, stale: 0 };
       items.push(['alerts', labels && tr('now.alerts'), String(a.n) + (a.stale ? tr('now.alertsStale', { count: a.stale, minutes: VDR.ALERT_STALE_MS / 60000 }) : ''),

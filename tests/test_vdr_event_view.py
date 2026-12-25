@@ -38,8 +38,26 @@ def test_the_list_by_alarm_gives_the_present_priority():
 
 
 def test_a_change_found_after_a_hole_in_the_recording_may_be_older():
-    assert [row.rsplit(" | ", 1)[1] for row in case("hole")] == ["First received → Navigation full ahead, Stand-by (S/B)", "normal, unacknowledged → active, unacknowledged (or earlier)", "closed, harbor mode (may open) → open, harbor mode (may open) (or earlier)",
-                                                                 "Navigation full ahead, Stand-by (S/B) → Stop, Stand-by (S/B) (or earlier)", "active, unacknowledged → normal, unacknowledged"]
+    assert [row.rsplit(" | ", 1)[1] for row in case("hole")] == ["First received → Navigation full ahead, Stand-by (S/B) for 16 min 50 s", "normal, unacknowledged → active, unacknowledged (or earlier)", "closed, harbor mode (may open) → open, harbor mode (may open) (or earlier)",
+                                                                 "Navigation full ahead, Stand-by (S/B) → Stop, Stand-by (S/B) (or earlier) for 3 min 10 s", "active, unacknowledged → normal, unacknowledged"]
+
+
+def test_a_telegraph_row_says_how_long_the_order_stayed_and_between_which_reports_it_was_given():
+    r = case("bells")
+    told = lambda name: [(row.rsplit("(S/B)", 1)[1].strip(), held, old[11:19]) for row, held, old in r[name]]
+    # Heard every ten seconds: the lever was moved at some time between two reports. The answer beside an order has no length of its own.
+    assert told("slow") == [("for 2 min 0 s", "120.000", ""), ("", "", ""),
+                            ("between 07:01:50 and 07:02:00, for 40 s", "40.000", "07:01:50"), ("between 07:01:50 and 07:02:00", "", "07:01:50"),
+                            ("between 07:02:30 and 07:02:40, for 4 min 0 s", "240.000", "07:02:30"), ("between 07:02:30 and 07:02:40", "", "07:02:30"),
+                            ("between 07:06:30 and 07:06:40, for 3 min 20 s", "200.000", "07:06:30"), ("between 07:06:30 and 07:06:40", "", "07:06:30")]
+    # Heard every second, or only when it is moved: the time of the row is that of the move.
+    said = ["for 1 min 55 s", "for 40 s", "for 4 min 5 s", "for 3 min 20 s"]
+    assert [words for words, *_ in told("quick")] == said and [words for words, *_ in told("moved")] == said
+    assert [old for *_, old in told("quick")] == ["", "07:01:54", "07:02:34", "07:06:39"] and [old for *_, old in told("moved")] == ["", "07:00:00", "07:01:55", "07:02:35"]
+    assert told("answers") == [told("slow")[i] for i in (0, 2, 4, 6)]
+    # The control given to another place is no new order.
+    assert [(row.rsplit(")", 1)[1].strip(), held, old[11:19]) for row, held, old in r["place"]] == [("for 1 min 55 s", "115.000", ""), ("", "", "07:00:00"), ("for 8 min 5 s", "485.000", "07:01:40")]
+    assert [r[locale].rsplit("（S/B）", 1)[1].strip() for locale in ("zh-TW", "ja", "zh-CN")] == ["07:01:50–07:02:00 之間・持續 40 秒", "07:01:50–07:02:00 の間・40 秒継続", "07:01:50–07:02:00 之间・持续 40 秒"]
 
 
 def test_an_alarm_that_had_stopped_before_the_period_is_only_marked_as_perhaps_active():

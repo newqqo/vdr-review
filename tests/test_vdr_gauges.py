@@ -143,3 +143,20 @@ def test_a_tooltip_is_brought_up_to_date_when_the_mouse_leaves_the_value():
     r = case("tooltip")
     assert r["early"] == 0 and len(r["after"]) == 1 and r["after"][0][0] is True
     assert "00:00:04.000Z · 0.500 s" in r["after"][0][1]
+
+
+def test_going_astern_over_the_ground_is_said_on_the_strip_and_in_no_export():
+    r = case("astern")
+    # Half a knot or more against the heading; less is the scatter of the positions, and without a heading nothing is known.
+    assert [strip for strip, *_ in r["out"]] == ["6.2 kn 後退", "0.4 kn", "4.0 kn", "4.0 kn 後退", "4.0 kn", "6.2 kn"]
+    # The transcript export, the table copied from the events and the video.
+    assert [others for _, *others in r["out"]] == [[value] * 3 for value in ("6.2 kn", "0.4 kn", "4.0 kn", "4.0 kn", "4.0 kn", "6.2 kn")]
+    assert r["said"] == ["6.2 kn 後退", "6.2 kn astern", "6.2 kn 後進", "6.2 kn 后退"]
+
+
+def test_a_log_that_goes_astern_is_the_same_speed_everywhere_from_second_to_second():
+    r = case("turns")
+    # The strip, the video, the transcript export, the values table, the curves and what is looked for all read the merged speed; the panel has the log's own sentence.
+    assert [r[place] for place in ("strip", "video", "transcript")] == [["-4.2 kn"]] * 3
+    assert [r[place] for place in ("values", "curve", "found")] == [[-4.2]] * 3
+    assert len(r["panel"]) == 1 and "對水 後退 4.2" in r["panel"][0]

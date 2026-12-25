@@ -13,34 +13,34 @@ const lanes = (records, from = 0, to = 60) => T.lanes(values(records), from * 10
 const show = list => list.map(l => ({ key: l.key, title: l.title(), range: [l.min, l.max],
   series: l.series.map(s => [s.label(), s.order, s.points.map(p => [p[0] / 1000, p[1]])]) }));
 
-// A drawing surface that keeps the strokes and the words.
+// A drawing surface that keeps the strokes, the dots and the words.
 function surface() {
   const log = [];
-  let path = [], dash = [];
+  let path = [], dash = [], spots = [];
   const ctx = { log, font: '', fillStyle: '', strokeStyle: '', lineWidth: 1, globalAlpha: 1,
-    measureText: t => ({ width: [...t].length * 7 }), setLineDash: d => { dash = d; },
-    beginPath: () => { path = []; }, moveTo: (x, y) => path.push(['M', x, y]), lineTo: (x, y) => path.push(['L', x, y]),
+    measureText: t => ({ width: [...t].length * 7 * (parseFloat(ctx.font) || 12) / 12 }), setLineDash: d => { dash = d; },
+    beginPath: () => { path = []; spots = []; }, arc: (x, y) => spots.push([Math.round(x), y]), fill: () => log.push({ kind: 'dots', ink: ctx.fillStyle, spots }), moveTo: (x, y) => path.push(['M', x, y]), lineTo: (x, y) => path.push(['L', x, y]),
     stroke: () => log.push({ kind: dash.length ? 'dashed' : 'solid', ink: ctx.strokeStyle, alpha: ctx.globalAlpha, path }),
     fillText: (text, x, y) => log.push({ kind: 'text', text, x, y }), fillRect: (...r) => log.push({ kind: 'rect', ink: ctx.fillStyle, r }),
-    save() {}, restore() {}, rect() {}, clip() {} };
+    save() {}, restore() {}, rect() {}, clip() {}, rotate() {}, translate: (x, y) => log.push({ kind: 'moved', x, y }) };
   return ctx;
 }
 
 // The first curve in a box of this height, for a ship whose values are given for each second of ten minutes.
 function plot(height) {
-  const node = more => ({ style: { setProperty() {} }, addEventListener() {}, closest: () => null, ...more }), box = { width: 890, height, left: 0, top: 0 }, shown = surface(), painted = [];
+  const node = more => ({ style: { setProperty() {} }, listeners: {}, addEventListener(k, f) { this.listeners[k] = f; }, closest: () => null, ...more }), box = { width: 890, height, left: 0, top: 0 }, shown = surface(), painted = [];
   for (const k of ['clearRect', 'drawImage']) shown[k] = () => {};
-  const nodes = { cv: node({ getContext: () => shown, getBoundingClientRect: () => box, getClientRects: () => [box] }), trendHint: {}, cvHover: {}, cvRead: {}, plotRange: { value: '0', options: [], hidden: null } };
-  global.VDRTrend = T; global.VDRI18n = { getLocale: () => 'zh-TW' }; global.window = { devicePixelRatio: 1 };
-  global.document = { hidden: false, addEventListener() {}, createElement: () => ({ getContext: () => { const g = surface(); g.clearRect = () => {}; painted.push(g.log); return g; } }) };
+  const nodes = { cv: node({ getContext: () => shown, getBoundingClientRect: () => box, getClientRects: () => [box] }), trendHint: {}, cvHover: {}, cvRead: {}, plotRange: { value: '0', options: [], hidden: null }, plotSave: {}, valuesNote: {} };
+  global.VDRTrend = T; global.VDRI18n = { getLocale: () => 'zh-TW', t: key => key }; global.window = { devicePixelRatio: 1 };
+  global.document = { hidden: false, addEventListener() {}, createElement: () => { const canvas = { getContext: () => { const g = surface(); g.clearRect = g.drawImage = () => {}; painted.push(g.log); g.log.canvas = canvas; return g; }, toBlob: done => done('png') }; return canvas; } };
   const plotted = new Function(require('fs').readFileSync(SRC + '/view_plot.js', 'utf8') + ';return VDRPlotView;')();
-  const draw = at => {
-    plotted.create({ $: id => nodes[id], tr: names.tr, esc: String, html() {}, fmtClock: String, DUR: 600, tz: () => 0, timeAt: place => place, placeOf: utc => utc, tNow: () => 300,
+  const draw = (at, more = {}) => {
+    plotted.create({ $: id => nodes[id], tr: names.tr, esc: String, html() {}, fmtClock: String, fmtDT: ms => new Date(ms).toISOString().slice(0, 23).replace('T', ' '), NAME: 'MADE UP', DUR: 600, tz: () => 0, timeAt: place => place, placeOf: utc => utc, tNow: () => 300,
       nav: { series: Array.from({ length: 600 }, (_, i) => ({ utc: i, sog: 5, stw: null, ...at(i) })) }, au: {}, noteMarkers: () => [], samples: () => [], tick() {},
-      S: { conning: { values: values([]) } }, sourceLabel: String, editor: () => null, conningRows: [], lever: String }).draw(300);
+      S: { conning: { values: values([]) } }, sourceLabel: String, editor: () => null, conningRows: [], lever: String, ...more }).draw(300);
     return painted.at(-1);
   };
-  return { plotted, draw };
+  return { plotted, draw, nodes, painted };
 }
 
 const cases = {
@@ -106,7 +106,7 @@ const cases = {
     const two = lanes([rec(1, 'd4', 'SDDPT,12.0,2.5'), rec(1, 'c1', 'SDDPT,12.5,0.0')]), ctx = surface(), at = { X: t => 50 + t * 5, left: 50, right: 450, top: 100, px: 1, end: 60000 };
     T.paint(ctx, list, at);
     return { lanes: show(list), two: show(two)[0].series.map(s => s[0]), readout: T.readout(list, 3000, names.tr),
-      drawn: ctx.log.filter(e => e.ink === '#1c6dd0' && e.path.length > 2).map(e => e.path), words: ctx.log.filter(e => e.kind === 'text').map(e => [e.text, e.y]) };
+      drawn: ctx.log.filter(e => e.ink === '#1c6dd0' && e.path?.length > 2).map(e => e.path), words: ctx.log.filter(e => e.kind === 'text').map(e => [e.text, e.y]) };
   },
 
   // Two instruments on one input are two lines with their talkers; one input each is named by the input alone.
@@ -189,13 +189,46 @@ const cases = {
       bars: strip.log.filter(e => e.kind === 'rect').map(e => [e.r[0], e.r[2]]) };
   },
 
+  // Values that come every ten seconds: a dot where each was reported, and the title says so. Not where they come every second, or when a lever is moved.
+  sparse() {
+    const every = (gap, make, to = 120) => Array.from({ length: to / gap }, (_, i) => make(i * gap, i)), rpm = (sec, i, n = 0) => rec(sec, 'd6', `ERRPM,S,${n},${i % 7 * 10},,A`), etl = (sec, i, order = 'A') => rec(sec, 'd6', `RCETL,,${order},0${i % 3},30,B,0`);
+    const draw = (records, wide = 780, until = 120) => {
+      const list = lanes(records.sort((a, b) => a.t - b.t), 0, until), ctx = surface();
+      T.paint(ctx, list, { X: t => 50 + t / until * wide, left: 50, right: 50 + wide, top: 100, px: 1, end: until * 1000 });
+      return { title: list[0].title(), words: ctx.log.filter(e => e.kind === 'text').map(e => e.text).filter(t => t.startsWith(list[0].title())), dots: ctx.log.filter(e => e.kind === 'dots').map(e => [e.ink, e.spots.map(p => p[0])]) };
+    };
+    const speeds = plot(400).draw(i => ({ sog: i % 20 ? null : 5, stw: i % 5 ? null : 4 }));
+    return {
+      ten: draw(every(10, rpm)), step: draw([...every(10, etl), ...every(10, (sec, i) => etl(sec, i, 'O'))]), second: draw(every(1, rpm)), narrow: draw(every(10, rpm), 130),
+      // Each sentence twice; one shaft every second beside one every ten; a lever that reports only when it is moved.
+      twice: draw(every(10, rpm).flatMap(r => [r, { ...r, t: r.t + 50 }])), two: draw([...every(10, rpm), ...every(1, (sec, i) => rpm(sec, i, 1))]),
+      moved: draw([1, 3, 9, 14, 31, 35, 36, 60, 80, 83, 99, 119].map((sec, i) => etl(sec, i))),
+      speeds: speeds.filter(e => e.kind === 'dots').map(e => [e.ink, e.spots.length, e.spots[1][0] - e.spots[0][0]]),
+    };
+  },
+
+  // The curves saved as a picture: what the page shows, twice as sharp, with the legend above and what it is below.
+  async picture() {
+    const p = plot(400), saved = [], au = {}, marks = [[100, 'MADE UP NOTE']], hull = [], rudder = Array.from({ length: 60 }, (_, i) => rec(i * 10, 'd5', `AGRSA,${i % 30}.0,A,,V`));
+    global.VDRI18n.t = key => ({ 'layout.navigation': 'Speed & heading' })[key] || key; global.BUILD_INFO = { version: '1.2.3' }; global.VDRViewUtil = { download: (...file) => saved.push(file) };
+    global.VDRRadarView = new Function(require('fs').readFileSync(SRC + '/view_radar.js', 'utf8') + ';return VDRRadarView;')();
+    const page = p.draw(i => ({ hdg: 90 + i / 60 }), { au, noteMarkers: () => marks, samples: () => hull, tz: () => 28800, S: { conning: { values: values(rudder) } } }), painted = p.painted.length;
+    await p.nodes.plotSave.onclick();
+    const [picture, strip] = p.painted.slice(painted), words = log => log.filter(e => e.kind === 'text').map(e => e.text);
+    const drawn = (e, k) => e.path?.map(([c, x, y]) => [c, x * k, y * k]) ?? e.spots?.length ?? (e.r || [e.x, e.y]).map(v => v * k).concat(e.text || ''), chart = picture.slice(1, page.length + 1), rest = picture.slice(page.length + 1);
+    const alike = (a, b) => typeof a === 'number' ? Math.abs(a - b) <= 1 : Array.isArray(a) ? a.length === b.length && a.every((x, i) => alike(x, b[i])) : a === b;
+    p.nodes.cv.listeners.click({ clientX: 450 });
+    return { twice: alike(chart.map(e => drawn(e, 1)), page.map(e => drawn(e, 2))), size: [picture.canvas.width, picture.canvas.height], below: strip.canvas.height - picture.canvas.height, legend: words(rest), ground: rest.at(-1),
+      words: words(strip), saved, note: p.nodes.valuesNote.textContent, clicked: au.currentTime, painted: p.painted.length - painted };
+  },
+
   // The plot with its curves over three hours, then over one minute on either side of the position.
   range() {
     const node = more => ({ style: { setProperty() {} }, listeners: {}, addEventListener(k, f) { this.listeners[k] = f; }, closest: () => null, ...more });
     const options = [0, 600, 120].map(value => ({ value: String(value), hidden: false }));
     const box = { width: 890, height: 400, left: 0, top: 0 }, shown = surface(), painted = [];
     for (const k of ['clearRect', 'drawImage']) shown[k] = () => {};
-    const nodes = { cv: node({ getContext: () => shown, getBoundingClientRect: () => box, getClientRects: () => [box] }), trendHint: {}, cvHover: {}, cvRead: {}, plotRange: { value: '0', options, hidden: null } };
+    const nodes = { cv: node({ getContext: () => shown, getBoundingClientRect: () => box, getClientRects: () => [box] }), trendHint: {}, cvHover: {}, cvRead: {}, plotRange: { value: '0', options, hidden: null }, plotSave: {} };
     global.VDRTrend = T; global.VDRI18n = { getLocale: () => 'zh-TW' }; global.window = { devicePixelRatio: 1 };
     global.document = { hidden: false, addEventListener() {}, createElement: () => ({ getContext: () => { const g = surface(); g.clearRect = () => {}; painted.push(g.log); return g; } }) };
     const plotted = new Function(require('fs').readFileSync(SRC + '/view_plot.js', 'utf8') + ';return VDRPlotView;')();
@@ -208,7 +241,8 @@ const cases = {
     const look = t => { now = t; plot.draw(t); return [times()[0], times().at(-1), cursor(), painted.length]; };
     const out = { choice: [nodes.plotRange.hidden, options.map(o => o.hidden)], whole: look(5400) };
     nodes.plotRange.value = '120'; nodes.plotRange.onchange(); out.near = look(5400);
-    out.points = painted.at(-1).filter(e => e.ink === '#1c6dd0').map(e => e.path.length);
+    out.points = painted.at(-1).filter(e => e.ink === '#1c6dd0' && e.path).map(e => e.path.length);
+    out.dots = [painted[0], painted.at(-1)].map(log => log.filter(e => e.kind === 'dots').map(e => [e.ink, e.spots.length]));
     // It stays while the position is in the middle half, and follows it from there; at the ends there is nothing to follow to.
     out.on = look(5429); out.moved = look(5431); out.start = look(3); out.end = look(10799);
     nodes.cv.listeners.click({ clientX: 50 }); out.clicked = au.currentTime;
@@ -246,4 +280,4 @@ const cases = {
 
 const name = process.argv[2];
 if (!Object.hasOwn(cases, name)) throw Error('Unknown curve test');
-console.log(JSON.stringify(cases[name]()));
+Promise.resolve(cases[name]()).then(result => console.log(JSON.stringify(result)));
