@@ -23,7 +23,7 @@
    *   knownAs: (cls: any) => Promise<{ identity: string, recording: string }> }} deps
    *   S: what loading and the other parts read of the recording chosen is written here, and dropped with every new choice: `cls` (its files by kind),
    *   `cover` (from, to), `indexKey`, `indexReuse`, `indexScreens`, `identity` where no file has to be read for it, and `loading`;
-   *   setTz: the time zone of the page, in seconds; zoneChanged: a zone was typed, so the AIS files follow it; redrawTexts: every text shown is written
+   *   setTz: the time zone of the page, in seconds; zoneChanged: it was set, so the AIS files follow it; redrawTexts: every text shown is written
    *   anew; blockJobs: the workers that index FURUNO blocks; warmAudio: a recording was found, its decoders may start;
    *   knownAs: the id of a recording whose files are all hashed, and the one under which work on it is kept. `lock`, which is given back, belongs after every
    *   redrawing of the page: what is written anew while a recording is loading would be open again
@@ -53,7 +53,7 @@
     const windowInputs = () => ({ ...Object.fromEntries(WINDOW_INPUTS.map((id) => [id, timeText(id)])), all: !!P.all });
     function restoreZone(saved) {
       const zone = typeof saved.tz === 'string' && !typedEarly.has('tz') ? typedZone(saved.tz) : null;
-      if (zone != null) { $('tz').value = saved.tz; setTz(Math.round(zone * 3600)); zoneSign(); }
+      if (zone != null) { $('tz').value = saved.tz; setTz(Math.round(zone * 3600)); zoneChanged(zone); zoneSign(); }
     }
     function restoreWindow(saved) {
       restoreZone(saved);
@@ -594,6 +594,7 @@
       if (zone == null) { text('loadmsg', 'invalidZone'); return null; }
       setTz(Math.round(zone * 3600));
       zoneChanged(zone);
+      if (P.held) return null;   // AIS files are being read
       if (!S.cls || !S.cover) { text('loadmsg', 'selectSource'); return null; }
       if ($('evt').value.trim()) { setWindowFromEvent(); if (P.eventError) { const error = P.eventError; html('loadmsg', () => errHTML(errorText(error))); return null; } }
       const W0 = fieldTime('wstart'), W1 = fieldTime('wend'), no = refusal(W0, W1);
@@ -633,7 +634,7 @@
     $('loadcancel').onclick = () => location.reload();
     /** The recording is open, and this page is not shown again: its lists, which grow with the whole recording, are let go. */
     function loaded() { P.entries = P.sources = S.indexScreens = null; }
-    return { begin, remember, failed, loaded, hold, lock, zone: () => typedZone(), renderRecent };
+    return { begin, remember, failed, loaded, hold, lock, renderRecent };
   }
 
   const api = { create, silentSpans };

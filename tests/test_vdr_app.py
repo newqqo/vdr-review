@@ -477,7 +477,7 @@ console.log(JSON.stringify({initial,calls,changed:Object.keys(VHF).filter(k=>VHF
 
 
 @pytest.mark.skipif(not NODE, reason="node is not installed")
-def test_ais_files_are_read_once_and_parsed_again_when_the_zone_changes():
+def test_ais_files_are_read_once_and_follow_the_zone_when_it_changes():
     app, first = source_of("app.js"), source_of("start.js")
     part = app[app.index("// ---------- 3. AIS CSV"):app.index("// ---------- 4.")]
     zone = first[first.index("$('tz').addEventListener('change'"):first.index("// ---------- 3.")]
@@ -488,7 +488,7 @@ const sha256=async data=>crypto.createHash('sha256').update(Buffer.from(data)).d
 const nodes={},$=id=>nodes[id]||(nodes[id]={value:'',disabled:false,hidden:false,addEventListener(type,fn){this['on'+type]=fn;}});
 const S={csv:null,csvNames:[],csvSources:[]};
 let TZ=0;const html=(id,render)=>{$(id).html=render();},text=()=>{},esc=String,tr=k=>k,errHTML=String,errorText=e=>e.stack;
-const setTz=s=>{TZ=s;},zoneChanged=z=>parseAis(z),start={zone:()=>typedZone(),hold(){}};
+const setTz=s=>{TZ=s;},zoneChanged=()=>aisFollowsZone(),start={hold(){}};
 const fieldTime=()=>null,fmtDT=String,setWindowFromEvent=()=>{},redrawTexts=()=>{};
 """ + zone + part + """
 (async()=>{

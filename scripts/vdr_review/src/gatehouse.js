@@ -1,5 +1,6 @@
 // 讀取 AIS 航跡 CSV（GateHouse aisWeb「CSV Raw Data Export」或本系統分析CSV），亦可直接讀其下載的 ZIP。
-// 依欄名辨識，回傳 {tracks:{mmsi:[[tMs,lat,lon,sog,cog,hdg|null]]}, names:{mmsi:name}, rows, skipped, missing}
+// 依欄名辨識，回傳 {tracks:{mmsi:[[tMs,lat,lon,sog,cog,hdg|null]]}, names:{mmsi:name}, rows, skipped, missing, zones}
+// zones：時間依哪個時區。own＝檔裡寫明，page＝都沒寫、依頁面的時區，both＝有的寫有的沒寫。
 (function (root) {
   'use strict';
   const node = typeof module !== 'undefined' && module.exports;
@@ -88,9 +89,14 @@
     const m = /^(?:UTC|GMT)?([+-])(\d{1,2})(?::?(\d{2}))?$/i.exec(text), minutes = m ? +m[2] * 60 + +(m[3] || 0) : 0;
     return !m || +(m[3] || 0) > 59 || minutes > 840 ? null : m[1] === '-' ? -minutes : minutes;
   }
-  function parseTime(s, defaultTzHours) {
+  /** @param {string} s @param {number | { hours: number, named: boolean, unnamed: boolean }} byDefault the zone of a time that names none; an object also learns whether times name theirs */
+  function parseTime(s, byDefault) {
     s = String(s || '').trim();
-    const zone = (text) => text ? zoneMinutes(text) : defaultTzHours * 60;
+    const zone = (text) => {
+      if (typeof byDefault === 'number') return text ? zoneMinutes(text) : byDefault * 60;
+      if (text) { const own = zoneMinutes(text); byDefault.named ||= own != null; return own; }
+      byDefault.unnamed = true; return byDefault.hours * 60;
+    };
     let m = /^(\d{1,2}) ([A-Za-z]{3}) (\d{4}) (\d{1,2}):(\d{2}):(\d{2})(?:\.(\d+))? ?([A-Za-z+-][A-Za-z\d:+-]*)?$/.exec(s);
     if (m) {
       const tz = zone(m[8]), month = MON[m[2].toLowerCase()];
@@ -106,7 +112,8 @@
     for (;;) { const row = steps.next(); if (row.done) return row.value; }
   }
   const MOTION = ['sog', 'cog', 'hdg'];
-  function* csvSteps(text, defaultTzHours) {
+  function* csvSteps(text, hours) {
+    const defaultTzHours = { hours, named: false, unnamed: false };   // says afterwards which kinds of times there were
     const rows = csvRows(text.replace(/^﻿/, '')), first = rows.next().value;
     if (!first) throw coreError('gatehouse.empty');
     const head = first.map((h) => h.trim().toLowerCase());
@@ -156,7 +163,7 @@
       n++;
     }
     for (const k of Object.keys(tracks)) tracks[k].sort((a, b) => a[0] - b[0]);
-    return { tracks, names, rows: n, skipped, missing: MOTION.filter((k) => idx[k] < 0) };
+    return { tracks, names, rows: n, skipped, missing: MOTION.filter((k) => idx[k] < 0), zones: !defaultTzHours.unnamed ? 'own' : defaultTzHours.named ? 'both' : 'page' };
   }
 
   /** Whether bytes are UTF-8 rather than Big5: a few odd bytes do not change the reading of the rest, so the one with fewer errors is taken. */
@@ -269,10 +276,17 @@
       rows += track.length;
       first = Math.min(first, track[0][0]); last = Math.max(last, track.at(-1)[0]);
     }
-    return { tracks, names, rows, skipped, first, last, missing: MOTION.filter((k) => results.some((r) => r.missing?.includes(k))) };
+    return { tracks, names, rows, skipped, first, last, missing: MOTION.filter((k) => results.some((r) => r.missing?.includes(k))), zones: results.every((r) => r.zones === results[0].zones) ? results[0]?.zones : 'both' };
+  }
+  /** The same files when the zone of the page is `hours` further west than the one they were read in: as if they were read again, for `zones` 'own' or 'page'. */
+  function moved(csv, hours) {
+    if (csv.zones === 'own') return csv;
+    const ms = hours * 3600000, tracks = Object.create(null);
+    for (const [m, track] of Object.entries(csv.tracks)) tracks[m] = track.map((row) => { row = row.slice(); row[0] += ms; return row; });
+    return { ...csv, tracks, first: csv.first + ms, last: csv.last + ms };
   }
 
-  const api = { parseCsvText, csvSteps, parseTime, unzipEntries, unzipNested, unzipCsvs, isUtf8, decodeText, merge, splitCsv };
+  const api = { parseCsvText, csvSteps, parseTime, unzipEntries, unzipNested, unzipCsvs, isUtf8, decodeText, merge, moved, splitCsv };
   if (node) module.exports = api;
   else root.AISCSV = api;
 })(typeof self !== 'undefined' ? self : this);
