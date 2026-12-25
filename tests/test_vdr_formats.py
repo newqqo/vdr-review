@@ -1288,10 +1288,15 @@ def app_section(start, stop, name="app.js"):
     return app[begin:app.index(stop, begin)]
 
 
+# The rows of the conning panel and the texts of the ship state, from the modules of the page.
+CONNING = "const {rows:conningRows,panelRows,value:conningValue}=require('" + SRC + "/view_conning.js').rowsOf(S.conning.values,{tr,sourceLabel});\n"
+SHIP = "const {stateOf,reportInfo,reportStamp}=require('" + SRC + "/view_ship.js');\n"
+
+
 def test_sequence_csv_distinguishes_audio_time_across_midnight_and_ignores_filters_for_handoff():
     script = "const SRC=" + json.dumps(SRC) + ";\n" + r"""
 const VDRI18n=require(SRC+'/i18n_app.js'), VDRNotes=require(SRC+'/view_notes.js'), VDRHeard=require(SRC+'/heard.js'), VDRReport=require(SRC+'/report.js');
-const tr=(k,p)=>VDRI18n.t('appui.'+k,p), pad=n=>String(n).padStart(2,'0');
+const tr=(k,p)=>VDRI18n.t('appui.'+k,p), {dateTime:fmtDTAt}=require(SRC+'/view_util.js'), fmtDT=ms=>fmtDTAt(ms,TZ);
 const TZ=0, W0=Date.parse('2026-01-02T00:00:01.657Z'), OFS=-2.3, OFS_BASIS='  =SYNTHETIC()';
 const tz=()=>TZ, ofs=()=>OFS, ofsBasis=()=>OFS_BASIS;
 const start=W0-2300, reviewStart=()=>start,reviewEnd=()=>start+60000;
@@ -1307,7 +1312,6 @@ const standing=[], jrcRows=[{t:start,origin:'jrcPrior',source:'@event.evt',cells
 const cues=[{start:.558,spk:'-SYNTHETIC',text:' =SUM(1,2)\n"synthetic"',st:3}];
 const editor=()=>({state:()=>({A1:cues})});
 """
-    script += app_section("function fmtDT(", "function parseDT(")
     script += "const notes=VDRNotes.create({$,text,fmtDT,W0,W1:W0+60000,tz,ofs,reviewStart,reviewEnd}), noteMarkers=notes.marks;\n"
     script += app_section("const sourceOf =", "const STATE =", "view_events.js")
     script += app_section("const SEQ_GROUPS =", "function seqHTML(", "view_events.js")
@@ -1390,7 +1394,7 @@ console.log('ok');
 
 def test_sentence_ship_state_and_csv_use_exact_receipt_cutoff_with_sources():
     script = """
-const VDR=V, T0=0, OFS=0, ofs=()=>OFS, {lastT,sourceNames,paired,telegraphKey}=require('""" + SRC + """/view_util.js');
+const VDR=V, T0=0, OFS=0, ofs=()=>OFS, {queryMs}=require('""" + SRC + """/view_util.js');
 const tr=(k,p)=>p?.value??p?.label??k, sourceLabel=p=>'input'+p;
 const records=[
  {t:0,port:11,s:'$HEHDT,120,T'}, {t:0,port:12,s:'$IIRSA,1,A,,V'},
@@ -1401,11 +1405,8 @@ const records=[
 ];
 const nav=VDR.navSeries(records),ownReports=nav.fixes,ownAge=10000,S={conning:VDR.conningSeries(records)};
 """
-    script += app_section("function queryMs(", "function navigationLabels(")
-    script += app_section("const CV = S.conning", "function conningHTML(", "view_conning.js")
-    script += app_section("const alertSteps =", "let shipLast =", "view_ship.js")
-    script += app_section("const shipState = {", "const refreshLanguage =", "view_ship.js")
-    script += """
+    script += CONNING + SHIP + """
+const shipState=stateOf({tr,sourceLabel,queryMs,nav,ownReports,ownAge,alerts:S.conning.alerts,conningRows,conningValue}).columns(T0,ofs);
 console.log(JSON.stringify([shipState.headers(), ...[0,.029,.03,.039,.04,.899,.9,3.999,4].map(t=>shipState.at(t))]));
 """
     headers, zero, before, after, alert_before, alert, nofix, fix, slow, speed = run_node(script)
@@ -1418,8 +1419,7 @@ console.log(JSON.stringify([shipState.headers(), ...[0,.029,.03,.039,.04,.899,.9
 
 
 def test_instrument_receipt_dates_match_time_clip_boundaries_and_extended_years():
-    script = app_section("function reportInfo(", "let shipLast =", "view_ship.js")
-    script += r"""
+    script = SHIP + r"""
 let seed=1;
 const random=()=>((seed=Math.imul(seed,1664525)+1013904223)>>>0)/4294967296;
 const dates=[-0,-.999,.999,0,Date.UTC(2000,1,29),Date.UTC(2100,2,1),Date.UTC(10000,0,1),8.64e15,-8.64e15];
@@ -1437,7 +1437,7 @@ console.log(true);
 def test_conning_preserves_quiet_inputs_and_independent_order_answer_times():
     script = """
 const tr=(k,p)=>k==='conn.orderAnswer'?p.order+' / '+p.answer:k==='conn.age'?p.seconds+'s':p?.value??k;
-const sourceLabel=p=>'input'+p, queryMs=t=>t*1000, {lastT,sourceNames,paired,telegraphKey}=require('""" + SRC + """/view_util.js');
+const sourceLabel=p=>'input'+p;
 const base={t:0,port:1,engine:0,n:1,source:'S',order:'O',lever:'01',kind:'order',rpm:19,rpmUnit:'R'};
 const busy=Array.from({length:2200},(_,i)=>({...base,t:1+i,port:2,n:2,rpm:44}));
 const S={conning:{values:{
@@ -1447,13 +1447,11 @@ const S={conning:{values:{
  ...busy.map(x=>({...x,ref:'R',angle:2,speed:2,unit:'M'}))]
 }}};
 """
-    script += app_section("const CV = S.conning", "function conningHTML(", "view_conning.js")
-    script += app_section("function reportInfo(", "let shipLast =", "view_ship.js")
-    script += """
+    script += CONNING + SHIP + """
 const atTime=(key,ms)=>conningValue(conningRows.find(row=>row.key===key),ms);
 const when=150000, pair=atTime('telegraph1|0',when);
 console.log(JSON.stringify({prior:atTime('telegraph1|0',when-1).text,current:pair.text,
- sources:reportInfo(pair.report,150),rpm:atTime('rpm1|S|1',when).text,later:atTime('rpm1|S|1',when+1).text,
+ sources:reportInfo(pair.report,when,{tr,sourceLabel}),rpm:atTime('rpm1|S|1',when).text,later:atTime('rpm1|S|1',when+1).text,
  early:atTime('rpm1|S|1',-1),thruster:atTime('thruster1',when).text,prc:atTime('prc1|1',when).text,
  wind:atTime('wind',when).text}));
 """
@@ -1469,12 +1467,11 @@ console.log(JSON.stringify({prior:atTime('telegraph1|0',when-1).text,current:pai
 def test_an_order_equal_to_its_answer_stands_once_on_screen_and_in_full_in_the_export():
     script = """
 const tr=(k,p)=>k==='conn.orderAnswer'?p.order+' / '+p.answer:k==='conn.orderAnswerSame'?'both '+p.value:p?.value??k;
-const sourceLabel=p=>'input'+p, queryMs=t=>t*1000, {lastT,sourceNames,paired,telegraphKey}=require('""" + SRC + """/view_util.js');
+const sourceLabel=p=>'input'+p;
 const base={t:0,port:1,engine:0,order:'O',lever:'01'};
 const S={conning:{values:{telegraph:[base,{...base,t:2000,order:'A',lever:'02'},{...base,t:4000,order:'A'}]}}};
 """
-    script += app_section("const CV = S.conning", "function conningHTML(", "view_conning.js")
-    script += """
+    script += CONNING + """
 console.log(JSON.stringify([1000,2500,4500].map(ms=>{const v=conningValue(conningRows[0],ms);return [v.text,v.shown];})));
 """
     waiting, differ, same = run_node(script)
@@ -1486,18 +1483,16 @@ console.log(JSON.stringify([1000,2500,4500].map(ms=>{const v=conningValue(connin
 def test_two_rudder_inputs_are_both_shown_with_their_source_and_never_alternate():
     script = """
 const tr=(k,p)=>k==='conn.at'?p.value+' @'+p.place:k==='conn.age'?p.seconds+'s':p?.value??k;
-const sourceLabel=p=>'input'+p, queryMs=t=>t*1000, {lastT,sourceNames,paired,telegraphKey}=require('""" + SRC + """/view_util.js');
+const sourceLabel=p=>'input'+p;
 // Input 3 repeats the same value; input 22 follows the rudder and stops after 4 s. Their reports interleave.
 const rudder=[];
 for(let i=0;i<40;i++){rudder.push({t:i*1000,port:3,tag:'AGRSA',stbd:-0.4,portSide:null});if(i<5)rudder.push({t:i*1000+500,port:22,tag:'YXRSA',stbd:-5*i,portSide:null});}
 const S={conning:{values:{rudder}}};
 """
-    script += app_section("const CV = S.conning", "function conningHTML(", "view_conning.js")
-    script += app_section("function reportInfo(", "let shipLast =", "view_ship.js")
-    script += """
+    script += CONNING + SHIP + """
 const row=conningRows.find(r=>r.key==='rudder'), text=ms=>conningValue(row,ms)?.text;
 console.log(JSON.stringify({before:text(-1)??null,first:text(400),both:[3400,3600,4000,4600].map(text),old:text(39000),
- sources:reportInfo(conningValue(row,3600).report,3.6),panel:panelRows.map(r=>[r.label(),conningValue(r,4600).text])}));
+ sources:reportInfo(conningValue(row,3600).report,3600,{tr,sourceLabel}),panel:panelRows.map(r=>[r.label(),conningValue(r,4600).text])}));
 """
     r = run_node(script)
     assert r["before"] is None and r["first"] == "0.4° @input3"
@@ -1552,7 +1547,6 @@ def test_prefetch_does_not_let_a_size_hint_override_the_read_or_an_earlier_error
 
 def test_conning_lists_speed_log_components_distance_logs_and_instrument_headings():
     code = """
-const {lastT,sourceNames,paired,telegraphKey}=require('""" + SRC + """/view_util.js');
 const sourceLabel=String, tr=(k,p)=>JSON.stringify(p);
 const input=[];
 function add(type,f,valid=true) {
@@ -1570,9 +1564,8 @@ const control=Array(17).fill('');control[3]='S';control[9]=8;control[12]='M';con
 add('HTD',control);
 const S={conning:V.conningSeries(input)}, o=V.streamSummary(input)[0];
 """
-    code += app_section("const CV = S.conning", "function conningHTML(", "view_conning.js")
-    code += """
-const row=key=>conningRows.find(r=>r.key.startsWith(key));
+    code += CONNING + """
+const CV=S.conning.values,row=key=>conningRows.find(r=>r.key.startsWith(key));
 console.log(JSON.stringify({speed:CV.speedLog.map(x=>[x.water,x.ground]),distance:CV.distanceLog,
  headings:CV.instrumentHeading.map(x=>[x.type,x.ref,x.heading]),control:CV.steer[0].heading,
  map:V.navSeries(input).points.hdg.t.length, logs:o.distance_logs, bad:o.bad_checksum,
@@ -1594,7 +1587,6 @@ console.log(JSON.stringify({speed:CV.speedLog.map(x=>[x.water,x.ground]),distanc
 
 def test_conning_panel_and_summary_keep_simultaneous_rudder_inputs():
     code = """
-const {lastT,sourceNames,paired,telegraphKey}=require('""" + SRC + """/view_util.js');
 const sourceLabel=String, tr=(k,p)=>p?.which??p?.value??p?.port??k;
 const S={conning:{values:{rudder:[
  {port:8,t:100,stbd:4,portSide:null},
@@ -1602,8 +1594,7 @@ const S={conning:{values:{rudder:[
  {port:8,t:102,stbd:6,portSide:null},
 ]}}};
 """
-    code += app_section("const CV = S.conning", "function conningHTML(", "view_conning.js")
-    code += """
+    code += CONNING + """
 const times=v=>v?[v.report].flat().map(r=>r.t):null, snapshot=(rows,ms)=>rows.map(r=>[r.label(),times(conningValue(r,ms))]);
 console.log(JSON.stringify([snapshot(panelRows,100),snapshot(panelRows,102),snapshot(conningRows,100),snapshot(conningRows,101)]));
 """

@@ -91,7 +91,7 @@ console.log(JSON.stringify(results));
 
 def test_visible_screen_goes_first_without_dropping_other_results_or_errors():
     app = (Path(SRC) / "app.js").read_text(encoding="utf-8")
-    script = app[app.index("const HLV_WORKER_URL ="):app.index("async function recordingIdentity(")]
+    script = app[app.index("const HLV_WORKER_URL ="):app.index("async function knownAs(")]
     result = node("""
 const HLV_WORKER_SRC='',calls=[],workers=[],workerLimit=2;
 const window={addEventListener(){}},VDRWorkers=require(POOL);

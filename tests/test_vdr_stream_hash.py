@@ -36,14 +36,11 @@ for(const n of [0,1,55,56,63,64,65,127,128,129,1000,100000,17000003]){{
 
 
 def test_fractional_correction_survives_export_fields_without_time_shift():
-    source = (ROOT / 'scripts/vdr_review/src/app.js').read_text(encoding='utf-8')
-    formatter = source[source.index('function fmtDT('):source.index('\nfunction parseDT(')]
-    review = (ROOT / 'scripts/vdr_review/src/review_state.js').as_posix()
+    src = (ROOT / 'scripts/vdr_review/src').as_posix()
     code = f"""
-const R=require('{review}'),pad=n=>String(n).padStart(2,'0'),TZ=28800;
-{formatter}
+const R=require('{src}/review_state.js'),{{dateTime}}=require('{src}/view_util.js'),TZ=28800;
 const start=Date.parse('2026-01-05T13:00:51.020Z'),offset=2300;
-const text=fmtDT(start+offset),raw=R.parseDateTime(text,TZ)-offset;
+const text=dateTime(start+offset,TZ),raw=R.parseDateTime(text,TZ)-offset;
 if(raw!==start)throw Error('fraction lost '+text);
 console.log(JSON.stringify({{text,raw,start}}));
 """

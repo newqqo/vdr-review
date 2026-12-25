@@ -257,7 +257,7 @@ const run=(bytes,expected,locale='en')=>{
  return answer;
 };
 const changed=Buffer.from(data); changed[25]^=1;
-const fn=html.slice(html.lastIndexOf('async function readScreenFile('),html.lastIndexOf('async function recordingIdentity('));
+const fn=html.slice(html.lastIndexOf('async function readScreenFile('),html.lastIndexOf('async function knownAs('));
 const readFile=Function('sha256','VDRHldb','VDRI18n',fn+';return readScreenFile;')(
  bytes=>createHash('sha256').update(new Uint8Array(bytes)).digest('hex'),H,i18n);
 const broken=Pool.createPool("throw Error('worker failure')",1,m=>new Error(m));

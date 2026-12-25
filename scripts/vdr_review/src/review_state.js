@@ -108,6 +108,22 @@ function copyKey(getStorage,recording,day){
  return best;
 }
 /**
+ * The id under which work on these files is kept in this browser: that of the folder itself or, with no transcript under it, that of
+ * another name of the folder that has one.
+ * @param {() => Storage} getStorage gives the browser storage; with site data blocked, even naming it throws
+ * @param {string} contents the id of the files whatever their folder is called @param {string} identity @param {boolean} [remember]
+ */
+function earlierIdentity(getStorage,contents,identity,remember=true){
+ const key='vdrreview4:'+contents+'_same';
+ try{
+  const storage=getStorage(),known=storage.getItem(key)||'',kept=new Set();
+  for(let i=0;i<storage.length;i++)kept.add(/^vdrreview4:([0-9a-f]{64}):\d{4}-\d\d-\d\d$/.exec(storage.key(i)||'')?.[1]);
+  if(kept.has(known)&&!kept.has(identity))return known;
+  if(remember&&known!==identity)storage.setItem(key,identity);
+ }catch(_){/* a browser that keeps nothing: the names decide */}
+ return identity;
+}
+/**
  * The recordings with lines in this browser, the last one worked on first: of each the newest copy with any line. A copy that is damaged,
  * of another format or larger than can be read holds nothing that would come back.
  * @param {() => Storage} getStorage gives the browser storage; with site data blocked, even naming it throws
@@ -129,6 +145,6 @@ function keptLines(getStorage,check){
  }catch(_){/* a browser that keeps nothing */}
  return [...kept.values()].sort((a,b)=>b.saved-a.saved);
 }
-const api={copyKey,keptLines,parseDateTime,withColons,timeWithin,noteStamp,eventNotes,clipCues,validProgress,shiftState};
+const api={copyKey,earlierIdentity,keptLines,parseDateTime,withColons,timeWithin,noteStamp,eventNotes,clipCues,validProgress,shiftState};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.ReviewState=api;
 })(typeof self!=='undefined'?self:this);

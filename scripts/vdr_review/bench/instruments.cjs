@@ -28,12 +28,9 @@ module.exports=async function instruments(n,{epoch,section,series,measure,times,
   const code=[
     section('const tr = (key, params)', '\n'),
     section('const sourceLabel = (p)', ';\n')+';',
-    section('function queryMs(', 'function navigationLabels('),
-    // view_conning.js and view_ship.js take these from view_util.js and the review context.
-    'const {lastT,sourceNames,paired,telegraphKey}=VDRViewUtil,ofs=()=>OFS;',
-    section('const CV = S.conning','function conningHTML('),
-    section('const alertSteps =','let shipLast ='),
-    section('const shipState = {','const refreshLanguage ='),
+    'const conning=VDRConningView.rowsOf(S.conning.values,{tr,sourceLabel});',
+    'const shipState=VDRShipView.stateOf({tr,sourceLabel,queryMs:VDRViewUtil.queryMs,nav,ownReports,ownAge,alerts:S.conning.alerts,',
+    'conningRows:conning.rows,conningValue:conning.value}).columns(T0,()=>OFS);',
     'return {shipState,offset:v=>{OFS=v}};'
   ].join('\n');
   const model=Function('T0','OFS','ownReports','ownAge','nav','S',code)(T0,0,ownReports,10000,nav,S);

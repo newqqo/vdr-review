@@ -75,7 +75,7 @@ def test_helpers_and_vessel_rules_are_page_globals_in_the_browser():
         code += "vm.runInContext(fs.readFileSync(" + json.dumps((SRC / name).as_posix()) + ",'utf8'),box);\n"
     code += "console.log(JSON.stringify([Object.keys(box.VDRViewUtil).sort(),Object.keys(box.VDRVesselsView).sort()]));"
     util, vessels = run_node(code)
-    assert util == ["ONE_REPORT", "PAGE_ROWS", "UNDER_WAY", "byKey", "download", "helm", "keepFocus", "lastAtOrBefore", "lastT", "lasting", "pageControls", "pageStart", "paired", "patch", "saveTable", "signed", "sizeText", "sourceNames", "spacePlays", "steadyGap", "steadyHeight", "telegraphKey", "toClipboard", "twoRudders", "upTo", "watchSpace", "wholeSecond"]
+    assert util == ["ONE_REPORT", "PAGE_ROWS", "UNDER_WAY", "byKey", "clockTime", "dateTime", "difference", "download", "duration", "esc", "helm", "keepFocus", "lastAtOrBefore", "lastT", "lasting", "pad", "pageControls", "pageStart", "paired", "patch", "queryMs", "saveTable", "signed", "sizeText", "sourceNames", "spacePlays", "steadyGap", "steadyHeight", "telegraphKey", "toClipboard", "twoRudders", "upTo", "watchSpace", "wholeSecond"]
     assert vessels == ["AIS_MODES", "MILE", "STATION_FADE_MS", "STATION_HIDE_MS", "TARGET_FADE_MS", "TARGET_HIDE_MS", "aisTrack", "closest",
                        "create", "hullSize", "hullsAt", "middleHeading", "nearestPass", "onWays", "placeAt", "plausible", "pointing", "reachable", "targetAt", "ways", "whereAt", "windowTrack"]
 
