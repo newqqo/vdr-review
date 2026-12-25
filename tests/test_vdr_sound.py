@@ -46,14 +46,14 @@ def test_playing_on_from_where_a_minute_of_sound_ends_does_not_go_back():
 def test_a_video_of_a_range_with_fractions_and_one_over_a_damaged_file():
     r = case("video")
     # 8,000 samples a second; no piece is shorter than a sample, and ten minutes are ten minutes.
-    assert r["minute"] == ["videoReady", 60 * 8000, 1]
-    assert r["ten"] == ["videoReady", 600 * 8000, 10]
+    assert r["minute"] == ["videoReady", 60 * 8000, 1, 1]
+    assert r["ten"] == ["videoReady", 600 * 8000, 10, 1]
     assert "videoLimit" in r["longer"][0]
-    assert r["part"] == ["videoReady", 598000, 2]
+    assert r["part"] == ["videoReady", 598000, 2, 1]
     # The file that cannot be decoded is named, as for the sound files, and no video is made.
-    assert "exportReadError f7" in r["damaged"][0] and r["damaged"][1] is None
+    assert "exportReadError f7" in r["damaged"][0] and r["damaged"][1] is None and r["damaged"][3] == 0
     assert r["corrected"] == [5, 62.5]
     # Another export is running.
-    assert "exportBusy" in r["busy"][0] and r["busy"][2] == 0
-    # Named after its channels, as the sound files are.
-    assert r["names"] == ["X_A_20310101-000000-000000.mp4", "X_A-C_20310101-000000-000000.mp4"]
+    assert "exportBusy" in r["busy"][0] and r["busy"][2:] == [0, 0]
+    # Named after its channels, as the sound files are; the page says this name.
+    assert r["names"] == ["X_A_20310101-000000-000000.mp4", "X_A-C_20310101-000000-000000.mp4"] == r["told"]

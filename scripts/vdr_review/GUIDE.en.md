@@ -13,6 +13,7 @@ Without a VDR export of your own, practice on the [synthetic sample](https://git
 3. Check that "Display time zone" is the zone of the ship's clock, choose the time range and press "Load recording".
 4. Press "Play", type what you hear in the typing box, and press Enter to finish a line.
 5. Press "Save case" (Ctrl+S) to save a JSON case file, and keep updating that same file.
+6. For your manager, press "[Printable transcript](#printable-transcript)" in "Export", open the file in a browser, and print it or save it as PDF.
 
 To continue on another computer or browser, load the same VDR folder first, then press "Open case" and choose the case file.
 
@@ -174,14 +175,14 @@ When an urgent order is read back before it is finished: type the order, press "
 
 ### Several channels heard together
 
-- The lines of all these channels are listed together in time order. The small label at the start of a line (for example M1 or V1) is its channel. Lines keep the number they have in their own channel, as in the exports.
+- The lines of all these channels are listed together in time order. The small label at the start of a line (for example M1 or V1) is its channel. Lines keep the number they have in their own channel, as in the review CSV.
 - Channel buttons appear above the typing box; the lit one is where the next line goes. That is normally the channel chosen in the channel list. When that one has no speech left to type and another one has, it is the channel where somebody spoke. To change it, press a channel button. That channel then comes first, until you press another button or choose another channel in the list.
 - The same words are often recorded by the bridge microphones and on VHF at once; they go to the channel chosen in the channel list. When you listen to both together, choose VHF there: what is said on the radio goes to VHF, and the rest to the bridge.
 - When you change the channel, the line takes its start and end from what you have just heard on that channel.
 - If a line is on the wrong channel, click its label and pick the right one. The line you have just typed also gets the start and end of what was heard there, and its new time is shown beside the title. "Undo" takes it back.
 - Click any line to edit it; there is no need to change the channel first.
 - When there are lines on a channel you are not listening to, a button such as "Also hear V1 Radio (lines: 8)" appears above the list of lines. Press it to hear that channel and list its lines as well.
-- "Choose the times and channels" in "Export" starts with the channels being heard ticked; see [Exporting part of a recording](#exporting-part-of-a-recording). "SRT of this channel" is of the channel in the channel list; the results package has the subtitles and the WAV of each channel with lines, and the review sheet has every channel.
+- "Only a part", under "Other formats" in "Export", starts with the channels being heard ticked; see [Exporting part of a recording](#exporting-part-of-a-recording). "SRT of this channel" is of the channel in the channel list; the results package has the subtitles and the WAV of each channel with lines, and the printable transcript has every channel.
 
 ### Selecting and editing
 
@@ -192,7 +193,7 @@ When an urgent order is read back before it is finished: type the order, press "
 - "Start = playhead": with the playback position inside the line, or only a little before it, the start changes; after the line, or much earlier, the whole line moves there and stays as long as it was. "End = playhead": nothing changes when the playback position is before the start of the line.
 - When you have left out a line, select the next one, press "+ Line above" and type; its time is between the line before and this one.
 - When you delete a line and type it anew right there, it gets the same time as before.
-- The buttons to split and to merge appear after you tick "Show advanced tools" under "Filter & view". The choice is remembered. Ticked, it also shows "Trim silence", which takes off the ends without sound; "Split by waveform" and "Split by punctuation", which make several lines at once; and "Extract sentence", which moves the selected words to a line of their own at the playback position.
+- The buttons to split and to merge appear after you tick "Show advanced tools" under "Filter & view". The choice is remembered. Ticked, it also shows "Trim silence", which takes off the ends without sound; "Split by waveform" and "Split by punctuation", which make several lines at once; and "Extract as a line", which moves the selected words to a line of their own at the playback position.
 - To split a line, put the text cursor where the text is to be cut and press "Split" (a punctuation mark right after it stays with the first part); listen, or click on the waveform where the second person begins, and press "Split" again. When the playback position is already inside the line, it is split there at once.
 - Click the speaker on a line to change it. While the menu is open, press 1–9 to pick one. Click "Unclear" or "Overlap" on a line to remove the mark.
 - "Filter & view" has search, the filter by mark, Compact and Follow playback. When a filter is active, a dot appears beside it, and "Showing 1 of 18" and "Clear filter" appear above the list. The search ignores upper and lower case and the width of the characters.
@@ -210,15 +211,17 @@ Lines you type yourself need no confirming. Lines imported from subtitles are ma
 
 ### Starting from a transcription tool
 
-1. Press "Export", choose the range, tick the channels, and press "Audio (WAV in a ZIP)", or "Whole recording (WAV in a ZIP)" for all of it. For each channel the ZIP holds a WAV, a time-alignment JSON and a source manifest.
+1. Press "Export", open "Other formats", choose the range and tick the channels under "Only a part", and press "Audio (WAV in a ZIP)", or "Whole recording (WAV in a ZIP)" for all of it. For each channel the ZIP holds a WAV, a time-alignment JSON and a source manifest.
 2. Transcribe that WAV with any tool that supports SRT, and keep the name of the WAV for the subtitle file.
-3. Press "Import SRT" in "Import and clear", choose the SRT file, check the channel, "Transcribed audio" and the time, and press "Import into M1" (M1 stands for the channel chosen). When the name of the subtitle file contains the name of the exported WAV, the channel and the audio are already chosen; "Transcribed audio" lists all WAV files exported in this case. If yours is missing, choose "Other audio" and enter the date and time at which the audio starts (second 0 of the SRT, not its first line), or choose the time-alignment JSON of that channel. Lines already on the channel are kept; if new ones overlap them in time, you are asked first. Imported lines are marked "Not listened yet" and must be checked by listening. A subtitle file holds text only: notes such as [Unclear] stay in the text and do not become marks. To keep marks and speakers, open the case file instead.
+3. Press "Import SRT" in "Import", choose the SRT file, check the channel, "Transcribed audio" and the time, and press "Import into M1" (M1 stands for the channel chosen). When the name of the subtitle file contains the name of the exported WAV, the channel and the audio are already chosen; "Transcribed audio" lists all WAV files exported in this case. If yours is missing, choose "Other audio" and enter the date and time at which the audio starts (second 0 of the SRT, not its first line), or choose the time-alignment JSON of that channel. Lines already on the channel are kept; if new ones overlap them in time, you are asked first. Imported lines are marked "Not listened yet" and must be checked by listening. A subtitle file holds text only: notes such as [Unclear] stay in the text and do not become marks. To keep marks and speakers, open the case file instead.
 
-"Import speaker suggestions (voiceprint)" in "Import and clear" reads what a voice comparison tool suggests as the speaker of each line. The file is JSON: `{"method": "…", "suggestions": {"M1": {"12": {"spk": "…", "score": 0.91, "margin": 0.35, "confident": true}}}}`; the keys are the channel and the `id` of the line in the case file. A suggestion shows on its line and is taken over only when you click it.
+"Import speaker suggestions (voiceprint)" in "Import" reads what a voice comparison tool suggests as the speaker of each line. The file is JSON: `{"method": "…", "suggestions": {"M1": {"12": {"spk": "…", "score": 0.91, "margin": 0.35, "confident": true}}}}`; the keys are the channel and the `id` of the line in the case file. A suggestion shows on its line and is taken over only when you click it.
 
 ### Saving the case
 
 - "Save case" writes one JSON case file and later updates the same file. A yellow dot on the button means unsaved changes. In a browser that cannot write into files, such as Firefox, it downloads a new copy each time; go on with the newest one. The case is saved only when the download has finished.
+- The case file is for going on with the work later, by you or whoever takes over, with "Open case"; only this tool can open it. For a reader there is the "[Printable transcript](#printable-transcript)".
+- The case file also notes which audio files were exported, for the import of subtitles. That note alone does not count as unsaved: the button shows no yellow dot, and the next save takes it along.
 - The browser's own copy is for recovery after a crash. It is not a saved case. Type a recording in one tab only; with two tabs open, a warning shows beside the save status. A copy this version cannot read is kept aside, not written over, and comes back in a version that can read it.
 - When the case file is in a shared folder and somebody has saved into it since you opened it, "Save case" does not write over it. If nothing was changed here since the last save, the new content of the file is loaded. If both sides have something new, what was added, changed or removed in the file is shown first, and "Merge and save" saves all of it. After "Cancel", saving once more replaces the file with what is on screen. After the page was reloaded, saving goes to the case file of the last visit as well, with the same check. The browser asks once more whether the page may write into it; if this is not allowed, nothing is saved, and pressing the button again asks again.
 - A case file belongs to the contents of the recording: it still opens after the recording's folder was renamed, copied elsewhere or opened one level higher. A case saved by 1.55.0 or earlier has to be opened once with the folder name it was saved with, and saved again.
@@ -404,21 +407,34 @@ The VDR clock may be wrong. Press "VDR time" beside the clock in the playback ba
 
 ### Handover check
 
-"Handover check" lists, for each channel, the lines to confirm and the unclear lines, gaps (less than 0.1 seconds at either end of the recording is not counted), files not yet read and checked, and read errors, and the line numbers of notes that cannot be placed in time. For a paper copy, press "Download printable transcript", open the HTML offline, press Ctrl+P and choose A4 landscape; "Printable transcript" in "Export" is the same file.
+The first line of "Handover check" says whether the case can be handed over: "Ready to hand over" when nothing is left to do; otherwise how many lines are still to confirm, and which lines of the event notes have no clear date or time. Unclear lines have been listened to and do not count as lines to confirm.
+
+The table below lists for each channel the lines in the period, those to confirm, the unclear ones, the gaps (less than 0.1 seconds at either end of the recording is not counted), the sound not read yet and the read errors. A sound file is read when it is played or its waveform is drawn. One that has not been read does not affect the transcript; only its gaps and read errors are not known yet.
+
+"Download printable transcript" gives the same file as "Printable transcript" in "Export".
+
+### Printable transcript
+
+This is the file for a reader: one HTML page that opens in a browser, offline and without this tool. For paper or a PDF, press Ctrl+P in the browser and choose the printer or "Save as PDF". The page is laid out for A4 portrait and can be read in black and white. It has, in this order:
+
+1. The title with the "Filename prefix" entered before loading or, without one, the ship's name, or "VDR" when the recording does not have it. The next line has the period, the time zone and the number of lines.
+2. The transcript: one row for each line in order of time, with its number, start and end (to the second), channel, speaker, text and remarks. The numbers run through the whole sheet, and "Readback of #3" in the remarks uses them; on the screen each channel has numbers of its own.
+3. The event notes with their times. Without notes this part is left out.
+4. "Data and checks": the recording ID, the period in UTC, the time correction and its basis, the figures of the handover check and the version of the tool. The copy in the results package also has the SHA-256 of each WAV.
 
 ### What each export covers
 
-"Export" below the transcript holds the transcript, the audio and the video: the whole period above, the times and channels you choose below. Events, values, raw sentences and screens are exported from their own panels.
+"Export" below the transcript first lists three, all about the whole period: "Printable transcript" for your manager, "Copy for Word/Excel" for a report of your own, and "Export investigation results (ZIP)" for whoever takes over. The rest is under "Other formats": the table and the subtitles, and under "Only a part" the audio, the copy and the video of the times and channels you choose. When a file is ready, its name stands at the top of the panel. Events, values, raw sentences and screens are exported from their own panels.
 
 | Output | What it covers |
 | --- | --- |
+| Printable transcript | Lines of all loaded channels that overlap the range, in time order; lines that cross a boundary keep their full text and times. See [Printable transcript](#printable-transcript) |
+| Copy for Word/Excel | The lines of all channels in the loaded range in time order, as three columns: time, recorded speech, remarks. Nothing is saved; paste it into Word or Excel |
 | Export investigation results (ZIP) | Among others the case file, the review table of all channels, the WAV and the SRT of each channel with lines and the full event sequence; see [Contents of the exports](#contents-of-the-exports) |
-| Printable transcript | Lines of all loaded channels that overlap the range, in time order; lines that cross a boundary keep their full text and times |
-| "Copy transcript" under "The whole period" | The lines of all channels in the loaded range in time order, as three columns: time, recorded speech, remarks. Nothing is saved; paste it into Word or Excel |
 | Table (CSV) | The review table of all channels; see [Review CSV](#review-csv) |
 | SRT of this channel | The lines in the loaded range on the channel in the channel list |
 | Audio (WAV in a ZIP) | The chosen range on the channels ticked; see [Exporting part of a recording](#exporting-part-of-a-recording) |
-| "Copy transcript" under "Choose the times and channels" | The lines in the chosen range on the channels ticked, with the same columns as under "The whole period" |
+| Copy this part for Word/Excel | The lines in the chosen range on the channels ticked, with the same columns as "Copy for Word/Excel" |
 | Video (MP4) | Screens and ship's state of the chosen range, with the transcript and sound of the channels ticked; see [Making a video](#making-a-video) |
 | Whole recording (WAV in a ZIP) | The channels ticked from the start of the recording to its end, whatever the range |
 | "Copy table" in Events | The events listed now, each with the ship's state at that time. Nothing is saved; paste it into Word or Excel. See [Events](#events) |
@@ -436,9 +452,9 @@ The VDR clock may be wrong. Press "VDR time" beside the clock in the playback ba
 
 For example ten minutes of two microphones and one VHF:
 
-1. Press "Export" and fill in the times under "Choose the times and channels": press "Now" beside the start when playback is at the beginning, and "Now" beside the end when it is at the end, or type the times; the time of day alone is enough.
+1. Press "Export", open "Other formats" and fill in the times under "Only a part": press "Now" beside the start when playback is at the beginning, and "Now" beside the end when it is at the end, or type the times; the time of day alone is enough.
 2. Tick the channels. Those being heard are ticked at first, and again whenever you listen to other channels.
-3. Press what you need: "Audio (WAV in a ZIP)", "Copy transcript" or "Video (MP4)".
+3. Press what you need: "Audio (WAV in a ZIP)", "Copy this part for Word/Excel" or "Video (MP4)".
 
 ![Choosing the range and exporting](https://newqqo.github.io/vdr-review/manual/clip.en.png)
 
@@ -491,7 +507,7 @@ The ZIP is called `<case>_<channel>_review_handover.zip`, after the channels of 
 | `all_channels_review.csv` | One row per line, with the ship state at the start of the line |
 | `<case>_<channel>_<start>-<end>.srt` | Subtitles, one file for each channel with lines, or an empty one of the selected channel when there are none; same start and end as the WAV; a line not listened to yet, unclear or with its timing to confirm has a [mark] at its end |
 | `all_events.csv` | Events of every type, without the screen filter; event notes dated outside the loaded period are left out |
-| `review_sheet.html` | The printable transcript |
+| `review_sheet.html` | The [printable transcript](#printable-transcript) |
 | `handover_notes.txt` | Notes for the recipient: the range, the correction and its basis, and the time at second 0 of the subtitles and the WAV |
 | `<case>_<channel>_<start>-<end>.wav` | Audio, one file for each channel with lines, or of the selected channel when there are none; start and end are the displayed time, with the correction, and with three more digits (milliseconds) when not a whole second |
 | `…_time_alignment.json` | One for each WAV: how it relates to UTC (time alignment) |
@@ -633,7 +649,7 @@ Only the few you use all the time. For everything else, press the buttons on scr
 
 - Recordings, transcripts, AIS and cases are processed only in the browser on this computer. Only three things use the network, and you choose each: the NLSC basemap, "Check for updates" ("Download offline version" online), and web links you click.
 - When "Check for updates" finds a new version, press "Download new version". The tool checks its SHA-256 first; then press "Save file" and replace your current HTML file. The save window suggests the name of the file you have open; under another name, the old version stays where it is.
-- The browser keeps transcripts, settings, the folders you opened, where the last case file is, where you stopped and the recording index, but no audio. On a shared computer, press "Clear all case copies in this browser" in "About" when you are done. To clear only this case, press "Clear this case’s browser copy" in "Import and clear".
+- The browser keeps transcripts, settings, the folders you opened, where the last case file is, where you stopped and the recording index, but no audio. On a shared computer, press "Clear all case copies in this browser" in "About" when you are done. To clear only this case, press "Clear this case’s browser copy" in "Import".
 
 ## Troubleshooting
 

@@ -1,6 +1,7 @@
 """Printable review output is local, time-explicit and immutable across edits."""
 import json
 from pathlib import Path
+import re
 import subprocess
 
 import pytest
@@ -17,9 +18,13 @@ def run_js(body):
     return json.loads(result.stdout)
 
 
+def case(name):
+    out = subprocess.run(["node", str(Path(__file__).with_name("report_cases.cjs")), name], encoding="utf-8", capture_output=True, check=True, timeout=30)
+    return json.loads(out.stdout)
+
+
 def test_the_transcript_as_a_table_for_word_and_excel():
-    out = subprocess.run(["node", str(Path(__file__).with_name("report_cases.cjs")), "table"], encoding="utf-8", capture_output=True, check=True, timeout=30)
-    r = json.loads(out.stdout)
+    r = case("table")
     assert r["unchanged"] and r["none"] == 0
     rows = lambda text: [line.split("\t") for line in text.removesuffix("\r\n").split("\r\n")]
     # All channels in time order, in corrected display time cut to whole seconds; empty lines and lines after the period stay out.
@@ -32,6 +37,88 @@ def test_the_transcript_as_a_table_for_word_and_excel():
     text, html = r["out"]["en"]["text"], r["out"]["en"]["html"]
     assert '12:00:04\t"\'=1+1 <b>""x""</b>\nsecond\tline"\tB, Timing pending\r\n' in text
     assert "=1+1 &lt;b&gt;&quot;x&quot;&lt;/b&gt;<br" in html and html.count("<tr>") == 4 and html.count("<td") == 9 and html.count("mso-number-format:'\\@'") == 12
+
+
+def test_the_sheet_begins_with_what_was_said_and_ends_with_what_it_rests_on():
+    r = case("sheet")
+    sheet = r["all"]["zh-TW"]
+    end = sheet.index("資料與檢查")
+    # The name, the period in local time and the number of lines; then the lines in order of time and the notes, each date once.
+    assert sheet[:end] == [
+        "航行資料核聽表 · INVENTED SHIP",
+        "2026-03-01 23:59:20 – 2026-03-02 00:00:20 UTC+08:00 · 7 句",
+        ["編號", "時間", "聲道", "講者", "聽寫內容", "備註"],
+        ["2026-03-01"],
+        ["1", "23:59:18–23:59:21", "A", "Pilot", "before", "跨出時段"],
+        ["2", "23:59:30–23:59:32", "A", "Pilot", "Port ten", ""],
+        ["3", "23:59:31–23:59:32", "B", "講者未註記", "&lt;b&gt;tug&lt;/b&gt;\nfast", "聽不清楚"],
+        ["4", "23:59:33–23:59:34", "A", "Helm", "Port ten", "覆誦 #2 / 疊話"],
+        ["2026-03-02"],
+        ["5", "00:00:10–00:00:12", "A", "Pilot", "next day", "還沒聽過 / 涉及缺段"],
+        # Read back from a channel that is not on the sheet: found by its time, with the date when that is another one.
+        ["6", "00:00:15–00:00:16", "B", "Pilot", "say again", "覆誦 C 2026-03-01 23:59:25"],
+        ["7", "00:00:16–00:00:17", "B", "Pilot", "and again", "覆誦 C 00:00:05"],
+        "事件筆記",
+        ["時間", "筆記"],
+        ["2026-03-01"],
+        # A mark follows the recording and its correction; a line without a time goes on with the note above it.
+        ["23:59:21", "mark"],
+        ["23:59:40", "anchor up\nand stowed"],
+        ["2026-03-02"],
+        ["00:00:05", "pilot off"],
+        ["", "25:61 not a time"],
+    ]
+    # Everything a manager does not need is still there, below: number of the recording, channels, digest, tool.
+    last = sheet[end + 1:]
+    assert last[:2] == ["本表列出本時段全部聲道的句子。", "錄音識別碼　" + "a" * 64]
+    assert last[3:5] == [["A", "4", "1", "0", "1", "3", "0"], ["B （附 WAV）", "3", "0", "1", "—", "—", "—"]]
+    assert "WAV　B　補零樣本數　12　SHA-256　" + "b" * 64 in last and "事件筆記第 5 行的日期或時間無法確認。" in last
+    assert "各句到毫秒的時間：開始見核聽表 CSV，起訖見案件主檔。" in last
+    assert last[-1] == "VDR　9.8.7　synthetic　·　產生時間 UTC 2026-03-02T01:00:00.000Z"
+    # The same shape in the four languages, and no text without its translation.
+    shape = lambda parts: [len(p) if isinstance(p, list) else "" for p in parts]
+    assert all(shape(parts) == shape(sheet) and "report." not in json.dumps(parts) for parts in r["all"].values())
+    assert r["all"]["en"][1].endswith("UTC+08:00 · Lines: 7")
+    # One day: its date stands above and not again. No notes: no heading for them.
+    assert r["day"][:5] == ["航行資料核聽表 · x", "2026-03-01 12:00:01 – 12:01:01 UTC+08:00 · 1 句", ["編號", "時間", "聲道", "講者", "聽寫內容", "備註"],
+                            ["1", "12:00:02–12:00:03", "A", "Pilot", "one", ""], "資料與檢查"]
+
+
+def test_the_reader_is_told_what_a_channel_is():
+    r = case("named")
+    assert [cell for cell in r["sheet"] if "A1" in cell or "V1" in cell or "V2" in cell] == [
+        "A1 Bridge", "V1 Radio", "V1 Radio", "覆誦 V2 Radio 12:00:01", "A1 Bridge", "V1 Radio （附 WAV）", "WAV　V1 Radio　補零樣本數　0　SHA-256　c"]
+    assert [cell.split("。")[0] for cell in r["check"] if "A1" in cell or "V1" in cell] == ["成果包的 WAV：A1 Bridge、V1 Radio；字幕：V1 Radio", "A1 Bridge （附 WAV）", "V1 Radio （附 WAV）"]
+    assert [row.split("\t")[-1] for row in r["table"].splitlines()[1:]] == ["A1 Bridge", "V1 Radio、覆誦", "V1 Radio、覆誦"]
+
+
+def test_the_sheet_prints_on_a4_upright_without_colours():
+    html = case("sheet")["html"]
+    style = html[html.index("<style>"):html.index("</style>")]
+    # The head of a table on every page, no row on two pages, a heading and a date never alone at the foot.
+    for rule in ("size:A4 portrait", "thead{display:table-header-group}", "tr{break-inside:avoid}", "h2{font-size:17px;margin:24px 0 6px;break-after:avoid}", ".day{break-after:avoid}",
+                 "@media screen{.cues{min-width:"):
+        assert rule in style
+    # The other columns leave the words more than a third of the paper: 186 mm between the margins, cells of 9.45 pt.
+    narrow = [float(width) * columns.count(".cues") for columns, width in re.findall(r"((?:\.cues th:nth-child\(\d\),?)+)\{width:([\d.]+)em\}", style)]
+    assert len(narrow) == 4 and sum(narrow) * 9.45 / 72 * 25.4 < 186 * 2 / 3, narrow
+    # Black, grays and white only.
+    colors = set(re.findall(r"#[0-9a-fA-F]{3,8}\b", style))
+    assert colors and all(len(set(c[1:])) == 1 for c in colors), colors
+
+
+def test_the_handover_check_first_says_whether_anything_is_open():
+    r = case("check")
+    assert r["first"]["zh-TW"] == ["可以交了", "還有 2 句待確認。", "事件筆記第 2, 4 行的日期或時間無法確認。",
+                                   "還有 1 句待確認。事件筆記第 3 行的日期或時間無法確認。", "本時段尚無逐字稿。"]
+    assert r["first"]["en"] == ["Ready to hand over", "Lines still to confirm: 2.", "Event notes, line 2, 4: the date or time is not clear.",
+                                "Lines still to confirm: 1. Event notes, line 3: the date or time is not clear.", "No transcript in this period yet."]
+    assert all(len(set(texts)) == 5 and "report." not in "".join(texts) for texts in r["first"].values())
+    # A line nobody can make out is answered, not open.
+    assert r["unclear"] == "Ready to hand over"
+    # Below the table only what is there to explain: sound not read yet, gaps.
+    assert [len(x) for x in r["below"]] == [0, 0, 1, 1]
+    assert "does not affect the transcript" in r["below"][2][0] and "silent in the exported WAV" in r["below"][3][0]
 
 
 @pytest.mark.parametrize("locale,word,unknown", [
@@ -76,7 +163,8 @@ console.log(JSON.stringify({html,preview,words,pending:s.pending,unclear:s.uncle
     assert "&lt;script&gt;test&lt;/script&gt;\nline two" in html and "A &amp; B" in html
     assert "b" * 64 in html and "350" in html
     assert "&lt;b&gt;external clock&lt;/b&gt;" in result["preview"]
-    assert html.index("check-time") < html.index("later") < html.index("check-source")
+    # The number of the recording and the times in UTC come after the lines.
+    assert html.index("check-time") < html.index("later") < html.index("check-source") < html.index("a" * 64) < html.index("2026-10-23 18:14:59.750")
     assert all(v not in html for v in ("excluded-start", "excluded-end", "excluded-channel", "report."))
 
 
@@ -88,9 +176,8 @@ console.log(JSON.stringify(['=1+1','  +SUM(1)','-5','@x','5 - 3','a "b"\nc','',n
 
 
 def test_lines_imported_without_a_number_are_counted_as_not_confirmed():
-    out = subprocess.run(["node", str(Path(__file__).with_name("report_cases.cjs")), "imported"], encoding="utf-8", capture_output=True, check=True, timeout=30)
     # Imported by its first number (also 0), without one, and in a case file of an older version; a typed line and a confirmed one are not counted.
-    assert json.loads(out.stdout) == [1, 1, 1, 0, 0]
+    assert case("imported") == [1, 1, 1, 0, 0]
 
 
 def test_slivers_at_the_ends_of_the_recording_are_not_counted_as_gaps():
@@ -152,7 +239,7 @@ console.log(JSON.stringify([R.overview(s,['M1'],[]),R.printable(s)]));
     assert "<td>—</td>" in result[0] and "In the package: WAV M1; subtitles —." in result[0]
     # Printed by itself no sound goes with it.
     assert "(with WAV)" in result[0] and "WAV" not in result[1]
-    assert "No cues in this window." in result[1] and "UTC−03:30" in result[1]
+    assert "No transcript in this period yet." in result[1] and "UTC−03:30" in result[1]
     assert "No correction applied" in result[1] and 'class="cues"' not in result[1]
 
 
@@ -254,16 +341,16 @@ def test_deferred_event_table_uses_the_handoff_cancel_check_and_allows_retry():
                       "captured": 2, "checks": 2, "ready": True, "files": 1}
 
 
-def test_the_sheet_numbers_lines_within_their_channel_as_the_screen_does():
+def test_the_sheet_numbers_its_lines_and_names_a_line_read_back_by_that_number():
     result = run_js(r"""
 const cue=(id,start,text,more)=>({id,start,end:start+1,st:0,text,...more});
 const project={t0_utc:'2026-03-01T00:00:00.000Z',recording_id:'a'.repeat(64),saved_at:'2026-03-01T01:00:00.000Z',
  state:{A1:[cue(1,1,'one'),cue(4,3,'two'),cue(9,5,'three',{repOf:4})],C1:[cue(3,2,'tug'),cue(7,6,'tug again',{repOf:9})],D1:[]}};
 const html=R.printable(R.summarize(project,{name:'x',duration:4.5+3,channels:['A1','C1'],unresolved:[]}));
 const only=R.printable(R.summarize({...project,state:{...project.state}},{name:'x',duration:60,channels:['C1'],unresolved:[]}));
-const rows=h=>[...h.matchAll(/<b>(\w+)<\/b> · (#\d+)<br>.*?class="speech">(.*?)<\/td><td[^>]*>(.*?)<\/td>/g)].map(m=>[m[1]+' '+m[2],m[3],m[4].split('<br>').filter(x=>x.includes('#')).join()]);
+const rows=h=>[...h.matchAll(/<tr><td>(\d+)<\/td><td>[^<]*<\/td><td>(\w+)<\/td><td>[^<]*<\/td><td class="speech">(.*?)<\/td><td[^>]*>(.*?)<\/td>/g)].map(m=>[m[1]+' '+m[2],m[3],m[4]]);
 console.log(JSON.stringify([rows(html),rows(only)]));
 """)
-    assert result[0] == [["A1 #1", "one", ""], ["C1 #1", "tug", ""], ["A1 #2", "two", ""], ["A1 #3", "three", "覆誦 #2"], ["C1 #2", "tug again", "覆誦 A1 #3"]]
+    assert result[0] == [["1 A1", "one", ""], ["2 C1", "tug", ""], ["3 A1", "two", ""], ["4 A1", "three", "覆誦 #3"], ["5 C1", "tug again", "覆誦 #4"]]
     # The line read back is named although its channel is not on the sheet.
-    assert result[1] == [["C1 #1", "tug", ""], ["C1 #2", "tug again", "覆誦 A1 #3"]]
+    assert result[1] == [["1 C1", "tug", ""], ["2 C1", "tug again", "覆誦 A1 00:00:05"]]

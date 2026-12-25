@@ -260,7 +260,72 @@ def test_saving_from_the_second_window_says_where_the_file_is_chosen():
 })();
 """)
     where = "還沒存檔。請在主視窗按「儲存案件」選擇檔案"
-    assert result == [[where, True], ["已儲存案件主檔 my-case.json；下次儲存更新同一檔案", False], [where, True]]
+    assert result == [[where, True], ["已儲存，下次用「開啟案件」接著做：my-case.json", False], [where, True]]
+
+
+def test_every_export_names_its_file_above_the_buttons_and_long_enough_to_be_read():
+    result = in_editor(r"""
+(async()=>{
+ let now=Date.now();Date.now=()=>now;const out={},said=()=>$('exportSaid').textContent,line=()=>$('edsave').textContent;
+ editor.state().A1.push({...cue});editor.changed();
+ for(const id of ['exSheet','exCsv','exSrt','exBundle']){const made=downloads.length;await $(id).onclick();out[id]=[...downloads.slice(made),said(),line()===said()];}
+ // Sound and video come from other parts of the page, which give the name.
+ editor.downloaded('SYNTHETIC_A1.mp4');out.video=said();
+ // Twelve seconds in the line of messages; above the buttons until the next of them is pressed.
+ now+=11500;editor.changed();out.later=line()===said();now+=1000;editor.changed();out.over=[line()===said(),said()===out.video];
+ VDRI18n.setLocale('en');out.english=said();
+ // Not a click between them, nor one that opens "Other formats".
+ const press=closest=>{$('exportOptions').events.click({target:{closest}});return said();},inner=selector=>/(^|,)(#exportMore>)?summary/.test(selector)?{}:null;
+ out.pressed=[press(()=>null)===out.english,press(inner)===out.english,press(()=>({}))];
+ console.log(JSON.stringify(out));
+})();
+""")
+    seen = "（見瀏覽器的下載清單）"
+    assert result["exSheet"] == ["SYNTHETIC_核聽表.html", "已下載 SYNTHETIC_核聽表.html" + seen + "；用瀏覽器開啟，可列印或存成 PDF", True]
+    for key in ("exCsv", "exSrt", "exBundle"):
+        name, said, same = result[key]
+        assert same and said == "已下載 " + name + seen
+    assert [Path(result[key][0]).suffix for key in ("exCsv", "exSrt", "exBundle")] == [".csv", ".srt", ".zip"]
+    assert result["video"] == "已下載 SYNTHETIC_A1.mp4" + seen
+    assert result["later"] and result["over"] == [False, True]
+    assert result["english"] == "Downloaded SYNTHETIC_A1.mp4 (see the browser’s downloads)" and result["pressed"] == [True, True, ""]
+
+
+def test_the_handover_check_says_in_its_own_window_what_its_button_did():
+    result = in_editor(r"""
+const dialog=$('handoffDialog'),said=()=>$('handoffSaid').textContent||'',out=[];
+dialog.showModal=()=>{dialog.open=true;};dialog.close=()=>{dialog.open=false;};
+editor.state().A1.push({...cue});editor.changed();
+$('exSheet').onclick();out.push(said());
+$('reviewHandoff').onclick();out.push(said());$('exReport').onclick();out.push(said());
+VDRI18n.setLocale('en');out.push(said());
+// Opened again, it says nothing about the time before.
+$('closeHandoff').onclick();$('reviewHandoff').onclick();out.push(said());
+console.log(JSON.stringify(out));
+""")
+    assert result == ["", "", "已下載 SYNTHETIC_核聽表.html（見瀏覽器的下載清單）；用瀏覽器開啟，可列印或存成 PDF",
+                      "Downloaded SYNTHETIC_核聽表.html (see the browser’s downloads). Open it in a browser to print it or save it as PDF.", ""]
+
+
+def test_a_sound_exported_is_kept_and_goes_into_the_file_but_is_no_unsaved_work():
+    result = in_editor(r"""
+(async()=>{
+ let text;const handle={name:'my-case.json',createWritable:async()=>({write:async b=>{text=await b.text();},close:async()=>{}})};
+ global.showSaveFilePicker=async()=>handle;
+ const asks=()=>{let asked=false;listeners.beforeunload({preventDefault(){asked=true;}});return asked;},sounds=d=>JSON.parse(d).extra.transcription_exports;
+ editor.state().A1.push({...cue});editor.changed();await $('saveP').onclick();const before=JSON.parse(text);
+ extra={...extra,transcription_exports:[{audio_file:'a.wav'}]};editor.changed();
+ const exported=[editor.dirty(),asks(),sounds(storage.get('bound-key')),sounds(text)??null];
+ // Saved without any other change: the file is the one before with this list in it.
+ await $('saveP').onclick();const after=JSON.parse(text);after.saved_at=before.saved_at;before.extra.transcription_exports=[{audio_file:'a.wav'}];
+ const saved=[JSON.stringify(after)===JSON.stringify(before),editor.dirty()];
+ // The next one after a change: the change is still to be saved.
+ editor.state().A1[0].text='edited';editor.changed();extra={...extra,transcription_exports:[...extra.transcription_exports,{audio_file:'b.wav'}]};editor.changed();
+ const edited=[editor.dirty(),asks(),sounds(storage.get('bound-key')).length];
+ console.log(JSON.stringify({exported,saved,edited}));
+})();
+""")
+    assert result == {"exported": [False, False, [{"audio_file": "a.wav"}], None], "saved": [True, False], "edited": [True, True, 2]}
 
 
 def test_large_transcript_csv_preserves_click_snapshot_while_yielding_and_packaging():

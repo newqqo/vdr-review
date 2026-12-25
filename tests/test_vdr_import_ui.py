@@ -963,7 +963,18 @@ def test_what_the_file_does_not_know_stays_unsaved_when_it_is_opened_again():
  console.log(JSON.stringify(out));
 })();
 """)
-    assert result == [False, False, True, 1, False, False, True]
+    # A sound exported is no work to save: noted here, and in the file with the next save. The answer to a question about a line is.
+    assert result == [False, False, False, 1, False, False, True]
+
+
+def test_sound_exported_while_a_merge_is_looked_at_stays_in_the_list():
+    result = ui(r"""
+(async()=>{
+ await load(front());await openImport(back());extra={...extra,transcription_exports:[{file:'a.wav'}]};editor.changed();merge();
+ console.log(JSON.stringify({closed:$('projectImportPanel').hidden,lines:editor.state().A1.length,sounds:extra.transcription_exports}));
+})();
+""")
+    assert result == {"closed": True, "lines": 2, "sounds": [{"file": "a.wav"}]}
 
 
 def test_a_line_taken_out_by_an_older_version_is_not_put_back_without_a_word():

@@ -51,15 +51,15 @@ class Media extends EventTarget {
 }
 /** The sound part and the start of the video export, with a store of its own. */
 function video({ seconds, readRange, cancel = { hidden: true }, made = [], channels = ['A'], ofs = () => 0 }) {
-  const nodes = { exportCancel: cancel }, $ = id => nodes[id] ||= { disabled: false }, said = [], saved = [];
+  const nodes = { exportCancel: cancel }, $ = id => nodes[id] ||= { disabled: false }, said = [], saved = [], told = [];
   global.VideoEncoder ||= class {}; global.AudioEncoder ||= class {};
   const text = read('export_video.js').replace('const pcm = await sound(names, from, to, ok);', 'made.push(await sound(names, from, to, ok)); made.zero = zero; return new Blob([]);');
   const uiError = (key, params) => Object.assign(new Error(key), { uiKey: key, params });
   class Offline { async decodeAudioData(wav) { return (wav.byteLength - 44) / 2; } }
   Function('VDRViewUtil', 'OfflineAudioContext', 'made', text + ';return VDRExportVideo')({}, Offline, made).create({ $, tr: (k, p) => JSON.stringify([k, p]), esc: x => x, html: (id, f) => { said.push(f()); }, text: (id, k) => { said.push(k); },
     errorText: e => e.uiKey + (e.params?.file ? ' ' + e.params.file : ''), uiError, fmtDT: () => '2031-01-01 00:00:00', CHS: {}, DUR: 3600, NAME: 'X', timeAt: place => W0 / 1000 + place + ofs(),
-    au: { mix: { sides: {} }, pause() {} }, store: { readRange }, range: { seconds: () => seconds, channels: () => channels }, downloadArchive(name) { saved.push(name); } });
-  return { run: nodes.exportVideo.onclick, said, made, saved };
+    au: { mix: { sides: {} }, pause() {} }, store: { readRange }, range: { seconds: () => seconds, channels: () => channels }, downloadArchive(name) { saved.push(name); }, downloaded(name) { told.push(name); } });
+  return { run: nodes.exportVideo.onclick, said, made, saved, told };
 }
 
 const cases = {
@@ -110,7 +110,7 @@ const cases = {
     };
     const out = {};
     // A window that starts at a fraction of a second: the length is whole, its sum in floating point is not.
-    const run = async (name, from, to, more = {}) => { asked.length = 0; const v = video({ seconds: [from, to], readRange, ...more }); await v.run(); out[name] = [v.said.at(-1), v.made[0] ?? null, asked.length]; };
+    const run = async (name, from, to, more = {}) => { asked.length = 0; const v = video({ seconds: [from, to], readRange, ...more }); await v.run(); out[name] = [v.said.at(-1), v.made[0] ?? null, asked.length, v.told.length]; };
     await run('minute', 253.665, 253.665 + 60.00000000000003);
     await run('ten', 447.842 - 400, 447.842 - 400 + 600.0000000000001);
     await run('longer', 0, 601);
@@ -121,7 +121,7 @@ const cases = {
     let shift = 5;
     const corrected = video({ seconds: [0, 60], readRange: async (...x) => { shift = 62.5; return readRange(...x); }, ofs: () => shift }); await corrected.run(); out.corrected = [corrected.made.zero - W0 / 1000, shift];
     out.names = [];
-    for (const channels of [['A'], ['A', 'C']]) { const v = video({ seconds: [0, 1], readRange, channels }); await v.run(); out.names.push(...v.saved); }
+    for (const channels of [['A'], ['A', 'C']]) { const v = video({ seconds: [0, 1], readRange, channels }); await v.run(); out.names.push(...v.saved); (out.told ||= []).push(...v.told); }
     return out;
   },
 };

@@ -891,6 +891,9 @@ def verify(browser, html: Path, folder: Path, out: Path):
         page.locator(".area-full[data-area=map]").click()
         page.locator("#exportOptions > summary").press("Enter")
         assert page.locator("#exportOptions > .sheet").is_visible() and page.locator("#keyHints").is_visible()
+        # First what is handed in; everything else is closed until somebody asks for it.
+        shown = [e.get_attribute("id") for e in page.locator("#exportOptions button").all() if e.is_visible()]
+        assert shown == ["exSheet", "exCopy", "exBundle"], shown
         page.locator("#exportOptions > summary").press("Enter")
         current_project(page)
         assert page.evaluate("__longformWrites.at(-1)") == saved, "Layout changed project bytes"

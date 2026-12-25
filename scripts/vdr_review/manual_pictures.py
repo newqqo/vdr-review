@@ -17,7 +17,7 @@ import manual as MANUAL  # noqa: E402
 import sample_export as SAMPLE  # noqa: E402
 from readme_screenshot import AT_S, LINES, MAX_BYTES  # noqa: E402
 from verify_furuno import finish_load, radar_ready, seek, wait_until  # noqa: E402
-from verify_longform import BROWSERS, ROOT, TAIPEI  # noqa: E402
+from verify_longform import BROWSERS, ROOT, TAIPEI, open_part  # noqa: E402
 
 VIEWPORT = {"width": 1280, "height": 800}
 SPOKEN = {
@@ -103,7 +103,7 @@ def capture(browser, html: Path, folder: Path, out: Path, language: str) -> dict
         page.locator("#toolDock [data-tab=event]").click()
         # A clip: the sheet, and a picture of the video it makes. A click outside the sheet closes it.
         page.locator("#radarTabs [data-k='0']").click()
-        page.locator("#exportOptions > summary").click()
+        open_part(page)
         page.locator("#exportStart").fill("2030-01-01 16:00:30")
         page.locator("#exportEnd").fill("2030-01-01 16:00:45")
         page.locator("#exportEnd").blur()

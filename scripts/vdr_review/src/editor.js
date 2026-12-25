@@ -183,7 +183,7 @@ let opened='';
 // filed: the contents of the case file as last opened or saved; unsure: that file is known, and what it held is not until it is read again.
 let replaced=[],leftAs=[],filed=[],unsure=false,wentBack=false;
 const settingsOf=data=>VDRProject.contents({...data,state:{},spks:[]}).filter(key=>key.startsWith('s-'));
-let lastState={},lastContent='',cacheWritten=false,fileMessage=()=>ui('review.unsaved'),flashContent=null;
+let lastState={},lastContent='',lastSounds='',cacheWritten=false,fileMessage=()=>ui('review.unsaved'),flashContent=null;
 // Bind only editor-owned UI leaves. Updating a locale must never replace a cue
 // textarea, commit a composer draft, or touch its selection/IME target.
 const localizedText=new Map();
@@ -192,7 +192,8 @@ function staticText(node,key){return ownText(node,()=>tr(key));}
 function textSpan(parent,key){const n=document.createElement('span');parent.appendChild(n);return staticText(n,key);}
 // Dirty/preview comparisons also need compact sources. Serializing the expanded
 // state directly can multiply one receipt by hundreds of thousands of cues.
-function content(){
+// Without the list of the sounds exported: an export is no change that somebody would have to save.
+function content(extra=ctx.extra.get()){
  const sources=new Map(),channels={};
  for(const [ch,arr] of Object.entries(state)){
   if(!arr.some(c=>c.srt_source&&typeof c.srt_source==='object')){channels[ch]=arr;continue;}
@@ -203,7 +204,7 @@ function content(){
    return {...c,srt_source:undefined,srt_source_ref:sources.get(source)};
   });
  }
- const rest=JSON.stringify({sources:[...sources.keys()],spks,uid,spkColor,extra:ctx.extra.get(),import_history:importHistory});
+ const rest=JSON.stringify({sources:[...sources.keys()],spks,uid,spkColor,extra:{...extra,transcription_exports:undefined},import_history:importHistory});
  return '{"state":'+recovery.stateText(channels)+','+rest.slice(1);
 }
 function status(){
@@ -263,8 +264,10 @@ function save({restoring=false}={}){if(applying)return;
  indexes=new WeakMap();searching=false;
  unsynced=false;
  if(pendingWrite!==null){clearTimeout(pendingWrite);pendingWrite=null;}
- const reset=restoring?[]:settleTimings(lastState,state),now=content();
+ const reset=restoring?[]:settleTimings(lastState,state),extra=ctx.extra.get(),now=content(extra),sounds=JSON.stringify(extra.transcription_exports);
  if(now!==lastContent){files.changed();lastContent=now;lastState=reviewSnapshot();cacheWritten=false;}
+ // Kept in the browser copy at once all the same, and in the case file from the next save on.
+ if(sounds!==lastSounds){lastSounds=sounds;cacheWritten=false;}
  // Blur, explicit save and export may follow the same timer. A failed write
  // remains eligible for retry even when the transcript has not changed.
  if(!cacheOff&&!cacheWritten)try{let text=recovery.serialize(projectPayload());if(opened)text='{"opened_file":"'+opened+'",'+text.slice(1);
@@ -569,7 +572,7 @@ function updProg(){
  let total=0,imported=0,left=0,fresh=0,unk=0;
  for(const c of listed())if(inReviewWindow(c)){total++;const open=HEARD.open(c);if(open)left++;if(open||c.srt_source||c.origNo!=null)imported++;
   const m=HEARD.mark(c);if(m==='new')fresh++;else if(m)unk++;}
- $('edprog').textContent=ui('review.progress',{channel:heardOn().join(tr('channelAnd')),total})+(fresh?tr('newCount',{count:fresh}):'')+(unk?tr('unknownCount',{count:unk}):'');
+ $('edprog').textContent=ui(total===1?'review.progressOne':'review.progress',{channel:heardOn().join(tr('channelAnd')),total})+(fresh?tr('newCount',{count:fresh}):'')+(unk?tr('unknownCount',{count:unk}):'');
  // Lines on channels not heard now are not in the list: say so, and offer to hear and list them too.
  const others=unheard();$('edOthers').hidden=!others.channels.length;
  if(others.channels.length){$('edOthers').textContent=tr('otherLines',{channels:others.channels.map(named).join('・'),count:others.count});$('edOthers').title=tr('otherLinesHelp');}
@@ -1109,7 +1112,10 @@ const {strip:drawStrip,draw:drawWave,reframe,refreshLanguage:relabelWaves}=WAVES
    if(!c)return;touched(c);sortCues();save();updRow(c);takePlace(c);drawStrip();updTool();drawWave();flash(()=>tr('timingAdjusted'));},
  }});
 // ---- 其他 ----
-function flash(m){flashContent=typeof m==='function'?m:()=>m;flashUntil=Date.now()+6000;$('edsave').textContent=$('edsave').title=flashContent();setTimeout(status,6100)}
+function flash(m,seconds=6){flashContent=typeof m==='function'?m:()=>m;flashUntil=Date.now()+seconds*1000;$('edsave').textContent=$('edsave').title=flashContent();
+ // The hand-over check covers that line while it is open.
+ if($('handoffDialog').open)ownText($('handoffSaid'),flashContent);
+ setTimeout(status,seconds*1000+100);}
 {const panel=$('viewOptions'),body=panel.querySelector?.('.options-body');
  if(body){panel.addEventListener('toggle',makeRoom);if(typeof ResizeObserver==='function')new ResizeObserver(makeRoom).observe(body);}}
 $('edflt').onchange=render;$('edq').oninput=()=>render(false,true);$('edq').onblur=()=>{searching=false;};
@@ -1187,12 +1193,16 @@ document.addEventListener('keydown',e=>{
  if(e.key?.length===1&&e.key!==' '&&typeof e.target?.closest==='function'&&!e.target.closest((TICK.test(e.target.type)?'':'input,')+'textarea,select,dialog,[contenteditable],[role=menu],.leaflet-container'))compose.focus({preventScroll:true});
 });
 function dlBlob(name,blob){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000)}
-const dl=(name,text,type)=>dlBlob(name,new Blob(['﻿'+text],{type}));
+// What became of an export stands above its buttons too, until the next one is pressed: a page shows nothing of a download by itself.
+const answer=m=>{flash(m,12);ownText($('exportSaid'),flashContent);};
+$('exportOptions').addEventListener('click',e=>{if(e.target.closest('button,#exportOptions>summary'))ownText($('exportSaid'),'');},true);
+const downloaded=(name,key='exported')=>answer(()=>tr(key,{name}));
+const dl=(name,text,type,key)=>{dlBlob(name,new Blob(['﻿'+text],{type}));downloaded(name,key);};
 const texts=TEXTS.create({lines:()=>/** @type {any} */(state),channels:CH,name:()=>ctx.NAME,duration:()=>ctx.dur,offset:OFS,elapsed:fmtT2,date:fmtDate,gaps:GAPS,pending:PENDING,ship:()=>ctx.shipState});
 const projectName=()=>ctx.NAME+tr('projectSuffix');
 /** @type {typeof import('./report.js')} */
 const report=typeof module!=='undefined'&&module.exports?require('./report.js'):root.VDRReport;
-const reviewSheet=(data,channels=CH)=>report.summarize(data,{channels,name:ctx.NAME,
+const reviewSheet=(data,channels=CH)=>report.summarize(data,{channels,name:ctx.NAME,named,
  duration:ctx.dur,unresolved:ctx.unresolvedNotes?.()||[]});
 const dialog=$('handoffDialog');
 // The package has the subtitles and the sound of every channel with lines, whichever one is chosen; without any line, of the chosen one.
@@ -1207,7 +1217,7 @@ function previewHandoff(){
 }
 $('reviewHandoff').onclick=()=>{
  if(composeIME||writingIME)return;
- au.pause();finishCompose();flushTyping();previewHandoff();dialog.showModal();dialog.scrollTop=0;
+ au.pause();finishCompose();flushTyping();previewHandoff();ownText($('handoffSaid'),'');dialog.showModal();dialog.scrollTop=0;
 };
 // Saving and the steps back and forward work here too: the browser has other uses for these keys.
 dialog.onkeydown=e=>{const command=(e.ctrlKey||e.metaKey)&&/^s$/i.test(e.key)||e.altKey&&/^Arrow(Left|Right)$/.test(e.key);if(!command)e.stopPropagation();};
@@ -1216,14 +1226,14 @@ $('closeHandoff').onclick=()=>dialog.close();
 $('packNow').onclick=()=>{if(!$('exBundle').disabled){dialog.close();$('exBundle').click();}};
 $('exReport').onclick=$('exSheet').onclick=()=>{
  finishCompose();flushTyping();const sheet=reviewSheet(projectPayload());
- dl(ctx.NAME+'_'+sheet.text('sheet'),report.printable(sheet),'text/html;charset=utf-8');
+ dl(ctx.NAME+'_'+sheet.text('sheet'),report.printable(sheet),'text/html;charset=utf-8','sheetExported');
 };
 async function copyLines(sheet){
  const table=report.table(sheet),count=table.count;
- if(!count){flash(()=>tr('copyNone'));return;}
- await UTIL.toClipboard(table,$('exCopy').ownerDocument);flash(()=>tr('copied',{count}));
+ if(!count){answer(()=>tr('copyNone'));return;}
+ await UTIL.toClipboard(table,$('exCopy').ownerDocument);answer(()=>tr('copied',{count}));
 }
-const copying=job=>async()=>{finishCompose();flushTyping();try{await copyLines(job());}catch(e){flash(()=>tr('copyFailed',{message:errorText(e)}));}};
+const copying=job=>async()=>{finishCompose();flushTyping();try{await copyLines(job());}catch(e){answer(()=>tr('copyFailed',{message:errorText(e)}));}};
 $('exCopy').onclick=copying(()=>reviewSheet(projectPayload()));
 // The lines of the channels ticked in "Export" that are spoken in the range chosen there, whole.
 $('exportCopy').onclick=copying(()=>{
@@ -1234,9 +1244,9 @@ $('exportCopy').onclick=copying(()=>{
 $('exSrt').onclick=()=>{finishCompose();flushTyping();dl(texts.srtName(sel.value),texts.srt(sel.value),'text/plain');};
 $('exCsv').onclick=()=>{
  finishCompose();flushTyping();
- const name=ctx.NAME+tr('csvSuffix'),file=/** @type {any} */(texts.csv()(VDRProject.yieldTask));
- if(file instanceof Blob)dlBlob(name,file);
- else return file.then(blob=>dlBlob(name,blob));
+ const name=ctx.NAME+tr('csvSuffix'),file=/** @type {any} */(texts.csv()(VDRProject.yieldTask)),send=blob=>{dlBlob(name,blob);downloaded(name);};
+ if(file instanceof Blob)send(file);
+ else return file.then(send);
 };
 // looking: a case file somebody else saved into is being read; nothing is saved until that is settled.
 let looking=false;
@@ -1247,7 +1257,7 @@ async function saveCase(){finishCompose();save();
   else if(result.superseded)flash(()=>tr('saveSuperseded'));
   else if(result.changed){looking=true;try{await fileChanged(result);}finally{looking=false;}}
   else if(result.refused)flash(()=>tr('fileRefused',{name:result.handle.name||projectName()}));
-  else if(result.saved){const name=result.handle.name||projectName();fileMessage=()=>tr('savedFile',{name});flash(()=>files.dirty()?tr('savedEarlier'):tr('savedSameFile',{message:fileMessage()}));}
+  else if(result.saved){const name=result.handle.name||projectName();fileMessage=()=>tr('savedFile',{name});flash(()=>files.dirty()?tr('savedEarlier'):fileMessage());}
   else if(result.cancelled)flash(()=>tr('saveCancelled'));
   else if(result.downloaded){fileMessage=()=>tr('downloadedFile',{name:result.name});flash(()=>files.dirty()?tr('savedEarlier'):fileMessage());}
   else if(result.busy)flash(()=>tr('saveBusy'));
@@ -1261,7 +1271,7 @@ async function saveCase(){finishCompose();save();
  status();}
 // Moved away or deleted: the next save asks for a file.
 function lostFile(){const name=files.handle().name||projectName();files.drop(name);flash(()=>tr('fileLost',{name}));}
-$('exBundle').onclick=async()=>{finishCompose();save();const button=$('exBundle');button.disabled=true;flash(()=>tr('bundleBusy'));
+$('exBundle').onclick=async()=>{finishCompose();save();const button=$('exBundle');button.disabled=true;answer(()=>tr('bundleBusy'));
  try{const d=VDRProject.serializeProject(handOver()),csv=texts.csv(true),{said,sounds}=packed();
   // Use the serialized project as a frozen snapshot. Later edits, locale
   // changes and clock corrections must not leak into a long-running export.
@@ -1272,7 +1282,7 @@ $('exBundle').onclick=async()=>{finishCompose();save();const button=$('exBundle'
    ...(said.length?said:[[sel.value,'']]).map(([x,text])=>({name:texts.srtName(x),data:'\uFEFF'+text})),
    readme];
   const events=ctx.investigationEventsCsv(true);
-  let wavs=/** @type {string[]} */([]),left=/** @type {{channel:string,error:any}[]} */([]);
+  let name='',wavs=/** @type {string[]} */([]),left=/** @type {{channel:string,error:any}[]} */([]);
   await ctx.bundleEntries(sounds,async(entries,check,receipts,missing)=>{
    wavs=receipts.map(r=>r.channel);left=missing;
    table.data=await csv(check);
@@ -1281,10 +1291,9 @@ $('exBundle').onclick=async()=>{finishCompose();save();const button=$('exBundle'
     {name:sheet.text('events'),data:'\uFEFF'+(typeof events==='function'?await events(check):events)});
    const checked=await VDRProject.withChecksums([...filesToSend,...entries],check);
    const blob=await VDRProject.zipEntries(checked);
-   await check();(ctx.downloadArchive || dlBlob)(ctx.NAME+'_'+wavs.join('-')+suffix,blob);
-  });flash(()=>[...left.map(x=>ui('report.noWav',{ch:x.channel,reason:errorText(x.error)})),
-   tr('bundleDone',{wav:wavs.join(tr('listSep')),srt:said.map(([x])=>x).join(tr('listSep'))||'—'})].join(' '));
- }catch(e){flash(()=>e.uiKey==='exportCancelled'?errorText(e):tr('bundleFailed',{message:errorText(e)}));}finally{button.disabled=false;}};
+   await check();(ctx.downloadArchive || dlBlob)(name=ctx.NAME+'_'+wavs.join('-')+suffix,blob);
+  });answer(()=>[...left.map(x=>ui('report.noWav',{ch:x.channel,reason:errorText(x.error)})),tr('exported',{name})].join(' '));
+ }catch(e){answer(()=>e.uiKey==='exportCancelled'?errorText(e):tr('bundleFailed',{message:errorText(e)}));}finally{button.disabled=false;}};
 // Validate every field and the source binding before touching the current case.
 function prepareImport(d,allowLegacy=false){const valid=VDRProject.validateImport(d,ctx.recordingId,{allowLegacy,...SAME});
  return {...valid,replaced:Array.isArray(valid.replaced)?valid.replaced:[],state:alignValidated(valid.state,shiftFrom(valid.t0_utc,T0)),spks:valid.spks||DEFAULT_SPK.slice(),spkColor:valid.spkColor||{},
@@ -1687,7 +1696,7 @@ function refreshLanguage(){
  if(Date.now()<flashUntil&&flashContent)$('edsave').textContent=$('edsave').title=flashContent();
 }
 const disposeI18n=VDRI18n.onChange(()=>{refreshLanguage();if(dialog.open)previewHandoff();});
- return {state:()=>state,listed,clockMoved:srtImport.clockMoved,render:()=>render(true),changed:save,dirty:files.dirty,disposeI18n,stopCache,caching:()=>!cacheOff&&cacheOK,leave(){finishCompose();flushTyping();leaving=true;},goBack,refreshMedia(){drawStrip();drawWave();},nudge};
+ return {state:()=>state,listed,clockMoved:srtImport.clockMoved,render:()=>render(true),changed:save,dirty:files.dirty,downloaded,disposeI18n,stopCache,caching:()=>!cacheOff&&cacheOK,leave(){finishCompose();flushTyping();leaving=true;},goBack,refreshMedia(){drawStrip();drawWave();},nudge};
 }
 const api={init,createFileSession,checkSuggestions,settleTimings};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.Editor=api;
