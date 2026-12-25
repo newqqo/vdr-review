@@ -215,7 +215,7 @@ function create(deps) {
       let entry = chartGroups.get(key);
       if (!entry) {
         const several = () => [...chartGroups.values()].some((c) => c.chart !== layer && chartName(c.chart) === chartName(layer));
-        entry = { layer: L.layerGroup(), chart: layer, text: () => tr('chart.layer', { kind: chartName(layer) }) + (several() ? ' ' + (layer.date || tr('chart.dateUnknown')) : ''), shapes: new Map() };
+        entry = { layer: L.layerGroup(), chart: layer, text: () => esc(tr('chart.layer', { kind: chartName(layer) }) + (several() ? ' ' + (layer.date || tr('chart.dateUnknown')) : '')), shapes: new Map() };
         chartGroups.set(key, entry); overlayLabels.push(entry);
         if (!chartFrames(layer)) entry.layer.addTo(map);
       }
@@ -480,7 +480,7 @@ function create(deps) {
     if (!otherShown) { if (map.hasLayer(otherMarker)) map.removeLayer(otherMarker); otherSpot = null; updateOtherHint(); return; }
     const spot = map.latLngToLayerPoint(otherShown.ll);
     if (!otherSpot || !spot.equals(otherSpot)) { otherSpot = spot; otherMarker.setLatLng(otherShown.ll); }
-    const label = names[osel.value] || osel.value;
+    const label = esc(names[osel.value] || osel.value);   // the map library writes it as markup
     if (otherMarker.getTooltip()?.getContent() !== label) { otherMarker.setTooltipContent(label); nameSize = null; }
     if (!map.hasLayer(otherMarker)) otherMarker.addTo(map); else pin(otherMarker.getElement(), otherShown.h, otherShown.faded);
     updateOtherHint();

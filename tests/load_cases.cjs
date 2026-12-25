@@ -17,6 +17,26 @@ function anything() {
     set: (_, k, v) => { own[k] = v; return true; }, apply: () => anything(), construct: () => anything(),
   });
 }
+/** Stands in for the map library as anything() does and keeps each text it is given to show, with the line of the source that gave it. To the library such a text is markup. */
+function mapLibrary(given) {
+  const shows = { bindTooltip: a => a[0], setTooltipContent: a => a[0], bindPopup: a => a[0], setPopupContent: a => a[0], setContent: a => a[0], addOverlay: a => a[1], addBaseLayer: a => a[1], addAttribution: a => a[0], setPrefix: a => a[0],
+    divIcon: a => a[0].html, tileLayer: a => a[1].attribution, layers: a => a.slice(0, 2).flatMap(o => Object.keys(o)) };
+  const make = name => {
+    const own = {};
+    return new Proxy(function () {}, {
+      get: (_, k) => k === Symbol.toPrimitive ? () => 0 : k === 'then' ? undefined : k === Symbol.iterator ? function* () {} : k in own ? own[k] : k === 'length' ? 0 : own[k] = make(k),
+      set: (_, k, v) => { own[k] = v; return true; }, construct: () => make(''),
+      apply: (_, self, args) => {
+        if (Object.hasOwn(shows, name)) given.push({ line: +(/view_map\.js:(\d+)/.exec(new Error().stack)?.[1] ?? 0), name, text: shows[name](args) });
+        if (name === 'on' && typeof args[1] === 'function') (given.on ||= []).push(args);
+        return name === 'getTooltip' ? { getElement: () => null, getContent: () => '' } : make('');
+      },
+    });
+  };
+  const library = make(''), box = { getNorth: () => 2, getSouth: () => 0, getEast: () => 3, getWest: () => 1, pad: () => box };
+  library.map = () => { const map = Object.assign(make('map'), { getBounds: () => box, getSize: () => ({ x: 800, y: 600 }), latLngToContainerPoint: () => ({ x: 400, y: 300 }), setView: () => map }); return map; };
+  return library;
+}
 const plain = html => String(html).replace(/<br>/g, '\n').replace(/<[^>]*>/g, '').replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
 function node(tag) {
   const listeners = {}, found = {}, classes = new Set(), attrs = {}, own = [];
@@ -67,7 +87,7 @@ function folder(files) {
   return top;
 }
 /** Opens the page. With `blocked`, the browser refuses its storage, as it does when site data is blocked; `saved` and `local` are what earlier visits left in it. */
-function open({ blocked = false, saved = new Map(), local = null } = {}) {
+function open({ blocked = false, saved = new Map(), local = null, library = anything() } = {}) {
   const nodes = {}, hook = { on: {} }, $ = id => nodes[id] ||= node(id);
   const observer = class { observe() {} unobserve() {} disconnect() {} };
   const page = {
@@ -82,7 +102,7 @@ function open({ blocked = false, saved = new Map(), local = null } = {}) {
     localStorage: { getItem: k => saved.get(k) ?? null, setItem: (k, v) => { saved.set(k, String(v)); }, removeItem: k => { saved.delete(k); }, key: i => [...saved.keys()][i] ?? null, get length() { return saved.size; } },
     navigator: { languages: ['zh-TW'], language: 'zh-TW', hardwareConcurrency: 4 }, location: { reload() {}, href: 'file:///x', protocol: 'file:', search: '', hash: '' }, history: { replaceState() {} }, screen: {}, devicePixelRatio: 1, innerWidth: 1200, innerHeight: 900,
     confirm: () => true, alert() {}, open: () => null, requestAnimationFrame: f => setTimeout(f, 0), cancelAnimationFrame: clearTimeout, requestIdleCallback: f => setTimeout(f, 0), scheduler: { yield: async () => {} }, addEventListener: (type, f) => (hook.on[type] ||= []).push(f), removeEventListener() {}, dispatchEvent: () => true,
-    matchMedia: () => ({ matches: false, addEventListener() {} }), getComputedStyle: () => ({ getPropertyValue: () => '' }), getSelection: () => null, CSS: { escape: String, supports: () => false }, L: anything(),
+    matchMedia: () => ({ matches: false, addEventListener() {} }), getComputedStyle: () => ({ getPropertyValue: () => '' }), getSelection: () => null, CSS: { escape: String, supports: () => false }, L: library,
     MANUAL: { zh: '', en: '' }, BUILD_INFO: { version: '0.0.0', commit: 'test', built_at: '2030-01-01T00:00:00Z' }, UPDATE_MANIFEST: null, WORKER_SRC: '', HLV_WORKER_SRC: '', INTEGRITY_WORKER_SRC: '', hook,
   };
   page.window = page.self = page.globalThis = page.top = page.parent = page;
@@ -140,7 +160,13 @@ function g726(ch, ms) {
   b.write('VoyageDtRec ', 'latin1'); b.writeUInt32BE(n - 32, 26); b.write('\r\n', 30); b.write('\r\n', n - 2);
   return new MemFile('EXPORT/Audio/' + t.slice(0, 10) + '00/' + ch + t.slice(10) + '00.dat', new Uint8Array(b));
 }
-const nmea = body => '$' + body + '*' + [...body].reduce((a, c) => a ^ c.charCodeAt(0), 0).toString(16).toUpperCase().padStart(2, '0') + '\r\n';
+const nmea = body => (body.startsWith('AIVD') ? '!' : '$') + body + '*' + [...body].reduce((a, c) => a ^ c.charCodeAt(0), 0).toString(16).toUpperCase().padStart(2, '0') + '\r\n';
+/** An AIS message in one sentence, from its bits: `bits(value, width)` and `six(text, characters)`. */
+const bits = (value, width) => (BigInt(value) & ((1n << BigInt(width)) - 1n)).toString(2).padStart(width, '0');
+const six = (text, n) => [...text.padEnd(n, '@')].map(c => bits(c.charCodeAt(0) % 64, 6)).join('');
+const heard = (body, kind = 'VDM') => 'AI' + kind + ',1,1,,A,' + (body + '0'.repeat((6 - body.length % 6) % 6)).match(/.{6}/g).map(b => String.fromCharCode(parseInt(b, 2) + (parseInt(b, 2) < 40 ? 48 : 56))).join('') + ',' + (6 - body.length % 6) % 6;
+const place = (lat, lon) => bits(Math.round(lon * 600000), 28) + bits(Math.round(lat * 600000), 27);
+const sails = (mmsi, lat, lon, kind) => heard(bits(1, 6) + '00' + bits(mmsi, 30) + bits(0, 12) + bits(50, 10) + '1' + place(lat, lon) + bits(900, 12) + bits(90, 9) + bits(0, 6) + bits(0, 25), kind);
 function g726log(ms, bodies = ['GPZDA,000000.00,01,01,2030,00,00']) {
   const parts = bodies.flatMap((body, k) => [Buffer.from([255, 255, k % 60, 0, 0, 1]), Buffer.from(nmea(body), 'latin1')]), t = stamp(ms);
   return new MemFile('EXPORT/Log/' + t.slice(0, 10) + '00/L0' + t.slice(10) + '00.log', new Uint8Array(Buffer.concat(parts)));
@@ -194,6 +220,12 @@ function points(...all) {
   const records = all.map((p, i) => { const body = p ? little([1, 4], [p[0], 8], [p[1], 8]) : Buffer.concat([little([8, 4]), Buffer.alloc(36)]), head = Buffer.alloc(8); head.writeInt32BE(i + 1, 0); head.writeInt32BE(body.length / 2, 4); return Buffer.concat([head, body]); });
   const head = Buffer.alloc(100); head.writeInt32BE(9994, 0); head.writeInt32LE(1000, 28); head.writeInt32LE(all[0] ? 1 : 8, 32);
   return Buffer.concat([head, ...records]);
+}
+/** One line through points [lon, lat], as a shapefile; `type` is the one its header names. */
+function route(all, type = 3) {
+  const body = Buffer.concat([little([3, 4]), Buffer.alloc(32), little([1, 4], [all.length, 4], [0, 4], ...all.flatMap(p => [[p[0], 8], [p[1], 8]]))]), head = Buffer.alloc(108);
+  head.writeInt32BE(9994, 0); head.writeInt32LE(1000, 28); head.writeInt32LE(type, 32); head.writeInt32BE(1, 100); head.writeInt32BE(body.length / 2, 104);
+  return Buffer.concat([head, body]);
 }
 /** Its table with one text field, NOBJNM. */
 function names(width, ...rows) {
@@ -268,6 +300,25 @@ const cases = {
       short: await choose(['light_P_1.shp', shp], ['light_P_1.dbf', table.subarray(0, table.length - 5)]), none: await choose(['light_P_1.shp', shp]),
       beside: await choose(['light_P_1.shp', shp], ['light_P_1.dbf', table], ['light_P_1.shx', 'x'], ['light_P_1.shp.xml', 'x'], ['wrecks.kml', 'x']),
       nested: await choose(['inner.zip', zip(['light_P_1.shp', shp], ['light_P_1.dbf', table])], ['area.gpkg', 'x']), kml: await choose(['wrecks.kml', 'x']) };
+  },
+  // To the map library a text is markup: a name from a file must reach it with its special characters written out, wherever view_map.js hands one on.
+  // The places are taken from the source, so that a new one is missing here until this case goes through it.
+  async mapTexts() {
+    const odd = '<B>SYN & "1"', given = [], p = open({ library: mapLibrary(given) }), source = fs.readFileSync(SRC + '/view_map.js', 'utf8').split('\n');
+    const file = 'timestamp,mmsi,name,latitude,longitude,sog,cog\n' + [200000100, 200000102].flatMap((mmsi, i) => [0, 1, 2].map(m => [new Date(T + m * MIN).toISOString(), mmsi, '"' + odd.replace(/"/g, '""') + '"', 1 + i / 100 + m / 1000, 2, 5, 0].join(','))).join('\n');
+    await p.$('fcsv').onchange({ target: { files: [chosen('a.csv', file)], value: 'x' } });
+    await p.$('fchart').onchange({ target: { files: [chosen('c.zip', zip([odd.replace(/"/g, '') + '_P_1.shp', points([2, 1])], [odd.replace(/"/g, '') + '_P_1.dbf', names(20, odd)], ['light_P_1.shp', points([2, 1])], ['depth_L_1.shp', route([[2, 1], [2.1, 1.1]])]))], value: 'x' } });
+    await p.pick(minutes(3, (ms, k) => [g726('A1', ms), g726log(ms, ['GPZDA,000000.00,01,01,2030,00,00', sails(200000100, 1 + k / 1000, 2, 'VDO'), sails(200000101, 1.01 + k / 1000, 2),
+      heard(bits(24, 6) + '00' + bits(200000101, 30) + '00' + six(odd, 20)), heard(bits(21, 6) + '00' + bits(992000001, 30) + bits(30, 5) + six(odd, 20) + '1' + place(1, 2) + bits(0, 53)),
+      heard(bits(4, 6) + '00' + bits(2000001, 30) + bits(0, 40) + '1' + place(1, 2) + bits(0, 35))])]));
+    const said = await p.load();
+    p.$('other').value = '200000102'; p.$('other').onchange();
+    for (const [types, f] of given.on.slice()) if (/moveend/.test(types)) f({});
+    p.page.VDRI18n.setLocale('en');
+    const texts = given.flatMap(g => [typeof g.text === 'function' ? g.text(anything()) : g.text].flat().map(text => ({ ...g, text: String(text ?? '') })));
+    const places = source.flatMap((text, i) => [...text.matchAll(/\b(bindTooltip|setTooltipContent|bindPopup|setPopupContent|setContent|addOverlay|addBaseLayer|addAttribution|setPrefix|divIcon|tileLayer|layers)\(/g)].map(m => [i + 1, m[1]]));
+    return { said, places: places.length, missed: places.filter(([line, name]) => !given.some(g => g.line === line && g.name === name)).map(([line, name]) => name + ': ' + source[line - 1].trim().slice(0, 100)),
+      raw: [...new Set(texts.filter(g => /<b>|& "/i.test(g.text)).map(g => g.name + ' ' + g.text))], named: [...new Set(texts.filter(g => /&lt;B&gt;SYN &amp;/.test(g.text)).map(g => g.name))].sort() };
   },
   // On both sides of 180°: every point, line and area stands at the longitude nearest to the ship.
   async chartSides() {
