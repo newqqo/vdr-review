@@ -28,9 +28,11 @@ function idbBackend() {
       tx.onerror = tx.onabort = () => reject(tx.error);
     });
   };
+  // prefix: only the records whose key begins with it.
+  const within = prefix => prefix ? root.IDBKeyRange.bound(prefix, prefix + '\uffff') : undefined;
   return {
-    all: store => run(store, 'readonly', s => s.getAll()),
-    count: store => run(store, 'readonly', s => s.count()),
+    all: (store, prefix) => run(store, 'readonly', s => s.getAll(within(prefix))),
+    count: (store, prefix) => run(store, 'readonly', s => s.count(within(prefix))),
     get: (store, key) => run(store, 'readonly', s => s.get(key)),
     put: (store, value) => run(store, 'readwrite', s => s.put(value)),
     delete: (store, key) => run(store, 'readwrite', s => s.delete(key)),
@@ -107,7 +109,7 @@ async function saveIndex(key, { identity, files, screens }, now) {
   // An index can contain tens of thousands of file records. Read those
   // values back only when there are enough entries to require eviction.
   const db = backend();
-  if (db.count && await db.count('indexes') <= MAX_INDEXES) return true;
+  if (db.count && await db.count('indexes') - await db.count('indexes', CASE) <= MAX_INDEXES) return true;
   const extra = (await db.all('indexes')).filter(r => !r.handle).sort(byUse).slice(MAX_INDEXES);
   for (const record of extra) await backend().delete('indexes', record.key);
   return true;
@@ -115,14 +117,16 @@ async function saveIndex(key, { identity, files, screens }, now) {
 
 // The case file last opened or saved into, so that the next visit goes on with it. It lies beside the index of its recording and
 // is forgotten with it. mark: which contents of the file were on screen then.
+const CASE = 'case:';
 async function rememberCase(key, { identity, handle, mark }, now) {
   if (!key || !identity || !handle || !mark) return;
-  await backend().put('indexes', { key: 'case:' + key, identity, handle, mark, usedAt: now });
-  const old = (await backend().all('indexes')).filter(r => r.handle).sort(byUse).slice(MAX_INDEXES);
+  await backend().put('indexes', { key: CASE + key, identity, handle, mark, usedAt: now });
+  // Only the case files: an index of a long recording is megabytes.
+  const old = (await backend().all('indexes', CASE)).filter(r => r.handle).sort(byUse).slice(MAX_INDEXES);
   for (const record of old) await backend().delete('indexes', record.key);
 }
 async function caseFile(key) {
-  const record = available() ? await backend().get('indexes', 'case:' + key) : null;
+  const record = available() ? await backend().get('indexes', CASE + key) : null;
   return record && record.handle && record.mark ? record : null;
 }
 

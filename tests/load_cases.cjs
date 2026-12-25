@@ -877,5 +877,25 @@ cases.chartRecords = async () => {
   const message = await p.load();
   return { message, peak, limit: p.page.VDR.READ_CONCURRENCY, errors: p.S.screens.errors.map(e => +e.path.split('#')[1]), kinds: [...new Set(p.S.screens.errors.map(e => e.error.i18nKey))] };
 };
+/** With the main screen open, what only the loading needed is gone: the sentences as they were read (a day has millions), the lists of the whole folder and the text of the AIS files. What is on screen goes on working. */
+cases.letGo = async () => {
+  require('node:v8').setFlagsFromString('--expose-gc');
+  const gc = require('node:vm').runInNewContext('gc'), local = remembered(), made = () => minutes(3, ms => [g726('A1', ms), g726log(ms, ['GPZDA,000000.00,01,01,2030,00,00', 'WIMWV,045.0,R,10.0,N,A', 'IIXDR,C,20.0,C,AIR'])]);
+  const head = 'time,mmsi,name,lat,lon\n', file = (name, mmsi) => ({ name, arrayBuffer: async () => new TextEncoder().encode(head + '2030-01-01 08:01:00,' + mmsi + ',MADE UP,24,121\n').buffer });
+  const visit = async () => {
+    const p = open({ local }), VDR = p.page.VDR, index = VDR.sourceIndex; let refs = [];
+    VDR.sourceIndex = (recs, ...more) => { refs = recs.map(x => new WeakRef(x)); return index(recs, ...more); };
+    try {
+      await p.choose(folder(made())); await p.$('fcsv').onchange({ target: { files: [file('one.csv', 200000101)], value: 'x' } });
+      const before = [!!p.S.csvTexts, p.$('dirsum').textContent.length > 0], message = await p.load();
+      for (let i = 0; i < 5; i++) { await wait(5); gc(); }
+      const alive = refs.filter(r => r.deref()).length;
+      await p.$('fcsvAdd').onchange({ target: { files: [file('two.csv', 200000102)], value: 'x' } });
+      const ships = Object.keys(p.S.csv.tracks), texts = p.S.csvTexts; p.page.VDRI18n.setLocale('en'); const english = /[\u4e00-\u9fff]/.test(p.$('dirsum').textContent), said = p.$('csvsum').textContent.split('\n')[0]; p.page.VDRI18n.setLocale('zh-TW');
+      return { message, before, sentences: refs.length, alive, lists: [p.S.indexScreens, texts], reused: !!p.S.indexReuse, ships, english, said, unread: p.S.unreadWithin(T, T + MIN, 0).length };
+    } finally { VDR.sourceIndex = index; }
+  };
+  return [await visit(), await visit()];
+};
 module.exports = { open, remembered, folder, MemFile, g726, g726log, aac, stampedLog, itu, minutes, cut, T, MIN };
 if (require.main === module) cases[process.argv[2]](process.argv[3]).then(r => { process.stdout.write(JSON.stringify(r)); process.exit(0); }, e => { console.error(e); process.exit(1); });

@@ -498,3 +498,14 @@ def test_chart_records_are_read_as_many_at_a_time_as_the_pictures():
     r = case("chartRecords")
     assert r["message"] == "完成" and r["peak"] == r["limit"] > 1
     assert r["errors"] == list(range(30)) and r["kinds"] == ["core.vdr.screenFormat"]     # each one is named, in its order
+
+
+def test_what_only_the_loading_needed_is_let_go_and_the_main_screen_goes_on():
+    first, again = case("letGo")       # the second visit reuses the index kept by the first
+    assert not first["reused"] and again["reused"]
+    for r in (first, again):
+        assert r["message"] == "完成" and r["before"] == [True, True] and r["sentences"] == 9
+        assert r["alive"] == 0, "no sentence is left as the object it was read into"
+        assert r["lists"] == [None, None]
+        # A second AIS file from the map, another language, and what could not be read of a period.
+        assert r["ships"] == ["200000102"] and not r["english"] and r["said"].startswith("✓ 1 file") and r["unread"] == 0

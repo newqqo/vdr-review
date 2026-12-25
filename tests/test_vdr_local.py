@@ -241,7 +241,7 @@ def test_indexes_are_not_all_cloned_to_get_a_count_and_eviction_still_uses_last_
 run(async()=>{
   const api=globalThis.VDR_LOCAL_TEST_BACKEND, all=api.all;
   let clones=0;
-  api.count=async s=>stores[s].size;
+  api.count=async(s,prefix='')=>[...stores[s].keys()].filter(k=>k.startsWith(prefix)).length;
   api.all=async s=>{clones++;return all(s);};
   const files={p:{sha256:'c'.repeat(64)}};
   for(let i=0;i<L.MAX_INDEXES;i++)await L.saveIndex('K'+i,{files},i+1);
@@ -296,6 +296,26 @@ run(async()=>{
 });""")
     assert result["kept"] == ["m1", "case.json", None, None] and result["indexes"] == result["max"]
     assert result["one"] == [None, True] and result["cases"] == result["max"] and result["gone"] is None
+
+
+def test_a_case_file_kept_reads_no_index_and_does_not_count_as_one():
+    result = node(LOCAL + """
+run(async()=>{
+  const api=globalThis.VDR_LOCAL_TEST_BACKEND,some=(s,prefix='')=>[...stores[s].values()].filter(r=>(r.key??r.id).startsWith(prefix));let read=[];
+  api.all=async(s,prefix)=>{const r=some(s,prefix);read.push(...r.map(x=>x.key));return r;};api.count=async(s,prefix)=>some(s,prefix).length;
+  const files={p:{sha256:'c'.repeat(64)}},handle={name:'case.json'};
+  for(let i=0;i<6;i++)await L.saveIndex('K'+i,{files},i+1);
+  for(let i=0;i<L.MAX_INDEXES+2;i++)await L.rememberCase('C'+i,{identity:'I'+i,handle,mark:'m'},i+1);
+  const indexes=read.filter(k=>!k.startsWith('case:')).length;read=[];
+  await L.saveIndex('K6',{files},50);const saved=read.length,kept=[...stores.indexes.keys()];
+  // The browser's own store is asked for the records that begin so, and for nothing else.
+  delete globalThis.VDR_LOCAL_TEST_BACKEND;const asked=[],request=result=>({result}),tx={objectStore:()=>({getAll:range=>(asked.push(range??null),request([])),count:range=>(asked.push(range??null),request(0)),get:()=>request(),put:()=>request()})};
+  globalThis.IDBKeyRange={bound:(from,to)=>[from,to]};
+  globalThis.indexedDB={open(){const r={result:{transaction:()=>{setTimeout(()=>tx.oncomplete());return tx;}}};setTimeout(()=>r.onsuccess());return r;}};
+  await L.rememberCase('C',{identity:'I',handle,mark:'m'},1);await L.saveIndex('K',{files},1);
+  console.log(JSON.stringify({indexes,saved,cases:kept.filter(k=>k.startsWith('case:')).length,left:kept.filter(k=>!k.startsWith('case:')).length,newest:kept.includes('case:C11')&&!kept.includes('case:C1'),asked}));
+});""")
+    assert result == {"indexes": 0, "saved": 0, "cases": 10, "left": 7, "newest": True, "asked": [["case:", "case:\uffff"], None, ["case:", "case:\uffff"]]}
 
 
 def test_clear_waits_for_pending_storage_writes_and_verifies_deletion():

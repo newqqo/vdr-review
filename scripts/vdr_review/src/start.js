@@ -160,6 +160,7 @@
         S.indexReuse = { files: Object.keys(cached.files).length, computedAt: cached.computedAt };
         S.indexScreens = cached.screens && typeof cached.screens === 'object' ? cached.screens : null;
       }
+      cached = null;   // the lines written below would keep it for as long as the tool is open
       const ch = Object.keys(S.cls.audio).sort();
       if (!ch.length) { await showNoAudio(files, selection); return; }
       warmAudio(S.cls.audio);
@@ -630,7 +631,9 @@
       renderRecent();   // the folder is opened again with what was typed last
     }
     $('loadcancel').onclick = () => location.reload();
-    return { begin, remember, failed, hold, lock, zone: () => typedZone(), renderRecent };
+    /** The recording is open, and this page is not shown again: its lists, which grow with the whole recording, are let go. */
+    function loaded() { P.entries = P.sources = S.indexScreens = null; }
+    return { begin, remember, failed, loaded, hold, lock, zone: () => typedZone(), renderRecent };
   }
 
   const api = { create, silentSpans };
