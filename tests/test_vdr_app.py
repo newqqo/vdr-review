@@ -1224,7 +1224,7 @@ const VDRHldb={HLV_SPAN_MS:300000,parseScreen(bytes,path,md5){
 const sha256=async b=>"verified-"+new Uint8Array(b)[0];
 let opened=0,closed=0,revoked=0,posted=0,failed=false;
 const URL={createObjectURL(){return 'test'},revokeObjectURL(u){assert.equal(u,'test');revoked++}};
-const VDRWorkers={createPool(url,limit){
+const VDRWorkers={source:text=>text,createPool(url,limit){
  assert.equal(limit,3);assert.equal(url,'test');opened++;
  return {async run({buffer,md5,path}){
    posted++;

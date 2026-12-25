@@ -375,7 +375,7 @@ $('fcsv').onchange = async (e) => {
 };
 
 // ---------- 4. 載入 ----------
-const WORKER_URL = URL.createObjectURL(new Blob([WORKER_SRC], { type: 'text/javascript' }));
+const WORKER_URL = URL.createObjectURL(new Blob([VDRWorkers.source(WORKER_SRC)], { type: 'text/javascript' }));
 const workerLimit = Math.max(1, Math.min(4, (globalThis.navigator?.hardwareConcurrency || 2) - 1));
 const audioPool = VDRWorkers.createPool(WORKER_URL, workerLimit,
   message => message ? new Error(message) : uiError('decodeFailed'), { tagged: true });
@@ -403,7 +403,7 @@ async function sha256(buf) {
 }
 // Keep each display on one decoder, sharing at most four file sessions
 // across the whole case. Small machines and single displays use fewer lanes.
-const HLV_WORKER_URL = URL.createObjectURL(new Blob([HLV_WORKER_SRC], { type: 'text/javascript' }));
+const HLV_WORKER_URL = URL.createObjectURL(new Blob([VDRWorkers.source(HLV_WORKER_SRC)], { type: 'text/javascript' }));
 const hlvLanes = [];
 let hlvJobId = 0;
 function hlvLane(unit, displays) {
@@ -437,7 +437,7 @@ function blockJobs() {
   let url, pool;
   return {
     async run(name, job) {
-      url ||= URL.createObjectURL(new Blob([INTEGRITY_WORKER_SRC], { type: 'text/javascript' }));
+      url ||= URL.createObjectURL(new Blob([VDRWorkers.source(INTEGRITY_WORKER_SRC)], { type: 'text/javascript' }));
       pool ||= VDRWorkers.createPool(url, workerLimit, message => new Error(message), { tagged: true });
       if (job.file instanceof Blob) try { return (await pool.run({ furuno: name, job, locale: VDRI18n.getLocale() })).r; }
       catch (e) { if (!e.workerFailure) throw e; }
@@ -635,7 +635,7 @@ $('loadbtn').onclick = async () => {
       let screenBytes = 0;
       for (const f of list) if (f.hldb) screenBytes += f.size ?? f.file?.size ?? Infinity;
       const url = screenBytes > 20 * 1024 * 1024
-        ? URL.createObjectURL(new Blob([INTEGRITY_WORKER_SRC], { type: 'text/javascript' })) : null;
+        ? URL.createObjectURL(new Blob([VDRWorkers.source(INTEGRITY_WORKER_SRC)], { type: 'text/javascript' })) : null;
       const screenPool = url && VDRWorkers.createPool(url, workerLimit, message => new Error(message), { tagged: true });
       text('loadmsg', 'readScreens', { done: 0, total: list.length });
       const results = await VDR.mapLimit(list, VDR.READ_CONCURRENCY, async f => {

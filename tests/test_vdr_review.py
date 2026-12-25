@@ -1,5 +1,6 @@
 import json
 import random
+import re
 import shutil
 import subprocess
 import sys
@@ -10,6 +11,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 SRC = (ROOT / "scripts" / "vdr_review" / "src").as_posix()
 sys.path.insert(0, str(ROOT / "scripts" / "vdr_review"))
+import build as builder  # noqa: E402
 from build import build  # noqa: E402
 
 NODE = shutil.which("node")
@@ -24,12 +26,28 @@ def run_node(code: str):
 
 def test_build_inlines_every_module_once():
     html = build()
-    assert "/*APP_JS*/" not in html and "/*LEAFLET_JS*/" not in html and "/*LEAFLET_CSS*/" not in html
+    assert "/*APP_SCRIPTS*/" not in html and "/*LEAFLET_JS*/" not in html and "/*LEAFLET_CSS*/" not in html
     assert html.count("const WORKER_SRC=") == 1
     assert "G726" in html and "Editor" in html and "AISCSV" in html
     assert "LICENSE_LGPL" not in html and "GNU LESSER GENERAL PUBLIC LICENSE" not in html
     assert "/*LICENSE_MIT*/" not in html and "Copyright (c) 2026 newqqo" in html
     assert "Vladimir Agafonkin" in html and html.count("const BUILD_INFO=") == 1
+    # The whole text of each module, also of those that a worker runs too.
+    page, workers = builder.main_modules(), {*builder.WORKER_MODULES, *builder.HLV_WORKER_MODULES, *builder.INTEGRITY_WORKER_MODULES}
+    texts = {name: Path(SRC, name).read_text(encoding="utf-8") for name in {*page, *workers, builder.HEAD_MODULE}}
+    assert {name: html.count(text) for name, text in texts.items() if html.count(text) != 1} == {}
+    places = [html.index(texts[name]) for name in page]
+    assert places == sorted(places)
+    # A worker finds its modules by name; those that only workers run are of a type that the page does not run.
+    elements = {name: kind for kind, name in re.findall(r'<script( type="text/plain")? data-module="([^"]+)">', html)}
+    assert elements.keys() == workers and {name for name, kind in elements.items() if kind} == workers - set(page)
+    assert all(f'data-module="{name}">{texts[name]}</script>' in html for name in workers)
+
+
+@pytest.mark.parametrize("text", ["const a='</SCRIPT>';", "// <!-- <script>"])
+def test_text_that_a_browser_would_not_read_as_one_script_stops_the_build(text):
+    with pytest.raises(ValueError, match="embedded script"):
+        builder.script_safe(text)
 
 
 @needs_node

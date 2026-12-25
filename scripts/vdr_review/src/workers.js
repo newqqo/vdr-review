@@ -124,7 +124,16 @@ function createPool(url, limit, failure, { sharedSession = false, tagged = false
   }
   return { run, close, warm, get size() { return slots.size; } };
 }
-const api = { createPool };
+/**
+ * The code of a worker. The page holds every module once, so build.py gives only an outline, in which {{g726.js}} stands
+ * for the text of the script element with that name.
+ * @param {string} outline
+ * @param {(name: string) => string} [read]
+ */
+function source(outline, read = name => root.document.querySelector(`script[data-module="${name}"]`).textContent) {
+  return outline.replace(/\{\{([\w.]+)\}\}/g, (_, name) => read(name));
+}
+const api = { createPool, source };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else root.VDRWorkers = api;
 })(globalThis);

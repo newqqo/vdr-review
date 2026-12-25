@@ -23,7 +23,7 @@ def test_inline_record_workers(tmp_path):
     section, count = vee.audio_section(0, list(range(5)), {k: stream for k in vee.TONES})
     assert count == 5
     (tmp_path / "mp3").write_bytes(section)
-    subprocess.run(["node", "-"], input=SCRIPT, cwd=tmp_path, text=True, encoding="utf-8", timeout=60, check=True)
+    subprocess.run(["node", "-", str(ROOT / "scripts/vdr_review/bench/page.cjs")], input=SCRIPT, cwd=tmp_path, text=True, encoding="utf-8", timeout=60, check=True)
 
 
 SCRIPT = r"""
@@ -32,7 +32,7 @@ const {resolveObjectURL}=require('node:buffer');
 globalThis.window=globalThis.self=globalThis;
 globalThis.addEventListener=()=>{};
 const html=fs.readFileSync('page.html','utf8');
-const code=html.slice(html.indexOf('<script>const BUILD_INFO=')+8,html.indexOf('// VDR 核聽工具主程式'));
+const {program}=require(process.argv[2])(html), code=program.slice(0,program.indexOf('// VDR 核聽工具主程式'));
 const support=html.slice(html.indexOf('const WORKER_URL ='),html.indexOf('async function sha256(',html.indexOf('const WORKER_URL =')));
 const make=Function('module',code+'\nreturn ()=>{const uiError=key=>Error(key);\n'+support+
   '\nreturn {warmAudio,decodeChannel,close:audioPool.close};}')(undefined);

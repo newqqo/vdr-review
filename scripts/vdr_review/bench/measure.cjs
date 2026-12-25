@@ -10,7 +10,7 @@ const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
 const stamp=obj=>digest(JSON.stringify(obj));
 const times={}, outputs={}, counts={}, now=()=>performance.now();
 const html=fs.readFileSync(process.argv[2],'utf8');
-const app=html.slice(html.indexOf('<script>const BUILD_INFO=')+8,html.lastIndexOf('</script>')).replace(/\r\n/g,'\n');
+const app=require('./page.cjs')(html).program;
 function section(first,end){
   const i=app.indexOf(first),j=app.indexOf(end,i+first.length);
   if(i===-1||j===-1)throw Error('missing '+first+' ... '+end);

@@ -30,6 +30,7 @@ declare const Editor: typeof import('../src/editor.js');
 // Written by build.py in front of the modules.
 declare const BUILD_INFO: { version: string, commit: string, built_at: string, [key: string]: any };
 declare const MANUAL: Record<string, string>;
+/** Outlines, filled in by VDRWorkers.source(). */
 declare const WORKER_SRC: string, HLV_WORKER_SRC: string, INTEGRITY_WORKER_SRC: string;
 
 // Checked modules that also load in Node (module.exports there), so TypeScript sees them as CommonJS, not as globals.
