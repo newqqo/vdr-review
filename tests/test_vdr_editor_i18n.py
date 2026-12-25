@@ -30,7 +30,7 @@ console.log(JSON.stringify({keys,locales:Object.keys(catalogs),frozen:Object.val
 
 
 def test_every_literal_editor_translation_key_is_registered_in_all_four_languages():
-    source = "".join(Path(SRC, name).read_text(encoding="utf-8") for name in ("editor.js", "waves.js", "srt.js", "export_text.js"))
+    source = "".join(Path(SRC, name).read_text(encoding="utf-8") for name in ("editor.js", "waves.js", "srt.js", "export_text.js", "handin.js"))
     keys = set(re.findall(r"(?:tr|editorError|field)\('([A-Za-z][A-Za-z0-9]+)'", source))
     keys |= set(re.findall(r"staticText\([^,()]+,'([A-Za-z][A-Za-z0-9]+)'\)", source))
     result = in_catalog("console.log(JSON.stringify(Object.keys(catalogs['zh-TW'])));")

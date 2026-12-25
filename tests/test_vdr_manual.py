@@ -85,7 +85,7 @@ def test_both_languages_have_the_same_chapters_tables_and_keys():
 
 def test_the_manual_names_the_files_columns_and_keys_the_tool_writes():
     source = "".join((HERE / "src" / name).read_text(encoding="utf-8")
-                     for name in ("editor.js", "i18n_editor.js", "i18n_app.js", "report.js", "export_wav.js", "project.js", "app.js"))
+                     for name in ("editor.js", "handin.js", "i18n_editor.js", "i18n_app.js", "report.js", "export_wav.js", "project.js", "app.js"))
     for name, language in (("GUIDE.md", 0), ("GUIDE.en.md", 1)):
         text = (HERE / name).read_text(encoding="utf-8")
         chapter = text[text.index("## 匯出檔的內容" if language == 0 else "## Contents of the exports"):]
@@ -107,7 +107,7 @@ def test_english_pages_have_no_chinese_but_the_link_to_the_chinese_one():
 
 
 def test_the_few_keys_on_the_page_are_the_ones_in_the_manual():
-    page, editor = ((HERE / "src" / name).read_text(encoding="utf-8") for name in ("app.html", "editor.js"))
+    page, editor, handin = ((HERE / "src" / name).read_text(encoding="utf-8") for name in ("app.html", "editor.js", "handin.js"))
     shown = re.findall(r"<kbd>([^<]+)</kbd>", page[page.index('<p id="keyHints">'):page.index("</p>", page.index('<p id="keyHints">'))])
     assert shown == ["Enter", "Esc", "Alt+←"]
     for name, heading in (("GUIDE.md", "### 快捷鍵\n"), ("GUIDE.en.md", "### Keyboard shortcuts\n")):
@@ -118,7 +118,7 @@ def test_the_few_keys_on_the_page_are_the_ones_in_the_manual():
         assert len(rows) == 6 and all(any(key in row for row in rows) for key in (*shown, "Ctrl+S", "Ctrl+Z")), (name, rows)
         used = set(re.findall(r"(?:Alt|Ctrl)\+[^\s|，。,.、）)（(／/;；]+", text))
         assert used == {"Alt+←", "Alt+→", "Ctrl+S", "Ctrl+Z", "Ctrl+P"}, (name, used)
-    assert not re.search(r"(?:Alt|Ctrl)\+", re.sub(r"Alt\+(?:←|Arrow|arrows)|Ctrl\+[SZ]", "", page + editor))
+    assert not re.search(r"(?:Alt|Ctrl)\+", re.sub(r"Alt\+(?:←|Arrow|arrows)|Ctrl\+[SZ]", "", page + editor + handin))
 
 
 def test_the_tool_and_the_site_carry_the_same_manual(tmp_path, monkeypatch):
