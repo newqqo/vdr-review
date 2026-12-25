@@ -99,7 +99,7 @@ function open({ blocked = false, saved = new Map(), local = null, library = anyt
     Option: function (text, value) { return Object.assign(node('option'), { textContent: text, value }); },
     document: { title: '', activeElement: null, body: node('body'), head: node('head'), documentElement: node('html'), getElementById: $, createElement: node, createElementNS: (_, t) => node(t), createTextNode: t => ({ textContent: t }), createDocumentFragment: () => node('fragment'),
       querySelector: q => $('?' + q), querySelectorAll: () => [], addEventListener(type, f) { if (type === 'drop') hook.drop = f; }, removeEventListener() {} },
-    localStorage: { getItem: k => saved.get(k) ?? null, setItem: (k, v) => { saved.set(k, String(v)); }, removeItem: k => { saved.delete(k); }, key: i => [...saved.keys()][i] ?? null, get length() { return saved.size; } },
+    localStorage: { getItem: k => saved.get(k) ?? null, setItem: (k, v) => { if (!hook.gone) saved.set(k, String(v)); }, removeItem: k => { if (!hook.gone) saved.delete(k); }, key: i => [...saved.keys()][i] ?? null, get length() { return saved.size; } },
     navigator: { languages: ['zh-TW'], language: 'zh-TW', hardwareConcurrency: 4 }, location: { reload() {}, href: 'file:///x', protocol: 'file:', search: '', hash: '' }, history: { replaceState() {} }, screen: {}, devicePixelRatio: 1, innerWidth: 1200, innerHeight: 900,
     confirm: () => true, alert() {}, open: () => null, requestAnimationFrame: f => setTimeout(f, 0), cancelAnimationFrame: clearTimeout, requestIdleCallback: f => setTimeout(f, 0), scheduler: { yield: async () => {} }, addEventListener: (type, f) => (hook.on[type] ||= []).push(f), removeEventListener() {}, dispatchEvent: () => true,
     matchMedia: () => ({ matches: false, addEventListener() {} }), getComputedStyle: () => ({ getPropertyValue: () => '' }), getSelection: () => null, CSS: { escape: String, supports: () => false }, L: library,
@@ -159,6 +159,9 @@ function studio(p, { on = () => {}, ...more } = {}) {
     shipItems: t => [['x', tr('exportReady'), String(Math.floor(t))]], range: { seconds: () => [0, 10], channels: () => ['A1'] }, downloadArchive() {}, downloaded() {}, ...more });
   return out;
 }
+
+/** The page is left. What it still has under way reaches the browser no more, as when a tab is closed. */
+function leave(p) { for (const f of p.hook.on.pagehide) f({}); p.hook.gone = true; }
 
 // ---------- synthetic recordings ----------
 const T = Date.UTC(2030, 0, 1), MIN = 60000;   // 08:00 on the page (UTC+8)
@@ -532,7 +535,7 @@ const cases = {
     const left = { saved: new Map() }, { p } = await begin(p => type(p, 'evt', '08:06'), recorded(12), left);
     left.saved.set(...copy(p.S.keptAs, '2030-01-02T03:04:05.000Z', { state: {}, extra: { time_offset_s: 60, time_offset_basis: 'made up' } }));
     const second = await begin(p => type(p, 'evt', '08:06'), recorded(12), left), { player } = second.p.page.__vdrReview;
-    player.currentTime = 100; for (const f of second.p.hook.on.pagehide) f({});
+    player.currentTime = 100; leave(second.p);
     return { ...out, corrected: second.seen, stopped: await seen(p => type(p, 'evt', '08:06'), recorded(12), left) };
   },
   // A folder opened before, chosen in the window of the browser or dropped on the page instead of continued with its button: it gets back what was
@@ -546,7 +549,7 @@ const cases = {
       await choose(p); const seen = state(p); work(p); const said = await p.load(), view = p.page.__vdrReview; await wait(5);
       if (!view) return [seen, said];
       const at = [(view.W0 - T) / MIN, (view.W1 - T) / MIN, +view.player.currentTime.toFixed(3)], clock = p.$('clock').textContent;
-      view.player.currentTime = 50; for (const f of p.hook.on.pagehide) f({});
+      view.player.currentTime = 50; leave(p);
       return [seen, said, at, clock];
     };
     const drop = h => async p => {
@@ -614,6 +617,25 @@ const cases = {
     const first = open({ local }); await seen(first); await first.choose(folder(recorded(2))); await seen(first);
     const next = open({ local }); await seen(next); await next.choose(folder([new MemFile('EXPORT/notes.txt', new Uint8Array(3))])); await seen(next); await next.choose(folder(recorded(2))); await seen(next);
     return out;
+  },
+  // What was typed belongs to the recording it was typed for: not to the folder chosen next, not to another recording of the same folder or place.
+  async whoseInputs() {
+    const under = (name, files) => files.map(f => new MemFile(f.webkitRelativePath.replace('EXPORT', 'EXPORT/' + name), f.bytes)), fields = p => ['cname', 'evt', 'wstart', 'wend'].map(id => p.$(id).value);
+    const press = async (p, source, id = '') => { p.$('dirsum').dispatchEvent({ type: 'click', target: { id, closest: () => source == null ? null : { dataset: { source } } } }); await wait(5); while (p.$('dirsum').hasAttribute('aria-busy')) await wait(2); };
+    const named = p => [p.$('dirsum').textContent.split('\n')[0].replace(/^.*：/, ''), ...fields(p)], buttons = p => ['sourceSwitch', 'indexFresh'].map(id => p.$('dirsum').innerHTML.includes('id="' + id + '"'));
+    // One after the other on the same page, the second by either way of choosing.
+    const next = async (...ways) => { const p = open({ local: remembered() }); await wait(5); for (const [k, way] of ways.entries()) { const files = recorded(6 + k * 3, T + k * 60 * MIN); await (way === 'folder' ? p.choose(folder(files)) : p.pick(files)); if (!k) { type(p, 'cname', 'ALPHA'); type(p, 'wstart', '08:02'); } } return [fields(p), await p.load(), p.$('sessioninfo').textContent.includes('ALPHA')]; };
+    // Two recordings of the same hour. X is loaded; on the second visit Y is only looked at; the third one goes on with the folder.
+    const saved = new Map(), local = remembered(), files = [...under('X', recorded(6)), ...under('Y', minutes(6, ms => [g726('A1', ms), g726('A2', ms), g726log(ms)]))], both = folder(files), visit = async () => { const p = open({ saved, local }); await wait(5); return p; };
+    const one = await visit(); await one.choose(both); const list = one.$('dirsum').innerHTML.match(/data-source/g).length; await press(one, '0'); type(one, 'cname', 'SHIP X'); type(one, 'evt', '08:03'); await one.load(); await wait(10); saved.set(...copy(one.S.keptAs, '2030-01-02T03:04:05.000Z'));
+    const two = await visit(), kept = p => p.$('keptLines').textContent, before = kept(two); await two.choose(); const x = named(two); await press(two, null, 'sourceSwitch'); await press(two, '1'); const y = named(two); await press(two, null, 'sourceSwitch'); await press(two, '0'); const back = named(two); await press(two, null, 'sourceSwitch'); await press(two, '1'); await wait(10);
+    const three = await visit(), after = kept(three); await three.choose(); const goesOn = named(three), again = [buttons(three)]; type(three, 'cname', 'SHIP Y'); await press(three, null, 'indexFresh'); again.push(buttons(three), named(three));
+    // The same place holds another recording of the same time.
+    const place = folder(recorded(6)), four = await visit(); await four.choose(place); type(four, 'cname', 'SHIP X'); type(four, 'evt', '08:03'); await four.load(); await wait(10);
+    const five = await visit(); await five.choose(Object.assign(folder(recorded(9)), { isSameEntry: place.isSameEntry })); const other = fields(five);
+    // The day of the accident chosen first, then the zone, then the time.
+    const six = open(); await six.pick([0, 1, 2].flatMap(d => recorded(3, T + d * 1440 * MIN))); type(six, 'evtdate', '2030-01-02'); type(six, 'tz', '9'); const day = six.$('evtdate').value; type(six, 'evt', '09:01');
+    return { next: [await next('files', 'files'), await next('folder', 'folder')], list, before, x, y, back, after, goesOn, again, other, day: [day, await six.load()] };
   },
   // Lines typed on an earlier visit are announced on the first page: of the recording worked on last, and of the one chosen once it is known.
   // Copies that are damaged, older, empty or of a later format are passed over, and nothing is written before loading.

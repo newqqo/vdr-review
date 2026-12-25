@@ -115,6 +115,15 @@ const cases = {
     return { slow: [slow.digital[0].pause / 1000, slow.timeline.get(1).map(s => [s.time / 1000, s.state, s.until / 1000, s.quiet])], states: [...r.timeline].map(([n, seq]) => [n, seq.map(s => [s.time / 1000, s.state])]), sources: r.digital.map(d => d.source), ports: [...r.ports] };
   },
 
+  // Some devices send no checksum: the last field is then the end of the sentence, and says the same.
+  async bare() {
+    const sensors = ini([contact(1, '0101'), counts(2, '0201', 'SHAFT SPEED', 'R/MIN', '1000,0;2000,100;')]), named = [{ port: 'd9', word: 'PDAND', key: '0A', at: 1, name: 'TEST DOOR', off: 'OPEN', on: 'SHUT' }];
+    const records = [rec(1, 'c1', 'VRXDR,G,1500,,0201,S,1,,0101'), rec(1, 'c1', 'VRXDR,S,1,,0101,G,2000,,0201'), rec(2, 'd9', 'PDAND,0A,,24,000001'), rec(3, 'c7', 'QLC,S,1,,TEST LAMP A,S,0,,TEST LAMP B')];
+    const states = r => r && [r.digital.map(d => d.name), [...r.timeline.values()].map(seq => seq.map(s => s.state)), r.analog.map(a => samples(a))];
+    const read = async list => [await I.transducers(list, sensors, V.checksumOk), await I.points(list, named, V.checksumOk), await I.switches(list, V.checksumOk, V.isBellStep)].map(states);
+    return { checked: await read(records), bare: await read(records.map(r => ({ ...r, s: r.s.slice(0, -3) }))) };
+  },
+
   // Switches that carry their name: the sentence of a lamp panel and XDR. Telegraph steps, names without words and other sentences are left out.
   async named() {
     I18N.setLocale('zh-TW');
