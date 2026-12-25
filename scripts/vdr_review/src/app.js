@@ -733,7 +733,7 @@ async function startMain({ W0, W1, incident, name, nav, ais, CHS, store }) {
   const T0 = W0 / 1000, DUR = (W1 - W0) / 1000;
   const ownM = ais.ownMmsi;
   const ownSt = ownM ? ais.statics[ownM] : null;
-  const NAME = (name || (ownSt && ownSt.name) || 'VDR').replace(/[\\/:*?"<>|]/g, '_');
+  const NAME = (name || (ownSt && ownSt.name) || 'VDR').replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/g, '_');
   document.title = tr('documentTitle', { name: NAME });
   // 無本船 MMSI 時以來源分鐘檔雜湊區分，避免不同船都叫 VDR 而接上同一份進度。
   const SHIP = ownM || NAME, DAY = fmtDT(W0).slice(0, 10);

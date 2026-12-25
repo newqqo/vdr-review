@@ -201,8 +201,8 @@ function middle(way) {
   return { lat, lon, hdg: middleHeading(way.map(r => r[5])) ?? middleHeading(way.map(pointing)), sd };
 }
 const lay = new WeakMap();
-/** Whether a report shows a ship away from where she lay: more than 30 m from there, and not at rest. @param {any[]} r @param {Middle} at */
-const away = (r, at) => (r[3] == null || r[3] >= UNDER_WAY) && Math.hypot((r[1] - at.lat) * DSP.MLAT, DSP.wrapLon(r[2] - at.lon) * DSP.lonScale(at.lat)) > 30;
+/** Whether a report shows a ship away from where she lay: she moved from there (see STILL), and is not at rest. @param {any[]} r @param {Middle} at */
+const away = (r, at) => (r[3] == null || r[3] >= UNDER_WAY) && Math.hypot((r[1] - at.lat) * DSP.MLAT, DSP.wrapLon(r[2] - at.lon) * DSP.lonScale(at.lat)) > STILL * MILE;
 /** Where a vessel lay that kept still all the time, else null: her reports scatter by less than 20 m, and the middle one of her speeds, if she sent any, is below half a knot.
  * One report elsewhere is a wrong position; two in a row are a ship that has left, or had not come yet. @param {any[][]} way @returns {Middle | null} */
 function lying(way) {

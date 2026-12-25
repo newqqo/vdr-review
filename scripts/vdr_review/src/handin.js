@@ -88,6 +88,8 @@ function create({ $, rec, write, say, named, sound, time, work }) {
   // The lines of the channels ticked in "Export" that are spoken in the range chosen there, whole.
   $('exportCopy').onclick = copying(() => {
     const sheet = reviewSheet(work.now(), rec.exportRange.channels()), [from, to] = rec.exportRange.seconds();
+    // The sheet has the lines of the loaded period only. As for a video, a range beyond it is refused: no line is left out without a word.
+    if (from < -1 || to > rec.dur + 1) throw I18N.error('appui.videoRange');
     sheet.rows = sheet.rows.filter(({ c }) => c.end > from && c.start < to);
     return sheet;
   });

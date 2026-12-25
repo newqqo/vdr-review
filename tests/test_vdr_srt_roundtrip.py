@@ -74,6 +74,24 @@ def test_srt_file_hash_identifies_original_bom_and_newline_bytes_not_normalized_
     assert result["original"]["got"][0]["text"] == "原文 / 日本語"
 
 
+def test_subtitles_in_the_encodings_of_windows_programs_keep_their_words():
+    result = pure(r"""
+const text='1\r\n00:00:01,000 --> 00:00:02,000\r\n右舵十五，減半速。\r\n',wide=Buffer.from('\ufeff'+text,'utf16le');
+const files={utf8:Buffer.from(text),marked:Buffer.from('\ufeff'+text),
+ big5:Buffer.concat([Buffer.from(text.slice(0,33)),Buffer.from('a56bb2eba451a4ada141b4eea562b374a143','hex')]),
+ utf16le:wide,utf16be:Buffer.from(wide).swap16(),damaged:Buffer.from(Buffer.from(text).toString('hex').replace('e4ba94','e4ba'),'hex')};
+(async()=>{
+ const out={};
+ for(const [name,bytes] of Object.entries(files)){const r=await E.readSrtFile(new Blob([bytes]));
+  out[name]=[r.got[0].s,r.got[0].text,r.srt_bytes===bytes.length&&r.srt_sha256===require('crypto').createHash('sha256').update(bytes).digest('hex')];}
+ console.log(JSON.stringify(out));
+})();
+""")
+    # A damaged character stays visible as one, and the hash is that of the file as it is.
+    words = {name: "右舵十五，減半速。" for name in ("utf8", "marked", "big5", "utf16le", "utf16be")} | {"damaged": "右舵十\ufffd，減半速。"}
+    assert result == {name: [1, said, True] for name, said in words.items()}
+
+
 def test_srt_file_byte_limit_is_checked_before_hashing_and_after_reading():
     result = pure(r"""
 (async()=>{
@@ -289,6 +307,15 @@ console.log(JSON.stringify({channel,duration}));
     assert result["channel"] and result["duration"]
 
 
+def test_the_last_line_may_end_a_moment_after_the_sound():
+    # The sound is two hours long. Whole seconds round up by half a second at most.
+    result = pure(r"""
+const base={recordingId:'a'.repeat(64),channels:['A1'],channel:'A1',t0:1767225600,displayTzHours:8,offsetSeconds:0,receipt};
+console.log(JSON.stringify([7200,7200.3,7200.5,7200.6,7201].map(e=>{try{return E.srtAlignment([{s:7199,e}],base).end-7199;}catch(x){return x.i18nKey;}}).map(x=>typeof x==='number'?'taken':x)));
+""")
+    assert result == ["taken"] * 3 + ["editor.srtExceedsAudio"] * 2
+
+
 def test_manual_alignment_requires_complete_valid_date_and_handles_midnight_and_milliseconds():
     result = pure(r"""
 const got=[{s:3599.875,e:3601.125}],base={channels:['A1'],channel:'A1',t0:1767225600,displayTzHours:8,offsetSeconds:0};
@@ -358,11 +385,13 @@ def test_an_export_too_short_for_the_subtitles_is_not_offered_first():
  const ends=t=>'1\n00:00:00,100 --> 00:00:0'+t+'\nHard to port';
  // The latest export is one line of 1.5 s.
  console.log(JSON.stringify({long:await chosen(ends('2,250'),'returned.srt'),short:await chosen(ends('1,250'),'returned.srt'),
-  named:await chosen(ends('1,250'),'A1_synthetic_excerpt.srt')}));
+  over:await chosen(ends('1,800'),'returned.srt'),named:await chosen(ends('1,250'),'A1_synthetic_excerpt.srt')}));
 })();
 """, "ctx.ofs=()=>30;ctx.exports=()=>" + json.dumps([RECEIPT, line]) + ";")
     assert result["long"] == ["receipt:1", True, False]
     assert result["short"] == ["receipt:0", False, False] and result["named"] == ["receipt:1", True, False]
+    # Ending 0.3 s after the short sound, they are still its own.
+    assert result["over"] == ["receipt:0", False, False]
 
 
 def test_inline_cancel_and_malformed_srt_never_mutate_existing_cues():

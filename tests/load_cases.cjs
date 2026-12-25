@@ -949,6 +949,14 @@ const cases = {
     const again = open({ local }); await wait(10); await again.choose(null);
     return { said, typed, back: Object.fromEntries(Object.keys(typed).map(id => [id, again.$(id).value])) };
   },
+  // A name copied from a table holds a tab, which the names of files may not.
+  async tabInName() {
+    const p = open(), names = [], made = p.page.document.createElement; p.$('exportCancel').hidden = true;
+    p.page.document.createElement = tag => Object.assign(made(tag), { click() { names.push(this.download); } });
+    await p.pick(minutes(6, ms => [g726('A1', ms), g726log(ms)])); type(p, 'cname', 'SHIP\tX'); await p.load();
+    p.$('exportWhole').onclick(); await wait(5); for (let k = 0; k < 1000 && !p.$('exportCancel').hidden; k++) await wait(5);
+    return { names, said: p.$('exportstatus').textContent };
+  },
   // Closing the page or changing the source while an export runs, with nothing unsaved; and once it is done.
   async leaving() {
     const p = open(); p.$('exportCancel').hidden = true; const files = minutes(6, ms => [g726('A1', ms), g726log(ms)]);
@@ -972,6 +980,16 @@ const cases = {
     return { frames: frames.length, turns, first: look(frames[0]), last: look(frames.at(-1)), sources: [...new Set(sources)], page: I.getLocale() };
    };
    return { pictures: await run(false), sound: await run(true) };
+  },
+  // More lines than there is room for below the pictures: what stands there at the end, with who said it. `long` is as many rows.
+  async filmLines() {
+    const show = async lines => {
+      const p = open(), { $, frames } = studio(p, { editor: () => ({ state: () => ({ A1: lines.map(([start, end, text], i) => ({ id: i + 1, start, end, text, spk: 'P' + (i + 1) })) }) }) });
+      await $('exportVideo').onclick();
+      return frames.at(-1).map(([s]) => s).filter(s => /^P\d$|^[a-z]\d(?:-|$)/.test(s)).map(s => s.slice(0, 2) + (s.endsWith('…') ? '…' : ''));
+    };
+    const long = (name, rows) => Array.from({ length: rows }, (_, i) => name + i + '-'.repeat(180)).join(' ');   // a row holds 184 letters
+    return { over: await show([[0, 2, long('a', 2)], [3, 4, long('b', 2)], [5, 6, 'c0']]), still: await show([[0, 10, long('a', 2)], [3, 4, long('b', 2)], [5, 6, 'c0']]), one: await show([[0, 10, long('a', 6)]]) };
   },
   // A video stopped at each stage, and one that is finished: nothing stays open, only the finished one is saved, and the decoded sound is let go before the pictures are done.
   async filmStopped() {

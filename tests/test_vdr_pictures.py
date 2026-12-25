@@ -111,6 +111,15 @@ def test_a_page_nobody_sees_does_not_hold_up_the_later_pictures():
     assert r["looks"] == 0, "nothing goes on looking"
 
 
+def test_a_picture_a_video_waits_for_is_read_whatever_the_page_goes_on_to():
+    assert case("forVideo") == {"film": ["read", "read"], "gone": [12]}
+
+
+def test_measuring_a_click_of_a_hand_that_is_not_quite_still_sets_its_point():
+    # Pixels moved, points set, whether the picture was dragged.
+    assert case("handMoves") == [[0, 1, False], [1, 1, False], [2, 1, False], [20, 0, True]]
+
+
 def test_the_pictures_of_one_file_need_one_read_and_one_check():
     r = case("sameFile")
     assert r["once"] == [[True] * 4, 1, 1], "each picture of the file, from one read and one hash, with its own copy for the decoder"

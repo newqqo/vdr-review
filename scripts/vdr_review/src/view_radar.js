@@ -53,14 +53,15 @@ function create(deps) {
   // Cache blobs rather than display URLs. An evicted URL must never invalidate a visible frame.
   const hlvPending = new Map();
   function cancelStaleScreens(u, current, next) {
-    for (const [promise, { frame, key, controller }] of hlvPending) {
-      if (frame.member !== u.member || frame === current || frame === next) continue;
+    for (const [promise, { frame, key, controller, held }] of hlvPending) {
+      if (held || frame.member !== u.member || frame === current || frame === next) continue;
       hlvPending.delete(promise);
       if (radarBlobs.get(key) === promise) radarBlobs.delete(key);
       controller.abort();
     }
   }
-  function radarBlob(f) {
+  /** A picture as a file. @param {any} f @param {boolean} [held] a video needs it: it is read whatever the page goes on to */
+  function radarBlob(f, held = false) {
     const key = f.path + '|' + f.member + '|' + (f.picture ?? '');
     let p = radarBlobs.get(key);
     if (p) radarBlobs.delete(key);
@@ -71,7 +72,7 @@ function create(deps) {
         const controller = new AbortController(), signal = controller.signal;
         p = VDRHldb.screenImage(f, sha256, job => hlvDecode(job,
           () => radarUnits[unit]?.shown === f || radarUnits[unit]?.coming === f, unit, radarUnits.length, signal), signal);
-        hlvPending.set(p, { frame: f, key, controller });
+        hlvPending.set(p, { frame: f, key, controller, held });
         const done = () => hlvPending.delete(p);
         p.then(done, done);
       } else {
@@ -79,6 +80,7 @@ function create(deps) {
       }
       p.catch(() => { if (radarBlobs.get(key) === p) radarBlobs.delete(key); });
     }
+    if (held && hlvPending.has(p)) hlvPending.get(p).held = true;
     radarBlobs.set(key, p);
     if (radarBlobs.size > 12) radarBlobs.delete(radarBlobs.keys().next().value);
     return p;
@@ -308,7 +310,13 @@ function create(deps) {
       stage.setPointerCapture(e.pointerId); stage.classList.add('panning'); e.preventDefault();
     };
     stage.onclick = e => { if (measure.on() && performance.now() - panEnded > 300) measure.click(e); };
-    stage.onpointermove = e => { if (pan?.id !== e.pointerId) { measure.move(e); return; } pan.moved = true; zoom.x = e.clientX - pan.x; zoom.y = e.clientY - pan.y; clampPan(); paintZoom(); };
+    stage.onpointermove = e => {
+      if (pan?.id !== e.pointerId) { measure.move(e); return; }
+      const x = e.clientX - pan.x, y = e.clientY - pan.y;
+      // A hand that clicks is never quite still, as for the marks of the waveforms.
+      if (!pan.moved && Math.hypot(x - zoom.x, y - zoom.y) < 3) return;
+      pan.moved = true; zoom.x = x; zoom.y = y; clampPan(); paintZoom();
+    };
     // A drag released outside the image must not count as a click on the backdrop.
     stage.onlostpointercapture = () => { if (pan?.moved) panEnded = performance.now(); pan = null; stage.classList.remove('panning'); };
     $('radarZoomIn').onclick = () => zoomAt(1.5, ...imageCentre());
@@ -389,7 +397,7 @@ function create(deps) {
     for (const u of radarUnits) u.img.title = tr('radar.enlarge');
     if (radarUnits.length) $('radarCount').title = tr('radar.sourceCount', { count: radarUnits.length });
   }
-  return { tick: radarTick, blob: radarBlob, arrange: () => arrange(), setClock: setRadarClock, clock: radarClock, units: radarUnits, refreshLanguage };
+  return { tick: radarTick, blob: (/** @type {any} */ f) => radarBlob(f, true), arrange: () => arrange(), setClock: setRadarClock, clock: radarClock, units: radarUnits, refreshLanguage };
 }
 /** The pictures to go to before and after the one shown at a time, null where the period has none: of several with one time only the last is ever shown, and one from before the period only at its start. */
 function neighbours(frames, ms, field, start, end) {

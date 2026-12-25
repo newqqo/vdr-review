@@ -129,6 +129,23 @@ const cases = {
     player.destroy();
     return out;
   },
+  // The last piece of the sound is repeated: the page goes back while the browser tells its last position, and "ended" still follows. The second time nobody goes back.
+  async again() {
+    const element = new Media(), told = [], out = [], silence = { duration: 100, channels: { A: { rate: 8000 } }, readRange: async (ch, a, b) => ({ pcm: new Int16Array(Math.round((b - a) * 8000)), rate: 8000, start: a, end: b }) };
+    global.URL.createObjectURL = () => 'blob:x'; global.URL.revokeObjectURL = () => {};
+    const player = PLAYER.create({ element, store: silence, channel: 'A' });
+    await player.ready; player.currentTime = 96; await pause(); await pause(); await player.play(); element.seconds = 40;
+    for (const type of ['pause', 'ended']) player.addEventListener(type, () => told.push(type));
+    let back = 1;
+    player.addEventListener('timeupdate', () => { if (player.currentTime >= 99.9 && back-- > 0) player.currentTime = 95.85; });
+    for (let i = 0; i < 2; i++) {
+      element.currentTime = 40; element.paused = true;   // at its end the element stops by itself
+      for (const type of ['timeupdate', 'ended']) element.dispatchEvent(new Event(type));
+      await pause(); out.push([Math.round(player.currentTime * 100) / 100, player.paused, element.paused, told.splice(0)]);
+    }
+    player.destroy();
+    return out;
+  },
   async video() {
     const asked = [], readRange = async (name, a, b) => {
       const n = Math.round(b * 8000) - Math.round(a * 8000);

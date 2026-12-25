@@ -57,12 +57,13 @@ const cases = {
     const text = data => typeof data === 'string' ? data : '', single = await p.files[0].blob.text();
     return { head: /<p class="period">(.*?)<\/p>/.exec(single)[1], same: /<p class="period">(.*?)<\/p>/.exec(inside.find(e => e.name.endsWith('.html')).data)[1], named: inside.filter(e => /事故|incident|00:00:30/i.test(text(e.data))).map(e => e.name) };
   },
-  // The table to paste: all lines, those of the channels and the range chosen in "Export", none, and with no channel ticked.
+  // The table to paste: all lines, those of the channels and the range chosen in "Export", none, with no channel ticked, and a range that begins before the loaded minute or ends after it.
   async copying() {
     const lines = { A1: [line(1, 1, 2, 'before'), line(2, 9, 11, 'over the edge'), line(3, 12, 13, 'inside'), line(4, 20, 21, 'after')], A2: [line(5, 12, 13, 'other channel')] };
     const press = async (id, more) => { const p = page({ ...lines, ...more }); await p.$(id).onclick(); return [p.pasted?.['text/plain'].split('\r\n').slice(1, -1).map(row => row.split('\t')[1]) ?? null, ...p.since()]; };
     return { all: await press('exCopy'), range: await press('exportCopy'), none: await press('exCopy', { A1: [], A2: [] }),
-      unticked: await press('exportCopy', { exportRange: { channels() { throw I18N.error('appui.exportNoChannel'); }, seconds: () => [0, 60] } }) };
+      unticked: await press('exportCopy', { exportRange: { channels() { throw I18N.error('appui.exportNoChannel'); }, seconds: () => [0, 60] } }),
+      beyond: await Promise.all([[-30, 20], [10, 90], [-0.5, 60.5]].map(range => press('exportCopy', { exportRange: { channels: () => ['A1'], seconds: () => range } }))) };
   },
   // The sound of one line has room on both sides, within the period.
   async clip() {

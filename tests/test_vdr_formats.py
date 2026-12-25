@@ -1418,6 +1418,23 @@ console.log(JSON.stringify([shipState.headers(), ...[0,.029,.03,.039,.04,.899,.9
     assert "input11 HEHDT" in before[7] and "00:00:00.000Z" in before[7] and "0.029 s" in before[7]
 
 
+def test_a_line_outside_the_time_that_was_read_has_no_state_of_the_ship():
+    script = """
+const VDR=V, {queryMs}=require('""" + SRC + """/view_util.js');
+const tr=(k,p)=>p?.value??p?.label??k, sourceLabel=p=>'input'+p;
+const records=[{t:0,port:12,s:'$IIRSA,1,A,,V'},{t:40,port:13,s:'$VDALR,000000,004,A,V,TEST'}];
+const nav=VDR.navSeries(records),S={conning:VDR.conningSeries(records)};
+"""
+    script += CONNING + SHIP + """
+const at=scope=>{const state=stateOf({tr,sourceLabel,queryMs,nav,ownReports:[],ownAge:10000,alerts:S.conning.alerts,conningRows,conningValue,scope}).columns(0,()=>0);return [-3600,.05,3600].map(t=>state.at(t).slice(4));};
+console.log(JSON.stringify([at([-1000,1000]),at(undefined)]));
+"""
+    (before, inside, after), whole = run_node(script)
+    # Rudder, alarms and where the rudder is from. An hour before and after, nothing was read: neither "no alarm" nor the last angle.
+    assert before[:2] == after[:2] == ["—", "—"] and before[-1] == after[-1] == "—"
+    assert inside[:2] == whole[1][:2] == ["1.0°", "1"] and whole[0][1] == "0" and whole[2][0].startswith("1.0°")
+
+
 def test_instrument_receipt_dates_match_time_clip_boundaries_and_extended_years():
     script = SHIP + r"""
 let seed=1;

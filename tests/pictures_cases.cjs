@@ -23,18 +23,18 @@ class El {
 }
 const picture = (member, second, more = {}) => ({ vendor: 'jrc', member, name: member.replace('E', 'ECDIS ').replace('R', 'Radar '), path: 'x/' + member, time: T + second * 1000, recv: T + second * 1000 + 750, ...more });
 /** The view with those pictures, in a review period of a minute, in a panel of that size. */
-function open(frames, { locale = 'zh-TW', size = [640, 220] } = {}) {
+function open(frames, { locale = 'zh-TW', size = [640, 220], hldb = null, measure = M } = {}) {
   const els = {}, $ = id => els[id] ||= new El(), bindings = new Map(), timers = [], resized = [], files = [], asked = [], au = { paused: true }, looks = new Set();
   let now = T / 1000;
   I.setLocale(locale); document.activeElement = null;
   Object.assign($('radarGrid'), { clientWidth: size[0], clientHeight: size[1] }); $('radarClock').value = 'time';
   $('radarDialog').close = () => $('radarDialog').onclose();
-  const given = { document, window: { addEventListener() {} }, VDRI18n: I, VDRMeasure: M, BUILD_INFO: { version: '0' }, VDRSecond: { show() {} }, VDR: { screenImage: async (f) => { asked.push((f.time - T) / 1000); return new Blob(['x']); } }, setTimeout: (f, ms) => { timers.push([f, ms]); },
+  const given = { document, window: { addEventListener() {} }, VDRI18n: I, VDRMeasure: measure, VDRHldb: hldb, BUILD_INFO: { version: '0' }, VDRSecond: { show() {} }, VDR: { screenImage: async (f) => { asked.push((f.time - T) / 1000); return new Blob(['x']); } }, setTimeout: (f, ms) => { timers.push([f, ms]); },
     setInterval: f => { looks.add(f); return f; }, clearInterval: f => { looks.delete(f); },
     VDRViewUtil: { ...U, patch: (el, html) => { el.innerHTML = html; }, download: name => { files.push(name); } }, ResizeObserver: class { constructor(f) { resized.push(f); } observe() {} } };
   const View = new Function(...Object.keys(given), fs.readFileSync(SRC + '/view_radar.js', 'utf8') + '\nreturn VDRRadarView;')(...Object.values(given));
   const seeks = [], view = View.create({ $, tr: (key, params) => I.t('appui.' + key, params), esc: s => String(s ?? ''), html: (id, draw) => { bindings.set(id, draw); $(id).innerHTML = draw(); }, errorText: String, uiError: String,
-    fmtDT: ms => new Date(ms).toISOString().slice(0, ms % 1000 ? 23 : 19).replace('T', ' '), screenLabel: f => f.name, S: { extras: null, screens: { frames } }, NAME: 'case', tz: () => 0, tNow: () => now, queryMs: U.queryMs, saveExtra() {}, au, htmlBindings: bindings,
+    fmtDT: ms => new Date(ms).toISOString().slice(0, ms % 1000 ? 23 : 19).replace('T', ' '), screenLabel: f => f.name, S: { extras: null, screens: { frames } }, NAME: 'case', tz: () => 0, tNow: () => now, queryMs: U.queryMs, saveExtra() {}, hlvLane: () => ({ pool: { warm() {} } }), hlvDecode() {}, sha256() {}, au, htmlBindings: bindings,
     framesByMember: all => all.reduce((by, f) => by.set(f.member, [...by.get(f.member) || [], f]), new Map()), reviewStart: () => T, reviewEnd: () => T + 60000,
     seekReport: ms => { seeks.push((ms - T) / 1000); now = (Math.min(T + 60000, Math.max(T, ms)) + 0.0005) / 1000; } });
   // A picture is read in a few turns.
@@ -162,6 +162,29 @@ const cases = {
       for (const second of [8, 13, 18]) { await p.at(second); for (const f of [...p.looks]) f(); await p.read(); out[name].push(shown()); }
     }
     return { ...out, looks: p.looks.size };
+  },
+  /** A video waits for the pictures of 2 s and 7 s while the page goes on: what only the page wanted is given up, those two are not. */
+  async forVideo() {
+    const waiting = [], gone = [], second = f => (f.time - T) / 1000;
+    const hldb = { screenImage: (f, hash, decode, signal) => new Promise((done, failed) => { waiting.push(done); signal.addEventListener('abort', () => { gone.push(second(f)); failed(signal.reason); }); }) };
+    const p = open(every('R1', 5).map((f, i) => ({ ...f, vendor: 'hldb', picture: i })), { hldb });
+    await p.at(3);
+    const film = p.unit('R1').frames.slice(0, 2).map(f => p.view.blob(f).then(() => 'read', () => 'given up'));
+    await p.at(13); await p.at(43);
+    for (const done of waiting) done(new Blob(['x']));
+    return { film: await Promise.all(film), gone };
+  },
+  /** Measuring in a picture that is zoomed in: clicks whose hand moves by so many pixels, the points they set, and whether the picture was dragged. */
+  async handMoves() {
+    let points = 0;
+    const p = open(every('R1', 15), { measure: { ...M, onScreen: deps => ({ ...M.onScreen(deps), on: () => true, draw() {}, click() { points++; } }) } }), stage = p.$('radarStage'), big = p.$('radarBig');
+    stage.setPointerCapture = () => {};
+    await p.at(3); await p.enlarge('R1'); await p.press('radarZoomIn');
+    return [0, 1, 2, 20].map(by => {
+      const before = big.style.transform, at = x => ({ button: 0, pointerId: 1, clientX: 300 + x, clientY: 200, preventDefault() {} });
+      points = 0; stage.onpointerdown(at(0)); stage.onpointermove(at(by)); stage.onlostpointercapture(); stage.onclick(at(by));
+      return [by, points, big.style.transform !== before];
+    });
   },
   /** The pictures of one file: read and checked once, each decoder job with its own bytes, no more than four files kept, a failure not kept, and no hash for nobody. */
   async sameFile() {

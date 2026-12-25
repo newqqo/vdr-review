@@ -41,9 +41,10 @@ function reportInfo(report, ms, names) {
 }
 /**
  * What the strip and the transcript CSV say at a moment. Needs no page.
- * @param {Pick<VDRViewContext, 'tr' | 'sourceLabel' | 'queryMs'> & { nav: any, ownReports: any[], ownAge: number, alerts: any[], conningRows: any[], conningValue: (row: any, ms: number) => any }} deps
+ * @param {Pick<VDRViewContext, 'tr' | 'sourceLabel' | 'queryMs'> & { nav: any, ownReports: any[], ownAge: number, alerts: any[], conningRows: any[], conningValue: (row: any, ms: number) => any, scope?: number[] }} deps
+ *   scope: from when to when the sentences were read; a case also has lines of other times
  */
-function stateOf({ tr, sourceLabel, queryMs, nav, ownReports, ownAge, alerts: alertSteps, conningRows, conningValue }) {
+function stateOf({ tr, sourceLabel, queryMs, nav, ownReports, ownAge, alerts: alertSteps, conningRows, conningValue, scope }) {
   // ---- 當下船況（播放列下方）：船位、艏向、COG／SOG、STW、舵角、操舵模式、俥鐘、轉速、作動中警報 ----
   // 僅使用當時已收到的儀器記錄，地圖內插不帶入船況或核聽表。
   // 作動中警報：依各設備最後一次送出的 ALR／ALF／ALA／FIR 狀態推算。
@@ -51,7 +52,7 @@ function stateOf({ tr, sourceLabel, queryMs, nav, ownReports, ownAge, alerts: al
   const dm = (v, pos, neg, width) => { let a = Math.abs(v), d = Math.floor(a), m = Math.round((a - d) * 60000) / 1000; if (m >= 60) { d++; m = 0; }
     return String(d).padStart(width, '0') + '°' + m.toFixed(3).padStart(6, '0') + '′' + (v < 0 ? neg : pos); };
   function shipItems(t, labels = true) {
-    const ms = queryMs(t);
+    const ms = queryMs(t), unread = !!scope && (ms < scope[0] || ms > scope[1]);
     const point = ownReports[lastT(ownReports, ms)];
     const lost = point?.lost <= ms, p = point && ms - point.t <= ownAge && !lost ? point : null, fix = lost ? 'none' : p?.fix;
     const place = p ? dm(p.lat, 'N', 'S', 2) + ' ' + dm(p.lon, 'E', 'W', 3) : '—';
@@ -61,13 +62,14 @@ function stateOf({ tr, sourceLabel, queryMs, nav, ownReports, ownAge, alerts: al
       items.push([k, labels && k.toUpperCase(), r ? k === 'hdg' || k === 'cog' ? bearing(r.value) + '°' : written(r.value) + ' kn' : '—', r]);
     }
     for (const row of shipConning) {
-      const x = conningValue(row, ms);
+      const x = unread ? null : conningValue(row, ms);
       const aged = (value) => [value, x.age].filter(Boolean).join(' ');
       items.push([row.key, labels && row.label(), x ? aged(x.text) : '—', x?.report, x && aged(x.shown ?? x.text)]);
     }
     // Said on the strip only: the exports keep the bare value.
     for (const x of items) if (x[0] === 'sog' && goesAstern(nav, ms)) x[4] = tr('now.astern', { value: x[2] });
-    if (alertSteps.length) {
+    if (alertSteps.length && unread) items.push(['alerts', labels && tr('now.alerts'), '—', null]);
+    else if (alertSteps.length) {
       const i = lastT(alertSteps, ms), a = i >= 0 ? alertSteps[i] : { n: 0, stale: 0 };
       items.push(['alerts', labels && tr('now.alerts'), String(a.n) + (a.stale ? tr('now.alertsStale', { count: a.stale, minutes: ALERT_STALE_MS / 60000 }) : ''),
         null, String(a.n) + (a.stale ? tr('now.alertsStaleShort', { count: a.stale }) : '')]);
@@ -102,7 +104,7 @@ function stateOf({ tr, sourceLabel, queryMs, nav, ownReports, ownAge, alerts: al
  */
 function create(deps) {
   const { $, tr, esc, S, T0, ofs, reveal, reviewStart, reviewEnd, showAlerts } = deps;
-  const { items: shipItems, info: reportInfo, columns, conning: shipConning } = stateOf({ ...deps, alerts: S.conning?.alerts || [] }), shipState = columns(T0, ofs);
+  const { items: shipItems, info: reportInfo, columns, conning: shipConning } = stateOf({ ...deps, alerts: S.conning?.alerts || [], scope: S.streams?.scope }), shipState = columns(T0, ofs);
   let shipLast = '', widest = '';
   const height = VDRViewUtil.steadyHeight($('shipNow'));
   window.addEventListener('resize', () => { height.reset(); reserve(); });

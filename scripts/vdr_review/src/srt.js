@@ -39,16 +39,23 @@ function parseSrt(text) {
     return { s, e, text: body, no: k === 1 ? first : null };
   });
 }
+/** Its text: UTF-16 by its mark (Windows calls it Unicode), everything else as the AIS files are read. @param {ArrayBuffer} data @returns {string} */
+function textOf(data) {
+  const bytes = new Uint8Array(data), mark = bytes[0] << 8 | bytes[1], wide = mark === 0xFFFE ? 'utf-16le' : mark === 0xFEFF ? 'utf-16be' : '';
+  return wide ? new TextDecoder(wide).decode(bytes) : (inNode ? require('./gatehouse.js') : root.AISCSV).decodeText(bytes);
+}
 /** The hash is that of the bytes as they are, with their mark and line ends: a text written out again would be another file. @param {any} file */
 async function readSrtFile(file) {
   if (!file || typeof file.arrayBuffer !== 'function' || file.size > 20000000) throw editorError('srtInvalid');
   const bytes = await file.arrayBuffer();
   if (!(bytes instanceof ArrayBuffer) || bytes.byteLength > 20000000) throw editorError('srtInvalid');
   const srt_sha256 = await (inNode ? require('./project.js') : root.VDRProject).sha256(bytes);
-  return { got: parseSrt(new TextDecoder('utf-8').decode(bytes)), srt_sha256, srt_bytes: bytes.byteLength };
+  return { got: parseSrt(textOf(bytes)), srt_sha256, srt_bytes: bytes.byteLength };
 }
 
 // ---------- its place in the recording ----------
+/** So many seconds may the last line end after the sound: a program that writes whole seconds rounds up by as much. */
+const ROUNDED = 0.5;
 /** Whether these parts make a real date and time. @param {number[]} parts year, month, day, hour, minute, second @param {number} t */
 function isDate([y, mo, d, h, mi, se], t) {
   const v = new Date(t);
@@ -104,7 +111,7 @@ function srtAlignment(got, options) {
     if (receipt.channel !== o.channel) throw editorError('receiptChannelMismatch');
     zero = Date.parse(receipt.source_start_utc) / 1000;
     const length = (Date.parse(receipt.source_end_utc) - Date.parse(receipt.source_start_utc)) / 1000;
-    if (got.some(c => c.e > length + 0.01)) throw editorError('srtExceedsAudio');
+    if (got.some(c => c.e > length + ROUNDED)) throw editorError('srtExceedsAudio');
   } else {
     // datetime-local writes an exact minute as YYYY-MM-DDTHH:mm even when
     // step permits milliseconds. Only seconds may be left out; never the date.
@@ -233,7 +240,7 @@ function create({ $, write, rec, clock, lines }) {
     // Another name: the latest that is long enough for them, or the latest. A name of a sound that is not here belongs to none of these.
     if (index < 0 && choices.length && pending && told()?.channel !== channel.value) {
       const end = pending.got.reduce((n, c) => Math.max(n, c.e), 0);
-      index = Math.max(0, choices.findIndex(r => (Date.parse(r.source_end_utc) - Date.parse(r.source_start_utc)) / 1000 >= end - 0.01));
+      index = Math.max(0, choices.findIndex(r => (Date.parse(r.source_end_utc) - Date.parse(r.source_start_utc)) / 1000 >= end - ROUNDED));
     }
     origin.value = index >= 0 ? 'receipt:' + index : 'manual'; show();
   }

@@ -539,6 +539,10 @@ def test_cancelling_while_the_files_are_checked_keeps_what_was_typed():
     assert r["said"].startswith("核對來源檔") and r["back"] == r["typed"]
 
 
+def test_a_name_copied_from_a_table_does_not_stop_the_exports():
+    assert case("tabInName") == {"names": ["SHIP_X_A1_20300101080000-20300101080600_音檔與時間對照.zip"], "said": "ZIP 已下載"}
+
+
 def test_leaving_the_page_while_an_export_is_running_asks_first():
     r = case("leaving")
     held, asked, reloads = r["running"]
@@ -556,6 +560,13 @@ def test_a_video_keeps_the_vessel_the_ais_record_and_the_language_it_began_with(
         assert run["first"] == run["last"] == r["pictures"]["first"] and run["sources"] == ["vdr"], name
     # The mark behind a line is of the same language as the rest.
     assert any("LINE" in word and "起訖待確認" in word for word in r["sound"]["first"]["words"])
+
+
+def test_the_lines_in_a_video_are_whole():
+    r = case("filmLines")
+    # Four rows. A line that is over makes room first, one still being spoken stays; a line too long for all of them ends in a mark.
+    assert r["over"] == ["P2", "b0", "b1", "P3", "c0"] and r["still"] == ["P1", "a0", "a1", "P3", "c0"]
+    assert r["one"] == ["P1", "a0", "a1", "a2", "a3…"]
 
 
 def test_a_video_that_is_stopped_leaves_nothing_open_and_its_sound_goes_before_the_pictures():
