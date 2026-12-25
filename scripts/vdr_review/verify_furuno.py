@@ -455,7 +455,7 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         assert all('"$RCETL,' in row[3] for row in body) and [row[1] for row in body] == sorted(row[1] for row in body), body
         # Both times are of the same moment; the zone of this fixture is not a whole hour, so from the seconds on.
         assert all(row[0].strip('"')[17:].split(" UTC")[0] == row[1][17:23].removesuffix(".000") for row in body), body
-        assert page.locator("#rawCsvNote").inner_text() == f"已匯出 {len(body)} 列"
+        assert page.locator("#rawCsvNote").inner_text() == f"已下載 {download.value.suggested_filename}（{len(body)} 列）"
         page.locator("#rawBody > tr[data-k='string:d9'] .rawtoggle").click()
         # d9 sends the order (O) and the answer-back (A) in every block: 12 ETL sentences, the current one is the second.
         lines = page.locator("#rawBody tr.rawctx li").all_inner_texts()

@@ -811,8 +811,8 @@ def run(html: Path, executable: str, out: Path) -> dict:
         # Changing extras must mark the same project dirty.
         page.locator("#toolDock [data-tab=navigation]").click()  # event notes live in this section
         page.locator("#events").fill("17:00:30 SYNTHETIC event")
-        page.wait_for_timeout(6200)  # transient saved message expires
-        assert "尚未儲存" in page.locator("#edsave").inner_text()
+        # The message about the clip stays for some seconds, then the status is told again.
+        page.wait_for_function("document.querySelector('#edsave').textContent.includes('尚未儲存')", timeout=20000)
         page.locator("#toolDock [data-tab=navigation]").click()
         page.screenshot(path=str(out / "02_review.png"), full_page=True)
         # Wrong-source import is refused before modifying the current text.

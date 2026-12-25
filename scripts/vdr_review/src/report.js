@@ -30,18 +30,25 @@ const messages = {
   excluded: ['另有 {n} 句在時段外或聲道未載入，請查閱案件主檔。','Lines outside this period or on channels not loaded: {n}. See the case file.','区間外または未読込の音声に属する発話が {n} 件あります。案件ファイルをご確認ください。','另有 {n} 句在时段外或声道未加载，请查阅案件主文件。'],
   boundaries: ['跨界句保留完整原文及起訖，音訊只含所選時段。','Lines that cross the start or end of the period keep their full text and times. The sound covers only the period.','区間をまたぐ発話は全文と元の時刻を表示します。音声は選択区間のみです。','跨界句保留完整原文及起止，音频只含所选时段。'],
   left: ['還有 {n} 句待確認。','Lines still to confirm: {n}.','要確認の発話が {n} 件残っています。','还有 {n} 句待确认。'],
+  noText: ['{n} 句沒有內容。','Lines without text: {n}.','内容のない発話が {n} 件あります。','{n} 句没有内容。'],
+  noSpeaker: ['{n} 句未指定講者。','Lines without a speaker: {n}.','話者未指定の発話が {n} 件あります。','{n} 句未指定说话人。'],
   ready: ['可以交了','Ready to hand over','引き渡せます','可以交了'],
+  reference: ['供參考','For reference','参考','供参考'],
+  period: ['時段','Period','区間','时段'],
+  none: ['無','None','なし','无'],
   unresolved: ['事件筆記第 {lines} 行的日期或時間無法確認。','Event notes, line {lines}: the date or time is not clear.','イベントメモの {lines} 行目の日時を確認できません。','事件笔记第 {lines} 行的日期或时间无法确认。'],
   gaps: ['缺段數','Gaps','欠損区間','缺段数'],
   rejected: ['讀取失敗','Read errors','読込失敗','读取失败'],
   pending: ['還沒讀的音檔','Sound not read yet','未読込の音声','还没读的音频'],
   unread: ['表中是核聽時的讀取狀態。還沒讀的音檔不影響逐字稿，只是裡面的缺段和讀取失敗還沒查到。','The table shows what had been read at the time of review. Sound not read yet does not affect the transcript. Only its gaps and read errors are not known yet.','表は確認時点の読込状況です。未読込の音声は発話記録に影響しません。その中の欠損と読込失敗がまだ分からないだけです。','表中是核听时的读取状态。还没读的音频不影响逐字稿，只是里面的缺段和读取失败还没查到。'],
+  unreadFine: ['還沒讀的音檔不影響逐字稿。','Sound not read yet does not affect the transcript.','未読込の音声は発話記録に影響しません。','还没读的音频不影响逐字稿。'],
   silence: ['缺段在匯出的 WAV 裡是無聲，不代表當時沒有聲音。','Gaps are silent in the exported WAV. That does not mean it was quiet on board.','欠損区間は書き出した WAV では無音です。当時静かだったとは限りません。','缺段在导出的 WAV 里是无声，不代表当时没有声音。'],
   withWav: ['（附 WAV）','(with WAV)','（WAV 付き）','（附 WAV）'],
-  pack: ['成果包的 WAV：{wav}；字幕：{srt}。案件主檔、全部聲道核聽表及完整事件序列可能含敏感資料，交付前請核對範圍。','In the package: WAV {wav}; subtitles {srt}. Check the case file, all-channel transcript and unfiltered events for sensitive content before sharing.','成果物の WAV：{wav}、字幕：{srt}。案件ファイル、全チャンネルの確認表と全イベントには機微情報が含まれ得ます。共有範囲をご確認ください。','成果包的 WAV：{wav}；字幕：{srt}。案件主文件、全部声道核听表及完整事件序列可能含敏感数据，交付前请核对范围。'],
   reviewNote: ['本表供核聽與校稿，時間及講者仍需對照原始紀錄。','Working transcript. Check times and speakers against the originals.','確認作業用です。時刻と話者は原記録と照合してください。','本表供核听与校稿，时间及说话人仍需对照原始记录。'],
   id: ['錄音識別碼','Recording ID','録音識別子','录音识别码'],
+  incident: ['事故 {time}','Incident {time}','事故 {time}','事故 {time}'],
   lines: ['{n} 句','Lines: {n}','{n} 件','{n} 句'],
+  linesFrom: ['{n} 句，{span}','Lines: {n}, {span}','{n} 件、{span}','{n} 句，{span}'],
   number: ['編號','No.','番号','编号'],
   speaker: ['講者','Speaker','話者','说话人'],
   cue: ['聽寫內容','Transcript','発話内容','听写内容'],
@@ -118,6 +125,7 @@ const marks = c => [c.timing_review && I.t('review.timingPending'), H.mark(c) &&
 const instant = ms => new Date(Math.round(ms)).toISOString().slice(0, 23).replace('T', ' ');
 /** To whole seconds, as the player shows them: cut off, not rounded. @param {number} ms */
 const second = ms => new Date(Math.floor(Math.round(ms) / 1000) * 1000).toISOString().slice(0, 19).replace('T', ' ');
+const day = (/** @type {string} */ v) => v.slice(0, 10), clock = (/** @type {string} */ v) => v.slice(11);
 function zoneName(hours) {
   const value = Math.round(Math.abs(hours) * 3600), pad = x => String(x).padStart(2, '0');
   return 'UTC' + (hours < 0 ? '−' : '+') + pad(Math.floor(value / 3600)) + ':' + pad(Math.floor(value / 60) % 60)
@@ -164,36 +172,54 @@ function facts(s, /** @type {string[]} */ sounds, /** @type {{ channel: string, 
     t('audio', { ch: list(sounds, locale), time: instant(start + shift) + ' ' + zoned }),
     ...missing.map(({ channel, error }) => t('noWav', { ch: channel, reason: I.errorText(error) }))].join('\r\n') + '\r\n';
 }
-/** The hand-over check and the last part of the sheet. sounds: the channels whose WAV goes with it; subtitles: those with subtitles in the package, given where it is shown before exporting. */
-function overview(s, /** @type {string[]} */ sounds = [], /** @type {string[] | null} */ subtitles = null) {
-  const interactive = !!subtitles, { text: t, locale, project, rows, counts, shift, correction, start, duration, zone, options, named } = s;
+/** The channels: their lines, and how much of the sound is missing or was not read. sounds: those whose WAV goes with it. */
+function channelTable(s, /** @type {string[]} */ sounds) {
+  const { text: t, named } = s, label = key => esc(t(key));
+  return '<div class="audit-scroll"><table class="audit-table"><thead><tr>' + ['source','total','open','unclear','gaps','pending','rejected']
+      .map(k => '<th scope="col">' + label(k) + '</th>').join('') + '</tr></thead><tbody>'
+    // A bold row says in words why it is bold: on paper there is nothing else to explain it.
+    + s.counts.map(r => '<tr' + (sounds.includes(r.ch) ? ' class="picked"' : '') + '><th scope="row">' + esc(named(r.ch))
+      + (sounds.includes(r.ch) ? ' <span class="picked-tag">' + esc(t('withWav')) + '</span>' : '') + '</th>'
+      + [r.total,r.pending,r.unclear,r.gaps,r.decode,r.errors].map(n => '<td>' + esc(n ?? '—') + '</td>').join('') + '</tr>').join('')
+    + '</tbody></table></div>';
+}
+/** The lines of the notes without a clear time, as a sentence. */
+function undated({ text: t, options: { unresolved } }) {
+  return unresolved?.length ? t('unresolved', { lines: unresolved.slice(0, 24).join(', ') + (unresolved.length > 24 ? ' …' : '') }) : '';
+}
+/** The period in display time, to whole seconds. */
+function period({ start, duration, shift, zone }) {
+  const [from, to] = [0, duration].map(x => second(start + x * 1000 + shift));
+  return from + ' – ' + (day(to) === day(from) ? clock(to) : to) + ' ' + zoneName(zone);
+}
+/** The check before handing over: what is still to do or, with nothing left, that it is ready; below, what is only good to know. sounds: the channels whose WAV is in the package. */
+function check(s, /** @type {string[]} */ sounds = []) {
+  const { text: t, locale, project, rows, counts, correction } = s, count = (/** @type {(c: any) => boolean} */ test) => rows.filter(({ c }) => test(c)).length;
+  // A line nobody can make out may have no words.
+  const wordless = count(c => !c.text?.trim() && H.mark(c) !== 'unclear'), nameless = count(c => !c.spk);
+  const left = [!rows.length && t('empty'), s.pending && t('left', { n: s.pending }), wordless && t('noText', { n: wordless }), nameless && t('noSpeaker', { n: nameless }), undated(s)].filter(Boolean);
+  const line = (/** @type {string} */ name, /** @type {string} */ value) => '<p><b>' + esc(name) + '</b>　' + esc(value) + '</p>', note = (/** @type {string} */ text) => '<p>' + esc(text) + '</p>';
+  return (left.length ? '<ul class="audit-state">' + left.map(text => '<li>' + esc(text) + '</li>').join('') + '</ul>' : '<p class="audit-state ready">' + esc(t('ready')) + '</p>')
+    + '<div class="audit-more"><h3>' + esc(t('reference')) + '</h3>' + line(t('period'), period(s))
+    + line(I.t('ui.calibration', {}, locale), correction ? (correction > 0 ? '+' : '') + correction + ' s · ' + (project.extra.time_offset_basis || t('checkClock')) : t('none'))
+    + (s.excluded ? note(t('excluded', { n: s.excluded })) : '') + channelTable(s, sounds) + (counts.some(r => r.decode) ? note(t('unreadFine')) : '') + '</div>';
+}
+/** The last part of the sheet: the figures, the clocks, the channels and what to know about them. sounds: the channels whose WAV is in the same package. */
+function overview(s, /** @type {string[]} */ sounds = []) {
+  const { text: t, project, rows, shift, correction, start, duration, zone } = s, notes = undated(s);
   const label = key => esc(t(key)), line = (key, value) => '<div><b>' + label(key) + '</b>　' + esc(value) + '</div>';
   const metric = (key, n) => '<div' + (key === 'open' && n ? ' class="pending"' : '') + '>' + label(key) + '<strong>' + n + '</strong></div>';
   const warn = msg => '<p class="audit-warn">' + esc(msg) + '</p>', info = key => '<p class="audit-info">' + label(key) + '</p>';
   const interval = (key, delta, zoneText = '') => '<div class="audit-range"><b>' + label(key) + '</b>'
     + '　<span class="audit-interval"><time>' + instant(start + delta) + '</time><span class="audit-dash"> – </span><time>'
     + instant(start + duration * 1000 + delta) + '</time></span>' + zoneText + '</div>';
-  const undated = options.unresolved?.length ? t('unresolved', { lines: options.unresolved.slice(0, 24).join(', ') + (options.unresolved.length > 24 ? ' …' : '') }) : '';
-  // First of all, whether anything is left to do.
-  const left = [!rows.length && t('empty'), s.pending && t('left', { n: s.pending }), undated].filter(Boolean).join(locale === 'en' ? ' ' : '');
-  const notes = (s.excluded ? warn(t('excluded', { n: s.excluded })) : '')
-    + (rows.some(({c}) => c.start < 0 || c.end > duration) ? warn(t('boundaries')) : '')
-    + (subtitles ? warn(t('pack', { wav: list(sounds.map(named), locale), srt: list(subtitles.map(named), locale) || '—' })) : undated && warn(undated));
-  return (interactive ? '<p class="audit-state">' + esc(left || t('ready')) + '</p>' : '') + '<div class="audit-metrics">' + metric('total', rows.length) + metric('open', s.pending) + metric('unclear', s.unclear) + metric('timing', s.timing) + '</div>'
+  return '<div class="audit-metrics">' + metric('total', rows.length) + metric('open', s.pending) + metric('unclear', s.unclear) + metric('timing', s.timing) + '</div>'
     + '<div class="audit-info">' + interval('raw', 0) + interval('local', shift, ' ' + zoneName(zone))
     + line('offset', (correction > 0 ? '+' : '') + correction + ' s')
     + (correction ? line('basis', project.extra.time_offset_basis || t('checkClock')) : esc(t('noClock'))) + '</div>'
-    + (interactive ? notes : '') // in the dialog before the channels: ten of them fill the screen
-    + '<div class="audit-scroll"><table class="audit-table"><thead><tr>' + ['source','total','open','unclear','gaps','pending','rejected']
-      .map(k => '<th scope="col">' + label(k) + '</th>').join('') + '</tr></thead><tbody>'
-    // A bold row says in words why it is bold: on paper there is nothing else to explain it.
-    + counts.map(r => '<tr' + (sounds.includes(r.ch) ? ' class="picked"' : '') + '><th scope="row">' + esc(named(r.ch))
-      + (sounds.includes(r.ch) ? ' <span class="picked-tag">' + esc(t('withWav')) + '</span>' : '') + '</th>'
-      + [r.total,r.pending,r.unclear,r.gaps,r.decode,r.errors].map(n => '<td>' + esc(n ?? '—') + '</td>').join('') + '</tr>').join('')
-    + '</tbody></table></div>'
-    // In the check only what there is to explain; the second is about the sound that goes with it.
-    + (!interactive || counts.some(r => r.decode) ? info('unread') : '') + (sounds.length && (!interactive || counts.some(r => r.gaps)) ? info('silence') : '')
-    + (interactive ? '' : notes);
+    + channelTable(s, sounds) + info('unread') + (sounds.length ? info('silence') : '')
+    + (s.excluded ? warn(t('excluded', { n: s.excluded })) : '')
+    + (rows.some(({c}) => c.start < 0 || c.end > duration) ? warn(t('boundaries')) : '') + (notes && warn(notes));
 }
 
 // For A4 upright. Lines and weights alone carry the meaning, for colours may not be printed.
@@ -236,10 +262,12 @@ function grid(/** @type {string[]} */ head, /** @type {string[][]} */ rows) {
   const plain = (/** @type {string} */ v) => { const x = asText(v); return /["\t\r\n]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x; };
   return { count: rows.length, html, text: [head, ...rows].map(r => r.map(plain).join('\t')).join('\r\n') + '\r\n' };
 }
+/** Whether a line has words, or a mark that says why not. @param {{ c: any }} row */
+const filled = ({ c }) => !!(c.text?.trim() || H.mark(c));
 // The transcript as a table to paste: time, who said what, remarks.
 function table(s) {
   const { text: t, locale, start, shift, named } = s;
-  const lines = inOrder(s.rows.filter(({ c }) => c.text?.trim() || H.mark(c))), many = new Set(lines.map(r => r.ch)).size > 1;
+  const lines = inOrder(s.rows.filter(filled)), many = new Set(lines.map(r => r.ch)).size > 1;
   const times = stamps(lines.map(({ c }) => start + c.start * 1000 + shift), s.zone);
   const tests = new Map();
   const rows = lines.map(({ ch, c, gaps }, i) => {
@@ -273,8 +301,15 @@ function printable(s, /** @type {any[]} */ receipts = []) {
   const lines = inOrder(s.rows), numbers = new Map(lines.map(({ c }, i) => [c.id, i + 1])), places = numbered(project.state);
   const notes = notesIn(s).map(({ t: ms, words }) => ({ at: ms === Infinity ? '' : second(ms + zone * 3600000), words }));
   // The date stands above when all is one day, otherwise in a row of its own wherever it changes.
-  const [first, last] = [at(0), at(duration)], day = (/** @type {string} */ v) => v.slice(0, 10), clock = (/** @type {string} */ v) => v.slice(11);
+  const [first, last] = [at(0), at(duration)];
   const oneDay = [last, ...lines.map(({ c }) => at(c.start)), ...notes.map(n => n.at || first)].every(v => day(v) === day(first));
+  // After the period the accident, and from when to when something was typed: the rest may not have been listened to.
+  const short = (/** @type {string} */ v) => oneDay && day(v) === day(first) ? clock(v) : v, head = /** @type {string[]} */ ([]);
+  if (options.incident != null) head.push(t('incident', { time: short(second(options.incident + zone * 3600000)) }));
+  if (lines.length) {
+    const from = at(lines[0].c.start), to = at(lines.reduce((end, { c }) => Math.max(end, c.end), 0));
+    head.push(t('linesFrom', { n: lines.length, span: short(from) + (short(from) === from ? ' – ' : '–') + (day(to) === day(from) ? clock(to) : to) }));
+  } else head.push(t('lines', { n: 0 }));
   const listing = (/** @type {string} */ name, /** @type {string[]} */ heads, /** @type {{ at: string, cells: string }[]} */ items) => {
     let now = oneDay ? day(first) : '';
     return '<table class="' + name + '"><thead><tr>' + heads.map(key => '<th scope="col">' + label(key) + '</th>').join('') + '</tr></thead><tbody>'
@@ -305,7 +340,7 @@ function printable(s, /** @type {any[]} */ receipts = []) {
   return '<!doctype html><html lang="' + esc(locale) + '"><head><meta charset="utf-8">'
     + '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; base-uri \'none\'; form-action \'none\'">'
     + '<meta name="viewport" content="width=device-width,initial-scale=1"><title>' + title + '</title><style>' + styles + '</style></head><body>'
-    + '<h1>' + title + '</h1>' + paragraph(first + ' – ' + (day(last) === day(first) ? clock(last) : last) + ' ' + zoneName(zone) + ' · ' + esc(t('lines', { n: lines.length })), 'period')
+    + '<h1>' + title + '</h1>' + paragraph(period(s) + '<br>' + esc(head.join(' · ')), 'period')
     + (lines.length ? listing('cues', ['number', 'when', 'source', 'speaker', 'cue', 'remarks'], spoken) : paragraph(label('empty')))
     + (notes.length ? '<h2>' + esc(I.t('ui.eventNotes', {}, locale)) + '</h2>' + listing('notes', ['when', 'note'], notes.map(n => ({ at: n.at, cells: '<td>' + clock(n.at) + '</td><td class="speech">' + esc(n.words) + '</td>' }))) : '')
     + '<h2>' + label('checks') + '</h2><div class="checks">' + paragraph(label('scope')) + paragraph(label('id') + '　' + esc(project.recording_id), 'id')
@@ -314,6 +349,6 @@ function printable(s, /** @type {any[]} */ receipts = []) {
     + paragraph(label('exact')) + paragraph(label('reviewNote'))
     + paragraph('VDR　' + esc(build.version) + '　' + esc(build.commit) + '　·　' + label('generated') + ' ' + esc(project.saved_at)) + '</div></body></html>';
 }
-const api = { summarize, facts, overview, printable, table, grid, changes, csvCell, stamps, zoneName, realGaps, gapTest, numbered, readbackOf, flags, marks };
+const api = { summarize, facts, check, overview, printable, filled, table, grid, changes, csvCell, stamps, zoneName, realGaps, gapTest, numbered, readbackOf, flags, marks };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.VDRReport = api;
 })(typeof self !== 'undefined' ? self : this);

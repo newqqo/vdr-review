@@ -565,7 +565,7 @@ def test_the_results_package_has_the_subtitles_and_the_sound_of_every_channel_wi
  const out={none:await pack()};
  hear('C1');sound('C1',[10,11],[13,14]);await listen(9,11.5);type('Tug ready');onto('C1');key();out.other=await pack();
  await listen(12,14.5);onto('A1');say('Bridge aye');out.both=await pack();
- $('handoffDialog').showModal=()=>{};$('reviewHandoff').onclick();out.before=$('handoffPreview').innerHTML;
+ $('handoffDialog').showModal=()=>{};$('reviewHandoff').onclick();out.before=$('handoffPreview').innerHTML.match(/\w+(?= <span class="picked-tag">)/g);
  // The recording of one cannot be read; too much for one ZIP.
  without='C1';out.missing=await pack();without='';ctx.bundleFits=channels=>channels.length<2;out.large=await pack();
  console.log(JSON.stringify(out));
@@ -577,7 +577,7 @@ def test_the_results_package_has_the_subtitles_and_the_sound_of_every_channel_wi
     assert [x[0] for x in both["srt"]] == ["A1", "C1"] and both["wav"] == ["A1.wav", "C1.wav"] and both["zip"] == "SYNTHETIC_A1-C1_核聽交接成果.zip"
     # The message names the file, and the file its channels.
     assert both["says"] == "已下載 " + both["zip"] + "（見瀏覽器的下載清單）" and both["notes"][0].startswith("WAV：聲道 A1、C1。") and both["sheet"] == [["A1", "C1"]] * 2
-    assert "成果包的 WAV：A1、C1；字幕：A1、C1。" in result["before"]
+    assert result["before"] == ["A1", "C1"]
     # What is not in it is said, here and in the notes.
     assert missing["wav"] == ["A1.wav"] and missing["sheet"] == [["A1"]] * 2 and missing["zip"] == none["zip"]
     assert missing["says"].startswith("C1 沒有 WAV：nothing recorded") and missing["zip"] in missing["says"]

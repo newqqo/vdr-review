@@ -174,11 +174,13 @@ const cases = {
     return { last: press(['event', 'radar'], ['radar']), usual: press(['radar'], ['radar']), none: press([], []) };
   },
   file() {
+    // The page names the file it made.
+    const p = page({ name: 'typing' }), notice = p.$('layoutNotice'); p.$('layoutExport').onclick();
     const tree = A.BUILT.screens, text = A.write(tree, true), of = value => A.read(JSON.stringify({ type: 'vdr-review-layout', version: 1, ...value }));
     const bad = [S('row', [50, 50], 'map', 'radar'), S('row', [50, 50], 'text', 'text'), S('row', [50, 50], 'text', 'conning2'), S('row', [50], 'text'), S('row', [50, 0], 'text', 'map'),
       S('row', [50, null], 'text', 'map'), S('row', ['50', 50], 'text', 'map'), { dir: 'x', sizes: [1, 1], kids: ['text', 'map'] }, { dir: 'row', sizes: [1, 1, 1], kids: ['text', 'map'] },
       S('row', Array(9).fill(1), ...A.PANELS.slice(0, 9)), 'map', null, 7, [], S('row', [1e308, 1e308], 'text', 'map'), S('col', [1e7, 50], 'text', 'map')];
-    return { text, back: A.read(text), bom: !!A.read('\uFEFF' + text), bad: bad.map(tree => of({ tree })), unlocked: of({ tree, lock: 1 }).lock,
+    return { said: [notice.hidden, notice.dataset], text, back: A.read(text), bom: !!A.read('\uFEFF' + text), bad: bad.map(tree => of({ tree })), unlocked: of({ tree, lock: 1 }).lock,
       other: [A.read('{'), A.read('null'), A.read(JSON.stringify({ type: 'other', version: 1, tree })), A.read(JSON.stringify({ type: 'vdr-review-layout', version: 2, tree }))],
       extra: of({ tree: { ...simple, note: 'SYNTHETIC', sizes: [1, 999] } }).tree,
       former: [of({ tree: S('row', [50, 50], 'text', 'data') }).tree, of({ tree: S('row', [40, 30, 30], 'text', 'data', 'stream') }).tree] };

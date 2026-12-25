@@ -559,7 +559,9 @@ const cases = {
     await p.pick(minutes(3, ms => [g726('A1', ms), g726log(ms, names)])); await p.load();
     vm.runInContext('VDRViewUtil', p.page).download = (name, blob) => files.push(blob);
     const csv = async words => { p.$('rawFilter').value = words; p.$('rawFilter').oninput(); await p.$('rawCsv').onclick(); return (await files.pop().text()).trim().split('\r\n').length - 1; };
-    return [await csv('HDT'), await csv('ZDA'), await csv('')];
+    const found = [await csv('HDT'), await csv('ZDA'), await csv('')], note = p.$('rawCsvNote').textContent;
+    await p.$('valuesCsv').onclick();
+    return { found, notes: [note, p.$('valuesNote').textContent] };
   },
   // The ninth file cannot be read while seven others are still on their way: the reason stays, no progress is written over it.
   async progress() {

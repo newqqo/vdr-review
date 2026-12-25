@@ -176,9 +176,10 @@ def exercise(browser, html: Path, source: Path) -> None:
         page.locator("#reviewHandoff").click()
         assert page.locator("#handoffDialog").is_visible()
         assert page.locator("#handoffPreview .audit-table tbody tr").count() == 2
-        assert page.locator("#handoffPreview .audit-metrics strong").first.inner_text() == "1"
-        # First what is still open: the line from the subtitles. What a button did is said here, in front of the page.
-        assert page.locator("#handoffPreview .audit-state").inner_text() == page.evaluate("VDRI18n.t('report.left',{n:1})")
+        assert page.locator("#handoffPreview .audit-table tbody td").first.inner_text() == "1"
+        # First what is still to do: the line from the subtitles is to be confirmed and has no speaker. What a button did is said here, in front of the page.
+        assert not cues[0]["spk"]
+        assert page.locator("#handoffPreview .audit-state li").all_inner_texts() == page.evaluate("['left','noSpeaker'].map(key=>VDRI18n.t('report.'+key,{n:1}))")
         with page.expect_download() as report:
             page.locator("#exReport").click()
         assert report.value.failure() is None

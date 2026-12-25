@@ -19,7 +19,7 @@ function page({ A1 = [], A2 = [], typing = null, chosen = 'A1', ...host } = {}) 
   const $ = p.$ = id => nodes[id] ??= { textContent: '', innerHTML: '', disabled: false, open: false, on: {}, ownerDocument, addEventListener(type, f) { this.on[type] = f; }, click() { p.calls.push('press ' + id); },
     showModal() { this.open = true; }, close() { this.open = false; this.onclose(); } };
   const rec = { au: { pause: () => p.calls.push('pause') }, sel: { value: chosen }, channels: ['A1', 'A2', 'A3'], NAME: 'SYNTHETIC', dur: 60, investigationEventsCsv: () => 'events',
-    exportRange: { channels: () => ['A1'], seconds: () => [10, 20] }, exportClip: async (...asked) => { p.calls.push(asked); },
+    exportRange: { channels: () => ['A1'], seconds: () => [10, 20] }, exportClip: async (...asked) => { p.calls.push(asked); return asked[3] ? 'enhanced.zip' : 'original.zip'; },
     bundleEntries: async (channels, deliver) => { p.calls.push([...channels, $('exBundle').disabled]);
       await deliver(channels.map(ch => ({ name: ch + '.wav', data: new Uint8Array([1]) })), async () => {}, channels.map(channel => ({ channel, zero_filled_samples: 0, output_wav_sha256: 'c'.repeat(64) })), []); }, ...host };
   const now = () => ({ version: 4, recording_id: 'a'.repeat(64), t0_utc: '2030-01-01T00:00:00.000Z', tz_hours: 0, saved_at: '2030-01-01T01:00:00.000Z', state, spks: ['Pilot'], uid: 99, spkColor: {}, extra: {} });
@@ -44,6 +44,19 @@ const cases = {
     }
     return out;
   },
+  // With nothing typed there is no sheet, neither from "Export" nor from the check; a line without words is nothing. One that is still being typed is on it.
+  async nothing() {
+    const press = async (id, more) => { const p = page(more); await p.$(id).onclick(); return [p.files.length, ...p.since()]; }, blank = line(1, 1, 2, ' ');
+    return { none: await press('exSheet'), check: await press('exReport'), blank: await press('exSheet', { A1: [blank] }), typing: await press('exSheet', { typing: line(2, 3, 4, 'Hard port') }), unclear: await press('exSheet', { A1: [{ ...blank, st: 2 }] }) };
+  },
+  // The time of the accident stands on the sheet, also on the one in the package, and in no other file of it.
+  async accident() {
+    const p = page({ A1: [line(1, 1, 2, 'Hard port')], incident: (T0 + 30) * 1000 }), zip = PROJECT.zipEntries; let inside;
+    PROJECT.zipEntries = async list => { inside = list; return zip(list); };
+    await p.$('exSheet').onclick(); await p.$('exBundle').onclick();
+    const text = data => typeof data === 'string' ? data : '', single = await p.files[0].blob.text();
+    return { head: /<p class="period">(.*?)<\/p>/.exec(single)[1], same: /<p class="period">(.*?)<\/p>/.exec(inside.find(e => e.name.endsWith('.html')).data)[1], named: inside.filter(e => /事故|incident|00:00:30/i.test(text(e.data))).map(e => e.name) };
+  },
   // The table to paste: all lines, those of the channels and the range chosen in "Export", none, and with no channel ticked.
   async copying() {
     const lines = { A1: [line(1, 1, 2, 'before'), line(2, 9, 11, 'over the edge'), line(3, 12, 13, 'inside'), line(4, 20, 21, 'after')], A2: [line(5, 12, 13, 'other channel')] };
@@ -60,7 +73,7 @@ const cases = {
   // The handover check: when it opens, which keys it leaves to the page, and what it shows after a change of language and when it is closed.
   check() {
     const p = page({ A1: [line(1, 1, 2, 'Hard port')], typing: line(2, 3, 4, 'Hard port, sir') }), dialog = p.$('handoffDialog'), shown = () => p.$('handoffPreview').innerHTML;
-    const count = () => /<strong>(\d+)<\/strong>/.exec(shown())?.[1], key = (name, more = {}) => { let stopped = false; dialog.onkeydown({ key: name, ...more, stopPropagation() { stopped = true; } }); return stopped; };
+    const count = () => /<td>(\d+)<\/td>/.exec(shown())?.[1], key = (name, more = {}) => { let stopped = false; dialog.onkeydown({ key: name, ...more, stopPropagation() { stopped = true; } }); return stopped; };
     p.handin.refreshLanguage(); p.composing = true; p.$('reviewHandoff').onclick();
     const out = { composing: [dialog.open, shown(), p.since()[0]] };
     p.composing = false; dialog.scrollTop = 90; p.$('handoffSaid').textContent = 'from before'; p.$('reviewHandoff').onclick();

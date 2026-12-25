@@ -31,6 +31,19 @@ def test_a_file_has_the_line_still_being_typed_and_its_name_is_told_long_enough(
         assert r[key]["since"] == [["finish"], ["已下載 " + r[key]["name"] + SEEN + more, 12]]
 
 
+def test_with_nothing_typed_no_empty_sheet_is_downloaded():
+    r, said = case("nothing"), [0, ["finish"], ["本時段尚無逐字稿", 12]]
+    assert r["none"] == r["check"] == r["blank"] == said
+    # The line still being typed counts, and so does one that nobody could make out.
+    assert [r[key][0] for key in ("typing", "unclear")] == [1, 1] and all(r[key][2][0].startswith("已下載 SYNTHETIC_核聽表.html") for key in ("typing", "unclear"))
+
+
+def test_the_accident_is_named_on_the_sheet_and_not_written_into_the_case():
+    r = case("accident")
+    assert r["head"] == r["same"] == "2030-01-01 00:00:00 – 00:01:00 UTC+00:00<br>事故 00:00:30 · 1 句，00:00:01–00:00:02"
+    assert r["named"] == ["核聽表.html"]
+
+
 def test_the_table_to_paste_has_all_lines_or_those_of_the_range_and_the_channels_ticked():
     r = case("copying")
     # In order of time over all channels; of the range whatever is spoken in it, whole, also over its edge.
@@ -43,9 +56,10 @@ def test_the_table_to_paste_has_all_lines_or_those_of_the_range_and_the_channels
 
 def test_the_sound_of_a_line_has_half_a_second_more_on_both_sides_within_the_period():
     r = case("clip")
-    assert r["middle"] == [[["A2", 9.5, 12.5, False]], ["已匯出原音摘錄與來源說明", 6]]
+    # The answer names the file, as after every other download.
+    assert r["middle"] == [[["A2", 9.5, 12.5, False]], ["已下載 original.zip" + SEEN, 12]]
     assert r["beginning"][0] == [["A2", 0, 2.5, False]]
-    assert r["end"] == [[["A2", 57.5, 60, True]], ["已匯出加強聆聽摘錄與來源說明", 6]]
+    assert r["end"] == [[["A2", 57.5, 60, True]], ["已下載 enhanced.zip" + SEEN, 12]]
     # A line outside the period has no sound here; a cancelled export is no failure.
     assert r["outside"] == [[], ["摘錄失敗：本句不在已載入錄音時段內", 6]]
     assert r["cancelled"] == [[], ["已取消匯出，未送出下載。", 6]] and r["failed"] == [[], ["摘錄失敗：made up", 6]]
@@ -77,7 +91,7 @@ def test_the_package_holds_every_file_in_order_and_says_what_became_of_it():
     # The page may bring a large file in its own way.
     made, saved = r["own"]
     assert made["files"] == [] and made["inside"] == r["one"]["inside"] and saved == [[zipped.format("A2"), True]]
-    for key, said in (("cancelled", "已取消匯出，未送出下載。"), ("failed", "成果包匯出失敗，未宣告完成：made up")):
+    for key, said in (("cancelled", "已取消匯出，未送出下載。"), ("failed", "調查成果匯出失敗：made up")):
         assert r[key]["inside"] is None and r[key]["files"] == [] and r[key]["free"] and r[key]["since"][1] == [said, 12], key
 
 

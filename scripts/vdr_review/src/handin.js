@@ -23,13 +23,14 @@ const CLIP_ROOM = 0.5;
 /** @typedef {{ name: string, data: any }} Entry a file of the package */
 /**
  * What is used of the recording as editor.js was given it, read at the time of use: the player, the menu of the channel, the channels, the
- * name of the files, the length of the period; the ship's values, the notes without a time and the events of the period, what is chosen in
- * "Export"; and the sound files that export_wav.js makes. `later` gives a function that writes the events once the sound is ready.
+ * name of the files, the length of the period and the time of the accident (UTC ms, null when none was given); the ship's values, the notes
+ * without a time and the events of the period, what is chosen in "Export"; and the sound files that export_wav.js makes, `exportClip` with the
+ * name of its file. `later` gives a function that writes the events once the sound is ready.
  * @typedef {{
- *   au: { pause: () => void }, sel: { value: string }, channels: string[], NAME: string, dur: number,
+ *   au: { pause: () => void }, sel: { value: string }, channels: string[], NAME: string, dur: number, incident?: number | null,
  *   shipState?: any, unresolvedNotes?: () => number[], investigationEventsCsv: (later: boolean) => string | ((check: () => Promise<void>) => Promise<string>),
  *   exportRange: { channels: () => string[], seconds: () => number[] },
- *   exportClip: (ch: string, start: number, end: number, enhanced: boolean) => Promise<any>,
+ *   exportClip: (ch: string, start: number, end: number, enhanced: boolean) => Promise<string>,
  *   bundleFits?: (channels: string[]) => boolean, downloadArchive?: (name: string, blob: Blob) => void,
  *   bundleEntries: (channels: string[], deliver: (entries: Entry[], check: () => Promise<void>, receipts: any[], missing: { channel: string, error: any }[]) => Promise<void>) => Promise<any>,
  * }} Recording
@@ -67,9 +68,11 @@ function create({ $, rec, write, say, named, sound, time, work }) {
   const texts = TEXTS.create({ lines: work.lines, channels: CH, name: () => rec.NAME, duration: () => rec.dur, offset: time.offset, elapsed: time.elapsed, date: time.date,
     gaps: sound.gaps, pending: sound.pending, ship: () => rec.shipState });
   const reviewSheet = (/** @type {any} */ data, channels = CH) => REPORT.summarize(data, { channels, name: rec.NAME, named,
-    duration: rec.dur, unresolved: rec.unresolvedNotes?.() || [] });
+    duration: rec.dur, incident: rec.incident, unresolved: rec.unresolvedNotes?.() || [] });
   $('exReport').onclick = $('exSheet').onclick = () => {
     work.finish(); const sheet = reviewSheet(work.now());
+    // An empty sheet would look as if the work were lost.
+    if (!sheet.rows.some(REPORT.filled)) { answer(() => tr('copyNone')); return; }
     save(rec.NAME + '_' + sheet.text('sheet'), REPORT.printable(sheet), 'text/html;charset=utf-8', 'sheetExported');
   };
   async function copyLines(/** @type {any} */ sheet) {
@@ -104,8 +107,7 @@ function create({ $, rec, write, say, named, sound, time, work }) {
     return { said, sounds: rec.bundleFits?.(all) === false ? [all.includes(sel.value) ? sel.value : all[0]] : all };
   }
   function previewHandoff() {
-    const { said, sounds } = packed();
-    $('handoffPreview').innerHTML = REPORT.overview(reviewSheet(work.now()), sounds, said.map(([x]) => x));
+    $('handoffPreview').innerHTML = REPORT.check(reviewSheet(work.now()), packed().sounds);
   }
   $('reviewHandoff').onclick = () => {
     if (work.composing()) return;
@@ -154,8 +156,8 @@ function create({ $, rec, write, say, named, sound, time, work }) {
     try {
       const start = Math.max(0, c.start - CLIP_ROOM), end = Math.min(rec.dur || Infinity, c.end + CLIP_ROOM);
       if (end <= start) throw editorError('clipOutside');
-      await rec.exportClip(ch, start, end, enhanced);
-      say(() => tr(enhanced ? 'clipEnhanced' : 'clipOriginal'));
+      const name = await rec.exportClip(ch, start, end, enhanced);
+      say(() => tr('exported', { name }), 12);
     } catch (e) { say(() => e.uiKey === 'exportCancelled' ? errorText(e) : tr('clipFailed', { message: errorText(e) })); }
   }
 
