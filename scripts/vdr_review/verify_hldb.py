@@ -173,6 +173,7 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         result["export"] = {"entries": len(receipts) + 1, "decoder_records": len(manifest["decoder_records"])}
         assert_bounded(diagnostic(page)["stats"], page=page)
         # Choosing the same folder again compares no recording, only digest.txt and the settings files.
+        page.reload()   # a page holds one recording: "Change folder" opens it anew
         page.locator("#fdir").set_input_files(made["folder"])
         wait_until(page, lambda: page.locator("#dirsum").get_attribute("aria-busy") is None
                    and "HLD-B" in page.locator("#dirsum").inner_text(), "index again", timeout=120)

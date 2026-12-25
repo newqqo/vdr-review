@@ -20,7 +20,7 @@ function page(sound, folder = null) {
   const fire = (id, type, target) => Promise.all(($(id).on[type] || []).map(f => f({ target })));
   $('loadpane').querySelectorAll = () => INPUTS.map($); $('span').value = '30'; $('loadcancel').hidden = $('mainpane').hidden = true;
   globalThis.VDR = { findSources: async () => [], indexEntries: async () => ({ audio: { A1: sound }, logs: [], unsupportedLogs: [] }), listedPath: () => true, recognizedPath: () => true };
-  globalThis.VDRLocal = { canRemember: () => !!folder, listFolders: async () => [folder], available: () => false, folderKey: async () => 'key', updateFolder: async (id, x) => { calls.push(['folder', id, x]); },
+  globalThis.VDRLocal = { canRemember: () => !!folder, listFolders: async () => folder ? [folder] : [], available: () => false, folderKey: async () => 'key', updateFolder: async (id, x) => { calls.push(['folder', id, x]); },
     walkFolder: async () => [{ path: 'E/a', size: 1, modified: 1 }] };
   const tr = (key, p) => I.t('appui.' + key, p), shown = ms => new Date(ms + zone * 1000).toISOString().replace('T', ' ').replace(/(\.000)?Z$/, '');
   const start = Start.create({ $, tr, esc: String, text: (id, key, p) => { $(id).textContent = tr(key, p); }, html: (id, render) => { $(id).textContent = render().replace(/<br>/g, '\n').replace(/<[^>]*>/g, ''); },

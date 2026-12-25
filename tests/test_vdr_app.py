@@ -1086,6 +1086,7 @@ def test_folder_permission_storage_and_listing_completions_cannot_overwrite_newe
     code = r"""
 const assert=require('node:assert/strict');
 const S={},P={selection:0},seen=[],errors=[],progress=[],listeners={},typedEarly=new Set(),reading=()=>false;
+const stillChosen=selection=>{if(selection!==P.selection)throw Error('overtaken')},lock=()=>{};
 const dropRecording=()=>{},ReviewState={keptLines:()=>[]};
 const box={setAttribute(){},removeAttribute(){},addEventListener:(ev,fn)=>listeners[ev]=fn};
 const $=()=>box,VDR={listedPath:()=>true};
@@ -1119,7 +1120,7 @@ const VDRLocal={
   requestPermission(){throw Error('must not be called')}}}];
  const click=listeners.click({target:{closest:q=>q==='[data-recent]'?{dataset:{recent:0}}:null}});
  await openHandle({name:'last'},{});
- oldProgress(500);late.reject(new Error('old listing'));
+ assert.throws(()=>oldProgress(500),/overtaken/);late.reject(new Error('old listing'));
  permission.resolve('denied');
  await Promise.all([older,click]);
  assert.deepEqual(seen,[[1,['new']],[3,['last']]]);
