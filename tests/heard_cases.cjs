@@ -19,6 +19,8 @@ const cases = {
       all: H.phrases(env, null, RATE, 0, 20), unread: H.phrases(env, known, RATE, 7, 20), clipped: H.phrases(env, null, RATE, 1.5, 3.6),
       none: [H.phrases(null, null, RATE, 0, 20), H.phrases(env, null, RATE, 5, 5), H.phrases(env, null, RATE, 30, 40)],
       without: H.without([[1, 3], [4, 6]], [[2, 4.5], [5.8, 9]]),
+      // As it is in a long case: thousands of lines lie elsewhere.
+      among: H.without([[1, 3], [4, 6]], [...Array.from({ length: 5000 }, (_, i) => [10 + i, 10.5 + i]), [2, 4.5], [5.8, 9]]),
     });
   },
   heard() {

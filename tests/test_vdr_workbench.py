@@ -902,6 +902,97 @@ def test_row_reuse_matches_a_full_render_after_filter_edit_reorder_and_undo():
     assert result["reused"] and result["withNote"] and result["counted"] and result["removed"]
 
 
+KEPT_ROWS = r"""
+ const list=$('edlist'),q=$('edq'),data=doc();
+ const html=Object.getOwnPropertyDescriptor(Element.prototype,'innerHTML');let written=0;
+ Object.defineProperty(Element.prototype,'innerHTML',{...html,set(s){
+  if(s.includes('class="tx"'))written++;
+  this.tx=this.number=this._badge=this._button_play=null;
+  html.set.call(this,s);
+ }});
+ list.removeChild=function(row){const i=this.children.indexOf(row);if(i<0)throw Error('missing');this.children.splice(i,1)};
+ list.insertBefore=function(row,target){
+  if(this.children.includes(row))this.removeChild(row);
+  this.children.splice(this.children.indexOf(target),0,row);row.parentNode=this;
+ };
+ const query=Element.prototype.querySelector;
+ Element.prototype.querySelector=function(s){
+  if(s==='.eno')return this.number||(this.number={textContent:this.innerHTML.match(/class="eno">([^<]+)/)[1]});
+  return query.call(this,s);
+ };
+ const snapshot=()=>JSON.stringify([cueIndicators(),list.children.map(r=>[
+  r.dataset.id,r.dataset.ch,r.className,r.querySelector('.tx').value,r.querySelector('.eno').textContent,r.attrs['aria-current'],
+  r.querySelector('.etime').textContent,r.querySelector('.etime').attrs,r.innerHTML.replace(/class="eno">#\d+/,'class="eno">#')])]);
+ const fresh=()=>{const view=snapshot();editor.render();return snapshot()===view;};
+"""
+
+
+def test_rows_come_back_after_a_filter_and_another_choice_of_channels():
+    result = in_row_workbench("(async()=>{" + KEPT_ROWS + r"""
+ data.state.A1=Array.from({length:60},(_,i)=>({...cue,id:i+1,start:4*i,end:4*i+3,text:'word '+i,st:i%8===3?2:1}));
+ data.state.C1=Array.from({length:40},(_,i)=>({...cue,id:i+61,start:5*i+1,end:5*i+3,text:'reply '+i}));
+ data.uid=101;au.mix={extra:['C1']};await load(data);await settle();
+ const out={};
+ // What a step does and undoes again: how many rows were written, and whether the list is as one made anew.
+ const there=async(name,go,back)=>{
+  const before=new Map(list.children.map(r=>[r.dataset.id,r]));go();await settle();
+  const less=list.children.length;written=0;back();await settle();
+  out[name]=[less,written,list.children.length,list.children.filter(r=>before.get(r.dataset.id)===r).length,fresh()];
+ };
+ await there('search',()=>{q.value='word 2';q.oninput();},()=>{q.value='';q.oninput();});
+ await there('nothing found',()=>{q.value='nowhere';q.oninput();},()=>{q.value='';q.oninput();});
+ await there('mark',()=>{$('edflt').value='unclear';$('edflt').onchange();},()=>{$('edflt').value='all';$('edflt').onchange();});
+ // Another one of the channels heard is the chosen one: the same lines are listed.
+ written=0;const first=subtitleRow(20);
+ au.mix={extra:['A1']};sel.value='C1';sel.events.change({});await settle();
+ out.chosen=[written,first===subtitleRow(20),fresh()];
+ // Only the channel chosen: its rows no longer name it. The rows of the other one come back as they were.
+ const theirs=subtitleRow(20);
+ au.mix={extra:[]};audioEvent('mixchange');await settle();
+ out.only=[list.children.length,list.children.some(r=>r.dataset.ch||r.innerHTML.includes('class="ech"')),fresh()];
+ editor.render();au.mix={extra:['A1']};audioEvent('mixchange');await settle();
+ const again=subtitleRow(20);au.mix={extra:[]};audioEvent('mixchange');au.mix={extra:['A1']};written=0;audioEvent('mixchange');await settle();
+ out.all=[written,theirs!==again&&again===subtitleRow(20),fresh()];
+ console.log(JSON.stringify(out));
+})().catch(e=>{console.error(e);process.exitCode=1});
+""")
+    # Listed again without being written, but for the line at the playhead: it showed more than its line.
+    assert result == {
+        "search": [11, 1, 100, 100, True],
+        "nothing found": [0, 1, 100, 100, True],
+        "mark": [8, 1, 100, 100, True],
+        "chosen": [1, True, True],
+        "only": [40, False, True],
+        "all": [41, True, True],
+    }
+
+
+def test_a_row_that_showed_more_than_its_line_comes_back_plain():
+    result = in_row_workbench("(async()=>{" + KEPT_ROWS + r"""
+ ctx.ENV.A1.fill(200,40,50);ctx.ENV.A1.fill(200,60,72);known.A1.fill(1);
+ data.state.A1=Array.from({length:12},(_,i)=>({...cue,id:i+1,start:100+4*i,end:103+4*i,text:'word '+i,st:1}));data.uid=13;
+ await load(data);await settle();
+ const search=async text=>{q.value=text;q.oninput();await settle();};
+ // The line being played, then the one selected, each hidden by a search and past it when the search ends.
+ au.currentTime=101;await au.play();await settle();
+ const played=subtitleRow(1).className;await search('word 7');audioTime=110;audioEvent('timeupdate');await search('');
+ const after=subtitleRow(1).className,now=subtitleRow(3).className;au.pause();
+ selectCue(5);const chosen=subtitleRow(5).className;await search('word 7');selectCue(8);await search('');
+ const left=[subtitleRow(5).className,subtitleRow(8).className];
+ // A line typed for the same speech has moved the one before: that lights up once, not again after a search.
+ document.activeElement=composer;au.currentTime=9;await settle();await au.play();audioTime=19;audioEvent('timeupdate');au.pause();
+ type('one two');key();type('three four');key();await settle();
+ const lit=()=>list.children.filter(r=>/\bmoved\b/.test(r.querySelector('.etime').className||'')).length;
+ const before=lit();await search('word');await search('');
+ console.log(JSON.stringify({played,after,now,chosen,left,lit:[before,lit()],rows:list.children.length}));
+})().catch(e=>{console.error(e);process.exitCode=1});
+""")
+    assert result["played"].split() == ["er", "cur", "is-playing"] and result["after"] == "er"
+    assert result["now"].split() == ["er", "cur", "is-playing"]
+    assert result["chosen"].split() == ["er", "act"] and [x.split() for x in result["left"]] == [["er"], ["er", "act"]]
+    assert result["lit"] == [1, 0] and result["rows"] == 14
+
+
 def test_long_transcript_playback_and_middle_composition_match_full_render():
     result = in_row_workbench(r"""
 (async()=>{
