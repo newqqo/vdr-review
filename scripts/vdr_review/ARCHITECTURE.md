@@ -34,6 +34,7 @@ English version below.
 | | `areas.js`、`layout.js` | 版面的分區樹：分割、互換、移除、比例與版面檔（可在 Node 測試）；依樹放置各面板，管分隔線、頁籤、放大與偏好。面板只改位置，不搬動節點。 |
 | | `second.js` | 第二個視窗：把逐字稿以外的面板節點搬過去，同步樣式、語言與夜間配色，轉送按鍵與地圖拖曳；關閉時搬回原位。 |
 | | `editor.js` | 逐字稿編輯面板。 |
+| | `lines.js` | 句子的編輯：分割、合併、依標點或聲音拆句、抽出、補覆誦、疊話、修剪，覆誦與原句的關係，以及復原時改了什麼。只改句子；按鈕、選取、訊息與存檔在 `editor.js`。純函式，可在 Node 測試。 |
 | | `waves.js` | 逐字稿上方的句子條、各聲道的波形與有聲段：畫圖、同一頁的時間範圍、點選與拖曳起訖。句子與播放怎麼變由 `editor.js` 決定。可在 Node 載入。 |
 | | `srt.js` | 匯入字幕：讀 SRT 檔、依音檔說明或手動輸入的起點對到錄音的時間，以及加入前確認的面板。句子由 `editor.js` 一次加進逐字稿。可在 Node 載入。 |
 | | `heard.js` | 一段聲音裡有哪幾句話，以及幾句文字怎麼分這段時間。純函式，可在 Node 測試。 |
@@ -146,6 +147,7 @@ the build and tests work, and where a new VDR format plugs in. See [GUIDE.en.md]
 | | `areas.js`, `layout.js` | The tree of areas in a layout: split, swap, remove, proportions and the layout file (loads in Node); places the panels by that tree and handles dividers, tabs, enlarging and preferences. Panels change position only; their nodes are never moved. |
 | | `second.js` | The second window: moves the nodes of any panel but the transcript there, keeps styles, language and night colors the same, passes on keys and map drags, and puts the panels back when it closes. |
 | | `editor.js` | The transcript editor. |
+| | `lines.js` | What an edit does to the lines: splitting, joining, by punctuation or by sound, words taken out, readbacks, two people at once, silence cut off, the link from a readback to its line, and what a step back changed. The buttons, the selection, the messages and saving are in `editor.js`. Pure functions, testable in Node. |
 | | `waves.js` | The strip of lines above the transcript, the waveform of every channel and the parts with sound: drawing, the page of time they share, clicks, and dragging a start or end. What happens to the lines and the player is up to `editor.js`. Loads in Node. |
 | | `srt.js` | Subtitles read in: the SRT file, its place in the recording (from the record beside an exported sound file, or a start typed by hand), and the panel to check before they are added. `editor.js` puts the lines into the transcript, all at once. Loads in Node. |
 | | `heard.js` | Which phrases a piece of sound holds, and how several lines share it. Pure functions, testable in Node. |
