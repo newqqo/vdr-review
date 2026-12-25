@@ -33,6 +33,17 @@ const cases = {
       nav: { points: { hdg: { t: [...every(1, 900, 1200), ...every(1, 1300, 1800)].map(t => t + late) } } }, radarUnits: [{ frames: [...every(1, 900, 1400), ...every(1, 1500, 1800)].map(recv => ({ recv: recv + late })) }] });
     return [...shown.matchAll(/data-t="([^"]*)"[^>]*title="([^"]*)"/g)].map(m => [+m[1], m[2]]);
   }),
+  /** Folded up, nothing is looked through; opened, it is, and a correction of the clock then needs no second look at the reports. */
+  folded: () => {
+    let shown = '', reads = 0, start = 1000000; const listeners = [], tool = { open: false, addEventListener: (type, f) => { if (type === 'toggle') listeners.push(f); } }, turn = open => { tool.open = open; for (const f of listeners) f(); };
+    const chart = C.create({ $: id => id === 'streamDetails' ? tool : { style: { setProperty() {} } }, tr: (key, p) => p ? Object.values(p).join(' ') : key, esc: String, html: (_, draw) => { shown = draw(); }, fmtClock: s => String(Math.round(s)), fmtDur: s => s + 's',
+      seekTicks: () => ({ times: [], label: String }), chLabel: String, screenLabel: () => 'RADAR', S: { cls: { audio: {} } }, CHS: {}, DUR: 600, timeAt: place => start / 1000 + place, reviewStart: () => start, tz: () => 0, au: { currentTime: 0, addEventListener() {} },
+      nav: { points: { get hdg() { reads++; return { t: [...every(1, 900, 1200), ...every(1, 1300, 1800)] }; } } }, radarUnits: [] });
+    const gap = () => +(shown.match(/data-t="([^"]*)"/)?.[1] ?? -1), steps = [[gap(), reads]], step = () => steps.push([gap(), reads]);
+    start += 60000; chart.render(); step();
+    turn(true); step(); start += 60000; chart.render(); step(); turn(false); start -= 60000; chart.render(); step(); turn(true); step();
+    return steps;
+  },
   share: () => [C.share([], 600), C.share([[0, 60]], 600), C.share([[0, 0.1]], 600), C.share([[0, 600]], 600), C.share([], 0)],
   instruments: () => {
     const records = [];

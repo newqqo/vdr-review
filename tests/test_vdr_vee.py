@@ -527,6 +527,13 @@ def test_chart_records_give_each_ecdis_screen_the_charts_in_use(made):
     assert r["broken"] == r["notScreen"] == r["notText"] == "core.vdr.screenFormat"
 
 
+def test_charts_of_a_moment_are_the_last_of_that_source_and_the_records_are_ordered_once():
+    r = node("chartsInUse")
+    # Nothing before the first; of two at one time the later in the file; a record that was not understood changes nothing.
+    assert r["seen"] == ["", "B", "B", "C", "C", "Z", ""]
+    assert r["looks"], "a thousand pictures do not look through a thousand records each"
+
+
 def test_kept_index_is_reused_and_a_changed_one_is_read_again(made):
     r = node("cache",
              P=made["file"])

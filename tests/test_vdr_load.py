@@ -492,3 +492,9 @@ def test_a_video_that_is_stopped_leaves_nothing_open_and_its_sound_goes_before_t
 
 def test_an_index_is_used_also_when_the_browser_has_no_room_left():
     assert case("noRoom") == {"first": 20, "second": 0, "full": 0}
+
+
+def test_chart_records_are_read_as_many_at_a_time_as_the_pictures():
+    r = case("chartRecords")
+    assert r["message"] == "完成" and r["peak"] == r["limit"] > 1
+    assert r["errors"] == list(range(30)) and r["kinds"] == ["core.vdr.screenFormat"]     # each one is named, in its order

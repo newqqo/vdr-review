@@ -57,3 +57,9 @@ def test_a_correction_moves_the_instruments_along_the_bar_and_keeps_their_times(
     heading, picture = "00:19:59 00:21:40 101 s", "00:23:19 00:25:00 101 s"
     # Reports 0.97 s into a second: the gap is named after that second, not the next.
     assert case("corrected") == [[[at, heading], [at + 200, picture]] for at in (199, 139, 259)] + [[[199.97, heading], [399.97, picture]]]
+
+
+def test_a_tool_that_is_folded_up_looks_through_no_reports():
+    # Seconds from the start of the window to the gap, and how often the reports were looked at: folded up, after a correction of the
+    # clock, opened, corrected, corrected while folded up, opened again.
+    assert case("folded") == [[-1, 0], [-1, 0], [139, 1], [79, 1], [79, 1], [139, 1]]

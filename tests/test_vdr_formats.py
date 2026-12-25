@@ -1518,7 +1518,7 @@ const S={csv:{tracks:{A:[[1000,0,-179.99927]],B:[[1100,0,-179.99927]]}}};
 let mode='vdr-first', clock=0;
 const $=id=>({value:mode}), esc=x=>x, candidateLabels=()=>{}, reviewStart=()=>clock,reviewEnd=()=>clock+4000;
 """
-    script += app_section("function refreshCandidates(", "function candidateLabels()", "view_vessels.js")
+    script += app_section("let listed = ", "function candidateLabels()", "view_vessels.js")
     script += """
 function choose(value){mode=value;refreshCandidates();return cands.map(([k,d])=>[k,Math.round(d)]);}
 const auto=choose('vdr-first'), vdr=choose('vdr'), csv=choose('gatehouse');
