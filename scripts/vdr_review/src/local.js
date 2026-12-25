@@ -183,42 +183,68 @@ async function clearAll() {
 
 // Lists a remembered folder like the folder input does: paths start with the folder's own name. Only files
 // the indexer reads are opened; the rest are listed by name, so photos and radar frames cost nothing.
+// Some recorders make a folder for every minute, and a network drive answers each question late: the next folders are
+// therefore listed, and their files opened, while earlier ones are still awaited. They are asked for in the depth-first
+// order of the folders, and entries, progress and errors are handed on strictly in that order.
+const LISTED_AHEAD = 8, OPENED_AHEAD = 64;
 async function walkFolder(handle, isRecognized, onCount) {
-  const entries = [];
+  const entries = [], turns = [];
+  let listing = 0, opening = 0, failed = false, delivered = Promise.resolve(), stop;
+  const stopped = new Promise(done => { stop = () => { failed = true; done(); }; });
   async function list(dir) {
     const files = [], dirs = [];
     for await (const [name, child] of dir.entries()) (child.kind === 'directory' ? dirs : files).push([name, child]);
     return { files, dirs };
   }
-  let pending = 0;
-  async function walk({ files, dirs }, prefix, depth) {
-    await Promise.all(files.map(async ([name, child]) => {
+  async function look(path, child) {
+    const file = await child.getFile();
+    return { path, file, size: file.size, modified: file.lastModified };
+  }
+  // The files of one folder together, whatever their number. They are handed on once those of the folders before are.
+  function open(files, prefix) {
+    const others = [], looks = [];
+    for (const [name, child] of files) {
       const path = prefix + '/' + name;
-      if (!isRecognized(path)) { entries.push({ path, file: null, size: null }); return; }
-      const file = await child.getFile();
-      entries.push({ path, file, size: file.size, modified: file.lastModified });
-    }));
-    if (onCount) onCount(entries.length);
+      if (isRecognized(path)) looks.push(look(path, child));
+      else others.push({ path, file: null, size: null });
+    }
+    const before = delivered, found = Promise.all(looks);
+    opening += looks.length;
+    delivered = (async () => {
+      await before;
+      const opened = await found;
+      opening -= opened.length;
+      for (const e of others) entries.push(e);
+      for (const e of opened) entries.push(e);
+      if (onCount) onCount(entries.length);
+    })();
+    found.catch(stop); delivered.catch(stop);
+    turns.push(delivered);
+  }
+  async function walk({ files, dirs }, prefix, depth) {
+    // After a file that cannot be opened, or a report that stops the walk, nothing further is asked for: the first
+    // folder with an error ends it here.
+    while (turns.length && (failed || opening >= OPENED_AHEAD)) await turns.shift();
+    open(files, prefix);
     if (depth >= 12) return;
-    // Hide directory enumeration latency in long runs of minute folders.
-    // Open files, report progress and propagate errors strictly in the
-    // original depth-first order. Siblings only buffer directory listings.
     // The parent consumes and releases one slot before descending,
     // so every level has room for at least its current child.
     const ready = [];
     let next = 0;
     for (const [name] of dirs) {
-      while (next < dirs.length && pending < 4) {
-        pending++;
+      while (next < dirs.length && listing < LISTED_AHEAD) {
+        listing++;
         ready.push(list(dirs[next++][1]).catch(error => ({ error })));
       }
-      const value = await ready.shift();
-      pending--;
-      if ('error' in value) throw value.error;
+      // The reason of a stop is told at once, not when a list that is slow to come has come.
+      const value = await Promise.race([ready.shift(), stopped]);
+      listing--;
+      if (failed || 'error' in value) { await delivered; throw value.error; }
       await walk(value, prefix + '/' + name, depth + 1);
     }
   }
   await walk(await list(handle), handle.name, 0);
+  await delivered;
   return entries;
 }
 
