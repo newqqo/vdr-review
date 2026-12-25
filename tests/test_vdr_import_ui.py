@@ -1115,6 +1115,22 @@ def test_a_case_file_that_is_gone_is_followed_by_one_of_another_name():
     assert result["moved"][:3] == [True, sorted(["第一句", "第二句", "第三句", "第四句", "同事的一句"]), False] and "moved.json" in result["moved"][3]
 
 
+def test_the_file_of_somebody_else_does_not_become_the_case_file_when_the_own_one_is_gone():
+    result = on_disk(OTHERS + r"""
+(async()=>{
+ const e=onDisk(''),picked=[];global.showSaveFilePicker=async o=>{picked.push(o.suggestedName);return e.handle;};
+ typed('第一句');await $('saveP').onclick();
+ const gone=async()=>{throw Object.assign(new Error('gone'),{name:'NotFoundError'});};Object.assign(e.handle,{getFile:gone,createWritable:gone});
+ typed('第二句');await $('saveP').onclick();
+ // Another person's work on the same recording: it never held the line saved here, and says nothing of it.
+ const other=onDisk(three(),'theirs.json'),was=other.text;await openDisk(other);$('projectImportMerge').onclick();
+ const f=onDisk('','new.json');global.showSaveFilePicker=async o=>{picked.push(o.suggestedName);return f.handle;};await $('saveP').onclick();
+ console.log(JSON.stringify({untouched:other.text===was,picked:picked.length,lines:f.lines().sort(),dirty:editor.dirty()}));
+})();
+""")
+    assert result == {"untouched": True, "picked": 2, "lines": sorted(["第一句", "第二句", "左舵十", "右滿舵", "雜音"]), "dirty": False}
+
+
 def test_a_browser_copy_that_cannot_be_read_is_put_aside_and_offered_later():
     copy = {"version": 4, "recording_id": "a" * 64, "t0_utc": "2026-01-01T00:00:00.000Z", "tz_hours": 8, "spks": [], "uid": 2, "extra": {},
             "state": {"A1": [{"id": 1, "start": 1, "end": 2, "text": "先前的一句", "spk": "", "st": 0, "orig": "", "origNo": None, "ovl": False}]}}
@@ -1236,6 +1252,47 @@ def test_joining_lines_keeps_the_overlap_mark_and_the_readback_of_the_second():
     assert result[1] == [["左舵十 左舵十 是", None, False]]
     assert result[2][1][0] == "乙 丙" and result[2][1][1] is None and result[2][0][1] == 2
     assert [r[0][0] for r in result[3:]] == ["左滿舵，快", "好（笑）", "航向２５０ ２５１ 度"]
+
+
+def test_a_line_that_is_not_on_the_page_is_not_joined():
+    # Outside the period, or hidden by the filter: nobody would see what the line became.
+    result = ui(r"""
+(async()=>{
+ const line=(id,start,text,st=1)=>({...cue,id,start,end:start+2,text,st,spk:''}),d=front(),act=a=>$('edtool').events.click({target:{closest:()=>({dataset:{a}})}});
+ ctx.dur=10;d.state.A1=[line(1,-5,'before the period'),line(2,1,'first'),line(3,4,'unclear',2),line(4,7,'last'),line(5,20,'after the period')];d.uid=6;await load(d);
+ const texts=()=>editor.state().A1.map(c=>c.text),out={};
+ selectId(2);act('mergeP');selectId(4);act('merge');out.outside=texts();
+ $('edflt').value='unclear';$('edflt').onchange();selectId(3);act('merge');act('mergeP');out.hidden=texts();
+ $('edflt').value='all';$('edflt').onchange();selectId(3);act('merge');out.shown=texts();
+ console.log(JSON.stringify(out));
+})();
+""")
+    whole = ["before the period", "first", "unclear", "last", "after the period"]
+    assert result["outside"] == result["hidden"] == whole and result["shown"] == ["before the period", "first", "unclear last", "after the period"]
+
+
+def test_the_question_before_clearing_a_channel_says_how_many_lines_of_the_whole_case_go():
+    # Most of them may lie outside the period on screen.
+    result = ui(r"""
+(async()=>{
+ const line=(id,start)=>({...cue,id,start,end:start+2}),d=front();ctx.dur=10;d.state.A1=[line(1,1),line(2,20),line(3,40)];d.uid=4;await load(d);
+ const asked=[];let answer=false;global.confirm=m=>{asked.push(m);return answer;};
+ $('edreset').onclick();const kept=editor.state().A1.length;answer=true;$('edreset').onclick();const left=editor.state().A1.length;$('edundo').onclick();
+ console.log(JSON.stringify({asked:asked[0],kept,left,back:editor.state().A1.length}));
+})();
+""")
+    assert result == {"asked": "清空 A1 聲道全案 3 句？可復原", "kept": 3, "left": 0, "back": 3}
+
+
+def test_a_file_that_is_no_case_file_is_refused_in_the_language_of_the_page():
+    result = ui(r"""
+(async()=>{
+ const refuse=async text=>{const said=[];global.alert=m=>said.push(m);await $('imJson').onchange({target:{files:[{name:'x.json',size:text.length,text:async()=>text}],value:'x'}});return said;};
+ console.log(JSON.stringify([await refuse('1\n00:00:01,000 --> 00:00:02,000\n'),await refuse('null'),await refuse('[1]')]));
+})();
+""")
+    assert [len(said) for said in result] == [1, 1, 1] and len({said[0] for said in result}) == 1
+    assert result[0][0].endswith("案件主檔格式不正確")
 
 
 def test_the_question_before_deleting_a_line_says_which_one():

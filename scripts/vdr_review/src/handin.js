@@ -91,7 +91,11 @@ function create({ $, rec, write, say, named, sound, time, work }) {
     sheet.rows = sheet.rows.filter(({ c }) => c.end > from && c.start < to);
     return sheet;
   });
-  $('exSrt').onclick = () => { work.finish(); save(texts.srtName(sel.value), texts.srt(sel.value), 'text/plain'); };
+  $('exSrt').onclick = () => {
+    work.finish();
+    const srt = texts.srt(sel.value);
+    if (srt) save(texts.srtName(sel.value), srt, 'text/plain'); else answer(() => tr('srtNone'));
+  };
   $('exCsv').onclick = () => {
     work.finish();
     const name = rec.NAME + tr('csvSuffix'), file = texts.csv()(PROJECT.yieldTask), send = (/** @type {Blob} */ blob) => { UTIL.download(name, blob); downloaded(name); };

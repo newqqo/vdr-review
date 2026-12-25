@@ -53,7 +53,7 @@ const messages = {
   speaker: ['講者','Speaker','話者','说话人'],
   cue: ['聽寫內容','Transcript','発話内容','听写内容'],
   note: ['筆記','Note','メモ','笔记'],
-  overlap: ['疊話','Overlap','同時発話','叠话'],
+  overlap: ['疊話','Overlap','同時発話','重叠发话'],
   repetition: ['覆誦來源待確認','Readback source pending','復唱元を要確認','复诵来源待确认'],
   readback: ['覆誦 {line}','Readback of {line}','{line} の復唱','复诵 {line}'],
   gap: ['涉及缺段','Includes a gap','欠損あり','涉及缺段'],

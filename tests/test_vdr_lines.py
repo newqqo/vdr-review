@@ -84,6 +84,7 @@ def test_stretches_of_sound_become_lines_and_take_the_sentences_in_turn():
     assert r["beside"] == [1, 3, None]
     assert (r["pause"], r["low"], r["click"]) == ([1, 2], 1, 1)
     assert r["single"] == [1, 3, None] and r["none"] == [0, 3, None]
+    assert [x[:2] for x in r["last"]] == [[10.1, 11.65], [11.9, 14]]
 
 
 def test_words_taken_out_begin_where_the_sound_is_and_end_before_the_next_line():
@@ -132,6 +133,8 @@ def test_joined_lines_keep_their_words_sources_marks_and_readback():
     assert r["longer"] == 20 and r["marks"] == [1, 2, 2, 0]
     assert (r["parts"], r["own"], r["source"], r["same"]) == ([{"orig": "p"}, {"orig": "q"}], False, "other.srt", "x")
     assert r["reads"] == [9, 8, None]
+    # The mark that what a line read back is gone, which nobody has looked at yet, stays.
+    assert r["lost"] == [{"previous_id": 7, "reason": "deleted"}] * 2 + [None]
 
 
 def test_lines_that_read_back_one_that_is_gone_follow_it_or_are_marked():

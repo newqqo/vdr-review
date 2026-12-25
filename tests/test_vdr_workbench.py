@@ -307,6 +307,19 @@ def test_elapsed_editor_inputs_round_rollover_and_reject_invalid_ranges():
     assert result["valid"] == 62.125 and not result["alerts"]
 
 
+def test_a_time_typed_for_a_line_lies_in_the_period_or_where_the_line_already_was():
+    # A later end made the waveform endless and moved the line behind all others. An imported line may reach over the edge.
+    result = in_workbench(r"""
+(async()=>{
+ const data=doc();data.state.A1=[{...cue,id:1,start:100,end:110},{...cue,id:2,start:598,end:640},{...cue,id:3,start:-3,end:4}];data.uid=4;await load(data);
+ const edit=(id,field,...values)=>values.map(value=>{selectCue(id);$(field).value=value;$(field).events.change({target:$(field)});const c=editor.state().A1.find(x=>x.id===id);return [c.start,c.end];});
+ console.log(JSON.stringify({end:edit(1,'te','20:00','10:00'),start:edit(1,'ts','10:00','09:59'),over:edit(2,'te','10:41','10:30'),before:edit(3,'te','-00:01','00:03'),said:$('edsave').textContent}));
+})();
+""")
+    assert result["end"] == [[100, 110], [100, 600]] and result["start"] == [[100, 600], [599, 600]]
+    assert result["over"] == [[598, 640], [598, 630]] and result["before"] == [[-3, 4], [-3, 3]]
+
+
 def test_reviewed_textarea_survives_automatic_save_and_selection_stays_intact():
     result = in_row_workbench(r"""
 (async()=>{
@@ -1559,6 +1572,25 @@ def test_late_repeat_of_a_seek_keeps_the_line_typed_after_it_but_a_new_seek_ends
     assert result["kept"] == "跳轉後開始打字" and not result["paused"]
     assert result["after"] == "" and result["count"] == 1
     assert result["cue"]["text"] == "跳轉後開始打字" and result["cue"]["start"] == 58 and result["cue"]["end"] == 59
+
+
+def test_a_line_typed_while_the_sound_of_a_jump_is_read_stays_one_line():
+    # The player tells such a jump twice: at once, and when its sound is there. When the sound cannot be read there is no second time.
+    result = in_workbench(r"""
+(async()=>{
+ const tell=(type,reason)=>{for(const fn of audioEvents[type]||[])fn({type,reason});};
+ await settle();au.currentTime=58;await au.play();
+ audioTime=130;tell('seeking','user');audioEvent('timeupdate');type('右舵');await settle();
+ audioTime=129.999999;tell('seeked','user');audioEvent('timeupdate');await settle();const open=composer.value;
+ type('右舵十五');audioTime=132;audioEvent('timeupdate');await settle();key();
+ const one=editor.state().A1.map(c=>[c.text,Math.round(c.start)]);
+ audioTime=200;tell('seeking','user');tell('error');type('回舵');await settle();au.currentTime=30;await settle();
+ console.log(JSON.stringify({open,one,after:composer.value,lines:editor.state().A1.map(c=>c.text)}));
+})();
+""")
+    assert result["open"] == "右舵" and result["one"] == [["右舵十五", 130]]
+    # A jump that comes after the failed one ends the line as ever.
+    assert result["after"] == "" and sorted(result["lines"]) == ["右舵十五", "回舵"]
 
 
 def test_player_seek_reason_distinguishes_user_channel_and_automatic_buffer():

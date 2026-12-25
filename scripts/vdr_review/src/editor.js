@@ -628,7 +628,9 @@ function updTool(){const c=find(active);placeTool();
  $('ts').value=c?fmtT2(c.start):'';$('te').value=c?fmtT2(c.end):'';timingLabel();
  const unclear=!!c&&HEARD.mark(c)==='unclear',mark=$('edUnclear');mark.classList.toggle('on',unclear);mark.setAttribute?.('aria-pressed',String(unclear));
  $('edConfirm').hidden=!c||!HEARD.open(c)||!!c.timing_review;
- const lines=c?linesOn(chOf(c.id)):[],at=lines.indexOf(c);for(const b of joins)b.disabled=!lines[at+(b.dataset.a==='merge'?1:-1)];}
+ const lines=c?linesOn(chOf(c.id)):[],at=lines.indexOf(c);for(const b of joins)b.disabled=!onPage(lines[at+(b.dataset.a==='merge'?1:-1)]);}
+/** A line of the list below; null for one outside the period or hidden by the search or the filter. */
+function onPage(c){return c&&renderedRows.has(c.id)?c:null;}
 function playCue(c){finishCompose();if(piece.plays(c.id)){au.pause();return}select(c.id);piece.take(c.id,PIECE.before(c),c.end);au.play()}
 function moveToCue(c){finishCompose();piece.free();au.currentTime=PIECE.before(c);}
 function playFromCue(c){finishCompose();select(c.id);piece.free();au.currentTime=PIECE.before(c);startPlaying();}
@@ -848,7 +850,7 @@ const EDITS={
   return {sort:true,show:c,say:()=>tr('splitPunctuation',{count:parts.length})};
  },
  wsplit({c,arr,i,ch}){
-  const {count,sentences,lines}=LINES.bySound(c,arr.filter(o=>o!==c),soundOf(ch),nextId);
+  const {count,sentences,lines}=LINES.bySound(c,arr.filter(o=>o!==c),soundOf(ch),ctx.dur||Infinity,nextId);
   if(!lines)return refuse('waveNotSplit',{count});
   arr.splice(i,1,...lines);
   return {sort:true,show:c,say:()=>tr('waveSplitDone',{count,parts:sentences,warning:sentences!==count?tr('splitMismatch'):''})};
@@ -887,7 +889,7 @@ function act(a){
  const c=find(active);
  if(!c&&a!=='add'){flash(()=>ui('action.chooseCue'));return;}
  if(a==='clip'||a==='clipE'){handIn.clip(c,chOf(c.id),a==='clipE');return;}
- const ch=a==='add'?lineChannel():chan(),arr=linesOn(ch),i=arr.indexOf(c),beside=a==='merge'?arr[i+1]:a==='mergeP'?arr[i-1]:null;
+ const ch=a==='add'?lineChannel():chan(),arr=linesOn(ch),i=arr.indexOf(c),beside=onPage(a==='merge'?arr[i+1]:a==='mergeP'?arr[i-1]:null);
  // The time of an imported line is settled first: what is made of it would take the wrong time along.
  if(!['setS','setE','del','add'].includes(a)&&(c.timing_review||beside?.timing_review)){flash(()=>tr('timingFirst'));return;}
  const heard=SOUND_FOR[a]?.(c);
@@ -1060,7 +1062,7 @@ au.addEventListener('play',()=>{revised=false;if(composeEntry)composeEntry.resum
 // A line clicked to hear it again keeps the cursor for a correction, until more was heard than that line: what is typed then is new.
 au.addEventListener('pause',()=>{const text=document.activeElement,c=!revised&&text?.classList?.contains?.('tx')?find(+text.closest('.er').dataset.id):null;
  if(c&&times.past(c))compose.focus({preventScroll:true});});
-for(const id of ['ts','te'])$(id).addEventListener('change',e=>{const c=find(active);if(!c)return;const v=parseT(e.target.value);if(v==null||!Number.isFinite(v)||(id==='ts'?v>=c.end:v<=c.start)){flash(()=>tr('invalidRange'));updTool();return}
+for(const id of ['ts','te'])$(id).addEventListener('change',e=>{const c=find(active);if(!c)return;const v=parseT(e.target.value);if(v==null||!Number.isFinite(v)||(id==='ts'?v>=Math.min(c.end,ctx.dur||Infinity):v<=Math.max(c.start,0)||v>Math.max(ctx.dur||Infinity,c.end))){flash(()=>tr('invalidRange'));updTool();return}
  snap();if(id==='ts')c.start=v;else c.end=v;touched(c);sortCues();save();render()});
 // Enter in a line, or its Confirm button: the line is right. An imported one leads on to the next to confirm;
 // otherwise, and with none left, back to typing.
@@ -1181,7 +1183,11 @@ au.addEventListener('timeupdate',e=>{const t=au.currentTime;if(e?.reason!=='jump
 const ownSeek=e=>!!e&&(e.reason==='buffer'||e.reason==='channel'||e.repeat); // the player's own, not a jump
 /** Whether a step led to that time. */
 function stepped(t){return nudgeAt!=null&&Math.abs(t-nudgeAt)<0.25;}
-function jumped(e){if(ownSeek(e))return;
+// A jump whose sound has to be read first is told twice, at once and when it is there: what is typed in between is one line.
+let reading=false;
+au.addEventListener('error',()=>{reading=false;});
+function jumped(e){const told=reading&&e?.type==='seeked';reading=e?.type==='seeking'&&!ownSeek(e);
+ if(told||ownSeek(e))return;
  piece.moved();
  const t=au.currentTime||0,step=stepped(t);
  if(!step){nudgeAt=null;finishCompose();}else if(composeEntry)composeEntry.resumed=true;
@@ -1475,14 +1481,15 @@ async function importFile(f,handle=null,generation=null,saving=false){
  try{if(f.size>VDRProject.MAX_PROJECT_BYTES)throw editorError('projectTooLarge');
   const text=await f.text();if(generation!==projectImportGeneration)return;
   if(new Blob([text]).size>VDRProject.MAX_PROJECT_BYTES)throw editorError('projectTooLarge');
-  const raw=JSON.parse(text.replace(/^\uFEFF/,'')),mark=await VDRProject.fileMark(text);let allowLegacy=false;
+  let raw=null,allowLegacy=false;try{raw=JSON.parse(text.replace(/^\uFEFF/,''));}catch(_){/* no case file: refused below, in the language of the page */}
+  const mark=await VDRProject.fileMark(text);
   if(generation!==projectImportGeneration)return;
-  if(raw.version===3){if(!confirm(tr('legacyV3Confirm')))return;allowLegacy=true;}
-  const d=raw.version===2?null:VDRProject.validateImport(raw,ctx.recordingId,{allowLegacy,...SAME});
+  if(raw?.version===3){if(!confirm(tr('legacyV3Confirm')))return;allowLegacy=true;}
+  const d=raw?.version===2?null:VDRProject.validateImport(raw,ctx.recordingId,{allowLegacy,...SAME});
   if(d?.extra&&ctx.extra.notes)d.extra.events=ctx.extra.notes(d.extra,d);
   // The browser had no room for what was replaced since the file was last opened or saved here: seen from the file itself.
   if(d&&unsure&&mark===opened){filed=leftAs=VDRProject.contents(d);replaced=d.replaced||[];unsure=false;}
-  const own=saving||!!mark&&mark===opened||files.lost()&&(raw.version===4||raw.version===5)||!!files.handle()&&await sameEntry(files.handle(),handle);
+  const own=saving||!!mark&&mark===opened||files.lost()&&!!d&&VDRProject.goesOnFrom(d,filed)||!!files.handle()&&await sameEntry(files.handle(),handle);
   if(!current())return;
   if(d&&await takenUp({raw,data:d,handle,mark,saving,own},current))return true;
   if(!current())return;
@@ -1581,7 +1588,7 @@ $('edclearcache').onclick=async()=>{
 $('edreset').onclick=()=>{
  finishCompose();
  if(!linesOn(sel.value).length){flash(()=>tr('channelEmpty'));return;}
- if(!confirm(tr('clearConfirm',{channel:sel.value})))return;
+ if(!confirm(tr('clearConfirm',{channel:sel.value,count:linesOn(sel.value).length})))return;
  snap(sel.value);
  const removed=new Set(linesOn(sel.value).map(c=>c.id));
  state[sel.value]=[];relink(removed);active=null;render();save();

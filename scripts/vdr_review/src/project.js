@@ -13,7 +13,7 @@ const MERGE = inNode ? require('./merge.js') : root.VDRMerge;
 /** @type {typeof import('./package.js')} */
 const PACKAGE = inNode ? require('./package.js') : root.VDRPackage;
 const { validateImport, createProject, migrateLegacyV2, checkRepetitions, serializeProject, createRecoveryWriter, MAX_PROJECT_BYTES, fail } = CASE_FILE;
-const { mergeProjects, contents, replacedSince } = MERGE;
+const { mergeProjects, contents, goesOnFrom, replacedSince } = MERGE;
 const { sha256, withChecksums, zipEntries, crc32, extendCrc32, Sha256, createChecksums, createWavBuilder, yieldTask, createYieldPoint, sortIndexRows, encodeIndex } = PACKAGE;
 const ui = (key, params) => I18N.t('core.' + key, params);
 function safeDownloadName(value) {
@@ -84,7 +84,7 @@ async function saveProject(options) {
   try { a.click(); } finally { root.setTimeout(() => root.URL.revokeObjectURL(url), 10000); }
   return { saved: false, downloaded: true, mode: 'download', handle: null, name, mark: await fileMark(text) };
 }
-const api = { validateImport, createProject, migrateLegacyV2, mergeProjects, contents, replacedSince, saveProject, fileMark, serializeProject, createRecoveryWriter, checkRepetitions,
+const api = { validateImport, createProject, migrateLegacyV2, mergeProjects, contents, goesOnFrom, replacedSince, saveProject, fileMark, serializeProject, createRecoveryWriter, checkRepetitions,
   MAX_PROJECT_BYTES, sha256, withChecksums, zipEntries, crc32, extendCrc32, Sha256, createChecksums, createWavBuilder, yieldTask, createYieldPoint, sortIndexRows, encodeIndex };
 if (inNode) module.exports = api; else root.VDRProject = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

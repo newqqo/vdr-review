@@ -34,6 +34,8 @@ def test_a_file_has_the_line_still_being_typed_and_its_name_is_told_long_enough(
 def test_with_nothing_typed_no_empty_sheet_is_downloaded():
     r, said = case("nothing"), [0, ["finish"], ["本時段尚無逐字稿", 12]]
     assert r["none"] == r["check"] == r["blank"] == said
+    # Subtitles are those of one channel.
+    assert r["srt"][0] == [0, ["finish"], ["本聲道在本時段沒有句子。", 12]] and r["srt"][1][0] == 1
     # The line still being typed counts, and so does one that nobody could make out.
     assert [r[key][0] for key in ("typing", "unclear")] == [1, 1] and all(r[key][2][0].startswith("已下載 SYNTHETIC_核聽表.html") for key in ("typing", "unclear"))
 

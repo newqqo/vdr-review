@@ -57,7 +57,7 @@ const rows=[
  ['project.cueTime','句子起訖時間無效','Invalid line start or end time','字幕の開始・終了時刻が無効です','句子起止时间无效'],
  ['project.cueStatus','句子核聽狀態無效','Invalid review status of a line','字幕の確認状態が無効です','句子核听状态无效'],
  ['project.originalId','原始字幕編號無效','Invalid original subtitle ID','元の字幕 ID が無効です','原始字幕编号无效'],
- ['project.overlapFlag','疊話標記無效','Invalid overlapping-speech flag','同時発話フラグが無効です','叠话标记无效'],
+ ['project.overlapFlag','疊話標記無效','Invalid overlapping-speech flag','同時発話フラグが無効です','重叠发话标记无效'],
  ['project.idLimit','句子編號已超出範圍','Line ID is out of range','字幕 ID が範囲を超えています','句子编号已超出范围'],
  ['project.timezone','時區設定無效','Invalid time-zone setting','タイムゾーンの設定が無効です','时区设置无效'],
  ['project.speakers','講者清單無效','Invalid speaker list','話者リストが無効です','说话人列表无效'],

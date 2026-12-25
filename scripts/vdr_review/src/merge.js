@@ -126,6 +126,14 @@ function contents(project) {
   }
   return out;
 }
+/**
+ * Whether a case goes on from one that held what is listed: it still has all of it, or says that it replaced it. So a case file that was
+ * moved is told from that of somebody else. Speakers and settings alone do not tell. @param {any} project @param {string[]} list
+ */
+function goesOnFrom(project, list) {
+  const keyOf = item => readEntry(item)?.key, there = new Set([...contents(project), ...Array.isArray(project.replaced) ? project.replaced : []].map(keyOf));
+  return list.some(item => !/^[ps]-/.test(item)) && list.every(item => there.has(keyOf(item)));
+}
 /** The entries for a case that held `before` when it last left the page and holds `now`. @param {string[]} list @param {string[]} before @param {string[]} now */
 function replacedSince(list, before, now) {
   const all = readEntries(list), last = latest(all), here = new Set(), back = new Set(all.map(e => e.id));
@@ -516,6 +524,6 @@ function mergeProjects(current, incoming, { since, plain = [], same = !!since } 
   return { project: createProject(project), stats, conflicts, duplicates, idMap, timeShiftSeconds,
     changes, settings, clashes, only, dropped, ahead, more };
 }
-const api = { mergeProjects, contents, replacedSince };
+const api = { mergeProjects, contents, goesOnFrom, replacedSince };
 if (inNode) module.exports = api; else root.VDRMerge = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
