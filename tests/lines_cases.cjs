@@ -2,7 +2,7 @@
 // Fixed Node entry point for test_vdr_lines.py: what the buttons of a line do to the transcript (lines.js). Invented lines and sound.
 const path = require('node:path');
 const L = require(path.resolve(__dirname, '../scripts/vdr_review/src/lines.js'));
-const RATE = 20, FILE = { name: 'made.srt', sha256: 'a' }, OTHER = { name: 'other.srt', sha256: 'b' };
+const RATE = 20, LOST = { previous_id: 7, reason: 'deleted' }, FILE = { name: 'made.srt', sha256: 'a' }, OTHER = { name: 'other.srt', sha256: 'b' };
 const line = (id, start, end, text, more = {}) => ({ id, start, end, spk: 'A', text, orig: '', origNo: null, st: 1, ovl: false, ...more });
 /** Numbers for new lines, and how many were taken. */
 const numbers = (from = 50) => { const next = () => from++; next.used = () => from - 50; return next; };
@@ -58,10 +58,10 @@ const cases = {
   },
   sound() {
     const next = numbers(), c = line(3, 10, 16, '左舵。右舵。把定。', { spk: '船長', repOf: 1, ovl: true });
-    const by = (level, others = [], text = c.text) => { const r = L.bySound({ ...c, text }, others, level, next); return [r.count, r.sentences, r.lines && brief(r.lines)]; };
+    const by = (level, others = [], text = c.text) => { const r = L.bySound({ ...c, text }, others, level, 30, next); return [r.count, r.sentences, r.lines && brief(r.lines)]; };
     const voices = sound(30, [10.2, 11.5], [12, 13], [13.5, 13.6], [14, 15.4]);
     return {
-      three: by(voices), kept: L.bySound(c, [], voices, next).lines.map(o => [o.id >= 50, o.spk, o.repOf || 0, o.ovl]),
+      three: by(voices), kept: L.bySound(c, [], voices, 30, next).lines.map(o => [o.id >= 50, o.spk, o.repOf || 0, o.ovl]),
       // Two stretches for three sentences: what is left over goes to the last. Four stretches and one sentence: three are empty.
       left: by(sound(30, [10.2, 11.5], [12, 15])), few: by(voices, [], '左舵'),
       // Sound before and after the line counts, up to the line beside it.
@@ -69,6 +69,8 @@ const cases = {
       // A pause of 0.15 s does not part, one of 0.2 s does; sound up to level 64 is none, and shorter than 0.2 s a click.
       pause: [by(sound(30, [11, 12], [12.15, 13]))[0], by(sound(30, [11, 12], [12.2, 13]))[0]], low: by(sound(30, [11, 12, 64], [13, 14, 65]))[0], click: by(sound(30, [11, 11.15], [13, 13.2]))[0],
       single: by(sound(30, [11, 12])), none: by({ env: [], rate: RATE }),
+      // The sound goes on to the end of the period: so does the line, and no longer.
+      last: brief(L.bySound(line(3, 10, 14, ''), [], sound(14, [10.2, 11.5], [12, 14]), 14, next).lines),
     };
   },
   taken() {
@@ -109,7 +111,7 @@ const cases = {
       marks: [[1, 1], [1, 2], [2, 0], [0, 1]].map(([a, b]) => two('', '', { st: a, origNo: 1 }, { st: b, origNo: 2 }).st),
       parts: two('', '', { srt_parts: [{ orig: 'p' }] }, { srt_parts: [{ orig: 'q' }] }).srt_parts, own: 'srt_parts' in two('', ''), source: two('', '', {}, { srt_source: OTHER }).srt_source.name,
       // What the second read back stays, unless that is the first, which would read back itself.
-      reads: [two('', '', {}, { repOf: 9 }).repOf, two('', '', { repOf: 8 }, { repOf: 9 }).repOf, two('', '', {}, { repOf: 1 }).repOf ?? null], same: two('', '', { orig: 'x' }, { orig: 'x' }).orig,
+      reads: [two('', '', {}, { repOf: 9 }).repOf, two('', '', { repOf: 8 }, { repOf: 9 }).repOf, two('', '', {}, { repOf: 1 }).repOf ?? null], lost: [two('', '', {}, { repetition_review: LOST }), two('', '', { repetition_review: LOST }, {}), two('', '', {}, {})].map(c => c.repetition_review || null), same: two('', '', { orig: 'x' }, { orig: 'x' }).orig,
     };
   },
   links() {
