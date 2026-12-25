@@ -55,7 +55,7 @@ function position(s, job, H264) {
 
 // MIT. Fixed 8,192-pixel blocks, including the last partial block.
 function kernel() {
-  // Rebuild with node work/build.js. No fetch, dynamic JS, or shared memory.
+  // Rebuild with node scripts/vdr_review/wasm/build.js. No fetch, dynamic JS, or shared memory.
   const encoded = /* wasm:base64 */ 'AGFzbQEAAAABBQFgAX8AAwIBAAUEAQEBAQcUAgZtZW1vcnkCAAdjb252ZXJ0AAAK6QcB5gcQAX8BfwF7AXsBewF7AXsBewF7AXsBewF7AXsBewF7AXtBgMABIQIDQCAB/QIDACEDIAH9AgOAQP0MgACAAIAAgACAAIAAgACAAP2RASEEIAH9AgOAgAH9DIAAgACAAIAAgACAAIAAgAD9kQEhBSAEIAX9DQABEBECAxITBAUUFQYHFhchBiAEIAX9DQgJGBkKCxobDA0cHQ4PHh8hByADIARBAf2LAf2OASAE/QzR4tHi0eLR4tHi0eLR4tHi/YIB/Y4BIQggAyAF/ZEBIAb9DOanLknmpy5J5qcuSeanLkn9ugH9DACAAAAAgAAAAIAAAACAAAD9rgFBEP2sASAH/Qzmpy5J5qcuSeanLknmpy5J/boB/QwAgAAAAIAAAACAAAAAgAAA/a4BQRD9rAH9hQH9jgEhCiADIAX9jgEgBv0MAADpZgAA6WYAAOlmAADpZv26Af0MAIAAAACAAAAAgAAAAIAAAP2uAUEQ/awBIAf9DAAA6WYAAOlmAADpZgAA6Wb9ugH9DACAAAAAgAAAAIAAAACAAAD9rgFBEP2sAf2FAf2OASEMIAH9AgMIIQMgAf0CA4hA/QyAAIAAgACAAIAAgACAAIAA/ZEBIQQgAf0CA4iAAf0MgACAAIAAgACAAIAAgACAAP2RASEFIAQgBf0NAAEQEQIDEhMEBRQVBgcWFyEGIAQgBf0NCAkYGQoLGhsMDRwdDg8eHyEHIAMgBEEB/YsB/Y4BIAT9DNHi0eLR4tHi0eLR4tHi0eL9ggH9jgEhCSADIAX9kQEgBv0M5qcuSeanLknmpy5J5qcuSf26Af0MAIAAAACAAAAAgAAAAIAAAP2uAUEQ/awBIAf9DOanLknmpy5J5qcuSeanLkn9ugH9DACAAAAAgAAAAIAAAACAAAD9rgFBEP2sAf2FAf2OASELIAMgBf2OASAG/QwAAOlmAADpZgAA6WYAAOlm/boB/QwAgAAAAIAAAACAAAAAgAAA/a4BQRD9rAEgB/0MAADpZgAA6WYAAOlmAADpZv26Af0MAIAAAACAAAAAgAAAAIAAAP2uAUEQ/awB/YUB/Y4BIQ0gCCAJ/WYhDiAKIAv9ZiEPIAwgDf1mIRAgAiAOIA/9DQAQAAERAAISAAMTAAQUAAUgEP0NAAEQAwQRBgcSCQoTDA0UD/0LBAAgAiAOIA/9DRUABhYABxcACBgACRkAChogEP0NABUCAxYFBhcICRgLDBkOD/0LBBAgAiAOIA/9DQALGwAMHAANHQAOHgAPHwAgEP0NGgECGwQFHAcIHQoLHg0OH/0LBCAgAUEQaiEBIAJBMGohAiABIABIDQALCw==';
   const code = typeof Uint8Array.fromBase64 === 'function' ? Uint8Array.fromBase64(encoded)
     : typeof Buffer !== 'undefined' ? Buffer.from(encoded, 'base64')
@@ -167,7 +167,7 @@ function decodePicture(job, H264, borrow = false) {
   return result.value;
 }
 
-const api = { yuvToBmp, decodePicture, sessions, MAX_SESSIONS };
+const api = { yuvToBmp, decodePicture, sessions };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else if (typeof WorkerGlobalScope !== 'undefined' && root instanceof WorkerGlobalScope) {
   // Yield between NAL units so a subsequent seek can abandon the old job.

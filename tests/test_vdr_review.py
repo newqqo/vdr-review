@@ -76,18 +76,16 @@ console.log(JSON.stringify([key({{}}),key({{[id+'2026-03-01']:at('2026-05-01'),[
 
 
 @needs_node
-def test_review_dates_and_legacy_ambiguity_fail_closed():
+def test_review_dates_and_old_progress_fail_closed():
     result = run_node(f"""
 const R=require('{SRC}/review_state.js');
 console.log(JSON.stringify({{
 bad:['2026-02-30 18:43','2026-10-22 25:99','2026-10-22 18:43:60'].map(s=>R.parseDateTime(s,28800)),
 good:R.parseDateTime('2026-10-22 18:43',28800),
-one:R.autoLegacy([{{id:1}}]),many:R.autoLegacy([{{id:1}},{{id:2}}]),
 invalid:R.validProgress({{state:{{A1:[{{start:5,end:2}}]}}}}),valid:R.validProgress({{state:{{A1:[{{start:-1,end:2}}]}}}})
 }}));""")
     assert result["bad"] == [None, None, None]
     assert result["good"] == 1792665780000
-    assert result["one"] == {"id": 1} and result["many"] is None
     assert result["valid"] and not result["invalid"]
 
 
@@ -150,10 +148,10 @@ const mk=(sec,fraction,str)=>[0xff,0xff,sec,fraction,0,1,...Buffer.from(str),13,
 const log=new Uint8Array([...mk(1,0,s),...mk(2,199,ais)]);
 const recs=V.parseLog(log,Date.UTC(2026,0,1,8,19,0));
 const nav=V.navSeries(recs);const dec=V.decodeAis(recs);
-console.log(JSON.stringify({{payload:a.payload.length,rate:V.inferRate(a.payload.length),bad,
+console.log(JSON.stringify({{payload:a.payload.length,bad,
  audio:cls.audio.A1[0].start,log:cls.logs[0].start,skipped:cls.skipped.length,recs:recs.length,hdg:nav.series[0].hdg,
  times:recs.map(r=>r.t-Date.UTC(2026,0,1,8,19,0)),navUtc:nav.series[0].utc,ais:Object.keys(dec.positions)}}));""")
-    assert result["payload"] == 315000 and result["rate"] == {"rate": 14000, "exact": True, "common": True}
+    assert result["payload"] == 315000
     assert "長度欄" in result["bad"]
     assert result["audio"] == 1767255593450 and result["log"] == 1767255540000 and result["skipped"] == 1
     assert result["recs"] == 2 and result["hdg"] == 84.2 and result["navUtc"] == 1767255541

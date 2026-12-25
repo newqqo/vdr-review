@@ -301,11 +301,16 @@
   }
 
   // Evidence queries only use reports already received at the requested instant.
+  /** How many of these times there are up to a moment. */
+  function upTo(times, ms) {
+    let lo = 0, hi = times.length;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (times[m] <= ms) lo = m + 1; else hi = m; }
+    return lo;
+  }
   function navSampleAt(nav, key, ms, windowMs = 6000) {
     const p = nav && nav.points && nav.points[key];
     if (!p || !p.t.length || !Number.isFinite(ms)) return null;
-    let lo = 0, hi = p.t.length;
-    while (lo < hi) { const m = (lo + hi) >> 1; if (p.t[m] <= ms) lo = m + 1; else hi = m; }
+    const lo = upTo(p.t, ms);
     if (!lo || ms - p.t[lo - 1] > windowMs) return null;
     const r = p.reports?.[lo - 1];
     return { t: p.t[lo - 1], value: p.v[lo - 1], port: r?.port, tag: r?.s.slice(1, 6) };
@@ -320,8 +325,7 @@
   function navNearestAt(nav, key, ms, windowMs) {
     const p = nav && nav.points && nav.points[key];
     if (!p || !p.t.length || !Number.isFinite(ms)) return null;
-    let lo = 0, hi = p.t.length;
-    while (lo < hi) { const m = (lo + hi) >> 1; if (p.t[m] <= ms) lo = m + 1; else hi = m; }
+    const lo = upTo(p.t, ms);
     const before = lo ? ms - p.t[lo - 1] : Infinity, after = lo < p.t.length ? p.t[lo] - ms : Infinity;
     const i = before <= after ? lo - 1 : lo;
     if (Math.min(before, after) > windowMs) return null;

@@ -334,7 +334,8 @@ function create(deps) {
           + '</th></tr></thead><tbody>' + body + '</tbody></table></div>'
         : '<p class="note">' + esc(tr(alarmWords && search.value === alarmWords && !seqOff.has('alert') ? 'alarms.earlier' : 'seq.empty')) + '</p>');
   }
-  function drawSeq() { $('seqCsv').disabled = $('seqCopy').disabled = !byAlarm && !seqShown.length; html('eventList', seqHTML); if (byAlarm) alarms.render(); }
+  let csvRuns = false;   // a CSV of the list is being written
+  function drawSeq() { $('seqCopy').disabled = !byAlarm && !seqShown.length; $('seqCsv').disabled = csvRuns || $('seqCopy').disabled; html('eventList', seqHTML); if (byAlarm) alarms.render(); }
   function renderSeq() {
     clearTimeout(seqTimer);
     seqRows = buildSeq();
@@ -459,9 +460,14 @@ function create(deps) {
     if (row?.group === 'cue' && channel.value !== row.source && !au.mix?.extra?.includes(row.source)) { channel.value = row.source; channel.dispatchEvent(new Event('change')); }
     seekReport(+b.dataset.t);
   };
-  $('seqCsv').onclick = () => {
-    clearTimeout(seqTimer); renderSeq();
-    if (byAlarm) download(alarms.name(), new Blob(['\uFEFF' + alarms.csv()], { type: 'text/csv' })); else exportSeq();
+  // One file at a time: a long list takes a while, and is drawn anew meanwhile.
+  $('seqCsv').onclick = async () => {
+    clearTimeout(seqTimer); csvRuns = $('seqCsv').disabled = true;
+    try {
+      renderSeq();
+      if (byAlarm) download(alarms.name(), new Blob(['\uFEFF' + alarms.csv()], { type: 'text/csv' })); else await exportSeq();
+    } catch (e) { text('playstatus', 'values.failed', { message: errorText(e) }); }
+    finally { csvRuns = false; $('seqCsv').disabled = $('seqCopy').disabled; }
   };
   // ---- 複製表格：目前列出的列，每列附當時的船況（和播放列下方同一份），貼進報告 ----
   // The rows listed now, each with the ship's state at that time, to paste into a report. A longer list is better as a CSV.

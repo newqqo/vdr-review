@@ -245,7 +245,7 @@ function ordered(work) {
     return task;
   };
 }
-const api = { FORMAT, MAX_FOLDERS, MAX_INDEXES, idbBackend, available, canRemember, folderKey, walkFolder, entryHandle,
+const api = { MAX_FOLDERS, MAX_INDEXES, idbBackend, available, canRemember, folderKey, walkFolder, entryHandle,
   getIndex: ordered(getIndex), saveIndex: ordered(saveIndex), rememberCase: ordered(rememberCase), caseFile: ordered(caseFile), listFolders: ordered(listFolders),
   rememberFolder: ordered(rememberFolder), updateFolder: ordered(updateFolder), forgetFolder: ordered(forgetFolder),
   forgetRecording: ordered(forgetRecording), counts: ordered(counts), clearAll: ordered(clearAll) };

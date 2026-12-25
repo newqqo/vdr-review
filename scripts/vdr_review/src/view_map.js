@@ -590,9 +590,7 @@ function create(deps) {
   // Without a position at the playhead: when the next one arrives (in the review window), with a button to go
   // there (#75). The text changes only when that next position does, so the status is not announced every second.
   function nextFixAt(ms) {
-    let lo = 0, hi = own.length;
-    while (lo < hi) { const m = (lo + hi) >> 1; if (own[m][0] <= ms) lo = m + 1; else hi = m; }
-    const at = own[lo]?.[0];
+    const at = own[VDRViewUtil.upTo(own, ms)]?.[0];
     return at != null && at <= reviewEnd() ? at : null;
   }
   function statusHTML(next) {

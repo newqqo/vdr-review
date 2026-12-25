@@ -175,7 +175,7 @@ function create({ au, rate, end, tracks, analyse, jump, busy, typing, over, chan
   };
 }
 const MODES = ['all', 'skip', 'parts'];
-const api = { next, create, MODES, QUIET, REST };
+const api = { next, create, QUIET, REST };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else root.VDRStretch = api;
 })(typeof self !== 'undefined' ? self : this);

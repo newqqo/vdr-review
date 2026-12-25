@@ -300,7 +300,7 @@
     if (values.rpm.every(x => x.source === 'X')) values.rpm = values.rpm.concat(own('rpm', (x, port) => ({ t: x.t, port, talker: '', source: 'I', n: 0, rpm: x.value, pitch: null }))).sort((a, b) => a.t - b.t);
   }
 
-  const api = { PAUSE, NAMED_FROM, often, kindOf, fromVolts, fromCounts, configAt, voltages, transducers, points, switches, fill };
+  const api = { PAUSE, NAMED_FROM, often, kindOf, fromCounts, voltages, transducers, points, switches, fill };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.VDRInputs = api;
 })(typeof self !== 'undefined' ? self : this);

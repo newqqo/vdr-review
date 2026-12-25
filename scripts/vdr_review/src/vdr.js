@@ -548,9 +548,9 @@
 
   const api = {
     READ_CONCURRENCY, mapLimit, orderedReads, classify, findSources, sourceEntries, explainNoAudio, indexEntries, recognizedPath, listedPath,
-    screenPath, configPath, eventPath, checkPath, parseLog, stats, streamSummary, sourceIndex, sentenceUses,
+    parseLog, stats, streamSummary, sourceIndex, sentenceUses,
     // jrc.js
-    readAudioRecord, parseAudioRecord: Jrc.parseAudioRecord, inferRate: Jrc.inferRate, parseScreen: Jrc.parseScreen,
+    readAudioRecord, parseAudioRecord: Jrc.parseAudioRecord, parseScreen: Jrc.parseScreen,
     parseOldScreen: Jrc.parseOldScreen, screenImage: Jrc.screenImage, parseJrcEvents: Jrc.parseJrcEvents, jrcEventMeaning: Jrc.jrcEventMeaning,
     jrcOldEventMeaning: Jrc.jrcOldEventMeaning, jrcPanelCode: Jrc.jrcPanelCode, jrcEventLog: Jrc.jrcEventLog, parseJrcCheck: Jrc.parseJrcCheck,
     parseJrcConfig: Jrc.parseJrcConfig, vrPort: Jrc.vrPort, jrcVersionSentences: Jrc.jrcVersionSentences,

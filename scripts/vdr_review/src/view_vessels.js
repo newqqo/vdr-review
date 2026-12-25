@@ -4,7 +4,7 @@
 // create() wires them to the page (target list, dimensions, settings summary) for one loaded window.
 (function (/** @type {any} */ root) {
 'use strict';
-const node = typeof module !== 'undefined' && module.exports, DSP = node ? require('./dsp.js') : root.DSP, { UNDER_WAY } = node ? require('./view_util.js') : root.VDRViewUtil;
+const node = typeof module !== 'undefined' && module.exports, DSP = node ? require('./dsp.js') : root.DSP, { UNDER_WAY, upTo } = node ? require('./view_util.js') : root.VDRViewUtil;
 /** @typedef {{ A: number, B: number, C: number, D: number }} Size metres from the antenna to bow, stern, port and starboard side */
 /** @typedef {{ t: number, range: number, bearing: number, hull: number | null }} Moment */
 /** @typedef {Moment & { row: any[], gap: number, edge: number }} Pass `row`: the vessel's last report by then; `hull` in metres; `gap`: ms without a known place just before or after;
@@ -45,8 +45,6 @@ const hours = (/** @type {any[]} */ a, /** @type {any[]} */ b) => (b[0] - a[0]) 
 const resting = (a, b, miles) => miles <= Math.max(STILL, UNDER_WAY * hours(a, b)) && !(a[3] >= UNDER_WAY || b[3] >= UNDER_WAY);
 /** Whether a vessel's place is known all the way between two reports. `lost`: her own device said after that one that it had no fix. @param {any[]} a @param {any[]} b */
 const joins = (a, b, miles = apart(a, b)) => !(/** @type {any} */ (a).lost) && (b[0] - a[0] <= JOIN || b[0] - a[0] <= STILL_JOIN && resting(a, b, miles));
-/** How many reports there are up to a moment. @param {any[][]} track @param {number} ms */
-function upTo(track, ms) { let lo = 0, hi = track.length; while (lo < hi) { const m = (lo + hi) >> 1; if (track[m][0] <= ms) lo = m + 1; else hi = m; } return lo; }
 /** Which way a ship points between two reports: she turns the short way round, or, where they are over 90° apart, as the nearer one says. @param {any[]} a @param {any[] | null} b @param {number} ms */
 function pointingAt(a, b, ms) {
   const w = b && b[0] > a[0] ? (ms - a[0]) / (b[0] - a[0]) : 0, p = pointing(a), q = b && pointing(b), by = p == null || q == null ? 180 : wrap(q - p);
@@ -369,8 +367,9 @@ function targetAt(track, ms, fade = TARGET_FADE_MS, hide = TARGET_HIDE_MS) {
 // window. The report before it is kept as long as the map shows it, so a ship at anchor, which reports every
 // 3 minutes, is there from the start; the one after it when it tells where the vessel was until the end.
 function windowTrack(arr, start, end) {
-  const bound = (t, after) => { let lo = 0, hi = arr.length; while (lo < hi) { const m = (lo + hi) >> 1; if (after ? arr[m][0] <= t : arr[m][0] < t) lo = m + 1; else hi = m; } return lo; };
-  const first = bound(start, false), last = bound(end, true);
+  const last = upTo(arr, end);
+  let first = upTo(arr, start);
+  while (first && arr[first - 1][0] === start) first--; // a report at the start itself belongs to the window
   const none = last === first;
   if (none && !(first > 0 && last < arr.length && arr[last][0] - arr[first - 1][0] <= STILL_JOIN)) return null;
   const before = first > 0 && start - arr[first - 1][0] <= TARGET_HIDE_MS, after = last < arr.length && (none || joins(arr[last - 1], arr[last]));

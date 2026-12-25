@@ -30,9 +30,9 @@ async function open(records, { to = 600, cues = {}, inputs = null, extras = null
   const nodes = {}, shown = {}, saved = {}, W0 = T0, W1 = T0 + to * 1000;
   let offset = 0;
   const node = id => nodes[id] ||= { value: '', open: true, dataset: {}, classList: { toggle() {}, add() {}, remove() {} }, querySelector: () => null, querySelectorAll: () => [], closest: () => null, addEventListener() {}, setAttribute() {} };
-  VDRViewUtil.download = (name, blob) => { saved.blob = blob; };
+  VDRViewUtil.download = (name, blob) => { if (saved.fails) throw Error('MADE UP REASON'); saved.blob = blob; };
   const fmtDTAt = (ms, zone) => new Date(ms + zone * 1000).toISOString().slice(0, 19).replace('T', ' ');
-  const page = { $: node, tr, esc: VDRReport.esc || (s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;')), html: (id, draw) => { shown[id] = draw(); }, text() {}, errorText: String,
+  const page = { $: node, tr, esc: VDRReport.esc || (s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;')), html: (id, draw) => { shown[id] = draw(); }, text: (id, key, params) => { shown[id] = tr(key, params); }, errorText: String,
     fmtDT: ms => fmtDTAt(ms, 0), fmtDTAt, fmtClock: seconds => clock(seconds * 1000, 21), sourceLabel: String, screenLabel: String, confText: c => c.name || '', chInputs: () => [], infoNote: () => '',
     S, W0, W1, NAME: 'case', tz: () => 0, ofs: () => offset, ofsBasis: () => '', reviewStart: () => W0 + offset * 1000, reviewEnd: () => W1 + offset * 1000, tNow: () => W0 / 1000 + now, queryMs: t => t * 1000, seekReport() {},
     editor: () => ({ state: () => cues }), au: { paused: true }, coded: (group, code) => code === '' || code == null ? '' : tr('conn.' + group + '.' + (/^\d/.test(code) ? 'c' : '') + code),
@@ -45,6 +45,12 @@ async function open(records, { to = 600, cues = {}, inputs = null, extras = null
   view.renderSeq();
   return { correct(seconds) { offset = seconds; view.refreshWindow(); view.renderSeq(); return rows('eventList'); }, list: () => rows('eventList'), alarms: () => { by('alarm'); return rows('alarmList'); }, active: () => { by('alarm'); node('alarmNow').checked = true; node('alarmNow').onchange(); return rows('alarmList'); },
     pressCount(i) { node('alarmList').onclick({ target: { closest: s => s === '[data-find]' ? { closest: () => ({ dataset: { key: String(i) } }) } : null } }); return rows('eventList'); },
+    /** The CSV button pressed while the list is drawn anew, and once more when the file cannot be saved. */
+    async pressCsv() {
+      const button = node('seqCsv'), press = async () => { const written = button.onclick(); view.renderSeq(); const during = button.disabled; await written; return [during, button.disabled, shown.playstatus || '']; };
+      const well = await press(); saved.fails = true;
+      return { well, badly: await press().catch(String) };
+    },
     async csv() { await node('seqCsv').onclick(); return (await saved.blob.text()).split('\r\n').slice(1); }, marks: S.eventMarks.length };
 }
 const traffic = to => Array.from({ length: Math.ceil(to / 50) }, (_, i) => rec(i * 50, 'ZZMTW,20,C'));
@@ -52,6 +58,8 @@ const traffic = to => Array.from({ length: Math.ceil(to / 50) }, (_, i) => rec(i
 const among = (...records) => [...traffic(600), ...records].sort((a, b) => a.t - b.t);
 
 const cases = {
+  /** The CSV button of the event list: one file at a time, and the reason when there is none. */
+  async csvButton() { return (await open(among(alr(100, '001', 'A', 'MADE UP')))).pressCsv(); },
   /** Per-stream export of a FURUNO VDR: every acknowledgement has the same words; its number says which alarm it belongs to. */
   async acknowledged() {
     const line = (second, rest) => '031/04/06/07/00/' + second + '/000/1:<1,2,3>:1|' + rest + '|';

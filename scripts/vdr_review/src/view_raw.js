@@ -146,20 +146,14 @@ function create(deps) {
     // What the filter shows now, as a file.
     const button = $('rawCsv'), note = $('rawCsvNote');
     note.textContent = '';
-    button.onclick = async () => {
-      button.disabled = true; note.textContent = '';
-      try {
-        await settled();
-        const groups = rawView.map((g) => ({ source: sourceLabel(g.port), count: rawCount(g), at: k => g.t[rawIndex(g, k)], text: k => g.s[rawIndex(g, k)] }));
-        const zone = (tz() >= 0 ? '+' : '') + tz() / 3600, local = (/** @type {number} */ ms) => fmtDT(ms) + ' UTC' + zone;
-        const heads = [tr('seq.col.dateTime', { zone }), 'UTC', tr('raw.col.source'), tr('raw.col.sentence')];
-        const name = NAME + tr(rawQuery ? 'raw.fileFiltered' : 'raw.file');
-        const { parts, rows } = await csv(groups, { from: reviewStart(), to: reviewEnd(), heads, local, cell: VDRValues.cell, rest: () => VDRProject.yieldTask() });
-        VDRViewUtil.download(name, new Blob(parts, { type: 'text/csv' }));
-        note.textContent = tr('values.done', { count: rows });
-      } catch (e) { note.textContent = tr('values.failed', { message: errorText(e) }); }
-      finally { button.disabled = false; }
-    };
+    button.onclick = () => VDRViewUtil.saveTable(button, note, { tr, errorText }, async () => {
+      await settled();
+      const groups = rawView.map((g) => ({ source: sourceLabel(g.port), count: rawCount(g), at: k => g.t[rawIndex(g, k)], text: k => g.s[rawIndex(g, k)] }));
+      const zone = (tz() >= 0 ? '+' : '') + tz() / 3600, local = (/** @type {number} */ ms) => fmtDT(ms) + ' UTC' + zone;
+      const heads = [tr('seq.col.dateTime', { zone }), 'UTC', tr('raw.col.source'), tr('raw.col.sentence')];
+      const name = NAME + tr(rawQuery ? 'raw.fileFiltered' : 'raw.file');
+      return { name, ...await csv(groups, { from: reviewStart(), to: reviewEnd(), heads, local, cell: VDRValues.cell, rest: () => VDRProject.yieldTask() }) };
+    });
   }
   $('rawDetails').hidden = !rawAll.length;
   return { tick: rawTick, timeLink, clockMs };

@@ -58,7 +58,7 @@ def test_vdr_hands_out_what_the_files_behind_it_offer():
         "nmea.js": ["ALERT_STALE_MS", "checksumOk", "goesAstern", "markLost", "navAt", "navNearestAt", "navSampleAt", "navSeries"],
         "ais.js": ["decodeAis"],
         "conning.js": ["alarmSpanAt", "alarmTable", "alertItem", "alertTitleKey", "bellPorts", "conningSeries", "eventsInWindow", "hasEngineReport", "isBellStep", "standardAlert", "standingAt"],
-        "jrc.js": ["inferRate", "jrcEventLog", "jrcEventMeaning", "jrcOldEventMeaning", "jrcPanelCode", "jrcVersionSentences", "parseAudioRecord", "parseJrcCheck", "parseJrcConfig",
+        "jrc.js": ["jrcEventLog", "jrcEventMeaning", "jrcOldEventMeaning", "jrcPanelCode", "jrcVersionSentences", "parseAudioRecord", "parseJrcCheck", "parseJrcConfig",
                    "parseJrcEvents", "parseOldScreen", "parseScreen", "readAudioRecord", "screenImage", "vrPort"]}
-    assert r["own"] == ["READ_CONCURRENCY", "checkPath", "classify", "configPath", "eventPath", "explainNoAudio", "findSources", "indexEntries", "listedPath", "mapLimit", "orderedReads",
-                        "parseLog", "recognizedPath", "screenPath", "sentenceUses", "sourceEntries", "sourceIndex", "stats", "streamSummary"]
+    assert r["own"] == ["READ_CONCURRENCY", "classify", "explainNoAudio", "findSources", "indexEntries", "listedPath", "mapLimit", "orderedReads",
+                        "parseLog", "recognizedPath", "sentenceUses", "sourceEntries", "sourceIndex", "stats", "streamSummary"]
