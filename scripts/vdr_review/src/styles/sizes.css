@@ -1,0 +1,108 @@
+/* By the size of the window, after everything else: one block for each size. */
+@media(min-width:901px){
+ #edpanel{container-type:size}
+ #edcompose{max-height:clamp(58px,100cqh - 355px,160px)}
+ body.editing #edcompose{max-height:clamp(48px,100cqh - 408px,160px)}
+ /* Too low for the waveform strip and everything below it: the reminder of the keys goes first. */
+ @container editor (max-height:470px){body.editing #keyHints{display:none}}
+}
+@media(max-width:1520px){
+ #playbackBar .bar{gap:5px 7px}
+ #playbackBar .step-buttons button{padding:4px 8px}
+ #playbackBar .go{min-width:74px;padding:6px 10px}
+ #go{width:144px}
+}
+/* One row on a laptop: the channel menu and the time field give up width first. */
+@media(min-width:1200px) and (max-width:1700px){
+ #playbackBar .bar{flex-wrap:nowrap}
+ #playbackBar .bar>*{flex:none}
+ #playbackBar .bar>:is(label:has(#ch),.jump-time){display:contents;white-space:nowrap}
+ #ch{flex:0 1 auto;min-width:70px}
+ #playbackBar .bar>#playMode{flex:0 1 auto;min-width:56px}
+ #go{flex:0 1 144px;min-width:60px;margin-left:auto}#go.time-only{flex-basis:92px;min-width:76px}
+ /* No room for a message in the row: it lies over the panels for a while, so that no button moves. */
+ #playbackBar .bar>#playstatus{position:absolute;left:50%;top:100%;z-index:1050;width:max-content;max-width:min(560px,60%);translate:-50% 0;max-height:none;margin-top:4px;padding:7px 12px;background:var(--paper);color:var(--ink);border:1px solid var(--grid);border-radius:6px;box-shadow:0 3px 10px #132f432b;pointer-events:none}
+ #playbackBar .bar>#playstatus.past{visibility:hidden}
+}
+/* No room beside the playback mode; the seek bar has the same text as its tooltip. */
+@media(min-width:1200px) and (max-width:1400px){#playelapsed{display:none}}
+@media(max-width:1300px){
+ #playbackBar label:has(#ch)>span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ .app-header{gap:7px;padding:6px 12px}
+ .sessionbar{padding-left:8px;gap:3px}
+}
+/* After the width rules, so a short window keeps the shorter header at any width. */
+@media(min-width:901px) and (max-height:800px){
+ .app-header{min-height:40px;padding-block:3px}
+ .app-header :is(button,select,summary){min-height:28px;padding-block:2px}
+ #playbackBar{margin-bottom:7px;padding-top:6px}
+ #playbackBar #shipNow{padding:2px 0 3px}
+ #edpanel>.edhead{padding-block:5px}
+ .prog{margin:4px 0}
+ #edtool{margin-top:4px;padding:3px}
+ .edfoot{padding-block:5px 3px;row-gap:3px}
+ #edcomposer .erow{margin-bottom:3px}
+ #edcompose{height:48px;min-height:48px}
+}
+@media(min-width:901px) and (max-width:1160px){
+ .app-header{gap:6px;padding-inline:8px}
+ .app-header :is(button,select,summary){padding-inline:4px;font-size:12px}
+ .reviewing .layout-actions .icon{display:none}
+ .reviewing h1{font-size:16px}
+ .reviewing .app-tools{padding-left:5px;gap:2px}
+ #playbackBar{padding-inline:10px}
+ #playbackBar .bar{gap:4px 6px;font-size:13px}
+ #playbackBar .step-buttons button{padding-inline:6px}
+ #ch{max-width:15vw}
+ #go{width:125px}
+}
+/* A short window: the header scrolls away, the playback bar and the whole layout fit below it. */
+@media (min-width:901px) and (max-height:600px){
+ .reviewing main{height:auto}
+ .workbench{flex:none;height:max(330px,calc(100dvh - 185px));min-height:0}
+ #edpanel>#edlist{flex-basis:80px;min-height:80px}
+}
+/* A narrow one: the areas of the layout one after another, the transcript first. The page scrolls. */
+@media (max-width:900px){
+ .sessionbar{order:3;flex-basis:40%;border-left:0;padding-left:0}
+ .layout-actions{order:4}
+ .reviewing .app-tools{margin-left:auto;border:0;padding-left:0}
+ #playbackBar .jump-time{margin-left:0}
+ .workbench{display:flex;flex-wrap:wrap;gap:10px;min-height:0}
+ .workbench>*{position:relative;flex:1 1 100%}
+ .workbench>:is(.mapcell,.tool){height:clamp(300px,52dvh,480px)}
+ .workbench>:is(.mapcell,#radarDetails){flex:1 1 290px}
+ .workbench>.tabbed{flex-basis:100%;margin-top:-10px}
+ .workbench>#edpanel{order:-1!important}
+ #layoutLock{display:none!important}
+ .reviewing main{height:auto}
+ #mainpane{display:block}
+ #edpanel{max-height:none}
+ #edpanel>#edlist{flex:none;height:clamp(300px,45dvh,640px)}
+ #edpanel>.edhead{flex:none;max-height:none;overflow:visible}
+ #playbackBar{max-height:40dvh;overflow:auto}
+ /* What hangs below a bar that scrolls is cut off. */
+ #playbackBar>#exportJob{position:static;translate:none;max-width:none;margin:0;padding:0 0 7px;border:0;box-shadow:none}
+}
+@media(max-width:600px){
+ :root{--gap:8px}
+ .app-header{padding:6px 9px;gap:4px 6px}
+ .app-header :is(button,select,summary){font-size:12px;padding:3px 4px}
+ .brand{gap:6px}.brand .icon{width:22px;height:22px}h1{font-size:15px}
+ .layout-actions{margin:0;justify-content:space-between;width:100%}
+ .app-header .sessionbar{flex-basis:100%}
+ #changeSource{margin-left:auto}
+ #about>summary span,#openManual span,.app-header #resetLayout .icon{display:none}
+ #loadpane{margin:8px;padding:0 12px}
+ #loadpane .step{gap:4px}
+ #loadpane input{max-width:100%}
+ #playbackBar{padding:6px 9px 0;font-size:13px}
+ #playbackBar .clock{font-size:18px}
+ #playbackBar .step-buttons button{padding:4px 6px}
+ #playbackBar label:has(#ch){display:flex;align-items:center;gap:4px;min-width:134px;flex:1 1 155px}
+ #ch{min-width:0;max-width:230px;flex:1}
+ #playbackBar #shipNow{max-height:4.8em;overflow:auto}
+ #playbackBar .jump-time{margin-left:auto}
+ #playstatus{order:1;flex-basis:100%}
+ .app-tools{gap:3px}.clock-pair{margin-left:0}
+}

@@ -1,0 +1,22 @@
+/* Conning values, gauges and the search for changes (view_conning.js, view_gauges.js, view_moves.js). */
+#conningList{display:grid;flex:1 1 240px;grid-template-columns:fit-content(42%) minmax(80px,1fr);gap:2px 14px;min-width:0;font-size:13.5px;margin:2px 0 4px}#conningList .k{color:var(--mut)}
+#conningList .row{display:contents}
+#conningDetails .tool-scroll{container:conning / inline-size}
+/* The pictures on the left, one or two in a row, and the values beside them. */
+.conning{display:flex;flex-wrap:wrap;align-items:flex-start;gap:6px 18px}
+.conning-pics{display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px 14px;width:172px}#conningGauges{display:contents}#conningRudder{max-width:100%}#conningRudder:empty{display:none}.gauge{font-size:12px;line-height:1.45}
+.gauge svg{display:block;width:100%;overflow:visible}.gauge.ship{width:172px}.gauge.rudder{width:200px;max-width:100%;margin-bottom:6px}.gauge.telegraph{width:170px}.gauge .keys{display:flex;flex-wrap:wrap;gap:0 10px}
+.gauge text{font-size:12px;fill:var(--fg)}.gauge .mid,.gauge .big{text-anchor:middle}.gauge .end{text-anchor:end}.gauge .big{font-size:19px;font-weight:600}
+.gauge.ship text{paint-order:stroke;stroke:#fff;stroke-width:3px}.gauge .ring{fill:none;stroke:#9db0bb}.gauge .zero{stroke:var(--fg)}.gauge .hull{fill:#fff;stroke:#5b6b6f;stroke-width:1.5}.gauge .track{fill:#fff;stroke:#9db0bb}
+.gauge .ink{fill:var(--fg)}.gauge .wind,.gauge .plain{fill:#1c6dd0}.gauge .port{fill:#c62828}.gauge .stbd{fill:#1b7f3b}.gauge .shaft{fill:none;stroke-width:3}
+.gauge .wind.shaft{stroke:#1c6dd0}.gauge .port.shaft{stroke:#c62828}.gauge .stbd.shaft{stroke:#1b7f3b}
+.gauge :is(.ahead,.astern,.stop){fill:#fff;stroke:#9db0bb}.gauge .ahead.on{fill:#1b7f3b}.gauge .astern.on{fill:#c62828}.gauge .stop.on{fill:#45565f}.gauge .lit{fill:#fff;font-weight:600}.gauge .now{font-weight:600}
+.gauge .old{opacity:.35}
+.moves{margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid var(--line)}.moves-bar{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px}#movesMissing:empty{display:none}.moves-bar label{display:flex;align-items:center;gap:6px;min-width:0;flex:0 1 auto;max-width:calc(100% - 76px)}.moves-bar label>span{flex:none}.moves-bar select{min-width:0;max-width:100%}#moveOwn{margin-top:4px}#ownLimit{width:74px}
+#moveList{max-height:132px;overflow:auto;list-style:none;margin:6px 0 0;padding:0;font-size:13px}#moveList li{padding:2px 4px;border-radius:5px;cursor:pointer}#moveList li:hover{background:var(--soft)}#moveList li.cur{background:#e3f1ef;box-shadow:inset 3px 0 var(--acc)}
+@container conning (min-width:720px){.conning-pics{width:356px}}
+@container conning (max-width:449px){.conning-pics{display:contents}#conningRudder{order:-2;flex:1 1 100%}#conningList{order:-1;flex-basis:100%}}
+/* Room to spare: the values run in columns, and at last all pictures stand in one row. */
+@container conning (min-width:1400px){.conning-pics{width:auto}}
+@container conning (min-width:1180px){#conningList{display:block;columns:380px;column-gap:24px}
+ #conningList .row{display:grid;grid-template-columns:minmax(0,12em) minmax(0,1fr);gap:0 12px;padding:1px 0;break-inside:avoid}}

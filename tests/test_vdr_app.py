@@ -12,15 +12,15 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 NODE = shutil.which("node")
 sys.path.insert(0, str(ROOT / "scripts" / "vdr_review"))
-from build import main  # noqa: E402
+from build import main, page_template  # noqa: E402
 
 SRC = ROOT / "scripts/vdr_review/src"
 VESSELS = (SRC / "view_vessels.js").as_posix()
 
 
 def source_of(name):
-    # The main screen is split into app.js and its view modules (view_*.js, export_wav.js).
-    return (SRC / name).read_text(encoding="utf-8")
+    # The main screen is split into app.js and its view modules (view_*.js, export_wav.js), and the page into app.html and its styles.
+    return page_template() if name == "app.html" else (SRC / name).read_text(encoding="utf-8")
 
 
 def test_raw_sentence_search_preserves_unicode_literals_order_context_and_latest_input():
@@ -749,7 +749,7 @@ console.log(JSON.stringify({whole:run(''),custom:run('',fmtDT(t0+45*60000)),shor
 
 
 def test_transcript_panel_fits_the_window_and_has_a_compact_view():
-    html = (ROOT / "scripts/vdr_review/src/app.html").read_text(encoding="utf-8")
+    html = page_template()
     # The typing box must stay on screen on a 768-pixel-high laptop: the list shrinks, not the page.
     assert ".reviewing main{height:100dvh}" in html and "#edpanel>#edlist{flex:1 0 140px" in html
     assert ".workbench{position:relative;flex:1 1 0" in html

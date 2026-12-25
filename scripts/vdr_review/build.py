@@ -41,6 +41,8 @@ MAIN_MODULES = ("i18n.js", "i18n_core.js", "i18n_ui.js", "i18n_editor.js", "i18n
                 "view_raw.js", "view_alarms.js", "view_events.js", "view_ship.js", "view_sound.js", "view_targets.js", "view_values.js", "view_clock.js", "view_notes.js", "view_seek.js", "view_coverage.js", "view_streams.js", "export_range.js", "export_wav.js", "mp4.js", "export_video.js", "start.js", "app.js")
 # Runs in the head, before the first paint.
 HEAD_MODULE = "night.js"
+# app.html names the files of its styles, in the order that decides which rule wins.
+STYLE = re.compile(r"/\*STYLE ([\w-]+\.css)\*/\n")
 WORKER_BOOT = ("i18n.js", "i18n_core.js", "g726.js", "dsp.js")
 WORKER_CODECS = {
     "mp2": ("mp2.js",),
@@ -77,6 +79,11 @@ def main_modules() -> list[str]:
     return list(MAIN_MODULES)
 
 
+def page_template() -> str:
+    """app.html with its style files in their places."""
+    return STYLE.sub(lambda name: read(SRC / "styles" / name[1]), read(SRC / "app.html"))
+
+
 def build_info() -> dict:
     # built_at is the commit time (or SOURCE_DATE_EPOCH), not the clock: building the same
     # commit again must give byte-identical files, so a release can be checked and rebuilt.
@@ -95,8 +102,8 @@ def build_info() -> dict:
         when = datetime.fromtimestamp(int(epoch), timezone.utc)
     except (TypeError, ValueError, OverflowError, OSError):
         when = datetime.now(timezone.utc)
-    sources = (*main_modules(), *WORKER_MODULES, *HLV_WORKER_MODULES, *INTEGRITY_WORKER_MODULES, HEAD_MODULE, "app.html")
-    source_digest = hashlib.sha256("\n".join(read(SRC / n) for n in sources).encode("utf-8")).hexdigest()[:12]
+    sources = (*main_modules(), *WORKER_MODULES, *HLV_WORKER_MODULES, *INTEGRITY_WORKER_MODULES, HEAD_MODULE)
+    source_digest = hashlib.sha256("\n".join([*(read(SRC / n) for n in sources), page_template()]).encode("utf-8")).hexdigest()[:12]
     info = {"version": read_version(), "commit": rev, "source_digest": source_digest,
             "built_at": when.strftime("%Y-%m-%dT%H:%M:%SZ")}
     return info
@@ -155,7 +162,7 @@ def build(info: dict | None = None, repo: str | None = None) -> str:
               + "\n".join(script_safe(read(SRC / name)) for name in main_modules()))
     leaflet_js = ("/* Leaflet 1.9.4, BSD-2-Clause; full license text is in the page's about section */\n"
                   + script_safe(read(VENDOR / "leaflet.js")))
-    html = read(SRC / "app.html")
+    html = page_template()
     for marker, value in (("/*LEAFLET_CSS*/", read(VENDOR / "leaflet.css")),
                           ("/*NIGHT_JS*/", script_safe(read(SRC / HEAD_MODULE))),
                           ("/*LEAFLET_JS*/", leaflet_js), ("/*APP_JS*/", app_js),

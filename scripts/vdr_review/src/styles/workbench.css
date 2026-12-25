@@ -1,0 +1,53 @@
+/* The workbench: layout.js places every panel over it, from a tree of areas (areas.js). Tabs, dividers and what the panels share. */
+.workbench{position:relative;flex:1 1 0;min-height:392px}
+.workbench>*{position:absolute;box-sizing:border-box;min-width:0;min-height:0}
+#edpanel,.mapcell,.workbench>.tool,#toolDock{background:var(--paper);border:1px solid var(--grid);border-radius:8px;box-shadow:0 1px 2px #132f4308}
+#edpanel,.mapcell{display:flex;flex-direction:column;min-width:0;min-height:0}
+.mapcell{container:tracks / inline-size}
+.map-title,.workbench>.tool>summary{display:flex;align-items:center;gap:7px;height:39px;box-sizing:border-box;padding:0 70px 0 12px;flex:none;font-size:15px;font-weight:650}
+#toolDock.tight-tabs{flex-wrap:nowrap;gap:0}#toolDock.tight-tabs>button{flex:0 1 auto;padding:4px 3px;gap:2px;font-size:12px;min-width:4.2em}#toolDock.tight-tabs>button[aria-expanded=true]{flex-shrink:0}
+#toolDock.tight-tabs>button>[data-i18n]{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.map-title .icon,.edtitle .icon{color:var(--acc);width:19px;height:19px}
+#areaTools{display:contents}#areaTools>*{position:absolute}
+.area-full,.area-menu{z-index:3}.area-menu[open]{z-index:1100}
+.area-full,.area-menu>summary{display:grid;place-items:center;box-sizing:border-box;width:29px;height:29px;min-height:0;padding:0;border:0;border-radius:6px;background:transparent;color:var(--mut)}
+.area-menu>summary::before{display:none}
+.area-full .icon,.area-menu .icon{width:15px;height:15px}
+:is(.area-full,.area-menu>summary):hover,.area-menu[open]>summary{color:var(--acc);background:var(--pale)}.area-full[aria-pressed=true]{color:#fff;background:var(--acc)}
+.area-menu>.layout-pop>div:first-child{display:grid;grid-template-columns:1fr 1fr}
+.area-menu>.layout-pop{position:fixed;max-height:calc(100dvh - 12px);overflow:auto}
+.workbench.locked .splitter{pointer-events:none}.workbench.locked .splitter:after{display:none}
+.splitter{flex:none;display:grid;place-items:center;cursor:col-resize;touch-action:none;user-select:none;border-radius:4px}
+.splitter:after{content:"";height:40px;width:4px;border-radius:4px;background:#9cb4c1}
+.splitter[aria-orientation=horizontal]{cursor:row-resize}
+.splitter[aria-orientation=horizontal]:after{width:40px;height:4px}
+.splitter:is(:hover,:focus-visible,.dragging){background:#c8dfdf}
+.splitter:is(:hover,:focus-visible,.dragging):after{background:var(--acc)}
+/* The tabs of the tools without an area of their own. The open one is placed under them. */
+#toolDock{display:flex;align-items:flex-start;align-content:flex-start;flex-wrap:wrap;padding:4px 38px 4px 4px;gap:2px;container:dock / inline-size}
+#toolDock:has(>[aria-expanded=true]){padding-right:68px}
+.workbench>.tool:not([open]),.workbench>.tabbed>summary{display:none}
+#toolDock>button{flex:auto;border:0;background:none;white-space:nowrap}
+#toolDock>button,.edfoot>details>summary,.popover>summary{display:flex;align-items:center;justify-content:center;gap:6px;font-size:13px;font-weight:600;padding:5px 7px;color:#365465;border-radius:5px;min-height:31px}
+.workbench>.tool>summary::before,.edfoot>details>summary::before{display:none}
+#toolDock>button:hover,.edfoot>details>summary:hover,.popover>summary:hover{background:var(--soft);color:var(--acc)}
+#toolDock>button[aria-expanded=true],.popover[open]>summary,.edfoot>details[open]>summary{color:#05645e;background:var(--pale)}
+.tool-window{position:absolute;inset:39px 0 0;border-top:1px solid var(--grid);display:flex;flex-direction:column;min-width:0}
+.workbench>.tabbed{border-radius:0 0 8px 8px;border-top:0;box-shadow:none}.tabbed>.tool-window{inset:0}
+.workbench>.tool>summary,.workbench>.tool>summary:hover{cursor:default;color:var(--fg);background:none}
+.workbench>.tool>summary .icon{color:var(--acc);width:19px;height:19px}
+.workbench>.tool>summary>[data-i18n]{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tab-count{font-weight:400;color:var(--mut);font-size:12px;font-variant-numeric:tabular-nums}
+.tab-count:empty{display:none}
+#toolDock.compact-tabs>button .icon{display:none}
+#toolDock.compact-tabs>button{padding:5px 5px}
+.tool-scroll{flex:1;min-height:0;padding:7px 10px;overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere;font-size:13.5px}
+.tool-scroll :where(input,select,button){max-width:100%}
+@container dock (max-width:720px){
+ #toolDock>button{gap:4px;padding:4px 6px;font-size:12.5px}
+ #toolDock>button .icon{width:15px;height:15px}
+}
+@container dock (max-width:565px){
+ #toolDock>button .icon{display:none}
+ #toolDock>button{min-height:27px}
+}

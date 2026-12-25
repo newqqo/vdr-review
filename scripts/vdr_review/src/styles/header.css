@@ -1,0 +1,37 @@
+/* The head of the page: session, layouts, language, night, about and updates (layout.js, update.js, app.js). */
+.app-header,.brand,.sessionbar,.app-tools,.layout-actions,.app-header :is(button,summary){display:flex;align-items:center;gap:6px}
+.app-header{min-height:50px;background:var(--navy);color:white;padding:7px 18px;gap:14px;flex-wrap:wrap;font-size:13px}
+.brand{gap:9px}.brand .icon{color:#6be1cf;width:28px;height:28px;stroke-width:1.6}
+h1{font-size:18px;margin:0;letter-spacing:.02em}
+.app-header :is(button,select,summary){font-size:13px;border:1px solid transparent;background:transparent;color:#d4e5ef;min-height:30px;padding:3px 8px;border-radius:5px}
+.app-header select{background:#203e53;border-color:#476275;color:#fff;max-width:160px}
+.app-header select option{background:var(--paper);color:var(--fg)}
+.app-header :is(button:not(:disabled),summary):hover,.app-header details[open]>summary{color:white;background:#305368}
+.app-header :focus-visible{outline-color:#ffbc67}
+.app-header summary::before{display:none}
+#nightMode[aria-pressed=true]{color:#ffd98a}
+.sessionbar{border-left:1px solid #456071;padding-left:14px;gap:12px;flex:1;min-width:130px}
+#sessioninfo{min-width:0;max-width:460px;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;color:#d4e5ef}
+#changeSource{color:#95e1dc;white-space:nowrap}
+.layout-actions{margin-left:auto}
+#layoutMenu{position:relative}
+.layout-pop{position:absolute;z-index:1100;top:calc(100% + 8px);left:0;min-width:160px;padding:6px;background:var(--paper);border:1px solid var(--grid);border-radius:8px;box-shadow:0 10px 40px #102b4440}
+.layout-pop>div{display:flex;flex-direction:column;gap:2px}.layout-pop>div+div{margin-top:5px;padding-top:5px;border-top:1px solid var(--grid)}
+.layout-pop button{display:flex;align-items:center;gap:5px;min-height:29px;padding:3px 9px 3px 4px;border:0;border-radius:6px;background:none;font-size:13px;color:var(--fg);justify-content:flex-start;white-space:nowrap}
+.app-header .layout-pop button{color:var(--fg)}
+.layout-pop button::before{content:"";width:13px;flex:none}.layout-pop button[aria-pressed=true]::before{content:"✓"}
+.layout-pop button[aria-pressed=true],.app-header .layout-pop button[aria-pressed=true]{color:#05645e;font-weight:600}
+.layout-pop button:not(:disabled):hover,.app-header .layout-pop button:not(:disabled):hover{color:#05645e;background:var(--pale)}
+.app-header .layout-pop button:disabled{color:var(--mut);opacity:.6}
+.app-tools{margin-left:auto}
+.reviewing .app-tools{border-left:1px solid #456071;padding-left:10px;margin-left:0}
+body:not(.reviewing) :is(.layout-actions,.sessionbar){display:none}
+#layoutNotice{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:var(--navy);color:white;padding:7px 14px;border-radius:6px;max-width:85vw;z-index:1200;box-shadow:0 3px 10px #132f432b}
+#about{position:relative}
+#about>div{position:absolute;z-index:1100;top:calc(100% + 6px);right:0;padding:8px 20px;background:var(--paper);width:min(620px,calc(100vw - 70px));max-height:72dvh;overflow:auto;overscroll-behavior:contain;box-shadow:0 10px 40px #102b4440;border:1px solid var(--grid);border-radius:8px;color:var(--fg)}
+#updatePanel{margin:0;padding:6px 18px;background:var(--paper);border-bottom:1px solid var(--grid)}
+details#about .notices{margin:8px 0 12px;padding:8px 12px;background:#f3f6f5;border-radius:6px}details#about .notices h3,details#about .about-part h3{font-size:14px;margin:0 0 4px}
+details#about .about-part{margin:10px 0}details#about .licences>summary h3{display:inline}details#about .notices ul{margin:0;padding-left:1.2em}details#about .notices li{margin:3px 0}
+/* The panel is white: the header's pale button text would be unreadable on it. */
+#about>div :is(button,summary){color:var(--acc)}#about>div button{border-color:var(--grid)}#about>div :is(button,summary):hover,#about>div details[open]>summary{color:var(--acc);background:var(--pale)}
+details#about pre{max-height:240px;overflow:auto;background:#f3f6f5;padding:8px;font-size:12px;white-space:pre-wrap}

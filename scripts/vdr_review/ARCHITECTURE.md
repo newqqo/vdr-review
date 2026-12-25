@@ -9,6 +9,7 @@ English version below.
 
 - 工具是單一 HTML 檔，全部在瀏覽器裡執行：讀本機資料夾、解碼、顯示、匯出，都不上傳。只有使用者選了國土底圖時的圖磚，與使用者按下「檢查更新」時連網；預設不載入底圖。
 - 原始碼在 `src/`，每個檔是一個模組。`build.py` 依固定順序把模組串成一個 `<script>`，連同 Leaflet 與授權全文內嵌進 `src/app.html`，不壓縮、不混淆。
+- 樣式在 `src/styles/`，一個檔管頁面的一部分，第一行寫明屬於哪些模組。`app.html` 依序列出檔名，建置時接成一個 `<style>`。順序決定哪條規則有效，所以依視窗大小調整的 `sizes.css` 放在各部分之後。
 - 模組之間不用 `import`。兩種寫法：
   - 能在 Node 測試的模組用 UMD：有 `module.exports` 時匯出，否則掛在全域（例 `VDR`、`DSP`、`VDRViewUtil`）。
   - 只在瀏覽器用的模組是 `const 名稱 = (() => { … })();`，例 `VDRLayout`、`VDRMapView`。
@@ -137,6 +138,9 @@ the build and tests work, and where a new VDR format plugs in. See [GUIDE.en.md]
   and when the user checks for updates.
 - Sources are in `src/`, one module per file. `build.py` joins the modules, in a fixed order, into one `<script>` and
   embeds them with Leaflet and the license texts into `src/app.html`, without minifying.
+- Styles are in `src/styles/`, one file for each part of the page; its first line names the modules it belongs to.
+  `app.html` lists the files and the build joins them into one `<style>`. The order decides which rule wins, so
+  `sizes.css`, which fits the page to the window, comes after the parts.
 - Modules do not `import` each other. Two patterns:
   - Modules that are tested in Node are UMD: exported through `module.exports` when present, otherwise set as a global
     (`VDR`, `DSP`, `VDRViewUtil`).

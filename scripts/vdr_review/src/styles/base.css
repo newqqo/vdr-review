@@ -1,0 +1,41 @@
+/* Every part: the colours, the elements and the small controls that several panels use. */
+:root{--bg:#edf2f5;--fg:#172f41;--mut:#506879;--grid:#d1dde4;--acc:#087975;--navy:#132f43;--pale:#e2f4f1;--line:#b8cbd4;--gap:12px;--paper:#fff;--soft:#f5f9fa}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 "Segoe UI","Microsoft JhengHei","Yu Gothic UI",sans-serif;accent-color:var(--acc)}
+main,#mainpane,.app-header,#loadpane,#workbench,#workbench :where(aside,details,summary,textarea,.tool-window,.sheet),button,select,input,canvas{box-sizing:border-box}
+[hidden]{display:none!important}
+button,select,input,textarea{color:inherit;font:inherit}
+button,select,input:not([type=range],[type=checkbox],[type=radio]){border:1px solid var(--line);border-radius:5px;background:var(--paper);padding:4px 8px}
+button,select{min-height:24px}
+button,summary,select,input:is([type=range],[type=checkbox]){cursor:pointer}
+button:hover:not(:disabled),summary:hover{color:#065f61;background:#e7f4f3}
+button:disabled{cursor:default;opacity:.62}
+:focus-visible{outline:3px solid #c87011;outline-offset:1px}
+summary{list-style:none}summary::-webkit-details-marker{display:none}
+summary::before{content:"";display:inline-block;width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);margin:0 8px 2px 1px}
+details[open]>summary::before{transform:rotate(45deg)}
+.icon{display:inline-block;flex:none;width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle}
+.note{color:var(--mut);font-size:12.5px}
+.panel-sheet{padding:12px;margin:8px 0;border:1px solid #a9c6c4;border-radius:8px;background:#f5faf9;text-align:left;box-sizing:border-box}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:8px 0}
+.card{background:var(--paper);border:1px solid var(--grid);border-radius:8px;padding:12px 16px;margin:10px 0}
+.card h2{font-size:16px;margin:0 0 6px}
+.err{color:#c92a2a}
+.go{background:var(--acc);color:#fff;border:0;border-radius:6px;padding:8px 26px;font-size:16px;font-weight:700}.go:disabled{background:#9fb5b3}
+.set{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;font-size:13.5px}.set input[type=number]{width:62px}
+.erow{display:flex;flex-wrap:wrap;gap:5px;align-items:center;margin:3px 0}
+.erow input,.erow select{font-size:13px;padding:2px 6px;border:1px solid var(--grid);border-radius:5px;background:var(--paper)}
+.chip{border:1px solid var(--c,#b8c2c0);background:var(--paper);color:#1d2b2f;border-radius:999px;padding:1px 10px;font-size:13px;cursor:pointer;box-shadow:inset 4px 0 0 var(--c,#b8c2c0)}
+.chip b{display:inline-block;min-width:1.25em;text-align:center;border-radius:4px;padding:0 3px;background:color-mix(in srgb,var(--c) 30%,#fff);border:1px solid var(--c);color:#1d2b2f;font-weight:700;line-height:1.3}.chip:hover{background:#f3f6f5}.chip.ghost{box-shadow:none;color:var(--mut)}
+kbd{border:1px solid #cdd8d5;border-bottom-width:2px;border-radius:3px;padding:0 4px;font-size:12px;background:var(--paper)}
+input[type=checkbox]{width:16px;height:16px;margin:0 3px 0 0;vertical-align:-3px}
+label:has(>input[type=checkbox]){display:inline-flex;align-items:center;min-height:24px}
+.step-buttons,.page-steps{display:inline-flex;align-items:center;gap:5px}.page-steps{margin:5px 0;flex-wrap:wrap}
+.linkbtn{border:0;background:none;padding:0 2px;min-height:0;font:inherit;line-height:inherit;color:var(--acc);text-decoration:underline;text-underline-offset:2px;cursor:pointer}
+.legend-pop{position:fixed;z-index:1100;margin:2px 0 0;padding:6px 10px;list-style:none;background:var(--paper);border:1px solid var(--grid);border-radius:6px;box-shadow:0 3px 10px #132f432b;white-space:nowrap}
+.legend-pop li{display:flex;align-items:center;gap:6px;line-height:1.7}
+details.info{margin-top:4px}details.info>summary{font-size:12px;color:var(--mut)}
+.warn{color:#b35c00}
+.ok{color:#22753a}
+.pbtn{font-size:13.5px;border:1px solid var(--acc);color:var(--acc);background:var(--paper);border-radius:6px;padding:2px 10px;cursor:pointer}.pbtn:hover{background:#e9f2f0}
+.sw{display:inline-block;width:14px;height:10px;margin:0 4px 0 10px;vertical-align:middle}
+.seg{display:inline-flex}.seg button{min-height:28px;padding:2px 10px;border:1px solid var(--line);background:var(--paper);color:var(--fg);font-size:13px;cursor:pointer}.seg button:first-child{border-radius:6px 0 0 6px}.seg button:last-child{border-radius:0 6px 6px 0;border-left:0}.seg button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
