@@ -326,12 +326,12 @@ const cases = {
     rule('package', held && at === end && next === zip.readUInt32LE(end + 16), () => entries.map(x => [x.name, x.data.length ?? x.data.size]));
   }),
   /** Every box of a video ends where its own length says, the boxes inside fill it, and the tables count every sample. */
-  videos: () => rounds(60, (r, rule) => {
-    const { write } = require(src('mp4.js')), samples = (n, step, key) => { let time = r.int(0, 3) * 1000; return Array.from({ length: n }, (_, i) => { const s = { data: new Uint8Array(r.int(0, 60)), time, duration: step, key: key(i) }; time += step; return s; }); };
+  videos: () => rounds(60, async (r, rule) => {
+    const { write, collect } = require(src('mp4.js')), collected = list => { const c = collect(); for (const s of list) c.add(s.data, s.time, s.duration, s.key); return { samples: c.samples, data: c.data() }; }, samples = (n, step, key) => { let time = r.int(0, 3) * 1000; return Array.from({ length: n }, (_, i) => { const s = { data: new Uint8Array(r.int(0, 60)), time, duration: step, key: key(i) }; time += step; return s; }); };
     const video = { width: 2 * r.int(1, 2000), height: 2 * r.int(1, 2000), config: new Uint8Array(r.int(4, 90)), samples: samples(r.int(1, 40), r.pick([100000, 250000, 33333]), i => i % 9 === 0) };
     if (r.chance(.3)) for (let i = 2; i < video.samples.length; i += 3) { const a = video.samples[i - 1], b = video.samples[i]; [a.time, b.time] = [b.time, a.time]; }
     const audio = r.pick([null, { codec: 'aac', rate: 48000, channels: 1, config: new Uint8Array(2), samples: samples(r.int(0, 90), 21333, () => true) }, { codec: 'opus', rate: 48000, channels: 2, samples: samples(r.int(0, 90), 20000, () => true) }]);
-    const file = Buffer.concat(write({ video, audio })), HEADS = { moov: 0, trak: 0, mdia: 0, minf: 0, dinf: 0, stbl: 0, dref: 8, stsd: 8, avc1: 78, mp4a: 28, Opus: 28 }, tables = [], top = [];
+    const parts = write({ video: { ...video, ...collected(video.samples) }, audio: audio && { ...audio, ...collected(audio.samples) } }), file = Buffer.from(await new Blob(parts).arrayBuffer()), HEADS = { moov: 0, trak: 0, mdia: 0, minf: 0, dinf: 0, stbl: 0, dref: 8, stsd: 8, avc1: 78, mp4a: 28, Opus: 28 }, tables = [], top = [];
     const walk = (from, to, inside) => { for (let at = from; at < to;) {
       const size = at + 8 <= to ? file.readUInt32BE(at) : 0, type = file.toString('latin1', at + 4, at + 8), body = at + 8; if (size < 8 || at + size > to) throw Error(type + ' in ' + inside + ' has the length ' + size + ' with ' + (to - at) + ' left');
       if (inside === 'the file') top.push([type, size]);

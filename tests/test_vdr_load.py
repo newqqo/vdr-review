@@ -481,5 +481,14 @@ def test_a_video_keeps_the_vessel_the_ais_record_and_the_language_it_began_with(
     assert any("LINE" in word and "起訖待確認" in word for word in r["sound"]["first"]["words"])
 
 
+def test_a_video_that_is_stopped_leaves_nothing_open_and_its_sound_goes_before_the_pictures():
+    r = case("filmStopped")
+    nothing = {"encoders": 0, "sounds": 0, "frames": 0, "pictures": 0}
+    # Forty pictures in ten seconds: at the last one the decoded sound, up to 23 MB a minute, is no longer in memory.
+    assert r.pop("never") == ["videoReady", 1, nothing, True, True]
+    assert r.pop("pictureEnd") == ["exportCancelled", 0, nothing, True, True]
+    assert r == {stage: ["exportCancelled", 0, nothing, None, True] for stage in ("reading", "decoding", "sound", "soundEnd", "picture")}
+
+
 def test_an_index_is_used_also_when_the_browser_has_no_room_left():
     assert case("noRoom") == {"first": 20, "second": 0, "full": 0}

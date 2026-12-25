@@ -140,6 +140,26 @@ function open({ blocked = false, saved = new Map(), local = null, library = anyt
   };
 }
 
+/** The video export on this page, with ten seconds of an invented recording and encoders that only count. `on` hears of every stage; the rest stands in for what the page hands in. */
+function studio(p, { on = () => {}, ...more } = {}) {
+  const g = p.page, nodes = {}, $ = id => nodes[id] ||= { disabled: false, hidden: id === 'exportCancel', value: 'vdr' }, frames = [], held = { encoders: 0, sounds: 0, frames: 0, pictures: 0 }, out = { $, frames, held, osel: { value: 'VESSEL-A' }, sources: /** @type {any[]} */ ([]), sound: /** @type {any} */ (null) };
+  let now = [];
+  const counted = (name, begun = () => {}) => class { constructor() { held[name]++; begun(); } close() { held[name]--; } };
+  const encoder = end => class { constructor() { this.encodeQueueSize = 0; this.state = 'configured'; held.encoders++; } configure() {} addEventListener() {} async flush() { on(end); } encode() {} close() { this.state = 'closed'; held.encoders--; } static async isConfigSupported() { return { supported: true }; } };
+  Object.assign(g, { AudioEncoder: encoder('soundEnd'), VideoEncoder: encoder('pictureEnd'), AudioData: counted('sounds', () => on('sound')), VideoFrame: counted('frames', () => { frames.push(now); on('picture'); }),
+    createImageBitmap: async () => Object.assign(new (counted('pictures'))(), { width: 640, height: 512 }),
+    OfflineAudioContext: class { async decodeAudioData() { on('decoding'); const sound = { numberOfChannels: 1, length: 48000, getChannelData: () => new Float32Array(48000) }; out.sound = new WeakRef(sound); return sound; } } });
+  const ctx = new Proxy({}, { get: (o, k) => k in o ? o[k] : k === 'measureText' ? s => ({ width: String(s).length * 8 }) : k === 'fillText' ? s => now.push([String(s), o.fillStyle]) : k === 'fillRect' ? (x, y, w, h) => { if (!x && !y && h > 200) now = []; } : () => {}, set: (o, k, v) => { o[k] = v; return true; } });
+  const make = g.document.createElement; g.document.createElement = tag => tag === 'canvas' ? { getContext: () => ctx } : make(tag);
+  vm.runInContext('VDRMp4', g).write = () => [new Uint8Array(1)]; vm.runInContext('VDR', g).navSampleAt = () => null; vm.runInContext('VDRProject', g).yieldTask = () => wait(0);
+  const at = T / 1000, I = g.VDRI18n, tr = (k, v) => I.t('appui.' + k, v), row = (mmsi, bearing) => ({ mmsi, name: mmsi, range: 1, bearing, cog: 0, sog: 5 });
+  vm.runInContext('VDRExportVideo', g).create({ $, tr, esc: String, html() {}, text() {}, errorText: String, uiError: k => Object.assign(new Error(k), { uiKey: k }), fmtDT: ms => new Date(ms).toISOString().slice(0, 19).replace('T', ' '), chLabel: c => c, screenLabel: () => '', DUR: 60, NAME: 'SYNTHETIC',
+    timeAt: x => at + x, tz: () => 0, editor: () => ({ state: () => ({}) }), queryMs: t => t * 1000, au: { mix: { sides: {}, extra: [] }, pause() {} }, store: { readRange: async () => { on('reading'); return { pcm: new Int16Array(8000), rate: 8000, unread: [], qa: { bad: [] } }; } },
+    radar: { units: [], clock: { value: 'time' } }, nav: {}, ownReports: [...Array(70).keys()].map(k => ({ t: T + k * 1000, lat: 10, lon: 120, sog: 5, cog: 0 })), ownAge: 60000, osel: out.osel, targetRows: (t, source) => { out.sources.push(source); return [row('VESSEL-A', 40), row('VESSEL-B', 220)]; },
+    shipItems: t => [['x', tr('exportReady'), String(Math.floor(t))]], range: { seconds: () => [0, 10], channels: () => ['A1'] }, downloadArchive() {}, downloaded() {}, ...more });
+  return out;
+}
+
 // ---------- synthetic recordings ----------
 const T = Date.UTC(2030, 0, 1), MIN = 60000;   // 08:00 on the page (UTC+8)
 class MemFile {
@@ -817,24 +837,28 @@ const cases = {
   // The other vessel, the AIS record and the language are changed while a video is being made, during its pictures or already while its sound is read: the film keeps those it began with.
   async film() {
    const run = async early => {
-    const p = open(), g = p.page, nodes = {}, $ = id => nodes[id] ||= { disabled: false, hidden: id === 'exportCancel', value: 'vdr' }, frames = []; let now = [];
-    class Encoder { constructor(o) { this.o = o; this.encodeQueueSize = 0; this.state = 'configured'; } configure() {} addEventListener() {} async flush() {} encode() {} close() { this.state = 'closed'; } static async isConfigSupported() { return { supported: true }; } }
-    Object.assign(g, { AudioEncoder: Encoder, VideoEncoder: Encoder, AudioData: class { close() {} }, VideoFrame: class { constructor() { frames.push(now); } close() {} },
-      OfflineAudioContext: class { async decodeAudioData() { return { numberOfChannels: 1, length: 48000, getChannelData: () => new Float32Array(48000) }; } } });
-    const ctx = new Proxy({}, { get: (o, k) => k in o ? o[k] : k === 'measureText' ? s => ({ width: String(s).length * 8 }) : k === 'fillText' ? s => now.push([String(s), o.fillStyle]) : k === 'fillRect' ? (x, y, w, h) => { if (!x && !y && h > 200) now = []; } : () => {}, set: (o, k, v) => { o[k] = v; return true; } });
-    const make = g.document.createElement; g.document.createElement = tag => tag === 'canvas' ? { getContext: () => ctx } : make(tag);
-    vm.runInContext('VDRMp4', g).write = () => [new Uint8Array(1)]; vm.runInContext('VDR', g).navSampleAt = () => null;
-    const osel = { value: 'VESSEL-A' }, at = T / 1000, I = g.VDRI18n, tr = (k, v) => I.t('appui.' + k, v), row = (mmsi, bearing) => ({ mmsi, name: mmsi, range: 1, bearing, cog: 0, sog: 5 }), sources = [], change = () => { osel.value = 'VESSEL-B'; $('aisSource').value = 'other'; I.setLocale('en'); };
-    vm.runInContext('VDRExportVideo', g).create({ $, tr, esc: String, html() {}, text() {}, errorText: String, uiError: k => new Error(k), fmtDT: ms => new Date(ms).toISOString().slice(0, 19).replace('T', ' '), chLabel: c => c, screenLabel: () => '', DUR: 60, NAME: 'SYNTHETIC',
-      timeAt: x => at + x, tz: () => 0, editor: () => ({ state: () => ({ A1: [{ id: 1, start: 0, end: 10, text: 'LINE', timing_review: true }] }) }), queryMs: t => t * 1000, au: { mix: { sides: {}, extra: [] }, pause() {} }, store: { readRange: async () => (early && change(), { pcm: new Int16Array(8000), rate: 8000, unread: [], qa: { bad: [] } }) },
-      radar: { units: [], clock: { value: 'time' } }, nav: {}, ownReports: [...Array(70).keys()].map(k => ({ t: T + k * 1000, lat: 10, lon: 120, sog: 5, cog: 0 })), ownAge: 60000, osel, targetRows: (t, source) => { sources.push(source); return [row('VESSEL-A', 40), row('VESSEL-B', 220)]; },
-      shipItems: t => [['x', tr('exportReady'), String(Math.floor(t))]], range: { seconds: () => [0, 10], channels: () => ['A1'] }, downloadArchive() {}, downloaded() {} });
+    const p = open(), g = p.page, I = g.VDRI18n, { $, frames, osel, sources } = studio(p, { on: stage => { if (early && stage === 'reading') change(); }, editor: () => ({ state: () => ({ A1: [{ id: 1, start: 0, end: 10, text: 'LINE', timing_review: true }] }) }) });
+    const change = () => { osel.value = 'VESSEL-B'; $('aisSource').value = 'other'; I.setLocale('en'); };
     let turns = 0; vm.runInContext('VDRProject', g).yieldTask = async () => { if (++turns === 5 && !early) change(); await wait(1); };
     await $('exportVideo').onclick();
     const look = f => ({ color: Object.fromEntries(f.filter(([s]) => /^VESSEL/.test(s))), words: f.map(([s]) => s).filter(s => !/^VESSEL|^[\d.]+/.test(s)) });
     return { frames: frames.length, turns, first: look(frames[0]), last: look(frames.at(-1)), sources: [...new Set(sources)], page: I.getLocale() };
    };
    return { pictures: await run(false), sound: await run(true) };
+  },
+  // A video stopped at each stage, and one that is finished: nothing stays open, only the finished one is saved, and the decoded sound is let go before the pictures are done.
+  async filmStopped() {
+    require('node:v8').setFlagsFromString('--expose-gc');
+    const p = open(), gc = vm.runInNewContext('gc'), out = {};
+    const frames = [0, 2, 4, 6, 8].map(s => ({ time: T + s * 1000 })), radar = { units: [{ img: { parentElement: { hidden: false } }, frames }], clock: { value: 'time' }, blob: async f => f };
+    for (const stage of ['reading', 'decoding', 'sound', 'soundEnd', 'picture', 'pictureEnd', 'never']) {
+      const said = [], saved = []; let seen = 0, gone = null;
+      const s = studio(p, { radar, text: (_, key) => said.push(key), html: (_, f) => said.push(f()), downloadArchive: name => saved.push(name),
+        on: name => { if (name === 'picture' && ++seen === 40) { gc(); gone = !s.sound.deref(); } if (name === stage && (name !== 'picture' || seen === 7)) s.$('exportCancel').onclick(); } });
+      await s.$('exportVideo').onclick();
+      out[stage] = [said.at(-1), saved.length, s.held, gone, s.$('exportCancel').hidden && !s.$('exportVideo').disabled];
+    }
+    return out;
   },
   // The browser has no room left: the index of an earlier visit still saves reading every file.
   async noRoom() {

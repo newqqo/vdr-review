@@ -60,6 +60,8 @@ def test_a_video_of_a_range_with_fractions_and_one_over_a_damaged_file():
     # The file that cannot be decoded is named, as for the sound files, and no video is made.
     assert "exportReadError f7" in r["damaged"][0] and r["damaged"][1] is None and r["damaged"][3] == 0
     assert r["corrected"] == [5, 62.5]
+    # What the browser is given to decode: the head and every sample once, in order, 126.75 s in one and in two ears.
+    assert r["wav"] == [["RIFF", ears, 8000, True, 1014000, True] for ears in (1, 2)]
     # Another export is running.
     assert "exportBusy" in r["busy"][0] and r["busy"][2:] == [0, 0]
     # Named after its channels, as the sound files are; the page says this name.

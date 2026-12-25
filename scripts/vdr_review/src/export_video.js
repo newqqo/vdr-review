@@ -48,7 +48,7 @@ function stateRows(long, columns, height) {
 const radiusFor = miles => RADII.find(r => r >= miles) || RADII[RADII.length - 1];
 /** A line is on the page when it is heard in the chosen piece; the padding of a neighbour does not count. @param {{ start: number, end: number }} c @param {number} from @param {number} to */
 const within = (c, from, to) => Math.min(c.end, to) - Math.max(c.start, from) > Math.min(.2, (c.end - c.start) / 2);
-/** The lines in view at a time, oldest first. @param {{ from: number, to: number, who: string, text: string }[]} lines @param {number} t */
+/** The lines in view at a time, oldest first. @param {{ from: number, to: number, who: string, text: string, rows: string[] | null }[]} lines @param {number} t */
 const linesAt = (lines, t) => lines.filter(l => l.from <= t && l.to + STAY > t).slice(-LINES);
 
 /** What was chosen when the button was pressed: the other vessel, the AIS record and the language. A choice made later is for the page only. @typedef {{ other: string, source: string, locale: string }} Shown */
@@ -74,8 +74,11 @@ function create(deps) {
       const piece = alone ? { pcm: read[0].pcm, rate: read[0].rate, channels: 1 } : VDRListen.mix(read.map((r, i) => ({ pcm: r.pcm, rate: r.rate, side: sides[names[i]] || 'both' })), { seconds: b - a });
       pieces.push(piece.pcm); rate = piece.rate; channels = piece.channels;
     }
-    const wav = await new Blob([DSP.wavHeader(pieces.reduce((n, p) => n + p.length, 0), rate, channels), .../** @type {any[]} */ (pieces)]).arrayBuffer();
-    return new OfflineAudioContext(channels, 1, RATE).decodeAudioData(wav);  // also brings the sound to 48 kHz
+    const samples = pieces.reduce((n, p) => n + p.length, 0), wav = new Uint8Array(44 + 2 * samples);
+    wav.set(DSP.wavHeader(samples, rate, channels));
+    for (let at = 44, p; (p = pieces.shift()); at += p.byteLength) wav.set(new Uint8Array(p.buffer, p.byteOffset, p.byteLength), at);
+    // Also brings the sound to 48 kHz, all of it at once: Chromium's resampler adds up its place from the first sample on, so a piece by itself would differ in the last bit here and there.
+    return new OfflineAudioContext(channels, 1, RATE).decodeAudioData(wav.buffer);
   }
 
   /** @param {string[]} names the channels @param {number} from seconds from the start of the loaded range @param {number} to @param {number} zero UTC s of that start, with the clock correction there was when the button was pressed @param {Shown} shown @param {() => void} check */
@@ -84,43 +87,50 @@ function create(deps) {
     const error = (/** @type {any} */ e) => { failure ||= e; }, ok = () => { check(); if (failure) throw failure; };
     /** Lets the encoder catch up. @param {VideoEncoder | AudioEncoder} encoder */
     const room = async encoder => { while (encoder.encodeQueueSize > 8 && !failure) await new Promise(done => { setTimeout(done, 100); encoder.addEventListener('dequeue', done, { once: true }); }); ok(); };
-    const bytes = (/** @type {any} */ chunk) => { const data = new Uint8Array(chunk.byteLength); chunk.copyTo(data); return data; };
     const plain = (/** @type {any} */ d) => d && new Uint8Array(ArrayBuffer.isView(d) ? d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength) : d.slice(0));
+    /** Puts what an encoder gives out into its track of the file. @param {any} track @param {{ config?: any }} head @param {number} spare the duration where the encoder names none */
+    const into = (track, head, spare) => (/** @type {any} */ chunk, /** @type {any} */ meta) => {
+      const data = new Uint8Array(chunk.byteLength); chunk.copyTo(data);
+      head.config ||= plain(meta?.decoderConfig?.description);
+      track.add(data, chunk.timestamp, chunk.duration || spare, chunk.type === 'key');
+    };
 
-    const pcm = await sound(names, from, to, ok);
-    const audio = /** @type {{ codec: 'aac' | 'opus', rate: number, channels: number, config?: Uint8Array, samples: any[] }} */ ({ codec: 'aac', rate: RATE, channels: pcm.numberOfChannels, samples: [] });
-    let audioConfig = /** @type {AudioEncoderConfig | null} */ (null), videoConfig = /** @type {VideoEncoderConfig | null} */ (null);
-    for (const [kind, codec] of SOUND) {
-      const config = { codec, sampleRate: RATE, numberOfChannels: audio.channels, bitrate: 96000 * audio.channels };
-      if (!audioConfig && (await AudioEncoder.isConfigSupported(config)).supported) { audioConfig = config; audio.codec = kind; }
-    }
-    for (const codec of VIDEO) {
-      const config = /** @type {VideoEncoderConfig} */ ({ codec, width: WIDTH, height: HEIGHT, bitrate: 2500000, framerate: FPS, avc: { format: 'avc' } });
-      if (!videoConfig && (await VideoEncoder.isConfigSupported(config)).supported) videoConfig = config;
-    }
-    if (!audioConfig || !videoConfig) throw uiError('videoUnsupported');
-    const speaker = new AudioEncoder({ error, output: (chunk, meta) => {
-      audio.config ||= plain(meta?.decoderConfig?.description);
-      audio.samples.push({ data: bytes(chunk), time: chunk.timestamp, duration: chunk.duration || 0 });
-    } });
-    speaker.configure(audioConfig);
-    for (let i = 0; i < pcm.length; i += RATE) {
-      const frames = Math.min(RATE, pcm.length - i), data = new Float32Array(frames * audio.channels);
-      for (let c = 0; c < audio.channels; c++) data.set(pcm.getChannelData(c).subarray(i, i + frames), c * frames);
-      const block = new AudioData({ format: 'f32-planar', sampleRate: RATE, numberOfFrames: frames, numberOfChannels: audio.channels, timestamp: Math.round(i / RATE * 1e6), data });
-      speaker.encode(block); block.close(); await room(speaker);
-    }
-    await speaker.flush(); speaker.close(); ok();
+    const sounds = VDRMp4.collect(), audio = /** @type {{ codec: 'aac' | 'opus', rate: number, channels: number, config?: Uint8Array }} */ ({ codec: 'aac', rate: RATE, channels: 1 });
+    /** Encodes the sound and says how the pictures are to be encoded. A function of its own: the decoded sound, 230 MB for ten minutes in two ears, is gone with it before the pictures are made. */
+    const hear = async () => {
+      const pcm = await sound(names, from, to, ok);
+      audio.channels = pcm.numberOfChannels;
+      let audioConfig = /** @type {AudioEncoderConfig | null} */ (null), videoConfig = /** @type {VideoEncoderConfig | null} */ (null);
+      for (const [kind, codec] of SOUND) {
+        const config = { codec, sampleRate: RATE, numberOfChannels: audio.channels, bitrate: 96000 * audio.channels };
+        if (!audioConfig && (await AudioEncoder.isConfigSupported(config)).supported) { audioConfig = config; audio.codec = kind; }
+      }
+      for (const codec of VIDEO) {
+        const config = /** @type {VideoEncoderConfig} */ ({ codec, width: WIDTH, height: HEIGHT, bitrate: 2500000, framerate: FPS, avc: { format: 'avc' } });
+        if (!videoConfig && (await VideoEncoder.isConfigSupported(config)).supported) videoConfig = config;
+      }
+      if (!audioConfig || !videoConfig) throw uiError('videoUnsupported');
+      const speaker = new AudioEncoder({ error, output: into(sounds, audio, 0) });
+      try {
+        speaker.configure(audioConfig);
+        for (let i = 0; i < pcm.length; i += RATE) {
+          const frames = Math.min(RATE, pcm.length - i), data = new Float32Array(frames * audio.channels);
+          for (let c = 0; c < audio.channels; c++) data.set(pcm.getChannelData(c).subarray(i, i + frames), c * frames);
+          const block = new AudioData({ format: 'f32-planar', sampleRate: RATE, numberOfFrames: frames, numberOfChannels: audio.channels, timestamp: Math.round(i / RATE * 1e6), data });
+          speaker.encode(block); block.close(); await room(speaker);
+        }
+        await speaker.flush(); ok();
+      } finally { if (speaker.state !== 'closed') speaker.close(); }
+      return videoConfig;
+    };
+    const videoConfig = await hear();
 
     const canvas = document.createElement('canvas'), ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d', { alpha: false }));
     canvas.width = WIDTH; canvas.height = HEIGHT;
-    const paint = VDRI18n.withMessageLocale(shown.locale, () => painter(ctx, names, from, to, zero, shown)), video = { width: WIDTH, height: HEIGHT, config: /** @type {any} */ (null), samples: /** @type {any[]} */ ([]) };
-    const camera = new VideoEncoder({ error, output: (chunk, meta) => {
-      video.config ||= plain(meta?.decoderConfig?.description);
-      video.samples.push({ data: bytes(chunk), time: chunk.timestamp, duration: chunk.duration || 1e6 / FPS, key: chunk.type === 'key' });
-    } });
-    camera.configure(videoConfig);
+    const paint = VDRI18n.withMessageLocale(shown.locale, () => painter(ctx, names, from, to, zero, shown)), pictures = VDRMp4.collect(), video = { width: WIDTH, height: HEIGHT, config: /** @type {any} */ (null) };
+    const camera = new VideoEncoder({ error, output: into(pictures, video, 1e6 / FPS) });
     try {
+      camera.configure(videoConfig);
       const count = Math.max(1, Math.round((to - from) * FPS));
       for (let i = 0; i < count; i++) {
         await paint.at(from + i / FPS); ok();
@@ -130,7 +140,7 @@ function create(deps) {
       }
       await camera.flush(); ok();
     } finally { paint.close(); if (camera.state !== 'closed') camera.close(); }
-    return new Blob(/** @type {any[]} */ (VDRMp4.write({ video, audio })), { type: 'video/mp4' });
+    return new Blob(/** @type {any[]} */ (VDRMp4.write({ video: { ...video, samples: pictures.samples, data: pictures.data() }, audio: { ...audio, samples: sounds.samples, data: sounds.data() } })), { type: 'video/mp4' });
   }
 
   /** Draws the page for a time, only when something on it changed. @param {CanvasRenderingContext2D} ctx @param {string[]} heard @param {number} from @param {number} to @param {number} zero @param {Shown} shown */
@@ -138,7 +148,7 @@ function create(deps) {
     const units = radar.units.filter((/** @type {any} */ u) => !u.img.parentElement.hidden).map((/** @type {any} */ u) => ({ unit: u, frame: undefined, bitmap: /** @type {ImageBitmap | null} */ (null) }));
     const state = editor()?.state() || {}, field = radar.clock.value;
     const lines = heard.flatMap(ch => (state[ch] || []).filter((/** @type {any} */ c) => c.text?.trim() && within(c, from, to))
-      .map((/** @type {any} */ c) => ({ from: c.start, to: Math.max(c.end, c.start), who: c.spk || (heard.length > 1 ? ch : ''), text: c.text.replace(/\s+/g, ' ').trim() + VDRReport.marks(c) }))).sort((a, b) => a.from - b.from);
+      .map((/** @type {any} */ c) => ({ from: c.start, to: Math.max(c.end, c.start), who: c.spk || (heard.length > 1 ? ch : ''), text: c.text.replace(/\s+/g, ' ').trim() + VDRReport.marks(c), rows: /** @type {string[] | null} */ (null) }))).sort((a, b) => a.from - b.from);
     const words = lines.some(l => l.who) ? 400 : 160;  // where the words start: after the time and, when there is one, the speaker
     const band = lines.length ? 236 : 0, start = queryMs(zero + from), end = queryMs(zero + to), plotted = ownReports.some(r => r.t >= start - ownAge && r.t <= end && !(r.lost <= start));
     const beside = units.length || plotted, area = { x: PAD, y: HEAD + 12, w: WIDTH - 2 * PAD - (beside ? SIDE + PAD : 0), h: HEIGHT - HEAD - FOOT - band - 20 };
@@ -256,7 +266,8 @@ function create(deps) {
         /** From the top, clear of the controls a player shows over the lower edge; a line that does not fit goes over two rows, the oldest are left out. @type {[string, string, string, boolean][]} */
         const rows = now.flatMap(l => {
           const head = fmtDT(Math.round((zero + l.from) * 1000)).slice(11, 19), wide = WIDTH - 2 * PAD - words;
-          return VDRRadarView.wrapText(l.text, wide, s => ctx.measureText(s).width).map((s, i) => /** @type {[string, string, string, boolean]} */ ([i ? '' : head, i ? '' : l.who, s, l.to > x]));
+          // Wrapped once: the page is drawn anew every second.
+          return (l.rows ||= VDRRadarView.wrapText(l.text, wide, s => ctx.measureText(s).width)).map((s, i) => /** @type {[string, string, string, boolean]} */ ([i ? '' : head, i ? '' : l.who, s, l.to > x]));
         }).slice(-LINES);
         rows.forEach(([head, who, said, speaking], i) => {
           const y = top + 12 + (i + .5) * 45;
