@@ -101,7 +101,7 @@ module.exports=async function workbench({app,html,epoch,series,digest,stamp,now,
     return o;
   }
   // Map extras (grid pane, scale bar) need only to be accepted here.
-  global.L={control:{layers:layer},Control:{extend:()=>function(){this.addTo=()=>this}}};
+  global.L={control:{layers:layer},Control:{extend:()=>function(){this.addTo=()=>this}},Canvas:Object.assign(class {},{extend:()=>class {}})};
   for(const k of ['polygon','polyline','map','tileLayer','layerGroup','marker','divIcon','circleMarker'])L[k]=layer;
   // The map's own menu, and in it the choices for vectors and the trail.
   const layerList=new El('section'),choice={checked:false,value:'3'};

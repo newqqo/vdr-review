@@ -180,6 +180,16 @@ def test_chart_layers_lie_on_the_ships_side_of_180_degrees():
     assert r["east"] == [-179.9, -180.2, [[-179.9, -179.8], [-180.1, -180]]]
 
 
+def test_a_chart_is_drawn_once_for_a_view_and_its_lines_are_placed_when_they_come_into_it():
+    r = case("chartOnce")
+    assert r["first"] == r["view"] == r["changed"] == "area line picture ship name"
+    assert r["step"] == r["again"] == "picture ship name"
+    # A map without any room, such as one in a closed panel, has no picture to copy; without a chart there is none.
+    assert r["closed"] == "area line ship name" and r["none"] == "ship name"
+    # Out of view, in view, moved, out again; after a zoom the line lies at the edge of the view and then beyond it.
+    assert r["places"] == [[0, 0], [1, 1], [1, 1], [1, 0], [2, 1], [2, 0]]
+
+
 def test_chart_layers_stand_alone_and_other_datums_are_refused():
     r = case("chartFiles")
     assert r["some"] == {"said": ["已讀取 助導航設施：2 筆", "channel_P_1.shp 的內容損壞", "light_P_1 的屬性表（.dbf）不在或不完整，缺少名稱", "wrecks_P_1 的 .shp 檔損壞或不完整"], "layers": [["light_P_1", 2, None]]}
