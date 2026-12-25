@@ -1,6 +1,6 @@
 name: vdr-browser
 
-# The browser checks that are not part of vdr-ci: Chrome on synthetic recordings, one job per group.
+# The browser checks: Chrome on synthetic recordings, one job per group, beside the tests of vdr-ci.
 on:
   push:
     branches: [main]
@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [formats, interface, workbench, layout, long, picture]
+        group: [formats, interface, workbench, layout, long, picture, sample]
     env:
       PYTHONUTF8: "1"
 
@@ -37,6 +37,7 @@ jobs:
           node-version: "22"
           package-manager-cache: false
 
+      # The same packages as before a release: with other fonts the page wraps in other places (#230).
       - name: Install FFmpeg and fonts
         uses: ./.github/actions/packages
         with:

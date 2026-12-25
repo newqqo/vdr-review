@@ -19,7 +19,7 @@ GROUPS = {
     "layout": (("verify_layout.py",), ("verify_multitrack.py",)),
     "long": (("verify_longform.py", "--fractional-offset", "--whole-export"),),
     "picture": (("readme_screenshot.py", "--out", "output/playwright/vdr-review.png"), ("manual_pictures.py", "--out", "output/playwright/manual")),
-    # These two also run in the main CI job and before a release.
+    # These two also run before a release.
     "sample": (("verify_integrity.py",), ("verify_sample.py",)),
 }
 

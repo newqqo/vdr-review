@@ -31,11 +31,10 @@ jobs:
           node-version: "22"
           package-manager-cache: false
 
-      # The same packages as before a release: with other fonts the page wraps in other places (#230).
-      - name: Install FFmpeg, the codec reference, and fonts
+      - name: Install FFmpeg, the codec reference
         uses: ./.github/actions/packages
         with:
-          packages: ffmpeg fonts-noto-cjk
+          packages: ffmpeg
 
       - name: Install minimal test dependencies
         run: |
@@ -57,11 +56,3 @@ jobs:
 
       - name: Test
         run: python scripts/vdr_review/run_tests.py --root . --jobs 4 --basetemp "${{ runner.temp }}/vdr-pytest"
-
-      - name: Verify offline case handoff and failed-source export in Chrome
-        run: |
-          python -m pip install playwright==1.61.0
-          python scripts/vdr_review/verify_integrity.py --html output/VDR-review.html
-
-      - name: Load the downloadable synthetic sample in Chrome
-        run: python scripts/vdr_review/verify_sample.py --html output/VDR-review.html
