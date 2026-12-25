@@ -25,6 +25,8 @@
     return s.slice(star).toUpperCase() === '*0' + (x & 15).toString(16).toUpperCase();
   }
   const inWords = name => /^[ -#%-~]+$/.test(name) && /[A-Za-z]{2}/.test(name);
+  /** The fields of a sentence, which some devices send without a checksum. */
+  const fieldsOf = (/** @type {string} */ s) => { const star = s.lastIndexOf('*'); return (star < 0 ? s : s.slice(0, star)).split(','); };
 
   /**
    * @typedef {[number, number][]} Scale raw reading and value, in rising order of the raw reading
@@ -202,7 +204,7 @@
     let count = 0;
     for (const r of inOrder(records.filter(groupOf))) {
       if (pause && ++count % 4096 === 0) await pause();
-      const f = r.s.slice(0, r.s.lastIndexOf('*')).split(','), states = groupOf(r).map((/** @type {any} */ x) => [x.id, stateIn(x.c, f)]).filter((/** @type {any[]} */ x) => x[1] != null);
+      const f = fieldsOf(r.s), states = groupOf(r).map((/** @type {any} */ x) => [x.id, stateIn(x.c, f)]).filter((/** @type {any[]} */ x) => x[1] != null);
       if (!states.length || !valid(r.s)) continue;
       ports.set(r.port, (ports.get(r.port) || 0) + 1);
       for (const [id, state] of states) log.note(id, state, r.t);
@@ -225,7 +227,7 @@
     let count = 0;
     for (const r of inOrder(records.filter(r => r.s[0] === '$' && (r.s.includes(',S,') || STATED.test(r.s))))) {
       if (pause && ++count % 4096 === 0) await pause();
-      const f = r.s.slice(0, r.s.lastIndexOf('*')).split(','), found = /** @type {[string, number][]} */ ([]);
+      const f = fieldsOf(r.s), found = /** @type {[string, number][]} */ ([]);
       const stated = STATED.exec(r.s), taken = name => inWords(name) && !known(name);
       if (f.length < 5 || f.length % 4 !== 1) continue;
       if (stated && taken(stated[1].trim())) found.push([stated[1].trim(), +stated[2]]);
@@ -272,7 +274,7 @@
       if (pause && ++count % 4096 === 0) await pause();
       if (!valid(r.s)) continue;
       // Type, reading, unit and name of each transducer; a sentence with another number of fields is left alone.
-      const f = r.s.slice(0, r.s.lastIndexOf('*')).split(',');
+      const f = fieldsOf(r.s);
       if (f.length % 4 !== 1) continue;
       for (let i = 1; i < f.length; i += 4) for (const { s, analog: input } of by.get(r.port + '|' + f[i + 3]) || []) {
         used.add(r.port);

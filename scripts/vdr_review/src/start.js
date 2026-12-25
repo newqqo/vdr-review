@@ -50,7 +50,8 @@
     // What is typed while no recording is ready, before the folder is chosen as well as while it is read, stays as it is afterwards.
     const typedEarly = new Set();
     for (const id of WINDOW_INPUTS) $(id).addEventListener('input', () => { if (!P.canLoad) for (const x of id === 'wstart' || id === 'wend' ? [id, 'evt'] : [id]) typedEarly.add(x); });
-    const windowInputs = () => ({ ...Object.fromEntries(WINDOW_INPUTS.map((id) => [id, timeText(id)])), all: !!P.all });
+    /** The inputs and the recording they are for: which one of the folder, and its first and last moment. */
+    const windowInputs = () => ({ ...Object.fromEntries(WINDOW_INPUTS.map((id) => [id, timeText(id)])), all: !!P.all, source: P.sources?.chosen ?? null, cover: S.cover });
     function restoreZone(saved) {
       const zone = typeof saved.tz === 'string' && !typedEarly.has('tz') ? typedZone(saved.tz) : null;
       if (zone != null) { $('tz').value = saved.tz; setTz(Math.round(zone * 3600)); zoneChanged(zone); zoneSign(); }
@@ -64,10 +65,11 @@
       if (zone != null) for (const id of ['wstart', 'wend']) if (!typedEarly.has(id)) { const t = ReviewState.parseDateTime(timeText(id), zone * 3600); if (t != null) fillTime(id, fmtDT(t)); }
       setWindowFromEvent();
     }
-    /** Whether the period kept lies in the recording chosen: the folder can hold another one by now. */
+    /** Whether the inputs kept are for the recording chosen: a folder can hold several, and another one by now. */
     function ofRecording(saved) {
       const zone = typedZone(String(saved.tz)), [from, to] = ['wstart', 'wend'].map((id) => zone == null ? null : ReviewState.parseDateTime(String(saved[id]), zone * 3600));
-      return from != null && to != null && from >= S.cover[0] - 1000 && to <= S.cover[1] + 1000;
+      return from != null && to != null && from >= S.cover[0] - 1000 && to <= S.cover[1] + 1000
+        && (!saved.source || !P.sources || saved.source === P.sources.chosen) && (saved.cover || S.cover).every((t, i) => Math.abs(t - S.cover[i]) <= 1000);
     }
     // A browser that cannot remember a folder keeps its inputs beside the lines typed for the recording; they are cleared with them.
     const inputsKey = (recording) => 'vdrreview4:' + recording + ':window';
@@ -109,9 +111,8 @@
       if (playable.length) $('recentFolders').open = false;   // no other folder stands between this one and the button that loads it
       if (found.length > 1 && playable.length) {
         const chosen = playable.length === 1 ? playable[0] : playable.find((s) => s.key === source);
-        if (playable.length > 1) P.sources = { all: files, list: playable, found, chosen: chosen?.key ?? null, folderId, remembered: source, restore };
+        if (playable.length > 1) P.sources = { all: files, list: playable, found, chosen: chosen?.key ?? null, folderId, restore };
         if (!chosen) { showSources(); return; }
-        if (restore && playable.length > 1 && chosen.key !== source) restore = null;
         P.entries = files = VDR.sourceEntries(files, found, chosen);
         if (folderId && playable.length > 1) VDRLocal.updateFolder(folderId, { source: chosen.key }).catch(() => {});
       }
@@ -274,7 +275,7 @@
     }
     /** What was read of the recording chosen before no longer applies, nor what was typed for it. */
     function dropRecording() {
-      if (P.canLoad) typedEarly.clear();
+      if (P.canLoad) { typedEarly.clear(); $('cname').value = ''; }
       S.cls = S.cover = S.identity = S.contents = S.jrcConfig = null; P.keptHere = undefined; P.canLoad = P.all = false; $('loadbtn').disabled = true;
       showKept();
     }
@@ -283,13 +284,13 @@
       if (S.loading) return;
       const pick = e.target.closest?.('[data-source]');
       if (pick && P.sources) {
-        const s = P.sources.list[+pick.dataset.source], { all, folderId, remembered, restore } = P.sources;
-        if (s) selectEntries(all, { folderId, source: s.key, restore: s.key === remembered ? restore : null });
+        const s = P.sources.list[+pick.dataset.source], { all, folderId, restore } = P.sources;
+        if (s) selectEntries(all, { folderId, source: s.key, restore });
       } else if (e.target.id === 'sourceSwitch' && P.sources) {
         // Back to the list: whatever was read for the current choice no longer applies.
         P.selection++; dropRecording(); P.entries = P.sources.all; typedEarly.clear();
         showSources();
-      } else if (e.target.id === 'indexFresh' && P.entries) selectEntries(P.entries, { folderId: P.folderId, restore: windowInputs(), fresh: true });
+      } else if (e.target.id === 'indexFresh' && P.entries) selectEntries(P.sources ? P.sources.all : P.entries, { folderId: P.folderId, source: P.sources?.chosen ?? null, restore: windowInputs(), fresh: true });
       else if (e.target.id === 'pickClassic') $('fdir').click();
     });
     // The recordings found in one chosen folder, by maker or layout and folder. Dates come from file or folder
@@ -356,8 +357,8 @@
       if (!current()) return;
       await openHandle(handle, again(folder));
     }
-    /** A folder opened before gets back what was chosen for it, whichever way it is opened again. */
-    const again = (folder) => ({ folderId: folder?.id || null, restore: folder?.inputs || null, source: folder?.source || null });
+    /** A folder opened before gets back what was chosen for it, whichever way it is opened again. Up to version 1.60.0 the inputs did not say for which recording they are. */
+    const again = (folder) => ({ folderId: folder?.id || null, restore: folder?.inputs ? { source: folder.source, cover: folder.cover, ...folder.inputs } : null, source: folder?.source || null });
     async function openHandle(handle, options) { return openHandles([handle], options); }
     // Folders are walked one after another; a dropped file (a Danelec .vee) is one entry named after itself.
     async function openHandles(handles, options) {
@@ -466,7 +467,8 @@
       const kept = P.keptHere === undefined ? P.kept?.[0] : P.keptHere;
       $('keptLines').hidden = !kept;
       if (!kept) return;
-      const minute = (ms) => fmtDT(ms).slice(0, 16), name = P.recent?.find((f) => f.identity === kept.recording)?.name;
+      // The folder is named only while it opens this recording, and not another one it holds.
+      const minute = (ms) => fmtDT(ms).slice(0, 16), name = P.recent?.find((f) => f.identity === kept.recording && (f.inputs?.source ?? f.source) === f.source)?.name;
       html('keptLines', () => esc(P.keptHere ? tr('keptHere', { count: kept.count, date: minute(kept.saved) }) : tr('keptLines', { count: kept.count, date: minute(kept.saved),
         name: name ?? tr('keptFrom', { time: minute(kept.start) }), more: P.kept.length > 1 ? tr('keptMore', { count: P.kept.length - 1 }) : '', press: name == null ? tr('keptChoose') : tr('keptContinue', { name }) })));
     }
@@ -563,7 +565,7 @@
     $('tz').addEventListener('change', () => {
       const z = typedZone(); if (z == null) { html('winsum', () => errHTML(tr('invalidZone'))); return; }
       // Start and end stay the same moments; the date does too while it is the one filled in here.
-      const a = fieldTime('wstart'), b = fieldTime('wend'), filled = S.cover && (!$('evt').value.trim() || $('evtdate').value === recordingDay());
+      const a = fieldTime('wstart'), b = fieldTime('wend'), filled = S.cover && $('evtdate').value === recordingDay();
       setTz(Math.round(z * 3600)); zoneChanged(z);
       if (a != null) fillTime('wstart', fmtDT(a));
       if (b != null) fillTime('wend', fmtDT(b));

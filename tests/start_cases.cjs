@@ -70,7 +70,7 @@ const cases = {
     const first = p.zone(); await new Promise(done => setTimeout(done, 5)); await p.open();
     const back = [p.zone(), p.$('evt').value, p.$('winsum').textContent, p.calls.some(c => c[0] === 'zone')], choice = p.begin();
     p.start.remember('id'); const told = p.calls.at(-1);
-    return { first, back, choice, zone: [...new Set(p.calls.filter(c => c[0] === 'zone').map(c => c[1]))], told: [told[1], told[2].identity, JSON.stringify(told[2].inputs) === JSON.stringify(inputs), told[2].cover.map(t => (t - T) / 1000)], warm: p.calls.filter(c => c[0] === 'warm') };
+    return { first, back, choice, zone: [...new Set(p.calls.filter(c => c[0] === 'zone').map(c => c[1]))], told: [told[1], told[2].identity, JSON.stringify(told[2].inputs) === JSON.stringify({ ...inputs, source: null, cover: told[2].cover }), told[2].cover.map(t => (t - T) / 1000)], warm: p.calls.filter(c => c[0] === 'warm') };
   },
   // Where no channel has sound: a break in one channel that another one fills is none, and a second between two files is no news.
   silent() {

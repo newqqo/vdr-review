@@ -378,6 +378,24 @@ def test_the_other_folders_fold_away_once_a_recording_is_chosen():
     assert case("otherFolders") == [None, False, True, True, False]
 
 
+def test_what_was_typed_stays_with_the_recording_it_was_typed_for():
+    r = case("whoseInputs")
+    day = "2030-01-01 "
+    # The name and the start typed for one folder are not those of the next: exported files would carry the name of another ship.
+    assert r["next"] == [[["", "", day + "09:00:00", day + "09:09:00"], "完成", False]] * 2
+    # Two recordings of the same hour in one folder: name, accident time and period come back with the one they were typed for.
+    assert r["list"] == 2 and r["x"] == r["back"] == ["JRC · EXPORT/X 改選其他份", "SHIP X", "08:03", day + "08:00:00", day + "08:06:00"]
+    assert r["y"][:2] == r["goesOn"][:2] == ["JRC · EXPORT/Y 改選其他份", ""] and r["goesOn"][2] == ""
+    # "Continue" is promised for the lines only while that button opens their recording.
+    assert "按「繼續：EXPORT」" in r["before"] and "按「選擇 VDR 資料夾」" in r["after"]
+    # Read again without the kept index: the other recordings of the folder are still offered.
+    assert r["again"][0] == r["again"][1] == [True, False] and r["again"][2][:2] == ["JRC · EXPORT/Y 改選其他份", "SHIP Y"]
+    # Another recording that covers the same time lies in the folder now.
+    assert r["other"] == ["", "", day + "08:00:00", day + "08:09:00"]
+    # A day chosen by hand stays when the zone is changed.
+    assert r["day"] == ["2030-01-02", "完成"]
+
+
 def test_lines_of_an_earlier_visit_are_announced_before_loading():
     r = case("keptLines")
     # It names the button that goes on.

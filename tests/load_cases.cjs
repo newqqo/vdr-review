@@ -576,6 +576,25 @@ const cases = {
     const next = open({ local }); await seen(next); await next.choose(folder([new MemFile('EXPORT/notes.txt', new Uint8Array(3))])); await seen(next); await next.choose(folder(recorded(2))); await seen(next);
     return out;
   },
+  // What was typed belongs to the recording it was typed for: not to the folder chosen next, not to another recording of the same folder or place.
+  async whoseInputs() {
+    const under = (name, files) => files.map(f => new MemFile(f.webkitRelativePath.replace('EXPORT', 'EXPORT/' + name), f.bytes)), fields = p => ['cname', 'evt', 'wstart', 'wend'].map(id => p.$(id).value);
+    const press = async (p, source, id = '') => { p.$('dirsum').dispatchEvent({ type: 'click', target: { id, closest: () => source == null ? null : { dataset: { source } } } }); await wait(5); while (p.$('dirsum').hasAttribute('aria-busy')) await wait(2); };
+    const named = p => [p.$('dirsum').textContent.split('\n')[0].replace(/^.*：/, ''), ...fields(p)], buttons = p => ['sourceSwitch', 'indexFresh'].map(id => p.$('dirsum').innerHTML.includes('id="' + id + '"'));
+    // One after the other on the same page, the second by either way of choosing.
+    const next = async (...ways) => { const p = open({ local: remembered() }); await wait(5); for (const [k, way] of ways.entries()) { const files = recorded(6 + k * 3, T + k * 60 * MIN); await (way === 'folder' ? p.choose(folder(files)) : p.pick(files)); if (!k) { type(p, 'cname', 'ALPHA'); type(p, 'wstart', '08:02'); } } return [fields(p), await p.load(), p.$('sessioninfo').textContent.includes('ALPHA')]; };
+    // Two recordings of the same hour. X is loaded; on the second visit Y is only looked at; the third one goes on with the folder.
+    const saved = new Map(), local = remembered(), files = [...under('X', recorded(6)), ...under('Y', minutes(6, ms => [g726('A1', ms), g726('A2', ms), g726log(ms)]))], both = folder(files), visit = async () => { const p = open({ saved, local }); await wait(5); return p; };
+    const one = await visit(); await one.choose(both); const list = one.$('dirsum').innerHTML.match(/data-source/g).length; await press(one, '0'); type(one, 'cname', 'SHIP X'); type(one, 'evt', '08:03'); await one.load(); await wait(10); saved.set(...copy(one.S.keptAs, '2030-01-02T03:04:05.000Z'));
+    const two = await visit(), kept = p => p.$('keptLines').textContent, before = kept(two); await two.choose(); const x = named(two); await press(two, null, 'sourceSwitch'); await press(two, '1'); const y = named(two); await press(two, null, 'sourceSwitch'); await press(two, '0'); const back = named(two); await press(two, null, 'sourceSwitch'); await press(two, '1'); await wait(10);
+    const three = await visit(), after = kept(three); await three.choose(); const goesOn = named(three), again = [buttons(three)]; type(three, 'cname', 'SHIP Y'); await press(three, null, 'indexFresh'); again.push(buttons(three), named(three));
+    // The same place holds another recording of the same time.
+    const place = folder(recorded(6)), four = await visit(); await four.choose(place); type(four, 'cname', 'SHIP X'); type(four, 'evt', '08:03'); await four.load(); await wait(10);
+    const five = await visit(); await five.choose(Object.assign(folder(recorded(9)), { isSameEntry: place.isSameEntry })); const other = fields(five);
+    // The day of the accident chosen first, then the zone, then the time.
+    const six = open(); await six.pick([0, 1, 2].flatMap(d => recorded(3, T + d * 1440 * MIN))); type(six, 'evtdate', '2030-01-02'); type(six, 'tz', '9'); const day = six.$('evtdate').value; type(six, 'evt', '09:01');
+    return { next: [await next('files', 'files'), await next('folder', 'folder')], list, before, x, y, back, after, goesOn, again, other, day: [day, await six.load()] };
+  },
   // Lines typed on an earlier visit are announced on the first page: of the recording worked on last, and of the one chosen once it is known.
   // Copies that are damaged, older, empty or of a later format are passed over, and nothing is written before loading.
   async keptLines() {
