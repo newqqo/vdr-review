@@ -1,17 +1,20 @@
 'use strict';
 // Fixed Node entry point for test_vdr_mp4.py: the MP4 file laid out by mp4.js, read back box by box.
 // Invented samples: every byte of a sample is its own number, so a wrong offset shows.
-const { write } = require(require('node:path').resolve(__dirname, '../scripts/vdr_review/src/mp4.js'));
+const { write, collect } = require(require('node:path').resolve(__dirname, '../scripts/vdr_review/src/mp4.js'));
 const FRAME = 250000, AVCC = Uint8Array.of(1, 100, 0, 40, 255, 225, 0, 0);
+/** Taken in one after another, as the encoder gives them out. */
+const track = list => { const t = collect(); for (const s of list) t.add(s.data, s.time, s.duration, s.key); return { samples: t.samples, data: t.data() }; };
 /** Pictures a quarter of a second apart; `order` is the order they come out of the encoder. */
 const pictures = order => ({ width: 1920, height: 1080, config: AVCC,
-  samples: order.map((n, i) => ({ data: new Uint8Array(10 + n).fill(n), time: n * FRAME, duration: FRAME, key: i % 8 === 0 })) });
+  ...track(order.map((n, i) => ({ data: new Uint8Array(10 + n).fill(n), time: n * FRAME, duration: FRAME, key: i % 8 === 0 }))) });
 /** Sound in packets of 1024 samples at 48 kHz, with times rounded to a microsecond as an encoder gives them. */
 const packets = (count, more) => ({ rate: 48000, channels: 2, ...more,
-  samples: Array.from({ length: count }, (_, i) => ({ data: new Uint8Array(5 + i % 3).fill(100 + i % 100), time: Math.round(i * 1024e6 / 48000), duration: Math.round(1024e6 / 48000), key: true })) });
+  ...track(Array.from({ length: count }, (_, i) => ({ data: new Uint8Array(5 + i % 3).fill(100 + i % 100), time: Math.round(i * 1024e6 / 48000), duration: Math.round(1024e6 / 48000), key: true }))) });
 const HOLD = new Set(['moov', 'trak', 'mdia', 'minf', 'dinf', 'stbl']);
-function read(parts) {
-  const file = Buffer.concat(parts.map(p => Buffer.from(p))), top = [], tracks = [];
+const whole = async parts => Buffer.from(await new Blob(parts).arrayBuffer());
+async function read(parts) {
+  const file = await whole(parts), top = [], tracks = [];
   const walk = (from, to, track) => {
     for (let at = from; at < to;) {
       const size = file.readUInt32BE(at), type = file.toString('latin1', at + 4, at + 8), body = at + 8;
@@ -41,17 +44,31 @@ function read(parts) {
 }
 const inOrder = n => Array.from({ length: n }, (_, i) => i);
 const cases = {
-  both() {
-    const r = read(write({ video: pictures(inOrder(20)), audio: packets(235, { codec: 'aac', config: Uint8Array.of(0x11, 0x90) }) }));
+  async both() {
+    const r = await read(write({ video: pictures(inOrder(20)), audio: packets(235, { codec: 'aac', config: Uint8Array.of(0x11, 0x90) }) }));
     const [v, a] = r.tracks;
     return { size: r.size, top: r.top, video: v, audio: { ...a, first: a.first.slice(0, 3), total: a.stts.reduce((n, [c, d]) => n + c * d, 0), steps: a.stts.map(x => x[1]) } };
   },
   // The encoder may send a later picture first, when others are drawn from it.
-  reordered() { const { first, stts, ctts, keys, clean } = read(write({ video: pictures([0, 3, 1, 2, 6, 4, 5]) })).tracks[0]; return { first, stts, ctts, keys, clean }; },
-  opus() {
+  async reordered() { const { first, stts, ctts, keys, clean } = (await read(write({ video: pictures([0, 3, 1, 2, 6, 4, 5]) }))).tracks[0]; return { first, stts, ctts, keys, clean }; },
+  /** Sums of whole files: a minute and a bit, pictures that change their places across a second, and sound alone at the end. */
+  async sums() {
+    const sum = async parts => require('node:crypto').createHash('sha256').update(await whole(parts)).digest('hex'), mixed = inOrder(250).map(n => n + [0, 2, -1, -1, 0][n % 5]);
+    return [await sum(write({ video: pictures(inOrder(250)), audio: packets(3000, { codec: 'aac', config: Uint8Array.of(0x11, 0x90) }) })), await sum(write({ video: pictures(mixed), audio: packets(3200, { codec: 'opus' }) })), await sum(write({ video: pictures([0]), audio: null }))];
+  },
+  /** What is taken in lies in one Blob a second, and nothing of it is copied for the file: [Blobs made while taking in, parts of the file cut out of them]. */
+  async blobs() {
+    const Real = globalThis.Blob, made = [];
+    globalThis.Blob = class extends Real { constructor(parts, o) { super(parts, o); made.push(parts.every(p => p instanceof Uint8Array) ? 'bytes' : 'blobs'); } };
+    try {
+      const video = pictures(inOrder(41)), taken = [...made], parts = write({ video, audio: null });
+      return { taken: taken.filter(x => x === 'bytes').length, whole: taken.filter(x => x === 'blobs').length, kinds: parts.map(p => p instanceof Uint8Array ? 'head' : 'blob'), more: made.length - taken.length };
+    } finally { globalThis.Blob = Real; }
+  },
+  async opus() {
     const head = Buffer.concat([Buffer.from('OpusHead'), Buffer.from([1, 2, 0x38, 0x01, 0x80, 0xbb, 0, 0, 0, 0, 0])]);
-    const entry = more => read(write({ video: pictures([0]), audio: packets(3, { codec: 'opus', ...more }) })).tracks[1];
-    return { codec: entry({}).codec, given: entry({ config: new Uint8Array(head) }).entry.slice(-22), none: entry({}).entry.slice(-22) };
+    const entry = async more => (await read(write({ video: pictures([0]), audio: packets(3, { codec: 'opus', ...more }) }))).tracks[1];
+    return { codec: (await entry({})).codec, given: (await entry({ config: new Uint8Array(head) })).entry.slice(-22), none: (await entry({})).entry.slice(-22) };
   },
   /** Rows of the ship's state in the picture: [where each begins, their end], and the size they are drawn in. */
   rows() {
@@ -65,6 +82,6 @@ const cases = {
     const plotted = Function('ownReports', 'ownAge', 'start', 'end', 'return ' + text.slice(a, text.indexOf(';', a)));
     return [[2, 6], [12, 15], [15, 20], [30, 40], [55, 60], [71, 75], [73, 80]].map(([from, to]) => plotted([{ t: 0 }, { t: 11000, lost: 14000 }, { t: 60000 }], 12500, from * 1000, to * 1000));
   },
-  silent() { return read(write({ video: pictures([0, 1]), audio: null })).tracks.length; },
+  async silent() { return (await read(write({ video: pictures([0, 1]), audio: null }))).tracks.length; },
 };
-process.stdout.write(JSON.stringify(cases[process.argv[2]]()));
+Promise.resolve(cases[process.argv[2]]()).then(r => { process.stdout.write(JSON.stringify(r)); }, e => { console.error(e); process.exit(1); });

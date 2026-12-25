@@ -5,9 +5,9 @@
 (function (/** @type {any} */ root) {
 'use strict';
 /**
- * @typedef {{ data: Uint8Array, time: number, duration: number, key?: boolean }} Sample time and duration in microseconds, in the order they were encoded
- * @typedef {{ width: number, height: number, config: Uint8Array, samples: Sample[] }} Video `config`: the AVC decoder configuration record
- * @typedef {{ codec: 'aac' | 'opus', rate: number, channels: number, config?: Uint8Array, samples: Sample[] }} Audio `config`: AudioSpecificConfig or OpusHead
+ * @typedef {{ size: number, time: number, duration: number, key?: boolean }} Sample time and duration in microseconds, in the order they were encoded
+ * @typedef {{ width: number, height: number, config: Uint8Array, samples: Sample[], data: Blob }} Video `config`: the AVC decoder configuration record; `data`: the samples one after another
+ * @typedef {{ codec: 'aac' | 'opus', rate: number, channels: number, config?: Uint8Array, samples: Sample[], data: Blob }} Audio `config`: AudioSpecificConfig or OpusHead
  */
 const ascii = (/** @type {string} */ s) => [...s].map(c => c.charCodeAt(0));
 const u16 = (/** @type {number} */ v) => [v >> 8 & 255, v & 255], u32 = (/** @type {number} */ v) => [v >>> 24, v >>> 16 & 255, v >>> 8 & 255, v & 255];
@@ -44,7 +44,7 @@ function soundEntry(a) {
   const entry = [...many(6), ...u16(1), ...many(8), ...u16(a.channels), ...u16(16), ...many(4), ...u32(a.rate * 65536)];
   if (a.codec === 'aac') {
     if (!a.config) throw Error('no AudioSpecificConfig');
-    const bits = a.samples.reduce((n, s) => n + s.data.length, 0) * 8e6 / Math.max(1, a.samples.reduce((n, s) => n + s.duration, 0)) | 0;
+    const bits = a.samples.reduce((n, s) => n + s.size, 0) * 8e6 / Math.max(1, a.samples.reduce((n, s) => n + s.duration, 0)) | 0;
     const decoder = [0x40, 0x15, ...many(3), ...u32(bits), ...u32(bits), ...descriptor(5, a.config)];
     return box('mp4a', entry, full('esds', 0, 0, descriptor(3, [...u16(2), 0, ...descriptor(4, decoder), ...descriptor(6, [2])])));
   }
@@ -56,13 +56,34 @@ function soundEntry(a) {
 const pictureEntry = v => box('avc1', many(6), u16(1), many(16), u16(v.width), u16(v.height), u32(0x480000), u32(0x480000), many(4), u16(1), many(32), u16(24), [255, 255], box('avcC', v.config));
 
 /**
+ * Takes what an encoder gives out: sizes and times into a list, the bytes into one Blob for each second. The browser keeps Blobs outside the
+ * memory of the page, and the file is put together from them without a second copy.
+ */
+function collect() {
+  const samples = /** @type {Sample[]} */ ([]), seconds = /** @type {Blob[]} */ ([]);
+  let loose = /** @type {any[]} */ ([]), now = 0;
+  const pack = () => { if (loose.length) seconds.push(new Blob(loose)); loose = []; };
+  return {
+    samples,
+    /** @param {Uint8Array} bytes @param {number} time @param {number} duration @param {boolean} [key] */
+    add(bytes, time, duration, key) {
+      const second = Math.floor(time / 1e6);
+      if (second !== now) { pack(); now = second; }
+      loose.push(bytes); samples.push({ size: bytes.length, time, duration, key });
+    },
+    /** All bytes so far, one sample after another. */
+    data() { pack(); return new Blob(seconds); },
+  };
+}
+
+/**
  * The parts of the file in order; put them in a Blob.
- * @param {{ video: Video, audio?: Audio | null }} tracks @returns {Uint8Array[]}
+ * @param {{ video: Video, audio?: Audio | null }} tracks @returns {(Uint8Array | Blob)[]}
  */
 function write({ video, audio }) {
-  const list = /** @type {{ kind: string, scale: number, samples: Sample[], entry: Uint8Array, width: number, height: number }[]} */ ([
-    { kind: 'vide', scale: 90000, samples: video.samples, entry: pictureEntry(video), width: video.width, height: video.height }]);
-  if (audio?.samples.length) list.push({ kind: 'soun', scale: audio.rate, samples: audio.samples, entry: soundEntry(audio), width: 0, height: 0 });
+  const list = /** @type {{ kind: string, scale: number, samples: Sample[], data: Blob, entry: Uint8Array, width: number, height: number }[]} */ ([
+    { kind: 'vide', scale: 90000, samples: video.samples, data: video.data, entry: pictureEntry(video), width: video.width, height: video.height }]);
+  if (audio?.samples.length) list.push({ kind: 'soun', scale: audio.rate, samples: audio.samples, data: audio.data, entry: soundEntry(audio), width: 0, height: 0 });
   const tracks = list.map(track => {
     const units = (/** @type {number} */ us) => Math.round(us * track.scale / 1e6), shown = track.samples.map(s => units(s.time)), order = [...shown].sort((a, b) => a - b);
     const last = track.samples.reduce((m, s) => Math.max(m, units(s.time + s.duration)), 0);
@@ -70,12 +91,12 @@ function write({ video, audio }) {
       chunks: /** @type {{ count: number, at: number }[]} */ ([]) };
   });
   // One second of picture, then one second of sound, and so on.
-  const next = tracks.map(() => 0), data = /** @type {Uint8Array[]} */ ([]);
+  const next = tracks.map(() => 0), taken = tracks.map(() => 0), data = /** @type {Blob[]} */ ([]);
   let size = 0;
   for (let second = 1; tracks.some((t, i) => next[i] < t.samples.length); second++) tracks.forEach((t, i) => {
-    const chunk = { count: 0, at: size };
-    while (next[i] < t.samples.length && t.start[next[i]] < second * t.scale) { const d = t.samples[next[i]++].data; data.push(d); size += d.length; chunk.count++; }
-    if (chunk.count) t.chunks.push(chunk);
+    const chunk = { count: 0, at: size }, from = taken[i];
+    while (next[i] < t.samples.length && t.start[next[i]] < second * t.scale) { taken[i] += t.samples[next[i]++].size; chunk.count++; }
+    if (chunk.count) { t.chunks.push(chunk); data.push(t.data.slice(from, taken[i])); size += taken[i] - from; }
   });
   const type = box('ftyp', ascii('isom'), u32(512), ascii('isomiso2avc1mp41'));
   const seconds = Math.max(...tracks.map(t => t.length / t.scale)), thousandths = (/** @type {number} */ s) => u32(Math.round(s * 1000));
@@ -89,12 +110,12 @@ function write({ video, audio }) {
             ...(t.shift.some(Boolean) ? [full('ctts', 1, 0, table(runs(t.shift)))] : []),
             ...(t.kind === 'vide' ? [full('stss', 0, 0, table(t.samples.flatMap((s, k) => s.key ? [[k + 1]] : [])))] : []),
             full('stsc', 0, 0, table(t.chunks.flatMap((c, k) => k && t.chunks[k - 1].count === c.count ? [] : [[k + 1, c.count, 1]]))),
-            full('stsz', 0, 0, u32(0), table(t.samples.map(s => [s.data.length]))), full('stco', 0, 0, table(t.chunks.map(c => [base + c.at])))))))));
+            full('stsz', 0, 0, u32(0), table(t.samples.map(s => [s.size]))), full('stco', 0, 0, table(t.chunks.map(c => [base + c.at])))))))));
   const base = type.length + index(0).length + 8;
   if (base + size > 0xffffffff) throw Error('over 4 GB');
   return [type, index(base), new Uint8Array([...u32(size + 8), ...ascii('mdat')]), ...data];
 }
-const api = { write };
+const api = { collect, write };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else root.VDRMp4 = api;
 })(typeof self !== 'undefined' ? self : this);
