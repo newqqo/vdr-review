@@ -325,6 +325,22 @@ def test_a_folder_chosen_again_goes_on_like_the_day_before():
     assert r["cleared"] == ["已清除 1 份案件暫存和 0 個記住的資料夾", 0] and r["anew"] == r["first"][0]
 
 
+def test_the_channel_menu_says_where_several_channels_are_heard_together():
+    r = case("channelMenu")
+    channels = [["option", "A1"], ["option", "C1"]]
+    # Its own kind of row: it cannot be chosen, and nothing that counts the channels sees it.
+    assert [[row[:2] for row in rows[:-1]] for rows in r["two"]] == [channels] * 2 and [rows[-1][0] for rows in r["two"]] == ["optgroup"] * 2
+    assert [rows[-1][2] for rows in r["two"]] == ["要同時聽：按「聲音」", "To hear several: press “Sound”"]
+    assert [row[:2] for row in r["one"]] == channels[:1]
+
+
+def test_the_buttons_that_change_the_time_of_a_line_say_so():
+    html = (Path(__file__).parent.parent / "scripts/vdr_review/src/app.html").read_text(encoding="utf-8")
+    tools = html[html.index('id="edtool"'):html.index('data-a="above"')]
+    assert tools.index("ui.changeTime") < tools.index('id="ts"') < tools.index('data-a="setS"') < tools.index('data-a="setE"')
+    assert 'class="adv" data-i18n="ui.changeTime"' not in tools                                    # in sight with the two buttons, not only when everything is shown
+
+
 def test_the_first_page_follows_the_order_of_the_work():
     html = (Path(__file__).parent.parent / "scripts/vdr_review/src/app.html").read_text(encoding="utf-8")
     page = html[html.index('<section id="loadpane"'):html.index("</section>")]

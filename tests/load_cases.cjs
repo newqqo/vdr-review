@@ -500,6 +500,12 @@ const cases = {
     const p = open(plain); await wait(5); p.$('clearCaches').onclick(); await wait(20);
     return { first, again, dropped, typed, replaced, kept, cleared: [p.$('cachemsg').textContent, plain.saved.size], anew: (await visit(byFiles, () => {}, {}, plain))[0] };
   },
+  // The menu of channels: with more than one, its last row says where several are heard together. It is no channel, and it follows the language.
+  async channelMenu() {
+    const open2 = async files => { const p = open(); await p.pick(files); await p.load(); return p; }, rows = p => p.$('ch').own.map(o => [o.tag, o.value, o.label]);
+    const two = await open2(minutes(2, ms => [g726('A1', ms), g726('C1', ms), g726log(ms)])), seen = [rows(two)]; two.page.VDRI18n.setLocale('en'); seen.push(rows(two));
+    return { two: seen, one: rows(await open2(recorded(2))) };
+  },
   // The folders of earlier visits are in view on arrival and fold away once one with a recording is chosen, also on the very first visit.
   async otherFolders() {
     const local = remembered(), out = [], seen = async p => { await wait(5); out.push(p.$('recentFolders').hidden ? null : !!p.$('recentFolders').open); };
