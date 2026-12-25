@@ -1469,7 +1469,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
     if ($('clockDate').textContent !== day) $('clockDate').textContent = day;
     clock.tick(t);
     const f = (k, n) => { const r = near(t, k); return n + ' ' + (r ? r[0].toFixed(1) + (r[1] ? tr('navOffset', { seconds: (r[1] > 0 ? '+' : '') + r[1] }) : '') : '—'); };
-    $('vsog').textContent = f('sog', 'SOG'); $('vstw').textContent = f('stw', 'STW'); $('vhdg').textContent = f('hdg', 'HDG');
+    $('vsog').textContent = VDR.goesAstern(nav, queryMs(t)) ? tr('now.astern', { value: f('sog', 'SOG') }) : f('sog', 'SOG'); $('vstw').textContent = f('stw', 'STW'); $('vhdg').textContent = f('hdg', 'HDG');
     $('dist').classList.toggle('none', s?.[4] == null);
     rawText('dist', tr('hullDistance', { distance: s && s[4] != null ? (s[4] <= 0.05 ? tr('hullOverlap') : tr('hullApprox', { distance: s[4].toFixed(0) })) : '—' }));
   }

@@ -21,6 +21,14 @@ function panel(records, open = true, nav = undefined) {
     html: (id, render) => { draws[id]++; shown[id] = render(); }, queryMs: t => t * 1000, tNow: () => now, nav });
   return { view, details, shown, draws, at(sec) { now = sec; view.tick(sec); return shown; } };
 }
+/** The strip under the player on these sentences; of(key) is what it shows of a value. */
+function stateLine(records, seconds) {
+  global.VDR = V; window.addEventListener = () => {};
+  const Ship = new Function(fs.readFileSync(SRC + '/view_ship.js', 'utf8') + '\nreturn VDRShipView;')(), strip = { offsetHeight: 0, style: {}, getBoundingClientRect: () => ({ height: 0 }) }, nav = V.navSeries(records);
+  let shown = ''; VDRViewUtil.patch = (el, html) => { shown = html; };
+  const ship = Ship.create({ $: () => strip, tr, esc: String, sourceLabel: String, S: {}, T0: 0, ofs: () => 0, queryMs: t => t * 1000, reviewStart: () => 0, reviewEnd: () => seconds * 1000, nav, ownReports: [], ownAge: 10000, conningRows: [], conningValue: () => null });
+  return { ship, nav, of: key => new RegExp(`data-k="${key}".*?<b>([^<]*)<`).exec(shown)[1] };
+}
 const rowsOf = shown => [...shown.conningList.matchAll(/<div class="k">([^<]*)<\/div><div>([^<]*)/g)].map(m => m.slice(1).join(': '));
 const words = html => [...html.matchAll(/<text[^>]*>([^<]*)<\/text>|<div(?: class="[^"]*")?>([^<]+)<\/div>|<span>([^<]*)<\/span>/g)].map(m => m[1] ?? m[2] ?? m[3]);
 // Marks by kind: the class of every path and rectangle that shows a value, with its first coordinates.
@@ -123,6 +131,24 @@ const cases = {
     const ship = Ship.create({ $: id => id === 'shipNow' ? strip : {}, tr, esc: String, sourceLabel: String, S: {}, T0: 0, ofs: () => 0, queryMs: t => t * 1000, reviewStart: () => 0, reviewEnd: () => 9000, nav: V.navSeries(records), ownReports: [], ownAge: 10000, conningRows: p.view.rows, conningValue: p.view.value });
     strip.onmouseout(); const early = patched.length; ship.tick(3.5); ship.tick(4.5); patched.length = 0; strip.onmouseout(); VDRViewUtil.patch = own;
     return { early, after: patched.map(([on, html]) => [on, /data-k="rudder" title="([^"]*)"/.exec(html)[1]]) };
+  },
+
+  // The strip and the exports of a ship heading 90: over the ground 6.2 kn the other way, 0.4 kn the other way, across, half a knot astern of the beam, ahead, and without a heading.
+  astern() {
+    const track = [[6.2, 270], [.4, 270], [4, 0], [4, 352.8], [4, 95], [6.2, 270, false]].flatMap(([sog, cog, heading = true], i) => [rec(i * 20, 'g', `GPVTG,${cog},T,,M,${sog},N,,K,A`), ...(heading ? [rec(i * 20, 'h', 'HEHDT,90.0,T')] : [])]);
+    const { ship, of } = stateLine(track, 120), out = [];
+    for (let i = 0; i < 6; i++) { ship.tick(i * 20 + 1); out.push([of('sog'), ship.shipState.at(i * 20 + 1)[3], ship.briefAt(i * 20000 + 1000)[2].value, ship.items(i * 20 + 1)[3][2]]); }
+    const said = ['zh-TW', 'en', 'ja', 'zh-CN'].map(locale => { I18N.setLocale(locale); ship.refreshLanguage(1); return of('sog'); });
+    return { out, said };
+  },
+
+  // Astern, one log on one input gives the speed through the water with a direction (VBW) and without one (VHW) in turns: what each place says of it from second to second.
+  turns() {
+    const VALUES = require(SRC + '/view_values.js'), TREND = require(SRC + '/view_trend.js'), records = Array.from({ length: 60 }, (_, s) => rec(s, 'a', s % 2 ? 'VDVHW,90.0,T,,M,4.3,N,8.0,K' : 'VDVBW,-4.2,0.0,A,-4.1,0.0,A'));
+    const { ship, nav, of } = stateLine(records, 60), p = panel(records), one = f => [...new Set(Array.from({ length: 50 }, (_, s) => f(s + 5.5)))];
+    const column = VALUES.columns({ lanes: [], nav, positions: [], wind: undefined, tr, sourceLabel: String }).find(c => c.head === 'STW (kn)');
+    return { strip: one(s => { ship.tick(s); return of('stw'); }), video: one(s => ship.items(s).find(x => x[0] === 'stw')[2]), transcript: one(s => ship.shipState.at(s)[4]), values: one(s => column.at(s * 1000)), panel: one(s => rowsOf(p.at(s)).join('; ')),
+      curve: [...new Set(nav.series.map(o => o.stw).filter(v => v != null))], found: [...new Set(TREND.speeds(nav, 0, 60000, tr)[0].series[0].points.map(x => x[1]))] };
   },
 
   // A closed panel draws nothing; opening it draws the current moment, and an unchanged picture is not written again.

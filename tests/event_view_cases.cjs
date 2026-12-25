@@ -97,6 +97,19 @@ const cases = {
     const door = (second, state) => rec(second, `ZZDOR,E,,WT,CC,001,002,${state},O,MADE UP DOOR`), bell = (second, lever) => rec(second, `ZZETL,,O,${lever},20,B,1`);
     return (await open([alr(0, 'A1', 'V', 'MADE UP FIRE'), door(0, 'C'), bell(0, '05'), ...traffic(100), rec(1000, 'ZZMTW,20,C'), alr(1010, 'A1', 'A', 'MADE UP FIRE'), door(1010, 'O'), bell(1010, '00'), rec(1060, 'ZZMTW,20,C'), alr(1080, 'A1', 'V', 'MADE UP FIRE')], { to: 1200 })).list();
   },
+  /**
+   * Half ahead, at 115 s stop, at 155 s full astern, at 400 s stop: heard every ten seconds with the answer half a second behind, every second,
+   * only when it is moved, and answers alone. In the last one the bridge gives the control away in between. [change, seconds held, last report before]
+   */
+  async bells() {
+    const moves = [[0, '03'], [115, '00'], [155, '14'], [400, '00']], bell = (second, order, lever, place = 'B') => rec(second, `ZZETL,,${order},${lever},20,${place},1`);
+    const every = (gap, order, late = 0) => Array.from({ length: 600 / gap }, (_, i) => bell(i * gap + late, order, moves.filter(([from]) => from <= i * gap).pop()[1]));
+    const read = async records => { const view = await open(among(...records)), csv = await view.csv(); return view.list().map((row, i) => [row.split(' | ').slice(3).join(' | '), ...csv[i].split('","').slice(-2).map(s => s.replace(/"$/, ''))]); };
+    const out = { slow: await read([...every(10, 'O'), ...every(10, 'A', .5)]), quick: await read(every(1, 'O')), moved: await read(moves.map(([second, lever]) => bell(second, 'O', lever))), answers: await read(every(10, 'A')),
+      place: await read([bell(0, 'O', '03'), bell(100, 'O', '03', 'S'), bell(115, 'O', '00', 'S')]) };
+    for (const locale of ['zh-TW', 'ja', 'zh-CN']) { I.setLocale(locale); out[locale] = (await read(every(10, 'O')))[1][0]; }
+    return out;
+  },
   /** Sent again and again until eleven minutes before the end of the hour before: no occurrence in the period, perhaps still active. */
   async silent() {
     const records = [...Array.from({ length: 160 }, (_, i) => rec(-7200 + i * 50, 'ZZMTW,20,C'))]; for (let s = -7200; s < -1200; s += 30) records.push(alr(s, 'A1', 'A', 'MADE UP FIRE'));

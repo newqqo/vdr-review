@@ -1329,13 +1329,14 @@ console.log(JSON.stringify({all,visible,seqOffset,hidden:[...seqOff],n:seqShown.
                                        encoding="utf-8", timeout=30).stdout)
     assert result["n"] == 4 and result["hidden"] == ["cue", "note"] and result["seqOffset"] == 500
     assert len(list(csv.reader(io.StringIO(result["visible"])))) == 5
-    for locale, time_source in (("zh-TW", "時間來源"), ("en", "Time source"),
-                                ("ja", "時刻の出所"), ("zh-CN", "时间来源")):
+    for locale, time_source, bell in (("zh-TW", "時間來源", ["持續（秒）", "變化前最後收到（UTC+0）"]), ("en", "Time source", ["Duration (s)", "Last received before the change (UTC+0)"]),
+                                      ("ja", "時刻の出所", ["継続（秒）", "変化前の最終受信（UTC+0）"]), ("zh-CN", "时间来源", ["持续（秒）", "变化前最后收到（UTC+0）"])):
         data = result["all"][locale]
         assert not data.startswith("\ufeff") and "appui." not in data
         header, *rows = csv.reader(io.StringIO(data))
-        assert len(header) == 12 and header[8] == time_source
-        assert len(rows) == 9 and all(len(r) == 12 for r in rows)
+        # What a telegraph has besides stands at the end, so that the columns before it stay where they are.
+        assert len(header) == 14 and header[8] == time_source and header[12:] == bell
+        assert len(rows) == 9 and all(len(r) == 14 and r[12] == r[13] == "" for r in rows)
         assert [r[6] for r in rows] == sorted(r[6] for r in rows)
         assert rows[-1][3] == "SYNTHETIC NEW"
     header, prior, mark, fixed, cue, manual, nmea, alarm, digital, last = csv.reader(io.StringIO(result["all"]["en"]))

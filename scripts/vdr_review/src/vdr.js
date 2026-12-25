@@ -1039,7 +1039,9 @@
   // 同一種數值常有兩台設備在送（衛星定位與計程儀的對地航速、電羅經與衛星羅經的艏向、兩台衛星定位的船位），讀數差一點，
   // 混在一起會每秒來回跳。所以每種數值只用一台：先看設備種類（發送端代碼），同類再依輸入埠順序；
   // 用的那台超過 NAV_HOLD 沒有資料才換下一台，恢復後換回來。只看當時已收到的句子，不往後看。
-  const NAV_HOLD = 6000;
+  // 對水航速另有一層：VBW 有方向（後退為負），VHW 只有大小，夾進來後退就成了前進。所以有方向的一律在前（同一台輪流送也一樣，送得慢也一樣），
+  // 超過 SIGN_HOLD 都沒有才用沒有方向的。
+  const NAV_HOLD = 6000, SIGN_HOLD = 120000;
   const satellite = (talker) => /^(?:G[ABILNPQ]|BD)$/.test(talker), speedLog = (talker) => /^V[DMW]$/.test(talker);
   const overGround = (talker) => satellite(talker) ? 0 : speedLog(talker) ? 2 : 1;
   const NAV_PREFER = { position: overGround, sog: overGround, cog: overGround, stw: (talker) => speedLog(talker) ? 0 : 1,
@@ -1048,7 +1050,7 @@
   /**
    * Which reports to use when several devices send the same quantity: their places in `ts`, in time order. Null means all, already in order.
    * @param {number[]} ts @param {number[]} from the device of each report, as a place in `devices`
-   * @param {{ port: any, talker: string }[]} devices @param {(talker: string) => number} prefer
+   * @param {{ port: any, talker: string, plain?: boolean }[]} devices plain: its speed without a direction @param {(talker: string) => number} prefer
    * @returns {{ kept: number[] | null, first: number }}
    */
   function oneDevice(ts, from, devices, prefer) {
@@ -1061,15 +1063,15 @@
     for (const i of order) { const list = times.get(from[i]); if (list) list.push(ts[i]); else times.set(from[i], [ts[i]]); }
     // 平常就隔 NAV_HOLD 以上才送一次的設備排在後面，否則每次都要等它逾時，數值又會來回換。
     const slow = (list) => { const gaps = Float64Array.from({ length: list.length - 1 }, (_, i) => list[i + 1] - list[i]).sort(); return !gaps.length || gaps[Math.floor(gaps.length * .75)] > NAV_HOLD; };
-    const ranked = [...times].map(([id, list]) => ({ id, slow: Number(slow(list)), kind: prefer(devices[id].talker) }))
-      .sort((a, b) => a.slow - b.slow || a.kind - b.kind || byPort(devices[a.id].port, devices[b.id].port) || a.id - b.id);
+    const ranked = [...times].map(([id, list]) => ({ id, plain: Number(!!devices[id].plain), slow: Number(slow(list)), kind: prefer(devices[id].talker) }))
+      .sort((a, b) => a.plain - b.plain || a.slow - b.slow || a.kind - b.kind || byPort(devices[a.id].port, devices[b.id].port) || a.id - b.id);
     // 錄音開頭幾秒內就會收到的設備，不先用別台墊檔，免得第一秒就換一次。
     const place = new Map(ranked.map((x, i) => [x.id, i])), start = ts[order[0]];
     const last = Float64Array.from(ranked, x => times.get(x.id)[0] - start <= NAV_HOLD ? start : -Infinity);
     const kept = order.filter(i => {
       const own = place.get(from[i]);
       last[own] = ts[i];
-      for (let k = 0; k < own; k++) if (ts[i] - last[k] <= NAV_HOLD) return false;
+      for (let k = 0; k < own; k++) if (ts[i] - last[k] <= (ranked[own].plain > ranked[k].plain ? SIGN_HOLD : NAV_HOLD)) return false;
       return true;
     });
     return { kept, first: ranked[0].id };
@@ -1141,17 +1143,17 @@
       if (++count % 2048 === 0) yield;
       if (!Number.isFinite(r.t) || typeof r.s !== 'string' || r.s[0] !== '$' || !NAV_TYPES.has(r.s.slice(3, 6)) || !recordChecksum(r.s, checks, count)) continue;
       const f = fields(r.s), type = f[0].slice(3);
-      const push = (key, value) => {
-        // 一台多系統接收機會用 GN、GP、GL 等代碼送不同句子，同一個埠上的算同一台。
+      const push = (key, value, plain = false) => {
+        // 一台多系統接收機會用 GN、GP、GL 等代碼送不同句子，同一個埠上的算同一台。每台占兩格，第二格是它沒有方向的航速。
         const talker = satellite(f[0].slice(1, 3)) ? 'GN' : f[0].slice(1, 3);
         let id = devices.findIndex(d => d.port === r.port && d.talker === talker);
-        if (id < 0) id = devices.push({ port: r.port, talker }) - 1;
+        if (id < 0) id = devices.push({ port: r.port, talker }, { port: r.port, talker, plain: true }) - 2;
         const list = raw[key];
-        list[0].push(r.t); list[1].push(value); list[2].push(r); list[3].push(id);
+        list[0].push(r.t); list[1].push(value); list[2].push(r); list[3].push(plain ? id + 1 : id);
       };
-      const assign = (key, value, min, max) => {
+      const assign = (key, value, min, max, plain = false) => {
         const n = finiteField(value, min, max);
-        if (n != null) push(key, n);
+        if (n != null) push(key, n, plain);
       };
       // 有設備把正北寫成 360.0。
       const direction = (key, value) => { const n = finiteField(value, 0, 360); if (n != null) push(key, n % 360); };
@@ -1168,7 +1170,7 @@
       else if (type === 'HDT' && f[2] === 'T') direction('hdg', f[1]);
       else if (type === 'THS' && f[2] === 'A') direction('hdg', f[1]);
       else if (type === 'VBW' && f[3] === 'A') assign('stw', f[1], -200, 200);
-      else if (type === 'VHW' && f[6] === 'N') assign('stw', f[5], 0, 200);
+      else if (type === 'VHW' && f[6] === 'N') assign('stw', f[5], 0, 200, true);
       else if (type === 'ZDA' && f[1] && f[4]) {
         const tm = /^(\d{2})(\d{2})(\d{2})(?:\.(\d+))?$/.exec(f[1]);
         if (!tm || !/^\d{4}$/.test(f[4]) || !/^\d{1,2}$/.test(f[2]) || !/^\d{1,2}$/.test(f[3])) continue;
@@ -1212,6 +1214,11 @@
     if (!lo || ms - p.t[lo - 1] > windowMs) return null;
     const r = p.reports?.[lo - 1];
     return { t: p.t[lo - 1], value: p.v[lo - 1], port: r?.port, tag: r?.s.slice(1, 6) };
+  }
+  /** Whether the ship goes astern over the ground: half a knot or more of the speed is against her heading. Less is the scatter of the positions. */
+  function goesAstern(nav, ms) {
+    const [sog, cog, hdg] = ['sog', 'cog', 'hdg'].map(key => navSampleAt(nav, key, ms)?.value);
+    return sog * Math.cos((cog - hdg) * Math.PI / 180) <= -.5;
   }
   // Nearest report on either side, for models that already interpolate between reports (the map hull and
   // hull distance). The ship-state panel must keep using navSampleAt, which never looks ahead.
@@ -1545,6 +1552,7 @@
      * A silence of an active alarm means that it had stopped (heard: until when it was received) when it had been sent again and again before,
      * or comes back as it was. Any other change after a silence is the same alarm going on: equipment that sends an alarm only on change.
      * from, begun, seen: for one text of several under a number, the state before it, that its beginning is known, and when the number was received last.
+     * old: when a telegraph was last received at the position before; it can have been moved at any time since.
      */
     const change = (key, state, ev, first, { from = null, begun = false, seen = undefined } = {}) => {
       const item = items.get(key), sig = JSON.stringify(state);
@@ -1557,7 +1565,7 @@
       if (was ? was.sig === sig && heard == null : !item && !first?.(state)) return null;
       // Found changed within a minute after the whole recording had stopped: it may have changed at any time in between.
       const late = hole >= 0 && ev.t - holes[hole][1] < 60000 && (seen ?? item?.seen ?? -Infinity) <= holes[hole][0];
-      const e = { ...ev, ...state, key, prev: was ? was.state : from, ...(heard == null ? {} : { heard }), ...(begun ? { begun } : {}), ...(late ? { late } : {}) };
+      const e = { ...ev, ...state, key, prev: was ? was.state : from, ...(was && ev.kind === 'etl' ? { old: was.seen } : {}), ...(heard == null ? {} : { heard }), ...(begun ? { begun } : {}), ...(late ? { late } : {}) };
       events.push(e); next.event = e;
       return e;
     };
@@ -2239,7 +2247,7 @@
       ...(coverage ? { coverage } : {}) };
   }
 
-  const api = { READ_CONCURRENCY, mapLimit, orderedReads, classify, findSources, sourceEntries, explainNoAudio, indexEntries, recognizedPath, screenPath, configPath, listedPath, parseScreen, parseOldScreen, screenImage, parseJrcConfig, eventPath, parseJrcEvents, jrcEventMeaning, jrcOldEventMeaning, jrcPanelCode, jrcEventLog, checkPath, parseJrcCheck, jrcVersionSentences, vrPort, readAudioRecord, parseAudioRecord, inferRate, parseLog, navSeries, markLost, navAt, navSampleAt, navNearestAt, ALERT_STALE_MS, bellPorts, conningSeries, eventsInWindow, standingAt, alarmTable, alarmSpanAt, standardAlert, alertTitleKey, alertItem, decodeAis, stats, checksumOk, streamSummary, sourceIndex, sentenceUses, isBellStep, hasEngineReport };
+  const api = { READ_CONCURRENCY, mapLimit, orderedReads, classify, findSources, sourceEntries, explainNoAudio, indexEntries, recognizedPath, screenPath, configPath, listedPath, parseScreen, parseOldScreen, screenImage, parseJrcConfig, eventPath, parseJrcEvents, jrcEventMeaning, jrcOldEventMeaning, jrcPanelCode, jrcEventLog, checkPath, parseJrcCheck, jrcVersionSentences, vrPort, readAudioRecord, parseAudioRecord, inferRate, parseLog, navSeries, markLost, navAt, navSampleAt, goesAstern, navNearestAt, ALERT_STALE_MS, bellPorts, conningSeries, eventsInWindow, standingAt, alarmTable, alarmSpanAt, standardAlert, alertTitleKey, alertItem, decodeAis, stats, checksumOk, streamSummary, sourceIndex, sentenceUses, isBellStep, hasEngineReport };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.VDR = api;
 })(typeof self !== 'undefined' ? self : this);

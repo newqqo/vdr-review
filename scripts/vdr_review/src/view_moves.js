@@ -5,7 +5,7 @@
 (function (/** @type {any} */ root) {
   'use strict';
   const TREND = typeof module !== 'undefined' && module.exports ? require('./view_trend.js') : root.VDRTrend;
-  const { wholeSecond } = typeof module !== 'undefined' && module.exports ? require('./view_util.js') : root.VDRViewUtil;
+  const { wholeSecond, lasting, ONE_REPORT } = typeof module !== 'undefined' && module.exports ? require('./view_util.js') : root.VDRViewUtil;
   /** A rudder is large from 30 degrees and stays one place until it is 5 degrees inside that; a shaft is reversed, a pitch or an order astern, from 10 rpm or %.
    * An order is stop inside 5: some equipment sends an order of a few revolutions, of either sign, while the engine is stopped. */
   const LARGE = 30, EASED = 5, REVERSED = 10, STOPPED = 5;
@@ -27,11 +27,11 @@
 
   /**
    * @typedef {[number, number]} Point UTC ms and value
-   * @typedef {{ label: () => string, points: Point[], order: boolean, limit: number, hold: boolean, demand?: boolean, ahead?: boolean }} Series `ahead`: the sign says ahead or astern
+   * @typedef {{ label: () => string, points: Point[], order: boolean, limit: number, hold: boolean, demand?: boolean, ahead?: boolean, every?: number }} Series `ahead`: the sign says ahead or astern; `every`: ms between two reports at a steady rate
    * @typedef {{ key: string, title: () => string, text: (value: number) => string, series: Series[], sided?: boolean, signed?: boolean, levels?: boolean }} Lane
-   * @typedef {{ from: number, to: number, first: number, peak: number, at: number, already: boolean }} Run `first`: the value it began with; `at`: when the peak was reached
+   * @typedef {{ from: number, to: number, first: number, peak: number, at: number, already: boolean, old: number | null }} Run `first`: the value it began with; `at`: when the peak was reached; `old`: the last report before it, where it can have begun at any time since
    * @typedef {{ t: number, to: number, peak: number, already: boolean, order: number | null, answer: number | null, alone: boolean,
-   *   text: (value: number) => string, who: (() => string)[], fell?: [number, number], first?: number, at?: number }} Hit `fell`: the speeds before and after a loss of speed; `first`, `at`: as in a run, for a telegraph
+   *   text: (value: number) => string, who: (() => string)[], fell?: [number, number], first?: number, at?: number, old?: number | null }} Hit `fell`: the speeds before and after a loss of speed; `first`, `at`, `old`: as in a run, for a telegraph
    * @typedef {{ key: string, group: 'telegraph' | 'demand' | 'rudder' | 'engine' | 'speed', hits: Hit[], degrees?: number }} Choice
    * @typedef {{ from: number, to: number, telegraph: number, rudder: number, sound: number | null }} Period sound in ms, null while unknown
    */
@@ -48,7 +48,7 @@
     for (const [t, v] of series.points) {
       if (run && !series.hold && t - before > series.limit) run = null;
       if (run && !stay(v)) { run.to = t; run = null; }
-      if (!run && enter(v)) out.push(run = { from: t, to: t, first: v, peak: v, at: t, already: false });
+      if (!run && enter(v)) out.push(run = { from: t, to: t, first: v, peak: v, at: t, already: false, old: series.every && before > -Infinity && t - before > ONE_REPORT ? before : null });
       if (run) { run.to = t; if (t <= from) run.first = v; if (score(v) > score(run.peak)) { run.peak = v; run.at = t; } }
       before = t;
     }
@@ -64,11 +64,11 @@
     const base = { text: lane.text, who: [lane.title] };
     orders.forEach((o, i) => {
       const until = Math.min(o.from + ANSWER, (orders[i + 1]?.from ?? Infinity) - EARLY);
-      const k = answers.findIndex(a => a.from >= o.from - EARLY && a.from <= until), a = k < 0 ? null : answers.splice(k, 1)[0], most = a && Math.abs(a.peak) > Math.abs(o.peak) ? a : o;
-      out.push({ ...base, t: Math.min(o.from, a?.from ?? o.from), to: a ? a.to : o.to, first: o.first, peak: most.peak, at: most.at,
+      const k = answers.findIndex(a => a.from >= o.from - EARLY && a.from <= until), a = k < 0 ? null : answers.splice(k, 1)[0], most = a && Math.abs(a.peak) > Math.abs(o.peak) ? a : o, start = a && a.from < o.from ? a : o;
+      out.push({ ...base, t: start.from, old: start.old, to: a ? a.to : o.to, first: o.first, peak: most.peak, at: most.at,
         already: o.already, order: o.from, answer: a && a.from, alone: !a && answered });
     });
-    for (const a of answers) out.push({ ...base, t: a.from, to: a.to, first: a.first, peak: a.peak, at: a.at, already: a.already, order: null, answer: a.from, alone: false });
+    for (const a of answers) out.push({ ...base, t: a.from, old: a.old, to: a.to, first: a.first, peak: a.peak, at: a.at, already: a.already, order: null, answer: a.from, alone: false });
     return out;
   }
 
@@ -98,7 +98,7 @@
   }
 
   /**
-   * The largest losses of speed, largest first: a ship that strikes something slows down faster than any engine makes it.
+   * The largest losses of speed, in time order: a ship that strikes something slows down faster than any engine makes it.
    * One wrong report between two that agree does not count, and neither does a loss across a gap in the reports.
    * @param {Lane} lane @param {number} from @param {number} to @returns {Hit[]}
    */
@@ -123,12 +123,31 @@
       if (out.some(h => Math.abs(h.t - t) < FALL_APART)) continue;
       out.push({ t, to: points[b][0], peak: fall, already: false, order: null, answer: null, alone: false, text: lane.text, who: [label], fell: [v[a], v[b]] });
     }
-    return out;
+    return out.sort((a, b) => a.t - b.t);
   }
 
   /**
-   * What can be found between two UTC ms, each with its places in time order (losses of speed: largest first). Astern, large rudder
-   * angles and running astern are listed even when there are none, so that "none" is an answer; other steps only where they occur.
+   * Which sign of the revolutions is ahead, 1 or -1: RPM gives the direction of rotation only. The orders in force while the shaft turned tell,
+   * wherever all that ask for a way ask for the same one; most reports decide, as a shaft follows late. Without them it is the way the shaft
+   * mostly turned, and also where it turned one way under orders of both: then something else, a pitch or a gear, makes the ship go astern.
+   * @param {Point[]} points @param {{ series: Series, least: number }[]} orders least: anything smaller is an order to stop
+   */
+  function aheadSign(points, orders) {
+    const turned = new Set(), asked = new Set();
+    let told = 0, most = 0;
+    for (const [t, v] of points) {
+      if (Math.abs(v) < REVERSED) continue;
+      const turn = Math.sign(v), ways = new Set();
+      turned.add(turn); most += turn;
+      for (const { series, least } of orders) { const now = TREND.valueAt(series, t)?.value ?? 0; if (Math.abs(now) >= least) ways.add(Math.sign(now)); }
+      if (ways.size === 1) for (const way of ways) { asked.add(way); told += way * turn; }
+    }
+    return (turned.size === 1 && asked.size === 2 ? most : told || most) < 0 ? -1 : 1;
+  }
+
+  /**
+   * What can be found between two UTC ms, each with its places in time order. Astern, large rudder angles and running astern
+   * are listed even when there are none, so that "none" is an answer; other steps only where they occur.
    * @param {Lane[]} lanes @param {number} from @param {number} to @returns {Choice[]}
    */
   function choices(lanes, from, to) {
@@ -163,9 +182,10 @@
         out.push({ key, group: 'rudder', hits, degrees });
       }
     }
-    // The sign of RPM is the direction of rotation, not ahead or astern: reversed is against the way that shaft mostly turned, unless the recording says which way is ahead.
+    // Reversed is against ahead: by the clutch where the recording has it, otherwise by aheadSign. With a pitch that changes, the orders say nothing of the shaft.
+    const orders = lanes.some(l => l.key === 'pitch' || l.key === 'prcPitch') ? [] : lanes.flatMap(l => l.series.filter(s => l.levels || s.demand).map(series => ({ series, least: l.levels ? 1 : STOPPED })));
     const engines = lanes.filter(l => l.key.startsWith('rpm') || l.key === 'pitch').flatMap(l => l.series.filter(s => !s.demand && !s.order).map(s => {
-      const way = l.key !== 'pitch' && !s.ahead && s.points.reduce((n, [, v]) => n + (Math.abs(v) < REVERSED ? 0 : Math.sign(v)), 0) < 0 ? -1 : 1;
+      const way = l.key === 'pitch' || s.ahead ? 1 : aheadSign(s.points, orders);
       return seen(l, s, v => v * way <= -REVERSED, v => v * way < 0);
     }));
     if (engines.length) out.push({ key: 'reverse', group: 'engine', hits: together(engines) });
@@ -294,7 +314,7 @@
    *   activity: (ch: string) => [number, number][], analyse: (channels: string[], start: number, end: number, signal: AbortSignal) => Promise<any> }} deps
    */
   function create(deps) {
-    const { $, tr, esc, html, fmtClock, fmtDT, S, CHS, DUR, timeAt, tz, tNow, queryMs, seekReport, reviewStart, reviewEnd, editor, sourceLabel, nav, conningRows, lever, timeLink, clockMs, activity, analyse } = deps;
+    const { $, tr, esc, html, fmtClock, fmtDT, S, CHS, DUR, timeAt, tz, tNow, queryMs, seekReport, reviewStart, reviewEnd, editor, sourceLabel, nav, conningRows, lever, timeLink, clockMs, activity, analyse, reveal } = deps;
     const panel = $('conningDetails'), pick = $('movePick'), list = $('moveList'), own = $('moveOwn'), value = $('ownValue'), limit = $('ownLimit'), side = $('ownSide');
     const names = { tr, sourceLabel, lever, rowLabel: (/** @type {string} */ key) => conningRows.find(r => r.key === key)?.label() ?? key };
     let found = /** @type {Choice[]} */ ([]), periods = /** @type {Period[]} */ ([]), order = /** @type {Period[]} */ ([]), builtFor = '', chosen = '', current = -1, counted = 'moves.count';
@@ -311,7 +331,6 @@
     const keep = () => { try { localStorage.setItem(OWN, JSON.stringify(wanted)); } catch (e) { /* private window */ } };
     const step = (/** @type {number} */ level) => { const [code, english] = STEP[level], name = lever(code); return name === english ? name : name + ' ' + english.toUpperCase(); };
     const label = (/** @type {string} */ key) => key.startsWith('step') ? step(+key.slice(4)) : tr('moves.' + key, { degrees: found.find(c => c.key === key)?.degrees });
-    const lasting = (/** @type {number} */ ms) => { const s = Math.round(ms / 1000); return s < 60 ? tr('moves.seconds', { seconds: s }) : tr('moves.minutes', { minutes: Math.floor(s / 60), seconds: s % 60 }); };
     const at = (/** @type {number} */ ms) => fmtClock(wholeSecond(ms / 1000)).slice(0, 8);
 
     function build() {
@@ -364,17 +383,17 @@
     /** The rows shown, as [time, end, words]. @returns {[number, number, string][]} */
     function rows() {
       if (chosen === 'busy') return order.map(p => [p.from, p.to, tr(counted, { telegraph: p.telegraph, rudder: p.rudder }) + tr('conn.sep')
-        + (p.sound == null ? tr('moves.soundUnknown') : tr('moves.sound', { time: lasting(p.sound) }))]);
+        + (p.sound == null ? tr('moves.soundUnknown') : tr('moves.sound', { time: lasting(p.sound, tr) }))]);
       const choice = found.find(c => c.key === chosen), mine = chosen === 'own', [which, number] = mine ? condition(lane()) : ['', 0];
       const hits = !mine ? choice?.hits || [] : limit.value === '' ? [] : meeting(lane(), which, number, reviewStart(), reviewEnd());
-      return hits.map(h => [h.t, h.to, h.fell ? tr('moves.fell', { from: h.fell[0].toFixed(1), to: h.text(h.fell[1]), time: lasting(h.to - h.t) }) : [
+      return hits.map(h => [h.t, h.to, h.fell ? tr('moves.fell', { from: h.fell[0].toFixed(1), to: h.text(h.fell[1]), time: lasting(h.to - h.t, tr) }) : [
         h.who.map(w => w()).join(tr('sep.and')),
-        h.already ? tr('moves.already') : '',
+        h.already ? tr('moves.already') : h.old != null ? tr('event.between', { from: at(h.old), to: at(h.t) }) : '',
         chosen === 'astern' ? astern(h) : choice?.group === 'telegraph' || chosen === 'demandStop' ? '' : tr(which === 'under' ? 'moves.least' : 'moves.most', { value: h.text(h.peak) }),
         choice?.group !== 'telegraph' || h.already ? '' : h.order != null && h.answer != null
           ? tr(...replied(h.order, h.answer))
           : tr(h.alone ? 'moves.unanswered' : h.order != null ? 'trend.telegraphOrder' : 'trend.answer'),
-        tr('moves.held', { time: lasting(h.to - h.t) })].filter(Boolean).join(tr('conn.sep'))]);
+        tr('moves.held', { time: lasting(h.to - h.t, tr) })].filter(Boolean).join(tr('conn.sep'))]);
     }
     /** Nothing met the own condition: how far the value did go that way. */
     function furthest() {
@@ -445,6 +464,9 @@
     pick.onchange = () => { chosen = pick.value; stop(); ask(); if (chosen === 'busy') listen(); else show(); };
     value.onchange = () => { wanted.value = value.value; keep(); ask(); show(); };
     limit.oninput = side.onchange = changed;
+    // Losses of speed are looked for beside the curves first: from there the panel opens with that choice.
+    $('plotFalls').hidden = !['sog', 'stw'].some(key => nav.points?.[key]?.t.length);
+    $('plotFalls').onclick = () => { reveal('conningDetails'); build(); pick.value = 'slowing'; pick.onchange(); };
     $('movePrev').onclick = () => go(-1);
     $('moveNext').onclick = () => go(1);
     list.onclick = (/** @type {any} */ e) => { const b = e.target.closest('[data-t]') || e.target.closest('li')?.querySelector('[data-t]'); if (b) seekReport(+b.dataset.t); };

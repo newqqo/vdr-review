@@ -4,22 +4,24 @@
 // Only values the instruments sent; a line stops where reports stop, so a gap never looks like a steady value.
 (function (/** @type {any} */ root) {
   'use strict';
-  const { signed, helm, twoRudders, sourceNames, paired, telegraphKey } = typeof module !== 'undefined' && module.exports ? require('./view_util.js') : root.VDRViewUtil;
+  const { signed, helm, twoRudders, sourceNames, paired, telegraphKey, steadyGap } = typeof module !== 'undefined' && module.exports ? require('./view_util.js') : root.VDRViewUtil;
   /** Height of one lane, and of the time labels under the last one, in CSS pixels. */
   const LANE = 64, FOOT = 20;
   /** Height of the transcript strip above the lanes. */
   const STRIP = 38;
   /** The conning panel states the age of a value after 10 s, and of a telegraph after 2 minutes. The curves use the same limits. */
   const FRESH = 10000, HOLD = 120000;
+  /** Reports 12 CSS pixels apart can be told from each other: each gets a dot, as the line between them was not measured. A lane whose values come every 5 s or more says so. */
+  const APART = 12, SPARSE = 5000;
   /** Telegraph lever codes of ETL (IEC 61162-1) as steps: ahead up, astern down. */
   const LEVEL = { '00': 0, '01': 1, '02': 2, '03': 3, '04': 4, '05': 5, '11': -1, '12': -2, '13': -3, '14': -4, '15': -5 };
   const INK = ['#1c6dd0', '#b4540a', '#6b4fa0', '#277a7b'], ORDER_INK = '#5b6b6f';
 
   /**
    * @typedef {[number, number]} Point UTC ms and value
-   * @typedef {{ label: () => string, brief?: () => string, points: Point[], order: boolean, step: boolean, limit: number, hold: boolean, demand?: boolean, ahead?: boolean, sided?: boolean, ends?: number[] }} Series sided: one of two that belong together; ends: UTC ms of reports that say invalid, which end the value before them; brief: what the legend says of a long label; demand: an order to the engine (PRC); ahead: the sign says ahead or astern, not the rotation
+   * @typedef {{ label: () => string, brief?: () => string, points: Point[], order: boolean, step: boolean, limit: number, hold: boolean, demand?: boolean, ahead?: boolean, sided?: boolean, ends?: number[], every?: number }} Series sided: one of two that belong together; every: ms between two reports, 0 without a steady rate; ends: UTC ms of reports that say invalid, which end the value before them; brief: what the legend says of a long label; demand: an order to the engine (PRC); ahead: the sign says ahead or astern, not the rotation
    * @typedef {{ key: string, title: () => string, min: number, max: number, sided: boolean, signed: boolean, levels: boolean,
-   *   tick: (value: number) => string, text: (value: number) => string, series: Series[] }} Lane
+   *   tick: (value: number) => string, text: (value: number) => string, series: Series[], pace?: () => string }} Lane pace: how seldom its values come, for the title
    * @typedef {{ tr: (key: string, params?: object) => string, sourceLabel: (port: any) => string,
    *   rowLabel: (key: string) => string, lever: (code: string) => string }} Names
    * @typedef {{ from: number, to: number, who: string, text: string }} Cue a transcript line, UTC ms
@@ -94,8 +96,10 @@
     const largest = (/** @type {Series[]} */ series) => series.reduce((m, s) => s.points.reduce((n, p) => Math.max(n, Math.abs(p[1])), m), 0);
     const lowest = (/** @type {Series[]} */ series) => series.reduce((m, s) => s.points.reduce((n, p) => Math.min(n, p[1]), m), 0);
     const add = (/** @type {string} */ key, /** @type {() => string} */ title, /** @type {Series[]} */ series, /** @type {object} */ how) => {
-      const drawn = series.filter(s => s.points.length);
-      if (drawn.length) out.push(/** @type {any} */ ({ key, title, series: drawn, sided: false, signed: false, levels: false, tick: String, ...how }));
+      const drawn = series.filter(s => s.points.length).map(s => ({ ...s, every: steadyGap(s.points.map(p => p[0])) }));
+      const every = Math.min(...drawn.map(s => s.every || Infinity));
+      const pace = () => every >= SPARSE && every < Infinity ? tr('trend.every', { seconds: Math.round(every / 1000) }) : '';
+      if (drawn.length) out.push(/** @type {any} */ ({ key, title, pace, series: drawn, sided: false, signed: false, levels: false, tick: String, ...how }));
     };
 
     // Rudder: one line per rudder and source. The order comes from ROR, or from the scaled input that fills in for it;
@@ -313,6 +317,26 @@
     return out;
   }
 
+  /**
+   * A dot at each report that has room on both sides; two at one place, as some equipment sends each twice, are one.
+   * @template T @param {CanvasRenderingContext2D} ctx @param {T[]} list in time order @param {(one: T, i: number) => number | null} x null where it is no report
+   * @param {(one: T, i: number) => number} y @param {string} ink @param {number} px
+   */
+  function dots(ctx, list, x, y, ink, px) {
+    const spots = /** @type {[number, number][]} */ ([]);
+    let last = -Infinity;
+    list.forEach((one, i) => {
+      const at = x(one, i);
+      if (at == null || at - last < 2 * px) return;
+      if (at - last >= APART * px) spots.push([at, y(one, i)]); else if (spots.length && spots[spots.length - 1][0] === last) spots.pop();
+      last = at;
+    });
+    if (!spots.length) return;
+    ctx.fillStyle = ink; ctx.beginPath();
+    for (const [a, b] of spots) { ctx.moveTo(a + 2 * px, b); ctx.arc(a, b, 2 * px, 0, 2 * Math.PI); }
+    ctx.fill();
+  }
+
   /** Text cut to the room it has, or nothing. @param {CanvasRenderingContext2D} ctx @param {string} text @param {number} room */
   function shorten(ctx, text, room) {
     if (ctx.measureText(text).width <= room) return text;
@@ -388,6 +412,7 @@
           for (const [a, b, fresh] of trace(s.points, s.limit, x, y, s.ends)) if (fresh) { ctx.moveTo(a, b); ctx.lineTo(a + px, b); } else ctx.lineTo(a, b);
           ctx.stroke();
         }
+        dots(ctx, s.points, p => x(p[0]), p => y(p[1]), ink, px);
       }
       ctx.setLineDash([]);
       if (lane.levels) nameRuns(ctx, lane, x, y, left, right, px, at.end);
@@ -396,7 +421,7 @@
       const base = top - 7 * px;
       let pen = left;
       const write = (/** @type {string} */ text, /** @type {string} */ ink) => { const t = fit(text, right - pen); ctx.fillStyle = ink; ctx.fillText(t, pen, base); pen += ctx.measureText(t).width + 12 * px; };
-      write(lane.title(), '#1f2a2c');
+      write(lane.title() + (lane.pace?.() ?? ''), '#1f2a2c');
       if (namesLines(lane)) for (const { s, ink } of styles) {
         if (pen + 40 * px > right) break;
         ctx.strokeStyle = ink; ctx.lineWidth = 2 * px; ctx.setLineDash(s.order ? [6 * px, 4 * px] : []);
@@ -426,7 +451,7 @@
   /** CSS pixels the lanes add under the plot, with the transcript strip where there are lines. @param {Lane[]} list @param {Cue[]} lines */
   const heightOf = (list, lines) => list.length ? (lines.length ? STRIP : 0) + list.length * LANE + FOOT : 0;
 
-  const api = { LANE, FOOT, STRIP, lanes, speeds, cues, valueAt, cut, namesLines, readout, trace, steps, paint, paintCues, heightOf, roundUp };
+  const api = { LANE, FOOT, STRIP, lanes, speeds, cues, valueAt, cut, namesLines, readout, trace, steps, dots, paint, paintCues, heightOf, roundUp };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.VDRTrend = api;
 })(typeof self !== 'undefined' ? self : this);

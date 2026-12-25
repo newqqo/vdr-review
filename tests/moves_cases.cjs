@@ -20,6 +20,15 @@ const every = (make, ...parts) => parts.flatMap(([a, b, v]) => Array.from({ leng
 
 /** Merged navigation data (vdr.js navSeries) with one report a second. */
 const navOf = rows => ({ points: Object.fromEntries(['sog', 'stw'].map(key => { const some = rows.filter(o => o[key] != null); return [key, { t: some.map(o => o.utc * 1000), v: some.map(o => o[key]) }]; })) });
+/** The view on these sentences, for so many seconds. */
+function view(records, seconds, nav = navOf([])) {
+  global.localStorage = { getItem: () => null, setItem() {} };
+  const nodes = {}, shown = {}, revealed = [], $ = id => nodes[id] ||= { open: true, value: '', querySelector: () => null };
+  const moves = M.create({ $, tr: names.tr, esc: String, html: (id, draw) => { shown[id] = draw(); }, fmtClock: s => String(s).padEnd(8), fmtDT: String, S: { conning: V.conningSeries(records.sort((a, b) => a.t - b.t)) }, CHS: {}, DUR: seconds, tz: () => 0, timeAt: place => place, tNow: () => 0, queryMs: t => t * 1000,
+    seekReport() {}, reviewStart: () => 0, reviewEnd: () => seconds * 1000, editor: () => null, sourceLabel: names.sourceLabel, nav, conningRows: [], lever: names.lever, timeLink: (t, label) => label, clockMs: ms => 'at ' + ms / 1000, activity: () => [], analyse: async () => {}, reveal: id => revealed.push(id) });
+  moves.tick(0);
+  return { nodes, shown, revealed, pick: key => { nodes.movePick.value = key; nodes.movePick.onchange(); } };
+}
 
 const cases = {
   // One place per order with its answer; an unanswered order and an answer alone are told apart.
@@ -86,6 +95,16 @@ const cases = {
       Array.from({ length: b - a }, (_, i) => ({ t: (a + i) * 1000, port: 'c7', s: `$RYRCS, 300, 300, ${v},2,${state},0001*00` })));
     return { reverse: r.reverse, keys: Object.keys(r), clutch: find(clutch).reverse };
   },
+  // A harbour manoeuvre, mostly astern (10 to 400 s) and a little ahead (400 to 480 s): the orders say which sign is ahead, for each shaft by itself.
+  harbour() {
+    const shaft = (n, way) => every((s, v) => rpm(s, v * way, n), [0, 15, 0], [15, 405, -60], [405, 412, 0], [412, 485, 60], [485, 500, 0]);
+    const bells = [etl(10, 'O', '13'), etl(12, 'A', '13'), etl(400, 'O', '03'), etl(402, 'A', '03'), etl(480, 'O', '00'), etl(481, 'A', '00')];
+    const prc = every((s, v) => rec(s, 'd8', `ERPRC,,V,${v.toFixed(1)},R,,V,B,0`), [0, 10, -2], [10, 400, -60], [400, 480, 60], [480, 500, 3]);
+    const pitched = every((s, v) => rec(s, 'd6', `IIRPM,S,0,-90.0,${v.toFixed(1)},A`), [0, 15, 0], [15, 405, -40], [405, 485, 40], [485, 500, 0]);
+    const of = (...records) => find(records.flat()).reverse.map(h => [h.t, h.to, h.peak, h.who]);
+    return { bells: of(bells, shaft(0, 1)), other: of(bells, shaft(0, -1)), twin: of(bells, shaft(1, 1), shaft(2, -1)), prc: of(prc, shaft(0, 1)), idle: of(bells, etl(5, 'O', '00', 2), shaft(0, 1)),
+      none: of(shaft(0, 1)), stopped: of(etl(5, 'O', '00'), shaft(0, 1)), pitched: of(bells, pitched), oneWay: of(bells, every((s, v) => rpm(s, v), [0, 500, 90])) };
+  },
   // Rudder movements of 10 degrees or more: small corrections and a slow drift do not count, a turn back does.
   helm() {
     const moves = (...parts) => M.helmMoves(every((s, v) => [s * 1000, v], ...parts)).map(t => t / 1000);
@@ -116,14 +135,24 @@ const cases = {
   },
   // What an own condition can be set for: all values drawn as curves but the telegraph, and the speed.
   offered() {
-    global.localStorage = { getItem: () => null, setItem() {} };
-    const nodes = {}, shown = {}, $ = id => nodes[id] ||= { open: true, value: '', querySelector: () => null }, records = [etl(1, 'O', '04'), etl(2, 'A', '04'), ...every(rsa, [0, 60, 5]), ...every((s, v) => rec(s, 'd3', `SDDPT,${v.toFixed(1)},2.0,`), [0, 60, 30]),
-      ...every((s, v) => rec(s, 'd7', `TIROT,${v.toFixed(1)},A`), [0, 60, 12]), ...every((s, v) => rec(s, 'd8', `ERTRD,1,,,${v.toFixed(1)},P,`), [0, 30, 0], [30, 60, 40])].sort((a, b) => a.t - b.t);
-    const nav = navOf(Array.from({ length: 60 }, (_, i) => ({ utc: i, sog: 8 })));
-    const moves = M.create({ $, tr: names.tr, esc: String, html: (id, draw) => { shown[id] = draw(); }, fmtClock: s => String(s).padEnd(8), fmtDT: String, S: { conning: V.conningSeries(records) }, CHS: {}, DUR: 60, tz: () => 0, timeAt: place => place, tNow: () => 0, queryMs: t => t * 1000,
-      seekReport() {}, reviewStart: () => 0, reviewEnd: () => 60e3, editor: () => null, sourceLabel: names.sourceLabel, nav, conningRows: [], lever: names.lever, timeLink: (t, label) => label, clockMs: ms => 'at ' + ms / 1000, activity: () => [], analyse: async () => {} });
-    moves.tick(0); nodes.movePick.value = 'own'; nodes.movePick.onchange(); nodes.ownValue.value = 'thruster1'; nodes.ownValue.onchange(); nodes.ownLimit.value = '30'; nodes.ownLimit.valueAsNumber = 30; nodes.ownLimit.oninput();
+    const records = [etl(1, 'O', '04'), etl(2, 'A', '04'), ...every(rsa, [0, 60, 5]), ...every((s, v) => rec(s, 'd3', `SDDPT,${v.toFixed(1)},2.0,`), [0, 60, 30]),
+      ...every((s, v) => rec(s, 'd7', `TIROT,${v.toFixed(1)},A`), [0, 60, 12]), ...every((s, v) => rec(s, 'd8', `ERTRD,1,,,${v.toFixed(1)},P,`), [0, 30, 0], [30, 60, 40])];
+    const { nodes, shown, pick } = view(records, 60, navOf(Array.from({ length: 60 }, (_, i) => ({ utc: i, sog: 8 }))));
+    pick('own'); nodes.ownValue.value = 'thruster1'; nodes.ownValue.onchange(); nodes.ownLimit.value = '30'; nodes.ownLimit.valueAsNumber = 30; nodes.ownLimit.oninput();
     return { keys: [...shown.ownValue.matchAll(/value="([^"]*)"/g)].map(m => m[1]), found: [...shown.moveList.matchAll(/at ([\d.]+)/g)].map(m => +m[1]) };
+  },
+  // A telegraph heard every ten seconds, every second, and only when it is moved: at 115 s stop, at 155 s full astern, at 400 s stop.
+  heard() {
+    const moves = [[0, '03'], [115, '00'], [155, '14'], [400, '00']], step = s => moves.filter(([from]) => from <= s).pop()[1];
+    const rows = records => { const { shown, pick } = view(records, 600); pick('astern'); return shown.moveList.replace(/<[^>]*>/g, ''); };
+    const sent = gap => Array.from({ length: 600 / gap }, (_, i) => [etl(i * gap, 'O', step(i * gap)), etl(i * gap + .4, 'A', step(i * gap))]).flat();
+    return { ten: rows(sent(10)), second: rows(sent(1)), moved: rows(moves.map(([s, lever]) => etl(s, 'O', lever))) };
+  },
+  // Asked for from the curves: the panel comes to the front with the losses of speed. Without a speed there is nothing to ask for.
+  asked() {
+    const slowed = view([], 600, navOf(Array.from({ length: 600 }, (_, i) => ({ utc: i, sog: i < 300 ? 8 : Math.max(4, 8 - (i - 300)) })))), { nodes, shown, revealed } = slowed;
+    nodes.plotFalls.onclick();
+    return { hidden: [nodes.plotFalls.hidden, view([], 60).nodes.plotFalls.hidden], revealed, chosen: nodes.movePick.value, places: [...shown.moveList.matchAll(/moves\.fell/g)].length };
   },
   // An hour of port manoeuvres does not push out a short event later on.
   crowded() {
@@ -146,7 +175,7 @@ const cases = {
       usual: Object.fromEntries([...lanes([...depth, ...helm, ...twin], 0, 400), ...speed].map(l => [l.key, M.usual(l)])), slow: M.usual(T.speeds(navOf([{ utc: 1, stw: 3.4 }]), 0, 9e3, names.tr)[0]),
       speeds: speed.map(l => [l.key, l.title(), l.series[0].points.length, l.max]), fast: M.meeting(speed[0], 'over', 12, 30e3, 100e3).map(h => [h.t / 1000, h.to / 1000, h.peak]) };
   },
-  // Losses of speed, largest first: a sharp one, a slow one, one wrong report, a gap in the reports, and the scatter of a ship at rest.
+  // Losses of speed, in time order: a sharp one, a slow one, one wrong report, a gap in the reports, and the scatter of a ship at rest.
   falls() {
     const lane = (points, limit = 10000) => ({ key: 'sog', title: () => 'SOG', text: v => v.toFixed(1) + ' kn', series: [{ label: () => 'SOG', points: points.map(([t, v]) => [t * 1000, v]), order: false, hold: false, limit }] });
     const line = (from, to, a, b) => Array.from({ length: to - from }, (_, i) => [from + i, Math.round((a + (b - a) * i / (to - from)) * 10) / 10]);

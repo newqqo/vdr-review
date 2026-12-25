@@ -30,7 +30,7 @@ def inspect_handoff(path: Path, recording_id: str) -> None:
         assert receipt["audio_sha256"] in sheet
         assert hashlib.sha256(package.read(receipt["audio_file"])).hexdigest() == receipt["audio_sha256"]
         events = list(csv.reader(io.StringIO(package.read("完整事件序列.csv").decode("utf-8-sig"))))
-        assert all(len(row) == 12 for row in events)
+        assert all(len(row) == 14 for row in events)
         # Hidden in the UI when the archive was made. The last page must still be included.
         notes = [r for r in events if r[3].startswith("Synthetic note ")]
         assert len(notes) == 505 and notes[-1][3] == "Synthetic note 504"

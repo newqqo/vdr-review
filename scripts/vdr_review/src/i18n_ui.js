@@ -197,6 +197,7 @@ const rows={
  'ui.plotAll':['全程','Whole period','全体','全程'],
  'ui.plotFive':['前後 5 分鐘','5 min either side','前後 5 分','前后 5 分钟'],
  'ui.plotOne':['前後 1 分鐘','1 min either side','前後 1 分','前后 1 分钟'],
+ 'ui.plotFalls':['找航速驟降','Find sudden loss of speed','速力の急減を探す','找航速骤降'],
  'ui.chartHint':['滑鼠移到圖上可讀該秒的數值，點圖跳到該秒。兩船船體距離由船體模型推估。','Hover to read the values at that second; click to go there. The hull distance is estimated with the hull model.','マウスを重ねるとその秒の値を表示し、クリックでその時刻へ移動します。船体間距離は船体モデルによる推定です。','鼠标移到图上可读该秒的数值，点图跳到该秒。两船船体距离由船体模型推估。'],
  'ui.trendHint':['線斷開＝沒有新資料；俥鐘淡線＝超過 2 分鐘沒更新。水深 0 可能是測不到海底。','A break in a line means no new data; a faint telegraph line, no update for over 2 minutes. A depth of 0 can mean the bottom was lost.','線の切れ目は新しいデータなし、テレグラフの薄い線は 2 分以上更新なし。水深 0 は海底を捉えられなかった場合があります。','线断开＝没有新数据；车钟淡线＝超过 2 分钟没更新。水深 0 可能是测不到海底。'],
  'ui.eventNotes':['事件筆記','Event notes','イベントメモ','事件笔记'],

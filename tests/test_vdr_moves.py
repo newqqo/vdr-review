@@ -103,6 +103,20 @@ def test_a_shaft_that_always_turns_negative_is_not_reversed():
     assert [(h["t"], h["to"], h["peak"]) for h in case("shafts")["clutch"]] == [(0, 100, -80)]
 
 
+def test_the_orders_say_which_way_a_shaft_turns_ahead():
+    r = case("harbour")
+    astern = [15, 405]
+    # Mostly astern: by the way the shaft mostly turned, the ahead part would be the reversed one.
+    assert r["bells"] == [[*astern, -60, []]] and r["other"] == [[*astern, 60, []]]
+    assert r["twin"] == [[*astern, -60, []]]       # two shafts that turn opposite ways, astern together
+    assert r["prc"] == [[*astern, -60, []]]        # a few revolutions of either sign are an order to stop
+    assert r["idle"] == r["bells"]                 # a second lever that stands at stop says nothing
+    # Nothing says it: against the way the shaft mostly turned, as before.
+    assert r["none"] == r["stopped"] == [[412, 485, 60, []]]
+    # A shaft that turns one way for ahead and astern: only the pitch goes astern, and without a pitch in the recording nothing does.
+    assert [x[:3] for x in r["pitched"]] == [[*astern, -40]] and r["oneWay"] == []
+
+
 def test_rudder_movements_count_from_ten_degrees():
     r = case("helm")
     assert r == {"still": [], "small": [], "there": [20, 40], "ramp": [20], "zigzag": [20, 23, 26]}
@@ -144,16 +158,16 @@ def test_the_first_condition_is_near_what_was_recorded():
     assert r["slow"] == ["over", 3]  # 3.4 kn: one decimal below 5
 
 
-def test_losses_of_speed_are_listed_largest_first():
+def test_the_largest_losses_of_speed_are_listed_in_time_order():
     r = case("falls")
     t, to, before, after = r["sharp"][0]
     assert 299 <= t <= 301 and 303 <= to <= 305 and (before, after) == (8, 4.6), r["sharp"]
-    # A slow loss of 1.2 kn a minute is 0.4 kn within 20 s: listed after the sharp one, each place a minute from the others.
+    # A slow loss of 1.2 kn a minute is 0.4 kn within 20 s: each place a minute from the others.
     assert len(r["sharp"]) == 5 and all(600 <= x[0] < 900 and x[2] - x[3] < 0.6 for x in r["sharp"][1:])
     assert r["late"] == [] and r["rest"] == []
     assert r["wrong"] == [], "one wrong report"
     assert r["gap"] == [] and len(r["slowReports"]) == 1, "a gap counts only for an instrument that reports slowly"
-    assert r["many"] == sorted(r["many"], reverse=True) and len(r["many"]) == 5, "the five largest"
+    assert r["many"] == [700, 900, 1100, 1300, 1500], "the five largest of eight, each larger than the one before"
     assert r["choices"] == [[["slowing", "speed", 5]], [["slowing", "speed", 0]], []]
 
 
@@ -169,6 +183,17 @@ def test_a_rudder_report_that_stands_still_hides_no_busy_period():
 def test_levers_sent_in_turn_are_found_once():
     r = case("turns")
     assert {k: [h["t"] for h in v] for k, v in r.items()} == {"astern": [], "step0": [1], "step3": [200], "step4": [0]}
+
+
+def test_an_order_heard_every_ten_seconds_says_between_which_reports_it_was_given():
+    r = case("heard")
+    assert r["ten"].startswith("at 160 event.between(150     |160     )conn.sepc14 FULL ASTERN")
+    # Heard every second, or only when the lever is moved: the time of the place is that of the order.
+    assert r["second"].startswith("at 155 c14 FULL ASTERN") and r["moved"].startswith("at 155 c14 FULL ASTERN")
+
+
+def test_the_losses_of_speed_can_be_asked_for_beside_the_curves():
+    assert case("asked") == {"hidden": [False, True], "revealed": ["conningDetails"], "chosen": "slowing", "places": 1}
 
 
 def test_an_own_condition_can_be_set_for_every_value_drawn_as_a_curve():

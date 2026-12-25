@@ -53,5 +53,5 @@ def test_it_runs_before_the_first_paint_and_leaves_pictures_and_exports_alone():
     # Only what scripts draw as curves, waveforms, marks and map lines gets a filter; radar and ECDIS are <img>.
     filtered = [line for line in night.splitlines() if "{filter:" in line]
     assert len(filtered) == 2 and not any("img" in line or "radar" in line for line in filtered)
-    for name in ("report.js", "view_radar.js", "view_values.js", "export_wav.js", "project.js"):
+    for name in ("report.js", "view_radar.js", "view_plot.js", "view_values.js", "export_wav.js", "project.js"):
         assert "VDRNight" not in (SRC / name).read_text(encoding="utf-8")
