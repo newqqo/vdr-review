@@ -294,6 +294,60 @@ console.log(JSON.stringify(wanted.map(a=>a.slice(0,3))));
     assert got == REF[name]["pictures"]
 
 
+# Only pictures as large as a real screen are decoded in the memory of their kernel. Let every size in.
+IN_PLACE = """
+const inPlace=(...more)=>{
+ let source=fs.readFileSync(require.resolve(DECODER),'utf8');
+ for(const [from,to] of [['hidden && size >= 262144 && s.refs <= 4 && pages * 65536 - 3 * size <= 65536','hidden'],...more]){
+  if(source.split(from).length!==2)throw Error('expected once: '+from);
+  source=source.replace(from,()=>to);
+ }
+ return Function('module',source+'\\nreturn module.exports;')({exports:{}});
+};
+"""
+
+
+@pytest.mark.parametrize("name", sorted(REF))
+def test_motion_in_the_memory_of_the_kernel_matches_the_reference_decoder(name):
+    got = node(IN_PLACE + r"""
+const calls={};
+globalThis.note=(name,fx,fy)=>{const k=name+fx+fy;calls[k]=(calls[k]||0)+1};
+const D=inPlace(['if (k) kernel.chroma(','note(k?"chroma":"luma",fx,fy);if (k) kernel.chroma(']);
+const input=nalsOf(N),d=D.createWorkerDecoder(),pictures=[];
+for(const nal of input)for(const p of d.decodeNal(nal,false,true))pictures.push([md5(p.y),md5(p.cb),md5(p.cr)]);
+d.flush();
+console.log(JSON.stringify({pictures,luma:Object.keys(calls).filter(k=>k.startsWith('luma')).length,chroma:Object.keys(calls).filter(k=>k.startsWith('chroma')).length}));
+""", N=name, DECODER=SRC + "/h264.js")
+    assert got["pictures"] == REF[name]["pictures"]
+    # Every one of the 15 fractional positions occurs in the reference streams.
+    assert got["luma"] == got["chroma"] == 15
+
+
+def test_motion_filters_of_the_kernel_give_the_same_samples_as_the_javascript_ones():
+    got = node(IN_PLACE + r"""
+const {lumaFraction,chromaFraction,allocateKernel}=inPlace(['return { splitAnnexB,','return { lumaFraction, chromaFraction, allocateKernel, splitAnnexB,']);
+const kernel=allocateKernel(1),memory=new Uint8Array(kernel.memory.buffer);
+let seed=7;const rnd=n=>(seed=(Math.imul(seed,1103515245)+12345)>>>0)%65521%n;
+const from=4096,out=8192,temp=16384,w=48,different=[];let blocks=0;
+// Noise, only the darkest and the brightest value (the largest overshoot), and nearly flat samples.
+for(const sample of [()=>rnd(256),()=>rnd(2)*255,()=>200+rnd(9)])
+ for(const nx of [4,8,16])for(const ny of [4,8,16])for(let fraction=1;fraction<16;fraction++)for(const step of [nx+5,24]){
+  const fx=fraction&3,fy=fraction>>2,base=2*(step+1);
+  for(let i=0;i<640;i++)memory[from+i]=sample();
+  const source=memory.slice(from,from+640);
+  for(const luma of [true,false]){
+   const want=new Uint8Array(20*w).fill(9);memory.fill(9,out,out+want.length);
+   if(luma){lumaFraction(want,w,w,source,base,step,nx,ny,fx,fy,new Int32Array(21*16));kernel.luma(out+w,w,from+base,step,nx,ny,fx,fy,temp)}
+   else {chromaFraction(want,w,w,source,0,step,nx,ny,fx,fy);kernel.chroma(out+w,w,from,step,nx,ny,fx,fy)}
+   blocks++;
+   if(!want.every((x,i)=>x===memory[out+i]))different.push([luma,nx,ny,fx,fy,step]);
+  }
+ }
+console.log(JSON.stringify({blocks,different}));
+""", DECODER=SRC + "/h264.js")
+    assert got == {"blocks": 3 * 3 * 3 * 15 * 2 * 2, "different": []}
+
+
 def test_large_slice_fast_path_still_rejects_incorrect_start_code_escapes():
     got = node("""
 const nals=nalsOf('h264_basic.h264'),tail=new Uint8Array(370).fill(85);
