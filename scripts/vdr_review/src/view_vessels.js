@@ -61,10 +61,11 @@ function placeAt(track, ms) {
 }
 
 /** Count one millisecond per fix and the time between fixes no more than a minute apart.
- * @param {{ t: number }[]} fixes @param {number} from @param {number} to */
-function fixCoverage(fixes, from, to) {
+ * @param {{ t: number, fix?: string }[]} fixes @param {number} from @param {number} to @param {boolean} guesses whether positions count that are no satellite fix */
+function fixCoverage(fixes, from, to, guesses) {
   let ms = 0, last = -Infinity;
-  for (const { t } of fixes) {
+  for (const { t, fix } of fixes) {
+    if (fix && !guesses) continue;
     if (t >= from && t <= to) ms++;
     if (t - last <= 60000) ms += Math.max(0, Math.min(t, to) - Math.max(last, from));
     last = t;
@@ -77,11 +78,13 @@ function fixCoverage(fixes, from, to) {
  * Only the map interpolates with ownAt. Times are UTC milliseconds.
  * @param {{ vdo: any[], gps: any[], changes: any[], from: number, to: number }} data */
 function ownTrack({ vdo, gps, changes, from, to }) {
-  let aisMs = fixCoverage(vdo, from, to), gpsMs = fixCoverage(gps, from, to);
+  // An estimated or typed-in position counts only where neither source has a satellite fix in the window.
+  const guesses = ![vdo, gps].some(fixes => fixes.some(f => !f.fix && f.t >= from && f.t <= to));
+  let aisMs = fixCoverage(vdo, from, to, guesses), gpsMs = fixCoverage(gps, from, to, guesses);
   // The reader includes data outside the window. Look ten minutes beyond the window only if neither source covers it.
   if (!aisMs && !gpsMs) {
-    aisMs = fixCoverage(vdo, from - 600000, to + 600000);
-    gpsMs = fixCoverage(gps, from - 600000, to + 600000);
+    aisMs = fixCoverage(vdo, from - 600000, to + 600000, guesses);
+    gpsMs = fixCoverage(gps, from - 600000, to + 600000, guesses);
   }
   const ownReports = aisMs < 0.9 * gpsMs ? gps : vdo;
   // AIS at moderate speed: a 10 s interval, up to a second either way (ITU-R M.1371), plus half a second for the recorder.
@@ -247,14 +250,18 @@ function middle(way) {
   return { lat, lon, hdg: middleHeading(way.map(r => r[5])) ?? middleHeading(way.map(pointing)), sd };
 }
 const lay = new WeakMap();
-/** Where a vessel lay that kept still all the time, else null: her reports scatter by less than 20 m, and the middle one of her speeds, if she sent any, is below half a knot. @param {any[][]} way @returns {Middle | null} */
+/** Whether a report shows a ship away from where she lay: more than 30 m from there, and not at rest. @param {any[]} r @param {Middle} at */
+const away = (r, at) => (r[3] == null || r[3] >= UNDER_WAY) && Math.hypot((r[1] - at.lat) * DSP.MLAT, DSP.wrapLon(r[2] - at.lon) * DSP.lonScale(at.lat)) > 30;
+/** Where a vessel lay that kept still all the time, else null: her reports scatter by less than 20 m, and the middle one of her speeds, if she sent any, is below half a knot.
+ * One report elsewhere is a wrong position; two in a row are a ship that has left, or had not come yet. @param {any[][]} way @returns {Middle | null} */
 function lying(way) {
   let place = lay.get(way);
   if (place === undefined) {
     let said = 0, slow = 0;
     for (const r of way) if (r[3] != null) { said++; if (r[3] < UNDER_WAY) slow++; }
     place = way.length && (!said || slow > said >> 1) ? middle(way) : null;
-    if (place && place.sd >= 20) place = null;
+    const at = place;
+    if (at && (at.sd >= 20 || way.some((r, i) => i && away(r, at) && away(way[i - 1], at)))) place = null;
     lay.set(way, place);
   }
   return place;

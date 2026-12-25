@@ -76,7 +76,18 @@ const cases = {
       rmc(0, 'c2', 'GP', 'V'), rmc(1, 'c2', 'GP', 'A'), rmc(2, 'c2', 'GP', 'V', 'E'), rmc(3, 'c2', 'GP', 'V', 'S'), rmc(4, 'c2', 'GP', 'A', 'D'),
       gns(0, 'AN'), gns(1, 'NN'), gns(2, 'EN'), gns(3, ''), gns(4, 'NA')]);
     return { changes: n.fixChanges.map(e => [e.t / 1000, e.kind, e.port, e.talker, e.sentence, e.prev?.state ?? null, e.state]),
-      fixes: n.fixes.map(f => [f.t / 1000, f.fix ?? null]), plain: Object.keys(read(ggas(0, '1')).fixes[0]) };
+      fixes: n.fixes.map(f => [f.t / 1000, f.fix ?? null]), alone: read(ggas(0, '1210061789x1')).fixes.map(f => [f.t / 1000, f.fix ?? null]), plain: Object.keys(read(ggas(0, '1')).fixes[0]) };
+  },
+  // From 100 to 200 s the first receiver only estimates (6), has its position typed in (7) or simulates it (8): the other one is used if it has a satellite fix.
+  guessed() {
+    const said = { 1: 'A', 6: 'E', 7: 'M', 8: 'S' };
+    const first = q => every(0, 300, 1, sec => { const now = sec >= 100 && sec < 200 ? q : 1; return [rec(sec, 'c1', `GPGGA,000000,1000.1,N,12000.0,E,${now},08,1,0,M,0,M,,`), rec(sec + .1, 'c1', `GPVTG,40,T,,M,${now === 1 ? 9 : 14},N,,K,${said[now]}`)]; });
+    const second = (step, to = 300) => every(.5, to, step, sec => [gga('c2', 'GP', '2')(sec), vtg('c2', 'GP', 41, 10)(sec + .1)]);
+    // Another receiver that estimates at the same time, and a chart display that sends the position on without saying that it is an estimate.
+    const also = every(.5, 300, 1, sec => { const now = sec >= 100 && sec < 200; return [rec(sec, 'c2', `GPGGA,000000,1000.2,N,12000.0,E,${now ? 6 : 1},08,1,0,M,0,M,,`), rec(sec + .1, 'c2', `GPVTG,41,T,,M,${now ? 15 : 10},N,,K,${now ? 'E' : 'A'}`)]; });
+    const passedOn = every(.6, 300, 1, sec => [rec(sec, 'c5', `IIRMC,000000,A,1000.1,N,12000.0,E,${sec >= 100 && sec < 200 ? 14 : 9}.0,40.0,010130,,`)]);
+    const say = list => { const n = read(list.flat()), ports = []; for (const f of n.fixes) if (ports.at(-1)?.[1] !== f.port) ports.push([f.t / 1000, f.port]); return { ports, sog: runs(n.points.sog), marked: n.fixes.filter(f => f.fix).length }; };
+    return { two: [6, 7, 8].map(q => say([first(q), second(1)])), alone: say([first(6)]), seldom: say([first(6), second(10)]), stops: say([first(6), second(1, 150)]), both: say([first(6), also]), passedOn: say([first(6), passedOn]) };
   },
   /** A GNS mode has a letter for each satellite system: one with a fix is enough. */
   mixed() {

@@ -70,6 +70,30 @@ def test_own_ship_identity_uses_only_complete_own_reports_and_never_mixes_ships(
     assert r["classB"] == r["extended"] == dict(number, name="SYNTHETIC B")
 
 
+def test_a_report_heard_twice_is_no_new_place_at_the_later_time():
+    r = case("again")
+    tens = [0, 10, 20, 30, 40, 50]
+    assert r["relay"] == [tens] and r["inputs"] == [tens, [f"{t},3" for t in tens]] and r["length"] == 7
+    # A running second comes round after a minute; 59 is one, 60 and 63 are not.
+    assert r["still"] == [7, 2, 7, 7] and r["later"] == [[0], [0, 31]]
+    assert r["heard"] == [0, 1], "what others heard of the own ship stays beside what she sent"
+
+
+def test_the_long_report_of_a_class_b_ship_says_who_she_is():
+    r = case("longB")
+    place = [[7, 8, 5.2, 90, 90]]
+    assert r["alone"] == [place, {"own": False, "name": "SYNTHETIC YACHT", "A": 10, "B": 5, "C": 2, "D": 2}, 37]
+    assert r["kept"] == [place, {"own": False, "name": "SHORT NAME", "callsign": "SYN02", "A": 9, "B": 4, "C": 1, "D": 3}, 36]
+
+
+def test_a_part_without_its_beginning_is_never_joined_to_another_message():
+    assert case("tail") == [["SHIP TWO", "PORT TWO"], ["SHIP THREE", "PORT THREE"]]
+
+
+def test_a_name_ends_at_its_first_filler():
+    assert case("leftover") == ["NEW NAME", "AB", "NEWPORT", "BUOY", "CALL VTS@PORT NOW"]
+
+
 def test_the_own_position_says_when_it_is_no_satellite_fix():
     r = case("own")
     told = lambda t, before, now: [t, "fix", "AI", 3, "VDO", before, now]
@@ -124,6 +148,10 @@ def test_map_interpolates_while_ship_state_and_transcript_keep_received_position
     assert [r[1] for r in rows] == [0, 10000, None, 20000]
     assert [r[2] for r in rows] == ["01°00.000′N 002°00.000′E", "01°00.060′N 002°00.000′E", "—", "01°00.120′N 002°00.000′E"]
     assert all(strip == csv for _, _, strip, csv in rows)
+
+
+def test_an_estimated_own_position_gives_way_to_a_satellite_fix():
+    assert case("estimatedTrack") == {"both": "ais", "fix": "gps", "none": "ais", "own": "ais", "before": "ais"}
 
 
 def test_the_own_ship_stays_on_the_map_between_two_positions():

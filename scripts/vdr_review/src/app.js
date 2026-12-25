@@ -473,7 +473,8 @@ $('loadbtn').onclick = async () => {
     }
     S.extras = extras; S.digitalMarks = []; S.eventMarks = [];
     const pause = VDRProject.yieldTask;
-    const checks = new Uint8Array(recs.length);
+    const checks = new Uint8Array(recs.length); await VDR.markCut(recs, checks, pause);
+    const whole = checks.includes(2) ? recs.filter((_, i) => !checks[i]) : recs;   // for those that do not read `checks`
     const nav = await VDR.navSeries(recs, pause, checks), ais = await VDR.decodeAis(recs, pause, checks, !!S.cls.vee);
     S.aisTexts = ais.texts; S.fixChanges = [...nav.fixChanges, ...ais.fixChanges];
     // .vee 的設定要先讀：舵令的校正與舵機泵各欄位的意思，寫在錄音自帶的顯示版面裡。
@@ -491,11 +492,11 @@ $('loadbtn').onclick = async () => {
     if (nav.otherHeadings.length) S.conning.values.instrumentHeading = [...(S.conning.values.instrumentHeading || []), ...nav.otherHeadings];
     // 類比輸入與 HLD-B、Danelec 的接點；舵角、舵令、轉速只在錄音沒有標準句子時，才拿換算後的輸入補上。
     S.inputs = extras ? { analog: VDRInputs.voltages(extras.analog, S.cls.furuno.analog_configs) }
-      : S.cls.hldb?.config ? await VDRInputs.transducers(recs, S.cls.hldb.config.sensors, VDR.checksumOk, pause)
-        : veeConfig?.contacts ? await VDRInputs.points(recs, veeConfig.contacts, VDR.checksumOk, pause) : null;
+      : S.cls.hldb?.config ? await VDRInputs.transducers(whole, S.cls.hldb.config.sensors, VDR.checksumOk, pause)
+        : veeConfig?.contacts ? await VDRInputs.points(whole, veeConfig.contacts, VDR.checksumOk, pause) : null;
     // Switches that carry their name in the sentence; contacts named by HLD-B or Danelec settings are not listed a second time.
     const contacts = extras ? [] : S.inputs?.digital || [];
-    const switches = await VDRInputs.switches(recs, VDR.checksumOk, name => VDR.isBellStep(name) || contacts.some(c => c.input === name), pause, VDR.hasEngineReport);
+    const switches = await VDRInputs.switches(whole, VDR.checksumOk, name => VDR.isBellStep(name) || contacts.some(c => c.input === name), pause, VDR.hasEngineReport);
     // The settings may name the input: that says more than the address in the sentence.
     for (const d of switches?.digital || []) d.category = serials.find(s => s.port === d.port)?.name || d.category;
     if (switches) S.inputs = S.inputs ? { ...S.inputs, switches } : switches;

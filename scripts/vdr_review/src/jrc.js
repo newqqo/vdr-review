@@ -318,20 +318,24 @@
     return PANEL_ERRORS.has(error) ? { error: 'e' + s.slice(0, 2) } : null;
   }
   const EVENT_OPEN = new Set(['raised', 'stopped', 'fail']);
-  // files：各檔 parseJrcEvents 的結果。依各檔第一筆有設定時鐘的紀錄排先後，逐筆依寫入順序追蹤狀態（開機時的解除也算進去）。
+  // files：各檔 parseJrcEvents 的結果。依各檔時間的中位數排先後（只看有設定時鐘的紀錄；時鐘一時走錯，不論早晚都不影響），逐筆依寫入順序追蹤狀態（開機時的解除也算進去）。
   // 回傳時段內的紀錄（附意義、前一個狀態與其開始時間）與載入開始時仍在發生的警報、畫面中斷、自檢失敗（附開始時間）。
   // 啟動紀錄前後相鄰不超過 BOOT_GAP_MS 的一串紀錄是開機時的狀態重整，標 boot（實例每次 46–110 筆、前後幾秒內），值為該啟動紀錄的時間。
   // JCY-1800／1850（f.old）啟動後只重報仍中斷的，不報正常的，所以啟動時清掉輸入、畫面與外部電源的狀態；沒解讀的不列，只計入 other。
   const BOOT_GAP_MS = 15000;
   function jrcEventLog(files, W0, W1) {
-    const clock = Date.UTC(2001, 0, 1), firstReal = (f) => f.records.find((r) => r.t >= clock)?.t ?? Infinity;
-    const ordered = [...files].sort((a, b) => firstReal(a) - firstReal(b));
+    const clock = Date.UTC(2001, 0, 1), middle = new Map(files.map((f) => { const times = f.records.map((r) => r.t).filter((t) => t >= clock).sort((a, b) => a - b); return [f, times[(times.length - 1) >> 1] ?? Infinity]; }));
+    const ordered = [...files].sort((a, b) => middle.get(a) - middle.get(b));
+    // What was open when the period began follows from the order of writing, not from the times: a clock can have been wrong for one record.
+    // begin: the place of the first record inside the period; without one, the place behind the last record before it.
+    let begin = -1, before = 0, count = 0;
+    for (const f of ordered) for (const r of f.records) { if (begin < 0 && r.t >= W0 && r.t <= W1) begin = count; count++; if (r.t < W0) before = count; }
+    if (begin < 0) begin = before;
     const state = new Map(), rows = [];
     let open = null, total = 0, other = 0;
     const snapshot = () => [...state.values()].filter((x) => EVENT_OPEN.has(x.state)).sort((a, b) => a.since - b.since);
     for (const f of ordered) for (const r of f.records) {
-      total++;
-      if (open == null && r.t >= W0) open = snapshot();
+      if (total++ === begin) open = snapshot();
       const m = f.old ? { ...jrcOldEventMeaning(r), old: true } : jrcEventMeaning(r), prev = m.key ? state.get(m.key) || null : null;
       if (f.old && m.kind === 'unknown') { if (r.t >= W0 && r.t <= W1) other++; continue; }
       if (r.t >= W0 && r.t <= W1) rows.push({ ...r, ...m, prev: prev ? prev.state : null, prevSince: prev ? prev.since : null });
