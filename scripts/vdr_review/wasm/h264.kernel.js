@@ -240,4 +240,91 @@ function coefficients() {
     plus('j','ac')
   ],'i32');
 }
-module.exports=()=>assemble([edge(4),edge(8),run(4),run(8),coefficients()],null);
+
+// Fractional motion for pictures which live in the memory of their own
+// kernel. The caller copies the block of the reference with its margin
+// next to the planes. The filters always work on 16 samples; what they
+// read past a narrow block is never written.
+const round5=x=>shr(add(x,s8.c(16)),5);
+const half=()=>b16.narrowU(round5('lo'),round5('hi'));
+const put=value=>[
+  set('o',value),
+  when(i.eq('nx',16),v.store('out','o'),
+    when(i.eq('nx',8),v.store64('out','o'),v.store32('out','o',0,0))),
+  inc('out','w'),inc('base','step'),inc('ny',-1),brIf('ny')
+];
+// The six-tap filter along d, unrounded, in two vectors of halfwords.
+function tap(at,d) {
+  const sum=extend=>add(extend('s0'),extend('s5'),s8.mul(s8.c(5),
+    sub(shl(s8.add(extend('s2'),extend('s3')),2),s8.add(extend('s1'),extend('s4')))));
+  return [
+    set('q',i.sub(at,i.shl(d,1))),
+    range(6,k=>[set('s'+k,v.load('q')),inc('q',d)]),
+    set('lo',sum(s8.lowU)),set('hi',sum(s8.highU))
+  ];
+}
+// The second pass over the unrounded rows from t, in 32 bits.
+function middle() {
+  const part=(side,at)=>{
+    const dot=(k,x,y)=>i4.dot(s8.shuffle(v.load('t',32*k+at),v.load('t',32*k+32+at),
+      ...range(8,j=>4*side+(j>>1)+8*(j&1))),s8.c(x,y,x,y,x,y,x,y));
+    return i4.shr(i4.add(i4.add(dot(0,1,-5),dot(2,20,20)),i4.add(dot(4,-5,1),i4.c(512))),10);
+  };
+  return b16.narrowU(s8.narrowS(part(0,0),part(1,0)),s8.narrowS(part(0,16),part(1,16)));
+}
+function luma() {
+  return func('luma',vars('i32','out w base step nx ny fx fy temp'),{
+    ...vars('i32','q d t n near'),...vars('v128','s0 s1 s2 s3 s4 s5 lo hi a o')
+  },[
+    when(i.or(i.eqz('fx'),i.eqz('fy')),[
+      set('d',select(1,'step','fx')),set('n',i.add('fx','fy')),
+      set('near',i.add(select('d',0,i.eq('n',3)),'base')),
+      loop(
+        tap('base','d'),set('a',half()),
+        when(i.ne('n',2),set('a',b16.avg('a',v.load('near')))),
+        inc('near','step'),put('a')
+      ),
+      ret()
+    ]),
+    when(i.and(i.and('fx','fy'),1),[
+      set('near',select('step',0,i.eq('fy',3))),set('d',i.shr('fx',1)),
+      loop(
+        tap(i.add('base','near'),1),set('a',half()),
+        tap(i.add('base','d'),'step'),put(b16.avg('a',half()))
+      ),
+      ret()
+    ]),
+    set('t','temp'),set('n',i.add('ny',5)),set('near',i.sub('base',i.shl('step',1))),
+    loop(
+      tap('near',1),v.store('t','lo'),v.store('t','hi',16),
+      inc('t',32),inc('near','step'),inc('n',-1),brIf('n')
+    ),
+    set('t','temp'),set('near',select(96,64,i.eq('fy',3))),
+    loop(
+      set('a',middle()),
+      when(i.ne('fy',2),[
+        set('q',i.add('t','near')),set('lo',v.load('q')),set('hi',v.load('q',16)),
+        set('a',b16.avg('a',half()))
+      ],when(i.ne('fx',2),[
+        tap(i.add('base',i.shr('fx',1)),'step'),set('a',b16.avg('a',half()))
+      ])),
+      inc('t',32),put('a')
+    )
+  ]);
+}
+function chroma() {
+  const side=extend=>shr(add(...range(4,k=>s8.mul(extend('s'+k),'w'+k)),s8.c(8)),4);
+  const left=i.sub(4,'fx'), up=i.sub(4,'fy');
+  return func('chroma',vars('i32','out w base step nx ny fx fy'),{
+    ...vars('i32','q'),...vars('v128','s0 s1 s2 s3 w0 w1 w2 w3 o')
+  },[
+    set('w0',s8.splat(i.mul(left,up))),set('w1',s8.splat(i.mul('fx',up))),
+    set('w2',s8.splat(i.mul(left,'fy'))),set('w3',s8.splat(i.mul('fx','fy'))),
+    loop(
+      set('q',i.add('base','step')),
+      set('s0',v.load('base')),set('s1',v.load('base',1)),set('s2',v.load('q')),set('s3',v.load('q',1)),
+      put(b16.narrowU(side(s8.lowU),side(s8.highU)))
+    )
+  ]);
+}
+module.exports=()=>assemble([edge(4),edge(8),run(4),run(8),coefficients(),luma(),chroma()],null);
