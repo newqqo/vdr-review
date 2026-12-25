@@ -249,10 +249,11 @@ body:not(.editing) .adv{display:none!important}
 #handoffDialog::backdrop{background:rgba(14,39,43,.48)}
 #handoffDialog .sheet-head,#handoffDialog .sheet-foot{position:sticky;display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:12px 18px;background:#fff;z-index:1}
 #handoffDialog .sheet-head{top:0;border-bottom:1px solid var(--grid)}#handoffDialog h2{font-size:18px;margin:0 auto 0 0}
-#handoffDialog .sheet-foot{bottom:0;border-top:1px solid var(--grid);justify-content:flex-end}
+#handoffDialog .sheet-foot{bottom:0;border-top:1px solid var(--grid);justify-content:flex-end}#handoffSaid{flex:1 1 14em;font-size:13px}#handoffSaid:empty{flex-basis:0}
 #handoffDialog #packNow{color:#fff;background:#176766;border-color:#176766}
 #handoffDialog #packNow:hover{background:#105454}
 #handoffPreview{padding:16px 18px 8px;overflow-wrap:anywhere}
+.audit-state{margin:0 0 12px;font-size:16px;font-weight:600}
 .audit-metrics{display:grid;grid-template-columns:repeat(4,1fr);border:1px solid #c6d9d5;border-radius:6px;overflow:hidden;background:#f6faf9}
 .audit-metrics>div{padding:10px 14px;font-size:13px;color:#435b5d}
 .audit-metrics>div+div{border-left:1px solid #d7e4e1}
@@ -570,10 +571,15 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
 .edfoot>details>summary{font-size:12.5px;font-weight:500;min-height:29px;padding:4px}
 .edfoot>details>summary:hover{background:#dfedef}
 #keyHints{display:flex;flex-wrap:wrap;gap:2px 12px;margin:0 0 0 auto;font-size:12.5px;color:var(--mut)}#keyHints>span{white-space:nowrap}
-.sheet{position:absolute;bottom:42px;left:8px;right:8px;z-index:5;max-height:55dvh;overflow:auto;padding:14px;background:white;border:1px solid var(--line);border-radius:8px;box-shadow:0 4px 24px #0e30402b;overflow-wrap:anywhere;font-size:14px}
+.sheet{position:absolute;bottom:42px;left:8px;right:8px;z-index:5;max-height:min(55dvh,100cqh - 50px);overflow:auto;padding:14px;background:white;border:1px solid var(--line);border-radius:8px;box-shadow:0 4px 24px #0e30402b;overflow-wrap:anywhere;font-size:14px}
 .sheet :where(select,input,button){max-width:100%}
 .clip-channels{display:flex;gap:10px;align-items:baseline;font-size:13.5px;margin:9px 0}.clip-channels[hidden]{display:none}.clip-channels>span{flex:none}#exportChannels{display:flex;flex-wrap:wrap;gap:4px 14px;min-width:0}
-.sheet>h3{font-size:13px;font-weight:600;color:var(--mut);margin:0 0 7px}.sheet>.set+h3{margin-top:12px;border-top:1px solid var(--grid);padding-top:10px}.sheet>.set+.set{margin-top:9px}
+/* What became of an export stands above the part that scrolls: coming and going, it moves no button. */
+#exportOptions>.sheet{display:flex;flex-direction:column;max-height:calc(100cqh - 50px);overflow:hidden;padding:0}.sheet-body{min-height:0;max-height:55dvh;overflow:auto;padding:14px}
+#exportSaid{flex:none;margin:0;padding:8px 14px;background:var(--pale);border-bottom:1px solid var(--grid)}#exportSaid:empty{display:none}
+.hand-in{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:9px 12px;align-items:center;font-size:13.5px}.hand-in>span{color:var(--mut)}
+#exportMore,.sheet-part{margin-top:12px;border-top:1px solid var(--grid);padding-top:8px}#exportMore>summary{padding:4px 0;font-size:13.5px;cursor:pointer}#exportMore[open]>summary{margin-bottom:6px}
+.sheet-part>h3{font-size:13px;font-weight:600;color:var(--mut);margin:0 0 7px}
 #importOptions>.sheet>.set+.set{border-top:1px solid var(--grid);padding-top:10px}#srtImportPanel{order:1;flex-basis:100%;width:100%}#srtImportPanel h3{margin:0 0 8px;overflow-wrap:anywhere}#srtImportPanel label{display:flex;flex-wrap:wrap;gap:2px 10px;align-items:center;margin:6px 0}#srtImportPanel label>span:first-child{flex:0 0 14em}#srtImportPanel label>span:last-child{flex:1 1 15em;min-width:0}#srtImportPanel :is(select,input){max-width:100%}#srtImportPreview{white-space:pre-line}#srtImportPanel p{margin:8px 0 0}#srtImportPanel p:empty{display:none}
 @container editor (max-width:600px){
  #edpanel>.edhead,.edfoot{padding:6px 8px}
@@ -586,6 +592,7 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
  .ed-actions button,#nextReview,#reviewHandoff,#edundo,.popover>summary{padding:3px 6px;font-size:12px}
 }
 @container editor (max-width:470px){
+ .hand-in{grid-template-columns:minmax(0,1fr);gap:2px;justify-items:start}.hand-in>span{margin-bottom:7px}
  .ed-actions{margin-left:0}
  #edlist{padding:4px 6px 40px}
  .review-route{gap:4px}
@@ -923,18 +930,18 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
    <div class="erow"><span id="edcomposeCh" role="group" aria-label="聲道" data-i18n-aria-label="ui.channel" hidden></span><span id="edcomposeTime"></span><button type="button" id="edcRepeat" aria-pressed="false" title="一直重播同一段：正在播的活動段或句子，平常播放時是剛聽到的那段；再按一次取消" data-i18n-title="ui.playAgainHint"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 11a8 8 0 0 0-14.3-4.3L4 9M4 4v5h5M4 13a8 8 0 0 0 14.3 4.3L20 15m0 5v-5h-5"/></svg><span data-i18n="ui.playAgain">重複</span></button><button type="button" id="edcSpeaker" aria-haspopup="menu" title="選擇講者" data-i18n-title="editor.chooseSpeaker" disabled></button><span class="edcmarks"><button type="button" id="edcReadback" title="照上一句再記一句，可改字" data-i18n="ui.addReadback" data-i18n-title="ui.readbackHint">+ 覆誦</button><button type="button" id="edcOverlap" aria-pressed="false" title="和上一句同時講" data-i18n="editor.overlap" data-i18n-title="ui.overlapNow">疊話</button><button type="button" id="edcUnclear" aria-pressed="false" title="標注或取消" data-i18n="review.unclear" data-i18n-title="ui.unclearHint">聽不清楚</button><button id="edcomposeAdd" class="pbtn" title="Enter 完成一句；Shift+Enter 換行" data-i18n="workbench.finishCue" data-i18n-title="ui.finishHint">記下一句 ↵</button></span></div>
    <textarea id="edcompose" rows="2" placeholder="輸入聽到的內容…" data-i18n-placeholder="workbench.typePlaceholder" aria-label="輸入聽到的內容" data-i18n-aria-label="ui.typeAria" title="時間取自剛聽到的那段話；Enter 完成一句，Shift+Enter 換行；空白鍵 播放／暫停（還沒打字時）" data-i18n-title="ui.typeHint"></textarea>
   </div>
-  <details id="exportOptions" class="secondary"><summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg><span data-i18n="ui.export">匯出</span></summary><div class="sheet">
-   <h3 data-i18n="ui.exportAll">整個時段</h3>
-   <div class="set"><button id="exBundle" class="pbtn" title="ZIP：案件主檔、核聽表、事件、有句子的聲道的字幕與錄音、來源清單" data-i18n="action.exportResults" data-i18n-title="ui.bundleHint">匯出調查成果</button>
-    <button type="button" id="exSheet" class="pbtn" title="離線網頁，可印成 A4 或存成 PDF" data-i18n="ui.sheet" data-i18n-title="ui.sheetHint">可列印核聽表</button>
-    <button type="button" id="exCopy" class="pbtn" title="本時段各聲道的句子，依時間排成「時間、內容、備註」三欄，貼到 Word 或 Excel" data-i18n="ui.copyTranscript" data-i18n-title="ui.copyTableHint">複製逐字稿</button>
-    <button type="button" id="exCsv" class="pbtn" title="全部聲道，Excel 可開" data-i18n="ui.csvExport" data-i18n-title="ui.csvHint">表格 CSV</button><button type="button" id="exSrt" class="pbtn" data-i18n="ui.srtExport">本聲道字幕 SRT</button></div>
-   <h3 data-i18n="ui.exportPart">選起訖與聲道</h3>
+  <details id="exportOptions" class="secondary"><summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg><span data-i18n="ui.export">匯出</span></summary><div class="sheet"><p id="exportSaid"></p><div class="sheet-body">
+   <div class="hand-in"><button type="button" id="exSheet" class="pbtn" aria-describedby="exSheetFor" title="離線網頁，可印成 A4 或存成 PDF" data-i18n="ui.sheet" data-i18n-title="ui.sheetHint">可列印核聽表</button><span id="exSheetFor" data-i18n="ui.sheetFor">給主管看，可列印或存成 PDF</span>
+    <button type="button" id="exCopy" class="pbtn" aria-describedby="exCopyFor" title="本時段各聲道的句子，依時間排成「時間、內容、備註」三欄，貼到 Word 或 Excel" data-i18n="ui.copyTranscript" data-i18n-title="ui.copyTableHint">複製到 Word／Excel</button><span id="exCopyFor" data-i18n="ui.copyFor">放進自己寫的報告</span>
+    <button id="exBundle" class="pbtn" aria-describedby="exBundleFor" title="ZIP：案件主檔、核聽表、事件、有句子的聲道的字幕與錄音、來源清單" data-i18n="action.exportResults" data-i18n-title="ui.bundleHint">匯出調查成果（ZIP）</button><span id="exBundleFor" data-i18n="ui.bundleFor">給接手的人：逐字稿、錄音與案件主檔</span></div>
+   <details id="exportMore"><summary data-i18n="ui.exportOther">其他格式</summary>
+   <div class="set"><button type="button" id="exCsv" class="pbtn" title="全部聲道，Excel 可開" data-i18n="ui.csvExport" data-i18n-title="ui.csvHint">表格 CSV</button><button type="button" id="exSrt" class="pbtn" data-i18n="ui.srtExport">本聲道字幕 SRT</button></div>
+   <div class="sheet-part" role="group" aria-labelledby="exHeadPart"><h3 id="exHeadPart" data-i18n="ui.exportPart">只要一段</h3>
    <div class="set"><label><span data-i18n="ui.begin">開始</span> <input id="exportStart" size="19" aria-label="匯出開始日期時間" data-i18n-aria-label="ui.exportStartAria"><button type="button" class="chip ghost" data-playhead="exportStart" title="填入播放位置的時間" data-i18n="ui.playheadHere" data-i18n-title="ui.playheadHint">此刻</button></label><label><span data-i18n="ui.end">結束</span> <input id="exportEnd" size="19" aria-label="匯出結束日期時間" data-i18n-aria-label="ui.exportEndAria"><button type="button" class="chip ghost" data-playhead="exportEnd" title="填入播放位置的時間" data-i18n="ui.playheadHere" data-i18n-title="ui.playheadHint">此刻</button></label></div>
    <div class="clip-channels" id="exportChannelRow"><span data-i18n="ui.channel">聲道</span><div id="exportChannels" role="group" aria-label="聲道" data-i18n-aria-label="ui.channel"></div></div>
-   <div class="set"><button id="exportRange" class="pbtn" data-i18n="srt.exportSegment">音檔 WAV（ZIP）</button><button type="button" id="exportCopy" class="pbtn" title="起訖之間、勾選聲道的句子，貼到 Word 或 Excel 是表格" data-i18n="ui.copyTranscript" data-i18n-title="ui.copyClipHint">複製逐字稿</button><button id="exportVideo" class="pbtn" title="正在顯示的雷達／ECDIS 畫面、船況，以及勾選聲道的逐字稿和聲音，最長 10 分鐘" data-i18n="ui.exportVideo" data-i18n-title="ui.exportVideoHint">影片 MP4</button><button id="exportWhole" class="pbtn" data-i18n="srt.exportWhole">整份錄音 WAV（ZIP）</button></div>
-  </div></details>
-  <details id="importOptions" class="secondary"><summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 12h5m3 0h4M6 16h2m3 0h7"/></svg><span data-i18n="ui.importClear">匯入與清除</span></summary><div class="sheet">
+   <div class="set"><button id="exportRange" class="pbtn" data-i18n="srt.exportSegment">音檔 WAV（ZIP）</button><button type="button" id="exportCopy" class="pbtn" title="起訖之間、勾選聲道的句子，貼到 Word 或 Excel 是表格" data-i18n="ui.copyPart" data-i18n-title="ui.copyClipHint">複製這段到 Word／Excel</button><button id="exportVideo" class="pbtn" title="正在顯示的雷達／ECDIS 畫面、船況，以及勾選聲道的逐字稿和聲音，最長 10 分鐘" data-i18n="ui.exportVideo" data-i18n-title="ui.exportVideoHint">影片 MP4</button><button id="exportWhole" class="pbtn" data-i18n="srt.exportWhole">整份錄音 WAV（ZIP）</button></div></div></details>
+  </div></div></details>
+  <details id="importOptions" class="secondary"><summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 12h5m3 0h4M6 16h2m3 0h7"/></svg><span data-i18n="ui.import">匯入</span></summary><div class="sheet">
    <div class="set"><button id="imSrtBtn" class="pbtn" data-i18n="srt.import">匯入 SRT</button><input type="file" id="imSrt" accept=".srt" hidden><button type="button" id="imSugBtn" class="pbtn" data-i18n="ui.importSpeakerSuggestions">匯入講者建議（聲紋）</button><input type="file" id="imSug" accept=".json" hidden></div>
    <div class="set"><button id="edreset" data-i18n="ui.clearChannel">清空本聲道全部句子</button><button id="edclearcache" data-i18n="ui.clearThisCache">清除本案的瀏覽器暫存</button></div>
   </div></details>
@@ -945,7 +952,7 @@ table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
 <dialog id="handoffDialog" aria-labelledby="handoffTitle">
  <div class="sheet-head"><h2 id="handoffTitle" data-i18n="ui.reviewHandoff">交接檢查</h2><button id="closeHandoff" type="button" autofocus data-i18n="ui.close">關閉</button></div>
  <div id="handoffPreview"></div>
- <div class="sheet-foot"><button type="button" id="exReport" data-i18n="ui.exReport">下載可列印核聽表</button><button type="button" id="packNow" data-i18n="action.exportResults">匯出調查成果</button></div>
+ <div class="sheet-foot"><span id="handoffSaid" role="status"></span><button type="button" id="exReport" data-i18n="ui.exReport">下載可列印核聽表</button><button type="button" id="packNow" data-i18n="action.exportResults">匯出調查成果（ZIP）</button></div>
 </dialog>
 </div>
 

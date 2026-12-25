@@ -165,6 +165,9 @@ def exercise(browser, html: Path, source: Path) -> None:
         with page.expect_download() as ready:
             page.locator("#exportWhole").click()
         assert ready.value.failure() is None
+        # The list of sounds exported is no unsaved work; the next save takes it along.
+        page.wait_for_function("name => document.getElementById('exportSaid').textContent.includes(name)", arg=ready.value.suggested_filename)
+        assert not page.locator("#saveP.dirty").count()
         history = save_project(page, 4)["extra"]["transcription_exports"]
         assert len(history) == 1 and history[0]["channel"] == "A1"
         assert len(downloads) == 1 and not requests and not errors, (downloads, requests, errors)
@@ -173,9 +176,12 @@ def exercise(browser, html: Path, source: Path) -> None:
         assert page.locator("#handoffDialog").is_visible()
         assert page.locator("#handoffPreview .audit-table tbody tr").count() == 2
         assert page.locator("#handoffPreview .audit-metrics strong").first.inner_text() == "1"
+        # First what is still open: the line from the subtitles. What a button did is said here, in front of the page.
+        assert page.locator("#handoffPreview .audit-state").inner_text() == page.evaluate("VDRI18n.t('report.left',{n:1})")
         with page.expect_download() as report:
             page.locator("#exReport").click()
         assert report.value.failure() is None
+        page.wait_for_function("name => document.getElementById('handoffSaid').textContent.includes(name)", arg=report.value.suggested_filename)
         standalone = report.value.path().read_text(encoding="utf-8-sig")
         assert saved["recording_id"] in standalone and "<script" not in standalone.lower()
         assert "default-src 'none'" in standalone and "@page" in standalone

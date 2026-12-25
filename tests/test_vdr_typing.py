@@ -575,11 +575,12 @@ def test_the_results_package_has_the_subtitles_and_the_sound_of_every_channel_wi
     assert (none["srt"], none["wav"], none["zip"]) == ([["A1", ""]], ["A1.wav"], "SYNTHETIC_A1_核聽交接成果.zip")
     assert (other["srt"], other["wav"], other["zip"]) == ([["C1", "Tug ready"]], ["C1.wav"], "SYNTHETIC_C1_核聽交接成果.zip")
     assert [x[0] for x in both["srt"]] == ["A1", "C1"] and both["wav"] == ["A1.wav", "C1.wav"] and both["zip"] == "SYNTHETIC_A1-C1_核聽交接成果.zip"
-    assert "WAV：A1、C1；字幕：A1、C1" in both["says"] and both["notes"][0].startswith("WAV：聲道 A1、C1。") and both["sheet"] == [["A1", "C1"]] * 2
+    # The message names the file, and the file its channels.
+    assert both["says"] == "已下載 " + both["zip"] + "（見瀏覽器的下載清單）" and both["notes"][0].startswith("WAV：聲道 A1、C1。") and both["sheet"] == [["A1", "C1"]] * 2
     assert "成果包的 WAV：A1、C1；字幕：A1、C1。" in result["before"]
     # What is not in it is said, here and in the notes.
     assert missing["wav"] == ["A1.wav"] and missing["sheet"] == [["A1"]] * 2 and missing["zip"] == none["zip"]
-    assert "C1 沒有 WAV：nothing recorded" in missing["says"] and "WAV：A1；字幕：A1、C1" in missing["says"]
+    assert missing["says"].startswith("C1 沒有 WAV：nothing recorded") and missing["zip"] in missing["says"]
     assert missing["notes"][0].startswith("WAV：聲道 A1。") and missing["notes"][1] == "C1 沒有 WAV：nothing recorded"
     assert large["wav"] == ["A1.wav"] and [x[0] for x in large["srt"]] == ["A1", "C1"]
 

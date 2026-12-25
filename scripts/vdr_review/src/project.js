@@ -709,9 +709,9 @@ function mergeProjects(current, incoming, { since, plain = [], same = !!since } 
       notes = Math.max(1, missing(now, was), missing(was, now));
     }
   }
-  // Exports made and files merged here that the file does not know of.
-  const unknown = (mine = [], there = []) => { const seen = new Set(there.map(x => JSON.stringify(x))); return mine.some(x => !seen.has(JSON.stringify(x))); };
-  const more = same && (unknown(base.extra?.transcription_exports, other.extra?.transcription_exports) || unknown(base.import_history, other.import_history));
+  // Files merged here that the file does not know of. Sounds exported here are no work to save: they go into the file with the next change.
+  const noted = new Set((other.import_history || []).map(x => JSON.stringify(x)));
+  const more = same && (base.import_history || []).some(x => !noted.has(JSON.stringify(x)));
   if (same) { const history = together(project.import_history, other.import_history, 1000); if (history.length) project.import_history = history; }
   else if (added.length || updated || removed) {
     const entry = { t0_utc: other.t0_utc, timeShiftSeconds, added: added.length,

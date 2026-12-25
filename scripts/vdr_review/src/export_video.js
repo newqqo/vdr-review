@@ -53,10 +53,10 @@ const linesAt = (lines, t) => lines.filter(l => l.from <= t && l.to + STAY > t).
 
 /**
  * @param {VDRViewContext & { au: any, store: any, radar: any, nav: any, ownReports: any[], ownAge: number, osel: any, targetRows: (t: number) => any[], shipItems: (t: number) => any[], range: any,
- *   downloadArchive: (name: string, blob: Blob) => void }} deps
+ *   downloadArchive: (name: string, blob: Blob) => void, downloaded: (name: string) => void }} deps downloaded: says which file it made
  */
 function create(deps) {
-  const { $, tr, esc, html, text, errorText, uiError, fmtDT, chLabel, screenLabel, DUR, NAME, timeAt, tz, editor, queryMs, au, store, radar, nav, ownReports, ownAge, osel, targetRows, shipItems, range, downloadArchive } = deps;
+  const { $, tr, esc, html, text, errorText, uiError, fmtDT, chLabel, screenLabel, DUR, NAME, timeAt, tz, editor, queryMs, au, store, radar, nav, ownReports, ownAge, osel, targetRows, shipItems, range, downloadArchive, downloaded } = deps;
   const { lastAtOrBefore, lastT } = VDRViewUtil, buttons = ['exportVideo', 'exportRange', 'exportWhole', 'exBundle', 'packNow'].map($);
 
   /** The sound of the channels, each in its ear as set under "Sound", without the enhancement. @param {string[]} names @param {number} from @param {number} to @param {() => void} check */
@@ -281,7 +281,8 @@ function create(deps) {
       text('exportstatus', 'videoProgress', { percent: 0 });
       const blob = await make(names, start, end, zero, () => { if (stopped) throw uiError('exportCancelled'); });
       const stamp = (/** @type {number} */ x) => fmtDT(Math.round((zero + x) * 1000)).slice(0, 19).replace(/[-:]/g, '').replace(' ', '-');
-      downloadArchive([NAME, names.join('-')].filter(Boolean).join('_') + '_' + stamp(start) + '-' + stamp(end).slice(9) + '.mp4', blob);
+      const name = [NAME, names.join('-')].filter(Boolean).join('_') + '_' + stamp(start) + '-' + stamp(end).slice(9) + '.mp4';
+      downloadArchive(name, blob); downloaded(name);
       text('exportstatus', 'videoReady', { megabytes: (blob.size / 1e6).toFixed(1) });
     } catch (/** @type {any} */ e) {
       if (e.uiKey === 'exportCancelled') text('exportstatus', 'exportCancelled');

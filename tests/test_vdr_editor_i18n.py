@@ -168,6 +168,17 @@ def test_new_case_starter_roles_follow_initial_language_but_never_rename_on_swit
     assert result["after"] == result["before"]
 
 
+def test_one_line_is_counted_as_one_beside_the_title():
+    result = in_row_workbench(r"""
+(async()=>{
+ await load(doc());const said=()=>['zh-TW','en','ja','zh-CN'].map(locale=>{VDRI18n.setLocale(locale);return $('edprog').textContent;});
+ const one=said();editor.state().A1.push({...cue,id:2,start:20,end:21,text:'second'});editor.changed();editor.render();
+ console.log(JSON.stringify({one,two:said()}));
+})();
+""")
+    assert result == {"one": ["A1　1 句", "A1 · 1 line", "A1　1 件", "A1　1 句"], "two": ["A1　2 句", "A1 · 2 lines", "A1　2 件", "A1　2 句"]}
+
+
 def test_english_handover_has_localized_notes_and_headers_but_exact_original_data():
     result = in_row_workbench(r"""
 (async()=>{

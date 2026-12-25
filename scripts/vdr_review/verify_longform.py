@@ -343,6 +343,14 @@ def reveal_control(page, selector: str) -> None:
     }""")
 
 
+def open_part(page) -> None:
+    """Open "Export" and, inside it, "Other formats" with the part of the recording to choose, as people do. Once open, the inner one stays so."""
+    page.locator("#exportOptions > summary").click()
+    if page.locator("#exportRange").is_hidden():
+        page.locator("#exportMore > summary").click()
+    assert page.locator("#exportRange").is_visible()
+
+
 def ticked_channels(page) -> list[str]:
     """The channels ticked in "Export"."""
     return page.locator("#exportChannels input").evaluate_all("list => list.filter(e => e.checked).map(e => e.value)")

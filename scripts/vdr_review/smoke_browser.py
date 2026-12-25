@@ -763,6 +763,9 @@ def run(html: Path, executable: str, out: Path) -> dict:
             page.locator("#exBundle").click()
         package = out / "synthetic-handoff.zip"
         download.value.save_as(package)
+        # The panel names the file it made; an export leaves nothing to save.
+        page.wait_for_function("name => document.getElementById('exportSaid').textContent.includes(name)", arg=download.value.suggested_filename)
+        assert page.locator("#exportSaid").is_visible() and not page.locator("#saveP.dirty").count()
         with zipfile.ZipFile(package) as zf:
             assert zf.testzip() is None
             result["handoff_entries"] = zf.namelist()
@@ -910,7 +913,7 @@ def run(html: Path, executable: str, out: Path) -> dict:
         download.value.save_as(fallback)
         assert json.loads(fallback.read_text(encoding="utf-8"))["version"] == 4
         # Nothing is left unsaved, and the line names the file to look for.
-        assert re.match(r"已下載案件主檔 \S.*\.json", page.locator("#edsave").inner_text()), page.locator("#edsave").inner_text()
+        assert re.match(r"已下載，下次用「開啟案件」接著做：\S.*\.json", page.locator("#edsave").inner_text()), page.locator("#edsave").inner_text()
         assert not page.locator("#saveP.dirty").count()
         result["aac_browser_decode"] = True
         result["download_fallback_named"] = True

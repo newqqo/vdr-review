@@ -1,10 +1,42 @@
-// Cases for the table of the transcript that is copied for Word and Excel. Invented data only.
+// Cases for the table of the transcript that is copied for Word and Excel, for the sheet and the hand-over check. Invented data only.
 'use strict';
 const SRC = require('path').join(__dirname, '..', 'scripts', 'vdr_review', 'src');
 const I = require(SRC + '/i18n_ui.js'), R = require(SRC + '/report.js');
-const summary = (state, more = {}) => R.summarize({ t0_utc: '2026-03-01T04:00:00.600Z', tz_hours: 8, recording_id: 'x', saved_at: '', extra: { time_offset_s: 1 }, coverage: {}, state, ...more },
-  { name: 'x', duration: 60, channels: Object.keys(state), unresolved: [] });
+const summary = (state, more = {}, options = {}) => R.summarize({ t0_utc: '2026-03-01T04:00:00.600Z', tz_hours: 8, recording_id: 'x', saved_at: '', extra: { time_offset_s: 1 }, coverage: {}, state, ...more },
+  { name: 'x', duration: 60, channels: Object.keys(state), unresolved: [], ...options });
+const line = (id, start, end, text, more = {}) => ({ id, start, end, text, spk: 'Pilot', st: 1, ...more });
+/** What a reader finds one after the other: headings and paragraphs as text, rows of a table as lists of their cells. */
+const read = html => [...html.replace(/^[\s\S]*<body>/, '').matchAll(/<(h1|h2|p|tr)\b[^>]*>([\s\S]*?)<\/\1>/g)].map(([, tag, inside]) => {
+  const plain = part => part.replace(/<br>/g, ' / ').replace(/<[^>]+>/g, '');
+  return tag === 'tr' ? [...inside.matchAll(/<(t[hd])\b[^>]*>([\s\S]*?)<\/\1>/g)].map(m => plain(m[2])) : plain(inside);
+});
+// Two days, a line from before the period, one that reads back a line of a channel not on the sheet, and notes of every kind.
+const NOTES = ['23:59:40 anchor up', 'and stowed', '@2026-03-01T23:59:20.000+08:00 mark', '00:00:05 pilot off', '25:61 not a time', '2026-03-02 07:00:00 after the period'].join('\n');
+const night = () => summary({ A: [line(1, -2, 1.2, 'before'), line(2, 10.3, 12.9, 'Port ten'), line(4, 13, 14, 'Port ten', { spk: 'Helm', repOf: 2, ovl: true }), line(6, 50, 52, 'next day', { st: 0, origNo: 1 })],
+  B: [line(3, 11, 12, '<b>tug</b>\nfast', { spk: '', st: 2 }), line(5, 55, 56, 'say again', { repOf: 9 }), line(8, 56, 57, 'and again', { repOf: 10 })],
+  C: [line(9, 5, 6, 'not loaded'), line(10, 45, 46, 'not loaded')] },
+{ t0_utc: '2026-03-01T15:59:19.000Z', recording_id: 'a'.repeat(64), saved_at: '2026-03-02T01:00:00.000Z', tool_build: { version: '9.8.7', commit: 'synthetic' },
+  extra: { time_offset_s: 1, time_offset_basis: 'port log', events: NOTES }, coverage: { A: { gaps_s: [[50.5, 51]], pending_records: 3, rejected_files: 0 } } },
+{ name: 'INVENTED SHIP', channels: ['A', 'B'], unresolved: [5] });
 const cases = {
+  sheet() {
+    const s = night(), out = { html: R.printable(s), all: {}, day: read(R.printable(summary({ A: [line(1, 1, 2, 'one')] }))) };
+    for (const locale of ['zh-TW', 'en', 'ja', 'zh-CN']) { I.setLocale(locale); out.all[locale] = read(R.printable(night(), [{ channel: 'B', zero_filled_samples: 12, output_wav_sha256: 'b'.repeat(64) }])); }
+    return out;
+  },
+  // The first sentence of the hand-over check, and what is said below its table.
+  check() {
+    const of = (...args) => read(R.overview(summary(...args), ['A'], ['A'])), done = line(1, 1, 2, 'done'), first = {}, open = { ...done, st: 0, origNo: 1 };
+    for (const locale of ['zh-TW', 'en', 'ja', 'zh-CN']) { I.setLocale(locale); first[locale] = [of({ A: [done] }), of({ A: [open, { ...done, id: 2, timing_review: {} }] }), of({ A: [done] }, {}, { unresolved: [2, 4] }), of({ A: [open] }, {}, { unresolved: [3] }), of({ A: [] })].map(p => p[0]); }
+    I.setLocale('en');
+    const below = coverage => of({ A: [done] }, { coverage }).filter(p => typeof p === 'string').slice(2);
+    return { first, unclear: of({ A: [{ ...done, st: 2 }] })[0], below: [below({}), below({ A: { gaps_s: [], pending_records: 0 } }), below({ A: { gaps_s: [], pending_records: 30 } }), below({ A: { gaps_s: [[1, 2]], pending_records: 0 } })] };
+  },
+  // Where the page knows what a channel is, the reader is told.
+  named() {
+    const s = summary({ A1: [line(1, 1, 2, 'one')], V1: [line(2, 3, 4, 'two', { repOf: 1 }), line(3, 5, 6, 'three', { repOf: 9 })], V2: [line(9, 0, 1, 'x')] }, {}, { channels: ['A1', 'V1'], named: ch => ch + (ch[0] === 'V' ? ' Radio' : ' Bridge') });
+    return { sheet: read(R.printable(s, [{ channel: 'V1', zero_filled_samples: 0, output_wav_sha256: 'c' }])).flat(), check: read(R.overview(s, ['A1', 'V1'], ['V1'])).flat(), table: R.table(s).text };
+  },
   // A case file names the subtitle of a line by a number, from 0: the sheet in the package marks the same lines as the page.
   imported: () => [{ srt_source_ref: 0 }, { srt_source: {} }, { origNo: 1 }, {}, { srt_source_ref: 0, st: 1 }].map(more => summary({ A: [{ id: 1, start: 1, end: 2, text: 'x', st: 0, ...more }] }).pending),
   table() {

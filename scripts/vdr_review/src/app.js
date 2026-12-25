@@ -1547,8 +1547,8 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   // Progress, "downloaded" and "canceled" lie over the panels below the player, so that no button moves; the last two go after
   // a while. Errors stay and have a row of their own.
   const exported = $('exportstatus');
-  // The answer to copying is in the transcript panel: an earlier failure must not seem to be about it.
-  for (const id of ['exportCopy', 'exCopy']) $(id).addEventListener('click', () => { if ($('exportCancel').hidden) rawText('exportstatus', ''); });
+  // The answer to these is in the transcript panel: an earlier failure must not seem to be about them.
+  for (const id of ['exportCopy', 'exCopy', 'exSheet', 'exCsv', 'exSrt']) $(id).addEventListener('click', () => { if ($('exportCancel').hidden) rawText('exportstatus', ''); });
   let exportedTimer = 0;
   new MutationObserver(() => {
     clearTimeout(exportedTimer);
@@ -1559,12 +1559,13 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   const exportRange = VDRExportRange.create({ ...view, au, sel, parseDT: clock.read });
 
   // ---- 匯出聲道 WAV ＋ 來源清單（export_wav.js）----
-  const { downloadArchive, bundleEntries, bundleFits, exportClip } = VDRExportWav.create({ ...view, au, decodeChannel, range: exportRange,
+  const downloaded = (/** @type {string} */ name) => editor?.downloaded(name);
+  const { downloadArchive, bundleEntries, bundleFits, exportClip } = VDRExportWav.create({ ...view, au, decodeChannel, range: exportRange, downloaded,
     radarClock, radarUnits: radar.units, osel, usedSource, versionInfo,
     exportHistory: () => exportHistory, setExportHistory: list => { exportHistory = list; } });
 
   // ---- 匯出影片（export_video.js）----
-  VDRExportVideo.create({ ...view, au, store, radar, nav, ownReports, ownAge, osel, targetRows: targets.rows, shipItems: ship.items, range: exportRange, downloadArchive });
+  VDRExportVideo.create({ ...view, au, store, radar, nav, ownReports, ownAge, osel, targetRows: targets.rows, shipItems: ship.items, range: exportRange, downloadArchive, downloaded });
 
   // ---- 逐字稿 ----
   // VHF is the editor's legacy map name; activity candidates now cover every

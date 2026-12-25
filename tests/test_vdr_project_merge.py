@@ -329,8 +329,12 @@ def test_the_own_case_file_makes_no_import_entry_and_its_lists_are_joined():
 const a=start(),b=work(a,(d,l)=>{l.push(cue(4,30,32,'later'));d.extra.transcription_exports=[{file:'b.wav'}];d.import_history=[{batch:1}];});
 a.extra.transcription_exports=[{file:'a.wav'}];
 const own=P.mergeProjects(a,b,{since:[]}).project,other=P.mergeProjects(a,b).project;
-console.log(JSON.stringify({own:[own.import_history,own.extra.transcription_exports],other:[other.import_history.length,other.import_history[0].added,other.extra.transcription_exports]}));
+// What is here and not in the file asks for a save: files merged, not sound exported.
+const more=(...lists)=>{const c=start();[c.extra.transcription_exports,c.import_history]=lists;return P.mergeProjects(c,start(),{since:[]}).more;};
+console.log(JSON.stringify({own:[own.import_history,own.extra.transcription_exports],other:[other.import_history.length,other.import_history[0].added,other.extra.transcription_exports],
+ more:[more([],[]),more([{file:'a.wav'}],[]),more([],[{batch:2}])]}));
 """)
+    assert result["more"] == [False, False, True]
     assert result["own"] == [[{"batch": 1}], [{"file": "a.wav"}, {"file": "b.wav"}]]
     assert result["other"] == [1, 1, [{"file": "a.wav"}]]
 

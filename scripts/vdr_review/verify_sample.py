@@ -27,7 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import sample_export as SAMPLE  # noqa: E402
 from verify_furuno import finish_load, radar_ready, seek, wait_until  # noqa: E402
 from verify_longform import (BROWSERS, ROOT, assert_map_only_network, diagnostic, enable_virtual_project_file, open_page,  # noqa: E402
-                             save_project, set_editmode, tick_channels, ticked_channels)
+                             open_part, save_project, set_editmode, tick_channels, ticked_channels)
 
 LEVEL_JS = """async ({ch, start, end}) => {
   const r = await window.__vdrReview.store.readRange(ch, start, end);
@@ -1099,7 +1099,7 @@ def check_video(page, t0: int) -> dict:
     page.locator("#ch").select_option(page.locator("#ch option").first.get_attribute("value"))
     page.wait_for_function("!__vdrReview.player.seeking")
     page.locator("#radarTabs [data-k='0']").click()
-    page.locator("#exportOptions > summary").click()
+    open_part(page)
     for field, second in (("exportStart", 24), ("exportEnd", 16)):
         seek(page, t0 + second * 1000)
         page.locator(f"[data-playhead={field}]").click()
@@ -1275,7 +1275,7 @@ def check_clip(page) -> dict:
     names = page.locator("#ch option").evaluate_all("list => list.map(e => e.value)")
     current = page.locator("#ch").input_value()
     pair = [n for n in names if n in (current, next(n for n in names if n != current))]
-    page.locator("#exportOptions > summary").click()
+    open_part(page)
     assert ticked_channels(page) == [current], ticked_channels(page)
     page.locator("#exportStart").fill("2030-01-01 16:00:10")
     page.locator("#exportEnd").fill("2030-01-01 16:00:13")
@@ -1466,7 +1466,7 @@ def carry_on(browser, html: Path, folder: Path) -> dict:
         assert texts() == ["Midships", "Pushing full", "holding there"], texts()
 
         # A clip: times without a date, and the reason when they will not do.
-        page.locator("#exportOptions > summary").click()
+        open_part(page)
         told = "text => document.getElementById('exportstatus').textContent.includes(text)"
         for begin, reason in (("16:00:40", "結束晚於開始"), ("soon", "看不懂這個時間")):
             page.locator("#exportStart").fill(begin)

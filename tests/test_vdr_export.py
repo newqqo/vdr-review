@@ -63,6 +63,13 @@ def test_buttons_are_off_while_exporting_and_a_failure_is_no_success():
     assert r["error"] == ["synthetic disk failure", ""] and "exportReady" not in r["said"] and r["history"] == ["before"]
 
 
+def test_the_name_of_the_zip_is_told_when_it_was_made_and_not_after_a_failure():
+    r = case("buttons")
+    assert r["saved"] == ["SYNTHETIC_A1-A2_20300101000000-20300101000003fileAudioZip"] * 2 and r["told"] == r["saved"]
+    for r in case("buttonsFail"):
+        assert r["saved"] == r["told"] == [] and r["said"][-1] == "exportFailed" and r["history"] == 1
+
+
 def test_more_than_a_zip_can_hold_is_refused_before_decoding():
     r = case("large")
     assert r["error"] == ["exportZipLimit", ""] and r["stores"]["made"] == 0 and r["said"] == []

@@ -7,11 +7,12 @@ const VDRExportWav = (() => {
 /**
  * Wires the export buttons; returns what the transcript editor calls (bundle, clip, large-file download).
  * @param {VDRViewContext & { au: any, decodeChannel: (...args: any[]) => any, radarClock: any, radarUnits: any[],
- *   range: any, osel: any, usedSource: () => string | null, versionInfo: () => any, exportHistory: () => any[], setExportHistory: (list: any[]) => void }} deps
+ *   range: any, osel: any, usedSource: () => string | null, versionInfo: () => any, exportHistory: () => any[], setExportHistory: (list: any[]) => void,
+ *   downloaded: (name: string) => void }} deps downloaded: says which file the buttons in "Export" made
  */
 function create(deps) {
   const { $, tr, esc, html, text, errorText, uiError, fmtDT, chInputs, S, CHS, W0, W1, DUR, NAME, tz, ofs, ofsBasis, reviewStart, reviewEnd, saveExtra,
-    au, decodeChannel, range, radarClock, radarUnits, osel, usedSource, versionInfo, exportHistory, setExportHistory } = deps;
+    au, decodeChannel, range, radarClock, radarUnits, osel, usedSource, versionInfo, exportHistory, setExportHistory, downloaded } = deps;
   const { download, lastAtOrBefore } = VDRViewUtil;
   // ---- 匯出整段聲道 WAV ＋ 來源清單 ----
   // A browser can cancel a long-running automatic download after user activation expires.
@@ -267,12 +268,14 @@ function create(deps) {
   async function downloadAudio(channels, start, end, enhanced = false, deliver) {
     if (exportBusy) throw uiError('exportBusy');
     const offset = ofs(); // as in the names of the sound files inside
+    let name = '';
     try {
       await audioEntries(channels, start, end, enhanced, deliver || (async (entries, check) => {
         const zip = await VDRProject.zipEntries(entries);
         await check();
-        downloadArchive(clipName(channels.join('-'), start, end, offset) + tr('fileAudioZip'), zip);
+        downloadArchive(name = clipName(channels.join('-'), start, end, offset) + tr('fileAudioZip'), zip);
       }), !!deliver);
+      return name;
     } catch (e) {
       if (e.uiKey === 'exportCancelled') text('exportstatus', 'exportCancelled');
       else html('exportstatus', () => esc(tr('exportFailed', { message: (e.exportChannel ? e.exportChannel + ' · ' : '') + errorText(e) })));
@@ -284,7 +287,7 @@ function create(deps) {
     let channels, part;
     try { channels = range.channels(); part = times(); }
     catch (e) { html('exportstatus', () => esc(tr('exportFailed', { message: errorText(e) }))); return undefined; }
-    return downloadAudio(channels, part[0], part[1]).catch(() => {});
+    return downloadAudio(channels, part[0], part[1]).then(downloaded, () => {});
   };
   $('exportRange').onclick = () => picked(range.times);
   $('exportWhole').onclick = () => picked(() => S.cover);
