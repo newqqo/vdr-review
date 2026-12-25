@@ -1,0 +1,50 @@
+/* Events, alarms, AIS targets, inputs, raw sentences and the check of the data (view_events.js, view_alarms.js, view_targets.js, view_digital.js, view_raw.js, view_streams.js, view_coverage.js). */
+#eventList,#alarmList{font-size:13px}table.events td:nth-child(2),table.events td:nth-child(3){white-space:nowrap}.seqbar{margin:0 0 6px;gap:4px 6px}.seqchip{display:inline-flex;align-items:center;gap:3px;font-size:12px;padding:1px 8px}.seqchip input,.seqchip .note{margin:0}.seqwrap{position:relative;flex:1 0 90px;min-height:90px;overflow:auto;border:1px solid var(--grid);border-radius:4px}.seqwrap thead th{position:sticky;top:0;background:var(--paper);z-index:1;box-shadow:inset 0 -1px var(--grid)}table.events tr.g-cue td:nth-child(4){color:#1d4f91}
+#digitalList{font-size:13px;overflow-x:auto}table.digital tr.cur{background:#e3f2ef}table.digital .etime,table.rawtable .etime{white-space:nowrap}#digitalList h3{font-size:13.5px;margin:6px 0 2px}#rawList{font-size:13px;overflow-x:auto}#rawList .raw{font-family:ui-monospace,Consolas,monospace;white-space:pre-wrap;word-break:break-all}#rawList .rawtoggle{min-width:24px;border:0;background:none;padding:0 2px;cursor:pointer;font-size:13px}#rawList tr.rawctx ul{list-style:none;margin:0;padding:0}#rawList tr.rawctx li{padding:1px 0;display:flex;gap:6px;align-items:baseline}#rawList tr.rawctx li .raw{flex:1}#rawList li.cur{background:#e3f2ef}.rawfilter{margin:4px 0;width:min(320px,100%)}
+#datast{font-size:13.5px;margin:4px 0}#streamList{font-size:13px;margin:4px 0;overflow-x:auto}#streamList h3{font-size:13.5px;margin:10px 0 2px}#streamList p,#streamList ul{margin:2px 0}#coverage{margin:4px 0 12px;font-size:12.5px}.cov-head{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 14px}#coverage h3{font-size:13.5px;margin:0}
+.cov-key{color:var(--mut)}.cov-key i{display:inline-block;width:18px;height:9px;margin-right:5px;background:#5fa8a4}.cov-key i.none{margin-left:12px;background:var(--paper);box-shadow:inset 0 0 0 1px #8b9a97}
+.cov-row{display:grid;grid-template-columns:minmax(64px,clamp(80px,26%,170px)) minmax(0,1fr) 48px;gap:8px;align-items:center;min-height:19px}.cov-name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.cov-share{text-align:right;font:12px ui-monospace,Consolas,monospace}
+.cov-bar{position:relative;height:12px;background:#5fa8a4;cursor:pointer;box-shadow:inset 0 0 0 1px #8b9a97}.cov-bar svg{position:absolute;inset:1px 0;width:100%;height:calc(100% - 2px)}.cov-bar path{fill:#fff;shape-rendering:crispEdges}
+.cov-bar::after{content:'';position:absolute;z-index:1;left:var(--at,0);top:-4px;bottom:-4px;width:2px;margin-left:-1px;background:#c62828;pointer-events:none}
+.cov-bar button{position:absolute;top:0;height:100%;min-width:5px;min-height:0;padding:0;border:0;border-radius:0;background:transparent}.cov-bar button:hover{background:#f6c98a}
+.cov-axis{min-height:14px;color:var(--mut);font:10.5px ui-monospace,Consolas,monospace}.cov-axis div{position:relative;height:13px}.cov-axis div span{position:absolute;white-space:nowrap;padding-left:3px;border-left:1px solid #b8c4c1;line-height:13px}
+table.streams{border-collapse:collapse}table.streams th,table.streams td{text-align:left;vertical-align:top;padding:2px 8px;border-bottom:1px solid #e3e3e3}table.streams td:nth-child(3){max-width:520px}#datast .chip{margin:0 2px}
+table.targets tr.close .linkbtn{color:#05645e}
+#eventDetails .tool-scroll{container:events / inline-size;display:flex;flex-direction:column}.finder{flex:none;margin:0 0 6px}.finder .rawfilter{margin:0}#eventDetails .finder{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px}#eventDetails .rawfilter{flex:1 1 120px;min-width:0;max-width:320px}
+/* Wide enough: the changes stand beside the present states. */
+#digitalDetails .tool-scroll{container:inputs / inline-size}
+/* One line for each input: only a long name may take two. */
+table.digital.now :is(th,td:not(:first-child)){white-space:nowrap}
+@container inputs (width >= 720px){.inputs{display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 24px;align-items:start}}
+:is(#eventList,#alarmList) mark{background:#ffe08a;color:inherit;border-radius:2px}
+:is(#eventList,#alarmList):not([hidden]){display:flex;flex-direction:column;flex:1 0 auto;height:0;min-height:0;overflow:visible}
+:is(#eventList,#alarmList) table{width:100%}
+:is(#eventList,#alarmList) :is(.seqbar,.page-steps){flex:none}
+table.alarms{border-collapse:collapse;font-variant-numeric:tabular-nums}table.alarms :is(th,td){padding:3px 8px;border-bottom:1px solid var(--grid);text-align:right;vertical-align:top;white-space:nowrap}table.alarms :is(th,td):first-child{text-align:left;white-space:normal;overflow-wrap:anywhere;min-width:9em}table.alarms :is(th,th button){white-space:normal;overflow-wrap:normal;word-break:keep-all;text-align:inherit}table.alarms th:not(:first-child){text-align:right}table.alarms th{vertical-align:bottom}table.alarms .note{white-space:nowrap}
+table.alarms thead{position:sticky;top:0;z-index:1;background:var(--paper)}table.alarms tr.on td:first-child{box-shadow:inset 3px 0 #b3261e}table.alarms tr.stale{color:var(--mut)}#alarmNowChip .sw{margin:0;background:#b3261e;width:4px;height:12px}
+#eventList .note:last-child{margin:4px 0 0}
+#eventList .info{margin:0 0 0 auto}#eventList .info[open]{flex:1 1 100%}
+#eventList th{white-space:nowrap}
+#eventList td:nth-child(3){white-space:normal;min-width:6em;overflow-wrap:anywhere}
+#eventList td:nth-child(4){overflow-wrap:anywhere}#eventList td:nth-child(4):not(:last-child){min-width:6em}#eventList td.brief{white-space:nowrap}
+.targets-bar{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin:0 0 6px;font-size:13px}.targets-bar input{width:4.6em;min-height:28px;padding:2px 6px}.targets-bar .sw{margin:0}.sw.close{background:#fbdcd8;border:1px solid #b3261e}
+.targets-scroll{width:max-content;min-width:100%}table.targets,table.targets :is(thead,tbody){display:block}table.targets tr{display:grid;grid-template-columns:var(--cols);height:28px}table.targets tbody tr{content-visibility:auto;contain-intrinsic-size:auto 28px;cursor:pointer}table.targets thead{position:sticky;top:0;z-index:1;background:var(--paper)}table.targets{font-size:13px;line-height:19px;white-space:nowrap}table.targets :is(th,td){padding:4px 8px;border-bottom:1px solid #eef1f0;text-align:right;font-variant-numeric:tabular-nums}table.targets :is(th,td):is(:first-child,[data-k=type],[data-k=callsign],[data-k=destination]),table.targets td:is(:nth-child(9),:nth-child(10),:nth-child(11)){text-align:left}
+:is(table.targets,table.alarms) th button{border:0;background:none;padding:0;min-height:0;font:inherit;font-weight:600;color:inherit;cursor:pointer}:is(table.targets,table.alarms) th[aria-sort=ascending] button::after{content:"\a0▲";font-size:10px}:is(table.targets,table.alarms) th[aria-sort=descending] button::after{content:"\a0▼";font-size:10px}
+table.targets tbody tr:hover{background:var(--soft)}table.targets tr.close{background:#fbdcd8}table.targets tr.stale{color:var(--mut)}table.targets tr.chosen td:first-child{box-shadow:inset 3px 0 #e07b00}table.targets tr.chosen .linkbtn{font-weight:700}
+table.streams :is(td,th){overflow-wrap:normal;word-break:normal}
+/* Between the two: the item says what it is, so the type column gives its room to the text. */
+@container events (505px <= width < 700px){#eventList :is(th,td):nth-child(2){display:none}}
+@container events (width < 505px){
+ /* The search and the kinds take one line each, so that a small area still shows the list. */
+ #eventBy{order:-2}#seqCsv{order:-1}
+ #eventList .seqbar:not(:has(.info[open])){flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}#eventList .seqbar>*{flex:none}
+ #eventList .seqwrap{flex-basis:60px;min-height:60px}
+ #eventList :is(table,tbody){display:block}
+ #eventList thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+ #eventList tr{display:grid;grid-template-columns:auto auto minmax(0,1fr);align-items:baseline;gap:1px 6px;padding:4px 5px;border-bottom:1px solid var(--grid)}
+ #eventList tr td{border:0;padding:0;font-size:12px;white-space:normal;min-width:0;overflow-wrap:anywhere}
+ #eventList tr td:nth-child(n+4){grid-column:1/-1;font-size:13px}
+ #eventList tr td:empty{display:none}
+ #eventList .etime{padding:1px 3px;white-space:normal}
+}
+@container events (width < 300px){#eventList tr td:nth-child(2){display:none}#eventList tr td.brief{white-space:normal}}

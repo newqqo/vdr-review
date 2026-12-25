@@ -2,6 +2,7 @@
 
 import json
 import re
+import sys
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -10,6 +11,9 @@ import pytest
 from test_vdr_editor import SRC
 from test_vdr_multitrack import in_multitrack
 from test_vdr_stream import run_node as run_player_node
+
+sys.path.insert(0, str(Path(SRC).parent))
+from build import page_template  # noqa: E402
 
 
 class WorkbenchMarkup(HTMLParser):
@@ -140,7 +144,7 @@ const realPlay=au.play;let playCalls=0;au.play=()=>{playCalls++;return realPlay(
 
 
 def test_primary_map_composer_and_save_are_visible_without_modes_or_consent():
-    source = Path(SRC, "app.html").read_text(encoding="utf-8")
+    source = page_template()
     markup = WorkbenchMarkup()
     markup.feed(source)
     assert markup.duplicates == []
@@ -420,7 +424,7 @@ def test_playing_on_from_the_buttons_of_a_line_is_no_edit():
 
 
 def test_subtitle_list_fills_the_panel_between_header_and_composer_footer():
-    source = Path(SRC, "app.html").read_text(encoding="utf-8")
+    source = page_template()
     markup = WorkbenchMarkup()
     markup.feed(source)
     subtitles = markup.nodes["edlist"]
@@ -892,7 +896,7 @@ def test_long_transcript_playback_and_middle_composition_match_full_render():
 
 
 def test_playback_highlight_and_visible_badge_are_distinct_from_selection_outline():
-    source = Path(SRC, "app.html").read_text(encoding="utf-8")
+    source = page_template()
     playing = re.search(r"\.er\.is-playing\s*\{([^{}]*)\}", source)
     selected = re.search(r"\.er\.act\s*\{([^{}]*)\}", source)
     badge = re.search(r"\.cue-playstate\s*\{([^{}]*)\}", source)
@@ -900,7 +904,8 @@ def test_playback_highlight_and_visible_badge_are_distinct_from_selection_outlin
     assert all(property_name in playing[1] for property_name in ["background:", "border-color:", "box-shadow:"])
     assert "outline:" in selected[1] and selected[1] != playing[1]
     assert "display:inline-block" in badge[1] and "font-weight:700" in badge[1]
-    assert re.search(r"\.cue-playstate\[hidden\]\s*\{\s*display:none\s*;?\s*\}", source)
+    # Hidden, it is gone, although the badge sets its own display.
+    assert "\n[hidden]{display:none!important}\n" in source
     assert 'data-i18n="workbench.showAdvanced">顯示進階工具</span></label>' in source
 
 

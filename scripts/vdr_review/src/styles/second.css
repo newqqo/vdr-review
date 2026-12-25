@@ -1,0 +1,8 @@
+/* The second window (second.js): the same panels side by side, without the rest of the page. */
+.second-clock{position:fixed;inset:0 0 auto;height:34px;display:flex;align-items:center;gap:10px;padding:0 14px;background:var(--paper);border-bottom:1px solid var(--grid);font-size:13px;white-space:nowrap;overflow:hidden}.second-clock .clock{font-size:20px;font-variant-numeric:tabular-nums}.second-clock small{font:12px/1 Consolas,monospace;color:var(--mut)}.second-clock .tc{display:inline-flex;align-items:center;cursor:default}
+.workbench.second{position:fixed;inset:34px 0 0;display:grid;gap:10px;height:auto;min-height:0;padding:10px;background:var(--bg)}
+.workbench.second>:not(.splitter){position:relative;height:auto;min-height:0;margin:0}
+.workbench.second>.splitter{position:absolute;height:auto;min-height:0;z-index:2}
+.second>.mapcell>.map-title,.workbench.second>.tool>summary{padding-right:92px}.second #map{user-select:none}
+.second-back{position:absolute;top:5px;right:8px;display:flex;align-items:center;gap:4px;height:28px;padding:0 8px;font-size:12.5px;white-space:nowrap}
+.second-back .icon{width:15px;height:15px}

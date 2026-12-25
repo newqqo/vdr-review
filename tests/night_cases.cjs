@@ -8,7 +8,8 @@ const channel = v => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) *
 const luminance = hex => { const h = hex.length < 6 ? hex.slice(1).replace(/./g, '$&$&') : hex.slice(1); return [0.2126, 0.7152, 0.0722].reduce((sum, k, i) => sum + k * channel(parseInt(h.slice(2 * i, 2 * i + 2), 16)), 0); };
 const contrast = (a, b) => { const x = luminance(a), y = luminance(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
 const hue = hex => { const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)), hi = Math.max(r, g, b), d = hi - Math.min(r, g, b); return Math.round(60 * (hi === r ? ((g - b) / d + 6) % 6 : hi === g ? (b - r) / d + 2 : (r - g) / d + 4)); };
-const page = fs.readFileSync(SRC + '/app.html', 'utf8').split('<style>')[2].split('</style>')[0];
+const page = fs.readFileSync(SRC + '/app.html', 'utf8').split('<style>')[2].split('</style>')[0]
+  .replace(/\/\*STYLE ([\w-]+\.css)\*\/\n/g, (_, name) => fs.readFileSync(SRC + '/styles/' + name, 'utf8'));
 
 const cases = {
   sheet() {

@@ -31,7 +31,7 @@ ALLOWED = (
     "scripts/vdr_review/*.py", "scripts/vdr_review/*.md", "scripts/vdr_review/requirements-test.txt",
     "scripts/vdr_review/check_types.js", "scripts/vdr_review/types/*.d.ts",
     "scripts/vdr_review/VERSION",
-    "scripts/vdr_review/src/*.html", "scripts/vdr_review/src/*.js",
+    "scripts/vdr_review/src/*.html", "scripts/vdr_review/src/*.js", "scripts/vdr_review/src/styles/*.css",
     "scripts/vdr_review/wasm/*.js",
     "scripts/vdr_review/bench/*.cjs",
     "scripts/vdr_review/vendor/leaflet/LICENSE",
