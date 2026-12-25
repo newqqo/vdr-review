@@ -1014,14 +1014,43 @@ def test_the_day_after_saving_goes_to_the_same_file_and_looks_at_it_first():
 """
     lines = ["左舵十", "右滿舵", "雜音", "我的一句", "同事的一句"]
     result = on_disk("const MORE=true;" + code, setup.replace("MARK", json.dumps(first["mark"][1])))
+    # Saved yesterday, and nothing changed since: nobody is told to save it again.
     assert result["found"] == {"asked": True, "picks": 0, "writes": 0} and result["picks"] == 0
-    assert sorted(result["lines"]) == sorted(lines + ["今天的一句"]) and "還沒存檔；「儲存案件」會存回 case.json" in result["told"]
+    assert sorted(result["lines"]) == sorted(lines + ["今天的一句"]) and "和存好的案件主檔相同；「儲存案件」會存回 case.json" in result["told"]
     # Nothing typed since: what is in the file is taken up without a question.
     plain = on_disk("const MORE=false;" + code, setup.replace("MARK", json.dumps(first["mark"][1])))
     assert plain["found"] == {"asked": False, "picks": 0, "writes": 0} and sorted(plain["screen"]) == sorted(lines)
     # Not known what of it was on screen: then a file is asked for, as ever.
     other = on_disk("const MORE=false;" + code, setup.replace("MARK", json.dumps("0" * 64)))
     assert other["found"] == {"asked": False, "picks": 1, "writes": 0} and "存回" not in other["told"]
+
+
+def test_what_was_saved_before_the_page_was_closed_is_still_saved_when_it_is_opened_again():
+    # A visit: is anything unsaved, and what stands there for good? Then a line or not, saved by a download or not, and closed.
+    visit = r"""
+(async()=>{
+ const seen=[editor.dirty(),said()],now=Date.now;Date.now=()=>now()+60000;editor.changed();seen.push(said());Date.now=now;
+ if(LINE)typed(LINE);const typedIn=editor.dirty();if(SAVE)await $('saveP').onclick();
+ console.log(JSON.stringify({seen,typedIn,left:editor.dirty(),storage:[...storage]}));
+})();
+"""
+    def page(line, save, before=None):
+        kept = "for(const [k,v] of " + json.dumps(before["storage"] if before else []) + ")storage.set(k,v);"
+        return on_disk(f"const LINE={json.dumps(line)},SAVE={json.dumps(save)};" + visit, kept)
+    first = page("左舵十", True)
+    assert first["seen"][0] is False and first["typedIn"] and not first["left"]
+    # Closed after saving; twice, as looking at it changes nothing.
+    second = page("", False, first)
+    third = page("右舵十", False, second)
+    for again in (second, third):
+        assert again["seen"][0] is False and "已帶回上次的 1 句，和存好的案件主檔相同" in again["seen"][1] and again["seen"][2].startswith("已儲存，之後沒有再改")
+    # A line added and not saved: that is said, also the time after.
+    assert third["left"]
+    fourth = page("", True, third)
+    assert fourth["seen"][0] is True and "2 句，還沒存檔" in fourth["seen"][1] and fourth["seen"][2].startswith("● 尚未儲存") and not fourth["left"]
+    # A copy without the mark, as older versions leave it.
+    old = {"storage": [[k, v.replace('"as_in_file":true,', "")] for k, v in fourth["storage"]]}
+    assert old["storage"] != fourth["storage"] and page("", False, old)["seen"][0] is True and page("", False, fourth)["seen"][0] is False
 
 
 def test_back_to_before_loading_has_its_file_and_suggestions_and_saves_over_nothing_unseen():
